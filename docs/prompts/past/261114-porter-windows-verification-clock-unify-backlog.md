@@ -9,7 +9,7 @@
 再開手順: agree-before-implement スキルを読み、各課題の根拠と上流の判断を確認してください。技術仕様を選択する場合は新しい検討用 Markdown で合意を得てください。
 -->
 
-# porter Windows 検証・時計一本化の残課題一覧
+# 261114 Windows 検証と時計一本化 残課題一覧
 
 ファイル名: `261114-porter-windows-verification-clock-unify-backlog.md`
 

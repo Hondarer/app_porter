@@ -5,7 +5,7 @@
 再開手順: agree-before-implement スキルを読み、上流文書が存在する場合は最新版と WBS の CURRENT を確認してください。実装の前に承認状態と実際の差分を照合してください。
 -->
 
-# porter のソケット準備・TCP 接続前処理・受信監視の分離仕様
+# 261024 ソケット準備・接続・受信監視の分離 最終仕様
 
 検討 ID: porter-transport-refactoring-20261024
 

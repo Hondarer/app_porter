@@ -5,7 +5,7 @@
 再開手順: agree-before-implement スキルを読み、ユーザーが編集したこの文書の最新版、存在する下流文書の順に確認してください。作業 WBS の CURRENT の項目と実際の差分を照合して再開してください。関連文書が存在しないことを異常として扱わないでください。
 -->
 
-# porter のリファクタリング候補と実施計画の検討
+# 261016 整数解析と設定解析の共通化 検討
 
 ## 作業 WBS と進捗管理
 
@@ -77,9 +77,9 @@ cplat に汎用 API を追加し、porter から利用します ([Q-005](#q-005-
 
 ### R-01 設定解析の整数変換を共通化する
 
-[config_load_global.c](../../../prod/libsrc/porter/protocol/config_load_global.c) と [config_load_service.c](../../../prod/libsrc/porter/protocol/config_load_service.c) に、同内容の `parse_u32_field` と `parse_u16_field` があります。  
+`prod/libsrc/porter/protocol/config_load_global.c` と `prod/libsrc/porter/protocol/config_load_service.c` に、同内容の `parse_u32_field` と `parse_u16_field` があります。  
 service 側には、それらを利用する `parse_u8_field` もあります。  
-既存の [config_parse_common.h](../../../prod/include_internal/porter/protocol/config_parse_common.h) は、JSONC の読み込みと値の取り出しを共通化しています。
+既存の `prod/include_internal/porter/protocol/config_parse_common.h` は、JSONC の読み込みと値の取り出しを共通化しています。
 
 整数変換の規則を既存の共通処理の近くに集約する案を推奨します。  
 変更箇所が限定され、重複する値域検査の修正漏れを減らせます。  

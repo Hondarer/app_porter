@@ -13,7 +13,7 @@
 再開手順: この案件は打ち切りました。作業 WBS の `← **CURRENT**` から再開しないでください。BL-001 の実装は cplat と porter のブランチ `fix/bl001-tcp-nodelay` にあり、`main` には入っていません。作業は `261117-porter-transport-performance-redo-discussion.md` で続けます。以下は打ち切り前の再開手順の記録です。このファイルを開いたエージェントは、作業の前に `.agents/skills/agree-before-implement/SKILL.md` を読み込んでください。Q-001〜Q-007 の回答を確認し、作業 WBS の `← **CURRENT**` から再開してください。2026-11-16 に詳細計画が承認され、`grok --yolo high` による実行指示を受領しています。BL-001 の性能トレードオフは Q-006 A で受容されました。Q-007 B の低負荷計測方式は Grok が案を提示しましたが、Sol の設計レビューと pilot 実行前にユーザー指示で中断しました。`profile/pilot/` は存在せず、pilot 用ソース・ビルド・測定結果はありません。BL-002 製品改修と Git の書き込みは対象外です。全体テストと Doxygen 全体生成は未完了です。結果と限界は検証記録を参照してください。
 -->
 
-# porter の TCP 遅延と送信・通知性能の改善に関する検討
+# 261115 TCP 遅延と送信・通知性能の改善 検討
 
 ファイル名: `261115-porter-transport-performance-discussion.md`
 
