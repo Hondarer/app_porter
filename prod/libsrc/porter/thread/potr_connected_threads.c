@@ -23,7 +23,7 @@
 #include <porter/thread/potr_health_thread.h>
 #include <porter/thread/potr_connected_threads.h>
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_start_connected_threads(potr_context *ctx, int path_idx, uint64_t generation,
                                           const potr_internal_connected_threads_ops *ops)

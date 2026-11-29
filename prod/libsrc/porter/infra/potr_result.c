@@ -15,7 +15,7 @@
 #include <porter/infra/potr_result.h>
 #include <porter/porter_result.h>
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_result_from_error(const cplat_error *detail)
 {
@@ -84,7 +84,7 @@ int potr_internal_result_from_error(const cplat_error *detail)
     return result;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_result_from_socket_result(int cplat_result, const cplat_error *detail)
 {

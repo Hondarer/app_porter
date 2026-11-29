@@ -29,7 +29,7 @@ static int recv_window_reached_fin_target(uint32_t next_seq, uint32_t fin_target
 static int fin_packet_has_target(const potr_packet *pkt);
 static int send_tcp_fin_ack(potr_context *ctx, uint32_t fin_target_seq);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 thread_recv_fin_result thread_recv_fin_on_packet(thread_recv_slot *slot, const potr_packet *pkt,
                                                  uint32_t *fin_target_seq_out)
@@ -51,7 +51,7 @@ thread_recv_fin_result thread_recv_fin_on_packet(thread_recv_slot *slot, const p
     return THREAD_RECV_FIN_FIRE;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int thread_recv_fin_pending_reached(const thread_recv_slot *slot, uint32_t *fin_target_seq_out)
 {
@@ -64,7 +64,7 @@ int thread_recv_fin_pending_reached(const thread_recv_slot *slot, uint32_t *fin_
     return 0;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void thread_recv_fin_fire(thread_recv_slot *slot, uint32_t fin_target_seq)
 {
@@ -134,7 +134,7 @@ void thread_recv_fin_fire(thread_recv_slot *slot, uint32_t fin_target_seq)
     cplat_local_lock_unlock(ctx->recv_window_mutex);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void thread_recv_fin_on_ack(potr_context *ctx, uint32_t ack_num)
 {

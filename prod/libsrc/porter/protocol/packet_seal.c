@@ -41,7 +41,7 @@ static_assert(POTR_CRYPTO_KEY_SIZE > 0U && POTR_CRYPTO_TAG_SIZE > 0U, "porter: c
 static uint64_t to_network_u64(uint64_t value);
 static int get_monotonic_ns(uint64_t *nanoseconds_out);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_tx_session_init(potr_internal_tx_session *session)
 {
@@ -55,7 +55,7 @@ void potr_internal_tx_session_init(potr_internal_tx_session *session)
     session->start_mono_valid = (get_monotonic_ns(&session->start_mono_ns) == CPLAT_OK);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_packet_seal(potr_internal_tx_session *session, const potr_packet *packet,
                               const uint8_t *key, uint8_t *wire, size_t *wire_len)
@@ -141,7 +141,7 @@ int potr_internal_packet_seal(potr_internal_tx_session *session, const potr_pack
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_packet_seal_for_context(potr_context *ctx, potr_internal_tx_session *session,
                                           const potr_packet *packet, uint8_t *wire, size_t *wire_len)
@@ -189,7 +189,7 @@ int potr_internal_packet_seal_for_context(potr_context *ctx, potr_internal_tx_se
     return ret;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_packet_open(potr_packet *packet, const uint8_t *wire_header, const uint8_t *key,
                               uint8_t *plaintext, size_t capacity)
@@ -256,7 +256,7 @@ int potr_internal_packet_open(potr_packet *packet, const uint8_t *wire_header, c
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_replay_window_prepare(potr_internal_replay_window *window, const potr_packet *packet)
 {
@@ -271,7 +271,7 @@ void potr_internal_replay_window_prepare(potr_internal_replay_window *window, co
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_replay_window_accept(potr_internal_replay_window *window, const potr_packet *packet)
 {

@@ -67,7 +67,7 @@ static int decode_service_object(const cJSON *svc_obj, const potr_global_config 
                                  potr_internal_config_service *owned, potr_internal_config_reporter *reporter,
                                  int *has_err_out);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_config_decode_root(const struct cJSON *root, potr_internal_config_reporter *reporter,
                                      potr_internal_config_id_list *id_list)
@@ -84,7 +84,7 @@ int potr_internal_config_decode_root(const struct cJSON *root, potr_internal_con
     return inspect_root_structure(root, reporter, &global_obj, &services_obj, id_list, &root_has_error);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_config_decode_validate_all(const struct cJSON *root, uint32_t roles,
                                              potr_config_service_fn on_service, potr_config_file_fn on_auth_file,
@@ -166,7 +166,7 @@ int potr_internal_config_decode_validate_all(const struct cJSON *root, uint32_t 
     return (any_error != 0) ? POTR_ERR_INVALID_CONFIG : POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_config_decode_target_service(const struct cJSON *root, int64_t service_id, uint32_t roles,
                                                potr_global_config *global_out,
@@ -282,7 +282,7 @@ int potr_internal_config_decode_target_service(const struct cJSON *root, int64_t
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_config_service_dispose(potr_internal_config_service *loaded)
 {

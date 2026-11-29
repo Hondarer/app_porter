@@ -95,12 +95,40 @@ static_assert(POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE == POTR_IDENTITY_SIZE,
 static_assert(POTR_FLOW_CONTROL_MONITOR_PAYLOAD_MAX <= POTR_DEFAULT_MAX_PAYLOAD,
               "porter: monitor list payload must fit in the default max payload");
 
+/**
+ *  @brief          64 ビット値をホスト バイト オーダーからネットワーク バイト オーダーへ変換します。
+ *  @param[in]      v       変換するホスト バイト オーダーの値。
+ *  @return         ネットワーク バイト オーダーに変換した値。
+ *
+ *  @details
+ *  `cplat_hton32()` を上位 32 ビットと下位 32 ビットに適用し、ワードを入れ替えて連結します。
+ */
 static uint64_t hton64(uint64_t v);
+
+/**
+ *  @brief          64 ビット値をネットワーク バイト オーダーからホスト バイト オーダーへ変換します。
+ *  @param[in]      v       変換するネットワーク バイト オーダーの値。
+ *  @return         ホスト バイト オーダーに変換した値。
+ *
+ *  @details
+ *  変換は対称であるため、`hton64()` をそのまま再利用します。
+ */
 static uint64_t ntoh64(uint64_t v);
+
+/**
+ *  @brief          セッション識別フィールドをパケットにネットワーク バイト オーダーで書き込みます。
+ *  @param[out]     packet  書き込み先パケット構造体へのポインター。
+ *  @param[in]      shdr    セッション識別ヘッダーへのポインター。
+ *
+ *  @details
+ *  `service_id`、`session_tv_sec`、`session_id`、`session_tv_nsec` をネットワーク バイト オーダーに変換して格納し、
+ *  `protocol_version` に `POTR_PROTOCOL_VERSION` をネットワーク バイト オーダーで設定します。
+ */
 static void fill_session_hdr(potr_packet *packet, const potr_internal_packet_session_hdr *shdr);
+
 static void put_network_order(uint8_t *destination, uint64_t value, size_t length);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_packet_build_nack(potr_packet *packet, const potr_internal_packet_session_hdr *shdr,
                                     uint32_t nack_num)
@@ -121,7 +149,8 @@ int potr_internal_packet_build_nack(potr_packet *packet, const potr_internal_pac
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 int potr_internal_packet_build_flow_control(potr_packet *packet, const potr_internal_packet_session_hdr *shdr,
                                             uint8_t *payload, uint8_t state, uint32_t send_limit)
 {
@@ -174,7 +203,8 @@ int potr_internal_packet_build_flow_control(potr_packet *packet, const potr_inte
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 int potr_internal_packet_build_flow_control_list(potr_packet *packet, const potr_internal_packet_session_hdr *shdr,
                                                  uint8_t *payload, const potr_internal_packet_session_hdr *receivers,
                                                  size_t count)
@@ -214,7 +244,8 @@ int potr_internal_packet_build_flow_control_list(potr_packet *packet, const potr
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 int potr_internal_packet_build_ping(potr_packet *packet, const potr_internal_packet_session_hdr *shdr, uint32_t seq_num,
                                     const uint8_t *health_payload, uint16_t health_payload_len)
 {
@@ -243,7 +274,7 @@ int potr_internal_packet_build_ping(potr_packet *packet, const potr_internal_pac
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_packet_build_reject(potr_packet *packet, const potr_internal_packet_session_hdr *shdr,
                                       uint32_t seq_num)
@@ -264,7 +295,7 @@ int potr_internal_packet_build_reject(potr_packet *packet, const potr_internal_p
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_packet_build_fin(potr_packet *packet, const potr_internal_packet_session_hdr *shdr)
 {
@@ -284,7 +315,7 @@ int potr_internal_packet_build_fin(potr_packet *packet, const potr_internal_pack
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_packet_build_fin_ack(potr_packet *packet, const potr_internal_packet_session_hdr *shdr,
                                        uint32_t fin_target_seq)
@@ -305,7 +336,7 @@ int potr_internal_packet_build_fin_ack(potr_packet *packet, const potr_internal_
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_packet_build_packed(potr_packet *out, const potr_internal_packet_session_hdr *shdr, uint32_t seq_num,
                                       const void *packed_payload, size_t payload_len)
@@ -328,7 +359,7 @@ int potr_internal_packet_build_packed(potr_packet *out, const potr_internal_pack
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_packet_unpack_next(const potr_packet *container, size_t *offset, potr_packet *elem_out)
 {
@@ -383,7 +414,7 @@ int potr_internal_packet_unpack_next(const potr_packet *container, size_t *offse
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_packet_parse(potr_packet *packet, const void *buf, size_t buf_len)
 {
@@ -447,7 +478,7 @@ int potr_internal_packet_parse(potr_packet *packet, const void *buf, size_t buf_
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 size_t potr_internal_packet_wire_size(const potr_packet *packet)
 {
@@ -459,13 +490,8 @@ size_t potr_internal_packet_wire_size(const potr_packet *packet)
     return POTR_PACKET_HEADER_SIZE + cplat_ntoh16(packet->payload_len);
 }
 
-/**
- *  @brief          64 ビット値をホスト バイト オーダーからネットワーク バイト オーダーへ変換します。
- *  @param[in]      v   変換するホスト バイト オーダーの値。
- *  @return         ネットワーク バイト オーダーに変換した値。
- *
- *  cplat_hton32() を上位 32 ビットと下位 32 ビットに適用し、ワードを入れ替えて連結します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static uint64_t hton64(uint64_t v)
 {
     uint32_t hi = cplat_hton32((uint32_t)(v >> 32));
@@ -474,26 +500,15 @@ static uint64_t hton64(uint64_t v)
     return ((uint64_t)lo << 32) | (uint64_t)hi;
 }
 
-/**
- *  @brief          64 ビット値をネットワーク バイト オーダーからホスト バイト オーダーへ変換します。
- *  @param[in]      v   変換するネットワーク バイト オーダーの値。
- *  @return         ホスト バイト オーダーに変換した値。
- *
- *  変換は対称であるため hton64() をそのまま再利用します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static uint64_t ntoh64(uint64_t v)
 {
     return hton64(v); /* 対称変換 */
 }
 
-/**
- *  @brief          セッション識別フィールドをパケットにネットワーク バイト オーダーで書き込みます。
- *  @param[out]     packet  書き込み先パケット構造体へのポインター。
- *  @param[in]      shdr    セッション識別ヘッダーへのポインター。
- *
- *  service_id・session_tv_sec・session_id・session_tv_nsec を NBO に変換して格納し、
- *  protocol_version に POTR_PROTOCOL_VERSION を NBO で設定します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void fill_session_hdr(potr_packet *packet, const potr_internal_packet_session_hdr *shdr)
 {
     packet->service_id = (int64_t)hton64((uint64_t)shdr->service_id);

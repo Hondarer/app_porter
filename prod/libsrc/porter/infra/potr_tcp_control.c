@@ -26,7 +26,7 @@
 #include <porter/protocol/packet.h>
 #include <porter/protocol/packet_seal.h>
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_tcp_send_control_packet(potr_context *ctx, const potr_packet *pkt)
 {

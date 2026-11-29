@@ -171,7 +171,7 @@ int main(int argc, char *argv[])
     #pragma warning(pop)
 #endif
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void handle_client_session(ClientFd fd)
 {

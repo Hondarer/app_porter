@@ -206,35 +206,259 @@ typedef struct porter_test_session
 static void init_screen_stop_lock(void);
 static cplat_local_lock *get_screen_stop_lock(void);
 static void set_stop_target_screen(cplat_local_lock *stop_lock, cplat_pinned_prompt *screen);
+
+/**
+ *  @brief          データがテキストかバイナリかを判定します。
+ *  @param[in]      data    判定対象のデータ。
+ *  @param[in]      len     データのバイト数。
+ *  @return         テキストと判定した場合は 1、バイナリと判定した場合は 0 を返します。
+ *
+ *  全バイトを走査し、NUL (0x00)、\\t / \\n / \\r 以外の C0 制御文字
+ *  (0x01-0x08, 0x0B, 0x0C, 0x0E-0x1F)、DEL (0x7F)、
+ *  UTF-8 で無効な 0xFE / 0xFF のいずれかが含まれる場合にバイナリと判定します。
+ */
 static int is_text_data(const void *data, size_t len);
+
+/**
+ *  @brief          終了要求 callback。
+ *  @param[in]      event   終了イベント。
+ *  @param[in]      context 未使用。
+ */
 static void porter_test_shutdown_request_callback(const cplat_shutdown_event *event, void *context);
+
+/**
+ *  @brief          32 ビット整数をリトル エンディアンで書き込みます。
+ *  @param[out]     dest    書き込み先 (4 [byte] 以上)。
+ *  @param[in]      value   書き込む値。
+ */
 static void write_u32_le(unsigned char *dest, uint32_t value);
+
+/**
+ *  @brief          リトル エンディアンの 32 ビット整数を読み取ります。
+ *  @param[in]      src     読み取り元 (4 [byte] 以上)。
+ *  @return         読み取った値を返します。
+ */
 static uint32_t read_u32_le(const unsigned char *src);
+
+/**
+ *  @brief          単調クロックの現在値を [ms] で返します。
+ *  @return         現在値を返します。取得に失敗した場合は 0 を返します。
+ *
+ *  経過時間の表示と送信の打ち切り判定だけに使うため、失敗した場合は経過時間が 0 になるだけで、呼び出し元へ通知しません。
+ */
 static uint64_t monotonic_ms(void);
+
+/**
+ *  @brief          burst のメッセージかどうかを判定します。
+ *  @param[in]      data    受信データ。
+ *  @param[in]      len     データのバイト数。
+ *  @return         burst のメッセージの場合は 1、それ以外は 0 を返します。
+ */
 static int is_burst_message(const void *data, size_t len);
+
+/**
+ *  @brief          burst のメッセージを検証し、集計と表示を更新します。
+ *  @param[in]      data    受信データ (is_burst_message が 1 を返したもの)。
+ *
+ *  通し番号 0 のメッセージで集計を初期化します。\n
+ *  期待した通し番号と一致しない場合は out_of_order を数え、受けた通し番号の次を期待し直します。\n
+ *  最後のメッセージ (通し番号 = 総件数 - 1) を受けたとき BURST_RESULT を、BURST_PROGRESS_INTERVAL 件ごとに
+ *  BURST_PROGRESS を表示します。
+ */
 static void on_burst_message(const void *data);
+
+/**
+ *  @brief          全経路の状態をカンマ区切りで書き込みます。
+ *
+ *  成功時の結果コードは `CPLAT_OK` です。`cplat_snprintf()` の戻り値は文字数ではないため、
+ *  `CPLAT_OK` の後に `strlen()` で書き込んだ長さを得て、書き込み位置を進めます。
+ *  書式化に失敗した場合は、出力先を空文字列へ戻し、その結果コードを返します。
+ *  失敗した時点の不完全な一覧は残しません。
+ *  この関数は porter-test の内部だけで使い、公開 API にはしません。
+ *
+ *  @param[out]     dest       書き込み先。NULL の場合は失敗の結果コードを返します。
+ *                             有効な場合は最初に空文字列を設定します。
+ *  @param[in]      dest_size  dest の容量 [byte]。0 の場合は失敗の結果コードを返します。
+ *  @param[in]      states     `POTR_MAX_PATH` 個の状態。NULL の場合は全経路を 0 とします。
+ *  @return         成功時は `CPLAT_OK` です。dest が NULL、または dest_size が 0 の場合は
+ *                  `CPLAT_ERR_INVALID_ARGUMENT` です。書式化に失敗した場合は、その結果コードです。
+ *
+ *  @par            スレッド セーフ
+ *  共有する状態を持ちません。dest をほかのスレッドが同時に使わない限り、スレッド セーフです。
+ */
 static int format_path_states(char *dest, size_t dest_size, const int *states);
+
+/**
+ *  @brief          受信コールバック関数。
+ *  @param[in]      service_id  サービスの ID。
+ *  @param[in]      peer_id     ピア識別子 (N:1 モード時は非ゼロ、1:1 モード時は 0)。
+ *  @param[in]      event       イベント種別。
+ *  @param[in]      data        受信データまたは path 状態配列。
+ *  @param[in]      len         受信データ長または path index。
+ */
 static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, const void *data, size_t len);
+
+/**
+ *  @brief          トレース フック コールバック。指定レベル以上のメッセージを stderr へ出力します。
+ *  @param[in]      prev      チェーン継続用の前エントリ。
+ *  @param[in]      handle    trace を行った tracer ハンドル。
+ *  @param[in]      level     trace レベル。
+ *  @param[in]      timestamp 解決済みタイムスタンプ。
+ *  @param[in]      message   解決済みメッセージ文字列。
+ *  @param[in]      context   しきい値レベル (cplat_trace_level *) を指すポインター。
+ */
 static void trace_console_hook(cplat_tracer_hook_entry *prev, cplat_tracer *handle, cplat_trace_level level,
                                const cplat_timespec *timestamp, const char *message, void *context);
+
+/**
+ *  @brief          ログ レベル文字列を cplat_trace_level に変換します。
+ *  @param[in]      str     レベル文字列 (VERBOSE/INFO/WARNING/ERROR/CRITICAL)。
+ *  @param[out]     out     変換結果の格納先。
+ *  @return         変換に成功した場合は 1、未知の文字列の場合は 0 を返します。
+ */
 static int parse_trace_level(const char *str, cplat_trace_level *out);
+
+/**
+ *  @brief          ロール文字列を potr_role に変換します。
+ *  @param[in]      str     ロール文字列 (sender/receiver、大文字小文字不問)。
+ *  @param[out]     out     変換結果の格納先。
+ *  @return         変換に成功した場合は 1、未知の文字列の場合は 0 を返します。
+ */
 static int parse_role(const char *str, potr_role *out);
+
+/**
+ *  @brief          文字列先頭の空白を読み飛ばす。
+ *  @param[in]      p 文字列。
+ *  @return         空白以外の先頭位置を返します。
+ */
 static char *skip_spaces(char *p);
+
+/**
+ *  @brief          文字列末尾の空白を削除します。
+ *  @param[in,out]  s 文字列。
+ */
 static void trim_right(char *s);
+
+/**
+ *  @brief          次の空白区切りトークンを取得します。
+ *  @param[in,out]  cursor 解析位置。
+ *  @return         トークン先頭。トークンがない場合は NULL。
+ */
 static char *next_token(char **cursor);
+
+/**
+ *  @brief          前後が同じ引用符なら引用符を外す。
+ *  @param[in,out]  value 文字列。
+ *  @return         引用符を外した文字列。
+ */
 static char *strip_matching_quotes(char *value);
+
+/**
+ *  @brief          対話コマンドのヘルプを表示します。
+ */
 static void print_interactive_help(void);
+
+/**
+ *  @brief          ファイルをバイナリ モードで読み込む。
+ *  @param[in]      path        ファイル パス。
+ *  @param[out]     data_out    読み込んだデータの格納先 (malloc 確保、呼び出し元が free する)。
+ *  @param[out]     len_out     読み込んだデータのバイト数の格納先。
+ *  @return         成功時は 0、失敗時は -1 を返します。
+ *                  失敗時はエラー メッセージを stderr に出力します。
+ */
 static int read_file_data(const char *path, unsigned char **data_out, size_t *len_out);
+
+/**
+ *  @brief          send / file コマンドを処理して 1 件送信します。
+ *  @param[in]      handle  サービス ハンドル。
+ *  @param[in]      is_file ファイル送信の場合は 1、テキスト送信の場合は 0。
+ *  @param[in,out]  cursor  コマンド名の次を指す解析位置。解析中に一部を書き換えます。
+ *
+ *  送信に失敗してもエラーを表示するのみで REPL は継続します。
+ */
 static void apply_send_command(potr_context *handle, int is_file, char *cursor);
+
+/**
+ *  @brief          burst コマンドを処理して、通し番号つきのメッセージを連続して送信します。
+ *  @param[in]      handle  サービス ハンドル。
+ *  @param[in,out]  cursor  コマンド名の次を指す解析位置。解析中に一部を書き換えます。
+ *
+ *  書式は `burst [-b|--blocking] <count> <bytes>` です。\n
+ *  メッセージの先頭 16 [byte] は、識別子、通し番号 (0 始まり)、総件数で、残りは固定のパターンです。\n
+ *  POTR_SEND_BLOCKING を指定しない場合に POTR_ERR_FULL を受けたときは、BURST_RETRY_WAIT_MS 待って送り直し、
+ *  送り直した回数を数えます。1 件が BURST_STALL_LIMIT_MS 進まない場合は打ち切ります。\n
+ *  終了時に BURST_SENT の 1 行を表示します。
+ */
 static void apply_burst_command(potr_context *handle, char *cursor);
+
+/**
+ *  @brief          トレーサーの hook 設定と開始を一度だけ実施します。
+ *
+ *  しきい値は s_trace_level を参照するため、設定後の log コマンドによる変更も反映されます。\n
+ *  potr_tracer_get() が NULL を返した場合や hook の設定または開始に失敗した場合は、診断を出して開始済みとせず、呼び出し元へ通知しません
+ *  (呼び出し元に取れる行動がないため)。開始に失敗した場合は、設定した hook を外します。
+ *  hook が二重に登録されて表示が重複することを防ぎ、次の呼び出しで再び開始を試みるためです。\n
+ *  診断の出力先は、s_screen が NULL の場合は標準エラー出力、それ以外は s_screen の標準エラー出力のチャネルです。
+ */
 static void ensure_tracer_started(void);
+
+/**
+ *  @brief          結果コードをシンボル文字列へ変換します。
+ *  @param[in]      err  porter の結果コード。
+ *  @return         定数名を表す静的文字列。
+ */
 static const char *potr_err_name(int err);
+
+/**
+ *  @brief          サービスを開く処理の失敗理由を標準エラー出力へ表示します。
+ *  @param[in]      service_id  対象のサービス ID。
+ *  @param[in]      err         porter の結果コード。
+ */
 static void print_open_failure(int64_t service_id, int err);
+
+/**
+ *  @brief          サービスを開きます。
+ *  @param[in,out]  session     セッション状態。
+ *  @param[in]      role        ロール。
+ *  @param[in]      config_path 設定ファイルのパス。
+ *  @param[in]      service_id  サービスの ID。
+ *  @return         成功時は 0、失敗時は -1 を返します。
+ */
 static int do_open(porter_test_session *session, potr_role role, const char *config_path, int64_t service_id);
+
+/**
+ *  @brief          サービスを閉じます。
+ *  @param[in,out]  session セッション状態。
+ */
 static void do_close(porter_test_session *session);
+
+/**
+ *  @brief          open コマンドを処理します。
+ *  @param[in,out]  session セッション状態。
+ *  @param[in,out]  cursor  コマンド名の次を指す解析位置。
+ */
 static void handle_open_command(porter_test_session *session, char *cursor);
+
+/**
+ *  @brief          log コマンドを処理します。
+ *  @param[in,out]  cursor コマンド名の次を指す解析位置。
+ */
 static void handle_log_command(char *cursor);
+
+/**
+ *  @brief          対話コマンド 1 行を処理します。
+ *  @param[in,out]  session セッション状態。
+ *  @param[in,out]  line    入力行。解析中に一部を書き換えます。
+ *  @return         1: 継続、0: 終了。
+ */
 static int process_line(porter_test_session *session, char *line);
+
+/**
+ *  @brief          プロンプトに表示する状態文字列を生成します。
+ *  @param[in]      session セッション状態。
+ *  @param[out]     buf     格納先バッファー。
+ *  @param[in]      size    バッファーのサイズ。
+ */
 static void build_prompt_state(const porter_test_session *session, char *buf, size_t size);
 
 /**
@@ -507,16 +731,8 @@ static void set_stop_target_screen(cplat_local_lock *stop_lock, cplat_pinned_pro
     cplat_local_lock_unlock(stop_lock);
 }
 
-/**
- *  @brief          データがテキストかバイナリかを判定します。
- *  @param[in]      data    判定対象のデータ。
- *  @param[in]      len     データのバイト数。
- *  @return         テキストと判定した場合は 1、バイナリと判定した場合は 0 を返します。
- *
- *  全バイトを走査し、NUL (0x00)、\\t / \\n / \\r 以外の C0 制御文字
- *  (0x01-0x08, 0x0B, 0x0C, 0x0E-0x1F)、DEL (0x7F)、
- *  UTF-8 で無効な 0xFE / 0xFF のいずれかが含まれる場合にバイナリと判定します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static int is_text_data(const void *data, size_t len)
 {
     const unsigned char *p = (const unsigned char *)data;
@@ -550,11 +766,8 @@ static int is_text_data(const void *data, size_t len)
     return 1;
 }
 
-/**
- *  @brief          終了要求 callback。
- *  @param[in]      event   終了イベント。
- *  @param[in]      context 未使用。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void porter_test_shutdown_request_callback(const cplat_shutdown_event *event, void *context)
 {
     cplat_local_lock *stop_lock;
@@ -584,11 +797,8 @@ static void porter_test_shutdown_request_callback(const cplat_shutdown_event *ev
     }
 }
 
-/**
- *  @brief          32 ビット整数をリトル エンディアンで書き込みます。
- *  @param[out]     dest    書き込み先 (4 [byte] 以上)。
- *  @param[in]      value   書き込む値。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void write_u32_le(unsigned char *dest, uint32_t value)
 {
     dest[0] = (unsigned char)(value & 0xFFU);
@@ -597,22 +807,15 @@ static void write_u32_le(unsigned char *dest, uint32_t value)
     dest[3] = (unsigned char)((value >> 24) & 0xFFU);
 }
 
-/**
- *  @brief          リトル エンディアンの 32 ビット整数を読み取ります。
- *  @param[in]      src     読み取り元 (4 [byte] 以上)。
- *  @return         読み取った値を返します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static uint32_t read_u32_le(const unsigned char *src)
 {
     return (uint32_t)src[0] | ((uint32_t)src[1] << 8) | ((uint32_t)src[2] << 16) | ((uint32_t)src[3] << 24);
 }
 
-/**
- *  @brief          単調クロックの現在値を [ms] で返します。
- *  @return         現在値を返します。取得に失敗した場合は 0 を返します。
- *
- *  経過時間の表示と送信の打ち切り判定だけに使うため、失敗した場合は経過時間が 0 になるだけで、呼び出し元へ通知しません。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static uint64_t monotonic_ms(void)
 {
     uint64_t now = 0U;
@@ -625,26 +828,15 @@ static uint64_t monotonic_ms(void)
     return now;
 }
 
-/**
- *  @brief          burst のメッセージかどうかを判定します。
- *  @param[in]      data    受信データ。
- *  @param[in]      len     データのバイト数。
- *  @return         burst のメッセージの場合は 1、それ以外は 0 を返します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static int is_burst_message(const void *data, size_t len)
 {
     return len >= BURST_HEADER_SIZE && memcmp(data, BURST_MAGIC, BURST_MAGIC_SIZE) == 0;
 }
 
-/**
- *  @brief          burst のメッセージを検証し、集計と表示を更新します。
- *  @param[in]      data    受信データ (is_burst_message が 1 を返したもの)。
- *
- *  通し番号 0 のメッセージで集計を初期化します。\n
- *  期待した通し番号と一致しない場合は out_of_order を数え、受けた通し番号の次を期待し直します。\n
- *  最後のメッセージ (通し番号 = 総件数 - 1) を受けたとき BURST_RESULT を、BURST_PROGRESS_INTERVAL 件ごとに
- *  BURST_PROGRESS を表示します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void on_burst_message(const void *data)
 {
     const unsigned char *bytes = (const unsigned char *)data;
@@ -685,25 +877,8 @@ static void on_burst_message(const void *data)
     }
 }
 
-/**
- *  @brief          全経路の状態をカンマ区切りで書き込みます。
- *
- *  成功時の結果コードは `CPLAT_OK` です。`cplat_snprintf()` の戻り値は文字数ではないため、
- *  `CPLAT_OK` の後に `strlen()` で書き込んだ長さを得て、書き込み位置を進めます。
- *  書式化に失敗した場合は、出力先を空文字列へ戻し、その結果コードを返します。
- *  失敗した時点の不完全な一覧は残しません。
- *  この関数は porter-test の内部だけで使い、公開 API にはしません。
- *
- *  @param[out]     dest       書き込み先。NULL の場合は失敗の結果コードを返します。
- *                             有効な場合は最初に空文字列を設定します。
- *  @param[in]      dest_size  dest の容量 [byte]。0 の場合は失敗の結果コードを返します。
- *  @param[in]      states     `POTR_MAX_PATH` 個の状態。NULL の場合は全経路を 0 とします。
- *  @return         成功時は `CPLAT_OK` です。dest が NULL、または dest_size が 0 の場合は
- *                  `CPLAT_ERR_INVALID_ARGUMENT` です。書式化に失敗した場合は、その結果コードです。
- *
- *  @par            スレッド セーフ
- *  共有する状態を持ちません。dest をほかのスレッドが同時に使わない限り、スレッド セーフです。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static int format_path_states(char *dest, size_t dest_size, const int *states)
 {
     size_t offset = 0U;
@@ -756,14 +931,8 @@ static int format_path_states(char *dest, size_t dest_size, const int *states)
     return CPLAT_OK;
 }
 
-/**
- *  @brief          受信コールバック関数。
- *  @param[in]      service_id  サービスの ID。
- *  @param[in]      peer_id     ピア識別子 (N:1 モード時は非ゼロ、1:1 モード時は 0)。
- *  @param[in]      event       イベント種別。
- *  @param[in]      data        受信データまたは path 状態配列。
- *  @param[in]      len         受信データ長または path index。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, const void *data, size_t len)
 {
     char buf[POTR_MAX_PAYLOAD + 1];
@@ -904,15 +1073,8 @@ static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, 
     }
 }
 
-/**
- *  @brief          トレース フック コールバック。指定レベル以上のメッセージを stderr へ出力します。
- *  @param[in]      prev      チェーン継続用の前エントリ。
- *  @param[in]      handle    trace を行った tracer ハンドル。
- *  @param[in]      level     trace レベル。
- *  @param[in]      timestamp 解決済みタイムスタンプ。
- *  @param[in]      message   解決済みメッセージ文字列。
- *  @param[in]      context   しきい値レベル (cplat_trace_level *) を指すポインター。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void trace_console_hook(cplat_tracer_hook_entry *prev, cplat_tracer *handle, cplat_trace_level level,
                                const cplat_timespec *timestamp, const char *message, void *context)
 {
@@ -948,12 +1110,8 @@ static void trace_console_hook(cplat_tracer_hook_entry *prev, cplat_tracer *hand
     cplat_tracer_call_next_hook(prev, handle, level, timestamp, message);
 }
 
-/**
- *  @brief          ログ レベル文字列を cplat_trace_level に変換します。
- *  @param[in]      str     レベル文字列 (VERBOSE/INFO/WARNING/ERROR/CRITICAL)。
- *  @param[out]     out     変換結果の格納先。
- *  @return         変換に成功した場合は 1、未知の文字列の場合は 0 を返します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static int parse_trace_level(const char *str, cplat_trace_level *out)
 {
     static const struct
@@ -998,12 +1156,8 @@ static int parse_trace_level(const char *str, cplat_trace_level *out)
     return 0;
 }
 
-/**
- *  @brief          ロール文字列を potr_role に変換します。
- *  @param[in]      str     ロール文字列 (sender/receiver、大文字小文字不問)。
- *  @param[out]     out     変換結果の格納先。
- *  @return         変換に成功した場合は 1、未知の文字列の場合は 0 を返します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static int parse_role(const char *str, potr_role *out)
 {
     if (str == NULL)
@@ -1026,11 +1180,8 @@ static int parse_role(const char *str, potr_role *out)
     return 0;
 }
 
-/**
- *  @brief          文字列先頭の空白を読み飛ばす。
- *  @param[in]      p 文字列。
- *  @return         空白以外の先頭位置を返します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static char *skip_spaces(char *p)
 {
     while (p != NULL && (*p == ' ' || *p == '\t'))
@@ -1041,10 +1192,8 @@ static char *skip_spaces(char *p)
     return p;
 }
 
-/**
- *  @brief          文字列末尾の空白を削除します。
- *  @param[in,out]  s 文字列。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void trim_right(char *s)
 {
     size_t len;
@@ -1063,11 +1212,8 @@ static void trim_right(char *s)
     s[len] = '\0';
 }
 
-/**
- *  @brief          次の空白区切りトークンを取得します。
- *  @param[in,out]  cursor 解析位置。
- *  @return         トークン先頭。トークンがない場合は NULL。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static char *next_token(char **cursor)
 {
     char *p;
@@ -1103,11 +1249,8 @@ static char *next_token(char **cursor)
     return start;
 }
 
-/**
- *  @brief          前後が同じ引用符なら引用符を外す。
- *  @param[in,out]  value 文字列。
- *  @return         引用符を外した文字列。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static char *strip_matching_quotes(char *value)
 {
     size_t len;
@@ -1126,9 +1269,8 @@ static char *strip_matching_quotes(char *value)
     return value;
 }
 
-/**
- *  @brief          対話コマンドのヘルプを表示します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void print_interactive_help(void)
 {
     /* 利用者が画面で確認するヘルプの表示であり、失敗を伝える先がないため、この関数の表示の戻り値は明示的に破棄する。 */
@@ -1157,14 +1299,8 @@ static void print_interactive_help(void)
                                      "  exit, quit                              終了します。\n");
 }
 
-/**
- *  @brief          ファイルをバイナリ モードで読み込む。
- *  @param[in]      path        ファイル パス。
- *  @param[out]     data_out    読み込んだデータの格納先 (malloc 確保、呼び出し元が free する)。
- *  @param[out]     len_out     読み込んだデータのバイト数の格納先。
- *  @return         成功時は 0、失敗時は -1 を返します。
- *                  失敗時はエラー メッセージを stderr に出力します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static int read_file_data(const char *path, unsigned char **data_out, size_t *len_out)
 {
     FILE *fp = NULL;
@@ -1244,14 +1380,8 @@ static int read_file_data(const char *path, unsigned char **data_out, size_t *le
     return 0;
 }
 
-/**
- *  @brief          send / file コマンドを処理して 1 件送信します。
- *  @param[in]      handle  サービス ハンドル。
- *  @param[in]      is_file ファイル送信の場合は 1、テキスト送信の場合は 0。
- *  @param[in,out]  cursor  コマンド名の次を指す解析位置。解析中に一部を書き換えます。
- *
- *  送信に失敗してもエラーを表示するのみで REPL は継続します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void apply_send_command(potr_context *handle, int is_file, char *cursor)
 {
     char *payload;
@@ -1385,17 +1515,8 @@ static void apply_send_command(potr_context *handle, int is_file, char *cursor)
     cplat_free(file_data); /* テキスト送信時は NULL */
 }
 
-/**
- *  @brief          burst コマンドを処理して、通し番号つきのメッセージを連続して送信します。
- *  @param[in]      handle  サービス ハンドル。
- *  @param[in,out]  cursor  コマンド名の次を指す解析位置。解析中に一部を書き換えます。
- *
- *  書式は `burst [-b|--blocking] <count> <bytes>` です。\n
- *  メッセージの先頭 16 [byte] は、識別子、通し番号 (0 始まり)、総件数で、残りは固定のパターンです。\n
- *  POTR_SEND_BLOCKING を指定しない場合に POTR_ERR_FULL を受けたときは、BURST_RETRY_WAIT_MS 待って送り直し、
- *  送り直した回数を数えます。1 件が BURST_STALL_LIMIT_MS 進まない場合は打ち切ります。\n
- *  終了時に BURST_SENT の 1 行を表示します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void apply_burst_command(potr_context *handle, char *cursor)
 {
     char *token;
@@ -1555,15 +1676,8 @@ static void apply_burst_command(potr_context *handle, char *cursor)
     }
 }
 
-/**
- *  @brief          トレーサーの hook 設定と開始を一度だけ実施します。
- *
- *  しきい値は s_trace_level を参照するため、設定後の log コマンドによる変更も反映されます。\n
- *  potr_tracer_get() が NULL を返した場合や hook の設定または開始に失敗した場合は、診断を出して開始済みとせず、呼び出し元へ通知しません
- *  (呼び出し元に取れる行動がないため)。開始に失敗した場合は、設定した hook を外します。
- *  hook が二重に登録されて表示が重複することを防ぎ、次の呼び出しで再び開始を試みるためです。\n
- *  診断の出力先は、s_screen が NULL の場合は標準エラー出力、それ以外は s_screen の標準エラー出力のチャネルです。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void ensure_tracer_started(void)
 {
     cplat_tracer *tracer;
@@ -1624,11 +1738,8 @@ static void ensure_tracer_started(void)
     s_tracer_started = 1;
 }
 
-/**
- *  @brief          結果コードをシンボル文字列へ変換します。
- *  @param[in]      err  porter の結果コード。
- *  @return         定数名を表す静的文字列。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static const char *potr_err_name(int err)
 {
     switch (err)
@@ -1672,11 +1783,8 @@ static const char *potr_err_name(int err)
     }
 }
 
-/**
- *  @brief          サービスを開く処理の失敗理由を標準エラー出力へ表示します。
- *  @param[in]      service_id  対象のサービス ID。
- *  @param[in]      err         porter の結果コード。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void print_open_failure(int64_t service_id, int err)
 {
     if (err == POTR_ERR_INVALID_CONFIG)
@@ -1700,14 +1808,8 @@ static void print_open_failure(int64_t service_id, int err)
     }
 }
 
-/**
- *  @brief          サービスを開きます。
- *  @param[in,out]  session     セッション状態。
- *  @param[in]      role        ロール。
- *  @param[in]      config_path 設定ファイルのパス。
- *  @param[in]      service_id  サービスの ID。
- *  @return         成功時は 0、失敗時は -1 を返します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static int do_open(porter_test_session *session, potr_role role, const char *config_path, int64_t service_id)
 {
     potr_type svc_type;
@@ -1806,10 +1908,8 @@ static int do_open(porter_test_session *session, potr_role role, const char *con
     return 0;
 }
 
-/**
- *  @brief          サービスを閉じます。
- *  @param[in,out]  session セッション状態。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void do_close(porter_test_session *session)
 {
     int ret;
@@ -1846,11 +1946,8 @@ static void do_close(porter_test_session *session)
     (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT, "サービスを閉じました。\n");
 }
 
-/**
- *  @brief          open コマンドを処理します。
- *  @param[in,out]  session セッション状態。
- *  @param[in,out]  cursor  コマンド名の次を指す解析位置。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void handle_open_command(porter_test_session *session, char *cursor)
 {
     char *role_token;
@@ -1890,10 +1987,8 @@ static void handle_open_command(porter_test_session *session, char *cursor)
     (void)do_open(session, role, config_token, service_id);
 }
 
-/**
- *  @brief          log コマンドを処理します。
- *  @param[in,out]  cursor コマンド名の次を指す解析位置。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void handle_log_command(char *cursor)
 {
     char *level_token;
@@ -1927,12 +2022,8 @@ static void handle_log_command(char *cursor)
                                      level_token);
 }
 
-/**
- *  @brief          対話コマンド 1 行を処理します。
- *  @param[in,out]  session セッション状態。
- *  @param[in,out]  line    入力行。解析中に一部を書き換えます。
- *  @return         1: 継続、0: 終了。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static int process_line(porter_test_session *session, char *line)
 {
     char *cursor;
@@ -2012,12 +2103,8 @@ static int process_line(porter_test_session *session, char *line)
     return 1;
 }
 
-/**
- *  @brief          プロンプトに表示する状態文字列を生成します。
- *  @param[in]      session セッション状態。
- *  @param[out]     buf     格納先バッファー。
- *  @param[in]      size    バッファーのサイズ。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void build_prompt_state(const porter_test_session *session, char *buf, size_t size)
 {
     /*

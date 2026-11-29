@@ -77,7 +77,8 @@ static int read_stream_bytes(potr_context *ctx, cplat_socket socket, cplat_socke
 static int read_stream_record(potr_context *ctx, cplat_socket socket, cplat_socket_watch *watch,
                               cplat_socket_wait_cancel *cancel, uint8_t *wire, potr_packet *packet, uint64_t deadline);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 void potr_internal_certificate_state_dispose(potr_internal_certificate_state *state)
 {
     if (state != NULL)
@@ -88,7 +89,8 @@ void potr_internal_certificate_state_dispose(potr_internal_certificate_state *st
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 int potr_internal_certificate_initialize(potr_context *ctx, const potr_service_def *service)
 {
     potr_internal_auth_config config = {0};
@@ -150,7 +152,8 @@ int potr_internal_certificate_initialize(potr_context *ctx, const potr_service_d
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 void potr_internal_certificate_dispose(potr_context *ctx)
 {
     if (ctx == NULL)
@@ -169,7 +172,8 @@ void potr_internal_certificate_dispose(potr_context *ctx)
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, const uint8_t *wire_header,
     const cplat_ipv4_endpoint *sender, int path_idx)
 {
@@ -350,7 +354,8 @@ out_unlock:
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 void potr_internal_certificate_tick(potr_context *ctx, uint64_t now_ms)
 {
     potr_internal_certificate_state *state;
@@ -464,7 +469,8 @@ void potr_internal_certificate_tick(potr_context *ctx, uint64_t now_ms)
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 int potr_internal_certificate_key(potr_context *ctx, const potr_internal_tx_session *session,
     const potr_packet *packet, int sending, uint8_t key[POTR_CRYPTO_KEY_SIZE])
 {
@@ -543,7 +549,8 @@ int potr_internal_certificate_key(potr_context *ctx, const potr_internal_tx_sess
     return ret;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 int potr_internal_certificate_connect(potr_context *ctx, cplat_socket socket, cplat_socket_watch *watch,
                                       cplat_socket_wait_cancel *cancel, const potr_packet *first)
 {

@@ -47,21 +47,21 @@ static int tcp_send_ping_packet(potr_context *ctx, int path_idx);
 static void health_thread_func(void *arg);
 static void tcp_health_thread_func(void *arg);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_tcp_send_ping_now(potr_context *ctx, int path_idx)
 {
     return tcp_send_ping_packet(ctx, path_idx);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_tcp_announce_ping_state_locked(potr_context *ctx, int path_idx)
 {
     return tcp_write_ping_locked(ctx, path_idx, 0);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_health_thread_start(potr_context *ctx)
 {
@@ -148,7 +148,7 @@ int potr_internal_health_thread_start(potr_context *ctx)
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_health_thread_stop(potr_context *ctx)
 {
@@ -167,14 +167,14 @@ void potr_internal_health_thread_stop(potr_context *ctx)
     ctx->health_thread[0] = NULL;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_health_thread_wake(potr_context *ctx)
 {
     signal_health_thread(ctx, 0);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_tcp_health_thread_start(potr_context *ctx, int path_idx)
 {
@@ -241,7 +241,7 @@ int potr_internal_tcp_health_thread_start(potr_context *ctx, int path_idx)
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_tcp_health_thread_stop(potr_context *ctx, int path_idx)
 {
@@ -286,14 +286,14 @@ void potr_internal_tcp_health_thread_stop(potr_context *ctx, int path_idx)
     cplat_local_lock_unlock(ctx->health_mutex[path_idx]);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_tcp_health_thread_wake(potr_context *ctx, int path_idx)
 {
     signal_health_thread(ctx, path_idx);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_tcp_health_thread_wake_all(potr_context *ctx)
 {

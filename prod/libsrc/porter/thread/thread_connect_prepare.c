@@ -42,7 +42,8 @@
 
 #include "thread_connect_prepare.h"
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 int thread_connect_read_first_packet(const cplat_socket fd, cplat_socket_watch *watch,
                                      cplat_socket_wait_cancel *cancel, uint8_t *buf, const size_t max_buf,
                                      size_t *len_out, const int timeout_ms)
@@ -127,7 +128,8 @@ int thread_connect_read_first_packet(const cplat_socket fd, cplat_socket_watch *
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 tcp_session_cmp thread_connect_session_compare(const potr_context *ctx, const potr_packet *pkt)
 {
     cplat_timespec pkt_session_ts;
@@ -161,7 +163,8 @@ tcp_session_cmp thread_connect_session_compare(const potr_context *ctx, const po
     return TCP_SESSION_SAME;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 cplat_socket thread_connect_with_timeout(potr_context *ctx, const int path_idx, cplat_socket_wait_cancel *cancel,
                                          cplat_socket_watch **watch_out)
 {
@@ -291,7 +294,8 @@ cplat_socket thread_connect_with_timeout(potr_context *ctx, const int path_idx, 
     return sock;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 int thread_connect_peer_allowed(const potr_context *ctx, const int path_idx, const cplat_ipv4_endpoint *peer_addr)
 {
     if (ctx->service.src_addr[path_idx][0] != '\0' && peer_addr->address != ctx->src_addr_resolved[path_idx])

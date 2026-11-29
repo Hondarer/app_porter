@@ -13,7 +13,7 @@
 #include <porter/protocol/receiver_report.h>
 #include <porter/infra/potr_trace.h>
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_path_group_select(potr_context *ctx, potr_internal_peer_context *peer,
     potr_internal_path_group_result *result)

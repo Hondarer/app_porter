@@ -53,7 +53,7 @@ static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *dat
 static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t len, int flags,
                           uint16_t base_flags);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_service_send(potr_context *handle, potr_peer_id peer_id, const void *data, size_t len, int flags)
 {

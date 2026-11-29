@@ -32,7 +32,7 @@
 static int dispatch_fin(thread_recv_slot *slot, const potr_packet *pkt);
 static int dispatch_ping(thread_recv_slot *slot, const potr_packet *pkt, int path_idx);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void thread_recv_apply_remote_path_ping_state(uint8_t *dst, const uint8_t *src, size_t count)
 {
@@ -47,7 +47,7 @@ void thread_recv_apply_remote_path_ping_state(uint8_t *dst, const uint8_t *src, 
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void thread_recv_wake_udp_interrupt_ping(potr_context *ctx, int state_changed)
 {
@@ -58,7 +58,7 @@ void thread_recv_wake_udp_interrupt_ping(potr_context *ctx, int state_changed)
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int path_idx,
                                 const cplat_ipv4_endpoint *sender)

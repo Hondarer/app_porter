@@ -23,7 +23,7 @@
 
 #include "thread_recv_validate.h"
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int thread_recv_authenticate_packet(potr_context *ctx, potr_packet *pkt, const uint8_t *wire_hdr,
                                     const char *log_prefix, int path_idx)
@@ -73,7 +73,7 @@ int thread_recv_authenticate_packet(potr_context *ctx, potr_packet *pkt, const u
     return ret;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int thread_recv_replay_packet(potr_internal_replay_window *window, const potr_packet *packet,
                                const uint8_t *wire_header)
@@ -96,7 +96,7 @@ int thread_recv_replay_packet(potr_internal_replay_window *window, const potr_pa
     return ret;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int thread_recv_check_src_addr(const potr_context *ctx, const cplat_ipv4_endpoint *sender)
 {

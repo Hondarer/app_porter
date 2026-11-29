@@ -100,7 +100,7 @@ static int start_threads_udp(potr_context *ctx, potr_role role);
 static int open_service_impl(const potr_global_config *global, const potr_service_def *service, potr_role role,
                              potr_recv_fn callback, potr_context **handle, int check_config);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int api_service_open_validated(const potr_global_config *global, const potr_service_def *service, potr_role role,
                                potr_recv_fn callback, potr_context **handle)
@@ -108,7 +108,7 @@ int api_service_open_validated(const potr_global_config *global, const potr_serv
     return open_service_impl(global, service, role, callback, handle, 0);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_service_open(const potr_global_config *global, const potr_service_def *service, potr_role role,
                       potr_recv_fn callback, potr_context **handle)

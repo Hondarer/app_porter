@@ -103,7 +103,7 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
                              uint16_t wire_payload_len, int path_idx, int replay_checked);
 static void tcp_recv_thread_func(void *arg);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_comm_recv_thread_start(potr_context *ctx)
 {
@@ -129,7 +129,7 @@ int potr_internal_comm_recv_thread_start(potr_context *ctx)
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_comm_recv_thread_stop(potr_context *ctx)
 {
@@ -159,7 +159,7 @@ void potr_internal_comm_recv_thread_stop(potr_context *ctx)
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_tcp_recv_thread_start(potr_context *ctx, int path_idx)
 {
@@ -206,7 +206,7 @@ int potr_internal_tcp_recv_thread_start(potr_context *ctx, int path_idx)
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_tcp_recv_thread_stop(potr_context *ctx, int path_idx)
 {

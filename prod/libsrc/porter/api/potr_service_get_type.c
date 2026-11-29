@@ -25,7 +25,7 @@
 #include <porter/protocol/config_document.h>
 #include <porter/protocol/config_report.h>
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_service_get_type(const char *config_path, int64_t service_id, potr_type *type)
 {

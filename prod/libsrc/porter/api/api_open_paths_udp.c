@@ -37,8 +37,12 @@ static int open_socket_broadcast(const potr_context *ctx, uint16_t src_port, uin
                                  const int is_receiver, int *rcvbuf_logged, cplat_socket *sock_out,
                                  cplat_socket_watch **watch_out);
 
-/* UNICAST: src_addr/dst_addr ペアごとにソケットを作成する。 */
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
+/**
+ *  @details
+ *  UNICAST: src_addr/dst_addr ペアごとにソケットを作成します。
+ */
 int api_open_paths_unicast(potr_context *ctx, const potr_role role)
 {
     int i;
@@ -103,8 +107,12 @@ int api_open_paths_unicast(potr_context *ctx, const potr_role role)
     return POTR_OK;
 }
 
-/* MULTICAST: 経路ごとに参加 NIC を決め、グループ参加済みソケットを作成する。 */
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
+/**
+ *  @details
+ *  MULTICAST: 経路ごとに参加 NIC を決め、グループ参加済みソケットを作成します。
+ */
 int api_open_paths_multicast(potr_context *ctx, const potr_role role)
 {
     int i;
@@ -171,8 +179,12 @@ int api_open_paths_multicast(potr_context *ctx, const potr_role role)
     return POTR_OK;
 }
 
-/* BROADCAST: src_addr ごとにブロードキャスト許可ソケットを作成する。 */
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
+/**
+ *  @details
+ *  BROADCAST: src_addr ごとにブロードキャスト許可ソケットを作成します。
+ */
 int api_open_paths_broadcast(potr_context *ctx, const potr_role role)
 {
     int i;
@@ -225,8 +237,12 @@ int api_open_paths_broadcast(potr_context *ctx, const potr_role role)
     return POTR_OK;
 }
 
-/* UNICAST_BIDIR (1:1): 動的 RECEIVER または src/dst ペア ループでソケットを作成する。 */
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
+/**
+ *  @details
+ *  UNICAST_BIDIR (1:1): 動的 RECEIVER または src/dst ペア ループでソケットを作成します。
+ */
 int api_open_paths_unicast_bidir(potr_context *ctx, const potr_role role)
 {
     int result;
@@ -365,12 +381,14 @@ int api_open_paths_unicast_bidir(potr_context *ctx, const potr_role role)
     return POTR_OK;
 }
 
-/*
- * UNICAST_BIDIR_N1 (N:1 サーバー): dst_addr[i]:dst_port ごとにソケットを bind し、
- * ピア テーブルを初期化する。dst_addr がすべて省略されている場合は INADDR_ANY で
- * 1 ソケットのみ作成する。
+/* Doxygen コメントは、宣言に記載 */
+
+/**
+ *  @details
+ *  UNICAST_BIDIR_N1 (N:1 サーバー): dst_addr[i]:dst_port ごとにソケットを bind し、
+ *  ピア テーブルを初期化します。dst_addr がすべて省略されている場合は INADDR_ANY で
+ *  1 ソケットのみ作成します。
  */
-/* Doxygen コメントは、ヘッダーに記載 */
 int api_open_paths_unicast_bidir_n1(potr_context *ctx)
 {
     int i;

@@ -29,8 +29,12 @@ static void rollback_tcp_listen_paths(potr_context *ctx);
 static int open_socket_tcp_receiver(potr_context *ctx, const int path_idx);
 static int open_socket_tcp_sender(potr_context *ctx, const int path_idx);
 
-/* TCP / TCP_BIDIR: RECEIVER は listen ソケット作成、SENDER はアドレス解決のみ行う。 */
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
+/**
+ *  @details
+ *  TCP / TCP_BIDIR: RECEIVER は listen ソケットを作成し、SENDER はアドレス解決のみを行います。
+ */
 int api_open_paths_tcp(potr_context *ctx, const potr_role role)
 {
     int i;

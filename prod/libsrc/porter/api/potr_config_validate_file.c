@@ -14,7 +14,7 @@
 #include <porter/protocol/config_document.h>
 #include <porter/protocol/config_report.h>
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int POTR_API potr_config_validate_file(const char *config_path, const potr_config_validate_options *options,
                                        size_t *issue_count)

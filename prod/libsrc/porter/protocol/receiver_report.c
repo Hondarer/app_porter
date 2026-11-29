@@ -29,7 +29,7 @@ static potr_internal_send_limit_state monitoring_judge_receiver_limit(const potr
 static int monitoring_flow_suppressed_locked(potr_context *ctx, uint64_t now_ms, uint32_t next_seq, size_t *tracked,
                                              uint64_t *until_ms, int *limit_stalled);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 uint8_t potr_internal_receiver_groups_locked(potr_context *ctx, uint64_t now_ms)
 {
@@ -86,7 +86,7 @@ uint8_t potr_internal_receiver_groups_locked(potr_context *ctx, uint64_t now_ms)
     return groups;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, const uint8_t *wire_header)
 {
@@ -446,7 +446,8 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
     return ret;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 int potr_internal_receiver_flow_suppressed(potr_context *ctx, uint64_t now_ms, uint32_t next_seq, size_t *tracked,
                                            uint64_t *until_ms)
 {
@@ -571,7 +572,8 @@ int potr_internal_receiver_flow_suppressed(potr_context *ctx, uint64_t now_ms, u
     return suppressed;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 size_t potr_internal_receiver_monitor_list(potr_context *ctx, uint64_t now_ms, potr_internal_packet_session_hdr *list,
                                            size_t capacity, int *changed)
 {

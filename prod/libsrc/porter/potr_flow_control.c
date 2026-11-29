@@ -177,7 +177,8 @@ static void slow_peer_reject_clear(potr_context *ctx, potr_internal_slow_peer_re
 static uint32_t max_occupancy_allowance(const struct potr_internal_flow_control *fc, const flow_account *account);
 static uint32_t report_max_allowance(const struct potr_internal_flow_control *fc, const flow_account *account);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 int potr_internal_flow_control_resolve(const potr_service_def *service, const potr_global_config *global,
                                        potr_role role, uint32_t health_interval_ms,
                                        potr_internal_flow_control_config *config)
@@ -311,7 +312,8 @@ int potr_internal_flow_control_resolve(const potr_service_def *service, const po
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 int potr_internal_flow_control_start(potr_context *ctx)
 {
     struct potr_internal_flow_control *fc;
@@ -391,7 +393,8 @@ int potr_internal_flow_control_start(potr_context *ctx)
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 void potr_internal_flow_control_stop(potr_context *ctx)
 {
     struct potr_internal_flow_control *fc;
@@ -419,7 +422,8 @@ void potr_internal_flow_control_stop(potr_context *ctx)
     cplat_free(fc);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 int potr_internal_flow_control_admit(potr_context *ctx, potr_peer_id peer_id, uint32_t session_id,
                                      const cplat_timespec *session_ts, size_t len)
 {
@@ -510,7 +514,8 @@ int potr_internal_flow_control_admit(potr_context *ctx, potr_peer_id peer_id, ui
     return result;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 void potr_internal_flow_control_on_received(potr_context *ctx, potr_peer_id peer_id, uint32_t session_id,
                                             const cplat_timespec *session_ts, uint32_t next_seq, int data_packet,
                                             size_t expanded_size)
@@ -678,7 +683,8 @@ void potr_internal_flow_control_on_received(potr_context *ctx, potr_peer_id peer
     cplat_local_lock_unlock(fc->mutex);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 void potr_internal_flow_control_release(potr_context *ctx, potr_peer_id peer_id, size_t len)
 {
     struct potr_internal_flow_control *fc;
@@ -771,7 +777,8 @@ void potr_internal_flow_control_release(potr_context *ctx, potr_peer_id peer_id,
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 void potr_internal_flow_control_tick(potr_context *ctx, uint64_t now_ms)
 {
     struct potr_internal_flow_control *fc;
@@ -897,7 +904,8 @@ void potr_internal_flow_control_tick(potr_context *ctx, uint64_t now_ms)
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 void potr_internal_flow_control_on_peer_freed(potr_context *ctx, potr_peer_id peer_id)
 {
     struct potr_internal_flow_control *fc;
@@ -939,7 +947,8 @@ void potr_internal_flow_control_on_peer_freed(potr_context *ctx, potr_peer_id pe
     cplat_local_lock_unlock(fc->mutex);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 int potr_internal_flow_control_refused(potr_context *ctx, potr_peer_id peer_id, uint32_t session_id,
                                        const cplat_timespec *session_ts)
 {
@@ -989,7 +998,8 @@ int potr_internal_flow_control_refused(potr_context *ctx, potr_peer_id peer_id, 
     return refused;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 void potr_internal_flow_control_on_packet(potr_context *ctx, struct potr_internal_peer_context *peer,
                                           const potr_packet *pkt)
 {
@@ -1101,7 +1111,8 @@ void potr_internal_flow_control_on_packet(potr_context *ctx, struct potr_interna
     potr_internal_send_queue_wake_flow(&ctx->send_queue);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 void potr_internal_flow_control_send_query(potr_context *ctx, struct potr_internal_peer_context *peer)
 {
     potr_packet packet;
@@ -1158,7 +1169,8 @@ void potr_internal_flow_control_send_query(potr_context *ctx, struct potr_intern
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 void potr_internal_flow_control_on_peer_packet(potr_context *ctx, struct potr_internal_peer_context *peer,
                                                const potr_packet *pkt)
 {
@@ -1324,7 +1336,8 @@ void potr_internal_flow_control_on_peer_packet(potr_context *ctx, struct potr_in
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 int potr_internal_flow_control_piggyback_limit(potr_context *ctx, potr_peer_id peer_id, uint32_t *send_limit)
 {
     struct potr_internal_flow_control *fc;
@@ -1366,7 +1379,8 @@ int potr_internal_flow_control_piggyback_limit(potr_context *ctx, potr_peer_id p
     return held;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 void potr_internal_flow_control_piggyback_complete(potr_context *ctx, potr_peer_id peer_id, uint32_t send_limit,
                                                   int sent)
 {
@@ -1396,7 +1410,8 @@ void potr_internal_flow_control_piggyback_complete(potr_context *ctx, potr_peer_
     cplat_local_lock_unlock(fc->mutex);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 int potr_internal_flow_control_suppressed(potr_context *ctx, uint64_t now_ms, int *wait_ms, uint32_t *allowance)
 {
     uint64_t until_ms = 0U;
@@ -1668,7 +1683,8 @@ int potr_internal_flow_control_suppressed(potr_context *ctx, uint64_t now_ms, in
     return 1;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 int potr_internal_flow_control_peer_state(potr_context *ctx, potr_peer_id peer_id, uint64_t now_ms, int *deferred,
                                           uint32_t *allowance)
 {
@@ -1728,7 +1744,8 @@ int potr_internal_flow_control_peer_state(potr_context *ctx, potr_peer_id peer_i
     return suppressed;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 void potr_internal_flow_control_peer_mark_blocking(potr_context *ctx, potr_peer_id peer_id, uint64_t now_ms)
 {
     potr_internal_peer_context *peer;
@@ -1766,7 +1783,8 @@ void potr_internal_flow_control_peer_mark_blocking(potr_context *ctx, potr_peer_
     cplat_local_lock_unlock(ctx->peers_mutex);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 void potr_internal_flow_control_note_queue_full(potr_context *ctx, uint64_t now_ms)
 {
     uint64_t expected = 0U;
@@ -1780,7 +1798,8 @@ void potr_internal_flow_control_note_queue_full(potr_context *ctx, uint64_t now_
     (void)cplat_atomic_compare_exchange_u64(&ctx->flow_queue_full_ms, &expected, now_ms, CPLAT_MEMORY_ORDER_ACQ_REL);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 size_t potr_internal_flow_control_collect_slow_peers_locked(potr_context *ctx, uint64_t now_ms, potr_peer_id *out_peers,
                                                             uint64_t *out_accum_ms, size_t max_out,
                                                             uint64_t *next_check_ms)
@@ -1958,7 +1977,8 @@ size_t potr_internal_flow_control_collect_slow_peers_locked(potr_context *ctx, u
     return count;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 void potr_internal_flow_control_slow_peer_record_locked(potr_context *ctx, uint32_t session_id,
                                                         const cplat_timespec *session_ts, uint64_t now_ms)
 {
@@ -2073,7 +2093,8 @@ void potr_internal_flow_control_slow_peer_record_locked(potr_context *ctx, uint3
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 int potr_internal_flow_control_slow_peer_rejected_locked(potr_context *ctx, uint32_t session_id,
                                                          const cplat_timespec *session_ts, uint64_t now_ms)
 {
@@ -2122,7 +2143,8 @@ int potr_internal_flow_control_slow_peer_rejected_locked(potr_context *ctx, uint
     return 0;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 int potr_internal_flow_control_report_limit(potr_context *ctx, uint32_t *send_limit, uint32_t *max_allowance)
 {
     struct potr_internal_flow_control *fc;
@@ -2167,7 +2189,8 @@ int potr_internal_flow_control_report_limit(potr_context *ctx, uint32_t *send_li
     return held;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 void potr_internal_flow_control_monitor_tick(potr_context *ctx, uint64_t now_ms)
 {
     potr_internal_packet_session_hdr list[POTR_FLOW_CONTROL_MONITORED_RECEIVER_MAX];

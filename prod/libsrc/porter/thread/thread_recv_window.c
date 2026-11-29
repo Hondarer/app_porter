@@ -66,7 +66,7 @@ static int slot_drain_recv_window(thread_recv_slot *slot, int *state_changed);
 static int nack_is_duplicate(thread_recv_slot *slot, uint32_t ack_num);
 static void slot_retransmit_or_reject(thread_recv_slot *slot, uint32_t ack_num);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *pkt, int path_idx)
 {
@@ -232,7 +232,7 @@ int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *p
     return 0;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt, int path_idx,
                                  const cplat_ipv4_endpoint *sender)
@@ -330,7 +330,7 @@ int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt,
     return 0;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void thread_recv_window_on_nack(thread_recv_slot *slot, const potr_packet *pkt)
 {
@@ -352,7 +352,7 @@ void thread_recv_window_on_nack(thread_recv_slot *slot, const potr_packet *pkt)
     slot_retransmit_or_reject(slot, pkt->ack_num);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void thread_recv_window_scan_ping_gap(thread_recv_slot *slot, const potr_packet *pkt)
 {
@@ -442,7 +442,7 @@ void thread_recv_window_scan_ping_gap(thread_recv_slot *slot, const potr_packet 
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void thread_recv_window_check_reorder_timeout(thread_recv_slot *slot)
 {

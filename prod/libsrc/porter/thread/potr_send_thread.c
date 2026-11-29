@@ -136,7 +136,7 @@ static int flow_control_sender_idle(potr_context *ctx);
 static uint32_t wait_flow_resume(potr_context *ctx);
 static void send_thread_func(void *arg);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_send_thread_start(potr_context *ctx)
 {
@@ -168,7 +168,7 @@ int potr_internal_send_thread_start(potr_context *ctx)
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_send_thread_stop(potr_context *ctx)
 {

@@ -29,25 +29,35 @@ static void reset_platform_records(void)
     s_prefork_server_port = -1;
 }
 
+/* Doxygen コメントは、宣言に記載 */
+
 void platform_init(ClientSessionFn session_fn)
 {
     g_session_fn = session_fn;
 }
+
+/* Doxygen コメントは、宣言に記載 */
 
 void platform_cleanup(void)
 {
     s_platform_cleanup_count++;
 }
 
+/* Doxygen コメントは、宣言に記載 */
+
 int dispatch_internal_args(int, char *[])
 {
     return 0;
 }
 
+/* Doxygen コメントは、宣言に記載 */
+
 void run_fork_server(int port)
 {
     s_fork_server_port = port;
 }
+
+/* Doxygen コメントは、宣言に記載 */
 
 void run_prefork_server(int port, int, int)
 {

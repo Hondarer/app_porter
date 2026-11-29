@@ -40,7 +40,7 @@ static int udp_sendto_locked(potr_context *ctx, cplat_socket_watch *watch, const
 static int udp_wait_send_ready(potr_context *ctx, cplat_socket_watch *watch, int *has_deadline,
                                uint64_t *deadline_ms, cplat_error *detail);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_tcp_close_deadline_publish(potr_context *ctx)
 {
@@ -71,7 +71,7 @@ void potr_internal_tcp_close_deadline_publish(potr_context *ctx)
     cplat_atomic_store_i32(&ctx->tcp_close_deadline_active, 1, CPLAT_MEMORY_ORDER_RELEASE);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_tcp_close_remaining_ms(const potr_context *ctx, int *has_deadline_out, int *remaining_ms_out)
 {
@@ -137,7 +137,7 @@ int potr_internal_tcp_close_remaining_ms(const potr_context *ctx, int *has_deadl
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_tcp_conn_request_close(potr_context *ctx, int path_idx, uint64_t generation)
 {
@@ -172,7 +172,7 @@ void potr_internal_tcp_conn_request_close(potr_context *ctx, int path_idx, uint6
     cplat_local_lock_unlock(ctx->tcp_lifecycle_mutex[path_idx]);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_tcp_conn_request_close_all(potr_context *ctx)
 {
@@ -189,7 +189,7 @@ void potr_internal_tcp_conn_request_close_all(potr_context *ctx)
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_tcp_conn_release(potr_context *ctx, int path_idx, uint64_t generation)
 {
@@ -248,7 +248,7 @@ void potr_internal_tcp_conn_release(potr_context *ctx, int path_idx, uint64_t ge
     cplat_local_lock_unlock(ctx->tcp_send_mutex[path_idx]);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_udp_sendto(potr_context *ctx, int path_idx, const void *buf, size_t len,
                              const cplat_ipv4_endpoint *endpoint, cplat_error *detail_out)
@@ -289,7 +289,7 @@ int potr_internal_udp_sendto(potr_context *ctx, int path_idx, const void *buf, s
     return result;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_udp_sendto_multi(potr_context *ctx, int path_idx, const cplat_socket_datagram *datagrams,
                                    size_t count, int *results_out)
@@ -393,7 +393,7 @@ int potr_internal_udp_sendto_multi(potr_context *ctx, int path_idx, const cplat_
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const void *buf, size_t len, size_t *sent_out,
                                       cplat_error *detail_out)
@@ -539,7 +539,7 @@ int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const voi
     return result;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_tcp_send_all(potr_context *ctx, int path_idx, const void *buf, size_t len, size_t *sent_out,
                                cplat_error *detail_out)
@@ -571,7 +571,7 @@ int potr_internal_tcp_send_all(potr_context *ctx, int path_idx, const void *buf,
     return result;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_tcp_check_writable(potr_context *ctx, int path_idx)
 {
@@ -623,7 +623,7 @@ int potr_internal_tcp_check_writable(potr_context *ctx, int path_idx)
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_tcp_frame_reader_reset(potr_internal_tcp_frame_reader *reader)
 {
@@ -639,7 +639,7 @@ void potr_internal_tcp_frame_reader_reset(potr_internal_tcp_frame_reader *reader
     reader->_pad = 0U;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_tcp_frame_reader_step(potr_internal_tcp_frame_reader *reader, cplat_socket fd, uint8_t *buf,
                                         size_t max_buf, int *complete_out, cplat_error *detail_out)

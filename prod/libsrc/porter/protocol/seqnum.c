@@ -15,7 +15,7 @@
 
 #include <porter/protocol/seqnum.h>
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_seqnum_in_window(uint32_t seq, uint32_t base, uint16_t window_size)
 {

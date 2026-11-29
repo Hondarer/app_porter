@@ -25,7 +25,7 @@ static void slot_emit_data(thread_recv_slot *slot, const uint8_t *data, size_t l
 static void slot_recv_deliver(thread_recv_slot *slot, const uint8_t *payload, size_t payload_len, int compressed,
                               size_t packet_count);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void thread_recv_slot_init_ctx(thread_recv_slot *slot, potr_context *ctx)
 {
@@ -61,7 +61,7 @@ void thread_recv_slot_init_ctx(thread_recv_slot *slot, potr_context *ctx)
     slot->remote_path_ping_state = ctx->remote_path_ping_state;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void thread_recv_slot_init_peer(thread_recv_slot *slot, potr_context *ctx, potr_internal_peer_context *peer)
 {
@@ -97,7 +97,7 @@ void thread_recv_slot_init_peer(thread_recv_slot *slot, potr_context *ctx, potr_
     slot->remote_path_ping_state = peer->remote_path_ping_state;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void thread_recv_slot_deliver_payload_elem(thread_recv_slot *slot, const potr_packet *elem)
 {

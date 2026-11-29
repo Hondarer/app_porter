@@ -71,7 +71,7 @@ static struct potr_internal_handle **s_buckets;
 static size_t s_capacity;
 static size_t s_count;
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_handle_prepare(potr_context *ctx)
 {
@@ -167,7 +167,7 @@ int potr_internal_handle_prepare(potr_context *ctx)
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 potr_context *potr_internal_handle_public(const potr_context *ctx)
 {
@@ -179,7 +179,7 @@ potr_context *potr_internal_handle_public(const potr_context *ctx)
     return (potr_context *)(void *)ctx->handle_owner;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_handle_discard(potr_context *ctx)
 {
@@ -208,7 +208,7 @@ void potr_internal_handle_discard(potr_context *ctx)
     ctx->handle_owner = NULL;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_handle_acquire(potr_context *handle, potr_context **ctx)
 {
@@ -251,7 +251,7 @@ int potr_internal_handle_acquire(potr_context *handle, potr_context **ctx)
     return ret;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_handle_release(potr_context *ctx)
 {
@@ -274,7 +274,7 @@ void potr_internal_handle_release(potr_context *ctx)
     cplat_local_lock_unlock(entry->mutex);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_handle_begin_close(potr_context *handle, potr_context **ctx)
 {
@@ -373,7 +373,7 @@ int potr_internal_handle_begin_close(potr_context *handle, potr_context **ctx)
     return ret;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_handle_end_close(potr_context *ctx)
 {

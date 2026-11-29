@@ -23,10 +23,21 @@
 #include <porter/protocol/window.h>
 #include <cplat/net/byteorder.h>
 
+/**
+ *  @brief          通番に対応するウィンドウ内インデックスを計算します。
+ *  @param[in]      win     ウィンドウ構造体へのポインター。
+ *  @param[in]      seq     インデックスを求める通番。
+ *  @return         通番に対応する循環バッファー位置。
+ *
+ *  @details
+ *  `base_seq` と `base_index` を同時に前進させることで、`uint32_t` の通番の周回時も
+ *  格納時と取り出し時の対応を維持します。
+ */
 static uint16_t win_index(const potr_internal_window *win, uint32_t seq);
+
 static void win_advance_base(potr_internal_window *win);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_window_init(potr_internal_window *win, uint32_t initial_seq, uint16_t window_size,
                               uint16_t max_payload)
@@ -88,7 +99,7 @@ int potr_internal_window_init(potr_internal_window *win, uint32_t initial_seq, u
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_window_dispose(potr_internal_window *win)
 {
@@ -107,7 +118,7 @@ void potr_internal_window_dispose(potr_internal_window *win)
 
 /* ---------- 送信側 ---------- */
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_window_send_push(potr_internal_window *win, const potr_packet *packet)
 {
@@ -149,7 +160,7 @@ int potr_internal_window_send_push(potr_internal_window *win, const potr_packet 
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_window_send_full(const potr_internal_window *win)
 {
@@ -161,7 +172,7 @@ int potr_internal_window_send_full(const potr_internal_window *win)
     return (uint32_t)(win->next_seq - win->base_seq) >= (uint32_t)win->window_size;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_window_send_get(const potr_internal_window *win, uint32_t seq_num, potr_packet *packet_out)
 {
@@ -191,7 +202,7 @@ int potr_internal_window_send_get(const potr_internal_window *win, uint32_t seq_
 
 /* ---------- 受信側 ---------- */
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_window_recv_push(potr_internal_window *win, const potr_packet *packet)
 {
@@ -225,7 +236,7 @@ int potr_internal_window_recv_push(potr_internal_window *win, const potr_packet 
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_window_recv_pop(potr_internal_window *win, potr_packet *packet)
 {
@@ -250,7 +261,7 @@ int potr_internal_window_recv_pop(potr_internal_window *win, potr_packet *packet
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_window_recv_needs_nack(const potr_internal_window *win, uint32_t *nack_num)
 {
@@ -282,7 +293,7 @@ int potr_internal_window_recv_needs_nack(const potr_internal_window *win, uint32
     return 0; /* ウィンドウが空 = 欠番なし */
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_window_recv_has_packet(const potr_internal_window *win, uint32_t seq_num)
 {
@@ -299,7 +310,7 @@ int potr_internal_window_recv_has_packet(const potr_internal_window *win, uint32
     return win->valid[idx] != 0;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_window_recv_reset(potr_internal_window *win, uint32_t new_base_seq)
 {
@@ -314,15 +325,8 @@ void potr_internal_window_recv_reset(potr_internal_window *win, uint32_t new_bas
     win->base_index = 0U;
 }
 
-/**
- *  @brief          通番に対応するウィンドウ内インデックスを計算します。
- *  @param[in]      win  ウィンドウ構造体へのポインター。
- *  @param[in]      seq  インデックスを求める通番。
- *  @return         通番に対応する循環バッファー位置。
- *
- *  base_seq と base_index を同時に前進させることで、uint32 通番の周回時も
- *  格納時と取り出し時の対応を維持します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static uint16_t win_index(const potr_internal_window *win, uint32_t seq)
 {
     uint32_t distance = (uint32_t)(seq - win->base_seq);

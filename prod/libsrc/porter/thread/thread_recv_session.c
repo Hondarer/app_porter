@@ -30,7 +30,7 @@
 static void slot_clear_pending_fin(thread_recv_slot *slot);
 static void slot_forget_flow_control(thread_recv_slot *slot);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
 {
@@ -148,7 +148,7 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
     return 1;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int thread_recv_set_path_ping_state(cplat_atomic_u8 *state, uint8_t next_state)
 {
@@ -162,7 +162,7 @@ int thread_recv_set_path_ping_state(cplat_atomic_u8 *state, uint8_t next_state)
     return 1;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int thread_recv_set_all_path_ping_states(cplat_atomic_u8 *states, size_t count, uint8_t next_state)
 {
@@ -181,7 +181,7 @@ int thread_recv_set_all_path_ping_states(cplat_atomic_u8 *states, size_t count, 
     return changed;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void thread_recv_disconnect_service_all_paths(potr_context *ctx)
 {
@@ -195,7 +195,7 @@ void thread_recv_disconnect_service_all_paths(potr_context *ctx)
     cplat_local_lock_unlock(ctx->callback_mutex);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void thread_recv_disconnect_peer_all_paths(potr_context *ctx, potr_internal_peer_context *peer)
 {
@@ -209,7 +209,7 @@ void thread_recv_disconnect_peer_all_paths(potr_context *ctx, potr_internal_peer
     cplat_local_lock_unlock(ctx->callback_mutex);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int thread_recv_update_path_health(thread_recv_slot *slot, int path_idx)
 {
@@ -228,7 +228,7 @@ int thread_recv_update_path_health(thread_recv_slot *slot, int path_idx)
     return thread_recv_set_path_ping_state(&slot->path_ping_state[path_idx], POTR_PING_STATE_NORMAL);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void thread_recv_sync_path_state(thread_recv_slot *slot)
 {
@@ -277,7 +277,7 @@ void thread_recv_sync_path_state(thread_recv_slot *slot)
     (void)potr_internal_path_group_select(ctx, NULL, &selection);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void thread_recv_learn_sender_path(thread_recv_slot *slot, int path_idx, const cplat_ipv4_endpoint *sender)
 {

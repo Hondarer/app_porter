@@ -35,7 +35,7 @@ static void offset_to_line_column(const char *buf, size_t len, size_t offset, ui
 static int find_string_u0000_escape(const char *buf, size_t len, size_t *offset_out);
 static int check_no_nul_or_u0000(const char *buf, size_t used, potr_internal_config_reporter *reporter);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_config_document_load(const char *config_path, potr_internal_config_reporter *reporter,
                                        struct cJSON **root_out)

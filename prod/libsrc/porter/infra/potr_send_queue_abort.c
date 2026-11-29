@@ -6,7 +6,7 @@
  */
 #include <porter/infra/potr_send_queue.h>
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_send_queue_abort(potr_internal_send_queue *q, int error)
 {

@@ -49,7 +49,27 @@ static_assert(POTR_TRACE_CONTEXT_BUF_SIZE >= 2U && POTR_TRACE_MESSAGE_BUF_SIZE >
 
 /* ── ファイル内補助関数の前方宣言 ─────────────────────────────────────────── */
 
+/**
+ *  @brief          porter のトレーサーを生成します。
+ *  @return         成功時は生成したハンドル、失敗時は NULL を返します。
+ *
+ *  @par            スレッド セーフ
+ *  本関数は生成状態を取得したスレッドからだけ呼び出します。
+ */
 static cplat_tracer *create_trace(void);
+
+/**
+ *  @brief          cplat の終了処理で、porter の共有ハンドルを取り下げます。
+ *  @param[in]      event   終了イベント情報。使用しません。
+ *  @param[in]      context 登録時に渡したコンテキスト (NULL)。使用しません。
+ *
+ *  共有ハンドルを NULL にし、状態を 3 (終了済み) にします。以後の potr_internal_trace_get() は NULL を返し、
+ *  トレーサーを再生成しません。\n
+ *  トレーサーの解放は cplat の終了処理が行うため、ここでは解放しません。
+ *
+ *  @par            スレッド セーフ
+ *  cplat の終了処理から 1 スレッドで呼び出されます。
+ */
 static void potr_trace_shutdown(const cplat_shutdown_event *event, void *context);
 
 /* ── グローバル トレーサー状態 ──────────────────────────────────────────────── */
@@ -65,7 +85,7 @@ static cplat_atomic_i32 s_trace_state = CPLAT_ATOMIC_INIT(0);
 
 /* ── 公開 API ─────────────────────────────────────────────────────────── */
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 cplat_tracer *potr_tracer_get(void)
 {
@@ -74,7 +94,7 @@ cplat_tracer *potr_tracer_get(void)
 
 /* ── 内部 API ─────────────────────────────────────────────────────────── */
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 cplat_tracer *potr_internal_trace_get(void)
 {
@@ -134,7 +154,7 @@ cplat_tracer *potr_internal_trace_get(void)
     return NULL;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_trace_socket_failure_at(const char *file, const int line, const cplat_trace_level level,
                                            const cplat_error *detail, const char *format, ...)
@@ -168,13 +188,8 @@ void potr_internal_trace_socket_failure_at(const char *file, const int line, con
 
 /* ── ファイル内補助関数 ─────────────────────────────────────────────── */
 
-/**
- *  @brief          porter のトレーサーを生成します。
- *  @return         成功時は生成したハンドル、失敗時は NULL を返します。
- *
- *  @par            スレッド セーフ
- *  本関数は生成状態を取得したスレッドからだけ呼び出します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static cplat_tracer *create_trace(void)
 {
     cplat_tracer *trace;
@@ -200,18 +215,8 @@ static cplat_tracer *create_trace(void)
     return trace;
 }
 
-/**
- *  @brief          cplat の終了処理で、porter の共有ハンドルを取り下げます。
- *  @param[in]      event   終了イベント情報。使用しません。
- *  @param[in]      context 登録時に渡したコンテキスト (NULL)。使用しません。
- *
- *  共有ハンドルを NULL にし、状態を 3 (終了済み) にします。以後の potr_internal_trace_get() は NULL を返し、
- *  トレーサーを再生成しません。\n
- *  トレーサーの解放は cplat の終了処理が行うため、ここでは解放しません。
- *
- *  @par            スレッド セーフ
- *  cplat の終了処理から 1 スレッドで呼び出されます。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void potr_trace_shutdown(const cplat_shutdown_event *event, void *context)
 {
     (void)event;

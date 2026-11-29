@@ -135,7 +135,7 @@ static void fail_session(potr_internal_auth_session *session, const char *reason
 static void fail_session_with_detail(potr_internal_auth_session *session, const char *reason, const unsigned long detail);
 static void advance_handshake(potr_internal_auth_session *session, const int established_input);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_auth_credentials_create(const potr_internal_auth_config *config,
     const potr_internal_auth_transport transport, potr_internal_auth_credentials **credentials_out)
@@ -190,7 +190,7 @@ int potr_internal_auth_credentials_create(const potr_internal_auth_config *confi
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_auth_credentials_dispose(potr_internal_auth_credentials *credentials)
 {
@@ -213,7 +213,7 @@ void potr_internal_auth_credentials_dispose(potr_internal_auth_credentials *cred
     cplat_free(credentials);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_auth_session_create(const potr_internal_auth_credentials *credentials,
     const potr_internal_auth_role role, const size_t max_record_size, potr_internal_auth_session **session_out)
@@ -299,7 +299,7 @@ int potr_internal_auth_session_create(const potr_internal_auth_credentials *cred
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_auth_session_dispose(potr_internal_auth_session *session)
 {
@@ -312,7 +312,7 @@ void potr_internal_auth_session_dispose(potr_internal_auth_session *session)
     cplat_free(session);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_auth_session_receive(potr_internal_auth_session *session, const uint8_t *in,
     const size_t in_len, potr_internal_auth_state *state_out)
@@ -340,7 +340,7 @@ int potr_internal_auth_session_receive(potr_internal_auth_session *session, cons
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_auth_session_take_output(potr_internal_auth_session *session, uint8_t *out,
     const size_t out_capacity, size_t *out_len_out)
@@ -398,7 +398,7 @@ int potr_internal_auth_session_take_output(potr_internal_auth_session *session, 
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_auth_session_get_timeout_ms(potr_internal_auth_session *session,
     int *has_timeout_out, uint32_t *timeout_ms_out)
@@ -447,7 +447,7 @@ int potr_internal_auth_session_get_timeout_ms(potr_internal_auth_session *sessio
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_auth_session_handle_timeout(potr_internal_auth_session *session, potr_internal_auth_state *state_out)
 {
@@ -466,7 +466,7 @@ int potr_internal_auth_session_handle_timeout(potr_internal_auth_session *sessio
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_auth_session_export_keys(potr_internal_auth_session *session,
     const uint8_t *context, const size_t context_len, uint8_t client_to_server_key[POTR_CRYPTO_KEY_SIZE],
@@ -499,7 +499,7 @@ int potr_internal_auth_session_export_keys(potr_internal_auth_session *session,
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 const char *potr_internal_auth_session_failure_reason(const potr_internal_auth_session *session)
 {

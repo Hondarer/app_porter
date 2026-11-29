@@ -39,7 +39,7 @@ struct potr_internal_notifications
 
 static void notify_thread(void *arg);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_notify_start(potr_context *ctx)
 {
@@ -91,7 +91,7 @@ int potr_internal_notify_start(potr_context *ctx)
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_notify_stop(potr_context *ctx)
 {
@@ -127,7 +127,7 @@ void potr_internal_notify_stop(potr_context *ctx)
     ctx->notifications = NULL;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_notify_enqueue(potr_context *ctx, potr_peer_id peer_id, potr_event event, const void *data,
                                   size_t len)

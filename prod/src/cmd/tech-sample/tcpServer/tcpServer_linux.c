@@ -48,8 +48,29 @@ static_assert((MAX_EPOLL_EVENTS >= 1U) && (MAX_EPOLL_EVENTS <= (unsigned int)INT
 
     #include "tcpServer.h"
 
+/**
+ *  @brief          SIGCHLD シグナル ハンドラー。
+ *  @param[in]      sig シグナル番号 (未使用)。
+ *
+ *  waitpid() でゾンビ プロセスを回収します。
+ */
 static void sigchld_handler(int sig);
+
+/**
+ *  @brief          SIGINT / SIGTERM シグナル ハンドラー。
+ *  @param[in]      sig シグナル番号 (未使用)。
+ *
+ *  running フラグを 0 にセットして prefork のメイン ループを終了させます。
+ */
 static void shutdown_handler(int sig);
+
+/**
+ *  @brief          listen ソケットを作成してバインドし、待ち受けを開始します。
+ *  @param[in]      port 待ち受けポート番号。
+ *  @return         listen ソケットのファイル記述子。
+ *
+ *  @attention      失敗した場合は cplat_exit() で終了します。
+ */
 static int create_listen_socket(int port);
 static void worker_loop(int server_fd, int worker_id, int conns_per_worker);
 
@@ -62,7 +83,7 @@ static volatile sig_atomic_t running = 1;
  * ============================================================
  */
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void platform_init(ClientSessionFn session_fn)
 {
@@ -84,14 +105,14 @@ void platform_init(ClientSessionFn session_fn)
     (void)sigaction(SIGPIPE, &sa, NULL);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void platform_cleanup(void)
 {
     /* Linux では後処理を必要としない。 */
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int dispatch_internal_args(int argc, char *argv[])
 {
@@ -107,7 +128,7 @@ int dispatch_internal_args(int argc, char *argv[])
  * ============================================================
  */
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void run_fork_server(int port)
 {
@@ -175,7 +196,7 @@ void run_fork_server(int port)
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void run_prefork_server(int port, int num_workers, int conns_per_worker)
 {
@@ -280,12 +301,8 @@ void run_prefork_server(int port, int num_workers, int conns_per_worker)
  * ============================================================
  */
 
-/**
- *  @brief          SIGCHLD シグナル ハンドラー。
- *  @param[in]      sig シグナル番号 (未使用)。
- *
- *  waitpid() でゾンビ プロセスを回収します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void sigchld_handler(int sig)
 {
     (void)sig;
@@ -299,12 +316,8 @@ static void sigchld_handler(int sig)
     }
 }
 
-/**
- *  @brief          SIGINT / SIGTERM シグナル ハンドラー。
- *  @param[in]      sig シグナル番号 (未使用)。
- *
- *  running フラグを 0 にセットして prefork のメイン ループを終了させます。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void shutdown_handler(int sig)
 {
     (void)sig;
@@ -317,13 +330,8 @@ static void shutdown_handler(int sig)
  * ============================================================
  */
 
-/**
- *  @brief          listen ソケットを作成してバインドし、待ち受けを開始します。
- *  @param[in]      port 待ち受けポート番号。
- *  @return         listen ソケットのファイル記述子。
- *
- *  @attention      失敗した場合は cplat_exit() で終了します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static int create_listen_socket(int port)
 {
     int server_fd;

@@ -22,7 +22,7 @@ static void escape_for_trace(char *dest, size_t dest_size, const char *src);
 static size_t measure_pointer_segment(const char *segment);
 static void write_pointer_segment(char *dest, const char *segment);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_config_reporter_init(potr_internal_config_reporter *reporter, const char *config_path,
                                         potr_config_issue_fn on_issue, void *user_data, int trace_errors)
@@ -40,7 +40,7 @@ void potr_internal_config_reporter_init(potr_internal_config_reporter *reporter,
     reporter->pad = 0U;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_config_report_issue(potr_internal_config_reporter *reporter, potr_config_issue_kind kind,
                                        int has_service_id, int64_t service_id, const char *key_path,
@@ -126,7 +126,7 @@ void potr_internal_config_report_issue(potr_internal_config_reporter *reporter, 
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_config_path_push(potr_internal_config_path_buf *buf, const char *parent, const char *segment)
 {
@@ -178,7 +178,7 @@ int potr_internal_config_path_push(potr_internal_config_path_buf *buf, const cha
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_config_path_push_index(potr_internal_config_path_buf *buf, const char *parent, size_t index)
 {
@@ -190,7 +190,7 @@ int potr_internal_config_path_push_index(potr_internal_config_path_buf *buf, con
     return potr_internal_config_path_push(buf, parent, idx_str);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_config_path_dispose(potr_internal_config_path_buf *buf)
 {

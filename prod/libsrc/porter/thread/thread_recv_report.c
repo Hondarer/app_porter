@@ -15,7 +15,7 @@
 
 static int send_report(potr_context *ctx);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int thread_recv_report_interval(const potr_context *ctx, uint64_t *interval_ms)
 {
@@ -34,7 +34,7 @@ int thread_recv_report_interval(const potr_context *ctx, uint64_t *interval_ms)
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int thread_recv_report_tick(potr_context *ctx, uint64_t now_ms)
 {
@@ -65,7 +65,7 @@ int thread_recv_report_tick(potr_context *ctx, uint64_t now_ms)
     return send_report(ctx);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int thread_recv_report_on_adopted(potr_context *ctx)
 {
@@ -80,7 +80,7 @@ int thread_recv_report_on_adopted(potr_context *ctx)
     return send_report(ctx);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int thread_recv_report_on_data_accepted(potr_context *ctx, uint64_t now_ms)
 {

@@ -25,7 +25,7 @@ static void dispose_secret_buffer(void *buffer, size_t size);
 static void dispose_lock(cplat_local_lock **lock);
 static void dispose_condvar(cplat_condvar **cv);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void api_context_dispose_tcp_sync(potr_context *ctx)
 {
@@ -53,7 +53,7 @@ void api_context_dispose_tcp_sync(potr_context *ctx)
     dispose_lock(&ctx->tcp_recv_mutex);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void api_context_dispose_resources(potr_context *ctx)
 {

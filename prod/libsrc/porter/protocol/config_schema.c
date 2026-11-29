@@ -199,7 +199,7 @@ static const potr_internal_config_field_spec s_service_schema[] = {
      offsetof(potr_service_def, udp_receive_buffer_size), "-1 or 0..4294967294"},
 };
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 const potr_internal_config_field_spec *potr_internal_config_schema_global_table(size_t *count_out)
 {
@@ -210,7 +210,7 @@ const potr_internal_config_field_spec *potr_internal_config_schema_global_table(
     return s_global_schema;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 const potr_internal_config_field_spec *potr_internal_config_schema_service_table(size_t *count_out)
 {
@@ -221,21 +221,21 @@ const potr_internal_config_field_spec *potr_internal_config_schema_service_table
     return s_service_schema;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 const potr_internal_config_field_spec *potr_internal_config_schema_find_global(const char *name)
 {
     return find_in_table(s_global_schema, sizeof(s_global_schema) / sizeof(s_global_schema[0]), name);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 const potr_internal_config_field_spec *potr_internal_config_schema_find_service(const char *name)
 {
     return find_in_table(s_service_schema, sizeof(s_service_schema) / sizeof(s_service_schema[0]), name);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_config_schema_parse_path_key(const char *name, potr_internal_config_path_key_kind *kind_out,
                                                size_t *index_out)
@@ -299,7 +299,7 @@ int potr_internal_config_schema_parse_path_key(const char *name, potr_internal_c
     return POTR_ERR_INVALID_CONFIG;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_config_type_is_applicable(potr_type type, uint32_t mask)
 {
@@ -311,7 +311,7 @@ int potr_internal_config_type_is_applicable(potr_type type, uint32_t mask)
     return (mask & POTR_CONFIG_TYPE_BIT(type)) != 0U ? 1 : 0;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_config_path_key_is_applicable(potr_internal_config_path_key_kind kind, potr_type type)
 {
@@ -326,7 +326,7 @@ int potr_internal_config_path_key_is_applicable(potr_internal_config_path_key_ki
     return potr_internal_config_type_is_applicable(type, TYPE_NON_RAW_MASK);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 potr_type potr_internal_config_type_from_string(const char *text)
 {
@@ -367,7 +367,7 @@ potr_type potr_internal_config_type_from_string(const char *text)
     return (potr_type)0;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_config_global_init_defaults(potr_global_config *global)
 {
@@ -399,7 +399,7 @@ void potr_internal_config_global_init_defaults(potr_global_config *global)
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_config_service_init_defaults(potr_service_def *service, int64_t service_id)
 {

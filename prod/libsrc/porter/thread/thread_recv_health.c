@@ -39,8 +39,12 @@
 
 #include "thread_recv_health.h"
 
-/* N:1 の poll タイムアウト時にヘルス チェック タイムアウトを確認する。 */
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
+/**
+ *  @details
+ *  N:1 の poll タイムアウト時にヘルス チェック タイムアウトを確認します。
+ */
 void thread_recv_health_check_peers(potr_context *ctx)
 {
     cplat_timespec now_ts;
@@ -146,7 +150,8 @@ void thread_recv_health_check_peers(potr_context *ctx)
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 uint64_t thread_recv_health_check_slow_peers(potr_context *ctx, uint64_t now_ms)
 {
     potr_peer_id slow_peers[POTR_FLOW_SLOW_PEER_BATCH_MAX];
@@ -243,7 +248,8 @@ uint64_t thread_recv_health_check_slow_peers(potr_context *ctx, uint64_t now_ms)
     return next_check_ms;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 void thread_recv_health_wake_tcp(potr_context *ctx, const int path_idx, const int state_changed)
 {
     if (state_changed && is_tcp_type(ctx->service.type))
@@ -273,8 +279,12 @@ void thread_recv_health_wake_tcp(potr_context *ctx, const int path_idx, const in
     }
 }
 
-/* タイムアウト時に経過時間を確認し、必要なら peer_port クリアと DISCONNECTED イベントを発火する。 */
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
+/**
+ *  @details
+ *  タイムアウト時に経過時間を確認し、必要なら peer_port クリアと DISCONNECTED イベントを発火します。
+ */
 void thread_recv_health_check_service(thread_recv_slot *slot)
 {
     potr_context *ctx = slot->ctx;

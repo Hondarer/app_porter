@@ -28,7 +28,7 @@
 #include "api_open_paths_tcp.h"
 #include "api_open_paths_common.h"
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int api_open_paths_by_type(potr_context *ctx, potr_role role)
 {
@@ -57,7 +57,7 @@ int api_open_paths_by_type(potr_context *ctx, potr_role role)
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int api_setup_dest_addr(potr_context *ctx, potr_role role)
 {

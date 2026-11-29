@@ -26,7 +26,8 @@
 
 static int result_from_ipv4_result(int cplat_result);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 int api_paths_resolve_ipv4(const char *host, uint32_t *address_out)
 {
     cplat_error detail;
@@ -40,7 +41,8 @@ int api_paths_resolve_ipv4(const char *host, uint32_t *address_out)
     return result_from_ipv4_result(result);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
+
 int api_paths_parse_ipv4(const char *text, uint32_t *address_out)
 {
     return result_from_ipv4_result(cplat_ipv4_parse(text, address_out));

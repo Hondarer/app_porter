@@ -92,16 +92,82 @@ typedef struct config_check_state
     unsigned int pad;              /**< 明示的アラインメントです。0 を指定します。 */
 } config_check_state;
 
+/**
+ *  @brief          結果コードに対応する識別子名を返します。
+ *  @param[in]      err     結果コード。
+ *  @return         結果コードの名前。未定義の場合は "POTR_ERR_UNKNOWN"。
+ */
 static const char *potr_err_name(int err);
+
+/**
+ *  @brief          設定の誤りの種別に対応する CLI 表示名を返します。
+ *  @param[in]      kind    設定の誤りの種別。
+ *  @return         出力書式の `<kind>` 文字列。
+ */
 static const char *issue_kind_name(potr_config_issue_kind kind);
+
+/**
+ *  @brief          文字列をそのまま出力ストリームへ書き込みます (`mock_stdio` 対応のため `fwrite` を使用)。
+ *  @param[in,out]  fp      出力先ストリーム。
+ *  @param[in]      text    書き込む文字列。
+ *  @param[in,out]  failed  失敗時に 1 を設定するフラグ。
+ */
 static void write_raw_text(FILE *fp, const char *text, int *failed);
+
+/**
+ *  @brief          制御文字 (0x00..0x1F, 0x7F) とバックスラッシュをエスケープして書き込みます。
+ *  @param[in,out]  fp      出力先ストリーム。
+ *  @param[in]      text    書き込む文字列。NULL の場合は何もしません。
+ *  @param[in,out]  failed  失敗時に 1 を設定するフラグ。
+ */
 static void write_escaped(FILE *fp, const char *text, int *failed);
+
+/**
+ *  @brief          指定されたサービス ID に対応する集計エントリへ誤り件数を加算します。
+ *  @param[in,out]  state       実行状態。
+ *  @param[in]      service_id  加算対象のサービス ID。
+ */
 static void increment_service_issue(config_check_state *state, int64_t service_id);
+
+/**
+ *  @brief          同じ解析結果のサービス ID を順番に記録します。
+ *  @param[in]      service_id  サービスの ID。
+ *  @param[in,out]  user_data   @ref config_check_state へのポインター。
+ */
 static void on_service_cb(int64_t service_id, void *user_data);
+
+/**
+ *  @brief          設定検証が検出した誤り 1 件を標準出力へ出力します。
+ *  @param[in]      issue      誤りの内容。
+ *  @param[in,out]  user_data  @ref config_check_state へのポインター。
+ */
 static void on_issue_cb(const potr_config_issue *issue, void *user_data);
+
+/**
+ *  @brief          `--check-files` 指定時に、証明書方式の参照ファイルが読み取れることを確認します。
+ *  @param[in]      file       ファイル参照情報。
+ *  @param[in,out]  user_data  @ref config_check_state へのポインター。
+ */
 static void on_auth_file_cb(const potr_config_file_ref *file, void *user_data);
+
+/**
+ *  @brief          `--role` の文字列を役割フラグへ変換します。
+ *  @param[in]      role_str   役割の文字列。NULL の場合は @ref POTR_CONFIG_ROLE_ALL 。
+ *  @param[out]     roles_out  変換結果の格納先。
+ *  @return         妥当な役割名なら 1、不正な値なら 0。
+ */
 static int parse_role_option(const char *role_str, uint32_t *roles_out);
+
+/**
+ *  @brief          標準エラー出力をフラッシュし、エラー状態を確認します。
+ *  @return         フラッシュとエラー状態が正常なら 1、失敗なら 0。
+ */
 static int flush_stderr_ok(void);
+
+/**
+ *  @brief          サービスごとの結果行と全体の要約行を標準出力へ出力します。
+ *  @param[in,out]  state  実行状態。
+ */
 static void print_summary(config_check_state *state);
 
 /**
@@ -262,11 +328,8 @@ int main(int argc, char *argv[])
     return EXIT_CODE_OK;
 }
 
-/**
- *  @brief          結果コードに対応する識別子名を返します。
- *  @param[in]      err     結果コード。
- *  @return         結果コードの名前。未定義の場合は "POTR_ERR_UNKNOWN"。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static const char *potr_err_name(int err)
 {
     switch (err)
@@ -310,11 +373,8 @@ static const char *potr_err_name(int err)
     }
 }
 
-/**
- *  @brief          設定の誤りの種別に対応する CLI 表示名を返します。
- *  @param[in]      kind    設定の誤りの種別。
- *  @return         出力書式の `<kind>` 文字列。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static const char *issue_kind_name(potr_config_issue_kind kind)
 {
     switch (kind)
@@ -346,12 +406,8 @@ static const char *issue_kind_name(potr_config_issue_kind kind)
     }
 }
 
-/**
- *  @brief          文字列をそのまま出力ストリームへ書き込みます (`mock_stdio` 対応のため `fwrite` を使用)。
- *  @param[in,out]  fp      出力先ストリーム。
- *  @param[in]      text    書き込む文字列。
- *  @param[in,out]  failed  失敗時に 1 を設定するフラグ。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void write_raw_text(FILE *fp, const char *text, int *failed)
 {
     size_t len;
@@ -373,12 +429,8 @@ static void write_raw_text(FILE *fp, const char *text, int *failed)
     }
 }
 
-/**
- *  @brief          制御文字 (0x00..0x1F, 0x7F) とバックスラッシュをエスケープして書き込みます。
- *  @param[in,out]  fp      出力先ストリーム。
- *  @param[in]      text    書き込む文字列。NULL の場合は何もしません。
- *  @param[in,out]  failed  失敗時に 1 を設定するフラグ。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void write_escaped(FILE *fp, const char *text, int *failed)
 {
     size_t span_start = 0U;
@@ -435,11 +487,8 @@ static void write_escaped(FILE *fp, const char *text, int *failed)
     }
 }
 
-/**
- *  @brief          指定されたサービス ID に対応する集計エントリへ誤り件数を加算します。
- *  @param[in,out]  state       実行状態。
- *  @param[in]      service_id  加算対象のサービス ID。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void increment_service_issue(config_check_state *state, int64_t service_id)
 {
     size_t i;
@@ -454,11 +503,8 @@ static void increment_service_issue(config_check_state *state, int64_t service_i
     }
 }
 
-/**
- *  @brief          同じ解析結果のサービス ID を順番に記録します。
- *  @param[in]      service_id  サービスの ID。
- *  @param[in,out]  user_data   @ref config_check_state へのポインター。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void on_service_cb(int64_t service_id, void *user_data)
 {
     config_check_state *state = (config_check_state *)user_data;
@@ -509,11 +555,8 @@ static void on_service_cb(int64_t service_id, void *user_data)
     state->service_count++;
 }
 
-/**
- *  @brief          設定検証が検出した誤り 1 件を標準出力へ出力します。
- *  @param[in]      issue      誤りの内容。
- *  @param[in,out]  user_data  @ref config_check_state へのポインター。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void on_issue_cb(const potr_config_issue *issue, void *user_data)
 {
     config_check_state *state = (config_check_state *)user_data;
@@ -566,11 +609,8 @@ static void on_issue_cb(const potr_config_issue *issue, void *user_data)
     write_raw_text(stdout, "\n", &state->stdout_failed);
 }
 
-/**
- *  @brief          `--check-files` 指定時に、証明書方式の参照ファイルが読み取れることを確認します。
- *  @param[in]      file       ファイル参照情報。
- *  @param[in,out]  user_data  @ref config_check_state へのポインター。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void on_auth_file_cb(const potr_config_file_ref *file, void *user_data)
 {
     config_check_state *state = (config_check_state *)user_data;
@@ -624,12 +664,8 @@ static void on_auth_file_cb(const potr_config_file_ref *file, void *user_data)
     write_raw_text(stdout, "\n", &state->stdout_failed);
 }
 
-/**
- *  @brief          `--role` の文字列を役割フラグへ変換します。
- *  @param[in]      role_str   役割の文字列。NULL の場合は @ref POTR_CONFIG_ROLE_ALL 。
- *  @param[out]     roles_out  変換結果の格納先。
- *  @return         妥当な役割名なら 1、不正な値なら 0。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static int parse_role_option(const char *role_str, uint32_t *roles_out)
 {
     if (roles_out == NULL)
@@ -658,10 +694,8 @@ static int parse_role_option(const char *role_str, uint32_t *roles_out)
     return 0;
 }
 
-/**
- *  @brief          標準エラー出力をフラッシュし、エラー状態を確認します。
- *  @return         フラッシュとエラー状態が正常なら 1、失敗なら 0。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static int flush_stderr_ok(void)
 {
     if (fflush(stderr) != 0 || ferror(stderr) != 0)
@@ -672,10 +706,8 @@ static int flush_stderr_ok(void)
     return 1;
 }
 
-/**
- *  @brief          サービスごとの結果行と全体の要約行を標準出力へ出力します。
- *  @param[in,out]  state  実行状態。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void print_summary(config_check_state *state)
 {
     size_t i;

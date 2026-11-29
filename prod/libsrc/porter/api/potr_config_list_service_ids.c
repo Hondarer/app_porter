@@ -17,7 +17,7 @@
 #include <porter/protocol/config_document.h>
 #include <porter/protocol/config_report.h>
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int POTR_API potr_config_list_service_ids(const char *config_path, int64_t **ids, size_t *count)
 {
@@ -76,7 +76,7 @@ int POTR_API potr_config_list_service_ids(const char *config_path, int64_t **ids
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void POTR_API potr_config_service_ids_free(int64_t *ids)
 {

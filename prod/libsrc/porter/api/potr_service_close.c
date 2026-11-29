@@ -54,7 +54,7 @@ static void stop_tcp_health_threads(potr_context *ctx);
 static void signal_tcp_connect_prep_stop(potr_context *ctx);
 static int close_impl(potr_context *handle);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_service_close(potr_context *handle)
 {

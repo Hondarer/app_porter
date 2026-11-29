@@ -28,7 +28,7 @@
 #include <porter/protocol/config_report.h>
 #include "api_open_internal.h"
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_service_open_from_config(const char *config_path, int64_t service_id, potr_role role, potr_recv_fn callback,
                                   potr_context **handle)

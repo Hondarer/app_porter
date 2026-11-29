@@ -38,7 +38,7 @@
 static int peer_generate_session(potr_internal_peer_context *peer);
 static potr_peer_id allocate_peer_id(potr_context *ctx);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_peer_send_fin(potr_context *ctx, potr_internal_peer_context *peer)
 {
@@ -95,7 +95,7 @@ void potr_internal_peer_send_fin(potr_context *ctx, potr_internal_peer_context *
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_peer_table_init(potr_context *ctx)
 {
@@ -126,7 +126,7 @@ int potr_internal_peer_table_init(potr_context *ctx)
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_peer_table_dispose(potr_context *ctx)
 {
@@ -166,7 +166,7 @@ void potr_internal_peer_table_dispose(potr_context *ctx)
     ctx->n_peers = 0;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_peer_table_send_fin(potr_context *ctx)
 {
@@ -185,7 +185,7 @@ void potr_internal_peer_table_send_fin(potr_context *ctx)
     cplat_local_lock_unlock(ctx->peers_mutex);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 potr_internal_peer_context *potr_internal_peer_find_by_session(const potr_context *ctx, uint32_t session_id,
                                                                const cplat_timespec *session_ts)
@@ -209,7 +209,7 @@ potr_internal_peer_context *potr_internal_peer_find_by_session(const potr_contex
     return NULL;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 potr_internal_peer_context *potr_internal_peer_find_by_id(const potr_context *ctx, potr_peer_id peer_id)
 {
@@ -226,7 +226,7 @@ potr_internal_peer_context *potr_internal_peer_find_by_id(const potr_context *ct
     return NULL;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 potr_internal_peer_context *potr_internal_peer_create(potr_context *ctx, const cplat_ipv4_endpoint *sender_addr,
                                                       int path_idx)
@@ -346,7 +346,7 @@ potr_internal_peer_context *potr_internal_peer_create(potr_context *ctx, const c
     return peer;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_peer_path_clear(const potr_context *ctx, potr_internal_peer_context *peer, int path_idx)
 {
@@ -365,7 +365,7 @@ void potr_internal_peer_path_clear(const potr_context *ctx, potr_internal_peer_c
     peer->n_paths--;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_peer_free(potr_context *ctx, potr_internal_peer_context *peer)
 {

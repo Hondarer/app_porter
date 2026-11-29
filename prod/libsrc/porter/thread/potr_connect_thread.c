@@ -62,7 +62,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx);
 static void connect_thread_func(void *arg);
 static void dispose_connect_resources(potr_context *ctx);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_connect_thread_start(potr_context *ctx)
 {
@@ -114,7 +114,7 @@ int potr_internal_connect_thread_start(potr_context *ctx)
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_connect_thread_stop(potr_context *ctx)
 {

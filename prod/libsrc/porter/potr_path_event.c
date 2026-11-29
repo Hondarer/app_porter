@@ -21,10 +21,21 @@
 #include <porter/potr_path_event.h>
 #include <porter/potr_notify.h>
 
+/**
+ *  @brief          PING 受信状態が NORMAL かどうかを判定します。
+ *  @param[in]      state   判定する PING 受信状態 (POTR_PING_STATE_*)。
+ *  @return         POTR_PING_STATE_NORMAL の場合は 1、それ以外は 0 を返します。
+ */
 static int path_state_is_normal(uint8_t state);
+
+/**
+ *  @brief          論理接続中の path が 1 本以上存在するかを判定します。
+ *  @param[in]      states  POTR_MAX_PATH 要素の path 論理接続状態配列。
+ *  @return         1 本以上が接続中の場合は 1、すべて切断の場合は 0 を返します。
+ */
 static int any_path_alive(const int *states);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_callback_mutex_init(potr_context *ctx)
 {
@@ -43,7 +54,7 @@ int potr_internal_callback_mutex_init(potr_context *ctx)
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_callback_mutex_dispose(potr_context *ctx)
 {
@@ -59,7 +70,7 @@ void potr_internal_callback_mutex_dispose(potr_context *ctx)
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_callback_emit_locked(potr_context *ctx, potr_peer_id peer_id, potr_event event, const void *data,
                                         size_t len)
@@ -83,7 +94,7 @@ void potr_internal_callback_emit_locked(potr_context *ctx, potr_peer_id peer_id,
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_in_own_callback(const potr_context *ctx)
 {
@@ -104,7 +115,7 @@ int potr_internal_in_own_callback(const potr_context *ctx)
     return 0;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_callback_emit(potr_context *ctx, potr_peer_id peer_id, potr_event event, const void *data,
                                  size_t len)
@@ -119,14 +130,14 @@ void potr_internal_callback_emit(potr_context *ctx, potr_peer_id peer_id, potr_e
     cplat_local_lock_unlock(ctx->callback_mutex);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_zero_path_states(int *states)
 {
     memset(states, 0, sizeof(int) * POTR_MAX_PATH);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_copy_oneway_path_states(const potr_context *ctx, int *states)
 {
@@ -138,7 +149,7 @@ void potr_internal_copy_oneway_path_states(const potr_context *ctx, int *states)
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_copy_bidir_udp_path_states(const potr_context *ctx, int *states)
 {
@@ -151,7 +162,7 @@ void potr_internal_copy_bidir_udp_path_states(const potr_context *ctx, int *stat
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_copy_bidir_n1_path_states(const potr_internal_peer_context *peer, int *states)
 {
@@ -164,7 +175,7 @@ void potr_internal_copy_bidir_n1_path_states(const potr_internal_peer_context *p
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_copy_tcp_path_states(const potr_context *ctx, int *states)
 {
@@ -178,7 +189,7 @@ void potr_internal_copy_tcp_path_states(const potr_context *ctx, int *states)
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_sync_service_path_state_locked(potr_context *ctx, const int *next_states,
                                                   potr_internal_prepared_path_events *prepared)
@@ -240,7 +251,7 @@ void potr_internal_sync_service_path_state_locked(potr_context *ctx, const int *
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_sync_peer_path_state_locked(potr_internal_peer_context *peer, const int *next_states,
                                                potr_internal_prepared_path_events *prepared)
@@ -302,7 +313,7 @@ void potr_internal_sync_peer_path_state_locked(potr_internal_peer_context *peer,
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_emit_service_path_events_locked(potr_context *ctx,
                                                    const potr_internal_prepared_path_events *prepared)
@@ -321,7 +332,7 @@ void potr_internal_emit_service_path_events_locked(potr_context *ctx,
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_emit_peer_path_events_locked(potr_context *ctx, const potr_internal_peer_context *peer,
                                                 const potr_internal_prepared_path_events *prepared)
@@ -340,11 +351,8 @@ void potr_internal_emit_peer_path_events_locked(potr_context *ctx, const potr_in
     }
 }
 
-/**
- *  @brief          PING 受信状態が NORMAL かどうかを判定します。
- *  @param[in]      state   判定する PING 受信状態 (POTR_PING_STATE_*)。
- *  @return         POTR_PING_STATE_NORMAL の場合は 1、それ以外は 0 を返します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static int path_state_is_normal(uint8_t state)
 {
     if (state == POTR_PING_STATE_NORMAL)
@@ -355,11 +363,8 @@ static int path_state_is_normal(uint8_t state)
     return 0;
 }
 
-/**
- *  @brief          論理接続中の path が 1 本以上存在するかを判定します。
- *  @param[in]      states  POTR_MAX_PATH 要素の path 論理接続状態配列。
- *  @return         1 本以上が接続中の場合は 1、すべて切断の場合は 0 を返します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static int any_path_alive(const int *states)
 {
     int k;

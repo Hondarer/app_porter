@@ -76,6 +76,8 @@ static int fake_recv_start(potr_context *ctx, int path_idx)
     return s_calls.recv_start_result;
 }
 
+/* Doxygen コメントは、宣言に記載 */
+
 int potr_internal_tcp_send_ping_now(potr_context *ctx, int path_idx)
 {
     (void)ctx;

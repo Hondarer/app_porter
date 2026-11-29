@@ -27,7 +27,7 @@ static void push_locked(potr_internal_send_queue *q, potr_peer_id peer_id, uint1
                         uint16_t payload_len, uint64_t *ticket);
 static void complete_locked(potr_internal_send_queue *q);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_send_queue_init(potr_internal_send_queue *q, size_t depth, uint16_t max_payload)
 {
@@ -69,7 +69,7 @@ int potr_internal_send_queue_init(potr_internal_send_queue *q, size_t depth, uin
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_send_queue_dispose(potr_internal_send_queue *q)
 {
@@ -121,7 +121,7 @@ void potr_internal_send_queue_dispose(potr_internal_send_queue *q)
     q->payload_pool = NULL;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_send_queue_push(potr_internal_send_queue *q, potr_peer_id peer_id, uint16_t flags,
                                   const void *payload, uint16_t payload_len, uint64_t *ticket)
@@ -148,7 +148,7 @@ int potr_internal_send_queue_push(potr_internal_send_queue *q, potr_peer_id peer
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_send_queue_wait_flow(potr_internal_send_queue *q, uint64_t *generation, int timeout_ms)
 {
@@ -164,7 +164,7 @@ void potr_internal_send_queue_wait_flow(potr_internal_send_queue *q, uint64_t *g
     cplat_local_lock_unlock(q->mutex);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_send_queue_wake_flow(potr_internal_send_queue *q)
 {
@@ -179,7 +179,7 @@ void potr_internal_send_queue_wake_flow(potr_internal_send_queue *q)
     cplat_local_lock_unlock(q->mutex);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_send_queue_check_space(potr_internal_send_queue *q, size_t entries)
 {
@@ -202,7 +202,7 @@ int potr_internal_send_queue_check_space(potr_internal_send_queue *q, size_t ent
     return ret;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_send_queue_push_wait(potr_internal_send_queue *q, potr_peer_id peer_id, uint16_t flags,
                                        const void *payload, uint16_t payload_len, cplat_atomic_i32 *running,
@@ -238,7 +238,7 @@ int potr_internal_send_queue_push_wait(potr_internal_send_queue *q, potr_peer_id
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_send_queue_pop(potr_internal_send_queue *q, potr_internal_payload_elem *item_out,
                                  cplat_atomic_i32 *running)
@@ -277,7 +277,7 @@ int potr_internal_send_queue_pop(potr_internal_send_queue *q, potr_internal_payl
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_send_queue_peek(potr_internal_send_queue *q, potr_internal_payload_elem *item_out)
 {
@@ -303,7 +303,7 @@ int potr_internal_send_queue_peek(potr_internal_send_queue *q, potr_internal_pay
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_send_queue_peek_timed(potr_internal_send_queue *q, potr_internal_payload_elem *item_out,
                                         int timeout_ms)
@@ -336,7 +336,7 @@ int potr_internal_send_queue_peek_timed(potr_internal_send_queue *q, potr_intern
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_send_queue_try_pop(potr_internal_send_queue *q, potr_internal_payload_elem *item_out)
 {
@@ -365,7 +365,7 @@ int potr_internal_send_queue_try_pop(potr_internal_send_queue *q, potr_internal_
     return POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_send_queue_defer(potr_internal_send_queue *q)
 {
@@ -375,7 +375,7 @@ void potr_internal_send_queue_defer(potr_internal_send_queue *q)
     cplat_local_lock_unlock(q->mutex);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_send_queue_complete_deferred(potr_internal_send_queue *q)
 {
@@ -395,7 +395,7 @@ void potr_internal_send_queue_complete_deferred(potr_internal_send_queue *q)
     cplat_local_lock_unlock(q->mutex);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_send_queue_complete(potr_internal_send_queue *q)
 {
@@ -404,7 +404,7 @@ void potr_internal_send_queue_complete(potr_internal_send_queue *q)
     cplat_local_lock_unlock(q->mutex);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_send_queue_complete_failed(potr_internal_send_queue *q, int error)
 {
@@ -417,7 +417,7 @@ void potr_internal_send_queue_complete_failed(potr_internal_send_queue *q, int e
     cplat_local_lock_unlock(q->mutex);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_send_queue_wait_drained(potr_internal_send_queue *q)
 {
@@ -431,7 +431,7 @@ void potr_internal_send_queue_wait_drained(potr_internal_send_queue *q)
     cplat_local_lock_unlock(q->mutex);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_send_queue_wait_drained_until(potr_internal_send_queue *q, uint64_t deadline_ms)
 {
@@ -483,7 +483,7 @@ int potr_internal_send_queue_wait_drained_until(potr_internal_send_queue *q, uin
     return result;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_send_queue_wait_ticket(potr_internal_send_queue *q, uint64_t ticket)
 {
@@ -497,7 +497,7 @@ void potr_internal_send_queue_wait_ticket(potr_internal_send_queue *q, uint64_t 
     cplat_local_lock_unlock(q->mutex);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_send_queue_ticket_result(potr_internal_send_queue *q, uint64_t first_ticket)
 {
@@ -515,21 +515,21 @@ int potr_internal_send_queue_ticket_result(potr_internal_send_queue *q, uint64_t
     return result;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_send_queue_lock_push(potr_internal_send_queue *q)
 {
     cplat_local_lock_lock(q->push_mutex);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_send_queue_unlock_push(potr_internal_send_queue *q)
 {
     cplat_local_lock_unlock(q->push_mutex);
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_send_queue_shutdown(potr_internal_send_queue *q)
 {
@@ -538,8 +538,6 @@ void potr_internal_send_queue_shutdown(potr_internal_send_queue *q)
     cplat_condvar_broadcast(q->not_full);
     cplat_local_lock_unlock(q->mutex);
 }
-
-/* Doxygen コメントは、ヘッダーに記載 */
 
 /* 空きがあることを確認済みのキューへエントリを書き込む。呼び出し元は q->mutex を保持する。 */
 static void push_locked(potr_internal_send_queue *q, potr_peer_id peer_id, uint16_t flags, const void *payload,

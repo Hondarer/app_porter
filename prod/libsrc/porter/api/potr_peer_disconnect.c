@@ -25,7 +25,7 @@
 
 static int disconnect_impl(potr_context *handle, potr_peer_id peer_id);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_peer_disconnect(potr_context *handle, potr_peer_id peer_id)
 {

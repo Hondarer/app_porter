@@ -140,8 +140,47 @@ typedef struct WorkerReply
     DWORD accepted;
 } WorkerReply;
 
+/**
+ *  @brief          実行ファイルの UTF-8 パスを取得します。
+ *  @param[out]     path_out 成功時にパスの所有権を格納するポインター。
+ *  @return         成功時は ERROR_SUCCESS、失敗時は Windows のエラー コードを返します。
+ *
+ *  Windows の拡張パス上限に対応する容量をヒープに確保します。取得失敗または切り詰めの場合は領域を解放し、
+ *  成功時だけ呼び出し元へ所有権を渡します。UTF-16 の 1 code unit あたり最大 3 [byte] を見込みます。
+ *
+ *  see: https://learn.microsoft.com/en-us/windows/win32/api/libloaderapi/nf-libloaderapi-getmodulefilenamew
+ *  see: https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation
+ */
 static DWORD get_native_executable_path(char **path_out);
+
+/**
+ *  @brief          実行ファイルのパスと引数から起動用コマンド ラインを作成します。
+ *  @param[in]      executable_path 実行ファイルの UTF-8 パス。
+ *  @param[in]      arguments       引数部分。先頭は空白です。
+ *  @param[out]     command_line_out 成功時にコマンド ラインの所有権を格納するポインター。
+ *  @return         成功時は ERROR_SUCCESS、失敗時は Windows のエラー コードを返します。
+ *
+ *  必要な UTF-8 容量をオーバーフローなしで計算し、UTF-16 code unit 数と終端 NUL が上限内であることを確認します。
+ *  成功時は呼び出し元が領域を解放します。失敗時は途中の領域を解放します。
+ *
+ *  see: https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw
+ */
 static DWORD build_command_line(const char *executable_path, const char *arguments, char **command_line_out);
+
+/**
+ *  @brief          指定したアプリケーション名とコマンド ラインで子プロセスを起動します。
+ *  @param[in]      executable_path 実行ファイルの UTF-8 パス。
+ *  @param[in]      arguments       引数部分。先頭は空白です。
+ *  @param[in]      inherit_handles ハンドル継承の有無。
+ *  @param[out]     process_info 成功時のプロセス情報。
+ *  @param[out]     error_out 失敗時の Windows エラー コード。
+ *  @return         起動成功時は TRUE、失敗時は FALSE を返します。
+ *
+ *  アプリケーション名には引用符のない実行ファイルのパスを渡し、コマンド ラインの先頭では同じパスを引用符で囲みます。
+ *  CreateProcessU() の失敗直後に最終エラーを保存し、領域の解放後もその値を返します。
+ *
+ *  see: https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw
+ */
 static BOOL start_child_process(const char *executable_path, const char *arguments, const BOOL inherit_handles,
                                 LPPROCESS_INFORMATION process_info, DWORD *error_out);
 static void prefork_trace(const char *stage, const DWORD worker_pid, const SOCKET connection, const int result);
@@ -149,13 +188,94 @@ static void close_parent_socket(const SOCKET connection, const DWORD worker_pid)
 static int pipe_transfer(const HANDLE pipe, void *data, DWORD length, const int writing);
 static int worker_reply(const HANDLE pipe, const DWORD type, const DWORD accepted);
 static SOCKET receive_socket(const HANDLE pipe);
+
+/**
+ *  @brief          listen ソケットを作成してバインドし、待ち受けを開始します。
+ *  @param[in]      port 待ち受けポート番号。
+ *  @return         listen ソケット。
+ *
+ *  @attention      失敗した場合は cplat_exit() で終了します。
+ */
 static SOCKET create_listen_socket(int port);
+
+/**
+ *  @brief          fork モードの子プロセスとして起動された場合のクライアント処理。
+ *  @param[in]      client_socket `--child` 引数で受け取ったクライアント ソケット。
+ *
+ *  g_session_fn() で通信メイン ループを実行し、platform_cleanup() 後に ExitProcess() で終了します。
+ */
 __declspec(noreturn) static void run_as_fork_child(SOCKET client_socket);
+
+/**
+ *  @brief          prefork モードのワーカー プロセスとして起動された場合の処理。
+ *  @param[in]      pipe_name        `--worker` 引数で受け取ったパイプ名。
+ *  @param[in]      conns_per_worker 同時接続数。1 の場合は逐次処理、2 以上は多重処理。
+ *
+ *  conns_per_worker == 1 の場合:
+ *    パイプからソケットを受け取り g_session_fn() で処理し完了通知を返す従来の逐次処理。
+ *
+ *  conns_per_worker > 1 の場合:
+ *    PeekNamedPipe() でパイプを非ブロッキング チェックしながら、select() で
+ *    アクティブな複数ソケットを監視するイベント ループ。接続が閉じるたびに親へ
+ *    型付き完了通知を送信します。
+ */
 static void worker_loop(const char *pipe_name, int conns_per_worker);
+
+/**
+ *  @brief          イベントをシグナル状態にします。失敗した場合はプロセスを終了します。
+ *  @param[in]      event 対象のイベント。
+ *
+ *  イベントはワーカーの空きと受領の通知そのものであり、状態を変えられない場合は
+ *  接続の振り分けが成立しないため、診断を出して終了します。
+ *
+ *  @attention      失敗した場合は cplat_exit() で終了します。
+ */
 static void set_event_or_exit(const HANDLE event);
+
+/**
+ *  @brief          イベントを非シグナル状態にします。失敗した場合はプロセスを終了します。
+ *  @param[in]      event 対象のイベント。
+ *
+ *  理由は set_event_or_exit() と同じです。
+ *
+ *  @attention      失敗した場合は cplat_exit() で終了します。
+ */
 static void reset_event_or_exit(const HANDLE event);
+
+/**
+ *  @brief          ワーカーの完了を監視するスレッド。
+ *  @param[in]      arg WorkerMonitorArg へのポインター。
+ *
+ *  ワーカーからの完了通知を受け取ると、ワーカーの状態を「空き」に更新し
+ *  イベントをシグナル状態にします。
+ */
 static void worker_monitor_thread(void *arg);
+
+/**
+ *  @brief          接続を受け付けられるワーカーのインデックスを返します。
+ *  @param[in]      workers          ワーカー情報配列。
+ *  @param[in]      events           ワーカー イベント配列。
+ *  @param[in]      n                ワーカー数。
+ *  @param[in]      conns_per_worker 1 ワーカーあたりの同時接続数上限。
+ *  @return         空きワーカーのインデックス (0 〜 n - 1)。
+ *
+ *  conn_count < conns_per_worker のワーカーを探します。
+ *  全ワーカーが満杯の場合は WaitForMultipleObjects でいずれかに空きが生じるまで待機します。
+ */
 static int find_available_worker(WorkerInfo *workers, HANDLE *events, int n, int conns_per_worker);
+
+/**
+ *  @brief          n 個のワーカー プロセスを起動します。
+ *  @param[in]      workers ワーカー情報配列。
+ *  @param[in]      events  ワーカー イベント配列。
+ *  @param[in]      n       ワーカー数。
+ *  @param[in]      conns_per_worker 1 ワーカーあたりの同時接続数。
+ *
+ *  各ワーカーに名前付きパイプと監視スレッドを作成し、
+ *  自分自身を `--worker <pipe_name>` 引数付きで再起動します。
+ *
+ *  @attention      実行ファイルのパスの取得、パイプ作成、またはプロセス起動に失敗した場合は cplat_exit() で終了します。
+ */
 static void start_prefork_workers(WorkerInfo *workers, HANDLE *events, int n, int conns_per_worker);
 
 /*
@@ -164,7 +284,7 @@ static void start_prefork_workers(WorkerInfo *workers, HANDLE *events, int n, in
  * ============================================================
  */
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void platform_init(ClientSessionFn session_fn)
 {
@@ -182,7 +302,7 @@ void platform_init(ClientSessionFn session_fn)
     #endif
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void platform_cleanup(void)
 {
@@ -190,7 +310,7 @@ void platform_cleanup(void)
     (void)WSACleanup();
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int dispatch_internal_args(int argc, char *argv[])
 {
@@ -241,7 +361,7 @@ int dispatch_internal_args(int argc, char *argv[])
  * ============================================================
  */
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void run_fork_server(int port)
 {
@@ -318,7 +438,7 @@ void run_fork_server(int port)
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void run_prefork_server(int port, int num_workers, int conns_per_worker)
 {
@@ -410,17 +530,8 @@ void run_prefork_server(int port, int num_workers, int conns_per_worker)
     }
 }
 
-/**
- *  @brief          実行ファイルの UTF-8 パスを取得します。
- *  @param[out]     path_out 成功時にパスの所有権を格納するポインター。
- *  @return         成功時は ERROR_SUCCESS、失敗時は Windows のエラー コードを返します。
- *
- *  Windows の拡張パス上限に対応する容量をヒープに確保します。取得失敗または切り詰めの場合は領域を解放し、
- *  成功時だけ呼び出し元へ所有権を渡します。UTF-16 の 1 code unit あたり最大 3 [byte] を見込みます。
- *
- *  see: https://learn.microsoft.com/en-us/windows/win32/api/libloaderapi/nf-libloaderapi-getmodulefilenamew
- *  see: https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static DWORD get_native_executable_path(char **path_out)
 {
     char *path;
@@ -456,18 +567,8 @@ static DWORD get_native_executable_path(char **path_out)
     return ERROR_SUCCESS;
 }
 
-/**
- *  @brief          実行ファイルのパスと引数から起動用コマンド ラインを作成します。
- *  @param[in]      executable_path 実行ファイルの UTF-8 パス。
- *  @param[in]      arguments       引数部分。先頭は空白です。
- *  @param[out]     command_line_out 成功時にコマンド ラインの所有権を格納するポインター。
- *  @return         成功時は ERROR_SUCCESS、失敗時は Windows のエラー コードを返します。
- *
- *  必要な UTF-8 容量をオーバーフローなしで計算し、UTF-16 code unit 数と終端 NUL が上限内であることを確認します。
- *  成功時は呼び出し元が領域を解放します。失敗時は途中の領域を解放します。
- *
- *  see: https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static DWORD build_command_line(const char *executable_path, const char *arguments, char **command_line_out)
 {
     size_t executable_length;
@@ -530,20 +631,8 @@ static DWORD build_command_line(const char *executable_path, const char *argumen
     return ERROR_SUCCESS;
 }
 
-/**
- *  @brief          指定したアプリケーション名とコマンド ラインで子プロセスを起動します。
- *  @param[in]      executable_path 実行ファイルの UTF-8 パス。
- *  @param[in]      arguments       引数部分。先頭は空白です。
- *  @param[in]      inherit_handles ハンドル継承の有無。
- *  @param[out]     process_info 成功時のプロセス情報。
- *  @param[out]     error_out 失敗時の Windows エラー コード。
- *  @return         起動成功時は TRUE、失敗時は FALSE を返します。
- *
- *  アプリケーション名には引用符のない実行ファイルのパスを渡し、コマンド ラインの先頭では同じパスを引用符で囲みます。
- *  CreateProcessU() の失敗直後に最終エラーを保存し、領域の解放後もその値を返します。
- *
- *  see: https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static BOOL start_child_process(const char *executable_path, const char *arguments, const BOOL inherit_handles,
                                 LPPROCESS_INFORMATION process_info, DWORD *error_out)
 {
@@ -697,13 +786,8 @@ static SOCKET receive_socket(const HANDLE pipe)
  * ============================================================
  */
 
-/**
- *  @brief          listen ソケットを作成してバインドし、待ち受けを開始します。
- *  @param[in]      port 待ち受けポート番号。
- *  @return         listen ソケット。
- *
- *  @attention      失敗した場合は cplat_exit() で終了します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static SOCKET create_listen_socket(int port)
 {
     struct addrinfo hints = {0}, *result;
@@ -758,12 +842,8 @@ static SOCKET create_listen_socket(int port)
     return listen_socket;
 }
 
-/**
- *  @brief          fork モードの子プロセスとして起動された場合のクライアント処理。
- *  @param[in]      client_socket `--child` 引数で受け取ったクライアント ソケット。
- *
- *  g_session_fn() で通信メイン ループを実行し、platform_cleanup() 後に ExitProcess() で終了します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 __declspec(noreturn) static void run_as_fork_child(SOCKET client_socket)
 {
     g_session_fn(client_socket);
@@ -771,19 +851,8 @@ __declspec(noreturn) static void run_as_fork_child(SOCKET client_socket)
     ExitProcess(0);
 }
 
-/**
- *  @brief          prefork モードのワーカー プロセスとして起動された場合の処理。
- *  @param[in]      pipe_name        `--worker` 引数で受け取ったパイプ名。
- *  @param[in]      conns_per_worker 同時接続数。1 の場合は逐次処理、2 以上は多重処理。
- *
- *  conns_per_worker == 1 の場合:
- *    パイプからソケットを受け取り g_session_fn() で処理し完了通知を返す従来の逐次処理。
- *
- *  conns_per_worker > 1 の場合:
- *    PeekNamedPipe() でパイプを非ブロッキング チェックしながら、select() で
- *    アクティブな複数ソケットを監視するイベント ループ。接続が閉じるたびに親へ
- *    型付き完了通知を送信します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void worker_loop(const char *pipe_name, int conns_per_worker)
 {
     /*
@@ -953,15 +1022,8 @@ static void worker_loop(const char *pipe_name, int conns_per_worker)
     (void)printf("[ワーカー PID %lu] 終了\n", GetCurrentProcessId());
 }
 
-/**
- *  @brief          イベントをシグナル状態にします。失敗した場合はプロセスを終了します。
- *  @param[in]      event 対象のイベント。
- *
- *  イベントはワーカーの空きと受領の通知そのものであり、状態を変えられない場合は
- *  接続の振り分けが成立しないため、診断を出して終了します。
- *
- *  @attention      失敗した場合は cplat_exit() で終了します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void set_event_or_exit(const HANDLE event)
 {
     if (!SetEvent(event))
@@ -972,14 +1034,8 @@ static void set_event_or_exit(const HANDLE event)
     }
 }
 
-/**
- *  @brief          イベントを非シグナル状態にします。失敗した場合はプロセスを終了します。
- *  @param[in]      event 対象のイベント。
- *
- *  理由は set_event_or_exit() と同じです。
- *
- *  @attention      失敗した場合は cplat_exit() で終了します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void reset_event_or_exit(const HANDLE event)
 {
     if (!ResetEvent(event))
@@ -990,13 +1046,8 @@ static void reset_event_or_exit(const HANDLE event)
     }
 }
 
-/**
- *  @brief          ワーカーの完了を監視するスレッド。
- *  @param[in]      arg WorkerMonitorArg へのポインター。
- *
- *  ワーカーからの完了通知を受け取ると、ワーカーの状態を「空き」に更新し
- *  イベントをシグナル状態にします。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void worker_monitor_thread(void *arg)
 {
     WorkerMonitorArg *ctx = (WorkerMonitorArg *)arg;
@@ -1050,17 +1101,8 @@ static void worker_monitor_thread(void *arg)
     prefork_trace("monitor_dead", worker->process_id, INVALID_SOCKET, 0);
 }
 
-/**
- *  @brief          接続を受け付けられるワーカーのインデックスを返します。
- *  @param[in]      workers          ワーカー情報配列。
- *  @param[in]      events           ワーカー イベント配列。
- *  @param[in]      n                ワーカー数。
- *  @param[in]      conns_per_worker 1 ワーカーあたりの同時接続数上限。
- *  @return         空きワーカーのインデックス (0 〜 n - 1)。
- *
- *  conn_count < conns_per_worker のワーカーを探します。
- *  全ワーカーが満杯の場合は WaitForMultipleObjects でいずれかに空きが生じるまで待機します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static int find_available_worker(WorkerInfo *workers, HANDLE *events, int n, int conns_per_worker)
 {
     for (;;)
@@ -1104,18 +1146,8 @@ static int find_available_worker(WorkerInfo *workers, HANDLE *events, int n, int
     }
 }
 
-/**
- *  @brief          n 個のワーカー プロセスを起動します。
- *  @param[in]      workers ワーカー情報配列。
- *  @param[in]      events  ワーカー イベント配列。
- *  @param[in]      n       ワーカー数。
- *  @param[in]      conns_per_worker 1 ワーカーあたりの同時接続数。
- *
- *  各ワーカーに名前付きパイプと監視スレッドを作成し、
- *  自分自身を `--worker <pipe_name>` 引数付きで再起動します。
- *
- *  @attention      実行ファイルのパスの取得、パイプ作成、またはプロセス起動に失敗した場合は cplat_exit() で終了します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static void start_prefork_workers(WorkerInfo *workers, HANDLE *events, int n, int conns_per_worker)
 {
     char pipe_name[TCPSERVER_PIPE_NAME_SIZE];

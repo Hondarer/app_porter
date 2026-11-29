@@ -10,7 +10,7 @@
 
 static uint8_t group_paths(const potr_internal_path_group_input *input, uint8_t group);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_path_group_evaluate(const potr_internal_path_group_input *input,
     const potr_internal_path_group_state *before, potr_internal_path_group_state *after,

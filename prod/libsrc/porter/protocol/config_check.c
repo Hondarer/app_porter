@@ -48,14 +48,14 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
                                              int has_service_id, int64_t service_id,
                                              potr_internal_config_reporter *reporter, int *found_err);
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 unsigned int potr_internal_config_effective_ttl(uint8_t configured_ttl)
 {
     return (configured_ttl == 0U) ? (unsigned int)POTR_DEFAULT_TTL : (unsigned int)configured_ttl;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_config_resolve_health(const potr_service_def *service, const potr_global_config *global,
                                          uint32_t *interval_ms_out, uint32_t *timeout_ms_out)
@@ -99,7 +99,7 @@ void potr_internal_config_resolve_health(const potr_service_def *service, const 
     }
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_config_check_global(const potr_global_config *global,
                                       const potr_internal_config_field_errors *errors, const char *global_path,
@@ -159,7 +159,7 @@ int potr_internal_config_check_global(const potr_global_config *global,
     return (found_err != 0) ? POTR_ERR_INVALID_CONFIG : POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_config_check_service(const potr_global_config *global, const potr_service_def *service,
                                        uint32_t roles, int is_json_config, int has_ca_file,
@@ -401,7 +401,7 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
     return (found_err != 0) ? POTR_ERR_INVALID_CONFIG : POTR_OK;
 }
 
-/* Doxygen コメントは、ヘッダーに記載 */
+/* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_config_check_all(const potr_global_config *global, const potr_service_def *service, potr_role role,
                                    potr_internal_config_reporter *reporter)
