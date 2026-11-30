@@ -2932,7 +2932,7 @@ TEST_F(potrFlowControlTest, never_sent_data_clamps_from_first_limit_without_exte
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 14U, after); // [確認_正常系] - after が POTR_FLOW_SEND_LIMIT_HELD | 14U であること。(1 対 1 は期限で残り 4 に縮めることの確認)
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 400U, peer_before); // [確認_正常系] - peer_before が POTR_FLOW_SEND_LIMIT_HELD | 400U であること。(N 対 1 は期限直前まで保持することの確認)
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 14U, peer10->flow_send_limit); // [確認_正常系] - peer10->flow_send_limit が POTR_FLOW_SEND_LIMIT_HELD | 14U であること。(N 対 1 も期限で縮めることの確認)
-    EXPECT_EQ(0U, ready); // [確認_正常系] - ready が 0U であること。(DATA 未送出のピアに送出可能の記録を作らないことの確認)
+    EXPECT_EQ(0, ready); // [確認_正常系] - ready が 0 であること。(DATA 未送出のピアに送出可能の記録を作らないことの確認)
 }
 // [サブ手順参照 名前=potrFlowControlTest.TearDown]
 
