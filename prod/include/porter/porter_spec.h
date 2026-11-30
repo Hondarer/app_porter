@@ -571,8 +571,7 @@ extern "C"
      *  ロード後に cJSON_InitHooks() を解除・再差し替えしないでください。\n
      *  入力と出力先を共有する場合の同期は、利用側が行います。
      */
-    POTR_EXPORT extern int POTR_API potr_config_list_service_ids(const char *config_path, int64_t **ids,
-                                                                 size_t *count);
+    POTR_EXPORT extern int POTR_API potr_config_list_service_ids(const char *config_path, int64_t **ids, size_t *count);
 
     /**
      *  @brief          potr_config_list_service_ids() が返した配列を解放します。

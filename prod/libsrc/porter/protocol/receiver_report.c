@@ -23,9 +23,8 @@ static int receiver_monitor_precedes(const potr_internal_receiver *a, size_t a_i
                                      size_t b_index);
 static void monitor_select_locked(potr_context *ctx, uint64_t now_ms);
 static potr_internal_send_limit_state monitoring_judge_receiver_limit(const potr_context *ctx,
-                                                                      potr_internal_receiver *receiver,
-                                                                      uint64_t now_ms, uint32_t next_seq,
-                                                                      uint64_t *limit_until_ms);
+                                                                      potr_internal_receiver *receiver, uint64_t now_ms,
+                                                                      uint32_t next_seq, uint64_t *limit_until_ms);
 static int monitoring_flow_suppressed_locked(potr_context *ctx, uint64_t now_ms, uint32_t next_seq, size_t *tracked,
                                              uint64_t *until_ms, int *limit_stalled);
 
@@ -501,8 +500,7 @@ int potr_internal_receiver_flow_suppressed(potr_context *ctx, uint64_t now_ms, u
         {
             idle_since_ms = receiver->flow_first_limit_ms;
         }
-        if (idle_since_ms != 0U &&
-            now_ms >= idle_since_ms + (uint64_t)ctx->flow_control_config.request_lifetime_ms)
+        if (idle_since_ms != 0U && now_ms >= idle_since_ms + (uint64_t)ctx->flow_control_config.request_lifetime_ms)
         {
             receiver->flow_send_limit = flow_send_limit_clamp_initial(receiver->flow_send_limit, next_seq);
         }
@@ -518,9 +516,9 @@ int potr_internal_receiver_flow_suppressed(potr_context *ctx, uint64_t now_ms, u
             activity_ms = 0U;
         }
 
-        limit_state = flow_send_limit_judge(receiver->flow_send_limit, activity_ms, &receiver->flow_limit_stalled_ms,
-                                            next_seq, now_ms, ctx->flow_control_config.request_lifetime_ms,
-                                            &limit_until_ms, &allowance);
+        limit_state =
+            flow_send_limit_judge(receiver->flow_send_limit, activity_ms, &receiver->flow_limit_stalled_ms, next_seq,
+                                  now_ms, ctx->flow_control_config.request_lifetime_ms, &limit_until_ms, &allowance);
 
         /* unicast で有効期限の間、相手から何も届かなかった場合は「相手なし」へ遷移する。 */
         if (limit_state == POTR_SEND_LIMIT_EXPIRED)
@@ -864,9 +862,8 @@ static void monitor_select_locked(potr_context *ctx, uint64_t now_ms)
  * 同じ (now_ms, next_seq) に対して冪等である。callback_mutex を保持して呼ぶ。
  */
 static potr_internal_send_limit_state monitoring_judge_receiver_limit(const potr_context *ctx,
-                                                                      potr_internal_receiver *receiver,
-                                                                      uint64_t now_ms, uint32_t next_seq,
-                                                                      uint64_t *limit_until_ms)
+                                                                      potr_internal_receiver *receiver, uint64_t now_ms,
+                                                                      uint32_t next_seq, uint64_t *limit_until_ms)
 {
     uint32_t allowance = 0U;
     uint64_t activity_ms;
@@ -889,9 +886,9 @@ static potr_internal_send_limit_state monitoring_judge_receiver_limit(const potr
         activity_ms = receiver->flow_last_packet_ms;
     }
 
-    limit_state = flow_send_limit_judge(receiver->flow_send_limit, activity_ms, &receiver->flow_limit_stalled_ms,
-                                        next_seq, now_ms, ctx->flow_control_config.request_lifetime_ms, limit_until_ms,
-                                        &allowance);
+    limit_state =
+        flow_send_limit_judge(receiver->flow_send_limit, activity_ms, &receiver->flow_limit_stalled_ms, next_seq,
+                              now_ms, ctx->flow_control_config.request_lifetime_ms, limit_until_ms, &allowance);
 
     if (limit_state == POTR_SEND_LIMIT_EXPIRED)
     {
@@ -963,10 +960,10 @@ static int monitoring_flow_suppressed_locked(potr_context *ctx, uint64_t now_ms,
         }
         if (receiver->flow_excluded)
         {
-            stopping = receiver->active &&
-                       (receiver->flow_request_expire_ms > now_ms ||
-                        (receiver->flow_report_limit_known &&
-                         (int32_t)(receiver->flow_report_send_limit - next_seq) <= 0));
+            stopping =
+                receiver->active &&
+                (receiver->flow_request_expire_ms > now_ms ||
+                 (receiver->flow_report_limit_known && (int32_t)(receiver->flow_report_send_limit - next_seq) <= 0));
         }
         else
         {
@@ -991,8 +988,7 @@ static int monitoring_flow_suppressed_locked(potr_context *ctx, uint64_t now_ms,
         if (receiver->flow_excluded)
         {
             int inactive = !receiver->active;
-            int ahead = receiver->flow_report_limit_known &&
-                        (int32_t)(receiver->flow_report_send_limit - next_seq) > 0;
+            int ahead = receiver->flow_report_limit_known && (int32_t)(receiver->flow_report_send_limit - next_seq) > 0;
             int recovered = 0;
 
             if (!inactive && ahead)
@@ -1043,8 +1039,8 @@ static int monitoring_flow_suppressed_locked(potr_context *ctx, uint64_t now_ms,
         if (!previous_all_slow)
         {
             /* 積算は 1/9 [ms] 単位。前回停止なら経過時間 × 9、それ以外なら経過時間を減算する。 */
-            receiver->flow_stall_accum_units = flow_stall_accum_update(
-                receiver->flow_stall_accum_units, elapsed_ms, prev_stalled && receiver->flow_last_stopping);
+            receiver->flow_stall_accum_units = flow_stall_accum_update(receiver->flow_stall_accum_units, elapsed_ms,
+                                                                       prev_stalled && receiver->flow_last_stopping);
         }
     }
 
@@ -1134,7 +1130,8 @@ static int monitoring_flow_suppressed_locked(potr_context *ctx, uint64_t now_ms,
 
         if (receiver->flow_excluded)
         {
-            receiver->flow_last_stopping = receiver->active &&
+            receiver->flow_last_stopping =
+                receiver->active &&
                 (receiver->flow_request_expire_ms > now_ms ||
                  (receiver->flow_report_limit_known && (int32_t)(receiver->flow_report_send_limit - next_seq) <= 0));
             /* 除外中の受信者は、除外を解く条件を判定し続けるため tracked に数える。 */

@@ -498,8 +498,8 @@ int main(int argc, char *argv[])
     /* 登録の失敗は直後の cplat_argparser_get_register_error_count() でまとめて検査するため、戻り値は明示的に破棄する。 */
     (void)cplat_argparser_register_flag("-h", "--help", "ヘルプを表示します。", &need_help);
     (void)cplat_argparser_register_option_string("-l", NULL, "level", "ログレベル。", 0, &log_level);
-    (void)cplat_argparser_register_option_int(NULL, "--recv-delay-ms", "ms",
-                                              "POTR_EVENT_DATA を受けるたびに待つ時間 [ms]。既定は 0。", 0, &recv_delay_ms);
+    (void)cplat_argparser_register_option_int(
+        NULL, "--recv-delay-ms", "ms", "POTR_EVENT_DATA を受けるたびに待つ時間 [ms]。既定は 0。", 0, &recv_delay_ms);
     (void)cplat_argparser_register_positional_string("role", "sender または receiver。", 0, &role_arg);
     (void)cplat_argparser_register_positional_string("config_path", "設定ファイル。", 0, &config_path_arg);
     (void)cplat_argparser_register_positional_string("service_id", "サービス ID。", 0, &service_id_arg);
@@ -1285,8 +1285,9 @@ static void print_interactive_help(void)
                                      "  send [-c|--compress] <message>          テキストを送信します。\n");
     (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
                                      "  file [-c|--compress] <path>             ファイルを送信します。\n");
-    (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
-                                     "  burst [-b|--blocking] <count> <bytes>   通し番号つきのメッセージを間隔なしで連続して送信します。\n");
+    (void)cplat_pinned_prompt_printf(
+        s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
+        "  burst [-b|--blocking] <count> <bytes>   通し番号つきのメッセージを間隔なしで連続して送信します。\n");
     (void)cplat_pinned_prompt_printf(
         s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
         "                                          bytes: %u 以上。-b で POTR_SEND_BLOCKING を使います。\n",
@@ -1791,7 +1792,8 @@ static void print_open_failure(int64_t service_id, int err)
     {
         (void)cplat_pinned_prompt_printf(
             s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
-            "エラー: サービス %" PRId64 " を開けませんでした: 設定に誤りがあります。porter-config-check で確かめてください。\n",
+            "エラー: サービス %" PRId64
+            " を開けませんでした: 設定に誤りがあります。porter-config-check で確かめてください。\n",
             service_id);
     }
     else if (err == POTR_ERR_NOT_FOUND)

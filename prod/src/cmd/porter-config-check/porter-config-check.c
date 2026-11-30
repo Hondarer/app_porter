@@ -81,15 +81,15 @@ typedef struct config_service_entry
 /** コールバック間で共有する実行状態です。 */
 typedef struct config_check_state
 {
-    const char *config_path;       /**< コマンド ラインで受け取った設定ファイル パス。 */
+    const char *config_path;        /**< コマンド ラインで受け取った設定ファイル パス。 */
     config_service_entry *services; /**< サービス ID の登場順の記録配列。 */
-    size_t service_count;          /**< 記録済みサービス数。 */
-    size_t service_capacity;       /**< 確保済みサービス配列容量。 */
-    size_t total_issues;           /**< 合計誤り件数 (ルート・global・ファイル確認を含む)。 */
-    int validate_ret;              /**< potr_config_validate_file() の戻り値。 */
-    int record_oom;                /**< サービス配列の確保に失敗した場合に 1。 */
-    int stdout_failed;             /**< 標準出力への書き込み・フラッシュに失敗した場合に 1。 */
-    unsigned int pad;              /**< 明示的アラインメントです。0 を指定します。 */
+    size_t service_count;           /**< 記録済みサービス数。 */
+    size_t service_capacity;        /**< 確保済みサービス配列容量。 */
+    size_t total_issues;            /**< 合計誤り件数 (ルート・global・ファイル確認を含む)。 */
+    int validate_ret;               /**< potr_config_validate_file() の戻り値。 */
+    int record_oom;                 /**< サービス配列の確保に失敗した場合に 1。 */
+    int stdout_failed;              /**< 標準出力への書き込み・フラッシュに失敗した場合に 1。 */
+    unsigned int pad;               /**< 明示的アラインメントです。0 を指定します。 */
 } config_check_state;
 
 /**
@@ -201,11 +201,11 @@ int main(int argc, char *argv[])
 
     /* 登録の失敗は直後の cplat_argparser_get_register_error_count() でまとめて検査するため、戻り値は明示的に破棄する。 */
     (void)cplat_argparser_register_flag("-h", "--help", "使い方を表示して終了します。", &need_help);
-    (void)cplat_argparser_register_flag(NULL, "--check-files",
-                                        "証明書方式の認証ファイルが読み取れることも確認します。", &check_files);
-    (void)cplat_argparser_register_option_string(NULL, "--role", "ROLE",
-                                                 "役割に依存する条件を検査する役割 (sender / receiver / all)。既定は all。",
-                                                 0, &role_str);
+    (void)cplat_argparser_register_flag(NULL, "--check-files", "証明書方式の認証ファイルが読み取れることも確認します。",
+                                        &check_files);
+    (void)cplat_argparser_register_option_string(
+        NULL, "--role", "ROLE", "役割に依存する条件を検査する役割 (sender / receiver / all)。既定は all。", 0,
+        &role_str);
     (void)cplat_argparser_register_positional_string("config_path", "検証する設定ファイルのパス。",
                                                      CPLAT_ARGPARSER_REQUIRED, &config_path);
 
@@ -268,9 +268,8 @@ int main(int argc, char *argv[])
 
     if (state.validate_ret != POTR_OK && state.validate_ret != POTR_ERR_INVALID_CONFIG)
     {
-        const char *reason_text = (state.validate_ret == POTR_ERR_IO)
-                                      ? "設定ファイルを読み取れません"
-                                      : "設定ファイルを検証できません";
+        const char *reason_text =
+            (state.validate_ret == POTR_ERR_IO) ? "設定ファイルを読み取れません" : "設定ファイルを検証できません";
 
         exec_failed = 1;
         if (fprintf(stderr, "エラー: %s: %s (%s)\n", reason_text, config_path, potr_err_name(state.validate_ret)) < 0)

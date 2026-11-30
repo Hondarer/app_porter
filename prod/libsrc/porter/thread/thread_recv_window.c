@@ -268,8 +268,8 @@ int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt,
         potr_internal_window_recv_has_packet(slot->recv_window, pkt->ack_num) != 0)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
-                   "recv[service_id=%" PRId64 "]: peer=%u REJECT ignored seq=%u (next_seq=%u)",
-                   ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)pkt->ack_num, (unsigned)next_seq);
+                   "recv[service_id=%" PRId64 "]: peer=%u REJECT ignored seq=%u (next_seq=%u)", ctx->service.service_id,
+                   (unsigned)slot->peer_id, (unsigned)pkt->ack_num, (unsigned)next_seq);
         return 0;
     }
 
@@ -301,8 +301,8 @@ int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt,
      * last_recv_ts は送信側の生存を示すため維持する。
      * 戻り値は双方向 UDP で割り込み PING を要求するかどうかを表す。
      */
-    int state_changed = thread_recv_set_all_path_ping_states(slot->path_ping_state, POTR_MAX_PATH,
-                                                             POTR_PING_STATE_UNDEFINED);
+    int state_changed =
+        thread_recv_set_all_path_ping_states(slot->path_ping_state, POTR_MAX_PATH, POTR_PING_STATE_UNDEFINED);
     memset(slot->remote_path_ping_state, 0, POTR_MAX_PATH);
 
     if (slot->peer != NULL)
@@ -321,8 +321,8 @@ int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt,
     *slot->reorder_pending = 0;
     *slot->peer_session_known = 0;
 
-    if (state_changed != 0 && (ctx->service.type == POTR_TYPE_UNICAST_BIDIR ||
-                               ctx->service.type == POTR_TYPE_UNICAST_BIDIR_N1))
+    if (state_changed != 0 &&
+        (ctx->service.type == POTR_TYPE_UNICAST_BIDIR || ctx->service.type == POTR_TYPE_UNICAST_BIDIR_N1))
     {
         return 1;
     }
@@ -515,8 +515,7 @@ static void slot_send_packet(thread_recv_slot *slot, const potr_packet *packet)
     {
         size_t wire_len = POTR_PACKET_HEADER_SIZE + ctx->global.max_payload;
 
-        if ((paths & (uint8_t)(1U << i)) == 0U ||
-            (slot->peer != NULL && endpoint_is_unset(&slot->dest_addr[i])))
+        if ((paths & (uint8_t)(1U << i)) == 0U || (slot->peer != NULL && endpoint_is_unset(&slot->dest_addr[i])))
         {
             continue;
         }
@@ -714,8 +713,8 @@ static void raw_session_disconnect(thread_recv_slot *slot)
 static int slot_flow_overflow_disconnect(thread_recv_slot *slot)
 {
     potr_context *ctx = slot->ctx;
-    int state_changed = thread_recv_set_all_path_ping_states(slot->path_ping_state, POTR_MAX_PATH,
-                                                            POTR_PING_STATE_UNDEFINED);
+    int state_changed =
+        thread_recv_set_all_path_ping_states(slot->path_ping_state, POTR_MAX_PATH, POTR_PING_STATE_UNDEFINED);
 
     memset(slot->remote_path_ping_state, 0, POTR_MAX_PATH);
 

@@ -406,8 +406,8 @@ void run_fork_server(int port)
         }
 
         char arguments[TCPSERVER_CHILD_ARGS_UTF8_CAP];
-        int format_result = cplat_snprintf(arguments, sizeof(arguments), " --child %llu",
-                                           (unsigned long long)client_socket);
+        int format_result =
+            cplat_snprintf(arguments, sizeof(arguments), " --child %llu", (unsigned long long)client_socket);
         PROCESS_INFORMATION pi = {0};
         DWORD process_error = ERROR_SUCCESS;
         BOOL process_started = FALSE;
@@ -418,8 +418,8 @@ void run_fork_server(int port)
         }
         else
         {
-            process_error = (format_result == CPLAT_ERR_BUFFER_TOO_SMALL) ? ERROR_INSUFFICIENT_BUFFER
-                                                                           : ERROR_INVALID_DATA;
+            process_error =
+                (format_result == CPLAT_ERR_BUFFER_TOO_SMALL) ? ERROR_INSUFFICIENT_BUFFER : ERROR_INVALID_DATA;
         }
 
         if (process_started)
@@ -976,7 +976,8 @@ static void worker_loop(const char *pipe_name, int conns_per_worker)
 
                 if (n > 0 && send(active[i], buf, n, 0) != n)
                 {
-                    (void)fprintf(stderr, "[ワーカー PID %lu] send 失敗: %d\n", GetCurrentProcessId(), WSAGetLastError());
+                    (void)fprintf(stderr, "[ワーカー PID %lu] send 失敗: %d\n", GetCurrentProcessId(),
+                                  WSAGetLastError());
                     send_failed = 1;
                 }
 
@@ -1212,13 +1213,12 @@ static void start_prefork_workers(WorkerInfo *workers, HANDLE *events, int n, in
         PROCESS_INFORMATION pi = {0};
         DWORD process_error = ERROR_SUCCESS;
 
-        if (format_result != CPLAT_OK ||
-            !start_child_process(exepath, arguments, FALSE, &pi, &process_error))
+        if (format_result != CPLAT_OK || !start_child_process(exepath, arguments, FALSE, &pi, &process_error))
         {
             if (format_result != CPLAT_OK)
             {
-                process_error = (format_result == CPLAT_ERR_BUFFER_TOO_SMALL) ? ERROR_INSUFFICIENT_BUFFER
-                                                                               : ERROR_INVALID_DATA;
+                process_error =
+                    (format_result == CPLAT_ERR_BUFFER_TOO_SMALL) ? ERROR_INSUFFICIENT_BUFFER : ERROR_INVALID_DATA;
             }
             cplat_free(args);
             cplat_free(exepath);

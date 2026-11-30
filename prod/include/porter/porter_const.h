@@ -166,10 +166,12 @@
  *  @{
  */
 #define POTR_MAX_ADDR_LEN 64U /**< アドレス文字列の最大長 (バイト、終端 NUL を含む)。 */
-#define POTR_UDP_MAX_DATAGRAM_PAYLOAD 65507U /**< IPv4 UDP データグラムの最大ペイロード長 [byte]。65535 - IP20 - UDP8。 */
+#define POTR_UDP_MAX_DATAGRAM_PAYLOAD \
+    65507U                               /**< IPv4 UDP データグラムの最大ペイロード長 [byte]。65535 - IP20 - UDP8。 */
 #define POTR_PACKET_HEADER_WIRE_SIZE 72U /**< 外側パケットのワイヤー ヘッダー長 [byte]。 */
 #define POTR_MAX_PAYLOAD \
-    (POTR_UDP_MAX_DATAGRAM_PAYLOAD - POTR_PACKET_HEADER_WIRE_SIZE) /**< ペイロードの最大長 [byte]。max_payload 設定値の検査上限。 */
+    (POTR_UDP_MAX_DATAGRAM_PAYLOAD - \
+     POTR_PACKET_HEADER_WIRE_SIZE) /**< ペイロードの最大長 [byte]。max_payload 設定値の検査上限。 */
 #define POTR_MAX_WINDOW_SIZE \
     256U /**< ウィンドウ サイズの最大値 (パケット数)。window_size 設定値のバリデーション上限として使用します。 */
 #define POTR_MAX_SERVICES \
@@ -180,7 +182,7 @@
     1024U /**< 非同期送信キューの最大エントリ数のデフォルト値。設定ファイルの send_queue_depth で変更可能。メッセージがフラグメント化される場合、1 メッセージが複数エントリを占有します。 */
 #define POTR_PAYLOAD_ELEM_HDR_SIZE \
     6U /**< パック コンテナー内ペイロード エレメントのヘッダー サイズ [byte]。flags (2): POTR_FLAG_MORE_FRAG / POTR_FLAG_COMPRESSED を格納 + payload_len (4): uint32_t (NBO)。通番は外側パケットで管理するためペイロード エレメントには含まない。 */
-#define POTR_MAX_PATH 8U /**< マルチパスの最大パス数。 */
+#define POTR_MAX_PATH       8U /**< マルチパスの最大パス数。 */
 #define POTR_MAX_PATH_GROUP 4U /**< 経路の優先グループ番号の最大値。番号が小さいほど優先度が高い。 */
 /** @} */
 
@@ -246,18 +248,15 @@ typedef enum potr_flow_control_state
 #define POTR_FLOW_CONTROL_DISABLED \
     0xFFFFFFFFU /**< 「無効」を表す専用の値。サービス定義の flow_control_capacity、flow_control_monitored_receiver_count と、グローバル設定とサービス定義の flow_control_excluded_receiver_count、flow_control_excluded_receiver_percent、flow_control_receive_buffer_percent、udp_receive_buffer_size に指定できます。設定ファイルでは -1 と記載します。 */
 #define POTR_DEFAULT_FLOW_CONTROL_CAPACITY 0U /**< 通知キューの容量のデフォルト [byte]。0 = フロー制御は無効。 */
-#define POTR_DEFAULT_FLOW_CONTROL_SUPPRESS_PERCENT 80U /**< 抑制を要求するしきい値のデフォルト [%]。 */
-#define POTR_DEFAULT_FLOW_CONTROL_RESUME_PERCENT   50U /**< 解除するしきい値のデフォルト [%]。 */
-#define POTR_DEFAULT_FLOW_CONTROL_REQUEST_INTERVAL_MS \
-    200U /**< 抑制の要求の再送周期のデフォルト [ms]。 */
-#define POTR_DEFAULT_FLOW_CONTROL_REQUEST_LIFETIME_MS \
-    1000U /**< 抑制の要求の有効期限のデフォルト [ms]。 */
+#define POTR_DEFAULT_FLOW_CONTROL_SUPPRESS_PERCENT    80U   /**< 抑制を要求するしきい値のデフォルト [%]。 */
+#define POTR_DEFAULT_FLOW_CONTROL_RESUME_PERCENT      50U   /**< 解除するしきい値のデフォルト [%]。 */
+#define POTR_DEFAULT_FLOW_CONTROL_REQUEST_INTERVAL_MS 200U  /**< 抑制の要求の再送周期のデフォルト [ms]。 */
+#define POTR_DEFAULT_FLOW_CONTROL_REQUEST_LIFETIME_MS 1000U /**< 抑制の要求の有効期限のデフォルト [ms]。 */
 #define POTR_DEFAULT_FLOW_CONTROL_EXCLUDED_RECEIVER_COUNT \
     1U /**< 1 対 N の送信側および N:1 サーバーが除外または切断する数の上限のデフォルト [台]。 */
 #define POTR_DEFAULT_FLOW_CONTROL_EXCLUDED_RECEIVER_PERCENT \
     10U /**< 1 対 N の送信側および N:1 サーバーが除外または切断する数の上限のデフォルト [%]。 */
-#define POTR_DEFAULT_FLOW_CONTROL_GRACE_MS \
-    200U /**< 遅い相手が全体を止めてよい猶予時間のデフォルト [ms]。 */
+#define POTR_DEFAULT_FLOW_CONTROL_GRACE_MS 200U /**< 遅い相手が全体を止めてよい猶予時間のデフォルト [ms]。 */
 #define POTR_DEFAULT_FLOW_CONTROL_FEEDBACK_PERCENT \
     5U /**< multicast と broadcast の送信側が監視対象から受けるフロー制御パケットの数の予算のデフォルト (DATA 100 パケットあたりの数)。 */
 #define POTR_DEFAULT_FLOW_CONTROL_MONITORED_RECEIVER_COUNT \

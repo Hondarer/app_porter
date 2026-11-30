@@ -90,7 +90,7 @@ typedef struct potr_internal_send_queue
     cplat_condvar *drained;              /**< count == 0 && inflight == 0 を通知する条件変数。 */
     cplat_condvar *progress;             /**< completed_seq が増えたことを通知する条件変数。 */
     cplat_condvar *flow_changed;         /**< フロー制御の抑制の状態が変わった可能性を通知する条件変数。 */
-    uint64_t flow_generation;            /**< flow_changed の通知回数。待機前の通知の取りこぼしを防ぐ。mutex で保護します。 */
+    uint64_t flow_generation; /**< flow_changed の通知回数。待機前の通知の取りこぼしを防ぐ。mutex で保護します。 */
 } potr_internal_send_queue;
 
 #ifdef __cplusplus
@@ -340,8 +340,7 @@ extern "C"
      *  @param[in,out]  generation  呼び出し元が最後に確認した通知回数。戻るときに現在の値へ更新します。
      *  @param[in]      timeout_ms  待機の上限 [ms]。
      */
-    extern void potr_internal_send_queue_wait_flow(potr_internal_send_queue *q, uint64_t *generation,
-                                                   int timeout_ms);
+    extern void potr_internal_send_queue_wait_flow(potr_internal_send_queue *q, uint64_t *generation, int timeout_ms);
 
     /**
      *  @brief          フロー制御の抑制の状態が変わった可能性を、送信スレッドへ通知します。

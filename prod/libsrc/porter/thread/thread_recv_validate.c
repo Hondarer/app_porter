@@ -66,8 +66,7 @@ int thread_recv_authenticate_packet(potr_context *ctx, potr_packet *pkt, const u
     cplat_secure_zero(derived_key, sizeof(derived_key));
     if (ret != POTR_OK)
     {
-        POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
-                   "%s[service_id=%" PRId64 " path=%d]: authentication failed result=%d",
+        POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "%s[service_id=%" PRId64 " path=%d]: authentication failed result=%d",
                    log_prefix, ctx->service.service_id, path_idx, ret);
     }
     return ret;
@@ -76,7 +75,7 @@ int thread_recv_authenticate_packet(potr_context *ctx, potr_packet *pkt, const u
 /* Doxygen コメントは、宣言に記載 */
 
 int thread_recv_replay_packet(potr_internal_replay_window *window, const potr_packet *packet,
-                               const uint8_t *wire_header)
+                              const uint8_t *wire_header)
 {
     uint16_t flags;
     int ret;
@@ -89,8 +88,7 @@ int thread_recv_replay_packet(potr_internal_replay_window *window, const potr_pa
     ret = potr_internal_replay_window_accept(window, packet);
     if (ret != POTR_OK)
     {
-        POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
-                   "replay: dropping session=%u counter=%" PRIu64,
+        POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "replay: dropping session=%u counter=%" PRIu64,
                    (unsigned)packet->session_id, packet->tx_counter);
     }
     return ret;

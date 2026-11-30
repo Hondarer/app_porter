@@ -985,7 +985,8 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
                     {
                         svc_slot->flow_overflow = 0;
                         POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
-                                   "tcp_recv[service_id=%" PRId64 " path=%d]: notification capacity exceeded, disconnecting",
+                                   "tcp_recv[service_id=%" PRId64
+                                   " path=%d]: notification capacity exceeded, disconnecting",
                                    ctx->service.service_id, path_idx);
                         return POTR_ERR_PROTOCOL;
                     }

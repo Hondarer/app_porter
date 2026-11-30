@@ -132,10 +132,12 @@ typedef struct potr_service_def
         dst_port; /**< 宛先ポート番号。サービスの識別子。受信者の bind ポート / 送信者の送信先ポート。(全通信種別で必須) */
 
     /* 送信元ポート */
-    uint16_t src_port; /**< 送信者の送信元 bind ポート番号。0 = OS 自動選定。証明書方式の片方向送信者では 0 以外が必須。(そのほかは全通信種別で省略可) */
+    uint16_t
+        src_port; /**< 送信者の送信元 bind ポート番号。0 = OS 自動選定。証明書方式の片方向送信者では 0 以外が必須。(そのほかは全通信種別で省略可) */
 
     /* POTR_TYPE_MULTICAST / POTR_TYPE_MULTICAST_RAW */
-    uint8_t ttl;     /**< マルチキャスト送信役の TTL (1〜255)。multicast / multicast_raw で使用します。設定ファイルで省略した場合および構造体で 0 を指定した場合は実効値 1 として扱います。受信役では設定共有のため有効な値を受け付けますが、ソケットには設定しません。ほかの種別の設定ファイルに指定した場合は POTR_ERR_INVALID_CONFIG です。 */
+    uint8_t
+        ttl; /**< マルチキャスト送信役の TTL (1〜255)。multicast / multicast_raw で使用します。設定ファイルで省略した場合および構造体で 0 を指定した場合は実効値 1 として扱います。受信役では設定共有のため有効な値を受け付けますが、ソケットには設定しません。ほかの種別の設定ファイルに指定した場合は POTR_ERR_INVALID_CONFIG です。 */
     uint8_t _pad[3]; /**< パディング (pack_wait_ms を 4 [byte] 境界に揃える)。 */
     uint32_t
         pack_wait_ms; /**< パッキング待ち時間 [ms]。最初の送信要求からこの時間だけ待ち合わせ、複数メッセージを 1 パケットにまとめる。0 = 即時送信 (パッキング待ちなし)。パケット容量が満杯になった場合はタイマーを無視して即時送信します。 */
@@ -152,9 +154,11 @@ typedef struct potr_service_def
         [POTR_MAX_PATH]
         [POTR_MAX_ADDR_LEN]; /**< 宛先アドレス [0]=dst_addr1 〜 [7]=dst_addr8。unicast の送信者は送信先、受信者は bind アドレス。マルチキャストの受信者はグループ参加 NIC で、省略時は同じ番号の src_addr を使う。マルチキャストの送信者は使わない。 */
 
-    uint8_t path_group[POTR_MAX_PATH]; /**< 各経路の優先グループ番号。1〜POTR_MAX_PATH_GROUP。設定ファイルでの省略時と直接指定時の 0 は 1 として扱います。 */
+    uint8_t path_group
+        [POTR_MAX_PATH]; /**< 各経路の優先グループ番号。1〜POTR_MAX_PATH_GROUP。設定ファイルでの省略時と直接指定時の 0 は 1 として扱います。 */
     uint32_t group_failback_ms; /**< 上位グループの回復判定時間 [ms]。0 = 実効 health_timeout_ms を使用。 */
-    potr_auth auth; /**< 認証方式。0 初期化では POTR_AUTH_PSK。POTR_AUTH_CERT は暗号化を必須とし encrypt_key を使用しません。 */
+    potr_auth
+        auth; /**< 認証方式。0 初期化では POTR_AUTH_PSK。POTR_AUTH_CERT は暗号化を必須とし encrypt_key を使用しません。 */
 
     /* 暗号化設定 (AES-256-GCM) */
     uint8_t encrypt_key
@@ -162,7 +166,8 @@ typedef struct potr_service_def
     int encrypt_enabled; /**< 事前共有鍵方式では非 0 のとき暗号化有効。証明書方式ではこの指定によらず暗号化を必須とします。 */
 
     /* N:1 モード設定 */
-    uint32_t max_peers; /**< N:1 の最大同時接続ピア数、および片方向 UDP 送信者の受信報告・リプレイ管理数の上限。0 または省略時: 1024。 */
+    uint32_t
+        max_peers; /**< N:1 の最大同時接続ピア数、および片方向 UDP 送信者の受信報告・リプレイ管理数の上限。0 または省略時: 1024。 */
 
     /* サービス単位のヘルス チェック上書き (0 = グローバル値を使用) */
     uint32_t
@@ -180,8 +185,7 @@ typedef struct potr_service_def
         flow_control_capacity; /**< 通知キューの容量 [byte]。受信側が使用します。0 = グローバル値を使用。POTR_FLOW_CONTROL_DISABLED = このサービスではフロー制御を無効にします。 */
     uint32_t
         flow_control_suppress_percent; /**< 抑制を要求するしきい値 [%]。受信側が使用します。0 = グローバル値を使用。 */
-    uint32_t
-        flow_control_resume_percent; /**< 解除するしきい値 [%]。受信側が使用します。0 = グローバル値を使用。 */
+    uint32_t flow_control_resume_percent; /**< 解除するしきい値 [%]。受信側が使用します。0 = グローバル値を使用。 */
     uint32_t
         flow_control_request_interval_ms; /**< 抑制の要求の再送周期 [ms]。受信側が使用します。0 = グローバル値を使用。 */
     uint32_t
@@ -190,8 +194,7 @@ typedef struct potr_service_def
         flow_control_excluded_receiver_count; /**< 1 対 N の送信側および N:1 サーバーが除外または切断する数の上限 [台]。0 = グローバル値を使用。POTR_FLOW_CONTROL_DISABLED = 台数による上限を使いません。 */
     uint32_t
         flow_control_excluded_receiver_percent; /**< 1 対 N の送信側および N:1 サーバーが除外または切断する数の上限 [%]。0 = グローバル値を使用。POTR_FLOW_CONTROL_DISABLED = 割合による上限を使いません。 */
-    uint32_t
-        flow_control_grace_ms; /**< 遅い相手が全体を止めてよい猶予時間 [ms]。0 = グローバル値を使用。 */
+    uint32_t flow_control_grace_ms; /**< 遅い相手が全体を止めてよい猶予時間 [ms]。0 = グローバル値を使用。 */
     uint32_t
         flow_control_feedback_percent; /**< multicast と broadcast の送信側が監視対象から受けるフロー制御パケットの数の予算 (DATA 100 パケットあたりの数)。0 = グローバル値を使用。 */
     uint32_t
@@ -204,14 +207,14 @@ typedef struct potr_service_def
      * ポインター、配列とその文字列は potr_service_open() の呼び出し中だけ参照します。
      * porter はこれらのポインターを保持しません。証明書などは open 時に読み込みます。
      * @{ */
-    const char *cert_file; /**< 自端の証明書 PEM。証明書方式では必須。 */
-    const char *key_file; /**< 自端の秘密鍵 PEM。証明書方式では必須。 */
-    const char *ca_file; /**< 信頼する CA の PEM。直接登録との少なくとも一方が必要。 */
-    const char *crl_file; /**< 複数の失効リストを格納できる PEM。NULL は省略。 */
+    const char *cert_file;           /**< 自端の証明書 PEM。証明書方式では必須。 */
+    const char *key_file;            /**< 自端の秘密鍵 PEM。証明書方式では必須。 */
+    const char *ca_file;             /**< 信頼する CA の PEM。直接登録との少なくとも一方が必要。 */
+    const char *crl_file;            /**< 複数の失効リストを格納できる PEM。NULL は省略。 */
     const char *const *pinned_certs; /**< 直接登録する相手の証明書 PEM のパス配列。 */
-    size_t pinned_cert_count; /**< 直接登録する証明書数。 */
-    const char *const *peer_names; /**< CA 検証で照合する SAN の DNS 名または URI の配列。 */
-    size_t peer_name_count; /**< 相手の名前の数。ca_file 指定時は 1 以上。 */
+    size_t pinned_cert_count;        /**< 直接登録する証明書数。 */
+    const char *const *peer_names;   /**< CA 検証で照合する SAN の DNS 名または URI の配列。 */
+    size_t peer_name_count;          /**< 相手の名前の数。ca_file 指定時は 1 以上。 */
     /** @} */
 } potr_service_def;
 
@@ -263,7 +266,7 @@ typedef struct potr_global_config
         flow_control_receive_buffer_percent; /**< OS の受信バッファーの大きさのうち、受信バッファーの幅の計算に使う割合 [%]。1〜100。受信側が使用します。0 = デフォルト (POTR_DEFAULT_FLOW_CONTROL_RECEIVE_BUFFER_PERCENT) を使用。POTR_FLOW_CONTROL_DISABLED = OS の受信バッファーに基づく送出上限を使いません。設定ファイル キー: flow_control_receive_buffer_percent。 */
     uint32_t
         udp_receive_buffer_size; /**< UDP ソケットを開くときに OS へ要求する受信バッファーの大きさ [byte]。0 = デフォルト (POTR_DEFAULT_UDP_RECEIVE_BUFFER_SIZE) を使用。POTR_FLOW_CONTROL_DISABLED = 要求しません。TCP 通信種別では無視します。設定ファイル キー: udp_receive_buffer_size。 */
-    uint32_t _pad; /**< パディング (構造体サイズを 8 [byte] の倍数に揃える)。 */
+    uint32_t _pad;               /**< パディング (構造体サイズを 8 [byte] の倍数に揃える)。 */
 } potr_global_config;
 
 /**
@@ -306,10 +309,10 @@ typedef struct potr_packet
     uint16_t flags; /**< パケット種別フラグ (POTR_FLAG_*) (NBO)。 */
     uint16_t payload_len;      /**< ペイロード長 [byte] (NBO)。 */
     uint32_t protocol_version; /**< プロトコル バージョン (NBO)。POTR_PROTOCOL_VERSION と照合します。 */
-    uint64_t tx_counter; /**< セッションごとの送出通番 (NBO)。 */
-    int64_t tx_tv_sec;   /**< 送出時の実時刻の POSIX 秒部 (NBO)。取得失敗時は 0。 */
-    int32_t tx_tv_nsec;  /**< 送出時の実時刻のナノ秒部 (NBO)。0〜999999999。取得失敗時は -1。 */
-    uint32_t reserved;   /**< 予約領域 (NBO)。送信時は 0、受信時は値を無視します。 */
+    uint64_t tx_counter;       /**< セッションごとの送出通番 (NBO)。 */
+    int64_t tx_tv_sec;         /**< 送出時の実時刻の POSIX 秒部 (NBO)。取得失敗時は 0。 */
+    int32_t tx_tv_nsec;        /**< 送出時の実時刻のナノ秒部 (NBO)。0〜999999999。取得失敗時は -1。 */
+    uint32_t reserved;         /**< 予約領域 (NBO)。送信時は 0、受信時は値を無視します。 */
     uint64_t tx_mono_ns; /**< セッション開始からの経過時間 [ns] (NBO)。時計または起点の取得失敗時は UINT64_MAX。 */
     const uint8_t *
         payload; /**< ペイロード データへのポインター (読み取り専用)。ウィンドウ プールまたは受信バッファー内を指す。 */
@@ -420,18 +423,18 @@ typedef enum
 typedef void (*potr_recv_fn)(int64_t service_id, potr_peer_id peer_id, potr_event event, const void *data, size_t len);
 
 /** 検証で、送信側の役割に依存する条件を検査します。 */
-#define POTR_CONFIG_ROLE_SENDER   0x1U
+#define POTR_CONFIG_ROLE_SENDER 0x1U
 /** 検証で、受信側の役割に依存する条件を検査します。 */
 #define POTR_CONFIG_ROLE_RECEIVER 0x2U
 /** 検証で、すべての役割に依存する条件を検査します。 */
-#define POTR_CONFIG_ROLE_ALL      (POTR_CONFIG_ROLE_SENDER | POTR_CONFIG_ROLE_RECEIVER)
+#define POTR_CONFIG_ROLE_ALL (POTR_CONFIG_ROLE_SENDER | POTR_CONFIG_ROLE_RECEIVER)
 
 /**
  *  @brief          設定の誤りの種別です。
  */
 typedef enum potr_config_issue_kind
 {
-    POTR_CONFIG_ISSUE_SYNTAX = 1,             /**< JSONC の構文の誤り、生の NUL、または文字列内の U+0000。検証を打ち切ります。 */
+    POTR_CONFIG_ISSUE_SYNTAX = 1, /**< JSONC の構文の誤り、生の NUL、または文字列内の U+0000。検証を打ち切ります。 */
     POTR_CONFIG_ISSUE_UNKNOWN_KEY = 2,        /**< 定義されていないキーです。 */
     POTR_CONFIG_ISSUE_DUPLICATE_KEY = 3,      /**< 同じオブジェクトの中で、同じ名前のキーが重複しています。 */
     POTR_CONFIG_ISSUE_INVALID_SERVICE_ID = 4, /**< サービスの ID のキーが、正規の十進表記でありません。 */
@@ -456,12 +459,12 @@ typedef struct potr_config_issue
     potr_config_issue_kind kind; /**< 誤りの種別。 */
     int has_service_id;          /**< 正規表記かつ int64 の範囲内のサービス ID に属する誤りなら 1。それ以外は 0。 */
     int64_t service_id;          /**< has_service_id が 1 の場合のサービスの ID。0 の場合は 0。 */
-    const char *key_path;        /**< 誤りのある項目の、RFC 6901 の JSON Pointer の形のパス (例: "/services/1001/dst_port")。
+    const char *key_path; /**< 誤りのある項目の、RFC 6901 の JSON Pointer の形のパス (例: "/services/1001/dst_port")。
                                       ルートの誤りは空文字列。NULL になりません。 */
-    const char *message;         /**< 理由の文 (英語、1 行)。NULL になりません。 */
-    const char *expected;        /**< 期待する範囲または形式 (例: "1..65535")。ない場合は NULL。 */
-    uint32_t line;               /**< 構文の誤りの行 (1 から)。構文の誤り以外は 0。 */
-    uint32_t column;             /**< 構文の誤りの桁 (1 から、byte 単位)。構文の誤り以外は 0。 */
+    const char *message;  /**< 理由の文 (英語、1 行)。NULL になりません。 */
+    const char *expected; /**< 期待する範囲または形式 (例: "1..65535")。ない場合は NULL。 */
+    uint32_t line;        /**< 構文の誤りの行 (1 から)。構文の誤り以外は 0。 */
+    uint32_t column;      /**< 構文の誤りの桁 (1 から、byte 単位)。構文の誤り以外は 0。 */
 } potr_config_issue;
 
 /**

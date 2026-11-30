@@ -132,7 +132,8 @@ static_assert(POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE == POTR_FLOW_CTRL_OFF_STATE +
 
 /** 監視対象の一覧のペイロード長の上限 [byte]。 */
 #define POTR_FLOW_CONTROL_MONITOR_PAYLOAD_MAX \
-    (POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE + POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE * POTR_FLOW_CONTROL_MONITORED_RECEIVER_MAX)
+    (POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE + \
+     POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE * POTR_FLOW_CONTROL_MONITORED_RECEIVER_MAX)
 
 /**
  *  @brief  パケットに付与するセッション識別情報。
@@ -334,8 +335,8 @@ extern "C"
      *  続く 4 [byte] がネットワーク バイト オーダーの送出上限です。
      */
     extern int potr_internal_packet_build_flow_control(potr_packet *packet,
-                                                       const potr_internal_packet_session_hdr *shdr,
-                                                       uint8_t *payload, uint8_t state, uint32_t send_limit);
+                                                       const potr_internal_packet_session_hdr *shdr, uint8_t *payload,
+                                                       uint8_t state, uint32_t send_limit);
 
     /**
      *  @brief          監視対象の一覧のフロー制御パケットを構築します。

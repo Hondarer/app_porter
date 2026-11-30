@@ -283,8 +283,8 @@ int api_open_paths_unicast_bidir(potr_context *ctx, const potr_role role)
             ctx->dst_addr_resolved[0] = bind_addr;
         }
 
-        result =
-            open_socket_unicast(ctx, bind_addr, ctx->service.dst_port, &rcvbuf_logged, &ctx->sock[0], &ctx->udp_watch[0]);
+        result = open_socket_unicast(ctx, bind_addr, ctx->service.dst_port, &rcvbuf_logged, &ctx->sock[0],
+                                     &ctx->udp_watch[0]);
         if (result != POTR_OK)
         {
             rollback_udp_paths(ctx);
@@ -412,8 +412,8 @@ int api_open_paths_unicast_bidir_n1(potr_context *ctx)
         /* dst_addr すべて省略: INADDR_ANY で 1 ソケットを作成する。 */
         uint32_t any_addr;
         any_addr = CPLAT_IPV4_ADDR_ANY;
-        result =
-            open_socket_unicast(ctx, any_addr, ctx->service.dst_port, &rcvbuf_logged, &ctx->sock[0], &ctx->udp_watch[0]);
+        result = open_socket_unicast(ctx, any_addr, ctx->service.dst_port, &rcvbuf_logged, &ctx->sock[0],
+                                     &ctx->udp_watch[0]);
         if (result != POTR_OK)
         {
             rollback_udp_paths(ctx);

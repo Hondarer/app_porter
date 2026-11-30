@@ -76,8 +76,6 @@ static int fake_recv_start(potr_context *ctx, int path_idx)
     return s_calls.recv_start_result;
 }
 
-/* Doxygen コメントは、宣言に記載 */
-
 int potr_internal_tcp_send_ping_now(potr_context *ctx, int path_idx)
 {
     (void)ctx;
@@ -163,9 +161,9 @@ class potrConnectedThreadsTest : public Test
 
     potr_internal_connected_threads_ops make_ops()
     {
-        potr_internal_connected_threads_ops ops = {fake_send_start,   fake_send_stop,   fake_recv_start,
+        potr_internal_connected_threads_ops ops = {fake_send_start,   fake_send_stop,     fake_recv_start,
                                                    fake_health_start, fake_request_close, fake_join_recv,
-                                                   fake_stop_health,  fake_release_conn, fake_set_path_ping_state};
+                                                   fake_stop_health,  fake_release_conn,  fake_set_path_ping_state};
         return ops;
     }
 

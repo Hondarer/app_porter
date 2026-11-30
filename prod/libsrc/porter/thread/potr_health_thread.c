@@ -680,8 +680,8 @@ static void health_thread_func(void *arg)
                         continue;
                     }
                     wire_len = sizeof(wire_buf);
-                    if (potr_internal_packet_seal_for_context(ctx, &ctx->peers[i].tx_session, &ping_pkt,
-                                                               wire_buf, &wire_len) != POTR_OK)
+                    if (potr_internal_packet_seal_for_context(ctx, &ctx->peers[i].tx_session, &ping_pkt, wire_buf,
+                                                              &wire_len) != POTR_OK)
                     {
                         break;
                     }
@@ -765,7 +765,8 @@ static void health_thread_func(void *arg)
                     }
                 }
                 wire_len = sizeof(wire_buf);
-                if (potr_internal_packet_seal_for_context(ctx, &ctx->tx_session, &ping_pkt, wire_buf, &wire_len) != POTR_OK)
+                if (potr_internal_packet_seal_for_context(ctx, &ctx->tx_session, &ping_pkt, wire_buf, &wire_len) !=
+                    POTR_OK)
                 {
                     break;
                 }

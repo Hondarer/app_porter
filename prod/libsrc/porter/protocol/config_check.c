@@ -29,19 +29,19 @@ static int report_field_issue(potr_internal_config_reporter *reporter, potr_conf
                               int64_t service_id, const char *base_path, const char *field_name, const char *message,
                               const char *expected);
 static int report_indexed_field_issue(potr_internal_config_reporter *reporter, potr_config_issue_kind kind,
-                                      int has_service_id, int64_t service_id, const char *base_path,
-                                      const char *prefix, size_t idx, const char *message, const char *expected);
+                                      int has_service_id, int64_t service_id, const char *base_path, const char *prefix,
+                                      size_t idx, const char *message, const char *expected);
 static uint32_t read_u32_field(const void *base, const potr_internal_config_field_spec *spec);
 static int check_ipv4_multicast_string(const char *text, int *is_syntax_err);
 static int validate_paths_and_groups(const potr_service_def *service, uint32_t roles, int is_json_config,
-                                     const potr_internal_config_field_errors *errors, const int src_nul_ok[POTR_MAX_PATH],
-                                     const int dst_nul_ok[POTR_MAX_PATH], const char *service_path, int has_service_id,
-                                     int64_t service_id, potr_internal_config_reporter *reporter, int *found_err);
-static int validate_auth_combinations(const potr_service_def *service, uint32_t roles, int type_ok,
-                                        int is_json_config, int has_ca_file,
-                                        const potr_internal_config_field_errors *errors, const char *service_path,
-                                        int has_service_id, int64_t service_id,
-                                        potr_internal_config_reporter *reporter, int *found_err);
+                                     const potr_internal_config_field_errors *errors,
+                                     const int src_nul_ok[POTR_MAX_PATH], const int dst_nul_ok[POTR_MAX_PATH],
+                                     const char *service_path, int has_service_id, int64_t service_id,
+                                     potr_internal_config_reporter *reporter, int *found_err);
+static int validate_auth_combinations(const potr_service_def *service, uint32_t roles, int type_ok, int is_json_config,
+                                      int has_ca_file, const potr_internal_config_field_errors *errors,
+                                      const char *service_path, int has_service_id, int64_t service_id,
+                                      potr_internal_config_reporter *reporter, int *found_err);
 static int validate_flow_control_constraints(const potr_global_config *global, const potr_service_def *service,
                                              uint32_t roles, uint32_t eff_health_interval,
                                              const potr_internal_config_field_errors *errors, const char *service_path,
@@ -101,9 +101,8 @@ void potr_internal_config_resolve_health(const potr_service_def *service, const 
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_internal_config_check_global(const potr_global_config *global,
-                                      const potr_internal_config_field_errors *errors, const char *global_path,
-                                      potr_internal_config_reporter *reporter)
+int potr_internal_config_check_global(const potr_global_config *global, const potr_internal_config_field_errors *errors,
+                                      const char *global_path, potr_internal_config_reporter *reporter)
 {
     size_t count = 0U;
     const potr_internal_config_field_spec *table = potr_internal_config_schema_global_table(&count);
@@ -346,11 +345,11 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
                 {
                     potr_config_issue_kind kind =
                         (is_syntax != 0) ? POTR_CONFIG_ISSUE_INVALID_VALUE : POTR_CONFIG_ISSUE_OUT_OF_RANGE;
-                    const char *msg =
-                        (is_syntax != 0) ? "invalid IPv4 multicast address" : "multicast_group is outside 224.0.0.0..239.255.255.255";
+                    const char *msg = (is_syntax != 0) ? "invalid IPv4 multicast address"
+                                                       : "multicast_group is outside 224.0.0.0..239.255.255.255";
                     found_err = 1;
-                    if (report_field_issue(reporter, kind, has_service_id, service_id, base_path, "multicast_group", msg,
-                                           "IPv4 multicast address (224.0.0.0..239.255.255.255)") != POTR_OK)
+                    if (report_field_issue(reporter, kind, has_service_id, service_id, base_path, "multicast_group",
+                                           msg, "IPv4 multicast address (224.0.0.0..239.255.255.255)") != POTR_OK)
                     {
                         return POTR_ERR_OUT_OF_MEMORY;
                     }
@@ -358,8 +357,8 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
             }
         }
 
-        if ((service->type == POTR_TYPE_BROADCAST || service->type == POTR_TYPE_BROADCAST_RAW) &&
-            is_json_config == 0 && has_s_err(errors, POTR_CONFIG_SFIELD_BROADCAST_ADDR) == 0 && bcast_nul_ok != 0 &&
+        if ((service->type == POTR_TYPE_BROADCAST || service->type == POTR_TYPE_BROADCAST_RAW) && is_json_config == 0 &&
+            has_s_err(errors, POTR_CONFIG_SFIELD_BROADCAST_ADDR) == 0 && bcast_nul_ok != 0 &&
             service->broadcast_addr[0] != '\0')
         {
             uint32_t tmp_ip = 0U;
@@ -511,8 +510,8 @@ static int report_field_issue(potr_internal_config_reporter *reporter, potr_conf
 }
 
 static int report_indexed_field_issue(potr_internal_config_reporter *reporter, potr_config_issue_kind kind,
-                                      int has_service_id, int64_t service_id, const char *base_path,
-                                      const char *prefix, size_t idx, const char *message, const char *expected)
+                                      int has_service_id, int64_t service_id, const char *base_path, const char *prefix,
+                                      size_t idx, const char *message, const char *expected)
 {
     char key_buf[32];
 
@@ -570,9 +569,10 @@ static int check_ipv4_multicast_string(const char *text, int *is_syntax_err)
 }
 
 static int validate_paths_and_groups(const potr_service_def *service, uint32_t roles, int is_json_config,
-                                     const potr_internal_config_field_errors *errors, const int src_nul_ok[POTR_MAX_PATH],
-                                     const int dst_nul_ok[POTR_MAX_PATH], const char *service_path, int has_service_id,
-                                     int64_t service_id, potr_internal_config_reporter *reporter, int *found_err)
+                                     const potr_internal_config_field_errors *errors,
+                                     const int src_nul_ok[POTR_MAX_PATH], const int dst_nul_ok[POTR_MAX_PATH],
+                                     const char *service_path, int has_service_id, int64_t service_id,
+                                     potr_internal_config_reporter *reporter, int *found_err)
 {
     int src_occ[POTR_MAX_PATH];
     int dst_occ[POTR_MAX_PATH];
@@ -687,7 +687,8 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
             {
                 *found_err = 1;
                 if (report_field_issue(reporter, POTR_CONFIG_ISSUE_MISSING, has_service_id, service_id, service_path,
-                                       "dst_addr1", "static unicast_bidir requires dst_addr1", "1..63 bytes") != POTR_OK)
+                                       "dst_addr1", "static unicast_bidir requires dst_addr1",
+                                       "1..63 bytes") != POTR_OK)
                 {
                     return POTR_ERR_OUT_OF_MEMORY;
                 }
@@ -696,7 +697,8 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
             {
                 *found_err = 1;
                 if (report_field_issue(reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id, service_path,
-                                       "dst_addr1", "unicast_bidir sender requires dst_addr1", "1..63 bytes") != POTR_OK)
+                                       "dst_addr1", "unicast_bidir sender requires dst_addr1",
+                                       "1..63 bytes") != POTR_OK)
                 {
                     return POTR_ERR_OUT_OF_MEMORY;
                 }
@@ -710,10 +712,9 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
                 if (dst_occ[i] != 0 && has_dst_err(errors, i) == 0)
                 {
                     *found_err = 1;
-                    if (report_indexed_field_issue(reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id,
-                                                   service_path, "dst_addr", i,
-                                                   "dynamic unicast_bidir receiver only supports path 1", NULL) !=
-                        POTR_OK)
+                    if (report_indexed_field_issue(
+                            reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id, service_path,
+                            "dst_addr", i, "dynamic unicast_bidir receiver only supports path 1", NULL) != POTR_OK)
                     {
                         return POTR_ERR_OUT_OF_MEMORY;
                     }
@@ -721,10 +722,9 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
                 if (src_occ[i] != 0 && has_src_err(errors, i) == 0)
                 {
                     *found_err = 1;
-                    if (report_indexed_field_issue(reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id,
-                                                   service_path, "src_addr", i,
-                                                   "dynamic unicast_bidir receiver only supports path 1", NULL) !=
-                        POTR_OK)
+                    if (report_indexed_field_issue(
+                            reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id, service_path,
+                            "src_addr", i, "dynamic unicast_bidir receiver only supports path 1", NULL) != POTR_OK)
                     {
                         return POTR_ERR_OUT_OF_MEMORY;
                     }
@@ -732,10 +732,9 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
                 if (is_json_config != 0 && has_explicit_pg(errors, i) != 0 && has_pg_err(errors, i) == 0)
                 {
                     *found_err = 1;
-                    if (report_indexed_field_issue(reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id,
-                                                   service_path, "path_group", i,
-                                                   "dynamic unicast_bidir receiver only supports path 1", NULL) !=
-                        POTR_OK)
+                    if (report_indexed_field_issue(
+                            reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id, service_path,
+                            "path_group", i, "dynamic unicast_bidir receiver only supports path 1", NULL) != POTR_OK)
                     {
                         return POTR_ERR_OUT_OF_MEMORY;
                     }
@@ -757,10 +756,9 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
             if (src_occ[0] != 0 && (roles & POTR_CONFIG_ROLE_RECEIVER) != 0U && i < consec && src_occ[i] == 0)
             {
                 *found_err = 1;
-                if (report_indexed_field_issue(reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id,
-                                               service_path, "src_addr", i,
-                                               "static unicast_bidir receiver requires src_addr for all paths",
-                                               "1..63 bytes") != POTR_OK)
+                if (report_indexed_field_issue(
+                        reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id, service_path, "src_addr", i,
+                        "static unicast_bidir receiver requires src_addr for all paths", "1..63 bytes") != POTR_OK)
                 {
                     return POTR_ERR_OUT_OF_MEMORY;
                 }
@@ -903,11 +901,10 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
     return POTR_OK;
 }
 
-static int validate_auth_combinations(const potr_service_def *service, uint32_t roles, int type_ok,
-                                        int is_json_config, int has_ca_file,
-                                        const potr_internal_config_field_errors *errors, const char *service_path,
-                                        int has_service_id, int64_t service_id,
-                                        potr_internal_config_reporter *reporter, int *found_err)
+static int validate_auth_combinations(const potr_service_def *service, uint32_t roles, int type_ok, int is_json_config,
+                                      int has_ca_file, const potr_internal_config_field_errors *errors,
+                                      const char *service_path, int has_service_id, int64_t service_id,
+                                      potr_internal_config_reporter *reporter, int *found_err)
 {
     int effective_has_ca;
 
@@ -1039,8 +1036,8 @@ static int validate_auth_combinations(const potr_service_def *service, uint32_t 
         }
     }
 
-    if (effective_has_ca == 0 && service->pinned_cert_count == 0U && has_s_err(errors, POTR_CONFIG_SFIELD_CA_FILE) == 0 &&
-        has_s_err(errors, POTR_CONFIG_SFIELD_PINNED_CERTS) == 0)
+    if (effective_has_ca == 0 && service->pinned_cert_count == 0U &&
+        has_s_err(errors, POTR_CONFIG_SFIELD_CA_FILE) == 0 && has_s_err(errors, POTR_CONFIG_SFIELD_PINNED_CERTS) == 0)
     {
         *found_err = 1;
         if (report_field_issue(reporter, POTR_CONFIG_ISSUE_MISSING, has_service_id, service_id, service_path, "ca_file",
@@ -1050,7 +1047,8 @@ static int validate_auth_combinations(const potr_service_def *service, uint32_t 
         }
     }
 
-    if (effective_has_ca != 0 && service->peer_name_count == 0U && has_s_err(errors, POTR_CONFIG_SFIELD_PEER_NAMES) == 0)
+    if (effective_has_ca != 0 && service->peer_name_count == 0U &&
+        has_s_err(errors, POTR_CONFIG_SFIELD_PEER_NAMES) == 0)
     {
         *found_err = 1;
         if (report_field_issue(reporter, POTR_CONFIG_ISSUE_MISSING, has_service_id, service_id, service_path,
@@ -1215,11 +1213,9 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
         }
     }
 
-    health_err =
-        has_g_err(errors, POTR_CONFIG_GFIELD_UDP_HEALTH_INTERVAL_MS) ||
-        has_s_err(errors, POTR_CONFIG_SFIELD_HEALTH_INTERVAL_MS);
-    if (!cap_err && !health_err &&
-        (roles & POTR_CONFIG_ROLE_RECEIVER) != 0U &&
+    health_err = has_g_err(errors, POTR_CONFIG_GFIELD_UDP_HEALTH_INTERVAL_MS) ||
+                 has_s_err(errors, POTR_CONFIG_SFIELD_HEALTH_INTERVAL_MS);
+    if (!cap_err && !health_err && (roles & POTR_CONFIG_ROLE_RECEIVER) != 0U &&
         (service->type == POTR_TYPE_MULTICAST || service->type == POTR_TYPE_BROADCAST) && fc.capacity > 0U &&
         eff_health_interval == 0U)
     {

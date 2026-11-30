@@ -57,7 +57,7 @@ extern "C"
 {
 #endif /* __cplusplus */
 
-/**
+    /**
  *  @brief          証明書、秘密鍵、信頼情報を 1 回だけ読み込みます。
  *  @param[in]      config 設定。NULL は不可です。CA または直接登録が必要です。CA には名前も必要です。
  *  @param[in]      transport DTLS 1.2 または TLS 1.3 の選択です。
@@ -67,18 +67,19 @@ extern "C"
  *  @par            スレッド セーフ
  *  生成後の credentials は複数の session から同時に参照できます。
  */
-int potr_internal_auth_credentials_create(const potr_internal_auth_config *config,
-    const potr_internal_auth_transport transport, potr_internal_auth_credentials **credentials_out);
+    int potr_internal_auth_credentials_create(const potr_internal_auth_config *config,
+                                              const potr_internal_auth_transport transport,
+                                              potr_internal_auth_credentials **credentials_out);
 
-/**
+    /**
  *  @brief          認証情報を解放します。
  *  @param[in]      credentials 所有する認証情報。NULL は何もしません。全 session の解放後に呼びます。
  *  @par            スレッド セーフ
  *  同じ credentials の参照中に呼び出してはなりません。
  */
-void potr_internal_auth_credentials_dispose(potr_internal_auth_credentials *credentials);
+    void potr_internal_auth_credentials_dispose(potr_internal_auth_credentials *credentials);
 
-/**
+    /**
  *  @brief          認証情報を借用して session を生成します。
  *  @param[in]      credentials 認証情報。NULL は不可です。session の解放まで保持してください。
  *  @param[in]      role クライアントまたはサーバーです。
@@ -88,16 +89,17 @@ void potr_internal_auth_credentials_dispose(potr_internal_auth_credentials *cred
  *  @par            スレッド セーフ
  *  各 session は 1 スレッドから操作してください。異なる session は同時に使用できます。
  */
-int potr_internal_auth_session_create(const potr_internal_auth_credentials *credentials,
-    const potr_internal_auth_role role, const size_t max_record_size, potr_internal_auth_session **session_out);
+    int potr_internal_auth_session_create(const potr_internal_auth_credentials *credentials,
+                                          const potr_internal_auth_role role, const size_t max_record_size,
+                                          potr_internal_auth_session **session_out);
 
-/**
+    /**
  *  @brief          session と所有する入出力を解放します。
  *  @param[in]      session 解放する session。NULL は何もしません。同時操作は不可です。
  */
-void potr_internal_auth_session_dispose(potr_internal_auth_session *session);
+    void potr_internal_auth_session_dispose(potr_internal_auth_session *session);
 
-/**
+    /**
  *  @brief          受信バイト列を入力して相互認証を進めます。
  *  @param[in]      session 操作する session。NULL は不可です。同時操作は不可です。
  *  @param[in]      in 受信データ。in_len が 0 の場合は NULL を許可します。開始時は NULL を渡します。
@@ -105,10 +107,10 @@ void potr_internal_auth_session_dispose(potr_internal_auth_session *session);
  *  @param[out]     state_out 認証状態。NULL は不可です。証明書の検証失敗も FAILED で返します。
  *  @return         POTR_OK、POTR_ERR_INVALID_ARGUMENT、または入出力失敗の POTR_ERR_IO です。
  */
-int potr_internal_auth_session_receive(potr_internal_auth_session *session, const uint8_t *in,
-    const size_t in_len, potr_internal_auth_state *state_out);
+    int potr_internal_auth_session_receive(potr_internal_auth_session *session, const uint8_t *in, const size_t in_len,
+                                           potr_internal_auth_state *state_out);
 
-/**
+    /**
  *  @brief          送信バイト列を 1 件取り出します。
  *  @param[in]      session 操作する session。NULL は不可です。同時操作は不可です。
  *  @param[out]     out 出力先。NULL は不可です。DTLS はデータグラム全体を格納できる容量が必要です。
@@ -116,28 +118,29 @@ int potr_internal_auth_session_receive(potr_internal_auth_session *session, cons
  *  @param[out]     out_len_out 出力長。出力がなければ 0。NULL は不可です。
  *  @return         POTR_OK、POTR_ERR_INVALID_ARGUMENT、POTR_ERR_PROTOCOL、POTR_ERR_IO です。
  */
-int potr_internal_auth_session_take_output(potr_internal_auth_session *session, uint8_t *out,
-    const size_t out_capacity, size_t *out_len_out);
+    int potr_internal_auth_session_take_output(potr_internal_auth_session *session, uint8_t *out,
+                                               const size_t out_capacity, size_t *out_len_out);
 
-/**
+    /**
  *  @brief          DTLS の実時間による次の再送期限を取得します。
  *  @param[in]      session 操作する session。NULL は不可です。同時操作は不可です。
  *  @param[out]     has_timeout_out 期限があれば 1、なければ 0。ストリームでは常に 0 です。NULL は不可です。
  *  @param[out]     timeout_ms_out 期限までの時間 [ms]。端数は切り上げ、UINT32_MAX で飽和します。NULL は不可です。
  *  @return         POTR_OK、POTR_ERR_INVALID_ARGUMENT、POTR_ERR_UNKNOWN です。
  */
-int potr_internal_auth_session_get_timeout_ms(potr_internal_auth_session *session,
-    int *has_timeout_out, uint32_t *timeout_ms_out);
+    int potr_internal_auth_session_get_timeout_ms(potr_internal_auth_session *session, int *has_timeout_out,
+                                                  uint32_t *timeout_ms_out);
 
-/**
+    /**
  *  @brief          DTLS の期限到来時の再送を処理します。
  *  @param[in]      session 操作する session。NULL は不可です。同時操作は不可です。
  *  @param[out]     state_out 処理後の状態。NULL は不可です。ストリームでは状態を変更しません。
  *  @return         POTR_OK または POTR_ERR_INVALID_ARGUMENT です。再送失敗は FAILED にします。
  */
-int potr_internal_auth_session_handle_timeout(potr_internal_auth_session *session, potr_internal_auth_state *state_out);
+    int potr_internal_auth_session_handle_timeout(potr_internal_auth_session *session,
+                                                  potr_internal_auth_state *state_out);
 
-/**
+    /**
  *  @brief          相互認証の完了後に EXPORTER-porter-v2 で方向別の鍵を導出します。
  *  @param[in]      session 操作する session。NULL は不可です。同時操作は不可です。
  *  @param[in]      context 導出文脈。context_len が 0 の場合は NULL を許可します。
@@ -150,11 +153,12 @@ int potr_internal_auth_session_handle_timeout(potr_internal_auth_session *sessio
  *  @return         POTR_OK、POTR_ERR_INVALID_ARGUMENT、未確立時の POTR_ERR_UNSUPPORTED、
  *                  または導出失敗の POTR_ERR_UNKNOWN です。失敗時は出力を書き換えません。
  */
-int potr_internal_auth_session_export_keys(potr_internal_auth_session *session,
-    const uint8_t *context, const size_t context_len, uint8_t client_to_server_key[POTR_CRYPTO_KEY_SIZE],
-    uint8_t server_to_client_key[POTR_CRYPTO_KEY_SIZE]);
+    int potr_internal_auth_session_export_keys(potr_internal_auth_session *session, const uint8_t *context,
+                                               const size_t context_len,
+                                               uint8_t client_to_server_key[POTR_CRYPTO_KEY_SIZE],
+                                               uint8_t server_to_client_key[POTR_CRYPTO_KEY_SIZE]);
 
-/**
+    /**
  *  @brief          FAILED の理由を取得します。
  *  @param[in]      session 参照する session。同時操作は不可です。NULL を許可します。
  *  @return         静的文字列、または session が保持する文字列を借用して返します。session の破棄後は参照できません。
@@ -162,7 +166,7 @@ int potr_internal_auth_session_export_keys(potr_internal_auth_session *session,
  *                  FAILED 以外と NULL には空文字列を返します。
  *                  結果コードの対象外です。ログ用の値を返すためです。
  */
-const char *potr_internal_auth_session_failure_reason(const potr_internal_auth_session *session);
+    const char *potr_internal_auth_session_failure_reason(const potr_internal_auth_session *session);
 
 #ifdef __cplusplus
 }

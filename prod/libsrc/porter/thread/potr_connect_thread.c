@@ -820,10 +820,9 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
              * first_pkt_timeout_ms は先読み待機時間 [ms]。tcp_health_timeout_ms の上限 715827882 は
              * open_validate_config() で検査済みのため、3 倍しても 2147483646 を超えない。
              */
-            r = thread_connect_read_first_packet(conn, watch, ctx->tcp_connect_cancel[path_idx],
-                                                 ctx->tcp_first_pkt_buf[path_idx],
-                                                 POTR_PACKET_HEADER_SIZE + ctx->global.max_payload, &pkt_len,
-                                                 (int)first_pkt_timeout_ms);
+            r = thread_connect_read_first_packet(
+                conn, watch, ctx->tcp_connect_cancel[path_idx], ctx->tcp_first_pkt_buf[path_idx],
+                POTR_PACKET_HEADER_SIZE + ctx->global.max_payload, &pkt_len, (int)first_pkt_timeout_ms);
             if (r != POTR_OK)
             {
                 /* タイムアウトまたは解除/EOF/エラー */

@@ -46,7 +46,7 @@ int thread_recv_authenticate_packet(potr_context *ctx, potr_packet *pkt, const u
  *                  TCP は tcp_recv_mutex、N:1 は peers_mutex、UDP は単一受信スレッドで排他します。
  */
 int thread_recv_replay_packet(potr_internal_replay_window *window, const potr_packet *packet,
-                               const uint8_t *wire_header);
+                              const uint8_t *wire_header);
 
 /**
  * @brief UDP パケットの送信元を設定済みの相手アドレスと照合します。

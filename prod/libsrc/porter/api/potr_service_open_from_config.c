@@ -70,8 +70,9 @@ int potr_service_open_from_config(const char *config_path, int64_t service_id, p
     {
         if (result == POTR_ERR_IO)
         {
-            POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "potr_service_open_from_config: service_id=%" PRId64 " config '%s' read failed",
-                       service_id, config_path);
+            POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
+                       "potr_service_open_from_config: service_id=%" PRId64 " config '%s' read failed", service_id,
+                       config_path);
         }
         else if (result == POTR_ERR_OUT_OF_MEMORY)
         {
@@ -117,7 +118,8 @@ int potr_service_open_from_config(const char *config_path, int64_t service_id, p
     result = api_service_open_validated(&global, &owned.definition, role, callback, handle);
     potr_internal_config_service_dispose(&owned);
 
-    cplat_secure_zero(&owned.definition, sizeof(owned.definition)); /* service は AES 鍵を平文で保持するため、復帰前に消去する */
+    cplat_secure_zero(&owned.definition,
+                      sizeof(owned.definition)); /* service は AES 鍵を平文で保持するため、復帰前に消去する */
 
     return result;
 }

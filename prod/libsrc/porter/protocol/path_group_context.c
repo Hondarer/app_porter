@@ -16,7 +16,7 @@
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_path_group_select(potr_context *ctx, potr_internal_peer_context *peer,
-    potr_internal_path_group_result *result)
+                                    potr_internal_path_group_result *result)
 {
     potr_internal_path_group_input input = {0};
     potr_internal_path_group_state *state;
@@ -55,7 +55,7 @@ int potr_internal_path_group_select(potr_context *ctx, potr_internal_peer_contex
         else
         {
             input.available[i] = (uint8_t)(ctx->sock[i] != CPLAT_INVALID_SOCKET &&
-                (peer == NULL || !endpoint_is_unset(&peer->dest_addr[i])));
+                                           (peer == NULL || !endpoint_is_unset(&peer->dest_addr[i])));
         }
     }
     cplat_local_lock_lock(ctx->callback_mutex);
@@ -83,10 +83,9 @@ int potr_internal_path_group_select(potr_context *ctx, potr_internal_peer_contex
     potr_internal_path_group_evaluate(&input, state, state, result);
     if (result->changed)
     {
-        POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
-                   "path_group[service_id=%" PRId64 " peer=%u]: group %u -> %u",
-                   ctx->service.service_id, (unsigned)peer_id,
-                   (unsigned)result->previous_group, (unsigned)result->next_group);
+        POTR_TRACE(CPLAT_TRACE_LEVEL_INFO, "path_group[service_id=%" PRId64 " peer=%u]: group %u -> %u",
+                   ctx->service.service_id, (unsigned)peer_id, (unsigned)result->previous_group,
+                   (unsigned)result->next_group);
     }
     cplat_local_lock_unlock(ctx->callback_mutex);
     return POTR_OK;

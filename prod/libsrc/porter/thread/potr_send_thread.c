@@ -118,14 +118,13 @@ static int tcp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
 static int flush_packed(potr_context *ctx, size_t packed_len);
 static int udp_flush_packets(potr_context *ctx, const uint8_t *payload_base, size_t payload_stride,
                              const size_t *payload_lens, size_t n_packets);
-static int udp_send_path(potr_context *ctx, potr_internal_tx_session *session, int path_idx,
-                         const potr_packet *packets, size_t n_packets, const cplat_ipv4_endpoint *endpoint,
-                         int *results);
+static int udp_send_path(potr_context *ctx, potr_internal_tx_session *session, int path_idx, const potr_packet *packets,
+                         size_t n_packets, const cplat_ipv4_endpoint *endpoint, int *results);
 static void udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context *peer, const uint8_t *payload_base,
                                    size_t payload_stride, const size_t *payload_lens, size_t n_packets);
 static void send_packed_peer_mode(potr_context *ctx, potr_internal_payload_elem *first, uint32_t allowance);
-static void pack_queued_entries(potr_context *ctx, const potr_peer_id *peer_id, uint8_t *packed_buf,
-                                size_t *packed_len, int *n_dequeued);
+static void pack_queued_entries(potr_context *ctx, const potr_peer_id *peer_id, uint8_t *packed_buf, size_t *packed_len,
+                                int *n_dequeued);
 static int send_batch(potr_context *ctx, const potr_internal_payload_elem *first, int *n_dequeued, uint32_t allowance);
 static int peer_send_deferred(potr_context *ctx, potr_peer_id peer_id, int *blocked, uint32_t *allowance);
 static int defer_entry_if_blocked(potr_context *ctx, const potr_internal_payload_elem *entry, uint32_t *allowance);
@@ -462,8 +461,8 @@ static int tcp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
         {
             potr_packet retained_packet;
 
-            result = potr_internal_window_send_get(&ctx->send_window, ctx->send_window.base_seq + offset,
-                                                    &retained_packet);
+            result =
+                potr_internal_window_send_get(&ctx->send_window, ctx->send_window.base_seq + offset, &retained_packet);
             if (result == POTR_OK)
             {
                 result = tcp_write_all_paths(ctx, &retained_packet, 1U, selection.selected_paths);
@@ -696,9 +695,8 @@ static int udp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
  * n_packets 個すべてを封緘できた場合に限り送る。封緘に失敗した場合は何も送らず、封緘の結果を返す。
  * 封緘できた場合は POTR_OK を返す (送信の成否は results)。
  */
-static int udp_send_path(potr_context *ctx, potr_internal_tx_session *session, int path_idx,
-                         const potr_packet *packets, size_t n_packets, const cplat_ipv4_endpoint *endpoint,
-                         int *results)
+static int udp_send_path(potr_context *ctx, potr_internal_tx_session *session, int path_idx, const potr_packet *packets,
+                         size_t n_packets, const cplat_ipv4_endpoint *endpoint, int *results)
 {
     cplat_socket_datagram datagrams[POTR_SEND_BATCH_MAX_PACKETS];
     size_t k;
@@ -984,8 +982,8 @@ static void send_packed_peer_mode(potr_context *ctx, potr_internal_payload_elem 
  * packed_buf へ詰める。暗号化時は認証タグの分を空けておく。詰めたエントリ数を *n_dequeued に加算する。
  * peer_id が NULL でない場合 (N:1 モード) は、そのピア宛てのエントリだけを詰める。
  */
-static void pack_queued_entries(potr_context *ctx, const potr_peer_id *peer_id, uint8_t *packed_buf,
-                                size_t *packed_len, int *n_dequeued)
+static void pack_queued_entries(potr_context *ctx, const potr_peer_id *peer_id, uint8_t *packed_buf, size_t *packed_len,
+                                int *n_dequeued)
 {
     potr_internal_payload_elem next;
 
@@ -1073,8 +1071,7 @@ static int send_batch(potr_context *ctx, const potr_internal_payload_elem *first
         }
         payload_lens[n_packets++] = packed_len;
 
-        if (n_packets >= batch_cap ||
-            potr_internal_send_queue_try_pop(&ctx->send_queue, &cur) != POTR_OK)
+        if (n_packets >= batch_cap || potr_internal_send_queue_try_pop(&ctx->send_queue, &cur) != POTR_OK)
         {
             break;
         }
@@ -1410,8 +1407,8 @@ static int flow_control_sender_idle(potr_context *ctx)
             return 0;
         }
 
-        limit_state = cplat_atomic_load_u64(&ctx->flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE) &
-                      POTR_FLOW_SEND_LIMIT_STATE_MASK;
+        limit_state =
+            cplat_atomic_load_u64(&ctx->flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE) & POTR_FLOW_SEND_LIMIT_STATE_MASK;
         if (limit_state != POTR_FLOW_SEND_LIMIT_UNLIMITED && limit_state != POTR_FLOW_SEND_LIMIT_NO_PEER)
         {
             return 0;

@@ -48,8 +48,8 @@ static_assert(CERT_HANDSHAKE_POLL_MS > 0 && CERT_HANDSHAKE_POLL_MS <= INT_MAX,
 struct potr_internal_certificate_flight
 {
     struct potr_internal_certificate_flight *next; /**< 次の出力レコード。 */
-    uint8_t *bytes; /**< 所有するバイト列。 */
-    size_t length; /**< バイト列の長さ。 */
+    uint8_t *bytes;                                /**< 所有するバイト列。 */
+    size_t length;                                 /**< バイト列の長さ。 */
 };
 
 static void dispose_flight(potr_internal_certificate_state *state);
@@ -59,11 +59,10 @@ static uint64_t retry_interval(const potr_context *ctx);
 static void identity_bytes(uint8_t out[POTR_IDENTITY_SIZE], int64_t seconds, uint32_t identifier, int32_t nanoseconds);
 static int matches_identity(const potr_internal_certificate_state *state, const potr_packet *packet);
 static int start_session(potr_context *ctx, potr_internal_certificate_state *state, int client, uint64_t now_ms);
-static int advance_session(potr_internal_certificate_state *state,
-    const uint8_t *input, size_t length);
-static int send_record(potr_context *ctx, potr_internal_certificate_state *state, const uint8_t *record,
-                       size_t length, uint16_t flags, cplat_socket_watch *stream_watch,
-                       cplat_socket_wait_cancel *cancel, uint64_t deadline_ms);
+static int advance_session(potr_internal_certificate_state *state, const uint8_t *input, size_t length);
+static int send_record(potr_context *ctx, potr_internal_certificate_state *state, const uint8_t *record, size_t length,
+                       uint16_t flags, cplat_socket_watch *stream_watch, cplat_socket_wait_cancel *cancel,
+                       uint64_t deadline_ms);
 static int flush_output(potr_context *ctx, potr_internal_certificate_state *state, cplat_socket_watch *stream_watch,
                         cplat_socket_wait_cancel *cancel, uint64_t deadline_ms, int *produced);
 static void trace_output_failure(const char *operation, int ret);
@@ -175,7 +174,7 @@ void potr_internal_certificate_dispose(potr_context *ctx)
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, const uint8_t *wire_header,
-    const cplat_ipv4_endpoint *sender, int path_idx)
+                                      const cplat_ipv4_endpoint *sender, int path_idx)
 {
     potr_internal_certificate_state *state;
     potr_internal_receiver *receiver = NULL;
@@ -187,8 +186,8 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
     int new_path;
     int produced;
 
-    if (ctx == NULL || packet == NULL || wire_header == NULL || sender == NULL ||
-        path_idx < 0 || path_idx >= ctx->n_path)
+    if (ctx == NULL || packet == NULL || wire_header == NULL || sender == NULL || path_idx < 0 ||
+        path_idx >= ctx->n_path)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
@@ -245,8 +244,8 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
     {
         uint8_t key[POTR_CRYPTO_KEY_SIZE];
 
-        if (ctx->role == POTR_ROLE_RECEIVER && uses_group_key(ctx) && state->established &&
-            packet->seq_num == 0U && packet->ack_num == 0U && matches_identity(state, packet) &&
+        if (ctx->role == POTR_ROLE_RECEIVER && uses_group_key(ctx) && state->established && packet->seq_num == 0U &&
+            packet->ack_num == 0U && matches_identity(state, packet) &&
             potr_internal_packet_open(packet, wire_header, state->receive_key, key, sizeof(key)) == POTR_OK &&
             packet->payload_len == POTR_CRYPTO_KEY_SIZE &&
             potr_internal_replay_window_accept(&ctx->replay_window, packet) == POTR_OK)
@@ -317,8 +316,7 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
     }
     if (ctx->role == POTR_ROLE_SENDER && uses_group_key(ctx))
     {
-        output_ret =
-            send_record(ctx, state, ctx->group_key, sizeof(ctx->group_key), POTR_FLAG_KEY, NULL, NULL, 0U);
+        output_ret = send_record(ctx, state, ctx->group_key, sizeof(ctx->group_key), POTR_FLAG_KEY, NULL, NULL, 0U);
         trace_output_failure("group key send", output_ret);
     }
     if (ctx->is_multi_peer && peer != NULL)
@@ -364,7 +362,8 @@ void potr_internal_certificate_tick(potr_context *ctx, uint64_t now_ms)
     int retransmission_due;
     int i;
 
-    if (ctx == NULL || ctx->service.auth != POTR_AUTH_CERT || ctx->certificate_mutex == NULL || is_tcp_type(ctx->service.type))
+    if (ctx == NULL || ctx->service.auth != POTR_AUTH_CERT || ctx->certificate_mutex == NULL ||
+        is_tcp_type(ctx->service.type))
     {
         return;
     }
@@ -471,8 +470,8 @@ void potr_internal_certificate_tick(potr_context *ctx, uint64_t now_ms)
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_internal_certificate_key(potr_context *ctx, const potr_internal_tx_session *session,
-    const potr_packet *packet, int sending, uint8_t key[POTR_CRYPTO_KEY_SIZE])
+int potr_internal_certificate_key(potr_context *ctx, const potr_internal_tx_session *session, const potr_packet *packet,
+                                  int sending, uint8_t key[POTR_CRYPTO_KEY_SIZE])
 {
     potr_internal_certificate_state *state;
     potr_internal_receiver *receiver;
@@ -499,7 +498,7 @@ int potr_internal_certificate_key(potr_context *ctx, const potr_internal_tx_sess
         for (i = 0; i < ctx->max_peers; i++)
         {
             if (ctx->peers[i].active && ((sending && session == &ctx->peers[i].tx_session) ||
-                (!sending && matches_identity(&ctx->peers[i].certificate, packet))))
+                                         (!sending && matches_identity(&ctx->peers[i].certificate, packet))))
             {
                 state = &ctx->peers[i].certificate;
                 break;
@@ -751,8 +750,7 @@ static int start_session(potr_context *ctx, potr_internal_certificate_state *sta
     return ret;
 }
 
-static int advance_session(potr_internal_certificate_state *state,
-    const uint8_t *input, size_t length)
+static int advance_session(potr_internal_certificate_state *state, const uint8_t *input, size_t length)
 {
     potr_internal_auth_state result;
     uint8_t context[CERT_SESSION_BIND_CONTEXT_SIZE];
@@ -765,7 +763,7 @@ static int advance_session(potr_internal_certificate_state *state,
     if (ret != POTR_OK || result == POTR_INTERNAL_AUTH_STATE_FAILED)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING, "certificate: authentication failed: %s",
-            potr_internal_auth_session_failure_reason(state->session));
+                   potr_internal_auth_session_failure_reason(state->session));
         state->failed = 1;
         state->established = 0;
         potr_internal_auth_session_dispose(state->session);
@@ -779,7 +777,8 @@ static int advance_session(potr_internal_certificate_state *state,
     {
         return POTR_OK;
     }
-    identity_bytes(own_identity, state->local_timestamp.tv_sec, state->local_identifier, (int32_t)state->local_timestamp.tv_nsec);
+    identity_bytes(own_identity, state->local_timestamp.tv_sec, state->local_identifier,
+                   (int32_t)state->local_timestamp.tv_nsec);
     if (state->client)
     {
         memcpy(context, own_identity, POTR_IDENTITY_SIZE);
@@ -818,9 +817,9 @@ static int advance_session(potr_internal_certificate_state *state,
     return ret;
 }
 
-static int send_record(potr_context *ctx, potr_internal_certificate_state *state, const uint8_t *record,
-                       size_t length, uint16_t flags, cplat_socket_watch *stream_watch,
-                       cplat_socket_wait_cancel *cancel, uint64_t deadline_ms)
+static int send_record(potr_context *ctx, potr_internal_certificate_state *state, const uint8_t *record, size_t length,
+                       uint16_t flags, cplat_socket_watch *stream_watch, cplat_socket_wait_cancel *cancel,
+                       uint64_t deadline_ms)
 {
     potr_internal_packet_session_hdr header;
     potr_packet packet;
@@ -866,8 +865,7 @@ static int send_record(potr_context *ctx, potr_internal_certificate_state *state
         size_t wire_len = capacity;
         size_t sent = 0U;
 
-        if (stream_watch == NULL &&
-            (endpoint_is_unset(&state->destination[i]) || ctx->sock[i] == CPLAT_INVALID_SOCKET))
+        if (stream_watch == NULL && (endpoint_is_unset(&state->destination[i]) || ctx->sock[i] == CPLAT_INVALID_SOCKET))
         {
             continue;
         }
@@ -1113,7 +1111,7 @@ static void retransmit_session(potr_context *ctx, potr_internal_certificate_stat
         state->failed = 1;
         state->established = 0;
         POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING, "certificate: authentication failed: %s",
-            potr_internal_auth_session_failure_reason(state->session));
+                   potr_internal_auth_session_failure_reason(state->session));
         potr_internal_auth_session_dispose(state->session);
         state->session = NULL;
         dispose_flight(state);

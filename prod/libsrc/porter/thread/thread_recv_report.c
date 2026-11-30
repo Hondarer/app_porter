@@ -41,8 +41,8 @@ int thread_recv_report_tick(potr_context *ctx, uint64_t now_ms)
     uint64_t interval_ms;
     int ret;
 
-    if (ctx->role != POTR_ROLE_RECEIVER || !is_oneway_udp_type(ctx->service.type) ||
-        is_raw_type(ctx->service.type) || ctx->health_interval_ms == 0U)
+    if (ctx->role != POTR_ROLE_RECEIVER || !is_oneway_udp_type(ctx->service.type) || is_raw_type(ctx->service.type) ||
+        ctx->health_interval_ms == 0U)
     {
         return POTR_OK;
     }

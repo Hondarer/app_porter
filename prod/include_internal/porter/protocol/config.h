@@ -29,9 +29,9 @@
 typedef struct potr_internal_config_service
 {
     potr_service_def definition; /**< document から借用する文字列と、所有する配列を含む読み込み結果。 */
-    struct cJSON *document; /**< 文字列を所有する JSON 文書。 */
-    const char **pinned_certs; /**< 所有する直接登録のパス配列。 */
-    const char **peer_names; /**< 所有する相手の名前の配列。 */
+    struct cJSON *document;      /**< 文字列を所有する JSON 文書。 */
+    const char **pinned_certs;   /**< 所有する直接登録のパス配列。 */
+    const char **peer_names;     /**< 所有する相手の名前の配列。 */
 } potr_internal_config_service;
 
 #ifdef __cplusplus

@@ -65,32 +65,32 @@
  */
 
 #ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <winsock2.h>
-#include <windows.h>
-#include <psapi.h>
-#include <tlhelp32.h>
-#include <mmsystem.h>
+    #ifndef WIN32_LEAN_AND_MEAN
+        #define WIN32_LEAN_AND_MEAN
+    #endif
+    #ifndef NOMINMAX
+        #define NOMINMAX
+    #endif
+    #include <winsock2.h>
+    #include <windows.h>
+    #include <psapi.h>
+    #include <tlhelp32.h>
+    #include <mmsystem.h>
 
-/*
+    /*
  * GetProcessMemoryInfo() と timeBeginPeriod() のために、リンク時に必要なライブラリを指定する。
  * see: https://learn.microsoft.com/en-us/windows/win32/api/psapi/nf-psapi-getprocessmemoryinfo
  * see: https://learn.microsoft.com/en-us/windows/win32/api/timeapi/nf-timeapi-timebeginperiod
  */
-#ifdef _MSC_VER
-#pragma comment(lib, "psapi.lib")
-#pragma comment(lib, "winmm.lib")
-#endif /* _MSC_VER */
+    #ifdef _MSC_VER
+        #pragma comment(lib, "psapi.lib")
+        #pragma comment(lib, "winmm.lib")
+    #endif /* _MSC_VER */
 #else
-#include <dirent.h>
-#include <sys/resource.h>
-#include <time.h>
-#include <unistd.h>
+    #include <dirent.h>
+    #include <sys/resource.h>
+    #include <time.h>
+    #include <unistd.h>
 #endif
 
 #include <cplat/console/console.h>
@@ -230,7 +230,6 @@ constexpr uint32_t kRunPortStride = 10U;
 /** p4 で、繰り返しごとに使うポートの範囲の幅。サイクルごとに範囲の中のポートを順に使う。 */
 constexpr uint32_t kP4RunPortRange = 200U;
 
-
 /* --- 送り直しの回数 --- */
 
 /** TCP の片方向で、接続の前に POTR_ERR_DISCONNECTED を受けた場合に送り直す回数の上限 (p1、p4、p5)。 */
@@ -292,7 +291,8 @@ constexpr UINT kWinTimerResolutionMs = 1U;
 static uint64_t mono_now_ns()
 {
 #ifdef _WIN32
-    static LARGE_INTEGER freq = []() {
+    static LARGE_INTEGER freq = []()
+    {
         LARGE_INTEGER f{};
         QueryPerformanceFrequency(&f);
         return f;
@@ -305,7 +305,7 @@ static uint64_t mono_now_ns()
     const uint64_t rem = q % f;
     return sec * 1000000000ULL + (rem * 1000000000ULL) / f;
 #else
-    struct timespec ts {};
+    struct timespec ts{};
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return static_cast<uint64_t>(ts.tv_sec) * 1000000000ULL + static_cast<uint64_t>(ts.tv_nsec);
 #endif
@@ -331,15 +331,15 @@ static double process_cpu_ms()
     const uint64_t total_100ns = k.QuadPart + u.QuadPart;
     return static_cast<double>(total_100ns) * 1e-4;
 #else
-    struct rusage ru {};
+    struct rusage ru{};
     if (getrusage(RUSAGE_SELF, &ru) != 0)
     {
         return 0.0;
     }
-    const double u_ms = static_cast<double>(ru.ru_utime.tv_sec) * 1000.0 +
-                        static_cast<double>(ru.ru_utime.tv_usec) / 1000.0;
-    const double k_ms = static_cast<double>(ru.ru_stime.tv_sec) * 1000.0 +
-                        static_cast<double>(ru.ru_stime.tv_usec) / 1000.0;
+    const double u_ms =
+        static_cast<double>(ru.ru_utime.tv_sec) * 1000.0 + static_cast<double>(ru.ru_utime.tv_usec) / 1000.0;
+    const double k_ms =
+        static_cast<double>(ru.ru_stime.tv_sec) * 1000.0 + static_cast<double>(ru.ru_stime.tv_usec) / 1000.0;
     return u_ms + k_ms;
 #endif
 }
@@ -677,8 +677,8 @@ static void emit_csv(FILE *out, const std::string &label, const std::string &con
     {
         for (const auto &e : runs[r].entries)
         {
-            std::fprintf(out, "%s,%s,%s,%s,%zu,%s,%s\n", os, ver, cond.c_str(), params.c_str(), r + 1U,
-                         e.name.c_str(), format_value(e.value).c_str());
+            std::fprintf(out, "%s,%s,%s,%s,%zu,%s,%s\n", os, ver, cond.c_str(), params.c_str(), r + 1U, e.name.c_str(),
+                         format_value(e.value).c_str());
         }
     }
     if (!runs.empty())
@@ -797,9 +797,8 @@ static potr_global_config make_default_global()
     g.flow_control_grace_ms = POTR_DEFAULT_FLOW_CONTROL_GRACE_MS;
     g.flow_control_feedback_percent = POTR_DEFAULT_FLOW_CONTROL_FEEDBACK_PERCENT;
     g.flow_control_monitored_receiver_count = POTR_DEFAULT_FLOW_CONTROL_MONITORED_RECEIVER_COUNT;
-    g.flow_control_receive_buffer_percent = g_receive_buffer_limit_enabled
-                                                ? POTR_DEFAULT_FLOW_CONTROL_RECEIVE_BUFFER_PERCENT
-                                                : POTR_FLOW_CONTROL_DISABLED;
+    g.flow_control_receive_buffer_percent =
+        g_receive_buffer_limit_enabled ? POTR_DEFAULT_FLOW_CONTROL_RECEIVE_BUFFER_PERCENT : POTR_FLOW_CONTROL_DISABLED;
     return g;
 }
 
@@ -843,46 +842,106 @@ struct GlobalConfigField
 static const GlobalConfigField kGlobalConfigFields[] = {
     {"window_size", offsetof(potr_global_config, window_size), sizeof(potr_global_config::window_size), false, {}},
     {"max_payload", offsetof(potr_global_config, max_payload), sizeof(potr_global_config::max_payload), false, {}},
-    {"reorder_timeout_ms", offsetof(potr_global_config, reorder_timeout_ms),
-     sizeof(potr_global_config::reorder_timeout_ms), false, {}},
-    {"max_message_size", offsetof(potr_global_config, max_message_size), sizeof(potr_global_config::max_message_size),
-     false, {}},
-    {"send_queue_depth", offsetof(potr_global_config, send_queue_depth), sizeof(potr_global_config::send_queue_depth),
-     false, {}},
-    {"udp_health_interval_ms", offsetof(potr_global_config, udp_health_interval_ms),
-     sizeof(potr_global_config::udp_health_interval_ms), false, {}},
-    {"udp_health_timeout_ms", offsetof(potr_global_config, udp_health_timeout_ms),
-     sizeof(potr_global_config::udp_health_timeout_ms), false, {}},
-    {"tcp_health_interval_ms", offsetof(potr_global_config, tcp_health_interval_ms),
-     sizeof(potr_global_config::tcp_health_interval_ms), false, {}},
-    {"tcp_health_timeout_ms", offsetof(potr_global_config, tcp_health_timeout_ms),
-     sizeof(potr_global_config::tcp_health_timeout_ms), false, {}},
-    {"tcp_close_timeout_ms", offsetof(potr_global_config, tcp_close_timeout_ms),
-     sizeof(potr_global_config::tcp_close_timeout_ms), false, {}},
-    {"flow_control_capacity", offsetof(potr_global_config, flow_control_capacity),
-     sizeof(potr_global_config::flow_control_capacity), false, {}},
-    {"flow_control_suppress_percent", offsetof(potr_global_config, flow_control_suppress_percent),
-     sizeof(potr_global_config::flow_control_suppress_percent), false, {}},
-    {"flow_control_resume_percent", offsetof(potr_global_config, flow_control_resume_percent),
-     sizeof(potr_global_config::flow_control_resume_percent), false, {}},
-    {"flow_control_request_interval_ms", offsetof(potr_global_config, flow_control_request_interval_ms),
-     sizeof(potr_global_config::flow_control_request_interval_ms), false, {}},
-    {"flow_control_request_lifetime_ms", offsetof(potr_global_config, flow_control_request_lifetime_ms),
-     sizeof(potr_global_config::flow_control_request_lifetime_ms), false, {}},
-    {"flow_control_excluded_receiver_count", offsetof(potr_global_config, flow_control_excluded_receiver_count),
-     sizeof(potr_global_config::flow_control_excluded_receiver_count), true, {}},
-    {"flow_control_excluded_receiver_percent", offsetof(potr_global_config, flow_control_excluded_receiver_percent),
-     sizeof(potr_global_config::flow_control_excluded_receiver_percent), true, {}},
-    {"flow_control_grace_ms", offsetof(potr_global_config, flow_control_grace_ms),
-     sizeof(potr_global_config::flow_control_grace_ms), false, {}},
-    {"flow_control_feedback_percent", offsetof(potr_global_config, flow_control_feedback_percent),
-     sizeof(potr_global_config::flow_control_feedback_percent), false, {}},
-    {"flow_control_monitored_receiver_count", offsetof(potr_global_config, flow_control_monitored_receiver_count),
-     sizeof(potr_global_config::flow_control_monitored_receiver_count), false, {}},
-    {"flow_control_receive_buffer_percent", offsetof(potr_global_config, flow_control_receive_buffer_percent),
-     sizeof(potr_global_config::flow_control_receive_buffer_percent), true, {}},
-    {"udp_receive_buffer_size", offsetof(potr_global_config, udp_receive_buffer_size),
-     sizeof(potr_global_config::udp_receive_buffer_size), true, {}},
+    {"reorder_timeout_ms",
+     offsetof(potr_global_config, reorder_timeout_ms),
+     sizeof(potr_global_config::reorder_timeout_ms),
+     false,
+     {}},
+    {"max_message_size",
+     offsetof(potr_global_config, max_message_size),
+     sizeof(potr_global_config::max_message_size),
+     false,
+     {}},
+    {"send_queue_depth",
+     offsetof(potr_global_config, send_queue_depth),
+     sizeof(potr_global_config::send_queue_depth),
+     false,
+     {}},
+    {"udp_health_interval_ms",
+     offsetof(potr_global_config, udp_health_interval_ms),
+     sizeof(potr_global_config::udp_health_interval_ms),
+     false,
+     {}},
+    {"udp_health_timeout_ms",
+     offsetof(potr_global_config, udp_health_timeout_ms),
+     sizeof(potr_global_config::udp_health_timeout_ms),
+     false,
+     {}},
+    {"tcp_health_interval_ms",
+     offsetof(potr_global_config, tcp_health_interval_ms),
+     sizeof(potr_global_config::tcp_health_interval_ms),
+     false,
+     {}},
+    {"tcp_health_timeout_ms",
+     offsetof(potr_global_config, tcp_health_timeout_ms),
+     sizeof(potr_global_config::tcp_health_timeout_ms),
+     false,
+     {}},
+    {"tcp_close_timeout_ms",
+     offsetof(potr_global_config, tcp_close_timeout_ms),
+     sizeof(potr_global_config::tcp_close_timeout_ms),
+     false,
+     {}},
+    {"flow_control_capacity",
+     offsetof(potr_global_config, flow_control_capacity),
+     sizeof(potr_global_config::flow_control_capacity),
+     false,
+     {}},
+    {"flow_control_suppress_percent",
+     offsetof(potr_global_config, flow_control_suppress_percent),
+     sizeof(potr_global_config::flow_control_suppress_percent),
+     false,
+     {}},
+    {"flow_control_resume_percent",
+     offsetof(potr_global_config, flow_control_resume_percent),
+     sizeof(potr_global_config::flow_control_resume_percent),
+     false,
+     {}},
+    {"flow_control_request_interval_ms",
+     offsetof(potr_global_config, flow_control_request_interval_ms),
+     sizeof(potr_global_config::flow_control_request_interval_ms),
+     false,
+     {}},
+    {"flow_control_request_lifetime_ms",
+     offsetof(potr_global_config, flow_control_request_lifetime_ms),
+     sizeof(potr_global_config::flow_control_request_lifetime_ms),
+     false,
+     {}},
+    {"flow_control_excluded_receiver_count",
+     offsetof(potr_global_config, flow_control_excluded_receiver_count),
+     sizeof(potr_global_config::flow_control_excluded_receiver_count),
+     true,
+     {}},
+    {"flow_control_excluded_receiver_percent",
+     offsetof(potr_global_config, flow_control_excluded_receiver_percent),
+     sizeof(potr_global_config::flow_control_excluded_receiver_percent),
+     true,
+     {}},
+    {"flow_control_grace_ms",
+     offsetof(potr_global_config, flow_control_grace_ms),
+     sizeof(potr_global_config::flow_control_grace_ms),
+     false,
+     {}},
+    {"flow_control_feedback_percent",
+     offsetof(potr_global_config, flow_control_feedback_percent),
+     sizeof(potr_global_config::flow_control_feedback_percent),
+     false,
+     {}},
+    {"flow_control_monitored_receiver_count",
+     offsetof(potr_global_config, flow_control_monitored_receiver_count),
+     sizeof(potr_global_config::flow_control_monitored_receiver_count),
+     false,
+     {}},
+    {"flow_control_receive_buffer_percent",
+     offsetof(potr_global_config, flow_control_receive_buffer_percent),
+     sizeof(potr_global_config::flow_control_receive_buffer_percent),
+     true,
+     {}},
+    {"udp_receive_buffer_size",
+     offsetof(potr_global_config, udp_receive_buffer_size),
+     sizeof(potr_global_config::udp_receive_buffer_size),
+     true,
+     {}},
 };
 
 struct GlobalConfigOverride
@@ -1046,9 +1105,9 @@ struct Options
     std::string mcast_group = kP6DefaultMcastGroup;
     std::string mcast_if = kP6DefaultMcastIf;
     std::vector<GlobalConfigOverride> config_overrides;
-    size_t bytes = 0;         /* 0 means condition-specific default */
+    size_t bytes = 0; /* 0 means condition-specific default */
     uint32_t threads = kDefaultThreads;
-    uint32_t count = 0U;      /* 0 means condition-specific default */
+    uint32_t count = 0U; /* 0 means condition-specific default */
     uint32_t runs = kDefaultRuns;
     uint32_t warmup = UINT32_MAX; /* sentinel for condition-specific default */
     uint32_t inflight = kDefaultInflight;
@@ -1125,9 +1184,11 @@ static void print_usage(const char *prog)
         "  --bytes <N>                 Payload bytes (>=%zu; default: P1/P2/P4/P5=%zu, P3=%zu, P6=%zu, P7=%zu)\n"
         "  --flags <normal|compress|blocking|compress_blocking>  Send flags for P1/P5/P7 (default: normal)\n"
         "  --threads <N>               Sender thread count for P1/P5 (default: %u)\n"
-        "  --count <N>                 Measured items/cycles per run (default: P1/P3/P5=%u, P2=%u, P4=%u, P6=%u, P7=%u)\n"
+        "  --count <N>                 Measured items/cycles per run (default: P1/P3/P5=%u, P2=%u, P4=%u, P6=%u, "
+        "P7=%u)\n"
         "  --runs <R>                  Runs inside process (default: %u)\n"
-        "  --warmup <W>                Warmup items/cycles excluded per run (default: P1/P2/P3/P5=%u, P4=%u, P6=%u, P7=%u)\n"
+        "  --warmup <W>                Warmup items/cycles excluded per run (default: P1/P2/P3/P5=%u, P4=%u, P6=%u, "
+        "P7=%u)\n"
         "  --inflight <K>              Max concurrent in-flight msgs per thread for P1/P2/P5 (default: %u)\n"
         "  --port <P>                  Base loopback port (default: %u)\n"
         "  --clients <N>               P2/P7 client count (1..%u; default: %u)\n"
@@ -1212,18 +1273,16 @@ static void p1_receiver_cb(int64_t service_id, potr_peer_id peer_id, potr_event 
             if (!ctx->closing.load(std::memory_order_acquire))
             {
                 ctx->unexpected_events.fetch_add(1ULL, std::memory_order_relaxed);
-                std::fprintf(stderr,
-                             "[%s] event=%s stage=recv service_id=%lld peer_id=%u\n",
-                             ctx->is_tcp ? "P5" : "P1", potr_event_name(event), static_cast<long long>(service_id),
+                std::fprintf(stderr, "[%s] event=%s stage=recv service_id=%lld peer_id=%u\n", ctx->is_tcp ? "P5" : "P1",
+                             potr_event_name(event), static_cast<long long>(service_id),
                              static_cast<unsigned>(peer_id));
             }
         }
         else if (event == POTR_EVENT_ERROR)
         {
             ctx->unexpected_events.fetch_add(1ULL, std::memory_order_relaxed);
-            std::fprintf(stderr, "[%s] event=%s stage=recv service_id=%lld peer_id=%u\n",
-                         ctx->is_tcp ? "P5" : "P1", potr_event_name(event), static_cast<long long>(service_id),
-                         static_cast<unsigned>(peer_id));
+            std::fprintf(stderr, "[%s] event=%s stage=recv service_id=%lld peer_id=%u\n", ctx->is_tcp ? "P5" : "P1",
+                         potr_event_name(event), static_cast<long long>(service_id), static_cast<unsigned>(peer_id));
         }
         return;
     }
@@ -1272,18 +1331,15 @@ static void p1_sender_cb(int64_t service_id, potr_peer_id peer_id, potr_event ev
         if (!ctx->closing.load(std::memory_order_acquire))
         {
             ctx->unexpected_events.fetch_add(1ULL, std::memory_order_relaxed);
-            std::fprintf(stderr,
-                         "[%s] event=POTR_EVENT_DISCONNECTED stage=sender_cb service_id=%lld peer_id=%u\n",
-                         ctx->is_tcp ? "P5" : "P1", static_cast<long long>(service_id),
-                         static_cast<unsigned>(peer_id));
+            std::fprintf(stderr, "[%s] event=POTR_EVENT_DISCONNECTED stage=sender_cb service_id=%lld peer_id=%u\n",
+                         ctx->is_tcp ? "P5" : "P1", static_cast<long long>(service_id), static_cast<unsigned>(peer_id));
         }
     }
     else if (event == POTR_EVENT_ERROR)
     {
         ctx->unexpected_events.fetch_add(1ULL, std::memory_order_relaxed);
         std::fprintf(stderr, "[%s] event=POTR_EVENT_ERROR stage=sender_cb service_id=%lld peer_id=%u\n",
-                     ctx->is_tcp ? "P5" : "P1", static_cast<long long>(service_id),
-                     static_cast<unsigned>(peer_id));
+                     ctx->is_tcp ? "P5" : "P1", static_cast<long long>(service_id), static_cast<unsigned>(peer_id));
     }
 }
 
@@ -1337,15 +1393,13 @@ static bool run_p1_or_p5(const Options &opt, std::vector<RunMetrics> *out_runs, 
         char pbuf[kParamsBufBytes];
         if (is_tcp)
         {
-            std::snprintf(pbuf, sizeof(pbuf),
-                          "tcp_type=%s;bytes=%zu;flags=%s;threads=%u;count=%u;warmup=%u",
+            std::snprintf(pbuf, sizeof(pbuf), "tcp_type=%s;bytes=%zu;flags=%s;threads=%u;count=%u;warmup=%u",
                           opt.tcp_type.c_str(), bytes, opt.flags.c_str(), threads, count, warmup);
         }
         else
         {
-            std::snprintf(pbuf, sizeof(pbuf),
-                          "bytes=%zu;flags=%s;threads=%u;count=%u;warmup=%u",
-                          bytes, opt.flags.c_str(), threads, count, warmup);
+            std::snprintf(pbuf, sizeof(pbuf), "bytes=%zu;flags=%s;threads=%u;count=%u;warmup=%u", bytes,
+                          opt.flags.c_str(), threads, count, warmup);
         }
         *out_params = pbuf;
     }
@@ -1369,7 +1423,8 @@ static bool run_p1_or_p5(const Options &opt, std::vector<RunMetrics> *out_runs, 
         }
         s_p1_context = &ctx;
 
-        auto cleanup_tstates = [&]() {
+        auto cleanup_tstates = [&]()
+        {
             s_p1_context = nullptr;
             for (P1ThreadState *ts : ctx.tstates)
             {
@@ -1394,8 +1449,7 @@ static bool run_p1_or_p5(const Options &opt, std::vector<RunMetrics> *out_runs, 
         int rc = potr_service_open(&global, &def, POTR_ROLE_RECEIVER, p1_receiver_cb, &receiver);
         if (rc != POTR_OK)
         {
-            std::fprintf(stderr, "[%s] run=%u stage=open_receiver err=%d (%s)\n", tag, r + 1U, rc,
-                         potr_err_name(rc));
+            std::fprintf(stderr, "[%s] run=%u stage=open_receiver err=%d (%s)\n", tag, r + 1U, rc, potr_err_name(rc));
             cleanup_tstates();
             return false;
         }
@@ -1413,9 +1467,9 @@ static bool run_p1_or_p5(const Options &opt, std::vector<RunMetrics> *out_runs, 
         if (is_tcp)
         {
             std::unique_lock<std::mutex> lk(ctx.conn_mtx);
-            const bool ok = ctx.conn_cv.wait_for(lk, kConnectRecvTimeout, [&]() {
-                return ctx.receiver_connected && (!tcp_bidir || ctx.sender_connected);
-            });
+            const bool ok =
+                ctx.conn_cv.wait_for(lk, kConnectRecvTimeout,
+                                     [&]() { return ctx.receiver_connected && (!tcp_bidir || ctx.sender_connected); });
             if (!ok)
             {
                 std::fprintf(stderr,
@@ -1444,162 +1498,171 @@ static bool run_p1_or_p5(const Options &opt, std::vector<RunMetrics> *out_runs, 
         for (uint32_t spawn_index = 0U; spawn_index < threads; ++spawn_index)
         {
             /* 値捕捉の 4 [byte] がラムダのパディングになるため、添字は捕捉せず引数で渡す。 */
-            workers.emplace_back([&](uint32_t tid) {
-                std::vector<uint8_t> payload(bytes, 0U);
-                fill_payload_pattern(payload);
-                write_u32_le(payload.data() + kPayloadSenderIdOffset, tid);
-                P1ThreadState *ts = ctx.tstates[tid];
+            workers.emplace_back(
+                [&](uint32_t tid)
+                {
+                    std::vector<uint8_t> payload(bytes, 0U);
+                    fill_payload_pattern(payload);
+                    write_u32_le(payload.data() + kPayloadSenderIdOffset, tid);
+                    P1ThreadState *ts = ctx.tstates[tid];
 
-                auto send_one = [&](uint32_t seq, bool record_api, const char *stage) -> bool {
-                    write_u32_le(payload.data() + kPayloadSeqOffset, seq);
-                    int retry = 0;
-                    for (;;)
+                    auto send_one = [&](uint32_t seq, bool record_api, const char *stage) -> bool
                     {
-                        const uint64_t t0 = mono_now_ns();
-                        write_u64_le(payload.data(), t0);
-                        const int sret = potr_service_send(sender, POTR_PEER_NA, payload.data(), bytes, send_flags);
-                        const uint64_t t1 = mono_now_ns();
-                        if (sret == POTR_OK)
+                        write_u32_le(payload.data() + kPayloadSeqOffset, seq);
+                        int retry = 0;
+                        for (;;)
                         {
-                            if (record_api)
+                            const uint64_t t0 = mono_now_ns();
+                            write_u64_le(payload.data(), t0);
+                            const int sret = potr_service_send(sender, POTR_PEER_NA, payload.data(), bytes, send_flags);
+                            const uint64_t t1 = mono_now_ns();
+                            if (sret == POTR_OK)
                             {
-                                api_lat_us[tid][seq - warmup] = static_cast<double>(t1 - t0) / 1000.0;
+                                if (record_api)
+                                {
+                                    api_lat_us[tid][seq - warmup] = static_cast<double>(t1 - t0) / 1000.0;
+                                }
+                                return true;
                             }
-                            return true;
-                        }
-                        /*
+                            /*
                          * 待ち合わせを指定しない送信は、送信キューに空きがないと POTR_ERR_FULL を返す。
                          * porter はメッセージを保持しないため、少し待って同じメッセージを送り直す。
                          * 時刻 t0 は送り直しのたびに取り直すため、api_* は受け付けられた呼び出しの所要時間であり、
                          * 待った時間を含まない。待った回数は send_full_count として出力する。
                          */
-                        if (sret == POTR_ERR_FULL ||
-                            (sret == POTR_ERR_DISCONNECTED && is_tcp && !tcp_bidir &&
-                             retry < kTcpDisconnectedMaxRetries))
-                        {
-                            if (sret == POTR_ERR_FULL && record_api)
+                            if (sret == POTR_ERR_FULL || (sret == POTR_ERR_DISCONNECTED && is_tcp && !tcp_bidir &&
+                                                          retry < kTcpDisconnectedMaxRetries))
                             {
-                                ctx.full_count.fetch_add(1ULL, std::memory_order_relaxed);
+                                if (sret == POTR_ERR_FULL && record_api)
+                                {
+                                    ctx.full_count.fetch_add(1ULL, std::memory_order_relaxed);
+                                }
+                                ++retry;
+                                if (retry > kP1FullMaxRetries)
+                                {
+                                    std::fprintf(stderr, "[%s] run=%u thread=%u stage=%s seq=%u timeout err=%d (%s)\n",
+                                                 tag, r + 1U, tid, stage, seq, sret, potr_err_name(sret));
+                                    return false;
+                                }
+                                if (retry < kRetryYieldThreshold)
+                                {
+                                    std::this_thread::yield();
+                                }
+                                else
+                                {
+                                    std::this_thread::sleep_for(kRetrySleepDuration);
+                                }
+                                continue;
                             }
-                            ++retry;
-                            if (retry > kP1FullMaxRetries)
-                            {
-                                std::fprintf(stderr, "[%s] run=%u thread=%u stage=%s seq=%u timeout err=%d (%s)\n",
-                                             tag, r + 1U, tid, stage, seq, sret, potr_err_name(sret));
-                                return false;
-                            }
-                            if (retry < kRetryYieldThreshold)
-                            {
-                                std::this_thread::yield();
-                            }
-                            else
-                            {
-                                std::this_thread::sleep_for(kRetrySleepDuration);
-                            }
-                            continue;
+                            std::fprintf(stderr, "[%s] run=%u thread=%u stage=%s seq=%u err=%d (%s)\n", tag, r + 1U,
+                                         tid, stage, seq, sret, potr_err_name(sret));
+                            return false;
                         }
-                        std::fprintf(stderr, "[%s] run=%u thread=%u stage=%s seq=%u err=%d (%s)\n", tag, r + 1U,
-                                     tid, stage, seq, sret, potr_err_name(sret));
-                        return false;
-                    }
-                };
+                    };
 
-                /* 前半: ウォーム アップ */
-                for (uint32_t seq = 0U; seq < warmup; ++seq)
-                {
+                    /* 前半: ウォーム アップ */
+                    for (uint32_t seq = 0U; seq < warmup; ++seq)
                     {
-                        std::unique_lock<std::mutex> lk(ts->mtx);
-                        const bool ok = ts->cv.wait_for(lk, kP1StageTimeout, [&]() {
-                            return (seq - ts->completed) < inflight || send_failed.load(std::memory_order_acquire);
-                        });
-                        if (!ok)
                         {
-                            std::fprintf(stderr, "[%s] run=%u thread=%u stage=warmup_inflight seq=%u timeout\n",
-                                         tag, r + 1U, tid, seq);
+                            std::unique_lock<std::mutex> lk(ts->mtx);
+                            const bool ok = ts->cv.wait_for(lk, kP1StageTimeout,
+                                                            [&]()
+                                                            {
+                                                                return (seq - ts->completed) < inflight ||
+                                                                       send_failed.load(std::memory_order_acquire);
+                                                            });
+                            if (!ok)
+                            {
+                                std::fprintf(stderr, "[%s] run=%u thread=%u stage=warmup_inflight seq=%u timeout\n",
+                                             tag, r + 1U, tid, seq);
+                                send_failed.store(true, std::memory_order_release);
+                                break;
+                            }
+                        }
+                        if (send_failed.load(std::memory_order_acquire) || !send_one(seq, false, "warmup_send"))
+                        {
                             send_failed.store(true, std::memory_order_release);
                             break;
                         }
                     }
-                    if (send_failed.load(std::memory_order_acquire) || !send_one(seq, false, "warmup_send"))
-                    {
-                        send_failed.store(true, std::memory_order_release);
-                        break;
-                    }
-                }
-                if (!send_failed.load(std::memory_order_acquire))
-                {
-                    std::unique_lock<std::mutex> lk(ts->mtx);
-                    const bool ok = ts->cv.wait_for(lk, kP1StageTimeout, [&]() {
-                        return ts->completed >= warmup || send_failed.load(std::memory_order_acquire);
-                    });
-                    if (!ok)
-                    {
-                        std::fprintf(stderr, "[%s] run=%u thread=%u stage=warmup_drain timeout (got=%u/%u)\n", tag,
-                                     r + 1U, tid, ts->completed, warmup);
-                        send_failed.store(true, std::memory_order_release);
-                    }
-                }
-
-                /* ウォーム アップ後に全スレッドをそろえる。 */
-                {
-                    std::unique_lock<std::mutex> lk(bar_mtx);
-                    ++bar_arrived;
-                    if (bar_arrived == threads)
-                    {
-                        cpu_start_ms = process_cpu_ms();
-                        meas_start_ns = mono_now_ns();
-                        bar_cv.notify_all();
-                    }
-                    else
-                    {
-                        bar_cv.wait(lk, [&]() { return bar_arrived == threads; });
-                    }
-                }
-
-                if (send_failed.load(std::memory_order_acquire))
-                {
-                    return;
-                }
-
-                /* 後半: 測定 */
-                for (uint32_t k = 0U; k < count; ++k)
-                {
-                    const uint32_t seq = warmup + k;
+                    if (!send_failed.load(std::memory_order_acquire))
                     {
                         std::unique_lock<std::mutex> lk(ts->mtx);
-                        const bool ok = ts->cv.wait_for(lk, kP1StageTimeout, [&]() {
-                            return (seq - ts->completed) < inflight || send_failed.load(std::memory_order_acquire);
-                        });
+                        const bool ok = ts->cv.wait_for(
+                            lk, kP1StageTimeout,
+                            [&]() { return ts->completed >= warmup || send_failed.load(std::memory_order_acquire); });
                         if (!ok)
                         {
-                            std::fprintf(stderr, "[%s] run=%u thread=%u stage=send_inflight seq=%u timeout\n", tag,
-                                         r + 1U, tid, seq);
+                            std::fprintf(stderr, "[%s] run=%u thread=%u stage=warmup_drain timeout (got=%u/%u)\n", tag,
+                                         r + 1U, tid, ts->completed, warmup);
+                            send_failed.store(true, std::memory_order_release);
+                        }
+                    }
+
+                    /* ウォーム アップ後に全スレッドをそろえる。 */
+                    {
+                        std::unique_lock<std::mutex> lk(bar_mtx);
+                        ++bar_arrived;
+                        if (bar_arrived == threads)
+                        {
+                            cpu_start_ms = process_cpu_ms();
+                            meas_start_ns = mono_now_ns();
+                            bar_cv.notify_all();
+                        }
+                        else
+                        {
+                            bar_cv.wait(lk, [&]() { return bar_arrived == threads; });
+                        }
+                    }
+
+                    if (send_failed.load(std::memory_order_acquire))
+                    {
+                        return;
+                    }
+
+                    /* 後半: 測定 */
+                    for (uint32_t k = 0U; k < count; ++k)
+                    {
+                        const uint32_t seq = warmup + k;
+                        {
+                            std::unique_lock<std::mutex> lk(ts->mtx);
+                            const bool ok = ts->cv.wait_for(lk, kP1StageTimeout,
+                                                            [&]()
+                                                            {
+                                                                return (seq - ts->completed) < inflight ||
+                                                                       send_failed.load(std::memory_order_acquire);
+                                                            });
+                            if (!ok)
+                            {
+                                std::fprintf(stderr, "[%s] run=%u thread=%u stage=send_inflight seq=%u timeout\n", tag,
+                                             r + 1U, tid, seq);
+                                send_failed.store(true, std::memory_order_release);
+                                break;
+                            }
+                        }
+                        if (send_failed.load(std::memory_order_acquire) || !send_one(seq, true, "send"))
+                        {
                             send_failed.store(true, std::memory_order_release);
                             break;
                         }
                     }
-                    if (send_failed.load(std::memory_order_acquire) || !send_one(seq, true, "send"))
-                    {
-                        send_failed.store(true, std::memory_order_release);
-                        break;
-                    }
-                }
 
-                if (!send_failed.load(std::memory_order_acquire))
-                {
-                    std::unique_lock<std::mutex> lk(ts->mtx);
-                    const uint32_t target = warmup + count;
-                    const bool ok = ts->cv.wait_for(lk, kP1StageTimeout, [&]() {
-                        return ts->completed >= target || send_failed.load(std::memory_order_acquire);
-                    });
-                    if (!ok)
+                    if (!send_failed.load(std::memory_order_acquire))
                     {
-                        std::fprintf(stderr, "[%s] run=%u thread=%u stage=recv_drain timeout (got=%u/%u)\n", tag,
-                                     r + 1U, tid, ts->completed, target);
-                        send_failed.store(true, std::memory_order_release);
+                        std::unique_lock<std::mutex> lk(ts->mtx);
+                        const uint32_t target = warmup + count;
+                        const bool ok = ts->cv.wait_for(
+                            lk, kP1StageTimeout,
+                            [&]() { return ts->completed >= target || send_failed.load(std::memory_order_acquire); });
+                        if (!ok)
+                        {
+                            std::fprintf(stderr, "[%s] run=%u thread=%u stage=recv_drain timeout (got=%u/%u)\n", tag,
+                                         r + 1U, tid, ts->completed, target);
+                            send_failed.store(true, std::memory_order_release);
+                        }
                     }
-                }
-            }, spawn_index);
+                },
+                spawn_index);
         }
 
         for (auto &w : workers)
@@ -1762,9 +1825,8 @@ static int p2_send_reply_retry(potr_context *srv, potr_peer_id peer_id, const vo
     int retry = 0;
     for (;;)
     {
-        if (s_p2_context != nullptr &&
-            (s_p2_context->closing.load(std::memory_order_acquire) ||
-             s_p2_context->aborted.load(std::memory_order_acquire)))
+        if (s_p2_context != nullptr && (s_p2_context->closing.load(std::memory_order_acquire) ||
+                                        s_p2_context->aborted.load(std::memory_order_acquire)))
         {
             return POTR_ERR_CANCELED;
         }
@@ -1850,7 +1912,8 @@ static void p2_server_cb(int64_t /*service_id*/, potr_peer_id peer_id, potr_even
     }
 }
 
-static void p2_client_cb(int64_t /*service_id*/, potr_peer_id /*peer_id*/, potr_event event, const void *data, size_t len)
+static void p2_client_cb(int64_t /*service_id*/, potr_peer_id /*peer_id*/, potr_event event, const void *data,
+                         size_t len)
 {
     const uint64_t rx_ns = mono_now_ns();
     P2Context *ctx = s_p2_context;
@@ -1948,7 +2011,8 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         }
         s_p2_context = &ctx;
 
-        auto cleanup_clients = [&]() {
+        auto cleanup_clients = [&]()
+        {
             s_p2_context = nullptr;
             for (uint32_t c = 0U; c < opt.clients; ++c)
             {
@@ -1975,42 +2039,49 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         std::thread ext_worker;
         if (!cb_mode)
         {
-            ext_worker = std::thread([&]() {
-                for (;;)
+            ext_worker = std::thread(
+                [&]()
                 {
-                    P2ReplyItem item;
+                    for (;;)
                     {
-                        std::unique_lock<std::mutex> lk(ctx.q_mtx);
-                        ctx.q_cv.wait(lk, [&]() {
-                            return !ctx.q.empty() || ctx.stop_worker.load(std::memory_order_acquire) ||
-                                   ctx.aborted.load(std::memory_order_acquire);
-                        });
-                        if (ctx.aborted.load(std::memory_order_acquire))
+                        P2ReplyItem item;
                         {
-                            break;
-                        }
-                        if (ctx.q.empty())
-                        {
-                            if (ctx.stop_worker.load(std::memory_order_acquire))
+                            std::unique_lock<std::mutex> lk(ctx.q_mtx);
+                            ctx.q_cv.wait(lk,
+                                          [&]()
+                                          {
+                                              return !ctx.q.empty() ||
+                                                     ctx.stop_worker.load(std::memory_order_acquire) ||
+                                                     ctx.aborted.load(std::memory_order_acquire);
+                                          });
+                            if (ctx.aborted.load(std::memory_order_acquire))
                             {
                                 break;
                             }
-                            continue;
+                            if (ctx.q.empty())
+                            {
+                                if (ctx.stop_worker.load(std::memory_order_acquire))
+                                {
+                                    break;
+                                }
+                                continue;
+                            }
+                            item = std::move(ctx.q.front());
+                            ctx.q.pop_front();
                         }
-                        item = std::move(ctx.q.front());
-                        ctx.q.pop_front();
+                        const int sret =
+                            p2_send_reply_retry(ctx.server, item.peer_id, item.data.data(), item.data.size());
+                        if (sret != POTR_OK && !ctx.closing.load(std::memory_order_acquire) &&
+                            !ctx.aborted.load(std::memory_order_acquire))
+                        {
+                            ctx.server_send_errors.fetch_add(1ULL, std::memory_order_relaxed);
+                            p2_abort(&ctx,
+                                     "stage=ext_reply peer_id=" + std::to_string(static_cast<unsigned>(item.peer_id)) +
+                                         " err=" + std::to_string(sret) + " (" + potr_err_name(sret) + ")");
+                            break;
+                        }
                     }
-                    const int sret = p2_send_reply_retry(ctx.server, item.peer_id, item.data.data(), item.data.size());
-                    if (sret != POTR_OK && !ctx.closing.load(std::memory_order_acquire) &&
-                        !ctx.aborted.load(std::memory_order_acquire))
-                    {
-                        ctx.server_send_errors.fetch_add(1ULL, std::memory_order_relaxed);
-                        p2_abort(&ctx, "stage=ext_reply peer_id=" + std::to_string(static_cast<unsigned>(item.peer_id)) +
-                                           " err=" + std::to_string(sret) + " (" + potr_err_name(sret) + ")");
-                        break;
-                    }
-                }
-            });
+                });
         }
 
         std::vector<potr_context *> client_handles(opt.clients, nullptr);
@@ -2043,10 +2114,13 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         bool all_conn = false;
         {
             std::unique_lock<std::mutex> lk(ctx.srv_conn_mtx);
-            all_conn = ctx.srv_conn_cv.wait_for(lk, kConnectRecvTimeout, [&]() {
-                return ctx.aborted.load(std::memory_order_acquire) ||
-                       (ctx.srv_connected_peers >= opt.clients && ctx.cli_connected_count >= opt.clients);
-            });
+            all_conn = ctx.srv_conn_cv.wait_for(lk, kConnectRecvTimeout,
+                                                [&]()
+                                                {
+                                                    return ctx.aborted.load(std::memory_order_acquire) ||
+                                                           (ctx.srv_connected_peers >= opt.clients &&
+                                                            ctx.cli_connected_count >= opt.clients);
+                                                });
         }
         if (!all_conn || ctx.aborted.load(std::memory_order_acquire))
         {
@@ -2088,211 +2162,224 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         for (uint32_t spawn_index = 0U; spawn_index < opt.clients; ++spawn_index)
         {
             /* 値捕捉の 4 [byte] がラムダのパディングになるため、添字は捕捉せず引数で渡す。 */
-            cthreads.emplace_back([&](uint32_t c) {
-                std::vector<uint8_t> payload(bytes, 0U);
-                fill_payload_pattern(payload);
-                write_u32_le(payload.data() + kPayloadSenderIdOffset, c);
-                P2ClientState *cs = ctx.clients[c];
+            cthreads.emplace_back(
+                [&](uint32_t c)
+                {
+                    std::vector<uint8_t> payload(bytes, 0U);
+                    fill_payload_pattern(payload);
+                    write_u32_le(payload.data() + kPayloadSenderIdOffset, c);
+                    P2ClientState *cs = ctx.clients[c];
 
-                auto send_req = [&](uint32_t seq) -> bool {
-                    write_u32_le(payload.data() + kPayloadSeqOffset, seq);
-                    int retry = 0;
-                    for (;;)
+                    auto send_req = [&](uint32_t seq) -> bool
                     {
-                        if (ctx.aborted.load(std::memory_order_acquire))
-                        {
-                            return false;
-                        }
-                        if (std::chrono::steady_clock::now() >= run_deadline)
-                        {
-                            p2_abort(&ctx, "client=" + std::to_string(c) + " stage=send seq=" + std::to_string(seq) +
-                                               " timeout (run_timeout_s=" + std::to_string(run_timeout_s) + ")");
-                            return false;
-                        }
-                        write_u64_le(payload.data(), mono_now_ns());
-                        const int sret = potr_service_send(client_handles[c], POTR_PEER_NA, payload.data(), bytes, 0);
-                        if (sret == POTR_OK)
-                        {
-                            return true;
-                        }
-                        if (sret == POTR_ERR_FULL && retry < kFullMaxRetries)
-                        {
-                            ctx.full_count.fetch_add(1ULL, std::memory_order_relaxed);
-                            ++retry;
-                            if (retry < kRetryYieldThreshold)
-                            {
-                                std::this_thread::yield();
-                            }
-                            else
-                            {
-                                std::this_thread::sleep_for(kRetrySleepDuration);
-                            }
-                            continue;
-                        }
-                        p2_abort(&ctx, "client=" + std::to_string(c) + " stage=send seq=" + std::to_string(seq) +
-                                           " err=" + std::to_string(sret) + " (" + potr_err_name(sret) + ")");
-                        return false;
-                    }
-                };
-
-                auto wait_inflight = [&](uint32_t seq, const char *stage) -> bool {
-                    bool ready = false;
-                    bool timed_out = false;
-                    {
-                        std::unique_lock<std::mutex> lk(cs->mtx);
+                        write_u32_le(payload.data() + kPayloadSeqOffset, seq);
+                        int retry = 0;
                         for (;;)
                         {
                             if (ctx.aborted.load(std::memory_order_acquire))
                             {
-                                break;
+                                return false;
                             }
-                            if ((seq - cs->replies) < inflight)
+                            if (std::chrono::steady_clock::now() >= run_deadline)
                             {
-                                ready = true;
-                                break;
+                                p2_abort(&ctx, "client=" + std::to_string(c) +
+                                                   " stage=send seq=" + std::to_string(seq) +
+                                                   " timeout (run_timeout_s=" + std::to_string(run_timeout_s) + ")");
+                                return false;
                             }
+                            write_u64_le(payload.data(), mono_now_ns());
+                            const int sret =
+                                potr_service_send(client_handles[c], POTR_PEER_NA, payload.data(), bytes, 0);
+                            if (sret == POTR_OK)
+                            {
+                                return true;
+                            }
+                            if (sret == POTR_ERR_FULL && retry < kFullMaxRetries)
+                            {
+                                ctx.full_count.fetch_add(1ULL, std::memory_order_relaxed);
+                                ++retry;
+                                if (retry < kRetryYieldThreshold)
+                                {
+                                    std::this_thread::yield();
+                                }
+                                else
+                                {
+                                    std::this_thread::sleep_for(kRetrySleepDuration);
+                                }
+                                continue;
+                            }
+                            p2_abort(&ctx, "client=" + std::to_string(c) + " stage=send seq=" + std::to_string(seq) +
+                                               " err=" + std::to_string(sret) + " (" + potr_err_name(sret) + ")");
+                            return false;
+                        }
+                    };
+
+                    auto wait_inflight = [&](uint32_t seq, const char *stage) -> bool
+                    {
+                        bool ready = false;
+                        bool timed_out = false;
+                        {
+                            std::unique_lock<std::mutex> lk(cs->mtx);
+                            for (;;)
+                            {
+                                if (ctx.aborted.load(std::memory_order_acquire))
+                                {
+                                    break;
+                                }
+                                if ((seq - cs->replies) < inflight)
+                                {
+                                    ready = true;
+                                    break;
+                                }
+                                const auto now = std::chrono::steady_clock::now();
+                                if (now >= run_deadline)
+                                {
+                                    timed_out = true;
+                                    break;
+                                }
+                                const auto remaining = run_deadline - now;
+                                const auto wait_dur =
+                                    (remaining < std::chrono::steady_clock::duration(kP2InflightWaitTimeout))
+                                        ? remaining
+                                        : std::chrono::steady_clock::duration(kP2InflightWaitTimeout);
+                                const bool ok = cs->cv.wait_for(lk, wait_dur,
+                                                                [&]()
+                                                                {
+                                                                    return (seq - cs->replies) < inflight ||
+                                                                           ctx.aborted.load(std::memory_order_acquire);
+                                                                });
+                                if (!ok && std::chrono::steady_clock::now() >= run_deadline)
+                                {
+                                    timed_out = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if (timed_out)
+                        {
+                            p2_abort(&ctx, "client=" + std::to_string(c) + " stage=" + stage +
+                                               " timeout (run_timeout_s=" + std::to_string(run_timeout_s) + ")");
+                            return false;
+                        }
+                        return ready;
+                    };
+
+                    /* ウォーム アップ */
+                    for (uint32_t seq = 0U; seq < warmup; ++seq)
+                    {
+                        if (!wait_inflight(seq, "warmup_inflight"))
+                        {
+                            return;
+                        }
+                        if (!send_req(seq))
+                        {
+                            return;
+                        }
+                    }
+                    {
+                        bool timed_out = false;
+                        {
+                            std::unique_lock<std::mutex> lk(cs->mtx);
                             const auto now = std::chrono::steady_clock::now();
                             if (now >= run_deadline)
                             {
                                 timed_out = true;
-                                break;
                             }
-                            const auto remaining = run_deadline - now;
-                            const auto wait_dur =
-                                (remaining < std::chrono::steady_clock::duration(kP2InflightWaitTimeout))
-                                    ? remaining
-                                    : std::chrono::steady_clock::duration(kP2InflightWaitTimeout);
-                            const bool ok = cs->cv.wait_for(lk, wait_dur, [&]() {
-                                return (seq - cs->replies) < inflight ||
-                                       ctx.aborted.load(std::memory_order_acquire);
-                            });
-                            if (!ok && std::chrono::steady_clock::now() >= run_deadline)
+                            else if (!ctx.aborted.load(std::memory_order_acquire))
                             {
-                                timed_out = true;
-                                break;
-                            }
-                        }
-                    }
-                    if (timed_out)
-                    {
-                        p2_abort(&ctx, "client=" + std::to_string(c) + " stage=" + stage +
-                                           " timeout (run_timeout_s=" + std::to_string(run_timeout_s) + ")");
-                        return false;
-                    }
-                    return ready;
-                };
-
-                /* ウォーム アップ */
-                for (uint32_t seq = 0U; seq < warmup; ++seq)
-                {
-                    if (!wait_inflight(seq, "warmup_inflight"))
-                    {
-                        return;
-                    }
-                    if (!send_req(seq))
-                    {
-                        return;
-                    }
-                }
-                {
-                    bool timed_out = false;
-                    {
-                        std::unique_lock<std::mutex> lk(cs->mtx);
-                        const auto now = std::chrono::steady_clock::now();
-                        if (now >= run_deadline)
-                        {
-                            timed_out = true;
-                        }
-                        else if (!ctx.aborted.load(std::memory_order_acquire))
-                        {
-                            const auto remaining = run_deadline - now;
-                            const auto wait_dur =
-                                (remaining < std::chrono::steady_clock::duration(kP2WarmupDrainTimeout))
-                                    ? remaining
-                                    : std::chrono::steady_clock::duration(kP2WarmupDrainTimeout);
-                            const bool ok = cs->cv.wait_for(lk, wait_dur, [&]() {
-                                return cs->replies >= warmup || ctx.aborted.load(std::memory_order_acquire);
-                            });
-                            if (!ok && std::chrono::steady_clock::now() >= run_deadline)
-                            {
-                                timed_out = true;
-                            }
-                        }
-                    }
-                    if (timed_out)
-                    {
-                        p2_abort(&ctx, "client=" + std::to_string(c) + " stage=warmup_drain timeout (run_timeout_s=" +
-                                           std::to_string(run_timeout_s) + ")");
-                        return;
-                    }
-                    if (ctx.aborted.load(std::memory_order_acquire))
-                    {
-                        return;
-                    }
-                }
-
-                /* 全クライアントをそろえる。 */
-                {
-                    bool bar_timed_out = false;
-                    {
-                        std::unique_lock<std::mutex> lk(ctx.bar_mtx);
-                        if (!ctx.aborted.load(std::memory_order_acquire))
-                        {
-                            ++ctx.bar_arrived;
-                            if (ctx.bar_arrived == opt.clients)
-                            {
-                                meas_start_ns = mono_now_ns();
-                                ctx.last_reply_ns.store(meas_start_ns, std::memory_order_release);
-                                ctx.bar_cv.notify_all();
-                            }
-                            else
-                            {
-                                const auto now = std::chrono::steady_clock::now();
-                                if (now >= run_deadline)
+                                const auto remaining = run_deadline - now;
+                                const auto wait_dur =
+                                    (remaining < std::chrono::steady_clock::duration(kP2WarmupDrainTimeout))
+                                        ? remaining
+                                        : std::chrono::steady_clock::duration(kP2WarmupDrainTimeout);
+                                const bool ok = cs->cv.wait_for(
+                                    lk, wait_dur, [&]()
+                                    { return cs->replies >= warmup || ctx.aborted.load(std::memory_order_acquire); });
+                                if (!ok && std::chrono::steady_clock::now() >= run_deadline)
                                 {
-                                    bar_timed_out = true;
+                                    timed_out = true;
+                                }
+                            }
+                        }
+                        if (timed_out)
+                        {
+                            p2_abort(&ctx, "client=" + std::to_string(c) +
+                                               " stage=warmup_drain timeout (run_timeout_s=" +
+                                               std::to_string(run_timeout_s) + ")");
+                            return;
+                        }
+                        if (ctx.aborted.load(std::memory_order_acquire))
+                        {
+                            return;
+                        }
+                    }
+
+                    /* 全クライアントをそろえる。 */
+                    {
+                        bool bar_timed_out = false;
+                        {
+                            std::unique_lock<std::mutex> lk(ctx.bar_mtx);
+                            if (!ctx.aborted.load(std::memory_order_acquire))
+                            {
+                                ++ctx.bar_arrived;
+                                if (ctx.bar_arrived == opt.clients)
+                                {
+                                    meas_start_ns = mono_now_ns();
+                                    ctx.last_reply_ns.store(meas_start_ns, std::memory_order_release);
+                                    ctx.bar_cv.notify_all();
                                 }
                                 else
                                 {
-                                    const bool ok = ctx.bar_cv.wait_for(lk, run_deadline - now, [&]() {
-                                        return ctx.bar_arrived == opt.clients ||
-                                               ctx.aborted.load(std::memory_order_acquire);
-                                    });
-                                    if (!ok && !ctx.aborted.load(std::memory_order_acquire))
+                                    const auto now = std::chrono::steady_clock::now();
+                                    if (now >= run_deadline)
                                     {
                                         bar_timed_out = true;
+                                    }
+                                    else
+                                    {
+                                        const bool ok =
+                                            ctx.bar_cv.wait_for(lk, run_deadline - now,
+                                                                [&]()
+                                                                {
+                                                                    return ctx.bar_arrived == opt.clients ||
+                                                                           ctx.aborted.load(std::memory_order_acquire);
+                                                                });
+                                        if (!ok && !ctx.aborted.load(std::memory_order_acquire))
+                                        {
+                                            bar_timed_out = true;
+                                        }
                                     }
                                 }
                             }
                         }
+                        if (bar_timed_out)
+                        {
+                            p2_abort(&ctx, "client=" + std::to_string(c) +
+                                               " stage=warmup_barrier timeout (run_timeout_s=" +
+                                               std::to_string(run_timeout_s) + ")");
+                            return;
+                        }
+                        if (ctx.aborted.load(std::memory_order_acquire))
+                        {
+                            return;
+                        }
                     }
-                    if (bar_timed_out)
-                    {
-                        p2_abort(&ctx, "client=" + std::to_string(c) +
-                                           " stage=warmup_barrier timeout (run_timeout_s=" +
-                                           std::to_string(run_timeout_s) + ")");
-                        return;
-                    }
-                    if (ctx.aborted.load(std::memory_order_acquire))
-                    {
-                        return;
-                    }
-                }
 
-                /* 測定 */
-                for (uint32_t k = 0U; k < count; ++k)
-                {
-                    const uint32_t seq = warmup + k;
-                    if (!wait_inflight(seq, "meas_inflight"))
+                    /* 測定 */
+                    for (uint32_t k = 0U; k < count; ++k)
                     {
-                        return;
+                        const uint32_t seq = warmup + k;
+                        if (!wait_inflight(seq, "meas_inflight"))
+                        {
+                            return;
+                        }
+                        if (!send_req(seq))
+                        {
+                            return;
+                        }
                     }
-                    if (!send_req(seq))
-                    {
-                        return;
-                    }
-                }
-            }, spawn_index);
+                },
+                spawn_index);
         }
 
         for (auto &t : cthreads)
@@ -2514,7 +2601,8 @@ static bool run_p3(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
 
         uint64_t full_count = 0ULL; /* 測定区間で POTR_ERR_FULL を受けた回数 */
 
-        auto send_seq = [&](uint32_t seq, const char *stage) -> bool {
+        auto send_seq = [&](uint32_t seq, const char *stage) -> bool
+        {
             write_u32_le(payload.data() + kPayloadSeqOffset, seq);
             int retry = 0;
             for (;;)
@@ -2588,21 +2676,23 @@ static bool run_p3(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         std::atomic<uint64_t> peak_rss{base.rss_bytes};
         std::atomic<uint64_t> peak_priv{base.priv_bytes};
 
-        std::thread sampler([&]() {
-            while (!stop_sampler.load(std::memory_order_acquire))
+        std::thread sampler(
+            [&]()
             {
-                const MemSample s = sample_memory(false);
-                uint64_t pr = peak_rss.load(std::memory_order_relaxed);
-                while (s.rss_bytes > pr && !peak_rss.compare_exchange_weak(pr, s.rss_bytes))
+                while (!stop_sampler.load(std::memory_order_acquire))
                 {
+                    const MemSample s = sample_memory(false);
+                    uint64_t pr = peak_rss.load(std::memory_order_relaxed);
+                    while (s.rss_bytes > pr && !peak_rss.compare_exchange_weak(pr, s.rss_bytes))
+                    {
+                    }
+                    uint64_t pp = peak_priv.load(std::memory_order_relaxed);
+                    while (s.priv_bytes > pp && !peak_priv.compare_exchange_weak(pp, s.priv_bytes))
+                    {
+                    }
+                    std::this_thread::sleep_for(kP3SamplerInterval);
                 }
-                uint64_t pp = peak_priv.load(std::memory_order_relaxed);
-                while (s.priv_bytes > pp && !peak_priv.compare_exchange_weak(pp, s.priv_bytes))
-                {
-                }
-                std::this_thread::sleep_for(kP3SamplerInterval);
-            }
-        });
+            });
 
         /* 間隔を空けずに測定対象を送信する。 */
         if (send_ok)
@@ -2664,7 +2754,8 @@ static bool run_p3(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         const int64_t peak_rss_inc = static_cast<int64_t>(pr) - static_cast<int64_t>(base.rss_bytes);
         const int64_t peak_priv_inc = static_cast<int64_t>(pp) - static_cast<int64_t>(base.priv_bytes);
         const int64_t after1s_rss_inc = static_cast<int64_t>(after1s.rss_bytes) - static_cast<int64_t>(base.rss_bytes);
-        const int64_t after1s_priv_inc = static_cast<int64_t>(after1s.priv_bytes) - static_cast<int64_t>(base.priv_bytes);
+        const int64_t after1s_priv_inc =
+            static_cast<int64_t>(after1s.priv_bytes) - static_cast<int64_t>(base.priv_bytes);
 
         RunMetrics rm;
         rm.add("notify_p50_us", percentile_sorted(lats, 0.50));
@@ -2820,13 +2911,15 @@ static bool run_p4(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         std::vector<Checkpoint> checkpoints;
 
         MemSample base{};
-        auto record_sample = [&](uint32_t meas_idx, bool is_checkpoint) {
+        auto record_sample = [&](uint32_t meas_idx, bool is_checkpoint)
+        {
             const MemSample s = sample_memory(true);
             if (meas_idx == 0U)
             {
                 base = s;
             }
-            const double ri = static_cast<double>(static_cast<int64_t>(s.rss_bytes) - static_cast<int64_t>(base.rss_bytes));
+            const double ri =
+                static_cast<double>(static_cast<int64_t>(s.rss_bytes) - static_cast<int64_t>(base.rss_bytes));
             const double pi =
                 static_cast<double>(static_cast<int64_t>(s.priv_bytes) - static_cast<int64_t>(base.priv_bytes));
             const double hd = static_cast<double>(s.handles);
@@ -2879,9 +2972,9 @@ static bool run_p4(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
 
             {
                 std::unique_lock<std::mutex> lk(ctx.mtx);
-                const bool conn_ok = ctx.cv.wait_for(lk, kConnectRecvTimeout, [&]() {
-                    return ctx.recv_connected && (!(is_tcp && tcp_bidir) || ctx.send_connected);
-                });
+                const bool conn_ok =
+                    ctx.cv.wait_for(lk, kConnectRecvTimeout, [&]()
+                                    { return ctx.recv_connected && (!(is_tcp && tcp_bidir) || ctx.send_connected); });
                 if (!conn_ok)
                 {
                     std::fprintf(stderr, "[P4] run=%u cycle=%u stage=connect timeout\n", r + 1U, c);
@@ -2938,8 +3031,8 @@ static bool run_p4(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
 
             if (rcs != POTR_OK || rcr != POTR_OK)
             {
-                std::fprintf(stderr, "[P4] run=%u cycle=%u stage=close sender_err=%d receiver_err=%d\n", r + 1U, c,
-                             rcs, rcr);
+                std::fprintf(stderr, "[P4] run=%u cycle=%u stage=close sender_err=%d receiver_err=%d\n", r + 1U, c, rcs,
+                             rcr);
                 return false;
             }
 
@@ -3157,8 +3250,7 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
 
     {
         char pbuf[kParamsBufBytes];
-        std::snprintf(pbuf, sizeof(pbuf),
-                      "receivers=%u;slow_receivers=%u;bytes=%zu;count=%u;warmup=%u", receivers,
+        std::snprintf(pbuf, sizeof(pbuf), "receivers=%u;slow_receivers=%u;bytes=%zu;count=%u;warmup=%u", receivers,
                       slow_receivers, bytes, count, warmup);
         *out_params = pbuf;
         if (slow_receivers > 0U)
@@ -3201,7 +3293,8 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         std::vector<potr_context *> recv_handles(receivers, nullptr);
         potr_context *sender = nullptr;
 
-        auto cleanup_run = [&]() {
+        auto cleanup_run = [&]()
+        {
             ctx.closing.store(true, std::memory_order_release);
             if (sender != nullptr)
             {
@@ -3235,8 +3328,7 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
 
         for (uint32_t idx = 0U; idx < receivers; ++idx)
         {
-            const int rc =
-                potr_service_open(&global, &def, POTR_ROLE_RECEIVER, kP6Callbacks[idx], &recv_handles[idx]);
+            const int rc = potr_service_open(&global, &def, POTR_ROLE_RECEIVER, kP6Callbacks[idx], &recv_handles[idx]);
             if (rc != POTR_OK)
             {
                 std::fprintf(stderr, "[P6] run=%u stage=open_receiver_%u err=%d (%s)\n", r + 1U, idx, rc,
@@ -3274,17 +3366,19 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
             }
 
             std::unique_lock<std::mutex> lk(ctx.state_mtx);
-            all_probed = ctx.state_cv.wait_for(lk, std::chrono::milliseconds(50), [&]() {
-                for (const P6ReceiverState *rs : ctx.receivers)
-                {
-                    if (!rs->connected.load(std::memory_order_acquire) ||
-                        !rs->probe_received.load(std::memory_order_acquire))
-                    {
-                        return false;
-                    }
-                }
-                return true;
-            });
+            all_probed = ctx.state_cv.wait_for(lk, std::chrono::milliseconds(50),
+                                               [&]()
+                                               {
+                                                   for (const P6ReceiverState *rs : ctx.receivers)
+                                                   {
+                                                       if (!rs->connected.load(std::memory_order_acquire) ||
+                                                           !rs->probe_received.load(std::memory_order_acquire))
+                                                       {
+                                                           return false;
+                                                       }
+                                                   }
+                                                   return true;
+                                               });
             if (all_probed)
             {
                 break;
@@ -3311,7 +3405,8 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         uint64_t full_count = 0ULL;
 
         auto send_seq = [&](uint32_t seq, bool count_full, uint64_t deadline_ns, bool *timed_out_out,
-                            const char *stage) -> bool {
+                            const char *stage) -> bool
+        {
             write_u32_le(payload.data() + 12U, seq);
             int retry = 0;
             for (;;)
@@ -3352,7 +3447,8 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
             }
         };
 
-        auto target_receivers_done = [&](bool check_warmup) -> bool {
+        auto target_receivers_done = [&](bool check_warmup) -> bool
+        {
             for (const P6ReceiverState *rs : ctx.receivers)
             {
                 if (healthy_count > 0U && rs->is_slow)
@@ -3589,7 +3685,7 @@ static void p7_server_cb(int64_t /*service_id*/, potr_peer_id peer_id, potr_even
     else if (event == POTR_EVENT_DISCONNECTED)
     {
         ctx->connected_peers.erase(std::remove(ctx->connected_peers.begin(), ctx->connected_peers.end(), peer_id),
-                                  ctx->connected_peers.end());
+                                   ctx->connected_peers.end());
         if (ctx->first_send_ns == 0ULL || event_ns < ctx->first_send_ns)
         {
             ctx->state_cv.notify_all();
@@ -3676,8 +3772,8 @@ static void p7_client_cb_at(uint32_t idx, potr_event event, const void *data, si
 
 /* P6 と同じく、利用者データを渡せない公開コールバックをクライアント番号ごとに生成する。 */
 template <size_t Index>
-static void p7_client_cb_thunk(int64_t /*service_id*/, potr_peer_id /*peer_id*/, potr_event event,
-                               const void *data, size_t len)
+static void p7_client_cb_thunk(int64_t /*service_id*/, potr_peer_id /*peer_id*/, potr_event event, const void *data,
+                               size_t len)
 {
     p7_client_cb_at(static_cast<uint32_t>(Index), event, data, len);
 }
@@ -3719,11 +3815,11 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         return false;
     }
 
-    *out_params = "clients=" + std::to_string(opt.clients) + ";stalled_clients=" + std::to_string(opt.stalled_clients)
-                  + ";bytes=" + std::to_string(bytes) + ";flags=" + opt.flags + ";count=" + std::to_string(count)
-                  + ";warmup=" + std::to_string(warmup) + ";cb_sleep_ms=" + std::to_string(opt.cb_sleep_ms)
-                  + ";stalled_capacity=" + std::to_string(opt.stalled_capacity)
-                  + ";run_timeout_s=" + std::to_string(opt.run_timeout_s);
+    *out_params = "clients=" + std::to_string(opt.clients) + ";stalled_clients=" + std::to_string(opt.stalled_clients) +
+                  ";bytes=" + std::to_string(bytes) + ";flags=" + opt.flags + ";count=" + std::to_string(count) +
+                  ";warmup=" + std::to_string(warmup) + ";cb_sleep_ms=" + std::to_string(opt.cb_sleep_ms) +
+                  ";stalled_capacity=" + std::to_string(opt.stalled_capacity) +
+                  ";run_timeout_s=" + std::to_string(opt.run_timeout_s);
 
     for (uint32_t r = 0U; r < opt.runs; ++r)
     {
@@ -3745,14 +3841,16 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         potr_context *server = nullptr;
         std::vector<potr_context *> handles(opt.clients, nullptr);
 
-        auto begin_close = [&]() {
+        auto begin_close = [&]()
+        {
             {
                 std::lock_guard<std::mutex> lk(ctx.state_mtx);
                 ctx.closing = true;
             }
             ctx.state_cv.notify_all();
         };
-        auto close_handle = [](potr_context *&handle) {
+        auto close_handle = [](potr_context *&handle)
+        {
             if (handle != nullptr)
             {
                 const int ret = potr_service_close(handle);
@@ -3763,7 +3861,8 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                 handle = nullptr;
             }
         };
-        auto cleanup_run = [&]() {
+        auto cleanup_run = [&]()
+        {
             begin_close();
             close_handle(server);
             for (potr_context *&handle : handles)
@@ -3835,13 +3934,18 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         if (registered)
         {
             std::unique_lock<std::mutex> lk(ctx.state_mtx);
-            registered = ctx.state_cv.wait_until(lk, connect_deadline, [&]() {
-                return std::all_of(ctx.clients.begin(), ctx.clients.end(), [&](const P7ClientState &client) {
-                    return client.connected && client.registered &&
-                           std::find(ctx.connected_peers.begin(), ctx.connected_peers.end(), client.peer_id) !=
-                               ctx.connected_peers.end();
+            registered = ctx.state_cv.wait_until(
+                lk, connect_deadline,
+                [&]()
+                {
+                    return std::all_of(ctx.clients.begin(), ctx.clients.end(),
+                                       [&](const P7ClientState &client)
+                                       {
+                                           return client.connected && client.registered &&
+                                                  std::find(ctx.connected_peers.begin(), ctx.connected_peers.end(),
+                                                            client.peer_id) != ctx.connected_peers.end();
+                                       });
                 });
-            });
         }
         if (!registered)
         {
@@ -3857,74 +3961,80 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         /* ハンドル値を固定して保持し、期限で行う close とポインター変数へのアクセスを競合させない。 */
         potr_context *const send_handle = server;
         std::chrono::steady_clock::time_point run_deadline{};
-        std::thread sender([&]() {
+        std::thread sender(
+            [&]()
             {
-                std::lock_guard<std::mutex> lk(ctx.state_mtx);
-                ctx.first_send_ns = mono_now_ns();
-                run_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(opt.run_timeout_s);
-            }
-            ctx.state_cv.notify_all();
-            write_u32_le(payload.data() + kPayloadSenderIdOffset, 0U);
-            for (uint32_t seq = 0U; seq < warmup + count; ++seq)
-            {
-                if (seq == warmup)
                 {
-                    meas_start_ns = mono_now_ns();
+                    std::lock_guard<std::mutex> lk(ctx.state_mtx);
+                    ctx.first_send_ns = mono_now_ns();
+                    run_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(opt.run_timeout_s);
                 }
-                write_u32_le(payload.data() + kPayloadSeqOffset, seq);
-                for (;;)
+                ctx.state_cv.notify_all();
+                write_u32_le(payload.data() + kPayloadSenderIdOffset, 0U);
+                for (uint32_t seq = 0U; seq < warmup + count; ++seq)
                 {
+                    if (seq == warmup)
                     {
-                        std::lock_guard<std::mutex> lk(ctx.state_mtx);
-                        if (ctx.closing || std::chrono::steady_clock::now() >= run_deadline)
+                        meas_start_ns = mono_now_ns();
+                    }
+                    write_u32_le(payload.data() + kPayloadSeqOffset, seq);
+                    for (;;)
+                    {
                         {
-                            return;
+                            std::lock_guard<std::mutex> lk(ctx.state_mtx);
+                            if (ctx.closing || std::chrono::steady_clock::now() >= run_deadline)
+                            {
+                                return;
+                            }
                         }
-                    }
-                    write_u64_le(payload.data(), mono_now_ns());
-                    const int send_ret = potr_service_send(send_handle, POTR_PEER_ALL, payload.data(), bytes, send_flags);
-                    if (send_ret == POTR_OK)
-                    {
-                        break;
-                    }
-                    if (send_ret == POTR_ERR_FULL || send_ret == POTR_ERR_DISCONNECTED || send_ret == POTR_ERR_TIMEOUT)
-                    {
-                        ++full_count;
-                        std::this_thread::sleep_for(kRetrySleepDuration);
-                        continue;
-                    }
-                    {
-                        std::lock_guard<std::mutex> lk(ctx.state_mtx);
-                        if (!ctx.closing)
+                        write_u64_le(payload.data(), mono_now_ns());
+                        const int send_ret =
+                            potr_service_send(send_handle, POTR_PEER_ALL, payload.data(), bytes, send_flags);
+                        if (send_ret == POTR_OK)
                         {
-                            std::fprintf(stderr, "[P7] stage=send seq=%u err=%d (%s)\n", seq, send_ret,
-                                         potr_err_name(send_ret));
-                            send_failed = true;
-                            ctx.state_cv.notify_all();
+                            break;
                         }
+                        if (send_ret == POTR_ERR_FULL || send_ret == POTR_ERR_DISCONNECTED ||
+                            send_ret == POTR_ERR_TIMEOUT)
+                        {
+                            ++full_count;
+                            std::this_thread::sleep_for(kRetrySleepDuration);
+                            continue;
+                        }
+                        {
+                            std::lock_guard<std::mutex> lk(ctx.state_mtx);
+                            if (!ctx.closing)
+                            {
+                                std::fprintf(stderr, "[P7] stage=send seq=%u err=%d (%s)\n", seq, send_ret,
+                                             potr_err_name(send_ret));
+                                send_failed = true;
+                                ctx.state_cv.notify_all();
+                            }
+                        }
+                        return;
                     }
-                    return;
                 }
-            }
-            {
-                std::lock_guard<std::mutex> lk(ctx.state_mtx);
-                sender_done = true;
-            }
-            ctx.state_cv.notify_all();
-        });
+                {
+                    std::lock_guard<std::mutex> lk(ctx.state_mtx);
+                    sender_done = true;
+                }
+                ctx.state_cv.notify_all();
+            });
 
         bool all_healthy_done = false;
         uint64_t meas_end_ns = 0ULL;
         {
             std::unique_lock<std::mutex> lk(ctx.state_mtx);
             ctx.state_cv.wait(lk, [&]() { return ctx.first_send_ns != 0ULL; });
-            const bool completed = ctx.state_cv.wait_until(lk, run_deadline, [&]() {
-                all_healthy_done = std::all_of(ctx.clients.begin() + opt.stalled_clients, ctx.clients.end(),
-                                             [&](const P7ClientState &client) {
-                                                 return client.meas_received >= count && client.meas_last_received;
-                                             });
-                return send_failed || (sender_done && all_healthy_done);
-            });
+            const bool completed = ctx.state_cv.wait_until(
+                lk, run_deadline,
+                [&]()
+                {
+                    all_healthy_done = std::all_of(
+                        ctx.clients.begin() + opt.stalled_clients, ctx.clients.end(), [&](const P7ClientState &client)
+                        { return client.meas_received >= count && client.meas_last_received; });
+                    return send_failed || (sender_done && all_healthy_done);
+                });
             all_healthy_done = completed && all_healthy_done;
             for (size_t idx = opt.stalled_clients; idx < ctx.clients.size(); ++idx)
             {
@@ -3973,8 +4083,8 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
             else
             {
                 healthy_received_min = std::min(healthy_received_min, client.meas_received);
-                healthy_disconnect_count += static_cast<uint64_t>(client.server_disconnect_count)
-                                            + client.client_disconnect_count;
+                healthy_disconnect_count +=
+                    static_cast<uint64_t>(client.server_disconnect_count) + client.client_disconnect_count;
             }
         }
         double throughput = 0.0;
@@ -4013,7 +4123,8 @@ int main(int argc, char **argv)
     for (int i = 1; i < argc; ++i)
     {
         const std::string arg = argv[i];
-        auto need_val = [&](const char *name) -> const char * {
+        auto need_val = [&](const char *name) -> const char *
+        {
             if (i + 1 >= argc)
             {
                 std::fprintf(stderr, "Missing value for %s\n", name);
@@ -4031,7 +4142,9 @@ int main(int argc, char **argv)
         {
             const char *v = need_val("--cond");
             if (v == nullptr)
+            {
                 return EXIT_FAILURE;
+            }
             opt.cond = to_lower_str(v);
         }
         else if (arg == "--label")
@@ -4053,73 +4166,95 @@ int main(int argc, char **argv)
             const char *v = need_val("--bytes");
             uint32_t u = 0U;
             if (v == nullptr || !parse_u32(v, &u))
+            {
                 return EXIT_FAILURE;
+            }
             opt.bytes = u;
         }
         else if (arg == "--flags")
         {
             const char *v = need_val("--flags");
             if (v == nullptr)
+            {
                 return EXIT_FAILURE;
+            }
             opt.flags = to_lower_str(v);
         }
         else if (arg == "--threads")
         {
             const char *v = need_val("--threads");
             if (v == nullptr || !parse_u32(v, &opt.threads) || opt.threads == 0U)
+            {
                 return EXIT_FAILURE;
+            }
         }
         else if (arg == "--count")
         {
             const char *v = need_val("--count");
             if (v == nullptr || !parse_u32(v, &opt.count) || opt.count == 0U)
+            {
                 return EXIT_FAILURE;
+            }
         }
         else if (arg == "--runs")
         {
             const char *v = need_val("--runs");
             if (v == nullptr || !parse_u32(v, &opt.runs) || opt.runs == 0U)
+            {
                 return EXIT_FAILURE;
+            }
         }
         else if (arg == "--warmup")
         {
             const char *v = need_val("--warmup");
             if (v == nullptr || !parse_u32(v, &opt.warmup))
+            {
                 return EXIT_FAILURE;
+            }
         }
         else if (arg == "--inflight")
         {
             const char *v = need_val("--inflight");
             if (v == nullptr || !parse_u32(v, &opt.inflight))
+            {
                 return EXIT_FAILURE;
+            }
         }
         else if (arg == "--port")
         {
             const char *v = need_val("--port");
             uint32_t u = 0U;
             if (v == nullptr || !parse_u32(v, &u) || u == 0U || u > kBasePortMax)
+            {
                 return EXIT_FAILURE;
+            }
             opt.base_port = static_cast<uint16_t>(u);
         }
         else if (arg == "--reply-mode")
         {
             const char *v = need_val("--reply-mode");
             if (v == nullptr)
+            {
                 return EXIT_FAILURE;
+            }
             opt.reply_mode = to_lower_str(v);
         }
         else if (arg == "--proto")
         {
             const char *v = need_val("--proto");
             if (v == nullptr)
+            {
                 return EXIT_FAILURE;
+            }
             opt.proto = to_lower_str(v);
         }
         else if (arg == "--tcp-type")
         {
             const char *v = need_val("--tcp-type");
             if (v == nullptr)
+            {
                 return EXIT_FAILURE;
+            }
             opt.tcp_type = to_lower_str(v);
             if (opt.tcp_type != "bidir" && opt.tcp_type != "oneway")
             {
@@ -4131,7 +4266,9 @@ int main(int argc, char **argv)
         {
             const char *v = need_val("--receive-buffer-limit");
             if (v == nullptr)
+            {
                 return EXIT_FAILURE;
+            }
             const std::string value = to_lower_str(v);
             if (value != "on" && value != "off")
             {
@@ -4144,7 +4281,9 @@ int main(int argc, char **argv)
         {
             const char *v = need_val("--cb-sleep-ms");
             if (v == nullptr || !parse_u32(v, &opt.cb_sleep_ms))
+            {
                 return EXIT_FAILURE;
+            }
             opt.cb_sleep_specified = true;
         }
         else if (arg == "--clients")
@@ -4176,8 +4315,7 @@ int main(int argc, char **argv)
         else if (arg == "--receivers")
         {
             const char *v = need_val("--receivers");
-            if (v == nullptr || !parse_u32(v, &opt.receivers) || opt.receivers == 0U ||
-                opt.receivers > kP6MaxReceivers)
+            if (v == nullptr || !parse_u32(v, &opt.receivers) || opt.receivers == 0U || opt.receivers > kP6MaxReceivers)
             {
                 std::fprintf(stderr, "Invalid --receivers (expected 1..%u)\n", kP6MaxReceivers);
                 print_usage(argv[0]);
@@ -4240,7 +4378,9 @@ int main(int argc, char **argv)
         {
             const char *v = need_val("--out");
             if (v == nullptr)
+            {
                 return EXIT_FAILURE;
+            }
             opt.out_path = v;
         }
         else if (arg == "--no-header")
@@ -4251,7 +4391,9 @@ int main(int argc, char **argv)
         {
             const char *v = need_val("--trace-level");
             if (v == nullptr)
+            {
                 return EXIT_FAILURE;
+            }
             opt.trace_level = to_lower_str(v);
         }
         else
@@ -4293,15 +4435,25 @@ int main(int argc, char **argv)
 
     cplat_trace_level tlevel = CPLAT_TRACE_LEVEL_WARNING;
     if (opt.trace_level == "none")
+    {
         tlevel = CPLAT_TRACE_LEVEL_NONE;
+    }
     else if (opt.trace_level == "error")
+    {
         tlevel = CPLAT_TRACE_LEVEL_ERROR;
+    }
     else if (opt.trace_level == "warning")
+    {
         tlevel = CPLAT_TRACE_LEVEL_WARNING;
+    }
     else if (opt.trace_level == "info")
+    {
         tlevel = CPLAT_TRACE_LEVEL_INFO;
+    }
     else if (opt.trace_level == "debug")
+    {
         tlevel = CPLAT_TRACE_LEVEL_DEBUG;
+    }
     else
     {
         std::fprintf(stderr, "Invalid --trace-level: %s\n", opt.trace_level.c_str());

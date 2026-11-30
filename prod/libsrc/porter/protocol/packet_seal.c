@@ -57,8 +57,8 @@ void potr_internal_tx_session_init(potr_internal_tx_session *session)
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_internal_packet_seal(potr_internal_tx_session *session, const potr_packet *packet,
-                              const uint8_t *key, uint8_t *wire, size_t *wire_len)
+int potr_internal_packet_seal(potr_internal_tx_session *session, const potr_packet *packet, const uint8_t *key,
+                              uint8_t *wire, size_t *wire_len)
 {
     potr_packet header;
     cplat_timespec now;
@@ -110,8 +110,7 @@ int potr_internal_packet_seal(potr_internal_tx_session *session, const potr_pack
         header.tx_tv_sec = (int64_t)to_network_u64((uint64_t)now.tv_sec);
         header.tx_tv_nsec = (int32_t)cplat_hton32((uint32_t)now.tv_nsec);
     }
-    if (get_monotonic_ns(&mono_ns) == CPLAT_OK && session->start_mono_valid &&
-        mono_ns >= session->start_mono_ns)
+    if (get_monotonic_ns(&mono_ns) == CPLAT_OK && session->start_mono_valid && mono_ns >= session->start_mono_ns)
     {
         header.tx_mono_ns = to_network_u64(mono_ns - session->start_mono_ns);
     }
@@ -127,8 +126,8 @@ int potr_internal_packet_seal(potr_internal_tx_session *session, const potr_pack
     {
         memcpy(nonce, &header.session_id, NONCE_SESSION_ID_SIZE);
         memcpy(nonce + NONCE_TX_COUNTER_OFF, &header.tx_counter, NONCE_TX_COUNTER_SIZE);
-        if (cplat_crypto_encrypt(wire + POTR_PACKET_HEADER_SIZE, &output_len, packet->payload, payload_len,
-                                  key, nonce, wire, POTR_PACKET_HEADER_SIZE) != CPLAT_OK)
+        if (cplat_crypto_encrypt(wire + POTR_PACKET_HEADER_SIZE, &output_len, packet->payload, payload_len, key, nonce,
+                                 wire, POTR_PACKET_HEADER_SIZE) != CPLAT_OK)
         {
             return POTR_ERR_UNKNOWN;
         }
@@ -191,8 +190,8 @@ int potr_internal_packet_seal_for_context(potr_context *ctx, potr_internal_tx_se
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_internal_packet_open(potr_packet *packet, const uint8_t *wire_header, const uint8_t *key,
-                              uint8_t *plaintext, size_t capacity)
+int potr_internal_packet_open(potr_packet *packet, const uint8_t *wire_header, const uint8_t *key, uint8_t *plaintext,
+                              size_t capacity)
 {
     uint8_t nonce[POTR_CRYPTO_NONCE_SIZE];
     size_t plaintext_len = capacity;
@@ -211,7 +210,8 @@ int potr_internal_packet_open(potr_packet *packet, const uint8_t *wire_header, c
         return POTR_OK;
     }
     if (packet->payload_len < POTR_CRYPTO_TAG_SIZE ||
-        (!(packet->flags & (POTR_FLAG_DATA | POTR_FLAG_PING | POTR_FLAG_REPORT | POTR_FLAG_KEY | POTR_FLAG_FLOW_CONTROL)) &&
+        (!(packet->flags &
+           (POTR_FLAG_DATA | POTR_FLAG_PING | POTR_FLAG_REPORT | POTR_FLAG_KEY | POTR_FLAG_FLOW_CONTROL)) &&
          packet->payload_len != POTR_CRYPTO_TAG_SIZE) ||
         key == NULL)
     {
@@ -223,8 +223,8 @@ int potr_internal_packet_open(potr_packet *packet, const uint8_t *wire_header, c
     }
     memcpy(nonce, wire_header + POTR_PKT_OFF_SESSION_ID, NONCE_SESSION_ID_SIZE);
     memcpy(nonce + NONCE_TX_COUNTER_OFF, wire_header + POTR_PKT_OFF_TX_COUNTER, NONCE_TX_COUNTER_SIZE);
-    ret = cplat_crypto_decrypt(plaintext, &plaintext_len, packet->payload, packet->payload_len,
-                                key, nonce, wire_header, POTR_PACKET_HEADER_SIZE);
+    ret = cplat_crypto_decrypt(plaintext, &plaintext_len, packet->payload, packet->payload_len, key, nonce, wire_header,
+                               POTR_PACKET_HEADER_SIZE);
     if (ret != CPLAT_OK)
     {
         if (ret == CPLAT_ERR_AUTHENTICATION_FAILED)
@@ -285,7 +285,8 @@ int potr_internal_replay_window_accept(potr_internal_replay_window *window, cons
         return POTR_ERR_INVALID_ARGUMENT;
     }
     same_session = window->known && window->session_id == packet->session_id &&
-        window->session_tv_sec == packet->session_tv_sec && window->session_tv_nsec == packet->session_tv_nsec;
+                   window->session_tv_sec == packet->session_tv_sec &&
+                   window->session_tv_nsec == packet->session_tv_nsec;
     if (!same_session)
     {
         if (window->known &&

@@ -55,8 +55,8 @@ static void prescan_service_context(const cJSON *svc_obj, int *has_valid_type, p
                                     int *has_valid_auth, potr_auth *resolved_auth, int *has_ca_file_key);
 static int check_auth_applicability(const potr_internal_config_field_spec *spec, int has_valid_auth, potr_auth auth,
                                     int has_ca_file_key);
-static void emit_auth_file(potr_config_file_fn on_auth_file, void *user_data, int64_t service_id,
-                           const char *key_path, const char *path);
+static void emit_auth_file(potr_config_file_fn on_auth_file, void *user_data, int64_t service_id, const char *key_path,
+                           const char *path);
 static int decode_string_array_field(const cJSON *item, int64_t service_id, const char *service_path,
                                      const char *key_name, const char *expected, const char ***arr_out,
                                      size_t *count_out, int is_pinned_certs, potr_config_file_fn on_auth_file,
@@ -812,8 +812,9 @@ static int inspect_root_structure(const cJSON *root, potr_internal_config_report
             if (is_duplicate_sibling(services_obj, svc_child) != 0)
             {
                 *root_has_error = 1;
-                if (report_with_key(reporter, POTR_CONFIG_ISSUE_DUPLICATE_KEY, valid_id, (valid_id != 0) ? parsed_id : 0,
-                                    "/services", id_key, "duplicate key", NULL) != POTR_OK)
+                if (report_with_key(reporter, POTR_CONFIG_ISSUE_DUPLICATE_KEY, valid_id,
+                                    (valid_id != 0) ? parsed_id : 0, "/services", id_key, "duplicate key",
+                                    NULL) != POTR_OK)
                 {
                     cplat_free(ids);
                     return POTR_ERR_OUT_OF_MEMORY;
@@ -1035,8 +1036,8 @@ static int check_auth_applicability(const potr_internal_config_field_spec *spec,
     return 1;
 }
 
-static void emit_auth_file(potr_config_file_fn on_auth_file, void *user_data, int64_t service_id,
-                           const char *key_path, const char *path)
+static void emit_auth_file(potr_config_file_fn on_auth_file, void *user_data, int64_t service_id, const char *key_path,
+                           const char *path)
 {
     potr_config_file_ref ref;
 
@@ -1264,9 +1265,19 @@ static int decode_service_object(const cJSON *svc_obj, const potr_global_config 
             }
             else /* POTR_CONFIG_PATH_GROUP */
             {
-                static const potr_internal_config_field_spec pg_spec = {
-                    0U, 0U, "path_group", POTR_CONFIG_VAL_U8, 1U, POTR_MAX_PATH_GROUP, 1U, 0, 1, 0U,
-                    POTR_CONFIG_AUTH_ANY, 0U, "1..4"};
+                static const potr_internal_config_field_spec pg_spec = {0U,
+                                                                        0U,
+                                                                        "path_group",
+                                                                        POTR_CONFIG_VAL_U8,
+                                                                        1U,
+                                                                        POTR_MAX_PATH_GROUP,
+                                                                        1U,
+                                                                        0,
+                                                                        1,
+                                                                        0U,
+                                                                        POTR_CONFIG_AUTH_ANY,
+                                                                        0U,
+                                                                        "1..4"};
                 uint32_t pg_val = 0U;
                 potr_config_issue_kind err_kind = POTR_CONFIG_ISSUE_INVALID_VALUE;
                 const char *err_msg = NULL;
@@ -1620,8 +1631,8 @@ static int decode_service_object(const cJSON *svc_obj, const potr_global_config 
         *has_err_out = 1;
         mark_service_err(&errors, POTR_CONFIG_SFIELD_TYPE);
         if (report_with_key(reporter, POTR_CONFIG_ISSUE_MISSING, 1, service_id, service_path, "type",
-                            "required key is missing", potr_internal_config_schema_find_service("type")->expected) !=
-            POTR_OK)
+                            "required key is missing",
+                            potr_internal_config_schema_find_service("type")->expected) != POTR_OK)
         {
             return POTR_ERR_OUT_OF_MEMORY;
         }

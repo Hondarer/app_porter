@@ -44,9 +44,8 @@
 
 /* Doxygen コメントは、宣言に記載 */
 
-int thread_connect_read_first_packet(const cplat_socket fd, cplat_socket_watch *watch,
-                                     cplat_socket_wait_cancel *cancel, uint8_t *buf, const size_t max_buf,
-                                     size_t *len_out, const int timeout_ms)
+int thread_connect_read_first_packet(const cplat_socket fd, cplat_socket_watch *watch, cplat_socket_wait_cancel *cancel,
+                                     uint8_t *buf, const size_t max_buf, size_t *len_out, const int timeout_ms)
 {
     potr_internal_tcp_frame_reader reader;
     uint64_t deadline_ms = 0U;

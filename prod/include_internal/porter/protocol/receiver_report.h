@@ -19,35 +19,42 @@
 typedef struct potr_internal_receiver
 {
     potr_internal_certificate_state certificate; /**< 認証前から受信者ごとに保持する相互認証。 */
-    potr_internal_replay_window replay_window; /**< NACK と REPORT に共通の受信記録。 */
-    struct potr_internal_receiver *next; /**< 次の管理エントリ。 */
-    uint64_t last_report_ms; /**< 最後に受理した REPORT の到着時刻 [ms]。 */
-    uint64_t retired_ms; /**< 離脱時刻 [ms]。NACK だけのエントリは登録時刻。再利用順の基準。 */
-    uint64_t flow_request_expire_ms; /**< 受理した抑制の要求の期限 [ms]。0 = 要求なし。 */
-    uint64_t flow_send_limit; /**< 受理した送出上限の状態と通番の組 (POTR_FLOW_SEND_LIMIT_*)。multicast と broadcast では 0 = 上限なし。 */
-    uint64_t flow_first_limit_ms; /**< 未通知または相手なしから最初に送出上限を受理した時刻 [ms]。後続通知では更新しない。 */
+    potr_internal_replay_window replay_window;   /**< NACK と REPORT に共通の受信記録。 */
+    struct potr_internal_receiver *next;         /**< 次の管理エントリ。 */
+    uint64_t last_report_ms;                     /**< 最後に受理した REPORT の到着時刻 [ms]。 */
+    uint64_t retired_ms;                         /**< 離脱時刻 [ms]。NACK だけのエントリは登録時刻。再利用順の基準。 */
+    uint64_t flow_request_expire_ms;             /**< 受理した抑制の要求の期限 [ms]。0 = 要求なし。 */
+    uint64_t
+        flow_send_limit; /**< 受理した送出上限の状態と通番の組 (POTR_FLOW_SEND_LIMIT_*)。multicast と broadcast では 0 = 上限なし。 */
+    uint64_t
+        flow_first_limit_ms; /**< 未通知または相手なしから最初に送出上限を受理した時刻 [ms]。後続通知では更新しない。 */
     uint64_t flow_limit_received_ms; /**< 最後にフロー制御パケットを受理した時刻 [ms]。 */
-    uint64_t flow_last_packet_ms; /**< 最後に何らかのパケット (REPORT、NACK、フロー制御) を受理した時刻 [ms]。 */
-    uint64_t flow_limit_stalled_ms; /**< 送出が送出上限に達して止まった時刻 [ms]。0 = 止まっていない。 */
-    uint64_t flow_stall_accum_units; /**< multicast と broadcast で、この受信者が止める状態で送信者が送出を止めていた時間の積算 [1/9 ms] (POTR_FLOW_ACCUM_DECAY_DIVISOR 倍)。 */
-    uint64_t flow_unexclude_since_ms; /**< 除外を解く条件を満たし始めた時刻 [ms]。flow_unexclude_pending が 1 の間だけ有効。 */
-    uint64_t flow_unmonitored_ms; /**< 監視対象でなくなった時刻 [ms]。flow_ever_monitored が 1 で非監視対象の間だけ有効。 */
-    int64_t session_tv_sec; /**< 受信者のセッション開始秒。 */
+    uint64_t flow_last_packet_ms;    /**< 最後に何らかのパケット (REPORT、NACK、フロー制御) を受理した時刻 [ms]。 */
+    uint64_t flow_limit_stalled_ms;  /**< 送出が送出上限に達して止まった時刻 [ms]。0 = 止まっていない。 */
+    uint64_t
+        flow_stall_accum_units; /**< multicast と broadcast で、この受信者が止める状態で送信者が送出を止めていた時間の積算 [1/9 ms] (POTR_FLOW_ACCUM_DECAY_DIVISOR 倍)。 */
+    uint64_t
+        flow_unexclude_since_ms; /**< 除外を解く条件を満たし始めた時刻 [ms]。flow_unexclude_pending が 1 の間だけ有効。 */
+    uint64_t
+        flow_unmonitored_ms; /**< 監視対象でなくなった時刻 [ms]。flow_ever_monitored が 1 で非監視対象の間だけ有効。 */
+    int64_t session_tv_sec;  /**< 受信者のセッション開始秒。 */
     int32_t session_tv_nsec; /**< 受信者のセッション開始ナノ秒部。 */
-    uint32_t session_id; /**< 受信者のセッション識別子。 */
-    uint32_t flow_report_send_limit; /**< 受信報告に載った送出上限の絶対値。flow_report_limit_known が 1 の間だけ有効。 */
+    uint32_t session_id;     /**< 受信者のセッション識別子。 */
+    uint32_t
+        flow_report_send_limit; /**< 受信報告に載った送出上限の絶対値。flow_report_limit_known が 1 の間だけ有効。 */
     uint32_t flow_report_max_allowance; /**< 受信報告に載った許可数の上限。0 = 送出上限なし (または未受信)。 */
-    int flow_report_limit_known; /**< 受信報告に載った送出上限の記録があるか (1: ある)。 */
-    uint8_t path_state[POTR_MAX_PATH]; /**< 受信者が報告した経路受信状態。 */
-    int active; /**< 期限内に REPORT を受信したエントリ。 */
-    int flow_monitored; /**< multicast と broadcast で、監視対象に選んでいるか (1: 監視対象)。 */
+    int flow_report_limit_known;        /**< 受信報告に載った送出上限の記録があるか (1: ある)。 */
+    uint8_t path_state[POTR_MAX_PATH];  /**< 受信者が報告した経路受信状態。 */
+    int active;                         /**< 期限内に REPORT を受信したエントリ。 */
+    int flow_monitored;                 /**< multicast と broadcast で、監視対象に選んでいるか (1: 監視対象)。 */
     int flow_ever_monitored; /**< multicast と broadcast で、一度でも監視対象になったことがあるか (1: ある、0: ない)。 */
-    int32_t flow_margin; /**< 余裕 (受信報告に載った送出上限 − 受理した時点の次に割り当てる通番)。flow_margin_known が 1 の間だけ有効。 */
+    int32_t
+        flow_margin; /**< 余裕 (受信報告に載った送出上限 − 受理した時点の次に割り当てる通番)。flow_margin_known が 1 の間だけ有効。 */
     int flow_margin_known; /**< 余裕の記録があるか (1: ある)。記録がない受信者は監視対象の候補にしない。 */
-    int flow_excluded; /**< multicast と broadcast で、止める判定と監視対象から除外しているか (1: 除外中)。 */
+    int flow_excluded;     /**< multicast と broadcast で、止める判定と監視対象から除外しているか (1: 除外中)。 */
     int flow_last_stopping; /**< 前回の判定時点で止める状態だったか。除外中も活動中なら記録します。callback_mutex で保護。 */
     int flow_unexclude_pending; /**< 除外を解く条件を満たし始めた時刻を記録中か (1: 記録中)。 */
-    int _pad; /**< パディング (構造体サイズを 8 [byte] の倍数に揃える)。 */
+    int _pad;                   /**< パディング (構造体サイズを 8 [byte] の倍数に揃える)。 */
 } potr_internal_receiver;
 
 /** 除外を解く条件 (受信報告の送出上限が次の通番より先にある状態) を維持する時間の倍率 (猶予時間の 10 倍)。 */
@@ -141,7 +148,7 @@ extern "C"
 {
 #endif /* __cplusplus */
 
-/**
+    /**
  *  @brief          認証後の REPORT、NACK またはフロー制御パケットを返送元ごとの記録で検査します。
  *
  *  フロー制御パケットを受理した場合は、返送元の抑制の要求の期限を更新します。
@@ -168,8 +175,8 @@ extern "C"
  *  @note           send_window_mutex を取得して次に割り当てる通番を読んだ後、重ねずに callback_mutex を取得します。
  *                  所有権は移動しません。
  */
-int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, const uint8_t *wire_header);
-/**
+    int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, const uint8_t *wire_header);
+    /**
  *  @brief          期限切れを除いた全受信者に届くグループの集合を返します。
  *  @param[in,out]  ctx 送信者。NULL は許可しません。
  *  @param[in]      now_ms 単調増加時刻 [ms]。
@@ -177,8 +184,8 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
  *  @note           NULL は 0 を返します。集合を返す値関数のため結果コードの対象外です。
  *                  呼び出し側が callback_mutex を保持します。所有権は移動しません。
  */
-uint8_t potr_internal_receiver_groups_locked(potr_context *ctx, uint64_t now_ms);
-/**
+    uint8_t potr_internal_receiver_groups_locked(potr_context *ctx, uint64_t now_ms);
+    /**
  *  @brief          片方向 UDP の送信者が、受信者からの抑制の要求と送出上限によって送出を止めるべきかを判定します。
  *
  *  受信者が「止める状態」であるとは、有効な (期限内の) 要求があるか、受理した送出上限に達している
@@ -208,9 +215,9 @@ uint8_t potr_internal_receiver_groups_locked(potr_context *ctx, uint64_t now_ms)
  *  @return         抑制する場合は 1、しない場合と引数が NULL の場合は 0。失敗モードのない述語のため結果コードの対象外です。
  *  @note           callback_mutex を内部で取得します。所有権は移動しません。
  */
-int potr_internal_receiver_flow_suppressed(potr_context *ctx, uint64_t now_ms, uint32_t next_seq, size_t *tracked,
-                                           uint64_t *until_ms);
-/**
+    int potr_internal_receiver_flow_suppressed(potr_context *ctx, uint64_t now_ms, uint32_t next_seq, size_t *tracked,
+                                               uint64_t *until_ms);
+    /**
  *  @brief          multicast と broadcast の送信者が、監視対象を選び直し、その一覧を返します。
  *
  *  余裕と許可数の上限 (1 以上) の記録がある、除外していない活動中の受信者を候補とします。
@@ -233,8 +240,8 @@ int potr_internal_receiver_flow_suppressed(potr_context *ctx, uint64_t now_ms, u
  *                  台数を返す値関数のため結果コードの対象外です。
  *  @note           callback_mutex を内部で取得します。所有権は移動しません。
  */
-size_t potr_internal_receiver_monitor_list(potr_context *ctx, uint64_t now_ms, potr_internal_packet_session_hdr *list,
-                                           size_t capacity, int *changed);
+    size_t potr_internal_receiver_monitor_list(potr_context *ctx, uint64_t now_ms,
+                                               potr_internal_packet_session_hdr *list, size_t capacity, int *changed);
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */

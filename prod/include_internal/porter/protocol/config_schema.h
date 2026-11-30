@@ -126,19 +126,19 @@ extern "C"
     /** スキーマ 1 項目分の仕様です。 */
     typedef struct potr_internal_config_field_spec
     {
-        unsigned int id;                      /**< 項目識別子 (GFIELD_* または SFIELD_*)。 */
-        unsigned int pad;                     /**< 明示的アラインメントです。0 を指定します。 */
-        const char *name;                     /**< JSON キー名。 */
-        potr_internal_config_value_kind kind; /**< 型の種別。 */
-        uint32_t min_val;                     /**< 数値項目の下限。 */
-        uint32_t max_val;                     /**< 数値項目の上限。 */
-        uint32_t default_val;                 /**< 既定値 (構造体初期値)。 */
-        int allow_minus_one;                  /**< JSON の -1 (POTR_FLOW_CONTROL_DISABLED) を許すか。 */
-        int zero_is_default_in_struct;        /**< 直接構造体で 0 を既定値扱いするか (ttl、max_peers)。 */
-        uint32_t applicable_types;            /**< 使える通信種別のビット集合。 */
+        unsigned int id;                        /**< 項目識別子 (GFIELD_* または SFIELD_*)。 */
+        unsigned int pad;                       /**< 明示的アラインメントです。0 を指定します。 */
+        const char *name;                       /**< JSON キー名。 */
+        potr_internal_config_value_kind kind;   /**< 型の種別。 */
+        uint32_t min_val;                       /**< 数値項目の下限。 */
+        uint32_t max_val;                       /**< 数値項目の上限。 */
+        uint32_t default_val;                   /**< 既定値 (構造体初期値)。 */
+        int allow_minus_one;                    /**< JSON の -1 (POTR_FLOW_CONTROL_DISABLED) を許すか。 */
+        int zero_is_default_in_struct;          /**< 直接構造体で 0 を既定値扱いするか (ttl、max_peers)。 */
+        uint32_t applicable_types;              /**< 使える通信種別のビット集合。 */
         potr_internal_config_auth_req auth_req; /**< 認証方式の適用条件。 */
-        size_t offset;                        /**< 対象構造体先頭からのバイト オフセット。 */
-        const char *expected;                 /**< 誤り報告に使う期待形式・値域文字列。 */
+        size_t offset;                          /**< 対象構造体先頭からのバイト オフセット。 */
+        const char *expected;                   /**< 誤り報告に使う期待形式・値域文字列。 */
     } potr_internal_config_field_spec;
 
     /**
@@ -178,7 +178,8 @@ extern "C"
      *                  経路キーの命名でない場合 (先頭 0、空、非数字接尾辞など) は POTR_ERR_NOT_FOUND、
      *                  引数が NULL の場合は POTR_ERR_INVALID_ARGUMENT。
      */
-    extern int potr_internal_config_schema_parse_path_key(const char *name, potr_internal_config_path_key_kind *kind_out,
+    extern int potr_internal_config_schema_parse_path_key(const char *name,
+                                                          potr_internal_config_path_key_kind *kind_out,
                                                           size_t *index_out);
 
     /**

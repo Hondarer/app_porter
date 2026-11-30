@@ -80,8 +80,8 @@ static_assert(POTR_AUTH_FILE_CHUNK_SIZE > 0U && POTR_AUTH_FILE_CHUNK_SIZE <= (si
               "porter: POTR_AUTH_FILE_CHUNK_SIZE must fit in int for BIO_write");
 
 static const char *const kCertPemLabels[] = {"CERTIFICATE", "X509 CERTIFICATE"};
-static const char *const kKeyPemLabels[] = {"PRIVATE KEY",     "RSA PRIVATE KEY", "EC PRIVATE KEY",
-                                            "DSA PRIVATE KEY", "SM2 PRIVATE KEY", "ANY PRIVATE KEY",
+static const char *const kKeyPemLabels[] = {"PRIVATE KEY",          "RSA PRIVATE KEY", "EC PRIVATE KEY",
+                                            "DSA PRIVATE KEY",      "SM2 PRIVATE KEY", "ANY PRIVATE KEY",
                                             "ENCRYPTED PRIVATE KEY"};
 static const char *const kCrlPemLabels[] = {"X509 CRL"};
 
@@ -112,15 +112,13 @@ static int classify_openssl_error_queue(void);
 static int classify_openssl_alloc_error_queue(void);
 static int classify_openssl_bio_write_error_queue(void);
 static int classify_pem_loop_eof(size_t loaded, size_t expected_blocks);
-static void pem_scanner_init(potr_pem_scanner *scanner, const char *const *allowed_labels,
-                             size_t allowed_label_count);
+static void pem_scanner_init(potr_pem_scanner *scanner, const char *const *allowed_labels, size_t allowed_label_count);
 static int match_allowed_pem_label(const char *label, size_t label_len, const char *const *allowed_labels,
                                    size_t allowed_label_count);
 static void pem_scanner_finish_line(potr_pem_scanner *scanner);
 static void pem_scanner_feed_chunk(potr_pem_scanner *scanner, const unsigned char *chunk, size_t length);
-static int load_file_to_secmem_bio(const char *path, const char *const *allowed_labels,
-                                   size_t allowed_label_count, size_t min_blocks, size_t max_blocks,
-                                   BIO **bio_out, size_t *block_count_out);
+static int load_file_to_secmem_bio(const char *path, const char *const *allowed_labels, size_t allowed_label_count,
+                                   size_t min_blocks, size_t max_blocks, BIO **bio_out, size_t *block_count_out);
 static int load_pinned_certificate(const char *path, X509 **certificate_out);
 static int copy_trust_config(potr_internal_auth_credentials *credentials, const potr_internal_auth_config *config);
 static int load_cert_chain(SSL_CTX *context, const char *path);
@@ -132,13 +130,15 @@ static const char *verification_reason(const int error);
 static int verify_certificate(X509_STORE_CTX *store, void *userdata);
 static int configure_context(potr_internal_auth_credentials *credentials, const potr_internal_auth_config *config);
 static void fail_session(potr_internal_auth_session *session, const char *reason);
-static void fail_session_with_detail(potr_internal_auth_session *session, const char *reason, const unsigned long detail);
+static void fail_session_with_detail(potr_internal_auth_session *session, const char *reason,
+                                     const unsigned long detail);
 static void advance_handshake(potr_internal_auth_session *session, const int established_input);
 
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_auth_credentials_create(const potr_internal_auth_config *config,
-    const potr_internal_auth_transport transport, potr_internal_auth_credentials **credentials_out)
+                                          const potr_internal_auth_transport transport,
+                                          potr_internal_auth_credentials **credentials_out)
 {
     potr_internal_auth_credentials *credentials;
     int ret;
@@ -216,7 +216,8 @@ void potr_internal_auth_credentials_dispose(potr_internal_auth_credentials *cred
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_auth_session_create(const potr_internal_auth_credentials *credentials,
-    const potr_internal_auth_role role, const size_t max_record_size, potr_internal_auth_session **session_out)
+                                      const potr_internal_auth_role role, const size_t max_record_size,
+                                      potr_internal_auth_session **session_out)
 {
     potr_internal_auth_session *session;
     const BIO_METHOD *method;
@@ -225,8 +226,8 @@ int potr_internal_auth_session_create(const potr_internal_auth_credentials *cred
         return POTR_ERR_INVALID_ARGUMENT;
     }
     *session_out = NULL;
-    if (credentials == NULL || (role != POTR_INTERNAL_AUTH_ROLE_CLIENT && role != POTR_INTERNAL_AUTH_ROLE_SERVER)
-        || max_record_size == 0U || max_record_size > (size_t)INT_MAX)
+    if (credentials == NULL || (role != POTR_INTERNAL_AUTH_ROLE_CLIENT && role != POTR_INTERNAL_AUTH_ROLE_SERVER) ||
+        max_record_size == 0U || max_record_size > (size_t)INT_MAX)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
@@ -314,8 +315,8 @@ void potr_internal_auth_session_dispose(potr_internal_auth_session *session)
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_internal_auth_session_receive(potr_internal_auth_session *session, const uint8_t *in,
-    const size_t in_len, potr_internal_auth_state *state_out)
+int potr_internal_auth_session_receive(potr_internal_auth_session *session, const uint8_t *in, const size_t in_len,
+                                       potr_internal_auth_state *state_out)
 {
     if (session == NULL || state_out == NULL || (in == NULL && in_len != 0U) || in_len > (size_t)INT_MAX)
     {
@@ -342,8 +343,8 @@ int potr_internal_auth_session_receive(potr_internal_auth_session *session, cons
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_internal_auth_session_take_output(potr_internal_auth_session *session, uint8_t *out,
-    const size_t out_capacity, size_t *out_len_out)
+int potr_internal_auth_session_take_output(potr_internal_auth_session *session, uint8_t *out, const size_t out_capacity,
+                                           size_t *out_len_out)
 {
     size_t length;
     int ret;
@@ -400,8 +401,8 @@ int potr_internal_auth_session_take_output(potr_internal_auth_session *session, 
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_internal_auth_session_get_timeout_ms(potr_internal_auth_session *session,
-    int *has_timeout_out, uint32_t *timeout_ms_out)
+int potr_internal_auth_session_get_timeout_ms(potr_internal_auth_session *session, int *has_timeout_out,
+                                              uint32_t *timeout_ms_out)
 {
     struct timeval timeout = {0};
     int infinite;
@@ -412,8 +413,8 @@ int potr_internal_auth_session_get_timeout_ms(potr_internal_auth_session *sessio
     }
     *has_timeout_out = 0;
     *timeout_ms_out = 0;
-    if (session->credentials->transport == POTR_INTERNAL_AUTH_TRANSPORT_STREAM
-        || session->state == POTR_INTERNAL_AUTH_STATE_FAILED)
+    if (session->credentials->transport == POTR_INTERNAL_AUTH_TRANSPORT_STREAM ||
+        session->state == POTR_INTERNAL_AUTH_STATE_FAILED)
     {
         return POTR_OK;
     }
@@ -457,8 +458,8 @@ int potr_internal_auth_session_handle_timeout(potr_internal_auth_session *sessio
     }
     /* DTLSv1_handle_timeout は再送なしが 0、再送ありが正値、失敗が負値。
      * see: https://docs.openssl.org/3.5/man3/DTLSv1_handle_timeout/ */
-    if (session->credentials->transport == POTR_INTERNAL_AUTH_TRANSPORT_DATAGRAM
-        && session->state != POTR_INTERNAL_AUTH_STATE_FAILED && DTLSv1_handle_timeout(session->connection) < 0)
+    if (session->credentials->transport == POTR_INTERNAL_AUTH_TRANSPORT_DATAGRAM &&
+        session->state != POTR_INTERNAL_AUTH_STATE_FAILED && DTLSv1_handle_timeout(session->connection) < 0)
     {
         fail_session(session, "DTLS retransmission failed");
     }
@@ -468,15 +469,15 @@ int potr_internal_auth_session_handle_timeout(potr_internal_auth_session *sessio
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_internal_auth_session_export_keys(potr_internal_auth_session *session,
-    const uint8_t *context, const size_t context_len, uint8_t client_to_server_key[POTR_CRYPTO_KEY_SIZE],
-    uint8_t server_to_client_key[POTR_CRYPTO_KEY_SIZE])
+int potr_internal_auth_session_export_keys(potr_internal_auth_session *session, const uint8_t *context,
+                                           const size_t context_len, uint8_t client_to_server_key[POTR_CRYPTO_KEY_SIZE],
+                                           uint8_t server_to_client_key[POTR_CRYPTO_KEY_SIZE])
 {
     static const char label[] = "EXPORTER-porter-v2";
     uint8_t material[POTR_CRYPTO_KEY_SIZE * 2U] = {0};
     int ret;
-    if (session == NULL || (context == NULL && context_len != 0U)
-        || client_to_server_key == NULL || server_to_client_key == NULL)
+    if (session == NULL || (context == NULL && context_len != 0U) || client_to_server_key == NULL ||
+        server_to_client_key == NULL)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
@@ -487,7 +488,7 @@ int potr_internal_auth_session_export_keys(potr_internal_auth_session *session,
     /* 空の文脈にも use_context=1 を指定し、DTLS 1.2 の「文脈なし」と区別する。
      * see: https://docs.openssl.org/3.5/man3/SSL_export_keying_material/ */
     ret = SSL_export_keying_material(session->connection, material, sizeof(material), label, sizeof(label) - 1U,
-        context, context_len, 1);
+                                     context, context_len, 1);
     if (ret != 1)
     {
         cplat_secure_zero(material, sizeof(material));
@@ -531,14 +532,13 @@ static int validate_config(const potr_internal_auth_config *config)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
-    if (!valid_string(config->cert_file) || !valid_string(config->key_file)
-        || (config->ca_file == NULL && config->pinned_cert_count == 0U)
-        || (config->ca_file != NULL && (!valid_string(config->ca_file) || config->peer_name_count == 0U))
-        || (config->crl_file != NULL && !valid_string(config->crl_file))
-        || (config->pinned_cert_count != 0U && config->pinned_certs == NULL)
-        || (config->peer_name_count != 0U && config->peer_names == NULL)
-        || config->pinned_cert_count > SIZE_MAX / sizeof(X509 *)
-        || config->peer_name_count > SIZE_MAX / sizeof(char *))
+    if (!valid_string(config->cert_file) || !valid_string(config->key_file) ||
+        (config->ca_file == NULL && config->pinned_cert_count == 0U) ||
+        (config->ca_file != NULL && (!valid_string(config->ca_file) || config->peer_name_count == 0U)) ||
+        (config->crl_file != NULL && !valid_string(config->crl_file)) ||
+        (config->pinned_cert_count != 0U && config->pinned_certs == NULL) ||
+        (config->peer_name_count != 0U && config->peer_names == NULL) ||
+        config->pinned_cert_count > SIZE_MAX / sizeof(X509 *) || config->peer_name_count > SIZE_MAX / sizeof(char *))
     {
         return POTR_ERR_INVALID_CONFIG;
     }
@@ -565,21 +565,20 @@ static int is_internal_openssl_error(unsigned long error, int lib, int reason)
     {
         return 1;
     }
-    return reason == ERR_R_SYS_LIB || reason == ERR_R_BIO_LIB || reason == ERR_R_BUF_LIB
-           || reason == ERR_R_CRYPTO_LIB || reason == ERR_R_INTERNAL_ERROR
-           || reason == ERR_R_SHOULD_NOT_HAVE_BEEN_CALLED || reason == ERR_R_PASSED_NULL_PARAMETER
-           || reason == ERR_R_PASSED_INVALID_ARGUMENT || reason == ERR_R_INIT_FAIL || reason == ERR_R_DISABLED
-           || reason == ERR_R_OPERATION_FAIL || reason == ERR_R_INVALID_PROVIDER_FUNCTIONS
-           || reason == ERR_R_UNABLE_TO_GET_READ_LOCK || reason == ERR_R_UNABLE_TO_GET_WRITE_LOCK
-           || reason == ERR_R_FATAL;
+    return reason == ERR_R_SYS_LIB || reason == ERR_R_BIO_LIB || reason == ERR_R_BUF_LIB ||
+           reason == ERR_R_CRYPTO_LIB || reason == ERR_R_INTERNAL_ERROR ||
+           reason == ERR_R_SHOULD_NOT_HAVE_BEEN_CALLED || reason == ERR_R_PASSED_NULL_PARAMETER ||
+           reason == ERR_R_PASSED_INVALID_ARGUMENT || reason == ERR_R_INIT_FAIL || reason == ERR_R_DISABLED ||
+           reason == ERR_R_OPERATION_FAIL || reason == ERR_R_INVALID_PROVIDER_FUNCTIONS ||
+           reason == ERR_R_UNABLE_TO_GET_READ_LOCK || reason == ERR_R_UNABLE_TO_GET_WRITE_LOCK || reason == ERR_R_FATAL;
 }
 
 static int is_config_openssl_lib(int lib)
 {
-    return lib == ERR_LIB_PEM || lib == ERR_LIB_ASN1 || lib == ERR_LIB_OSSL_DECODER || lib == ERR_LIB_EVP
-           || lib == ERR_LIB_EC || lib == ERR_LIB_RSA || lib == ERR_LIB_DSA || lib == ERR_LIB_X509
-           || lib == ERR_LIB_X509V3 || lib == ERR_LIB_PKCS7 || lib == ERR_LIB_PKCS12 || lib == ERR_LIB_SSL
-           || lib == ERR_LIB_PROV || lib == ERR_LIB_CMP || lib == ERR_LIB_OBJ;
+    return lib == ERR_LIB_PEM || lib == ERR_LIB_ASN1 || lib == ERR_LIB_OSSL_DECODER || lib == ERR_LIB_EVP ||
+           lib == ERR_LIB_EC || lib == ERR_LIB_RSA || lib == ERR_LIB_DSA || lib == ERR_LIB_X509 ||
+           lib == ERR_LIB_X509V3 || lib == ERR_LIB_PKCS7 || lib == ERR_LIB_PKCS12 || lib == ERR_LIB_SSL ||
+           lib == ERR_LIB_PROV || lib == ERR_LIB_CMP || lib == ERR_LIB_OBJ;
 }
 
 /*
@@ -681,8 +680,8 @@ static int classify_pem_loop_eof(size_t loaded, size_t expected_blocks)
     {
         return POTR_ERR_OUT_OF_MEMORY;
     }
-    if (has_no_start_line != 0 && has_config_error == 0 && has_other_error == 0
-        && loaded > 0U && loaded == expected_blocks)
+    if (has_no_start_line != 0 && has_config_error == 0 && has_other_error == 0 && loaded > 0U &&
+        loaded == expected_blocks)
     {
         return POTR_OK;
     }
@@ -693,8 +692,7 @@ static int classify_pem_loop_eof(size_t loaded, size_t expected_blocks)
     return POTR_ERR_UNKNOWN;
 }
 
-static void pem_scanner_init(potr_pem_scanner *scanner, const char *const *allowed_labels,
-                             size_t allowed_label_count)
+static void pem_scanner_init(potr_pem_scanner *scanner, const char *const *allowed_labels, size_t allowed_label_count)
 {
     cplat_secure_zero(scanner, sizeof(*scanner));
     scanner->allowed_labels = allowed_labels;
@@ -718,9 +716,8 @@ static int match_allowed_pem_label(const char *label, size_t label_len, const ch
 static void pem_scanner_finish_line(potr_pem_scanner *scanner)
 {
     size_t len = scanner->line_len;
-    while (len > 0U
-           && (scanner->line_buf[len - 1U] == '\r' || scanner->line_buf[len - 1U] == ' '
-               || scanner->line_buf[len - 1U] == '\t'))
+    while (len > 0U && (scanner->line_buf[len - 1U] == '\r' || scanner->line_buf[len - 1U] == ' ' ||
+                        scanner->line_buf[len - 1U] == '\t'))
     {
         --len;
     }
@@ -730,14 +727,13 @@ static void pem_scanner_finish_line(potr_pem_scanner *scanner)
         {
             scanner->invalid = 1;
         }
-        else if (len >= 16U && memcmp(scanner->line_buf, "-----BEGIN ", 11U) == 0
-                 && memcmp(scanner->line_buf + len - 5U, "-----", 5U) == 0)
+        else if (len >= 16U && memcmp(scanner->line_buf, "-----BEGIN ", 11U) == 0 &&
+                 memcmp(scanner->line_buf + len - 5U, "-----", 5U) == 0)
         {
             size_t label_len = len - 16U;
-            if (scanner->in_block != 0 || label_len == 0U || label_len > POTR_AUTH_PEM_LABEL_MAX
-                || match_allowed_pem_label(scanner->line_buf + 11U, label_len, scanner->allowed_labels,
-                                           scanner->allowed_label_count)
-                       == 0)
+            if (scanner->in_block != 0 || label_len == 0U || label_len > POTR_AUTH_PEM_LABEL_MAX ||
+                match_allowed_pem_label(scanner->line_buf + 11U, label_len, scanner->allowed_labels,
+                                        scanner->allowed_label_count) == 0)
             {
                 scanner->invalid = 1;
             }
@@ -749,13 +745,12 @@ static void pem_scanner_finish_line(potr_pem_scanner *scanner)
                 scanner->has_body_char = 0;
             }
         }
-        else if (len >= 14U && memcmp(scanner->line_buf, "-----END ", 9U) == 0
-                 && memcmp(scanner->line_buf + len - 5U, "-----", 5U) == 0)
+        else if (len >= 14U && memcmp(scanner->line_buf, "-----END ", 9U) == 0 &&
+                 memcmp(scanner->line_buf + len - 5U, "-----", 5U) == 0)
         {
             size_t label_len = len - 14U;
-            if (scanner->in_block == 0 || scanner->has_body_char == 0
-                || label_len != scanner->current_label_len
-                || memcmp(scanner->line_buf + 9U, scanner->current_label, label_len) != 0)
+            if (scanner->in_block == 0 || scanner->has_body_char == 0 || label_len != scanner->current_label_len ||
+                memcmp(scanner->line_buf + 9U, scanner->current_label, label_len) != 0)
             {
                 scanner->invalid = 1;
             }
@@ -818,9 +813,8 @@ static void pem_scanner_feed_chunk(potr_pem_scanner *scanner, const unsigned cha
  * 秘密鍵を含む全チャンクは使用後および全終了経路で容量全体を消去する。
  * see: https://docs.openssl.org/3.5/man3/BIO_s_mem/
  */
-static int load_file_to_secmem_bio(const char *path, const char *const *allowed_labels,
-                                   size_t allowed_label_count, size_t min_blocks, size_t max_blocks,
-                                   BIO **bio_out, size_t *block_count_out)
+static int load_file_to_secmem_bio(const char *path, const char *const *allowed_labels, size_t allowed_label_count,
+                                   size_t min_blocks, size_t max_blocks, BIO **bio_out, size_t *block_count_out)
 {
     FILE *fp = NULL;
     BIO *bio = NULL;
@@ -903,8 +897,8 @@ static int load_file_to_secmem_bio(const char *path, const char *const *allowed_
         {
             pem_scanner_finish_line(&scanner);
         }
-        if (scanner.total_bytes == 0U || scanner.invalid != 0 || scanner.in_block != 0
-            || scanner.block_count < min_blocks || scanner.block_count > max_blocks)
+        if (scanner.total_bytes == 0U || scanner.invalid != 0 || scanner.in_block != 0 ||
+            scanner.block_count < min_blocks || scanner.block_count > max_blocks)
         {
             ret = POTR_ERR_INVALID_CONFIG;
         }
@@ -977,7 +971,8 @@ static int copy_trust_config(potr_internal_auth_credentials *credentials, const 
 {
     if (config->pinned_cert_count != 0U)
     {
-        credentials->pinned_certs = (X509 **)cplat_calloc(config->pinned_cert_count, sizeof(*credentials->pinned_certs));
+        credentials->pinned_certs =
+            (X509 **)cplat_calloc(config->pinned_cert_count, sizeof(*credentials->pinned_certs));
         if (credentials->pinned_certs == NULL)
         {
             return POTR_ERR_OUT_OF_MEMORY;
@@ -1239,8 +1234,8 @@ static int matches_peer_name(const potr_internal_auth_credentials *credentials, 
             for (size_t j = 0; j < credentials->peer_name_count; ++j)
             {
                 size_t expected_length = strlen(credentials->peer_names[j]);
-                if (length > 0 && (size_t)length == expected_length
-                    && memcmp(data, credentials->peer_names[j], expected_length) == 0)
+                if (length > 0 && (size_t)length == expected_length &&
+                    memcmp(data, credentials->peer_names[j], expected_length) == 0)
                 {
                     matched = 1;
                     break;
@@ -1352,12 +1347,11 @@ static int configure_context(potr_internal_auth_credentials *credentials, const 
      * see: https://docs.openssl.org/3.5/man3/SSL_CTX_set1_curves/ */
     (void)SSL_CTX_set_options(context, SSL_OP_NO_TICKET | SSL_OP_NO_RENEGOTIATION);
     (void)SSL_CTX_set_session_cache_mode(context, SSL_SESS_CACHE_OFF);
-    if (SSL_CTX_set_min_proto_version(context, version) != 1
-        || SSL_CTX_set_max_proto_version(context, version) != 1
-        || SSL_CTX_set_cipher_list(context, "ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384") != 1
-        || SSL_CTX_set_ciphersuites(context, "TLS_AES_256_GCM_SHA384") != 1
-        || SSL_CTX_set1_groups_list(context, "P-256:P-384:P-521:X25519:X448") != 1
-        || SSL_CTX_set_num_tickets(context, 0) != 1)
+    if (SSL_CTX_set_min_proto_version(context, version) != 1 || SSL_CTX_set_max_proto_version(context, version) != 1 ||
+        SSL_CTX_set_cipher_list(context, "ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384") != 1 ||
+        SSL_CTX_set_ciphersuites(context, "TLS_AES_256_GCM_SHA384") != 1 ||
+        SSL_CTX_set1_groups_list(context, "P-256:P-384:P-521:X25519:X448") != 1 ||
+        SSL_CTX_set_num_tickets(context, 0) != 1)
     {
         return POTR_ERR_UNKNOWN;
     }
@@ -1417,7 +1411,8 @@ static void fail_session(potr_internal_auth_session *session, const char *reason
  * 理由の文字列は鍵や証明書の内容を含みません。付けられない場合は汎用の理由だけを記録します。
  * see: https://docs.openssl.org/3.5/man3/ERR_error_string/
  */
-static void fail_session_with_detail(potr_internal_auth_session *session, const char *reason, const unsigned long detail)
+static void fail_session_with_detail(potr_internal_auth_session *session, const char *reason,
+                                     const unsigned long detail)
 {
     const char *detail_reason;
     int ret = CPLAT_ERR_UNKNOWN;
@@ -1428,12 +1423,12 @@ static void fail_session_with_detail(potr_internal_auth_session *session, const 
         if (detail_reason != NULL)
         {
             ret = cplat_snprintf(session->failure_text, sizeof(session->failure_text), "%s (OpenSSL: %s)", reason,
-                detail_reason);
+                                 detail_reason);
         }
         else
         {
             ret = cplat_snprintf(session->failure_text, sizeof(session->failure_text), "%s (OpenSSL error 0x%08lx)",
-                reason, detail);
+                                 reason, detail);
         }
     }
     if (ret == CPLAT_OK)

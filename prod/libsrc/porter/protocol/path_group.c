@@ -13,13 +13,13 @@ static uint8_t group_paths(const potr_internal_path_group_input *input, uint8_t 
 /* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_path_group_evaluate(const potr_internal_path_group_input *input,
-    const potr_internal_path_group_state *before, potr_internal_path_group_state *after,
-    potr_internal_path_group_result *result)
+                                       const potr_internal_path_group_state *before,
+                                       potr_internal_path_group_state *after, potr_internal_path_group_result *result)
 {
     potr_internal_path_group_state previous;
 
-    if (input == NULL || before == NULL || after == NULL || result == NULL ||
-        before->selected > POTR_MAX_PATH_GROUP || before->candidate > POTR_MAX_PATH_GROUP)
+    if (input == NULL || before == NULL || after == NULL || result == NULL || before->selected > POTR_MAX_PATH_GROUP ||
+        before->candidate > POTR_MAX_PATH_GROUP)
     {
         return;
     }

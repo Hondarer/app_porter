@@ -33,21 +33,21 @@ static_assert(POTR_REPLAY_WINDOW_BITS % POTR_REPLAY_WINDOW_WORD_BITS == 0U,
 typedef struct potr_internal_tx_session
 {
     cplat_atomic_u64 next_counter; /**< 次の送出通番。UINT64_MAX は送出禁止を表します。 */
-    uint64_t start_mono_ns; /**< セッション開始時の単調増加時計 [ns]。 */
-    int start_mono_valid; /**< 時計の起点を取得できたか。 */
-    cplat_atomic_i32 exhausted; /**< 枯渇検出後の N:1 ピア切断要求。 */
+    uint64_t start_mono_ns;        /**< セッション開始時の単調増加時計 [ns]。 */
+    int start_mono_valid;          /**< 時計の起点を取得できたか。 */
+    cplat_atomic_i32 exhausted;    /**< 枯渇検出後の N:1 ピア切断要求。 */
 } potr_internal_tx_session;
 
 /** 送信元セッションに属する直近 POTR_REPLAY_WINDOW_BITS 通番の認証済み受信記録です。 */
 typedef struct potr_internal_replay_window
 {
     uint64_t bitmap[POTR_REPLAY_WINDOW_WORDS]; /**< 最大通番からの距離をビット位置とする受信記録。 */
-    uint64_t highest; /**< 受信済み最大通番。 */
-    int64_t session_tv_sec; /**< 送信元セッション開始時刻の秒部。 */
-    int32_t session_tv_nsec; /**< 送信元セッション開始時刻のナノ秒部。 */
-    uint32_t session_id; /**< 送信元セッション識別子。 */
-    int known; /**< 受信記録が有効か。 */
-    int padding; /**< 8 [byte] 境界のパディング。 */
+    uint64_t highest;                          /**< 受信済み最大通番。 */
+    int64_t session_tv_sec;                    /**< 送信元セッション開始時刻の秒部。 */
+    int32_t session_tv_nsec;                   /**< 送信元セッション開始時刻のナノ秒部。 */
+    uint32_t session_id;                       /**< 送信元セッション識別子。 */
+    int known;                                 /**< 受信記録が有効か。 */
+    int padding;                               /**< 8 [byte] 境界のパディング。 */
 } potr_internal_replay_window;
 
 #ifdef __cplusplus
@@ -55,15 +55,15 @@ extern "C"
 {
 #endif
 
-/**
+    /**
  *  @brief          自セッションの送出状態を初期化します。
  *  @param[out]     session 初期化先。NULL の場合は無処理で戻ります。
  *  @note           自セッション生成時に、送出スレッドの起動前に呼び出します。
  *                  時計の取得失敗は起点無効として記録します。所有権は移動しません。
  */
-void potr_internal_tx_session_init(potr_internal_tx_session *session);
+    void potr_internal_tx_session_init(potr_internal_tx_session *session);
 
-/**
+    /**
  *  @brief          NBO パケットを送出ごとに採番してワイヤーへ封緘します。
  *  @param[in,out]  session 自セッションの送出状態。NULL は許可しません。
  *  @param[in]      packet NBO のヘッダーと平文ペイロード。NULL は許可しません。
@@ -76,10 +76,10 @@ void potr_internal_tx_session_init(potr_internal_tx_session *session);
  *  通番はアトミックに採番します。起点は初期化後に変更しません。
  *  パケットと出力バッファーの並行更新は呼び出し側で排他します。所有権は移動しません。
  */
-int potr_internal_packet_seal(potr_internal_tx_session *session, const potr_packet *packet,
-                              const uint8_t *key, uint8_t *wire, size_t *wire_len);
+    int potr_internal_packet_seal(potr_internal_tx_session *session, const potr_packet *packet, const uint8_t *key,
+                                  uint8_t *wire, size_t *wire_len);
 
-/**
+    /**
  *  @brief          封緘し、通番枯渇時にはセッション停止を要求します。
  *  @param[in,out]  ctx サービス。NULL は許可しません。
  *  @param[in,out]  session 自セッション。NULL は許可しません。
@@ -94,10 +94,10 @@ int potr_internal_packet_seal(potr_internal_tx_session *session, const potr_pack
  *                  1:1 は通知継続不能として送信を停止します。N:1 の自セッションは exhausted を設定し、
  *                  呼び出し側が peers_mutex の下で処理完了後に論理切断して解放します。
  */
-int potr_internal_packet_seal_for_context(potr_context *ctx, potr_internal_tx_session *session,
-                                          const potr_packet *packet, uint8_t *wire, size_t *wire_len);
+    int potr_internal_packet_seal_for_context(potr_context *ctx, potr_internal_tx_session *session,
+                                              const potr_packet *packet, uint8_t *wire, size_t *wire_len);
 
-/**
+    /**
  *  @brief          解析済みパケットをヘッダー全体の認証後に開封します。
  *  @param[in,out]  packet ホスト バイト オーダーのパケット。NULL は許可しません。
  *  @param[in]      wire_header 受信ヘッダー 72 [byte]。NULL は許可しません。
@@ -112,10 +112,10 @@ int potr_internal_packet_seal_for_context(potr_context *ctx, potr_internal_tx_se
  *  @par            スレッド セーフ
  *  パケットと復号先の並行更新は呼び出し側で排他します。
  */
-int potr_internal_packet_open(potr_packet *packet, const uint8_t *wire_header, const uint8_t *key,
-                              uint8_t *plaintext, size_t capacity);
+    int potr_internal_packet_open(potr_packet *packet, const uint8_t *wire_header, const uint8_t *key,
+                                  uint8_t *plaintext, size_t capacity);
 
-/**
+    /**
  *  @brief          相手セッションの追跡開始・更新に合わせてリプレイ窓を準備します。
  *  @param[in,out]  window 受信記録。NULL の場合は無処理で戻ります。
  *  @param[in]      packet 追跡する認証済みセッション。NULL の場合は無処理で戻ります。
@@ -124,9 +124,9 @@ int potr_internal_packet_open(potr_packet *packet, const uint8_t *wire_header, c
  *  @par            スレッド セーフ
  *  受信状態と同じ排他を呼び出し側で行います。
  */
-void potr_internal_replay_window_prepare(potr_internal_replay_window *window, const potr_packet *packet);
+    void potr_internal_replay_window_prepare(potr_internal_replay_window *window, const potr_packet *packet);
 
-/**
+    /**
  *  @brief          認証済み通番を検査し、新セッションでは受信記録を初期化します。
  *  @param[in,out]  window 送信元ごとの受信記録。ゼロ初期化して使用します。NULL は許可しません。
  *  @param[in]      packet 認証済みパケット。NULL は許可しません。
@@ -137,7 +137,7 @@ void potr_internal_replay_window_prepare(potr_internal_replay_window *window, co
  *  @par            スレッド セーフ
  *  UDP は単一受信スレッド、N:1 は peers_mutex、TCP は tcp_recv_mutex で排他します。
  */
-int potr_internal_replay_window_accept(potr_internal_replay_window *window, const potr_packet *packet);
+    int potr_internal_replay_window_accept(potr_internal_replay_window *window, const potr_packet *packet);
 
 #ifdef __cplusplus
 }

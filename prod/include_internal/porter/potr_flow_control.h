@@ -366,7 +366,8 @@ static inline uint64_t flow_stall_accum_update(uint64_t accum_units, uint64_t el
  */
 static inline uint64_t flow_receive_buffer_width(uint64_t buffer_size, uint32_t percent, uint32_t max_payload)
 {
-    uint64_t packet_size = (uint64_t)POTR_PACKET_HEADER_WIRE_SIZE + (uint64_t)max_payload + (uint64_t)POTR_CRYPTO_TAG_SIZE;
+    uint64_t packet_size =
+        (uint64_t)POTR_PACKET_HEADER_WIRE_SIZE + (uint64_t)max_payload + (uint64_t)POTR_CRYPTO_TAG_SIZE;
     uint64_t estimate = 2U * packet_size + (uint64_t)POTR_FLOW_RECEIVE_BUFFER_OVERHEAD;
 
     /* buffer_size は int の範囲 (SO_RCVBUF)、percent は 100 以下のため、乗算は 64 ビットで桁あふれしない。 */
@@ -380,18 +381,20 @@ struct potr_internal_peer_context;
  */
 typedef struct potr_internal_flow_control_config
 {
-    uint32_t capacity;            /**< 通知キューの容量 [byte]。0 = 受信側のフロー制御は無効。 */
-    uint32_t suppress_percent;    /**< 抑制を要求するしきい値 [%]。 */
-    uint32_t resume_percent;      /**< 解除するしきい値 [%]。 */
-    uint32_t request_interval_ms; /**< 抑制の要求の再送周期 [ms]。 */
-    uint32_t request_lifetime_ms; /**< 抑制の要求の有効期限 [ms]。 */
-    uint32_t excluded_receiver_count;    /**< 除外または切断する数の上限 [台]。0 = 無効。 */
-    uint32_t excluded_receiver_percent;  /**< 除外または切断する数の上限 [%]。0 = 無効。 */
-    uint32_t grace_ms;                   /**< 遅い相手が全体を止めてよい猶予時間 [ms]。 */
-    uint32_t feedback_percent;           /**< 監視対象から受けるフロー制御パケットの数の予算 (DATA 100 パケットあたりの数)。 */
-    uint32_t monitored_receiver_count;   /**< multicast と broadcast の送信側が監視する受信者の台数の下限 [台]。0 = 下限なし。 */
-    uint32_t receive_buffer_percent; /**< 受信バッファーの幅の計算に使う割合 [%]。0 = OS の受信バッファーに基づく送出上限を使わない (無効、または対象外の通信種別と役割)。 */
-    uint32_t _pad; /**< パディング (構造体サイズを 8 [byte] の倍数に揃える)。 */
+    uint32_t capacity;                  /**< 通知キューの容量 [byte]。0 = 受信側のフロー制御は無効。 */
+    uint32_t suppress_percent;          /**< 抑制を要求するしきい値 [%]。 */
+    uint32_t resume_percent;            /**< 解除するしきい値 [%]。 */
+    uint32_t request_interval_ms;       /**< 抑制の要求の再送周期 [ms]。 */
+    uint32_t request_lifetime_ms;       /**< 抑制の要求の有効期限 [ms]。 */
+    uint32_t excluded_receiver_count;   /**< 除外または切断する数の上限 [台]。0 = 無効。 */
+    uint32_t excluded_receiver_percent; /**< 除外または切断する数の上限 [%]。0 = 無効。 */
+    uint32_t grace_ms;                  /**< 遅い相手が全体を止めてよい猶予時間 [ms]。 */
+    uint32_t feedback_percent; /**< 監視対象から受けるフロー制御パケットの数の予算 (DATA 100 パケットあたりの数)。 */
+    uint32_t
+        monitored_receiver_count; /**< multicast と broadcast の送信側が監視する受信者の台数の下限 [台]。0 = 下限なし。 */
+    uint32_t
+        receive_buffer_percent; /**< 受信バッファーの幅の計算に使う割合 [%]。0 = OS の受信バッファーに基づく送出上限を使わない (無効、または対象外の通信種別と役割)。 */
+    uint32_t _pad;              /**< パディング (構造体サイズを 8 [byte] の倍数に揃える)。 */
 } potr_internal_flow_control_config;
 
 /**
@@ -982,8 +985,7 @@ extern "C"
      *  送信スレッドから呼びます。N:1 では peers_mutex を保持します。内部で fc->mutex を取得します。
      */
     extern void potr_internal_flow_control_piggyback_complete(potr_context *ctx, potr_peer_id peer_id,
-                                                         uint32_t send_limit, int sent);
-
+                                                              uint32_t send_limit, int sent);
 
     /**
      *  @brief          受信報告に載せる、その時点の自身の送出上限と許可数の上限を返します。

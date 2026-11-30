@@ -37,8 +37,8 @@ static_assert(POTR_TCP_SEND_WAIT_SLICE_MS > 0U && POTR_TCP_SEND_WAIT_SLICE_MS <=
 
 static int udp_sendto_locked(potr_context *ctx, cplat_socket_watch *watch, const void *buf, size_t len,
                              const cplat_ipv4_endpoint *endpoint, cplat_error *detail_out);
-static int udp_wait_send_ready(potr_context *ctx, cplat_socket_watch *watch, int *has_deadline,
-                               uint64_t *deadline_ms, cplat_error *detail);
+static int udp_wait_send_ready(potr_context *ctx, cplat_socket_watch *watch, int *has_deadline, uint64_t *deadline_ms,
+                               cplat_error *detail);
 
 /* Doxygen コメントは、宣言に記載 */
 
@@ -470,8 +470,8 @@ int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const voi
         }
 
         cplat_error_clear(&detail);
-        send_rc = cplat_socket_watch_send(watch, (const uint8_t *)buf + total_sent, len - total_sent, &chunk_sent,
-                                          &detail);
+        send_rc =
+            cplat_socket_watch_send(watch, (const uint8_t *)buf + total_sent, len - total_sent, &chunk_sent, &detail);
         if (send_rc == CPLAT_OK)
         {
             total_sent += chunk_sent;
@@ -779,8 +779,8 @@ static int udp_sendto_locked(potr_context *ctx, cplat_socket_watch *watch, const
  * 送り直してよい場合は POTR_OK を返す。期限の超過は POTR_ERR_TIMEOUT、単調時刻の取得の失敗は POTR_ERR_IO、
  * 待機の失敗と解除は待機の結果を変換した結果コードを返す。detail には待機の失敗の詳細を格納する。
  */
-static int udp_wait_send_ready(potr_context *ctx, cplat_socket_watch *watch, int *has_deadline,
-                               uint64_t *deadline_ms, cplat_error *detail)
+static int udp_wait_send_ready(potr_context *ctx, cplat_socket_watch *watch, int *has_deadline, uint64_t *deadline_ms,
+                               cplat_error *detail)
 {
     uint64_t now_ms;
     uint64_t remaining;

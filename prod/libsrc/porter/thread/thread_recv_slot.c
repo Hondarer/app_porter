@@ -161,8 +161,7 @@ void thread_recv_slot_deliver_payload_elem(thread_recv_slot *slot, const potr_pa
 
             if (ctx->callback != NULL)
             {
-                slot_recv_deliver(slot, slot->frag_buf, *slot->frag_buf_len, *slot->frag_compressed,
-                                  *slot->frag_count);
+                slot_recv_deliver(slot, slot->frag_buf, *slot->frag_buf_len, *slot->frag_compressed, *slot->frag_count);
             }
         }
 

@@ -375,8 +375,7 @@ static int close_impl(potr_context *handle)
             }
             else
             {
-                uint64_t deadline_ms =
-                    cplat_atomic_load_u64(&ctx->tcp_close_deadline_ms, CPLAT_MEMORY_ORDER_ACQUIRE);
+                uint64_t deadline_ms = cplat_atomic_load_u64(&ctx->tcp_close_deadline_ms, CPLAT_MEMORY_ORDER_ACQUIRE);
                 int drain_ret;
 
                 POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
@@ -445,11 +444,10 @@ static int close_impl(potr_context *handle)
                             close_result = wait_for_tcp_close_ack(ctx, has_data);
                             if (close_result != POTR_OK)
                             {
-                                POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
-                                           "potr_service_close: service_id=%" PRId64
-                                           " TCP FIN_ACK wait failed (%ums) ret=%d",
-                                           ctx->service.service_id, (unsigned)ctx->global.tcp_close_timeout_ms,
-                                           close_result);
+                                POTR_TRACE(
+                                    CPLAT_TRACE_LEVEL_WARNING,
+                                    "potr_service_close: service_id=%" PRId64 " TCP FIN_ACK wait failed (%ums) ret=%d",
+                                    ctx->service.service_id, (unsigned)ctx->global.tcp_close_timeout_ms, close_result);
                                 ret = close_result;
                             }
                             else

@@ -159,8 +159,8 @@ static int push_message(potr_context *ctx, potr_peer_id peer_id, const uint8_t *
 
                 for (;;)
                 {
-                    result = potr_internal_send_queue_push(&ctx->send_queue, peer_id, elem_flags, ptr,
-                                                           (uint16_t)chunk, last_ticket);
+                    result = potr_internal_send_queue_push(&ctx->send_queue, peer_id, elem_flags, ptr, (uint16_t)chunk,
+                                                           last_ticket);
                     if (result != POTR_ERR_FULL)
                     {
                         break;
@@ -190,8 +190,8 @@ static int push_message(potr_context *ctx, potr_peer_id peer_id, const uint8_t *
         }
         else
         {
-            result = potr_internal_send_queue_push(&ctx->send_queue, peer_id, elem_flags, ptr, (uint16_t)chunk,
-                                                   last_ticket);
+            result =
+                potr_internal_send_queue_push(&ctx->send_queue, peer_id, elem_flags, ptr, (uint16_t)chunk, last_ticket);
         }
 
         if (result != POTR_OK)

@@ -21,12 +21,12 @@ extern "C"
     /** 設定の誤りの報告先を保持します。 */
     typedef struct potr_internal_config_reporter
     {
-        const char *config_path;      /**< トレース表示に使う設定ファイル パス。 */
+        const char *config_path;       /**< トレース表示に使う設定ファイル パス。 */
         potr_config_issue_fn on_issue; /**< 誤り通知コールバック。NULL 可。 */
-        void *user_data;              /**< コールバックへ渡す利用者データ。 */
-        size_t issue_count;           /**< これまでに報告した誤りの累計件数。 */
-        int trace_errors;             /**< 非 0 の場合、報告した誤りを ERROR トレースへ出力する。 */
-        unsigned int pad;             /**< 明示的アラインメントです。0 を指定します。 */
+        void *user_data;               /**< コールバックへ渡す利用者データ。 */
+        size_t issue_count;            /**< これまでに報告した誤りの累計件数。 */
+        int trace_errors;              /**< 非 0 の場合、報告した誤りを ERROR トレースへ出力する。 */
+        unsigned int pad;              /**< 明示的アラインメントです。0 を指定します。 */
     } potr_internal_config_reporter;
 
     /** RFC 6901 の JSON Pointer を保持する一時バッファーです。 */
@@ -60,10 +60,10 @@ extern "C"
      *  @param[in]      line            構文誤りの行 (1 から)。構文誤り以外は 0。
      *  @param[in]      column          構文誤りの桁 (1 から、byte 単位)。構文誤り以外は 0。
      */
-    extern void potr_internal_config_report_issue(potr_internal_config_reporter *reporter,
-                                                    potr_config_issue_kind kind, int has_service_id,
-                                                    int64_t service_id, const char *key_path, const char *message,
-                                                    const char *expected, uint32_t line, uint32_t column);
+    extern void potr_internal_config_report_issue(potr_internal_config_reporter *reporter, potr_config_issue_kind kind,
+                                                  int has_service_id, int64_t service_id, const char *key_path,
+                                                  const char *message, const char *expected, uint32_t line,
+                                                  uint32_t column);
 
     /**
      *  @brief          親の JSON Pointer にキー文字列を追加して RFC 6901 形式で構築します。

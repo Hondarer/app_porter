@@ -220,8 +220,8 @@ typedef struct potr_internal_peer_context
     int active;           /**< 1: 有効スロット, 0: 空き。 */
 
     potr_internal_certificate_state certificate; /**< 方向別の鍵と相互認証。certificate_mutex で保護。 */
-    potr_internal_tx_session tx_session; /**< 自セッションの送出状態。 */
-    potr_internal_replay_window replay_window; /**< 相手セッションの認証済み受信記録。 */
+    potr_internal_tx_session tx_session;         /**< 自セッションの送出状態。 */
+    potr_internal_replay_window replay_window;   /**< 相手セッションの認証済み受信記録。 */
 
     potr_internal_path_group_state path_group_state; /**< ピアの選択状態。callback_mutex で保護。 */
 
@@ -249,27 +249,32 @@ typedef struct potr_internal_peer_context
     int frag_compressed; /**< 圧縮フラグ (非 0: 圧縮あり)。 */
 
     /* ヘルス チェック */
-    cplat_atomic_i32 health_alive;         /**< 疎通状態 (1: alive, 0: dead/未接続)。アトミックに読み書きします。 */
-    int path_logical_alive[POTR_MAX_PATH]; /**< パスごとの論理接続状態 (1: connected, 0: disconnected)。callback_mutex で保護。 */
+    cplat_atomic_i32 health_alive; /**< 疎通状態 (1: alive, 0: dead/未接続)。アトミックに読み書きします。 */
+    int path_logical_alive
+        [POTR_MAX_PATH]; /**< パスごとの論理接続状態 (1: connected, 0: disconnected)。callback_mutex で保護。 */
     cplat_atomic_u8 path_ping_state
         [POTR_MAX_PATH]; /**< 自端の各パス PING 受信状態 (POTR_PING_STATE_*)。受信スレッドが更新し、ヘルス チェック スレッドが読み取ります。アトミックに読み書きします。 */
     uint8_t remote_path_ping_state
-        [POTR_MAX_PATH];         /**< 相手端から PING ペイロードで受信した各パス受信状態 (POTR_PING_STATE_*)。 */
-    cplat_timespec last_recv_ts; /**< 最終受信時刻 (CLOCK_MONOTONIC)。tv_sec == 0 は未受信。 */
+        [POTR_MAX_PATH];             /**< 相手端から PING ペイロードで受信した各パス受信状態 (POTR_PING_STATE_*)。 */
+    cplat_timespec last_recv_ts;     /**< 最終受信時刻 (CLOCK_MONOTONIC)。tv_sec == 0 は未受信。 */
     uint64_t flow_request_expire_ms; /**< このピアから受けた抑制の要求の期限 [ms]。0 = 要求なし。peers_mutex で保護。 */
     uint64_t flow_send_limit; /**< このピアの送出上限の状態と通番の組 (POTR_FLOW_SEND_LIMIT_*)。peers_mutex で保護。 */
-    uint64_t flow_first_limit_ms; /**< 未通知または相手なしから最初に送出上限を受理した時刻 [ms]。後続通知では更新しない。peers_mutex で保護。 */
+    uint64_t
+        flow_first_limit_ms; /**< 未通知または相手なしから最初に送出上限を受理した時刻 [ms]。後続通知では更新しない。peers_mutex で保護。 */
     uint64_t flow_limit_received_ms; /**< このピアから最後にフロー制御パケットを受けた時刻 [ms]。peers_mutex で保護。 */
-    uint64_t flow_last_packet_ms; /**< このピアから最後に何らかのパケットを受けた時刻 [ms]。peers_mutex で保護。 */
-    uint64_t flow_limit_stalled_ms; /**< このピア宛の送出が送出上限に達して止まった時刻 [ms]。0 = 止まっていない。peers_mutex で保護。 */
+    uint64_t flow_last_packet_ms;    /**< このピアから最後に何らかのパケットを受けた時刻 [ms]。peers_mutex で保護。 */
+    uint64_t
+        flow_limit_stalled_ms; /**< このピア宛の送出が送出上限に達して止まった時刻 [ms]。0 = 止まっていない。peers_mutex で保護。 */
     uint64_t flow_query_next_ms; /**< このピアへ次に問い合わせを送出する時刻 [ms]。0 = 予定なし。peers_mutex で保護。 */
     uint64_t flow_query_interval_ms; /**< このピアへの現在の問い合わせ間隔 [ms]。peers_mutex で保護。 */
     uint64_t flow_last_data_send_ms; /**< このピアへ最後に DATA を送出した時刻 [ms]。0 = 未送出。peers_mutex で保護。 */
-    uint64_t flow_stall_accum_units; /**< N:1 サーバーで、妨げが起きた時点からこのピアが止める状態である時間の積算 [1/9 ms]。peers_mutex で保護。 */
+    uint64_t
+        flow_stall_accum_units; /**< N:1 サーバーで、妨げが起きた時点からこのピアが止める状態である時間の積算 [1/9 ms]。peers_mutex で保護。 */
     uint64_t flow_stall_last_ms; /**< 最後にこのピアの積算を更新した時刻 [ms]。0 = 未記録。peers_mutex で保護。 */
-    uint64_t flow_deferred_since_ms; /**< このピア宛の保留エントリが 0 から 1 以上になった時刻 [ms]。0 = 保留なし。peers_mutex で保護。 */
+    uint64_t
+        flow_deferred_since_ms; /**< このピア宛の保留エントリが 0 から 1 以上になった時刻 [ms]。0 = 保留なし。peers_mutex で保護。 */
     int flow_deferred_entries; /**< 送信スレッドが保留している、このピア宛のエントリ数。peers_mutex で保護。 */
-    int flow_tracked; /**< potr_context::flow_tracked_peers に数えているか (1: 数えている)。peers_mutex で保護。 */
+    int flow_tracked;  /**< potr_context::flow_tracked_peers に数えているか (1: 数えている)。peers_mutex で保護。 */
     int flow_blocking; /**< ほかのピアへの送信を妨げている記録があるか (1: 記録中)。peers_mutex で保護。 */
     int flow_last_stopping; /**< N:1 の前回積算判定時点で止める状態だったか。peers_mutex で保護。 */
 
@@ -329,42 +334,63 @@ typedef struct potr_internal_path_thread_arg
 struct potr_context
 {
     potr_internal_auth_credentials *credentials; /**< open 時に 1 回読み込む認証情報。 */
-    cplat_local_lock *certificate_mutex; /**< 認証セッションと鍵を保護。peers_mutex の内側で取得します。 */
-    uint8_t group_key[POTR_CRYPTO_KEY_SIZE]; /**< 一対多のセッション全体で共用する鍵。 */
-    int group_key_known; /**< グループ鍵を取得済みか。 */
-    int certificate_padding; /**< 8 バイト境界のパディング。 */
-    struct potr_internal_handle *handle_owner;         /**< 公開ハンドルの制御情報。 */
+    cplat_local_lock *certificate_mutex;         /**< 認証セッションと鍵を保護。peers_mutex の内側で取得します。 */
+    uint8_t group_key[POTR_CRYPTO_KEY_SIZE];     /**< 一対多のセッション全体で共用する鍵。 */
+    int group_key_known;                         /**< グループ鍵を取得済みか。 */
+    int certificate_padding;                     /**< 8 バイト境界のパディング。 */
+    struct potr_internal_handle *handle_owner;   /**< 公開ハンドルの制御情報。 */
     struct potr_internal_notifications *notifications; /**< 通知専用スレッドとキュー。 */
-    struct potr_internal_flow_control *flow_control; /**< 受信側のフロー制御の資源。NULL は無効 (容量が 0 で、OS の受信バッファーに基づく送出上限も使わない)。 */
+    struct potr_internal_flow_control *
+        flow_control; /**< 受信側のフロー制御の資源。NULL は無効 (容量が 0 で、OS の受信バッファーに基づく送出上限も使わない)。 */
     potr_internal_flow_control_config flow_control_config; /**< フロー制御の実効設定。スレッド起動後は不変。 */
-    cplat_atomic_u64 flow_request_expire_ms; /**< 送信側: 相手から受けた抑制の要求の期限 [ms]。0 = 要求なし。双方向 UDP (1:1) と TCP で使用。アトミックに読み書きします。 */
-    cplat_local_lock *flow_limit_mutex; /**< 通知受理と期限切れ遷移を直列化する末端のロック。内側でほかのロックを取得しない。 */
-    cplat_atomic_u64 flow_send_limit; /**< 送信側: 相手の送出上限の状態と通番の組 (POTR_FLOW_SEND_LIMIT_*)。flow_limit_received_ms の後に書き込みます。アトミックに読み書きします。 */
-    cplat_atomic_u64 flow_first_limit_ms; /**< 送信側: 未通知または相手なしから最初に送出上限を受理した時刻 [ms]。後続通知では更新しない。flow_limit_mutex の下で更新し、アトミックに読み取ります。 */
-    cplat_atomic_u64 flow_limit_received_ms; /**< 送信側: 最後にフロー制御パケットを受けた時刻 [ms]。アトミックに読み書きします。 */
-    cplat_atomic_u64 flow_last_packet_ms; /**< 送信側: 相手から最後に何らかのパケットを受けた時刻 [ms]。アトミックに読み書きします。 */
-    uint64_t flow_limit_stalled_ms; /**< 送信側: 送出上限に達して止まった時刻 [ms]。0 = 止まっていない。送信スレッドだけが使用。 */
-    uint64_t flow_query_next_ms; /**< 送信側: 次に問い合わせ (multicast と broadcast では監視対象の一覧) を送出する時刻 [ms]。0 = 予定なし。送信スレッドだけが使用。 */
-    uint64_t flow_query_interval_ms; /**< 送信側: 現在の問い合わせ (multicast と broadcast では監視対象の一覧の送出し直し) の間隔 [ms]。送信スレッドだけが使用。 */
-    uint64_t flow_last_data_send_ms; /**< 送信側: 最後に DATA を送出した時刻 [ms]。0 = 未送出。送信スレッドだけが使用。 */
-    struct potr_internal_deferred_entry *flow_deferred_head; /**< N:1 モードで保留中のエントリの先頭。送信スレッドだけが使用。 */
-    struct potr_internal_deferred_entry *flow_deferred_tail; /**< N:1 モードで保留中のエントリの末尾。送信スレッドだけが使用。 */
-    cplat_atomic_u64 flow_queue_full_ms; /**< 送信側: N:1 モードで、保留エントリがある状態で送信キューが満杯になった最初の時刻 [ms]。0 = なし。アトミックに読み書きします。 */
-    cplat_atomic_u64 flow_peer_ready_epoch; /**< 送出可能の記録に共通の時刻の上位 32 ビット。時刻の循環時に古い記録を使わないために保持します。 */
-    cplat_atomic_u64 flow_peer_ready[POTR_FLOW_PEER_READY_CACHE_SIZE]; /**< 上位 32 ビットがピア識別子、下位が送出可能の記録の期限 [ms]。0 は未記録。peers_mutex の下で更新し、アトミックに読み取ります。 */
-    cplat_atomic_i32 flow_request_pending; /**< 送信側: 片方向 UDP で、受信者の管理表に抑制の要求、送出上限、積算、または除外が残っている可能性があるか。アトミックに読み書きします。 */
-    cplat_atomic_i32 flow_tracked_peers; /**< 送信側: N:1 モードで、抑制の要求または送出上限を保持しているピアの数。peers_mutex の下で増減し、アトミックに読み取ります。 */
-    cplat_atomic_i32 flow_blocking_peers; /**< 送信側: N:1 モードで、ほかのピアへの送信を妨げている記録があるピアの数。peers_mutex の下で増減し、アトミックに読み取ります。 */
-    cplat_atomic_i32 flow_deferred_total; /**< 送信側: N:1 モードで、送信スレッドが保留しているエントリの総数。送信スレッドだけが増減し、アトミックに読み取ります。 */
+    cplat_atomic_u64
+        flow_request_expire_ms; /**< 送信側: 相手から受けた抑制の要求の期限 [ms]。0 = 要求なし。双方向 UDP (1:1) と TCP で使用。アトミックに読み書きします。 */
+    cplat_local_lock
+        *flow_limit_mutex; /**< 通知受理と期限切れ遷移を直列化する末端のロック。内側でほかのロックを取得しない。 */
+    cplat_atomic_u64
+        flow_send_limit; /**< 送信側: 相手の送出上限の状態と通番の組 (POTR_FLOW_SEND_LIMIT_*)。flow_limit_received_ms の後に書き込みます。アトミックに読み書きします。 */
+    cplat_atomic_u64
+        flow_first_limit_ms; /**< 送信側: 未通知または相手なしから最初に送出上限を受理した時刻 [ms]。後続通知では更新しない。flow_limit_mutex の下で更新し、アトミックに読み取ります。 */
+    cplat_atomic_u64
+        flow_limit_received_ms; /**< 送信側: 最後にフロー制御パケットを受けた時刻 [ms]。アトミックに読み書きします。 */
+    cplat_atomic_u64
+        flow_last_packet_ms; /**< 送信側: 相手から最後に何らかのパケットを受けた時刻 [ms]。アトミックに読み書きします。 */
+    uint64_t
+        flow_limit_stalled_ms; /**< 送信側: 送出上限に達して止まった時刻 [ms]。0 = 止まっていない。送信スレッドだけが使用。 */
+    uint64_t
+        flow_query_next_ms; /**< 送信側: 次に問い合わせ (multicast と broadcast では監視対象の一覧) を送出する時刻 [ms]。0 = 予定なし。送信スレッドだけが使用。 */
+    uint64_t
+        flow_query_interval_ms; /**< 送信側: 現在の問い合わせ (multicast と broadcast では監視対象の一覧の送出し直し) の間隔 [ms]。送信スレッドだけが使用。 */
+    uint64_t
+        flow_last_data_send_ms; /**< 送信側: 最後に DATA を送出した時刻 [ms]。0 = 未送出。送信スレッドだけが使用。 */
+    struct potr_internal_deferred_entry
+        *flow_deferred_head; /**< N:1 モードで保留中のエントリの先頭。送信スレッドだけが使用。 */
+    struct potr_internal_deferred_entry
+        *flow_deferred_tail; /**< N:1 モードで保留中のエントリの末尾。送信スレッドだけが使用。 */
+    cplat_atomic_u64
+        flow_queue_full_ms; /**< 送信側: N:1 モードで、保留エントリがある状態で送信キューが満杯になった最初の時刻 [ms]。0 = なし。アトミックに読み書きします。 */
+    cplat_atomic_u64
+        flow_peer_ready_epoch; /**< 送出可能の記録に共通の時刻の上位 32 ビット。時刻の循環時に古い記録を使わないために保持します。 */
+    cplat_atomic_u64 flow_peer_ready
+        [POTR_FLOW_PEER_READY_CACHE_SIZE]; /**< 上位 32 ビットがピア識別子、下位が送出可能の記録の期限 [ms]。0 は未記録。peers_mutex の下で更新し、アトミックに読み取ります。 */
+    cplat_atomic_i32
+        flow_request_pending; /**< 送信側: 片方向 UDP で、受信者の管理表に抑制の要求、送出上限、積算、または除外が残っている可能性があるか。アトミックに読み書きします。 */
+    cplat_atomic_i32
+        flow_tracked_peers; /**< 送信側: N:1 モードで、抑制の要求または送出上限を保持しているピアの数。peers_mutex の下で増減し、アトミックに読み取ります。 */
+    cplat_atomic_i32
+        flow_blocking_peers; /**< 送信側: N:1 モードで、ほかのピアへの送信を妨げている記録があるピアの数。peers_mutex の下で増減し、アトミックに読み取ります。 */
+    cplat_atomic_i32
+        flow_deferred_total; /**< 送信側: N:1 モードで、送信スレッドが保留しているエントリの総数。送信スレッドだけが増減し、アトミックに読み取ります。 */
     int flow_receiver_limit_stalled; /**< 送信側: 片方向 UDP (unicast、multicast、broadcast) の受信者管理表で送出上限または初期の幅に達しているか (1: 達している)。送信スレッドだけが使用。 */
-    int _pad_flow_blocking_peers; /**< パディング (flow_judge_last_ms を 8 [byte] 境界に揃える)。 */
-    uint64_t flow_judge_last_ms; /**< 送信側: multicast と broadcast で、前回 potr_internal_receiver_flow_suppressed() を判定した時刻 [ms]。callback_mutex で保護。 */
+    int _pad_flow_blocking_peers;    /**< パディング (flow_judge_last_ms を 8 [byte] 境界に揃える)。 */
+    uint64_t
+        flow_judge_last_ms; /**< 送信側: multicast と broadcast で、前回 potr_internal_receiver_flow_suppressed() を判定した時刻 [ms]。callback_mutex で保護。 */
     int flow_judge_has_last; /**< 送信側: flow_judge_last_ms が有効か (1: 判定済み)。callback_mutex で保護。 */
     int flow_judge_last_suppressed; /**< 送信側: multicast と broadcast で、前回の判定で送出を止めたか (1: 止めた)。callback_mutex で保護。 */
-    cplat_atomic_i32 fatal_error;                      /**< 通知継続不能の原因。 */
-    int lifecycle_padding;                             /**< ポインター境界の明示パディング。 */
-    potr_recv_fn callback;                             /**< 受信コールバック。 */
-    cplat_local_lock *callback_mutex;                  /**< 通知登録と状態変更の順序保護用ミューテックス。 */
+    cplat_atomic_i32 fatal_error;     /**< 通知継続不能の原因。 */
+    int lifecycle_padding;            /**< ポインター境界の明示パディング。 */
+    potr_recv_fn callback;            /**< 受信コールバック。 */
+    cplat_local_lock *callback_mutex; /**< 通知登録と状態変更の順序保護用ミューテックス。 */
 
     /*
      * コールバック実行中のスレッドの記録。
@@ -392,11 +418,11 @@ struct potr_context
     uint32_t health_timeout_ms;       /**< 通信種別とサービス上書きを解決した実効受信タイムアウト。 */
 
     /* マルチパス: ソケット配列 */
-    int n_path;                                       /**< 有効パス数。 */
-    cplat_socket sock[POTR_MAX_PATH];                 /**< 各パスの UDP ソケット。 */
-    cplat_socket_watch *udp_watch[POTR_MAX_PATH];     /**< 各パスの UDP ソケット登録。 */
-    cplat_local_lock *udp_send_mutex[POTR_MAX_PATH];  /**< UDP 送信と送信可能待機を直列化するロック (path ごと)。 */
-    cplat_socket_wait_cancel *recv_cancel;            /**< UDP 受信待機および送信待機の解除オブジェクト。 */
+    int n_path;                                      /**< 有効パス数。 */
+    cplat_socket sock[POTR_MAX_PATH];                /**< 各パスの UDP ソケット。 */
+    cplat_socket_watch *udp_watch[POTR_MAX_PATH];    /**< 各パスの UDP ソケット登録。 */
+    cplat_local_lock *udp_send_mutex[POTR_MAX_PATH]; /**< UDP 送信と送信可能待機を直列化するロック (path ごと)。 */
+    cplat_socket_wait_cancel *recv_cancel;           /**< UDP 受信待機および送信待機の解除オブジェクト。 */
 
     cplat_atomic_i32 running
         [POTR_MAX_PATH]; /**< 受信スレッド実行フラグ (1: 実行中, 0: 停止)。path ごと。アトミックに読み書きします。 */
@@ -406,14 +432,15 @@ struct potr_context
         [POTR_MAX_PATH]; /**< PING 送信要求の保持フラグ (1: 保留あり, 0: なし)。health_mutex[path_idx] で保護します。 */
     cplat_atomic_i32
         health_alive; /**< 疎通状態 (1: alive, 0: dead/未接続)。UDP 用。受信者が管理。アトミックに読み書きします。 */
-    int path_logical_alive[POTR_MAX_PATH]; /**< パスごとの論理接続状態 (1: connected, 0: disconnected)。callback_mutex で保護。 */
+    int path_logical_alive
+        [POTR_MAX_PATH]; /**< パスごとの論理接続状態 (1: connected, 0: disconnected)。callback_mutex で保護。 */
     cplat_atomic_u8 path_ping_state
         [POTR_MAX_PATH]; /**< 自端の各パス PING 受信状態 (POTR_PING_STATE_*)。受信スレッドが更新し、ヘルス チェック スレッドが読み取ります。アトミックに読み書きします。 */
     uint32_t _pad_ping_state; /**< パディング (last_ping_send_ms を 8 [byte] 境界に揃える)。 */
-    cplat_atomic_u64
-        last_ping_send_ms[POTR_MAX_PATH]; /**< 送信側ヘルス チェック用 PING 最終送信時刻 (ms, CLOCK_MONOTONIC)。type 1-6 のみ使用。0 = 未送信。アトミックに読み書きします。 */
-    cplat_atomic_u64
-        last_valid_data_send_ms[POTR_MAX_PATH]; /**< 送信側ヘルス チェック用有効 DATA 最終送信時刻 (ms, CLOCK_MONOTONIC)。type 1-6 のみ使用。0 = 未送信。アトミックに読み書きします。 */
+    cplat_atomic_u64 last_ping_send_ms
+        [POTR_MAX_PATH]; /**< 送信側ヘルス チェック用 PING 最終送信時刻 (ms, CLOCK_MONOTONIC)。type 1-6 のみ使用。0 = 未送信。アトミックに読み書きします。 */
+    cplat_atomic_u64 last_valid_data_send_ms
+        [POTR_MAX_PATH]; /**< 送信側ヘルス チェック用有効 DATA 最終送信時刻 (ms, CLOCK_MONOTONIC)。type 1-6 のみ使用。0 = 未送信。アトミックに読み書きします。 */
     uint8_t remote_path_ping_state
         [POTR_MAX_PATH]; /**< 相手端から PING ペイロードで受信した各パス受信状態 (POTR_PING_STATE_*)。 */
     potr_role role;      /**< 役割 (POTR_ROLE_SENDER / POTR_ROLE_RECEIVER)。 */
@@ -428,32 +455,44 @@ struct potr_context
     uint32_t _pad_tx_session; /**< パディング (tx_session を 8 [byte] 境界に揃える)。 */
 
     potr_internal_certificate_state certificate; /**< 方向別の鍵と相互認証。certificate_mutex で保護。 */
-    potr_internal_tx_session tx_session; /**< 自セッションの送出状態。 */
-    potr_internal_replay_window replay_window; /**< 相手セッションの認証済み受信記録。 */
+    potr_internal_tx_session tx_session;         /**< 自セッションの送出状態。 */
+    potr_internal_replay_window replay_window;   /**< 相手セッションの認証済み受信記録。 */
 
     potr_internal_receiver *receivers; /**< max_peers を上限とする報告・リプレイ管理表。callback_mutex で保護。 */
     potr_internal_path_group_state path_group_state; /**< 選択状態。callback_mutex で保護。 */
-    uint64_t started_ms; /**< 起動時の単調増加時刻 [ms]。スレッド起動後は不変。 */
-    uint64_t next_report_ms; /**< 次の報告予定時刻 [ms]。UDP 受信スレッドだけが使用。 */
-    int report_received; /**< REPORT を一度以上受理したか。callback_mutex で保護。 */
+    uint64_t started_ms;                             /**< 起動時の単調増加時刻 [ms]。スレッド起動後は不変。 */
+    uint64_t next_report_ms;                         /**< 次の報告予定時刻 [ms]。UDP 受信スレッドだけが使用。 */
+    int report_received;                             /**< REPORT を一度以上受理したか。callback_mutex で保護。 */
     int flow_monitor_changed; /**< 送信側: multicast と broadcast で、監視対象の一覧を最後に取り出した後に監視対象が変わったか (1: 変わった)。callback_mutex で保護。 */
-    cplat_atomic_i32 flow_monitor_unnotified; /**< 監視対象に最初の送出上限を未受理の受信者がいるか。一覧を取得するときに更新。 */
-    uint32_t _pad_flow_monitor; /**< flow_monitor_periodic_next_ms を 8 [byte] 境界へそろえる。 */
+    cplat_atomic_i32
+        flow_monitor_unnotified; /**< 監視対象に最初の送出上限を未受理の受信者がいるか。一覧を取得するときに更新。 */
+    uint32_t _pad_flow_monitor;  /**< flow_monitor_periodic_next_ms を 8 [byte] 境界へそろえる。 */
     uint64_t flow_monitor_periodic_next_ms; /**< 監視対象の一覧の次の周期送出時刻 [ms]。UDP 受信スレッドだけが使用。 */
-    uint64_t flow_monitor_retry_next_ms; /**< 最初の上限通知を待つ間の一覧の次の再送時刻 [ms]。UDP 受信スレッドだけが使用。 */
-    uint64_t flow_monitor_retry_interval_ms; /**< 最初の上限通知を待つ間の一覧の再送間隔 [ms]。UDP 受信スレッドだけが使用。 */
-    uint64_t flow_monitor_next_ms; /**< 送信側: multicast と broadcast で、監視対象の一覧を次に周期または未通知中の再送で送出する時刻 [ms]。0 = 未送出。UDP 受信スレッドだけが使用。 */
-    uint64_t flow_slow_next_check_ms; /**< 送信側: N:1 モードで、全体を妨げている遅いピアを次に判定する時刻 [ms]。0 = 未定。UDP 受信スレッドだけが使用。 */
-    uint64_t last_ad_hoc_report_ms; /**< 受信側: 読み出しの遅れによる臨時の受信報告を最後に送出した時刻 [ms]。UDP 受信スレッドだけが使用。 */
+    uint64_t
+        flow_monitor_retry_next_ms; /**< 最初の上限通知を待つ間の一覧の次の再送時刻 [ms]。UDP 受信スレッドだけが使用。 */
+    uint64_t
+        flow_monitor_retry_interval_ms; /**< 最初の上限通知を待つ間の一覧の再送間隔 [ms]。UDP 受信スレッドだけが使用。 */
+    uint64_t
+        flow_monitor_next_ms; /**< 送信側: multicast と broadcast で、監視対象の一覧を次に周期または未通知中の再送で送出する時刻 [ms]。0 = 未送出。UDP 受信スレッドだけが使用。 */
+    uint64_t
+        flow_slow_next_check_ms; /**< 送信側: N:1 モードで、全体を妨げている遅いピアを次に判定する時刻 [ms]。0 = 未定。UDP 受信スレッドだけが使用。 */
+    uint64_t
+        last_ad_hoc_report_ms; /**< 受信側: 読み出しの遅れによる臨時の受信報告を最後に送出した時刻 [ms]。UDP 受信スレッドだけが使用。 */
     uint64_t recv_report_lag_detected; /**< 受信側: 読み出しの遅れを検出した回数。UDP 受信スレッドだけが使用。 */
-    uint64_t recv_report_lag_sent; /**< 受信側: 読み出しの遅れにより臨時の受信報告を送出した回数。UDP 受信スレッドだけが使用。 */
-    uint64_t recv_report_accepted_data; /**< 受信側: 受信スレッドが処理した採用済み送信者の DATA の総数。UDP 受信スレッドだけが使用。 */
-    uint64_t recv_report_wait_loops; /**< 受信側: 受信スレッドがソケットの待機を行った周回の総数。UDP 受信スレッドだけが使用。 */
-    uint32_t flow_receive_buffer_width; /**< 受信側: OS の受信バッファーに基づく受信バッファーの幅 [パケット]。0 = 幅なし。 */
-    uint32_t recv_report_consecutive_data; /**< 受信側: ソケットが空にならないまま続けて処理した採用済み送信者の DATA の数。UDP 受信スレッドだけが使用。 */
+    uint64_t
+        recv_report_lag_sent; /**< 受信側: 読み出しの遅れにより臨時の受信報告を送出した回数。UDP 受信スレッドだけが使用。 */
+    uint64_t
+        recv_report_accepted_data; /**< 受信側: 受信スレッドが処理した採用済み送信者の DATA の総数。UDP 受信スレッドだけが使用。 */
+    uint64_t
+        recv_report_wait_loops; /**< 受信側: 受信スレッドがソケットの待機を行った周回の総数。UDP 受信スレッドだけが使用。 */
+    uint32_t
+        flow_receive_buffer_width; /**< 受信側: OS の受信バッファーに基づく受信バッファーの幅 [パケット]。0 = 幅なし。 */
+    uint32_t
+        recv_report_consecutive_data; /**< 受信側: ソケットが空にならないまま続けて処理した採用済み送信者の DATA の数。UDP 受信スレッドだけが使用。 */
     int flow_monitored; /**< 受信側: multicast と broadcast で監視対象に指定されているか (1: 監視対象)。UDP 受信スレッドだけが使用。 */
     int has_ad_hoc_report; /**< 受信側: 読み出しの遅れによる臨時の受信報告を 1 回以上送出したか (1: 送出済み)。UDP 受信スレッドだけが使用。 */
-    int32_t flow_slow_last_blocking_peers; /**< 送信側: N:1 モードで、前回遅いピアを判定した時点の flow_blocking_peers。UDP 受信スレッドだけが使用。 */
+    int32_t
+        flow_slow_last_blocking_peers; /**< 送信側: N:1 モードで、前回遅いピアを判定した時点の flow_blocking_peers。UDP 受信スレッドだけが使用。 */
     int32_t _pad_flow_slow_check; /**< パディング (session_ts を 8 [byte] 境界に揃える)。 */
 
     /* 自セッション識別子 (potr_service_open 時に決定) */
@@ -485,9 +524,12 @@ struct potr_context
     size_t compress_buf_size; /**< 圧縮・展開用バッファーのサイズ [byte]。送信時の圧縮先は呼び出しごとに確保します。 */
     uint8_t *crypto_buf;      /**< 送信スレッド専用の封緘先 (動的確保、ヘッダーを含む)。 */
     size_t crypto_buf_size;   /**< crypto_buf のサイズ [byte]。 */
-    uint8_t *send_batch_plain_buf; /**< まとめ送り (TCP と UDP) で組み立てる平文ペイロード (動的確保、send_batch_cap 個 x max_payload バイト)。送信スレッドのみ使用。 */
-    uint8_t *send_batch_wire_buf; /**< まとめ送り (TCP と UDP) の封緘結果の格納先 (動的確保、send_batch_cap 個 x crypto_buf_size バイト)。送信スレッドのみ使用。 */
-    size_t send_batch_cap; /**< まとめ送り (TCP と UDP) で 1 回にまとめる外側パケットの上限数。0 はまとめ送りを使いません。 */
+    uint8_t *
+        send_batch_plain_buf; /**< まとめ送り (TCP と UDP) で組み立てる平文ペイロード (動的確保、send_batch_cap 個 x max_payload バイト)。送信スレッドのみ使用。 */
+    uint8_t *
+        send_batch_wire_buf; /**< まとめ送り (TCP と UDP) の封緘結果の格納先 (動的確保、send_batch_cap 個 x crypto_buf_size バイト)。送信スレッドのみ使用。 */
+    size_t
+        send_batch_cap; /**< まとめ送り (TCP と UDP) で 1 回にまとめる外側パケットの上限数。0 はまとめ送りを使いません。 */
     uint8_t *recv_compress_buf; /**< 受信展開用バッファー (動的確保、compress_buf_size バイト)。 */
     uint8_t *recv_crypto_buf;   /**< 受信復号と UDP 再送平文の退避用バッファー (動的確保、crypto_buf_size バイト)。 */
     uint8_t *tcp_recv_buf
@@ -512,12 +554,11 @@ struct potr_context
         close_requested;        /**< potr_service_close 開始後の新規送信禁止フラグ。アトミックに読み書きします。 */
     int tcp_close_waiting_ack;  /**< TCP close が FIN_ACK 待機中か。tcp_close_mutex の下でだけ読み書きします。 */
     int tcp_close_ack_received; /**< 期待する FIN_ACK を受信済みか。tcp_close_mutex の下でだけ読み書きします。 */
-    uint32_t tcp_close_wait_target_seq; /**< 待機中の FIN target 通番。 */
-    uint32_t tcp_close_ack_seq;         /**< 受信済み FIN_ACK の ack_num。 */
+    uint32_t tcp_close_wait_target_seq;     /**< 待機中の FIN target 通番。 */
+    uint32_t tcp_close_ack_seq;             /**< 受信済み FIN_ACK の ack_num。 */
+    cplat_atomic_i32 tcp_peer_fin_received; /**< 1:1 TCP で相手の正常 FIN を受理済みか。アトミックに読み書きします。 */
     cplat_atomic_i32
-        tcp_peer_fin_received;          /**< 1:1 TCP で相手の正常 FIN を受理済みか。アトミックに読み書きします。 */
-    cplat_atomic_i32
-        tcp_sent_after_peer_fin;        /**< 1:1 TCP で相手 FIN 受理後に DATA を送信したか。アトミックに読み書きします。 */
+        tcp_sent_after_peer_fin; /**< 1:1 TCP で相手 FIN 受理後に DATA を送信したか。アトミックに読み書きします。 */
 
     /* 受信者: リオーダー バッファー タイムアウト管理 (reorder_timeout_ms > 0 のときのみ使用) */
     int reorder_pending;                /**< リオーダー待機中か (1: 待機中、0: 待機なし)。 */
@@ -537,11 +578,11 @@ struct potr_context
     int max_peers;                     /**< ピア テーブル サイズ (service.max_peers から取得)。 */
     int n_peers;                       /**< 現在の接続ピア数。 */
     cplat_local_lock *peers_mutex;     /**< ピア テーブル保護用ミューテックス。 */
-    potr_internal_slow_peer_reject_entry
-        flow_slow_rejected[POTR_FLOW_SLOW_PEER_REJECT_MAX]; /**< 遅いピアとして切断したセッションの受け入れ拒否記録。peers_mutex で保護。 */
-    uint64_t flow_slow_rejected_seq;   /**< 受け入れ拒否記録の連番。peers_mutex で保護。 */
-    size_t flow_slow_rejected_count;   /**< 有効な受け入れ拒否記録の件数。peers_mutex で保護。 */
-    uint32_t next_peer_id;             /**< 次に発行するピア ID (単調増加、初期値 1)。 */
+    potr_internal_slow_peer_reject_entry flow_slow_rejected
+        [POTR_FLOW_SLOW_PEER_REJECT_MAX]; /**< 遅いピアとして切断したセッションの受け入れ拒否記録。peers_mutex で保護。 */
+    uint64_t flow_slow_rejected_seq;      /**< 受け入れ拒否記録の連番。peers_mutex で保護。 */
+    size_t flow_slow_rejected_count;      /**< 有効な受け入れ拒否記録の件数。peers_mutex で保護。 */
+    uint32_t next_peer_id;                /**< 次に発行するピア ID (単調増加、初期値 1)。 */
 
     /*
      * --- TCP 接続管理 (POTR_TYPE_TCP / POTR_TYPE_TCP_BIDIR のみ有効) ---
@@ -549,21 +590,26 @@ struct potr_context
      * 暗黙パディングを埋める。この並びにより tcp_send_mutex 側の明示パディングは不要になった。
      */
     cplat_atomic_i32 tcp_active_paths; /**< アクティブ TCP path 数 (0 = 全切断)。アトミックに読み書きします。 */
-    cplat_socket tcp_listen_sock[POTR_MAX_PATH];                /**< RECEIVER: listen ソケット (path ごと)。 */
-    cplat_socket_watch *tcp_listen_watch[POTR_MAX_PATH];        /**< RECEIVER: listen ソケット登録 (path ごと)。 */
-    cplat_socket_wait_cancel *tcp_connect_cancel[POTR_MAX_PATH]; /**< 接続準備・accept の解除オブジェクト (path ごと)。 */
-    cplat_socket tcp_conn_fd[POTR_MAX_PATH];                    /**< アクティブ TCP 接続 fd (path ごと)。 */
-    cplat_socket_watch *tcp_conn_watch[POTR_MAX_PATH];          /**< アクティブ TCP 接続の登録 (path ごと)。 */
-    cplat_socket_wait_cancel *tcp_conn_cancel[POTR_MAX_PATH];   /**< アクティブ TCP 接続世代の解除オブジェクト (path ごと)。 */
-    uint64_t tcp_conn_generation[POTR_MAX_PATH];                /**< 公開中の TCP 接続の世代番号 (0: 未公開)。tcp_lifecycle_mutex で保護。 */
-    uint64_t tcp_next_generation[POTR_MAX_PATH];                /**< 次に発行する TCP 接続の世代番号。接続管理スレッドが更新。 */
-    cplat_local_lock *tcp_lifecycle_mutex[POTR_MAX_PATH];       /**< TCP 接続世代の公開・閉じる要求を保護する短時間ロック (path ごと)。 */
-    int tcp_conn_closing[POTR_MAX_PATH];                        /**< 公開中の TCP 接続世代が閉じる途中か (1: 閉じる途中)。tcp_lifecycle_mutex で保護。 */
-    cplat_atomic_u64 tcp_close_deadline_ms;                     /**< TCP close の絶対期限 [ms] (単調時刻)。 */
-    cplat_atomic_i32 tcp_close_deadline_active;                 /**< TCP close の絶対期限が公開済みか (1: 公開済み, 0: 未公開)。 */
-    cplat_atomic_i32 tcp_close_timed_out;                       /**< handle_begin_close 中に TCP close 期限を超過したか (1: 超過)。 */
-    cplat_atomic_i32 tcp_publish_stopped;                       /**< サービス終了開始後に新しい TCP 接続の公開を禁止するか (1: 禁止)。 */
-    int _pad_tcp_lifecycle;                                     /**< パディング。 */
+    cplat_socket tcp_listen_sock[POTR_MAX_PATH];         /**< RECEIVER: listen ソケット (path ごと)。 */
+    cplat_socket_watch *tcp_listen_watch[POTR_MAX_PATH]; /**< RECEIVER: listen ソケット登録 (path ごと)。 */
+    cplat_socket_wait_cancel
+        *tcp_connect_cancel[POTR_MAX_PATH];            /**< 接続準備・accept の解除オブジェクト (path ごと)。 */
+    cplat_socket tcp_conn_fd[POTR_MAX_PATH];           /**< アクティブ TCP 接続 fd (path ごと)。 */
+    cplat_socket_watch *tcp_conn_watch[POTR_MAX_PATH]; /**< アクティブ TCP 接続の登録 (path ごと)。 */
+    cplat_socket_wait_cancel
+        *tcp_conn_cancel[POTR_MAX_PATH]; /**< アクティブ TCP 接続世代の解除オブジェクト (path ごと)。 */
+    uint64_t tcp_conn_generation
+        [POTR_MAX_PATH]; /**< 公開中の TCP 接続の世代番号 (0: 未公開)。tcp_lifecycle_mutex で保護。 */
+    uint64_t tcp_next_generation[POTR_MAX_PATH]; /**< 次に発行する TCP 接続の世代番号。接続管理スレッドが更新。 */
+    cplat_local_lock
+        *tcp_lifecycle_mutex[POTR_MAX_PATH]; /**< TCP 接続世代の公開・閉じる要求を保護する短時間ロック (path ごと)。 */
+    int tcp_conn_closing
+        [POTR_MAX_PATH]; /**< 公開中の TCP 接続世代が閉じる途中か (1: 閉じる途中)。tcp_lifecycle_mutex で保護。 */
+    cplat_atomic_u64 tcp_close_deadline_ms;     /**< TCP close の絶対期限 [ms] (単調時刻)。 */
+    cplat_atomic_i32 tcp_close_deadline_active; /**< TCP close の絶対期限が公開済みか (1: 公開済み, 0: 未公開)。 */
+    cplat_atomic_i32 tcp_close_timed_out;       /**< handle_begin_close 中に TCP close 期限を超過したか (1: 超過)。 */
+    cplat_atomic_i32 tcp_publish_stopped; /**< サービス終了開始後に新しい TCP 接続の公開を禁止するか (1: 禁止)。 */
+    int _pad_tcp_lifecycle;               /**< パディング。 */
     cplat_local_lock *tcp_send_mutex
         [POTR_MAX_PATH]; /**< TCP send() 排他制御 (path ごと)。送信スレッド・ヘルス チェック スレッド・recv スレッド競合防止。 */
 
@@ -671,9 +717,8 @@ static inline void potr_internal_flow_control_peer_sync(potr_context *ctx, potr_
      * パケット送出または通知受理後の値を一組で公開する。送出の途絶による許可の縮小を省略しないよう、
      * 記録は最後の DATA 送出から有効期限までだけ使う。保留が残っている間は順序を守るため使わない。
      */
-    if (state == POTR_FLOW_SEND_LIMIT_HELD && peer->flow_request_expire_ms == 0U &&
-        peer->flow_deferred_entries == 0 && peer->flow_limit_stalled_ms == 0U &&
-        peer->flow_last_data_send_ms != 0U &&
+    if (state == POTR_FLOW_SEND_LIMIT_HELD && peer->flow_request_expire_ms == 0U && peer->flow_deferred_entries == 0 &&
+        peer->flow_limit_stalled_ms == 0U && peer->flow_last_data_send_ms != 0U &&
         (int32_t)((uint32_t)peer->flow_send_limit - peer->send_window.next_seq) > 0)
     {
         uint64_t deadline = peer->flow_last_data_send_ms + (uint64_t)ctx->flow_control_config.request_lifetime_ms;
@@ -696,8 +741,8 @@ static inline void potr_internal_flow_control_peer_sync(potr_context *ctx, potr_
             ready = ((uint64_t)peer->peer_id << 32U) | (uint64_t)(uint32_t)deadline;
         }
     }
-    cplat_atomic_store_u64(&ctx->flow_peer_ready[peer->peer_id & (POTR_FLOW_PEER_READY_CACHE_SIZE - 1U)],
-                           ready, CPLAT_MEMORY_ORDER_RELEASE);
+    cplat_atomic_store_u64(&ctx->flow_peer_ready[peer->peer_id & (POTR_FLOW_PEER_READY_CACHE_SIZE - 1U)], ready,
+                           CPLAT_MEMORY_ORDER_RELEASE);
 
     if (holding != 0 && peer->flow_tracked == 0)
     {
@@ -723,8 +768,8 @@ static inline void potr_internal_flow_control_peer_sync(potr_context *ctx, potr_
  */
 static inline void potr_internal_flow_control_peer_untrack(potr_context *ctx, potr_internal_peer_context *peer)
 {
-    cplat_atomic_store_u64(&ctx->flow_peer_ready[peer->peer_id & (POTR_FLOW_PEER_READY_CACHE_SIZE - 1U)],
-                           0U, CPLAT_MEMORY_ORDER_RELEASE);
+    cplat_atomic_store_u64(&ctx->flow_peer_ready[peer->peer_id & (POTR_FLOW_PEER_READY_CACHE_SIZE - 1U)], 0U,
+                           CPLAT_MEMORY_ORDER_RELEASE);
     if (peer->flow_tracked != 0)
     {
         peer->flow_tracked = 0;
