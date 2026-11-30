@@ -35,8 +35,11 @@
 /**
  *  @brief          通信種別。
  *
- *  サービス定義の通信方式を表します。
- * 
+ *  サービス定義の通信方式を表します。\n
+ *  UDP の通信種別は輻輳制御を行わないため、利用側が帯域と経路上の機器を管理できる閉域網に適しています。\n
+ *  TCP の通信種別は、帯域を共有する回線や広域の回線を通過する、閉域網どうしの拠点間通信に適しています。\n
+ *  いずれも通信する双方が porter を使用する必要があります。
+ *
  *  - POTR_TYPE_UNICAST_RAW, POTR_TYPE_MULTICAST_RAW, POTR_TYPE_BROADCAST_RAW\n
  *    RAW モード (再送なし、ベスト エフォート)。\n
  *    受信ウィンドウによる順序整列とセッション管理は有効。\n
@@ -76,8 +79,10 @@
  *    NACK / 再送なし (TCP 自体が信頼性・順序を保証)。\n
  *    スライディング ウィンドウなし (TCP のフロー制御に委ねる)。\n
  *    SENDER 側は reconnect_interval / connect_timeout で再接続挙動を制御。\n
- *    接続切断時は POTR_EVENT_DISCONNECTED を発行します。
- * 
+ *    接続切断時は POTR_EVENT_DISCONNECTED を発行します。\n
+ *    到達範囲は 1:1 だけで、1:N と N:1 は提供しません。\n
+ *    相手が複数の場合は、相手ごとにサービスを定義します。
+ *
  */
 typedef enum
 {

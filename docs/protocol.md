@@ -58,7 +58,7 @@ Table: 外側パケット (potr_packet) ヘッダーのフィールド構成
 
 ### MTU とペイロード上限
 
-既定のペイロード上限 `max_payload` = 1,400 バイトのとき、IPv4 ヘッダー (20 バイト)、UDP ヘッダー (8 バイト)、および porter ヘッダー (88 バイト) を含めた IP データグラムの最大長は 1,516 バイトとなり、一般的な Ethernet の MTU 1,500 バイトを超えます。MTU 1,500 バイトの経路で IP fragmentation を避ける場合は、`global` オブジェクトの `max_payload` を 1,384 バイト以下に設定してください。
+既定のペイロード上限 `max_payload` = 1,400 バイトのとき、IPv4 ヘッダー (20 バイト)、UDP ヘッダー (8 バイト)、および porter ヘッダー (88 バイト) を含めた IP データグラムの最大長は 1,516 バイトとなり、一般的な Ethernet の MTU 1,500 バイトを超えます。UDP で MTU 1,500 バイトの経路における IP fragmentation を避ける場合は、`global` オブジェクトの `max_payload` を 1,384 バイト以下に設定してください。TCP では下位の TCP 層が経路に合わせてセグメント分割を行うため、この調整は不要です。
 
 `max_payload` の検査上限 (`POTR_MAX_PAYLOAD`) は、IPv4 UDP データグラムの最大ペイロード 65,507 バイト (`POTR_UDP_MAX_DATAGRAM_PAYLOAD`) からヘッダー長 88 バイト (`POTR_PACKET_HEADER_WIRE_SIZE`) を引いた 65,419 バイトです。
 

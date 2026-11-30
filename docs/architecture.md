@@ -2,7 +2,7 @@
 
 ## 概要
 
-porter は、アプリケーションと UDP ソケット層の間に抽象レイヤーを置き、非同期送受信・再送制御・ヘルス チェックを透過的に提供します。  
+porter は、アプリケーションと UDP / TCP ソケット層の間に抽象レイヤーを置き、非同期送受信・再送制御・ヘルス チェックを透過的に提供します。  
 アプリケーションは `potr_service_open()` または `potr_service_open_from_config()` でサービスを開き、送信側は `potr_service_send(handle, peer_id, ...)` を呼び出すだけで、内部スレッドが送受信・再送・ヘルス チェックをすべて担います。1:1 モードおよび他通信種別では `peer_id` に `POTR_PEER_NA` を指定し、`unicast_bidir` の N:1 モードでは接続中ピアの `peer_id` を指定します。
 
 ## ハンドルの寿命と通知の実行
@@ -78,7 +78,8 @@ Table: TCP 通信種別における Role の役割とデータ送受信
 | `POTR_ROLE_SENDER` | TCP クライアント (`connect()`) | tcp: 送信のみ / tcp_bidir: 送受信 |
 | `POTR_ROLE_RECEIVER` | TCP サーバー (`listen()` → `accept()`) | tcp: 受信のみ / tcp_bidir: 送受信 |
 
-UDP は無接続のため先に開いた方が待機するだけですが、TCP では RECEIVER が先に `potr_service_open_from_config()` / `potr_service_open()` を呼び出して `listen()` に入っている必要があります。
+UDP は無接続のため先に開いた方が待機するだけですが、TCP では RECEIVER が先に `potr_service_open_from_config()` / `potr_service_open()` を呼び出して `listen()` に入っている必要があります。  
+TCP 通信種別の到達範囲は 1:1 のみであり、相手が複数の場合は相手ごとにサービスを定義します。
 
 ## スレッド構成
 
@@ -826,7 +827,6 @@ typedef enum {
     POTR_TYPE_UNICAST_BIDIR_N1 = 8, /* UDP 双方向 N:1 */
     POTR_TYPE_TCP             = 9,  /* TCP */
     POTR_TYPE_TCP_BIDIR       = 10, /* TCP 双方向 */
-    /* POTR_TYPE_TCP_BIDIR_N1 = 11, */ /* TCP 双方向 N:1 (将来) */
 } potr_type;
 ```
 

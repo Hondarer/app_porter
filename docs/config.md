@@ -118,7 +118,7 @@ Table: 構成別の reorder_timeout 推奨設定
 |---|---|---|
 | 単一パス・同一 LAN | `0s` (即時) | 遅延変動が小さく追い越しが極めて稀な環境 |
 | マルチパス (2 経路以上) | `10ms`〜`30ms` | 経路差異で数 ms〜数十 ms の追い越しが起こりうる |
-| 遠距離 WAN / 無線 LAN | `30ms`〜`100ms` | 遅延変動が大きく再順序付けが頻繁に発生する環境 |
+| 遅延変動が大きい経路 (無線 LAN や多段中継など) | `30ms`〜`100ms` | 遅延変動が大きく再順序付けが頻繁に発生する環境 |
 
 - 設定値を大きくするほど、追い越しを吸収できるが NACK の遅延 (= 再送遅延) も増加します。
 - RAW モードでは DISCONNECTED の遅延にも直結するため、リアルタイム性の要件と合わせて調整してください。
@@ -922,7 +922,9 @@ Table: TCP および TCP_BIDIR のソケット動作仕様
 | listen ソケット | なし | あり (接続待機専用) |
 | 接続ソケット | `connect()` の fd | `accept()` の fd |
 
-RECEIVER が先に `potr_service_open_from_config()` / `potr_service_open()` を呼び出して `listen()` に入っている必要があります。
+RECEIVER が先に `potr_service_open_from_config()` / `potr_service_open()` を呼び出して `listen()` に入っている必要があります。  
+TCP の通信種別は 1:1 のみを提供するため、複数の相手と通信する場合は相手ごとにサービスを定義します。  
+UDP と TCP の使い分けは、[通信種別 (transport) 機能仕様](functional-spec/transport.md) の「選択の指針」を参照してください。
 
 ## 送信元フィルタリング
 
