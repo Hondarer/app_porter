@@ -25,7 +25,7 @@ sequenceDiagram
     create participant ST as 送信スレッド
     OPEN->>ST: 送信スレッド起動
     create participant HT as ヘルス チェック スレッド
-    OPEN->>HT: ヘルス チェック スレッド起動<br>(health_interval_ms > 0 のみ)
+    OPEN->>HT: ヘルス チェック スレッド起動<br>(health_interval > 0 のみ)
 
     OPEN-->>-APP: POTR_OK, *handle
 
@@ -172,7 +172,7 @@ stateDiagram-v2
 
     未接続 --> 疎通中 : 片方向: 有効な PING / DATA を受信<br>双方向: 接続成立条件を満たす PING を受信<br>→ POTR_EVENT_CONNECTED 発火<br>(health_alive = 1)
 
-    疎通中 --> 未接続 : タイムアウト検知<br>(health_timeout_ms 経過)<br>→ POTR_EVENT_DISCONNECTED 発火
+    疎通中 --> 未接続 : タイムアウト検知<br>(health_timeout 経過)<br>→ POTR_EVENT_DISCONNECTED 発火
     疎通中 --> 未接続 : FIN 受信<br>→ POTR_EVENT_DISCONNECTED 発火
     疎通中 --> 未接続 : REJECT 受信 (通常モード)<br>→ POTR_EVENT_DISCONNECTED 発火
     疎通中 --> 未接続 : ギャップ検出 (RAW モード)<br>→ POTR_EVENT_DISCONNECTED 発火
@@ -181,12 +181,12 @@ stateDiagram-v2
     疎通中 --> [*] : potr_service_close()<br>(DISCONNECTED 発火なし)
 
     note right of 疎通中
-        health_timeout_ms = 0 の場合
+        health_timeout = 0 の場合
         タイムアウトは発生しない
     end note
 
     note left of 疎通中
-        reorder_timeout_ms > 0 の場合:
+        reorder_timeout > 0 の場合:
         ギャップ検出直後は NACK (通常モード) または
         DISCONNECTED (RAW モード) を保留。
         タイムアウト後または欠番充足で解消。

@@ -17,7 +17,7 @@ SOCKET s_leaked_socket = INVALID_SOCKET;
 // フックは記録だけを行い、製品スレッドをテスト指示待ちにしない。
 // ready の公開・取得にはプロセス間共有メモリーで使用できる Interlocked を使う。
 // see: https://learn.microsoft.com/en-us/windows/win32/sync/interlocked-variable-access
-void record_trace(cplat_tracer_hook_entry *, cplat_tracer *, cplat_trace_level level, const cplat_timespec *,
+void record_trace(cplat_tracer_hook_entry *, cplat_tracer *, cplat_trace_level level, const cplat_utc_time *,
                   const char *message, void *)
 {
     LONG index = InterlockedIncrement(&s_state->record_count) - 1;

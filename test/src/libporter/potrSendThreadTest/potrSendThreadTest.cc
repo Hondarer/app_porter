@@ -67,7 +67,7 @@ TEST(potrSendThreadTest, stop_joins_finished_thread_once)
     ctx.send_thread = reinterpret_cast<cplat_thread *>(&token);
     delegate_real_cplat_local_lock_create(&ctx.send_window_mutex);
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_thread_join(ctx.send_thread)).WillOnce(Return());
+    EXPECT_CALL(mock_cplat, cplat_thread_join(ctx.send_thread, _)).WillOnce(Return(CPLAT_OK));
     // [Pre-Assert確認_正常系] - 生成済み send を 1 回だけ join すること。
     // [Pre-Assert手順] - join 成功を返す。
     // Act
@@ -478,7 +478,7 @@ static std::vector<potr_packet> split_packets(const std::vector<uint8_t> &bytes)
     {
         uint16_t payload_len_nbo = 0U;
         potr_packet packet = {};
-        std::memcpy(&payload_len_nbo, bytes.data() + offset + 34U, sizeof(payload_len_nbo));
+        std::memcpy(&payload_len_nbo, bytes.data() + offset + POTR_PACKET_PAYLOAD_LEN_OFFSET, sizeof(payload_len_nbo));
         const size_t packet_len = POTR_PACKET_HEADER_SIZE + cplat_ntoh16(payload_len_nbo);
         if (offset + packet_len > bytes.size() ||
             potr_internal_packet_parse(&packet, bytes.data() + offset, packet_len) != POTR_OK)
@@ -525,7 +525,7 @@ class potrSendThreadTcpBatchTest : public Test
                 window->next_seq++;
                 return POTR_OK;
             }); // [状態] - DATA 保持時に送信通番を進める。
-        ON_CALL(mock_cplat, cplat_clock_get_realtime(_))
+        ON_CALL(mock_cplat, cplat_utc_time_now(_))
             .WillByDefault(Return(CPLAT_ERR_UNKNOWN)); // [状態] - 封緘結果を固定するため、実時刻の取得を失敗させる。
         ON_CALL(mock_porter, potr_internal_tcp_check_writable(&ctx, 0))
             .WillByDefault(Return(POTR_OK)); // [状態] - path 0 の送信バッファーに空きがあるものとする。
@@ -1099,7 +1099,7 @@ TEST(potrSendThreadTest, n1_deferred_entry_is_released_after_peer_resumes)
     // [状態] - 抑制の要求または送出上限を保持しているピアが 1 つあるものとする。
     ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 5U, _, _, _))
         .WillByDefault(Invoke(
-            [&](potr_context *, potr_peer_id, uint64_t, int *, uint32_t *)
+            [&](potr_context *, potr_peer_id, cplat_monotonic_time, int *, uint32_t *)
             { return (int)cplat_atomic_load_i32(&suppressed, CPLAT_MEMORY_ORDER_ACQUIRE); }));
     // [状態] - ピア 5 の抑制の状態を、テストから切り替えられるようにする (最初は抑制中)。
     ON_CALL(mock_porter, potr_internal_send_queue_peek_timed(_, _, _))
@@ -1177,7 +1177,7 @@ TEST(potrSendThreadTest, suppressed_sender_waits_until_resume_before_sending)
         InSequence sequence;
         EXPECT_CALL(mock_porter, potr_internal_flow_control_suppressed(&ctx, _, _, _))
             .Times(2)
-            .WillRepeatedly(DoAll(SetArgPointee<2>(1), Return(1)));
+            .WillRepeatedly(DoAll(SetArgPointee<2>(cplat_timespan{0, 1000000}), Return(1)));
         // [Pre-Assert手順] - 抑制の判定の 1 回目と 2 回目は、抑制中を返す。
         EXPECT_CALL(mock_porter, potr_internal_flow_control_suppressed(&ctx, _, _, _)).WillOnce(Return(0));
         // [Pre-Assert手順] - 抑制の判定の 3 回目は、抑制なしを返す。
@@ -1186,7 +1186,11 @@ TEST(potrSendThreadTest, suppressed_sender_waits_until_resume_before_sending)
                              { cplat_atomic_store_i32(&completed, 1, CPLAT_MEMORY_ORDER_RELEASE); }));
         // [Pre-Assert確認_正常系] - 抑制の解除の後に、取り出した 1 件の完了を 1 回通知すること。
     }
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_wait_flow(&ctx.send_queue, _, 1)).Times(2);
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_wait_flow(
+                                &ctx.send_queue, _, Truly([](cplat_timespan timeout) {
+                                    return timeout.tv_sec == 0 && timeout.tv_nsec == 1000000;
+                                })))
+        .Times(2);
     // [Pre-Assert確認_正常系] - 抑制中の 2 回、判定が返した待機時間 (1 ms) で状態の変化を待つこと。
     // Act
     int actual_ret = potr_internal_send_thread_start(&ctx); // [手順] - send を開始する。
@@ -1303,7 +1307,7 @@ TEST(potrSendThreadTest, oneway_idle_sender_skips_flow_control_check)
 TEST_F(potrSendThreadTcpTest, idle_sender_skips_flow_control_check)
 {
     // Arrange
-    ctx.flow_limit_stalled_ms = 777U;
+    ctx.flow_limit_stalled_at = cplat_monotonic_time{0, INT64_C(777000000)};
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_UNLIMITED, CPLAT_MEMORY_ORDER_RELAXED);
     // [状態] - 要求の期限は 0、送出上限は「上限なし (通知済み)」、止まった時刻が残っている状態にする。
 
@@ -1323,7 +1327,8 @@ TEST_F(potrSendThreadTcpTest, idle_sender_skips_flow_control_check)
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret);          // [確認_正常系] - 開始に成功すること。
     EXPECT_EQ(1U, ctx.send_window.next_seq); // [確認_正常系] - 書き込んだ DATA の通番を消費すること。
-    EXPECT_EQ(0U, ctx.flow_limit_stalled_ms); // [確認_正常系] - 送出上限を保持していない状態として、止まった時刻を 0 へ戻すこと。
+    EXPECT_EQ(0, ctx.flow_limit_stalled_at.tv_sec); // [確認_正常系] - 止まった時刻をゼロへ戻すこと。
+    EXPECT_EQ(0, ctx.flow_limit_stalled_at.tv_nsec);
 }
 // [サブ手順参照 名前=potrSendThreadTcpTest.TearDown]
 
@@ -1542,12 +1547,13 @@ TEST(potrSendThreadTest, oneway_unicast_updates_data_send_time_without_health_wa
     ctx.role = POTR_ROLE_SENDER;
     ctx.n_path = 1;
     ctx.sock[0] = (cplat_socket)5;
-    ctx.health_interval_ms = 100U;
+    ctx.health_interval = potr_time_setting{cplat_timespan{0, 100000000}, POTR_TIME_CONTROL_VALUE, 0U};
     ctx.global.max_payload = 1400U;
     ctx.send_wire_buf = wire_buf.data();
     ctx.crypto_buf = crypto_buf.data();
     ctx.crypto_buf_size = crypto_buf.size();
-    cplat_atomic_store_u64(&ctx.last_valid_data_send_ms[0], 1000U, CPLAT_MEMORY_ORDER_RELAXED);
+    ctx.health_send_state[0].last_valid_data_send_at = cplat_monotonic_time{1, 0};
+    ctx.health_send_state[0].has_last_valid_data_send = 1;
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_UNLIMITED, CPLAT_MEMORY_ORDER_RELAXED);
     // [状態] - PING 間隔 100 ms の片方向 unicast 送信者で、最終 DATA 送信時刻を 1000 ms とする。
     elem.peer_id = POTR_PEER_NA;
@@ -1555,8 +1561,14 @@ TEST(potrSendThreadTest, oneway_unicast_updates_data_send_time_without_health_wa
     elem.payload = payload;
     ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _))
         .WillByDefault(Return(POTR_ERR_EMPTY)); // [状態] - 追加のエントリはないものとする。
-    ON_CALL(mock_cplat, cplat_clock_get_monotonic_ms(_))
-        .WillByDefault(DoAll(SetArgPointee<0>(1234U), Return(CPLAT_OK)));
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
+        *out = cplat_monotonic_time{1, 234000000};
+        return CPLAT_OK;
+    });
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
+        *out = cplat_monotonic_time{1, 234000000};
+        return CPLAT_OK;
+    });
     // [状態] - 単調増加時計は 1234 ms を返す。
 
     // Pre-Assert
@@ -1571,6 +1583,12 @@ TEST(potrSendThreadTest, oneway_unicast_updates_data_send_time_without_health_wa
     // [Pre-Assert確認_正常系] - ヘルス スレッドの起床を要求しないこと。
     EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(1);
     // [Pre-Assert確認_正常系] - 取り出した DATA エントリを成功として 1 回完了させること。
+    EXPECT_CALL(mock_porter, potr_internal_health_send_data_record(&ctx, 0, _))
+        .WillOnce([&](potr_context *c, int path_idx, cplat_monotonic_time sent_at) {
+            c->health_send_state[path_idx].last_valid_data_send_at = sent_at;
+            c->health_send_state[path_idx].has_last_valid_data_send = 1;
+        });
+    // [Pre-Assert確認_正常系] - 送信成功後に typed 単調時刻を記録すること。
 
     // Act
     int actual_ret = potr_internal_send_thread_start(&ctx); // [手順] - 送信スレッドを開始する。
@@ -1578,8 +1596,10 @@ TEST(potrSendThreadTest, oneway_unicast_updates_data_send_time_without_health_wa
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 開始に成功すること。
-    EXPECT_EQ(1234U, cplat_atomic_load_u64(&ctx.last_valid_data_send_ms[0], CPLAT_MEMORY_ORDER_RELAXED));
-    // [確認_正常系] - 最終 DATA 送信時刻を送出時の 1234 ms に更新すること。
+    EXPECT_EQ(1, ctx.health_send_state[0].last_valid_data_send_at.tv_sec);
+    EXPECT_EQ(234000000, ctx.health_send_state[0].last_valid_data_send_at.tv_nsec);
+    EXPECT_EQ(1, ctx.health_send_state[0].has_last_valid_data_send);
+    // [確認_正常系] - 最終 DATA 送信時刻を送出時の単調時刻に更新すること。
 }
 
 // DATA の送出失敗では相乗りの通知時刻を更新しないことの確認
@@ -1647,10 +1667,10 @@ TEST(potrSendThreadTest, failed_data_send_does_not_record_piggyback)
     EXPECT_EQ(123U, captured.ack_num); // [確認_正常系] - ack_num に送出上限 123 が載ること。
 }
 
-// 1:1 と N:1 で全経路の DATA 送信が失敗しても、last_valid_data_send_ms は変えず、flow_last_data_send_ms は更新し、時計取得失敗時は前回値を保つことの確認
+// 1:1 と N:1 で全経路の DATA 送信が失敗しても、last_valid_data_send_at は変えず、flow_last_data_send_at は更新し、時計取得失敗時は前回値を保つことの確認
 TEST(potrSendThreadTest, all_path_send_failure_updates_flow_last_send_only_and_preserves_on_clock_failure)
 {
-    // 1:1 ケース (時計成功 -> flow_last_data_send_ms 更新、last_valid_data_send_ms 不変)
+    // 1:1 ケース (時計成功 -> flow_last_data_send_at 更新、last_valid_data_send_at 不変)
     {
         NiceMock<Mock_cplat> mock_cplat;
         NiceMock<Mock_porter> mock_porter;
@@ -1667,14 +1687,18 @@ TEST(potrSendThreadTest, all_path_send_failure_updates_flow_last_send_only_and_p
         ctx.send_wire_buf = wire_buf.data();
         ctx.crypto_buf = crypto_buf.data();
         ctx.crypto_buf_size = crypto_buf.size();
-        cplat_atomic_store_u64(&ctx.last_valid_data_send_ms[0], 100U, CPLAT_MEMORY_ORDER_RELAXED);
-        ctx.flow_last_data_send_ms = 200U;
+        ctx.health_send_state[0].last_valid_data_send_at = cplat_monotonic_time{0, 100000000};
+        ctx.health_send_state[0].has_last_valid_data_send = 1;
+        ctx.flow_last_data_send_at = cplat_monotonic_time{0, 200000000};
         cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_UNLIMITED, CPLAT_MEMORY_ORDER_RELAXED);
         elem.peer_id = POTR_PEER_NA;
         elem.payload_len = (uint16_t)sizeof(payload);
         elem.payload = payload;
         ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _)).WillByDefault(Return(POTR_ERR_EMPTY));
-        ON_CALL(mock_cplat, cplat_clock_get_monotonic_ms(_)).WillByDefault(DoAll(SetArgPointee<0>(999U), Return(CPLAT_OK)));
+        ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
+            *out = cplat_monotonic_time{0, 999000000};
+            return CPLAT_OK;
+        });
         EXPECT_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
             .WillOnce(DoAll(SetArgPointee<1>(elem), Return(POTR_OK)))
             .WillRepeatedly(Return(POTR_ERR_CANCELED));
@@ -1684,11 +1708,13 @@ TEST(potrSendThreadTest, all_path_send_failure_updates_flow_last_send_only_and_p
         ASSERT_EQ(POTR_OK, potr_internal_send_thread_start(&ctx));
         potr_internal_send_thread_stop(&ctx);
 
-        EXPECT_EQ(100U, cplat_atomic_load_u64(&ctx.last_valid_data_send_ms[0], CPLAT_MEMORY_ORDER_RELAXED));
-        EXPECT_EQ(999U, ctx.flow_last_data_send_ms);
+        EXPECT_EQ(0, ctx.health_send_state[0].last_valid_data_send_at.tv_sec);
+        EXPECT_EQ(100000000, ctx.health_send_state[0].last_valid_data_send_at.tv_nsec);
+        EXPECT_EQ(0, ctx.flow_last_data_send_at.tv_sec);
+        EXPECT_EQ(999000000, ctx.flow_last_data_send_at.tv_nsec);
     }
 
-    // N:1 ケース (時計成功で peer.flow_last_data_send_ms 更新、時計失敗で前回値保持)
+    // N:1 ケース (時計成功で peer.flow_last_data_send_at 更新、時計失敗で前回値保持)
     {
         NiceMock<Mock_cplat> mock_cplat;
         NiceMock<Mock_porter> mock_porter;
@@ -1712,14 +1738,18 @@ TEST(potrSendThreadTest, all_path_send_failure_updates_flow_last_send_only_and_p
         peer.peer_id = 5U;
         peer.dest_addr[0].address = 0x0100007FU;
         peer.dest_addr[0].port = cplat_hton16(9000);
-        peer.flow_last_data_send_ms = 300U;
+        peer.flow_last_data_send_at = cplat_monotonic_time{0, 300000000};
         elem.peer_id = 5U;
         elem.payload_len = (uint16_t)sizeof(payload);
         elem.payload = payload;
         ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _)).WillByDefault(Return(POTR_ERR_EMPTY));
         ON_CALL(mock_porter, potr_internal_peer_find_by_id(&ctx, 5U)).WillByDefault(Return(&peer));
-        EXPECT_CALL(mock_cplat, cplat_clock_get_monotonic_ms(_))
-            .WillOnce(DoAll(SetArgPointee<0>(888U), Return(CPLAT_OK)))
+        EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_))
+            .WillOnce(Return(CPLAT_ERR_UNKNOWN))
+            .WillOnce([](cplat_monotonic_time *out) {
+                *out = cplat_monotonic_time{0, 888000000};
+                return CPLAT_OK;
+            })
             .WillRepeatedly(Return(CPLAT_ERR_UNKNOWN));
         EXPECT_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
             .WillOnce(DoAll(SetArgPointee<1>(elem), Return(POTR_OK)))
@@ -1733,7 +1763,8 @@ TEST(potrSendThreadTest, all_path_send_failure_updates_flow_last_send_only_and_p
         ASSERT_EQ(POTR_OK, potr_internal_send_thread_start(&ctx));
         potr_internal_send_thread_stop(&ctx);
 
-        EXPECT_EQ(888U, peer.flow_last_data_send_ms);
+        EXPECT_EQ(0, peer.flow_last_data_send_at.tv_sec);
+        EXPECT_EQ(888000000, peer.flow_last_data_send_at.tv_nsec);
         delegate_real_cplat_local_lock_dispose(peer.send_window_mutex);
         delegate_real_cplat_local_lock_dispose(ctx.peers_mutex);
     }
@@ -1772,7 +1803,7 @@ class potrSendThreadUdpBatchTest : public Test
                 window->next_seq++;
                 return POTR_OK;
             }); // [状態] - DATA 保持時に送信通番を進める。
-        ON_CALL(mock_cplat, cplat_clock_get_realtime(_))
+        ON_CALL(mock_cplat, cplat_utc_time_now(_))
             .WillByDefault(Return(CPLAT_ERR_UNKNOWN)); // [状態] - 封緘結果を固定するため、実時刻の取得を失敗させる。
         ON_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
             .WillByDefault([this](potr_internal_send_queue *, potr_internal_payload_elem *out, cplat_atomic_i32 *) {
@@ -2291,7 +2322,7 @@ TEST_F(potrSendThreadUdpBatchTest, udp_single_packet_uses_single_packet_path)
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
     int no_wait_ret = runQueue();
     first_bufs = single_bufs;
-    ctx.service.pack_wait_ms = 10U; // [手順] - パッキングの待ちを 10 [ms] とする。
+    ctx.service.pack_wait = potr_time_setting{cplat_timespan{0, 10000000}, POTR_TIME_CONTROL_VALUE, 0U};
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
     int wait_ret = runQueue();
 

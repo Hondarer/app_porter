@@ -118,7 +118,7 @@ static void send_fin(potr_context *ctx)
      * 現セッションで DATA を送っている場合のみ FIN target を有効化する。
      * ack_num は send_window.next_seq をそのまま運び、0 も通常値として扱う。
      */
-    cplat_local_lock_lock(ctx->send_window_mutex);
+    cplat_local_lock_lock(ctx->send_window_mutex, cplat_timespan_infinity());
     wire_target_seq = ctx->send_window.next_seq;
     has_data = ctx->send_has_data;
     cplat_local_lock_unlock(ctx->send_window_mutex);
@@ -154,7 +154,7 @@ static uint32_t get_fin_target_seq(potr_context *ctx, int *has_data)
 {
     uint32_t wire_target_seq;
 
-    cplat_local_lock_lock(ctx->send_window_mutex);
+    cplat_local_lock_lock(ctx->send_window_mutex, cplat_timespan_infinity());
     wire_target_seq = ctx->send_window.next_seq;
 
     if (has_data != NULL)
@@ -200,7 +200,7 @@ static void reset_tcp_close_wait(potr_context *ctx)
         return;
     }
 
-    cplat_local_lock_lock(ctx->tcp_close_mutex);
+    cplat_local_lock_lock(ctx->tcp_close_mutex, cplat_timespan_infinity());
     ctx->tcp_close_waiting_ack = 0;
     ctx->tcp_close_ack_received = 0;
     ctx->tcp_close_wait_target_seq = 0U;
@@ -210,7 +210,7 @@ static void reset_tcp_close_wait(potr_context *ctx)
 
 static void begin_tcp_close_wait(potr_context *ctx, uint32_t fin_target_seq)
 {
-    cplat_local_lock_lock(ctx->tcp_close_mutex);
+    cplat_local_lock_lock(ctx->tcp_close_mutex, cplat_timespan_infinity());
     ctx->tcp_close_waiting_ack = 1;
     ctx->tcp_close_ack_received = 0;
     ctx->tcp_close_wait_target_seq = fin_target_seq;
@@ -237,12 +237,12 @@ static int wait_for_tcp_close_ack(potr_context *ctx, int has_data)
     int result = POTR_OK;
     int wait_result;
 
-    cplat_local_lock_lock(ctx->tcp_close_mutex);
+    cplat_local_lock_lock(ctx->tcp_close_mutex, cplat_timespan_infinity());
 
     while (ctx->tcp_close_waiting_ack && !ctx->tcp_close_ack_received)
     {
         int has_deadline = 0;
-        int rem_ms = CPLAT_WAIT_FOREVER;
+        cplat_timespan remaining = cplat_timespan_infinity();
         int dl_rc;
 
         if (cplat_atomic_load_i32(&ctx->tcp_active_paths, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
@@ -250,14 +250,14 @@ static int wait_for_tcp_close_ack(potr_context *ctx, int has_data)
             break;
         }
 
-        dl_rc = potr_internal_tcp_close_remaining_ms(ctx, &has_deadline, &rem_ms);
+        dl_rc = potr_internal_tcp_close_remaining(ctx, &has_deadline, &remaining);
         if (dl_rc != POTR_OK)
         {
             result = dl_rc;
             break;
         }
 
-        wait_result = cplat_condvar_timed_wait(ctx->tcp_close_cv, ctx->tcp_close_mutex, rem_ms);
+        wait_result = cplat_condvar_wait(ctx->tcp_close_cv, ctx->tcp_close_mutex, remaining);
         if (wait_result != CPLAT_OK && wait_result != CPLAT_ERR_TIMEOUT)
         {
             /* cplat の同期失敗には、porter の分類へ変換できる詳細コードがない。 */
@@ -333,7 +333,7 @@ static void signal_tcp_connect_prep_stop(potr_context *ctx)
 
     if (ctx->tcp_state_mutex != NULL && ctx->tcp_state_cv != NULL)
     {
-        cplat_local_lock_lock(ctx->tcp_state_mutex);
+        cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
         cplat_condvar_broadcast(ctx->tcp_state_cv);
         cplat_local_lock_unlock(ctx->tcp_state_mutex);
     }
@@ -375,14 +375,17 @@ static int close_impl(potr_context *handle)
             }
             else
             {
-                uint64_t deadline_ms =
-                    cplat_atomic_load_u64(&ctx->tcp_close_deadline_ms, CPLAT_MEMORY_ORDER_ACQUIRE);
+                cplat_monotonic_time deadline;
                 int drain_ret;
+
+                cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
+                deadline = ctx->tcp_close_deadline_at;
+                cplat_local_lock_unlock(ctx->tcp_state_mutex);
 
                 POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
                            "potr_service_close: service_id=%" PRId64 " flushing send queue and sending TCP FIN",
                            ctx->service.service_id);
-                drain_ret = potr_internal_send_queue_wait_drained_until(&ctx->send_queue, deadline_ms);
+                drain_ret = potr_internal_send_queue_wait_drained_until(&ctx->send_queue, deadline);
                 if (drain_ret != POTR_OK)
                 {
                     /* 期限切れ: 送信キューを中断して未送信データを破棄し、全世代へ閉じる要求を通知する。 */
@@ -447,9 +450,8 @@ static int close_impl(potr_context *handle)
                             {
                                 POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
                                            "potr_service_close: service_id=%" PRId64
-                                           " TCP FIN_ACK wait failed (%ums) ret=%d",
-                                           ctx->service.service_id, (unsigned)ctx->global.tcp_close_timeout_ms,
-                                           close_result);
+                                           " TCP FIN_ACK wait failed ret=%d",
+                                           ctx->service.service_id, close_result);
                                 ret = close_result;
                             }
                             else

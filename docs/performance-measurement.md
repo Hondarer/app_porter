@@ -76,7 +76,7 @@ Table: porter-bench の引数
 | `--mcast-group <ip>` | p6 のマルチキャスト グループ アドレス。 | `239.0.0.1` |
 | `--mcast-if <ip>` | p6 のマルチキャスト送受信インターフェイス。 | `127.0.0.1` |
 | `--run-timeout-s <S>` | p2、p6、p7 の 1 回あたりの打ち切り時間 [s]。 | `60` |
-| `--config <key>=<value>` | `potr_global_config` の設定項目を名前で上書きします (複数回指定可)。p1 から p7 のすべての条件に適用します。`flow_control_receive_buffer_percent` には無効を表す `-1` も指定できます。 | なし |
+| `--config <key>=<value>` | `potr_global_config` の設定項目を名前で上書きします (複数回指定可)。p1 から p7 のすべての条件に適用します。時間幅は `1ns`、`500us`、`250ms`、`1.5s` など、ナノ秒まで正確に表せる文字列で指定します。ヘルス間隔とタイムアウトには `disabled` も指定できます。`flow_control_receive_buffer_percent` には無効を表す `-1` も指定できます。 | なし |
 | `--out <path>` | CSV の出力先。 | 標準出力 |
 | `--no-header` | CSV のヘッダー行を出力しません。 | 出力する |
 | `--trace-level <none\|error\|warning\|info\|debug>` | porter のトレースを標準エラー出力へ出すレベル。 | `warning` |
@@ -301,6 +301,25 @@ python3 app/porter/bin/porter_bench_summarize.py ~/porter-bench/aggregate.csv --
 - `dropped_count` が 0 でない場合は、測定の区間で期待した件数が受信されていません。差の評価より先に、原因を調べてください。
 - p4 の `*_slope_*` は、1 サイクルあたりの増加量です。0 に近ければ増加していません。正の値が続く場合は、メモリ、ハンドル、スレッドの解放漏れの疑いがあります。
 - p3 の `after1s_*` は、すべての通知を処理して 1 [s] 後の増加量です。`peak_*` との差が大きい場合は、一時的に保持した領域が解放されたことを示します。
+
+## N:1 フロー制御 cache は旧版と typed 版を同じ条件で測ります
+
+N:1 peer-ready cache は公開 API の `porter-bench` では直接測れないため、専用の局所 harness で比較します。測定中に製品ソースは変更せず、実験用コードとログは一時ディレクトリに保存します。
+
+旧版は比較対象となる変更前のソースから取得し、typed 版は測定時点の作業ツリーから取得します。両方の cache 容量を 1024 slot に揃え、peer ID、時刻、更新順、ビルド設定を同一にします。旧版は 32-bit ミリ秒時刻と epoch rollover 時の全 slot 無効化を含め、typed 版は単調時刻の秒・ナノ秒と seqlock の読み書きを含めます。typed 版は 64-bit version、秒部、peer ID とナノ秒部をまとめた 64-bit payload を使い、slot は 24 byte に保ちます。
+
+typed 版では sequence と payload のすべての atomic 操作に sequence-consistent ordering を使います。C の全 atomic object に共通する順序で snapshot を検証し、異なる atomic object 間で一組の値を読み取ります。
+
+次の経路を分けて測り、旧版と typed 版の結果を交互に採取します。
+
+- 読取専用 cache hit、miss、および slot 数を超える peer ID の衝突。
+- 実 store helper を使う writer と reader の並行実行。
+- 実際のフロー制御判定で cache hit、miss 後の peer lookup、fallback を通る実行。
+- 旧版の epoch rollover による全 slot 無効化。通常の hit 結果へ混ぜず、独立して記録します。
+
+各経路は warm-up 後に 10M 回以上 lookup し、10 回以上繰り返します。中央値、p95、範囲、hit/miss 数、reader と writer の処理量を記録します。fallback を測る場合は mutex 取得数と peer lookup 数も記録します。環境、compiler と flags、slot bytes、context size を結果へ添えます。
+
+測定結果は正しさの根拠として扱いません。full-width 秒の保持、秒・ナノ秒の境界、負値や不正ナノ秒の拒否、および cache seqlock の更新中に reader が miss を返す動作は focused test で別に確認します。並行 reader/writer 試験は許可した秒・ナノ秒の組だけが読み取られることを検査しますが、C memory model の順序を証明する代わりにはしません。性能の採否と cache 容量は結果を確認した後に判断します。
 
 ## 測定条件を整える
 

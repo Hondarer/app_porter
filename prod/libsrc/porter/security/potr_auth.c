@@ -33,15 +33,6 @@ static_assert(POTR_AUTH_FAILURE_TEXT_MAX >= 2U, "porter: POTR_AUTH_FAILURE_TEXT_
 #define X509_CMP_TIME_BEFORE (-1)
 #define X509_CMP_TIME_AFTER  1
 
-/* timeval から [ms] への換算に使う係数。 */
-#define POTR_AUTH_USEC_PER_SEC  1000000L
-#define POTR_AUTH_MSEC_PER_SEC  1000U
-#define POTR_AUTH_USEC_PER_MSEC 1000U
-#define POTR_AUTH_USEC_ROUND    (POTR_AUTH_USEC_PER_MSEC - 1U)
-
-static_assert(POTR_AUTH_USEC_PER_SEC == (long)POTR_AUTH_MSEC_PER_SEC * (long)POTR_AUTH_USEC_PER_MSEC,
-              "porter: time conversion factors mismatch");
-
 struct potr_internal_auth_credentials
 {
     SSL_CTX *context;
@@ -400,18 +391,17 @@ int potr_internal_auth_session_take_output(potr_internal_auth_session *session, 
 
 /* Doxygen コメントは、ヘッダーに記載 */
 
-int potr_internal_auth_session_get_timeout_ms(potr_internal_auth_session *session,
-    int *has_timeout_out, uint32_t *timeout_ms_out)
+int potr_internal_auth_session_get_timeout(potr_internal_auth_session *session,
+    int *has_timeout_out, cplat_timespan *timeout_out)
 {
     struct timeval timeout = {0};
     int infinite;
-    uint64_t milliseconds;
-    if (session == NULL || has_timeout_out == NULL || timeout_ms_out == NULL)
+    if (session == NULL || has_timeout_out == NULL || timeout_out == NULL)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
     *has_timeout_out = 0;
-    *timeout_ms_out = 0;
+    *timeout_out = cplat_timespan_zero();
     if (session->credentials->transport == POTR_INTERNAL_AUTH_TRANSPORT_STREAM
         || session->state == POTR_INTERNAL_AUTH_STATE_FAILED)
     {
@@ -427,23 +417,17 @@ int potr_internal_auth_session_get_timeout_ms(potr_internal_auth_session *sessio
     {
         return POTR_OK;
     }
-    if (timeout.tv_sec < 0 || timeout.tv_usec < 0 || timeout.tv_usec >= POTR_AUTH_USEC_PER_SEC)
+    if (timeout.tv_sec < 0 || timeout.tv_usec < 0 || timeout.tv_usec >= 1000000L)
     {
         return POTR_ERR_UNKNOWN;
     }
+    if (cplat_timespan_from_parts((int64_t)timeout.tv_sec, (int64_t)timeout.tv_usec * 1000,
+                                  timeout_out) != CPLAT_OK)
+    {
+        *timeout_out = cplat_timespan_zero();
+        return POTR_ERR_UNKNOWN;
+    }
     *has_timeout_out = 1;
-    if ((uint64_t)timeout.tv_sec > UINT32_MAX / POTR_AUTH_MSEC_PER_SEC)
-    {
-        *timeout_ms_out = UINT32_MAX;
-        return POTR_OK;
-    }
-    milliseconds = (uint64_t)timeout.tv_sec * POTR_AUTH_MSEC_PER_SEC +
-                   ((uint64_t)timeout.tv_usec + POTR_AUTH_USEC_ROUND) / POTR_AUTH_USEC_PER_MSEC;
-    if (milliseconds > UINT32_MAX)
-    {
-        milliseconds = UINT32_MAX;
-    }
-    *timeout_ms_out = (uint32_t)milliseconds;
     return POTR_OK;
 }
 

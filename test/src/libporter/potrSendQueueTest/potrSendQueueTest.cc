@@ -17,6 +17,13 @@
 
 using namespace testing;
 
+static cplat_timespan SpanMs(int64_t milliseconds)
+{
+    cplat_timespan span = {0, 0};
+    EXPECT_EQ(CPLAT_OK, cplat_timespan_from_milliseconds(milliseconds, &span));
+    return span;
+}
+
 class potrSendQueueTest : public Test
 {
   protected:
@@ -56,7 +63,7 @@ TEST_F(potrSendQueueTest, empty_queue_returns_empty_and_timeout)
         &q, &elem); // [手順] - 空キューを指定して potr_internal_send_queue_try_pop() を呼び出す。
     int actual_ret_timed = potr_internal_send_queue_peek_timed(
         &q, &elem,
-        10); // [手順] - 空キューと timeout_ms=10 を指定して potr_internal_send_queue_peek_timed() を呼び出す。
+        SpanMs(10)); // [手順] - 空キューと timeout=10 [ms] を指定して potr_internal_send_queue_peek_timed() を呼び出す。
 
     // Assert
     EXPECT_EQ(
@@ -552,7 +559,7 @@ TEST_F(potrSendQueueTest, wait_flow_returns_immediately_when_generation_differs)
     // Act
     std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
     potr_internal_send_queue_wait_flow(
-        &q, &generation, 5000); // [手順] - generation=0 と timeout_ms=5000 を指定して potr_internal_send_queue_wait_flow() を呼び出す。
+        &q, &generation, SpanMs(5000)); // [手順] - generation=0 と timeout=5000 [ms] を指定して potr_internal_send_queue_wait_flow() を呼び出す。
     long long elapsed_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
 
@@ -575,7 +582,7 @@ TEST_F(potrSendQueueTest, wait_flow_waits_until_timeout_when_generation_is_same)
     // Act
     std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
     potr_internal_send_queue_wait_flow(
-        &q, &generation, 50); // [手順] - generation=0 と timeout_ms=50 を指定して potr_internal_send_queue_wait_flow() を呼び出す。
+        &q, &generation, SpanMs(50)); // [手順] - generation=0 と timeout=50 [ms] を指定して potr_internal_send_queue_wait_flow() を呼び出す。
     long long elapsed_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
 
@@ -597,7 +604,7 @@ TEST_F(potrSendQueueTest, wait_flow_returns_when_wake_flow_is_called)
         [&]()
         {
             std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
-            potr_internal_send_queue_wait_flow(&q, &generation, 5000);
+            potr_internal_send_queue_wait_flow(&q, &generation, SpanMs(5000));
             elapsed_ms =
                 std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
         }); // [状態] - 別スレッドで generation=0、timeout_ms=5000 の potr_internal_send_queue_wait_flow() を呼び出して待たせる。

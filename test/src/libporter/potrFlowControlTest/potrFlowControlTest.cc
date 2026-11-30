@@ -21,6 +21,7 @@
 #include <porter/potr_peer_table.h>
 #include <porter/protocol/packet.h>
 #include <cplat/net/byteorder.h>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 #include <atomic>
@@ -32,6 +33,59 @@ extern "C"
 #include "potr_flow_control.inject.h"
 }
 using namespace testing;
+static cplat_timespan flow_test_timespan_from_ms(int64_t milliseconds)
+{
+    cplat_timespan span = {0, 0};
+    int ret = cplat_timespan_from_milliseconds(milliseconds, &span);
+    if (ret != CPLAT_OK)
+    {
+        std::abort();
+    }
+    return span;
+}
+
+static cplat_monotonic_time flow_test_monotonic_from_ms(uint64_t milliseconds)
+{
+    return cplat_monotonic_time{static_cast<int64_t>(milliseconds / 1000U),
+                                static_cast<int64_t>(milliseconds % 1000U) * 1000000};
+}
+
+static uint64_t flow_test_monotonic_to_ms(cplat_monotonic_time value)
+{
+    return (uint64_t)(value.tv_sec * INT64_C(1000) + value.tv_nsec / INT64_C(1000000));
+}
+
+static int64_t flow_test_timespan_to_ms(cplat_timespan span)
+{
+    int64_t milliseconds = 0;
+    int ret = cplat_timespan_to_milliseconds(&span, &milliseconds);
+    if (ret != CPLAT_OK)
+    {
+        std::abort();
+    }
+    return milliseconds;
+}
+
+static cplat_monotonic_time flow_test_atomic_time_load(const potr_internal_atomic_monotonic_time *source)
+{
+    cplat_monotonic_time value = {0, 0};
+    int ret = potr_internal_monotonic_atomic_time_load(source, &value);
+    if (ret != CPLAT_OK)
+    {
+        std::abort();
+    }
+    return value;
+}
+
+static void flow_test_atomic_time_store(potr_internal_atomic_monotonic_time *target, cplat_monotonic_time value)
+{
+    int ret = potr_internal_monotonic_atomic_time_store(target, value);
+    if (ret != CPLAT_OK)
+    {
+        std::abort();
+    }
+}
+
 
 namespace
 {
@@ -48,7 +102,7 @@ class potrFlowControlTest : public Test
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx;
-    uint64_t now_ms = 1000U;
+    cplat_monotonic_time now_at = flow_test_monotonic_from_ms(1000U);
     std::vector<uint8_t> states;        // フロー制御パケットの組み立てで渡された状態の履歴
     std::vector<uint32_t> limits;       // フロー制御パケットの組み立てで渡された送出上限の履歴
     std::vector<potr_peer_id> find_ids; // potr_internal_peer_find_by_id() に渡されたピア識別子の履歴
@@ -59,7 +113,7 @@ class potrFlowControlTest : public Test
     uint32_t allowance = 0U;            // suppressed が返した、送出上限までに送出できる数
     potr_internal_peer_context *peer10 = nullptr;
     potr_internal_peer_context *peer11 = nullptr;
-    cplat_timespec session_ts = {};
+    cplat_utc_time session_ts = {};
 
     // [サブ手順 名前=potrFlowControlTest.SetUp]
     void SetUp() override
@@ -78,8 +132,8 @@ class potrFlowControlTest : public Test
         ctx.flow_control_config.capacity = 1000U;
         ctx.flow_control_config.suppress_percent = 80U;
         ctx.flow_control_config.resume_percent = 60U;
-        ctx.flow_control_config.request_interval_ms = 200U;
-        ctx.flow_control_config.request_lifetime_ms = 1000U;
+        ctx.flow_control_config.request_interval = flow_test_timespan_from_ms(200);
+        ctx.flow_control_config.request_lifetime = flow_test_timespan_from_ms(1000);
         ctx.global.max_payload = 100U; // [状態] - 許可数の計算に使う max_payload を 100 にする (要求のしきい値 800 で許可数 9)。
         session_ts.tv_sec = 100;
         session_ts.tv_nsec = 5;
@@ -92,10 +146,10 @@ class potrFlowControlTest : public Test
         peer11->dest_addr[0].address = 0x0B00007FU;
         peer11->dest_addr[0].port = cplat_hton16(7011);
 
-        ON_CALL(mock_cplat, cplat_clock_get_monotonic_ms(_)).WillByDefault([this](uint64_t *out) {
-            *out = now_ms;
+        ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([this](cplat_monotonic_time *out) {
+            *out = now_at;
             return CPLAT_OK;
-        }); // [状態] - 現在時刻を now_ms で制御する。
+        }); // [状態] - 現在時刻を now_at で制御する。
         ON_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _))
             .WillByDefault([this](potr_context *, int, const void *, size_t, const cplat_ipv4_endpoint *dest,
                                   cplat_error *) {
@@ -157,7 +211,7 @@ class potrFlowControlTest : public Test
     }
 
     // admit を呼び出す。N:1 モードでは呼び出し元の契約に従い peers_mutex を保持する。
-    int admit(potr_peer_id peer_id, size_t len, uint32_t session_id = 1U, const cplat_timespec *ts = nullptr)
+    int admit(potr_peer_id peer_id, size_t len, uint32_t session_id = 1U, const cplat_utc_time *ts = nullptr)
     {
         int ret;
 
@@ -167,7 +221,7 @@ class potrFlowControlTest : public Test
         }
         if (ctx.is_multi_peer)
         {
-            cplat_local_lock_lock(ctx.peers_mutex);
+            (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
         }
         ret = potr_internal_flow_control_admit(&ctx, peer_id, session_id, ts, len);
         if (ctx.is_multi_peer)
@@ -188,14 +242,14 @@ class potrFlowControlTest : public Test
         return rets;
     }
 
-    int refused(potr_peer_id peer_id, uint32_t session_id, const cplat_timespec *ts)
+    int refused(potr_peer_id peer_id, uint32_t session_id, const cplat_utc_time *ts)
     {
         return potr_internal_flow_control_refused(&ctx, peer_id, session_id, ts);
     }
 
     // on_received を呼び出す。N:1 モードでは呼び出し元の契約に従い peers_mutex を保持する。
     void received(potr_peer_id peer_id, uint32_t next_seq, int data_packet = 1, uint32_t session_id = 1U,
-                  size_t expanded_size = 0U, const cplat_timespec *ts = nullptr)
+                  size_t expanded_size = 0U, const cplat_utc_time *ts = nullptr)
     {
         if (ts == nullptr)
         {
@@ -203,7 +257,7 @@ class potrFlowControlTest : public Test
         }
         if (ctx.is_multi_peer)
         {
-            cplat_local_lock_lock(ctx.peers_mutex);
+            (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
         }
         potr_internal_flow_control_on_received(&ctx, peer_id, session_id, ts, next_seq, data_packet, expanded_size);
         if (ctx.is_multi_peer)
@@ -266,7 +320,7 @@ TEST_F(potrFlowControlTest, disabled_is_noop)
     int actual_ret_admit = admit(POTR_PEER_NA, 5000U); // [手順] - 容量を超える長さで admit を呼び出す。
     int actual_refused = refused(POTR_PEER_NA, 1U, &session_ts); // [手順] - refused を呼び出す。
     potr_internal_flow_control_release(&ctx, POTR_PEER_NA, 100U); // [手順] - release を呼び出す。
-    potr_internal_flow_control_tick(&ctx, 99999U);                // [手順] - tick を呼び出す。
+    potr_internal_flow_control_tick(&ctx, flow_test_monotonic_from_ms(99999U));                // [手順] - tick を呼び出す。
     received(POTR_PEER_NA, 10U);                                  // [手順] - on_received を呼び出す。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_admit); // [確認_正常系] - admit が POTR_OK であること。
@@ -358,17 +412,17 @@ TEST_F(potrFlowControlTest, tick_resends_request_after_interval)
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - 既定の構成で start する。
     // [状態確認] - start の戻り値が POTR_OK であること。
-    potr_internal_flow_control_tick(&ctx, 5000U); // [状態] - 要求していない間に tick を呼ぶ。
+    potr_internal_flow_control_tick(&ctx, flow_test_monotonic_from_ms(5000U)); // [状態] - 要求していない間に tick を呼ぶ。
     size_t states_without_request = states.size();
-    now_ms = 1000U;
+    now_at = flow_test_monotonic_from_ms(1000U);
     admit_repeat(POTR_PEER_NA, 100U, 9); // [状態] - 時刻 1000 で占有量 900 にして要求を発生させる (次の再送は 1200)。
     // Pre-Assert
     // Act
-    potr_internal_flow_control_tick(&ctx, 1199U); // [手順] - 再送周期の 1 [ms] 前に tick を呼ぶ。
+    potr_internal_flow_control_tick(&ctx, flow_test_monotonic_from_ms(1199U)); // [手順] - 再送周期の 1 [ms] 前に tick を呼ぶ。
     size_t states_before = states.size();
-    potr_internal_flow_control_tick(&ctx, 1200U); // [手順] - 再送周期ちょうどで tick を呼ぶ。
+    potr_internal_flow_control_tick(&ctx, flow_test_monotonic_from_ms(1200U)); // [手順] - 再送周期ちょうどで tick を呼ぶ。
     size_t states_at_interval = states.size();
-    potr_internal_flow_control_tick(&ctx, 1399U); // [手順] - 次の再送周期の 1 [ms] 前に tick を呼ぶ。
+    potr_internal_flow_control_tick(&ctx, flow_test_monotonic_from_ms(1399U)); // [手順] - 次の再送周期の 1 [ms] 前に tick を呼ぶ。
     size_t states_after_resend = states.size();
     // Assert
     EXPECT_EQ(0U, states_without_request);  // [確認_正常系] - 要求していない間の tick は送出しないこと。
@@ -434,13 +488,13 @@ TEST_F(potrFlowControlTest, oneway_udp_requests_on_overflow_and_keeps_resending)
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - 片方向 UDP (POTR_TYPE_UNICAST) の既定の構成で start する。
     // [状態確認] - start の戻り値が POTR_OK であること。
-    now_ms = 1000U;
+    now_at = flow_test_monotonic_from_ms(1000U);
     // Pre-Assert
     // Act
     int actual_ret = admit(POTR_PEER_NA, 1001U); // [手順] - 占有量 0 のまま容量を超える 1001 [byte] を admit する。
     size_t states_after_admit = states.size();
-    potr_internal_flow_control_tick(&ctx, 1200U); // [手順] - 再送周期の経過後に tick を呼ぶ。
-    potr_internal_flow_control_tick(&ctx, 1400U); // [手順] - さらに再送周期の経過後に tick を呼ぶ。
+    potr_internal_flow_control_tick(&ctx, flow_test_monotonic_from_ms(1200U)); // [手順] - 再送周期の経過後に tick を呼ぶ。
+    potr_internal_flow_control_tick(&ctx, flow_test_monotonic_from_ms(1400U)); // [手順] - さらに再送周期の経過後に tick を呼ぶ。
     // Assert
     EXPECT_EQ(POTR_ERR_FULL, actual_ret); // [確認_異常系] - admit が POTR_ERR_FULL であること。
     EXPECT_EQ(1U, states_after_admit);    // [確認_正常系] - 容量超過の時点で要求を 1 回送出すること。
@@ -458,14 +512,14 @@ TEST_F(potrFlowControlTest, bidir_udp_stops_requesting_after_overflow)
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - 既定の構成で start する。
     // [状態確認] - start の戻り値が POTR_OK であること。
-    now_ms = 1000U;
+    now_at = flow_test_monotonic_from_ms(1000U);
     // Pre-Assert
     // Act
     admit_repeat(POTR_PEER_NA, 100U, 9); // [手順] - 占有量 900 にして要求を発生させる。
     size_t states_after_request = states.size();
     int actual_ret = admit(POTR_PEER_NA, 101U); // [手順] - 容量を超える 101 [byte] を admit する。
-    potr_internal_flow_control_tick(&ctx, 1200U); // [手順] - 再送周期の経過後に tick を呼ぶ。
-    potr_internal_flow_control_tick(&ctx, 5000U); // [手順] - さらに十分に経過してから tick を呼ぶ。
+    potr_internal_flow_control_tick(&ctx, flow_test_monotonic_from_ms(1200U)); // [手順] - 再送周期の経過後に tick を呼ぶ。
+    potr_internal_flow_control_tick(&ctx, flow_test_monotonic_from_ms(5000U)); // [手順] - さらに十分に経過してから tick を呼ぶ。
     // Assert
     EXPECT_EQ(1U, states_after_request);  // [確認_正常系] - 容量超過の前に要求を 1 回送出していること。
     EXPECT_EQ(POTR_ERR_FULL, actual_ret); // [確認_異常系] - admit が POTR_ERR_FULL であること。
@@ -484,7 +538,7 @@ TEST_F(potrFlowControlTest, multi_peer_counts_occupancy_per_peer)
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - 既定の構成で start する。
     // [状態確認] - start の戻り値が POTR_OK であること。
-    now_ms = 1000U;
+    now_at = flow_test_monotonic_from_ms(1000U);
     // Pre-Assert
     // Act
     admit(11U, 700U); // [手順] - ピア 11 へ 700 [byte] を admit する。
@@ -494,7 +548,7 @@ TEST_F(potrFlowControlTest, multi_peer_counts_occupancy_per_peer)
     uint32_t session_after_peer10 = last_session_id;
     admit(11U, 100U); // [手順] - ピア 11 へ 100 [byte] を admit する (ピア 11 は 800 で、しきい値を超えない)。
     size_t states_after_peer11 = states.size();
-    potr_internal_flow_control_tick(&ctx, 1200U); // [手順] - 再送周期の経過後に tick を呼ぶ (peers_mutex は呼び出し元で保持しない)。
+    potr_internal_flow_control_tick(&ctx, flow_test_monotonic_from_ms(1200U)); // [手順] - 再送周期の経過後に tick を呼ぶ (peers_mutex は呼び出し元で保持しない)。
     std::vector<potr_peer_id> find_after_tick = find_ids;
     potr_internal_flow_control_release(&ctx, 10U, 202U); // [手順] - ピア 10 から 202 [byte] を release する (占有量 599)。
     // Assert
@@ -519,7 +573,7 @@ TEST_F(potrFlowControlTest, multi_peer_refused_matches_peer_or_session)
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - 既定の構成で start する。
     // [状態確認] - start の戻り値が POTR_OK であること。
-    cplat_timespec other_ts = {};
+    cplat_utc_time other_ts = {};
     other_ts.tv_sec = 101;
     other_ts.tv_nsec = 5;
     // Pre-Assert
@@ -543,7 +597,7 @@ TEST_F(potrFlowControlTest, multi_peer_refused_matches_peer_or_session)
 TEST_F(potrFlowControlTest, on_packet_updates_context_expiry)
 {
     // Arrange
-    now_ms = 5000U;
+    now_at = flow_test_monotonic_from_ms(5000U);
     potr_packet suppress = make_packet(kSuppressPayload);
     potr_packet resume = make_packet(kResumePayload);
     // Pre-Assert
@@ -551,13 +605,13 @@ TEST_F(potrFlowControlTest, on_packet_updates_context_expiry)
         .Times(2); // [Pre-Assert確認_正常系] - potr_internal_send_queue_wake_flow() が 2 回呼び出されること。
     // Act
     potr_internal_flow_control_on_packet(&ctx, nullptr, &suppress); // [手順] - 抑制の要求 (送出上限 300) を渡す。
-    uint64_t expire_after_suppress = cplat_atomic_load_u64(&ctx.flow_request_expire_ms, CPLAT_MEMORY_ORDER_ACQUIRE);
+    uint64_t expire_after_suppress = flow_test_monotonic_to_ms(flow_test_atomic_time_load(&ctx.flow_request_expire_at));
     uint64_t limit_after_suppress = cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
-    now_ms = 5100U;
+    now_at = flow_test_monotonic_from_ms(5100U);
     potr_internal_flow_control_on_packet(&ctx, nullptr, &resume); // [手順] - 時刻 5100 に解除 (送出上限 300) を渡す。
-    uint64_t expire_after_resume = cplat_atomic_load_u64(&ctx.flow_request_expire_ms, CPLAT_MEMORY_ORDER_ACQUIRE);
+    uint64_t expire_after_resume = flow_test_monotonic_to_ms(flow_test_atomic_time_load(&ctx.flow_request_expire_at));
     uint64_t limit_after_resume = cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
-    uint64_t received_after_resume = cplat_atomic_load_u64(&ctx.flow_limit_received_ms, CPLAT_MEMORY_ORDER_ACQUIRE);
+    uint64_t received_after_resume = flow_test_monotonic_to_ms(flow_test_atomic_time_load(&ctx.flow_limit_received_at));
     // Assert
     EXPECT_EQ(6000U, expire_after_suppress); // [確認_正常系] - 期限が 5000 + 1000 であること。
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 300U, limit_after_suppress); // [確認_正常系] - 抑制の要求の送出上限 300 を保持すること。
@@ -572,8 +626,8 @@ TEST_F(potrFlowControlTest, on_packet_updates_context_expiry)
 TEST_F(potrFlowControlTest, on_packet_updates_peer_expiry_only)
 {
     // Arrange
-    now_ms = 5000U;
-    cplat_atomic_store_u64(&ctx.flow_request_expire_ms, 777U, CPLAT_MEMORY_ORDER_RELEASE);
+    now_at = flow_test_monotonic_from_ms(5000U);
+    flow_test_atomic_time_store(&ctx.flow_request_expire_at, flow_test_monotonic_from_ms(777U));
     // [状態] - コンテキスト側の期限を 777 にする。
     potr_packet suppress = make_packet(kSuppressPayload);
     potr_packet resume = make_packet(kResumePayload);
@@ -582,16 +636,16 @@ TEST_F(potrFlowControlTest, on_packet_updates_peer_expiry_only)
         .Times(2); // [Pre-Assert確認_正常系] - potr_internal_send_queue_wake_flow() が 2 回呼び出されること。
     // Act
     potr_internal_flow_control_on_packet(&ctx, peer10, &suppress); // [手順] - peer を指定して抑制の要求を渡す。
-    uint64_t peer_after_suppress = peer10->flow_request_expire_ms;
+    uint64_t peer_after_suppress = flow_test_monotonic_to_ms(peer10->flow_request_expire_at);
     potr_internal_flow_control_on_packet(&ctx, peer10, &resume); // [手順] - peer を指定して解除を渡す。
-    uint64_t peer_after_resume = peer10->flow_request_expire_ms;
-    uint64_t ctx_expire = cplat_atomic_load_u64(&ctx.flow_request_expire_ms, CPLAT_MEMORY_ORDER_ACQUIRE);
+    uint64_t peer_after_resume = flow_test_monotonic_to_ms(peer10->flow_request_expire_at);
+    uint64_t ctx_expire = flow_test_monotonic_to_ms(flow_test_atomic_time_load(&ctx.flow_request_expire_at));
     uint64_t ctx_limit = cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
     // Assert
     EXPECT_EQ(6000U, peer_after_suppress); // [確認_正常系] - peer の期限が 5000 + 1000 であること。
     EXPECT_EQ(0U, peer_after_resume);      // [確認_正常系] - 解除で peer の期限が 0 になること。
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 300U, peer10->flow_send_limit); // [確認_正常系] - peer の送出上限が 300 であること。
-    EXPECT_EQ(5000U, peer10->flow_limit_received_ms); // [確認_正常系] - peer に受けた時刻を記録すること。
+    EXPECT_EQ(5000U, flow_test_monotonic_to_ms(peer10->flow_limit_received_at)); // [確認_正常系] - peer に受けた時刻を記録すること。
     EXPECT_EQ(777U, ctx_expire);           // [確認_正常系] - コンテキスト側の期限が変わらないこと。
     EXPECT_EQ(0U, ctx_limit);              // [確認_正常系] - コンテキスト側の送出上限が変わらないこと。
 }
@@ -616,8 +670,8 @@ TEST_F(potrFlowControlTest, on_packet_ignores_malformed_packets)
     cases[6] = make_packet(nullptr);               // ペイロードが NULL
     uint64_t ctx_expires[7] = {};
     uint64_t peer_expires[7] = {};
-    cplat_atomic_store_u64(&ctx.flow_request_expire_ms, 777U, CPLAT_MEMORY_ORDER_RELEASE);
-    peer10->flow_request_expire_ms = 888U;
+    flow_test_atomic_time_store(&ctx.flow_request_expire_at, flow_test_monotonic_from_ms(777U));
+    peer10->flow_request_expire_at = flow_test_monotonic_from_ms(888U);
     // [状態] - コンテキスト側の期限を 777、peer 側を 888 にし、7 種類の不正なパケットを用意する。
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_send_queue_wake_flow(_))
@@ -627,8 +681,8 @@ TEST_F(potrFlowControlTest, on_packet_ignores_malformed_packets)
     {
         potr_internal_flow_control_on_packet(&ctx, nullptr, &cases[i]);
         potr_internal_flow_control_on_packet(&ctx, peer10, &cases[i]);
-        ctx_expires[i] = cplat_atomic_load_u64(&ctx.flow_request_expire_ms, CPLAT_MEMORY_ORDER_ACQUIRE);
-        peer_expires[i] = peer10->flow_request_expire_ms;
+        ctx_expires[i] = flow_test_monotonic_to_ms(flow_test_atomic_time_load(&ctx.flow_request_expire_at));
+        peer_expires[i] = flow_test_monotonic_to_ms(peer10->flow_request_expire_at);
     }
     // [手順] - 7 種類のパケットを peer なしと peer ありの両方で渡し、期限を記録する (ループ 7 回)。
     // Assert
@@ -640,7 +694,7 @@ TEST_F(potrFlowControlTest, on_packet_ignores_malformed_packets)
 }
 // [サブ手順参照 名前=potrFlowControlTest.TearDown]
 
-// 双方向で、期限が now より後で相手が生きている場合に、抑制して wait_ms が 1 以上 50 以下になることの確認
+// 双方向で、期限が now より後で相手が生きている場合に、抑制して wait_span が 1 以上 50 以下になることの確認
 // [サブ手順参照 名前=potrFlowControlTest.SetUp]
 TEST_F(potrFlowControlTest, suppressed_bidir_active)
 {
@@ -648,20 +702,20 @@ TEST_F(potrFlowControlTest, suppressed_bidir_active)
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx.role = POTR_ROLE_SENDER;
     cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
-    int wait_far = 0;
-    int wait_near = 0;
+    cplat_timespan wait_far = flow_test_timespan_from_ms(0);
+    cplat_timespan wait_near = flow_test_timespan_from_ms(0);
     // [状態] - 双方向の送信者で、相手が生きている状態にする。
     // Pre-Assert
     // Act
-    cplat_atomic_store_u64(&ctx.flow_request_expire_ms, 2000U, CPLAT_MEMORY_ORDER_RELEASE);
-    int actual_far = potr_internal_flow_control_suppressed(&ctx, 1000U, &wait_far, &allowance); // [手順] - 期限が 1000 [ms] 先の状態で suppressed を呼び出す。
-    cplat_atomic_store_u64(&ctx.flow_request_expire_ms, 1010U, CPLAT_MEMORY_ORDER_RELEASE);
-    int actual_near = potr_internal_flow_control_suppressed(&ctx, 1000U, &wait_near, &allowance); // [手順] - 期限が 10 [ms] 先の状態で suppressed を呼び出す。
+    flow_test_atomic_time_store(&ctx.flow_request_expire_at, flow_test_monotonic_from_ms(2000U));
+    int actual_far = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_far, &allowance); // [手順] - 期限が 1000 [ms] 先の状態で suppressed を呼び出す。
+    flow_test_atomic_time_store(&ctx.flow_request_expire_at, flow_test_monotonic_from_ms(1010U));
+    int actual_near = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_near, &allowance); // [手順] - 期限が 10 [ms] 先の状態で suppressed を呼び出す。
     // Assert
     EXPECT_EQ(1, actual_far);   // [確認_正常系] - 遠い期限で 1 であること。
-    EXPECT_EQ(50, wait_far);    // [確認_正常系] - wait_ms が上限の 50 であること。
+    EXPECT_EQ(50, flow_test_timespan_to_ms(wait_far));    // [確認_正常系] - wait_span が上限の 50 であること。
     EXPECT_EQ(1, actual_near);  // [確認_正常系] - 近い期限で 1 であること。
-    EXPECT_EQ(10, wait_near);   // [確認_正常系] - wait_ms が残り時間の 10 であること。
+    EXPECT_EQ(10, flow_test_timespan_to_ms(wait_near));   // [確認_正常系] - wait_span が残り時間の 10 であること。
 }
 // [サブ手順参照 名前=potrFlowControlTest.TearDown]
 
@@ -673,14 +727,14 @@ TEST_F(potrFlowControlTest, suppressed_bidir_expired)
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx.role = POTR_ROLE_SENDER;
     cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
-    int wait_ms = -1;
+    cplat_timespan wait_span = flow_test_timespan_from_ms(-1);
     // [状態] - 双方向の送信者で、相手が生きている状態にする。
     // Pre-Assert
     // Act
-    cplat_atomic_store_u64(&ctx.flow_request_expire_ms, 1000U, CPLAT_MEMORY_ORDER_RELEASE);
-    int actual_equal = potr_internal_flow_control_suppressed(&ctx, 1000U, &wait_ms, &allowance); // [手順] - 期限が now と同じ状態で suppressed を呼び出す。
-    cplat_atomic_store_u64(&ctx.flow_request_expire_ms, 999U, CPLAT_MEMORY_ORDER_RELEASE);
-    int actual_past = potr_internal_flow_control_suppressed(&ctx, 1000U, &wait_ms, &allowance); // [手順] - 期限が now より前の状態で suppressed を呼び出す。
+    flow_test_atomic_time_store(&ctx.flow_request_expire_at, flow_test_monotonic_from_ms(1000U));
+    int actual_equal = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_span, &allowance); // [手順] - 期限が now と同じ状態で suppressed を呼び出す。
+    flow_test_atomic_time_store(&ctx.flow_request_expire_at, flow_test_monotonic_from_ms(999U));
+    int actual_past = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_span, &allowance); // [手順] - 期限が now より前の状態で suppressed を呼び出す。
     // Assert
     EXPECT_EQ(0, actual_equal); // [確認_正常系] - 期限が now と同じで 0 であること。
     EXPECT_EQ(0, actual_past);  // [確認_正常系] - 期限が now より前で 0 であること。
@@ -695,13 +749,13 @@ TEST_F(potrFlowControlTest, suppressed_bidir_dead_peer_clears_request)
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx.role = POTR_ROLE_SENDER;
     cplat_atomic_store_i32(&ctx.health_alive, 0, CPLAT_MEMORY_ORDER_RELEASE);
-    cplat_atomic_store_u64(&ctx.flow_request_expire_ms, 2000U, CPLAT_MEMORY_ORDER_RELEASE);
-    int wait_ms = -1;
+    flow_test_atomic_time_store(&ctx.flow_request_expire_at, flow_test_monotonic_from_ms(2000U));
+    cplat_timespan wait_span = flow_test_timespan_from_ms(-1);
     // [状態] - 双方向の送信者で、相手が切断と判定され、期限が先の状態にする。
     // Pre-Assert
     // Act
-    int actual_ret = potr_internal_flow_control_suppressed(&ctx, 1000U, &wait_ms, &allowance); // [手順] - suppressed を呼び出す。
-    uint64_t expire_after = cplat_atomic_load_u64(&ctx.flow_request_expire_ms, CPLAT_MEMORY_ORDER_ACQUIRE);
+    int actual_ret = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_span, &allowance); // [手順] - suppressed を呼び出す。
+    uint64_t expire_after = flow_test_monotonic_to_ms(flow_test_atomic_time_load(&ctx.flow_request_expire_at));
     // Assert
     EXPECT_EQ(0, actual_ret);   // [確認_正常系] - 0 であること。
     EXPECT_EQ(0U, expire_after); // [確認_正常系] - 期限が 0 へ戻ること。
@@ -716,13 +770,13 @@ TEST_F(potrFlowControlTest, suppressed_bidir_close_requested)
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx.role = POTR_ROLE_SENDER;
     cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
-    cplat_atomic_store_u64(&ctx.flow_request_expire_ms, 2000U, CPLAT_MEMORY_ORDER_RELEASE);
+    flow_test_atomic_time_store(&ctx.flow_request_expire_at, flow_test_monotonic_from_ms(2000U));
     cplat_atomic_store_i32(&ctx.close_requested, 1, CPLAT_MEMORY_ORDER_RELEASE);
-    int wait_ms = -1;
+    cplat_timespan wait_span = flow_test_timespan_from_ms(-1);
     // [状態] - 期限が先で相手が生きていても、close が開始された状態にする。
     // Pre-Assert
     // Act
-    int actual_ret = potr_internal_flow_control_suppressed(&ctx, 1000U, &wait_ms, &allowance); // [手順] - suppressed を呼び出す。
+    int actual_ret = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_span, &allowance); // [手順] - suppressed を呼び出す。
     // Assert
     EXPECT_EQ(0, actual_ret); // [確認_正常系] - 0 であること。
 }
@@ -736,13 +790,13 @@ TEST_F(potrFlowControlTest, suppressed_oneway_without_pending_skips_scan)
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.role = POTR_ROLE_SENDER;
     cplat_atomic_store_i32(&ctx.flow_request_pending, 0, CPLAT_MEMORY_ORDER_RELEASE);
-    int wait_ms = -1;
+    cplat_timespan wait_span = flow_test_timespan_from_ms(-1);
     // [状態] - multicast の送信者で、flow_request_pending を 0 にする。
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_receiver_flow_suppressed(_, _, _, _, _))
         .Times(0); // [Pre-Assert確認_異常系] - potr_internal_receiver_flow_suppressed() が呼び出されないこと。
     // Act
-    int actual_ret = potr_internal_flow_control_suppressed(&ctx, 1000U, &wait_ms, &allowance); // [手順] - suppressed を呼び出す。
+    int actual_ret = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_span, &allowance); // [手順] - suppressed を呼び出す。
     // Assert
     EXPECT_EQ(0, actual_ret); // [確認_正常系] - 0 であること。
 }
@@ -755,22 +809,25 @@ TEST_F(potrFlowControlTest, suppressed_oneway_requesting_keeps_pending)
     // Arrange
     ctx.role = POTR_ROLE_SENDER;
     cplat_atomic_store_i32(&ctx.flow_request_pending, 1, CPLAT_MEMORY_ORDER_RELEASE);
-    int wait_ms = -1;
+    cplat_timespan wait_span = flow_test_timespan_from_ms(-1);
     // [状態] - 片方向 UDP の送信者で、flow_request_pending を 1 にする。
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_receiver_flow_suppressed(_, 1000U, _, _, _))
-        .WillOnce([](potr_context *, uint64_t, uint32_t, size_t *requesting, uint64_t *until_ms) {
+    EXPECT_CALL(mock_porter, potr_internal_receiver_flow_suppressed(_, _, _, _, _))
+        .WillOnce([](potr_context *context, cplat_monotonic_time, uint32_t, size_t *requesting,
+                     cplat_monotonic_time *until_at) {
+            context->flow_receiver_limit_stalled = 1;
             *requesting = 1U;
-            *until_ms = 1030U;
+            *until_at = flow_test_monotonic_from_ms(1030U);
             return 1;
-        }); // [Pre-Assert確認_正常系] - potr_internal_receiver_flow_suppressed() が now_ms = 1000 で 1 回呼び出されること。
+        }); // [Pre-Assert確認_正常系] - potr_internal_receiver_flow_suppressed() が now_at = 1000 で 1 回呼び出されること。
             // [Pre-Assert手順] - 要求中の受信者が 1 台あり、抑制 (期限 1030) を返す。
     // Act
-    int actual_ret = potr_internal_flow_control_suppressed(&ctx, 1000U, &wait_ms, &allowance); // [手順] - suppressed を呼び出す。
+    int actual_ret = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_span, &allowance); // [手順] - suppressed を呼び出す。
     int pending = cplat_atomic_load_i32(&ctx.flow_request_pending, CPLAT_MEMORY_ORDER_ACQUIRE);
     // Assert
     EXPECT_EQ(1, actual_ret); // [確認_正常系] - 1 であること。
-    EXPECT_EQ(30, wait_ms);   // [確認_正常系] - wait_ms が残り時間の 30 であること。
+    EXPECT_EQ(static_cast<int64_t>(POTR_FLOW_QUERY_INITIAL_INTERVAL_MS), flow_test_timespan_to_ms(wait_span));
+    // [確認_正常系] - 最初の再問い合わせ予定が受信者の期限までの残り 30 [ms] より早いため、その間隔を待つこと。
     EXPECT_EQ(1, pending);    // [確認_正常系] - flow_request_pending が 1 のままであること。
 }
 // [サブ手順参照 名前=potrFlowControlTest.TearDown]
@@ -782,18 +839,18 @@ TEST_F(potrFlowControlTest, suppressed_oneway_no_requesting_clears_pending)
     // Arrange
     ctx.role = POTR_ROLE_SENDER;
     cplat_atomic_store_i32(&ctx.flow_request_pending, 1, CPLAT_MEMORY_ORDER_RELEASE);
-    int wait_ms = -1;
+    cplat_timespan wait_span = flow_test_timespan_from_ms(-1);
     // [状態] - 片方向 UDP の送信者で、flow_request_pending を 1 にする。
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_receiver_flow_suppressed(_, _, _, _, _))
-        .WillOnce([](potr_context *, uint64_t, uint32_t, size_t *requesting, uint64_t *until_ms) {
+        .WillOnce([](potr_context *, cplat_monotonic_time, uint32_t, size_t *requesting, cplat_monotonic_time *until_at) {
             *requesting = 0U;
-            *until_ms = 0U;
+            *until_at = flow_test_monotonic_from_ms(0U);
             return 0;
         }); // [Pre-Assert確認_正常系] - potr_internal_receiver_flow_suppressed() が 1 回呼び出されること。
             // [Pre-Assert手順] - 要求中の受信者がなく、抑制しない (0) を返す。
     // Act
-    int actual_ret = potr_internal_flow_control_suppressed(&ctx, 1000U, &wait_ms, &allowance); // [手順] - suppressed を呼び出す。
+    int actual_ret = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_span, &allowance); // [手順] - suppressed を呼び出す。
     int pending = cplat_atomic_load_i32(&ctx.flow_request_pending, CPLAT_MEMORY_ORDER_ACQUIRE);
     // Assert
     EXPECT_EQ(0, actual_ret); // [確認_正常系] - 0 であること。
@@ -808,18 +865,18 @@ TEST_F(potrFlowControlTest, suppressed_oneway_requesting_below_condition_keeps_p
     // Arrange
     ctx.role = POTR_ROLE_SENDER;
     cplat_atomic_store_i32(&ctx.flow_request_pending, 1, CPLAT_MEMORY_ORDER_RELEASE);
-    int wait_ms = -1;
+    cplat_timespan wait_span = flow_test_timespan_from_ms(-1);
     // [状態] - 片方向 UDP の送信者で、flow_request_pending を 1 にする。
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_receiver_flow_suppressed(_, _, _, _, _))
-        .WillOnce([](potr_context *, uint64_t, uint32_t, size_t *requesting, uint64_t *until_ms) {
+        .WillOnce([](potr_context *, cplat_monotonic_time, uint32_t, size_t *requesting, cplat_monotonic_time *until_at) {
             *requesting = 2U;
-            *until_ms = 0U;
+            *until_at = flow_test_monotonic_from_ms(0U);
             return 0;
         }); // [Pre-Assert確認_正常系] - potr_internal_receiver_flow_suppressed() が 1 回呼び出されること。
             // [Pre-Assert手順] - 要求中の受信者が 2 台あり、抑制の条件には達しない (0) を返す。
     // Act
-    int actual_ret = potr_internal_flow_control_suppressed(&ctx, 1000U, &wait_ms, &allowance); // [手順] - suppressed を呼び出す。
+    int actual_ret = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_span, &allowance); // [手順] - suppressed を呼び出す。
     int pending = cplat_atomic_load_i32(&ctx.flow_request_pending, CPLAT_MEMORY_ORDER_ACQUIRE);
     // Assert
     EXPECT_EQ(0, actual_ret); // [確認_正常系] - 0 であること。
@@ -835,12 +892,12 @@ TEST_F(potrFlowControlTest, suppressed_multi_peer_is_always_zero)
     enable_multi_peer();
     ctx.role = POTR_ROLE_SENDER;
     cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
-    cplat_atomic_store_u64(&ctx.flow_request_expire_ms, 2000U, CPLAT_MEMORY_ORDER_RELEASE);
-    int wait_ms = -1;
+    flow_test_atomic_time_store(&ctx.flow_request_expire_at, flow_test_monotonic_from_ms(2000U));
+    cplat_timespan wait_span = flow_test_timespan_from_ms(-1);
     // [状態] - N:1 モードで、期限が先で相手が生きている状態にする。
     // Pre-Assert
     // Act
-    int actual_ret = potr_internal_flow_control_suppressed(&ctx, 1000U, &wait_ms, &allowance); // [手順] - suppressed を呼び出す。
+    int actual_ret = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_span, &allowance); // [手順] - suppressed を呼び出す。
     // Assert
     EXPECT_EQ(0, actual_ret); // [確認_正常系] - 0 であること。
 }
@@ -853,11 +910,11 @@ TEST_F(potrFlowControlTest, suppressed_raw_types_are_always_zero)
     // Arrange
     potr_type types[] = {POTR_TYPE_UNICAST_RAW, POTR_TYPE_MULTICAST_RAW, POTR_TYPE_BROADCAST_RAW};
     int actual_rets[3] = {};
-    int wait_ms = -1;
+    cplat_timespan wait_span = flow_test_timespan_from_ms(-1);
     ctx.role = POTR_ROLE_SENDER;
     cplat_atomic_store_i32(&ctx.flow_request_pending, 1, CPLAT_MEMORY_ORDER_RELEASE);
     cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
-    cplat_atomic_store_u64(&ctx.flow_request_expire_ms, 2000U, CPLAT_MEMORY_ORDER_RELEASE);
+    flow_test_atomic_time_store(&ctx.flow_request_expire_at, flow_test_monotonic_from_ms(2000U));
     // [状態] - 要求が残り、期限が先で相手が生きている状態にする (ループ 3 回)。
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_receiver_flow_suppressed(_, _, _, _, _))
@@ -866,7 +923,7 @@ TEST_F(potrFlowControlTest, suppressed_raw_types_are_always_zero)
     for (size_t i = 0; i < 3; i++)
     {
         ctx.service.type = types[i];
-        actual_rets[i] = potr_internal_flow_control_suppressed(&ctx, 1000U, &wait_ms, &allowance);
+        actual_rets[i] = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_span, &allowance);
     }
     // [手順] - RAW 系の 3 種別で suppressed を呼び出し、戻り値を記録する。
     // Assert
@@ -883,14 +940,14 @@ TEST_F(potrFlowControlTest, peer_state_active)
 {
     // Arrange
     enable_multi_peer();
-    peer10->flow_request_expire_ms = 1500U;
+    peer10->flow_request_expire_at = flow_test_monotonic_from_ms(1500U);
     peer10->flow_deferred_entries = 3;
     cplat_atomic_store_i32(&peer10->health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
     int deferred = -1;
     // [状態] - N:1 モードで、ピア 10 の期限が先、相手が生きている、保留が 3 件の状態にする。
     // Pre-Assert
     // Act
-    int actual_ret = potr_internal_flow_control_peer_state(&ctx, 10U, 1000U, &deferred, nullptr); // [手順] - ピア 10 で peer_state を呼び出す。
+    int actual_ret = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(1000U), &deferred, nullptr); // [手順] - ピア 10 で peer_state を呼び出す。
     // Assert
     EXPECT_EQ(1, actual_ret);  // [確認_正常系] - 1 であること。
     EXPECT_EQ(3, deferred);    // [確認_正常系] - deferred がピアの保留件数 3 であること。
@@ -912,17 +969,17 @@ TEST_F(potrFlowControlTest, peer_state_inactive_cases)
     // [状態] - N:1 モードにし、ピア 10 の保留を 2 件にする。
     // Pre-Assert
     // Act
-    peer10->flow_request_expire_ms = 1000U;
+    peer10->flow_request_expire_at = flow_test_monotonic_from_ms(1000U);
     cplat_atomic_store_i32(&peer10->health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
-    int actual_expired = potr_internal_flow_control_peer_state(&ctx, 10U, 1000U, &deferred_expired, nullptr); // [手順] - 期限が now と同じ状態で呼び出す。
-    peer10->flow_request_expire_ms = 1500U;
+    int actual_expired = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(1000U), &deferred_expired, nullptr); // [手順] - 期限が now と同じ状態で呼び出す。
+    peer10->flow_request_expire_at = flow_test_monotonic_from_ms(1500U);
     cplat_atomic_store_i32(&peer10->health_alive, 0, CPLAT_MEMORY_ORDER_RELEASE);
-    int actual_dead = potr_internal_flow_control_peer_state(&ctx, 10U, 1000U, &deferred_dead, nullptr); // [手順] - health_alive が 0 の状態で呼び出す。
+    int actual_dead = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(1000U), &deferred_dead, nullptr); // [手順] - health_alive が 0 の状態で呼び出す。
     cplat_atomic_store_i32(&peer10->health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
     cplat_atomic_store_i32(&ctx.close_requested, 1, CPLAT_MEMORY_ORDER_RELEASE);
-    int actual_closing = potr_internal_flow_control_peer_state(&ctx, 10U, 1000U, &deferred_closing, nullptr); // [手順] - close_requested が 1 の状態で呼び出す。
+    int actual_closing = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(1000U), &deferred_closing, nullptr); // [手順] - close_requested が 1 の状態で呼び出す。
     cplat_atomic_store_i32(&ctx.close_requested, 0, CPLAT_MEMORY_ORDER_RELEASE);
-    int actual_missing = potr_internal_flow_control_peer_state(&ctx, 99U, 1000U, &deferred_missing, nullptr); // [手順] - 存在しないピア 99 で呼び出す。
+    int actual_missing = potr_internal_flow_control_peer_state(&ctx, 99U, flow_test_monotonic_from_ms(1000U), &deferred_missing, nullptr); // [手順] - 存在しないピア 99 で呼び出す。
     // Assert
     EXPECT_EQ(0, actual_expired);   // [確認_正常系] - 期限切れで 0 であること。
     EXPECT_EQ(2, deferred_expired); // [確認_正常系] - 期限切れでも deferred がピアの保留件数であること。
@@ -944,7 +1001,7 @@ TEST_F(potrFlowControlTest, peer_state_without_multi_peer)
     // [状態] - N:1 モードでない状態にする (deferred は -1 で初期化する)。
     // Pre-Assert
     // Act
-    int actual_ret = potr_internal_flow_control_peer_state(&ctx, 10U, 1000U, &deferred, nullptr); // [手順] - peer_state を呼び出す。
+    int actual_ret = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(1000U), &deferred, nullptr); // [手順] - peer_state を呼び出す。
     // Assert
     EXPECT_EQ(0, actual_ret); // [確認_正常系] - 0 であること。
     EXPECT_EQ(0, deferred);   // [確認_正常系] - deferred が 0 であること。
@@ -1058,7 +1115,7 @@ TEST_F(potrFlowControlTest, request_at_send_limit_when_occupancy_at_resume_thres
     size_t count_at_half = limits.size();
     received(POTR_PEER_NA, 3U); // [手順] - 次に受信する通番 3 (送出上限まで送り終えた) で呼び出す。
     std::vector<uint8_t> states_at_limit = states;
-    potr_internal_flow_control_tick(&ctx, 1200U); // [手順] - 再送周期の経過後に tick を呼ぶ。
+    potr_internal_flow_control_tick(&ctx, flow_test_monotonic_from_ms(1200U)); // [手順] - 再送周期の経過後に tick を呼ぶ。
     // Assert
     EXPECT_EQ(1U, count_at_half); // [確認_正常系] - 占有量が解除のしきい値以上の間は、半分を受信しても更新しないこと。
     EXPECT_EQ((std::vector<uint8_t>{kResume, kSuppress}), states_at_limit); // [確認_正常系] - 送り終えた時点で抑制の要求を送出すること。
@@ -1136,11 +1193,11 @@ TEST_F(potrFlowControlTest, tick_retries_first_notification_until_sent)
     // Pre-Assert
     // Act
     received(POTR_PEER_NA, 0U, 0);                // [手順] - 次に受信する通番 0 で呼び出す (送出は失敗する)。
-    potr_internal_flow_control_tick(&ctx, 5000U); // [手順] - tick を呼ぶ (送出は失敗する)。
+    potr_internal_flow_control_tick(&ctx, flow_test_monotonic_from_ms(5000U)); // [手順] - tick を呼ぶ (送出は失敗する)。
     int count_after_failures = sendto_count;
     sendto_result = CPLAT_OK;
-    potr_internal_flow_control_tick(&ctx, 5200U); // [手順] - 送出を成功させて tick を呼ぶ。
-    potr_internal_flow_control_tick(&ctx, 5400U); // [手順] - もう一度 tick を呼ぶ。
+    potr_internal_flow_control_tick(&ctx, flow_test_monotonic_from_ms(5200U)); // [手順] - 送出を成功させて tick を呼ぶ。
+    potr_internal_flow_control_tick(&ctx, flow_test_monotonic_from_ms(5400U)); // [手順] - もう一度 tick を呼ぶ。
     // Assert
     EXPECT_EQ(2, count_after_failures); // [確認_異常系] - 失敗の間は、呼び出しと tick のたびに送出を試みること。
     EXPECT_EQ(3, sendto_count);         // [確認_正常系] - 成功した後の tick では送出しないこと。
@@ -1200,9 +1257,9 @@ TEST_F(potrFlowControlTest, multi_peer_tick_frees_account_of_released_peer)
     received(12U, 0U, 0); // [状態] - 存在しないピア 12 の PING を受理する (送出先がなく送出しない)。
     // Pre-Assert
     // Act
-    potr_internal_flow_control_tick(&ctx, 1000U); // [手順] - tick を呼ぶ。
+    potr_internal_flow_control_tick(&ctx, flow_test_monotonic_from_ms(1000U)); // [手順] - tick を呼ぶ。
     size_t find_after_first = find_ids.size();
-    potr_internal_flow_control_tick(&ctx, 1200U); // [手順] - もう一度 tick を呼ぶ。
+    potr_internal_flow_control_tick(&ctx, flow_test_monotonic_from_ms(1200U)); // [手順] - もう一度 tick を呼ぶ。
     // Assert
     EXPECT_EQ((std::vector<potr_peer_id>{12U, 12U}), find_ids); // [確認_正常系] - 最初の tick でピア 12 を検索し、2 回目は検索しないこと。
     EXPECT_EQ(2U, find_after_first); // [確認_正常系] - 最初の tick の時点で検索が 2 回であること。
@@ -1218,23 +1275,23 @@ TEST_F(potrFlowControlTest, suppressed_bidir_send_limit)
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx.role = POTR_ROLE_SENDER;
     cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
-    cplat_atomic_store_u64(&ctx.flow_limit_received_ms, 900U, CPLAT_MEMORY_ORDER_RELEASE);
+    flow_test_atomic_time_store(&ctx.flow_limit_received_at, flow_test_monotonic_from_ms(900U));
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD | 103U, CPLAT_MEMORY_ORDER_RELEASE);
-    int wait_ms = -1;
+    cplat_timespan wait_span = flow_test_timespan_from_ms(-1);
     // [状態] - 双方向の送信者で、相手が生きており、要求なしで送出上限 103 (時刻 900 に受けた) を保持する。
     // Pre-Assert
     // Act
     ctx.send_window.next_seq = 100U;
-    int actual_below = potr_internal_flow_control_suppressed(&ctx, 1000U, &wait_ms, &allowance); // [手順] - 次の通番 100 で呼び出す。
+    int actual_below = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_span, &allowance); // [手順] - 次の通番 100 で呼び出す。
     uint32_t allowance_below = allowance;
     ctx.send_window.next_seq = 103U;
-    int actual_reached = potr_internal_flow_control_suppressed(&ctx, 1000U, &wait_ms, &allowance); // [手順] - 次の通番 103 で呼び出す。
+    int actual_reached = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_span, &allowance); // [手順] - 次の通番 103 で呼び出す。
     // Assert
     EXPECT_EQ(0, actual_below);       // [確認_正常系] - 送出上限の手前では抑制しないこと。
     EXPECT_EQ(3U, allowance_below);   // [確認_正常系] - 送出できる数が 103 − 100 であること。
     EXPECT_EQ(1, actual_reached);     // [確認_正常系] - 送出上限に達したら抑制すること。
-    EXPECT_EQ(10, wait_ms);           // [確認_正常系] - 最初の問い合わせまでの 10 [ms] を待機上限とすること。
-    EXPECT_EQ(1000U, ctx.flow_limit_stalled_ms); // [確認_正常系] - 止まった時点 1000 を記録すること。
+    EXPECT_EQ(10, flow_test_timespan_to_ms(wait_span));           // [確認_正常系] - 最初の問い合わせまでの 10 [ms] を待機上限とすること。
+    EXPECT_EQ(1000U, flow_test_monotonic_to_ms(ctx.flow_limit_stalled_at)); // [確認_正常系] - 止まった時点 1000 を記録すること。
 }
 // [サブ手順参照 名前=potrFlowControlTest.TearDown]
 
@@ -1247,21 +1304,21 @@ TEST_F(potrFlowControlTest, suppressed_bidir_send_limit_expires_after_lifetime)
     ctx.role = POTR_ROLE_SENDER;
     ctx.send_window.next_seq = 103U;
     cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
-    cplat_atomic_store_u64(&ctx.flow_limit_received_ms, 900U, CPLAT_MEMORY_ORDER_RELEASE);
+    flow_test_atomic_time_store(&ctx.flow_limit_received_at, flow_test_monotonic_from_ms(900U));
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD | 103U, CPLAT_MEMORY_ORDER_RELEASE);
-    int wait_ms = -1;
-    ASSERT_EQ(1, potr_internal_flow_control_suppressed(&ctx, 1000U, &wait_ms, &allowance));
+    cplat_timespan wait_span = flow_test_timespan_from_ms(-1);
+    ASSERT_EQ(1, potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_span, &allowance));
     // [状態] - 次の通番が送出上限 103 に達した状態で、時刻 1000 に止まる (有効期限 1000 [ms])。
     // [状態確認] - suppressed の戻り値が 1 であること。
     // Pre-Assert
     // Act
-    int actual_before = potr_internal_flow_control_suppressed(&ctx, 1999U, &wait_ms, &allowance); // [手順] - 時刻 1999 に呼び出す。
-    int actual_expired = potr_internal_flow_control_suppressed(&ctx, 2000U, &wait_ms, &allowance); // [手順] - 時刻 2000 に呼び出す。
+    int actual_before = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1999U), &wait_span, &allowance); // [手順] - 時刻 1999 に呼び出す。
+    int actual_expired = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(2000U), &wait_span, &allowance); // [手順] - 時刻 2000 に呼び出す。
     uint32_t allowance_expired = allowance;
     uint64_t limit_after_expired = cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
-    cplat_atomic_store_u64(&ctx.flow_limit_received_ms, 2100U, CPLAT_MEMORY_ORDER_RELEASE);
+    flow_test_atomic_time_store(&ctx.flow_limit_received_at, flow_test_monotonic_from_ms(2100U));
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD | 103U, CPLAT_MEMORY_ORDER_RELEASE);
-    int actual_again = potr_internal_flow_control_suppressed(&ctx, 2100U, &wait_ms, &allowance);
+    int actual_again = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(2100U), &wait_span, &allowance);
     // [手順] - 時刻 2100 に同じ送出上限のパケットを受けた状態で、時刻 2100 に呼び出す。
     // Assert
     EXPECT_EQ(1, actual_before);  // [確認_正常系] - 有効期限の経過前は抑制を続けること。
@@ -1280,19 +1337,19 @@ TEST_F(potrFlowControlTest, suppressed_bidir_send_limit_dead_peer_and_close)
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx.role = POTR_ROLE_SENDER;
     ctx.send_window.next_seq = 103U;
-    cplat_atomic_store_u64(&ctx.flow_limit_received_ms, 900U, CPLAT_MEMORY_ORDER_RELEASE);
-    int wait_ms = -1;
+    flow_test_atomic_time_store(&ctx.flow_limit_received_at, flow_test_monotonic_from_ms(900U));
+    cplat_timespan wait_span = flow_test_timespan_from_ms(-1);
     // [状態] - 双方向の送信者で、次の通番を 103 にする。
     // Pre-Assert
     // Act
     cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD | 103U, CPLAT_MEMORY_ORDER_RELEASE);
     cplat_atomic_store_i32(&ctx.close_requested, 1, CPLAT_MEMORY_ORDER_RELEASE);
-    int actual_closing = potr_internal_flow_control_suppressed(&ctx, 1000U, &wait_ms, &allowance);
+    int actual_closing = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_span, &allowance);
     // [手順] - 送出上限に達し、close が開始された状態で呼び出す。
     cplat_atomic_store_i32(&ctx.close_requested, 0, CPLAT_MEMORY_ORDER_RELEASE);
     cplat_atomic_store_i32(&ctx.health_alive, 0, CPLAT_MEMORY_ORDER_RELEASE);
-    int actual_dead = potr_internal_flow_control_suppressed(&ctx, 1000U, &wait_ms, &allowance);
+    int actual_dead = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_span, &allowance);
     // [手順] - 送出上限に達し、相手を切断と判定した状態で呼び出す。
     uint64_t limit_after_dead = cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
     // Assert
@@ -1310,22 +1367,22 @@ TEST_F(potrFlowControlTest, peer_state_send_limit)
     enable_multi_peer();
     int deferred = -1;
     peer10->send_window.next_seq = 5U;
-    peer10->flow_limit_received_ms = 900U;
+    peer10->flow_limit_received_at = flow_test_monotonic_from_ms(900U);
     cplat_atomic_store_i32(&peer10->health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
     // [状態] - N:1 モードで、ピア 10 の次の通番を 5、相手が生きている状態にする。
     // Pre-Assert
     // Act
     peer10->flow_send_limit = POTR_FLOW_SEND_LIMIT_HELD | 6U;
-    int actual_below = potr_internal_flow_control_peer_state(&ctx, 10U, 1000U, &deferred, nullptr); // [手順] - 送出上限 6 で呼び出す。
+    int actual_below = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(1000U), &deferred, nullptr); // [手順] - 送出上限 6 で呼び出す。
     peer10->flow_send_limit = POTR_FLOW_SEND_LIMIT_HELD | 5U;
-    int actual_reached = potr_internal_flow_control_peer_state(&ctx, 10U, 1000U, &deferred, nullptr); // [手順] - 送出上限 5 で呼び出す。
-    int actual_expired = potr_internal_flow_control_peer_state(&ctx, 10U, 2000U, &deferred, nullptr);
+    int actual_reached = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(1000U), &deferred, nullptr); // [手順] - 送出上限 5 で呼び出す。
+    int actual_expired = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(2000U), &deferred, nullptr);
     // [手順] - 止まった時点 1000 から有効期限 1000 [ms] が経過した時刻 2000 に呼び出す。
     uint64_t limit_after_expiry = peer10->flow_send_limit;
     peer10->flow_send_limit = POTR_FLOW_SEND_LIMIT_HELD | 5U;
-    peer10->flow_limit_received_ms = 2500U;
+    peer10->flow_limit_received_at = flow_test_monotonic_from_ms(2500U);
     cplat_atomic_store_i32(&peer10->health_alive, 0, CPLAT_MEMORY_ORDER_RELEASE);
-    int actual_dead = potr_internal_flow_control_peer_state(&ctx, 10U, 2500U, &deferred, nullptr);
+    int actual_dead = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(2500U), &deferred, nullptr);
     // [手順] - 新しい送出上限 5 を受けた後、相手を切断と判定した状態で呼び出す。
     // Assert
     EXPECT_EQ(0, actual_below);   // [確認_正常系] - 送出上限の手前では抑制しないこと。
@@ -1349,24 +1406,24 @@ TEST_F(potrFlowControlTest, peer_state_reports_allowance)
     uint32_t allowance_reached = 0U;
     uint32_t allowance_missing = 0U;
     peer10->send_window.next_seq = 5U;
-    peer10->flow_limit_received_ms = 900U;
-    peer10->flow_last_data_send_ms = 950U;
+    peer10->flow_limit_received_at = flow_test_monotonic_from_ms(900U);
+    peer10->flow_last_data_send_at = flow_test_monotonic_from_ms(950U);
     cplat_atomic_store_i32(&peer10->health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
     // [状態] - N:1 モードで、ピア 10 の次の通番を 5、最後の DATA の送出を 950 [ms]、相手が生きている状態にする。
     // Pre-Assert
     // Act
     peer10->flow_send_limit = POTR_FLOW_SEND_LIMIT_UNLIMITED;
-    int actual_unlimited = potr_internal_flow_control_peer_state(&ctx, 10U, 1000U, &deferred, &allowance_unlimited);
+    int actual_unlimited = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(1000U), &deferred, &allowance_unlimited);
     // [手順] - 送出上限なしで呼び出す。
     peer10->flow_send_limit = POTR_FLOW_SEND_LIMIT_HELD | 8U;
-    (void)potr_internal_flow_control_peer_state(&ctx, 10U, 1000U, &deferred, nullptr);
+    (void)potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(1000U), &deferred, nullptr);
     // [手順] - 送出上限 8 で、送出できる数を求めずに呼び出し、ロックを取らない判定の記録を作る。
-    int actual_held = potr_internal_flow_control_peer_state(&ctx, 10U, 1000U, &deferred, &allowance_held);
+    int actual_held = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(1000U), &deferred, &allowance_held);
     // [手順] - 送出上限 8 で、送出できる数を求めて呼び出す。
     peer10->flow_send_limit = POTR_FLOW_SEND_LIMIT_HELD | 5U;
-    int actual_reached = potr_internal_flow_control_peer_state(&ctx, 10U, 1000U, &deferred, &allowance_reached);
+    int actual_reached = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(1000U), &deferred, &allowance_reached);
     // [手順] - 送出上限 5 (次の通番と同じ) で呼び出す。
-    int actual_missing = potr_internal_flow_control_peer_state(&ctx, 99U, 1000U, &deferred, &allowance_missing);
+    int actual_missing = potr_internal_flow_control_peer_state(&ctx, 99U, flow_test_monotonic_from_ms(1000U), &deferred, &allowance_missing);
     // [手順] - 存在しないピア 99 で呼び出す。
     // Assert
     EXPECT_EQ(0, actual_unlimited);              // [確認_正常系] - 送出上限なしでは抑制しないこと。
@@ -1385,39 +1442,46 @@ TEST_F(potrFlowControlTest, peer_state_reports_allowance)
 TEST_F(potrFlowControlTest, flow_send_limit_judge_cases)
 {
     // Arrange
-    uint64_t stalled_ms = 777U;
-    uint64_t until_ms = 0U;
+    cplat_monotonic_time zero_at = flow_test_monotonic_from_ms(0U);
+    cplat_monotonic_time stalled_at = flow_test_monotonic_from_ms(777U);
+    cplat_monotonic_time until_at = flow_test_monotonic_from_ms(0U);
     uint32_t judged_allowance = 0U;
     // [状態] - 止まった時刻の格納先を 777 で初期化する。
     // Pre-Assert
     // Act
     potr_internal_send_limit_state actual_unlimited = flow_send_limit_judge(
-        POTR_FLOW_SEND_LIMIT_UNLIMITED, 0U, &stalled_ms, 10U, 1000U, 1000U, &until_ms, &judged_allowance);
+        POTR_FLOW_SEND_LIMIT_UNLIMITED, zero_at, &stalled_at, 10U, flow_test_monotonic_from_ms(1000U),
+        flow_test_timespan_from_ms(1000), &until_at, &judged_allowance);
     // [手順] - 状態「上限なし」で判定する。
-    uint64_t stalled_after_none = stalled_ms;
+    cplat_monotonic_time stalled_after_none = stalled_at;
     uint32_t allowance_none = judged_allowance;
     potr_internal_send_limit_state actual_no_peer = flow_send_limit_judge(
-        POTR_FLOW_SEND_LIMIT_NO_PEER, 0U, &stalled_ms, 10U, 1000U, 1000U, &until_ms, &judged_allowance);
+        POTR_FLOW_SEND_LIMIT_NO_PEER, zero_at, &stalled_at, 10U, flow_test_monotonic_from_ms(1000U),
+        flow_test_timespan_from_ms(1000), &until_at, &judged_allowance);
     // [手順] - 状態「相手なし」で判定する。
     potr_internal_send_limit_state actual_unnotified_open = flow_send_limit_judge(
-        POTR_FLOW_SEND_LIMIT_UNNOTIFIED | 10U, 0U, &stalled_ms, 13U, 1000U, 1000U, &until_ms, &judged_allowance);
+        POTR_FLOW_SEND_LIMIT_UNNOTIFIED | 10U, zero_at, &stalled_at, 13U, flow_test_monotonic_from_ms(1000U),
+        flow_test_timespan_from_ms(1000), &until_at, &judged_allowance);
     uint32_t allowance_unnotified = judged_allowance;
     // [手順] - 状態「未通知」(基準 10、初期の幅 4 で上限 14)、次の通番 13 で判定する。
     potr_internal_send_limit_state actual_unnotified_reached = flow_send_limit_judge(
-        POTR_FLOW_SEND_LIMIT_UNNOTIFIED | 10U, 0U, &stalled_ms, 14U, 1000U, 1000U, &until_ms, &judged_allowance);
+        POTR_FLOW_SEND_LIMIT_UNNOTIFIED | 10U, zero_at, &stalled_at, 14U, flow_test_monotonic_from_ms(1000U),
+        flow_test_timespan_from_ms(1000), &until_at, &judged_allowance);
     // [手順] - 状態「未通知」(基準 10、上限 14)、次の通番 14 で判定する。
-    stalled_ms = 0U;
+    stalled_at = zero_at;
     potr_internal_send_limit_state actual_wrap = flow_send_limit_judge(
-        POTR_FLOW_SEND_LIMIT_HELD | 2U, 0U, &stalled_ms, 0xFFFFFFFFU, 1000U, 1000U, &until_ms, &judged_allowance);
+        POTR_FLOW_SEND_LIMIT_HELD | 2U, zero_at, &stalled_at, 0xFFFFFFFFU, flow_test_monotonic_from_ms(1000U),
+        flow_test_timespan_from_ms(1000), &until_at, &judged_allowance);
     // [手順] - 送出上限 2、次の通番 0xFFFFFFFF (循環の直前) で判定する。
     uint32_t allowance_wrap = judged_allowance;
     potr_internal_send_limit_state actual_reached = flow_send_limit_judge(
-        POTR_FLOW_SEND_LIMIT_HELD | 2U, 0U, &stalled_ms, 3U, 1000U, 1000U, &until_ms, &judged_allowance);
+        POTR_FLOW_SEND_LIMIT_HELD | 2U, zero_at, &stalled_at, 3U, flow_test_monotonic_from_ms(1000U),
+        flow_test_timespan_from_ms(1000), &until_at, &judged_allowance);
     // [手順] - 送出上限 2、次の通番 3 (送出上限を 1 超えた) で判定する。
     // Assert
     EXPECT_EQ(POTR_SEND_LIMIT_OPEN, actual_unlimited); // [確認_正常系] - 上限なしは POTR_SEND_LIMIT_OPEN であること。
     EXPECT_EQ(POTR_SEND_LIMIT_OPEN, actual_no_peer);   // [確認_正常系] - 相手なしは POTR_SEND_LIMIT_OPEN であること。
-    EXPECT_EQ(0U, stalled_after_none);            // [確認_正常系] - 止まった時刻を 0 へ戻すこと。
+    EXPECT_EQ(0U, flow_test_monotonic_to_ms(stalled_after_none)); // [確認_正常系] - 止まった時刻を 0 へ戻すこと。
     EXPECT_EQ(UINT32_MAX, allowance_none);        // [確認_正常系] - 送出できる数が UINT32_MAX であること。
     EXPECT_EQ(POTR_SEND_LIMIT_OPEN, actual_unnotified_open);       // [確認_正常系] - 初期の幅の手前では OPEN であること。
     EXPECT_EQ(1U, allowance_unnotified);                           // [確認_正常系] - 残り 1 パケットであること。
@@ -1425,8 +1489,8 @@ TEST_F(potrFlowControlTest, flow_send_limit_judge_cases)
     EXPECT_EQ(POTR_SEND_LIMIT_OPEN, actual_wrap); // [確認_正常系] - 循環をまたぐ手前の通番では上限に達していないこと。
     EXPECT_EQ(3U, allowance_wrap);                // [確認_正常系] - 送出できる数が 3 (0xFFFFFFFF、0、1) であること。
     EXPECT_EQ(POTR_SEND_LIMIT_REACHED, actual_reached); // [確認_正常系] - 送出上限を超えた通番で上限に達すること。
-    EXPECT_EQ(1000U, stalled_ms);                 // [確認_正常系] - 止まった時刻 1000 を記録すること。
-    EXPECT_EQ(2000U, until_ms);                   // [確認_正常系] - 破棄する時刻が 1000 + 1000 であること。
+    EXPECT_EQ(1000U, flow_test_monotonic_to_ms(stalled_at)); // [確認_正常系] - 止まった時刻 1000 を記録すること。
+    EXPECT_EQ(2000U, flow_test_monotonic_to_ms(until_at)); // [確認_正常系] - 破棄する時刻が 1000 + 1000 であること。
 }
 // [サブ手順参照 名前=potrFlowControlTest.TearDown]
 
@@ -1436,7 +1500,7 @@ TEST_F(potrFlowControlTest, peer_tracking_counts_each_peer_once_on_packet)
 {
     // Arrange
     enable_multi_peer();
-    now_ms = 5000U;
+    now_at = flow_test_monotonic_from_ms(5000U);
     potr_packet suppress = make_packet(kSuppressPayload);
     potr_packet resume = make_packet(kResumePayload);
     int idle_before = potr_internal_flow_control_peers_idle(&ctx);
@@ -1467,7 +1531,7 @@ TEST_F(potrFlowControlTest, peer_tracking_returns_to_zero_after_request_expiry_a
 {
     // Arrange
     enable_multi_peer();
-    now_ms = 5000U;
+    now_at = flow_test_monotonic_from_ms(5000U);
     potr_packet suppress = make_packet(kSuppressPayload);
     int deferred = -1;
     peer10->send_window.next_seq = 300U;
@@ -1476,14 +1540,14 @@ TEST_F(potrFlowControlTest, peer_tracking_returns_to_zero_after_request_expiry_a
     // [状態] - 時刻 5000 にピア 10 から抑制の要求 (期限 6000、送出上限 300) を受け、次の通番を 300 (送出上限に到達) にする。
     // Pre-Assert
     // Act
-    int actual_requesting = potr_internal_flow_control_peer_state(&ctx, 10U, 5500U, &deferred, nullptr);
+    int actual_requesting = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(5500U), &deferred, nullptr);
     // [手順] - 要求の期限内の時刻 5500 に判定する (送出上限で止まった時点を 5500 と記録する)。
     int32_t count_requesting = cplat_atomic_load_i32(&ctx.flow_tracked_peers, CPLAT_MEMORY_ORDER_ACQUIRE);
-    int actual_limited = potr_internal_flow_control_peer_state(&ctx, 10U, 6000U, &deferred, nullptr);
+    int actual_limited = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(6000U), &deferred, nullptr);
     // [手順] - 要求の期限 6000 に判定する (送出上限は止まった時点 5500 から有効期限内)。
-    uint64_t expire_after_expiry = peer10->flow_request_expire_ms;
+    uint64_t expire_after_expiry = flow_test_monotonic_to_ms(peer10->flow_request_expire_at);
     int32_t count_limited = cplat_atomic_load_i32(&ctx.flow_tracked_peers, CPLAT_MEMORY_ORDER_ACQUIRE);
-    int actual_discarded = potr_internal_flow_control_peer_state(&ctx, 10U, 6500U, &deferred, nullptr);
+    int actual_discarded = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(6500U), &deferred, nullptr);
     // [手順] - 止まった時点 5500 から有効期限 1000 [ms] が経過した時刻 6500 に判定する。
     int32_t count_discarded = cplat_atomic_load_i32(&ctx.flow_tracked_peers, CPLAT_MEMORY_ORDER_ACQUIRE);
     // Assert
@@ -1504,7 +1568,7 @@ TEST_F(potrFlowControlTest, peer_tracking_returns_to_zero_on_dead_peer)
 {
     // Arrange
     enable_multi_peer();
-    now_ms = 5000U;
+    now_at = flow_test_monotonic_from_ms(5000U);
     potr_packet suppress = make_packet(kSuppressPayload);
     int deferred = -1;
     potr_internal_flow_control_on_packet(&ctx, peer10, &suppress);
@@ -1513,7 +1577,7 @@ TEST_F(potrFlowControlTest, peer_tracking_returns_to_zero_on_dead_peer)
     // Pre-Assert
     // Act
     int32_t count_before = cplat_atomic_load_i32(&ctx.flow_tracked_peers, CPLAT_MEMORY_ORDER_ACQUIRE);
-    int actual_ret = potr_internal_flow_control_peer_state(&ctx, 10U, 5500U, &deferred, nullptr); // [手順] - 時刻 5500 に判定する。
+    int actual_ret = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(5500U), &deferred, nullptr); // [手順] - 時刻 5500 に判定する。
     int32_t count_after = cplat_atomic_load_i32(&ctx.flow_tracked_peers, CPLAT_MEMORY_ORDER_ACQUIRE);
     // Assert
     EXPECT_EQ(1, count_before); // [確認_正常系] - 切断の判定の前は 1 として数えていること。
@@ -1535,10 +1599,10 @@ TEST_F(potrFlowControlTest, peer_sync_and_untrack_keep_count_consistent)
     potr_internal_flow_control_peer_sync(&ctx, peer10); // [手順] - 状態を変えずにもう一度反映する。
     int32_t count_synced = cplat_atomic_load_i32(&ctx.flow_tracked_peers, CPLAT_MEMORY_ORDER_ACQUIRE);
     peer10->flow_send_limit = POTR_FLOW_SEND_LIMIT_UNLIMITED;
-    peer10->flow_request_expire_ms = 0U;
+    peer10->flow_request_expire_at = flow_test_monotonic_from_ms(0U);
     potr_internal_flow_control_peer_sync(&ctx, peer10); // [手順] - 上限なし (通知済み) へ戻した後に反映する。
     int32_t count_cleared = cplat_atomic_load_i32(&ctx.flow_tracked_peers, CPLAT_MEMORY_ORDER_ACQUIRE);
-    peer10->flow_request_expire_ms = 2000U;
+    peer10->flow_request_expire_at = flow_test_monotonic_from_ms(2000U);
     potr_internal_flow_control_peer_sync(&ctx, peer10); // [手順] - 抑制の要求を保持した後に反映する。
     potr_internal_flow_control_peer_untrack(&ctx, peer10); // [手順] - ピアの解放と同じく数から外す。
     potr_internal_flow_control_peer_untrack(&ctx, peer10); // [手順] - もう一度外す。
@@ -1560,7 +1624,7 @@ TEST_F(potrFlowControlTest, initial_width_blocks_at_four_and_unblocks_on_limit_o
         (uint8_t)POTR_FLOW_CONTROL_STATE_UNLIMITED, 0U, 0U, 0U, 0U};
     potr_packet resume = make_packet(kResumePayload);
     potr_packet unlimited = make_packet(unlimited_payload);
-    int wait_ms = -1;
+    cplat_timespan wait_span = flow_test_timespan_from_ms(-1);
     ctx.service.type = POTR_TYPE_TCP;
     ctx.role = POTR_ROLE_SENDER;
     cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
@@ -1568,29 +1632,29 @@ TEST_F(potrFlowControlTest, initial_width_blocks_at_four_and_unblocks_on_limit_o
     // Pre-Assert
     // Act
     ctx.send_window.next_seq = 3U;
-    int before_limit = potr_internal_flow_control_suppressed(&ctx, 1000U, &wait_ms, &allowance);
+    int before_limit = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_span, &allowance);
     uint32_t allowance_before = allowance;
     ctx.send_window.next_seq = 4U;
-    int at_limit_first = potr_internal_flow_control_suppressed(&ctx, 1000U, &wait_ms, &allowance);
-    int wait_tcp = wait_ms;
-    int at_limit_after_10ms = potr_internal_flow_control_suppressed(&ctx, 1010U, &wait_ms, &allowance);
+    int at_limit_first = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_span, &allowance);
+    cplat_timespan wait_tcp = wait_span;
+    int at_limit_after_10ms = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1010U), &wait_span, &allowance);
     int sent_on_tcp = sendto_count;
     // [手順] - 次の通番 3 と 4 で判定し、TCP では 10 [ms] 経過しても問い合わせを送出しないことを確認する。
     potr_internal_flow_control_on_packet(&ctx, nullptr, &resume);
-    int after_resume = potr_internal_flow_control_suppressed(&ctx, 1020U, &wait_ms, &allowance);
+    int after_resume = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1020U), &wait_span, &allowance);
     // [手順] - 送出上限 300 の解除パケットを受理して判定する。
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_UNNOTIFIED | 4U, CPLAT_MEMORY_ORDER_RELEASE);
     ctx.send_window.next_seq = 8U;
-    int re_stalled = potr_internal_flow_control_suppressed(&ctx, 1030U, &wait_ms, &allowance);
+    int re_stalled = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1030U), &wait_span, &allowance);
     potr_internal_flow_control_on_packet(&ctx, nullptr, &unlimited);
-    int after_unlimited = potr_internal_flow_control_suppressed(&ctx, 1040U, &wait_ms, &allowance);
+    int after_unlimited = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1040U), &wait_span, &allowance);
     uint32_t allowance_unlimited = allowance;
     // [手順] - 未通知 (基準 4、上限 8) で止まった後、上限なしパケットを受理して判定する。
     // Assert
     EXPECT_EQ(0, before_limit);        // [確認_正常系] - 3 パケット目までは止まらないこと。
     EXPECT_EQ(1U, allowance_before);   // [確認_正常系] - 残り 1 パケットであること。
     EXPECT_EQ(1, at_limit_first);      // [確認_正常系] - 4 パケットで止まること。
-    EXPECT_EQ(50, wait_tcp);           // [確認_正常系] - TCP は問い合わせを行わず通常の待機上限であること。
+    EXPECT_EQ(50, flow_test_timespan_to_ms(wait_tcp));           // [確認_正常系] - TCP は問い合わせを行わず通常の待機上限であること。
     EXPECT_EQ(1, at_limit_after_10ms); // [確認_正常系] - 10 [ms] 後も止まり続けること。
     EXPECT_EQ(0, sent_on_tcp);         // [確認_正常系] - TCP は問い合わせを送出しないこと。
     EXPECT_EQ(0, after_resume);        // [確認_正常系] - 送出上限の通知で解けること。
@@ -1605,7 +1669,7 @@ TEST_F(potrFlowControlTest, initial_width_blocks_at_four_and_unblocks_on_limit_o
 TEST_F(potrFlowControlTest, query_backoff_reset_and_suppress_only_no_query)
 {
     // Arrange
-    int wait_ms = -1;
+    cplat_timespan wait_span = flow_test_timespan_from_ms(-1);
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx.role = POTR_ROLE_SENDER;
     ctx.send_window.next_seq = 4U;
@@ -1613,33 +1677,33 @@ TEST_F(potrFlowControlTest, query_backoff_reset_and_suppress_only_no_query)
     // [状態] - 双方向 UDP 送信者で未通知 (上限 4) に達し、再送周期上限 200 [ms] の状態にする。
     // Pre-Assert
     // Act
-    EXPECT_EQ(1, potr_internal_flow_control_suppressed(&ctx, 1000U, &wait_ms, &allowance));
+    EXPECT_EQ(1, potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_span, &allowance));
     int count_at_start = sendto_count;
-    EXPECT_EQ(1, potr_internal_flow_control_suppressed(&ctx, 1010U, &wait_ms, &allowance)); // +10 ms -> 1 回目
+    EXPECT_EQ(1, potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1010U), &wait_span, &allowance)); // +10 ms -> 1 回目
     int count_10 = sendto_count;
-    EXPECT_EQ(1, potr_internal_flow_control_suppressed(&ctx, 1029U, &wait_ms, &allowance)); // +19 ms -> まだ
+    EXPECT_EQ(1, potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1029U), &wait_span, &allowance)); // +19 ms -> まだ
     int count_29 = sendto_count;
-    EXPECT_EQ(1, potr_internal_flow_control_suppressed(&ctx, 1030U, &wait_ms, &allowance)); // +20 ms -> 2 回目
+    EXPECT_EQ(1, potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1030U), &wait_span, &allowance)); // +20 ms -> 2 回目
     int count_30 = sendto_count;
-    EXPECT_EQ(1, potr_internal_flow_control_suppressed(&ctx, 1070U, &wait_ms, &allowance)); // +40 ms -> 3 回目
-    EXPECT_EQ(1, potr_internal_flow_control_suppressed(&ctx, 1150U, &wait_ms, &allowance)); // +80 ms -> 4 回目
-    EXPECT_EQ(1, potr_internal_flow_control_suppressed(&ctx, 1310U, &wait_ms, &allowance)); // +160 ms -> 5 回目
-    EXPECT_EQ(1, potr_internal_flow_control_suppressed(&ctx, 1510U, &wait_ms, &allowance)); // +200 ms (上限) -> 6 回目
+    EXPECT_EQ(1, potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1070U), &wait_span, &allowance)); // +40 ms -> 3 回目
+    EXPECT_EQ(1, potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1150U), &wait_span, &allowance)); // +80 ms -> 4 回目
+    EXPECT_EQ(1, potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1310U), &wait_span, &allowance)); // +160 ms -> 5 回目
+    EXPECT_EQ(1, potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1510U), &wait_span, &allowance)); // +200 ms (上限) -> 6 回目
     int count_cap = sendto_count;
     // [手順] - 10, 20, 40, 80, 160, 200 [ms] の間隔で問い合わせを送出させる。
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD | 10U, CPLAT_MEMORY_ORDER_RELEASE);
-    EXPECT_EQ(0, potr_internal_flow_control_suppressed(&ctx, 1520U, &wait_ms, &allowance));
+    EXPECT_EQ(0, potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1520U), &wait_span, &allowance));
     // [手順] - 送出上限を進めて止まりを解き、間隔を元に戻させる。
-    cplat_atomic_store_u64(&ctx.flow_request_expire_ms, 2000U, CPLAT_MEMORY_ORDER_RELEASE);
-    EXPECT_EQ(1, potr_internal_flow_control_suppressed(&ctx, 1530U, &wait_ms, &allowance));
-    EXPECT_EQ(1, potr_internal_flow_control_suppressed(&ctx, 1550U, &wait_ms, &allowance));
+    flow_test_atomic_time_store(&ctx.flow_request_expire_at, flow_test_monotonic_from_ms(2000U));
+    EXPECT_EQ(1, potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1530U), &wait_span, &allowance));
+    EXPECT_EQ(1, potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1550U), &wait_span, &allowance));
     int count_suppress_only = sendto_count;
     // [手順] - 抑制の要求だけで止まっている間に 20 [ms] 進める。
-    cplat_atomic_store_u64(&ctx.flow_request_expire_ms, 0U, CPLAT_MEMORY_ORDER_RELEASE);
+    flow_test_atomic_time_store(&ctx.flow_request_expire_at, flow_test_monotonic_from_ms(0U));
     ctx.send_window.next_seq = 10U;
-    EXPECT_EQ(1, potr_internal_flow_control_suppressed(&ctx, 1600U, &wait_ms, &allowance));
-    int wait_after_reset = wait_ms;
-    EXPECT_EQ(1, potr_internal_flow_control_suppressed(&ctx, 1610U, &wait_ms, &allowance));
+    EXPECT_EQ(1, potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1600U), &wait_span, &allowance));
+    cplat_timespan wait_after_reset = wait_span;
+    EXPECT_EQ(1, potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1610U), &wait_span, &allowance));
     // [手順] - 再び送出上限に達した 10 [ms] 後に問い合わせが送出されることを確認する。
     // Assert
     EXPECT_EQ(0, count_at_start);        // [確認_正常系] - 止まり始めた直後は問い合わせを送出しないこと。
@@ -1648,7 +1712,7 @@ TEST_F(potrFlowControlTest, query_backoff_reset_and_suppress_only_no_query)
     EXPECT_EQ(2, count_30);              // [確認_正常系] - さらに 20 [ms] 後に 2 回目を送出すること。
     EXPECT_EQ(6, count_cap);             // [確認_正常系] - 上限 200 [ms] で 6 回送出すること。
     EXPECT_EQ(6, count_suppress_only);   // [確認_正常系] - 抑制の要求だけでは問い合わせを送出しないこと。
-    EXPECT_EQ(10, wait_after_reset);     // [確認_正常系] - 解けた後は最初の間隔 10 [ms] に戻ること。
+    EXPECT_EQ(10, flow_test_timespan_to_ms(wait_after_reset));     // [確認_正常系] - 解けた後は最初の間隔 10 [ms] に戻ること。
     EXPECT_EQ(7, sendto_count);          // [確認_正常系] - 再停止の 10 [ms] 後に 7 回目を送出すること。
     EXPECT_EQ((uint8_t)POTR_FLOW_CONTROL_STATE_QUERY, states.back()); // [確認_正常系] - 送出状態が「問い合わせ」であること。
 }
@@ -1659,7 +1723,7 @@ TEST_F(potrFlowControlTest, query_backoff_reset_and_suppress_only_no_query)
 TEST_F(potrFlowControlTest, udp_expiry_keeps_limit_with_packets_and_recovers_from_no_peer)
 {
     // Arrange
-    int wait_ms = -1;
+    cplat_timespan wait_span = flow_test_timespan_from_ms(-1);
     potr_packet ping = {};
     ping.flags = POTR_FLAG_PING;
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
@@ -1667,21 +1731,21 @@ TEST_F(potrFlowControlTest, udp_expiry_keeps_limit_with_packets_and_recovers_fro
     ctx.send_window.next_seq = 10U;
     cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD | 10U, CPLAT_MEMORY_ORDER_RELEASE);
-    cplat_atomic_store_u64(&ctx.flow_limit_received_ms, 1000U, CPLAT_MEMORY_ORDER_RELEASE);
-    ASSERT_EQ(1, potr_internal_flow_control_suppressed(&ctx, 1000U, &wait_ms, &allowance));
+    flow_test_atomic_time_store(&ctx.flow_limit_received_at, flow_test_monotonic_from_ms(1000U));
+    ASSERT_EQ(1, potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_span, &allowance));
     // [状態] - 時刻 1000 に送出上限 10 で止める (有効期限 1000 [ms])。
     // Pre-Assert
     // Act
-    now_ms = 1800U;
+    now_at = flow_test_monotonic_from_ms(1800U);
     potr_internal_flow_control_on_peer_packet(&ctx, nullptr, &ping); // [手順] - 時刻 1800 に相手から PING を受ける。
-    int still_held = potr_internal_flow_control_suppressed(&ctx, 2500U, &wait_ms, &allowance);
+    int still_held = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(2500U), &wait_span, &allowance);
     // [手順] - 元の期限 (2000) を過ぎた時刻 2500 に判定する (PING 到着 1800 から 700 [ms])。
-    int expired = potr_internal_flow_control_suppressed(&ctx, 2800U, &wait_ms, &allowance);
+    int expired = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(2800U), &wait_span, &allowance);
     // [手順] - PING 到着 1800 から有効期限 1000 [ms] 経過した時刻 2800 に判定する。
     uint64_t state_no_peer = cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
     int sendto_before_recovery = sendto_count;
     ctx.send_window.next_seq = 30U;
-    now_ms = 3000U;
+    now_at = flow_test_monotonic_from_ms(3000U);
     potr_internal_flow_control_on_peer_packet(&ctx, nullptr, &ping);
     // [手順] - 相手なし状態で次の通番 30 のときに相手から PING を受ける。
     uint64_t state_recovered = cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
@@ -1700,22 +1764,22 @@ TEST_F(potrFlowControlTest, udp_expiry_keeps_limit_with_packets_and_recovers_fro
 TEST_F(potrFlowControlTest, unicast_oneway_initial_width_query_and_no_peer)
 {
     // Arrange
-    int wait_ms = -1;
+    cplat_timespan wait_span = flow_test_timespan_from_ms(-1);
     ctx.service.type = POTR_TYPE_UNICAST;
     ctx.role = POTR_ROLE_SENDER;
     ctx.send_window.next_seq = 4U;
     // [状態] - 片方向 unicast 送信者、受信者未登録 (flow_request_pending == 0)、次の通番 4 にする。
     // Pre-Assert
     // Act
-    int stalled = potr_internal_flow_control_suppressed(&ctx, 1000U, &wait_ms, &allowance);
-    int wait_initial = wait_ms;
-    int queried = potr_internal_flow_control_suppressed(&ctx, 1010U, &wait_ms, &allowance);
-    int expired = potr_internal_flow_control_suppressed(&ctx, 2000U, &wait_ms, &allowance);
+    int stalled = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_span, &allowance);
+    cplat_timespan wait_initial = wait_span;
+    int queried = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1010U), &wait_span, &allowance);
+    int expired = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(2000U), &wait_span, &allowance);
     uint64_t state_after = cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
     // [手順] - 時刻 1000 で初期の幅に到達し、1010 で問い合わせ、2000 で有効期限を経過させる。
     // Assert
     EXPECT_EQ(1, stalled);      // [確認_正常系] - 初期の幅 4 で止まること。
-    EXPECT_EQ(10, wait_initial); // [確認_正常系] - 最初の問い合わせまでの 10 [ms] を返すこと。
+    EXPECT_EQ(10, flow_test_timespan_to_ms(wait_initial)); // [確認_正常系] - 最初の問い合わせまでの 10 [ms] を返すこと。
     EXPECT_EQ(1, queried);      // [確認_正常系] - 10 [ms] 後も止まり続けること。
     EXPECT_EQ(1, sendto_count); // [確認_正常系] - 問い合わせを 1 回送出すること。
     EXPECT_EQ(0, expired);      // [確認_正常系] - 有効期限の経過後は止まらないこと。
@@ -1738,20 +1802,20 @@ TEST_F(potrFlowControlTest, multi_peer_initial_width_query_and_no_peer_recovery)
     // [状態] - N:1 ピア 10 が未通知 (基準 0、初期の幅 4)、次の通番 4、生存中の状態にする。
     // Pre-Assert
     // Act
-    int stalled = potr_internal_flow_control_peer_state(&ctx, 10U, 1000U, &deferred, nullptr);
-    int queried = potr_internal_flow_control_peer_state(&ctx, 10U, 1010U, &deferred, nullptr);
+    int stalled = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(1000U), &deferred, nullptr);
+    int queried = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(1010U), &deferred, nullptr);
     int sent_after_10 = sendto_count;
-    now_ms = 1800U;
-    cplat_local_lock_lock(ctx.peers_mutex);
+    now_at = flow_test_monotonic_from_ms(1800U);
+    (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
     potr_internal_flow_control_on_peer_packet(&ctx, peer10, &ping);
     cplat_local_lock_unlock(ctx.peers_mutex);
-    int kept = potr_internal_flow_control_peer_state(&ctx, 10U, 2500U, &deferred, nullptr);
-    int expired = potr_internal_flow_control_peer_state(&ctx, 10U, 2800U, &deferred, nullptr);
+    int kept = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(2500U), &deferred, nullptr);
+    int expired = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(2800U), &deferred, nullptr);
     uint64_t state_no_peer = peer10->flow_send_limit;
     int sent_before_recovery = sendto_count;
     peer10->send_window.next_seq = 20U;
-    now_ms = 3000U;
-    cplat_local_lock_lock(ctx.peers_mutex);
+    now_at = flow_test_monotonic_from_ms(3000U);
+    (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
     potr_internal_flow_control_on_peer_packet(&ctx, peer10, &ping);
     cplat_local_lock_unlock(ctx.peers_mutex);
     // [手順] - 未通知で停止、10 [ms] 後に問い合わせ、PING で保持、有効期限後に相手なし、PING 再到着で復帰を確認する。
@@ -1798,37 +1862,37 @@ TEST_F(potrFlowControlTest, flow_send_limit_clamp_initial_cases)
 TEST_F(potrFlowControlTest, idle_send_reduces_allowance_on_udp_and_not_tcp)
 {
     // Arrange
-    int wait_ms = -1;
+    cplat_timespan wait_span = flow_test_timespan_from_ms(-1);
     int deferred = -1;
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx.role = POTR_ROLE_SENDER;
     ctx.send_window.next_seq = 10U;
-    ctx.flow_last_data_send_ms = 1000U;
+    ctx.flow_last_data_send_at = flow_test_monotonic_from_ms(1000U);
     cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD | 100U, CPLAT_MEMORY_ORDER_RELEASE);
     // [状態] - 双方向 UDP 送信者で最終 DATA 送出 1000、有効期限 1000、次の通番 10、送出上限 100 にする。
     // Pre-Assert
     // Act
-    EXPECT_EQ(0, potr_internal_flow_control_suppressed(&ctx, 1999U, &wait_ms, &allowance));
+    EXPECT_EQ(0, potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1999U), &wait_span, &allowance));
     uint64_t limit_before = cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
-    EXPECT_EQ(0, potr_internal_flow_control_suppressed(&ctx, 2000U, &wait_ms, &allowance));
+    EXPECT_EQ(0, potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(2000U), &wait_span, &allowance));
     uint64_t limit_at_boundary = cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
     uint32_t allowance_after = allowance;
     // [手順] - 有効期限の 1 [ms] 前 (1999) とちょうど (2000) で判定する。
     ctx.service.type = POTR_TYPE_TCP;
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD | 100U, CPLAT_MEMORY_ORDER_RELEASE);
-    EXPECT_EQ(0, potr_internal_flow_control_suppressed(&ctx, 5000U, &wait_ms, &allowance));
+    EXPECT_EQ(0, potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(5000U), &wait_span, &allowance));
     uint64_t limit_tcp = cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
     // [手順] - TCP では有効期限経過後も短縮しないことを確認する。
     enable_multi_peer();
     peer10->peer_id = 10U;
     peer10->send_window.next_seq = 20U;
-    peer10->flow_last_data_send_ms = 1000U;
+    peer10->flow_last_data_send_at = flow_test_monotonic_from_ms(1000U);
     peer10->flow_send_limit = POTR_FLOW_SEND_LIMIT_HELD | 100U;
     cplat_atomic_store_i32(&peer10->health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
-    EXPECT_EQ(0, potr_internal_flow_control_peer_state(&ctx, 10U, 1999U, &deferred, nullptr));
+    EXPECT_EQ(0, potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(1999U), &deferred, nullptr));
     uint64_t peer_before = peer10->flow_send_limit;
-    EXPECT_EQ(0, potr_internal_flow_control_peer_state(&ctx, 10U, 2000U, &deferred, nullptr));
+    EXPECT_EQ(0, potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(2000U), &deferred, nullptr));
     uint64_t peer_after = peer10->flow_send_limit;
     // [手順] - N:1 ピア 10 で有効期限の 1 [ms] 前とちょうどで判定する。
     // Assert
@@ -1905,7 +1969,7 @@ TEST_F(potrFlowControlTest, piggyback_limit_skips_non_bidir_and_unlimited_withou
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx)); // [状態確認] - unicast で資源を生成できること。
     potr_internal_flow_control_on_received(&ctx, POTR_PEER_NA, 1U, &session_ts, 10U, 0, 0U);
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(_)).Times(0);
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(_, _)).Times(0);
     // [Pre-Assert確認_正常系] - 相乗り対象外の通信種別ではロックを取得しないこと。
     // Act
     int ret_unicast = potr_internal_flow_control_piggyback_limit(&ctx, POTR_PEER_NA, &limit);
@@ -1937,13 +2001,13 @@ TEST_F(potrFlowControlTest, piggyback_receive_advances_only_and_ignores_stale_or
     // Act
     pkt.flags = (uint16_t)(POTR_FLAG_DATA | POTR_FLAG_SEND_LIMIT);
     pkt.ack_num = 50U;
-    now_ms = 2000U;
+    now_at = flow_test_monotonic_from_ms(2000U);
     potr_internal_flow_control_on_peer_packet(&ctx, nullptr, &pkt);
     uint64_t after_first = cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
     int wake_after_first = wake_count;
     // [手順] - 未通知状態で送出上限 50 の相乗り DATA を受理する。
     pkt.ack_num = 45U;
-    now_ms = 2100U;
+    now_at = flow_test_monotonic_from_ms(2100U);
     potr_internal_flow_control_on_peer_packet(&ctx, nullptr, &pkt);
     uint64_t after_stale = cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
     pkt.ack_num = 50U;
@@ -1958,7 +2022,7 @@ TEST_F(potrFlowControlTest, piggyback_receive_advances_only_and_ignores_stale_or
     // [手順] - POTR_FLAG_SEND_LIMIT が立っていない DATA は ack_num を無視する。
     pkt.flags = (uint16_t)(POTR_FLAG_DATA | POTR_FLAG_SEND_LIMIT);
     pkt.ack_num = 60U;
-    now_ms = 2200U;
+    now_at = flow_test_monotonic_from_ms(2200U);
     potr_internal_flow_control_on_peer_packet(&ctx, nullptr, &pkt);
     uint64_t after_advance = cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
     // [手順] - 先へ進む値 (60) を受理する。
@@ -1977,7 +2041,7 @@ TEST_F(potrFlowControlTest, piggyback_receive_advances_only_and_ignores_stale_or
     peer10->flow_send_limit = POTR_FLOW_SEND_LIMIT_UNNOTIFIED | 0U;
     pkt.flags = (uint16_t)(POTR_FLAG_DATA | POTR_FLAG_SEND_LIMIT);
     pkt.ack_num = 70U;
-    cplat_local_lock_lock(ctx.peers_mutex);
+    (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
     potr_internal_flow_control_on_peer_packet(&ctx, peer10, &pkt);
     uint64_t peer_first = peer10->flow_send_limit;
     pkt.ack_num = 65U;
@@ -2056,7 +2120,7 @@ TEST_F(potrFlowControlTest, compressed_data_expanded_size_reduces_allowance_only
 TEST_F(potrFlowControlTest, compressed_data_max_size_resets_on_session_change)
 {
     // Arrange
-    cplat_timespec next_ts = session_ts;
+    cplat_utc_time next_ts = session_ts;
     next_ts.tv_sec += 1;
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - 容量 1000、要求 80% (800 [byte])、max_payload 100 [byte] で start する。
@@ -2096,7 +2160,7 @@ TEST_F(potrFlowControlTest, multi_peer_compressed_data_max_size_is_independent_p
     // [手順] - ピア 10 (セッション 1) で展開後サイズ 400 [byte] を受信する (許可数 3、送出上限 13)。
     received(11U, 10U, 1, 1U, 50U);
     // [手順] - ピア 11 (セッション 1) で max_payload 以下の 50 [byte] を受信する (許可数 9、送出上限 19)。
-    cplat_local_lock_lock(ctx.peers_mutex);
+    (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
     int held_p10_before = potr_internal_flow_control_piggyback_limit(&ctx, 10U, &piggy_p10_before);
     int held_p11_before = potr_internal_flow_control_piggyback_limit(&ctx, 11U, &piggy_p11_before);
     cplat_local_lock_unlock(ctx.peers_mutex);
@@ -2105,7 +2169,7 @@ TEST_F(potrFlowControlTest, multi_peer_compressed_data_max_size_is_independent_p
     // [手順] - ピア 10 だけセッションを 2 へ変更する (ピア 10 の最大値だけ 0 に戻り許可数 9)。
     received(11U, 11U, 1, 1U, 800U);
     // [手順] - ピア 11 で展開後サイズ 800 [byte] を受信する (ピア 11 の許可数 2)。
-    cplat_local_lock_lock(ctx.peers_mutex);
+    (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
     int held_p10_after = potr_internal_flow_control_piggyback_limit(&ctx, 10U, &piggy_p10_after_reset);
     int held_p11_after = potr_internal_flow_control_piggyback_limit(&ctx, 11U, &piggy_p11_after_reset);
     cplat_local_lock_unlock(ctx.peers_mutex);
@@ -2130,7 +2194,7 @@ TEST_F(potrFlowControlTest, udp_unnotified_activity_does_not_extend_deadline)
     ctx.role = POTR_ROLE_SENDER;
     ctx.send_window.next_seq = 4U;
     cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
-    int wait_ms = 0;
+    cplat_timespan wait_span = flow_test_timespan_from_ms(0);
     int expired[2] = {};
     uint64_t states_after[2] = {};
     const potr_type types[] = {POTR_TYPE_UNICAST, POTR_TYPE_UNICAST_BIDIR};
@@ -2140,12 +2204,12 @@ TEST_F(potrFlowControlTest, udp_unnotified_activity_does_not_extend_deadline)
     for (size_t i = 0U; i < 2U; i++)
     {
         ctx.service.type = types[i];
-        ctx.flow_limit_stalled_ms = 0U;
+        ctx.flow_limit_stalled_at = flow_test_monotonic_from_ms(0U);
         cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_UNNOTIFIED, CPLAT_MEMORY_ORDER_RELEASE);
-        (void)potr_internal_flow_control_suppressed(&ctx, 1000U, &wait_ms, &allowance);
-        cplat_atomic_store_u64(&ctx.flow_last_packet_ms, 1999U, CPLAT_MEMORY_ORDER_RELEASE);
-        cplat_atomic_store_u64(&ctx.flow_limit_received_ms, 1999U, CPLAT_MEMORY_ORDER_RELEASE);
-        expired[i] = potr_internal_flow_control_suppressed(&ctx, 2000U, &wait_ms, &allowance);
+        (void)potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_span, &allowance);
+        flow_test_atomic_time_store(&ctx.flow_last_packet_at, flow_test_monotonic_from_ms(1999U));
+        flow_test_atomic_time_store(&ctx.flow_limit_received_at, flow_test_monotonic_from_ms(1999U));
+        expired[i] = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(2000U), &wait_span, &allowance);
         states_after[i] = cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
     }
     // [手順] - 最初の通知を受けずにパケット受信時刻だけを更新し、停止開始から 1000 [ms] で判定する。
@@ -2169,30 +2233,31 @@ TEST_F(potrFlowControlTest, expiry_rechecks_both_timestamps_after_limit_lock)
     const potr_type types[] = {POTR_TYPE_UNICAST, POTR_TYPE_UNICAST, POTR_TYPE_UNICAST_BIDIR, POTR_TYPE_UNICAST_BIDIR};
     int suppressed[4] = {};
     uint64_t states_after[4] = {};
-    int wait_ms = 0;
+    cplat_timespan wait_span = flow_test_timespan_from_ms(0);
     // [状態] - 2 通信種別と、通知時刻だけ・パケット時刻だけを更新する 4 条件を用意する。
     // Pre-Assert
     // Act
     for (size_t i = 0U; i < 4U; i++)
     {
         ctx.service.type = types[i];
-        ctx.flow_limit_stalled_ms = 1000U;
+        ctx.flow_limit_stalled_at = flow_test_monotonic_from_ms(1000U);
         cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD | 300U, CPLAT_MEMORY_ORDER_RELEASE);
-        cplat_atomic_store_u64(&ctx.flow_limit_received_ms, 1000U, CPLAT_MEMORY_ORDER_RELEASE);
-        cplat_atomic_store_u64(&ctx.flow_last_packet_ms, 1000U, CPLAT_MEMORY_ORDER_RELEASE);
-        ON_CALL(mock_cplat, cplat_local_lock_lock(ctx.flow_limit_mutex)).WillByDefault([&](cplat_local_lock *) {
+        flow_test_atomic_time_store(&ctx.flow_limit_received_at, flow_test_monotonic_from_ms(1000U));
+        flow_test_atomic_time_store(&ctx.flow_last_packet_at, flow_test_monotonic_from_ms(1000U));
+        ON_CALL(mock_cplat, cplat_local_lock_lock(ctx.flow_limit_mutex, _)).WillByDefault([&](cplat_local_lock *, cplat_timespan) {
             if (i % 2U == 0U)
             {
-                cplat_atomic_store_u64(&ctx.flow_limit_received_ms, 2000U, CPLAT_MEMORY_ORDER_RELEASE);
+                flow_test_atomic_time_store(&ctx.flow_limit_received_at, flow_test_monotonic_from_ms(2000U));
             }
             else
             {
-                cplat_atomic_store_u64(&ctx.flow_last_packet_ms, 2000U, CPLAT_MEMORY_ORDER_RELEASE);
+                flow_test_atomic_time_store(&ctx.flow_last_packet_at, flow_test_monotonic_from_ms(2000U));
             }
             cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD | 300U, CPLAT_MEMORY_ORDER_RELEASE);
+            return CPLAT_OK;
         });
         ON_CALL(mock_cplat, cplat_local_lock_unlock(ctx.flow_limit_mutex)).WillByDefault(Return());
-        suppressed[i] = potr_internal_flow_control_suppressed(&ctx, 2000U, &wait_ms, &allowance);
+        suppressed[i] = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(2000U), &wait_span, &allowance);
         states_after[i] = cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
     }
     // [手順] - 古い時刻を読んだ後の通知と共通のロック取得時に、受信側と同じ順序で時刻と同値上限を書き込む。
@@ -2234,7 +2299,7 @@ TEST_F(potrFlowControlTest, tcp_first_reverse_data_keeps_unlimited_notification)
     data.session_id = 42U;
     data.session_tv_sec = 100;
     int waits[6] = {};
-    int wait_ms = 0;
+    cplat_timespan wait_span = flow_test_timespan_from_ms(0);
     // [状態] - 自分の DATA 1 個を送出済みで、相手の受信セッションはまだ採用していない。
     // Pre-Assert
     // Act
@@ -2244,7 +2309,7 @@ TEST_F(potrFlowControlTest, tcp_first_reverse_data_keeps_unlimited_notification)
     for (size_t i = 0U; i < 6U; i++)
     {
         ctx.send_window.next_seq = (uint32_t)i + 1U;
-        waits[i] = potr_internal_flow_control_suppressed(&ctx, 1001U, &wait_ms, &allowance);
+        waits[i] = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1001U), &wait_span, &allowance);
     }
     // [手順] - 相手の上限なし通知、相手の初回 DATA 採用、後続 6 DATA の送出判定を順に行う。
     // Assert
@@ -2267,37 +2332,37 @@ TEST_F(potrFlowControlTest, udp_unnotified_no_peer_recovers_and_does_not_oscilla
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx.send_window.next_seq = 4U;
     cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
-    now_ms = 1000U;
+    now_at = flow_test_monotonic_from_ms(1000U);
     potr_packet ping_no_limit = {};
     ping_no_limit.flags = POTR_FLAG_PING;
     potr_packet notified = {};
     notified.flags = POTR_FLAG_FLOW_CONTROL;
     notified.payload = kResumePayload;
     notified.payload_len = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
-    int wait_ms = 0;
+    cplat_timespan wait_span = flow_test_timespan_from_ms(0);
     // [状態] - unicast_bidir と unicast_bidir_n1 ピアで、最初の 4 DATA が失われた状態を模擬する。
     // Pre-Assert
     // Act
-    ctx.flow_limit_stalled_ms = 0U;
+    ctx.flow_limit_stalled_at = flow_test_monotonic_from_ms(0U);
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_UNNOTIFIED, CPLAT_MEMORY_ORDER_RELEASE);
-    (void)potr_internal_flow_control_suppressed(&ctx, 1000U, &wait_ms, &allowance);
-    now_ms = 1999U;
+    (void)potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_span, &allowance);
+    now_at = flow_test_monotonic_from_ms(1999U);
     potr_internal_flow_control_on_peer_packet(&ctx, nullptr, &ping_no_limit);
-    int bidir_expired = potr_internal_flow_control_suppressed(&ctx, 2000U, &wait_ms, &allowance);
-    now_ms = 2001U;
+    int bidir_expired = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(2000U), &wait_span, &allowance);
+    now_at = flow_test_monotonic_from_ms(2001U);
     potr_internal_flow_control_on_peer_packet(&ctx, nullptr, &ping_no_limit);
     uint64_t bidir_state_after_return = cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
-    uint64_t bidir_stalled_after_return = ctx.flow_limit_stalled_ms;
+    uint64_t bidir_stalled_after_return = flow_test_monotonic_to_ms(ctx.flow_limit_stalled_at);
     uint32_t bidir_reopened_allowance = 0U;
-    int bidir_reopened = potr_internal_flow_control_suppressed(&ctx, 2001U, &wait_ms, &bidir_reopened_allowance);
+    int bidir_reopened = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(2001U), &wait_span, &bidir_reopened_allowance);
     ctx.send_window.next_seq = 8U;
-    int bidir_restopped = potr_internal_flow_control_suppressed(&ctx, 2010U, &wait_ms, &allowance);
-    now_ms = 2015U;
+    int bidir_restopped = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(2010U), &wait_span, &allowance);
+    now_at = flow_test_monotonic_from_ms(2015U);
     potr_internal_flow_control_on_peer_packet(&ctx, nullptr, &ping_no_limit);
-    int bidir_no_oscillation = potr_internal_flow_control_suppressed(&ctx, 3009U, &wait_ms, &allowance);
-    now_ms = 3009U;
+    int bidir_no_oscillation = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(3009U), &wait_span, &allowance);
+    now_at = flow_test_monotonic_from_ms(3009U);
     potr_internal_flow_control_on_packet(&ctx, nullptr, &notified);
-    int bidir_recovered = potr_internal_flow_control_suppressed(&ctx, 3009U, &wait_ms, &allowance);
+    int bidir_recovered = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(3009U), &wait_span, &allowance);
 
     enable_multi_peer();
     int deferred = -1;
@@ -2305,32 +2370,32 @@ TEST_F(potrFlowControlTest, udp_unnotified_no_peer_recovers_and_does_not_oscilla
     peer10->send_window.next_seq = 4U;
     peer10->flow_send_limit = POTR_FLOW_SEND_LIMIT_UNNOTIFIED;
     cplat_atomic_store_i32(&peer10->health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
-    now_ms = 1000U;
-    (void)potr_internal_flow_control_peer_state(&ctx, 10U, 1000U, &deferred, nullptr);
-    now_ms = 1999U;
-    cplat_local_lock_lock(ctx.peers_mutex);
+    now_at = flow_test_monotonic_from_ms(1000U);
+    (void)potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(1000U), &deferred, nullptr);
+    now_at = flow_test_monotonic_from_ms(1999U);
+    (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
     potr_internal_flow_control_on_peer_packet(&ctx, peer10, &ping_no_limit);
     cplat_local_lock_unlock(ctx.peers_mutex);
-    int n1_expired = potr_internal_flow_control_peer_state(&ctx, 10U, 2000U, &deferred, nullptr);
-    now_ms = 2001U;
-    cplat_local_lock_lock(ctx.peers_mutex);
+    int n1_expired = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(2000U), &deferred, nullptr);
+    now_at = flow_test_monotonic_from_ms(2001U);
+    (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
     potr_internal_flow_control_on_peer_packet(&ctx, peer10, &ping_no_limit);
     cplat_local_lock_unlock(ctx.peers_mutex);
     uint64_t n1_state_after_return = peer10->flow_send_limit;
-    uint64_t n1_stalled_after_return = peer10->flow_limit_stalled_ms;
-    int n1_reopened = potr_internal_flow_control_peer_state(&ctx, 10U, 2001U, &deferred, nullptr);
+    uint64_t n1_stalled_after_return = flow_test_monotonic_to_ms(peer10->flow_limit_stalled_at);
+    int n1_reopened = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(2001U), &deferred, nullptr);
     peer10->send_window.next_seq = 8U;
-    int n1_restopped = potr_internal_flow_control_peer_state(&ctx, 10U, 2010U, &deferred, nullptr);
-    now_ms = 2015U;
-    cplat_local_lock_lock(ctx.peers_mutex);
+    int n1_restopped = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(2010U), &deferred, nullptr);
+    now_at = flow_test_monotonic_from_ms(2015U);
+    (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
     potr_internal_flow_control_on_peer_packet(&ctx, peer10, &ping_no_limit);
     cplat_local_lock_unlock(ctx.peers_mutex);
-    int n1_no_oscillation = potr_internal_flow_control_peer_state(&ctx, 10U, 3009U, &deferred, nullptr);
-    now_ms = 3009U;
-    cplat_local_lock_lock(ctx.peers_mutex);
+    int n1_no_oscillation = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(3009U), &deferred, nullptr);
+    now_at = flow_test_monotonic_from_ms(3009U);
+    (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
     potr_internal_flow_control_on_packet(&ctx, peer10, &notified);
     cplat_local_lock_unlock(ctx.peers_mutex);
-    int n1_recovered = potr_internal_flow_control_peer_state(&ctx, 10U, 3009U, &deferred, nullptr);
+    int n1_recovered = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(3009U), &deferred, nullptr);
     // [手順] - 期限切れ→上限なしパケットで未通知 (基準 4) へ復帰→追加 DATA 4 個→再停止後に新期限直前まで振動しないこと→通知で回復を確認する。
     // Assert
     EXPECT_EQ(0, bidir_expired); // [確認_正常系] - unicast_bidir が初期幅の停止期限で相手なしへ移ること。
@@ -2457,12 +2522,12 @@ TEST_F(potrFlowControlTest, expiry_and_same_value_notification_are_serialized)
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx.role = POTR_ROLE_SENDER;
     ctx.send_window.next_seq = 300U;
-    ctx.flow_limit_stalled_ms = 1000U;
+    ctx.flow_limit_stalled_at = flow_test_monotonic_from_ms(1000U);
     cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD | 300U, CPLAT_MEMORY_ORDER_RELEASE);
-    cplat_atomic_store_u64(&ctx.flow_limit_received_ms, 1000U, CPLAT_MEMORY_ORDER_RELEASE);
-    cplat_atomic_store_u64(&ctx.flow_last_packet_ms, 1000U, CPLAT_MEMORY_ORDER_RELEASE);
-    now_ms = 2000U;
+    flow_test_atomic_time_store(&ctx.flow_limit_received_at, flow_test_monotonic_from_ms(1000U));
+    flow_test_atomic_time_store(&ctx.flow_last_packet_at, flow_test_monotonic_from_ms(1000U));
+    now_at = flow_test_monotonic_from_ms(2000U);
     const auto expiry_thread = std::this_thread::get_id();
     std::atomic<int> expiry_locked{0};
     std::atomic<int> notification_attempted{0};
@@ -2473,14 +2538,14 @@ TEST_F(potrFlowControlTest, expiry_and_same_value_notification_are_serialized)
     pkt.flags = POTR_FLAG_FLOW_CONTROL;
     pkt.payload = kResumePayload;
     pkt.payload_len = sizeof(kResumePayload);
-    ON_CALL(mock_cplat, cplat_local_lock_lock(ctx.flow_limit_mutex))
-        .WillByDefault([&](cplat_local_lock *lock) {
+    ON_CALL(mock_cplat, cplat_local_lock_lock(ctx.flow_limit_mutex, _))
+        .WillByDefault([&](cplat_local_lock *lock, cplat_timespan timeout) {
             bool expiring = std::this_thread::get_id() == expiry_thread;
             if (!expiring)
             {
                 notification_attempted.store(1);
             }
-            delegate_real_cplat_local_lock_lock(lock);
+            (void)delegate_real_cplat_local_lock_lock(lock, timeout);
             if (expiring)
             {
                 expiry_locked.store(1);
@@ -2494,6 +2559,7 @@ TEST_F(potrFlowControlTest, expiry_and_same_value_notification_are_serialized)
             {
                 notification_acquired.store(1);
             }
+            return CPLAT_OK;
         }); // [状態] - 期限切れ側が実ロックを取得した直後に、通知側にも同じロックの取得を試みさせる。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(ctx.flow_limit_mutex))
         .WillByDefault([&](cplat_local_lock *lock) {
@@ -2504,7 +2570,7 @@ TEST_F(potrFlowControlTest, expiry_and_same_value_notification_are_serialized)
             }
             delegate_real_cplat_local_lock_unlock(lock);
         }); // [状態] - 期限切れ側のロック解放直前に、状態と通知側が取得できたかを記録する。
-    int wait_ms = 0;
+    cplat_timespan wait_span = flow_test_timespan_from_ms(0);
     // Pre-Assert
     // Act
     std::thread receiver([&]() {
@@ -2515,7 +2581,7 @@ TEST_F(potrFlowControlTest, expiry_and_same_value_notification_are_serialized)
         }
         potr_internal_flow_control_on_packet(&ctx, nullptr, &pkt);
     });
-    (void)potr_internal_flow_control_suppressed(&ctx, now_ms, &wait_ms, &allowance);
+    (void)potr_internal_flow_control_suppressed(&ctx, now_at, &wait_span, &allowance);
     receiver.join();
     // [手順] - 期限切れ遷移と同値の解除通知を別スレッドから同時に実行する。
     // Assert
@@ -2540,7 +2606,7 @@ TEST_F(potrFlowControlTest, unchanged_piggyback_limit_does_not_lock)
     pkt.flags = POTR_FLAG_DATA | POTR_FLAG_SEND_LIMIT;
     // [状態] - 上限 300 を保持し、DATA に同値と過去の上限を載せる。
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.flow_limit_mutex)).Times(0);
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.flow_limit_mutex, _)).Times(0);
     // [Pre-Assert確認_正常系] - 上限が進まない DATA では通知・期限切れ用ロックを取得しないこと。
     // Act
     pkt.ack_num = 300U;
@@ -2570,9 +2636,11 @@ TEST_F(potrFlowControlTest, expiry_restores_limit_when_packet_arrives_after_tran
     {
         ctx.service.type = types[i];
         cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_NO_PEER, CPLAT_MEMORY_ORDER_SEQ_CST);
-        cplat_atomic_store_u64(&ctx.flow_limit_received_ms, 1000U, CPLAT_MEMORY_ORDER_RELEASE);
-        cplat_atomic_store_u64(&ctx.flow_last_packet_ms, 2000U, CPLAT_MEMORY_ORDER_SEQ_CST);
-        expired[i] = potr_test_finish_limit_expiry(&ctx, POTR_FLOW_SEND_LIMIT_HELD | 300U, 1000U, 1000U);
+        flow_test_atomic_time_store(&ctx.flow_limit_received_at, flow_test_monotonic_from_ms(1000U));
+        flow_test_atomic_time_store(&ctx.flow_last_packet_at, flow_test_monotonic_from_ms(2000U));
+        expired[i] = potr_test_finish_limit_expiry(&ctx, POTR_FLOW_SEND_LIMIT_HELD | 300U,
+                                                   flow_test_monotonic_from_ms(1000U),
+                                                   flow_test_monotonic_from_ms(1000U));
         restored[i] = cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
     }
     // [手順] - 書き換え後に受信時刻だけを更新し、ロック内の再確認を実行する。
@@ -2593,15 +2661,17 @@ TEST_F(potrFlowControlTest, expiry_rechecks_notification_time_and_preserves_unno
     // Arrange
     const uint64_t original = POTR_FLOW_SEND_LIMIT_UNNOTIFIED | 296U;
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_NO_PEER, CPLAT_MEMORY_ORDER_SEQ_CST);
-    cplat_atomic_store_u64(&ctx.flow_limit_received_ms, 2000U, CPLAT_MEMORY_ORDER_RELEASE);
-    cplat_atomic_store_u64(&ctx.flow_last_packet_ms, 1000U, CPLAT_MEMORY_ORDER_SEQ_CST);
+    flow_test_atomic_time_store(&ctx.flow_limit_received_at, flow_test_monotonic_from_ms(2000U));
+    flow_test_atomic_time_store(&ctx.flow_last_packet_at, flow_test_monotonic_from_ms(1000U));
     // [状態] - 基準通番 296 の未通知から相手なしへ移り、通知時刻が更新された状態を用意する。
     // Pre-Assert
     // Act
-    int cancelled = potr_test_finish_limit_expiry(&ctx, original, 1000U, 1000U);
+    int cancelled = potr_test_finish_limit_expiry(&ctx, original, flow_test_monotonic_from_ms(1000U),
+                                                  flow_test_monotonic_from_ms(1000U));
     uint64_t restored = cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_NO_PEER, CPLAT_MEMORY_ORDER_SEQ_CST);
-    int expired = potr_test_finish_limit_expiry(&ctx, original, 2000U, 1000U);
+    int expired = potr_test_finish_limit_expiry(&ctx, original, flow_test_monotonic_from_ms(2000U),
+                                                flow_test_monotonic_from_ms(1000U));
     // [手順] - 通知時刻が変わった場合と変わらない場合を再確認する。
     // Assert
     EXPECT_EQ(0, cancelled); // [確認_正常系] - 通知時刻の変化でも期限切れを取り消すこと。
@@ -2625,10 +2695,11 @@ TEST_F(potrFlowControlTest, packet_recovery_rechecks_state_after_expiry_rollback
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_NO_PEER, CPLAT_MEMORY_ORDER_SEQ_CST);
     potr_packet ping = {};
     ping.flags = POTR_FLAG_PING;
-    ON_CALL(mock_cplat, cplat_local_lock_lock(ctx.send_window_mutex))
-        .WillByDefault([&](cplat_local_lock *lock) {
-            delegate_real_cplat_local_lock_lock(lock);
+    ON_CALL(mock_cplat, cplat_local_lock_lock(ctx.send_window_mutex, _))
+        .WillByDefault([&](cplat_local_lock *lock, cplat_timespan timeout) {
+            (void)delegate_real_cplat_local_lock_lock(lock, timeout);
             cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD | 300U, CPLAT_MEMORY_ORDER_RELEASE);
+            return CPLAT_OK;
         }); // [状態] - 受信側が相手なしを見た後、通番を読む時点で期限切れ側が上限 300 を復元する。
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_packet_build_flow_control(_, _, _, _, _)).Times(0);
@@ -2640,7 +2711,7 @@ TEST_F(potrFlowControlTest, packet_recovery_rechecks_state_after_expiry_rollback
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 300U,
               cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE));
     // [確認_正常系] - ロック取得後の比較交換が復元を検出して上書きしないこと。
-    EXPECT_EQ(now_ms, cplat_atomic_load_u64(&ctx.flow_last_packet_ms, CPLAT_MEMORY_ORDER_ACQUIRE));
+    EXPECT_EQ(flow_test_monotonic_to_ms(now_at), flow_test_monotonic_to_ms(flow_test_atomic_time_load(&ctx.flow_last_packet_at)));
     // [確認_正常系] - 状態を確認する前に受信時刻を記録すること。
     cplat_local_lock_dispose(ctx.send_window_mutex);
     ctx.send_window_mutex = nullptr;
@@ -2649,6 +2720,104 @@ TEST_F(potrFlowControlTest, packet_recovery_rechecks_state_after_expiry_rollback
 
 // 送出上限まで余裕があるピアは、パケット送出後の記録からロックを取らず確認できることの確認。
 // [サブ手順参照 名前=potrFlowControlTest.SetUp]
+TEST_F(potrFlowControlTest, ready_peer_cache_load_preserves_full_width_time_and_rejects_invalid_fields)
+{
+    // Arrange
+    const potr_peer_id peer_id = 10U;
+    const cplat_monotonic_time maximum = {INT64_MAX, 999999999};
+    cplat_monotonic_time actual = {0, 0};
+    enable_multi_peer();
+    auto store = [&](cplat_monotonic_time value) {
+        (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
+        potr_internal_flow_peer_ready_cache_store(&ctx, peer_id, value);
+        cplat_local_lock_unlock(ctx.peers_mutex);
+    };
+
+    // Act
+    (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
+    cplat_atomic_store_u64(&ctx.flow_peer_ready[peer_id & (POTR_FLOW_PEER_READY_CACHE_SIZE - 1U)].sequence, 1U,
+                           CPLAT_MEMORY_ORDER_SEQ_CST);
+    cplat_local_lock_unlock(ctx.peers_mutex);
+    EXPECT_EQ(0, potr_internal_flow_peer_ready_cache_load(&ctx, peer_id, &actual));
+    store(maximum);
+    // Assert
+    ASSERT_EQ(1, potr_internal_flow_peer_ready_cache_load(&ctx, peer_id, &actual));
+    EXPECT_EQ(INT64_MAX, actual.tv_sec);
+    EXPECT_EQ(999999999, actual.tv_nsec);
+
+    store(cplat_monotonic_time{-1, 0});
+    EXPECT_EQ(0, potr_internal_flow_peer_ready_cache_load(&ctx, peer_id, &actual));
+    store(cplat_monotonic_time{0, 1000000000});
+    EXPECT_EQ(0, potr_internal_flow_peer_ready_cache_load(&ctx, peer_id, &actual));
+}
+
+// 複数の書き手と読者が cache snapshot を部分的な値として受け取らないことの確認。
+// [サブ手順参照 名前=potrFlowControlTest.SetUp]
+TEST_F(potrFlowControlTest, ready_peer_cache_load_returns_only_complete_time_pairs_during_concurrent_writes)
+{
+    // Arrange
+    const potr_peer_id peer_id = 10U;
+    const cplat_monotonic_time first = {INT64_C(4294967296), 111111111};
+    const cplat_monotonic_time second = {INT64_MAX - 1, 888888888};
+    std::atomic<bool> start{false};
+    std::atomic<int> writers_remaining{2};
+    std::atomic<int> invalid_pairs{0};
+
+    enable_multi_peer();
+    (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
+    potr_internal_flow_peer_ready_cache_store(&ctx, peer_id, first);
+    cplat_local_lock_unlock(ctx.peers_mutex);
+    auto writer = [&](cplat_monotonic_time value) {
+        while (!start.load(std::memory_order_acquire))
+        {
+            std::this_thread::yield();
+        }
+        for (uint32_t i = 0U; i < 50000U; ++i)
+        {
+            if (cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity()) != CPLAT_OK)
+            {
+                invalid_pairs.fetch_add(1, std::memory_order_relaxed);
+                continue;
+            }
+            potr_internal_flow_peer_ready_cache_store(&ctx, peer_id, value);
+            cplat_local_lock_unlock(ctx.peers_mutex);
+        }
+        writers_remaining.fetch_sub(1, std::memory_order_release);
+    };
+    auto reader = [&]() {
+        uint32_t reads = 0U;
+        while (!start.load(std::memory_order_acquire))
+        {
+            std::this_thread::yield();
+        }
+        do
+        {
+            cplat_monotonic_time actual = {0, 0};
+            if (potr_internal_flow_peer_ready_cache_load(&ctx, peer_id, &actual) != 0 &&
+                !((actual.tv_sec == first.tv_sec && actual.tv_nsec == first.tv_nsec) ||
+                  (actual.tv_sec == second.tv_sec && actual.tv_nsec == second.tv_nsec)))
+            {
+                invalid_pairs.fetch_add(1, std::memory_order_relaxed);
+            }
+            reads++;
+        } while (writers_remaining.load(std::memory_order_acquire) != 0 || reads < 10000U);
+    };
+
+    // Act
+    std::thread first_writer(writer, first);
+    std::thread second_writer(writer, second);
+    std::thread first_reader(reader);
+    std::thread second_reader(reader);
+    start.store(true, std::memory_order_release);
+    first_writer.join();
+    second_writer.join();
+    first_reader.join();
+    second_reader.join();
+
+    // Assert
+    EXPECT_EQ(0, invalid_pairs.load(std::memory_order_relaxed));
+}
+
 TEST_F(potrFlowControlTest, ready_peer_cache_avoids_lock_until_deadline)
 {
     // Arrange
@@ -2656,17 +2825,17 @@ TEST_F(potrFlowControlTest, ready_peer_cache_avoids_lock_until_deadline)
     peer10->peer_id = 10U;
     peer10->flow_send_limit = POTR_FLOW_SEND_LIMIT_HELD | 300U;
     peer10->send_window.next_seq = 100U;
-    peer10->flow_last_data_send_ms = 1000U;
-    cplat_local_lock_lock(ctx.peers_mutex);
+    peer10->flow_last_data_send_at = flow_test_monotonic_from_ms(1000U);
+    (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
     potr_internal_flow_control_peer_sync(&ctx, peer10);
     cplat_local_lock_unlock(ctx.peers_mutex);
     int deferred = -1;
     // [状態] - 上限 300、次通番 100、最後の DATA 送出 1000 [ms] の記録を公開する。
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.peers_mutex)).Times(0);
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.peers_mutex, _)).Times(0);
     // [Pre-Assert確認_正常系] - 有効な記録があればピア表のロックを取らないこと。
     // Act
-    int blocked = potr_internal_flow_control_peer_state(&ctx, 10U, 1999U, &deferred, nullptr);
+    int blocked = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(1999U), &deferred, nullptr);
     // [手順] - 有効期限の直前に送出可否を調べる。
     // Assert
     EXPECT_EQ(0, blocked); // [確認_正常系] - 上限まで余裕があるピアを止めないこと。
@@ -2683,35 +2852,35 @@ TEST_F(potrFlowControlTest, ready_peer_cache_invalidates_on_limit_defer_disconne
     peer10->peer_id = 10U;
     peer10->flow_send_limit = POTR_FLOW_SEND_LIMIT_HELD | 300U;
     peer10->send_window.next_seq = 299U;
-    peer10->flow_last_data_send_ms = 1000U;
+    peer10->flow_last_data_send_at = flow_test_monotonic_from_ms(1000U);
     cplat_atomic_store_i32(&peer10->health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
     int deferred = -1;
     // [状態] - 残り 1 パケット、有効期限 2000 [ms] のピアを用意する。
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.peers_mutex)).Times(4);
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.peers_mutex, _)).Times(4);
     // [Pre-Assert確認_正常系] - 衝突、上限到達、保留、期限切れの 4 回でロックを取ること。
     // Act
     potr_internal_flow_control_peer_sync(&ctx, peer10);
-    int collided = potr_internal_flow_control_peer_state(&ctx, 10U + POTR_FLOW_PEER_READY_CACHE_SIZE, 1001U, &deferred, nullptr);
+    int collided = potr_internal_flow_control_peer_state(&ctx, 10U + POTR_FLOW_PEER_READY_CACHE_SIZE, flow_test_monotonic_from_ms(1001U), &deferred, nullptr);
     peer10->send_window.next_seq = 300U;
     potr_internal_flow_control_peer_sync(&ctx, peer10);
-    int at_limit = potr_internal_flow_control_peer_state(&ctx, 10U, 1001U, &deferred, nullptr);
+    int at_limit = potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(1001U), &deferred, nullptr);
     peer10->send_window.next_seq = 299U;
-    peer10->flow_limit_stalled_ms = 0U;
+    peer10->flow_limit_stalled_at = flow_test_monotonic_from_ms(0U);
     peer10->flow_deferred_entries = 1;
     potr_internal_flow_control_peer_sync(&ctx, peer10);
-    (void)potr_internal_flow_control_peer_state(&ctx, 10U, 1001U, &deferred, nullptr);
+    (void)potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(1001U), &deferred, nullptr);
     int held = deferred;
     peer10->flow_deferred_entries = 0;
     potr_internal_flow_control_peer_sync(&ctx, peer10);
-    (void)potr_internal_flow_control_peer_state(&ctx, 10U, 2000U, &deferred, nullptr);
+    (void)potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(2000U), &deferred, nullptr);
     potr_internal_flow_control_peer_untrack(&ctx, peer10);
     // [手順] - 別のピア識別子、上限到達、保留、期限到達、切断の順に記録を確認する。
     // Assert
     EXPECT_EQ(0, collided); // [確認_正常系] - 同じ添字の別のピアの記録を利用しないこと。
     EXPECT_EQ(1, at_limit); // [確認_正常系] - 最後の許可を使うと停止すること。
     EXPECT_EQ(1, held); // [確認_正常系] - 保留が残っていることを省略せず返すこと。
-    EXPECT_EQ(0U, cplat_atomic_load_u64(&ctx.flow_peer_ready[10U], CPLAT_MEMORY_ORDER_ACQUIRE));
+    EXPECT_EQ(0, potr_internal_flow_peer_ready_cache_contains(&ctx, 10U, flow_test_monotonic_from_ms(2000U)));
     // [確認_正常系] - 切断で送出可能の記録を消すこと。
 }
 // [サブ手順参照 名前=potrFlowControlTest.TearDown]
@@ -2731,34 +2900,34 @@ TEST_F(potrFlowControlTest, never_sent_data_clamps_from_first_limit_without_exte
     notification.flags = POTR_FLAG_FLOW_CONTROL;
     notification.payload = kResumePayload;
     notification.payload_len = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
-    int wait_ms = 0;
+    cplat_timespan wait_span = flow_test_timespan_from_ms(0);
     int deferred = -1;
     // [状態] - DATA 未送出の両経路に、未通知から上限 300 を知らせる。
     // Pre-Assert
     // Act
-    now_ms = 1000U;
+    now_at = flow_test_monotonic_from_ms(1000U);
     potr_internal_flow_control_on_packet(&ctx, nullptr, &notification);
     potr_internal_flow_control_on_packet(&ctx, peer10, &notification);
     const uint8_t advanced_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {kResume, 0U, 0U, 1U, 0x90U};
     notification.payload = advanced_payload;
-    now_ms = 1900U;
+    now_at = flow_test_monotonic_from_ms(1900U);
     potr_internal_flow_control_on_packet(&ctx, nullptr, &notification);
     potr_internal_flow_control_on_packet(&ctx, peer10, &notification);
-    (void)potr_internal_flow_control_suppressed(&ctx, 1999U, &wait_ms, &allowance);
+    (void)potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1999U), &wait_span, &allowance);
     uint64_t before = cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
-    (void)potr_internal_flow_control_suppressed(&ctx, 2000U, &wait_ms, &allowance);
+    (void)potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(2000U), &wait_span, &allowance);
     uint64_t after = cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
     enable_multi_peer();
     potr_internal_flow_control_peer_sync(&ctx, peer10);
-    uint64_t ready = cplat_atomic_load_u64(&ctx.flow_peer_ready[10U], CPLAT_MEMORY_ORDER_ACQUIRE);
-    (void)potr_internal_flow_control_peer_state(&ctx, 10U, 1999U, &deferred, nullptr);
+    int ready = potr_internal_flow_peer_ready_cache_contains(&ctx, 10U, flow_test_monotonic_from_ms(1999U));
+    (void)potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(1999U), &deferred, nullptr);
     uint64_t peer_before = peer10->flow_send_limit;
-    (void)potr_internal_flow_control_peer_state(&ctx, 10U, 2000U, &deferred, nullptr);
+    (void)potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(2000U), &deferred, nullptr);
     // [手順] - 最初の通知から 900 [ms] 後に再通知し、999 [ms] と 1000 [ms] で両経路を判定する。
     // Assert
-    EXPECT_EQ(1000U, cplat_atomic_load_u64(&ctx.flow_first_limit_ms, CPLAT_MEMORY_ORDER_ACQUIRE));
-    // [確認_正常系] - cplat_atomic_load_u64(&ctx.flow_first_limit_ms, CPLAT_MEMORY_ORDER_ACQUIRE) が 1000U であること。(ハンドルの起点を後続通知で延ばさないことの確認)
-    EXPECT_EQ(1000U, peer10->flow_first_limit_ms); // [確認_正常系] - peer10->flow_first_limit_ms が 1000U であること。(ピアの起点を後続通知で延ばさないことの確認)
+    EXPECT_EQ(1000U, flow_test_monotonic_to_ms(flow_test_atomic_time_load(&ctx.flow_first_limit_at)));
+    // [確認_正常系] - flow_test_atomic_time_load(&ctx.flow_first_limit_at) が 1000U であること。(ハンドルの起点を後続通知で延ばさないことの確認)
+    EXPECT_EQ(1000U, flow_test_monotonic_to_ms(peer10->flow_first_limit_at)); // [確認_正常系] - peer10->flow_first_limit_at が 1000U であること。(ピアの起点を後続通知で延ばさないことの確認)
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 400U, before); // [確認_正常系] - before が POTR_FLOW_SEND_LIMIT_HELD | 400U であること。(1 対 1 は期限直前まで保持することの確認)
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 14U, after); // [確認_正常系] - after が POTR_FLOW_SEND_LIMIT_HELD | 14U であること。(1 対 1 は期限で残り 4 に縮めることの確認)
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 400U, peer_before); // [確認_正常系] - peer_before が POTR_FLOW_SEND_LIMIT_HELD | 400U であること。(N 対 1 は期限直前まで保持することの確認)
@@ -2775,8 +2944,8 @@ TEST_F(potrFlowControlTest, expiry_rollback_preserves_new_session_unnotified_lim
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx.send_window.next_seq = 300U;
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD | 300U, CPLAT_MEMORY_ORDER_RELEASE);
-    cplat_atomic_store_u64(&ctx.flow_limit_received_ms, 1000U, CPLAT_MEMORY_ORDER_RELEASE);
-    cplat_atomic_store_u64(&ctx.flow_last_packet_ms, 1000U, CPLAT_MEMORY_ORDER_SEQ_CST);
+    flow_test_atomic_time_store(&ctx.flow_limit_received_at, flow_test_monotonic_from_ms(1000U));
+    flow_test_atomic_time_store(&ctx.flow_last_packet_at, flow_test_monotonic_from_ms(1000U));
     thread_recv_slot slot = {};
     slot.ctx = &ctx;
     slot.peer_session_id = &ctx.peer_session_id;
@@ -2793,15 +2962,17 @@ TEST_F(potrFlowControlTest, expiry_rollback_preserves_new_session_unnotified_lim
     uint64_t expected = POTR_FLOW_SEND_LIMIT_HELD | 300U;
     // [状態] - 旧上限 300、次通番 300 の期限切れ遷移を用意する。
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.flow_limit_mutex)).Times(2);
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.flow_limit_mutex, _)).Times(2);
     // [Pre-Assert確認_正常系] - セッションの採用と取り消しが共通のロックを取得すること。
     // Act
     int exchanged = cplat_atomic_compare_exchange_u64(&ctx.flow_send_limit, &expected, POTR_FLOW_SEND_LIMIT_NO_PEER,
                                                        CPLAT_MEMORY_ORDER_SEQ_CST);
     int adopted = thread_recv_session_adopt(&slot, &ping);
-    now_ms = 2000U;
+    now_at = flow_test_monotonic_from_ms(2000U);
     potr_internal_flow_control_on_peer_packet(&ctx, nullptr, &ping);
-    int expired = potr_test_finish_limit_expiry(&ctx, POTR_FLOW_SEND_LIMIT_HELD | 300U, 1000U, 1000U);
+    int expired = potr_test_finish_limit_expiry(&ctx, POTR_FLOW_SEND_LIMIT_HELD | 300U,
+                                                flow_test_monotonic_from_ms(1000U),
+                                                flow_test_monotonic_from_ms(1000U));
     // [手順] - 相手なしへの比較交換、新セッション採用、PING の時刻更新、期限切れ再確認の順で実行する。
     // Assert
     EXPECT_EQ(1, exchanged); // [確認_正常系] - exchanged が 1 であること。(相手なしへの比較交換に成功することの確認)
@@ -2827,18 +2998,18 @@ TEST_F(potrFlowControlTest, piggyback_after_no_peer_keeps_first_limit_origin)
     // [状態] - 両経路とも相手なしで DATA を一度も送出していない状態とする。
     // Pre-Assert
     // Act
-    now_ms = 1000U;
+    now_at = flow_test_monotonic_from_ms(1000U);
     potr_internal_flow_control_on_peer_packet(&ctx, nullptr, &data);
     potr_internal_flow_control_on_peer_packet(&ctx, peer10, &data);
-    now_ms = 1900U;
+    now_at = flow_test_monotonic_from_ms(1900U);
     data.ack_num = 400U;
     potr_internal_flow_control_on_peer_packet(&ctx, nullptr, &data);
     potr_internal_flow_control_on_peer_packet(&ctx, peer10, &data);
     // [手順] - 相手なしから最初の相乗り上限と、900 [ms] 後に進んだ相乗り上限を受理する。
     // Assert
-    EXPECT_EQ(1000U, cplat_atomic_load_u64(&ctx.flow_first_limit_ms, CPLAT_MEMORY_ORDER_ACQUIRE));
-    // [確認_正常系] - cplat_atomic_load_u64(&ctx.flow_first_limit_ms, CPLAT_MEMORY_ORDER_ACQUIRE) が 1000U であること。(ハンドルの縮小の起点を延ばさないことの確認)
-    EXPECT_EQ(1000U, peer10->flow_first_limit_ms); // [確認_正常系] - peer10->flow_first_limit_ms が 1000U であること。(ピアの縮小の起点を延ばさないことの確認)
+    EXPECT_EQ(1000U, flow_test_monotonic_to_ms(flow_test_atomic_time_load(&ctx.flow_first_limit_at)));
+    // [確認_正常系] - flow_test_atomic_time_load(&ctx.flow_first_limit_at) が 1000U であること。(ハンドルの縮小の起点を延ばさないことの確認)
+    EXPECT_EQ(1000U, flow_test_monotonic_to_ms(peer10->flow_first_limit_at)); // [確認_正常系] - peer10->flow_first_limit_at が 1000U であること。(ピアの縮小の起点を延ばさないことの確認)
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 400U,
               cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE));
     // [確認_正常系] - cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE) が POTR_FLOW_SEND_LIMIT_HELD | 400U であること。(ハンドルの上限自体は進めることの確認)

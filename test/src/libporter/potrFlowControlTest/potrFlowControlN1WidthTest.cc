@@ -22,18 +22,49 @@
 #include <porter/protocol/packet.h>
 #include <cplat/net/byteorder.h>
 #include <cstring>
+#include <cstdlib>
 #include <map>
 #include <memory>
 #include <vector>
 using namespace testing;
+static cplat_timespan flow_test_timespan_from_ms(int64_t milliseconds)
+{
+    cplat_timespan span = {0, 0};
+    int ret = cplat_timespan_from_milliseconds(milliseconds, &span);
+    if (ret != CPLAT_OK)
+    {
+        std::abort();
+    }
+    return span;
+}
+
+static cplat_monotonic_time flow_test_monotonic_from_ms(uint64_t milliseconds)
+{
+    return cplat_monotonic_time{static_cast<int64_t>(milliseconds / 1000U),
+                                static_cast<int64_t>(milliseconds % 1000U) * 1000000};
+}
+
+static cplat_monotonic_time flow_test_monotonic_add_ms(cplat_monotonic_time value, int64_t milliseconds)
+{
+    cplat_timespan span = flow_test_timespan_from_ms(milliseconds);
+    cplat_monotonic_time result = {0, 0};
+    int ret = cplat_monotonic_time_add_timespan(&value, &span, &result);
+    if (ret != CPLAT_OK)
+    {
+        std::abort();
+    }
+    return result;
+}
+
 
 namespace
 {
 const uint8_t kSuppress = (uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS;
 const uint8_t kResume = (uint8_t)POTR_FLOW_CONTROL_STATE_RESUME;
 const uint8_t kQuery = (uint8_t)POTR_FLOW_CONTROL_STATE_QUERY;
-// max_payload=1400 の 1 パケットの見積もり = 2 * (72 + 1400 + 16) + 2048 = 5024 [byte]
-const size_t kPacketEstimateBytes = 5024U;
+// max_payload=1400 の 1 パケットの見積もり = 2 * (88 + 1400 + 16) + 2048 = 5056 [byte]
+const size_t kPacketEstimateBytes = 2U * ((size_t)POTR_PACKET_HEADER_WIRE_SIZE + 1400U + (size_t)POTR_CRYPTO_TAG_SIZE) +
+                                   (size_t)POTR_FLOW_RECEIVE_BUFFER_OVERHEAD;
 const uint32_t kPeerSessionBase = 0x100U; // ピアごとの相手セッション識別子の基準値
 
 struct SentRecord
@@ -51,14 +82,14 @@ class potrFlowControlN1WidthTest : public Test
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx;
-    uint64_t now_ms = 1000U;
+    cplat_monotonic_time now_at = flow_test_monotonic_from_ms(1000U);
     size_t buffer_size = 212992U; // 既定は Linux 相当 (全体の幅 42)
     int sendto_count = 0;
     int sendto_result = CPLAT_OK;
     std::vector<SentRecord> records;
     std::map<potr_peer_id, std::unique_ptr<potr_internal_peer_context>> peers;
     std::map<uint32_t, potr_peer_id> session_to_peer;
-    cplat_timespec sender_ts = {};
+    cplat_utc_time sender_ts = {};
 
     // [サブ手順 名前=potrFlowControlN1WidthTest.SetUp]
     void SetUp() override
@@ -73,8 +104,8 @@ class potrFlowControlN1WidthTest : public Test
         ctx.flow_control_config.capacity = 0U;
         ctx.flow_control_config.suppress_percent = 80U;
         ctx.flow_control_config.resume_percent = 60U;
-        ctx.flow_control_config.request_interval_ms = 200U;
-        ctx.flow_control_config.request_lifetime_ms = 1000U;
+        ctx.flow_control_config.request_interval = flow_test_timespan_from_ms(200);
+        ctx.flow_control_config.request_lifetime = flow_test_timespan_from_ms(1000);
         ctx.flow_control_config.receive_buffer_percent = 100U;
         ctx.global.max_payload = 1400U;
         sender_ts.tv_sec = 100;
@@ -82,10 +113,10 @@ class potrFlowControlN1WidthTest : public Test
         cplat_local_lock_create(&ctx.peers_mutex);
         // [状態] - N:1 サーバー、容量 0、受信バッファー割合 100%、再送周期 200 [ms]、有効期限 1000 [ms]、max_payload 1400 とする。
 
-        ON_CALL(mock_cplat, cplat_clock_get_monotonic_ms(_)).WillByDefault([this](uint64_t *out) {
-            *out = now_ms;
+        ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([this](cplat_monotonic_time *out) {
+            *out = now_at;
             return CPLAT_OK;
-        }); // [状態] - 現在時刻を now_ms で制御する。
+        }); // [状態] - 現在時刻を now_at で制御する。
 
         ON_CALL(mock_cplat, cplat_socket_get_receive_buffer_size(_, _, _))
             .WillByDefault([this](cplat_socket, size_t *size_out, cplat_error *) {
@@ -167,7 +198,7 @@ class potrFlowControlN1WidthTest : public Test
     // ピアを削除し、解放通知を行う。
     void free_peer(potr_peer_id peer_id)
     {
-        cplat_local_lock_lock(ctx.peers_mutex);
+        (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
         auto it = peers.find(peer_id);
         if (it != peers.end())
         {
@@ -181,7 +212,7 @@ class potrFlowControlN1WidthTest : public Test
 
     void received(potr_peer_id peer_id, uint32_t next_seq, int data_packet = 1)
     {
-        cplat_local_lock_lock(ctx.peers_mutex);
+        (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
         potr_internal_flow_control_on_received(&ctx, peer_id, kPeerSessionBase + peer_id, &sender_ts, next_seq,
                                                data_packet, 0U);
         cplat_local_lock_unlock(ctx.peers_mutex);
@@ -189,7 +220,7 @@ class potrFlowControlN1WidthTest : public Test
 
     int admit(potr_peer_id peer_id, size_t len)
     {
-        cplat_local_lock_lock(ctx.peers_mutex);
+        (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
         int ret = potr_internal_flow_control_admit(&ctx, peer_id, kPeerSessionBase + peer_id, &sender_ts, len);
         cplat_local_lock_unlock(ctx.peers_mutex);
         return ret;
@@ -206,7 +237,7 @@ class potrFlowControlN1WidthTest : public Test
         pkt.payload = payload;
         pkt.payload_len = POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE;
 
-        cplat_local_lock_lock(ctx.peers_mutex);
+        (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
         potr_internal_peer_context *peer = peers.count(peer_id) ? peers[peer_id].get() : nullptr;
         potr_internal_flow_control_on_packet(&ctx, peer, &pkt);
         cplat_local_lock_unlock(ctx.peers_mutex);
@@ -214,7 +245,7 @@ class potrFlowControlN1WidthTest : public Test
 
     int piggyback(potr_peer_id peer_id, uint32_t *limit_out)
     {
-        cplat_local_lock_lock(ctx.peers_mutex);
+        (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
         int ret = potr_internal_flow_control_piggyback_limit(&ctx, peer_id, limit_out);
         if (ret != 0)
         {
@@ -258,8 +289,8 @@ TEST_F(potrFlowControlN1WidthTest, active_senders_width_query_expiry_and_disconn
     received(4U, 10U, 1); // [手順] - ピア 4 が DATA を受信する (送信中 4 -> 幅 10)。
     uint32_t limit_p4_active4 = records.back().send_limit;
     clear_records();
-    now_ms = 1200U;
-    potr_internal_flow_control_tick(&ctx, now_ms); // [手順] - request_interval_ms (200) 経過後に tick を呼ぶ (全ピア期限切れ -> 送信中 0)。
+    now_at = flow_test_monotonic_from_ms(1200U);
+    potr_internal_flow_control_tick(&ctx, now_at); // [手順] - request_interval_ms (200) 経過後に tick を呼ぶ (全ピア期限切れ -> 送信中 0)。
     received(1U, 60U, 1); // [手順] - ピア 1 だけが DATA を受信する (送信中 1 -> 幅 42)。
     uint32_t limit_p1_after_expiry = records.back().send_limit;
     clear_records();
@@ -404,20 +435,20 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_idle_holder_keeps_budget_until_disc
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - 計算幅 2 (全体の幅の下限 4、同時枠数 1)、ピア 1〜3 で start する。
     // [状態確認] - start の戻り値が POTR_OK であること。
-    now_ms = 1000U;
+    now_at = flow_test_monotonic_from_ms(1000U);
     received(1U, 10U, 1); // [状態] - ピア 1 が送信中 1 (幅 4) で limit 14 (枠 1/1) を受ける。
-    now_ms = 1100U;
+    now_at = flow_test_monotonic_from_ms(1100U);
     received(2U, 20U, 1); // [状態] - ピア 2 が送信中 2 (幅 2 < 4、順番の許可)。枠満杯 -> limit 20。
     received(3U, 30U, 1); // [状態] - ピア 3 が送信中 3 (順番の許可)。枠満杯 -> limit 30。
     clear_records();
     // Pre-Assert
     // Act
-    now_ms = 1200U;
-    potr_internal_flow_control_tick(&ctx, now_ms);
+    now_at = flow_test_monotonic_from_ms(1200U);
+    potr_internal_flow_control_tick(&ctx, now_at);
     // [手順] - 時刻 1200 で tick を呼ぶ。ピア 1 (1000+200<=1200) が送信中でなくなり枠が空く (送信中 2、順番の許可継続)。
     std::vector<SentRecord> after_tick = records;
     clear_records();
-    now_ms = 1250U;
+    now_at = flow_test_monotonic_from_ms(1250U);
     send_query(2U); // ピア 2 の活動時刻を更新
     send_query(3U); // ピア 3 の活動時刻を更新
     clear_records();
@@ -480,12 +511,12 @@ TEST_F(potrFlowControlN1WidthTest, mode_switch_over_quota_and_return_to_normal_v
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - 全体の幅 8 (同時枠数 2)、ピア 1〜4 で start する。
     // [状態確認] - start の戻り値が POTR_OK であること。
-    now_ms = 1000U;
+    now_at = flow_test_monotonic_from_ms(1000U);
     received(1U, 10U, 1); // 通常 (幅 8): limit 18
     received(2U, 20U, 1); // 通常 (幅 4): limit 24
     // ピア 3 が PING だけで通常モード (幅 4) の最初の通知を受けてから DATA を送るケース (枠超過 3 > 2 を作る)
     received(3U, 30U, 0); // 通常 (送信中 2、幅 4): limit 34
-    now_ms = 1100U;
+    now_at = flow_test_monotonic_from_ms(1100U);
     received(3U, 31U, 1); // 送信中 3 (幅 2 < 4、順番切替): 1, 2, 3 の 3 台が許可を持つ (枠超過 3/2)
     received(4U, 40U, 1); // 送信中 4 (順番): limit 40 (待ち)
     clear_records();
@@ -501,11 +532,11 @@ TEST_F(potrFlowControlN1WidthTest, mode_switch_over_quota_and_return_to_normal_v
     std::vector<SentRecord> after_query = records;
     clear_records();
     // 次に、ピア 1 と 2 が期限切れになり送信中 2 (ピア 3, 4) へ減って通常モードへ戻るケース
-    now_ms = 1200U; // ピア 1 (1000) は期限切れ、ピア 2 (1100) は 1200 でまだ有効、3/4 (1100) も有効
+    now_at = flow_test_monotonic_from_ms(1200U); // ピア 1 (1000) は期限切れ、ピア 2 (1100) は 1200 でまだ有効、3/4 (1100) も有効
     received(4U, 44U, 1); // ピア 4 が使い終える (時刻 1200、送信中 3、枠が空く -> ピア 3 へ 34 + 4 = 38)
     clear_records();
-    now_ms = 1350U; // ピア 2 (1100+200<=1350) とピア 3 (1100+200<=1350) が期限切れ -> 送信中 1 (ピア 4 のみ、通常モードへ復帰)
-    potr_internal_flow_control_tick(&ctx, now_ms);
+    now_at = flow_test_monotonic_from_ms(1350U); // ピア 2 (1100+200<=1350) とピア 3 (1100+200<=1350) が期限切れ -> 送信中 1 (ピア 4 のみ、通常モードへ復帰)
+    potr_internal_flow_control_tick(&ctx, now_at);
     // [手順] - tick で期限切れを落とし、通常モード (幅 8) へ戻す。待っていたピア 4 へ通常配分が知らされる。
     // Assert
     EXPECT_EQ(0U, count_while_full); // [確認_正常系] - 枠超過から上限ちょうどへ減った段階では新規許可を出さないこと。
@@ -611,7 +642,7 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_newly_active_peer_gets_grant_when_s
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - 全体の幅 8 (同時枠数 2)、ピア 1〜4 で start する。
     // [状態確認] - start の戻り値が POTR_OK であること。
-    now_ms = 1000U;
+    now_at = flow_test_monotonic_from_ms(1000U);
     received(1U, 10U, 1); // 送信中 1 (通常、幅 8): limit 18 (枠 1)
     received(2U, 20U, 1); // 送信中 2 (通常、幅 4): limit 24 (枠 2)
     received(3U, 30U, 1); // 送信中 3 (順番): limit 30 (待ち)
@@ -658,7 +689,7 @@ TEST_F(potrFlowControlN1WidthTest, failed_turn_grant_retries_on_query)
     int failed_held = piggyback(2U, &failed_limit);
     sendto_result = CPLAT_OK;
     clear_records();
-    now_ms += 10U;
+    now_at = flow_test_monotonic_add_ms(now_at, 10);
     send_query(2U); // [手順] - 活動期限が来る前に query を受理し、送出は成功させる。
     uint32_t recovered_limit = 0U;
     int recovered_held = piggyback(2U, &recovered_limit);
@@ -694,8 +725,8 @@ TEST_F(potrFlowControlN1WidthTest, failed_turn_grant_retries_on_tick)
     int failed_held = piggyback(2U, &failed_limit);
     sendto_result = CPLAT_OK;
     clear_records();
-    now_ms += 10U;
-    potr_internal_flow_control_tick(&ctx, now_ms); // [手順] - 活動期限が来る前に tick を受理し、送出は成功させる。
+    now_at = flow_test_monotonic_add_ms(now_at, 10);
+    potr_internal_flow_control_tick(&ctx, now_at); // [手順] - 活動期限が来る前に tick を受理し、送出は成功させる。
     uint32_t recovered_limit = 0U;
     int recovered_held = piggyback(2U, &recovered_limit);
     // Assert
@@ -730,7 +761,7 @@ TEST_F(potrFlowControlN1WidthTest, failed_turn_grant_retries_on_data)
     int failed_held = piggyback(2U, &failed_limit);
     sendto_result = CPLAT_OK;
     clear_records();
-    now_ms += 10U;
+    now_at = flow_test_monotonic_add_ms(now_at, 10);
     received(2U, 20U, 1); // [手順] - 活動期限が来る前に data を受理し、送出は成功させる。
     uint32_t recovered_limit = 0U;
     int recovered_held = piggyback(2U, &recovered_limit);
@@ -809,41 +840,41 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_expired_idle_grant_excluded_and_dis
     add_peer(2U);
     add_peer(3U);
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx)); // [状態確認] - 開始に成功すること。
-    now_ms = 1000U;
+    now_at = flow_test_monotonic_from_ms(1000U);
     received(1U, 10U, 1); // 通常 (幅 6): ピア 1 へ limit 16 (未使用 6, last_data_ms = 1000)
-    now_ms = 1100U;
+    now_at = flow_test_monotonic_from_ms(1100U);
     received(2U, 20U, 1); // 順番切替 (幅 3 < 4): used = 6 >= 6 -> ピア 2 へ limit 20 (待ち)
     received(3U, 30U, 1); // 順番 (幅 2 < 4): used = 6 >= 6 -> ピア 3 へ limit 30 (待ち)
     clear_records();
     // [状態] - 全体の幅 6、有効期限 1000 [ms]。ピア 1 が未使用の許可 6 を持ち、ピア 2・3 が待っている。
     // Pre-Assert
     // Act
-    now_ms = 1250U;
-    potr_internal_flow_control_tick(&ctx, now_ms);
+    now_at = flow_test_monotonic_from_ms(1250U);
+    potr_internal_flow_control_tick(&ctx, now_at);
     // [手順] - ピア 1 が送信中でなくなる時刻 1250 (最後の DATA から 250 [ms] < 1000 [ms]) で tick を呼ぶ。
     std::vector<SentRecord> after_inactive_tick = records;
     clear_records();
-    now_ms = 1900U;
+    now_at = flow_test_monotonic_from_ms(1900U);
     send_query(2U); // [手順] - 有効期限前の時刻 1900 にピア 2 から問い合わせを受ける (送信中を維持)。
     send_query(3U); // [手順] - 有効期限前の時刻 1900 にピア 3 から問い合わせを受ける (送信中を維持)。
     std::vector<SentRecord> before_expiry_queries = records;
     clear_records();
-    now_ms = 1999U;
-    potr_internal_flow_control_tick(&ctx, now_ms);
+    now_at = flow_test_monotonic_from_ms(1999U);
+    potr_internal_flow_control_tick(&ctx, now_at);
     // [手順] - 有効期限 1 [ms] 前の時刻 1999 (経過 999 [ms] < 1000 [ms]) で tick を呼ぶ。
     std::vector<SentRecord> just_before_expiry = records;
     clear_records();
-    now_ms = 2000U;
-    potr_internal_flow_control_tick(&ctx, now_ms);
+    now_at = flow_test_monotonic_from_ms(2000U);
+    potr_internal_flow_control_tick(&ctx, now_at);
     // [手順] - 有効期限ちょうどの時刻 2000 (経過 1000 [ms] >= 1000 [ms]) で tick を呼ぶ。
     auto newly_granted = records;
     clear_records();
-    now_ms = 2001U;
+    now_at = flow_test_monotonic_from_ms(2001U);
     send_query(2U);
     send_query(3U);
     auto followup = records;
     clear_records();
-    potr_internal_flow_control_tick(&ctx, now_ms);
+    potr_internal_flow_control_tick(&ctx, now_at);
     auto following_tick = records;
     records = newly_granted;
     // [手順] - DATA を受けずに別ピアの問い合わせと周期処理を続ける。
@@ -884,9 +915,9 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_no_data_peer_grant_expires_from_not
     add_peer(2U);
     add_peer(3U);
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx)); // [状態確認] - potr_internal_flow_control_start(&ctx) が POTR_OK であること。(開始に成功することの確認)
-    now_ms = 1000U;
+    now_at = flow_test_monotonic_from_ms(1000U);
     received(1U, 10U, 0);
-    now_ms = 1100U;
+    now_at = flow_test_monotonic_from_ms(1100U);
     received(2U, 20U, 1);
     received(3U, 30U, 1);
     received(2U, 24U, 1);
@@ -894,27 +925,27 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_no_data_peer_grant_expires_from_not
     // [状態] - DATA 未受理のピア 1 の許可 4 を数え、使い切ったピア 2 と未許可のピア 3 が待つ。
     // Pre-Assert
     // Act
-    now_ms = 1900U;
+    now_at = flow_test_monotonic_from_ms(1900U);
     received(1U, 10U, 0);
     send_query(1U);
     send_query(2U);
     send_query(3U);
     clear_records();
-    now_ms = 1999U;
-    potr_internal_flow_control_tick(&ctx, now_ms);
+    now_at = flow_test_monotonic_from_ms(1999U);
+    potr_internal_flow_control_tick(&ctx, now_at);
     auto before = records;
     clear_records();
-    now_ms = 2000U;
-    potr_internal_flow_control_tick(&ctx, now_ms);
+    now_at = flow_test_monotonic_from_ms(2000U);
+    potr_internal_flow_control_tick(&ctx, now_at);
     auto granted = records;
     clear_records();
     send_query(2U);
     send_query(3U);
     auto after = records;
     clear_records();
-    potr_internal_flow_control_tick(&ctx, now_ms);
+    potr_internal_flow_control_tick(&ctx, now_at);
     auto after_tick = records;
-    now_ms = 3000U;
+    now_at = flow_test_monotonic_from_ms(3000U);
     send_query(1U);
     send_query(2U);
     send_query(3U);
@@ -950,20 +981,20 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_counts_advanced_piggyback_until_not
     add_peer(2U);
     add_peer(3U);
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx)); // [状態確認] - potr_internal_flow_control_start(&ctx) が POTR_OK であること。(開始に成功することの確認)
-    now_ms = 1000U;
+    now_at = flow_test_monotonic_from_ms(1000U);
     received(1U, 10U, 1);
-    now_ms = 1500U;
+    now_at = flow_test_monotonic_from_ms(1500U);
     received(1U, 11U, 0);
     uint32_t limit = 0U;
     int held = piggyback(1U, &limit);
-    now_ms = 1600U;
+    now_at = flow_test_monotonic_from_ms(1600U);
     received(2U, 20U, 1);
     received(3U, 30U, 1);
     clear_records();
     // [状態] - 最後の DATA は 1000 [ms]、相乗り上限 15 の送出成功は 1500 [ms]。全体の幅 4 をピア 1 が持つ。
     // Pre-Assert
     // Act
-    now_ms = 2400U;
+    now_at = flow_test_monotonic_from_ms(2400U);
     send_query(1U);
     send_query(2U);
     send_query(3U);
@@ -972,12 +1003,12 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_counts_advanced_piggyback_until_not
     send_query(1U);
     sendto_result = CPLAT_OK;
     clear_records();
-    now_ms = 2499U;
-    potr_internal_flow_control_tick(&ctx, now_ms);
+    now_at = flow_test_monotonic_from_ms(2499U);
+    potr_internal_flow_control_tick(&ctx, now_at);
     auto before = records;
     clear_records();
-    now_ms = 2500U;
-    potr_internal_flow_control_tick(&ctx, now_ms);
+    now_at = flow_test_monotonic_from_ms(2500U);
+    potr_internal_flow_control_tick(&ctx, now_at);
     // [手順] - 同値の通知と送出失敗の後、相乗り成功から 999 [ms] と 1000 [ms] の周期処理を実行する。
     // Assert
     EXPECT_EQ(1, held); // [確認_正常系] - held が 1 であること。(相乗り上限を取得できることの確認)
@@ -999,7 +1030,7 @@ TEST_F(potrFlowControlN1WidthTest, pending_piggyback_reserves_width_and_failure_
     add_peer(2U);
     add_peer(3U);
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx)); // [状態確認] - 開始に成功すること。
-    now_ms = 1000U;
+    now_at = flow_test_monotonic_from_ms(1000U);
     received(1U, 10U, 1);
     received(1U, 13U, 0);
     uint32_t limit = 0U;
@@ -1007,15 +1038,15 @@ TEST_F(potrFlowControlN1WidthTest, pending_piggyback_reserves_width_and_failure_
     // [状態] - ピア 1 に上限 16 を知らせ、次通番 13 まで進み、相乗りで上限 19 を知らせられる通常配分とする。
     // Pre-Assert
     // Act
-    cplat_local_lock_lock(ctx.peers_mutex);
+    (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
     int held = potr_internal_flow_control_piggyback_limit(&ctx, 1U, &limit);
     cplat_local_lock_unlock(ctx.peers_mutex);
-    now_ms = 1600U;
+    now_at = flow_test_monotonic_from_ms(1600U);
     received(2U, 20U, 1);
     received(3U, 30U, 1);
     auto during_send = records;
     clear_records();
-    cplat_local_lock_lock(ctx.peers_mutex);
+    (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
     potr_internal_flow_control_piggyback_complete(&ctx, 1U, limit, 0);
     cplat_local_lock_unlock(ctx.peers_mutex);
     send_query(2U);

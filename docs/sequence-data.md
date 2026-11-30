@@ -142,10 +142,10 @@ sequenceDiagram
 
     RRT->>RRT: seq=11 の欠番を検出
 
-    alt reorder_timeout_ms = 0 (即時・既定値)
+    alt reorder_timeout = 0 (即時・既定値)
         RRT->>SUDP: NACK[ack_num=11] 送信<br>(全パスから送信者へユニキャスト)
-    else reorder_timeout_ms > 0 (リオーダー待機)
-        RRT->>RRT: タイマー開始<br>(deadline = now + reorder_timeout_ms)<br>→ 待機中に seq=11 が到着すれば NACK 不要
+    else reorder_timeout > 0 (リオーダー待機)
+        RRT->>RRT: タイマー開始<br>(deadline = now + reorder_timeout)<br>→ 待機中に seq=11 が到着すれば NACK 不要
         Note over RRT, SUDP: タイムアウト後に check_reorder_timeout が NACK を送出<br>(以下は NACK 送出後と同じフロー)
         RRT->>SUDP: NACK[ack_num=11] 送信 (タイムアウト後)
     end
@@ -165,9 +165,9 @@ sequenceDiagram
 
 Figure: NACK による再送
 
-## リオーダー バッファー (reorder_timeout_ms > 0) {#reorder-buffer}
+## リオーダー バッファー (reorder_timeout > 0) {#reorder-buffer}
 
-`reorder_timeout_ms` を 0 より大きな値に設定すると、欠番検出後にただちに NACK や DISCONNECTED を発行せず、指定時間だけ待機します。待機中に欠落パケットが到着した場合は NACK/DISCONNECTED を発行せずに正常配信します。
+`reorder_timeout` を 0 より大きな値に設定すると、欠番検出後にただちに NACK や DISCONNECTED を発行せず、指定時間だけ待機します。待機中に欠落パケットが到着した場合は NACK/DISCONNECTED を発行せずに正常配信します。
 
 ### 通常モード: 待機中に到着した場合 (NACK なし)
 
@@ -195,7 +195,7 @@ sequenceDiagram
     SUDP->>RUDP: DATA[seq=12] 到着 (seq=11 より先に到達)
 
     RUDP->>RRT: DATA[seq=12] 受信
-    RRT->>RRT: seq=11 の欠番を検出<br>タイマー開始 (reorder_timeout_ms)
+    RRT->>RRT: seq=11 の欠番を検出<br>タイマー開始 (reorder_timeout)
     Note over RRT: deadline 内は NACK を保留
 
     SUDP->>RUDP: DATA[seq=11] 到着 (追い越し解消)
@@ -239,7 +239,7 @@ sequenceDiagram
     SUDP->>RUDP: DATA[seq=12] 到着 (seq=11 より先に到達)
 
     RUDP->>RRT: DATA[seq=12] 受信
-    RRT->>RRT: seq=11 の欠番を検出 (RAW)<br>タイマー開始 (reorder_timeout_ms)
+    RRT->>RRT: seq=11 の欠番を検出 (RAW)<br>タイマー開始 (reorder_timeout)
     Note over RRT: deadline 内は DISCONNECTED を保留
 
     SUDP->>RUDP: DATA[seq=11] 到着 (追い越し解消)
@@ -337,7 +337,7 @@ sequenceDiagram
 
     RRT->>RRT: seq=11 の欠番を検出<br>(RAW: NACK は送信しない)
 
-    alt reorder_timeout_ms = 0 (即時・既定値)
+    alt reorder_timeout = 0 (即時・既定値)
         RRT->>NQ: 通知内容を保持して登録
         NQ->>NT: 登録順に取り出す
         NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DISCONNECTED, NULL, 0)
@@ -349,8 +349,8 @@ sequenceDiagram
         RRT->>NQ: 通知内容を保持して登録
         NQ->>NT: 登録順に取り出す
         NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DATA, data[seq=12], len)
-    else reorder_timeout_ms > 0 (リオーダー待機)
-        RRT->>RRT: タイマー開始<br>(deadline = now + reorder_timeout_ms)<br>→ 待機中に seq=11 が到着すれば DISCONNECTED 不要
+    else reorder_timeout > 0 (リオーダー待機)
+        RRT->>RRT: タイマー開始<br>(deadline = now + reorder_timeout)<br>→ 待機中に seq=11 が到着すれば DISCONNECTED 不要
         Note over RRT: タイムアウト後に check_reorder_timeout で<br>DISCONNECTED 発火・ウィンドウリセット
     end
 
@@ -383,7 +383,7 @@ sequenceDiagram
 
     RRT->>RRT: pkt.seq_num(13) != next_seq(10)<br>→ ギャップあり (window内)
 
-    alt reorder_timeout_ms = 0 (即時・既定値)
+    alt reorder_timeout = 0 (即時・既定値)
         RRT->>NQ: 通知内容を保持して登録
         NQ->>NT: 登録順に取り出す
         NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DISCONNECTED, NULL, 0)
@@ -391,7 +391,7 @@ sequenceDiagram
         RRT->>NQ: 通知内容を保持して登録
         NQ->>NT: 登録順に取り出す
         NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_CONNECTED, NULL, 0)
-    else reorder_timeout_ms > 0 (リオーダー待機)
+    else reorder_timeout > 0 (リオーダー待機)
         RRT->>RRT: タイマー開始 (next_seq=10 の欠番に対して)<br>→ 待機中に seq=10〜12 が到着すれば DISCONNECTED 不要
         Note over RRT: タイムアウト後に check_reorder_timeout で<br>DISCONNECTED 発火・ウィンドウリセット
     end
@@ -406,7 +406,7 @@ Figure: RAW モード - PING ギャップ検出
 受信側の構成で `flow_control_capacity` を指定した場合の動作です。  
 受信者は、すべてのフロー制御パケットに送出上限 (次に受信する通番 + 許可数) を載せ、送信者は送出上限に達したら自分で止まります。OS の受信バッファーに基づく送出上限を使う受信側では、許可数は、占有量による許可数と受信バッファーの幅の小さいほうです。  
 `multicast` と `broadcast` の送信者は、除外していない受信者のうち 1 台でも「止める状態」(要求中、または送出上限に達している) であれば、新しい DATA の送出を止めます。  
-止めていた時間の積算が猶予時間 (`flow_control_grace_ms`) に達した受信者を、送信者は除外します。  
+止めていた時間の積算が猶予時間 (`flow_control_grace`) に達した受信者を、送信者は除外します。  
 送出上限の最初の通知と更新を送るのは、監視対象の受信者だけです (後述の「multicast の監視対象の選択と入れ替わり」)。
 
 ```mermaid
@@ -478,10 +478,10 @@ sequenceDiagram
 Figure: 送出上限まで送り終えたときのシーケンス
 
 UDP の送信側は、送出する DATA があるのに送出上限または初期の幅で止まっている間、問い合わせを送出します。  
-最初の問い合わせは、止まり始めてから 10 ms 後です。以後は間隔を 2 倍にし、`flow_control_request_interval_ms` を上限とします。  
+最初の問い合わせは、止まり始めてから 10 ms 後です。以後は間隔を 2 倍にし、`flow_control_request_interval` を上限とします。  
 `multicast` と `broadcast` の送信者は、問い合わせの代わりに、同じ間隔で監視対象の一覧を送出し直します。  
 上限ありの状態では、相手から何らかのパケット (フロー制御パケット、受信報告、NACK、PING、DATA) が届いている間、送出上限を破棄しません。  
-何も届かないまま有効期限 (`flow_control_request_lifetime_ms`、既定 1,000 ms) が経過した場合は、相手がいないものとして送出上限を破棄します。  
+何も届かないまま有効期限 (`flow_control_request_lifetime`、既定 1,000 ms) が経過した場合は、相手がいないものとして送出上限を破棄します。  
 その後にパケットが届いた時点で、`multicast` と `broadcast` 以外の送信側は、その通番から初期の幅 (4 パケット) までに抑え、問い合わせを送出します。  
 `multicast` と `broadcast` の送信者は、初期の幅を適用せず、破棄の後は、フロー制御パケットまたは送出上限を載せた受信報告を受けた時点で、再び送出上限を保持します。  
 最初の通知を受けていない状態では、相手からパケットが届いていても、有効期限の後に相手がいないものとして扱います。  
@@ -542,7 +542,7 @@ sequenceDiagram
     Note over R1: 一覧に自身が含まれる<br>その時点の送出上限を 1 回返す
     R1->>S: FLOW_CONTROL (状態 = 解除、送出上限)
     Note over R2: 一覧に自身が含まれない<br>送出上限を送出しない
-    loop flow_control_request_interval_ms (既定 200 ms) ごと
+    loop flow_control_request_interval (既定 200 ms) ごと
         S->>R1: FLOW_CONTROL (状態 = 監視対象の一覧)
         S->>R2: FLOW_CONTROL (状態 = 監視対象の一覧)
         R1->>S: FLOW_CONTROL (状態 = 解除、送出上限)
@@ -566,7 +566,7 @@ Figure: multicast で監視対象が選ばれ、入れ替わるシーケンス
 - 監視対象の受信者は、自身を含む一覧を受けるたびに、その時点の送出上限を 1 回返します。監視対象である間は、送出上限の更新も送ります。
 - 送信者は、監視対象の送出上限で止まっている間、問い合わせと同じ間隔で一覧を送出し直します。
 - 監視対象でない受信者も、容量を設定していれば、占有量に基づく抑制の要求と解除を送ります。監視対象でない受信者から NACK または抑制の要求を受けた送信者は、その受信者の余裕を 0 として扱い、次の受信報告を待たずに監視対象の候補にします。
-- 受信者は、一覧を `flow_control_request_lifetime_ms` (既定 1,000 ms) の間受け取らなかった場合、監視対象でなくなったものとして扱います。
+- 受信者は、一覧を `flow_control_request_lifetime` (既定 1,000 ms) の間受け取らなかった場合、監視対象でなくなったものとして扱います。
 
 ## フロー制御の容量超過による切断と復帰
 

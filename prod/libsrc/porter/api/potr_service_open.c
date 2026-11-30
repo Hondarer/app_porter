@@ -50,12 +50,6 @@
 #include <cplat/net/endpoint.h>
 #include <cplat/net/socket.h>
 
-/** tcp_health_timeout_ms の上限 [ms]。POTR_TCP_FIRST_PKT_TIMEOUT_SCALE 倍しても POTR_WAIT_MS_MAX を超えない値。 */
-#define POTR_TCP_HEALTH_TIMEOUT_MS_MAX (POTR_WAIT_MS_MAX / POTR_TCP_FIRST_PKT_TIMEOUT_SCALE)
-
-static_assert(POTR_TCP_HEALTH_TIMEOUT_MS_MAX > 0U && POTR_TCP_HEALTH_TIMEOUT_MS_MAX <= POTR_WAIT_MS_MAX,
-              "porter: POTR_TCP_HEALTH_TIMEOUT_MS_MAX out of range");
-
 /** max_payload の下限 [byte]。 */
 #define POTR_MIN_MAX_PAYLOAD 64U
 
@@ -75,18 +69,10 @@ static_assert(POTR_DEFAULT_WINDOW_SIZE >= POTR_MIN_WINDOW_SIZE && POTR_DEFAULT_W
 static_assert(POTR_DEFAULT_MAX_PAYLOAD >= POTR_MIN_MAX_PAYLOAD && POTR_DEFAULT_MAX_PAYLOAD <= POTR_MAX_PAYLOAD,
               "porter: POTR_DEFAULT_MAX_PAYLOAD out of range");
 static_assert(POTR_DEFAULT_TTL <= UINT8_MAX, "porter: POTR_DEFAULT_TTL must fit in uint8_t");
-static_assert(POTR_DEFAULT_PACK_WAIT_MS <= POTR_WAIT_MS_MAX && POTR_DEFAULT_RECONNECT_INTERVAL_MS <= POTR_WAIT_MS_MAX &&
-                  POTR_DEFAULT_CONNECT_TIMEOUT_MS <= POTR_WAIT_MS_MAX &&
-                  POTR_DEFAULT_TCP_CLOSE_TIMEOUT_MS <= POTR_WAIT_MS_MAX &&
-                  POTR_DEFAULT_TCP_FIRST_PKT_TIMEOUT_MS <= POTR_WAIT_MS_MAX,
-              "porter: default wait exceeds POTR_WAIT_MS_MAX");
 static_assert(POTR_DEFAULT_UDP_HEALTH_INTERVAL_MS < POTR_DEFAULT_UDP_HEALTH_TIMEOUT_MS,
               "porter: UDP health interval must be shorter than timeout");
 static_assert(POTR_DEFAULT_TCP_HEALTH_INTERVAL_MS < POTR_DEFAULT_TCP_HEALTH_TIMEOUT_MS,
               "porter: TCP health interval must be shorter than timeout");
-static_assert(POTR_DEFAULT_TCP_HEALTH_TIMEOUT_MS <= POTR_TCP_HEALTH_TIMEOUT_MS_MAX,
-              "porter: POTR_DEFAULT_TCP_HEALTH_TIMEOUT_MS exceeds POTR_TCP_HEALTH_TIMEOUT_MS_MAX");
-
 /* 経路数の上限が、経路の集合を表す uint8_t のビット集合に収まることを確かめる。 */
 static_assert(POTR_MAX_PATH <= 8U, "porter: POTR_MAX_PATH must fit in the uint8_t path bitmask");
 
@@ -132,7 +118,7 @@ static int generate_session(potr_context *ctx)
         return ret;
     }
 
-    ret = cplat_clock_get_realtime(&ctx->session_ts);
+    ret = cplat_utc_time_now(&ctx->session_ts);
     if (ret != CPLAT_OK)
     {
         return ret;
@@ -200,7 +186,7 @@ static void normalize_and_resolve_health(potr_context *ctx)
         }
     }
 
-    potr_internal_config_resolve_health(&ctx->service, &ctx->global, &ctx->health_interval_ms, &ctx->health_timeout_ms);
+    potr_internal_config_resolve_health(&ctx->service, &ctx->global, &ctx->health_interval, &ctx->health_timeout);
 }
 
 /*
@@ -553,7 +539,7 @@ static int open_service_impl(const potr_global_config *global, const potr_servic
     if (result == POTR_OK)
     {
         normalize_and_resolve_health(ctx);
-        result = potr_internal_flow_control_resolve(&ctx->service, &ctx->global, role, ctx->health_interval_ms,
+        result = potr_internal_flow_control_resolve(&ctx->service, &ctx->global, role, &ctx->health_interval,
                                                     &ctx->flow_control_config);
     }
 
@@ -576,8 +562,8 @@ static int open_service_impl(const potr_global_config *global, const potr_servic
                " health_interval=%ums health_timeout=%ums tcp_close_timeout=%ums",
                ctx->service.service_id, (int)ctx->service.type, (unsigned)ctx->global.window_size,
                (unsigned)ctx->global.max_payload, (unsigned)ctx->global.max_message_size,
-               (unsigned)ctx->global.send_queue_depth, (unsigned)ctx->health_interval_ms,
-               (unsigned)ctx->health_timeout_ms, (unsigned)ctx->global.tcp_close_timeout_ms);
+               (unsigned)ctx->global.send_queue_depth, (unsigned)potr_internal_time_setting_to_milliseconds(ctx->health_interval),
+               (unsigned)potr_internal_time_setting_to_milliseconds(ctx->health_timeout), (unsigned)potr_internal_time_setting_to_milliseconds(ctx->global.tcp_close_timeout));
 
     result = api_open_paths_by_type(ctx, role);
     if (result != POTR_OK)
@@ -604,7 +590,7 @@ static int open_service_impl(const potr_global_config *global, const potr_servic
         return POTR_ERR_UNKNOWN;
     }
 
-    if (cplat_clock_get_monotonic_ms(&ctx->started_ms) != CPLAT_OK)
+    if (cplat_monotonic_time_now(&ctx->started_at) != CPLAT_OK)
     {
         ctx_cleanup(ctx);
         return POTR_ERR_IO;

@@ -15,7 +15,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include <cplat/clock/clock.h>
+#include <cplat/clock/monotonic_time.h>
 #include <porter/porter_const.h>
 #include <porter/porter_result.h>
 #include <porter/protocol/packet.h>
@@ -89,7 +89,7 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
 
     if ((pkt->flags & POTR_FLAG_FLOW_CONTROL) != 0)
     {
-        cplat_timespec pkt_session_ts;
+        cplat_utc_time pkt_session_ts;
 
         /*
          * 追跡中の相手セッションからの要求と解除、および multicast と broadcast の送信者からの監視対象の一覧だけを反映する。
@@ -117,7 +117,7 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
      * 採用すると、次の DATA で再び容量を超え、接続と切断の通知が繰り返されるためである。
      */
     {
-        cplat_timespec pkt_session_ts;
+        cplat_utc_time pkt_session_ts;
 
         session_ts_from_hdr(pkt->session_tv_sec, pkt->session_tv_nsec, &pkt_session_ts);
         if (potr_internal_flow_control_refused(ctx, slot->peer_id, pkt->session_id, &pkt_session_ts) != 0)
@@ -129,7 +129,7 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
     {
         int was_known = *slot->peer_session_known;
         uint32_t prev_session_id = *slot->peer_session_id;
-        cplat_timespec prev_session_ts = *slot->peer_session_ts;
+        cplat_utc_time prev_session_ts = *slot->peer_session_ts;
         int adopted_new_session;
 
         if (thread_recv_session_adopt(slot, pkt) == 0)
@@ -214,11 +214,11 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
 
             if (thread_recv_report_tracks_lag(ctx) != 0)
             {
-                uint64_t now_ms = 0U;
+                cplat_monotonic_time now = {0, 0};
 
-                if (cplat_clock_get_monotonic_ms(&now_ms) == CPLAT_OK)
+                if (cplat_monotonic_time_now(&now) == CPLAT_OK)
                 {
-                    int report_ret = thread_recv_report_on_data_accepted(ctx, now_ms);
+                    int report_ret = thread_recv_report_on_data_accepted(ctx, now);
 
                     if (report_ret != POTR_OK)
                     {

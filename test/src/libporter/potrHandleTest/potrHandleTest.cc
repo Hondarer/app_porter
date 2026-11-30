@@ -136,7 +136,8 @@ TEST(potrHandleTest, tcp_close_deadline_timeout_aborts_queue_and_requests_close_
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     ctx.service.type = POTR_TYPE_TCP;
-    ctx.global.tcp_close_timeout_ms = 50U;
+    ctx.global.tcp_close_timeout.value = cplat_timespan{0, 50000000};
+    ctx.global.tcp_close_timeout.control = POTR_TIME_CONTROL_VALUE;
     ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&ctx.send_queue.mutex));
     ASSERT_EQ(CPLAT_OK, cplat_condvar_create(&ctx.send_queue.not_empty));
     ASSERT_EQ(CPLAT_OK, cplat_condvar_create(&ctx.send_queue.not_full));
@@ -149,19 +150,16 @@ TEST(potrHandleTest, tcp_close_deadline_timeout_aborts_queue_and_requests_close_
 
     std::promise<void> abort_called;
     ON_CALL(mock_porter, potr_internal_tcp_close_deadline_publish(&ctx))
-        .WillByDefault([](potr_context *c) {
-            cplat_atomic_store_u64(&c->tcp_close_deadline_ms, 1050U, CPLAT_MEMORY_ORDER_RELEASE);
-            cplat_atomic_store_i32(&c->tcp_close_deadline_active, 1, CPLAT_MEMORY_ORDER_RELEASE);
-        });
-    ON_CALL(mock_porter, potr_internal_tcp_close_remaining_ms(&ctx, _, _))
-        .WillByDefault([](const potr_context *, int *has_out, int *rem_out) {
+        .WillByDefault(Return());
+    ON_CALL(mock_porter, potr_internal_tcp_close_remaining(&ctx, _, _))
+        .WillByDefault([](potr_context *, int *has_out, cplat_timespan *rem_out) {
             if (has_out != nullptr)
             {
                 *has_out = 1;
             }
             if (rem_out != nullptr)
             {
-                *rem_out = 0;
+                *rem_out = cplat_timespan_zero();
             }
             return POTR_ERR_TIMEOUT;
         });

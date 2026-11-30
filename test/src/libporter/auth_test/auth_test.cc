@@ -580,19 +580,23 @@ TEST(auth_test, datagram_loss_retransmits_after_real_timeout)
     std::array<uint8_t, 65536> output = {};
     size_t length = 0;
     int has_timeout = 0;
-    uint32_t timeout_ms = 0;
+    cplat_timespan timeout = cplat_timespan_zero();
+    cplat_timespan maximum_timeout = {5, 0};
+    int timeout_order = 0;
     potr_internal_auth_state state;
     ASSERT_EQ(POTR_OK, potr_internal_auth_session_receive(pair.client, nullptr, 0, &state)); // [状態確認] - 開始時の receive() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_auth_session_take_output(pair.client, output.data(), output.size(), &length)); // [状態確認] - 最初の take_output() の戻り値が POTR_OK であること。
     ASSERT_GT(length, 0U); // [状態確認] - 最初の出力長が 0 より大きいこと。
-    ASSERT_EQ(POTR_OK, potr_internal_auth_session_get_timeout_ms(pair.client, &has_timeout, &timeout_ms)); // [状態確認] - get_timeout_ms() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_auth_session_get_timeout(pair.client, &has_timeout, &timeout)); // [状態確認] - get_timeout() の戻り値が POTR_OK であること。
     ASSERT_EQ(1, has_timeout); // [状態確認] - 再送期限があること。
-    ASSERT_LT(timeout_ms, 5000U); // [状態確認] - 初回の再送期限が 5000 ms より短いこと。
+    ASSERT_EQ(CPLAT_OK, cplat_timespan_compare(&timeout, &maximum_timeout, &timeout_order)); // [状態確認] - 期限の比較に成功すること。
+    ASSERT_LT(timeout_order, 0); // [状態確認] - 初回の再送期限が 5 秒より短いこと。
 
     // Pre-Assert
     // Act
     // [手順] - 最初のデータグラムを渡さず、OpenSSL の実時間の期限まで待機する。
-    std::this_thread::sleep_for(std::chrono::milliseconds(timeout_ms + 10U));
+    std::this_thread::sleep_for(std::chrono::seconds(timeout.tv_sec) + std::chrono::nanoseconds(timeout.tv_nsec) +
+                                std::chrono::milliseconds(10));
     int actual_ret = potr_internal_auth_session_handle_timeout(pair.client, &state); // [手順] - 期限に到達した再送を処理する。
     size_t retransmitted_length = 0;
     int output_ret = potr_internal_auth_session_take_output(pair.client, output.data(), output.size(), &retransmitted_length); // [手順] - 再送データグラムを取り出す。
@@ -625,22 +629,22 @@ TEST(auth_test, stream_accepts_arbitrary_fragments_and_has_no_timer)
     int open_ret = pair.open(client.config, server.config, POTR_INTERNAL_AUTH_TRANSPORT_STREAM, 17); // [サブ手順参照 名前=auth_pair.open]
     ASSERT_EQ(POTR_OK, open_ret); // [状態確認] - pair.open() の戻り値が POTR_OK であること。
     int has_timeout = 1;
-    uint32_t timeout_ms = 1;
+    cplat_timespan timeout = {0, 1000000};
     potr_internal_auth_state state;
 
     // Pre-Assert
     // Act
     pair.exchange(); // [サブ手順参照 名前=auth_pair.exchange]
-    int timeout_ret = potr_internal_auth_session_get_timeout_ms(pair.client, &has_timeout, &timeout_ms); // [手順] - ストリームのタイマーを取得する。
+    int timeout_ret = potr_internal_auth_session_get_timeout(pair.client, &has_timeout, &timeout); // [手順] - ストリームのタイマーを取得する。
     int handle_ret = potr_internal_auth_session_handle_timeout(pair.client, &state); // [手順] - ストリームの期限処理を呼ぶ。
 
     // Assert
     EXPECT_EQ(POTR_INTERNAL_AUTH_STATE_ESTABLISHED, pair.report.client_state); // [確認_正常系] - クライアントの状態が ESTABLISHED であること。
     EXPECT_EQ(POTR_INTERNAL_AUTH_STATE_ESTABLISHED, pair.report.server_state); // [確認_正常系] - サーバーの状態が ESTABLISHED であること。
     EXPECT_LE(pair.report.largest_output, 17U); // [確認_正常系] - 最大出力長が 17 以下であること。
-    EXPECT_EQ(POTR_OK, timeout_ret); // [確認_正常系] - get_timeout_ms() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, timeout_ret); // [確認_正常系] - get_timeout() の戻り値が POTR_OK であること。
     EXPECT_EQ(0, has_timeout); // [確認_正常系] - has_timeout が 0 であること。
-    EXPECT_EQ(0U, timeout_ms); // [確認_正常系] - timeout_ms が 0 であること。
+    EXPECT_TRUE(cplat_timespan_is_zero(timeout)); // [確認_正常系] - timeout がゼロであること。
     EXPECT_EQ(POTR_OK, handle_ret); // [確認_正常系] - handle_timeout() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_INTERNAL_AUTH_STATE_ESTABLISHED, state); // [確認_正常系] - 期限処理後も状態が ESTABLISHED であること。
 }
@@ -935,7 +939,7 @@ TEST(auth_test, credentials_reject_setvbuf_and_ferror_before_parsing)
         NiceMock<Mock_stdio> mock_stdio;
         NiceMock<Mock_openssl> mock_openssl;
         potr_internal_auth_credentials *credentials = nullptr;
-        EXPECT_CALL(mock_stdio, setvbuf(_, _, _, _, _, _, _)).WillOnce(Return(-1));
+        EXPECT_CALL(mock_stdio, setvbuf).WillOnce(Return(-1));
         EXPECT_CALL(mock_openssl, BIO_new(_, _, _, _)).Times(0);
         EXPECT_CALL(mock_openssl, PEM_read_bio_X509(_, _, _, _, _, _, _)).Times(0);
 
@@ -970,7 +974,7 @@ TEST(auth_test, credentials_reject_setvbuf_and_ferror_before_parsing)
         NiceMock<Mock_openssl> mock_openssl;
         potr_internal_auth_credentials *credentials = nullptr;
         size_t fread_call = 0U;
-        ON_CALL(mock_stdio, fread(_, _, _, _, _, _, _))
+        ON_CALL(mock_stdio, fread)
             .WillByDefault([&](const char *, const int, const char *, void *buffer, size_t size, size_t count, FILE *) -> size_t {
                 ++fread_call;
                 if (fread_call == 1U)
@@ -1034,7 +1038,7 @@ TEST(auth_test, credentials_read_opened_handle_without_reopening_path)
             }
             return fp;
         });
-    ON_CALL(mock_stdio, fclose(_, _, _, _))
+    ON_CALL(mock_stdio, fclose)
         .WillByDefault([&](const char *file, const int line, const char *func, FILE *fp) -> int {
             int ret = delegate_real_fclose(file, line, func, fp);
             if (fp == cert_fp && !replaced)
@@ -1044,7 +1048,7 @@ TEST(auth_test, credentials_read_opened_handle_without_reopening_path)
             }
             return ret;
         });
-    ON_CALL(mock_stdio, fread(_, _, _, _, _, _, _))
+    ON_CALL(mock_stdio, fread)
         .WillByDefault([&](const char *file, const int line, const char *func, void *buf, size_t size, size_t count,
                            FILE *fp) -> size_t {
             size_t read_ret = delegate_real_fread(file, line, func, buf, size, count, fp);
@@ -1276,7 +1280,7 @@ TEST(auth_test, credentials_classify_openssl_oom_and_queue_and_free_resources)
         NiceMock<Mock_openssl> mock_openssl;
         potr_internal_auth_credentials *credentials = nullptr;
         EXPECT_CALL(mock_openssl, BIO_new(_, _, _, _)).WillOnce(Return(nullptr));
-        EXPECT_CALL(mock_stdio, fclose(_, _, _, _)).Times(AtLeast(1)).WillRepeatedly(Invoke(delegate_real_fclose));
+        EXPECT_CALL(mock_stdio, fclose).Times(AtLeast(1)).WillRepeatedly(Invoke(delegate_real_fclose));
         int ret = potr_internal_auth_credentials_create(&client.config, POTR_INTERNAL_AUTH_TRANSPORT_STREAM, &credentials);
         EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, ret);
         EXPECT_EQ(nullptr, credentials);

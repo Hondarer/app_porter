@@ -9,6 +9,7 @@
 #define POTR_PROTOCOL_RECEIVER_REPORT_H
 #include <stddef.h>
 #include <stdint.h>
+#include <cplat/clock/monotonic_time.h>
 #include <porter/protocol/packet.h>
 #include <porter/protocol/packet_seal.h>
 #include <porter/porter_const.h>
@@ -21,19 +22,19 @@ typedef struct potr_internal_receiver
     potr_internal_certificate_state certificate; /**< 認証前から受信者ごとに保持する相互認証。 */
     potr_internal_replay_window replay_window; /**< NACK と REPORT に共通の受信記録。 */
     struct potr_internal_receiver *next; /**< 次の管理エントリ。 */
-    uint64_t last_report_ms; /**< 最後に受理した REPORT の到着時刻 [ms]。 */
-    uint64_t retired_ms; /**< 離脱時刻 [ms]。NACK だけのエントリは登録時刻。再利用順の基準。 */
-    uint64_t flow_request_expire_ms; /**< 受理した抑制の要求の期限 [ms]。0 = 要求なし。 */
+    cplat_monotonic_time last_report_at; /**< 最後に受理した REPORT の到着時刻。 */
+    cplat_monotonic_time retired_at; /**< 離脱時刻。NACK だけのエントリは登録時刻。再利用順の基準。 */
+    cplat_monotonic_time flow_request_expires_at; /**< 受理した抑制の要求の期限。ゼロ値は要求なし。 */
     uint64_t flow_send_limit; /**< 受理した送出上限の状態と通番の組 (POTR_FLOW_SEND_LIMIT_*)。multicast と broadcast では 0 = 上限なし。 */
-    uint64_t flow_first_limit_ms; /**< 未通知または相手なしから最初に送出上限を受理した時刻 [ms]。後続通知では更新しない。 */
-    uint64_t flow_limit_received_ms; /**< 最後にフロー制御パケットを受理した時刻 [ms]。 */
-    uint64_t flow_last_packet_ms; /**< 最後に何らかのパケット (REPORT、NACK、フロー制御) を受理した時刻 [ms]。 */
-    uint64_t flow_limit_stalled_ms; /**< 送出が送出上限に達して止まった時刻 [ms]。0 = 止まっていない。 */
-    uint64_t flow_stall_accum_units; /**< multicast と broadcast で、この受信者が止める状態で送信者が送出を止めていた時間の積算 [1/9 ms] (POTR_FLOW_ACCUM_DECAY_DIVISOR 倍)。 */
-    uint64_t flow_unexclude_since_ms; /**< 除外を解く条件を満たし始めた時刻 [ms]。flow_unexclude_pending が 1 の間だけ有効。 */
-    uint64_t flow_unmonitored_ms; /**< 監視対象でなくなった時刻 [ms]。flow_ever_monitored が 1 で非監視対象の間だけ有効。 */
-    int64_t session_tv_sec; /**< 受信者のセッション開始秒。 */
-    int32_t session_tv_nsec; /**< 受信者のセッション開始ナノ秒部。 */
+    cplat_monotonic_time flow_first_limit_at; /**< 未通知または相手なしから最初に送出上限を受理した時刻。後続通知では更新しない。 */
+    cplat_monotonic_time flow_limit_received_at; /**< 最後にフロー制御パケットを受理した時刻。 */
+    cplat_monotonic_time flow_last_packet_at; /**< 最後に何らかのパケット (REPORT、NACK、フロー制御) を受理した時刻。 */
+    cplat_monotonic_time flow_limit_stalled_at; /**< 送出が送出上限に達して止まった時刻。ゼロ値は停止なし。 */
+    cplat_timespan flow_stall_accum; /**< multicast と broadcast で、この受信者が止める状態で送信者が送出を止めていた時間の積算。 */
+    cplat_monotonic_time flow_unexclude_since_at; /**< 除外を解く条件を満たし始めた時刻。flow_unexclude_pending が 1 の間だけ有効。 */
+    cplat_monotonic_time flow_unmonitored_at; /**< 監視対象でなくなった時刻。flow_ever_monitored が 1 で非監視対象の間だけ有効。 */
+    int64_t session_tv_sec; /**< 受信者のセッション開始 UTC 秒。 */
+    int64_t session_tv_nsec; /**< 受信者のセッション開始 UTC ナノ秒部。 */
     uint32_t session_id; /**< 受信者のセッション識別子。 */
     uint32_t flow_report_send_limit; /**< 受信報告に載った送出上限の絶対値。flow_report_limit_known が 1 の間だけ有効。 */
     uint32_t flow_report_max_allowance; /**< 受信報告に載った許可数の上限。0 = 送出上限なし (または未受信)。 */
@@ -47,7 +48,8 @@ typedef struct potr_internal_receiver
     int flow_excluded; /**< multicast と broadcast で、止める判定と監視対象から除外しているか (1: 除外中)。 */
     int flow_last_stopping; /**< 前回の判定時点で止める状態だったか。除外中も活動中なら記録します。callback_mutex で保護。 */
     int flow_unexclude_pending; /**< 除外を解く条件を満たし始めた時刻を記録中か (1: 記録中)。 */
-    int _pad; /**< パディング (構造体サイズを 8 [byte] の倍数に揃える)。 */
+    uint8_t flow_stall_accum_decay_remainder; /**< 1/9 [ns] 未満の積算端数 (0..8)。 */
+    uint8_t _pad[7]; /**< パディング (構造体サイズを 8 [byte] の倍数に揃える)。 */
 } potr_internal_receiver;
 
 /** 除外を解く条件 (受信報告の送出上限が次の通番より先にある状態) を維持する時間の倍率 (猶予時間の 10 倍)。 */
@@ -172,12 +174,14 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
 /**
  *  @brief          期限切れを除いた全受信者に届くグループの集合を返します。
  *  @param[in,out]  ctx 送信者。NULL は許可しません。
- *  @param[in]      now_ms 単調増加時刻 [ms]。
+ *  @param[in]      now 単調増加時刻。
  *  @return         ビット 0 がグループ 1 を表すマスク。報告中の受信者がなければ 0。
  *  @note           NULL は 0 を返します。集合を返す値関数のため結果コードの対象外です。
  *                  呼び出し側が callback_mutex を保持します。所有権は移動しません。
  */
-uint8_t potr_internal_receiver_groups_locked(potr_context *ctx, uint64_t now_ms);
+uint8_t potr_internal_receiver_groups_locked(potr_context *ctx, cplat_monotonic_time now);
+/** @brief 指定した単調時刻で有効な受信者に共通する正常経路グループを返します。 */
+uint8_t potr_internal_receiver_groups_at_locked(potr_context *ctx, cplat_monotonic_time now);
 /**
  *  @brief          片方向 UDP の送信者が、受信者からの抑制の要求と送出上限によって送出を止めるべきかを判定します。
  *
@@ -198,18 +202,18 @@ uint8_t potr_internal_receiver_groups_locked(potr_context *ctx, uint64_t now_ms)
  *  上限がないものとして扱います (unicast では相手なしへ遷移します)。
  *
  *  @param[in,out]  ctx 送信者。NULL は許可しません。
- *  @param[in]      now_ms 単調増加時刻 [ms]。
+ *  @param[in]      now 単調増加時刻。
  *  @param[in]      next_seq 次に割り当てる DATA の通番。
  *  @param[out]     tracked 有効な要求、送出上限、0 でない積算、または除外が残っている受信者数の格納先。NULL は許可しません。
  *                  0 以外の間は、送出のたびに判定し直す必要があります。
- *  @param[out]     until_ms 「止める状態」の受信者の判定が変わりうる最も早い時刻 [ms] の格納先
+ *  @param[out]     until_out 「止める状態」の受信者の判定が変わりうる最も早い単調増加時刻の格納先
  *                  (要求の期限、送出上限の破棄の時刻、または積算が猶予時間に達しうる時刻)。該当がなければ 0。NULL は許可しません。
  *                  呼び出し元はこの時刻に判定し直します。
  *  @return         抑制する場合は 1、しない場合と引数が NULL の場合は 0。失敗モードのない述語のため結果コードの対象外です。
  *  @note           callback_mutex を内部で取得します。所有権は移動しません。
  */
-int potr_internal_receiver_flow_suppressed(potr_context *ctx, uint64_t now_ms, uint32_t next_seq, size_t *tracked,
-                                           uint64_t *until_ms);
+int potr_internal_receiver_flow_suppressed(potr_context *ctx, cplat_monotonic_time now, uint32_t next_seq,
+                                           size_t *tracked, cplat_monotonic_time *until_out);
 /**
  *  @brief          multicast と broadcast の送信者が、監視対象を選び直し、その一覧を返します。
  *
@@ -224,7 +228,7 @@ int potr_internal_receiver_flow_suppressed(potr_context *ctx, uint64_t now_ms, u
  *  受信報告から求めた値より常に大きくなるため使いません。
  *
  *  @param[in,out]  ctx         送信者。NULL は許可しません。
- *  @param[in]      now_ms      単調増加時刻 [ms]。
+ *  @param[in]      now         単調増加時刻。
  *  @param[out]     list        監視対象の受信者のセッション識別子の格納先 (service_id は設定しません)。NULL は許可しません。
  *  @param[in]      capacity    list に格納できる数。
  *  @param[out]     changed     前回この関数を呼んだ後に監視対象が変わった場合は 1、変わっていない場合は 0 の格納先。
@@ -233,8 +237,8 @@ int potr_internal_receiver_flow_suppressed(potr_context *ctx, uint64_t now_ms, u
  *                  台数を返す値関数のため結果コードの対象外です。
  *  @note           callback_mutex を内部で取得します。所有権は移動しません。
  */
-size_t potr_internal_receiver_monitor_list(potr_context *ctx, uint64_t now_ms, potr_internal_packet_session_hdr *list,
-                                           size_t capacity, int *changed);
+size_t potr_internal_receiver_monitor_list(potr_context *ctx, cplat_monotonic_time now,
+                                           potr_internal_packet_session_hdr *list, size_t capacity, int *changed);
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */

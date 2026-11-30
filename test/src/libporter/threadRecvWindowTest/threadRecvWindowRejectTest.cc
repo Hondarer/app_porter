@@ -107,7 +107,8 @@ class threadRecvWindowRejectTest : public Test
         ctx.service.encrypt_enabled = 0;
         ctx.global.window_size = 8U;
         ctx.global.max_payload = 64U;
-        ctx.global.reorder_timeout_ms = 0U;
+        ctx.global.reorder_timeout.control = POTR_TIME_CONTROL_VALUE;
+        ctx.global.reorder_timeout.value = cplat_timespan_zero();
         ctx.n_path = 1;
         for (size_t i = 0; i < POTR_MAX_PATH; ++i)
         {
@@ -141,8 +142,8 @@ class threadRecvWindowRejectTest : public Test
         cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELAXED);
         ctx.path_logical_alive[0] = 1;
         cplat_atomic_store_u8(&ctx.path_ping_state[0], POTR_PING_STATE_NORMAL, CPLAT_MEMORY_ORDER_RELAXED);
-        ctx.last_recv_ts.tv_sec = 12345;
-        ctx.last_recv_ts.tv_nsec = 67890;
+        ctx.last_recv_at.tv_sec = 12345;
+        ctx.last_recv_at.tv_nsec = 67890;
         ctx.frag_buf = frag_storage.data();
         ctx.frag_buf_len = 16U;
         ctx.frag_compressed = 1;
@@ -165,7 +166,7 @@ class threadRecvWindowRejectTest : public Test
         slot.peer_session_known = &ctx.peer_session_known;
         slot.reorder_pending = &ctx.reorder_pending;
         slot.reorder_nack_num = &ctx.reorder_nack_num;
-        slot.reorder_deadline_ts = &ctx.reorder_deadline_ts;
+        slot.reorder_deadline = &ctx.reorder_deadline;
         slot.pending_fin = &ctx.pending_fin;
         slot.fin_target_seq = &ctx.fin_target_seq;
         slot.frag_buf = ctx.frag_buf;
@@ -173,8 +174,8 @@ class threadRecvWindowRejectTest : public Test
         slot.frag_count = &ctx.frag_count;
         slot.frag_compressed = &ctx.frag_compressed;
         slot.health_alive = &ctx.health_alive;
-        slot.last_recv_ts = &ctx.last_recv_ts;
-        slot.path_last_recv_ts = ctx.path_last_recv_ts;
+        slot.last_recv_at = &ctx.last_recv_at;
+        slot.path_last_recv_at = ctx.path_last_recv_at;
         slot.path_ping_state = ctx.path_ping_state;
         slot.remote_path_ping_state = ctx.remote_path_ping_state;
 
@@ -247,8 +248,8 @@ TEST_F(threadRecvWindowRejectTest, reject_at_next_seq_disconnects_and_discards_r
     EXPECT_EQ(0U, ctx.frag_buf_len);    // [確認_正常系] - ctx.frag_buf_len が 0U であること。
     EXPECT_EQ(0, ctx.frag_compressed);  // [確認_正常系] - ctx.frag_compressed が 0 であること。
     EXPECT_EQ(0, ctx.reorder_pending);  // [確認_正常系] - ctx.reorder_pending が 0 であること。
-    EXPECT_EQ(12345, ctx.last_recv_ts.tv_sec); // [確認_正常系] - ctx.last_recv_ts.tv_sec が 12345 であること。(維持の確認)
-    EXPECT_EQ(67890, ctx.last_recv_ts.tv_nsec); // [確認_正常系] - ctx.last_recv_ts.tv_nsec が 67890 であること。(維持の確認)
+    EXPECT_EQ(12345, ctx.last_recv_at.tv_sec); // [確認_正常系] - ctx.last_recv_at.tv_sec が 12345 であること。(維持の確認)
+    EXPECT_EQ(67890, ctx.last_recv_at.tv_nsec); // [確認_正常系] - ctx.last_recv_at.tv_nsec が 67890 であること。(維持の確認)
     EXPECT_NE(events.end(), std::find(events.begin(), events.end(), POTR_EVENT_DISCONNECTED));
     // [確認_正常系] - std::find() の戻り値が events.end() 以外であること。(POTR_EVENT_DISCONNECTED 発火の確認)
 }
@@ -284,8 +285,8 @@ TEST_F(threadRecvWindowRejectTest, reject_beyond_window_disconnects_and_discards
     EXPECT_EQ(0U, ctx.frag_buf_len);    // [確認_正常系] - ctx.frag_buf_len が 0U であること。
     EXPECT_EQ(0, ctx.frag_compressed);  // [確認_正常系] - ctx.frag_compressed が 0 であること。
     EXPECT_EQ(0, ctx.reorder_pending);  // [確認_正常系] - ctx.reorder_pending が 0 であること。
-    EXPECT_EQ(12345, ctx.last_recv_ts.tv_sec); // [確認_正常系] - ctx.last_recv_ts.tv_sec が 12345 であること。(維持の確認)
-    EXPECT_EQ(67890, ctx.last_recv_ts.tv_nsec); // [確認_正常系] - ctx.last_recv_ts.tv_nsec が 67890 であること。(維持の確認)
+    EXPECT_EQ(12345, ctx.last_recv_at.tv_sec); // [確認_正常系] - ctx.last_recv_at.tv_sec が 12345 であること。(維持の確認)
+    EXPECT_EQ(67890, ctx.last_recv_at.tv_nsec); // [確認_正常系] - ctx.last_recv_at.tv_nsec が 67890 であること。(維持の確認)
     EXPECT_NE(events.end(), std::find(events.begin(), events.end(), POTR_EVENT_DISCONNECTED));
     // [確認_正常系] - std::find() の戻り値が events.end() 以外であること。(POTR_EVENT_DISCONNECTED 発火の確認)
 }

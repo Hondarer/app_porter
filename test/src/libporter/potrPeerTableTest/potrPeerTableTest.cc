@@ -78,7 +78,7 @@ TEST(potrPeerTableTest, peer_mutex_failure_rolls_back_windows)
     ctx.max_peers = 1;
     cplat_ipv4_endpoint sender = {};
     ON_CALL(mock_cplat, cplat_random_bytes(_, _)).WillByDefault(Return(CPLAT_OK));
-    ON_CALL(mock_cplat, cplat_clock_get_realtime(_)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_utc_time_now(_)).WillByDefault(Return(CPLAT_OK));
     ON_CALL(mock_porter, potr_internal_window_init(_, _, _, _)).WillByDefault(Return(POTR_OK));
 
     // Pre-Assert

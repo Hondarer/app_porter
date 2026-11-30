@@ -18,16 +18,46 @@
 #include <vector>
 using namespace testing;
 
+
+namespace
+{
+cplat_timespan SpanMs(int64_t milliseconds)
+{
+    return cplat_timespan{milliseconds / 1000, (milliseconds % 1000) * 1000000};
+}
+
+cplat_monotonic_time MonoMs(int64_t milliseconds)
+{
+    return cplat_monotonic_time{milliseconds / 1000, (milliseconds % 1000) * 1000000};
+}
+
+int64_t ToMs(cplat_timespan span)
+{
+    return span.tv_sec * 1000 + span.tv_nsec / 1000000;
+}
+
+int64_t ToMs(cplat_monotonic_time time)
+{
+    return time.tv_sec * 1000 + time.tv_nsec / 1000000;
+}
+
+void SetHealthInterval(potr_context &ctx, int64_t milliseconds)
+{
+    ctx.health_interval.control = POTR_TIME_CONTROL_VALUE;
+    ctx.health_interval.value = SpanMs(milliseconds);
+}
+} // namespace
+
 // 一対多の報告間隔が 100%〜150% の境界内に収まることの確認
 TEST(threadRecvReportTest, randomized_intervals_include_bounds)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     potr_context ctx = {};
-    uint64_t interval[4] = {};
+    cplat_timespan interval[4] = {};
     int actual_ret[4] = {};
     uint32_t random_value = 0;
-    ctx.health_interval_ms = 100;
+    SetHealthInterval(ctx, 100);
     ON_CALL(mock_cplat, cplat_random_bytes(_, _)).WillByDefault([&](void *out, size_t size) {
         std::memcpy(out, &random_value, size);
         return CPLAT_OK;
@@ -36,23 +66,23 @@ TEST(threadRecvReportTest, randomized_intervals_include_bounds)
     // Act
     ctx.service.type = POTR_TYPE_MULTICAST;
     actual_ret[0] = thread_recv_report_interval(&ctx, &interval[0]);
-    random_value = 50;
+    random_value = 50000000U;
     actual_ret[1] = thread_recv_report_interval(&ctx, &interval[1]);
     ctx.service.type = POTR_TYPE_BROADCAST;
     random_value = 0;
     actual_ret[2] = thread_recv_report_interval(&ctx, &interval[2]);
-    random_value = 50;
+    random_value = 50000000U;
     actual_ret[3] = thread_recv_report_interval(&ctx, &interval[3]);
     // [手順] - multicast と broadcast の下限と上限の間隔を取得する。
     // Assert
     for (size_t i = 0; i < 4; i++)
     {
         EXPECT_EQ(POTR_OK, actual_ret[i]); // [確認_正常系 回数=4] - 間隔の決定が成功すること。
-        EXPECT_GE(interval[i], 100U); // [確認_正常系 回数=4] - 100% 以上であること。
-        EXPECT_LE(interval[i], 150U); // [確認_正常系 回数=4] - 150% 以下であること。
+        EXPECT_GE(ToMs(interval[i]), 100); // [確認_正常系 回数=4] - 100% 以上であること。
+        EXPECT_LE(ToMs(interval[i]), 150); // [確認_正常系 回数=4] - 150% 以下であること。
     }
-    EXPECT_EQ(100U, interval[0]); // [確認_正常系] - 下限 100% を含むこと。
-    EXPECT_EQ(150U, interval[1]); // [確認_正常系] - 上限 150% を含むこと。
+    EXPECT_EQ(100, ToMs(interval[0])); // [確認_正常系] - 下限 100% を含むこと。
+    EXPECT_EQ(150, ToMs(interval[1])); // [確認_正常系] - 上限 150% を含むこと。
 }
 
 // RAW、監視無効、送信者では受信報告を送らないことの確認
@@ -63,31 +93,31 @@ TEST(threadRecvReportTest, disabled_and_raw_do_not_send)
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     ctx.role = POTR_ROLE_RECEIVER;
-    ctx.health_interval_ms = 100;
+    SetHealthInterval(ctx, 100);
     int actual_ret[5] = {};
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - 対象外の構成で受信報告を送出しないこと。
     // Act
     ctx.service.type = POTR_TYPE_UNICAST_RAW;
-    actual_ret[0] = thread_recv_report_tick(&ctx, 1000);
+    actual_ret[0] = thread_recv_report_tick(&ctx, MonoMs(1000));
     ctx.service.type = POTR_TYPE_MULTICAST_RAW;
-    actual_ret[1] = thread_recv_report_tick(&ctx, 1000);
+    actual_ret[1] = thread_recv_report_tick(&ctx, MonoMs(1000));
     ctx.service.type = POTR_TYPE_BROADCAST_RAW;
-    actual_ret[2] = thread_recv_report_tick(&ctx, 1000);
+    actual_ret[2] = thread_recv_report_tick(&ctx, MonoMs(1000));
     ctx.service.type = POTR_TYPE_UNICAST;
-    ctx.health_interval_ms = 0;
-    actual_ret[3] = thread_recv_report_tick(&ctx, 1000);
-    ctx.health_interval_ms = 100;
+    SetHealthInterval(ctx, 0);
+    actual_ret[3] = thread_recv_report_tick(&ctx, MonoMs(1000));
+    SetHealthInterval(ctx, 100);
     ctx.role = POTR_ROLE_SENDER;
-    actual_ret[4] = thread_recv_report_tick(&ctx, 1000);
+    actual_ret[4] = thread_recv_report_tick(&ctx, MonoMs(1000));
     // [手順] - RAW 3 種、監視無効、送信者に対して周期処理を行う。
     // Assert
     for (size_t i = 0; i < 5; i++)
     {
         EXPECT_EQ(POTR_OK, actual_ret[i]); // [確認_正常系 回数=5] - 対象外の周期処理は成功として戻ること。
     }
-    EXPECT_EQ(0U, ctx.next_report_ms); // [確認_正常系] - 報告の予定を作らないこと。
+    EXPECT_EQ(0U, ToMs(ctx.next_report_at)); // [確認_正常系] - 報告の予定を作らないこと。
 }
 
 // 受信者の識別子と全経路状態を暗号化して予定時刻だけ送ることの確認
@@ -107,7 +137,7 @@ TEST(threadRecvReportTest, encrypted_report_at_each_deadline_on_all_paths)
     ctx.session_id = 123;
     ctx.session_ts.tv_sec = 10;
     ctx.session_ts.tv_nsec = 20;
-    ctx.health_interval_ms = 100;
+    SetHealthInterval(ctx, 100);
     ctx.n_path = 2;
     ctx.sock[0] = static_cast<cplat_socket>(7);
     ctx.sock[1] = static_cast<cplat_socket>(8);
@@ -129,10 +159,10 @@ TEST(threadRecvReportTest, encrypted_report_at_each_deadline_on_all_paths)
     // [Pre-Assert確認_正常系] - 2 周期にそれぞれ 2 経路から計 4 回送ること。
     // [Pre-Assert手順] - 封緘したワイヤーと送出経路を保存する。
     // Act
-    int actual_ret_start = thread_recv_report_tick(&ctx, 1000);
-    int actual_ret_early = thread_recv_report_tick(&ctx, 1099);
-    int actual_ret_first = thread_recv_report_tick(&ctx, 1100);
-    int actual_ret_second = thread_recv_report_tick(&ctx, 1200);
+    int actual_ret_start = thread_recv_report_tick(&ctx, MonoMs(1000));
+    int actual_ret_early = thread_recv_report_tick(&ctx, MonoMs(1099));
+    int actual_ret_first = thread_recv_report_tick(&ctx, MonoMs(1100));
+    int actual_ret_second = thread_recv_report_tick(&ctx, MonoMs(1200));
     // [手順] - 起動時、期限直前、1 周期目と 2 周期目で報告処理を行う。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_start); // [確認_正常系] - 初回は予定時刻を設定すること。
@@ -141,7 +171,7 @@ TEST(threadRecvReportTest, encrypted_report_at_each_deadline_on_all_paths)
     EXPECT_EQ(POTR_OK, actual_ret_second); // [確認_正常系] - 2 周期目に送出できること。
     ASSERT_EQ(4U, emitted.size()); // [確認_正常系] - 全送出を捕捉できること。
     EXPECT_EQ((std::vector<cplat_socket>{7, 8, 7, 8}), paths); // [確認_正常系] - 毎回全経路へ送ること。
-    EXPECT_EQ(1300U, ctx.next_report_ms); // [確認_正常系] - 次回は実効間隔後となること。
+    EXPECT_EQ(1300U, ToMs(ctx.next_report_at)); // [確認_正常系] - 次回は実効間隔後となること。
     for (size_t i = 0; i < 4; i++)
     {
         potr_packet packet = {};
@@ -187,7 +217,7 @@ TEST(threadRecvReportTest, multicast_report_carries_send_limit)
     ctx.service.src_port = 4000;
     ctx.service.service_id = 9;
     ctx.session_id = 123;
-    ctx.health_interval_ms = 100;
+    SetHealthInterval(ctx, 100);
     ctx.n_path = 1;
     ctx.sock[0] = static_cast<cplat_socket>(7);
     ctx.src_addr_resolved[0] = cplat_hton32(0x7f000001U);
@@ -212,19 +242,19 @@ TEST(threadRecvReportTest, multicast_report_carries_send_limit)
         }); // [状態] - 送出したワイヤーを保存する。
     // Pre-Assert
     // Act
-    int actual_ret_start = thread_recv_report_tick(&ctx, 1000); // [手順] - 起動時の周期処理で、報告の予定を作る。
-    int actual_ret_held = thread_recv_report_tick(&ctx, 1100);  // [手順] - 送出上限がある状態で、1 周期目の報告を送る。
+    int actual_ret_start = thread_recv_report_tick(&ctx, MonoMs(1000)); // [手順] - 起動時の周期処理で、報告の予定を作る。
+    int actual_ret_held = thread_recv_report_tick(&ctx, MonoMs(1100));  // [手順] - 送出上限がある状態で、1 周期目の報告を送る。
     limit_held = 0;
-    int actual_ret_none = thread_recv_report_tick(&ctx, 1200);  // [手順] - 送出上限がない状態で、2 周期目の報告を送る。
+    int actual_ret_none = thread_recv_report_tick(&ctx, MonoMs(1200));  // [手順] - 送出上限がない状態で、2 周期目の報告を送る。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_start); // [確認_正常系] - 起動時の周期処理が成功すること。
     EXPECT_EQ(POTR_OK, actual_ret_held);  // [確認_正常系] - 送出上限がある報告を送れること。
     EXPECT_EQ(POTR_OK, actual_ret_none);  // [確認_正常系] - 送出上限がない報告を送れること。
     ASSERT_EQ(2U, emitted.size());        // [確認_正常系] - 2 回送出すること。
-    EXPECT_EQ(42U, ReadWire32(emitted[0], 24U));          // [確認_正常系] - 1 回目の seq_num が許可数の上限 (42) であること。
-    EXPECT_EQ(0x12345678U, ReadWire32(emitted[0], 28U));  // [確認_正常系] - 1 回目の ack_num が送出上限であること。
-    EXPECT_EQ(0U, ReadWire32(emitted[1], 24U));           // [確認_正常系] - 2 回目の seq_num が 0 (送出上限なし) であること。
-    EXPECT_EQ(0U, ReadWire32(emitted[1], 28U));           // [確認_正常系] - 2 回目の ack_num が 0 であること。
+    EXPECT_EQ(42U, ReadWire32(emitted[0], 20U));          // [確認_正常系] - 1 回目の seq_num が許可数の上限 (42) であること。
+    EXPECT_EQ(0x12345678U, ReadWire32(emitted[0], 24U));  // [確認_正常系] - 1 回目の ack_num が送出上限であること。
+    EXPECT_EQ(0U, ReadWire32(emitted[1], 20U));           // [確認_正常系] - 2 回目の seq_num が 0 (送出上限なし) であること。
+    EXPECT_EQ(0U, ReadWire32(emitted[1], 24U));           // [確認_正常系] - 2 回目の ack_num が 0 であること。
     EXPECT_EQ(emitted[0].size(), emitted[1].size());      // [確認_正常系] - 報告の大きさが送出上限の有無で変わらないこと。
 }
 
@@ -241,7 +271,7 @@ TEST(threadRecvReportTest, unicast_report_carries_send_limit)
     ctx.service.type = POTR_TYPE_UNICAST;
     ctx.service.src_port = 4000;
     ctx.service.service_id = 9;
-    ctx.health_interval_ms = 100;
+    SetHealthInterval(ctx, 100);
     ctx.n_path = 1;
     ctx.sock[0] = static_cast<cplat_socket>(7);
     ctx.src_addr_resolved[0] = cplat_hton32(0x7f000001U);
@@ -262,19 +292,19 @@ TEST(threadRecvReportTest, unicast_report_carries_send_limit)
         }); // [状態] - 送出したワイヤーを保存する。
     // Pre-Assert
     // Act
-    int actual_ret_start = thread_recv_report_tick(&ctx, 1000); // [手順] - 起動時の周期処理で、報告の予定を作る。
-    int actual_ret_held = thread_recv_report_tick(&ctx, 1100);  // [手順] - 送出上限がある状態で、1 周期目の報告を送る。
+    int actual_ret_start = thread_recv_report_tick(&ctx, MonoMs(1000)); // [手順] - 起動時の周期処理で、報告の予定を作る。
+    int actual_ret_held = thread_recv_report_tick(&ctx, MonoMs(1100));  // [手順] - 送出上限がある状態で、1 周期目の報告を送る。
     limit_held = 0;
-    int actual_ret_none = thread_recv_report_tick(&ctx, 1200);  // [手順] - 送出上限がない状態で、2 周期目の報告を送る。
+    int actual_ret_none = thread_recv_report_tick(&ctx, MonoMs(1200));  // [手順] - 送出上限がない状態で、2 周期目の報告を送る。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_start); // [確認_正常系] - 起動時の周期処理が成功すること。
     EXPECT_EQ(POTR_OK, actual_ret_held);  // [確認_正常系] - 送出上限がある報告を送れること。
     EXPECT_EQ(POTR_OK, actual_ret_none);  // [確認_正常系] - 送出上限がない報告を送れること。
     ASSERT_EQ(2U, emitted.size());        // [確認_正常系] - 2 回送出すること。
-    EXPECT_EQ(208U, ReadWire32(emitted[0], 24U));         // [確認_正常系] - 1 回目の seq_num が許可数の上限 (208) であること。
-    EXPECT_EQ(0x12345678U, ReadWire32(emitted[0], 28U));  // [確認_正常系] - 1 回目の ack_num が送出上限であること。
-    EXPECT_EQ(0U, ReadWire32(emitted[1], 24U));           // [確認_正常系] - 2 回目の seq_num が 0 (送出上限なし) であること。
-    EXPECT_EQ(0U, ReadWire32(emitted[1], 28U));           // [確認_正常系] - 2 回目の ack_num が 0 であること。
+    EXPECT_EQ(208U, ReadWire32(emitted[0], 20U));         // [確認_正常系] - 1 回目の seq_num が許可数の上限 (208) であること。
+    EXPECT_EQ(0x12345678U, ReadWire32(emitted[0], 24U));  // [確認_正常系] - 1 回目の ack_num が送出上限であること。
+    EXPECT_EQ(0U, ReadWire32(emitted[1], 20U));           // [確認_正常系] - 2 回目の seq_num が 0 (送出上限なし) であること。
+    EXPECT_EQ(0U, ReadWire32(emitted[1], 24U));           // [確認_正常系] - 2 回目の ack_num が 0 であること。
     EXPECT_EQ(emitted[0].size(), emitted[1].size());      // [確認_正常系] - 報告の大きさが送出上限の有無で変わらないこと。
 }
 
@@ -290,8 +320,8 @@ TEST(threadRecvReportTest, ad_hoc_report_lag_threshold_and_reset_on_empty)
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.service.src_port = 4000;
     ctx.service.service_id = 9;
-    ctx.health_interval_ms = 1000;
-    ctx.flow_control_config.request_interval_ms = 200;
+    SetHealthInterval(ctx, 1000);
+    ctx.flow_control_config.request_interval = SpanMs(200);
     ctx.flow_receive_buffer_width = 10U;
     ctx.n_path = 1;
     ctx.sock[0] = static_cast<cplat_socket>(7);
@@ -309,7 +339,7 @@ TEST(threadRecvReportTest, ad_hoc_report_lag_threshold_and_reset_on_empty)
     int actual_ret = POTR_OK;
     for (int i = 0; i < 4; i++)
     {
-        actual_ret = thread_recv_report_on_data_accepted(&ctx, 1000U);
+        actual_ret = thread_recv_report_on_data_accepted(&ctx, MonoMs(1000));
     }
     uint32_t consecutive_before_reset = ctx.recv_report_consecutive_data;
     uint64_t detected_before_reset = ctx.recv_report_lag_detected;
@@ -317,10 +347,10 @@ TEST(threadRecvReportTest, ad_hoc_report_lag_threshold_and_reset_on_empty)
     uint32_t consecutive_after_reset = ctx.recv_report_consecutive_data;
     for (int i = 0; i < 4; i++)
     {
-        actual_ret = thread_recv_report_on_data_accepted(&ctx, 1000U);
+        actual_ret = thread_recv_report_on_data_accepted(&ctx, MonoMs(1000));
     }
     uint64_t detected_at_four = ctx.recv_report_lag_detected;
-    actual_ret = thread_recv_report_on_data_accepted(&ctx, 1000U);
+    actual_ret = thread_recv_report_on_data_accepted(&ctx, MonoMs(1000));
     // [手順] - 4 回連続で処理した後に空として 0 に戻し、さらに 5 回連続で処理する。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret);          // [確認_正常系] - 判定処理が成功すること。
@@ -339,13 +369,13 @@ TEST(threadRecvReportTest, ad_hoc_report_lag_threshold_and_reset_on_empty)
 TEST(threadRecvReportTest, ad_hoc_report_wait_was_immediate_boundary)
 {
     // Arrange
-    cplat_timespec start = {10, 0};
-    cplat_timespec below = {10, POTR_RECV_POLL_IMMEDIATE_THRESHOLD_NS - 1LL};
-    cplat_timespec exact = {10, POTR_RECV_POLL_IMMEDIATE_THRESHOLD_NS};
-    cplat_timespec wrap_start = {10, POTR_NSEC_PER_SEC - 10000LL};
-    cplat_timespec wrap_below = {11, 10000LL};
-    cplat_timespec wrap_above = {11, POTR_RECV_POLL_IMMEDIATE_THRESHOLD_NS};
-    cplat_timespec far_after = {13, 0};
+    cplat_monotonic_time start = {10, 0};
+    cplat_monotonic_time below = {10, POTR_RECV_POLL_IMMEDIATE_THRESHOLD_NS - 1LL};
+    cplat_monotonic_time exact = {10, POTR_RECV_POLL_IMMEDIATE_THRESHOLD_NS};
+    cplat_monotonic_time wrap_start = {10, POTR_NSEC_PER_SEC - 10000LL};
+    cplat_monotonic_time wrap_below = {11, 10000LL};
+    cplat_monotonic_time wrap_above = {11, POTR_RECV_POLL_IMMEDIATE_THRESHOLD_NS};
+    cplat_monotonic_time far_after = {13, 0};
     // Pre-Assert
     // Act
     int actual_zero = thread_recv_report_wait_was_immediate(&start, &start);
@@ -377,8 +407,8 @@ TEST(threadRecvReportTest, ad_hoc_report_skipped_without_width_or_when_monitored
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.service.src_port = 4000;
     ctx.service.service_id = 9;
-    ctx.health_interval_ms = 1000;
-    ctx.flow_control_config.request_interval_ms = 200;
+    SetHealthInterval(ctx, 1000);
+    ctx.flow_control_config.request_interval = SpanMs(200);
     ctx.n_path = 1;
     ctx.sock[0] = static_cast<cplat_socket>(7);
     ctx.src_addr_resolved[0] = cplat_hton32(0x7f000001U);
@@ -390,7 +420,7 @@ TEST(threadRecvReportTest, ad_hoc_report_skipped_without_width_or_when_monitored
     ctx.flow_receive_buffer_width = 0U;
     for (int i = 0; i < 10; i++)
     {
-        EXPECT_EQ(POTR_OK, thread_recv_report_on_data_accepted(&ctx, 1000U));
+        EXPECT_EQ(POTR_OK, thread_recv_report_on_data_accepted(&ctx, MonoMs(1000)));
         // [確認_正常系 回数=10] - 幅がない構成での処理が成功すること。
     }
     ctx.flow_receive_buffer_width = 6U;
@@ -398,7 +428,7 @@ TEST(threadRecvReportTest, ad_hoc_report_skipped_without_width_or_when_monitored
     EXPECT_EQ(POTR_OK, thread_recv_report_on_adopted(&ctx)); // [確認_正常系] - 監視対象の採用時処理が成功すること。
     for (int i = 0; i < 10; i++)
     {
-        EXPECT_EQ(POTR_OK, thread_recv_report_on_data_accepted(&ctx, 2000U));
+        EXPECT_EQ(POTR_OK, thread_recv_report_on_data_accepted(&ctx, MonoMs(2000)));
         // [確認_正常系 回数=10] - 監視対象での処理が成功すること。
     }
     ctx.flow_monitored = 0;
@@ -406,15 +436,15 @@ TEST(threadRecvReportTest, ad_hoc_report_skipped_without_width_or_when_monitored
     EXPECT_EQ(POTR_OK, thread_recv_report_on_adopted(&ctx)); // [確認_正常系] - unicast の採用時処理が成功すること。
     for (int i = 0; i < 6; i++)
     {
-        EXPECT_EQ(POTR_OK, thread_recv_report_on_data_accepted(&ctx, 3000U));
+        EXPECT_EQ(POTR_OK, thread_recv_report_on_data_accepted(&ctx, MonoMs(3000)));
         // [確認_正常系 回数=6] - unicast での処理が成功すること。
     }
     ctx.service.type = POTR_TYPE_BROADCAST;
-    ctx.health_interval_ms = 0U;
+    SetHealthInterval(ctx, 0);
     EXPECT_EQ(POTR_OK, thread_recv_report_on_adopted(&ctx)); // [確認_正常系] - 報告無効の採用時処理が成功すること。
     for (int i = 0; i < 6; i++)
     {
-        EXPECT_EQ(POTR_OK, thread_recv_report_on_data_accepted(&ctx, 4000U));
+        EXPECT_EQ(POTR_OK, thread_recv_report_on_data_accepted(&ctx, MonoMs(4000)));
         // [確認_正常系 回数=6] - 報告無効での処理が成功すること。
     }
     // [手順] - 幅 0、監視対象、unicast、受信報告無効の各構成で採用と連続 DATA を処理する。
@@ -435,8 +465,8 @@ TEST(threadRecvReportTest, ad_hoc_report_interval_limit_and_adoption_exempt)
     ctx.service.type = POTR_TYPE_BROADCAST;
     ctx.service.src_port = 4000;
     ctx.service.service_id = 9;
-    ctx.health_interval_ms = 1000;
-    ctx.flow_control_config.request_interval_ms = 200;
+    SetHealthInterval(ctx, 1000);
+    ctx.flow_control_config.request_interval = SpanMs(200);
     ctx.flow_receive_buffer_width = 4U;
     ctx.n_path = 1;
     ctx.sock[0] = static_cast<cplat_socket>(7);
@@ -454,19 +484,19 @@ TEST(threadRecvReportTest, ad_hoc_report_interval_limit_and_adoption_exempt)
     int actual_ret_adopt1 = thread_recv_report_on_adopted(&ctx);
     int sent_after_adopt1 = sendto_count;
     // [手順] - 最初の送信者採用で臨時の受信報告を送出する。
-    int actual_ret_lag1 = thread_recv_report_on_data_accepted(&ctx, 1000U);
-    actual_ret_lag1 = thread_recv_report_on_data_accepted(&ctx, 1000U);
+    int actual_ret_lag1 = thread_recv_report_on_data_accepted(&ctx, MonoMs(1000));
+    actual_ret_lag1 = thread_recv_report_on_data_accepted(&ctx, MonoMs(1000));
     int sent_after_lag1 = sendto_count;
     // [手順] - 採用直後の時刻 1000 でしきい値に達する DATA を処理する。
-    int actual_ret_lag2 = thread_recv_report_on_data_accepted(&ctx, 1199U);
-    actual_ret_lag2 = thread_recv_report_on_data_accepted(&ctx, 1199U);
+    int actual_ret_lag2 = thread_recv_report_on_data_accepted(&ctx, MonoMs(1199));
+    actual_ret_lag2 = thread_recv_report_on_data_accepted(&ctx, MonoMs(1199));
     int sent_after_lag2 = sendto_count;
     // [手順] - 制限間隔未満の時刻 1199 で再びしきい値に達する DATA を処理する。
     int actual_ret_adopt2 = thread_recv_report_on_adopted(&ctx);
     int sent_after_adopt2 = sendto_count;
     // [手順] - 制限間隔内に新しい送信者を採用する。
-    int actual_ret_lag3 = thread_recv_report_on_data_accepted(&ctx, 1200U);
-    actual_ret_lag3 = thread_recv_report_on_data_accepted(&ctx, 1200U);
+    int actual_ret_lag3 = thread_recv_report_on_data_accepted(&ctx, MonoMs(1200));
+    actual_ret_lag3 = thread_recv_report_on_data_accepted(&ctx, MonoMs(1200));
     int sent_after_lag3 = sendto_count;
     // [手順] - 前回の遅れ送出からちょうど 200 [ms] 後の時刻 1200 でしきい値に達する DATA を処理する。
     // Assert
@@ -499,8 +529,8 @@ TEST(threadRecvReportTest, ad_hoc_report_matches_periodic_format_and_preserves_n
     ctx.session_id = 321;
     ctx.session_ts.tv_sec = 50;
     ctx.session_ts.tv_nsec = 60;
-    ctx.health_interval_ms = 500;
-    ctx.flow_control_config.request_interval_ms = 200;
+    SetHealthInterval(ctx, 500);
+    ctx.flow_control_config.request_interval = SpanMs(200);
     ctx.flow_receive_buffer_width = 4U;
     ctx.n_path = 1;
     ctx.sock[0] = static_cast<cplat_socket>(7);
@@ -528,14 +558,14 @@ TEST(threadRecvReportTest, ad_hoc_report_matches_periodic_format_and_preserves_n
         }); // [状態] - 送出したワイヤーを保存する。
     // Pre-Assert
     // Act
-    int actual_ret_init = thread_recv_report_tick(&ctx, 1000U);
-    uint64_t next_after_init = ctx.next_report_ms;
+    int actual_ret_init = thread_recv_report_tick(&ctx, MonoMs(1000));
+    int64_t next_after_init = ToMs(ctx.next_report_at);
     int actual_ret_adopt = thread_recv_report_on_adopted(&ctx);
-    uint64_t next_after_adopt = ctx.next_report_ms;
-    int actual_ret_lag = thread_recv_report_on_data_accepted(&ctx, 1100U);
-    actual_ret_lag = thread_recv_report_on_data_accepted(&ctx, 1100U);
-    uint64_t next_after_lag = ctx.next_report_ms;
-    int actual_ret_periodic = thread_recv_report_tick(&ctx, 1500U);
+    int64_t next_after_adopt = ToMs(ctx.next_report_at);
+    int actual_ret_lag = thread_recv_report_on_data_accepted(&ctx, MonoMs(1100));
+    actual_ret_lag = thread_recv_report_on_data_accepted(&ctx, MonoMs(1100));
+    int64_t next_after_lag = ToMs(ctx.next_report_at);
+    int actual_ret_periodic = thread_recv_report_tick(&ctx, MonoMs(1500));
     // [手順] - 周期予定の確立後、採用時・遅れ検出時の臨時送出と周期送出を行う。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_init);     // [確認_正常系] - 予定確立が成功すること。

@@ -9,6 +9,7 @@
 #include <cplat/net/endpoint.h>
 #include <cplat/net/byteorder.h>
 #include <cplat/net/socket.h>
+#include <cplat/clock/timespan.h>
 #include <porter/porter_spec.h>
 #include <porter/porter_result.h>
 #include <porter_test_helper.h>
@@ -396,9 +397,9 @@ TEST(porterTestOutputTest, main_reports_close_failure_at_exit)
     const uint16_t port = allocateTestPort(); // [状態] - 待ち受けに使うポートを allocateTestPort() で払い出す。
     ASSERT_NE(0U, port); // [状態確認] - allocateTestPort() の戻り値が 0 以外であること。
     PorterConfigBuilder cfg;
-    std::string config_path = cfg.setTcpHealthIntervalMs(0U)
-                                  .setTcpHealthTimeoutMs(0U)
-                                  .setTcpCloseTimeoutMs(200U)
+    std::string config_path = cfg.setTcpHealthInterval("disabled")
+                                  .setTcpHealthTimeout("disabled")
+                                  .setTcpCloseTimeout("200ms")
                                   .addTcpBidirService(3, port)
                                   .build();
     ASSERT_FALSE(config_path.empty()); // [状態確認] - TCP_BIDIR サービス設定ファイルを生成できること。
@@ -422,6 +423,8 @@ TEST(porterTestOutputTest, main_reports_close_failure_at_exit)
     char *argv[] = {arg0, arg1, &arg2[0], arg3};
     cplat_pinned_prompt *fake_screen = reinterpret_cast<cplat_pinned_prompt *>(0x2000);
     int peer_received = 0;
+    cplat_timespan socket_wait_timeout = {};
+    ASSERT_EQ(CPLAT_OK, cplat_timespan_from_milliseconds(10000, &socket_wait_timeout));
     NiceMock<Mock_cplat> mock_cplat;
     ON_CALL(mock_cplat, cplat_pinned_prompt_create(_)).WillByDefault(Return(fake_screen));
     ON_CALL(mock_cplat, cplat_pinned_prompt_dispose(_)).WillByDefault(Return());
@@ -436,9 +439,9 @@ TEST(porterTestOutputTest, main_reports_close_failure_at_exit)
                 uint8_t buffer[256];
                 size_t received = 0U;
 
-                if (cplat_socket_timed_wait_readable(listen_sock, 10000, nullptr) == CPLAT_OK &&
+                if (cplat_socket_wait_readable(listen_sock, socket_wait_timeout, nullptr) == CPLAT_OK &&
                     cplat_socket_accept(listen_sock, &peer_addr, &accepted_sock, nullptr) == CPLAT_OK &&
-                    cplat_socket_timed_wait_readable(accepted_sock, 10000, nullptr) == CPLAT_OK &&
+                    cplat_socket_wait_readable(accepted_sock, socket_wait_timeout, nullptr) == CPLAT_OK &&
                     cplat_socket_recv(accepted_sock, buffer, sizeof(buffer), &received, nullptr) == CPLAT_OK)
                 {
                     peer_received = received > 0U;

@@ -9,12 +9,19 @@
 #endif
 #include <testfw.h>
 #include <mock_cplat.h>
+#include <cplat/clock/timespan.h>
+#include <cplat/clock/monotonic_time.h>
 #include <mock_porter.h>
 #include <porter/porter_result.h>
 #include <cstring>
 #include <vector>
 
 using namespace testing;
+
+static cplat_timespan test_timespan(int64_t seconds, int64_t nanoseconds)
+{
+    return cplat_timespan{seconds, nanoseconds};
+}
 
 TEST(threadConnectPrepareTest, session_unknown)
 {
@@ -78,14 +85,14 @@ TEST(threadConnectPrepareTest, first_packet_single_deadline_across_header_and_pa
     cplat_socket_wait_cancel *cancel = reinterpret_cast<cplat_socket_wait_cancel *>(&cancel_tok);
     uint8_t buf[POTR_PACKET_HEADER_SIZE + 4] = {};
     size_t len = 999U;
-    uint64_t now_ms = 1000U;
-    std::vector<int> wait_timeouts;
+    cplat_monotonic_time now = {1, 0};
+    std::vector<int64_t> wait_timeouts_ns;
 
-    ON_CALL(mock_cplat, cplat_clock_get_monotonic_ms(_))
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(
-            [&](uint64_t *out)
+            [&](cplat_monotonic_time *out)
             {
-                *out = now_ms;
+                *out = now;
                 return CPLAT_OK;
             });
 
@@ -94,11 +101,13 @@ TEST(threadConnectPrepareTest, first_packet_single_deadline_across_header_and_pa
         InSequence seq;
         EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, cancel, _, _, _))
             .WillOnce(
-                [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, int timeout_ms,
+                [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan timeout,
                     unsigned char *ready, cplat_error *)
                 {
-                    wait_timeouts.push_back(timeout_ms);
-                    now_ms += 40U;
+                    int64_t nanoseconds = 0;
+                    EXPECT_EQ(CPLAT_OK, cplat_timespan_to_nanoseconds(&timeout, &nanoseconds));
+                    wait_timeouts_ns.push_back(nanoseconds);
+                    now.tv_nsec += 40000000;
                     ready[0] = 1U;
                     return CPLAT_OK;
                 });
@@ -106,19 +115,42 @@ TEST(threadConnectPrepareTest, first_packet_single_deadline_across_header_and_pa
             .WillOnce(
                 [](cplat_socket, void *out, size_t, size_t *recv_len, cplat_error *)
                 {
-                    std::memset(out, 0, POTR_PACKET_HEADER_SIZE);
-                    uint16_t wire = delegate_real_cplat_hton16(4U);
-                    std::memcpy(static_cast<uint8_t *>(out) + 34, &wire, sizeof(wire));
-                    *recv_len = POTR_PACKET_HEADER_SIZE;
+                    std::memset(out, 0, POTR_PACKET_VERSION_PREFIX_SIZE);
+                    uint32_t wire = delegate_real_cplat_hton32(POTR_PROTOCOL_VERSION);
+                    std::memcpy(static_cast<uint8_t *>(out) + POTR_PKT_OFF_PROTOCOL_VERSION, &wire, sizeof(wire));
+                    uint16_t payload_len = delegate_real_cplat_hton16(4U);
+                    std::memcpy(static_cast<uint8_t *>(out) + POTR_PKT_OFF_PAYLOAD_LEN, &payload_len, sizeof(payload_len));
+                    *recv_len = POTR_PACKET_VERSION_PREFIX_SIZE;
                     return CPLAT_OK;
                 });
         EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, cancel, _, _, _))
             .WillOnce(
-                [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, int timeout_ms,
+                [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan timeout,
                     unsigned char *ready, cplat_error *)
                 {
-                    wait_timeouts.push_back(timeout_ms);
-                    now_ms += 30U;
+                    int64_t nanoseconds = 0;
+                    EXPECT_EQ(CPLAT_OK, cplat_timespan_to_nanoseconds(&timeout, &nanoseconds));
+                    wait_timeouts_ns.push_back(nanoseconds);
+                    now.tv_nsec += 30000000;
+                    ready[0] = 1U;
+                    return CPLAT_OK;
+                });
+        EXPECT_CALL(mock_cplat, cplat_socket_recv(static_cast<cplat_socket>(7), _, _, _, _))
+            .WillOnce(
+                [](cplat_socket, void *out, size_t, size_t *recv_len, cplat_error *)
+                {
+                    std::memset(out, 0, POTR_PACKET_HEADER_SIZE - POTR_PACKET_VERSION_PREFIX_SIZE);
+                    *recv_len = POTR_PACKET_HEADER_SIZE - POTR_PACKET_VERSION_PREFIX_SIZE;
+                    return CPLAT_OK;
+                });
+        EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, cancel, _, _, _))
+            .WillOnce(
+                [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan timeout,
+                    unsigned char *ready, cplat_error *)
+                {
+                    int64_t nanoseconds = 0;
+                    EXPECT_EQ(CPLAT_OK, cplat_timespan_to_nanoseconds(&timeout, &nanoseconds));
+                    wait_timeouts_ns.push_back(nanoseconds);
                     ready[0] = 1U;
                     return CPLAT_OK;
                 });
@@ -134,12 +166,12 @@ TEST(threadConnectPrepareTest, first_packet_single_deadline_across_header_and_pa
 
     // Act
     int actual_ret = thread_connect_read_first_packet(static_cast<cplat_socket>(7), watch, cancel, buf, sizeof(buf),
-                                                      &len, 100);
+                                                      &len, test_timespan(0, 100000000));
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret);                        // [確認_正常系] - 先読みに成功すること。
     EXPECT_EQ(static_cast<size_t>(POTR_PACKET_HEADER_SIZE + 4), len); // [確認_正常系] - 受信長が一致すること。
-    EXPECT_EQ((std::vector<int>{100, 60}), wait_timeouts); // [確認_正常系] - ヘッダー受信後も期限を延長せず 60 ms で待つこと。
+    EXPECT_EQ((std::vector<int64_t>{100000000, 60000000, 30000000}), wait_timeouts_ns); // [確認_正常系] - 版 prefix と残りのヘッダー後も期限が延長されないこと。
 }
 
 // 先読みの期限超過、解除、EOF、ペイロード長超過の確認
@@ -154,20 +186,20 @@ TEST(threadConnectPrepareTest, first_packet_timeout_cancel_eof_oversize)
     uint8_t buf[POTR_PACKET_HEADER_SIZE + 4] = {};
     size_t len = 999U;
 
-    ON_CALL(mock_cplat, cplat_clock_get_monotonic_ms(_)).WillByDefault(DoAll(SetArgPointee<0>(1000U), Return(CPLAT_OK)));
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault(DoAll(SetArgPointee<0>(cplat_monotonic_time{1, 0}), Return(CPLAT_OK)));
 
-    EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, cancel, 100, _, _))
+    EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, cancel, _, _, _))
         .WillOnce(Return(CPLAT_ERR_TIMEOUT))
         .WillOnce(Return(CPLAT_ERR_CANCELED))
         .WillOnce(
-            [](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, int, unsigned char *ready,
+            [](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
                cplat_error *)
             {
                 ready[0] = 1U;
                 return CPLAT_OK;
             })
         .WillOnce(
-            [](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, int, unsigned char *ready,
+            [](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
                cplat_error *)
             {
                 ready[0] = 1U;
@@ -179,32 +211,30 @@ TEST(threadConnectPrepareTest, first_packet_timeout_cancel_eof_oversize)
         .WillOnce(
             [](cplat_socket, void *out, size_t, size_t *recv_len, cplat_error *)
             {
-                std::memset(out, 0, POTR_PACKET_HEADER_SIZE);
-                uint16_t wire = delegate_real_cplat_hton16(5U);
-                std::memcpy(static_cast<uint8_t *>(out) + 34, &wire, sizeof(wire));
-                *recv_len = POTR_PACKET_HEADER_SIZE;
+                std::memset(out, 0, POTR_PACKET_VERSION_PREFIX_SIZE);
+                *recv_len = POTR_PACKET_VERSION_PREFIX_SIZE;
                 return CPLAT_OK;
             });
 
     EXPECT_EQ(POTR_ERR_TIMEOUT,
-              thread_connect_read_first_packet(static_cast<cplat_socket>(7), watch, cancel, buf, sizeof(buf), &len, 100));
+              thread_connect_read_first_packet(static_cast<cplat_socket>(7), watch, cancel, buf, sizeof(buf), &len, test_timespan(0, 100000000)));
     EXPECT_EQ(POTR_ERR_CANCELED,
-              thread_connect_read_first_packet(static_cast<cplat_socket>(7), watch, cancel, buf, sizeof(buf), &len, 100));
+              thread_connect_read_first_packet(static_cast<cplat_socket>(7), watch, cancel, buf, sizeof(buf), &len, test_timespan(0, 100000000)));
     EXPECT_EQ(POTR_ERR_EOF,
-              thread_connect_read_first_packet(static_cast<cplat_socket>(7), watch, cancel, buf, sizeof(buf), &len, 100));
+              thread_connect_read_first_packet(static_cast<cplat_socket>(7), watch, cancel, buf, sizeof(buf), &len, test_timespan(0, 100000000)));
     EXPECT_EQ(POTR_ERR_PROTOCOL,
-              thread_connect_read_first_packet(static_cast<cplat_socket>(7), watch, cancel, buf, sizeof(buf), &len, 100));
+              thread_connect_read_first_packet(static_cast<cplat_socket>(7), watch, cancel, buf, sizeof(buf), &len, test_timespan(0, 100000000)));
     EXPECT_EQ(999U, len);
 }
 
-// connect_timeout_ms == 0 が CPLAT_WAIT_FOREVER として cplat_socket_watch_connect() へ渡されることの確認
-TEST(threadConnectPrepareTest, connect_zero_timeout_uses_wait_forever)
+// OS 既定の接続期限が無期限として cplat_socket_watch_connect() へ渡されることの確認
+TEST(threadConnectPrepareTest, connect_os_default_timeout_uses_wait_forever)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
-    ctx.service.connect_timeout_ms = 0U;
+    ctx.service.connect_timeout.control = POTR_TIME_CONTROL_OS_DEFAULT;
     int watch_tok = 0;
     int cancel_tok = 0;
     cplat_socket_watch *expected_watch = reinterpret_cast<cplat_socket_watch *>(&watch_tok);
@@ -220,7 +250,10 @@ TEST(threadConnectPrepareTest, connect_zero_timeout_uses_wait_forever)
         InSequence seq;
         EXPECT_CALL(mock_cplat, cplat_socket_watch_attach(static_cast<cplat_socket>(7), _, _))
             .WillOnce(DoAll(SetArgPointee<1>(expected_watch), Return(CPLAT_OK)));
-        EXPECT_CALL(mock_cplat, cplat_socket_watch_connect(expected_watch, _, cancel, CPLAT_WAIT_FOREVER, _))
+        EXPECT_CALL(mock_cplat, cplat_socket_watch_connect(expected_watch, _, cancel,
+                                                           Truly([](cplat_timespan timeout) {
+                                                               return timeout.tv_sec == 0 && timeout.tv_nsec == -1;
+                                                           }), _))
             .WillOnce(Return(CPLAT_OK));
     }
     EXPECT_CALL(mock_cplat, cplat_socket_watch_detach(_)).Times(0);
@@ -244,7 +277,8 @@ TEST(threadConnectPrepareTest, connect_timeout_cancel_refused_detach_then_close)
         NiceMock<Mock_cplat> mock_cplat;
         NiceMock<Mock_porter> mock_porter;
         potr_context ctx = {};
-        ctx.service.connect_timeout_ms = 250U;
+        ctx.service.connect_timeout.control = POTR_TIME_CONTROL_VALUE;
+        ctx.service.connect_timeout.value = test_timespan(0, 250000000);
         int watch_tok = 0;
         int cancel_tok = 0;
         cplat_socket_watch *expected_watch = reinterpret_cast<cplat_socket_watch *>(&watch_tok);
@@ -259,7 +293,10 @@ TEST(threadConnectPrepareTest, connect_timeout_cancel_refused_detach_then_close)
             InSequence seq;
             EXPECT_CALL(mock_cplat, cplat_socket_watch_attach(static_cast<cplat_socket>(7), _, _))
                 .WillOnce(DoAll(SetArgPointee<1>(expected_watch), Return(CPLAT_OK)));
-            EXPECT_CALL(mock_cplat, cplat_socket_watch_connect(expected_watch, _, cancel, 250, _))
+            EXPECT_CALL(mock_cplat, cplat_socket_watch_connect(expected_watch, _, cancel,
+                                                               Truly([](cplat_timespan timeout) {
+                                                                   return timeout.tv_sec == 0 && timeout.tv_nsec == 250000000;
+                                                               }), _))
                 .WillOnce(Return(results[i]));
             EXPECT_CALL(mock_cplat, cplat_socket_watch_detach(expected_watch)).WillOnce(Return());
             EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(7))).WillOnce(Return());
@@ -277,7 +314,7 @@ TEST(threadConnectPrepareTest, connect_nodelay_failure_continues)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
-    ctx.service.connect_timeout_ms = 0U;
+    ctx.service.connect_timeout.control = POTR_TIME_CONTROL_OS_DEFAULT;
     ctx.service.service_id = 11;
     int watch_tok = 0;
     int cancel_tok = 0;
@@ -303,7 +340,10 @@ TEST(threadConnectPrepareTest, connect_nodelay_failure_continues)
             .WillOnce(DoAll(SetArgPointee<2>(nodelay_failure), Return(CPLAT_ERR_UNKNOWN)));
         EXPECT_CALL(mock_cplat, cplat_socket_watch_attach(static_cast<cplat_socket>(7), _, _))
             .WillOnce(DoAll(SetArgPointee<1>(expected_watch), Return(CPLAT_OK)));
-        EXPECT_CALL(mock_cplat, cplat_socket_watch_connect(expected_watch, _, cancel, CPLAT_WAIT_FOREVER, _))
+        EXPECT_CALL(mock_cplat, cplat_socket_watch_connect(expected_watch, _, cancel,
+                                                           Truly([](cplat_timespan timeout) {
+                                                               return timeout.tv_sec == 0 && timeout.tv_nsec == -1;
+                                                           }), _))
             .WillOnce(Return(CPLAT_OK));
     }
     EXPECT_CALL(mock_cplat, cplat_socket_close(_)).Times(0);

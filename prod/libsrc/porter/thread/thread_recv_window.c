@@ -17,7 +17,8 @@
 
 #include <cplat/base/platform.h>
 #include <porter/infra/potr_send_queue.h>
-#include <cplat/clock/timespec.h>
+#include <cplat/clock/monotonic_time.h>
+#include <cplat/clock/timespan.h>
 #include <cplat/net/byteorder.h>
 #include <cplat/net/endpoint.h>
 #include <cplat/net/socket.h>
@@ -37,10 +38,9 @@
 #include "thread_recv_window.h"
 
 /** NACK 重複抑制の時間窓 [ms]。この時間内の同一 ack_num の NACK は破棄する。 */
-#define POTR_NACK_DEDUP_MS 200U
+#define POTR_NACK_DEDUP_NANOSECONDS INT64_C(200000000)
 
-static_assert(POTR_NACK_DEDUP_MS > 0U && POTR_NACK_DEDUP_MS <= POTR_WAIT_MS_MAX,
-              "porter: POTR_NACK_DEDUP_MS out of range");
+static_assert(POTR_NACK_DEDUP_NANOSECONDS > 0, "porter: NACK dedup interval must be positive");
 
 /**
  * 受信ウィンドウの使用率の警告のしきい値を表す分数の分子と分母。
@@ -298,7 +298,7 @@ int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt,
     /*
      * 1 通番ずつのスキップでは大きく遅れた受信側が送信側の保持範囲へ追い付けない。
      * 全経路の切断を通知したうえで受信状態を破棄し、次に届く DATA または PING の通番で受信ウィンドウを再初期化する。
-     * last_recv_ts は送信側の生存を示すため維持する。
+     * last_recv_at は送信側の生存を示すため維持する。
      * 戻り値は双方向 UDP で割り込み PING を要求するかどうかを表す。
      */
     int state_changed = thread_recv_set_all_path_ping_states(slot->path_ping_state, POTR_MAX_PATH,
@@ -466,7 +466,7 @@ void thread_recv_window_check_reorder_timeout(thread_recv_slot *slot)
     {
         raw_session_disconnect(slot);
         *slot->peer_session_known = 0;
-        slot->last_recv_ts->tv_sec = 0;
+        slot->last_recv_at->tv_sec = 0;
         /*
          * サービスまたはピアを作る時点で同じ window_size と max_payload で確保したウィンドウの状態をリセットするだけで
          * 再確保が起きないため、戻り値は明示的に破棄する。
@@ -610,15 +610,13 @@ static void slot_send_reject(thread_recv_slot *slot, uint32_t seq_num)
 static int reorder_gap_ready(thread_recv_slot *slot, uint32_t nack_num)
 {
     potr_context *ctx = slot->ctx;
-    cplat_timespec now_ts;
-    uint32_t ms;
+    cplat_monotonic_time now;
+    cplat_timespan wait = ctx->global.reorder_timeout.value;
 
-    if (ctx->global.reorder_timeout_ms == 0U)
+    if (ctx->global.reorder_timeout.control != POTR_TIME_CONTROL_VALUE || cplat_timespan_is_zero(wait))
     {
         return 1; /* 待機しない設定では、欠番を検出した時点で処理する */
     }
-
-    ms = ctx->global.reorder_timeout_ms;
 
     /*
      * 欠番の初回検出時、または待機中と異なる欠番に変わった時点では、待機期限を設定して 0 (待機継続) を返す。
@@ -626,16 +624,12 @@ static int reorder_gap_ready(thread_recv_slot *slot, uint32_t nack_num)
      */
     if (!*slot->reorder_pending || *slot->reorder_nack_num != nack_num)
     {
-        uint32_t effective_ms;
-
-        if (cplat_clock_get_monotonic(&now_ts) != CPLAT_OK)
+        if (cplat_monotonic_time_now(&now) != CPLAT_OK)
         {
             cplat_atomic_store_i32(&slot->ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
             potr_internal_send_queue_abort(&slot->ctx->send_queue, POTR_ERR_IO);
             return 0;
         }
-
-        effective_ms = ms;
 
         /*
          * マルチキャストとブロードキャストでは、複数の受信者が同じ欠番をほぼ同時に検出しやすい。
@@ -643,10 +637,22 @@ static int reorder_gap_ready(thread_recv_slot *slot, uint32_t nack_num)
          */
         if (ctx->service.type == POTR_TYPE_MULTICAST || ctx->service.type == POTR_TYPE_BROADCAST)
         {
-            effective_ms = ms + (uint32_t)((uint64_t)now_ts.tv_nsec % ms); /* ms 以上 2 * ms 未満 */
+            int64_t interval_ns = 0;
+            cplat_timespan jitter = {0};
+            cplat_timespan adjusted = {0};
+
+            if (cplat_timespan_to_nanoseconds(&wait, &interval_ns) != CPLAT_OK || interval_ns <= 0 ||
+                cplat_timespan_from_nanoseconds(now.tv_nsec % interval_ns, &jitter) != CPLAT_OK ||
+                cplat_timespan_add(&wait, &jitter, &adjusted) != CPLAT_OK)
+            {
+                *slot->reorder_pending = 0;
+                POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "recv: cannot calculate reorder jitter");
+                return 1;
+            }
+            wait = adjusted;
         }
 
-        if (cplat_timespec_add_ms(&now_ts, (uint64_t)effective_ms, slot->reorder_deadline_ts) != CPLAT_OK)
+        if (cplat_monotonic_time_add_timespan(&now, &wait, slot->reorder_deadline) != CPLAT_OK)
         {
             *slot->reorder_pending = 0;
             POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "recv: cannot calculate reorder deadline");
@@ -657,20 +663,22 @@ static int reorder_gap_ready(thread_recv_slot *slot, uint32_t nack_num)
         return 0;
     }
 
-    if (cplat_clock_get_monotonic(&now_ts) != CPLAT_OK)
+    if (cplat_monotonic_time_now(&now) != CPLAT_OK)
     {
         cplat_atomic_store_i32(&slot->ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
         potr_internal_send_queue_abort(&slot->ctx->send_queue, POTR_ERR_IO);
         return 0;
     }
 
-    if (cplat_timespec_cmp(&now_ts, slot->reorder_deadline_ts) >= 0)
     {
-        *slot->reorder_pending = 0;
-        return 1;
+        int order = 0;
+        if (cplat_monotonic_time_compare(&now, slot->reorder_deadline, &order) != CPLAT_OK || order < 0)
+        {
+            return 0;
+        }
     }
-
-    return 0;
+    *slot->reorder_pending = 0;
+    return 1;
 }
 
 /*
@@ -709,7 +717,7 @@ static void raw_session_disconnect(thread_recv_slot *slot)
  * 全経路の切断を通知したうえで受信状態を破棄する。登録済みの DATA は通知キューに残り、切断の通知より先に渡る。
  * 占有量が解除のしきい値を下回るまでは、thread_recv_dispatch_packet() がこの相手の DATA と PING を破棄し、
  * 新しい通信として採用しない。切断と接続の通知が繰り返されることを避けるためである。
- * last_recv_ts は送信側の生存を示すため維持する。
+ * last_recv_at は送信側の生存を示すため維持する。
  */
 static int slot_flow_overflow_disconnect(thread_recv_slot *slot)
 {
@@ -821,9 +829,10 @@ static int slot_drain_recv_window(thread_recv_slot *slot, int *state_changed)
 
 static int nack_is_duplicate(thread_recv_slot *slot, uint32_t ack_num)
 {
-    uint64_t now_ms;
+    cplat_monotonic_time now = {0, 0};
+    cplat_timespan dedup_interval = {0, POTR_NACK_DEDUP_NANOSECONDS};
 
-    if (cplat_clock_get_monotonic_ms(&now_ms) != CPLAT_OK)
+    if (cplat_monotonic_time_now(&now) != CPLAT_OK)
     {
         cplat_atomic_store_i32(&slot->ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
         potr_internal_send_queue_abort(&slot->ctx->send_queue, POTR_ERR_IO);
@@ -835,21 +844,32 @@ static int nack_is_duplicate(thread_recv_slot *slot, uint32_t ack_num)
     /*
      * マルチキャストやブロードキャストでは複数の受信者から同じ ack_num の NACK が届き、
      * 同一受信者も再送完了前に NACK を繰り返すことがある。
-     * POTR_NACK_DEDUP_MS 内の同一 ack_num は重複と判定する。time_ms == 0 は未使用要素を表す。
+     * 200 ms 内の同一 ack_num は重複と判定する。processed_at のゼロ値は未使用要素を表す。
      */
     for (dedup_idx = 0; dedup_idx < (int)POTR_NACK_DEDUP_SLOTS; dedup_idx++)
     {
         const potr_internal_nack_dedup_entry *entry = &slot->nack_dedup_buf[dedup_idx];
-        if (entry->time_ms != 0 && entry->ack_num == ack_num &&
-            (now_ms - entry->time_ms) < (uint64_t)POTR_NACK_DEDUP_MS)
+        cplat_timespan elapsed = {0, 0};
+        int order = 0;
+        if ((entry->processed_at.tv_sec != 0 || entry->processed_at.tv_nsec != 0) && entry->ack_num == ack_num)
         {
-            return 1;
+            if (cplat_monotonic_time_difference(&now, &entry->processed_at, &elapsed) != CPLAT_OK ||
+                cplat_timespan_compare(&elapsed, &dedup_interval, &order) != CPLAT_OK)
+            {
+                cplat_atomic_store_i32(&slot->ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
+                potr_internal_send_queue_abort(&slot->ctx->send_queue, POTR_ERR_IO);
+                return 1;
+            }
+            if (order < 0)
+            {
+                return 1;
+            }
         }
     }
 
     /* 重複でなければ循環バッファーへ記録し、最も古い要素から順に上書きする。 */
     slot->nack_dedup_buf[*slot->nack_dedup_next].ack_num = ack_num;
-    slot->nack_dedup_buf[*slot->nack_dedup_next].time_ms = now_ms;
+    slot->nack_dedup_buf[*slot->nack_dedup_next].processed_at = now;
     *slot->nack_dedup_next = (uint8_t)((*slot->nack_dedup_next + 1U) % POTR_NACK_DEDUP_SLOTS);
 
     return 0;
@@ -866,7 +886,7 @@ static void slot_retransmit_or_reject(thread_recv_slot *slot, uint32_t ack_num)
      * ロック中は受信スレッド専用の復号バッファーへ平文をコピーし、ロック解放後に封緘して送信する。
      * NACK は平文ペイロードを持たないため、復号バッファーの再利用は受信内容と競合しない。
      */
-    cplat_local_lock_lock(slot->send_window_mutex);
+    cplat_local_lock_lock(slot->send_window_mutex, cplat_timespan_infinity());
     get_result = potr_internal_window_send_get(slot->send_window, ack_num, &resend_pkt);
     if (get_result == POTR_OK)
     {

@@ -33,14 +33,14 @@ typedef enum tcp_session_cmp
  *  @param[out]     buf             ヘッダー以上の容量を持つバッファー。NULL は許可しません。
  *  @param[in]      max_buf         バッファー容量。ヘッダー以上を指定します。
  *  @param[out]     len_out         成功時の受信長。NULL は許可しません。失敗時は変更しません。
- *  @param[in]      timeout_ms      パケット全体の読み取り期限 [ms]。ヘッダーと本文を通じて延長しません。
+ *  @param[in]      timeout         パケット全体の読み取り期限。ヘッダーと本文を通じて延長しません。
  *  @return         成功時 POTR_OK、待機期限は POTR_ERR_TIMEOUT、解除は POTR_ERR_CANCELED、
  *                  長さ超過は POTR_ERR_PROTOCOL。EOF・I/O 失敗はソケット結果変換に従います。
  *  @par            スレッド セーフ
  *                  同じソケットとバッファーへの並行操作を避けて呼びます。
  */
 int thread_connect_read_first_packet(cplat_socket fd, cplat_socket_watch *watch, cplat_socket_wait_cancel *cancel,
-                                     uint8_t *buf, size_t max_buf, size_t *len_out, int timeout_ms);
+                                     uint8_t *buf, size_t max_buf, size_t *len_out, cplat_timespan timeout);
 
 /**
  *  @brief          受信セッションの新旧を比較します。
@@ -61,7 +61,7 @@ tcp_session_cmp thread_connect_session_compare(const potr_context *ctx, const po
  *  @param[in]      cancel          接続管理用の解除オブジェクト。NULL 可。
  *  @param[out]     watch_out       成功時に登録オブジェクトを格納します。失敗時は NULL を格納します。
  *  @return         成功時は呼び出し元が所有する登録済み接続ソケット、失敗時は CPLAT_INVALID_SOCKET。
- *  @note           `connect_timeout_ms == 0` は `CPLAT_WAIT_FOREVER` として解除可能のまま接続を待ちます。
+ *  @note           `connect_timeout_ms == 0` は無期限として解除可能のまま接続を待ちます。
  *                  失敗時は watch を detach してソケットを閉じ、同じソケットで再接続しません。
  *                  ハンドルを返すため共通結果コードの適用対象外です。
  *  @par            スレッド セーフ

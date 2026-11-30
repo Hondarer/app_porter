@@ -12,6 +12,8 @@
  */
 
 #include <cplat/base/platform.h>
+#include <cplat/clock/monotonic_time.h>
+#include <cplat/clock/timespan.h>
 #include <cplat/crt/stdlib.h>
 #include <assert.h>
 #include <limits.h>
@@ -42,7 +44,7 @@ static size_t message_entry_count(const potr_context *ctx, size_t len);
 static void note_queue_full_if_deferred(potr_context *ctx);
 static int push_message(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t len, uint16_t base_flags,
                         int wait, uint64_t *first_ticket, uint64_t *last_ticket);
-static int peer_is_suppressed(potr_context *ctx, potr_peer_id peer_id, int *deferred, uint64_t *now_ms_out);
+static int peer_is_suppressed(potr_context *ctx, potr_peer_id peer_id, int *deferred, cplat_monotonic_time *now_out);
 static int wait_peer_sendable(potr_context *ctx, potr_peer_id peer_id, int blocking, int wait_deferred,
                               int record_blocking);
 static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t len, int flags,
@@ -112,17 +114,24 @@ static size_t message_entry_count(const potr_context *ctx, size_t len)
  */
 static void note_queue_full_if_deferred(potr_context *ctx)
 {
-    uint64_t now_ms;
+    cplat_monotonic_time now;
 
     if (!ctx->is_multi_peer || cplat_atomic_load_i32(&ctx->flow_deferred_total, CPLAT_MEMORY_ORDER_ACQUIRE) <= 0)
     {
         return;
     }
 
-    if (cplat_clock_get_monotonic_ms(&now_ms) == CPLAT_OK)
+    if (cplat_monotonic_time_now(&now) == CPLAT_OK)
     {
-        potr_internal_flow_control_note_queue_full(ctx, now_ms);
+        potr_internal_flow_control_note_queue_full(ctx, now);
     }
+}
+
+static cplat_timespan flow_recheck_timeout(void)
+{
+    cplat_timespan timeout = {0, 0};
+    (void)cplat_timespan_from_milliseconds((int64_t)POTR_INTERNAL_FLOW_LIMIT_RECHECK_MS, &timeout);
+    return timeout;
 }
 
 /*
@@ -178,8 +187,7 @@ static int push_message(potr_context *ctx, potr_peer_id peer_id, const uint8_t *
                         break;
                     }
 
-                    potr_internal_send_queue_wait_flow(&ctx->send_queue, &generation,
-                                                       POTR_INTERNAL_FLOW_LIMIT_RECHECK_MS);
+                    potr_internal_send_queue_wait_flow(&ctx->send_queue, &generation, flow_recheck_timeout());
                 }
             }
             else
@@ -217,21 +225,21 @@ static int push_message(potr_context *ctx, potr_peer_id peer_id, const uint8_t *
  * now_ms_out には、判定に使った現在時刻 [ms] を返す。
  * 時刻を取得できない場合は期限を判定できないため、抑制中でないものとして扱う。
  */
-static int peer_is_suppressed(potr_context *ctx, potr_peer_id peer_id, int *deferred, uint64_t *now_ms_out)
+static int peer_is_suppressed(potr_context *ctx, potr_peer_id peer_id, int *deferred, cplat_monotonic_time *now_out)
 {
-    uint64_t now_ms;
+    cplat_monotonic_time now;
 
     *deferred = 0;
-    *now_ms_out = 0U;
+    *now_out = (cplat_monotonic_time){0};
 
-    if (cplat_clock_get_monotonic_ms(&now_ms) != CPLAT_OK)
+    if (cplat_monotonic_time_now(&now) != CPLAT_OK)
     {
         return 0;
     }
 
-    *now_ms_out = now_ms;
+    *now_out = now;
 
-    return potr_internal_flow_control_peer_state(ctx, peer_id, now_ms, deferred, NULL);
+    return potr_internal_flow_control_peer_state(ctx, peer_id, now, deferred, NULL);
 }
 
 /*
@@ -266,8 +274,8 @@ static int wait_peer_sendable(potr_context *ctx, potr_peer_id peer_id, int block
     for (;;)
     {
         int deferred;
-        uint64_t now_ms;
-        int suppressed = peer_is_suppressed(ctx, peer_id, &deferred, &now_ms);
+        cplat_monotonic_time now;
+        int suppressed = peer_is_suppressed(ctx, peer_id, &deferred, &now);
 
         if (wait_deferred != 0)
         {
@@ -277,7 +285,7 @@ static int wait_peer_sendable(potr_context *ctx, potr_peer_id peer_id, int block
             }
             if (record_blocking != 0 && suppressed != 0)
             {
-                potr_internal_flow_control_peer_mark_blocking(ctx, peer_id, now_ms);
+                potr_internal_flow_control_peer_mark_blocking(ctx, peer_id, now);
             }
         }
         else if (suppressed == 0)
@@ -288,7 +296,7 @@ static int wait_peer_sendable(potr_context *ctx, potr_peer_id peer_id, int block
         {
             if (record_blocking != 0)
             {
-                potr_internal_flow_control_peer_mark_blocking(ctx, peer_id, now_ms);
+                potr_internal_flow_control_peer_mark_blocking(ctx, peer_id, now);
             }
             if (blocking == 0)
             {
@@ -313,7 +321,7 @@ static int wait_peer_sendable(potr_context *ctx, potr_peer_id peer_id, int block
             }
         }
 
-        potr_internal_send_queue_wait_flow(&ctx->send_queue, &generation, POTR_INTERNAL_FLOW_LIMIT_RECHECK_MS);
+        potr_internal_send_queue_wait_flow(&ctx->send_queue, &generation, flow_recheck_timeout());
     }
 }
 
@@ -623,7 +631,7 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
                 return POTR_ERR_OUT_OF_MEMORY;
             }
 
-            cplat_local_lock_lock(ctx->peers_mutex);
+            cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
 
             for (i = 0; i < ctx->max_peers; i++)
             {
@@ -670,7 +678,7 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
         {
             /* 指定ピアへ送信する。存在確認と接続確認だけを mutex で保護し、送信は mutex の外で行う。 */
             int peer_alive;
-            cplat_local_lock_lock(ctx->peers_mutex);
+            cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
 
             {
                 potr_internal_peer_context *peer = potr_internal_peer_find_by_id(ctx, peer_id);

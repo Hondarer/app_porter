@@ -15,7 +15,7 @@ TCP の受信状態が変化した場合は、定周期 health が稼働して�
 
 ## ヘルス チェック (正常疎通)
 
-ヘルス チェックが有効な場合の PING 送信です。片方向 type 1-6 は open 直後の即時 PING を行わず、経路ごとに「最後の `PING` または有効 `DATA` 送信」から `health_interval_ms` 経過したときに PING を送信します (待機グループの経路にも DATA が流れない間に PING が送出されます)。双方向 UDP では定周期 PING と、`path_ping_state[]` 変化時の割り込み PING を送出します。双方向 UDP はこの PING 往復で `CONNECTED` するため、実効 `health_interval_ms = 0` のままでは接続確立しません。
+ヘルス チェックが有効な場合の PING 送信です。片方向 type 1-6 は open 直後の即時 PING を行わず、経路ごとに「最後の `PING` または有効 `DATA` 送信」から `health_interval` 経過したときに PING を送信します (待機グループの経路にも DATA が流れない間に PING が送出されます)。双方向 UDP では定周期 PING と、`path_ping_state[]` 変化時の割り込み PING を送出します。双方向 UDP はこの PING 往復で `CONNECTED` するため、実効 `health_interval = 0` のままでは接続確立しません。
 
 ```mermaid
 sequenceDiagram
@@ -24,7 +24,7 @@ sequenceDiagram
     participant UDP as UDP
     participant RRT as 受信スレッド<br>(受信者)
 
-    Note over HT: health_interval_ms = 3000ms<br>片方向は初回も 3000ms 待機
+    Note over HT: health_interval = 3000ms<br>片方向は初回も 3000ms 待機
 
     HT->>HT: 経路ごとに最後の PING / DATA 送信から<br>3000ms 待機
     Note over HT: send_window.next_seq を読み取る<br>(ウィンドウには登録しない)
@@ -60,7 +60,7 @@ sequenceDiagram
     S->>P2: PING (待機グループも監視)
     P2->>R: PING 受信 → path[1] = NORMAL
 
-    Note over R: health_interval_ms ごと<br>(1:N は 100%〜150% でジッタ)
+    Note over R: health_interval ごと<br>(1:N は 100%〜150% でジッタ)
     R->>S: POTR_FLAG_REPORT (全経路へ送信)<br>ペイロード: [NORMAL, NORMAL, ...]
 
     Note over P1: 経路1が断線
@@ -97,7 +97,7 @@ sequenceDiagram
     S--xUDP: PING 送信 (到達せず)
     S--xUDP: PING 送信 (到達せず)
 
-    Note over RRT: health_timeout_ms = 10000ms
+    Note over RRT: health_timeout = 10000ms
 
     RRT->>RRT: last_recv_ts から 10000ms 経過を検出
 

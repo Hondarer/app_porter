@@ -44,7 +44,7 @@ int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *p
  *                  REJECT の ack_num が next_seq より前または受信ウィンドウ内で受信済みの場合は無視します。
  *                  自スロットの欠番に該当する場合、pending FIN 保持中なら thread_recv_fin_fire() で即時に
  *                  FIN を発火して終了し、そうでなければ全経路を切断して受信ウィンドウと関連状態を破棄します
- *                  (last_recv_ts は保持します)。保留中の FIN を発火する場合は戻り値 0 です。
+ *                  (last_recv_at は保持します)。保留中の FIN を発火する場合は戻り値 0 です。
  *                  N:1 では peers_mutex 保護下で呼び出してください。pending FIN の発火で peer を解放するため、
  *                  関数からの復帰後は slot の peer 固有メンバーを参照できません。
  */

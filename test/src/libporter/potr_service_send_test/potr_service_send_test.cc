@@ -1371,10 +1371,10 @@ TEST_F(potrSendTest, n1_queue_full_detects_deferred_after_wait_started)
     ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U)).WillByDefault(Return(&peers[0]));
     ON_CALL(mock_porter, potr_internal_flow_control_note_queue_full(&ctx, _))
         .WillByDefault([&](potr_context *, uint64_t) { notes.fetch_add(1); });
-    ON_CALL(mock_cplat, cplat_condvar_timed_wait(ctx.send_queue.flow_changed, _, _))
-        .WillByDefault([&](cplat_condvar *cv, cplat_local_lock *lock, int ms) {
+    ON_CALL(mock_cplat, cplat_condvar_wait(ctx.send_queue.flow_changed, _, _))
+        .WillByDefault([&](cplat_condvar *cv, cplat_local_lock *lock, cplat_timespan timeout) {
             waits.fetch_add(1);
-            return delegate_real_cplat_condvar_timed_wait(cv, lock, ms);
+            return delegate_real_cplat_condvar_wait(cv, lock, timeout);
         }); // [状態] - 実物の待機を使い、空き待ちへ入った回数を記録する。
     for (size_t i = 0U; i < ctx.send_queue.depth; i++)
     {

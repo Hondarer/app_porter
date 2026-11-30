@@ -3,6 +3,7 @@ TEST_SRCS := \
 	$(MYAPP_DIR)/prod/libsrc/porter/protocol/config_decode.c
 
 ADD_SRCS += \
+	$(MYAPP_DIR)/prod/libsrc/porter/protocol/config_time.c \
 	$(MYAPP_DIR)/prod/libsrc/porter/protocol/config_schema.c \
 	$(MYAPP_DIR)/prod/libsrc/porter/protocol/config_check.c \
 	$(MYAPP_DIR)/prod/libsrc/porter/protocol/config_report.c \

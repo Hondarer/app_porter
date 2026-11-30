@@ -1,6 +1,6 @@
 # PING ヘルス チェック設計まとめ
 
-porter フレームワークにおける potr_type ごとの PING 送出ロジック、マルチパスごとの振る舞い、タイムアウト検出方式を整理します。PONG (PING 応答) は存在しません。片方向 type 1-6 は有効な `PING` / `DATA` 受信をヘルス チェック信号として扱い、送信側は「最後の PING または有効 DATA 送信」から `health_interval_ms` 経過時だけ PING を送信します。双方向 type 7-10 は PING 応答ベースで path logical を判定し、service / peer の `CONNECTED` はその OR で決まります。
+porter フレームワークにおける potr_type ごとの PING 送出ロジック、マルチパスごとの振る舞い、タイムアウト検出方式を整理します。PONG (PING 応答) は存在しません。片方向 type 1-6 は有効な `PING` / `DATA` 受信をヘルス チェック信号として扱い、送信側は「最後の PING または有効 DATA 送信」から `health_interval` 経過時だけ PING を送信します。双方向 type 7-10 は PING 応答ベースで path logical を判定し、service / peer の `CONNECTED` はその OR で決まります。
 
 ## 概要
 
@@ -28,17 +28,17 @@ Table: potr_type ごとの PING 送出とタイムアウト検出動作
 ## 設定パラメーター
 
 ```text
-udp_health_interval_ms : UDP 系 PING 送信間隔 (ms)。0 = 無効。
-udp_health_timeout_ms  : UDP 系タイムアウト (ms)。RECEIVER 側で判定。0 = 無効。
-tcp_health_interval_ms : TCP 系 PING 送信間隔 (ms)。0 = 無効。
-tcp_health_timeout_ms  : TCP 系 PING 受信タイムアウト (ms)。両端で判定。0 = 無効。
+udp_health_interval : 正の時間幅文字列または "disabled"。UDP 系 PING 送信間隔。
+udp_health_timeout  : 時間幅文字列または "disabled"。UDP 系タイムアウト。RECEIVER 側で判定。
+tcp_health_interval : 正の時間幅文字列または "disabled"。TCP 系 PING 送信間隔。
+tcp_health_timeout  : 時間幅文字列または "disabled"。TCP 系 PING 受信タイムアウト。両端で判定。
 ```
 
-サービス定義 (`potr_service_def`) に同名フィールドを設定するとグローバル値を上書きできます。0 の場合はグローバル値を使用します。
+時間幅は `ns`、`us`、`ms`、`s` を付けて指定します。`0s` は受け付けません。  
+サービス定義の `health_interval` と `health_timeout` は、省略または `inherit` でグローバル値を使用し、`disabled` でそのサービスの監視を無効にします。
 
-送信間隔の実効値 (`udp_health_interval_ms`、`tcp_health_interval_ms`、サービスの上書きを含む) の上限は 2,147,483,646 です。  
-`tcp_health_timeout_ms` のグローバル値は、TCP の RECEIVER が接続直後の最初のパケットを待つ時間 (3 倍) にも使うため、上限は 715,827,882 です。サービスの上書きは、この待機に影響しません。  
-上限を超える値は、値を使う種別と役割でサービスを開く処理が設定エラー (`POTR_ERR_INVALID_CONFIG`) を返します。詳細は [設定ファイル](config.md) の「設定エラーの条件」を参照してください。
+有限の時間幅には、OS の単発待機上限を設定値の上限として適用しません。長い待機は複数回の OS 待機に分けて処理します。  
+グローバル `tcp_health_timeout` は、TCP の RECEIVER が接続直後の最初のパケットを待つ時間 (3 倍) にも使うため、3 倍を有限の時間幅として表せる値に限ります。範囲外の場合、サービス開始時に設定エラー (`POTR_ERR_INVALID_CONFIG`) を返します。サービスの `health_timeout` 上書きは、この初回先読み待機に影響しません。詳細は [設定ファイル](config.md) の「設定エラーの条件」を参照してください。
 
 ## PING パケット構造
 
@@ -91,16 +91,16 @@ Table: 通信形態ごとの CONNECTED イベント発火条件
 
 TCP はコネクション確立 (accept / connect 完了) だけでは CONNECTED を発火しません。接続直後に送る bootstrap PING に対する応答 PING を受信し、そのペイロード中の `remote_path_ping_state[]` に `POTR_PING_STATE_NORMAL` を確認した時点で CONNECTED となります。つまり TCP 双方向でも「自端が PING を送信し、相手端がその受信結果を返信し、それを受信する」往復完了が初回 CONNECTED の条件です。
 
-片方向 type 1-6 では、PING ヘルス チェックが無効 (最終的な `health_interval_ms = 0`) でも有効な `DATA` を受信すれば CONNECTED が発火します。open 直後の即時 PING は送信しないため、初回 CONNECTED は「最初の有効 DATA」または「最初の通常 PING」受信時に成立します。双方向 UDP (type 7, 8) は PING が送出されないと CONNECTED が発火しません。
+片方向 type 1-6 では、PING ヘルス チェックが無効 (最終的な `health_interval = 0`) でも有効な `DATA` を受信すれば CONNECTED が発火します。open 直後の即時 PING は送信しないため、初回 CONNECTED は「最初の有効 DATA」または「最初の通常 PING」受信時に成立します。双方向 UDP (type 7, 8) は PING が送出されないと CONNECTED が発火しません。
 
 双方向 UDP では、以下の順序でハンドシェイクが完了して CONNECTED が発火します。
 
-1. 自端が PING 送出を開始する (ペイロードは全パス `UNDEFINED`)。通信経路オープン時は最初のスリープをスキップして即座に送出するため、最大 `health_interval_ms` を待たずに相手端へ PING が到着します。
+1. 自端が PING 送出を開始する (ペイロードは全パス `UNDEFINED`)。通信経路オープン時は最初のスリープをスキップして即座に送出するため、最大 `health_interval` を待たずに相手端へ PING が到着します。
 2. 相手端が自端の PING を受信し、`path_ping_state` を `NORMAL` に更新します。
 3. 相手端が `path_ping_state` 変化に反応して割り込み PING を送出する (変化がなければ次の定周期 PING まで待つ)。
 4. 自端がその PING を受信し、ペイロードに `NORMAL` を確認して CONNECTED を発火します。
 
-双方向 UDP では、この往復 PING が接続確立そのものです。実効 `health_interval_ms = 0`、または `udp_health_interval_ms = 0` かつサービス側で `health_interval_ms` を上書きしない構成では初回 PING が送信されないため、CONNECTED は成立しません。
+双方向 UDP では、この往復 PING が接続確立そのものです。実効 `health_interval = 0`、または `udp_health_interval = 0` かつサービス側で `health_interval` を上書きしない構成では初回 PING が送信されないため、CONNECTED は成立しません。
 
 片方向通信では手順 2-3 に相当する往復が不要で、有効な `PING` または `DATA` の受信で即 CONNECTED となります。
 
@@ -120,9 +120,9 @@ Table: 片方向通信 (type 1-6) の接続状態別の実装
 
 | 状態 | 実装 |
 |---|---|
-| CONNECTED 前 | `PING` は health スレッドが「最後の PING または有効 DATA 送信」から `health_interval_ms` 経過したときだけ送信します。open 直後の即時 PING はありません。`potr_service_send()` は通常どおり `DATA` を送信キューへ格納します。受信側は最初の有効な `PING` または `DATA` を受理した時点で `health_alive == 1` になり、`POTR_EVENT_CONNECTED` を発火します。 |
+| CONNECTED 前 | `PING` は health スレッドが「最後の PING または有効 DATA 送信」から `health_interval` 経過したときだけ送信します。open 直後の即時 PING はありません。`potr_service_send()` は通常どおり `DATA` を送信キューへ格納します。受信側は最初の有効な `PING` または `DATA` を受理した時点で `health_alive == 1` になり、`POTR_EVENT_CONNECTED` を発火します。 |
 | CONNECTED 後 | 受信側が `health_alive == 1` を維持して `DATA` を配送します。 |
-| CONNECTED 解除 | `health_timeout_ms` 超過、`FIN` 受信、`REJECT` 受信、RAW 系のギャップ検出で `health_alive == 0` に戻り、以後は再び CONNECTED 前と同じ扱いになります。 |
+| CONNECTED 解除 | `health_timeout` 超過、`FIN` 受信、`REJECT` 受信、RAW 系のギャップ検出で `health_alive == 0` に戻り、以後は再び CONNECTED 前と同じ扱いになります。 |
 | potr_event 順序 | 初回の有効 `DATA` を受理した場合も、先に `POTR_EVENT_CONNECTED` を発火してから `POTR_EVENT_DATA` を配送します。 |
 
 ### type 7: UNICAST_BIDIR
@@ -133,7 +133,7 @@ Table: UNICAST_BIDIR (type 7) の接続状態別の実装
 |---|---|
 | CONNECTED 前 | `PING` は両端が送信します。`potr_service_send()` は `health_alive == 0` の間 `POTR_ERR_DISCONNECTED` を返します。受信側は `health_alive == 0` の間 `DATA` を配送しません。 |
 | CONNECTED 後 | `health_alive == 1` になり、`potr_service_send()` が成功します。受信側も `DATA` を配送します。 |
-| CONNECTED 解除 | `health_timeout_ms` 超過、`FIN` 受信、状態を変える `REJECT`、通知キューの容量超過で `health_alive == 0` に戻り、以後は再び CONNECTED 前と同じ扱いになります。 |
+| CONNECTED 解除 | `health_timeout` 超過、`FIN` 受信、状態を変える `REJECT`、通知キューの容量超過で `health_alive == 0` に戻り、以後は再び CONNECTED 前と同じ扱いになります。 |
 | potr_event 順序 | `POTR_EVENT_CONNECTED` 前に `POTR_EVENT_DATA` は発火しません。 |
 
 ### type 8: UNICAST_BIDIR_N1
@@ -144,7 +144,7 @@ Table: UNICAST_BIDIR_N1 (type 8) の接続状態別の実装
 |---|---|
 | CONNECTED 前 | サーバー/クライアントとも `PING` を送信します。`peer_id` 指定送信は `peer->health_alive == 0` の間 `POTR_ERR_DISCONNECTED` を返します。`POTR_PEER_ALL` は接続済み peer が 0 件なら `POTR_ERR_DISCONNECTED` を返します。受信側は `peer->health_alive == 0` の間 `thread_recv_slot_deliver_payload_elem()` (`thread/thread_recv_slot.c`) で `DATA` を配送しません。未知 peer の初回 `DATA` では peer を生成せずに破棄し、初回 `PING` でのみ peer slot と session 状態を生成します。 |
 | CONNECTED 後 | 対象 peer の `health_alive == 1` になり、その peer に対する送受信が有効になります。 |
-| CONNECTED 解除 | ピア単位で `health_timeout_ms` 超過、`FIN` 受信、状態を変える `REJECT`、通知キューの容量超過時に `peer->health_alive == 0` となります。`FIN` とタイムアウトでは `potr_internal_peer_free()` でピアを削除し、REJECT と容量超過では受信セッション状態を破棄します。以後はその peer を未接続として扱い、再接続は再度 `PING` 起点で行います。 |
+| CONNECTED 解除 | ピア単位で `health_timeout` 超過、`FIN` 受信、状態を変える `REJECT`、通知キューの容量超過時に `peer->health_alive == 0` となります。`FIN` とタイムアウトでは `potr_internal_peer_free()` でピアを削除し、REJECT と容量超過では受信セッション状態を破棄します。以後はその peer を未接続として扱い、再接続は再度 `PING` 起点で行います。 |
 | potr_event 順序 | `POTR_EVENT_CONNECTED` 前に `POTR_EVENT_DATA` は発火しません。未知 peer の初回 `DATA` でも peer table は前進しません。 |
 
 ### type 9-10: TCP / TCP_BIDIR
@@ -153,7 +153,7 @@ Table: TCP / TCP_BIDIR (type 9-10) の接続状態別の実装
 
 | 状態 | 実装 |
 |---|---|
-| CONNECTED 前 | TCP 接続確立後に各 path が bootstrap PING を送信し、その応答 `PING` の `remote_path_ping_state[]` に `POTR_PING_STATE_NORMAL` が載ると論理 CONNECTED へ遷移します。`health_interval_ms > 0` の場合のみ tcp_health スレッドが定周期 `PING` を送信します。`potr_service_send()` は `tcp_active_paths == 0` または `health_alive == 0` の間 `POTR_ERR_DISCONNECTED` を返します。受信側は `health_alive == 0` の間 `thread_recv_slot_deliver_payload_elem()` (`thread/thread_recv_slot.c`) で `DATA` を破棄します。 |
+| CONNECTED 前 | TCP 接続確立後に各 path が bootstrap PING を送信し、その応答 `PING` の `remote_path_ping_state[]` に `POTR_PING_STATE_NORMAL` が載ると論理 CONNECTED へ遷移します。`health_interval > 0` の場合のみ tcp_health スレッドが定周期 `PING` を送信します。`potr_service_send()` は `tcp_active_paths == 0` または `health_alive == 0` の間 `POTR_ERR_DISCONNECTED` を返します。受信側は `health_alive == 0` の間 `thread_recv_slot_deliver_payload_elem()` (`thread/thread_recv_slot.c`) で `DATA` を破棄します。 |
 | CONNECTED 後 | `health_alive == 1` になり、`potr_service_send()` が成功します。受信側も `DATA` を配送します。送信スレッドは各 path へ `DATA` を書き込む前に、その path で相手端へ通知済みの経路状態が現在と同じかを確かめ、異なれば最新の経路状態を載せた `PING` を先に書き込みます。TCP はストリーム内の順序を保つため、相手端は `DATA` より先に `PING` を処理して CONNECTED になり、CONNECTED 前の破棄で `DATA` を失いません。 |
 | CONNECTED 解除 | path ごとの PING タイムアウトや TCP 切断で `tcp_active_paths` が減少し、全 path が失われると connect スレッドが `health_alive == 0` に戻して `POTR_EVENT_DISCONNECTED` を発火します。加えて正常 close では、recv スレッドが protocol-level `FIN` を受信して最後の DATA 配送完了後に `FIN_ACK` を返信し、その直後に `POTR_EVENT_DISCONNECTED` を発火します。以後は再び CONNECTED 前と同じ扱いになり、再接続後に `PING` 交換で CONNECTED へ復帰します。 |
 | potr_event 順序 | `POTR_EVENT_CONNECTED` 前に `POTR_EVENT_DATA` は発火しません。 |
@@ -166,23 +166,23 @@ Table: TCP / TCP_BIDIR (type 9-10) の接続状態別の実装
 - type 8: `thread_recv_slot_deliver_payload_elem()` (`thread/thread_recv_slot.c`) が `peer->health_alive == 0` の間 `DATA` を破棄します。
 - したがって、アプリ コールバックとして `POTR_EVENT_CONNECTED` 前に `POTR_EVENT_DATA` は発火しません。
 
-双方向 UDP (type 7, 8) では、通信種別とサービス上書きを解決した最終的な `health_interval_ms = 0` の場合は CONNECTED が成立しないため、`POTR_EVENT_DATA` も発火しません。
+双方向 UDP (type 7, 8) では、通信種別とサービス上書きを解決した最終的な `health_interval = 0` の場合は CONNECTED が成立しないため、`POTR_EVENT_DATA` も発火しません。
 
 ## UDP 系ヘルス チェック
 
 ### PING 送出 (health スレッド)
 
-`potr_health_thread.c` の `health_thread_func()` が非 TCP 用の共有 health スレッドとして動作します。片方向 type 1-6 は open 直後の即時 PING を行わず、最初の PING も `health_interval_ms` 経過後に送信します。有効 DATA がその前に送信された場合は、次回期限を「最後の DATA 送信時刻 + health_interval_ms」へ後ろ倒しします。双方向 UDP (`UNICAST_BIDIR`, `UNICAST_BIDIR_N1`) では従来どおり `health_interval_ms` 周期で送信し、`path_ping_state[]` が変化した場合にも条件変数 wakeup により即時送出されます。ここで `health_interval_ms = 0` になると health スレッド自体が起動しないため、双方向 UDP の初回 CONNECTED に必要な PING 送信も始まりません。
+`potr_health_thread.c` の `health_thread_func()` が非 TCP 用の共有 health スレッドとして動作します。片方向 type 1-6 は open 直後の即時 PING を行わず、最初の PING も `health_interval` 経過後に送信します。有効 DATA がその前に送信された場合は、次回期限を「最後の DATA 送信時刻 + health_interval」へ後ろ倒しします。双方向 UDP (`UNICAST_BIDIR`, `UNICAST_BIDIR_N1`) では従来どおり `health_interval` 周期で送信し、`path_ping_state[]` が変化した場合にも条件変数 wakeup により即時送出されます。ここで `health_interval = 0` になると health スレッド自体が起動しないため、双方向 UDP の初回 CONNECTED に必要な PING 送信も始まりません。
 
 非 N:1 モード (UNICAST_RAW / MULTICAST_RAW / BROADCAST_RAW / UNICAST / MULTICAST / BROADCAST / UNICAST_BIDIR) の処理は次のとおりです。
 
-1. 片方向 type 1-6 は経路ごとに `max(last_ping_send_ms[path], last_valid_data_send_ms[path]) + health_interval_ms`、双方向 type 7 は定周期 `health_interval_ms` を送信期限として評価します。
+1. 片方向 type 1-6 は経路ごとに `max(last_ping_send_ms[path], last_valid_data_send_ms[path]) + health_interval`、双方向 type 7 は定周期 `health_interval` を送信期限として評価します。
 2. 送信ウィンドウから `next_seq` を取得します。
 3. `potr_internal_packet_build_ping()` で PING パケットを構築します。
 4. 送出対象の経路それぞれで UDP 共通送信ヘルパー (`potr_internal_udp_sendto()` / `cplat_socket_watch_sendto()`) を実行します (片方向では期限を迎えた経路、双方向では全経路)。
 5. 暗号化有効時は `POTR_FLAG_ENCRYPTED` を付与して GCM 認証タグを追加します。
 
-片方向 type 1-6 では、送信スレッドが各経路へ外側 DATA パケットを実送出した時点でその経路の最終 DATA 送信時刻を更新します (`potr_service_send()` の API 成功時ではありません)。待機グループの経路には DATA が流れないため、経路ごとに最終送信時刻を判定することで、待機グループの経路にも `health_interval_ms` ごとに PING が送出されます。
+片方向 type 1-6 では、送信スレッドが各経路へ外側 DATA パケットを実送出した時点でその経路の最終 DATA 送信時刻を更新します (`potr_service_send()` の API 成功時ではありません)。待機グループの経路には DATA が流れないため、経路ごとに最終送信時刻を判定することで、待機グループの経路にも `health_interval` ごとに PING が送出されます。
 
 N:1 モード (UNICAST_BIDIR_N1 のサーバー側) の処理は次のとおりです。
 
@@ -196,7 +196,7 @@ UNICAST_BIDIR_N1 (type 8) は `thread_recv_sync_path_state()` (`thread/thread_re
 
 片方向 UDP (type 1-6) は有効な `PING` または `DATA` を受信すると最終受信時刻を更新し、タイムアウト計測をリセットします。双方向 UDP (type 7, 8) は従来どおり PING 受信時のみ更新します。
 
-RAW 系 (type 1, 2, 3) のギャップ検出時は NACK を送信せず `POTR_EVENT_DISCONNECTED` を発火してセッションをリセットします。UNICAST / MULTICAST / BROADCAST (type 4, 5, 6) のギャップ検出時は NACK を送出して再送を要求します。MULTICAST / BROADCAST では複数受信者の NACK が集中しないよう、送出タイミングに `reorder_timeout_ms` の 100〜200% のジッタを付加します。
+RAW 系 (type 1, 2, 3) のギャップ検出時は NACK を送信せず `POTR_EVENT_DISCONNECTED` を発火してセッションをリセットします。UNICAST / MULTICAST / BROADCAST (type 4, 5, 6) のギャップ検出時は NACK を送出して再送を要求します。MULTICAST / BROADCAST では複数受信者の NACK が集中しないよう、送出タイミングに `reorder_timeout` の 100〜200% のジッタを付加します。
 
 ### タイムアウト検出 (受信スレッド)
 
@@ -208,19 +208,19 @@ Table: 受信スレッド (`recv_thread_func()`) の待機の上限を決める�
 
 | 条件 (`recv_thread_func()` 内の適用順) | 対象となる構成 | 待機の上限 [ms] |
 | --- | --- | --- |
-| 受信期限の監視 | 受信者、または `unicast_bidir` で `health_timeout_ms > 0` の場合 | `max(health_timeout_ms / 3, 100)` (`health_timeout_ms < 300` のときは `100` が下限) |
-| (受信期限を監視しない場合) | `health_timeout_ms == 0`、または `unicast_bidir` 以外の送信者 | `500` |
-| 順序の入れ替えの待ち時間 | 受信者、または `unicast_bidir` で `reorder_timeout_ms > 0` の場合 | 上の値と `reorder_timeout_ms` の小さいほう |
+| 受信期限の監視 | 受信者、または `unicast_bidir` で `health_timeout > 0` の場合 | `max(health_timeout / 3, 100)` (`health_timeout < 300` のときは `100` が下限) |
+| (受信期限を監視しない場合) | `health_timeout == 0`、または `unicast_bidir` 以外の送信者 | `500` |
+| 順序の入れ替えの待ち時間 | 受信者、または `unicast_bidir` で `reorder_timeout > 0` の場合 | 上の値と `reorder_timeout` の小さいほう |
 | 遅いピアの猶予時間の判定 | `unicast_bidir_n1` のサーバーで、ほかのピアへの送信を妨げている遅いピアが残っている場合 (`thread_recv_health_check_slow_peers()` が返す次の判定予定時刻が現在時刻より後の場合) | 上の値と「次の判定予定時刻 − 現在時刻」の小さいほう (判定間隔の上限は `POTR_INTERNAL_FLOW_RECHECK_MS` = 50) |
 | 証明書の認証 | 証明書方式 (`POTR_AUTH_CERT`) で認証する場合 | 上の値と `100` の小さいほう |
-| 受信報告の送信の時刻 | 片方向通常モードの受信者で、受信報告を送る構成 (実効の `health_interval_ms` が 0 でない) であり、次の受信報告の予定時刻 (`next_report_ms`) が現在時刻より後の場合 | 上の値と「次の報告予定時刻 − 現在時刻」の小さいほう |
+| 受信報告の送信の時刻 | 片方向通常モードの受信者で、受信報告を送る構成 (実効の `health_interval` が 0 でない) であり、次の受信報告の予定時刻 (`next_report_ms`) が現在時刻より後の場合 | 上の値と「次の報告予定時刻 − 現在時刻」の小さいほう |
 | `multicast` と `broadcast` の送信側の監視の時刻 | `multicast` または `broadcast` の送信者で、次の監視対象一覧の送出予定時刻 (`flow_monitor_next_ms`) が現在時刻より後の場合 (詳細は [設定仕様](config.md#multicast-と-broadcast-の監視対象) および [プロトコル仕様](protocol.md#監視対象の一覧のパケット) を参照) | 上の値と「次の送出予定時刻 − 現在時刻」の小さいほう |
-| フロー制御パケットを送出する受信側の要求の間隔 | フロー制御パケットを送出する受信側 (`flow_control != NULL`。容量が 0 でない、または OS の受信バッファーに基づく送出上限を使う受信側) の場合 (詳細は [設定仕様](config.md#再送周期と有効期限) および [設定仕様](config.md#os-の受信バッファーに基づく送出上限) を参照) | 上の値と `flow_control_request_interval_ms` の小さいほう |
+| フロー制御パケットを送出する受信側の要求の間隔 | フロー制御パケットを送出する受信側 (`flow_control != NULL`。容量が 0 でない、または OS の受信バッファーに基づく送出上限を使う受信側) の場合 (詳細は [設定仕様](config.md#再送周期と有効期限) および [設定仕様](config.md#os-の受信バッファーに基づく送出上限) を参照) | 上の値と `flow_control_request_interval` の小さいほう |
 
-`health_timeout_ms` が 300 [ms] 未満の場合は、待機の上限の下限 (100 [ms]) が適用され、待機の上限が `health_timeout_ms` の 3 分の 1 より長くなります。  
+`health_timeout` が 300 [ms] 未満の場合は、待機の上限の下限 (100 [ms]) が適用され、待機の上限が `health_timeout` の 3 分の 1 より長くなります。  
 N:1 モードでほかのピアへの送信を妨げている遅いピアが記録されている間は、`thread_recv_health_check_slow_peers()` が次の判定予定時刻 (判定間隔の上限 `POTR_INTERNAL_FLOW_RECHECK_MS` = 50 [ms]) を返すため、待機の上限が短縮されます。妨げが記録されているピアがない間は 0 を返し、待機の上限には影響しません。  
 `ctx->flow_control` は、容量 (`flow_control_capacity`) が 0 でも、OS の受信バッファーに基づく送出上限を使う受信側では確保されます。  
-この送出上限は既定で有効のため、既定の構成の UDP の受信側 (RAW を除く) は、フロー制御を設定していなくても、待機の上限が `flow_control_request_interval_ms` (既定 200 [ms]) になります。
+この送出上限は既定で有効のため、既定の構成の UDP の受信側 (RAW を除く) は、フロー制御を設定していなくても、待機の上限が `flow_control_request_interval` (既定 200 [ms]) になります。
 
 タイムアウト判定は CLOCK_MONOTONIC を使用します。
 
@@ -229,8 +229,8 @@ N:1 モードでほかのピアへの送信を妨げている遅いピアが記�
 1:1 モードの判定は次のとおりです。
 
 1. パスごとに `path_last_recv_ts[i]` から経過時間を算出します。
-2. `health_timeout_ms` 超過でそのパスの `peer_port[i]` をクリアします。
-3. 全体 (`last_recv_ts`) が `health_timeout_ms` を超過すると `health_alive = 0` にして `POTR_EVENT_DISCONNECTED` を発火し、受信ウィンドウをリセットします。
+2. `health_timeout` 超過でそのパスの `peer_port[i]` をクリアします。
+3. 全体 (`last_recv_ts`) が `health_timeout` を超過すると `health_alive = 0` にして `POTR_EVENT_DISCONNECTED` を発火し、受信ウィンドウをリセットします。
 
 N:1 モードの判定は次のとおりです。
 
@@ -241,22 +241,22 @@ N:1 モードの判定は次のとおりです。
 
 ### PING 送出 (tcp_health スレッド)
 
-`potr_health_thread.c` の `tcp_health_thread_func()` がパスごと (`path_idx`) に独立して起動します。TCP では SENDER / RECEIVER を問わず全ロールで、`health_interval_ms > 0` の場合のみ起動します。接続直後の初回 PING は connect/accept 側が bootstrap PING として即座に送出し、`path_ping_state[]` が変化した場合は `health_interval_ms > 0` のとき全 tcp_health スレッドを即時起床させます。`health_interval_ms = 0` のときは recv 側が状態変化を検知した path から直接 PING を返信し、bootstrap ハンドシェイクを完了させます。
+`potr_health_thread.c` の `tcp_health_thread_func()` がパスごと (`path_idx`) に独立して起動します。TCP では SENDER / RECEIVER を問わず全ロールで、`health_interval > 0` の場合のみ起動します。接続直後の初回 PING は connect/accept 側が bootstrap PING として即座に送出し、`path_ping_state[]` が変化した場合は `health_interval > 0` のとき全 tcp_health スレッドを即時起床させます。`health_interval = 0` のときは recv 側が状態変化を検知した path から直接 PING を返信し、bootstrap ハンドシェイクを完了させます。
 
 1. 接続直後に bootstrap PING を 1 回送信します。
-2. `health_interval_ms > 0` の場合のみ、`tcp_conn_fd[path_idx]` を確認してから `ctx->health_interval_ms` 周期で送信します。
+2. `health_interval > 0` の場合のみ、`tcp_conn_fd[path_idx]` を確認してから `ctx->health_interval` 周期で送信します。
 
 ### タイムアウト検出 (recv スレッド)
 
 UDP 系と同様に受信スレッドが判定します。TCP の両端がそれぞれ独立してタイムアウトを検出します。
 
-1. 受信ループは、`cplat_socket_watch_wait_readable_multi()` と接続世代ごとの解除オブジェクト (`tcp_conn_cancel[path_idx]`) で非ブロッキング待機し、フレームの途中であっても待機上限ごとに監視処理と解除確認を行います。`health_interval_ms > 0 && health_timeout_ms > 0` の場合は最大 `min(health_timeout_ms, 1000)` [ms]、`flow_control != NULL` の場合は `flow_control_request_interval_ms` との小さいほうを待機上限とし、どちらも無効な場合は無期限 (`CPLAT_WAIT_FOREVER`) で待機します。TCP の通信種別は OS の受信バッファーに基づく送出上限の対象外 (`resolve_receive_buffer_percent()` が割合を 0 にする) のため、TCP の受信側で `flow_control` が確保されるのは、容量 (`flow_control_capacity`) が 0 でない場合だけです。
+1. 受信ループは、`cplat_socket_watch_wait_readable_multi()` と接続世代ごとの解除オブジェクト (`tcp_conn_cancel[path_idx]`) で非ブロッキング待機し、フレームの途中であっても待機上限ごとに監視処理と解除確認を行います。`health_interval > 0 && health_timeout > 0` の場合は最大 `min(health_timeout, 1000)` [ms]、`flow_control != NULL` の場合は `flow_control_request_interval` との小さいほうを待機上限とし、どちらも無効な場合は無期限 (`cplat_timespan_infinity()`) で待機します。TCP の通信種別は OS の受信バッファーに基づく送出上限の対象外 (`resolve_receive_buffer_percent()` が割合を 0 にする) のため、TCP の受信側で `flow_control` が確保されるのは、容量 (`flow_control_capacity`) が 0 でない場合だけです。
 2. PING を受信するたびに `tcp_last_ping_recv_ms[path_idx]` を現在時刻で更新します。
-3. `cplat_clock_get_monotonic_ms()` で得た現在時刻 `- tcp_last_ping_recv_ms[path_idx] > ctx->health_timeout_ms` を超過するとタイムアウトと判定します。
+3. `cplat_monotonic_time_now()` で得た現在時刻 `- tcp_last_ping_recv_ms[path_idx] > ctx->health_timeout` を超過するとタイムアウトと判定します。
 4. タイムアウト時は対象世代へ閉じる要求 (`potr_internal_tcp_conn_request_close()`) を発行して受信ループを終了します。受信スレッドが直接ソケットを閉じず、所有者である接続管理スレッドが受信・ヘルス チェックの終了待ちと送信完了の確定後に detach と close を行います。
 5. connect スレッド (`potr_connect_thread.c`) が世代を解放し、`tcp_active_paths` をデクリメントして再接続ループへ遷移します。
 
-DATA パケットの受信は `tcp_last_ping_recv_ms` をリセットしません。`health_interval_ms > 0` の場合は PING は DATA 送信とは独立して定周期送出されるため、PING の到達有無のみで接続状態を判定できます。`health_interval_ms = 0` の場合は bootstrap PING のみで CONNECTED を確立し、その後の timeout 監視は行いません。
+DATA パケットの受信は `tcp_last_ping_recv_ms` をリセットしません。`health_interval > 0` の場合は PING は DATA 送信とは独立して定周期送出されるため、PING の到達有無のみで接続状態を判定できます。`health_interval = 0` の場合は bootstrap PING のみで CONNECTED を確立し、その後の timeout 監視は行いません。
 
 ## 受信報告による片方向の経路状態の把握
 
@@ -264,15 +264,15 @@ DATA パケットの受信は `tcp_last_ping_recv_ms` をリセットしませ�
 
 ### 受信報告の送出 (受信者側)
 
-- 受信者は実効 `health_interval_ms` ごとに、受信者が保持する全経路から送信者のアドレスとポートへ `POTR_FLAG_REPORT` を送出します。
-- `multicast` と `broadcast` では、複数の受信者からの報告が送信者へ同時に集中しないよう、各回の送出間隔を `health_interval_ms` の 100%〜150% の範囲でばらつかせます (乱数生成には cplat の乱数 API を使用します)。
+- 受信者は実効 `health_interval` ごとに、受信者が保持する全経路から送信者のアドレスとポートへ `POTR_FLAG_REPORT` を送出します。
+- `multicast` と `broadcast` では、複数の受信者からの報告が送信者へ同時に集中しないよう、各回の送出間隔を `health_interval` の 100%〜150% の範囲でばらつかせます (乱数生成には cplat の乱数 API を使用します)。
 - ペイロードには `POTR_MAX_PATH` バイト (8 バイト) の自端の経路受信状態 (`POTR_PING_STATE_*`) を格納します。暗号化有効時は PING と同じくペイロードを暗号化し、ヘッダー全体を AAD として保護します。
 
 ### 受信者の管理と到達判定 (送信者側)
 
 - 送信者は、受信報告のヘッダーに含まれるセッション識別子 (`session_id`、`session_tv_sec`、`session_tv_nsec` の組) で受信者を識別し、受信者ごとの経路状態を保持します。
 - 保持できる受信者数の上限は既存の `max_peers` (既定値 1,024) であり、上限を超えた受信者の報告はログに記録して破棄します。
-- 全経路から受信報告が実効 `health_timeout_ms` の間届かない受信者は、離脱したものとして管理から外し、到達判定から除きます。
+- 全経路から受信報告が実効 `health_timeout` の間届かない受信者は、離脱したものとして管理から外し、到達判定から除きます。
 - 受信者の経路状態は、報告の到着時刻とペイロード内容から PING と同じ規則 (`POTR_PING_STATE_NORMAL`、`POTR_PING_STATE_ABNORMAL`、`POTR_PING_STATE_UNDEFINED`) で更新します。
 - 一対多 (`multicast`、`broadcast`) では、報告中の全受信者について、そのグループに届く経路が 1 つ以上あるときにグループを到達可能と判定します。
 - 片方向の送信者は、受信報告から得た経路状態を優先グループの選択にのみ使用し、`POTR_EVENT_PATH_*` イベントでは通知しません。

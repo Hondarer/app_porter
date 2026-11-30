@@ -9,6 +9,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <cplat/clock/timespan.h>
 #include <porter/porter_const.h>
 #include <porter/porter_result.h>
 
@@ -123,11 +124,11 @@ int potr_internal_auth_session_take_output(potr_internal_auth_session *session, 
  *  @brief          DTLS の実時間による次の再送期限を取得します。
  *  @param[in]      session 操作する session。NULL は不可です。同時操作は不可です。
  *  @param[out]     has_timeout_out 期限があれば 1、なければ 0。ストリームでは常に 0 です。NULL は不可です。
- *  @param[out]     timeout_ms_out 期限までの時間 [ms]。端数は切り上げ、UINT32_MAX で飽和します。NULL は不可です。
+ *  @param[out]     timeout_out 期限までの時間幅です。期限がなければゼロです。NULL は不可です。
  *  @return         POTR_OK、POTR_ERR_INVALID_ARGUMENT、POTR_ERR_UNKNOWN です。
  */
-int potr_internal_auth_session_get_timeout_ms(potr_internal_auth_session *session,
-    int *has_timeout_out, uint32_t *timeout_ms_out);
+int potr_internal_auth_session_get_timeout(potr_internal_auth_session *session,
+    int *has_timeout_out, cplat_timespan *timeout_out);
 
 /**
  *  @brief          DTLS の期限到来時の再送を処理します。
@@ -141,9 +142,9 @@ int potr_internal_auth_session_handle_timeout(potr_internal_auth_session *sessio
  *  @brief          相互認証の完了後に EXPORTER-porter-v2 で方向別の鍵を導出します。
  *  @param[in]      session 操作する session。NULL は不可です。同時操作は不可です。
  *  @param[in]      context 導出文脈。context_len が 0 の場合は NULL を許可します。
- *                  porter ではクライアントの 16 バイトのセッション識別子の後に、サーバーの
- *                  16 バイトを連結します。各識別子は session_tv_sec (8 バイト)、session_id
- *                  (4 バイト)、session_tv_nsec (4 バイト) の順の NBO 表現で、合計 32 バイトです。
+ *                  porter ではクライアントの 20 バイトのセッション識別子の後に、サーバーの
+ *                  20 バイトを連結します。各識別子は UTC 秒 (8 バイト)、session_id (4 バイト)、
+ *                  UTC ナノ秒 (8 バイト) の順の NBO 表現で、合計 40 バイトです。
  *  @param[in]      context_len 文脈長 [byte]。両端で同じ値を渡します。
  *  @param[out]     client_to_server_key クライアントからサーバー方向の鍵。NULL は不可です。
  *  @param[out]     server_to_client_key サーバーからクライアント方向の鍵。NULL は不可です。出力先は重ねません。

@@ -25,7 +25,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include <cplat/clock/timespec.h>
+#include <cplat/clock/utc_time.h>
 #include <porter/porter_const.h>
 #include <porter/porter_result.h>
 #include <porter/porter_type.h>
@@ -34,10 +34,13 @@
 #define POTR_PACKET_HEADER_SIZE ((size_t)offsetof(potr_packet, payload))
 
 /** potr_packet のワイヤー フォーマットで payload_len が始まる位置 [byte]。 */
-#define POTR_PACKET_PAYLOAD_LEN_OFFSET 34U
+#define POTR_PACKET_PAYLOAD_LEN_OFFSET 30U
+
+/** 版 5 を確定するために先行して読むヘッダー長 [byte]。protocol_version の末尾までです。 */
+#define POTR_PACKET_VERSION_PREFIX_SIZE 40U
 
 /** potr_packet のワイヤー フォーマットで flags が始まる位置 [byte]。 */
-#define POTR_PACKET_FLAGS_OFFSET 32U
+#define POTR_PACKET_FLAGS_OFFSET 28U
 
 /*
  * 外側パケットのワイヤー ヘッダーの各項目の位置 (POTR_PKT_OFF_*) と幅 (POTR_PKT_SIZE_*) [byte]。
@@ -45,32 +48,34 @@
  */
 #define POTR_PKT_OFF_SERVICE_ID        0U
 #define POTR_PKT_SIZE_SERVICE_ID       8U
-#define POTR_PKT_OFF_SESSION_TV_SEC    8U
-#define POTR_PKT_SIZE_SESSION_TV_SEC   8U
+#define POTR_PKT_OFF_SESSION_UTC_SEC   8U
+#define POTR_PKT_SIZE_SESSION_UTC_SEC  8U
 #define POTR_PKT_OFF_SESSION_ID        16U
 #define POTR_PKT_SIZE_SESSION_ID       4U
-#define POTR_PKT_OFF_SESSION_TV_NSEC   20U
-#define POTR_PKT_SIZE_SESSION_TV_NSEC  4U
-#define POTR_PKT_OFF_SEQ_NUM           24U
+#define POTR_PKT_OFF_SEQ_NUM           20U
 #define POTR_PKT_SIZE_SEQ_NUM          4U
-#define POTR_PKT_OFF_ACK_NUM           28U
+#define POTR_PKT_OFF_ACK_NUM           24U
 #define POTR_PKT_SIZE_ACK_NUM          4U
 #define POTR_PKT_OFF_FLAGS             POTR_PACKET_FLAGS_OFFSET
 #define POTR_PKT_SIZE_FLAGS            2U
 #define POTR_PKT_OFF_PAYLOAD_LEN       POTR_PACKET_PAYLOAD_LEN_OFFSET
 #define POTR_PKT_SIZE_PAYLOAD_LEN      2U
+#define POTR_PKT_OFF_TIME_STATE        32U
+#define POTR_PKT_SIZE_TIME_STATE       4U
 #define POTR_PKT_OFF_PROTOCOL_VERSION  36U
 #define POTR_PKT_SIZE_PROTOCOL_VERSION 4U
-#define POTR_PKT_OFF_TX_COUNTER        40U
+#define POTR_PKT_OFF_SESSION_UTC_NSEC  40U
+#define POTR_PKT_SIZE_SESSION_UTC_NSEC 8U
+#define POTR_PKT_OFF_TX_COUNTER        48U
 #define POTR_PKT_SIZE_TX_COUNTER       8U
-#define POTR_PKT_OFF_TX_TV_SEC         48U
-#define POTR_PKT_SIZE_TX_TV_SEC        8U
-#define POTR_PKT_OFF_TX_TV_NSEC        56U
-#define POTR_PKT_SIZE_TX_TV_NSEC       4U
-#define POTR_PKT_OFF_RESERVED          60U
-#define POTR_PKT_SIZE_RESERVED         4U
-#define POTR_PKT_OFF_TX_MONO_NS        64U
-#define POTR_PKT_SIZE_TX_MONO_NS       8U
+#define POTR_PKT_OFF_TX_UTC_SEC        56U
+#define POTR_PKT_SIZE_TX_UTC_SEC       8U
+#define POTR_PKT_OFF_TX_UTC_NSEC       64U
+#define POTR_PKT_SIZE_TX_UTC_NSEC      8U
+#define POTR_PKT_OFF_ELAPSED_SEC       72U
+#define POTR_PKT_SIZE_ELAPSED_SEC      8U
+#define POTR_PKT_OFF_ELAPSED_NSEC      80U
+#define POTR_PKT_SIZE_ELAPSED_NSEC     8U
 
 /*
  * パック コンテナー内のペイロード エレメントのヘッダーの各項目の幅と位置 [byte]。
@@ -84,18 +89,18 @@ static_assert(POTR_ELEM_HDR_PLEN_OFF + POTR_ELEM_HDR_PLEN_SIZE == POTR_PAYLOAD_E
               "porter: payload element header layout mismatch");
 
 /*
- * セッション識別子 (session_tv_sec、session_id、session_tv_nsec) を並べたワイヤー表現の、
+ * セッション識別子 (UTC 秒、session_id、UTC ナノ秒) を並べたワイヤー表現の、
  * 各項目の位置と幅、および全体の長さ [byte]。ヘッダーと同じ並びのネットワーク バイト オーダーとする。
  */
-#define POTR_IDENTITY_TV_SEC_OFF   0U
-#define POTR_IDENTITY_TV_SEC_SIZE  8U
-#define POTR_IDENTITY_ID_OFF       (POTR_IDENTITY_TV_SEC_OFF + POTR_IDENTITY_TV_SEC_SIZE)
+#define POTR_IDENTITY_UTC_SEC_OFF  0U
+#define POTR_IDENTITY_UTC_SEC_SIZE 8U
+#define POTR_IDENTITY_ID_OFF       (POTR_IDENTITY_UTC_SEC_OFF + POTR_IDENTITY_UTC_SEC_SIZE)
 #define POTR_IDENTITY_ID_SIZE      4U
-#define POTR_IDENTITY_TV_NSEC_OFF  (POTR_IDENTITY_ID_OFF + POTR_IDENTITY_ID_SIZE)
-#define POTR_IDENTITY_TV_NSEC_SIZE 4U
-#define POTR_IDENTITY_SIZE         (POTR_IDENTITY_TV_NSEC_OFF + POTR_IDENTITY_TV_NSEC_SIZE)
+#define POTR_IDENTITY_UTC_NSEC_OFF  (POTR_IDENTITY_ID_OFF + POTR_IDENTITY_ID_SIZE)
+#define POTR_IDENTITY_UTC_NSEC_SIZE 8U
+#define POTR_IDENTITY_SIZE          (POTR_IDENTITY_UTC_NSEC_OFF + POTR_IDENTITY_UTC_NSEC_SIZE)
 
-static_assert(POTR_IDENTITY_ID_OFF == 8U && POTR_IDENTITY_TV_NSEC_OFF == 12U && POTR_IDENTITY_SIZE == 16U,
+static_assert(POTR_IDENTITY_ID_OFF == 8U && POTR_IDENTITY_UTC_NSEC_OFF == 12U && POTR_IDENTITY_SIZE == 20U,
               "porter: session identity layout mismatch");
 
 /**
@@ -126,9 +131,9 @@ static_assert(POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE == POTR_FLOW_CTRL_OFF_STATE +
 
 /**
  * 監視対象の一覧のペイロードで、受信者 1 台分のセッション識別子の長さ [byte]。
- * ヘッダーと同じ並び (session_tv_sec 8 [byte]、session_id 4 [byte]、session_tv_nsec 4 [byte]、ネットワーク バイト オーダー)。
+ * セッション識別子の並び (UTC 秒 8 [byte]、session_id 4 [byte]、UTC ナノ秒 8 [byte]、ネットワーク バイト オーダー)。
  */
-#define POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE 16U
+#define POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE 20U
 
 /** 監視対象の一覧のペイロード長の上限 [byte]。 */
 #define POTR_FLOW_CONTROL_MONITOR_PAYLOAD_MAX \
@@ -140,18 +145,19 @@ static_assert(POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE == POTR_FLOW_CTRL_OFF_STATE +
  *  potr_service_open 時に決定し、全パケットのヘッダーに格納します。\n
  *  session_tv_sec / session_tv_nsec はワイヤ フォーマット (session header) の鏡像であり、
  *  幅が仕様で決まっているため固定幅型を維持します。\n
- *  cplat_timespec との変換には session_ts_to_hdr() / session_ts_from_hdr() を使用します。
+ *  cplat_utc_time との変換には session_ts_to_hdr() / session_ts_from_hdr() を使用します。
  */
 typedef struct potr_internal_packet_session_hdr
 {
     int64_t service_id;      /**< サービス識別子。 */
     int64_t session_tv_sec;  /**< セッション開始時刻 秒部。 */
     uint32_t session_id;     /**< セッション識別子 (乱数)。 */
-    int32_t session_tv_nsec; /**< セッション開始時刻 ナノ秒部。 */
+    uint32_t _pad;           /**< UTC ナノ秒を 8 バイト境界へ配置します。 */
+    int64_t session_tv_nsec; /**< セッション開始 UTC ナノ秒部。 */
 } potr_internal_packet_session_hdr;
 
 /**
- *  @brief          cplat_timespec をワイヤ用の固定幅セッション時刻フィールドへ変換します。
+ *  @brief          UTC 時刻をワイヤ用の固定幅セッション時刻フィールドへ変換します。
  *  @param[in]      ts       変換元のセッション開始時刻。
  *  @param[out]     tv_sec   ワイヤ フィールド (int64_t) の格納先。
  *  @param[out]     tv_nsec  ワイヤ フィールド (int32_t) の格納先。
@@ -159,22 +165,35 @@ typedef struct potr_internal_packet_session_hdr
  *  ワイヤ フィールドは幅が仕様で固定されているため、縮小変換を本関数に集約します。\n
  *  正規化済みの tv_nsec (0 以上 999,999,999 以下) は int32_t の表現範囲内に収まります。
  */
-static inline void session_ts_to_hdr(const cplat_timespec *ts, int64_t *tv_sec, int32_t *tv_nsec)
+static inline void session_ts_to_hdr(const cplat_utc_time *ts, int64_t *tv_sec, int64_t *tv_nsec)
 {
     *tv_sec = (int64_t)ts->tv_sec;
     *tv_nsec = (int32_t)ts->tv_nsec;
 }
 
 /**
- *  @brief          ワイヤ用の固定幅セッション時刻フィールドを cplat_timespec へ変換します。
+ *  @brief          ワイヤ用の固定幅セッション時刻フィールドを UTC 時刻へ変換します。
  *  @param[in]      tv_sec   ワイヤ フィールド (int64_t) の値。
  *  @param[in]      tv_nsec  ワイヤ フィールド (int32_t) の値。
  *  @param[out]     ts       変換結果の格納先。
  */
-static inline void session_ts_from_hdr(int64_t tv_sec, int32_t tv_nsec, cplat_timespec *ts)
+static inline void session_ts_from_hdr(int64_t tv_sec, int64_t tv_nsec, cplat_utc_time *ts)
 {
-    ts->tv_sec = (time_t)tv_sec;
+    ts->tv_sec = tv_sec;
     ts->tv_nsec = (int64_t)tv_nsec;
+}
+
+/**
+ *  @brief          正規形セッション時刻を順序比較します。
+ *  @param[in]      left  左側のセッション時刻。
+ *  @param[in]      right 右側のセッション時刻。
+ *  @return         left が前なら負、等しければ 0、後なら正です。
+ */
+static inline int session_ts_compare(const cplat_utc_time *left, const cplat_utc_time *right)
+{
+    int order = 0;
+    (void)cplat_utc_time_compare(left, right, &order);
+    return order;
 }
 
 /**
@@ -277,11 +296,11 @@ static inline void flow_control_monitor_entry(const potr_packet *packet, size_t 
     const uint8_t *entry =
         packet->payload + POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE + POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE * index;
     uint64_t tv_sec = 0U;
-    uint32_t tv_nsec = 0U;
+    uint64_t tv_nsec = 0U;
     uint32_t session_id = 0U;
     size_t i;
 
-    for (i = POTR_IDENTITY_TV_SEC_OFF; i < POTR_IDENTITY_TV_SEC_OFF + POTR_IDENTITY_TV_SEC_SIZE; i++)
+    for (i = POTR_IDENTITY_UTC_SEC_OFF; i < POTR_IDENTITY_UTC_SEC_OFF + POTR_IDENTITY_UTC_SEC_SIZE; i++)
     {
         tv_sec = (tv_sec << 8) | (uint64_t)entry[i];
     }
@@ -291,14 +310,15 @@ static inline void flow_control_monitor_entry(const potr_packet *packet, size_t 
         session_id = (session_id << 8) | (uint32_t)entry[i];
     }
 
-    for (i = POTR_IDENTITY_TV_NSEC_OFF; i < POTR_IDENTITY_TV_NSEC_OFF + POTR_IDENTITY_TV_NSEC_SIZE; i++)
+    for (i = POTR_IDENTITY_UTC_NSEC_OFF;
+         i < POTR_IDENTITY_UTC_NSEC_OFF + POTR_IDENTITY_UTC_NSEC_SIZE; i++)
     {
-        tv_nsec = (tv_nsec << 8) | (uint32_t)entry[i];
+        tv_nsec = (tv_nsec << 8) | (uint64_t)entry[i];
     }
 
     session->session_tv_sec = (int64_t)tv_sec;
     session->session_id = session_id;
-    session->session_tv_nsec = (int32_t)tv_nsec;
+    session->session_tv_nsec = (int64_t)tv_nsec;
 }
 
 #ifdef __cplusplus

@@ -3,3 +3,4 @@
 /config_document.c
 /config_report.c
 /config_schema.c
+/config_time.c

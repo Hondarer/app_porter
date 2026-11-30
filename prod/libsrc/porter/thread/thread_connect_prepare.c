@@ -34,7 +34,9 @@
 #include <porter/thread/potr_recv_thread.h>
 #include <porter/thread/potr_send_thread.h>
 #include <porter/thread/potr_health_thread.h>
-#include <cplat/clock/clock.h>
+#include <cplat/clock/monotonic_time.h>
+#include <cplat/clock/timespan.h>
+#include <cplat/clock/utc_time.h>
 #include <cplat/net/byteorder.h>
 #include <cplat/net/endpoint.h>
 #include <cplat/net/socket.h>
@@ -45,11 +47,11 @@
 /* Doxygen コメントは、ヘッダーに記載 */
 int thread_connect_read_first_packet(const cplat_socket fd, cplat_socket_watch *watch,
                                      cplat_socket_wait_cancel *cancel, uint8_t *buf, const size_t max_buf,
-                                     size_t *len_out, const int timeout_ms)
+                                     size_t *len_out, const cplat_timespan timeout)
 {
     potr_internal_tcp_frame_reader reader;
-    uint64_t deadline_ms = 0U;
-    int has_deadline = 0;
+    cplat_monotonic_time deadline = {0, 0};
+    int has_deadline = !cplat_timespan_is_infinity(timeout);
 
     if (fd == CPLAT_INVALID_SOCKET || watch == NULL || buf == NULL || len_out == NULL ||
         max_buf < POTR_PACKET_HEADER_SIZE)
@@ -57,27 +59,21 @@ int thread_connect_read_first_packet(const cplat_socket fd, cplat_socket_watch *
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
-    if (timeout_ms != CPLAT_WAIT_FOREVER)
+    if (has_deadline)
     {
-        uint64_t now_ms;
-
-        if (timeout_ms < 0)
-        {
-            return POTR_ERR_INVALID_ARGUMENT;
-        }
-        if (cplat_clock_get_monotonic_ms(&now_ms) != CPLAT_OK)
+        cplat_monotonic_time now;
+        if (cplat_monotonic_time_now(&now) != CPLAT_OK ||
+            cplat_monotonic_time_add_timespan(&now, &timeout, &deadline) != CPLAT_OK)
         {
             return POTR_ERR_IO;
         }
-        deadline_ms = now_ms + (uint64_t)timeout_ms;
-        has_deadline = 1;
     }
 
     potr_internal_tcp_frame_reader_reset(&reader);
 
     for (;;)
     {
-        int wait_ms = CPLAT_WAIT_FOREVER;
+        cplat_timespan wait = cplat_timespan_infinity();
         unsigned char ready = 0U;
         cplat_error detail;
         int wait_result;
@@ -86,27 +82,31 @@ int thread_connect_read_first_packet(const cplat_socket fd, cplat_socket_watch *
 
         if (has_deadline)
         {
-            uint64_t now_ms;
-            uint64_t remaining;
+            cplat_monotonic_time now;
+            cplat_timespan remaining;
+            int order = 0;
 
-            if (cplat_clock_get_monotonic_ms(&now_ms) != CPLAT_OK)
+            if (cplat_monotonic_time_now(&now) != CPLAT_OK)
             {
                 return POTR_ERR_IO;
             }
-            if (now_ms >= deadline_ms)
+            if (cplat_monotonic_time_compare(&now, &deadline, &order) != CPLAT_OK)
+            {
+                return POTR_ERR_IO;
+            }
+            if (order >= 0)
             {
                 return POTR_ERR_TIMEOUT;
             }
-            remaining = deadline_ms - now_ms;
-            if (remaining > (uint64_t)POTR_WAIT_MS_MAX)
+            if (cplat_monotonic_time_difference(&deadline, &now, &remaining) != CPLAT_OK)
             {
-                remaining = (uint64_t)POTR_WAIT_MS_MAX;
+                return POTR_ERR_IO;
             }
-            wait_ms = (int)remaining;
+            wait = remaining;
         }
 
         cplat_error_clear(&detail);
-        wait_result = cplat_socket_watch_wait_readable_multi(&watch, 1U, cancel, wait_ms, &ready, &detail);
+        wait_result = cplat_socket_watch_wait_readable_multi(&watch, 1U, cancel, wait, &ready, &detail);
         if (wait_result != CPLAT_OK)
         {
             return potr_internal_result_from_socket_result(wait_result, &detail);
@@ -130,8 +130,8 @@ int thread_connect_read_first_packet(const cplat_socket fd, cplat_socket_watch *
 /* Doxygen コメントは、ヘッダーに記載 */
 tcp_session_cmp thread_connect_session_compare(const potr_context *ctx, const potr_packet *pkt)
 {
-    cplat_timespec pkt_session_ts;
-    int ts_cmp;
+    cplat_utc_time pkt_session_ts;
+    int ts_cmp = 0;
 
     if (!ctx->tcp_accepted_session_known)
     {
@@ -139,7 +139,10 @@ tcp_session_cmp thread_connect_session_compare(const potr_context *ctx, const po
     }
 
     session_ts_from_hdr(pkt->session_tv_sec, pkt->session_tv_nsec, &pkt_session_ts);
-    ts_cmp = cplat_timespec_cmp(&pkt_session_ts, &ctx->tcp_accepted_session_ts);
+    if (cplat_utc_time_compare(&pkt_session_ts, &ctx->tcp_accepted_session_ts, &ts_cmp) != CPLAT_OK)
+    {
+        return TCP_SESSION_OLD;
+    }
 
     if (ts_cmp > 0)
     {
@@ -168,8 +171,7 @@ cplat_socket thread_connect_with_timeout(potr_context *ctx, const int path_idx, 
     cplat_socket sock;
     cplat_socket_watch *watch = NULL;
     cplat_ipv4_endpoint addr = {0};
-    uint32_t timeout_ms = ctx->service.connect_timeout_ms;
-    int connect_timeout_ms;
+    cplat_timespan connect_timeout = cplat_timespan_infinity();
     int connect_result;
     cplat_error detail;
 
@@ -257,17 +259,13 @@ cplat_socket thread_connect_with_timeout(potr_context *ctx, const int path_idx, 
     addr.address = ctx->dst_addr_resolved[path_idx];
     addr.port = cplat_hton16(ctx->service.dst_port);
 
-    if (timeout_ms == 0U)
+    if (ctx->service.connect_timeout.control == POTR_TIME_CONTROL_VALUE)
     {
-        connect_timeout_ms = CPLAT_WAIT_FOREVER;
-    }
-    else
-    {
-        connect_timeout_ms = (int)timeout_ms;
+        connect_timeout = ctx->service.connect_timeout.value;
     }
 
     cplat_error_clear(&detail);
-    connect_result = cplat_socket_watch_connect(watch, &addr, cancel, connect_timeout_ms, &detail);
+    connect_result = cplat_socket_watch_connect(watch, &addr, cancel, connect_timeout, &detail);
     if (connect_result != CPLAT_OK)
     {
         if (connect_result == CPLAT_ERR_TIMEOUT)

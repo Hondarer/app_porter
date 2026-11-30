@@ -16,8 +16,23 @@
 #include <porter/porter_const.h>
 #include <porter/potr_context.h>
 #include <porter/potr_flow_control.h>
+#include <climits>
 #include <cstring>
 using namespace testing;
+
+static void set_time_ms(potr_time_setting *setting, int64_t milliseconds,
+                        potr_time_control control = POTR_TIME_CONTROL_VALUE)
+{
+    setting->control = control;
+    setting->value.tv_sec = milliseconds / INT64_C(1000);
+    setting->value.tv_nsec = (milliseconds % INT64_C(1000)) * INT64_C(1000000);
+}
+
+static void expect_time_ms(cplat_timespan actual, int64_t milliseconds)
+{
+    EXPECT_EQ(milliseconds / INT64_C(1000), actual.tv_sec);
+    EXPECT_EQ((milliseconds % INT64_C(1000)) * INT64_C(1000000), actual.tv_nsec);
+}
 
 class potrFlowControlResolveTest : public Test
 {
@@ -37,37 +52,46 @@ class potrFlowControlResolveTest : public Test
         svc.type = POTR_TYPE_UNICAST;
         svc.service_id = 1;
         glb.max_message_size = 4096U; // [状態] - 余裕の検査に使う max_message_size を 4096 にする。
+        set_time_ms(&glb.flow_control_request_interval, POTR_DEFAULT_FLOW_CONTROL_REQUEST_INTERVAL_MS);
+        set_time_ms(&glb.flow_control_request_lifetime, POTR_DEFAULT_FLOW_CONTROL_REQUEST_LIFETIME_MS);
+        set_time_ms(&glb.flow_control_grace, POTR_DEFAULT_FLOW_CONTROL_GRACE_MS);
+        svc.flow_control_request_interval.control = POTR_TIME_CONTROL_INHERIT;
+        svc.flow_control_request_lifetime.control = POTR_TIME_CONTROL_INHERIT;
+        svc.flow_control_grace.control = POTR_TIME_CONTROL_INHERIT;
     }
     // [サブ手順終了]
 
-    int resolve(potr_role role = POTR_ROLE_SENDER, uint32_t health_interval_ms = 0U)
+    int resolve(potr_role role = POTR_ROLE_SENDER, uint32_t health_interval = 0U,
+                potr_time_control health_control = POTR_TIME_CONTROL_VALUE)
     {
-        return potr_internal_flow_control_resolve(&svc, &glb, role, health_interval_ms, &cfg);
+        potr_time_setting effective_health_interval{};
+        set_time_ms(&effective_health_interval, health_interval, health_control);
+        return potr_internal_flow_control_resolve(&svc, &glb, role, &effective_health_interval, &cfg);
     }
 };
 
-// サービスとグローバルがすべて 0 の場合に、既定値が実効値になることの確認
+// サービスの時間幅設定を継承し、ほかの値が未指定の場合に既定値が実効値になることの確認
 // [サブ手順参照 名前=potrFlowControlResolveTest.SetUp]
-TEST_F(potrFlowControlResolveTest, all_zero_uses_defaults)
+TEST_F(potrFlowControlResolveTest, unset_values_use_defaults)
 {
     // Arrange
     // Pre-Assert
     // Act
-    int actual_ret = resolve(); // [手順] - サービスとグローバルを 0 のままで resolve を呼び出す。
+    int actual_ret = resolve(); // [手順] - サービスで時間幅を継承し、ほかの値を未指定のまま resolve を呼び出す。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret);                                                    // [確認_正常系] - 戻り値が POTR_OK であること。
     EXPECT_EQ(0U, cfg.capacity);                                                       // [確認_正常系] - 容量が 0 であること。
     EXPECT_EQ((uint32_t)POTR_DEFAULT_FLOW_CONTROL_SUPPRESS_PERCENT, cfg.suppress_percent); // [確認_正常系] - 要求のしきい値が既定値であること。
     EXPECT_EQ((uint32_t)POTR_DEFAULT_FLOW_CONTROL_RESUME_PERCENT, cfg.resume_percent);     // [確認_正常系] - 解除のしきい値が既定値であること。
-    EXPECT_EQ((uint32_t)POTR_DEFAULT_FLOW_CONTROL_REQUEST_INTERVAL_MS, cfg.request_interval_ms); // [確認_正常系] - 再送周期が既定値であること。
-    EXPECT_EQ((uint32_t)POTR_DEFAULT_FLOW_CONTROL_REQUEST_LIFETIME_MS, cfg.request_lifetime_ms); // [確認_正常系] - 有効期限が既定値であること。
+    expect_time_ms(cfg.request_interval, POTR_DEFAULT_FLOW_CONTROL_REQUEST_INTERVAL_MS); // [確認_正常系] - 再送周期が既定値であること。
+    expect_time_ms(cfg.request_lifetime, POTR_DEFAULT_FLOW_CONTROL_REQUEST_LIFETIME_MS); // [確認_正常系] - 有効期限が既定値であること。
     EXPECT_EQ((uint32_t)POTR_DEFAULT_FLOW_CONTROL_EXCLUDED_RECEIVER_COUNT, cfg.excluded_receiver_count); // [確認_正常系] - 除外する台数の上限が既定値 (1) であること。
     EXPECT_EQ((uint32_t)POTR_DEFAULT_FLOW_CONTROL_EXCLUDED_RECEIVER_PERCENT, cfg.excluded_receiver_percent); // [確認_正常系] - 除外する割合の上限が既定値 (10) であること。
-    EXPECT_EQ((uint32_t)POTR_DEFAULT_FLOW_CONTROL_GRACE_MS, cfg.grace_ms);             // [確認_正常系] - 猶予時間が既定値 (200) であること。
+    expect_time_ms(cfg.grace, POTR_DEFAULT_FLOW_CONTROL_GRACE_MS);                  // [確認_正常系] - 猶予時間が既定値 (200) であること。
     EXPECT_EQ((uint32_t)POTR_DEFAULT_FLOW_CONTROL_FEEDBACK_PERCENT, cfg.feedback_percent); // [確認_正常系] - 予算が既定値 (5) であること。
 }
 
-// サービスが 0 の場合に、グローバルの 9 項目がそのまま実効値になることの確認
+// サービスの値が未指定の場合に、グローバルの 9 項目がそのまま実効値になることの確認
 // [サブ手順参照 名前=potrFlowControlResolveTest.SetUp]
 TEST_F(potrFlowControlResolveTest, global_values_used_when_service_is_zero)
 {
@@ -75,11 +99,11 @@ TEST_F(potrFlowControlResolveTest, global_values_used_when_service_is_zero)
     glb.flow_control_capacity = 70000U;
     glb.flow_control_suppress_percent = 90U;
     glb.flow_control_resume_percent = 50U;
-    glb.flow_control_request_interval_ms = 300U;
-    glb.flow_control_request_lifetime_ms = 2000U;
+    set_time_ms(&glb.flow_control_request_interval, 300U);
+    set_time_ms(&glb.flow_control_request_lifetime, 2000U);
     glb.flow_control_excluded_receiver_count = 3U;
     glb.flow_control_excluded_receiver_percent = 25U;
-    glb.flow_control_grace_ms = 500U;
+    set_time_ms(&glb.flow_control_grace, 500U);
     glb.flow_control_feedback_percent = 12U;
     // [状態] - グローバルへ 9 項目の値を設定する。サービスは 0 のままにする。
     // Pre-Assert
@@ -90,15 +114,15 @@ TEST_F(potrFlowControlResolveTest, global_values_used_when_service_is_zero)
     EXPECT_EQ(70000U, cfg.capacity);              // [確認_正常系] - 容量がグローバルの値であること。
     EXPECT_EQ(90U, cfg.suppress_percent);         // [確認_正常系] - 要求のしきい値がグローバルの値であること。
     EXPECT_EQ(50U, cfg.resume_percent);           // [確認_正常系] - 解除のしきい値がグローバルの値であること。
-    EXPECT_EQ(300U, cfg.request_interval_ms);     // [確認_正常系] - 再送周期がグローバルの値であること。
-    EXPECT_EQ(2000U, cfg.request_lifetime_ms);    // [確認_正常系] - 有効期限がグローバルの値であること。
+    expect_time_ms(cfg.request_interval, 300);   // [確認_正常系] - 再送周期がグローバルの値であること。
+    expect_time_ms(cfg.request_lifetime, 2000);  // [確認_正常系] - 有効期限がグローバルの値であること。
     EXPECT_EQ(3U, cfg.excluded_receiver_count);   // [確認_正常系] - 除外する台数の上限がグローバルの値であること。
     EXPECT_EQ(25U, cfg.excluded_receiver_percent); // [確認_正常系] - 除外する割合の上限がグローバルの値であること。
-    EXPECT_EQ(500U, cfg.grace_ms);                // [確認_正常系] - 猶予時間がグローバルの値であること。
+    expect_time_ms(cfg.grace, 500);             // [確認_正常系] - 猶予時間がグローバルの値であること。
     EXPECT_EQ(12U, cfg.feedback_percent);         // [確認_正常系] - 予算がグローバルの値であること。
 }
 
-// サービスに 0 以外の値がある場合に、サービスの値が優先されることの確認
+// サービスに明示した値がある場合に、サービスの値が優先されることの確認
 // [サブ手順参照 名前=potrFlowControlResolveTest.SetUp]
 TEST_F(potrFlowControlResolveTest, service_values_take_precedence)
 {
@@ -106,20 +130,20 @@ TEST_F(potrFlowControlResolveTest, service_values_take_precedence)
     glb.flow_control_capacity = 70000U;
     glb.flow_control_suppress_percent = 90U;
     glb.flow_control_resume_percent = 50U;
-    glb.flow_control_request_interval_ms = 300U;
-    glb.flow_control_request_lifetime_ms = 2000U;
+    set_time_ms(&glb.flow_control_request_interval, 300U);
+    set_time_ms(&glb.flow_control_request_lifetime, 2000U);
     glb.flow_control_excluded_receiver_count = 3U;
     glb.flow_control_excluded_receiver_percent = 25U;
-    glb.flow_control_grace_ms = 500U;
+    set_time_ms(&glb.flow_control_grace, 500U);
     glb.flow_control_feedback_percent = 12U;
     svc.flow_control_capacity = 100000U;
     svc.flow_control_suppress_percent = 95U;
     svc.flow_control_resume_percent = 40U;
-    svc.flow_control_request_interval_ms = 100U;
-    svc.flow_control_request_lifetime_ms = 500U;
+    set_time_ms(&svc.flow_control_request_interval, 100U);
+    set_time_ms(&svc.flow_control_request_lifetime, 500U);
     svc.flow_control_excluded_receiver_count = 4U;
     svc.flow_control_excluded_receiver_percent = 50U;
-    svc.flow_control_grace_ms = 350U;
+    set_time_ms(&svc.flow_control_grace, 350U);
     svc.flow_control_feedback_percent = 8U;
     // [状態] - グローバルとサービスへ、異なる 9 項目の値を設定する。
     // Pre-Assert
@@ -130,11 +154,11 @@ TEST_F(potrFlowControlResolveTest, service_values_take_precedence)
     EXPECT_EQ(100000U, cfg.capacity);             // [確認_正常系] - 容量がサービスの値であること。
     EXPECT_EQ(95U, cfg.suppress_percent);         // [確認_正常系] - 要求のしきい値がサービスの値であること。
     EXPECT_EQ(40U, cfg.resume_percent);           // [確認_正常系] - 解除のしきい値がサービスの値であること。
-    EXPECT_EQ(100U, cfg.request_interval_ms);     // [確認_正常系] - 再送周期がサービスの値であること。
-    EXPECT_EQ(500U, cfg.request_lifetime_ms);     // [確認_正常系] - 有効期限がサービスの値であること。
+    expect_time_ms(cfg.request_interval, 100);   // [確認_正常系] - 再送周期がサービスの値であること。
+    expect_time_ms(cfg.request_lifetime, 500);   // [確認_正常系] - 有効期限がサービスの値であること。
     EXPECT_EQ(4U, cfg.excluded_receiver_count);   // [確認_正常系] - 除外する台数の上限がサービスの値であること。
     EXPECT_EQ(50U, cfg.excluded_receiver_percent); // [確認_正常系] - 除外する割合の上限がサービスの値であること。
-    EXPECT_EQ(350U, cfg.grace_ms);                // [確認_正常系] - 猶予時間がサービスの値であること。
+    expect_time_ms(cfg.grace, 350);             // [確認_正常系] - 猶予時間がサービスの値であること。
     EXPECT_EQ(8U, cfg.feedback_percent);          // [確認_正常系] - 予算がサービスの値であること。
 }
 
@@ -160,28 +184,32 @@ TEST_F(potrFlowControlResolveTest, service_disabled_overrides_global_for_capacit
     EXPECT_EQ(0U, cfg.excluded_receiver_percent);  // [確認_正常系] - 除外する割合の上限が 0 (無効) であること。
 }
 
-// サービスのしきい値、再送周期、有効期限、猶予時間、予算が DISABLED の場合に、引数エラーになることの確認
+// サービスのしきい値、時間幅、予算が DISABLED の場合に、設定エラーになることの確認
 // [サブ手順参照 名前=potrFlowControlResolveTest.SetUp]
 TEST_F(potrFlowControlResolveTest, service_disabled_is_invalid_for_non_disableable_fields)
 {
     // Arrange
     uint32_t potr_service_def::*fields[] = {&potr_service_def::flow_control_suppress_percent,
                                             &potr_service_def::flow_control_resume_percent,
-                                            &potr_service_def::flow_control_request_interval_ms,
-                                            &potr_service_def::flow_control_request_lifetime_ms,
-                                            &potr_service_def::flow_control_grace_ms,
                                             &potr_service_def::flow_control_feedback_percent};
     int actual_rets[6] = {};
-    // [状態] - 要求のしきい値、解除のしきい値、再送周期、有効期限、猶予時間、予算の 6 項目を順に DISABLED にする (ループ 6 回)。
+    // [状態] - 数値 3 項目と時間幅 3 項目を DISABLED にする。
     // Pre-Assert
     // Act
-    for (size_t i = 0; i < 6; i++)
+    for (size_t i = 0; i < 3; i++)
     {
-        memset(&svc, 0, sizeof(svc));
-        svc.type = POTR_TYPE_UNICAST;
         svc.*(fields[i]) = POTR_FLOW_CONTROL_DISABLED;
         actual_rets[i] = resolve();
+        svc.*(fields[i]) = 0U;
     }
+    set_time_ms(&svc.flow_control_request_interval, 0, POTR_TIME_CONTROL_DISABLED);
+    actual_rets[3] = resolve();
+    svc.flow_control_request_interval.control = POTR_TIME_CONTROL_INHERIT;
+    set_time_ms(&svc.flow_control_request_lifetime, 0, POTR_TIME_CONTROL_DISABLED);
+    actual_rets[4] = resolve();
+    svc.flow_control_request_lifetime.control = POTR_TIME_CONTROL_INHERIT;
+    set_time_ms(&svc.flow_control_grace, 0, POTR_TIME_CONTROL_DISABLED);
+    actual_rets[5] = resolve();
     // [手順] - 項目ごとに DISABLED を設定して resolve を呼び出し、戻り値を記録する。
     // Assert
     for (size_t i = 0; i < 6; i++)
@@ -199,21 +227,25 @@ TEST_F(potrFlowControlResolveTest, global_disabled_is_invalid)
     uint32_t potr_global_config::*fields[] = {&potr_global_config::flow_control_capacity,
                                               &potr_global_config::flow_control_suppress_percent,
                                               &potr_global_config::flow_control_resume_percent,
-                                              &potr_global_config::flow_control_request_interval_ms,
-                                              &potr_global_config::flow_control_request_lifetime_ms,
-                                              &potr_global_config::flow_control_grace_ms,
                                               &potr_global_config::flow_control_feedback_percent};
     int actual_rets[7] = {};
-    // [状態] - グローバルの 7 項目を順に DISABLED にする (ループ 7 回)。
+    // [状態] - グローバルの数値 4 項目と時間幅 3 項目を DISABLED にする。
     // Pre-Assert
     // Act
-    for (size_t i = 0; i < 7; i++)
+    for (size_t i = 0; i < 4; i++)
     {
-        memset(&glb, 0, sizeof(glb));
-        glb.max_message_size = 4096U;
         glb.*(fields[i]) = POTR_FLOW_CONTROL_DISABLED;
         actual_rets[i] = resolve();
+        glb.*(fields[i]) = 0U;
     }
+    set_time_ms(&glb.flow_control_request_interval, 0, POTR_TIME_CONTROL_DISABLED);
+    actual_rets[4] = resolve();
+    set_time_ms(&glb.flow_control_request_interval, POTR_DEFAULT_FLOW_CONTROL_REQUEST_INTERVAL_MS);
+    set_time_ms(&glb.flow_control_request_lifetime, 0, POTR_TIME_CONTROL_DISABLED);
+    actual_rets[5] = resolve();
+    set_time_ms(&glb.flow_control_request_lifetime, POTR_DEFAULT_FLOW_CONTROL_REQUEST_LIFETIME_MS);
+    set_time_ms(&glb.flow_control_grace, 0, POTR_TIME_CONTROL_DISABLED);
+    actual_rets[6] = resolve();
     // [手順] - 項目ごとに DISABLED を設定して resolve を呼び出し、戻り値を記録する。
     // Assert
     for (size_t i = 0; i < 7; i++)
@@ -258,12 +290,12 @@ TEST_F(potrFlowControlResolveTest, lifetime_must_exceed_interval)
     // Arrange
     // Pre-Assert
     // Act
-    svc.flow_control_request_interval_ms = 200U;
-    svc.flow_control_request_lifetime_ms = 200U;
+    set_time_ms(&svc.flow_control_request_interval, 200U);
+    set_time_ms(&svc.flow_control_request_lifetime, 200U);
     int actual_ret_equal = resolve(); // [手順] - 有効期限を再送周期と同じ 200 にして resolve を呼び出す。
-    svc.flow_control_request_lifetime_ms = 199U;
+    set_time_ms(&svc.flow_control_request_lifetime, 199U);
     int actual_ret_smaller = resolve(); // [手順] - 有効期限を再送周期より小さい 199 にして resolve を呼び出す。
-    svc.flow_control_request_lifetime_ms = 201U;
+    set_time_ms(&svc.flow_control_request_lifetime, 201U);
     int actual_ret_larger = resolve(); // [手順] - 有効期限を再送周期より 1 大きい 201 にして resolve を呼び出す。
     // Assert
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret_equal);   // [確認_異常系] - 同じ値で POTR_ERR_INVALID_CONFIG であること。
@@ -357,35 +389,22 @@ TEST_F(potrFlowControlResolveTest, feedback_percent_validation)
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret_global_over);                           // [確認_異常系] - グローバルの予算 101 で POTR_ERR_INVALID_CONFIG であること。
 }
 
-// 猶予時間 (grace_ms) の上限と既定値解決の検査の確認
+// 猶予時間が INT_MAX [ms] を超えても受け付けることの確認
 // [サブ手順参照 名前=potrFlowControlResolveTest.SetUp]
-TEST_F(potrFlowControlResolveTest, grace_ms_upper_bound)
+TEST_F(potrFlowControlResolveTest, grace_accepts_values_above_int_max_ms)
 {
     // Arrange
     // Pre-Assert
     // Act
-    svc.flow_control_grace_ms = 1U;
+    set_time_ms(&svc.flow_control_grace, 1U);
     int actual_ret_min = resolve();
-    uint32_t grace_min = cfg.grace_ms;
-    // [手順] - サービスの猶予時間を 1 にして resolve を呼び出す。
-    svc.flow_control_grace_ms = POTR_WAIT_MS_MAX;
-    int actual_ret_max = resolve();
-    uint32_t grace_max = cfg.grace_ms;
-    // [手順] - サービスの猶予時間を上限 (POTR_WAIT_MS_MAX) ちょうどにして resolve を呼び出す。
-    svc.flow_control_grace_ms = POTR_WAIT_MS_MAX + 1U;
-    int actual_ret_over = resolve();
-    // [手順] - サービスの猶予時間を上限 + 1 にして resolve を呼び出す。
-    svc.flow_control_grace_ms = 0U;
-    glb.flow_control_grace_ms = POTR_WAIT_MS_MAX + 1U;
-    int actual_ret_global_over = resolve();
-    // [手順] - グローバルの猶予時間を上限 + 1 にして resolve を呼び出す。
+    set_time_ms(&svc.flow_control_grace, (int64_t)INT_MAX + 1);
+    int actual_ret_large = resolve();
+    // [手順] - サービスの猶予時間を INT_MAX [ms] より 1 [ms] 大きくして resolve を呼び出す。
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret_min);                           // [確認_正常系] - 猶予時間 1 で POTR_OK であること。
-    EXPECT_EQ(1U, grace_min);                                     // [確認_正常系] - 猶予時間が 1 であること。
-    EXPECT_EQ(POTR_OK, actual_ret_max);                           // [確認_正常系] - 猶予時間が上限ちょうどで POTR_OK であること。
-    EXPECT_EQ(POTR_WAIT_MS_MAX, grace_max);                       // [確認_正常系] - 猶予時間が POTR_WAIT_MS_MAX であること。
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret_over);        // [確認_異常系] - サービスの猶予時間の超過で POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret_global_over); // [確認_異常系] - グローバルの猶予時間の超過で POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_OK, actual_ret_min); // [確認_正常系] - 猶予時間 1 ms で POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_ret_large); // [確認_正常系] - INT_MAX [ms] 超過でも POTR_OK であること。
+    expect_time_ms(cfg.grace, (int64_t)INT_MAX + 1); // [確認_正常系] - 猶予時間の実効値が保持されること。
 }
 
 // 要求のしきい値から容量までの余裕が max_message_size 未満の場合に、設定エラーになることの確認
@@ -420,60 +439,57 @@ TEST_F(potrFlowControlResolveTest, margin_must_hold_max_message)
     EXPECT_EQ(POTR_OK, actual_ret_large); // [確認_正常系] - 桁あふれせずに余裕を求め、POTR_OK であること。
 }
 
-// 再送周期と有効期限が、待機時間の設定値の上限 (POTR_WAIT_MS_MAX) を超える場合に、設定エラーになることの確認
+// 再送周期と有効期限が INT_MAX [ms] を超えても受け付けることの確認
 // [サブ手順参照 名前=potrFlowControlResolveTest.SetUp]
-TEST_F(potrFlowControlResolveTest, interval_and_lifetime_upper_bound)
+TEST_F(potrFlowControlResolveTest, interval_and_lifetime_accept_values_above_int_max_ms)
 {
     // Arrange
     // Pre-Assert
     // Act
-    svc.flow_control_request_interval_ms = POTR_WAIT_MS_MAX - 1U;
-    svc.flow_control_request_lifetime_ms = POTR_WAIT_MS_MAX;
-    int actual_ret_max = resolve();
-    // [手順] - 再送周期を上限 − 1、有効期限を上限ちょうどにして resolve を呼び出す。
-    svc.flow_control_request_lifetime_ms = POTR_WAIT_MS_MAX + 1U;
-    int actual_ret_lifetime_over = resolve();
-    // [手順] - 有効期限を上限 + 1 にして resolve を呼び出す。
-    svc.flow_control_request_interval_ms = POTR_WAIT_MS_MAX + 1U;
-    svc.flow_control_request_lifetime_ms = POTR_WAIT_MS_MAX + 2U;
-    int actual_ret_interval_over = resolve();
-    // [手順] - 再送周期を上限 + 1、有効期限を上限 + 2 にして resolve を呼び出す。
+    set_time_ms(&svc.flow_control_request_interval, (int64_t)INT_MAX + 1);
+    set_time_ms(&svc.flow_control_request_lifetime, (int64_t)INT_MAX + 2);
+    int actual_ret_large = resolve();
+    // [手順] - 再送周期と有効期限を INT_MAX [ms] より大きくし、大小関係を保って resolve を呼び出す。
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret_max);                             // [確認_正常系] - 上限ちょうどで POTR_OK であること。
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret_lifetime_over);   // [確認_異常系] - 有効期限の超過で POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret_interval_over);   // [確認_異常系] - 再送周期の超過で POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_OK, actual_ret_large); // [確認_正常系] - INT_MAX [ms] を超えても POTR_OK であること。
+    expect_time_ms(cfg.request_interval, (int64_t)INT_MAX + 1); // [確認_正常系] - 再送周期が保持されること。
+    expect_time_ms(cfg.request_lifetime, (int64_t)INT_MAX + 2); // [確認_正常系] - 有効期限が保持されること。
 }
 
-// マルチキャストとブロードキャストの受信者で、health_interval_ms が 0 の場合に設定エラーになることの確認
+// マルチキャストとブロードキャストの受信者で、health_interval が 0 または DISABLED の場合に設定エラーになることの確認
 // [サブ手順参照 名前=potrFlowControlResolveTest.SetUp]
 TEST_F(potrFlowControlResolveTest, one_to_many_receiver_requires_health_interval)
 {
     // Arrange
     potr_type types[] = {POTR_TYPE_MULTICAST, POTR_TYPE_BROADCAST};
     int receiver_zero[2] = {};
+    int receiver_disabled[2] = {};
     int sender_zero[2] = {};
     int receiver_nonzero[2] = {};
     svc.flow_control_capacity = 70000U;
-    // [状態] - 容量 70000 を設定する。通信種別ごとに 3 通りを確認する (ループ 2 回)。
+    // [状態] - 容量 70000 を設定する。通信種別ごとに 4 通りを確認する (ループ 2 回)。
     // Pre-Assert
     // Act
     for (size_t i = 0; i < 2; i++)
     {
         svc.type = types[i];
         receiver_zero[i] = resolve(POTR_ROLE_RECEIVER, 0U);
+        receiver_disabled[i] = resolve(POTR_ROLE_RECEIVER, 0U, POTR_TIME_CONTROL_DISABLED);
         sender_zero[i] = resolve(POTR_ROLE_SENDER, 0U);
         receiver_nonzero[i] = resolve(POTR_ROLE_RECEIVER, 1000U);
     }
-    // [手順] - 受信者の 0、送信者の 0、受信者の 1000 で resolve を呼び出し、戻り値を記録する。
+    // [手順] - 受信者の 0、受信者の DISABLED、送信者の 0、受信者の 1000 で resolve を呼び出し、戻り値を記録する。
     // Assert
     for (size_t i = 0; i < 2; i++)
     {
         EXPECT_EQ(POTR_ERR_INVALID_CONFIG, receiver_zero[i]);
-        // [確認_異常系] - 受信者で health_interval_ms が 0 の場合に POTR_ERR_INVALID_CONFIG であること。(確認 2 回)
+        // [確認_異常系] - 受信者で health_interval が 0 の場合に POTR_ERR_INVALID_CONFIG であること。(確認 2 回)
+        EXPECT_EQ(POTR_ERR_INVALID_CONFIG, receiver_disabled[i]);
+        // [確認_異常系] - 受信者で health_interval が DISABLED の場合に POTR_ERR_INVALID_CONFIG であること。(確認 2 回)
         EXPECT_EQ(POTR_OK, sender_zero[i]);
-        // [確認_正常系] - 送信者で health_interval_ms が 0 の場合に POTR_OK であること。(確認 2 回)
+        // [確認_正常系] - 送信者で health_interval が 0 の場合に POTR_OK であること。(確認 2 回)
         EXPECT_EQ(POTR_OK, receiver_nonzero[i]);
-        // [確認_正常系] - 受信者で health_interval_ms が 0 以外の場合に POTR_OK であること。(確認 2 回)
+        // [確認_正常系] - 受信者で health_interval が 0 以外の場合に POTR_OK であること。(確認 2 回)
     }
 }
 
@@ -510,13 +526,15 @@ TEST_F(potrFlowControlResolveTest, raw_types_ignore_settings)
 TEST_F(potrFlowControlResolveTest, null_arguments)
 {
     // Arrange
+    potr_time_setting health_interval{};
+    set_time_ms(&health_interval, 0);
     // Pre-Assert
     // Act
-    int actual_ret_service = potr_internal_flow_control_resolve(nullptr, &glb, POTR_ROLE_SENDER, 0U, &cfg);
+    int actual_ret_service = potr_internal_flow_control_resolve(nullptr, &glb, POTR_ROLE_SENDER, &health_interval, &cfg);
     // [手順] - service を NULL にして resolve を呼び出す。
-    int actual_ret_global = potr_internal_flow_control_resolve(&svc, nullptr, POTR_ROLE_SENDER, 0U, &cfg);
+    int actual_ret_global = potr_internal_flow_control_resolve(&svc, nullptr, POTR_ROLE_SENDER, &health_interval, &cfg);
     // [手順] - global を NULL にして resolve を呼び出す。
-    int actual_ret_config = potr_internal_flow_control_resolve(&svc, &glb, POTR_ROLE_SENDER, 0U, nullptr);
+    int actual_ret_config = potr_internal_flow_control_resolve(&svc, &glb, POTR_ROLE_SENDER, &health_interval, nullptr);
     // [手順] - config を NULL にして resolve を呼び出す。
     // Assert
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret_service); // [確認_異常系] - service が NULL で POTR_ERR_INVALID_ARGUMENT であること。
@@ -524,15 +542,15 @@ TEST_F(potrFlowControlResolveTest, null_arguments)
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret_config);  // [確認_異常系] - config が NULL で POTR_ERR_INVALID_ARGUMENT であること。
 }
 
-// サービスとグローバルがすべて 0 の場合に、監視する受信者の台数の下限が 0、受信バッファーの幅の割合が既定値になることの確認
+// 監視と受信バッファーの値が未指定の場合に、既定値が実効値になることの確認
 // [サブ手順参照 名前=potrFlowControlResolveTest.SetUp]
-TEST_F(potrFlowControlResolveTest, all_zero_uses_defaults_for_monitor_and_receive_buffer)
+TEST_F(potrFlowControlResolveTest, unset_monitor_values_use_defaults)
 {
     // Arrange
     // [状態] - 通信種別は unicast のままとする。
     // Pre-Assert
     // Act
-    int actual_ret = resolve(POTR_ROLE_RECEIVER); // [手順] - サービスとグローバルを 0 のままで、受信者として resolve を呼び出す。
+    int actual_ret = resolve(POTR_ROLE_RECEIVER); // [手順] - 値を未指定のまま、受信者として resolve を呼び出す。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret);                  // [確認_正常系] - 戻り値が POTR_OK であること。
     EXPECT_EQ(0U, cfg.monitored_receiver_count);     // [確認_正常系] - 監視する受信者の台数の下限が 0 (下限なし) であること。
@@ -671,12 +689,12 @@ TEST_F(potrFlowControlResolveTest, receive_buffer_percent_upper_bound)
 
 namespace
 {
-// 受信バッファーの幅の割合を使うかどうかを確認する、通信種別、役割、実効 health_interval_ms と期待値の組
+// 受信バッファーの幅の割合を使うかどうかを確認する、通信種別、役割、実効 health_interval と期待値の組
 struct receive_buffer_case
 {
     potr_type type;
     potr_role role;
-    uint32_t health_interval_ms;
+    uint32_t health_interval;
     uint32_t expected_percent;
 };
 } // namespace
@@ -705,13 +723,13 @@ TEST_F(potrFlowControlResolveTest, receive_buffer_percent_applies_to_target_type
     const size_t case_count = sizeof(cases) / sizeof(cases[0]);
     int actual_rets[sizeof(cases) / sizeof(cases[0])] = {};
     uint32_t actual_percents[sizeof(cases) / sizeof(cases[0])] = {};
-    // [状態] - 14 通りの通信種別、役割、実効 health_interval_ms の組を用意する (ループ 14 回)。
+    // [状態] - 14 通りの通信種別、役割、実効 health_interval の組を用意する (ループ 14 回)。
     // Pre-Assert
     // Act
     for (size_t i = 0; i < case_count; i++)
     {
         svc.type = cases[i].type;
-        actual_rets[i] = resolve(cases[i].role, cases[i].health_interval_ms);
+        actual_rets[i] = resolve(cases[i].role, cases[i].health_interval);
         actual_percents[i] = cfg.receive_buffer_percent;
     }
     // [手順] - 組ごとに resolve を呼び出し、戻り値と受信バッファーの幅の割合を記録する。
@@ -720,6 +738,6 @@ TEST_F(potrFlowControlResolveTest, receive_buffer_percent_applies_to_target_type
     {
         EXPECT_EQ(POTR_OK, actual_rets[i]); // [確認_正常系] - 戻り値が POTR_OK であること。(確認 14 回)
         EXPECT_EQ(cases[i].expected_percent, actual_percents[i]);
-        // [確認_正常系] - unicast、multicast、broadcast の受信者 (multicast と broadcast は health_interval_ms が 0 以外)、unicast_bidir と unicast_bidir_n1 の両方の役割で 100、それ以外で 0 であること。(確認 14 回)
+        // [確認_正常系] - unicast、multicast、broadcast の受信者 (multicast と broadcast は health_interval が 0 以外)、unicast_bidir と unicast_bidir_n1 の両方の役割で 100、それ以外で 0 であること。(確認 14 回)
     }
 }

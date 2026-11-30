@@ -61,7 +61,7 @@ TCP (`POTR_TYPE_TCP` / `POTR_TYPE_TCP_BIDIR`) の送信側 `potr_service_close()
 6. FIN_ACK 受信後に connect thread / socket teardown
 ```
 
-待機時間は global 設定 `tcp_close_timeout_ms` で制御します。タイムアウト時は強制 close を行い `POTR_ERR_TIMEOUT` を返します。
+待機時間は global 設定 `tcp_close_timeout` で制御します。タイムアウト時は強制 close を行い `POTR_ERR_TIMEOUT` を返します。
 
 ## 受信側
 
@@ -108,7 +108,7 @@ receiver:
 [session_id: 4B NBO][tx_counter: 8B NBO]
 ```
 
-FIN、FIN_ACK のいずれのパケットも送出ごとに `tx_counter` を採番し、72 バイトのヘッダー全体を AAD として保護します。
+FIN、FIN_ACK のいずれのパケットも送出ごとに `tx_counter` を採番し、88 バイトのヘッダー全体を AAD として保護します。
 
 ## シーケンス
 
@@ -155,8 +155,8 @@ Table: FIN 順序制御のエッジ ケースと解消パス
 |---|---|
 | 欠番 DATA が後着 | `potr_internal_window_recv_push()` → `slot_drain_recv_window()` 末尾で `pending_fin` 解消 |
 | UDP で送信側が NACK に REJECT で応答 | `thread_recv_fin_fire()` で FIN を直ちに発火して解消 |
-| `reorder_timeout_ms` タイムアウト | NACK を再送し、REJECT またはヘルス チェックで解消 |
-| TCP close wait 中に FIN_ACK 未着 | `tcp_close_timeout_ms` 超過で強制 close、`potr_service_close()` は `POTR_ERR_TIMEOUT` |
+| `reorder_timeout` タイムアウト | NACK を再送し、REJECT またはヘルス チェックで解消 |
+| TCP close wait 中に FIN_ACK 未着 | `tcp_close_timeout` 超過で強制 close、`potr_service_close()` は `POTR_ERR_TIMEOUT` |
 | `send_window.next_seq` が wrap して 0 | `FIN_TARGET_VALID` の有無で no-data FIN と区別するため問題なし |
 
 ## 対象通信種別
@@ -181,5 +181,5 @@ Table: FIN 順序制御の実装ファイルと役割
 | `prod/libsrc/porter/thread/thread_recv_fin.c` | UDP/TCP 共通の pending FIN 判定、切断発火、TCP の `FIN_ACK` 送受信 |
 | `prod/libsrc/porter/thread/potr_recv_thread.c` | 受信ループからの FIN 判定と発火の呼び出し、必要なロックの保持 |
 | `prod/libsrc/porter/protocol/packet.c` | `potr_internal_packet_build_fin()` / `potr_internal_packet_build_fin_ack()` |
-| `prod/libsrc/porter/protocol/config_load_global.c` | `tcp_close_timeout_ms` の読込 |
+| `prod/libsrc/porter/protocol/config_load_global.c` | `tcp_close_timeout` の読込 |
 | `prod/include_internal/porter/potr_context.h` | close wait 状態、`pending_fin` / `fin_target_seq` などの保持 |

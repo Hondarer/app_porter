@@ -29,6 +29,8 @@
 #include <cplat/net/byteorder.h>
 #include <cplat/net/endpoint.h>
 #include <cplat/net/socket.h>
+#include <cplat/clock/monotonic_time.h>
+#include <cplat/clock/timespan.h>
 
 #include "thread_recv_validate.h"
 #include "thread_recv_slot.h"
@@ -39,14 +41,32 @@
 
 #include "thread_recv_health.h"
 
+static int monotonic_time_unset(cplat_monotonic_time value)
+{
+    return value.tv_sec == 0 && value.tv_nsec == 0;
+}
+
+static int elapsed_status(cplat_monotonic_time now, cplat_monotonic_time since, cplat_timespan timeout,
+                          cplat_timespan *elapsed_out)
+{
+    int order = 0;
+
+    if (cplat_monotonic_time_difference(&now, &since, elapsed_out) != CPLAT_OK ||
+        cplat_timespan_compare(elapsed_out, &timeout, &order) != CPLAT_OK)
+    {
+        return -1;
+    }
+    return order >= 0;
+}
+
 /* N:1 の poll タイムアウト時にヘルス チェック タイムアウトを確認する。 */
 /* Doxygen コメントは、ヘッダーに記載 */
 void thread_recv_health_check_peers(potr_context *ctx)
 {
-    cplat_timespec now_ts;
+    cplat_monotonic_time now;
     int i;
 
-    if (cplat_clock_get_monotonic(&now_ts) != CPLAT_OK)
+    if (cplat_monotonic_time_now(&now) != CPLAT_OK)
     {
         cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
         potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
@@ -56,16 +76,17 @@ void thread_recv_health_check_peers(potr_context *ctx)
     int k;
     int should_wake_health = 0;
 
-    if (ctx->health_timeout_ms == 0)
+    if (ctx->health_timeout.control != POTR_TIME_CONTROL_VALUE ||
+        cplat_timespan_is_zero(ctx->health_timeout.value))
     {
         return;
     }
 
-    cplat_local_lock_lock(ctx->peers_mutex);
+    cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
 
     for (i = 0; i < ctx->max_peers; i++)
     {
-        int64_t elapsed_ms;
+        cplat_timespan elapsed = {0};
         int path_state_changed = 0;
 
         if (!ctx->peers[i].active)
@@ -80,30 +101,27 @@ void thread_recv_health_check_peers(potr_context *ctx)
         /* パス単位のタイムアウトを判定し、不通パスを dest_addr から削除する。 */
         for (k = 0; k < (int)POTR_MAX_PATH; k++)
         {
-            int64_t path_elapsed;
+            cplat_timespan path_elapsed = {0};
 
             if (endpoint_is_unset(&ctx->peers[i].dest_addr[k]))
             {
                 continue; /* 未使用 */
             }
-            if (ctx->peers[i].path_last_recv_ts[k].tv_sec == 0)
+            if (monotonic_time_unset(ctx->peers[i].path_last_recv_at[k]))
             {
                 continue; /* 初回受信前 */
             }
-            if (cplat_timespec_diff_ms(&now_ts, &ctx->peers[i].path_last_recv_ts[k], &path_elapsed) != CPLAT_OK)
+            if (elapsed_status(now, ctx->peers[i].path_last_recv_at[k], ctx->health_timeout.value,
+                               &path_elapsed) <= 0)
             {
-                POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "recv: cannot calculate health interval");
                 continue;
             }
 
-            if (path_elapsed >= (int64_t)ctx->health_timeout_ms)
-            {
-                int state_changed =
-                    thread_recv_set_path_ping_state(&ctx->peers[i].path_ping_state[k], POTR_PING_STATE_ABNORMAL);
-                should_wake_health |= state_changed;
-                path_state_changed |= state_changed;
-                potr_internal_peer_path_clear(ctx, &ctx->peers[i], k);
-            }
+            int state_changed =
+                thread_recv_set_path_ping_state(&ctx->peers[i].path_ping_state[k], POTR_PING_STATE_ABNORMAL);
+            should_wake_health |= state_changed;
+            path_state_changed |= state_changed;
+            potr_internal_peer_path_clear(ctx, &ctx->peers[i], k);
         }
 
         if (path_state_changed)
@@ -115,27 +133,24 @@ void thread_recv_health_check_peers(potr_context *ctx)
         }
 
         /* ピア単位のタイムアウトを判定し、全パス消滅または最終受信経過により切断する。 */
-        if (ctx->peers[i].last_recv_ts.tv_sec == 0)
+        if (monotonic_time_unset(ctx->peers[i].last_recv_at))
         {
             continue;
         }
-        if (cplat_timespec_diff_ms(&now_ts, &ctx->peers[i].last_recv_ts, &elapsed_ms) != CPLAT_OK)
+        if (elapsed_status(now, ctx->peers[i].last_recv_at, ctx->health_timeout.value, &elapsed) <= 0)
         {
-            POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "recv: cannot calculate health interval");
             continue;
         }
 
-        if (elapsed_ms >= (int64_t)ctx->health_timeout_ms)
-        {
-            potr_peer_id dead_id = ctx->peers[i].peer_id;
+        potr_peer_id dead_id = ctx->peers[i].peer_id;
 
-            POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING, "recv[service_id=%" PRId64 "]: peer=%u DISCONNECTED (timeout %lldms)",
-                       ctx->service.service_id, (unsigned)dead_id, (long long)elapsed_ms);
+        POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                   "recv[service_id=%" PRId64 "]: peer=%u DISCONNECTED (timeout %" PRId64 ".%09" PRId64 "s)",
+                   ctx->service.service_id, (unsigned)dead_id, elapsed.tv_sec, elapsed.tv_nsec);
 
-            memset((void *)ctx->peers[i].remote_path_ping_state, 0, sizeof(ctx->peers[i].remote_path_ping_state));
-            thread_recv_disconnect_peer_all_paths(ctx, &ctx->peers[i]);
-            potr_internal_peer_free(ctx, &ctx->peers[i]);
-        }
+        memset((void *)ctx->peers[i].remote_path_ping_state, 0, sizeof(ctx->peers[i].remote_path_ping_state));
+        thread_recv_disconnect_peer_all_paths(ctx, &ctx->peers[i]);
+        potr_internal_peer_free(ctx, &ctx->peers[i]);
     }
 
     cplat_local_lock_unlock(ctx->peers_mutex);
@@ -147,55 +162,73 @@ void thread_recv_health_check_peers(potr_context *ctx)
 }
 
 /* Doxygen コメントは、ヘッダーに記載 */
-uint64_t thread_recv_health_check_slow_peers(potr_context *ctx, uint64_t now_ms)
+cplat_monotonic_time thread_recv_health_check_slow_peers(potr_context *ctx, cplat_monotonic_time now)
 {
     potr_peer_id slow_peers[POTR_FLOW_SLOW_PEER_BATCH_MAX];
-    uint64_t slow_accum_ms[POTR_FLOW_SLOW_PEER_BATCH_MAX];
-    uint64_t next_check_ms = 0U;
-    uint64_t max_next_ms;
-    uint64_t queue_full_ms;
+    cplat_timespan slow_accum[POTR_FLOW_SLOW_PEER_BATCH_MAX];
+    cplat_monotonic_time next_check = {0};
+    cplat_monotonic_time max_next;
+    cplat_timespan grace;
+    cplat_timespan reject;
+    cplat_timespan recheck = {0, (int64_t)POTR_INTERNAL_FLOW_RECHECK_MS * 1000000};
     int32_t blocking_peers;
-    uint32_t grace_ms;
+    int queue_full_pending;
     size_t count;
     size_t i;
     int disconnected = 0;
+    int next_check_order = 0;
 
     if (ctx == NULL || !ctx->is_multi_peer)
     {
-        return 0U;
+        return (cplat_monotonic_time){0};
     }
 
     blocking_peers = cplat_atomic_load_i32(&ctx->flow_blocking_peers, CPLAT_MEMORY_ORDER_ACQUIRE);
-    queue_full_ms = cplat_atomic_load_u64(&ctx->flow_queue_full_ms, CPLAT_MEMORY_ORDER_ACQUIRE);
+    queue_full_pending = cplat_atomic_load_i32(&ctx->flow_queue_full_pending, CPLAT_MEMORY_ORDER_ACQUIRE);
 
     /* 妨げが記録されているピアも、保留ありのキュー満杯記録もない間は、ロックを取得せず即座に戻る。 */
-    if (blocking_peers == 0 && queue_full_ms == 0U)
+    if (blocking_peers == 0 && queue_full_pending == 0)
     {
-        ctx->flow_slow_next_check_ms = 0U;
+        ctx->flow_slow_next_check_at = (cplat_monotonic_time){0};
         ctx->flow_slow_last_blocking_peers = 0;
-        return 0U;
+        return (cplat_monotonic_time){0};
     }
 
     /*
      * 次の判定予定時刻に達していない間は、妨げの記録が新しく増えていない (flow_blocking_peers の増加も
-     * flow_queue_full_ms の新規記録もない) 限り、ロック取得と全ピア走査を省く。
+     * flow_queue_full_at の新規記録もない) 限り、全ピア走査を省く。
      */
-    if (queue_full_ms == 0U && blocking_peers <= ctx->flow_slow_last_blocking_peers &&
-        ctx->flow_slow_next_check_ms != 0U && now_ms < ctx->flow_slow_next_check_ms)
+    if (queue_full_pending == 0 && blocking_peers <= ctx->flow_slow_last_blocking_peers &&
+        !monotonic_time_unset(ctx->flow_slow_next_check_at) &&
+        cplat_monotonic_time_compare(&now, &ctx->flow_slow_next_check_at, &next_check_order) == CPLAT_OK &&
+        next_check_order < 0)
     {
         ctx->flow_slow_last_blocking_peers = blocking_peers;
-        return ctx->flow_slow_next_check_ms;
+        return ctx->flow_slow_next_check_at;
     }
 
-    grace_ms = ctx->flow_control_config.grace_ms;
-    if (grace_ms == 0U)
+    cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
+
+    grace = ctx->flow_control_config.grace;
+    if (cplat_timespan_is_zero(grace))
     {
-        grace_ms = (uint32_t)POTR_DEFAULT_FLOW_CONTROL_GRACE_MS;
+        grace.tv_sec = (int64_t)(POTR_DEFAULT_FLOW_CONTROL_GRACE_MS / 1000U);
+        grace.tv_nsec = (int64_t)(POTR_DEFAULT_FLOW_CONTROL_GRACE_MS % 1000U) * 1000000;
+    }
+    reject = cplat_timespan_zero();
+    for (i = 0U; i < POTR_FLOW_UNEXCLUDE_GRACE_MULTIPLIER; ++i)
+    {
+        if (cplat_timespan_add(&reject, &grace, &reject) != CPLAT_OK)
+        {
+            cplat_local_lock_unlock(ctx->peers_mutex);
+            cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_UNKNOWN, CPLAT_MEMORY_ORDER_RELEASE);
+            potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_UNKNOWN);
+            return (cplat_monotonic_time){0};
+        }
     }
 
-    cplat_local_lock_lock(ctx->peers_mutex);
-    count = potr_internal_flow_control_collect_slow_peers_locked(ctx, now_ms, slow_peers, slow_accum_ms,
-                                                                 POTR_FLOW_SLOW_PEER_BATCH_MAX, &next_check_ms);
+    count = potr_internal_flow_control_collect_slow_peers_locked(ctx, now, slow_peers, slow_accum,
+                                                                 POTR_FLOW_SLOW_PEER_BATCH_MAX, &next_check);
 
     for (i = 0U; i < count; i++)
     {
@@ -206,32 +239,41 @@ uint64_t thread_recv_health_check_slow_peers(potr_context *ctx, uint64_t now_ms)
             continue;
         }
 
-        uint64_t reject_ms = (uint64_t)grace_ms * (uint64_t)POTR_FLOW_UNEXCLUDE_GRACE_MULTIPLIER;
-
         POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
-                   "recv[service_id=%" PRId64 "]: disconnecting slow peer=%u (accum=%" PRIu64
-                   "ms grace=%ums reject=%" PRIu64 "ms)",
-                   ctx->service.service_id, (unsigned)slow_peers[i], slow_accum_ms[i], (unsigned)grace_ms, reject_ms);
+                   "recv[service_id=%" PRId64 "]: disconnecting slow peer=%u (accum=%" PRId64 ".%09" PRId64
+                   "s grace=%" PRId64 ".%09" PRId64 "s reject=%" PRId64 ".%09" PRId64 "s)",
+                   ctx->service.service_id, (unsigned)slow_peers[i], slow_accum[i].tv_sec, slow_accum[i].tv_nsec,
+                   grace.tv_sec, grace.tv_nsec, reject.tv_sec, reject.tv_nsec);
 
         memset((void *)peer->remote_path_ping_state, 0, sizeof(peer->remote_path_ping_state));
         thread_recv_disconnect_peer_all_paths(ctx, peer);
         if (peer->peer_session_known != 0)
         {
             potr_internal_flow_control_slow_peer_record_locked(ctx, peer->peer_session_id, &peer->peer_session_ts,
-                                                               now_ms);
+                                                               now);
         }
         potr_internal_peer_free(ctx, peer);
         disconnected = 1;
     }
 
-    /* 判定間隔の上限を POTR_INTERNAL_FLOW_RECHECK_MS に抑え、猶予時間の判定が遅れすぎないようにする。 */
-    max_next_ms = now_ms + (uint64_t)POTR_INTERNAL_FLOW_RECHECK_MS;
-    if (next_check_ms > max_next_ms)
+    /* 判定間隔の上限を短い時間幅に抑え、猶予時間の判定が遅れすぎないようにする。 */
+    if (!monotonic_time_unset(next_check))
     {
-        next_check_ms = max_next_ms;
+        if (cplat_monotonic_time_add_timespan(&now, &recheck, &max_next) != CPLAT_OK ||
+            cplat_monotonic_time_compare(&next_check, &max_next, &next_check_order) != CPLAT_OK)
+        {
+            cplat_local_lock_unlock(ctx->peers_mutex);
+            cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_UNKNOWN, CPLAT_MEMORY_ORDER_RELEASE);
+            potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_UNKNOWN);
+            return (cplat_monotonic_time){0};
+        }
+        if (next_check_order > 0)
+        {
+            next_check = max_next;
+        }
     }
 
-    ctx->flow_slow_next_check_ms = next_check_ms;
+    ctx->flow_slow_next_check_at = next_check;
     ctx->flow_slow_last_blocking_peers = cplat_atomic_load_i32(&ctx->flow_blocking_peers, CPLAT_MEMORY_ORDER_ACQUIRE);
     cplat_local_lock_unlock(ctx->peers_mutex);
 
@@ -240,7 +282,7 @@ uint64_t thread_recv_health_check_slow_peers(potr_context *ctx, uint64_t now_ms)
         potr_internal_send_queue_wake_flow(&ctx->send_queue);
     }
 
-    return next_check_ms;
+    return next_check;
 }
 
 /* Doxygen コメントは、ヘッダーに記載 */
@@ -248,7 +290,8 @@ void thread_recv_health_wake_tcp(potr_context *ctx, const int path_idx, const in
 {
     if (state_changed && is_tcp_type(ctx->service.type))
     {
-        if (ctx->health_interval_ms > 0 &&
+        if (ctx->health_interval.control == POTR_TIME_CONTROL_VALUE &&
+            !cplat_timespan_is_zero(ctx->health_interval.value) &&
             cplat_atomic_load_i32(&ctx->health_running[path_idx], CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
         {
             /*
@@ -278,18 +321,19 @@ void thread_recv_health_wake_tcp(potr_context *ctx, const int path_idx, const in
 void thread_recv_health_check_service(thread_recv_slot *slot)
 {
     potr_context *ctx = slot->ctx;
-    cplat_timespec now_ts;
+    cplat_monotonic_time now;
     int i;
     int alive_before;
     int should_wake_health = 0;
     int path_state_changed = 0;
 
-    if (ctx->health_timeout_ms == 0)
+    if (ctx->health_timeout.control != POTR_TIME_CONTROL_VALUE ||
+        cplat_timespan_is_zero(ctx->health_timeout.value))
     {
         return;
     }
 
-    if (cplat_clock_get_monotonic(&now_ts) != CPLAT_OK)
+    if (cplat_monotonic_time_now(&now) != CPLAT_OK)
     {
         cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
         potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
@@ -301,43 +345,39 @@ void thread_recv_health_check_service(thread_recv_slot *slot)
     /* パスごとのタイムアウトを判定し、peer_port をクリアする。 */
     for (i = 0; i < ctx->n_path; i++)
     {
-        int64_t elapsed_ms;
+        cplat_timespan elapsed = {0};
 
-        if (ctx->path_last_recv_ts[i].tv_sec == 0)
+        if (monotonic_time_unset(ctx->path_last_recv_at[i]))
         {
             continue;
         }
-        if (cplat_timespec_diff_ms(&now_ts, &ctx->path_last_recv_ts[i], &elapsed_ms) != CPLAT_OK)
+        if (elapsed_status(now, ctx->path_last_recv_at[i], ctx->health_timeout.value, &elapsed) <= 0)
         {
-            POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "recv: cannot calculate health interval");
             continue;
         }
 
-        if (elapsed_ms >= (int64_t)ctx->health_timeout_ms)
-        {
-            int state_changed = thread_recv_set_path_ping_state(&ctx->path_ping_state[i], POTR_PING_STATE_ABNORMAL);
-            should_wake_health |= state_changed;
-            path_state_changed |= state_changed;
-            ctx->peer_port[i] = 0;
-            ctx->path_last_recv_ts[i].tv_sec = 0;
+        int state_changed = thread_recv_set_path_ping_state(&ctx->path_ping_state[i], POTR_PING_STATE_ABNORMAL);
+        should_wake_health |= state_changed;
+        path_state_changed |= state_changed;
+        ctx->peer_port[i] = 0;
+        ctx->path_last_recv_at[i] = (cplat_monotonic_time){0};
 
             /*
              * UNICAST_BIDIR の RECEIVER で動的学習したアドレス・ポートだけをリセットする (再接続を許可)。
              * SENDER の宛先は設定 (dst_addr:dst_port) で固定のため保持する。
              */
-            if (ctx->service.type == POTR_TYPE_UNICAST_BIDIR && ctx->role == POTR_ROLE_RECEIVER)
+        if (ctx->service.type == POTR_TYPE_UNICAST_BIDIR && ctx->role == POTR_ROLE_RECEIVER)
+        {
+            if (ctx->service.src_addr[0][0] == '\0')
             {
-                if (ctx->service.src_addr[0][0] == '\0')
-                {
-                    /* 動的 1:1 RECEIVER では、学習した送信元 IP をリセットする。 */
-                    ctx->dest_addr[i].address = 0;
-                }
+                /* 動的 1:1 RECEIVER では、学習した送信元 IP をリセットする。 */
+                ctx->dest_addr[i].address = 0;
+            }
 
-                if (ctx->service.src_port == 0)
-                {
-                    /* エフェメラル ポートを動的に学習する場合は、ポートをリセットする。 */
-                    ctx->dest_addr[i].port = 0;
-                }
+            if (ctx->service.src_port == 0)
+            {
+                /* エフェメラル ポートを動的に学習する場合は、ポートをリセットする。 */
+                ctx->dest_addr[i].port = 0;
             }
         }
     }
@@ -349,23 +389,25 @@ void thread_recv_health_check_service(thread_recv_slot *slot)
 
     /* 全体の health_alive を判定する。経路同期で 0 へ遷移した直後もサービス全体の切断処理を行う。 */
     if ((alive_before == 0 && cplat_atomic_load_i32(&ctx->health_alive, CPLAT_MEMORY_ORDER_ACQUIRE) == 0) ||
-        ctx->last_recv_ts.tv_sec == 0)
+        monotonic_time_unset(ctx->last_recv_at))
     {
         return;
     }
 
     {
-        int64_t elapsed_ms;
-        if (cplat_timespec_diff_ms(&now_ts, &ctx->last_recv_ts, &elapsed_ms) != CPLAT_OK)
+        cplat_timespan elapsed = {0};
+        int status = elapsed_status(now, ctx->last_recv_at, ctx->health_timeout.value, &elapsed);
+        if (status < 0)
         {
             POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "recv: cannot calculate health interval");
             return;
         }
 
-        if (elapsed_ms >= (int64_t)ctx->health_timeout_ms)
+        if (status > 0)
         {
-            POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING, "recv[service_id=%" PRId64 "]: DISCONNECTED (timeout %lldms >= %ums)",
-                       ctx->service.service_id, (long long)elapsed_ms, (unsigned)ctx->health_timeout_ms);
+            POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                       "recv[service_id=%" PRId64 "]: DISCONNECTED (timeout %" PRId64 ".%09" PRId64 "s)",
+                       ctx->service.service_id, elapsed.tv_sec, elapsed.tv_nsec);
 
             /*
              * FIN と同様にセッション状態をリセットして次の接続を受け入れ可能にする。
@@ -377,7 +419,7 @@ void thread_recv_health_check_service(thread_recv_slot *slot)
             ctx->fin_target_seq = 0;
             ctx->peer_session_known = 0;
             ctx->reorder_pending = 0;
-            ctx->last_recv_ts.tv_sec = 0;
+            ctx->last_recv_at = (cplat_monotonic_time){0};
 
             /* 次の接続到来まで受信状態を不定に戻す。 */
             should_wake_health |=

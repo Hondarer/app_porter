@@ -34,6 +34,8 @@
 #include <stddef.h>
 
 #include <cplat/base/platform.h>
+#include <cplat/clock/monotonic_time.h>
+#include <cplat/clock/timespan.h>
 #include <cplat/sync/atomic.h>
 #include <cplat/sync/sync.h>
 #include <porter/porter_result.h>
@@ -193,15 +195,15 @@ extern "C"
     /**
      *  @brief          先頭エントリを参照する (タイムアウトあり)。
      *
-     *  キューが空の場合は timeout_ms ミリ秒まで待機します。
+     *  キューが空の場合は timeout まで待機します。
      *
      *  @param[in,out]  q           送信キュー。
      *  @param[out]     item_out    先頭エントリの書き戻し先。
-     *  @param[in]      timeout_ms  待機タイムアウト [ms]。
-     *  @return         成功時は POTR_OK、timeout_ms 以内にエントリが到着しなかった場合は POTR_ERR_TIMEOUT。
+     *  @param[in]      timeout  待機タイムアウト。
+     *  @return         成功時は POTR_OK、timeout 以内にエントリが到着しなかった場合は POTR_ERR_TIMEOUT。
      */
     extern int potr_internal_send_queue_peek_timed(potr_internal_send_queue *q, potr_internal_payload_elem *item_out,
-                                                   int timeout_ms);
+                                                   cplat_timespan timeout);
 
     /**
      *  @brief          先頭エントリを取り出して inflight に移行する (非ブロッキング)。
@@ -248,12 +250,12 @@ extern "C"
     /**
      *  @brief          指定した単調時刻の絶対期限まで、count と inflight が共に 0 になるのを待機します。
      *  @param[in,out]  q           送信キュー。
-     *  @param[in]      deadline_ms 絶対期限 [ms] (単調時刻)。
+     *  @param[in]      deadline 絶対期限 (単調時刻)。
      *  @retval         POTR_OK          排出が完了しました。
      *  @retval         POTR_ERR_TIMEOUT 期限内に排出が完了しませんでした。
      *  @retval         POTR_ERR_IO      単調時刻の取得に失敗しました。
      */
-    extern int potr_internal_send_queue_wait_drained_until(potr_internal_send_queue *q, uint64_t deadline_ms);
+    extern int potr_internal_send_queue_wait_drained_until(potr_internal_send_queue *q, cplat_monotonic_time deadline);
 
     /**
      *  @brief          指定した番号までのエントリがすべて完了するまで待機します。
@@ -338,10 +340,10 @@ extern "C"
      *
      *  @param[in,out]  q           送信キュー。
      *  @param[in,out]  generation  呼び出し元が最後に確認した通知回数。戻るときに現在の値へ更新します。
-     *  @param[in]      timeout_ms  待機の上限 [ms]。
+     *  @param[in]      timeout  待機の上限。
      */
     extern void potr_internal_send_queue_wait_flow(potr_internal_send_queue *q, uint64_t *generation,
-                                                   int timeout_ms);
+                                                   cplat_timespan timeout);
 
     /**
      *  @brief          フロー制御の抑制の状態が変わった可能性を、送信スレッドへ通知します。

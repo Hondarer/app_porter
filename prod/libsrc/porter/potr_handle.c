@@ -106,7 +106,7 @@ int potr_internal_handle_prepare(potr_context *ctx)
         return POTR_ERR_UNKNOWN;
     }
 
-    cplat_local_lock_lock(s_mutex);
+    cplat_local_lock_lock(s_mutex, cplat_timespan_infinity());
 
     if (s_count == s_capacity)
     {
@@ -192,7 +192,7 @@ void potr_internal_handle_discard(potr_context *ctx)
     }
 
     entry = ctx->handle_owner;
-    cplat_local_lock_lock(s_mutex);
+    cplat_local_lock_lock(s_mutex, cplat_timespan_infinity());
     link = &s_buckets[bucket_for(entry, s_capacity)];
     while (*link != entry)
     {
@@ -226,7 +226,7 @@ int potr_internal_handle_acquire(potr_context *handle, potr_context **ctx)
         return POTR_ERR_INVALID_HANDLE;
     }
 
-    cplat_local_lock_lock(entry->mutex);
+    cplat_local_lock_lock(entry->mutex, cplat_timespan_infinity());
 
     if (entry->ctx == NULL)
     {
@@ -263,7 +263,7 @@ void potr_internal_handle_release(potr_context *ctx)
     }
 
     entry = ctx->handle_owner;
-    cplat_local_lock_lock(entry->mutex);
+    cplat_local_lock_lock(entry->mutex, cplat_timespan_infinity());
     --entry->refs;
 
     if (entry->refs == 0U)
@@ -292,7 +292,7 @@ int potr_internal_handle_begin_close(potr_context *handle, potr_context **ctx)
         return POTR_ERR_INVALID_HANDLE;
     }
 
-    cplat_local_lock_lock(entry->mutex);
+    cplat_local_lock_lock(entry->mutex, cplat_timespan_infinity());
 
     if (entry->ctx == NULL)
     {
@@ -329,8 +329,8 @@ int potr_internal_handle_begin_close(potr_context *handle, potr_context **ctx)
                 if (!timed_out)
                 {
                     int has_deadline = 0;
-                    int rem_ms = CPLAT_WAIT_FOREVER;
-                    int dl_rc = potr_internal_tcp_close_remaining_ms(target, &has_deadline, &rem_ms);
+                    cplat_timespan remaining = cplat_timespan_infinity();
+                    int dl_rc = potr_internal_tcp_close_remaining(target, &has_deadline, &remaining);
 
                     if (dl_rc != POTR_OK)
                     {
@@ -340,7 +340,7 @@ int potr_internal_handle_begin_close(potr_context *handle, potr_context **ctx)
                         cplat_local_lock_unlock(entry->mutex);
                         potr_internal_send_queue_abort(&target->send_queue, POTR_ERR_TIMEOUT);
                         potr_internal_tcp_conn_request_close_all(target);
-                        cplat_local_lock_lock(entry->mutex);
+                        cplat_local_lock_lock(entry->mutex, cplat_timespan_infinity());
                         continue;
                     }
 
@@ -348,12 +348,12 @@ int potr_internal_handle_begin_close(potr_context *handle, potr_context **ctx)
                      * 期限切れまたは通知のいずれでもループ先頭で refs と絶対期限を再判定するため、
                      * 戻り値は明示的に破棄する。
                      */
-                    (void)cplat_condvar_timed_wait(entry->idle, entry->mutex, rem_ms);
+                    (void)cplat_condvar_wait(entry->idle, entry->mutex, remaining);
                 }
                 else
                 {
                     /* 期限切れ後は参照の回収完了まで待機し、使用中の資源を解放しない。 */
-                    cplat_condvar_wait(entry->idle, entry->mutex);
+                    cplat_condvar_wait(entry->idle, entry->mutex, cplat_timespan_infinity());
                 }
             }
         }
@@ -361,7 +361,7 @@ int potr_internal_handle_begin_close(potr_context *handle, potr_context **ctx)
         {
             while (entry->refs != 0U)
             {
-                cplat_condvar_wait(entry->idle, entry->mutex);
+                cplat_condvar_wait(entry->idle, entry->mutex, cplat_timespan_infinity());
             }
         }
 
@@ -385,7 +385,7 @@ void potr_internal_handle_end_close(potr_context *ctx)
     }
 
     entry = ctx->handle_owner;
-    cplat_local_lock_lock(entry->mutex);
+    cplat_local_lock_lock(entry->mutex, cplat_timespan_infinity());
     entry->ctx = NULL;
     entry->state = HANDLE_STATE_CLOSED;
     cplat_local_lock_unlock(entry->mutex);
@@ -418,7 +418,7 @@ static struct potr_internal_handle *lookup(potr_context *handle)
         return NULL;
     }
 
-    cplat_local_lock_lock(s_mutex);
+    cplat_local_lock_lock(s_mutex, cplat_timespan_infinity());
 
     if (s_capacity != 0U)
     {

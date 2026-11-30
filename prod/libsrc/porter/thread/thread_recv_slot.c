@@ -47,7 +47,7 @@ void thread_recv_slot_init_ctx(thread_recv_slot *slot, potr_context *ctx)
     slot->peer_session_known = &ctx->peer_session_known;
     slot->reorder_pending = &ctx->reorder_pending;
     slot->reorder_nack_num = &ctx->reorder_nack_num;
-    slot->reorder_deadline_ts = &ctx->reorder_deadline_ts;
+    slot->reorder_deadline = &ctx->reorder_deadline;
     slot->pending_fin = &ctx->pending_fin;
     slot->fin_target_seq = &ctx->fin_target_seq;
     slot->frag_buf = ctx->frag_buf;
@@ -55,8 +55,8 @@ void thread_recv_slot_init_ctx(thread_recv_slot *slot, potr_context *ctx)
     slot->frag_count = &ctx->frag_count;
     slot->frag_compressed = &ctx->frag_compressed;
     slot->health_alive = &ctx->health_alive;
-    slot->last_recv_ts = &ctx->last_recv_ts;
-    slot->path_last_recv_ts = ctx->path_last_recv_ts;
+    slot->last_recv_at = &ctx->last_recv_at;
+    slot->path_last_recv_at = ctx->path_last_recv_at;
     slot->path_ping_state = ctx->path_ping_state;
     slot->remote_path_ping_state = ctx->remote_path_ping_state;
 }
@@ -83,7 +83,7 @@ void thread_recv_slot_init_peer(thread_recv_slot *slot, potr_context *ctx, potr_
     slot->peer_session_known = &peer->peer_session_known;
     slot->reorder_pending = &peer->reorder_pending;
     slot->reorder_nack_num = &peer->reorder_nack_num;
-    slot->reorder_deadline_ts = &peer->reorder_deadline_ts;
+    slot->reorder_deadline = &peer->reorder_deadline;
     slot->pending_fin = &peer->pending_fin;
     slot->fin_target_seq = &peer->fin_target_seq;
     slot->frag_buf = peer->frag_buf;
@@ -91,8 +91,8 @@ void thread_recv_slot_init_peer(thread_recv_slot *slot, potr_context *ctx, potr_
     slot->frag_count = &peer->frag_count;
     slot->frag_compressed = &peer->frag_compressed;
     slot->health_alive = &peer->health_alive;
-    slot->last_recv_ts = &peer->last_recv_ts;
-    slot->path_last_recv_ts = peer->path_last_recv_ts;
+    slot->last_recv_at = &peer->last_recv_at;
+    slot->path_last_recv_at = peer->path_last_recv_at;
     slot->path_ping_state = peer->path_ping_state;
     slot->remote_path_ping_state = peer->remote_path_ping_state;
 }

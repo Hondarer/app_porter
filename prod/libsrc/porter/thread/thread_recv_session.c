@@ -21,7 +21,8 @@
 #include <porter/protocol/window.h>
 #include <porter/potr_path_event.h>
 #include <porter/infra/potr_trace.h>
-#include <cplat/clock/timespec.h>
+#include <cplat/clock/monotonic_time.h>
+#include <cplat/clock/timespan.h>
 #include <cplat/net/endpoint.h>
 #include <cplat/sync/sync.h>
 
@@ -83,9 +84,9 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
      * 新セッションと判定された分岐は LOG のみで return しないため、
      * if-else チェーンを抜けた後に必ず末尾の採用ブロックに到達する。
      */
-    cplat_timespec pkt_session_ts;
+    cplat_utc_time pkt_session_ts;
     session_ts_from_hdr(pkt->session_tv_sec, pkt->session_tv_nsec, &pkt_session_ts);
-    int ts_cmp = cplat_timespec_cmp(&pkt_session_ts, slot->peer_session_ts);
+    int ts_cmp = session_ts_compare(&pkt_session_ts, slot->peer_session_ts);
 
     if (ts_cmp > 0)
     {
@@ -189,7 +190,7 @@ void thread_recv_disconnect_service_all_paths(potr_context *ctx)
     potr_internal_prepared_path_events prepared;
 
     potr_internal_zero_path_states(next_states);
-    cplat_local_lock_lock(ctx->callback_mutex);
+    cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
     potr_internal_sync_service_path_state_locked(ctx, next_states, &prepared);
     potr_internal_emit_service_path_events_locked(ctx, &prepared);
     cplat_local_lock_unlock(ctx->callback_mutex);
@@ -203,7 +204,7 @@ void thread_recv_disconnect_peer_all_paths(potr_context *ctx, potr_internal_peer
     potr_internal_prepared_path_events prepared;
 
     potr_internal_zero_path_states(next_states);
-    cplat_local_lock_lock(ctx->callback_mutex);
+    cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
     potr_internal_sync_peer_path_state_locked(peer, next_states, &prepared);
     potr_internal_emit_peer_path_events_locked(ctx, peer, &prepared);
     cplat_local_lock_unlock(ctx->callback_mutex);
@@ -213,17 +214,17 @@ void thread_recv_disconnect_peer_all_paths(potr_context *ctx, potr_internal_peer
 
 int thread_recv_update_path_health(thread_recv_slot *slot, int path_idx)
 {
-    cplat_timespec now_ts;
+    cplat_monotonic_time now;
 
-    if (cplat_clock_get_monotonic(&now_ts) != CPLAT_OK)
+    if (cplat_monotonic_time_now(&now) != CPLAT_OK)
     {
         cplat_atomic_store_i32(&slot->ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
         potr_internal_send_queue_abort(&slot->ctx->send_queue, POTR_ERR_IO);
         return 0;
     }
 
-    *slot->last_recv_ts = now_ts;
-    slot->path_last_recv_ts[path_idx] = now_ts;
+    *slot->last_recv_at = now;
+    slot->path_last_recv_at[path_idx] = now;
 
     return thread_recv_set_path_ping_state(&slot->path_ping_state[path_idx], POTR_PING_STATE_NORMAL);
 }
@@ -239,7 +240,7 @@ void thread_recv_sync_path_state(thread_recv_slot *slot)
     if (slot->peer != NULL)
     {
         potr_internal_copy_bidir_n1_path_states(slot->peer, next_states);
-        cplat_local_lock_lock(ctx->callback_mutex);
+        cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
         potr_internal_sync_peer_path_state_locked(slot->peer, next_states, &prepared);
         potr_internal_emit_peer_path_events_locked(ctx, slot->peer, &prepared);
         cplat_local_lock_unlock(ctx->callback_mutex);
@@ -265,7 +266,7 @@ void thread_recv_sync_path_state(thread_recv_slot *slot)
         potr_internal_copy_oneway_path_states(ctx, next_states);
     }
 
-    cplat_local_lock_lock(ctx->callback_mutex);
+    cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
     potr_internal_sync_service_path_state_locked(ctx, next_states, &prepared);
     potr_internal_emit_service_path_events_locked(ctx, &prepared);
     cplat_local_lock_unlock(ctx->callback_mutex);
@@ -343,7 +344,7 @@ static void slot_forget_flow_control(thread_recv_slot *slot)
     {
         if (slot->peer->send_window_mutex != NULL)
         {
-            cplat_local_lock_lock(slot->peer->send_window_mutex);
+            cplat_local_lock_lock(slot->peer->send_window_mutex, cplat_timespan_infinity());
             next_seq = slot->peer->send_window.next_seq;
             cplat_local_lock_unlock(slot->peer->send_window_mutex);
         }
@@ -352,12 +353,12 @@ static void slot_forget_flow_control(thread_recv_slot *slot)
             next_seq = slot->peer->send_window.next_seq;
         }
 
-        slot->peer->flow_first_limit_ms = 0U;
-        slot->peer->flow_request_expire_ms = 0U;
+        slot->peer->flow_first_limit_at = (cplat_monotonic_time){0, 0};
+        slot->peer->flow_request_expire_at = (cplat_monotonic_time){0, 0};
         slot->peer->flow_send_limit = POTR_FLOW_SEND_LIMIT_UNNOTIFIED | (uint64_t)next_seq;
-        slot->peer->flow_limit_stalled_ms = 0U;
-        slot->peer->flow_query_next_ms = 0U;
-        slot->peer->flow_query_interval_ms = 0U;
+        slot->peer->flow_limit_stalled_at = (cplat_monotonic_time){0, 0};
+        slot->peer->flow_query_next_at = (cplat_monotonic_time){0, 0};
+        slot->peer->flow_query_interval = cplat_timespan_zero();
         potr_internal_flow_control_peer_clear_blocking(slot->ctx, slot->peer);
         potr_internal_flow_control_peer_sync(slot->ctx, slot->peer);
         return;
@@ -370,7 +371,7 @@ static void slot_forget_flow_control(thread_recv_slot *slot)
 
     if (slot->ctx->send_window_mutex != NULL)
     {
-        cplat_local_lock_lock(slot->ctx->send_window_mutex);
+        cplat_local_lock_lock(slot->ctx->send_window_mutex, cplat_timespan_infinity());
         next_seq = slot->ctx->send_window.next_seq;
         cplat_local_lock_unlock(slot->ctx->send_window_mutex);
     }
@@ -379,9 +380,9 @@ static void slot_forget_flow_control(thread_recv_slot *slot)
         next_seq = slot->ctx->send_window.next_seq;
     }
 
-    cplat_local_lock_lock(slot->ctx->flow_limit_mutex);
-    cplat_atomic_store_u64(&slot->ctx->flow_first_limit_ms, 0U, CPLAT_MEMORY_ORDER_RELEASE);
-    cplat_atomic_store_u64(&slot->ctx->flow_request_expire_ms, 0U, CPLAT_MEMORY_ORDER_RELEASE);
+    cplat_local_lock_lock(slot->ctx->flow_limit_mutex, cplat_timespan_infinity());
+    (void)potr_internal_monotonic_atomic_time_store(&slot->ctx->flow_first_limit_at, (cplat_monotonic_time){0, 0});
+    (void)potr_internal_monotonic_atomic_time_store(&slot->ctx->flow_request_expire_at, (cplat_monotonic_time){0, 0});
     cplat_atomic_store_u64(&slot->ctx->flow_send_limit, POTR_FLOW_SEND_LIMIT_UNNOTIFIED | (uint64_t)next_seq,
                            CPLAT_MEMORY_ORDER_RELEASE);
     cplat_local_lock_unlock(slot->ctx->flow_limit_mutex);

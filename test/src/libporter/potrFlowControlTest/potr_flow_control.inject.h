@@ -4,8 +4,8 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-int potr_test_finish_limit_expiry(potr_context *ctx, uint64_t send_limit, uint64_t received_ms,
-                                  uint64_t last_packet_ms);
+int potr_test_finish_limit_expiry(potr_context *ctx, uint64_t send_limit, cplat_monotonic_time received_at,
+                                  cplat_monotonic_time last_packet_at);
 #ifdef __cplusplus
 }
 #endif

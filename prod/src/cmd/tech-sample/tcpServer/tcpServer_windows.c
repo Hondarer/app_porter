@@ -25,7 +25,9 @@
  */
 
 #include <cplat/base/platform.h>
+#include <cplat/clock/timespan.h>
 #include <cplat/crt/stdlib.h>
+#include <cplat/sync/sync.h>
 
 #if defined(PLATFORM_WINDOWS)
 
@@ -863,7 +865,8 @@ static void worker_loop(const char *pipe_name, int conns_per_worker)
             if (active_count == 0)
             {
                 /* アクティブな接続がない場合は、パイプを確認する周期だけ待ってからパイプを再確認する。 */
-                cplat_sleep_ms(TCPSERVER_WORKER_PIPE_POLL_MS);
+                cplat_timespan pipe_poll_interval = {0, (int64_t)TCPSERVER_WORKER_PIPE_POLL_MS * 1000000LL};
+                cplat_sleep(pipe_poll_interval);
                 continue;
             }
 

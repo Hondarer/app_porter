@@ -6,7 +6,7 @@
 #include <mock_porter.h>
 
 MOCK_WEAK_IMPL(potr_internal_peer_context *, potr_internal_peer_find_by_session, const potr_context *ctx,
-               uint32_t session_id, const cplat_timespec *session_ts)
+               uint32_t session_id, const cplat_utc_time *session_ts)
 {
     potr_internal_peer_context *mock_ret = nullptr;
     if (_mock_porter != nullptr)

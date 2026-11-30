@@ -246,11 +246,11 @@ def build_service_config(
     is_receiver = side == case.receiver_os
     config = {
         "global": {
-            "udp_health_interval_ms": 500,
-            "udp_health_timeout_ms": 5000,
-            "tcp_health_interval_ms": 500,
-            "tcp_health_timeout_ms": 5000,
-            "tcp_close_timeout_ms": 1000,
+            "udp_health_interval": "500ms",
+            "udp_health_timeout": "5000ms",
+            "tcp_health_interval": "500ms",
+            "tcp_health_timeout": "5000ms",
+            "tcp_close_timeout": "1000ms",
         },
         "services": {},
     }

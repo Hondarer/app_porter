@@ -68,7 +68,9 @@
 #include <cplat/argparser/argparser.h>
 #include <cplat/crt/stdlib.h>
 #include <cplat/base/platform.h>
-#include <cplat/clock/clock.h>
+#include <cplat/clock/monotonic_time.h>
+#include <cplat/clock/timespan.h>
+#include <cplat/clock/utc_time.h>
 #include <cplat/crt/path.h>
 #include <cplat/crt/stdio.h>
 #include <cplat/prompt/pinned_prompt.h>
@@ -178,7 +180,7 @@ static cplat_trace_level s_trace_level = CPLAT_TRACE_LEVEL_NONE;
 static int s_tracer_started = 0;
 
 /** 受信コールバックを遅らせる時間 [ms]。--recv-delay-ms で設定する。受信スレッドから参照する。 */
-static int s_recv_delay_ms = 0;
+static cplat_timespan s_recv_delay = {0};
 
 /** burst のメッセージを受けた側の集計。受信コールバックだけが更新する。 */
 typedef struct porter_test_burst_receive
@@ -210,13 +212,14 @@ static int is_text_data(const void *data, size_t len);
 static void porter_test_shutdown_request_callback(const cplat_shutdown_event *event, void *context);
 static void write_u32_le(unsigned char *dest, uint32_t value);
 static uint32_t read_u32_le(const unsigned char *src);
-static uint64_t monotonic_ms(void);
+static cplat_monotonic_time monotonic_now(void);
+static uint64_t elapsed_milliseconds(const cplat_monotonic_time *start, const cplat_monotonic_time *end);
 static int is_burst_message(const void *data, size_t len);
 static void on_burst_message(const void *data);
 static int format_path_states(char *dest, size_t dest_size, const int *states);
 static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, const void *data, size_t len);
 static void trace_console_hook(cplat_tracer_hook_entry *prev, cplat_tracer *handle, cplat_trace_level level,
-                               const cplat_timespec *timestamp, const char *message, void *context);
+                               const cplat_utc_time *timestamp, const char *message, void *context);
 static int parse_trace_level(const char *str, cplat_trace_level *out);
 static int parse_role(const char *str, potr_role *out);
 static char *skip_spaces(char *p);
@@ -332,7 +335,11 @@ int main(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
-    s_recv_delay_ms = recv_delay_ms;
+    if (cplat_timespan_from_milliseconds(recv_delay_ms, &s_recv_delay) != CPLAT_OK)
+    {
+        (void)fprintf(stderr, "エラー: --recv-delay-ms を時間幅へ変換できませんでした。\n");
+        return EXIT_FAILURE;
+    }
 
     if (log_level != NULL)
     {
@@ -502,7 +509,7 @@ static cplat_local_lock *get_screen_stop_lock(void)
 /* 終了要求 callback から参照される画面ハンドルを更新し、破棄直前に NULL 化する。 */
 static void set_stop_target_screen(cplat_local_lock *stop_lock, cplat_pinned_prompt *screen)
 {
-    cplat_local_lock_lock(stop_lock);
+    cplat_local_lock_lock(stop_lock, cplat_timespan_infinity());
     s_stop_target_screen = screen;
     cplat_local_lock_unlock(stop_lock);
 }
@@ -569,7 +576,7 @@ static void porter_test_shutdown_request_callback(const cplat_shutdown_event *ev
     stop_lock = get_screen_stop_lock();
     if (stop_lock != NULL)
     {
-        cplat_local_lock_lock(stop_lock);
+        cplat_local_lock_lock(stop_lock, cplat_timespan_infinity());
         if (s_stop_target_screen != NULL)
         {
             stop_result = cplat_pinned_prompt_stop_input(s_stop_target_screen);
@@ -608,21 +615,42 @@ static uint32_t read_u32_le(const unsigned char *src)
 }
 
 /**
- *  @brief          単調クロックの現在値を [ms] で返します。
- *  @return         現在値を返します。取得に失敗した場合は 0 を返します。
+ *  @brief          単調クロックの現在値を返します。
+ *  @return         現在値を返します。取得に失敗した場合はゼロ値を返します。
  *
  *  経過時間の表示と送信の打ち切り判定だけに使うため、失敗した場合は経過時間が 0 になるだけで、呼び出し元へ通知しません。
  */
-static uint64_t monotonic_ms(void)
+static cplat_monotonic_time monotonic_now(void)
 {
-    uint64_t now = 0U;
+    cplat_monotonic_time now = {0};
 
-    if (cplat_clock_get_monotonic_ms(&now) != CPLAT_OK)
+    if (cplat_monotonic_time_now(&now) != CPLAT_OK)
     {
-        now = 0U;
+        now.tv_sec = 0;
+        now.tv_nsec = 0;
     }
 
     return now;
+}
+
+/**
+ *  @brief          単調時刻間の経過時間を [ms] で返します。
+ *  @param[in]      start 開始時刻。
+ *  @param[in]      end   終了時刻。
+ *  @return         経過時間を返します。差または変換に失敗した場合は 0 を返します。
+ */
+static uint64_t elapsed_milliseconds(const cplat_monotonic_time *start, const cplat_monotonic_time *end)
+{
+    cplat_timespan elapsed = {0};
+    int64_t milliseconds = 0;
+
+    if (cplat_monotonic_time_difference(end, start, &elapsed) != CPLAT_OK ||
+        cplat_timespan_to_milliseconds(&elapsed, &milliseconds) != CPLAT_OK || milliseconds < 0)
+    {
+        return 0U;
+    }
+
+    return (uint64_t)milliseconds;
 }
 
 /**
@@ -776,9 +804,9 @@ static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, 
     /* POTR_EVENT_DATA を受けるたびに指定した時間だけ待ち、受信側の処理が遅い状況を作る。 */
     if (event == POTR_EVENT_DATA)
     {
-        if (s_recv_delay_ms > 0)
+        if (s_recv_delay.tv_sec > 0 || s_recv_delay.tv_nsec > 0)
         {
-            cplat_sleep_ms(s_recv_delay_ms);
+            cplat_sleep(s_recv_delay);
         }
 
         if (is_burst_message(data, len))
@@ -914,12 +942,12 @@ static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, 
  *  @param[in]      context   しきい値レベル (cplat_trace_level *) を指すポインター。
  */
 static void trace_console_hook(cplat_tracer_hook_entry *prev, cplat_tracer *handle, cplat_trace_level level,
-                               const cplat_timespec *timestamp, const char *message, void *context)
+                               const cplat_utc_time *timestamp, const char *message, void *context)
 {
     static const char lc_table[] = {'C', 'E', 'W', 'I', 'V', 'D'};
     cplat_trace_level threshold = *(const cplat_trace_level *)context;
     cplat_trace_level display_level = level;
-    char ts[CPLAT_CLOCK_ISO8601_LOCAL_MSEC_LEN + 1];
+    char ts[48];
     char lc;
 
     /* 強制出力は、しきい値によらず出力する指定であり、記録の重大度は対応する通常のレベルと同じである。 */
@@ -940,7 +968,7 @@ static void trace_console_hook(cplat_tracer_hook_entry *prev, cplat_tracer *hand
         }
 
         /* 失敗時も既定の時刻文字列が格納され、表示の時刻欄だけが変わるため、戻り値は明示的に破棄する。 */
-        (void)cplat_clock_format_realtime_iso8601_local(ts, sizeof(ts), timestamp);
+        (void)cplat_utc_time_format_rfc3339(timestamp, 3, ts, sizeof(ts));
         /* 利用者が画面で確認するトレースの表示であり、失敗を伝える先がないため、戻り値は明示的に破棄する。 */
         (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR, "%s %c %s\n", ts, lc, message);
     }
@@ -1410,7 +1438,9 @@ static void apply_burst_command(potr_context *handle, char *cursor)
     uint32_t sequence;
     uint32_t sent = 0U;
     uint64_t full_count = 0U;
-    uint64_t started_ms;
+    cplat_monotonic_time started_at;
+    cplat_timespan retry_wait = {0};
+    cplat_timespan stall_limit = {0};
     uint64_t elapsed_ms;
     const char *result_label = "ok";
     int result_code = POTR_OK;
@@ -1458,6 +1488,14 @@ static void apply_burst_command(potr_context *handle, char *cursor)
     count = (uint32_t)count_value;
     bytes = (size_t)bytes_value;
 
+    if (cplat_timespan_from_milliseconds(BURST_RETRY_WAIT_MS, &retry_wait) != CPLAT_OK ||
+        cplat_timespan_from_milliseconds(BURST_STALL_LIMIT_MS, &stall_limit) != CPLAT_OK)
+    {
+        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                         "エラー: burst の待ち時間を構築できませんでした。\n");
+        return;
+    }
+
     buffer = (unsigned char *)cplat_malloc(bytes);
     if (buffer == NULL)
     {
@@ -1481,10 +1519,11 @@ static void apply_burst_command(potr_context *handle, char *cursor)
     (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
                                      "burst 送信中: %u 件、%zu バイト、blocking=%d\n", count, bytes, blocking);
 
-    started_ms = monotonic_ms();
+    started_at = monotonic_now();
     for (sequence = 0U; sequence < count; sequence++)
     {
-        uint64_t stall_started_ms = 0U;
+        cplat_monotonic_time stall_started_at = {0};
+        int stall_started = 0;
         int send_ret;
 
         if (cplat_atomic_load_i32(&s_running, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
@@ -1503,11 +1542,17 @@ static void apply_burst_command(potr_context *handle, char *cursor)
             }
 
             full_count++;
-            if (stall_started_ms == 0U)
+            cplat_monotonic_time now = monotonic_now();
+            cplat_timespan stalled_for = {0};
+            int stalled_order = 0;
+
+            if (!stall_started)
             {
-                stall_started_ms = monotonic_ms();
+                stall_started_at = now;
+                stall_started = 1;
             }
-            else if (monotonic_ms() - stall_started_ms > BURST_STALL_LIMIT_MS)
+            else if (cplat_monotonic_time_difference(&now, &stall_started_at, &stalled_for) == CPLAT_OK &&
+                     cplat_timespan_compare(&stalled_for, &stall_limit, &stalled_order) == CPLAT_OK && stalled_order > 0)
             {
                 break;
             }
@@ -1517,7 +1562,7 @@ static void apply_burst_command(potr_context *handle, char *cursor)
                 break;
             }
 
-            cplat_sleep_ms(BURST_RETRY_WAIT_MS);
+            cplat_sleep(retry_wait);
         }
 
         if (send_ret == POTR_ERR_FULL)
@@ -1536,7 +1581,10 @@ static void apply_burst_command(potr_context *handle, char *cursor)
         sent++;
     }
 
-    elapsed_ms = monotonic_ms() - started_ms;
+    {
+        cplat_monotonic_time finished_at = monotonic_now();
+        elapsed_ms = elapsed_milliseconds(&started_at, &finished_at);
+    }
     cplat_free(buffer);
 
     if (result_code != POTR_OK)

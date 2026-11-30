@@ -11,7 +11,7 @@
 #include <porter/protocol/packet.h>
 #include <porter/protocol/packet_seal.h>
 #include <cplat/net/socket.h>
-#include <cplat/clock/timespec.h>
+#include <cplat/clock/monotonic_time.h>
 #include <cplat/net/endpoint.h>
 
 /** ハンドシェイク専用の状態。通信の経路状態と受信ウィンドウから独立しています。 */
@@ -20,14 +20,15 @@ typedef struct potr_internal_certificate_state
     struct potr_internal_certificate_flight *flight; /**< 他の経路への複製に使う直近の DTLS 出力。 */
     potr_internal_auth_session *session; /**< 所有する認証セッション。 */
     potr_internal_tx_session transmit; /**< 認証前の N:1 自セッションの送出状態。ピア生成時に引き継ぎます。 */
-    cplat_timespec local_timestamp; /**< 導出文脈に使う自セッションの開始時刻。 */
+    cplat_utc_time local_timestamp; /**< 導出文脈に使う自セッションの開始時刻。 */
     uint32_t local_identifier; /**< 導出文脈に使う自セッション識別子。 */
     int identity_padding; /**< 8 バイト境界のパディング。 */
     uint8_t send_key[POTR_CRYPTO_KEY_SIZE]; /**< 自端から相手への鍵。 */
     uint8_t receive_key[POTR_CRYPTO_KEY_SIZE]; /**< 相手から自端への鍵。 */
     uint8_t peer_identity[POTR_IDENTITY_SIZE]; /**< 相手のセッション識別子の NBO 表現。 */
     cplat_ipv4_endpoint destination[POTR_MAX_PATH]; /**< ハンドシェイク専用の返送先。 */
-    uint64_t retry_ms; /**< ハンドシェイクを開始した単調増加時刻 [ms]。 */
+    int retry_alignment_padding; /**< retry_at を 8 バイト境界に揃えるパディング。 */
+    cplat_monotonic_time retry_at; /**< ハンドシェイクを開始した単調時刻。 */
     int established; /**< 鍵の導出が完了したか。 */
     int peer_known; /**< 導出文脈の相手識別子を取得したか。 */
     int client; /**< 自端がクライアントか。 */
@@ -73,10 +74,10 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
 /**
  *  @brief          UDP の開始、DTLS の再送と周期的な再試行を処理します。
  *  @param[in,out]  ctx サービス。NULL は無処理です。
- *  @param[in]      now_ms 単調増加時刻 [ms]。
+ *  @param[in]      now  現在の単調時刻。
  *  @note           UDP 受信スレッドから呼びます。各認証セッションの操作は内部で直列化します。
  */
-void potr_internal_certificate_tick(potr_context *ctx, uint64_t now_ms);
+void potr_internal_certificate_tick(potr_context *ctx, cplat_monotonic_time now);
 /**
  *  @brief          パケットに対応する方向別の鍵をコピーします。
  *  @param[in,out]  ctx サービス。NULL は不可です。

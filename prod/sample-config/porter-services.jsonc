@@ -4,10 +4,10 @@
   "global": {
     "window_size": 64,
     "max_payload": 1400,
-    "udp_health_interval_ms": 3000,
-    "udp_health_timeout_ms": 10000,
-    "tcp_health_interval_ms": 10000,
-    "tcp_health_timeout_ms": 31000,
+    "udp_health_interval": "3s",
+    "udp_health_timeout": "10s",
+    "tcp_health_interval": "10s",
+    "tcp_health_timeout": "31s",
     // フロー制御: 受信側の通知キューの容量 (バイト)。0 または省略で無効。
     // 指定すると、受信側の未処理の DATA が容量の 80% を超えたときに送信側の送出を止め、
     // 50% を下回ったときに再開する。容量の決め方は docs/config.md の「フロー制御の設定」を参照。
@@ -21,7 +21,7 @@
     // 1 対 N の送信側および N:1 サーバーで、遅い相手を除外または切断する数の上限 (台数と %、-1 で無効) と猶予時間 (ms)。
     // "flow_control_excluded_receiver_count": 1,
     // "flow_control_excluded_receiver_percent": 10,
-    // "flow_control_grace_ms": 200,
+    // "flow_control_grace": "200ms",
     // multicast と broadcast の送信側が監視対象から受けるフロー制御パケットの予算 (DATA 100 パケットあたりの数) と、
     // 監視する数の下限 (台数)。説明は docs/config.md の「multicast と broadcast の監視対象」を参照。
     // "flow_control_feedback_percent": 5,
@@ -59,7 +59,7 @@
       "src_addr1": "192.168.1.10",
       "dst_addr1": "192.168.1.20",
       "dst_port": 5005,
-      "pack_wait_ms": 5
+      "pack_wait": "5ms"
     },
     // 暗号化: 64 桁の十六進鍵。
     "1006": {

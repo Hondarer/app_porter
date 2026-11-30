@@ -29,8 +29,8 @@ TEST(pathGroupContextTest, n1_peers_select_independently)
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR_N1;
     ctx.service.path_group[0] = 1;
     ctx.service.path_group[1] = 3;
-    ctx.health_interval_ms = 10;
-    ctx.health_timeout_ms = 100;
+    ctx.health_interval = potr_time_setting{cplat_timespan{0, 10000000}, POTR_TIME_CONTROL_VALUE, 0U};
+    ctx.health_timeout = potr_time_setting{cplat_timespan{0, 100000000}, POTR_TIME_CONTROL_VALUE, 0U};
     ctx.n_path = 2;
     ctx.sock[0] = static_cast<cplat_socket>(7);
     ctx.sock[1] = static_cast<cplat_socket>(8);
@@ -43,9 +43,11 @@ TEST(pathGroupContextTest, n1_peers_select_independently)
     }
     peers[0].path_logical_alive[0] = 1;
     peers[1].path_logical_alive[1] = 1;
-    ON_CALL(mock_cplat, cplat_clock_get_monotonic_ms(_))
-        .WillByDefault(DoAll(SetArgPointee<0>(1000), Return(CPLAT_OK)));
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_)).WillByDefault(Return());
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
+        *out = cplat_monotonic_time{1, 0};
+        return CPLAT_OK;
+    });
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 2 ピアの異なる論理接続状態を用意し、単一スレッドで判定する。
     // Pre-Assert

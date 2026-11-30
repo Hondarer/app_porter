@@ -12,8 +12,6 @@
  */
 
 #include <cplat/base/platform.h>
-#include <cplat/base/wait.h>
-#include <cplat/clock/clock.h>
 #include <cplat/crt/stdlib.h>
 #include <stdlib.h>
 #include <string.h>
@@ -126,7 +124,7 @@ void potr_internal_send_queue_dispose(potr_internal_send_queue *q)
 int potr_internal_send_queue_push(potr_internal_send_queue *q, potr_peer_id peer_id, uint16_t flags,
                                   const void *payload, uint16_t payload_len, uint64_t *ticket)
 {
-    cplat_local_lock_lock(q->mutex);
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
     /* 待機中断理由を空き不足より先に返す。potr_internal_send_queue_check_space() と同じ優先順位にするためである。 */
     if (q->failure != POTR_OK)
@@ -150,14 +148,14 @@ int potr_internal_send_queue_push(potr_internal_send_queue *q, potr_peer_id peer
 
 /* Doxygen コメントは、ヘッダーに記載 */
 
-void potr_internal_send_queue_wait_flow(potr_internal_send_queue *q, uint64_t *generation, int timeout_ms)
+void potr_internal_send_queue_wait_flow(potr_internal_send_queue *q, uint64_t *generation, cplat_timespan timeout)
 {
-    cplat_local_lock_lock(q->mutex);
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
     if (q->failure == POTR_OK && q->flow_generation == *generation)
     {
         /* 通知と時間切れのどちらで戻っても、呼び出し元が抑制の状態を確認し直すため、戻り値は明示的に破棄する。 */
-        (void)cplat_condvar_timed_wait(q->flow_changed, q->mutex, timeout_ms);
+        (void)cplat_condvar_wait(q->flow_changed, q->mutex, timeout);
     }
 
     *generation = q->flow_generation;
@@ -173,7 +171,7 @@ void potr_internal_send_queue_wake_flow(potr_internal_send_queue *q)
         return;
     }
 
-    cplat_local_lock_lock(q->mutex);
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
     q->flow_generation++;
     cplat_condvar_broadcast(q->flow_changed);
     cplat_local_lock_unlock(q->mutex);
@@ -185,7 +183,7 @@ int potr_internal_send_queue_check_space(potr_internal_send_queue *q, size_t ent
 {
     int ret = POTR_OK;
 
-    cplat_local_lock_lock(q->mutex);
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
     if (q->failure != POTR_OK)
     {
@@ -208,7 +206,7 @@ int potr_internal_send_queue_push_wait(potr_internal_send_queue *q, potr_peer_id
                                        const void *payload, uint16_t payload_len, cplat_atomic_i32 *running,
                                        uint64_t *ticket)
 {
-    cplat_local_lock_lock(q->mutex);
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
     /*
      * count + inflight < depth が保証されるまで待機する。
@@ -222,7 +220,7 @@ int potr_internal_send_queue_push_wait(potr_internal_send_queue *q, potr_peer_id
             return POTR_ERR_CANCELED;
         }
 
-        cplat_condvar_wait(q->not_full, q->mutex);
+        cplat_condvar_wait(q->not_full, q->mutex, cplat_timespan_infinity());
     }
 
     if (q->failure != POTR_OK)
@@ -243,7 +241,7 @@ int potr_internal_send_queue_push_wait(potr_internal_send_queue *q, potr_peer_id
 int potr_internal_send_queue_pop(potr_internal_send_queue *q, potr_internal_payload_elem *item_out,
                                  cplat_atomic_i32 *running)
 {
-    cplat_local_lock_lock(q->mutex);
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
     while (q->failure == POTR_OK && q->count == 0)
     {
@@ -253,7 +251,7 @@ int potr_internal_send_queue_pop(potr_internal_send_queue *q, potr_internal_payl
             return POTR_ERR_CANCELED;
         }
 
-        cplat_condvar_wait(q->not_empty, q->mutex);
+        cplat_condvar_wait(q->not_empty, q->mutex, cplat_timespan_infinity());
     }
 
     if (q->failure != POTR_OK)
@@ -281,7 +279,7 @@ int potr_internal_send_queue_pop(potr_internal_send_queue *q, potr_internal_payl
 
 int potr_internal_send_queue_peek(potr_internal_send_queue *q, potr_internal_payload_elem *item_out)
 {
-    cplat_local_lock_lock(q->mutex);
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
     if (q->count == 0)
     {
@@ -306,14 +304,14 @@ int potr_internal_send_queue_peek(potr_internal_send_queue *q, potr_internal_pay
 /* Doxygen コメントは、ヘッダーに記載 */
 
 int potr_internal_send_queue_peek_timed(potr_internal_send_queue *q, potr_internal_payload_elem *item_out,
-                                        int timeout_ms)
+                                        cplat_timespan timeout)
 {
-    cplat_local_lock_lock(q->mutex);
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
     if (q->count == 0)
     {
         /* 待機の後に q->count を再検査し、空ならタイムアウトとして扱うため、戻り値は明示的に破棄する。 */
-        (void)cplat_condvar_timed_wait(q->not_empty, q->mutex, timeout_ms);
+        (void)cplat_condvar_wait(q->not_empty, q->mutex, timeout);
     }
 
     if (q->count == 0)
@@ -340,7 +338,7 @@ int potr_internal_send_queue_peek_timed(potr_internal_send_queue *q, potr_intern
 
 int potr_internal_send_queue_try_pop(potr_internal_send_queue *q, potr_internal_payload_elem *item_out)
 {
-    cplat_local_lock_lock(q->mutex);
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
     if (q->count == 0)
     {
@@ -369,7 +367,7 @@ int potr_internal_send_queue_try_pop(potr_internal_send_queue *q, potr_internal_
 
 void potr_internal_send_queue_defer(potr_internal_send_queue *q)
 {
-    cplat_local_lock_lock(q->mutex);
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
     q->completed_seq++;
     cplat_condvar_broadcast(q->progress);
     cplat_local_lock_unlock(q->mutex);
@@ -379,7 +377,7 @@ void potr_internal_send_queue_defer(potr_internal_send_queue *q)
 
 void potr_internal_send_queue_complete_deferred(potr_internal_send_queue *q)
 {
-    cplat_local_lock_lock(q->mutex);
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
     if (q->inflight > 0U)
     {
@@ -399,7 +397,7 @@ void potr_internal_send_queue_complete_deferred(potr_internal_send_queue *q)
 
 void potr_internal_send_queue_complete(potr_internal_send_queue *q)
 {
-    cplat_local_lock_lock(q->mutex);
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
     complete_locked(q);
     cplat_local_lock_unlock(q->mutex);
 }
@@ -408,7 +406,7 @@ void potr_internal_send_queue_complete(potr_internal_send_queue *q)
 
 void potr_internal_send_queue_complete_failed(potr_internal_send_queue *q, int error)
 {
-    cplat_local_lock_lock(q->mutex);
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
     /* 完了数に 1 を足した番号が、これから完了するエントリの番号である。 */
     q->failed_seq = q->completed_seq + 1U;
@@ -421,11 +419,11 @@ void potr_internal_send_queue_complete_failed(potr_internal_send_queue *q, int e
 
 void potr_internal_send_queue_wait_drained(potr_internal_send_queue *q)
 {
-    cplat_local_lock_lock(q->mutex);
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
     while (q->failure == POTR_OK && (q->count > 0U || q->inflight > 0U))
     {
-        cplat_condvar_wait(q->drained, q->mutex);
+        cplat_condvar_wait(q->drained, q->mutex, cplat_timespan_infinity());
     }
 
     cplat_local_lock_unlock(q->mutex);
@@ -433,7 +431,7 @@ void potr_internal_send_queue_wait_drained(potr_internal_send_queue *q)
 
 /* Doxygen コメントは、ヘッダーに記載 */
 
-int potr_internal_send_queue_wait_drained_until(potr_internal_send_queue *q, uint64_t deadline_ms)
+int potr_internal_send_queue_wait_drained_until(potr_internal_send_queue *q, cplat_monotonic_time deadline)
 {
     int result = POTR_OK;
 
@@ -442,35 +440,39 @@ int potr_internal_send_queue_wait_drained_until(potr_internal_send_queue *q, uin
         return POTR_OK;
     }
 
-    cplat_local_lock_lock(q->mutex);
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
     while (q->failure == POTR_OK && (q->count > 0U || q->inflight > 0U))
     {
-        uint64_t now_ms;
-        uint64_t remaining;
-        int wait_ms;
+        cplat_monotonic_time now;
+        cplat_timespan remaining;
+        int order = 0;
 
-        if (cplat_clock_get_monotonic_ms(&now_ms) != CPLAT_OK)
+        if (cplat_monotonic_time_now(&now) != CPLAT_OK)
         {
             result = POTR_ERR_IO;
             break;
         }
 
-        if (now_ms >= deadline_ms)
+        if (cplat_monotonic_time_compare(&now, &deadline, &order) != CPLAT_OK)
+        {
+            result = POTR_ERR_IO;
+            break;
+        }
+        if (order >= 0)
         {
             result = POTR_ERR_TIMEOUT;
             break;
         }
 
-        remaining = deadline_ms - now_ms;
-        if (remaining > (uint64_t)((uint32_t)CPLAT_WAIT_FOREVER - 1U))
+        if (cplat_monotonic_time_difference(&deadline, &now, &remaining) != CPLAT_OK)
         {
-            remaining = (uint64_t)((uint32_t)CPLAT_WAIT_FOREVER - 1U);
+            result = POTR_ERR_IO;
+            break;
         }
-        wait_ms = (int)remaining;
 
         /* 通知と期限切れのいずれもループ先頭で条件と絶対期限を再判定するため、戻り値は明示的に破棄する。 */
-        (void)cplat_condvar_timed_wait(q->drained, q->mutex, wait_ms);
+        (void)cplat_condvar_wait(q->drained, q->mutex, remaining);
     }
 
     if (result == POTR_OK && q->failure == POTR_ERR_TIMEOUT && (q->count > 0U || q->inflight > 0U))
@@ -487,11 +489,11 @@ int potr_internal_send_queue_wait_drained_until(potr_internal_send_queue *q, uin
 
 void potr_internal_send_queue_wait_ticket(potr_internal_send_queue *q, uint64_t ticket)
 {
-    cplat_local_lock_lock(q->mutex);
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
     while (q->failure == POTR_OK && q->completed_seq < ticket)
     {
-        cplat_condvar_wait(q->progress, q->mutex);
+        cplat_condvar_wait(q->progress, q->mutex, cplat_timespan_infinity());
     }
 
     cplat_local_lock_unlock(q->mutex);
@@ -503,7 +505,7 @@ int potr_internal_send_queue_ticket_result(potr_internal_send_queue *q, uint64_t
 {
     int result = POTR_OK;
 
-    cplat_local_lock_lock(q->mutex);
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
     if (q->failed_seq != 0U && q->failed_seq >= first_ticket)
     {
@@ -519,7 +521,7 @@ int potr_internal_send_queue_ticket_result(potr_internal_send_queue *q, uint64_t
 
 void potr_internal_send_queue_lock_push(potr_internal_send_queue *q)
 {
-    cplat_local_lock_lock(q->push_mutex);
+    cplat_local_lock_lock(q->push_mutex, cplat_timespan_infinity());
 }
 
 /* Doxygen コメントは、ヘッダーに記載 */
@@ -533,7 +535,7 @@ void potr_internal_send_queue_unlock_push(potr_internal_send_queue *q)
 
 void potr_internal_send_queue_shutdown(potr_internal_send_queue *q)
 {
-    cplat_local_lock_lock(q->mutex);
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
     cplat_condvar_broadcast(q->not_empty);
     cplat_condvar_broadcast(q->not_full);
     cplat_local_lock_unlock(q->mutex);

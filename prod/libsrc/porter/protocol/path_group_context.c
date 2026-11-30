@@ -32,14 +32,14 @@ int potr_internal_path_group_select(potr_context *ctx, potr_internal_peer_contex
         return POTR_ERR_INVALID_ARGUMENT;
     }
     state = &ctx->path_group_state;
-    if (cplat_clock_get_monotonic_ms(&input.now_ms) != CPLAT_OK)
+    if (cplat_monotonic_time_now(&input.now) != CPLAT_OK)
     {
         return POTR_ERR_IO;
     }
-    input.started_ms = ctx->started_ms;
-    input.timeout_ms = ctx->health_timeout_ms;
-    input.interval_ms = ctx->health_interval_ms;
-    input.failback_ms = ctx->service.group_failback_ms;
+    input.started_at = ctx->started_at;
+    input.timeout = ctx->health_timeout.value;
+    input.interval = ctx->health_interval.value;
+    input.failback = ctx->service.group_failback.value;
     input.type = ctx->service.type;
     memcpy(input.group, ctx->service.path_group, sizeof(input.group));
 
@@ -48,7 +48,7 @@ int potr_internal_path_group_select(potr_context *ctx, potr_internal_peer_contex
     {
         if (is_tcp_type(ctx->service.type))
         {
-            cplat_local_lock_lock(ctx->tcp_send_mutex[i]);
+            cplat_local_lock_lock(ctx->tcp_send_mutex[i], cplat_timespan_infinity());
             input.available[i] = (uint8_t)(ctx->tcp_conn_fd[i] != CPLAT_INVALID_SOCKET);
             cplat_local_lock_unlock(ctx->tcp_send_mutex[i]);
         }
@@ -58,7 +58,7 @@ int potr_internal_path_group_select(potr_context *ctx, potr_internal_peer_contex
                 (peer == NULL || !endpoint_is_unset(&peer->dest_addr[i])));
         }
     }
-    cplat_local_lock_lock(ctx->callback_mutex);
+    cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
     if (peer != NULL)
     {
         state = &peer->path_group_state;
@@ -78,7 +78,7 @@ int potr_internal_path_group_select(potr_context *ctx, potr_internal_peer_contex
     input.report_received = (uint8_t)ctx->report_received;
     if (is_oneway_udp_type(ctx->service.type) && !is_raw_type(ctx->service.type))
     {
-        input.reported_groups = potr_internal_receiver_groups_locked(ctx, input.now_ms);
+        input.reported_groups = potr_internal_receiver_groups_at_locked(ctx, input.now);
     }
     potr_internal_path_group_evaluate(&input, state, state, result);
     if (result->changed)

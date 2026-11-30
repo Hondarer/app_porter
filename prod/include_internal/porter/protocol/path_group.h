@@ -9,13 +9,15 @@
 #define POTR_PROTOCOL_PATH_GROUP_H
 
 #include <stdint.h>
+#include <cplat/clock/monotonic_time.h>
+#include <cplat/clock/timespan.h>
 #include <porter/porter_type.h>
 #include <porter/porter_const.h>
 
 /** グループ選択の継続状態。ゼロ初期化して使用します。 */
 typedef struct potr_internal_path_group_state
 {
-    uint64_t candidate_since_ms; /**< 切り戻し候補の連続到達開始時刻 [ms]。 */
+    cplat_monotonic_time candidate_since; /**< 切り戻し候補の連続到達開始時刻。 */
     uint8_t selected; /**< 選択中のグループ。0 は未選択。 */
     uint8_t candidate; /**< 切り戻し候補。0 は候補なし。 */
     uint8_t confirmed; /**< 到達状態を一度以上確認したか。 */
@@ -26,18 +28,18 @@ typedef struct potr_internal_path_group_state
 /** 現在時刻と経路状態のスナップショット。 */
 typedef struct potr_internal_path_group_input
 {
-    uint64_t now_ms; /**< 単調増加時刻 [ms]。 */
-    uint64_t started_ms; /**< サービス起動時刻 [ms]。 */
-    uint32_t failback_ms; /**< 設定値。0 は timeout_ms を使用。 */
-    uint32_t timeout_ms; /**< 実効受信タイムアウト [ms]。 */
-    uint32_t interval_ms; /**< 実効監視間隔 [ms]。 */
+    cplat_monotonic_time now; /**< 判定時の単調時刻。 */
+    cplat_monotonic_time started_at; /**< サービス起動時刻。 */
+    cplat_timespan failback; /**< 設定値。ゼロは timeout を使用。 */
+    cplat_timespan timeout; /**< 実効受信タイムアウト。 */
+    cplat_timespan interval; /**< 実効監視間隔。 */
     potr_type type; /**< 通信種別。 */
     uint8_t group[POTR_MAX_PATH]; /**< 経路のグループ番号 (1〜4)。 */
     uint8_t available[POTR_MAX_PATH]; /**< ソケットまたは接続のある経路。 */
     uint8_t reachable[POTR_MAX_PATH]; /**< 論理接続中の経路。 */
     uint8_t report_received; /**< 受信報告を一度以上受信したか。 */
     uint8_t reported_groups; /**< 全報告受信者に届くグループ。ビット 0 がグループ 1。 */
-    uint8_t padding[6]; /**< 8 [byte] 境界のパディング。 */
+    uint8_t padding[18]; /**< 8 [byte] 境界のパディング。 */
 } potr_internal_path_group_input;
 
 /** 判定結果。経路マスクのビット 0 は経路 0 を表します。 */

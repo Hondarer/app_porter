@@ -23,6 +23,7 @@
 #include <porter/porter_spec.h>
 #include <porter_test_helper.h>
 
+#include <cplat/clock/utc_time.h>
 #include <cplat/crt/path.h>
 #include <cplat/crt/stdio.h>
 #include <cplat/trace/tracer.h>
@@ -108,11 +109,11 @@ TEST(configFileLoadTest, validatesListsAndGetsServiceTypesFromRealFile)
     opts.user_data = &cap;
     potr_type actual_type = (potr_type)0;
 
-    std::string config_path = builder.setUdpHealthIntervalMs(111U)
-                                  .setUdpHealthTimeoutMs(222U)
-                                  .setTcpHealthIntervalMs(333U)
-                                  .setTcpHealthTimeoutMs(444U)
-                                  .setTcpCloseTimeoutMs(555U)
+    std::string config_path = builder.setUdpHealthInterval("111ms")
+                                  .setUdpHealthTimeout("222ms")
+                                  .setTcpHealthInterval("333ms")
+                                  .setTcpHealthTimeout("444ms")
+                                  .setTcpCloseTimeout("555ms")
                                   .addUnicastService(1001, 5001, "127.0.0.1")
                                   .addUnicastService(INT64_MAX, 5003, "127.0.0.1")
                                   .addTcpBidirService(2002, 6002, "127.0.0.1")
@@ -291,7 +292,7 @@ namespace
 std::vector<std::string> *g_trace_lines = nullptr;
 
 void config_trace_hook(cplat_tracer_hook_entry *prev, cplat_tracer *handle, cplat_trace_level level,
-                       const cplat_timespec *timestamp, const char *message, void *user_data)
+                       const cplat_utc_time *timestamp, const char *message, void *user_data)
 {
     cplat_tracer_call_next_hook(prev, handle, level, timestamp, message);
     (void)user_data;
