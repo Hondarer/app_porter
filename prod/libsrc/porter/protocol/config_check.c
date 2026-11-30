@@ -527,6 +527,94 @@ int potr_internal_config_check_all(const potr_global_config *global, const potr_
     return (has_err != 0) ? POTR_ERR_INVALID_CONFIG : POTR_OK;
 }
 
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_config_validate_time_setting(const potr_internal_config_field_spec *spec, int is_service,
+                                               const potr_time_setting *setting, potr_config_issue_kind *issue_kind_out)
+{
+    const potr_internal_config_time_policy *policy;
+    uint32_t control_mask;
+    cplat_timespan normalized;
+    cplat_timespan zero = {0, 0};
+    cplat_timespan minimum;
+    cplat_timespan maximum;
+    int order;
+
+    if (spec == NULL || setting == NULL || issue_kind_out == NULL)
+    {
+        return 0;
+    }
+
+    policy = potr_internal_config_schema_time_policy(spec->id, is_service);
+    if (policy == NULL || (unsigned int)setting->control > (unsigned int)POTR_TIME_CONTROL_OS_DEFAULT)
+    {
+        *issue_kind_out = POTR_CONFIG_ISSUE_INVALID_VALUE;
+        return 0;
+    }
+
+    control_mask = (uint32_t)1U << (unsigned int)setting->control;
+    if ((policy->allowed_controls & control_mask) == 0U)
+    {
+        *issue_kind_out = POTR_CONFIG_ISSUE_INVALID_VALUE;
+        return 0;
+    }
+
+    if (setting->control != POTR_TIME_CONTROL_VALUE)
+    {
+        return 1;
+    }
+
+    if (setting->value.tv_sec == 0 && setting->value.tv_nsec == -1)
+    {
+        if (policy->allow_infinity != 0)
+        {
+            return 1;
+        }
+        *issue_kind_out = POTR_CONFIG_ISSUE_INVALID_VALUE;
+        return 0;
+    }
+
+    if (cplat_timespan_normalize(&setting->value, &normalized) != CPLAT_OK ||
+        normalized.tv_sec != setting->value.tv_sec || normalized.tv_nsec != setting->value.tv_nsec)
+    {
+        *issue_kind_out = POTR_CONFIG_ISSUE_INVALID_VALUE;
+        return 0;
+    }
+
+    if (cplat_timespan_compare(&setting->value, &zero, &order) != CPLAT_OK || order < 0)
+    {
+        *issue_kind_out = POTR_CONFIG_ISSUE_INVALID_VALUE;
+        return 0;
+    }
+
+    if (policy->require_positive != 0 && order == 0)
+    {
+        *issue_kind_out = POTR_CONFIG_ISSUE_OUT_OF_RANGE;
+        return 0;
+    }
+
+    minimum.tv_sec = (int64_t)(spec->min_val / 1000U);
+    minimum.tv_nsec = (int64_t)(spec->min_val % 1000U) * INT64_C(1000000);
+    if (cplat_timespan_compare(&setting->value, &minimum, &order) != CPLAT_OK || order < 0)
+    {
+        *issue_kind_out = POTR_CONFIG_ISSUE_OUT_OF_RANGE;
+        return 0;
+    }
+
+    if (spec->max_val != 0U)
+    {
+        maximum.tv_sec = (int64_t)(spec->max_val / 1000U);
+        maximum.tv_nsec = (int64_t)(spec->max_val % 1000U) * INT64_C(1000000);
+        if (cplat_timespan_compare(&setting->value, &maximum, &order) != CPLAT_OK || order > 0)
+        {
+            *issue_kind_out = POTR_CONFIG_ISSUE_OUT_OF_RANGE;
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
 static int has_g_err(const potr_internal_config_field_errors *errors, unsigned int field_id)
 {
     return (errors != NULL && (errors->global_mask & ((uint32_t)1U << field_id)) != 0U) ? 1 : 0;
@@ -626,94 +714,6 @@ static potr_time_setting read_time_setting_field(const void *base, const potr_in
     const uint8_t *ptr = (const uint8_t *)base + spec->offset;
     memcpy(&setting, ptr, sizeof(setting));
     return setting;
-}
-
-/* Doxygen コメントは、宣言に記載 */
-
-int potr_internal_config_validate_time_setting(const potr_internal_config_field_spec *spec, int is_service,
-                                               const potr_time_setting *setting, potr_config_issue_kind *issue_kind_out)
-{
-    const potr_internal_config_time_policy *policy;
-    uint32_t control_mask;
-    cplat_timespan normalized;
-    cplat_timespan zero = {0, 0};
-    cplat_timespan minimum;
-    cplat_timespan maximum;
-    int order;
-
-    if (spec == NULL || setting == NULL || issue_kind_out == NULL)
-    {
-        return 0;
-    }
-
-    policy = potr_internal_config_schema_time_policy(spec->id, is_service);
-    if (policy == NULL || (unsigned int)setting->control > (unsigned int)POTR_TIME_CONTROL_OS_DEFAULT)
-    {
-        *issue_kind_out = POTR_CONFIG_ISSUE_INVALID_VALUE;
-        return 0;
-    }
-
-    control_mask = (uint32_t)1U << (unsigned int)setting->control;
-    if ((policy->allowed_controls & control_mask) == 0U)
-    {
-        *issue_kind_out = POTR_CONFIG_ISSUE_INVALID_VALUE;
-        return 0;
-    }
-
-    if (setting->control != POTR_TIME_CONTROL_VALUE)
-    {
-        return 1;
-    }
-
-    if (setting->value.tv_sec == 0 && setting->value.tv_nsec == -1)
-    {
-        if (policy->allow_infinity != 0)
-        {
-            return 1;
-        }
-        *issue_kind_out = POTR_CONFIG_ISSUE_INVALID_VALUE;
-        return 0;
-    }
-
-    if (cplat_timespan_normalize(&setting->value, &normalized) != CPLAT_OK ||
-        normalized.tv_sec != setting->value.tv_sec || normalized.tv_nsec != setting->value.tv_nsec)
-    {
-        *issue_kind_out = POTR_CONFIG_ISSUE_INVALID_VALUE;
-        return 0;
-    }
-
-    if (cplat_timespan_compare(&setting->value, &zero, &order) != CPLAT_OK || order < 0)
-    {
-        *issue_kind_out = POTR_CONFIG_ISSUE_INVALID_VALUE;
-        return 0;
-    }
-
-    if (policy->require_positive != 0 && order == 0)
-    {
-        *issue_kind_out = POTR_CONFIG_ISSUE_OUT_OF_RANGE;
-        return 0;
-    }
-
-    minimum.tv_sec = (int64_t)(spec->min_val / 1000U);
-    minimum.tv_nsec = (int64_t)(spec->min_val % 1000U) * INT64_C(1000000);
-    if (cplat_timespan_compare(&setting->value, &minimum, &order) != CPLAT_OK || order < 0)
-    {
-        *issue_kind_out = POTR_CONFIG_ISSUE_OUT_OF_RANGE;
-        return 0;
-    }
-
-    if (spec->max_val != 0U)
-    {
-        maximum.tv_sec = (int64_t)(spec->max_val / 1000U);
-        maximum.tv_nsec = (int64_t)(spec->max_val % 1000U) * INT64_C(1000000);
-        if (cplat_timespan_compare(&setting->value, &maximum, &order) != CPLAT_OK || order > 0)
-        {
-            *issue_kind_out = POTR_CONFIG_ISSUE_OUT_OF_RANGE;
-            return 0;
-        }
-    }
-
-    return 1;
 }
 
 static int check_ipv4_multicast_string(const char *text, int *is_syntax_err)

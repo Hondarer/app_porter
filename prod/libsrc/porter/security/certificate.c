@@ -43,15 +43,15 @@ struct potr_internal_certificate_flight
     size_t length;                                 /**< バイト列の長さ。 */
 };
 
-static void dispose_flight(potr_internal_certificate_state *state);
-static int uses_group_key(const potr_context *ctx);
-static int is_client(const potr_context *ctx);
-static cplat_timespan retry_interval(const potr_context *ctx);
 static cplat_timespan milliseconds_span(uint32_t milliseconds);
 static int deadline_reached(const cplat_monotonic_time *now, const cplat_monotonic_time *deadline);
 static int elapsed_reaches(const cplat_monotonic_time *now, const cplat_monotonic_time *start, cplat_timespan interval);
 static int remaining_until(const cplat_monotonic_time *now, const cplat_monotonic_time *deadline,
                            cplat_timespan *remaining_out);
+static void dispose_flight(potr_internal_certificate_state *state);
+static int uses_group_key(const potr_context *ctx);
+static int is_client(const potr_context *ctx);
+static cplat_timespan retry_interval(const potr_context *ctx);
 static void identity_bytes(uint8_t out[POTR_IDENTITY_SIZE], int64_t seconds, uint32_t identifier, int64_t nanoseconds);
 static int matches_identity(const potr_internal_certificate_state *state, const potr_packet *packet);
 static int start_session(potr_context *ctx, potr_internal_certificate_state *state, int client,
@@ -75,48 +75,6 @@ static int read_stream_bytes(potr_context *ctx, cplat_socket socket, cplat_socke
 static int read_stream_record(potr_context *ctx, cplat_socket socket, cplat_socket_watch *watch,
                               cplat_socket_wait_cancel *cancel, uint8_t *wire, potr_packet *packet,
                               const cplat_monotonic_time *deadline);
-
-static cplat_timespan milliseconds_span(uint32_t milliseconds)
-{
-    cplat_timespan span;
-    span.tv_sec = (int64_t)(milliseconds / 1000U);
-    span.tv_nsec = (int64_t)(milliseconds % 1000U) * 1000000;
-    return span;
-}
-
-static int deadline_reached(const cplat_monotonic_time *now, const cplat_monotonic_time *deadline)
-{
-    int order = -1;
-    return cplat_monotonic_time_compare(now, deadline, &order) == CPLAT_OK && order >= 0;
-}
-
-static int elapsed_reaches(const cplat_monotonic_time *now, const cplat_monotonic_time *start, cplat_timespan interval)
-{
-    cplat_monotonic_time deadline;
-
-    if (cplat_monotonic_time_add_timespan(start, &interval, &deadline) != CPLAT_OK)
-    {
-        return 0;
-    }
-    return deadline_reached(now, &deadline);
-}
-
-static int remaining_until(const cplat_monotonic_time *now, const cplat_monotonic_time *deadline,
-                           cplat_timespan *remaining_out)
-{
-    int order = -1;
-
-    if (cplat_monotonic_time_compare(now, deadline, &order) != CPLAT_OK)
-    {
-        return CPLAT_ERR_INVALID_ARGUMENT;
-    }
-    if (order >= 0)
-    {
-        *remaining_out = cplat_timespan_zero();
-        return CPLAT_ERR_TIMEOUT;
-    }
-    return cplat_monotonic_time_difference(deadline, now, remaining_out);
-}
 
 /* Doxygen コメントは、宣言に記載 */
 
@@ -712,6 +670,48 @@ out:
     cplat_secure_zero(wire, POTR_PACKET_HEADER_SIZE + ctx->global.max_payload);
     cplat_free(wire);
     return ret;
+}
+
+static cplat_timespan milliseconds_span(uint32_t milliseconds)
+{
+    cplat_timespan span;
+    span.tv_sec = (int64_t)(milliseconds / 1000U);
+    span.tv_nsec = (int64_t)(milliseconds % 1000U) * 1000000;
+    return span;
+}
+
+static int deadline_reached(const cplat_monotonic_time *now, const cplat_monotonic_time *deadline)
+{
+    int order = -1;
+    return cplat_monotonic_time_compare(now, deadline, &order) == CPLAT_OK && order >= 0;
+}
+
+static int elapsed_reaches(const cplat_monotonic_time *now, const cplat_monotonic_time *start, cplat_timespan interval)
+{
+    cplat_monotonic_time deadline;
+
+    if (cplat_monotonic_time_add_timespan(start, &interval, &deadline) != CPLAT_OK)
+    {
+        return 0;
+    }
+    return deadline_reached(now, &deadline);
+}
+
+static int remaining_until(const cplat_monotonic_time *now, const cplat_monotonic_time *deadline,
+                           cplat_timespan *remaining_out)
+{
+    int order = -1;
+
+    if (cplat_monotonic_time_compare(now, deadline, &order) != CPLAT_OK)
+    {
+        return CPLAT_ERR_INVALID_ARGUMENT;
+    }
+    if (order >= 0)
+    {
+        *remaining_out = cplat_timespan_zero();
+        return CPLAT_ERR_TIMEOUT;
+    }
+    return cplat_monotonic_time_difference(deadline, now, remaining_out);
 }
 
 static void dispose_flight(potr_internal_certificate_state *state)

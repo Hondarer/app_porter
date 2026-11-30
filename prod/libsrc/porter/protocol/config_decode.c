@@ -38,10 +38,10 @@ static void mark_global_err(potr_internal_config_field_errors *errors, unsigned 
 static void mark_service_err(potr_internal_config_field_errors *errors, unsigned int field_id);
 static int parse_u32_field_item(const cJSON *item, const potr_internal_config_field_spec *spec, uint32_t *val_out,
                                 potr_config_issue_kind *err_kind_out, const char **err_msg_out);
+static void store_numeric_field(void *base, const potr_internal_config_field_spec *spec, uint32_t val);
 static int parse_time_setting_item(const cJSON *item, const potr_internal_config_field_spec *spec, int is_service,
                                    potr_time_setting *setting_out, potr_config_issue_kind *err_kind_out,
                                    const char **err_msg_out);
-static void store_numeric_field(void *base, const potr_internal_config_field_spec *spec, uint32_t val);
 static void store_time_setting(void *base, const potr_internal_config_field_spec *spec,
                                const potr_time_setting *setting);
 static int hex_nibble_value(char ch);

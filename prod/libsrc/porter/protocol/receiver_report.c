@@ -84,60 +84,6 @@ static int monitoring_flow_suppressed_locked(potr_context *ctx, cplat_monotonic_
 
 /* Doxygen コメントは、宣言に記載 */
 
-static int monotonic_is_zero(cplat_monotonic_time value)
-{
-    return value.tv_sec == 0 && value.tv_nsec == 0;
-}
-
-/* Doxygen コメントは、宣言に記載 */
-
-static int monotonic_compare(cplat_monotonic_time left, cplat_monotonic_time right, int *order_out)
-{
-    return cplat_monotonic_time_compare(&left, &right, order_out);
-}
-
-/* Doxygen コメントは、宣言に記載 */
-
-static int monotonic_is_after(cplat_monotonic_time left, cplat_monotonic_time right)
-{
-    int order = 0;
-    return monotonic_compare(left, right, &order) == CPLAT_OK && order > 0;
-}
-
-/* Doxygen コメントは、宣言に記載 */
-
-static void monotonic_keep_earliest(cplat_monotonic_time candidate, cplat_monotonic_time *earliest)
-{
-    int order = 0;
-    if (monotonic_is_zero(*earliest) || (monotonic_compare(candidate, *earliest, &order) == CPLAT_OK && order < 0))
-    {
-        *earliest = candidate;
-    }
-}
-
-/* Doxygen コメントは、宣言に記載 */
-
-static int monotonic_add(cplat_monotonic_time start, cplat_timespan duration, cplat_monotonic_time *deadline_out)
-{
-    return cplat_monotonic_time_add_timespan(&start, &duration, deadline_out);
-}
-
-/* Doxygen コメントは、宣言に記載 */
-
-static int monotonic_elapsed_compare(cplat_monotonic_time now, cplat_monotonic_time start, cplat_timespan duration,
-                                     int *order_out)
-{
-    cplat_timespan elapsed = {0, 0};
-
-    if (cplat_monotonic_time_difference(&now, &start, &elapsed) != CPLAT_OK)
-    {
-        return CPLAT_ERR_INVALID_ARGUMENT;
-    }
-    return cplat_timespan_compare(&elapsed, &duration, order_out);
-}
-
-/* Doxygen コメントは、宣言に記載 */
-
 uint8_t potr_internal_receiver_groups_locked(potr_context *ctx, cplat_monotonic_time now)
 {
     potr_internal_receiver *receiver;
@@ -762,6 +708,60 @@ size_t potr_internal_receiver_monitor_list(potr_context *ctx, cplat_monotonic_ti
     cplat_local_lock_unlock(ctx->callback_mutex);
 
     return count;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static int monotonic_is_zero(cplat_monotonic_time value)
+{
+    return value.tv_sec == 0 && value.tv_nsec == 0;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static int monotonic_compare(cplat_monotonic_time left, cplat_monotonic_time right, int *order_out)
+{
+    return cplat_monotonic_time_compare(&left, &right, order_out);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static int monotonic_is_after(cplat_monotonic_time left, cplat_monotonic_time right)
+{
+    int order = 0;
+    return monotonic_compare(left, right, &order) == CPLAT_OK && order > 0;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static void monotonic_keep_earliest(cplat_monotonic_time candidate, cplat_monotonic_time *earliest)
+{
+    int order = 0;
+    if (monotonic_is_zero(*earliest) || (monotonic_compare(candidate, *earliest, &order) == CPLAT_OK && order < 0))
+    {
+        *earliest = candidate;
+    }
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static int monotonic_add(cplat_monotonic_time start, cplat_timespan duration, cplat_monotonic_time *deadline_out)
+{
+    return cplat_monotonic_time_add_timespan(&start, &duration, deadline_out);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static int monotonic_elapsed_compare(cplat_monotonic_time now, cplat_monotonic_time start, cplat_timespan duration,
+                                     int *order_out)
+{
+    cplat_timespan elapsed = {0, 0};
+
+    if (cplat_monotonic_time_difference(&now, &start, &elapsed) != CPLAT_OK)
+    {
+        return CPLAT_ERR_INVALID_ARGUMENT;
+    }
+    return cplat_timespan_compare(&elapsed, &duration, order_out);
 }
 
 /* multicast と broadcast の送信者かどうかを返す。監視対象を選ぶのは、この送信者だけである。 */

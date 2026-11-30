@@ -93,6 +93,17 @@ static_assert(POTR_SEQNUM_HALF_SPACE == (1UL << 31), "porter: POTR_SEQNUM_HALF_S
 
 static_assert(RECV_TCP_POLL_INTERVAL_MS > 0U, "porter: RECV_TCP_POLL_INTERVAL_MS must be positive");
 
+static int check_service_replay(potr_context *ctx, const potr_packet *packet, const uint8_t *wire_header);
+static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t *wire_hdr,
+                             const cplat_ipv4_endpoint *sender_addr, int path_idx);
+static int sender_handle_packet(thread_recv_slot *slot, const potr_packet *pkt);
+static void recv_thread_func(void *arg);
+static int tcp_recv_on_wait_timeout(potr_context *ctx, thread_recv_slot *svc_slot, int path_idx, int use_recv_timeout,
+                                    int use_flow_tick);
+static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, const uint8_t *buf,
+                             uint16_t wire_payload_len, int path_idx, int replay_checked);
+static void tcp_recv_thread_func(void *arg);
+
 /**
  *  @brief          正の時間間隔を整数で割ります。
  *  @param[in]      value       割られる時間間隔。
@@ -113,46 +124,6 @@ static int timespan_divide_positive(cplat_timespan value, int64_t divisor, cplat
  *  @return         短いほうの待機幅。等しい場合、または比較に失敗した場合は second。
  */
 static cplat_timespan timespan_min(cplat_timespan first, cplat_timespan second);
-
-/* Doxygen コメントは、宣言に記載 */
-
-static int timespan_divide_positive(cplat_timespan value, int64_t divisor, cplat_timespan *result)
-{
-    int64_t seconds;
-    int64_t remaining_seconds;
-    int64_t nanoseconds;
-    if (result == NULL || divisor <= 0 || value.tv_sec < 0 || value.tv_nsec < 0)
-    {
-        return CPLAT_ERR_INVALID_ARGUMENT;
-    }
-    seconds = value.tv_sec / divisor;
-    remaining_seconds = value.tv_sec % divisor;
-    nanoseconds = (remaining_seconds * 1000000000LL + value.tv_nsec) / divisor;
-    return cplat_timespan_from_parts(seconds, nanoseconds, result);
-}
-
-/* Doxygen コメントは、宣言に記載 */
-
-static cplat_timespan timespan_min(cplat_timespan first, cplat_timespan second)
-{
-    int order = 0;
-    if (cplat_timespan_compare(&first, &second, &order) == CPLAT_OK && order <= 0)
-    {
-        return first;
-    }
-    return second;
-}
-
-static int check_service_replay(potr_context *ctx, const potr_packet *packet, const uint8_t *wire_header);
-static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t *wire_hdr,
-                             const cplat_ipv4_endpoint *sender_addr, int path_idx);
-static int sender_handle_packet(thread_recv_slot *slot, const potr_packet *pkt);
-static void recv_thread_func(void *arg);
-static int tcp_recv_on_wait_timeout(potr_context *ctx, thread_recv_slot *svc_slot, int path_idx, int use_recv_timeout,
-                                    int use_flow_tick);
-static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, const uint8_t *buf,
-                             uint16_t wire_payload_len, int path_idx, int replay_checked);
-static void tcp_recv_thread_func(void *arg);
 
 /* Doxygen コメントは、宣言に記載 */
 
@@ -1283,4 +1254,33 @@ static void tcp_recv_thread_func(void *arg)
                path_idx);
 
     return;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static int timespan_divide_positive(cplat_timespan value, int64_t divisor, cplat_timespan *result)
+{
+    int64_t seconds;
+    int64_t remaining_seconds;
+    int64_t nanoseconds;
+    if (result == NULL || divisor <= 0 || value.tv_sec < 0 || value.tv_nsec < 0)
+    {
+        return CPLAT_ERR_INVALID_ARGUMENT;
+    }
+    seconds = value.tv_sec / divisor;
+    remaining_seconds = value.tv_sec % divisor;
+    nanoseconds = (remaining_seconds * 1000000000LL + value.tv_nsec) / divisor;
+    return cplat_timespan_from_parts(seconds, nanoseconds, result);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static cplat_timespan timespan_min(cplat_timespan first, cplat_timespan second)
+{
+    int order = 0;
+    if (cplat_timespan_compare(&first, &second, &order) == CPLAT_OK && order <= 0)
+    {
+        return first;
+    }
+    return second;
 }

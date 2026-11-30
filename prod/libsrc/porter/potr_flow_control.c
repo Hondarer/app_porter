@@ -164,12 +164,12 @@ static void on_monitor_list(potr_context *ctx, const potr_packet *pkt);
 static void on_query(potr_context *ctx, struct potr_internal_peer_context *peer, const potr_packet *pkt);
 static cplat_timespan recheck_wait(cplat_monotonic_time now, cplat_monotonic_time until);
 static uint32_t read_next_seq(const potr_internal_window *window, cplat_local_lock *window_mutex);
+static cplat_monotonic_time earlier_monotonic_time(cplat_monotonic_time current, cplat_monotonic_time candidate);
 static cplat_monotonic_time later_monotonic_time(cplat_monotonic_time first, cplat_monotonic_time second);
 static void send_monitor_list(potr_context *ctx, const potr_internal_packet_session_hdr *list, size_t count);
 static void send_monitor_list_on_stall(potr_context *ctx, cplat_monotonic_time now);
 static int query_timer_due_typed(cplat_monotonic_time *next_at, cplat_timespan *interval, cplat_timespan max_interval,
                                  cplat_monotonic_time now);
-static cplat_monotonic_time earlier_monotonic_time(cplat_monotonic_time current, cplat_monotonic_time candidate);
 static cplat_monotonic_time advance_query_timer(potr_context *ctx, struct potr_internal_peer_context *peer,
                                                 cplat_monotonic_time now);
 static int finish_limit_expiry(potr_context *ctx, uint64_t send_limit, cplat_monotonic_time received_at,

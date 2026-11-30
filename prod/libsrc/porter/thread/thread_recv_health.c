@@ -62,28 +62,6 @@ static int elapsed_status(cplat_monotonic_time now, cplat_monotonic_time since, 
 
 /* Doxygen コメントは、宣言に記載 */
 
-static int monotonic_time_unset(cplat_monotonic_time value)
-{
-    return value.tv_sec == 0 && value.tv_nsec == 0;
-}
-
-/* Doxygen コメントは、宣言に記載 */
-
-static int elapsed_status(cplat_monotonic_time now, cplat_monotonic_time since, cplat_timespan timeout,
-                          cplat_timespan *elapsed_out)
-{
-    int order = 0;
-
-    if (cplat_monotonic_time_difference(&now, &since, elapsed_out) != CPLAT_OK ||
-        cplat_timespan_compare(elapsed_out, &timeout, &order) != CPLAT_OK)
-    {
-        return -1;
-    }
-    return order >= 0;
-}
-
-/* Doxygen コメントは、宣言に記載 */
-
 /**
  *  @details
  *  N:1 の poll タイムアウト時にヘルス チェック タイムアウトを確認します。
@@ -464,4 +442,26 @@ void thread_recv_health_check_service(thread_recv_slot *slot)
     }
 
     thread_recv_wake_udp_interrupt_ping(ctx, should_wake_health);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static int monotonic_time_unset(cplat_monotonic_time value)
+{
+    return value.tv_sec == 0 && value.tv_nsec == 0;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static int elapsed_status(cplat_monotonic_time now, cplat_monotonic_time since, cplat_timespan timeout,
+                          cplat_timespan *elapsed_out)
+{
+    int order = 0;
+
+    if (cplat_monotonic_time_difference(&now, &since, elapsed_out) != CPLAT_OK ||
+        cplat_timespan_compare(elapsed_out, &timeout, &order) != CPLAT_OK)
+    {
+        return -1;
+    }
+    return order >= 0;
 }
