@@ -160,8 +160,19 @@ TEST(configSchemaTest, checksTypeConversionApplicabilityAndDefaults)
     EXPECT_EQ(42, service.service_id);
     EXPECT_EQ(1U, service.ttl);
     EXPECT_EQ(1024U, service.max_peers);
-    EXPECT_EQ(5000U, service.reconnect_interval_ms);
-    EXPECT_EQ(10000U, service.connect_timeout_ms);
+    EXPECT_EQ(POTR_TIME_CONTROL_VALUE, service.reconnect_interval.control);
+    EXPECT_EQ(5, service.reconnect_interval.value.tv_sec);
+    EXPECT_EQ(0, service.reconnect_interval.value.tv_nsec);
+    EXPECT_EQ(POTR_TIME_CONTROL_VALUE, service.connect_timeout.control);
+    EXPECT_EQ(10, service.connect_timeout.value.tv_sec);
+    EXPECT_EQ(0, service.connect_timeout.value.tv_nsec);
+    EXPECT_EQ(POTR_TIME_CONTROL_VALUE, global.udp_health_timeout.control);
+    EXPECT_EQ(10, global.udp_health_timeout.value.tv_sec);
+    EXPECT_EQ(POTR_TIME_CONTROL_VALUE, global.tcp_health_timeout.control);
+    EXPECT_EQ(31, global.tcp_health_timeout.value.tv_sec);
+    EXPECT_EQ(POTR_TIME_CONTROL_INHERIT, service.health_interval.control);
+    EXPECT_EQ(POTR_TIME_CONTROL_INHERIT, service.health_timeout.control);
+    EXPECT_EQ(POTR_TIME_CONTROL_INHERIT, service.group_failback.control);
     EXPECT_EQ(POTR_AUTH_PSK, service.auth);
     // [確認_正常系] - global と service の既定値初期化が設計仕様どおりであること。
 }

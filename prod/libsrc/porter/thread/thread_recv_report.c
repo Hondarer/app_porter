@@ -17,50 +17,80 @@ static int send_report(potr_context *ctx);
 
 /* Doxygen コメントは、宣言に記載 */
 
-int thread_recv_report_interval(const potr_context *ctx, uint64_t *interval_ms)
+int thread_recv_report_interval(const potr_context *ctx, cplat_timespan *interval_out)
 {
-    *interval_ms = ctx->health_interval_ms;
+    cplat_timespan interval = ctx->health_interval.value;
+
     if (ctx->service.type == POTR_TYPE_MULTICAST || ctx->service.type == POTR_TYPE_BROADCAST)
     {
         uint32_t random_value;
-        uint64_t range = (uint64_t)ctx->health_interval_ms / 2U + 1U;
+        int64_t interval_ns;
+        int64_t jitter_ns;
+        int64_t range;
+        cplat_timespan jitter;
+
+        if (cplat_timespan_to_nanoseconds(&interval, &interval_ns) != CPLAT_OK || interval_ns < 0 ||
+            interval_ns > (INT64_MAX - 1) / 3)
+        {
+            return POTR_ERR_INVALID_ARGUMENT;
+        }
+        range = interval_ns / 2 + 1;
 
         if (cplat_random_bytes(&random_value, sizeof(random_value)) != CPLAT_OK)
         {
             return POTR_ERR_IO;
         }
-        *interval_ms += (uint64_t)random_value % range;
+        jitter_ns = (int64_t)((uint64_t)random_value % (uint64_t)range);
+        if (cplat_timespan_from_nanoseconds(jitter_ns, &jitter) != CPLAT_OK ||
+            cplat_timespan_add(&interval, &jitter, interval_out) != CPLAT_OK)
+        {
+            return POTR_ERR_INVALID_ARGUMENT;
+        }
+    }
+    else
+    {
+        *interval_out = interval;
     }
     return POTR_OK;
 }
 
 /* Doxygen コメントは、宣言に記載 */
 
-int thread_recv_report_tick(potr_context *ctx, uint64_t now_ms)
+int thread_recv_report_tick(potr_context *ctx, cplat_monotonic_time now)
 {
-    uint64_t interval_ms;
+    cplat_timespan interval;
+    int order = 0;
     int ret;
 
     if (ctx->role != POTR_ROLE_RECEIVER || !is_oneway_udp_type(ctx->service.type) || is_raw_type(ctx->service.type) ||
-        ctx->health_interval_ms == 0U)
+        ctx->health_interval.control != POTR_TIME_CONTROL_VALUE || cplat_timespan_is_zero(ctx->health_interval.value))
     {
         return POTR_OK;
     }
-    if (ctx->next_report_ms != 0U && now_ms < ctx->next_report_ms)
+    if ((ctx->next_report_at.tv_sec != 0 || ctx->next_report_at.tv_nsec != 0) &&
+        (cplat_monotonic_time_compare(&now, &ctx->next_report_at, &order) != CPLAT_OK || order < 0))
     {
         return POTR_OK;
     }
-    ret = thread_recv_report_interval(ctx, &interval_ms);
+    ret = thread_recv_report_interval(ctx, &interval);
     if (ret != POTR_OK)
     {
         return ret;
     }
-    if (ctx->next_report_ms == 0U)
+    if (ctx->next_report_at.tv_sec == 0 && ctx->next_report_at.tv_nsec == 0)
     {
-        ctx->next_report_ms = now_ms + interval_ms;
+        ret = cplat_monotonic_time_add_timespan(&now, &interval, &ctx->next_report_at);
+        if (ret != CPLAT_OK)
+        {
+            return POTR_ERR_INVALID_ARGUMENT;
+        }
         return POTR_OK;
     }
-    ctx->next_report_ms = now_ms + interval_ms;
+    ret = cplat_monotonic_time_add_timespan(&now, &interval, &ctx->next_report_at);
+    if (ret != CPLAT_OK)
+    {
+        return POTR_ERR_INVALID_ARGUMENT;
+    }
 
     return send_report(ctx);
 }
@@ -76,16 +106,18 @@ int thread_recv_report_on_adopted(potr_context *ctx)
         return POTR_OK;
     }
 
-    /* 採用時の 1 回は間隔の制限の対象外とし、last_ad_hoc_report_ms と next_report_ms を変えない。 */
+    /* 採用時の 1 回は間隔の制限の対象外とし、臨時・周期報告の前回時刻を変えない。 */
     return send_report(ctx);
 }
 
 /* Doxygen コメントは、宣言に記載 */
 
-int thread_recv_report_on_data_accepted(potr_context *ctx, uint64_t now_ms)
+int thread_recv_report_on_data_accepted(potr_context *ctx, cplat_monotonic_time now)
 {
     uint32_t threshold;
-    uint64_t interval_ms;
+    cplat_timespan interval = ctx->flow_control_config.request_interval;
+    cplat_timespan elapsed;
+    int order = 0;
     int ret;
 
     if (!thread_recv_report_tracks_lag(ctx))
@@ -112,13 +144,17 @@ int thread_recv_report_on_data_accepted(potr_context *ctx, uint64_t now_ms)
     ctx->recv_report_consecutive_data = 0U;
     ctx->recv_report_lag_detected++;
 
-    interval_ms = ctx->flow_control_config.request_interval_ms;
-    if (interval_ms == 0U)
+    if (cplat_timespan_is_zero(interval))
     {
-        interval_ms = (uint64_t)POTR_DEFAULT_FLOW_CONTROL_REQUEST_INTERVAL_MS;
+        if (cplat_timespan_from_milliseconds(POTR_DEFAULT_FLOW_CONTROL_REQUEST_INTERVAL_MS, &interval) != CPLAT_OK)
+        {
+            return POTR_ERR_INVALID_ARGUMENT;
+        }
     }
 
-    if (ctx->has_ad_hoc_report != 0 && now_ms < ctx->last_ad_hoc_report_ms + interval_ms)
+    if (ctx->has_ad_hoc_report != 0 &&
+        (cplat_monotonic_time_difference(&now, &ctx->last_ad_hoc_report_at, &elapsed) != CPLAT_OK ||
+         cplat_timespan_compare(&elapsed, &interval, &order) != CPLAT_OK || order < 0))
     {
         return POTR_OK;
     }
@@ -130,7 +166,7 @@ int thread_recv_report_on_data_accepted(potr_context *ctx, uint64_t now_ms)
     }
 
     ctx->has_ad_hoc_report = 1;
-    ctx->last_ad_hoc_report_ms = now_ms;
+    ctx->last_ad_hoc_report_at = now;
     ctx->recv_report_lag_sent++;
 
     return POTR_OK;

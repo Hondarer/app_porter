@@ -12,6 +12,7 @@
 #include <limits.h>
 #include <stdint.h>
 #include <stddef.h>
+#include <cplat/clock/monotonic_time.h>
 #include <cplat/sync/atomic.h>
 #include <porter/porter_type.h>
 
@@ -32,10 +33,10 @@ static_assert(POTR_REPLAY_WINDOW_BITS % POTR_REPLAY_WINDOW_WORD_BITS == 0U,
 /** 送信側セッションの通番と単調増加時計の起点です。 */
 typedef struct potr_internal_tx_session
 {
-    cplat_atomic_u64 next_counter; /**< 次の送出通番。UINT64_MAX は送出禁止を表します。 */
-    uint64_t start_mono_ns;        /**< セッション開始時の単調増加時計 [ns]。 */
-    int start_mono_valid;          /**< 時計の起点を取得できたか。 */
-    cplat_atomic_i32 exhausted;    /**< 枯渇検出後の N:1 ピア切断要求。 */
+    cplat_atomic_u64 next_counter;             /**< 次の送出通番。UINT64_MAX は送出禁止を表します。 */
+    cplat_monotonic_time start_monotonic_time; /**< セッション開始時の単調時刻。 */
+    int start_mono_valid;                      /**< 時計の起点を取得できたか。 */
+    cplat_atomic_i32 exhausted;                /**< 枯渇検出後の N:1 ピア切断要求。 */
 } potr_internal_tx_session;
 
 /** 送信元セッションに属する直近 POTR_REPLAY_WINDOW_BITS 通番の認証済み受信記録です。 */
@@ -43,11 +44,11 @@ typedef struct potr_internal_replay_window
 {
     uint64_t bitmap[POTR_REPLAY_WINDOW_WORDS]; /**< 最大通番からの距離をビット位置とする受信記録。 */
     uint64_t highest;                          /**< 受信済み最大通番。 */
-    int64_t session_tv_sec;                    /**< 送信元セッション開始時刻の秒部。 */
-    int32_t session_tv_nsec;                   /**< 送信元セッション開始時刻のナノ秒部。 */
+    int64_t session_tv_sec;                    /**< 送信元セッション開始 UTC 秒。 */
+    int64_t session_tv_nsec;                   /**< 送信元セッション開始 UTC ナノ秒。 */
     uint32_t session_id;                       /**< 送信元セッション識別子。 */
     int known;                                 /**< 受信記録が有効か。 */
-    int padding;                               /**< 8 [byte] 境界のパディング。 */
+    int padding[2];                            /**< 8 [byte] 境界のパディング。 */
 } potr_internal_replay_window;
 
 #ifdef __cplusplus

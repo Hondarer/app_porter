@@ -4,11 +4,12 @@
 #endif
 #include <testfw.h>
 #include <mock_porter.h>
+#include <porter/potr_flow_control.h>
 
-MOCK_WEAK_IMPL(void, potr_internal_flow_control_tick, potr_context *ctx, uint64_t now_ms)
+MOCK_WEAK_IMPL(void, potr_internal_flow_control_tick, potr_context *ctx, cplat_monotonic_time now)
 {
     if (_mock_porter != nullptr)
     {
-        _mock_porter->potr_internal_flow_control_tick(ctx, now_ms);
+        _mock_porter->potr_internal_flow_control_tick(ctx, now);
     }
 }

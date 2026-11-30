@@ -104,7 +104,7 @@ void thread_recv_fin_fire(thread_recv_slot *slot, uint32_t fin_target_seq)
     /* サービス全経路を切断し、PING 受信状態を不定に戻す。 */
     if (is_tcp_type(ctx->service.type))
     {
-        cplat_local_lock_lock(ctx->tcp_state_mutex);
+        cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
         /* FIN による状態変化では割り込み PING を送らないため、状態変化の戻り値は明示的に破棄する。 */
         (void)thread_recv_set_all_path_ping_states(ctx->path_ping_state, POTR_MAX_PATH, POTR_PING_STATE_UNDEFINED);
         memset((void *)ctx->remote_path_ping_state, 0, sizeof(ctx->remote_path_ping_state));
@@ -124,8 +124,8 @@ void thread_recv_fin_fire(thread_recv_slot *slot, uint32_t fin_target_seq)
     *slot->fin_target_seq = 0;
     ctx->peer_session_known = 0;
     ctx->reorder_pending = 0;
-    ctx->last_recv_ts.tv_sec = 0;
-    cplat_local_lock_lock(ctx->recv_window_mutex);
+    *slot->last_recv_at = (cplat_monotonic_time){0};
+    cplat_local_lock_lock(ctx->recv_window_mutex, cplat_timespan_infinity());
     /*
      * サービスを開く時点で同じ window_size と max_payload で確保したウィンドウの状態をリセットするだけで
      * 再確保が起きないため、戻り値は明示的に破棄する。
@@ -138,7 +138,7 @@ void thread_recv_fin_fire(thread_recv_slot *slot, uint32_t fin_target_seq)
 
 void thread_recv_fin_on_ack(potr_context *ctx, uint32_t ack_num)
 {
-    cplat_local_lock_lock(ctx->tcp_close_mutex);
+    cplat_local_lock_lock(ctx->tcp_close_mutex, cplat_timespan_infinity());
 
     if (ctx->tcp_close_waiting_ack && ctx->tcp_close_wait_target_seq == ack_num && !ctx->tcp_close_ack_received)
     {

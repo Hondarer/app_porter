@@ -70,22 +70,22 @@ extern "C"
      *  @brief          TCP close の絶対期限を公開します (未公開の場合のみ)。
      *  @param[in,out]  ctx セッション コンテキスト。NULL は無処理。
      *
-     *  単調時刻に `tcp_close_timeout_ms` を加えた絶対期限を一度だけ計算して公開します。\n
+     *  単調時刻に TCP close の設定時間幅を加えた絶対期限を一度だけ計算して公開します。\n
      *  すでに公開済みの場合は上書きせず、各段階へ同じ期限を引き継ぎます。
      */
     extern void potr_internal_tcp_close_deadline_publish(potr_context *ctx);
 
     /**
-     *  @brief          TCP close の絶対期限までの残り時間 [ms] を取得します。
+     *  @brief          TCP close の絶対期限までの残り時間を取得します。
      *  @param[in]      ctx              セッション コンテキスト。NULL は不可。
      *  @param[out]     has_deadline_out 期限が公開済みなら 1、未公開なら 0。NULL 可。
-     *  @param[out]     remaining_ms_out 残り時間 [ms]。未公開時は CPLAT_WAIT_FOREVER、期限超過時は 0。NULL 可。
+     *  @param[out]     remaining_out 残り時間。未期限時は無期限、期限超過時は 0。NULL 可。
      *  @retval         POTR_OK          期限未公開、または期限内です。
      *  @retval         POTR_ERR_TIMEOUT 期限を超過しました。
      *  @retval         POTR_ERR_IO      単調時刻の取得に失敗しました。
      */
-    extern int potr_internal_tcp_close_remaining_ms(const potr_context *ctx, int *has_deadline_out,
-                                                    int *remaining_ms_out);
+    extern int potr_internal_tcp_close_remaining(potr_context *ctx, int *has_deadline_out,
+                                                 cplat_timespan *remaining_out);
 
     /**
      *  @brief          指定経路の TCP 接続世代へ閉じる要求を発行します。
@@ -221,7 +221,7 @@ extern "C"
      *  @retval         POTR_ERR_CANCELED     解除が通知されています。
      *  @retval         POTR_ERR_DISCONNECTED 未接続または閉じる途中です。
      *
-     *  `tcp_send_mutex[path_idx]` の下で `cplat_socket_watch_wait_writable(..., CPLAT_NO_WAIT, ...)` を呼び出します。
+     *  `tcp_send_mutex[path_idx]` の下で送信可能かを待たずに確認します。
      */
     extern int potr_internal_tcp_check_writable(potr_context *ctx, int path_idx);
 

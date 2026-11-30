@@ -5,6 +5,8 @@
 #include <testfw.h>
 #include <mock_cplat.h>
 #include <mock_porter.h>
+#include <cplat/clock/monotonic_time.h>
+#include <cplat/clock/utc_time.h>
 #include <cplat/crt/stdlib.h>
 #include <porter/porter_result.h>
 #include <porter/protocol/packet_seal.h>
@@ -63,13 +65,13 @@ TEST(packetEmissionTest, udp_paths_ping_and_retransmissions_are_sealed_independe
     potr_packet ping = {};
     ASSERT_EQ(POTR_OK, potr_internal_packet_build_ping(&ping, &identity, 1, health, sizeof(health)));
     // [状態確認] - DATA の次の通番を持つ PING を作成できること。
-    ON_CALL(mock_cplat, cplat_clock_get_monotonic(_)).WillByDefault([&](cplat_timespec *out) {
-        out->tv_sec = (time_t)(monotonic / 1000000000U);
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([&](cplat_monotonic_time *out) {
+        out->tv_sec = static_cast<int64_t>(monotonic / 1000000000U);
         out->tv_nsec = (int64_t)(monotonic % 1000000000U);
         monotonic += 100;
         return CPLAT_OK;
     }); // [状態] - 各送出の単調増加時計を進める。
-    ON_CALL(mock_cplat, cplat_clock_get_realtime(_)).WillByDefault([&](cplat_timespec *out) {
+    ON_CALL(mock_cplat, cplat_utc_time_now(_)).WillByDefault([&](cplat_utc_time *out) {
         out->tv_sec = seconds++;
         out->tv_nsec = 20;
         return CPLAT_OK;
@@ -113,6 +115,7 @@ TEST(packetEmissionTest, udp_paths_ping_and_retransmissions_are_sealed_independe
     EXPECT_EQ(POTR_FLAG_DATA, cplat_ntoh16(retained.flags)); // [確認_正常系] - ウィンドウは暗号化フラグを保持しないこと。
     EXPECT_EQ(0, std::memcmp(retained.payload, packed + POTR_PACKET_HEADER_SIZE, 2));
     // [確認_正常系] - 再送用の平文が元の DATA と一致すること。
+    const std::array<int64_t, 10> expected_elapsed_nsec = {200, 300, 500, 600, 700, 800, 1000, 1100, 1300, 1400};
     for (size_t i = 0; i < emitted.size(); i++)
     {
         potr_packet packet = {};
@@ -120,7 +123,9 @@ TEST(packetEmissionTest, udp_paths_ping_and_retransmissions_are_sealed_independe
         // [確認_正常系 回数=10] - 各送出ワイヤーが解析可能であること。
         EXPECT_EQ(i, packet.tx_counter); // [確認_正常系 回数=10] - 経路複製と再送でも採番すること。
         EXPECT_EQ(10 + static_cast<int64_t>(i), packet.tx_tv_sec); // [確認_正常系 回数=10] - 実時刻を取得し直すこと。
-        EXPECT_EQ((i + 1) * 100U, packet.tx_mono_ns); // [確認_正常系 回数=10] - 経過時間を取得し直すこと。
+        EXPECT_EQ(POTR_TIME_STATE_TX_UTC_VALID | POTR_TIME_STATE_ELAPSED_VALID, packet.time_state);
+        EXPECT_EQ(0, packet.elapsed_sec);
+        EXPECT_EQ(expected_elapsed_nsec[i], packet.elapsed_nsec); // [確認_正常系 回数=10] - 経過時間を取得し直すこと。
         uint32_t expected_sequence = 0;
         if (i >= 2 && i < 6)
         {
@@ -166,13 +171,14 @@ TEST(packetEmissionTest, tcp_locks_cover_sealing_and_writing_on_each_path)
         ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.tcp_send_mutex[i]));
         // [状態確認] - 経路ごとのロックを作成できること。
     }
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_)).WillByDefault([&](cplat_local_lock *lock) {
-        delegate_real_cplat_local_lock_lock(lock);
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault([&](cplat_local_lock *lock, cplat_timespan timeout) {
+        const int ret = delegate_real_cplat_local_lock_lock(lock, timeout);
         locked.insert(lock);
+        return ret;
     }); // [状態] - ロック保持を記録する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault([&](cplat_local_lock *lock) {
         locked.erase(lock);
-        delegate_real_cplat_local_lock_unlock(lock);
+        return delegate_real_cplat_local_lock_unlock(lock);
     }); // [状態] - ロック解除を記録する。
     ON_CALL(mock_porter, potr_internal_tcp_check_writable(_, _))
         .WillByDefault(Return(POTR_OK));
@@ -250,7 +256,7 @@ TEST(packetEmissionTest, replayed_tcp_ping_does_not_change_receive_state)
     ctx.peer_session_id = 7;
     ctx.path_logical_alive[0] = 1;
     cplat_atomic_store_u8(&ctx.path_ping_state[0], POTR_PING_STATE_UNDEFINED, CPLAT_MEMORY_ORDER_RELAXED);
-    cplat_atomic_store_u64(&ctx.tcp_last_ping_recv_ms[0], 123, CPLAT_MEMORY_ORDER_RELAXED);
+    ctx.tcp_last_ping_recv_at[0] = cplat_monotonic_time{123, 0};
     uint8_t key[POTR_CRYPTO_KEY_SIZE] = {};
     uint8_t plaintext[64] = {};
     ctx.recv_crypto_buf = plaintext;
@@ -277,7 +283,7 @@ TEST(packetEmissionTest, replayed_tcp_ping_does_not_change_receive_state)
     // [Pre-Assert確認_異常系] - セッション採用処理を行わないこと。
     EXPECT_CALL(mock_porter, potr_internal_window_recv_push(_, _)).Times(0);
     // [Pre-Assert確認_異常系] - 受信ウィンドウへ投入しないこと。
-    EXPECT_CALL(mock_cplat, cplat_clock_get_monotonic_ms(_)).Times(0);
+    EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_)).Times(0);
     // [Pre-Assert確認_異常系] - 経路の最終受信時刻を取得しないこと。
     // Act
     int actual_ret = test_tcp_handle_packet(&ctx, &slot, wire, static_cast<uint16_t>(wire_len - POTR_PACKET_HEADER_SIZE));
@@ -291,7 +297,8 @@ TEST(packetEmissionTest, replayed_tcp_ping_does_not_change_receive_state)
     EXPECT_EQ(1, ctx.path_logical_alive[0]); // [確認_異常系] - 論理経路状態を変更しないこと。
     EXPECT_EQ(POTR_PING_STATE_UNDEFINED, cplat_atomic_load_u8(&ctx.path_ping_state[0], CPLAT_MEMORY_ORDER_RELAXED));
     // [確認_異常系] - 経路の PING 受信状態を変更しないこと。
-    EXPECT_EQ(123U, cplat_atomic_load_u64(&ctx.tcp_last_ping_recv_ms[0], CPLAT_MEMORY_ORDER_RELAXED));
+    EXPECT_EQ(123, ctx.tcp_last_ping_recv_at[0].tv_sec);
+    EXPECT_EQ(0, ctx.tcp_last_ping_recv_at[0].tv_nsec);
     // [確認_異常系] - 最終受信時刻を変更しないこと。
     EXPECT_EQ(0, std::memcmp(&before, &ctx.replay_window, sizeof(before))); // [確認_異常系] - リプレイ窓を変更しないこと。
 }
@@ -305,7 +312,7 @@ TEST(packetEmissionTest, one_way_udp_replay_records_are_per_return_session)
     potr_packet packet = {};
     uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
     uint16_t encrypted = cplat_hton16(POTR_FLAG_ENCRYPTED);
-    std::memcpy(wire + 32, &encrypted, sizeof(encrypted));
+    std::memcpy(wire + POTR_PACKET_FLAGS_OFFSET, &encrypted, sizeof(encrypted));
     ctx.role = POTR_ROLE_SENDER;
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.service.max_peers = 2;
@@ -354,8 +361,8 @@ TEST(packetEmissionTest, selected_data_paths_and_all_control_paths)
     ctx.service.type = POTR_TYPE_UNICAST;
     ctx.service.path_group[0] = 1;
     ctx.service.path_group[1] = 3;
-    ctx.health_interval_ms = 10;
-    ctx.health_timeout_ms = 100;
+    ctx.health_interval = potr_time_setting{cplat_timespan{0, 10000000}, POTR_TIME_CONTROL_VALUE, 0U};
+    ctx.health_timeout = potr_time_setting{cplat_timespan{0, 100000000}, POTR_TIME_CONTROL_VALUE, 0U};
     ctx.global.max_payload = 128;
     ctx.n_path = 2;
     ctx.sock[0] = static_cast<cplat_socket>(7);
@@ -377,8 +384,11 @@ TEST(packetEmissionTest, selected_data_paths_and_all_control_paths)
     slot.send_window_mutex = ctx.send_window_mutex;
     ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.send_window, 0, 4, 128));
     // [状態確認] - 送信ウィンドウを初期化できること。
-    ON_CALL(mock_cplat, cplat_clock_get_monotonic_ms(_)).WillByDefault(DoAll(SetArgPointee<0>(1000), Return(CPLAT_OK)));
-    ctx.started_ms = 1000;
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
+        *out = cplat_monotonic_time{1, 0};
+        return CPLAT_OK;
+    });
+    ctx.started_at = cplat_monotonic_time{1, 0};
     potr_internal_tx_session_init(&ctx.tx_session);
     potr_packet ping = {};
     potr_packet fin = {};
@@ -434,16 +444,22 @@ TEST(packetEmissionTest, standby_path_ping_is_not_suppressed_by_selected_path_da
     potr_context ctx = {};
     std::vector<cplat_socket> emitted;
     ctx.service.type = POTR_TYPE_UNICAST;
-    ctx.health_interval_ms = 100;
+    ctx.health_interval = potr_time_setting{cplat_timespan{0, 100000000}, POTR_TIME_CONTROL_VALUE, 0U};
     ctx.n_path = 2;
     ctx.sock[0] = static_cast<cplat_socket>(7);
     ctx.sock[1] = static_cast<cplat_socket>(8);
     cplat_atomic_store_i32(&ctx.health_running[0], 1, CPLAT_MEMORY_ORDER_RELAXED);
-    cplat_atomic_store_u64(&ctx.last_valid_data_send_ms[0], 1000, CPLAT_MEMORY_ORDER_RELAXED);
-    cplat_atomic_store_u64(&ctx.last_ping_send_ms[1], 800, CPLAT_MEMORY_ORDER_RELAXED);
+    ctx.health_send_state[0].last_valid_data_send_at = cplat_monotonic_time{1, 0};
+    ctx.health_send_state[0].has_last_valid_data_send = 1;
+    ctx.health_send_state[1].last_ping_send_at = cplat_monotonic_time{0, 800000000};
+    ctx.health_send_state[1].has_last_ping_send = 1;
     ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.send_window_mutex));
-    // [状態確認] - ヘルス スレッドが参照するロックを作成できること。
-    ON_CALL(mock_cplat, cplat_clock_get_monotonic_ms(_)).WillByDefault(DoAll(SetArgPointee<0>(1000), Return(CPLAT_OK)));
+    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.health_mutex[0]));
+    // [状態確認] - DATA と health 送信時刻を保護するロックを作成できること。
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
+        *out = cplat_monotonic_time{1, 0};
+        return CPLAT_OK;
+    });
     potr_internal_tx_session_init(&ctx.tx_session);
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _)).Times(1)
@@ -459,10 +475,13 @@ TEST(packetEmissionTest, standby_path_ping_is_not_suppressed_by_selected_path_da
     // [手順] - 経路 0 が DATA を送った直後に経路 1 の PING 期限を迎える。
     // Assert
     EXPECT_EQ((std::vector<cplat_socket>{8}), emitted); // [確認_正常系] - 待機経路だけに PING を送ること。
-    EXPECT_EQ(1000U, cplat_atomic_load_u64(&ctx.last_ping_send_ms[1], CPLAT_MEMORY_ORDER_RELAXED));
+    EXPECT_EQ(1, ctx.health_send_state[1].last_ping_send_at.tv_sec);
+    EXPECT_EQ(0, ctx.health_send_state[1].last_ping_send_at.tv_nsec);
+    EXPECT_EQ(1, ctx.health_send_state[1].has_last_ping_send);
     // [確認_正常系] - 送った経路だけの PING 時刻を更新すること。
     // Cleanup
     delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
+    delegate_real_cplat_local_lock_dispose(ctx.health_mutex[0]);
 }
 
 // TCP 切り替え時に保持範囲内の DATA を新グループへ通番順に送り直すことの確認
@@ -480,8 +499,8 @@ TEST(packetEmissionTest, tcp_failover_replays_retained_window_before_new_data)
     ctx.service.type = POTR_TYPE_TCP;
     ctx.service.path_group[0] = 1;
     ctx.service.path_group[1] = 2;
-    ctx.health_interval_ms = 10;
-    ctx.health_timeout_ms = 100;
+    ctx.health_interval = potr_time_setting{cplat_timespan{0, 10000000}, POTR_TIME_CONTROL_VALUE, 0U};
+    ctx.health_timeout = potr_time_setting{cplat_timespan{0, 100000000}, POTR_TIME_CONTROL_VALUE, 0U};
     ctx.n_path = 2;
     ctx.global.max_payload = 128;
     ctx.send_wire_buf = packed;
@@ -583,7 +602,7 @@ TEST(packetEmissionTest, piggyback_dispatch_accepts_only_adopted_session_data)
     slot.dest_addr = ctx.dest_addr;
     slot.reorder_pending = &ctx.reorder_pending;
     slot.reorder_nack_num = &ctx.reorder_nack_num;
-    slot.reorder_deadline_ts = &ctx.reorder_deadline_ts;
+    slot.reorder_deadline = &ctx.reorder_deadline;
     slot.pending_fin = &ctx.pending_fin;
     slot.fin_target_seq = &ctx.fin_target_seq;
     slot.frag_buf = ctx.frag_buf;
@@ -592,8 +611,8 @@ TEST(packetEmissionTest, piggyback_dispatch_accepts_only_adopted_session_data)
     slot.frag_compressed = &ctx.frag_compressed;
     slot.path_ping_state = ctx.path_ping_state;
     slot.remote_path_ping_state = ctx.remote_path_ping_state;
-    slot.last_recv_ts = &ctx.last_recv_ts;
-    slot.path_last_recv_ts = ctx.path_last_recv_ts;
+    slot.last_recv_at = &ctx.last_recv_at;
+    slot.path_last_recv_at = ctx.path_last_recv_at;
     stale_pkt.flags = (uint16_t)(POTR_FLAG_DATA | POTR_FLAG_SEND_LIMIT);
     stale_pkt.session_tv_sec = 400;
     stale_pkt.session_tv_nsec = 0;
@@ -651,7 +670,7 @@ TEST(packetEmissionTest, ping_adoption_triggers_initial_flow_control_notificatio
     slot.dest_addr = ctx.dest_addr;
     slot.reorder_pending = &ctx.reorder_pending;
     slot.reorder_nack_num = &ctx.reorder_nack_num;
-    slot.reorder_deadline_ts = &ctx.reorder_deadline_ts;
+    slot.reorder_deadline = &ctx.reorder_deadline;
     slot.pending_fin = &ctx.pending_fin;
     slot.fin_target_seq = &ctx.fin_target_seq;
     slot.frag_buf = ctx.frag_buf;
@@ -660,14 +679,14 @@ TEST(packetEmissionTest, ping_adoption_triggers_initial_flow_control_notificatio
     slot.frag_compressed = &ctx.frag_compressed;
     slot.path_ping_state = ctx.path_ping_state;
     slot.remote_path_ping_state = ctx.remote_path_ping_state;
-    slot.last_recv_ts = &ctx.last_recv_ts;
-    slot.path_last_recv_ts = ctx.path_last_recv_ts;
+    slot.last_recv_at = &ctx.last_recv_at;
+    slot.path_last_recv_at = ctx.path_last_recv_at;
     ping_pkt.flags = POTR_FLAG_PING;
     ping_pkt.session_tv_sec = 600;
     ping_pkt.session_tv_nsec = 200;
     ping_pkt.session_id = 300U;
     ping_pkt.seq_num = 0U;
-    ON_CALL(mock_cplat, cplat_clock_get_monotonic(_)).WillByDefault([](cplat_timespec *out) {
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
         out->tv_sec = 10;
         out->tv_nsec = 20;
         return CPLAT_OK;
@@ -689,7 +708,7 @@ TEST(packetEmissionTest, ping_adoption_triggers_initial_flow_control_notificatio
     EXPECT_EQ(POTR_PING_STATE_NORMAL,
               cplat_atomic_load_u8(&ctx.path_ping_state[0], CPLAT_MEMORY_ORDER_RELAXED));
     // [確認_正常系] - PING 受信で path_ping_state[0] が NORMAL になること。
-    ON_CALL(mock_cplat, cplat_clock_get_monotonic(_)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
     const int fatal_ret = thread_recv_dispatch_packet(&slot, &ping_pkt, 0, &sender);
     // [手順] - 単調時計の失敗を発生させて、致命的エラー後に同じ PING を振り分ける。
     EXPECT_EQ(0, fatal_ret); // [確認_異常系] - 致命的な PING 処理失敗を真偽値の 0 として返す。
@@ -710,7 +729,7 @@ TEST(packetEmissionTest, udp_interrupt_ping_wake_targets_both_bidirectional_type
     ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.health_mutex[0]));
     ASSERT_EQ(CPLAT_OK, delegate_real_cplat_condvar_create(&ctx.health_wakeup[0]));
     cplat_atomic_store_i32(&ctx.health_running[0], 1, CPLAT_MEMORY_ORDER_RELEASE);
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_)).WillByDefault(Return());
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     EXPECT_CALL(mock_cplat, cplat_condvar_signal(ctx.health_wakeup[0])).Times(2);
     // [Pre-Assert確認_正常系] - UDP 双方向 2 種別だけで health thread の条件変数へ通知すること。

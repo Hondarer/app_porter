@@ -24,6 +24,7 @@
 #include <porter/porter_result.h>
 #include <porter/protocol/config_decode.h>
 #include <porter/protocol/config_schema.h>
+#include <porter/protocol/config_time.h>
 
 #include <cstdint>
 #include <cstring>
@@ -208,8 +209,228 @@ TEST(configDecodeTest, validatesStage2RootStructureCanonicalIdsAndDuplicates)
     cplat_free(ids3.ids);
 }
 
-// すべての global 22 キーに対して型不一致・不正文字列・値域外・"-1"・重複・未知キー・-0 数値・配列を検査することの確認
-TEST(configDecodeTest, validatesAllGlobalKeysAndNumericStringEdgeCases)
+// 時間文字列の十進数変換がナノ秒単位で正確であり、不正値で出力を変更しないことの確認
+TEST(configDecodeTest, parsesExactTimespanConfigLiterals)
+{
+    cplat_timespan value = {17, 23};
+
+    EXPECT_EQ(POTR_INTERNAL_CONFIG_TIME_PARSE_OK, potr_internal_config_parse_timespan("1.000000001s", &value));
+    EXPECT_EQ(1, value.tv_sec);
+    EXPECT_EQ(1, value.tv_nsec);
+
+    EXPECT_EQ(POTR_INTERNAL_CONFIG_TIME_PARSE_OK, potr_internal_config_parse_timespan("1.234567ms", &value));
+    EXPECT_EQ(0, value.tv_sec);
+    EXPECT_EQ(1234567, value.tv_nsec);
+
+    EXPECT_EQ(POTR_INTERNAL_CONFIG_TIME_PARSE_OK, potr_internal_config_parse_timespan("1.234us", &value));
+    EXPECT_EQ(0, value.tv_sec);
+    EXPECT_EQ(1234, value.tv_nsec);
+
+    EXPECT_EQ(POTR_INTERNAL_CONFIG_TIME_PARSE_OK, potr_internal_config_parse_timespan("1001ns", &value));
+    EXPECT_EQ(0, value.tv_sec);
+    EXPECT_EQ(1001, value.tv_nsec);
+
+    EXPECT_EQ(POTR_INTERNAL_CONFIG_TIME_PARSE_OK,
+              potr_internal_config_parse_timespan("18446744073709551616ns", &value));
+    EXPECT_EQ(18446744073LL, value.tv_sec);
+    EXPECT_EQ(709551616, value.tv_nsec);
+
+    EXPECT_EQ(POTR_INTERNAL_CONFIG_TIME_PARSE_OK,
+              potr_internal_config_parse_timespan("9223372036854775807.000000001s", &value));
+    EXPECT_EQ(INT64_MAX, value.tv_sec);
+    EXPECT_EQ(1, value.tv_nsec);
+
+    EXPECT_EQ(POTR_INTERNAL_CONFIG_TIME_PARSE_OK,
+              potr_internal_config_parse_timespan("0.000000000000000000000000000000s", &value));
+    EXPECT_EQ(0, value.tv_sec);
+    EXPECT_EQ(0, value.tv_nsec);
+
+    EXPECT_EQ(POTR_INTERNAL_CONFIG_TIME_PARSE_OK, potr_internal_config_parse_timespan("infinity", &value));
+    EXPECT_EQ(0, value.tv_sec);
+    EXPECT_EQ(-1, value.tv_nsec);
+}
+
+TEST(configDecodeTest, rejectsInvalidTimespanConfigLiteralsWithoutChangingOutput)
+{
+    const char *invalid_values[] = {"",
+                                    "1",
+                                    ".5s",
+                                    "1.s",
+                                    "1.2.3s",
+                                    "1e3s",
+                                    " 1s",
+                                    "1s ",
+                                    "-1s",
+                                    "1.0000000001s",
+                                    "1.0000000000001ms",
+                                    "1.1ns",
+                                    "9223372036854775808s",
+                                    "999999999999999999999999999999999999999999999999999999999999s"};
+    size_t i;
+
+    for (i = 0U; i < sizeof(invalid_values) / sizeof(invalid_values[0]); i++)
+    {
+        cplat_timespan value = {29, 31};
+        potr_internal_config_time_parse_result expected = POTR_INTERNAL_CONFIG_TIME_PARSE_INVALID;
+        potr_internal_config_time_parse_result actual;
+
+        if (strcmp(invalid_values[i], "9223372036854775808s") == 0 ||
+            (invalid_values[i][0] == '9' && strlen(invalid_values[i]) > 30U))
+        {
+            expected = POTR_INTERNAL_CONFIG_TIME_PARSE_OUT_OF_RANGE;
+        }
+        actual = potr_internal_config_parse_timespan(invalid_values[i], &value);
+        EXPECT_EQ(expected, actual) << invalid_values[i];
+        EXPECT_EQ(29, value.tv_sec) << invalid_values[i];
+        EXPECT_EQ(31, value.tv_nsec) << invalid_values[i];
+    }
+
+    cplat_timespan value = {37, 41};
+    EXPECT_EQ(POTR_INTERNAL_CONFIG_TIME_PARSE_INVALID, potr_internal_config_parse_timespan(nullptr, &value));
+    EXPECT_EQ(POTR_INTERNAL_CONFIG_TIME_PARSE_INVALID, potr_internal_config_parse_timespan("1s", nullptr));
+    EXPECT_EQ(37, value.tv_sec);
+    EXPECT_EQ(41, value.tv_nsec);
+}
+
+// global と service の時間設定制御文字列と正確な時間幅が構造体へ保存されることの確認
+TEST(configDecodeTest, decodesTimeControlsAndExactValues)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    const std::string json =
+        "{"
+        "\"global\":{"
+        "  \"udp_health_interval\":\"1ns\","
+        "  \"udp_health_timeout\":\"disabled\","
+        "  \"tcp_health_interval\":\"1s\","
+        "  \"tcp_health_timeout\":\"disabled\","
+        "  \"tcp_close_timeout\":\"0ns\","
+        "  \"reorder_timeout\":\"1.5s\","
+        "  \"flow_control_request_interval\":\"10ms\","
+        "  \"flow_control_request_lifetime\":\"20ms\","
+        "  \"flow_control_grace\":\"30ms\""
+        "},"
+        "\"services\":{"
+        "  \"1001\":{"
+        "    \"type\":\"tcp\","
+        "    \"src_addr1\":\"127.0.0.1\","
+        "    \"dst_addr1\":\"127.0.0.1\","
+        "    \"dst_port\":5001,"
+        "    \"pack_wait\":\"0ns\","
+        "    \"health_interval\":\"disabled\","
+        "    \"health_timeout\":\"disabled\","
+        "    \"reconnect_interval\":\"disabled\","
+        "    \"connect_timeout\":\"os-default\","
+        "    \"group_failback\":\"inherit\""
+        "  }"
+        "}"
+        "}";
+    cJSON *root = parse_jsonc(json);
+    ASSERT_NE(nullptr, root);
+    potr_global_config global = {};
+    potr_internal_config_service service = {};
+    decode_capture cap;
+    potr_internal_config_reporter reporter = {};
+    potr_internal_config_reporter_init(&reporter, "time.jsonc", on_decode_issue, &cap, 0);
+
+    // Pre-Assert
+
+    // Act
+    int ret = potr_internal_config_decode_target_service(root, 1001, POTR_CONFIG_ROLE_ALL, &global, &service, &reporter);
+    cjson_app_cJSON_Delete(root);
+    // [手順] - `disabled`、`inherit`、`os-default` と ns/ms/s の値を持つ設定をデコードする。
+
+    // Assert
+    EXPECT_EQ(POTR_OK, ret);
+    EXPECT_EQ(POTR_TIME_CONTROL_VALUE, global.udp_health_interval.control);
+    EXPECT_EQ(0, global.udp_health_interval.value.tv_sec);
+    EXPECT_EQ(1, global.udp_health_interval.value.tv_nsec);
+    EXPECT_EQ(POTR_TIME_CONTROL_DISABLED, global.udp_health_timeout.control);
+    EXPECT_EQ(POTR_TIME_CONTROL_VALUE, global.reorder_timeout.control);
+    EXPECT_EQ(1, global.reorder_timeout.value.tv_sec);
+    EXPECT_EQ(500000000, global.reorder_timeout.value.tv_nsec);
+    EXPECT_EQ(POTR_TIME_CONTROL_DISABLED, service.definition.health_interval.control);
+    EXPECT_EQ(POTR_TIME_CONTROL_DISABLED, service.definition.health_timeout.control);
+    EXPECT_EQ(POTR_TIME_CONTROL_DISABLED, service.definition.reconnect_interval.control);
+    EXPECT_EQ(POTR_TIME_CONTROL_OS_DEFAULT, service.definition.connect_timeout.control);
+    EXPECT_EQ(POTR_TIME_CONTROL_INHERIT, service.definition.group_failback.control);
+    EXPECT_TRUE(cap.issues.empty());
+    potr_internal_config_service_dispose(&service);
+    // [確認_正常系] - 各制御値と ns 精度の時間幅が設定構造体に保存され、誤りが報告されないこと。
+}
+
+// Q062 の契約どおり health_timeout、connect_timeout、group_failback の 0s が拒否されることの確認
+TEST(configDecodeTest, rejectsZeroTimeoutAndGroupFailbackValues)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    const std::string global_json = "{\"global\":{\"udp_health_timeout\":\"0s\"}}";
+    const std::string service_json =
+        "{\"services\":{\"1001\":{"
+        "\"type\":\"tcp\",\"src_addr1\":\"127.0.0.1\",\"dst_addr1\":\"127.0.0.1\",\"dst_port\":5001,"
+        "\"health_timeout\":\"0s\",\"connect_timeout\":\"0s\",\"group_failback\":\"0s\"}}}";
+
+    cJSON *global_root = parse_jsonc(global_json);
+    decode_capture global_cap;
+    potr_internal_config_reporter global_reporter = {};
+    potr_internal_config_reporter_init(&global_reporter, "global-zero.jsonc", on_decode_issue, &global_cap, 0);
+    int global_ret = potr_internal_config_decode_validate_all(global_root, POTR_CONFIG_ROLE_ALL, nullptr, nullptr,
+                                                              &global_cap, &global_reporter);
+    cjson_app_cJSON_Delete(global_root);
+
+    cJSON *service_root = parse_jsonc(service_json);
+    decode_capture service_cap;
+    potr_internal_config_reporter service_reporter = {};
+    potr_internal_config_reporter_init(&service_reporter, "service-zero.jsonc", on_decode_issue, &service_cap, 0);
+    int service_ret = potr_internal_config_decode_validate_all(service_root, POTR_CONFIG_ROLE_ALL, nullptr, nullptr,
+                                                               &service_cap, &service_reporter);
+    cjson_app_cJSON_Delete(service_root);
+    // [手順] - global/service の timeout と failback に `0s` を指定して設定検査を行う。
+
+    // Assert
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, global_ret);
+    EXPECT_TRUE(has_issue(global_cap, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/udp_health_timeout"));
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, service_ret);
+    EXPECT_TRUE(has_issue(service_cap, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/services/1001/health_timeout"));
+    EXPECT_TRUE(has_issue(service_cap, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/services/1001/connect_timeout"));
+    EXPECT_TRUE(has_issue(service_cap, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/services/1001/group_failback"));
+    // [確認_異常系] - 4 項目の `0s` は OUT_OF_RANGE として拒否されること。
+}
+
+// TCP health timeout が INT_MAX [ms] を超えても JSON 設定から読み込めることの確認
+TEST(configDecodeTest, acceptsTcpHealthTimeoutAboveIntMaxMilliseconds)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    const std::string config_json =
+        "{\"global\":{\"tcp_health_timeout\":\"2147483.648s\"},"
+        "\"services\":{\"1001\":{\"type\":\"tcp\",\"src_addr1\":\"127.0.0.1\","
+        "\"dst_addr1\":\"127.0.0.1\",\"dst_port\":5001}}}";
+    cJSON *root = parse_jsonc(config_json);
+    ASSERT_NE(nullptr, root);
+
+    potr_global_config global = {};
+    potr_internal_config_service service = {};
+    decode_capture cap;
+    potr_internal_config_reporter reporter = {};
+    potr_internal_config_reporter_init(&reporter, "long-time.jsonc", on_decode_issue, &cap, 0);
+
+    // Act
+    int ret = potr_internal_config_decode_target_service(root, 1001, POTR_CONFIG_ROLE_ALL, &global, &service,
+                                                         &reporter);
+    cjson_app_cJSON_Delete(root);
+
+    // Assert
+    EXPECT_EQ(POTR_OK, ret);
+    EXPECT_EQ(INT64_C(2147483), global.tcp_health_timeout.value.tv_sec);
+    EXPECT_EQ(INT64_C(648000000), global.tcp_health_timeout.value.tv_nsec);
+    EXPECT_TRUE(cap.issues.empty());
+    potr_internal_config_service_dispose(&service);
+    // [確認_正常系] - 2,147,483,648 [ms] の tcp_health_timeout が正確に保存され、エラーにならないこと。
+}
+
+// すべての global 22 キーに対して型不一致・不正文字列・値域外・"-1"・重複・未知キーを検査することの確認
+TEST(configDecodeTest, validatesAllGlobalKeysAndTimeStringEdgeCases)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -255,17 +476,19 @@ TEST(configDecodeTest, validatesAllGlobalKeysAndNumericStringEdgeCases)
                                                                &cap_dis, &r_dis);
         cjson_app_cJSON_Delete(root_dis);
         EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_dis);
-        EXPECT_TRUE(has_issue(cap_dis, POTR_CONFIG_ISSUE_OUT_OF_RANGE, key_path));
-        // [確認_異常系 回数=22] - 専用値表現 4294967295 が global で OUT_OF_RANGE になること。
+        EXPECT_TRUE(has_issue(cap_dis, spec->kind == POTR_CONFIG_VAL_TIME ? POTR_CONFIG_ISSUE_TYPE_MISMATCH
+                                                                           : POTR_CONFIG_ISSUE_OUT_OF_RANGE,
+                              key_path));
+        // [確認_異常系 回数=22] - 時間項目は数値型として拒否し、整数項目は専用値表現 4294967295 を範囲外として拒否すること。
     }
 
-    // 2) JSON 数値の -0 と整数値の指数表記は受理、-1 文字列は許可された 4 項目のみ受け入れ、小数/非整数指数は型誤り、旧キー・重複は誤り
+    // 2) 時間幅文字列と整数項目の数値表記、旧キー・重複の検査
     const std::string edge_json =
         "{"
         "\"global\":{"
-        "  \"udp_health_interval_ms\": -0,"
-        "  \"reorder_timeout_ms\": 1e2,"
-        "  \"tcp_health_interval_ms\": 1.5e2,"
+        "  \"udp_health_interval\": \"1ns\","
+        "  \"reorder_timeout\": \"100ms\","
+        "  \"tcp_health_interval\": \"150ms\","
         "  \"flow_control_excluded_receiver_count\": \"-1\","
         "  \"flow_control_excluded_receiver_percent\": -1,"
         "  \"flow_control_receive_buffer_percent\": \"-1\","
@@ -281,7 +504,7 @@ TEST(configDecodeTest, validatesAllGlobalKeysAndNumericStringEdgeCases)
     int ret_edge =
         potr_internal_config_decode_validate_all(ok_edge, POTR_CONFIG_ROLE_ALL, nullptr, nullptr, &cap_edge, &r_edge);
     cjson_app_cJSON_Delete(ok_edge);
-    EXPECT_EQ(POTR_OK, ret_edge); // [確認_正常系] - 数値 -0、整数となる指数表記、許可された "-1"、数値文字列が受理されること。
+    EXPECT_EQ(POTR_OK, ret_edge); // [確認_正常系] - 時間幅文字列、許可された "-1"、数値文字列が受理されること。
 
     const std::string bad_edge_json =
         "{"
@@ -289,12 +512,12 @@ TEST(configDecodeTest, validatesAllGlobalKeysAndNumericStringEdgeCases)
         "  \"window_size\": 1.5,"
         "  \"max_payload\": 1e-1,"
         "  \"send_queue_depth\": 1.5e-2,"
-        "  \"udp_health_timeout_ms\": \"-x\","
+        "  \"udp_health_timeout\": \"-x\","
         "  \"flow_control_capacity\": \"-1\","
         "  \"flow_control_monitored_receiver_count\": -1,"
         "  \"flow_control_legacy\": 10,"
-        "  \"reorder_timeout_ms\": 10,"
-        "  \"reorder_timeout_ms\": true"
+        "  \"reorder_timeout\": \"10ms\","
+        "  \"reorder_timeout\": true"
         "}"
         "}";
     cJSON *bad_edge = parse_jsonc(bad_edge_json);
@@ -308,13 +531,13 @@ TEST(configDecodeTest, validatesAllGlobalKeysAndNumericStringEdgeCases)
     EXPECT_TRUE(has_issue(cap_bad, POTR_CONFIG_ISSUE_TYPE_MISMATCH, "/global/window_size"));
     EXPECT_TRUE(has_issue(cap_bad, POTR_CONFIG_ISSUE_TYPE_MISMATCH, "/global/max_payload"));
     EXPECT_TRUE(has_issue(cap_bad, POTR_CONFIG_ISSUE_TYPE_MISMATCH, "/global/send_queue_depth"));
-    EXPECT_TRUE(has_issue(cap_bad, POTR_CONFIG_ISSUE_INVALID_VALUE, "/global/udp_health_timeout_ms"));
+    EXPECT_TRUE(has_issue(cap_bad, POTR_CONFIG_ISSUE_INVALID_VALUE, "/global/udp_health_timeout"));
     EXPECT_TRUE(has_issue(cap_bad, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/flow_control_capacity"));
     EXPECT_TRUE(has_issue(cap_bad, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/flow_control_monitored_receiver_count"));
     EXPECT_TRUE(has_issue(cap_bad, POTR_CONFIG_ISSUE_UNKNOWN_KEY, "/global/flow_control_legacy"));
-    EXPECT_TRUE(has_issue(cap_bad, POTR_CONFIG_ISSUE_DUPLICATE_KEY, "/global/reorder_timeout_ms"));
+    EXPECT_TRUE(has_issue(cap_bad, POTR_CONFIG_ISSUE_DUPLICATE_KEY, "/global/reorder_timeout"));
     // [確認_異常系] - 2 回目以降の重複キーは型検査せず DUPLICATE_KEY のみを報告すること。
-    EXPECT_FALSE(has_issue(cap_bad, POTR_CONFIG_ISSUE_TYPE_MISMATCH, "/global/reorder_timeout_ms"));
+    EXPECT_FALSE(has_issue(cap_bad, POTR_CONFIG_ISSUE_TYPE_MISMATCH, "/global/reorder_timeout"));
 }
 
 // サービス 33 固定キーと経路キー、通信種別×項目適用表、認証方式、encrypt_key 秘匿、文字列長 63/64 境界の確認
@@ -359,7 +582,7 @@ TEST(configDecodeTest, validatesServiceKeysTypeMatrixAuthAndKeySecrecy)
         "  \"dst_addr1\":\"127.0.0.1\","
         "  \"dst_port\":5002,"
         "  \"path_group1\":1,"
-        "  \"group_failback_ms\":100,"
+        "  \"group_failback\":\"100ms\","
         "  \"flow_control_capacity\":1024,"
         "  \"encrypt_key\":\"\""
         "},"
@@ -407,7 +630,7 @@ TEST(configDecodeTest, validatesServiceKeysTypeMatrixAuthAndKeySecrecy)
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_KEY_DERIVATION, "/services/1001/encrypt_key"));
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_UNKNOWN_KEY, "/services/1001/unknown_svc"));
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1002/path_group1"));
-    EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1002/group_failback_ms"));
+    EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1002/group_failback"));
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1002/flow_control_capacity"));
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_INVALID_VALUE, "/services/1002/encrypt_key"));
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1003/encrypt_key"));
@@ -433,7 +656,8 @@ TEST(configDecodeTest, validatesServiceKeysTypeMatrixAuthAndKeySecrecy)
     for (size_t i = 0U; i < scount; i++)
     {
         const potr_internal_config_field_spec *spec = &stab[i];
-        if (spec->kind == POTR_CONFIG_VAL_U8 || spec->kind == POTR_CONFIG_VAL_U16 || spec->kind == POTR_CONFIG_VAL_U32)
+        if (spec->kind == POTR_CONFIG_VAL_U8 || spec->kind == POTR_CONFIG_VAL_U16 || spec->kind == POTR_CONFIG_VAL_U32 ||
+            spec->kind == POTR_CONFIG_VAL_TIME)
         {
             std::string js = std::string("{\"services\":{\"1\":{\"") + spec->name + "\":true}}}";
             cJSON *r_type = parse_jsonc(js);

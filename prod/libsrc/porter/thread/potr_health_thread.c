@@ -7,7 +7,7 @@
  *  @version        1.0.0
  *
  *  非 TCP 通信種別で動作する定周期 PING 送信スレッドです。\n
- *  health_interval_ms 周期で PING パケットを送信します。\n
+ *  実効 health_interval の周期で PING パケットを送信します。\n
  *  一方向通信では送信のみ、双方向通信では request/reply 形式の PING 送信を担います。
  *
  *  @copyright      Copyright (C) Tetsuo Honda. 2026. All rights reserved.
@@ -19,6 +19,7 @@
 #include <porter/infra/potr_send_queue.h>
 #include <string.h>
 #include <inttypes.h>
+#include <stdbool.h>
 
 #include <porter/porter_result.h>
 #include <porter/porter_const.h>
@@ -38,10 +39,14 @@
 
 #include "thread_recv_session.h"
 
-static uint64_t get_last_health_signal_send_ms(const potr_context *ctx, int path_idx);
+static int latest_health_signal(const potr_internal_health_send_state *state, cplat_monotonic_time *latest_out);
+static int at_or_after(const cplat_monotonic_time *left, const cplat_monotonic_time *right);
+static int add_timespan(const cplat_monotonic_time *time, cplat_timespan span, cplat_monotonic_time *result_out);
 static void signal_health_thread(potr_context *ctx, int path_idx);
-static int health_wait_next_send(potr_context *ctx, int path_idx, uint32_t interval_ms);
-static int wait_oneway_udp_ping_due(potr_context *ctx, uint64_t initial_ping_due_ms, uint64_t *last_logged_data_ms);
+static int health_wait_next_send(potr_context *ctx, int path_idx, cplat_timespan interval);
+static int wait_oneway_udp_ping_due(potr_context *ctx, cplat_monotonic_time initial_ping_due,
+                                    cplat_monotonic_time last_logged_data[POTR_MAX_PATH],
+                                    int has_logged_data[POTR_MAX_PATH]);
 static int tcp_write_ping_locked(potr_context *ctx, int path_idx, int force);
 static int tcp_send_ping_packet(potr_context *ctx, int path_idx);
 static void health_thread_func(void *arg);
@@ -70,15 +75,17 @@ int potr_internal_health_thread_start(potr_context *ctx)
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
-    if (ctx->health_interval_ms == 0)
+    if (ctx->health_interval.control != POTR_TIME_CONTROL_VALUE || cplat_timespan_is_zero(ctx->health_interval.value))
     {
-        POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "health_thread[service_id=%" PRId64 "]: disabled (health_interval_ms=0)",
+        POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
+                   "health_thread[service_id=%" PRId64 "]: disabled (health interval is disabled)",
                    ctx->service.service_id);
         return POTR_OK;
     }
 
-    POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "health_thread[service_id=%" PRId64 "]: starting (interval=%ums)",
-               ctx->service.service_id, (unsigned)ctx->health_interval_ms);
+    POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
+               "health_thread[service_id=%" PRId64 "]: starting (interval=%" PRId64 ".%09" PRId64 "s)",
+               ctx->service.service_id, ctx->health_interval.value.tv_sec, ctx->health_interval.value.tv_nsec);
 
     /*
      * 同期資源はサービスが事前に生成して所有する。
@@ -112,7 +119,7 @@ int potr_internal_health_thread_start(potr_context *ctx)
             created_wakeup = 1;
         }
 
-        cplat_local_lock_lock(ctx->health_mutex[0]);
+        cplat_local_lock_lock(ctx->health_mutex[0], cplat_timespan_infinity());
         /*
          * 片方向 UDP 以外は開始時の即時 PING を保留要求として記録する。
          * 片方向 UDP は開始直後の即時送信を行わない。
@@ -123,7 +130,7 @@ int potr_internal_health_thread_start(potr_context *ctx)
 
         if (cplat_thread_create(&ctx->health_thread[0], health_thread_func, ctx) != CPLAT_OK)
         {
-            cplat_local_lock_lock(ctx->health_mutex[0]);
+            cplat_local_lock_lock(ctx->health_mutex[0], cplat_timespan_infinity());
             cplat_atomic_store_i32(&ctx->health_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
             ctx->health_send_pending[0] = 0;
             cplat_local_lock_unlock(ctx->health_mutex[0]);
@@ -157,12 +164,12 @@ void potr_internal_health_thread_stop(potr_context *ctx)
         return;
     }
 
-    cplat_local_lock_lock(ctx->health_mutex[0]);
+    cplat_local_lock_lock(ctx->health_mutex[0], cplat_timespan_infinity());
     cplat_atomic_store_i32(&ctx->health_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
     cplat_condvar_broadcast(ctx->health_wakeup[0]);
     cplat_local_lock_unlock(ctx->health_mutex[0]);
 
-    cplat_thread_join(ctx->health_thread[0]);
+    cplat_thread_join(ctx->health_thread[0], cplat_timespan_infinity());
 
     ctx->health_thread[0] = NULL;
 }
@@ -183,19 +190,19 @@ int potr_internal_tcp_health_thread_start(potr_context *ctx, int path_idx)
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
-    if (ctx->health_interval_ms == 0)
+    if (ctx->health_interval.control != POTR_TIME_CONTROL_VALUE || cplat_timespan_is_zero(ctx->health_interval.value))
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "tcp_health_thread[service_id=%" PRId64 " path=%d]: disabled",
                    ctx->service.service_id, path_idx);
         return POTR_OK;
     }
 
-    cplat_local_lock_lock(ctx->health_mutex[path_idx]);
+    cplat_local_lock_lock(ctx->health_mutex[path_idx], cplat_timespan_infinity());
 
     /* 前のスレッドの回収が終わるまで、同じ path のハンドルを再利用しない。 */
     while (ctx->health_stopping[path_idx] != 0)
     {
-        cplat_condvar_wait(ctx->health_wakeup[path_idx], ctx->health_mutex[path_idx]);
+        cplat_condvar_wait(ctx->health_wakeup[path_idx], ctx->health_mutex[path_idx], cplat_timespan_infinity());
     }
 
     if (cplat_atomic_load_i32(&ctx->close_requested, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
@@ -214,7 +221,7 @@ int potr_internal_tcp_health_thread_start(potr_context *ctx, int path_idx)
     ctx->health_args[path_idx].path_idx = path_idx;
     if (ctx->tcp_lifecycle_mutex[path_idx] != NULL)
     {
-        cplat_local_lock_lock(ctx->tcp_lifecycle_mutex[path_idx]);
+        cplat_local_lock_lock(ctx->tcp_lifecycle_mutex[path_idx], cplat_timespan_infinity());
         ctx->health_args[path_idx].generation = ctx->tcp_conn_generation[path_idx];
         ctx->health_args[path_idx].fd = ctx->tcp_conn_fd[path_idx];
         ctx->health_args[path_idx].watch = ctx->tcp_conn_watch[path_idx];
@@ -256,12 +263,12 @@ void potr_internal_tcp_health_thread_stop(potr_context *ctx, int path_idx)
         return;
     }
 
-    cplat_local_lock_lock(ctx->health_mutex[path_idx]);
+    cplat_local_lock_lock(ctx->health_mutex[path_idx], cplat_timespan_infinity());
 
     /* close と接続管理の停止要求が重なっても、join を実行する呼び出しは 1 つにする。 */
     while (ctx->health_stopping[path_idx] != 0)
     {
-        cplat_condvar_wait(ctx->health_wakeup[path_idx], ctx->health_mutex[path_idx]);
+        cplat_condvar_wait(ctx->health_wakeup[path_idx], ctx->health_mutex[path_idx], cplat_timespan_infinity());
     }
 
     if (ctx->health_thread[path_idx] == NULL)
@@ -276,9 +283,9 @@ void potr_internal_tcp_health_thread_stop(potr_context *ctx, int path_idx)
     cplat_local_lock_unlock(ctx->health_mutex[path_idx]);
 
     /* health 自身も health_mutex を取得するため、ロックを保持したまま終了を待たない。 */
-    cplat_thread_join(ctx->health_thread[path_idx]);
+    cplat_thread_join(ctx->health_thread[path_idx], cplat_timespan_infinity());
 
-    cplat_local_lock_lock(ctx->health_mutex[path_idx]);
+    cplat_local_lock_lock(ctx->health_mutex[path_idx], cplat_timespan_infinity());
 
     ctx->health_thread[path_idx] = NULL;
     ctx->health_stopping[path_idx] = 0;
@@ -310,21 +317,97 @@ void potr_internal_tcp_health_thread_wake_all(potr_context *ctx)
     }
 }
 
-/*
- * PING 送信時刻と有効データ送信時刻のうち、新しい方の時刻を取得する。
- * 戻り値は最終送信時刻 [ms]。
- */
-static uint64_t get_last_health_signal_send_ms(const potr_context *ctx, int path_idx)
-{
-    uint64_t last_ping = cplat_atomic_load_u64(&ctx->last_ping_send_ms[path_idx], CPLAT_MEMORY_ORDER_RELAXED);
-    uint64_t last_data = cplat_atomic_load_u64(&ctx->last_valid_data_send_ms[path_idx], CPLAT_MEMORY_ORDER_RELAXED);
+/* Doxygen コメントは、宣言に記載 */
 
-    if (last_ping > last_data)
+potr_internal_health_send_state potr_internal_health_send_state_load(potr_context *ctx, int path_idx)
+{
+    potr_internal_health_send_state state = {0};
+
+    if (ctx == NULL || path_idx < 0 || path_idx >= (int)POTR_MAX_PATH || ctx->health_mutex[0] == NULL)
     {
-        return last_ping;
+        return state;
     }
 
-    return last_data;
+    if (cplat_local_lock_lock(ctx->health_mutex[0], cplat_timespan_infinity()) != CPLAT_OK)
+    {
+        return state;
+    }
+    state = ctx->health_send_state[path_idx];
+    cplat_local_lock_unlock(ctx->health_mutex[0]);
+    return state;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_health_send_ping_record(potr_context *ctx, int path_idx, cplat_monotonic_time sent_at)
+{
+    if (ctx == NULL || path_idx < 0 || path_idx >= (int)POTR_MAX_PATH || ctx->health_mutex[0] == NULL)
+    {
+        return;
+    }
+
+    if (cplat_local_lock_lock(ctx->health_mutex[0], cplat_timespan_infinity()) != CPLAT_OK)
+    {
+        return;
+    }
+    ctx->health_send_state[path_idx].last_ping_send_at = sent_at;
+    ctx->health_send_state[path_idx].has_last_ping_send = 1;
+    cplat_local_lock_unlock(ctx->health_mutex[0]);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_health_send_data_record(potr_context *ctx, int path_idx, cplat_monotonic_time sent_at)
+{
+    if (ctx == NULL || path_idx < 0 || path_idx >= (int)POTR_MAX_PATH || ctx->health_mutex[0] == NULL)
+    {
+        return;
+    }
+
+    if (cplat_local_lock_lock(ctx->health_mutex[0], cplat_timespan_infinity()) != CPLAT_OK)
+    {
+        return;
+    }
+    ctx->health_send_state[path_idx].last_valid_data_send_at = sent_at;
+    ctx->health_send_state[path_idx].has_last_valid_data_send = 1;
+    cplat_local_lock_unlock(ctx->health_mutex[0]);
+}
+
+static int latest_health_signal(const potr_internal_health_send_state *state, cplat_monotonic_time *latest_out)
+{
+    int order = 0;
+
+    if (state == NULL || latest_out == NULL || (!state->has_last_ping_send && !state->has_last_valid_data_send))
+    {
+        return 0;
+    }
+    if (!state->has_last_ping_send)
+    {
+        *latest_out = state->last_valid_data_send_at;
+        return 1;
+    }
+    if (!state->has_last_valid_data_send)
+    {
+        *latest_out = state->last_ping_send_at;
+        return 1;
+    }
+    if (cplat_monotonic_time_compare(&state->last_ping_send_at, &state->last_valid_data_send_at, &order) != CPLAT_OK)
+    {
+        return 0;
+    }
+    *latest_out = order >= 0 ? state->last_ping_send_at : state->last_valid_data_send_at;
+    return 1;
+}
+
+static int at_or_after(const cplat_monotonic_time *left, const cplat_monotonic_time *right)
+{
+    int order = -1;
+    return cplat_monotonic_time_compare(left, right, &order) == CPLAT_OK && order >= 0;
+}
+
+static int add_timespan(const cplat_monotonic_time *time, cplat_timespan span, cplat_monotonic_time *result_out)
+{
+    return cplat_monotonic_time_add_timespan(time, &span, result_out);
 }
 
 /* 指定パスのヘルス スレッドへ送信要求を記録し、起床シグナルを送信する。 */
@@ -336,7 +419,7 @@ static void signal_health_thread(potr_context *ctx, int path_idx)
         return;
     }
 
-    cplat_local_lock_lock(ctx->health_mutex[path_idx]);
+    cplat_local_lock_lock(ctx->health_mutex[path_idx], cplat_timespan_infinity());
 
     if (cplat_atomic_load_i32(&ctx->health_running[path_idx], CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
     {
@@ -355,18 +438,17 @@ static void signal_health_thread(potr_context *ctx, int path_idx)
  * 見せかけの起床では絶対期限を延長しない。
  * 戻り値: 1 = 送信へ進む、0 = 停止または致命的失敗。
  */
-static int health_wait_next_send(potr_context *ctx, int path_idx, uint32_t interval_ms)
+static int health_wait_next_send(potr_context *ctx, int path_idx, cplat_timespan interval)
 {
     int has_deadline = 0;
-    uint64_t deadline_ms = 0U;
+    cplat_monotonic_time deadline = {0};
 
-    cplat_local_lock_lock(ctx->health_mutex[path_idx]);
+    cplat_local_lock_lock(ctx->health_mutex[path_idx], cplat_timespan_infinity());
 
     for (;;)
     {
-        uint64_t now_ms;
-        uint64_t remaining;
-        int wait_ms;
+        cplat_monotonic_time now;
+        cplat_timespan remaining;
         int wait_result;
 
         if (cplat_atomic_load_i32(&ctx->health_running[path_idx], CPLAT_MEMORY_ORDER_ACQUIRE) == 0 ||
@@ -383,7 +465,7 @@ static int health_wait_next_send(potr_context *ctx, int path_idx, uint32_t inter
             return 1;
         }
 
-        if (cplat_clock_get_monotonic_ms(&now_ms) != CPLAT_OK)
+        if (cplat_monotonic_time_now(&now) != CPLAT_OK)
         {
             cplat_local_lock_unlock(ctx->health_mutex[path_idx]);
             cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
@@ -393,25 +475,32 @@ static int health_wait_next_send(potr_context *ctx, int path_idx, uint32_t inter
 
         if (!has_deadline)
         {
-            deadline_ms = now_ms + (uint64_t)interval_ms;
+            if (add_timespan(&now, interval, &deadline) != CPLAT_OK)
+            {
+                cplat_local_lock_unlock(ctx->health_mutex[path_idx]);
+                cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
+                potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
+                return 0;
+            }
             has_deadline = 1;
         }
 
-        if (now_ms >= deadline_ms)
+        if (at_or_after(&now, &deadline))
         {
             /* 周期の期限切れ。同じロックの下で保留要求が 0 であることを確認済みのため送信へ進む。 */
             cplat_local_lock_unlock(ctx->health_mutex[path_idx]);
             return 1;
         }
 
-        remaining = deadline_ms - now_ms;
-        if (remaining > (uint64_t)POTR_WAIT_MS_MAX)
+        if (cplat_monotonic_time_difference(&deadline, &now, &remaining) != CPLAT_OK)
         {
-            remaining = (uint64_t)POTR_WAIT_MS_MAX;
+            cplat_local_lock_unlock(ctx->health_mutex[path_idx]);
+            cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
+            potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
+            return 0;
         }
-        wait_ms = (int)remaining;
 
-        wait_result = cplat_condvar_timed_wait(ctx->health_wakeup[path_idx], ctx->health_mutex[path_idx], wait_ms);
+        wait_result = cplat_condvar_wait(ctx->health_wakeup[path_idx], ctx->health_mutex[path_idx], remaining);
         if (wait_result != CPLAT_OK && wait_result != CPLAT_ERR_TIMEOUT)
         {
             POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "health[service_id=%" PRId64 " path=%d]: wait failed (result=%d)",
@@ -424,16 +513,19 @@ static int health_wait_next_send(potr_context *ctx, int path_idx, uint32_t inter
  * 次回 PING 送信時刻まで待機する。PING を送信すべきなら 1、health_running 停止なら 0 を返す。
  * 待機結果の判定 (真偽値) を返す述語のため共通結果コードの適用対象外である。
  */
-static int wait_oneway_udp_ping_due(potr_context *ctx, uint64_t initial_ping_due_ms, uint64_t *last_logged_data_ms)
+static int wait_oneway_udp_ping_due(potr_context *ctx, cplat_monotonic_time initial_ping_due,
+                                    cplat_monotonic_time last_logged_data[POTR_MAX_PATH],
+                                    int has_logged_data[POTR_MAX_PATH])
 {
     while (cplat_atomic_load_i32(&ctx->health_running[0], CPLAT_MEMORY_ORDER_ACQUIRE) != 0 &&
            cplat_atomic_load_i32(&ctx->fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE) == POTR_OK)
     {
-        uint64_t now;
-        uint64_t due_ms = UINT64_MAX;
+        cplat_monotonic_time now;
+        cplat_monotonic_time due;
+        int has_due = 0;
         int i;
 
-        if (cplat_clock_get_monotonic_ms(&now) != CPLAT_OK)
+        if (cplat_monotonic_time_now(&now) != CPLAT_OK)
         {
             cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
             potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
@@ -441,44 +533,74 @@ static int wait_oneway_udp_ping_due(potr_context *ctx, uint64_t initial_ping_due
         }
         for (i = 0; i < ctx->n_path; i++)
         {
-            uint64_t last_signal = get_last_health_signal_send_ms(ctx, i);
-            uint64_t path_due = initial_ping_due_ms;
+            potr_internal_health_send_state state = potr_internal_health_send_state_load(ctx, i);
+            cplat_monotonic_time last_signal;
+            cplat_monotonic_time path_due = initial_ping_due;
+            int order = 0;
 
-            if (last_signal != 0U)
+            if (latest_health_signal(&state, &last_signal) &&
+                add_timespan(&last_signal, ctx->health_interval.value, &path_due) != CPLAT_OK)
             {
-                path_due = last_signal + ctx->health_interval_ms;
+                cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
+                potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
+                return 0;
             }
-            if (path_due < due_ms)
+            if (!has_due || (cplat_monotonic_time_compare(&path_due, &due, &order) == CPLAT_OK && order < 0))
             {
-                due_ms = path_due;
+                due = path_due;
+                has_due = 1;
             }
         }
-        if (now >= due_ms)
+        if (has_due && at_or_after(&now, &due))
         {
             return 1;
         }
         for (i = 0; i < ctx->n_path; i++)
         {
-            uint64_t last_ping = cplat_atomic_load_u64(&ctx->last_ping_send_ms[i], CPLAT_MEMORY_ORDER_RELAXED);
-            uint64_t last_data = cplat_atomic_load_u64(&ctx->last_valid_data_send_ms[i], CPLAT_MEMORY_ORDER_RELAXED);
+            potr_internal_health_send_state state = potr_internal_health_send_state_load(ctx, i);
+            int order = 0;
+            bool same_as_logged = false;
 
-            if (last_data != 0U && last_data >= last_ping && last_data != last_logged_data_ms[i])
+            if (state.has_last_valid_data_send &&
+                (!state.has_last_ping_send ||
+                 (cplat_monotonic_time_compare(&state.last_valid_data_send_at, &state.last_ping_send_at, &order) ==
+                      CPLAT_OK &&
+                  order >= 0)) &&
+                (!has_logged_data[i] ||
+                 (cplat_monotonic_time_equals(&state.last_valid_data_send_at, &last_logged_data[i], &same_as_logged) ==
+                      CPLAT_OK &&
+                  !same_as_logged)))
             {
-                uint64_t path_due = last_data + ctx->health_interval_ms;
+                cplat_monotonic_time path_due;
 
-                if (path_due > now)
+                if (add_timespan(&state.last_valid_data_send_at, ctx->health_interval.value, &path_due) != CPLAT_OK)
                 {
-                    POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
-                               "health[service_id=%" PRId64 "]: suppress PING due to recent DATA"
-                               " (remaining=%" PRIu64 "ms)",
-                               ctx->service.service_id, path_due - now);
+                    cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
+                    potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
+                    return 0;
                 }
-                last_logged_data_ms[i] = last_data;
+                if (!at_or_after(&now, &path_due))
+                {
+                    cplat_timespan remaining;
+                    if (cplat_monotonic_time_difference(&path_due, &now, &remaining) == CPLAT_OK)
+                    {
+                        POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
+                                   "health[service_id=%" PRId64 "]: suppress PING due to recent DATA"
+                                   " (remaining=%" PRId64 ".%09" PRId64 "s)",
+                                   ctx->service.service_id, remaining.tv_sec, remaining.tv_nsec);
+                    }
+                }
+                last_logged_data[i] = state.last_valid_data_send_at;
+                has_logged_data[i] = 1;
             }
         }
-        if (!health_wait_next_send(ctx, 0, (uint32_t)(due_ms - now)))
         {
-            return 0;
+            cplat_timespan remaining;
+            if (!has_due || cplat_monotonic_time_difference(&due, &now, &remaining) != CPLAT_OK ||
+                !health_wait_next_send(ctx, 0, remaining))
+            {
+                return 0;
+            }
         }
     }
     return 0;
@@ -571,8 +693,8 @@ static int tcp_send_ping_packet(potr_context *ctx, int path_idx)
         return POTR_ERR_DISCONNECTED;
     }
 
-    cplat_local_lock_lock(ctx->send_window_mutex);
-    cplat_local_lock_lock(ctx->tcp_send_mutex[path_idx]);
+    cplat_local_lock_lock(ctx->send_window_mutex, cplat_timespan_infinity());
+    cplat_local_lock_lock(ctx->tcp_send_mutex[path_idx], cplat_timespan_infinity());
     send_result = tcp_write_ping_locked(ctx, path_idx, 1);
     cplat_local_lock_unlock(ctx->tcp_send_mutex[path_idx]);
     cplat_local_lock_unlock(ctx->send_window_mutex);
@@ -590,18 +712,18 @@ static void health_thread_func(void *arg)
     potr_context *ctx = (potr_context *)arg;
     potr_internal_packet_session_hdr shdr;
     int is_oneway_udp = is_oneway_udp_type(ctx->service.type);
-    uint64_t initial_ping_due_ms;
-    uint64_t last_logged_data_ms[POTR_MAX_PATH] = {0};
+    cplat_monotonic_time initial_ping_due;
+    cplat_monotonic_time last_logged_data[POTR_MAX_PATH] = {{0}};
+    int has_logged_data[POTR_MAX_PATH] = {0};
 
-    if (cplat_clock_get_monotonic_ms(&initial_ping_due_ms) != CPLAT_OK)
+    if (cplat_monotonic_time_now(&initial_ping_due) != CPLAT_OK ||
+        add_timespan(&initial_ping_due, ctx->health_interval.value, &initial_ping_due) != CPLAT_OK)
     {
         cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
         potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
         cplat_atomic_store_i32(&ctx->health_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
         return;
     }
-
-    initial_ping_due_ms += (uint64_t)ctx->health_interval_ms;
 
     shdr.service_id = ctx->service.service_id;
 
@@ -617,14 +739,14 @@ static void health_thread_func(void *arg)
     {
         if (is_oneway_udp)
         {
-            if (!wait_oneway_udp_ping_due(ctx, initial_ping_due_ms, last_logged_data_ms))
+            if (!wait_oneway_udp_ping_due(ctx, initial_ping_due, last_logged_data, has_logged_data))
             {
                 break;
             }
         }
         else
         {
-            if (!health_wait_next_send(ctx, 0, ctx->health_interval_ms))
+            if (!health_wait_next_send(ctx, 0, ctx->health_interval.value))
             {
                 break;
             }
@@ -636,7 +758,7 @@ static void health_thread_func(void *arg)
             /* N:1 モード: アクティブ全ピアへ PING を送信する。 */
             int i;
 
-            cplat_local_lock_lock(ctx->peers_mutex);
+            cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
 
             for (i = 0;
                  i < ctx->max_peers && cplat_atomic_load_i32(&ctx->health_running[0], CPLAT_MEMORY_ORDER_ACQUIRE) != 0;
@@ -658,7 +780,7 @@ static void health_thread_func(void *arg)
                 peer_shdr.session_id = ctx->peers[i].session_id;
                 session_ts_to_hdr(&ctx->peers[i].session_ts, &peer_shdr.session_tv_sec, &peer_shdr.session_tv_nsec);
 
-                cplat_local_lock_lock(ctx->peers[i].send_window_mutex);
+                cplat_local_lock_lock(ctx->peers[i].send_window_mutex, cplat_timespan_infinity());
                 seq = ctx->peers[i].send_window.next_seq;
 
                 /* N:1 (UNICAST_BIDIR_N1) は双方向 PING。ピアごとの自端パス受信状態をペイロードに設定する。 */
@@ -727,7 +849,7 @@ static void health_thread_func(void *arg)
                 memset(health_states, POTR_PING_STATE_UNDEFINED, POTR_MAX_PATH);
             }
 
-            cplat_local_lock_lock(ctx->send_window_mutex);
+            cplat_local_lock_lock(ctx->send_window_mutex, cplat_timespan_infinity());
             seq = ctx->send_window.next_seq;
             build_result =
                 potr_internal_packet_build_ping(&ping_pkt, &shdr, seq, health_states, (uint16_t)POTR_MAX_PATH);
@@ -746,20 +868,28 @@ static void health_thread_func(void *arg)
                 uint8_t wire_buf[POTR_PACKET_HEADER_SIZE + POTR_MAX_PATH + POTR_CRYPTO_TAG_SIZE];
                 int send_ret;
 
-                uint64_t ping_time = 0U;
+                cplat_monotonic_time ping_time = {0};
 
                 if (is_oneway_udp)
                 {
-                    uint64_t last_signal = get_last_health_signal_send_ms(ctx, k);
+                    potr_internal_health_send_state send_state = potr_internal_health_send_state_load(ctx, k);
+                    cplat_monotonic_time last_signal;
+                    cplat_monotonic_time path_due = initial_ping_due;
+                    int has_signal = latest_health_signal(&send_state, &last_signal);
 
-                    if (cplat_clock_get_monotonic_ms(&ping_time) != CPLAT_OK)
+                    if (cplat_monotonic_time_now(&ping_time) != CPLAT_OK)
                     {
                         cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
                         potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
                         break;
                     }
-                    if ((last_signal == 0U && ping_time < initial_ping_due_ms) ||
-                        (last_signal != 0U && ping_time - last_signal < ctx->health_interval_ms))
+                    if (has_signal && add_timespan(&last_signal, ctx->health_interval.value, &path_due) != CPLAT_OK)
+                    {
+                        cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
+                        potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
+                        break;
+                    }
+                    if (!at_or_after(&ping_time, &path_due))
                     {
                         continue;
                     }
@@ -776,8 +906,8 @@ static void health_thread_func(void *arg)
                     sent_any = 1;
                     if (is_oneway_udp)
                     {
-                        cplat_atomic_store_u64(&ctx->last_ping_send_ms[k], ping_time, CPLAT_MEMORY_ORDER_RELAXED);
-                        last_logged_data_ms[k] = 0U;
+                        potr_internal_health_send_ping_record(ctx, k, ping_time);
+                        has_logged_data[k] = 0;
                     }
                 }
             }
@@ -785,7 +915,7 @@ static void health_thread_func(void *arg)
             if (is_oneway_udp && !sent_any)
             {
                 /* 送出失敗による待機なしの再試行を避けます。 */
-                if (!health_wait_next_send(ctx, 0, ctx->health_interval_ms))
+                if (!health_wait_next_send(ctx, 0, ctx->health_interval.value))
                 {
                     break;
                 }
@@ -817,7 +947,7 @@ static void tcp_health_thread_func(void *arg)
            cplat_atomic_load_i32(&ctx->fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE) == POTR_OK)
     {
         /* 固定間隔または保留要求まで待機する。 */
-        if (!health_wait_next_send(ctx, path_idx, ctx->health_interval_ms))
+        if (!health_wait_next_send(ctx, path_idx, ctx->health_interval.value))
         {
             break;
         }

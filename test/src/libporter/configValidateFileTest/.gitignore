@@ -3,4 +3,5 @@
 /config_document.c
 /config_report.c
 /config_schema.c
+/config_time.c
 /potr_config_validate_file.c

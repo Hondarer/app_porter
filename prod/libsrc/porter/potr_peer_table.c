@@ -59,7 +59,7 @@ void potr_internal_peer_send_fin(potr_context *ctx, potr_internal_peer_context *
     }
 
     /* 現セッションで DATA を送っている場合のみ FIN target を有効化する。 */
-    cplat_local_lock_lock(peer->send_window_mutex);
+    cplat_local_lock_lock(peer->send_window_mutex, cplat_timespan_infinity());
     wire_target_seq = peer->send_window.next_seq;
     has_data = peer->send_has_data;
     cplat_local_lock_unlock(peer->send_window_mutex);
@@ -172,7 +172,7 @@ void potr_internal_peer_table_send_fin(potr_context *ctx)
 {
     int i;
 
-    cplat_local_lock_lock(ctx->peers_mutex);
+    cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
 
     for (i = 0; i < ctx->max_peers; i++)
     {
@@ -188,7 +188,7 @@ void potr_internal_peer_table_send_fin(potr_context *ctx)
 /* Doxygen コメントは、宣言に記載 */
 
 potr_internal_peer_context *potr_internal_peer_find_by_session(const potr_context *ctx, uint32_t session_id,
-                                                               const cplat_timespec *session_ts)
+                                                               const cplat_utc_time *session_ts)
 {
     int i;
 
@@ -200,7 +200,7 @@ potr_internal_peer_context *potr_internal_peer_find_by_session(const potr_contex
         }
 
         if (ctx->peers[i].peer_session_id == session_id &&
-            cplat_timespec_cmp(&ctx->peers[i].peer_session_ts, session_ts) == 0)
+            session_ts_compare(&ctx->peers[i].peer_session_ts, session_ts) == 0)
         {
             return (potr_internal_peer_context *)&ctx->peers[i];
         }
@@ -360,8 +360,7 @@ void potr_internal_peer_path_clear(const potr_context *ctx, potr_internal_peer_c
                (unsigned)peer->peer_id, path_idx);
 
     endpoint_clear(&peer->dest_addr[path_idx]);
-    peer->path_last_recv_ts[path_idx].tv_sec = 0;
-    peer->path_last_recv_ts[path_idx].tv_nsec = 0;
+    peer->path_last_recv_at[path_idx] = (cplat_monotonic_time){0};
     peer->n_paths--;
 }
 
@@ -394,7 +393,7 @@ void potr_internal_peer_free(potr_context *ctx, potr_internal_peer_context *peer
 
     if (ctx->service.auth == POTR_AUTH_CERT)
     {
-        cplat_local_lock_lock(ctx->certificate_mutex);
+        cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
         potr_internal_certificate_state_dispose(&peer->certificate);
         cplat_local_lock_unlock(ctx->certificate_mutex);
     }
@@ -422,7 +421,7 @@ static int peer_generate_session(potr_internal_peer_context *peer)
     }
 
     potr_internal_tx_session_init(&peer->tx_session);
-    ret = cplat_clock_get_realtime(&peer->session_ts);
+    ret = cplat_utc_time_now(&peer->session_ts);
     if (ret != CPLAT_OK)
     {
         return potr_internal_result_from_socket_result(ret, NULL);

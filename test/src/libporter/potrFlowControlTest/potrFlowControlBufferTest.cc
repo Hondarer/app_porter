@@ -21,9 +21,66 @@
 #include <porter/potr_flow_control.h>
 #include <porter/protocol/packet.h>
 #include <cplat/net/byteorder.h>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 using namespace testing;
+static cplat_timespan flow_test_timespan_from_ms(int64_t milliseconds)
+{
+    cplat_timespan span = {0, 0};
+    int ret = cplat_timespan_from_milliseconds(milliseconds, &span);
+    if (ret != CPLAT_OK)
+    {
+        std::abort();
+    }
+    return span;
+}
+
+static cplat_monotonic_time flow_test_monotonic_from_ms(uint64_t milliseconds)
+{
+    return cplat_monotonic_time{static_cast<int64_t>(milliseconds / 1000U),
+                                static_cast<int64_t>(milliseconds % 1000U) * 1000000};
+}
+
+static cplat_monotonic_time flow_test_monotonic_add_ms(cplat_monotonic_time value, int64_t milliseconds)
+{
+    cplat_timespan span = flow_test_timespan_from_ms(milliseconds);
+    cplat_monotonic_time result = {0, 0};
+    int ret = cplat_monotonic_time_add_timespan(&value, &span, &result);
+    if (ret != CPLAT_OK)
+    {
+        std::abort();
+    }
+    return result;
+}
+
+static uint64_t flow_test_monotonic_to_ms(cplat_monotonic_time value)
+{
+    return (uint64_t)(value.tv_sec * INT64_C(1000) + value.tv_nsec / INT64_C(1000000));
+}
+
+static int64_t flow_test_timespan_to_ms(cplat_timespan span)
+{
+    int64_t milliseconds = 0;
+    int ret = cplat_timespan_to_milliseconds(&span, &milliseconds);
+    if (ret != CPLAT_OK)
+    {
+        std::abort();
+    }
+    return milliseconds;
+}
+
+static cplat_monotonic_time flow_test_atomic_time_load(const potr_internal_atomic_monotonic_time *source)
+{
+    cplat_monotonic_time value = {0, 0};
+    int ret = potr_internal_monotonic_atomic_time_load(source, &value);
+    if (ret != CPLAT_OK)
+    {
+        std::abort();
+    }
+    return value;
+}
+
 
 namespace
 {
@@ -37,16 +94,21 @@ const uint32_t kSenderSessionId = 1U;   // 採用している送信者のセッ�
 const uint32_t kOwnSessionId = 0x77U;   // 受信者自身のセッション識別子
 
 // 監視対象の一覧のペイロードの 1 台分を、ヘッダーと同じ並び (ネットワーク バイト オーダー) で書き込む。
-void PutEntry(uint8_t *entry, int64_t tv_sec, uint32_t session_id, int32_t tv_nsec)
+void PutEntry(uint8_t *entry, int64_t tv_sec, uint32_t session_id, int64_t tv_nsec)
 {
-    for (int i = 0; i < 8; i++)
+    uint64_t tv_sec_bits = (uint64_t)tv_sec;
+    uint64_t tv_nsec_bits = (uint64_t)tv_nsec;
+    for (size_t i = 0U; i < 8U; i++)
     {
-        entry[i] = (uint8_t)((uint64_t)tv_sec >> (8 * (7 - i)));
+        entry[POTR_IDENTITY_UTC_SEC_OFF + i] = (uint8_t)(tv_sec_bits >> (8U * (7U - i)));
     }
-    for (int i = 0; i < 4; i++)
+    for (size_t i = 0U; i < 4U; i++)
     {
-        entry[8 + i] = (uint8_t)(session_id >> (8 * (3 - i)));
-        entry[12 + i] = (uint8_t)((uint32_t)tv_nsec >> (8 * (3 - i)));
+        entry[POTR_IDENTITY_ID_OFF + i] = (uint8_t)(session_id >> (8U * (3U - i)));
+    }
+    for (size_t i = 0U; i < 8U; i++)
+    {
+        entry[POTR_IDENTITY_UTC_NSEC_OFF + i] = (uint8_t)(tv_nsec_bits >> (8U * (7U - i)));
     }
 }
 } // namespace
@@ -57,7 +119,7 @@ class potrFlowControlBufferTest : public Test
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx;
-    uint64_t now_ms = 1000U;
+    cplat_monotonic_time now_at = flow_test_monotonic_from_ms(1000U);
     std::vector<uint8_t> states;  // フロー制御パケットの組み立てで渡された状態の履歴
     std::vector<uint32_t> limits; // フロー制御パケットの組み立てで渡された送出上限の履歴
     int sendto_count = 0;         // cplat_socket_sendto() の呼び出し回数
@@ -68,7 +130,7 @@ class potrFlowControlBufferTest : public Test
     std::vector<cplat_ipv4_endpoint> destinations; // 送出先の履歴
     potr_internal_peer_context *peer10 = nullptr;
     potr_internal_peer_context *peer11 = nullptr;
-    cplat_timespec sender_ts = {};
+    cplat_utc_time sender_ts = {};
 
     // cplat_socket_get_receive_buffer_size() の mock の応答。ソケット 6 は buffer_sizes[1]、それ以外は buffer_sizes[0] を返す。
     int fill_buffer_size(intptr_t socket_value, size_t *size_out)
@@ -105,8 +167,8 @@ class potrFlowControlBufferTest : public Test
         ctx.flow_control_config.capacity = 0U;
         ctx.flow_control_config.suppress_percent = 80U;
         ctx.flow_control_config.resume_percent = 60U;
-        ctx.flow_control_config.request_interval_ms = 200U;
-        ctx.flow_control_config.request_lifetime_ms = 1000U;
+        ctx.flow_control_config.request_interval = flow_test_timespan_from_ms(200);
+        ctx.flow_control_config.request_lifetime = flow_test_timespan_from_ms(1000);
         ctx.flow_control_config.receive_buffer_percent = 100U;
         ctx.global.max_payload = 1400U;
         // [状態] - unicast の受信者で、容量 0、受信バッファーの幅の割合 100、max_payload 1400 とする
@@ -126,10 +188,10 @@ class potrFlowControlBufferTest : public Test
         peer11->dest_addr[0].address = 0x0B00007FU;
         peer11->dest_addr[0].port = cplat_hton16(7011);
 
-        ON_CALL(mock_cplat, cplat_clock_get_monotonic_ms(_)).WillByDefault([this](uint64_t *out) {
-            *out = now_ms;
+        ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([this](cplat_monotonic_time *out) {
+            *out = now_at;
             return CPLAT_OK;
-        }); // [状態] - 現在時刻を now_ms で制御する。
+        }); // [状態] - 現在時刻を now_at で制御する。
         ON_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _))
             .WillByDefault([this](potr_context *, int, const void *, size_t, const cplat_ipv4_endpoint *dest,
                                   cplat_error *) {
@@ -203,7 +265,7 @@ class potrFlowControlBufferTest : public Test
     {
         if (ctx.is_multi_peer)
         {
-            cplat_local_lock_lock(ctx.peers_mutex);
+            (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
         }
         potr_internal_flow_control_on_received(&ctx, peer_id, session_id, &sender_ts, next_seq, data_packet, 0U);
         if (ctx.is_multi_peer)
@@ -225,14 +287,16 @@ class potrFlowControlBufferTest : public Test
         payload.assign(POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE + POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE * 2U, 0U);
         payload[0] = (uint8_t)POTR_FLOW_CONTROL_STATE_MONITOR;
         payload[1] = 2U;
-        PutEntry(&payload[2], 300, 0x99U, 1);
+        PutEntry(payload.data() + POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE, 300, 0x99U, 1);
         if (include_self != 0)
         {
-            PutEntry(&payload[18], (int64_t)ctx.session_ts.tv_sec, ctx.session_id, (int32_t)ctx.session_ts.tv_nsec);
+            PutEntry(payload.data() + POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE + POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE,
+                     (int64_t)ctx.session_ts.tv_sec, ctx.session_id, (int64_t)ctx.session_ts.tv_nsec);
         }
         else
         {
-            PutEntry(&payload[18], 400, 0x98U, 2);
+            PutEntry(payload.data() + POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE + POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE,
+                     400, 0x98U, 2);
         }
         memset(&pkt, 0, sizeof(pkt));
         pkt.flags = POTR_FLAG_FLOW_CONTROL;
@@ -270,10 +334,10 @@ TEST_F(potrFlowControlBufferTest, receive_buffer_width_examples)
     uint64_t width_small_payload = flow_receive_buffer_width((uint64_t)kLinuxDefaultBuffer, 100U, 100U);
     // [手順] - 212992 [byte]、100%、max_payload 100 で幅を求める。
     // Assert
-    EXPECT_EQ(42U, width_linux);   // [確認_正常系] - 212992 ÷ (2 × (72 + 1400 + 16) + 2048) = 42 であること。
-    EXPECT_EQ(13U, width_windows); // [確認_正常系] - 65536 ÷ 5024 = 13 であること。
-    EXPECT_EQ(21U, width_half);    // [確認_正常系] - 106496 ÷ 5024 = 21 であること。
-    EXPECT_EQ(87U, width_small_payload); // [確認_正常系] - 212992 ÷ (2 × (72 + 100 + 16) + 2048) = 87 であること。
+    EXPECT_EQ(42U, width_linux);   // [確認_正常系] - 212992 ÷ (2 × (88 + 1400 + 16) + 2048) = 42 であること。
+    EXPECT_EQ(12U, width_windows); // [確認_正常系] - 65536 ÷ 5056 = 12 であること。
+    EXPECT_EQ(21U, width_half);    // [確認_正常系] - 106496 ÷ 5056 = 21 であること。
+    EXPECT_EQ(86U, width_small_payload); // [確認_正常系] - 212992 ÷ (2 × (88 + 100 + 16) + 2048) = 86 であること。
 }
 // [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]
 
@@ -315,7 +379,7 @@ TEST_F(potrFlowControlBufferTest, zero_capacity_receiver_updates_at_send_limit_w
     // Pre-Assert
     // Act
     received(POTR_PEER_NA, 52U); // [手順] - 次に受信する通番 52 (送出上限ちょうど) で on_received を呼び出す。
-    potr_internal_flow_control_tick(&ctx, now_ms + 1000U); // [手順] - 再送周期より後の時刻で tick を呼び出す。
+    potr_internal_flow_control_tick(&ctx, flow_test_monotonic_add_ms(now_at, 1000)); // [手順] - 再送周期より後の時刻で tick を呼び出す。
     // Assert
     EXPECT_EQ(std::vector<uint8_t>{kResume}, states); // [確認_正常系] - 抑制の要求ではなく、解除の状態の更新を送出すること。
     EXPECT_EQ(std::vector<uint32_t>{94U}, limits);    // [確認_正常系] - 送出上限が 52 + 42 であること。
@@ -410,7 +474,7 @@ TEST_F(potrFlowControlBufferTest, smallest_buffer_among_paths_is_used)
     received(POTR_PEER_NA, 10U, 0); // [手順] - 次に受信する通番 10 で on_received を呼び出す。
     // Assert
     EXPECT_EQ(2, receive_buffer_query_count);                  // [確認_正常系] - 経路ごとに大きさを取得すること。
-    EXPECT_EQ(std::vector<uint32_t>{23U}, limits);   // [確認_正常系] - 送出上限が 10 + 13 (65536 の幅) であること。
+    EXPECT_EQ(std::vector<uint32_t>{22U}, limits);   // [確認_正常系] - 送出上限が 10 + 12 (65536 の幅) であること。
 }
 // [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]
 
@@ -491,7 +555,7 @@ TEST_F(potrFlowControlBufferTest, multicast_receiver_not_monitored_does_not_noti
     // Act
     received(POTR_PEER_NA, 10U, 0); // [手順] - 次に受信する通番 10 で、PING の受理として on_received を呼び出す。
     received(POTR_PEER_NA, 52U);    // [手順] - 次に受信する通番 52 で on_received を呼び出す。
-    potr_internal_flow_control_tick(&ctx, now_ms + 1000U); // [手順] - tick を呼び出す。
+    potr_internal_flow_control_tick(&ctx, flow_test_monotonic_add_ms(now_at, 1000)); // [手順] - tick を呼び出す。
     int held = potr_internal_flow_control_report_limit(&ctx, &report_limit, &max_allowance);
     // [手順] - report_limit を呼び出す。
     // Assert
@@ -525,7 +589,7 @@ TEST_F(potrFlowControlBufferTest, monitor_list_including_self_starts_and_excludi
     size_t count_after_update = states.size();
     potr_internal_flow_control_on_packet(&ctx, nullptr, &excluded); // [手順] - 自身を含まない一覧を渡す。
     received(POTR_PEER_NA, 60U); // [手順] - 次に受信する通番 60 で on_received を呼び出す。
-    potr_internal_flow_control_tick(&ctx, now_ms + 100U); // [手順] - tick を呼び出す。
+    potr_internal_flow_control_tick(&ctx, flow_test_monotonic_add_ms(now_at, 100)); // [手順] - tick を呼び出す。
     size_t count_after_excluded = states.size();
     potr_internal_flow_control_on_packet(&ctx, nullptr, &included); // [手順] - 自身を含む一覧をもう一度渡す。
     // Assert
@@ -552,12 +616,12 @@ TEST_F(potrFlowControlBufferTest, monitor_list_expires_after_lifetime)
     potr_internal_flow_control_on_packet(&ctx, nullptr, &included); // [状態] - 時刻 1000 に自身を含む一覧を渡す。
     // Pre-Assert
     // Act
-    potr_internal_flow_control_tick(&ctx, 1999U); // [手順] - 有効期限の 1 [ms] 前の時刻 1999 で tick を呼び出す。
+    potr_internal_flow_control_tick(&ctx, flow_test_monotonic_from_ms(1999U)); // [手順] - 有効期限の 1 [ms] 前の時刻 1999 で tick を呼び出す。
     received(POTR_PEER_NA, 31U);                  // [手順] - 次に受信する通番 31 で on_received を呼び出す。
     size_t count_before_expiry = states.size();
-    potr_internal_flow_control_tick(&ctx, 2000U); // [手順] - 有効期限ちょうどの時刻 2000 で tick を呼び出す。
+    potr_internal_flow_control_tick(&ctx, flow_test_monotonic_from_ms(2000U)); // [手順] - 有効期限ちょうどの時刻 2000 で tick を呼び出す。
     received(POTR_PEER_NA, 60U);                  // [手順] - 次に受信する通番 60 で on_received を呼び出す。
-    potr_internal_flow_control_tick(&ctx, 2100U); // [手順] - 時刻 2100 で tick を呼び出す。
+    potr_internal_flow_control_tick(&ctx, flow_test_monotonic_from_ms(2100U)); // [手順] - 時刻 2100 で tick を呼び出す。
     // Assert
     EXPECT_EQ(2U, count_before_expiry); // [確認_正常系] - 期限の前は監視対象として更新を送出すること。
     EXPECT_EQ(2U, states.size());       // [確認_正常系] - 期限の経過の後は送出しないこと。
@@ -758,7 +822,7 @@ TEST_F(potrFlowControlBufferTest, monitor_tick_sends_on_change_and_interval)
     int list_changed = 0;
     std::vector<size_t> built_counts;
     ON_CALL(mock_porter, potr_internal_receiver_monitor_list(_, _, _, _, _))
-        .WillByDefault([&](potr_context *, uint64_t, potr_internal_packet_session_hdr *list, size_t,
+        .WillByDefault([&](potr_context *, cplat_monotonic_time, potr_internal_packet_session_hdr *list, size_t,
                            int *changed) -> size_t {
             for (size_t i = 0; i < list_count; i++)
             {
@@ -780,16 +844,16 @@ TEST_F(potrFlowControlBufferTest, monitor_tick_sends_on_change_and_interval)
     // [状態] - multicast の送信者で、経路 2 本、再送周期 200 [ms] とする。
     // Pre-Assert
     // Act
-    potr_internal_flow_control_monitor_tick(&ctx, 1000U); // [手順] - 監視対象 0 台で、時刻 1000 に monitor_tick を呼び出す。
+    potr_internal_flow_control_monitor_tick(&ctx, flow_test_monotonic_from_ms(1000U)); // [手順] - 監視対象 0 台で、時刻 1000 に monitor_tick を呼び出す。
     size_t built_at_zero = built_counts.size();
     list_count = 2U;
     list_changed = 1;
-    potr_internal_flow_control_monitor_tick(&ctx, 1000U); // [手順] - 監視対象 2 台に変わった状態で、monitor_tick を呼び出す。
+    potr_internal_flow_control_monitor_tick(&ctx, flow_test_monotonic_from_ms(1000U)); // [手順] - 監視対象 2 台に変わった状態で、monitor_tick を呼び出す。
     int sent_on_change = sendto_count;
     list_changed = 0;
-    potr_internal_flow_control_monitor_tick(&ctx, 1199U); // [手順] - 変化のないまま、周期の 1 [ms] 前の時刻 1199 で呼び出す。
+    potr_internal_flow_control_monitor_tick(&ctx, flow_test_monotonic_from_ms(1199U)); // [手順] - 変化のないまま、周期の 1 [ms] 前の時刻 1199 で呼び出す。
     int sent_before_interval = sendto_count;
-    potr_internal_flow_control_monitor_tick(&ctx, 1200U); // [手順] - 周期ちょうどの時刻 1200 で呼び出す。
+    potr_internal_flow_control_monitor_tick(&ctx, flow_test_monotonic_from_ms(1200U)); // [手順] - 周期ちょうどの時刻 1200 で呼び出す。
     // Assert
     EXPECT_EQ(0U, built_at_zero);    // [確認_正常系] - 監視対象 0 台の間は一覧を組み立てないこと。
     EXPECT_EQ(2, sent_on_change);    // [確認_正常系] - 監視対象が変わった時点で、全経路 (2 本) へ送出すること。
@@ -812,13 +876,13 @@ TEST_F(potrFlowControlBufferTest, monitor_tick_is_noop_for_other_types)
     EXPECT_CALL(mock_porter, potr_internal_receiver_monitor_list(_, _, _, _, _))
         .Times(0); // [Pre-Assert確認_正常系] - potr_internal_receiver_monitor_list() が呼び出されないこと。
     // Act
-    potr_internal_flow_control_monitor_tick(&ctx, 1000U); // [手順] - unicast の受信者で monitor_tick を呼び出す。
+    potr_internal_flow_control_monitor_tick(&ctx, flow_test_monotonic_from_ms(1000U)); // [手順] - unicast の受信者で monitor_tick を呼び出す。
     ctx.service.type = POTR_TYPE_MULTICAST;
-    potr_internal_flow_control_monitor_tick(&ctx, 1000U); // [手順] - multicast の受信者で monitor_tick を呼び出す。
+    potr_internal_flow_control_monitor_tick(&ctx, flow_test_monotonic_from_ms(1000U)); // [手順] - multicast の受信者で monitor_tick を呼び出す。
     ctx.service.type = POTR_TYPE_UNICAST;
     ctx.role = POTR_ROLE_SENDER;
-    potr_internal_flow_control_monitor_tick(&ctx, 1000U); // [手順] - unicast の送信者で monitor_tick を呼び出す。
-    potr_internal_flow_control_monitor_tick(nullptr, 1000U); // [手順] - ctx を NULL にして monitor_tick を呼び出す。
+    potr_internal_flow_control_monitor_tick(&ctx, flow_test_monotonic_from_ms(1000U)); // [手順] - unicast の送信者で monitor_tick を呼び出す。
+    potr_internal_flow_control_monitor_tick(nullptr, flow_test_monotonic_from_ms(1000U)); // [手順] - ctx を NULL にして monitor_tick を呼び出す。
     // Assert
     EXPECT_EQ(0, sendto_count); // [確認_正常系] - 送出しないこと。
 }
@@ -972,14 +1036,14 @@ TEST_F(potrFlowControlBufferTest, sender_clears_limit_on_unlimited)
     // Pre-Assert
     // Act
     potr_internal_flow_control_on_packet(&ctx, nullptr, &unlimited_pkt); // [手順] - 状態「上限なし」を受ける。
-    int wait_ms = 0;
+    cplat_timespan wait_span = flow_test_timespan_from_ms(0);
     uint32_t allowance = 0U;
-    int suppressed = potr_internal_flow_control_suppressed(&ctx, now_ms, &wait_ms, &allowance);
+    int suppressed = potr_internal_flow_control_suppressed(&ctx, now_at, &wait_span, &allowance);
     // [手順] - 抑制の判定を行う。
     // Assert
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_UNLIMITED, cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE));
     // [確認_正常系] - 送出上限の状態が「上限なし (通知済み)」になること。
-    EXPECT_EQ(0U, cplat_atomic_load_u64(&ctx.flow_request_expire_ms, CPLAT_MEMORY_ORDER_ACQUIRE));
+    EXPECT_EQ(0U, flow_test_monotonic_to_ms(flow_test_atomic_time_load(&ctx.flow_request_expire_at)));
     // [確認_正常系] - 抑制の要求の期限が 0 に戻ること。
     EXPECT_EQ(0, suppressed);           // [確認_正常系] - 抑制されないこと。
     EXPECT_EQ(UINT32_MAX, allowance);   // [確認_正常系] - 送出可能数が UINT32_MAX であること。
@@ -993,15 +1057,15 @@ TEST_F(potrFlowControlBufferTest, receiver_updates_after_half_lifetime_idle_gap)
     // Arrange
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - unicast 受信者、幅 42、有効期限 1000 [ms] (半分は 500 [ms]) で start する。
-    now_ms = 1000U;
+    now_at = flow_test_monotonic_from_ms(1000U);
     received(POTR_PEER_NA, 10U, 1); // [状態] - 時刻 1000 に初回 DATA を受理する (送出上限 52 を初回送出)。
     clear_records();
     // Pre-Assert
     // Act
-    now_ms = 1499U;
+    now_at = flow_test_monotonic_from_ms(1499U);
     received(POTR_PEER_NA, 11U, 1); // [手順] - 半分未満 (499 [ms] 後) に次の DATA を受理する。
     size_t count_before_half = states.size();
-    now_ms = 1999U;
+    now_at = flow_test_monotonic_from_ms(1999U);
     received(POTR_PEER_NA, 12U, 1); // [手順] - 前回受理 (1499) からちょうど 500 [ms] 後に DATA を受理する。
     std::vector<uint8_t> udp_states = states;
     std::vector<uint32_t> udp_limits = limits;
@@ -1014,10 +1078,10 @@ TEST_F(potrFlowControlBufferTest, receiver_updates_after_half_lifetime_idle_gap)
     cplat_local_lock_create(&ctx.tcp_send_mutex[0]);
     ON_CALL(mock_porter, potr_internal_tcp_send_all_locked(_, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
-    now_ms = 1000U;
+    now_at = flow_test_monotonic_from_ms(1000U);
     received(POTR_PEER_NA, 10U, 1);
     clear_records();
-    now_ms = 2000U;
+    now_at = flow_test_monotonic_from_ms(2000U);
     received(POTR_PEER_NA, 11U, 1);
     size_t tcp_count = states.size();
     cplat_local_lock_dispose(ctx.tcp_send_mutex[0]);
@@ -1054,7 +1118,7 @@ TEST_F(potrFlowControlBufferTest, context_width_and_monitored_state_track_flow_c
     potr_internal_flow_control_on_packet(&ctx, nullptr, &excluded);
     int monitored_when_excluded = ctx.flow_monitored;
     potr_internal_flow_control_on_packet(&ctx, nullptr, &included);
-    potr_internal_flow_control_tick(&ctx, now_ms + 1000U);
+    potr_internal_flow_control_tick(&ctx, flow_test_monotonic_add_ms(now_at, 1000));
     int monitored_after_expiry = ctx.flow_monitored;
     potr_internal_flow_control_on_packet(&ctx, nullptr, &included);
     received(POTR_PEER_NA, 0U, 0, 2U);
@@ -1259,24 +1323,24 @@ TEST_F(potrFlowControlBufferTest, multicast_stalled_resends_monitor_list_with_ba
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.role = POTR_ROLE_SENDER;
     ctx.n_path = 1;
-    ctx.flow_control_config.request_interval_ms = 200U;
-    ctx.flow_control_config.request_lifetime_ms = 1000U;
-    ctx.flow_monitor_next_ms = 5000U;
+    ctx.flow_control_config.request_interval = flow_test_timespan_from_ms(200);
+    ctx.flow_control_config.request_lifetime = flow_test_timespan_from_ms(1000);
+    ctx.flow_monitor_next_at = flow_test_monotonic_from_ms(5000U);
     cplat_atomic_store_i32(&ctx.flow_request_pending, 1, CPLAT_MEMORY_ORDER_RELEASE);
     int mock_suppressed = 1;
     int mock_limit_stalled = 1;
-    int wait_ms = -1;
+    cplat_timespan wait_span = flow_test_timespan_from_ms(-1);
     uint32_t allowance = 0U;
     std::vector<size_t> built_counts;
     ON_CALL(mock_porter, potr_internal_receiver_flow_suppressed(_, _, _, _, _))
-        .WillByDefault([&](potr_context *c, uint64_t t, uint32_t, size_t *tracked, uint64_t *until_ms) -> int {
+        .WillByDefault([&](potr_context *c, cplat_monotonic_time t, uint32_t, size_t *tracked, cplat_monotonic_time *until_at) -> int {
             *tracked = 1U;
-            *until_ms = mock_suppressed ? (t + 1000U) : 0U;
+            *until_at = mock_suppressed ? flow_test_monotonic_add_ms(t, 1000) : cplat_monotonic_time{0, 0};
             c->flow_receiver_limit_stalled = mock_limit_stalled;
             return mock_suppressed;
         }); // [状態] - 受信者管理表の判定結果 (送出上限停止、抑制要求のみ、解除) を制御する。
     ON_CALL(mock_porter, potr_internal_receiver_monitor_list(_, _, _, _, _))
-        .WillByDefault([&](potr_context *, uint64_t, potr_internal_packet_session_hdr *list, size_t,
+        .WillByDefault([&](potr_context *, cplat_monotonic_time, potr_internal_packet_session_hdr *list, size_t,
                            int *changed) -> size_t {
             list[0].session_id = 1U;
             *changed = 0;
@@ -1295,72 +1359,72 @@ TEST_F(potrFlowControlBufferTest, multicast_stalled_resends_monitor_list_with_ba
     // [状態] - multicast 送信者、再送周期 200 [ms]、flow_monitor_next_ms = 5000 とする。
     // Pre-Assert
     // Act
-    int sup_0 = potr_internal_flow_control_suppressed(&ctx, 1000U, &wait_ms, &allowance);
-    int wait_0 = wait_ms;
+    int sup_0 = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_span, &allowance);
+    cplat_timespan wait_0 = wait_span;
     int sent_0 = sendto_count;
-    (void)potr_internal_flow_control_suppressed(&ctx, 1009U, &wait_ms, &allowance);
+    (void)potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1009U), &wait_span, &allowance);
     int sent_9 = sendto_count;
-    (void)potr_internal_flow_control_suppressed(&ctx, 1010U, &wait_ms, &allowance);
-    int wait_10 = wait_ms;
+    (void)potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1010U), &wait_span, &allowance);
+    cplat_timespan wait_10 = wait_span;
     int sent_10 = sendto_count;
-    (void)potr_internal_flow_control_suppressed(&ctx, 1029U, &wait_ms, &allowance);
+    (void)potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1029U), &wait_span, &allowance);
     int sent_29 = sendto_count;
-    (void)potr_internal_flow_control_suppressed(&ctx, 1030U, &wait_ms, &allowance);
-    int wait_30 = wait_ms;
+    (void)potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1030U), &wait_span, &allowance);
+    cplat_timespan wait_30 = wait_span;
     int sent_30 = sendto_count;
-    (void)potr_internal_flow_control_suppressed(&ctx, 1070U, &wait_ms, &allowance);
-    (void)potr_internal_flow_control_suppressed(&ctx, 1150U, &wait_ms, &allowance);
-    (void)potr_internal_flow_control_suppressed(&ctx, 1310U, &wait_ms, &allowance);
+    (void)potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1070U), &wait_span, &allowance);
+    (void)potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1150U), &wait_span, &allowance);
+    (void)potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1310U), &wait_span, &allowance);
     int sent_before_cap = sendto_count;
-    (void)potr_internal_flow_control_suppressed(&ctx, 1509U, &wait_ms, &allowance);
+    (void)potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1509U), &wait_span, &allowance);
     int sent_cap_before = sendto_count;
-    (void)potr_internal_flow_control_suppressed(&ctx, 1510U, &wait_ms, &allowance);
+    (void)potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1510U), &wait_span, &allowance);
     int sent_cap = sendto_count;
-    uint64_t monitor_next_after_stall = ctx.flow_monitor_next_ms;
+    cplat_monotonic_time monitor_next_after_stall = ctx.flow_monitor_next_at;
     // [手順] - 送出上限で止まり続け、10, 20, 40, 80, 160, 200 [ms] (上限) で一覧を送出し直すことを確認する。
     mock_limit_stalled = 0;
-    int sup_suppress_only = potr_internal_flow_control_suppressed(&ctx, 1600U, &wait_ms, &allowance);
-    (void)potr_internal_flow_control_suppressed(&ctx, 1800U, &wait_ms, &allowance);
+    int sup_suppress_only = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1600U), &wait_span, &allowance);
+    (void)potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1800U), &wait_span, &allowance);
     int sent_suppress_only = sendto_count;
     // [手順] - 抑制の要求だけで止まっている状態に切り替え、送出し直さないことを確認する。
     mock_limit_stalled = 1;
-    (void)potr_internal_flow_control_suppressed(&ctx, 2000U, &wait_ms, &allowance);
-    int wait_after_suppress_reset = wait_ms;
-    (void)potr_internal_flow_control_suppressed(&ctx, 2010U, &wait_ms, &allowance);
+    (void)potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(2000U), &wait_span, &allowance);
+    cplat_timespan wait_after_suppress_reset = wait_span;
+    (void)potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(2010U), &wait_span, &allowance);
     int sent_after_suppress_reset = sendto_count;
     // [手順] - 再び送出上限で止まり、間隔が 10 [ms] に戻っていることを確認する。
     mock_suppressed = 0;
     mock_limit_stalled = 0;
-    int sup_open = potr_internal_flow_control_suppressed(&ctx, 2015U, &wait_ms, &allowance);
+    int sup_open = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(2015U), &wait_span, &allowance);
     mock_suppressed = 1;
     mock_limit_stalled = 1;
     ctx.service.type = POTR_TYPE_BROADCAST;
-    (void)potr_internal_flow_control_suppressed(&ctx, 2100U, &wait_ms, &allowance);
-    int wait_broadcast = wait_ms;
-    (void)potr_internal_flow_control_suppressed(&ctx, 2110U, &wait_ms, &allowance);
+    (void)potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(2100U), &wait_span, &allowance);
+    cplat_timespan wait_broadcast = wait_span;
+    (void)potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(2110U), &wait_span, &allowance);
     int sent_broadcast = sendto_count;
     // [手順] - 停止解除後に間隔が元に戻ることと、broadcast でも同様に 10 [ms] 後に送出し直すことを確認する。
     // Assert
     EXPECT_EQ(1, sup_0);                      // [確認_正常系] - 送出上限で抑制を返すこと。
-    EXPECT_EQ(10, wait_0);                    // [確認_正常系] - 最初の送出し直しまでの 10 [ms] を返すこと。
+    EXPECT_EQ(10, flow_test_timespan_to_ms(wait_0));                    // [確認_正常系] - 最初の送出し直しまでの 10 [ms] を返すこと。
     EXPECT_EQ(0, sent_0);                     // [確認_正常系] - 止まった直後は送出し直さないこと。
     EXPECT_EQ(0, sent_9);                     // [確認_正常系] - 10 [ms] 未満では送出し直さないこと。
     EXPECT_EQ(1, sent_10);                    // [確認_正常系] - 10 [ms] 後に 1 回目の一覧を送出し直すこと。
-    EXPECT_EQ(20, wait_10);                   // [確認_正常系] - 次の間隔が 2 倍の 20 [ms] になること。
+    EXPECT_EQ(20, flow_test_timespan_to_ms(wait_10));                   // [確認_正常系] - 次の間隔が 2 倍の 20 [ms] になること。
     EXPECT_EQ(1, sent_29);                    // [確認_正常系] - 20 [ms] 未満では 2 回目を送出し直さないこと。
     EXPECT_EQ(2, sent_30);                    // [確認_正常系] - さらに 20 [ms] 後に 2 回目を送出し直すこと。
-    EXPECT_EQ(40, wait_30);                   // [確認_正常系] - 次の間隔が 40 [ms] になること。
+    EXPECT_EQ(40, flow_test_timespan_to_ms(wait_30));                   // [確認_正常系] - 次の間隔が 40 [ms] になること。
     EXPECT_EQ(5, sent_before_cap);            // [確認_正常系] - 40, 80, 160 [ms] 後に計 5 回送出し直すこと。
     EXPECT_EQ(5, sent_cap_before);            // [確認_正常系] - 上限 200 [ms] 未満では 6 回目を送出し直さないこと。
     EXPECT_EQ(6, sent_cap);                   // [確認_正常系] - 上限 200 [ms] 後に 6 回目を送出し直すこと。
-    EXPECT_EQ(5000U, monitor_next_after_stall);
+    EXPECT_EQ(5000U, flow_test_monotonic_to_ms(monitor_next_after_stall));
     // [確認_正常系] - 既存の周期送出時刻 flow_monitor_next_ms を変更しないこと。
     EXPECT_EQ(1, sup_suppress_only);          // [確認_正常系] - 抑制の要求だけでも抑制を返すこと。
     EXPECT_EQ(6, sent_suppress_only);         // [確認_正常系] - 抑制の要求だけでは一覧を送出し直さないこと。
-    EXPECT_EQ(10, wait_after_suppress_reset); // [確認_正常系] - 送出上限停止が解けた後は間隔が 10 [ms] に戻ること。
+    EXPECT_EQ(10, flow_test_timespan_to_ms(wait_after_suppress_reset)); // [確認_正常系] - 送出上限停止が解けた後は間隔が 10 [ms] に戻ること。
     EXPECT_EQ(7, sent_after_suppress_reset);  // [確認_正常系] - 再停止の 10 [ms] 後に 7 回目を送出し直すこと。
     EXPECT_EQ(0, sup_open);                   // [確認_正常系] - 停止解除時は 0 を返すこと。
-    EXPECT_EQ(10, wait_broadcast);            // [確認_正常系] - broadcast でも再停止時は 10 [ms] に戻ること。
+    EXPECT_EQ(10, flow_test_timespan_to_ms(wait_broadcast));            // [確認_正常系] - broadcast でも再停止時は 10 [ms] に戻ること。
     EXPECT_EQ(8, sent_broadcast);             // [確認_正常系] - broadcast でも 10 [ms] 後に一覧を送出し直すこと。
     EXPECT_EQ(8U, built_counts.size());       // [確認_正常系] - 監視対象の一覧パケットを 8 回組み立てること。
 }
@@ -1378,7 +1442,7 @@ TEST_F(potrFlowControlBufferTest, multicast_unnotified_monitor_retries_and_stops
     int changed = 1;
     size_t list_count = 1U;
     ON_CALL(mock_porter, potr_internal_receiver_monitor_list(_, _, _, _, _))
-        .WillByDefault([&](potr_context *c, uint64_t, potr_internal_packet_session_hdr *list, size_t, int *out) {
+        .WillByDefault([&](potr_context *c, cplat_monotonic_time, potr_internal_packet_session_hdr *list, size_t, int *out) {
             list[0].session_id = 1U;
             *out = changed;
             cplat_atomic_store_i32(&c->flow_monitor_unnotified, pending, CPLAT_MEMORY_ORDER_RELEASE);
@@ -1393,7 +1457,10 @@ TEST_F(potrFlowControlBufferTest, multicast_unnotified_monitor_retries_and_stops
             packet->payload_len = cplat_hton16((uint16_t)1U);
             return POTR_OK;
         }); // [状態] - 一覧パケットを封緘できるようにする。
-    const uint64_t times[] = {1000U, 1009U, 1010U, 1029U, 1030U, 1069U, 1070U};
+    const cplat_monotonic_time times[] = {flow_test_monotonic_from_ms(1000U), flow_test_monotonic_from_ms(1009U),
+                                          flow_test_monotonic_from_ms(1010U), flow_test_monotonic_from_ms(1029U),
+                                          flow_test_monotonic_from_ms(1030U), flow_test_monotonic_from_ms(1069U),
+                                          flow_test_monotonic_from_ms(1070U)};
     const int expected[] = {1, 1, 2, 2, 3, 3, 4};
     int counts[7] = {};
     // Pre-Assert
@@ -1406,28 +1473,28 @@ TEST_F(potrFlowControlBufferTest, multicast_unnotified_monitor_retries_and_stops
     }
     // [手順] - 停止させず、初回一覧と 10、20、40 [ms] 後の再送を確認する。
     pending = 0;
-    potr_internal_flow_control_monitor_tick(&ctx, 1071U);
-    uint64_t interval_after_notification = ctx.flow_monitor_retry_interval_ms;
-    potr_internal_flow_control_monitor_tick(&ctx, 1150U);
+    potr_internal_flow_control_monitor_tick(&ctx, flow_test_monotonic_from_ms(1071U));
+    cplat_timespan interval_after_notification = ctx.flow_monitor_retry_interval;
+    potr_internal_flow_control_monitor_tick(&ctx, flow_test_monotonic_from_ms(1150U));
     int count_after_notification = sendto_count;
     pending = 1;
     changed = 1;
-    potr_internal_flow_control_monitor_tick(&ctx, 1160U);
+    potr_internal_flow_control_monitor_tick(&ctx, flow_test_monotonic_from_ms(1160U));
     changed = 0;
     pending = 0;
     list_count = 0U;
-    potr_internal_flow_control_monitor_tick(&ctx, 1161U);
-    potr_internal_flow_control_monitor_tick(&ctx, 1370U);
+    potr_internal_flow_control_monitor_tick(&ctx, flow_test_monotonic_from_ms(1161U));
+    potr_internal_flow_control_monitor_tick(&ctx, flow_test_monotonic_from_ms(1370U));
     // [手順] - 最初の通知完了後に再送をやめ、新しい監視対象も外れたら再送をやめる。
     // Assert
     for (size_t i = 0U; i < 7U; i++)
     {
         EXPECT_EQ(expected[i], counts[i]); // [確認_正常系 回数=7] - 初回と 10、20、40 [ms] 後だけ送出すること。
     }
-    EXPECT_EQ(0U, interval_after_notification); // [確認_正常系] - 通知完了で間隔を元へ戻すこと。
+    EXPECT_EQ(0, flow_test_timespan_to_ms(interval_after_notification)); // [確認_正常系] - 通知完了で間隔を元へ戻すこと。
     EXPECT_EQ(4, count_after_notification); // [確認_正常系] - 通知完了後は再送しないこと。
     EXPECT_EQ(5, sendto_count); // [確認_正常系] - 対象から外れた後は再送しないこと。
-    EXPECT_EQ(0U, ctx.flow_monitor_retry_next_ms); // [確認_正常系] - 対象がなくなると再送予定を消すこと。
+    EXPECT_EQ(0U, flow_test_monotonic_to_ms(ctx.flow_monitor_retry_next_at)); // [確認_正常系] - 対象がなくなると再送予定を消すこと。
 }
 // [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]
 
@@ -1443,7 +1510,7 @@ TEST_F(potrFlowControlBufferTest, broadcast_unnotified_monitor_retries_and_stops
     int changed = 1;
     size_t list_count = 1U;
     ON_CALL(mock_porter, potr_internal_receiver_monitor_list(_, _, _, _, _))
-        .WillByDefault([&](potr_context *c, uint64_t, potr_internal_packet_session_hdr *list, size_t, int *out) {
+        .WillByDefault([&](potr_context *c, cplat_monotonic_time, potr_internal_packet_session_hdr *list, size_t, int *out) {
             list[0].session_id = 1U;
             *out = changed;
             cplat_atomic_store_i32(&c->flow_monitor_unnotified, pending, CPLAT_MEMORY_ORDER_RELEASE);
@@ -1458,7 +1525,10 @@ TEST_F(potrFlowControlBufferTest, broadcast_unnotified_monitor_retries_and_stops
             packet->payload_len = cplat_hton16((uint16_t)1U);
             return POTR_OK;
         }); // [状態] - 一覧パケットを封緘できるようにする。
-    const uint64_t times[] = {1000U, 1009U, 1010U, 1029U, 1030U, 1069U, 1070U};
+    const cplat_monotonic_time times[] = {flow_test_monotonic_from_ms(1000U), flow_test_monotonic_from_ms(1009U),
+                                          flow_test_monotonic_from_ms(1010U), flow_test_monotonic_from_ms(1029U),
+                                          flow_test_monotonic_from_ms(1030U), flow_test_monotonic_from_ms(1069U),
+                                          flow_test_monotonic_from_ms(1070U)};
     const int expected[] = {1, 1, 2, 2, 3, 3, 4};
     int counts[7] = {};
     // Pre-Assert
@@ -1471,27 +1541,27 @@ TEST_F(potrFlowControlBufferTest, broadcast_unnotified_monitor_retries_and_stops
     }
     // [手順] - 停止させず、初回一覧と 10、20、40 [ms] 後の再送を確認する。
     pending = 0;
-    potr_internal_flow_control_monitor_tick(&ctx, 1071U);
-    uint64_t interval_after_notification = ctx.flow_monitor_retry_interval_ms;
-    potr_internal_flow_control_monitor_tick(&ctx, 1150U);
+    potr_internal_flow_control_monitor_tick(&ctx, flow_test_monotonic_from_ms(1071U));
+    cplat_timespan interval_after_notification = ctx.flow_monitor_retry_interval;
+    potr_internal_flow_control_monitor_tick(&ctx, flow_test_monotonic_from_ms(1150U));
     int count_after_notification = sendto_count;
     pending = 1;
     changed = 1;
-    potr_internal_flow_control_monitor_tick(&ctx, 1160U);
+    potr_internal_flow_control_monitor_tick(&ctx, flow_test_monotonic_from_ms(1160U));
     changed = 0;
     pending = 0;
     list_count = 0U;
-    potr_internal_flow_control_monitor_tick(&ctx, 1161U);
-    potr_internal_flow_control_monitor_tick(&ctx, 1370U);
+    potr_internal_flow_control_monitor_tick(&ctx, flow_test_monotonic_from_ms(1161U));
+    potr_internal_flow_control_monitor_tick(&ctx, flow_test_monotonic_from_ms(1370U));
     // [手順] - 最初の通知完了後に再送をやめ、新しい監視対象も外れたら再送をやめる。
     // Assert
     for (size_t i = 0U; i < 7U; i++)
     {
         EXPECT_EQ(expected[i], counts[i]); // [確認_正常系 回数=7] - 初回と 10、20、40 [ms] 後だけ送出すること。
     }
-    EXPECT_EQ(0U, interval_after_notification); // [確認_正常系] - 通知完了で間隔を元へ戻すこと。
+    EXPECT_EQ(0, flow_test_timespan_to_ms(interval_after_notification)); // [確認_正常系] - 通知完了で間隔を元へ戻すこと。
     EXPECT_EQ(4, count_after_notification); // [確認_正常系] - 通知完了後は再送しないこと。
     EXPECT_EQ(5, sendto_count); // [確認_正常系] - 対象から外れた後は再送しないこと。
-    EXPECT_EQ(0U, ctx.flow_monitor_retry_next_ms); // [確認_正常系] - 対象がなくなると再送予定を消すこと。
+    EXPECT_EQ(0U, flow_test_monotonic_to_ms(ctx.flow_monitor_retry_next_at)); // [確認_正常系] - 対象がなくなると再送予定を消すこと。
 }
 // [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]

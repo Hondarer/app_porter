@@ -16,6 +16,76 @@
 
 using namespace testing;
 
+static cplat_timespan timespan_ms(int64_t milliseconds)
+{
+    return cplat_timespan{milliseconds / 1000, (milliseconds % 1000) * 1000000};
+}
+
+static bool same_time(cplat_monotonic_time left, cplat_monotonic_time right)
+{
+    return left.tv_sec == right.tv_sec && left.tv_nsec == right.tv_nsec;
+}
+
+static cplat_monotonic_time monotonic_ms(uint64_t milliseconds)
+{
+    return cplat_monotonic_time{static_cast<int64_t>(milliseconds / 1000U),
+                                static_cast<int64_t>(milliseconds % 1000U) * 1000000};
+}
+
+static void set_health_interval(potr_context &ctx, int64_t milliseconds)
+{
+    ctx.health_interval.control = POTR_TIME_CONTROL_VALUE;
+    ctx.health_interval.value = timespan_ms(milliseconds);
+}
+
+TEST(potrHealthThreadTest, send_timestamp_helpers_keep_each_point_and_validity_together)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    potr_context ctx = {};
+    cplat_local_lock *lock = reinterpret_cast<cplat_local_lock *>(0x100);
+    ctx.health_mutex[0] = lock;
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(lock, _))
+        .Times(3)
+        .WillRepeatedly(Return(CPLAT_OK));
+    EXPECT_CALL(mock_cplat, cplat_local_lock_unlock(lock)).Times(3).WillRepeatedly(Return());
+
+    // Act
+    potr_internal_health_send_ping_record(&ctx, 1, monotonic_ms(1234U));
+    potr_internal_health_send_data_record(&ctx, 1, monotonic_ms(2345U));
+    potr_internal_health_send_state state = potr_internal_health_send_state_load(&ctx, 1);
+
+    // Assert
+    EXPECT_TRUE(same_time(monotonic_ms(1234U), state.last_ping_send_at));
+    EXPECT_TRUE(same_time(monotonic_ms(2345U), state.last_valid_data_send_at));
+    EXPECT_EQ(1, state.has_last_ping_send);
+    EXPECT_EQ(1, state.has_last_valid_data_send);
+}
+
+TEST(potrHealthThreadTest, send_timestamp_helpers_leave_state_unchanged_when_lock_fails)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    potr_context ctx = {};
+    cplat_local_lock *lock = reinterpret_cast<cplat_local_lock *>(0x100);
+    ctx.health_mutex[0] = lock;
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(lock, _))
+        .Times(3)
+        .WillRepeatedly(Return(CPLAT_ERR_UNKNOWN));
+    EXPECT_CALL(mock_cplat, cplat_local_lock_unlock(lock)).Times(0);
+
+    // Act
+    potr_internal_health_send_ping_record(&ctx, 1, monotonic_ms(1234U));
+    potr_internal_health_send_data_record(&ctx, 1, monotonic_ms(2345U));
+    potr_internal_health_send_state state = potr_internal_health_send_state_load(&ctx, 1);
+
+    // Assert
+    EXPECT_TRUE(same_time(cplat_monotonic_time{}, state.last_ping_send_at));
+    EXPECT_TRUE(same_time(cplat_monotonic_time{}, state.last_valid_data_send_at));
+    EXPECT_EQ(0, state.has_last_ping_send);
+    EXPECT_EQ(0, state.has_last_valid_data_send);
+}
+
 // UDP health の lock 生成失敗で生成済み資源を回収することの確認
 TEST(potrHealthThreadTest, udp_lock_failure_releases_sync)
 {
@@ -23,7 +93,7 @@ TEST(potrHealthThreadTest, udp_lock_failure_releases_sync)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
-    ctx.health_interval_ms = 10;
+    set_health_interval(ctx, 10);
     ON_CALL(mock_cplat, cplat_local_lock_create(_))
         .WillByDefault(Return(CPLAT_ERR_UNKNOWN)); // [状態] - 指定の生成処理を失敗させる。
     // Act
@@ -42,7 +112,7 @@ TEST(potrHealthThreadTest, udp_condvar_failure_releases_sync)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
-    ctx.health_interval_ms = 10;
+    set_health_interval(ctx, 10);
     ON_CALL(mock_cplat, cplat_condvar_create(_))
         .WillByDefault(Return(CPLAT_ERR_UNKNOWN)); // [状態] - 指定の生成処理を失敗させる。
     // Act
@@ -61,7 +131,7 @@ TEST(potrHealthThreadTest, udp_thread_failure_releases_sync)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
-    ctx.health_interval_ms = 10;
+    set_health_interval(ctx, 10);
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(Return(CPLAT_ERR_UNKNOWN)); // [状態] - 指定の生成処理を失敗させる。
     // Act
@@ -81,7 +151,7 @@ TEST(potrHealthThreadTest, udp_stop_joins_once)
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     int token = 0;
-    ctx.health_interval_ms = 10;
+    set_health_interval(ctx, 10);
 
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(
@@ -93,7 +163,7 @@ TEST(potrHealthThreadTest, udp_stop_joins_once)
     (void)potr_internal_health_thread_start(&ctx);
     cplat_atomic_store_i32(&ctx.health_running[0], 0, CPLAT_MEMORY_ORDER_RELAXED);
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_thread_join(ctx.health_thread[0])).WillOnce(Return());
+    EXPECT_CALL(mock_cplat, cplat_thread_join(ctx.health_thread[0], _)).WillOnce(Return(CPLAT_OK));
     // [Pre-Assert確認_正常系] - 稼働終了後のハンドルを 1 回だけ join すること。
     // [Pre-Assert手順] - join 成功を返す。
     // Act
@@ -111,7 +181,7 @@ TEST(potrHealthThreadTest, tcp_stop_joins_once)
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     int token = 0;
-    ctx.health_interval_ms = 10;
+    set_health_interval(ctx, 10);
     delegate_real_cplat_local_lock_create(&ctx.health_mutex[1]);
     delegate_real_cplat_condvar_create(&ctx.health_wakeup[1]);
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
@@ -124,7 +194,7 @@ TEST(potrHealthThreadTest, tcp_stop_joins_once)
     (void)potr_internal_tcp_health_thread_start(&ctx, 1);
     cplat_atomic_store_i32(&ctx.health_running[1], 0, CPLAT_MEMORY_ORDER_RELAXED);
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_thread_join(ctx.health_thread[1])).WillOnce(Return());
+    EXPECT_CALL(mock_cplat, cplat_thread_join(ctx.health_thread[1], _)).WillOnce(Return(CPLAT_OK));
     // [Pre-Assert確認_正常系] - 稼働終了後のハンドルを 1 回だけ join すること。
     // [Pre-Assert手順] - join 成功を返す。
     // Act
@@ -148,7 +218,7 @@ TEST(potrHealthThreadTest, disabled_health_does_not_allocate)
     // [Pre-Assert確認_正常系] - 無効時にロックを生成しないこと。
     EXPECT_CALL(mock_cplat, cplat_thread_create(_, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - 無効時にスレッドを生成しないこと。
-    EXPECT_CALL(mock_cplat, cplat_thread_join(_)).Times(0);
+    EXPECT_CALL(mock_cplat, cplat_thread_join(_, _)).Times(0);
     // [Pre-Assert確認_正常系] - 未起動の停止で join しないこと。
     // Act
     int actual_ret = potr_internal_health_thread_start(&ctx); // [手順] - 監視無効の UDP health を開始する。
@@ -176,25 +246,26 @@ TEST(potrHealthThreadTest, concurrent_tcp_stop_waits_for_single_join)
     delegate_real_cplat_local_lock_create(&ctx.health_mutex[0]);
     delegate_real_cplat_condvar_create(&ctx.health_wakeup[0]);
     ctx.health_thread[0] = reinterpret_cast<cplat_thread *>(&token);
-    ON_CALL(mock_cplat, cplat_thread_join(_)).WillByDefault(Return());
-    ON_CALL(mock_cplat, cplat_condvar_wait(ctx.health_wakeup[0], ctx.health_mutex[0]))
+    ON_CALL(mock_cplat, cplat_thread_join(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_condvar_wait(ctx.health_wakeup[0], ctx.health_mutex[0], _))
         .WillByDefault(
-            [&](cplat_condvar *cv, cplat_local_lock *mutex)
+            [&](cplat_condvar *cv, cplat_local_lock *mutex, cplat_timespan timeout)
             {
                 if (!wait_recorded.exchange(true))
                 {
                     stop_waiting.set_value();
                 }
-                delegate_real_cplat_condvar_wait(cv, mutex);
+                return delegate_real_cplat_condvar_wait(cv, mutex, timeout);
             }); // [状態] - 後続の停止要求が条件変数で待機する位置を記録し、実際の待機へ委譲する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_thread_join(ctx.health_thread[0]))
+    EXPECT_CALL(mock_cplat, cplat_thread_join(ctx.health_thread[0], _))
         .WillOnce(
-            [&](cplat_thread *)
+            [&](cplat_thread *, cplat_timespan)
             {
                 join_entered.set_value();
                 join_gate.wait();
+                return CPLAT_OK;
             });
     // [Pre-Assert確認_正常系] - 並行する停止要求からの join が合計 1 回であること。
     // [Pre-Assert手順] - join の復帰をテスト本体が許可するまで待たせる。
@@ -234,7 +305,7 @@ TEST(potrHealthThreadTest, tcp_start_rejects_closing_context)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
-    ctx.health_interval_ms = 10;
+    set_health_interval(ctx, 10);
     cplat_atomic_store_i32(&ctx.close_requested, 1, CPLAT_MEMORY_ORDER_RELEASE);
     delegate_real_cplat_local_lock_create(&ctx.health_mutex[0]);
 
@@ -262,7 +333,7 @@ TEST(potrHealthThreadTest, tcp_ping_send_failure_traces_warning)
     potr_context ctx = {};
     ctx.service.type = POTR_TYPE_TCP;
     ctx.service.service_id = 11;
-    ctx.health_interval_ms = 10;
+    set_health_interval(ctx, 10);
     ctx.tcp_conn_fd[0] = static_cast<cplat_socket>(7);
     cplat_atomic_store_i32(&ctx.tcp_active_paths, 1, CPLAT_MEMORY_ORDER_RELEASE);
     cplat_thread_fn entry = nullptr;
@@ -276,12 +347,12 @@ TEST(potrHealthThreadTest, tcp_ping_send_failure_traces_warning)
                 entry_arg = arg;
                 return CPLAT_OK;
             }); // [状態] - cplat_thread_create() から、スレッド本体を捕捉して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_))
-        .WillByDefault(Return()); // [状態] - cplat_local_lock_lock() が何もしないように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() が何もしないように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
         .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() が何もしないように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_condvar_timed_wait(_, _, _))
-        .WillByDefault(Return(CPLAT_ERR_TIMEOUT)); // [状態] - cplat_condvar_timed_wait() から CPLAT_ERR_TIMEOUT を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_condvar_wait(_, _, _))
+        .WillByDefault(Return(CPLAT_ERR_TIMEOUT)); // [状態] - cplat_condvar_wait() から CPLAT_ERR_TIMEOUT を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_result_from_error(_))
         .WillByDefault(Return(POTR_ERR_IO)); // [状態] - potr_internal_result_from_error() から POTR_ERR_IO を返すように既定動作を設定する。
 
@@ -317,7 +388,7 @@ TEST(potrHealthThreadTest, tcp_ping_canceled_does_not_trace_warning)
     potr_context ctx = {};
     ctx.service.type = POTR_TYPE_TCP;
     ctx.service.service_id = 11;
-    ctx.health_interval_ms = 10;
+    set_health_interval(ctx, 10);
     ctx.tcp_conn_fd[0] = static_cast<cplat_socket>(7);
     cplat_atomic_store_i32(&ctx.tcp_active_paths, 1, CPLAT_MEMORY_ORDER_RELEASE);
     cplat_thread_fn entry = nullptr;
@@ -332,20 +403,20 @@ TEST(potrHealthThreadTest, tcp_ping_canceled_does_not_trace_warning)
                 entry_arg = arg;
                 return CPLAT_OK;
             }); // [状態] - cplat_thread_create() から、スレッド本体を捕捉して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_))
-        .WillByDefault(Return()); // [状態] - cplat_local_lock_lock() が何もしないように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() が何もしないように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
         .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() が何もしないように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_condvar_timed_wait(_, _, _))
+    ON_CALL(mock_cplat, cplat_condvar_wait(_, _, _))
         .WillByDefault(
-            [&](cplat_condvar *, cplat_local_lock *, int)
+            [&](cplat_condvar *, cplat_local_lock *, cplat_timespan)
             {
                 if (++waits == 2)
                 {
                     cplat_atomic_store_i32(&ctx.health_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 }
                 return CPLAT_ERR_TIMEOUT;
-            }); // [状態] - cplat_condvar_timed_wait() から CPLAT_ERR_TIMEOUT を返し、2 回目の待機で ctx.health_running[0] を 0 にするように既定動作を設定する。
+            }); // [状態] - cplat_condvar_wait() から CPLAT_ERR_TIMEOUT を返し、2 回目の待機で ctx.health_running[0] を 0 にするように既定動作を設定する。
 
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_tcp_send_all_locked(_, _, _, _, _, _))
@@ -375,7 +446,7 @@ TEST(potrHealthThreadTest, tcp_wait_failure_traces_error)
     potr_context ctx = {};
     ctx.service.type = POTR_TYPE_TCP;
     ctx.service.service_id = 11;
-    ctx.health_interval_ms = 10;
+    set_health_interval(ctx, 10);
     ctx.tcp_conn_fd[0] = static_cast<cplat_socket>(7);
     cplat_atomic_store_i32(&ctx.tcp_active_paths, 1, CPLAT_MEMORY_ORDER_RELEASE);
     cplat_thread_fn entry = nullptr;
@@ -389,20 +460,22 @@ TEST(potrHealthThreadTest, tcp_wait_failure_traces_error)
                 entry_arg = arg;
                 return CPLAT_OK;
             }); // [状態] - cplat_thread_create() から、スレッド本体を捕捉して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_))
-        .WillByDefault(Return()); // [状態] - cplat_local_lock_lock() が何もしないように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() が何もしないように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
         .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() が何もしないように既定動作を設定する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_condvar_timed_wait(_, _, 10))
+    EXPECT_CALL(mock_cplat, cplat_condvar_wait(_, _, Truly([](cplat_timespan timeout) {
+        return timeout.tv_sec == 0 && timeout.tv_nsec == 10000000;
+    })))
         .WillOnce(
-            [&](cplat_condvar *, cplat_local_lock *, int)
+            [&](cplat_condvar *, cplat_local_lock *, cplat_timespan)
             {
                 cplat_atomic_store_i32(&ctx.health_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 return CPLAT_ERR_UNKNOWN;
-            }); // [Pre-Assert確認_異常系] - cplat_condvar_timed_wait() が 10 を指定して 1 回呼び出されること。
-                // [Pre-Assert手順] - ctx.health_running[0] を 0 にし、cplat_condvar_timed_wait() から CPLAT_ERR_UNKNOWN を返す。
+            }); // [Pre-Assert確認_異常系] - cplat_condvar_wait() が 10 を指定して 1 回呼び出されること。
+                // [Pre-Assert手順] - ctx.health_running[0] を 0 にし、cplat_condvar_wait() から CPLAT_ERR_UNKNOWN を返す。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
         .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat,
@@ -429,7 +502,7 @@ TEST(potrHealthThreadTest, oneway_udp_wait_failure_traces_error)
     ctx.service.service_id = 11;
     ctx.role = POTR_ROLE_SENDER;
     ctx.n_path = 1;
-    ctx.health_interval_ms = 1000;
+    set_health_interval(ctx, 1000);
     cplat_thread_fn entry = nullptr;
     void *entry_arg = nullptr;
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
@@ -441,20 +514,20 @@ TEST(potrHealthThreadTest, oneway_udp_wait_failure_traces_error)
                 entry_arg = arg;
                 return CPLAT_OK;
             }); // [状態] - cplat_thread_create() から、スレッド本体を捕捉して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_))
-        .WillByDefault(Return()); // [状態] - cplat_local_lock_lock() が何もしないように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() が何もしないように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
         .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() が何もしないように既定動作を設定する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_condvar_timed_wait(_, _, _))
+    EXPECT_CALL(mock_cplat, cplat_condvar_wait(_, _, _))
         .WillOnce(
-            [&](cplat_condvar *, cplat_local_lock *, int)
+            [&](cplat_condvar *, cplat_local_lock *, cplat_timespan)
             {
                 cplat_atomic_store_i32(&ctx.health_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 return CPLAT_ERR_UNKNOWN;
-            }); // [Pre-Assert確認_異常系] - cplat_condvar_timed_wait() が 1 回呼び出されること。
-                // [Pre-Assert手順] - ctx.health_running[0] を 0 にし、cplat_condvar_timed_wait() から CPLAT_ERR_UNKNOWN を返す。
+            }); // [Pre-Assert確認_異常系] - cplat_condvar_wait() が 1 回呼び出されること。
+                // [Pre-Assert手順] - ctx.health_running[0] を 0 にし、cplat_condvar_wait() から CPLAT_ERR_UNKNOWN を返す。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
         .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat,
@@ -472,8 +545,8 @@ TEST(potrHealthThreadTest, oneway_udp_wait_failure_traces_error)
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - potr_internal_health_thread_start() の戻り値が POTR_OK であること。
 
     // Cleanup
-    ON_CALL(mock_cplat, cplat_thread_join(_))
-        .WillByDefault(Return()); // [状態] - cplat_thread_join() が何もしないように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_thread_join(_, _))
+        .WillByDefault(Return(CPLAT_OK)); // [状態] - cplat_thread_join() が何もしないように既定動作を設定する。
     ctx.health_thread[0] = reinterpret_cast<cplat_thread *>(&entry); // [状態] - 生成済みのスレッドとして停止できるようにハンドルを設定する。
     potr_internal_health_thread_stop(&ctx);
     if (ctx.health_wakeup[0] != nullptr)
@@ -498,7 +571,7 @@ TEST(potrHealthThreadTest, bidir_1to1_pending_wake_preserved_across_send_and_bef
     ctx.service.service_id = 20;
     ctx.role = POTR_ROLE_SENDER;
     ctx.n_path = 1;
-    ctx.health_interval_ms = 60000;
+    set_health_interval(ctx, 60000);
     ctx.sock[0] = static_cast<cplat_socket>(10);
     ctx.dest_addr[0].address = 0x0100007FU;
     ctx.dest_addr[0].port = 5000U;
@@ -513,7 +586,7 @@ TEST(potrHealthThreadTest, bidir_1to1_pending_wake_preserved_across_send_and_bef
     std::vector<uint8_t> sent_states;
     std::atomic<int> send_count(0);
 
-    ON_CALL(mock_cplat, cplat_clock_get_monotonic_ms(_)).WillByDefault(DoAll(SetArgPointee<0>(1000U), Return(CPLAT_OK)));
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault(DoAll(SetArgPointee<0>(monotonic_ms(1000U)), Return(CPLAT_OK)));
     ON_CALL(mock_porter, potr_internal_udp_sendto(&ctx, 0, _, _, _, _))
         .WillByDefault(
             [&](potr_context *, int, const void *buf, size_t len, const cplat_ipv4_endpoint *, cplat_error *)
@@ -541,7 +614,7 @@ TEST(potrHealthThreadTest, bidir_1to1_pending_wake_preserved_across_send_and_bef
             });
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_condvar_timed_wait(_, _, _)).Times(0);
+    EXPECT_CALL(mock_cplat, cplat_condvar_wait(_, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - 開始時即時送信と保持された起床要求により 60 秒の周期待機へ入らないこと。
 
     // Act
@@ -589,7 +662,7 @@ TEST(potrHealthThreadTest, bidir_n1_pending_wake_preserved_across_send_and_befor
     ctx.n_path = 1;
     ctx.max_peers = 1;
     ctx.peers = &peer;
-    ctx.health_interval_ms = 60000;
+    set_health_interval(ctx, 60000);
     ctx.sock[0] = static_cast<cplat_socket>(10);
     delegate_real_cplat_local_lock_create(&ctx.peers_mutex);
     delegate_real_cplat_local_lock_create(&ctx.health_mutex[0]);
@@ -602,7 +675,7 @@ TEST(potrHealthThreadTest, bidir_n1_pending_wake_preserved_across_send_and_befor
     std::vector<uint8_t> sent_states;
     std::atomic<int> send_count(0);
 
-    ON_CALL(mock_cplat, cplat_clock_get_monotonic_ms(_)).WillByDefault(DoAll(SetArgPointee<0>(1000U), Return(CPLAT_OK)));
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault(DoAll(SetArgPointee<0>(monotonic_ms(1000U)), Return(CPLAT_OK)));
     ON_CALL(mock_porter, potr_internal_udp_sendto(&ctx, 0, _, _, _, _))
         .WillByDefault(
             [&](potr_context *, int, const void *buf, size_t len, const cplat_ipv4_endpoint *, cplat_error *)
@@ -648,8 +721,8 @@ TEST(potrHealthThreadTest, bidir_n1_pending_wake_preserved_across_send_and_befor
     delegate_real_cplat_local_lock_dispose(ctx.peers_mutex);
 }
 
-// UDP PING 送信失敗時に last_ping_send_ms を更新しないこと、見せかけの起床で期限を延長しないことの確認
-TEST(potrHealthThreadTest, udp_ping_failure_preserves_last_ping_send_ms_and_spurious_wakeup_keeps_deadline)
+// UDP PING 送信失敗時に last_ping_send_at を更新しないこと、見せかけの起床で期限を延長しないことの確認
+TEST(potrHealthThreadTest, udp_ping_failure_preserves_last_ping_send_at_and_spurious_wakeup_keeps_deadline)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -659,9 +732,10 @@ TEST(potrHealthThreadTest, udp_ping_failure_preserves_last_ping_send_ms_and_spur
     ctx.service.service_id = 22;
     ctx.role = POTR_ROLE_SENDER;
     ctx.n_path = 1;
-    ctx.health_interval_ms = 100;
+    set_health_interval(ctx, 100);
     ctx.sock[0] = static_cast<cplat_socket>(10);
-    cplat_atomic_store_u64(&ctx.last_ping_send_ms[0], 2000U, CPLAT_MEMORY_ORDER_RELAXED);
+    ctx.health_send_state[0].last_ping_send_at = monotonic_ms(2000U);
+    ctx.health_send_state[0].has_last_ping_send = 1;
     delegate_real_cplat_local_lock_create(&ctx.health_mutex[0]);
     delegate_real_cplat_condvar_create(&ctx.health_wakeup[0]);
 
@@ -679,27 +753,31 @@ TEST(potrHealthThreadTest, udp_ping_failure_preserves_last_ping_send_ms_and_spur
                 entry_arg = arg;
                 return CPLAT_OK;
             });
-    ON_CALL(mock_cplat, cplat_clock_get_monotonic_ms(_))
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(
-            [&](uint64_t *out)
+            [&](cplat_monotonic_time *out)
             {
-                *out = now_ms;
+                *out = monotonic_ms(now_ms);
                 return CPLAT_OK;
             });
-    EXPECT_CALL(mock_cplat, cplat_condvar_timed_wait(ctx.health_wakeup[0], ctx.health_mutex[0], _))
+    EXPECT_CALL(mock_cplat, cplat_condvar_wait(ctx.health_wakeup[0], ctx.health_mutex[0], _))
         .WillOnce(
-            [&](cplat_condvar *, cplat_local_lock *, int timeout_ms)
+            [&](cplat_condvar *, cplat_local_lock *, cplat_timespan timeout)
             {
+                int64_t timeout_ms = 0;
+                (void)cplat_timespan_to_milliseconds(&timeout, &timeout_ms);
                 /* 見せかけの起床: 40 ms 経過して CPLAT_OK で復帰 (pending == 0)。 */
-                wait_timeouts.push_back(timeout_ms);
+                wait_timeouts.push_back((int)timeout_ms);
                 now_ms += 40U;
                 return CPLAT_OK;
             })
         .WillOnce(
-            [&](cplat_condvar *, cplat_local_lock *, int timeout_ms)
+            [&](cplat_condvar *, cplat_local_lock *, cplat_timespan timeout)
             {
+                int64_t timeout_ms = 0;
+                (void)cplat_timespan_to_milliseconds(&timeout, &timeout_ms);
                 /* 残り 60 ms で期限切れ。 */
-                wait_timeouts.push_back(timeout_ms);
+                wait_timeouts.push_back((int)timeout_ms);
                 now_ms += 60U;
                 return CPLAT_ERR_TIMEOUT;
             });
@@ -718,7 +796,8 @@ TEST(potrHealthThreadTest, udp_ping_failure_preserves_last_ping_send_ms_and_spur
 
     // Assert
     EXPECT_EQ((std::vector<int>{100, 60}), wait_timeouts); // [確認_正常系] - 見せかけの起床で期限を延長せず残り 60 ms で待つこと。
-    EXPECT_EQ(2000U, cplat_atomic_load_u64(&ctx.last_ping_send_ms[0], CPLAT_MEMORY_ORDER_RELAXED)); // [確認_異常系] - PING 送信失敗時に last_ping_send_ms を更新しないこと。
+    EXPECT_TRUE(same_time(monotonic_ms(2000U), ctx.health_send_state[0].last_ping_send_at));
+    EXPECT_EQ(1, ctx.health_send_state[0].has_last_ping_send); // [確認_異常系] - PING 送信失敗時に last_ping_send_at を更新しないこと。
 
     // Cleanup
     delegate_real_cplat_condvar_dispose(ctx.health_wakeup[0]);

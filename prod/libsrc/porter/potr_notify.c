@@ -1,3 +1,4 @@
+#include <porter/infra/time.h>
 /**
  *******************************************************************************
  *  @file           potr_notify.c
@@ -106,12 +107,12 @@ void potr_internal_notify_stop(potr_context *ctx)
     q = ctx->notifications;
 
     /* 生成元の停止後に登録を締め切り、登録済み通知の配送が終わるまで資源を保持する。 */
-    cplat_local_lock_lock(q->mutex);
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
     q->sealed = 1;
     cplat_condvar_broadcast(q->ready);
     cplat_local_lock_unlock(q->mutex);
 
-    cplat_thread_join(q->thread);
+    cplat_thread_join(q->thread, cplat_timespan_infinity());
 
     node = q->free_nodes;
     while (node != NULL)
@@ -169,7 +170,7 @@ void potr_internal_notify_enqueue(potr_context *ctx, potr_peer_id peer_id, potr_
         return;
     }
 
-    cplat_local_lock_lock(q->mutex);
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
     if (q->sealed != 0 || q->error_code != POTR_OK)
     {
@@ -265,11 +266,11 @@ static void notify_thread(void *arg)
         potr_internal_notice *node;
         potr_internal_notice *returned = NULL;
         potr_internal_notice *returned_tail = NULL;
-        cplat_local_lock_lock(q->mutex);
+        cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
         while (q->head == NULL && q->sealed == 0)
         {
-            cplat_condvar_wait(q->ready, q->mutex);
+            cplat_condvar_wait(q->ready, q->mutex, cplat_timespan_infinity());
         }
 
         node = q->head;
@@ -324,7 +325,7 @@ static void notify_thread(void *arg)
 
         if (returned_tail != NULL)
         {
-            cplat_local_lock_lock(q->mutex);
+            cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
             returned_tail->next = q->free_nodes;
             q->free_nodes = returned;
             cplat_local_lock_unlock(q->mutex);

@@ -5,13 +5,13 @@
 #include <testfw.h>
 #include <mock_porter.h>
 
-MOCK_WEAK_IMPL(size_t, potr_internal_flow_control_collect_slow_peers_locked, potr_context *ctx, uint64_t now_ms,
-               potr_peer_id *out_peers, uint64_t *out_accum_ms, size_t max_out, uint64_t *next_check_ms)
+MOCK_WEAK_IMPL(size_t, potr_internal_flow_control_collect_slow_peers_locked, potr_context *ctx, cplat_monotonic_time now,
+               potr_peer_id *out_peers, cplat_timespan *out_accum, size_t max_out, cplat_monotonic_time *next_check)
 {
     if (_mock_porter != nullptr)
     {
-        return _mock_porter->potr_internal_flow_control_collect_slow_peers_locked(ctx, now_ms, out_peers, out_accum_ms,
-                                                                                max_out, next_check_ms);
+        return _mock_porter->potr_internal_flow_control_collect_slow_peers_locked(ctx, now, out_peers, out_accum,
+                                                                                max_out, next_check);
     }
     return 0U;
 }

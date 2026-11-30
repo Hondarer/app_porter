@@ -22,7 +22,9 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
-#include <cplat/clock/clock.h>
+#include <cplat/clock/monotonic_time.h>
+#include <cplat/clock/timespan.h>
+#include <cplat/clock/timespan.h>
 #include <porter/porter_const.h>
 #include <porter/porter_type.h>
 
@@ -72,39 +74,43 @@ typedef enum potr_internal_send_limit_state
  *  制限せず POTR_SEND_LIMIT_OPEN を返します。\n
  *  状態が「未通知」(POTR_FLOW_SEND_LIMIT_UNNOTIFIED) の場合は、「下位 32 ビット + POTR_FLOW_INITIAL_WIDTH」を上限とします。\n
  *  状態が「上限あり」(POTR_FLOW_SEND_LIMIT_HELD) の場合は、下位 32 ビットを上限とします。\n
- *  止まった時点 (stalled_ms) と最後にパケットを受けた時刻 (received_ms) の遅い方から
+ *  止まった時点 (stalled_at) と最後にパケットを受けた時刻 (received_at) の遅い方から
  *  有効期限が経過した場合は POTR_SEND_LIMIT_EXPIRED を返します。
  *
  *  @param[in]      send_limit  保持している送出上限 (上位 32 ビットの状態と下位 32 ビットの通番の組)。
- *  @param[in]      received_ms 最後に判定対象パケットを受けた時刻 [ms]。
- *  @param[in,out]  stalled_ms  送出上限に達して止まった時刻 [ms] (0 は止まっていない)。
- *                              送出上限に達した最初の判定で now_ms を設定し、達していなければ 0 へ戻します。NULL は許可しません。
+ *  @param[in]      received_at 最後に判定対象パケットを受けた時刻。
+ *  @param[in,out]  stalled_at  送出上限に達して止まった時刻 (ゼロ値は止まっていない)。
+ *                              送出上限に達した最初の判定で now を設定し、達していなければゼロへ戻します。NULL は許可しません。
  *  @param[in]      next_seq    次に割り当てる DATA の通番。
- *  @param[in]      now_ms      現在の単調増加時刻 [ms]。
- *  @param[in]      lifetime_ms 有効期限 [ms]。
- *  @param[out]     until_ms    POTR_SEND_LIMIT_REACHED の場合に、送出上限を破棄する時刻 [ms] の格納先。
+ *  @param[in]      now         現在の単調増加時刻。
+ *  @param[in]      lifetime    有効期限。
+ *  @param[out]     until       POTR_SEND_LIMIT_REACHED の場合に、送出上限を破棄する時刻の格納先。
  *                              それ以外の場合は変更しません。NULL は許可しません。
  *  @param[out]     allowance   POTR_SEND_LIMIT_OPEN の場合に、送出上限に達するまでに送出できる DATA のパケット数の格納先。
  *                              上限を保持していない場合とそれ以外の結果では UINT32_MAX を格納します。NULL は許可しません。
  *  @return         判定結果。失敗モードのない判定のため共通結果コードの適用対象外。
  *
  *  @par            スレッド セーフ
- *  値だけを扱う関数です。stalled_ms の排他は呼び出し元が行います。
+ *  値だけを扱う関数です。stalled_at の排他は呼び出し元が行います。
  */
-static inline potr_internal_send_limit_state flow_send_limit_judge(uint64_t send_limit, uint64_t received_ms,
-                                                                   uint64_t *stalled_ms, uint32_t next_seq,
-                                                                   uint64_t now_ms, uint64_t lifetime_ms,
-                                                                   uint64_t *until_ms, uint32_t *allowance)
+static inline potr_internal_send_limit_state flow_send_limit_judge(uint64_t send_limit,
+                                                                   cplat_monotonic_time received_at,
+                                                                   cplat_monotonic_time *stalled_at, uint32_t next_seq,
+                                                                   cplat_monotonic_time now, cplat_timespan lifetime,
+                                                                   cplat_monotonic_time *until, uint32_t *allowance)
 {
     uint64_t state = send_limit & POTR_FLOW_SEND_LIMIT_STATE_MASK;
     uint32_t limit;
-    uint64_t since_ms;
+    cplat_monotonic_time since;
+    cplat_monotonic_time deadline;
+    cplat_monotonic_time zero = {0, 0};
+    int order;
 
     *allowance = UINT32_MAX;
 
     if (state == POTR_FLOW_SEND_LIMIT_UNLIMITED || state == POTR_FLOW_SEND_LIMIT_NO_PEER)
     {
-        *stalled_ms = 0U;
+        *stalled_at = zero;
         return POTR_SEND_LIMIT_OPEN;
     }
 
@@ -120,25 +126,33 @@ static inline potr_internal_send_limit_state flow_send_limit_judge(uint64_t send
     /* 通番は循環するため、差を符号付きで見て、送出上限が次の通番より先にあるかを判定する。 */
     if ((int32_t)(limit - next_seq) > 0)
     {
-        *stalled_ms = 0U;
+        *stalled_at = zero;
         *allowance = limit - next_seq;
         return POTR_SEND_LIMIT_OPEN;
     }
 
-    if (*stalled_ms == 0U)
+    if (stalled_at->tv_sec == 0 && stalled_at->tv_nsec == 0)
     {
-        *stalled_ms = now_ms;
+        *stalled_at = now;
     }
 
-    since_ms = *stalled_ms;
-    if (received_ms > since_ms)
+    since = *stalled_at;
+    if (cplat_monotonic_time_compare(&received_at, &since, &order) == CPLAT_OK && order > 0)
     {
-        since_ms = received_ms;
+        since = received_at;
     }
 
-    if (since_ms + lifetime_ms > now_ms)
+    if (cplat_monotonic_time_add_timespan(&since, &lifetime, &deadline) != CPLAT_OK)
     {
-        *until_ms = since_ms + lifetime_ms;
+        return POTR_SEND_LIMIT_EXPIRED;
+    }
+    if (cplat_monotonic_time_compare(&deadline, &now, &order) != CPLAT_OK)
+    {
+        return POTR_SEND_LIMIT_EXPIRED;
+    }
+    if (order > 0)
+    {
+        *until = deadline;
         return POTR_SEND_LIMIT_REACHED;
     }
 
@@ -239,13 +253,12 @@ static_assert(POTR_PERCENT_MAX == 100U, "porter: POTR_PERCENT_MAX must be 100");
 
 /**
  * 止めていない間の積算の減算率の分母 (経過時間 ÷ 9)。
- * 積算 (flow_stall_accum_units) はこの定数倍 (1/9 [ms] 単位) で保持し、止めていた間は「経過時間 × 9」を加算、
- * 止めていない間は「経過時間」をそのまま減算することで、1 [ms] 刻みの判定でも端数による誤差なく減算する。
+ * 積算は時間幅で保持します。止めている間は経過時間を加算し、止めていない間は経過時間の 1/9 を減算します。
  */
 #define POTR_FLOW_ACCUM_DECAY_DIVISOR 9U
 
 /* ピア識別子で参照する、送出可能な状態の記録の件数。衝突時はロック下の判定へ戻る。 */
-#define POTR_FLOW_PEER_READY_CACHE_SIZE 64U
+#define POTR_FLOW_PEER_READY_CACHE_SIZE 1024U
 
 static_assert((POTR_FLOW_PEER_READY_CACHE_SIZE & (POTR_FLOW_PEER_READY_CACHE_SIZE - 1U)) == 0U,
               "porter: peer ready cache size must be a power of two");
@@ -271,13 +284,13 @@ static_assert(POTR_FLOW_SLOW_PEER_REJECT_MAX >= POTR_FLOW_SLOW_PEER_BATCH_MAX &&
 /** N:1 モードで遅いピアとして切断したセッションの受け入れ拒否記録の 1 エントリ。 */
 typedef struct potr_internal_slow_peer_reject_entry
 {
-    cplat_timespec session_ts; /**< 切断したピアのセッション開始時刻。 */
-    uint64_t disconnected_ms;  /**< 切断した単調増加時刻 [ms]。 */
-    uint64_t record_seq;       /**< 記録順の連番 (同時刻の古い順判定に使用)。 */
-    uint32_t session_id;       /**< 切断したピアのセッション識別子。 */
-    uint8_t active;            /**< 1: 有効な記録, 0: 未使用。 */
-    uint8_t drop_logged;       /**< 1: 期間内のパケット破棄を INFO へ記録済み, 0: 未記録。 */
-    uint8_t _pad[2];           /**< パディング (構造体を 8 [byte] 境界に揃える)。 */
+    cplat_utc_time session_ts;            /**< 切断したピアのセッション開始時刻。 */
+    cplat_monotonic_time disconnected_at; /**< 切断した単調増加時刻。 */
+    uint64_t record_seq;                  /**< 記録順の連番 (同時刻の古い順判定に使用)。 */
+    uint32_t session_id;                  /**< 切断したピアのセッション識別子。 */
+    uint8_t active;                       /**< 1: 有効な記録, 0: 未使用。 */
+    uint8_t drop_logged;                  /**< 1: 期間内のパケット破棄を INFO へ記録済み, 0: 未記録。 */
+    uint8_t _pad[2];                      /**< パディング (構造体を 8 [byte] 境界に揃える)。 */
 } potr_internal_slow_peer_reject_entry;
 
 /**
@@ -315,36 +328,80 @@ static inline size_t flow_excluded_limit(size_t active, uint32_t excluded_count,
 }
 
 /**
- *  @brief          止める状態の積算値 [1/9 ms] を、経過時間 [ms] に応じて更新します。
+ *  @brief          止める状態の積算を、経過時間に応じて更新します。
  *
  *  全体の送出時間のうち約 10% までの停止を一時的な遅れとして受け入れ、それを超える遅い相手だけを
  *  除外または切断するための積算式です。
- *  - stalled が非 0 (止める状態): 積算 + 経過時間 × POTR_FLOW_ACCUM_DECAY_DIVISOR
- *  - stalled が 0 (止めていない): 積算 − 経過時間 (0 を下回らない)
+ *  - stalled が非 0 (止める状態): 積算 + 経過時間
+ *  - stalled が 0 (止めていない): 積算 − 経過時間 ÷ POTR_FLOW_ACCUM_DECAY_DIVISOR (0 を下回らない)
  *
- *  @param[in]      accum_units 現在の積算値 [1/9 ms]。
- *  @param[in]      elapsed_ms  前回の判定からの経過時間 [ms]。
+ *  @param[in]      accum 現在の積算。
+ *  @param[in]      elapsed 前回の判定からの経過時間。
  *  @param[in]      stalled     止める状態として加算する場合は非 0、減算する場合は 0。
- *  @return         更新後の積算値 [1/9 ms]。失敗モードのない計算のため結果コードの対象外です。
+ *  @param[in,out]  decay_remainder_ns 積算の 1/9 [ns] 未満の端数 (0..8)。
+ *  @return         更新後の積算。失敗モードのない計算のため結果コードの対象外です。
  */
-static inline uint64_t flow_stall_accum_update(uint64_t accum_units, uint64_t elapsed_ms, int stalled)
+static inline cplat_timespan flow_stall_accum_update(cplat_timespan accum, cplat_timespan elapsed, int stalled,
+                                                     uint8_t *decay_remainder_ns)
 {
-    if (elapsed_ms == 0U)
+    cplat_timespan result;
+    cplat_timespan reduction;
+    uint64_t remainder_numerator_ns;
+    uint32_t next_remainder_ns;
+    int compare = 0;
+
+    if (decay_remainder_ns == NULL || *decay_remainder_ns >= POTR_FLOW_ACCUM_DECAY_DIVISOR ||
+        cplat_timespan_is_zero(elapsed))
     {
-        return accum_units;
+        return accum;
     }
 
     if (stalled != 0)
     {
-        return accum_units + elapsed_ms * (uint64_t)POTR_FLOW_ACCUM_DECAY_DIVISOR;
+        if (cplat_timespan_add(&accum, &elapsed, &result) == CPLAT_OK)
+        {
+            return result;
+        }
+        return accum;
     }
 
-    if (elapsed_ms >= accum_units)
+    if (elapsed.tv_sec < 0 || elapsed.tv_nsec < 0 || elapsed.tv_nsec >= 1000000000LL || accum.tv_sec < 0 ||
+        accum.tv_nsec < 0 || accum.tv_nsec >= 1000000000LL)
     {
-        return 0U;
+        return accum;
     }
 
-    return accum_units - elapsed_ms;
+    reduction.tv_sec = elapsed.tv_sec / (int64_t)POTR_FLOW_ACCUM_DECAY_DIVISOR;
+    remainder_numerator_ns =
+        (uint64_t)(elapsed.tv_sec % (int64_t)POTR_FLOW_ACCUM_DECAY_DIVISOR) * 1000000000U + (uint64_t)elapsed.tv_nsec;
+    reduction.tv_nsec = (int64_t)(remainder_numerator_ns / POTR_FLOW_ACCUM_DECAY_DIVISOR);
+    next_remainder_ns = (uint32_t)(remainder_numerator_ns % POTR_FLOW_ACCUM_DECAY_DIVISOR);
+    if (*decay_remainder_ns < next_remainder_ns)
+    {
+        reduction.tv_nsec++;
+        next_remainder_ns = next_remainder_ns - *decay_remainder_ns;
+        next_remainder_ns = POTR_FLOW_ACCUM_DECAY_DIVISOR - next_remainder_ns;
+    }
+    else
+    {
+        next_remainder_ns = *decay_remainder_ns - next_remainder_ns;
+    }
+    if (reduction.tv_nsec >= 1000000000LL)
+    {
+        reduction.tv_sec++;
+        reduction.tv_nsec -= 1000000000LL;
+    }
+    if (cplat_timespan_compare(&accum, &reduction, &compare) != CPLAT_OK || compare <= 0)
+    {
+        *decay_remainder_ns = 0U;
+        return cplat_timespan_zero();
+    }
+    if (cplat_timespan_subtract(&accum, &reduction, &result) != CPLAT_OK)
+    {
+        return accum;
+    }
+    *decay_remainder_ns = (uint8_t)next_remainder_ns;
+    return result;
 }
 
 /**
@@ -384,11 +441,12 @@ typedef struct potr_internal_flow_control_config
     uint32_t capacity;                  /**< 通知キューの容量 [byte]。0 = 受信側のフロー制御は無効。 */
     uint32_t suppress_percent;          /**< 抑制を要求するしきい値 [%]。 */
     uint32_t resume_percent;            /**< 解除するしきい値 [%]。 */
-    uint32_t request_interval_ms;       /**< 抑制の要求の再送周期 [ms]。 */
-    uint32_t request_lifetime_ms;       /**< 抑制の要求の有効期限 [ms]。 */
+    uint32_t _pad_before_time;          /**< パディング (時間幅を 8 [byte] 境界に揃える)。 */
+    cplat_timespan request_interval;    /**< 抑制の要求の再送周期。 */
+    cplat_timespan request_lifetime;    /**< 抑制の要求の有効期限。 */
     uint32_t excluded_receiver_count;   /**< 除外または切断する数の上限 [台]。0 = 無効。 */
     uint32_t excluded_receiver_percent; /**< 除外または切断する数の上限 [%]。0 = 無効。 */
-    uint32_t grace_ms;                  /**< 遅い相手が全体を止めてよい猶予時間 [ms]。 */
+    cplat_timespan grace;               /**< 遅い相手が全体を止めてよい猶予時間。 */
     uint32_t feedback_percent; /**< 監視対象から受けるフロー制御パケットの数の予算 (DATA 100 パケットあたりの数)。 */
     uint32_t
         monitored_receiver_count; /**< multicast と broadcast の送信側が監視する受信者の台数の下限 [台]。0 = 下限なし。 */
@@ -403,7 +461,7 @@ typedef struct potr_internal_flow_control_config
  *  @param[in]      service                 サービス定義。NULL は不可。
  *  @param[in]      global                  グローバル設定。NULL は不可。
  *  @param[in]      role                    役割。
- *  @param[in]      health_interval_ms      解決済みの実効ヘルス チェック間隔 [ms]。
+ *  @param[in]      effective_health_interval 解決済みの実効ヘルス チェック間隔と制御状態。NULL 可。
  *  @param[out]     config                  解決した実効値の格納先。NULL は不可。
  *  @param[out]     disabled_error_mask_out POTR_FLOW_CONTROL_DISABLED が許可されない項目に
  *                                          指定されていた場合に対応するビットを立てます。NULL 可。
@@ -415,14 +473,12 @@ typedef struct potr_internal_flow_control_config
  */
 static inline int potr_internal_flow_control_resolve_values(const potr_service_def *service,
                                                             const potr_global_config *global, potr_role role,
-                                                            uint32_t health_interval_ms,
+                                                            const potr_time_setting *effective_health_interval,
                                                             potr_internal_flow_control_config *config,
                                                             uint32_t *disabled_error_mask_out)
 {
     uint32_t err_mask = 0U;
     uint32_t recv_buf_pct;
-    const uint32_t svc_vals[8] = {0}; /* 下で個別解決するため未使用の配列は置かない */
-    (void)svc_vals;                   /* プレースホルダーを避けるため直接解決する */
 
     if (disabled_error_mask_out != NULL)
     {
@@ -498,61 +554,53 @@ static inline int potr_internal_flow_control_resolve_values(const potr_service_d
         config->resume_percent = (uint32_t)POTR_DEFAULT_FLOW_CONTROL_RESUME_PERCENT;
     }
 
-    /* request_interval_ms (-1 不可) */
-    if (global->flow_control_request_interval_ms == POTR_FLOW_CONTROL_DISABLED ||
-        service->flow_control_request_interval_ms == POTR_FLOW_CONTROL_DISABLED)
+    /* Flow-control durations do not accept DISABLED. Service INHERIT selects the global setting. */
     {
-        err_mask |= (1U << 3U);
-    }
-    else if (service->flow_control_request_interval_ms != 0U)
-    {
-        config->request_interval_ms = service->flow_control_request_interval_ms;
-    }
-    else if (global->flow_control_request_interval_ms != 0U)
-    {
-        config->request_interval_ms = global->flow_control_request_interval_ms;
-    }
-    else
-    {
-        config->request_interval_ms = (uint32_t)POTR_DEFAULT_FLOW_CONTROL_REQUEST_INTERVAL_MS;
+        potr_time_setting setting = service->flow_control_request_interval;
+        if (setting.control == POTR_TIME_CONTROL_INHERIT)
+        {
+            setting = global->flow_control_request_interval;
+        }
+        if (setting.control != POTR_TIME_CONTROL_VALUE)
+        {
+            err_mask |= (1U << 3U);
+        }
+        else
+        {
+            config->request_interval = setting.value;
+        }
     }
 
-    /* request_lifetime_ms (-1 不可) */
-    if (global->flow_control_request_lifetime_ms == POTR_FLOW_CONTROL_DISABLED ||
-        service->flow_control_request_lifetime_ms == POTR_FLOW_CONTROL_DISABLED)
     {
-        err_mask |= (1U << 4U);
-    }
-    else if (service->flow_control_request_lifetime_ms != 0U)
-    {
-        config->request_lifetime_ms = service->flow_control_request_lifetime_ms;
-    }
-    else if (global->flow_control_request_lifetime_ms != 0U)
-    {
-        config->request_lifetime_ms = global->flow_control_request_lifetime_ms;
-    }
-    else
-    {
-        config->request_lifetime_ms = (uint32_t)POTR_DEFAULT_FLOW_CONTROL_REQUEST_LIFETIME_MS;
+        potr_time_setting setting = service->flow_control_request_lifetime;
+        if (setting.control == POTR_TIME_CONTROL_INHERIT)
+        {
+            setting = global->flow_control_request_lifetime;
+        }
+        if (setting.control != POTR_TIME_CONTROL_VALUE)
+        {
+            err_mask |= (1U << 4U);
+        }
+        else
+        {
+            config->request_lifetime = setting.value;
+        }
     }
 
-    /* grace_ms (-1 不可) */
-    if (global->flow_control_grace_ms == POTR_FLOW_CONTROL_DISABLED ||
-        service->flow_control_grace_ms == POTR_FLOW_CONTROL_DISABLED)
     {
-        err_mask |= (1U << 5U);
-    }
-    else if (service->flow_control_grace_ms != 0U)
-    {
-        config->grace_ms = service->flow_control_grace_ms;
-    }
-    else if (global->flow_control_grace_ms != 0U)
-    {
-        config->grace_ms = global->flow_control_grace_ms;
-    }
-    else
-    {
-        config->grace_ms = (uint32_t)POTR_DEFAULT_FLOW_CONTROL_GRACE_MS;
+        potr_time_setting setting = service->flow_control_grace;
+        if (setting.control == POTR_TIME_CONTROL_INHERIT)
+        {
+            setting = global->flow_control_grace;
+        }
+        if (setting.control != POTR_TIME_CONTROL_VALUE)
+        {
+            err_mask |= (1U << 5U);
+        }
+        else
+        {
+            config->grace = setting.value;
+        }
     }
 
     /* feedback_percent (-1 不可) */
@@ -662,7 +710,8 @@ static inline int potr_internal_flow_control_resolve_values(const potr_service_d
           (role == POTR_ROLE_RECEIVER &&
            (service->type == POTR_TYPE_UNICAST ||
             ((service->type == POTR_TYPE_MULTICAST || service->type == POTR_TYPE_BROADCAST) &&
-             health_interval_ms != 0U)))))
+             effective_health_interval != NULL && effective_health_interval->control == POTR_TIME_CONTROL_VALUE &&
+             !cplat_timespan_is_zero(effective_health_interval->value))))))
     {
         recv_buf_pct = 0U;
     }
@@ -690,9 +739,9 @@ extern "C"
      *  除外する数の上限の割合は 100 以下、予算 (feedback_percent) は 1 から 100、監視する受信者の台数の下限は
      *  POTR_FLOW_CONTROL_MONITORED_RECEIVER_MAX 以下、受信バッファーの幅の割合は無効でなければ 1 から 100 であることを検査します。\n
      *  受信バッファーの幅の割合は、OS の受信バッファーに基づく送出上限を使わない場合に 0 とします。
-     *  使う受信側は、unicast、multicast、broadcast の受信者 (multicast と broadcast は health_interval_ms が 0 でない場合だけ)、
+     *  使う受信側は、unicast、multicast、broadcast の受信者 (multicast と broadcast は実効ヘルス チェック間隔が正の場合だけ)、
      *  unicast_bidir と unicast_bidir_n1 の両方の役割です。\n
-     *  再送周期、有効期限、猶予時間は、待機時間の設定値の上限 (POTR_WAIT_MS_MAX) 以下であることを検査します。
+     *  再送周期、有効期限、猶予時間は、正の有限時間幅であることを検査します。
      *  容量が 0 でない場合は、要求のしきい値から容量までの余裕 (容量 − 容量 × 要求のしきい値 ÷ 100) が
      *  max_message_size 以上であることを検査します。\n
      *  RAW 系の通信種別では、設定を検査せず、容量を 0 (無効) とします。
@@ -700,13 +749,13 @@ extern "C"
      *  @param[in]      service             サービス定義。
      *  @param[in]      global              グローバル設定。
      *  @param[in]      role                役割。
-     *  @param[in]      health_interval_ms  通信種別とサービス上書きを解決した実効 PING 送信間隔 [ms]。
+     *  @param[in]      effective_health_interval 通信種別とサービス上書きを解決した実効 PING 送信間隔と制御状態。
      *  @param[out]     config              実効設定の格納先。失敗時の内容は不定です。
      *  @return         成功時は POTR_OK、引数が NULL の場合は POTR_ERR_INVALID_ARGUMENT、
      *                  設定値が許容範囲にない場合は POTR_ERR_INVALID_CONFIG を返します。
      */
     extern int potr_internal_flow_control_resolve(const potr_service_def *service, const potr_global_config *global,
-                                                  potr_role role, uint32_t health_interval_ms,
+                                                  potr_role role, const potr_time_setting *effective_health_interval,
                                                   potr_internal_flow_control_config *config);
 
     /**
@@ -754,7 +803,7 @@ extern "C"
      *  受信スレッドから呼びます。N:1 モードでは、呼び出し元が peers_mutex を保持していること。
      */
     extern int potr_internal_flow_control_admit(potr_context *ctx, potr_peer_id peer_id, uint32_t session_id,
-                                                const cplat_timespec *session_ts, size_t len);
+                                                const cplat_utc_time *session_ts, size_t len);
 
     /**
      *  @brief          コールバックから復帰した DATA を占有量から減算します。
@@ -782,7 +831,7 @@ extern "C"
      *  容量が 0 の受信側は受信バッファーの幅だけを、OS の受信バッファーに基づく送出上限を使わない受信側は
      *  占有量による許可数だけを使います。受信バッファーの全体の幅は POTR_FLOW_RECEIVE_BUFFER_WIDTH_MIN 以上とします。
      *  N:1 モードでは、すべてのピアが 1 つのソケットを共有するため、全体の幅を送信中のピア (直近の
-     *  flow_control_request_interval_ms の間に DATA または問い合わせを受けたピア) の数で割ります (送信中のピアがない場合は 1)。
+     *  要求再送間隔内に DATA または問い合わせを受けたピアの数で割ります (送信中のピアがない場合は 1)。
      *  ピアごとの幅が POTR_FLOW_TURN_WIDTH 以上の場合は全員にその幅で許可し、すでに知らせた送出上限は戻しません。
      *  POTR_FLOW_TURN_WIDTH 未満の場合は順番の許可へ切り替え、全ピアの未使用の許可の合計が全体の幅を
      *  超えない範囲で、1 回の許可を POTR_FLOW_TURN_WIDTH パケットまでとします。\n
@@ -822,26 +871,26 @@ extern "C"
      *  N:1 モードでは、呼び出し元が peers_mutex を保持していること。
      */
     extern void potr_internal_flow_control_on_received(potr_context *ctx, potr_peer_id peer_id, uint32_t session_id,
-                                                       const cplat_timespec *session_ts, uint32_t next_seq,
+                                                       const cplat_utc_time *session_ts, uint32_t next_seq,
                                                        int data_packet, size_t expanded_size);
 
     /**
      *  @brief          再送周期が経過した抑制の要求を再送し、まだ知らせていない送出上限を送出し直します。
      *
      *  N:1 モードでは、占有量が 0 になり、ピアが解放された相手の記録も解放します。また、直近の
-     *  flow_control_request_interval_ms の間に DATA も問い合わせもないピアを送信中のピアの数から外し、
+     *  要求再送間隔内に DATA も問い合わせもないピアを送信中のピアの数から外し、
      *  順番の許可で枠が空いた場合は待っているピアへ許可を送出します。\n
-     *  multicast と broadcast の受信者は、監視対象の一覧を flow_control_request_lifetime_ms の間受け取っていない場合、
+     *  multicast と broadcast の受信者は、監視対象の一覧を要求有効期間の間受け取っていない場合、
      *  監視対象でなくなったものとして扱い、送出上限を知らせていない状態に戻します。
      *
      *  @param[in,out]  ctx     コンテキスト。
-     *  @param[in]      now_ms  現在の単調増加時刻 [ms]。
+     *  @param[in]      now     現在の単調増加時刻。
      *
      *  @par            スレッド セーフ
      *  受信スレッドの周期処理から呼びます。呼び出し元はロックを保持しないこと
      *  (N:1 モードでは内部で peers_mutex を取得します)。
      */
-    extern void potr_internal_flow_control_tick(potr_context *ctx, uint64_t now_ms);
+    extern void potr_internal_flow_control_tick(potr_context *ctx, cplat_monotonic_time now);
 
     /**
      *  @brief          N:1 モードでピアが解放されたことを受信側のフロー制御へ反映します。
@@ -879,7 +928,7 @@ extern "C"
      *  任意のスレッドから呼べます。
      */
     extern int potr_internal_flow_control_refused(potr_context *ctx, potr_peer_id peer_id, uint32_t session_id,
-                                                  const cplat_timespec *session_ts);
+                                                  const cplat_utc_time *session_ts);
 
     /**
      *  @brief          相手から受信したフロー制御パケットを処理します。
@@ -1016,19 +1065,19 @@ extern "C"
      *  @brief          multicast と broadcast の送信者が、監視対象の一覧を受信者へ送出します。
      *
      *  監視対象を選び直し (potr_internal_receiver_monitor_list())、監視対象が変わった時点と、
-     *  flow_control_request_interval_ms の周期で、監視対象の一覧のパケット (状態が POTR_FLOW_CONTROL_STATE_MONITOR) を
+     *  フロー制御の要求再送周期で、監視対象の一覧のパケット (状態が POTR_FLOW_CONTROL_STATE_MONITOR) を
      *  DATA と同じ宛先へ全経路から送出します。監視対象が 0 台の間は送出しません。\n
      *  最初の送出上限が未通知の監視対象がいる間も、停止中の問い合わせと同じ間隔で再送します。
      *  全員の上限を保持した場合や未通知の相手が対象から外れた場合は、再送の間隔を元に戻します。
      *  multicast と broadcast の送信者以外では何もしません。
      *
-     *  @param[in,out]  ctx     コンテキスト。
-     *  @param[in]      now_ms  現在の単調増加時刻 [ms]。
+     *  @param[in,out]  ctx コンテキスト。
+     *  @param[in]      now 現在の単調増加時刻。
      *
      *  @par            スレッド セーフ
      *  受信スレッドから呼びます。呼び出し元はロックを保持しないこと (内部で callback_mutex を取得します)。
      */
-    extern void potr_internal_flow_control_monitor_tick(potr_context *ctx, uint64_t now_ms);
+    extern void potr_internal_flow_control_monitor_tick(potr_context *ctx, cplat_monotonic_time now);
 
     /**
      *  @brief          送信側が、相手が「止める状態」であるために新しい DATA の送出を止めるべきかを返します。
@@ -1036,15 +1085,15 @@ extern "C"
      *  相手が「止める状態」であるとは、有効な (期限内の) 抑制の要求があるか、受けた送出上限に達している
      *  (次に割り当てる DATA の通番が送出上限以上である) ことです。片方向 UDP の multicast と broadcast は、
      *  「止める状態」の受信者を potr_internal_receiver_flow_suppressed() の条件で数え、監視対象の送出上限で
-     *  止まっている間は、問い合わせと同じ間隔 (10 ms 後から 2 倍ずつ、上限は flow_control_request_interval_ms) で
+     *  止まっている間は、問い合わせと同じ間隔 (初回後から 2 倍ずつ、上限は要求再送間隔) で
      *  監視対象の一覧を送出し直します。\n
      *  送出上限に達した時点から有効期限が経過しても次のフロー制御パケットが届かない場合は、送出上限を破棄して再開します。
      *  相手を切断と判定した場合は、その相手の要求と送出上限を取り消します。\n
      *  N:1 モード以外で使います。close の開始後は、抑制を無視するため常に 0 を返します。
      *
      *  @param[in,out]  ctx         コンテキスト。
-     *  @param[in]      now_ms      現在の単調増加時刻 [ms]。
-     *  @param[out]     wait_ms     抑制する場合に、次に判定し直すまでの待機の上限 [ms] の格納先。NULL は許可しません。
+     *  @param[in]      now         現在の単調増加時刻。
+     *  @param[out]     wait         抑制する場合に、次に判定し直すまでの待機の上限の格納先。NULL は許可しません。
      *  @param[out]     allowance   抑制しない場合に、送出上限に達するまでに送出できる DATA のパケット数の格納先。
      *                              送出上限を保持していない場合と片方向 UDP では UINT32_MAX を格納します。NULL は許可しません。
      *  @return         抑制する場合は 1、しない場合は 0。失敗モードのない述語のため共通結果コードの適用対象外。
@@ -1053,7 +1102,7 @@ extern "C"
      *  送信スレッドから呼びます。呼び出し元はロックを保持しないこと
      *  (内部で send_window_mutex と callback_mutex を順に、重ねずに取得します)。
      */
-    extern int potr_internal_flow_control_suppressed(potr_context *ctx, uint64_t now_ms, int *wait_ms,
+    extern int potr_internal_flow_control_suppressed(potr_context *ctx, cplat_monotonic_time now, cplat_timespan *wait,
                                                      uint32_t *allowance);
 
     /**
@@ -1067,7 +1116,7 @@ extern "C"
      *
      *  @param[in,out]  ctx         コンテキスト。
      *  @param[in]      peer_id     ピア識別子。
-     *  @param[in]      now_ms      現在の単調増加時刻 [ms]。
+     *  @param[in]      now          現在の単調増加時刻。
      *  @param[out]     deferred    送信スレッドが保留している、このピア宛のエントリ数の格納先。NULL は許可しません。
      *  @param[out]     allowance   送出上限に達するまでに送出できる DATA のパケット数の格納先。NULL 可。
      *                              送出上限を保持していない場合、抑制する場合、close の開始後、存在しないピアでは
@@ -1082,7 +1131,7 @@ extern "C"
      *  任意のスレッドから呼べます。内部で peers_mutex、ピアの send_window_mutex の順に取得するため、
      *  呼び出し元はどちらも保持しないこと。
      */
-    extern int potr_internal_flow_control_peer_state(potr_context *ctx, potr_peer_id peer_id, uint64_t now_ms,
+    extern int potr_internal_flow_control_peer_state(potr_context *ctx, potr_peer_id peer_id, cplat_monotonic_time now,
                                                      int *deferred, uint32_t *allowance);
 
     /**
@@ -1094,29 +1143,30 @@ extern "C"
      *
      *  @param[in,out]  ctx     コンテキスト。
      *  @param[in]      peer_id 妨げたピアの識別子。
-     *  @param[in]      now_ms  妨げが起きた時刻 [ms]。
+     *  @param[in]      now     妨げが起きた時刻。
      *
      *  @par            スレッド セーフ
      *  送信要求を受け付けたスレッドから呼びます。内部で peers_mutex を取得するため、呼び出し元は保持しないこと。
      */
-    extern void potr_internal_flow_control_peer_mark_blocking(potr_context *ctx, potr_peer_id peer_id, uint64_t now_ms);
+    extern void potr_internal_flow_control_peer_mark_blocking(potr_context *ctx, potr_peer_id peer_id,
+                                                              cplat_monotonic_time now);
 
     /**
      *  @brief          N:1 モードで、保留エントリがある状態で送信キューが満杯になった最初の時刻を記録します。
      *
      *  送信キューが満杯で、いずれかのピア宛のエントリが送信キューに保留されている状態で、
      *  送信要求が受け付けられなかった、または待たされたときに呼びます。\n
-     *  アトミック操作で時刻を記録するだけで、ロックの取得、全ピアの走査、および切断は行いません。
+     *  ピア ロックの下で最初の満杯時刻を記録し、全ピアの走査と切断は行いません。
      *  記録された時刻は、周期処理 (potr_internal_flow_control_collect_slow_peers_locked()) が
      *  保留エントリを持つ止める状態のピアへ反映します。
      *
-     *  @param[in,out]  ctx     コンテキスト。
-     *  @param[in]      now_ms  満杯を観測した時刻 [ms] (0 は無視)。
+     *  @param[in,out]  ctx コンテキスト。
+     *  @param[in]      now 満杯を観測した単調増加時刻 (ゼロ値は無視)。
      *
      *  @par            スレッド セーフ
-     *  任意のスレッドから呼べます。ロックを取得しません。
+     *  任意のスレッドから呼べます。peers_mutex を取得します。
      */
-    extern void potr_internal_flow_control_note_queue_full(potr_context *ctx, uint64_t now_ms);
+    extern void potr_internal_flow_control_note_queue_full(potr_context *ctx, cplat_monotonic_time now);
 
     /**
      *  @brief          N:1 モードで、全体を妨げている遅いピアの積算を更新し、切断対象のピアを収集します。
@@ -1125,30 +1175,31 @@ extern "C"
      *  止める状態 (potr_internal_flow_control_peer_state() と同じ判定) である時間を積算します。
      *  止める状態でない間は経過時間 ÷ 9 を減算し、積算が 0 に戻った時点で妨げの記録を消します。\n
      *  同時に止める状態にあるピアの数が flow_excluded_limit() (接続中のピア数に対する上限) を
-     *  超えている間は切断対象にせず、積算を猶予時間 (grace_ms) で上限丸めします。\n
+     *  超えている間は切断対象にせず、積算を猶予時間で上限丸めします。\n
      *  上限以下であれば、積算が猶予時間に達している妨げ中のピアを out_peers へ格納します。\n
      *  妨げが記録されているピアがなく、キュー満杯の記録もない場合は、全ピアを走査せず即座に 0 を返します。
      *
      *  @param[in,out]  ctx             コンテキスト。
-     *  @param[in]      now_ms          現在の単調増加時刻 [ms]。
+     *  @param[in]      now             現在の単調増加時刻。
      *  @param[out]     out_peers       切断対象のピア識別子の格納先。NULL は許可しません (max_out が 0 でない場合)。
-     *  @param[out]     out_accum_ms    各切断対象の積算時間 [ms] の格納先。不要なら NULL 可。
+     *  @param[out]     out_accum       各切断対象の積算時間の格納先。不要なら NULL 可。
      *  @param[in]      max_out         out_peers に格納できる最大件数。
-     *  @param[out]     next_check_ms   妨げ中のピアが残っている場合の、次の判定予定時刻 [ms] の格納先。
-     *                                  該当がない場合は 0。不要なら NULL 可。
+     *  @param[out]     next_check      妨げ中のピアが残っている場合の、次の判定予定時刻の格納先。
+     *                                  該当がない場合はゼロ値。不要なら NULL 可。
      *  @return         out_peers へ格納した切断対象の件数。件数を返す値関数のため共通結果コードの適用対象外。
      *
      *  @par            スレッド セーフ
      *  受信スレッドの周期処理から呼びます。呼び出し元が peers_mutex を保持していること。
      */
-    extern size_t potr_internal_flow_control_collect_slow_peers_locked(potr_context *ctx, uint64_t now_ms,
-                                                                       potr_peer_id *out_peers, uint64_t *out_accum_ms,
-                                                                       size_t max_out, uint64_t *next_check_ms);
+    extern size_t potr_internal_flow_control_collect_slow_peers_locked(potr_context *ctx, cplat_monotonic_time now,
+                                                                       potr_peer_id *out_peers,
+                                                                       cplat_timespan *out_accum, size_t max_out,
+                                                                       cplat_monotonic_time *next_check);
 
     /**
      *  @brief          N:1 モードで全体を妨げている遅いピアとして切断したセッションを記録します。
      *
-     *  記録したセッションからのパケットは、切断時刻 (now_ms) から猶予時間 (grace_ms) ×
+     *  記録したセッションからのパケットは、切断時刻から猶予時間 ×
      *  POTR_FLOW_UNEXCLUDE_GRACE_MULTIPLIER の間、受け入れを拒否します。\n
      *  記録の表 (POTR_FLOW_SLOW_PEER_REJECT_MAX 件) が満杯の場合は、期限切れの記録を消したうえで、
      *  なお空きがなければ最も古い記録を上書きします。同じセッションがすでに記録されている場合は上書きします。\n
@@ -1157,25 +1208,26 @@ extern "C"
      *  @param[in,out]  ctx         コンテキスト。
      *  @param[in]      session_id  切断したピアのセッション識別子。
      *  @param[in]      session_ts  切断したピアのセッション開始時刻。NULL は許可しません。
-     *  @param[in]      now_ms      切断した単調増加時刻 [ms]。
+     *  @param[in]      now         切断した単調増加時刻。
      *
      *  @par            スレッド セーフ
      *  呼び出し元が peers_mutex を保持していること。失敗モードのない記録のため共通結果コードの適用対象外。
      */
     extern void potr_internal_flow_control_slow_peer_record_locked(potr_context *ctx, uint32_t session_id,
-                                                                   const cplat_timespec *session_ts, uint64_t now_ms);
+                                                                   const cplat_utc_time *session_ts,
+                                                                   cplat_monotonic_time now);
 
     /**
      *  @brief          未知のピアのセッションが、遅いピアとして切断された後の受け入れ拒否期間内かを判定します。
      *
      *  ピア検索で見つからなかったパケットに対して、新しいピアを生成しうる経路の手前で呼び出します。\n
-     *  受け入れ拒否期間 (grace_ms × POTR_FLOW_UNEXCLUDE_GRACE_MULTIPLIER) が過ぎた記録は、照合の時点で消去します。\n
+     *  受け入れ拒否期間 (猶予時間 × POTR_FLOW_UNEXCLUDE_GRACE_MULTIPLIER) が過ぎた記録は、照合の時点で消去します。\n
      *  期間内に一致した場合は、そのセッションの最初の 1 回だけ INFO へ診断出力し、1 を返します。
      *
      *  @param[in,out]  ctx         コンテキスト。
      *  @param[in]      session_id  パケットのセッション識別子。
      *  @param[in]      session_ts  パケットのセッション開始時刻。NULL は許可しません。
-     *  @param[in]      now_ms      現在の単調増加時刻 [ms]。
+     *  @param[in]      now         現在の単調増加時刻。
      *  @return         受け入れを拒否する期間内であれば 1、そうでなければ 0。失敗モードのない述語のため
      *                  共通結果コードの適用対象外。
      *
@@ -1183,7 +1235,8 @@ extern "C"
      *  呼び出し元が peers_mutex を保持していること。
      */
     extern int potr_internal_flow_control_slow_peer_rejected_locked(potr_context *ctx, uint32_t session_id,
-                                                                    const cplat_timespec *session_ts, uint64_t now_ms);
+                                                                    const cplat_utc_time *session_ts,
+                                                                    cplat_monotonic_time now);
 #ifdef __cplusplus
 }
 #endif

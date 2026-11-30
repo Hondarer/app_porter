@@ -13,18 +13,21 @@ TEST(threadRecvWindowTest, arithmetic_failure_clears_pending_and_handles_gap_imm
     // Arrange
     NiceMock<Mock_cplat> mock;
     potr_context ctx = {};
-    ctx.global.reorder_timeout_ms = 100;
+    ctx.global.reorder_timeout.control = POTR_TIME_CONTROL_VALUE;
+    ctx.global.reorder_timeout.value = cplat_timespan{0, 100000000};
     thread_recv_slot slot = {};
     slot.ctx = &ctx;
     int pending = 1;
     uint32_t nack = 10;
-    cplat_timespec deadline = {42, 43};
+    cplat_monotonic_time deadline = {42, 43};
     slot.reorder_pending = &pending;
     slot.reorder_nack_num = &nack;
-    slot.reorder_deadline_ts = &deadline; // [状態] - 別の欠番の待機状態を用意する。
+    slot.reorder_deadline = &deadline; // [状態] - 別の欠番の待機状態を用意する。
 
     // Pre-Assert
-    EXPECT_CALL(mock, cplat_timespec_add_ms(_, _, _)).WillOnce(Return(CPLAT_ERR_OUT_OF_RANGE));
+    EXPECT_CALL(mock, cplat_monotonic_time_now(_))
+        .WillOnce(DoAll(SetArgPointee<0>(cplat_monotonic_time{1, 0}), Return(CPLAT_OK)));
+    EXPECT_CALL(mock, cplat_monotonic_time_add_timespan(_, _, _)).WillOnce(Return(CPLAT_ERR_OUT_OF_RANGE));
     // [Pre-Assert確認_異常系] - 新しい欠番の期限を 1 回計算すること。
     // [Pre-Assert手順] - 表現範囲外を返す。
 
@@ -48,7 +51,10 @@ TEST(threadRecvWindowTest, nack_dedup_retains_slot_count_of_potr_nack_dedup_slot
     slot.ctx = &ctx;
     slot.nack_dedup_buf = ctx.nack_dedup_buf;
     slot.nack_dedup_next = &ctx.nack_dedup_next;
-    ON_CALL(mock, cplat_clock_get_monotonic_ms(_)).WillByDefault(DoAll(SetArgPointee<0>(1000), Return(CPLAT_OK)));
+    ON_CALL(mock, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
+        *out = cplat_monotonic_time{1, 0};
+        return CPLAT_OK;
+    });
     // [状態] - 単調時刻が常に同じ値を返すようにする。
     for (uint32_t ack_num = 1U; ack_num <= POTR_NACK_DEDUP_SLOTS; ack_num++)
     {
@@ -75,7 +81,10 @@ TEST(threadRecvWindowTest, nack_dedup_evicts_oldest_after_potr_nack_dedup_slots)
     slot.ctx = &ctx;
     slot.nack_dedup_buf = ctx.nack_dedup_buf;
     slot.nack_dedup_next = &ctx.nack_dedup_next;
-    ON_CALL(mock, cplat_clock_get_monotonic_ms(_)).WillByDefault(DoAll(SetArgPointee<0>(1000), Return(CPLAT_OK)));
+    ON_CALL(mock, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
+        *out = cplat_monotonic_time{1, 0};
+        return CPLAT_OK;
+    });
     // [状態] - 単調時刻が常に同じ値を返すようにする。
     for (uint32_t ack_num = 1U; ack_num <= POTR_NACK_DEDUP_SLOTS + 1U; ack_num++)
     {

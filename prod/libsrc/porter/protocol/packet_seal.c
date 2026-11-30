@@ -8,7 +8,9 @@
 #include <cplat/base/platform.h>
 #include <assert.h>
 #include <string.h>
-#include <cplat/clock/clock.h>
+#include <cplat/clock/monotonic_time.h>
+#include <cplat/clock/timespan.h>
+#include <cplat/clock/utc_time.h>
 #include <cplat/crypto/crypto.h>
 #include <cplat/runtime/memory_lock.h>
 #include <cplat/net/byteorder.h>
@@ -18,11 +20,6 @@
 #include <porter/infra/potr_trace.h>
 #include <porter/protocol/packet.h>
 #include <porter/protocol/packet_seal.h>
-
-/** 1 秒あたりのナノ秒数 [ns/s]。 */
-#define NSEC_PER_SEC_U64 UINT64_C(1000000000)
-
-static_assert(NSEC_PER_SEC_U64 == UINT64_C(1000000000), "porter: NSEC_PER_SEC_U64 must be 10^9");
 
 /*
  * AES-256-GCM のノンスの構成 [byte]。先頭にセッション識別子 (ネットワーク バイト オーダー) を置き、
@@ -39,7 +36,7 @@ static_assert(POTR_CRYPTO_NONCE_SIZE == sizeof(((potr_packet *)0)->session_id) +
 static_assert(POTR_CRYPTO_KEY_SIZE > 0U && POTR_CRYPTO_TAG_SIZE > 0U, "porter: crypto sizes must be positive");
 
 static uint64_t to_network_u64(uint64_t value);
-static int get_monotonic_ns(uint64_t *nanoseconds_out);
+static void encode_header(const potr_packet *header, uint8_t *wire);
 
 /* Doxygen コメントは、宣言に記載 */
 
@@ -51,8 +48,8 @@ void potr_internal_tx_session_init(potr_internal_tx_session *session)
     }
     cplat_atomic_store_u64(&session->next_counter, 0U, CPLAT_MEMORY_ORDER_RELAXED);
     cplat_atomic_store_i32(&session->exhausted, 0, CPLAT_MEMORY_ORDER_RELAXED);
-    session->start_mono_ns = 0U;
-    session->start_mono_valid = (get_monotonic_ns(&session->start_mono_ns) == CPLAT_OK);
+    session->start_monotonic_time = (cplat_monotonic_time){0, 0};
+    session->start_mono_valid = (cplat_monotonic_time_now(&session->start_monotonic_time) == CPLAT_OK);
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -61,8 +58,9 @@ int potr_internal_packet_seal(potr_internal_tx_session *session, const potr_pack
                               uint8_t *wire, size_t *wire_len)
 {
     potr_packet header;
-    cplat_timespec now;
-    uint64_t mono_ns;
+    cplat_utc_time now;
+    cplat_monotonic_time monotonic_now;
+    cplat_timespan elapsed;
     uint64_t counter;
     uint8_t nonce[POTR_CRYPTO_NONCE_SIZE];
     size_t payload_len;
@@ -101,26 +99,33 @@ int potr_internal_packet_seal(potr_internal_tx_session *session, const potr_pack
 
     header = *packet;
     header.tx_counter = to_network_u64(counter);
+    header.time_state = 0U;
     header.tx_tv_sec = 0;
-    header.tx_tv_nsec = (int32_t)cplat_hton32(UINT32_MAX);
-    header.tx_mono_ns = UINT64_MAX;
-    header.reserved = 0U;
-    if (cplat_clock_get_realtime(&now) == CPLAT_OK)
+    header.tx_tv_nsec = 0;
+    header.elapsed_sec = 0;
+    header.elapsed_nsec = 0;
+    if (cplat_utc_time_now(&now) == CPLAT_OK)
     {
         header.tx_tv_sec = (int64_t)to_network_u64((uint64_t)now.tv_sec);
-        header.tx_tv_nsec = (int32_t)cplat_hton32((uint32_t)now.tv_nsec);
+        header.tx_tv_nsec = (int64_t)to_network_u64((uint64_t)now.tv_nsec);
+        header.time_state |= POTR_TIME_STATE_TX_UTC_VALID;
     }
-    if (get_monotonic_ns(&mono_ns) == CPLAT_OK && session->start_mono_valid && mono_ns >= session->start_mono_ns)
+    if (cplat_monotonic_time_now(&monotonic_now) == CPLAT_OK && session->start_mono_valid &&
+        cplat_monotonic_time_difference(&monotonic_now, &session->start_monotonic_time, &elapsed) == CPLAT_OK &&
+        elapsed.tv_sec >= 0)
     {
-        header.tx_mono_ns = to_network_u64(mono_ns - session->start_mono_ns);
+        header.elapsed_sec = (int64_t)to_network_u64((uint64_t)elapsed.tv_sec);
+        header.elapsed_nsec = (int64_t)to_network_u64((uint64_t)elapsed.tv_nsec);
+        header.time_state |= POTR_TIME_STATE_ELAPSED_VALID;
     }
+    header.time_state = cplat_hton32(header.time_state);
     header.flags &= (uint16_t)~cplat_hton16(POTR_FLAG_ENCRYPTED);
     if (key != NULL)
     {
         header.flags |= cplat_hton16(POTR_FLAG_ENCRYPTED);
     }
     header.payload_len = cplat_hton16((uint16_t)output_len);
-    memcpy(wire, &header, POTR_PACKET_HEADER_SIZE);
+    encode_header(&header, wire);
 
     if (key != NULL)
     {
@@ -347,29 +352,22 @@ static uint64_t to_network_u64(uint64_t value)
     return ((uint64_t)cplat_hton32((uint32_t)value) << 32) | cplat_hton32((uint32_t)(value >> 32));
 }
 
-static int get_monotonic_ns(uint64_t *nanoseconds_out)
+/* 各ネットワーク順フィールドを仕様の位置へ個別に書き込み、ホスト構造体を wire へコピーしない。 */
+static void encode_header(const potr_packet *header, uint8_t *wire)
 {
-    cplat_timespec timestamp;
-    uint64_t seconds;
-    int ret;
-
-    ret = cplat_clock_get_monotonic(&timestamp);
-    if (ret != CPLAT_OK)
-    {
-        return ret;
-    }
-
-    if (timestamp.tv_sec < 0 || timestamp.tv_nsec < 0 || timestamp.tv_nsec >= (int64_t)NSEC_PER_SEC_U64)
-    {
-        return CPLAT_ERR_UNKNOWN;
-    }
-
-    seconds = (uint64_t)timestamp.tv_sec;
-    if (seconds > (UINT64_MAX - (uint64_t)timestamp.tv_nsec) / NSEC_PER_SEC_U64)
-    {
-        return CPLAT_ERR_OUT_OF_RANGE;
-    }
-
-    *nanoseconds_out = seconds * NSEC_PER_SEC_U64 + (uint64_t)timestamp.tv_nsec;
-    return CPLAT_OK;
+    memcpy(wire + POTR_PKT_OFF_SERVICE_ID, &header->service_id, POTR_PKT_SIZE_SERVICE_ID);
+    memcpy(wire + POTR_PKT_OFF_SESSION_UTC_SEC, &header->session_tv_sec, POTR_PKT_SIZE_SESSION_UTC_SEC);
+    memcpy(wire + POTR_PKT_OFF_SESSION_ID, &header->session_id, POTR_PKT_SIZE_SESSION_ID);
+    memcpy(wire + POTR_PKT_OFF_SEQ_NUM, &header->seq_num, POTR_PKT_SIZE_SEQ_NUM);
+    memcpy(wire + POTR_PKT_OFF_ACK_NUM, &header->ack_num, POTR_PKT_SIZE_ACK_NUM);
+    memcpy(wire + POTR_PKT_OFF_FLAGS, &header->flags, POTR_PKT_SIZE_FLAGS);
+    memcpy(wire + POTR_PKT_OFF_PAYLOAD_LEN, &header->payload_len, POTR_PKT_SIZE_PAYLOAD_LEN);
+    memcpy(wire + POTR_PKT_OFF_TIME_STATE, &header->time_state, POTR_PKT_SIZE_TIME_STATE);
+    memcpy(wire + POTR_PKT_OFF_PROTOCOL_VERSION, &header->protocol_version, POTR_PKT_SIZE_PROTOCOL_VERSION);
+    memcpy(wire + POTR_PKT_OFF_SESSION_UTC_NSEC, &header->session_tv_nsec, POTR_PKT_SIZE_SESSION_UTC_NSEC);
+    memcpy(wire + POTR_PKT_OFF_TX_COUNTER, &header->tx_counter, POTR_PKT_SIZE_TX_COUNTER);
+    memcpy(wire + POTR_PKT_OFF_TX_UTC_SEC, &header->tx_tv_sec, POTR_PKT_SIZE_TX_UTC_SEC);
+    memcpy(wire + POTR_PKT_OFF_TX_UTC_NSEC, &header->tx_tv_nsec, POTR_PKT_SIZE_TX_UTC_NSEC);
+    memcpy(wire + POTR_PKT_OFF_ELAPSED_SEC, &header->elapsed_sec, POTR_PKT_SIZE_ELAPSED_SEC);
+    memcpy(wire + POTR_PKT_OFF_ELAPSED_NSEC, &header->elapsed_nsec, POTR_PKT_SIZE_ELAPSED_NSEC);
 }

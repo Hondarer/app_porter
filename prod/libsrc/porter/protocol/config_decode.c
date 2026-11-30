@@ -25,6 +25,7 @@
 #include <porter/protocol/config_check.h>
 #include <porter/protocol/config_decode.h>
 #include <porter/protocol/config_schema.h>
+#include <porter/protocol/config_time.h>
 
 static int push_service_id(int64_t **arr, size_t *count, size_t *cap, int64_t id);
 static int parse_canonical_service_id(const char *key, int64_t *id_out);
@@ -37,7 +38,12 @@ static void mark_global_err(potr_internal_config_field_errors *errors, unsigned 
 static void mark_service_err(potr_internal_config_field_errors *errors, unsigned int field_id);
 static int parse_u32_field_item(const cJSON *item, const potr_internal_config_field_spec *spec, uint32_t *val_out,
                                 potr_config_issue_kind *err_kind_out, const char **err_msg_out);
+static int parse_time_setting_item(const cJSON *item, const potr_internal_config_field_spec *spec, int is_service,
+                                   potr_time_setting *setting_out, potr_config_issue_kind *err_kind_out,
+                                   const char **err_msg_out);
 static void store_numeric_field(void *base, const potr_internal_config_field_spec *spec, uint32_t val);
+static void store_time_setting(void *base, const potr_internal_config_field_spec *spec,
+                               const potr_time_setting *setting);
 static int hex_nibble_value(char ch);
 static int parse_encrypt_key_value(const char *text, potr_service_def *service);
 static int parse_auth_enum_item(const cJSON *item, potr_auth *auth_out, potr_config_issue_kind *err_kind_out,
@@ -587,6 +593,78 @@ static void store_numeric_field(void *base, const potr_internal_config_field_spe
     }
 }
 
+static int parse_time_setting_item(const cJSON *item, const potr_internal_config_field_spec *spec, int is_service,
+                                   potr_time_setting *setting_out, potr_config_issue_kind *err_kind_out,
+                                   const char **err_msg_out)
+{
+    const char *text;
+    const potr_internal_config_time_policy *policy = potr_internal_config_schema_time_policy(spec->id, is_service);
+    potr_time_setting setting = {0};
+    potr_internal_config_time_parse_result parse_result;
+
+    if (policy == NULL)
+    {
+        *err_kind_out = POTR_CONFIG_ISSUE_INVALID_VALUE;
+        *err_msg_out = "time policy is missing";
+        return 0;
+    }
+
+    if (!cjson_app_cJSON_IsString(item) || item->valuestring == NULL)
+    {
+        *err_kind_out = POTR_CONFIG_ISSUE_TYPE_MISMATCH;
+        *err_msg_out = "expected time string";
+        return 0;
+    }
+
+    text = item->valuestring;
+    if (strcmp(text, "inherit") == 0)
+    {
+        setting.control = POTR_TIME_CONTROL_INHERIT;
+    }
+    else if (strcmp(text, "disabled") == 0)
+    {
+        setting.control = POTR_TIME_CONTROL_DISABLED;
+    }
+    else if (strcmp(text, "os-default") == 0)
+    {
+        setting.control = POTR_TIME_CONTROL_OS_DEFAULT;
+    }
+    else
+    {
+        parse_result = potr_internal_config_parse_timespan(text, &setting.value);
+        if (parse_result == POTR_INTERNAL_CONFIG_TIME_PARSE_INVALID)
+        {
+            *err_kind_out = POTR_CONFIG_ISSUE_INVALID_VALUE;
+            *err_msg_out = "invalid time literal";
+            return 0;
+        }
+        if (parse_result == POTR_INTERNAL_CONFIG_TIME_PARSE_OUT_OF_RANGE)
+        {
+            *err_kind_out = POTR_CONFIG_ISSUE_OUT_OF_RANGE;
+            *err_msg_out = "time is out of range";
+            return 0;
+        }
+        setting.control = POTR_TIME_CONTROL_VALUE;
+    }
+
+    if (potr_internal_config_validate_time_setting(spec, is_service, &setting, err_kind_out) == 0)
+    {
+        *err_msg_out =
+            (*err_kind_out == POTR_CONFIG_ISSUE_OUT_OF_RANGE) ? "time is out of range" : "invalid time setting";
+        return 0;
+    }
+
+    *setting_out = setting;
+    return 1;
+}
+
+static void store_time_setting(void *base, const potr_internal_config_field_spec *spec,
+                               const potr_time_setting *setting)
+{
+    uint8_t *dst = (uint8_t *)base + spec->offset;
+    memcpy(dst, setting, sizeof(*setting));
+}
+
 static int hex_nibble_value(char ch)
 {
     if (ch >= '0' && ch <= '9')
@@ -903,6 +981,7 @@ static int decode_global_object(const cJSON *global_obj, potr_global_config *glo
         const char *key = (child->string != NULL) ? child->string : "";
         const potr_internal_config_field_spec *spec;
         uint32_t parsed_u32 = 0U;
+        potr_time_setting parsed_time = {0};
         potr_config_issue_kind err_kind = POTR_CONFIG_ISSUE_INVALID_VALUE;
         const char *err_msg = NULL;
 
@@ -929,18 +1008,36 @@ static int decode_global_object(const cJSON *global_obj, potr_global_config *glo
             continue;
         }
 
-        if (parse_u32_field_item(child, spec, &parsed_u32, &err_kind, &err_msg) == 0)
+        if (spec->kind == POTR_CONFIG_VAL_TIME)
         {
-            *has_err_out = 1;
-            mark_global_err(errors, spec->id);
-            if (report_with_key(reporter, err_kind, 0, 0, "/global", key, err_msg, spec->expected) != POTR_OK)
+            if (parse_time_setting_item(child, spec, 0, &parsed_time, &err_kind, &err_msg) == 0)
             {
-                return POTR_ERR_OUT_OF_MEMORY;
+                *has_err_out = 1;
+                mark_global_err(errors, spec->id);
+                if (report_with_key(reporter, err_kind, 0, 0, "/global", key, err_msg, spec->expected) != POTR_OK)
+                {
+                    return POTR_ERR_OUT_OF_MEMORY;
+                }
+                continue;
             }
-            continue;
-        }
 
-        store_numeric_field(global, spec, parsed_u32);
+            store_time_setting(global, spec, &parsed_time);
+        }
+        else
+        {
+            if (parse_u32_field_item(child, spec, &parsed_u32, &err_kind, &err_msg) == 0)
+            {
+                *has_err_out = 1;
+                mark_global_err(errors, spec->id);
+                if (report_with_key(reporter, err_kind, 0, 0, "/global", key, err_msg, spec->expected) != POTR_OK)
+                {
+                    return POTR_ERR_OUT_OF_MEMORY;
+                }
+                continue;
+            }
+
+            store_numeric_field(global, spec, parsed_u32);
+        }
     }
 
     ret = potr_internal_config_check_global(global, errors, "/global", reporter);
@@ -1379,6 +1476,28 @@ static int decode_service_object(const cJSON *svc_obj, const potr_global_config 
             else
             {
                 store_numeric_field(&owned->definition, spec, parsed_u32);
+            }
+            break;
+        }
+        case POTR_CONFIG_VAL_TIME:
+        {
+            potr_time_setting parsed_time = {0};
+            potr_config_issue_kind err_kind = POTR_CONFIG_ISSUE_INVALID_VALUE;
+            const char *err_msg = NULL;
+
+            if (parse_time_setting_item(child, spec, 1, &parsed_time, &err_kind, &err_msg) == 0)
+            {
+                *has_err_out = 1;
+                mark_service_err(&errors, spec->id);
+                if (report_with_key(reporter, err_kind, 1, service_id, service_path, key, err_msg, spec->expected) !=
+                    POTR_OK)
+                {
+                    return POTR_ERR_OUT_OF_MEMORY;
+                }
+            }
+            else
+            {
+                store_time_setting(&owned->definition, spec, &parsed_time);
             }
             break;
         }

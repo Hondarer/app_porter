@@ -17,6 +17,43 @@ using namespace testing;
 
 namespace
 {
+cplat_timespan SpanMs(int64_t milliseconds)
+{
+    return cplat_timespan{milliseconds / 1000, (milliseconds % 1000) * 1000000};
+}
+
+bool IsMilliseconds(cplat_timespan actual, int64_t milliseconds)
+{
+    return actual.tv_sec == milliseconds / 1000 && actual.tv_nsec == (milliseconds % 1000) * 1000000;
+}
+
+auto TimespanIsMilliseconds(int64_t milliseconds)
+{
+    return Truly([milliseconds](cplat_timespan actual) { return IsMilliseconds(actual, milliseconds); });
+}
+
+cplat_monotonic_time MonotonicMs(uint64_t milliseconds)
+{
+    return cplat_monotonic_time{static_cast<int64_t>(milliseconds / 1000U),
+                                static_cast<int64_t>(milliseconds % 1000U) * 1000000};
+}
+
+void AdvanceMs(cplat_monotonic_time *time, int64_t milliseconds)
+{
+    time->tv_sec += milliseconds / 1000;
+    time->tv_nsec += (milliseconds % 1000) * 1000000;
+    if (time->tv_nsec >= 1000000000)
+    {
+        time->tv_sec++;
+        time->tv_nsec -= 1000000000;
+    }
+}
+
+int64_t ToMilliseconds(cplat_timespan value)
+{
+    return value.tv_sec * 1000 + value.tv_nsec / 1000000;
+}
+
 void init_udp_ctx(potr_context *ctx, int *watch_tok, int *cancel_tok)
 {
     std::memset(ctx, 0, sizeof(*ctx));
@@ -118,14 +155,14 @@ TEST(potrSocketIoTest, udp_sendto_retries_would_block_within_deadline)
     init_udp_ctx(&ctx, &watch_tok, &cancel_tok);
     const uint8_t payload[4] = {1, 2, 3, 4};
     cplat_ipv4_endpoint ep = {};
-    uint64_t now_ms = 1000U;
+    cplat_monotonic_time now = MonotonicMs(1000U);
     std::vector<int> wait_timeouts;
 
-    ON_CALL(mock_cplat, cplat_clock_get_monotonic_ms(_))
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(
-            [&](uint64_t *out)
+            [&](cplat_monotonic_time *out)
             {
-                *out = now_ms;
+                *out = now;
                 return CPLAT_OK;
             });
 
@@ -136,20 +173,20 @@ TEST(potrSocketIoTest, udp_sendto_retries_would_block_within_deadline)
             .WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
         EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.udp_watch[0], ctx.recv_cancel, _, _))
             .WillOnce(
-                [&](cplat_socket_watch *, cplat_socket_wait_cancel *, int timeout_ms, cplat_error *)
+                [&](cplat_socket_watch *, cplat_socket_wait_cancel *, cplat_timespan timeout, cplat_error *)
                 {
-                    wait_timeouts.push_back(timeout_ms);
-                    now_ms += 40U;
+                    wait_timeouts.push_back((int)ToMilliseconds(timeout));
+                    AdvanceMs(&now, 40);
                     return CPLAT_OK;
                 });
         EXPECT_CALL(mock_cplat, cplat_socket_watch_sendto(ctx.udp_watch[0], payload, sizeof(payload), &ep, _, _))
             .WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
         EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.udp_watch[0], ctx.recv_cancel, _, _))
             .WillOnce(
-                [&](cplat_socket_watch *, cplat_socket_wait_cancel *, int timeout_ms, cplat_error *)
+                [&](cplat_socket_watch *, cplat_socket_wait_cancel *, cplat_timespan timeout, cplat_error *)
                 {
-                    wait_timeouts.push_back(timeout_ms);
-                    now_ms += 30U;
+                    wait_timeouts.push_back((int)ToMilliseconds(timeout));
+                    AdvanceMs(&now, 30);
                     return CPLAT_OK;
                 });
         EXPECT_CALL(mock_cplat, cplat_socket_watch_sendto(ctx.udp_watch[0], payload, sizeof(payload), &ep, _, _))
@@ -177,13 +214,13 @@ TEST(potrSocketIoTest, udp_sendto_deadline_timeout)
     init_udp_ctx(&ctx, &watch_tok, &cancel_tok);
     const uint8_t payload[4] = {1, 2, 3, 4};
     cplat_ipv4_endpoint ep = {};
-    uint64_t now_ms = 5000U;
+    cplat_monotonic_time now = MonotonicMs(5000U);
 
-    ON_CALL(mock_cplat, cplat_clock_get_monotonic_ms(_))
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(
-            [&](uint64_t *out)
+            [&](cplat_monotonic_time *out)
             {
-                *out = now_ms;
+                *out = now;
                 return CPLAT_OK;
             });
 
@@ -191,11 +228,11 @@ TEST(potrSocketIoTest, udp_sendto_deadline_timeout)
     {
         InSequence seq;
         EXPECT_CALL(mock_cplat, cplat_socket_watch_sendto(_, _, _, _, _, _)).WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
-        EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(_, ctx.recv_cancel, 100, _))
+        EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(_, ctx.recv_cancel, TimespanIsMilliseconds(100), _))
             .WillOnce(
-                [&](cplat_socket_watch *, cplat_socket_wait_cancel *, int, cplat_error *)
+                [&](cplat_socket_watch *, cplat_socket_wait_cancel *, cplat_timespan, cplat_error *)
                 {
-                    now_ms += 100U;
+                    AdvanceMs(&now, 100);
                     return CPLAT_ERR_TIMEOUT;
                 });
     }
@@ -221,7 +258,8 @@ TEST(potrSocketIoTest, udp_sendto_canceled)
     const uint8_t payload[4] = {1, 2, 3, 4};
     cplat_ipv4_endpoint ep = {};
 
-    ON_CALL(mock_cplat, cplat_clock_get_monotonic_ms(_)).WillByDefault(DoAll(SetArgPointee<0>(1000U), Return(CPLAT_OK)));
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(DoAll(SetArgPointee<0>(MonotonicMs(1000U)), Return(CPLAT_OK)));
     EXPECT_CALL(mock_cplat, cplat_socket_watch_sendto(_, _, _, _, _, _)).WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
     EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(_, ctx.recv_cancel, _, _))
         .WillOnce(Return(CPLAT_ERR_CANCELED));
@@ -321,8 +359,8 @@ TEST(potrSocketIoTest, udp_sendto_multi_waits_and_retries_on_would_block)
         datagrams[i].len = sizeof(payload[i]);
         datagrams[i].endpoint = &ep;
     } // [状態] - 4 [byte] のデータグラムを 3 個用意する。
-    ON_CALL(mock_cplat, cplat_clock_get_monotonic_ms(_))
-        .WillByDefault(DoAll(SetArgPointee<0>(1000U), Return(CPLAT_OK))); // [状態] - 単調時刻を 1000 [ms] とする。
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(DoAll(SetArgPointee<0>(MonotonicMs(1000U)), Return(CPLAT_OK))); // [状態] - 単調時刻を 1000 [ms] とする。
 
     // Pre-Assert
     {
@@ -331,7 +369,7 @@ TEST(potrSocketIoTest, udp_sendto_multi_waits_and_retries_on_would_block)
             .WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
         // [Pre-Assert確認_正常系] - cplat_socket_watch_sendto_multi() が先頭のデータグラムと 3 を指定して呼び出されること。
         // [Pre-Assert手順] - 送信の空きがないことを返す。
-        EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.udp_watch[0], ctx.recv_cancel, 100, _))
+        EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.udp_watch[0], ctx.recv_cancel, TimespanIsMilliseconds(100), _))
             .WillOnce(Return(CPLAT_OK));
         // [Pre-Assert確認_正常系] - cplat_socket_watch_wait_writable() が path 0 の登録、recv_cancel、100 を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - 送信可能を返す。
@@ -418,31 +456,31 @@ TEST(potrSocketIoTest, udp_sendto_multi_times_out)
     cplat_ipv4_endpoint ep = {};
     cplat_socket_datagram datagrams[2] = {};
     int results[2] = {POTR_ERR_UNKNOWN, POTR_ERR_UNKNOWN};
-    uint64_t now_ms = 5000U;
+    cplat_monotonic_time now = MonotonicMs(5000U);
     for (size_t i = 0U; i < 2U; i++)
     {
         datagrams[i].buf = payload[i];
         datagrams[i].len = sizeof(payload[i]);
         datagrams[i].endpoint = &ep;
     } // [状態] - 4 [byte] のデータグラムを 2 個用意する。
-    ON_CALL(mock_cplat, cplat_clock_get_monotonic_ms(_))
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(
-            [&](uint64_t *out)
+            [&](cplat_monotonic_time *out)
             {
-                *out = now_ms;
+                *out = now;
                 return CPLAT_OK;
-            }); // [状態] - 単調時刻として now_ms を返す。
+            }); // [状態] - 単調時刻として now を返す。
 
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_socket_watch_sendto_multi(ctx.udp_watch[0], datagrams, 2U, _, _))
         .WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
     // [Pre-Assert確認_異常系] - cplat_socket_watch_sendto_multi() が 1 回だけ呼び出されること。
     // [Pre-Assert手順] - 送信の空きがないことを返す。
-    EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.udp_watch[0], ctx.recv_cancel, 100, _))
+    EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.udp_watch[0], ctx.recv_cancel, TimespanIsMilliseconds(100), _))
         .WillOnce(
-            [&](cplat_socket_watch *, cplat_socket_wait_cancel *, int, cplat_error *)
+            [&](cplat_socket_watch *, cplat_socket_wait_cancel *, cplat_timespan, cplat_error *)
             {
-                now_ms += 100U;
+                AdvanceMs(&now, 100);
                 return CPLAT_ERR_TIMEOUT;
             });
     // [Pre-Assert確認_異常系] - cplat_socket_watch_wait_writable() が 100 を指定して 1 回呼び出されること。
@@ -543,7 +581,7 @@ TEST(potrSocketIoTest, tcp_send_all_partial_then_complete)
         EXPECT_CALL(mock_cplat, cplat_socket_watch_send(ctx.tcp_conn_watch[0], payload + 4, 6U, _, _))
             .WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
         EXPECT_CALL(mock_cplat,
-                    cplat_socket_watch_wait_writable(ctx.tcp_conn_watch[0], ctx.tcp_conn_cancel[0], 100, _))
+                    cplat_socket_watch_wait_writable(ctx.tcp_conn_watch[0], ctx.tcp_conn_cancel[0], TimespanIsMilliseconds(100), _))
             .WillOnce(Return(CPLAT_OK));
         EXPECT_CALL(mock_cplat, cplat_socket_watch_send(ctx.tcp_conn_watch[0], payload + 4, 6U, _, _))
             .WillOnce(DoAll(SetArgPointee<3>(6U), Return(CPLAT_OK)));
@@ -581,7 +619,7 @@ TEST(potrSocketIoTest, tcp_send_all_writable_ok_followed_by_disconnect_requests_
             .WillOnce(DoAll(SetArgPointee<3>(3U), Return(CPLAT_OK)));
         EXPECT_CALL(mock_cplat, cplat_socket_watch_send(ctx.tcp_conn_watch[0], payload + 3, 7U, _, _))
             .WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
-        EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.tcp_conn_watch[0], ctx.tcp_conn_cancel[0], 100, _))
+        EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.tcp_conn_watch[0], ctx.tcp_conn_cancel[0], TimespanIsMilliseconds(100), _))
             .WillOnce(Return(CPLAT_OK));
         EXPECT_CALL(mock_cplat, cplat_socket_watch_send(ctx.tcp_conn_watch[0], payload + 3, 7U, _, _))
             .WillOnce(DoAll(SetArgPointee<4>(reset_err), Return(CPLAT_ERR_UNKNOWN)));
@@ -608,16 +646,17 @@ TEST(potrSocketIoTest, tcp_send_all_observes_later_published_close_deadline)
     int watch_tok = 0;
     int cancel_tok = 0;
     init_tcp_ctx(&ctx, &watch_tok, &cancel_tok, 5U);
-    ctx.global.tcp_close_timeout_ms = 50U;
+    ctx.global.tcp_close_timeout.control = POTR_TIME_CONTROL_VALUE;
+    ctx.global.tcp_close_timeout.value = SpanMs(50);
     const uint8_t payload[8] = {};
     size_t sent = 0U;
-    uint64_t now_ms = 2000U;
+    cplat_monotonic_time now = MonotonicMs(2000U);
 
-    ON_CALL(mock_cplat, cplat_clock_get_monotonic_ms(_))
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(
-            [&](uint64_t *out)
+            [&](cplat_monotonic_time *out)
             {
-                *out = now_ms;
+                *out = now;
                 return CPLAT_OK;
             });
 
@@ -626,22 +665,22 @@ TEST(potrSocketIoTest, tcp_send_all_observes_later_published_close_deadline)
         InSequence seq;
         EXPECT_CALL(mock_cplat, cplat_socket_watch_send(ctx.tcp_conn_watch[0], payload, 8U, _, _))
             .WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
-        EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.tcp_conn_watch[0], ctx.tcp_conn_cancel[0], 100, _))
+        EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.tcp_conn_watch[0], ctx.tcp_conn_cancel[0], TimespanIsMilliseconds(100), _))
             .WillOnce(
-                [&](cplat_socket_watch *, cplat_socket_wait_cancel *, int, cplat_error *)
+                [&](cplat_socket_watch *, cplat_socket_wait_cancel *, cplat_timespan, cplat_error *)
                 {
                     /* 1 回目の 100 ms 待機中に close 期限を公開し、30 ms 進める。 */
                     potr_internal_tcp_close_deadline_publish(&ctx);
-                    now_ms += 30U;
+                    AdvanceMs(&now, 30);
                     return CPLAT_ERR_TIMEOUT;
                 });
         EXPECT_CALL(mock_cplat, cplat_socket_watch_send(ctx.tcp_conn_watch[0], payload, 8U, _, _))
             .WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
-        EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.tcp_conn_watch[0], ctx.tcp_conn_cancel[0], 20, _))
+        EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.tcp_conn_watch[0], ctx.tcp_conn_cancel[0], TimespanIsMilliseconds(20), _))
             .WillOnce(
-                [&](cplat_socket_watch *, cplat_socket_wait_cancel *, int, cplat_error *)
+                [&](cplat_socket_watch *, cplat_socket_wait_cancel *, cplat_timespan, cplat_error *)
                 {
-                    now_ms += 25U;
+                    AdvanceMs(&now, 25);
                     return CPLAT_ERR_TIMEOUT;
                 });
         EXPECT_CALL(mock_cplat, cplat_socket_wait_cancel_signal(ctx.tcp_conn_cancel[0], _)).WillOnce(Return(CPLAT_OK));
@@ -678,7 +717,7 @@ TEST(potrSocketIoTest, tcp_request_close_does_not_wait_for_send_mutex_and_releas
         .WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
     EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.tcp_conn_watch[0], ctx.tcp_conn_cancel[0], _, _))
         .WillOnce(
-            [&](cplat_socket_watch *, cplat_socket_wait_cancel *, int, cplat_error *)
+            [&](cplat_socket_watch *, cplat_socket_wait_cancel *, cplat_timespan, cplat_error *)
             {
                 sender_in_wait.set_value();
                 cancel_future.wait();
@@ -743,7 +782,9 @@ TEST(potrSocketIoTest, tcp_frame_reader_partial_header_and_payload)
     potr_internal_tcp_frame_reader_reset(&reader);
     uint8_t wire[POTR_PACKET_HEADER_SIZE + 4] = {};
     uint16_t net_len = delegate_real_cplat_hton16(4U);
-    std::memcpy(wire + 34, &net_len, sizeof(net_len));
+    std::memcpy(wire + POTR_PACKET_PAYLOAD_LEN_OFFSET, &net_len, sizeof(net_len));
+    uint32_t net_version = delegate_real_cplat_hton32(POTR_PROTOCOL_VERSION);
+    std::memcpy(wire + POTR_PKT_OFF_PROTOCOL_VERSION, &net_version, sizeof(net_version));
     wire[POTR_PACKET_HEADER_SIZE + 0] = 0xAAU;
     wire[POTR_PACKET_HEADER_SIZE + 1] = 0xBBU;
     wire[POTR_PACKET_HEADER_SIZE + 2] = 0xCCU;
@@ -767,8 +808,17 @@ TEST(potrSocketIoTest, tcp_frame_reader_partial_header_and_payload)
             .WillOnce(
                 [&](cplat_socket, void *out, size_t, size_t *recv_len, cplat_error *)
                 {
-                    std::memcpy(out, wire + 10U, POTR_PACKET_HEADER_SIZE - 10U);
-                    *recv_len = POTR_PACKET_HEADER_SIZE - 10U;
+                    std::memcpy(out, wire + 10U, POTR_PACKET_VERSION_PREFIX_SIZE - 10U);
+                    *recv_len = POTR_PACKET_VERSION_PREFIX_SIZE - 10U;
+                    return CPLAT_OK;
+                });
+        EXPECT_CALL(mock_cplat, cplat_socket_recv(_, _, _, _, _))
+            .WillOnce(
+                [&](cplat_socket, void *out, size_t, size_t *recv_len, cplat_error *)
+                {
+                    std::memcpy(out, wire + POTR_PACKET_VERSION_PREFIX_SIZE,
+                                POTR_PACKET_HEADER_SIZE - POTR_PACKET_VERSION_PREFIX_SIZE);
+                    *recv_len = POTR_PACKET_HEADER_SIZE - POTR_PACKET_VERSION_PREFIX_SIZE;
                     return CPLAT_OK;
                 });
         EXPECT_CALL(mock_cplat, cplat_socket_recv(_, _, _, _, _))
@@ -804,6 +854,9 @@ TEST(potrSocketIoTest, tcp_frame_reader_partial_header_and_payload)
     EXPECT_EQ(0, complete);
     EXPECT_EQ(POTR_OK, potr_internal_tcp_frame_reader_step(&reader, static_cast<cplat_socket>(1), buf, sizeof(buf),
                                                            &complete, nullptr));
+    EXPECT_EQ(0, complete);
+    EXPECT_EQ(POTR_OK, potr_internal_tcp_frame_reader_step(&reader, static_cast<cplat_socket>(1), buf, sizeof(buf),
+                                                           &complete, nullptr));
     EXPECT_EQ(1, complete);
     EXPECT_EQ(0, std::memcmp(wire, buf, sizeof(wire))); // [確認_正常系] - 分割受信したフレーム全体が一致すること。
 }
@@ -823,14 +876,26 @@ TEST(potrSocketIoTest, tcp_frame_reader_oversize_and_eof)
             [](cplat_socket, void *out, size_t, size_t *recv_len, cplat_error *)
             {
                 std::memset(out, 0, POTR_PACKET_HEADER_SIZE);
+                uint32_t net_version = delegate_real_cplat_hton32(POTR_PROTOCOL_VERSION);
+                std::memcpy(static_cast<uint8_t *>(out) + POTR_PKT_OFF_PROTOCOL_VERSION, &net_version,
+                            sizeof(net_version));
                 uint16_t net_len = delegate_real_cplat_hton16(5U);
-                std::memcpy(static_cast<uint8_t *>(out) + 34, &net_len, sizeof(net_len));
-                *recv_len = POTR_PACKET_HEADER_SIZE;
+                std::memcpy(static_cast<uint8_t *>(out) + POTR_PACKET_PAYLOAD_LEN_OFFSET, &net_len, sizeof(net_len));
+                *recv_len = POTR_PACKET_VERSION_PREFIX_SIZE;
+                return CPLAT_OK;
+            })
+        .WillOnce(
+            [](cplat_socket, void *out, size_t, size_t *recv_len, cplat_error *)
+            {
+                std::memset(out, 0, POTR_PACKET_HEADER_SIZE - POTR_PACKET_VERSION_PREFIX_SIZE);
+                *recv_len = POTR_PACKET_HEADER_SIZE - POTR_PACKET_VERSION_PREFIX_SIZE;
                 return CPLAT_OK;
             })
         .WillOnce(Return(CPLAT_ERR_EOF));
 
     // Act
+    int ret_prefix =
+        potr_internal_tcp_frame_reader_step(&reader, static_cast<cplat_socket>(1), buf, sizeof(buf), &complete, nullptr);
     int ret_oversize =
         potr_internal_tcp_frame_reader_step(&reader, static_cast<cplat_socket>(1), buf, sizeof(buf), &complete, nullptr);
     potr_internal_tcp_frame_reader_reset(&reader);
@@ -838,6 +903,7 @@ TEST(potrSocketIoTest, tcp_frame_reader_oversize_and_eof)
         potr_internal_tcp_frame_reader_step(&reader, static_cast<cplat_socket>(1), buf, sizeof(buf), &complete, nullptr);
 
     // Assert
+    EXPECT_EQ(POTR_OK, ret_prefix);             // [確認_正常系] - version prefix を取得できること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, ret_oversize); // [確認_異常系] - ペイロード長超過で POTR_ERR_PROTOCOL を返すこと。
     EXPECT_EQ(POTR_ERR_EOF, ret_eof);           // [確認_異常系] - EOF で POTR_ERR_EOF を返すこと。
 }

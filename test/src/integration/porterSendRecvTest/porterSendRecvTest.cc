@@ -540,8 +540,8 @@ TEST_F(porterSendRecvTest, unicast_initial_data_establishes_connected_without_pi
 {
     // Arrange
     PorterConfigBuilder cfg;
-    string config_path = cfg.setUdpHealthIntervalMs(0)
-                             .setUdpHealthTimeoutMs(1200)
+    string config_path = cfg.setUdpHealthInterval("disabled")
+                             .setUdpHealthTimeout("1200ms")
                              .addUnicastService(11, test_ports[0])
                              .build(); // [状態] - PING 無効 (interval 0) の unicast サービスを払い出したポート で定義する。
 
@@ -594,8 +594,8 @@ TEST_F(porterSendRecvTest, unicast_sender_open_does_not_trigger_immediate_ping)
 {
     // Arrange
     PorterConfigBuilder cfg;
-    string config_path = cfg.setUdpHealthIntervalMs(1000)
-                             .setUdpHealthTimeoutMs(1500)
+    string config_path = cfg.setUdpHealthInterval("1000ms")
+                             .setUdpHealthTimeout("1500ms")
                              .addUnicastService(13, test_ports[0])
                              .build(); // [状態] - PING 周期 1000 ms の unicast サービスを払い出したポート で定義する。
 
@@ -650,8 +650,8 @@ TEST_F(porterSendRecvTest, unicast_data_resets_health_timeout_without_ping)
     // Arrange
     PorterConfigBuilder cfg;
     string config_path =
-        cfg.setUdpHealthIntervalMs(0)
-            .setUdpHealthTimeoutMs(900)
+        cfg.setUdpHealthInterval("disabled")
+            .setUdpHealthTimeout("900ms")
             .addUnicastService(12, test_ports[0])
             .build(); // [状態] - PING 無効・health timeout 900 ms の unicast サービスを払い出したポート で定義する。
 
@@ -1116,7 +1116,7 @@ TEST_F(porterSendRecvTest, health_timeout_clears_pending_fin_before_new_session)
     const string first_payload = "before-timeout-pending"; // [状態] - timeout 前後のメッセージを 2 種類用意する。
     // health timeout は最後の受信から数えるため、受信の表示待ちと FIN の送信が CI の負荷で延びても、
     // FIN の 150 ms 後の確認より前に期限が来ないよう、十分に長くする。
-    string config_path = cfg.setUdpHealthTimeoutMs(1000)
+    string config_path = cfg.setUdpHealthTimeout("1000ms")
                              .addUnicastService(55, test_ports[0])
                              .build(); // [状態] - health timeout 1000 ms の unicast サービスを払い出したポート で定義する。
 
@@ -1193,8 +1193,8 @@ TEST_F(porterSendRecvTest, unicast_recent_data_defers_ping_until_last_data_inter
 {
     // Arrange
     PorterConfigBuilder cfg;
-    string config_path = cfg.setUdpHealthIntervalMs(500)
-                             .setUdpHealthTimeoutMs(1500)
+    string config_path = cfg.setUdpHealthInterval("500ms")
+                             .setUdpHealthTimeout("1500ms")
                              .addUnicastService(14, test_ports[0])
                              .build(); // [状態] - PING 周期 500 ms の unicast サービスを払い出したポート で定義する。
 
@@ -1826,8 +1826,8 @@ TEST_F(porterSendRecvTest, tcp_bidir_connects_without_periodic_health_ping)
     // Arrange
     PorterConfigBuilder cfg;
     string config_path =
-        cfg.setTcpHealthIntervalMs(0)
-            .setTcpHealthTimeoutMs(0)
+        cfg.setTcpHealthInterval("disabled")
+            .setTcpHealthTimeout("disabled")
             .addTcpBidirService(61, test_ports[0])
             .build(); // [状態] - 定周期 health PING 無効 (interval 0) の tcp_bidir サービスを払い出したポート で定義する。
 
@@ -1907,8 +1907,8 @@ TEST_F(porterSendRecvTest, tcp_bidir_without_periodic_health_ping_ignores_timeou
     // Arrange
     PorterConfigBuilder cfg;
     string config_path =
-        cfg.setTcpHealthIntervalMs(0)
-            .setTcpHealthTimeoutMs(500)
+        cfg.setTcpHealthInterval("disabled")
+            .setTcpHealthTimeout("500ms")
             .addTcpBidirService(62, test_ports[0])
             .build(); // [状態] - PING 無効かつ timeout 500 ms の tcp_bidir サービスを払い出したポート で定義する。
 

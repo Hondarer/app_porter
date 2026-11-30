@@ -32,6 +32,7 @@ static int report_indexed_field_issue(potr_internal_config_reporter *reporter, p
                                       int has_service_id, int64_t service_id, const char *base_path, const char *prefix,
                                       size_t idx, const char *message, const char *expected);
 static uint32_t read_u32_field(const void *base, const potr_internal_config_field_spec *spec);
+static potr_time_setting read_time_setting_field(const void *base, const potr_internal_config_field_spec *spec);
 static int check_ipv4_multicast_string(const char *text, int *is_syntax_err);
 static int validate_paths_and_groups(const potr_service_def *service, uint32_t roles, int is_json_config,
                                      const potr_internal_config_field_errors *errors,
@@ -43,7 +44,7 @@ static int validate_auth_combinations(const potr_service_def *service, uint32_t 
                                       const char *service_path, int has_service_id, int64_t service_id,
                                       potr_internal_config_reporter *reporter, int *found_err);
 static int validate_flow_control_constraints(const potr_global_config *global, const potr_service_def *service,
-                                             uint32_t roles, uint32_t eff_health_interval,
+                                             uint32_t roles, const potr_time_setting *eff_health_interval,
                                              const potr_internal_config_field_errors *errors, const char *service_path,
                                              int has_service_id, int64_t service_id,
                                              potr_internal_config_reporter *reporter, int *found_err);
@@ -58,10 +59,10 @@ unsigned int potr_internal_config_effective_ttl(uint8_t configured_ttl)
 /* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_config_resolve_health(const potr_service_def *service, const potr_global_config *global,
-                                         uint32_t *interval_ms_out, uint32_t *timeout_ms_out)
+                                         potr_time_setting *interval_out, potr_time_setting *timeout_out)
 {
-    uint32_t interval_ms;
-    uint32_t timeout_ms;
+    potr_time_setting interval;
+    potr_time_setting timeout;
 
     if (service == NULL || global == NULL)
     {
@@ -70,32 +71,32 @@ void potr_internal_config_resolve_health(const potr_service_def *service, const 
 
     if (is_tcp_type(service->type))
     {
-        interval_ms = global->tcp_health_interval_ms;
-        timeout_ms = global->tcp_health_timeout_ms;
+        interval = global->tcp_health_interval;
+        timeout = global->tcp_health_timeout;
     }
     else
     {
-        interval_ms = global->udp_health_interval_ms;
-        timeout_ms = global->udp_health_timeout_ms;
+        interval = global->udp_health_interval;
+        timeout = global->udp_health_timeout;
     }
 
-    if (service->health_interval_ms != 0U)
+    if (service->health_interval.control != POTR_TIME_CONTROL_INHERIT)
     {
-        interval_ms = service->health_interval_ms;
+        interval = service->health_interval;
     }
 
-    if (service->health_timeout_ms != 0U)
+    if (service->health_timeout.control != POTR_TIME_CONTROL_INHERIT)
     {
-        timeout_ms = service->health_timeout_ms;
+        timeout = service->health_timeout;
     }
 
-    if (interval_ms_out != NULL)
+    if (interval_out != NULL)
     {
-        *interval_ms_out = interval_ms;
+        *interval_out = interval;
     }
-    if (timeout_ms_out != NULL)
+    if (timeout_out != NULL)
     {
-        *timeout_ms_out = timeout_ms;
+        *timeout_out = timeout;
     }
 }
 
@@ -109,6 +110,7 @@ int potr_internal_config_check_global(const potr_global_config *global, const po
     const char *base_path = (global_path != NULL) ? global_path : "/global";
     size_t i;
     int found_err = 0;
+    int tcp_health_timeout_valid = 0;
 
     if (global == NULL)
     {
@@ -125,6 +127,29 @@ int potr_internal_config_check_global(const potr_global_config *global, const po
             continue;
         }
 
+        if (spec->kind == POTR_CONFIG_VAL_TIME)
+        {
+            potr_time_setting setting = read_time_setting_field(global, spec);
+            potr_config_issue_kind issue_kind = POTR_CONFIG_ISSUE_INVALID_VALUE;
+
+            if (potr_internal_config_validate_time_setting(spec, 0, &setting, &issue_kind) == 0)
+            {
+                found_err = 1;
+                if (report_field_issue(reporter, issue_kind, 0, 0, base_path, spec->name,
+                                       (issue_kind == POTR_CONFIG_ISSUE_OUT_OF_RANGE) ? "time is out of range"
+                                                                                      : "invalid time setting",
+                                       spec->expected) != POTR_OK)
+                {
+                    return POTR_ERR_OUT_OF_MEMORY;
+                }
+            }
+            else if (spec->id == POTR_CONFIG_GFIELD_TCP_HEALTH_TIMEOUT_MS)
+            {
+                tcp_health_timeout_valid = 1;
+            }
+            continue;
+        }
+
         val = read_u32_field(global, spec);
         if (spec->allow_minus_one != 0 && val == POTR_FLOW_CONTROL_DISABLED)
         {
@@ -136,6 +161,37 @@ int potr_internal_config_check_global(const potr_global_config *global, const po
             found_err = 1;
             if (report_field_issue(reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, 0, 0, base_path, spec->name,
                                    "value is out of range", spec->expected) != POTR_OK)
+            {
+                return POTR_ERR_OUT_OF_MEMORY;
+            }
+        }
+    }
+
+    /* TCP RECEIVER の初回先読み期限は global tcp_health_timeout の scale 倍なので、実際の timespan 値域を検査します。 */
+    if (tcp_health_timeout_valid != 0 && global->tcp_health_timeout.control == POTR_TIME_CONTROL_VALUE)
+    {
+        cplat_timespan scaled_timeout = global->tcp_health_timeout.value;
+        unsigned int scale_index;
+        int scale_ok = 1;
+
+        for (scale_index = 1U; scale_index < (unsigned int)POTR_TCP_FIRST_PKT_TIMEOUT_SCALE; scale_index++)
+        {
+            cplat_timespan next_scaled_timeout;
+            if (cplat_timespan_add(&scaled_timeout, &global->tcp_health_timeout.value, &next_scaled_timeout) !=
+                CPLAT_OK)
+            {
+                scale_ok = 0;
+                break;
+            }
+            scaled_timeout = next_scaled_timeout;
+        }
+
+        if (scale_ok == 0)
+        {
+            found_err = 1;
+            if (report_field_issue(reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, 0, 0, base_path, "tcp_health_timeout",
+                                   "scaled TCP first-packet timeout is out of range",
+                                   "3 * tcp_health_timeout must fit in cplat_timespan") != POTR_OK)
             {
                 return POTR_ERR_OUT_OF_MEMORY;
             }
@@ -173,7 +229,7 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
     int found_err = 0;
     size_t i;
     const char *base_path = (service_path != NULL) ? service_path : "";
-    uint32_t eff_health_interval = 0U;
+    potr_time_setting eff_health_interval = {0};
 
     if (global == NULL || service == NULL)
     {
@@ -257,7 +313,7 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
             uint32_t val;
 
             if (spec->kind != POTR_CONFIG_VAL_U8 && spec->kind != POTR_CONFIG_VAL_U16 &&
-                spec->kind != POTR_CONFIG_VAL_U32)
+                spec->kind != POTR_CONFIG_VAL_U32 && spec->kind != POTR_CONFIG_VAL_TIME)
             {
                 continue;
             }
@@ -270,6 +326,25 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
                     found_err = 1;
                     if (report_field_issue(reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, has_service_id, service_id,
                                            base_path, spec->name, "value is out of range", spec->expected) != POTR_OK)
+                    {
+                        return POTR_ERR_OUT_OF_MEMORY;
+                    }
+                }
+                continue;
+            }
+
+            if (spec->kind == POTR_CONFIG_VAL_TIME)
+            {
+                potr_time_setting setting = read_time_setting_field(service, spec);
+                potr_config_issue_kind issue_kind = POTR_CONFIG_ISSUE_INVALID_VALUE;
+
+                if (potr_internal_config_validate_time_setting(spec, 1, &setting, &issue_kind) == 0)
+                {
+                    found_err = 1;
+                    if (report_field_issue(reporter, issue_kind, has_service_id, service_id, base_path, spec->name,
+                                           (issue_kind == POTR_CONFIG_ISSUE_OUT_OF_RANGE) ? "time is out of range"
+                                                                                          : "invalid time setting",
+                                           spec->expected) != POTR_OK)
                     {
                         return POTR_ERR_OUT_OF_MEMORY;
                     }
@@ -390,7 +465,7 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
 
     if (type_ok != 0 && !is_raw_type(service->type))
     {
-        if (validate_flow_control_constraints(global, service, roles, eff_health_interval, errors, base_path,
+        if (validate_flow_control_constraints(global, service, roles, &eff_health_interval, errors, base_path,
                                               has_service_id, service_id, reporter, &found_err) != POTR_OK)
         {
             return POTR_ERR_OUT_OF_MEMORY;
@@ -543,6 +618,102 @@ static uint32_t read_u32_field(const void *base, const potr_internal_config_fiel
         memcpy(&v, ptr, sizeof(v));
         return v;
     }
+}
+
+static potr_time_setting read_time_setting_field(const void *base, const potr_internal_config_field_spec *spec)
+{
+    potr_time_setting setting = {0};
+    const uint8_t *ptr = (const uint8_t *)base + spec->offset;
+    memcpy(&setting, ptr, sizeof(setting));
+    return setting;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_config_validate_time_setting(const potr_internal_config_field_spec *spec, int is_service,
+                                               const potr_time_setting *setting, potr_config_issue_kind *issue_kind_out)
+{
+    const potr_internal_config_time_policy *policy;
+    uint32_t control_mask;
+    cplat_timespan normalized;
+    cplat_timespan zero = {0, 0};
+    cplat_timespan minimum;
+    cplat_timespan maximum;
+    int order;
+
+    if (spec == NULL || setting == NULL || issue_kind_out == NULL)
+    {
+        return 0;
+    }
+
+    policy = potr_internal_config_schema_time_policy(spec->id, is_service);
+    if (policy == NULL || (unsigned int)setting->control > (unsigned int)POTR_TIME_CONTROL_OS_DEFAULT)
+    {
+        *issue_kind_out = POTR_CONFIG_ISSUE_INVALID_VALUE;
+        return 0;
+    }
+
+    control_mask = (uint32_t)1U << (unsigned int)setting->control;
+    if ((policy->allowed_controls & control_mask) == 0U)
+    {
+        *issue_kind_out = POTR_CONFIG_ISSUE_INVALID_VALUE;
+        return 0;
+    }
+
+    if (setting->control != POTR_TIME_CONTROL_VALUE)
+    {
+        return 1;
+    }
+
+    if (setting->value.tv_sec == 0 && setting->value.tv_nsec == -1)
+    {
+        if (policy->allow_infinity != 0)
+        {
+            return 1;
+        }
+        *issue_kind_out = POTR_CONFIG_ISSUE_INVALID_VALUE;
+        return 0;
+    }
+
+    if (cplat_timespan_normalize(&setting->value, &normalized) != CPLAT_OK ||
+        normalized.tv_sec != setting->value.tv_sec || normalized.tv_nsec != setting->value.tv_nsec)
+    {
+        *issue_kind_out = POTR_CONFIG_ISSUE_INVALID_VALUE;
+        return 0;
+    }
+
+    if (cplat_timespan_compare(&setting->value, &zero, &order) != CPLAT_OK || order < 0)
+    {
+        *issue_kind_out = POTR_CONFIG_ISSUE_INVALID_VALUE;
+        return 0;
+    }
+
+    if (policy->require_positive != 0 && order == 0)
+    {
+        *issue_kind_out = POTR_CONFIG_ISSUE_OUT_OF_RANGE;
+        return 0;
+    }
+
+    minimum.tv_sec = (int64_t)(spec->min_val / 1000U);
+    minimum.tv_nsec = (int64_t)(spec->min_val % 1000U) * INT64_C(1000000);
+    if (cplat_timespan_compare(&setting->value, &minimum, &order) != CPLAT_OK || order < 0)
+    {
+        *issue_kind_out = POTR_CONFIG_ISSUE_OUT_OF_RANGE;
+        return 0;
+    }
+
+    if (spec->max_val != 0U)
+    {
+        maximum.tv_sec = (int64_t)(spec->max_val / 1000U);
+        maximum.tv_nsec = (int64_t)(spec->max_val % 1000U) * INT64_C(1000000);
+        if (cplat_timespan_compare(&setting->value, &maximum, &order) != CPLAT_OK || order > 0)
+        {
+            *issue_kind_out = POTR_CONFIG_ISSUE_OUT_OF_RANGE;
+            return 0;
+        }
+    }
+
+    return 1;
 }
 
 static int check_ipv4_multicast_string(const char *text, int *is_syntax_err)
@@ -1075,7 +1246,7 @@ static int validate_auth_combinations(const potr_service_def *service, uint32_t 
 }
 
 static int validate_flow_control_constraints(const potr_global_config *global, const potr_service_def *service,
-                                             uint32_t roles, uint32_t eff_health_interval,
+                                             uint32_t roles, const potr_time_setting *eff_health_interval,
                                              const potr_internal_config_field_errors *errors, const char *service_path,
                                              int has_service_id, int64_t service_id,
                                              potr_internal_config_reporter *reporter, int *found_err)
@@ -1120,8 +1291,9 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
     {
         *found_err = 1;
         if (report_field_issue(reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, has_service_id, service_id, service_path,
-                               "flow_control_request_interval_ms",
-                               "POTR_FLOW_CONTROL_DISABLED is not allowed for this field", "0..2147483646") != POTR_OK)
+                               "flow_control_request_interval",
+                               "POTR_FLOW_CONTROL_DISABLED is not allowed for this field",
+                               "positive duration") != POTR_OK)
         {
             return POTR_ERR_OUT_OF_MEMORY;
         }
@@ -1130,8 +1302,9 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
     {
         *found_err = 1;
         if (report_field_issue(reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, has_service_id, service_id, service_path,
-                               "flow_control_request_lifetime_ms",
-                               "POTR_FLOW_CONTROL_DISABLED is not allowed for this field", "0..2147483646") != POTR_OK)
+                               "flow_control_request_lifetime",
+                               "POTR_FLOW_CONTROL_DISABLED is not allowed for this field",
+                               "positive duration") != POTR_OK)
         {
             return POTR_ERR_OUT_OF_MEMORY;
         }
@@ -1140,8 +1313,8 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
     {
         *found_err = 1;
         if (report_field_issue(reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, has_service_id, service_id, service_path,
-                               "flow_control_grace_ms", "POTR_FLOW_CONTROL_DISABLED is not allowed for this field",
-                               "0..2147483646") != POTR_OK)
+                               "flow_control_grace", "POTR_FLOW_CONTROL_DISABLED is not allowed for this field",
+                               "positive duration") != POTR_OK)
         {
             return POTR_ERR_OUT_OF_MEMORY;
         }
@@ -1178,18 +1351,20 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
               has_s_err(errors, POTR_CONFIG_SFIELD_FC_REQUEST_INTERVAL_MS);
     life_err = has_g_err(errors, POTR_CONFIG_GFIELD_FC_REQUEST_LIFETIME_MS) ||
                has_s_err(errors, POTR_CONFIG_SFIELD_FC_REQUEST_LIFETIME_MS);
-    if (!int_err && !life_err && (disabled_err & ((1U << 3U) | (1U << 4U))) == 0U &&
-        fc.request_interval_ms <= POTR_WAIT_MS_MAX && fc.request_lifetime_ms <= POTR_WAIT_MS_MAX &&
-        fc.request_lifetime_ms <= fc.request_interval_ms)
     {
-        *found_err = 1;
-        if (report_field_issue(
-                reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id, service_path,
-                "flow_control_request_lifetime_ms",
-                "effective flow_control_request_lifetime_ms must exceed flow_control_request_interval_ms",
-                "0 < interval < lifetime") != POTR_OK)
+        int order = 1;
+        int compared = cplat_timespan_compare(&fc.request_lifetime, &fc.request_interval, &order) == CPLAT_OK;
+
+        if (!int_err && !life_err && (disabled_err & ((1U << 3U) | (1U << 4U))) == 0U && compared != 0 && order <= 0)
         {
-            return POTR_ERR_OUT_OF_MEMORY;
+            *found_err = 1;
+            if (report_field_issue(reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id, service_path,
+                                   "flow_control_request_lifetime",
+                                   "effective flow_control_request_lifetime must exceed flow_control_request_interval",
+                                   "request_interval < request_lifetime") != POTR_OK)
+            {
+                return POTR_ERR_OUT_OF_MEMORY;
+            }
         }
     }
 
@@ -1214,16 +1389,18 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
     }
 
     health_err = has_g_err(errors, POTR_CONFIG_GFIELD_UDP_HEALTH_INTERVAL_MS) ||
+                 has_g_err(errors, POTR_CONFIG_GFIELD_TCP_HEALTH_INTERVAL_MS) ||
                  has_s_err(errors, POTR_CONFIG_SFIELD_HEALTH_INTERVAL_MS);
     if (!cap_err && !health_err && (roles & POTR_CONFIG_ROLE_RECEIVER) != 0U &&
         (service->type == POTR_TYPE_MULTICAST || service->type == POTR_TYPE_BROADCAST) && fc.capacity > 0U &&
-        eff_health_interval == 0U)
+        (eff_health_interval->control != POTR_TIME_CONTROL_VALUE ||
+         (eff_health_interval->value.tv_sec == 0 && eff_health_interval->value.tv_nsec == 0)))
     {
         *found_err = 1;
         if (report_field_issue(reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id, service_path,
-                               "health_interval_ms",
-                               "multicast/broadcast receiver with flow control requires health_interval_ms > 0",
-                               "1..2147483646") != POTR_OK)
+                               "health_interval",
+                               "multicast/broadcast receiver with flow control requires a positive health_interval",
+                               "positive duration") != POTR_OK)
         {
             return POTR_ERR_OUT_OF_MEMORY;
         }

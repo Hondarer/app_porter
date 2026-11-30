@@ -193,29 +193,29 @@ static_assert(kP3DefaultBytes >= kPayloadHeaderBytes, "porter-bench: kP3DefaultB
 
 /* --- porter の設定値 --- */
 
-/** 測定で使う reorder_timeout_ms [ms]。 */
+/** 測定で使う reorder_timeout [ms]。 */
 constexpr uint32_t kDefaultReorderTimeoutMs = 50U;
 /** 測定で使うサービスの max_peers。 */
 constexpr uint32_t kDefaultMaxPeers = 16U;
-/** p5 (TCP) の tcp_health_interval_ms [ms]。 */
+/** p5 (TCP) の tcp_health_interval [ms]。 */
 constexpr uint32_t kP5TcpHealthIntervalMs = 100U;
-/** p5 (TCP) の tcp_health_timeout_ms [ms]。 */
+/** p5 (TCP) の tcp_health_timeout [ms]。 */
 constexpr uint32_t kP5TcpHealthTimeoutMs = 5000U;
-/** p5 (TCP) の tcp_close_timeout_ms [ms]。 */
+/** p5 (TCP) の tcp_close_timeout [ms]。 */
 constexpr uint32_t kP5TcpCloseTimeoutMs = 5000U;
-/** p2 の udp_health_interval_ms [ms]。 */
+/** p2 の udp_health_interval [ms]。 */
 constexpr uint32_t kP2UdpHealthIntervalMs = 50U;
-/** p2 の udp_health_timeout_ms [ms]。 */
+/** p2 の udp_health_timeout [ms]。 */
 constexpr uint32_t kP2UdpHealthTimeoutMs = 10000U;
-/** p4 (UDP) の udp_health_interval_ms [ms]。受信側が数 [ms] で接続を観測できるよう短くする。 */
+/** p4 (UDP) の udp_health_interval [ms]。受信側が数 [ms] で接続を観測できるよう短くする。 */
 constexpr uint32_t kP4UdpHealthIntervalMs = 5U;
-/** p4 (UDP) の udp_health_timeout_ms [ms]。 */
+/** p4 (UDP) の udp_health_timeout [ms]。 */
 constexpr uint32_t kP4UdpHealthTimeoutMs = 5000U;
-/** p4 (TCP) の tcp_health_interval_ms [ms]。 */
+/** p4 (TCP) の tcp_health_interval [ms]。 */
 constexpr uint32_t kP4TcpHealthIntervalMs = 50U;
-/** p4 (TCP) の tcp_health_timeout_ms [ms]。 */
+/** p4 (TCP) の tcp_health_timeout [ms]。 */
 constexpr uint32_t kP4TcpHealthTimeoutMs = 5000U;
-/** p4 (TCP) の tcp_close_timeout_ms [ms]。 */
+/** p4 (TCP) の tcp_close_timeout [ms]。 */
 constexpr uint32_t kP4TcpCloseTimeoutMs = 5000U;
 
 static_assert(kP5TcpHealthIntervalMs < kP5TcpHealthTimeoutMs, "porter-bench: p5 health interval must be shorter");
@@ -773,28 +773,37 @@ static void fill_payload_pattern(std::vector<uint8_t> &buf)
 /* OS の受信バッファーに基づく送出上限を使うかどうか。--receive-buffer-limit off で false にする。 */
 static bool g_receive_buffer_limit_enabled = true;
 
+static potr_time_setting make_time_setting_ms(uint32_t milliseconds)
+{
+    potr_time_setting setting{};
+    setting.value.tv_sec = static_cast<int64_t>(milliseconds / 1000U);
+    setting.value.tv_nsec = static_cast<int64_t>(milliseconds % 1000U) * INT64_C(1000000);
+    setting.control = POTR_TIME_CONTROL_VALUE;
+    return setting;
+}
+
 static potr_global_config make_default_global()
 {
     potr_global_config g{};
     g.window_size = POTR_MAX_WINDOW_SIZE;
     g.max_payload = POTR_DEFAULT_MAX_PAYLOAD;
-    g.reorder_timeout_ms = kDefaultReorderTimeoutMs;
+    g.reorder_timeout = make_time_setting_ms(kDefaultReorderTimeoutMs);
     g.max_message_size = POTR_MAX_MESSAGE_SIZE;
     g.send_queue_depth = POTR_SEND_QUEUE_DEPTH;
-    g.udp_health_interval_ms = POTR_DEFAULT_UDP_HEALTH_INTERVAL_MS;
-    g.udp_health_timeout_ms = POTR_DEFAULT_UDP_HEALTH_TIMEOUT_MS;
-    g.tcp_health_interval_ms = POTR_DEFAULT_TCP_HEALTH_INTERVAL_MS;
-    g.tcp_health_timeout_ms = POTR_DEFAULT_TCP_HEALTH_TIMEOUT_MS;
-    g.tcp_close_timeout_ms = POTR_DEFAULT_TCP_CLOSE_TIMEOUT_MS;
+    g.udp_health_interval = make_time_setting_ms(POTR_DEFAULT_UDP_HEALTH_INTERVAL_MS);
+    g.udp_health_timeout = make_time_setting_ms(POTR_DEFAULT_UDP_HEALTH_TIMEOUT_MS);
+    g.tcp_health_interval = make_time_setting_ms(POTR_DEFAULT_TCP_HEALTH_INTERVAL_MS);
+    g.tcp_health_timeout = make_time_setting_ms(POTR_DEFAULT_TCP_HEALTH_TIMEOUT_MS);
+    g.tcp_close_timeout = make_time_setting_ms(POTR_DEFAULT_TCP_CLOSE_TIMEOUT_MS);
     /* フロー制御は既定で無効 (容量 0) とし、測定条件に影響させない。ほかの項目は既定値を明示する。 */
     g.flow_control_capacity = POTR_DEFAULT_FLOW_CONTROL_CAPACITY;
     g.flow_control_suppress_percent = POTR_DEFAULT_FLOW_CONTROL_SUPPRESS_PERCENT;
     g.flow_control_resume_percent = POTR_DEFAULT_FLOW_CONTROL_RESUME_PERCENT;
-    g.flow_control_request_interval_ms = POTR_DEFAULT_FLOW_CONTROL_REQUEST_INTERVAL_MS;
-    g.flow_control_request_lifetime_ms = POTR_DEFAULT_FLOW_CONTROL_REQUEST_LIFETIME_MS;
+    g.flow_control_request_interval = make_time_setting_ms(POTR_DEFAULT_FLOW_CONTROL_REQUEST_INTERVAL_MS);
+    g.flow_control_request_lifetime = make_time_setting_ms(POTR_DEFAULT_FLOW_CONTROL_REQUEST_LIFETIME_MS);
     g.flow_control_excluded_receiver_count = POTR_DEFAULT_FLOW_CONTROL_EXCLUDED_RECEIVER_COUNT;
     g.flow_control_excluded_receiver_percent = POTR_DEFAULT_FLOW_CONTROL_EXCLUDED_RECEIVER_PERCENT;
-    g.flow_control_grace_ms = POTR_DEFAULT_FLOW_CONTROL_GRACE_MS;
+    g.flow_control_grace = make_time_setting_ms(POTR_DEFAULT_FLOW_CONTROL_GRACE_MS);
     g.flow_control_feedback_percent = POTR_DEFAULT_FLOW_CONTROL_FEEDBACK_PERCENT;
     g.flow_control_monitored_receiver_count = POTR_DEFAULT_FLOW_CONTROL_MONITORED_RECEIVER_COUNT;
     g.flow_control_receive_buffer_percent =
@@ -819,12 +828,18 @@ static potr_service_def make_service_def(int64_t service_id, potr_type type, uin
     d.type = type;
     d.dst_port = dst_port;
     d.src_port = src_port;
-    d.pack_wait_ms = 0U;
+    d.pack_wait = make_time_setting_ms(0U);
+    d.group_failback.control = POTR_TIME_CONTROL_INHERIT;
+    d.health_interval.control = POTR_TIME_CONTROL_INHERIT;
+    d.health_timeout.control = POTR_TIME_CONTROL_INHERIT;
     set_addr(d.src_addr[0], src_ip);
     set_addr(d.dst_addr[0], dst_ip);
     d.max_peers = kDefaultMaxPeers;
-    d.reconnect_interval_ms = POTR_DEFAULT_RECONNECT_INTERVAL_MS;
-    d.connect_timeout_ms = POTR_DEFAULT_CONNECT_TIMEOUT_MS;
+    d.reconnect_interval = make_time_setting_ms(POTR_DEFAULT_RECONNECT_INTERVAL_MS);
+    d.connect_timeout = make_time_setting_ms(POTR_DEFAULT_CONNECT_TIMEOUT_MS);
+    d.flow_control_request_interval.control = POTR_TIME_CONTROL_INHERIT;
+    d.flow_control_request_lifetime.control = POTR_TIME_CONTROL_INHERIT;
+    d.flow_control_grace.control = POTR_TIME_CONTROL_INHERIT;
     return d;
 }
 
@@ -835,120 +850,73 @@ struct GlobalConfigField
     const char *name;
     size_t offset;
     size_t size;
-    bool allow_disabled; /* "-1" を POTR_FLOW_CONTROL_DISABLED として受け付けるか */
-    unsigned char pad[7];
+    uint32_t flags;
+    uint32_t _pad;
 };
 
+#define GLOBAL_CONFIG_FIELD_ALLOW_MINUS_ONE 0x00000001U
+#define GLOBAL_CONFIG_FIELD_TIME            0x00000002U
+#define GLOBAL_CONFIG_FIELD_TIME_DISABLED   0x00000004U
+#define GLOBAL_CONFIG_FIELD_TIME_POSITIVE   0x00000008U
+
 static const GlobalConfigField kGlobalConfigFields[] = {
-    {"window_size", offsetof(potr_global_config, window_size), sizeof(potr_global_config::window_size), false, {}},
-    {"max_payload", offsetof(potr_global_config, max_payload), sizeof(potr_global_config::max_payload), false, {}},
-    {"reorder_timeout_ms",
-     offsetof(potr_global_config, reorder_timeout_ms),
-     sizeof(potr_global_config::reorder_timeout_ms),
-     false,
-     {}},
-    {"max_message_size",
-     offsetof(potr_global_config, max_message_size),
-     sizeof(potr_global_config::max_message_size),
-     false,
-     {}},
-    {"send_queue_depth",
-     offsetof(potr_global_config, send_queue_depth),
-     sizeof(potr_global_config::send_queue_depth),
-     false,
-     {}},
-    {"udp_health_interval_ms",
-     offsetof(potr_global_config, udp_health_interval_ms),
-     sizeof(potr_global_config::udp_health_interval_ms),
-     false,
-     {}},
-    {"udp_health_timeout_ms",
-     offsetof(potr_global_config, udp_health_timeout_ms),
-     sizeof(potr_global_config::udp_health_timeout_ms),
-     false,
-     {}},
-    {"tcp_health_interval_ms",
-     offsetof(potr_global_config, tcp_health_interval_ms),
-     sizeof(potr_global_config::tcp_health_interval_ms),
-     false,
-     {}},
-    {"tcp_health_timeout_ms",
-     offsetof(potr_global_config, tcp_health_timeout_ms),
-     sizeof(potr_global_config::tcp_health_timeout_ms),
-     false,
-     {}},
-    {"tcp_close_timeout_ms",
-     offsetof(potr_global_config, tcp_close_timeout_ms),
-     sizeof(potr_global_config::tcp_close_timeout_ms),
-     false,
-     {}},
-    {"flow_control_capacity",
-     offsetof(potr_global_config, flow_control_capacity),
-     sizeof(potr_global_config::flow_control_capacity),
-     false,
-     {}},
-    {"flow_control_suppress_percent",
-     offsetof(potr_global_config, flow_control_suppress_percent),
-     sizeof(potr_global_config::flow_control_suppress_percent),
-     false,
-     {}},
-    {"flow_control_resume_percent",
-     offsetof(potr_global_config, flow_control_resume_percent),
-     sizeof(potr_global_config::flow_control_resume_percent),
-     false,
-     {}},
-    {"flow_control_request_interval_ms",
-     offsetof(potr_global_config, flow_control_request_interval_ms),
-     sizeof(potr_global_config::flow_control_request_interval_ms),
-     false,
-     {}},
-    {"flow_control_request_lifetime_ms",
-     offsetof(potr_global_config, flow_control_request_lifetime_ms),
-     sizeof(potr_global_config::flow_control_request_lifetime_ms),
-     false,
-     {}},
-    {"flow_control_excluded_receiver_count",
-     offsetof(potr_global_config, flow_control_excluded_receiver_count),
-     sizeof(potr_global_config::flow_control_excluded_receiver_count),
-     true,
-     {}},
-    {"flow_control_excluded_receiver_percent",
-     offsetof(potr_global_config, flow_control_excluded_receiver_percent),
-     sizeof(potr_global_config::flow_control_excluded_receiver_percent),
-     true,
-     {}},
-    {"flow_control_grace_ms",
-     offsetof(potr_global_config, flow_control_grace_ms),
-     sizeof(potr_global_config::flow_control_grace_ms),
-     false,
-     {}},
-    {"flow_control_feedback_percent",
-     offsetof(potr_global_config, flow_control_feedback_percent),
-     sizeof(potr_global_config::flow_control_feedback_percent),
-     false,
-     {}},
-    {"flow_control_monitored_receiver_count",
-     offsetof(potr_global_config, flow_control_monitored_receiver_count),
-     sizeof(potr_global_config::flow_control_monitored_receiver_count),
-     false,
-     {}},
-    {"flow_control_receive_buffer_percent",
-     offsetof(potr_global_config, flow_control_receive_buffer_percent),
-     sizeof(potr_global_config::flow_control_receive_buffer_percent),
-     true,
-     {}},
-    {"udp_receive_buffer_size",
-     offsetof(potr_global_config, udp_receive_buffer_size),
-     sizeof(potr_global_config::udp_receive_buffer_size),
-     true,
-     {}},
+    {"window_size", offsetof(potr_global_config, window_size), sizeof(potr_global_config::window_size), 0U, 0U},
+    {"max_payload", offsetof(potr_global_config, max_payload), sizeof(potr_global_config::max_payload), 0U, 0U},
+    {"reorder_timeout", offsetof(potr_global_config, reorder_timeout), sizeof(potr_global_config::reorder_timeout),
+     GLOBAL_CONFIG_FIELD_TIME, 0U},
+    {"max_message_size", offsetof(potr_global_config, max_message_size), sizeof(potr_global_config::max_message_size),
+     0U, 0U},
+    {"send_queue_depth", offsetof(potr_global_config, send_queue_depth), sizeof(potr_global_config::send_queue_depth),
+     0U, 0U},
+    {"udp_health_interval", offsetof(potr_global_config, udp_health_interval),
+     sizeof(potr_global_config::udp_health_interval),
+     GLOBAL_CONFIG_FIELD_TIME | GLOBAL_CONFIG_FIELD_TIME_DISABLED | GLOBAL_CONFIG_FIELD_TIME_POSITIVE, 0U},
+    {"udp_health_timeout", offsetof(potr_global_config, udp_health_timeout),
+     sizeof(potr_global_config::udp_health_timeout),
+     GLOBAL_CONFIG_FIELD_TIME | GLOBAL_CONFIG_FIELD_TIME_DISABLED | GLOBAL_CONFIG_FIELD_TIME_POSITIVE, 0U},
+    {"tcp_health_interval", offsetof(potr_global_config, tcp_health_interval),
+     sizeof(potr_global_config::tcp_health_interval),
+     GLOBAL_CONFIG_FIELD_TIME | GLOBAL_CONFIG_FIELD_TIME_DISABLED | GLOBAL_CONFIG_FIELD_TIME_POSITIVE, 0U},
+    {"tcp_health_timeout", offsetof(potr_global_config, tcp_health_timeout),
+     sizeof(potr_global_config::tcp_health_timeout),
+     GLOBAL_CONFIG_FIELD_TIME | GLOBAL_CONFIG_FIELD_TIME_DISABLED | GLOBAL_CONFIG_FIELD_TIME_POSITIVE, 0U},
+    {"tcp_close_timeout", offsetof(potr_global_config, tcp_close_timeout),
+     sizeof(potr_global_config::tcp_close_timeout), GLOBAL_CONFIG_FIELD_TIME, 0U},
+    {"flow_control_capacity", offsetof(potr_global_config, flow_control_capacity),
+     sizeof(potr_global_config::flow_control_capacity), 0U, 0U},
+    {"flow_control_suppress_percent", offsetof(potr_global_config, flow_control_suppress_percent),
+     sizeof(potr_global_config::flow_control_suppress_percent), 0U, 0U},
+    {"flow_control_resume_percent", offsetof(potr_global_config, flow_control_resume_percent),
+     sizeof(potr_global_config::flow_control_resume_percent), 0U, 0U},
+    {"flow_control_request_interval", offsetof(potr_global_config, flow_control_request_interval),
+     sizeof(potr_global_config::flow_control_request_interval),
+     GLOBAL_CONFIG_FIELD_TIME | GLOBAL_CONFIG_FIELD_TIME_POSITIVE, 0U},
+    {"flow_control_request_lifetime", offsetof(potr_global_config, flow_control_request_lifetime),
+     sizeof(potr_global_config::flow_control_request_lifetime),
+     GLOBAL_CONFIG_FIELD_TIME | GLOBAL_CONFIG_FIELD_TIME_POSITIVE, 0U},
+    {"flow_control_excluded_receiver_count", offsetof(potr_global_config, flow_control_excluded_receiver_count),
+     sizeof(potr_global_config::flow_control_excluded_receiver_count), GLOBAL_CONFIG_FIELD_ALLOW_MINUS_ONE, 0U},
+    {"flow_control_excluded_receiver_percent", offsetof(potr_global_config, flow_control_excluded_receiver_percent),
+     sizeof(potr_global_config::flow_control_excluded_receiver_percent), GLOBAL_CONFIG_FIELD_ALLOW_MINUS_ONE, 0U},
+    {"flow_control_grace", offsetof(potr_global_config, flow_control_grace),
+     sizeof(potr_global_config::flow_control_grace), GLOBAL_CONFIG_FIELD_TIME | GLOBAL_CONFIG_FIELD_TIME_POSITIVE, 0U},
+    {"flow_control_feedback_percent", offsetof(potr_global_config, flow_control_feedback_percent),
+     sizeof(potr_global_config::flow_control_feedback_percent), 0U, 0U},
+    {"flow_control_monitored_receiver_count", offsetof(potr_global_config, flow_control_monitored_receiver_count),
+     sizeof(potr_global_config::flow_control_monitored_receiver_count), 0U, 0U},
+    {"flow_control_receive_buffer_percent", offsetof(potr_global_config, flow_control_receive_buffer_percent),
+     sizeof(potr_global_config::flow_control_receive_buffer_percent), GLOBAL_CONFIG_FIELD_ALLOW_MINUS_ONE, 0U},
+    {"udp_receive_buffer_size", offsetof(potr_global_config, udp_receive_buffer_size),
+     sizeof(potr_global_config::udp_receive_buffer_size), GLOBAL_CONFIG_FIELD_ALLOW_MINUS_ONE, 0U},
 };
 
 struct GlobalConfigOverride
 {
     const GlobalConfigField *field = nullptr;
     uint32_t value = 0U;
-    unsigned char pad[4] = {}; // 明示的アラインメントのためのパディング。
+    uint32_t _pad = 0U;
+    potr_time_setting time_value{};
+    std::string time_text;
 };
 
 static const GlobalConfigField *find_global_config_field(const std::string &key)
@@ -962,6 +930,159 @@ static const GlobalConfigField *find_global_config_field(const std::string &key)
     }
 
     return nullptr;
+}
+
+static bool parse_config_duration(const char *text, cplat_timespan *value_out)
+{
+    size_t text_length;
+    size_t suffix_length;
+    size_t number_length;
+    size_t decimal_index;
+    size_t integer_length;
+    size_t fraction_length = 0U;
+    size_t fraction_precision = 0U;
+    size_t i;
+    uint64_t units_per_second;
+    uint64_t nanoseconds_per_unit;
+    uint64_t integer_seconds = 0U;
+    uint64_t integer_remainder = 0U;
+    uint64_t fraction_nanoseconds = 0U;
+    uint64_t nanoseconds;
+    bool integer_overflow = false;
+    cplat_timespan parsed{};
+
+    if (text == nullptr || value_out == nullptr || std::strcmp(text, "infinity") == 0)
+    {
+        return false;
+    }
+
+    text_length = std::strlen(text);
+    if (text_length >= 2U && text[text_length - 2U] == 'm' && text[text_length - 1U] == 's')
+    {
+        suffix_length = 2U;
+        units_per_second = UINT64_C(1000);
+        nanoseconds_per_unit = UINT64_C(1000000);
+    }
+    else if (text_length >= 2U && text[text_length - 2U] == 'u' && text[text_length - 1U] == 's')
+    {
+        suffix_length = 2U;
+        units_per_second = UINT64_C(1000000);
+        nanoseconds_per_unit = UINT64_C(1000);
+    }
+    else if (text_length >= 2U && text[text_length - 2U] == 'n' && text[text_length - 1U] == 's')
+    {
+        suffix_length = 2U;
+        units_per_second = UINT64_C(1000000000);
+        nanoseconds_per_unit = UINT64_C(1);
+    }
+    else if (text_length >= 1U && text[text_length - 1U] == 's')
+    {
+        suffix_length = 1U;
+        units_per_second = UINT64_C(1);
+        nanoseconds_per_unit = UINT64_C(1000000000);
+    }
+    else
+    {
+        return false;
+    }
+
+    number_length = text_length - suffix_length;
+    decimal_index = number_length;
+    for (i = 0U; i < number_length; i++)
+    {
+        if (text[i] == '.')
+        {
+            if (decimal_index != number_length)
+            {
+                return false;
+            }
+            decimal_index = i;
+        }
+    }
+
+    integer_length = decimal_index;
+    if (integer_length == 0U)
+    {
+        return false;
+    }
+
+    for (i = 0U; i < integer_length; i++)
+    {
+        unsigned int digit;
+
+        if (text[i] < '0' || text[i] > '9')
+        {
+            return false;
+        }
+        digit = (unsigned int)(text[i] - '0');
+        if (!integer_overflow)
+        {
+            const uint64_t expanded_remainder = integer_remainder * UINT64_C(10) + digit;
+            const uint64_t carry_seconds = expanded_remainder / units_per_second;
+
+            if (integer_seconds > ((uint64_t)INT64_MAX - carry_seconds) / UINT64_C(10))
+            {
+                integer_overflow = true;
+            }
+            else
+            {
+                integer_seconds = integer_seconds * UINT64_C(10) + carry_seconds;
+                integer_remainder = expanded_remainder % units_per_second;
+            }
+        }
+    }
+
+    if (decimal_index != number_length)
+    {
+        fraction_length = number_length - decimal_index - 1U;
+        if (fraction_length == 0U)
+        {
+            return false;
+        }
+    }
+
+    for (i = nanoseconds_per_unit; i > 1U; i /= UINT64_C(10))
+    {
+        fraction_precision++;
+    }
+
+    for (i = 0U; i < fraction_length; i++)
+    {
+        unsigned int digit;
+
+        if (text[decimal_index + 1U + i] < '0' || text[decimal_index + 1U + i] > '9')
+        {
+            return false;
+        }
+        digit = (unsigned int)(text[decimal_index + 1U + i] - '0');
+        if (i < fraction_precision)
+        {
+            fraction_nanoseconds = fraction_nanoseconds * UINT64_C(10) + digit;
+        }
+        else if (digit != 0U)
+        {
+            return false;
+        }
+    }
+
+    if (fraction_precision > fraction_length)
+    {
+        for (i = fraction_length; i < fraction_precision; i++)
+        {
+            fraction_nanoseconds *= UINT64_C(10);
+        }
+    }
+
+    if (integer_overflow)
+    {
+        return false;
+    }
+
+    nanoseconds = integer_remainder * nanoseconds_per_unit + fraction_nanoseconds;
+    parsed.tv_sec = (int64_t)integer_seconds;
+    parsed.tv_nsec = (int64_t)nanoseconds;
+    *value_out = parsed;
+    return true;
 }
 
 static bool parse_config_override(const char *arg, GlobalConfigOverride *override_out)
@@ -987,8 +1108,42 @@ static bool parse_config_override(const char *arg, GlobalConfigOverride *overrid
         return false;
     }
 
+    if ((field->flags & GLOBAL_CONFIG_FIELD_TIME) != 0U)
+    {
+        potr_time_setting setting{};
+        if (std::strcmp(val_str, "disabled") == 0)
+        {
+            if ((field->flags & GLOBAL_CONFIG_FIELD_TIME_DISABLED) == 0U)
+            {
+                std::fprintf(stderr, "Unsupported --config time control for %s: %s\n", key.c_str(), val_str);
+                return false;
+            }
+            setting.control = POTR_TIME_CONTROL_DISABLED;
+        }
+        else
+        {
+            if (!parse_config_duration(val_str, &setting.value))
+            {
+                std::fprintf(stderr, "Invalid --config duration for %s: %s\n", key.c_str(), val_str);
+                return false;
+            }
+            if ((field->flags & GLOBAL_CONFIG_FIELD_TIME_POSITIVE) != 0U && setting.value.tv_sec == 0 &&
+                setting.value.tv_nsec == 0)
+            {
+                std::fprintf(stderr, "--config duration must be positive for %s: %s\n", key.c_str(), val_str);
+                return false;
+            }
+            setting.control = POTR_TIME_CONTROL_VALUE;
+        }
+
+        override_out->field = field;
+        override_out->time_value = setting;
+        override_out->time_text = val_str;
+        return true;
+    }
+
     uint32_t parsed = 0U;
-    if (field->allow_disabled && std::strcmp(val_str, "-1") == 0)
+    if ((field->flags & GLOBAL_CONFIG_FIELD_ALLOW_MINUS_ONE) != 0U && std::strcmp(val_str, "-1") == 0)
     {
         parsed = POTR_FLOW_CONTROL_DISABLED;
     }
@@ -1027,6 +1182,12 @@ static void apply_global_config_overrides(potr_global_config *global,
     uint8_t *base = reinterpret_cast<uint8_t *>(global);
     for (const GlobalConfigOverride &ov : overrides)
     {
+        if ((ov.field->flags & GLOBAL_CONFIG_FIELD_TIME) != 0U)
+        {
+            std::memcpy(base + ov.field->offset, &ov.time_value, sizeof(ov.time_value));
+            continue;
+        }
+
         if (ov.field->size == sizeof(uint16_t))
         {
             const uint16_t v16 = static_cast<uint16_t>(ov.value);
@@ -1436,9 +1597,9 @@ static bool run_p1_or_p5(const Options &opt, std::vector<RunMetrics> *out_runs, 
         potr_global_config global = make_default_global();
         if (is_tcp)
         {
-            global.tcp_health_interval_ms = kP5TcpHealthIntervalMs;
-            global.tcp_health_timeout_ms = kP5TcpHealthTimeoutMs;
-            global.tcp_close_timeout_ms = kP5TcpCloseTimeoutMs;
+            global.tcp_health_interval = make_time_setting_ms(kP5TcpHealthIntervalMs);
+            global.tcp_health_timeout = make_time_setting_ms(kP5TcpHealthTimeoutMs);
+            global.tcp_close_timeout = make_time_setting_ms(kP5TcpCloseTimeoutMs);
         }
         apply_global_config_overrides(&global, opt.config_overrides);
         potr_service_def def = make_service_def(1LL, ptype, port, 0U, "127.0.0.1", "127.0.0.1");
@@ -2022,8 +2183,8 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         };
 
         potr_global_config global = make_default_global();
-        global.udp_health_interval_ms = kP2UdpHealthIntervalMs;
-        global.udp_health_timeout_ms = kP2UdpHealthTimeoutMs;
+        global.udp_health_interval = make_time_setting_ms(kP2UdpHealthIntervalMs);
+        global.udp_health_timeout = make_time_setting_ms(kP2UdpHealthTimeoutMs);
         apply_global_config_overrides(&global, opt.config_overrides);
 
         potr_service_def srv_def = make_service_def(1LL, POTR_TYPE_UNICAST_BIDIR_N1, port, 0U, "", "127.0.0.1");
@@ -2875,14 +3036,14 @@ static bool run_p4(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         if (!is_tcp)
         {
             /* open と close の反復で、受信側が数 [ms] で POTR_EVENT_CONNECTED を観測できるよう、PING の間隔を短くする。 */
-            global.udp_health_interval_ms = kP4UdpHealthIntervalMs;
-            global.udp_health_timeout_ms = kP4UdpHealthTimeoutMs;
+            global.udp_health_interval = make_time_setting_ms(kP4UdpHealthIntervalMs);
+            global.udp_health_timeout = make_time_setting_ms(kP4UdpHealthTimeoutMs);
         }
         else
         {
-            global.tcp_health_interval_ms = kP4TcpHealthIntervalMs;
-            global.tcp_health_timeout_ms = kP4TcpHealthTimeoutMs;
-            global.tcp_close_timeout_ms = kP4TcpCloseTimeoutMs;
+            global.tcp_health_interval = make_time_setting_ms(kP4TcpHealthIntervalMs);
+            global.tcp_health_timeout = make_time_setting_ms(kP4TcpHealthTimeoutMs);
+            global.tcp_close_timeout = make_time_setting_ms(kP4TcpCloseTimeoutMs);
         }
         apply_global_config_overrides(&global, opt.config_overrides);
 
@@ -3393,13 +3554,22 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         }
 
         /*
-         * multicast 受信者の初回受信報告 (POTR_FLAG_REPORT) は health_interval_ms の 1.0〜1.5 倍の間隔で送出される。
+         * multicast 受信者の初回受信報告 (POTR_FLAG_REPORT) は health_interval の 1.0〜1.5 倍の間隔で送出される。
          * 全受信者の受信報告が送信者に届いて活動中になり、監視対象一覧が配信されるまで待つ。
          */
-        const uint64_t report_wait_ms =
-            (global.udp_health_interval_ms > 0U)
-                ? ((static_cast<uint64_t>(global.udp_health_interval_ms) * 3ULL) / 2ULL + 300ULL)
-                : 50ULL;
+        int64_t health_interval_ms = 0;
+        int64_t report_wait_ms = 50;
+        if (global.udp_health_interval.control == POTR_TIME_CONTROL_VALUE)
+        {
+            if (cplat_timespan_to_milliseconds(&global.udp_health_interval.value, &health_interval_ms) != 0 ||
+                health_interval_ms < 0 || health_interval_ms > ((INT64_MAX - 300) / 3) * 2)
+            {
+                std::fprintf(stderr, "[P6] udp_health_interval is too large for the report wait\n");
+                cleanup_run();
+                return false;
+            }
+            report_wait_ms = (health_interval_ms / 2) * 3 + ((health_interval_ms % 2) * 3) / 2 + 300;
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(report_wait_ms));
 
         uint64_t full_count = 0ULL;
@@ -3873,8 +4043,8 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         };
 
         potr_global_config global = make_default_global();
-        global.udp_health_interval_ms = kP2UdpHealthIntervalMs;
-        global.udp_health_timeout_ms = kP2UdpHealthTimeoutMs;
+        global.udp_health_interval = make_time_setting_ms(kP2UdpHealthIntervalMs);
+        global.udp_health_timeout = make_time_setting_ms(kP2UdpHealthTimeoutMs);
         apply_global_config_overrides(&global, opt.config_overrides);
         potr_service_def def = make_service_def(kP7ServiceId, POTR_TYPE_UNICAST_BIDIR_N1, port, 0U, "", "127.0.0.1");
         def.max_peers = opt.clients;
@@ -4549,9 +4719,9 @@ int main(int argc, char **argv)
             params += ";cfg.";
             params += ov.field->name;
             params += "=";
-            if (ov.field->allow_disabled && ov.value == POTR_FLOW_CONTROL_DISABLED)
+            if ((ov.field->flags & GLOBAL_CONFIG_FIELD_TIME) != 0U)
             {
-                params += "-1";
+                params += ov.time_text;
             }
             else
             {

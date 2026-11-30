@@ -33,7 +33,7 @@ sequenceDiagram
     OPEN-->>-APP: POTR_OK, *handle
 
     activate CT
-    CT->>CT: connect(dst_addr, dst_port)<br>(接続確立まで connect_timeout_ms 待機)
+    CT->>CT: connect(dst_addr, dst_port)<br>(接続確立まで connect_timeout 待機)
     create participant ST as 送信スレッド
     CT->>ST: 送信スレッド起動
     create participant RT as 受信スレッド
@@ -167,10 +167,10 @@ sequenceDiagram
 
     S->>R: PING (ack_num=0, seq_num=N)
     Note over R: アプリケーション層がハング<br>(TCP 接続は維持されているが PING 応答が返却されない)
-    Note over S: tcp_health_timeout_ms 経過<br>PING 応答（ack_num=N）未受信
+    Note over S: tcp_health_timeout 経過<br>PING 応答（ack_num=N）未受信
     Note over S: POTR_EVENT_DISCONNECTED 発火<br>TCP 接続を切断
 
-    Note over S: reconnect_interval_ms 待機後<br>connect() 再試行
+    Note over S: reconnect_interval 待機後<br>connect() 再試行
 ```
 
 Figure: TCP PING 応答タイムアウト
@@ -192,7 +192,7 @@ sequenceDiagram
     R->>S: 割り込み PING (seq_num=M,<br>payload に NORMAL を含む)
     Note over S: アプリケーション層がハング<br>(TCP 接続は維持されているが PING を送信できない)
 
-    Note over R: tcp_health_timeout_ms 経過<br>PING 要求（ack_num=0）未着信
+    Note over R: tcp_health_timeout 経過<br>PING 要求（ack_num=0）未着信
     Note over R: POTR_EVENT_DISCONNECTED 発火<br>TCP 接続を切断
 
     Note over R: accept スレッドへ戻り<br>次の接続を待機
@@ -257,7 +257,7 @@ sequenceDiagram
 
     Note over ST: path 0 をスキップして path 1 のみ送信継続
 
-    SC0->>SC0: reconnect_interval_ms 待機後に<br>再 connect()
+    SC0->>SC0: reconnect_interval 待機後に<br>再 connect()
 
     SC0->>RA0: TCP 3way handshake (path 0 再接続)
     RA0->>RA0: session triplet 照合 → 既存セッションに合流<br>tcp_active_paths 1→2

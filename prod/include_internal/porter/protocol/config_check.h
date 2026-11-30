@@ -12,6 +12,7 @@
 
 #include <porter/porter_type.h>
 #include <porter/protocol/config_report.h>
+#include <porter/protocol/config_schema.h>
 
 #ifdef __cplusplus
 extern "C"
@@ -43,11 +44,26 @@ extern "C"
      *  @brief          通信種別とサービス単位の上書きを考慮した実効ヘルス チェック間隔とタイムアウトを求めます。
      *  @param[in]      service         サービス定義。NULL は不可。
      *  @param[in]      global          グローバル設定。NULL は不可。
-     *  @param[out]     interval_ms_out 実効ヘルス チェック間隔 [ms]。NULL 可。
-     *  @param[out]     timeout_ms_out  実効ヘルス チェック タイムアウト [ms]。NULL 可。
+     *  @param[out]     interval_out 実効ヘルス チェック間隔と制御状態。NULL 可。
+     *  @param[out]     timeout_out  実効ヘルス チェック タイムアウトと制御状態。NULL 可。
      */
     extern void potr_internal_config_resolve_health(const potr_service_def *service, const potr_global_config *global,
-                                                    uint32_t *interval_ms_out, uint32_t *timeout_ms_out);
+                                                    potr_time_setting *interval_out, potr_time_setting *timeout_out);
+
+    /**
+     *  @brief          設定項目の時間幅と制御状態を検証します。
+     *  @param[in]      spec 項目仕様。NULL は不可。
+     *  @param[in]      is_service service 項目なら非 0、global 項目なら 0。
+     *  @param[in]      setting 検証する時間幅設定。NULL は不可。
+     *  @param[out]     issue_kind_out 不正理由の分類。NULL は不可。
+     *  @return         有効なら非 0、無効なら 0。
+     *
+     *  構造体の直接検証と JSONC のデコードが同じ時間幅契約を使用します。
+     *  内部共有状態を変更しないため、異なる出力先への呼び出しは並行して実行できます。
+     */
+    extern int potr_internal_config_validate_time_setting(const potr_internal_config_field_spec *spec, int is_service,
+                                                          const potr_time_setting *setting,
+                                                          potr_config_issue_kind *issue_kind_out);
 
     /**
      *  @brief          グローバル設定構造体の値域と項目間制約を検査します。

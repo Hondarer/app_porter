@@ -29,6 +29,8 @@ void potr_internal_path_group_evaluate(const potr_internal_path_group_input *inp
     uint8_t best = 0U;
     uint8_t group;
     size_t i;
+    cplat_timespan elapsed = {0};
+    int elapsed_order = 0;
     int tcp = input->type == POTR_TYPE_TCP || input->type == POTR_TYPE_TCP_BIDIR;
     int bidir = tcp || input->type == POTR_TYPE_UNICAST_BIDIR || input->type == POTR_TYPE_UNICAST_BIDIR_N1;
     int raw = input->type == POTR_TYPE_UNICAST_RAW || input->type == POTR_TYPE_MULTICAST_RAW ||
@@ -68,8 +70,10 @@ void potr_internal_path_group_evaluate(const potr_internal_path_group_input *inp
         }
     }
 
-    if (raw || input->interval_ms == 0U || input->timeout_ms == 0U ||
-        (!bidir && !input->report_received && input->now_ms - input->started_ms >= input->timeout_ms))
+    if (raw || cplat_timespan_is_zero(input->interval) || cplat_timespan_is_zero(input->timeout) ||
+        (!bidir && !input->report_received &&
+         cplat_monotonic_time_difference(&input->now, &input->started_at, &elapsed) == CPLAT_OK &&
+         cplat_timespan_compare(&elapsed, &input->timeout, &elapsed_order) == CPLAT_OK && elapsed_order >= 0))
     {
         after->candidate = 0U;
         result->data_paths = group_paths(input, 0U);
@@ -120,18 +124,19 @@ void potr_internal_path_group_evaluate(const potr_internal_path_group_input *inp
     }
     else if (best < after->selected)
     {
-        uint32_t wait_ms = input->failback_ms;
+        cplat_timespan wait = input->failback;
 
-        if (wait_ms == 0U)
+        if (cplat_timespan_is_zero(wait))
         {
-            wait_ms = input->timeout_ms;
+            wait = input->timeout;
         }
         if (after->candidate != best)
         {
             after->candidate = best;
-            after->candidate_since_ms = input->now_ms;
+            after->candidate_since = input->now;
         }
-        if (input->now_ms - after->candidate_since_ms >= wait_ms)
+        if (cplat_monotonic_time_difference(&input->now, &after->candidate_since, &elapsed) == CPLAT_OK &&
+            cplat_timespan_compare(&elapsed, &wait, &elapsed_order) == CPLAT_OK && elapsed_order >= 0)
         {
             after->selected = best;
             after->candidate = 0U;

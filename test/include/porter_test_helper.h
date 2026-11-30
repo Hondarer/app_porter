@@ -27,33 +27,33 @@ class PorterConfigBuilder
   public:
     PorterConfigBuilder() = default;
 
-    PorterConfigBuilder &setUdpHealthIntervalMs(uint32_t value)
+    PorterConfigBuilder &setUdpHealthInterval(const std::string &value)
     {
-        udp_health_interval_ms_ = value;
+        udp_health_interval_ = value;
         return *this;
     }
 
-    PorterConfigBuilder &setUdpHealthTimeoutMs(uint32_t value)
+    PorterConfigBuilder &setUdpHealthTimeout(const std::string &value)
     {
-        udp_health_timeout_ms_ = value;
+        udp_health_timeout_ = value;
         return *this;
     }
 
-    PorterConfigBuilder &setTcpHealthIntervalMs(uint32_t value)
+    PorterConfigBuilder &setTcpHealthInterval(const std::string &value)
     {
-        tcp_health_interval_ms_ = value;
+        tcp_health_interval_ = value;
         return *this;
     }
 
-    PorterConfigBuilder &setTcpHealthTimeoutMs(uint32_t value)
+    PorterConfigBuilder &setTcpHealthTimeout(const std::string &value)
     {
-        tcp_health_timeout_ms_ = value;
+        tcp_health_timeout_ = value;
         return *this;
     }
 
-    PorterConfigBuilder &setTcpCloseTimeoutMs(uint32_t value)
+    PorterConfigBuilder &setTcpCloseTimeout(const std::string &value)
     {
-        tcp_close_timeout_ms_ = value;
+        tcp_close_timeout_ = value;
         return *this;
     }
 
@@ -117,11 +117,11 @@ class PorterConfigBuilder
         }
 
         cplat_fprintf(f, "// テスト用の共通設定\n{\"global\":{\"window_size\":16,\"max_payload\":1400,");
-        cplat_fprintf(f, "\"udp_health_interval_ms\":%u,", udp_health_interval_ms_);
-        cplat_fprintf(f, "\"udp_health_timeout_ms\":%u,", udp_health_timeout_ms_);
-        cplat_fprintf(f, "\"tcp_health_interval_ms\":%u,", tcp_health_interval_ms_);
-        cplat_fprintf(f, "\"tcp_health_timeout_ms\":%u,", tcp_health_timeout_ms_);
-        cplat_fprintf(f, "\"tcp_close_timeout_ms\":%u},\"services\":{", tcp_close_timeout_ms_);
+        cplat_fprintf(f, "\"udp_health_interval\":\"%s\",", udp_health_interval_.c_str());
+        cplat_fprintf(f, "\"udp_health_timeout\":\"%s\",", udp_health_timeout_.c_str());
+        cplat_fprintf(f, "\"tcp_health_interval\":\"%s\",", tcp_health_interval_.c_str());
+        cplat_fprintf(f, "\"tcp_health_timeout\":\"%s\",", tcp_health_timeout_.c_str());
+        cplat_fprintf(f, "\"tcp_close_timeout\":\"%s\"},\"services\":{", tcp_close_timeout_.c_str());
         for (size_t i = 0; i < services_.size(); i++)
         {
             cplat_fprintf(f, "%s%s", i == 0 ? "" : ",", services_[i].c_str());
@@ -149,10 +149,10 @@ class PorterConfigBuilder
     PorterConfigBuilder &operator=(const PorterConfigBuilder &) = delete;
 
   private:
-    uint32_t udp_health_interval_ms_ = 1000U;
-    uint32_t udp_health_timeout_ms_ = 3000U;
-    uint32_t tcp_health_interval_ms_ = 1000U;
-    uint32_t tcp_health_timeout_ms_ = 3000U;
+    std::string udp_health_interval_ = "1s";
+    std::string udp_health_timeout_ = "3s";
+    std::string tcp_health_interval_ = "1s";
+    std::string tcp_health_timeout_ = "3s";
     PorterConfigBuilder &addService(int64_t id, const std::string &type, int port, const std::string &host,
                                     const std::string &key, bool tcp, int max_peers)
     {
@@ -175,8 +175,7 @@ class PorterConfigBuilder
     }
     std::vector<std::string> services_;
     std::string tmp_path_;
-    uint32_t tcp_close_timeout_ms_ = 5000U;
-    uint32_t _pad_tcp_close_timeout_ = 0U;
+    std::string tcp_close_timeout_ = "5s";
 };
 
 #endif /* PORTER_TEST_HELPER_H */

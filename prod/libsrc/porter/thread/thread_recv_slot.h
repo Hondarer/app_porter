@@ -39,16 +39,16 @@ typedef struct thread_recv_slot
     potr_internal_window *send_window;   /* NACK 再送元 */
     cplat_local_lock *send_window_mutex; /* send_window 保護 */
     uint32_t *session_id;                /* 自セッション識別子 (制御パケット構築) */
-    cplat_timespec *session_ts;          /* 自セッション開始時刻 */
+    cplat_utc_time *session_ts;          /* 自セッション開始時刻 */
     cplat_ipv4_endpoint *dest_addr;      /* 送信先配列 (POTR_MAX_PATH) */
     potr_internal_nack_dedup_entry *nack_dedup_buf;
     uint8_t *nack_dedup_next;
     uint32_t *peer_session_id;
-    cplat_timespec *peer_session_ts;
+    cplat_utc_time *peer_session_ts;
     int *peer_session_known;
     int *reorder_pending;
     uint32_t *reorder_nack_num;
-    cplat_timespec *reorder_deadline_ts;
+    cplat_monotonic_time *reorder_deadline;
     int *pending_fin;
     uint32_t *fin_target_seq;
     uint8_t *frag_buf;
@@ -56,8 +56,8 @@ typedef struct thread_recv_slot
     size_t *frag_count;
     int *frag_compressed;
     cplat_atomic_i32 *health_alive;
-    cplat_timespec *last_recv_ts;
-    cplat_timespec *path_last_recv_ts;
+    cplat_monotonic_time *last_recv_at;
+    cplat_monotonic_time *path_last_recv_at;
     cplat_atomic_u8 *path_ping_state;
     uint8_t *remote_path_ping_state; /* 相手端の経路受信状態 (POTR_MAX_PATH) */
 } thread_recv_slot;

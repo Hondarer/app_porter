@@ -32,13 +32,48 @@ extern "C"
 #endif /* __cplusplus */
 
     /**
+     *  @brief          指定パスの PING / 有効 DATA 送信時刻を一貫して取得します。
+     *  @param[in]      ctx      セッション コンテキスト。
+     *  @param[in]      path_idx パス インデックス (`0` 以上 `POTR_MAX_PATH` 未満)。
+     *  @return         health mutex の下で読み取った送信状態です。引数不正またはロック失敗時は未送信状態です。
+     *  @pre            ctx の health_mutex[0] が生成済みであること。
+     *  @par            スレッド セーフ
+     *                  health_mutex[0] で保護して読み取ります。
+     */
+    extern potr_internal_health_send_state potr_internal_health_send_state_load(potr_context *ctx, int path_idx);
+
+    /**
+     *  @brief          指定パスの最終 PING 送信時刻を記録します。
+     *  @param[in,out]  ctx      セッション コンテキスト。
+     *  @param[in]      path_idx パス インデックス (`0` 以上 `POTR_MAX_PATH` 未満)。
+     *  @param[in]      sent_at  PING を送信した単調時刻。
+     *  @note           ctx、path_idx、health_mutex[0] が無効な場合、またはロック失敗時は何も記録しません。
+     *  @pre            ctx の health_mutex[0] が生成済みであること。
+     *  @par            スレッド セーフ
+     *                  health_mutex[0] で保護して記録します。
+     */
+    extern void potr_internal_health_send_ping_record(potr_context *ctx, int path_idx, cplat_monotonic_time sent_at);
+
+    /**
+     *  @brief          指定パスの最終有効 DATA 送信時刻を記録します。
+     *  @param[in,out]  ctx      セッション コンテキスト。
+     *  @param[in]      path_idx パス インデックス (`0` 以上 `POTR_MAX_PATH` 未満)。
+     *  @param[in]      sent_at  有効 DATA を送信した単調時刻。
+     *  @note           ctx、path_idx、health_mutex[0] が無効な場合、またはロック失敗時は何も記録しません。
+     *  @pre            ctx の health_mutex[0] が生成済みであること。
+     *  @par            スレッド セーフ
+     *                  health_mutex[0] で保護して記録します。
+     */
+    extern void potr_internal_health_send_data_record(potr_context *ctx, int path_idx, cplat_monotonic_time sent_at);
+
+    /**
      *  @brief          非 TCP ヘルス チェック スレッドを起動します。
      *  @note           `health_mutex[0]` と `health_wakeup[0]` の所有権はサービス側にあり、
      *                  事前に生成された同期資源を使用して要求フラグを初期化してから起動します。
      *                  即時送信が必要な種別 (片方向 UDP 以外) だけ `health_send_pending[0]` を 1 にします。
      *                  起動に失敗した場合も共有の同期資源は破棄しません。
      *
-     *  ctx->health_interval_ms が 0 の場合は起動しない (POTR_OK を返す)。
+     *  health_interval が VALUE 以外またはゼロの場合は起動しません (POTR_OK を返します)。
      *
      *  @param[in,out]  ctx セッション コンテキスト。
      *  @retval         POTR_OK                    起動に成功したか、起動が不要です。
@@ -100,7 +135,7 @@ extern "C"
     /**
      *  @brief          TCP ヘルス チェック スレッドを path ごとに起動します。
      *
-     *  ctx->health_interval_ms が 0 の場合は起動しない (POTR_OK を返す)。
+     *  health_interval が VALUE 以外またはゼロの場合は起動しません (POTR_OK を返します)。
      *
      *  @param[in,out]  ctx      セッション コンテキスト。
      *  @param[in]      path_idx パス インデックス (0 〜 n_path-1)。

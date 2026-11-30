@@ -35,15 +35,6 @@ static_assert(CERT_SESSION_BIND_CONTEXT_SIZE == POTR_IDENTITY_SIZE + POTR_IDENTI
 #define DTLS_CONTENT_TYPE_HANDSHAKE  22U
 #define DTLS_HS_CLIENT_HELLO         1U
 
-/**
- * TCP の相互認証でバイト列を読む間に、close の要求と期限を確認し直すまでの待機の上限 [ms]。
- * close の要求と期限切れの検出の遅れは、この値を超えない。
- */
-#define CERT_HANDSHAKE_POLL_MS 100
-
-static_assert(CERT_HANDSHAKE_POLL_MS > 0 && CERT_HANDSHAKE_POLL_MS <= INT_MAX,
-              "porter: CERT_HANDSHAKE_POLL_MS out of range");
-
 /** 直近の DTLS flight を構成する出力レコード。状態が所有します。 */
 struct potr_internal_certificate_flight
 {
@@ -55,26 +46,77 @@ struct potr_internal_certificate_flight
 static void dispose_flight(potr_internal_certificate_state *state);
 static int uses_group_key(const potr_context *ctx);
 static int is_client(const potr_context *ctx);
-static uint64_t retry_interval(const potr_context *ctx);
-static void identity_bytes(uint8_t out[POTR_IDENTITY_SIZE], int64_t seconds, uint32_t identifier, int32_t nanoseconds);
+static cplat_timespan retry_interval(const potr_context *ctx);
+static cplat_timespan milliseconds_span(uint32_t milliseconds);
+static int deadline_reached(const cplat_monotonic_time *now, const cplat_monotonic_time *deadline);
+static int elapsed_reaches(const cplat_monotonic_time *now, const cplat_monotonic_time *start, cplat_timespan interval);
+static int remaining_until(const cplat_monotonic_time *now, const cplat_monotonic_time *deadline,
+                           cplat_timespan *remaining_out);
+static void identity_bytes(uint8_t out[POTR_IDENTITY_SIZE], int64_t seconds, uint32_t identifier, int64_t nanoseconds);
 static int matches_identity(const potr_internal_certificate_state *state, const potr_packet *packet);
-static int start_session(potr_context *ctx, potr_internal_certificate_state *state, int client, uint64_t now_ms);
+static int start_session(potr_context *ctx, potr_internal_certificate_state *state, int client,
+                         cplat_monotonic_time now);
 static int advance_session(potr_internal_certificate_state *state, const uint8_t *input, size_t length);
 static int send_record(potr_context *ctx, potr_internal_certificate_state *state, const uint8_t *record, size_t length,
                        uint16_t flags, cplat_socket_watch *stream_watch, cplat_socket_wait_cancel *cancel,
-                       uint64_t deadline_ms);
+                       const cplat_monotonic_time *deadline);
 static int flush_output(potr_context *ctx, potr_internal_certificate_state *state, cplat_socket_watch *stream_watch,
-                        cplat_socket_wait_cancel *cancel, uint64_t deadline_ms, int *produced);
+                        cplat_socket_wait_cancel *cancel, const cplat_monotonic_time *deadline, int *produced);
 static void trace_output_failure(const char *operation, int ret);
-static potr_internal_receiver *find_receiver(potr_context *ctx, const potr_packet *packet, int create, uint64_t now_ms);
+static potr_internal_receiver *find_receiver(potr_context *ctx, const potr_packet *packet, int create,
+                                             cplat_monotonic_time now);
 static potr_internal_peer_context *find_peer(potr_context *ctx, const potr_packet *packet);
 static int is_retransmission_due(potr_internal_certificate_state *state);
 static void retransmit_session(potr_context *ctx, potr_internal_certificate_state *state);
 static void tick_session(potr_context *ctx, potr_internal_certificate_state *state);
 static int read_stream_bytes(potr_context *ctx, cplat_socket socket, cplat_socket_watch *watch,
-                             cplat_socket_wait_cancel *cancel, uint8_t *bytes, size_t length, uint64_t deadline);
+                             cplat_socket_wait_cancel *cancel, uint8_t *bytes, size_t length,
+                             const cplat_monotonic_time *deadline);
 static int read_stream_record(potr_context *ctx, cplat_socket socket, cplat_socket_watch *watch,
-                              cplat_socket_wait_cancel *cancel, uint8_t *wire, potr_packet *packet, uint64_t deadline);
+                              cplat_socket_wait_cancel *cancel, uint8_t *wire, potr_packet *packet,
+                              const cplat_monotonic_time *deadline);
+
+static cplat_timespan milliseconds_span(uint32_t milliseconds)
+{
+    cplat_timespan span;
+    span.tv_sec = (int64_t)(milliseconds / 1000U);
+    span.tv_nsec = (int64_t)(milliseconds % 1000U) * 1000000;
+    return span;
+}
+
+static int deadline_reached(const cplat_monotonic_time *now, const cplat_monotonic_time *deadline)
+{
+    int order = -1;
+    return cplat_monotonic_time_compare(now, deadline, &order) == CPLAT_OK && order >= 0;
+}
+
+static int elapsed_reaches(const cplat_monotonic_time *now, const cplat_monotonic_time *start, cplat_timespan interval)
+{
+    cplat_monotonic_time deadline;
+
+    if (cplat_monotonic_time_add_timespan(start, &interval, &deadline) != CPLAT_OK)
+    {
+        return 0;
+    }
+    return deadline_reached(now, &deadline);
+}
+
+static int remaining_until(const cplat_monotonic_time *now, const cplat_monotonic_time *deadline,
+                           cplat_timespan *remaining_out)
+{
+    int order = -1;
+
+    if (cplat_monotonic_time_compare(now, deadline, &order) != CPLAT_OK)
+    {
+        return CPLAT_ERR_INVALID_ARGUMENT;
+    }
+    if (order >= 0)
+    {
+        *remaining_out = cplat_timespan_zero();
+        return CPLAT_ERR_TIMEOUT;
+    }
+    return cplat_monotonic_time_difference(deadline, now, remaining_out);
+}
 
 /* Doxygen コメントは、宣言に記載 */
 
@@ -179,7 +221,7 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
     potr_internal_certificate_state *state;
     potr_internal_receiver *receiver = NULL;
     potr_internal_peer_context *peer = NULL;
-    uint64_t now_ms;
+    cplat_monotonic_time now;
     int managed;
     int ret;
     int output_ret;
@@ -202,16 +244,16 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
     {
         return POTR_OK;
     }
-    if (cplat_clock_get_monotonic_ms(&now_ms) != CPLAT_OK)
+    if (cplat_monotonic_time_now(&now) != CPLAT_OK)
     {
         return POTR_OK;
     }
     if (ctx->is_multi_peer)
     {
-        cplat_local_lock_lock(ctx->peers_mutex);
+        cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
     }
-    cplat_local_lock_lock(ctx->certificate_mutex);
-    cplat_local_lock_lock(ctx->callback_mutex);
+    cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
+    cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
     if (ctx->is_multi_peer)
     {
         peer = find_peer(ctx, packet);
@@ -221,11 +263,11 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
         }
         else
         {
-            cplat_timespec pkt_session_ts;
+            cplat_utc_time pkt_session_ts;
 
             session_ts_from_hdr(packet->session_tv_sec, packet->session_tv_nsec, &pkt_session_ts);
-            if (potr_internal_flow_control_slow_peer_rejected_locked(ctx, packet->session_id, &pkt_session_ts,
-                                                                     now_ms) != 0)
+            if (potr_internal_flow_control_slow_peer_rejected_locked(ctx, packet->session_id, &pkt_session_ts, now) !=
+                0)
             {
                 goto out_unlock;
             }
@@ -233,7 +275,7 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
     }
     if (managed && peer == NULL)
     {
-        receiver = find_receiver(ctx, packet, packet->flags == POTR_FLAG_HANDSHAKE, now_ms);
+        receiver = find_receiver(ctx, packet, packet->flags == POTR_FLAG_HANDSHAKE, now);
         if (receiver == NULL)
         {
             goto out_unlock;
@@ -265,19 +307,19 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
         packet->payload[DTLS_RECORD_OFF_CONTENT_TYPE] == DTLS_CONTENT_TYPE_HANDSHAKE &&
         packet->payload[DTLS_RECORD_OFF_EPOCH] == 0U && packet->payload[DTLS_RECORD_OFF_EPOCH + 1U] == 0U &&
         packet->payload[DTLS_HS_OFF_MSG_TYPE] == DTLS_HS_CLIENT_HELLO &&
-        now_ms - state->retry_ms >= retry_interval(ctx))
+        elapsed_reaches(&now, &state->retry_at, retry_interval(ctx)))
     {
         potr_internal_certificate_state_dispose(state);
     }
     if (state->failed)
     {
-        if (now_ms - state->retry_ms < retry_interval(ctx))
+        if (!elapsed_reaches(&now, &state->retry_at, retry_interval(ctx)))
         {
             goto out_unlock;
         }
         potr_internal_certificate_state_dispose(state);
     }
-    if (state->session == NULL && start_session(ctx, state, is_client(ctx), now_ms) != POTR_OK)
+    if (state->session == NULL && start_session(ctx, state, is_client(ctx), now) != POTR_OK)
     {
         goto out_unlock;
     }
@@ -296,7 +338,7 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
     new_path = endpoint_is_unset(&state->destination[path_idx]);
     state->destination[path_idx] = *sender;
     ret = advance_session(state, packet->payload, packet->payload_len);
-    output_ret = flush_output(ctx, state, NULL, NULL, 0U, &produced);
+    output_ret = flush_output(ctx, state, NULL, NULL, NULL, &produced);
     trace_output_failure("handshake output", output_ret);
     if (ret == POTR_OK && new_path && !produced)
     {
@@ -307,7 +349,7 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
          */
         for (record = state->flight; record != NULL; record = record->next)
         {
-            (void)send_record(ctx, state, record->bytes, record->length, POTR_FLAG_HANDSHAKE, NULL, NULL, 0U);
+            (void)send_record(ctx, state, record->bytes, record->length, POTR_FLAG_HANDSHAKE, NULL, NULL, NULL);
         }
     }
     if (ret != POTR_OK || !state->established)
@@ -316,7 +358,7 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
     }
     if (ctx->role == POTR_ROLE_SENDER && uses_group_key(ctx))
     {
-        output_ret = send_record(ctx, state, ctx->group_key, sizeof(ctx->group_key), POTR_FLAG_KEY, NULL, NULL, 0U);
+        output_ret = send_record(ctx, state, ctx->group_key, sizeof(ctx->group_key), POTR_FLAG_KEY, NULL, NULL, NULL);
         trace_output_failure("group key send", output_ret);
     }
     if (ctx->is_multi_peer && peer != NULL)
@@ -329,7 +371,7 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
         /* ピアの通信状態は相互認証が完了してから生成します。 */
         cplat_local_lock_unlock(ctx->callback_mutex);
         peer = potr_internal_peer_create(ctx, sender, path_idx);
-        cplat_local_lock_lock(ctx->callback_mutex);
+        cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
         if (peer != NULL)
         {
             peer->session_id = state->local_identifier;
@@ -354,12 +396,14 @@ out_unlock:
 
 /* Doxygen コメントは、宣言に記載 */
 
-void potr_internal_certificate_tick(potr_context *ctx, uint64_t now_ms)
+void potr_internal_certificate_tick(potr_context *ctx, cplat_monotonic_time now)
 {
     potr_internal_certificate_state *state;
     potr_internal_receiver *receiver;
     int output_ret;
     int retransmission_due;
+    int retry_elapsed;
+    int should_retry;
     int i;
 
     if (ctx == NULL || ctx->service.auth != POTR_AUTH_CERT || ctx->certificate_mutex == NULL ||
@@ -370,10 +414,10 @@ void potr_internal_certificate_tick(potr_context *ctx, uint64_t now_ms)
     state = &ctx->certificate;
     if (ctx->is_multi_peer)
     {
-        cplat_local_lock_lock(ctx->peers_mutex);
+        cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
     }
-    cplat_local_lock_lock(ctx->certificate_mutex);
-    cplat_local_lock_lock(ctx->callback_mutex);
+    cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
+    cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
     if (is_client(ctx))
     {
         /*
@@ -383,12 +427,16 @@ void potr_internal_certificate_tick(potr_context *ctx, uint64_t now_ms)
          * 新しい試行の ClientHello を既存の認証セッションで処理し、新しい試行が失敗するためです。
          */
         retransmission_due = is_retransmission_due(state);
-        if (((!state->established &&
-              (state->session == NULL || state->failed || state->retransmitted || retransmission_due)) ||
-             (uses_group_key(ctx) && state->established && !ctx->group_key_known) ||
-             (ctx->health_timeout_ms != 0U && now_ms - state->retry_ms >= ctx->health_timeout_ms &&
-              cplat_atomic_load_i32(&ctx->health_alive, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)) &&
-            ((state->session == NULL && !state->failed) || now_ms - state->retry_ms >= retry_interval(ctx)))
+        should_retry = (!state->established &&
+                        (state->session == NULL || state->failed || state->retransmitted || retransmission_due)) ||
+                       (uses_group_key(ctx) && state->established && !ctx->group_key_known) ||
+                       (ctx->health_timeout.control == POTR_TIME_CONTROL_VALUE &&
+                        !cplat_timespan_is_zero(ctx->health_timeout.value) &&
+                        elapsed_reaches(&now, &state->retry_at, ctx->health_timeout.value) &&
+                        cplat_atomic_load_i32(&ctx->health_alive, CPLAT_MEMORY_ORDER_ACQUIRE) == 0);
+        retry_elapsed =
+            (state->session == NULL && !state->failed) || elapsed_reaches(&now, &state->retry_at, retry_interval(ctx));
+        if (should_retry && retry_elapsed)
         {
             potr_internal_certificate_state_dispose(state);
             if (uses_group_key(ctx))
@@ -396,7 +444,7 @@ void potr_internal_certificate_tick(potr_context *ctx, uint64_t now_ms)
                 cplat_secure_zero(ctx->group_key, sizeof(ctx->group_key));
                 ctx->group_key_known = 0;
             }
-            if (start_session(ctx, state, 1, now_ms) == POTR_OK)
+            if (start_session(ctx, state, 1, now) == POTR_OK)
             {
                 for (i = 0; i < ctx->n_path; i++)
                 {
@@ -423,7 +471,7 @@ void potr_internal_certificate_tick(potr_context *ctx, uint64_t now_ms)
                  * 戻り値は明示的に破棄する。
                  */
                 (void)advance_session(state, NULL, 0U);
-                output_ret = flush_output(ctx, state, NULL, NULL, 0U, NULL);
+                output_ret = flush_output(ctx, state, NULL, NULL, NULL, NULL);
                 trace_output_failure("handshake output", output_ret);
             }
         }
@@ -456,9 +504,10 @@ void potr_internal_certificate_tick(potr_context *ctx, uint64_t now_ms)
     {
         for (i = 0; i < ctx->max_peers; i++)
         {
-            if (ctx->peers[i].active && ctx->health_timeout_ms != 0U &&
+            if (ctx->peers[i].active && ctx->health_timeout.control == POTR_TIME_CONTROL_VALUE &&
+                !cplat_timespan_is_zero(ctx->health_timeout.value) &&
                 cplat_atomic_load_i32(&ctx->peers[i].health_alive, CPLAT_MEMORY_ORDER_ACQUIRE) == 0 &&
-                now_ms - ctx->peers[i].certificate.retry_ms >= ctx->health_timeout_ms)
+                elapsed_reaches(&now, &ctx->peers[i].certificate.retry_at, ctx->health_timeout.value))
             {
                 /* 相互認証の後に通常パケットが届かないピアも上限から外します。 */
                 potr_internal_peer_free(ctx, &ctx->peers[i]);
@@ -490,8 +539,8 @@ int potr_internal_certificate_key(potr_context *ctx, const potr_internal_tx_sess
     {
         flags = cplat_ntoh16(flags);
     }
-    cplat_local_lock_lock(ctx->certificate_mutex);
-    cplat_local_lock_lock(ctx->callback_mutex);
+    cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
+    cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
     if (ctx->is_multi_peer)
     {
         state = NULL;
@@ -557,9 +606,9 @@ int potr_internal_certificate_connect(potr_context *ctx, cplat_socket socket, cp
     potr_packet packet;
     const potr_packet *input = first;
     uint8_t *wire;
-    uint64_t now_ms;
-    uint64_t deadline_ms;
-    uint32_t timeout;
+    cplat_monotonic_time now;
+    cplat_monotonic_time deadline;
+    cplat_timespan timeout;
     int ret = POTR_OK;
 
     if (ctx == NULL)
@@ -580,7 +629,7 @@ int potr_internal_certificate_connect(potr_context *ctx, cplat_socket socket, cp
     {
         return POTR_ERR_OUT_OF_MEMORY;
     }
-    cplat_local_lock_lock(ctx->certificate_mutex);
+    cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
     if (state->established)
     {
         if (first == NULL)
@@ -595,19 +644,26 @@ int potr_internal_certificate_connect(potr_context *ctx, cplat_socket socket, cp
         /* 接続を公開する前に切断した相手も、新しい ClientHello から再認証します。 */
     }
     potr_internal_certificate_state_dispose(state);
-    if (cplat_clock_get_monotonic_ms(&now_ms) != CPLAT_OK)
+    if (cplat_monotonic_time_now(&now) != CPLAT_OK)
     {
         ret = POTR_ERR_IO;
         goto out;
     }
-    timeout = ctx->health_timeout_ms;
-    if (timeout == 0U)
+    if (ctx->health_timeout.control != POTR_TIME_CONTROL_VALUE || cplat_timespan_is_zero(ctx->health_timeout.value))
     {
-        timeout = POTR_DEFAULT_TCP_HEALTH_TIMEOUT_MS;
+        timeout = milliseconds_span(POTR_DEFAULT_TCP_HEALTH_TIMEOUT_MS);
     }
-    deadline_ms = now_ms + (uint64_t)timeout;
+    else
+    {
+        timeout = ctx->health_timeout.value;
+    }
+    if (cplat_monotonic_time_add_timespan(&now, &timeout, &deadline) != CPLAT_OK)
+    {
+        ret = POTR_ERR_IO;
+        goto out;
+    }
 
-    ret = start_session(ctx, state, is_client(ctx), now_ms);
+    ret = start_session(ctx, state, is_client(ctx), now);
     if (ret != POTR_OK)
     {
         goto out;
@@ -617,14 +673,14 @@ int potr_internal_certificate_connect(potr_context *ctx, cplat_socket socket, cp
         ret = advance_session(state, NULL, 0U);
         if (ret == POTR_OK)
         {
-            ret = flush_output(ctx, state, watch, cancel, deadline_ms, NULL);
+            ret = flush_output(ctx, state, watch, cancel, &deadline, NULL);
         }
     }
     while (ret == POTR_OK && !state->established)
     {
         if (input == NULL)
         {
-            ret = read_stream_record(ctx, socket, watch, cancel, wire, &packet, deadline_ms);
+            ret = read_stream_record(ctx, socket, watch, cancel, wire, &packet, &deadline);
             if (ret != POTR_OK)
             {
                 break;
@@ -643,7 +699,7 @@ int potr_internal_certificate_connect(potr_context *ctx, cplat_socket socket, cp
         ret = advance_session(state, input->payload, input->payload_len);
         if (ret == POTR_OK)
         {
-            ret = flush_output(ctx, state, watch, cancel, deadline_ms, NULL);
+            ret = flush_output(ctx, state, watch, cancel, &deadline, NULL);
         }
         input = NULL;
     }
@@ -685,29 +741,32 @@ static int is_client(const potr_context *ctx)
     return !ctx->is_multi_peer && ctx->role == POTR_ROLE_SENDER;
 }
 
-static uint64_t retry_interval(const potr_context *ctx)
+static cplat_timespan retry_interval(const potr_context *ctx)
 {
-    if (ctx->health_interval_ms != 0U)
+    if (ctx->health_interval.control == POTR_TIME_CONTROL_VALUE && !cplat_timespan_is_zero(ctx->health_interval.value))
     {
-        return ctx->health_interval_ms;
+        return ctx->health_interval.value;
     }
     /* ヘルス チェック無効時も相互認証と DTLS 再送を継続します。 */
-    return POTR_DEFAULT_UDP_HEALTH_INTERVAL_MS;
+    return milliseconds_span(POTR_DEFAULT_UDP_HEALTH_INTERVAL_MS);
 }
 
-static void identity_bytes(uint8_t out[POTR_IDENTITY_SIZE], int64_t seconds, uint32_t identifier, int32_t nanoseconds)
+static void identity_bytes(uint8_t out[POTR_IDENTITY_SIZE], int64_t seconds, uint32_t identifier, int64_t nanoseconds)
 {
     uint64_t value = (uint64_t)seconds;
     size_t i;
 
-    for (i = 0U; i < POTR_IDENTITY_TV_SEC_SIZE; i++)
+    for (i = 0U; i < POTR_IDENTITY_UTC_SEC_SIZE; i++)
     {
-        out[POTR_IDENTITY_TV_SEC_OFF + i] = (uint8_t)(value >> ((POTR_IDENTITY_TV_SEC_SIZE - 1U - i) * 8U));
+        out[POTR_IDENTITY_UTC_SEC_OFF + i] = (uint8_t)(value >> ((POTR_IDENTITY_UTC_SEC_SIZE - 1U - i) * 8U));
     }
     identifier = cplat_hton32(identifier);
-    nanoseconds = (int32_t)cplat_hton32((uint32_t)nanoseconds);
     memcpy(out + POTR_IDENTITY_ID_OFF, &identifier, POTR_IDENTITY_ID_SIZE);
-    memcpy(out + POTR_IDENTITY_TV_NSEC_OFF, &nanoseconds, POTR_IDENTITY_TV_NSEC_SIZE);
+    value = (uint64_t)nanoseconds;
+    for (i = 0U; i < POTR_IDENTITY_UTC_NSEC_SIZE; i++)
+    {
+        out[POTR_IDENTITY_UTC_NSEC_OFF + i] = (uint8_t)(value >> ((POTR_IDENTITY_UTC_NSEC_SIZE - 1U - i) * 8U));
+    }
 }
 
 static int matches_identity(const potr_internal_certificate_state *state, const potr_packet *packet)
@@ -718,12 +777,13 @@ static int matches_identity(const potr_internal_certificate_state *state, const 
     return state->peer_known && memcmp(identity, state->peer_identity, sizeof(identity)) == 0;
 }
 
-static int start_session(potr_context *ctx, potr_internal_certificate_state *state, int client, uint64_t now_ms)
+static int start_session(potr_context *ctx, potr_internal_certificate_state *state, int client,
+                         cplat_monotonic_time now)
 {
     potr_internal_auth_role role = POTR_INTERNAL_AUTH_ROLE_SERVER;
     int ret;
 
-    state->retry_ms = now_ms;
+    state->retry_at = now;
     if (client)
     {
         role = POTR_INTERNAL_AUTH_ROLE_CLIENT;
@@ -733,7 +793,7 @@ static int start_session(potr_context *ctx, potr_internal_certificate_state *sta
     if (ctx->is_multi_peer)
     {
         if (cplat_random_bytes(&state->local_identifier, sizeof(state->local_identifier)) != CPLAT_OK ||
-            cplat_clock_get_realtime(&state->local_timestamp) != CPLAT_OK)
+            cplat_utc_time_now(&state->local_timestamp) != CPLAT_OK)
         {
             state->failed = 1;
             return POTR_ERR_IO;
@@ -819,7 +879,7 @@ static int advance_session(potr_internal_certificate_state *state, const uint8_t
 
 static int send_record(potr_context *ctx, potr_internal_certificate_state *state, const uint8_t *record, size_t length,
                        uint16_t flags, cplat_socket_watch *stream_watch, cplat_socket_wait_cancel *cancel,
-                       uint64_t deadline_ms)
+                       const cplat_monotonic_time *deadline)
 {
     potr_internal_packet_session_hdr header;
     potr_packet packet;
@@ -890,31 +950,30 @@ static int send_record(potr_context *ctx, potr_internal_certificate_state *state
         }
         if (stream_watch != NULL)
         {
-            uint64_t now_ms;
-            uint64_t remaining;
-            int wait_ms;
+            cplat_monotonic_time now;
+            cplat_timespan remaining;
             int send_rc;
             cplat_error detail;
 
-            if (cplat_clock_get_monotonic_ms(&now_ms) != CPLAT_OK)
+            if (deadline == NULL || cplat_monotonic_time_now(&now) != CPLAT_OK)
             {
                 ret = POTR_ERR_IO;
                 break;
             }
-            if (now_ms >= deadline_ms)
+            ret = remaining_until(&now, deadline, &remaining);
+            if (ret == CPLAT_ERR_TIMEOUT)
             {
                 ret = POTR_ERR_TIMEOUT;
                 break;
             }
-            remaining = deadline_ms - now_ms;
-            if (remaining > (uint64_t)POTR_WAIT_MS_MAX)
+            if (ret != CPLAT_OK)
             {
-                remaining = (uint64_t)POTR_WAIT_MS_MAX;
+                ret = POTR_ERR_IO;
+                break;
             }
-            wait_ms = (int)remaining;
 
             cplat_error_clear(&detail);
-            send_rc = cplat_socket_watch_send_all(stream_watch, wire, wire_len, cancel, wait_ms, &sent, &detail);
+            send_rc = cplat_socket_watch_send_all(stream_watch, wire, wire_len, cancel, remaining, &sent, &detail);
             if (send_rc != CPLAT_OK)
             {
                 /* 一部送信済み (sent > 0) の場合も接続は途中で切れているため、呼び出し元が接続を解放する。 */
@@ -934,7 +993,7 @@ static int send_record(potr_context *ctx, potr_internal_certificate_state *state
 }
 
 static int flush_output(potr_context *ctx, potr_internal_certificate_state *state, cplat_socket_watch *stream_watch,
-                        cplat_socket_wait_cancel *cancel, uint64_t deadline_ms, int *produced)
+                        cplat_socket_wait_cancel *cancel, const cplat_monotonic_time *deadline, int *produced)
 {
     uint8_t *record;
     size_t length;
@@ -993,7 +1052,7 @@ static int flush_output(potr_context *ctx, potr_internal_certificate_state *stat
         {
             *produced = 1;
         }
-        ret = send_record(ctx, state, record, length, POTR_FLAG_HANDSHAKE, stream_watch, cancel, deadline_ms);
+        ret = send_record(ctx, state, record, length, POTR_FLAG_HANDSHAKE, stream_watch, cancel, deadline);
         if (ret != POTR_OK)
         {
             break;
@@ -1017,7 +1076,8 @@ static void trace_output_failure(const char *operation, int ret)
 }
 
 /* callback_mutex と certificate_mutex を保持して受信者管理表を共用します。 */
-static potr_internal_receiver *find_receiver(potr_context *ctx, const potr_packet *packet, int create, uint64_t now_ms)
+static potr_internal_receiver *find_receiver(potr_context *ctx, const potr_packet *packet, int create,
+                                             cplat_monotonic_time now)
 {
     potr_internal_receiver *receiver;
     potr_internal_receiver *oldest = NULL;
@@ -1030,13 +1090,17 @@ static potr_internal_receiver *find_receiver(potr_context *ctx, const potr_packe
     }
     for (receiver = ctx->receivers; receiver != NULL; receiver = receiver->next)
     {
+        int retired_order = -1;
+
         if (receiver->session_id == packet->session_id && receiver->session_tv_sec == packet->session_tv_sec &&
             receiver->session_tv_nsec == packet->session_tv_nsec)
         {
             return receiver;
         }
-        if (!receiver->active && now_ms - receiver->certificate.retry_ms >= retry_interval(ctx) &&
-            (oldest == NULL || receiver->retired_ms < oldest->retired_ms))
+        if (!receiver->active && elapsed_reaches(&now, &receiver->certificate.retry_at, retry_interval(ctx)) &&
+            (oldest == NULL ||
+             (cplat_monotonic_time_compare(&receiver->retired_at, &oldest->retired_at, &retired_order) == CPLAT_OK &&
+              retired_order < 0)))
         {
             oldest = receiver;
         }
@@ -1071,30 +1135,30 @@ static potr_internal_receiver *find_receiver(potr_context *ctx, const potr_packe
     receiver->session_id = packet->session_id;
     receiver->session_tv_sec = packet->session_tv_sec;
     receiver->session_tv_nsec = packet->session_tv_nsec;
-    receiver->retired_ms = now_ms;
+    receiver->retired_at = now;
     return receiver;
 }
 
 static potr_internal_peer_context *find_peer(potr_context *ctx, const potr_packet *packet)
 {
-    cplat_timespec timestamp;
+    cplat_utc_time timestamp;
 
     session_ts_from_hdr(packet->session_tv_sec, packet->session_tv_nsec, &timestamp);
     return potr_internal_peer_find_by_session(ctx, packet->session_id, &timestamp);
 }
 
-/* DTLS の再送の期限が到来している (残り 0 [ms]) かを返します。 */
+/* DTLS の再送期限が到来している (残り 0 秒) かを返します。 */
 static int is_retransmission_due(potr_internal_certificate_state *state)
 {
-    uint32_t timeout_ms = 0U;
+    cplat_timespan timeout = cplat_timespan_zero();
     int has_timeout = 0;
 
     if (state->session == NULL || state->failed)
     {
         return 0;
     }
-    return potr_internal_auth_session_get_timeout_ms(state->session, &has_timeout, &timeout_ms) == POTR_OK &&
-           has_timeout && timeout_ms == 0U;
+    return potr_internal_auth_session_get_timeout(state->session, &has_timeout, &timeout) == POTR_OK && has_timeout &&
+           cplat_timespan_is_zero(timeout);
 }
 
 /* 再送の期限が到来した試行の直近の flight を、DTLS の再送として送出し直します。 */
@@ -1118,7 +1182,7 @@ static void retransmit_session(potr_context *ctx, potr_internal_certificate_stat
         cplat_secure_zero(state->send_key, sizeof(state->send_key));
         cplat_secure_zero(state->receive_key, sizeof(state->receive_key));
     }
-    output_ret = flush_output(ctx, state, NULL, NULL, 0U, NULL);
+    output_ret = flush_output(ctx, state, NULL, NULL, NULL, NULL);
     trace_output_failure("handshake output", output_ret);
 }
 
@@ -1131,15 +1195,15 @@ static void tick_session(potr_context *ctx, potr_internal_certificate_state *sta
 }
 
 static int read_stream_bytes(potr_context *ctx, cplat_socket socket, cplat_socket_watch *watch,
-                             cplat_socket_wait_cancel *cancel, uint8_t *bytes, size_t length, uint64_t deadline)
+                             cplat_socket_wait_cancel *cancel, uint8_t *bytes, size_t length,
+                             const cplat_monotonic_time *deadline)
 {
     size_t used = 0U;
 
     while (used < length)
     {
-        uint64_t now_ms;
-        uint64_t remaining;
-        int wait_ms;
+        cplat_monotonic_time now;
+        cplat_timespan remaining;
         unsigned char ready = 0U;
         cplat_error detail;
         int wait_result;
@@ -1150,23 +1214,22 @@ static int read_stream_bytes(potr_context *ctx, cplat_socket socket, cplat_socke
         {
             return POTR_ERR_CANCELED;
         }
-        if (cplat_clock_get_monotonic_ms(&now_ms) != CPLAT_OK)
+        if (deadline == NULL || cplat_monotonic_time_now(&now) != CPLAT_OK)
         {
             return POTR_ERR_IO;
         }
-        if (now_ms >= deadline)
+        wait_result = remaining_until(&now, deadline, &remaining);
+        if (wait_result == CPLAT_ERR_TIMEOUT)
         {
             return POTR_ERR_TIMEOUT;
         }
-        remaining = deadline - now_ms;
-        if (remaining > (uint64_t)POTR_WAIT_MS_MAX)
+        if (wait_result != CPLAT_OK)
         {
-            remaining = (uint64_t)POTR_WAIT_MS_MAX;
+            return POTR_ERR_IO;
         }
-        wait_ms = (int)remaining;
 
         cplat_error_clear(&detail);
-        wait_result = cplat_socket_watch_wait_readable_multi(&watch, 1U, cancel, wait_ms, &ready, &detail);
+        wait_result = cplat_socket_watch_wait_readable_multi(&watch, 1U, cancel, remaining, &ready, &detail);
         if (wait_result != CPLAT_OK)
         {
             return potr_internal_result_from_socket_result(wait_result, &detail);
@@ -1192,7 +1255,8 @@ static int read_stream_bytes(potr_context *ctx, cplat_socket socket, cplat_socke
 }
 
 static int read_stream_record(potr_context *ctx, cplat_socket socket, cplat_socket_watch *watch,
-                              cplat_socket_wait_cancel *cancel, uint8_t *wire, potr_packet *packet, uint64_t deadline)
+                              cplat_socket_wait_cancel *cancel, uint8_t *wire, potr_packet *packet,
+                              const cplat_monotonic_time *deadline)
 {
     uint16_t length;
     int ret;

@@ -10,8 +10,24 @@
     #define _HAS_STD_BYTE 0
 #endif /* PLATFORM_WINDOWS */
 #include <testfw.h>
+#include <mock_cplat.h>
 #include <porter/protocol/path_group.h>
 #include <cstring>
+
+static cplat_timespan span_from_ms(int64_t milliseconds)
+{
+    return cplat_timespan{milliseconds / 1000, (milliseconds % 1000) * 1000000};
+}
+
+static cplat_monotonic_time monotonic_at_ms(int64_t milliseconds)
+{
+    return cplat_monotonic_time{milliseconds / 1000, (milliseconds % 1000) * 1000000};
+}
+
+static cplat_monotonic_time advance_ms(cplat_monotonic_time value, int64_t milliseconds)
+{
+    return monotonic_at_ms(value.tv_sec * 1000 + value.tv_nsec / 1000000 + milliseconds);
+}
 
 // 経路構成に応じて最上位を選び、グループ内の全断で切り替えることの確認
 TEST(pathGroupTest, two_paths_four_groups)
@@ -21,10 +37,10 @@ TEST(pathGroupTest, two_paths_four_groups)
     potr_internal_path_group_state state = {};
     potr_internal_path_group_result selection = {};
     input.type = POTR_TYPE_UNICAST_BIDIR;
-    input.interval_ms = 10;
-    input.timeout_ms = 100;
-    input.failback_ms = 50;
-    input.now_ms = 1000;
+    input.interval = span_from_ms(10);
+    input.timeout = span_from_ms(100);
+    input.failback = span_from_ms(50);
+    input.now = monotonic_at_ms(1000);
     const uint8_t groups[POTR_MAX_PATH] = {1, 1, 2, 2, 3, 3, 4, 4};
     std::memcpy(input.group, groups, sizeof(groups));
     std::memset(input.available, 1, sizeof(input.available));
@@ -62,10 +78,10 @@ TEST(pathGroupTest, eight_paths_one_group)
     potr_internal_path_group_state state = {};
     potr_internal_path_group_result selection = {};
     input.type = POTR_TYPE_UNICAST_BIDIR;
-    input.interval_ms = 10;
-    input.timeout_ms = 100;
-    input.failback_ms = 50;
-    input.now_ms = 1000;
+    input.interval = span_from_ms(10);
+    input.timeout = span_from_ms(100);
+    input.failback = span_from_ms(50);
+    input.now = monotonic_at_ms(1000);
     const uint8_t groups[POTR_MAX_PATH] = {1, 1, 1, 1, 1, 1, 1, 1};
     std::memcpy(input.group, groups, sizeof(groups));
     std::memset(input.available, 1, sizeof(input.available));
@@ -103,10 +119,10 @@ TEST(pathGroupTest, three_and_five_paths)
     potr_internal_path_group_state state = {};
     potr_internal_path_group_result selection = {};
     input.type = POTR_TYPE_UNICAST_BIDIR;
-    input.interval_ms = 10;
-    input.timeout_ms = 100;
-    input.failback_ms = 50;
-    input.now_ms = 1000;
+    input.interval = span_from_ms(10);
+    input.timeout = span_from_ms(100);
+    input.failback = span_from_ms(50);
+    input.now = monotonic_at_ms(1000);
     const uint8_t groups[POTR_MAX_PATH] = {1, 1, 1, 2, 2, 2, 2, 2};
     std::memcpy(input.group, groups, sizeof(groups));
     std::memset(input.available, 1, sizeof(input.available));
@@ -144,10 +160,10 @@ TEST(pathGroupTest, groups_one_and_three)
     potr_internal_path_group_state state = {};
     potr_internal_path_group_result selection = {};
     input.type = POTR_TYPE_UNICAST_BIDIR;
-    input.interval_ms = 10;
-    input.timeout_ms = 100;
-    input.failback_ms = 50;
-    input.now_ms = 1000;
+    input.interval = span_from_ms(10);
+    input.timeout = span_from_ms(100);
+    input.failback = span_from_ms(50);
+    input.now = monotonic_at_ms(1000);
     const uint8_t groups[POTR_MAX_PATH] = {1, 1, 3, 3, 3, 3, 3, 3};
     std::memcpy(input.group, groups, sizeof(groups));
     std::memset(input.available, 1, sizeof(input.available));
@@ -185,10 +201,10 @@ TEST(pathGroupTest, failback_parallel_then_upper_only)
     potr_internal_path_group_state state = {};
     potr_internal_path_group_result selection = {};
     input.type = POTR_TYPE_UNICAST_BIDIR;
-    input.interval_ms = 10;
-    input.timeout_ms = 100;
-    input.failback_ms = 50;
-    input.now_ms = 1000;
+    input.interval = span_from_ms(10);
+    input.timeout = span_from_ms(100);
+    input.failback = span_from_ms(50);
+    input.now = monotonic_at_ms(1000);
     input.group[0] = 1;
     input.group[1] = 3;
     input.available[0] = input.available[1] = 1;
@@ -199,7 +215,7 @@ TEST(pathGroupTest, failback_parallel_then_upper_only)
     // Pre-Assert
     // Act
     potr_internal_path_group_evaluate(&input, &state, &state, &waiting);
-    input.now_ms += 50;
+    input.now = advance_ms(input.now, 50);
     potr_internal_path_group_evaluate(&input, &state, &state, &selection);
     // [手順] - 上位回復時と待機期限に判定する。
     // Assert
@@ -220,10 +236,10 @@ TEST(pathGroupTest, unstable_recovery_cancels_wait)
     potr_internal_path_group_state state = {};
     potr_internal_path_group_result selection = {};
     input.type = POTR_TYPE_UNICAST_BIDIR;
-    input.interval_ms = 10;
-    input.timeout_ms = 100;
-    input.failback_ms = 50;
-    input.now_ms = 1000;
+    input.interval = span_from_ms(10);
+    input.timeout = span_from_ms(100);
+    input.failback = span_from_ms(50);
+    input.now = monotonic_at_ms(1000);
     input.group[0] = 1;
     input.group[1] = 2;
     input.available[0] = input.available[1] = 1;
@@ -234,10 +250,10 @@ TEST(pathGroupTest, unstable_recovery_cancels_wait)
     // Pre-Assert
     // Act
     potr_internal_path_group_evaluate(&input, &state, &state, &selection);
-    input.now_ms += 40;
+    input.now = advance_ms(input.now, 40);
     input.reachable[0] = 0;
     potr_internal_path_group_evaluate(&input, &state, &state, &canceled);
-    input.now_ms += 40;
+    input.now = advance_ms(input.now, 40);
     input.reachable[0] = 1;
     potr_internal_path_group_evaluate(&input, &state, &state, &selection);
     // [手順] - 上位グループの回復、不達、再回復を順に判定する。
@@ -245,7 +261,8 @@ TEST(pathGroupTest, unstable_recovery_cancels_wait)
     EXPECT_EQ(2U, canceled.data_paths); // [確認_正常系] - 再不達では選択中だけへ送ること。
     EXPECT_EQ(3U, selection.data_paths); // [確認_正常系] - 再回復直後は並行送信すること。
     EXPECT_EQ(2U, state.selected); // [確認_正常系] - 前回の待機時間を引き継がないこと。
-    EXPECT_EQ(input.now_ms, state.candidate_since_ms); // [確認_正常系] - 再回復した時刻から待ち直すこと。
+    EXPECT_EQ(input.now.tv_sec, state.candidate_since.tv_sec); // [確認_正常系] - 再回復した単調時刻から待ち直すこと。
+    EXPECT_EQ(input.now.tv_nsec, state.candidate_since.tv_nsec); // [確認_正常系] - ナノ秒部も再回復した時刻と一致すること。
 }
 
 // 複数の上位回復では最上位を切り戻し候補にすることの確認
@@ -256,10 +273,10 @@ TEST(pathGroupTest, highest_recovery_replaces_candidate)
     potr_internal_path_group_state state = {};
     potr_internal_path_group_result selection = {};
     input.type = POTR_TYPE_UNICAST_BIDIR;
-    input.interval_ms = 10;
-    input.timeout_ms = 100;
-    input.failback_ms = 50;
-    input.now_ms = 1000;
+    input.interval = span_from_ms(10);
+    input.timeout = span_from_ms(100);
+    input.failback = span_from_ms(50);
+    input.now = monotonic_at_ms(1000);
     input.group[0] = 1;
     input.group[1] = 2;
     input.group[2] = 4;
@@ -270,14 +287,15 @@ TEST(pathGroupTest, highest_recovery_replaces_candidate)
     // Pre-Assert
     // Act
     potr_internal_path_group_evaluate(&input, &state, &state, &selection);
-    input.now_ms += 40;
+    input.now = advance_ms(input.now, 40);
     input.reachable[0] = 1;
     potr_internal_path_group_evaluate(&input, &state, &state, &selection);
     // [手順] - グループ 2 の回復後にグループ 1 を回復させる。
     // Assert
     EXPECT_EQ(1U, state.candidate); // [確認_正常系] - 最上位を候補にすること。
     EXPECT_EQ(5U, selection.data_paths); // [確認_正常系] - 候補と現在の 2 グループだけを選ぶこと。
-    EXPECT_EQ(input.now_ms, state.candidate_since_ms); // [確認_正常系] - 候補の変更時から待つこと。
+    EXPECT_EQ(input.now.tv_sec, state.candidate_since.tv_sec); // [確認_正常系] - 候補変更時の単調時刻から待つこと。
+    EXPECT_EQ(input.now.tv_nsec, state.candidate_since.tv_nsec); // [確認_正常系] - ナノ秒部も候補変更時刻と一致すること。
 }
 
 // 切り戻し時間 0 では実効タイムアウトの間待つことの確認
@@ -288,24 +306,24 @@ TEST(pathGroupTest, zero_failback_uses_effective_timeout)
     potr_internal_path_group_state state = {};
     potr_internal_path_group_result selection = {};
     input.type = POTR_TYPE_UNICAST_BIDIR;
-    input.interval_ms = 10;
-    input.timeout_ms = 100;
-    input.failback_ms = 50;
-    input.now_ms = 1000;
+    input.interval = span_from_ms(10);
+    input.timeout = span_from_ms(100);
+    input.failback = span_from_ms(50);
+    input.now = monotonic_at_ms(1000);
     input.group[0] = 1;
     input.group[1] = 2;
     input.available[0] = input.available[1] = 1;
     input.reachable[0] = input.reachable[1] = 1;
-    input.failback_ms = 0;
+    input.failback = cplat_timespan_zero();
     state.selected = 2;
     state.confirmed = 1;
     potr_internal_path_group_result before_deadline = {};
     // Pre-Assert
     // Act
     potr_internal_path_group_evaluate(&input, &state, &state, &selection);
-    input.now_ms += 99;
+    input.now = advance_ms(input.now, 99);
     potr_internal_path_group_evaluate(&input, &state, &state, &before_deadline);
-    input.now_ms++;
+    input.now = advance_ms(input.now, 1);
     potr_internal_path_group_evaluate(&input, &state, &state, &selection);
     // [手順] - 実効タイムアウトの直前と期限で判定する。
     // Assert
@@ -321,10 +339,10 @@ TEST(pathGroupTest, tcp_switch_requires_replay_but_failback_does_not)
     potr_internal_path_group_state state = {};
     potr_internal_path_group_result selection = {};
     input.type = POTR_TYPE_UNICAST_BIDIR;
-    input.interval_ms = 10;
-    input.timeout_ms = 100;
-    input.failback_ms = 50;
-    input.now_ms = 1000;
+    input.interval = span_from_ms(10);
+    input.timeout = span_from_ms(100);
+    input.failback = span_from_ms(50);
+    input.now = monotonic_at_ms(1000);
     input.type = POTR_TYPE_TCP;
     input.group[0] = 1;
     input.group[1] = 2;
@@ -355,12 +373,12 @@ TEST(pathGroupTest, oneway_startup_then_no_reports)
     potr_internal_path_group_state state = {};
     potr_internal_path_group_result selection = {};
     input.type = POTR_TYPE_UNICAST_BIDIR;
-    input.interval_ms = 10;
-    input.timeout_ms = 100;
-    input.failback_ms = 50;
-    input.now_ms = 1000;
+    input.interval = span_from_ms(10);
+    input.timeout = span_from_ms(100);
+    input.failback = span_from_ms(50);
+    input.now = monotonic_at_ms(1000);
     input.type = POTR_TYPE_UNICAST;
-    input.started_ms = 1000;
+    input.started_at = monotonic_at_ms(1000);
     input.group[0] = 2;
     input.group[1] = 4;
     input.available[0] = input.available[1] = 1;
@@ -368,7 +386,7 @@ TEST(pathGroupTest, oneway_startup_then_no_reports)
     // Pre-Assert
     // Act
     potr_internal_path_group_evaluate(&input, &state, &state, &initial);
-    input.now_ms += 100;
+    input.now = advance_ms(input.now, 100);
     potr_internal_path_group_evaluate(&input, &state, &state, &selection);
     // [手順] - 報告を受け取らず起動直後とタイムアウト経過時を判定する。
     // Assert
@@ -391,8 +409,8 @@ TEST(pathGroupTest, all_groups_unreachable)
         potr_internal_path_group_input input = {};
         potr_internal_path_group_state state = {};
         input.type = types[i];
-        input.interval_ms = 10;
-        input.timeout_ms = 100;
+        input.interval = span_from_ms(10);
+        input.timeout = span_from_ms(100);
         input.report_received = 1;
         input.group[0] = 1;
         input.group[1] = 3;
@@ -427,8 +445,8 @@ TEST(pathGroupTest, raw_and_disabled_health_use_all_available_paths)
     input.group[0] = 1;
     input.group[2] = 4;
     input.available[0] = input.available[2] = 1;
-    input.interval_ms = 10;
-    input.timeout_ms = 100;
+    input.interval = span_from_ms(10);
+    input.timeout = span_from_ms(100);
     // Pre-Assert
     // Act
     input.type = POTR_TYPE_UNICAST_RAW;
@@ -438,10 +456,10 @@ TEST(pathGroupTest, raw_and_disabled_health_use_all_available_paths)
     input.type = POTR_TYPE_BROADCAST_RAW;
     potr_internal_path_group_evaluate(&input, &state, &state, &results[2]);
     input.type = POTR_TYPE_TCP;
-    input.interval_ms = 0;
+    input.interval = cplat_timespan_zero();
     potr_internal_path_group_evaluate(&input, &state, &state, &results[3]);
-    input.interval_ms = 10;
-    input.timeout_ms = 0;
+    input.interval = span_from_ms(10);
+    input.timeout = cplat_timespan_zero();
     potr_internal_path_group_evaluate(&input, &state, &state, &results[4]);
     // [手順] - RAW 3 種と監視間隔 0、タイムアウト 0 を判定する。
     // Assert
@@ -460,8 +478,8 @@ TEST(pathGroupTest, unavailable_upper_group_is_not_selected)
     potr_internal_path_group_state state = {};
     potr_internal_path_group_result selection = {};
     input.type = POTR_TYPE_TCP;
-    input.interval_ms = 10;
-    input.timeout_ms = 100;
+    input.interval = span_from_ms(10);
+    input.timeout = span_from_ms(100);
     input.group[0] = 1;
     input.group[1] = 3;
     input.reachable[0] = input.reachable[1] = 1;

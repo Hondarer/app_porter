@@ -12,13 +12,11 @@
  */
 
 #include <assert.h>
-#include <limits.h>
 #include <string.h>
 
 #include <cplat/base/error.h>
 #include <cplat/base/result.h>
-#include <cplat/base/wait.h>
-#include <cplat/clock/clock.h>
+#include <cplat/clock/monotonic_time.h>
 #include <cplat/net/byteorder.h>
 #include <cplat/net/socket.h>
 #include <cplat/sync/atomic.h>
@@ -30,62 +28,66 @@
 #include <porter/infra/potr_socket_io.h>
 #include <porter/protocol/packet.h>
 
-static_assert(POTR_UDP_SEND_TIMEOUT_MS > 0U && POTR_UDP_SEND_TIMEOUT_MS <= POTR_WAIT_MS_MAX,
-              "porter: POTR_UDP_SEND_TIMEOUT_MS out of range");
-static_assert(POTR_TCP_SEND_WAIT_SLICE_MS > 0U && POTR_TCP_SEND_WAIT_SLICE_MS <= POTR_WAIT_MS_MAX,
-              "porter: POTR_TCP_SEND_WAIT_SLICE_MS out of range");
+static_assert(POTR_UDP_SEND_TIMEOUT_MS > 0U, "porter: UDP send timeout must be positive");
+static_assert(POTR_TCP_SEND_WAIT_SLICE_MS > 0U, "porter: TCP send wait slice must be positive");
 
 static int udp_sendto_locked(potr_context *ctx, cplat_socket_watch *watch, const void *buf, size_t len,
                              const cplat_ipv4_endpoint *endpoint, cplat_error *detail_out);
-static int udp_wait_send_ready(potr_context *ctx, cplat_socket_watch *watch, int *has_deadline, uint64_t *deadline_ms,
-                               cplat_error *detail);
+static int udp_wait_send_ready(potr_context *ctx, cplat_socket_watch *watch, int *has_deadline,
+                               cplat_monotonic_time *deadline, cplat_error *detail);
 
 /* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_tcp_close_deadline_publish(potr_context *ctx)
 {
-    uint64_t now_ms = 0U;
-    uint64_t deadline_ms;
+    cplat_monotonic_time now = {0, 0};
+    cplat_timespan timeout = {0, 0};
+    cplat_monotonic_time deadline = {0, 0};
 
     if (ctx == NULL)
     {
         return;
     }
 
-    if (cplat_atomic_load_i32(&ctx->tcp_close_deadline_active, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
+    if (ctx->tcp_state_mutex == NULL)
     {
         return;
     }
 
-    if (cplat_clock_get_monotonic_ms(&now_ms) != CPLAT_OK)
+    cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
+    if (cplat_atomic_load_i32(&ctx->tcp_close_deadline_active, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
     {
-        /* 単調時刻が取得できない場合でも期限超過扱いとして待機を打ち切る。 */
-        deadline_ms = 0U;
+        if (ctx->global.tcp_close_timeout.control == POTR_TIME_CONTROL_VALUE)
+        {
+            timeout = ctx->global.tcp_close_timeout.value;
+        }
+        if (cplat_monotonic_time_now(&now) != CPLAT_OK ||
+            cplat_monotonic_time_add_timespan(&now, &timeout, &deadline) != CPLAT_OK)
+        {
+            /* 単調時刻を取得できない場合でも期限超過扱いとして待機を打ち切る。 */
+            deadline = (cplat_monotonic_time){0, 0};
+        }
+        ctx->tcp_close_deadline_at = deadline;
+        cplat_atomic_store_i32(&ctx->tcp_close_deadline_active, 1, CPLAT_MEMORY_ORDER_RELEASE);
     }
-    else
-    {
-        deadline_ms = now_ms + (uint64_t)ctx->global.tcp_close_timeout_ms;
-    }
-
-    cplat_atomic_store_u64(&ctx->tcp_close_deadline_ms, deadline_ms, CPLAT_MEMORY_ORDER_RELEASE);
-    cplat_atomic_store_i32(&ctx->tcp_close_deadline_active, 1, CPLAT_MEMORY_ORDER_RELEASE);
+    cplat_local_lock_unlock(ctx->tcp_state_mutex);
 }
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_internal_tcp_close_remaining_ms(const potr_context *ctx, int *has_deadline_out, int *remaining_ms_out)
+int potr_internal_tcp_close_remaining(potr_context *ctx, int *has_deadline_out, cplat_timespan *remaining_out)
 {
-    uint64_t deadline_ms;
-    uint64_t now_ms;
-    uint64_t diff;
+    cplat_monotonic_time deadline;
+    cplat_monotonic_time now;
+    int order = 0;
 
     if (has_deadline_out != NULL)
     {
         *has_deadline_out = 0;
     }
-    if (remaining_ms_out != NULL)
+    if (remaining_out != NULL)
     {
-        *remaining_ms_out = CPLAT_WAIT_FOREVER;
+        *remaining_out = cplat_timespan_infinity();
     }
 
     if (ctx == NULL)
@@ -103,35 +105,39 @@ int potr_internal_tcp_close_remaining_ms(const potr_context *ctx, int *has_deadl
         *has_deadline_out = 1;
     }
 
-    deadline_ms = cplat_atomic_load_u64(&ctx->tcp_close_deadline_ms, CPLAT_MEMORY_ORDER_ACQUIRE);
-
-    if (cplat_clock_get_monotonic_ms(&now_ms) != CPLAT_OK)
+    if (ctx->tcp_state_mutex == NULL)
     {
-        if (remaining_ms_out != NULL)
+        return POTR_ERR_INVALID_ARGUMENT;
+    }
+    cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
+    deadline = ctx->tcp_close_deadline_at;
+    cplat_local_lock_unlock(ctx->tcp_state_mutex);
+
+    if (cplat_monotonic_time_now(&now) != CPLAT_OK)
+    {
+        if (remaining_out != NULL)
         {
-            *remaining_ms_out = 0;
+            *remaining_out = cplat_timespan_zero();
         }
         return POTR_ERR_IO;
     }
 
-    if (now_ms >= deadline_ms)
+    if (cplat_monotonic_time_compare(&now, &deadline, &order) != CPLAT_OK)
     {
-        if (remaining_ms_out != NULL)
+        return POTR_ERR_IO;
+    }
+    if (order >= 0)
+    {
+        if (remaining_out != NULL)
         {
-            *remaining_ms_out = 0;
+            *remaining_out = cplat_timespan_zero();
         }
         return POTR_ERR_TIMEOUT;
     }
 
-    diff = deadline_ms - now_ms;
-    if (diff > (uint64_t)POTR_WAIT_MS_MAX)
+    if (remaining_out != NULL && cplat_monotonic_time_difference(&deadline, &now, remaining_out) != CPLAT_OK)
     {
-        diff = (uint64_t)POTR_WAIT_MS_MAX;
-    }
-
-    if (remaining_ms_out != NULL)
-    {
-        *remaining_ms_out = (int)diff;
+        return POTR_ERR_IO;
     }
 
     return POTR_OK;
@@ -151,7 +157,7 @@ void potr_internal_tcp_conn_request_close(potr_context *ctx, int path_idx, uint6
         return;
     }
 
-    cplat_local_lock_lock(ctx->tcp_lifecycle_mutex[path_idx]);
+    cplat_local_lock_lock(ctx->tcp_lifecycle_mutex[path_idx], cplat_timespan_infinity());
 
     if (ctx->tcp_conn_generation[path_idx] != 0U &&
         (generation == 0U || ctx->tcp_conn_generation[path_idx] == generation))
@@ -213,8 +219,8 @@ void potr_internal_tcp_conn_release(potr_context *ctx, int path_idx, uint64_t ge
      * 使用中のソケットを別スレッドから閉じない規則に従う。
      * see: https://learn.microsoft.com/en-us/windows/win32/api/winsock/nf-winsock-closesocket
      */
-    cplat_local_lock_lock(ctx->tcp_send_mutex[path_idx]);
-    cplat_local_lock_lock(ctx->tcp_lifecycle_mutex[path_idx]);
+    cplat_local_lock_lock(ctx->tcp_send_mutex[path_idx], cplat_timespan_infinity());
+    cplat_local_lock_lock(ctx->tcp_lifecycle_mutex[path_idx], cplat_timespan_infinity());
 
     if (ctx->tcp_conn_generation[path_idx] == generation)
     {
@@ -268,7 +274,7 @@ int potr_internal_udp_sendto(potr_context *ctx, int path_idx, const void *buf, s
 
     if (ctx->udp_send_mutex[path_idx] != NULL)
     {
-        cplat_local_lock_lock(ctx->udp_send_mutex[path_idx]);
+        cplat_local_lock_lock(ctx->udp_send_mutex[path_idx], cplat_timespan_infinity());
     }
 
     watch = ctx->udp_watch[path_idx];
@@ -296,7 +302,7 @@ int potr_internal_udp_sendto_multi(potr_context *ctx, int path_idx, const cplat_
 {
     cplat_socket_watch *watch;
     int has_deadline = 0;
-    uint64_t deadline_ms = 0U;
+    cplat_monotonic_time deadline = {0, 0};
     size_t next = 0U;
     size_t i;
 
@@ -316,7 +322,7 @@ int potr_internal_udp_sendto_multi(potr_context *ctx, int path_idx, const cplat_
 
     if (ctx->udp_send_mutex[path_idx] != NULL)
     {
-        cplat_local_lock_lock(ctx->udp_send_mutex[path_idx]);
+        cplat_local_lock_lock(ctx->udp_send_mutex[path_idx], cplat_timespan_infinity());
     }
 
     watch = ctx->udp_watch[path_idx];
@@ -354,7 +360,7 @@ int potr_internal_udp_sendto_multi(potr_context *ctx, int path_idx, const cplat_
 
         if (send_rc == CPLAT_ERR_WOULD_BLOCK)
         {
-            int wait_result = udp_wait_send_ready(ctx, watch, &has_deadline, &deadline_ms, &detail);
+            int wait_result = udp_wait_send_ready(ctx, watch, &has_deadline, &deadline, &detail);
 
             if (wait_result == POTR_OK)
             {
@@ -424,7 +430,7 @@ int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const voi
         return POTR_ERR_DISCONNECTED;
     }
 
-    cplat_local_lock_lock(ctx->tcp_lifecycle_mutex[path_idx]);
+    cplat_local_lock_lock(ctx->tcp_lifecycle_mutex[path_idx], cplat_timespan_infinity());
     if (ctx->tcp_conn_fd[path_idx] != CPLAT_INVALID_SOCKET && ctx->tcp_conn_watch[path_idx] != NULL &&
         ctx->tcp_conn_generation[path_idx] != 0U && ctx->tcp_conn_closing[path_idx] == 0)
     {
@@ -442,13 +448,13 @@ int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const voi
     while (total_sent < len)
     {
         int has_deadline = 0;
-        int remaining_ms = CPLAT_WAIT_FOREVER;
+        cplat_timespan remaining = cplat_timespan_infinity();
         int dl_rc;
         int closing = 0;
         size_t chunk_sent = 0U;
         int send_rc;
 
-        cplat_local_lock_lock(ctx->tcp_lifecycle_mutex[path_idx]);
+        cplat_local_lock_lock(ctx->tcp_lifecycle_mutex[path_idx], cplat_timespan_infinity());
         if (ctx->tcp_conn_generation[path_idx] != generation || ctx->tcp_conn_closing[path_idx] != 0)
         {
             closing = 1;
@@ -461,7 +467,7 @@ int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const voi
             break;
         }
 
-        dl_rc = potr_internal_tcp_close_remaining_ms(ctx, &has_deadline, &remaining_ms);
+        dl_rc = potr_internal_tcp_close_remaining(ctx, &has_deadline, &remaining);
         if (dl_rc != POTR_OK)
         {
             potr_internal_tcp_conn_request_close(ctx, path_idx, generation);
@@ -486,10 +492,11 @@ int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const voi
 
         if (send_rc == CPLAT_ERR_WOULD_BLOCK)
         {
-            int wait_ms = (int)POTR_TCP_SEND_WAIT_SLICE_MS;
+            cplat_timespan wait = {(int64_t)(POTR_TCP_SEND_WAIT_SLICE_MS / 1000U),
+                                   (int64_t)(POTR_TCP_SEND_WAIT_SLICE_MS % 1000U) * INT64_C(1000000)};
             int wait_rc;
 
-            dl_rc = potr_internal_tcp_close_remaining_ms(ctx, &has_deadline, &remaining_ms);
+            dl_rc = potr_internal_tcp_close_remaining(ctx, &has_deadline, &remaining);
             if (dl_rc != POTR_OK)
             {
                 potr_internal_tcp_conn_request_close(ctx, path_idx, generation);
@@ -497,13 +504,17 @@ int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const voi
                 break;
             }
 
-            if (has_deadline != 0 && remaining_ms < wait_ms)
+            if (has_deadline != 0)
             {
-                wait_ms = remaining_ms;
+                int order = 0;
+                if (cplat_timespan_compare(&remaining, &wait, &order) == CPLAT_OK && order < 0)
+                {
+                    wait = remaining;
+                }
             }
 
             cplat_error_clear(&detail);
-            wait_rc = cplat_socket_watch_wait_writable(watch, cancel, wait_ms, &detail);
+            wait_rc = cplat_socket_watch_wait_writable(watch, cancel, wait, &detail);
             if (wait_rc == CPLAT_OK || wait_rc == CPLAT_ERR_TIMEOUT)
             {
                 /*
@@ -564,7 +575,7 @@ int potr_internal_tcp_send_all(potr_context *ctx, int path_idx, const void *buf,
         return POTR_ERR_DISCONNECTED;
     }
 
-    cplat_local_lock_lock(ctx->tcp_send_mutex[path_idx]);
+    cplat_local_lock_lock(ctx->tcp_send_mutex[path_idx], cplat_timespan_infinity());
     result = potr_internal_tcp_send_all_locked(ctx, path_idx, buf, len, sent_out, detail_out);
     cplat_local_lock_unlock(ctx->tcp_send_mutex[path_idx]);
 
@@ -589,8 +600,8 @@ int potr_internal_tcp_check_writable(potr_context *ctx, int path_idx)
         return POTR_ERR_DISCONNECTED;
     }
 
-    cplat_local_lock_lock(ctx->tcp_send_mutex[path_idx]);
-    cplat_local_lock_lock(ctx->tcp_lifecycle_mutex[path_idx]);
+    cplat_local_lock_lock(ctx->tcp_send_mutex[path_idx], cplat_timespan_infinity());
+    cplat_local_lock_lock(ctx->tcp_lifecycle_mutex[path_idx], cplat_timespan_infinity());
 
     if (ctx->tcp_conn_fd[path_idx] != CPLAT_INVALID_SOCKET && ctx->tcp_conn_watch[path_idx] != NULL &&
         ctx->tcp_conn_generation[path_idx] != 0U && ctx->tcp_conn_closing[path_idx] == 0)
@@ -607,7 +618,7 @@ int potr_internal_tcp_check_writable(potr_context *ctx, int path_idx)
         return POTR_ERR_DISCONNECTED;
     }
 
-    wait_rc = cplat_socket_watch_wait_writable(watch, cancel, CPLAT_NO_WAIT, NULL);
+    wait_rc = cplat_socket_watch_wait_writable(watch, cancel, cplat_timespan_zero(), NULL);
     cplat_local_lock_unlock(ctx->tcp_send_mutex[path_idx]);
 
     if (wait_rc == CPLAT_ERR_TIMEOUT)
@@ -633,7 +644,7 @@ void potr_internal_tcp_frame_reader_reset(potr_internal_tcp_frame_reader *reader
     }
 
     reader->received = 0U;
-    reader->expected = POTR_PACKET_HEADER_SIZE;
+    reader->expected = POTR_PACKET_VERSION_PREFIX_SIZE;
     reader->payload_len = 0U;
     reader->header_done = 0U;
     reader->_pad = 0U;
@@ -689,7 +700,20 @@ int potr_internal_tcp_frame_reader_step(potr_internal_tcp_frame_reader *reader, 
 
     reader->received += n;
 
-    if (reader->header_done == 0U && reader->received == POTR_PACKET_HEADER_SIZE)
+    if (reader->header_done == 0U && reader->received == POTR_PACKET_VERSION_PREFIX_SIZE)
+    {
+        uint32_t wire_version;
+
+        memcpy(&wire_version, buf + POTR_PKT_OFF_PROTOCOL_VERSION, POTR_PKT_SIZE_PROTOCOL_VERSION);
+        if (cplat_ntoh32(wire_version) != POTR_PROTOCOL_VERSION)
+        {
+            return POTR_ERR_PROTOCOL;
+        }
+        reader->header_done = 2U;
+        reader->expected = POTR_PACKET_HEADER_SIZE;
+    }
+
+    if (reader->header_done == 2U && reader->received == POTR_PACKET_HEADER_SIZE)
     {
         uint16_t wpl;
         uint16_t wire_payload_len;
@@ -725,7 +749,7 @@ static int udp_sendto_locked(potr_context *ctx, cplat_socket_watch *watch, const
 {
     cplat_error detail;
     int has_deadline = 0;
-    uint64_t deadline_ms = 0U;
+    cplat_monotonic_time deadline = {0, 0};
     int result;
 
     for (;;)
@@ -751,7 +775,7 @@ static int udp_sendto_locked(potr_context *ctx, cplat_socket_watch *watch, const
 
         if (send_rc == CPLAT_ERR_WOULD_BLOCK)
         {
-            result = udp_wait_send_ready(ctx, watch, &has_deadline, &deadline_ms, &detail);
+            result = udp_wait_send_ready(ctx, watch, &has_deadline, &deadline, &detail);
             if (result == POTR_OK)
             {
                 /* 待機成功は送信成功を意味しないため、必ず再送信して結果を判定する。 */
@@ -775,42 +799,51 @@ static int udp_sendto_locked(potr_context *ctx, cplat_socket_watch *watch, const
 
 /*
  * 送信の空きがなかった UDP ソケットで、絶対期限までの残り時間だけ送信可能を待つ。
- * 最初の呼び出しで、現在時刻から POTR_UDP_SEND_TIMEOUT_MS 後を *deadline_ms に設定し、以後は延長しない。
+ * 最初の呼び出しで、現在時刻から UDP 送信期限後を *deadline に設定し、以後は延長しない。
  * 送り直してよい場合は POTR_OK を返す。期限の超過は POTR_ERR_TIMEOUT、単調時刻の取得の失敗は POTR_ERR_IO、
  * 待機の失敗と解除は待機の結果を変換した結果コードを返す。detail には待機の失敗の詳細を格納する。
  */
-static int udp_wait_send_ready(potr_context *ctx, cplat_socket_watch *watch, int *has_deadline, uint64_t *deadline_ms,
-                               cplat_error *detail)
+static int udp_wait_send_ready(potr_context *ctx, cplat_socket_watch *watch, int *has_deadline,
+                               cplat_monotonic_time *deadline, cplat_error *detail)
 {
-    uint64_t now_ms;
-    uint64_t remaining;
+    cplat_monotonic_time now;
+    cplat_timespan timeout = {(int64_t)(POTR_UDP_SEND_TIMEOUT_MS / 1000U),
+                              (int64_t)(POTR_UDP_SEND_TIMEOUT_MS % 1000U) * INT64_C(1000000)};
+    cplat_timespan remaining;
+    int order = 0;
     int wait_rc;
 
     cplat_error_clear(detail);
 
-    if (cplat_clock_get_monotonic_ms(&now_ms) != CPLAT_OK)
+    if (cplat_monotonic_time_now(&now) != CPLAT_OK)
     {
         return POTR_ERR_IO;
     }
 
     if (*has_deadline == 0)
     {
-        *deadline_ms = now_ms + (uint64_t)POTR_UDP_SEND_TIMEOUT_MS;
+        if (cplat_monotonic_time_add_timespan(&now, &timeout, deadline) != CPLAT_OK)
+        {
+            return POTR_ERR_IO;
+        }
         *has_deadline = 1;
     }
 
-    if (now_ms >= *deadline_ms)
+    if (cplat_monotonic_time_compare(&now, deadline, &order) != CPLAT_OK)
+    {
+        return POTR_ERR_IO;
+    }
+    if (order >= 0)
     {
         return POTR_ERR_TIMEOUT;
     }
 
-    remaining = *deadline_ms - now_ms;
-    if (remaining > (uint64_t)POTR_WAIT_MS_MAX)
+    if (cplat_monotonic_time_difference(deadline, &now, &remaining) != CPLAT_OK)
     {
-        remaining = (uint64_t)POTR_WAIT_MS_MAX;
+        return POTR_ERR_IO;
     }
 
-    wait_rc = cplat_socket_watch_wait_writable(watch, ctx->recv_cancel, (int)remaining, detail);
+    wait_rc = cplat_socket_watch_wait_writable(watch, ctx->recv_cancel, remaining, detail);
     if (wait_rc == CPLAT_OK)
     {
         return POTR_OK;

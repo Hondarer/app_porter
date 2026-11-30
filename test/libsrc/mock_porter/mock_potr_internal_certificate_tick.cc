@@ -6,10 +6,10 @@
 #include <mock_porter.h>
 #include <porter/porter_result.h>
 
-MOCK_WEAK_IMPL(void, potr_internal_certificate_tick, potr_context *ctx, uint64_t now_ms)
+MOCK_WEAK_IMPL(void, potr_internal_certificate_tick, potr_context *ctx, cplat_monotonic_time now)
 {
     if (_mock_porter != nullptr)
     {
-        _mock_porter->potr_internal_certificate_tick(ctx, now_ms);
+        _mock_porter->potr_internal_certificate_tick(ctx, now);
     }
 }

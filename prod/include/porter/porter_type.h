@@ -24,6 +24,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <cplat/clock/timespan.h>
 #include <porter/porter_const.h>
 
 /**
@@ -42,7 +43,7 @@
  *    ギャップ検出時は NACK の代わりに POTR_EVENT_DISCONNECTED を発行します。\n
  *    通番は AES ノンス用にインクリメントするが、再送制御には使用しない。\n
  *    potr_service_send は常にブロッキング送信。マルチパス対応。\n
- *    PING ヘルス チェックは health_interval_ms / health_timeout_ms の設定に従う。
+ *    PING ヘルス チェックは health_interval / health_timeout の設定に従う。
  * 
  *  - POTR_TYPE_UNICAST, POTR_TYPE_MULTICAST, POTR_TYPE_BROADCAST\n
  *    再送制御あり UDP モード。\n
@@ -74,7 +75,7 @@
  *    TCP 3way handshake による接続確立。SENDER が connect()、RECEIVER が accept()。\n
  *    NACK / 再送なし (TCP 自体が信頼性・順序を保証)。\n
  *    スライディング ウィンドウなし (TCP のフロー制御に委ねる)。\n
- *    SENDER 側は reconnect_interval_ms / connect_timeout_ms で再接続挙動を制御。\n
+ *    SENDER 側は reconnect_interval / connect_timeout で再接続挙動を制御。\n
  *    接続切断時は POTR_EVENT_DISCONNECTED を発行します。
  * 
  */
@@ -116,6 +117,32 @@ typedef enum
 } potr_auth;
 
 /**
+ *  @brief          時間幅設定の制御状態です。
+ *
+ *  `VALUE` は `potr_time_setting.value` を使用します。ほかの状態では時間幅を使用しません。
+ */
+typedef enum potr_time_control
+{
+    POTR_TIME_CONTROL_VALUE = 0,     /**< 指定した時間幅を使用します。 */
+    POTR_TIME_CONTROL_INHERIT = 1,   /**< 対応する上位設定を使用します。 */
+    POTR_TIME_CONTROL_DISABLED = 2,  /**< 対応する機能を無効にします。 */
+    POTR_TIME_CONTROL_OS_DEFAULT = 3 /**< OS の既定動作を使用します。 */
+} potr_time_control;
+
+/**
+ *  @brief          時間幅と、その設定制御を保持します。
+ *
+ *  `control` が `POTR_TIME_CONTROL_VALUE` の場合は `value` を使います。
+ *  それ以外の制御状態では `value` を参照しません。
+ */
+typedef struct potr_time_setting
+{
+    cplat_timespan value;      /**< 設定する時間幅です。 */
+    potr_time_control control; /**< 時間幅の制御状態です。 */
+    uint32_t _pad;             /**< 8 [byte] アラインメント用の明示パディングです。 */
+} potr_time_setting;
+
+/**
  *  @brief          サービス定義。
  *
  *  設定ファイルの services オブジェクトから読み込まれるサービス設定です。
@@ -138,9 +165,8 @@ typedef struct potr_service_def
     /* POTR_TYPE_MULTICAST / POTR_TYPE_MULTICAST_RAW */
     uint8_t
         ttl; /**< マルチキャスト送信役の TTL (1〜255)。multicast / multicast_raw で使用します。設定ファイルで省略した場合および構造体で 0 を指定した場合は実効値 1 として扱います。受信役では設定共有のため有効な値を受け付けますが、ソケットには設定しません。ほかの種別の設定ファイルに指定した場合は POTR_ERR_INVALID_CONFIG です。 */
-    uint8_t _pad[3]; /**< パディング (pack_wait_ms を 4 [byte] 境界に揃える)。 */
-    uint32_t
-        pack_wait_ms; /**< パッキング待ち時間 [ms]。最初の送信要求からこの時間だけ待ち合わせ、複数メッセージを 1 パケットにまとめる。0 = 即時送信 (パッキング待ちなし)。パケット容量が満杯になった場合はタイマーを無視して即時送信します。 */
+    uint8_t _pad[7];             /**< pack_wait を 8 [byte] 境界に揃える明示パディングです。 */
+    potr_time_setting pack_wait; /**< パッキング待ち時間です。VALUE のゼロは即時送信です。 */
 
     char multicast_group[POTR_MAX_ADDR_LEN]; /**< マルチキャスト グループ アドレス。(multicast のみ) */
     char broadcast_addr
@@ -156,7 +182,8 @@ typedef struct potr_service_def
 
     uint8_t path_group
         [POTR_MAX_PATH]; /**< 各経路の優先グループ番号。1〜POTR_MAX_PATH_GROUP。設定ファイルでの省略時と直接指定時の 0 は 1 として扱います。 */
-    uint32_t group_failback_ms; /**< 上位グループの回復判定時間 [ms]。0 = 実効 health_timeout_ms を使用。 */
+    potr_time_setting
+        group_failback; /**< 上位グループの回復判定時間です。INHERIT は実効 health_timeout を使用します。 */
     potr_auth
         auth; /**< 認証方式。0 初期化では POTR_AUTH_PSK。POTR_AUTH_CERT は暗号化を必須とし encrypt_key を使用しません。 */
 
@@ -168,18 +195,17 @@ typedef struct potr_service_def
     /* N:1 モード設定 */
     uint32_t
         max_peers; /**< N:1 の最大同時接続ピア数、および片方向 UDP 送信者の受信報告・リプレイ管理数の上限。0 または省略時: 1024。 */
+    uint32_t _pad_health_align8; /**< health_interval を 8 [byte] 境界に揃える明示パディングです。 */
 
-    /* サービス単位のヘルス チェック上書き (0 = グローバル値を使用) */
-    uint32_t
-        health_interval_ms; /**< グローバルの udp/tcp_health_interval_ms をサービス単位で上書きします。0 = グローバル値を使用。 */
-    uint32_t
-        health_timeout_ms; /**< グローバルの udp/tcp_health_timeout_ms をサービス単位で上書きします。0 = グローバル値を使用。 */
+    /* サービス単位のヘルス チェック設定 */
+    potr_time_setting
+        health_interval; /**< サービス単位のヘルス チェック周期です。INHERIT はグローバル値を使用します。 */
+    potr_time_setting
+        health_timeout; /**< サービス単位のヘルス チェック応答タイムアウトです。INHERIT はグローバル値を使用します。 */
 
     /* TCP 固有フィールド (POTR_TYPE_TCP / POTR_TYPE_TCP_BIDIR 以外では無視) */
-    uint32_t
-        reconnect_interval_ms; /**< SENDER 自動再接続間隔 [ms]。0 = 再接続なし。デフォルト: POTR_DEFAULT_RECONNECT_INTERVAL_MS。 */
-    uint32_t
-        connect_timeout_ms; /**< SENDER TCP 接続タイムアウト [ms]。0 = OS デフォルト。デフォルト: POTR_DEFAULT_CONNECT_TIMEOUT_MS。 */
+    potr_time_setting reconnect_interval; /**< SENDER 自動再接続間隔です。DISABLED は自動再接続なしです。 */
+    potr_time_setting connect_timeout;    /**< SENDER TCP 接続タイムアウトです。OS_DEFAULT は OS 既定動作です。 */
     /* フロー制御 (0 = グローバル値を使用。RAW 系の通信種別では無視) */
     uint32_t
         flow_control_capacity; /**< 通知キューの容量 [byte]。受信側が使用します。0 = グローバル値を使用。POTR_FLOW_CONTROL_DISABLED = このサービスではフロー制御を無効にします。 */
@@ -187,14 +213,17 @@ typedef struct potr_service_def
         flow_control_suppress_percent; /**< 抑制を要求するしきい値 [%]。受信側が使用します。0 = グローバル値を使用。 */
     uint32_t flow_control_resume_percent; /**< 解除するしきい値 [%]。受信側が使用します。0 = グローバル値を使用。 */
     uint32_t
-        flow_control_request_interval_ms; /**< 抑制の要求の再送周期 [ms]。受信側が使用します。0 = グローバル値を使用。 */
-    uint32_t
-        flow_control_request_lifetime_ms; /**< 抑制の要求の有効期限 [ms]。送信側が使用します。0 = グローバル値を使用。 */
+        _pad_flow_control_align8; /**< flow_control_request_interval を 8 [byte] 境界に揃える明示パディングです。 */
+    potr_time_setting
+        flow_control_request_interval; /**< 抑制の要求の再送周期です。INHERIT はグローバル値を使用します。 */
+    potr_time_setting
+        flow_control_request_lifetime; /**< 抑制の要求の有効期限です。INHERIT はグローバル値を使用します。 */
     uint32_t
         flow_control_excluded_receiver_count; /**< 1 対 N の送信側および N:1 サーバーが除外または切断する数の上限 [台]。0 = グローバル値を使用。POTR_FLOW_CONTROL_DISABLED = 台数による上限を使いません。 */
     uint32_t
         flow_control_excluded_receiver_percent; /**< 1 対 N の送信側および N:1 サーバーが除外または切断する数の上限 [%]。0 = グローバル値を使用。POTR_FLOW_CONTROL_DISABLED = 割合による上限を使いません。 */
-    uint32_t flow_control_grace_ms; /**< 遅い相手が全体を止めてよい猶予時間 [ms]。0 = グローバル値を使用。 */
+    potr_time_setting
+        flow_control_grace; /**< 遅い相手が全体を止めてよい猶予時間です。INHERIT はグローバル値を使用します。 */
     uint32_t
         flow_control_feedback_percent; /**< multicast と broadcast の送信側が監視対象から受けるフロー制御パケットの数の予算 (DATA 100 パケットあたりの数)。0 = グローバル値を使用。 */
     uint32_t
@@ -225,23 +254,23 @@ typedef struct potr_service_def
  */
 typedef struct potr_global_config
 {
-    uint16_t window_size; /**< スライディング ウィンドウ サイズ (パケット数)。 */
-    uint16_t max_payload; /**< 最大ペイロード長 [byte]。 */
-    uint32_t
-        reorder_timeout_ms; /**< 受信ウィンドウ欠番検出後、NACK または切断を遅延する時間 [ms]。マルチパスや近距離 WAN での追い越し吸収用。0 = 即時 (デフォルト)。推奨値: LAN/マルチパス=10〜30 [ms]、遠距離 WAN=30〜100 [ms]。 */
+    uint16_t window_size;              /**< スライディング ウィンドウ サイズ (パケット数)。 */
+    uint16_t max_payload;              /**< 最大ペイロード長 [byte]。 */
+    uint32_t _pad_align8;              /**< reorder_timeout を 8 [byte] 境界に揃える明示パディングです。 */
+    potr_time_setting reorder_timeout; /**< 欠番検出後の NACK / 切断遅延です。VALUE のゼロは即時です。 */
     uint32_t
         max_message_size; /**< 1 回の potr_service_send で送信できる最大メッセージ長 [byte]。デフォルト: POTR_MAX_MESSAGE_SIZE。 */
     uint32_t send_queue_depth; /**< 非同期送信キューの最大エントリ数。デフォルト: POTR_SEND_QUEUE_DEPTH。 */
-    uint32_t
-        udp_health_interval_ms; /**< UDP 通信種別の既定 PING 送信間隔 [ms]。設定周期ごとに PING を送信します。0 = 無効。設定ファイル キー: udp_health_interval_ms。 */
-    uint32_t
-        udp_health_timeout_ms; /**< UDP 通信種別の既定 PING 応答待機タイムアウト [ms]。0 = 無効。設定ファイル キー: udp_health_timeout_ms。 */
-    uint32_t
-        tcp_health_interval_ms; /**< TCP 通信種別の既定 PING 送信間隔 [ms]。設定周期ごとに PING を送信します。0 = 無効。設定ファイル キー: tcp_health_interval_ms。 */
-    uint32_t
-        tcp_health_timeout_ms; /**< TCP 通信種別の既定 PING 応答待機タイムアウト [ms]。0 = 無効。設定ファイル キー: tcp_health_timeout_ms。 */
-    uint32_t
-        tcp_close_timeout_ms; /**< TCP 通信種別の close 完了待機タイムアウト [ms]。受付済み API の通信待機の回収、送信キューの排出、FIN の送信、FIN_ACK の待機で 1 つの絶対期限を共有します。0 = 待機を即座に打ち切ります (各段階の待機が期限超過となり、参照とスレッドの回収後に POTR_ERR_TIMEOUT を返します)。設定ファイル キー: tcp_close_timeout_ms。 */
+    potr_time_setting
+        udp_health_interval; /**< UDP 通信種別の既定 PING 送信間隔です。DISABLED は周期送信を無効にします。 */
+    potr_time_setting
+        udp_health_timeout; /**< UDP 通信種別の既定 PING 応答タイムアウトです。DISABLED は監視を無効にします。 */
+    potr_time_setting
+        tcp_health_interval; /**< TCP 通信種別の既定 PING 送信間隔です。DISABLED は周期送信を無効にします。 */
+    potr_time_setting
+        tcp_health_timeout; /**< TCP 通信種別の既定 PING 応答タイムアウトです。DISABLED は監視を無効にします。 */
+    potr_time_setting
+        tcp_close_timeout; /**< TCP close が共有する絶対待機期限です。VALUE のゼロは各待機を即時打ち切ります。 */
     uint32_t
         flow_control_capacity; /**< 通知キューの容量 [byte]。受信側が使用します。0 = フロー制御は無効 (デフォルト)。設定ファイル キー: flow_control_capacity。 */
     uint32_t
@@ -249,15 +278,14 @@ typedef struct potr_global_config
     uint32_t
         flow_control_resume_percent; /**< 解除するしきい値 [%]。1 以上、flow_control_suppress_percent 未満。デフォルト: POTR_DEFAULT_FLOW_CONTROL_RESUME_PERCENT。 */
     uint32_t
-        flow_control_request_interval_ms; /**< 抑制の要求の再送周期 [ms]。1 以上。デフォルト: POTR_DEFAULT_FLOW_CONTROL_REQUEST_INTERVAL_MS。 */
-    uint32_t
-        flow_control_request_lifetime_ms; /**< 抑制の要求の有効期限 [ms]。flow_control_request_interval_ms より大きい値。デフォルト: POTR_DEFAULT_FLOW_CONTROL_REQUEST_LIFETIME_MS。 */
+        _pad_flow_control_align8; /**< flow_control_request_interval を 8 [byte] 境界に揃える明示パディングです。 */
+    potr_time_setting flow_control_request_interval; /**< 抑制の要求の再送周期です。 */
+    potr_time_setting flow_control_request_lifetime; /**< 抑制の要求の有効期限です。 */
     uint32_t
         flow_control_excluded_receiver_count; /**< 1 対 N の送信側および N:1 サーバーが除外または切断する数の上限 [台]。0 = デフォルト (POTR_DEFAULT_FLOW_CONTROL_EXCLUDED_RECEIVER_COUNT) を使用。POTR_FLOW_CONTROL_DISABLED = 台数による上限を使いません。設定ファイル キー: flow_control_excluded_receiver_count。 */
     uint32_t
         flow_control_excluded_receiver_percent; /**< 1 対 N の送信側および N:1 サーバーが除外または切断する数の上限 [%]。1〜100。0 = デフォルト (POTR_DEFAULT_FLOW_CONTROL_EXCLUDED_RECEIVER_PERCENT) を使用。POTR_FLOW_CONTROL_DISABLED = 割合による上限を使いません。設定ファイル キー: flow_control_excluded_receiver_percent。 */
-    uint32_t
-        flow_control_grace_ms; /**< 遅い相手が全体を止めてよい猶予時間 [ms]。1 以上。0 = デフォルト (POTR_DEFAULT_FLOW_CONTROL_GRACE_MS) を使用。設定ファイル キー: flow_control_grace_ms。 */
+    potr_time_setting flow_control_grace;       /**< 遅い相手が全体を止めてよい猶予時間です。 */
     uint32_t
         flow_control_feedback_percent; /**< multicast と broadcast の送信側が監視対象から受けるフロー制御パケットの数の予算 (DATA 100 パケットあたりの数)。1〜100。0 = デフォルト (POTR_DEFAULT_FLOW_CONTROL_FEEDBACK_PERCENT) を使用。設定ファイル キー: flow_control_feedback_percent。 */
     uint32_t
@@ -266,7 +294,6 @@ typedef struct potr_global_config
         flow_control_receive_buffer_percent; /**< OS の受信バッファーの大きさのうち、受信バッファーの幅の計算に使う割合 [%]。1〜100。受信側が使用します。0 = デフォルト (POTR_DEFAULT_FLOW_CONTROL_RECEIVE_BUFFER_PERCENT) を使用。POTR_FLOW_CONTROL_DISABLED = OS の受信バッファーに基づく送出上限を使いません。設定ファイル キー: flow_control_receive_buffer_percent。 */
     uint32_t
         udp_receive_buffer_size; /**< UDP ソケットを開くときに OS へ要求する受信バッファーの大きさ [byte]。0 = デフォルト (POTR_DEFAULT_UDP_RECEIVE_BUFFER_SIZE) を使用。POTR_FLOW_CONTROL_DISABLED = 要求しません。TCP 通信種別では無視します。設定ファイル キー: udp_receive_buffer_size。 */
-    uint32_t _pad;               /**< パディング (構造体サイズを 8 [byte] の倍数に揃える)。 */
 } potr_global_config;
 
 /**
@@ -280,42 +307,43 @@ typedef struct potr_global_config
  *
  *  ワイヤー フォーマット (バイト オフセット):
     @code
-     0: service_id       (int64_t,  8 [byte])
-     8: session_tv_sec   (int64_t,  8 [byte])
+     0: service_id       (int64_t, 8 [byte])
+     8: session_tv_sec   (int64_t, 8 [byte])
     16: session_id       (uint32_t, 4 [byte])
-    20: session_tv_nsec  (int32_t,  4 [byte])
-    24: seq_num          (uint32_t, 4 [byte])
-    28: ack_num          (uint32_t, 4 [byte])
-    32: flags            (uint16_t, 2 [byte])
-    34: payload_len      (uint16_t, 2 [byte])
+    20: seq_num          (uint32_t, 4 [byte])
+    24: ack_num          (uint32_t, 4 [byte])
+    28: flags            (uint16_t, 2 [byte])
+    30: payload_len      (uint16_t, 2 [byte])
+    32: time_state       (uint32_t, 4 [byte])
     36: protocol_version (uint32_t, 4 [byte])
-    40: tx_counter       (uint64_t, 8 [byte])
-    48: tx_tv_sec        (int64_t,  8 [byte])
-    56: tx_tv_nsec       (int32_t,  4 [byte])
-    60: reserved         (uint32_t, 4 [byte])
-    64: tx_mono_ns       (uint64_t, 8 [byte])
-    72: payload          (pointer)
+    40: session_tv_nsec  (int64_t, 8 [byte])
+    48: tx_counter       (uint64_t, 8 [byte])
+    56: tx_tv_sec        (int64_t, 8 [byte])
+    64: tx_tv_nsec       (int64_t, 8 [byte])
+    72: elapsed_sec      (int64_t, 8 [byte])
+    80: elapsed_nsec     (int64_t, 8 [byte])
+    88: payload          (pointer)
     @endcode
  */
 typedef struct potr_packet
 {
-    int64_t service_id;      /**< サービス識別子 (NBO)。受信時に照合します。 */
-    int64_t session_tv_sec;  /**< セッション開始時刻 秒部 (NBO)。struct timespec の tv_sec 相当。 */
-    uint32_t session_id;     /**< セッション識別子 (NBO)。potr_service_open 時に決定する乱数。 */
-    int32_t session_tv_nsec; /**< セッション開始時刻 ナノ秒部 (NBO)。struct timespec の tv_nsec 相当。 */
-    uint32_t seq_num;        /**< 通番。送信側が付与する連番 (NBO)。 */
-    uint32_t
-        ack_num;    /**< 再送要求番号 / 再送不能通番 (NBO)。NACK では要求通番、REJECT では再送不能通番を格納します。 */
-    uint16_t flags; /**< パケット種別フラグ (POTR_FLAG_*) (NBO)。 */
+    int64_t service_id;        /**< サービス識別子 (NBO)。受信時に照合します。 */
+    int64_t session_tv_sec;    /**< セッション開始 UTC 秒 (NBO)。 */
+    uint32_t session_id;       /**< セッション識別子 (NBO)。potr_service_open 時に決定する乱数。 */
+    uint32_t seq_num;          /**< 通番。送信側が付与する連番 (NBO)。 */
+    uint32_t ack_num;          /**< 再送要求番号 / 再送不能通番 (NBO)。 */
+    uint16_t flags;            /**< パケット種別フラグ (POTR_FLAG_*) (NBO)。 */
     uint16_t payload_len;      /**< ペイロード長 [byte] (NBO)。 */
+    uint32_t time_state;       /**< 任意時刻フィールドの有効ビット (NBO)。 */
     uint32_t protocol_version; /**< プロトコル バージョン (NBO)。POTR_PROTOCOL_VERSION と照合します。 */
+    int64_t session_tv_nsec;   /**< セッション開始 UTC ナノ秒 (NBO)。0〜999999999。 */
     uint64_t tx_counter;       /**< セッションごとの送出通番 (NBO)。 */
-    int64_t tx_tv_sec;         /**< 送出時の実時刻の POSIX 秒部 (NBO)。取得失敗時は 0。 */
-    int32_t tx_tv_nsec;        /**< 送出時の実時刻のナノ秒部 (NBO)。0〜999999999。取得失敗時は -1。 */
-    uint32_t reserved;         /**< 予約領域 (NBO)。送信時は 0、受信時は値を無視します。 */
-    uint64_t tx_mono_ns; /**< セッション開始からの経過時間 [ns] (NBO)。時計または起点の取得失敗時は UINT64_MAX。 */
-    const uint8_t *
-        payload; /**< ペイロード データへのポインター (読み取り専用)。ウィンドウ プールまたは受信バッファー内を指す。 */
+    int64_t tx_tv_sec;         /**< 送出 UTC 秒 (NBO)。time_state が有効を示す場合のみ使用します。 */
+    int64_t tx_tv_nsec;        /**< 送出 UTC ナノ秒 (NBO)。time_state が有効を示す場合のみ使用します。 */
+    int64_t elapsed_sec; /**< セッション開始からの経過時間の秒部 (NBO)。time_state が有効を示す場合のみ使用します。 */
+    int64_t
+        elapsed_nsec; /**< セッション開始からの経過時間のナノ秒部 (NBO)。time_state が有効を示す場合のみ使用します。 */
+    const uint8_t *payload; /**< ペイロード データへのポインター (読み取り専用)。 */
 } potr_packet;
 
 /**
@@ -384,8 +412,8 @@ typedef uint32_t potr_peer_id;
  *    `POTR_PING_STATE_NORMAL` \n
  *  未接続中に受信した `DATA` は破棄され、`POTR_EVENT_DATA` は発火しません。\n
  *  DISCONNECTED の発火条件:\n
- *  - ヘルス チェック有効時 (health_timeout_ms > 0): タイムアウト / FIN 受信 / REJECT 受信\n
- *  - ヘルス チェック無効時 (health_timeout_ms = 0): FIN 受信 / REJECT 受信\n
+ *  - ヘルス チェックのタイムアウトが有効な場合: タイムアウト / FIN 受信 / REJECT 受信\n
+ *  - ヘルス チェックのタイムアウトが無効な場合: FIN 受信 / REJECT 受信\n
  *  REJECT 受信後は DISCONNECTED の直後に、次のパケット受信で CONNECTED が発火します。
  */
 typedef enum

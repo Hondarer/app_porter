@@ -25,6 +25,7 @@
 #include <porter/protocol/config_check.h>
 #include <porter/protocol/config_schema.h>
 
+#include <climits>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -62,6 +63,15 @@ void init_valid_unicast(potr_global_config *g, potr_service_def *s)
     s->dst_port = 5001U;
     std::memcpy(s->src_addr[0], "127.0.0.1", sizeof("127.0.0.1"));
     std::memcpy(s->dst_addr[0], "127.0.0.1", sizeof("127.0.0.1"));
+}
+
+void set_time_ms(potr_time_setting *setting, int64_t milliseconds,
+                 potr_time_control control = POTR_TIME_CONTROL_VALUE)
+{
+    setting->value.tv_sec = milliseconds / 1000;
+    setting->value.tv_nsec = (milliseconds % 1000) * INT64_C(1000000);
+    setting->control = control;
+    setting->_pad = 0U;
 }
 
 bool has_issue_path(const std::vector<check_issue> &issues, potr_config_issue_kind kind, const std::string &path)
@@ -133,18 +143,17 @@ TEST(configCheckTest, validatesAllFlowControlRangesConstraintsAndReportsAllError
     g.flow_control_capacity = POTR_FLOW_CONTROL_DISABLED;
     g.flow_control_monitored_receiver_count = POTR_FLOW_CONTROL_DISABLED;
     g.flow_control_feedback_percent = 101U;
-    g.flow_control_grace_ms = POTR_WAIT_MS_MAX + 1U;
+    set_time_ms(&g.flow_control_grace, 0, POTR_TIME_CONTROL_DISABLED);
 
     s.type = POTR_TYPE_MULTICAST;
     std::memcpy(s.multicast_group, "239.0.0.1", sizeof("239.0.0.1"));
     s.flow_control_suppress_percent = 50U;
     s.flow_control_resume_percent = 50U;
-    s.flow_control_request_interval_ms = 500U;
-    s.flow_control_request_lifetime_ms = 500U;
+    set_time_ms(&s.flow_control_request_interval, 500);
+    set_time_ms(&s.flow_control_request_lifetime, 500);
     s.flow_control_excluded_receiver_percent = 101U;
     s.flow_control_capacity = 20474U;
-    s.health_interval_ms = 0U;
-    g.udp_health_interval_ms = 0U;
+    g.udp_health_interval.control = POTR_TIME_CONTROL_DISABLED;
     std::vector<check_issue> issues;
     potr_internal_config_reporter reporter = {};
     potr_internal_config_reporter_init(&reporter, "multi", collect_issue, &issues, 0);
@@ -162,60 +171,120 @@ TEST(configCheckTest, validatesAllFlowControlRangesConstraintsAndReportsAllError
     EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/flow_control_capacity"));
     EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/flow_control_monitored_receiver_count"));
     EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/flow_control_feedback_percent"));
-    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/flow_control_grace_ms"));
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_INVALID_VALUE, "/global/flow_control_grace"));
     EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/flow_control_excluded_receiver_percent"));
     EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_CONSTRAINT, "/flow_control_resume_percent"));
-    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_CONSTRAINT, "/flow_control_request_lifetime_ms"));
-    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_CONSTRAINT, "/health_interval_ms"));
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_CONSTRAINT, "/flow_control_request_lifetime"));
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_CONSTRAINT, "/health_interval"));
     // [確認_異常系] - 打ち切らずにすべての独立した値域・制約・役割依存誤りが一括報告されること。
 }
 
-// 待機時間の 5 項目の値域の上限が POTR_WAIT_MS_MAX であることの確認
-TEST(configCheckTest, limitsWaitTimeItemsToWaitMsMax)
+// INT_MAX [ms] を超える有限時間幅を受理し、TCP 初回先読みの 3 倍が timespan 値域を超える場合だけ拒否することの確認
+TEST(configCheckTest, acceptsTimespansAboveIntMaxAndChecksScaledTcpTimeoutRange)
 {
     // Arrange
     struct wait_item
     {
         const char *path;
-        void (*set)(potr_global_config *, potr_service_def *, uint32_t);
+        void (*set)(potr_global_config *, potr_service_def *, int64_t);
     };
     const wait_item items[] = {
-        {"/global/udp_health_timeout_ms",
-         [](potr_global_config *g, potr_service_def *, uint32_t v) { g->udp_health_timeout_ms = v; }},
-        {"/global/reorder_timeout_ms",
-         [](potr_global_config *g, potr_service_def *, uint32_t v) { g->reorder_timeout_ms = v; }},
-        {"/pack_wait_ms", [](potr_global_config *, potr_service_def *s, uint32_t v) { s->pack_wait_ms = v; }},
-        {"/health_timeout_ms", [](potr_global_config *, potr_service_def *s, uint32_t v) { s->health_timeout_ms = v; }},
-        {"/connect_timeout_ms",
-         [](potr_global_config *, potr_service_def *s, uint32_t v) { s->connect_timeout_ms = v; }},
+        {"/global/udp_health_timeout",
+         [](potr_global_config *g, potr_service_def *, int64_t v) { set_time_ms(&g->udp_health_timeout, v); }},
+        {"/global/tcp_health_interval",
+         [](potr_global_config *g, potr_service_def *, int64_t v) { set_time_ms(&g->tcp_health_interval, v); }},
+        {"/global/reorder_timeout",
+         [](potr_global_config *g, potr_service_def *, int64_t v) { set_time_ms(&g->reorder_timeout, v); }},
+        {"/pack_wait", [](potr_global_config *, potr_service_def *s, int64_t v) { set_time_ms(&s->pack_wait, v); }},
+        {"/health_interval",
+         [](potr_global_config *, potr_service_def *s, int64_t v) { set_time_ms(&s->health_interval, v); }},
+        {"/health_timeout", [](potr_global_config *, potr_service_def *s, int64_t v) { set_time_ms(&s->health_timeout, v); }},
+        {"/reconnect_interval",
+         [](potr_global_config *, potr_service_def *s, int64_t v) { set_time_ms(&s->reconnect_interval, v); }},
+        {"/connect_timeout",
+         [](potr_global_config *, potr_service_def *s, int64_t v) { set_time_ms(&s->connect_timeout, v); }},
     };
+    const int64_t above_int_max_ms = (int64_t)INT_MAX + 1;
 
     for (const auto &item : items)
     {
-        for (int over = 0; over < 2; ++over)
-        {
-            potr_global_config g;
-            potr_service_def s;
-            init_valid_unicast(&g, &s);
-            s.type = POTR_TYPE_TCP;
-            item.set(&g, &s, over == 0 ? POTR_WAIT_MS_MAX : POTR_WAIT_MS_MAX + 1U);
-            std::vector<check_issue> issues;
-            potr_internal_config_reporter reporter = {};
-            potr_internal_config_reporter_init(&reporter, "wait", collect_issue, &issues, 0);
+        potr_global_config g;
+        potr_service_def s;
+        init_valid_unicast(&g, &s);
+        s.type = POTR_TYPE_TCP;
+        item.set(&g, &s, above_int_max_ms);
+        std::vector<check_issue> issues;
+        potr_internal_config_reporter reporter = {};
+        potr_internal_config_reporter_init(&reporter, "wait", collect_issue, &issues, 0);
 
-            // Pre-Assert
+        // Pre-Assert
 
-            // Act
-            potr_internal_config_check_all(&g, &s, POTR_ROLE_SENDER, &reporter);
-            // [手順] - 待機時間の項目へ POTR_WAIT_MS_MAX または POTR_WAIT_MS_MAX + 1 を設定して検証する。
+        // Act
+        int ret = potr_internal_config_check_all(&g, &s, POTR_ROLE_SENDER, &reporter);
+        // [手順] - INT_MAX [ms] を 1 [ms] 超える時間幅を各設定へ指定して検証する。
 
-            // Assert
-            EXPECT_EQ(over != 0, has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, item.path))
-                << item.path << " over=" << over;
-            // [確認_正常系] - POTR_WAIT_MS_MAX が受理されること。
-            // [確認_異常系] - POTR_WAIT_MS_MAX + 1 が値域の誤りになること。
-        }
+        // Assert
+        EXPECT_EQ(POTR_OK, ret) << item.path;
+        EXPECT_FALSE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, item.path)) << item.path;
+        // [確認_正常系 回数=8] - 各時間幅が INT_MAX [ms] を超えても設定検査で拒否されないこと。
     }
+
+    potr_global_config g;
+    potr_service_def s;
+    init_valid_unicast(&g, &s);
+    s.type = POTR_TYPE_TCP;
+    set_time_ms(&g.tcp_health_timeout, above_int_max_ms);
+    std::vector<check_issue> issues;
+    potr_internal_config_reporter reporter = {};
+    potr_internal_config_reporter_init(&reporter, "tcp-timeout", collect_issue, &issues, 0);
+    EXPECT_EQ(POTR_OK, potr_internal_config_check_all(&g, &s, POTR_ROLE_RECEIVER, &reporter));
+    // [確認_正常系] - tcp_health_timeout が INT_MAX [ms] を超えても、3 倍を timespan で表現できる範囲なら受理されること。
+
+    g.tcp_health_timeout.control = POTR_TIME_CONTROL_VALUE;
+    g.tcp_health_timeout.value.tv_sec = INT64_MAX / 3;
+    g.tcp_health_timeout.value.tv_nsec = INT64_C(666666666);
+    g.tcp_health_timeout._pad = 0U;
+    issues.clear();
+    EXPECT_EQ(POTR_OK, potr_internal_config_check_all(&g, &s, POTR_ROLE_RECEIVER, &reporter));
+    // [確認_正常系] - 3 倍が有限 timespan の最大値以下になる境界値を受理すること。
+
+    g.tcp_health_timeout.value.tv_nsec++;
+    issues.clear();
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_config_check_all(&g, &s, POTR_ROLE_RECEIVER, &reporter));
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/tcp_health_timeout"));
+    // [確認_異常系] - 3 倍が有限 timespan の秒部上限を超える場合に拒否すること。
+}
+
+// 明示的 disabled と、Q062 で拒否する zero 時間幅が構造体検査でも区別されることの確認
+TEST(configCheckTest, validatesTimeControlsAndRejectsZeroForSelectedFields)
+{
+    potr_global_config global;
+    potr_service_def service;
+    init_valid_unicast(&global, &service);
+    service.type = POTR_TYPE_TCP;
+    service.health_interval.control = POTR_TIME_CONTROL_DISABLED;
+    service.health_timeout.control = POTR_TIME_CONTROL_DISABLED;
+
+    std::vector<check_issue> issues;
+    potr_internal_config_reporter reporter = {};
+    potr_internal_config_reporter_init(&reporter, "time-controls", collect_issue, &issues, 0);
+    EXPECT_EQ(POTR_OK, potr_internal_config_check_all(&global, &service, POTR_ROLE_RECEIVER, &reporter));
+    // [確認_正常系] - service health interval/timeout の明示的 disabled が受理されること。
+
+    set_time_ms(&global.udp_health_timeout, 0);
+    set_time_ms(&service.health_timeout, 0);
+    set_time_ms(&service.connect_timeout, 0);
+    set_time_ms(&service.group_failback, 0);
+    issues.clear();
+    int ret = potr_internal_config_check_all(&global, &service, POTR_ROLE_RECEIVER, &reporter);
+    // [手順] - global/service health_timeout、connect_timeout、group_failback を VALUE の 0 にして検査する。
+
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/udp_health_timeout"));
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/health_timeout"));
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/connect_timeout"));
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/group_failback"));
+    // [確認_異常系] - 指定された四つの VALUE=0 は OUT_OF_RANGE として拒否されること。
 }
 
 // 段階 3 で誤りが記録された項目を参照する段階 4 の制約 (余裕・しきい値など) が省略されることの確認

@@ -17,6 +17,7 @@
  */
 
 #include <cplat/base/platform.h>
+#include <cplat/clock/monotonic_time.h>
 #include <cplat/crt/stdlib.h>
 #include <cplat/runtime/memory_lock.h>
 #include <stdlib.h>
@@ -39,6 +40,7 @@
 #include <porter/thread/potr_recv_thread.h>
 #include <porter/thread/potr_send_thread.h>
 #include <porter/thread/potr_health_thread.h>
+#include <cplat/clock/timespan.h>
 #include <cplat/net/byteorder.h>
 #include <cplat/net/endpoint.h>
 #include <cplat/net/socket.h>
@@ -51,7 +53,7 @@ static int publish_tcp_conn(potr_context *ctx, int path_idx, cplat_socket sock, 
                             uint64_t *generation_out);
 static void close_unpublished_tcp_conn(cplat_socket sock, cplat_socket_watch *watch);
 static int tcp_flow_control_refused(potr_context *ctx);
-static void reconnect_wait(potr_context *ctx, int path_idx, int wait_ms);
+static void reconnect_wait(potr_context *ctx, int path_idx, cplat_timespan wait);
 static void join_recv_thread(potr_context *ctx, int path_idx);
 static void reset_connection_state(potr_context *ctx);
 static void reset_all_paths_disconnected(potr_context *ctx);
@@ -138,7 +140,7 @@ void potr_internal_connect_thread_stop(potr_context *ctx)
 
     if (has_threads)
     {
-        cplat_local_lock_lock(ctx->tcp_state_mutex);
+        cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
         cplat_condvar_broadcast(ctx->tcp_state_cv);
         cplat_local_lock_unlock(ctx->tcp_state_mutex);
 
@@ -165,7 +167,7 @@ void potr_internal_connect_thread_stop(potr_context *ctx)
         {
             if (ctx->connect_thread[i] != NULL)
             {
-                cplat_thread_join(ctx->connect_thread[i]);
+                cplat_thread_join(ctx->connect_thread[i], cplat_timespan_infinity());
                 ctx->connect_thread[i] = NULL;
             }
         }
@@ -192,7 +194,7 @@ static void sync_tcp_service_path_state_locked(potr_context *ctx)
     potr_internal_prepared_path_events prepared;
 
     potr_internal_copy_tcp_path_states(ctx, next_states);
-    cplat_local_lock_lock(ctx->callback_mutex);
+    cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
     potr_internal_sync_service_path_state_locked(ctx, next_states, &prepared);
     potr_internal_emit_service_path_events_locked(ctx, &prepared);
     cplat_local_lock_unlock(ctx->callback_mutex);
@@ -232,7 +234,7 @@ static int publish_tcp_conn(potr_context *ctx, int path_idx, cplat_socket sock, 
         return potr_internal_result_from_socket_result(cancel_rc, &detail);
     }
 
-    cplat_local_lock_lock(ctx->tcp_lifecycle_mutex[path_idx]);
+    cplat_local_lock_lock(ctx->tcp_lifecycle_mutex[path_idx], cplat_timespan_infinity());
 
     if (cplat_atomic_load_i32(&ctx->tcp_publish_stopped, CPLAT_MEMORY_ORDER_ACQUIRE) != 0 ||
         cplat_atomic_load_i32(&ctx->connect_thread_running[path_idx], CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
@@ -278,24 +280,24 @@ static void close_unpublished_tcp_conn(cplat_socket sock, cplat_socket_watch *wa
 /* 通知キューの容量超過で切断した相手との接続を、まだ確立しない状態かどうかを返す。TCP は相手が 1 つである。 */
 static int tcp_flow_control_refused(potr_context *ctx)
 {
-    cplat_timespec unused_session_ts = {0};
+    cplat_utc_time unused_session_ts = {0};
 
     return potr_internal_flow_control_refused(ctx, POTR_PEER_NA, 0U, &unused_session_ts);
 }
 
 /*
- * 再接続待機: reconnect_interval_ms 経過または停止シグナルまでスリープする。
+ * 再接続待機: 設定した時間幅の経過または停止シグナルまで待つ。
  * 待機の失敗は ERROR のトレースへ出し、呼び出し元へ通知しない (呼び出し元は再接続へ進む)。
  */
-static void reconnect_wait(potr_context *ctx, int path_idx, int wait_ms)
+static void reconnect_wait(potr_context *ctx, int path_idx, cplat_timespan wait)
 {
     int wait_result = CPLAT_OK;
 
-    cplat_local_lock_lock(ctx->tcp_state_mutex);
+    cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
 
     if (cplat_atomic_load_i32(&ctx->connect_thread_running[path_idx], CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
     {
-        wait_result = cplat_condvar_timed_wait(ctx->tcp_state_cv, ctx->tcp_state_mutex, wait_ms);
+        wait_result = cplat_condvar_wait(ctx->tcp_state_cv, ctx->tcp_state_mutex, wait);
     }
 
     cplat_local_lock_unlock(ctx->tcp_state_mutex);
@@ -316,7 +318,7 @@ static void join_recv_thread(potr_context *ctx, int path_idx)
 {
     if (ctx->recv_thread[path_idx] != NULL)
     {
-        cplat_thread_join(ctx->recv_thread[path_idx]);
+        cplat_thread_join(ctx->recv_thread[path_idx], cplat_timespan_infinity());
         ctx->recv_thread[path_idx] = NULL;
     }
 }
@@ -341,7 +343,7 @@ static void reset_connection_state(potr_context *ctx)
     cplat_atomic_store_i32(&ctx->tcp_sent_after_peer_fin, 0, CPLAT_MEMORY_ORDER_RELEASE);
     if (ctx->send_window_mutex != NULL)
     {
-        cplat_local_lock_lock(ctx->send_window_mutex);
+        cplat_local_lock_lock(ctx->send_window_mutex, cplat_timespan_infinity());
         next_seq = ctx->send_window.next_seq;
         cplat_local_lock_unlock(ctx->send_window_mutex);
     }
@@ -350,9 +352,9 @@ static void reset_connection_state(potr_context *ctx)
         next_seq = ctx->send_window.next_seq;
     }
     /* 初回 DATA の採用では通知を取り消さないため、接続の公開前に未通知と要求なしへ戻す。 */
-    cplat_local_lock_lock(ctx->flow_limit_mutex);
-    cplat_atomic_store_u64(&ctx->flow_first_limit_ms, 0U, CPLAT_MEMORY_ORDER_RELEASE);
-    cplat_atomic_store_u64(&ctx->flow_request_expire_ms, 0U, CPLAT_MEMORY_ORDER_RELEASE);
+    cplat_local_lock_lock(ctx->flow_limit_mutex, cplat_timespan_infinity());
+    (void)potr_internal_monotonic_atomic_time_store(&ctx->flow_first_limit_at, (cplat_monotonic_time){0, 0});
+    (void)potr_internal_monotonic_atomic_time_store(&ctx->flow_request_expire_at, (cplat_monotonic_time){0, 0});
     cplat_atomic_store_u64(&ctx->flow_send_limit, POTR_FLOW_SEND_LIMIT_UNNOTIFIED | (uint64_t)next_seq,
                            CPLAT_MEMORY_ORDER_RELEASE);
     cplat_local_lock_unlock(ctx->flow_limit_mutex);
@@ -367,8 +369,8 @@ static void reset_connection_state(potr_context *ctx)
  */
 static void reset_all_paths_disconnected(potr_context *ctx)
 {
-    cplat_local_lock_lock(ctx->tcp_recv_mutex);
-    cplat_local_lock_lock(ctx->tcp_state_mutex);
+    cplat_local_lock_lock(ctx->tcp_recv_mutex, cplat_timespan_infinity());
+    cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
 
     if (cplat_atomic_load_i32(&ctx->tcp_active_paths, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
     {
@@ -383,12 +385,12 @@ static void reset_all_paths_disconnected(potr_context *ctx)
      */
     if (ctx->send_window_mutex != NULL)
     {
-        cplat_local_lock_lock(ctx->send_window_mutex);
+        cplat_local_lock_lock(ctx->send_window_mutex, cplat_timespan_infinity());
     }
 
     if (ctx->service.auth == POTR_AUTH_CERT)
     {
-        cplat_local_lock_lock(ctx->certificate_mutex);
+        cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
         potr_internal_certificate_state_dispose(&ctx->certificate);
         cplat_local_lock_unlock(ctx->certificate_mutex);
     }
@@ -414,14 +416,14 @@ static void reset_all_paths_disconnected(potr_context *ctx)
     }
 
     /* 送信ウィンドウのロックを解放してから、通知と状態のリセットを直列化する。 */
-    cplat_local_lock_lock(ctx->flow_limit_mutex);
-    cplat_atomic_store_u64(&ctx->flow_first_limit_ms, 0U, CPLAT_MEMORY_ORDER_RELEASE);
-    cplat_atomic_store_u64(&ctx->flow_request_expire_ms, 0U, CPLAT_MEMORY_ORDER_RELEASE);
+    cplat_local_lock_lock(ctx->flow_limit_mutex, cplat_timespan_infinity());
+    (void)potr_internal_monotonic_atomic_time_store(&ctx->flow_first_limit_at, (cplat_monotonic_time){0, 0});
+    (void)potr_internal_monotonic_atomic_time_store(&ctx->flow_request_expire_at, (cplat_monotonic_time){0, 0});
     cplat_atomic_store_u64(&ctx->flow_send_limit, POTR_FLOW_SEND_LIMIT_UNNOTIFIED, CPLAT_MEMORY_ORDER_RELEASE);
     cplat_local_lock_unlock(ctx->flow_limit_mutex);
 
     memset((void *)ctx->remote_path_ping_state, 0, sizeof(ctx->remote_path_ping_state));
-    cplat_local_lock_lock(ctx->callback_mutex);
+    cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
     memset(ctx->path_logical_alive, 0, sizeof(ctx->path_logical_alive));
     memset(&ctx->path_group_state, 0, sizeof(ctx->path_group_state));
     cplat_atomic_store_i32(&ctx->health_alive, 0, CPLAT_MEMORY_ORDER_RELEASE);
@@ -433,7 +435,7 @@ static void reset_all_paths_disconnected(potr_context *ctx)
     if (ctx->tcp_close_mutex != NULL && ctx->tcp_close_cv != NULL)
     {
         /* close の FIN_ACK 待機中に全経路が切断された場合、待機スレッドを起床させる。 */
-        cplat_local_lock_lock(ctx->tcp_close_mutex);
+        cplat_local_lock_lock(ctx->tcp_close_mutex, cplat_timespan_infinity());
         cplat_condvar_broadcast(ctx->tcp_close_cv);
         cplat_local_lock_unlock(ctx->tcp_close_mutex);
     }
@@ -494,8 +496,7 @@ static void sender_connect_loop(potr_context *ctx, int path_idx)
          */
         if (tcp_flow_control_refused(ctx) != 0)
         {
-            /* request_interval_ms は構成の検査済みの再送周期。実用範囲は INT_MAX 以下。 */
-            reconnect_wait(ctx, path_idx, (int)ctx->flow_control_config.request_interval_ms);
+            reconnect_wait(ctx, path_idx, ctx->flow_control_config.request_interval);
             continue;
         }
 
@@ -511,31 +512,31 @@ static void sender_connect_loop(potr_context *ctx, int path_idx)
                 break;
             }
 
-            if (ctx->service.reconnect_interval_ms == 0U)
+            if (ctx->service.reconnect_interval.control != POTR_TIME_CONTROL_VALUE ||
+                cplat_timespan_is_zero(ctx->service.reconnect_interval.value))
             {
                 POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
                            "connect_thread[service_id=%" PRId64 " path=%d]: connect failed, "
-                           "no reconnect (reconnect_interval_ms=0)",
+                           "no reconnect (reconnect disabled)",
                            ctx->service.service_id, path_idx);
                 break;
             }
 
             POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
                        "connect_thread[service_id=%" PRId64 " path=%d]: connect failed, "
-                       "retrying in %ums",
-                       ctx->service.service_id, path_idx, (unsigned)ctx->service.reconnect_interval_ms);
+                       "retrying after the configured interval",
+                       ctx->service.service_id, path_idx);
 
-            /* reconnect_interval_ms は再接続間隔の設定値。上限 2147483646 (INT_MAX - 1) は open_validate_config() で検査済み。 */
-            reconnect_wait(ctx, path_idx, (int)ctx->service.reconnect_interval_ms);
+            reconnect_wait(ctx, path_idx, ctx->service.reconnect_interval.value);
             continue;
         }
 
         POTR_TRACE(CPLAT_TRACE_LEVEL_INFO, "connect_thread[service_id=%" PRId64 " path=%d]: TCP connected",
                    ctx->service.service_id, path_idx);
 
-        uint64_t connected_time;
+        cplat_monotonic_time connected_time;
 
-        cplat_local_lock_lock(ctx->tcp_recv_mutex);
+        cplat_local_lock_lock(ctx->tcp_recv_mutex, cplat_timespan_infinity());
         if (potr_internal_certificate_connect(ctx, sock, watch, ctx->tcp_connect_cancel[path_idx], NULL) != POTR_OK)
         {
             cplat_local_lock_unlock(ctx->tcp_recv_mutex);
@@ -544,16 +545,16 @@ static void sender_connect_loop(potr_context *ctx, int path_idx)
             {
                 break;
             }
-            if (ctx->service.reconnect_interval_ms == 0U)
+            if (ctx->service.reconnect_interval.control != POTR_TIME_CONTROL_VALUE ||
+                cplat_timespan_is_zero(ctx->service.reconnect_interval.value))
             {
                 break;
             }
-            /* reconnect_interval_ms は再接続間隔の設定値。上限 2147483646 (INT_MAX - 1) は open_validate_config() で検査済み。 */
-            reconnect_wait(ctx, path_idx, (int)ctx->service.reconnect_interval_ms);
+            reconnect_wait(ctx, path_idx, ctx->service.reconnect_interval.value);
             continue;
         }
 
-        if (cplat_clock_get_monotonic_ms(&connected_time) != CPLAT_OK)
+        if (cplat_monotonic_time_now(&connected_time) != CPLAT_OK)
         {
             cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
             potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
@@ -570,21 +571,21 @@ static void sender_connect_loop(potr_context *ctx, int path_idx)
         }
 
         /* 0→1 の初期化を完了してから接続を公開する。 */
-        cplat_local_lock_lock(ctx->tcp_state_mutex);
+        cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
         active_count = cplat_atomic_fetch_add_i32(&ctx->tcp_active_paths, 1, CPLAT_MEMORY_ORDER_ACQ_REL) + 1;
         if (active_count == 1)
         {
             reset_connection_state(ctx);
         }
 
-        cplat_atomic_store_u64(&ctx->tcp_last_ping_recv_ms[path_idx], connected_time, CPLAT_MEMORY_ORDER_RELAXED);
+        ctx->tcp_last_ping_recv_at[path_idx] = connected_time;
         cplat_local_lock_unlock(ctx->tcp_state_mutex);
         cplat_local_lock_unlock(ctx->tcp_recv_mutex);
 
         if (start_connected_threads(ctx, path_idx, generation) != POTR_OK)
         {
             /* start_connected_threads() の巻き戻しで既に世代を解放済み。カウンターだけを戻す。 */
-            cplat_local_lock_lock(ctx->tcp_state_mutex);
+            cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
             active_count = cplat_atomic_fetch_sub_i32(&ctx->tcp_active_paths, 1, CPLAT_MEMORY_ORDER_ACQ_REL) - 1;
             cplat_local_lock_unlock(ctx->tcp_state_mutex);
 
@@ -597,13 +598,13 @@ static void sender_connect_loop(potr_context *ctx, int path_idx)
             {
                 break;
             }
-            if (ctx->service.reconnect_interval_ms == 0U)
+            if (ctx->service.reconnect_interval.control != POTR_TIME_CONTROL_VALUE ||
+                cplat_timespan_is_zero(ctx->service.reconnect_interval.value))
             {
                 break;
             }
 
-            /* reconnect_interval_ms は再接続間隔の設定値。上限 2147483646 (INT_MAX - 1) は open_validate_config() で検査済み。 */
-            reconnect_wait(ctx, path_idx, (int)ctx->service.reconnect_interval_ms);
+            reconnect_wait(ctx, path_idx, ctx->service.reconnect_interval.value);
             continue;
         }
 
@@ -615,13 +616,13 @@ static void sender_connect_loop(potr_context *ctx, int path_idx)
 
         stop_connected_threads(ctx, path_idx, generation);
 
-        cplat_local_lock_lock(ctx->tcp_state_mutex);
+        cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
         set_tcp_path_ping_state(ctx, path_idx, POTR_PING_STATE_UNDEFINED);
         sync_tcp_service_path_state_locked(ctx);
         cplat_local_lock_unlock(ctx->tcp_state_mutex);
 
         /* tcp_active_paths カウンターをデクリメントする (tcp_state_mutex 保護)。 */
-        cplat_local_lock_lock(ctx->tcp_state_mutex);
+        cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
         active_count = cplat_atomic_fetch_sub_i32(&ctx->tcp_active_paths, 1, CPLAT_MEMORY_ORDER_ACQ_REL) - 1;
         cplat_local_lock_unlock(ctx->tcp_state_mutex);
 
@@ -636,21 +637,21 @@ static void sender_connect_loop(potr_context *ctx, int path_idx)
             break;
         }
 
-        if (ctx->service.reconnect_interval_ms == 0U)
+        if (ctx->service.reconnect_interval.control != POTR_TIME_CONTROL_VALUE ||
+            cplat_timespan_is_zero(ctx->service.reconnect_interval.value))
         {
             POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
                        "connect_thread[service_id=%" PRId64 " path=%d]: no reconnect "
-                       "(reconnect_interval_ms=0)",
+                       "(reconnect disabled)",
                        ctx->service.service_id, path_idx);
             break;
         }
 
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
-                   "connect_thread[service_id=%" PRId64 " path=%d]: waiting %ums before reconnect",
-                   ctx->service.service_id, path_idx, (unsigned)ctx->service.reconnect_interval_ms);
+                   "connect_thread[service_id=%" PRId64 " path=%d]: waiting before reconnect", ctx->service.service_id,
+                   path_idx);
 
-        /* reconnect_interval_ms は再接続間隔の設定値。上限 2147483646 (INT_MAX - 1) は open_validate_config() で検査済み。 */
-        reconnect_wait(ctx, path_idx, (int)ctx->service.reconnect_interval_ms);
+        reconnect_wait(ctx, path_idx, ctx->service.reconnect_interval.value);
     }
 }
 
@@ -670,15 +671,19 @@ static void sender_connect_loop(potr_context *ctx, int path_idx)
  */
 static void receiver_accept_loop(potr_context *ctx, int path_idx)
 {
-    /*
-     * 先読みタイムアウト: TCP ヘルス チェック タイムアウトの POTR_TCP_FIRST_PKT_TIMEOUT_SCALE 倍、未設定時は既定値。
-     * tcp_health_timeout_ms の上限 715827882 は open_validate_config() で検査済みのため、3 倍しても 2147483646 を超えない。
-     */
-    uint32_t first_pkt_timeout_ms = POTR_DEFAULT_TCP_FIRST_PKT_TIMEOUT_MS;
+    /* TCP health timeout を 3 倍し、disabled の場合は既定の 30 秒を使う。 */
+    cplat_timespan first_pkt_timeout = {30, 0};
 
-    if (ctx->global.tcp_health_timeout_ms > 0U)
+    if (ctx->global.tcp_health_timeout.control == POTR_TIME_CONTROL_VALUE &&
+        !cplat_timespan_is_zero(ctx->global.tcp_health_timeout.value))
     {
-        first_pkt_timeout_ms = ctx->global.tcp_health_timeout_ms * POTR_TCP_FIRST_PKT_TIMEOUT_SCALE;
+        cplat_timespan scaled_timeout;
+        if (cplat_timespan_add(&ctx->global.tcp_health_timeout.value, &ctx->global.tcp_health_timeout.value,
+                               &scaled_timeout) == CPLAT_OK &&
+            cplat_timespan_add(&scaled_timeout, &ctx->global.tcp_health_timeout.value, &first_pkt_timeout) != CPLAT_OK)
+        {
+            first_pkt_timeout = (cplat_timespan){30, 0};
+        }
     }
 
     while (cplat_atomic_load_i32(&ctx->connect_thread_running[path_idx], CPLAT_MEMORY_ORDER_ACQUIRE) != 0 &&
@@ -703,8 +708,8 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
 
         cplat_error_clear(&detail);
         wait_rc = cplat_socket_watch_wait_readable_multi(&ctx->tcp_listen_watch[path_idx], 1U,
-                                                         ctx->tcp_connect_cancel[path_idx], CPLAT_WAIT_FOREVER, &ready,
-                                                         &detail);
+                                                         ctx->tcp_connect_cancel[path_idx], cplat_timespan_infinity(),
+                                                         &ready, &detail);
         if (wait_rc == CPLAT_ERR_CANCELED)
         {
             break;
@@ -816,13 +821,9 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
             size_t pkt_len = 0;
             int r;
 
-            /*
-             * first_pkt_timeout_ms は先読み待機時間 [ms]。tcp_health_timeout_ms の上限 715827882 は
-             * open_validate_config() で検査済みのため、3 倍しても 2147483646 を超えない。
-             */
             r = thread_connect_read_first_packet(
                 conn, watch, ctx->tcp_connect_cancel[path_idx], ctx->tcp_first_pkt_buf[path_idx],
-                POTR_PACKET_HEADER_SIZE + ctx->global.max_payload, &pkt_len, (int)first_pkt_timeout_ms);
+                POTR_PACKET_HEADER_SIZE + ctx->global.max_payload, &pkt_len, first_pkt_timeout);
             if (r != POTR_OK)
             {
                 /* タイムアウトまたは解除/EOF/エラー */
@@ -848,20 +849,19 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
                 continue;
             }
 
-            uint64_t connected_time;
+            cplat_monotonic_time connected_time;
 
-            cplat_local_lock_lock(ctx->session_establish_mutex);
-            cplat_local_lock_lock(ctx->tcp_recv_mutex);
+            cplat_local_lock_lock(ctx->session_establish_mutex, cplat_timespan_infinity());
+            cplat_local_lock_lock(ctx->tcp_recv_mutex, cplat_timespan_infinity());
 
             if (ctx->service.auth == POTR_AUTH_CERT && pkt.flags == POTR_FLAG_HANDSHAKE)
             {
                 int cert_rc =
                     potr_internal_certificate_connect(ctx, conn, watch, ctx->tcp_connect_cancel[path_idx], &pkt);
                 if (cert_rc != POTR_OK ||
-                    thread_connect_read_first_packet(conn, watch, ctx->tcp_connect_cancel[path_idx],
-                                                     ctx->tcp_first_pkt_buf[path_idx],
-                                                     POTR_PACKET_HEADER_SIZE + ctx->global.max_payload, &pkt_len,
-                                                     (int)first_pkt_timeout_ms) != POTR_OK ||
+                    thread_connect_read_first_packet(
+                        conn, watch, ctx->tcp_connect_cancel[path_idx], ctx->tcp_first_pkt_buf[path_idx],
+                        POTR_PACKET_HEADER_SIZE + ctx->global.max_payload, &pkt_len, first_pkt_timeout) != POTR_OK ||
                     potr_internal_packet_parse(&pkt, ctx->tcp_first_pkt_buf[path_idx], pkt_len) != POTR_OK)
                 {
                     cplat_local_lock_unlock(ctx->tcp_recv_mutex);
@@ -875,7 +875,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
                 }
             }
 
-            if (cplat_clock_get_monotonic_ms(&connected_time) != CPLAT_OK)
+            if (cplat_monotonic_time_now(&connected_time) != CPLAT_OK)
             {
                 cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
                 potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
@@ -941,7 +941,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
 
                     if (ctx->tcp_lifecycle_mutex[k] != NULL)
                     {
-                        cplat_local_lock_lock(ctx->tcp_lifecycle_mutex[k]);
+                        cplat_local_lock_lock(ctx->tcp_lifecycle_mutex[k], cplat_timespan_infinity());
                         other_gen = ctx->tcp_conn_generation[k];
                         cplat_local_lock_unlock(ctx->tcp_lifecycle_mutex[k]);
                     }
@@ -968,7 +968,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
                 break;
             }
 
-            cplat_local_lock_lock(ctx->tcp_state_mutex);
+            cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
             active_count = cplat_atomic_fetch_add_i32(&ctx->tcp_active_paths, 1, CPLAT_MEMORY_ORDER_ACQ_REL) + 1;
             if (active_count == 1)
             {
@@ -976,7 +976,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
                 cplat_atomic_store_i32(&ctx->tcp_sent_after_peer_fin, 0, CPLAT_MEMORY_ORDER_RELEASE);
             }
 
-            cplat_atomic_store_u64(&ctx->tcp_last_ping_recv_ms[path_idx], connected_time, CPLAT_MEMORY_ORDER_RELAXED);
+            ctx->tcp_last_ping_recv_at[path_idx] = connected_time;
             ctx->tcp_first_pkt_len[path_idx] = pkt_len; /* 先読みバッファー有効化 */
 
             cplat_local_lock_unlock(ctx->tcp_state_mutex);
@@ -988,7 +988,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
         if (start_connected_threads(ctx, path_idx, generation) != POTR_OK)
         {
             /* start_connected_threads() の巻き戻しで既に世代を解放済み。重複解放しない。 */
-            cplat_local_lock_lock(ctx->tcp_state_mutex);
+            cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
             active_count = cplat_atomic_fetch_sub_i32(&ctx->tcp_active_paths, 1, CPLAT_MEMORY_ORDER_ACQ_REL) - 1;
             cplat_local_lock_unlock(ctx->tcp_state_mutex);
 
@@ -1012,7 +1012,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
 
         stop_connected_threads(ctx, path_idx, generation);
 
-        cplat_local_lock_lock(ctx->tcp_state_mutex);
+        cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
         set_tcp_path_ping_state(ctx, path_idx, POTR_PING_STATE_UNDEFINED);
         sync_tcp_service_path_state_locked(ctx);
         cplat_local_lock_unlock(ctx->tcp_state_mutex);
@@ -1021,7 +1021,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
         ctx->tcp_first_pkt_len[path_idx] = 0;
 
         /* tcp_active_paths カウンターをデクリメントする (tcp_state_mutex 保護)。 */
-        cplat_local_lock_lock(ctx->tcp_state_mutex);
+        cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
         active_count = cplat_atomic_fetch_sub_i32(&ctx->tcp_active_paths, 1, CPLAT_MEMORY_ORDER_ACQ_REL) - 1;
         cplat_local_lock_unlock(ctx->tcp_state_mutex);
 

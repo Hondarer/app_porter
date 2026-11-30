@@ -36,7 +36,8 @@ extern "C"
         POTR_CONFIG_VAL_BROADCAST_ADDR = 7,
         POTR_CONFIG_VAL_ENCRYPT_KEY = 8,
         POTR_CONFIG_VAL_FILE_STR = 9,
-        POTR_CONFIG_VAL_STR_ARRAY = 10
+        POTR_CONFIG_VAL_STR_ARRAY = 10,
+        POTR_CONFIG_VAL_TIME = 11
     } potr_internal_config_value_kind;
 
     /** 認証方式の適用条件です。 */
@@ -140,6 +141,24 @@ extern "C"
         size_t offset;                          /**< 対象構造体先頭からのバイト オフセット。 */
         const char *expected;                   /**< 誤り報告に使う期待形式・値域文字列。 */
     } potr_internal_config_field_spec;
+
+    /** 時間設定項目固有の受理制御と既定値です。 */
+    typedef struct potr_internal_config_time_policy
+    {
+        uint32_t allowed_controls;         /**< 受理する制御状態のビット集合です。 */
+        potr_time_control default_control; /**< 既定制御状態です。 */
+        int require_positive;              /**< VALUE の時間幅を正値に制約する場合は非 0 です。 */
+        int allow_infinity;                /**< 無期限を受理する場合は非 0 です。 */
+    } potr_internal_config_time_policy;
+
+    /**
+     *  @brief          時間設定項目の制御ポリシーを返します。
+     *  @param[in]      field_id 時間項目の GFIELD_* または SFIELD_* 識別子です。
+     *  @param[in]      is_service サービス項目の場合は非 0、global 項目の場合は 0 です。
+     *  @return         時間項目のポリシーです。時間項目以外では NULL です。
+     */
+    extern const potr_internal_config_time_policy *potr_internal_config_schema_time_policy(unsigned int field_id,
+                                                                                           int is_service);
 
     /**
      *  @brief          global オブジェクトの既知キー表を返します。

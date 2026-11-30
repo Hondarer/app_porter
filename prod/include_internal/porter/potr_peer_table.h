@@ -94,7 +94,7 @@ extern "C"
      *  @return     見つかった場合はピア コンテキストへのポインター、見つからない場合は NULL。
      */
     extern potr_internal_peer_context *potr_internal_peer_find_by_session(const potr_context *ctx, uint32_t session_id,
-                                                                          const cplat_timespec *session_ts);
+                                                                          const cplat_utc_time *session_ts);
 
     /**
      *  @brief  peer_id でピアを検索します。

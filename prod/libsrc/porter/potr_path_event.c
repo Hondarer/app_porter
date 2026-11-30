@@ -125,7 +125,7 @@ void potr_internal_callback_emit(potr_context *ctx, potr_peer_id peer_id, potr_e
         return;
     }
 
-    cplat_local_lock_lock(ctx->callback_mutex);
+    cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
     potr_internal_callback_emit_locked(ctx, peer_id, event, data, len);
     cplat_local_lock_unlock(ctx->callback_mutex);
 }

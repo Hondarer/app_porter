@@ -104,7 +104,9 @@
  *  @ingroup        POTR_PROTOCOL
  *  @{
  */
-#define POTR_PROTOCOL_VERSION 4U /**< 現行の porter ワイヤー プロトコル バージョン。 */
+#define POTR_PROTOCOL_VERSION         5U          /**< 現行の porter ワイヤー プロトコル バージョン。 */
+#define POTR_TIME_STATE_TX_UTC_VALID  0x00000001U /**< 送出 UTC 時刻が有効です。 */
+#define POTR_TIME_STATE_ELAPSED_VALID 0x00000002U /**< セッション開始からの経過時間が有効です。 */
 /** @} */
 
 /** @defgroup POTR_DEFAULT デフォルト値
@@ -134,9 +136,9 @@
 #define POTR_DEFAULT_TCP_CLOSE_TIMEOUT_MS \
     5000U /**< TCP 通信種別に適用する close 完了待機タイムアウト [ms]。0 = 待機なし。 */
 #define POTR_TCP_FIRST_PKT_TIMEOUT_SCALE \
-    3U /**< TCP 先読みパケット タイムアウトの係数。tcp_health_timeout_ms にこの値を乗じて先読みタイムアウトを算出します。 */
+    3U /**< TCP 先読みパケット タイムアウトの係数。tcp_health_timeout にこの値を乗じて先読みタイムアウトを算出します。 */
 #define POTR_DEFAULT_TCP_FIRST_PKT_TIMEOUT_MS \
-    30000U /**< TCP 先読みパケット タイムアウトの既定値 [ms]。tcp_health_timeout_ms が 0 (無効) の場合に使用します。 */
+    30000U /**< TCP 先読みパケット タイムアウトの既定値 [ms]。tcp_health_timeout が disabled の場合に使用します。 */
 #define POTR_DEFAULT_UDP_RECEIVE_BUFFER_SIZE \
     4194304U /**< UDP ソケットを開くときに OS へ要求する受信バッファーの大きさの既定値 [byte] (4 MiB)。 */
 /** @} */
@@ -168,7 +170,7 @@
 #define POTR_MAX_ADDR_LEN 64U /**< アドレス文字列の最大長 (バイト、終端 NUL を含む)。 */
 #define POTR_UDP_MAX_DATAGRAM_PAYLOAD \
     65507U                               /**< IPv4 UDP データグラムの最大ペイロード長 [byte]。65535 - IP20 - UDP8。 */
-#define POTR_PACKET_HEADER_WIRE_SIZE 72U /**< 外側パケットのワイヤー ヘッダー長 [byte]。 */
+#define POTR_PACKET_HEADER_WIRE_SIZE 88U /**< 外側パケットのワイヤー ヘッダー長 [byte]。 */
 #define POTR_MAX_PAYLOAD \
     (POTR_UDP_MAX_DATAGRAM_PAYLOAD - \
      POTR_PACKET_HEADER_WIRE_SIZE) /**< ペイロードの最大長 [byte]。max_payload 設定値の検査上限。 */

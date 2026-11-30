@@ -12,6 +12,7 @@
 #include <testfw.h>
 #include <mock_cplat.h>
 #include <mock_porter.h>
+#include <cplat/clock/timespan.h>
 #include <cplat/net/byteorder.h>
 #include <cplat/net/socket.h>
 #include <porter/porter_result.h>
@@ -275,7 +276,7 @@ TEST(porterCancelFailureTest, pre_signaled_cancel_with_os_signal_failure_returns
     unsigned char ready[1] = {1U};
     const auto start = std::chrono::steady_clock::now();
     const int wait_ret =
-        cplat_socket_watch_wait_readable_multi(watches, 1U, cancel, CPLAT_WAIT_FOREVER, ready, &detail);
+    cplat_socket_watch_wait_readable_multi(watches, 1U, cancel, cplat_timespan_infinity(), ready, &detail);
     const auto elapsed_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
 
