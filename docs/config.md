@@ -172,7 +172,7 @@ Table: フロー制御の設定を使う側
 - `flow_control_excluded_receiver_count` と `flow_control_excluded_receiver_percent` の両方が無効の場合は、どの受信者も除外しません (送信側は、止める状態の受信者に合わせて止まり続けます)。
 - `flow_control_monitored_receiver_count` の「無効」(サービス側の `-1`、`global` の `0`) は、監視する数の下限を設けないことを表します。
 - `potr_service_def` と `potr_global_config` を直接指定する場合は、`-1` の代わりに `POTR_FLOW_CONTROL_DISABLED` を指定します。
-- `potr_global_config` を直接指定する場合、整数のしきい値、`flow_control_excluded_receiver_count`、`flow_control_excluded_receiver_percent`、`flow_control_feedback_percent`、`flow_control_receive_buffer_percent`、`udp_receive_buffer_size` の `0` には既定値を使います。時間幅のメンバーは `potr_time_setting` の制御値と時間幅を指定します。
+- `potr_global_config` を直接指定する場合、整数のしきい値、`flow_control_excluded_receiver_count`、`flow_control_excluded_receiver_percent`、`flow_control_feedback_percent`、`flow_control_receive_buffer_percent`、`udp_receive_buffer_size` の `0` には既定値を使います。時間幅のメンバーは `potr_time_setting` の制御値と時間幅を指定します。ゼロ初期化した時間幅のメンバーは、制御値が `POTR_TIME_CONTROL_VALUE` で時間幅が 0 秒の指定になり、既定値や `inherit` の選択にはなりません。0 秒を受け付けない項目は、時間幅か制御値を明示します。
 
 ```jsonc
 {

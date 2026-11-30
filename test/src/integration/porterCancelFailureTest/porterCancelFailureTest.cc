@@ -18,6 +18,7 @@
 #include <porter/porter_result.h>
 #include <porter/potr_context.h>
 #include <porter/thread/potr_connect_thread.h>
+#include <porter_test_helper.h>
 #include <atomic>
 #include <chrono>
 #include <cstring>
@@ -134,7 +135,7 @@ TEST(porterCancelFailureTest, indefinite_accept_wait_recovers_within_1s_when_os_
     cplat_local_lock_dispose(ctx.tcp_state_mutex);
 }
 
-// OS の起床通知が失敗しても、無期限の connect 待機 (connect_timeout_ms == 0) が
+// OS の起床通知が失敗しても、無期限の connect 待機が
 // 50 ms の内部確認により 1 秒以内に回収されることの確認
 TEST(porterCancelFailureTest, indefinite_connect_wait_recovers_within_1s_when_os_signal_fails)
 {
@@ -166,8 +167,8 @@ TEST(porterCancelFailureTest, indefinite_connect_wait_recovers_within_1s_when_os
     ctx.service.type = POTR_TYPE_TCP;
     ctx.service.service_id = 9002;
     ctx.service.dst_port = port;
-    ctx.service.connect_timeout_ms = 0U; /* 無期限の connect 待機 */
-    ctx.service.reconnect_interval_ms = 1000U;
+    ctx.service.connect_timeout = porter_test_time_setting_ms(0U, POTR_TIME_CONTROL_OS_DEFAULT);
+    ctx.service.reconnect_interval = porter_test_time_setting_ms(1000U);
     ctx.global.max_payload = 64U;
     ctx.n_path = 1;
     ctx.dst_addr_resolved[0] = cplat_hton32(0x7F000001U);

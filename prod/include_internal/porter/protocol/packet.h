@@ -89,18 +89,18 @@ static_assert(POTR_ELEM_HDR_PLEN_OFF + POTR_ELEM_HDR_PLEN_SIZE == POTR_PAYLOAD_E
               "porter: payload element header layout mismatch");
 
 /*
- * セッション識別子 (UTC 秒、session_id、UTC ナノ秒) を並べたワイヤー表現の、
- * 各項目の位置と幅、および全体の長さ [byte]。ヘッダーと同じ並びのネットワーク バイト オーダーとする。
+ * セッション識別子 (UTC 秒、UTC ナノ秒、session_id) を並べたワイヤー表現の、
+ * 各項目の位置と幅、および全体の長さ [byte]。ネットワーク バイト オーダーとする。
  */
-#define POTR_IDENTITY_UTC_SEC_OFF  0U
-#define POTR_IDENTITY_UTC_SEC_SIZE 8U
-#define POTR_IDENTITY_ID_OFF       (POTR_IDENTITY_UTC_SEC_OFF + POTR_IDENTITY_UTC_SEC_SIZE)
-#define POTR_IDENTITY_ID_SIZE      4U
-#define POTR_IDENTITY_UTC_NSEC_OFF  (POTR_IDENTITY_ID_OFF + POTR_IDENTITY_ID_SIZE)
+#define POTR_IDENTITY_UTC_SEC_OFF   0U
+#define POTR_IDENTITY_UTC_SEC_SIZE  8U
+#define POTR_IDENTITY_UTC_NSEC_OFF  (POTR_IDENTITY_UTC_SEC_OFF + POTR_IDENTITY_UTC_SEC_SIZE)
 #define POTR_IDENTITY_UTC_NSEC_SIZE 8U
-#define POTR_IDENTITY_SIZE          (POTR_IDENTITY_UTC_NSEC_OFF + POTR_IDENTITY_UTC_NSEC_SIZE)
+#define POTR_IDENTITY_ID_OFF        (POTR_IDENTITY_UTC_NSEC_OFF + POTR_IDENTITY_UTC_NSEC_SIZE)
+#define POTR_IDENTITY_ID_SIZE       4U
+#define POTR_IDENTITY_SIZE          (POTR_IDENTITY_ID_OFF + POTR_IDENTITY_ID_SIZE)
 
-static_assert(POTR_IDENTITY_ID_OFF == 8U && POTR_IDENTITY_UTC_NSEC_OFF == 12U && POTR_IDENTITY_SIZE == 20U,
+static_assert(POTR_IDENTITY_UTC_NSEC_OFF == 8U && POTR_IDENTITY_ID_OFF == 16U && POTR_IDENTITY_SIZE == 20U,
               "porter: session identity layout mismatch");
 
 /**

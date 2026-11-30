@@ -4,6 +4,7 @@
 #endif /* PLATFORM_WINDOWS */
 #include <testfw.h>
 #include <porter.h>
+#include <porter_test_helper.h>
 #include <porter_test_trace.h>
 #include <cplat/crt/string.h>
 
@@ -145,21 +146,23 @@ void reentry_callback(int64_t, potr_peer_id peer_id, potr_event event, const voi
 potr_global_config make_global()
 {
     potr_global_config global = {};
+    porter_test_init_global_time_settings(global);
     global.window_size = 16;
     global.max_payload = 1400;
     global.max_message_size = 65535;
     global.send_queue_depth = 64;
-    global.udp_health_interval_ms = 100;
-    global.udp_health_timeout_ms = 3000;
-    global.tcp_health_interval_ms = 100;
-    global.tcp_health_timeout_ms = 3000;
-    global.tcp_close_timeout_ms = 3000;
+    global.udp_health_interval = porter_test_time_setting_ms(100U);
+    global.udp_health_timeout = porter_test_time_setting_ms(3000U);
+    global.tcp_health_interval = porter_test_time_setting_ms(100U);
+    global.tcp_health_timeout = porter_test_time_setting_ms(3000U);
+    global.tcp_close_timeout = porter_test_time_setting_ms(3000U);
     return global;
 }
 
 potr_service_def make_tcp_service(uint16_t port)
 {
     potr_service_def service = {};
+    porter_test_init_service_time_settings(service);
     service.service_id = 8100;
     service.type = POTR_TYPE_TCP_BIDIR;
     service.dst_port = port;
@@ -171,6 +174,7 @@ potr_service_def make_tcp_service(uint16_t port)
 potr_service_def make_n1_server(uint16_t port)
 {
     potr_service_def service = {};
+    porter_test_init_service_time_settings(service);
     service.service_id = 8200;
     service.type = POTR_TYPE_UNICAST_BIDIR_N1;
     service.dst_port = port;
@@ -182,6 +186,7 @@ potr_service_def make_n1_server(uint16_t port)
 potr_service_def make_n1_client(uint16_t port)
 {
     potr_service_def service = {};
+    porter_test_init_service_time_settings(service);
     service.service_id = 8200;
     service.type = POTR_TYPE_UNICAST_BIDIR;
     service.dst_port = port;
@@ -635,7 +640,7 @@ TEST_F(handleConcurrencyTest, tcp_bidir_consecutive_close_sender_then_receiver)
     // Assert
     EXPECT_EQ(POTR_OK, ret_client); // [確認_正常系] - 送信側の potr_service_close() が POTR_OK を返すこと。
     EXPECT_EQ(POTR_OK, ret_server); // [確認_正常系] - 受信側の potr_service_close() が POTR_OK を返すこと。
-    EXPECT_LT(elapsed_ms, 3000);    // [確認_正常系] - 連続 close の所要時間が tcp_close_timeout_ms (3000 ms) 未満であること。
+    EXPECT_LT(elapsed_ms, 3000); // [確認_正常系] - 連続 close の所要時間が tcp_close_timeout (3000 ms) 未満であること。
 }
 // [サブ手順参照 名前=handleConcurrencyTest.TearDown]
 
@@ -688,7 +693,7 @@ TEST_F(handleConcurrencyTest, tcp_bidir_consecutive_close_receiver_then_sender)
     // Assert
     EXPECT_EQ(POTR_OK, ret_server); // [確認_正常系] - 先に閉じた側の potr_service_close() が POTR_OK を返すこと。
     EXPECT_EQ(POTR_OK, ret_client); // [確認_正常系] - 後から閉じた側の potr_service_close() が POTR_OK を返すこと。
-    EXPECT_LT(elapsed_ms, 3000);    // [確認_正常系] - 連続 close の所要時間が tcp_close_timeout_ms (3000 ms) 未満であること。
+    EXPECT_LT(elapsed_ms, 3000); // [確認_正常系] - 連続 close の所要時間が tcp_close_timeout (3000 ms) 未満であること。
 }
 // [サブ手順参照 名前=handleConcurrencyTest.TearDown]
 
@@ -744,7 +749,7 @@ TEST_F(handleConcurrencyTest, tcp_bidir_both_send_consecutive_close_sender_then_
     // Assert
     EXPECT_EQ(POTR_OK, ret_client); // [確認_正常系] - 先に閉じた側の potr_service_close() が POTR_OK を返すこと。
     EXPECT_EQ(POTR_OK, ret_server); // [確認_正常系] - 後から閉じた側の potr_service_close() が POTR_OK を返すこと。
-    EXPECT_LT(elapsed_ms, 3000);    // [確認_正常系] - 連続 close の所要時間が tcp_close_timeout_ms (3000 ms) 未満であること。
+    EXPECT_LT(elapsed_ms, 3000); // [確認_正常系] - 連続 close の所要時間が tcp_close_timeout (3000 ms) 未満であること。
 }
 // [サブ手順参照 名前=handleConcurrencyTest.TearDown]
 
@@ -800,6 +805,6 @@ TEST_F(handleConcurrencyTest, tcp_bidir_both_send_consecutive_close_receiver_the
     // Assert
     EXPECT_EQ(POTR_OK, ret_server); // [確認_正常系] - 先に閉じた側の potr_service_close() が POTR_OK を返すこと。
     EXPECT_EQ(POTR_OK, ret_client); // [確認_正常系] - 後から閉じた側の potr_service_close() が POTR_OK を返すこと。
-    EXPECT_LT(elapsed_ms, 3000);    // [確認_正常系] - 連続 close の所要時間が tcp_close_timeout_ms (3000 ms) 未満であること。
+    EXPECT_LT(elapsed_ms, 3000); // [確認_正常系] - 連続 close の所要時間が tcp_close_timeout (3000 ms) 未満であること。
 }
 // [サブ手順参照 名前=handleConcurrencyTest.TearDown]

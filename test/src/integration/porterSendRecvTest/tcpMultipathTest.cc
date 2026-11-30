@@ -1,6 +1,8 @@
 #include <testfw.h>
 #include <porter.h>
+#include <porter_test_helper.h>
 #include <porter_test_trace.h>
+#include <porter/protocol/packet.h>
 #include <cplat/clock/timespan.h>
 #include <cplat/net/socket.h>
 #include <cplat/net/byteorder.h>
@@ -60,11 +62,11 @@ bytes packet(uint32_t seq, uint16_t flags, const bytes &payload, bool encrypted)
 {
     static uint64_t next_counter = 0;
     bytes out(header_size, 0);
-    put(out, 40, next_counter++, 8);
+    put(out, 48, next_counter++, 8);
     put(out, 0, 7123, 8);
     put(out, 8, 1000, 8);
     put(out, 16, 123, 4);
-    put(out, 24, seq, 4);
+    put(out, 20, seq, 4);
     uint16_t wire_flags = flags;
     size_t wire_size = payload.size();
     if (encrypted)
@@ -72,15 +74,15 @@ bytes packet(uint32_t seq, uint16_t flags, const bytes &payload, bool encrypted)
         wire_flags |= POTR_FLAG_ENCRYPTED;
         wire_size += POTR_CRYPTO_TAG_SIZE;
     }
-    put(out, 32, wire_flags, 2);
-    put(out, 34, wire_size, 2);
+    put(out, 28, wire_flags, 2);
+    put(out, 30, wire_size, 2);
     put(out, 36, POTR_PROTOCOL_VERSION, 4);
     if (encrypted)
     {
         uint8_t nonce[POTR_CRYPTO_NONCE_SIZE] = {};
         uint8_t key[POTR_CRYPTO_KEY_SIZE] = {};
         memcpy(nonce, out.data() + 16, 4);
-        memcpy(nonce + 4, out.data() + 40, 8);
+        memcpy(nonce + 4, out.data() + 48, 8);
         bytes cipher(payload.size() + POTR_CRYPTO_TAG_SIZE);
         size_t len = cipher.size();
         EXPECT_EQ(CPLAT_OK, cplat_crypto_encrypt(cipher.data(), &len, payload.data(), payload.size(), key, nonce,
@@ -146,6 +148,7 @@ void receive(int64_t, potr_peer_id, potr_event event, const void *data, size_t l
 } // namespace
 
 /* 実ソケットの読み取り完了後に停止し、解析前の上書きを再現します。
+ * 受信側はヘッダーの先頭部分 (版の欄まで) を先に読むため、その読み取りで DATA の通番を判定します。
  * Linux の動的シンボル解決を使用するため、この試験だけ Linux を対象とします。 */
 extern "C" int CPLAT_API cplat_socket_recv(cplat_socket sock, void *buf, size_t len, size_t *received_out,
                                            cplat_error *detail)
@@ -153,14 +156,15 @@ extern "C" int CPLAT_API cplat_socket_recv(cplat_socket sock, void *buf, size_t 
     using recv_fn = int (CPLAT_API *)(cplat_socket, void *, size_t, size_t *, cplat_error *);
     static auto real_recv = reinterpret_cast<recv_fn>(dlsym(RTLD_NEXT, "cplat_socket_recv"));
     int ret = real_recv(sock, buf, len, received_out, detail);
-    if (ret == CPLAT_OK && len == header_size && received_out != nullptr && *received_out == header_size)
+    if (ret == CPLAT_OK && len == POTR_PACKET_VERSION_PREFIX_SIZE && received_out != nullptr &&
+        *received_out == POTR_PACKET_VERSION_PREFIX_SIZE)
     {
         auto *p = static_cast<uint8_t *>(buf);
-        if (p[6] == 0x1b && p[7] == 0xd3 && (p[33] & POTR_FLAG_DATA))
+        if (p[6] == 0x1b && p[7] == 0xd3 && (p[29] & POTR_FLAG_DATA))
         {
             std::unique_lock<std::mutex> lock(s_mutex);
             ++s_headers;
-            if (s_hold_header && p[27] == s_held_seq)
+            if (s_hold_header && p[23] == s_held_seq)
             {
                 s_header_held = true;
                 s_cv.notify_all();
@@ -216,17 +220,19 @@ class tcpMultipathTest : public Test
     void open_receiver(bool crypto = false, bool bidirectional = false, bool seed_first_path = true)
     {
         potr_global_config global = {};
+        porter_test_init_global_time_settings(global);
         global.window_size = 16;
         global.max_payload = 512;
         global.max_message_size = 8192;
         global.send_queue_depth = 16;
         potr_service_def service = {};
+        porter_test_init_service_time_settings(service);
         service.service_id = 7123;
         service.type = POTR_TYPE_TCP;
         if (bidirectional)
         {
             service.type = POTR_TYPE_TCP_BIDIR;
-            /* tcp_close_timeout_ms == 0 かつ相手 FIN 未受理のため、FIN_ACK 待機は POTR_ERR_TIMEOUT となる。 */
+            /* tcp_close_timeout の値が 0 かつ相手 FIN 未受理のため、FIN_ACK 待機は POTR_ERR_TIMEOUT となる。 */
             s_expected_close_ret = POTR_ERR_TIMEOUT;
         }
         service.dst_port = test_ports[0];
@@ -653,7 +659,7 @@ TEST_F(tcpMultipathTest, reconnect_path_and_finish_in_order)
     // [確認_正常系] - 再接続後の wait_for() の戻り値が true であること。
     // [サブ手順参照 名前=tcpMultipathTest.packet]
     bytes fin = packet(0, POTR_FLAG_FIN | POTR_FLAG_FIN_TARGET_VALID, {}, false);
-    put(fin, 28, 3, 4);
+    put(fin, 24, 3, 4); // ack_num (オフセット 24..27) に FIN の対象通番を書く。
     // [サブ手順参照 名前=tcpMultipathTest.send_packet]
     send_packet(1,
                 fin); // [手順] - 最後の DATA より先に FIN を受信させるため、FIN を指定して send_packet() を呼び出す。

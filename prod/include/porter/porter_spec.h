@@ -77,6 +77,9 @@ extern "C"
      *
      *  POTR_ROLE_RECEIVER の場合、内部で受信スレッドを起動します。
      *
+     *  時間設定 (potr_time_setting) のメンバーは、ゼロ初期化では POTR_TIME_CONTROL_VALUE の 0 秒になり、
+     *  既定値や上位設定の継承を意味しません。0 秒を受け付けない項目は、時間幅か制御状態を明示してください。
+     *
      *  @par            使用例 (受信者)
         @code{.c}
         void on_recv(int64_t service_id, potr_peer_id peer_id,
@@ -105,6 +108,12 @@ extern "C"
         global.tcp_health_timeout.value.tv_sec = 31;
         global.tcp_health_timeout.value.tv_nsec = 0;
         global.tcp_health_timeout.control = POTR_TIME_CONTROL_VALUE;
+        global.flow_control_request_interval =
+            (potr_time_setting){.value = {0, 200000000}, .control = POTR_TIME_CONTROL_VALUE};
+        global.flow_control_request_lifetime =
+            (potr_time_setting){.value = {1, 0}, .control = POTR_TIME_CONTROL_VALUE};
+        global.flow_control_grace =
+            (potr_time_setting){.value = {0, 200000000}, .control = POTR_TIME_CONTROL_VALUE};
         global.max_message_size   = 65535;
         global.send_queue_depth   = 64;
 
@@ -112,6 +121,14 @@ extern "C"
         service.service_id = 1001;
         service.type       = POTR_TYPE_UNICAST;
         service.dst_port   = 49001;
+        service.group_failback = (potr_time_setting){.control = POTR_TIME_CONTROL_INHERIT};
+        service.health_interval = (potr_time_setting){.control = POTR_TIME_CONTROL_INHERIT};
+        service.health_timeout = (potr_time_setting){.control = POTR_TIME_CONTROL_INHERIT};
+        service.reconnect_interval = (potr_time_setting){.control = POTR_TIME_CONTROL_DISABLED};
+        service.connect_timeout = (potr_time_setting){.control = POTR_TIME_CONTROL_OS_DEFAULT};
+        service.flow_control_request_interval = (potr_time_setting){.control = POTR_TIME_CONTROL_INHERIT};
+        service.flow_control_request_lifetime = (potr_time_setting){.control = POTR_TIME_CONTROL_INHERIT};
+        service.flow_control_grace = (potr_time_setting){.control = POTR_TIME_CONTROL_INHERIT};
         cplat_strcpy(service.src_addr[0], POTR_MAX_ADDR_LEN, "127.0.0.1");
         cplat_strcpy(service.dst_addr[0], POTR_MAX_ADDR_LEN, "127.0.0.1");
 
@@ -140,6 +157,12 @@ extern "C"
         global.tcp_health_timeout.value.tv_sec = 31;
         global.tcp_health_timeout.value.tv_nsec = 0;
         global.tcp_health_timeout.control = POTR_TIME_CONTROL_VALUE;
+        global.flow_control_request_interval =
+            (potr_time_setting){.value = {0, 200000000}, .control = POTR_TIME_CONTROL_VALUE};
+        global.flow_control_request_lifetime =
+            (potr_time_setting){.value = {1, 0}, .control = POTR_TIME_CONTROL_VALUE};
+        global.flow_control_grace =
+            (potr_time_setting){.value = {0, 200000000}, .control = POTR_TIME_CONTROL_VALUE};
         global.max_message_size   = 65535;
         global.send_queue_depth   = 64;
 
@@ -147,6 +170,14 @@ extern "C"
         service.service_id = 1001;
         service.type       = POTR_TYPE_UNICAST;
         service.dst_port   = 49001;
+        service.group_failback = (potr_time_setting){.control = POTR_TIME_CONTROL_INHERIT};
+        service.health_interval = (potr_time_setting){.control = POTR_TIME_CONTROL_INHERIT};
+        service.health_timeout = (potr_time_setting){.control = POTR_TIME_CONTROL_INHERIT};
+        service.reconnect_interval = (potr_time_setting){.control = POTR_TIME_CONTROL_DISABLED};
+        service.connect_timeout = (potr_time_setting){.control = POTR_TIME_CONTROL_OS_DEFAULT};
+        service.flow_control_request_interval = (potr_time_setting){.control = POTR_TIME_CONTROL_INHERIT};
+        service.flow_control_request_lifetime = (potr_time_setting){.control = POTR_TIME_CONTROL_INHERIT};
+        service.flow_control_grace = (potr_time_setting){.control = POTR_TIME_CONTROL_INHERIT};
         cplat_strcpy(service.src_addr[0], POTR_MAX_ADDR_LEN, "127.0.0.1");
         cplat_strcpy(service.dst_addr[0], POTR_MAX_ADDR_LEN, "127.0.0.1");
 

@@ -7,6 +7,7 @@
  */
 #include <testfw.h>
 #include <porter.h>
+#include <porter_test_helper.h>
 #include <porter_test_trace.h>
 #include <cplat/crt/string.h>
 #include <cplat/clock/timespan.h>
@@ -81,15 +82,18 @@ TEST_F(pathGroupReportTest, receiver_reports_select_reachable_group)
 {
     // Arrange
     potr_global_config global = {};
+    porter_test_init_global_time_settings(global);
     potr_service_def source = {};
+    porter_test_init_service_time_settings(source);
     potr_service_def destination = {};
+    porter_test_init_service_time_settings(destination);
     cplat_ipv4_endpoint observer_address = {};
     global.window_size = 16;
     global.max_payload = 512;
     global.max_message_size = 8192;
     global.send_queue_depth = 16;
-    global.udp_health_interval_ms = 20;
-    global.udp_health_timeout_ms = 1000;
+    global.udp_health_interval = porter_test_time_setting_ms(20U);
+    global.udp_health_timeout = porter_test_time_setting_ms(1000U);
     source.service_id = 7134;
     source.type = POTR_TYPE_UNICAST;
     source.src_port = ports[0];

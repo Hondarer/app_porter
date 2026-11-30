@@ -8,6 +8,7 @@
 #endif
 #include <testfw.h>
 #include <porter.h>
+#include <porter_test_helper.h>
 #include <porter_test_trace.h>
 #include <cplat/crt/string.h>
 #include <cplat/net/byteorder.h>
@@ -38,15 +39,16 @@ void noop_cb(int64_t, potr_peer_id, potr_event event, const void *, size_t)
 potr_global_config make_global(uint32_t close_timeout_ms = 1000U)
 {
     potr_global_config g = {};
+    porter_test_init_global_time_settings(g);
     g.window_size = 16U;
     g.max_payload = 1400U;
     g.max_message_size = 65535U;
     g.send_queue_depth = 64U;
-    g.udp_health_interval_ms = 0U;
-    g.udp_health_timeout_ms = 0U;
-    g.tcp_health_interval_ms = 0U;
-    g.tcp_health_timeout_ms = 0U;
-    g.tcp_close_timeout_ms = close_timeout_ms;
+    g.udp_health_interval = porter_test_time_setting_ms(0U, POTR_TIME_CONTROL_DISABLED);
+    g.udp_health_timeout = porter_test_time_setting_ms(0U, POTR_TIME_CONTROL_DISABLED);
+    g.tcp_health_interval = porter_test_time_setting_ms(0U, POTR_TIME_CONTROL_DISABLED);
+    g.tcp_health_timeout = porter_test_time_setting_ms(0U, POTR_TIME_CONTROL_DISABLED);
+    g.tcp_close_timeout = porter_test_time_setting_ms(close_timeout_ms);
     return g;
 }
 } // namespace
@@ -66,6 +68,7 @@ TEST(nonblockingStopIntegrationTest, udp_idle_multipath_bidir_n1_stop_quickly)
     // 1. 単一経路 UDP 受信者 (無通信)
     {
         potr_service_def svc = {};
+        porter_test_init_service_time_settings(svc);
         svc.service_id = 8101;
         svc.type = POTR_TYPE_UNICAST;
         svc.dst_port = p1;
@@ -83,6 +86,7 @@ TEST(nonblockingStopIntegrationTest, udp_idle_multipath_bidir_n1_stop_quickly)
     // 2. 複数経路 UDP 受信者
     {
         potr_service_def svc = {};
+        porter_test_init_service_time_settings(svc);
         svc.service_id = 8102;
         svc.type = POTR_TYPE_UNICAST;
         svc.dst_port = p2;
@@ -102,6 +106,7 @@ TEST(nonblockingStopIntegrationTest, udp_idle_multipath_bidir_n1_stop_quickly)
     // 3. 双方向 UDP
     {
         potr_service_def svc = {};
+        porter_test_init_service_time_settings(svc);
         svc.service_id = 8103;
         svc.type = POTR_TYPE_UNICAST_BIDIR;
         svc.dst_port = p3;
@@ -119,6 +124,7 @@ TEST(nonblockingStopIntegrationTest, udp_idle_multipath_bidir_n1_stop_quickly)
     // 4. N:1 UDP サーバー
     {
         potr_service_def svc = {};
+        porter_test_init_service_time_settings(svc);
         svc.service_id = 8104;
         svc.type = POTR_TYPE_UNICAST_BIDIR_N1;
         svc.dst_port = p4;
@@ -145,6 +151,7 @@ TEST(nonblockingStopIntegrationTest, tcp_accept_wait_and_partial_header_stop_wit
     // 1. 無期限の受け付け待ちからの即時停止
     {
         potr_service_def svc = {};
+        porter_test_init_service_time_settings(svc);
         svc.service_id = 8201;
         svc.type = POTR_TYPE_TCP;
         svc.dst_port = port;
@@ -161,6 +168,7 @@ TEST(nonblockingStopIntegrationTest, tcp_accept_wait_and_partial_header_stop_wit
     // 2. ヘッダー途中の部分データ受信中にサービスを閉じる
     {
         potr_service_def svc = {};
+        porter_test_init_service_time_settings(svc);
         svc.service_id = 8202;
         svc.type = POTR_TYPE_TCP;
         svc.dst_port = port;
@@ -198,6 +206,8 @@ TEST(nonblockingStopIntegrationTest, multicast_send_recv_with_ttl)
     ASSERT_TRUE(porter_test_start_error_trace()); // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
 
     potr_service_def svc = {};
+
+    porter_test_init_service_time_settings(svc);
     svc.service_id = 8301;
     svc.type = POTR_TYPE_MULTICAST;
     svc.dst_port = port;

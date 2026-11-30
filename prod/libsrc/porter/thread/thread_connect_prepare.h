@@ -61,7 +61,7 @@ tcp_session_cmp thread_connect_session_compare(const potr_context *ctx, const po
  *  @param[in]      cancel          接続管理用の解除オブジェクト。NULL 可。
  *  @param[out]     watch_out       成功時に登録オブジェクトを格納します。失敗時は NULL を格納します。
  *  @return         成功時は呼び出し元が所有する登録済み接続ソケット、失敗時は CPLAT_INVALID_SOCKET。
- *  @note           `connect_timeout_ms == 0` は無期限として解除可能のまま接続を待ちます。
+ *  @note           connect_timeout が OS 既定 (os-default) の場合は無期限として解除可能のまま接続を待ちます。
  *                  失敗時は watch を detach してソケットを閉じ、同じソケットで再接続しません。
  *                  ハンドルを返すため共通結果コードの適用対象外です。
  *  @par            スレッド セーフ

@@ -5,6 +5,8 @@
 #include <cplat/crt/path.h>
 #include <cplat/crt/stdio.h>
 #include <cplat/crt/unistd.h>
+#include <porter/porter_const.h>
+#include <porter/porter_type.h>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -13,6 +15,57 @@
 #if defined(PLATFORM_LINUX)
     #include <unistd.h>
 #endif /* PLATFORM_LINUX */
+
+/**
+ * ミリ秒の値と制御状態から、テスト用の時間設定を作る。
+ * control が POTR_TIME_CONTROL_VALUE 以外の場合、milliseconds は参照されない。
+ */
+static inline potr_time_setting porter_test_time_setting_ms(uint64_t milliseconds,
+                                                            potr_time_control control = POTR_TIME_CONTROL_VALUE)
+{
+    potr_time_setting setting = {};
+    setting.value.tv_sec = static_cast<int64_t>(milliseconds / 1000U);
+    setting.value.tv_nsec = static_cast<int64_t>((milliseconds % 1000U) * 1000000U);
+    setting.control = control;
+    return setting;
+}
+
+/**
+ * potr_service_open() へ直接渡すグローバル設定の時間項目を、テストの基準の状態にする。
+ * ヘルス チェックは無効、TCP close と欠番待ちは即時、フロー制御の時間は既定値とする。
+ * ゼロ初期化は時間幅 0 の指定であり既定値の選択ではないため、直接構築するテストはこの関数で初期化してから
+ * 必要な項目を上書きする。
+ */
+static inline void porter_test_init_global_time_settings(potr_global_config &global)
+{
+    global.udp_health_interval = porter_test_time_setting_ms(0U, POTR_TIME_CONTROL_DISABLED);
+    global.udp_health_timeout = porter_test_time_setting_ms(0U, POTR_TIME_CONTROL_DISABLED);
+    global.tcp_health_interval = porter_test_time_setting_ms(0U, POTR_TIME_CONTROL_DISABLED);
+    global.tcp_health_timeout = porter_test_time_setting_ms(0U, POTR_TIME_CONTROL_DISABLED);
+    global.tcp_close_timeout = porter_test_time_setting_ms(0U);
+    global.reorder_timeout = porter_test_time_setting_ms(0U);
+    global.flow_control_request_interval = porter_test_time_setting_ms(POTR_DEFAULT_FLOW_CONTROL_REQUEST_INTERVAL_MS);
+    global.flow_control_request_lifetime = porter_test_time_setting_ms(POTR_DEFAULT_FLOW_CONTROL_REQUEST_LIFETIME_MS);
+    global.flow_control_grace = porter_test_time_setting_ms(POTR_DEFAULT_FLOW_CONTROL_GRACE_MS);
+}
+
+/**
+ * potr_service_open() へ直接渡すサービス定義の時間項目を、テストの基準の状態にする。
+ * ヘルス チェック、グループの回復判定、フロー制御はグローバル設定を継承し、パッキング待ちは即時、
+ * 自動再接続は無効、TCP の接続待ちは OS の既定動作とする。必要な項目は呼び出し元で上書きする。
+ */
+static inline void porter_test_init_service_time_settings(potr_service_def &service)
+{
+    service.pack_wait = porter_test_time_setting_ms(0U);
+    service.group_failback = porter_test_time_setting_ms(0U, POTR_TIME_CONTROL_INHERIT);
+    service.health_interval = porter_test_time_setting_ms(0U, POTR_TIME_CONTROL_INHERIT);
+    service.health_timeout = porter_test_time_setting_ms(0U, POTR_TIME_CONTROL_INHERIT);
+    service.reconnect_interval = porter_test_time_setting_ms(0U, POTR_TIME_CONTROL_DISABLED);
+    service.connect_timeout = porter_test_time_setting_ms(0U, POTR_TIME_CONTROL_OS_DEFAULT);
+    service.flow_control_request_interval = porter_test_time_setting_ms(0U, POTR_TIME_CONTROL_INHERIT);
+    service.flow_control_request_lifetime = porter_test_time_setting_ms(0U, POTR_TIME_CONTROL_INHERIT);
+    service.flow_control_grace = porter_test_time_setting_ms(0U, POTR_TIME_CONTROL_INHERIT);
+}
 
 /**
  * テスト用 porter サービス定義を一時ファイルに書き出すビルダー。

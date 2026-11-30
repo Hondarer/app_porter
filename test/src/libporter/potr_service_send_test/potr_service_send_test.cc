@@ -898,7 +898,7 @@ TEST_F(potrSendTest, n1_blocking_send_waits_until_peer_suppression_is_released)
     EXPECT_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 10U, _, _, _))
         .Times(4)
         .WillRepeatedly(Invoke(
-            [&](potr_context *, potr_peer_id, uint64_t, int *, uint32_t *)
+            [&](potr_context *, potr_peer_id, cplat_monotonic_time, int *, uint32_t *)
             {
                 int n = ++state_calls;
                 if (n <= 3)
@@ -966,7 +966,7 @@ TEST_F(potrSendTest, n1_blocking_send_waits_until_deferred_entries_are_released)
     EXPECT_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 10U, _, _, _))
         .Times(AtLeast(1))
         .WillRepeatedly(Invoke(
-            [&](potr_context *, potr_peer_id, uint64_t, int *deferred, uint32_t *)
+            [&](potr_context *, potr_peer_id, cplat_monotonic_time, int *deferred, uint32_t *)
             {
                 if (deferred_marked.load() == 0)
                 {
@@ -1055,7 +1055,7 @@ TEST_F(potrSendTest, n1_blocking_send_returns_canceled_when_send_thread_stops_wh
     // [状態] - peer 10 を検索できるようにする。
     ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 10U, _, _, _))
         .WillByDefault(Invoke(
-            [&](potr_context *, potr_peer_id, uint64_t, int *, uint32_t *)
+            [&](potr_context *, potr_peer_id, cplat_monotonic_time, int *, uint32_t *)
             {
                 ++state_calls;
                 return 1;
@@ -1238,12 +1238,14 @@ TEST_F(potrSendTest, n1_peer_all_blocking_marks_blocking_and_proceeds_after_peer
     cplat_atomic_store_i32(&peers[1].health_alive, 1, CPLAT_MEMORY_ORDER_RELAXED);
     ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 10U, _, _, _)).WillByDefault(Return(0));
     ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 11U, _, _, _))
-        .WillByDefault([&](potr_context *, potr_peer_id, uint64_t, int *deferred, uint32_t *) {
-            *deferred = 0;
-            return peer11_suppressed.load();
-        });
+        .WillByDefault(
+            [&](potr_context *, potr_peer_id, cplat_monotonic_time, int *deferred, uint32_t *)
+            {
+                *deferred = 0;
+                return peer11_suppressed.load();
+            });
     ON_CALL(mock_porter, potr_internal_flow_control_peer_mark_blocking(&ctx, 11U, _))
-        .WillByDefault([&](potr_context *, potr_peer_id, uint64_t) { mark_calls.fetch_add(1); });
+        .WillByDefault([&](potr_context *, potr_peer_id, cplat_monotonic_time) { mark_calls.fetch_add(1); });
     // [状態] - ピア 11 が止める状態の間は待ち、切断後に 0 を返すようにする。
 
     // Pre-Assert
@@ -1305,7 +1307,7 @@ TEST_F(potrSendTest, n1_queue_full_with_deferred_notes_queue_full_for_nonblockin
     cplat_atomic_store_i32(&peers[0].health_alive, 1, CPLAT_MEMORY_ORDER_RELAXED);
     ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U)).WillByDefault(Return(&peers[0]));
     ON_CALL(mock_porter, potr_internal_flow_control_note_queue_full(&ctx, _))
-        .WillByDefault([&](potr_context *, uint64_t) { note_calls.fetch_add(1); });
+        .WillByDefault([&](potr_context *, cplat_monotonic_time) { note_calls.fetch_add(1); });
 
     // 送信キューを満杯にする。
     for (size_t i = 0U; i < ctx.send_queue.depth; i++)
@@ -1370,7 +1372,7 @@ TEST_F(potrSendTest, n1_queue_full_detects_deferred_after_wait_started)
     cplat_atomic_store_i32(&peers[0].health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
     ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U)).WillByDefault(Return(&peers[0]));
     ON_CALL(mock_porter, potr_internal_flow_control_note_queue_full(&ctx, _))
-        .WillByDefault([&](potr_context *, uint64_t) { notes.fetch_add(1); });
+        .WillByDefault([&](potr_context *, cplat_monotonic_time) { notes.fetch_add(1); });
     ON_CALL(mock_cplat, cplat_condvar_wait(ctx.send_queue.flow_changed, _, _))
         .WillByDefault([&](cplat_condvar *cv, cplat_local_lock *lock, cplat_timespan timeout) {
             waits.fetch_add(1);

@@ -117,8 +117,8 @@ int thread_recv_report_on_adopted(potr_context *ctx);
  *  @return         成功時 POTR_OK、封緘失敗時は封緘関数の結果。
  *  @note           multicast と broadcast の受信者のうち、受信報告を送出する構成を対象とします。
  *                  監視対象でない受信者で受信バッファーの幅があり、ソケットが空にならないまま「幅 ÷ 2」個以上の DATA を
- *                  続けて処理した時点で検出回数を増やし、前回の臨時の受信報告から flow_control_request_interval_ms 以上
- *                  経過していれば受信報告を 1 回送出します。周期の受信報告の時刻 (next_report_ms) は変えません。
+ *                  続けて処理した時点で検出回数を増やし、前回の臨時の受信報告から flow_control_request_interval 以上
+ *                  経過していれば受信報告を 1 回送出します。周期の受信報告の時刻 (next_report_at) は変えません。
  *                  UDP 受信スレッドから呼び出します。所有権は移動しません。
  */
 int thread_recv_report_on_data_accepted(potr_context *ctx, cplat_monotonic_time now);

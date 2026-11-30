@@ -28,7 +28,7 @@ TEST(packetSealTest, plaintext_round_trip)
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     potr_internal_tx_session session = {};
-    potr_internal_packet_session_hdr identity = {17, 23, 41, 7};
+    potr_internal_packet_session_hdr identity = {17, 23, 41, 0U, 7};
     uint8_t payload[] = {1, 2, 3, 4};
     uint8_t wire[128] = {};
     potr_packet packet = {};
@@ -61,7 +61,7 @@ TEST(packetSealTest, encrypted_round_trip)
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     potr_internal_tx_session session = {};
-    potr_internal_packet_session_hdr identity = {17, 23, 41, 7};
+    potr_internal_packet_session_hdr identity = {17, 23, 41, 0U, 7};
     uint8_t payload[] = {1, 2, 3, 4};
     uint8_t key[POTR_CRYPTO_KEY_SIZE] = {};
     uint8_t wire[128] = {};
@@ -95,7 +95,7 @@ TEST(packetSealTest, default_max_payload_fits_ipv4_udp_datagram)
     NiceMock<Mock_cplat> mock_cplat;
     potr_internal_tx_session plaintext_session = {};
     potr_internal_tx_session encrypted_session = {};
-    potr_internal_packet_session_hdr identity = {17, 23, 41, 7};
+    potr_internal_packet_session_hdr identity = {17, 23, 41, 0U, 7};
     std::vector<uint8_t> plaintext_payload(POTR_DEFAULT_MAX_PAYLOAD, 0x5aU);
     std::vector<uint8_t> encrypted_payload(POTR_DEFAULT_MAX_PAYLOAD - POTR_CRYPTO_TAG_SIZE, 0x5aU);
     uint8_t key[POTR_CRYPTO_KEY_SIZE] = {};
@@ -148,7 +148,7 @@ TEST(packetSealTest, counters_and_nonces_are_unique_for_every_emission)
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     potr_internal_tx_session session = {};
-    potr_internal_packet_session_hdr identity = {17, 23, 41, 7};
+    potr_internal_packet_session_hdr identity = {17, 23, 41, 0U, 7};
     const uint16_t flags[] = {POTR_FLAG_PING, POTR_FLAG_PING, POTR_FLAG_DATA, POTR_FLAG_DATA,
                               POTR_FLAG_DATA, POTR_FLAG_NACK, POTR_FLAG_REJECT, POTR_FLAG_FIN, POTR_FLAG_FIN_ACK};
     uint8_t payload[] = {1, 2, 3, 4};
@@ -173,7 +173,7 @@ TEST(packetSealTest, counters_and_nonces_are_unique_for_every_emission)
             counters.push_back(counter);
             EXPECT_EQ(0, std::memcmp(nonce, aad + 16, 4));
             // [Pre-Assert確認_正常系 回数=9] - nonce の先頭がワイヤーの session_id であること。
-            EXPECT_EQ(0, std::memcmp(nonce + 4, aad + 40, 8));
+            EXPECT_EQ(0, std::memcmp(nonce + 4, aad + 48, 8));
             // [Pre-Assert確認_正常系 回数=9] - nonce の後半がワイヤーの tx_counter であること。
             return delegate_real_cplat_crypto_encrypt(out, len, in, input_len, actual_key, nonce, aad, aad_len);
         });
@@ -320,14 +320,14 @@ TEST(packetSealTest, malformed_monotonic_times_use_sentinel)
 
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_))
-        .WillOnce(DoAll(SetArgPointee<0>(cplat_monotonic_time{-1, 0}), Return(CPLAT_OK)))
+        .WillOnce(DoAll(SetArgPointee<0>(cplat_monotonic_time{0, -1}), Return(CPLAT_OK)))
         .WillOnce(DoAll(SetArgPointee<0>(cplat_monotonic_time{0, 100}), Return(CPLAT_OK)))
         .WillOnce(DoAll(SetArgPointee<0>(cplat_monotonic_time{0, 1000000000}), Return(CPLAT_OK)))
         .WillOnce(DoAll(SetArgPointee<0>(cplat_monotonic_time{0, 100}), Return(CPLAT_OK)))
         .WillOnce(DoAll(SetArgPointee<0>(cplat_monotonic_time{INT64_MAX, 0}), Return(CPLAT_OK)))
         .WillOnce(DoAll(SetArgPointee<0>(cplat_monotonic_time{0, 100}), Return(CPLAT_OK)));
     // [Pre-Assert確認_異常系] - 起点の取得と送出の時計取得を 3 組行うこと。
-    // [Pre-Assert手順] - 負の秒、範囲外のナノ秒、uint64_t ナノ秒換算の範囲超過を起点に設定する。
+    // [Pre-Assert手順] - 負のナノ秒、範囲外のナノ秒、送出時刻より後の時刻を起点に設定する。
 
     // Act
     uint8_t wire[128] = {};
@@ -359,7 +359,7 @@ TEST(packetSealTest, header_tampering_fails_authentication)
     uint8_t key[POTR_CRYPTO_KEY_SIZE] = {};
     uint8_t wire[128] = {};
     size_t wire_len = sizeof(wire);
-    const size_t offsets[] = {48, 56, 64, 72, 80};
+    const size_t offsets[] = {55, 63, 71, 79, 87};
     int actual_ret[5] = {};
     packet.protocol_version = cplat_hton32(POTR_PROTOCOL_VERSION);
     potr_internal_tx_session_init(&session);
@@ -467,7 +467,7 @@ TEST(packetSealTest, concurrent_sealing_does_not_duplicate_counters)
 {
     // Arrange
     potr_internal_tx_session session = {};
-    potr_internal_packet_session_hdr identity = {17, 23, 41, 7};
+    potr_internal_packet_session_hdr identity = {17, 23, 41, 0U, 7};
     potr_packet packet = {};
     uint8_t payload = 1;
     std::array<std::thread, 4> workers;
@@ -640,7 +640,7 @@ TEST(packetSealTest, encrypted_data_send_limit_protects_ack_num_and_flags)
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     potr_internal_tx_session session = {};
-    potr_internal_packet_session_hdr identity = {17, 23, 41, 7};
+    potr_internal_packet_session_hdr identity = {17, 23, 41, 0U, 7};
     uint8_t payload[] = {0x11U, 0x22U, 0x33U, 0x44U};
     uint8_t key[POTR_CRYPTO_KEY_SIZE] = {};
     uint8_t wire[128] = {};
@@ -665,11 +665,11 @@ TEST(packetSealTest, encrypted_data_send_limit_protects_ack_num_and_flags)
     int actual_ret_open = potr_internal_packet_open(&opened_ok, wire, key, plaintext, sizeof(plaintext));
     // [手順] - 改ざん前の暗号化 DATA を開封する。
     std::memcpy(tampered_ack, wire, wire_len);
-    tampered_ack[31] ^= 0x01U; // [状態] - ヘッダー内の ack_num (オフセット 28..31) を 1 ビット改ざんする。
+    tampered_ack[27] ^= 0x01U; // [状態] - ヘッダー内の ack_num (オフセット 24..27) を 1 ビット改ざんする。
     ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&opened_bad_ack, tampered_ack, wire_len));
     int actual_ret_bad_ack = potr_internal_packet_open(&opened_bad_ack, tampered_ack, key, plaintext, sizeof(plaintext));
     std::memcpy(tampered_flags, wire, wire_len);
-    tampered_flags[32] ^= 0x10U; // [状態] - ヘッダー内の flags (オフセット 32..33) の POTR_FLAG_SEND_LIMIT を反転する。
+    tampered_flags[28] ^= 0x10U; // [状態] - ヘッダー内の flags (オフセット 28..29) の POTR_FLAG_SEND_LIMIT を反転する。
     ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&opened_bad_flags, tampered_flags, wire_len));
     int actual_ret_bad_flags =
         potr_internal_packet_open(&opened_bad_flags, tampered_flags, key, plaintext, sizeof(plaintext));
