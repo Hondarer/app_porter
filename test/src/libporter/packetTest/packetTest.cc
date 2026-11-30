@@ -457,8 +457,8 @@ TEST_F(packetTest, build_flow_control_list_round_trip)
     potr_internal_packet_session_hdr decoded[2] = {};
     uint8_t payload[POTR_FLOW_CONTROL_MONITOR_PAYLOAD_MAX];
     const uint8_t expected_first[POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE] = {
-        0x01U, 0x02U, 0x03U, 0x04U, 0x05U, 0x06U, 0x07U, 0x08U, 0xA1U, 0xA2U, 0xA3U, 0xA4U,
-        0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x09U};
+        0x01U, 0x02U, 0x03U, 0x04U, 0x05U, 0x06U, 0x07U, 0x08U, 0x00U, 0x00U,
+        0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x09U, 0xA1U, 0xA2U, 0xA3U, 0xA4U};
     size_t count = 0U;
     session.service_id = 42;
     session.session_id = 7U;
@@ -490,7 +490,7 @@ TEST_F(packetTest, build_flow_control_list_round_trip)
     EXPECT_EQ((uint8_t)POTR_FLOW_CONTROL_STATE_MONITOR, payload[0]); // [確認_正常系] - 先頭が状態 3 であること。
     EXPECT_EQ(2U, payload[1]); // [確認_正常系] - 次の 1 バイトが台数 2 であること。
     EXPECT_EQ(0, memcmp(expected_first, payload + 2, sizeof(expected_first)));
-    // [確認_正常系] - 1 台目が UTC 秒 8 バイト、session_id 4 バイト、UTC ナノ秒 8 バイトのネットワーク バイト オーダーであること。
+    // [確認_正常系] - 1 台目が UTC 秒 8 バイト、UTC ナノ秒 8 バイト、session_id 4 バイトのネットワーク バイト オーダーであること。
     EXPECT_EQ(0U, packet.seq_num); // [確認_正常系] - seq_num が 0 であること。
     EXPECT_EQ(0U, packet.ack_num); // [確認_正常系] - ack_num が 0 であること。
     EXPECT_EQ(htonl(7U), packet.session_id); // [確認_正常系] - 送信者自身のセッション識別子であること。
