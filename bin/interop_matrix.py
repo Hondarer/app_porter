@@ -486,6 +486,8 @@ def select_cases(settings: InteropSettings) -> list[InteropCase]:
 def read_lines(process: subprocess.Popen, line_queue: queue.Queue) -> None:
     """子プロセスの出力を 1 行ずつキューへ流す。終了時は <EOF> を流す。"""
     for raw in iter(process.stdout.readline, b""):
+        # Windows と WSL の子プロセスの出力は文字コードが一定でない。目的は表示とログへの記録のため、
+        # デコードできない文字は置き換えて流し、出力の読み取りを止めない。
         line_queue.put(raw.rstrip().decode("utf-8", errors="replace"))
     line_queue.put("<EOF>")
 
