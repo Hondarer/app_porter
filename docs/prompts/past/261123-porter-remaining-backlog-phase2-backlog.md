@@ -1,11 +1,11 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-01 19:20:00 JST
-最終更新エージェント: claude code (Sonnet 5.5。主セッション session_01KJc53SJRB158pcoMsVAZVz から起動したサブエージェント)
+最終更新日時: 2026-12-02 05:27:36 JST
+最終更新エージェント: claude code (Opus 5.5。主セッション session_01KJc53TZjC4n3HNnmdD9bpw から起動したサブエージェント)
 稼働 OS: Linux (WSL)
 上流文書: `261123-porter-remaining-backlog-phase2-overview.md` (全体管理文書)、`261123-porter-remaining-backlog-phase2-design.md` (最終仕様)、`261123-porter-remaining-backlog-phase2-discussion.md` (検討用 Markdown)、`261123-porter-remaining-backlog-phase2-lightadr.md` (簡易 ADR)。転記元の残課題一覧は、`261123-porter-remaining-backlog-backlog.md` です。いずれも削除されている場合があります。
-下流文書: この残課題一覧を対策する継続作業が開始された場合は、その全体管理文書・検討用 Markdown・最終仕様・残課題一覧のパスを追記します。未作成の場合や、削除されている場合があります。BL-014 の継続作業: 継続案件 `261130-consumable-backlog-items-phase2` (`../../../../general/docs/prompts/current/261130-consumable-backlog-items-phase2-overview.md`、`../../../../general/docs/prompts/current/261130-consumable-backlog-items-phase2-discussion.md`)。
+下流文書: この残課題一覧を対策する継続作業が開始された場合は、その全体管理文書・検討用 Markdown・最終仕様・残課題一覧のパスを追記します。未作成の場合や、削除されている場合があります。BL-014 の継続作業: 継続案件 `261130-consumable-backlog-items-phase2` (`../../../../general/docs/prompts/current/261130-consumable-backlog-items-phase2-overview.md`、`../../../../general/docs/prompts/current/261130-consumable-backlog-items-phase2-discussion.md`)。 最終仕様: `../../../../general/docs/prompts/current/261130-consumable-backlog-items-phase2-design.md`。
 再開手順: このファイルを開いたエージェントは、作業の前に agree-before-implement スキルを読み込んでください。「整理状態」が「随時追記中」であれば、案件の作業中です。気付いた事項を追記し、第 3 ゲートの前に文書を再構築して整理します。上流文書が存在する場合は、各課題の背景と見送りの判断を上流文書で確認します。存在しない場合は、この文書を単体の残課題一覧として扱います。このファイルの残課題を参照して新たな成果物の作成または更新を始めるときは、元案件の再開とは別の作業として扱います。その開始には agree-before-implement を原則として使い、新しい全体管理文書と検討用 Markdown から開始してください。継続作業によってこのファイルの残課題を対策する場合は、このファイルや各項目の記載を削除することなく、継続作業の開始時 (全体管理文書と検討用 Markdown の作成時) から検討・設計・実装・整理の各段階において、このファイルのメタ情報、各項目の状態、および経緯と対処を随時更新することを原則とします。また、フェーズ分けした対策で対処できていない項目がある場合は、当該継続作業の backlog にも必ず転記し、最新作業の backlog を見れば残件が把握できるようにしてください。最終更新エージェントのセッション情報や稼働 OS・最終更新日時が参照可能であれば再開時のコンテキストや環境差分の把握に利用し、別エージェントや別環境・別 OS からの引き継ぎ、担当変更によりセッションが見つからない場合も異常とせず、文書の記載から継続してください。
 -->
 
@@ -40,7 +40,7 @@ Table: 残課題一覧
 | BL-011 | Windows で、Registered I/O の送信だけに使う専用のソケットによる一括の送信が未検討 | 作業中摘出 | 低 | 未着手 |
 | BL-012 | Windows の一括の送信の性能の基準 (処理件数が上がる) を満たせない | 作業中摘出 | 低 | 未着手 |
 | BL-013 | 暗号化と複数経路の UDP の一括の送信の性能を測っていない | 作業中摘出 | 低 | 未着手 |
-| BL-014 | make test の実行の省略の判定が、テストの実行ファイルの古さを見ず、古い実行ファイルの結果のまま成功と扱うことがある | 作業中摘出 | 中 | 検討中 (継続案件 `261130-consumable-backlog-items-phase2`) |
+| BL-014 | make test の実行の省略の判定が、テストの実行ファイルの古さを見ず、古い実行ファイルの結果のまま成功と扱うことがある | 作業中摘出 | 中 | 対応中 (継続案件 `261130-consumable-backlog-items-phase2`) |
 | BL-015 | Windows の p1 の 1,000 byte の blocking で、target が base より 1.8% 低く出た | 作業中摘出 | 低 | 未着手 |
 | BL-016 | porter-bench の p7 が、p6 や別の p7 の直後に起動すると "[P7] stage=connect_or_register failed" で失敗することがある | 作業中摘出 | 低 | 未着手 |
 
@@ -466,6 +466,7 @@ Table: 残課題一覧
 - **今回の見送り理由**: 対策先は `framework/makefw` であり、この案件 (`app/porter` の BL-010 対策) の範囲外のため、残課題一覧へ起票します。
 - **継続作業での経緯と対処**:
     - 2026-12-01: 継続案件 `261130-consumable-backlog-items-phase2` (全体管理文書 `../../../../general/docs/prompts/current/261130-consumable-backlog-items-phase2-overview.md`) が、この課題を対象の 1 つとして検討を始めました。ユーザーの許可を受け、この課題の状態を「未着手」から「検討中」へ更新しました。
+    - 2026-12-02: 継続案件 `261130-consumable-backlog-items-phase2` の最終仕様がユーザーに承認されました (2026-12-02、対話)。この課題の状態を「検討中」から「対応中」へ更新しました。対策は同案件の最終仕様の作業の単位 U18 で行います。
 
 ### 影響範囲とリスク
 
