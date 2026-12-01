@@ -290,7 +290,8 @@ TEST_F(potrFlowControlN1WidthTest, active_senders_width_query_expiry_and_disconn
     uint32_t limit_p4_active4 = records.back().send_limit;
     clear_records();
     now_at = flow_test_monotonic_from_ms(1200U);
-    potr_internal_flow_control_tick(&ctx, now_at); // [手順] - request_interval_ms (200) 経過後に tick を呼ぶ (全ピア期限切れ -> 送信中 0)。
+    potr_internal_flow_control_tick(
+        &ctx, now_at);    // [手順] - request_interval (200) 経過後に tick を呼ぶ (全ピア期限切れ -> 送信中 0)。
     received(1U, 60U, 1); // [手順] - ピア 1 だけが DATA を受信する (送信中 1 -> 幅 42)。
     uint32_t limit_p1_after_expiry = records.back().send_limit;
     clear_records();

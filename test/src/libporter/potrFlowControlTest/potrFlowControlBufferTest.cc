@@ -1315,7 +1315,7 @@ TEST_F(potrFlowControlBufferTest, monitor_list_responds_every_time_with_current_
 // [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]
 
 // multicast と broadcast の送信者が、監視対象の送出上限で止まっている間だけ 10 [ms] から 2 倍ずつ
-// (上限 flow_control_request_interval_ms) で一覧を送出し直し、抑制の要求だけや解除後は送出し直さず間隔を戻すことの確認
+// (上限 flow_control_request_interval) で一覧を送出し直し、抑制の要求だけや解除後は送出し直さず間隔を戻すことの確認
 // [サブ手順参照 名前=potrFlowControlBufferTest.SetUp]
 TEST_F(potrFlowControlBufferTest, multicast_stalled_resends_monitor_list_with_backoff_and_resets)
 {

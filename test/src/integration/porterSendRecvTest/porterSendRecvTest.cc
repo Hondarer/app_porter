@@ -107,21 +107,32 @@ static void write_i64_be(vector<uint8_t> &buf, size_t offset, int64_t value)
     memcpy(buf.data() + offset, &nbo, sizeof(nbo));
 }
 
+/* 版 5 の固定ヘッダー (88 バイト) を書く。time_state は 0 とし、送出 UTC と経過時間の欄は欠測として 0 にする。 */
+static void write_packet_header(vector<uint8_t> &buf, int64_t service_id, uint32_t session_id, int64_t session_tv_sec,
+                                int32_t session_tv_nsec, uint32_t seq_num, uint32_t ack_num, uint16_t flags,
+                                uint16_t payload_len)
+{
+    write_i64_be(buf, 0, service_id);
+    write_i64_be(buf, 8, session_tv_sec);
+    write_u32_be(buf, 16, session_id);
+    write_u32_be(buf, 20, seq_num);
+    write_u32_be(buf, 24, ack_num);
+    write_u16_be(buf, 28, flags);
+    write_u16_be(buf, 30, payload_len);
+    write_u32_be(buf, 32, 0U);
+    write_u32_be(buf, 36, POTR_PROTOCOL_VERSION);
+    write_i64_be(buf, 40, (int64_t)session_tv_nsec);
+    memset(buf.data() + 48, 0, kPacketHeaderSize - 48U); /* tx_counter、送出 UTC、経過時間の欄 */
+}
+
 static vector<uint8_t> make_plain_data_packet(int64_t service_id, uint32_t session_id, int64_t session_tv_sec,
                                               int32_t session_tv_nsec, uint32_t seq_num, const string &payload)
 {
     size_t packed_len = POTR_PAYLOAD_ELEM_HDR_SIZE + payload.size();
     vector<uint8_t> packet(kPacketHeaderSize + packed_len, 0);
 
-    write_i64_be(packet, 0, service_id);
-    write_i64_be(packet, 8, session_tv_sec);
-    write_u32_be(packet, 16, session_id);
-    write_u32_be(packet, 20, (uint32_t)session_tv_nsec);
-    write_u32_be(packet, 24, seq_num);
-    write_u32_be(packet, 28, 0U);
-    write_u16_be(packet, 32, POTR_FLAG_DATA);
-    write_u16_be(packet, 34, (uint16_t)packed_len);
-    write_u32_be(packet, 36, POTR_PROTOCOL_VERSION);
+    write_packet_header(packet, service_id, session_id, session_tv_sec, session_tv_nsec, seq_num, 0U, POTR_FLAG_DATA,
+                        (uint16_t)packed_len);
     write_u16_be(packet, kPacketHeaderSize, 0U);
     write_u32_be(packet, kPacketHeaderSize + 2U, (uint32_t)payload.size());
     memcpy(packet.data() + kPacketHeaderSize + POTR_PAYLOAD_ELEM_HDR_SIZE, payload.data(), payload.size());
@@ -133,15 +144,8 @@ static vector<uint8_t> make_plain_ping_packet(int64_t service_id, uint32_t sessi
 {
     vector<uint8_t> packet(kPacketHeaderSize + POTR_MAX_PATH, ping_state);
 
-    write_i64_be(packet, 0, service_id);
-    write_i64_be(packet, 8, session_tv_sec);
-    write_u32_be(packet, 16, session_id);
-    write_u32_be(packet, 20, (uint32_t)session_tv_nsec);
-    write_u32_be(packet, 24, seq_num);
-    write_u32_be(packet, 28, 0U);
-    write_u16_be(packet, 32, POTR_FLAG_PING);
-    write_u16_be(packet, 34, POTR_MAX_PATH);
-    write_u32_be(packet, 36, POTR_PROTOCOL_VERSION);
+    write_packet_header(packet, service_id, session_id, session_tv_sec, session_tv_nsec, seq_num, 0U, POTR_FLAG_PING,
+                        POTR_MAX_PATH);
     return packet;
 }
 
@@ -156,15 +160,7 @@ static vector<uint8_t> make_plain_fin_packet(int64_t service_id, uint32_t sessio
         flags = (uint16_t)(flags | POTR_FLAG_FIN_TARGET_VALID);
     }
 
-    write_i64_be(packet, 0, service_id);
-    write_i64_be(packet, 8, session_tv_sec);
-    write_u32_be(packet, 16, session_id);
-    write_u32_be(packet, 20, (uint32_t)session_tv_nsec);
-    write_u32_be(packet, 24, 0U);
-    write_u32_be(packet, 28, ack_num);
-    write_u16_be(packet, 32, flags);
-    write_u16_be(packet, 34, 0U);
-    write_u32_be(packet, 36, POTR_PROTOCOL_VERSION);
+    write_packet_header(packet, service_id, session_id, session_tv_sec, session_tv_nsec, 0U, ack_num, flags, 0U);
     return packet;
 }
 
@@ -174,15 +170,8 @@ static vector<uint8_t> make_invalid_encrypted_ping_packet(int64_t service_id, ui
 {
     vector<uint8_t> packet(kPacketHeaderSize + POTR_CRYPTO_TAG_SIZE, 0xA5);
 
-    write_i64_be(packet, 0, service_id);
-    write_i64_be(packet, 8, session_tv_sec);
-    write_u32_be(packet, 16, session_id);
-    write_u32_be(packet, 20, (uint32_t)session_tv_nsec);
-    write_u32_be(packet, 24, seq_num);
-    write_u32_be(packet, 28, 0U);
-    write_u16_be(packet, 32, (uint16_t)(POTR_FLAG_PING | POTR_FLAG_ENCRYPTED));
-    write_u16_be(packet, 34, POTR_CRYPTO_TAG_SIZE);
-    write_u32_be(packet, 36, POTR_PROTOCOL_VERSION);
+    write_packet_header(packet, service_id, session_id, session_tv_sec, session_tv_nsec, seq_num, 0U,
+                        (uint16_t)(POTR_FLAG_PING | POTR_FLAG_ENCRYPTED), POTR_CRYPTO_TAG_SIZE);
     return packet;
 }
 
@@ -1900,7 +1889,7 @@ TEST_F(porterSendRecvTest, tcp_bidir_connects_without_periodic_health_ping)
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
 
-// tcp_bidir で定周期 health PING 無効時は tcp_health_timeout_ms を無視して接続維持できることの確認
+// tcp_bidir で定周期 health PING 無効時は tcp_health_timeout を無視して接続維持できることの確認
 // [サブ手順参照 名前=porterSendRecvTest.SetUp]
 TEST_F(porterSendRecvTest, tcp_bidir_without_periodic_health_ping_ignores_timeout)
 {
@@ -1933,7 +1922,7 @@ TEST_F(porterSendRecvTest, tcp_bidir_without_periodic_health_ping_ignores_timeou
     // Pre-Assert
 
     // Act
-    sleep_ms(1200); // [手順] - tcp_health_timeout_ms (500 ms) を大きく超える 1200 ms を指定して sleep_ms() を呼び出す。
+    sleep_ms(1200); // [手順] - tcp_health_timeout (500 ms) を大きく超える 1200 ms を指定して sleep_ms() を呼び出す。
 
     bool actual_ret_write_message = writeLineStdin(
         send_h_,

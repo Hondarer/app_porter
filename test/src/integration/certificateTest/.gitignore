@@ -9,6 +9,7 @@
 /config_document.c
 /config_report.c
 /config_schema.c
+/config_time.c
 /packet.c
 /packet_seal.c
 /path_group.c

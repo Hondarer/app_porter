@@ -9,6 +9,7 @@
 #include <testfw.h>
 #include <mock_openssl.h>
 #include <porter.h>
+#include <porter_test_helper.h>
 #include <porter_test_trace.h>
 #include <porter/potr_context.h>
 #include <porter/potr_flow_control.h>
@@ -112,8 +113,9 @@ struct certificate_configuration
         definition.src_port = src_port;
         definition.ttl = 1U;
         definition.max_peers = 4U;
-        definition.reconnect_interval_ms = 100U;
-        definition.connect_timeout_ms = 1000U;
+        porter_test_init_service_time_settings(definition);
+        definition.reconnect_interval = porter_test_time_setting_ms(100U);
+        definition.connect_timeout = porter_test_time_setting_ms(1000U);
         cplat_strcpy(definition.src_addr[0], sizeof(definition.src_addr[0]), "127.0.0.1");
         cplat_strcpy(definition.dst_addr[0], sizeof(definition.dst_addr[0]), "127.0.0.1");
         cplat_strcpy(definition.multicast_group, sizeof(definition.multicast_group), "239.255.86.72");
@@ -137,15 +139,16 @@ struct certificate_configuration
 potr_global_config global_configuration()
 {
     potr_global_config global{};
+    porter_test_init_global_time_settings(global);
     global.window_size = 16U;
     global.max_payload = 1400U;
     global.max_message_size = 65536U;
     global.send_queue_depth = 16U;
-    global.udp_health_interval_ms = 500U;
-    global.udp_health_timeout_ms = 3000U;
-    global.tcp_health_interval_ms = 100U;
-    global.tcp_health_timeout_ms = 3000U;
-    global.tcp_close_timeout_ms = 1000U;
+    global.udp_health_interval = porter_test_time_setting_ms(500U);
+    global.udp_health_timeout = porter_test_time_setting_ms(3000U);
+    global.tcp_health_interval = porter_test_time_setting_ms(100U);
+    global.tcp_health_timeout = porter_test_time_setting_ms(3000U);
+    global.tcp_close_timeout = porter_test_time_setting_ms(1000U);
     return global;
 }
 
@@ -587,14 +590,19 @@ TEST(certificate_packet_test, monitor_list_sealed_with_group_key_is_verified_and
     receiver_ctx.certificate.peer_known = 1;
     {
         uint64_t sec_val = (uint64_t)kSenderSec;
-        for (size_t i = 0U; i < 8U; i++)
+        uint64_t nsec_val = (uint64_t)kSenderNsec;
+        for (size_t i = 0U; i < POTR_IDENTITY_UTC_SEC_SIZE; i++)
         {
-            receiver_ctx.certificate.peer_identity[i] = (uint8_t)(sec_val >> ((7U - i) * 8U));
+            receiver_ctx.certificate.peer_identity[POTR_IDENTITY_UTC_SEC_OFF + i] =
+                (uint8_t)(sec_val >> ((POTR_IDENTITY_UTC_SEC_SIZE - 1U - i) * 8U));
+        }
+        for (size_t i = 0U; i < POTR_IDENTITY_UTC_NSEC_SIZE; i++)
+        {
+            receiver_ctx.certificate.peer_identity[POTR_IDENTITY_UTC_NSEC_OFF + i] =
+                (uint8_t)(nsec_val >> ((POTR_IDENTITY_UTC_NSEC_SIZE - 1U - i) * 8U));
         }
         uint32_t sid_be = cplat_hton32(kSenderSessionId);
-        uint32_t nsec_be = cplat_hton32((uint32_t)kSenderNsec);
-        std::memcpy(receiver_ctx.certificate.peer_identity + 8U, &sid_be, sizeof(sid_be));
-        std::memcpy(receiver_ctx.certificate.peer_identity + 12U, &nsec_be, sizeof(nsec_be));
+        std::memcpy(receiver_ctx.certificate.peer_identity + POTR_IDENTITY_ID_OFF, &sid_be, sizeof(sid_be));
     }
     receiver_ctx.recv_crypto_buf = recv_crypto_buf.data();
     receiver_ctx.crypto_buf_size = recv_crypto_buf.size();
@@ -602,8 +610,8 @@ TEST(certificate_packet_test, monitor_list_sealed_with_group_key_is_verified_and
     receiver_ctx.flow_control_config.capacity = 1000U;
     receiver_ctx.flow_control_config.suppress_percent = 80U;
     receiver_ctx.flow_control_config.resume_percent = 60U;
-    receiver_ctx.flow_control_config.request_interval_ms = 200U;
-    receiver_ctx.flow_control_config.request_lifetime_ms = 1000U;
+    receiver_ctx.flow_control_config.request_interval = cplat_timespan{0, 200000000};
+    receiver_ctx.flow_control_config.request_lifetime = cplat_timespan{1, 0};
     ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&receiver_ctx.certificate_mutex));
     // [状態確認] - 受信者の証明書保護ロックを生成できること。
     ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&receiver_ctx.callback_mutex));
@@ -695,7 +703,7 @@ TEST(certificateTest, tcp_stop_during_certificate_exchange_completes_quickly)
 {
     testing::NiceMock<Mock_openssl> mock_openssl;
     potr_global_config global = global_configuration();
-    global.tcp_close_timeout_ms = 500U;
+    global.tcp_close_timeout = porter_test_time_setting_ms(500U);
 
     std::vector<uint16_t> ports;
     ASSERT_TRUE(allocateTestPorts(2U, ports)); // [状態確認] - allocateTestPorts() の戻り値が true であること。

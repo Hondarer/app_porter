@@ -1,8 +1,8 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-11-27 05:11:18 JST
-最終更新エージェント: agy (gemini-4-neon-medium、主セッション session_01KJc53RTnwmpzd7VMLf1qR9)
+最終更新日時: 2026-12-01 06:45:00 JST
+最終更新エージェント: claude code / セッション ID: session_01KJc53QxNPNqSy6yE8mLvoo
 稼働 OS: Linux (WSL)
 上流文書: `261123-porter-remaining-backlog-phase2-overview.md` (全体管理文書)、`261123-porter-remaining-backlog-phase2-design.md` (最終仕様)、`261123-porter-remaining-backlog-phase2-discussion.md` (検討用 Markdown)、`261123-porter-remaining-backlog-phase2-lightadr.md` (簡易 ADR)。転記元の残課題一覧は、`261123-porter-remaining-backlog-backlog.md` です。いずれも削除されている場合があります。
 下流文書: この残課題一覧を対策する継続作業が開始された場合は、その全体管理文書・検討用 Markdown・最終仕様・残課題一覧のパスを追記します。未作成の場合や、削除されている場合があります。
@@ -29,7 +29,7 @@ Table: 残課題一覧
 
 | 課題 ID | 題名 | 区分 | 優先度 / 影響度 | 状態 |
 | --- | --- | --- | --- | --- |
-| BL-001 | TCP 双方向 N:1 通信の実施要否判断と設計・実装 | 過去 backlog からの転記 (`261123-porter-remaining-backlog-backlog.md` の BL-001) | 低 | 未着手 |
+| BL-001 | TCP 双方向 N:1 通信の実施要否判断と設計・実装 | 過去 backlog からの転記 (`261123-porter-remaining-backlog-backlog.md` の BL-001) | 低 | 完了 (実施しない。2026-12-01 のユーザーの判断) |
 | BL-002 | Windows/WSL 相互接続試験のスクリプトの、Windows での実行の確認 | 過去 backlog からの転記 (`261123-porter-remaining-backlog-backlog.md` の BL-002) | 低 | 未着手 |
 | BL-003 | 小さいメッセージと圧縮送信で処理件数が低下し通知遅延が増える | 過去 backlog からの転記 (`261123-porter-remaining-backlog-backlog.md` の BL-003) | 中 | 未着手 |
 | BL-004 | Linux の 5,000 byte・待ち合わせ・1 スレッドの TCP 送信で処理件数が対策前より約 17% 低い | 過去 backlog からの転記 (`261123-porter-remaining-backlog-backlog.md` の BL-004) | 低 | 未着手 |
@@ -66,7 +66,31 @@ Table: 残課題一覧
     その後、`source-comment-remaining-20261109` で実施要否の判断と対処をともに先送りする合意となり、`261113-source-comment-bl029-backlog.md` の BL-004 へ転記されました。
 - **今回の見送り理由**: 継続案件 `261123-porter-remaining-backlog-phase2` で、ユーザーが対策の範囲を BL-010 (UDP で複数のパケットを 1 回の呼び出しで送る) だけにすると決めたためです (簡易 ADR の LADR-001)。
     転記元では、ユーザーが、利用目的と要求が定まるまで保留を続けると決めていました。
-- **継続作業での経緯と対処**: なし。
+- **継続作業での経緯と対処**: 2026-12-01、ユーザーが TCP 双方向 N:1 通信を実施しないと判断し、本課題を完了としました。
+    この判断は、案件の文書を作らず、ユーザーとの対話で行いました。  
+    契機は、UDP の通信種別の強化を受けて、TCP の通信種別を廃止するかどうかを検討したことです。  
+    検討の結果、TCP の通信種別は廃止せず、UDP と TCP の用途を次のとおり分けました。
+
+    - UDP の通信種別は、同一テナント内の閉域網など、利用側が帯域と経路上の機器を管理できる網で、複数の機器が連携する用途に適しています。輻輳制御を行いません。
+    - TCP の通信種別は、帯域を共有する回線や広域の回線を通過する、閉域網どうしの拠点間通信に適しています。
+    - いずれも通信する双方が porter を使用する必要があり、porter を使用しない相手との相互運用は対象外です。
+
+    TCP の N:1 を実施しない理由は、拠点間通信では相手が構成の時点で確定しており、相手ごとに 1:1 のサービスを定義すれば足りるためです。  
+    N:1 の到達範囲は、相手の所在が事前に確定していない場合に選択するものであり、UDP の `unicast_bidir_n1` が担います。  
+    TCP の 1:N は、下位の通信が提供できないため、あわせて用意しません。
+
+    この判断に伴い、同日に次の文書とコメントを更新しました。
+
+    - `docs/functional-spec/transport.md`: 「適用範囲外」に、接続を伴う通信種別への一対多および多対一の適用、porter を使用しない相手との相互運用、接続を伴わない通信種別の輻輳制御、中継機器との取り決めを記載しました。「前提と制約」と「選択の指針」に、網の性質による選択の基準を記載しました。
+    - `docs/functional-spec/delivery.md`、`docs/functional-spec/message.md`、`docs/functional-spec/security.md`: 輻輳制御を行わないことの帰結、送出の大きさの調整が必要な通信種別、拠点間通信での通信保護の指針を記載しました。
+    - `docs/README.md`: 「特徴」の後に「通信種別の用途」の節を設け、UDP と TCP の通信種別の用途を記載しました。`docs/README.md` の「目的別の入口」から、`prompts/past/tcp-n1-design.md` へのリンクを外しました。
+    - `docs/architecture.md`: `potr_type` の抜粋から、将来予定のコメント (`POTR_TYPE_TCP_BIDIR_N1 = 11`) を削除しました。
+    - `prod/include/porter/porter_type.h`: `potr_type` の Doxygen コメントに、用途と、TCP が 1:N と N:1 を提供しないことを記載しました。
+
+    過去の設計記録 `tcp-n1-design.md` は、採用しない設計であるため、ユーザーの指示で同日に削除しました。この文書とほかの過去の記録に残る同ファイルへの参照は、削除前の記載です。  
+    経路上の機器 (アドレスの変換を行う機器、SSH のポート転送など) を通過する構成と、損失や遅延がある回線での検証は行っていません。  
+    文書には、通過のしやすさを TCP の性質として記載し、検証済みの保証としては記載していません。  
+    用途の記載は、利用できる網を限定せず、それぞれの通信種別が適している網を示す言い回し (「適しています」) にしています。
 
 ### 影響範囲とリスク
 

@@ -643,9 +643,10 @@ TEST_F(threadRecvWindowRejectTest, new_session_adoption_clears_flow_control_stat
     // Arrange
     const PackedDataFixture same_session = makePackedDataPacket(100U, 42U, 1000, 500, "same");
     const PackedDataFixture new_session = makePackedDataPacket(200U, 43U, 1000, 500, "new");
-    cplat_atomic_store_u64(&ctx.flow_request_expire_ms, 9999U, CPLAT_MEMORY_ORDER_RELEASE);
+    ASSERT_EQ(CPLAT_OK, potr_internal_monotonic_atomic_time_store(&ctx.flow_request_expire_at,
+                                                                  cplat_monotonic_time{9, 999000000}));
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD | 5U, CPLAT_MEMORY_ORDER_RELEASE);
-    // [状態] - 相手から抑制の要求 (期限 9999) と送出上限 5 を受けている状態にする。
+    // [状態] - 相手から抑制の要求 (期限 9.999 秒) と送出上限 5 を受けている状態にする。
     // Pre-Assert
     // Act
     const int adopted_same = thread_recv_session_adopt(&slot, &same_session.packet);
@@ -653,13 +654,16 @@ TEST_F(threadRecvWindowRejectTest, new_session_adoption_clears_flow_control_stat
     uint64_t limit_after_same = cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
     const int adopted_new = thread_recv_session_adopt(&slot, &new_session.packet);
     // [手順] - 開始時刻が同じで識別子が大きい新しいセッション (識別子 43) のパケットで呼び出す。
+    cplat_monotonic_time expire_at_after_new{};
+    ASSERT_EQ(CPLAT_OK, potr_internal_monotonic_atomic_time_load(&ctx.flow_request_expire_at, &expire_at_after_new));
     // Assert
     EXPECT_EQ(1, adopted_same); // [確認_正常系] - 同じセッションを受理すること。
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 5U, limit_after_same); // [確認_正常系] - 同じセッションでは送出上限を保つこと。
     EXPECT_EQ(1, adopted_new);  // [確認_正常系] - 新しいセッションを採用すること。
     EXPECT_EQ(0U, cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE));
     // [確認_正常系] - 新しいセッションの採用で送出上限を取り消すこと。
-    EXPECT_EQ(0U, cplat_atomic_load_u64(&ctx.flow_request_expire_ms, CPLAT_MEMORY_ORDER_ACQUIRE));
+    EXPECT_EQ(0, expire_at_after_new.tv_sec);
+    EXPECT_EQ(0, expire_at_after_new.tv_nsec);
     // [確認_正常系] - 新しいセッションの採用で抑制の要求を取り消すこと。
 }
 // [サブ手順参照 名前=threadRecvWindowRejectTest.TearDown]

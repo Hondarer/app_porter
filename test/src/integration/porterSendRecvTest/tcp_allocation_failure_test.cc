@@ -1,5 +1,6 @@
 #include <testfw.h>
 #include <porter.h>
+#include <porter_test_helper.h>
 #include <porter_test_trace.h>
 #include <porter/porter_result.h>
 #include <cplat/compress/compress.h>
@@ -154,6 +155,8 @@ class tcp_allocation_failure_test : public TestWithParam<allocation_case>
         // [状態確認] - potr_tracer_get() の戻り値が nullptr 以外であること。
         ASSERT_TRUE(porter_test_start_error_trace()); // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
         // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
+        porter_test_init_global_time_settings(global);
+        porter_test_init_service_time_settings(service);
         global.window_size = 16;
         global.max_payload = payload_size;
         global.max_message_size = message_size;

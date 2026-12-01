@@ -282,6 +282,8 @@ TEST(potrServiceCloseTest, tcp_close_returns_ok_immediately_when_paths_drop_duri
     cplat_atomic_store_i32(&ctx.tcp_peer_fin_received, 0, CPLAT_MEMORY_ORDER_RELAXED);
     cplat_atomic_store_i32(&ctx.tcp_sent_after_peer_fin, 0, CPLAT_MEMORY_ORDER_RELAXED);
     delegate_real_cplat_local_lock_create(&ctx.send_window_mutex);
+    delegate_real_cplat_local_lock_create(&ctx.tcp_state_mutex);
+    // [状態] - close の絶対期限を公開できるよう、TCP 状態の排他を用意する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
         *out = cplat_monotonic_time{1, 0};
         return CPLAT_OK;
@@ -319,6 +321,7 @@ TEST(potrServiceCloseTest, tcp_close_returns_ok_immediately_when_paths_drop_duri
 
     // Cleanup
     delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
+    delegate_real_cplat_local_lock_dispose(ctx.tcp_state_mutex);
 }
 
 // 相手 FIN 未受理で FIN_ACK 待機中に全経路が切断された場合、has_data != 0 なら即時 POTR_ERR_DISCONNECTED を返すことの確認
@@ -342,6 +345,8 @@ TEST(potrServiceCloseTest, tcp_close_returns_disconnected_immediately_when_paths
     cplat_atomic_store_i32(&ctx.tcp_peer_fin_received, 0, CPLAT_MEMORY_ORDER_RELAXED);
     cplat_atomic_store_i32(&ctx.tcp_sent_after_peer_fin, 0, CPLAT_MEMORY_ORDER_RELAXED);
     delegate_real_cplat_local_lock_create(&ctx.send_window_mutex);
+    delegate_real_cplat_local_lock_create(&ctx.tcp_state_mutex);
+    // [状態] - close の絶対期限を公開できるよう、TCP 状態の排他を用意する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
         *out = cplat_monotonic_time{1, 0};
         return CPLAT_OK;
@@ -379,6 +384,7 @@ TEST(potrServiceCloseTest, tcp_close_returns_disconnected_immediately_when_paths
 
     // Cleanup
     delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
+    delegate_real_cplat_local_lock_dispose(ctx.tcp_state_mutex);
 }
 
 // FIN_ACK 待機中に相手 FIN 受理と全経路切断が起きた場合、FIN 受理後の送信なしなら has_data != 0 でも即時 POTR_OK を返すことの確認
@@ -402,6 +408,8 @@ TEST(potrServiceCloseTest, tcp_close_returns_ok_immediately_when_peer_fin_and_pa
     cplat_atomic_store_i32(&ctx.tcp_peer_fin_received, 0, CPLAT_MEMORY_ORDER_RELAXED);
     cplat_atomic_store_i32(&ctx.tcp_sent_after_peer_fin, 0, CPLAT_MEMORY_ORDER_RELAXED);
     delegate_real_cplat_local_lock_create(&ctx.send_window_mutex);
+    delegate_real_cplat_local_lock_create(&ctx.tcp_state_mutex);
+    // [状態] - close の絶対期限を公開できるよう、TCP 状態の排他を用意する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
         *out = cplat_monotonic_time{1, 0};
         return CPLAT_OK;
@@ -440,4 +448,5 @@ TEST(potrServiceCloseTest, tcp_close_returns_ok_immediately_when_peer_fin_and_pa
 
     // Cleanup
     delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
+    delegate_real_cplat_local_lock_dispose(ctx.tcp_state_mutex);
 }
