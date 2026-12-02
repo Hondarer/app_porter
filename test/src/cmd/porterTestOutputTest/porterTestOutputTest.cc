@@ -162,7 +162,8 @@ TEST(porterTestOutputTest, do_open_rejects_invalid_config_from_get_type)
     FILE *fp = cplat_fopen_temp("pto_cfg", "wb", path, sizeof(path), nullptr);
     ASSERT_NE(nullptr, fp); // [状態確認] - 一時設定ファイルを作成できること。
     const char *bad_json = "{\"services\":{\"10\":{\"dst_port\":5001}}}\n";
-    ASSERT_EQ(strlen(bad_json), fwrite(bad_json, 1U, strlen(bad_json), fp));
+    ASSERT_EQ(strlen(bad_json), fwrite(bad_json, 1U, strlen(bad_json),
+                                       fp)); // [状態確認] - fwrite() の戻り値が strlen(bad_json) と一致すること。
     (void)fclose(fp); // テスト入力の一時ファイルを閉じて直後の読み取りへ備えるため、戻り値は明示的に破棄する。
     NiceMock<Mock_cplat> mock_cplat;
     int actual_is_bidir = -1;
@@ -170,7 +171,8 @@ TEST(porterTestOutputTest, do_open_rejects_invalid_config_from_get_type)
     // [状態] - type が欠落したサービス 10 の設定ファイルを用意する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_pinned_prompt_printf(_, _, _)).Times(AnyNumber());
+    EXPECT_CALL(mock_cplat, cplat_pinned_prompt_printf(_, _, _))
+        .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_pinned_prompt_printf() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat,
                 cplat_pinned_prompt_printf(_, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
                                            HasSubstr("設定に誤りがあります。porter-config-check で確かめてください。")))
@@ -203,7 +205,8 @@ TEST(porterTestOutputTest, do_open_reports_not_found_for_missing_service)
     // [状態] - サービス 999 が存在しない設定ファイルを用意する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_pinned_prompt_printf(_, _, _)).Times(AnyNumber());
+    EXPECT_CALL(mock_cplat, cplat_pinned_prompt_printf(_, _, _))
+        .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_pinned_prompt_printf() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat,
                 cplat_pinned_prompt_printf(_, CPLAT_PINNED_PROMPT_CHANNEL_STDERR, HasSubstr("サービスがありません。")))
         .Times(1)
@@ -372,7 +375,8 @@ TEST(porterTestOutputTest, do_close_reports_close_failure)
     // [状態] - potr_service_close() が POTR_ERR_INVALID_HANDLE を返す、開いていないハンドルを用意する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_pinned_prompt_printf(_, _, _)).Times(AnyNumber());
+    EXPECT_CALL(mock_cplat, cplat_pinned_prompt_printf(_, _, _))
+        .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_pinned_prompt_printf() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_pinned_prompt_printf(
                                 _, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
                                 AllOf(HasSubstr("サービス 7 の終了処理が失敗しました"), HasSubstr(expected_result))))
@@ -425,13 +429,22 @@ TEST(porterTestOutputTest, main_reports_close_failure_at_exit)
     cplat_pinned_prompt *fake_screen = reinterpret_cast<cplat_pinned_prompt *>(0x2000);
     int peer_received = 0;
     cplat_timespan socket_wait_timeout = {};
-    ASSERT_EQ(CPLAT_OK, cplat_timespan_from_milliseconds(10000, &socket_wait_timeout));
+    ASSERT_EQ(
+        CPLAT_OK,
+        cplat_timespan_from_milliseconds(
+            10000,
+            &socket_wait_timeout)); // [状態確認] - cplat_timespan_from_milliseconds() の戻り値が CPLAT_OK であること。
     NiceMock<Mock_cplat> mock_cplat;
-    ON_CALL(mock_cplat, cplat_pinned_prompt_create(_)).WillByDefault(Return(fake_screen));
-    ON_CALL(mock_cplat, cplat_pinned_prompt_dispose(_)).WillByDefault(Return());
-    ON_CALL(mock_cplat, cplat_pinned_prompt_printf(_, _, _)).WillByDefault(Return(0));
-    ON_CALL(mock_cplat, cplat_shutdown_request_register(_, _)).WillByDefault(Return(CPLAT_OK));
-    // [状態] - 固定プロンプトの作成、破棄、表示と、終了要求 callback の登録を mock で受ける。
+    ON_CALL(mock_cplat, cplat_pinned_prompt_create(_))
+        .WillByDefault(Return(
+            fake_screen)); // [状態] - cplat_pinned_prompt_create() から fake_screen を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_pinned_prompt_dispose(_))
+        .WillByDefault(Return()); // [状態] - cplat_pinned_prompt_dispose() から戻るように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_pinned_prompt_printf(_, _, _))
+        .WillByDefault(Return(0)); // [状態] - cplat_pinned_prompt_printf() から 0 を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_shutdown_request_register(_, _))
+        .WillByDefault(Return(
+            CPLAT_OK)); // [状態] - cplat_shutdown_request_register() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_pinned_prompt_readline_fmt_at(_, _, _, _, _, _, _))
         .WillByDefault(Invoke(
             [&](cplat_pinned_prompt *, char *, size_t, const char *, int, const char *, va_list) -> int
@@ -452,7 +465,8 @@ TEST(porterTestOutputTest, main_reports_close_failure_at_exit)
     // [状態] - 入力の待機で、接続を受け付けて最初のパケットを受信してから、入力の失敗を返して入力ループを抜ける。
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_pinned_prompt_printf(_, _, _)).Times(AnyNumber());
+    EXPECT_CALL(mock_cplat, cplat_pinned_prompt_printf(_, _, _))
+        .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_pinned_prompt_printf() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_pinned_prompt_printf(fake_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
                                                        HasSubstr("サービス 3 の終了処理が失敗しました")))
         .Times(1);
