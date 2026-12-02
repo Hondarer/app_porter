@@ -78,9 +78,12 @@ TEST(threadRecvHealthTest, service_disabled)
                 out->tv_sec = 11;
                 out->tv_nsec = 0;
                 return CPLAT_OK;
-            });
+            }); // [状態] - cplat_monotonic_time_now() から、出力引数に 11 秒 0 ナノ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_difference(_, _, _))
-        .WillByDefault(DoAll(SetArgPointee<2>(cplat_timespan{0, 100000000}), Return(CPLAT_OK)));
+        .WillByDefault(DoAll(
+            SetArgPointee<2>(cplat_timespan{0, 100000000}),
+            Return(
+                CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - 受信済みセッションと監視期限を指定する。
     // Pre-Assert
@@ -138,9 +141,12 @@ TEST(threadRecvHealthTest, service_before)
                 out->tv_sec = 11;
                 out->tv_nsec = 0;
                 return CPLAT_OK;
-            });
+            }); // [状態] - cplat_monotonic_time_now() から、出力引数に 11 秒 0 ナノ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_difference(_, _, _))
-        .WillByDefault(DoAll(SetArgPointee<2>(cplat_timespan{0, 99000000}), Return(CPLAT_OK)));
+        .WillByDefault(DoAll(
+            SetArgPointee<2>(cplat_timespan{0, 99000000}),
+            Return(
+                CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 99000000} を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - 受信済みセッションと監視期限を指定する。
     // Pre-Assert
@@ -198,9 +204,12 @@ TEST(threadRecvHealthTest, service_at_deadline)
                 out->tv_sec = 11;
                 out->tv_nsec = 0;
                 return CPLAT_OK;
-            });
+            }); // [状態] - cplat_monotonic_time_now() から、出力引数に 11 秒 0 ナノ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_difference(_, _, _))
-        .WillByDefault(DoAll(SetArgPointee<2>(cplat_timespan{0, 100000000}), Return(CPLAT_OK)));
+        .WillByDefault(DoAll(
+            SetArgPointee<2>(cplat_timespan{0, 100000000}),
+            Return(
+                CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - 受信済みセッションと監視期限を指定する。
     // Pre-Assert
@@ -258,9 +267,12 @@ TEST(threadRecvHealthTest, service_after_deadline)
                 out->tv_sec = 11;
                 out->tv_nsec = 0;
                 return CPLAT_OK;
-            });
+            }); // [状態] - cplat_monotonic_time_now() から、出力引数に 11 秒 0 ナノ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_difference(_, _, _))
-        .WillByDefault(DoAll(SetArgPointee<2>(cplat_timespan{0, 101000000}), Return(CPLAT_OK)));
+        .WillByDefault(DoAll(
+            SetArgPointee<2>(cplat_timespan{0, 101000000}),
+            Return(
+                CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 101000000} を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - 受信済みセッションと監視期限を指定する。
     // Pre-Assert
@@ -313,7 +325,7 @@ TEST(threadRecvHealthTest, service_zero_time_last_recv_is_judged_by_elapsed_time
                 out->tv_sec = 1;
                 out->tv_nsec = 0;
                 return CPLAT_OK;
-            });
+            }); // [状態] - cplat_monotonic_time_now() から、出力引数に 1 秒 0 ナノ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - 秒 0・ナノ秒 0 の時刻に受信し、現在が 1 [s] で、監視期限が 100 [ms] の状態とする。
     // Pre-Assert
@@ -358,9 +370,12 @@ TEST(threadRecvHealthTest, service_inactive_service)
                 out->tv_sec = 11;
                 out->tv_nsec = 0;
                 return CPLAT_OK;
-            });
+            }); // [状態] - cplat_monotonic_time_now() から、出力引数に 11 秒 0 ナノ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_difference(_, _, _))
-        .WillByDefault(DoAll(SetArgPointee<2>(cplat_timespan{0, 100000000}), Return(CPLAT_OK)));
+        .WillByDefault(DoAll(
+            SetArgPointee<2>(cplat_timespan{0, 100000000}),
+            Return(
+                CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - 受信済みセッションと監視期限を指定する。
     // Pre-Assert
@@ -412,9 +427,12 @@ TEST(threadRecvHealthTest, peers_disabled)
                 out->tv_sec = 11;
                 out->tv_nsec = 0;
                 return CPLAT_OK;
-            });
+            }); // [状態] - cplat_monotonic_time_now() から、出力引数に 11 秒 0 ナノ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_difference(_, _, _))
-        .WillByDefault(DoAll(SetArgPointee<2>(cplat_timespan{0, 100000000}), Return(CPLAT_OK)));
+        .WillByDefault(DoAll(
+            SetArgPointee<2>(cplat_timespan{0, 100000000}),
+            Return(
+                CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - ピアとパスの受信時刻、監視状態を指定する。
     // Pre-Assert
@@ -463,9 +481,12 @@ TEST(threadRecvHealthTest, peers_before)
                 out->tv_sec = 11;
                 out->tv_nsec = 0;
                 return CPLAT_OK;
-            });
+            }); // [状態] - cplat_monotonic_time_now() から、出力引数に 11 秒 0 ナノ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_difference(_, _, _))
-        .WillByDefault(DoAll(SetArgPointee<2>(cplat_timespan{0, 99000000}), Return(CPLAT_OK)));
+        .WillByDefault(DoAll(
+            SetArgPointee<2>(cplat_timespan{0, 99000000}),
+            Return(
+                CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 99000000} を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - ピアとパスの受信時刻、監視状態を指定する。
     // Pre-Assert
@@ -518,9 +539,12 @@ TEST(threadRecvHealthTest, peers_at_deadline)
                 out->tv_sec = 11;
                 out->tv_nsec = 0;
                 return CPLAT_OK;
-            });
+            }); // [状態] - cplat_monotonic_time_now() から、出力引数に 11 秒 0 ナノ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_difference(_, _, _))
-        .WillByDefault(DoAll(SetArgPointee<2>(cplat_timespan{0, 100000000}), Return(CPLAT_OK)));
+        .WillByDefault(DoAll(
+            SetArgPointee<2>(cplat_timespan{0, 100000000}),
+            Return(
+                CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - ピアとパスの受信時刻、監視状態を指定する。
     // Pre-Assert
@@ -573,9 +597,12 @@ TEST(threadRecvHealthTest, peers_after_deadline)
                 out->tv_sec = 11;
                 out->tv_nsec = 0;
                 return CPLAT_OK;
-            });
+            }); // [状態] - cplat_monotonic_time_now() から、出力引数に 11 秒 0 ナノ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_difference(_, _, _))
-        .WillByDefault(DoAll(SetArgPointee<2>(cplat_timespan{0, 101000000}), Return(CPLAT_OK)));
+        .WillByDefault(DoAll(
+            SetArgPointee<2>(cplat_timespan{0, 101000000}),
+            Return(
+                CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 101000000} を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - ピアとパスの受信時刻、監視状態を指定する。
     // Pre-Assert
@@ -628,9 +655,12 @@ TEST(threadRecvHealthTest, peers_inactive_peer)
                 out->tv_sec = 11;
                 out->tv_nsec = 0;
                 return CPLAT_OK;
-            });
+            }); // [状態] - cplat_monotonic_time_now() から、出力引数に 11 秒 0 ナノ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_difference(_, _, _))
-        .WillByDefault(DoAll(SetArgPointee<2>(cplat_timespan{0, 100000000}), Return(CPLAT_OK)));
+        .WillByDefault(DoAll(
+            SetArgPointee<2>(cplat_timespan{0, 100000000}),
+            Return(
+                CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - ピアとパスの受信時刻、監視状態を指定する。
     // Pre-Assert
@@ -683,9 +713,12 @@ TEST(threadRecvHealthTest, peers_dead_peer)
                 out->tv_sec = 11;
                 out->tv_nsec = 0;
                 return CPLAT_OK;
-            });
+            }); // [状態] - cplat_monotonic_time_now() から、出力引数に 11 秒 0 ナノ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_difference(_, _, _))
-        .WillByDefault(DoAll(SetArgPointee<2>(cplat_timespan{0, 100000000}), Return(CPLAT_OK)));
+        .WillByDefault(DoAll(
+            SetArgPointee<2>(cplat_timespan{0, 100000000}),
+            Return(
+                CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - ピアとパスの受信時刻、監視状態を指定する。
     // Pre-Assert
@@ -738,9 +771,12 @@ TEST(threadRecvHealthTest, peers_path_only)
                 out->tv_sec = 11;
                 out->tv_nsec = 0;
                 return CPLAT_OK;
-            });
+            }); // [状態] - cplat_monotonic_time_now() から、出力引数に 11 秒 0 ナノ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_difference(_, _, _))
-        .WillByDefault(DoAll(SetArgPointee<2>(cplat_timespan{0, 100000000}), Return(CPLAT_OK)));
+        .WillByDefault(DoAll(
+            SetArgPointee<2>(cplat_timespan{0, 100000000}),
+            Return(
+                CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - ピアとパスの受信時刻、監視状態を指定する。
     // Pre-Assert
@@ -931,7 +967,9 @@ TEST(threadRecvHealthTest, preserves_service_state_when_time_arithmetic_fails)
     potr_internal_optional_monotonic_time_set(&ctx.last_recv_at, cplat_monotonic_time{10, 0});
     ctx.peer_port[0] = 123;
     ctx.pending_fin = 1; // [状態] - 接続中のパスを用意する。
-    ON_CALL(mock_cplat, cplat_monotonic_time_difference(_, _, _)).WillByDefault(Return(CPLAT_ERR_OUT_OF_RANGE));
+    ON_CALL(mock_cplat, cplat_monotonic_time_difference(_, _, _))
+        .WillByDefault(Return(
+            CPLAT_ERR_OUT_OF_RANGE)); // [状態] - cplat_monotonic_time_difference() から CPLAT_ERR_OUT_OF_RANGE を返すように既定動作を設定する。
 
     // Pre-Assert
     EXPECT_CALL(mock_porter, thread_recv_disconnect_service_all_paths(_))
@@ -942,7 +980,7 @@ TEST(threadRecvHealthTest, preserves_service_state_when_time_arithmetic_fails)
 
     // Assert
     EXPECT_EQ(123, ctx.peer_port[0]); // [確認_異常系] - 接続情報を保持すること。
-    EXPECT_EQ(1, ctx.pending_fin);
+    EXPECT_EQ(1, ctx.pending_fin);    // [確認_正常系] - ctx.pending_fin が 1 であること。
 }
 
 // 時計取得失敗時に接続状態を更新せず致命的エラーを通知することの確認
@@ -963,16 +1001,12 @@ TEST(threadRecvHealthTest, clock_failure_preserves_path_state)
 
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillOnce(Return(CPLAT_ERR_UNKNOWN));
-
-    // [Pre-Assert確認_異常系] - 監視用の時計を 1 回取得すること。
-    // [Pre-Assert手順] - 時計取得失敗を返す。
+    // [Pre-Assert確認_異常系] - cplat_monotonic_time_now() が 1 回呼び出されること。(監視用の時計を取得することの確認)
+    // [Pre-Assert手順] - cplat_monotonic_time_now() から CPLAT_ERR_UNKNOWN を返す。
     EXPECT_CALL(mock_porter, thread_recv_disconnect_service_all_paths(_)).Times(0);
-
-    // [Pre-Assert確認_異常系] - 不正な時刻で切断を判断しないこと。
-
+    // [Pre-Assert確認_異常系] - thread_recv_disconnect_service_all_paths() が呼び出されないこと。(不正な時刻で切断を判断しないことの確認)
     EXPECT_CALL(mock_porter, potr_internal_send_queue_abort(&ctx.send_queue, POTR_ERR_IO)).Times(1);
-
-    // [Pre-Assert確認_異常系] - 送信キューの待機を 1 回解除すること。
+    // [Pre-Assert確認_異常系] - potr_internal_send_queue_abort() が &ctx.send_queue、POTR_ERR_IO を指定して 1 回呼び出されること。(送信キューの待機を解除することの確認)
 
     // Act
     thread_recv_health_check_service(&slot); // [手順] - 監視中の時刻取得を失敗させる。
@@ -1026,7 +1060,9 @@ TEST(threadRecvHealthTest, slow_peers_disconnects_same_as_health_timeout)
     peer.active = 1;
     peer.remote_path_ping_state[0] = POTR_PING_STATE_NORMAL;
     // [状態] - 妨げ記録がある N:1 サーバーと、ピア 42 を用意する。
-    ON_CALL(mock_porter, potr_internal_peer_find_by_id(&ctx, 42U)).WillByDefault(Return(&peer));
+    ON_CALL(mock_porter, potr_internal_peer_find_by_id(&ctx, 42U))
+        .WillByDefault(Return(
+            &peer)); // [状態] - &ctx、42U を指定した potr_internal_peer_find_by_id() から &peer を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_flow_control_collect_slow_peers_locked(&ctx, _, _, _, _, _))
         .WillByDefault(
             [](potr_context *, cplat_monotonic_time, potr_peer_id *out_peers, cplat_timespan *out_accum, size_t,
@@ -1041,6 +1077,7 @@ TEST(threadRecvHealthTest, slow_peers_disconnects_same_as_health_timeout)
     InSequence seq;
     EXPECT_CALL(mock_cplat, cplat_local_lock_lock(lock, _)).Times(1).WillOnce(Return(CPLAT_OK));
     // [Pre-Assert確認_正常系] - peers_mutex を取得すること。
+    // [Pre-Assert手順] - cplat_local_lock_lock() から CPLAT_OK を返す。
     EXPECT_CALL(mock_porter, potr_internal_flow_control_collect_slow_peers_locked(&ctx, _, _, _, _, _)).Times(1);
     // [Pre-Assert確認_正常系] - peers_mutex 保持下で切断対象を収集すること。
     EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(&ctx, &peer)).Times(1);
@@ -1049,6 +1086,7 @@ TEST(threadRecvHealthTest, slow_peers_disconnects_same_as_health_timeout)
     // [Pre-Assert確認_正常系] - 切断通知の後にピアを解放すること。
     EXPECT_CALL(mock_cplat, cplat_local_lock_unlock(lock)).Times(1).WillOnce(Return());
     // [Pre-Assert確認_正常系] - peers_mutex を解放すること。
+    // [Pre-Assert手順] - cplat_local_lock_unlock() から戻る。
     EXPECT_CALL(mock_porter, potr_internal_send_queue_wake_flow(&ctx.send_queue)).Times(1);
     // [Pre-Assert確認_正常系] - ロック解放後に送信キューの待機を起床させること。
     // Act
@@ -1074,8 +1112,12 @@ TEST(threadRecvHealthTest, slow_peers_skips_scan_before_next_check_and_clamps_in
     ctx.flow_control_config.grace = cplat_timespan{0, 200000000};
     cplat_atomic_store_i32(&ctx.flow_blocking_peers, 1, CPLAT_MEMORY_ORDER_RELEASE);
     // [状態] - 妨げ記録が 1 件ある N:1 サーバーを用意する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(lock, _)).WillByDefault(Return(CPLAT_OK));
-    ON_CALL(mock_cplat, cplat_local_lock_unlock(lock)).WillByDefault(Return());
+    ON_CALL(mock_cplat, cplat_local_lock_lock(lock, _))
+        .WillByDefault(Return(
+            CPLAT_OK)); // [状態] - lock を指定した cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(lock))
+        .WillByDefault(
+            Return()); // [状態] - lock を指定した cplat_local_lock_unlock() から戻るように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_flow_control_collect_slow_peers_locked(&ctx, _, _, _, _, _))
         .WillByDefault(
             [](potr_context *, cplat_monotonic_time now, potr_peer_id *, cplat_timespan *, size_t,
@@ -1119,8 +1161,12 @@ TEST(threadRecvHealthTest, slow_peers_scans_immediately_on_new_blocking_or_queue
     ctx.flow_control_config.grace = cplat_timespan{0, 200000000};
     cplat_atomic_store_i32(&ctx.flow_blocking_peers, 1, CPLAT_MEMORY_ORDER_RELEASE);
     // [状態] - 妨げ記録が 1 件ある N:1 サーバーを用意する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(lock, _)).WillByDefault(Return(CPLAT_OK));
-    ON_CALL(mock_cplat, cplat_local_lock_unlock(lock)).WillByDefault(Return());
+    ON_CALL(mock_cplat, cplat_local_lock_lock(lock, _))
+        .WillByDefault(Return(
+            CPLAT_OK)); // [状態] - lock を指定した cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(lock))
+        .WillByDefault(
+            Return()); // [状態] - lock を指定した cplat_local_lock_unlock() から戻るように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_flow_control_collect_slow_peers_locked(&ctx, _, _, _, _, _))
         .WillByDefault(
             [](potr_context *context, cplat_monotonic_time now, potr_peer_id *, cplat_timespan *, size_t,
@@ -1173,7 +1219,9 @@ TEST(threadRecvHealthTest, slow_peers_records_disconnected_session_before_free)
     peer.peer_session_ts = {100, 200};
     peer.peer_session_known = 1;
     // [状態] - セッション (777, 100.200) を持つ遅いピア 42 と、猶予時間 200 [ms] の N:1 サーバーを用意する。
-    ON_CALL(mock_porter, potr_internal_peer_find_by_id(&ctx, 42U)).WillByDefault(Return(&peer));
+    ON_CALL(mock_porter, potr_internal_peer_find_by_id(&ctx, 42U))
+        .WillByDefault(Return(
+            &peer)); // [状態] - &ctx、42U を指定した potr_internal_peer_find_by_id() から &peer を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_flow_control_collect_slow_peers_locked(&ctx, _, _, _, _, _))
         .WillByDefault(
             [](potr_context *, cplat_monotonic_time, potr_peer_id *out_peers, cplat_timespan *out_accum, size_t,
@@ -1183,9 +1231,10 @@ TEST(threadRecvHealthTest, slow_peers_records_disconnected_session_before_free)
                 out_accum[0] = cplat_timespan{0, 200000000};
                 potr_internal_optional_monotonic_time_set(next_check, monotonic_ms(1250));
                 return 1U;
-            });
+            }); // [状態] - &ctx を指定した potr_internal_flow_control_collect_slow_peers_locked() から、遅い受信者として 42 と累積 0.2 秒を出力し、次の確認時刻に 1250 ミリ秒を設定して 1 を返すように既定動作を設定する。
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
+        .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat,
                 cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr("reject=2.000000000s")))
         .Times(1);
@@ -1194,6 +1243,7 @@ TEST(threadRecvHealthTest, slow_peers_records_disconnected_session_before_free)
         InSequence seq;
         EXPECT_CALL(mock_cplat, cplat_local_lock_lock(lock, _)).Times(1).WillOnce(Return(CPLAT_OK));
         // [Pre-Assert確認_正常系] - peers_mutex を取得すること。
+        // [Pre-Assert手順] - cplat_local_lock_lock() から CPLAT_OK を返す。
         EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(&ctx, &peer)).Times(1);
         // [Pre-Assert確認_正常系] - 切断通知を呼ぶこと。
         EXPECT_CALL(mock_porter,
@@ -1204,6 +1254,7 @@ TEST(threadRecvHealthTest, slow_peers_records_disconnected_session_before_free)
         // [Pre-Assert確認_正常系] - 記録の後にピアを解放すること。
         EXPECT_CALL(mock_cplat, cplat_local_lock_unlock(lock)).Times(1).WillOnce(Return());
         // [Pre-Assert確認_正常系] - peers_mutex を解放すること。
+        // [Pre-Assert手順] - cplat_local_lock_unlock() から戻る。
     }
     // Act
     potr_internal_optional_monotonic_time next = thread_recv_health_check_slow_peers(&ctx, monotonic_ms(1200));
@@ -1242,16 +1293,20 @@ TEST(threadRecvHealthTest, health_timeout_does_not_record_slow_peer_reject)
                 ts->tv_sec = 20;
                 ts->tv_nsec = 0;
                 return CPLAT_OK;
-            });
+            }); // [状態] - cplat_monotonic_time_now() から、出力引数に 20 秒 0 ナノ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_difference(_, _, _))
         .WillByDefault(
             [](const cplat_monotonic_time *, const cplat_monotonic_time *, cplat_timespan *diff)
             {
                 *diff = cplat_timespan{1, 0};
                 return CPLAT_OK;
-            });
-    ON_CALL(mock_cplat, cplat_local_lock_lock(lock, _)).WillByDefault(Return(CPLAT_OK));
-    ON_CALL(mock_cplat, cplat_local_lock_unlock(lock)).WillByDefault(Return());
+            }); // [状態] - cplat_monotonic_time_difference() から、出力引数に 1 秒を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(lock, _))
+        .WillByDefault(Return(
+            CPLAT_OK)); // [状態] - lock を指定した cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(lock))
+        .WillByDefault(
+            Return()); // [状態] - lock を指定した cplat_local_lock_unlock() から戻るように既定動作を設定する。
     // Pre-Assert
     EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(&ctx, &peers[0])).Times(1);
     // [Pre-Assert確認_正常系] - タイムアウトで切断通知を呼ぶこと。
@@ -1295,9 +1350,12 @@ TEST(threadRecvHealthTest, service_sender_keeps_fixed_dest_addr_on_timeout)
                 out->tv_sec = 11;
                 out->tv_nsec = 0;
                 return CPLAT_OK;
-            });
+            }); // [状態] - cplat_monotonic_time_now() から、出力引数に 11 秒 0 ナノ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_difference(_, _, _))
-        .WillByDefault(DoAll(SetArgPointee<2>(cplat_timespan{0, 100000000}), Return(CPLAT_OK)));
+        .WillByDefault(DoAll(
+            SetArgPointee<2>(cplat_timespan{0, 100000000}),
+            Return(
+                CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - src_addr が空で src_port が 0 の UNICAST_BIDIR SENDER で、固定宛先を設定した状態を用意する。
 
@@ -1350,9 +1408,12 @@ TEST(threadRecvHealthTest, service_receiver_fixed_addr_and_port_preserved_on_tim
                 out->tv_sec = 11;
                 out->tv_nsec = 0;
                 return CPLAT_OK;
-            });
+            }); // [状態] - cplat_monotonic_time_now() から、出力引数に 11 秒 0 ナノ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_difference(_, _, _))
-        .WillByDefault(DoAll(SetArgPointee<2>(cplat_timespan{0, 100000000}), Return(CPLAT_OK)));
+        .WillByDefault(DoAll(
+            SetArgPointee<2>(cplat_timespan{0, 100000000}),
+            Return(
+                CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - src_addr と src_port の両方が設定で固定の UNICAST_BIDIR RECEIVER を用意する。
 
@@ -1399,9 +1460,12 @@ TEST(threadRecvHealthTest, service_receiver_fixed_addr_learned_port_clears_only_
                 out->tv_sec = 11;
                 out->tv_nsec = 0;
                 return CPLAT_OK;
-            });
+            }); // [状態] - cplat_monotonic_time_now() から、出力引数に 11 秒 0 ナノ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_difference(_, _, _))
-        .WillByDefault(DoAll(SetArgPointee<2>(cplat_timespan{0, 100000000}), Return(CPLAT_OK)));
+        .WillByDefault(DoAll(
+            SetArgPointee<2>(cplat_timespan{0, 100000000}),
+            Return(
+                CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - src_addr が固定で src_port が 0 の UNICAST_BIDIR RECEIVER を用意する。
 
@@ -1451,15 +1515,20 @@ TEST(threadRecvHealthTest, service_full_disconnect_runs_once_when_sync_drops_hea
                 out->tv_sec = 11;
                 out->tv_nsec = 0;
                 return CPLAT_OK;
-            });
+            }); // [状態] - cplat_monotonic_time_now() から、出力引数に 11 秒 0 ナノ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_difference(_, _, _))
-        .WillByDefault(DoAll(SetArgPointee<2>(cplat_timespan{0, 100000000}), Return(CPLAT_OK)));
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
+        .WillByDefault(DoAll(
+            SetArgPointee<2>(cplat_timespan{0, 100000000}),
+            Return(
+                CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _))
+        .WillByDefault(Return(1)); // [状態] - thread_recv_set_path_ping_state() から 1 を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_set_all_path_ping_states(_, _, _)).WillByDefault(Return(1));
     // [状態] - 経路状態の同期で health_alive が 1 から 0 へ落ちる 1 経路のサービスを用意する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
+        .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat,
                 cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr("DISCONNECTED (timeout")))
         .Times(1);
@@ -1535,7 +1604,7 @@ TEST(threadRecvHealthTest, service_partial_path_timeout_preserves_healthy_path_a
                 out->tv_sec = 11;
                 out->tv_nsec = 10000000;
                 return CPLAT_OK;
-            });
+            }); // [状態] - cplat_monotonic_time_now() から、出力引数に 11 秒 10000000 ナノ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_difference(_, _, _))
         .WillByDefault(
             [](const cplat_monotonic_time *, const cplat_monotonic_time *past, cplat_timespan *out)
@@ -1549,7 +1618,7 @@ TEST(threadRecvHealthTest, service_partial_path_timeout_preserves_healthy_path_a
                     *out = cplat_timespan{0, 10000000};
                 }
                 return CPLAT_OK;
-            });
+            }); // [状態] - cplat_monotonic_time_difference() から、過去の時刻が 10 秒なら 100 ミリ秒、それ以外なら 10 ミリ秒を出力引数に設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - 2 経路のうち経路 0 だけがタイムアウト期限に達し、経路 1 とサービス全体の最終受信時刻は新しい状態を用意する。
 

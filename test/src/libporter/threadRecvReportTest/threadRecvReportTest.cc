@@ -448,37 +448,51 @@ TEST(threadRecvReportTest, ad_hoc_report_skipped_without_width_or_when_monitored
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - 幅がない構成、監視対象、unicast、報告無効では一切送出しないこと。
     // Act
-    ctx.flow_receive_buffer_width = 0U;
+    ctx.flow_receive_buffer_width = 0U; // [手順] - 受信バッファーの幅を 0 にする。
+
+    // Assert
     for (int i = 0; i < 10; i++)
     {
         EXPECT_EQ(POTR_OK, thread_recv_report_on_data_accepted(&ctx, MonoMs(1000)));
         // [確認_正常系 回数=10] - 幅がない構成での処理が成功すること。
     }
-    ctx.flow_receive_buffer_width = 6U;
-    ctx.flow_monitored = 1;
+
+    // Act_2
+    ctx.flow_receive_buffer_width = 6U; // [手順] - 受信バッファーの幅を 6 にする。
+    ctx.flow_monitored = 1;             // [手順] - 監視対象にする。
+
+    // Assert_2
     EXPECT_EQ(POTR_OK, thread_recv_report_on_adopted(&ctx)); // [確認_正常系] - 監視対象の採用時処理が成功すること。
     for (int i = 0; i < 10; i++)
     {
         EXPECT_EQ(POTR_OK, thread_recv_report_on_data_accepted(&ctx, MonoMs(2000)));
         // [確認_正常系 回数=10] - 監視対象での処理が成功すること。
     }
-    ctx.flow_monitored = 0;
-    ctx.service.type = POTR_TYPE_UNICAST;
+
+    // Act_3
+    ctx.flow_monitored = 0;               // [手順] - 監視対象を解除する。
+    ctx.service.type = POTR_TYPE_UNICAST; // [手順] - 通信種別を unicast にする。
+
+    // Assert_3
     EXPECT_EQ(POTR_OK, thread_recv_report_on_adopted(&ctx)); // [確認_正常系] - unicast の採用時処理が成功すること。
     for (int i = 0; i < 6; i++)
     {
         EXPECT_EQ(POTR_OK, thread_recv_report_on_data_accepted(&ctx, MonoMs(3000)));
         // [確認_正常系 回数=6] - unicast での処理が成功すること。
     }
-    ctx.service.type = POTR_TYPE_BROADCAST;
-    SetHealthInterval(ctx, 0);
+
+    // Act_4
+    ctx.service.type = POTR_TYPE_BROADCAST; // [手順] - 通信種別を broadcast にする。
+    SetHealthInterval(ctx, 0);              // [手順] - 受信報告を無効にする。
+
+    // Assert_4
     EXPECT_EQ(POTR_OK, thread_recv_report_on_adopted(&ctx)); // [確認_正常系] - 報告無効の採用時処理が成功すること。
     for (int i = 0; i < 6; i++)
     {
         EXPECT_EQ(POTR_OK, thread_recv_report_on_data_accepted(&ctx, MonoMs(4000)));
         // [確認_正常系 回数=6] - 報告無効での処理が成功すること。
     }
-    // [手順] - 幅 0、監視対象、unicast、受信報告無効の各構成で採用と連続 DATA を処理する。
+
     // Assert
     EXPECT_EQ(0U, ctx.recv_report_lag_detected); // [確認_正常系] - 検出回数が 0 であること。
     EXPECT_EQ(0U, ctx.recv_report_lag_sent);     // [確認_正常系] - 送出回数が 0 であること。

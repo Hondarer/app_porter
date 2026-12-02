@@ -49,8 +49,10 @@ TEST(pathGroupContextTest, n1_peers_select_independently)
             {
                 *out = cplat_monotonic_time{1, 0};
                 return CPLAT_OK;
-            });
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+            }); // [状態] - cplat_monotonic_time_now() から、1 秒を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 2 ピアの異なる論理接続状態を用意し、単一スレッドで判定する。
     // Pre-Assert

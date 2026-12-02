@@ -26,7 +26,10 @@ TEST(threadRecvWindowTest, arithmetic_failure_clears_pending_and_handles_gap_imm
 
     // Pre-Assert
     EXPECT_CALL(mock, cplat_monotonic_time_now(_))
-        .WillOnce(DoAll(SetArgPointee<0>(cplat_monotonic_time{1, 0}), Return(CPLAT_OK)));
+        .WillOnce(
+            DoAll(SetArgPointee<0>(cplat_monotonic_time{1, 0}),
+                  Return(CPLAT_OK))); // [Pre-Assert確認_異常系] - cplat_monotonic_time_now() が 1 回呼び出されること。
+    // [Pre-Assert手順] - cplat_monotonic_time_now() から、1 秒を設定して CPLAT_OK を返す。
     EXPECT_CALL(mock, cplat_monotonic_time_add_timespan(_, _, _)).WillOnce(Return(CPLAT_ERR_OUT_OF_RANGE));
     // [Pre-Assert確認_異常系] - 新しい欠番の期限を 1 回計算すること。
     // [Pre-Assert手順] - 表現範囲外を返す。
@@ -37,8 +40,10 @@ TEST(threadRecvWindowTest, arithmetic_failure_clears_pending_and_handles_gap_imm
     // Assert
     EXPECT_EQ(1, actual);  // [確認_異常系] - 即時処理を指示すること。
     EXPECT_EQ(0, pending); // [確認_異常系] - 待機を解除すること。
-    EXPECT_EQ(42, deadline.tv_sec);
-    EXPECT_EQ(43, deadline.tv_nsec);
+    EXPECT_EQ(42,
+              deadline.tv_sec); // [確認_異常系] - deadline.tv_sec が 42 であること。(既存の期限を変更しないことの確認)
+    EXPECT_EQ(
+        43, deadline.tv_nsec); // [確認_異常系] - deadline.tv_nsec が 43 であること。(既存の期限を変更しないことの確認)
 }
 
 // NACK 重複抑制リング バッファーが POTR_NACK_DEDUP_SLOTS 件の ack_num を保持することの確認

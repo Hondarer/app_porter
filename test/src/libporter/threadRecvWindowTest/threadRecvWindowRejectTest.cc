@@ -178,7 +178,9 @@ class threadRecvWindowRejectTest : public Test
         slot.path_ping_state = ctx.path_ping_state;
         slot.remote_path_ping_state = ctx.remote_path_ping_state;
 
-        ON_CALL(mock_porter, thread_recv_fin_pending_reached(_, _)).WillByDefault(Return(0));
+        ON_CALL(mock_porter, thread_recv_fin_pending_reached(_, _))
+            .WillByDefault(
+                Return(0)); // [状態] - thread_recv_fin_pending_reached() から 0 を返すように既定動作を設定する。
     }
     // [サブ手順終了]
 
@@ -666,9 +668,13 @@ TEST_F(threadRecvWindowRejectTest, new_session_adoption_clears_flow_control_stat
     // Arrange
     const PackedDataFixture same_session = makePackedDataPacket(100U, 42U, 1000, 500, "same");
     const PackedDataFixture new_session = makePackedDataPacket(200U, 43U, 1000, 500, "new");
-    ASSERT_EQ(CPLAT_OK, potr_internal_atomic_optional_monotonic_time_store(
-                            &ctx.flow_request_expire_at,
-                            potr_internal_optional_monotonic_time_some(cplat_monotonic_time{9, 999000000})));
+    ASSERT_EQ(
+        CPLAT_OK,
+        potr_internal_atomic_optional_monotonic_time_store(
+            &ctx.flow_request_expire_at,
+            potr_internal_optional_monotonic_time_some(cplat_monotonic_time{
+                9,
+                999000000}))); // [状態確認] - potr_internal_atomic_optional_monotonic_time_store() の戻り値が CPLAT_OK であること。
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD | 5U, CPLAT_MEMORY_ORDER_RELEASE);
     // [状態] - 相手から抑制の要求 (期限 9.999 秒) と送出上限 5 を受けている状態にする。
     // Pre-Assert
@@ -679,8 +685,11 @@ TEST_F(threadRecvWindowRejectTest, new_session_adoption_clears_flow_control_stat
     const int adopted_new = thread_recv_session_adopt(&slot, &new_session.packet);
     // [手順] - 開始時刻が同じで識別子が大きい新しいセッション (識別子 43) のパケットで呼び出す。
     potr_internal_optional_monotonic_time expire_at_after_new{};
-    ASSERT_EQ(CPLAT_OK,
-              potr_internal_atomic_optional_monotonic_time_load(&ctx.flow_request_expire_at, &expire_at_after_new));
+    ASSERT_EQ(
+        CPLAT_OK,
+        potr_internal_atomic_optional_monotonic_time_load(
+            &ctx.flow_request_expire_at,
+            &expire_at_after_new)); // [確認_正常系] - potr_internal_atomic_optional_monotonic_time_load() の戻り値が CPLAT_OK であること。
     // Assert
     EXPECT_EQ(1, adopted_same); // [確認_正常系] - 同じセッションを受理すること。
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 5U,

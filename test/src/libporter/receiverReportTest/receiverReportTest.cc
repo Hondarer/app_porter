@@ -50,26 +50,58 @@ static bool SameSpan(cplat_timespan left, cplat_timespan right)
     return cplat_timespan_compare(&left, &right, &order) == CPLAT_OK && order == 0;
 }
 
+// 単調時刻の原子的な保持が、非負の秒の全範囲を保存し、範囲外の値の保存を拒んで直前の値を保つことの確認
 TEST(receiverReportTest, atomic_monotonic_time_keeps_full_nonnegative_seconds_range)
 {
+    // Arrange
     potr_internal_atomic_monotonic_time stored = {};
     cplat_monotonic_time maximum = {INT64_MAX, 999999999};
     cplat_monotonic_time actual = {0, 0};
     cplat_monotonic_time invalid = {-1, 0};
 
-    EXPECT_EQ(CPLAT_OK, potr_internal_monotonic_atomic_time_store(&stored, maximum));
-    EXPECT_EQ(CPLAT_OK, potr_internal_monotonic_atomic_time_load(&stored, &actual));
-    EXPECT_EQ(INT64_MAX, actual.tv_sec);
-    EXPECT_EQ(999999999, actual.tv_nsec);
-    EXPECT_EQ(CPLAT_ERR_OUT_OF_RANGE, potr_internal_monotonic_atomic_time_store(&stored, invalid));
-    EXPECT_EQ(CPLAT_OK, potr_internal_monotonic_atomic_time_load(&stored, &actual));
-    EXPECT_EQ(INT64_MAX, actual.tv_sec); // Failed stores leave the prior value intact.
-    EXPECT_EQ(999999999, actual.tv_nsec);
+    // Pre-Assert
+
+    // Act & Assert
+    EXPECT_EQ(
+        CPLAT_OK,
+        potr_internal_monotonic_atomic_time_store(
+            &stored,
+            maximum)); // [確認_正常系] - potr_internal_monotonic_atomic_time_store() の戻り値が CPLAT_OK であること。
+    EXPECT_EQ(
+        CPLAT_OK,
+        potr_internal_monotonic_atomic_time_load(
+            &stored,
+            &actual)); // [確認_正常系] - potr_internal_monotonic_atomic_time_load() の戻り値が CPLAT_OK であること。
+    EXPECT_EQ(INT64_MAX, actual.tv_sec);  // [確認_正常系] - actual.tv_sec が INT64_MAX であること。
+    EXPECT_EQ(999999999, actual.tv_nsec); // [確認_正常系] - actual.tv_nsec が 999999999 であること。
+    EXPECT_EQ(
+        CPLAT_ERR_OUT_OF_RANGE,
+        potr_internal_monotonic_atomic_time_store(
+            &stored,
+            invalid)); // [確認_異常系] - potr_internal_monotonic_atomic_time_store() の戻り値が CPLAT_ERR_OUT_OF_RANGE であること。
+    EXPECT_EQ(
+        CPLAT_OK,
+        potr_internal_monotonic_atomic_time_load(
+            &stored,
+            &actual)); // [確認_正常系] - potr_internal_monotonic_atomic_time_load() の戻り値が CPLAT_OK であること。
+    EXPECT_EQ(
+        INT64_MAX,
+        actual
+            .tv_sec); // [確認_正常系] - actual.tv_sec が INT64_MAX であること。(失敗した保存が直前の値を保つことの確認)
+    EXPECT_EQ(999999999, actual.tv_nsec); // [確認_正常系] - actual.tv_nsec が 999999999 であること。
 
     invalid = {0, -1};
-    EXPECT_EQ(CPLAT_ERR_OUT_OF_RANGE, potr_internal_monotonic_atomic_time_store(&stored, invalid));
+    EXPECT_EQ(
+        CPLAT_ERR_OUT_OF_RANGE,
+        potr_internal_monotonic_atomic_time_store(
+            &stored,
+            invalid)); // [確認_異常系] - potr_internal_monotonic_atomic_time_store() の戻り値が CPLAT_ERR_OUT_OF_RANGE であること。
     invalid = {0, 1000000000};
-    EXPECT_EQ(CPLAT_ERR_OUT_OF_RANGE, potr_internal_monotonic_atomic_time_store(&stored, invalid));
+    EXPECT_EQ(
+        CPLAT_ERR_OUT_OF_RANGE,
+        potr_internal_monotonic_atomic_time_store(
+            &stored,
+            invalid)); // [確認_異常系] - potr_internal_monotonic_atomic_time_store() の戻り値が CPLAT_ERR_OUT_OF_RANGE であること。
 }
 
 // 複数の読者が、同時更新中も公開済みの単調時刻の組だけを読み取ることの確認
@@ -83,7 +115,10 @@ TEST(receiverReportTest, atomic_monotonic_time_load_returns_only_complete_pairs_
     std::atomic<int> writers_remaining{2};
     std::atomic<int> invalid_pairs{0};
 
-    ASSERT_EQ(CPLAT_OK, potr_internal_monotonic_atomic_time_store(&stored, first));
+    ASSERT_EQ(CPLAT_OK,
+              potr_internal_monotonic_atomic_time_store(
+                  &stored,
+                  first)); // [状態確認] - potr_internal_monotonic_atomic_time_store() の戻り値が CPLAT_OK であること。
     auto writer = [&](cplat_monotonic_time value)
     {
         while (!start.load(std::memory_order_acquire))
@@ -131,7 +166,8 @@ TEST(receiverReportTest, atomic_monotonic_time_load_returns_only_complete_pairs_
     second_reader.join();
 
     // Assert
-    EXPECT_EQ(0, invalid_pairs.load(std::memory_order_relaxed));
+    EXPECT_EQ(0, invalid_pairs.load(
+                     std::memory_order_relaxed)); // [確認_正常系] - invalid_pairs.load() の戻り値が 0 であること。
 }
 
 static bool SameTime(cplat_monotonic_time left, cplat_monotonic_time right)
@@ -225,7 +261,9 @@ TEST(receiverReportTest, register_update_and_require_every_receiver)
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 報告の到着時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     uint8_t groups_before = 0;
@@ -293,7 +331,9 @@ TEST(receiverReportTest, limit_expiry_and_oldest_entry_reuse)
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 報告の到着時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     potr_internal_receiver *first = nullptr;
@@ -362,7 +402,9 @@ TEST(receiverReportTest, departed_receiver_excluded_but_replay_retained)
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 報告の到着時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     uint16_t encrypted = cplat_hton16(POTR_FLAG_ENCRYPTED | POTR_FLAG_REPORT);
@@ -434,7 +476,9 @@ TEST(receiverReportTest, nack_and_report_share_replay_window)
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 報告の到着時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     uint16_t encrypted = cplat_hton16(POTR_FLAG_ENCRYPTED);
@@ -496,7 +540,9 @@ TEST(receiverReportTest, malformed_report_does_not_register)
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 報告の到着時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     // Pre-Assert
@@ -584,7 +630,9 @@ TEST(receiverReportTest, flow_control_suppress_records_expiry_and_resume_clears)
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 要求の到着時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     potr_internal_optional_monotonic_time expire_after_suppress = potr_internal_optional_monotonic_time_none();
@@ -649,7 +697,9 @@ TEST(receiverReportTest, malformed_flow_control_is_rejected)
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 要求の到着時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     // Pre-Assert
@@ -702,7 +752,9 @@ TEST(receiverReportTest, flow_suppressed_unicast_valid_and_expired)
     potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     ctx.service.type = POTR_TYPE_UNICAST;
     ctx.health_timeout = DisabledTime();
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     potr_internal_receiver *receiver = AddReceiver(&ctx, 1, now_ms, 1300);
@@ -746,7 +798,9 @@ TEST(receiverReportTest, flow_suppressed_multicast_count_threshold)
     potr_internal_optional_monotonic_time until_two = potr_internal_optional_monotonic_time_none();
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.health_timeout = DisabledTime();
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     potr_internal_receiver *receivers[10] = {};
@@ -784,7 +838,9 @@ TEST(receiverReportTest, flow_suppressed_multicast_active_below_count)
     potr_internal_optional_monotonic_time until_partial = potr_internal_optional_monotonic_time_none();
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.health_timeout = DisabledTime();
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     potr_internal_receiver *receiver = AddReceiver(&ctx, 1, now_ms, 1300);
@@ -826,7 +882,9 @@ TEST(receiverReportTest, flow_suppressed_multicast_count_exceeds_active)
     potr_internal_optional_monotonic_time until_three = potr_internal_optional_monotonic_time_none();
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.health_timeout = DisabledTime();
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     potr_internal_receiver *receivers[3] = {};
@@ -866,7 +924,9 @@ TEST(receiverReportTest, flow_suppressed_multicast_percent_threshold)
     potr_internal_optional_monotonic_time until_five = potr_internal_optional_monotonic_time_none();
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.health_timeout = DisabledTime();
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     potr_internal_receiver *receivers[10] = {};
@@ -905,7 +965,9 @@ TEST(receiverReportTest, flow_suppressed_broadcast_without_condition)
     potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     ctx.service.type = POTR_TYPE_BROADCAST;
     ctx.health_timeout = DisabledTime();
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     AddReceiver(&ctx, 1, now_ms, 1300);
@@ -933,7 +995,9 @@ TEST(receiverReportTest, flow_suppressed_counts_requesting_inactive_receivers)
     potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.health_timeout = DisabledTime();
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     AddReceiver(&ctx, 0, now_ms, 1300);
@@ -961,7 +1025,9 @@ TEST(receiverReportTest, flow_suppressed_until_is_earliest_expiry)
     potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     ctx.service.type = POTR_TYPE_UNICAST;
     ctx.health_timeout = DisabledTime();
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     AddReceiver(&ctx, 1, now_ms, 1500);
@@ -990,7 +1056,9 @@ TEST(receiverReportTest, flow_suppressed_null_arguments_return_zero)
     potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     ctx.service.type = POTR_TYPE_UNICAST;
     ctx.health_timeout = DisabledTime();
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     AddReceiver(&ctx, 1, now_ms, 1300);
@@ -1023,7 +1091,9 @@ TEST(receiverReportTest, flow_suppressed_unicast_send_limit_reached)
     ctx.service.type = POTR_TYPE_UNICAST;
     ctx.health_timeout = DisabledTime();
     ctx.flow_control_config.request_lifetime = SpanMs(300);
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     potr_internal_receiver *receiver = AddReceiver(&ctx, 1, now_ms, 0);
@@ -1061,7 +1131,9 @@ TEST(receiverReportTest, flow_suppressed_send_limit_expires_after_lifetime)
     ctx.service.type = POTR_TYPE_UNICAST;
     ctx.health_timeout = DisabledTime();
     ctx.flow_control_config.request_lifetime = SpanMs(300);
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     potr_internal_receiver *receiver = AddReceiver(&ctx, 1, 1000U, 0);
@@ -1109,7 +1181,9 @@ TEST(receiverReportTest, flow_suppressed_send_limit_wraps_sequence)
     ctx.service.type = POTR_TYPE_UNICAST;
     ctx.health_timeout = DisabledTime();
     ctx.flow_control_config.request_lifetime = SpanMs(300);
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     potr_internal_receiver *receiver = AddReceiver(&ctx, 1, now_ms, 0);
@@ -1147,7 +1221,9 @@ TEST(receiverReportTest, flow_suppressed_multicast_counts_send_limit_reached)
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.health_timeout = DisabledTime();
     ctx.flow_control_config.request_lifetime = SpanMs(300);
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     AddReceiver(&ctx, 1, now_ms, 1500);                                // 要求中の受信者
@@ -1295,7 +1371,9 @@ TEST(receiverReportTest, report_records_margin_and_selects_slowest)
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 受理の時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     // [状態] - multicast の送信者で、監視する台数の下限 2、次に割り当てる通番 100 とする。
@@ -1354,7 +1432,9 @@ TEST(receiverReportTest, report_margin_wraps_sequence)
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 受理の時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     // [状態] - 次に割り当てる通番を 0xFFFFFFF0 (循環の直前) とする。
@@ -1389,7 +1469,9 @@ TEST(receiverReportTest, report_without_limit_erases_margin_and_discards_limit)
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 受理の時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     AcceptReport(&ctx, 1U, 1U, 110U); // [状態] - 受信者 1 から余裕 10 の受信報告を受理し、監視対象にする。
@@ -1439,7 +1521,9 @@ TEST(receiverReportTest, suppress_from_non_monitored_receiver_becomes_candidate)
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 受理の時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     AcceptReport(&ctx, 1U, 1U, 150U); // [状態] - 受信者 1 から余裕 50 の受信報告を受理し、監視対象にする。
@@ -1484,7 +1568,9 @@ TEST(receiverReportTest, send_limit_of_non_monitored_receiver_is_ignored)
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 受理の時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     AcceptReport(&ctx, 1U, 1U, 110U); // [状態] - 受信者 1 から余裕 10 の受信報告を受理し、監視対象にする。
@@ -1526,7 +1612,9 @@ TEST(receiverReportTest, monitor_list_without_condition_selects_none)
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 受理の時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     AcceptReport(&ctx, 1U, 1U, 110U); // [状態] - 監視する数の下限が 0 の送信者で、受信者 1 の受信報告を受理する。
@@ -1563,7 +1651,9 @@ TEST(receiverReportTest, monitor_list_reselects_when_receiver_goes_inactive)
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 受理の時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     AcceptReport(&ctx, 1U, 1U, 110U); // [状態] - 時刻 1000 に受信者 1 から余裕 10 の受信報告を受理する。
@@ -1600,7 +1690,9 @@ TEST(receiverReportTest, monitor_list_other_types_and_null_arguments)
     int changed = -1;
     ctx.service.type = POTR_TYPE_UNICAST;
     ctx.role = POTR_ROLE_SENDER;
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - unicast の送信者とする。
     // Pre-Assert
@@ -1641,7 +1733,9 @@ TEST(receiverReportTest, suppress_without_report_becomes_candidate)
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 受理の時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     // Pre-Assert
@@ -1694,10 +1788,13 @@ TEST(receiverReportTest, flow_control_query_rejected_and_unlimited_clears_limit)
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 受理の時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
-    ASSERT_EQ(POTR_OK, AcceptFlowControl(&ctx, 1U, (uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS, 50U));
+    ASSERT_EQ(POTR_OK, AcceptFlowControl(&ctx, 1U, (uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS,
+                                         50U)); // [状態確認] - AcceptFlowControl() の戻り値が POTR_OK であること。
     // [状態] - 受信者 1 の抑制の要求と送出上限 50 を登録する。
     // Pre-Assert
     // Act
@@ -1754,19 +1851,25 @@ TEST(receiverReportTest, unicast_last_packet_keeps_limit_and_no_peer_recovers_wi
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 受理の時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_flow_control_send_query(&ctx, nullptr)).Times(1);
     // [Pre-Assert確認_正常系] - 相手なしからの復帰時に問い合わせを 1 回送出すること。
     // Act
-    ASSERT_EQ(POTR_OK, potr_internal_receiver_accept(&ctx, &report_with_limit, wire));
+    ASSERT_EQ(POTR_OK, potr_internal_receiver_accept(
+                           &ctx, &report_with_limit,
+                           wire)); // [確認_正常系] - potr_internal_receiver_accept() の戻り値が POTR_OK であること。
     // [手順] - 時刻 1000、次の通番 10 で送出上限 14 付きの初回 REPORT を受理する (上限あり: 14)。
     uint64_t state_initial = ctx.receivers->flow_send_limit;
     int stalled = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1000U), 14U, &tracked, &until_ms);
     now_ms = 1400U;
-    ASSERT_EQ(POTR_OK, potr_internal_receiver_accept(&ctx, &report, wire));
+    ASSERT_EQ(POTR_OK, potr_internal_receiver_accept(
+                           &ctx, &report,
+                           wire)); // [確認_正常系] - potr_internal_receiver_accept() の戻り値が POTR_OK であること。
     int kept = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1700U), 14U, &tracked, &until_ms);
     // [手順] - 時刻 1400 に送出上限なしの REPORT を受理し、元の期限 (1500) 後の時刻 1700 で判定する。
     int expired = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1900U), 14U, &tracked, &until_ms);
@@ -1774,7 +1877,9 @@ TEST(receiverReportTest, unicast_last_packet_keeps_limit_and_no_peer_recovers_wi
     // [手順] - 1400 から有効期限 500 [ms] 後の時刻 1900 で相手なしへ遷移させる。
     ctx.send_window.next_seq = 40U;
     now_ms = 2100U;
-    ASSERT_EQ(POTR_OK, potr_internal_receiver_accept(&ctx, &report, wire));
+    ASSERT_EQ(POTR_OK, potr_internal_receiver_accept(
+                           &ctx, &report,
+                           wire)); // [確認_正常系] - potr_internal_receiver_accept() の戻り値が POTR_OK であること。
     // [手順] - 相手なし状態で次の通番 40 のときに REPORT を再受理する。
     // Assert
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 14U,
@@ -1802,7 +1907,9 @@ TEST(receiverReportTest, unicast_idle_send_clamps_limit_at_lifetime)
     ctx.role = POTR_ROLE_SENDER;
     ctx.flow_control_config.request_lifetime = SpanMs(500U);
     potr_internal_optional_monotonic_time_set(&ctx.flow_last_data_send_at, MonoMs(1000));
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     potr_internal_receiver *receiver = AddReceiver(&ctx, 1, 1000U, 0);
@@ -1845,7 +1952,9 @@ TEST(receiverReportTest, unicast_report_recovers_send_limit_only_when_advancing)
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 受理の時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     // Pre-Assert
@@ -1945,7 +2054,9 @@ TEST(receiverReportTest, multicast_monitored_report_recovers_send_limit_only_whe
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 受理の時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     // Pre-Assert
@@ -2016,7 +2127,9 @@ TEST(receiverReportTest, unicast_new_receiver_inherits_handle_initial_base_seq)
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 受理の時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - ハンドル側が未通知 (基準 10) で、すでに初期の幅 4 個を送出して next_seq が 14 に進んだ状態とする。
     // Pre-Assert
@@ -2135,13 +2248,16 @@ TEST(receiverReportTest, flow_suppressed_excludes_at_grace_boundary_and_resumes)
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 受理の時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 活動中 3 台 (上限 1)、猶予時間 200 [ms]、監視対象 1 台の構成にする。
-    ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 1U, 1U, 110U));
-    ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 2U, 1U, 130U));
-    ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 3U, 1U, 150U));
-    ASSERT_EQ(POTR_OK, AcceptFlowControl(&ctx, 1U, (uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS, 100U));
+    ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 1U, 1U, 110U)); // [状態確認] - AcceptReport() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 2U, 1U, 130U)); // [状態確認] - AcceptReport() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 3U, 1U, 150U)); // [状態確認] - AcceptReport() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, AcceptFlowControl(&ctx, 1U, (uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS,
+                                         100U)); // [状態確認] - AcceptFlowControl() の戻り値が POTR_OK であること。
     ctx.flow_monitor_changed = 0;
     // [状態] - 受信者 1 が監視対象かつ止める状態 (抑制要求 + 送出上限到達) である。
     // Pre-Assert
@@ -2203,7 +2319,9 @@ TEST(receiverReportTest, flow_suppressed_accum_increases_decays_and_counts_delay
     potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     SetupExclusionSender(&ctx, 1U, 10U, 200U, 1U);
     ctx.health_timeout = DisabledTime();
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 活動中 3 台、猶予時間 200 [ms] で受信者 1 が抑制要求中とする。
     potr_internal_receiver *r1 = AddReceiver(&ctx, 1, 1000U, 5000U);
@@ -2268,7 +2386,9 @@ TEST(receiverReportTest, flow_suppressed_respects_excluded_limit_and_zero_limit)
     potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     SetupExclusionSender(&ctx, 1U, 10U, 200U, 1U);
     ctx.health_timeout = DisabledTime();
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 活動中 3 台 (上限 1) で、2 台が止める状態とする。
     potr_internal_receiver *r1 = AddReceiver(&ctx, 1, 1000U, 5000U);
@@ -2337,9 +2457,11 @@ TEST(receiverReportTest, flow_suppressed_global_slow_prevents_exclusion_regardle
     potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     SetupExclusionSender(&ctx, 1U, 0U, 100U, 1U);
     ctx.health_timeout = DisabledTime();
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
-    // [状態] - 管理表の先頭が r_first、次が r_second になるように追加する (AddReceiver は先頭挿入)。
+    // [状態] - 管理表の先頭が r_first、次が r_second になるように追加する (AddReceiver() は先頭挿入)。
     AddReceiver(&ctx, 1, 1000U, 0U);
     AddReceiver(&ctx, 1, 1000U, 0U);
     potr_internal_receiver *r_second = AddReceiver(&ctx, 1, 1000U, 5000U); // 先に止めるが管理表では後ろ
@@ -2391,7 +2513,9 @@ TEST(receiverReportTest, flow_suppressed_exclusion_tie_break_order)
     potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     SetupExclusionSender(&ctx, 2U, 0U, 100U, 1U);
     ctx.health_timeout = DisabledTime();
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 活動中 5 台 (除外上限 2)、非停止の除外済み 1 台 (残り枠 1)、管理表の先頭が r_first、次が r_second。
     AddReceiver(&ctx, 1, 1000U, 0U);
@@ -2458,23 +2582,26 @@ TEST(receiverReportTest, flow_suppressed_unexclude_boundary_reset_and_wrap)
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 受理の時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 活動中 3 台、猶予時間 100 [ms] (解除条件は 1000 [ms]) で受信者 1 を除外する。
-    ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 1U, 1U, 100U));
-    ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 2U, 1U, 150U));
-    ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 3U, 1U, 160U));
-    ASSERT_EQ(POTR_OK, AcceptFlowControl(&ctx, 1U, (uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS, 100U));
+    ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 1U, 1U, 100U)); // [状態確認] - AcceptReport() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 2U, 1U, 150U)); // [状態確認] - AcceptReport() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 3U, 1U, 160U)); // [状態確認] - AcceptReport() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, AcceptFlowControl(&ctx, 1U, (uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS,
+                                         100U)); // [状態確認] - AcceptFlowControl() の戻り値が POTR_OK であること。
     (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1000U), 100U, &tracked, &until_ms);
     (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1100U), 100U, &tracked, &until_ms);
     potr_internal_receiver *r1 = FindReceiver(&ctx, 1U);
-    ASSERT_NE(nullptr, r1);
-    ASSERT_EQ(1, r1->flow_excluded);
+    ASSERT_NE(nullptr, r1);          // [状態確認] - FindReceiver() の戻り値が nullptr 以外であること。
+    ASSERT_EQ(1, r1->flow_excluded); // [状態確認] - r1->flow_excluded が 1 であること。
     // [状態確認] - 受信者 1 が除外されていること。
     // Pre-Assert
     // Act
     now_ms = 1500U;
-    ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 1U, 1U, 200U));
+    ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 1U, 1U, 200U)); // [状態確認] - AcceptReport() の戻り値が POTR_OK であること。
     (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1500U), 100U, &tracked, &until_ms);
     int pending_started = r1->flow_unexclude_pending;
     // [手順] - 受信報告の送出上限 200 (> next_seq 100) で数え始めさせる。
@@ -2482,7 +2609,7 @@ TEST(receiverReportTest, flow_suppressed_unexclude_boundary_reset_and_wrap)
     int pending_reset_seq = r1->flow_unexclude_pending;
     // [手順] - 途中で next_seq が 200 (送出上限以下) になり、数え直すことを確認する。
     now_ms = 2100U;
-    ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 1U, 1U, 300U));
+    ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 1U, 1U, 300U)); // [状態確認] - AcceptReport() の戻り値が POTR_OK であること。
     (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(2100U), 200U, &tracked, &until_ms);
     // [手順] - 送出上限 300 (> 200) で時刻 2100 から再び数え始める。
     (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(3099U), 200U, &tracked, &until_ms);
@@ -2500,7 +2627,8 @@ TEST(receiverReportTest, flow_suppressed_unexclude_boundary_reset_and_wrap)
     r1->flow_unexclude_pending = 0;
     now_ms = 4000U;
     ctx.send_window.next_seq = 0xFFFFFFF0U;
-    ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 1U, 1U, 0x10U));
+    ASSERT_EQ(POTR_OK,
+              AcceptReport(&ctx, 1U, 1U, 0x10U)); // [状態確認] - AcceptReport() の戻り値が POTR_OK であること。
     // Act_2
     (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(4000U), 0xFFFFFFF0U, &tracked, &until_ms);
     int pending_wrap = r1->flow_unexclude_pending;
@@ -2509,7 +2637,8 @@ TEST(receiverReportTest, flow_suppressed_unexclude_boundary_reset_and_wrap)
     int pending_after_inactive = r1->flow_unexclude_pending;
     // [手順] - 受信報告の有効期限 (2000 [ms]) が切れた時刻 6000 で判定し、活動中でないため数え直すことを確認する。
     now_ms = 6100U;
-    ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 1U, 1U, 0x10U));
+    ASSERT_EQ(POTR_OK,
+              AcceptReport(&ctx, 1U, 1U, 0x10U)); // [状態確認] - AcceptReport() の戻り値が POTR_OK であること。
     (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(6100U), 0xFFFFFFF0U, &tracked, &until_ms);
     (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(7100U), 0xFFFFFFF0U, &tracked, &until_ms);
     int excluded_after_wrap_unexclude = r1->flow_excluded;
@@ -2548,12 +2677,16 @@ TEST(receiverReportTest, session_change_starts_with_zero_accum_and_not_excluded)
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 受理の時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
-    ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
-    ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 1U, 1U, 100U));
-    ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 2U, 1U, 150U));
-    ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 3U, 1U, 160U));
-    ASSERT_EQ(POTR_OK, AcceptFlowControl(&ctx, 1U, (uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS, 100U));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
+        .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
+    ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 1U, 1U, 100U)); // [状態確認] - AcceptReport() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 2U, 1U, 150U)); // [状態確認] - AcceptReport() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 3U, 1U, 160U)); // [状態確認] - AcceptReport() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, AcceptFlowControl(&ctx, 1U, (uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS,
+                                         100U)); // [状態確認] - AcceptFlowControl() の戻り値が POTR_OK であること。
     (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1000U), 100U, &tracked, &until_ms);
     (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1100U), 100U, &tracked, &until_ms);
     ASSERT_EQ(1, FindReceiver(&ctx, 1U)->flow_excluded);
@@ -2587,8 +2720,11 @@ TEST(receiverReportTest, flow_suppressed_resolves_in_finite_time_continuous_and_
     potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     SetupExclusionSender(&ctx, 1U, 10U, 200U, 1U);
     ctx.health_timeout = DisabledTime();
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
-    ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
+        .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
     potr_internal_receiver *slow = AddReceiver(&ctx, 1, 1000U, 100000U);
     AddReceiver(&ctx, 1, 1000U, 0U);
     AddReceiver(&ctx, 1, 1000U, 0U);
@@ -2668,8 +2804,11 @@ TEST(receiverReportTest, global_slow_freezes_addition_decay_and_restarts_single_
     potr_context ctx = {};
     SetupExclusionSender(&ctx, 1U, 10U, 200U, 1U);
     ctx.health_timeout = DisabledTime();
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
-    ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
+        .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
     auto *first = AddReceiver(&ctx, 1, 1000U, 5000U);
     auto *second = AddReceiver(&ctx, 1, 1000U, 5000U);
     auto *healthy = AddReceiver(&ctx, 1, 1000U, 0U);
@@ -2712,8 +2851,11 @@ TEST(receiverReportTest, excluded_receiver_stopping_uses_request_or_report_limit
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
-    ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
+        .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
     struct Case
     {
         uint64_t request;
@@ -2767,8 +2909,11 @@ TEST(receiverReportTest, all_receivers_stopping_never_excludes_even_at_grace)
     potr_context ctx = {};
     SetupExclusionSender(&ctx, 1U, 10U, 200U, 1U);
     ctx.health_timeout = DisabledTime();
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
-    ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
+        .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
     auto *first = AddReceiver(&ctx, 1, 1000U, 10000U);
     auto *second = AddReceiver(&ctx, 1, 1000U, 10000U);
     auto *third = AddReceiver(&ctx, 1, 1000U, 10000U);
@@ -2789,7 +2934,8 @@ TEST(receiverReportTest, all_receivers_stopping_never_excludes_even_at_grace)
                          first->flow_stall_accum)); // [確認_正常系] - 到達済みの積算を据え置くこと。
     EXPECT_TRUE(
         SameSpan(cplat_timespan_zero(), second->flow_stall_accum)); // [確認_正常系] - 他の積算を加算しないこと。
-    EXPECT_TRUE(SameSpan(cplat_timespan_zero(), third->flow_stall_accum));
+    EXPECT_TRUE(SameSpan(cplat_timespan_zero(),
+                         third->flow_stall_accum)); // [確認_正常系] - SameSpan() の戻り値が true であること。
     FreeReceivers(&ctx);
 }
 
@@ -2802,8 +2948,11 @@ TEST(receiverReportTest, short_stops_accumulate_using_previous_state)
     potr_context ctx = {};
     SetupExclusionSender(&ctx, 1U, 10U, 200U, 1U);
     ctx.health_timeout = DisabledTime();
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
-    ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
+        .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
     auto *slow = AddReceiver(&ctx, 1, 1000U, 0U);
     AddReceiver(&ctx, 1, 1000U, 0U);
     AddReceiver(&ctx, 1, 1000U, 0U);
@@ -2832,9 +2981,10 @@ TEST(receiverReportTest, short_stops_accumulate_using_previous_state)
     for (size_t cycle = 0U; cycle < 5U; cycle++)
     {
         cplat_timespan expected = SpanFromLegacyAccumulatorUnits((cycle + 1U) * (40U * 9U - 20U));
-        EXPECT_EQ(expected.tv_sec, accum[cycle].tv_sec) << cycle;
+        EXPECT_EQ(expected.tv_sec, accum[cycle].tv_sec)
+            << cycle; // [確認_正常系 回数=5] - accum[cycle].tv_sec が expected.tv_sec と一致すること。
         EXPECT_EQ(expected.tv_nsec, accum[cycle].tv_nsec)
-            << cycle; // [確認_正常系] - 1 周期で 340 単位ずつ増えること。(確認 5 回)
+            << cycle; // [確認_正常系 回数=5] - accum[cycle].tv_nsec が expected.tv_nsec と一致すること。(1 周期で 340 単位ずつ増えることの確認)
     }
     EXPECT_EQ(1, before_grace);        // [確認_正常系] - 猶予時間の直前は待つこと。
     EXPECT_EQ(0, at_grace);            // [確認_正常系] - 猶予時間に達した判定で再開すること。
@@ -2858,9 +3008,12 @@ TEST(receiverReportTest, inactive_exclusion_releases_budget_and_same_session_rej
             {
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
-            });
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
-    ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
+            }); // [状態] - cplat_monotonic_time_now() から、出力引数に now_ms ミリ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
+        .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
     ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 1U, 1U, 10U)); // [状態確認] - 除外する受信者を登録できること。
     auto *expired = FindReceiver(&ctx, 1U);
     expired->flow_excluded = 1;
@@ -2914,9 +3067,12 @@ TEST(receiverReportTest, unnotified_reports_cannot_extend_initial_stop_lifetime)
             {
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
-            });
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
-    ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
+            }); // [状態] - cplat_monotonic_time_now() から、出力引数に now_ms ミリ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
+        .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
     size_t tracked = 0U;
     potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     // [状態] - 初期 DATA 4 個を送出済みで、相手はセッションを採用していないため上限なしの REPORT を送る。
@@ -2985,7 +3141,9 @@ TEST(receiverReportTest, report_max_allowance_validation_storage_and_session_res
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 受理時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - multicast (max_peers=1, health_timeout=100) と unicast の送信者を用意する。
     // Pre-Assert
@@ -3096,7 +3254,9 @@ TEST(receiverReportTest, monitor_budget_table_limits_and_feedback_percent)
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 受理時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 12 通りの構成を用意する (ループ 12 回)。
     // Pre-Assert
@@ -3147,7 +3307,9 @@ TEST(receiverReportTest, monitor_budget_mixed_allowances_and_zero_excluded)
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 受理時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 予算 5% (= 50,000)、下限 1 の multicast 送信者を用意する。
     // Pre-Assert
@@ -3199,7 +3361,9 @@ TEST(receiverReportTest, monitor_tie_break_three_levels)
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 受理時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 許可数の上限 42 (監視する数 1 台) の受信者 4 台を管理表へ登録する (先頭から 4, 3, 2, 1 の順)。
     AcceptReport(&ctx, 1U, 42U, 110U); // 余裕 10 -> 監視対象 (1 台目)
@@ -3277,8 +3441,11 @@ TEST(receiverReportTest, monitor_nack_and_suppress_update_margin_for_non_monitor
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 受理時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
-    ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
+        .WillByDefault(Return());      // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
     AcceptReport(&ctx, 1U, 42U, 120U); // 余裕 20 -> 監視対象
     AcceptReport(&ctx, 2U, 42U, 160U); // 余裕 60 -> 非監視対象
     AcceptReport(&ctx, 3U, 42U, 170U); // 余裕 70 -> 除外中にする
@@ -3360,7 +3527,9 @@ TEST(receiverReportTest, multicast_monitored_limit_expiry_uses_last_packet_and_r
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
             }); // [状態] - 受理時刻を制御する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - multicast 送信者 (有効期限 500 [ms]、除外無効、次の通番 100) を用意する。
     // Pre-Assert
@@ -3446,9 +3615,12 @@ TEST(receiverReportTest, monitor_unnotified_tracks_selection_notification_and_re
             {
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
-            });
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
-    ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
+            }); // [状態] - cplat_monotonic_time_now() から、出力引数に now_ms ミリ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
+        .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
     AcceptReport(&ctx, 1U, 42U, 120U);
     AcceptReport(&ctx, 2U, 42U, 180U);
     auto *r1 = FindReceiver(&ctx, 1U);
@@ -3527,9 +3699,12 @@ TEST(receiverReportTest, unicast_never_sent_clamps_from_first_report)
             {
                 *out = MonoMs(now_ms);
                 return CPLAT_OK;
-            });
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
-    ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
+            }); // [状態] - cplat_monotonic_time_now() から、出力引数に now_ms ミリ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
+        .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
     size_t tracked = 0U;
     potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     // [状態] - 未通知で DATA を一度も送っていない unicast の通知時刻を制御する。
@@ -3538,9 +3713,8 @@ TEST(receiverReportTest, unicast_never_sent_clamps_from_first_report)
     int first = AcceptReport(&ctx, 1U, 1U, 50U);
     now_ms = 1400U;
     int updated = AcceptReport(&ctx, 1U, 1U, 100U);
-    ASSERT_NE(
-        nullptr,
-        ctx.receivers); // [状態確認] - ctx.receivers が nullptr 以外であること。(受信者の記録が作られたことの確認)
+    ASSERT_NE(nullptr,
+              ctx.receivers); // [状態確認] - ctx.receivers が nullptr 以外であること。
     (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1499U), 10U, &tracked, &until_ms);
     uint64_t before = ctx.receivers->flow_send_limit;
     (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1500U), 10U, &tracked, &until_ms);

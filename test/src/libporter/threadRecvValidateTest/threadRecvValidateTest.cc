@@ -49,11 +49,26 @@ TEST(threadRecvValidateTest, classifies_crypto_errors_without_publishing_plainte
 
     // Assert
     EXPECT_EQ(POTR_ERR_PROTOCOL, actual[0]); // [確認_異常系] - 認証失敗を通信エラーへ変換すること。
-    EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, actual[1]);
-    EXPECT_EQ(POTR_ERR_UNKNOWN, actual[2]);
-    EXPECT_EQ(POTR_ERR_PROTOCOL, actual[3]);
-    EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, actual[4]);
-    EXPECT_EQ(POTR_ERR_UNKNOWN, actual[5]);
+    EXPECT_EQ(
+        POTR_ERR_OUT_OF_MEMORY,
+        actual
+            [1]); // [確認_異常系] - メモリ不足を受けた DATA パケットへの thread_recv_authenticate_packet() の戻り値が POTR_ERR_OUT_OF_MEMORY であること。
+    EXPECT_EQ(
+        POTR_ERR_UNKNOWN,
+        actual
+            [2]); // [確認_異常系] - 内部失敗を受けた DATA パケットへの thread_recv_authenticate_packet() の戻り値が POTR_ERR_UNKNOWN であること。
+    EXPECT_EQ(
+        POTR_ERR_PROTOCOL,
+        actual
+            [3]); // [確認_異常系] - 認証失敗を受けた制御パケットへの thread_recv_authenticate_packet() の戻り値が POTR_ERR_PROTOCOL であること。
+    EXPECT_EQ(
+        POTR_ERR_OUT_OF_MEMORY,
+        actual
+            [4]); // [確認_異常系] - メモリ不足を受けた制御パケットへの thread_recv_authenticate_packet() の戻り値が POTR_ERR_OUT_OF_MEMORY であること。
+    EXPECT_EQ(
+        POTR_ERR_UNKNOWN,
+        actual
+            [5]); // [確認_異常系] - 内部失敗を受けた制御パケットへの thread_recv_authenticate_packet() の戻り値が POTR_ERR_UNKNOWN であること。
     for (const auto &packet : packets)
     {
         EXPECT_EQ(ciphertext, packet.payload);             // [確認_異常系 回数=6] - 失敗した復号出力を公開しないこと。

@@ -135,8 +135,11 @@ TEST(packetEmissionTest, udp_paths_ping_and_retransmissions_are_sealed_independe
         // [確認_正常系 回数=10] - 各送出ワイヤーが解析可能であること。
         EXPECT_EQ(i, packet.tx_counter); // [確認_正常系 回数=10] - 経路複製と再送でも採番すること。
         EXPECT_EQ(10 + static_cast<int64_t>(i), packet.tx_tv_sec); // [確認_正常系 回数=10] - 実時刻を取得し直すこと。
-        EXPECT_EQ(POTR_TIME_STATE_TX_UTC_VALID | POTR_TIME_STATE_ELAPSED_VALID, packet.time_state);
-        EXPECT_EQ(0, packet.elapsed_sec);
+        EXPECT_EQ(
+            POTR_TIME_STATE_TX_UTC_VALID | POTR_TIME_STATE_ELAPSED_VALID,
+            packet
+                .time_state); // [確認_正常系 回数=10] - packet.time_state が POTR_TIME_STATE_TX_UTC_VALID | POTR_TIME_STATE_ELAPSED_VALID と一致すること。
+        EXPECT_EQ(0, packet.elapsed_sec); // [確認_正常系 回数=10] - packet.elapsed_sec が 0 であること。
         EXPECT_EQ(expected_elapsed_nsec[i], packet.elapsed_nsec); // [確認_正常系 回数=10] - 経過時間を取得し直すこと。
         uint32_t expected_sequence = 0;
         if (i >= 2 && i < 6)
@@ -322,8 +325,11 @@ TEST(packetEmissionTest, replayed_tcp_ping_does_not_change_receive_state)
     EXPECT_EQ(1, ctx.path_logical_alive[0]);  // [確認_異常系] - 論理経路状態を変更しないこと。
     EXPECT_EQ(POTR_PING_STATE_UNDEFINED, cplat_atomic_load_u8(&ctx.path_ping_state[0], CPLAT_MEMORY_ORDER_RELAXED));
     // [確認_異常系] - 経路の PING 受信状態を変更しないこと。
-    EXPECT_TRUE(potr_internal_optional_monotonic_time_is_set(&ctx.tcp_last_ping_recv_at[0]));
-    EXPECT_EQ(123, ctx.tcp_last_ping_recv_at[0].value.tv_sec);
+    EXPECT_TRUE(potr_internal_optional_monotonic_time_is_set(
+        &ctx.tcp_last_ping_recv_at
+             [0])); // [確認_異常系] - &ctx.tcp_last_ping_recv_at[0] を指定した potr_internal_optional_monotonic_time_is_set() の戻り値が true であること。
+    EXPECT_EQ(123, ctx.tcp_last_ping_recv_at[0]
+                       .value.tv_sec); // [確認_異常系] - ctx.tcp_last_ping_recv_at[0].value.tv_sec が 123 であること。
     EXPECT_EQ(0, ctx.tcp_last_ping_recv_at[0].value.tv_nsec);
     // [確認_異常系] - 最終受信時刻を変更しないこと。
     EXPECT_EQ(0,
@@ -417,7 +423,7 @@ TEST(packetEmissionTest, selected_data_paths_and_all_control_paths)
             {
                 *out = cplat_monotonic_time{1, 0};
                 return CPLAT_OK;
-            });
+            }); // [状態] - cplat_monotonic_time_now() から、出力に 1 秒 0 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
     ctx.started_at = cplat_monotonic_time{1, 0};
     potr_internal_tx_session_init(&ctx.tx_session);
     potr_packet ping = {};
@@ -486,7 +492,10 @@ TEST(packetEmissionTest, standby_path_ping_is_not_suppressed_by_selected_path_da
     ctx.health_send_state[0].has_last_valid_data_send = 1;
     ctx.health_send_state[1].last_ping_send_at = cplat_monotonic_time{0, 800000000};
     ctx.health_send_state[1].has_last_ping_send = 1;
-    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.send_window_mutex));
+    ASSERT_EQ(CPLAT_OK,
+              delegate_real_cplat_local_lock_create(
+                  &ctx.send_window_mutex)); // [状態] - 送信ウィンドウのロックを ctx.send_window_mutex へ作成する。
+    // [状態確認] - delegate_real_cplat_local_lock_create() の戻り値が CPLAT_OK であること。
     ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.health_mutex[0]));
     // [状態確認] - DATA と health 送信時刻を保護するロックを作成できること。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -495,7 +504,7 @@ TEST(packetEmissionTest, standby_path_ping_is_not_suppressed_by_selected_path_da
             {
                 *out = cplat_monotonic_time{1, 0};
                 return CPLAT_OK;
-            });
+            }); // [状態] - cplat_monotonic_time_now() から、出力に 1 秒 0 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
     potr_internal_tx_session_init(&ctx.tx_session);
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _))
@@ -514,8 +523,12 @@ TEST(packetEmissionTest, standby_path_ping_is_not_suppressed_by_selected_path_da
     // [手順] - 経路 0 が DATA を送った直後に経路 1 の PING 期限を迎える。
     // Assert
     EXPECT_EQ((std::vector<cplat_socket>{8}), emitted); // [確認_正常系] - 待機経路だけに PING を送ること。
-    EXPECT_EQ(1, ctx.health_send_state[1].last_ping_send_at.tv_sec);
-    EXPECT_EQ(0, ctx.health_send_state[1].last_ping_send_at.tv_nsec);
+    EXPECT_EQ(1, ctx.health_send_state[1]
+                     .last_ping_send_at
+                     .tv_sec); // [確認_正常系] - ctx.health_send_state[1].last_ping_send_at.tv_sec が 1 であること。
+    EXPECT_EQ(0, ctx.health_send_state[1]
+                     .last_ping_send_at
+                     .tv_nsec); // [確認_正常系] - ctx.health_send_state[1].last_ping_send_at.tv_nsec が 0 であること。
     EXPECT_EQ(1, ctx.health_send_state[1].has_last_ping_send);
     // [確認_正常系] - 送った経路だけの PING 時刻を更新すること。
     // Cleanup
@@ -556,11 +569,13 @@ TEST(packetEmissionTest, tcp_failover_replays_retained_window_before_new_data)
     for (size_t i = 0; i < 2; i++)
     {
         ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.tcp_send_mutex[i]));
-        // [状態確認 回数=2] - TCP 経路ごとのロックを作成できること。
+        // [状態確認] - TCP 経路ごとのロックを作成できること。
     }
     ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.send_window, 0, 3, 128));
     // [状態確認] - 直近 3 通番のウィンドウを用意できること。
-    ON_CALL(mock_porter, potr_internal_tcp_check_writable(_, _)).WillByDefault(Return(POTR_OK));
+    ON_CALL(mock_porter, potr_internal_tcp_check_writable(_, _))
+        .WillByDefault(Return(
+            POTR_OK)); // [状態] - potr_internal_tcp_check_writable() から POTR_OK を返すように既定動作を設定する。
     potr_internal_tx_session_init(&ctx.tx_session);
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_tcp_send_all_locked(_, _, _, _, _, _))
@@ -734,7 +749,7 @@ TEST(packetEmissionTest, ping_adoption_triggers_initial_flow_control_notificatio
                 out->tv_sec = 10;
                 out->tv_nsec = 20;
                 return CPLAT_OK;
-            });
+            }); // [状態] - cplat_monotonic_time_now() から、出力に 10 秒 20 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_flow_control_refused(_, _, _, _)).WillByDefault(Return(0));
     // [状態] - 未採用の相手 (ts=600.200, id=300) から DATA より先に届く PING パケットを用意する。
     // Pre-Assert
@@ -751,9 +766,14 @@ TEST(packetEmissionTest, ping_adoption_triggers_initial_flow_control_notificatio
     EXPECT_EQ(300U, ctx.peer_session_id); // [確認_正常系] - 採用したセッション識別子が 300 であること。
     EXPECT_EQ(POTR_PING_STATE_NORMAL, cplat_atomic_load_u8(&ctx.path_ping_state[0], CPLAT_MEMORY_ORDER_RELAXED));
     // [確認_正常系] - PING 受信で path_ping_state[0] が NORMAL になること。
-    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
+    // Arrange_2
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(Return(
+            CPLAT_ERR_UNKNOWN)); // [状態] - cplat_monotonic_time_now() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
+    // Act_2
     const int fatal_ret = thread_recv_dispatch_packet(&slot, &ping_pkt, 0, &sender);
     // [手順] - 単調時計の失敗を発生させて、致命的エラー後に同じ PING を振り分ける。
+    // Assert_2
     EXPECT_EQ(0, fatal_ret); // [確認_異常系] - 致命的な PING 処理失敗を真偽値の 0 として返す。
     EXPECT_EQ(POTR_ERR_IO, cplat_atomic_load_i32(&ctx.fatal_error, CPLAT_MEMORY_ORDER_RELAXED));
     // [確認_異常系] - 致命的な失敗を ctx.fatal_error へ設定する。
@@ -768,12 +788,19 @@ TEST(packetEmissionTest, udp_interrupt_ping_wake_targets_both_bidirectional_type
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
-    // Pre-Assert
-    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.health_mutex[0]));
-    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_condvar_create(&ctx.health_wakeup[0]));
+    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(
+                            &ctx.health_mutex[0])); // [状態] - 通知用のロックを ctx.health_mutex[0] へ作成する。
+    // [状態確認] - delegate_real_cplat_local_lock_create() の戻り値が CPLAT_OK であること。
+    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_condvar_create(
+                            &ctx.health_wakeup[0])); // [状態] - 起床用の条件変数を ctx.health_wakeup[0] へ作成する。
+    // [状態確認] - delegate_real_cplat_condvar_create() の戻り値が CPLAT_OK であること。
     cplat_atomic_store_i32(&ctx.health_running[0], 1, CPLAT_MEMORY_ORDER_RELEASE);
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
-    ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
+        .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
+    // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_condvar_signal(ctx.health_wakeup[0])).Times(2);
     // [Pre-Assert確認_正常系] - UDP 双方向 2 種別だけで health thread の条件変数へ通知すること。
     // Act
