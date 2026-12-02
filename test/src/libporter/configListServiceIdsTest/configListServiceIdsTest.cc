@@ -251,10 +251,11 @@ TEST(configListServiceIdsTest, returnsOutOfMemoryWhenResultArrayAllocationFails)
     setup_stream(mock_cplat, stream, "oom.jsonc");
     int64_t *ids = nullptr;
     size_t count = 7U;
-    // [状態] - 2 件のサービスを含む設定ファイルと、読込確保 (4096 B) および ID 配列確保 (POTR_MAX_SERVICES * sizeof(int64_t)) の失敗を用意する。
+    // [状態] - 2 件のサービスを含む設定ファイルを用意する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_malloc(_)).Times(AnyNumber());
+    EXPECT_CALL(mock_cplat, cplat_malloc(_))
+        .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_malloc() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_malloc((size_t)POTR_MAX_SERVICES * sizeof(int64_t)))
         .WillOnce(Return(nullptr))
         .RetiresOnSaturation();
@@ -262,12 +263,21 @@ TEST(configListServiceIdsTest, returnsOutOfMemoryWhenResultArrayAllocationFails)
     // [Pre-Assert手順] - nullptr を返す。
 
     // Act
-    int actual_ret = potr_config_list_service_ids("oom.jsonc", &ids, &count);
+    int actual_ret = potr_config_list_service_ids(
+        "oom.jsonc", &ids, &count); // [手順] - 結果配列確保失敗の状態で potr_config_list_service_ids() を呼び出す。
     int64_t *ids_doc_oom = ids;
     size_t count_doc_oom = 7U;
-    EXPECT_CALL(mock_cplat, cplat_malloc(4096U)).WillOnce(Return(nullptr));
-    int ret_doc_oom = potr_config_list_service_ids("oom.jsonc", &ids_doc_oom, &count_doc_oom);
-    // [手順] - 結果配列確保失敗と文書読込バッファー確保失敗の 2 通りで potr_config_list_service_ids() を呼び出す。
+
+    // Pre-Assert_2
+    EXPECT_CALL(mock_cplat, cplat_malloc(4096U))
+        .WillOnce(
+            Return(nullptr)); // [Pre-Assert確認_異常系] - cplat_malloc() が 4096 を指定して 1 回呼び出されること。
+                              // [Pre-Assert手順] - cplat_malloc() から nullptr を返す。
+
+    // Act_2
+    int ret_doc_oom = potr_config_list_service_ids(
+        "oom.jsonc", &ids_doc_oom,
+        &count_doc_oom); // [手順] - 文書読込バッファー確保失敗の状態で potr_config_list_service_ids() を呼び出す。
 
     // Assert
     EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, actual_ret); // [確認_異常系] - 配列確保失敗で POTR_ERR_OUT_OF_MEMORY であること。

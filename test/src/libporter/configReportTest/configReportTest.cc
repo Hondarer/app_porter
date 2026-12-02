@@ -157,7 +157,8 @@ TEST(configReportTest, buildsAndDisposesRfc6901JsonPointers)
     std::string big_seg(300U, 'k');
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_malloc(_)).Times(AnyNumber());
+    EXPECT_CALL(mock_cplat, cplat_malloc(_))
+        .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_malloc() が任意の回数呼び出されること。
 
     // Act
     int ret_null1 = potr_internal_config_path_push(nullptr, "", "a");
@@ -168,11 +169,15 @@ TEST(configReportTest, buildsAndDisposesRfc6901JsonPointers)
     int ret_idx = potr_internal_config_path_push_index(&pidx, "/services/1/pinned_certs", 12U);
     int ret_long = potr_internal_config_path_push(&plong, "/services/1", big_seg.c_str());
 
-    EXPECT_CALL(mock_cplat, cplat_malloc(_)).WillOnce(Return(nullptr));
-    // [Pre-Assert確認_異常系] - 256 byte 超の確保時に cplat_malloc() が 1 回呼ばれること。
-    // [Pre-Assert手順] - nullptr を返す。
-    int ret_oom = potr_internal_config_path_push(&poom, "/services/1", big_seg.c_str());
-    // [手順] - 引数誤り、エスケープ、子追加、配列添字、長大パス、確保失敗を順に実行する。
+    // Pre-Assert_2
+    EXPECT_CALL(mock_cplat, cplat_malloc(_))
+        .WillOnce(Return(nullptr)); // [Pre-Assert確認_異常系] - cplat_malloc() が 1 回呼び出されること。
+                                    // [Pre-Assert手順] - cplat_malloc() から nullptr を返す。
+
+    // Act_2
+    int ret_oom = potr_internal_config_path_push(
+        &poom, "/services/1",
+        big_seg.c_str()); // [手順] - 確保失敗の状態で potr_internal_config_path_push() を呼び出す。
 
     // Assert
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, ret_null1);       // [確認_異常系] - buf NULL で引数エラー。

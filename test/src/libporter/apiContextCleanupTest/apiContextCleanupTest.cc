@@ -136,6 +136,7 @@ TEST(apiContextCleanupTest, closes_remaining_sockets_and_disposes_peer_table)
     ctx.peers = reinterpret_cast<potr_internal_peer_context *>(&token);
     ON_CALL(mock_porter, potr_internal_peer_table_dispose(_))
         .WillByDefault([](potr_context *p) { p->peers = nullptr; });
+    // [状態] - potr_internal_peer_table_dispose() から、渡されたコンテキストの peers を nullptr にして戻るように既定動作を設定する。
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_socket_close((cplat_socket)100)).WillOnce(Return());
     // [Pre-Assert確認_正常系] - 残存 UDP ソケットを一度閉じること。
@@ -223,9 +224,17 @@ TEST(apiContextCleanupTest, multicast_leave_detach_close_and_cancel_dispose_orde
         InSequence seq;
         EXPECT_CALL(mock_cplat, cplat_socket_leave_multicast_group(static_cast<cplat_socket>(9), _, 77U, nullptr))
             .WillOnce(Return(CPLAT_OK));
+        // [Pre-Assert確認_正常系] - cplat_socket_leave_multicast_group() が 9、77U、nullptr を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_leave_multicast_group() から CPLAT_OK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_watch_detach(ctx.udp_watch[0])).WillOnce(Return());
+        // [Pre-Assert確認_正常系] - cplat_socket_watch_detach() が ctx.udp_watch[0] を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_watch_detach() から戻る。
         EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).WillOnce(Return());
+        // [Pre-Assert確認_正常系] - cplat_socket_close() が 9 を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_close() から戻る。
         EXPECT_CALL(mock_cplat, cplat_socket_wait_cancel_dispose(ctx.recv_cancel)).WillOnce(Return());
+        // [Pre-Assert確認_正常系] - cplat_socket_wait_cancel_dispose() が ctx.recv_cancel を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_wait_cancel_dispose() から戻る。
     }
 
     // Act
@@ -233,6 +242,9 @@ TEST(apiContextCleanupTest, multicast_leave_detach_close_and_cancel_dispose_orde
 
     // Assert
     EXPECT_EQ(nullptr, ctx.udp_watch[0]);
+    // [確認_正常系] - ctx.udp_watch[0] が nullptr であること。
     EXPECT_EQ(CPLAT_INVALID_SOCKET, ctx.sock[0]);
+    // [確認_正常系] - ctx.sock[0] が CPLAT_INVALID_SOCKET であること。
     EXPECT_EQ(nullptr, ctx.recv_cancel);
+    // [確認_正常系] - ctx.recv_cancel が nullptr であること。
 }

@@ -166,10 +166,12 @@ TEST_F(certificateOutputTest, receive_warns_when_handshake_output_fails)
 
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_malloc(_)).Times(AnyNumber());
+    // [Pre-Assert確認_異常系] - cplat_malloc() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_malloc(kMaxPayload)).WillOnce(Return(nullptr));
     // [Pre-Assert確認_異常系] - 出力レコードの確保 (最大ペイロード長) が 1 回呼ばれること。
     // [Pre-Assert手順] - nullptr を返す。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+    // [Pre-Assert確認_異常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat,
                 cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr("handshake output failed")))
         .Times(1);
@@ -219,7 +221,9 @@ TEST_F(certificateOutputTest, receive_drops_handshake_from_rejected_slow_peer_in
                 *out = monotonic_ms(1500U);
                 return CPLAT_OK;
             });
+    // [状態] - cplat_monotonic_time_now() から、1500 [ms] の単調時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_peer_find_by_session(ctx, 909U, _)).WillByDefault(Return(nullptr));
+    // [状態] - potr_internal_peer_find_by_session() から nullptr を返すように既定動作を設定する。
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_flow_control_slow_peer_rejected_locked(ctx, 909U, _, _))
         .Times(1)
@@ -230,6 +234,7 @@ TEST_F(certificateOutputTest, receive_drops_handshake_from_rejected_slow_peer_in
                 return 1;
             });
     // [Pre-Assert確認_正常系] - 未知のピアのハンドシェイクで遅いピア拒否の照合が行われること。
+    // [Pre-Assert手順] - potr_internal_flow_control_slow_peer_rejected_locked() から、渡された現在時刻が 1500 [ms] であることを確かめて 1 を返す。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - 拒否期間内は認証セッションを開始しないこと。
     EXPECT_CALL(mock_porter, potr_internal_peer_create(_, _, _)).Times(0);
@@ -278,9 +283,11 @@ TEST_F(certificateOutputTest, receive_does_not_warn_when_session_is_disconnected
 
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_malloc(_)).Times(AnyNumber());
+    // [Pre-Assert確認_異常系] - cplat_malloc() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_malloc(kMaxPayload)).Times(0);
     // [Pre-Assert確認_異常系] - セッションの破棄後は出力レコードを確保しないこと。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+    // [Pre-Assert確認_異常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat,
                 cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr("authentication failed")))
         .Times(1);
@@ -332,10 +339,12 @@ TEST_F(certificateOutputTest, receive_warns_when_group_key_send_fails)
 
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_malloc(_)).Times(AnyNumber());
+    // [Pre-Assert確認_異常系] - cplat_malloc() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_malloc(POTR_PACKET_HEADER_SIZE + kMaxPayload)).WillOnce(Return(nullptr));
     // [Pre-Assert確認_異常系] - グループ鍵の送出のパケットの確保が 1 回呼ばれること。
     // [Pre-Assert手順] - nullptr を返す。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+    // [Pre-Assert確認_異常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat,
                 cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr("group key send failed")))
         .Times(1);
@@ -374,10 +383,12 @@ TEST_F(certificateOutputTest, tick_warns_when_retransmission_output_fails)
 
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_malloc(_)).Times(AnyNumber());
+    // [Pre-Assert確認_異常系] - cplat_malloc() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_malloc(kMaxPayload)).WillOnce(Return(nullptr));
     // [Pre-Assert確認_異常系] - 再送の出力レコードの確保が 1 回呼ばれること。
     // [Pre-Assert手順] - nullptr を返す。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+    // [Pre-Assert確認_異常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat,
                 cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr("handshake output failed")))
         .Times(1);
@@ -414,10 +425,12 @@ TEST_F(certificateOutputTest, tick_warns_when_client_first_output_fails)
     EXPECT_CALL(mock_porter, potr_internal_auth_session_create(_, POTR_INTERNAL_AUTH_ROLE_CLIENT, _, _)).Times(1);
     // [Pre-Assert確認_異常系] - クライアントの役割で認証セッションを 1 回作成すること。
     EXPECT_CALL(mock_cplat, cplat_malloc(_)).Times(AnyNumber());
+    // [Pre-Assert確認_異常系] - cplat_malloc() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_malloc(kMaxPayload)).WillOnce(Return(nullptr));
     // [Pre-Assert確認_異常系] - 最初の送出の出力レコードの確保が 1 回呼ばれること。
     // [Pre-Assert手順] - nullptr を返す。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+    // [Pre-Assert確認_異常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat,
                 cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr("handshake output failed")))
         .Times(1);
@@ -452,11 +465,13 @@ TEST_F(certificateOutputTest, tick_client_starts_only_new_attempt_when_retransmi
     EXPECT_CALL(mock_porter, potr_internal_auth_session_handle_timeout(_, _)).Times(0);
     // [Pre-Assert確認_正常系] - 古い試行の再送 (potr_internal_auth_session_handle_timeout()) を呼ばないこと。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_dispose(_)).Times(AnyNumber());
+    // [Pre-Assert確認_正常系] - potr_internal_auth_session_dispose() が任意の回数呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_dispose(kFakeSession)).Times(1);
     // [Pre-Assert確認_正常系] - 古い試行の認証セッションを 1 回破棄すること。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_create(_, POTR_INTERNAL_AUTH_ROLE_CLIENT, _, _)).Times(1);
     // [Pre-Assert確認_正常系] - クライアントの役割で新しい試行の認証セッションを 1 回作成すること。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_receive(_, _, _, _)).Times(0);
+    // [Pre-Assert確認_正常系] - potr_internal_auth_session_receive() が呼び出されないこと。(新しい試行の最初の flight 以外で呼び出さないことの確認)
     EXPECT_CALL(mock_porter, potr_internal_auth_session_receive(kNewSession, nullptr, 0U, _)).Times(1);
     // [Pre-Assert確認_正常系] - 新しい試行の最初の flight (ClientHello) の生成を 1 回だけ行うこと。
 
@@ -494,6 +509,7 @@ TEST_F(certificateOutputTest, tick_client_starts_only_new_attempt_when_retransmi
     EXPECT_CALL(mock_porter, potr_internal_auth_session_create(_, POTR_INTERNAL_AUTH_ROLE_CLIENT, _, _)).Times(1);
     // [Pre-Assert確認_正常系] - クライアントの役割で新しい試行の認証セッションを 1 回作成すること。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_receive(_, _, _, _)).Times(0);
+    // [Pre-Assert確認_正常系] - potr_internal_auth_session_receive() が呼び出されないこと。(新しい試行の最初の flight 以外で呼び出さないことの確認)
     EXPECT_CALL(mock_porter, potr_internal_auth_session_receive(kNewSession, nullptr, 0U, _)).Times(1);
     // [Pre-Assert確認_正常系] - 新しい試行の最初の flight (ClientHello) の生成を 1 回だけ行うこと。
 
@@ -677,6 +693,7 @@ TEST_F(certificateOutputTest, tick_client_starts_first_attempt_without_session)
     EXPECT_CALL(mock_porter, potr_internal_auth_session_create(_, POTR_INTERNAL_AUTH_ROLE_CLIENT, _, _)).Times(1);
     // [Pre-Assert確認_正常系] - クライアントの役割で認証セッションを 1 回作成すること。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_receive(_, _, _, _)).Times(0);
+    // [Pre-Assert確認_正常系] - potr_internal_auth_session_receive() が呼び出されないこと。(新しい試行の最初の flight 以外で呼び出さないことの確認)
     EXPECT_CALL(mock_porter, potr_internal_auth_session_receive(kNewSession, nullptr, 0U, _)).Times(1);
     // [Pre-Assert確認_正常系] - 最初の flight (ClientHello) の生成を 1 回だけ行うこと。
 

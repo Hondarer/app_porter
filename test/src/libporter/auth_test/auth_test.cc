@@ -493,9 +493,12 @@ TEST_P(auth_transport_test, requires_peer_certificate)
     auth_configuration server("server", 0, "client");
     auth_pair pair;
     // [状態] - クライアントの読み込みだけを省き、証明書を持たない SSL_CTX を作る。
-    ON_CALL(mock_openssl, SSL_CTX_use_certificate(_, _, _, _, _)).WillByDefault(Return(1));
-    ON_CALL(mock_openssl, SSL_CTX_use_PrivateKey(_, _, _, _, _)).WillByDefault(Return(1));
-    ON_CALL(mock_openssl, SSL_CTX_check_private_key(_, _, _, _)).WillByDefault(Return(1));
+    ON_CALL(mock_openssl, SSL_CTX_use_certificate(_, _, _, _, _))
+        .WillByDefault(Return(1)); // [状態] - SSL_CTX_use_certificate() から 1 を返すように既定動作を設定する。
+    ON_CALL(mock_openssl, SSL_CTX_use_PrivateKey(_, _, _, _, _))
+        .WillByDefault(Return(1)); // [状態] - SSL_CTX_use_PrivateKey() から 1 を返すように既定動作を設定する。
+    ON_CALL(mock_openssl, SSL_CTX_check_private_key(_, _, _, _))
+        .WillByDefault(Return(1)); // [状態] - SSL_CTX_check_private_key() から 1 を返すように既定動作を設定する。
     ASSERT_EQ(
         POTR_OK,
         potr_internal_auth_credentials_create(
@@ -503,10 +506,13 @@ TEST_P(auth_transport_test, requires_peer_certificate)
             &pair.client_credentials)); // [状態確認] - 証明書なしの credentials_create() の戻り値が POTR_OK であること。
     ON_CALL(mock_openssl, SSL_CTX_use_certificate(_, _, _, _, _))
         .WillByDefault(Invoke(delegate_real_SSL_CTX_use_certificate));
+    // [状態] - SSL_CTX_use_certificate() から OpenSSL の処理へ委譲するように既定動作を設定する。
     ON_CALL(mock_openssl, SSL_CTX_use_PrivateKey(_, _, _, _, _))
         .WillByDefault(Invoke(delegate_real_SSL_CTX_use_PrivateKey));
+    // [状態] - SSL_CTX_use_PrivateKey() から OpenSSL の処理へ委譲するように既定動作を設定する。
     ON_CALL(mock_openssl, SSL_CTX_check_private_key(_, _, _, _))
         .WillByDefault(Invoke(delegate_real_SSL_CTX_check_private_key));
+    // [状態] - SSL_CTX_check_private_key() から OpenSSL の処理へ委譲するように既定動作を設定する。
     ASSERT_EQ(
         POTR_OK,
         potr_internal_auth_credentials_create(
@@ -866,7 +872,9 @@ TEST(auth_test, injects_context_and_certificate_loading_failures)
     // Act
     int context_ret = potr_internal_auth_credentials_create(&client.config, POTR_INTERNAL_AUTH_TRANSPORT_STREAM,
                                                             &credentials); // [手順] - SSL_CTX の生成失敗を注入する。
-    ON_CALL(mock_openssl, SSL_CTX_new(_, _, _, _)).WillByDefault(Invoke(delegate_real_SSL_CTX_new));
+    ON_CALL(mock_openssl, SSL_CTX_new(_, _, _, _))
+        .WillByDefault(Invoke(
+            delegate_real_SSL_CTX_new)); // [状態] - SSL_CTX_new() から OpenSSL の処理へ委譲するように既定動作を設定する。
     ON_CALL(mock_openssl, SSL_CTX_use_certificate(_, _, _, _, _))
         .WillByDefault(Return(0)); // [状態] - エラー キューが空のまま自端の証明書の登録を失敗させる。
     int certificate_ret =
@@ -874,6 +882,7 @@ TEST(auth_test, injects_context_and_certificate_loading_failures)
                                               &credentials); // [手順] - 自端の証明書の登録失敗を注入する。
     ON_CALL(mock_openssl, SSL_CTX_use_certificate(_, _, _, _, _))
         .WillByDefault(Invoke(delegate_real_SSL_CTX_use_certificate));
+    // [状態] - SSL_CTX_use_certificate() から OpenSSL の処理へ委譲するように既定動作を設定する。
     auth_configuration pinned("client", 1, "server");
     ON_CALL(mock_openssl, PEM_read_bio_X509(_, _, _, _, _, _, _))
         .WillByDefault(Return(nullptr)); // [状態] - エラー キューが空のまま直接登録する証明書の解析を失敗させる。
@@ -940,6 +949,7 @@ TEST(auth_test, loads_every_revocation_list_in_pem)
         .Times(2)
         .WillRepeatedly(Invoke(
             delegate_real_X509_STORE_add_crl)); // [Pre-Assert確認_正常系] - 2 件の CRL を信頼ストアへ登録すること。
+    // [Pre-Assert手順] - X509_STORE_add_crl() から OpenSSL の処理へ委譲する。
 
     // Act
     int actual_ret =
@@ -1081,40 +1091,67 @@ TEST(auth_test, credentials_reject_setvbuf_and_ferror_before_parsing)
         NiceMock<Mock_stdio> mock_stdio;
         NiceMock<Mock_openssl> mock_openssl;
         potr_internal_auth_credentials *credentials = nullptr;
-        EXPECT_CALL(mock_stdio, setvbuf).WillOnce(Return(-1));
-        EXPECT_CALL(mock_openssl, BIO_new(_, _, _, _)).Times(0);
-        EXPECT_CALL(mock_openssl, PEM_read_bio_X509(_, _, _, _, _, _, _)).Times(0);
 
+        // Pre-Assert
+        EXPECT_CALL(mock_stdio, setvbuf).WillOnce(Return(-1));
+        // [Pre-Assert確認_異常系] - setvbuf() が 1 回呼び出されること。
+        // [Pre-Assert手順] - setvbuf() から -1 を返す。
+        EXPECT_CALL(mock_openssl, BIO_new(_, _, _, _))
+            .Times(0); // [Pre-Assert確認_異常系] - BIO_new() が呼び出されないこと。
+        EXPECT_CALL(mock_openssl, PEM_read_bio_X509(_, _, _, _, _, _, _))
+            .Times(0); // [Pre-Assert確認_異常系] - PEM_read_bio_X509() が呼び出されないこと。
+
+        // Act
         int setvbuf_ret =
             potr_internal_auth_credentials_create(&client.config, POTR_INTERNAL_AUTH_TRANSPORT_STREAM, &credentials);
-        EXPECT_EQ(POTR_ERR_IO, setvbuf_ret);
-        EXPECT_EQ(nullptr, credentials);
+
+        // Assert
+        EXPECT_EQ(
+            POTR_ERR_IO,
+            setvbuf_ret); // [確認_異常系] - potr_internal_auth_credentials_create() の戻り値が POTR_ERR_IO であること。
+        EXPECT_EQ(nullptr, credentials); // [確認_異常系] - credentials が nullptr であること。
     }
 
     // 初回 fread() 直後の ferror() 検証
     {
+        // Arrange_2
         NiceMock<Mock_cplat> mock_cplat;
         NiceMock<Mock_stdio> mock_stdio;
         NiceMock<Mock_openssl> mock_openssl;
         potr_internal_auth_credentials *credentials = nullptr;
-        ON_CALL(mock_stdio, ferror(_, _, _, _)).WillByDefault(Return(1));
-        EXPECT_CALL(mock_openssl, BIO_write(_, _, _, _, _, _)).Times(0);
-        EXPECT_CALL(mock_openssl, PEM_read_bio_X509(_, _, _, _, _, _, _)).Times(0);
+        ON_CALL(mock_stdio, ferror(_, _, _, _))
+            .WillByDefault(Return(1)); // [状態] - ferror() から 1 を返すように既定動作を設定する。
+
+        // Pre-Assert_2
+        EXPECT_CALL(mock_openssl, BIO_write(_, _, _, _, _, _))
+            .Times(0); // [Pre-Assert確認_異常系] - BIO_write() が呼び出されないこと。
+        EXPECT_CALL(mock_openssl, PEM_read_bio_X509(_, _, _, _, _, _, _))
+            .Times(0); // [Pre-Assert確認_異常系] - PEM_read_bio_X509() が呼び出されないこと。
         EXPECT_CALL(mock_openssl, BIO_free(_, _, _, _))
             .Times(AtLeast(1))
             .WillRepeatedly(Invoke(delegate_real_BIO_free));
+        // [Pre-Assert確認_異常系] - BIO_free() が 1 回以上呼び出されること。
+        // [Pre-Assert手順] - BIO_free() から OpenSSL の処理へ委譲する。
         EXPECT_CALL(mock_cplat, cplat_secure_zero(_, _))
             .Times(AtLeast(1))
             .WillRepeatedly(Invoke(delegate_real_cplat_secure_zero));
+        // [Pre-Assert確認_異常系] - cplat_secure_zero() が 1 回以上呼び出されること。
+        // [Pre-Assert手順] - cplat_secure_zero() から製品 (prod) の処理へ委譲する。
 
+        // Act_2
         int first_ferror_ret =
             potr_internal_auth_credentials_create(&client.config, POTR_INTERNAL_AUTH_TRANSPORT_STREAM, &credentials);
-        EXPECT_EQ(POTR_ERR_IO, first_ferror_ret);
-        EXPECT_EQ(nullptr, credentials);
+
+        // Assert_2
+        EXPECT_EQ(
+            POTR_ERR_IO,
+            first_ferror_ret); // [確認_異常系] - potr_internal_auth_credentials_create() の戻り値が POTR_ERR_IO であること。
+        EXPECT_EQ(nullptr, credentials); // [確認_異常系] - credentials が nullptr であること。
     }
 
     // 有効な PEM 全量読み取り直後の ferror() 検証 (EOF を確定させない)
     {
+        // Arrange_3
         NiceMock<Mock_cplat> mock_cplat;
         NiceMock<Mock_stdio> mock_stdio;
         NiceMock<Mock_openssl> mock_openssl;
@@ -1134,22 +1171,38 @@ TEST(auth_test, credentials_reject_setvbuf_and_ferror_before_parsing)
                     }
                     return 0U;
                 });
+        // [状態] - fread() から、1 回目は証明書の内容を書き込んでそのバイト数を返し、2 回目以降は 0 を返すように既定動作を設定する。
         ON_CALL(mock_stdio, ferror(_, _, _, _))
             .WillByDefault([&](const char *, const int, const char *, FILE *) -> int
                            { return fread_call >= 2U ? 1 : 0; });
+        // [状態] - ferror() から、fread() が 2 回以上呼び出された後は 1 を、それ以外は 0 を返すように既定動作を設定する。
+
+        // Pre-Assert_3
         EXPECT_CALL(mock_openssl, BIO_write(_, _, _, _, _, _)).Times(1).WillOnce(Invoke(delegate_real_BIO_write));
-        EXPECT_CALL(mock_openssl, PEM_read_bio_X509(_, _, _, _, _, _, _)).Times(0);
+        // [Pre-Assert確認_異常系] - BIO_write() が 1 回呼び出されること。
+        // [Pre-Assert手順] - BIO_write() から OpenSSL の処理へ委譲する。
+        EXPECT_CALL(mock_openssl, PEM_read_bio_X509(_, _, _, _, _, _, _))
+            .Times(0); // [Pre-Assert確認_異常系] - PEM_read_bio_X509() が呼び出されないこと。
         EXPECT_CALL(mock_openssl, BIO_free(_, _, _, _))
             .Times(AtLeast(1))
             .WillRepeatedly(Invoke(delegate_real_BIO_free));
+        // [Pre-Assert確認_異常系] - BIO_free() が 1 回以上呼び出されること。
+        // [Pre-Assert手順] - BIO_free() から OpenSSL の処理へ委譲する。
         EXPECT_CALL(mock_cplat, cplat_secure_zero(_, _))
             .Times(AtLeast(2))
             .WillRepeatedly(Invoke(delegate_real_cplat_secure_zero));
+        // [Pre-Assert確認_異常系] - cplat_secure_zero() が 2 回以上呼び出されること。
+        // [Pre-Assert手順] - cplat_secure_zero() から製品 (prod) の処理へ委譲する。
 
+        // Act_3
         int mid_ferror_ret =
             potr_internal_auth_credentials_create(&client.config, POTR_INTERNAL_AUTH_TRANSPORT_STREAM, &credentials);
-        EXPECT_EQ(POTR_ERR_IO, mid_ferror_ret);
-        EXPECT_EQ(nullptr, credentials);
+
+        // Assert_3
+        EXPECT_EQ(
+            POTR_ERR_IO,
+            mid_ferror_ret); // [確認_異常系] - potr_internal_auth_credentials_create() の戻り値が POTR_ERR_IO であること。
+        EXPECT_EQ(nullptr, credentials); // [確認_異常系] - credentials が nullptr であること。
     }
 }
 
@@ -1171,16 +1224,24 @@ TEST(auth_test, credentials_read_opened_handle_without_reopening_path)
     // [状態] - 一時証明書ファイルを配置し、オープン後差し替えと単一オープンを監視する設定を用意する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_openssl, BIO_new_file(_, _, _, _, _)).Times(0);
-    EXPECT_CALL(mock_openssl, SSL_CTX_use_certificate_chain_file(_, _, _, _, _)).Times(0);
-    EXPECT_CALL(mock_openssl, SSL_CTX_use_PrivateKey_file(_, _, _, _, _, _)).Times(0);
-    EXPECT_CALL(mock_openssl, SSL_CTX_load_verify_locations(_, _, _, _, _, _)).Times(0);
+    EXPECT_CALL(mock_openssl, BIO_new_file(_, _, _, _, _))
+        .Times(0); // [Pre-Assert確認_正常系] - BIO_new_file() が呼び出されないこと。
+    EXPECT_CALL(mock_openssl, SSL_CTX_use_certificate_chain_file(_, _, _, _, _))
+        .Times(0); // [Pre-Assert確認_正常系] - SSL_CTX_use_certificate_chain_file() が呼び出されないこと。
+    EXPECT_CALL(mock_openssl, SSL_CTX_use_PrivateKey_file(_, _, _, _, _, _))
+        .Times(0); // [Pre-Assert確認_正常系] - SSL_CTX_use_PrivateKey_file() が呼び出されないこと。
+    EXPECT_CALL(mock_openssl, SSL_CTX_load_verify_locations(_, _, _, _, _, _))
+        .Times(0); // [Pre-Assert確認_正常系] - SSL_CTX_load_verify_locations() が呼び出されないこと。
     EXPECT_CALL(mock_openssl, BIO_s_secmem(_, _, _))
         .Times(AtLeast(3))
         .WillRepeatedly(Invoke(delegate_real_BIO_s_secmem));
+    // [Pre-Assert確認_正常系] - BIO_s_secmem() が 3 回以上呼び出されること。
+    // [Pre-Assert手順] - BIO_s_secmem() から OpenSSL の処理へ委譲する。
     EXPECT_CALL(mock_openssl, BIO_ctrl(_, _, _, _, BIO_C_SET_BUF_MEM_EOF_RETURN, 0L, nullptr))
         .Times(AtLeast(3))
         .WillRepeatedly(Invoke(delegate_real_BIO_ctrl));
+    // [Pre-Assert確認_正常系] - BIO_ctrl() が BIO_C_SET_BUF_MEM_EOF_RETURN、0、nullptr を指定して 3 回以上呼び出されること。
+    // [Pre-Assert手順] - BIO_ctrl() から OpenSSL の処理へ委譲する。
     EXPECT_CALL(mock_cplat, cplat_fopen(_, StrEq("rb"), nullptr))
         .Times(3)
         .WillRepeatedly(
@@ -1193,6 +1254,8 @@ TEST(auth_test, credentials_read_opened_handle_without_reopening_path)
                 }
                 return fp;
             });
+    // [Pre-Assert確認_正常系] - cplat_fopen() が "rb" と等しい文字列、nullptr を指定して 3 回呼び出されること。
+    // [Pre-Assert手順] - cplat_fopen() から、製品 (prod) の処理へ委譲し、temp_cert を開いたハンドルを cert_fp に記録して返す。
     ON_CALL(mock_stdio, fclose)
         .WillByDefault(
             [&](const char *file, const int line, const char *func, FILE *fp) -> int
@@ -1205,6 +1268,7 @@ TEST(auth_test, credentials_read_opened_handle_without_reopening_path)
                 }
                 return ret;
             });
+    // [状態] - fclose() から、libc の処理へ委譲し、cert_fp を初めて閉じたときは証明書ファイルを破損させて、委譲先の戻り値を返すように既定動作を設定する。
     ON_CALL(mock_stdio, fread)
         .WillByDefault(
             [&](const char *file, const int line, const char *func, void *buf, size_t size, size_t count,
@@ -1218,6 +1282,7 @@ TEST(auth_test, credentials_read_opened_handle_without_reopening_path)
                 }
                 return read_ret;
             });
+    // [状態] - fread() から、libc の処理へ委譲し、cert_fp を初めて読んだときは証明書ファイルを破損させて、委譲先の戻り値を返すように既定動作を設定する。
 
     // Act
     int actual_ret = potr_internal_auth_credentials_create(
@@ -1341,6 +1406,7 @@ TEST(auth_test, credentials_reject_encrypted_private_key_without_prompt)
         .Times(1)
         .WillOnce(Invoke(
             delegate_real_PEM_read_bio_PrivateKey)); // [Pre-Assert確認_正常系] - reject_password コールバックが明示指定されること。
+    // [Pre-Assert手順] - PEM_read_bio_PrivateKey() から OpenSSL の処理へ委譲する。
 
     // Act
     int actual_ret = potr_internal_auth_credentials_create(&client.config, POTR_INTERNAL_AUTH_TRANSPORT_STREAM,
@@ -1376,16 +1442,23 @@ TEST(auth_test, credentials_load_cert_chain_and_multiple_ca_certs)
     // [状態] - 自端証明書 + 2 個の後続チェーン証明書と、2 個の CA 証明書を含む PEM ファイルを用意する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_openssl, SSL_CTX_ctrl(_, _, _, _, _, _, _)).Times(AnyNumber());
+    EXPECT_CALL(mock_openssl, SSL_CTX_ctrl(_, _, _, _, _, _, _))
+        .Times(AnyNumber()); // [Pre-Assert確認_正常系] - SSL_CTX_ctrl() が任意の回数呼び出されること。
     EXPECT_CALL(mock_openssl, SSL_CTX_use_certificate(_, _, _, _, _))
         .Times(1)
         .WillOnce(Invoke(delegate_real_SSL_CTX_use_certificate));
+    // [Pre-Assert確認_正常系] - SSL_CTX_use_certificate() が 1 回呼び出されること。
+    // [Pre-Assert手順] - SSL_CTX_use_certificate() から OpenSSL の処理へ委譲する。
     EXPECT_CALL(mock_openssl, SSL_CTX_ctrl(_, _, _, _, SSL_CTRL_EXTRA_CHAIN_CERT, 0L, _))
         .Times(2)
         .WillRepeatedly(Invoke(delegate_real_SSL_CTX_ctrl));
+    // [Pre-Assert確認_正常系] - SSL_CTX_ctrl() が SSL_CTRL_EXTRA_CHAIN_CERT、0 を指定して 2 回呼び出されること。
+    // [Pre-Assert手順] - SSL_CTX_ctrl() から OpenSSL の処理へ委譲する。
     EXPECT_CALL(mock_openssl, X509_STORE_add_cert(_, _, _, _, _))
         .Times(2)
         .WillRepeatedly(Invoke(delegate_real_X509_STORE_add_cert));
+    // [Pre-Assert確認_正常系] - X509_STORE_add_cert() が 2 回呼び出されること。
+    // [Pre-Assert手順] - X509_STORE_add_cert() から OpenSSL の処理へ委譲する。
 
     // Act
     int actual_ret =
@@ -1425,6 +1498,7 @@ TEST(auth_test, credentials_classify_openssl_oom_and_queue_and_free_resources)
                     use_fake_queue = false;
                     delegate_real_ERR_clear_error(file, line, func);
                 });
+        // [状態] - ERR_clear_error() から、fake_errors を空にして use_fake_queue を false にし、OpenSSL の処理へ委譲するように既定動作を設定する。
         ON_CALL(mock_openssl, ERR_get_error(_, _, _))
             .WillByDefault(
                 [&](const char *file, const int line, const char *func) -> unsigned long
@@ -1441,6 +1515,7 @@ TEST(auth_test, credentials_classify_openssl_oom_and_queue_and_free_resources)
                     fake_errors.erase(fake_errors.begin());
                     return next;
                 });
+        // [状態] - ERR_get_error() から、use_fake_queue が false の場合は OpenSSL の処理へ委譲し、true の場合は fake_errors の先頭を取り出して返す (空の場合は 0 を返す)ように既定動作を設定する。
     };
 
     // 1. BIO_new() 確保失敗 -> POTR_ERR_OUT_OF_MEMORY と fclose() 実行
@@ -1448,21 +1523,36 @@ TEST(auth_test, credentials_classify_openssl_oom_and_queue_and_free_resources)
         NiceMock<Mock_stdio> mock_stdio;
         NiceMock<Mock_openssl> mock_openssl;
         potr_internal_auth_credentials *credentials = nullptr;
+
+        // Pre-Assert
         EXPECT_CALL(mock_openssl, BIO_new(_, _, _, _)).WillOnce(Return(nullptr));
+        // [Pre-Assert確認_異常系] - BIO_new() が 1 回呼び出されること。
+        // [Pre-Assert手順] - BIO_new() から nullptr を返す。
         EXPECT_CALL(mock_stdio, fclose).Times(AtLeast(1)).WillRepeatedly(Invoke(delegate_real_fclose));
+        // [Pre-Assert確認_異常系] - fclose() が 1 回以上呼び出されること。
+        // [Pre-Assert手順] - fclose() から libc の処理へ委譲する。
+
+        // Act
         int ret =
             potr_internal_auth_credentials_create(&client.config, POTR_INTERNAL_AUTH_TRANSPORT_STREAM, &credentials);
-        EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, ret);
-        EXPECT_EQ(nullptr, credentials);
+
+        // Assert
+        EXPECT_EQ(
+            POTR_ERR_OUT_OF_MEMORY,
+            ret); // [確認_異常系] - potr_internal_auth_credentials_create() の戻り値が POTR_ERR_OUT_OF_MEMORY であること。
+        EXPECT_EQ(nullptr, credentials); // [確認_異常系] - credentials が nullptr であること。
     }
 
     // 2. BIO_write() 拡張失敗 (ERR_R_MALLOC_FAILURE -> OOM) と BIO_free()
     {
+        // Arrange_2
         NiceMock<Mock_openssl> mock_openssl;
         potr_internal_auth_credentials *credentials = nullptr;
         std::vector<unsigned long> fake_errors;
         bool use_fake_queue = false;
         setup_fake_errors(mock_openssl, fake_errors, use_fake_queue);
+
+        // Pre-Assert_2
         EXPECT_CALL(mock_openssl, BIO_write(_, _, _, _, _, _))
             .WillOnce(
                 [&](const char *, const int, const char *, BIO *, const void *, int) -> int
@@ -1471,20 +1561,30 @@ TEST(auth_test, credentials_classify_openssl_oom_and_queue_and_free_resources)
                     use_fake_queue = true;
                     return -1;
                 });
+        // [Pre-Assert確認_異常系] - BIO_write() が 1 回呼び出されること。
+        // [Pre-Assert手順] - BIO_write() から、模擬のエラー キューに ERR_R_MALLOC_FAILURE を積んで -1 を返す。
         EXPECT_CALL(mock_openssl, BIO_free(_, _, _, _))
             .Times(AtLeast(1))
             .WillRepeatedly(Invoke(delegate_real_BIO_free));
+        // [Pre-Assert確認_異常系] - BIO_free() が 1 回以上呼び出されること。
+        // [Pre-Assert手順] - BIO_free() から OpenSSL の処理へ委譲する。
+
+        // Assert_2
         EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, potr_internal_auth_credentials_create(
                                               &client.config, POTR_INTERNAL_AUTH_TRANSPORT_STREAM, &credentials));
+        // [確認_異常系] - potr_internal_auth_credentials_create() の戻り値が POTR_ERR_OUT_OF_MEMORY であること。
     }
 
     // 3. BIO_write() 失敗 (空キュー -> UNKNOWN) と BIO_free()
     {
+        // Arrange_3
         NiceMock<Mock_openssl> mock_openssl;
         potr_internal_auth_credentials *credentials = nullptr;
         std::vector<unsigned long> fake_errors;
         bool use_fake_queue = false;
         setup_fake_errors(mock_openssl, fake_errors, use_fake_queue);
+
+        // Pre-Assert_3
         EXPECT_CALL(mock_openssl, BIO_write(_, _, _, _, _, _))
             .WillOnce(
                 [&](const char *, const int, const char *, BIO *, const void *, int) -> int
@@ -1492,20 +1592,30 @@ TEST(auth_test, credentials_classify_openssl_oom_and_queue_and_free_resources)
                     use_fake_queue = true;
                     return 0;
                 });
+        // [Pre-Assert確認_異常系] - BIO_write() が 1 回呼び出されること。
+        // [Pre-Assert手順] - BIO_write() から、模擬のエラー キューを空のまま有効にして 0 を返す。
         EXPECT_CALL(mock_openssl, BIO_free(_, _, _, _))
             .Times(AtLeast(1))
             .WillRepeatedly(Invoke(delegate_real_BIO_free));
+        // [Pre-Assert確認_異常系] - BIO_free() が 1 回以上呼び出されること。
+        // [Pre-Assert手順] - BIO_free() から OpenSSL の処理へ委譲する。
+
+        // Assert_3
         EXPECT_EQ(POTR_ERR_UNKNOWN, potr_internal_auth_credentials_create(
                                         &client.config, POTR_INTERNAL_AUTH_TRANSPORT_STREAM, &credentials));
+        // [確認_異常系] - potr_internal_auth_credentials_create() の戻り値が POTR_ERR_UNKNOWN であること。
     }
 
     // 4. エラー キューの末尾が別エラーでも先頭の ERR_R_MALLOC_FAILURE を優先すること
     {
+        // Arrange_4
         NiceMock<Mock_openssl> mock_openssl;
         potr_internal_auth_credentials *credentials = nullptr;
         std::vector<unsigned long> fake_errors;
         bool use_fake_queue = false;
         setup_fake_errors(mock_openssl, fake_errors, use_fake_queue);
+
+        // Pre-Assert_4
         EXPECT_CALL(mock_openssl, PEM_read_bio_PrivateKey(_, _, _, _, _, _, _))
             .WillOnce(
                 [&](const char *, const int, const char *, BIO *, EVP_PKEY **, pem_password_cb *, void *) -> EVP_PKEY *
@@ -1515,19 +1625,32 @@ TEST(auth_test, credentials_classify_openssl_oom_and_queue_and_free_resources)
                     use_fake_queue = true;
                     return nullptr;
                 });
+        // [Pre-Assert確認_異常系] - PEM_read_bio_PrivateKey() が 1 回呼び出されること。
+        // [Pre-Assert手順] - PEM_read_bio_PrivateKey() から、模擬のエラー キューに ERR_R_MALLOC_FAILURE と PEM_R_NO_START_LINE を順に積んで nullptr を返す。
+
+        // Act_4
         int ret =
             potr_internal_auth_credentials_create(&client.config, POTR_INTERNAL_AUTH_TRANSPORT_STREAM, &credentials);
-        EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, ret);
-        EXPECT_TRUE(fake_errors.empty());
+
+        // Assert_4
+        EXPECT_EQ(
+            POTR_ERR_OUT_OF_MEMORY,
+            ret); // [確認_異常系] - potr_internal_auth_credentials_create() の戻り値が POTR_ERR_OUT_OF_MEMORY であること。
+        EXPECT_TRUE(
+            fake_errors
+                .empty()); // [確認_異常系] - fake_errors.empty() の戻り値が true であること。(エラー キューの全項目を取り出したことの確認)
     }
 
     // 5. SSL_CTX_use_certificate() 確保失敗時の X509_free() と BIO_free()
     {
+        // Arrange_5
         NiceMock<Mock_openssl> mock_openssl;
         potr_internal_auth_credentials *credentials = nullptr;
         std::vector<unsigned long> fake_errors;
         bool use_fake_queue = false;
         setup_fake_errors(mock_openssl, fake_errors, use_fake_queue);
+
+        // Pre-Assert_5
         EXPECT_CALL(mock_openssl, SSL_CTX_use_certificate(_, _, _, _, _))
             .WillOnce(
                 [&](const char *, const int, const char *, SSL_CTX *, X509 *) -> int
@@ -1536,18 +1659,28 @@ TEST(auth_test, credentials_classify_openssl_oom_and_queue_and_free_resources)
                     use_fake_queue = true;
                     return 0;
                 });
+        // [Pre-Assert確認_異常系] - SSL_CTX_use_certificate() が 1 回呼び出されること。
+        // [Pre-Assert手順] - SSL_CTX_use_certificate() から、模擬のエラー キューに ERR_R_MALLOC_FAILURE を積んで 0 を返す。
         EXPECT_CALL(mock_openssl, X509_free(_, _, _, _))
             .Times(AtLeast(1))
             .WillRepeatedly(Invoke(delegate_real_X509_free));
+        // [Pre-Assert確認_異常系] - X509_free() が 1 回以上呼び出されること。
+        // [Pre-Assert手順] - X509_free() から OpenSSL の処理へ委譲する。
         EXPECT_CALL(mock_openssl, BIO_free(_, _, _, _))
             .Times(AtLeast(1))
             .WillRepeatedly(Invoke(delegate_real_BIO_free));
+        // [Pre-Assert確認_異常系] - BIO_free() が 1 回以上呼び出されること。
+        // [Pre-Assert手順] - BIO_free() から OpenSSL の処理へ委譲する。
+
+        // Assert_5
         EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, potr_internal_auth_credentials_create(
                                               &client.config, POTR_INTERNAL_AUTH_TRANSPORT_STREAM, &credentials));
+        // [確認_異常系] - potr_internal_auth_credentials_create() の戻り値が POTR_ERR_OUT_OF_MEMORY であること。
     }
 
     // 6. SSL_CTX_add_extra_chain_cert() 失敗時の X509_free() と BIO_free()
     {
+        // Arrange_6
         NiceMock<Mock_openssl> mock_openssl;
         potr_internal_auth_credentials *credentials = nullptr;
         std::vector<unsigned long> fake_errors;
@@ -1555,7 +1688,10 @@ TEST(auth_test, credentials_classify_openssl_oom_and_queue_and_free_resources)
         setup_fake_errors(mock_openssl, fake_errors, use_fake_queue);
         auth_configuration chain_cfg("client", 0, "server");
         chain_cfg.config.cert_file = chain_file.c_str();
-        EXPECT_CALL(mock_openssl, SSL_CTX_ctrl(_, _, _, _, _, _, _)).Times(AnyNumber());
+
+        // Pre-Assert_6
+        EXPECT_CALL(mock_openssl, SSL_CTX_ctrl(_, _, _, _, _, _, _))
+            .Times(AnyNumber()); // [Pre-Assert確認_異常系] - SSL_CTX_ctrl() が任意の回数呼び出されること。
         EXPECT_CALL(mock_openssl, SSL_CTX_ctrl(_, _, _, _, SSL_CTRL_EXTRA_CHAIN_CERT, 0L, _))
             .WillOnce(
                 [&](const char *, const int, const char *, SSL_CTX *, int, long, void *) -> long
@@ -1564,23 +1700,35 @@ TEST(auth_test, credentials_classify_openssl_oom_and_queue_and_free_resources)
                     use_fake_queue = true;
                     return 0L;
                 });
+        // [Pre-Assert確認_異常系] - SSL_CTX_ctrl() が SSL_CTRL_EXTRA_CHAIN_CERT、0 を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - SSL_CTX_ctrl() から、模擬のエラー キューに ERR_R_MALLOC_FAILURE を積んで 0 を返す。
         EXPECT_CALL(mock_openssl, X509_free(_, _, _, _))
             .Times(AtLeast(2))
             .WillRepeatedly(Invoke(delegate_real_X509_free));
+        // [Pre-Assert確認_異常系] - X509_free() が 2 回以上呼び出されること。
+        // [Pre-Assert手順] - X509_free() から OpenSSL の処理へ委譲する。
         EXPECT_CALL(mock_openssl, BIO_free(_, _, _, _))
             .Times(AtLeast(1))
             .WillRepeatedly(Invoke(delegate_real_BIO_free));
+        // [Pre-Assert確認_異常系] - BIO_free() が 1 回以上呼び出されること。
+        // [Pre-Assert手順] - BIO_free() から OpenSSL の処理へ委譲する。
+
+        // Assert_6
         EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, potr_internal_auth_credentials_create(
                                               &chain_cfg.config, POTR_INTERNAL_AUTH_TRANSPORT_STREAM, &credentials));
+        // [確認_異常系] - potr_internal_auth_credentials_create() の戻り値が POTR_ERR_OUT_OF_MEMORY であること。
     }
 
     // 7. SSL_CTX_use_PrivateKey() 確保失敗時の EVP_PKEY_free()
     {
+        // Arrange_7
         NiceMock<Mock_openssl> mock_openssl;
         potr_internal_auth_credentials *credentials = nullptr;
         std::vector<unsigned long> fake_errors;
         bool use_fake_queue = false;
         setup_fake_errors(mock_openssl, fake_errors, use_fake_queue);
+
+        // Pre-Assert_7
         EXPECT_CALL(mock_openssl, SSL_CTX_use_PrivateKey(_, _, _, _, _))
             .WillOnce(
                 [&](const char *, const int, const char *, SSL_CTX *, EVP_PKEY *) -> int
@@ -1589,20 +1737,30 @@ TEST(auth_test, credentials_classify_openssl_oom_and_queue_and_free_resources)
                     use_fake_queue = true;
                     return 0;
                 });
+        // [Pre-Assert確認_異常系] - SSL_CTX_use_PrivateKey() が 1 回呼び出されること。
+        // [Pre-Assert手順] - SSL_CTX_use_PrivateKey() から、模擬のエラー キューに ERR_R_MALLOC_FAILURE を積んで 0 を返す。
         EXPECT_CALL(mock_openssl, EVP_PKEY_free(_, _, _, _))
             .Times(AtLeast(1))
             .WillRepeatedly(Invoke(delegate_real_EVP_PKEY_free));
+        // [Pre-Assert確認_異常系] - EVP_PKEY_free() が 1 回以上呼び出されること。
+        // [Pre-Assert手順] - EVP_PKEY_free() から OpenSSL の処理へ委譲する。
+
+        // Assert_7
         EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, potr_internal_auth_credentials_create(
                                               &client.config, POTR_INTERNAL_AUTH_TRANSPORT_STREAM, &credentials));
+        // [確認_異常系] - potr_internal_auth_credentials_create() の戻り値が POTR_ERR_OUT_OF_MEMORY であること。
     }
 
     // 8. X509_STORE_add_cert() 確保失敗時の X509_free()
     {
+        // Arrange_8
         NiceMock<Mock_openssl> mock_openssl;
         potr_internal_auth_credentials *credentials = nullptr;
         std::vector<unsigned long> fake_errors;
         bool use_fake_queue = false;
         setup_fake_errors(mock_openssl, fake_errors, use_fake_queue);
+
+        // Pre-Assert_8
         EXPECT_CALL(mock_openssl, X509_STORE_add_cert(_, _, _, _, _))
             .WillOnce(
                 [&](const char *, const int, const char *, X509_STORE *, X509 *) -> int
@@ -1611,15 +1769,23 @@ TEST(auth_test, credentials_classify_openssl_oom_and_queue_and_free_resources)
                     use_fake_queue = true;
                     return 0;
                 });
+        // [Pre-Assert確認_異常系] - X509_STORE_add_cert() が 1 回呼び出されること。
+        // [Pre-Assert手順] - X509_STORE_add_cert() から、模擬のエラー キューに ERR_R_MALLOC_FAILURE を積んで 0 を返す。
         EXPECT_CALL(mock_openssl, X509_free(_, _, _, _))
             .Times(AtLeast(1))
             .WillRepeatedly(Invoke(delegate_real_X509_free));
+        // [Pre-Assert確認_異常系] - X509_free() が 1 回以上呼び出されること。
+        // [Pre-Assert手順] - X509_free() から OpenSSL の処理へ委譲する。
+
+        // Assert_8
         EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, potr_internal_auth_credentials_create(
                                               &client.config, POTR_INTERNAL_AUTH_TRANSPORT_STREAM, &credentials));
+        // [確認_異常系] - potr_internal_auth_credentials_create() の戻り値が POTR_ERR_OUT_OF_MEMORY であること。
     }
 
     // 9. X509_STORE_add_crl() 内部エラー時の UNKNOWN 分類と X509_CRL_free()・BIO_free()
     {
+        // Arrange_9
         NiceMock<Mock_openssl> mock_openssl;
         potr_internal_auth_credentials *credentials = nullptr;
         std::vector<unsigned long> fake_errors;
@@ -1627,6 +1793,8 @@ TEST(auth_test, credentials_classify_openssl_oom_and_queue_and_free_resources)
         setup_fake_errors(mock_openssl, fake_errors, use_fake_queue);
         auth_configuration crl_cfg("client", 0, "server");
         crl_cfg.config.crl_file = crl_file.c_str();
+
+        // Pre-Assert_9
         EXPECT_CALL(mock_openssl, X509_STORE_add_crl(_, _, _, _, _))
             .WillOnce(
                 [&](const char *, const int, const char *, X509_STORE *, X509_CRL *) -> int
@@ -1635,14 +1803,23 @@ TEST(auth_test, credentials_classify_openssl_oom_and_queue_and_free_resources)
                     use_fake_queue = true;
                     return 0;
                 });
+        // [Pre-Assert確認_異常系] - X509_STORE_add_crl() が 1 回呼び出されること。
+        // [Pre-Assert手順] - X509_STORE_add_crl() から、模擬のエラー キューに ERR_R_INTERNAL_ERROR を積んで 0 を返す。
         EXPECT_CALL(mock_openssl, X509_CRL_free(_, _, _, _))
             .Times(AtLeast(1))
             .WillRepeatedly(Invoke(delegate_real_X509_CRL_free));
+        // [Pre-Assert確認_異常系] - X509_CRL_free() が 1 回以上呼び出されること。
+        // [Pre-Assert手順] - X509_CRL_free() から OpenSSL の処理へ委譲する。
         EXPECT_CALL(mock_openssl, BIO_free(_, _, _, _))
             .Times(AtLeast(1))
             .WillRepeatedly(Invoke(delegate_real_BIO_free));
+        // [Pre-Assert確認_異常系] - BIO_free() が 1 回以上呼び出されること。
+        // [Pre-Assert手順] - BIO_free() から OpenSSL の処理へ委譲する。
+
+        // Assert_9
         EXPECT_EQ(POTR_ERR_UNKNOWN, potr_internal_auth_credentials_create(
                                         &crl_cfg.config, POTR_INTERNAL_AUTH_TRANSPORT_STREAM, &credentials));
+        // [確認_異常系] - potr_internal_auth_credentials_create() の戻り値が POTR_ERR_UNKNOWN であること。
     }
 
     // Cleanup
