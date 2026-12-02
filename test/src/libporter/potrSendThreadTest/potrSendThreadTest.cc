@@ -105,6 +105,7 @@ TEST(potrSendThreadTest, n1_peer_freed_before_flush_drops_entries)
     EXPECT_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
         .WillOnce(DoAll(SetArgPointee<1>(elem), Return(POTR_OK)))
         .WillRepeatedly(Return(POTR_ERR_CANCELED));
+    // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
     // [Pre-Assert手順] - 1 回目はピア 5 宛のエントリを返し、以降は停止を返す。
     EXPECT_CALL(mock_porter, potr_internal_peer_find_by_id(&ctx, 5U)).WillOnce(Return(&peer)).WillOnce(Return(nullptr));
     // [Pre-Assert確認_正常系] - 存在確認と送信直前の再検索で、ピアを 2 回検索すること。
@@ -156,6 +157,7 @@ class potrSendThreadTcpTest : public Test
             .WillByDefault(Return(POTR_ERR_EMPTY)); // [状態] - 追加のエントリはないものとする。
         ON_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
             .WillByDefault(Return(POTR_ERR_CANCELED));
+        // [状態] - potr_internal_send_queue_pop() から POTR_ERR_CANCELED を返すように既定動作を設定する。
         ON_CALL(mock_porter, potr_internal_tcp_check_writable(&ctx, 0))
             .WillByDefault(Return(POTR_OK)); // [状態] - 送信バッファーに空きがあるものとする。
         ON_CALL(mock_porter, potr_internal_tcp_send_all_locked(&ctx, 0, _, _, _, _))
@@ -176,6 +178,7 @@ class potrSendThreadTcpTest : public Test
         EXPECT_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
             .WillOnce(DoAll(SetArgPointee<1>(elem), Return(POTR_OK)))
             .WillRepeatedly(Return(POTR_ERR_CANCELED));
+        // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
         // [Pre-Assert手順] - 1 回目はエントリを 1 件返し、以降は停止を返す。
         int ret = potr_internal_send_thread_start(&ctx); // [手順] - send を開始する。
         potr_internal_send_thread_stop(&ctx);            // [手順] - send を停止して終了を待つ。
@@ -415,6 +418,7 @@ TEST_F(potrSendThreadTcpTest, data_write_after_peer_fin_sets_sent_after_peer_fin
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_tcp_send_all_locked(&ctx, 0, _, _, _, _)).WillOnce(Return(POTR_OK));
     // [Pre-Assert確認_正常系] - DATA の書き込みを 1 回行うこと。
+    // [Pre-Assert手順] - potr_internal_tcp_send_all_locked() から POTR_OK を返す。
 
     // Act
     // [サブ手順参照 名前=potrSendThreadTcpTest.runOneEntry]
@@ -438,6 +442,7 @@ TEST_F(potrSendThreadTcpTest, data_write_before_peer_fin_keeps_sent_after_peer_f
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_tcp_send_all_locked(&ctx, 0, _, _, _, _)).WillOnce(Return(POTR_OK));
     // [Pre-Assert確認_正常系] - DATA の書き込みを 1 回行うこと。
+    // [Pre-Assert手順] - potr_internal_tcp_send_all_locked() から POTR_OK を返す。
 
     // Act
     // [サブ手順参照 名前=potrSendThreadTcpTest.runOneEntry]
@@ -461,6 +466,7 @@ TEST_F(potrSendThreadTcpTest, data_write_failure_keeps_sent_after_peer_fin_zero)
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_tcp_send_all_locked(&ctx, 0, _, _, _, _)).WillOnce(Return(POTR_ERR_IO));
     // [Pre-Assert確認_異常系] - DATA の書き込みに失敗すること。
+    // [Pre-Assert手順] - potr_internal_tcp_send_all_locked() から POTR_ERR_IO を返す。
 
     // Act
     // [サブ手順参照 名前=potrSendThreadTcpTest.runOneEntry]
@@ -1057,6 +1063,7 @@ TEST(potrSendThreadTest, n1_suppressed_peer_entry_is_deferred_without_sending)
     EXPECT_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
         .WillOnce(DoAll(SetArgPointee<1>(elem), Return(POTR_OK)))
         .WillRepeatedly(Return(POTR_ERR_CANCELED));
+    // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
     // [Pre-Assert手順] - 1 回目はピア 5 宛のエントリを返し、以降は停止を返す。
     EXPECT_CALL(mock_porter, potr_internal_packet_build_packed(_, _, _, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - 抑制中のピア宛のパケットを構築しないこと。
@@ -1126,10 +1133,12 @@ TEST(potrSendThreadTest, n1_deferred_entry_is_released_after_peer_resumes)
     EXPECT_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
         .WillOnce(DoAll(SetArgPointee<1>(elem), Return(POTR_OK)))
         .WillRepeatedly(Return(POTR_ERR_CANCELED));
+    // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
     // [Pre-Assert手順] - 1 回目はピア 5 宛のエントリを返し、以降は停止を返す。
     EXPECT_CALL(mock_porter, potr_internal_peer_find_by_id(&ctx, 5U))
         .WillOnce(Return(&peer))
         .WillRepeatedly(Return(nullptr));
+    // [Pre-Assert確認_正常系] - potr_internal_peer_find_by_id() が ctx のアドレス、5 を指定して 1 回以上呼び出されること。
     // [Pre-Assert手順] - 保留の記録ではピアを返し、送出の時点では切断済みとして NULL を返す。
     EXPECT_CALL(mock_porter, potr_internal_send_queue_defer(&ctx.send_queue)).Times(1);
     // [Pre-Assert確認_正常系] - 取り出した 1 件を保留として通知すること。
@@ -1186,19 +1195,23 @@ TEST(potrSendThreadTest, suppressed_sender_waits_until_resume_before_sending)
     EXPECT_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
         .WillOnce(DoAll(SetArgPointee<1>(elem), Return(POTR_OK)))
         .WillRepeatedly(Return(POTR_ERR_CANCELED));
+    // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
     // [Pre-Assert手順] - 1 回目はエントリを返し、以降は停止を返す。
     {
         InSequence sequence;
         EXPECT_CALL(mock_porter, potr_internal_flow_control_suppressed(&ctx, _, _, _))
             .Times(2)
             .WillRepeatedly(DoAll(SetArgPointee<2>(cplat_timespan{0, 1000000}), Return(1)));
+        // [Pre-Assert確認_正常系] - potr_internal_flow_control_suppressed() が ctx のアドレスを指定して 2 回呼び出されること。
         // [Pre-Assert手順] - 抑制の判定の 1 回目と 2 回目は、抑制中を返す。
         EXPECT_CALL(mock_porter, potr_internal_flow_control_suppressed(&ctx, _, _, _)).WillOnce(Return(0));
+        // [Pre-Assert確認_正常系] - potr_internal_flow_control_suppressed() が ctx のアドレスを指定して 1 回呼び出されること。
         // [Pre-Assert手順] - 抑制の判定の 3 回目は、抑制なしを返す。
         EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue))
             .WillOnce(Invoke([&](potr_internal_send_queue *)
                              { cplat_atomic_store_i32(&completed, 1, CPLAT_MEMORY_ORDER_RELEASE); }));
         // [Pre-Assert確認_正常系] - 抑制の解除の後に、取り出した 1 件の完了を 1 回通知すること。
+        // [Pre-Assert手順] - potr_internal_send_queue_complete() から、completed を 1 にして戻る。
     }
     EXPECT_CALL(mock_porter,
                 potr_internal_send_queue_wait_flow(
@@ -1246,6 +1259,7 @@ TEST(potrSendThreadTest, n1_idle_peers_skip_flow_control_check)
     EXPECT_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
         .WillOnce(DoAll(SetArgPointee<1>(elem), Return(POTR_OK)))
         .WillRepeatedly(Return(POTR_ERR_CANCELED));
+    // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
     // [Pre-Assert手順] - 1 回目はピア 5 宛のエントリを返し、以降は停止を返す。
     EXPECT_CALL(mock_porter, potr_internal_peer_find_by_id(&ctx, 5U)).WillOnce(Return(&peer)).WillOnce(Return(nullptr));
     // [Pre-Assert確認_正常系] - 送出の処理の存在確認と再検索だけで、ピアを 2 回検索すること。
@@ -1295,6 +1309,7 @@ TEST(potrSendThreadTest, oneway_idle_sender_skips_flow_control_check)
     EXPECT_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
         .WillOnce(DoAll(SetArgPointee<1>(elem), Return(POTR_OK)))
         .WillRepeatedly(Return(POTR_ERR_CANCELED));
+    // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
     // [Pre-Assert手順] - 1 回目はエントリを返し、以降は停止を返す。
     EXPECT_CALL(mock_porter, potr_internal_flow_control_suppressed(_, _, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - 抑制の判定を呼び出さないこと。
@@ -1304,6 +1319,7 @@ TEST(potrSendThreadTest, oneway_idle_sender_skips_flow_control_check)
         .WillOnce(Invoke([&](potr_internal_send_queue *)
                          { cplat_atomic_store_i32(&completed, 1, CPLAT_MEMORY_ORDER_RELEASE); }));
     // [Pre-Assert確認_正常系] - 取り出した 1 件の完了を 1 回通知すること。
+    // [Pre-Assert手順] - potr_internal_send_queue_complete() から、completed を 1 にして戻る。
     // Act
     int actual_ret = potr_internal_send_thread_start(&ctx); // [手順] - send を開始する。
     while (cplat_atomic_load_i32(&completed, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
@@ -1381,9 +1397,12 @@ TEST(potrSendThreadTest, unicast_bidir_piggybacks_send_limit_on_data)
     EXPECT_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
         .WillOnce(DoAll(SetArgPointee<1>(elem), Return(POTR_OK)))
         .WillRepeatedly(Return(POTR_ERR_CANCELED));
+    // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
+    // [Pre-Assert手順] - potr_internal_send_queue_pop() から、1 回目は elem を設定して POTR_OK を返し、以降は POTR_ERR_CANCELED を返す。
     EXPECT_CALL(mock_porter, potr_internal_flow_control_piggyback_limit(&ctx, POTR_PEER_NA, _))
         .WillOnce(DoAll(SetArgPointee<2>(123U), Return(1)));
     // [Pre-Assert確認_正常系] - 送出上限の相乗り関数を 1 回呼び出し、123 を受け取ること。
+    // [Pre-Assert手順] - potr_internal_flow_control_piggyback_limit() から、送出上限に 123 を設定して 1 を返す。
     EXPECT_CALL(mock_porter, potr_internal_flow_control_piggyback_complete(&ctx, POTR_PEER_NA, 123U, 1)).Times(1);
     // [Pre-Assert確認_正常系] - DATA 送出の成功後に相乗り上限を記録すること。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(&ctx, 0, _, _, _, _))
@@ -1394,9 +1413,12 @@ TEST(potrSendThreadTest, unicast_bidir_piggybacks_send_limit_on_data)
                 return POTR_OK;
             });
     // [Pre-Assert確認_正常系] - 送出された DATA パケットを解析できること。
+    // [Pre-Assert手順] - potr_internal_udp_sendto() から、送出パケットを解析して captured に格納し、POTR_OK を返す。
     EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue))
         .WillOnce([&](potr_internal_send_queue *)
                   { cplat_atomic_store_i32(&completed, 1, CPLAT_MEMORY_ORDER_RELEASE); });
+    // [Pre-Assert確認_正常系] - potr_internal_send_queue_complete() が ctx.send_queue のアドレスを指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - potr_internal_send_queue_complete() から、completed を 1 にして戻る。
     // Act
     int actual_ret = potr_internal_send_thread_start(&ctx); // [手順] - 送信スレッドを開始する。
     while (cplat_atomic_load_i32(&completed, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
@@ -1452,10 +1474,15 @@ TEST(potrSendThreadTest, unicast_bidir_n1_piggybacks_send_limit_on_data)
     EXPECT_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
         .WillOnce(DoAll(SetArgPointee<1>(elem), Return(POTR_OK)))
         .WillRepeatedly(Return(POTR_ERR_CANCELED));
+    // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
+    // [Pre-Assert手順] - potr_internal_send_queue_pop() から、1 回目は elem を設定して POTR_OK を返し、以降は POTR_ERR_CANCELED を返す。
     EXPECT_CALL(mock_porter, potr_internal_peer_find_by_id(&ctx, 5U)).WillRepeatedly(Return(&peer));
+    // [Pre-Assert確認_正常系] - potr_internal_peer_find_by_id() が ctx のアドレス、5 を指定して 任意の回数呼び出されること。
+    // [Pre-Assert手順] - potr_internal_peer_find_by_id() から peer のアドレスを返す。
     EXPECT_CALL(mock_porter, potr_internal_flow_control_piggyback_limit(&ctx, 5U, _))
         .WillOnce(DoAll(SetArgPointee<2>(456U), Return(1)));
     // [Pre-Assert確認_正常系] - ピア 5 の送出上限 456 を取得すること。
+    // [Pre-Assert手順] - potr_internal_flow_control_piggyback_limit() から、送出上限に 456 を設定して 1 を返す。
     EXPECT_CALL(mock_porter, potr_internal_flow_control_piggyback_complete(&ctx, 5U, 456U, 1)).Times(1);
     // [Pre-Assert確認_正常系] - DATA 送出の成功後に相乗り上限を記録すること。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(&ctx, 0, _, _, _, _))
@@ -1465,9 +1492,13 @@ TEST(potrSendThreadTest, unicast_bidir_n1_piggybacks_send_limit_on_data)
                 EXPECT_EQ(POTR_OK, potr_internal_packet_parse(&captured, buf, len));
                 return POTR_OK;
             });
+    // [Pre-Assert確認_正常系] - potr_internal_udp_sendto() が ctx のアドレス、0 を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - potr_internal_udp_sendto() から、送出パケットを解析して captured に格納し、POTR_OK を返す。
     EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue))
         .WillOnce([&](potr_internal_send_queue *)
                   { cplat_atomic_store_i32(&completed, 1, CPLAT_MEMORY_ORDER_RELEASE); });
+    // [Pre-Assert確認_正常系] - potr_internal_send_queue_complete() が ctx.send_queue のアドレスを指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - potr_internal_send_queue_complete() から、completed を 1 にして戻る。
     // Act
     int actual_ret = potr_internal_send_thread_start(&ctx); // [手順] - 送信スレッドを開始する。
     while (cplat_atomic_load_i32(&completed, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
@@ -1515,10 +1546,13 @@ TEST(potrSendThreadTest, oneway_unicast_does_not_piggyback_send_limit)
     elem.payload_len = (uint16_t)sizeof(payload);
     elem.payload = payload;
     ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _)).WillByDefault(Return(POTR_ERR_EMPTY));
+    // [状態] - potr_internal_send_queue_peek() から POTR_ERR_EMPTY を返すように既定動作を設定する。
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
         .WillOnce(DoAll(SetArgPointee<1>(elem), Return(POTR_OK)))
         .WillRepeatedly(Return(POTR_ERR_CANCELED));
+    // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
+    // [Pre-Assert手順] - potr_internal_send_queue_pop() から、1 回目は elem を設定して POTR_OK を返し、以降は POTR_ERR_CANCELED を返す。
     EXPECT_CALL(mock_porter, potr_internal_flow_control_piggyback_limit(_, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - 片方向 unicast では相乗り関数を呼び出さないこと。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(&ctx, 0, _, _, _, _))
@@ -1528,9 +1562,13 @@ TEST(potrSendThreadTest, oneway_unicast_does_not_piggyback_send_limit)
                 EXPECT_EQ(POTR_OK, potr_internal_packet_parse(&captured, buf, len));
                 return POTR_OK;
             });
+    // [Pre-Assert確認_正常系] - potr_internal_udp_sendto() が ctx のアドレス、0 を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - potr_internal_udp_sendto() から、送出パケットを解析して captured に格納し、POTR_OK を返す。
     EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue))
         .WillOnce([&](potr_internal_send_queue *)
                   { cplat_atomic_store_i32(&completed, 1, CPLAT_MEMORY_ORDER_RELEASE); });
+    // [Pre-Assert確認_正常系] - potr_internal_send_queue_complete() が ctx.send_queue のアドレスを指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - potr_internal_send_queue_complete() から、completed を 1 にして戻る。
     // Act
     int actual_ret = potr_internal_send_thread_start(&ctx); // [手順] - 送信スレッドを開始する。
     while (cplat_atomic_load_i32(&completed, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
@@ -1582,6 +1620,7 @@ TEST(potrSendThreadTest, oneway_unicast_updates_data_send_time_without_health_wa
                 *out = cplat_monotonic_time{1, 234000000};
                 return CPLAT_OK;
             });
+    // [状態] - cplat_monotonic_time_now() から、出力引数に 1 秒 234 [ms] の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(
             [](cplat_monotonic_time *out)
@@ -1595,6 +1634,7 @@ TEST(potrSendThreadTest, oneway_unicast_updates_data_send_time_without_health_wa
     EXPECT_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
         .WillOnce(DoAll(SetArgPointee<1>(elem), Return(POTR_OK)))
         .WillRepeatedly(Return(POTR_ERR_CANCELED));
+    // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
     // [Pre-Assert手順] - 1 回目は DATA エントリを返し、以降は停止を返す。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(&ctx, 0, _, _, _, _)).WillOnce(Return(POTR_OK));
     // [Pre-Assert確認_正常系] - DATA を 1 回送出すること。
@@ -1611,6 +1651,7 @@ TEST(potrSendThreadTest, oneway_unicast_updates_data_send_time_without_health_wa
                 c->health_send_state[path_idx].has_last_valid_data_send = 1;
             });
     // [Pre-Assert確認_正常系] - 送信成功後に typed 単調時刻を記録すること。
+    // [Pre-Assert手順] - potr_internal_health_send_data_record() から、渡された時刻を health_send_state に記録して戻る。
 
     // Act
     int actual_ret = potr_internal_send_thread_start(&ctx); // [手順] - 送信スレッドを開始する。
@@ -1619,7 +1660,9 @@ TEST(potrSendThreadTest, oneway_unicast_updates_data_send_time_without_health_wa
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 開始に成功すること。
     EXPECT_EQ(1, ctx.health_send_state[0].last_valid_data_send_at.tv_sec);
+    // [確認_正常系] - ctx.health_send_state[0].last_valid_data_send_at.tv_sec が 1 であること。
     EXPECT_EQ(234000000, ctx.health_send_state[0].last_valid_data_send_at.tv_nsec);
+    // [確認_正常系] - ctx.health_send_state[0].last_valid_data_send_at.tv_nsec が 234000000 であること。
     EXPECT_EQ(1, ctx.health_send_state[0].has_last_valid_data_send);
     // [確認_正常系] - 最終 DATA 送信時刻を送出時の単調時刻に更新すること。
 }
@@ -1659,9 +1702,12 @@ TEST(potrSendThreadTest, failed_data_send_does_not_record_piggyback)
     EXPECT_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
         .WillOnce(DoAll(SetArgPointee<1>(elem), Return(POTR_OK)))
         .WillRepeatedly(Return(POTR_ERR_CANCELED));
+    // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
+    // [Pre-Assert手順] - potr_internal_send_queue_pop() から、1 回目は elem を設定して POTR_OK を返し、以降は POTR_ERR_CANCELED を返す。
     EXPECT_CALL(mock_porter, potr_internal_flow_control_piggyback_limit(&ctx, POTR_PEER_NA, _))
         .WillOnce(DoAll(SetArgPointee<2>(123U), Return(1)));
     // [Pre-Assert確認_正常系] - 送出上限の相乗り関数を 1 回呼び出し、123 を受け取ること。
+    // [Pre-Assert手順] - potr_internal_flow_control_piggyback_limit() から、送出上限に 123 を設定して 1 を返す。
     EXPECT_CALL(mock_porter, potr_internal_flow_control_piggyback_complete(&ctx, POTR_PEER_NA, 123U, 0)).Times(1);
     // [Pre-Assert確認_正常系] - DATA 送出に失敗した場合は通知を記録せず予約を解除すること。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(&ctx, 0, _, _, _, _))
@@ -1672,9 +1718,12 @@ TEST(potrSendThreadTest, failed_data_send_does_not_record_piggyback)
                 return POTR_ERR_IO;
             });
     // [Pre-Assert確認_正常系] - 送出された DATA パケットを解析できること。
+    // [Pre-Assert手順] - potr_internal_udp_sendto() から、送出パケットを解析して captured に格納し、POTR_ERR_IO を返す。
     EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue))
         .WillOnce([&](potr_internal_send_queue *)
                   { cplat_atomic_store_i32(&completed, 1, CPLAT_MEMORY_ORDER_RELEASE); });
+    // [Pre-Assert確認_正常系] - potr_internal_send_queue_complete() が ctx.send_queue のアドレスを指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - potr_internal_send_queue_complete() から、completed を 1 にして戻る。
     // Act
     int actual_ret = potr_internal_send_thread_start(&ctx); // [手順] - 送信スレッドを開始する。
     while (cplat_atomic_load_i32(&completed, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
@@ -1694,6 +1743,7 @@ TEST(potrSendThreadTest, all_path_send_failure_updates_flow_last_send_only_and_p
 {
     // 1:1 ケース (時計成功 -> flow_last_data_send_at 更新、last_valid_data_send_at 不変)
     {
+        // Arrange
         NiceMock<Mock_cplat> mock_cplat;
         NiceMock<Mock_porter> mock_porter;
         potr_context ctx = {};
@@ -1717,6 +1767,7 @@ TEST(potrSendThreadTest, all_path_send_failure_updates_flow_last_send_only_and_p
         elem.payload_len = (uint16_t)sizeof(payload);
         elem.payload = payload;
         ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _)).WillByDefault(Return(POTR_ERR_EMPTY));
+        // [状態] - potr_internal_send_queue_peek() から POTR_ERR_EMPTY を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
             .WillByDefault(
                 [](cplat_monotonic_time *out)
@@ -1724,23 +1775,38 @@ TEST(potrSendThreadTest, all_path_send_failure_updates_flow_last_send_only_and_p
                     *out = cplat_monotonic_time{0, 999000000};
                     return CPLAT_OK;
                 });
+        // [状態] - cplat_monotonic_time_now() から、出力引数に 0 秒 999 [ms] の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
+        // Pre-Assert
         EXPECT_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
             .WillOnce(DoAll(SetArgPointee<1>(elem), Return(POTR_OK)))
             .WillRepeatedly(Return(POTR_ERR_CANCELED));
+        // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
+        // [Pre-Assert手順] - potr_internal_send_queue_pop() から、1 回目は elem を設定して POTR_OK を返し、以降は POTR_ERR_CANCELED を返す。
         EXPECT_CALL(mock_porter, potr_internal_udp_sendto(&ctx, 0, _, _, _, _)).WillOnce(Return(POTR_ERR_IO));
+        // [Pre-Assert確認_異常系] - potr_internal_udp_sendto() が ctx のアドレス、0 を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - potr_internal_udp_sendto() から POTR_ERR_IO を返す。
         EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(1);
+        // [Pre-Assert確認_異常系] - potr_internal_send_queue_complete() が ctx.send_queue のアドレスを指定して 1 回呼び出されること。
 
+        // Act
         ASSERT_EQ(POTR_OK, potr_internal_send_thread_start(&ctx));
+        // [確認_正常系] - potr_internal_send_thread_start() の戻り値が POTR_OK であること。
         potr_internal_send_thread_stop(&ctx);
 
+        // Assert
         EXPECT_EQ(0, ctx.health_send_state[0].last_valid_data_send_at.tv_sec);
+        // [確認_異常系] - ctx.health_send_state[0].last_valid_data_send_at.tv_sec が 0 であること。(送信失敗で DATA の送信時刻を更新しないことの確認)
         EXPECT_EQ(100000000, ctx.health_send_state[0].last_valid_data_send_at.tv_nsec);
+        // [確認_異常系] - ctx.health_send_state[0].last_valid_data_send_at.tv_nsec が 100000000 であること。
         EXPECT_EQ(0, ctx.flow_last_data_send_at.value.tv_sec);
+        // [確認_正常系] - ctx.flow_last_data_send_at.value.tv_sec が 0 であること。
         EXPECT_EQ(999000000, ctx.flow_last_data_send_at.value.tv_nsec);
+        // [確認_正常系] - ctx.flow_last_data_send_at.value.tv_nsec が 999000000 であること。(送信失敗でも最終送信時刻を更新することの確認)
     }
 
     // N:1 ケース (時計成功で peer.flow_last_data_send_at 更新、時計失敗で前回値保持)
     {
+        // Arrange_2
         NiceMock<Mock_cplat> mock_cplat;
         NiceMock<Mock_porter> mock_porter;
         potr_context ctx = {};
@@ -1768,7 +1834,10 @@ TEST(potrSendThreadTest, all_path_send_failure_updates_flow_last_send_only_and_p
         elem.payload_len = (uint16_t)sizeof(payload);
         elem.payload = payload;
         ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _)).WillByDefault(Return(POTR_ERR_EMPTY));
+        // [状態] - potr_internal_send_queue_peek() から POTR_ERR_EMPTY を返すように既定動作を設定する。
         ON_CALL(mock_porter, potr_internal_peer_find_by_id(&ctx, 5U)).WillByDefault(Return(&peer));
+        // [状態] - potr_internal_peer_find_by_id() から peer のアドレスを返すように既定動作を設定する。
+        // Pre-Assert_2
         EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_))
             .WillOnce(Return(CPLAT_ERR_UNKNOWN))
             .WillOnce(
@@ -1778,20 +1847,33 @@ TEST(potrSendThreadTest, all_path_send_failure_updates_flow_last_send_only_and_p
                     return CPLAT_OK;
                 })
             .WillRepeatedly(Return(CPLAT_ERR_UNKNOWN));
+        // [Pre-Assert確認_異常系] - cplat_monotonic_time_now() が 2 回以上呼び出されること。
+        // [Pre-Assert手順] - cplat_monotonic_time_now() から、1 回目は CPLAT_ERR_UNKNOWN を返し、2 回目は出力引数に 0 秒 888 [ms] の時刻を設定して CPLAT_OK を返し、以降は CPLAT_ERR_UNKNOWN を返す。
         EXPECT_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
             .WillOnce(DoAll(SetArgPointee<1>(elem), Return(POTR_OK)))
             .WillOnce(DoAll(SetArgPointee<1>(elem), Return(POTR_OK)))
             .WillRepeatedly(Return(POTR_ERR_CANCELED));
+        // [Pre-Assert確認_異常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 2 回以上呼び出されること。
+        // [Pre-Assert手順] - potr_internal_send_queue_pop() から、1 回目と 2 回目は elem を設定して POTR_OK を返し、以降は POTR_ERR_CANCELED を返す。
         EXPECT_CALL(mock_porter, potr_internal_udp_sendto(&ctx, 0, _, _, _, _))
             .Times(2)
             .WillRepeatedly(Return(POTR_ERR_IO));
+        // [Pre-Assert確認_異常系] - potr_internal_udp_sendto() が ctx のアドレス、0 を指定して 2 回呼び出されること。
+        // [Pre-Assert手順] - potr_internal_udp_sendto() から POTR_ERR_IO を返す。
         EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(2);
+        // [Pre-Assert確認_異常系] - potr_internal_send_queue_complete() が ctx.send_queue のアドレスを指定して 2 回呼び出されること。
 
+        // Act_2
         ASSERT_EQ(POTR_OK, potr_internal_send_thread_start(&ctx));
+        // [確認_正常系] - potr_internal_send_thread_start() の戻り値が POTR_OK であること。
         potr_internal_send_thread_stop(&ctx);
 
+        // Assert_2
         EXPECT_EQ(0, peer.flow_last_data_send_at.value.tv_sec);
+        // [確認_異常系] - peer.flow_last_data_send_at.value.tv_sec が 0 であること。
         EXPECT_EQ(888000000, peer.flow_last_data_send_at.value.tv_nsec);
+        // [確認_異常系] - peer.flow_last_data_send_at.value.tv_nsec が 888000000 であること。(時計の取得失敗では前回の値を保持することの確認)
+        // Cleanup
         delegate_real_cplat_local_lock_dispose(peer.send_window_mutex);
         delegate_real_cplat_local_lock_dispose(ctx.peers_mutex);
     }

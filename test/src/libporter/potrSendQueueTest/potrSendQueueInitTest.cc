@@ -28,7 +28,7 @@ TEST(potrSendQueueInitTest, sync_failure_1_releases_allocations)
                 }
                 allocated++;
                 return delegate_real_cplat_local_lock_create(out);
-            });
+            }); // [状態] - cplat_local_lock_create() から、通算 1 回目の生成だけ CPLAT_ERR_UNKNOWN を返し、以降は製品 (prod) の処理へ委譲するように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_condvar_create(_))
         .WillByDefault(
             [&](cplat_condvar **out)
@@ -39,7 +39,7 @@ TEST(potrSendQueueInitTest, sync_failure_1_releases_allocations)
                 }
                 allocated++;
                 return delegate_real_cplat_condvar_create(out);
-            });
+            }); // [状態] - cplat_condvar_create() から、通算 1 回目の生成だけ CPLAT_ERR_UNKNOWN を返し、以降は製品 (prod) の処理へ委譲するように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_dispose(_))
         .WillByDefault(
             [&](cplat_local_lock *p)
@@ -49,7 +49,7 @@ TEST(potrSendQueueInitTest, sync_failure_1_releases_allocations)
                     disposed++;
                 }
                 delegate_real_cplat_local_lock_dispose(p);
-            });
+            }); // [状態] - cplat_local_lock_dispose() から、破棄数を数えて製品 (prod) の処理へ委譲するように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_condvar_dispose(_))
         .WillByDefault(
             [&](cplat_condvar *p)
@@ -88,7 +88,7 @@ TEST(potrSendQueueInitTest, sync_failure_2_releases_allocations)
                 }
                 allocated++;
                 return delegate_real_cplat_local_lock_create(out);
-            });
+            }); // [状態] - cplat_local_lock_create() から、通算 2 回目の生成だけ CPLAT_ERR_UNKNOWN を返し、以降は製品 (prod) の処理へ委譲するように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_condvar_create(_))
         .WillByDefault(
             [&](cplat_condvar **out)
@@ -99,7 +99,7 @@ TEST(potrSendQueueInitTest, sync_failure_2_releases_allocations)
                 }
                 allocated++;
                 return delegate_real_cplat_condvar_create(out);
-            });
+            }); // [状態] - cplat_condvar_create() から、通算 2 回目の生成だけ CPLAT_ERR_UNKNOWN を返し、以降は製品 (prod) の処理へ委譲するように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_dispose(_))
         .WillByDefault(
             [&](cplat_local_lock *p)
@@ -109,7 +109,7 @@ TEST(potrSendQueueInitTest, sync_failure_2_releases_allocations)
                     disposed++;
                 }
                 delegate_real_cplat_local_lock_dispose(p);
-            });
+            }); // [状態] - cplat_local_lock_dispose() から、破棄数を数えて製品 (prod) の処理へ委譲するように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_condvar_dispose(_))
         .WillByDefault(
             [&](cplat_condvar *p)
@@ -148,7 +148,7 @@ TEST(potrSendQueueInitTest, sync_failure_3_releases_allocations)
                 }
                 allocated++;
                 return delegate_real_cplat_local_lock_create(out);
-            });
+            }); // [状態] - cplat_local_lock_create() から、通算 3 回目の生成だけ CPLAT_ERR_UNKNOWN を返し、以降は製品 (prod) の処理へ委譲するように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_condvar_create(_))
         .WillByDefault(
             [&](cplat_condvar **out)
@@ -159,7 +159,7 @@ TEST(potrSendQueueInitTest, sync_failure_3_releases_allocations)
                 }
                 allocated++;
                 return delegate_real_cplat_condvar_create(out);
-            });
+            }); // [状態] - cplat_condvar_create() から、通算 3 回目の生成だけ CPLAT_ERR_UNKNOWN を返し、以降は製品 (prod) の処理へ委譲するように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_dispose(_))
         .WillByDefault(
             [&](cplat_local_lock *p)
@@ -169,7 +169,7 @@ TEST(potrSendQueueInitTest, sync_failure_3_releases_allocations)
                     disposed++;
                 }
                 delegate_real_cplat_local_lock_dispose(p);
-            });
+            }); // [状態] - cplat_local_lock_dispose() から、破棄数を数えて製品 (prod) の処理へ委譲するように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_condvar_dispose(_))
         .WillByDefault(
             [&](cplat_condvar *p)
@@ -208,7 +208,7 @@ TEST(potrSendQueueInitTest, sync_failure_4_releases_allocations)
                 }
                 allocated++;
                 return delegate_real_cplat_local_lock_create(out);
-            });
+            }); // [状態] - cplat_local_lock_create() から、通算 4 回目の生成だけ CPLAT_ERR_UNKNOWN を返し、以降は製品 (prod) の処理へ委譲するように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_condvar_create(_))
         .WillByDefault(
             [&](cplat_condvar **out)
@@ -219,7 +219,7 @@ TEST(potrSendQueueInitTest, sync_failure_4_releases_allocations)
                 }
                 allocated++;
                 return delegate_real_cplat_condvar_create(out);
-            });
+            }); // [状態] - cplat_condvar_create() から、通算 4 回目の生成だけ CPLAT_ERR_UNKNOWN を返し、以降は製品 (prod) の処理へ委譲するように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_dispose(_))
         .WillByDefault(
             [&](cplat_local_lock *p)
@@ -229,7 +229,7 @@ TEST(potrSendQueueInitTest, sync_failure_4_releases_allocations)
                     disposed++;
                 }
                 delegate_real_cplat_local_lock_dispose(p);
-            });
+            }); // [状態] - cplat_local_lock_dispose() から、破棄数を数えて製品 (prod) の処理へ委譲するように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_condvar_dispose(_))
         .WillByDefault(
             [&](cplat_condvar *p)

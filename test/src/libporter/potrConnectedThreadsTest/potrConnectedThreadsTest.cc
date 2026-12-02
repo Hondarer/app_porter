@@ -178,17 +178,20 @@ TEST_F(potrConnectedThreadsTest, send_failure_releases_conn_without_stopping_uns
 
     int actual_ret = potr_internal_start_connected_threads(&ctx, 0, 11U, &ops);
 
-    EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, actual_ret);
-    EXPECT_EQ(1, s_calls.send_start_calls);
-    EXPECT_EQ(0, s_calls.send_stop_calls);
-    EXPECT_EQ(0, s_calls.recv_start_calls);
-    EXPECT_EQ(1, s_calls.request_close_calls);
-    EXPECT_EQ(0, s_calls.join_recv_calls);
-    EXPECT_EQ(0, s_calls.stop_health_calls);
-    EXPECT_EQ(1, s_calls.release_conn_calls);
-    EXPECT_EQ(11U, s_calls.last_request_close_gen);
-    EXPECT_EQ(11U, s_calls.last_release_conn_gen);
-    EXPECT_EQ(CPLAT_INVALID_SOCKET, ctx.tcp_conn_fd[0]);
+    EXPECT_EQ(
+        POTR_ERR_OUT_OF_MEMORY,
+        actual_ret); // [確認_異常系] - potr_internal_start_connected_threads() の戻り値が POTR_ERR_OUT_OF_MEMORY であること。
+    EXPECT_EQ(1, s_calls.send_start_calls);         // [確認_異常系] - s_calls.send_start_calls が 1 であること。
+    EXPECT_EQ(0, s_calls.send_stop_calls);          // [確認_異常系] - s_calls.send_stop_calls が 0 であること。
+    EXPECT_EQ(0, s_calls.recv_start_calls);         // [確認_異常系] - s_calls.recv_start_calls が 0 であること。
+    EXPECT_EQ(1, s_calls.request_close_calls);      // [確認_異常系] - s_calls.request_close_calls が 1 であること。
+    EXPECT_EQ(0, s_calls.join_recv_calls);          // [確認_異常系] - s_calls.join_recv_calls が 0 であること。
+    EXPECT_EQ(0, s_calls.stop_health_calls);        // [確認_異常系] - s_calls.stop_health_calls が 0 であること。
+    EXPECT_EQ(1, s_calls.release_conn_calls);       // [確認_異常系] - s_calls.release_conn_calls が 1 であること。
+    EXPECT_EQ(11U, s_calls.last_request_close_gen); // [確認_異常系] - s_calls.last_request_close_gen が 11 であること。
+    EXPECT_EQ(11U, s_calls.last_release_conn_gen);  // [確認_異常系] - s_calls.last_release_conn_gen が 11 であること。
+    EXPECT_EQ(CPLAT_INVALID_SOCKET,
+              ctx.tcp_conn_fd[0]); // [確認_異常系] - ctx.tcp_conn_fd[0] が CPLAT_INVALID_SOCKET であること。
 }
 
 // recv 開始失敗時に、この呼び出しで開始した send スレッドを停止し、対象世代を解放することの確認
@@ -199,15 +202,18 @@ TEST_F(potrConnectedThreadsTest, recv_failure_stops_send_started_by_this_call)
 
     int actual_ret = potr_internal_start_connected_threads(&ctx, 0, 12U, &ops);
 
-    EXPECT_EQ(POTR_ERR_IO, actual_ret);
-    EXPECT_EQ(1, s_calls.send_start_calls);
-    EXPECT_EQ(1, s_calls.recv_start_calls);
-    EXPECT_EQ(1, s_calls.send_stop_calls);
-    EXPECT_EQ(1, s_calls.request_close_calls);
-    EXPECT_EQ(0, s_calls.join_recv_calls);
-    EXPECT_EQ(0, s_calls.stop_health_calls);
-    EXPECT_EQ(1, s_calls.release_conn_calls);
-    EXPECT_EQ(CPLAT_INVALID_SOCKET, ctx.tcp_conn_fd[0]);
+    EXPECT_EQ(
+        POTR_ERR_IO,
+        actual_ret); // [確認_異常系] - potr_internal_start_connected_threads() の戻り値が POTR_ERR_IO であること。
+    EXPECT_EQ(1, s_calls.send_start_calls);    // [確認_異常系] - s_calls.send_start_calls が 1 であること。
+    EXPECT_EQ(1, s_calls.recv_start_calls);    // [確認_異常系] - s_calls.recv_start_calls が 1 であること。
+    EXPECT_EQ(1, s_calls.send_stop_calls);     // [確認_異常系] - s_calls.send_stop_calls が 1 であること。
+    EXPECT_EQ(1, s_calls.request_close_calls); // [確認_異常系] - s_calls.request_close_calls が 1 であること。
+    EXPECT_EQ(0, s_calls.join_recv_calls);     // [確認_異常系] - s_calls.join_recv_calls が 0 であること。
+    EXPECT_EQ(0, s_calls.stop_health_calls);   // [確認_異常系] - s_calls.stop_health_calls が 0 であること。
+    EXPECT_EQ(1, s_calls.release_conn_calls);  // [確認_異常系] - s_calls.release_conn_calls が 1 であること。
+    EXPECT_EQ(CPLAT_INVALID_SOCKET,
+              ctx.tcp_conn_fd[0]); // [確認_異常系] - ctx.tcp_conn_fd[0] が CPLAT_INVALID_SOCKET であること。
 }
 
 // recv 開始失敗時に、既存の send スレッドが停止されないことの確認
@@ -219,12 +225,14 @@ TEST_F(potrConnectedThreadsTest, recv_failure_keeps_preexisting_send_thread_runn
 
     int actual_ret = potr_internal_start_connected_threads(&ctx, 0, 13U, &ops);
 
-    EXPECT_EQ(POTR_ERR_IO, actual_ret);
-    EXPECT_EQ(0, s_calls.send_start_calls);
-    EXPECT_EQ(1, s_calls.recv_start_calls);
-    EXPECT_EQ(0, s_calls.send_stop_calls);
-    EXPECT_EQ(1, s_calls.request_close_calls);
-    EXPECT_EQ(1, s_calls.release_conn_calls);
+    EXPECT_EQ(
+        POTR_ERR_IO,
+        actual_ret); // [確認_異常系] - potr_internal_start_connected_threads() の戻り値が POTR_ERR_IO であること。
+    EXPECT_EQ(0, s_calls.send_start_calls);    // [確認_異常系] - s_calls.send_start_calls が 0 であること。
+    EXPECT_EQ(1, s_calls.recv_start_calls);    // [確認_異常系] - s_calls.recv_start_calls が 1 であること。
+    EXPECT_EQ(0, s_calls.send_stop_calls);     // [確認_異常系] - s_calls.send_stop_calls が 0 であること。
+    EXPECT_EQ(1, s_calls.request_close_calls); // [確認_異常系] - s_calls.request_close_calls が 1 であること。
+    EXPECT_EQ(1, s_calls.release_conn_calls);  // [確認_異常系] - s_calls.release_conn_calls が 1 であること。
 }
 
 // bootstrap ping 失敗時に request_close -> join_recv -> send_stop -> release_conn の順で回収することの確認
@@ -235,14 +243,21 @@ TEST_F(potrConnectedThreadsTest, bootstrap_ping_failure_rolls_back_in_order)
 
     int actual_ret = potr_internal_start_connected_threads(&ctx, 0, 14U, &ops);
 
-    EXPECT_EQ(POTR_ERR_DISCONNECTED, actual_ret);
-    EXPECT_EQ(1, s_calls.request_close_calls);
-    EXPECT_EQ(1, s_calls.join_recv_calls);
-    EXPECT_EQ(0, s_calls.stop_health_calls);
-    EXPECT_EQ(1, s_calls.send_stop_calls);
-    EXPECT_EQ(1, s_calls.release_conn_calls);
-    EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.running[0], CPLAT_MEMORY_ORDER_RELAXED));
-    EXPECT_EQ(CPLAT_INVALID_SOCKET, ctx.tcp_conn_fd[0]);
+    EXPECT_EQ(
+        POTR_ERR_DISCONNECTED,
+        actual_ret); // [確認_異常系] - potr_internal_start_connected_threads() の戻り値が POTR_ERR_DISCONNECTED であること。
+    EXPECT_EQ(1, s_calls.request_close_calls); // [確認_異常系] - s_calls.request_close_calls が 1 であること。
+    EXPECT_EQ(1, s_calls.join_recv_calls);     // [確認_異常系] - s_calls.join_recv_calls が 1 であること。
+    EXPECT_EQ(0, s_calls.stop_health_calls);   // [確認_異常系] - s_calls.stop_health_calls が 0 であること。
+    EXPECT_EQ(1, s_calls.send_stop_calls);     // [確認_異常系] - s_calls.send_stop_calls が 1 であること。
+    EXPECT_EQ(1, s_calls.release_conn_calls);  // [確認_異常系] - s_calls.release_conn_calls が 1 であること。
+    EXPECT_EQ(
+        0,
+        cplat_atomic_load_i32(
+            &ctx.running[0],
+            CPLAT_MEMORY_ORDER_RELAXED)); // [確認_異常系] - cplat_atomic_load_i32() の戻り値が 0 であること。(ctx.running[0] が停止状態になったことの確認)
+    EXPECT_EQ(CPLAT_INVALID_SOCKET,
+              ctx.tcp_conn_fd[0]); // [確認_異常系] - ctx.tcp_conn_fd[0] が CPLAT_INVALID_SOCKET であること。
 }
 
 // health スレッド開始失敗時に recv と新規 send スレッドがロールバックされることの確認
@@ -253,17 +268,20 @@ TEST_F(potrConnectedThreadsTest, health_failure_rolls_back_recv_and_new_send_thr
 
     int actual_ret = potr_internal_start_connected_threads(&ctx, 0, 15U, &ops);
 
-    EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, actual_ret);
-    EXPECT_EQ(1, s_calls.send_start_calls);
-    EXPECT_EQ(1, s_calls.recv_start_calls);
-    EXPECT_EQ(1, s_calls.tcp_send_ping_calls);
-    EXPECT_EQ(1, s_calls.health_start_calls);
-    EXPECT_EQ(1, s_calls.request_close_calls);
-    EXPECT_EQ(1, s_calls.join_recv_calls);
-    EXPECT_EQ(0, s_calls.stop_health_calls);
-    EXPECT_EQ(1, s_calls.send_stop_calls);
-    EXPECT_EQ(1, s_calls.release_conn_calls);
-    EXPECT_EQ(CPLAT_INVALID_SOCKET, ctx.tcp_conn_fd[0]);
+    EXPECT_EQ(
+        POTR_ERR_OUT_OF_MEMORY,
+        actual_ret); // [確認_異常系] - potr_internal_start_connected_threads() の戻り値が POTR_ERR_OUT_OF_MEMORY であること。
+    EXPECT_EQ(1, s_calls.send_start_calls);    // [確認_異常系] - s_calls.send_start_calls が 1 であること。
+    EXPECT_EQ(1, s_calls.recv_start_calls);    // [確認_異常系] - s_calls.recv_start_calls が 1 であること。
+    EXPECT_EQ(1, s_calls.tcp_send_ping_calls); // [確認_異常系] - s_calls.tcp_send_ping_calls が 1 であること。
+    EXPECT_EQ(1, s_calls.health_start_calls);  // [確認_異常系] - s_calls.health_start_calls が 1 であること。
+    EXPECT_EQ(1, s_calls.request_close_calls); // [確認_異常系] - s_calls.request_close_calls が 1 であること。
+    EXPECT_EQ(1, s_calls.join_recv_calls);     // [確認_異常系] - s_calls.join_recv_calls が 1 であること。
+    EXPECT_EQ(0, s_calls.stop_health_calls);   // [確認_異常系] - s_calls.stop_health_calls が 0 であること。
+    EXPECT_EQ(1, s_calls.send_stop_calls);     // [確認_異常系] - s_calls.send_stop_calls が 1 であること。
+    EXPECT_EQ(1, s_calls.release_conn_calls);  // [確認_異常系] - s_calls.release_conn_calls が 1 であること。
+    EXPECT_EQ(CPLAT_INVALID_SOCKET,
+              ctx.tcp_conn_fd[0]); // [確認_異常系] - ctx.tcp_conn_fd[0] が CPLAT_INVALID_SOCKET であること。
 }
 
 // health スレッド開始失敗時に、既存の send スレッドが停止されないことの確認
@@ -275,12 +293,14 @@ TEST_F(potrConnectedThreadsTest, health_failure_keeps_preexisting_send_thread_ru
 
     int actual_ret = potr_internal_start_connected_threads(&ctx, 0, 16U, &ops);
 
-    EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, actual_ret);
-    EXPECT_EQ(0, s_calls.send_start_calls);
-    EXPECT_EQ(0, s_calls.send_stop_calls);
-    EXPECT_EQ(1, s_calls.request_close_calls);
-    EXPECT_EQ(1, s_calls.join_recv_calls);
-    EXPECT_EQ(1, s_calls.release_conn_calls);
+    EXPECT_EQ(
+        POTR_ERR_OUT_OF_MEMORY,
+        actual_ret); // [確認_異常系] - potr_internal_start_connected_threads() の戻り値が POTR_ERR_OUT_OF_MEMORY であること。
+    EXPECT_EQ(0, s_calls.send_start_calls);    // [確認_異常系] - s_calls.send_start_calls が 0 であること。
+    EXPECT_EQ(0, s_calls.send_stop_calls);     // [確認_異常系] - s_calls.send_stop_calls が 0 であること。
+    EXPECT_EQ(1, s_calls.request_close_calls); // [確認_異常系] - s_calls.request_close_calls が 1 であること。
+    EXPECT_EQ(1, s_calls.join_recv_calls);     // [確認_異常系] - s_calls.join_recv_calls が 1 であること。
+    EXPECT_EQ(1, s_calls.release_conn_calls);  // [確認_異常系] - s_calls.release_conn_calls が 1 であること。
 }
 
 // 非 primary path では send スレッドが操作されないことの確認
@@ -291,12 +311,15 @@ TEST_F(potrConnectedThreadsTest, non_primary_path_does_not_touch_send_thread)
 
     int actual_ret = potr_internal_start_connected_threads(&ctx, 1, 17U, &ops);
 
-    EXPECT_EQ(POTR_ERR_IO, actual_ret);
-    EXPECT_EQ(0, s_calls.send_start_calls);
-    EXPECT_EQ(0, s_calls.send_stop_calls);
-    EXPECT_EQ(1, s_calls.request_close_calls);
-    EXPECT_EQ(1, s_calls.release_conn_calls);
-    EXPECT_EQ(CPLAT_INVALID_SOCKET, ctx.tcp_conn_fd[1]);
+    EXPECT_EQ(
+        POTR_ERR_IO,
+        actual_ret); // [確認_異常系] - potr_internal_start_connected_threads() の戻り値が POTR_ERR_IO であること。
+    EXPECT_EQ(0, s_calls.send_start_calls);    // [確認_異常系] - s_calls.send_start_calls が 0 であること。
+    EXPECT_EQ(0, s_calls.send_stop_calls);     // [確認_異常系] - s_calls.send_stop_calls が 0 であること。
+    EXPECT_EQ(1, s_calls.request_close_calls); // [確認_異常系] - s_calls.request_close_calls が 1 であること。
+    EXPECT_EQ(1, s_calls.release_conn_calls);  // [確認_異常系] - s_calls.release_conn_calls が 1 であること。
+    EXPECT_EQ(CPLAT_INVALID_SOCKET,
+              ctx.tcp_conn_fd[1]); // [確認_異常系] - ctx.tcp_conn_fd[1] が CPLAT_INVALID_SOCKET であること。
 }
 
 // 全段成功時に ping 状態が設定され、ロールバックが発生しないことの確認
@@ -306,16 +329,20 @@ TEST_F(potrConnectedThreadsTest, success_sets_ping_state_without_rollback)
 
     int actual_ret = potr_internal_start_connected_threads(&ctx, 0, 18U, &ops);
 
-    EXPECT_EQ(POTR_OK, actual_ret);
-    EXPECT_EQ(1, s_calls.send_start_calls);
-    EXPECT_EQ(1, s_calls.recv_start_calls);
-    EXPECT_EQ(1, s_calls.tcp_send_ping_calls);
-    EXPECT_EQ(1, s_calls.health_start_calls);
-    EXPECT_EQ(0, s_calls.request_close_calls);
-    EXPECT_EQ(0, s_calls.join_recv_calls);
-    EXPECT_EQ(0, s_calls.release_conn_calls);
-    EXPECT_EQ(0, s_calls.send_stop_calls);
-    EXPECT_EQ((int)POTR_PING_STATE_UNDEFINED, s_calls.last_set_ping_state);
+    EXPECT_EQ(POTR_OK,
+              actual_ret); // [確認_正常系] - potr_internal_start_connected_threads() の戻り値が POTR_OK であること。
+    EXPECT_EQ(1, s_calls.send_start_calls);    // [確認_正常系] - s_calls.send_start_calls が 1 であること。
+    EXPECT_EQ(1, s_calls.recv_start_calls);    // [確認_正常系] - s_calls.recv_start_calls が 1 であること。
+    EXPECT_EQ(1, s_calls.tcp_send_ping_calls); // [確認_正常系] - s_calls.tcp_send_ping_calls が 1 であること。
+    EXPECT_EQ(1, s_calls.health_start_calls);  // [確認_正常系] - s_calls.health_start_calls が 1 であること。
+    EXPECT_EQ(0, s_calls.request_close_calls); // [確認_正常系] - s_calls.request_close_calls が 0 であること。
+    EXPECT_EQ(0, s_calls.join_recv_calls);     // [確認_正常系] - s_calls.join_recv_calls が 0 であること。
+    EXPECT_EQ(0, s_calls.release_conn_calls);  // [確認_正常系] - s_calls.release_conn_calls が 0 であること。
+    EXPECT_EQ(0, s_calls.send_stop_calls);     // [確認_正常系] - s_calls.send_stop_calls が 0 であること。
+    EXPECT_EQ(
+        (int)POTR_PING_STATE_UNDEFINED,
+        s_calls
+            .last_set_ping_state); // [確認_正常系] - s_calls.last_set_ping_state が POTR_PING_STATE_UNDEFINED であること。
 }
 
 // recv スレッド起動前に ping 状態が初期化され、起動後の受信結果を上書きしないことの確認
@@ -327,7 +354,11 @@ TEST_F(potrConnectedThreadsTest, ping_state_is_reset_before_recv_start)
 
     int actual_ret = potr_internal_start_connected_threads(&ctx, 1, 19U, &ops);
 
-    EXPECT_EQ(POTR_OK, actual_ret);
-    EXPECT_EQ(1, s_calls.set_ping_state_calls);
-    EXPECT_EQ((int)POTR_PING_STATE_UNDEFINED, s_calls.ping_state_at_recv_start);
+    EXPECT_EQ(POTR_OK,
+              actual_ret); // [確認_正常系] - potr_internal_start_connected_threads() の戻り値が POTR_OK であること。
+    EXPECT_EQ(1, s_calls.set_ping_state_calls); // [確認_正常系] - s_calls.set_ping_state_calls が 1 であること。
+    EXPECT_EQ(
+        (int)POTR_PING_STATE_UNDEFINED,
+        s_calls
+            .ping_state_at_recv_start); // [確認_正常系] - s_calls.ping_state_at_recv_start が POTR_PING_STATE_UNDEFINED であること。
 }

@@ -218,11 +218,13 @@ TEST_F(potrSendQueueTest, wait_ticket_returns_after_entries_complete)
     // Act
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_pop(&q, &elem, &running));
     // [手順] - 1 件目を取り出す。
+    // [状態確認] - potr_internal_send_queue_pop() の戻り値が POTR_OK であること。
     potr_internal_send_queue_complete(&q); // [手順] - 1 件目を完了させる。
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     int done_after_first = waiter_done.load();
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_pop(&q, &elem, &running));
     // [手順] - 2 件目を取り出す。
+    // [状態確認] - potr_internal_send_queue_pop() の戻り値が POTR_OK であること。
     potr_internal_send_queue_complete(&q); // [手順] - 2 件目を完了させる。
     waiter.join();
 
@@ -257,10 +259,12 @@ TEST_F(potrSendQueueTest, complete_failed_reports_failure_to_covering_tickets)
     // Act
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_pop(&q, &elem, &running));
     // [手順] - 1 件目を取り出す。
+    // [状態確認] - potr_internal_send_queue_pop() の戻り値が POTR_OK であること。
     potr_internal_send_queue_complete(&q); // [手順] - 1 件目を成功として完了させる。
     int result_before_failure = potr_internal_send_queue_ticket_result(&q, tickets[0]);
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_pop(&q, &elem, &running));
     // [手順] - 2 件目を取り出す。
+    // [状態確認] - potr_internal_send_queue_pop() の戻り値が POTR_OK であること。
     potr_internal_send_queue_complete_failed(&q, POTR_ERR_DISCONNECTED); // [手順] - 2 件目を送信失敗として完了させる。
 
     // Assert
@@ -314,6 +318,7 @@ TEST_F(potrSendQueueTest, check_space_returns_ok_when_space_is_enough)
         4); // [手順] - エントリを積んでいない depth=4 のキューへ、容量と同じ 4 件を指定して potr_internal_send_queue_check_space() を呼び出す。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload),
                                                      nullptr)); // [手順] - 1 件を登録する。
+    // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
     int actual_ret_one = potr_internal_send_queue_check_space(
         &q,
         3); // [手順] - 1 件登録済みのキューへ、容量 - 1 の 3 件を指定して potr_internal_send_queue_check_space() を呼び出す。
@@ -465,11 +470,13 @@ TEST_F(potrSendQueueTest, deferred_entry_does_not_block_wait_ticket_of_next_entr
 
     // Act
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&q, &elem)); // [手順] - 1 件目を取り出す。
-    potr_internal_send_queue_defer(&q);                              // [手順] - 1 件目を保留する。
+    // [状態確認] - potr_internal_send_queue_try_pop() の戻り値が POTR_OK であること。
+    potr_internal_send_queue_defer(&q); // [手順] - 1 件目を保留する。
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     int done_after_defer = waiter_done.load();
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&q, &elem)); // [手順] - 2 件目を取り出す。
-    potr_internal_send_queue_complete(&q);                           // [手順] - 2 件目を完了させる。
+    // [状態確認] - potr_internal_send_queue_try_pop() の戻り値が POTR_OK であること。
+    potr_internal_send_queue_complete(&q); // [手順] - 2 件目を完了させる。
     waiter.join();
 
     // Assert
@@ -652,7 +659,7 @@ TEST(potrSendQueueUninitializedTest, wake_flow_does_nothing_for_uninitialized_qu
     NiceMock<Mock_cplat> mock_cplat;
     potr_internal_send_queue uninit_q;
     memset(&uninit_q, 0,
-           sizeof(uninit_q)); // [状態] - memset で 0 にしただけで mutex が NULL の未初期化のキューを用意する。
+           sizeof(uninit_q)); // [状態] - memset() で 0 にしただけで mutex が NULL の未初期化のキューを用意する。
 
     // Pre-Assert
 

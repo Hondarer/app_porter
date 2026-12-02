@@ -59,10 +59,14 @@ TEST(potrServiceCloseTest, udp_stop_precedes_shared_cleanup)
     std::vector<int> order;
     ctx.send_thread = reinterpret_cast<cplat_thread *>(&token);
     ON_CALL(mock_cplat, cplat_free(&ctx)).WillByDefault([&](void *) { order.push_back(5); });
+    // [状態] - cplat_free() から、order に 5 を追加して戻るように既定動作を設定する。
     ON_CALL(mock_porter, api_context_dispose_resources(_)).WillByDefault([&](potr_context *) { order.push_back(4); });
+    // [状態] - api_context_dispose_resources() から、order に 4 を追加して戻るように既定動作を設定する。
     ON_CALL(mock_porter, api_context_dispose_tcp_sync(_)).WillByDefault([&](potr_context *) { order.push_back(3); });
+    // [状態] - api_context_dispose_tcp_sync() から、order に 3 を追加して戻るように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_send_queue_dispose(_))
         .WillByDefault([&](potr_internal_send_queue *) { order.push_back(2); });
+    // [状態] - potr_internal_send_queue_dispose() から、order に 2 を追加して戻るように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_send_thread_stop(_))
         .WillByDefault(
             [&](potr_context *p)
@@ -70,6 +74,7 @@ TEST(potrServiceCloseTest, udp_stop_precedes_shared_cleanup)
                 order.push_back(1);
                 p->send_thread = nullptr;
             });
+    // [状態] - potr_internal_send_thread_stop() から、order に 1 を追加し、send_thread を nullptr にして戻るように既定動作を設定する。
     // Pre-Assert
     EXPECT_CALL(mock_porter, api_context_dispose_resources(&ctx)).Times(1);
     // [Pre-Assert確認_正常系] - 通常終了で共通解放を一度呼ぶこと。
@@ -95,10 +100,14 @@ TEST(potrServiceCloseTest, tcp_stop_precedes_shared_cleanup)
     std::vector<int> order;
     ctx.send_thread = reinterpret_cast<cplat_thread *>(&token);
     ON_CALL(mock_cplat, cplat_free(&ctx)).WillByDefault([&](void *) { order.push_back(5); });
+    // [状態] - cplat_free() から、order に 5 を追加して戻るように既定動作を設定する。
     ON_CALL(mock_porter, api_context_dispose_resources(_)).WillByDefault([&](potr_context *) { order.push_back(4); });
+    // [状態] - api_context_dispose_resources() から、order に 4 を追加して戻るように既定動作を設定する。
     ON_CALL(mock_porter, api_context_dispose_tcp_sync(_)).WillByDefault([&](potr_context *) { order.push_back(3); });
+    // [状態] - api_context_dispose_tcp_sync() から、order に 3 を追加して戻るように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_send_queue_dispose(_))
         .WillByDefault([&](potr_internal_send_queue *) { order.push_back(2); });
+    // [状態] - potr_internal_send_queue_dispose() から、order に 2 を追加して戻るように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_connect_thread_stop(_))
         .WillByDefault(
             [&](potr_context *p)
@@ -106,6 +115,7 @@ TEST(potrServiceCloseTest, tcp_stop_precedes_shared_cleanup)
                 order.push_back(1);
                 p->send_thread = nullptr;
             });
+    // [状態] - potr_internal_connect_thread_stop() から、order に 1 を追加し、send_thread を nullptr にして戻るように既定動作を設定する。
     // Pre-Assert
     EXPECT_CALL(mock_porter, api_context_dispose_resources(&ctx)).Times(1);
     // [Pre-Assert確認_正常系] - 通常終了で共通解放を一度呼ぶこと。
@@ -168,6 +178,7 @@ TEST(potrServiceCloseTest, tcp_close_without_active_path_after_data_returns_disc
                 *out = cplat_monotonic_time{1, 0};
                 return CPLAT_OK;
             });
+    // [状態] - cplat_monotonic_time_now() から、出力引数に 1 秒 0 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_free(&ctx)).WillByDefault(Return()); // [状態] - スタック上の ctx は解放しない。
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_local_lock_lock(_, _)).Times(AnyNumber());
@@ -207,11 +218,14 @@ TEST(potrServiceCloseTest, tcp_close_after_peer_fin_without_post_fin_send_return
                 *out = cplat_monotonic_time{1, 0};
                 return CPLAT_OK;
             });
+    // [状態] - cplat_monotonic_time_now() から、出力引数に 1 秒 0 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_free(&ctx)).WillByDefault(Return()); // [状態] - スタック上の ctx は解放しない。
 
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_local_lock_lock(_, _)).Times(AnyNumber());
+    // [Pre-Assert確認_正常系] - cplat_local_lock_lock() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.send_window_mutex, _)).Times(AtLeast(1));
+    // [Pre-Assert確認_正常系] - cplat_local_lock_lock() が ctx.send_window_mutex を指定して 1 回以上呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_tcp_send_control_packet(_, _)).Times(0);
     // [Pre-Assert確認_正常系] - 相手 FIN 受理済みのため FIN を送信しないこと。
     EXPECT_CALL(mock_cplat, cplat_condvar_wait(_, _, _)).Times(0);
@@ -250,11 +264,14 @@ TEST(potrServiceCloseTest, tcp_close_after_peer_fin_with_post_fin_send_returns_d
                 *out = cplat_monotonic_time{1, 0};
                 return CPLAT_OK;
             });
+    // [状態] - cplat_monotonic_time_now() から、出力引数に 1 秒 0 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_free(&ctx)).WillByDefault(Return()); // [状態] - スタック上の ctx は解放しない。
 
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_local_lock_lock(_, _)).Times(AnyNumber());
+    // [Pre-Assert確認_異常系] - cplat_local_lock_lock() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.send_window_mutex, _)).Times(AtLeast(1));
+    // [Pre-Assert確認_異常系] - cplat_local_lock_lock() が ctx.send_window_mutex を指定して 1 回以上呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_tcp_send_control_packet(_, _)).Times(0);
     // [Pre-Assert確認_異常系] - 相手 FIN 受理済みのため FIN を送信しないこと。
     EXPECT_CALL(mock_cplat, cplat_condvar_wait(_, _, _)).Times(0);
@@ -301,11 +318,14 @@ TEST(potrServiceCloseTest, tcp_close_returns_ok_immediately_when_paths_drop_duri
                 *out = cplat_monotonic_time{1, 0};
                 return CPLAT_OK;
             });
+    // [状態] - cplat_monotonic_time_now() から、出力引数に 1 秒 0 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_free(&ctx)).WillByDefault(Return()); // [状態] - スタック上の ctx は解放しない。
 
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_local_lock_lock(_, _)).Times(AnyNumber());
+    // [Pre-Assert確認_正常系] - cplat_local_lock_lock() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_local_lock_unlock(_)).Times(AnyNumber());
+    // [Pre-Assert確認_正常系] - cplat_local_lock_unlock() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.tcp_close_mutex, _)).WillRepeatedly(Return(CPLAT_OK));
     // [Pre-Assert確認_正常系] - cplat_local_lock_lock() が ctx.tcp_close_mutex を指定して任意の回数呼び出されること。
     // [Pre-Assert手順] - cplat_local_lock_lock() から、本物でないトークンであるため実関数へ委譲せず戻る。
@@ -314,6 +334,7 @@ TEST(potrServiceCloseTest, tcp_close_returns_ok_immediately_when_paths_drop_duri
     // [Pre-Assert手順] - cplat_local_lock_unlock() から、本物でないトークンであるため実関数へ委譲せず戻る。
     EXPECT_CALL(mock_porter, potr_internal_tcp_send_control_packet(_, _)).WillOnce(Return(POTR_OK));
     // [Pre-Assert確認_正常系] - FIN を 1 回送信すること。
+    // [Pre-Assert手順] - potr_internal_tcp_send_control_packet() から POTR_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_condvar_wait(ctx.tcp_close_cv, ctx.tcp_close_mutex,
                                                Truly([](cplat_timespan timeout)
                                                      { return timeout.tv_sec == 5 && timeout.tv_nsec == 0; })))
@@ -324,6 +345,7 @@ TEST(potrServiceCloseTest, tcp_close_returns_ok_immediately_when_paths_drop_duri
                 return CPLAT_OK;
             });
     // [Pre-Assert確認_正常系] - 起床時に全経路切断済みなら 1 回の待機でループを終了しタイムアウトまで待たないこと。
+    // [Pre-Assert手順] - cplat_condvar_wait() から、tcp_active_paths を 0 にして CPLAT_OK を返す。
 
     // Act
     int actual_ret = potr_service_close(
@@ -367,11 +389,14 @@ TEST(potrServiceCloseTest, tcp_close_returns_disconnected_immediately_when_paths
                 *out = cplat_monotonic_time{1, 0};
                 return CPLAT_OK;
             });
+    // [状態] - cplat_monotonic_time_now() から、出力引数に 1 秒 0 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_free(&ctx)).WillByDefault(Return()); // [状態] - スタック上の ctx は解放しない。
 
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_local_lock_lock(_, _)).Times(AnyNumber());
+    // [Pre-Assert確認_正常系] - cplat_local_lock_lock() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_local_lock_unlock(_)).Times(AnyNumber());
+    // [Pre-Assert確認_正常系] - cplat_local_lock_unlock() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.tcp_close_mutex, _)).WillRepeatedly(Return(CPLAT_OK));
     // [Pre-Assert確認_正常系] - cplat_local_lock_lock() が ctx.tcp_close_mutex を指定して任意の回数呼び出されること。
     // [Pre-Assert手順] - cplat_local_lock_lock() から、本物でないトークンであるため実関数へ委譲せず戻る。
@@ -380,6 +405,7 @@ TEST(potrServiceCloseTest, tcp_close_returns_disconnected_immediately_when_paths
     // [Pre-Assert手順] - cplat_local_lock_unlock() から、本物でないトークンであるため実関数へ委譲せず戻る。
     EXPECT_CALL(mock_porter, potr_internal_tcp_send_control_packet(_, _)).WillOnce(Return(POTR_OK));
     // [Pre-Assert確認_正常系] - FIN を 1 回送信すること。
+    // [Pre-Assert手順] - potr_internal_tcp_send_control_packet() から POTR_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_condvar_wait(ctx.tcp_close_cv, ctx.tcp_close_mutex,
                                                Truly([](cplat_timespan timeout)
                                                      { return timeout.tv_sec == 5 && timeout.tv_nsec == 0; })))
@@ -390,6 +416,7 @@ TEST(potrServiceCloseTest, tcp_close_returns_disconnected_immediately_when_paths
                 return CPLAT_OK;
             });
     // [Pre-Assert確認_異常系] - 起床時に全経路切断済みなら 1 回の待機でループを終了しタイムアウトまで待たないこと。
+    // [Pre-Assert手順] - cplat_condvar_wait() から、tcp_active_paths を 0 にして CPLAT_OK を返す。
 
     // Act
     int actual_ret = potr_service_close(
@@ -433,11 +460,14 @@ TEST(potrServiceCloseTest, tcp_close_returns_ok_immediately_when_peer_fin_and_pa
                 *out = cplat_monotonic_time{1, 0};
                 return CPLAT_OK;
             });
+    // [状態] - cplat_monotonic_time_now() から、出力引数に 1 秒 0 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_free(&ctx)).WillByDefault(Return()); // [状態] - スタック上の ctx は解放しない。
 
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_local_lock_lock(_, _)).Times(AnyNumber());
+    // [Pre-Assert確認_正常系] - cplat_local_lock_lock() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_local_lock_unlock(_)).Times(AnyNumber());
+    // [Pre-Assert確認_正常系] - cplat_local_lock_unlock() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.tcp_close_mutex, _)).WillRepeatedly(Return(CPLAT_OK));
     // [Pre-Assert確認_正常系] - cplat_local_lock_lock() が ctx.tcp_close_mutex を指定して任意の回数呼び出されること。
     // [Pre-Assert手順] - cplat_local_lock_lock() から、本物でないトークンであるため実関数へ委譲せず戻る。
@@ -446,6 +476,7 @@ TEST(potrServiceCloseTest, tcp_close_returns_ok_immediately_when_peer_fin_and_pa
     // [Pre-Assert手順] - cplat_local_lock_unlock() から、本物でないトークンであるため実関数へ委譲せず戻る。
     EXPECT_CALL(mock_porter, potr_internal_tcp_send_control_packet(_, _)).WillOnce(Return(POTR_OK));
     // [Pre-Assert確認_正常系] - FIN を 1 回送信すること。
+    // [Pre-Assert手順] - potr_internal_tcp_send_control_packet() から POTR_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_condvar_wait(ctx.tcp_close_cv, ctx.tcp_close_mutex,
                                                Truly([](cplat_timespan timeout)
                                                      { return timeout.tv_sec == 5 && timeout.tv_nsec == 0; })))
@@ -457,6 +488,7 @@ TEST(potrServiceCloseTest, tcp_close_returns_ok_immediately_when_peer_fin_and_pa
                 return CPLAT_OK;
             });
     // [Pre-Assert確認_正常系] - 起床時に相手 FIN 受理かつ全経路切断済みなら 1 回の待機で終了すること。
+    // [Pre-Assert手順] - cplat_condvar_wait() から、tcp_peer_fin_received を 1、tcp_active_paths を 0 にして CPLAT_OK を返す。
 
     // Act
     int actual_ret = potr_service_close(

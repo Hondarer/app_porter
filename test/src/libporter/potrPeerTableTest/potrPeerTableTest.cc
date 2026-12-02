@@ -21,7 +21,8 @@ TEST(potrPeerTableTest, allocation_failure_does_not_retain_table)
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     ctx.max_peers = 2;
-    ON_CALL(mock_cplat, cplat_calloc(_, _)).WillByDefault(Return(nullptr));
+    ON_CALL(mock_cplat, cplat_calloc(_, _))
+        .WillByDefault(Return(nullptr)); // [状態] - cplat_calloc() から nullptr を返すように既定動作を設定する。
     // Act
     int actual_ret = potr_internal_peer_table_init(&ctx); // [手順] - ピアテーブルの初期化を失敗させる。
     // Assert
@@ -39,7 +40,9 @@ TEST(potrPeerTableTest, mutex_failure_does_not_retain_table)
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     ctx.max_peers = 2;
-    ON_CALL(mock_cplat, cplat_local_lock_create(_)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
+    ON_CALL(mock_cplat, cplat_local_lock_create(_))
+        .WillByDefault(Return(
+            CPLAT_ERR_UNKNOWN)); // [状態] - cplat_local_lock_create() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
     // Act
     int actual_ret = potr_internal_peer_table_init(&ctx); // [手順] - ピアテーブルの初期化を失敗させる。
     // Assert
@@ -77,19 +80,27 @@ TEST(potrPeerTableTest, peer_mutex_failure_rolls_back_windows)
     ctx.peers = &peer;
     ctx.max_peers = 1;
     cplat_ipv4_endpoint sender = {};
-    ON_CALL(mock_cplat, cplat_random_bytes(_, _)).WillByDefault(Return(CPLAT_OK));
-    ON_CALL(mock_cplat, cplat_utc_time_now(_)).WillByDefault(Return(CPLAT_OK));
-    ON_CALL(mock_porter, potr_internal_window_init(_, _, _, _)).WillByDefault(Return(POTR_OK));
+    ON_CALL(mock_cplat, cplat_random_bytes(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_random_bytes() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_utc_time_now(_))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_utc_time_now() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_window_init(_, _, _, _))
+        .WillByDefault(
+            Return(POTR_OK)); // [状態] - potr_internal_window_init() から POTR_OK を返すように既定動作を設定する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_local_lock_create(_)).WillOnce(Return(CPLAT_ERR_UNKNOWN));
-
-    // [Pre-Assert確認_異常系] - ピアの送信ロックを 1 回作成すること。
-    // [Pre-Assert手順] - 生成失敗を返す。
-    EXPECT_CALL(mock_porter, potr_internal_window_dispose(&peer.recv_window)).Times(1);
-    EXPECT_CALL(mock_porter, potr_internal_window_dispose(&peer.send_window)).Times(1);
-
-    // [Pre-Assert確認_異常系] - 初期化済みの送受信ウィンドウを各 1 回破棄すること。
+    EXPECT_CALL(mock_cplat, cplat_local_lock_create(_))
+        .WillOnce(
+            Return(CPLAT_ERR_UNKNOWN)); // [Pre-Assert確認_異常系] - cplat_local_lock_create() が 1 回呼び出されること。
+    // [Pre-Assert手順] - cplat_local_lock_create() から CPLAT_ERR_UNKNOWN を返す。
+    EXPECT_CALL(mock_porter, potr_internal_window_dispose(&peer.recv_window))
+        .Times(
+            1); // [Pre-Assert確認_異常系] - potr_internal_window_dispose() が peer.recv_window を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_window_dispose(&peer.send_window))
+        .Times(
+            1); // [Pre-Assert確認_異常系] - potr_internal_window_dispose() が peer.send_window を指定して 1 回呼び出されること。
 
     // Act
     auto *result = potr_internal_peer_create(&ctx, &sender, 0); // [手順] - ピア生成中のロック作成を失敗させる。

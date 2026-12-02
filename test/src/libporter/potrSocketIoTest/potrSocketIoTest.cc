@@ -133,7 +133,10 @@ TEST(potrSocketIoTest, udp_sendto_immediate_success)
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_socket_watch_sendto(ctx.udp_watch[0], payload, sizeof(payload), &ep, _, _))
         .WillOnce(DoAll(SetArgPointee<4>(sizeof(payload)), Return(CPLAT_OK)));
+    // [Pre-Assert確認_正常系] - cplat_socket_watch_sendto() が ctx.udp_watch[0]、payload、sizeof(payload)、ep のアドレスを指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - cplat_socket_watch_sendto() から、送信バイト数に sizeof(payload) を設定して CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(_, _, _, _)).Times(0);
+    // [Pre-Assert確認_正常系] - cplat_socket_watch_wait_writable() が呼び出されないこと。
 
     // Act
     int actual_ret = potr_internal_udp_sendto(&ctx, 0, payload, sizeof(payload), &ep, &detail);
@@ -165,12 +168,15 @@ TEST(potrSocketIoTest, udp_sendto_retries_would_block_within_deadline)
                 *out = now;
                 return CPLAT_OK;
             });
+    // [状態] - cplat_monotonic_time_now() から、出力引数に now を設定して CPLAT_OK を返すように既定動作を設定する。
 
     // Pre-Assert
     {
         InSequence seq;
         EXPECT_CALL(mock_cplat, cplat_socket_watch_sendto(ctx.udp_watch[0], payload, sizeof(payload), &ep, _, _))
             .WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
+        // [Pre-Assert確認_正常系] - cplat_socket_watch_sendto() が ctx.udp_watch[0]、payload、sizeof(payload)、ep のアドレスを指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_watch_sendto() から CPLAT_ERR_WOULD_BLOCK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.udp_watch[0], ctx.recv_cancel, _, _))
             .WillOnce(
                 [&](cplat_socket_watch *, cplat_socket_wait_cancel *, cplat_timespan timeout, cplat_error *)
@@ -179,8 +185,12 @@ TEST(potrSocketIoTest, udp_sendto_retries_would_block_within_deadline)
                     AdvanceMs(&now, 40);
                     return CPLAT_OK;
                 });
+        // [Pre-Assert確認_正常系] - cplat_socket_watch_wait_writable() が ctx.udp_watch[0]、ctx.recv_cancel を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_watch_wait_writable() から、タイムアウト値を wait_timeouts に記録し、時刻を 40 [ms] 進めて CPLAT_OK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_watch_sendto(ctx.udp_watch[0], payload, sizeof(payload), &ep, _, _))
             .WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
+        // [Pre-Assert確認_正常系] - cplat_socket_watch_sendto() が ctx.udp_watch[0]、payload、sizeof(payload)、ep のアドレスを指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_watch_sendto() から CPLAT_ERR_WOULD_BLOCK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.udp_watch[0], ctx.recv_cancel, _, _))
             .WillOnce(
                 [&](cplat_socket_watch *, cplat_socket_wait_cancel *, cplat_timespan timeout, cplat_error *)
@@ -189,8 +199,12 @@ TEST(potrSocketIoTest, udp_sendto_retries_would_block_within_deadline)
                     AdvanceMs(&now, 30);
                     return CPLAT_OK;
                 });
+        // [Pre-Assert確認_正常系] - cplat_socket_watch_wait_writable() が ctx.udp_watch[0]、ctx.recv_cancel を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_watch_wait_writable() から、タイムアウト値を wait_timeouts に記録し、時刻を 30 [ms] 進めて CPLAT_OK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_watch_sendto(ctx.udp_watch[0], payload, sizeof(payload), &ep, _, _))
             .WillOnce(DoAll(SetArgPointee<4>(sizeof(payload)), Return(CPLAT_OK)));
+        // [Pre-Assert確認_正常系] - cplat_socket_watch_sendto() が ctx.udp_watch[0]、payload、sizeof(payload)、ep のアドレスを指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_watch_sendto() から、送信バイト数に sizeof(payload) を設定して CPLAT_OK を返す。
     }
 
     // Act
@@ -224,11 +238,14 @@ TEST(potrSocketIoTest, udp_sendto_deadline_timeout)
                 *out = now;
                 return CPLAT_OK;
             });
+    // [状態] - cplat_monotonic_time_now() から、出力引数に now を設定して CPLAT_OK を返すように既定動作を設定する。
 
     // Pre-Assert
     {
         InSequence seq;
         EXPECT_CALL(mock_cplat, cplat_socket_watch_sendto(_, _, _, _, _, _)).WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
+        // [Pre-Assert確認_異常系] - cplat_socket_watch_sendto() が 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_watch_sendto() から CPLAT_ERR_WOULD_BLOCK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(_, ctx.recv_cancel, TimespanIsMilliseconds(100), _))
             .WillOnce(
                 [&](cplat_socket_watch *, cplat_socket_wait_cancel *, cplat_timespan, cplat_error *)
@@ -236,6 +253,8 @@ TEST(potrSocketIoTest, udp_sendto_deadline_timeout)
                     AdvanceMs(&now, 100);
                     return CPLAT_ERR_TIMEOUT;
                 });
+        // [Pre-Assert確認_異常系] - cplat_socket_watch_wait_writable() が ctx.recv_cancel、100 [ms] を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_watch_wait_writable() から、時刻を 100 [ms] 進めて CPLAT_ERR_TIMEOUT を返す。
     }
 
     // Act
@@ -261,9 +280,15 @@ TEST(potrSocketIoTest, udp_sendto_canceled)
 
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(DoAll(SetArgPointee<0>(MonotonicMs(1000U)), Return(CPLAT_OK)));
+    // [状態] - cplat_monotonic_time_now() から、出力引数に MonotonicMs(1000U) を設定して CPLAT_OK を返すように既定動作を設定する。
+    // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_socket_watch_sendto(_, _, _, _, _, _)).WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
+    // [Pre-Assert確認_異常系] - cplat_socket_watch_sendto() が 1 回呼び出されること。
+    // [Pre-Assert手順] - cplat_socket_watch_sendto() から CPLAT_ERR_WOULD_BLOCK を返す。
     EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(_, ctx.recv_cancel, _, _))
         .WillOnce(Return(CPLAT_ERR_CANCELED));
+    // [Pre-Assert確認_異常系] - cplat_socket_watch_wait_writable() が ctx.recv_cancel を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - cplat_socket_watch_wait_writable() から CPLAT_ERR_CANCELED を返す。
 
     // Act
     int actual_ret = potr_internal_udp_sendto(&ctx, 0, payload, sizeof(payload), &ep, nullptr);
@@ -289,6 +314,8 @@ TEST(potrSocketIoTest, udp_sendto_short_send_returns_io)
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_socket_watch_sendto(_, _, sizeof(payload), _, _, _))
         .WillOnce(DoAll(SetArgPointee<4>(4U), Return(CPLAT_OK)));
+    // [Pre-Assert確認_異常系] - cplat_socket_watch_sendto() が sizeof(payload) を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - cplat_socket_watch_sendto() から、送信バイト数に 4 を設定して CPLAT_OK を返す。
 
     // Act
     int actual_ret = potr_internal_udp_sendto(&ctx, 0, payload, sizeof(payload), &ep, nullptr);
@@ -598,13 +625,21 @@ TEST(potrSocketIoTest, tcp_send_all_partial_then_complete)
         InSequence seq;
         EXPECT_CALL(mock_cplat, cplat_socket_watch_send(ctx.tcp_conn_watch[0], payload, 10U, _, _))
             .WillOnce(DoAll(SetArgPointee<3>(4U), Return(CPLAT_OK)));
+        // [Pre-Assert確認_正常系] - cplat_socket_watch_send() が ctx.tcp_conn_watch[0]、payload、10 を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_watch_send() から、送信バイト数に 4 を設定して CPLAT_OK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_watch_send(ctx.tcp_conn_watch[0], payload + 4, 6U, _, _))
             .WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
+        // [Pre-Assert確認_正常系] - cplat_socket_watch_send() が ctx.tcp_conn_watch[0]、payload + 4、6 を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_watch_send() から CPLAT_ERR_WOULD_BLOCK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.tcp_conn_watch[0], ctx.tcp_conn_cancel[0],
                                                                  TimespanIsMilliseconds(100), _))
             .WillOnce(Return(CPLAT_OK));
+        // [Pre-Assert確認_正常系] - cplat_socket_watch_wait_writable() が ctx.tcp_conn_watch[0]、ctx.tcp_conn_cancel[0]、100 [ms] を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_watch_wait_writable() から CPLAT_OK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_watch_send(ctx.tcp_conn_watch[0], payload + 4, 6U, _, _))
             .WillOnce(DoAll(SetArgPointee<3>(6U), Return(CPLAT_OK)));
+        // [Pre-Assert確認_正常系] - cplat_socket_watch_send() が ctx.tcp_conn_watch[0]、payload + 4、6 を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_watch_send() から、送信バイト数に 6 を設定して CPLAT_OK を返す。
     }
 
     // Act
@@ -631,20 +666,31 @@ TEST(potrSocketIoTest, tcp_send_all_writable_ok_followed_by_disconnect_requests_
     cplat_error reset_err = {};
     reset_err.result = CPLAT_ERR_UNKNOWN;
     ON_CALL(mock_cplat, cplat_error_get_cause(_)).WillByDefault(Return(CPLAT_CAUSE_CONNECTION_RESET));
+    // [状態] - cplat_error_get_cause() から CPLAT_CAUSE_CONNECTION_RESET を返すように既定動作を設定する。
 
     // Pre-Assert
     {
         InSequence seq;
         EXPECT_CALL(mock_cplat, cplat_socket_watch_send(ctx.tcp_conn_watch[0], payload, 10U, _, _))
             .WillOnce(DoAll(SetArgPointee<3>(3U), Return(CPLAT_OK)));
+        // [Pre-Assert確認_異常系] - cplat_socket_watch_send() が ctx.tcp_conn_watch[0]、payload、10 を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_watch_send() から、送信バイト数に 3 を設定して CPLAT_OK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_watch_send(ctx.tcp_conn_watch[0], payload + 3, 7U, _, _))
             .WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
+        // [Pre-Assert確認_異常系] - cplat_socket_watch_send() が ctx.tcp_conn_watch[0]、payload + 3、7 を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_watch_send() から CPLAT_ERR_WOULD_BLOCK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.tcp_conn_watch[0], ctx.tcp_conn_cancel[0],
                                                                  TimespanIsMilliseconds(100), _))
             .WillOnce(Return(CPLAT_OK));
+        // [Pre-Assert確認_異常系] - cplat_socket_watch_wait_writable() が ctx.tcp_conn_watch[0]、ctx.tcp_conn_cancel[0]、100 [ms] を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_watch_wait_writable() から CPLAT_OK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_watch_send(ctx.tcp_conn_watch[0], payload + 3, 7U, _, _))
             .WillOnce(DoAll(SetArgPointee<4>(reset_err), Return(CPLAT_ERR_UNKNOWN)));
+        // [Pre-Assert確認_異常系] - cplat_socket_watch_send() が ctx.tcp_conn_watch[0]、payload + 3、7 を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_watch_send() から、エラー詳細に reset_err を設定して CPLAT_ERR_UNKNOWN を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_wait_cancel_signal(ctx.tcp_conn_cancel[0], _)).WillOnce(Return(CPLAT_OK));
+        // [Pre-Assert確認_異常系] - cplat_socket_wait_cancel_signal() が ctx.tcp_conn_cancel[0] を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_wait_cancel_signal() から CPLAT_OK を返す。
     }
 
     // Act
@@ -680,12 +726,15 @@ TEST(potrSocketIoTest, tcp_send_all_observes_later_published_close_deadline)
                 *out = now;
                 return CPLAT_OK;
             });
+    // [状態] - cplat_monotonic_time_now() から、出力引数に now を設定して CPLAT_OK を返すように既定動作を設定する。
 
     // Pre-Assert
     {
         InSequence seq;
         EXPECT_CALL(mock_cplat, cplat_socket_watch_send(ctx.tcp_conn_watch[0], payload, 8U, _, _))
             .WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
+        // [Pre-Assert確認_異常系] - cplat_socket_watch_send() が ctx.tcp_conn_watch[0]、payload、8 を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_watch_send() から CPLAT_ERR_WOULD_BLOCK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.tcp_conn_watch[0], ctx.tcp_conn_cancel[0],
                                                                  TimespanIsMilliseconds(100), _))
             .WillOnce(
@@ -696,8 +745,12 @@ TEST(potrSocketIoTest, tcp_send_all_observes_later_published_close_deadline)
                     AdvanceMs(&now, 30);
                     return CPLAT_ERR_TIMEOUT;
                 });
+        // [Pre-Assert確認_異常系] - cplat_socket_watch_wait_writable() が ctx.tcp_conn_watch[0]、ctx.tcp_conn_cancel[0]、100 [ms] を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_watch_wait_writable() から、close 期限を公開し、時刻を 30 [ms] 進めて CPLAT_ERR_TIMEOUT を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_watch_send(ctx.tcp_conn_watch[0], payload, 8U, _, _))
             .WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
+        // [Pre-Assert確認_異常系] - cplat_socket_watch_send() が ctx.tcp_conn_watch[0]、payload、8 を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_watch_send() から CPLAT_ERR_WOULD_BLOCK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.tcp_conn_watch[0], ctx.tcp_conn_cancel[0],
                                                                  TimespanIsMilliseconds(20), _))
             .WillOnce(
@@ -706,7 +759,11 @@ TEST(potrSocketIoTest, tcp_send_all_observes_later_published_close_deadline)
                     AdvanceMs(&now, 25);
                     return CPLAT_ERR_TIMEOUT;
                 });
+        // [Pre-Assert確認_異常系] - cplat_socket_watch_wait_writable() が ctx.tcp_conn_watch[0]、ctx.tcp_conn_cancel[0]、20 [ms] を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_watch_wait_writable() から、時刻を 25 [ms] 進めて CPLAT_ERR_TIMEOUT を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_wait_cancel_signal(ctx.tcp_conn_cancel[0], _)).WillOnce(Return(CPLAT_OK));
+        // [Pre-Assert確認_異常系] - cplat_socket_wait_cancel_signal() が ctx.tcp_conn_cancel[0] を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_wait_cancel_signal() から CPLAT_OK を返す。
     }
 
     // Act
@@ -737,8 +794,11 @@ TEST(potrSocketIoTest, tcp_request_close_does_not_wait_for_send_mutex_and_releas
     std::atomic<bool> detached(false);
     std::atomic<bool> sender_done(false);
 
+    // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_socket_watch_send(ctx.tcp_conn_watch[0], _, _, _, _))
         .WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
+    // [Pre-Assert確認_正常系] - cplat_socket_watch_send() が ctx.tcp_conn_watch[0] を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - cplat_socket_watch_send() から CPLAT_ERR_WOULD_BLOCK を返す。
     EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.tcp_conn_watch[0], ctx.tcp_conn_cancel[0], _, _))
         .WillOnce(
             [&](cplat_socket_watch *, cplat_socket_wait_cancel *, cplat_timespan, cplat_error *)
@@ -747,6 +807,8 @@ TEST(potrSocketIoTest, tcp_request_close_does_not_wait_for_send_mutex_and_releas
                 cancel_future.wait();
                 return CPLAT_ERR_CANCELED;
             });
+    // [Pre-Assert確認_正常系] - cplat_socket_watch_wait_writable() が ctx.tcp_conn_watch[0]、ctx.tcp_conn_cancel[0] を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - cplat_socket_watch_wait_writable() から、sender_in_wait を通知し、cancel_future の完了まで待機して CPLAT_ERR_CANCELED を返す。
     EXPECT_CALL(mock_cplat, cplat_socket_wait_cancel_signal(ctx.tcp_conn_cancel[0], _))
         .Times(AtLeast(1))
         .WillRepeatedly(
@@ -760,6 +822,8 @@ TEST(potrSocketIoTest, tcp_request_close_does_not_wait_for_send_mutex_and_releas
                 }
                 return CPLAT_OK;
             });
+    // [Pre-Assert確認_正常系] - cplat_socket_wait_cancel_signal() が ctx.tcp_conn_cancel[0] を指定して 1 回以上呼び出されること。
+    // [Pre-Assert手順] - cplat_socket_wait_cancel_signal() から、初回だけ cancel_signaled を通知して CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_socket_watch_detach(ctx.tcp_conn_watch[0]))
         .WillOnce(
             [&](cplat_socket_watch *)
@@ -767,8 +831,14 @@ TEST(potrSocketIoTest, tcp_request_close_does_not_wait_for_send_mutex_and_releas
                 EXPECT_TRUE(sender_done.load());
                 detached.store(true);
             });
+    // [Pre-Assert確認_正常系] - cplat_socket_watch_detach() が ctx.tcp_conn_watch[0] を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - cplat_socket_watch_detach() から、sender_done が true であることを確かめ、detached を true にして戻る。
     EXPECT_CALL(mock_cplat, cplat_socket_close(ctx.tcp_conn_fd[0])).WillOnce(Return());
+    // [Pre-Assert確認_正常系] - cplat_socket_close() が ctx.tcp_conn_fd[0] を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - cplat_socket_close() から戻る。
     EXPECT_CALL(mock_cplat, cplat_socket_wait_cancel_dispose(ctx.tcp_conn_cancel[0])).WillOnce(Return());
+    // [Pre-Assert確認_正常系] - cplat_socket_wait_cancel_dispose() が ctx.tcp_conn_cancel[0] を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - cplat_socket_wait_cancel_dispose() から戻る。
 
     // Act
     int send_ret = POTR_OK;
@@ -782,14 +852,18 @@ TEST(potrSocketIoTest, tcp_request_close_does_not_wait_for_send_mutex_and_releas
     sender_in_wait.get_future().wait();
     /* 古い世代 (6) への閉じる要求は新世代 (7) を解除しないこと。 */
     potr_internal_tcp_conn_request_close(&ctx, 0, 6U);
-    EXPECT_EQ(0, ctx.tcp_conn_closing[0]);
 
+    // Assert
+    EXPECT_EQ(0, ctx.tcp_conn_closing[0]);
+    // [確認_正常系] - ctx.tcp_conn_closing[0] が 0 であること。(古い世代への閉じる要求で新しい世代を解除しないことの確認)
+
+    // Act_2
     /* 現行世代 (7) への閉じる要求は送信用ロックを待たず即座に signal を発行すること。 */
     potr_internal_tcp_conn_request_close(&ctx, 0, 7U);
     sender.join();
     potr_internal_tcp_conn_release(&ctx, 0, 7U);
 
-    // Assert
+    // Assert_2
     EXPECT_EQ(POTR_ERR_CANCELED, send_ret);              // [確認_異常系] - 送信スレッドが解除で復帰すること。
     EXPECT_TRUE(detached.load());                        // [確認_正常系] - 送信終了後にだけ detach されること。
     EXPECT_EQ(nullptr, ctx.tcp_conn_watch[0]);           // [確認_正常系] - 公開 watch が NULL になること。
@@ -827,7 +901,11 @@ TEST(potrSocketIoTest, tcp_frame_reader_partial_header_and_payload)
                     *recv_len = 10U;
                     return CPLAT_OK;
                 });
+        // [Pre-Assert確認_正常系] - cplat_socket_recv() が 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_recv() から、wire の先頭 10 [byte] を設定して CPLAT_OK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_recv(_, _, _, _, _)).WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
+        // [Pre-Assert確認_正常系] - cplat_socket_recv() が 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_recv() から CPLAT_ERR_WOULD_BLOCK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_recv(_, _, _, _, _))
             .WillOnce(
                 [&](cplat_socket, void *out, size_t, size_t *recv_len, cplat_error *)
@@ -836,6 +914,8 @@ TEST(potrSocketIoTest, tcp_frame_reader_partial_header_and_payload)
                     *recv_len = POTR_PACKET_VERSION_PREFIX_SIZE - 10U;
                     return CPLAT_OK;
                 });
+        // [Pre-Assert確認_正常系] - cplat_socket_recv() が 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_recv() から、wire のバージョン識別部の残りを設定して CPLAT_OK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_recv(_, _, _, _, _))
             .WillOnce(
                 [&](cplat_socket, void *out, size_t, size_t *recv_len, cplat_error *)
@@ -845,6 +925,8 @@ TEST(potrSocketIoTest, tcp_frame_reader_partial_header_and_payload)
                     *recv_len = POTR_PACKET_HEADER_SIZE - POTR_PACKET_VERSION_PREFIX_SIZE;
                     return CPLAT_OK;
                 });
+        // [Pre-Assert確認_正常系] - cplat_socket_recv() が 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_recv() から、wire のヘッダーの残りを設定して CPLAT_OK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_recv(_, _, _, _, _))
             .WillOnce(
                 [&](cplat_socket, void *out, size_t, size_t *recv_len, cplat_error *)
@@ -853,6 +935,8 @@ TEST(potrSocketIoTest, tcp_frame_reader_partial_header_and_payload)
                     *recv_len = 2U;
                     return CPLAT_OK;
                 });
+        // [Pre-Assert確認_正常系] - cplat_socket_recv() が 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_recv() から、wire のペイロードの先頭 2 [byte] を設定して CPLAT_OK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_recv(_, _, _, _, _))
             .WillOnce(
                 [&](cplat_socket, void *out, size_t, size_t *recv_len, cplat_error *)
@@ -861,27 +945,41 @@ TEST(potrSocketIoTest, tcp_frame_reader_partial_header_and_payload)
                     *recv_len = 2U;
                     return CPLAT_OK;
                 });
+        // [Pre-Assert確認_正常系] - cplat_socket_recv() が 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_recv() から、wire のペイロードの残り 2 [byte] を設定して CPLAT_OK を返す。
     }
 
     // Act & Assert
     EXPECT_EQ(POTR_OK, potr_internal_tcp_frame_reader_step(&reader, static_cast<cplat_socket>(1), buf, sizeof(buf),
                                                            &complete, nullptr));
+    // [確認_正常系] - 1 回目の potr_internal_tcp_frame_reader_step() の戻り値が POTR_OK であること。
     EXPECT_EQ(0, complete);
+    // [確認_正常系] - 1 回目の呼び出し後の complete が 0 であること。
     EXPECT_EQ(POTR_OK, potr_internal_tcp_frame_reader_step(&reader, static_cast<cplat_socket>(1), buf, sizeof(buf),
                                                            &complete, nullptr));
+    // [確認_正常系] - 2 回目の potr_internal_tcp_frame_reader_step() の戻り値が POTR_OK であること。
     EXPECT_EQ(0, complete);
+    // [確認_正常系] - 2 回目の呼び出し後の complete が 0 であること。
     EXPECT_EQ(POTR_OK, potr_internal_tcp_frame_reader_step(&reader, static_cast<cplat_socket>(1), buf, sizeof(buf),
                                                            &complete, nullptr));
+    // [確認_正常系] - 3 回目の potr_internal_tcp_frame_reader_step() の戻り値が POTR_OK であること。
     EXPECT_EQ(0, complete);
+    // [確認_正常系] - 3 回目の呼び出し後の complete が 0 であること。
     EXPECT_EQ(POTR_OK, potr_internal_tcp_frame_reader_step(&reader, static_cast<cplat_socket>(1), buf, sizeof(buf),
                                                            &complete, nullptr));
+    // [確認_正常系] - 4 回目の potr_internal_tcp_frame_reader_step() の戻り値が POTR_OK であること。
     EXPECT_EQ(0, complete);
+    // [確認_正常系] - 4 回目の呼び出し後の complete が 0 であること。
     EXPECT_EQ(POTR_OK, potr_internal_tcp_frame_reader_step(&reader, static_cast<cplat_socket>(1), buf, sizeof(buf),
                                                            &complete, nullptr));
+    // [確認_正常系] - 5 回目の potr_internal_tcp_frame_reader_step() の戻り値が POTR_OK であること。
     EXPECT_EQ(0, complete);
+    // [確認_正常系] - 5 回目の呼び出し後の complete が 0 であること。
     EXPECT_EQ(POTR_OK, potr_internal_tcp_frame_reader_step(&reader, static_cast<cplat_socket>(1), buf, sizeof(buf),
                                                            &complete, nullptr));
+    // [確認_正常系] - 6 回目の potr_internal_tcp_frame_reader_step() の戻り値が POTR_OK であること。
     EXPECT_EQ(1, complete);
+    // [確認_正常系] - 6 回目の呼び出し後の complete が 1 であること。(フレーム全体を復元したことの確認)
     EXPECT_EQ(0, std::memcmp(wire, buf, sizeof(wire))); // [確認_正常系] - 分割受信したフレーム全体が一致すること。
 }
 
@@ -895,6 +993,7 @@ TEST(potrSocketIoTest, tcp_frame_reader_oversize_and_eof)
     uint8_t buf[POTR_PACKET_HEADER_SIZE + 4] = {};
     int complete = 0;
 
+    // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_socket_recv(_, _, _, _, _))
         .WillOnce(
             [](cplat_socket, void *out, size_t, size_t *recv_len, cplat_error *)
@@ -916,6 +1015,8 @@ TEST(potrSocketIoTest, tcp_frame_reader_oversize_and_eof)
                 return CPLAT_OK;
             })
         .WillOnce(Return(CPLAT_ERR_EOF));
+    // [Pre-Assert確認_異常系] - cplat_socket_recv() が 3 回呼び出されること。
+    // [Pre-Assert手順] - cplat_socket_recv() から、1 回目はペイロード長 5 のバージョン識別部を設定して CPLAT_OK を返し、2 回目はヘッダーの残りを 0 で埋めて CPLAT_OK を返し、3 回目は CPLAT_ERR_EOF を返す。
 
     // Act
     int ret_prefix = potr_internal_tcp_frame_reader_step(&reader, static_cast<cplat_socket>(1), buf, sizeof(buf),

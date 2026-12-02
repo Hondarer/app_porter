@@ -15,7 +15,9 @@ TEST(potrPathEventInitTest, callback_lock_failure_is_reported)
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     potr_context ctx = {};
-    ON_CALL(mock_cplat, cplat_local_lock_create(_)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
+    ON_CALL(mock_cplat, cplat_local_lock_create(_))
+        .WillByDefault(Return(
+            CPLAT_ERR_UNKNOWN)); // [状態] - cplat_local_lock_create() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
     // Act
     int actual_ret = potr_internal_callback_mutex_init(&ctx); // [手順] - コールバック用ロックの生成を失敗させる。
     // Assert

@@ -391,8 +391,8 @@ TEST_F(potrFlowControlN1SlowPeerTest, recovery_decays_accum_and_clears_blocking_
     EXPECT_EQ(0, blocking_peers_after_clear); // [確認_正常系] - flow_blocking_peers が 0 に戻ること。
     EXPECT_EQ(0U, count_without_remark);
     // [確認_正常系] - 記録消去後に再停止しても、再度の妨げ記録までは切断対象にならないこと。
-    ASSERT_EQ(1U, count_after_remark);
-    EXPECT_EQ(10U, slow_peers[0]); // [確認_正常系] - 妨げを再記録すると、そこから猶予時間後に切断対象になること。
+    ASSERT_EQ(1U, count_after_remark); // [確認_正常系] - count_after_remark が 1 であること。
+    EXPECT_EQ(10U, slow_peers[0]);     // [確認_正常系] - 妨げを再記録すると、そこから猶予時間後に切断対象になること。
 }
 // [サブ手順参照 名前=potrFlowControlN1SlowPeerTest.TearDown]
 
@@ -542,7 +542,8 @@ TEST_F(potrFlowControlN1SlowPeerTest, slow_peer_reject_within_duration_and_accep
         flow_test_timespan_multiply(ctx.flow_control_config.grace, (uint32_t)POTR_FLOW_UNEXCLUDE_GRACE_MULTIPLIER);
     // [状態] - 猶予時間 200 [ms] (拒否期間 2000 [ms]) の N:1 サーバーとセッション (101, 1000.500) を用意する。
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
+        .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_INFO, nullptr,
                                                    HasSubstr("ignoring packets from disconnected slow peer")))
         .Times(1);
@@ -670,7 +671,8 @@ TEST_F(potrFlowControlN1SlowPeerTest, slow_peer_reaccepted_and_slow_again_is_dis
     potr_internal_optional_monotonic_time next_check = potr_internal_optional_monotonic_time_none();
     // [状態] - 接続中 2 ピアのうちピア 10 (セッション 555) を止める状態にし、時刻 1000 で妨げを記録する。
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
+        .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_INFO, nullptr,
                                                    HasSubstr("ignoring packets from disconnected slow peer")))
         .Times(2);

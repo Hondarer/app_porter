@@ -370,7 +370,8 @@ TEST_F(potrFlowControlBufferTest, zero_capacity_receiver_notifies_first_and_upda
     // [状態確認] - start の戻り値が POTR_OK であること。
     // Pre-Assert
     // Act
-    int actual_ret_admit = admit(1000000U); // [手順] - 容量 0 の受信側で、1000000 [byte] を admit する。
+    int actual_ret_admit =
+        admit(1000000U);            // [手順] - 容量 0 の受信側で、1000000 [byte] を指定して admit() を呼び出す。
     received(POTR_PEER_NA, 10U, 0); // [手順] - 次に受信する通番 10 で、PING の受理として on_received を呼び出す。
     received(POTR_PEER_NA, 30U); // [手順] - 次に受信する通番 30 (範囲 42 のうち 20 を受信) で on_received を呼び出す。
     size_t count_at_30 = states.size();
@@ -420,11 +421,12 @@ TEST_F(potrFlowControlBufferTest, capacity_receiver_uses_smaller_allowance)
     // [状態確認] - start の戻り値が POTR_OK であること。
     // Pre-Assert
     // Act
-    received(POTR_PEER_NA, 10U, 0);         // [手順] - 次に受信する通番 10 で、最初の通知を送出させる。
-    int actual_ret_admit = admit(7999000U); // [手順] - 7999000 [byte] を admit する (占有量による許可数 1)。
-    received(POTR_PEER_NA, 5U, 0);          // [手順] - 次に受信する通番を 5 へ戻し、送出上限を知らせ直させる。
+    received(POTR_PEER_NA, 10U, 0); // [手順] - 次に受信する通番 10 で、最初の通知を送出させる。
+    int actual_ret_admit =
+        admit(7999000U);           // [手順] - 7999000 [byte] を指定して admit() を呼び出す (占有量による許可数 1)。
+    received(POTR_PEER_NA, 5U, 0); // [手順] - 次に受信する通番を 5 へ戻し、送出上限を知らせ直させる。
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret_admit); // [確認_正常系] - admit が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_ret_admit); // [確認_正常系] - admit() の戻り値が POTR_OK であること。
     EXPECT_EQ((std::vector<uint32_t>{52U, 6U}), limits);
     // [確認_正常系] - 送出上限が 10 + min(5715, 42) と 5 + min(1, 42) であること。
 }
@@ -832,7 +834,7 @@ TEST_F(potrFlowControlBufferTest, non_monitored_receiver_still_requests_and_resu
     {
         admit(100U);
     }
-    // [手順] - 100 [byte] を 9 回 (占有量 900) admit する。
+    // [手順] - 100 [byte] を指定して admit() を 9 回呼び出す (占有量 900)。
     for (int i = 0; i < 4; i++)
     {
         potr_internal_flow_control_release(&ctx, POTR_PEER_NA, 100U);
@@ -986,6 +988,7 @@ TEST_F(potrFlowControlBufferTest, query_responds_with_resume_suppress_and_unlimi
     ctx.flow_control_config.receive_buffer_percent = 0U;
     ctx.global.max_payload = 100U;
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
     received(POTR_PEER_NA, 20U, 0); // [状態] - 容量 1000、要求なし、次に受信する通番 20 の状態にする (許可数 9)。
     clear_records();
     // Pre-Assert
@@ -994,6 +997,7 @@ TEST_F(potrFlowControlBufferTest, query_responds_with_resume_suppress_and_unlimi
     std::vector<uint8_t> states_resume = states;
     std::vector<uint32_t> limits_resume = limits;
     ASSERT_EQ(POTR_OK, admit(850U)); // [手順] - 要求のしきい値 (800) を超えて抑制の要求中へ遷移させる。
+    // [状態確認] - admit() の戻り値が POTR_OK であること。
     clear_records();
     potr_internal_flow_control_on_packet(&ctx, nullptr, &query); // [手順] - 抑制の要求中の状態で問い合わせを受ける。
     std::vector<uint8_t> states_suppress = states;
@@ -1004,6 +1008,7 @@ TEST_F(potrFlowControlBufferTest, query_responds_with_resume_suppress_and_unlimi
     ctx.flow_control_config.receive_buffer_percent = 0U;
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - 送出上限を使わない受信側 (容量 0、受信バッファーの幅の割合 0) に切り替える。
+    // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
     potr_internal_flow_control_on_packet(&ctx, nullptr,
                                          &query); // [手順] - 送出上限を使わない状態で問い合わせを受ける。
     // Assert
@@ -1043,6 +1048,7 @@ TEST_F(potrFlowControlBufferTest, query_responds_resume_and_ignores_other_sessio
     other_ts = adopted;
     other_ts.session_tv_nsec = (int32_t)sender_ts.tv_nsec + 1;
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
     received(POTR_PEER_NA, 10U, 0); // [状態] - 幅 42、次に受信する通番 10 で採用する (送出上限 52)。
     clear_records();
     // Pre-Assert
@@ -1110,6 +1116,7 @@ TEST_F(potrFlowControlBufferTest, receiver_updates_after_half_lifetime_idle_gap)
     // Arrange
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - unicast 受信者、幅 42、有効期限 1000 [ms] (半分は 500 [ms]) で start する。
+    // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
     now_at = flow_test_monotonic_from_ms(1000U);
     received(POTR_PEER_NA, 10U, 1); // [状態] - 時刻 1000 に初回 DATA を受理する (送出上限 52 を初回送出)。
     clear_records();
@@ -1129,8 +1136,11 @@ TEST_F(potrFlowControlBufferTest, receiver_updates_after_half_lifetime_idle_gap)
     ctx.flow_control_config.receive_buffer_percent = 0U;
     ctx.tcp_conn_fd[0] = 5;
     cplat_local_lock_create(&ctx.tcp_send_mutex[0]);
-    ON_CALL(mock_porter, potr_internal_tcp_send_all_locked(_, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
+    ON_CALL(mock_porter, potr_internal_tcp_send_all_locked(_, _, _, _, _, _))
+        .WillByDefault(Return(
+            POTR_OK)); // [状態] - potr_internal_tcp_send_all_locked() から POTR_OK を返すように既定動作を設定する。
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
     now_at = flow_test_monotonic_from_ms(1000U);
     received(POTR_PEER_NA, 10U, 1);
     clear_records();
@@ -1217,6 +1227,7 @@ TEST_F(potrFlowControlBufferTest, report_limit_max_allowance_by_configuration_an
     // Act
     // 1. 幅だけ (容量 0、OS の受信バッファー幅 42)
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
     received(POTR_PEER_NA, 10U, 0);
     int held_width_only = potr_internal_flow_control_report_limit(&ctx, &limit_width_only, &max_width_only);
     potr_internal_flow_control_stop(&ctx);
@@ -1226,6 +1237,7 @@ TEST_F(potrFlowControlBufferTest, report_limit_max_allowance_by_configuration_an
     ctx.flow_control_config.capacity = 10000U;
     ctx.flow_control_config.receive_buffer_percent = 0U;
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
     received(POTR_PEER_NA, 10U, 0);
     int held_cap_only = potr_internal_flow_control_report_limit(&ctx, &limit_cap_only, &max_cap_only);
     int ret_admit_mid = potr_internal_flow_control_admit(&ctx, POTR_PEER_NA, kSenderSessionId, &sender_ts, 5000U);
@@ -1241,6 +1253,7 @@ TEST_F(potrFlowControlBufferTest, report_limit_max_allowance_by_configuration_an
     ctx.flow_control_config.capacity = 10000U;
     ctx.flow_control_config.receive_buffer_percent = 100U;
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
     received(POTR_PEER_NA, 10U, 0);
     int held_both_cap_smaller =
         potr_internal_flow_control_report_limit(&ctx, &limit_both_cap_smaller, &max_both_cap_smaller);
@@ -1251,6 +1264,7 @@ TEST_F(potrFlowControlBufferTest, report_limit_max_allowance_by_configuration_an
     ctx.flow_control_config.capacity = 200000U;
     ctx.flow_control_config.receive_buffer_percent = 100U;
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
     received(POTR_PEER_NA, 10U, 0);
     int held_both_width_smaller =
         potr_internal_flow_control_report_limit(&ctx, &limit_both_width_smaller, &max_both_width_smaller);
@@ -1261,6 +1275,7 @@ TEST_F(potrFlowControlBufferTest, report_limit_max_allowance_by_configuration_an
     ctx.flow_control_config.capacity = 0U;
     ctx.flow_control_config.receive_buffer_percent = 0U;
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
     received(POTR_PEER_NA, 10U, 0);
     int held_neither = potr_internal_flow_control_report_limit(&ctx, &limit_neither, &max_neither);
     potr_internal_flow_control_stop(&ctx);
@@ -1334,7 +1349,7 @@ TEST_F(potrFlowControlBufferTest, monitor_list_responds_every_time_with_current_
     {
         admit(100U);
     }
-    // [手順] - 100 [byte] を 9 回 (占有量 900 > 800) admit し、抑制の要求中へ遷移させる。
+    // [手順] - 100 [byte] を指定して admit() を 9 回呼び出し (占有量 900 > 800)、抑制の要求中へ遷移させる。
     size_t count_before_suppress_list = states.size();
     potr_internal_flow_control_on_packet(&ctx, nullptr, &included);
     size_t count_after_suppress_list = states.size();

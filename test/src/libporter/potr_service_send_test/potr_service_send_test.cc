@@ -722,17 +722,22 @@ TEST_F(potrSendTest, nonblocking_peer_all_queues_no_peer_when_space_is_short)
     peers[1].peer_id = 11;
     cplat_atomic_store_i32(&peers[1].health_alive, 1,
                            CPLAT_MEMORY_ORDER_RELAXED); // [状態] - 接続済みの peer 10 と peer 11 を用意する。
+
+    // Pre-Assert
     EXPECT_CALL(mock_peer_table, potr_internal_peer_find_by_id(_, 10)).WillRepeatedly(Return(&peers[0]));
-    // [状態] - peer 10 を検索できるようにする。
+    // [Pre-Assert確認_正常系] - potr_internal_peer_find_by_id() が 10 を指定して任意の回数呼び出されること。
+    // [Pre-Assert手順] - potr_internal_peer_find_by_id() から &peers[0] を返す。(peer 10 を検索できるようにする)
+
+    // Arrange_2
     for (int i = 0; i < 7; i++)
     {
         ASSERT_EQ(POTR_OK, potr_service_send(handle, 10, payload, strlen(payload), 0));
         // [状態確認] - 容量 8 の送信キューの空きを 1 にする送信 (7 回) の戻り値が POTR_OK であること。
     }
 
-    // Pre-Assert
+    // Pre-Assert_2
 
-    // Act
+    // Act_2
     int actual_ret = potr_service_send(
         handle, POTR_PEER_ALL, payload, strlen(payload),
         0); // [手順] - 空きが 1 の状態で、2 つの peer 宛になる POTR_PEER_ALL の送信を待ち合わせを指定せずに呼び出す。
@@ -848,7 +853,9 @@ TEST_F(potrSendTest, n1_nonblocking_peer_all_queues_no_peer_when_one_peer_is_sup
     peers[1].peer_id = 11;
     cplat_atomic_store_i32(&peers[1].health_alive, 1,
                            CPLAT_MEMORY_ORDER_RELAXED); // [状態] - 接続済みの peer 10 と peer 11 を用意する。
-    ON_CALL(mock_porter, potr_internal_flow_control_peer_state(_, 10U, _, _, _)).WillByDefault(Return(0));
+    ON_CALL(mock_porter, potr_internal_flow_control_peer_state(_, 10U, _, _, _))
+        .WillByDefault(Return(
+            0)); // [状態] - 10U を指定した potr_internal_flow_control_peer_state() から 0 を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_flow_control_peer_state(_, 11U, _, _, _)).WillByDefault(Return(1));
     // [状態] - peer 10 は抑制中でなく、peer 11 は抑制中とする。
     cplat_atomic_store_i32(&ctx.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
@@ -1160,16 +1167,22 @@ TEST_F(potrSendTest, n1_single_peer_suppressed_does_not_mark_blocking_or_disconn
     peers[0].active = 1;
     peers[0].peer_id = 10U;
     cplat_atomic_store_i32(&peers[0].health_alive, 1, CPLAT_MEMORY_ORDER_RELAXED);
-    ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U)).WillByDefault(Return(&peers[0]));
+    ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U))
+        .WillByDefault(Return(
+            &peers
+                [0])); // [状態] - 10U を指定した potr_internal_peer_find_by_id() から &peers[0] を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 10U, _, _, _)).WillByDefault(Return(1));
     // [状態] - ピア 10 が止める状態であるとする。
 
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_flow_control_peer_mark_blocking(_, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - 特定ピア宛では妨げを記録しないこと。
-    EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(_, _)).Times(0);
-    EXPECT_CALL(mock_porter, potr_internal_peer_free(_, _)).Times(0);
-    // [Pre-Assert確認_正常系] - 送信 API スレッドからは切断しないこと。
+    EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(_, _))
+        .Times(
+            0); // [Pre-Assert確認_正常系] - thread_recv_disconnect_peer_all_paths() が呼び出されないこと。(送信 API スレッドからは切断しないことの確認)
+    EXPECT_CALL(mock_porter, potr_internal_peer_free(_, _))
+        .Times(
+            0); // [Pre-Assert確認_正常系] - potr_internal_peer_free() が呼び出されないこと。(送信 API スレッドからは切断しないことの確認)
 
     // Act
     int actual_ret = potr_service_send(handle, 10U, payload, strlen(payload), 0);
@@ -1198,16 +1211,21 @@ TEST_F(potrSendTest, n1_peer_all_nonblocking_marks_blocking_without_disconnect)
     peers[1].active = 1;
     peers[1].peer_id = 11U;
     cplat_atomic_store_i32(&peers[1].health_alive, 1, CPLAT_MEMORY_ORDER_RELAXED);
-    ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 10U, _, _, _)).WillByDefault(Return(0));
+    ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 10U, _, _, _))
+        .WillByDefault(Return(
+            0)); // [状態] - &ctx、10U を指定した potr_internal_flow_control_peer_state() から 0 を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 11U, _, _, _)).WillByDefault(Return(1));
     // [状態] - ピア 10 は送信可能、ピア 11 は止める状態とする。
 
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_flow_control_peer_mark_blocking(&ctx, 11U, _)).Times(1);
     // [Pre-Assert確認_正常系] - 止める状態のピア 11 に対して妨げが 1 回記録されること。
-    EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(_, _)).Times(0);
-    EXPECT_CALL(mock_porter, potr_internal_peer_free(_, _)).Times(0);
-    // [Pre-Assert確認_正常系] - 送信 API スレッドからは切断しないこと。
+    EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(_, _))
+        .Times(
+            0); // [Pre-Assert確認_正常系] - thread_recv_disconnect_peer_all_paths() が呼び出されないこと。(送信 API スレッドからは切断しないことの確認)
+    EXPECT_CALL(mock_porter, potr_internal_peer_free(_, _))
+        .Times(
+            0); // [Pre-Assert確認_正常系] - potr_internal_peer_free() が呼び出されないこと。(送信 API スレッドからは切断しないことの確認)
 
     // Act
     int actual_ret = potr_service_send(handle, POTR_PEER_ALL, payload, strlen(payload), 0);
@@ -1241,14 +1259,16 @@ TEST_F(potrSendTest, n1_peer_all_blocking_marks_blocking_and_proceeds_after_peer
     peers[1].active = 1;
     peers[1].peer_id = 11U;
     cplat_atomic_store_i32(&peers[1].health_alive, 1, CPLAT_MEMORY_ORDER_RELAXED);
-    ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 10U, _, _, _)).WillByDefault(Return(0));
+    ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 10U, _, _, _))
+        .WillByDefault(Return(
+            0)); // [状態] - &ctx、10U を指定した potr_internal_flow_control_peer_state() から 0 を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 11U, _, _, _))
         .WillByDefault(
             [&](potr_context *, potr_peer_id, cplat_monotonic_time, int *deferred, uint32_t *)
             {
                 *deferred = 0;
                 return peer11_suppressed.load();
-            });
+            }); // [状態] - &ctx、11U を指定した potr_internal_flow_control_peer_state() から、deferred に 0 を設定して peer11_suppressed の値を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_flow_control_peer_mark_blocking(&ctx, 11U, _))
         .WillByDefault([&](potr_context *, potr_peer_id, cplat_monotonic_time) { mark_calls.fetch_add(1); });
     // [状態] - ピア 11 が止める状態の間は待ち、切断後に 0 を返すようにする。
@@ -1256,9 +1276,12 @@ TEST_F(potrSendTest, n1_peer_all_blocking_marks_blocking_and_proceeds_after_peer
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_flow_control_peer_mark_blocking(&ctx, 11U, _)).Times(AtLeast(1));
     // [Pre-Assert確認_正常系] - 待たされたピア 11 に妨げが記録されること。
-    EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(_, _)).Times(0);
-    EXPECT_CALL(mock_porter, potr_internal_peer_free(_, _)).Times(0);
-    // [Pre-Assert確認_正常系] - 送信 API スレッドからは切断しないこと。
+    EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(_, _))
+        .Times(
+            0); // [Pre-Assert確認_正常系] - thread_recv_disconnect_peer_all_paths() が呼び出されないこと。(送信 API スレッドからは切断しないことの確認)
+    EXPECT_CALL(mock_porter, potr_internal_peer_free(_, _))
+        .Times(
+            0); // [Pre-Assert確認_正常系] - potr_internal_peer_free() が呼び出されないこと。(送信 API スレッドからは切断しないことの確認)
 
     // Act
     std::thread sender(
@@ -1312,24 +1335,36 @@ TEST_F(potrSendTest, n1_queue_full_with_deferred_notes_queue_full_for_nonblockin
     peers[0].active = 1;
     peers[0].peer_id = 10U;
     cplat_atomic_store_i32(&peers[0].health_alive, 1, CPLAT_MEMORY_ORDER_RELAXED);
-    ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U)).WillByDefault(Return(&peers[0]));
+    ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U))
+        .WillByDefault(Return(
+            &peers
+                [0])); // [状態] - 10U を指定した potr_internal_peer_find_by_id() から &peers[0] を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_flow_control_note_queue_full(&ctx, _))
-        .WillByDefault([&](potr_context *, potr_internal_optional_monotonic_time) { note_calls.fetch_add(1); });
+        .WillByDefault(
+            [&](potr_context *, potr_internal_optional_monotonic_time)
+            {
+                note_calls.fetch_add(1);
+            }); // [状態] - &ctx を指定した potr_internal_flow_control_note_queue_full() から、note_calls に呼び出し回数を数えて戻るように既定動作を設定する。
 
     // 送信キューを満杯にする。
     for (size_t i = 0U; i < ctx.send_queue.depth; i++)
     {
         ASSERT_EQ(POTR_OK,
-                  potr_internal_send_queue_push(&ctx.send_queue, 20U, 0U, payload, (uint16_t)strlen(payload), nullptr));
+                  potr_internal_send_queue_push(
+                      &ctx.send_queue, 20U, 0U, payload, (uint16_t)strlen(payload),
+                      nullptr)); // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
     }
     // [状態] - flow_deferred_total = 1 の状態で送信キューを満杯にする。
 
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_flow_control_note_queue_full(&ctx, _)).Times(AtLeast(2));
     // [Pre-Assert確認_正常系] - 非ブロッキングとブロッキングで計 2 回以上、キュー満杯が記録されること。待機中は再確認ごとに記録する。
-    EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(_, _)).Times(0);
-    EXPECT_CALL(mock_porter, potr_internal_peer_free(_, _)).Times(0);
-    // [Pre-Assert確認_正常系] - 送信 API スレッドからは切断しないこと。
+    EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(_, _))
+        .Times(
+            0); // [Pre-Assert確認_正常系] - thread_recv_disconnect_peer_all_paths() が呼び出されないこと。(送信 API スレッドからは切断しないことの確認)
+    EXPECT_CALL(mock_porter, potr_internal_peer_free(_, _))
+        .Times(
+            0); // [Pre-Assert確認_正常系] - potr_internal_peer_free() が呼び出されないこと。(送信 API スレッドからは切断しないことの確認)
 
     // Act
     int nb_ret = potr_service_send(handle, 10U, payload, strlen(payload), 0);
@@ -1379,9 +1414,16 @@ TEST_F(potrSendTest, n1_queue_full_detects_deferred_after_wait_started)
     peers[0].active = 1;
     peers[0].peer_id = 10U;
     cplat_atomic_store_i32(&peers[0].health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
-    ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U)).WillByDefault(Return(&peers[0]));
+    ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U))
+        .WillByDefault(Return(
+            &peers
+                [0])); // [状態] - 10U を指定した potr_internal_peer_find_by_id() から &peers[0] を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_flow_control_note_queue_full(&ctx, _))
-        .WillByDefault([&](potr_context *, potr_internal_optional_monotonic_time) { notes.fetch_add(1); });
+        .WillByDefault(
+            [&](potr_context *, potr_internal_optional_monotonic_time)
+            {
+                notes.fetch_add(1);
+            }); // [状態] - &ctx を指定した potr_internal_flow_control_note_queue_full() から、notes に呼び出し回数を数えて戻るように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_condvar_wait(ctx.send_queue.flow_changed, _, _))
         .WillByDefault(
             [&](cplat_condvar *cv, cplat_local_lock *lock, cplat_timespan timeout)
