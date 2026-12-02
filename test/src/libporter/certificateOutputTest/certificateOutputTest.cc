@@ -79,8 +79,10 @@ class certificateOutputTest : public Test
         ctx->n_path = 1;
         ctx->sock[0] = CPLAT_INVALID_SOCKET;
         // [状態] - 証明書方式、サービス ID 42、最大ペイロード長 1400、経路 1 本のコンテキストを用意する。
-        ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&ctx->certificate_mutex)); // [状態確認] - certificate_mutex を作成できること。
-        ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&ctx->callback_mutex)); // [状態確認] - callback_mutex を作成できること。
+        ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(
+                                &ctx->certificate_mutex)); // [状態確認] - certificate_mutex を作成できること。
+        ASSERT_EQ(CPLAT_OK,
+                  cplat_local_lock_create(&ctx->callback_mutex)); // [状態確認] - callback_mutex を作成できること。
     }
     // [サブ手順終了]
 
@@ -168,8 +170,8 @@ TEST_F(certificateOutputTest, receive_warns_when_handshake_output_fails)
     // [Pre-Assert確認_異常系] - 出力レコードの確保 (最大ペイロード長) が 1 回呼ばれること。
     // [Pre-Assert手順] - nullptr を返す。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
-    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
-                                                   HasSubstr("handshake output failed")))
+    EXPECT_CALL(mock_cplat,
+                cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr("handshake output failed")))
         .Times(1);
     // [Pre-Assert確認_異常系] - WARNING と出力の失敗を示す文字列でトレースが 1 回出力されること。
 
@@ -178,7 +180,8 @@ TEST_F(certificateOutputTest, receive_warns_when_handshake_output_fails)
     // [手順] - potr_internal_certificate_receive() でハンドシェイクを処理する。
 
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret); // [確認_異常系] - 出力の失敗でも potr_internal_certificate_receive() が POTR_OK を返すこと。
+    EXPECT_EQ(POTR_OK,
+              actual_ret); // [確認_異常系] - 出力の失敗でも potr_internal_certificate_receive() が POTR_OK を返すこと。
 }
 // [サブ手順参照 名前=certificateOutputTest.TearDown]
 
@@ -209,18 +212,23 @@ TEST_F(certificateOutputTest, receive_drops_handshake_from_rejected_slow_peer_in
     sender.address = 0x0100007FU;
     sender.port = 0x3930U;
     // [状態] - 証明書方式の N:1 サーバーで、拒否中の未知セッション (909, 700.800) から HANDSHAKE を受信する条件を用意する。
-    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
-        *out = monotonic_ms(1500U);
-        return CPLAT_OK;
-    });
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [](cplat_monotonic_time *out)
+            {
+                *out = monotonic_ms(1500U);
+                return CPLAT_OK;
+            });
     ON_CALL(mock_porter, potr_internal_peer_find_by_session(ctx, 909U, _)).WillByDefault(Return(nullptr));
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_flow_control_slow_peer_rejected_locked(ctx, 909U, _, _))
         .Times(1)
-        .WillOnce([](potr_context *, uint32_t, const cplat_utc_time *, cplat_monotonic_time now) {
-            EXPECT_TRUE(same_time(monotonic_ms(1500U), now));
-            return 1;
-        });
+        .WillOnce(
+            [](potr_context *, uint32_t, const cplat_utc_time *, cplat_monotonic_time now)
+            {
+                EXPECT_TRUE(same_time(monotonic_ms(1500U), now));
+                return 1;
+            });
     // [Pre-Assert確認_正常系] - 未知のピアのハンドシェイクで遅いピア拒否の照合が行われること。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - 拒否期間内は認証セッションを開始しないこと。
@@ -234,7 +242,7 @@ TEST_F(certificateOutputTest, receive_drops_handshake_from_rejected_slow_peer_in
     // [手順] - potr_internal_certificate_receive() で拒否中のセッションの HANDSHAKE を処理する。
 
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret);  // [確認_正常系] - パケットを消費 (破棄) して POTR_OK を返すこと。
+    EXPECT_EQ(POTR_OK, actual_ret);     // [確認_正常系] - パケットを消費 (破棄) して POTR_OK を返すこと。
     EXPECT_EQ(nullptr, ctx->receivers); // [確認_正常系] - 受信者 (ハンドシェイク状態) を作成しないこと。
     cplat_local_lock_dispose(ctx->peers_mutex);
     ctx->peers_mutex = nullptr;
@@ -273,8 +281,8 @@ TEST_F(certificateOutputTest, receive_does_not_warn_when_session_is_disconnected
     EXPECT_CALL(mock_cplat, cplat_malloc(kMaxPayload)).Times(0);
     // [Pre-Assert確認_異常系] - セッションの破棄後は出力レコードを確保しないこと。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
-    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
-                                                   HasSubstr("authentication failed")))
+    EXPECT_CALL(mock_cplat,
+                cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr("authentication failed")))
         .Times(1);
     // [Pre-Assert確認_異常系] - 認証の失敗の WARNING が 1 回出力されること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, HasSubstr("handshake output failed"))).Times(0);
@@ -328,8 +336,8 @@ TEST_F(certificateOutputTest, receive_warns_when_group_key_send_fails)
     // [Pre-Assert確認_異常系] - グループ鍵の送出のパケットの確保が 1 回呼ばれること。
     // [Pre-Assert手順] - nullptr を返す。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
-    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
-                                                   HasSubstr("group key send failed")))
+    EXPECT_CALL(mock_cplat,
+                cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr("group key send failed")))
         .Times(1);
     // [Pre-Assert確認_異常系] - WARNING とグループ鍵の送出の失敗を示す文字列でトレースが 1 回出力されること。
 
@@ -338,9 +346,11 @@ TEST_F(certificateOutputTest, receive_warns_when_group_key_send_fails)
     // [手順] - potr_internal_certificate_receive() で認証を確立するハンドシェイクを処理する。
 
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret); // [確認_異常系] - 送出の失敗でも potr_internal_certificate_receive() が POTR_OK を返すこと。
+    EXPECT_EQ(POTR_OK,
+              actual_ret); // [確認_異常系] - 送出の失敗でも potr_internal_certificate_receive() が POTR_OK を返すこと。
     ASSERT_NE(nullptr, ctx->receivers); // [状態確認] - 受信者の管理エントリが作成されていること。
-    EXPECT_NE(0, ctx->receivers->certificate.established); // [確認_異常系] - 受信者との認証は確立した状態のままであること。
+    EXPECT_NE(
+        0, ctx->receivers->certificate.established); // [確認_異常系] - 受信者との認証は確立した状態のままであること。
 }
 // [サブ手順参照 名前=certificateOutputTest.TearDown]
 
@@ -368,17 +378,18 @@ TEST_F(certificateOutputTest, tick_warns_when_retransmission_output_fails)
     // [Pre-Assert確認_異常系] - 再送の出力レコードの確保が 1 回呼ばれること。
     // [Pre-Assert手順] - nullptr を返す。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
-    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
-                                                   HasSubstr("handshake output failed")))
+    EXPECT_CALL(mock_cplat,
+                cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr("handshake output failed")))
         .Times(1);
     // [Pre-Assert確認_異常系] - WARNING と出力の失敗を示す文字列でトレースが 1 回出力されること。
 
     // Act
-    potr_internal_certificate_tick(ctx, monotonic_ms(1000U)); // [手順] - potr_internal_certificate_tick() で再送の期限を処理する。
+    potr_internal_certificate_tick(
+        ctx, monotonic_ms(1000U)); // [手順] - potr_internal_certificate_tick() で再送の期限を処理する。
 
     // Assert
     EXPECT_EQ(kFakeSession, ctx->certificate.session); // [確認_異常系] - 出力の失敗では認証セッションを破棄しないこと。
-    EXPECT_NE(0, ctx->certificate.retransmitted); // [確認_異常系] - 再送を試みた状態が記録されていること。
+    EXPECT_NE(0, ctx->certificate.retransmitted);      // [確認_異常系] - 再送を試みた状態が記録されていること。
 }
 // [サブ手順参照 名前=certificateOutputTest.TearDown]
 
@@ -407,16 +418,18 @@ TEST_F(certificateOutputTest, tick_warns_when_client_first_output_fails)
     // [Pre-Assert確認_異常系] - 最初の送出の出力レコードの確保が 1 回呼ばれること。
     // [Pre-Assert手順] - nullptr を返す。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
-    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
-                                                   HasSubstr("handshake output failed")))
+    EXPECT_CALL(mock_cplat,
+                cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr("handshake output failed")))
         .Times(1);
     // [Pre-Assert確認_異常系] - WARNING と出力の失敗を示す文字列でトレースが 1 回出力されること。
 
     // Act
-    potr_internal_certificate_tick(ctx, monotonic_ms(1000U)); // [手順] - potr_internal_certificate_tick() でクライアントの再試行を処理する。
+    potr_internal_certificate_tick(
+        ctx, monotonic_ms(1000U)); // [手順] - potr_internal_certificate_tick() でクライアントの再試行を処理する。
 
     // Assert
-    EXPECT_EQ(kFakeSession, ctx->certificate.session); // [確認_異常系] - 出力の失敗では作成した認証セッションを破棄しないこと。
+    EXPECT_EQ(kFakeSession,
+              ctx->certificate.session); // [確認_異常系] - 出力の失敗では作成した認証セッションを破棄しないこと。
 }
 // [サブ手順参照 名前=certificateOutputTest.TearDown]
 
@@ -448,12 +461,14 @@ TEST_F(certificateOutputTest, tick_client_starts_only_new_attempt_when_retransmi
     // [Pre-Assert確認_正常系] - 新しい試行の最初の flight (ClientHello) の生成を 1 回だけ行うこと。
 
     // Act
-    potr_internal_certificate_tick(ctx, monotonic_ms(1000U)); // [手順] - 時刻 1000 [ms] で potr_internal_certificate_tick() を呼ぶ。
+    potr_internal_certificate_tick(
+        ctx, monotonic_ms(1000U)); // [手順] - 時刻 1000 [ms] で potr_internal_certificate_tick() を呼ぶ。
 
     // Assert
     EXPECT_EQ(kNewSession, ctx->certificate.session); // [確認_正常系] - 認証セッションが新しい試行のものに替わること。
-    EXPECT_TRUE(same_time(monotonic_ms(1000U), ctx->certificate.retry_at)); // [確認_正常系] - 試行の開始時刻が 1000 [ms] であること。
-    EXPECT_EQ(0, ctx->certificate.retransmitted); // [確認_正常系] - 新しい試行は再送していない状態であること。
+    EXPECT_TRUE(same_time(monotonic_ms(1000U),
+                          ctx->certificate.retry_at)); // [確認_正常系] - 試行の開始時刻が 1000 [ms] であること。
+    EXPECT_EQ(0, ctx->certificate.retransmitted);      // [確認_正常系] - 新しい試行は再送していない状態であること。
 }
 // [サブ手順参照 名前=certificateOutputTest.TearDown]
 
@@ -483,12 +498,14 @@ TEST_F(certificateOutputTest, tick_client_starts_only_new_attempt_when_retransmi
     // [Pre-Assert確認_正常系] - 新しい試行の最初の flight (ClientHello) の生成を 1 回だけ行うこと。
 
     // Act
-    potr_internal_certificate_tick(ctx, monotonic_ms(3000U)); // [手順] - 時刻 3000 [ms] で potr_internal_certificate_tick() を呼ぶ。
+    potr_internal_certificate_tick(
+        ctx, monotonic_ms(3000U)); // [手順] - 時刻 3000 [ms] で potr_internal_certificate_tick() を呼ぶ。
 
     // Assert
     EXPECT_EQ(kNewSession, ctx->certificate.session); // [確認_正常系] - 認証セッションが新しい試行のものに替わること。
-    EXPECT_TRUE(same_time(monotonic_ms(3000U), ctx->certificate.retry_at)); // [確認_正常系] - 試行の開始時刻が 3000 [ms] であること。
-    EXPECT_EQ(0, ctx->certificate.retransmitted); // [確認_正常系] - 新しい試行は再送していない状態であること。
+    EXPECT_TRUE(same_time(monotonic_ms(3000U),
+                          ctx->certificate.retry_at)); // [確認_正常系] - 試行の開始時刻が 3000 [ms] であること。
+    EXPECT_EQ(0, ctx->certificate.retransmitted);      // [確認_正常系] - 新しい試行は再送していない状態であること。
 }
 // [サブ手順参照 名前=certificateOutputTest.TearDown]
 
@@ -515,12 +532,14 @@ TEST_F(certificateOutputTest, tick_client_only_retransmits_when_retry_interval_h
     // [Pre-Assert確認_正常系] - 新しい試行の認証セッションを作成しないこと。
 
     // Act
-    potr_internal_certificate_tick(ctx, monotonic_ms(1000U)); // [手順] - 時刻 1000 [ms] で potr_internal_certificate_tick() を呼ぶ。
+    potr_internal_certificate_tick(
+        ctx, monotonic_ms(1000U)); // [手順] - 時刻 1000 [ms] で potr_internal_certificate_tick() を呼ぶ。
 
     // Assert
     EXPECT_EQ(kFakeSession, ctx->certificate.session); // [確認_正常系] - 認証セッションが古い試行のままであること。
-    EXPECT_TRUE(same_time(monotonic_ms(0U), ctx->certificate.retry_at)); // [確認_正常系] - 試行の開始時刻が 0 [ms] のままであること。
-    EXPECT_NE(0, ctx->certificate.retransmitted); // [確認_正常系] - 再送した状態が記録されていること。
+    EXPECT_TRUE(same_time(monotonic_ms(0U),
+                          ctx->certificate.retry_at)); // [確認_正常系] - 試行の開始時刻が 0 [ms] のままであること。
+    EXPECT_NE(0, ctx->certificate.retransmitted);      // [確認_正常系] - 再送した状態が記録されていること。
 }
 // [サブ手順参照 名前=certificateOutputTest.TearDown]
 
@@ -546,11 +565,13 @@ TEST_F(certificateOutputTest, tick_client_retries_retransmitted_attempt_after_re
     // [Pre-Assert確認_正常系] - クライアントの役割で新しい試行の認証セッションを 1 回作成すること。
 
     // Act
-    potr_internal_certificate_tick(ctx, monotonic_ms(1000U)); // [手順] - 時刻 1000 [ms] で potr_internal_certificate_tick() を呼ぶ。
+    potr_internal_certificate_tick(
+        ctx, monotonic_ms(1000U)); // [手順] - 時刻 1000 [ms] で potr_internal_certificate_tick() を呼ぶ。
 
     // Assert
     EXPECT_EQ(kNewSession, ctx->certificate.session); // [確認_正常系] - 認証セッションが新しい試行のものに替わること。
-    EXPECT_TRUE(same_time(monotonic_ms(1000U), ctx->certificate.retry_at)); // [確認_正常系] - 試行の開始時刻が 1000 [ms] であること。
+    EXPECT_TRUE(same_time(monotonic_ms(1000U),
+                          ctx->certificate.retry_at)); // [確認_正常系] - 試行の開始時刻が 1000 [ms] であること。
 }
 // [サブ手順参照 名前=certificateOutputTest.TearDown]
 
@@ -575,11 +596,12 @@ TEST_F(certificateOutputTest, tick_client_keeps_attempt_without_retransmission)
     // [Pre-Assert確認_正常系] - 新しい試行の認証セッションを作成しないこと。
 
     // Act
-    potr_internal_certificate_tick(ctx, monotonic_ms(1000U)); // [手順] - 時刻 1000 [ms] で potr_internal_certificate_tick() を呼ぶ。
+    potr_internal_certificate_tick(
+        ctx, monotonic_ms(1000U)); // [手順] - 時刻 1000 [ms] で potr_internal_certificate_tick() を呼ぶ。
 
     // Assert
     EXPECT_EQ(kFakeSession, ctx->certificate.session); // [確認_正常系] - 認証セッションが進行中の試行のままであること。
-    EXPECT_EQ(0, ctx->certificate.retransmitted); // [確認_正常系] - 再送していない状態のままであること。
+    EXPECT_EQ(0, ctx->certificate.retransmitted);      // [確認_正常系] - 再送していない状態のままであること。
 }
 // [サブ手順参照 名前=certificateOutputTest.TearDown]
 
@@ -603,12 +625,14 @@ TEST_F(certificateOutputTest, tick_client_retries_after_failure)
     // [Pre-Assert確認_正常系] - クライアントの役割で新しい試行の認証セッションを 1 回作成すること。
 
     // Act
-    potr_internal_certificate_tick(ctx, monotonic_ms(500U)); // [手順] - 時刻 500 [ms] で potr_internal_certificate_tick() を呼ぶ。
+    potr_internal_certificate_tick(
+        ctx, monotonic_ms(500U)); // [手順] - 時刻 500 [ms] で potr_internal_certificate_tick() を呼ぶ。
 
     // Assert
     EXPECT_EQ(kNewSession, ctx->certificate.session); // [確認_正常系] - 新しい試行の認証セッションを持つこと。
-    EXPECT_EQ(0, ctx->certificate.failed); // [確認_正常系] - 失敗の状態が解除されていること。
-    EXPECT_TRUE(same_time(monotonic_ms(500U), ctx->certificate.retry_at)); // [確認_正常系] - 試行の開始時刻が 500 [ms] であること。
+    EXPECT_EQ(0, ctx->certificate.failed);            // [確認_正常系] - 失敗の状態が解除されていること。
+    EXPECT_TRUE(same_time(monotonic_ms(500U),
+                          ctx->certificate.retry_at)); // [確認_正常系] - 試行の開始時刻が 500 [ms] であること。
 }
 // [サブ手順参照 名前=certificateOutputTest.TearDown]
 
@@ -628,11 +652,12 @@ TEST_F(certificateOutputTest, tick_client_waits_retry_interval_after_failure)
     // [Pre-Assert確認_正常系] - 新しい試行の認証セッションを作成しないこと。
 
     // Act
-    potr_internal_certificate_tick(ctx, monotonic_ms(499U)); // [手順] - 時刻 499 [ms] で potr_internal_certificate_tick() を呼ぶ。
+    potr_internal_certificate_tick(
+        ctx, monotonic_ms(499U)); // [手順] - 時刻 499 [ms] で potr_internal_certificate_tick() を呼ぶ。
 
     // Assert
     EXPECT_EQ(nullptr, ctx->certificate.session); // [確認_正常系] - 認証セッションを持たないままであること。
-    EXPECT_NE(0, ctx->certificate.failed); // [確認_正常系] - 失敗の状態のままであること。
+    EXPECT_NE(0, ctx->certificate.failed);        // [確認_正常系] - 失敗の状態のままであること。
 }
 // [サブ手順参照 名前=certificateOutputTest.TearDown]
 
@@ -656,10 +681,12 @@ TEST_F(certificateOutputTest, tick_client_starts_first_attempt_without_session)
     // [Pre-Assert確認_正常系] - 最初の flight (ClientHello) の生成を 1 回だけ行うこと。
 
     // Act
-    potr_internal_certificate_tick(ctx, monotonic_ms(100U)); // [手順] - 時刻 100 [ms] で potr_internal_certificate_tick() を呼ぶ。
+    potr_internal_certificate_tick(
+        ctx, monotonic_ms(100U)); // [手順] - 時刻 100 [ms] で potr_internal_certificate_tick() を呼ぶ。
 
     // Assert
     EXPECT_EQ(kNewSession, ctx->certificate.session); // [確認_正常系] - 認証セッションを持つこと。
-    EXPECT_TRUE(same_time(monotonic_ms(100U), ctx->certificate.retry_at)); // [確認_正常系] - 試行の開始時刻が 100 [ms] であること。
+    EXPECT_TRUE(same_time(monotonic_ms(100U),
+                          ctx->certificate.retry_at)); // [確認_正常系] - 試行の開始時刻が 100 [ms] であること。
 }
 // [サブ手順参照 名前=certificateOutputTest.TearDown]

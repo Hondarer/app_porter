@@ -58,7 +58,8 @@ void on_doc_issue(const potr_config_issue *issue, void *user_data)
 void setup_binary_stream(NiceMock<Mock_cplat> &mock_cplat, NiceMock<Mock_stdio> &mock_stdio, ConfigLineStream &stream,
                          const char *path)
 {
-    ON_CALL(mock_cplat, cplat_fopen(StrEq(path), StrEq("rb"), nullptr)).WillByDefault(Return(ConfigLineStream::handle()));
+    ON_CALL(mock_cplat, cplat_fopen(StrEq(path), StrEq("rb"), nullptr))
+        .WillByDefault(Return(ConfigLineStream::handle()));
     ON_CALL(mock_stdio, setvbuf(_, _, _, ConfigLineStream::handle(), _, _, _)).WillByDefault(Return(0));
     ON_CALL(mock_stdio, fread(_, _, _, _, _, _, ConfigLineStream::handle()))
         .WillByDefault(Invoke([&](const char *, const int, const char *, void *buf, size_t size, size_t count,
@@ -147,14 +148,19 @@ TEST(configDocumentTest, growsWithoutReallocSecureZeroesAllBuffersAndHandlesOom)
     setup_binary_stream(mock_cplat, mock_stdio, stream, "large.jsonc");
     std::vector<std::pair<void *, size_t>> zeroed_calls;
     ON_CALL(mock_cplat, cplat_secure_zero(_, _))
-        .WillByDefault(Invoke([&](void *ptr, size_t len) {
-            zeroed_calls.emplace_back(ptr, len);
-            std::memset(ptr, 0, len);
-        }));
-    ON_CALL(mock_cplat, cplat_realloc(_, _, _)).WillByDefault(Invoke([](void *, size_t, size_t) -> void * {
-        ADD_FAILURE() << "cplat_realloc() must not be used for config buffer growth";
-        return nullptr;
-    }));
+        .WillByDefault(Invoke(
+            [&](void *ptr, size_t len)
+            {
+                zeroed_calls.emplace_back(ptr, len);
+                std::memset(ptr, 0, len);
+            }));
+    ON_CALL(mock_cplat, cplat_realloc(_, _, _))
+        .WillByDefault(Invoke(
+            [](void *, size_t, size_t) -> void *
+            {
+                ADD_FAILURE() << "cplat_realloc() must not be used for config buffer growth";
+                return nullptr;
+            }));
 
     cJSON *root = nullptr;
     std::vector<doc_issue> issues;
@@ -185,9 +191,7 @@ TEST(configDocumentTest, growsWithoutReallocSecureZeroesAllBuffersAndHandlesOom)
 
     ConfigLineStream stream_oom2(large);
     setup_binary_stream(mock_cplat, mock_stdio, stream_oom2, "oom2.jsonc");
-    EXPECT_CALL(mock_cplat, cplat_malloc(_))
-        .WillOnce(Invoke(delegate_real_cplat_malloc))
-        .WillOnce(Return(nullptr));
+    EXPECT_CALL(mock_cplat, cplat_malloc(_)).WillOnce(Invoke(delegate_real_cplat_malloc)).WillOnce(Return(nullptr));
     int ret_oom_grow = potr_internal_config_document_load("oom2.jsonc", &reporter, &root);
 
     EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, ret_oom_init); // [確認_異常系] - 初期確保失敗で POTR_ERR_OUT_OF_MEMORY。
@@ -264,32 +268,36 @@ TEST(configDocumentTest, mapsJsoncWrapperStatusAndLineColumnPositions)
     EXPECT_CALL(mock_cjson, cjson_app_cJSON_GetErrorPtr(_, _, _)).Times(0);
     // [Pre-Assert確認_異常系] - 非スレッドセーフな cJSON_GetErrorPtr() を呼ばないこと。
     EXPECT_CALL(mock_cjson, cjson_app_cJSON_ParseJSONCWithLengthOpts(_, _, _, _, _, _, _))
-        .WillOnce(Invoke([](const char *, int, const char *, const char *, size_t len, cjson_app_jsonc_status *status,
-                            size_t *offset) -> cJSON * {
-            *status = CJSON_APP_JSONC_SYNTAX_ERROR;
-            *offset = len; // EOF 位置の境界確認
-            return nullptr;
-        }));
+        .WillOnce(Invoke(
+            [](const char *, int, const char *, const char *, size_t len, cjson_app_jsonc_status *status,
+               size_t *offset) -> cJSON *
+            {
+                *status = CJSON_APP_JSONC_SYNTAX_ERROR;
+                *offset = len; // EOF 位置の境界確認
+                return nullptr;
+            }));
     int ret_syn = potr_internal_config_document_load("syn.jsonc", &reporter, &root);
 
     // 2) ラッパーからの OUT_OF_MEMORY
     ConfigLineStream s2("{\"a\":1}");
     setup_binary_stream(mock_cplat, mock_stdio, s2, "oom_wrap.jsonc");
     EXPECT_CALL(mock_cjson, cjson_app_cJSON_ParseJSONCWithLengthOpts(_, _, _, _, _, _, _))
-        .WillOnce(Invoke([](const char *, int, const char *, const char *, size_t, cjson_app_jsonc_status *status,
-                            size_t *offset) -> cJSON * {
-            *status = CJSON_APP_JSONC_OUT_OF_MEMORY;
-            *offset = 0U;
-            return nullptr;
-        }));
+        .WillOnce(Invoke(
+            [](const char *, int, const char *, const char *, size_t, cjson_app_jsonc_status *status,
+               size_t *offset) -> cJSON *
+            {
+                *status = CJSON_APP_JSONC_OUT_OF_MEMORY;
+                *offset = 0U;
+                return nullptr;
+            }));
     int ret_oom = potr_internal_config_document_load("oom_wrap.jsonc", &reporter, &root);
 
     // Assert
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_syn); // [確認_異常系] - SYNTAX_ERROR で POTR_ERR_INVALID_CONFIG。
     ASSERT_EQ(1U, issues.size());                // [確認_異常系] - SYNTAX 誤りが 1 件通知されること。
     EXPECT_EQ(POTR_CONFIG_ISSUE_SYNTAX, issues[0].kind);
-    EXPECT_EQ(2U, issues[0].line);   // [確認_異常系] - EOF オフセットでも 2 行目になること。
-    EXPECT_EQ(4U, issues[0].column); // [確認_異常系] - EOF オフセットの byte 列が 4 になること。
+    EXPECT_EQ(2U, issues[0].line);              // [確認_異常系] - EOF オフセットでも 2 行目になること。
+    EXPECT_EQ(4U, issues[0].column);            // [確認_異常系] - EOF オフセットの byte 列が 4 になること。
     EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, ret_oom); // [確認_異常系] - OOM で POTR_ERR_OUT_OF_MEMORY かつ追加 syntax なし。
     EXPECT_EQ(1U, issues.size());
 }

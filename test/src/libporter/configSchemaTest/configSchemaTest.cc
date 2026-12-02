@@ -45,10 +45,10 @@ TEST(configSchemaTest, findsAllGlobalAndServiceSchemaEntries)
     // [手順] - 両スキーマ表の取得と、未知キー・経路キー・NULL 検索を行う。
 
     // Assert
-    ASSERT_NE(nullptr, gtab);                             // [確認_正常系] - global 表が非 NULL であること。
-    ASSERT_EQ((size_t)POTR_CONFIG_GFIELD_COUNT, gcount);  // [確認_正常系] - global が 22 項目であること。
-    ASSERT_NE(nullptr, stab);                             // [確認_正常系] - service 表が非 NULL であること。
-    ASSERT_EQ((size_t)POTR_CONFIG_SFIELD_COUNT, scount);  // [確認_正常系] - service が 33 項目であること。
+    ASSERT_NE(nullptr, gtab);                            // [確認_正常系] - global 表が非 NULL であること。
+    ASSERT_EQ((size_t)POTR_CONFIG_GFIELD_COUNT, gcount); // [確認_正常系] - global が 22 項目であること。
+    ASSERT_NE(nullptr, stab);                            // [確認_正常系] - service 表が非 NULL であること。
+    ASSERT_EQ((size_t)POTR_CONFIG_SFIELD_COUNT, scount); // [確認_正常系] - service が 33 項目であること。
     for (size_t i = 0U; i < gcount; i++)
     {
         EXPECT_EQ(i, gtab[i].id);

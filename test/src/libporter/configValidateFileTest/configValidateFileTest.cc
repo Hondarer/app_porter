@@ -112,9 +112,8 @@ void setup_stream(NiceMock<Mock_cplat> &mock_cplat, const TempJsoncFile &file, c
 {
     std::string real_path = file.path();
     ON_CALL(mock_cplat, cplat_fopen(StrEq(path), StrEq("rb"), nullptr))
-        .WillByDefault(Invoke([real_path](const char *, const char *mode, cplat_error *err) -> FILE * {
-            return delegate_real_cplat_fopen(real_path.c_str(), mode, err);
-        }));
+        .WillByDefault(Invoke([real_path](const char *, const char *mode, cplat_error *err) -> FILE *
+                              { return delegate_real_cplat_fopen(real_path.c_str(), mode, err); }));
 }
 
 bool has_issue(const recorded_validation &rec, potr_config_issue_kind kind, const std::string &path)
@@ -202,8 +201,8 @@ TEST(configValidateFileTest, abortsOnSyntaxIoAndMidValidationOom)
     recorded_validation rec_oom;
     opts.user_data = &rec_oom;
     std::string long_unknown(300U, 'u');
-    std::string oom_json = "{\"global\":{\"window_size\":1,\"send_queue_depth\":1},\"services\":{\"1\":{\"" +
-                           long_unknown + "\":1}}}";
+    std::string oom_json =
+        "{\"global\":{\"window_size\":1,\"send_queue_depth\":1},\"services\":{\"1\":{\"" + long_unknown + "\":1}}}";
     TempJsoncFile s_oom("oom", oom_json);
     setup_stream(mock_cplat, s_oom, "oom.jsonc");
     // chunk/read buf の確保を許し、path_push の 256 byte 超確保で失敗させる
@@ -233,37 +232,36 @@ TEST(configValidateFileTest, reportsAllIssuesFiltersByRoleNotifiesAuthFilesAndSe
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     const std::string secret = "secret-key-should-not-appear";
-    const std::string json =
-        "{"
-        "\"global\":{\"window_size\":1},"
-        "\"services\":{"
-        "\"-9223372036854775808\":{"
-        "  \"type\":\"unicast_bidir\","
-        "  \"dst_port\":5001"
-        "},"
-        "\"1001\":{"
-        "  \"type\":\"unicast\","
-        "  \"src_addr1\":\"127.0.0.1\","
-        "  \"dst_addr1\":\"127.0.0.1\","
-        "  \"dst_port\":99999,"
-        "  \"encrypt_key\":\"" +
-        secret +
-        "\""
-        "},"
-        "\"9223372036854775807\":{"
-        "  \"type\":\"tcp\","
-        "  \"dst_addr1\":\"127.0.0.1\","
-        "  \"dst_port\":6001,"
-        "  \"auth\":\"cert\","
-        "  \"cert_file\":\"server.crt\","
-        "  \"key_file\":\"server.key\","
-        "  \"ca_file\":\"ca.crt\","
-        "  \"crl_file\":\"ca.crl\","
-        "  \"pinned_certs\":[\"pin1.crt\", \"\"],"
-        "  \"peer_names\":[\"client.local\"]"
-        "}"
-        "}"
-        "}";
+    const std::string json = "{"
+                             "\"global\":{\"window_size\":1},"
+                             "\"services\":{"
+                             "\"-9223372036854775808\":{"
+                             "  \"type\":\"unicast_bidir\","
+                             "  \"dst_port\":5001"
+                             "},"
+                             "\"1001\":{"
+                             "  \"type\":\"unicast\","
+                             "  \"src_addr1\":\"127.0.0.1\","
+                             "  \"dst_addr1\":\"127.0.0.1\","
+                             "  \"dst_port\":99999,"
+                             "  \"encrypt_key\":\"" +
+                             secret +
+                             "\""
+                             "},"
+                             "\"9223372036854775807\":{"
+                             "  \"type\":\"tcp\","
+                             "  \"dst_addr1\":\"127.0.0.1\","
+                             "  \"dst_port\":6001,"
+                             "  \"auth\":\"cert\","
+                             "  \"cert_file\":\"server.crt\","
+                             "  \"key_file\":\"server.key\","
+                             "  \"ca_file\":\"ca.crt\","
+                             "  \"crl_file\":\"ca.crl\","
+                             "  \"pinned_certs\":[\"pin1.crt\", \"\"],"
+                             "  \"peer_names\":[\"client.local\"]"
+                             "}"
+                             "}"
+                             "}";
 
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(0);
@@ -274,15 +272,15 @@ TEST(configValidateFileTest, reportsAllIssuesFiltersByRoleNotifiesAuthFilesAndSe
     TempJsoncFile s_all("all", json);
     setup_stream(mock_cplat, s_all, "all.jsonc");
     recorded_validation rec_recv;
-    potr_config_validate_options o_recv = {POTR_CONFIG_ROLE_RECEIVER, 0U, on_issue_rec, on_auth_rec, on_service_rec,
-                                           &rec_recv};
+    potr_config_validate_options o_recv = {
+        POTR_CONFIG_ROLE_RECEIVER, 0U, on_issue_rec, on_auth_rec, on_service_rec, &rec_recv};
     size_t cnt_recv = 0U;
     int ret_recv = potr_config_validate_file("all.jsonc", &o_recv, &cnt_recv);
 
     // 2) POTR_CONFIG_ROLE_SENDER
     recorded_validation rec_send;
-    potr_config_validate_options o_send = {POTR_CONFIG_ROLE_SENDER, 0U, on_issue_rec, on_auth_rec, on_service_rec,
-                                           &rec_send};
+    potr_config_validate_options o_send = {POTR_CONFIG_ROLE_SENDER, 0U,       on_issue_rec, on_auth_rec,
+                                           on_service_rec,          &rec_send};
     size_t cnt_send = 0U;
     int ret_send = potr_config_validate_file("all.jsonc", &o_send, &cnt_send);
 

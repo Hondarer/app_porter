@@ -258,10 +258,10 @@ TEST(apiOpenPathsUdpTest, unicast_second_bind_failure)
     // Act
     int actual_ret = api_open_paths_unicast(&ctx, POTR_ROLE_SENDER); // [手順] - unicast を準備する。
     // Assert
-    EXPECT_EQ(POTR_ERR_IO, actual_ret);                    // [確認_異常系] - 準備結果を返すこと。
-    EXPECT_EQ(0, ctx.n_path);                              // [確認_異常系] - 途中失敗時は全経路を回収して 0 に戻すこと。
-    EXPECT_EQ(CPLAT_INVALID_SOCKET, ctx.sock[0]);          // [確認_異常系] - 回収済みソケットを無効値へ戻すこと。
-    EXPECT_EQ(nullptr, ctx.udp_watch[0]);                  // [確認_異常系] - 回収済み watch を NULL へ戻すこと。
+    EXPECT_EQ(POTR_ERR_IO, actual_ret);           // [確認_異常系] - 準備結果を返すこと。
+    EXPECT_EQ(0, ctx.n_path);                     // [確認_異常系] - 途中失敗時は全経路を回収して 0 に戻すこと。
+    EXPECT_EQ(CPLAT_INVALID_SOCKET, ctx.sock[0]); // [確認_異常系] - 回収済みソケットを無効値へ戻すこと。
+    EXPECT_EQ(nullptr, ctx.udp_watch[0]);         // [確認_異常系] - 回収済み watch を NULL へ戻すこと。
 }
 
 TEST(apiOpenPathsUdpTest, multicast_success)
@@ -763,10 +763,16 @@ TEST(apiOpenPathsUdpTest, multicast_receiver_joins_with_dst_addr)
     // Act
     int actual_ret = api_open_paths_multicast(&ctx, POTR_ROLE_RECEIVER); // [手順] - 受信側の経路を準備する。
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret);                 // [確認_正常系] - api_open_paths_multicast() の戻り値が POTR_OK であること。
-    EXPECT_EQ(1, ctx.n_path);                       // [確認_正常系] - ctx.n_path が 1 であること。
-    EXPECT_EQ(77U, ctx.multicast_if_resolved[0]);   // [確認_正常系] - ctx.multicast_if_resolved[0] が 77U であること。(dst_addr1 の解決値を参加 NIC として保持したことの確認)
-    EXPECT_EQ(42U, ctx.src_addr_resolved[0]);       // [確認_正常系] - ctx.src_addr_resolved[0] が 42U であること。(送信元の照合値を変えていないことの確認)
+    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - api_open_paths_multicast() の戻り値が POTR_OK であること。
+    EXPECT_EQ(1, ctx.n_path);       // [確認_正常系] - ctx.n_path が 1 であること。
+    EXPECT_EQ(
+        77U,
+        ctx.multicast_if_resolved
+            [0]); // [確認_正常系] - ctx.multicast_if_resolved[0] が 77U であること。(dst_addr1 の解決値を参加 NIC として保持したことの確認)
+    EXPECT_EQ(
+        42U,
+        ctx.src_addr_resolved
+            [0]); // [確認_正常系] - ctx.src_addr_resolved[0] が 42U であること。(送信元の照合値を変えていないことの確認)
 }
 
 // 受信側が dst_addr1 を省略したとき src_addr1 の解決値でグループに参加することの確認
@@ -811,9 +817,12 @@ TEST(apiOpenPathsUdpTest, multicast_receiver_joins_with_src_addr_when_dst_omitte
     // Act
     int actual_ret = api_open_paths_multicast(&ctx, POTR_ROLE_RECEIVER); // [手順] - 受信側の経路を準備する。
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret);               // [確認_正常系] - api_open_paths_multicast() の戻り値が POTR_OK であること。
-    EXPECT_EQ(1, ctx.n_path);                     // [確認_正常系] - ctx.n_path が 1 であること。
-    EXPECT_EQ(42U, ctx.multicast_if_resolved[0]); // [確認_正常系] - ctx.multicast_if_resolved[0] が 42U であること。(省略時に src_addr1 の解決値を参加 NIC としたことの確認)
+    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - api_open_paths_multicast() の戻り値が POTR_OK であること。
+    EXPECT_EQ(1, ctx.n_path);       // [確認_正常系] - ctx.n_path が 1 であること。
+    EXPECT_EQ(
+        42U,
+        ctx.multicast_if_resolved
+            [0]); // [確認_正常系] - ctx.multicast_if_resolved[0] が 42U であること。(省略時に src_addr1 の解決値を参加 NIC としたことの確認)
 }
 
 // 送信側は dst_addr1 があっても src_addr1 の解決値でグループに参加することの確認
@@ -870,9 +879,12 @@ TEST(apiOpenPathsUdpTest, multicast_sender_joins_with_src_addr)
     // Act
     int actual_ret = api_open_paths_multicast(&ctx, POTR_ROLE_SENDER); // [手順] - 送信側の経路を準備する。
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret);               // [確認_正常系] - api_open_paths_multicast() の戻り値が POTR_OK であること。
-    EXPECT_EQ(1, ctx.n_path);                     // [確認_正常系] - ctx.n_path が 1 であること。
-    EXPECT_EQ(42U, ctx.multicast_if_resolved[0]); // [確認_正常系] - ctx.multicast_if_resolved[0] が 42U であること。(送信側が src_addr1 の解決値を参加 NIC としたことの確認)
+    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - api_open_paths_multicast() の戻り値が POTR_OK であること。
+    EXPECT_EQ(1, ctx.n_path);       // [確認_正常系] - ctx.n_path が 1 であること。
+    EXPECT_EQ(
+        42U,
+        ctx.multicast_if_resolved
+            [0]); // [確認_正常系] - ctx.multicast_if_resolved[0] が 42U であること。(送信側が src_addr1 の解決値を参加 NIC としたことの確認)
 }
 
 // 送信側で送信インターフェイスの設定に失敗した場合に、ソケットを閉じて POTR_ERR_IO を返すことの確認
@@ -920,7 +932,8 @@ TEST(apiOpenPathsUdpTest, multicast_sender_set_interface_failure)
     // Act
     int actual_ret = api_open_paths_multicast(&ctx, POTR_ROLE_SENDER); // [手順] - 送信側の経路を準備する。
     // Assert
-    EXPECT_EQ(POTR_ERR_IO, actual_ret); // [確認_異常系] - api_open_paths_multicast() の戻り値が POTR_ERR_IO であること。
+    EXPECT_EQ(POTR_ERR_IO,
+              actual_ret); // [確認_異常系] - api_open_paths_multicast() の戻り値が POTR_ERR_IO であること。
 }
 
 // dst_addr2 だけの経路を列挙しないことの確認
@@ -976,7 +989,7 @@ TEST(apiOpenPathsUdpTest, multicast_ignores_dst_only_path)
     int actual_ret = api_open_paths_multicast(&ctx, POTR_ROLE_RECEIVER); // [手順] - 受信側の経路を準備する。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - api_open_paths_multicast() の戻り値が POTR_OK であること。
-    EXPECT_EQ(1, ctx.n_path);       // [確認_正常系] - ctx.n_path が 1 であること。(dst_addr2 だけの経路を数えないことの確認)
+    EXPECT_EQ(1, ctx.n_path); // [確認_正常系] - ctx.n_path が 1 であること。(dst_addr2 だけの経路を数えないことの確認)
 }
 
 // 受信側で dst_addr1 の解決に失敗したとき open が失敗することの確認
@@ -1014,8 +1027,10 @@ TEST(apiOpenPathsUdpTest, multicast_receiver_dst_resolution_failure)
     // Act
     int actual_ret = api_open_paths_multicast(&ctx, POTR_ROLE_RECEIVER); // [手順] - 受信側の経路を準備する。
     // Assert
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret); // [確認_異常系] - api_open_paths_multicast() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。(解決関数の結果を返したことの確認)
-    EXPECT_EQ(0, ctx.n_path);                         // [確認_異常系] - ctx.n_path が 0 であること。
+    EXPECT_EQ(
+        POTR_ERR_INVALID_ARGUMENT,
+        actual_ret); // [確認_異常系] - api_open_paths_multicast() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。(解決関数の結果を返したことの確認)
+    EXPECT_EQ(0, ctx.n_path); // [確認_異常系] - ctx.n_path が 0 であること。
 }
 
 // udp_receive_buffer_size の値の決まり方 (既定値、global、service 優先、DISABLED の扱い) の確認
@@ -1049,12 +1064,17 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_resolution)
     // [手順] - global が POTR_FLOW_CONTROL_DISABLED のまま、service に 262144U を指定して解決する。
 
     // Assert
-    EXPECT_EQ(POTR_DEFAULT_UDP_RECEIVE_BUFFER_SIZE, default_val); // [確認_正常系] - 両方 0 のとき既定値 (4194304U) であること。
-    EXPECT_EQ(1048576U, global_val); // [確認_正常系] - service が 0 のとき global の値であること。
-    EXPECT_EQ(524288U, service_val); // [確認_正常系] - service が非 0 のとき service の値が優先されること。
+    EXPECT_EQ(POTR_DEFAULT_UDP_RECEIVE_BUFFER_SIZE,
+              default_val);              // [確認_正常系] - 両方 0 のとき既定値 (4194304U) であること。
+    EXPECT_EQ(1048576U, global_val);     // [確認_正常系] - service が 0 のとき global の値であること。
+    EXPECT_EQ(524288U, service_val);     // [確認_正常系] - service が非 0 のとき service の値が優先されること。
     EXPECT_EQ(0U, service_disabled_val); // [確認_正常系] - service が DISABLED のとき 0U (要求しない) であること。
-    EXPECT_EQ(0U, global_disabled_val); // [確認_正常系] - global が DISABLED かつ service が 0 のとき 0U (要求しない) であること。
-    EXPECT_EQ(262144U, service_over_global_disabled_val); // [確認_正常系] - global の DISABLED を service の値で上書きできること。
+    EXPECT_EQ(
+        0U,
+        global_disabled_val); // [確認_正常系] - global が DISABLED かつ service が 0 のとき 0U (要求しない) であること。
+    EXPECT_EQ(
+        262144U,
+        service_over_global_disabled_val); // [確認_正常系] - global の DISABLED を service の値で上書きできること。
 }
 
 // UDP の全通信種別 (送信者・受信者、片方向・双方向・N 対 1) で cplat_socket_set_receive_buffer_size() を呼ぶことの確認
@@ -1254,10 +1274,9 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_failure_continues_and_logs_inf
 
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
-    EXPECT_CALL(mock_cplat,
-                cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_INFO, nullptr,
-                                       AllOf(HasSubstr("requested=4194304"), HasSubstr("actual=212992"),
-                                             HasSubstr("OS receive buffer settings"))))
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_INFO, nullptr,
+                                                   AllOf(HasSubstr("requested=4194304"), HasSubstr("actual=212992"),
+                                                         HasSubstr("OS receive buffer settings"))))
         .Times(1);
     // [Pre-Assert確認_正常系] - 2 経路あっても INFO に要求値、実際の値、OS 設定の見直しが 1 回だけ記録されること。
 

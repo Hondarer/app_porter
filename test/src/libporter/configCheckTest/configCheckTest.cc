@@ -65,8 +65,7 @@ void init_valid_unicast(potr_global_config *g, potr_service_def *s)
     std::memcpy(s->dst_addr[0], "127.0.0.1", sizeof("127.0.0.1"));
 }
 
-void set_time_ms(potr_time_setting *setting, int64_t milliseconds,
-                 potr_time_control control = POTR_TIME_CONTROL_VALUE)
+void set_time_ms(potr_time_setting *setting, int64_t milliseconds, potr_time_control control = POTR_TIME_CONTROL_VALUE)
 {
     setting->value.tv_sec = milliseconds / 1000;
     setting->value.tv_nsec = (milliseconds % 1000) * INT64_C(1000000);
@@ -91,9 +90,9 @@ bool has_issue_path(const std::vector<check_issue> &issues, potr_config_issue_ki
 TEST(configCheckTest, effectiveTtlConvertsZeroToDefaultOne)
 {
     // Arrange & Act & Assert
-    EXPECT_EQ(1U, potr_internal_config_effective_ttl(0U));   // [確認_正常系] - 0 が 1 になること。
-    EXPECT_EQ(1U, potr_internal_config_effective_ttl(1U));   // [確認_正常系] - 1 が 1 になること。
-    EXPECT_EQ(64U, potr_internal_config_effective_ttl(64U)); // [確認_正常系] - 64 がそのまま返ること。
+    EXPECT_EQ(1U, potr_internal_config_effective_ttl(0U));     // [確認_正常系] - 0 が 1 になること。
+    EXPECT_EQ(1U, potr_internal_config_effective_ttl(1U));     // [確認_正常系] - 1 が 1 になること。
+    EXPECT_EQ(64U, potr_internal_config_effective_ttl(64U));   // [確認_正常系] - 64 がそのまま返ること。
     EXPECT_EQ(255U, potr_internal_config_effective_ttl(255U)); // [確認_正常系] - 255 がそのまま返ること。
 }
 
@@ -169,7 +168,8 @@ TEST(configCheckTest, validatesAllFlowControlRangesConstraintsAndReportsAllError
     EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/window_size"));
     EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_CONSTRAINT, "/global/max_message_size"));
     EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/flow_control_capacity"));
-    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/flow_control_monitored_receiver_count"));
+    EXPECT_TRUE(
+        has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/flow_control_monitored_receiver_count"));
     EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/flow_control_feedback_percent"));
     EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_INVALID_VALUE, "/global/flow_control_grace"));
     EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/flow_control_excluded_receiver_percent"));
@@ -198,7 +198,8 @@ TEST(configCheckTest, acceptsTimespansAboveIntMaxAndChecksScaledTcpTimeoutRange)
         {"/pack_wait", [](potr_global_config *, potr_service_def *s, int64_t v) { set_time_ms(&s->pack_wait, v); }},
         {"/health_interval",
          [](potr_global_config *, potr_service_def *s, int64_t v) { set_time_ms(&s->health_interval, v); }},
-        {"/health_timeout", [](potr_global_config *, potr_service_def *s, int64_t v) { set_time_ms(&s->health_timeout, v); }},
+        {"/health_timeout",
+         [](potr_global_config *, potr_service_def *s, int64_t v) { set_time_ms(&s->health_timeout, v); }},
         {"/reconnect_interval",
          [](potr_global_config *, potr_service_def *s, int64_t v) { set_time_ms(&s->reconnect_interval, v); }},
         {"/connect_timeout",
@@ -310,13 +311,14 @@ TEST(configCheckTest, skipsDerivedConstraintsWhenPrerequisiteFieldHadStage3Error
 
     // Act
     int ret_g = potr_internal_config_check_global(&g, &errs, "/global", &reporter);
-    int ret_s = potr_internal_config_check_service(&g, &s, POTR_CONFIG_ROLE_ALL, 1, 0, &errs, "/services/1001", 1,
-                                                   1001, &reporter);
+    int ret_s = potr_internal_config_check_service(&g, &s, POTR_CONFIG_ROLE_ALL, 1, 0, &errs, "/services/1001", 1, 1001,
+                                                   &reporter);
     // [手順] - 段階 3 誤りビットを設定した状態で段階 4 検証を実行する。
 
     // Assert
     EXPECT_EQ(POTR_OK, ret_g); // [確認_正常系] - 前提崩れの max_message_size >= max_payload 制約を重複報告しないこと。
-    EXPECT_EQ(POTR_OK, ret_s); // [確認_正常系] - suppress_percent 誤り時に resume < suppress と余裕制約を重複報告しないこと。
+    EXPECT_EQ(POTR_OK,
+              ret_s); // [確認_正常系] - suppress_percent 誤り時に resume < suppress と余裕制約を重複報告しないこと。
     EXPECT_TRUE(issues.empty()); // [確認_正常系] - 追加誤りが 0 件であること。
 }
 

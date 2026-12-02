@@ -69,9 +69,8 @@ void setup_stream(NiceMock<Mock_cplat> &mock_cplat, const TempJsoncFile &file, c
 {
     std::string real_path = file.path();
     ON_CALL(mock_cplat, cplat_fopen(StrEq(path), StrEq("rb"), nullptr))
-        .WillByDefault(Invoke([real_path](const char *, const char *mode, cplat_error *err) -> FILE * {
-            return delegate_real_cplat_fopen(real_path.c_str(), mode, err);
-        }));
+        .WillByDefault(Invoke([real_path](const char *, const char *mode, cplat_error *err) -> FILE *
+                              { return delegate_real_cplat_fopen(real_path.c_str(), mode, err); }));
 }
 } // namespace
 
@@ -88,16 +87,19 @@ TEST(configListServiceIdsTest, returnsInvalidArgumentWhenParameterIsNull)
 
     // Act
     int actual_ret_null_path = potr_config_list_service_ids(
-        nullptr, &ids, &count); // [手順] - config_path に nullptr を指定して potr_config_list_service_ids() を呼び出す。
+        nullptr, &ids,
+        &count); // [手順] - config_path に nullptr を指定して potr_config_list_service_ids() を呼び出す。
     size_t count_after_null_path = count;
     int64_t *ids_after_null_path = ids;
     ids = &dummy;
     count = 99U;
     int actual_ret_null_ids = potr_config_list_service_ids(
-        "config.jsonc", nullptr, &count); // [手順] - ids に nullptr を指定して potr_config_list_service_ids() を呼び出す。
+        "config.jsonc", nullptr,
+        &count); // [手順] - ids に nullptr を指定して potr_config_list_service_ids() を呼び出す。
     size_t count_after_null_ids = count;
     int actual_ret_null_count = potr_config_list_service_ids(
-        "config.jsonc", &ids, nullptr); // [手順] - count に nullptr を指定して potr_config_list_service_ids() を呼び出す。
+        "config.jsonc", &ids,
+        nullptr); // [手順] - count に nullptr を指定して potr_config_list_service_ids() を呼び出す。
 
     // Assert
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret_null_path);
@@ -197,12 +199,12 @@ TEST(configListServiceIdsTest, returnsNullAndZeroForEmptyOrMissingServices)
     // [手順] - services なしと空オブジェクトの 2 通りの設定を列挙する。
 
     // Assert
-    EXPECT_EQ(POTR_OK, ret1);   // [確認_正常系] - services なしでも POTR_OK であること。
-    EXPECT_EQ(nullptr, ids1);   // [確認_正常系] - services なしで *ids が nullptr であること。
-    EXPECT_EQ(0U, count1);      // [確認_正常系] - services なしで *count が 0 であること。
-    EXPECT_EQ(POTR_OK, ret2);   // [確認_正常系] - 空 services でも POTR_OK であること。
-    EXPECT_EQ(nullptr, ids2);   // [確認_正常系] - 空 services で *ids が nullptr であること。
-    EXPECT_EQ(0U, count2);      // [確認_正常系] - 空 services で *count が 0 であること。
+    EXPECT_EQ(POTR_OK, ret1); // [確認_正常系] - services なしでも POTR_OK であること。
+    EXPECT_EQ(nullptr, ids1); // [確認_正常系] - services なしで *ids が nullptr であること。
+    EXPECT_EQ(0U, count1);    // [確認_正常系] - services なしで *count が 0 であること。
+    EXPECT_EQ(POTR_OK, ret2); // [確認_正常系] - 空 services でも POTR_OK であること。
+    EXPECT_EQ(nullptr, ids2); // [確認_正常系] - 空 services で *ids が nullptr であること。
+    EXPECT_EQ(0U, count2);    // [確認_正常系] - 空 services で *count が 0 であること。
 }
 
 // 正規でない ID や重複した ID で POTR_ERR_INVALID_CONFIG を返し、失敗時に出力を初期化することの確認
@@ -212,7 +214,8 @@ TEST(configListServiceIdsTest, rejectsNonCanonicalAndDuplicateServiceIds)
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     TempJsoncFile stream_bad_id("bad_id", "{\"services\":{\"010\":{\"type\":\"unicast\"}}}");
-    TempJsoncFile stream_dup_id("dup_id", "{\"services\":{\"1001\":{\"type\":\"unicast\"},\"1001\":{\"type\":\"tcp\"}}}");
+    TempJsoncFile stream_dup_id("dup_id",
+                                "{\"services\":{\"1001\":{\"type\":\"unicast\"},\"1001\":{\"type\":\"tcp\"}}}");
     int64_t *ids = nullptr;
     size_t count = 3U;
 
@@ -229,9 +232,10 @@ TEST(configListServiceIdsTest, rejectsNonCanonicalAndDuplicateServiceIds)
     // [手順] - 非正規 ID と重複 ID を含む設定をそれぞれ列挙する。
 
     // Assert
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_bad); // [確認_異常系] - 先頭ゼロ付き ID で POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_EQ(nullptr, ids_bad);                 // [確認_異常系] - 非正規 ID 失敗時に *ids が nullptr であること。
-    EXPECT_EQ(0U, count_bad);                    // [確認_異常系] - 非正規 ID 失敗時に *count が 0 であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
+              ret_bad);          // [確認_異常系] - 先頭ゼロ付き ID で POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(nullptr, ids_bad); // [確認_異常系] - 非正規 ID 失敗時に *ids が nullptr であること。
+    EXPECT_EQ(0U, count_bad);    // [確認_異常系] - 非正規 ID 失敗時に *count が 0 であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_dup); // [確認_異常系] - 重複 ID で POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(nullptr, ids);                     // [確認_異常系] - 重複 ID 失敗時に *ids が nullptr であること。
     EXPECT_EQ(0U, count);                        // [確認_異常系] - 重複 ID 失敗時に *count が 0 であること。
@@ -269,9 +273,10 @@ TEST(configListServiceIdsTest, returnsOutOfMemoryWhenResultArrayAllocationFails)
     EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, actual_ret); // [確認_異常系] - 配列確保失敗で POTR_ERR_OUT_OF_MEMORY であること。
     EXPECT_EQ(nullptr, ids);                       // [確認_異常系] - 失敗時に *ids が nullptr であること。
     EXPECT_EQ(0U, count);                          // [確認_異常系] - 失敗時に *count が 0 であること。
-    EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, ret_doc_oom); // [確認_異常系] - 文書読込 OOM でも POTR_ERR_OUT_OF_MEMORY であること。
-    EXPECT_EQ(nullptr, ids_doc_oom);                // [確認_異常系] - 文書読込 OOM 時に *ids が nullptr であること。
-    EXPECT_EQ(0U, count_doc_oom);                   // [確認_異常系] - 文書読込 OOM 時に *count が 0 であること。
+    EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY,
+              ret_doc_oom);          // [確認_異常系] - 文書読込 OOM でも POTR_ERR_OUT_OF_MEMORY であること。
+    EXPECT_EQ(nullptr, ids_doc_oom); // [確認_異常系] - 文書読込 OOM 時に *ids が nullptr であること。
+    EXPECT_EQ(0U, count_doc_oom);    // [確認_異常系] - 文書読込 OOM 時に *count が 0 であること。
 }
 
 // type のないサービス、非オブジェクトのサービス、本文の重複キー・未知キー・値の誤りを含む設定でも ID を列挙できることの確認
@@ -280,13 +285,12 @@ TEST(configListServiceIdsTest, ignoresServiceBodyErrorsAndNonObjectEntries)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
-    TempJsoncFile stream("body_errors",
-        "{\"global\":{\"window_size\":\"invalid\",\"unknown_g\":1},"
-        "\"services\":{"
-        "\"1001\":{\"unknown_k\":1,\"dst_port\":5001,\"dst_port\":5002},"
-        "\"-5\":123,"
-        "\"9223372036854775807\":[]"
-        "}}");
+    TempJsoncFile stream("body_errors", "{\"global\":{\"window_size\":\"invalid\",\"unknown_g\":1},"
+                                        "\"services\":{"
+                                        "\"1001\":{\"unknown_k\":1,\"dst_port\":5001,\"dst_port\":5002},"
+                                        "\"-5\":123,"
+                                        "\"9223372036854775807\":[]"
+                                        "}}");
     setup_stream(mock_cplat, stream, "body_errors.jsonc");
     int64_t *ids = nullptr;
     size_t count = 0U;
@@ -299,12 +303,12 @@ TEST(configListServiceIdsTest, ignoresServiceBodyErrorsAndNonObjectEntries)
     // [手順] - 本文の誤りを含む設定で potr_config_list_service_ids() を呼び出す。
 
     // Assert
-    ASSERT_EQ(POTR_OK, actual_ret);          // [確認_正常系] - 戻り値が POTR_OK であること。
-    ASSERT_NE(nullptr, ids);                 // [確認_正常系] - ids が nullptr 以外であること。
-    ASSERT_EQ(3U, count);                    // [確認_正常系] - 3 件すべて列挙されること。
-    EXPECT_EQ(1001, ids[0]);                 // [確認_正常系] - 1 件目が 1001 であること。
-    EXPECT_EQ(-5, ids[1]);                   // [確認_正常系] - 2 件目が -5 であること。
-    EXPECT_EQ(INT64_MAX, ids[2]);            // [確認_正常系] - 3 件目が INT64_MAX であること。
+    ASSERT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 戻り値が POTR_OK であること。
+    ASSERT_NE(nullptr, ids);        // [確認_正常系] - ids が nullptr 以外であること。
+    ASSERT_EQ(3U, count);           // [確認_正常系] - 3 件すべて列挙されること。
+    EXPECT_EQ(1001, ids[0]);        // [確認_正常系] - 1 件目が 1001 であること。
+    EXPECT_EQ(-5, ids[1]);          // [確認_正常系] - 2 件目が -5 であること。
+    EXPECT_EQ(INT64_MAX, ids[2]);   // [確認_正常系] - 3 件目が INT64_MAX であること。
 
     // Cleanup
     potr_config_service_ids_free(ids);

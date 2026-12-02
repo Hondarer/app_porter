@@ -130,22 +130,21 @@ TEST(configDecodeTest, validatesStage2RootStructureCanonicalIdsAndDuplicates)
     cjson_app_cJSON_Delete(arr_root);
 
     // 2) ルートの未知キー、重複キー、不正 ID、非オブジェクト サービス、重複 ID
-    const std::string bad_root_json =
-        "{"
-        "\"unknown_root\":1,"
-        "\"global\":{},"
-        "\"global\":{},"
-        "\"services\":{"
-        "  \"010\":{\"type\":\"unicast\"},"
-        "  \"+1\":{\"type\":\"unicast\"},"
-        "  \" 1\":{\"type\":\"unicast\"},"
-        "  \"-0\":{\"type\":\"unicast\"},"
-        "  \"9223372036854775808\":{\"type\":\"unicast\"},"
-        "  \"1001\":123,"
-        "  \"2002\":{\"bad_dup\":1,\"bad_dup\":2},"
-        "  \"2002\":{\"unknown_inner\":1}"
-        "}"
-        "}";
+    const std::string bad_root_json = "{"
+                                      "\"unknown_root\":1,"
+                                      "\"global\":{},"
+                                      "\"global\":{},"
+                                      "\"services\":{"
+                                      "  \"010\":{\"type\":\"unicast\"},"
+                                      "  \"+1\":{\"type\":\"unicast\"},"
+                                      "  \" 1\":{\"type\":\"unicast\"},"
+                                      "  \"-0\":{\"type\":\"unicast\"},"
+                                      "  \"9223372036854775808\":{\"type\":\"unicast\"},"
+                                      "  \"1001\":123,"
+                                      "  \"2002\":{\"bad_dup\":1,\"bad_dup\":2},"
+                                      "  \"2002\":{\"unknown_inner\":1}"
+                                      "}"
+                                      "}";
     cJSON *bad_root = parse_jsonc(bad_root_json);
     ASSERT_NE(nullptr, bad_root);
     decode_capture cap2;
@@ -156,12 +155,11 @@ TEST(configDecodeTest, validatesStage2RootStructureCanonicalIdsAndDuplicates)
     cjson_app_cJSON_Delete(bad_root);
 
     // 3) 正規の境界 ID (-9223372036854775808, 0, 9223372036854775807)
-    const std::string min_max_json =
-        "{\"services\":{"
-        "\"-9223372036854775808\":{\"type\":\"unicast_bidir_n1\",\"dst_port\":5001},"
-        "\"0\":{\"type\":\"unicast_bidir_n1\",\"dst_port\":5002},"
-        "\"9223372036854775807\":{\"type\":\"unicast_bidir_n1\",\"dst_port\":5003}"
-        "}}";
+    const std::string min_max_json = "{\"services\":{"
+                                     "\"-9223372036854775808\":{\"type\":\"unicast_bidir_n1\",\"dst_port\":5001},"
+                                     "\"0\":{\"type\":\"unicast_bidir_n1\",\"dst_port\":5002},"
+                                     "\"9223372036854775807\":{\"type\":\"unicast_bidir_n1\",\"dst_port\":5003}"
+                                     "}}";
     cJSON *ok_root = parse_jsonc(min_max_json);
     ASSERT_NE(nullptr, ok_root);
     decode_capture cap3;
@@ -297,34 +295,33 @@ TEST(configDecodeTest, decodesTimeControlsAndExactValues)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
-    const std::string json =
-        "{"
-        "\"global\":{"
-        "  \"udp_health_interval\":\"1ns\","
-        "  \"udp_health_timeout\":\"disabled\","
-        "  \"tcp_health_interval\":\"1s\","
-        "  \"tcp_health_timeout\":\"disabled\","
-        "  \"tcp_close_timeout\":\"0ns\","
-        "  \"reorder_timeout\":\"1.5s\","
-        "  \"flow_control_request_interval\":\"10ms\","
-        "  \"flow_control_request_lifetime\":\"20ms\","
-        "  \"flow_control_grace\":\"30ms\""
-        "},"
-        "\"services\":{"
-        "  \"1001\":{"
-        "    \"type\":\"tcp\","
-        "    \"src_addr1\":\"127.0.0.1\","
-        "    \"dst_addr1\":\"127.0.0.1\","
-        "    \"dst_port\":5001,"
-        "    \"pack_wait\":\"0ns\","
-        "    \"health_interval\":\"disabled\","
-        "    \"health_timeout\":\"disabled\","
-        "    \"reconnect_interval\":\"disabled\","
-        "    \"connect_timeout\":\"os-default\","
-        "    \"group_failback\":\"inherit\""
-        "  }"
-        "}"
-        "}";
+    const std::string json = "{"
+                             "\"global\":{"
+                             "  \"udp_health_interval\":\"1ns\","
+                             "  \"udp_health_timeout\":\"disabled\","
+                             "  \"tcp_health_interval\":\"1s\","
+                             "  \"tcp_health_timeout\":\"disabled\","
+                             "  \"tcp_close_timeout\":\"0ns\","
+                             "  \"reorder_timeout\":\"1.5s\","
+                             "  \"flow_control_request_interval\":\"10ms\","
+                             "  \"flow_control_request_lifetime\":\"20ms\","
+                             "  \"flow_control_grace\":\"30ms\""
+                             "},"
+                             "\"services\":{"
+                             "  \"1001\":{"
+                             "    \"type\":\"tcp\","
+                             "    \"src_addr1\":\"127.0.0.1\","
+                             "    \"dst_addr1\":\"127.0.0.1\","
+                             "    \"dst_port\":5001,"
+                             "    \"pack_wait\":\"0ns\","
+                             "    \"health_interval\":\"disabled\","
+                             "    \"health_timeout\":\"disabled\","
+                             "    \"reconnect_interval\":\"disabled\","
+                             "    \"connect_timeout\":\"os-default\","
+                             "    \"group_failback\":\"inherit\""
+                             "  }"
+                             "}"
+                             "}";
     cJSON *root = parse_jsonc(json);
     ASSERT_NE(nullptr, root);
     potr_global_config global = {};
@@ -336,7 +333,8 @@ TEST(configDecodeTest, decodesTimeControlsAndExactValues)
     // Pre-Assert
 
     // Act
-    int ret = potr_internal_config_decode_target_service(root, 1001, POTR_CONFIG_ROLE_ALL, &global, &service, &reporter);
+    int ret =
+        potr_internal_config_decode_target_service(root, 1001, POTR_CONFIG_ROLE_ALL, &global, &service, &reporter);
     cjson_app_cJSON_Delete(root);
     // [手順] - `disabled`、`inherit`、`os-default` と ns/ms/s の値を持つ設定をデコードする。
 
@@ -402,10 +400,9 @@ TEST(configDecodeTest, acceptsTcpHealthTimeoutAboveIntMaxMilliseconds)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
-    const std::string config_json =
-        "{\"global\":{\"tcp_health_timeout\":\"2147483.648s\"},"
-        "\"services\":{\"1001\":{\"type\":\"tcp\",\"src_addr1\":\"127.0.0.1\","
-        "\"dst_addr1\":\"127.0.0.1\",\"dst_port\":5001}}}";
+    const std::string config_json = "{\"global\":{\"tcp_health_timeout\":\"2147483.648s\"},"
+                                    "\"services\":{\"1001\":{\"type\":\"tcp\",\"src_addr1\":\"127.0.0.1\","
+                                    "\"dst_addr1\":\"127.0.0.1\",\"dst_port\":5001}}}";
     cJSON *root = parse_jsonc(config_json);
     ASSERT_NE(nullptr, root);
 
@@ -416,8 +413,8 @@ TEST(configDecodeTest, acceptsTcpHealthTimeoutAboveIntMaxMilliseconds)
     potr_internal_config_reporter_init(&reporter, "long-time.jsonc", on_decode_issue, &cap, 0);
 
     // Act
-    int ret = potr_internal_config_decode_target_service(root, 1001, POTR_CONFIG_ROLE_ALL, &global, &service,
-                                                         &reporter);
+    int ret =
+        potr_internal_config_decode_target_service(root, 1001, POTR_CONFIG_ROLE_ALL, &global, &service, &reporter);
     cjson_app_cJSON_Delete(root);
 
     // Assert
@@ -476,27 +473,27 @@ TEST(configDecodeTest, validatesAllGlobalKeysAndTimeStringEdgeCases)
                                                                &cap_dis, &r_dis);
         cjson_app_cJSON_Delete(root_dis);
         EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_dis);
-        EXPECT_TRUE(has_issue(cap_dis, spec->kind == POTR_CONFIG_VAL_TIME ? POTR_CONFIG_ISSUE_TYPE_MISMATCH
-                                                                           : POTR_CONFIG_ISSUE_OUT_OF_RANGE,
+        EXPECT_TRUE(has_issue(cap_dis,
+                              spec->kind == POTR_CONFIG_VAL_TIME ? POTR_CONFIG_ISSUE_TYPE_MISMATCH
+                                                                 : POTR_CONFIG_ISSUE_OUT_OF_RANGE,
                               key_path));
         // [確認_異常系 回数=22] - 時間項目は数値型として拒否し、整数項目は専用値表現 4294967295 を範囲外として拒否すること。
     }
 
     // 2) 時間幅文字列と整数項目の数値表記、旧キー・重複の検査
-    const std::string edge_json =
-        "{"
-        "\"global\":{"
-        "  \"udp_health_interval\": \"1ns\","
-        "  \"reorder_timeout\": \"100ms\","
-        "  \"tcp_health_interval\": \"150ms\","
-        "  \"flow_control_excluded_receiver_count\": \"-1\","
-        "  \"flow_control_excluded_receiver_percent\": -1,"
-        "  \"flow_control_receive_buffer_percent\": \"-1\","
-        "  \"udp_receive_buffer_size\": -1,"
-        "  \"window_size\": \"64\","
-        "  \"max_payload\": \"+1400\""
-        "}"
-        "}";
+    const std::string edge_json = "{"
+                                  "\"global\":{"
+                                  "  \"udp_health_interval\": \"1ns\","
+                                  "  \"reorder_timeout\": \"100ms\","
+                                  "  \"tcp_health_interval\": \"150ms\","
+                                  "  \"flow_control_excluded_receiver_count\": \"-1\","
+                                  "  \"flow_control_excluded_receiver_percent\": -1,"
+                                  "  \"flow_control_receive_buffer_percent\": \"-1\","
+                                  "  \"udp_receive_buffer_size\": -1,"
+                                  "  \"window_size\": \"64\","
+                                  "  \"max_payload\": \"+1400\""
+                                  "}"
+                                  "}";
     cJSON *ok_edge = parse_jsonc(edge_json);
     decode_capture cap_edge;
     potr_internal_config_reporter r_edge = {};
@@ -506,26 +503,25 @@ TEST(configDecodeTest, validatesAllGlobalKeysAndTimeStringEdgeCases)
     cjson_app_cJSON_Delete(ok_edge);
     EXPECT_EQ(POTR_OK, ret_edge); // [確認_正常系] - 時間幅文字列、許可された "-1"、数値文字列が受理されること。
 
-    const std::string bad_edge_json =
-        "{"
-        "\"global\":{"
-        "  \"window_size\": 1.5,"
-        "  \"max_payload\": 1e-1,"
-        "  \"send_queue_depth\": 1.5e-2,"
-        "  \"udp_health_timeout\": \"-x\","
-        "  \"flow_control_capacity\": \"-1\","
-        "  \"flow_control_monitored_receiver_count\": -1,"
-        "  \"flow_control_legacy\": 10,"
-        "  \"reorder_timeout\": \"10ms\","
-        "  \"reorder_timeout\": true"
-        "}"
-        "}";
+    const std::string bad_edge_json = "{"
+                                      "\"global\":{"
+                                      "  \"window_size\": 1.5,"
+                                      "  \"max_payload\": 1e-1,"
+                                      "  \"send_queue_depth\": 1.5e-2,"
+                                      "  \"udp_health_timeout\": \"-x\","
+                                      "  \"flow_control_capacity\": \"-1\","
+                                      "  \"flow_control_monitored_receiver_count\": -1,"
+                                      "  \"flow_control_legacy\": 10,"
+                                      "  \"reorder_timeout\": \"10ms\","
+                                      "  \"reorder_timeout\": true"
+                                      "}"
+                                      "}";
     cJSON *bad_edge = parse_jsonc(bad_edge_json);
     decode_capture cap_bad;
     potr_internal_config_reporter r_bad = {};
     potr_internal_config_reporter_init(&r_bad, "badedge.jsonc", on_decode_issue, &cap_bad, 0);
-    int ret_bad = potr_internal_config_decode_validate_all(bad_edge, POTR_CONFIG_ROLE_ALL, nullptr, nullptr, &cap_bad,
-                                                           &r_bad);
+    int ret_bad =
+        potr_internal_config_decode_validate_all(bad_edge, POTR_CONFIG_ROLE_ALL, nullptr, nullptr, &cap_bad, &r_bad);
     cjson_app_cJSON_Delete(bad_edge);
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_bad);
     EXPECT_TRUE(has_issue(cap_bad, POTR_CONFIG_ISSUE_TYPE_MISMATCH, "/global/window_size"));
@@ -551,54 +547,53 @@ TEST(configDecodeTest, validatesServiceKeysTypeMatrixAuthAndKeySecrecy)
 
     // 1) tcp_bidir に不適合なキー・64 byte 超過・RAW の path_group・経路キー誤り・空文字・秘密鍵非漏洩
     const std::string secret_phrase = "super-secret-passphrase-never-leak";
-    const std::string svc_err_json =
-        "{"
-        "\"services\":{"
-        "\"1001\":{"
-        "  \"type\":\"tcp_bidir\","
-        "  \"dst_addr1\":\"127.0.0.1\","
-        "  \"dst_port\":5001,"
-        "  \"ttl\":1,"
-        "  \"broadcast_addr\":\"255.255.255.255\","
-        "  \"max_peers\":10,"
-        "  \"udp_receive_buffer_size\":4096,"
-        "  \"flow_control_excluded_receiver_count\":1,"
-        "  \"flow_control_feedback_percent\":5,"
-        "  \"src_addr1\":\"" +
-        str64 +
-        "\","
-        "  \"src_addr01\":\"127.0.0.1\","
-        "  \"src_addr9\":\"127.0.0.1\","
-        "  \"path_group2\":2,"
-        "  \"encrypt_key\":\"" +
-        secret_phrase +
-        "\","
-        "  \"cert_file\":\"c.pem\","
-        "  \"unknown_svc\":1"
-        "},"
-        "\"1002\":{"
-        "  \"type\":\"unicast_raw\","
-        "  \"src_addr1\":\"127.0.0.1\","
-        "  \"dst_addr1\":\"127.0.0.1\","
-        "  \"dst_port\":5002,"
-        "  \"path_group1\":1,"
-        "  \"group_failback\":\"100ms\","
-        "  \"flow_control_capacity\":1024,"
-        "  \"encrypt_key\":\"\""
-        "},"
-        "\"1003\":{"
-        "  \"type\":\"unicast\","
-        "  \"src_addr1\":\"127.0.0.1\","
-        "  \"dst_addr1\":\"127.0.0.1\","
-        "  \"dst_port\":5003,"
-        "  \"auth\":\"cert\","
-        "  \"encrypt_key\":\"abc\","
-        "  \"crl_file\":\"crl.pem\","
-        "  \"peer_names\":[\"peer1\"],"
-        "  \"pinned_certs\":[\"pin.pem\"]"
-        "}"
-        "}"
-        "}";
+    const std::string svc_err_json = "{"
+                                     "\"services\":{"
+                                     "\"1001\":{"
+                                     "  \"type\":\"tcp_bidir\","
+                                     "  \"dst_addr1\":\"127.0.0.1\","
+                                     "  \"dst_port\":5001,"
+                                     "  \"ttl\":1,"
+                                     "  \"broadcast_addr\":\"255.255.255.255\","
+                                     "  \"max_peers\":10,"
+                                     "  \"udp_receive_buffer_size\":4096,"
+                                     "  \"flow_control_excluded_receiver_count\":1,"
+                                     "  \"flow_control_feedback_percent\":5,"
+                                     "  \"src_addr1\":\"" +
+                                     str64 +
+                                     "\","
+                                     "  \"src_addr01\":\"127.0.0.1\","
+                                     "  \"src_addr9\":\"127.0.0.1\","
+                                     "  \"path_group2\":2,"
+                                     "  \"encrypt_key\":\"" +
+                                     secret_phrase +
+                                     "\","
+                                     "  \"cert_file\":\"c.pem\","
+                                     "  \"unknown_svc\":1"
+                                     "},"
+                                     "\"1002\":{"
+                                     "  \"type\":\"unicast_raw\","
+                                     "  \"src_addr1\":\"127.0.0.1\","
+                                     "  \"dst_addr1\":\"127.0.0.1\","
+                                     "  \"dst_port\":5002,"
+                                     "  \"path_group1\":1,"
+                                     "  \"group_failback\":\"100ms\","
+                                     "  \"flow_control_capacity\":1024,"
+                                     "  \"encrypt_key\":\"\""
+                                     "},"
+                                     "\"1003\":{"
+                                     "  \"type\":\"unicast\","
+                                     "  \"src_addr1\":\"127.0.0.1\","
+                                     "  \"dst_addr1\":\"127.0.0.1\","
+                                     "  \"dst_port\":5003,"
+                                     "  \"auth\":\"cert\","
+                                     "  \"encrypt_key\":\"abc\","
+                                     "  \"crl_file\":\"crl.pem\","
+                                     "  \"peer_names\":[\"peer1\"],"
+                                     "  \"pinned_certs\":[\"pin.pem\"]"
+                                     "}"
+                                     "}"
+                                     "}";
     cJSON *root = parse_jsonc(svc_err_json);
     ASSERT_NE(nullptr, root);
 
@@ -620,7 +615,8 @@ TEST(configDecodeTest, validatesServiceKeysTypeMatrixAuthAndKeySecrecy)
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1001/broadcast_addr"));
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1001/max_peers"));
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1001/udp_receive_buffer_size"));
-    EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1001/flow_control_excluded_receiver_count"));
+    EXPECT_TRUE(
+        has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1001/flow_control_excluded_receiver_count"));
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1001/flow_control_feedback_percent"));
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1001/cert_file"));
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/services/1001/src_addr1"));
@@ -656,25 +652,23 @@ TEST(configDecodeTest, validatesServiceKeysTypeMatrixAuthAndKeySecrecy)
     for (size_t i = 0U; i < scount; i++)
     {
         const potr_internal_config_field_spec *spec = &stab[i];
-        if (spec->kind == POTR_CONFIG_VAL_U8 || spec->kind == POTR_CONFIG_VAL_U16 || spec->kind == POTR_CONFIG_VAL_U32 ||
-            spec->kind == POTR_CONFIG_VAL_TIME)
+        if (spec->kind == POTR_CONFIG_VAL_U8 || spec->kind == POTR_CONFIG_VAL_U16 ||
+            spec->kind == POTR_CONFIG_VAL_U32 || spec->kind == POTR_CONFIG_VAL_TIME)
         {
             std::string js = std::string("{\"services\":{\"1\":{\"") + spec->name + "\":true}}}";
             cJSON *r_type = parse_jsonc(js);
             decode_capture cap_t;
             potr_internal_config_reporter rep_t = {};
             potr_internal_config_reporter_init(&rep_t, "s.jsonc", on_decode_issue, &cap_t, 0);
-            EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
-                      potr_internal_config_decode_validate_all(r_type, POTR_CONFIG_ROLE_ALL, nullptr, nullptr, &cap_t,
-                                                               &rep_t));
+            EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_config_decode_validate_all(
+                                                   r_type, POTR_CONFIG_ROLE_ALL, nullptr, nullptr, &cap_t, &rep_t));
             EXPECT_TRUE(has_issue(cap_t, POTR_CONFIG_ISSUE_TYPE_MISMATCH, std::string("/services/1/") + spec->name));
             cjson_app_cJSON_Delete(r_type);
         }
     }
 
-    const std::string len63_json =
-        "{\"services\":{\"1\":{\"type\":\"unicast\",\"src_addr1\":\"" + str63 + "\",\"dst_addr1\":\"" + str63 +
-        "\",\"dst_port\":5001}}}";
+    const std::string len63_json = "{\"services\":{\"1\":{\"type\":\"unicast\",\"src_addr1\":\"" + str63 +
+                                   "\",\"dst_addr1\":\"" + str63 + "\",\"dst_port\":5001}}}";
     cJSON *r63 = parse_jsonc(len63_json);
     potr_global_config g63 = {};
     potr_internal_config_service s63 = {};

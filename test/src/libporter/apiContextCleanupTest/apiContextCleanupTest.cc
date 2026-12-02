@@ -167,7 +167,7 @@ TEST(apiContextCleanupTest, frees_return_source_replay_records_once)
     potr_context ctx = {};
     auto *first = static_cast<potr_internal_receiver *>(calloc(1, sizeof(potr_internal_receiver)));
     auto *second = static_cast<potr_internal_receiver *>(calloc(1, sizeof(potr_internal_receiver)));
-    ASSERT_NE(nullptr, first); // [状態確認] - 先頭の記録を確保できること。
+    ASSERT_NE(nullptr, first);  // [状態確認] - 先頭の記録を確保できること。
     ASSERT_NE(nullptr, second); // [状態確認] - 後続の記録を確保できること。
     first->next = second;
     ctx.receivers = first;

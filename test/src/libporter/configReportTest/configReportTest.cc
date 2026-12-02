@@ -89,21 +89,22 @@ TEST(configReportTest, reporterInitAndIssueDispatch)
     // [手順] - 初期化と報告の呼び出しを実行する。
 
     // Assert
-    EXPECT_STREQ("(null)", null_path_reporter.config_path); // [確認_正常系] - config_path == NULL が "(null)" になること。
-    EXPECT_EQ(1U, null_path_reporter.issue_count);        // [確認_異常系] - コールバックなしでも件数が増えること。
-    ASSERT_EQ(2U, issues.size());                         // [確認_正常系] - 2 件の誤りがコールバックへ渡ること。
-    EXPECT_EQ(2U, reporter.issue_count);                  // [確認_正常系] - reporter.issue_count が 2 になること。
-    EXPECT_EQ(POTR_CONFIG_ISSUE_SYNTAX, issues[0].kind);  // [確認_正常系] - 1 件目が SYNTAX であること。
-    EXPECT_EQ(0, issues[0].has_service_id);               // [確認_正常系] - has_service_id が 0 であること。
-    EXPECT_EQ(0, issues[0].service_id);                   // [確認_正常系] - has_service_id == 0 の service_id が 0 へ正規化されること。
-    EXPECT_EQ(3U, issues[0].line);                        // [確認_正常系] - SYNTAX の行が保持されること。
-    EXPECT_EQ(7U, issues[0].column);                      // [確認_正常系] - SYNTAX の桁が保持されること。
-    EXPECT_EQ(1, issues[1].has_service_id);               // [確認_正常系] - 2 件目の has_service_id が 1 であること。
-    EXPECT_EQ(1001, issues[1].service_id);                // [確認_正常系] - service_id が 1001 であること。
-    EXPECT_EQ(0U, issues[1].line);                        // [確認_正常系] - 非 SYNTAX の line が 0 になること。
-    EXPECT_EQ(0U, issues[1].column);                      // [確認_正常系] - 非 SYNTAX の column が 0 になること。
-    EXPECT_TRUE(issues[1].has_expected);                  // [確認_正常系] - expected が渡ること。
-    EXPECT_EQ("1..65535", issues[1].expected);            // [確認_正常系] - expected の内容が一致すること。
+    EXPECT_STREQ("(null)",
+                 null_path_reporter.config_path);        // [確認_正常系] - config_path == NULL が "(null)" になること。
+    EXPECT_EQ(1U, null_path_reporter.issue_count);       // [確認_異常系] - コールバックなしでも件数が増えること。
+    ASSERT_EQ(2U, issues.size());                        // [確認_正常系] - 2 件の誤りがコールバックへ渡ること。
+    EXPECT_EQ(2U, reporter.issue_count);                 // [確認_正常系] - reporter.issue_count が 2 になること。
+    EXPECT_EQ(POTR_CONFIG_ISSUE_SYNTAX, issues[0].kind); // [確認_正常系] - 1 件目が SYNTAX であること。
+    EXPECT_EQ(0, issues[0].has_service_id);              // [確認_正常系] - has_service_id が 0 であること。
+    EXPECT_EQ(0, issues[0].service_id); // [確認_正常系] - has_service_id == 0 の service_id が 0 へ正規化されること。
+    EXPECT_EQ(3U, issues[0].line);      // [確認_正常系] - SYNTAX の行が保持されること。
+    EXPECT_EQ(7U, issues[0].column);    // [確認_正常系] - SYNTAX の桁が保持されること。
+    EXPECT_EQ(1, issues[1].has_service_id);    // [確認_正常系] - 2 件目の has_service_id が 1 であること。
+    EXPECT_EQ(1001, issues[1].service_id);     // [確認_正常系] - service_id が 1001 であること。
+    EXPECT_EQ(0U, issues[1].line);             // [確認_正常系] - 非 SYNTAX の line が 0 になること。
+    EXPECT_EQ(0U, issues[1].column);           // [確認_正常系] - 非 SYNTAX の column が 0 になること。
+    EXPECT_TRUE(issues[1].has_expected);       // [確認_正常系] - expected が渡ること。
+    EXPECT_EQ("1..65535", issues[1].expected); // [確認_正常系] - expected の内容が一致すること。
 }
 
 // trace_errors != 0 で制御文字エスケープ、(root)、(expected)、(service_id)、長パス省略を含む ERROR トレースが出ることの確認
@@ -120,17 +121,16 @@ TEST(configReportTest, formatsTraceErrorsWithEscapingAndOptionalSuffixes)
 
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_ERROR, nullptr,
-                                                 HasSubstr("a\\nb\\rc\\td\\x01\\x7F: line 2, column 4: bad json")))
+                                                   HasSubstr("a\\nb\\rc\\td\\x01\\x7F: line 2, column 4: bad json")))
         .Times(1); // [Pre-Assert確認_異常系] - SYNTAX トレースで制御文字エスケープと行・桁が出力されること。
-    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(
-                                _, CPLAT_TRACE_LEVEL_ERROR, nullptr,
-                                AllOf(HasSubstr(": (root): root err"), Not(HasSubstr("(expected:")),
-                                      Not(HasSubstr("(service_id=")))))
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_ERROR, nullptr,
+                                                   AllOf(HasSubstr(": (root): root err"), Not(HasSubstr("(expected:")),
+                                                         Not(HasSubstr("(service_id=")))))
         .Times(1); // [Pre-Assert確認_異常系] - 空パスが (root) になり、expected と service_id が省略されること。
-    EXPECT_CALL(mock_cplat,
-                cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_ERROR, nullptr,
-                                       AllOf(HasSubstr("...: capped (expected: 1..10) (service_id=42)"))))
-        .Times(1); // [Pre-Assert確認_異常系] - 512 byte 超のキーパス末尾が ... で省略され、expected と service_id が付くこと。
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_ERROR, nullptr,
+                                                   AllOf(HasSubstr("...: capped (expected: 1..10) (service_id=42)"))))
+        .Times(
+            1); // [Pre-Assert確認_異常系] - 512 byte 超のキーパス末尾が ... で省略され、expected と service_id が付くこと。
 
     // Act
     potr_internal_config_report_issue(&reporter, POTR_CONFIG_ISSUE_SYNTAX, 0, 0, "", "bad json", nullptr, 2U, 4U);
@@ -175,19 +175,19 @@ TEST(configReportTest, buildsAndDisposesRfc6901JsonPointers)
     // [手順] - 引数誤り、エスケープ、子追加、配列添字、長大パス、確保失敗を順に実行する。
 
     // Assert
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, ret_null1); // [確認_異常系] - buf NULL で引数エラー。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, ret_null2); // [確認_異常系] - segment NULL で引数エラー。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, ret_null3); // [確認_異常系] - push_index で buf NULL は引数エラー。
-    ASSERT_EQ(POTR_OK, ret_esc);                     // [確認_正常系] - エスケープ付き追加が成功すること。
-    EXPECT_STREQ("/a~1b~0c", p1.ptr);                // [確認_正常系] - '/' が ~1、'~' が ~0 へ変換されること。
-    ASSERT_EQ(POTR_OK, ret_child);                   // [確認_正常系] - 子パス追加が成功すること。
-    EXPECT_STREQ("/a~1b~0c/dst_port", p2.ptr);       // [確認_正常系] - 連結結果が一致すること。
-    ASSERT_EQ(POTR_OK, ret_idx);                     // [確認_正常系] - 配列添字追加が成功すること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, ret_null1);       // [確認_異常系] - buf NULL で引数エラー。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, ret_null2);       // [確認_異常系] - segment NULL で引数エラー。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, ret_null3);       // [確認_異常系] - push_index で buf NULL は引数エラー。
+    ASSERT_EQ(POTR_OK, ret_esc);                           // [確認_正常系] - エスケープ付き追加が成功すること。
+    EXPECT_STREQ("/a~1b~0c", p1.ptr);                      // [確認_正常系] - '/' が ~1、'~' が ~0 へ変換されること。
+    ASSERT_EQ(POTR_OK, ret_child);                         // [確認_正常系] - 子パス追加が成功すること。
+    EXPECT_STREQ("/a~1b~0c/dst_port", p2.ptr);             // [確認_正常系] - 連結結果が一致すること。
+    ASSERT_EQ(POTR_OK, ret_idx);                           // [確認_正常系] - 配列添字追加が成功すること。
     EXPECT_STREQ("/services/1/pinned_certs/12", pidx.ptr); // [確認_正常系] - 添字 12 が付与されること。
-    ASSERT_EQ(POTR_OK, ret_long);                    // [確認_正常系] - 256 byte 超の動的確保が成功すること。
+    ASSERT_EQ(POTR_OK, ret_long);                          // [確認_正常系] - 256 byte 超の動的確保が成功すること。
     EXPECT_EQ(std::string("/services/1/") + big_seg, plong.ptr); // [確認_正常系] - 長大パスが欠けずに保持されること。
-    EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, ret_oom);      // [確認_異常系] - 確保失敗時に POTR_ERR_OUT_OF_MEMORY となること。
-    EXPECT_EQ(nullptr, poom.ptr);                    // [確認_異常系] - 確保失敗時に ptr が nullptr であること。
+    EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, ret_oom); // [確認_異常系] - 確保失敗時に POTR_ERR_OUT_OF_MEMORY となること。
+    EXPECT_EQ(nullptr, poom.ptr);               // [確認_異常系] - 確保失敗時に ptr が nullptr であること。
 
     // Cleanup
     potr_internal_config_path_dispose(&p1);
