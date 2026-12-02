@@ -42,17 +42,28 @@ TEST(porterCancelFailureTest, indefinite_accept_wait_recovers_within_1s_when_os_
 
     cplat_error detail = {};
     cplat_socket listen_fd = CPLAT_INVALID_SOCKET;
-    ASSERT_EQ(CPLAT_OK, cplat_socket_open(CPLAT_SOCKET_TCP, &listen_fd, &detail));
+    ASSERT_EQ(CPLAT_OK,
+              cplat_socket_open(CPLAT_SOCKET_TCP, &listen_fd,
+                                &detail)); // [状態確認] - cplat_socket_open() の戻り値が CPLAT_OK であること。
     cplat_ipv4_endpoint bind_ep = {};
     bind_ep.address = cplat_hton32(0x7F000001U);
     bind_ep.port = 0U;
-    ASSERT_EQ(CPLAT_OK, cplat_socket_bind(listen_fd, &bind_ep, &detail));
-    ASSERT_EQ(CPLAT_OK, cplat_socket_listen(listen_fd, 4, &detail));
+    ASSERT_EQ(CPLAT_OK,
+              cplat_socket_bind(listen_fd, &bind_ep,
+                                &detail)); // [状態確認] - cplat_socket_bind() の戻り値が CPLAT_OK であること。
+    ASSERT_EQ(CPLAT_OK,
+              cplat_socket_listen(listen_fd, 4,
+                                  &detail)); // [状態確認] - cplat_socket_listen() の戻り値が CPLAT_OK であること。
 
     cplat_socket_watch *listen_watch = nullptr;
-    ASSERT_EQ(CPLAT_OK, cplat_socket_watch_attach(listen_fd, &listen_watch, &detail));
+    ASSERT_EQ(CPLAT_OK, cplat_socket_watch_attach(
+                            listen_fd, &listen_watch,
+                            &detail)); // [状態確認] - cplat_socket_watch_attach() の戻り値が CPLAT_OK であること。
     cplat_socket_wait_cancel *connect_cancel = nullptr;
-    ASSERT_EQ(CPLAT_OK, cplat_socket_wait_cancel_create(&connect_cancel, &detail));
+    ASSERT_EQ(CPLAT_OK,
+              cplat_socket_wait_cancel_create(
+                  &connect_cancel,
+                  &detail)); // [状態確認] - cplat_socket_wait_cancel_create() の戻り値が CPLAT_OK であること。
 
     potr_context ctx = {};
     for (int i = 0; i < (int)POTR_MAX_PATH; i++)
@@ -69,10 +80,18 @@ TEST(porterCancelFailureTest, indefinite_accept_wait_recovers_within_1s_when_os_
     ctx.tcp_listen_sock[0] = listen_fd;
     ctx.tcp_listen_watch[0] = listen_watch;
     ctx.tcp_connect_cancel[0] = connect_cancel;
-    ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&ctx.tcp_state_mutex));
-    ASSERT_EQ(CPLAT_OK, cplat_condvar_create(&ctx.tcp_state_cv));
-    ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&ctx.tcp_lifecycle_mutex[0]));
-    ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&ctx.tcp_send_mutex[0]));
+    ASSERT_EQ(CPLAT_OK,
+              cplat_local_lock_create(
+                  &ctx.tcp_state_mutex)); // [状態確認] - cplat_local_lock_create() の戻り値が CPLAT_OK であること。
+    ASSERT_EQ(CPLAT_OK, cplat_condvar_create(
+                            &ctx.tcp_state_cv)); // [状態確認] - cplat_condvar_create() の戻り値が CPLAT_OK であること。
+    ASSERT_EQ(
+        CPLAT_OK,
+        cplat_local_lock_create(
+            &ctx.tcp_lifecycle_mutex[0])); // [状態確認] - cplat_local_lock_create() の戻り値が CPLAT_OK であること。
+    ASSERT_EQ(CPLAT_OK,
+              cplat_local_lock_create(
+                  &ctx.tcp_send_mutex[0])); // [状態確認] - cplat_local_lock_create() の戻り値が CPLAT_OK であること。
 
     std::promise<void> wait_entered;
     std::atomic<bool> wait_signaled(false);
@@ -90,8 +109,14 @@ TEST(porterCancelFailureTest, indefinite_accept_wait_recovers_within_1s_when_os_
                 return delegate_real_WSAWaitForMultipleEvents(file, line, func, cEvents, lphEvents, fWaitAll, dwTimeout,
                                                               fAlertable);
             });
+    // [状態] - WSAWaitForMultipleEvents() から、初回の呼び出しで待機の開始を通知して OS の処理へ委譲するように既定動作を設定する。
+
+    // Pre-Assert
     EXPECT_CALL(mock_winsock, WSASetEvent(_, _, _, _)).Times(AtLeast(1)).WillRepeatedly(Return(FALSE));
-    ON_CALL(mock_winsock, WSAGetLastError).WillByDefault(Return(WSAEINVAL));
+    // [Pre-Assert確認_異常系] - WSASetEvent() が 1 回以上呼び出されること。
+    // [Pre-Assert手順] - WSASetEvent() から FALSE を返す。
+    ON_CALL(mock_winsock, WSAGetLastError)
+        .WillByDefault(Return(WSAEINVAL)); // [状態] - WSAGetLastError() から WSAEINVAL を返すように既定動作を設定する。
 #elif defined(PLATFORM_LINUX)
     ON_CALL(mock_poll, poll(_, _, _, _, _, _))
         .WillByDefault(
@@ -103,6 +128,7 @@ TEST(porterCancelFailureTest, indefinite_accept_wait_recovers_within_1s_when_os_
                 }
                 return delegate_real_poll(file, line, func, fds, nfds, timeout);
             });
+    // [状態] - poll() から、初回の呼び出しで待機の開始を通知して OS の処理へ委譲するように既定動作を設定する。
     ON_CALL(mock_unistd, write(_, _, _, _, _, _))
         .WillByDefault(
             [](const char *file, int line, const char *func, int fd, const void *buf, size_t count)
@@ -114,11 +140,15 @@ TEST(porterCancelFailureTest, indefinite_accept_wait_recovers_within_1s_when_os_
                 }
                 return delegate_real_write(file, line, func, fd, buf, count);
             });
+    // [状態] - write() から、8 バイトの書き込みでは errno に EIO を設定して -1 を返し、それ以外は OS の処理へ委譲するように既定動作を設定する。
 #endif
 
     // Act
-    ASSERT_EQ(POTR_OK, potr_internal_connect_thread_start(&ctx));
-    ASSERT_EQ(std::future_status::ready, wait_entered.get_future().wait_for(std::chrono::seconds(2)));
+    ASSERT_EQ(POTR_OK, potr_internal_connect_thread_start(
+                           &ctx)); // [状態確認] - potr_internal_connect_thread_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(std::future_status::ready,
+              wait_entered.get_future().wait_for(std::chrono::seconds(
+                  2))); // [状態確認] - 待機の開始を待つ wait_for() の戻り値が std::future_status::ready であること。
 
     const auto start = std::chrono::steady_clock::now();
     const int sig_ret = cplat_socket_wait_cancel_signal(connect_cancel, &detail);
@@ -127,9 +157,9 @@ TEST(porterCancelFailureTest, indefinite_accept_wait_recovers_within_1s_when_os_
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
 
     // Assert
-    EXPECT_EQ(CPLAT_OK, sig_ret); // [確認_異常系] - OS 通知失敗でも cancel_signal は CPLAT_OK を返すこと。
-    EXPECT_LT(elapsed_ms, 1000);  // [確認_異常系] - 50 ms の内部確認により 1 秒以内に回収されること。
-    EXPECT_EQ(nullptr, ctx.connect_thread[0]);
+    EXPECT_EQ(CPLAT_OK, sig_ret);              // [確認_異常系] - OS 通知失敗でも cancel_signal は CPLAT_OK を返すこと。
+    EXPECT_LT(elapsed_ms, 1000);               // [確認_異常系] - 50 ms の内部確認により 1 秒以内に回収されること。
+    EXPECT_EQ(nullptr, ctx.connect_thread[0]); // [確認_異常系] - ctx.connect_thread[0] が nullptr であること。
 
     // Cleanup (detach -> close -> cancel dispose の順序)
     cplat_socket_watch_detach(listen_watch);
@@ -160,7 +190,10 @@ TEST(porterCancelFailureTest, indefinite_connect_wait_recovers_within_1s_when_os
 
     cplat_error detail = {};
     cplat_socket_wait_cancel *connect_cancel = nullptr;
-    ASSERT_EQ(CPLAT_OK, cplat_socket_wait_cancel_create(&connect_cancel, &detail));
+    ASSERT_EQ(CPLAT_OK,
+              cplat_socket_wait_cancel_create(
+                  &connect_cancel,
+                  &detail)); // [状態確認] - cplat_socket_wait_cancel_create() の戻り値が CPLAT_OK であること。
 
     potr_context ctx = {};
     for (int i = 0; i < (int)POTR_MAX_PATH; i++)
@@ -179,10 +212,18 @@ TEST(porterCancelFailureTest, indefinite_connect_wait_recovers_within_1s_when_os
     ctx.n_path = 1;
     ctx.dst_addr_resolved[0] = cplat_hton32(0x7F000001U);
     ctx.tcp_connect_cancel[0] = connect_cancel;
-    ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&ctx.tcp_state_mutex));
-    ASSERT_EQ(CPLAT_OK, cplat_condvar_create(&ctx.tcp_state_cv));
-    ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&ctx.tcp_lifecycle_mutex[0]));
-    ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&ctx.tcp_send_mutex[0]));
+    ASSERT_EQ(CPLAT_OK,
+              cplat_local_lock_create(
+                  &ctx.tcp_state_mutex)); // [状態確認] - cplat_local_lock_create() の戻り値が CPLAT_OK であること。
+    ASSERT_EQ(CPLAT_OK, cplat_condvar_create(
+                            &ctx.tcp_state_cv)); // [状態確認] - cplat_condvar_create() の戻り値が CPLAT_OK であること。
+    ASSERT_EQ(
+        CPLAT_OK,
+        cplat_local_lock_create(
+            &ctx.tcp_lifecycle_mutex[0])); // [状態確認] - cplat_local_lock_create() の戻り値が CPLAT_OK であること。
+    ASSERT_EQ(CPLAT_OK,
+              cplat_local_lock_create(
+                  &ctx.tcp_send_mutex[0])); // [状態確認] - cplat_local_lock_create() の戻り値が CPLAT_OK であること。
 
     std::promise<void> wait_entered;
     std::atomic<bool> wait_signaled(false);
@@ -195,6 +236,7 @@ TEST(porterCancelFailureTest, indefinite_connect_wait_recovers_within_1s_when_os
                 WSASetLastError(WSAEWOULDBLOCK);
                 return SOCKET_ERROR;
             });
+    // [状態] - connect() から、WSAEWOULDBLOCK を設定して SOCKET_ERROR を返すように既定動作を設定する。
     ON_CALL(mock_winsock, WSAWaitForMultipleEvents(_, _, _, _, _, _, _, _))
         .WillByDefault(
             [&](const char *file, int line, const char *func, DWORD cEvents, const WSAEVENT *lphEvents, BOOL fWaitAll,
@@ -207,7 +249,12 @@ TEST(porterCancelFailureTest, indefinite_connect_wait_recovers_within_1s_when_os
                 return delegate_real_WSAWaitForMultipleEvents(file, line, func, cEvents, lphEvents, fWaitAll, dwTimeout,
                                                               fAlertable);
             });
+    // [状態] - WSAWaitForMultipleEvents() から、初回の呼び出しで待機の開始を通知して OS の処理へ委譲するように既定動作を設定する。
+
+    // Pre-Assert
     EXPECT_CALL(mock_winsock, WSASetEvent(_, _, _, _)).Times(AtLeast(1)).WillRepeatedly(Return(FALSE));
+    // [Pre-Assert確認_異常系] - WSASetEvent() が 1 回以上呼び出されること。
+    // [Pre-Assert手順] - WSASetEvent() から FALSE を返す。
 #elif defined(PLATFORM_LINUX)
     ON_CALL(mock_socket, connect(_, _, _, _, _, _))
         .WillByDefault(
@@ -216,6 +263,7 @@ TEST(porterCancelFailureTest, indefinite_connect_wait_recovers_within_1s_when_os
                 errno = EINPROGRESS;
                 return -1;
             });
+    // [状態] - connect() から、errno に EINPROGRESS を設定して -1 を返すように既定動作を設定する。
     ON_CALL(mock_poll, poll(_, _, _, _, _, _))
         .WillByDefault(
             [&](const char *file, int line, const char *func, struct pollfd *fds, nfds_t nfds, int timeout)
@@ -226,6 +274,7 @@ TEST(porterCancelFailureTest, indefinite_connect_wait_recovers_within_1s_when_os
                 }
                 return delegate_real_poll(file, line, func, fds, nfds, timeout);
             });
+    // [状態] - poll() から、初回の呼び出しで待機の開始を通知して OS の処理へ委譲するように既定動作を設定する。
     ON_CALL(mock_unistd, write(_, _, _, _, _, _))
         .WillByDefault(
             [](const char *file, int line, const char *func, int fd, const void *buf, size_t count)
@@ -237,11 +286,15 @@ TEST(porterCancelFailureTest, indefinite_connect_wait_recovers_within_1s_when_os
                 }
                 return delegate_real_write(file, line, func, fd, buf, count);
             });
+    // [状態] - write() から、8 バイトの書き込みでは errno に EIO を設定して -1 を返し、それ以外は OS の処理へ委譲するように既定動作を設定する。
 #endif
 
     // Act
-    ASSERT_EQ(POTR_OK, potr_internal_connect_thread_start(&ctx));
-    ASSERT_EQ(std::future_status::ready, wait_entered.get_future().wait_for(std::chrono::seconds(2)));
+    ASSERT_EQ(POTR_OK, potr_internal_connect_thread_start(
+                           &ctx)); // [状態確認] - potr_internal_connect_thread_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(std::future_status::ready,
+              wait_entered.get_future().wait_for(std::chrono::seconds(
+                  2))); // [状態確認] - 待機の開始を待つ wait_for() の戻り値が std::future_status::ready であること。
 
     const auto start = std::chrono::steady_clock::now();
     const int sig_ret = cplat_socket_wait_cancel_signal(connect_cancel, &detail);
@@ -250,9 +303,9 @@ TEST(porterCancelFailureTest, indefinite_connect_wait_recovers_within_1s_when_os
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
 
     // Assert
-    EXPECT_EQ(CPLAT_OK, sig_ret); // [確認_異常系] - OS 通知失敗でも cancel_signal は CPLAT_OK を返すこと。
-    EXPECT_LT(elapsed_ms, 1000);  // [確認_異常系] - 無期限 connect も 1 秒以内に回収されること。
-    EXPECT_EQ(nullptr, ctx.connect_thread[0]);
+    EXPECT_EQ(CPLAT_OK, sig_ret);              // [確認_異常系] - OS 通知失敗でも cancel_signal は CPLAT_OK を返すこと。
+    EXPECT_LT(elapsed_ms, 1000);               // [確認_異常系] - 無期限の接続待機も 1 秒以内に回収されること。
+    EXPECT_EQ(nullptr, ctx.connect_thread[0]); // [確認_異常系] - ctx.connect_thread[0] が nullptr であること。
 
     // Cleanup
     cplat_socket_wait_cancel_dispose(connect_cancel);
@@ -268,10 +321,17 @@ TEST(porterCancelFailureTest, pre_signaled_cancel_with_os_signal_failure_returns
     // Arrange
 #if defined(PLATFORM_WINDOWS)
     NiceMock<Mock_winsock> mock_winsock;
+
+    // Pre-Assert
     EXPECT_CALL(mock_winsock, WSASetEvent(_, _, _, _)).Times(AtLeast(1)).WillRepeatedly(Return(FALSE));
-    ON_CALL(mock_winsock, WSAGetLastError).WillByDefault(Return(WSAEINVAL));
+    // [Pre-Assert確認_異常系] - WSASetEvent() が 1 回以上呼び出されること。
+    // [Pre-Assert手順] - WSASetEvent() から FALSE を返す。
+    ON_CALL(mock_winsock, WSAGetLastError)
+        .WillByDefault(Return(WSAEINVAL)); // [状態] - WSAGetLastError() から WSAEINVAL を返すように既定動作を設定する。
 #elif defined(PLATFORM_LINUX)
     NiceMock<Mock_unistd> mock_unistd;
+
+    // Pre-Assert
     EXPECT_CALL(mock_unistd, write(_, _, _, _, _, _))
         .WillOnce(
             [](const char *, int, const char *, int, const void *, size_t)
@@ -279,15 +339,24 @@ TEST(porterCancelFailureTest, pre_signaled_cancel_with_os_signal_failure_returns
                 errno = EIO;
                 return (ssize_t)-1;
             });
+    // [Pre-Assert確認_異常系] - write() が 1 回呼び出されること。
+    // [Pre-Assert手順] - write() から、errno に EIO を設定して -1 を返す。
 #endif
 
+    // Arrange_2
     cplat_error detail = {};
     cplat_socket sock = CPLAT_INVALID_SOCKET;
-    ASSERT_EQ(CPLAT_OK, cplat_socket_open(CPLAT_SOCKET_TCP, &sock, &detail));
+    ASSERT_EQ(CPLAT_OK,
+              cplat_socket_open(CPLAT_SOCKET_TCP, &sock,
+                                &detail)); // [状態確認] - cplat_socket_open() の戻り値が CPLAT_OK であること。
     cplat_socket_watch *watch = nullptr;
-    ASSERT_EQ(CPLAT_OK, cplat_socket_watch_attach(sock, &watch, &detail));
+    ASSERT_EQ(CPLAT_OK,
+              cplat_socket_watch_attach(
+                  sock, &watch, &detail)); // [状態確認] - cplat_socket_watch_attach() の戻り値が CPLAT_OK であること。
     cplat_socket_wait_cancel *cancel = nullptr;
-    ASSERT_EQ(CPLAT_OK, cplat_socket_wait_cancel_create(&cancel, &detail));
+    ASSERT_EQ(CPLAT_OK,
+              cplat_socket_wait_cancel_create(
+                  &cancel, &detail)); // [状態確認] - cplat_socket_wait_cancel_create() の戻り値が CPLAT_OK であること。
 
     // Act
     const int sig_ret = cplat_socket_wait_cancel_signal(cancel, &detail);
@@ -300,10 +369,12 @@ TEST(porterCancelFailureTest, pre_signaled_cancel_with_os_signal_failure_returns
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
 
     // Assert
-    EXPECT_EQ(CPLAT_OK, sig_ret);
-    EXPECT_EQ(CPLAT_ERR_CANCELED, wait_ret);
-    EXPECT_EQ(0U, ready[0]);
-    EXPECT_LT(elapsed_ms, 500);
+    EXPECT_EQ(CPLAT_OK, sig_ret); // [確認_異常系] - cplat_socket_wait_cancel_signal() の戻り値が CPLAT_OK であること。
+    EXPECT_EQ(
+        CPLAT_ERR_CANCELED,
+        wait_ret); // [確認_異常系] - cplat_socket_watch_wait_readable_multi() の戻り値が CPLAT_ERR_CANCELED であること。
+    EXPECT_EQ(0U, ready[0]);    // [確認_異常系] - ready[0] が 0 であること。
+    EXPECT_LT(elapsed_ms, 500); // [確認_異常系] - elapsed_ms が 500 より小さいこと。
 
     // Cleanup
     cplat_socket_watch_detach(watch);

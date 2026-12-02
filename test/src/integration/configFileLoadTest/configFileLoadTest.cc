@@ -258,7 +258,8 @@ TEST(configFileLoadTest, validatesSampleConfigSuccessfully)
         }
         sample = sample.parent_path();
     }
-    ASSERT_FALSE(sample.empty()) << "sample-config/porter-services.jsonc not found from cwd";
+    ASSERT_FALSE(sample.empty())
+        << "sample-config/porter-services.jsonc not found from cwd"; // [状態確認] - sample.empty() の戻り値が false であること。
     std::string sample_path = (sample / "prod" / "sample-config" / "porter-services.jsonc").u8string();
 
     size_t issue_count = 99U;
@@ -320,14 +321,25 @@ TEST(configFileLoadTest, parityWithOpenAndConcurrentValidateAndListIds)
     std::string path = write_temp_file("parity_conc", json);
     ASSERT_FALSE(path.empty()); // [状態確認] - 正常・異常サービスを含む一時ファイルを作成できること。
 
+    // Pre-Assert
+
+    // Act
     // 1) open_from_config との誤り一致確認 (サービス 1002 の誤り)
     validate_capture cap;
     size_t issue_count = 0U;
     potr_config_validate_options opts = {POTR_CONFIG_ROLE_ALL, 0U, capture_issue, nullptr, capture_service, &cap};
-    int ret_val = potr_config_validate_file(path.c_str(), &opts, &issue_count);
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_val);
-    EXPECT_EQ(1U, issue_count);
+    int ret_val = potr_config_validate_file(
+        path.c_str(), &opts,
+        &issue_count); // [手順] - 正常・異常サービスを含む設定ファイルを指定して potr_config_validate_file() を呼び出す。
 
+    // Assert
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
+              ret_val); // [確認_異常系] - potr_config_validate_file() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(
+        1U,
+        issue_count); // [確認_異常系] - issue_count が 1U であること。(サービス 1002 の誤り 1 件だけが報告されることの確認)
+
+    // Act_2
     std::vector<std::string> trace_lines;
     g_trace_lines = &trace_lines;
     cplat_tracer *tracer = potr_tracer_get();
@@ -339,15 +351,21 @@ TEST(configFileLoadTest, parityWithOpenAndConcurrentValidateAndListIds)
         (void)cplat_tracer_start(tracer);
     }
     potr_context *handle = nullptr;
-    int ret_open = potr_service_open_from_config(path.c_str(), 1002, POTR_ROLE_SENDER, nullptr, &handle);
+    int ret_open = potr_service_open_from_config(
+        path.c_str(), 1002, POTR_ROLE_SENDER, nullptr,
+        &handle); // [手順] - サービス 1002 を指定して potr_service_open_from_config() を呼び出す。
     if (tracer != nullptr && hook != nullptr)
     {
         (void)cplat_tracer_stop(tracer);
         cplat_tracer_remove_hook(tracer, hook);
     }
     g_trace_lines = nullptr;
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_open);
-    EXPECT_EQ(nullptr, handle);
+
+    // Assert_2
+    EXPECT_EQ(
+        POTR_ERR_INVALID_CONFIG,
+        ret_open); // [確認_異常系] - potr_service_open_from_config() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(nullptr, handle); // [確認_異常系] - handle が nullptr であること。
     bool found_matching_trace = false;
     for (const auto &line : trace_lines)
     {
@@ -361,6 +379,7 @@ TEST(configFileLoadTest, parityWithOpenAndConcurrentValidateAndListIds)
     EXPECT_TRUE(found_matching_trace);
     // [確認_異常系] - validate_file の報告箇所と同じエラーが open_from_config の ERROR トレースへ記録されること。
 
+    // Act_3
     // 2) potr_config_validate_file() と potr_config_list_service_ids() の複数スレッド同時実行
     constexpr size_t kThreads = 4U;
     std::vector<int> val_rets(kThreads, -1);
@@ -386,13 +405,15 @@ TEST(configFileLoadTest, parityWithOpenAndConcurrentValidateAndListIds)
     {
         th.join();
     }
+
+    // Assert_3
     for (size_t t = 0U; t < kThreads; t++)
     {
-        EXPECT_EQ(POTR_ERR_INVALID_CONFIG, val_rets[t]);
-        EXPECT_EQ(1U, val_counts[t]);
-        EXPECT_EQ(POTR_OK, list_rets[t]);
-        EXPECT_EQ(2U, list_counts[t]);
-        // [確認_正常系 回数=4] - 並列実行した全スレッドで単独実行と同一の結果を得ること。
+        EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
+                  val_rets[t]);           // [確認_正常系 回数=4] - val_rets[t] が POTR_ERR_INVALID_CONFIG であること。
+        EXPECT_EQ(1U, val_counts[t]);     // [確認_正常系 回数=4] - val_counts[t] が 1U であること。
+        EXPECT_EQ(POTR_OK, list_rets[t]); // [確認_正常系 回数=4] - list_rets[t] が POTR_OK であること。
+        EXPECT_EQ(2U, list_counts[t]);    // [確認_正常系 回数=4] - list_counts[t] が 2U であること。
     }
 
     // Cleanup
