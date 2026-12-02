@@ -59,7 +59,8 @@ TEST(nonblockingStopIntegrationTest, udp_idle_multipath_bidir_n1_stop_quickly)
     potr_global_config global = make_global();
     std::vector<uint16_t> ports;
     ASSERT_TRUE(allocateTestPorts(4U, ports)); // [状態確認] - allocateTestPorts() の戻り値が true であること。
-    ASSERT_TRUE(porter_test_start_error_trace()); // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
+    ASSERT_TRUE(
+        porter_test_start_error_trace()); // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
     const uint16_t p1 = ports[0];
     const uint16_t p2 = ports[1];
     const uint16_t p3 = ports[2];
@@ -146,7 +147,8 @@ TEST(nonblockingStopIntegrationTest, tcp_accept_wait_and_partial_header_stop_wit
     potr_global_config global = make_global(500U);
     const uint16_t port = allocateTestPort();
     ASSERT_NE(0U, port); // [状態確認] - allocateTestPort() の戻り値が 0 以外であること。
-    ASSERT_TRUE(porter_test_start_error_trace()); // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
+    ASSERT_TRUE(
+        porter_test_start_error_trace()); // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
 
     // 1. 無期限の受け付け待ちからの即時停止
     {
@@ -203,7 +205,8 @@ TEST(nonblockingStopIntegrationTest, multicast_send_recv_with_ttl)
     potr_global_config global = make_global();
     const uint16_t port = allocateTestPort();
     ASSERT_NE(0U, port); // [状態確認] - allocateTestPort() の戻り値が 0 以外であること。
-    ASSERT_TRUE(porter_test_start_error_trace()); // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
+    ASSERT_TRUE(
+        porter_test_start_error_trace()); // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
 
     potr_service_def svc = {};
 

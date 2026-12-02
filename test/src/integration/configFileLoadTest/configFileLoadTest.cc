@@ -72,7 +72,8 @@ std::string write_temp_file(const std::string &name_hint, const std::string &byt
         return "";
     }
     size_t written = fwrite(bytes.data(), 1U, bytes.size(), fp);
-    (void)fclose(fp); // テスト用一時ファイルの書き込み後クローズであり、written 比較で書き込み完了を検証するため戻り値は明示的に破棄する。
+    (void)fclose(
+        fp); // テスト用一時ファイルの書き込み後クローズであり、written 比較で書き込み完了を検証するため戻り値は明示的に破棄する。
     if (written != bytes.size())
     {
         std::error_code ec;
@@ -130,19 +131,19 @@ TEST(configFileLoadTest, validatesListsAndGetsServiceTypesFromRealFile)
     // [手順] - potr_config_validate_file()、potr_config_list_service_ids()、potr_service_get_type() を呼び出す。
 
     // Assert
-    EXPECT_EQ(POTR_OK, ret_validate);         // [確認_正常系] - 検証が POTR_OK であること。
-    EXPECT_EQ(0U, issue_count);               // [確認_正常系] - 誤り件数が 0 であること。
-    ASSERT_EQ(3U, cap.services.size());       // [確認_正常系] - on_service で 3 件通知されること。
-    EXPECT_EQ(1001, cap.services[0]);         // [確認_正常系] - 1 件目が 1001 であること。
-    EXPECT_EQ(INT64_MAX, cap.services[1]);    // [確認_正常系] - 2 件目が INT64_MAX であること。
-    EXPECT_EQ(2002, cap.services[2]);         // [確認_正常系] - 3 件目が 2002 であること。
-    ASSERT_EQ(POTR_OK, ret_list);             // [確認_正常系] - 列挙が POTR_OK であること。
-    ASSERT_NE(nullptr, ids);                  // [確認_正常系] - ids が nullptr 以外であること。
-    ASSERT_EQ(3U, count);                     // [確認_正常系] - count が 3 であること。
-    EXPECT_EQ(1001, ids[0]);                  // [確認_正常系] - 列挙 1 件目が 1001 であること。
-    EXPECT_EQ(INT64_MAX, ids[1]);             // [確認_正常系] - 列挙 2 件目が INT64_MAX であること。
-    EXPECT_EQ(2002, ids[2]);                  // [確認_正常系] - 列挙 3 件目が 2002 であること。
-    EXPECT_EQ(POTR_OK, ret_type);             // [確認_正常系] - 種別取得が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, ret_validate);            // [確認_正常系] - 検証が POTR_OK であること。
+    EXPECT_EQ(0U, issue_count);                  // [確認_正常系] - 誤り件数が 0 であること。
+    ASSERT_EQ(3U, cap.services.size());          // [確認_正常系] - on_service で 3 件通知されること。
+    EXPECT_EQ(1001, cap.services[0]);            // [確認_正常系] - 1 件目が 1001 であること。
+    EXPECT_EQ(INT64_MAX, cap.services[1]);       // [確認_正常系] - 2 件目が INT64_MAX であること。
+    EXPECT_EQ(2002, cap.services[2]);            // [確認_正常系] - 3 件目が 2002 であること。
+    ASSERT_EQ(POTR_OK, ret_list);                // [確認_正常系] - 列挙が POTR_OK であること。
+    ASSERT_NE(nullptr, ids);                     // [確認_正常系] - ids が nullptr 以外であること。
+    ASSERT_EQ(3U, count);                        // [確認_正常系] - count が 3 であること。
+    EXPECT_EQ(1001, ids[0]);                     // [確認_正常系] - 列挙 1 件目が 1001 であること。
+    EXPECT_EQ(INT64_MAX, ids[1]);                // [確認_正常系] - 列挙 2 件目が INT64_MAX であること。
+    EXPECT_EQ(2002, ids[2]);                     // [確認_正常系] - 列挙 3 件目が 2002 であること。
+    EXPECT_EQ(POTR_OK, ret_type);                // [確認_正常系] - 種別取得が POTR_OK であること。
     EXPECT_EQ(POTR_TYPE_TCP_BIDIR, actual_type); // [確認_正常系] - 種別が POTR_TYPE_TCP_BIDIR であること。
 
     // Cleanup
@@ -184,15 +185,16 @@ TEST(configFileLoadTest, isolatesOtherServiceBodyErrorsAndPreservesTypeOnError)
     // [手順] - 有効な 1001、未定義 9999、値域外 1002 に対する get_type() と、ファイル全体の検証を呼び出す。
 
     // Assert
-    EXPECT_EQ(POTR_OK, ret_valid_svc);              // [確認_正常系] - 1001 の種別取得は他サービスの誤りに影響されず POTR_OK であること。
+    EXPECT_EQ(POTR_OK,
+              ret_valid_svc); // [確認_正常系] - 1001 の種別取得は他サービスの誤りに影響されず POTR_OK であること。
     EXPECT_EQ(POTR_TYPE_UNICAST, target_ok);        // [確認_正常系] - 1001 の種別が POTR_TYPE_UNICAST であること。
     EXPECT_EQ(POTR_ERR_NOT_FOUND, ret_not_found);   // [確認_異常系] - 未定義 ID 9999 は POTR_ERR_NOT_FOUND であること。
     EXPECT_EQ(POTR_TYPE_MULTICAST, target_missing); // [確認_異常系] - NOT_FOUND 時に *type が維持されること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_invalid_svc); // [確認_異常系] - 1002 は POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_EQ(POTR_TYPE_TCP_BIDIR, target_invalid); // [確認_異常系] - 設定エラー時に *type が維持されること。
+    EXPECT_EQ(POTR_TYPE_TCP_BIDIR, target_invalid);      // [確認_異常系] - 設定エラー時に *type が維持されること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_validate); // [確認_異常系] - 全体検証は POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_EQ(1U, issue_count);                     // [確認_異常系] - 誤り件数が 1 件であること。
-    ASSERT_EQ(2U, cap.services.size());             // [確認_異常系] - on_service は 1001 と 1002 の 2 件を通知すること。
+    EXPECT_EQ(1U, issue_count);                       // [確認_異常系] - 誤り件数が 1 件であること。
+    ASSERT_EQ(2U, cap.services.size()); // [確認_異常系] - on_service は 1001 と 1002 の 2 件を通知すること。
 
     // Cleanup
     remove_temp_file(path);
@@ -277,11 +279,11 @@ TEST(configFileLoadTest, validatesSampleConfigSuccessfully)
     // [手順] - sample-config/porter-services.jsonc を検証および列挙する。
 
     // Assert
-    EXPECT_EQ(POTR_OK, ret_validate);                    // [確認_正常系] - サンプル設定が POTR_OK であること。
-    EXPECT_EQ(0U, issue_count);                          // [確認_正常系] - 誤り件数が 0 であること。
-    EXPECT_EQ(POTR_OK, ret_list);                        // [確認_正常系] - 列挙が POTR_OK であること。
-    EXPECT_GT(id_count, 0U);                             // [確認_正常系] - 1 件以上のサービス ID を返すこと。
-    EXPECT_EQ(cap.services.size(), id_count);            // [確認_正常系] - 検証と列挙で同じ件数であること。
+    EXPECT_EQ(POTR_OK, ret_validate);         // [確認_正常系] - サンプル設定が POTR_OK であること。
+    EXPECT_EQ(0U, issue_count);               // [確認_正常系] - 誤り件数が 0 であること。
+    EXPECT_EQ(POTR_OK, ret_list);             // [確認_正常系] - 列挙が POTR_OK であること。
+    EXPECT_GT(id_count, 0U);                  // [確認_正常系] - 1 件以上のサービス ID を返すこと。
+    EXPECT_EQ(cap.services.size(), id_count); // [確認_正常系] - 検証と列挙で同じ件数であること。
 
     // Cleanup
     potr_config_service_ids_free(ids);
@@ -307,14 +309,14 @@ void config_trace_hook(cplat_tracer_hook_entry *prev, cplat_tracer *handle, cpla
 TEST(configFileLoadTest, parityWithOpenAndConcurrentValidateAndListIds)
 {
     // Arrange
-    const std::string json =
-        "{\n"
-        "  \"global\": { \"window_size\": 16 },\n"
-        "  \"services\": {\n"
-        "    \"1001\": { \"type\": \"unicast\", \"src_addr1\": \"127.0.0.1\", \"dst_addr1\": \"127.0.0.1\", \"dst_port\": 5001 },\n"
-        "    \"1002\": { \"type\": \"tcp\", \"dst_addr1\": \"127.0.0.1\", \"dst_port\": 70000 }\n"
-        "  }\n"
-        "}\n";
+    const std::string json = "{\n"
+                             "  \"global\": { \"window_size\": 16 },\n"
+                             "  \"services\": {\n"
+                             "    \"1001\": { \"type\": \"unicast\", \"src_addr1\": \"127.0.0.1\", \"dst_addr1\": "
+                             "\"127.0.0.1\", \"dst_port\": 5001 },\n"
+                             "    \"1002\": { \"type\": \"tcp\", \"dst_addr1\": \"127.0.0.1\", \"dst_port\": 70000 }\n"
+                             "  }\n"
+                             "}\n";
     std::string path = write_temp_file("parity_conc", json);
     ASSERT_FALSE(path.empty()); // [状態確認] - 正常・異常サービスを含む一時ファイルを作成できること。
 
@@ -368,15 +370,17 @@ TEST(configFileLoadTest, parityWithOpenAndConcurrentValidateAndListIds)
     std::vector<std::thread> threads;
     for (size_t t = 0U; t < kThreads; t++)
     {
-        threads.emplace_back([&, t]() {
-            potr_config_validate_options t_opts = {};
-            t_opts.roles = POTR_CONFIG_ROLE_ALL;
-            val_rets[t] = potr_config_validate_file(path.c_str(), &t_opts, &val_counts[t]);
+        threads.emplace_back(
+            [&, t]()
+            {
+                potr_config_validate_options t_opts = {};
+                t_opts.roles = POTR_CONFIG_ROLE_ALL;
+                val_rets[t] = potr_config_validate_file(path.c_str(), &t_opts, &val_counts[t]);
 
-            int64_t *t_ids = nullptr;
-            list_rets[t] = potr_config_list_service_ids(path.c_str(), &t_ids, &list_counts[t]);
-            potr_config_service_ids_free(t_ids);
-        });
+                int64_t *t_ids = nullptr;
+                list_rets[t] = potr_config_list_service_ids(path.c_str(), &t_ids, &list_counts[t]);
+                potr_config_service_ids_free(t_ids);
+            });
     }
     for (auto &th : threads)
     {

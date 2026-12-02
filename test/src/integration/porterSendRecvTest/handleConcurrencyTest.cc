@@ -207,9 +207,11 @@ class handleConcurrencyTest : public Test
     // [サブ手順 名前=handleConcurrencyTest.SetUp]
     void SetUp() override
     {
-        ASSERT_TRUE(allocateTestPorts(1U, test_ports)); // [状態] - 待ち受けに使うポートを allocateTestPorts() で 1 個払い出す。
+        ASSERT_TRUE(
+            allocateTestPorts(1U, test_ports)); // [状態] - 待ち受けに使うポートを allocateTestPorts() で 1 個払い出す。
         // [状態確認] - allocateTestPorts() の戻り値が true であること。
-        ASSERT_TRUE(porter_test_start_error_trace()); // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
+        ASSERT_TRUE(
+            porter_test_start_error_trace()); // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
         // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
         std::lock_guard<std::mutex> lock(s_mutex);
         s_received.clear();

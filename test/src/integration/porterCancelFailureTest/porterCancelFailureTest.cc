@@ -79,35 +79,41 @@ TEST(porterCancelFailureTest, indefinite_accept_wait_recovers_within_1s_when_os_
 
 #if defined(PLATFORM_WINDOWS)
     ON_CALL(mock_winsock, WSAWaitForMultipleEvents(_, _, _, _, _, _, _, _))
-        .WillByDefault([&](const char *file, int line, const char *func, DWORD cEvents, const WSAEVENT *lphEvents,
-                           BOOL fWaitAll, DWORD dwTimeout, BOOL fAlertable) {
-            if (!wait_signaled.exchange(true))
+        .WillByDefault(
+            [&](const char *file, int line, const char *func, DWORD cEvents, const WSAEVENT *lphEvents, BOOL fWaitAll,
+                DWORD dwTimeout, BOOL fAlertable)
             {
-                wait_entered.set_value();
-            }
-            return delegate_real_WSAWaitForMultipleEvents(file, line, func, cEvents, lphEvents, fWaitAll, dwTimeout,
-                                                          fAlertable);
-        });
+                if (!wait_signaled.exchange(true))
+                {
+                    wait_entered.set_value();
+                }
+                return delegate_real_WSAWaitForMultipleEvents(file, line, func, cEvents, lphEvents, fWaitAll, dwTimeout,
+                                                              fAlertable);
+            });
     EXPECT_CALL(mock_winsock, WSASetEvent(_, _, _, _)).Times(AtLeast(1)).WillRepeatedly(Return(FALSE));
     ON_CALL(mock_winsock, WSAGetLastError).WillByDefault(Return(WSAEINVAL));
 #elif defined(PLATFORM_LINUX)
     ON_CALL(mock_poll, poll(_, _, _, _, _, _))
-        .WillByDefault([&](const char *file, int line, const char *func, struct pollfd *fds, nfds_t nfds, int timeout) {
-            if (!wait_signaled.exchange(true))
+        .WillByDefault(
+            [&](const char *file, int line, const char *func, struct pollfd *fds, nfds_t nfds, int timeout)
             {
-                wait_entered.set_value();
-            }
-            return delegate_real_poll(file, line, func, fds, nfds, timeout);
-        });
+                if (!wait_signaled.exchange(true))
+                {
+                    wait_entered.set_value();
+                }
+                return delegate_real_poll(file, line, func, fds, nfds, timeout);
+            });
     ON_CALL(mock_unistd, write(_, _, _, _, _, _))
-        .WillByDefault([](const char *file, int line, const char *func, int fd, const void *buf, size_t count) {
-            if (count == sizeof(uint64_t))
+        .WillByDefault(
+            [](const char *file, int line, const char *func, int fd, const void *buf, size_t count)
             {
-                errno = EIO;
-                return (ssize_t)-1;
-            }
-            return delegate_real_write(file, line, func, fd, buf, count);
-        });
+                if (count == sizeof(uint64_t))
+                {
+                    errno = EIO;
+                    return (ssize_t)-1;
+                }
+                return delegate_real_write(file, line, func, fd, buf, count);
+            });
 #endif
 
     // Act
@@ -142,7 +148,7 @@ TEST(porterCancelFailureTest, indefinite_connect_wait_recovers_within_1s_when_os
     // Arrange
     // 払い出しは実際のソケットの関数を使うため、OS の関数の mock を作る前に行う。
     const uint16_t port = allocateTestPort(); // [状態] - 接続先のポートを allocateTestPort() で払い出す。
-    ASSERT_NE(0U, port); // [状態確認] - allocateTestPort() の戻り値が 0 以外であること。
+    ASSERT_NE(0U, port);                      // [状態確認] - allocateTestPort() の戻り値が 0 以外であること。
     NiceMock<Mock_porter> mock_porter;
 #if defined(PLATFORM_WINDOWS)
     NiceMock<Mock_winsock> mock_winsock;
@@ -183,44 +189,54 @@ TEST(porterCancelFailureTest, indefinite_connect_wait_recovers_within_1s_when_os
 
 #if defined(PLATFORM_WINDOWS)
     ON_CALL(mock_winsock, connect(_, _, _, _, _, _))
-        .WillByDefault([](const char *, int, const char *, SOCKET, const struct sockaddr *, int) {
-            WSASetLastError(WSAEWOULDBLOCK);
-            return SOCKET_ERROR;
-        });
-    ON_CALL(mock_winsock, WSAWaitForMultipleEvents(_, _, _, _, _, _, _, _))
-        .WillByDefault([&](const char *file, int line, const char *func, DWORD cEvents, const WSAEVENT *lphEvents,
-                           BOOL fWaitAll, DWORD dwTimeout, BOOL fAlertable) {
-            if (!wait_signaled.exchange(true))
+        .WillByDefault(
+            [](const char *, int, const char *, SOCKET, const struct sockaddr *, int)
             {
-                wait_entered.set_value();
-            }
-            return delegate_real_WSAWaitForMultipleEvents(file, line, func, cEvents, lphEvents, fWaitAll, dwTimeout,
-                                                          fAlertable);
-        });
+                WSASetLastError(WSAEWOULDBLOCK);
+                return SOCKET_ERROR;
+            });
+    ON_CALL(mock_winsock, WSAWaitForMultipleEvents(_, _, _, _, _, _, _, _))
+        .WillByDefault(
+            [&](const char *file, int line, const char *func, DWORD cEvents, const WSAEVENT *lphEvents, BOOL fWaitAll,
+                DWORD dwTimeout, BOOL fAlertable)
+            {
+                if (!wait_signaled.exchange(true))
+                {
+                    wait_entered.set_value();
+                }
+                return delegate_real_WSAWaitForMultipleEvents(file, line, func, cEvents, lphEvents, fWaitAll, dwTimeout,
+                                                              fAlertable);
+            });
     EXPECT_CALL(mock_winsock, WSASetEvent(_, _, _, _)).Times(AtLeast(1)).WillRepeatedly(Return(FALSE));
 #elif defined(PLATFORM_LINUX)
     ON_CALL(mock_socket, connect(_, _, _, _, _, _))
-        .WillByDefault([](const char *, int, const char *, int, const struct sockaddr *, socklen_t) {
-            errno = EINPROGRESS;
-            return -1;
-        });
+        .WillByDefault(
+            [](const char *, int, const char *, int, const struct sockaddr *, socklen_t)
+            {
+                errno = EINPROGRESS;
+                return -1;
+            });
     ON_CALL(mock_poll, poll(_, _, _, _, _, _))
-        .WillByDefault([&](const char *file, int line, const char *func, struct pollfd *fds, nfds_t nfds, int timeout) {
-            if (!wait_signaled.exchange(true))
+        .WillByDefault(
+            [&](const char *file, int line, const char *func, struct pollfd *fds, nfds_t nfds, int timeout)
             {
-                wait_entered.set_value();
-            }
-            return delegate_real_poll(file, line, func, fds, nfds, timeout);
-        });
+                if (!wait_signaled.exchange(true))
+                {
+                    wait_entered.set_value();
+                }
+                return delegate_real_poll(file, line, func, fds, nfds, timeout);
+            });
     ON_CALL(mock_unistd, write(_, _, _, _, _, _))
-        .WillByDefault([](const char *file, int line, const char *func, int fd, const void *buf, size_t count) {
-            if (count == sizeof(uint64_t))
+        .WillByDefault(
+            [](const char *file, int line, const char *func, int fd, const void *buf, size_t count)
             {
-                errno = EIO;
-                return (ssize_t)-1;
-            }
-            return delegate_real_write(file, line, func, fd, buf, count);
-        });
+                if (count == sizeof(uint64_t))
+                {
+                    errno = EIO;
+                    return (ssize_t)-1;
+                }
+                return delegate_real_write(file, line, func, fd, buf, count);
+            });
 #endif
 
     // Act
@@ -257,10 +273,12 @@ TEST(porterCancelFailureTest, pre_signaled_cancel_with_os_signal_failure_returns
 #elif defined(PLATFORM_LINUX)
     NiceMock<Mock_unistd> mock_unistd;
     EXPECT_CALL(mock_unistd, write(_, _, _, _, _, _))
-        .WillOnce([](const char *, int, const char *, int, const void *, size_t) {
-            errno = EIO;
-            return (ssize_t)-1;
-        });
+        .WillOnce(
+            [](const char *, int, const char *, int, const void *, size_t)
+            {
+                errno = EIO;
+                return (ssize_t)-1;
+            });
 #endif
 
     cplat_error detail = {};
@@ -277,7 +295,7 @@ TEST(porterCancelFailureTest, pre_signaled_cancel_with_os_signal_failure_returns
     unsigned char ready[1] = {1U};
     const auto start = std::chrono::steady_clock::now();
     const int wait_ret =
-    cplat_socket_watch_wait_readable_multi(watches, 1U, cancel, cplat_timespan_infinity(), ready, &detail);
+        cplat_socket_watch_wait_readable_multi(watches, 1U, cancel, cplat_timespan_infinity(), ready, &detail);
     const auto elapsed_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
 

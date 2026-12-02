@@ -44,9 +44,8 @@ void PrintTo(const certificate_case &value, std::ostream *output)
 std::vector<certificate_case> certificate_cases()
 {
     std::vector<certificate_case> cases;
-    for (potr_type type : {POTR_TYPE_UNICAST_BIDIR, POTR_TYPE_UNICAST_BIDIR_N1,
-        POTR_TYPE_TCP, POTR_TYPE_TCP_BIDIR, POTR_TYPE_UNICAST, POTR_TYPE_MULTICAST,
-        POTR_TYPE_UNICAST_RAW, POTR_TYPE_MULTICAST_RAW})
+    for (potr_type type : {POTR_TYPE_UNICAST_BIDIR, POTR_TYPE_UNICAST_BIDIR_N1, POTR_TYPE_TCP, POTR_TYPE_TCP_BIDIR,
+                           POTR_TYPE_UNICAST, POTR_TYPE_MULTICAST, POTR_TYPE_UNICAST_RAW, POTR_TYPE_MULTICAST_RAW})
     {
         for (int trust : {0, 1, 2})
         {
@@ -166,9 +165,11 @@ bool send_until_delivered(potr_context *handle, unsigned target, std::chrono::mi
     }
     return delivered.load() >= target;
 }
-}
+} // namespace
 
-class certificateTest : public testing::TestWithParam<certificate_case> {};
+class certificateTest : public testing::TestWithParam<certificate_case>
+{
+};
 
 // 通信種別と信頼設定の各組み合わせで相互認証後に DATA を配送することの確認
 TEST_P(certificateTest, sends_data_after_mutual_authentication)
@@ -194,18 +195,19 @@ TEST_P(certificateTest, sends_data_after_mutual_authentication)
     delivered.store(0U);
     connected_peer.store(POTR_PEER_NA);
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, receive_data,
-        &receiving.value)); // [状態確認] - 受信側のサービスが開くこと。
+                                         &receiving.value)); // [状態確認] - 受信側のサービスが開くこと。
     potr_recv_fn sender_callback = nullptr;
     if (sender.definition.type == POTR_TYPE_UNICAST_BIDIR || sender.definition.type == POTR_TYPE_TCP_BIDIR)
     {
         sender_callback = receive_data;
     }
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, sender_callback,
-        &sending.value)); // [状態確認] - 送信側のサービスが開くこと。
+                                         &sending.value)); // [状態確認] - 送信側のサービスが開くこと。
 
     // Pre-Assert
     // Act
-    bool actual_delivered = send_until_delivered(sending.value, 1U, std::chrono::seconds(10)); // [手順] - 認証と経路の確立を待ちながら DATA を送る。
+    bool actual_delivered = send_until_delivered(
+        sending.value, 1U, std::chrono::seconds(10)); // [手順] - 認証と経路の確立を待ちながら DATA を送る。
 
     // Assert
     EXPECT_TRUE(actual_delivered); // [確認_正常系] - 証明書方式の DATA が受信コールバックに届くこと。
@@ -230,13 +232,15 @@ TEST(certificate_rejection_test, rejects_untrusted_authority)
     service_handle sending;
     delivered.store(0U);
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, receive_data,
-        &receiving.value)); // [状態確認] - 受信側のサービスが開くこと。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, receive_data,
-        &sending.value)); // [状態確認] - 信頼しない CA の証明書を持つサービスが開くこと。
+                                         &receiving.value)); // [状態確認] - 受信側のサービスが開くこと。
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, receive_data,
+                                &sending.value)); // [状態確認] - 信頼しない CA の証明書を持つサービスが開くこと。
 
     // Pre-Assert
     // Act
-    bool actual_delivered = send_until_delivered(sending.value, 1U, std::chrono::seconds(3)); // [手順] - 認証を再試行する間も DATA を送信できないことを調べる。
+    bool actual_delivered = send_until_delivered(
+        sending.value, 1U, std::chrono::seconds(3)); // [手順] - 認証を再試行する間も DATA を送信できないことを調べる。
 
     // Assert
     EXPECT_FALSE(actual_delivered); // [確認_異常系] - 相互認証に失敗した相手の DATA が届かないこと。
@@ -249,7 +253,8 @@ TEST(certificate_open_test, validates_credentials_and_oneway_source_port)
     testing::NiceMock<Mock_openssl> mock_openssl;
     auto global = global_configuration();
     std::vector<uint16_t> ports;
-    ASSERT_TRUE(allocateTestPorts(8U, ports)); // [状態] - 4 つの設定の宛先と送信元のポートを allocateTestPorts() で 8 個払い出す。
+    ASSERT_TRUE(allocateTestPorts(
+        8U, ports)); // [状態] - 4 つの設定の宛先と送信元のポートを allocateTestPorts() で 8 個払い出す。
     // [状態確認] - allocateTestPorts() の戻り値が true であること。
     ASSERT_TRUE(porter_test_start_error_trace()); // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
     // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
@@ -288,17 +293,19 @@ TEST(certificate_open_test, validates_credentials_and_oneway_source_port)
     for (size_t i = 0U; i < invalid.size(); i++)
     {
         service_handle handle;
-        results[i] = potr_service_open(&global, &invalid[i], POTR_ROLE_SENDER, nullptr,
-            &handle.value); // [手順 回数=10] - 不正な認証方式または組み合わせを open へ渡す。
+        results[i] =
+            potr_service_open(&global, &invalid[i], POTR_ROLE_SENDER, nullptr,
+                              &handle.value); // [手順 回数=10] - 不正な認証方式または組み合わせを open へ渡す。
     }
     int missing_result = potr_service_open(&global, &configuration.definition, POTR_ROLE_SENDER, nullptr,
-        &missing.value); // [手順] - 存在しない証明書ファイルを渡す。
+                                           &missing.value); // [手順] - 存在しない証明書ファイルを渡す。
     int mismatch_result = potr_service_open(&global, &mismatched_key_cfg.definition, POTR_ROLE_SENDER, nullptr,
-        &mismatch.value); // [手順] - 証明書と対応しない秘密鍵を open へ渡す。
-    int unicast_receiver_result = potr_service_open(&global, &unicast_receiver.definition, POTR_ROLE_RECEIVER,
-        receive_data, &receiving_unicast.value); // [手順] - src_port が 0 の片方向 unicast 受信者を open へ渡す。
-    int unicast_raw_receiver_result = potr_service_open(&global, &unicast_raw_receiver.definition,
-        POTR_ROLE_RECEIVER, receive_data,
+                                            &mismatch.value); // [手順] - 証明書と対応しない秘密鍵を open へ渡す。
+    int unicast_receiver_result =
+        potr_service_open(&global, &unicast_receiver.definition, POTR_ROLE_RECEIVER, receive_data,
+                          &receiving_unicast.value); // [手順] - src_port が 0 の片方向 unicast 受信者を open へ渡す。
+    int unicast_raw_receiver_result = potr_service_open(
+        &global, &unicast_raw_receiver.definition, POTR_ROLE_RECEIVER, receive_data,
         &receiving_unicast_raw.value); // [手順] - src_port が 0 の片方向 unicast_raw 受信者を open へ渡す。
 
     // Assert
@@ -307,9 +314,11 @@ TEST(certificate_open_test, validates_credentials_and_oneway_source_port)
         EXPECT_EQ(POTR_ERR_INVALID_CONFIG, result); // [確認_異常系 回数=10] - 不正な設定を設定エラーで拒否すること。
     }
     EXPECT_EQ(POTR_ERR_IO, missing_result); // [確認_異常系] - 証明書の読み込み失敗を open で返すこと。
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, mismatch_result); // [確認_異常系] - 証明書と秘密鍵の不一致を POTR_ERR_INVALID_CONFIG で返すこと。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
+              mismatch_result); // [確認_異常系] - 証明書と秘密鍵の不一致を POTR_ERR_INVALID_CONFIG で返すこと。
     EXPECT_EQ(POTR_OK, unicast_receiver_result); // [確認_正常系] - src_port が 0 の片方向 unicast 受信者を開けること。
-    EXPECT_EQ(POTR_OK, unicast_raw_receiver_result); // [確認_正常系] - src_port が 0 の片方向 unicast_raw 受信者を開けること。
+    EXPECT_EQ(POTR_OK,
+              unicast_raw_receiver_result); // [確認_正常系] - src_port が 0 の片方向 unicast_raw 受信者を開けること。
 }
 
 // 公開定義のポインターを保持せずに認証情報を open 中に読み込むことの確認
@@ -327,21 +336,22 @@ TEST(certificate_open_test, retains_credentials_without_configuration_pointers)
     service_handle service;
     potr_context *context = nullptr;
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &configuration.definition, POTR_ROLE_SENDER, nullptr,
-        &service.value)); // [状態確認] - 証明書方式でサービスが開くこと。
+                                         &service.value)); // [状態確認] - 証明書方式でサービスが開くこと。
 
     // Pre-Assert
     // Act
-    int actual_ret = potr_internal_handle_acquire(service.value, &context); // [手順] - 保持された定義と認証情報を参照する。
+    int actual_ret =
+        potr_internal_handle_acquire(service.value, &context); // [手順] - 保持された定義と認証情報を参照する。
 
     // Assert
-    ASSERT_EQ(POTR_OK, actual_ret); // [確認_正常系] - コンテキストを参照できること。
-    EXPECT_NE(nullptr, context->credentials); // [確認_正常系] - 読み込んだ認証情報を保持すること。
-    EXPECT_EQ(nullptr, context->service.cert_file); // [確認_正常系] - 証明書パスを保持しないこと。
-    EXPECT_EQ(nullptr, context->service.key_file); // [確認_正常系] - 秘密鍵パスを保持しないこと。
-    EXPECT_EQ(nullptr, context->service.ca_file); // [確認_正常系] - CA パスを保持しないこと。
-    EXPECT_EQ(nullptr, context->service.crl_file); // [確認_正常系] - CRL パスを保持しないこと。
+    ASSERT_EQ(POTR_OK, actual_ret);                    // [確認_正常系] - コンテキストを参照できること。
+    EXPECT_NE(nullptr, context->credentials);          // [確認_正常系] - 読み込んだ認証情報を保持すること。
+    EXPECT_EQ(nullptr, context->service.cert_file);    // [確認_正常系] - 証明書パスを保持しないこと。
+    EXPECT_EQ(nullptr, context->service.key_file);     // [確認_正常系] - 秘密鍵パスを保持しないこと。
+    EXPECT_EQ(nullptr, context->service.ca_file);      // [確認_正常系] - CA パスを保持しないこと。
+    EXPECT_EQ(nullptr, context->service.crl_file);     // [確認_正常系] - CRL パスを保持しないこと。
     EXPECT_EQ(nullptr, context->service.pinned_certs); // [確認_正常系] - 登録証明書の配列を保持しないこと。
-    EXPECT_EQ(nullptr, context->service.peer_names); // [確認_正常系] - 名前の配列を保持しないこと。
+    EXPECT_EQ(nullptr, context->service.peer_names);   // [確認_正常系] - 名前の配列を保持しないこと。
 
     // Cleanup
     potr_internal_handle_release(context);
@@ -354,7 +364,8 @@ TEST(certificate_group_test, isolates_receiver_authentication_failure)
     testing::NiceMock<Mock_openssl> mock_openssl;
     auto global = global_configuration();
     std::vector<uint16_t> ports;
-    ASSERT_TRUE(allocateTestPorts(3U, ports)); // [状態] - 宛先、送信元、信頼しない受信者の返送用のポートを allocateTestPorts() で 3 個払い出す。
+    ASSERT_TRUE(allocateTestPorts(
+        3U, ports)); // [状態] - 宛先、送信元、信頼しない受信者の返送用のポートを allocateTestPorts() で 3 個払い出す。
     // [状態確認] - allocateTestPorts() の戻り値が true であること。
     ASSERT_TRUE(porter_test_start_error_trace()); // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
     // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
@@ -368,17 +379,21 @@ TEST(certificate_group_test, isolates_receiver_authentication_failure)
     potr_context *rejected_context = nullptr;
     delivered.store(0U);
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, receive_data,
-        &receiving.value)); // [状態確認] - 正規の受信者を開始する。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &untrusted.definition, POTR_ROLE_RECEIVER, receive_data,
-        &rejecting.value)); // [状態確認] - 別の返送用ポートから信頼しない証明書で認証する受信者を開始する。
+                                         &receiving.value)); // [状態確認] - 正規の受信者を開始する。
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(
+                  &global, &untrusted.definition, POTR_ROLE_RECEIVER, receive_data,
+                  &rejecting.value)); // [状態確認] - 別の返送用ポートから信頼しない証明書で認証する受信者を開始する。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, nullptr,
-        &sending.value)); // [状態確認] - 両受信者が認証を開始する送信者を開く。
+                                         &sending.value)); // [状態確認] - 両受信者が認証を開始する送信者を開く。
 
     // Pre-Assert
     // Act
-    bool actual_delivered = send_until_delivered(sending.value, 1U, std::chrono::seconds(10)); // [手順] - 不正な受信者の認証と並行してグループ DATA を送信する。
-    ASSERT_EQ(POTR_OK, potr_internal_handle_acquire(rejecting.value,
-        &rejected_context)); // [状態確認] - 不正な受信者の鍵の状態を参照する。
+    bool actual_delivered = send_until_delivered(
+        sending.value, 1U, std::chrono::seconds(10)); // [手順] - 不正な受信者の認証と並行してグループ DATA を送信する。
+    ASSERT_EQ(POTR_OK,
+              potr_internal_handle_acquire(rejecting.value,
+                                           &rejected_context)); // [状態確認] - 不正な受信者の鍵の状態を参照する。
     (void)cplat_local_lock_lock(rejected_context->certificate_mutex, cplat_timespan_infinity());
     int rejected_established = rejected_context->certificate.established;
     int rejected_group_key = rejected_context->group_key_known;
@@ -386,9 +401,9 @@ TEST(certificate_group_test, isolates_receiver_authentication_failure)
     potr_internal_handle_release(rejected_context);
 
     // Assert
-    EXPECT_TRUE(actual_delivered); // [確認_正常系] - 正規の受信者がグループ DATA を復号して受信すること。
+    EXPECT_TRUE(actual_delivered);      // [確認_正常系] - 正規の受信者がグループ DATA を復号して受信すること。
     EXPECT_EQ(0, rejected_established); // [確認_異常系] - 不正な受信者の認証が確立しないこと。
-    EXPECT_EQ(0, rejected_group_key); // [確認_異常系] - 不正な受信者がグループ鍵を取得しないこと。
+    EXPECT_EQ(0, rejected_group_key);   // [確認_異常系] - 不正な受信者がグループ鍵を取得しないこと。
 }
 
 extern "C"
@@ -410,11 +425,14 @@ TEST(certificate_packet_test, preserves_state_before_authentication)
     context.global = global_configuration();
     context.role = POTR_ROLE_RECEIVER;
     context.n_path = 1;
-    ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&context.callback_mutex)); // [状態確認] - 通信状態の保護用ロックを用意する。
-    ASSERT_EQ(POTR_OK, potr_internal_certificate_initialize(&context, &configuration.definition)); // [状態確認] - 認証情報を読み込み、ハンドシェイクは開始しない。
+    ASSERT_EQ(CPLAT_OK,
+              cplat_local_lock_create(&context.callback_mutex)); // [状態確認] - 通信状態の保護用ロックを用意する。
+    ASSERT_EQ(POTR_OK, potr_internal_certificate_initialize(
+                           &context,
+                           &configuration.definition)); // [状態確認] - 認証情報を読み込み、ハンドシェイクは開始しない。
     std::array<uint8_t, POTR_PACKET_HEADER_SIZE> wire{};
-    std::array<uint16_t, 7> flags{POTR_FLAG_DATA, POTR_FLAG_PING, POTR_FLAG_REPORT,
-        POTR_FLAG_NACK, POTR_FLAG_REJECT, POTR_FLAG_FIN, POTR_FLAG_FIN_ACK};
+    std::array<uint16_t, 7> flags{POTR_FLAG_DATA,   POTR_FLAG_PING, POTR_FLAG_REPORT, POTR_FLAG_NACK,
+                                  POTR_FLAG_REJECT, POTR_FLAG_FIN,  POTR_FLAG_FIN_ACK};
     std::array<int, 7> results{};
     potr_packet packet{};
     cplat_ipv4_endpoint sender{};
@@ -427,12 +445,16 @@ TEST(certificate_packet_test, preserves_state_before_authentication)
     for (size_t i = 0U; i < flags.size(); i++)
     {
         packet.flags = (uint16_t)(flags[i] | POTR_FLAG_ENCRYPTED);
-        results[i] = thread_recv_authenticate_packet(&context, &packet, wire.data(), "test", 0); // [手順 回数=7] - 相互認証の前に暗号化フラグ付きの通常パケットを入力する。
+        results[i] = thread_recv_authenticate_packet(
+            &context, &packet, wire.data(), "test",
+            0); // [手順 回数=7] - 相互認証の前に暗号化フラグ付きの通常パケットを入力する。
     }
     packet.flags = POTR_FLAG_KEY | POTR_FLAG_ENCRYPTED;
-    (void)potr_internal_certificate_receive(&context, &packet, wire.data(), &sender, 0); // [手順] - ハンドシェイク前に KEY を入力する。
+    (void)potr_internal_certificate_receive(&context, &packet, wire.data(), &sender,
+                                            0); // [手順] - ハンドシェイク前に KEY を入力する。
     packet.flags = POTR_FLAG_DATA;
-    int plaintext_result = thread_recv_authenticate_packet(&context, &packet, wire.data(), "test", 0); // [手順] - 平文の DATA を入力する。
+    int plaintext_result =
+        thread_recv_authenticate_packet(&context, &packet, wire.data(), "test", 0); // [手順] - 平文の DATA を入力する。
 
     // Assert
     for (int result : results)
@@ -440,11 +462,11 @@ TEST(certificate_packet_test, preserves_state_before_authentication)
         EXPECT_EQ(POTR_ERR_DISCONNECTED, result); // [確認_異常系 回数=7] - 未確立のパケットを拒否すること。
     }
     EXPECT_EQ(POTR_ERR_PROTOCOL, plaintext_result); // [確認_異常系] - 証明書方式で平文を拒否すること。
-    EXPECT_EQ(81U, context.recv_window.next_seq); // [確認_異常系] - 受信ウィンドウを変更しないこと。
-    EXPECT_EQ(91U, context.replay_window.highest); // [確認_異常系] - リプレイ窓を変更しないこと。
-    EXPECT_EQ(1, context.path_logical_alive[0]); // [確認_異常系] - 経路状態を変更しないこと。
-    EXPECT_EQ(0, context.peer_session_known); // [確認_異常系] - 相手セッションを採用しないこと。
-    EXPECT_EQ(0, context.group_key_known); // [確認_異常系] - KEY を採用しないこと。
+    EXPECT_EQ(81U, context.recv_window.next_seq);   // [確認_異常系] - 受信ウィンドウを変更しないこと。
+    EXPECT_EQ(91U, context.replay_window.highest);  // [確認_異常系] - リプレイ窓を変更しないこと。
+    EXPECT_EQ(1, context.path_logical_alive[0]);    // [確認_異常系] - 経路状態を変更しないこと。
+    EXPECT_EQ(0, context.peer_session_known);       // [確認_異常系] - 相手セッションを採用しないこと。
+    EXPECT_EQ(0, context.group_key_known);          // [確認_異常系] - KEY を採用しないこと。
 
     // Cleanup
     potr_internal_certificate_dispose(&context);
@@ -464,15 +486,17 @@ TEST(certificate_packet_test, pre_shared_key_rejects_certificate_control_packets
     // Pre-Assert
     // Act
     packet.flags = POTR_FLAG_HANDSHAKE;
-    int handshake_result = potr_internal_certificate_receive(&context, &packet, wire.data(), &sender, 0); // [手順] - 事前共有鍵方式へ HANDSHAKE を入力する。
+    int handshake_result = potr_internal_certificate_receive(&context, &packet, wire.data(), &sender,
+                                                             0); // [手順] - 事前共有鍵方式へ HANDSHAKE を入力する。
     packet.flags = POTR_FLAG_KEY | POTR_FLAG_ENCRYPTED;
-    int key_result = potr_internal_certificate_receive(&context, &packet, wire.data(), &sender, 0); // [手順] - 事前共有鍵方式へ KEY を入力する。
+    int key_result = potr_internal_certificate_receive(&context, &packet, wire.data(), &sender,
+                                                       0); // [手順] - 事前共有鍵方式へ KEY を入力する。
 
     // Assert
-    EXPECT_EQ(POTR_OK, handshake_result); // [確認_異常系] - HANDSHAKE を通常受信へ渡さず消費すること。
-    EXPECT_EQ(POTR_OK, key_result); // [確認_異常系] - KEY を通常受信へ渡さず消費すること。
+    EXPECT_EQ(POTR_OK, handshake_result);            // [確認_異常系] - HANDSHAKE を通常受信へ渡さず消費すること。
+    EXPECT_EQ(POTR_OK, key_result);                  // [確認_異常系] - KEY を通常受信へ渡さず消費すること。
     EXPECT_EQ(nullptr, context.certificate.session); // [確認_異常系] - 認証セッションを作らないこと。
-    EXPECT_EQ(0, context.peer_session_known); // [確認_異常系] - 相手セッションを変更しないこと。
+    EXPECT_EQ(0, context.peer_session_known);        // [確認_異常系] - 相手セッションを変更しないこと。
 }
 
 // グループ鍵を持たない受信者がハンドシェイクを再試行して KEY を取得することの確認
@@ -494,21 +518,26 @@ TEST(certificate_group_test, retries_handshake_until_group_key_is_available)
     potr_context *context = nullptr;
     delivered.store(0U);
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, receive_data,
-        &receiving.value)); // [状態確認] - 受信者を開始する。
+                                         &receiving.value)); // [状態確認] - 受信者を開始する。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, nullptr,
-        &sending.value)); // [状態確認] - 送信者を開始する。
-    ASSERT_TRUE(send_until_delivered(sending.value, 1U, std::chrono::seconds(10))); // [状態確認] - グループ鍵を取得して DATA を受信する。
-    ASSERT_EQ(POTR_OK, potr_internal_handle_acquire(receiving.value, &context)); // [状態確認] - 受信者のグループ鍵を参照する。
+                                         &sending.value)); // [状態確認] - 送信者を開始する。
+    ASSERT_TRUE(send_until_delivered(sending.value, 1U,
+                                     std::chrono::seconds(10))); // [状態確認] - グループ鍵を取得して DATA を受信する。
+    ASSERT_EQ(POTR_OK,
+              potr_internal_handle_acquire(receiving.value, &context)); // [状態確認] - 受信者のグループ鍵を参照する。
     (void)cplat_local_lock_lock(context->certificate_mutex, cplat_timespan_infinity());
     context->group_key_known = 0;
-    cplat_secure_zero(context->group_key, sizeof(context->group_key)); // [状態] - KEY が届かずグループ鍵を持たない状態にする。
+    cplat_secure_zero(context->group_key,
+                      sizeof(context->group_key)); // [状態] - KEY が届かずグループ鍵を持たない状態にする。
     cplat_local_lock_unlock(context->certificate_mutex);
     potr_internal_handle_release(context);
     unsigned target = delivered.load() + 1U;
 
     // Pre-Assert
     // Act
-    bool actual_delivered = send_until_delivered(sending.value, target, std::chrono::seconds(10)); // [手順] - 周期的なハンドシェイクの再試行と KEY の再送を待つ。
+    bool actual_delivered =
+        send_until_delivered(sending.value, target,
+                             std::chrono::seconds(10)); // [手順] - 周期的なハンドシェイクの再試行と KEY の再送を待つ。
 
     // Assert
     EXPECT_TRUE(actual_delivered); // [確認_正常系] - KEY を再取得して DATA の復号を再開すること。
@@ -631,9 +660,8 @@ TEST(certificate_packet_test, monitor_list_sealed_with_group_key_is_verified_and
     receiver_entry.session_id = kReceiverSessionId;
     std::array<uint8_t, POTR_FLOW_CONTROL_MONITOR_PAYLOAD_MAX> payload_buf{};
     potr_packet list_pkt{};
-    ASSERT_EQ(POTR_OK,
-              potr_internal_packet_build_flow_control_list(&list_pkt, &sender_hdr, payload_buf.data(), &receiver_entry,
-                                                           1U));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_build_flow_control_list(&list_pkt, &sender_hdr, payload_buf.data(),
+                                                                    &receiver_entry, 1U));
     // [状態確認] - 受信者自身を含む監視対象の一覧パケットを組み立てられること。
     std::array<uint8_t, POTR_PACKET_HEADER_SIZE + POTR_FLOW_CONTROL_MONITOR_PAYLOAD_MAX + POTR_CRYPTO_TAG_SIZE>
         wrong_wire{};
@@ -647,13 +675,11 @@ TEST(certificate_packet_test, monitor_list_sealed_with_group_key_is_verified_and
 
     // Pre-Assert
     // Act
-    int actual_wrong_seal =
-        potr_internal_packet_seal_for_context(&wrong_sender_ctx, &wrong_sender_ctx.tx_session, &list_pkt,
-                                              wrong_wire.data(), &wrong_wire_len);
+    int actual_wrong_seal = potr_internal_packet_seal_for_context(&wrong_sender_ctx, &wrong_sender_ctx.tx_session,
+                                                                  &list_pkt, wrong_wire.data(), &wrong_wire_len);
     ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&parsed_wrong, wrong_wire.data(), wrong_wire_len));
     // [状態確認] - 別のグループ鍵で封緘したパケットを解析できること。
-    int actual_wrong_auth =
-        thread_recv_authenticate_packet(&receiver_ctx, &parsed_wrong, wrong_wire.data(), "test", 0);
+    int actual_wrong_auth = thread_recv_authenticate_packet(&receiver_ctx, &parsed_wrong, wrong_wire.data(), "test", 0);
     if (actual_wrong_auth == POTR_OK)
     {
         potr_internal_flow_control_on_packet(&receiver_ctx, nullptr, &parsed_wrong);
@@ -661,13 +687,11 @@ TEST(certificate_packet_test, monitor_list_sealed_with_group_key_is_verified_and
     int monitored_after_wrong = receiver_ctx.flow_monitored;
     // [手順] - 別のグループ鍵で封緘した監視対象の一覧を受信者で検証する。
 
-    int actual_valid_seal =
-        potr_internal_packet_seal_for_context(&sender_ctx, &sender_ctx.tx_session, &list_pkt, valid_wire.data(),
-                                              &valid_wire_len);
+    int actual_valid_seal = potr_internal_packet_seal_for_context(&sender_ctx, &sender_ctx.tx_session, &list_pkt,
+                                                                  valid_wire.data(), &valid_wire_len);
     ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&parsed_valid, valid_wire.data(), valid_wire_len));
     // [状態確認] - 正しいグループ鍵で封緘したパケットを解析できること。
-    int actual_valid_auth =
-        thread_recv_authenticate_packet(&receiver_ctx, &parsed_valid, valid_wire.data(), "test", 0);
+    int actual_valid_auth = thread_recv_authenticate_packet(&receiver_ctx, &parsed_valid, valid_wire.data(), "test", 0);
     if (actual_valid_auth == POTR_OK)
     {
         potr_internal_flow_control_on_packet(&receiver_ctx, nullptr, &parsed_valid);
@@ -707,13 +731,15 @@ TEST(certificateTest, tcp_stop_during_certificate_exchange_completes_quickly)
 
     std::vector<uint16_t> ports;
     ASSERT_TRUE(allocateTestPorts(2U, ports)); // [状態確認] - allocateTestPorts() の戻り値が true であること。
-    ASSERT_TRUE(porter_test_start_error_trace()); // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
+    ASSERT_TRUE(
+        porter_test_start_error_trace()); // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
     const uint16_t port = ports[0];
     cplat_error detail{};
 
     certificate_configuration receiver_cfg(POTR_TYPE_TCP, 0, "client", "server", port, ports[1]);
     potr_context *receiver = nullptr;
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver_cfg.definition, POTR_ROLE_RECEIVER, receive_data, &receiver));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&global, &receiver_cfg.definition, POTR_ROLE_RECEIVER, receive_data, &receiver));
 
     /* 相手側ソケットを接続したまま証明書ハンドシェイクを送らずに停止させる。 */
     cplat_socket client = CPLAT_INVALID_SOCKET;
