@@ -103,7 +103,7 @@ TEST(porterTestOutputTest, tcp_bidir_receiver_enables_can_send)
 {
     // Arrange
     uint16_t port = allocateTestPort(); // [状態] - 待ち受けに使うポートを allocateTestPort() で払い出す。
-    ASSERT_NE(0U, port); // [状態確認] - allocateTestPort() の戻り値が 0 以外であること。
+    ASSERT_NE(0U, port);                // [状態確認] - allocateTestPort() の戻り値が 0 以外であること。
     PorterConfigBuilder cfg;
     std::string config_path = cfg.addTcpBidirService(1, port).build();
     ASSERT_FALSE(config_path.empty()); // [状態確認] - TCP_BIDIR サービス設定ファイルを生成できること。
@@ -134,7 +134,7 @@ TEST(porterTestOutputTest, one_way_receiver_keeps_can_send_disabled)
 {
     // Arrange
     uint16_t port = allocateTestPort(); // [状態] - 待ち受けに使うポートを allocateTestPort() で払い出す。
-    ASSERT_NE(0U, port); // [状態確認] - allocateTestPort() の戻り値が 0 以外であること。
+    ASSERT_NE(0U, port);                // [状態確認] - allocateTestPort() の戻り値が 0 以外であること。
     PorterConfigBuilder cfg;
     std::string config_path = cfg.addUnicastService(2, port).build();
     ASSERT_FALSE(config_path.empty()); // [状態確認] - 片方向 UNICAST サービス設定ファイルを生成できること。
@@ -172,9 +172,8 @@ TEST(porterTestOutputTest, do_open_rejects_invalid_config_from_get_type)
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_pinned_prompt_printf(_, _, _)).Times(AnyNumber());
     EXPECT_CALL(mock_cplat,
-                cplat_pinned_prompt_printf(
-                    _, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
-                    HasSubstr("設定に誤りがあります。porter-config-check で確かめてください。")))
+                cplat_pinned_prompt_printf(_, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                           HasSubstr("設定に誤りがあります。porter-config-check で確かめてください。")))
         .Times(1)
         .WillOnce(Return(CPLAT_OK));
     // [Pre-Assert確認_異常系] - 設定誤りを案内する診断が CPLAT_PINNED_PROMPT_CHANNEL_STDERR へ 1 回出力されること。
@@ -374,10 +373,9 @@ TEST(porterTestOutputTest, do_close_reports_close_failure)
 
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_pinned_prompt_printf(_, _, _)).Times(AnyNumber());
-    EXPECT_CALL(mock_cplat,
-                cplat_pinned_prompt_printf(_, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
-                                           AllOf(HasSubstr("サービス 7 の終了処理が失敗しました"),
-                                                 HasSubstr(expected_result))))
+    EXPECT_CALL(mock_cplat, cplat_pinned_prompt_printf(
+                                _, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                AllOf(HasSubstr("サービス 7 の終了処理が失敗しました"), HasSubstr(expected_result))))
         .Times(1);
     // [Pre-Assert確認_異常系] - 標準エラー出力のチャネルへサービス ID と結果コードを含む警告を 1 回表示すること。
     EXPECT_CALL(mock_cplat, cplat_pinned_prompt_printf(_, _, HasSubstr("サービスを閉じました"))).Times(0);
@@ -395,7 +393,7 @@ TEST(porterTestOutputTest, main_reports_close_failure_at_exit)
 {
     // Arrange
     const uint16_t port = allocateTestPort(); // [状態] - 待ち受けに使うポートを allocateTestPort() で払い出す。
-    ASSERT_NE(0U, port); // [状態確認] - allocateTestPort() の戻り値が 0 以外であること。
+    ASSERT_NE(0U, port);                      // [状態確認] - allocateTestPort() の戻り値が 0 以外であること。
     PorterConfigBuilder cfg;
     std::string config_path = cfg.setTcpHealthInterval("disabled")
                                   .setTcpHealthTimeout("disabled")
@@ -409,11 +407,14 @@ TEST(porterTestOutputTest, main_reports_close_failure_at_exit)
     cplat_socket listen_sock = CPLAT_INVALID_SOCKET;
     cplat_socket accepted_sock = CPLAT_INVALID_SOCKET;
     cplat_ipv4_endpoint listen_addr = {};
-    ASSERT_EQ(CPLAT_OK, cplat_ipv4_parse("127.0.0.1", &listen_addr.address)); // [状態確認] - ループバック アドレスを解釈できること。
+    ASSERT_EQ(CPLAT_OK, cplat_ipv4_parse("127.0.0.1",
+                                         &listen_addr.address)); // [状態確認] - ループバック アドレスを解釈できること。
     listen_addr.port = cplat_hton16(port);
-    ASSERT_EQ(CPLAT_OK, cplat_socket_open(CPLAT_SOCKET_TCP, &listen_sock, nullptr)); // [状態確認] - 待ち受けのソケットを作成できること。
+    ASSERT_EQ(CPLAT_OK, cplat_socket_open(CPLAT_SOCKET_TCP, &listen_sock,
+                                          nullptr)); // [状態確認] - 待ち受けのソケットを作成できること。
     (void)cplat_socket_set_reuse_address(listen_sock, 1, nullptr);
-    ASSERT_EQ(CPLAT_OK, cplat_socket_bind(listen_sock, &listen_addr, nullptr)); // [状態確認] - 待ち受けのソケットを bind できること。
+    ASSERT_EQ(CPLAT_OK, cplat_socket_bind(listen_sock, &listen_addr,
+                                          nullptr)); // [状態確認] - 待ち受けのソケットを bind できること。
     ASSERT_EQ(CPLAT_OK, cplat_socket_listen(listen_sock, 1, nullptr)); // [状態確認] - 待ち受けを開始できること。
     // [状態] - 接続を受け付けるが FIN_ACK を返さない相手を、ループバックの実ソケットで用意する。
     char arg0[] = "porter-test";
@@ -461,7 +462,8 @@ TEST(porterTestOutputTest, main_reports_close_failure_at_exit)
     int exit_code = __real_main(4, argv); // [手順] - 位置引数 3 個で main() を実行する。
 
     // Assert
-    EXPECT_EQ(1, peer_received); // [確認_異常系] - 終了処理の前に、送信者からパケットを受信して接続済みになっていたこと。
+    EXPECT_EQ(1,
+              peer_received); // [確認_異常系] - 終了処理の前に、送信者からパケットを受信して接続済みになっていたこと。
     EXPECT_EQ(EXIT_SUCCESS, exit_code); // [確認_異常系] - 終了処理の失敗では終了コードを変えないこと。
 
     // Cleanup
@@ -596,7 +598,7 @@ TEST(porterTestOutputTest, format_path_states_joins_all_paths_in_order)
     // [手順] - 8 経路の状態を format_path_states() で連結する。
 
     // Assert
-    EXPECT_EQ(CPLAT_OK, actual); // [確認_正常系] - test_format_path_states() の戻り値が CPLAT_OK であること。
+    EXPECT_EQ(CPLAT_OK, actual);           // [確認_正常系] - test_format_path_states() の戻り値が CPLAT_OK であること。
     EXPECT_STREQ("1,2,0,1,2,0,1,2", dest); // [確認_正常系] - dest が "1,2,0,1,2,0,1,2" であること。
 }
 
@@ -615,7 +617,7 @@ TEST(porterTestOutputTest, format_path_states_uses_zero_when_states_are_null)
     // [手順] - states に nullptr を指定して format_path_states() を呼び出す。
 
     // Assert
-    EXPECT_EQ(CPLAT_OK, actual); // [確認_正常系] - test_format_path_states() の戻り値が CPLAT_OK であること。
+    EXPECT_EQ(CPLAT_OK, actual);           // [確認_正常系] - test_format_path_states() の戻り値が CPLAT_OK であること。
     EXPECT_STREQ("0,0,0,0,0,0,0,0", dest); // [確認_正常系] - dest が "0,0,0,0,0,0,0,0" であること。
 }
 
@@ -646,8 +648,12 @@ TEST(porterTestOutputTest, format_path_states_fits_longest_state_values)
 
     // Assert
     EXPECT_EQ(CPLAT_OK, actual); // [確認_正常系] - test_format_path_states() の戻り値が CPLAT_OK であること。
-    EXPECT_STREQ(expected.c_str(), dest.data()); // [確認_正常系] - dest.data() が expected.c_str() であること。(8 経路の INT_MIN が出力先に収まったことの確認)
-    EXPECT_EQ('Q', dest[capacity]); // [確認_正常系] - dest[capacity] が 'Q' であること。(容量の直後を書き換えていないことの確認)
+    EXPECT_STREQ(
+        expected.c_str(),
+        dest.data()); // [確認_正常系] - dest.data() が expected.c_str() であること。(8 経路の INT_MIN が出力先に収まったことの確認)
+    EXPECT_EQ(
+        'Q',
+        dest[capacity]); // [確認_正常系] - dest[capacity] が 'Q' であること。(容量の直後を書き換えていないことの確認)
 }
 
 // 3 回目の書式化が失敗したとき、空文字列と、その結果コードを返すことの確認
@@ -696,9 +702,8 @@ TEST(porterTestOutputTest, path_event_shows_question_mark_when_format_fails)
     // [Pre-Assert手順] - cplat_snprintf() から 1 回目と 2 回目は製品 (prod) の処理へ委譲し、3 回目は CPLAT_ERR_UNKNOWN を返す。
     EXPECT_CALL(mock_cplat, cplat_pinned_prompt_printf(_, _, HasSubstr("states={"))).Times(0);
     // [Pre-Assert確認_異常系] - states={ を含む文字列を指定した cplat_pinned_prompt_printf() の呼び出しがないこと。
-    EXPECT_CALL(mock_cplat,
-                cplat_pinned_prompt_printf(_, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
-                                           HasSubstr("[サービス 11] path[4] CONNECTED states=?")))
+    EXPECT_CALL(mock_cplat, cplat_pinned_prompt_printf(_, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
+                                                       HasSubstr("[サービス 11] path[4] CONNECTED states=?")))
         .WillOnce(Return(CPLAT_OK));
     // [Pre-Assert確認_異常系] - 標準出力のチャネルと、"[サービス 11] path[4] CONNECTED states=?" を含む文字列を指定して cplat_pinned_prompt_printf() が 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_pinned_prompt_printf() から CPLAT_OK を返す。

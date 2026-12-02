@@ -62,7 +62,8 @@ class TempDirGuard
             return "";
         }
         size_t n = fwrite(content.data(), 1U, content.size(), fp);
-        (void)fclose(fp); // テスト用一時ファイルの書き込み後クローズであり、書込バイト数で結果を検証するため戻り値は明示的に破棄する。
+        (void)fclose(
+            fp); // テスト用一時ファイルの書き込み後クローズであり、書込バイト数で結果を検証するため戻り値は明示的に破棄する。
         return (n == content.size()) ? p.u8string() : "";
     }
 
@@ -206,31 +207,29 @@ TEST(porterConfigCheckTest, formatsIssuesServicesSummaryEscapingAndSecretMasking
 
     // 2) 構文以外の全種別 + 制御文字/バックスラッシュ エスケープ + encrypt_key 非漏洩
     const std::string secret = "cli-secret-passphrase-abc";
-    std::string multi_path = dir.writeFile(
-        "multi.jsonc",
-        "{\n"
-        "  \"global\": {\n"
-        "    \"window_size\": 1,\n"
-        "    \"window_size\": 2,\n"
-        "    \"unknown_global\": 1,\n"
-        "    \"bad\\\\key\\u0001\": 1,\n"
-        "    \"max_payload\": true\n"
-        "  },\n"
-        "  \"services\": {\n"
-        "    \"20\": {\n"
-        "      \"type\": \"tcp\",\n"
-        "      \"dst_addr1\": \"127.0.0.1\",\n"
-        "      \"ttl\": 1,\n"
-        "      \"encrypt_key\": \"" +
-            secret +
-            "\"\n"
-            "    },\n"
-            "    \"10\": {\n"
-            "      \"type\": \"unicast_bidir\",\n"
-            "      \"dst_port\": \"badnum\"\n"
-            "    }\n"
-            "  }\n"
-            "}\n");
+    std::string multi_path = dir.writeFile("multi.jsonc", "{\n"
+                                                          "  \"global\": {\n"
+                                                          "    \"window_size\": 1,\n"
+                                                          "    \"window_size\": 2,\n"
+                                                          "    \"unknown_global\": 1,\n"
+                                                          "    \"bad\\\\key\\u0001\": 1,\n"
+                                                          "    \"max_payload\": true\n"
+                                                          "  },\n"
+                                                          "  \"services\": {\n"
+                                                          "    \"20\": {\n"
+                                                          "      \"type\": \"tcp\",\n"
+                                                          "      \"dst_addr1\": \"127.0.0.1\",\n"
+                                                          "      \"ttl\": 1,\n"
+                                                          "      \"encrypt_key\": \"" +
+                                                              secret +
+                                                              "\"\n"
+                                                              "    },\n"
+                                                              "    \"10\": {\n"
+                                                              "      \"type\": \"unicast_bidir\",\n"
+                                                              "      \"dst_port\": \"badnum\"\n"
+                                                              "    }\n"
+                                                              "  }\n"
+                                                              "}\n");
     int rc_multi = run_cli({"porter-config-check", multi_path}, &out, &err);
     EXPECT_EQ(2, rc_multi); // [確認_異常系] - 複数種別誤りで終了コード 2。
     EXPECT_NE(std::string::npos, out.find(": error: range: /global/window_size: "));
@@ -294,34 +293,32 @@ TEST(porterConfigCheckTest, checksRolesAuthFilesAndSingleParseGuarantee)
     std::string missing_ca = dir.subDir("certs") + "/missing_ca.pem";
     std::string subdir_crl = dir.subDir("certs/dir_as_crl");
     std::string pin_unreadable = dir.writeFile("certs/pin_locked.pem", "dummy");
-    std::string cf_path = dir.writeFile(
-        "cf.jsonc",
-        "{\n"
-        "  \"services\": {\n"
-        "    \"500\": {\n"
-        "      \"type\": \"tcp\",\n"
-        "      \"dst_addr1\": \"127.0.0.1\",\n"
-        "      \"dst_port\": 5001,\n"
-        "      \"auth\": \"cert\",\n"
-        "      \"cert_file\": \"" +
-            replace_backslashes(cert_ok) +
-            "\",\n"
-            "      \"key_file\": \"" +
-            replace_backslashes(key_ok) +
-            "\",\n"
-            "      \"ca_file\": \"" +
-            replace_backslashes(missing_ca) +
-            "\",\n"
-            "      \"crl_file\": \"" +
-            replace_backslashes(subdir_crl) +
-            "\",\n"
-            "      \"pinned_certs\": [\"" +
-            replace_backslashes(pin_unreadable) +
-            "\"],\n"
-            "      \"peer_names\": [\"peer\"]\n"
-            "    }\n"
-            "  }\n"
-            "}\n");
+    std::string cf_path = dir.writeFile("cf.jsonc", "{\n"
+                                                    "  \"services\": {\n"
+                                                    "    \"500\": {\n"
+                                                    "      \"type\": \"tcp\",\n"
+                                                    "      \"dst_addr1\": \"127.0.0.1\",\n"
+                                                    "      \"dst_port\": 5001,\n"
+                                                    "      \"auth\": \"cert\",\n"
+                                                    "      \"cert_file\": \"" +
+                                                        replace_backslashes(cert_ok) +
+                                                        "\",\n"
+                                                        "      \"key_file\": \"" +
+                                                        replace_backslashes(key_ok) +
+                                                        "\",\n"
+                                                        "      \"ca_file\": \"" +
+                                                        replace_backslashes(missing_ca) +
+                                                        "\",\n"
+                                                        "      \"crl_file\": \"" +
+                                                        replace_backslashes(subdir_crl) +
+                                                        "\",\n"
+                                                        "      \"pinned_certs\": [\"" +
+                                                        replace_backslashes(pin_unreadable) +
+                                                        "\"],\n"
+                                                        "      \"peer_names\": [\"peer\"]\n"
+                                                        "    }\n"
+                                                        "  }\n"
+                                                        "}\n");
 
     EXPECT_CALL(mock_cplat, cplat_stat(_, _, _)).Times(0);
     int rc_no_cf = run_cli({"porter-config-check", cf_path}, &out, &err);
@@ -334,16 +331,19 @@ TEST(porterConfigCheckTest, checksRolesAuthFilesAndSingleParseGuarantee)
     // 単一解析検証のため、cert_file の stat 時にファイル内容を別サービスへ差し替える
     bool swapped = false;
     ON_CALL(mock_cplat, cplat_stat(_, _, _))
-        .WillByDefault(Invoke([&](cplat_file_stat_t *st, cplat_error *detail, const char *p) -> int {
-            if (!swapped && p != nullptr && std::string(p) == cert_ok)
+        .WillByDefault(Invoke(
+            [&](cplat_file_stat_t *st, cplat_error *detail, const char *p) -> int
             {
-                swapped = true;
-                dir.writeFile("cf.jsonc",
-                              "{\"services\":{\"999\":{\"type\":\"unicast\",\"src_addr1\":\"127.0.0.1\",\"dst_addr1\":"
-                              "\"127.0.0.1\",\"dst_port\":5001}}}");
-            }
-            return delegate_real_cplat_stat(st, detail, p);
-        }));
+                if (!swapped && p != nullptr && std::string(p) == cert_ok)
+                {
+                    swapped = true;
+                    dir.writeFile(
+                        "cf.jsonc",
+                        "{\"services\":{\"999\":{\"type\":\"unicast\",\"src_addr1\":\"127.0.0.1\",\"dst_addr1\":"
+                        "\"127.0.0.1\",\"dst_port\":5001}}}");
+                }
+                return delegate_real_cplat_stat(st, detail, p);
+            }));
 
     int rc_cf = run_cli({"porter-config-check", "--check-files", cf_path}, &out, &err);
     EXPECT_EQ(2, rc_cf); // [確認_異常系] - 不在・ディレクトリ・fopen失敗を検出し終了コード 2 になること。
