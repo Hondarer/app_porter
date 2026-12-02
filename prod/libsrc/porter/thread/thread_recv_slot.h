@@ -56,8 +56,8 @@ typedef struct thread_recv_slot
     size_t *frag_count;
     int *frag_compressed;
     cplat_atomic_i32 *health_alive;
-    cplat_monotonic_time *last_recv_at;
-    cplat_monotonic_time *path_last_recv_at;
+    potr_internal_optional_monotonic_time *last_recv_at;
+    potr_internal_optional_monotonic_time *path_last_recv_at;
     cplat_atomic_u8 *path_ping_state;
     uint8_t *remote_path_ping_state; /* 相手端の経路受信状態 (POTR_MAX_PATH) */
 } thread_recv_slot;

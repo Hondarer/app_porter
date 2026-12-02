@@ -353,8 +353,10 @@ static void reset_connection_state(potr_context *ctx)
     }
     /* 初回 DATA の採用では通知を取り消さないため、接続の公開前に未通知と要求なしへ戻す。 */
     cplat_local_lock_lock(ctx->flow_limit_mutex, cplat_timespan_infinity());
-    (void)potr_internal_monotonic_atomic_time_store(&ctx->flow_first_limit_at, (cplat_monotonic_time){0, 0});
-    (void)potr_internal_monotonic_atomic_time_store(&ctx->flow_request_expire_at, (cplat_monotonic_time){0, 0});
+    (void)potr_internal_atomic_optional_monotonic_time_store(&ctx->flow_first_limit_at,
+                                                             potr_internal_optional_monotonic_time_none());
+    (void)potr_internal_atomic_optional_monotonic_time_store(&ctx->flow_request_expire_at,
+                                                             potr_internal_optional_monotonic_time_none());
     cplat_atomic_store_u64(&ctx->flow_send_limit, POTR_FLOW_SEND_LIMIT_UNNOTIFIED | (uint64_t)next_seq,
                            CPLAT_MEMORY_ORDER_RELEASE);
     cplat_local_lock_unlock(ctx->flow_limit_mutex);
@@ -417,8 +419,10 @@ static void reset_all_paths_disconnected(potr_context *ctx)
 
     /* 送信ウィンドウのロックを解放してから、通知と状態のリセットを直列化する。 */
     cplat_local_lock_lock(ctx->flow_limit_mutex, cplat_timespan_infinity());
-    (void)potr_internal_monotonic_atomic_time_store(&ctx->flow_first_limit_at, (cplat_monotonic_time){0, 0});
-    (void)potr_internal_monotonic_atomic_time_store(&ctx->flow_request_expire_at, (cplat_monotonic_time){0, 0});
+    (void)potr_internal_atomic_optional_monotonic_time_store(&ctx->flow_first_limit_at,
+                                                             potr_internal_optional_monotonic_time_none());
+    (void)potr_internal_atomic_optional_monotonic_time_store(&ctx->flow_request_expire_at,
+                                                             potr_internal_optional_monotonic_time_none());
     cplat_atomic_store_u64(&ctx->flow_send_limit, POTR_FLOW_SEND_LIMIT_UNNOTIFIED, CPLAT_MEMORY_ORDER_RELEASE);
     cplat_local_lock_unlock(ctx->flow_limit_mutex);
 
@@ -578,7 +582,7 @@ static void sender_connect_loop(potr_context *ctx, int path_idx)
             reset_connection_state(ctx);
         }
 
-        ctx->tcp_last_ping_recv_at[path_idx] = connected_time;
+        potr_internal_optional_monotonic_time_set(&ctx->tcp_last_ping_recv_at[path_idx], connected_time);
         cplat_local_lock_unlock(ctx->tcp_state_mutex);
         cplat_local_lock_unlock(ctx->tcp_recv_mutex);
 
@@ -976,7 +980,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
                 cplat_atomic_store_i32(&ctx->tcp_sent_after_peer_fin, 0, CPLAT_MEMORY_ORDER_RELEASE);
             }
 
-            ctx->tcp_last_ping_recv_at[path_idx] = connected_time;
+            potr_internal_optional_monotonic_time_set(&ctx->tcp_last_ping_recv_at[path_idx], connected_time);
             ctx->tcp_first_pkt_len[path_idx] = pkt_len; /* 先読みバッファー有効化 */
 
             cplat_local_lock_unlock(ctx->tcp_state_mutex);

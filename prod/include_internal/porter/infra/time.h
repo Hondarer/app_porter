@@ -13,6 +13,7 @@
 #include <cplat/clock/monotonic_time.h>
 #include <porter/porter_type.h>
 #include <limits.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 /* Temporary adapter for legacy state that has not yet moved to typed timestamps. */
@@ -89,6 +90,95 @@ static inline uint32_t potr_internal_time_setting_to_milliseconds(potr_time_sett
         return 0U;
     }
     return potr_internal_timespan_to_milliseconds(setting.value);
+}
+
+/**
+ *  @brief          設定済みかどうかを値と一緒に保持する単調時刻です。
+ *
+ *  ゼロ初期化した値は未設定です。未設定を秒 0・ナノ秒 0 の時刻で表さないため、
+ *  秒 0・ナノ秒 0 の時刻も設定済みとして保持できます。\n
+ *  `value` を直接読むのは、`is_set` が true であることを確かめた分岐の中だけにします。
+ */
+typedef struct potr_internal_optional_monotonic_time
+{
+    cplat_monotonic_time value; /**< 単調時刻。is_set が true の場合だけ有効です。 */
+    bool is_set;                /**< 設定済みか。 */
+    uint8_t _pad[7];            /**< 8 [byte] アラインメント用の明示パディングです。 */
+} potr_internal_optional_monotonic_time;
+
+/**
+ *  @brief          未設定の値を返します。
+ *  @return         `value` が秒 0・ナノ秒 0、`is_set` が false の値です。
+ */
+static inline potr_internal_optional_monotonic_time potr_internal_optional_monotonic_time_none(void)
+{
+    potr_internal_optional_monotonic_time result = {{0, 0}, false, {0}};
+
+    return result;
+}
+
+/**
+ *  @brief          設定済みの値を返します。
+ *  @param[in]      value 単調時刻です。
+ *  @return         `value` を保持する設定済みの値です。
+ */
+static inline potr_internal_optional_monotonic_time
+potr_internal_optional_monotonic_time_some(cplat_monotonic_time value)
+{
+    potr_internal_optional_monotonic_time result = {{0, 0}, true, {0}};
+
+    result.value = value;
+
+    return result;
+}
+
+/**
+ *  @brief          設定済みかを返します。
+ *  @param[in]      time 判定する値です。NULL 不可。
+ *  @return         設定済みの場合は true です。
+ */
+static inline bool potr_internal_optional_monotonic_time_is_set(const potr_internal_optional_monotonic_time *time)
+{
+    return time->is_set;
+}
+
+/**
+ *  @brief          単調時刻を設定します。
+ *  @param[out]     time  設定先です。NULL 不可。
+ *  @param[in]      value 単調時刻です。
+ */
+static inline void potr_internal_optional_monotonic_time_set(potr_internal_optional_monotonic_time *time,
+                                                             cplat_monotonic_time value)
+{
+    *time = potr_internal_optional_monotonic_time_some(value);
+}
+
+/**
+ *  @brief          未設定にします。
+ *  @param[out]     time 対象です。NULL 不可。
+ */
+static inline void potr_internal_optional_monotonic_time_clear(potr_internal_optional_monotonic_time *time)
+{
+    *time = potr_internal_optional_monotonic_time_none();
+}
+
+/**
+ *  @brief          設定済みの場合に単調時刻を取り出します。
+ *  @param[in]      time      対象です。NULL 不可。
+ *  @param[out]     value_out 単調時刻の格納先です。NULL 不可。設定済みの場合だけ書き込みます。
+ *  @return         設定済みの場合は true です。
+ */
+static inline bool potr_internal_optional_monotonic_time_get(const potr_internal_optional_monotonic_time *time,
+                                                             cplat_monotonic_time *value_out)
+{
+    if (!time->is_set)
+    {
+        return false;
+    }
+
+    *value_out = time->value;
+
+    return true;
 }
 
 #endif /* PORTER_INFRA_TIME_H */

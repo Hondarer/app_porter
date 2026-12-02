@@ -360,7 +360,7 @@ void potr_internal_peer_path_clear(const potr_context *ctx, potr_internal_peer_c
                (unsigned)peer->peer_id, path_idx);
 
     endpoint_clear(&peer->dest_addr[path_idx]);
-    peer->path_last_recv_at[path_idx] = (cplat_monotonic_time){0};
+    potr_internal_optional_monotonic_time_clear(&peer->path_last_recv_at[path_idx]);
     peer->n_paths--;
 }
 

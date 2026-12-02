@@ -24,14 +24,15 @@ typedef struct potr_internal_receiver
     struct potr_internal_receiver *next;          /**< 次の管理エントリ。 */
     cplat_monotonic_time last_report_at;          /**< 最後に受理した REPORT の到着時刻。 */
     cplat_monotonic_time retired_at;              /**< 離脱時刻。NACK だけのエントリは登録時刻。再利用順の基準。 */
-    cplat_monotonic_time flow_request_expires_at; /**< 受理した抑制の要求の期限。ゼロ値は要求なし。 */
+    potr_internal_optional_monotonic_time flow_request_expires_at; /**< 受理した抑制の要求の期限。未設定は要求なし。 */
     uint64_t
         flow_send_limit; /**< 受理した送出上限の状態と通番の組 (POTR_FLOW_SEND_LIMIT_*)。multicast と broadcast では 0 = 上限なし。 */
-    cplat_monotonic_time
-        flow_first_limit_at; /**< 未通知または相手なしから最初に送出上限を受理した時刻。後続通知では更新しない。 */
+    potr_internal_optional_monotonic_time
+        flow_first_limit_at; /**< 未通知または相手なしから最初に送出上限を受理した時刻。後続通知では更新しない。未設定は未受理。 */
     cplat_monotonic_time flow_limit_received_at; /**< 最後にフロー制御パケットを受理した時刻。 */
     cplat_monotonic_time flow_last_packet_at; /**< 最後に何らかのパケット (REPORT、NACK、フロー制御) を受理した時刻。 */
-    cplat_monotonic_time flow_limit_stalled_at; /**< 送出が送出上限に達して止まった時刻。ゼロ値は停止なし。 */
+    potr_internal_optional_monotonic_time
+        flow_limit_stalled_at; /**< 送出が送出上限に達して止まった時刻。未設定は停止なし。 */
     cplat_timespan
         flow_stall_accum; /**< multicast と broadcast で、この受信者が止める状態で送信者が送出を止めていた時間の積算。 */
     cplat_monotonic_time
@@ -221,13 +222,13 @@ extern "C"
  *  @param[out]     tracked 有効な要求、送出上限、0 でない積算、または除外が残っている受信者数の格納先。NULL は許可しません。
  *                  0 以外の間は、送出のたびに判定し直す必要があります。
  *  @param[out]     until_out 「止める状態」の受信者の判定が変わりうる最も早い単調増加時刻の格納先
- *                  (要求の期限、送出上限の破棄の時刻、または積算が猶予時間に達しうる時刻)。該当がなければ 0。NULL は許可しません。
+ *                  (要求の期限、送出上限の破棄の時刻、または積算が猶予時間に達しうる時刻)。該当がなければ未設定。NULL は許可しません。
  *                  呼び出し元はこの時刻に判定し直します。
  *  @return         抑制する場合は 1、しない場合と引数が NULL の場合は 0。失敗モードのない述語のため結果コードの対象外です。
  *  @note           callback_mutex を内部で取得します。所有権は移動しません。
  */
     int potr_internal_receiver_flow_suppressed(potr_context *ctx, cplat_monotonic_time now, uint32_t next_seq,
-                                               size_t *tracked, cplat_monotonic_time *until_out);
+                                               size_t *tracked, potr_internal_optional_monotonic_time *until_out);
     /**
  *  @brief          multicast と broadcast の送信者が、監視対象を選び直し、その一覧を返します。
  *

@@ -42,13 +42,6 @@
 #include "thread_recv_health.h"
 
 /**
- *  @brief          単調増加時刻が未設定 (0 秒 0 ナノ秒) かを判定します。
- *  @param[in]      value   判定する単調増加時刻。
- *  @return         未設定の場合は 1、設定済みの場合は 0。
- */
-static int monotonic_time_unset(cplat_monotonic_time value);
-
-/**
  *  @brief          起点からの経過時間を求め、タイムアウトに達したかを判定します。
  *  @param[in]      now         現在の単調増加時刻。
  *  @param[in]      since       経過時間の起点となる単調増加時刻。
@@ -111,11 +104,14 @@ void thread_recv_health_check_peers(potr_context *ctx)
             {
                 continue; /* 未使用 */
             }
-            if (monotonic_time_unset(ctx->peers[i].path_last_recv_at[k]))
+
+            if (!potr_internal_optional_monotonic_time_is_set(&ctx->peers[i].path_last_recv_at[k]))
             {
                 continue; /* 初回受信前 */
             }
-            if (elapsed_status(now, ctx->peers[i].path_last_recv_at[k], ctx->health_timeout.value, &path_elapsed) <= 0)
+
+            if (elapsed_status(now, ctx->peers[i].path_last_recv_at[k].value, ctx->health_timeout.value,
+                               &path_elapsed) <= 0)
             {
                 continue;
             }
@@ -136,11 +132,12 @@ void thread_recv_health_check_peers(potr_context *ctx)
         }
 
         /* ピア単位のタイムアウトを判定し、全パス消滅または最終受信経過により切断する。 */
-        if (monotonic_time_unset(ctx->peers[i].last_recv_at))
+        if (!potr_internal_optional_monotonic_time_is_set(&ctx->peers[i].last_recv_at))
         {
             continue;
         }
-        if (elapsed_status(now, ctx->peers[i].last_recv_at, ctx->health_timeout.value, &elapsed) <= 0)
+
+        if (elapsed_status(now, ctx->peers[i].last_recv_at.value, ctx->health_timeout.value, &elapsed) <= 0)
         {
             continue;
         }
@@ -166,11 +163,11 @@ void thread_recv_health_check_peers(potr_context *ctx)
 
 /* Doxygen コメントは、宣言に記載 */
 
-cplat_monotonic_time thread_recv_health_check_slow_peers(potr_context *ctx, cplat_monotonic_time now)
+potr_internal_optional_monotonic_time thread_recv_health_check_slow_peers(potr_context *ctx, cplat_monotonic_time now)
 {
     potr_peer_id slow_peers[POTR_FLOW_SLOW_PEER_BATCH_MAX];
     cplat_timespan slow_accum[POTR_FLOW_SLOW_PEER_BATCH_MAX];
-    cplat_monotonic_time next_check = {0};
+    potr_internal_optional_monotonic_time next_check = potr_internal_optional_monotonic_time_none();
     cplat_monotonic_time max_next;
     cplat_timespan grace;
     cplat_timespan reject;
@@ -184,7 +181,7 @@ cplat_monotonic_time thread_recv_health_check_slow_peers(potr_context *ctx, cpla
 
     if (ctx == NULL || !ctx->is_multi_peer)
     {
-        return (cplat_monotonic_time){0};
+        return potr_internal_optional_monotonic_time_none();
     }
 
     blocking_peers = cplat_atomic_load_i32(&ctx->flow_blocking_peers, CPLAT_MEMORY_ORDER_ACQUIRE);
@@ -193,9 +190,9 @@ cplat_monotonic_time thread_recv_health_check_slow_peers(potr_context *ctx, cpla
     /* 妨げが記録されているピアも、保留ありのキュー満杯記録もない間は、ロックを取得せず即座に戻る。 */
     if (blocking_peers == 0 && queue_full_pending == 0)
     {
-        ctx->flow_slow_next_check_at = (cplat_monotonic_time){0};
+        potr_internal_optional_monotonic_time_clear(&ctx->flow_slow_next_check_at);
         ctx->flow_slow_last_blocking_peers = 0;
-        return (cplat_monotonic_time){0};
+        return potr_internal_optional_monotonic_time_none();
     }
 
     /*
@@ -203,8 +200,8 @@ cplat_monotonic_time thread_recv_health_check_slow_peers(potr_context *ctx, cpla
      * flow_queue_full_at の新規記録もない) 限り、全ピア走査を省く。
      */
     if (queue_full_pending == 0 && blocking_peers <= ctx->flow_slow_last_blocking_peers &&
-        !monotonic_time_unset(ctx->flow_slow_next_check_at) &&
-        cplat_monotonic_time_compare(&now, &ctx->flow_slow_next_check_at, &next_check_order) == CPLAT_OK &&
+        potr_internal_optional_monotonic_time_is_set(&ctx->flow_slow_next_check_at) &&
+        cplat_monotonic_time_compare(&now, &ctx->flow_slow_next_check_at.value, &next_check_order) == CPLAT_OK &&
         next_check_order < 0)
     {
         ctx->flow_slow_last_blocking_peers = blocking_peers;
@@ -227,7 +224,7 @@ cplat_monotonic_time thread_recv_health_check_slow_peers(potr_context *ctx, cpla
             cplat_local_lock_unlock(ctx->peers_mutex);
             cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_UNKNOWN, CPLAT_MEMORY_ORDER_RELEASE);
             potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_UNKNOWN);
-            return (cplat_monotonic_time){0};
+            return potr_internal_optional_monotonic_time_none();
         }
     }
 
@@ -260,19 +257,19 @@ cplat_monotonic_time thread_recv_health_check_slow_peers(potr_context *ctx, cpla
     }
 
     /* 判定間隔の上限を短い時間幅に抑え、猶予時間の判定が遅れすぎないようにする。 */
-    if (!monotonic_time_unset(next_check))
+    if (potr_internal_optional_monotonic_time_is_set(&next_check))
     {
         if (cplat_monotonic_time_add_timespan(&now, &recheck, &max_next) != CPLAT_OK ||
-            cplat_monotonic_time_compare(&next_check, &max_next, &next_check_order) != CPLAT_OK)
+            cplat_monotonic_time_compare(&next_check.value, &max_next, &next_check_order) != CPLAT_OK)
         {
             cplat_local_lock_unlock(ctx->peers_mutex);
             cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_UNKNOWN, CPLAT_MEMORY_ORDER_RELEASE);
             potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_UNKNOWN);
-            return (cplat_monotonic_time){0};
+            return potr_internal_optional_monotonic_time_none();
         }
         if (next_check_order > 0)
         {
-            next_check = max_next;
+            potr_internal_optional_monotonic_time_set(&next_check, max_next);
         }
     }
 
@@ -354,11 +351,12 @@ void thread_recv_health_check_service(thread_recv_slot *slot)
     {
         cplat_timespan elapsed = {0};
 
-        if (monotonic_time_unset(ctx->path_last_recv_at[i]))
+        if (!potr_internal_optional_monotonic_time_is_set(&ctx->path_last_recv_at[i]))
         {
             continue;
         }
-        if (elapsed_status(now, ctx->path_last_recv_at[i], ctx->health_timeout.value, &elapsed) <= 0)
+
+        if (elapsed_status(now, ctx->path_last_recv_at[i].value, ctx->health_timeout.value, &elapsed) <= 0)
         {
             continue;
         }
@@ -367,7 +365,7 @@ void thread_recv_health_check_service(thread_recv_slot *slot)
         should_wake_health |= state_changed;
         path_state_changed |= state_changed;
         ctx->peer_port[i] = 0;
-        ctx->path_last_recv_at[i] = (cplat_monotonic_time){0};
+        potr_internal_optional_monotonic_time_clear(&ctx->path_last_recv_at[i]);
 
         /*
              * UNICAST_BIDIR の RECEIVER で動的学習したアドレス・ポートだけをリセットする (再接続を許可)。
@@ -396,14 +394,14 @@ void thread_recv_health_check_service(thread_recv_slot *slot)
 
     /* 全体の health_alive を判定する。経路同期で 0 へ遷移した直後もサービス全体の切断処理を行う。 */
     if ((alive_before == 0 && cplat_atomic_load_i32(&ctx->health_alive, CPLAT_MEMORY_ORDER_ACQUIRE) == 0) ||
-        monotonic_time_unset(ctx->last_recv_at))
+        !potr_internal_optional_monotonic_time_is_set(&ctx->last_recv_at))
     {
         return;
     }
 
     {
         cplat_timespan elapsed = {0};
-        int status = elapsed_status(now, ctx->last_recv_at, ctx->health_timeout.value, &elapsed);
+        int status = elapsed_status(now, ctx->last_recv_at.value, ctx->health_timeout.value, &elapsed);
         if (status < 0)
         {
             POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "recv: cannot calculate health interval");
@@ -426,7 +424,7 @@ void thread_recv_health_check_service(thread_recv_slot *slot)
             ctx->fin_target_seq = 0;
             ctx->peer_session_known = 0;
             ctx->reorder_pending = 0;
-            ctx->last_recv_at = (cplat_monotonic_time){0};
+            potr_internal_optional_monotonic_time_clear(&ctx->last_recv_at);
 
             /* 次の接続到来まで受信状態を不定に戻す。 */
             should_wake_health |=
@@ -442,13 +440,6 @@ void thread_recv_health_check_service(thread_recv_slot *slot)
     }
 
     thread_recv_wake_udp_interrupt_ping(ctx, should_wake_health);
-}
-
-/* Doxygen コメントは、宣言に記載 */
-
-static int monotonic_time_unset(cplat_monotonic_time value)
-{
-    return value.tv_sec == 0 && value.tv_nsec == 0;
 }
 
 /* Doxygen コメントは、宣言に記載 */

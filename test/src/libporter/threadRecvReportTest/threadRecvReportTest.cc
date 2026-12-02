@@ -41,6 +41,16 @@ int64_t ToMs(cplat_monotonic_time time)
     return time.tv_sec * 1000 + time.tv_nsec / 1000000;
 }
 
+/* 未設定は 0 (予定なし) として扱います。 */
+int64_t ToMs(potr_internal_optional_monotonic_time time)
+{
+    if (!potr_internal_optional_monotonic_time_is_set(&time))
+    {
+        return 0;
+    }
+    return ToMs(time.value);
+}
+
 void SetHealthInterval(potr_context &ctx, int64_t milliseconds)
 {
     ctx.health_interval.control = POTR_TIME_CONTROL_VALUE;

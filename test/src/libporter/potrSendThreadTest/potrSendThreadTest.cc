@@ -1307,9 +1307,9 @@ TEST(potrSendThreadTest, oneway_idle_sender_skips_flow_control_check)
 TEST_F(potrSendThreadTcpTest, idle_sender_skips_flow_control_check)
 {
     // Arrange
-    ctx.flow_limit_stalled_at = cplat_monotonic_time{0, INT64_C(777000000)};
+    potr_internal_optional_monotonic_time_set(&ctx.flow_limit_stalled_at, cplat_monotonic_time{0, INT64_C(777000000)});
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_UNLIMITED, CPLAT_MEMORY_ORDER_RELAXED);
-    // [状態] - 要求の期限は 0、送出上限は「上限なし (通知済み)」、止まった時刻が残っている状態にする。
+    // [状態] - 要求の期限は未設定、送出上限は「上限なし (通知済み)」、止まった時刻が残っている状態にする。
 
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_flow_control_suppressed(_, _, _, _)).Times(0);
@@ -1327,8 +1327,8 @@ TEST_F(potrSendThreadTcpTest, idle_sender_skips_flow_control_check)
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret);          // [確認_正常系] - 開始に成功すること。
     EXPECT_EQ(1U, ctx.send_window.next_seq); // [確認_正常系] - 書き込んだ DATA の通番を消費すること。
-    EXPECT_EQ(0, ctx.flow_limit_stalled_at.tv_sec); // [確認_正常系] - 止まった時刻をゼロへ戻すこと。
-    EXPECT_EQ(0, ctx.flow_limit_stalled_at.tv_nsec);
+    EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(
+        &ctx.flow_limit_stalled_at)); // [確認_正常系] - 止まった時刻を未設定へ戻すこと。
 }
 // [サブ手順参照 名前=potrSendThreadTcpTest.TearDown]
 
@@ -1689,7 +1689,7 @@ TEST(potrSendThreadTest, all_path_send_failure_updates_flow_last_send_only_and_p
         ctx.crypto_buf_size = crypto_buf.size();
         ctx.health_send_state[0].last_valid_data_send_at = cplat_monotonic_time{0, 100000000};
         ctx.health_send_state[0].has_last_valid_data_send = 1;
-        ctx.flow_last_data_send_at = cplat_monotonic_time{0, 200000000};
+        potr_internal_optional_monotonic_time_set(&ctx.flow_last_data_send_at, cplat_monotonic_time{0, 200000000});
         cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_UNLIMITED, CPLAT_MEMORY_ORDER_RELAXED);
         elem.peer_id = POTR_PEER_NA;
         elem.payload_len = (uint16_t)sizeof(payload);
@@ -1710,8 +1710,8 @@ TEST(potrSendThreadTest, all_path_send_failure_updates_flow_last_send_only_and_p
 
         EXPECT_EQ(0, ctx.health_send_state[0].last_valid_data_send_at.tv_sec);
         EXPECT_EQ(100000000, ctx.health_send_state[0].last_valid_data_send_at.tv_nsec);
-        EXPECT_EQ(0, ctx.flow_last_data_send_at.tv_sec);
-        EXPECT_EQ(999000000, ctx.flow_last_data_send_at.tv_nsec);
+        EXPECT_EQ(0, ctx.flow_last_data_send_at.value.tv_sec);
+        EXPECT_EQ(999000000, ctx.flow_last_data_send_at.value.tv_nsec);
     }
 
     // N:1 ケース (時計成功で peer.flow_last_data_send_at 更新、時計失敗で前回値保持)
@@ -1738,7 +1738,7 @@ TEST(potrSendThreadTest, all_path_send_failure_updates_flow_last_send_only_and_p
         peer.peer_id = 5U;
         peer.dest_addr[0].address = 0x0100007FU;
         peer.dest_addr[0].port = cplat_hton16(9000);
-        peer.flow_last_data_send_at = cplat_monotonic_time{0, 300000000};
+        potr_internal_optional_monotonic_time_set(&peer.flow_last_data_send_at, cplat_monotonic_time{0, 300000000});
         elem.peer_id = 5U;
         elem.payload_len = (uint16_t)sizeof(payload);
         elem.payload = payload;
@@ -1763,8 +1763,8 @@ TEST(potrSendThreadTest, all_path_send_failure_updates_flow_last_send_only_and_p
         ASSERT_EQ(POTR_OK, potr_internal_send_thread_start(&ctx));
         potr_internal_send_thread_stop(&ctx);
 
-        EXPECT_EQ(0, peer.flow_last_data_send_at.tv_sec);
-        EXPECT_EQ(888000000, peer.flow_last_data_send_at.tv_nsec);
+        EXPECT_EQ(0, peer.flow_last_data_send_at.value.tv_sec);
+        EXPECT_EQ(888000000, peer.flow_last_data_send_at.value.tv_nsec);
         delegate_real_cplat_local_lock_dispose(peer.send_window_mutex);
         delegate_real_cplat_local_lock_dispose(ctx.peers_mutex);
     }

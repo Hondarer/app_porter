@@ -143,7 +143,7 @@ int potr_internal_config_check_global(const potr_global_config *global, const po
                     return POTR_ERR_OUT_OF_MEMORY;
                 }
             }
-            else if (spec->id == POTR_CONFIG_GFIELD_TCP_HEALTH_TIMEOUT_MS)
+            else if (spec->id == POTR_CONFIG_GFIELD_TCP_HEALTH_TIMEOUT)
             {
                 tcp_health_timeout_valid = 1;
             }
@@ -1287,7 +1287,8 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
             return POTR_ERR_OUT_OF_MEMORY;
         }
     }
-    if ((disabled_err & (1U << 3U)) != 0U && has_s_err(errors, POTR_CONFIG_SFIELD_FC_REQUEST_INTERVAL_MS) == 0)
+
+    if ((disabled_err & (1U << 3U)) != 0U && has_s_err(errors, POTR_CONFIG_SFIELD_FC_REQUEST_INTERVAL) == 0)
     {
         *found_err = 1;
         if (report_field_issue(reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, has_service_id, service_id, service_path,
@@ -1298,7 +1299,8 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
             return POTR_ERR_OUT_OF_MEMORY;
         }
     }
-    if ((disabled_err & (1U << 4U)) != 0U && has_s_err(errors, POTR_CONFIG_SFIELD_FC_REQUEST_LIFETIME_MS) == 0)
+
+    if ((disabled_err & (1U << 4U)) != 0U && has_s_err(errors, POTR_CONFIG_SFIELD_FC_REQUEST_LIFETIME) == 0)
     {
         *found_err = 1;
         if (report_field_issue(reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, has_service_id, service_id, service_path,
@@ -1309,7 +1311,8 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
             return POTR_ERR_OUT_OF_MEMORY;
         }
     }
-    if ((disabled_err & (1U << 5U)) != 0U && has_s_err(errors, POTR_CONFIG_SFIELD_FC_GRACE_MS) == 0)
+
+    if ((disabled_err & (1U << 5U)) != 0U && has_s_err(errors, POTR_CONFIG_SFIELD_FC_GRACE) == 0)
     {
         *found_err = 1;
         if (report_field_issue(reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, has_service_id, service_id, service_path,
@@ -1347,10 +1350,10 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
         }
     }
 
-    int_err = has_g_err(errors, POTR_CONFIG_GFIELD_FC_REQUEST_INTERVAL_MS) ||
-              has_s_err(errors, POTR_CONFIG_SFIELD_FC_REQUEST_INTERVAL_MS);
-    life_err = has_g_err(errors, POTR_CONFIG_GFIELD_FC_REQUEST_LIFETIME_MS) ||
-               has_s_err(errors, POTR_CONFIG_SFIELD_FC_REQUEST_LIFETIME_MS);
+    int_err = has_g_err(errors, POTR_CONFIG_GFIELD_FC_REQUEST_INTERVAL) ||
+              has_s_err(errors, POTR_CONFIG_SFIELD_FC_REQUEST_INTERVAL);
+    life_err = has_g_err(errors, POTR_CONFIG_GFIELD_FC_REQUEST_LIFETIME) ||
+               has_s_err(errors, POTR_CONFIG_SFIELD_FC_REQUEST_LIFETIME);
     {
         int order = 1;
         int compared = cplat_timespan_compare(&fc.request_lifetime, &fc.request_interval, &order) == CPLAT_OK;
@@ -1388,9 +1391,9 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
         }
     }
 
-    health_err = has_g_err(errors, POTR_CONFIG_GFIELD_UDP_HEALTH_INTERVAL_MS) ||
-                 has_g_err(errors, POTR_CONFIG_GFIELD_TCP_HEALTH_INTERVAL_MS) ||
-                 has_s_err(errors, POTR_CONFIG_SFIELD_HEALTH_INTERVAL_MS);
+    health_err = has_g_err(errors, POTR_CONFIG_GFIELD_UDP_HEALTH_INTERVAL) ||
+                 has_g_err(errors, POTR_CONFIG_GFIELD_TCP_HEALTH_INTERVAL) ||
+                 has_s_err(errors, POTR_CONFIG_SFIELD_HEALTH_INTERVAL);
     if (!cap_err && !health_err && (roles & POTR_CONFIG_ROLE_RECEIVER) != 0U &&
         (service->type == POTR_TYPE_MULTICAST || service->type == POTR_TYPE_BROADCAST) && fc.capacity > 0U &&
         (eff_health_interval->control != POTR_TIME_CONTROL_VALUE ||

@@ -199,7 +199,7 @@ typedef struct potr_internal_nack_dedup_entry
 {
     uint32_t ack_num;                  /**< 再送または REJECT した ack_num。 */
     uint32_t _pad;                     /**< パディング (processed_at を 8 [byte] 境界に揃える)。 */
-    cplat_monotonic_time processed_at; /**< 処理時刻。ゼロ値は未使用スロット。 */
+    potr_internal_optional_monotonic_time processed_at; /**< 処理時刻。未設定は未使用スロット。 */
 } potr_internal_nack_dedup_entry;
 
 /**
@@ -250,29 +250,29 @@ typedef struct potr_internal_peer_context
         [POTR_MAX_PATH]; /**< 自端の各パス PING 受信状態 (POTR_PING_STATE_*)。受信スレッドが更新し、ヘルス チェック スレッドが読み取ります。アトミックに読み書きします。 */
     uint8_t remote_path_ping_state
         [POTR_MAX_PATH];               /**< 相手端から PING ペイロードで受信した各パス受信状態 (POTR_PING_STATE_*)。 */
-    cplat_monotonic_time last_recv_at; /**< 最終受信時刻。ゼロ値は未受信。 */
-    cplat_monotonic_time
-        flow_request_expire_at; /**< このピアから受けた抑制の要求の期限。ゼロ値は要求なし。peers_mutex で保護。 */
+    potr_internal_optional_monotonic_time last_recv_at; /**< 最終受信時刻。未設定は未受信。 */
+    potr_internal_optional_monotonic_time
+        flow_request_expire_at; /**< このピアから受けた抑制の要求の期限。未設定は要求なし。peers_mutex で保護。 */
     uint64_t flow_send_limit; /**< このピアの送出上限の状態と通番の組 (POTR_FLOW_SEND_LIMIT_*)。peers_mutex で保護。 */
-    cplat_monotonic_time
-        flow_first_limit_at; /**< 未通知または相手なしから最初に送出上限を受理した時刻。peers_mutex で保護。 */
+    potr_internal_optional_monotonic_time
+        flow_first_limit_at; /**< 未通知または相手なしから最初に送出上限を受理した時刻。未設定は未受理。peers_mutex で保護。 */
     cplat_monotonic_time
         flow_limit_received_at; /**< このピアから最後にフロー制御パケットを受けた時刻。peers_mutex で保護。 */
     cplat_monotonic_time
         flow_last_packet_at; /**< このピアから最後に何らかのパケットを受けた時刻。peers_mutex で保護。 */
-    cplat_monotonic_time
-        flow_limit_stalled_at; /**< このピア宛の送出が送出上限に達して止まった時刻。ゼロ値は送信可能。peers_mutex で保護。 */
-    cplat_monotonic_time
-        flow_query_next_at; /**< このピアへ次に問い合わせを送出する時刻。ゼロ値は予定なし。peers_mutex で保護。 */
+    potr_internal_optional_monotonic_time
+        flow_limit_stalled_at; /**< このピア宛の送出が送出上限に達して止まった時刻。未設定は送信可能。peers_mutex で保護。 */
+    potr_internal_optional_monotonic_time
+        flow_query_next_at; /**< このピアへ次に問い合わせを送出する時刻。未設定は予定なし。peers_mutex で保護。 */
     cplat_timespan flow_query_interval; /**< このピアへの現在の問い合わせ間隔。peers_mutex で保護。 */
-    cplat_monotonic_time
-        flow_last_data_send_at; /**< このピアへ最後に DATA を送出した単調増加時刻。ゼロ値 = 未送出。peers_mutex で保護。 */
+    potr_internal_optional_monotonic_time
+        flow_last_data_send_at; /**< このピアへ最後に DATA を送出した単調増加時刻。未設定は未送出。peers_mutex で保護。 */
     cplat_timespan
         flow_stall_accum; /**< N:1 サーバーで、妨げが起きた時点からこのピアが止める状態である時間の積算。peers_mutex で保護。 */
-    cplat_monotonic_time
-        flow_stall_last_at; /**< 最後にこのピアの積算を更新した時刻。ゼロ値は未記録。peers_mutex で保護。 */
-    cplat_monotonic_time
-        flow_deferred_since_at; /**< このピア宛に保留エントリが発生した時刻。ゼロ値は保留なし。peers_mutex で保護。 */
+    potr_internal_optional_monotonic_time
+        flow_stall_last_at; /**< 最後にこのピアの積算を更新した時刻。未設定は未記録。peers_mutex で保護。 */
+    potr_internal_optional_monotonic_time
+        flow_deferred_since_at; /**< このピア宛に保留エントリが発生した時刻。未設定は保留なし。peers_mutex で保護。 */
     int flow_deferred_entries;  /**< 送信スレッドが保留している、このピア宛のエントリ数。peers_mutex で保護。 */
     int flow_tracked;  /**< potr_context::flow_tracked_peers に数えているか (1: 数えている)。peers_mutex で保護。 */
     int flow_blocking; /**< ほかのピアへの送信を妨げている記録があるか (1: 記録中)。peers_mutex で保護。 */
@@ -304,7 +304,8 @@ typedef struct potr_internal_peer_context
         [POTR_MAX_PATH]; /**< 送信先エンドポイント (インデックス = ctx->sock[] のインデックス)。未使用スロットは endpoint_is_unset() が真。 */
     int n_paths;             /**< アクティブ パス数。ループ境界には使わず管理カウンターとして使用します。 */
     uint32_t _pad_path_recv; /**< パディング (path_last_recv_at を 8 [byte] 境界に揃える)。 */
-    cplat_monotonic_time path_last_recv_at[POTR_MAX_PATH]; /**< パスごとの最終受信時刻。ゼロ値は未受信。 */
+    potr_internal_optional_monotonic_time
+        path_last_recv_at[POTR_MAX_PATH]; /**< パスごとの最終受信時刻。未設定は未受信。 */
 } potr_internal_peer_context;
 
 /** 型付き時刻をロック外で読む N:1 送出可能キャッシュのスナップショット。 */
@@ -395,6 +396,116 @@ static inline int potr_internal_monotonic_atomic_time_load(const potr_internal_a
 }
 
 /**
+ *  @brief  設定済みかどうかを、単調増加時刻と同じ世代で保持する seqlock です。
+ *
+ *  有効状態を値と同じ sequence の世代で読み書きし、未設定と時刻を取り違えない一貫したスナップショットを返します。
+ */
+typedef struct potr_internal_atomic_optional_monotonic_time
+{
+    cplat_atomic_u64 sequence;    /**< 奇数は書込み中、偶数は安定した値を示します。 */
+    cplat_atomic_u64 seconds;     /**< tv_sec の非負 signed 64-bit 値をそのまま保持します。 */
+    cplat_atomic_u64 nanoseconds; /**< tv_nsec を保持します。 */
+    cplat_atomic_u64 is_set;      /**< 1: 設定済み / 0: 未設定。sequence の同じ偶数世代で値と一緒に検証します。 */
+} potr_internal_atomic_optional_monotonic_time;
+
+/** 有効状態付きの単調増加時刻を全域で保管します。設定済みの負の秒部と正規範囲外のナノ秒部は拒否します。 */
+static inline int
+potr_internal_atomic_optional_monotonic_time_store(potr_internal_atomic_optional_monotonic_time *target,
+                                                   potr_internal_optional_monotonic_time value)
+{
+    uint64_t sequence;
+    uint64_t seconds = 0U;
+    uint64_t nanoseconds = 0U;
+    uint64_t is_set = 0U;
+
+    if (target == NULL)
+    {
+        return CPLAT_ERR_INVALID_ARGUMENT;
+    }
+
+    if (value.is_set)
+    {
+        if (value.value.tv_sec < 0 || value.value.tv_nsec < 0 || value.value.tv_nsec >= 1000000000LL)
+        {
+            return CPLAT_ERR_OUT_OF_RANGE;
+        }
+
+        seconds = (uint64_t)value.value.tv_sec;
+        nanoseconds = (uint64_t)value.value.tv_nsec;
+        is_set = 1U;
+    }
+
+    for (;;)
+    {
+        sequence = cplat_atomic_load_u64(&target->sequence, CPLAT_MEMORY_ORDER_SEQ_CST);
+        uint64_t expected = sequence;
+        if ((sequence & 1U) == 0U && cplat_atomic_compare_exchange_u64(&target->sequence, &expected, sequence + 1U,
+                                                                       CPLAT_MEMORY_ORDER_SEQ_CST) != 0)
+        {
+            break;
+        }
+    }
+
+    cplat_atomic_store_u64(&target->seconds, seconds, CPLAT_MEMORY_ORDER_SEQ_CST);
+    cplat_atomic_store_u64(&target->nanoseconds, nanoseconds, CPLAT_MEMORY_ORDER_SEQ_CST);
+    cplat_atomic_store_u64(&target->is_set, is_set, CPLAT_MEMORY_ORDER_SEQ_CST);
+    cplat_atomic_store_u64(&target->sequence, sequence + 2U, CPLAT_MEMORY_ORDER_SEQ_CST);
+
+    return CPLAT_OK;
+}
+
+/** ロックフリー保管値から、一貫した有効状態付きの単調増加時刻を読み取ります。 */
+static inline int
+potr_internal_atomic_optional_monotonic_time_load(const potr_internal_atomic_optional_monotonic_time *source,
+                                                  potr_internal_optional_monotonic_time *value_out)
+{
+    uint64_t first;
+    uint64_t second;
+    uint64_t seconds;
+    uint64_t nanoseconds;
+    uint64_t is_set;
+
+    if (source == NULL || value_out == NULL)
+    {
+        return CPLAT_ERR_INVALID_ARGUMENT;
+    }
+
+    for (;;)
+    {
+        first = cplat_atomic_load_u64(&source->sequence, CPLAT_MEMORY_ORDER_SEQ_CST);
+        if ((first & 1U) != 0U)
+        {
+            continue;
+        }
+
+        seconds = cplat_atomic_load_u64(&source->seconds, CPLAT_MEMORY_ORDER_SEQ_CST);
+        nanoseconds = cplat_atomic_load_u64(&source->nanoseconds, CPLAT_MEMORY_ORDER_SEQ_CST);
+        is_set = cplat_atomic_load_u64(&source->is_set, CPLAT_MEMORY_ORDER_SEQ_CST);
+        second = cplat_atomic_load_u64(&source->sequence, CPLAT_MEMORY_ORDER_SEQ_CST);
+        if (first == second)
+        {
+            break;
+        }
+    }
+
+    if (is_set > 1U || nanoseconds >= 1000000000U || seconds > INT64_MAX)
+    {
+        return CPLAT_ERR_UNKNOWN;
+    }
+
+    if (is_set == 0U)
+    {
+        *value_out = potr_internal_optional_monotonic_time_none();
+        return CPLAT_OK;
+    }
+
+    *value_out =
+        potr_internal_optional_monotonic_time_some((cplat_monotonic_time){(int64_t)seconds, (int64_t)nanoseconds});
+
+    return CPLAT_OK;
+}
+
+/**
  *  @brief  path 単位スレッド (connect/accept、TCP 受信、TCP ヘルス チェック) に渡す引数。
  *
  *  potr_context のメンバー配列として保持し、スレッド生存中は不変です。\n
@@ -440,31 +551,31 @@ struct potr_context
     struct potr_internal_flow_control *
         flow_control; /**< 受信側のフロー制御の資源。NULL は無効 (容量が 0 で、OS の受信バッファーに基づく送出上限も使わない)。 */
     potr_internal_flow_control_config flow_control_config; /**< フロー制御の実効設定。スレッド起動後は不変。 */
-    potr_internal_atomic_monotonic_time
-        flow_request_expire_at; /**< 送信側: 相手から受けた抑制の要求の期限。ゼロ値は要求なし。双方向 UDP (1:1) と TCP で使用。 */
+    potr_internal_atomic_optional_monotonic_time
+        flow_request_expire_at; /**< 送信側: 相手から受けた抑制の要求の期限。未設定は要求なし。双方向 UDP (1:1) と TCP で使用。 */
     cplat_local_lock
         *flow_limit_mutex; /**< 通知受理と期限切れ遷移を直列化する末端のロック。内側でほかのロックを取得しない。 */
     cplat_atomic_u64
         flow_send_limit; /**< 送信側: 相手の送出上限の状態と通番の組 (POTR_FLOW_SEND_LIMIT_*)。flow_limit_received_at の後に書き込みます。アトミックに読み書きします。 */
-    potr_internal_atomic_monotonic_time
-        flow_first_limit_at; /**< 送信側: 未通知または相手なしから最初に送出上限を受理した時刻。flow_limit_mutex の下で更新します。 */
+    potr_internal_atomic_optional_monotonic_time
+        flow_first_limit_at; /**< 送信側: 未通知または相手なしから最初に送出上限を受理した時刻。未設定は未受理。flow_limit_mutex の下で更新します。 */
     potr_internal_atomic_monotonic_time flow_limit_received_at; /**< 送信側: 最後にフロー制御パケットを受けた時刻。 */
     potr_internal_atomic_monotonic_time
         flow_last_packet_at; /**< 送信側: 相手から最後に何らかのパケットを受けた時刻。 */
-    cplat_monotonic_time
-        flow_limit_stalled_at; /**< 送信側: 送出上限に達して止まった時刻。ゼロ値は送信可能。送信スレッドだけが使用。 */
-    cplat_monotonic_time
-        flow_query_next_at; /**< 送信側: 次に問い合わせまたは監視対象一覧を送出する時刻。送信スレッドだけが使用。 */
+    potr_internal_optional_monotonic_time
+        flow_limit_stalled_at; /**< 送信側: 送出上限に達して止まった時刻。未設定は送信可能。送信スレッドだけが使用。 */
+    potr_internal_optional_monotonic_time
+        flow_query_next_at; /**< 送信側: 次に問い合わせまたは監視対象一覧を送出する時刻。未設定は予定なし。送信スレッドだけが使用。 */
     cplat_timespan
         flow_query_interval; /**< 送信側: 問い合わせまたは監視対象一覧の現在の再送間隔。送信スレッドだけが使用。 */
-    cplat_monotonic_time
-        flow_last_data_send_at; /**< 送信側: 最後に DATA を送出した単調増加時刻。ゼロ値 = 未送出。送信スレッドだけが使用。 */
+    potr_internal_optional_monotonic_time
+        flow_last_data_send_at; /**< 送信側: 最後に DATA を送出した単調増加時刻。未設定は未送出。送信スレッドだけが使用。 */
     struct potr_internal_deferred_entry
         *flow_deferred_head; /**< N:1 モードで保留中のエントリの先頭。送信スレッドだけが使用。 */
     struct potr_internal_deferred_entry
         *flow_deferred_tail; /**< N:1 モードで保留中のエントリの末尾。送信スレッドだけが使用。 */
-    cplat_monotonic_time
-        flow_queue_full_at; /**< 送信側: N:1 モードで、送信キューが満杯になった最初の時刻。peers_mutex で保護します。 */
+    potr_internal_optional_monotonic_time
+        flow_queue_full_at; /**< 送信側: N:1 モードで、送信キューが満杯になった最初の時刻。未設定は記録なし。peers_mutex で保護します。 */
     cplat_atomic_i32
         flow_queue_full_pending; /**< 送信側: キュー満杯時刻を受信側の周期処理がまだ消費していないか。アトミックに読み書きします。 */
     cplat_atomic_i32
@@ -557,22 +668,23 @@ struct potr_context
     potr_internal_receiver *receivers; /**< max_peers を上限とする報告・リプレイ管理表。callback_mutex で保護。 */
     potr_internal_path_group_state path_group_state; /**< 選択状態。callback_mutex で保護。 */
     cplat_monotonic_time started_at;                 /**< 起動時の単調時刻。スレッド起動後は不変。 */
-    cplat_monotonic_time next_report_at;             /**< 次の報告予定時刻。UDP 受信スレッドだけが使用。 */
+    potr_internal_optional_monotonic_time
+        next_report_at; /**< 次の報告予定時刻。未設定は予定なし。UDP 受信スレッドだけが使用。 */
     int report_received;                             /**< REPORT を一度以上受理したか。callback_mutex で保護。 */
     int flow_monitor_changed; /**< 送信側: multicast と broadcast で、監視対象の一覧を最後に取り出した後に監視対象が変わったか (1: 変わった)。callback_mutex で保護。 */
     cplat_atomic_i32
         flow_monitor_unnotified; /**< 監視対象に最初の送出上限を未受理の受信者がいるか。一覧を取得するときに更新。 */
     uint32_t _pad_flow_monitor;  /**< flow_monitor_periodic_next_at を 8 [byte] 境界へそろえる。 */
-    cplat_monotonic_time
-        flow_monitor_periodic_next_at; /**< 監視対象の一覧の次の周期送出時刻。ゼロ値は未設定。UDP 受信スレッドだけが使用。 */
-    cplat_monotonic_time
-        flow_monitor_retry_next_at; /**< 最初の上限通知を待つ間の一覧の次の再送時刻。ゼロ値は未設定。UDP 受信スレッドだけが使用。 */
+    potr_internal_optional_monotonic_time
+        flow_monitor_periodic_next_at; /**< 監視対象の一覧の次の周期送出時刻。UDP 受信スレッドだけが使用。 */
+    potr_internal_optional_monotonic_time
+        flow_monitor_retry_next_at; /**< 最初の上限通知を待つ間の一覧の次の再送時刻。UDP 受信スレッドだけが使用。 */
     cplat_timespan
         flow_monitor_retry_interval; /**< 最初の上限通知を待つ間の一覧の再送間隔。UDP 受信スレッドだけが使用。 */
-    cplat_monotonic_time
-        flow_monitor_next_at; /**< 送信側: multicast と broadcast で、監視対象の一覧を次に周期または未通知中の再送で送出する時刻。ゼロ値は未設定。UDP 受信スレッドだけが使用。 */
-    cplat_monotonic_time
-        flow_slow_next_check_at; /**< 送信側: N:1 モードで、全体を妨げている遅いピアを次に判定する時刻。UDP 受信スレッドだけが使用。 */
+    potr_internal_optional_monotonic_time
+        flow_monitor_next_at; /**< 送信側: multicast と broadcast で、監視対象の一覧を次に周期または未通知中の再送で送出する時刻。UDP 受信スレッドだけが使用。 */
+    potr_internal_optional_monotonic_time
+        flow_slow_next_check_at; /**< 送信側: N:1 モードで、全体を妨げている遅いピアを次に判定する時刻。未設定は予定なし。UDP 受信スレッドだけが使用。 */
     cplat_monotonic_time
         last_ad_hoc_report_at; /**< 受信側: 読み出しの遅れによる臨時の受信報告を最後に送出した時刻。UDP 受信スレッドだけが使用。 */
     uint64_t recv_report_lag_detected; /**< 受信側: 読み出しの遅れを検出した回数。UDP 受信スレッドだけが使用。 */
@@ -608,10 +720,11 @@ struct potr_context
 
     /* ヘルス チェック: 最終受信時刻 (受信者が使用。CLOCK_MONOTONIC 基準) */
     uint32_t _pad_last_recv;           /**< パディング (last_recv_at を 8 [byte] 境界に揃える)。 */
-    cplat_monotonic_time last_recv_at; /**< 最終受信時刻。ゼロ値は未受信。 */
+    potr_internal_optional_monotonic_time last_recv_at; /**< 最終受信時刻。未設定は未受信。 */
 
     /* 受信者: パスごとの最終受信時刻 (パス単位の peer_port クリア用。CLOCK_MONOTONIC 基準) */
-    cplat_monotonic_time path_last_recv_at[POTR_MAX_PATH]; /**< パスごとの最終受信時刻。ゼロ値は未受信。 */
+    potr_internal_optional_monotonic_time
+        path_last_recv_at[POTR_MAX_PATH]; /**< パスごとの最終受信時刻。未設定は未受信。 */
 
     size_t frag_buf_len;      /**< フラグメント結合バッファーの現在のデータ長 [byte]。 */
     size_t frag_count;        /**< 結合中のフラグメント数。 */
@@ -737,8 +850,8 @@ struct potr_context
     cplat_condvar *tcp_close_cv;       /**< FIN_ACK 待機解除用条件変数。 */
 
     /* PING 受信追跡 (TCP recv スレッドが参照・更新。両端 PING 受信タイムアウト監視に使用) */
-    cplat_monotonic_time tcp_last_ping_recv_at
-        [POTR_MAX_PATH]; /**< TCP PING 最終受信時刻。path ごと。接続確立時に現在時刻で初期化し、tcp_state_mutex で保護します。 */
+    potr_internal_optional_monotonic_time tcp_last_ping_recv_at
+        [POTR_MAX_PATH]; /**< TCP PING 最終受信時刻。path ごと。未設定は接続前。接続確立時に現在時刻を設定し、tcp_state_mutex で保護します。 */
 
     /* 送信バッファー満杯ログ抑制 (TCP v2 送信スレッド用) */
     /**
@@ -798,8 +911,9 @@ static inline void potr_internal_flow_peer_ready_cache_store(potr_context *ctx, 
     uint64_t sequence = cplat_atomic_load_u64(&entry->sequence, CPLAT_MEMORY_ORDER_SEQ_CST);
     uint64_t writing_sequence;
     uint64_t complete_sequence;
-    uint32_t nanoseconds =
-        (deadline.tv_nsec < 0 || deadline.tv_nsec >= 1000000000LL) ? UINT32_MAX : (uint32_t)deadline.tv_nsec;
+    uint32_t nanoseconds = (deadline.tv_nsec < 0 || deadline.tv_nsec >= 1000000000LL)
+                               ? POTR_FLOW_PEER_READY_NANOSECONDS_NONE
+                               : (uint32_t)deadline.tv_nsec;
 
     if ((sequence & 1U) != 0U)
     {
@@ -810,6 +924,35 @@ static inline void potr_internal_flow_peer_ready_cache_store(potr_context *ctx, 
     cplat_atomic_store_u64(&entry->sequence, writing_sequence, CPLAT_MEMORY_ORDER_SEQ_CST);
     cplat_atomic_store_u64(&entry->deadline_seconds, (uint64_t)deadline.tv_sec, CPLAT_MEMORY_ORDER_SEQ_CST);
     cplat_atomic_store_u64(&entry->deadline_peer_nanoseconds, ((uint64_t)peer_id << 32U) | (uint64_t)nanoseconds,
+                           CPLAT_MEMORY_ORDER_SEQ_CST);
+    cplat_atomic_store_u64(&entry->sequence, complete_sequence, CPLAT_MEMORY_ORDER_SEQ_CST);
+}
+
+/**
+ *  @brief          ピアの送出可能な状態の記録を「記録なし」にします。呼び出し元は peers_mutex を保持します。
+ *
+ *  ナノ秒部へ正規範囲外の印 (POTR_FLOW_PEER_READY_NANOSECONDS_NONE) を書き、読み取りを不一致にします。
+ *  期限の秒 0・ナノ秒 0 を「記録なし」の意味には使いません。
+ */
+static inline void potr_internal_flow_peer_ready_cache_invalidate(potr_context *ctx, potr_peer_id peer_id)
+{
+    potr_internal_flow_peer_ready_entry *entry =
+        &ctx->flow_peer_ready[peer_id & (POTR_FLOW_PEER_READY_CACHE_SIZE - 1U)];
+    uint64_t sequence = cplat_atomic_load_u64(&entry->sequence, CPLAT_MEMORY_ORDER_SEQ_CST);
+    uint64_t writing_sequence;
+    uint64_t complete_sequence;
+
+    if ((sequence & 1U) != 0U)
+    {
+        sequence++;
+    }
+
+    writing_sequence = sequence + 1U;
+    complete_sequence = sequence + 2U;
+    cplat_atomic_store_u64(&entry->sequence, writing_sequence, CPLAT_MEMORY_ORDER_SEQ_CST);
+    cplat_atomic_store_u64(&entry->deadline_seconds, 0U, CPLAT_MEMORY_ORDER_SEQ_CST);
+    cplat_atomic_store_u64(&entry->deadline_peer_nanoseconds,
+                           ((uint64_t)peer_id << 32U) | (uint64_t)POTR_FLOW_PEER_READY_NANOSECONDS_NONE,
                            CPLAT_MEMORY_ORDER_SEQ_CST);
     cplat_atomic_store_u64(&entry->sequence, complete_sequence, CPLAT_MEMORY_ORDER_SEQ_CST);
 }
@@ -882,24 +1025,32 @@ static inline int potr_internal_flow_peer_ready_cache_contains(potr_context *ctx
 static inline void potr_internal_flow_control_peer_sync(potr_context *ctx, potr_internal_peer_context *peer)
 {
     uint64_t state = peer->flow_send_limit & POTR_FLOW_SEND_LIMIT_STATE_MASK;
-    int holding = ((peer->flow_request_expire_at.tv_sec != 0 || peer->flow_request_expire_at.tv_nsec != 0) ||
+    int holding = (potr_internal_optional_monotonic_time_is_set(&peer->flow_request_expire_at) ||
                    state == POTR_FLOW_SEND_LIMIT_UNNOTIFIED || state == POTR_FLOW_SEND_LIMIT_HELD);
     cplat_monotonic_time deadline;
-    cplat_monotonic_time zero = {0, 0};
     int cache_ready = 0;
 
-    if (state == POTR_FLOW_SEND_LIMIT_HELD && peer->flow_request_expire_at.tv_sec == 0 &&
-        peer->flow_request_expire_at.tv_nsec == 0 && peer->flow_deferred_entries == 0 &&
-        peer->flow_limit_stalled_at.tv_sec == 0 && peer->flow_limit_stalled_at.tv_nsec == 0 &&
-        (peer->flow_last_data_send_at.tv_sec != 0 || peer->flow_last_data_send_at.tv_nsec != 0) &&
+    if (state == POTR_FLOW_SEND_LIMIT_HELD &&
+        !potr_internal_optional_monotonic_time_is_set(&peer->flow_request_expire_at) &&
+        peer->flow_deferred_entries == 0 &&
+        !potr_internal_optional_monotonic_time_is_set(&peer->flow_limit_stalled_at) &&
+        potr_internal_optional_monotonic_time_is_set(&peer->flow_last_data_send_at) &&
         (int32_t)((uint32_t)peer->flow_send_limit - peer->send_window.next_seq) > 0 &&
         !cplat_timespan_is_zero(ctx->flow_control_config.request_lifetime) &&
-        cplat_monotonic_time_add_timespan(&peer->flow_last_data_send_at, &ctx->flow_control_config.request_lifetime,
-                                          &deadline) == CPLAT_OK)
+        cplat_monotonic_time_add_timespan(&peer->flow_last_data_send_at.value,
+                                          &ctx->flow_control_config.request_lifetime, &deadline) == CPLAT_OK)
     {
         cache_ready = 1;
     }
-    potr_internal_flow_peer_ready_cache_store(ctx, peer->peer_id, cache_ready ? deadline : zero);
+
+    if (cache_ready != 0)
+    {
+        potr_internal_flow_peer_ready_cache_store(ctx, peer->peer_id, deadline);
+    }
+    else
+    {
+        potr_internal_flow_peer_ready_cache_invalidate(ctx, peer->peer_id);
+    }
 
     if (holding != 0 && peer->flow_tracked == 0)
     {
@@ -925,8 +1076,7 @@ static inline void potr_internal_flow_control_peer_sync(potr_context *ctx, potr_
  */
 static inline void potr_internal_flow_control_peer_untrack(potr_context *ctx, potr_internal_peer_context *peer)
 {
-    cplat_monotonic_time zero = {0, 0};
-    potr_internal_flow_peer_ready_cache_store(ctx, peer->peer_id, zero);
+    potr_internal_flow_peer_ready_cache_invalidate(ctx, peer->peer_id);
     if (peer->flow_tracked != 0)
     {
         peer->flow_tracked = 0;
@@ -946,7 +1096,6 @@ static inline void potr_internal_flow_control_peer_untrack(potr_context *ctx, po
 static inline void potr_internal_flow_control_peer_clear_blocking(potr_context *ctx, potr_internal_peer_context *peer)
 {
     cplat_timespan zero_span = {0, 0};
-    cplat_monotonic_time zero_at = {0, 0};
     if (peer->flow_blocking != 0)
     {
         peer->flow_blocking = 0;
@@ -955,7 +1104,7 @@ static inline void potr_internal_flow_control_peer_clear_blocking(potr_context *
     }
     peer->flow_stall_accum = zero_span;
     peer->flow_stall_accum_decay_remainder = 0U;
-    peer->flow_stall_last_at = zero_at;
+    potr_internal_optional_monotonic_time_clear(&peer->flow_stall_last_at);
     peer->flow_last_stopping = 0;
 }
 

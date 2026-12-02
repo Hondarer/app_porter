@@ -1307,7 +1307,7 @@ TEST_F(potrSendTest, n1_queue_full_with_deferred_notes_queue_full_for_nonblockin
     cplat_atomic_store_i32(&peers[0].health_alive, 1, CPLAT_MEMORY_ORDER_RELAXED);
     ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U)).WillByDefault(Return(&peers[0]));
     ON_CALL(mock_porter, potr_internal_flow_control_note_queue_full(&ctx, _))
-        .WillByDefault([&](potr_context *, cplat_monotonic_time) { note_calls.fetch_add(1); });
+        .WillByDefault([&](potr_context *, potr_internal_optional_monotonic_time) { note_calls.fetch_add(1); });
 
     // 送信キューを満杯にする。
     for (size_t i = 0U; i < ctx.send_queue.depth; i++)
@@ -1372,7 +1372,7 @@ TEST_F(potrSendTest, n1_queue_full_detects_deferred_after_wait_started)
     cplat_atomic_store_i32(&peers[0].health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
     ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U)).WillByDefault(Return(&peers[0]));
     ON_CALL(mock_porter, potr_internal_flow_control_note_queue_full(&ctx, _))
-        .WillByDefault([&](potr_context *, cplat_monotonic_time) { notes.fetch_add(1); });
+        .WillByDefault([&](potr_context *, potr_internal_optional_monotonic_time) { notes.fetch_add(1); });
     ON_CALL(mock_cplat, cplat_condvar_wait(ctx.send_queue.flow_changed, _, _))
         .WillByDefault([&](cplat_condvar *cv, cplat_local_lock *lock, cplat_timespan timeout) {
             waits.fetch_add(1);

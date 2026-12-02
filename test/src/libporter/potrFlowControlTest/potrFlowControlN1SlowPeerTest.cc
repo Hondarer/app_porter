@@ -60,6 +60,22 @@ static uint64_t flow_test_monotonic_to_ms(cplat_monotonic_time value)
     return (uint64_t)(value.tv_sec * INT64_C(1000) + value.tv_nsec / INT64_C(1000000));
 }
 
+/* 未設定は 0 [ms] として返します (期待値の 0 は「予定なし」を表します)。 */
+static uint64_t flow_test_optional_to_ms(potr_internal_optional_monotonic_time value)
+{
+    if (!potr_internal_optional_monotonic_time_is_set(&value))
+    {
+        return 0U;
+    }
+
+    return flow_test_monotonic_to_ms(value.value);
+}
+
+static potr_internal_optional_monotonic_time flow_test_optional_from_ms(uint64_t milliseconds)
+{
+    return potr_internal_optional_monotonic_time_some(flow_test_monotonic_from_ms(milliseconds));
+}
+
 static uint64_t flow_test_timespan_to_ms(cplat_timespan span)
 {
     int64_t milliseconds = 0;
@@ -192,13 +208,21 @@ class potrFlowControlN1SlowPeerTest : public Test
     void set_peer_stopping(potr_internal_peer_context *p, bool stopping)
     {
         (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
-        p->flow_request_expire_at = stopping ? flow_test_monotonic_add_ms(now, 5000) : flow_test_monotonic_from_ms(0U);
+        if (stopping)
+        {
+            potr_internal_optional_monotonic_time_set(&p->flow_request_expire_at,
+                                                      flow_test_monotonic_add_ms(now, 5000));
+        }
+        else
+        {
+            potr_internal_optional_monotonic_time_clear(&p->flow_request_expire_at);
+        }
         potr_internal_flow_control_peer_sync(&ctx, p);
         cplat_local_lock_unlock(ctx.peers_mutex);
     }
 
     size_t collect_slow(std::vector<potr_peer_id> &out_peers, std::vector<cplat_timespan> &out_accum,
-                        cplat_monotonic_time *next_check)
+                        potr_internal_optional_monotonic_time *next_check)
     {
         potr_peer_id buf[POTR_FLOW_SLOW_PEER_BATCH_MAX] = {};
         cplat_timespan accum[POTR_FLOW_SLOW_PEER_BATCH_MAX] = {};
@@ -223,7 +247,8 @@ TEST_F(potrFlowControlN1SlowPeerTest, unblocked_slow_peer_is_never_collected)
     // [状態] - 接続中 2 ピアのうちピア 10 を止める状態にする。妨げは記録しない。
     std::vector<potr_peer_id> slow_peers;
     std::vector<cplat_timespan> slow_accum;
-    cplat_monotonic_time next_check = flow_test_monotonic_from_ms(999U);
+    potr_internal_optional_monotonic_time next_check =
+        potr_internal_optional_monotonic_time_some(flow_test_monotonic_from_ms(999U));
     // Pre-Assert
     // Act
     now = flow_test_monotonic_from_ms(2000U);
@@ -231,7 +256,7 @@ TEST_F(potrFlowControlN1SlowPeerTest, unblocked_slow_peer_is_never_collected)
     // [手順] - 猶予時間 (200 [ms]) より長い 1000 [ms] 経過後に収集を呼ぶ。
     // Assert
     EXPECT_EQ(0U, count);   // [確認_正常系] - 妨げの記録がないため切断対象が 0 件であること。
-    EXPECT_EQ(0U, flow_test_monotonic_to_ms(next_check)); // [確認_正常系] - 次回確認時刻が 0 (予定なし) であること。
+    EXPECT_EQ(0U, flow_test_optional_to_ms(next_check)); // [確認_正常系] - 次回確認時刻が 0 (予定なし) であること。
     EXPECT_EQ(0, p1->flow_blocking); // [確認_正常系] - ピア 10 の妨げフラグが 0 のままであること。
 }
 // [サブ手順参照 名前=potrFlowControlN1SlowPeerTest.TearDown]
@@ -248,13 +273,13 @@ TEST_F(potrFlowControlN1SlowPeerTest, accum_reaches_grace_and_collects_slow_peer
     // [状態] - 接続中 2 ピアのうちピア 10 を止める状態にし、時刻 1000 で妨げを記録する。
     std::vector<potr_peer_id> slow_peers;
     std::vector<cplat_timespan> slow_accum;
-    cplat_monotonic_time next_check = flow_test_monotonic_from_ms(0U);
+    potr_internal_optional_monotonic_time next_check = potr_internal_optional_monotonic_time_none();
     // Pre-Assert
     // Act
     now = flow_test_monotonic_from_ms(1199U);
     size_t count_before = collect_slow(slow_peers, slow_accum, &next_check);
     // [手順] - 199 [ms] 経過後 (猶予時間 200 [ms] 未満) に収集を呼ぶ。
-    uint64_t next_before = flow_test_monotonic_to_ms(next_check);
+    uint64_t next_before = flow_test_optional_to_ms(next_check);
     now = flow_test_monotonic_from_ms(1200U);
     size_t count_at_grace = collect_slow(slow_peers, slow_accum, &next_check);
     // [手順] - 200 [ms] 経過後 (猶予時間ちょうど) に収集を呼ぶ。
@@ -284,7 +309,7 @@ TEST_F(potrFlowControlN1SlowPeerTest, stopping_peers_exceeding_limit_suppresses_
     // [状態] - 接続中 4 ピア (除外上限 1) でピア 10 と 20 の 2 台を止める状態にし、時刻 1000 で妨げを記録する。
     std::vector<potr_peer_id> slow_peers;
     std::vector<cplat_timespan> slow_accum;
-    cplat_monotonic_time next_check = flow_test_monotonic_from_ms(0U);
+    potr_internal_optional_monotonic_time next_check = potr_internal_optional_monotonic_time_none();
     // Pre-Assert
     // Act
     now = flow_test_monotonic_from_ms(1500U);
@@ -322,7 +347,7 @@ TEST_F(potrFlowControlN1SlowPeerTest, recovery_decays_accum_and_clears_blocking_
     // [状態] - 接続中 2 ピアでピア 10 を止める状態にし、時刻 1000 で妨げを記録する。
     std::vector<potr_peer_id> slow_peers;
     std::vector<cplat_timespan> slow_accum;
-    cplat_monotonic_time next_check = flow_test_monotonic_from_ms(0U);
+    potr_internal_optional_monotonic_time next_check = potr_internal_optional_monotonic_time_none();
     // Pre-Assert
     // Act
     now = flow_test_monotonic_from_ms(1100U);
@@ -374,19 +399,19 @@ TEST_F(potrFlowControlN1SlowPeerTest, queue_full_marks_deferred_stopping_peers_o
     ctx.flow_control_config.excluded_receiver_count = 2U;
     set_peer_stopping(p1, true);
     p1->flow_deferred_entries = 2;
-    p1->flow_deferred_since_at = flow_test_monotonic_from_ms(1000U);
+    potr_internal_optional_monotonic_time_set(&p1->flow_deferred_since_at, flow_test_monotonic_from_ms(1000U));
     set_peer_stopping(p2, true);
     p2->flow_deferred_entries = 0; // 止める状態だが保留なし
     set_peer_stopping(p3, false);
     p3->flow_deferred_entries = 1; // 保留ありだが止める状態でない
-    p3->flow_deferred_since_at = flow_test_monotonic_from_ms(1000U);
+    potr_internal_optional_monotonic_time_set(&p3->flow_deferred_since_at, flow_test_monotonic_from_ms(1000U));
     // [状態] - ピア 10 (停止・保留あり)、ピア 20 (停止・保留なし)、ピア 30 (非停止・保留あり) を用意する。
     std::vector<potr_peer_id> slow_peers;
     std::vector<cplat_timespan> slow_accum;
-    cplat_monotonic_time next_check = flow_test_monotonic_from_ms(0U);
+    potr_internal_optional_monotonic_time next_check = potr_internal_optional_monotonic_time_none();
     // Pre-Assert
     // Act
-    potr_internal_flow_control_note_queue_full(&ctx, flow_test_monotonic_from_ms(1050U));
+    potr_internal_flow_control_note_queue_full(&ctx, flow_test_optional_from_ms(1050U));
     // [手順] - 時刻 1050 で送信キュー満杯を記録する。
     now = flow_test_monotonic_from_ms(1150U);
     size_t count_mid = collect_slow(slow_peers, slow_accum, &next_check);
@@ -415,7 +440,7 @@ TEST_F(potrFlowControlN1SlowPeerTest, excluded_limit_disabled_or_single_peer_nev
     // [状態] - 接続中 1 ピアだけでピア 10 を止める状態にし、妨げを記録する。
     std::vector<potr_peer_id> slow_peers;
     std::vector<cplat_timespan> slow_accum;
-    cplat_monotonic_time next_check = flow_test_monotonic_from_ms(0U);
+    potr_internal_optional_monotonic_time next_check = potr_internal_optional_monotonic_time_none();
     // Pre-Assert
     // Act
     now = flow_test_monotonic_from_ms(1500U);
@@ -446,7 +471,7 @@ TEST_F(potrFlowControlN1SlowPeerTest, short_stops_accumulate_on_release_and_all_
     potr_internal_flow_control_peer_mark_blocking(&ctx, 10U, now);
     std::vector<potr_peer_id> slow_peers;
     std::vector<cplat_timespan> slow_accum;
-    cplat_monotonic_time next_check = flow_test_monotonic_from_ms(0U);
+    potr_internal_optional_monotonic_time next_check = potr_internal_optional_monotonic_time_none();
     cplat_timespan cycle_accum[5] = {};
     // [状態] - 接続 3 ピア (上限 1) でピア 10 に妨げを記録し、40 [ms] 停止・20 [ms] 送出を繰り返す。
     // Pre-Assert
@@ -627,7 +652,7 @@ TEST_F(potrFlowControlN1SlowPeerTest, slow_peer_reaccepted_and_slow_again_is_dis
     potr_internal_flow_control_peer_mark_blocking(&ctx, 10U, now);
     std::vector<potr_peer_id> slow_peers;
     std::vector<cplat_timespan> slow_accum;
-    cplat_monotonic_time next_check = flow_test_monotonic_from_ms(0U);
+    potr_internal_optional_monotonic_time next_check = potr_internal_optional_monotonic_time_none();
     // [状態] - 接続中 2 ピアのうちピア 10 (セッション 555) を止める状態にし、時刻 1000 で妨げを記録する。
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());

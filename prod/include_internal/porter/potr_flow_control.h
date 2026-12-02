@@ -26,6 +26,7 @@
 #include <cplat/clock/timespan.h>
 #include <cplat/clock/timespan.h>
 #include <porter/porter_const.h>
+#include <porter/infra/time.h>
 #include <porter/porter_type.h>
 
 /**
@@ -78,9 +79,9 @@ typedef enum potr_internal_send_limit_state
  *  有効期限が経過した場合は POTR_SEND_LIMIT_EXPIRED を返します。
  *
  *  @param[in]      send_limit  保持している送出上限 (上位 32 ビットの状態と下位 32 ビットの通番の組)。
- *  @param[in]      received_at 最後に判定対象パケットを受けた時刻。
- *  @param[in,out]  stalled_at  送出上限に達して止まった時刻 (ゼロ値は止まっていない)。
- *                              送出上限に達した最初の判定で now を設定し、達していなければゼロへ戻します。NULL は許可しません。
+ *  @param[in]      received_at 最後に判定対象パケットを受けた時刻。未設定は受けていないことを表し、起点に使いません。
+ *  @param[in,out]  stalled_at  送出上限に達して止まった時刻 (未設定は止まっていない)。
+ *                              送出上限に達した最初の判定で now を設定し、達していなければ未設定へ戻します。NULL は許可しません。
  *  @param[in]      next_seq    次に割り当てる DATA の通番。
  *  @param[in]      now         現在の単調増加時刻。
  *  @param[in]      lifetime    有効期限。
@@ -93,24 +94,22 @@ typedef enum potr_internal_send_limit_state
  *  @par            スレッド セーフ
  *  値だけを扱う関数です。stalled_at の排他は呼び出し元が行います。
  */
-static inline potr_internal_send_limit_state flow_send_limit_judge(uint64_t send_limit,
-                                                                   cplat_monotonic_time received_at,
-                                                                   cplat_monotonic_time *stalled_at, uint32_t next_seq,
-                                                                   cplat_monotonic_time now, cplat_timespan lifetime,
-                                                                   cplat_monotonic_time *until, uint32_t *allowance)
+static inline potr_internal_send_limit_state
+flow_send_limit_judge(uint64_t send_limit, potr_internal_optional_monotonic_time received_at,
+                      potr_internal_optional_monotonic_time *stalled_at, uint32_t next_seq, cplat_monotonic_time now,
+                      cplat_timespan lifetime, cplat_monotonic_time *until, uint32_t *allowance)
 {
     uint64_t state = send_limit & POTR_FLOW_SEND_LIMIT_STATE_MASK;
     uint32_t limit;
     cplat_monotonic_time since;
     cplat_monotonic_time deadline;
-    cplat_monotonic_time zero = {0, 0};
     int order;
 
     *allowance = UINT32_MAX;
 
     if (state == POTR_FLOW_SEND_LIMIT_UNLIMITED || state == POTR_FLOW_SEND_LIMIT_NO_PEER)
     {
-        *stalled_at = zero;
+        potr_internal_optional_monotonic_time_clear(stalled_at);
         return POTR_SEND_LIMIT_OPEN;
     }
 
@@ -126,20 +125,21 @@ static inline potr_internal_send_limit_state flow_send_limit_judge(uint64_t send
     /* 通番は循環するため、差を符号付きで見て、送出上限が次の通番より先にあるかを判定する。 */
     if ((int32_t)(limit - next_seq) > 0)
     {
-        *stalled_at = zero;
+        potr_internal_optional_monotonic_time_clear(stalled_at);
         *allowance = limit - next_seq;
         return POTR_SEND_LIMIT_OPEN;
     }
 
-    if (stalled_at->tv_sec == 0 && stalled_at->tv_nsec == 0)
+    if (!potr_internal_optional_monotonic_time_is_set(stalled_at))
     {
-        *stalled_at = now;
+        potr_internal_optional_monotonic_time_set(stalled_at, now);
     }
 
-    since = *stalled_at;
-    if (cplat_monotonic_time_compare(&received_at, &since, &order) == CPLAT_OK && order > 0)
+    since = stalled_at->value;
+    if (potr_internal_optional_monotonic_time_is_set(&received_at) &&
+        cplat_monotonic_time_compare(&received_at.value, &since, &order) == CPLAT_OK && order > 0)
     {
-        since = received_at;
+        since = received_at.value;
     }
 
     if (cplat_monotonic_time_add_timespan(&since, &lifetime, &deadline) != CPLAT_OK)
@@ -262,6 +262,9 @@ static_assert(POTR_PERCENT_MAX == 100U, "porter: POTR_PERCENT_MAX must be 100");
 
 static_assert((POTR_FLOW_PEER_READY_CACHE_SIZE & (POTR_FLOW_PEER_READY_CACHE_SIZE - 1U)) == 0U,
               "porter: peer ready cache size must be a power of two");
+
+/* 送出可能な状態の記録で「記録なし」を表すナノ秒部の印。正規範囲外の値のため、読み取りは不一致として扱う。 */
+#define POTR_FLOW_PEER_READY_NANOSECONDS_NONE UINT32_MAX
 
 /** N:1 モードで 1 回の周期判定で切断対象として収集するピア数の上限。 */
 #define POTR_FLOW_SLOW_PEER_BATCH_MAX 64U
@@ -1161,12 +1164,13 @@ extern "C"
      *  保留エントリを持つ止める状態のピアへ反映します。
      *
      *  @param[in,out]  ctx コンテキスト。
-     *  @param[in]      now 満杯を観測した単調増加時刻 (ゼロ値は無視)。
+     *  @param[in]      now 満杯を観測した単調増加時刻 (未設定は無視)。
      *
      *  @par            スレッド セーフ
      *  任意のスレッドから呼べます。peers_mutex を取得します。
      */
-    extern void potr_internal_flow_control_note_queue_full(potr_context *ctx, cplat_monotonic_time now);
+    extern void potr_internal_flow_control_note_queue_full(potr_context *ctx,
+                                                           potr_internal_optional_monotonic_time now);
 
     /**
      *  @brief          N:1 モードで、全体を妨げている遅いピアの積算を更新し、切断対象のピアを収集します。
@@ -1185,16 +1189,15 @@ extern "C"
      *  @param[out]     out_accum       各切断対象の積算時間の格納先。不要なら NULL 可。
      *  @param[in]      max_out         out_peers に格納できる最大件数。
      *  @param[out]     next_check      妨げ中のピアが残っている場合の、次の判定予定時刻の格納先。
-     *                                  該当がない場合はゼロ値。不要なら NULL 可。
+     *                                  該当がない場合は未設定。不要なら NULL 可。
      *  @return         out_peers へ格納した切断対象の件数。件数を返す値関数のため共通結果コードの適用対象外。
      *
      *  @par            スレッド セーフ
      *  受信スレッドの周期処理から呼びます。呼び出し元が peers_mutex を保持していること。
      */
-    extern size_t potr_internal_flow_control_collect_slow_peers_locked(potr_context *ctx, cplat_monotonic_time now,
-                                                                       potr_peer_id *out_peers,
-                                                                       cplat_timespan *out_accum, size_t max_out,
-                                                                       cplat_monotonic_time *next_check);
+    extern size_t potr_internal_flow_control_collect_slow_peers_locked(
+        potr_context *ctx, cplat_monotonic_time now, potr_peer_id *out_peers, cplat_timespan *out_accum, size_t max_out,
+        potr_internal_optional_monotonic_time *next_check);
 
     /**
      *  @brief          N:1 モードで全体を妨げている遅いピアとして切断したセッションを記録します。

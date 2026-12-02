@@ -59,6 +59,7 @@ int thread_recv_report_interval(const potr_context *ctx, cplat_timespan *interva
 int thread_recv_report_tick(potr_context *ctx, cplat_monotonic_time now)
 {
     cplat_timespan interval;
+    cplat_monotonic_time next_report_at;
     int order = 0;
     int ret;
 
@@ -67,8 +68,9 @@ int thread_recv_report_tick(potr_context *ctx, cplat_monotonic_time now)
     {
         return POTR_OK;
     }
-    if ((ctx->next_report_at.tv_sec != 0 || ctx->next_report_at.tv_nsec != 0) &&
-        (cplat_monotonic_time_compare(&now, &ctx->next_report_at, &order) != CPLAT_OK || order < 0))
+
+    if (potr_internal_optional_monotonic_time_is_set(&ctx->next_report_at) &&
+        (cplat_monotonic_time_compare(&now, &ctx->next_report_at.value, &order) != CPLAT_OK || order < 0))
     {
         return POTR_OK;
     }
@@ -77,20 +79,26 @@ int thread_recv_report_tick(potr_context *ctx, cplat_monotonic_time now)
     {
         return ret;
     }
-    if (ctx->next_report_at.tv_sec == 0 && ctx->next_report_at.tv_nsec == 0)
+
+    if (!potr_internal_optional_monotonic_time_is_set(&ctx->next_report_at))
     {
-        ret = cplat_monotonic_time_add_timespan(&now, &interval, &ctx->next_report_at);
+        ret = cplat_monotonic_time_add_timespan(&now, &interval, &next_report_at);
         if (ret != CPLAT_OK)
         {
             return POTR_ERR_INVALID_ARGUMENT;
         }
+
+        potr_internal_optional_monotonic_time_set(&ctx->next_report_at, next_report_at);
         return POTR_OK;
     }
-    ret = cplat_monotonic_time_add_timespan(&now, &interval, &ctx->next_report_at);
+
+    ret = cplat_monotonic_time_add_timespan(&now, &interval, &next_report_at);
     if (ret != CPLAT_OK)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
+
+    potr_internal_optional_monotonic_time_set(&ctx->next_report_at, next_report_at);
 
     return send_report(ctx);
 }

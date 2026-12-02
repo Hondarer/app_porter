@@ -223,8 +223,8 @@ int thread_recv_update_path_health(thread_recv_slot *slot, int path_idx)
         return 0;
     }
 
-    *slot->last_recv_at = now;
-    slot->path_last_recv_at[path_idx] = now;
+    potr_internal_optional_monotonic_time_set(slot->last_recv_at, now);
+    potr_internal_optional_monotonic_time_set(&slot->path_last_recv_at[path_idx], now);
 
     return thread_recv_set_path_ping_state(&slot->path_ping_state[path_idx], POTR_PING_STATE_NORMAL);
 }
@@ -353,11 +353,11 @@ static void slot_forget_flow_control(thread_recv_slot *slot)
             next_seq = slot->peer->send_window.next_seq;
         }
 
-        slot->peer->flow_first_limit_at = (cplat_monotonic_time){0, 0};
-        slot->peer->flow_request_expire_at = (cplat_monotonic_time){0, 0};
+        potr_internal_optional_monotonic_time_clear(&slot->peer->flow_first_limit_at);
+        potr_internal_optional_monotonic_time_clear(&slot->peer->flow_request_expire_at);
         slot->peer->flow_send_limit = POTR_FLOW_SEND_LIMIT_UNNOTIFIED | (uint64_t)next_seq;
-        slot->peer->flow_limit_stalled_at = (cplat_monotonic_time){0, 0};
-        slot->peer->flow_query_next_at = (cplat_monotonic_time){0, 0};
+        potr_internal_optional_monotonic_time_clear(&slot->peer->flow_limit_stalled_at);
+        potr_internal_optional_monotonic_time_clear(&slot->peer->flow_query_next_at);
         slot->peer->flow_query_interval = cplat_timespan_zero();
         potr_internal_flow_control_peer_clear_blocking(slot->ctx, slot->peer);
         potr_internal_flow_control_peer_sync(slot->ctx, slot->peer);
@@ -381,8 +381,10 @@ static void slot_forget_flow_control(thread_recv_slot *slot)
     }
 
     cplat_local_lock_lock(slot->ctx->flow_limit_mutex, cplat_timespan_infinity());
-    (void)potr_internal_monotonic_atomic_time_store(&slot->ctx->flow_first_limit_at, (cplat_monotonic_time){0, 0});
-    (void)potr_internal_monotonic_atomic_time_store(&slot->ctx->flow_request_expire_at, (cplat_monotonic_time){0, 0});
+    (void)potr_internal_atomic_optional_monotonic_time_store(&slot->ctx->flow_first_limit_at,
+                                                             potr_internal_optional_monotonic_time_none());
+    (void)potr_internal_atomic_optional_monotonic_time_store(&slot->ctx->flow_request_expire_at,
+                                                             potr_internal_optional_monotonic_time_none());
     cplat_atomic_store_u64(&slot->ctx->flow_send_limit, POTR_FLOW_SEND_LIMIT_UNNOTIFIED | (uint64_t)next_seq,
                            CPLAT_MEMORY_ORDER_RELEASE);
     cplat_local_lock_unlock(slot->ctx->flow_limit_mutex);

@@ -120,21 +120,21 @@
 #define POTR_DEFAULT_WINDOW_SIZE  64U   /**< デフォルト ウィンドウ サイズ (パケット数)。 */
 #define POTR_DEFAULT_MAX_PAYLOAD  1400U /**< デフォルト最大ペイロード長 [byte]。 */
 #define POTR_DEFAULT_TTL          1U    /**< デフォルト マルチキャスト TTL。 */
-#define POTR_DEFAULT_PACK_WAIT_MS 0U    /**< デフォルト パッキング待ち時間 [ms]。0 = 即時送信。 */
+#define POTR_DEFAULT_PACK_WAIT_MS 0U    /**< デフォルト パッキング待ち時間 [ms]。時間幅 0 は即時送信。 */
 #define POTR_DEFAULT_RECONNECT_INTERVAL_MS \
     5000U /**< SENDER 自動再接続間隔のデフォルト [ms]。TCP 通信種別 (POTR_TYPE_TCP / POTR_TYPE_TCP_BIDIR) のみ有効。 */
 #define POTR_DEFAULT_CONNECT_TIMEOUT_MS \
-    10000U /**< SENDER TCP 接続タイムアウトのデフォルト [ms]。0 = OS デフォルト。TCP 通信種別のみ有効。 */
+    10000U /**< SENDER TCP 接続タイムアウトのデフォルト [ms]。OS の既定動作は POTR_TIME_CONTROL_OS_DEFAULT で指定します。TCP 通信種別のみ有効。 */
 #define POTR_DEFAULT_UDP_HEALTH_INTERVAL_MS \
-    3000U /**< UDP 通信種別に適用する既定ヘルス チェック送信間隔 [ms]。0 = 無効。 */
+    3000U /**< UDP 通信種別に適用する既定ヘルス チェック送信間隔 [ms]。無効は POTR_TIME_CONTROL_DISABLED で指定します。 */
 #define POTR_DEFAULT_UDP_HEALTH_TIMEOUT_MS \
-    10000U /**< UDP 通信種別に適用する既定ヘルス チェック タイムアウト [ms]。0 = 無効。 */
+    10000U /**< UDP 通信種別に適用する既定ヘルス チェック タイムアウト [ms]。無効は POTR_TIME_CONTROL_DISABLED で指定します。 */
 #define POTR_DEFAULT_TCP_HEALTH_INTERVAL_MS \
-    10000U /**< TCP 通信種別に適用する既定ヘルス チェック送信間隔 [ms]。0 = 無効。 */
+    10000U /**< TCP 通信種別に適用する既定ヘルス チェック送信間隔 [ms]。無効は POTR_TIME_CONTROL_DISABLED で指定します。 */
 #define POTR_DEFAULT_TCP_HEALTH_TIMEOUT_MS \
-    31000U /**< TCP 通信種別に適用する既定ヘルス チェック タイムアウト [ms]。0 = 無効。 */
+    31000U /**< TCP 通信種別に適用する既定ヘルス チェック タイムアウト [ms]。無効は POTR_TIME_CONTROL_DISABLED で指定します。 */
 #define POTR_DEFAULT_TCP_CLOSE_TIMEOUT_MS \
-    5000U /**< TCP 通信種別に適用する close 完了待機タイムアウト [ms]。0 = 待機なし。 */
+    5000U /**< TCP 通信種別に適用する close 完了待機タイムアウト [ms]。時間幅 0 は各待機を即座に打ち切ります。 */
 #define POTR_TCP_FIRST_PKT_TIMEOUT_SCALE \
     3U /**< TCP 先読みパケット タイムアウトの係数。tcp_health_timeout にこの値を乗じて先読みタイムアウトを算出します。 */
 #define POTR_DEFAULT_TCP_FIRST_PKT_TIMEOUT_MS \

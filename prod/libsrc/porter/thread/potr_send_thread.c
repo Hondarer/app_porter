@@ -682,7 +682,7 @@ static int udp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
          */
         if (has_sent_time || cplat_monotonic_time_now(&sent_at) == CPLAT_OK)
         {
-            ctx->flow_last_data_send_at = sent_at;
+            potr_internal_optional_monotonic_time_set(&ctx->flow_last_data_send_at, sent_at);
         }
     }
 
@@ -843,7 +843,7 @@ static void udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context
                 peer->send_has_data = 1;
                 if (cplat_monotonic_time_now(&sent_at) == CPLAT_OK)
                 {
-                    peer->flow_last_data_send_at = sent_at;
+                    potr_internal_optional_monotonic_time_set(&peer->flow_last_data_send_at, sent_at);
                 }
                 potr_internal_flow_control_peer_sync(ctx, peer);
                 cplat_local_lock_unlock(peer->send_window_mutex);
@@ -1189,7 +1189,7 @@ static int defer_entry_if_blocked(potr_context *ctx, const potr_internal_payload
 
             if (cplat_monotonic_time_now(&deferred_at) == CPLAT_OK)
             {
-                peer->flow_deferred_since_at = deferred_at;
+                potr_internal_optional_monotonic_time_set(&peer->flow_deferred_since_at, deferred_at);
             }
         }
         peer->flow_deferred_entries++;
@@ -1225,7 +1225,7 @@ static void send_deferred_entry(potr_context *ctx, potr_internal_deferred_entry 
             peer->flow_deferred_entries--;
             if (peer->flow_deferred_entries == 0)
             {
-                peer->flow_deferred_since_at = (cplat_monotonic_time){0, 0};
+                potr_internal_optional_monotonic_time_clear(&peer->flow_deferred_since_at);
             }
         }
 
@@ -1380,13 +1380,13 @@ static int pop_peer_mode(potr_context *ctx, potr_internal_payload_elem *first)
  * 相手から抑制の要求も送出上限も受けていないかを返す (N:1 モード以外)。受けていない場合は 1 を返す。
  * 1 を返す場合は potr_internal_flow_control_suppressed() が必ず 0 を返すため、時刻とロックの取得を省ける。
  * 片方向 UDP は、受信者の管理表に要求か送出上限が残っている可能性 (flow_request_pending) で判定する。
- * それ以外は、要求の期限と送出上限がどちらも 0 であることで判定する。このとき、送出上限で止まった時刻も
- * 0 へ戻す。送出上限を保持していない判定 (flow_send_limit_judge()) と同じ状態に保つためである。
+ * それ以外は、要求の期限が未設定で送出上限がないことで判定する。このとき、送出上限で止まった時刻も
+ * 未設定へ戻す。送出上限を保持していない判定 (flow_send_limit_judge()) と同じ状態に保つためである。
  */
 static int flow_control_sender_idle(potr_context *ctx)
 {
     uint64_t limit_state;
-    cplat_monotonic_time request_expire_at = {0, 0};
+    potr_internal_optional_monotonic_time request_expire_at = potr_internal_optional_monotonic_time_none();
 
     if (is_raw_type(ctx->service.type))
     {
@@ -1400,7 +1400,7 @@ static int flow_control_sender_idle(potr_context *ctx)
             return 0;
         }
 
-        ctx->flow_query_next_at = (cplat_monotonic_time){0, 0};
+        potr_internal_optional_monotonic_time_clear(&ctx->flow_query_next_at);
         ctx->flow_query_interval = cplat_timespan_zero();
         return 1;
     }
@@ -1419,23 +1419,23 @@ static int flow_control_sender_idle(potr_context *ctx)
             return 0;
         }
 
-        ctx->flow_limit_stalled_at = (cplat_monotonic_time){0, 0};
-        ctx->flow_query_next_at = (cplat_monotonic_time){0, 0};
+        potr_internal_optional_monotonic_time_clear(&ctx->flow_limit_stalled_at);
+        potr_internal_optional_monotonic_time_clear(&ctx->flow_query_next_at);
         ctx->flow_query_interval = cplat_timespan_zero();
         return 1;
     }
 
     limit_state =
         cplat_atomic_load_u64(&ctx->flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE) & POTR_FLOW_SEND_LIMIT_STATE_MASK;
-    (void)potr_internal_monotonic_atomic_time_load(&ctx->flow_request_expire_at, &request_expire_at);
+    (void)potr_internal_atomic_optional_monotonic_time_load(&ctx->flow_request_expire_at, &request_expire_at);
     if ((limit_state != POTR_FLOW_SEND_LIMIT_UNLIMITED && limit_state != POTR_FLOW_SEND_LIMIT_NO_PEER) ||
-        request_expire_at.tv_sec != 0 || request_expire_at.tv_nsec != 0)
+        potr_internal_optional_monotonic_time_is_set(&request_expire_at))
     {
         return 0;
     }
 
-    ctx->flow_limit_stalled_at = (cplat_monotonic_time){0, 0};
-    ctx->flow_query_next_at = (cplat_monotonic_time){0, 0};
+    potr_internal_optional_monotonic_time_clear(&ctx->flow_limit_stalled_at);
+    potr_internal_optional_monotonic_time_clear(&ctx->flow_query_next_at);
     ctx->flow_query_interval = cplat_timespan_zero();
 
     return 1;

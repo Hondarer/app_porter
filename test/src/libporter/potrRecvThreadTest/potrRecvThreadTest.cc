@@ -303,10 +303,12 @@ TEST(potrRecvThreadTest, multicast_sender_loop_calls_monitor_tick)
                                 })))
         .WillOnce([](potr_context *context, cplat_monotonic_time now) {
             const cplat_timespan delay = {0, 30000000};
-            if (cplat_monotonic_time_add_timespan(&now, &delay, &context->flow_monitor_next_at) != CPLAT_OK)
+            cplat_monotonic_time next_at;
+            if (cplat_monotonic_time_add_timespan(&now, &delay, &next_at) != CPLAT_OK)
             {
                 return POTR_ERR_IO;
             }
+            potr_internal_optional_monotonic_time_set(&context->flow_monitor_next_at, next_at);
             return POTR_OK;
         });
     // [Pre-Assert確認_正常系] - potr_internal_flow_control_monitor_tick() が 1 秒の単調時刻で 1 回呼び出されること。

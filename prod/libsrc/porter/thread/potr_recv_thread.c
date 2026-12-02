@@ -503,14 +503,15 @@ static void recv_thread_func(void *arg)
         }
         if (ctx->is_multi_peer)
         {
-            cplat_monotonic_time slow_next;
+            potr_internal_optional_monotonic_time slow_next;
             cplat_timespan until_slow;
             int order = 0;
 
             thread_recv_health_check_peers(ctx);
             slow_next = thread_recv_health_check_slow_peers(ctx, now);
-            if (cplat_monotonic_time_compare(&slow_next, &now, &order) == CPLAT_OK && order > 0 &&
-                cplat_monotonic_time_difference(&slow_next, &now, &until_slow) == CPLAT_OK)
+            if (potr_internal_optional_monotonic_time_is_set(&slow_next) &&
+                cplat_monotonic_time_compare(&slow_next.value, &now, &order) == CPLAT_OK && order > 0 &&
+                cplat_monotonic_time_difference(&slow_next.value, &now, &until_slow) == CPLAT_OK)
             {
                 wait_interval = timespan_min(wait_interval, until_slow);
             }
@@ -540,13 +541,14 @@ static void recv_thread_func(void *arg)
             potr_internal_send_queue_abort(&ctx->send_queue, report_ret);
             break;
         }
-        if (ctx->next_report_at.tv_sec != 0 || ctx->next_report_at.tv_nsec != 0)
+
+        if (potr_internal_optional_monotonic_time_is_set(&ctx->next_report_at))
         {
             cplat_timespan report_remaining;
             int report_order = 0;
-            if (cplat_monotonic_time_compare(&ctx->next_report_at, &report_now, &report_order) == CPLAT_OK &&
+            if (cplat_monotonic_time_compare(&ctx->next_report_at.value, &report_now, &report_order) == CPLAT_OK &&
                 report_order > 0 &&
-                cplat_monotonic_time_difference(&ctx->next_report_at, &report_now, &report_remaining) == CPLAT_OK)
+                cplat_monotonic_time_difference(&ctx->next_report_at.value, &report_now, &report_remaining) == CPLAT_OK)
             {
                 wait_interval = timespan_min(wait_interval, report_remaining);
             }
@@ -560,13 +562,15 @@ static void recv_thread_func(void *arg)
             (ctx->service.type == POTR_TYPE_MULTICAST || ctx->service.type == POTR_TYPE_BROADCAST))
         {
             potr_internal_flow_control_monitor_tick(ctx, now);
-            if (ctx->flow_monitor_next_at.tv_sec != 0 || ctx->flow_monitor_next_at.tv_nsec != 0)
+
+            if (potr_internal_optional_monotonic_time_is_set(&ctx->flow_monitor_next_at))
             {
                 cplat_timespan monitor_remaining;
                 int monitor_order = 0;
-                if (cplat_monotonic_time_compare(&ctx->flow_monitor_next_at, &now, &monitor_order) == CPLAT_OK &&
+                if (cplat_monotonic_time_compare(&ctx->flow_monitor_next_at.value, &now, &monitor_order) == CPLAT_OK &&
                     monitor_order > 0 &&
-                    cplat_monotonic_time_difference(&ctx->flow_monitor_next_at, &now, &monitor_remaining) == CPLAT_OK)
+                    cplat_monotonic_time_difference(&ctx->flow_monitor_next_at.value, &now, &monitor_remaining) ==
+                        CPLAT_OK)
                 {
                     wait_interval = timespan_min(wait_interval, monitor_remaining);
                 }
@@ -784,15 +788,17 @@ static int tcp_recv_on_wait_timeout(potr_context *ctx, thread_recv_slot *svc_slo
     }
 
     {
-        cplat_monotonic_time last;
+        potr_internal_optional_monotonic_time last;
         cplat_timespan elapsed;
         int timeout_order = 0;
 
         cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
         last = ctx->tcp_last_ping_recv_at[path_idx];
         cplat_local_lock_unlock(ctx->tcp_state_mutex);
-        if ((last.tv_sec != 0 || last.tv_nsec != 0) && ctx->health_timeout.control == POTR_TIME_CONTROL_VALUE &&
-            cplat_monotonic_time_difference(&now, &last, &elapsed) == CPLAT_OK &&
+
+        if (potr_internal_optional_monotonic_time_is_set(&last) &&
+            ctx->health_timeout.control == POTR_TIME_CONTROL_VALUE &&
+            cplat_monotonic_time_difference(&now, &last.value, &elapsed) == CPLAT_OK &&
             cplat_timespan_compare(&elapsed, &ctx->health_timeout.value, &timeout_order) == CPLAT_OK &&
             timeout_order > 0)
         {
@@ -943,7 +949,7 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
             return POTR_ERR_IO;
         }
         cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
-        ctx->tcp_last_ping_recv_at[path_idx] = ping_time;
+        potr_internal_optional_monotonic_time_set(&ctx->tcp_last_ping_recv_at[path_idx], ping_time);
         ping_state_changed = thread_recv_set_path_ping_state(&ctx->path_ping_state[path_idx], POTR_PING_STATE_NORMAL);
 
         if (pkt.payload_len >= POTR_MAX_PATH && pkt.payload != NULL)

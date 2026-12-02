@@ -70,17 +70,28 @@ static int64_t flow_test_timespan_to_ms(cplat_timespan span)
     return milliseconds;
 }
 
-static cplat_monotonic_time flow_test_atomic_time_load(const potr_internal_atomic_monotonic_time *source)
+/* 未設定は 0 (予定なし) として扱います。 */
+static uint64_t flow_test_optional_to_ms(potr_internal_optional_monotonic_time value)
 {
-    cplat_monotonic_time value = {0, 0};
-    int ret = potr_internal_monotonic_atomic_time_load(source, &value);
+    if (!potr_internal_optional_monotonic_time_is_set(&value))
+    {
+        return 0U;
+    }
+
+    return flow_test_monotonic_to_ms(value.value);
+}
+
+static potr_internal_optional_monotonic_time
+flow_test_atomic_optional_time_load(const potr_internal_atomic_optional_monotonic_time *source)
+{
+    potr_internal_optional_monotonic_time value = potr_internal_optional_monotonic_time_none();
+    int ret = potr_internal_atomic_optional_monotonic_time_load(source, &value);
     if (ret != CPLAT_OK)
     {
         std::abort();
     }
     return value;
 }
-
 
 namespace
 {
@@ -1043,8 +1054,8 @@ TEST_F(potrFlowControlBufferTest, sender_clears_limit_on_unlimited)
     // Assert
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_UNLIMITED, cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE));
     // [確認_正常系] - 送出上限の状態が「上限なし (通知済み)」になること。
-    EXPECT_EQ(0U, flow_test_monotonic_to_ms(flow_test_atomic_time_load(&ctx.flow_request_expire_at)));
-    // [確認_正常系] - 抑制の要求の期限が 0 に戻ること。
+    EXPECT_EQ(0U, flow_test_optional_to_ms(flow_test_atomic_optional_time_load(&ctx.flow_request_expire_at)));
+    // [確認_正常系] - 抑制の要求の期限が未設定 (0) に戻ること。
     EXPECT_EQ(0, suppressed);           // [確認_正常系] - 抑制されないこと。
     EXPECT_EQ(UINT32_MAX, allowance);   // [確認_正常系] - 送出可能数が UINT32_MAX であること。
 }
@@ -1325,7 +1336,7 @@ TEST_F(potrFlowControlBufferTest, multicast_stalled_resends_monitor_list_with_ba
     ctx.n_path = 1;
     ctx.flow_control_config.request_interval = flow_test_timespan_from_ms(200);
     ctx.flow_control_config.request_lifetime = flow_test_timespan_from_ms(1000);
-    ctx.flow_monitor_next_at = flow_test_monotonic_from_ms(5000U);
+    potr_internal_optional_monotonic_time_set(&ctx.flow_monitor_next_at, flow_test_monotonic_from_ms(5000U));
     cplat_atomic_store_i32(&ctx.flow_request_pending, 1, CPLAT_MEMORY_ORDER_RELEASE);
     int mock_suppressed = 1;
     int mock_limit_stalled = 1;
@@ -1333,12 +1344,17 @@ TEST_F(potrFlowControlBufferTest, multicast_stalled_resends_monitor_list_with_ba
     uint32_t allowance = 0U;
     std::vector<size_t> built_counts;
     ON_CALL(mock_porter, potr_internal_receiver_flow_suppressed(_, _, _, _, _))
-        .WillByDefault([&](potr_context *c, cplat_monotonic_time t, uint32_t, size_t *tracked, cplat_monotonic_time *until_at) -> int {
-            *tracked = 1U;
-            *until_at = mock_suppressed ? flow_test_monotonic_add_ms(t, 1000) : cplat_monotonic_time{0, 0};
-            c->flow_receiver_limit_stalled = mock_limit_stalled;
-            return mock_suppressed;
-        }); // [状態] - 受信者管理表の判定結果 (送出上限停止、抑制要求のみ、解除) を制御する。
+        .WillByDefault(
+            [&](potr_context *c, cplat_monotonic_time t, uint32_t, size_t *tracked,
+                potr_internal_optional_monotonic_time *until_at) -> int
+            {
+                *tracked = 1U;
+                *until_at = mock_suppressed
+                                ? potr_internal_optional_monotonic_time_some(flow_test_monotonic_add_ms(t, 1000))
+                                : potr_internal_optional_monotonic_time_none();
+                c->flow_receiver_limit_stalled = mock_limit_stalled;
+                return mock_suppressed;
+            }); // [状態] - 受信者管理表の判定結果 (送出上限停止、抑制要求のみ、解除) を制御する。
     ON_CALL(mock_porter, potr_internal_receiver_monitor_list(_, _, _, _, _))
         .WillByDefault([&](potr_context *, cplat_monotonic_time, potr_internal_packet_session_hdr *list, size_t,
                            int *changed) -> size_t {
@@ -1380,7 +1396,7 @@ TEST_F(potrFlowControlBufferTest, multicast_stalled_resends_monitor_list_with_ba
     int sent_cap_before = sendto_count;
     (void)potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1510U), &wait_span, &allowance);
     int sent_cap = sendto_count;
-    cplat_monotonic_time monitor_next_after_stall = ctx.flow_monitor_next_at;
+    potr_internal_optional_monotonic_time monitor_next_after_stall = ctx.flow_monitor_next_at;
     // [手順] - 送出上限で止まり続け、10, 20, 40, 80, 160, 200 [ms] (上限) で一覧を送出し直すことを確認する。
     mock_limit_stalled = 0;
     int sup_suppress_only = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1600U), &wait_span, &allowance);
@@ -1417,7 +1433,7 @@ TEST_F(potrFlowControlBufferTest, multicast_stalled_resends_monitor_list_with_ba
     EXPECT_EQ(5, sent_before_cap);            // [確認_正常系] - 40, 80, 160 [ms] 後に計 5 回送出し直すこと。
     EXPECT_EQ(5, sent_cap_before);            // [確認_正常系] - 上限 200 [ms] 未満では 6 回目を送出し直さないこと。
     EXPECT_EQ(6, sent_cap);                   // [確認_正常系] - 上限 200 [ms] 後に 6 回目を送出し直すこと。
-    EXPECT_EQ(5000U, flow_test_monotonic_to_ms(monitor_next_after_stall));
+    EXPECT_EQ(5000U, flow_test_optional_to_ms(monitor_next_after_stall));
     // [確認_正常系] - 既存の周期送出時刻 flow_monitor_next_ms を変更しないこと。
     EXPECT_EQ(1, sup_suppress_only);          // [確認_正常系] - 抑制の要求だけでも抑制を返すこと。
     EXPECT_EQ(6, sent_suppress_only);         // [確認_正常系] - 抑制の要求だけでは一覧を送出し直さないこと。
@@ -1494,7 +1510,8 @@ TEST_F(potrFlowControlBufferTest, multicast_unnotified_monitor_retries_and_stops
     EXPECT_EQ(0, flow_test_timespan_to_ms(interval_after_notification)); // [確認_正常系] - 通知完了で間隔を元へ戻すこと。
     EXPECT_EQ(4, count_after_notification); // [確認_正常系] - 通知完了後は再送しないこと。
     EXPECT_EQ(5, sendto_count); // [確認_正常系] - 対象から外れた後は再送しないこと。
-    EXPECT_EQ(0U, flow_test_monotonic_to_ms(ctx.flow_monitor_retry_next_at)); // [確認_正常系] - 対象がなくなると再送予定を消すこと。
+    EXPECT_EQ(0U, flow_test_optional_to_ms(
+                      ctx.flow_monitor_retry_next_at)); // [確認_正常系] - 対象がなくなると再送予定を消すこと。
 }
 // [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]
 
@@ -1562,6 +1579,7 @@ TEST_F(potrFlowControlBufferTest, broadcast_unnotified_monitor_retries_and_stops
     EXPECT_EQ(0, flow_test_timespan_to_ms(interval_after_notification)); // [確認_正常系] - 通知完了で間隔を元へ戻すこと。
     EXPECT_EQ(4, count_after_notification); // [確認_正常系] - 通知完了後は再送しないこと。
     EXPECT_EQ(5, sendto_count); // [確認_正常系] - 対象から外れた後は再送しないこと。
-    EXPECT_EQ(0U, flow_test_monotonic_to_ms(ctx.flow_monitor_retry_next_at)); // [確認_正常系] - 対象がなくなると再送予定を消すこと。
+    EXPECT_EQ(0U, flow_test_optional_to_ms(
+                      ctx.flow_monitor_retry_next_at)); // [確認_正常系] - 対象がなくなると再送予定を消すこと。
 }
 // [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]

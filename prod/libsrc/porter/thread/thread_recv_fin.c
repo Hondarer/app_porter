@@ -124,7 +124,7 @@ void thread_recv_fin_fire(thread_recv_slot *slot, uint32_t fin_target_seq)
     *slot->fin_target_seq = 0;
     ctx->peer_session_known = 0;
     ctx->reorder_pending = 0;
-    *slot->last_recv_at = (cplat_monotonic_time){0};
+    potr_internal_optional_monotonic_time_clear(slot->last_recv_at);
     cplat_local_lock_lock(ctx->recv_window_mutex, cplat_timespan_infinity());
     /*
      * サービスを開く時点で同じ window_size と max_payload で確保したウィンドウの状態をリセットするだけで

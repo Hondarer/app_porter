@@ -7,7 +7,7 @@
 #include <porter/protocol/receiver_report.h>
 
 MOCK_WEAK_IMPL(int, potr_internal_receiver_flow_suppressed, potr_context *ctx, cplat_monotonic_time now,
-               uint32_t next_seq, size_t *tracked, cplat_monotonic_time *until_out)
+               uint32_t next_seq, size_t *tracked, potr_internal_optional_monotonic_time *until_out)
 {
     int mock_ret = 0;
     if (_mock_porter != nullptr)

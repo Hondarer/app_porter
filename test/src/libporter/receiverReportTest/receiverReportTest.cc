@@ -143,6 +143,16 @@ static bool operator==(uint64_t milliseconds, cplat_monotonic_time right)
     return SameTime(MonoMs(milliseconds), right);
 }
 
+static bool SameTime(cplat_monotonic_time left, potr_internal_optional_monotonic_time right)
+{
+    return potr_internal_optional_monotonic_time_is_set(&right) && SameTime(left, right.value);
+}
+
+static bool operator==(uint64_t milliseconds, potr_internal_optional_monotonic_time right)
+{
+    return SameTime(MonoMs(milliseconds), right);
+}
+
 static potr_time_setting SettingMs(uint64_t milliseconds)
 {
     potr_time_setting value = {};
@@ -170,6 +180,16 @@ static uint64_t RemainingMs(cplat_monotonic_time deadline, cplat_monotonic_time 
         return 0U;
     }
     return static_cast<uint64_t>(milliseconds);
+}
+
+/* 期限が未設定の場合は 0 を返します。 */
+static uint64_t RemainingMs(potr_internal_optional_monotonic_time deadline, cplat_monotonic_time now)
+{
+    if (!potr_internal_optional_monotonic_time_is_set(&deadline))
+    {
+        return 0U;
+    }
+    return RemainingMs(deadline.value, now);
 }
 
 // 受信者ごとにグループの経路の和を取り、全受信者の到達を要求することの確認
@@ -497,7 +517,7 @@ namespace
         auto *receiver = static_cast<potr_internal_receiver *>(std::calloc(1, sizeof(potr_internal_receiver)));
         receiver->active = active;
         receiver->last_report_at = active ? MonoMs(now_ms) : MonoMs(0);
-        receiver->flow_request_expires_at = MonoMs(expire_ms);
+        potr_internal_optional_monotonic_time_set(&receiver->flow_request_expires_at, MonoMs(expire_ms));
         receiver->next = ctx->receivers;
         ctx->receivers = receiver;
         return receiver;
@@ -547,7 +567,7 @@ TEST(receiverReportTest, flow_control_suppress_records_expiry_and_resume_clears)
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
-    cplat_monotonic_time expire_after_suppress = {0, 0};
+    potr_internal_optional_monotonic_time expire_after_suppress = potr_internal_optional_monotonic_time_none();
     // Pre-Assert
     // Act
     int actual_ret_suppress = potr_internal_receiver_accept(&ctx, &packet, wire);
@@ -572,7 +592,8 @@ TEST(receiverReportTest, flow_control_suppress_records_expiry_and_resume_clears)
     // Assert_2
     EXPECT_TRUE(SameTime(MonoMs(1300U), expire_after_suppress)); // [確認_正常系] - 解除の前の期限が記録されていること。
     EXPECT_EQ(POTR_OK, actual_ret_resume); // [確認_正常系] - 解除を受理すること。
-    EXPECT_TRUE(SameTime(MonoMs(0U), ctx.receivers->flow_request_expires_at)); // [確認_正常系] - 期限が 0 (要求なし) へ戻ること。
+    EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(
+        &ctx.receivers->flow_request_expires_at)); // [確認_正常系] - 期限が未設定 (要求なし) へ戻ること。
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 512U, ctx.receivers->flow_send_limit);
     // [確認_正常系] - 解除でも、送出上限を 512 へ上書きすること。
     EXPECT_TRUE(SameTime(MonoMs(1100U), ctx.receivers->flow_limit_received_at)); // [確認_正常系] - 受理した時刻を更新すること。
@@ -649,7 +670,7 @@ TEST(receiverReportTest, flow_suppressed_unicast_valid_and_expired)
     potr_context ctx = {};
     uint64_t now_ms = 1000;
     size_t requesting = 99;
-    cplat_monotonic_time until_ms = {0, 0};
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     ctx.service.type = POTR_TYPE_UNICAST;
     ctx.health_timeout = DisabledTime();
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
@@ -658,7 +679,7 @@ TEST(receiverReportTest, flow_suppressed_unicast_valid_and_expired)
     potr_internal_receiver *receiver = AddReceiver(&ctx, 1, now_ms, 1300);
     receiver->flow_send_limit = POTR_FLOW_SEND_LIMIT_UNLIMITED;
     size_t requesting_expired = 99;
-    cplat_monotonic_time until_expired = {0, 0};
+    potr_internal_optional_monotonic_time until_expired = potr_internal_optional_monotonic_time_none();
     // Pre-Assert
     // Act
     int actual_valid = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(now_ms), 0U, &requesting, &until_ms);
@@ -668,14 +689,15 @@ TEST(receiverReportTest, flow_suppressed_unicast_valid_and_expired)
     EXPECT_EQ(1U, requesting); // [確認_正常系] - 要求中の受信者数が 1 であること。
     EXPECT_EQ(1300U, until_ms); // [確認_正常系] - 最も早い期限が要求の期限であること。
     // Arrange_2
-    receiver->flow_request_expires_at = MonoMs(now_ms);
+    potr_internal_optional_monotonic_time_set(&receiver->flow_request_expires_at, MonoMs(now_ms));
     // Act_2
     int actual_expired = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(now_ms), 0U, &requesting_expired, &until_expired);
     // [手順] - 要求の期限が現在時刻と等しい状態で判定する。
     // Assert_2
     EXPECT_EQ(0, actual_expired); // [確認_正常系] - 期限切れの要求では抑制しないこと。
     EXPECT_EQ(0U, requesting_expired); // [確認_正常系] - 要求中の受信者数が 0 であること。
-    EXPECT_EQ(0U, until_expired); // [確認_正常系] - 期限が 0 であること。
+    EXPECT_FALSE(
+        potr_internal_optional_monotonic_time_is_set(&until_expired)); // [確認_正常系] - 期限が未設定であること。
     // Cleanup
     FreeReceivers(&ctx);
 }
@@ -689,9 +711,9 @@ TEST(receiverReportTest, flow_suppressed_multicast_count_threshold)
     potr_context ctx = {};
     uint64_t now_ms = 1000;
     size_t requesting_one = 99;
-    cplat_monotonic_time until_one = {0, 0};
+    potr_internal_optional_monotonic_time until_one = potr_internal_optional_monotonic_time_none();
     size_t requesting_two = 99;
-    cplat_monotonic_time until_two = {0, 0};
+    potr_internal_optional_monotonic_time until_two = potr_internal_optional_monotonic_time_none();
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.health_timeout = DisabledTime();
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
@@ -702,11 +724,11 @@ TEST(receiverReportTest, flow_suppressed_multicast_count_threshold)
     {
         receivers[i] = AddReceiver(&ctx, 1, now_ms, 0);
     }
-    receivers[0]->flow_request_expires_at = MonoMs(1300);
+    potr_internal_optional_monotonic_time_set(&receivers[0]->flow_request_expires_at, MonoMs(1300));
     // Pre-Assert
     // Act
     int actual_one = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(now_ms), 0U, &requesting_one, &until_one);
-    receivers[1]->flow_request_expires_at = MonoMs(1300);
+    potr_internal_optional_monotonic_time_set(&receivers[1]->flow_request_expires_at, MonoMs(1300));
     int actual_two = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(now_ms), 0U, &requesting_two, &until_two);
     // [手順] - 活動中 10 台のうち 1 台、続いて 2 台が要求中の状態で判定する。
     // Assert
@@ -727,9 +749,9 @@ TEST(receiverReportTest, flow_suppressed_multicast_active_below_count)
     potr_context ctx = {};
     uint64_t now_ms = 1000;
     size_t requesting = 99;
-    cplat_monotonic_time until_ms = {0, 0};
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     size_t requesting_partial = 99;
-    cplat_monotonic_time until_partial = {0, 0};
+    potr_internal_optional_monotonic_time until_partial = potr_internal_optional_monotonic_time_none();
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.health_timeout = DisabledTime();
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
@@ -745,10 +767,10 @@ TEST(receiverReportTest, flow_suppressed_multicast_active_below_count)
     EXPECT_EQ(1U, requesting); // [確認_正常系] - 要求中の受信者数が 1 であること。
     EXPECT_EQ(1300U, until_ms); // [確認_正常系] - 最も早い期限が要求の期限であること。
     // Arrange_2
-    receiver->flow_request_expires_at = MonoMs(0);
+    potr_internal_optional_monotonic_time_clear(&receiver->flow_request_expires_at);
     AddReceiver(&ctx, 1, now_ms, 0);
     AddReceiver(&ctx, 1, now_ms, 0);
-    ctx.receivers->flow_request_expires_at = MonoMs(1300);
+    potr_internal_optional_monotonic_time_set(&ctx.receivers->flow_request_expires_at, MonoMs(1300));
     // Act_2
     int actual_partial = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(now_ms), 0U, &requesting_partial, &until_partial);
     // [手順] - 活動中 3 台のうち 1 台だけが要求中の状態で判定する。
@@ -768,9 +790,9 @@ TEST(receiverReportTest, flow_suppressed_multicast_count_exceeds_active)
     potr_context ctx = {};
     uint64_t now_ms = 1000;
     size_t requesting_two = 99;
-    cplat_monotonic_time until_two = {0, 0};
+    potr_internal_optional_monotonic_time until_two = potr_internal_optional_monotonic_time_none();
     size_t requesting_three = 99;
-    cplat_monotonic_time until_three = {0, 0};
+    potr_internal_optional_monotonic_time until_three = potr_internal_optional_monotonic_time_none();
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.health_timeout = DisabledTime();
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
@@ -781,12 +803,12 @@ TEST(receiverReportTest, flow_suppressed_multicast_count_exceeds_active)
     {
         receivers[i] = AddReceiver(&ctx, 1, now_ms, 0);
     }
-    receivers[0]->flow_request_expires_at = MonoMs(1300);
-    receivers[1]->flow_request_expires_at = MonoMs(1300);
+    potr_internal_optional_monotonic_time_set(&receivers[0]->flow_request_expires_at, MonoMs(1300));
+    potr_internal_optional_monotonic_time_set(&receivers[1]->flow_request_expires_at, MonoMs(1300));
     // Pre-Assert
     // Act
     int actual_two = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(now_ms), 0U, &requesting_two, &until_two);
-    receivers[2]->flow_request_expires_at = MonoMs(1300);
+    potr_internal_optional_monotonic_time_set(&receivers[2]->flow_request_expires_at, MonoMs(1300));
     int actual_three = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(now_ms), 0U, &requesting_three, &until_three);
     // [手順] - 活動中 3 台のうち 2 台、続いて 3 台が要求中の状態で判定する。
     // Assert
@@ -807,9 +829,9 @@ TEST(receiverReportTest, flow_suppressed_multicast_percent_threshold)
     potr_context ctx = {};
     uint64_t now_ms = 1000;
     size_t requesting_four = 99;
-    cplat_monotonic_time until_four = {0, 0};
+    potr_internal_optional_monotonic_time until_four = potr_internal_optional_monotonic_time_none();
     size_t requesting_five = 99;
-    cplat_monotonic_time until_five = {0, 0};
+    potr_internal_optional_monotonic_time until_five = potr_internal_optional_monotonic_time_none();
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.health_timeout = DisabledTime();
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
@@ -822,12 +844,12 @@ TEST(receiverReportTest, flow_suppressed_multicast_percent_threshold)
     }
     for (int i = 0; i < 4; i++)
     {
-        receivers[i]->flow_request_expires_at = MonoMs(1300);
+        potr_internal_optional_monotonic_time_set(&receivers[i]->flow_request_expires_at, MonoMs(1300));
     }
     // Pre-Assert
     // Act
     int actual_four = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(now_ms), 0U, &requesting_four, &until_four);
-    receivers[4]->flow_request_expires_at = MonoMs(1300);
+    potr_internal_optional_monotonic_time_set(&receivers[4]->flow_request_expires_at, MonoMs(1300));
     int actual_five = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(now_ms), 0U, &requesting_five, &until_five);
     // [手順] - 活動中 10 台のうち 4 台、続いて 5 台が要求中の状態で判定する。
     // Assert
@@ -848,7 +870,7 @@ TEST(receiverReportTest, flow_suppressed_broadcast_without_condition)
     potr_context ctx = {};
     uint64_t now_ms = 1000;
     size_t requesting = 99;
-    cplat_monotonic_time until_ms = {0, 0};
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     ctx.service.type = POTR_TYPE_BROADCAST;
     ctx.health_timeout = DisabledTime();
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
@@ -876,7 +898,7 @@ TEST(receiverReportTest, flow_suppressed_counts_requesting_inactive_receivers)
     potr_context ctx = {};
     uint64_t now_ms = 1000;
     size_t requesting = 99;
-    cplat_monotonic_time until_ms = {0, 0};
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.health_timeout = DisabledTime();
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
@@ -904,7 +926,7 @@ TEST(receiverReportTest, flow_suppressed_until_is_earliest_expiry)
     potr_context ctx = {};
     uint64_t now_ms = 1000;
     size_t requesting = 99;
-    cplat_monotonic_time until_ms = {0, 0};
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     ctx.service.type = POTR_TYPE_UNICAST;
     ctx.health_timeout = DisabledTime();
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
@@ -933,7 +955,7 @@ TEST(receiverReportTest, flow_suppressed_null_arguments_return_zero)
     potr_context ctx = {};
     uint64_t now_ms = 1000;
     size_t requesting = 99;
-    cplat_monotonic_time until_ms = {0, 0};
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     ctx.service.type = POTR_TYPE_UNICAST;
     ctx.health_timeout = DisabledTime();
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
@@ -963,9 +985,9 @@ TEST(receiverReportTest, flow_suppressed_unicast_send_limit_reached)
     potr_context ctx = {};
     uint64_t now_ms = 1000;
     size_t tracked_below = 99;
-    cplat_monotonic_time until_below = {0, 0};
+    potr_internal_optional_monotonic_time until_below = potr_internal_optional_monotonic_time_none();
     size_t tracked_reached = 99;
-    cplat_monotonic_time until_reached = {0, 0};
+    potr_internal_optional_monotonic_time until_reached = potr_internal_optional_monotonic_time_none();
     ctx.service.type = POTR_TYPE_UNICAST;
     ctx.health_timeout = DisabledTime();
     ctx.flow_control_config.request_lifetime = SpanMs(300);
@@ -983,7 +1005,8 @@ TEST(receiverReportTest, flow_suppressed_unicast_send_limit_reached)
     // Assert
     EXPECT_EQ(0, actual_below);       // [確認_正常系] - 送出上限の手前では抑制しないこと。
     EXPECT_EQ(1U, tracked_below);     // [確認_正常系] - 送出上限を保持している受信者を 1 として返すこと。
-    EXPECT_EQ(0U, until_below);       // [確認_正常系] - 「止める状態」の受信者がないため 0 であること。
+    EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(
+        &until_below));               // [確認_正常系] - 「止める状態」の受信者がないため未設定であること。
     EXPECT_EQ(1, actual_reached);     // [確認_正常系] - 送出上限に達したら抑制すること。
     EXPECT_EQ(1U, tracked_reached);   // [確認_正常系] - 送出上限を保持している受信者を 1 として返すこと。
     EXPECT_EQ(1300U, until_reached);  // [確認_正常系] - 止まった時点 1000 に有効期限 300 を加えた時刻を返すこと。
@@ -1000,7 +1023,7 @@ TEST(receiverReportTest, flow_suppressed_send_limit_expires_after_lifetime)
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     size_t tracked = 99;
-    cplat_monotonic_time until_ms = {0, 0};
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     ctx.service.type = POTR_TYPE_UNICAST;
     ctx.health_timeout = DisabledTime();
     ctx.flow_control_config.request_lifetime = SpanMs(300);
@@ -1019,7 +1042,7 @@ TEST(receiverReportTest, flow_suppressed_send_limit_expires_after_lifetime)
     // [手順] - 止まった時点から 299 [ms] 後に判定する。
     receiver->flow_limit_received_at = MonoMs(1200);
     int actual_extended = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1300U), 100U, &tracked, &until_ms);
-    cplat_monotonic_time until_extended = until_ms;
+    potr_internal_optional_monotonic_time until_extended = until_ms;
     // [手順] - 時刻 1200 に同じ送出上限のフロー制御パケットを受理した後、時刻 1300 に判定する。
     int actual_expired = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1500U), 100U, &tracked, &until_ms);
     size_t tracked_expired = tracked;
@@ -1044,7 +1067,7 @@ TEST(receiverReportTest, flow_suppressed_send_limit_wraps_sequence)
     potr_context ctx = {};
     uint64_t now_ms = 1000;
     size_t tracked = 99;
-    cplat_monotonic_time until_ms = {0, 0};
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     uint32_t next_seqs[4] = {0xFFFFFFFEU, 0xFFFFFFFFU, 4U, 5U};
     int expected[4] = {0, 0, 0, 1};
     int actual[4] = {};
@@ -1060,7 +1083,7 @@ TEST(receiverReportTest, flow_suppressed_send_limit_wraps_sequence)
     // Act
     for (size_t i = 0; i < 4; i++)
     {
-        receiver->flow_limit_stalled_at = MonoMs(0);
+        potr_internal_optional_monotonic_time_clear(&receiver->flow_limit_stalled_at);
         actual[i] = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(now_ms), next_seqs[i], &tracked, &until_ms);
     }
     // [手順] - 次の通番を 0xFFFFFFFE、0xFFFFFFFF、4、5 として判定する。
@@ -1083,9 +1106,9 @@ TEST(receiverReportTest, flow_suppressed_multicast_counts_send_limit_reached)
     potr_context ctx = {};
     uint64_t now_ms = 1000;
     size_t tracked_one = 99;
-    cplat_monotonic_time until_one = {0, 0};
+    potr_internal_optional_monotonic_time until_one = potr_internal_optional_monotonic_time_none();
     size_t tracked_two = 99;
-    cplat_monotonic_time until_two = {0, 0};
+    potr_internal_optional_monotonic_time until_two = potr_internal_optional_monotonic_time_none();
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.health_timeout = DisabledTime();
     ctx.flow_control_config.request_lifetime = SpanMs(300);
@@ -1614,7 +1637,8 @@ TEST(receiverReportTest, flow_control_query_rejected_and_unlimited_clears_limit)
     EXPECT_EQ(POTR_OK, unlimited_ret);       // [確認_正常系] - 状態「上限なし」を受理すること。
     ASSERT_NE(nullptr, ctx.receivers);       // [確認_正常系] - 受信者 1 の記録があること。
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_UNLIMITED, ctx.receivers->flow_send_limit); // [確認_正常系] - 状態が「上限なし (通知済み)」になること。
-    EXPECT_TRUE(SameTime(MonoMs(0U), ctx.receivers->flow_request_expires_at)); // [確認_正常系] - 抑制の要求の期限が 0 に戻ること。
+    EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(
+        &ctx.receivers->flow_request_expires_at)); // [確認_正常系] - 抑制の要求の期限が未設定に戻ること。
     // Cleanup
     FreeReceivers(&ctx);
 }
@@ -1632,7 +1656,7 @@ TEST(receiverReportTest, unicast_last_packet_keeps_limit_and_no_peer_recovers_wi
     potr_packet report_with_limit = {};
     potr_packet report = {};
     size_t tracked = 0U;
-    cplat_monotonic_time until_ms = {0, 0};
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     ctx.service.type = POTR_TYPE_UNICAST;
     ctx.role = POTR_ROLE_SENDER;
     ctx.flow_control_config.request_lifetime = SpanMs(500U);
@@ -1694,11 +1718,11 @@ TEST(receiverReportTest, unicast_idle_send_clamps_limit_at_lifetime)
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     size_t tracked = 0U;
-    cplat_monotonic_time until_ms = {0, 0};
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     ctx.service.type = POTR_TYPE_UNICAST;
     ctx.role = POTR_ROLE_SENDER;
     ctx.flow_control_config.request_lifetime = SpanMs(500U);
-    ctx.flow_last_data_send_at = MonoMs(1000);
+    potr_internal_optional_monotonic_time_set(&ctx.flow_last_data_send_at, MonoMs(1000));
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
@@ -1881,7 +1905,7 @@ TEST(receiverReportTest, unicast_new_receiver_inherits_handle_initial_base_seq)
     potr_context ctx = {};
     uint64_t now_ms = 1000U;
     size_t tracked = 0U;
-    cplat_monotonic_time until_ms = {0, 0};
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     ctx.service.type = POTR_TYPE_UNICAST;
     ctx.role = POTR_ROLE_SENDER;
     ctx.flow_control_config.request_lifetime = SpanMs(500U);
@@ -2000,7 +2024,7 @@ TEST(receiverReportTest, flow_suppressed_excludes_at_grace_boundary_and_resumes)
     potr_context ctx = {};
     uint64_t now_ms = 1000U;
     size_t tracked = 0U;
-    cplat_monotonic_time until_ms = {0, 0};
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     SetupExclusionSender(&ctx, 1U, 10U, 200U, 1U);
     ctx.send_window.next_seq = 100U;
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([&](cplat_monotonic_time *out) {
@@ -2019,17 +2043,17 @@ TEST(receiverReportTest, flow_suppressed_excludes_at_grace_boundary_and_resumes)
     // Pre-Assert
     // Act
     int sup_0 = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1000U), 100U, &tracked, &until_ms);
-    cplat_monotonic_time until_0 = until_ms;
+    potr_internal_optional_monotonic_time until_0 = until_ms;
     int sup_50 = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1050U), 100U, &tracked, &until_ms);
     int sup_100 = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1100U), 100U, &tracked, &until_ms);
     int sup_150 = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1150U), 100U, &tracked, &until_ms);
     int sup_199 = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1199U), 100U, &tracked, &until_ms);
-    cplat_monotonic_time until_199 = until_ms;
+    potr_internal_optional_monotonic_time until_199 = until_ms;
     int excluded_at_199 = FindReceiver(&ctx, 1U)->flow_excluded;
     // [手順] - 50 [ms] 刻みで 199 [ms] まで進める。
     int sup_200 = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1200U), 100U, &tracked, &until_ms);
     size_t tracked_200 = tracked;
-    cplat_monotonic_time until_200 = until_ms;
+    potr_internal_optional_monotonic_time until_200 = until_ms;
     // [手順] - 猶予時間ちょうど (200 [ms]) で判定する。
     now_ms = 1210U;
     int ret_sup_after = AcceptFlowControl(&ctx, 1U, (uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS, 100U);
@@ -2046,7 +2070,8 @@ TEST(receiverReportTest, flow_suppressed_excludes_at_grace_boundary_and_resumes)
     EXPECT_EQ(0, excluded_at_199);                               // [確認_正常系] - 猶予時間の直前では除外されないこと。
     EXPECT_EQ(0, sup_200);                                       // [確認_正常系] - 猶予時間に達して除外されると送信者が再開すること。
     EXPECT_EQ(1U, tracked_200);                                  // [確認_正常系] - 除外中の受信者を tracked に数えること。
-    EXPECT_EQ(0U, until_200);                                    // [確認_正常系] - 再開時は until_ms が 0 であること。
+    EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(
+        &until_200)); // [確認_正常系] - 再開時は until_ms が未設定であること。
     EXPECT_EQ(1, FindReceiver(&ctx, 1U)->flow_excluded);         // [確認_正常系] - 受信者 1 が除外されること。
     EXPECT_EQ(0, FindReceiver(&ctx, 1U)->flow_monitored);        // [確認_正常系] - 除外された受信者 1 が監視対象から外れること。
     EXPECT_EQ(0U, FindReceiver(&ctx, 1U)->flow_send_limit);      // [確認_正常系] - 監視対象から外れた受信者 1 の送出上限を破棄すること。
@@ -2067,7 +2092,7 @@ TEST(receiverReportTest, flow_suppressed_accum_increases_decays_and_counts_delay
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     size_t tracked = 0U;
-    cplat_monotonic_time until_ms = {0, 0};
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     SetupExclusionSender(&ctx, 1U, 10U, 200U, 1U);
     ctx.health_timeout = DisabledTime();
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
@@ -2083,7 +2108,7 @@ TEST(receiverReportTest, flow_suppressed_accum_increases_decays_and_counts_delay
     (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1090U), 0U, &tracked, &until_ms);
     cplat_timespan accum_after_90 = r1->flow_stall_accum;
     // [手順] - 90 [ms] の間、止める状態で判定する。
-    r1->flow_request_expires_at = MonoMs(0);
+    potr_internal_optional_monotonic_time_clear(&r1->flow_request_expires_at);
     int sup_released = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1180U), 0U, &tracked, &until_ms);
     cplat_timespan accum_after_decay_90 = r1->flow_stall_accum;
     size_t tracked_with_accum = tracked;
@@ -2098,7 +2123,7 @@ TEST(receiverReportTest, flow_suppressed_accum_increases_decays_and_counts_delay
     cplat_timespan accum_at_floor = r1->flow_stall_accum;
     size_t tracked_at_zero = tracked;
     // [手順] - 十分に時間を進めて積算が 0 で止まることを確認する。
-    r1->flow_request_expires_at = MonoMs(20000);
+    potr_internal_optional_monotonic_time_set(&r1->flow_request_expires_at, MonoMs(20000));
     (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(12000U), 0U, &tracked, &until_ms);
     (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(12090U), 0U, &tracked, &until_ms);
     cplat_timespan accum_before_gap = r1->flow_stall_accum;
@@ -2132,7 +2157,7 @@ TEST(receiverReportTest, flow_suppressed_respects_excluded_limit_and_zero_limit)
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     size_t tracked = 0U;
-    cplat_monotonic_time until_ms = {0, 0};
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     SetupExclusionSender(&ctx, 1U, 10U, 200U, 1U);
     ctx.health_timeout = DisabledTime();
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
@@ -2200,7 +2225,7 @@ TEST(receiverReportTest, flow_suppressed_global_slow_prevents_exclusion_regardle
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     size_t tracked = 0U;
-    cplat_monotonic_time until_ms = {0, 0};
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     SetupExclusionSender(&ctx, 1U, 0U, 100U, 1U);
     ctx.health_timeout = DisabledTime();
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
@@ -2214,7 +2239,7 @@ TEST(receiverReportTest, flow_suppressed_global_slow_prevents_exclusion_regardle
     // Act
     (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1000U), 0U, &tracked, &until_ms);
     (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1020U), 0U, &tracked, &until_ms);
-    r_first->flow_request_expires_at = MonoMs(5000);
+    potr_internal_optional_monotonic_time_set(&r_first->flow_request_expires_at, MonoMs(5000));
     (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1090U), 0U, &tracked, &until_ms);
     (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1130U), 0U, &tracked, &until_ms);
     int first_ex_by_accum = r_first->flow_excluded;
@@ -2254,7 +2279,7 @@ TEST(receiverReportTest, flow_suppressed_exclusion_tie_break_order)
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     size_t tracked = 0U;
-    cplat_monotonic_time until_ms = {0, 0};
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     SetupExclusionSender(&ctx, 2U, 0U, 100U, 1U);
     ctx.health_timeout = DisabledTime();
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
@@ -2270,7 +2295,7 @@ TEST(receiverReportTest, flow_suppressed_exclusion_tie_break_order)
     // Act
     (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1000U), 0U, &tracked, &until_ms);
     (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1020U), 0U, &tracked, &until_ms);
-    r_first->flow_request_expires_at = MonoMs(5000);
+    potr_internal_optional_monotonic_time_set(&r_first->flow_request_expires_at, MonoMs(5000));
     (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1090U), 0U, &tracked, &until_ms);
     (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1130U), 0U, &tracked, &until_ms);
     int first_ex_by_accum = r_first->flow_excluded;
@@ -2313,7 +2338,7 @@ TEST(receiverReportTest, flow_suppressed_unexclude_boundary_reset_and_wrap)
     potr_context ctx = {};
     uint64_t now_ms = 1000U;
     size_t tracked = 0U;
-    cplat_monotonic_time until_ms = {0, 0};
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     SetupExclusionSender(&ctx, 1U, 10U, 100U, 1U);
     ctx.health_timeout = SettingMs(2000);
     ctx.send_window.next_seq = 100U;
@@ -2400,7 +2425,7 @@ TEST(receiverReportTest, session_change_starts_with_zero_accum_and_not_excluded)
     potr_context ctx = {};
     uint64_t now_ms = 1000U;
     size_t tracked = 0U;
-    cplat_monotonic_time until_ms = {0, 0};
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     SetupExclusionSender(&ctx, 1U, 10U, 100U, 1U);
     ctx.send_window.next_seq = 100U;
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([&](cplat_monotonic_time *out) {
@@ -2442,7 +2467,7 @@ TEST(receiverReportTest, flow_suppressed_resolves_in_finite_time_continuous_and_
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     size_t tracked = 0U;
-    cplat_monotonic_time until_ms = {0, 0};
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     SetupExclusionSender(&ctx, 1U, 10U, 200U, 1U);
     ctx.health_timeout = DisabledTime();
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
@@ -2489,8 +2514,8 @@ TEST(receiverReportTest, flow_suppressed_resolves_in_finite_time_continuous_and_
     int alt_excluded = 0;
     for (int cycle = 0; cycle < 20 && !alt_excluded; cycle++)
     {
-        r1->flow_request_expires_at = MonoMs(t + 1000U);
-        r2->flow_request_expires_at = MonoMs(0);
+        potr_internal_optional_monotonic_time_set(&r1->flow_request_expires_at, MonoMs(t + 1000U));
+        potr_internal_optional_monotonic_time_clear(&r2->flow_request_expires_at);
         (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(t), 0U, &tracked, &until_ms);
         t += 40U;
         (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(t), 0U, &tracked, &until_ms);
@@ -2499,8 +2524,8 @@ TEST(receiverReportTest, flow_suppressed_resolves_in_finite_time_continuous_and_
             alt_excluded = 1;
             break;
         }
-        r1->flow_request_expires_at = MonoMs(0);
-        r2->flow_request_expires_at = MonoMs(t + 1000U);
+        potr_internal_optional_monotonic_time_clear(&r1->flow_request_expires_at);
+        potr_internal_optional_monotonic_time_set(&r2->flow_request_expires_at, MonoMs(t + 1000U));
         (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(t), 0U, &tracked, &until_ms);
         t += 10U;
         (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(t), 0U, &tracked, &until_ms);
@@ -2533,18 +2558,18 @@ TEST(receiverReportTest, global_slow_freezes_addition_decay_and_restarts_single_
     auto *healthy = AddReceiver(&ctx, 1, 1000U, 0U);
     healthy->flow_stall_accum = SpanFromLegacyAccumulatorUnits(90U);
     size_t tracked = 0U;
-    cplat_monotonic_time until_ms = {0, 0};
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     // [状態] - 上限 1、停止 2 台と、減算の確認用に積算 90 単位を持つ健全な受信者を用意する。
     // Pre-Assert
     // Act
     (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1000U), 0U, &tracked, &until_ms);
-    cplat_monotonic_time frozen_until = until_ms;
+    potr_internal_optional_monotonic_time frozen_until = until_ms;
     int both_stopped = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1300U), 0U, &tracked, &until_ms);
     cplat_timespan first_frozen = first->flow_stall_accum;
     cplat_timespan second_frozen = second->flow_stall_accum;
     cplat_timespan healthy_frozen = healthy->flow_stall_accum;
     int excluded_frozen = first->flow_excluded + second->flow_excluded;
-    second->flow_request_expires_at = MonoMs(0);
+    potr_internal_optional_monotonic_time_clear(&second->flow_request_expires_at);
     (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1300U), 0U, &tracked, &until_ms);
     int before_grace = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1499U), 0U, &tracked, &until_ms);
     int at_grace = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1500U), 0U, &tracked, &until_ms);
@@ -2590,7 +2615,7 @@ TEST(receiverReportTest, excluded_receiver_stopping_uses_request_or_report_limit
         auto *slow = AddReceiver(&ctx, 1, 1000U, 5000U);
         AddReceiver(&ctx, 1, 1000U, 0U);
         size_t tracked = 0U;
-        cplat_monotonic_time until_ms = {0, 0};
+        potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
         (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1000U), 100U, &tracked, &until_ms);
         (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1200U), 100U, &tracked, &until_ms);
         actual_accum[i] = slow->flow_stall_accum;
@@ -2622,7 +2647,7 @@ TEST(receiverReportTest, all_receivers_stopping_never_excludes_even_at_grace)
     auto *third = AddReceiver(&ctx, 1, 1000U, 10000U);
     first->flow_stall_accum = SpanFromLegacyAccumulatorUnits(1800U);
     size_t tracked = 0U;
-    cplat_monotonic_time until_ms = {0, 0};
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     // [状態] - 全員が抑制要求中で、1 台はすでに猶予時間の積算を持つ。
     // Pre-Assert
     // Act
@@ -2653,7 +2678,7 @@ TEST(receiverReportTest, short_stops_accumulate_using_previous_state)
     AddReceiver(&ctx, 1, 1000U, 0U);
     AddReceiver(&ctx, 1, 1000U, 0U);
     size_t tracked = 0U;
-    cplat_monotonic_time until_ms = {0, 0};
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     cplat_timespan accum[5] = {};
     // [状態] - 3 台中の 1 台だけが短い停止を繰り返す。
     // Pre-Assert
@@ -2661,14 +2686,14 @@ TEST(receiverReportTest, short_stops_accumulate_using_previous_state)
     for (uint64_t cycle = 0U; cycle < 5U; cycle++)
     {
         uint64_t start_ms = 1000U + cycle * 60U;
-        slow->flow_request_expires_at = MonoMs(5000);
+        potr_internal_optional_monotonic_time_set(&slow->flow_request_expires_at, MonoMs(5000));
         (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(start_ms), 0U, &tracked, &until_ms);
-        slow->flow_request_expires_at = MonoMs(0);
+        potr_internal_optional_monotonic_time_clear(&slow->flow_request_expires_at);
         (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(start_ms + 40U), 0U, &tracked, &until_ms);
         (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(start_ms + 60U), 0U, &tracked, &until_ms);
         accum[cycle] = slow->flow_stall_accum;
     }
-    slow->flow_request_expires_at = MonoMs(5000);
+    potr_internal_optional_monotonic_time_set(&slow->flow_request_expires_at, MonoMs(5000));
     (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1300U), 0U, &tracked, &until_ms);
     int before_grace = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1311U), 0U, &tracked, &until_ms);
     int at_grace = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1312U), 0U, &tracked, &until_ms);
@@ -2711,7 +2736,7 @@ TEST(receiverReportTest, inactive_exclusion_releases_budget_and_same_session_rej
     auto *slow = AddReceiver(&ctx, 1, 1900U, 5000U);
     AddReceiver(&ctx, 1, 1900U, 0U);
     size_t tracked = 0U;
-    cplat_monotonic_time until_ms = {0, 0};
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     // [状態] - 除外中の受信者は時刻 2000 で期限切れ、他の 2 台は活動中とする。
     // Pre-Assert
     // Act
@@ -2756,7 +2781,7 @@ TEST(receiverReportTest, unnotified_reports_cannot_extend_initial_stop_lifetime)
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     size_t tracked = 0U;
-    cplat_monotonic_time until_ms = {0, 0};
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     // [状態] - 初期 DATA 4 個を送出済みで、相手はセッションを採用していないため上限なしの REPORT を送る。
     // Pre-Assert
     // Act
@@ -2770,10 +2795,10 @@ TEST(receiverReportTest, unnotified_reports_cannot_extend_initial_stop_lifetime)
     now_ms = 2001U;
     int recovery_report = AcceptReport(&ctx, 1U, 0U, 0U);
     uint64_t recovery_limit = receiver->flow_send_limit;
-    cplat_monotonic_time recovery_stalled = receiver->flow_limit_stalled_at;
+    potr_internal_optional_monotonic_time recovery_stalled = receiver->flow_limit_stalled_at;
     int reopened = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(2001U), 4U, &tracked, &until_ms);
     int restopped = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(2010U), 8U, &tracked, &until_ms);
-    cplat_monotonic_time new_deadline = until_ms;
+    potr_internal_optional_monotonic_time new_deadline = until_ms;
     ctx.send_window.next_seq = 8U;
     now_ms = 2011U;
     int notified_report = AcceptReport(&ctx, 1U, 1U, 20U);
@@ -2787,7 +2812,8 @@ TEST(receiverReportTest, unnotified_reports_cannot_extend_initial_stop_lifetime)
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_NO_PEER, no_peer); // [確認_正常系] - 相手なしへ移ること。
     EXPECT_EQ(POTR_OK, recovery_report); // [確認_正常系] - 復帰契機の REPORT を受理すること。
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_UNNOTIFIED | 4U, recovery_limit); // [確認_正常系] - その時点の通番を基準に戻ること。
-    EXPECT_EQ(0U, recovery_stalled); // [確認_正常系] - 復帰時に停止開始時刻をリセットすること。
+    EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(
+        &recovery_stalled)); // [確認_正常系] - 復帰時に停止開始時刻を未設定へ戻すこと。
     EXPECT_EQ(0, reopened); // [確認_正常系] - 新しい初期幅で追加の DATA を送れること。
     EXPECT_EQ(1, restopped); // [確認_正常系] - 新しい初期幅を使い切ると待つこと。
     EXPECT_TRUE(SameTime(MonoMs(3010U), new_deadline)); // [確認_正常系] - 次の停止開始から新しく有効期限を数えること。
@@ -3166,7 +3192,7 @@ TEST(receiverReportTest, multicast_monitored_limit_expiry_uses_last_packet_and_r
     uint64_t now_ms = 1000U;
     uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
     size_t tracked = 0U;
-    cplat_monotonic_time until_ms = {0, 0};
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     SetupMonitoringSender(&ctx, 1U);
     ctx.flow_control_config.request_lifetime = SpanMs(500U);
     ctx.flow_control_config.excluded_receiver_count = 0U;
@@ -3331,7 +3357,7 @@ TEST(receiverReportTest, unicast_never_sent_clamps_from_first_report)
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     size_t tracked = 0U;
-    cplat_monotonic_time until_ms = {0, 0};
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     // [状態] - 未通知で DATA を一度も送っていない unicast の通知時刻を制御する。
     // Pre-Assert
     // Act

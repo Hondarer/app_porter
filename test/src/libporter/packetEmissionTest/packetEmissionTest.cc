@@ -256,7 +256,7 @@ TEST(packetEmissionTest, replayed_tcp_ping_does_not_change_receive_state)
     ctx.peer_session_id = 7;
     ctx.path_logical_alive[0] = 1;
     cplat_atomic_store_u8(&ctx.path_ping_state[0], POTR_PING_STATE_UNDEFINED, CPLAT_MEMORY_ORDER_RELAXED);
-    ctx.tcp_last_ping_recv_at[0] = cplat_monotonic_time{123, 0};
+    potr_internal_optional_monotonic_time_set(&ctx.tcp_last_ping_recv_at[0], cplat_monotonic_time{123, 0});
     uint8_t key[POTR_CRYPTO_KEY_SIZE] = {};
     uint8_t plaintext[64] = {};
     ctx.recv_crypto_buf = plaintext;
@@ -297,8 +297,9 @@ TEST(packetEmissionTest, replayed_tcp_ping_does_not_change_receive_state)
     EXPECT_EQ(1, ctx.path_logical_alive[0]); // [確認_異常系] - 論理経路状態を変更しないこと。
     EXPECT_EQ(POTR_PING_STATE_UNDEFINED, cplat_atomic_load_u8(&ctx.path_ping_state[0], CPLAT_MEMORY_ORDER_RELAXED));
     // [確認_異常系] - 経路の PING 受信状態を変更しないこと。
-    EXPECT_EQ(123, ctx.tcp_last_ping_recv_at[0].tv_sec);
-    EXPECT_EQ(0, ctx.tcp_last_ping_recv_at[0].tv_nsec);
+    EXPECT_TRUE(potr_internal_optional_monotonic_time_is_set(&ctx.tcp_last_ping_recv_at[0]));
+    EXPECT_EQ(123, ctx.tcp_last_ping_recv_at[0].value.tv_sec);
+    EXPECT_EQ(0, ctx.tcp_last_ping_recv_at[0].value.tv_nsec);
     // [確認_異常系] - 最終受信時刻を変更しないこと。
     EXPECT_EQ(0, std::memcmp(&before, &ctx.replay_window, sizeof(before))); // [確認_異常系] - リプレイ窓を変更しないこと。
 }

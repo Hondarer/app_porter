@@ -466,7 +466,7 @@ void thread_recv_window_check_reorder_timeout(thread_recv_slot *slot)
     {
         raw_session_disconnect(slot);
         *slot->peer_session_known = 0;
-        slot->last_recv_at->tv_sec = 0;
+        potr_internal_optional_monotonic_time_clear(slot->last_recv_at);
         /*
          * サービスまたはピアを作る時点で同じ window_size と max_payload で確保したウィンドウの状態をリセットするだけで
          * 再確保が起きないため、戻り値は明示的に破棄する。
@@ -843,16 +843,17 @@ static int nack_is_duplicate(thread_recv_slot *slot, uint32_t ack_num)
     /*
      * マルチキャストやブロードキャストでは複数の受信者から同じ ack_num の NACK が届き、
      * 同一受信者も再送完了前に NACK を繰り返すことがある。
-     * 200 ms 内の同一 ack_num は重複と判定する。processed_at のゼロ値は未使用要素を表す。
+     * 200 ms 内の同一 ack_num は重複と判定する。processed_at の未設定は未使用要素を表す。
      */
     for (dedup_idx = 0; dedup_idx < (int)POTR_NACK_DEDUP_SLOTS; dedup_idx++)
     {
         const potr_internal_nack_dedup_entry *entry = &slot->nack_dedup_buf[dedup_idx];
         cplat_timespan elapsed = {0, 0};
         int order = 0;
-        if ((entry->processed_at.tv_sec != 0 || entry->processed_at.tv_nsec != 0) && entry->ack_num == ack_num)
+
+        if (potr_internal_optional_monotonic_time_is_set(&entry->processed_at) && entry->ack_num == ack_num)
         {
-            if (cplat_monotonic_time_difference(&now, &entry->processed_at, &elapsed) != CPLAT_OK ||
+            if (cplat_monotonic_time_difference(&now, &entry->processed_at.value, &elapsed) != CPLAT_OK ||
                 cplat_timespan_compare(&elapsed, &dedup_interval, &order) != CPLAT_OK)
             {
                 cplat_atomic_store_i32(&slot->ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
@@ -868,7 +869,7 @@ static int nack_is_duplicate(thread_recv_slot *slot, uint32_t ack_num)
 
     /* 重複でなければ循環バッファーへ記録し、最も古い要素から順に上書きする。 */
     slot->nack_dedup_buf[*slot->nack_dedup_next].ack_num = ack_num;
-    slot->nack_dedup_buf[*slot->nack_dedup_next].processed_at = now;
+    potr_internal_optional_monotonic_time_set(&slot->nack_dedup_buf[*slot->nack_dedup_next].processed_at, now);
     *slot->nack_dedup_next = (uint8_t)((*slot->nack_dedup_next + 1U) % POTR_NACK_DEDUP_SLOTS);
 
     return 0;

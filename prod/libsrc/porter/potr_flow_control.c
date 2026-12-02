@@ -62,10 +62,13 @@ typedef struct flow_account
     struct flow_account *next; /**< 次の相手 (N:1 モードのみ)。 */
     uint64_t occupancy;        /**< コールバックから復帰していない DATA のバイト数。 */
     uint64_t max_packet_size;  /**< 現在のセッションで受信した DATA パケット 1 個の展開後の大きさの最大値 [byte]。 */
-    cplat_monotonic_time next_request_at;       /**< 抑制の要求を次に再送する時刻。requesting が 1 の間だけ有効。 */
-    cplat_monotonic_time last_data_at;          /**< 相手から最後に DATA を受理した時刻。ゼロ値は未受理。 */
-    cplat_monotonic_time last_limit_advance_at; /**< 送出上限を進める通知の送出に最後に成功した時刻。ゼロ値は未記録。 */
-    cplat_monotonic_time last_active_at; /**< 相手から最後に DATA または問い合わせを受理した時刻。ゼロ値は未受理。 */
+    potr_internal_optional_monotonic_time
+        next_request_at; /**< 抑制の要求を次に再送する時刻。requesting が 1 の間だけ有効。未設定はすぐ再送する。 */
+    potr_internal_optional_monotonic_time last_data_at; /**< 相手から最後に DATA を受理した時刻。未設定は未受理。 */
+    potr_internal_optional_monotonic_time
+        last_limit_advance_at; /**< 送出上限を進める通知の送出に最後に成功した時刻。未設定は未記録。 */
+    potr_internal_optional_monotonic_time
+        last_active_at;        /**< 相手から最後に DATA または問い合わせを受理した時刻。未設定は未受理。 */
     uint64_t last_grant_seq;   /**< 最後に許可数 1 以上の送出上限を知らせた順序番号。0 = 一度も許可を受けていない。 */
     uint64_t last_try_epoch;   /**< 順番の許可の走査で送出を試した世代番号。同一走査での再試行を防ぐ。 */
     cplat_utc_time session_ts; /**< 相手のセッション開始時刻。 */
@@ -153,25 +156,27 @@ static void notify_state(potr_context *ctx, struct potr_internal_flow_control *f
 static void notify_unlimited(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account);
 static void adopt_session(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account,
                           uint32_t session_id, const cplat_utc_time *session_ts);
-static cplat_monotonic_time next_request_time(const potr_context *ctx, cplat_monotonic_time now);
+static potr_internal_optional_monotonic_time next_request_time(const potr_context *ctx,
+                                                               potr_internal_optional_monotonic_time now);
 static void start_request(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account,
-                          cplat_monotonic_time now);
+                          potr_internal_optional_monotonic_time now);
 static void judge_progress(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account);
 static int uses_query_udp(potr_type type);
 static void tick_account(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account,
                          cplat_monotonic_time now);
 static void on_monitor_list(potr_context *ctx, const potr_packet *pkt);
 static void on_query(potr_context *ctx, struct potr_internal_peer_context *peer, const potr_packet *pkt);
-static cplat_timespan recheck_wait(cplat_monotonic_time now, cplat_monotonic_time until);
+static cplat_timespan recheck_wait(cplat_monotonic_time now, potr_internal_optional_monotonic_time until);
 static uint32_t read_next_seq(const potr_internal_window *window, cplat_local_lock *window_mutex);
-static cplat_monotonic_time earlier_monotonic_time(cplat_monotonic_time current, cplat_monotonic_time candidate);
+static potr_internal_optional_monotonic_time earlier_monotonic_time(potr_internal_optional_monotonic_time current,
+                                                                    potr_internal_optional_monotonic_time candidate);
 static cplat_monotonic_time later_monotonic_time(cplat_monotonic_time first, cplat_monotonic_time second);
 static void send_monitor_list(potr_context *ctx, const potr_internal_packet_session_hdr *list, size_t count);
 static void send_monitor_list_on_stall(potr_context *ctx, cplat_monotonic_time now);
-static int query_timer_due_typed(cplat_monotonic_time *next_at, cplat_timespan *interval, cplat_timespan max_interval,
-                                 cplat_monotonic_time now);
-static cplat_monotonic_time advance_query_timer(potr_context *ctx, struct potr_internal_peer_context *peer,
-                                                cplat_monotonic_time now);
+static int query_timer_due_typed(potr_internal_optional_monotonic_time *next_at, cplat_timespan *interval,
+                                 cplat_timespan max_interval, cplat_monotonic_time now);
+static potr_internal_optional_monotonic_time
+advance_query_timer(potr_context *ctx, struct potr_internal_peer_context *peer, cplat_monotonic_time now);
 static int finish_limit_expiry(potr_context *ctx, uint64_t send_limit, cplat_monotonic_time received_at,
                                cplat_monotonic_time last_packet_at);
 static int expire_limit_if_unchanged(potr_context *ctx, uint64_t send_limit, cplat_monotonic_time received_at,
@@ -431,7 +436,8 @@ int potr_internal_flow_control_admit(potr_context *ctx, potr_peer_id peer_id, ui
 {
     struct potr_internal_flow_control *fc;
     flow_account *account;
-    cplat_monotonic_time now = {0, 0};
+    cplat_monotonic_time now_value;
+    potr_internal_optional_monotonic_time now = potr_internal_optional_monotonic_time_none();
     int result = POTR_OK;
 
     if (ctx == NULL || ctx->flow_control == NULL || session_ts == NULL)
@@ -447,8 +453,11 @@ int potr_internal_flow_control_admit(potr_context *ctx, potr_peer_id peer_id, ui
         return POTR_OK;
     }
 
-    /* 要求の再送時刻の取得に失敗した場合はゼロを使い、次の周期処理で再送します。 */
-    (void)cplat_monotonic_time_now(&now);
+    /* 要求の再送時刻の取得に失敗した場合は未設定にし、次の周期処理で再送します。 */
+    if (cplat_monotonic_time_now(&now_value) == CPLAT_OK)
+    {
+        potr_internal_optional_monotonic_time_set(&now, now_value);
+    }
 
     cplat_local_lock_lock(fc->mutex, cplat_timespan_infinity());
     refresh_reply(ctx, fc);
@@ -601,16 +610,16 @@ void potr_internal_flow_control_on_received(potr_context *ctx, potr_peer_id peer
 
             has_now = 1;
 
-            if ((account->last_data_at.tv_sec != 0 || account->last_data_at.tv_nsec != 0) &&
+            if (potr_internal_optional_monotonic_time_is_set(&account->last_data_at) &&
                 !cplat_timespan_is_zero(half_lifetime_span) &&
-                cplat_monotonic_time_add_timespan(&account->last_data_at, &half_lifetime_span, &half_deadline) ==
+                cplat_monotonic_time_add_timespan(&account->last_data_at.value, &half_lifetime_span, &half_deadline) ==
                     CPLAT_OK &&
                 cplat_monotonic_time_compare(&now, &half_deadline, &order) == CPLAT_OK && order >= 0)
             {
                 idle_gap = 1;
             }
 
-            account->last_data_at = now;
+            potr_internal_optional_monotonic_time_set(&account->last_data_at, now);
 
             if (ctx->is_multi_peer && fc->receive_buffer_used != 0)
             {
@@ -652,7 +661,9 @@ void potr_internal_flow_control_on_received(potr_context *ctx, potr_peer_id peer
                 /* 許可を使い終えた時点で占有量が高ければ抑制を要求する。 */
                 if (exhausted != 0 && !below_resume(fc, account))
                 {
-                    start_request(ctx, fc, account, now);
+                    start_request(ctx, fc, account,
+                                  has_now != 0 ? potr_internal_optional_monotonic_time_some(now)
+                                               : potr_internal_optional_monotonic_time_none());
                     POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
                                "flow_control[service_id=%" PRId64 "]: peer=%u requested suppression at send limit"
                                " (occupancy=%" PRIu64 ")",
@@ -842,9 +853,11 @@ void potr_internal_flow_control_tick(potr_context *ctx, cplat_monotonic_time now
              */
             if (fc->receive_buffer_used != 0 && account->sending_active != 0 &&
                 !cplat_timespan_is_zero(ctx->flow_control_config.request_interval) &&
-                cplat_monotonic_time_add_timespan(&account->last_active_at, &ctx->flow_control_config.request_interval,
-                                                  &deadline) == CPLAT_OK &&
-                cplat_monotonic_time_compare(&now, &deadline, &order) == CPLAT_OK && order >= 0)
+                (!potr_internal_optional_monotonic_time_is_set(&account->last_active_at) ||
+                 (cplat_monotonic_time_add_timespan(&account->last_active_at.value,
+                                                    &ctx->flow_control_config.request_interval,
+                                                    &deadline) == CPLAT_OK &&
+                  cplat_monotonic_time_compare(&now, &deadline, &order) == CPLAT_OK && order >= 0)))
             {
                 clear_sending_active(fc, account);
             }
@@ -1022,7 +1035,8 @@ void potr_internal_flow_control_on_packet(potr_context *ctx, struct potr_interna
     uint8_t state = 0U;
     uint32_t send_limit = 0U;
     cplat_monotonic_time now;
-    cplat_monotonic_time expire_at = {0, 0};
+    cplat_monotonic_time request_deadline;
+    potr_internal_optional_monotonic_time expire_at = potr_internal_optional_monotonic_time_none();
 
     if (ctx == NULL || pkt == NULL)
     {
@@ -1064,18 +1078,18 @@ void potr_internal_flow_control_on_packet(potr_context *ctx, struct potr_interna
     {
         if (peer != NULL)
         {
-            peer->flow_request_expire_at = (cplat_monotonic_time){0, 0};
+            potr_internal_optional_monotonic_time_clear(&peer->flow_request_expire_at);
             peer->flow_limit_received_at = now;
             peer->flow_send_limit = POTR_FLOW_SEND_LIMIT_UNLIMITED;
-            peer->flow_limit_stalled_at = (cplat_monotonic_time){0, 0};
-            peer->flow_query_next_at = (cplat_monotonic_time){0, 0};
+            potr_internal_optional_monotonic_time_clear(&peer->flow_limit_stalled_at);
+            potr_internal_optional_monotonic_time_clear(&peer->flow_query_next_at);
             peer->flow_query_interval = cplat_timespan_zero();
             potr_internal_flow_control_peer_sync(ctx, peer);
         }
         else
         {
             cplat_local_lock_lock(ctx->flow_limit_mutex, cplat_timespan_infinity());
-            (void)potr_internal_monotonic_atomic_time_store(&ctx->flow_request_expire_at, expire_at);
+            (void)potr_internal_atomic_optional_monotonic_time_store(&ctx->flow_request_expire_at, expire_at);
             (void)potr_internal_monotonic_atomic_time_store(&ctx->flow_limit_received_at, now);
             cplat_atomic_store_u64(&ctx->flow_send_limit, POTR_FLOW_SEND_LIMIT_UNLIMITED, CPLAT_MEMORY_ORDER_RELEASE);
             cplat_local_lock_unlock(ctx->flow_limit_mutex);
@@ -1087,10 +1101,13 @@ void potr_internal_flow_control_on_packet(potr_context *ctx, struct potr_interna
 
     if (state == POTR_FLOW_CONTROL_STATE_SUPPRESS)
     {
-        if (cplat_monotonic_time_add_timespan(&now, &ctx->flow_control_config.request_lifetime, &expire_at) != CPLAT_OK)
+        if (cplat_monotonic_time_add_timespan(&now, &ctx->flow_control_config.request_lifetime, &request_deadline) !=
+            CPLAT_OK)
         {
             return;
         }
+
+        potr_internal_optional_monotonic_time_set(&expire_at, request_deadline);
     }
 
     /* 送出上限は、状態の値によらず上書きする。通番で表すため、重複して届いても判定は変わらない。 */
@@ -1100,7 +1117,7 @@ void potr_internal_flow_control_on_packet(potr_context *ctx, struct potr_interna
 
         if (old_state == POTR_FLOW_SEND_LIMIT_UNNOTIFIED || old_state == POTR_FLOW_SEND_LIMIT_NO_PEER)
         {
-            peer->flow_first_limit_at = now;
+            potr_internal_optional_monotonic_time_set(&peer->flow_first_limit_at, now);
         }
         peer->flow_request_expire_at = expire_at;
         peer->flow_limit_received_at = now;
@@ -1110,14 +1127,15 @@ void potr_internal_flow_control_on_packet(potr_context *ctx, struct potr_interna
     else
     {
         cplat_local_lock_lock(ctx->flow_limit_mutex, cplat_timespan_infinity());
-        (void)potr_internal_monotonic_atomic_time_store(&ctx->flow_request_expire_at, expire_at);
+        (void)potr_internal_atomic_optional_monotonic_time_store(&ctx->flow_request_expire_at, expire_at);
 
         uint64_t old_state =
             cplat_atomic_load_u64(&ctx->flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE) & POTR_FLOW_SEND_LIMIT_STATE_MASK;
 
         if (old_state == POTR_FLOW_SEND_LIMIT_UNNOTIFIED || old_state == POTR_FLOW_SEND_LIMIT_NO_PEER)
         {
-            (void)potr_internal_monotonic_atomic_time_store(&ctx->flow_first_limit_at, now);
+            (void)potr_internal_atomic_optional_monotonic_time_store(&ctx->flow_first_limit_at,
+                                                                     potr_internal_optional_monotonic_time_some(now));
         }
 
         /* 受けた時刻を先に書く。送出上限を読んだ送信スレッドが、対応する時刻を必ず読めるようにするためである。 */
@@ -1245,12 +1263,13 @@ void potr_internal_flow_control_on_peer_packet(potr_context *ctx, struct potr_in
             {
                 if (state == POTR_FLOW_SEND_LIMIT_UNNOTIFIED || state == POTR_FLOW_SEND_LIMIT_NO_PEER)
                 {
-                    peer->flow_first_limit_at = now;
+                    potr_internal_optional_monotonic_time_set(&peer->flow_first_limit_at, now);
                 }
                 peer->flow_limit_received_at = now;
                 peer->flow_send_limit = POTR_FLOW_SEND_LIMIT_HELD | (uint64_t)send_limit;
                 potr_internal_flow_control_peer_sync(ctx, peer);
-                if ((peer->flow_limit_stalled_at.tv_sec != 0 || peer->flow_limit_stalled_at.tv_nsec != 0) ||
+
+                if (potr_internal_optional_monotonic_time_is_set(&peer->flow_limit_stalled_at) ||
                     peer->flow_deferred_entries != 0)
                 {
                     potr_internal_send_queue_wake_flow(&ctx->send_queue);
@@ -1264,8 +1283,8 @@ void potr_internal_flow_control_on_peer_packet(potr_context *ctx, struct potr_in
 
             peer->flow_send_limit = POTR_FLOW_SEND_LIMIT_UNNOTIFIED | (uint64_t)next_seq;
             peer->flow_limit_received_at = now;
-            peer->flow_limit_stalled_at = (cplat_monotonic_time){0, 0};
-            peer->flow_query_next_at = (cplat_monotonic_time){0, 0};
+            potr_internal_optional_monotonic_time_clear(&peer->flow_limit_stalled_at);
+            potr_internal_optional_monotonic_time_clear(&peer->flow_query_next_at);
             peer->flow_query_interval = cplat_timespan_zero();
             potr_internal_flow_control_peer_sync(ctx, peer);
             potr_internal_flow_control_send_query(ctx, peer);
@@ -1305,7 +1324,8 @@ void potr_internal_flow_control_on_peer_packet(potr_context *ctx, struct potr_in
 
                 if (state == POTR_FLOW_SEND_LIMIT_UNNOTIFIED || state == POTR_FLOW_SEND_LIMIT_NO_PEER)
                 {
-                    (void)potr_internal_monotonic_atomic_time_store(&ctx->flow_first_limit_at, now);
+                    (void)potr_internal_atomic_optional_monotonic_time_store(
+                        &ctx->flow_first_limit_at, potr_internal_optional_monotonic_time_some(now));
                 }
                 (void)potr_internal_monotonic_atomic_time_store(&ctx->flow_limit_received_at, now);
                 if (cplat_atomic_compare_exchange_u64(&ctx->flow_send_limit, &current,
@@ -1434,8 +1454,7 @@ void potr_internal_flow_control_piggyback_complete(potr_context *ctx, potr_peer_
 int potr_internal_flow_control_suppressed(potr_context *ctx, cplat_monotonic_time now, cplat_timespan *wait,
                                           uint32_t *allowance)
 {
-    cplat_monotonic_time until = {0, 0};
-    cplat_monotonic_time zero_at = {0, 0};
+    potr_internal_optional_monotonic_time until = potr_internal_optional_monotonic_time_none();
     cplat_timespan zero_span = {0, 0};
     cplat_timespan retry_wait = {0, 0};
     uint32_t next_seq;
@@ -1456,7 +1475,7 @@ int potr_internal_flow_control_suppressed(potr_context *ctx, cplat_monotonic_tim
     /* close の開始後は抑制を無視し、送信キューに残っている DATA を送出する。 */
     if (cplat_atomic_load_i32(&ctx->close_requested, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
     {
-        ctx->flow_query_next_at = zero_at;
+        potr_internal_optional_monotonic_time_clear(&ctx->flow_query_next_at);
         ctx->flow_query_interval = zero_span;
         return 0;
     }
@@ -1474,14 +1493,14 @@ int potr_internal_flow_control_suppressed(potr_context *ctx, cplat_monotonic_tim
 
             if (pending == 0 && (state == POTR_FLOW_SEND_LIMIT_UNLIMITED || state == POTR_FLOW_SEND_LIMIT_NO_PEER))
             {
-                ctx->flow_query_next_at = zero_at;
+                potr_internal_optional_monotonic_time_clear(&ctx->flow_query_next_at);
                 ctx->flow_query_interval = zero_span;
                 return 0;
             }
 
             if (pending != 0)
             {
-                cplat_monotonic_time receiver_until = {0, 0};
+                potr_internal_optional_monotonic_time receiver_until = potr_internal_optional_monotonic_time_none();
                 cplat_atomic_store_i32(&ctx->flow_request_pending, 0, CPLAT_MEMORY_ORDER_RELEASE);
                 next_seq = read_next_seq(&ctx->send_window, ctx->send_window_mutex);
                 ctx->flow_receiver_limit_stalled = 0;
@@ -1497,7 +1516,7 @@ int potr_internal_flow_control_suppressed(potr_context *ctx, cplat_monotonic_tim
                 }
                 else
                 {
-                    ctx->flow_query_next_at = zero_at;
+                    potr_internal_optional_monotonic_time_clear(&ctx->flow_query_next_at);
                     ctx->flow_query_interval = zero_span;
                 }
                 if (suppressed == 0)
@@ -1509,7 +1528,7 @@ int potr_internal_flow_control_suppressed(potr_context *ctx, cplat_monotonic_tim
             {
                 cplat_monotonic_time received_at = {0, 0};
                 cplat_monotonic_time last_packet_at = {0, 0};
-                cplat_monotonic_time activity_at = {0, 0};
+                potr_internal_optional_monotonic_time activity_at = potr_internal_optional_monotonic_time_none();
                 cplat_monotonic_time limit_until = {0, 0};
                 potr_internal_send_limit_state limit_state;
 
@@ -1517,7 +1536,8 @@ int potr_internal_flow_control_suppressed(potr_context *ctx, cplat_monotonic_tim
                 (void)potr_internal_monotonic_atomic_time_load(&ctx->flow_last_packet_at, &last_packet_at);
                 if (state != POTR_FLOW_SEND_LIMIT_UNNOTIFIED)
                 {
-                    activity_at = later_monotonic_time(received_at, last_packet_at);
+                    potr_internal_optional_monotonic_time_set(&activity_at,
+                                                              later_monotonic_time(received_at, last_packet_at));
                 }
 
                 next_seq = read_next_seq(&ctx->send_window, ctx->send_window_mutex);
@@ -1531,8 +1551,9 @@ int potr_internal_flow_control_suppressed(potr_context *ctx, cplat_monotonic_tim
                         *wait = retry_wait;
                         return 1;
                     }
-                    ctx->flow_limit_stalled_at = zero_at;
-                    ctx->flow_query_next_at = zero_at;
+
+                    potr_internal_optional_monotonic_time_clear(&ctx->flow_limit_stalled_at);
+                    potr_internal_optional_monotonic_time_clear(&ctx->flow_query_next_at);
                     ctx->flow_query_interval = zero_span;
                     *allowance = UINT32_MAX;
                     return 0;
@@ -1540,20 +1561,22 @@ int potr_internal_flow_control_suppressed(potr_context *ctx, cplat_monotonic_tim
 
                 if (limit_state != POTR_SEND_LIMIT_REACHED)
                 {
-                    ctx->flow_query_next_at = zero_at;
+                    potr_internal_optional_monotonic_time_clear(&ctx->flow_query_next_at);
                     ctx->flow_query_interval = zero_span;
                     return 0;
                 }
-                until = earlier_monotonic_time(limit_until, advance_query_timer(ctx, NULL, now));
+
+                until = earlier_monotonic_time(potr_internal_optional_monotonic_time_some(limit_until),
+                                               advance_query_timer(ctx, NULL, now));
             }
         }
         else
         {
-            cplat_monotonic_time receiver_until = {0, 0};
+            potr_internal_optional_monotonic_time receiver_until = potr_internal_optional_monotonic_time_none();
 
             if (cplat_atomic_load_i32(&ctx->flow_request_pending, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
             {
-                ctx->flow_query_next_at = zero_at;
+                potr_internal_optional_monotonic_time_clear(&ctx->flow_query_next_at);
                 ctx->flow_query_interval = zero_span;
                 return 0;
             }
@@ -1573,7 +1596,7 @@ int potr_internal_flow_control_suppressed(potr_context *ctx, cplat_monotonic_tim
             }
             else
             {
-                ctx->flow_query_next_at = zero_at;
+                potr_internal_optional_monotonic_time_clear(&ctx->flow_query_next_at);
                 ctx->flow_query_interval = zero_span;
             }
             if (suppressed == 0)
@@ -1584,26 +1607,27 @@ int potr_internal_flow_control_suppressed(potr_context *ctx, cplat_monotonic_tim
     }
     else
     {
-        cplat_monotonic_time expire_at = {0, 0};
+        potr_internal_optional_monotonic_time expire_at = potr_internal_optional_monotonic_time_none();
         cplat_monotonic_time received_at = {0, 0};
         cplat_monotonic_time last_packet_at = {0, 0};
-        cplat_monotonic_time activity_at = {0, 0};
+        potr_internal_optional_monotonic_time activity_at = potr_internal_optional_monotonic_time_none();
         cplat_monotonic_time limit_until = {0, 0};
-        cplat_monotonic_time idle_since = ctx->flow_last_data_send_at;
+        potr_internal_optional_monotonic_time idle_since = ctx->flow_last_data_send_at;
         cplat_monotonic_time idle_deadline = {0, 0};
         uint64_t send_limit = cplat_atomic_load_u64(&ctx->flow_send_limit, CPLAT_MEMORY_ORDER_SEQ_CST);
         potr_internal_send_limit_state limit_state;
         int request_valid;
         int udp_query = uses_query_udp(ctx->service.type);
 
-        (void)potr_internal_monotonic_atomic_time_load(&ctx->flow_request_expire_at, &expire_at);
+        (void)potr_internal_atomic_optional_monotonic_time_load(&ctx->flow_request_expire_at, &expire_at);
         (void)potr_internal_monotonic_atomic_time_load(&ctx->flow_limit_received_at, &received_at);
-        request_valid = cplat_monotonic_time_compare(&expire_at, &now, &order) == CPLAT_OK && order > 0;
-        activity_at = received_at;
+        request_valid = potr_internal_optional_monotonic_time_is_set(&expire_at) &&
+                        cplat_monotonic_time_compare(&expire_at.value, &now, &order) == CPLAT_OK && order > 0;
+        potr_internal_optional_monotonic_time_set(&activity_at, received_at);
         if (udp_query)
         {
             (void)potr_internal_monotonic_atomic_time_load(&ctx->flow_last_packet_at, &last_packet_at);
-            activity_at = later_monotonic_time(received_at, last_packet_at);
+            potr_internal_optional_monotonic_time_set(&activity_at, later_monotonic_time(received_at, last_packet_at));
         }
         else
         {
@@ -1613,27 +1637,30 @@ int potr_internal_flow_control_suppressed(potr_context *ctx, cplat_monotonic_tim
         next_seq = read_next_seq(&ctx->send_window, ctx->send_window_mutex);
 
         /* UDP では、送信が途切れた許可を「次の通番 + 初期の幅」まで縮めます。 */
-        if (idle_since.tv_sec == 0 && idle_since.tv_nsec == 0)
+        if (!potr_internal_optional_monotonic_time_is_set(&idle_since))
         {
-            (void)potr_internal_monotonic_atomic_time_load(&ctx->flow_first_limit_at, &idle_since);
+            (void)potr_internal_atomic_optional_monotonic_time_load(&ctx->flow_first_limit_at, &idle_since);
         }
-        if (udp_query && (idle_since.tv_sec != 0 || idle_since.tv_nsec != 0) &&
-            cplat_monotonic_time_add_timespan(&idle_since, &ctx->flow_control_config.request_lifetime,
+
+        if (udp_query && potr_internal_optional_monotonic_time_is_set(&idle_since) &&
+            cplat_monotonic_time_add_timespan(&idle_since.value, &ctx->flow_control_config.request_lifetime,
                                               &idle_deadline) == CPLAT_OK &&
             cplat_monotonic_time_compare(&now, &idle_deadline, &order) == CPLAT_OK && order >= 0)
         {
             cplat_local_lock_lock(ctx->flow_limit_mutex, cplat_timespan_infinity());
             send_limit = cplat_atomic_load_u64(&ctx->flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
-            if (ctx->flow_last_data_send_at.tv_sec == 0 && ctx->flow_last_data_send_at.tv_nsec == 0)
+
+            if (!potr_internal_optional_monotonic_time_is_set(&ctx->flow_last_data_send_at))
             {
-                (void)potr_internal_monotonic_atomic_time_load(&ctx->flow_first_limit_at, &idle_since);
+                (void)potr_internal_atomic_optional_monotonic_time_load(&ctx->flow_first_limit_at, &idle_since);
             }
             else
             {
                 idle_since = ctx->flow_last_data_send_at;
             }
-            if ((idle_since.tv_sec != 0 || idle_since.tv_nsec != 0) &&
-                cplat_monotonic_time_add_timespan(&idle_since, &ctx->flow_control_config.request_lifetime,
+
+            if (potr_internal_optional_monotonic_time_is_set(&idle_since) &&
+                cplat_monotonic_time_add_timespan(&idle_since.value, &ctx->flow_control_config.request_lifetime,
                                                   &idle_deadline) == CPLAT_OK &&
                 cplat_monotonic_time_compare(&now, &idle_deadline, &order) == CPLAT_OK && order >= 0)
             {
@@ -1645,7 +1672,7 @@ int potr_internal_flow_control_suppressed(potr_context *ctx, cplat_monotonic_tim
 
         if (udp_query && (send_limit & POTR_FLOW_SEND_LIMIT_STATE_MASK) == POTR_FLOW_SEND_LIMIT_UNNOTIFIED)
         {
-            activity_at = zero_at;
+            potr_internal_optional_monotonic_time_clear(&activity_at);
         }
         limit_state = flow_send_limit_judge(send_limit, activity_at, &ctx->flow_limit_stalled_at, next_seq, now,
                                             ctx->flow_control_config.request_lifetime, &limit_until, allowance);
@@ -1658,12 +1685,13 @@ int potr_internal_flow_control_suppressed(potr_context *ctx, cplat_monotonic_tim
                 *wait = retry_wait;
                 return 1;
             }
-            ctx->flow_limit_stalled_at = zero_at;
+
+            potr_internal_optional_monotonic_time_clear(&ctx->flow_limit_stalled_at);
         }
 
         if (limit_state != POTR_SEND_LIMIT_REACHED)
         {
-            ctx->flow_query_next_at = zero_at;
+            potr_internal_optional_monotonic_time_clear(&ctx->flow_query_next_at);
             ctx->flow_query_interval = zero_span;
         }
 
@@ -1675,11 +1703,12 @@ int potr_internal_flow_control_suppressed(potr_context *ctx, cplat_monotonic_tim
         if (cplat_atomic_load_i32(&ctx->health_alive, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
         {
             cplat_local_lock_lock(ctx->flow_limit_mutex, cplat_timespan_infinity());
-            (void)potr_internal_monotonic_atomic_time_store(&ctx->flow_request_expire_at, zero_at);
+            (void)potr_internal_atomic_optional_monotonic_time_store(&ctx->flow_request_expire_at,
+                                                                     potr_internal_optional_monotonic_time_none());
             cplat_atomic_store_u64(&ctx->flow_send_limit, POTR_FLOW_SEND_LIMIT_NO_PEER, CPLAT_MEMORY_ORDER_RELEASE);
             cplat_local_lock_unlock(ctx->flow_limit_mutex);
-            ctx->flow_limit_stalled_at = zero_at;
-            ctx->flow_query_next_at = zero_at;
+            potr_internal_optional_monotonic_time_clear(&ctx->flow_limit_stalled_at);
+            potr_internal_optional_monotonic_time_clear(&ctx->flow_query_next_at);
             ctx->flow_query_interval = zero_span;
             *allowance = UINT32_MAX;
             return 0;
@@ -1691,7 +1720,7 @@ int potr_internal_flow_control_suppressed(potr_context *ctx, cplat_monotonic_tim
         }
         if (limit_state == POTR_SEND_LIMIT_REACHED)
         {
-            until = earlier_monotonic_time(until, limit_until);
+            until = earlier_monotonic_time(until, potr_internal_optional_monotonic_time_some(limit_until));
             if (udp_query)
             {
                 until = earlier_monotonic_time(until, advance_query_timer(ctx, NULL, now));
@@ -1786,7 +1815,7 @@ void potr_internal_flow_control_peer_mark_blocking(potr_context *ctx, potr_peer_
         peer->flow_blocking = 1;
         peer->flow_stall_accum = zero_span;
         peer->flow_stall_accum_decay_remainder = 0U;
-        peer->flow_stall_last_at = now;
+        potr_internal_optional_monotonic_time_set(&peer->flow_stall_last_at, now);
         /* 加算前の値は使わないため、戻り値は明示的に破棄する。 */
         (void)cplat_atomic_fetch_add_i32(&ctx->flow_blocking_peers, 1, CPLAT_MEMORY_ORDER_RELEASE);
     }
@@ -1795,10 +1824,10 @@ void potr_internal_flow_control_peer_mark_blocking(potr_context *ctx, potr_peer_
 
 /* Doxygen コメントは、宣言に記載 */
 
-void potr_internal_flow_control_note_queue_full(potr_context *ctx, cplat_monotonic_time now)
+void potr_internal_flow_control_note_queue_full(potr_context *ctx, potr_internal_optional_monotonic_time now)
 {
-    if (ctx == NULL || !ctx->is_multi_peer || (now.tv_sec == 0 && now.tv_nsec == 0) || ctx->peers_mutex == NULL ||
-        cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity()) != CPLAT_OK)
+    if (ctx == NULL || !ctx->is_multi_peer || !potr_internal_optional_monotonic_time_is_set(&now) ||
+        ctx->peers_mutex == NULL || cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity()) != CPLAT_OK)
     {
         return;
     }
@@ -1815,17 +1844,17 @@ void potr_internal_flow_control_note_queue_full(potr_context *ctx, cplat_monoton
 
 size_t potr_internal_flow_control_collect_slow_peers_locked(potr_context *ctx, cplat_monotonic_time now,
                                                             potr_peer_id *out_peers, cplat_timespan *out_accum,
-                                                            size_t max_out, cplat_monotonic_time *next_check)
+                                                            size_t max_out,
+                                                            potr_internal_optional_monotonic_time *next_check)
 {
-    cplat_monotonic_time full_at = {0, 0};
-    cplat_monotonic_time earliest = {0, 0};
+    potr_internal_optional_monotonic_time full_at = potr_internal_optional_monotonic_time_none();
+    potr_internal_optional_monotonic_time earliest = potr_internal_optional_monotonic_time_none();
     cplat_monotonic_time recheck_at = {0, 0};
     cplat_timespan grace = ctx != NULL ? ctx->flow_control_config.grace : cplat_timespan_zero();
     cplat_timespan recheck_span = {0, (int64_t)POTR_INTERNAL_FLOW_RECHECK_MS * INT64_C(1000000)};
     cplat_timespan elapsed = {0, 0};
     cplat_timespan remaining = {0, 0};
     cplat_timespan zero_span = {0, 0};
-    cplat_monotonic_time zero_at = {0, 0};
     size_t connected_count = 0U;
     size_t stopping_count = 0U;
     size_t previous_stopping_count = 0U;
@@ -1837,7 +1866,7 @@ size_t potr_internal_flow_control_collect_slow_peers_locked(potr_context *ctx, c
 
     if (next_check != NULL)
     {
-        *next_check = zero_at;
+        potr_internal_optional_monotonic_time_clear(next_check);
     }
     if (ctx == NULL || !ctx->is_multi_peer || ctx->peers == NULL ||
         cplat_atomic_load_i32(&ctx->close_requested, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
@@ -1855,8 +1884,9 @@ size_t potr_internal_flow_control_collect_slow_peers_locked(potr_context *ctx, c
         full_at = ctx->flow_queue_full_at;
     }
     cplat_atomic_store_i32(&ctx->flow_queue_full_pending, 0, CPLAT_MEMORY_ORDER_RELEASE);
-    ctx->flow_queue_full_at = zero_at;
-    if ((full_at.tv_sec == 0 && full_at.tv_nsec == 0) &&
+    potr_internal_optional_monotonic_time_clear(&ctx->flow_queue_full_at);
+
+    if (!potr_internal_optional_monotonic_time_is_set(&full_at) &&
         cplat_atomic_load_i32(&ctx->flow_blocking_peers, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
     {
         return 0U;
@@ -1891,10 +1921,15 @@ size_t potr_internal_flow_control_collect_slow_peers_locked(potr_context *ctx, c
             continue;
         }
         stopping = peer_state_locked(ctx, peer, now, 0, NULL);
-        if ((full_at.tv_sec != 0 || full_at.tv_nsec != 0) && peer->flow_deferred_entries > 0 && stopping != 0 &&
-            peer->flow_blocking == 0)
+        if (potr_internal_optional_monotonic_time_is_set(&full_at) && peer->flow_deferred_entries > 0 &&
+            stopping != 0 && peer->flow_blocking == 0)
         {
-            cplat_monotonic_time since = later_monotonic_time(full_at, peer->flow_deferred_since_at);
+            cplat_monotonic_time since = full_at.value;
+
+            if (potr_internal_optional_monotonic_time_is_set(&peer->flow_deferred_since_at))
+            {
+                since = later_monotonic_time(full_at.value, peer->flow_deferred_since_at.value);
+            }
             if (cplat_monotonic_time_compare(&since, &now, &order) == CPLAT_OK && order > 0)
             {
                 since = now;
@@ -1902,7 +1937,7 @@ size_t potr_internal_flow_control_collect_slow_peers_locked(potr_context *ctx, c
             peer->flow_blocking = 1;
             peer->flow_stall_accum = zero_span;
             peer->flow_stall_accum_decay_remainder = 0U;
-            peer->flow_stall_last_at = since;
+            potr_internal_optional_monotonic_time_set(&peer->flow_stall_last_at, since);
             peer->flow_last_stopping = stopping;
             (void)cplat_atomic_fetch_add_i32(&ctx->flow_blocking_peers, 1, CPLAT_MEMORY_ORDER_RELEASE);
         }
@@ -1910,9 +1945,10 @@ size_t potr_internal_flow_control_collect_slow_peers_locked(potr_context *ctx, c
         if (peer->flow_blocking != 0)
         {
             elapsed = zero_span;
-            if ((peer->flow_stall_last_at.tv_sec != 0 || peer->flow_stall_last_at.tv_nsec != 0))
+
+            if (potr_internal_optional_monotonic_time_is_set(&peer->flow_stall_last_at))
             {
-                if (cplat_monotonic_time_difference(&now, &peer->flow_stall_last_at, &elapsed) != CPLAT_OK)
+                if (cplat_monotonic_time_difference(&now, &peer->flow_stall_last_at.value, &elapsed) != CPLAT_OK)
                 {
                     elapsed = zero_span;
                 }
@@ -1922,7 +1958,8 @@ size_t potr_internal_flow_control_collect_slow_peers_locked(potr_context *ctx, c
                 peer->flow_stall_accum = flow_stall_accum_update(
                     peer->flow_stall_accum, elapsed, peer->flow_last_stopping, &peer->flow_stall_accum_decay_remainder);
             }
-            peer->flow_stall_last_at = now;
+
+            potr_internal_optional_monotonic_time_set(&peer->flow_stall_last_at, now);
             if (stopping == 0 && cplat_timespan_is_zero(peer->flow_stall_accum))
             {
                 potr_internal_flow_control_peer_clear_blocking(ctx, peer);
@@ -1950,7 +1987,7 @@ size_t potr_internal_flow_control_collect_slow_peers_locked(potr_context *ctx, c
             }
             if (cplat_monotonic_time_add_timespan(&now, &recheck_span, &recheck_at) == CPLAT_OK)
             {
-                earliest = earlier_monotonic_time(earliest, recheck_at);
+                earliest = earlier_monotonic_time(earliest, potr_internal_optional_monotonic_time_some(recheck_at));
             }
             continue;
         }
@@ -1978,11 +2015,12 @@ size_t potr_internal_flow_control_collect_slow_peers_locked(potr_context *ctx, c
             {
                 continue;
             }
-            earliest = earlier_monotonic_time(earliest, recheck_at);
+
+            earliest = earlier_monotonic_time(earliest, potr_internal_optional_monotonic_time_some(recheck_at));
         }
         else if (cplat_monotonic_time_add_timespan(&now, &recheck_span, &recheck_at) == CPLAT_OK)
         {
-            earliest = earlier_monotonic_time(earliest, recheck_at);
+            earliest = earlier_monotonic_time(earliest, potr_internal_optional_monotonic_time_some(recheck_at));
         }
     }
 
@@ -2223,7 +2261,7 @@ int potr_internal_flow_control_report_limit(potr_context *ctx, uint32_t *send_li
 void potr_internal_flow_control_monitor_tick(potr_context *ctx, cplat_monotonic_time now)
 {
     potr_internal_packet_session_hdr list[POTR_FLOW_CONTROL_MONITORED_RECEIVER_MAX];
-    cplat_monotonic_time zero_at = {0, 0};
+    cplat_monotonic_time periodic_next_at;
     size_t count;
     int changed = 0;
     int retry_due = 0;
@@ -2240,9 +2278,9 @@ void potr_internal_flow_control_monitor_tick(potr_context *ctx, cplat_monotonic_
     /* 監視対象が 0 台の間は送出しない。受信者は、一覧の有効期限で監視対象でなくなる。 */
     if (count == 0U)
     {
-        ctx->flow_monitor_next_at = zero_at;
-        ctx->flow_monitor_periodic_next_at = zero_at;
-        ctx->flow_monitor_retry_next_at = zero_at;
+        potr_internal_optional_monotonic_time_clear(&ctx->flow_monitor_next_at);
+        potr_internal_optional_monotonic_time_clear(&ctx->flow_monitor_periodic_next_at);
+        potr_internal_optional_monotonic_time_clear(&ctx->flow_monitor_retry_next_at);
         ctx->flow_monitor_retry_interval = cplat_timespan_zero();
         return;
     }
@@ -2250,7 +2288,7 @@ void potr_internal_flow_control_monitor_tick(potr_context *ctx, cplat_monotonic_
     /* 周期送出と未通知中の再送は受信スレッドで管理し、停止中の問い合わせと間隔の計算を共用する。 */
     if (changed != 0)
     {
-        ctx->flow_monitor_retry_next_at = zero_at;
+        potr_internal_optional_monotonic_time_clear(&ctx->flow_monitor_retry_next_at);
         ctx->flow_monitor_retry_interval = cplat_timespan_zero();
     }
     if (cplat_atomic_load_i32(&ctx->flow_monitor_unnotified, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
@@ -2260,16 +2298,16 @@ void potr_internal_flow_control_monitor_tick(potr_context *ctx, cplat_monotonic_
     }
     else
     {
-        ctx->flow_monitor_retry_next_at = zero_at;
+        potr_internal_optional_monotonic_time_clear(&ctx->flow_monitor_retry_next_at);
         ctx->flow_monitor_retry_interval = cplat_timespan_zero();
     }
 
     {
         int order = 0;
         periodic_due =
-            changed != 0 ||
-            (ctx->flow_monitor_periodic_next_at.tv_sec == 0 && ctx->flow_monitor_periodic_next_at.tv_nsec == 0) ||
-            (cplat_monotonic_time_compare(&now, &ctx->flow_monitor_periodic_next_at, &order) == CPLAT_OK && order >= 0);
+            changed != 0 || !potr_internal_optional_monotonic_time_is_set(&ctx->flow_monitor_periodic_next_at) ||
+            (cplat_monotonic_time_compare(&now, &ctx->flow_monitor_periodic_next_at.value, &order) == CPLAT_OK &&
+             order >= 0);
     }
     if (periodic_due != 0 || retry_due != 0)
     {
@@ -2277,10 +2315,14 @@ void potr_internal_flow_control_monitor_tick(potr_context *ctx, cplat_monotonic_
     }
     if (periodic_due != 0)
     {
-        if (cplat_monotonic_time_add_timespan(&now, &ctx->flow_control_config.request_interval,
-                                              &ctx->flow_monitor_periodic_next_at) != CPLAT_OK)
+        if (cplat_monotonic_time_add_timespan(&now, &ctx->flow_control_config.request_interval, &periodic_next_at) !=
+            CPLAT_OK)
         {
-            ctx->flow_monitor_periodic_next_at = zero_at;
+            potr_internal_optional_monotonic_time_clear(&ctx->flow_monitor_periodic_next_at);
+        }
+        else
+        {
+            potr_internal_optional_monotonic_time_set(&ctx->flow_monitor_periodic_next_at, periodic_next_at);
         }
     }
     ctx->flow_monitor_next_at =
@@ -2654,19 +2696,21 @@ static uint32_t account_remaining_grant(const flow_account *account)
 static int account_grant_expired(const potr_context *ctx, const flow_account *account, cplat_monotonic_time now,
                                  int has_now)
 {
-    cplat_monotonic_time since = account->last_limit_advance_at;
+    cplat_monotonic_time since;
     cplat_monotonic_time deadline;
     int order = 0;
 
-    if (has_now == 0 || (since.tv_sec == 0 && since.tv_nsec == 0) ||
+    if (has_now == 0 || !potr_internal_optional_monotonic_time_is_set(&account->last_limit_advance_at) ||
         cplat_timespan_is_zero(ctx->flow_control_config.request_lifetime))
     {
         return 0;
     }
 
-    if (cplat_monotonic_time_compare(&account->last_data_at, &since, &order) == CPLAT_OK && order > 0)
+    since = account->last_limit_advance_at.value;
+    if (potr_internal_optional_monotonic_time_is_set(&account->last_data_at) &&
+        cplat_monotonic_time_compare(&account->last_data_at.value, &since, &order) == CPLAT_OK && order > 0)
     {
-        since = account->last_data_at;
+        since = account->last_data_at.value;
     }
 
     return cplat_monotonic_time_add_timespan(&since, &ctx->flow_control_config.request_lifetime, &deadline) ==
@@ -2803,11 +2847,17 @@ static void record_notified(struct potr_internal_flow_control *fc, flow_account 
     account->notified_limit = send_limit;
     if (advanced != 0)
     {
-        cplat_monotonic_time now = {0, 0};
+        cplat_monotonic_time now;
 
         /* 時計を取得できない場合は、時刻未記録として期限切れにしません。 */
-        account->last_limit_advance_at = now;
-        (void)cplat_monotonic_time_now(&account->last_limit_advance_at);
+        if (cplat_monotonic_time_now(&now) == CPLAT_OK)
+        {
+            potr_internal_optional_monotonic_time_set(&account->last_limit_advance_at, now);
+        }
+        else
+        {
+            potr_internal_optional_monotonic_time_clear(&account->last_limit_advance_at);
+        }
     }
     if (advanced != 0 && (int32_t)(send_limit - account->next_seq) > 0)
     {
@@ -2834,7 +2884,7 @@ static uint8_t current_state(const flow_account *account)
  */
 static int mark_sending_active(struct potr_internal_flow_control *fc, flow_account *account, cplat_monotonic_time now)
 {
-    account->last_active_at = now;
+    potr_internal_optional_monotonic_time_set(&account->last_active_at, now);
     if (account->sending_active == 0)
     {
         account->sending_active = 1;
@@ -3037,10 +3087,10 @@ static void adopt_session(potr_context *ctx, struct potr_internal_flow_control *
         clear_sending_active(fc, account);
         account->notified = 0;
         account->has_next_seq = 0;
-        account->last_data_at = (cplat_monotonic_time){0, 0};
-        account->last_limit_advance_at = (cplat_monotonic_time){0, 0};
+        potr_internal_optional_monotonic_time_clear(&account->last_data_at);
+        potr_internal_optional_monotonic_time_clear(&account->last_limit_advance_at);
         account->reserved = 0;
-        account->last_active_at = (cplat_monotonic_time){0, 0};
+        potr_internal_optional_monotonic_time_clear(&account->last_active_at);
         account->last_grant_seq = 0U;
         account->max_packet_size = 0U;
         fc->monitored = 0;
@@ -3052,10 +3102,16 @@ static void adopt_session(potr_context *ctx, struct potr_internal_flow_control *
 }
 
 /* 抑制の要求を次に再送する時刻を返す。一対多の受信者は、再送の間隔を 100% から 150% の範囲でばらつかせる。 */
-static cplat_monotonic_time next_request_time(const potr_context *ctx, cplat_monotonic_time now)
+static potr_internal_optional_monotonic_time next_request_time(const potr_context *ctx,
+                                                               potr_internal_optional_monotonic_time now)
 {
     cplat_timespan interval = ctx->flow_control_config.request_interval;
-    cplat_monotonic_time next = now;
+    cplat_monotonic_time next;
+
+    if (!potr_internal_optional_monotonic_time_is_set(&now))
+    {
+        return potr_internal_optional_monotonic_time_none();
+    }
 
     if (ctx->service.type == POTR_TYPE_MULTICAST || ctx->service.type == POTR_TYPE_BROADCAST)
     {
@@ -3075,16 +3131,17 @@ static cplat_monotonic_time next_request_time(const potr_context *ctx, cplat_mon
         }
     }
 
-    if (cplat_monotonic_time_add_timespan(&now, &interval, &next) != CPLAT_OK)
+    if (cplat_monotonic_time_add_timespan(&now.value, &interval, &next) != CPLAT_OK)
     {
-        return (cplat_monotonic_time){0, 0};
+        return potr_internal_optional_monotonic_time_none();
     }
-    return next;
+
+    return potr_internal_optional_monotonic_time_some(next);
 }
 
 /* 要求なしから要求中へ遷移し、抑制の要求を送出する。fc->mutex を保持して呼ぶ (N:1 モードでは peers_mutex も)。 */
 static void start_request(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account,
-                          cplat_monotonic_time now)
+                          potr_internal_optional_monotonic_time now)
 {
     account->requesting = 1;
     account->next_request_at = next_request_time(ctx, now);
@@ -3109,13 +3166,14 @@ static void judge_progress(potr_context *ctx, struct potr_internal_flow_control 
     {
         if (!below_resume(fc, account))
         {
-            cplat_monotonic_time now = {0, 0};
+            cplat_monotonic_time now_value;
+            potr_internal_optional_monotonic_time now = potr_internal_optional_monotonic_time_none();
 
-            /*
-             * 時刻は要求の再送の予定にだけ使い、失敗時はゼロのままで次の周期処理の再送が早まるだけのため、
-             * 戻り値は明示的に破棄する。
-             */
-            (void)cplat_monotonic_time_now(&now);
+            /* 時刻は要求の再送の予定にだけ使い、失敗時は未設定にして次の周期処理で再送する。 */
+            if (cplat_monotonic_time_now(&now_value) == CPLAT_OK)
+            {
+                potr_internal_optional_monotonic_time_set(&now, now_value);
+            }
 
             start_request(ctx, fc, account, now);
             POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
@@ -3166,10 +3224,11 @@ static void tick_account(potr_context *ctx, struct potr_internal_flow_control *f
                          cplat_monotonic_time now)
 {
     int order = 0;
-    if (account->requesting != 0 && cplat_monotonic_time_compare(&now, &account->next_request_at, &order) == CPLAT_OK &&
-        order >= 0)
+    if (account->requesting != 0 &&
+        (!potr_internal_optional_monotonic_time_is_set(&account->next_request_at) ||
+         (cplat_monotonic_time_compare(&now, &account->next_request_at.value, &order) == CPLAT_OK && order >= 0)))
     {
-        account->next_request_at = next_request_time(ctx, now);
+        account->next_request_at = next_request_time(ctx, potr_internal_optional_monotonic_time_some(now));
         notify_state(ctx, fc, account, (uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS);
         return;
     }
@@ -3360,13 +3419,14 @@ static void on_query(potr_context *ctx, struct potr_internal_peer_context *peer,
 }
 
 /* 残り時間を、確認し直すまでの待機の上限に丸める。 */
-static cplat_timespan recheck_wait(cplat_monotonic_time now, cplat_monotonic_time until)
+static cplat_timespan recheck_wait(cplat_monotonic_time now, potr_internal_optional_monotonic_time until)
 {
     cplat_timespan remaining = {0, 0};
     cplat_timespan cap = {0, (int64_t)POTR_INTERNAL_FLOW_RECHECK_MS * INT64_C(1000000)};
     int order = 0;
-    if (cplat_monotonic_time_compare(&until, &now, &order) == CPLAT_OK && order > 0 &&
-        cplat_monotonic_time_difference(&until, &now, &remaining) == CPLAT_OK &&
+    if (potr_internal_optional_monotonic_time_is_set(&until) &&
+        cplat_monotonic_time_compare(&until.value, &now, &order) == CPLAT_OK && order > 0 &&
+        cplat_monotonic_time_difference(&until.value, &now, &remaining) == CPLAT_OK &&
         cplat_timespan_compare(&remaining, &cap, &order) == CPLAT_OK && order < 0)
     {
         return remaining;
@@ -3396,14 +3456,14 @@ static uint32_t read_next_seq(const potr_internal_window *window, cplat_local_lo
     return next_seq;
 }
 
-/* 早い方の時刻を返す。0 は「時刻なし」として扱う。 */
-/* 0 は「期限なし」として、より早い単調増加時刻を返します。 */
-static cplat_monotonic_time earlier_monotonic_time(cplat_monotonic_time current, cplat_monotonic_time candidate)
+/* 早い方の時刻を返す。未設定は「期限なし」として扱う。 */
+static potr_internal_optional_monotonic_time earlier_monotonic_time(potr_internal_optional_monotonic_time current,
+                                                                    potr_internal_optional_monotonic_time candidate)
 {
     int order = 0;
-    if ((current.tv_sec == 0 && current.tv_nsec == 0) ||
-        ((candidate.tv_sec != 0 || candidate.tv_nsec != 0) &&
-         cplat_monotonic_time_compare(&candidate, &current, &order) == CPLAT_OK && order < 0))
+    if (!potr_internal_optional_monotonic_time_is_set(&current) ||
+        (potr_internal_optional_monotonic_time_is_set(&candidate) &&
+         cplat_monotonic_time_compare(&candidate.value, &current.value, &order) == CPLAT_OK && order < 0))
     {
         return candidate;
     }
@@ -3483,13 +3543,13 @@ static void send_monitor_list_on_stall(potr_context *ctx, cplat_monotonic_time n
 }
 
 /* 再送時刻を typed monotonic 時刻と timespan で進めます。 */
-static int query_timer_due_typed(cplat_monotonic_time *next_at, cplat_timespan *interval, cplat_timespan max_interval,
-                                 cplat_monotonic_time now)
+static int query_timer_due_typed(potr_internal_optional_monotonic_time *next_at, cplat_timespan *interval,
+                                 cplat_timespan max_interval, cplat_monotonic_time now)
 {
     cplat_timespan initial = {0, (int64_t)POTR_FLOW_QUERY_INITIAL_INTERVAL_MS * 1000000LL};
     cplat_timespan zero_span = {0, 0};
     cplat_timespan doubled;
-    cplat_monotonic_time zero_at = {0, 0};
+    cplat_monotonic_time next;
     int compare = 0;
     int order = 0;
 
@@ -3508,17 +3568,21 @@ static int query_timer_due_typed(cplat_monotonic_time *next_at, cplat_timespan *
     {
         initial = max_interval;
     }
-    if (next_at->tv_sec == 0 && next_at->tv_nsec == 0)
+
+    if (!potr_internal_optional_monotonic_time_is_set(next_at))
     {
         *interval = initial;
-        if (cplat_monotonic_time_add_timespan(&now, interval, next_at) != CPLAT_OK)
+        if (cplat_monotonic_time_add_timespan(&now, interval, &next) != CPLAT_OK)
         {
-            *next_at = zero_at;
+            potr_internal_optional_monotonic_time_clear(next_at);
             return 0;
         }
+
+        potr_internal_optional_monotonic_time_set(next_at, next);
         return 0;
     }
-    if (cplat_monotonic_time_compare(&now, next_at, &order) != CPLAT_OK || order < 0)
+
+    if (cplat_monotonic_time_compare(&now, &next_at->value, &order) != CPLAT_OK || order < 0)
     {
         return 0;
     }
@@ -3532,18 +3596,22 @@ static int query_timer_due_typed(cplat_monotonic_time *next_at, cplat_timespan *
         doubled = max_interval;
     }
     *interval = doubled;
-    if (cplat_monotonic_time_add_timespan(&now, interval, next_at) != CPLAT_OK)
+    if (cplat_monotonic_time_add_timespan(&now, interval, &next) != CPLAT_OK)
     {
-        *next_at = zero_at;
+        potr_internal_optional_monotonic_time_clear(next_at);
+    }
+    else
+    {
+        potr_internal_optional_monotonic_time_set(next_at, next);
     }
     return 1;
 }
 
 /* 停止中の問い合わせまたは一覧の送出し直しを進め、次の単調増加時刻を返す。 */
-static cplat_monotonic_time advance_query_timer(potr_context *ctx, struct potr_internal_peer_context *peer,
-                                                cplat_monotonic_time now)
+static potr_internal_optional_monotonic_time
+advance_query_timer(potr_context *ctx, struct potr_internal_peer_context *peer, cplat_monotonic_time now)
 {
-    cplat_monotonic_time *next_at = &ctx->flow_query_next_at;
+    potr_internal_optional_monotonic_time *next_at = &ctx->flow_query_next_at;
     cplat_timespan *interval = &ctx->flow_query_interval;
 
     if (peer != NULL)
@@ -3638,22 +3706,22 @@ static int peer_state_locked(potr_context *ctx, potr_internal_peer_context *peer
     cplat_monotonic_time limit_until = {0, 0};
     uint32_t allowance = 0U;
     uint32_t next_seq = read_next_seq(&peer->send_window, peer->send_window_mutex);
-    cplat_monotonic_time activity_at = later_monotonic_time(peer->flow_limit_received_at, peer->flow_last_packet_at);
-    cplat_monotonic_time idle_since = peer->flow_last_data_send_at;
-    cplat_monotonic_time zero_at = {0, 0};
+    potr_internal_optional_monotonic_time activity_at = potr_internal_optional_monotonic_time_some(
+        later_monotonic_time(peer->flow_limit_received_at, peer->flow_last_packet_at));
+    potr_internal_optional_monotonic_time idle_since = peer->flow_last_data_send_at;
     potr_internal_send_limit_state limit_state;
     int suppressed = 0;
 
     /* DATA 未送出では最初の上限の受理を起点とし、後続通知では延長しません。 */
-    if (idle_since.tv_sec == 0 && idle_since.tv_nsec == 0)
+    if (!potr_internal_optional_monotonic_time_is_set(&idle_since))
     {
         idle_since = peer->flow_first_limit_at;
     }
     cplat_monotonic_time idle_deadline = {0, 0};
     int order = 0;
-    if ((idle_since.tv_sec != 0 || idle_since.tv_nsec != 0) &&
-        cplat_monotonic_time_add_timespan(&idle_since, &ctx->flow_control_config.request_lifetime, &idle_deadline) ==
-            CPLAT_OK &&
+    if (potr_internal_optional_monotonic_time_is_set(&idle_since) &&
+        cplat_monotonic_time_add_timespan(&idle_since.value, &ctx->flow_control_config.request_lifetime,
+                                          &idle_deadline) == CPLAT_OK &&
         cplat_monotonic_time_compare(&now, &idle_deadline, &order) == CPLAT_OK && order >= 0)
     {
         peer->flow_send_limit = flow_send_limit_clamp_initial(peer->flow_send_limit, next_seq);
@@ -3661,7 +3729,7 @@ static int peer_state_locked(potr_context *ctx, potr_internal_peer_context *peer
 
     if ((peer->flow_send_limit & POTR_FLOW_SEND_LIMIT_STATE_MASK) == POTR_FLOW_SEND_LIMIT_UNNOTIFIED)
     {
-        activity_at = zero_at;
+        potr_internal_optional_monotonic_time_clear(&activity_at);
     }
 
     limit_state = flow_send_limit_judge(peer->flow_send_limit, activity_at, &peer->flow_limit_stalled_at, next_seq, now,
@@ -3671,36 +3739,36 @@ static int peer_state_locked(potr_context *ctx, potr_internal_peer_context *peer
     if (limit_state == POTR_SEND_LIMIT_EXPIRED)
     {
         peer->flow_send_limit = POTR_FLOW_SEND_LIMIT_NO_PEER;
-        peer->flow_limit_stalled_at = zero_at;
-        peer->flow_query_next_at = zero_at;
+        potr_internal_optional_monotonic_time_clear(&peer->flow_limit_stalled_at);
+        potr_internal_optional_monotonic_time_clear(&peer->flow_query_next_at);
         peer->flow_query_interval = cplat_timespan_zero();
     }
     else if (limit_state != POTR_SEND_LIMIT_REACHED)
     {
-        peer->flow_query_next_at = zero_at;
+        potr_internal_optional_monotonic_time_clear(&peer->flow_query_next_at);
         peer->flow_query_interval = cplat_timespan_zero();
     }
 
     /*
-     * 期限が経過した抑制の要求は、要求なし (0) へ戻す。判定は期限との比較だけで行うため結果は変わらず、
+     * 期限が経過した抑制の要求は、要求なし (未設定) へ戻す。判定は期限との比較だけで行うため結果は変わらず、
      * 要求と送出上限をどちらも持たないピアを、ピアの数 (flow_tracked_peers) から外せるようにするためである。
      */
-    if ((peer->flow_request_expire_at.tv_sec != 0 || peer->flow_request_expire_at.tv_nsec != 0) &&
-        cplat_monotonic_time_compare(&peer->flow_request_expire_at, &now, &order) == CPLAT_OK && order <= 0)
+    if (potr_internal_optional_monotonic_time_is_set(&peer->flow_request_expire_at) &&
+        cplat_monotonic_time_compare(&peer->flow_request_expire_at.value, &now, &order) == CPLAT_OK && order <= 0)
     {
-        peer->flow_request_expire_at = zero_at;
+        potr_internal_optional_monotonic_time_clear(&peer->flow_request_expire_at);
     }
 
-    if ((peer->flow_request_expire_at.tv_sec != 0 || peer->flow_request_expire_at.tv_nsec != 0) ||
+    if (potr_internal_optional_monotonic_time_is_set(&peer->flow_request_expire_at) ||
         limit_state == POTR_SEND_LIMIT_REACHED)
     {
         /* 相手を切断と判定した場合は、その相手の要求と送出上限を取り消す。 */
         if (cplat_atomic_load_i32(&peer->health_alive, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
         {
-            peer->flow_request_expire_at = zero_at;
+            potr_internal_optional_monotonic_time_clear(&peer->flow_request_expire_at);
             peer->flow_send_limit = POTR_FLOW_SEND_LIMIT_NO_PEER;
-            peer->flow_limit_stalled_at = zero_at;
-            peer->flow_query_next_at = zero_at;
+            potr_internal_optional_monotonic_time_clear(&peer->flow_limit_stalled_at);
+            potr_internal_optional_monotonic_time_clear(&peer->flow_query_next_at);
             peer->flow_query_interval = cplat_timespan_zero();
         }
         else

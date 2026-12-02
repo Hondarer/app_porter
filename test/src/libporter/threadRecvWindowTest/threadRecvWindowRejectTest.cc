@@ -142,8 +142,7 @@ class threadRecvWindowRejectTest : public Test
         cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELAXED);
         ctx.path_logical_alive[0] = 1;
         cplat_atomic_store_u8(&ctx.path_ping_state[0], POTR_PING_STATE_NORMAL, CPLAT_MEMORY_ORDER_RELAXED);
-        ctx.last_recv_at.tv_sec = 12345;
-        ctx.last_recv_at.tv_nsec = 67890;
+        potr_internal_optional_monotonic_time_set(&ctx.last_recv_at, cplat_monotonic_time{12345, 67890});
         ctx.frag_buf = frag_storage.data();
         ctx.frag_buf_len = 16U;
         ctx.frag_compressed = 1;
@@ -248,8 +247,10 @@ TEST_F(threadRecvWindowRejectTest, reject_at_next_seq_disconnects_and_discards_r
     EXPECT_EQ(0U, ctx.frag_buf_len);    // [確認_正常系] - ctx.frag_buf_len が 0U であること。
     EXPECT_EQ(0, ctx.frag_compressed);  // [確認_正常系] - ctx.frag_compressed が 0 であること。
     EXPECT_EQ(0, ctx.reorder_pending);  // [確認_正常系] - ctx.reorder_pending が 0 であること。
-    EXPECT_EQ(12345, ctx.last_recv_at.tv_sec); // [確認_正常系] - ctx.last_recv_at.tv_sec が 12345 であること。(維持の確認)
-    EXPECT_EQ(67890, ctx.last_recv_at.tv_nsec); // [確認_正常系] - ctx.last_recv_at.tv_nsec が 67890 であること。(維持の確認)
+    EXPECT_EQ(12345, ctx.last_recv_at.value
+                         .tv_sec); // [確認_正常系] - ctx.last_recv_at.value.tv_sec が 12345 であること。(維持の確認)
+    EXPECT_EQ(67890, ctx.last_recv_at.value
+                         .tv_nsec); // [確認_正常系] - ctx.last_recv_at.value.tv_nsec が 67890 であること。(維持の確認)
     EXPECT_NE(events.end(), std::find(events.begin(), events.end(), POTR_EVENT_DISCONNECTED));
     // [確認_正常系] - std::find() の戻り値が events.end() 以外であること。(POTR_EVENT_DISCONNECTED 発火の確認)
 }
@@ -285,8 +286,10 @@ TEST_F(threadRecvWindowRejectTest, reject_beyond_window_disconnects_and_discards
     EXPECT_EQ(0U, ctx.frag_buf_len);    // [確認_正常系] - ctx.frag_buf_len が 0U であること。
     EXPECT_EQ(0, ctx.frag_compressed);  // [確認_正常系] - ctx.frag_compressed が 0 であること。
     EXPECT_EQ(0, ctx.reorder_pending);  // [確認_正常系] - ctx.reorder_pending が 0 であること。
-    EXPECT_EQ(12345, ctx.last_recv_at.tv_sec); // [確認_正常系] - ctx.last_recv_at.tv_sec が 12345 であること。(維持の確認)
-    EXPECT_EQ(67890, ctx.last_recv_at.tv_nsec); // [確認_正常系] - ctx.last_recv_at.tv_nsec が 67890 であること。(維持の確認)
+    EXPECT_EQ(12345, ctx.last_recv_at.value
+                         .tv_sec); // [確認_正常系] - ctx.last_recv_at.value.tv_sec が 12345 であること。(維持の確認)
+    EXPECT_EQ(67890, ctx.last_recv_at.value
+                         .tv_nsec); // [確認_正常系] - ctx.last_recv_at.value.tv_nsec が 67890 であること。(維持の確認)
     EXPECT_NE(events.end(), std::find(events.begin(), events.end(), POTR_EVENT_DISCONNECTED));
     // [確認_正常系] - std::find() の戻り値が events.end() 以外であること。(POTR_EVENT_DISCONNECTED 発火の確認)
 }
@@ -643,8 +646,9 @@ TEST_F(threadRecvWindowRejectTest, new_session_adoption_clears_flow_control_stat
     // Arrange
     const PackedDataFixture same_session = makePackedDataPacket(100U, 42U, 1000, 500, "same");
     const PackedDataFixture new_session = makePackedDataPacket(200U, 43U, 1000, 500, "new");
-    ASSERT_EQ(CPLAT_OK, potr_internal_monotonic_atomic_time_store(&ctx.flow_request_expire_at,
-                                                                  cplat_monotonic_time{9, 999000000}));
+    ASSERT_EQ(CPLAT_OK, potr_internal_atomic_optional_monotonic_time_store(
+                            &ctx.flow_request_expire_at,
+                            potr_internal_optional_monotonic_time_some(cplat_monotonic_time{9, 999000000})));
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD | 5U, CPLAT_MEMORY_ORDER_RELEASE);
     // [状態] - 相手から抑制の要求 (期限 9.999 秒) と送出上限 5 を受けている状態にする。
     // Pre-Assert
@@ -654,16 +658,16 @@ TEST_F(threadRecvWindowRejectTest, new_session_adoption_clears_flow_control_stat
     uint64_t limit_after_same = cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
     const int adopted_new = thread_recv_session_adopt(&slot, &new_session.packet);
     // [手順] - 開始時刻が同じで識別子が大きい新しいセッション (識別子 43) のパケットで呼び出す。
-    cplat_monotonic_time expire_at_after_new{};
-    ASSERT_EQ(CPLAT_OK, potr_internal_monotonic_atomic_time_load(&ctx.flow_request_expire_at, &expire_at_after_new));
+    potr_internal_optional_monotonic_time expire_at_after_new{};
+    ASSERT_EQ(CPLAT_OK,
+              potr_internal_atomic_optional_monotonic_time_load(&ctx.flow_request_expire_at, &expire_at_after_new));
     // Assert
     EXPECT_EQ(1, adopted_same); // [確認_正常系] - 同じセッションを受理すること。
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 5U, limit_after_same); // [確認_正常系] - 同じセッションでは送出上限を保つこと。
     EXPECT_EQ(1, adopted_new);  // [確認_正常系] - 新しいセッションを採用すること。
     EXPECT_EQ(0U, cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE));
     // [確認_正常系] - 新しいセッションの採用で送出上限を取り消すこと。
-    EXPECT_EQ(0, expire_at_after_new.tv_sec);
-    EXPECT_EQ(0, expire_at_after_new.tv_nsec);
+    EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(&expire_at_after_new));
     // [確認_正常系] - 新しいセッションの採用で抑制の要求を取り消すこと。
 }
 // [サブ手順参照 名前=threadRecvWindowRejectTest.TearDown]
