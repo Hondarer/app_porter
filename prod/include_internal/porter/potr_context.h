@@ -464,6 +464,7 @@ potr_internal_atomic_optional_monotonic_time_load(const potr_internal_atomic_opt
     uint64_t seconds;
     uint64_t nanoseconds;
     uint64_t is_set;
+    cplat_monotonic_time value;
 
     if (source == NULL || value_out == NULL)
     {
@@ -499,8 +500,10 @@ potr_internal_atomic_optional_monotonic_time_load(const potr_internal_atomic_opt
         return CPLAT_OK;
     }
 
-    *value_out =
-        potr_internal_optional_monotonic_time_some((cplat_monotonic_time){(int64_t)seconds, (int64_t)nanoseconds});
+    /* C++ の翻訳単位からも取り込まれるため、複合リテラルを使わずに組み立てる (MSVC の C++ は C4576 で拒否する)。 */
+    value.tv_sec = (int64_t)seconds;
+    value.tv_nsec = (int64_t)nanoseconds;
+    *value_out = potr_internal_optional_monotonic_time_some(value);
 
     return CPLAT_OK;
 }
@@ -1027,7 +1030,7 @@ static inline void potr_internal_flow_control_peer_sync(potr_context *ctx, potr_
     uint64_t state = peer->flow_send_limit & POTR_FLOW_SEND_LIMIT_STATE_MASK;
     int holding = (potr_internal_optional_monotonic_time_is_set(&peer->flow_request_expire_at) ||
                    state == POTR_FLOW_SEND_LIMIT_UNNOTIFIED || state == POTR_FLOW_SEND_LIMIT_HELD);
-    cplat_monotonic_time deadline;
+    cplat_monotonic_time deadline = {0, 0}; /* 短絡評価の中の初期化を MSVC が追えず C4701 を出すため、初期値を置く。 */
     int cache_ready = 0;
 
     if (state == POTR_FLOW_SEND_LIMIT_HELD &&
