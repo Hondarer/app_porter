@@ -5,7 +5,7 @@
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53TxVv1vjB6xMfjiUgc
 稼働 OS: Windows
 上流文書: `261115-porter-reject-recovery-design.md` (最終仕様)、`261115-porter-reject-recovery-discussion.md` (検討用 Markdown、版 4・完了)。いずれも削除されている場合があります。
-下流文書: BL-001、BL-002 の継続作業 (2026-11-17 開始、検討 ID: `porter-transport-performance-redo-20261117`): `261117-porter-transport-performance-redo-discussion.md` (検討用 Markdown)、`261117-porter-transport-performance-redo-design.md` (最終仕様)。打ち切った旧継続案件 (検討 ID: `porter-transport-performance-20261115`、2026-11-17 に打ち切り) の記録: `261115-porter-transport-performance-discussion.md` (版 6)、`261115-porter-transport-performance-design.md`、`261115-porter-transport-performance-validation.md`。未作成の場合や、削除されている場合があります。
+下流文書: BL-002 の移管先 (2026-12-03 の棚卸し): `../current/261203-past-backlog-inventory-backlog.md` の BL-002。BL-001、BL-002 の継続作業 (2026-11-17 開始、検討 ID: `porter-transport-performance-redo-20261117`): `261117-porter-transport-performance-redo-discussion.md` (検討用 Markdown)、`261117-porter-transport-performance-redo-design.md` (最終仕様)。打ち切った旧継続案件 (検討 ID: `porter-transport-performance-20261115`、2026-11-17 に打ち切り) の記録: `261115-porter-transport-performance-discussion.md` (版 6)、`261115-porter-transport-performance-design.md`、`261115-porter-transport-performance-validation.md`。未作成の場合や、削除されている場合があります。
 再開手順: このファイルを開いたエージェントは、作業の前に agree-before-implement スキルを読み込んでください。「整理状態」が「随時追記中」であれば、案件の作業中です。気付いた事項を追記し、第 3 ゲートの前に文書を再構築して整理します。上流文書が存在する場合は、各課題の背景と見送りの判断を上流文書で確認します。存在しない場合は、この文書を単体の残課題一覧として扱います。このファイルの残課題を参照して新たな成果物の作成または更新を始めるときは、元案件の再開とは別の作業として扱います。その開始には agree-before-implement を原則として使い、新しい検討用 Markdown から開始してください。継続作業によってこのファイルの残課題を対策する場合は、このファイルや各項目の記載を削除することなく、各項目の状態および経緯と対処を更新することを原則とします。
 -->
 
@@ -28,7 +28,7 @@ Table: 残課題一覧
 | 課題 ID | 題名 | 区分 | 優先度 / 影響度 | 状態 |
 | --- | --- | --- | --- | --- |
 | BL-001 | TCP の送信ソケットに TCP_NODELAY がなく約 40[ms] の停止が生じる | 過去 backlog からの転記 | 中 | 解消 (継続案件 `porter-transport-performance-redo-20261117` で `TCP_NODELAY` とまとめ送りを実装し、2026-11-18 に cplat、porter、親リポジトリの `main` へ取り込んだ。[検討文書](261117-porter-transport-performance-redo-discussion.md)、[最終仕様](261117-porter-transport-performance-redo-design.md)) |
-| BL-002 | 小さいメッセージと圧縮送信で処理件数が低下し通知遅延が増える | 過去 backlog からの転記 | 中 | 未対処 (原因は未特定で、製品改修は未着手。継続案件 `porter-transport-performance-redo-20261117` の対象外とし、BL-001 の完了後に別の案件で扱う。継続案件の [残課題一覧](261117-porter-transport-performance-redo-backlog.md) の BL-001 へ転記した) |
+| BL-002 | 小さいメッセージと圧縮送信で処理件数が低下し通知遅延が増える | 過去 backlog からの転記 | 中 | 移管済 (`261117-porter-transport-performance-redo-backlog.md` の BL-001、`261123-porter-remaining-backlog-phase2-backlog.md` の BL-003 を経て `../current/261203-past-backlog-inventory-backlog.md` の BL-002)。それまでの状態: 未対処 (原因は未特定で、製品改修は未着手。継続案件 `porter-transport-performance-redo-20261117` の対象外とし、BL-001 の完了後に別の案件で扱う。継続案件の [残課題一覧](261117-porter-transport-performance-redo-backlog.md) の BL-001 へ転記した) |
 
 ## BL-001 TCP の送信ソケットに TCP_NODELAY がなく約 40[ms] の停止が生じる
 
