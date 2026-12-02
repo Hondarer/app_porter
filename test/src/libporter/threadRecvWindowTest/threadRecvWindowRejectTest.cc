@@ -232,21 +232,24 @@ TEST_F(threadRecvWindowRejectTest, reject_at_next_seq_disconnects_and_discards_r
     // Pre-Assert
 
     // Act
-    const int state_changed = thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender); // [手順] - next_seq と一致する REJECT を処理する。
-    potr_internal_notify_stop(&ctx);                         // [手順] - 通知スレッドを停止して全イベントを回収する。
+    const int state_changed = thread_recv_window_on_reject(&slot, &reject_pkt, 0,
+                                                           &sender); // [手順] - next_seq と一致する REJECT を処理する。
+    potr_internal_notify_stop(&ctx); // [手順] - 通知スレッドを停止して全イベントを回収する。
 
     // Assert
     EXPECT_EQ(nullptr, ctx.notifications); // [確認_正常系] - potr_internal_notify_stop() で通知資源を回収すること。
-    EXPECT_EQ(1, state_changed); // [確認_正常系] - 経路状態が変わったことを返す。
-    EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.health_alive, CPLAT_MEMORY_ORDER_RELAXED)); // [確認_正常系] - ctx.health_alive が 0 であること。
+    EXPECT_EQ(1, state_changed);           // [確認_正常系] - 経路状態が変わったことを返す。
+    EXPECT_EQ(0,
+              cplat_atomic_load_i32(&ctx.health_alive,
+                                    CPLAT_MEMORY_ORDER_RELAXED)); // [確認_正常系] - ctx.health_alive が 0 であること。
     EXPECT_EQ(0, ctx.path_logical_alive[0]); // [確認_正常系] - ctx.path_logical_alive[0] が 0 であること。
-    EXPECT_EQ(0, ctx.peer_session_known); // [確認_正常系] - ctx.peer_session_known が 0 であること。
+    EXPECT_EQ(0, ctx.peer_session_known);    // [確認_正常系] - ctx.peer_session_known が 0 であること。
     EXPECT_EQ(0U, ctx.recv_window.base_seq); // [確認_正常系] - ctx.recv_window.base_seq が 0U であること。
     EXPECT_EQ(0, potr_internal_window_recv_has_packet(&ctx.recv_window, 101U));
     // [確認_正常系] - potr_internal_window_recv_has_packet() の戻り値が 0 であること。(保持パケット破棄の確認)
-    EXPECT_EQ(0U, ctx.frag_buf_len);    // [確認_正常系] - ctx.frag_buf_len が 0U であること。
-    EXPECT_EQ(0, ctx.frag_compressed);  // [確認_正常系] - ctx.frag_compressed が 0 であること。
-    EXPECT_EQ(0, ctx.reorder_pending);  // [確認_正常系] - ctx.reorder_pending が 0 であること。
+    EXPECT_EQ(0U, ctx.frag_buf_len);   // [確認_正常系] - ctx.frag_buf_len が 0U であること。
+    EXPECT_EQ(0, ctx.frag_compressed); // [確認_正常系] - ctx.frag_compressed が 0 であること。
+    EXPECT_EQ(0, ctx.reorder_pending); // [確認_正常系] - ctx.reorder_pending が 0 であること。
     EXPECT_EQ(12345, ctx.last_recv_at.value
                          .tv_sec); // [確認_正常系] - ctx.last_recv_at.value.tv_sec が 12345 であること。(維持の確認)
     EXPECT_EQ(67890, ctx.last_recv_at.value
@@ -271,21 +274,24 @@ TEST_F(threadRecvWindowRejectTest, reject_beyond_window_disconnects_and_discards
     // Pre-Assert
 
     // Act
-    const int state_changed = thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender); // [手順] - 受信ウィンドウより先の REJECT を処理する。
-    potr_internal_notify_stop(&ctx);                         // [手順] - 通知スレッドを停止して全イベントを回収する。
+    const int state_changed = thread_recv_window_on_reject(
+        &slot, &reject_pkt, 0, &sender); // [手順] - 受信ウィンドウより先の REJECT を処理する。
+    potr_internal_notify_stop(&ctx);     // [手順] - 通知スレッドを停止して全イベントを回収する。
 
     // Assert
     EXPECT_EQ(nullptr, ctx.notifications); // [確認_正常系] - potr_internal_notify_stop() で通知資源を回収すること。
-    EXPECT_EQ(1, state_changed); // [確認_正常系] - 経路状態が変わったことを返す。
-    EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.health_alive, CPLAT_MEMORY_ORDER_RELAXED)); // [確認_正常系] - ctx.health_alive が 0 であること。
+    EXPECT_EQ(1, state_changed);           // [確認_正常系] - 経路状態が変わったことを返す。
+    EXPECT_EQ(0,
+              cplat_atomic_load_i32(&ctx.health_alive,
+                                    CPLAT_MEMORY_ORDER_RELAXED)); // [確認_正常系] - ctx.health_alive が 0 であること。
     EXPECT_EQ(0, ctx.path_logical_alive[0]); // [確認_正常系] - ctx.path_logical_alive[0] が 0 であること。
-    EXPECT_EQ(0, ctx.peer_session_known); // [確認_正常系] - ctx.peer_session_known が 0 であること。
+    EXPECT_EQ(0, ctx.peer_session_known);    // [確認_正常系] - ctx.peer_session_known が 0 であること。
     EXPECT_EQ(0U, ctx.recv_window.base_seq); // [確認_正常系] - ctx.recv_window.base_seq が 0U であること。
     EXPECT_EQ(0, potr_internal_window_recv_has_packet(&ctx.recv_window, 101U));
     // [確認_正常系] - potr_internal_window_recv_has_packet() の戻り値が 0 であること。(保持パケット破棄の確認)
-    EXPECT_EQ(0U, ctx.frag_buf_len);    // [確認_正常系] - ctx.frag_buf_len が 0U であること。
-    EXPECT_EQ(0, ctx.frag_compressed);  // [確認_正常系] - ctx.frag_compressed が 0 であること。
-    EXPECT_EQ(0, ctx.reorder_pending);  // [確認_正常系] - ctx.reorder_pending が 0 であること。
+    EXPECT_EQ(0U, ctx.frag_buf_len);   // [確認_正常系] - ctx.frag_buf_len が 0U であること。
+    EXPECT_EQ(0, ctx.frag_compressed); // [確認_正常系] - ctx.frag_compressed が 0 であること。
+    EXPECT_EQ(0, ctx.reorder_pending); // [確認_正常系] - ctx.reorder_pending が 0 であること。
     EXPECT_EQ(12345, ctx.last_recv_at.value
                          .tv_sec); // [確認_正常系] - ctx.last_recv_at.value.tv_sec が 12345 であること。(維持の確認)
     EXPECT_EQ(67890, ctx.last_recv_at.value
@@ -309,15 +315,18 @@ TEST_F(threadRecvWindowRejectTest, reject_already_delivered_seq_is_ignored)
     // Pre-Assert
 
     // Act
-    const int state_changed = thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender); // [手順] - 配信済み通番の REJECT を処理する。
-    potr_internal_notify_stop(&ctx);                         // [手順] - 通知スレッドを停止して全イベントを回収する。
+    const int state_changed =
+        thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender); // [手順] - 配信済み通番の REJECT を処理する。
+    potr_internal_notify_stop(&ctx); // [手順] - 通知スレッドを停止して全イベントを回収する。
 
     // Assert
     EXPECT_EQ(nullptr, ctx.notifications); // [確認_正常系] - potr_internal_notify_stop() で通知資源を回収すること。
-    EXPECT_EQ(0, state_changed); // [確認_正常系] - 無視した REJECT では状態変化を返さない。
-    EXPECT_EQ(1, cplat_atomic_load_i32(&ctx.health_alive, CPLAT_MEMORY_ORDER_RELAXED)); // [確認_正常系] - ctx.health_alive が 1 であること。
-    EXPECT_EQ(1, ctx.path_logical_alive[0]); // [確認_正常系] - ctx.path_logical_alive[0] が 1 であること。
-    EXPECT_EQ(1, ctx.peer_session_known); // [確認_正常系] - ctx.peer_session_known が 1 であること。
+    EXPECT_EQ(0, state_changed);           // [確認_正常系] - 無視した REJECT では状態変化を返さない。
+    EXPECT_EQ(1,
+              cplat_atomic_load_i32(&ctx.health_alive,
+                                    CPLAT_MEMORY_ORDER_RELAXED)); // [確認_正常系] - ctx.health_alive が 1 であること。
+    EXPECT_EQ(1, ctx.path_logical_alive[0]);   // [確認_正常系] - ctx.path_logical_alive[0] が 1 であること。
+    EXPECT_EQ(1, ctx.peer_session_known);      // [確認_正常系] - ctx.peer_session_known が 1 であること。
     EXPECT_EQ(100U, ctx.recv_window.base_seq); // [確認_正常系] - ctx.recv_window.base_seq が 100U であること。
     EXPECT_NE(0, potr_internal_window_recv_has_packet(&ctx.recv_window, 101U));
     // [確認_正常系] - potr_internal_window_recv_has_packet() の戻り値が 0 以外であること。(保持パケット維持の確認)
@@ -342,15 +351,18 @@ TEST_F(threadRecvWindowRejectTest, reject_already_buffered_in_window_is_ignored)
     // Pre-Assert
 
     // Act
-    const int state_changed = thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender); // [手順] - 保持済み通番の REJECT を処理する。
-    potr_internal_notify_stop(&ctx);                         // [手順] - 通知スレッドを停止して全イベントを回収する。
+    const int state_changed =
+        thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender); // [手順] - 保持済み通番の REJECT を処理する。
+    potr_internal_notify_stop(&ctx); // [手順] - 通知スレッドを停止して全イベントを回収する。
 
     // Assert
     EXPECT_EQ(nullptr, ctx.notifications); // [確認_正常系] - potr_internal_notify_stop() で通知資源を回収すること。
-    EXPECT_EQ(0, state_changed); // [確認_正常系] - 無視した REJECT では状態変化を返さない。
-    EXPECT_EQ(1, cplat_atomic_load_i32(&ctx.health_alive, CPLAT_MEMORY_ORDER_RELAXED)); // [確認_正常系] - ctx.health_alive が 1 であること。
-    EXPECT_EQ(1, ctx.path_logical_alive[0]); // [確認_正常系] - ctx.path_logical_alive[0] が 1 であること。
-    EXPECT_EQ(1, ctx.peer_session_known); // [確認_正常系] - ctx.peer_session_known が 1 であること。
+    EXPECT_EQ(0, state_changed);           // [確認_正常系] - 無視した REJECT では状態変化を返さない。
+    EXPECT_EQ(1,
+              cplat_atomic_load_i32(&ctx.health_alive,
+                                    CPLAT_MEMORY_ORDER_RELAXED)); // [確認_正常系] - ctx.health_alive が 1 であること。
+    EXPECT_EQ(1, ctx.path_logical_alive[0]);   // [確認_正常系] - ctx.path_logical_alive[0] が 1 であること。
+    EXPECT_EQ(1, ctx.peer_session_known);      // [確認_正常系] - ctx.peer_session_known が 1 であること。
     EXPECT_EQ(100U, ctx.recv_window.base_seq); // [確認_正常系] - ctx.recv_window.base_seq が 100U であること。
     EXPECT_NE(0, potr_internal_window_recv_has_packet(&ctx.recv_window, 101U));
     // [確認_正常系] - potr_internal_window_recv_has_packet() の戻り値が 0 以外であること。(保持パケット維持の確認)
@@ -378,8 +390,7 @@ TEST_F(threadRecvWindowRejectTest, reject_without_path_state_change_returns_zero
 
     // Assert
     EXPECT_EQ(0, state_changed); // [確認_正常系] - 状態が変わらないため起床要求を返さない。
-    EXPECT_EQ(POTR_PING_STATE_UNDEFINED,
-              cplat_atomic_load_u8(&ctx.path_ping_state[0], CPLAT_MEMORY_ORDER_RELAXED));
+    EXPECT_EQ(POTR_PING_STATE_UNDEFINED, cplat_atomic_load_u8(&ctx.path_ping_state[0], CPLAT_MEMORY_ORDER_RELAXED));
     // [確認_正常系] - path_ping_state[0] は UNDEFINED のままである。
     EXPECT_EQ(nullptr, ctx.notifications); // [確認_正常系] - 通知資源を回収する。
 }
@@ -400,12 +411,13 @@ TEST_F(threadRecvWindowRejectTest, reject_gap_with_pending_fin_fires_fin_and_ret
     // [Pre-Assert確認_正常系] - thread_recv_fin_fire() が 1 回呼ばれること。
 
     // Act
-    const int state_changed = thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender); // [手順] - 保留 FIN 中の欠番 REJECT を処理する。
-    potr_internal_notify_stop(&ctx);                         // [手順] - 通知スレッドを停止して全イベントを回収する。
+    const int state_changed =
+        thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender); // [手順] - 保留 FIN 中の欠番 REJECT を処理する。
+    potr_internal_notify_stop(&ctx); // [手順] - 通知スレッドを停止して全イベントを回収する。
 
     // Assert
     EXPECT_EQ(nullptr, ctx.notifications); // [確認_正常系] - potr_internal_notify_stop() で通知資源を回収すること。
-    EXPECT_EQ(0, state_changed); // [確認_正常系] - FIN の発火では割り込み PING 要求を返さない。
+    EXPECT_EQ(0, state_changed);           // [確認_正常系] - FIN の発火では割り込み PING 要求を返さない。
     EXPECT_TRUE(events.empty());
     // [確認_正常系] - events.empty() の戻り値が true であること。(on_reject からの切断通知二重発火なしの確認)
 }
@@ -428,8 +440,7 @@ TEST_F(threadRecvWindowRejectTest, n1_reject_returns_path_state_change)
 
     // Assert
     EXPECT_EQ(1, state_changed); // [確認_正常系] - 経路状態の変化を返す。
-    EXPECT_EQ(POTR_PING_STATE_UNDEFINED,
-              cplat_atomic_load_u8(&ctx.path_ping_state[0], CPLAT_MEMORY_ORDER_RELAXED));
+    EXPECT_EQ(POTR_PING_STATE_UNDEFINED, cplat_atomic_load_u8(&ctx.path_ping_state[0], CPLAT_MEMORY_ORDER_RELAXED));
     // [確認_正常系] - path_ping_state[0] を UNDEFINED に戻す。
     EXPECT_EQ(nullptr, ctx.notifications); // [確認_正常系] - 通知資源を回収する。
 }
@@ -451,8 +462,7 @@ TEST_F(threadRecvWindowRejectTest, raw_reject_does_not_return_path_state_change)
 
     // Assert
     EXPECT_EQ(0, state_changed); // [確認_正常系] - RAW では起床要求を返さない。
-    EXPECT_EQ(POTR_PING_STATE_NORMAL,
-              cplat_atomic_load_u8(&ctx.path_ping_state[0], CPLAT_MEMORY_ORDER_RELAXED));
+    EXPECT_EQ(POTR_PING_STATE_NORMAL, cplat_atomic_load_u8(&ctx.path_ping_state[0], CPLAT_MEMORY_ORDER_RELAXED));
     // [確認_正常系] - RAW の経路状態を変更しない。
 }
 // [サブ手順参照 名前=threadRecvWindowRejectTest.TearDown]
@@ -474,37 +484,46 @@ TEST_F(threadRecvWindowRejectTest, reject_then_new_data_readopts_session_and_del
     // Pre-Assert
     EXPECT_CALL(mock_porter, thread_recv_slot_deliver_payload_elem(&slot, _))
         .Times(1)
-        .WillOnce([&](thread_recv_slot *, const potr_packet *elem) {
-            if (elem != nullptr && elem->payload != nullptr)
+        .WillOnce(
+            [&](thread_recv_slot *, const potr_packet *elem)
             {
-                delivered.assign(reinterpret_cast<const char *>(elem->payload), elem->payload_len);
-            }
-        });
+                if (elem != nullptr && elem->payload != nullptr)
+                {
+                    delivered.assign(reinterpret_cast<const char *>(elem->payload), elem->payload_len);
+                }
+            });
     // [Pre-Assert確認_正常系] - thread_recv_slot_deliver_payload_elem() が 1 回呼ばれること。
     // [Pre-Assert手順] - 配信されたペイロードを保存する。
 
     // Act
-    const int reject_state_changed = thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender); // [手順] - 欠番 REJECT を処理して状態を破棄する。
+    const int reject_state_changed =
+        thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender); // [手順] - 欠番 REJECT を処理して状態を破棄する。
 
     // Assert
     EXPECT_EQ(0, ctx.peer_session_known); // [確認_正常系] - ctx.peer_session_known が 0 であること。
-    EXPECT_EQ(1, reject_state_changed); // [確認_正常系] - REJECT による経路状態の変化を返す。
-    EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.health_alive, CPLAT_MEMORY_ORDER_RELAXED));       // [確認_正常系] - ctx.health_alive が 0 であること。
+    EXPECT_EQ(1, reject_state_changed);   // [確認_正常系] - REJECT による経路状態の変化を返す。
+    EXPECT_EQ(0,
+              cplat_atomic_load_i32(&ctx.health_alive,
+                                    CPLAT_MEMORY_ORDER_RELAXED)); // [確認_正常系] - ctx.health_alive が 0 であること。
 
     // Act_2
     ctx.service.type = POTR_TYPE_UNICAST;
-    const int adopted = thread_recv_session_adopt(&slot, &next_data.packet); // [手順] - 後続 DATA でセッションを再採用する。
-    const int data_state_changed = thread_recv_window_accept_outer(&slot, &next_data.packet, 0); // [手順] - 後続 DATA を受信ウィンドウへ受理する。
-    potr_internal_notify_stop(&ctx);                                    // [手順] - 通知スレッドを停止して全イベントを回収する。
+    const int adopted =
+        thread_recv_session_adopt(&slot, &next_data.packet); // [手順] - 後続 DATA でセッションを再採用する。
+    const int data_state_changed =
+        thread_recv_window_accept_outer(&slot, &next_data.packet, 0); // [手順] - 後続 DATA を受信ウィンドウへ受理する。
+    potr_internal_notify_stop(&ctx); // [手順] - 通知スレッドを停止して全イベントを回収する。
 
     // Assert_2
-    EXPECT_EQ(1, adopted);        // [確認_正常系] - thread_recv_session_adopt() の戻り値が 1 であること。
-    EXPECT_EQ(0, data_state_changed); // [確認_正常系] - 通常 DATA では双方向 UDP の割り込み PING を要求しない。
+    EXPECT_EQ(1, adopted);                 // [確認_正常系] - thread_recv_session_adopt() の戻り値が 1 であること。
+    EXPECT_EQ(0, data_state_changed);      // [確認_正常系] - 通常 DATA では双方向 UDP の割り込み PING を要求しない。
     EXPECT_EQ(nullptr, ctx.notifications); // [確認_正常系] - potr_internal_notify_stop() で通知資源を回収すること。
-    EXPECT_EQ(1, ctx.peer_session_known); // [確認_正常系] - ctx.peer_session_known が 1 であること。
+    EXPECT_EQ(1, ctx.peer_session_known);  // [確認_正常系] - ctx.peer_session_known が 1 であること。
     EXPECT_EQ(201U, ctx.recv_window.base_seq);
     // [確認_正常系] - ctx.recv_window.base_seq が 201U であること。(200 を起点に再初期化して配信済みの確認)
-    EXPECT_EQ(1, cplat_atomic_load_i32(&ctx.health_alive, CPLAT_MEMORY_ORDER_RELAXED));       // [確認_正常系] - ctx.health_alive が 1 であること。
+    EXPECT_EQ(1,
+              cplat_atomic_load_i32(&ctx.health_alive,
+                                    CPLAT_MEMORY_ORDER_RELAXED)); // [確認_正常系] - ctx.health_alive が 1 であること。
     EXPECT_STREQ("abcd", delivered.c_str()); // [確認_正常系] - delivered.c_str() が "abcd" であること。
     const auto disconnected_it = std::find(events.begin(), events.end(), POTR_EVENT_DISCONNECTED);
     ASSERT_NE(events.end(), disconnected_it);
@@ -531,15 +550,15 @@ TEST_F(threadRecvWindowRejectTest, queue_overflow_returns_path_state_change)
     // [Pre-Assert手順] - slot のフロー超過フラグを設定する。
 
     // Act
-    const int state_changed = thread_recv_window_accept_outer(&slot, &data.packet, 0); // [手順] - DATA を受信ウィンドウへ受理する。
+    const int state_changed =
+        thread_recv_window_accept_outer(&slot, &data.packet, 0); // [手順] - DATA を受信ウィンドウへ受理する。
     potr_internal_notify_stop(&ctx); // [手順] - 通知スレッドを停止して全イベントを回収する。
 
     // Assert
     EXPECT_EQ(1, state_changed); // [確認_正常系] - 経路状態の変化を返す。
-    EXPECT_EQ(POTR_PING_STATE_UNDEFINED,
-              cplat_atomic_load_u8(&ctx.path_ping_state[0], CPLAT_MEMORY_ORDER_RELAXED));
+    EXPECT_EQ(POTR_PING_STATE_UNDEFINED, cplat_atomic_load_u8(&ctx.path_ping_state[0], CPLAT_MEMORY_ORDER_RELAXED));
     // [確認_正常系] - path_ping_state[0] が UNDEFINED に戻る。
-    EXPECT_EQ(0, ctx.peer_session_known); // [確認_正常系] - 超過したセッション状態を破棄する。
+    EXPECT_EQ(0, ctx.peer_session_known);  // [確認_正常系] - 超過したセッション状態を破棄する。
     EXPECT_EQ(nullptr, ctx.notifications); // [確認_正常系] - 通知資源を回収する。
 }
 // [サブ手順参照 名前=threadRecvWindowRejectTest.TearDown]
@@ -559,12 +578,13 @@ TEST_F(threadRecvWindowRejectTest, data_beyond_window_drops_and_sends_nack_for_n
     // [Pre-Assert確認_正常系] - thread_recv_slot_deliver_payload_elem() が呼ばれないこと。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _))
         .Times(1)
-        .WillOnce([&](potr_context *, int, const void *wire, size_t len, const cplat_ipv4_endpoint *,
-                      cplat_error *) {
-            const auto *bytes = static_cast<const uint8_t *>(wire);
-            sent_wire.assign(bytes, bytes + len);
-            return POTR_OK;
-        });
+        .WillOnce(
+            [&](potr_context *, int, const void *wire, size_t len, const cplat_ipv4_endpoint *, cplat_error *)
+            {
+                const auto *bytes = static_cast<const uint8_t *>(wire);
+                sent_wire.assign(bytes, bytes + len);
+                return POTR_OK;
+            });
     // [Pre-Assert確認_正常系] - potr_internal_udp_sendto() が 1 回呼ばれること。
     // [Pre-Assert手順] - 送信されたワイヤー パケットを保存する。
 
@@ -663,8 +683,9 @@ TEST_F(threadRecvWindowRejectTest, new_session_adoption_clears_flow_control_stat
               potr_internal_atomic_optional_monotonic_time_load(&ctx.flow_request_expire_at, &expire_at_after_new));
     // Assert
     EXPECT_EQ(1, adopted_same); // [確認_正常系] - 同じセッションを受理すること。
-    EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 5U, limit_after_same); // [確認_正常系] - 同じセッションでは送出上限を保つこと。
-    EXPECT_EQ(1, adopted_new);  // [確認_正常系] - 新しいセッションを採用すること。
+    EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 5U,
+              limit_after_same); // [確認_正常系] - 同じセッションでは送出上限を保つこと。
+    EXPECT_EQ(1, adopted_new);   // [確認_正常系] - 新しいセッションを採用すること。
     EXPECT_EQ(0U, cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE));
     // [確認_正常系] - 新しいセッションの採用で送出上限を取り消すこと。
     EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(&expire_at_after_new));

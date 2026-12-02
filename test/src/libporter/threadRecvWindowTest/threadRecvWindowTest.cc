@@ -51,10 +51,13 @@ TEST(threadRecvWindowTest, nack_dedup_retains_slot_count_of_potr_nack_dedup_slot
     slot.ctx = &ctx;
     slot.nack_dedup_buf = ctx.nack_dedup_buf;
     slot.nack_dedup_next = &ctx.nack_dedup_next;
-    ON_CALL(mock, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
-        *out = cplat_monotonic_time{1, 0};
-        return CPLAT_OK;
-    });
+    ON_CALL(mock, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [](cplat_monotonic_time *out)
+            {
+                *out = cplat_monotonic_time{1, 0};
+                return CPLAT_OK;
+            });
     // [状態] - 単調時刻が常に同じ値を返すようにする。
     for (uint32_t ack_num = 1U; ack_num <= POTR_NACK_DEDUP_SLOTS; ack_num++)
     {
@@ -81,10 +84,13 @@ TEST(threadRecvWindowTest, nack_dedup_evicts_oldest_after_potr_nack_dedup_slots)
     slot.ctx = &ctx;
     slot.nack_dedup_buf = ctx.nack_dedup_buf;
     slot.nack_dedup_next = &ctx.nack_dedup_next;
-    ON_CALL(mock, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
-        *out = cplat_monotonic_time{1, 0};
-        return CPLAT_OK;
-    });
+    ON_CALL(mock, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [](cplat_monotonic_time *out)
+            {
+                *out = cplat_monotonic_time{1, 0};
+                return CPLAT_OK;
+            });
     // [状態] - 単調時刻が常に同じ値を返すようにする。
     for (uint32_t ack_num = 1U; ack_num <= POTR_NACK_DEDUP_SLOTS + 1U; ack_num++)
     {

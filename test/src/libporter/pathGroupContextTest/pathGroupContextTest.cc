@@ -43,10 +43,13 @@ TEST(pathGroupContextTest, n1_peers_select_independently)
     }
     peers[0].path_logical_alive[0] = 1;
     peers[1].path_logical_alive[1] = 1;
-    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
-        *out = cplat_monotonic_time{1, 0};
-        return CPLAT_OK;
-    });
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [](cplat_monotonic_time *out)
+            {
+                *out = cplat_monotonic_time{1, 0};
+                return CPLAT_OK;
+            });
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 2 ピアの異なる論理接続状態を用意し、単一スレッドで判定する。
@@ -61,12 +64,12 @@ TEST(pathGroupContextTest, n1_peers_select_independently)
     int actual_ret_switch = potr_internal_path_group_select(&ctx, &peers[0], &switched);
     // [手順] - 各ピアを選択し、1 者目だけを下位グループへ切り替える。
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret_first); // [確認_正常系] - 1 者目を選択できること。
-    EXPECT_EQ(POTR_OK, actual_ret_second); // [確認_正常系] - 2 者目を選択できること。
-    EXPECT_EQ(POTR_OK, actual_ret_switch); // [確認_正常系] - 1 者目を切り替えられること。
-    EXPECT_EQ(1U, first.data_paths); // [確認_正常系] - 1 者目は経路 0 を使うこと。
-    EXPECT_EQ(2U, second.data_paths); // [確認_正常系] - 2 者目は経路 1 を使うこと。
-    EXPECT_EQ(1U, switched.changed); // [確認_正常系] - 1 者目の変更を記録すること。
+    EXPECT_EQ(POTR_OK, actual_ret_first);              // [確認_正常系] - 1 者目を選択できること。
+    EXPECT_EQ(POTR_OK, actual_ret_second);             // [確認_正常系] - 2 者目を選択できること。
+    EXPECT_EQ(POTR_OK, actual_ret_switch);             // [確認_正常系] - 1 者目を切り替えられること。
+    EXPECT_EQ(1U, first.data_paths);                   // [確認_正常系] - 1 者目は経路 0 を使うこと。
+    EXPECT_EQ(2U, second.data_paths);                  // [確認_正常系] - 2 者目は経路 1 を使うこと。
+    EXPECT_EQ(1U, switched.changed);                   // [確認_正常系] - 1 者目の変更を記録すること。
     EXPECT_EQ(3U, peers[1].path_group_state.selected); // [確認_正常系] - 2 者目の選択状態を維持すること。
-    EXPECT_EQ(0U, ctx.path_group_state.selected); // [確認_正常系] - サービス共通の選択状態を使わないこと。
+    EXPECT_EQ(0U, ctx.path_group_state.selected);      // [確認_正常系] - サービス共通の選択状態を使わないこと。
 }
