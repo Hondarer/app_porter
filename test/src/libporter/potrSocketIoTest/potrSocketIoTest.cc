@@ -197,8 +197,9 @@ TEST(potrSocketIoTest, udp_sendto_retries_would_block_within_deadline)
     int actual_ret = potr_internal_udp_sendto(&ctx, 0, payload, sizeof(payload), &ep, nullptr);
 
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret);                    // [確認_正常系] - 再度の WOULD_BLOCK 後も期限内なら成功すること。
-    EXPECT_EQ((std::vector<int>{100, 60}), wait_timeouts); // [確認_正常系] - 100 ms の絶対期限を延長せず残り時間で待つこと。
+    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 再度の WOULD_BLOCK 後も期限内なら成功すること。
+    EXPECT_EQ((std::vector<int>{100, 60}),
+              wait_timeouts); // [確認_正常系] - 100 ms の絶対期限を延長せず残り時間で待つこと。
     dispose_udp_ctx(&ctx);
 }
 
@@ -360,7 +361,8 @@ TEST(potrSocketIoTest, udp_sendto_multi_waits_and_retries_on_would_block)
         datagrams[i].endpoint = &ep;
     } // [状態] - 4 [byte] のデータグラムを 3 個用意する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
-        .WillByDefault(DoAll(SetArgPointee<0>(MonotonicMs(1000U)), Return(CPLAT_OK))); // [状態] - 単調時刻を 1000 [ms] とする。
+        .WillByDefault(
+            DoAll(SetArgPointee<0>(MonotonicMs(1000U)), Return(CPLAT_OK))); // [状態] - 単調時刻を 1000 [ms] とする。
 
     // Pre-Assert
     {
@@ -369,7 +371,8 @@ TEST(potrSocketIoTest, udp_sendto_multi_waits_and_retries_on_would_block)
             .WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
         // [Pre-Assert確認_正常系] - cplat_socket_watch_sendto_multi() が先頭のデータグラムと 3 を指定して呼び出されること。
         // [Pre-Assert手順] - 送信の空きがないことを返す。
-        EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.udp_watch[0], ctx.recv_cancel, TimespanIsMilliseconds(100), _))
+        EXPECT_CALL(mock_cplat,
+                    cplat_socket_watch_wait_writable(ctx.udp_watch[0], ctx.recv_cancel, TimespanIsMilliseconds(100), _))
             .WillOnce(Return(CPLAT_OK));
         // [Pre-Assert確認_正常系] - cplat_socket_watch_wait_writable() が path 0 の登録、recv_cancel、100 を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - 送信可能を返す。
@@ -476,7 +479,8 @@ TEST(potrSocketIoTest, udp_sendto_multi_times_out)
         .WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
     // [Pre-Assert確認_異常系] - cplat_socket_watch_sendto_multi() が 1 回だけ呼び出されること。
     // [Pre-Assert手順] - 送信の空きがないことを返す。
-    EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.udp_watch[0], ctx.recv_cancel, TimespanIsMilliseconds(100), _))
+    EXPECT_CALL(mock_cplat,
+                cplat_socket_watch_wait_writable(ctx.udp_watch[0], ctx.recv_cancel, TimespanIsMilliseconds(100), _))
         .WillOnce(
             [&](cplat_socket_watch *, cplat_socket_wait_cancel *, cplat_timespan, cplat_error *)
             {
@@ -532,31 +536,47 @@ TEST(potrSocketIoTest, udp_sendto_multi_rejects_invalid_arguments)
     // [Pre-Assert確認_異常系] - cplat_socket_watch_sendto() が呼び出されないこと。
 
     // Act
-    int null_ctx = potr_internal_udp_sendto_multi(nullptr, 0, datagrams, 2U, results); // [手順] - ctx を NULL にして呼び出す。
-    int null_datagrams = potr_internal_udp_sendto_multi(&ctx, 0, nullptr, 2U, results); // [手順] - datagrams を NULL にして呼び出す。
-    int null_results = potr_internal_udp_sendto_multi(&ctx, 0, datagrams, 2U, nullptr); // [手順] - results_out を NULL にして呼び出す。
-    int negative_path = potr_internal_udp_sendto_multi(&ctx, -1, datagrams, 2U, results); // [手順] - path_idx を -1 にして呼び出す。
+    int null_ctx =
+        potr_internal_udp_sendto_multi(nullptr, 0, datagrams, 2U, results); // [手順] - ctx を NULL にして呼び出す。
+    int null_datagrams =
+        potr_internal_udp_sendto_multi(&ctx, 0, nullptr, 2U, results); // [手順] - datagrams を NULL にして呼び出す。
+    int null_results = potr_internal_udp_sendto_multi(&ctx, 0, datagrams, 2U,
+                                                      nullptr); // [手順] - results_out を NULL にして呼び出す。
+    int negative_path =
+        potr_internal_udp_sendto_multi(&ctx, -1, datagrams, 2U, results); // [手順] - path_idx を -1 にして呼び出す。
     int over_path = potr_internal_udp_sendto_multi(&ctx, (int)POTR_MAX_PATH, datagrams, 2U, results);
     // [手順] - path_idx を POTR_MAX_PATH にして呼び出す。
-    int zero_count = potr_internal_udp_sendto_multi(&ctx, 0, datagrams, 0U, results); // [手順] - count を 0 にして呼び出す。
+    int zero_count =
+        potr_internal_udp_sendto_multi(&ctx, 0, datagrams, 0U, results); // [手順] - count を 0 にして呼び出す。
     int over_count = potr_internal_udp_sendto_multi(&ctx, 0, datagrams, CPLAT_SOCKET_SENDTO_MULTI_MAX + 1U, results);
     // [手順] - count を CPLAT_SOCKET_SENDTO_MULTI_MAX + 1 にして呼び出す。
-    int element_buf = potr_internal_udp_sendto_multi(&ctx, 0, null_buf, 2U, results); // [手順] - 要素の buf が NULL の配列で呼び出す。
+    int element_buf = potr_internal_udp_sendto_multi(&ctx, 0, null_buf, 2U,
+                                                     results); // [手順] - 要素の buf が NULL の配列で呼び出す。
     int element_endpoint = potr_internal_udp_sendto_multi(&ctx, 0, null_endpoint, 2U, results);
     // [手順] - 要素の endpoint が NULL の配列で呼び出す。
 
     // Assert
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, null_ctx);         // [確認_異常系] - ctx が NULL の場合に POTR_ERR_INVALID_ARGUMENT を返すこと。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, null_datagrams);   // [確認_異常系] - datagrams が NULL の場合に POTR_ERR_INVALID_ARGUMENT を返すこと。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, null_results);     // [確認_異常系] - results_out が NULL の場合に POTR_ERR_INVALID_ARGUMENT を返すこと。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, negative_path);    // [確認_異常系] - path_idx が -1 の場合に POTR_ERR_INVALID_ARGUMENT を返すこと。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, over_path);        // [確認_異常系] - path_idx が POTR_MAX_PATH の場合に POTR_ERR_INVALID_ARGUMENT を返すこと。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, zero_count);       // [確認_異常系] - count が 0 の場合に POTR_ERR_INVALID_ARGUMENT を返すこと。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, over_count);       // [確認_異常系] - count が上限を超える場合に POTR_ERR_INVALID_ARGUMENT を返すこと。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, element_buf);      // [確認_異常系] - 要素の buf が NULL の場合に POTR_ERR_INVALID_ARGUMENT を返すこと。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, element_endpoint); // [確認_異常系] - 要素の endpoint が NULL の場合に POTR_ERR_INVALID_ARGUMENT を返すこと。
-    EXPECT_EQ(POTR_ERR_UNKNOWN, results[0]);                // [確認_異常系] - results_out の 1 個目を変更しないこと。
-    EXPECT_EQ(POTR_ERR_UNKNOWN, results[1]);                // [確認_異常系] - results_out の 2 個目を変更しないこと。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
+              null_ctx); // [確認_異常系] - ctx が NULL の場合に POTR_ERR_INVALID_ARGUMENT を返すこと。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
+              null_datagrams); // [確認_異常系] - datagrams が NULL の場合に POTR_ERR_INVALID_ARGUMENT を返すこと。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
+              null_results); // [確認_異常系] - results_out が NULL の場合に POTR_ERR_INVALID_ARGUMENT を返すこと。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
+              negative_path); // [確認_異常系] - path_idx が -1 の場合に POTR_ERR_INVALID_ARGUMENT を返すこと。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
+              over_path); // [確認_異常系] - path_idx が POTR_MAX_PATH の場合に POTR_ERR_INVALID_ARGUMENT を返すこと。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
+              zero_count); // [確認_異常系] - count が 0 の場合に POTR_ERR_INVALID_ARGUMENT を返すこと。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
+              over_count); // [確認_異常系] - count が上限を超える場合に POTR_ERR_INVALID_ARGUMENT を返すこと。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
+              element_buf); // [確認_異常系] - 要素の buf が NULL の場合に POTR_ERR_INVALID_ARGUMENT を返すこと。
+    EXPECT_EQ(
+        POTR_ERR_INVALID_ARGUMENT,
+        element_endpoint); // [確認_異常系] - 要素の endpoint が NULL の場合に POTR_ERR_INVALID_ARGUMENT を返すこと。
+    EXPECT_EQ(POTR_ERR_UNKNOWN, results[0]); // [確認_異常系] - results_out の 1 個目を変更しないこと。
+    EXPECT_EQ(POTR_ERR_UNKNOWN, results[1]); // [確認_異常系] - results_out の 2 個目を変更しないこと。
     dispose_udp_ctx(&ctx);
 }
 
@@ -580,8 +600,8 @@ TEST(potrSocketIoTest, tcp_send_all_partial_then_complete)
             .WillOnce(DoAll(SetArgPointee<3>(4U), Return(CPLAT_OK)));
         EXPECT_CALL(mock_cplat, cplat_socket_watch_send(ctx.tcp_conn_watch[0], payload + 4, 6U, _, _))
             .WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
-        EXPECT_CALL(mock_cplat,
-                    cplat_socket_watch_wait_writable(ctx.tcp_conn_watch[0], ctx.tcp_conn_cancel[0], TimespanIsMilliseconds(100), _))
+        EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.tcp_conn_watch[0], ctx.tcp_conn_cancel[0],
+                                                                 TimespanIsMilliseconds(100), _))
             .WillOnce(Return(CPLAT_OK));
         EXPECT_CALL(mock_cplat, cplat_socket_watch_send(ctx.tcp_conn_watch[0], payload + 4, 6U, _, _))
             .WillOnce(DoAll(SetArgPointee<3>(6U), Return(CPLAT_OK)));
@@ -619,7 +639,8 @@ TEST(potrSocketIoTest, tcp_send_all_writable_ok_followed_by_disconnect_requests_
             .WillOnce(DoAll(SetArgPointee<3>(3U), Return(CPLAT_OK)));
         EXPECT_CALL(mock_cplat, cplat_socket_watch_send(ctx.tcp_conn_watch[0], payload + 3, 7U, _, _))
             .WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
-        EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.tcp_conn_watch[0], ctx.tcp_conn_cancel[0], TimespanIsMilliseconds(100), _))
+        EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.tcp_conn_watch[0], ctx.tcp_conn_cancel[0],
+                                                                 TimespanIsMilliseconds(100), _))
             .WillOnce(Return(CPLAT_OK));
         EXPECT_CALL(mock_cplat, cplat_socket_watch_send(ctx.tcp_conn_watch[0], payload + 3, 7U, _, _))
             .WillOnce(DoAll(SetArgPointee<4>(reset_err), Return(CPLAT_ERR_UNKNOWN)));
@@ -665,7 +686,8 @@ TEST(potrSocketIoTest, tcp_send_all_observes_later_published_close_deadline)
         InSequence seq;
         EXPECT_CALL(mock_cplat, cplat_socket_watch_send(ctx.tcp_conn_watch[0], payload, 8U, _, _))
             .WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
-        EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.tcp_conn_watch[0], ctx.tcp_conn_cancel[0], TimespanIsMilliseconds(100), _))
+        EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.tcp_conn_watch[0], ctx.tcp_conn_cancel[0],
+                                                                 TimespanIsMilliseconds(100), _))
             .WillOnce(
                 [&](cplat_socket_watch *, cplat_socket_wait_cancel *, cplat_timespan, cplat_error *)
                 {
@@ -676,7 +698,8 @@ TEST(potrSocketIoTest, tcp_send_all_observes_later_published_close_deadline)
                 });
         EXPECT_CALL(mock_cplat, cplat_socket_watch_send(ctx.tcp_conn_watch[0], payload, 8U, _, _))
             .WillOnce(Return(CPLAT_ERR_WOULD_BLOCK));
-        EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.tcp_conn_watch[0], ctx.tcp_conn_cancel[0], TimespanIsMilliseconds(20), _))
+        EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_writable(ctx.tcp_conn_watch[0], ctx.tcp_conn_cancel[0],
+                                                                 TimespanIsMilliseconds(20), _))
             .WillOnce(
                 [&](cplat_socket_watch *, cplat_socket_wait_cancel *, cplat_timespan, cplat_error *)
                 {
@@ -690,8 +713,9 @@ TEST(potrSocketIoTest, tcp_send_all_observes_later_published_close_deadline)
     int actual_ret = potr_internal_tcp_send_all(&ctx, 0, payload, sizeof(payload), &sent, nullptr);
 
     // Assert
-    EXPECT_EQ(POTR_ERR_TIMEOUT, actual_ret); // [確認_異常系] - 後から公開された close 期限超過で POTR_ERR_TIMEOUT を返すこと。
-    EXPECT_EQ(0U, sent);                     // [確認_異常系] - 未送信のまま打ち切ること。
+    EXPECT_EQ(POTR_ERR_TIMEOUT,
+              actual_ret); // [確認_異常系] - 後から公開された close 期限超過で POTR_ERR_TIMEOUT を返すこと。
+    EXPECT_EQ(0U, sent);   // [確認_異常系] - 未送信のまま打ち切ること。
     dispose_tcp_ctx(&ctx);
 }
 
@@ -894,13 +918,13 @@ TEST(potrSocketIoTest, tcp_frame_reader_oversize_and_eof)
         .WillOnce(Return(CPLAT_ERR_EOF));
 
     // Act
-    int ret_prefix =
-        potr_internal_tcp_frame_reader_step(&reader, static_cast<cplat_socket>(1), buf, sizeof(buf), &complete, nullptr);
-    int ret_oversize =
-        potr_internal_tcp_frame_reader_step(&reader, static_cast<cplat_socket>(1), buf, sizeof(buf), &complete, nullptr);
+    int ret_prefix = potr_internal_tcp_frame_reader_step(&reader, static_cast<cplat_socket>(1), buf, sizeof(buf),
+                                                         &complete, nullptr);
+    int ret_oversize = potr_internal_tcp_frame_reader_step(&reader, static_cast<cplat_socket>(1), buf, sizeof(buf),
+                                                           &complete, nullptr);
     potr_internal_tcp_frame_reader_reset(&reader);
-    int ret_eof =
-        potr_internal_tcp_frame_reader_step(&reader, static_cast<cplat_socket>(1), buf, sizeof(buf), &complete, nullptr);
+    int ret_eof = potr_internal_tcp_frame_reader_step(&reader, static_cast<cplat_socket>(1), buf, sizeof(buf),
+                                                      &complete, nullptr);
 
     // Assert
     EXPECT_EQ(POTR_OK, ret_prefix);             // [確認_正常系] - version prefix を取得できること。

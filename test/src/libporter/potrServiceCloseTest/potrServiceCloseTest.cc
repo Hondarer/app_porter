@@ -161,10 +161,13 @@ TEST(potrServiceCloseTest, tcp_close_without_active_path_after_data_returns_disc
     cplat_atomic_store_i32(&ctx.tcp_active_paths, 0,
                            CPLAT_MEMORY_ORDER_RELAXED); // [状態] - 全 TCP パスが切断済みとする。
     delegate_real_cplat_local_lock_create(&ctx.send_window_mutex);
-    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
-        *out = cplat_monotonic_time{1, 0};
-        return CPLAT_OK;
-    });
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [](cplat_monotonic_time *out)
+            {
+                *out = cplat_monotonic_time{1, 0};
+                return CPLAT_OK;
+            });
     ON_CALL(mock_cplat, cplat_free(&ctx)).WillByDefault(Return()); // [状態] - スタック上の ctx は解放しない。
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_local_lock_lock(_, _)).Times(AnyNumber());
@@ -197,10 +200,13 @@ TEST(potrServiceCloseTest, tcp_close_after_peer_fin_without_post_fin_send_return
     cplat_atomic_store_i32(&ctx.tcp_peer_fin_received, 1, CPLAT_MEMORY_ORDER_RELAXED);
     cplat_atomic_store_i32(&ctx.tcp_sent_after_peer_fin, 0, CPLAT_MEMORY_ORDER_RELAXED);
     delegate_real_cplat_local_lock_create(&ctx.send_window_mutex);
-    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
-        *out = cplat_monotonic_time{1, 0};
-        return CPLAT_OK;
-    });
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [](cplat_monotonic_time *out)
+            {
+                *out = cplat_monotonic_time{1, 0};
+                return CPLAT_OK;
+            });
     ON_CALL(mock_cplat, cplat_free(&ctx)).WillByDefault(Return()); // [状態] - スタック上の ctx は解放しない。
 
     // Pre-Assert
@@ -237,10 +243,13 @@ TEST(potrServiceCloseTest, tcp_close_after_peer_fin_with_post_fin_send_returns_d
     cplat_atomic_store_i32(&ctx.tcp_peer_fin_received, 1, CPLAT_MEMORY_ORDER_RELAXED);
     cplat_atomic_store_i32(&ctx.tcp_sent_after_peer_fin, 1, CPLAT_MEMORY_ORDER_RELAXED);
     delegate_real_cplat_local_lock_create(&ctx.send_window_mutex);
-    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
-        *out = cplat_monotonic_time{1, 0};
-        return CPLAT_OK;
-    });
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [](cplat_monotonic_time *out)
+            {
+                *out = cplat_monotonic_time{1, 0};
+                return CPLAT_OK;
+            });
     ON_CALL(mock_cplat, cplat_free(&ctx)).WillByDefault(Return()); // [状態] - スタック上の ctx は解放しない。
 
     // Pre-Assert
@@ -252,7 +261,8 @@ TEST(potrServiceCloseTest, tcp_close_after_peer_fin_with_post_fin_send_returns_d
     // [Pre-Assert確認_異常系] - FIN_ACK 待機を行わないこと。
 
     // Act
-    int actual_ret = potr_service_close(owned_handle.get()); // [手順] - 相手 FIN 受理後に DATA を送信したサービスを閉じる。
+    int actual_ret =
+        potr_service_close(owned_handle.get()); // [手順] - 相手 FIN 受理後に DATA を送信したサービスを閉じる。
 
     // Assert
     EXPECT_EQ(POTR_ERR_DISCONNECTED, actual_ret); // [確認_異常系] - 切断エラーを返すこと。
@@ -284,10 +294,13 @@ TEST(potrServiceCloseTest, tcp_close_returns_ok_immediately_when_paths_drop_duri
     delegate_real_cplat_local_lock_create(&ctx.send_window_mutex);
     delegate_real_cplat_local_lock_create(&ctx.tcp_state_mutex);
     // [状態] - close の絶対期限を公開できるよう、TCP 状態の排他を用意する。
-    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
-        *out = cplat_monotonic_time{1, 0};
-        return CPLAT_OK;
-    });
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [](cplat_monotonic_time *out)
+            {
+                *out = cplat_monotonic_time{1, 0};
+                return CPLAT_OK;
+            });
     ON_CALL(mock_cplat, cplat_free(&ctx)).WillByDefault(Return()); // [状態] - スタック上の ctx は解放しない。
 
     // Pre-Assert
@@ -302,9 +315,8 @@ TEST(potrServiceCloseTest, tcp_close_returns_ok_immediately_when_paths_drop_duri
     EXPECT_CALL(mock_porter, potr_internal_tcp_send_control_packet(_, _)).WillOnce(Return(POTR_OK));
     // [Pre-Assert確認_正常系] - FIN を 1 回送信すること。
     EXPECT_CALL(mock_cplat, cplat_condvar_wait(ctx.tcp_close_cv, ctx.tcp_close_mutex,
-                                               Truly([](cplat_timespan timeout) {
-                                                   return timeout.tv_sec == 5 && timeout.tv_nsec == 0;
-                                               })))
+                                               Truly([](cplat_timespan timeout)
+                                                     { return timeout.tv_sec == 5 && timeout.tv_nsec == 0; })))
         .WillOnce(
             [&ctx](cplat_condvar *, cplat_local_lock *, cplat_timespan)
             {
@@ -314,7 +326,8 @@ TEST(potrServiceCloseTest, tcp_close_returns_ok_immediately_when_paths_drop_duri
     // [Pre-Assert確認_正常系] - 起床時に全経路切断済みなら 1 回の待機でループを終了しタイムアウトまで待たないこと。
 
     // Act
-    int actual_ret = potr_service_close(owned_handle.get()); // [手順] - has_data == 0 で待機中に全経路が切断された場合を再現して閉じる。
+    int actual_ret = potr_service_close(
+        owned_handle.get()); // [手順] - has_data == 0 で待機中に全経路が切断された場合を再現して閉じる。
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - POTR_OK を返すこと。
@@ -347,10 +360,13 @@ TEST(potrServiceCloseTest, tcp_close_returns_disconnected_immediately_when_paths
     delegate_real_cplat_local_lock_create(&ctx.send_window_mutex);
     delegate_real_cplat_local_lock_create(&ctx.tcp_state_mutex);
     // [状態] - close の絶対期限を公開できるよう、TCP 状態の排他を用意する。
-    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
-        *out = cplat_monotonic_time{1, 0};
-        return CPLAT_OK;
-    });
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [](cplat_monotonic_time *out)
+            {
+                *out = cplat_monotonic_time{1, 0};
+                return CPLAT_OK;
+            });
     ON_CALL(mock_cplat, cplat_free(&ctx)).WillByDefault(Return()); // [状態] - スタック上の ctx は解放しない。
 
     // Pre-Assert
@@ -365,9 +381,8 @@ TEST(potrServiceCloseTest, tcp_close_returns_disconnected_immediately_when_paths
     EXPECT_CALL(mock_porter, potr_internal_tcp_send_control_packet(_, _)).WillOnce(Return(POTR_OK));
     // [Pre-Assert確認_正常系] - FIN を 1 回送信すること。
     EXPECT_CALL(mock_cplat, cplat_condvar_wait(ctx.tcp_close_cv, ctx.tcp_close_mutex,
-                                               Truly([](cplat_timespan timeout) {
-                                                   return timeout.tv_sec == 5 && timeout.tv_nsec == 0;
-                                               })))
+                                               Truly([](cplat_timespan timeout)
+                                                     { return timeout.tv_sec == 5 && timeout.tv_nsec == 0; })))
         .WillOnce(
             [&ctx](cplat_condvar *, cplat_local_lock *, cplat_timespan)
             {
@@ -377,7 +392,8 @@ TEST(potrServiceCloseTest, tcp_close_returns_disconnected_immediately_when_paths
     // [Pre-Assert確認_異常系] - 起床時に全経路切断済みなら 1 回の待機でループを終了しタイムアウトまで待たないこと。
 
     // Act
-    int actual_ret = potr_service_close(owned_handle.get()); // [手順] - has_data != 0 で待機中に全経路が切断された場合を再現して閉じる。
+    int actual_ret = potr_service_close(
+        owned_handle.get()); // [手順] - has_data != 0 で待機中に全経路が切断された場合を再現して閉じる。
 
     // Assert
     EXPECT_EQ(POTR_ERR_DISCONNECTED, actual_ret); // [確認_異常系] - POTR_ERR_DISCONNECTED を返すこと。
@@ -410,10 +426,13 @@ TEST(potrServiceCloseTest, tcp_close_returns_ok_immediately_when_peer_fin_and_pa
     delegate_real_cplat_local_lock_create(&ctx.send_window_mutex);
     delegate_real_cplat_local_lock_create(&ctx.tcp_state_mutex);
     // [状態] - close の絶対期限を公開できるよう、TCP 状態の排他を用意する。
-    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
-        *out = cplat_monotonic_time{1, 0};
-        return CPLAT_OK;
-    });
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [](cplat_monotonic_time *out)
+            {
+                *out = cplat_monotonic_time{1, 0};
+                return CPLAT_OK;
+            });
     ON_CALL(mock_cplat, cplat_free(&ctx)).WillByDefault(Return()); // [状態] - スタック上の ctx は解放しない。
 
     // Pre-Assert
@@ -428,9 +447,8 @@ TEST(potrServiceCloseTest, tcp_close_returns_ok_immediately_when_peer_fin_and_pa
     EXPECT_CALL(mock_porter, potr_internal_tcp_send_control_packet(_, _)).WillOnce(Return(POTR_OK));
     // [Pre-Assert確認_正常系] - FIN を 1 回送信すること。
     EXPECT_CALL(mock_cplat, cplat_condvar_wait(ctx.tcp_close_cv, ctx.tcp_close_mutex,
-                                               Truly([](cplat_timespan timeout) {
-                                                   return timeout.tv_sec == 5 && timeout.tv_nsec == 0;
-                                               })))
+                                               Truly([](cplat_timespan timeout)
+                                                     { return timeout.tv_sec == 5 && timeout.tv_nsec == 0; })))
         .WillOnce(
             [&ctx](cplat_condvar *, cplat_local_lock *, cplat_timespan)
             {
@@ -441,7 +459,8 @@ TEST(potrServiceCloseTest, tcp_close_returns_ok_immediately_when_peer_fin_and_pa
     // [Pre-Assert確認_正常系] - 起床時に相手 FIN 受理かつ全経路切断済みなら 1 回の待機で終了すること。
 
     // Act
-    int actual_ret = potr_service_close(owned_handle.get()); // [手順] - 待機中に相手 FIN 受理と全経路切断が起きた場合を再現して閉じる。
+    int actual_ret = potr_service_close(
+        owned_handle.get()); // [手順] - 待機中に相手 FIN 受理と全経路切断が起きた場合を再現して閉じる。
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - POTR_OK を返すこと。

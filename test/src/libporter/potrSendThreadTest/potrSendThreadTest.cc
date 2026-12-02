@@ -136,9 +136,9 @@ class potrSendThreadTcpTest : public Test
         sealed_buf.assign(POTR_PACKET_HEADER_SIZE + 1400U + POTR_CRYPTO_TAG_SIZE, 0U);
         ctx.crypto_buf = sealed_buf.data();
         ctx.crypto_buf_size = sealed_buf.size();
-        ctx.send_wire_buf = wire_buf.data();    // [状態] - 送信 wire 組立バッファーを設定する。
-        ctx.n_path = 1;                         // [状態] - path 数を 1 とする。
-        ctx.tcp_conn_fd[0] = conn_fd;           // [状態] - path 0 を接続済みとする。
+        ctx.send_wire_buf = wire_buf.data(); // [状態] - 送信 wire 組立バッファーを設定する。
+        ctx.n_path = 1;                      // [状態] - path 数を 1 とする。
+        ctx.tcp_conn_fd[0] = conn_fd;        // [状態] - path 0 を接続済みとする。
         cplat_atomic_store_i32(&ctx.tcp_active_paths, 1, CPLAT_MEMORY_ORDER_RELAXED);
         delegate_real_cplat_local_lock_create(&ctx.tcp_send_mutex[0]);
         elem.peer_id = POTR_PEER_NA;
@@ -146,10 +146,12 @@ class potrSendThreadTcpTest : public Test
         elem.payload_len = (uint16_t)sizeof(payload);
         elem.payload = payload;
         ON_CALL(mock_porter, potr_internal_window_send_push(&ctx.send_window, _))
-            .WillByDefault([](potr_internal_window *window, const potr_packet *) {
-                window->next_seq++;
-                return POTR_OK;
-            }); // [状態] - DATA 保持時に送信通番を進める。
+            .WillByDefault(
+                [](potr_internal_window *window, const potr_packet *)
+                {
+                    window->next_seq++;
+                    return POTR_OK;
+                }); // [状態] - DATA 保持時に送信通番を進める。
         ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _))
             .WillByDefault(Return(POTR_ERR_EMPTY)); // [状態] - 追加のエントリはないものとする。
         ON_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
@@ -328,9 +330,10 @@ TEST_F(potrSendThreadTcpTest, suppress_counter_below_limit_reaches_limit)
     int actual_ret = runOneEntry();
 
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret);              // [確認_正常系] - 開始に成功すること。
+    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 開始に成功すること。
     EXPECT_EQ(POTR_TCP_BUF_FULL_SUPPRESS_COUNT,
-              ctx.buf_full_suppress_cnt[0]); // [確認_正常系] - 送信後の抑止カウンターが POTR_TCP_BUF_FULL_SUPPRESS_COUNT であること。
+              ctx.buf_full_suppress_cnt
+                  [0]); // [確認_正常系] - 送信後の抑止カウンターが POTR_TCP_BUF_FULL_SUPPRESS_COUNT であること。
 }
 // [サブ手順参照 名前=potrSendThreadTcpTest.TearDown]
 
@@ -376,11 +379,13 @@ TEST_F(potrSendThreadTcpTest, encrypted_packet_packing_reserves_tag_capacity)
     // [Pre-Assert確認_正常系] - 追加エレメントを 1 回確認すること。
     // [Pre-Assert手順] - 認証タグ分の上限を超える追加エレメントを返す。
     EXPECT_CALL(mock_cplat, cplat_crypto_encrypt(_, _, _, _, _, _, _, POTR_PACKET_HEADER_SIZE))
-        .WillOnce([&](uint8_t *out, size_t *len, const uint8_t *in, size_t input_len,
-                      const uint8_t *key, const uint8_t *nonce, const uint8_t *aad, size_t aad_len) {
-            encrypted_plaintext_len = input_len;
-            return delegate_real_cplat_crypto_encrypt(out, len, in, input_len, key, nonce, aad, aad_len);
-        });
+        .WillOnce(
+            [&](uint8_t *out, size_t *len, const uint8_t *in, size_t input_len, const uint8_t *key,
+                const uint8_t *nonce, const uint8_t *aad, size_t aad_len)
+            {
+                encrypted_plaintext_len = input_len;
+                return delegate_real_cplat_crypto_encrypt(out, len, in, input_len, key, nonce, aad, aad_len);
+            });
     // [Pre-Assert確認_正常系] - 72 [byte]の AAD を指定して暗号化が 1 回呼ばれること。
     // [Pre-Assert手順] - 暗号化する平文長を記録して実際の暗号化へ委譲する。
     EXPECT_CALL(mock_porter, potr_internal_send_queue_try_pop(&ctx.send_queue, _)).Times(0);
@@ -511,44 +516,48 @@ class potrSendThreadTcpBatchTest : public Test
         ctx.global.max_payload = 1400U;         // [状態] - 最大ペイロード長を設定する。
         ctx.crypto_buf = sealed_buf.data();
         ctx.crypto_buf_size = sealed_buf.size();
-        ctx.send_wire_buf = wire_buf.data();    // [状態] - 送信 wire 組立バッファーを設定する。
+        ctx.send_wire_buf = wire_buf.data(); // [状態] - 送信 wire 組立バッファーを設定する。
         ctx.send_batch_plain_buf = batch_plain_buf.data();
         ctx.send_batch_wire_buf = batch_wire_buf.data();
         ctx.send_batch_cap = POTR_SEND_BATCH_MAX_PACKETS; // [状態] - まとめ送りの上限を 16 個とする。
-        ctx.send_queue.depth = 64U;                     // [状態] - 送信キューの深さを 64 とする。
-        ctx.n_path = 1;                                 // [状態] - path 数を 1 とする。
-        ctx.tcp_conn_fd[0] = conn_fd;                   // [状態] - path 0 を接続済みとする。
+        ctx.send_queue.depth = 64U;                       // [状態] - 送信キューの深さを 64 とする。
+        ctx.n_path = 1;                                   // [状態] - path 数を 1 とする。
+        ctx.tcp_conn_fd[0] = conn_fd;                     // [状態] - path 0 を接続済みとする。
         cplat_atomic_store_i32(&ctx.tcp_active_paths, 1, CPLAT_MEMORY_ORDER_RELAXED);
         delegate_real_cplat_local_lock_create(&ctx.tcp_send_mutex[0]);
         ON_CALL(mock_porter, potr_internal_window_send_push(&ctx.send_window, _))
-            .WillByDefault([](potr_internal_window *window, const potr_packet *) {
-                window->next_seq++;
-                return POTR_OK;
-            }); // [状態] - DATA 保持時に送信通番を進める。
+            .WillByDefault(
+                [](potr_internal_window *window, const potr_packet *)
+                {
+                    window->next_seq++;
+                    return POTR_OK;
+                }); // [状態] - DATA 保持時に送信通番を進める。
         ON_CALL(mock_cplat, cplat_utc_time_now(_))
             .WillByDefault(Return(CPLAT_ERR_UNKNOWN)); // [状態] - 封緘結果を固定するため、実時刻の取得を失敗させる。
         ON_CALL(mock_porter, potr_internal_tcp_check_writable(&ctx, 0))
             .WillByDefault(Return(POTR_OK)); // [状態] - path 0 の送信バッファーに空きがあるものとする。
         ON_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
-            .WillByDefault([this](potr_internal_send_queue *, potr_internal_payload_elem *out, cplat_atomic_i32 *) {
-                return takeFront(out, POTR_ERR_CANCELED);
-            }); // [状態] - 模擬キューの先頭を取り出し、空なら停止を返す。
+            .WillByDefault(
+                [this](potr_internal_send_queue *, potr_internal_payload_elem *out, cplat_atomic_i32 *)
+                {
+                    return takeFront(out, POTR_ERR_CANCELED);
+                }); // [状態] - 模擬キューの先頭を取り出し、空なら停止を返す。
         ON_CALL(mock_porter, potr_internal_send_queue_try_pop(&ctx.send_queue, _))
-            .WillByDefault([this](potr_internal_send_queue *, potr_internal_payload_elem *out) {
-                return takeFront(out, POTR_ERR_EMPTY);
-            }); // [状態] - 模擬キューの先頭を取り出す。
+            .WillByDefault([this](potr_internal_send_queue *, potr_internal_payload_elem *out)
+                           { return takeFront(out, POTR_ERR_EMPTY); }); // [状態] - 模擬キューの先頭を取り出す。
         ON_CALL(mock_porter, potr_internal_send_queue_peek(&ctx.send_queue, _))
-            .WillByDefault([this](potr_internal_send_queue *, potr_internal_payload_elem *out) {
-                return peekFront(out, POTR_ERR_EMPTY);
-            }); // [状態] - 模擬キューの先頭を参照する。
+            .WillByDefault([this](potr_internal_send_queue *, potr_internal_payload_elem *out)
+                           { return peekFront(out, POTR_ERR_EMPTY); }); // [状態] - 模擬キューの先頭を参照する。
         ON_CALL(mock_porter, potr_internal_tcp_send_all_locked(_, _, _, _, _, _))
-            .WillByDefault([this](potr_context *c, int path_idx, const void *buf, size_t len, size_t *, cplat_error *) {
-                const uint8_t *bytes = static_cast<const uint8_t *>(buf);
-                write_fds.push_back(c->tcp_conn_fd[path_idx]);
-                write_bufs.push_back(buf);
-                writes.emplace_back(bytes, bytes + len);
-                return POTR_OK;
-            }); // [状態] - 書き込みを記録して成功を返す。
+            .WillByDefault(
+                [this](potr_context *c, int path_idx, const void *buf, size_t len, size_t *, cplat_error *)
+                {
+                    const uint8_t *bytes = static_cast<const uint8_t *>(buf);
+                    write_fds.push_back(c->tcp_conn_fd[path_idx]);
+                    write_bufs.push_back(buf);
+                    writes.emplace_back(bytes, bytes + len);
+                    return POTR_OK;
+                }); // [状態] - 書き込みを記録して成功を返す。
     }
     // [サブ手順終了]
 
@@ -684,11 +693,11 @@ TEST_F(potrSendThreadTcpBatchTest, fragmented_message_written_once_with_same_byt
     int actual_ret = runQueue();
 
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret);      // [確認_正常系] - 開始に成功すること。
-    EXPECT_EQ(4U, reference_writes);     // [確認_正常系] - 従来の手順では 4 回に分けて書き込むこと。
-    ASSERT_EQ(1U, writes.size());        // [確認_正常系] - まとめ送りでは 1 回の送信呼び出しで書き込むこと。
-    EXPECT_EQ(conn_fd, write_fds[0]);    // [確認_正常系] - path 0 のソケットへ書き込むこと。
-    EXPECT_EQ(expected, writes[0]); // [確認_正常系] - 従来の 4 回分を連結したバイト列と一致すること。
+    EXPECT_EQ(POTR_OK, actual_ret);          // [確認_正常系] - 開始に成功すること。
+    EXPECT_EQ(4U, reference_writes);         // [確認_正常系] - 従来の手順では 4 回に分けて書き込むこと。
+    ASSERT_EQ(1U, writes.size());            // [確認_正常系] - まとめ送りでは 1 回の送信呼び出しで書き込むこと。
+    EXPECT_EQ(conn_fd, write_fds[0]);        // [確認_正常系] - path 0 のソケットへ書き込むこと。
+    EXPECT_EQ(expected, writes[0]);          // [確認_正常系] - 従来の 4 回分を連結したバイト列と一致すること。
     EXPECT_EQ(4U, ctx.send_window.next_seq); // [確認_正常系] - 4 個の DATA の通番を消費すること。
 }
 // [サブ手順参照 名前=potrSendThreadTcpBatchTest.TearDown]
@@ -715,10 +724,10 @@ TEST_F(potrSendThreadTcpBatchTest, messages_across_boundaries_written_once)
     int actual_ret = runQueue();
 
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret);  // [確認_正常系] - 開始に成功すること。
-    EXPECT_EQ(3U, reference_writes); // [確認_正常系] - 従来の手順では外側パケット 3 個を 3 回で書き込むこと。
-    ASSERT_EQ(1U, writes.size());    // [確認_正常系] - まとめ送りでは 1 回の送信呼び出しで書き込むこと。
-    EXPECT_EQ(expected, writes[0]); // [確認_正常系] - 従来の 3 回分を連結したバイト列と一致すること。
+    EXPECT_EQ(POTR_OK, actual_ret);          // [確認_正常系] - 開始に成功すること。
+    EXPECT_EQ(3U, reference_writes);         // [確認_正常系] - 従来の手順では外側パケット 3 個を 3 回で書き込むこと。
+    ASSERT_EQ(1U, writes.size());            // [確認_正常系] - まとめ送りでは 1 回の送信呼び出しで書き込むこと。
+    EXPECT_EQ(expected, writes[0]);          // [確認_正常系] - 従来の 3 回分を連結したバイト列と一致すること。
     EXPECT_EQ(3U, ctx.send_window.next_seq); // [確認_正常系] - 3 個の DATA の通番を消費すること。
 }
 // [サブ手順参照 名前=potrSendThreadTcpBatchTest.TearDown]
@@ -730,7 +739,8 @@ TEST_F(potrSendThreadTcpBatchTest, packets_over_cap_split_into_next_write)
     // Arrange
     size_t reference_writes = 0U;
     // [サブ手順参照 名前=potrSendThreadTcpBatchTest.addMessage]
-    addMessage(20U * (1400U - POTR_PAYLOAD_ELEM_HDR_SIZE), 0x50U); // [状態] - 20 個の断片に分かれるメッセージを登録する。
+    addMessage(20U * (1400U - POTR_PAYLOAD_ELEM_HDR_SIZE),
+               0x50U); // [状態] - 20 個の断片に分かれるメッセージを登録する。
     // [サブ手順参照 名前=potrSendThreadTcpBatchTest.runReference]
     std::vector<uint8_t> expected = runReference(&reference_writes);
 
@@ -743,9 +753,9 @@ TEST_F(potrSendThreadTcpBatchTest, packets_over_cap_split_into_next_write)
     int actual_ret = runQueue();
 
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret);   // [確認_正常系] - 開始に成功すること。
-    EXPECT_EQ(20U, reference_writes); // [確認_正常系] - 従来の手順では 20 回に分けて書き込むこと。
-    ASSERT_EQ(2U, writes.size());     // [確認_正常系] - 2 回の送信呼び出しに分かれること。
+    EXPECT_EQ(POTR_OK, actual_ret);                  // [確認_正常系] - 開始に成功すること。
+    EXPECT_EQ(20U, reference_writes);                // [確認_正常系] - 従来の手順では 20 回に分けて書き込むこと。
+    ASSERT_EQ(2U, writes.size());                    // [確認_正常系] - 2 回の送信呼び出しに分かれること。
     EXPECT_EQ(16U, split_packets(writes[0]).size()); // [確認_正常系] - 1 回目は上限の 16 個であること。
     EXPECT_EQ(4U, split_packets(writes[1]).size());  // [確認_正常系] - 2 回目は残りの 4 個であること。
     std::vector<uint8_t> joined = writes[0];
@@ -777,8 +787,8 @@ TEST_F(potrSendThreadTcpBatchTest, batch_is_limited_by_send_limit_allowance)
     int actual_ret = runQueue();
 
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 開始に成功すること。
-    ASSERT_EQ(3U, writes.size());   // [確認_正常系] - 3 回の送信呼び出しに分かれること。
+    EXPECT_EQ(POTR_OK, actual_ret);                 // [確認_正常系] - 開始に成功すること。
+    ASSERT_EQ(3U, writes.size());                   // [確認_正常系] - 3 回の送信呼び出しに分かれること。
     EXPECT_EQ(3U, split_packets(writes[0]).size()); // [確認_正常系] - 1 回目は送出できる数の 3 個であること。
     EXPECT_EQ(3U, split_packets(writes[1]).size()); // [確認_正常系] - 2 回目も 3 個であること。
     EXPECT_EQ(2U, split_packets(writes[2]).size()); // [確認_正常系] - 3 回目は残りの 2 個であること。
@@ -802,11 +812,12 @@ TEST_F(potrSendThreadTcpBatchTest, single_packet_uses_single_packet_path)
     int actual_ret = runQueue();
 
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret);                         // [確認_正常系] - 開始に成功すること。
-    ASSERT_EQ(1U, writes.size());                           // [確認_正常系] - 1 回で書き込むこと。
-    EXPECT_EQ(static_cast<const void *>(ctx.crypto_buf), write_bufs[0]); // [確認_正常系] - crypto_buf から書き込むこと。
-    EXPECT_EQ(expected, writes[0]);                   // [確認_正常系] - 従来の手順と同じバイト列であること。
-    EXPECT_EQ(1U, ctx.send_window.next_seq);                // [確認_正常系] - 1 個の DATA の通番を消費すること。
+    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 開始に成功すること。
+    ASSERT_EQ(1U, writes.size());   // [確認_正常系] - 1 回で書き込むこと。
+    EXPECT_EQ(static_cast<const void *>(ctx.crypto_buf),
+              write_bufs[0]);                // [確認_正常系] - crypto_buf から書き込むこと。
+    EXPECT_EQ(expected, writes[0]);          // [確認_正常系] - 従来の手順と同じバイト列であること。
+    EXPECT_EQ(1U, ctx.send_window.next_seq); // [確認_正常系] - 1 個の DATA の通番を消費すること。
 }
 // [サブ手順参照 名前=potrSendThreadTcpBatchTest.TearDown]
 
@@ -876,8 +887,8 @@ TEST_F(potrSendThreadTcpBatchTest, two_paths_receive_same_packets)
     // Arrange
     potr_internal_replay_window replay = {};
     int replay_results[8] = {};
-    ctx.n_path = 2;                  // [状態] - path 数を 2 とする。
-    ctx.tcp_conn_fd[1] = second_fd;  // [状態] - path 1 を接続済みとする。
+    ctx.n_path = 2;                 // [状態] - path 数を 2 とする。
+    ctx.tcp_conn_fd[1] = second_fd; // [状態] - path 1 を接続済みとする。
     cplat_atomic_store_i32(&ctx.tcp_active_paths, 2, CPLAT_MEMORY_ORDER_RELAXED);
     delegate_real_cplat_local_lock_create(&ctx.tcp_send_mutex[1]);
     ON_CALL(mock_porter, potr_internal_tcp_check_writable(&ctx, 1))
@@ -893,20 +904,22 @@ TEST_F(potrSendThreadTcpBatchTest, two_paths_receive_same_packets)
     std::vector<potr_packet> second_path = writes.size() == 2U ? split_packets(writes[1]) : std::vector<potr_packet>();
     for (size_t i = 0U; i < second_path.size() && i < 4U; ++i)
     {
-        replay_results[i] = potr_internal_replay_window_accept(&replay, &second_path[i]); // [手順] - path 1 の分を渡す。
+        replay_results[i] =
+            potr_internal_replay_window_accept(&replay, &second_path[i]); // [手順] - path 1 の分を渡す。
     }
     for (size_t i = 0U; i < first_path.size() && i < 4U; ++i)
     {
-        replay_results[4U + i] = potr_internal_replay_window_accept(&replay, &first_path[i]); // [手順] - path 0 の分を渡す。
+        replay_results[4U + i] =
+            potr_internal_replay_window_accept(&replay, &first_path[i]); // [手順] - path 0 の分を渡す。
     }
 
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret);       // [確認_正常系] - 開始に成功すること。
-    ASSERT_EQ(2U, writes.size());         // [確認_正常系] - 経路ごとに 1 回ずつ書き込むこと。
-    EXPECT_EQ(conn_fd, write_fds[0]);     // [確認_正常系] - 1 回目は path 0 へ書き込むこと。
-    EXPECT_EQ(second_fd, write_fds[1]);   // [確認_正常系] - 2 回目は path 1 へ書き込むこと。
-    ASSERT_EQ(4U, first_path.size());     // [確認_正常系] - path 0 へ 4 個のパケットを書き込むこと。
-    ASSERT_EQ(4U, second_path.size());    // [確認_正常系] - path 1 へ 4 個のパケットを書き込むこと。
+    EXPECT_EQ(POTR_OK, actual_ret);     // [確認_正常系] - 開始に成功すること。
+    ASSERT_EQ(2U, writes.size());       // [確認_正常系] - 経路ごとに 1 回ずつ書き込むこと。
+    EXPECT_EQ(conn_fd, write_fds[0]);   // [確認_正常系] - 1 回目は path 0 へ書き込むこと。
+    EXPECT_EQ(second_fd, write_fds[1]); // [確認_正常系] - 2 回目は path 1 へ書き込むこと。
+    ASSERT_EQ(4U, first_path.size());   // [確認_正常系] - path 0 へ 4 個のパケットを書き込むこと。
+    ASSERT_EQ(4U, second_path.size());  // [確認_正常系] - path 1 へ 4 個のパケットを書き込むこと。
     for (size_t i = 0U; i < 4U; ++i)
     {
         EXPECT_EQ(first_path[i].seq_num, second_path[i].seq_num);
@@ -953,12 +966,12 @@ TEST_F(potrSendThreadTcpBatchTest, two_paths_full_path_is_skipped_as_before)
     int actual_ret = runQueue();
 
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret);             // [確認_正常系] - 開始に成功すること。
-    ASSERT_EQ(1U, writes.size());               // [確認_正常系] - 1 回だけ書き込むこと。
-    EXPECT_EQ(conn_fd, write_fds[0]);           // [確認_正常系] - 空きのある path 0 へ書き込むこと。
+    EXPECT_EQ(POTR_OK, actual_ret);                 // [確認_正常系] - 開始に成功すること。
+    ASSERT_EQ(1U, writes.size());                   // [確認_正常系] - 1 回だけ書き込むこと。
+    EXPECT_EQ(conn_fd, write_fds[0]);               // [確認_正常系] - 空きのある path 0 へ書き込むこと。
     EXPECT_EQ(4U, split_packets(writes[0]).size()); // [確認_正常系] - 4 個のパケットをまとめて書き込むこと。
-    EXPECT_EQ(1, ctx.buf_full_suppress_cnt[1]); // [確認_正常系] - path 1 を飛ばした警告を記録すること。
-    EXPECT_EQ(4U, ctx.send_window.next_seq);    // [確認_正常系] - 4 個の DATA の通番を消費すること。
+    EXPECT_EQ(1, ctx.buf_full_suppress_cnt[1]);     // [確認_正常系] - path 1 を飛ばした警告を記録すること。
+    EXPECT_EQ(4U, ctx.send_window.next_seq);        // [確認_正常系] - 4 個の DATA の通番を消費すること。
 
     // Cleanup
     delegate_real_cplat_local_lock_dispose(ctx.tcp_send_mutex[1]);
@@ -978,13 +991,15 @@ TEST_F(potrSendThreadTcpBatchTest, retained_data_written_before_new_batch)
     ctx.send_window.next_seq = 1U;
     delegate_real_cplat_local_lock_create(&ctx.callback_mutex);
     ON_CALL(mock_porter, potr_internal_path_group_select(_, _, _))
-        .WillByDefault([](potr_context *, potr_internal_peer_context *, potr_internal_path_group_result *selection) {
-            *selection = {};
-            selection->data_paths = 1U;
-            selection->selected_paths = 1U;
-            selection->tcp_resend = 1;
-            return POTR_OK;
-        }); // [状態] - 再送が必要な経路選択とする。
+        .WillByDefault(
+            [](potr_context *, potr_internal_peer_context *, potr_internal_path_group_result *selection)
+            {
+                *selection = {};
+                selection->data_paths = 1U;
+                selection->selected_paths = 1U;
+                selection->tcp_resend = 1;
+                return POTR_OK;
+            }); // [状態] - 再送が必要な経路選択とする。
     ON_CALL(mock_porter, potr_internal_window_send_get(&ctx.send_window, 0U, _))
         .WillByDefault(DoAll(SetArgPointee<2>(retained), Return(POTR_OK))); // [状態] - 保持中の DATA を返す。
     // [サブ手順参照 名前=potrSendThreadTcpBatchTest.addMessage]
@@ -999,10 +1014,10 @@ TEST_F(potrSendThreadTcpBatchTest, retained_data_written_before_new_batch)
     ASSERT_EQ(2U, writes.size());   // [確認_正常系] - 再送と新しい DATA を 2 回で書き込むこと。
     std::vector<potr_packet> resent = split_packets(writes[0]);
     std::vector<potr_packet> fresh = split_packets(writes[1]);
-    ASSERT_EQ(1U, resent.size());   // [確認_正常系] - 1 回目は保持中の DATA 1 個であること。
-    EXPECT_EQ(0U, resent[0].seq_num); // [確認_正常系] - 1 回目は通番 0 の保持中の DATA であること。
-    ASSERT_EQ(4U, fresh.size());    // [確認_正常系] - 2 回目は新しい DATA 4 個であること。
-    EXPECT_EQ(1U, fresh[0].seq_num); // [確認_正常系] - 新しい DATA は通番 1 から始まること。
+    ASSERT_EQ(1U, resent.size());            // [確認_正常系] - 1 回目は保持中の DATA 1 個であること。
+    EXPECT_EQ(0U, resent[0].seq_num);        // [確認_正常系] - 1 回目は通番 0 の保持中の DATA であること。
+    ASSERT_EQ(4U, fresh.size());             // [確認_正常系] - 2 回目は新しい DATA 4 個であること。
+    EXPECT_EQ(1U, fresh[0].seq_num);         // [確認_正常系] - 新しい DATA は通番 1 から始まること。
     EXPECT_EQ(5U, ctx.send_window.next_seq); // [確認_正常系] - 新しい 4 個の DATA の通番を消費すること。
 
     // Cleanup
@@ -1060,9 +1075,9 @@ TEST(potrSendThreadTest, n1_suppressed_peer_entry_is_deferred_without_sending)
     int32_t total_while_deferred = cplat_atomic_load_i32(&ctx.flow_deferred_total, CPLAT_MEMORY_ORDER_ACQUIRE);
     potr_internal_send_thread_stop(&ctx); // [手順] - send を停止して終了を待つ。
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 開始に成功すること。
+    EXPECT_EQ(POTR_OK, actual_ret);           // [確認_正常系] - 開始に成功すること。
     EXPECT_EQ(1, peer.flow_deferred_entries); // [確認_正常系] - ピア 5 宛の保留が 1 件と記録されていること。
-    EXPECT_EQ(1, total_while_deferred); // [確認_正常系] - 保留の総数が、保留の時点で 1 に増えていること。
+    EXPECT_EQ(1, total_while_deferred);       // [確認_正常系] - 保留の総数が、保留の時点で 1 に増えていること。
     EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.flow_deferred_total, CPLAT_MEMORY_ORDER_ACQUIRE));
     // [確認_正常系] - 終了時に保留を破棄した後、保留の総数が 0 へ戻ること。
     EXPECT_EQ(nullptr, ctx.flow_deferred_head); // [確認_正常系] - 終了時に保留のリストが空になっていること。
@@ -1098,9 +1113,8 @@ TEST(potrSendThreadTest, n1_deferred_entry_is_released_after_peer_resumes)
     cplat_atomic_store_i32(&ctx.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
     // [状態] - 抑制の要求または送出上限を保持しているピアが 1 つあるものとする。
     ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 5U, _, _, _))
-        .WillByDefault(Invoke(
-            [&](potr_context *, potr_peer_id, cplat_monotonic_time, int *, uint32_t *)
-            { return (int)cplat_atomic_load_i32(&suppressed, CPLAT_MEMORY_ORDER_ACQUIRE); }));
+        .WillByDefault(Invoke([&](potr_context *, potr_peer_id, cplat_monotonic_time, int *, uint32_t *)
+                              { return (int)cplat_atomic_load_i32(&suppressed, CPLAT_MEMORY_ORDER_ACQUIRE); }));
     // [状態] - ピア 5 の抑制の状態を、テストから切り替えられるようにする (最初は抑制中)。
     ON_CALL(mock_porter, potr_internal_send_queue_peek_timed(_, _, _))
         .WillByDefault(Return(POTR_ERR_TIMEOUT)); // [状態] - 保留中の再確認では、追加のエントリはないものとする。
@@ -1135,7 +1149,7 @@ TEST(potrSendThreadTest, n1_deferred_entry_is_released_after_peer_resumes)
     } // [手順] - 送信スレッドが保留を解放するまで待つ。
     potr_internal_send_thread_stop(&ctx); // [手順] - send を停止して終了を待つ。
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 開始に成功すること。
+    EXPECT_EQ(POTR_OK, actual_ret);          // [確認_正常系] - 開始に成功すること。
     EXPECT_EQ(0, released_while_suppressed); // [確認_正常系] - 抑制中は保留が解放されていないこと。
     EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.flow_deferred_total, CPLAT_MEMORY_ORDER_ACQUIRE));
     // [確認_正常系] - 保留を送出の時点で破棄した後、保留の総数が 0 へ戻ること。
@@ -1186,10 +1200,10 @@ TEST(potrSendThreadTest, suppressed_sender_waits_until_resume_before_sending)
                              { cplat_atomic_store_i32(&completed, 1, CPLAT_MEMORY_ORDER_RELEASE); }));
         // [Pre-Assert確認_正常系] - 抑制の解除の後に、取り出した 1 件の完了を 1 回通知すること。
     }
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_wait_flow(
-                                &ctx.send_queue, _, Truly([](cplat_timespan timeout) {
-                                    return timeout.tv_sec == 0 && timeout.tv_nsec == 1000000;
-                                })))
+    EXPECT_CALL(mock_porter,
+                potr_internal_send_queue_wait_flow(
+                    &ctx.send_queue, _,
+                    Truly([](cplat_timespan timeout) { return timeout.tv_sec == 0 && timeout.tv_nsec == 1000000; })))
         .Times(2);
     // [Pre-Assert確認_正常系] - 抑制中の 2 回、判定が返した待機時間 (1 ms) で状態の変化を待つこと。
     // Act
@@ -1373,16 +1387,16 @@ TEST(potrSendThreadTest, unicast_bidir_piggybacks_send_limit_on_data)
     EXPECT_CALL(mock_porter, potr_internal_flow_control_piggyback_complete(&ctx, POTR_PEER_NA, 123U, 1)).Times(1);
     // [Pre-Assert確認_正常系] - DATA 送出の成功後に相乗り上限を記録すること。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(&ctx, 0, _, _, _, _))
-        .WillOnce([&](potr_context *, int, const void *buf, size_t len, const cplat_ipv4_endpoint *,
-                      cplat_error *) {
-            EXPECT_EQ(POTR_OK, potr_internal_packet_parse(&captured, buf, len));
-            return POTR_OK;
-        });
+        .WillOnce(
+            [&](potr_context *, int, const void *buf, size_t len, const cplat_ipv4_endpoint *, cplat_error *)
+            {
+                EXPECT_EQ(POTR_OK, potr_internal_packet_parse(&captured, buf, len));
+                return POTR_OK;
+            });
     // [Pre-Assert確認_正常系] - 送出された DATA パケットを解析できること。
     EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue))
-        .WillOnce([&](potr_internal_send_queue *) {
-            cplat_atomic_store_i32(&completed, 1, CPLAT_MEMORY_ORDER_RELEASE);
-        });
+        .WillOnce([&](potr_internal_send_queue *)
+                  { cplat_atomic_store_i32(&completed, 1, CPLAT_MEMORY_ORDER_RELEASE); });
     // Act
     int actual_ret = potr_internal_send_thread_start(&ctx); // [手順] - 送信スレッドを開始する。
     while (cplat_atomic_load_i32(&completed, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
@@ -1445,15 +1459,15 @@ TEST(potrSendThreadTest, unicast_bidir_n1_piggybacks_send_limit_on_data)
     EXPECT_CALL(mock_porter, potr_internal_flow_control_piggyback_complete(&ctx, 5U, 456U, 1)).Times(1);
     // [Pre-Assert確認_正常系] - DATA 送出の成功後に相乗り上限を記録すること。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(&ctx, 0, _, _, _, _))
-        .WillOnce([&](potr_context *, int, const void *buf, size_t len, const cplat_ipv4_endpoint *,
-                      cplat_error *) {
-            EXPECT_EQ(POTR_OK, potr_internal_packet_parse(&captured, buf, len));
-            return POTR_OK;
-        });
+        .WillOnce(
+            [&](potr_context *, int, const void *buf, size_t len, const cplat_ipv4_endpoint *, cplat_error *)
+            {
+                EXPECT_EQ(POTR_OK, potr_internal_packet_parse(&captured, buf, len));
+                return POTR_OK;
+            });
     EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue))
-        .WillOnce([&](potr_internal_send_queue *) {
-            cplat_atomic_store_i32(&completed, 1, CPLAT_MEMORY_ORDER_RELEASE);
-        });
+        .WillOnce([&](potr_internal_send_queue *)
+                  { cplat_atomic_store_i32(&completed, 1, CPLAT_MEMORY_ORDER_RELEASE); });
     // Act
     int actual_ret = potr_internal_send_thread_start(&ctx); // [手順] - 送信スレッドを開始する。
     while (cplat_atomic_load_i32(&completed, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
@@ -1508,15 +1522,15 @@ TEST(potrSendThreadTest, oneway_unicast_does_not_piggyback_send_limit)
     EXPECT_CALL(mock_porter, potr_internal_flow_control_piggyback_limit(_, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - 片方向 unicast では相乗り関数を呼び出さないこと。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(&ctx, 0, _, _, _, _))
-        .WillOnce([&](potr_context *, int, const void *buf, size_t len, const cplat_ipv4_endpoint *,
-                      cplat_error *) {
-            EXPECT_EQ(POTR_OK, potr_internal_packet_parse(&captured, buf, len));
-            return POTR_OK;
-        });
+        .WillOnce(
+            [&](potr_context *, int, const void *buf, size_t len, const cplat_ipv4_endpoint *, cplat_error *)
+            {
+                EXPECT_EQ(POTR_OK, potr_internal_packet_parse(&captured, buf, len));
+                return POTR_OK;
+            });
     EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue))
-        .WillOnce([&](potr_internal_send_queue *) {
-            cplat_atomic_store_i32(&completed, 1, CPLAT_MEMORY_ORDER_RELEASE);
-        });
+        .WillOnce([&](potr_internal_send_queue *)
+                  { cplat_atomic_store_i32(&completed, 1, CPLAT_MEMORY_ORDER_RELEASE); });
     // Act
     int actual_ret = potr_internal_send_thread_start(&ctx); // [手順] - 送信スレッドを開始する。
     while (cplat_atomic_load_i32(&completed, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
@@ -1525,9 +1539,9 @@ TEST(potrSendThreadTest, oneway_unicast_does_not_piggyback_send_limit)
     }
     potr_internal_send_thread_stop(&ctx); // [手順] - 送信スレッドを停止する。
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret);             // [確認_正常系] - 開始に成功すること。
-    EXPECT_EQ(POTR_FLAG_DATA, captured.flags);  // [確認_正常系] - POTR_FLAG_SEND_LIMIT が立たないこと。
-    EXPECT_EQ(0U, captured.ack_num);            // [確認_正常系] - ack_num が 0 であること。
+    EXPECT_EQ(POTR_OK, actual_ret);            // [確認_正常系] - 開始に成功すること。
+    EXPECT_EQ(POTR_FLAG_DATA, captured.flags); // [確認_正常系] - POTR_FLAG_SEND_LIMIT が立たないこと。
+    EXPECT_EQ(0U, captured.ack_num);           // [確認_正常系] - ack_num が 0 であること。
 }
 
 /**
@@ -1561,14 +1575,20 @@ TEST(potrSendThreadTest, oneway_unicast_updates_data_send_time_without_health_wa
     elem.payload = payload;
     ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _))
         .WillByDefault(Return(POTR_ERR_EMPTY)); // [状態] - 追加のエントリはないものとする。
-    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
-        *out = cplat_monotonic_time{1, 234000000};
-        return CPLAT_OK;
-    });
-    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
-        *out = cplat_monotonic_time{1, 234000000};
-        return CPLAT_OK;
-    });
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [](cplat_monotonic_time *out)
+            {
+                *out = cplat_monotonic_time{1, 234000000};
+                return CPLAT_OK;
+            });
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [](cplat_monotonic_time *out)
+            {
+                *out = cplat_monotonic_time{1, 234000000};
+                return CPLAT_OK;
+            });
     // [状態] - 単調増加時計は 1234 ms を返す。
 
     // Pre-Assert
@@ -1584,15 +1604,17 @@ TEST(potrSendThreadTest, oneway_unicast_updates_data_send_time_without_health_wa
     EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(1);
     // [Pre-Assert確認_正常系] - 取り出した DATA エントリを成功として 1 回完了させること。
     EXPECT_CALL(mock_porter, potr_internal_health_send_data_record(&ctx, 0, _))
-        .WillOnce([&](potr_context *c, int path_idx, cplat_monotonic_time sent_at) {
-            c->health_send_state[path_idx].last_valid_data_send_at = sent_at;
-            c->health_send_state[path_idx].has_last_valid_data_send = 1;
-        });
+        .WillOnce(
+            [&](potr_context *c, int path_idx, cplat_monotonic_time sent_at)
+            {
+                c->health_send_state[path_idx].last_valid_data_send_at = sent_at;
+                c->health_send_state[path_idx].has_last_valid_data_send = 1;
+            });
     // [Pre-Assert確認_正常系] - 送信成功後に typed 単調時刻を記録すること。
 
     // Act
     int actual_ret = potr_internal_send_thread_start(&ctx); // [手順] - 送信スレッドを開始する。
-    potr_internal_send_thread_stop(&ctx); // [手順] - 送信スレッドを停止して終了を待つ。
+    potr_internal_send_thread_stop(&ctx);                   // [手順] - 送信スレッドを停止して終了を待つ。
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 開始に成功すること。
@@ -1643,16 +1665,16 @@ TEST(potrSendThreadTest, failed_data_send_does_not_record_piggyback)
     EXPECT_CALL(mock_porter, potr_internal_flow_control_piggyback_complete(&ctx, POTR_PEER_NA, 123U, 0)).Times(1);
     // [Pre-Assert確認_正常系] - DATA 送出に失敗した場合は通知を記録せず予約を解除すること。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(&ctx, 0, _, _, _, _))
-        .WillOnce([&](potr_context *, int, const void *buf, size_t len, const cplat_ipv4_endpoint *,
-                      cplat_error *) {
-            EXPECT_EQ(POTR_OK, potr_internal_packet_parse(&captured, buf, len));
-            return POTR_ERR_IO;
-        });
+        .WillOnce(
+            [&](potr_context *, int, const void *buf, size_t len, const cplat_ipv4_endpoint *, cplat_error *)
+            {
+                EXPECT_EQ(POTR_OK, potr_internal_packet_parse(&captured, buf, len));
+                return POTR_ERR_IO;
+            });
     // [Pre-Assert確認_正常系] - 送出された DATA パケットを解析できること。
     EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue))
-        .WillOnce([&](potr_internal_send_queue *) {
-            cplat_atomic_store_i32(&completed, 1, CPLAT_MEMORY_ORDER_RELEASE);
-        });
+        .WillOnce([&](potr_internal_send_queue *)
+                  { cplat_atomic_store_i32(&completed, 1, CPLAT_MEMORY_ORDER_RELEASE); });
     // Act
     int actual_ret = potr_internal_send_thread_start(&ctx); // [手順] - 送信スレッドを開始する。
     while (cplat_atomic_load_i32(&completed, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
@@ -1695,10 +1717,13 @@ TEST(potrSendThreadTest, all_path_send_failure_updates_flow_last_send_only_and_p
         elem.payload_len = (uint16_t)sizeof(payload);
         elem.payload = payload;
         ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _)).WillByDefault(Return(POTR_ERR_EMPTY));
-        ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
-            *out = cplat_monotonic_time{0, 999000000};
-            return CPLAT_OK;
-        });
+        ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+            .WillByDefault(
+                [](cplat_monotonic_time *out)
+                {
+                    *out = cplat_monotonic_time{0, 999000000};
+                    return CPLAT_OK;
+                });
         EXPECT_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
             .WillOnce(DoAll(SetArgPointee<1>(elem), Return(POTR_OK)))
             .WillRepeatedly(Return(POTR_ERR_CANCELED));
@@ -1746,10 +1771,12 @@ TEST(potrSendThreadTest, all_path_send_failure_updates_flow_last_send_only_and_p
         ON_CALL(mock_porter, potr_internal_peer_find_by_id(&ctx, 5U)).WillByDefault(Return(&peer));
         EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_))
             .WillOnce(Return(CPLAT_ERR_UNKNOWN))
-            .WillOnce([](cplat_monotonic_time *out) {
-                *out = cplat_monotonic_time{0, 888000000};
-                return CPLAT_OK;
-            })
+            .WillOnce(
+                [](cplat_monotonic_time *out)
+                {
+                    *out = cplat_monotonic_time{0, 888000000};
+                    return CPLAT_OK;
+                })
             .WillRepeatedly(Return(CPLAT_ERR_UNKNOWN));
         EXPECT_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
             .WillOnce(DoAll(SetArgPointee<1>(elem), Return(POTR_OK)))
@@ -1799,54 +1826,60 @@ class potrSendThreadUdpBatchTest : public Test
         ctx.sock[0] = first_sock;                         // [状態] - path 0 のソケットを開いているものとする。
         cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_UNLIMITED, CPLAT_MEMORY_ORDER_RELAXED);
         ON_CALL(mock_porter, potr_internal_window_send_push(_, _))
-            .WillByDefault([](potr_internal_window *window, const potr_packet *) {
-                window->next_seq++;
-                return POTR_OK;
-            }); // [状態] - DATA 保持時に送信通番を進める。
+            .WillByDefault(
+                [](potr_internal_window *window, const potr_packet *)
+                {
+                    window->next_seq++;
+                    return POTR_OK;
+                }); // [状態] - DATA 保持時に送信通番を進める。
         ON_CALL(mock_cplat, cplat_utc_time_now(_))
             .WillByDefault(Return(CPLAT_ERR_UNKNOWN)); // [状態] - 封緘結果を固定するため、実時刻の取得を失敗させる。
         ON_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
-            .WillByDefault([this](potr_internal_send_queue *, potr_internal_payload_elem *out, cplat_atomic_i32 *) {
-                return takeFront(out, POTR_ERR_CANCELED);
-            }); // [状態] - 模擬キューの先頭を取り出し、空なら停止を返す。
+            .WillByDefault(
+                [this](potr_internal_send_queue *, potr_internal_payload_elem *out, cplat_atomic_i32 *)
+                {
+                    return takeFront(out, POTR_ERR_CANCELED);
+                }); // [状態] - 模擬キューの先頭を取り出し、空なら停止を返す。
         ON_CALL(mock_porter, potr_internal_send_queue_try_pop(&ctx.send_queue, _))
-            .WillByDefault([this](potr_internal_send_queue *, potr_internal_payload_elem *out) {
-                return takeFront(out, POTR_ERR_EMPTY);
-            }); // [状態] - 模擬キューの先頭を取り出す。
+            .WillByDefault([this](potr_internal_send_queue *, potr_internal_payload_elem *out)
+                           { return takeFront(out, POTR_ERR_EMPTY); }); // [状態] - 模擬キューの先頭を取り出す。
         ON_CALL(mock_porter, potr_internal_send_queue_peek(&ctx.send_queue, _))
-            .WillByDefault([this](potr_internal_send_queue *, potr_internal_payload_elem *out) {
-                return peekFront(out, POTR_ERR_EMPTY);
-            }); // [状態] - 模擬キューの先頭を参照する。
+            .WillByDefault([this](potr_internal_send_queue *, potr_internal_payload_elem *out)
+                           { return peekFront(out, POTR_ERR_EMPTY); }); // [状態] - 模擬キューの先頭を参照する。
         ON_CALL(mock_porter, potr_internal_udp_sendto_multi(_, _, _, _, _))
-            .WillByDefault([this](potr_context *, int path_idx, const cplat_socket_datagram *datagrams, size_t count,
-                                  int *results_out) {
-                std::vector<std::vector<uint8_t>> call;
-                std::vector<int> results;
-                if (!multi_results.empty())
+            .WillByDefault(
+                [this](potr_context *, int path_idx, const cplat_socket_datagram *datagrams, size_t count,
+                       int *results_out)
                 {
-                    results = multi_results.front();
-                    multi_results.pop_front();
-                }
-                for (size_t i = 0U; i < count; ++i)
-                {
-                    const uint8_t *bytes = static_cast<const uint8_t *>(datagrams[i].buf);
-                    call.emplace_back(bytes, bytes + datagrams[i].len);
-                    multi_endpoints.push_back(datagrams[i].endpoint);
-                    results_out[i] = (i < results.size()) ? results[i] : POTR_OK;
-                }
-                multi_paths.push_back(path_idx);
-                multi_calls.push_back(call);
-                return POTR_OK;
-            }); // [状態] - 一括の送信を記録し、指定した結果 (既定は全件成功) を返す。
+                    std::vector<std::vector<uint8_t>> call;
+                    std::vector<int> results;
+                    if (!multi_results.empty())
+                    {
+                        results = multi_results.front();
+                        multi_results.pop_front();
+                    }
+                    for (size_t i = 0U; i < count; ++i)
+                    {
+                        const uint8_t *bytes = static_cast<const uint8_t *>(datagrams[i].buf);
+                        call.emplace_back(bytes, bytes + datagrams[i].len);
+                        multi_endpoints.push_back(datagrams[i].endpoint);
+                        results_out[i] = (i < results.size()) ? results[i] : POTR_OK;
+                    }
+                    multi_paths.push_back(path_idx);
+                    multi_calls.push_back(call);
+                    return POTR_OK;
+                }); // [状態] - 一括の送信を記録し、指定した結果 (既定は全件成功) を返す。
         ON_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _))
-            .WillByDefault([this](potr_context *, int path_idx, const void *buf, size_t len,
-                                  const cplat_ipv4_endpoint *, cplat_error *) {
-                const uint8_t *bytes = static_cast<const uint8_t *>(buf);
-                single_paths.push_back(path_idx);
-                single_bufs.push_back(buf);
-                single_calls.emplace_back(bytes, bytes + len);
-                return POTR_OK;
-            }); // [状態] - 1 個の送信を記録して成功を返す。
+            .WillByDefault(
+                [this](potr_context *, int path_idx, const void *buf, size_t len, const cplat_ipv4_endpoint *,
+                       cplat_error *)
+                {
+                    const uint8_t *bytes = static_cast<const uint8_t *>(buf);
+                    single_paths.push_back(path_idx);
+                    single_bufs.push_back(buf);
+                    single_calls.emplace_back(bytes, bytes + len);
+                    return POTR_OK;
+                }); // [状態] - 1 個の送信を記録して成功を返す。
     }
     // [サブ手順終了]
 
@@ -2057,7 +2090,8 @@ TEST_F(potrSendThreadUdpBatchTest, udp_packets_over_cap_split_into_next_call)
 {
     // Arrange
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage]
-    addMessage(20U * (1400U - POTR_PAYLOAD_ELEM_HDR_SIZE), 0x50U); // [状態] - 20 個の断片に分かれるメッセージを登録する。
+    addMessage(20U * (1400U - POTR_PAYLOAD_ELEM_HDR_SIZE),
+               0x50U); // [状態] - 20 個の断片に分かれるメッセージを登録する。
 
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(20);
@@ -2068,12 +2102,12 @@ TEST_F(potrSendThreadUdpBatchTest, udp_packets_over_cap_split_into_next_call)
     int actual_ret = runQueue();
 
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret);        // [確認_正常系] - 開始に成功すること。
-    ASSERT_EQ(2U, multi_calls.size());     // [確認_正常系] - 2 回の一括の送信に分かれること。
-    EXPECT_EQ(16U, multi_calls[0].size()); // [確認_正常系] - 1 回目は上限の 16 個であること。
-    EXPECT_EQ(4U, multi_calls[1].size());  // [確認_正常系] - 2 回目は残りの 4 個であること。
+    EXPECT_EQ(POTR_OK, actual_ret);                           // [確認_正常系] - 開始に成功すること。
+    ASSERT_EQ(2U, multi_calls.size());                        // [確認_正常系] - 2 回の一括の送信に分かれること。
+    EXPECT_EQ(16U, multi_calls[0].size());                    // [確認_正常系] - 1 回目は上限の 16 個であること。
+    EXPECT_EQ(4U, multi_calls[1].size());                     // [確認_正常系] - 2 回目は残りの 4 個であること。
     EXPECT_EQ(16U, parseDatagram(multi_calls[1][0]).seq_num); // [確認_正常系] - 2 回目は通番 16 から続くこと。
-    EXPECT_EQ(20U, ctx.send_window.next_seq); // [確認_正常系] - 20 個の DATA の通番を消費すること。
+    EXPECT_EQ(20U, ctx.send_window.next_seq);                 // [確認_正常系] - 20 個の DATA の通番を消費すること。
 }
 // [サブ手順参照 名前=potrSendThreadUdpBatchTest.TearDown]
 
@@ -2118,7 +2152,7 @@ TEST_F(potrSendThreadUdpBatchTest, udp_encrypted_batch_seals_each_packet)
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage]
     addMessage(5000U, 0x60U); // [状態] - 4 個の断片に分かれるメッセージを登録する。
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
-    (void)runQueue(); // [状態] - 暗号化しない場合のデータグラムを、元の外側パケットとして記録する。
+    (void)runQueue();                  // [状態] - 暗号化しない場合のデータグラムを、元の外側パケットとして記録する。
     ASSERT_EQ(1U, multi_calls.size()); // [状態確認] - 暗号化しない場合も 1 回で送ること。
     for (const std::vector<uint8_t> &d : multi_calls[0])
     {
@@ -2286,10 +2320,10 @@ TEST_F(potrSendThreadUdpBatchTest, udp_piggyback_on_first_packet_only)
     int second_ret = runQueue();
 
     // Assert
-    EXPECT_EQ(POTR_OK, first_ret);        // [確認_正常系] - 1 回目の開始に成功すること。
-    EXPECT_EQ(POTR_OK, second_ret);       // [確認_正常系] - 2 回目の開始に成功すること。
-    ASSERT_EQ(1U, sent_calls.size());     // [確認_正常系] - 1 回目に一括の送信を 1 回呼び出すこと。
-    ASSERT_EQ(4U, sent_calls[0].size());  // [確認_正常系] - 1 回目に 4 個のデータグラムを送ること。
+    EXPECT_EQ(POTR_OK, first_ret);       // [確認_正常系] - 1 回目の開始に成功すること。
+    EXPECT_EQ(POTR_OK, second_ret);      // [確認_正常系] - 2 回目の開始に成功すること。
+    ASSERT_EQ(1U, sent_calls.size());    // [確認_正常系] - 1 回目に一括の送信を 1 回呼び出すこと。
+    ASSERT_EQ(4U, sent_calls[0].size()); // [確認_正常系] - 1 回目に 4 個のデータグラムを送ること。
     potr_packet head = parseDatagram(sent_calls[0][0]);
     EXPECT_EQ((uint16_t)(POTR_FLAG_DATA | POTR_FLAG_SEND_LIMIT), head.flags);
     // [確認_正常系] - 先頭のデータグラムに DATA フラグと POTR_FLAG_SEND_LIMIT の両方が立つこと。
@@ -2327,12 +2361,14 @@ TEST_F(potrSendThreadUdpBatchTest, udp_single_packet_uses_single_packet_path)
     int wait_ret = runQueue();
 
     // Assert
-    EXPECT_EQ(POTR_OK, no_wait_ret); // [確認_正常系] - 待ちなしの開始に成功すること。
-    EXPECT_EQ(POTR_OK, wait_ret);    // [確認_正常系] - 待ちありの開始に成功すること。
+    EXPECT_EQ(POTR_OK, no_wait_ret);  // [確認_正常系] - 待ちなしの開始に成功すること。
+    EXPECT_EQ(POTR_OK, wait_ret);     // [確認_正常系] - 待ちありの開始に成功すること。
     ASSERT_EQ(1U, first_bufs.size()); // [確認_正常系] - 待ちなしで 1 個の送信を 1 回呼び出すこと。
-    EXPECT_EQ(static_cast<const void *>(ctx.crypto_buf), first_bufs[0]); // [確認_正常系] - 待ちなしで crypto_buf から送ること。
+    EXPECT_EQ(static_cast<const void *>(ctx.crypto_buf),
+              first_bufs[0]);          // [確認_正常系] - 待ちなしで crypto_buf から送ること。
     ASSERT_EQ(1U, single_bufs.size()); // [確認_正常系] - 待ちありで 1 個の送信を 1 回呼び出すこと。
-    EXPECT_EQ(static_cast<const void *>(ctx.crypto_buf), single_bufs[0]); // [確認_正常系] - 待ちありで crypto_buf から送ること。
+    EXPECT_EQ(static_cast<const void *>(ctx.crypto_buf),
+              single_bufs[0]);               // [確認_正常系] - 待ちありで crypto_buf から送ること。
     EXPECT_EQ(2U, ctx.send_window.next_seq); // [確認_正常系] - 2 回の実行で 2 個の DATA の通番を消費すること。
 }
 // [サブ手順参照 名前=potrSendThreadUdpBatchTest.TearDown]
@@ -2372,7 +2408,7 @@ TEST_F(potrSendThreadUdpBatchTest, n1_same_peer_entries_batched_and_other_peer_e
         EXPECT_EQ(&peers[1].dest_addr[0], multi_endpoints[4U + i]);
         // [確認_正常系 回数=2] - 2 回目の i 番目のデータグラムの送信先がピア 6 であること。
     }
-    ASSERT_EQ(1U, single_calls.size()); // [確認_正常系] - ピア 5 宛ての最後の 1 個は、1 個の送信で送ること。
+    ASSERT_EQ(1U, single_calls.size());           // [確認_正常系] - ピア 5 宛ての最後の 1 個は、1 個の送信で送ること。
     EXPECT_EQ(5U, peers[0].send_window.next_seq); // [確認_正常系] - ピア 5 の通番を 5 個消費すること。
     EXPECT_EQ(2U, peers[1].send_window.next_seq); // [確認_正常系] - ピア 6 の通番を 2 個消費すること。
 }
@@ -2386,7 +2422,8 @@ TEST_F(potrSendThreadUdpBatchTest, n1_batch_is_limited_by_peer_allowance)
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.setupN1]
     setupN1();
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage]
-    addMessage(8U * (1400U - POTR_PAYLOAD_ELEM_HDR_SIZE), 0xD0U, 5U); // [状態] - ピア 5 宛てに、8 個の断片に分かれるメッセージを登録する。
+    addMessage(8U * (1400U - POTR_PAYLOAD_ELEM_HDR_SIZE), 0xD0U,
+               5U); // [状態] - ピア 5 宛てに、8 個の断片に分かれるメッセージを登録する。
     cplat_atomic_store_i32(&ctx.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
     // [状態] - 抑制の要求または送出上限を保持しているピアが 1 つあるものとする。
     ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 5U, _, _, _))
@@ -2404,11 +2441,11 @@ TEST_F(potrSendThreadUdpBatchTest, n1_batch_is_limited_by_peer_allowance)
     int actual_ret = runQueue();
 
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret);       // [確認_正常系] - 開始に成功すること。
-    ASSERT_EQ(3U, multi_calls.size());    // [確認_正常系] - 3 回の一括の送信に分かれること。
-    EXPECT_EQ(3U, multi_calls[0].size()); // [確認_正常系] - 1 回目は送出できる数の 3 個であること。
-    EXPECT_EQ(3U, multi_calls[1].size()); // [確認_正常系] - 2 回目も 3 個であること。
-    EXPECT_EQ(2U, multi_calls[2].size()); // [確認_正常系] - 3 回目は残りの 2 個であること。
+    EXPECT_EQ(POTR_OK, actual_ret);               // [確認_正常系] - 開始に成功すること。
+    ASSERT_EQ(3U, multi_calls.size());            // [確認_正常系] - 3 回の一括の送信に分かれること。
+    EXPECT_EQ(3U, multi_calls[0].size());         // [確認_正常系] - 1 回目は送出できる数の 3 個であること。
+    EXPECT_EQ(3U, multi_calls[1].size());         // [確認_正常系] - 2 回目も 3 個であること。
+    EXPECT_EQ(2U, multi_calls[2].size());         // [確認_正常系] - 3 回目は残りの 2 個であること。
     EXPECT_EQ(8U, peers[0].send_window.next_seq); // [確認_正常系] - ピア 5 の通番を 8 個消費すること。
 }
 // [サブ手順参照 名前=potrSendThreadUdpBatchTest.TearDown]

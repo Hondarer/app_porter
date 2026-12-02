@@ -149,20 +149,21 @@ TEST(potrHandleTest, tcp_close_deadline_timeout_aborts_queue_and_requests_close_
     ASSERT_EQ(POTR_OK, potr_internal_handle_acquire(handle, &active));
 
     std::promise<void> abort_called;
-    ON_CALL(mock_porter, potr_internal_tcp_close_deadline_publish(&ctx))
-        .WillByDefault(Return());
+    ON_CALL(mock_porter, potr_internal_tcp_close_deadline_publish(&ctx)).WillByDefault(Return());
     ON_CALL(mock_porter, potr_internal_tcp_close_remaining(&ctx, _, _))
-        .WillByDefault([](potr_context *, int *has_out, cplat_timespan *rem_out) {
-            if (has_out != nullptr)
+        .WillByDefault(
+            [](potr_context *, int *has_out, cplat_timespan *rem_out)
             {
-                *has_out = 1;
-            }
-            if (rem_out != nullptr)
-            {
-                *rem_out = cplat_timespan_zero();
-            }
-            return POTR_ERR_TIMEOUT;
-        });
+                if (has_out != nullptr)
+                {
+                    *has_out = 1;
+                }
+                if (rem_out != nullptr)
+                {
+                    *rem_out = cplat_timespan_zero();
+                }
+                return POTR_ERR_TIMEOUT;
+            });
 
     // Pre-Assert
     {
@@ -174,10 +175,12 @@ TEST(potrHandleTest, tcp_close_deadline_timeout_aborts_queue_and_requests_close_
 
     // Act
     int close_ret = POTR_ERR_UNKNOWN;
-    std::thread closer([&] {
-        potr_context *closing = nullptr;
-        close_ret = potr_internal_handle_begin_close(handle, &closing);
-    });
+    std::thread closer(
+        [&]
+        {
+            potr_context *closing = nullptr;
+            close_ret = potr_internal_handle_begin_close(handle, &closing);
+        });
     ASSERT_EQ(std::future_status::ready, abort_called.get_future().wait_for(std::chrono::seconds(5)));
     potr_internal_handle_release(active);
     closer.join();

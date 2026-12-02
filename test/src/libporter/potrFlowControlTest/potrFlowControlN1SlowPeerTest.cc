@@ -120,7 +120,6 @@ static cplat_monotonic_time flow_test_monotonic_subtract_ms(cplat_monotonic_time
     return result;
 }
 
-
 namespace
 {
 const int kMaxPeers = 8;
@@ -154,22 +153,27 @@ class potrFlowControlN1SlowPeerTest : public Test
         cplat_local_lock_create(&ctx.peers_mutex);
         // [状態] - N:1 サーバー、猶予時間 200 [ms]、除外上限 1 台 / 10%、有効期限 10000 [ms] とする。
 
-        ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([this](cplat_monotonic_time *out) {
-            *out = now;
-            return CPLAT_OK;
-        }); // [状態] - 現在時刻を now で制御する。
+        ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+            .WillByDefault(
+                [this](cplat_monotonic_time *out)
+                {
+                    *out = now;
+                    return CPLAT_OK;
+                }); // [状態] - 現在時刻を now で制御する。
 
         ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, _))
-            .WillByDefault([this](const potr_context *, potr_peer_id id) -> potr_internal_peer_context * {
-                for (int i = 0; i < kMaxPeers; i++)
+            .WillByDefault(
+                [this](const potr_context *, potr_peer_id id) -> potr_internal_peer_context *
                 {
-                    if (peer_slots[i].active && peer_slots[i].peer_id == id)
+                    for (int i = 0; i < kMaxPeers; i++)
                     {
-                        return &peer_slots[i];
+                        if (peer_slots[i].active && peer_slots[i].peer_id == id)
+                        {
+                            return &peer_slots[i];
+                        }
                     }
-                }
-                return nullptr;
-            }); // [状態] - peer_slots からアクティブなピアを検索する。
+                    return nullptr;
+                }); // [状態] - peer_slots からアクティブなピアを検索する。
     }
     // [サブ手順終了]
 
@@ -255,9 +259,9 @@ TEST_F(potrFlowControlN1SlowPeerTest, unblocked_slow_peer_is_never_collected)
     size_t count = collect_slow(slow_peers, slow_accum, &next_check);
     // [手順] - 猶予時間 (200 [ms]) より長い 1000 [ms] 経過後に収集を呼ぶ。
     // Assert
-    EXPECT_EQ(0U, count);   // [確認_正常系] - 妨げの記録がないため切断対象が 0 件であること。
+    EXPECT_EQ(0U, count); // [確認_正常系] - 妨げの記録がないため切断対象が 0 件であること。
     EXPECT_EQ(0U, flow_test_optional_to_ms(next_check)); // [確認_正常系] - 次回確認時刻が 0 (予定なし) であること。
-    EXPECT_EQ(0, p1->flow_blocking); // [確認_正常系] - ピア 10 の妨げフラグが 0 のままであること。
+    EXPECT_EQ(0, p1->flow_blocking);                     // [確認_正常系] - ピア 10 の妨げフラグが 0 のままであること。
 }
 // [サブ手順参照 名前=potrFlowControlN1SlowPeerTest.TearDown]
 
@@ -284,11 +288,12 @@ TEST_F(potrFlowControlN1SlowPeerTest, accum_reaches_grace_and_collects_slow_peer
     size_t count_at_grace = collect_slow(slow_peers, slow_accum, &next_check);
     // [手順] - 200 [ms] 経過後 (猶予時間ちょうど) に収集を呼ぶ。
     // Assert
-    EXPECT_EQ(0U, count_before);      // [確認_正常系] - 猶予時間未満では切断対象が 0 件であること。
-    EXPECT_EQ(1200U, next_before);    // [確認_正常系] - 次回確認時刻が猶予時間到達時刻 1200 であること。
-    ASSERT_EQ(1U, count_at_grace);    // [確認_正常系] - 猶予時間到達で切断対象が 1 件になること。
-    EXPECT_EQ(10U, slow_peers[0]);    // [確認_正常系] - 切断対象がピア 10 であること。
-    EXPECT_EQ(200U, flow_test_timespan_to_ms(slow_accum[0]));   // [確認_正常系] - 報告される積算時間が 200 [ms] であること。
+    EXPECT_EQ(0U, count_before);   // [確認_正常系] - 猶予時間未満では切断対象が 0 件であること。
+    EXPECT_EQ(1200U, next_before); // [確認_正常系] - 次回確認時刻が猶予時間到達時刻 1200 であること。
+    ASSERT_EQ(1U, count_at_grace); // [確認_正常系] - 猶予時間到達で切断対象が 1 件になること。
+    EXPECT_EQ(10U, slow_peers[0]); // [確認_正常系] - 切断対象がピア 10 であること。
+    EXPECT_EQ(200U,
+              flow_test_timespan_to_ms(slow_accum[0])); // [確認_正常系] - 報告される積算時間が 200 [ms] であること。
 }
 // [サブ手順参照 名前=potrFlowControlN1SlowPeerTest.TearDown]
 
@@ -331,7 +336,7 @@ TEST_F(potrFlowControlN1SlowPeerTest, stopping_peers_exceeding_limit_suppresses_
     EXPECT_EQ(0U, count_within_limit);
     // [確認_正常系] - 同時停止数が上限以下に戻った直後はまだ切断しないこと。
     ASSERT_EQ(1U, count_after_grace); // [確認_正常系] - 単独停止の猶予時間で切断対象が 1 件になること。
-    EXPECT_EQ(10U, slow_peers[0]); // [確認_正常系] - 残った止める状態のピア 10 が切断対象になること。
+    EXPECT_EQ(10U, slow_peers[0]);    // [確認_正常系] - 残った止める状態のピア 10 が切断対象になること。
 }
 // [サブ手順参照 名前=potrFlowControlN1SlowPeerTest.TearDown]
 
@@ -353,7 +358,8 @@ TEST_F(potrFlowControlN1SlowPeerTest, recovery_decays_accum_and_clears_blocking_
     now = flow_test_monotonic_from_ms(1100U);
     (void)collect_slow(slow_peers, slow_accum, &next_check); // 100 [ms] 積算 (900 単位)
     set_peer_stopping(p1, false);
-    (void)collect_slow(slow_peers, slow_accum, &next_check); // [手順] - 時刻 1100 で解除を判定し、次の区間から減算する。
+    (void)collect_slow(slow_peers, slow_accum,
+                       &next_check); // [手順] - 時刻 1100 で解除を判定し、次の区間から減算する。
     now = flow_test_monotonic_from_ms(1550U);
     (void)collect_slow(slow_peers, slow_accum, &next_check); // 450 [ms] 減算 -> 450 単位 (50 [ms] 相当)
     cplat_timespan mid_accum = p1->flow_stall_accum;
@@ -376,10 +382,12 @@ TEST_F(potrFlowControlN1SlowPeerTest, recovery_decays_accum_and_clears_blocking_
 
     // Assert
     EXPECT_EQ(flow_test_timespan_to_nanoseconds(flow_test_timespan_from_units(450U)),
-              flow_test_timespan_to_nanoseconds(mid_accum)); // [確認_正常系] - 450 [ms] 回復後に積算が 450 単位相当であること。
-    EXPECT_EQ(1, mid_blocking);       // [確認_正常系] - 積算が残っている間は妨げの記録が維持されること。
-    EXPECT_EQ(0, flow_test_timespan_to_nanoseconds(cleared_accum)); // [確認_正常系] - 合計 900 [ms] 回復後に積算が 0 に戻ること。
-    EXPECT_EQ(0, cleared_blocking);   // [確認_正常系] - 積算が 0 に戻った時点で妨げの記録が消えること。
+              flow_test_timespan_to_nanoseconds(
+                  mid_accum));  // [確認_正常系] - 450 [ms] 回復後に積算が 450 単位相当であること。
+    EXPECT_EQ(1, mid_blocking); // [確認_正常系] - 積算が残っている間は妨げの記録が維持されること。
+    EXPECT_EQ(0, flow_test_timespan_to_nanoseconds(
+                     cleared_accum));         // [確認_正常系] - 合計 900 [ms] 回復後に積算が 0 に戻ること。
+    EXPECT_EQ(0, cleared_blocking);           // [確認_正常系] - 積算が 0 に戻った時点で妨げの記録が消えること。
     EXPECT_EQ(0, blocking_peers_after_clear); // [確認_正常系] - flow_blocking_peers が 0 に戻ること。
     EXPECT_EQ(0U, count_without_remark);
     // [確認_正常系] - 記録消去後に再停止しても、再度の妨げ記録までは切断対象にならないこと。
@@ -514,11 +522,12 @@ TEST_F(potrFlowControlN1SlowPeerTest, short_stops_accumulate_on_release_and_all_
                   flow_test_timespan_to_nanoseconds(cycle_accum[cycle]));
         // [確認_正常系] - 解除で起きた判定でも直前の 40 [ms] を加算し、1 周期で 340 単位相当ずつ増えること。(確認 5 回)
     }
-    EXPECT_EQ(0U, count_all_slow);     // [確認_正常系] - 全体が遅い間は切断対象にならないこと。
-    EXPECT_EQ(flow_test_timespan_to_nanoseconds(flow_test_timespan_from_units(1700U)),
-              flow_test_timespan_to_nanoseconds(accum_all_slow)); // [確認_正常系] - 全体が遅い間は既存の積算を据え置くこと。
-    ASSERT_EQ(1U, count_at_grace);     // [確認_正常系] - 単独停止へ戻った後に残りの積算で切断対象になること。
-    EXPECT_EQ(10U, slow_peers[0]);     // [確認_正常系] - 切断対象がピア 10 であること。
+    EXPECT_EQ(0U, count_all_slow); // [確認_正常系] - 全体が遅い間は切断対象にならないこと。
+    EXPECT_EQ(
+        flow_test_timespan_to_nanoseconds(flow_test_timespan_from_units(1700U)),
+        flow_test_timespan_to_nanoseconds(accum_all_slow)); // [確認_正常系] - 全体が遅い間は既存の積算を据え置くこと。
+    ASSERT_EQ(1U, count_at_grace); // [確認_正常系] - 単独停止へ戻った後に残りの積算で切断対象になること。
+    EXPECT_EQ(10U, slow_peers[0]); // [確認_正常系] - 切断対象がピア 10 であること。
 }
 // [サブ手順参照 名前=potrFlowControlN1SlowPeerTest.TearDown]
 
@@ -529,37 +538,37 @@ TEST_F(potrFlowControlN1SlowPeerTest, slow_peer_reject_within_duration_and_accep
     // Arrange
     const uint32_t session_id = 101U;
     const cplat_utc_time session_ts = {1000, 500};
-    const cplat_timespan duration = flow_test_timespan_multiply(
-        ctx.flow_control_config.grace, (uint32_t)POTR_FLOW_UNEXCLUDE_GRACE_MULTIPLIER);
+    const cplat_timespan duration =
+        flow_test_timespan_multiply(ctx.flow_control_config.grace, (uint32_t)POTR_FLOW_UNEXCLUDE_GRACE_MULTIPLIER);
     // [状態] - 猶予時間 200 [ms] (拒否期間 2000 [ms]) の N:1 サーバーとセッション (101, 1000.500) を用意する。
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
-    EXPECT_CALL(mock_cplat,
-                cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_INFO, nullptr,
-                                       HasSubstr("ignoring packets from disconnected slow peer")))
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_INFO, nullptr,
+                                                   HasSubstr("ignoring packets from disconnected slow peer")))
         .Times(1);
     // [Pre-Assert確認_正常系] - 期間内のパケット破棄の INFO 出力がセッションごとに最初の 1 回だけであること。
     // Act
     (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
-    potr_internal_flow_control_slow_peer_record_locked(&ctx, session_id, &session_ts, flow_test_monotonic_from_ms(1000U));
+    potr_internal_flow_control_slow_peer_record_locked(&ctx, session_id, &session_ts,
+                                                       flow_test_monotonic_from_ms(1000U));
     // [手順] - 時刻 1000 で遅いピアのセッションを記録する。
-    int rejected_at_start = potr_internal_flow_control_slow_peer_rejected_locked(&ctx, session_id, &session_ts, flow_test_monotonic_from_ms(1000U));
-    int rejected_before_end =
-        potr_internal_flow_control_slow_peer_rejected_locked(
-            &ctx, session_id, &session_ts,
-            flow_test_monotonic_subtract_ms(flow_test_monotonic_add_timespan(flow_test_monotonic_from_ms(1000U), duration), 1));
+    int rejected_at_start = potr_internal_flow_control_slow_peer_rejected_locked(&ctx, session_id, &session_ts,
+                                                                                 flow_test_monotonic_from_ms(1000U));
+    int rejected_before_end = potr_internal_flow_control_slow_peer_rejected_locked(
+        &ctx, session_id, &session_ts,
+        flow_test_monotonic_subtract_ms(flow_test_monotonic_add_timespan(flow_test_monotonic_from_ms(1000U), duration),
+                                        1));
     // [手順] - 記録直後と期間終了 1 [ms] 前に照合する。
-    int rejected_at_expiry =
-        potr_internal_flow_control_slow_peer_rejected_locked(
-            &ctx, session_id, &session_ts, flow_test_monotonic_add_timespan(flow_test_monotonic_from_ms(1000U), duration));
+    int rejected_at_expiry = potr_internal_flow_control_slow_peer_rejected_locked(
+        &ctx, session_id, &session_ts, flow_test_monotonic_add_timespan(flow_test_monotonic_from_ms(1000U), duration));
     size_t count_after_expiry = ctx.flow_slow_rejected_count;
     cplat_local_lock_unlock(ctx.peers_mutex);
     // [手順] - 猶予時間の 10 倍 (2000 [ms]) 経過後に照合する。
     // Assert
-    EXPECT_EQ(1, rejected_at_start);     // [確認_正常系] - 記録直後は拒否 (1) されること。
-    EXPECT_EQ(1, rejected_before_end);   // [確認_正常系] - 期間終了 1 [ms] 前も拒否 (1) されること。
-    EXPECT_EQ(0, rejected_at_expiry);    // [確認_正常系] - 期間経過後は受け入れ (0) になること。
-    EXPECT_EQ(0U, count_after_expiry);   // [確認_正常系] - 期間が過ぎた記録が照合時に消去されること。
+    EXPECT_EQ(1, rejected_at_start);   // [確認_正常系] - 記録直後は拒否 (1) されること。
+    EXPECT_EQ(1, rejected_before_end); // [確認_正常系] - 期間終了 1 [ms] 前も拒否 (1) されること。
+    EXPECT_EQ(0, rejected_at_expiry);  // [確認_正常系] - 期間経過後は受け入れ (0) になること。
+    EXPECT_EQ(0U, count_after_expiry); // [確認_正常系] - 期間が過ぎた記録が照合時に消去されること。
 }
 // [サブ手順参照 名前=potrFlowControlN1SlowPeerTest.TearDown]
 
@@ -576,18 +585,23 @@ TEST_F(potrFlowControlN1SlowPeerTest, slow_peer_reject_allows_different_session_
     // Pre-Assert
     // Act
     (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
-    potr_internal_flow_control_slow_peer_record_locked(&ctx, session_id, &session_ts, flow_test_monotonic_from_ms(1000U));
-    int diff_id = potr_internal_flow_control_slow_peer_rejected_locked(&ctx, session_id + 1U, &session_ts, flow_test_monotonic_from_ms(1500U));
-    int diff_sec = potr_internal_flow_control_slow_peer_rejected_locked(&ctx, session_id, &diff_sec_ts, flow_test_monotonic_from_ms(1500U));
-    int diff_nsec = potr_internal_flow_control_slow_peer_rejected_locked(&ctx, session_id, &diff_nsec_ts, flow_test_monotonic_from_ms(1500U));
-    int same_session = potr_internal_flow_control_slow_peer_rejected_locked(&ctx, session_id, &session_ts, flow_test_monotonic_from_ms(1500U));
+    potr_internal_flow_control_slow_peer_record_locked(&ctx, session_id, &session_ts,
+                                                       flow_test_monotonic_from_ms(1000U));
+    int diff_id = potr_internal_flow_control_slow_peer_rejected_locked(&ctx, session_id + 1U, &session_ts,
+                                                                       flow_test_monotonic_from_ms(1500U));
+    int diff_sec = potr_internal_flow_control_slow_peer_rejected_locked(&ctx, session_id, &diff_sec_ts,
+                                                                        flow_test_monotonic_from_ms(1500U));
+    int diff_nsec = potr_internal_flow_control_slow_peer_rejected_locked(&ctx, session_id, &diff_nsec_ts,
+                                                                         flow_test_monotonic_from_ms(1500U));
+    int same_session = potr_internal_flow_control_slow_peer_rejected_locked(&ctx, session_id, &session_ts,
+                                                                            flow_test_monotonic_from_ms(1500U));
     cplat_local_lock_unlock(ctx.peers_mutex);
     // [手順] - 拒否期間内 (時刻 1500) に、別セッション 3 種と元のセッションを照合する。
     // Assert
-    EXPECT_EQ(0, diff_id);       // [確認_正常系] - セッション識別子が異なる場合は受け入れ (0) になること。
-    EXPECT_EQ(0, diff_sec);      // [確認_正常系] - 開始時刻の秒が異なる場合は受け入れ (0) になること。
-    EXPECT_EQ(0, diff_nsec);     // [確認_正常系] - 開始時刻のナノ秒が異なる場合は受け入れ (0) になること。
-    EXPECT_EQ(1, same_session);  // [確認_正常系] - 元のセッション自体は引き続き拒否 (1) されること。
+    EXPECT_EQ(0, diff_id);      // [確認_正常系] - セッション識別子が異なる場合は受け入れ (0) になること。
+    EXPECT_EQ(0, diff_sec);     // [確認_正常系] - 開始時刻の秒が異なる場合は受け入れ (0) になること。
+    EXPECT_EQ(0, diff_nsec);    // [確認_正常系] - 開始時刻のナノ秒が異なる場合は受け入れ (0) になること。
+    EXPECT_EQ(1, same_session); // [確認_正常系] - 元のセッション自体は引き続き拒否 (1) されること。
 }
 // [サブ手順参照 名前=potrFlowControlN1SlowPeerTest.TearDown]
 
@@ -613,7 +627,8 @@ TEST_F(potrFlowControlN1SlowPeerTest, slow_peer_reject_table_full_overwrites_old
     (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
     for (uint32_t i = 0U; i < POTR_FLOW_SLOW_PEER_REJECT_MAX; i++)
     {
-        potr_internal_flow_control_slow_peer_record_locked(&ctx, 1000U + i, &base_ts, flow_test_monotonic_from_ms(1000U + i));
+        potr_internal_flow_control_slow_peer_record_locked(&ctx, 1000U + i, &base_ts,
+                                                           flow_test_monotonic_from_ms(1000U + i));
     }
     // [手順] - 時刻 1000 から 1 [ms] 刻みで表の上限までセッションを記録する。
     const uint32_t newest_id = 1000U + POTR_FLOW_SLOW_PEER_REJECT_MAX;
@@ -628,9 +643,9 @@ TEST_F(potrFlowControlN1SlowPeerTest, slow_peer_reject_table_full_overwrites_old
     // Assert
     EXPECT_EQ((size_t)POTR_FLOW_SLOW_PEER_REJECT_MAX, count);
     // [確認_正常系] - 有効な記録数が表の上限のままであること。
-    EXPECT_EQ(0, oldest_rejected);  // [確認_正常系] - 最も古い記録 (1000) が上書きされて受け入れ (0) になること。
-    EXPECT_EQ(1, second_rejected);  // [確認_正常系] - 2 番目に古い記録 (1001) は保持されて拒否 (1) されること。
-    EXPECT_EQ(1, newest_rejected);  // [確認_正常系] - 新しく追加した記録が保持されて拒否 (1) されること。
+    EXPECT_EQ(0, oldest_rejected); // [確認_正常系] - 最も古い記録 (1000) が上書きされて受け入れ (0) になること。
+    EXPECT_EQ(1, second_rejected); // [確認_正常系] - 2 番目に古い記録 (1001) は保持されて拒否 (1) されること。
+    EXPECT_EQ(1, newest_rejected); // [確認_正常系] - 新しく追加した記録が保持されて拒否 (1) されること。
 }
 // [サブ手順参照 名前=potrFlowControlN1SlowPeerTest.TearDown]
 
@@ -641,8 +656,8 @@ TEST_F(potrFlowControlN1SlowPeerTest, slow_peer_reaccepted_and_slow_again_is_dis
     // Arrange
     const uint32_t session_id = 555U;
     const cplat_utc_time session_ts = {3000, 123};
-    const cplat_timespan duration = flow_test_timespan_multiply(
-        ctx.flow_control_config.grace, (uint32_t)POTR_FLOW_UNEXCLUDE_GRACE_MULTIPLIER);
+    const cplat_timespan duration =
+        flow_test_timespan_multiply(ctx.flow_control_config.grace, (uint32_t)POTR_FLOW_UNEXCLUDE_GRACE_MULTIPLIER);
     potr_internal_peer_context *p1 = add_peer(0, 10U);
     add_peer(1, 20U);
     p1->peer_session_id = session_id;
@@ -656,9 +671,8 @@ TEST_F(potrFlowControlN1SlowPeerTest, slow_peer_reaccepted_and_slow_again_is_dis
     // [状態] - 接続中 2 ピアのうちピア 10 (セッション 555) を止める状態にし、時刻 1000 で妨げを記録する。
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
-    EXPECT_CALL(mock_cplat,
-                cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_INFO, nullptr,
-                                       HasSubstr("ignoring packets from disconnected slow peer")))
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_INFO, nullptr,
+                                                   HasSubstr("ignoring packets from disconnected slow peer")))
         .Times(2);
     // [Pre-Assert確認_正常系] - 1 回目と 2 回目の拒否期間で、破棄の INFO 出力がそれぞれ 1 回ずつ出ること。
     // Act
@@ -670,10 +684,10 @@ TEST_F(potrFlowControlN1SlowPeerTest, slow_peer_reaccepted_and_slow_again_is_dis
     potr_internal_flow_control_peer_untrack(&ctx, p1);
     p1->active = 0;
     ctx.n_peers--;
-    int first_rejected = potr_internal_flow_control_slow_peer_rejected_locked(&ctx, session_id, &session_ts, flow_test_monotonic_from_ms(1500U));
-    int after_first_expiry =
-        potr_internal_flow_control_slow_peer_rejected_locked(
-            &ctx, session_id, &session_ts, flow_test_monotonic_add_timespan(flow_test_monotonic_from_ms(1200U), duration));
+    int first_rejected = potr_internal_flow_control_slow_peer_rejected_locked(&ctx, session_id, &session_ts,
+                                                                              flow_test_monotonic_from_ms(1500U));
+    int after_first_expiry = potr_internal_flow_control_slow_peer_rejected_locked(
+        &ctx, session_id, &session_ts, flow_test_monotonic_add_timespan(flow_test_monotonic_from_ms(1200U), duration));
     cplat_local_lock_unlock(ctx.peers_mutex);
     // [手順] - 1 回目の切断と記録の後、期間内の拒否と期間経過後の受け入れを確認する。
 
@@ -692,22 +706,20 @@ TEST_F(potrFlowControlN1SlowPeerTest, slow_peer_reaccepted_and_slow_again_is_dis
     (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
     potr_internal_flow_control_slow_peer_record_locked(&ctx, p1_reconnected->peer_session_id,
                                                        &p1_reconnected->peer_session_ts, now);
-    int second_rejected =
-        potr_internal_flow_control_slow_peer_rejected_locked(&ctx, session_id, &session_ts,
-                                                             flow_test_monotonic_add_ms(now, 100));
-    int after_second_expiry =
-        potr_internal_flow_control_slow_peer_rejected_locked(&ctx, session_id, &session_ts,
-                                                             flow_test_monotonic_add_timespan(now, duration));
+    int second_rejected = potr_internal_flow_control_slow_peer_rejected_locked(&ctx, session_id, &session_ts,
+                                                                               flow_test_monotonic_add_ms(now, 100));
+    int after_second_expiry = potr_internal_flow_control_slow_peer_rejected_locked(
+        &ctx, session_id, &session_ts, flow_test_monotonic_add_timespan(now, duration));
     cplat_local_lock_unlock(ctx.peers_mutex);
     // [手順] - 同じセッションを受け入れ直した後に再び遅くし、再度の切断・記録・期間内拒否・期間経過後受け入れを確認する。
     // Assert
-    EXPECT_EQ(1U, first_count);          // [確認_正常系] - 1 回目の猶予時間到達で切断対象になること。
-    EXPECT_EQ(1, first_rejected);        // [確認_正常系] - 1 回目の切断後の拒否期間内は拒否されること。
-    EXPECT_EQ(0, after_first_expiry);    // [確認_正常系] - 1 回目の拒否期間経過後は受け入れられること。
-    EXPECT_EQ(1U, second_count);         // [確認_正常系] - 再受け入れ後も遅い場合に再び切断対象になること。
-    EXPECT_EQ(11U, second_peer);         // [確認_正常系] - 2 回目の切断対象が再接続したピア 11 であること。
-    EXPECT_EQ(1, second_rejected);       // [確認_正常系] - 2 回目の切断後の拒否期間内は再び拒否されること。
-    EXPECT_EQ(0, after_second_expiry);   // [確認_正常系] - 2 回目の拒否期間経過後は再び受け入れられること。
+    EXPECT_EQ(1U, first_count);        // [確認_正常系] - 1 回目の猶予時間到達で切断対象になること。
+    EXPECT_EQ(1, first_rejected);      // [確認_正常系] - 1 回目の切断後の拒否期間内は拒否されること。
+    EXPECT_EQ(0, after_first_expiry);  // [確認_正常系] - 1 回目の拒否期間経過後は受け入れられること。
+    EXPECT_EQ(1U, second_count);       // [確認_正常系] - 再受け入れ後も遅い場合に再び切断対象になること。
+    EXPECT_EQ(11U, second_peer);       // [確認_正常系] - 2 回目の切断対象が再接続したピア 11 であること。
+    EXPECT_EQ(1, second_rejected);     // [確認_正常系] - 2 回目の切断後の拒否期間内は再び拒否されること。
+    EXPECT_EQ(0, after_second_expiry); // [確認_正常系] - 2 回目の拒否期間経過後は再び受け入れられること。
 }
 // [サブ手順参照 名前=potrFlowControlN1SlowPeerTest.TearDown]
 
@@ -733,13 +745,14 @@ TEST_F(potrFlowControlN1SlowPeerTest, slow_peer_reject_retains_excluded_limit_1)
     }
     for (uint32_t i = 0U; i < 2U; i++)
     {
-        retained[i] = potr_internal_flow_control_slow_peer_rejected_locked(&ctx, i + 1U, &ts, flow_test_monotonic_from_ms(1000U));
+        retained[i] =
+            potr_internal_flow_control_slow_peer_rejected_locked(&ctx, i + 1U, &ts, flow_test_monotonic_from_ms(1000U));
     }
     cplat_local_lock_unlock(ctx.peers_mutex);
     // [手順] - 同じ時刻に 2 件を順に記録し、各セッションを照合する。
     // Assert
     EXPECT_EQ(1U, ctx.flow_slow_rejected_count); // [確認_正常系] - 保持数が除外上限と一致すること。
-    EXPECT_EQ(0, retained[0]); // [確認_正常系] - 最初の記録を消すこと。
+    EXPECT_EQ(0, retained[0]);                   // [確認_正常系] - 最初の記録を消すこと。
     for (size_t i = 1U; i < 2U; i++)
     {
         EXPECT_EQ(1, retained[i]); // [確認_正常系 回数=1] - 新しい記録を保持すること。
@@ -769,13 +782,14 @@ TEST_F(potrFlowControlN1SlowPeerTest, slow_peer_reject_retains_excluded_limit_3)
     }
     for (uint32_t i = 0U; i < 4U; i++)
     {
-        retained[i] = potr_internal_flow_control_slow_peer_rejected_locked(&ctx, i + 1U, &ts, flow_test_monotonic_from_ms(1000U));
+        retained[i] =
+            potr_internal_flow_control_slow_peer_rejected_locked(&ctx, i + 1U, &ts, flow_test_monotonic_from_ms(1000U));
     }
     cplat_local_lock_unlock(ctx.peers_mutex);
     // [手順] - 同じ時刻に 4 件を順に記録し、各セッションを照合する。
     // Assert
     EXPECT_EQ(3U, ctx.flow_slow_rejected_count); // [確認_正常系] - 保持数が除外上限と一致すること。
-    EXPECT_EQ(0, retained[0]); // [確認_正常系] - 最初の記録を消すこと。
+    EXPECT_EQ(0, retained[0]);                   // [確認_正常系] - 最初の記録を消すこと。
     for (size_t i = 1U; i < 4U; i++)
     {
         EXPECT_EQ(1, retained[i]); // [確認_正常系 回数=3] - 新しい記録を保持すること。

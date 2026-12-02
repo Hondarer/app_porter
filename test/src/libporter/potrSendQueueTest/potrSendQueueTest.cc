@@ -63,7 +63,8 @@ TEST_F(potrSendQueueTest, empty_queue_returns_empty_and_timeout)
         &q, &elem); // [手順] - 空キューを指定して potr_internal_send_queue_try_pop() を呼び出す。
     int actual_ret_timed = potr_internal_send_queue_peek_timed(
         &q, &elem,
-        SpanMs(10)); // [手順] - 空キューと timeout=10 [ms] を指定して potr_internal_send_queue_peek_timed() を呼び出す。
+        SpanMs(
+            10)); // [手順] - 空キューと timeout=10 [ms] を指定して potr_internal_send_queue_peek_timed() を呼び出す。
 
     // Assert
     EXPECT_EQ(
@@ -309,15 +310,17 @@ TEST_F(potrSendQueueTest, check_space_returns_ok_when_space_is_enough)
 
     // Act
     int actual_ret_empty = potr_internal_send_queue_check_space(
-        &q, 4); // [手順] - エントリを積んでいない depth=4 のキューへ、容量と同じ 4 件を指定して potr_internal_send_queue_check_space() を呼び出す。
+        &q,
+        4); // [手順] - エントリを積んでいない depth=4 のキューへ、容量と同じ 4 件を指定して potr_internal_send_queue_check_space() を呼び出す。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload),
                                                      nullptr)); // [手順] - 1 件を登録する。
     int actual_ret_one = potr_internal_send_queue_check_space(
-        &q, 3); // [手順] - 1 件登録済みのキューへ、容量 - 1 の 3 件を指定して potr_internal_send_queue_check_space() を呼び出す。
+        &q,
+        3); // [手順] - 1 件登録済みのキューへ、容量 - 1 の 3 件を指定して potr_internal_send_queue_check_space() を呼び出す。
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_empty); // [確認_正常系] - 空のキューで容量と同じ件数の確認が POTR_OK であること。
-    EXPECT_EQ(POTR_OK, actual_ret_one); // [確認_正常系] - 1 件登録済みで容量 - 1 の件数の確認が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_ret_one);   // [確認_正常系] - 1 件登録済みで容量 - 1 の件数の確認が POTR_OK であること。
 }
 // [サブ手順参照 名前=potrSendQueueTest.TearDown]
 
@@ -337,11 +340,14 @@ TEST_F(potrSendQueueTest, check_space_returns_full_when_space_is_short)
 
     // Act
     int actual_ret = potr_internal_send_queue_check_space(
-        &q, 4); // [手順] - 1 件登録済みの depth=4 のキューへ、容量と同じ 4 件を指定して potr_internal_send_queue_check_space() を呼び出す。
+        &q,
+        4); // [手順] - 1 件登録済みの depth=4 のキューへ、容量と同じ 4 件を指定して potr_internal_send_queue_check_space() を呼び出す。
 
     // Assert
-    EXPECT_EQ(POTR_ERR_FULL, actual_ret); // [確認_異常系] - potr_internal_send_queue_check_space() の戻り値が POTR_ERR_FULL であること。
-    EXPECT_EQ(count_before, q.count);     // [確認_正常系] - 確認の前後でキューの件数が変わらないこと。
+    EXPECT_EQ(
+        POTR_ERR_FULL,
+        actual_ret); // [確認_異常系] - potr_internal_send_queue_check_space() の戻り値が POTR_ERR_FULL であること。
+    EXPECT_EQ(count_before, q.count); // [確認_正常系] - 確認の前後でキューの件数が変わらないこと。
 }
 // [サブ手順参照 名前=potrSendQueueTest.TearDown]
 
@@ -363,14 +369,16 @@ TEST_F(potrSendQueueTest, check_space_counts_inflight_entries)
 
     // Act
     int actual_ret_inflight = potr_internal_send_queue_check_space(
-        &q, 4); // [手順] - 送出中の 1 件がある状態で、容量と同じ 4 件を指定して potr_internal_send_queue_check_space() を呼び出す。
+        &q,
+        4); // [手順] - 送出中の 1 件がある状態で、容量と同じ 4 件を指定して potr_internal_send_queue_check_space() を呼び出す。
     potr_internal_send_queue_complete(&q); // [手順] - 送出中の 1 件を完了させる。
     int actual_ret_completed = potr_internal_send_queue_check_space(
         &q, 4); // [手順] - 完了後に、容量と同じ 4 件を指定して potr_internal_send_queue_check_space() を呼び出す。
 
     // Assert
-    EXPECT_EQ(POTR_ERR_FULL, actual_ret_inflight); // [確認_異常系] - 送出中の 1 件が空きを減らし、戻り値が POTR_ERR_FULL であること。
-    EXPECT_EQ(POTR_OK, actual_ret_completed);      // [確認_正常系] - 完了後は空きが戻り、戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_ERR_FULL,
+              actual_ret_inflight); // [確認_異常系] - 送出中の 1 件が空きを減らし、戻り値が POTR_ERR_FULL であること。
+    EXPECT_EQ(POTR_OK, actual_ret_completed); // [確認_正常系] - 完了後は空きが戻り、戻り値が POTR_OK であること。
 }
 // [サブ手順参照 名前=potrSendQueueTest.TearDown]
 
@@ -387,7 +395,8 @@ TEST_F(potrSendQueueTest, check_space_returns_failure_when_aborted)
 
     // Act
     int actual_ret = potr_internal_send_queue_check_space(
-        &q, 1); // [手順] - 待機中断理由が設定されたキューへ 1 件を指定して potr_internal_send_queue_check_space() を呼び出す。
+        &q,
+        1); // [手順] - 待機中断理由が設定されたキューへ 1 件を指定して potr_internal_send_queue_check_space() を呼び出す。
 
     // Assert
     EXPECT_EQ(POTR_ERR_IO, actual_ret); // [確認_異常系] - 戻り値が待機中断理由の原因コード POTR_ERR_IO であること。
@@ -418,7 +427,8 @@ TEST_F(potrSendQueueTest, defer_advances_completed_seq_and_complete_deferred_rel
     EXPECT_EQ(1U, q.inflight);      // [確認_正常系] - 保留では送出中の件数が減らないこと。
 
     // Act_2
-    potr_internal_send_queue_complete_deferred(&q); // [手順] - potr_internal_send_queue_complete_deferred() を呼び出す。
+    potr_internal_send_queue_complete_deferred(
+        &q); // [手順] - potr_internal_send_queue_complete_deferred() を呼び出す。
 
     // Assert_2
     EXPECT_EQ(0U, q.inflight);      // [確認_正常系] - 送出中の件数が 1 減って 0 になること。
@@ -455,17 +465,18 @@ TEST_F(potrSendQueueTest, deferred_entry_does_not_block_wait_ticket_of_next_entr
 
     // Act
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&q, &elem)); // [手順] - 1 件目を取り出す。
-    potr_internal_send_queue_defer(&q);                               // [手順] - 1 件目を保留する。
+    potr_internal_send_queue_defer(&q);                              // [手順] - 1 件目を保留する。
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     int done_after_defer = waiter_done.load();
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&q, &elem)); // [手順] - 2 件目を取り出す。
-    potr_internal_send_queue_complete(&q);                            // [手順] - 2 件目を完了させる。
+    potr_internal_send_queue_complete(&q);                           // [手順] - 2 件目を完了させる。
     waiter.join();
 
     // Assert
-    EXPECT_EQ(0, done_after_defer);   // [確認_正常系] - 1 件目の保留だけでは 2 件目の番号の待ちが解除されないこと。
-    EXPECT_EQ(1, waiter_done.load()); // [確認_正常系] - 保留した 1 件目の完了を待たず、2 件目の完了で待ちが解除されること。
-    EXPECT_EQ(2U, q.completed_seq);   // [確認_正常系] - 完了済み件数が 2 であること。
+    EXPECT_EQ(0, done_after_defer); // [確認_正常系] - 1 件目の保留だけでは 2 件目の番号の待ちが解除されないこと。
+    EXPECT_EQ(
+        1, waiter_done.load()); // [確認_正常系] - 保留した 1 件目の完了を待たず、2 件目の完了で待ちが解除されること。
+    EXPECT_EQ(2U, q.completed_seq); // [確認_正常系] - 完了済み件数が 2 であること。
 }
 // [サブ手順参照 名前=potrSendQueueTest.TearDown]
 
@@ -498,14 +509,16 @@ TEST_F(potrSendQueueTest, deferred_entry_blocks_drained_until_complete_deferred)
     int done_while_deferred = waiter_done.load();
     size_t count_while_deferred = q.count;
     size_t inflight_while_deferred = q.inflight;
-    potr_internal_send_queue_complete_deferred(&q); // [手順] - 保留したエントリを potr_internal_send_queue_complete_deferred() で完了させる。
+    potr_internal_send_queue_complete_deferred(
+        &q); // [手順] - 保留したエントリを potr_internal_send_queue_complete_deferred() で完了させる。
     waiter.join();
 
     // Assert
     EXPECT_EQ(0U, count_while_deferred);    // [確認_正常系] - 保留中もキュー内のエントリ数が 0 であること。
     EXPECT_EQ(1U, inflight_while_deferred); // [確認_正常系] - 保留中は送出中の件数が 1 のままであること。
-    EXPECT_EQ(0, done_while_deferred);      // [確認_正常系] - 保留中は potr_internal_send_queue_wait_drained() が戻らないこと。
-    EXPECT_EQ(1, waiter_done.load());       // [確認_正常系] - 完了後に potr_internal_send_queue_wait_drained() が戻ること。
+    EXPECT_EQ(0,
+              done_while_deferred); // [確認_正常系] - 保留中は potr_internal_send_queue_wait_drained() が戻らないこと。
+    EXPECT_EQ(1, waiter_done.load()); // [確認_正常系] - 完了後に potr_internal_send_queue_wait_drained() が戻ること。
 }
 // [サブ手順参照 名前=potrSendQueueTest.TearDown]
 
@@ -532,13 +545,17 @@ TEST_F(potrSendQueueTest, deferred_entry_keeps_occupying_capacity)
 
     // Act
     int actual_ret_second = potr_internal_send_queue_push(
-        &small_q, 0, 0, payload, sizeof(payload), nullptr); // [手順] - 保留中に 2 件目を potr_internal_send_queue_push() で登録する。
+        &small_q, 0, 0, payload, sizeof(payload),
+        nullptr); // [手順] - 保留中に 2 件目を potr_internal_send_queue_push() で登録する。
     int actual_ret_third = potr_internal_send_queue_push(
-        &small_q, 0, 0, payload, sizeof(payload), nullptr); // [手順] - 保留中に 3 件目を potr_internal_send_queue_push() で登録する。
+        &small_q, 0, 0, payload, sizeof(payload),
+        nullptr); // [手順] - 保留中に 3 件目を potr_internal_send_queue_push() で登録する。
 
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret_second);   // [確認_正常系] - 保留中でも残りの 1 件は登録できること。
-    EXPECT_EQ(POTR_ERR_FULL, actual_ret_third); // [確認_異常系] - 保留したエントリが容量を占有するため、3 件目は POTR_ERR_FULL であること。
+    EXPECT_EQ(POTR_OK, actual_ret_second); // [確認_正常系] - 保留中でも残りの 1 件は登録できること。
+    EXPECT_EQ(
+        POTR_ERR_FULL,
+        actual_ret_third); // [確認_異常系] - 保留したエントリが容量を占有するため、3 件目は POTR_ERR_FULL であること。
 
     // 後始末
     potr_internal_send_queue_dispose(&small_q);
@@ -552,14 +569,17 @@ TEST_F(potrSendQueueTest, wait_flow_returns_immediately_when_generation_differs)
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     uint64_t generation = 0U;
-    potr_internal_send_queue_wake_flow(&q); // [状態] - potr_internal_send_queue_wake_flow() を 1 回呼び、通知回数を 1 にする。
+    potr_internal_send_queue_wake_flow(
+        &q); // [状態] - potr_internal_send_queue_wake_flow() を 1 回呼び、通知回数を 1 にする。
 
     // Pre-Assert
 
     // Act
     std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
     potr_internal_send_queue_wait_flow(
-        &q, &generation, SpanMs(5000)); // [手順] - generation=0 と timeout=5000 [ms] を指定して potr_internal_send_queue_wait_flow() を呼び出す。
+        &q, &generation,
+        SpanMs(
+            5000)); // [手順] - generation=0 と timeout=5000 [ms] を指定して potr_internal_send_queue_wait_flow() を呼び出す。
     long long elapsed_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
 
@@ -582,7 +602,9 @@ TEST_F(potrSendQueueTest, wait_flow_waits_until_timeout_when_generation_is_same)
     // Act
     std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
     potr_internal_send_queue_wait_flow(
-        &q, &generation, SpanMs(50)); // [手順] - generation=0 と timeout=50 [ms] を指定して potr_internal_send_queue_wait_flow() を呼び出す。
+        &q, &generation,
+        SpanMs(
+            50)); // [手順] - generation=0 と timeout=50 [ms] を指定して potr_internal_send_queue_wait_flow() を呼び出す。
     long long elapsed_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
 
@@ -629,12 +651,14 @@ TEST(potrSendQueueUninitializedTest, wake_flow_does_nothing_for_uninitialized_qu
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     potr_internal_send_queue uninit_q;
-    memset(&uninit_q, 0, sizeof(uninit_q)); // [状態] - memset で 0 にしただけで mutex が NULL の未初期化のキューを用意する。
+    memset(&uninit_q, 0,
+           sizeof(uninit_q)); // [状態] - memset で 0 にしただけで mutex が NULL の未初期化のキューを用意する。
 
     // Pre-Assert
 
     // Act
-    potr_internal_send_queue_wake_flow(&uninit_q); // [手順] - 未初期化のキューを指定して potr_internal_send_queue_wake_flow() を呼び出す。
+    potr_internal_send_queue_wake_flow(
+        &uninit_q); // [手順] - 未初期化のキューを指定して potr_internal_send_queue_wake_flow() を呼び出す。
 
     // Assert
     EXPECT_EQ(0U, uninit_q.flow_generation); // [確認_正常系] - クラッシュせず、通知回数が 0 のままであること。
@@ -669,8 +693,10 @@ TEST_F(potrSendQueueTest, push_returns_failure_before_full)
         &q, 1); // [手順] - 同じキューへ 1 件を指定して potr_internal_send_queue_check_space() を呼び出す。
 
     // Assert
-    EXPECT_EQ(POTR_ERR_IO, actual_push);  // [確認_異常系] - push の戻り値が待機中断理由の原因コード POTR_ERR_IO であること。
-    EXPECT_EQ(POTR_ERR_IO, actual_check); // [確認_異常系] - check_space の戻り値も POTR_ERR_IO であり、同じ優先順位であること。
-    EXPECT_EQ(4U, q.count);               // [確認_異常系] - キューの件数が 4 のままであること。
+    EXPECT_EQ(POTR_ERR_IO,
+              actual_push); // [確認_異常系] - push の戻り値が待機中断理由の原因コード POTR_ERR_IO であること。
+    EXPECT_EQ(POTR_ERR_IO,
+              actual_check); // [確認_異常系] - check_space の戻り値も POTR_ERR_IO であり、同じ優先順位であること。
+    EXPECT_EQ(4U, q.count);  // [確認_異常系] - キューの件数が 4 のままであること。
 }
 // [サブ手順参照 名前=potrSendQueueTest.TearDown]

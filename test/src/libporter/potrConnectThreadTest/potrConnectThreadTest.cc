@@ -535,23 +535,25 @@ TEST(potrConnectThreadTest, reconnect_wait_failure_traces_error)
         .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() が何もしないように既定動作を設定する。
     // [状態] - 管理スレッド本体を実スレッドを生成せずに捕捉する。
     ON_CALL(mock_porter, thread_connect_with_timeout(&ctx, 0, _, _))
-        .WillByDefault(Return(CPLAT_INVALID_SOCKET)); // [状態] - thread_connect_with_timeout() から CPLAT_INVALID_SOCKET を返すように既定動作を設定する。
+        .WillByDefault(Return(
+            CPLAT_INVALID_SOCKET)); // [状態] - thread_connect_with_timeout() から CPLAT_INVALID_SOCKET を返すように既定動作を設定する。
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_condvar_wait(_, _, Truly([](cplat_timespan timeout) {
-        return timeout.tv_sec == 0 && timeout.tv_nsec == 100000000;
-    })))
+    EXPECT_CALL(mock_cplat, cplat_condvar_wait(_, _,
+                                               Truly([](cplat_timespan timeout)
+                                                     { return timeout.tv_sec == 0 && timeout.tv_nsec == 100000000; })))
         .WillOnce(
             [&](cplat_condvar *, cplat_local_lock *, cplat_timespan)
             {
                 cplat_atomic_store_i32(&ctx.connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 return CPLAT_ERR_INVALID_ARGUMENT;
             }); // [Pre-Assert確認_異常系] - cplat_condvar_wait() が 100 を指定して 1 回呼び出されること。
-                // [Pre-Assert手順] - ctx.connect_thread_running[0] を 0 にし、cplat_condvar_wait() から CPLAT_ERR_INVALID_ARGUMENT を返す。
+    // [Pre-Assert手順] - ctx.connect_thread_running[0] を 0 にし、cplat_condvar_wait() から CPLAT_ERR_INVALID_ARGUMENT を返す。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
         .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_ERROR, nullptr,
                                                    HasSubstr("reconnect wait failed (result=")))
-        .Times(1); // [Pre-Assert確認_異常系] - cplat_tracer_writef_at() が CPLAT_TRACE_LEVEL_ERROR、nullptr、"reconnect wait failed (result=" を含む文字列を指定して 1 回呼び出されること。
+        .Times(
+            1); // [Pre-Assert確認_異常系] - cplat_tracer_writef_at() が CPLAT_TRACE_LEVEL_ERROR、nullptr、"reconnect wait failed (result=" を含む文字列を指定して 1 回呼び出されること。
     // Act
     int actual_ret = potr_internal_connect_thread_start(&ctx); // [手順] - 管理処理を準備する。
     ASSERT_NE(nullptr, entry);                                 // [状態確認] - スレッド本体を捕捉できたこと。
@@ -590,22 +592,24 @@ TEST(potrConnectThreadTest, reconnect_wait_timeout_does_not_trace_error)
         .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() が何もしないように既定動作を設定する。
     // [状態] - 管理スレッド本体を実スレッドを生成せずに捕捉する。
     ON_CALL(mock_porter, thread_connect_with_timeout(&ctx, 0, _, _))
-        .WillByDefault(Return(CPLAT_INVALID_SOCKET)); // [状態] - thread_connect_with_timeout() から CPLAT_INVALID_SOCKET を返すように既定動作を設定する。
+        .WillByDefault(Return(
+            CPLAT_INVALID_SOCKET)); // [状態] - thread_connect_with_timeout() から CPLAT_INVALID_SOCKET を返すように既定動作を設定する。
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_condvar_wait(_, _, Truly([](cplat_timespan timeout) {
-        return timeout.tv_sec == 0 && timeout.tv_nsec == 100000000;
-    })))
+    EXPECT_CALL(mock_cplat, cplat_condvar_wait(_, _,
+                                               Truly([](cplat_timespan timeout)
+                                                     { return timeout.tv_sec == 0 && timeout.tv_nsec == 100000000; })))
         .WillOnce(
             [&](cplat_condvar *, cplat_local_lock *, cplat_timespan)
             {
                 cplat_atomic_store_i32(&ctx.connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 return CPLAT_ERR_TIMEOUT;
             }); // [Pre-Assert確認_正常系] - cplat_condvar_wait() が 100 を指定して 1 回呼び出されること。
-                // [Pre-Assert手順] - ctx.connect_thread_running[0] を 0 にし、cplat_condvar_wait() から CPLAT_ERR_TIMEOUT を返す。
+    // [Pre-Assert手順] - ctx.connect_thread_running[0] を 0 にし、cplat_condvar_wait() から CPLAT_ERR_TIMEOUT を返す。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
         .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_ERROR, _, _))
-        .Times(0); // [Pre-Assert確認_正常系] - CPLAT_TRACE_LEVEL_ERROR を指定した cplat_tracer_writef_at() の呼び出しがないこと。
+        .Times(
+            0); // [Pre-Assert確認_正常系] - CPLAT_TRACE_LEVEL_ERROR を指定した cplat_tracer_writef_at() の呼び出しがないこと。
     // Act
     int actual_ret = potr_internal_connect_thread_start(&ctx); // [手順] - 管理処理を準備する。
     ASSERT_NE(nullptr, entry);                                 // [状態確認] - スレッド本体を捕捉できたこと。
@@ -750,10 +754,13 @@ TEST(potrConnectThreadTest, tcp_reconnect_resets_flow_control_to_unnotified)
                 entry_arg = arg;
                 return CPLAT_OK;
             });
-    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
-        *out = cplat_monotonic_time{1, 0};
-        return CPLAT_OK;
-    });
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [](cplat_monotonic_time *out)
+            {
+                *out = cplat_monotonic_time{1, 0};
+                return CPLAT_OK;
+            });
     int watch_toks[2] = {};
     int cancel_toks[2] = {};
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
@@ -766,7 +773,8 @@ TEST(potrConnectThreadTest, tcp_reconnect_resets_flow_control_to_unnotified)
         .WillByDefault(
             [&](cplat_socket_wait_cancel **out, cplat_error *)
             {
-                *out = reinterpret_cast<cplat_socket_wait_cancel *>(&cancel_toks[connect_count > 0 ? connect_count - 1 : 0]);
+                *out = reinterpret_cast<cplat_socket_wait_cancel *>(
+                    &cancel_toks[connect_count > 0 ? connect_count - 1 : 0]);
                 return CPLAT_OK;
             });
     ON_CALL(mock_porter, thread_connect_with_timeout(_, _, _, _))
@@ -868,10 +876,13 @@ TEST(potrConnectThreadTest, tcp_reconnect_discards_held_send_limit_and_suppressi
                 entry_arg = arg;
                 return CPLAT_OK;
             });
-    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
-        *out = cplat_monotonic_time{1, 0};
-        return CPLAT_OK;
-    });
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [](cplat_monotonic_time *out)
+            {
+                *out = cplat_monotonic_time{1, 0};
+                return CPLAT_OK;
+            });
     int watch_toks[2] = {};
     int cancel_toks[2] = {};
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
@@ -884,7 +895,8 @@ TEST(potrConnectThreadTest, tcp_reconnect_discards_held_send_limit_and_suppressi
         .WillByDefault(
             [&](cplat_socket_wait_cancel **out, cplat_error *)
             {
-                *out = reinterpret_cast<cplat_socket_wait_cancel *>(&cancel_toks[connect_count > 0 ? connect_count - 1 : 0]);
+                *out = reinterpret_cast<cplat_socket_wait_cancel *>(
+                    &cancel_toks[connect_count > 0 ? connect_count - 1 : 0]);
                 return CPLAT_OK;
             });
     ON_CALL(mock_porter, thread_connect_with_timeout(_, _, _, _))

@@ -641,9 +641,9 @@ TEST_F(potrSendTest, nonblocking_send_returns_full_when_queue_has_no_space)
     // Pre-Assert
 
     // Act
-    int actual_ret =
-        potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload),
-                          0); // [手順] - 送信キューが満杯の状態で、待ち合わせを指定せずに potr_service_send() を呼び出す。
+    int actual_ret = potr_service_send(
+        handle, POTR_PEER_NA, payload, strlen(payload),
+        0); // [手順] - 送信キューが満杯の状態で、待ち合わせを指定せずに potr_service_send() を呼び出す。
 
     // Assert
     EXPECT_EQ(POTR_ERR_FULL,
@@ -662,7 +662,7 @@ TEST_F(potrSendTest, nonblocking_send_does_not_queue_part_of_fragmented_message)
     // Arrange
     NiceMock<Mock_cplat> mock_log;
     NiceMock<Mock_porter> mock_peer_table;
-    const char payload[] = "filler"; // [状態] - 空きを減らすための送信ペイロードを "filler" とする。
+    const char payload[] = "filler";         // [状態] - 空きを減らすための送信ペイロードを "filler" とする。
     std::vector<uint8_t> large(3000, 0x5AU); // [状態] - 3 断片になる 3000 バイトのメッセージを用意する。
     ctx.role = POTR_ROLE_SENDER;
     ctx.service.type = POTR_TYPE_UNICAST;
@@ -698,7 +698,9 @@ TEST_F(potrSendTest, nonblocking_send_does_not_queue_part_of_fragmented_message)
 
     // Assert_2
     EXPECT_EQ(POTR_OK, actual_ret_2); // [確認_正常系] - 全断片分の空きがある場合の戻り値が POTR_OK であること。
-    EXPECT_EQ(8U, ctx.send_queue.count); // [確認_正常系] - ctx.send_queue.count が 8U であること。(3 断片がすべて登録されたことの確認)
+    EXPECT_EQ(
+        8U, ctx.send_queue
+                .count); // [確認_正常系] - ctx.send_queue.count が 8U であること。(3 断片がすべて登録されたことの確認)
 }
 // [サブ手順参照 名前=potrSendTest.TearDown]
 
@@ -731,9 +733,9 @@ TEST_F(potrSendTest, nonblocking_peer_all_queues_no_peer_when_space_is_short)
     // Pre-Assert
 
     // Act
-    int actual_ret =
-        potr_service_send(handle, POTR_PEER_ALL, payload, strlen(payload),
-                          0); // [手順] - 空きが 1 の状態で、2 つの peer 宛になる POTR_PEER_ALL の送信を待ち合わせを指定せずに呼び出す。
+    int actual_ret = potr_service_send(
+        handle, POTR_PEER_ALL, payload, strlen(payload),
+        0); // [手順] - 空きが 1 の状態で、2 つの peer 宛になる POTR_PEER_ALL の送信を待ち合わせを指定せずに呼び出す。
 
     // Assert
     EXPECT_EQ(POTR_ERR_FULL,
@@ -818,8 +820,9 @@ TEST_F(potrSendTest, n1_nonblocking_send_returns_full_when_peer_is_suppressed)
                                        0); // [手順] - 抑制中の peer 10 を指定して、待ち合わせを指定せずに送信する。
 
     // Assert
-    EXPECT_EQ(POTR_ERR_FULL,
-              actual_ret); // [確認_異常系] - 抑制中の peer 宛の potr_service_send() の戻り値が POTR_ERR_FULL であること。
+    EXPECT_EQ(
+        POTR_ERR_FULL,
+        actual_ret); // [確認_異常系] - 抑制中の peer 宛の potr_service_send() の戻り値が POTR_ERR_FULL であること。
     EXPECT_EQ(
         0U,
         ctx.send_queue
@@ -854,14 +857,13 @@ TEST_F(potrSendTest, n1_nonblocking_peer_all_queues_no_peer_when_one_peer_is_sup
     // Pre-Assert
 
     // Act
-    int actual_ret =
-        potr_service_send(handle, POTR_PEER_ALL, payload, strlen(payload),
-                          0); // [手順] - 待ち合わせを指定せずに POTR_PEER_ALL を指定して potr_service_send() を呼び出す。
+    int actual_ret = potr_service_send(
+        handle, POTR_PEER_ALL, payload, strlen(payload),
+        0); // [手順] - 待ち合わせを指定せずに POTR_PEER_ALL を指定して potr_service_send() を呼び出す。
 
     // Assert
-    EXPECT_EQ(
-        POTR_ERR_FULL,
-        actual_ret); // [確認_異常系] - 一部の peer が抑制中の POTR_PEER_ALL の戻り値が POTR_ERR_FULL であること。
+    EXPECT_EQ(POTR_ERR_FULL,
+              actual_ret); // [確認_異常系] - 一部の peer が抑制中の POTR_PEER_ALL の戻り値が POTR_ERR_FULL であること。
     EXPECT_EQ(
         0U,
         ctx.send_queue
@@ -933,7 +935,7 @@ TEST_F(potrSendTest, n1_blocking_send_waits_until_peer_suppression_is_released)
     EXPECT_EQ(0, queued_while_suppressed.load());
     // [確認_正常系] - 抑制中の確認 (3 回) の時点で、送信キューへ登録されていないこと。
     EXPECT_EQ((potr_peer_id)10,
-              elem.peer_id); // [確認_正常系] - 取り出した elem.peer_id が 10 と一致すること。
+              elem.peer_id);             // [確認_正常系] - 取り出した elem.peer_id が 10 と一致すること。
     EXPECT_EQ(0U, ctx.send_queue.count); // [確認_正常系] - ctx.send_queue.count が 0U であること。
 }
 // [サブ手順参照 名前=potrSendTest.TearDown]
@@ -999,7 +1001,8 @@ TEST_F(potrSendTest, n1_blocking_send_waits_until_deferred_entries_are_released)
         deferred_marked = 1;
         cplat_atomic_store_i32(&ctx.flow_deferred_total, 1, CPLAT_MEMORY_ORDER_RELEASE);
         // [手順] - 送信スレッドと同じく、完了待ちの番号を進める前に保留の総数を 1 にする。
-        potr_internal_send_queue_defer(&ctx.send_queue); // [手順] - 取り出した 1 件を、送出を保留したものとしてマークする。
+        potr_internal_send_queue_defer(
+            &ctx.send_queue); // [手順] - 取り出した 1 件を、送出を保留したものとしてマークする。
         while (post_defer_calls.load() < 3 && std::chrono::steady_clock::now() < deadline)
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -1016,8 +1019,9 @@ TEST_F(potrSendTest, n1_blocking_send_waits_until_deferred_entries_are_released)
     sender.join();
 
     // Assert
-    EXPECT_GE(calls_while_deferred,
-              3); // [確認_正常系] - calls_while_deferred が 3 以上であること。(保留 1 の確認が 3 回以上行われたことの確認)
+    EXPECT_GE(
+        calls_while_deferred,
+        3); // [確認_正常系] - calls_while_deferred が 3 以上であること。(保留 1 の確認が 3 回以上行われたことの確認)
     EXPECT_EQ(0, done_while_deferred);
     // [確認_正常系] - done_while_deferred が 0 であること。(完了待ちの番号が進んでいても、保留が残っている間は potr_service_send() が戻らないことの確認)
     EXPECT_EQ(POTR_OK, actual_ret);
@@ -1081,8 +1085,9 @@ TEST_F(potrSendTest, n1_blocking_send_returns_canceled_when_send_thread_stops_wh
     sender.join();
 
     // Assert
-    EXPECT_EQ(POTR_ERR_CANCELED,
-              actual_ret); // [確認_異常系] - 送信スレッドの停止後の potr_service_send() の戻り値が POTR_ERR_CANCELED であること。
+    EXPECT_EQ(
+        POTR_ERR_CANCELED,
+        actual_ret); // [確認_異常系] - 送信スレッドの停止後の potr_service_send() の戻り値が POTR_ERR_CANCELED であること。
     EXPECT_EQ(
         0U,
         ctx.send_queue
@@ -1256,9 +1261,11 @@ TEST_F(potrSendTest, n1_peer_all_blocking_marks_blocking_and_proceeds_after_peer
     // [Pre-Assert確認_正常系] - 送信 API スレッドからは切断しないこと。
 
     // Act
-    std::thread sender([&]() {
-        actual_ret = potr_service_send(handle, POTR_PEER_ALL, payload, strlen(payload), POTR_SEND_BLOCKING);
-    }); // [手順] - 別スレッドで POTR_PEER_ALL のブロッキング送信を開始する。
+    std::thread sender(
+        [&]()
+        {
+            actual_ret = potr_service_send(handle, POTR_PEER_ALL, payload, strlen(payload), POTR_SEND_BLOCKING);
+        }); // [手順] - 別スレッドで POTR_PEER_ALL のブロッキング送信を開始する。
     // ピア 10 の登録分を先に完了させる。
     while (potr_internal_send_queue_try_pop(&ctx.send_queue, &elem) != POTR_OK)
     {
@@ -1312,8 +1319,8 @@ TEST_F(potrSendTest, n1_queue_full_with_deferred_notes_queue_full_for_nonblockin
     // 送信キューを満杯にする。
     for (size_t i = 0U; i < ctx.send_queue.depth; i++)
     {
-        ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&ctx.send_queue, 20U, 0U, payload, (uint16_t)strlen(payload),
-                                                         nullptr));
+        ASSERT_EQ(POTR_OK,
+                  potr_internal_send_queue_push(&ctx.send_queue, 20U, 0U, payload, (uint16_t)strlen(payload), nullptr));
     }
     // [状態] - flow_deferred_total = 1 の状態で送信キューを満杯にする。
 
@@ -1328,9 +1335,11 @@ TEST_F(potrSendTest, n1_queue_full_with_deferred_notes_queue_full_for_nonblockin
     int nb_ret = potr_service_send(handle, 10U, payload, strlen(payload), 0);
     // [手順] - 満杯の状態で非ブロッキング送信し、POTR_ERR_FULL になることを確認する。
 
-    std::thread sender([&]() {
-        blocking_ret = potr_service_send(handle, 10U, payload, strlen(payload), POTR_SEND_BLOCKING);
-    }); // [手順] - 満杯の状態でブロッキング送信を開始する。
+    std::thread sender(
+        [&]()
+        {
+            blocking_ret = potr_service_send(handle, 10U, payload, strlen(payload), POTR_SEND_BLOCKING);
+        }); // [手順] - 満杯の状態でブロッキング送信を開始する。
     while (note_calls.load() < 2)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -1374,22 +1383,23 @@ TEST_F(potrSendTest, n1_queue_full_detects_deferred_after_wait_started)
     ON_CALL(mock_porter, potr_internal_flow_control_note_queue_full(&ctx, _))
         .WillByDefault([&](potr_context *, potr_internal_optional_monotonic_time) { notes.fetch_add(1); });
     ON_CALL(mock_cplat, cplat_condvar_wait(ctx.send_queue.flow_changed, _, _))
-        .WillByDefault([&](cplat_condvar *cv, cplat_local_lock *lock, cplat_timespan timeout) {
-            waits.fetch_add(1);
-            return delegate_real_cplat_condvar_wait(cv, lock, timeout);
-        }); // [状態] - 実物の待機を使い、空き待ちへ入った回数を記録する。
+        .WillByDefault(
+            [&](cplat_condvar *cv, cplat_local_lock *lock, cplat_timespan timeout)
+            {
+                waits.fetch_add(1);
+                return delegate_real_cplat_condvar_wait(cv, lock, timeout);
+            }); // [状態] - 実物の待機を使い、空き待ちへ入った回数を記録する。
     for (size_t i = 0U; i < ctx.send_queue.depth; i++)
     {
-        ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&ctx.send_queue, 20U, 0U, payload,
-                                                         (uint16_t)strlen(payload), nullptr));
+        ASSERT_EQ(POTR_OK,
+                  potr_internal_send_queue_push(&ctx.send_queue, 20U, 0U, payload, (uint16_t)strlen(payload), nullptr));
         // [状態確認] - 8 枠すべての登録に成功すること。
     }
     // [状態] - 保留が 0 の状態で送信キューの 8 枠を満杯にする。
     // Pre-Assert
     // Act
-    std::thread sender([&]() {
-        actual_ret = potr_service_send(handle, 10U, payload, strlen(payload), POTR_SEND_BLOCKING);
-    });
+    std::thread sender([&]()
+                       { actual_ret = potr_service_send(handle, 10U, payload, strlen(payload), POTR_SEND_BLOCKING); });
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
     while (waits.load() == 0 && std::chrono::steady_clock::now() < deadline)
     {
@@ -1409,10 +1419,10 @@ TEST_F(potrSendTest, n1_queue_full_detects_deferred_after_wait_started)
     potr_internal_send_queue_abort(&ctx.send_queue, POTR_ERR_CANCELED);
     sender.join();
     // Assert
-    EXPECT_GT(waits_before_defer, 0); // [確認_正常系] - 保留を増やす前に空き待ちへ入っていること。
-    EXPECT_EQ(0, notes_before_defer); // [確認_正常系] - 保留がない間は妨げを記録しないこと。
-    EXPECT_EQ(POTR_OK, pop_ret); // [確認_正常系] - 保留へ移すエントリを取り出せること。
-    EXPECT_GT(notes_after_defer, 0); // [確認_正常系] - 待機開始後の保留も満杯の妨げとして記録すること。
+    EXPECT_GT(waits_before_defer, 0);         // [確認_正常系] - 保留を増やす前に空き待ちへ入っていること。
+    EXPECT_EQ(0, notes_before_defer);         // [確認_正常系] - 保留がない間は妨げを記録しないこと。
+    EXPECT_EQ(POTR_OK, pop_ret);              // [確認_正常系] - 保留へ移すエントリを取り出せること。
+    EXPECT_GT(notes_after_defer, 0);          // [確認_正常系] - 待機開始後の保留も満杯の妨げとして記録すること。
     EXPECT_EQ(POTR_ERR_CANCELED, actual_ret); // [確認_正常系] - 終了要求で待機を解除できること。
 }
 // [サブ手順参照 名前=potrSendTest.TearDown]

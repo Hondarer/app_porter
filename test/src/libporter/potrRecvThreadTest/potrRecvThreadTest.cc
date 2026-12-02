@@ -114,7 +114,12 @@ TEST(potrRecvThreadTest, poll_timeout_calls_service_monitor)
                 return CPLAT_OK;
             });
     ON_CALL(mock_porter, thread_recv_slot_init_ctx(_, _))
-        .WillByDefault([](thread_recv_slot *slot, potr_context *context) { *slot = thread_recv_slot{}; slot->ctx = context; });
+        .WillByDefault(
+            [](thread_recv_slot *slot, potr_context *context)
+            {
+                *slot = thread_recv_slot{};
+                slot->ctx = context;
+            });
     ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, _, _, _, _, _))
         .WillByDefault(
             [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
@@ -161,33 +166,44 @@ TEST(potrRecvThreadTest, unicast_bidir_dispatch_change_wakes_health_thread)
     ping_pkt.flags = POTR_FLAG_PING;
     // [状態] - 1:1 双方向 UDP で 1 パケットを受信する条件を用意する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
-        .WillByDefault([&](cplat_thread **out, cplat_thread_fn fn, void *arg) {
-            *out = nullptr;
-            entry = fn;
-            entry_arg = arg;
-            return CPLAT_OK;
-        });
-    ON_CALL(mock_porter, thread_recv_slot_init_ctx(_, _))
-        .WillByDefault([](thread_recv_slot *slot, potr_context *context) { *slot = thread_recv_slot{}; slot->ctx = context; });
-    ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, _, _, _, _, _))
-        .WillByDefault([&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
-                           cplat_error *) {
-            poll_calls++;
-            if (poll_calls == 1)
+        .WillByDefault(
+            [&](cplat_thread **out, cplat_thread_fn fn, void *arg)
             {
-                ready[0] = 1U;
+                *out = nullptr;
+                entry = fn;
+                entry_arg = arg;
                 return CPLAT_OK;
-            }
-            cplat_atomic_store_i32(&ctx.running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
-            return CPLAT_ERR_TIMEOUT;
-        });
+            });
+    ON_CALL(mock_porter, thread_recv_slot_init_ctx(_, _))
+        .WillByDefault(
+            [](thread_recv_slot *slot, potr_context *context)
+            {
+                *slot = thread_recv_slot{};
+                slot->ctx = context;
+            });
+    ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, _, _, _, _, _))
+        .WillByDefault(
+            [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
+                cplat_error *)
+            {
+                poll_calls++;
+                if (poll_calls == 1)
+                {
+                    ready[0] = 1U;
+                    return CPLAT_OK;
+                }
+                cplat_atomic_store_i32(&ctx.running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
+                return CPLAT_ERR_TIMEOUT;
+            });
     ON_CALL(mock_cplat, cplat_socket_recvfrom(_, _, _, _, _, _))
-        .WillByDefault([](cplat_socket, void *, size_t, cplat_ipv4_endpoint *sender, size_t *recv_len, cplat_error *) {
-            sender->address = 0x0100007FU;
-            sender->port = 0x3930U;
-            *recv_len = POTR_PACKET_HEADER_SIZE;
-            return CPLAT_OK;
-        });
+        .WillByDefault(
+            [](cplat_socket, void *, size_t, cplat_ipv4_endpoint *sender, size_t *recv_len, cplat_error *)
+            {
+                sender->address = 0x0100007FU;
+                sender->port = 0x3930U;
+                *recv_len = POTR_PACKET_HEADER_SIZE;
+                return CPLAT_OK;
+            });
     ON_CALL(mock_porter, thread_recv_check_src_addr(_, _)).WillByDefault(Return(1));
     ON_CALL(mock_porter, potr_internal_certificate_receive(_, _, _, _, _)).WillByDefault(Return(POTR_ERR_NOT_FOUND));
     ON_CALL(mock_porter, thread_recv_authenticate_packet(_, _, _, _, _)).WillByDefault(Return(POTR_OK));
@@ -233,7 +249,12 @@ TEST(potrRecvThreadTest, poll_timeout_calls_peer_monitor)
                 return CPLAT_OK;
             });
     ON_CALL(mock_porter, thread_recv_slot_init_ctx(_, _))
-        .WillByDefault([](thread_recv_slot *slot, potr_context *context) { *slot = thread_recv_slot{}; slot->ctx = context; });
+        .WillByDefault(
+            [](thread_recv_slot *slot, potr_context *context)
+            {
+                *slot = thread_recv_slot{};
+                slot->ctx = context;
+            });
     ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, _, _, _, _, _))
         .WillByDefault(
             [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
@@ -280,15 +301,23 @@ TEST(potrRecvThreadTest, multicast_sender_loop_calls_monitor_tick)
                 return CPLAT_OK;
             });
     ON_CALL(mock_porter, thread_recv_slot_init_ctx(_, _))
-        .WillByDefault([](thread_recv_slot *slot, potr_context *context) { *slot = thread_recv_slot{}; slot->ctx = context; });
-    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
-        *out = cplat_monotonic_time{1, 0};
-        return CPLAT_OK;
-    });
+        .WillByDefault(
+            [](thread_recv_slot *slot, potr_context *context)
+            {
+                *slot = thread_recv_slot{};
+                slot->ctx = context;
+            });
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [](cplat_monotonic_time *out)
+            {
+                *out = cplat_monotonic_time{1, 0};
+                return CPLAT_OK;
+            });
     ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, _, _, _, _, _))
         .WillByDefault(
-            [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan timeout, unsigned char *ready,
-                cplat_error *)
+            [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan timeout,
+                unsigned char *ready, cplat_error *)
             {
                 waited = timeout;
                 ready[0] = 0;
@@ -297,20 +326,21 @@ TEST(potrRecvThreadTest, multicast_sender_loop_calls_monitor_tick)
             });
     // [状態] - スレッド本体を捕捉し、時刻 1000 で 1 回の poll タイムアウト後に終了させ、待機の上限を記録する。
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_flow_control_monitor_tick(
-                                &ctx, Truly([](cplat_monotonic_time now) {
-                                    return now.tv_sec == 1 && now.tv_nsec == 0;
-                                })))
-        .WillOnce([](potr_context *context, cplat_monotonic_time now) {
-            const cplat_timespan delay = {0, 30000000};
-            cplat_monotonic_time next_at;
-            if (cplat_monotonic_time_add_timespan(&now, &delay, &next_at) != CPLAT_OK)
+    EXPECT_CALL(mock_porter,
+                potr_internal_flow_control_monitor_tick(
+                    &ctx, Truly([](cplat_monotonic_time now) { return now.tv_sec == 1 && now.tv_nsec == 0; })))
+        .WillOnce(
+            [](potr_context *context, cplat_monotonic_time now)
             {
-                return POTR_ERR_IO;
-            }
-            potr_internal_optional_monotonic_time_set(&context->flow_monitor_next_at, next_at);
-            return POTR_OK;
-        });
+                const cplat_timespan delay = {0, 30000000};
+                cplat_monotonic_time next_at;
+                if (cplat_monotonic_time_add_timespan(&now, &delay, &next_at) != CPLAT_OK)
+                {
+                    return POTR_ERR_IO;
+                }
+                potr_internal_optional_monotonic_time_set(&context->flow_monitor_next_at, next_at);
+                return POTR_OK;
+            });
     // [Pre-Assert確認_正常系] - potr_internal_flow_control_monitor_tick() が 1 秒の単調時刻で 1 回呼び出されること。
     // [Pre-Assert手順] - 次の周期の送出を 1 秒後の 30 [ms] に予定する。
     // Act
@@ -319,7 +349,8 @@ TEST(potrRecvThreadTest, multicast_sender_loop_calls_monitor_tick)
     entry(entry_arg);                                            // [手順] - 受信ループを同じスレッドで同期実行する。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 開始準備に成功すること。
-    EXPECT_TRUE(waited.tv_sec == 0 && waited.tv_nsec == 30000000); // [確認_正常系] - 次の送出までの 30 [ms] を待つこと。
+    EXPECT_TRUE(waited.tv_sec == 0 &&
+                waited.tv_nsec == 30000000); // [確認_正常系] - 次の送出までの 30 [ms] を待つこと。
 }
 
 // multicast の受信者の受信ループは、監視対象の一覧を送出しないことの確認
@@ -344,7 +375,12 @@ TEST(potrRecvThreadTest, receiver_loop_does_not_call_monitor_tick)
                 return CPLAT_OK;
             });
     ON_CALL(mock_porter, thread_recv_slot_init_ctx(_, _))
-        .WillByDefault([](thread_recv_slot *slot, potr_context *context) { *slot = thread_recv_slot{}; slot->ctx = context; });
+        .WillByDefault(
+            [](thread_recv_slot *slot, potr_context *context)
+            {
+                *slot = thread_recv_slot{};
+                slot->ctx = context;
+            });
     ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, _, _, _, _, _))
         .WillByDefault(
             [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
@@ -382,7 +418,7 @@ class potrRecvThreadTcpDataTest : public Test
         ctx.tcp_conn_watch[0] = reinterpret_cast<cplat_socket_watch *>(&watch_token);
         ctx.tcp_conn_cancel[0] = reinterpret_cast<cplat_socket_wait_cancel *>(&cancel_token);
         ctx.tcp_conn_generation[0] = 1U;
-        ctx.tcp_recv_buf[0] = recv_buf.data();  // [状態] - 受信バッファーを設定する。
+        ctx.tcp_recv_buf[0] = recv_buf.data(); // [状態] - 受信バッファーを設定する。
         ctx.tcp_first_pkt_buf[0] = first_pkt_buf.data();
         ctx.tcp_first_pkt_len[0] = POTR_PACKET_HEADER_SIZE; // [状態] - ペイロードのない 1 パケットを先読み済みとする。
         ctx.recv_window.base_seq = 100U;                    // [状態] - 受信ウィンドウ先頭の通番を 100 とする。
@@ -399,14 +435,19 @@ class potrRecvThreadTcpDataTest : public Test
                     return CPLAT_OK;
                 }); // [状態] - スレッド本体を捕捉し、同じスレッドで実行できるようにする。
         ON_CALL(mock_porter, thread_recv_slot_init_ctx(_, _))
-            .WillByDefault([](thread_recv_slot *slot, potr_context *context) { *slot = thread_recv_slot{}; slot->ctx = context; });
+            .WillByDefault(
+                [](thread_recv_slot *slot, potr_context *context)
+                {
+                    *slot = thread_recv_slot{};
+                    slot->ctx = context;
+                });
         ON_CALL(mock_porter, thread_recv_session_adopt(_, _)).WillByDefault(Return(1));
         ON_CALL(mock_porter, potr_internal_window_recv_push(&ctx.recv_window, _))
             .WillByDefault(Return(POTR_ERR_OUT_OF_WINDOW)); // [状態] - DATA が受信ウィンドウの範囲外となるものとする。
         ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, _, _, _, _))
             .WillByDefault(
-                [](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
-                   cplat_error *)
+                [](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan,
+                   unsigned char *ready, cplat_error *)
                 {
                     ready[0] = 1U;
                     return CPLAT_OK;
@@ -548,8 +589,7 @@ TEST_F(potrRecvThreadTcpDataTest, pending_fin_triggered_by_data_stops_tcp_recv_l
     // [Pre-Assert確認_正常系] - 受信ウィンドウへの投入が成功すること。
     EXPECT_CALL(mock_porter, potr_internal_window_recv_pop(&ctx.recv_window, _)).WillOnce(Return(POTR_ERR_NOT_FOUND));
     // [Pre-Assert確認_正常系] - 取り出す連続 DATA がない状態で保留 FIN 判定へ進むこと。
-    EXPECT_CALL(mock_porter, thread_recv_fin_pending_reached(_, _))
-        .WillOnce(DoAll(SetArgPointee<1>(2U), Return(1)));
+    EXPECT_CALL(mock_porter, thread_recv_fin_pending_reached(_, _)).WillOnce(DoAll(SetArgPointee<1>(2U), Return(1)));
     // [Pre-Assert確認_正常系] - 保留 FIN の target 通番に追いついたと判定すること。
     EXPECT_CALL(mock_porter, thread_recv_fin_fire(_, 2U)).Times(1);
     // [Pre-Assert確認_正常系] - 保留 FIN の発動処理を 1 回呼び出すこと。
@@ -584,12 +624,14 @@ TEST_F(potrRecvThreadTcpDataTest, tcp_recv_data_calls_flow_control_on_received)
     ctx.peer_session_ts.tv_sec = 500;
     ctx.peer_session_ts.tv_nsec = 600;
     ON_CALL(mock_porter, thread_recv_slot_init_ctx(_, _))
-        .WillByDefault([](thread_recv_slot *slot, potr_context *context) {
-            *slot = thread_recv_slot{}; // 実関数と同じく、未設定のメンバーを 0 にする。
-            slot->ctx = context;
-            slot->peer_session_id = &context->peer_session_id;
-            slot->peer_session_ts = &context->peer_session_ts;
-        }); // [状態] - 受信スロットに相手セッション識別子と時刻のポインターを結び付ける。
+        .WillByDefault(
+            [](thread_recv_slot *slot, potr_context *context)
+            {
+                *slot = thread_recv_slot{}; // 実関数と同じく、未設定のメンバーを 0 にする。
+                slot->ctx = context;
+                slot->peer_session_id = &context->peer_session_id;
+                slot->peer_session_ts = &context->peer_session_ts;
+            }); // [状態] - 受信スロットに相手セッション識別子と時刻のポインターを結び付ける。
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
         .WillOnce(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
@@ -652,35 +694,44 @@ TEST(potrRecvThreadTest, n1_drops_ping_and_data_from_rejected_slow_peer_without_
     data_pkt.flags = POTR_FLAG_DATA;
     // [状態] - N:1 サーバーで、拒否中の未知セッション (301, 500.600) から PING と DATA を順に受信する条件を用意する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
-        .WillByDefault([&](cplat_thread **out, cplat_thread_fn fn, void *arg) {
-            *out = nullptr;
-            entry = fn;
-            entry_arg = arg;
-            return CPLAT_OK;
-        });
-    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
-        *out = cplat_monotonic_time{1, 500000000};
-        return CPLAT_OK;
-    });
-    ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, _, _, _, _, _))
-        .WillByDefault([&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
-                           cplat_error *) {
-            poll_calls++;
-            if (poll_calls <= 2)
+        .WillByDefault(
+            [&](cplat_thread **out, cplat_thread_fn fn, void *arg)
             {
-                ready[0] = 1U;
+                *out = nullptr;
+                entry = fn;
+                entry_arg = arg;
                 return CPLAT_OK;
-            }
-            cplat_atomic_store_i32(&ctx.running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
-            return CPLAT_ERR_TIMEOUT;
-        });
+            });
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [](cplat_monotonic_time *out)
+            {
+                *out = cplat_monotonic_time{1, 500000000};
+                return CPLAT_OK;
+            });
+    ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, _, _, _, _, _))
+        .WillByDefault(
+            [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
+                cplat_error *)
+            {
+                poll_calls++;
+                if (poll_calls <= 2)
+                {
+                    ready[0] = 1U;
+                    return CPLAT_OK;
+                }
+                cplat_atomic_store_i32(&ctx.running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
+                return CPLAT_ERR_TIMEOUT;
+            });
     ON_CALL(mock_cplat, cplat_socket_recvfrom(_, _, _, _, _, _))
-        .WillByDefault([](cplat_socket, void *, size_t, cplat_ipv4_endpoint *sender, size_t *recv_len, cplat_error *) {
-            sender->address = 0x0100007FU;
-            sender->port = 0x3930U;
-            *recv_len = POTR_PACKET_HEADER_SIZE;
-            return CPLAT_OK;
-        });
+        .WillByDefault(
+            [](cplat_socket, void *, size_t, cplat_ipv4_endpoint *sender, size_t *recv_len, cplat_error *)
+            {
+                sender->address = 0x0100007FU;
+                sender->port = 0x3930U;
+                *recv_len = POTR_PACKET_HEADER_SIZE;
+                return CPLAT_OK;
+            });
     ON_CALL(mock_cplat, cplat_local_lock_lock(lock, _)).WillByDefault(Return(CPLAT_OK));
     ON_CALL(mock_cplat, cplat_local_lock_unlock(lock)).WillByDefault(Return());
     ON_CALL(mock_porter, thread_recv_check_src_addr(_, _)).WillByDefault(Return(1));
@@ -742,35 +793,44 @@ TEST(potrRecvThreadTest, n1_creates_peer_when_slow_peer_reject_expired)
     ping_pkt.flags = POTR_FLAG_PING;
     // [状態] - N:1 サーバーで、拒否期間を過ぎた未知セッション (301, 500.600) から PING を受信する条件を用意する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
-        .WillByDefault([&](cplat_thread **out, cplat_thread_fn fn, void *arg) {
-            *out = nullptr;
-            entry = fn;
-            entry_arg = arg;
-            return CPLAT_OK;
-        });
-    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault([](cplat_monotonic_time *out) {
-        *out = cplat_monotonic_time{4, 0};
-        return CPLAT_OK;
-    });
-    ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, _, _, _, _, _))
-        .WillByDefault([&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
-                           cplat_error *) {
-            poll_calls++;
-            if (poll_calls == 1)
+        .WillByDefault(
+            [&](cplat_thread **out, cplat_thread_fn fn, void *arg)
             {
-                ready[0] = 1U;
+                *out = nullptr;
+                entry = fn;
+                entry_arg = arg;
                 return CPLAT_OK;
-            }
-            cplat_atomic_store_i32(&ctx.running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
-            return CPLAT_ERR_TIMEOUT;
-        });
+            });
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [](cplat_monotonic_time *out)
+            {
+                *out = cplat_monotonic_time{4, 0};
+                return CPLAT_OK;
+            });
+    ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, _, _, _, _, _))
+        .WillByDefault(
+            [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
+                cplat_error *)
+            {
+                poll_calls++;
+                if (poll_calls == 1)
+                {
+                    ready[0] = 1U;
+                    return CPLAT_OK;
+                }
+                cplat_atomic_store_i32(&ctx.running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
+                return CPLAT_ERR_TIMEOUT;
+            });
     ON_CALL(mock_cplat, cplat_socket_recvfrom(_, _, _, _, _, _))
-        .WillByDefault([](cplat_socket, void *, size_t, cplat_ipv4_endpoint *sender, size_t *recv_len, cplat_error *) {
-            sender->address = 0x0100007FU;
-            sender->port = 0x3930U;
-            *recv_len = POTR_PACKET_HEADER_SIZE;
-            return CPLAT_OK;
-        });
+        .WillByDefault(
+            [](cplat_socket, void *, size_t, cplat_ipv4_endpoint *sender, size_t *recv_len, cplat_error *)
+            {
+                sender->address = 0x0100007FU;
+                sender->port = 0x3930U;
+                *recv_len = POTR_PACKET_HEADER_SIZE;
+                return CPLAT_OK;
+            });
     ON_CALL(mock_cplat, cplat_local_lock_lock(lock, _)).WillByDefault(Return(CPLAT_OK));
     ON_CALL(mock_cplat, cplat_local_lock_unlock(lock)).WillByDefault(Return());
     ON_CALL(mock_porter, thread_recv_check_src_addr(_, _)).WillByDefault(Return(1));
@@ -830,34 +890,42 @@ TEST(potrRecvThreadTest, udp_ready_would_block_zero_byte_and_cancel)
     int poll_calls = 0;
 
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
-        .WillByDefault([&](cplat_thread **out, cplat_thread_fn fn, void *arg) {
-            *out = nullptr;
-            entry = fn;
-            entry_arg = arg;
-            return CPLAT_OK;
-        });
-    ON_CALL(mock_porter, thread_recv_slot_init_ctx(_, _))
-        .WillByDefault([](thread_recv_slot *slot, potr_context *context) {
-            *slot = thread_recv_slot{};
-            slot->ctx = context;
-        });
-    ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, ctx.recv_cancel, _, _, _))
-        .WillByDefault([&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
-                           cplat_error *) {
-            poll_calls++;
-            if (poll_calls <= 2)
+        .WillByDefault(
+            [&](cplat_thread **out, cplat_thread_fn fn, void *arg)
             {
-                ready[0] = 1U;
+                *out = nullptr;
+                entry = fn;
+                entry_arg = arg;
                 return CPLAT_OK;
-            }
-            return CPLAT_ERR_CANCELED;
-        });
+            });
+    ON_CALL(mock_porter, thread_recv_slot_init_ctx(_, _))
+        .WillByDefault(
+            [](thread_recv_slot *slot, potr_context *context)
+            {
+                *slot = thread_recv_slot{};
+                slot->ctx = context;
+            });
+    ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, ctx.recv_cancel, _, _, _))
+        .WillByDefault(
+            [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
+                cplat_error *)
+            {
+                poll_calls++;
+                if (poll_calls <= 2)
+                {
+                    ready[0] = 1U;
+                    return CPLAT_OK;
+                }
+                return CPLAT_ERR_CANCELED;
+            });
     EXPECT_CALL(mock_cplat, cplat_socket_recvfrom(static_cast<cplat_socket>(1), _, _, _, _, _))
         .WillOnce(Return(CPLAT_ERR_WOULD_BLOCK))
-        .WillOnce([](cplat_socket, void *, size_t, cplat_ipv4_endpoint *, size_t *recv_len, cplat_error *) {
-            *recv_len = 0U;
-            return CPLAT_OK;
-        });
+        .WillOnce(
+            [](cplat_socket, void *, size_t, cplat_ipv4_endpoint *, size_t *recv_len, cplat_error *)
+            {
+                *recv_len = 0U;
+                return CPLAT_OK;
+            });
     EXPECT_CALL(mock_porter, potr_internal_packet_parse(_, _, _)).Times(0);
 
     // Act
@@ -879,31 +947,39 @@ TEST_F(potrRecvThreadTcpDataTest, tcp_mid_frame_timeout_and_cancel_do_not_delive
     int wait_calls = 0;
 
     EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, ctx.tcp_conn_cancel[0], _, _, _))
-        .WillOnce([&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
-                      cplat_error *) {
-            wait_calls++;
-            ready[0] = 1U;
-            return CPLAT_OK;
-        })
-        .WillOnce([&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
-                      cplat_error *) {
-            wait_calls++;
-            ready[0] = 0U;
-            return CPLAT_ERR_TIMEOUT;
-        })
-        .WillOnce([&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *,
-                      cplat_error *) {
-            wait_calls++;
-            return CPLAT_ERR_CANCELED;
-        });
+        .WillOnce(
+            [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
+                cplat_error *)
+            {
+                wait_calls++;
+                ready[0] = 1U;
+                return CPLAT_OK;
+            })
+        .WillOnce(
+            [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
+                cplat_error *)
+            {
+                wait_calls++;
+                ready[0] = 0U;
+                return CPLAT_ERR_TIMEOUT;
+            })
+        .WillOnce(
+            [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *,
+                cplat_error *)
+            {
+                wait_calls++;
+                return CPLAT_ERR_CANCELED;
+            });
     EXPECT_CALL(mock_porter, potr_internal_tcp_frame_reader_step(_, _, _, _, _, _))
         .WillOnce(DoAll(SetArgPointee<4>(0), Return(POTR_OK)));
     EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .Times(AtLeast(1))
-        .WillRepeatedly([](cplat_monotonic_time *out) {
-            *out = cplat_monotonic_time{0, 100000000};
-            return CPLAT_OK;
-        });
+        .WillRepeatedly(
+            [](cplat_monotonic_time *out)
+            {
+                *out = cplat_monotonic_time{0, 100000000};
+                return CPLAT_OK;
+            });
     EXPECT_CALL(mock_porter, potr_internal_packet_parse(_, _, _)).Times(0);
 
     // Act

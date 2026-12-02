@@ -79,16 +79,24 @@ TEST_F(potrFlowControlResolveTest, unset_values_use_defaults)
     // Act
     int actual_ret = resolve(); // [手順] - サービスで時間幅を継承し、ほかの値を未指定のまま resolve を呼び出す。
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret);                                                    // [確認_正常系] - 戻り値が POTR_OK であること。
-    EXPECT_EQ(0U, cfg.capacity);                                                       // [確認_正常系] - 容量が 0 であること。
-    EXPECT_EQ((uint32_t)POTR_DEFAULT_FLOW_CONTROL_SUPPRESS_PERCENT, cfg.suppress_percent); // [確認_正常系] - 要求のしきい値が既定値であること。
-    EXPECT_EQ((uint32_t)POTR_DEFAULT_FLOW_CONTROL_RESUME_PERCENT, cfg.resume_percent);     // [確認_正常系] - 解除のしきい値が既定値であること。
-    expect_time_ms(cfg.request_interval, POTR_DEFAULT_FLOW_CONTROL_REQUEST_INTERVAL_MS); // [確認_正常系] - 再送周期が既定値であること。
-    expect_time_ms(cfg.request_lifetime, POTR_DEFAULT_FLOW_CONTROL_REQUEST_LIFETIME_MS); // [確認_正常系] - 有効期限が既定値であること。
-    EXPECT_EQ((uint32_t)POTR_DEFAULT_FLOW_CONTROL_EXCLUDED_RECEIVER_COUNT, cfg.excluded_receiver_count); // [確認_正常系] - 除外する台数の上限が既定値 (1) であること。
-    EXPECT_EQ((uint32_t)POTR_DEFAULT_FLOW_CONTROL_EXCLUDED_RECEIVER_PERCENT, cfg.excluded_receiver_percent); // [確認_正常系] - 除外する割合の上限が既定値 (10) であること。
-    expect_time_ms(cfg.grace, POTR_DEFAULT_FLOW_CONTROL_GRACE_MS);                  // [確認_正常系] - 猶予時間が既定値 (200) であること。
-    EXPECT_EQ((uint32_t)POTR_DEFAULT_FLOW_CONTROL_FEEDBACK_PERCENT, cfg.feedback_percent); // [確認_正常系] - 予算が既定値 (5) であること。
+    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 戻り値が POTR_OK であること。
+    EXPECT_EQ(0U, cfg.capacity);    // [確認_正常系] - 容量が 0 であること。
+    EXPECT_EQ((uint32_t)POTR_DEFAULT_FLOW_CONTROL_SUPPRESS_PERCENT,
+              cfg.suppress_percent); // [確認_正常系] - 要求のしきい値が既定値であること。
+    EXPECT_EQ((uint32_t)POTR_DEFAULT_FLOW_CONTROL_RESUME_PERCENT,
+              cfg.resume_percent); // [確認_正常系] - 解除のしきい値が既定値であること。
+    expect_time_ms(cfg.request_interval,
+                   POTR_DEFAULT_FLOW_CONTROL_REQUEST_INTERVAL_MS); // [確認_正常系] - 再送周期が既定値であること。
+    expect_time_ms(cfg.request_lifetime,
+                   POTR_DEFAULT_FLOW_CONTROL_REQUEST_LIFETIME_MS); // [確認_正常系] - 有効期限が既定値であること。
+    EXPECT_EQ((uint32_t)POTR_DEFAULT_FLOW_CONTROL_EXCLUDED_RECEIVER_COUNT,
+              cfg.excluded_receiver_count); // [確認_正常系] - 除外する台数の上限が既定値 (1) であること。
+    EXPECT_EQ((uint32_t)POTR_DEFAULT_FLOW_CONTROL_EXCLUDED_RECEIVER_PERCENT,
+              cfg.excluded_receiver_percent); // [確認_正常系] - 除外する割合の上限が既定値 (10) であること。
+    expect_time_ms(cfg.grace,
+                   POTR_DEFAULT_FLOW_CONTROL_GRACE_MS); // [確認_正常系] - 猶予時間が既定値 (200) であること。
+    EXPECT_EQ((uint32_t)POTR_DEFAULT_FLOW_CONTROL_FEEDBACK_PERCENT,
+              cfg.feedback_percent); // [確認_正常系] - 予算が既定値 (5) であること。
 }
 
 // サービスの値が未指定の場合に、グローバルの 9 項目がそのまま実効値になることの確認
@@ -110,16 +118,16 @@ TEST_F(potrFlowControlResolveTest, global_values_used_when_service_is_zero)
     // Act
     int actual_ret = resolve(); // [手順] - resolve を呼び出す。
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret);               // [確認_正常系] - 戻り値が POTR_OK であること。
-    EXPECT_EQ(70000U, cfg.capacity);              // [確認_正常系] - 容量がグローバルの値であること。
-    EXPECT_EQ(90U, cfg.suppress_percent);         // [確認_正常系] - 要求のしきい値がグローバルの値であること。
-    EXPECT_EQ(50U, cfg.resume_percent);           // [確認_正常系] - 解除のしきい値がグローバルの値であること。
-    expect_time_ms(cfg.request_interval, 300);   // [確認_正常系] - 再送周期がグローバルの値であること。
-    expect_time_ms(cfg.request_lifetime, 2000);  // [確認_正常系] - 有効期限がグローバルの値であること。
-    EXPECT_EQ(3U, cfg.excluded_receiver_count);   // [確認_正常系] - 除外する台数の上限がグローバルの値であること。
+    EXPECT_EQ(POTR_OK, actual_ret);                // [確認_正常系] - 戻り値が POTR_OK であること。
+    EXPECT_EQ(70000U, cfg.capacity);               // [確認_正常系] - 容量がグローバルの値であること。
+    EXPECT_EQ(90U, cfg.suppress_percent);          // [確認_正常系] - 要求のしきい値がグローバルの値であること。
+    EXPECT_EQ(50U, cfg.resume_percent);            // [確認_正常系] - 解除のしきい値がグローバルの値であること。
+    expect_time_ms(cfg.request_interval, 300);     // [確認_正常系] - 再送周期がグローバルの値であること。
+    expect_time_ms(cfg.request_lifetime, 2000);    // [確認_正常系] - 有効期限がグローバルの値であること。
+    EXPECT_EQ(3U, cfg.excluded_receiver_count);    // [確認_正常系] - 除外する台数の上限がグローバルの値であること。
     EXPECT_EQ(25U, cfg.excluded_receiver_percent); // [確認_正常系] - 除外する割合の上限がグローバルの値であること。
-    expect_time_ms(cfg.grace, 500);             // [確認_正常系] - 猶予時間がグローバルの値であること。
-    EXPECT_EQ(12U, cfg.feedback_percent);         // [確認_正常系] - 予算がグローバルの値であること。
+    expect_time_ms(cfg.grace, 500);                // [確認_正常系] - 猶予時間がグローバルの値であること。
+    EXPECT_EQ(12U, cfg.feedback_percent);          // [確認_正常系] - 予算がグローバルの値であること。
 }
 
 // サービスに明示した値がある場合に、サービスの値が優先されることの確認
@@ -150,16 +158,16 @@ TEST_F(potrFlowControlResolveTest, service_values_take_precedence)
     // Act
     int actual_ret = resolve(); // [手順] - resolve を呼び出す。
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret);               // [確認_正常系] - 戻り値が POTR_OK であること。
-    EXPECT_EQ(100000U, cfg.capacity);             // [確認_正常系] - 容量がサービスの値であること。
-    EXPECT_EQ(95U, cfg.suppress_percent);         // [確認_正常系] - 要求のしきい値がサービスの値であること。
-    EXPECT_EQ(40U, cfg.resume_percent);           // [確認_正常系] - 解除のしきい値がサービスの値であること。
-    expect_time_ms(cfg.request_interval, 100);   // [確認_正常系] - 再送周期がサービスの値であること。
-    expect_time_ms(cfg.request_lifetime, 500);   // [確認_正常系] - 有効期限がサービスの値であること。
-    EXPECT_EQ(4U, cfg.excluded_receiver_count);   // [確認_正常系] - 除外する台数の上限がサービスの値であること。
+    EXPECT_EQ(POTR_OK, actual_ret);                // [確認_正常系] - 戻り値が POTR_OK であること。
+    EXPECT_EQ(100000U, cfg.capacity);              // [確認_正常系] - 容量がサービスの値であること。
+    EXPECT_EQ(95U, cfg.suppress_percent);          // [確認_正常系] - 要求のしきい値がサービスの値であること。
+    EXPECT_EQ(40U, cfg.resume_percent);            // [確認_正常系] - 解除のしきい値がサービスの値であること。
+    expect_time_ms(cfg.request_interval, 100);     // [確認_正常系] - 再送周期がサービスの値であること。
+    expect_time_ms(cfg.request_lifetime, 500);     // [確認_正常系] - 有効期限がサービスの値であること。
+    EXPECT_EQ(4U, cfg.excluded_receiver_count);    // [確認_正常系] - 除外する台数の上限がサービスの値であること。
     EXPECT_EQ(50U, cfg.excluded_receiver_percent); // [確認_正常系] - 除外する割合の上限がサービスの値であること。
-    expect_time_ms(cfg.grace, 350);             // [確認_正常系] - 猶予時間がサービスの値であること。
-    EXPECT_EQ(8U, cfg.feedback_percent);          // [確認_正常系] - 予算がサービスの値であること。
+    expect_time_ms(cfg.grace, 350);                // [確認_正常系] - 猶予時間がサービスの値であること。
+    EXPECT_EQ(8U, cfg.feedback_percent);           // [確認_正常系] - 予算がサービスの値であること。
 }
 
 // サービスの容量、除外する台数の上限、除外する割合の上限が DISABLED の場合に、グローバルに値があっても実効値が 0 になることの確認
@@ -178,10 +186,10 @@ TEST_F(potrFlowControlResolveTest, service_disabled_overrides_global_for_capacit
     // Act
     int actual_ret = resolve(); // [手順] - resolve を呼び出す。
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret);                // [確認_正常系] - 戻り値が POTR_OK であること。
-    EXPECT_EQ(0U, cfg.capacity);                   // [確認_正常系] - 容量が 0 であること。
-    EXPECT_EQ(0U, cfg.excluded_receiver_count);    // [確認_正常系] - 除外する台数の上限が 0 (無効) であること。
-    EXPECT_EQ(0U, cfg.excluded_receiver_percent);  // [確認_正常系] - 除外する割合の上限が 0 (無効) であること。
+    EXPECT_EQ(POTR_OK, actual_ret);               // [確認_正常系] - 戻り値が POTR_OK であること。
+    EXPECT_EQ(0U, cfg.capacity);                  // [確認_正常系] - 容量が 0 であること。
+    EXPECT_EQ(0U, cfg.excluded_receiver_count);   // [確認_正常系] - 除外する台数の上限が 0 (無効) であること。
+    EXPECT_EQ(0U, cfg.excluded_receiver_percent); // [確認_正常系] - 除外する割合の上限が 0 (無効) であること。
 }
 
 // サービスのしきい値、時間幅、予算が DISABLED の場合に、設定エラーになることの確認
@@ -224,10 +232,9 @@ TEST_F(potrFlowControlResolveTest, service_disabled_is_invalid_for_non_disableab
 TEST_F(potrFlowControlResolveTest, global_disabled_is_invalid)
 {
     // Arrange
-    uint32_t potr_global_config::*fields[] = {&potr_global_config::flow_control_capacity,
-                                              &potr_global_config::flow_control_suppress_percent,
-                                              &potr_global_config::flow_control_resume_percent,
-                                              &potr_global_config::flow_control_feedback_percent};
+    uint32_t potr_global_config::*fields[] = {
+        &potr_global_config::flow_control_capacity, &potr_global_config::flow_control_suppress_percent,
+        &potr_global_config::flow_control_resume_percent, &potr_global_config::flow_control_feedback_percent};
     int actual_rets[7] = {};
     // [状態] - グローバルの数値 4 項目と時間幅 3 項目を DISABLED にする。
     // Pre-Assert
@@ -275,12 +282,15 @@ TEST_F(potrFlowControlResolveTest, threshold_validation)
     svc.flow_control_resume_percent = 99U;
     int actual_ret_max = resolve(); // [手順] - 要求 100、解除 99 にして resolve を呼び出す。
     // Assert
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret_suppress_over); // [確認_異常系] - 要求のしきい値 101 で POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret_equal);         // [確認_異常系] - 解除が要求と同じ場合に POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret_inverted);      // [確認_異常系] - 解除が要求より大きい場合に POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_EQ(POTR_OK, actual_ret_max);                             // [確認_正常系] - 要求 100、解除 99 で POTR_OK であること。
-    EXPECT_EQ(100U, cfg.suppress_percent);                          // [確認_正常系] - 要求のしきい値が 100 であること。
-    EXPECT_EQ(99U, cfg.resume_percent);                             // [確認_正常系] - 解除のしきい値が 99 であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
+              actual_ret_suppress_over); // [確認_異常系] - 要求のしきい値 101 で POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
+              actual_ret_equal); // [確認_異常系] - 解除が要求と同じ場合に POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
+              actual_ret_inverted); // [確認_異常系] - 解除が要求より大きい場合に POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_OK, actual_ret_max);    // [確認_正常系] - 要求 100、解除 99 で POTR_OK であること。
+    EXPECT_EQ(100U, cfg.suppress_percent); // [確認_正常系] - 要求のしきい値が 100 であること。
+    EXPECT_EQ(99U, cfg.resume_percent);    // [確認_正常系] - 解除のしきい値が 99 であること。
 }
 
 // 有効期限が再送周期以下の場合に、設定エラーになることの確認
@@ -298,9 +308,11 @@ TEST_F(potrFlowControlResolveTest, lifetime_must_exceed_interval)
     set_time_ms(&svc.flow_control_request_lifetime, 201U);
     int actual_ret_larger = resolve(); // [手順] - 有効期限を再送周期より 1 大きい 201 にして resolve を呼び出す。
     // Assert
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret_equal);   // [確認_異常系] - 同じ値で POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret_smaller); // [確認_異常系] - 小さい値で POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_EQ(POTR_OK, actual_ret_larger);                    // [確認_正常系] - 1 大きい値で POTR_OK であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
+              actual_ret_equal); // [確認_異常系] - 同じ値で POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
+              actual_ret_smaller);         // [確認_異常系] - 小さい値で POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_OK, actual_ret_larger); // [確認_正常系] - 1 大きい値で POTR_OK であること。
 }
 
 // 除外する台数と割合の上限が、グローバルとサービスの両方で DISABLED を受け付け、サービスの値が優先されることの確認
@@ -321,9 +333,9 @@ TEST_F(potrFlowControlResolveTest, excluded_receiver_overlay_and_disabled)
     int actual_ret_service_over_disabled = resolve();
     // [手順] - グローバルが DISABLED のまま、サービスに台数 2、割合 15 を設定して resolve を呼び出す。
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret_global_disabled);       // [確認_正常系] - グローバルの DISABLED で POTR_OK であること。
-    EXPECT_EQ(0U, global_disabled_count);                 // [確認_正常系] - グローバルの DISABLED で台数が 0 (無効) であること。
-    EXPECT_EQ(0U, global_disabled_percent);               // [確認_正常系] - グローバルの DISABLED で割合が 0 (無効) であること。
+    EXPECT_EQ(POTR_OK, actual_ret_global_disabled); // [確認_正常系] - グローバルの DISABLED で POTR_OK であること。
+    EXPECT_EQ(0U, global_disabled_count);   // [確認_正常系] - グローバルの DISABLED で台数が 0 (無効) であること。
+    EXPECT_EQ(0U, global_disabled_percent); // [確認_正常系] - グローバルの DISABLED で割合が 0 (無効) であること。
     EXPECT_EQ(POTR_OK, actual_ret_service_over_disabled); // [確認_正常系] - サービスの上書きで POTR_OK であること。
     EXPECT_EQ(2U, cfg.excluded_receiver_count);           // [確認_正常系] - 台数がサービスの値 2 であること。
     EXPECT_EQ(15U, cfg.excluded_receiver_percent);        // [確認_正常系] - 割合がサービスの値 15 であること。
@@ -345,10 +357,13 @@ TEST_F(potrFlowControlResolveTest, excluded_receiver_percent_upper_bound)
     svc.flow_control_excluded_receiver_percent = 100U;
     int actual_ret_max = resolve(); // [手順] - サービスの除外割合 100 で resolve を呼び出す。
     // Assert
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret_over);        // [確認_異常系] - サービスの除外割合 101 で POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret_global_over); // [確認_異常系] - グローバルの除外割合 101 で POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_EQ(POTR_OK, actual_ret_max);                           // [確認_正常系] - 除外割合 100 で POTR_OK であること。
-    EXPECT_EQ(100U, cfg.excluded_receiver_percent);               // [確認_正常系] - 除外割合が 100 であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
+              actual_ret_over); // [確認_異常系] - サービスの除外割合 101 で POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(
+        POTR_ERR_INVALID_CONFIG,
+        actual_ret_global_over); // [確認_異常系] - グローバルの除外割合 101 で POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_OK, actual_ret_max);             // [確認_正常系] - 除外割合 100 で POTR_OK であること。
+    EXPECT_EQ(100U, cfg.excluded_receiver_percent); // [確認_正常系] - 除外割合が 100 であること。
 }
 
 // 予算 (feedback_percent) の範囲と既定値解決の検査の確認
@@ -379,14 +394,17 @@ TEST_F(potrFlowControlResolveTest, feedback_percent_validation)
     int actual_ret_global_over = resolve();
     // [手順] - グローバルの予算を 101 にして resolve を呼び出す。
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret_zero);                                                  // [確認_正常系] - 両方 0 の場合は既定値へ解決されて POTR_OK であること。
-    EXPECT_EQ((uint32_t)POTR_DEFAULT_FLOW_CONTROL_FEEDBACK_PERCENT, feedback_zero);       // [確認_正常系] - 両方 0 で既定値 (5) になること。
-    EXPECT_EQ(POTR_OK, actual_ret_min);                                                   // [確認_正常系] - 予算 1 で POTR_OK であること。
-    EXPECT_EQ(1U, feedback_min);                                                          // [確認_正常系] - 予算が 1 であること。
-    EXPECT_EQ(POTR_OK, actual_ret_max);                                                   // [確認_正常系] - 予算 100 で POTR_OK であること。
-    EXPECT_EQ(100U, feedback_max);                                                        // [確認_正常系] - 予算が 100 であること。
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret_over);                                  // [確認_異常系] - サービスの予算 101 で POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret_global_over);                           // [確認_異常系] - グローバルの予算 101 で POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_OK, actual_ret_zero); // [確認_正常系] - 両方 0 の場合は既定値へ解決されて POTR_OK であること。
+    EXPECT_EQ((uint32_t)POTR_DEFAULT_FLOW_CONTROL_FEEDBACK_PERCENT,
+              feedback_zero);           // [確認_正常系] - 両方 0 で既定値 (5) になること。
+    EXPECT_EQ(POTR_OK, actual_ret_min); // [確認_正常系] - 予算 1 で POTR_OK であること。
+    EXPECT_EQ(1U, feedback_min);        // [確認_正常系] - 予算が 1 であること。
+    EXPECT_EQ(POTR_OK, actual_ret_max); // [確認_正常系] - 予算 100 で POTR_OK であること。
+    EXPECT_EQ(100U, feedback_max);      // [確認_正常系] - 予算が 100 であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
+              actual_ret_over); // [確認_異常系] - サービスの予算 101 で POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
+              actual_ret_global_over); // [確認_異常系] - グローバルの予算 101 で POTR_ERR_INVALID_CONFIG であること。
 }
 
 // 猶予時間が INT_MAX [ms] を超えても受け付けることの確認
@@ -402,8 +420,8 @@ TEST_F(potrFlowControlResolveTest, grace_accepts_values_above_int_max_ms)
     int actual_ret_large = resolve();
     // [手順] - サービスの猶予時間を INT_MAX [ms] より 1 [ms] 大きくして resolve を呼び出す。
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret_min); // [確認_正常系] - 猶予時間 1 ms で POTR_OK であること。
-    EXPECT_EQ(POTR_OK, actual_ret_large); // [確認_正常系] - INT_MAX [ms] 超過でも POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_ret_min);              // [確認_正常系] - 猶予時間 1 ms で POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_ret_large);            // [確認_正常系] - INT_MAX [ms] 超過でも POTR_OK であること。
     expect_time_ms(cfg.grace, (int64_t)INT_MAX + 1); // [確認_正常系] - 猶予時間の実効値が保持されること。
 }
 
@@ -432,10 +450,12 @@ TEST_F(potrFlowControlResolveTest, margin_must_hold_max_message)
     int actual_ret_large = resolve();
     // [手順] - 容量を 0xFFFFFFFE (容量 × 要求のしきい値が 32 ビットを超える) にして resolve を呼び出す。
     // Assert
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret_smaller);   // [確認_異常系] - 余裕が 1 小さい容量で POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_EQ(POTR_OK, actual_ret_equal);                     // [確認_正常系] - 余裕が同じ容量で POTR_OK であること。
-    EXPECT_EQ(20480U, capacity_equal);                        // [確認_正常系] - 容量が 20480 であること。
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret_no_margin); // [確認_異常系] - 余裕が 0 の構成で POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
+              actual_ret_smaller);        // [確認_異常系] - 余裕が 1 小さい容量で POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_OK, actual_ret_equal); // [確認_正常系] - 余裕が同じ容量で POTR_OK であること。
+    EXPECT_EQ(20480U, capacity_equal);    // [確認_正常系] - 容量が 20480 であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
+              actual_ret_no_margin);      // [確認_異常系] - 余裕が 0 の構成で POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_OK, actual_ret_large); // [確認_正常系] - 桁あふれせずに余裕を求め、POTR_OK であること。
 }
 
@@ -516,8 +536,8 @@ TEST_F(potrFlowControlResolveTest, raw_types_ignore_settings)
     // Assert
     for (size_t i = 0; i < 3; i++)
     {
-        EXPECT_EQ(POTR_OK, actual_rets[i]);       // [確認_正常系] - 戻り値が POTR_OK であること。(確認 3 回)
-        EXPECT_EQ(0U, actual_capacities[i]);      // [確認_正常系] - 実効の容量が 0 であること。(確認 3 回)
+        EXPECT_EQ(POTR_OK, actual_rets[i]);  // [確認_正常系] - 戻り値が POTR_OK であること。(確認 3 回)
+        EXPECT_EQ(0U, actual_capacities[i]); // [確認_正常系] - 実効の容量が 0 であること。(確認 3 回)
     }
 }
 
@@ -530,16 +550,20 @@ TEST_F(potrFlowControlResolveTest, null_arguments)
     set_time_ms(&health_interval, 0);
     // Pre-Assert
     // Act
-    int actual_ret_service = potr_internal_flow_control_resolve(nullptr, &glb, POTR_ROLE_SENDER, &health_interval, &cfg);
+    int actual_ret_service =
+        potr_internal_flow_control_resolve(nullptr, &glb, POTR_ROLE_SENDER, &health_interval, &cfg);
     // [手順] - service を NULL にして resolve を呼び出す。
     int actual_ret_global = potr_internal_flow_control_resolve(&svc, nullptr, POTR_ROLE_SENDER, &health_interval, &cfg);
     // [手順] - global を NULL にして resolve を呼び出す。
     int actual_ret_config = potr_internal_flow_control_resolve(&svc, &glb, POTR_ROLE_SENDER, &health_interval, nullptr);
     // [手順] - config を NULL にして resolve を呼び出す。
     // Assert
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret_service); // [確認_異常系] - service が NULL で POTR_ERR_INVALID_ARGUMENT であること。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret_global);  // [確認_異常系] - global が NULL で POTR_ERR_INVALID_ARGUMENT であること。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret_config);  // [確認_異常系] - config が NULL で POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
+              actual_ret_service); // [確認_異常系] - service が NULL で POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
+              actual_ret_global); // [確認_異常系] - global が NULL で POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
+              actual_ret_config); // [確認_異常系] - config が NULL で POTR_ERR_INVALID_ARGUMENT であること。
 }
 
 // 監視と受信バッファーの値が未指定の場合に、既定値が実効値になることの確認
@@ -552,8 +576,9 @@ TEST_F(potrFlowControlResolveTest, unset_monitor_values_use_defaults)
     // Act
     int actual_ret = resolve(POTR_ROLE_RECEIVER); // [手順] - 値を未指定のまま、受信者として resolve を呼び出す。
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret);                  // [確認_正常系] - 戻り値が POTR_OK であること。
-    EXPECT_EQ(0U, cfg.monitored_receiver_count);     // [確認_正常系] - 監視する受信者の台数の下限が 0 (下限なし) であること。
+    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 戻り値が POTR_OK であること。
+    EXPECT_EQ(0U,
+              cfg.monitored_receiver_count); // [確認_正常系] - 監視する受信者の台数の下限が 0 (下限なし) であること。
     EXPECT_EQ((uint32_t)POTR_DEFAULT_FLOW_CONTROL_RECEIVE_BUFFER_PERCENT, cfg.receive_buffer_percent);
     // [確認_正常系] - 受信バッファーの幅の割合が既定値 (100) であること。
 }
@@ -578,12 +603,12 @@ TEST_F(potrFlowControlResolveTest, monitored_receiver_values_overlay)
     int actual_ret_disabled = resolve();
     // [手順] - サービスの台数を DISABLED にして resolve を呼び出す。
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret_global);           // [確認_正常系] - グローバルだけの場合に POTR_OK であること。
-    EXPECT_EQ(4U, global_count);                     // [確認_正常系] - 台数がグローバルの値であること。
-    EXPECT_EQ(POTR_OK, actual_ret_service);          // [確認_正常系] - サービスの値がある場合に POTR_OK であること。
-    EXPECT_EQ(8U, service_count);                    // [確認_正常系] - 台数がサービスの値であること。
-    EXPECT_EQ(POTR_OK, actual_ret_disabled);         // [確認_正常系] - DISABLED の場合に POTR_OK であること。
-    EXPECT_EQ(0U, cfg.monitored_receiver_count);     // [確認_正常系] - DISABLED の台数が 0 (下限なし) であること。
+    EXPECT_EQ(POTR_OK, actual_ret_global);       // [確認_正常系] - グローバルだけの場合に POTR_OK であること。
+    EXPECT_EQ(4U, global_count);                 // [確認_正常系] - 台数がグローバルの値であること。
+    EXPECT_EQ(POTR_OK, actual_ret_service);      // [確認_正常系] - サービスの値がある場合に POTR_OK であること。
+    EXPECT_EQ(8U, service_count);                // [確認_正常系] - 台数がサービスの値であること。
+    EXPECT_EQ(POTR_OK, actual_ret_disabled);     // [確認_正常系] - DISABLED の場合に POTR_OK であること。
+    EXPECT_EQ(0U, cfg.monitored_receiver_count); // [確認_正常系] - DISABLED の台数が 0 (下限なし) であること。
 }
 
 // グローバルの監視する受信者の台数の下限が DISABLED の場合に、設定エラーになることの確認
@@ -596,7 +621,8 @@ TEST_F(potrFlowControlResolveTest, global_disabled_is_invalid_for_monitored_rece
     glb.flow_control_monitored_receiver_count = POTR_FLOW_CONTROL_DISABLED;
     int actual_ret_count = resolve(); // [手順] - グローバルの台数を DISABLED にして resolve を呼び出す。
     // Assert
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret_count);   // [確認_異常系] - 台数の DISABLED で POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
+              actual_ret_count); // [確認_異常系] - 台数の DISABLED で POTR_ERR_INVALID_CONFIG であること。
 }
 
 // 監視する受信者の台数の下限が 64 を超える場合に、設定エラーになることの確認
@@ -611,9 +637,11 @@ TEST_F(potrFlowControlResolveTest, monitored_receiver_upper_bound)
     svc.flow_control_monitored_receiver_count = POTR_FLOW_CONTROL_MONITORED_RECEIVER_MAX;
     int actual_ret_count_max = resolve(); // [手順] - 台数 64 で resolve を呼び出す。
     // Assert
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret_count_over);   // [確認_異常系] - 台数 65 で POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_EQ(POTR_OK, actual_ret_count_max);                      // [確認_正常系] - 台数 64 で POTR_OK であること。
-    EXPECT_EQ(POTR_FLOW_CONTROL_MONITORED_RECEIVER_MAX, cfg.monitored_receiver_count); // [確認_正常系] - 台数が 64 であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
+              actual_ret_count_over);         // [確認_異常系] - 台数 65 で POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_OK, actual_ret_count_max); // [確認_正常系] - 台数 64 で POTR_OK であること。
+    EXPECT_EQ(POTR_FLOW_CONTROL_MONITORED_RECEIVER_MAX,
+              cfg.monitored_receiver_count); // [確認_正常系] - 台数が 64 であること。
 }
 
 // 受信バッファーの幅の割合が、グローバルとサービスの両方で DISABLED を受け付け、サービスの値が優先されることの確認
@@ -645,16 +673,18 @@ TEST_F(potrFlowControlResolveTest, receive_buffer_percent_overlay_and_disabled)
     int actual_ret_service_over_disabled = resolve(POTR_ROLE_RECEIVER);
     // [手順] - グローバルを DISABLED のまま、サービスを 40 にして resolve を呼び出す。
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret_global);               // [確認_正常系] - グローバルだけの場合に POTR_OK であること。
-    EXPECT_EQ(50U, global_percent);                      // [確認_正常系] - 割合がグローバルの値であること。
-    EXPECT_EQ(POTR_OK, actual_ret_service);              // [確認_正常系] - サービスの値がある場合に POTR_OK であること。
-    EXPECT_EQ(30U, service_percent);                     // [確認_正常系] - 割合がサービスの値であること。
-    EXPECT_EQ(POTR_OK, actual_ret_service_disabled);     // [確認_正常系] - サービスの DISABLED で POTR_OK であること。
-    EXPECT_EQ(0U, service_disabled_percent);             // [確認_正常系] - サービスの DISABLED で 0 (使わない) であること。
-    EXPECT_EQ(POTR_OK, actual_ret_global_disabled);      // [確認_正常系] - グローバルの DISABLED で POTR_OK であること。
-    EXPECT_EQ(0U, global_disabled_percent);              // [確認_正常系] - グローバルの DISABLED で 0 (使わない) であること。
-    EXPECT_EQ(POTR_OK, actual_ret_service_over_disabled); // [確認_正常系] - グローバルの DISABLED をサービスで上書きして POTR_OK であること。
-    EXPECT_EQ(40U, cfg.receive_buffer_percent);          // [確認_正常系] - 割合がサービスの値であること。
+    EXPECT_EQ(POTR_OK, actual_ret_global);           // [確認_正常系] - グローバルだけの場合に POTR_OK であること。
+    EXPECT_EQ(50U, global_percent);                  // [確認_正常系] - 割合がグローバルの値であること。
+    EXPECT_EQ(POTR_OK, actual_ret_service);          // [確認_正常系] - サービスの値がある場合に POTR_OK であること。
+    EXPECT_EQ(30U, service_percent);                 // [確認_正常系] - 割合がサービスの値であること。
+    EXPECT_EQ(POTR_OK, actual_ret_service_disabled); // [確認_正常系] - サービスの DISABLED で POTR_OK であること。
+    EXPECT_EQ(0U, service_disabled_percent);         // [確認_正常系] - サービスの DISABLED で 0 (使わない) であること。
+    EXPECT_EQ(POTR_OK, actual_ret_global_disabled);  // [確認_正常系] - グローバルの DISABLED で POTR_OK であること。
+    EXPECT_EQ(0U, global_disabled_percent); // [確認_正常系] - グローバルの DISABLED で 0 (使わない) であること。
+    EXPECT_EQ(
+        POTR_OK,
+        actual_ret_service_over_disabled); // [確認_正常系] - グローバルの DISABLED をサービスで上書きして POTR_OK であること。
+    EXPECT_EQ(40U, cfg.receive_buffer_percent); // [確認_正常系] - 割合がサービスの値であること。
 }
 
 // 受信バッファーの幅の割合が 1 から 100 の範囲にない場合に、通信種別によらず引数エラーになることの確認
@@ -665,7 +695,8 @@ TEST_F(potrFlowControlResolveTest, receive_buffer_percent_upper_bound)
     // Pre-Assert
     // Act
     svc.flow_control_receive_buffer_percent = 101U;
-    int actual_ret_over = resolve(POTR_ROLE_RECEIVER); // [手順] - unicast の受信者で、サービスの割合 101 で resolve を呼び出す。
+    int actual_ret_over =
+        resolve(POTR_ROLE_RECEIVER); // [手順] - unicast の受信者で、サービスの割合 101 で resolve を呼び出す。
     svc.flow_control_receive_buffer_percent = 0U;
     glb.flow_control_receive_buffer_percent = 101U;
     int actual_ret_global_over = resolve(POTR_ROLE_RECEIVER); // [手順] - グローバルの割合 101 で resolve を呼び出す。
@@ -679,12 +710,16 @@ TEST_F(potrFlowControlResolveTest, receive_buffer_percent_upper_bound)
     svc.flow_control_receive_buffer_percent = 1U;
     int actual_ret_min = resolve(POTR_ROLE_RECEIVER); // [手順] - unicast の受信者で、割合 1 で resolve を呼び出す。
     // Assert
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret_over);        // [確認_異常系] - サービスの割合 101 で POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret_global_over); // [確認_異常系] - グローバルの割合 101 で POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret_tcp_over);    // [確認_異常系] - 対象外の通信種別でも割合 101 で POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_EQ(POTR_OK, actual_ret_max);                           // [確認_正常系] - 割合 100 で POTR_OK であること。
-    EXPECT_EQ(POTR_OK, actual_ret_min);                           // [確認_正常系] - 割合 1 で POTR_OK であること。
-    EXPECT_EQ(1U, cfg.receive_buffer_percent);                    // [確認_正常系] - 割合が 1 であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
+              actual_ret_over); // [確認_異常系] - サービスの割合 101 で POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
+              actual_ret_global_over); // [確認_異常系] - グローバルの割合 101 で POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(
+        POTR_ERR_INVALID_CONFIG,
+        actual_ret_tcp_over); // [確認_異常系] - 対象外の通信種別でも割合 101 で POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_OK, actual_ret_max);        // [確認_正常系] - 割合 100 で POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_ret_min);        // [確認_正常系] - 割合 1 で POTR_OK であること。
+    EXPECT_EQ(1U, cfg.receive_buffer_percent); // [確認_正常系] - 割合が 1 であること。
 }
 
 namespace
