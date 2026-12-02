@@ -47,9 +47,11 @@ class pathGroupReportTest : public testing::Test
     // [サブ手順 名前=pathGroupReportTest.SetUp]
     void SetUp() override
     {
-        ASSERT_TRUE(allocateTestPorts(2U, ports)); // [状態] - 送信元と宛先のポートを allocateTestPorts() で 2 個払い出す。
+        ASSERT_TRUE(
+            allocateTestPorts(2U, ports)); // [状態] - 送信元と宛先のポートを allocateTestPorts() で 2 個払い出す。
         // [状態確認] - allocateTestPorts() の戻り値が true であること。
-        ASSERT_TRUE(porter_test_start_error_trace()); // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
+        ASSERT_TRUE(
+            porter_test_start_error_trace()); // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
         // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
     }
     // [サブ手順終了]
@@ -74,7 +76,7 @@ class pathGroupReportTest : public testing::Test
     }
     // [サブ手順終了]
 };
-}
+} // namespace
 
 // 受信者の報告により DATA が到達できる下位グループへ切り替わることの確認
 // [サブ手順参照 名前=pathGroupReportTest.SetUp]
@@ -133,9 +135,8 @@ TEST_F(pathGroupReportTest, receiver_reports_select_reachable_group)
         const uint8_t marker = 1;
         actual_ret = potr_service_send(sender, POTR_PEER_NA, &marker, 1, POTR_SEND_BLOCKING);
         std::unique_lock<std::mutex> lock(report_test_mutex);
-        delivered = report_test_condition.wait_for(lock, std::chrono::milliseconds(20), [] {
-            return !report_test_messages.empty();
-        });
+        delivered = report_test_condition.wait_for(lock, std::chrono::milliseconds(20),
+                                                   [] { return !report_test_messages.empty(); });
     }
     // [手順] - 待機経路の PING と受信報告の往復後、下位経路で DATA が配信されるまで送る。
     /* DATA または PING の受信状態を載せた次の報告が送信者へ戻るまで待ちます。 */
@@ -167,20 +168,22 @@ TEST_F(pathGroupReportTest, receiver_reports_select_reachable_group)
     bool confirmation_delivered;
     {
         std::unique_lock<std::mutex> lock(report_test_mutex);
-        confirmation_delivered = report_test_condition.wait_for(lock, std::chrono::seconds(1), [] {
-            for (uint8_t value : report_test_messages)
-            {
-                if (value == 2U)
-                {
-                    return true;
-                }
-            }
-            return false;
-        });
+        confirmation_delivered = report_test_condition.wait_for(lock, std::chrono::seconds(1),
+                                                                []
+                                                                {
+                                                                    for (uint8_t value : report_test_messages)
+                                                                    {
+                                                                        if (value == 2U)
+                                                                        {
+                                                                            return true;
+                                                                        }
+                                                                    }
+                                                                    return false;
+                                                                });
     }
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 片方向の送信 API が成功すること。
-    EXPECT_TRUE(delivered); // [確認_正常系] - REPORT で到達可能とされた下位経路で DATA を配信すること。
+    EXPECT_EQ(POTR_OK, actual_ret);      // [確認_正常系] - 片方向の送信 API が成功すること。
+    EXPECT_TRUE(delivered);              // [確認_正常系] - REPORT で到達可能とされた下位経路で DATA を配信すること。
     EXPECT_TRUE(confirmation_delivered); // [確認_正常系] - 切り替え後の DATA を受信すること。
     EXPECT_FALSE(primary_received_data); // [確認_正常系] - 切り替え後は最優先グループへ DATA を送らないこと。
 }

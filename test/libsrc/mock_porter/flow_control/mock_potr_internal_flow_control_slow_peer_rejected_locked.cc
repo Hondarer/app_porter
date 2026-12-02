@@ -11,8 +11,7 @@ MOCK_WEAK_IMPL(int, potr_internal_flow_control_slow_peer_rejected_locked, potr_c
     int mock_ret = 0;
     if (_mock_porter != nullptr)
     {
-        mock_ret =
-            _mock_porter->potr_internal_flow_control_slow_peer_rejected_locked(ctx, session_id, session_ts, now);
+        mock_ret = _mock_porter->potr_internal_flow_control_slow_peer_rejected_locked(ctx, session_id, session_ts, now);
     }
     return mock_ret;
 }

@@ -295,9 +295,9 @@ class Mock_porter
                 (potr_internal_send_queue * q, cplat_monotonic_time deadline));
     MOCK_METHOD(void, potr_internal_tcp_close_deadline_publish, (potr_context * ctx));
     MOCK_METHOD(int, potr_internal_tcp_close_remaining,
-                (potr_context *ctx, int *has_deadline_out, cplat_timespan *remaining_out));
+                (potr_context * ctx, int *has_deadline_out, cplat_timespan *remaining_out));
     MOCK_METHOD(void, potr_internal_health_send_data_record,
-                (potr_context *ctx, int path_idx, cplat_monotonic_time sent_at));
+                (potr_context * ctx, int path_idx, cplat_monotonic_time sent_at));
     MOCK_METHOD(void, potr_internal_tcp_conn_request_close, (potr_context * ctx, int path_idx, uint64_t generation));
     MOCK_METHOD(void, potr_internal_tcp_conn_request_close_all, (potr_context * ctx));
     MOCK_METHOD(void, potr_internal_tcp_conn_release, (potr_context * ctx, int path_idx, uint64_t generation));
@@ -325,7 +325,8 @@ class Mock_porter
     MOCK_METHOD(int, potr_internal_send_thread_start, (potr_context * ctx));
     MOCK_METHOD(void, potr_internal_send_thread_stop, (potr_context * ctx));
     MOCK_METHOD(int, potr_internal_start_connected_threads,
-                (potr_context * ctx, int path_idx, uint64_t generation, const potr_internal_connected_threads_ops *ops));
+                (potr_context * ctx, int path_idx, uint64_t generation,
+                 const potr_internal_connected_threads_ops *ops));
     MOCK_METHOD(void, potr_internal_sync_service_path_state_locked,
                 (potr_context * ctx, const int *next_states, potr_internal_prepared_path_events *prepared));
     MOCK_METHOD(int, potr_internal_tcp_health_thread_start, (potr_context * ctx, int path_idx));
@@ -334,8 +335,7 @@ class Mock_porter
     MOCK_METHOD(void, potr_internal_tcp_health_thread_wake_all, (potr_context * ctx));
     MOCK_METHOD(int, potr_internal_tcp_recv_thread_start, (potr_context * ctx, int path_idx));
     MOCK_METHOD(void, potr_internal_tcp_recv_thread_stop, (potr_context * ctx, int path_idx));
-    MOCK_METHOD(int, potr_internal_tcp_send_control_packet,
-                (potr_context *ctx, const potr_packet *pkt));
+    MOCK_METHOD(int, potr_internal_tcp_send_control_packet, (potr_context * ctx, const potr_packet *pkt));
     MOCK_METHOD(int, potr_internal_tcp_send_ping_now, (potr_context * ctx, int path_idx));
     MOCK_METHOD(int, potr_internal_tcp_announce_ping_state_locked, (potr_context * ctx, int path_idx));
     MOCK_METHOD(void, potr_internal_window_dispose, (potr_internal_window * win));
@@ -350,7 +350,7 @@ class Mock_porter
     MOCK_METHOD(int, thread_recv_authenticate_packet,
                 (potr_context * ctx, potr_packet *pkt, const uint8_t *wire_hdr, const char *log_prefix, int path_idx));
     MOCK_METHOD(int, thread_recv_replay_packet,
-                (potr_internal_replay_window *window, const potr_packet *packet, const uint8_t *wire_header));
+                (potr_internal_replay_window * window, const potr_packet *packet, const uint8_t *wire_header));
     MOCK_METHOD(int, thread_recv_check_src_addr, (const potr_context *ctx, const cplat_ipv4_endpoint *sender));
     MOCK_METHOD(void, thread_recv_disconnect_peer_all_paths, (potr_context * ctx, potr_internal_peer_context *peer));
     MOCK_METHOD(void, thread_recv_disconnect_service_all_paths, (potr_context * ctx));
@@ -365,45 +365,68 @@ class Mock_porter
     MOCK_METHOD(int, thread_recv_set_all_path_ping_states,
                 (cplat_atomic_u8 * states, size_t count, uint8_t next_state));
     MOCK_METHOD(int, thread_recv_set_path_ping_state, (cplat_atomic_u8 * state, uint8_t next_state));
-    MOCK_METHOD(int, potr_internal_flow_control_resolve, (const potr_service_def *service, const potr_global_config *global, potr_role role, const potr_time_setting *effective_health_interval, potr_internal_flow_control_config *config));
-    MOCK_METHOD(int, potr_internal_flow_control_start, (potr_context *ctx));
-    MOCK_METHOD(void, potr_internal_flow_control_stop, (potr_context *ctx));
-    MOCK_METHOD(int, potr_internal_flow_control_admit, (potr_context *ctx, potr_peer_id peer_id, uint32_t session_id, const cplat_utc_time *session_ts, size_t len));
-    MOCK_METHOD(void, potr_internal_flow_control_release, (potr_context *ctx, potr_peer_id peer_id, size_t len));
-    MOCK_METHOD(void, potr_internal_flow_control_on_received, (potr_context *ctx, potr_peer_id peer_id, uint32_t session_id, const cplat_utc_time *session_ts, uint32_t next_seq, int data_packet, size_t expanded_size));
-    MOCK_METHOD(void, potr_internal_flow_control_tick, (potr_context *ctx, cplat_monotonic_time now));
-    MOCK_METHOD(void, potr_internal_flow_control_on_peer_freed, (potr_context *ctx, potr_peer_id peer_id));
-    MOCK_METHOD(int, potr_internal_flow_control_refused, (potr_context *ctx, potr_peer_id peer_id, uint32_t session_id, const cplat_utc_time *session_ts));
-    MOCK_METHOD(void, potr_internal_flow_control_on_packet, (potr_context *ctx, struct potr_internal_peer_context *peer, const potr_packet *pkt));
-    MOCK_METHOD(void, potr_internal_flow_control_send_query, (potr_context *ctx, struct potr_internal_peer_context *peer));
-    MOCK_METHOD(void, potr_internal_flow_control_on_peer_packet, (potr_context *ctx, struct potr_internal_peer_context *peer, const potr_packet *pkt));
-    MOCK_METHOD(int, potr_internal_flow_control_piggyback_limit, (potr_context *ctx, potr_peer_id peer_id, uint32_t *send_limit));
-    MOCK_METHOD(void, potr_internal_flow_control_piggyback_complete, (potr_context *ctx, potr_peer_id peer_id, uint32_t send_limit, int sent));
-    MOCK_METHOD(int, potr_internal_flow_control_suppressed, (potr_context *ctx, cplat_monotonic_time now, cplat_timespan *wait, uint32_t *allowance));
+    MOCK_METHOD(int, potr_internal_flow_control_resolve,
+                (const potr_service_def *service, const potr_global_config *global, potr_role role,
+                 const potr_time_setting *effective_health_interval, potr_internal_flow_control_config *config));
+    MOCK_METHOD(int, potr_internal_flow_control_start, (potr_context * ctx));
+    MOCK_METHOD(void, potr_internal_flow_control_stop, (potr_context * ctx));
+    MOCK_METHOD(int, potr_internal_flow_control_admit,
+                (potr_context * ctx, potr_peer_id peer_id, uint32_t session_id, const cplat_utc_time *session_ts,
+                 size_t len));
+    MOCK_METHOD(void, potr_internal_flow_control_release, (potr_context * ctx, potr_peer_id peer_id, size_t len));
+    MOCK_METHOD(void, potr_internal_flow_control_on_received,
+                (potr_context * ctx, potr_peer_id peer_id, uint32_t session_id, const cplat_utc_time *session_ts,
+                 uint32_t next_seq, int data_packet, size_t expanded_size));
+    MOCK_METHOD(void, potr_internal_flow_control_tick, (potr_context * ctx, cplat_monotonic_time now));
+    MOCK_METHOD(void, potr_internal_flow_control_on_peer_freed, (potr_context * ctx, potr_peer_id peer_id));
+    MOCK_METHOD(int, potr_internal_flow_control_refused,
+                (potr_context * ctx, potr_peer_id peer_id, uint32_t session_id, const cplat_utc_time *session_ts));
+    MOCK_METHOD(void, potr_internal_flow_control_on_packet,
+                (potr_context * ctx, struct potr_internal_peer_context *peer, const potr_packet *pkt));
+    MOCK_METHOD(void, potr_internal_flow_control_send_query,
+                (potr_context * ctx, struct potr_internal_peer_context *peer));
+    MOCK_METHOD(void, potr_internal_flow_control_on_peer_packet,
+                (potr_context * ctx, struct potr_internal_peer_context *peer, const potr_packet *pkt));
+    MOCK_METHOD(int, potr_internal_flow_control_piggyback_limit,
+                (potr_context * ctx, potr_peer_id peer_id, uint32_t *send_limit));
+    MOCK_METHOD(void, potr_internal_flow_control_piggyback_complete,
+                (potr_context * ctx, potr_peer_id peer_id, uint32_t send_limit, int sent));
+    MOCK_METHOD(int, potr_internal_flow_control_suppressed,
+                (potr_context * ctx, cplat_monotonic_time now, cplat_timespan *wait, uint32_t *allowance));
     MOCK_METHOD(int, potr_internal_flow_control_peer_state,
-                (potr_context * ctx, potr_peer_id peer_id, cplat_monotonic_time now, int *deferred, uint32_t *allowance));
-    MOCK_METHOD(void, potr_internal_flow_control_peer_mark_blocking, (potr_context *ctx, potr_peer_id peer_id, cplat_monotonic_time now));
+                (potr_context * ctx, potr_peer_id peer_id, cplat_monotonic_time now, int *deferred,
+                 uint32_t *allowance));
+    MOCK_METHOD(void, potr_internal_flow_control_peer_mark_blocking,
+                (potr_context * ctx, potr_peer_id peer_id, cplat_monotonic_time now));
     MOCK_METHOD(void, potr_internal_flow_control_note_queue_full,
                 (potr_context * ctx, potr_internal_optional_monotonic_time now));
     MOCK_METHOD(size_t, potr_internal_flow_control_collect_slow_peers_locked,
                 (potr_context * ctx, cplat_monotonic_time now, potr_peer_id *out_peers, cplat_timespan *out_accum,
                  size_t max_out, potr_internal_optional_monotonic_time *next_check));
-    MOCK_METHOD(void, potr_internal_flow_control_slow_peer_record_locked, (potr_context *ctx, uint32_t session_id, const cplat_utc_time *session_ts, cplat_monotonic_time now));
-    MOCK_METHOD(int, potr_internal_flow_control_slow_peer_rejected_locked, (potr_context *ctx, uint32_t session_id, const cplat_utc_time *session_ts, cplat_monotonic_time now));
-    MOCK_METHOD(int, potr_internal_packet_build_flow_control, (potr_packet *packet, const potr_internal_packet_session_hdr *shdr, uint8_t *payload, uint8_t state, uint32_t send_limit));
-    MOCK_METHOD(int, potr_internal_packet_build_flow_control_list, (potr_packet *packet, const potr_internal_packet_session_hdr *shdr, uint8_t *payload, const potr_internal_packet_session_hdr *receivers, size_t count));
-    MOCK_METHOD(int, potr_internal_flow_control_report_limit, (potr_context *ctx, uint32_t *send_limit, uint32_t *max_allowance));
-    MOCK_METHOD(void, potr_internal_flow_control_monitor_tick, (potr_context *ctx, cplat_monotonic_time now));
-    MOCK_METHOD(int, potr_internal_send_queue_check_space, (potr_internal_send_queue *q, size_t entries));
-    MOCK_METHOD(void, potr_internal_send_queue_wait_flow, (potr_internal_send_queue *q, uint64_t *generation, cplat_timespan timeout));
-    MOCK_METHOD(void, potr_internal_send_queue_wake_flow, (potr_internal_send_queue *q));
-    MOCK_METHOD(void, potr_internal_send_queue_defer, (potr_internal_send_queue *q));
-    MOCK_METHOD(void, potr_internal_send_queue_complete_deferred, (potr_internal_send_queue *q));
+    MOCK_METHOD(void, potr_internal_flow_control_slow_peer_record_locked,
+                (potr_context * ctx, uint32_t session_id, const cplat_utc_time *session_ts, cplat_monotonic_time now));
+    MOCK_METHOD(int, potr_internal_flow_control_slow_peer_rejected_locked,
+                (potr_context * ctx, uint32_t session_id, const cplat_utc_time *session_ts, cplat_monotonic_time now));
+    MOCK_METHOD(int, potr_internal_packet_build_flow_control,
+                (potr_packet * packet, const potr_internal_packet_session_hdr *shdr, uint8_t *payload, uint8_t state,
+                 uint32_t send_limit));
+    MOCK_METHOD(int, potr_internal_packet_build_flow_control_list,
+                (potr_packet * packet, const potr_internal_packet_session_hdr *shdr, uint8_t *payload,
+                 const potr_internal_packet_session_hdr *receivers, size_t count));
+    MOCK_METHOD(int, potr_internal_flow_control_report_limit,
+                (potr_context * ctx, uint32_t *send_limit, uint32_t *max_allowance));
+    MOCK_METHOD(void, potr_internal_flow_control_monitor_tick, (potr_context * ctx, cplat_monotonic_time now));
+    MOCK_METHOD(int, potr_internal_send_queue_check_space, (potr_internal_send_queue * q, size_t entries));
+    MOCK_METHOD(void, potr_internal_send_queue_wait_flow,
+                (potr_internal_send_queue * q, uint64_t *generation, cplat_timespan timeout));
+    MOCK_METHOD(void, potr_internal_send_queue_wake_flow, (potr_internal_send_queue * q));
+    MOCK_METHOD(void, potr_internal_send_queue_defer, (potr_internal_send_queue * q));
+    MOCK_METHOD(void, potr_internal_send_queue_complete_deferred, (potr_internal_send_queue * q));
     MOCK_METHOD(int, potr_internal_receiver_flow_suppressed,
                 (potr_context * ctx, cplat_monotonic_time now, uint32_t next_seq, size_t *tracked,
                  potr_internal_optional_monotonic_time *until_out));
     MOCK_METHOD(size_t, potr_internal_receiver_monitor_list,
-                (potr_context *ctx, cplat_monotonic_time now, potr_internal_packet_session_hdr *list, size_t capacity,
+                (potr_context * ctx, cplat_monotonic_time now, potr_internal_packet_session_hdr *list, size_t capacity,
                  int *changed));
     MOCK_METHOD(void, thread_recv_slot_deliver_payload_elem, (thread_recv_slot * slot, const potr_packet *elem));
     MOCK_METHOD(void, thread_recv_slot_init_ctx, (thread_recv_slot * slot, potr_context *ctx));
@@ -459,17 +482,21 @@ class Mock_porter
     MOCK_METHOD(int, potr_internal_receiver_accept, (potr_context *, const potr_packet *, const uint8_t *));
     MOCK_METHOD(int, thread_recv_report_tick, (potr_context *, cplat_monotonic_time));
 
-    MOCK_METHOD(int, potr_internal_certificate_initialize, (potr_context *ctx, const potr_service_def *service));
+    MOCK_METHOD(int, potr_internal_certificate_initialize, (potr_context * ctx, const potr_service_def *service));
 
-    MOCK_METHOD(void, potr_internal_certificate_state_dispose, (potr_internal_certificate_state *state));
+    MOCK_METHOD(void, potr_internal_certificate_state_dispose, (potr_internal_certificate_state * state));
 
-    MOCK_METHOD(void, potr_internal_certificate_dispose, (potr_context *ctx));
+    MOCK_METHOD(void, potr_internal_certificate_dispose, (potr_context * ctx));
 
-    MOCK_METHOD(int, potr_internal_certificate_receive, (potr_context *ctx, potr_packet *packet, const uint8_t *wire_header, const cplat_ipv4_endpoint *sender, int path_idx));
+    MOCK_METHOD(int, potr_internal_certificate_receive,
+                (potr_context * ctx, potr_packet *packet, const uint8_t *wire_header, const cplat_ipv4_endpoint *sender,
+                 int path_idx));
 
-    MOCK_METHOD(void, potr_internal_certificate_tick, (potr_context *ctx, cplat_monotonic_time now));
+    MOCK_METHOD(void, potr_internal_certificate_tick, (potr_context * ctx, cplat_monotonic_time now));
 
-    MOCK_METHOD(int, potr_internal_certificate_key, (potr_context *ctx, const potr_internal_tx_session *session, const potr_packet *packet, int sending, uint8_t *key));
+    MOCK_METHOD(int, potr_internal_certificate_key,
+                (potr_context * ctx, const potr_internal_tx_session *session, const potr_packet *packet, int sending,
+                 uint8_t *key));
 
     MOCK_METHOD(int, potr_internal_certificate_connect,
                 (potr_context * ctx, cplat_socket socket, cplat_socket_watch *watch, cplat_socket_wait_cancel *cancel,

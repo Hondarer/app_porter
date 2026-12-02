@@ -79,9 +79,8 @@ TEST_F(potrPathEventTest, service_connect_emits_paths_before_connected)
     // Pre-Assert
 
     // Act
-    potr_internal_sync_service_path_state_locked(
-        &ctx, next_states,
-        &prepared); // [手順] - 接続へ遷移する次状態を指定して potr_internal_sync_service_path_state_locked() を呼び出す。
+    // [手順] - 接続へ遷移する次状態を指定して potr_internal_sync_service_path_state_locked() を呼び出す。
+    potr_internal_sync_service_path_state_locked(&ctx, next_states, &prepared);
 
     // Assert
     EXPECT_EQ(2, prepared.changed_count);    // [確認_正常系] - prepared.changed_count が 2 であること。
@@ -106,9 +105,8 @@ TEST_F(potrPathEventTest, service_connect_emits_paths_before_connected)
     EXPECT_EQ(1, ctx.path_logical_alive[2]); // [確認_正常系] - ctx.path_logical_alive[2] が 1 であること。
 
     // Act_2
-    potr_internal_emit_service_path_events_locked(
-        &ctx,
-        &prepared); // [手順] - 準備済みイベントを指定して potr_internal_emit_service_path_events_locked() を呼び出す。
+    // [手順] - 準備済みイベントを指定して potr_internal_emit_service_path_events_locked() を呼び出す。
+    potr_internal_emit_service_path_events_locked(&ctx, &prepared);
 
     // Assert_2
     EXPECT_EQ(3, s_event_count); // [確認_正常系] - s_event_count が 3 であること。
@@ -165,8 +163,8 @@ TEST_F(potrPathEventTest, in_own_callback_is_true_only_on_callback_thread)
 
     // Act
     // [サブ手順参照 名前=potrPathEventTest.probe_callback]
-    potr_internal_callback_emit_locked(&ctx, POTR_PEER_NA, POTR_EVENT_CONNECTED, nullptr,
-                                       0); // [手順] - potr_internal_callback_emit_locked() でコールバックを発火する。
+    // [手順] - potr_internal_callback_emit_locked() でコールバックを発火する。
+    potr_internal_callback_emit_locked(&ctx, POTR_PEER_NA, POTR_EVENT_CONNECTED, nullptr, 0);
 
     // Assert
     EXPECT_EQ(1, s_probe_same_thread);  // [確認_正常系] - コールバック実行中のスレッドでは 1 であること。
@@ -194,9 +192,8 @@ TEST_F(potrPathEventTest, peer_disconnect_emits_all_paths_before_disconnected)
     // Pre-Assert
 
     // Act
-    potr_internal_sync_peer_path_state_locked(
-        &peer, next_states,
-        &prepared); // [手順] - 切断へ遷移する次状態を指定して potr_internal_sync_peer_path_state_locked() を呼び出す。
+    // [手順] - 切断へ遷移する次状態を指定して potr_internal_sync_peer_path_state_locked() を呼び出す。
+    potr_internal_sync_peer_path_state_locked(&peer, next_states, &prepared);
 
     // Assert
     EXPECT_EQ(2, prepared.changed_count);    // [確認_正常系] - prepared.changed_count が 2 であること。
@@ -220,9 +217,8 @@ TEST_F(potrPathEventTest, peer_disconnect_emits_all_paths_before_disconnected)
 
     // Act_2
     // [サブ手順参照 名前=potrPathEventTest.capture_callback 回数=3]
-    potr_internal_emit_peer_path_events_locked(
-        &ctx, &peer,
-        &prepared); // [手順] - 準備済みイベントを指定して potr_internal_emit_peer_path_events_locked() を呼び出す。
+    // [手順] - 準備済みイベントを指定して potr_internal_emit_peer_path_events_locked() を呼び出す。
+    potr_internal_emit_peer_path_events_locked(&ctx, &peer, &prepared);
 
     // Assert_2
     EXPECT_EQ(3, s_event_count); // [確認_正常系] - s_event_count が 3 であること。
@@ -268,7 +264,9 @@ TEST_F(potrPathEventTest, service_disconnect_repeated_zero_sync_does_not_emit_du
     // [確認_正常系] - 1 回目の同期でセッション切断イベントが記録されること。
     EXPECT_EQ(0, second_prepared.changed_count); // [確認_正常系] - 2 回目の同期で経路変化が 0 件であること。
     EXPECT_EQ(0, second_prepared.session_event); // [確認_正常系] - 2 回目の同期でセッション イベントが 0 であること。
-    EXPECT_EQ(2, s_event_count); // [確認_正常系] - 発行された通知の総数が PATH_DISCONNECTED と DISCONNECTED の 2 件だけであること。
+    EXPECT_EQ(
+        2,
+        s_event_count); // [確認_正常系] - 発行された通知の総数が PATH_DISCONNECTED と DISCONNECTED の 2 件だけであること。
     EXPECT_EQ(POTR_EVENT_PATH_DISCONNECTED, s_events[0].event);
     // [確認_正常系] - 1 件目の通知が POTR_EVENT_PATH_DISCONNECTED であること。
     EXPECT_EQ(POTR_EVENT_DISCONNECTED, s_events[1].event);

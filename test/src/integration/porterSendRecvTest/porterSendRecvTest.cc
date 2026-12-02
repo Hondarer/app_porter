@@ -288,8 +288,9 @@ class porterSendRecvTest : public Test
         string ws = findWorkspaceRoot();
         ASSERT_FALSE(ws.empty());
         // [状態確認] - ws.empty() の戻り値が false であること。
-        ASSERT_TRUE(allocateTestPorts(1U, test_ports)); // [状態] - サービスが送受信に使うポートを allocateTestPorts() で 1 個払い出す。
-        // [状態確認] - allocateTestPorts() の戻り値が true であること。
+        ASSERT_TRUE(allocateTestPorts(
+            1U, test_ports)); // [状態] - サービスが送受信に使うポートを allocateTestPorts() で 1 個払い出す。
+                              // [状態確認] - allocateTestPorts() の戻り値が true であること。
 #if defined(PLATFORM_LINUX)
         recv_path = ws + "/app/porter/prod/cbin/porter-test";
         send_path = ws + "/app/porter/prod/cbin/porter-test";
@@ -349,13 +350,12 @@ TEST_F(porterSendRecvTest, send_single_message)
     // Arrange
     // 設定ファイルを動的生成 (払い出したポートを使用)
     PorterConfigBuilder cfg;
-    string config_path =
-        cfg.addUnicastService(10, test_ports[0])
-            .build(); // [状態] - 127.0.0.1 の払い出したポートを送受信に利用する unicast サービスを定義する。
+    // [状態] - 127.0.0.1 の払い出したポートを送受信に利用する unicast サービスを定義する。
+    string config_path = cfg.addUnicastService(10, test_ports[0]).build();
 
     // RECIEVER を先に起動してリスナー確立を待つ
-    recv_h_ =
-        startProcessAsync(recv_path, {"receiver", config_path, "10"}, makeOpts()); // [状態] - RECIEVER を起動する。
+    // [状態] - RECIEVER を起動する。
+    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "10"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
@@ -371,29 +371,28 @@ TEST_F(porterSendRecvTest, send_single_message)
     // Pre-Assert
 
     // Act
-    bool actual_ret_write_hello = writeLineStdin(
-        send_h_,
-        "send Hello Porter"); // [手順] - SENDER のハンドルと "send Hello Porter" を指定して writeLineStdin() を呼び出す。
+    // [手順] - SENDER のハンドルと "send Hello Porter" を指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_hello = writeLineStdin(send_h_, "send Hello Porter");
     ASSERT_TRUE(actual_ret_write_hello); // [状態確認] - writeLineStdin() の戻り値が true であること。
-    bool actual_ret_wait_3 = tryWaitForOutput(
-        send_h_, "porter-test[sender:", 3000); // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    bool actual_ret_wait_3 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
     ASSERT_TRUE(
         actual_ret_wait_3); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
 
-    bool actual_ret_wait_4 =
-        tryWaitForOutput(recv_h_, "Hello Porter", 3000); // [手順] - RECIEVER が "Hello Porter" を出力するまで待機する。
+    // [手順] - RECIEVER が "Hello Porter" を出力するまで待機する。
+    bool actual_ret_wait_4 = tryWaitForOutput(recv_h_, "Hello Porter", 3000);
     ASSERT_TRUE(
         actual_ret_wait_4); // [確認_正常系] - "Hello Porter" を待つ tryWaitForOutput() の戻り値が true であること。
-    bool actual_ret_wait_5 =
-        tryWaitForOutput(recv_h_, "受信 (12 バイト)", 3000); // [手順] - RECIEVER が受信バイト数を出力するまで待機する。
+    // [手順] - RECIEVER が受信バイト数を出力するまで待機する。
+    bool actual_ret_wait_5 = tryWaitForOutput(recv_h_, "受信 (12 バイト)", 3000);
 
     writeLineStdin(send_h_, "exit");
 
     int send_exit = waitForExit(send_h_, 5000); // [手順] - SENDER が終了するまで待機する。
 
     // RECIEVER を停止して出力を回収する
-    interruptProcess(
-        recv_h_); // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    interruptProcess(recv_h_);
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
@@ -419,13 +418,12 @@ TEST_F(porterSendRecvTest, send_multiple_messages)
 {
     // Arrange
     PorterConfigBuilder cfg;
-    string config_path =
-        cfg.addUnicastService(10, test_ports[0])
-            .build(); // [状態] - 127.0.0.1 の払い出したポートを送受信に利用する unicast サービスを定義する。
+    // [状態] - 127.0.0.1 の払い出したポートを送受信に利用する unicast サービスを定義する。
+    string config_path = cfg.addUnicastService(10, test_ports[0]).build();
 
     // RECIEVER を先に起動してリスナー確立を待つ
-    recv_h_ =
-        startProcessAsync(recv_path, {"receiver", config_path, "10"}, makeOpts()); // [状態] - RECIEVER を起動する。
+    // [状態] - RECIEVER を起動する。
+    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "10"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
@@ -444,28 +442,28 @@ TEST_F(porterSendRecvTest, send_multiple_messages)
     // msg1、msg2、msg3 のそれぞれが送信のたびに RECIEVER で受信されること。
     for (size_t i = 0; i < messages.size(); i++)
     {
-        bool actual_ret_wait_7 = tryWaitForOutput(
-            send_h_, "porter-test[sender:", 3000); // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+        // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+        bool actual_ret_wait_7 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
         ASSERT_TRUE(
             actual_ret_wait_7); // [確認_正常系 回数=3] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
         bool actual_ret_write_msg = writeLineStdin(send_h_, string("send ") + messages[i]);
         ASSERT_TRUE(actual_ret_write_msg); // [状態確認] - writeLineStdin() の戻り値が true であること。
-        bool actual_ret_wait_8 =
-            tryWaitForOutput(recv_h_, messages[i], 3000); // [手順] - RECIEVER が messages[i] を出力するまで待機する。
+        // [手順] - RECIEVER が messages[i] を出力するまで待機する。
+        bool actual_ret_wait_8 = tryWaitForOutput(recv_h_, messages[i], 3000);
         ASSERT_TRUE(
             actual_ret_wait_8); // [確認_正常系 回数=3] - messages[i] を待つ tryWaitForOutput() の戻り値が true であること。
     }
 
-    bool actual_ret_wait_9 = tryWaitForOutput(
-        send_h_, "porter-test[sender:", 3000); // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    bool actual_ret_wait_9 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
     bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
     ASSERT_TRUE(actual_ret_write_exit); // [状態確認] - writeLineStdin() の戻り値が true であること。
 
     int send_exit = waitForExit(send_h_, 5000); // [手順] - SENDER が終了するまで待機する。
 
     // RECIEVER を停止して出力を回収する
-    interruptProcess(
-        recv_h_); // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    interruptProcess(recv_h_);
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
@@ -493,13 +491,12 @@ TEST_F(porterSendRecvTest, recv_exits_cleanly_on_sigint)
 {
     // Arrange
     PorterConfigBuilder cfg;
-    string config_path =
-        cfg.addUnicastService(10, test_ports[0])
-            .build(); // [状態] - 127.0.0.1 の払い出したポートを送受信に利用する unicast サービスを定義する。
+    // [状態] - 127.0.0.1 の払い出したポートを送受信に利用する unicast サービスを定義する。
+    string config_path = cfg.addUnicastService(10, test_ports[0]).build();
 
     // RECIEVER を先に起動してリスナー確立を待つ
-    recv_h_ =
-        startProcessAsync(recv_path, {"receiver", config_path, "10"}, makeOpts()); // [状態] - RECIEVER を起動する。
+    // [状態] - RECIEVER を起動する。
+    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "10"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
@@ -508,8 +505,8 @@ TEST_F(porterSendRecvTest, recv_exits_cleanly_on_sigint)
     // Pre-Assert
 
     // Act
-    interruptProcess(
-        recv_h_); // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    interruptProcess(recv_h_);
     int recv_exit = waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
@@ -529,13 +526,12 @@ TEST_F(porterSendRecvTest, unicast_initial_data_establishes_connected_without_pi
 {
     // Arrange
     PorterConfigBuilder cfg;
-    string config_path = cfg.setUdpHealthInterval("disabled")
-                             .setUdpHealthTimeout("1200ms")
-                             .addUnicastService(11, test_ports[0])
-                             .build(); // [状態] - PING 無効 (interval 0) の unicast サービスを払い出したポート で定義する。
+    // [状態] - PING 無効 (interval 0) の unicast サービスを払い出したポート で定義する。
+    string config_path =
+        cfg.setUdpHealthInterval("disabled").setUdpHealthTimeout("1200ms").addUnicastService(11, test_ports[0]).build();
 
-    recv_h_ =
-        startProcessAsync(recv_path, {"receiver", config_path, "11"}, makeOpts()); // [状態] - RECIEVER を起動する。
+    // [状態] - RECIEVER を起動する。
+    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "11"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
@@ -544,20 +540,20 @@ TEST_F(porterSendRecvTest, unicast_initial_data_establishes_connected_without_pi
     // Pre-Assert
 
     // Act
-    int actual_ret_send_data = send_udp_packet(
-        make_plain_data_packet(11, 0x4101U, 1200, 3400, 0U, "data-connect-ok"),
-        test_ports[0]); // [手順] - 初回 DATA パケット "data-connect-ok" を UDP で直接送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    // [手順] - 初回 DATA パケット "data-connect-ok" を UDP で直接送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    int actual_ret_send_data =
+        send_udp_packet(make_plain_data_packet(11, 0x4101U, 1200, 3400, 0U, "data-connect-ok"), test_ports[0]);
     ASSERT_EQ(0, actual_ret_send_data); // [状態確認] - send_udp_packet() の戻り値が 0 であること。
 
-    bool actual_ret_wait_12 =
-        tryWaitForOutput(recv_h_, "接続確立", 3000); // [手順] - RECIEVER が "接続確立" を出力するまで待機する。
+    // [手順] - RECIEVER が "接続確立" を出力するまで待機する。
+    bool actual_ret_wait_12 = tryWaitForOutput(recv_h_, "接続確立", 3000);
     ASSERT_TRUE(
         actual_ret_wait_12); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
-    bool actual_ret_wait_13 = tryWaitForOutput(recv_h_, "data-connect-ok",
-                                               3000); // [手順] - RECIEVER が "data-connect-ok" を出力するまで待機する。
+    // [手順] - RECIEVER が "data-connect-ok" を出力するまで待機する。
+    bool actual_ret_wait_13 = tryWaitForOutput(recv_h_, "data-connect-ok", 3000);
 
-    interruptProcess(
-        recv_h_); // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    interruptProcess(recv_h_);
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
@@ -583,13 +579,12 @@ TEST_F(porterSendRecvTest, unicast_sender_open_does_not_trigger_immediate_ping)
 {
     // Arrange
     PorterConfigBuilder cfg;
-    string config_path = cfg.setUdpHealthInterval("1000ms")
-                             .setUdpHealthTimeout("1500ms")
-                             .addUnicastService(13, test_ports[0])
-                             .build(); // [状態] - PING 周期 1000 ms の unicast サービスを払い出したポート で定義する。
+    // [状態] - PING 周期 1000 ms の unicast サービスを払い出したポート で定義する。
+    string config_path =
+        cfg.setUdpHealthInterval("1000ms").setUdpHealthTimeout("1500ms").addUnicastService(13, test_ports[0]).build();
 
-    recv_h_ =
-        startProcessAsync(recv_path, {"receiver", config_path, "13"}, makeOpts()); // [状態] - RECIEVER を起動する。
+    // [状態] - RECIEVER を起動する。
+    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "13"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
@@ -598,24 +593,23 @@ TEST_F(porterSendRecvTest, unicast_sender_open_does_not_trigger_immediate_ping)
     // Pre-Assert
 
     // Act
-    send_h_ = startProcessAsync(
-        send_path, {"sender", config_path, "13"},
-        makeOpts()); // [手順] - open() 直後の SENDER の状態を作るため、起動引数を指定して startProcessAsync() を呼び出す。
+    // [手順] - open() 直後の SENDER の状態を作るため、起動引数を指定して startProcessAsync() を呼び出す。
+    send_h_ = startProcessAsync(send_path, {"sender", config_path, "13"}, makeOpts());
     ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    bool actual_ret_wait_15 =
-        tryWaitForOutput(send_h_, "porter-test[sender:", 5000); // [手順] - SENDER がプロンプトを出力するまで待機する。
+    // [手順] - SENDER がプロンプトを出力するまで待機する。
+    bool actual_ret_wait_15 = tryWaitForOutput(send_h_, "porter-test[sender:", 5000);
     ASSERT_TRUE(
         actual_ret_wait_15); // [状態確認] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
 
     sleep_ms(250); // [手順] - PING 周期 (1000 ms) より短い 250 ms を指定して sleep_ms() を呼び出す。
     size_t actual_ret_find_conn_early = getStdout(recv_h_).find("接続確立");
 
-    interruptProcess(
-        send_h_); // [手順] - SENDER に SIGINT (Ctrl + C) を入力するため、SENDER のハンドルを指定して interruptProcess() を呼び出す。
+    // [手順] - SENDER に SIGINT (Ctrl + C) を入力するため、SENDER のハンドルを指定して interruptProcess() を呼び出す。
+    interruptProcess(send_h_);
     int actual_ret_send_exit = waitForExit(send_h_, 5000);
 
-    interruptProcess(
-        recv_h_); // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    interruptProcess(recv_h_);
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
@@ -638,14 +632,12 @@ TEST_F(porterSendRecvTest, unicast_data_resets_health_timeout_without_ping)
 {
     // Arrange
     PorterConfigBuilder cfg;
+    // [状態] - PING 無効・health timeout 900 ms の unicast サービスを払い出したポート で定義する。
     string config_path =
-        cfg.setUdpHealthInterval("disabled")
-            .setUdpHealthTimeout("900ms")
-            .addUnicastService(12, test_ports[0])
-            .build(); // [状態] - PING 無効・health timeout 900 ms の unicast サービスを払い出したポート で定義する。
+        cfg.setUdpHealthInterval("disabled").setUdpHealthTimeout("900ms").addUnicastService(12, test_ports[0]).build();
 
-    recv_h_ =
-        startProcessAsync(recv_path, {"receiver", config_path, "12"}, makeOpts()); // [状態] - RECIEVER を起動する。
+    // [状態] - RECIEVER を起動する。
+    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "12"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
@@ -654,36 +646,35 @@ TEST_F(porterSendRecvTest, unicast_data_resets_health_timeout_without_ping)
     // Pre-Assert
 
     // Act
-    int actual_ret_send_data1 = send_udp_packet(
-        make_plain_data_packet(12, 0x4102U, 2200, 4500, 0U, "timeout-reset-1"),
-        test_ports[0]); // [手順] - 1 通目の DATA "timeout-reset-1" を UDP で直接送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    // [手順] - 1 通目の DATA "timeout-reset-1" を UDP で直接送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    int actual_ret_send_data1 =
+        send_udp_packet(make_plain_data_packet(12, 0x4102U, 2200, 4500, 0U, "timeout-reset-1"), test_ports[0]);
     ASSERT_EQ(0, actual_ret_send_data1); // [状態確認] - send_udp_packet() の戻り値が 0 であること。
-    bool actual_ret_wait_17 =
-        tryWaitForOutput(recv_h_, "timeout-reset-1", 3000); // [手順] - RECIEVER が 1 通目の受信を出力するまで待機する。
+    // [手順] - RECIEVER が 1 通目の受信を出力するまで待機する。
+    bool actual_ret_wait_17 = tryWaitForOutput(recv_h_, "timeout-reset-1", 3000);
     ASSERT_TRUE(
         actual_ret_wait_17); // [確認_正常系] - "timeout-reset-1" を待つ tryWaitForOutput() の戻り値が true であること。
 
     sleep_ms(450); // [手順] - timeout (900 ms) の半分の 450 ms を指定して sleep_ms() を呼び出す。
     size_t actual_ret_find_disc_mid1 = getStdout(recv_h_).find("切断検知");
 
-    int actual_ret_send_data2 = send_udp_packet(
-        make_plain_data_packet(12, 0x4102U, 2200, 4500, 1U, "timeout-reset-2"),
-        test_ports[0]); // [手順] - 2 通目の DATA "timeout-reset-2" を送信して timeout を延長させるため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    // [手順] - 2 通目の DATA "timeout-reset-2" を送信して timeout を延長させるため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    int actual_ret_send_data2 =
+        send_udp_packet(make_plain_data_packet(12, 0x4102U, 2200, 4500, 1U, "timeout-reset-2"), test_ports[0]);
     ASSERT_EQ(0, actual_ret_send_data2); // [状態確認] - send_udp_packet() の戻り値が 0 であること。
-    bool actual_ret_wait_18 =
-        tryWaitForOutput(recv_h_, "timeout-reset-2", 3000); // [手順] - RECIEVER が 2 通目の受信を出力するまで待機する。
+    // [手順] - RECIEVER が 2 通目の受信を出力するまで待機する。
+    bool actual_ret_wait_18 = tryWaitForOutput(recv_h_, "timeout-reset-2", 3000);
     ASSERT_TRUE(
         actual_ret_wait_18); // [確認_正常系] - "timeout-reset-2" を待つ tryWaitForOutput() の戻り値が true であること。
 
     sleep_ms(550); // [手順] - 1 通目基準なら timeout する 550 ms を指定して sleep_ms() を呼び出す。
     size_t actual_ret_find_disc_mid2 = getStdout(recv_h_).find("切断検知");
 
-    bool actual_ret_wait_19 =
-        tryWaitForOutput(recv_h_, "切断検知",
-                         2000); // [手順] - 最終 DATA 基準の timeout で RECIEVER が "切断検知" を出力するまで待機する。
+    // [手順] - 最終 DATA 基準の timeout で RECIEVER が "切断検知" を出力するまで待機する。
+    bool actual_ret_wait_19 = tryWaitForOutput(recv_h_, "切断検知", 2000);
 
-    interruptProcess(
-        recv_h_); // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    interruptProcess(recv_h_);
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
@@ -724,11 +715,11 @@ TEST_F(porterSendRecvTest, unicast_close_after_single_send_delivers_before_disco
     // Arrange
     const string payload = "fin-pending-ok"; // [状態] - 送信メッセージを "fin-pending-ok" とする。
     PorterConfigBuilder cfg;
-    string config_path =
-        cfg.addUnicastService(53, test_ports[0]).build(); // [状態] - unicast サービスを払い出したポート で定義する。
+    // [状態] - unicast サービスを払い出したポート で定義する。
+    string config_path = cfg.addUnicastService(53, test_ports[0]).build();
 
-    recv_h_ =
-        startProcessAsync(recv_path, {"receiver", config_path, "53"}, makeOpts()); // [状態] - RECIEVER を起動する。
+    // [状態] - RECIEVER を起動する。
+    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "53"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
@@ -743,31 +734,28 @@ TEST_F(porterSendRecvTest, unicast_close_after_single_send_delivers_before_disco
     // Pre-Assert
 
     // Act
-    bool actual_ret_write_payload = writeLineStdin(
-        send_h_,
-        string("send ") +
-            payload); // [手順] - 単発メッセージの送信コマンドと SENDER のハンドルを指定して writeLineStdin() を呼び出す。
+    // [手順] - 単発メッセージの送信コマンドと SENDER のハンドルを指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_payload = writeLineStdin(send_h_, string("send ") + payload);
     ASSERT_TRUE(actual_ret_write_payload); // [状態確認] - writeLineStdin() の戻り値が true であること。
-    bool actual_ret_wait_22 = tryWaitForOutput(
-        send_h_, "porter-test[sender:", 3000); // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    bool actual_ret_wait_22 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
     ASSERT_TRUE(
         actual_ret_wait_22); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
 
     /* sender 側は追加送信せず即 close する。 */
-    bool actual_ret_write_exit = writeLineStdin(
-        send_h_,
-        "exit"); // [手順] - 送信直後に SENDER のサービスを閉じるため、SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    // [手順] - 送信直後に SENDER のサービスを閉じるため、SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
     ASSERT_TRUE(actual_ret_write_exit); // [状態確認] - writeLineStdin() の戻り値が true であること。
     int actual_ret_send_exit = waitForExit(send_h_, 5000);
 
-    bool actual_ret_wait_23 =
-        tryWaitForOutput(recv_h_, payload, 3000); // [手順] - RECIEVER が最終 DATA を出力するまで待機する。
+    // [手順] - RECIEVER が最終 DATA を出力するまで待機する。
+    bool actual_ret_wait_23 = tryWaitForOutput(recv_h_, payload, 3000);
     ASSERT_TRUE(actual_ret_wait_23); // [確認_正常系] - payload を待つ tryWaitForOutput() の戻り値が true であること。
-    bool actual_ret_wait_24 =
-        tryWaitForOutput(recv_h_, "切断検知", 3000); // [手順] - RECIEVER が "切断検知" を出力するまで待機する。
+    // [手順] - RECIEVER が "切断検知" を出力するまで待機する。
+    bool actual_ret_wait_24 = tryWaitForOutput(recv_h_, "切断検知", 3000);
 
-    interruptProcess(
-        recv_h_); // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    interruptProcess(recv_h_);
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
@@ -799,11 +787,11 @@ TEST_F(porterSendRecvTest, fin_without_target_flag_disconnects_immediately)
 {
     // Arrange
     PorterConfigBuilder cfg;
-    string config_path =
-        cfg.addUnicastService(56, test_ports[0]).build(); // [状態] - unicast サービスを払い出したポート で定義する。
+    // [状態] - unicast サービスを払い出したポート で定義する。
+    string config_path = cfg.addUnicastService(56, test_ports[0]).build();
 
-    recv_h_ =
-        startProcessAsync(recv_path, {"receiver", config_path, "56"}, makeOpts()); // [状態] - RECIEVER を起動する。
+    // [状態] - RECIEVER を起動する。
+    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "56"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
@@ -812,24 +800,23 @@ TEST_F(porterSendRecvTest, fin_without_target_flag_disconnects_immediately)
     // Pre-Assert
 
     // Act
-    int actual_ret_send_ping = send_udp_packet(
-        make_plain_ping_packet(56, 0x5601U, 4234, 8678, 0U, POTR_PING_STATE_UNDEFINED),
-        test_ports[0]); // [手順] - PING パケットを送信して接続を確立させるため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    // [手順] - PING パケットを送信して接続を確立させるため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    int actual_ret_send_ping =
+        send_udp_packet(make_plain_ping_packet(56, 0x5601U, 4234, 8678, 0U, POTR_PING_STATE_UNDEFINED), test_ports[0]);
     ASSERT_EQ(0, actual_ret_send_ping); // [状態確認] - send_udp_packet() の戻り値が 0 であること。
-    bool actual_ret_wait_26 =
-        tryWaitForOutput(recv_h_, "接続確立", 3000); // [手順] - RECIEVER が "接続確立" を出力するまで待機する。
+    // [手順] - RECIEVER が "接続確立" を出力するまで待機する。
+    bool actual_ret_wait_26 = tryWaitForOutput(recv_h_, "接続確立", 3000);
     ASSERT_TRUE(
         actual_ret_wait_26); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
 
-    int actual_ret_send_fin = send_udp_packet(
-        make_plain_fin_packet(56, 0x5601U, 4234, 8678, 0U, false),
-        test_ports[0]); // [手順] - target フラグなしの FIN パケットを送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    // [手順] - target フラグなしの FIN パケットを送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    int actual_ret_send_fin = send_udp_packet(make_plain_fin_packet(56, 0x5601U, 4234, 8678, 0U, false), test_ports[0]);
     ASSERT_EQ(0, actual_ret_send_fin); // [状態確認] - send_udp_packet() の戻り値が 0 であること。
-    bool actual_ret_wait_27 =
-        tryWaitForOutput(recv_h_, "切断検知", 3000); // [手順] - RECIEVER が "切断検知" を出力するまで待機する。
+    // [手順] - RECIEVER が "切断検知" を出力するまで待機する。
+    bool actual_ret_wait_27 = tryWaitForOutput(recv_h_, "切断検知", 3000);
 
-    interruptProcess(
-        recv_h_); // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    interruptProcess(recv_h_);
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
@@ -858,11 +845,11 @@ TEST_F(porterSendRecvTest, fin_target_zero_wrap_is_handled_by_flag)
     // Arrange
     PorterConfigBuilder cfg;
     const string payload = "wrap-fin-target-zero"; // [状態] - 最終 DATA のメッセージを "wrap-fin-target-zero" とする。
-    string config_path =
-        cfg.addUnicastService(57, test_ports[0]).build(); // [状態] - unicast サービスを払い出したポート で定義する。
+    // [状態] - unicast サービスを払い出したポート で定義する。
+    string config_path = cfg.addUnicastService(57, test_ports[0]).build();
 
-    recv_h_ =
-        startProcessAsync(recv_path, {"receiver", config_path, "57"}, makeOpts()); // [状態] - RECIEVER を起動する。
+    // [状態] - RECIEVER を起動する。
+    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "57"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
@@ -871,34 +858,33 @@ TEST_F(porterSendRecvTest, fin_target_zero_wrap_is_handled_by_flag)
     // Pre-Assert
 
     // Act
+    // [手順] - 通番 UINT32_MAX の PING を送信して接続を確立させるため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
     int actual_ret_send_ping = send_udp_packet(
-        make_plain_ping_packet(57, 0x5701U, 5234, 9678, UINT32_MAX, POTR_PING_STATE_UNDEFINED),
-        test_ports[0]); // [手順] - 通番 UINT32_MAX の PING を送信して接続を確立させるため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+        make_plain_ping_packet(57, 0x5701U, 5234, 9678, UINT32_MAX, POTR_PING_STATE_UNDEFINED), test_ports[0]);
     ASSERT_EQ(0, actual_ret_send_ping); // [状態確認] - send_udp_packet() の戻り値が 0 であること。
-    bool actual_ret_wait_29 =
-        tryWaitForOutput(recv_h_, "接続確立", 3000); // [手順] - RECIEVER が "接続確立" を出力するまで待機する。
+    // [手順] - RECIEVER が "接続確立" を出力するまで待機する。
+    bool actual_ret_wait_29 = tryWaitForOutput(recv_h_, "接続確立", 3000);
     ASSERT_TRUE(
         actual_ret_wait_29); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
 
-    int actual_ret_send_fin = send_udp_packet(
-        make_plain_fin_packet(57, 0x5701U, 5234, 9678, 0U, true),
-        test_ports[0]); // [手順] - target が 0 に wrap した FIN (target フラグ付き) を送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    // [手順] - target が 0 に wrap した FIN (target フラグ付き) を送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    int actual_ret_send_fin = send_udp_packet(make_plain_fin_packet(57, 0x5701U, 5234, 9678, 0U, true), test_ports[0]);
     ASSERT_EQ(0, actual_ret_send_fin); // [状態確認] - send_udp_packet() の戻り値が 0 であること。
     sleep_ms(150);                     // [手順] - 150 ms を指定して sleep_ms() を呼び出す。
     size_t actual_ret_find_disc_early = getStdout(recv_h_).find("切断検知");
 
-    int actual_ret_send_data = send_udp_packet(
-        make_plain_data_packet(57, 0x5701U, 5234, 9678, UINT32_MAX, payload),
-        test_ports[0]); // [手順] - 通番 UINT32_MAX の最終 DATA を送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    // [手順] - 通番 UINT32_MAX の最終 DATA を送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    int actual_ret_send_data =
+        send_udp_packet(make_plain_data_packet(57, 0x5701U, 5234, 9678, UINT32_MAX, payload), test_ports[0]);
     ASSERT_EQ(0, actual_ret_send_data); // [状態確認] - send_udp_packet() の戻り値が 0 であること。
-    bool actual_ret_wait_30 =
-        tryWaitForOutput(recv_h_, payload, 3000); // [手順] - RECIEVER が最終 DATA を出力するまで待機する。
+    // [手順] - RECIEVER が最終 DATA を出力するまで待機する。
+    bool actual_ret_wait_30 = tryWaitForOutput(recv_h_, payload, 3000);
     ASSERT_TRUE(actual_ret_wait_30); // [確認_正常系] - payload を待つ tryWaitForOutput() の戻り値が true であること。
-    bool actual_ret_wait_31 =
-        tryWaitForOutput(recv_h_, "切断検知", 3000); // [手順] - RECIEVER が "切断検知" を出力するまで待機する。
+    // [手順] - RECIEVER が "切断検知" を出力するまで待機する。
+    bool actual_ret_wait_31 = tryWaitForOutput(recv_h_, "切断検知", 3000);
 
-    interruptProcess(
-        recv_h_); // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    interruptProcess(recv_h_);
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
@@ -932,21 +918,21 @@ TEST_F(porterSendRecvTest, n1_close_after_single_send_delivers_before_disconnect
     const string payload = "n1-fin-pending-ok"; // [状態] - 送信メッセージを "n1-fin-pending-ok" とする。
     PorterConfigBuilder server_cfg;
     PorterConfigBuilder client_cfg;
-    string server_config_path = server_cfg.addUnicastBidirN1Service(54, test_ports[0], 1, "0.0.0.0")
-                                    .build(); // [状態] - N:1 サーバー側サービスを払い出したポート で定義する。
-    string client_config_path = client_cfg.addUnicastBidirService(54, test_ports[0])
-                                    .build(); // [状態] - クライアント側の unicast_bidir サービスを定義する。
+    // [状態] - N:1 サーバー側サービスを払い出したポート で定義する。
+    string server_config_path = server_cfg.addUnicastBidirN1Service(54, test_ports[0], 1, "0.0.0.0").build();
+    // [状態] - クライアント側の unicast_bidir サービスを定義する。
+    string client_config_path = client_cfg.addUnicastBidirService(54, test_ports[0]).build();
 
-    recv_h_ = startProcessAsync(recv_path, {"receiver", server_config_path, "54"},
-                                makeOpts()); // [状態] - RECIEVER (N:1 サーバー) を起動する。
-    ASSERT_NE(nullptr, recv_h_);             // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
+    // [状態] - RECIEVER (N:1 サーバー) を起動する。
+    recv_h_ = startProcessAsync(recv_path, {"receiver", server_config_path, "54"}, makeOpts());
+    ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
 
-    send_h_ = startProcessAsync(send_path, {"sender", client_config_path, "54"},
-                                makeOpts()); // [状態] - SENDER (クライアント) を起動する。
-    ASSERT_NE(nullptr, send_h_);             // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
+    // [状態] - SENDER (クライアント) を起動する。
+    send_h_ = startProcessAsync(send_path, {"sender", client_config_path, "54"}, makeOpts());
+    ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(send_h_, "双方向モード", 5000)); // [状態] - SENDER が "双方向モード" を出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
@@ -961,29 +947,26 @@ TEST_F(porterSendRecvTest, n1_close_after_single_send_delivers_before_disconnect
     // Pre-Assert
 
     // Act
-    bool actual_ret_write_payload = writeLineStdin(
-        send_h_,
-        string("send ") +
-            payload); // [手順] - 単発メッセージの送信コマンドと SENDER のハンドルを指定して writeLineStdin() を呼び出す。
+    // [手順] - 単発メッセージの送信コマンドと SENDER のハンドルを指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_payload = writeLineStdin(send_h_, string("send ") + payload);
     ASSERT_TRUE(actual_ret_write_payload); // [状態確認] - writeLineStdin() の戻り値が true であること。
-    bool actual_ret_wait_37 = tryWaitForOutput(
-        send_h_, "porter-test[sender:", 3000); // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    bool actual_ret_wait_37 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
     ASSERT_TRUE(
         actual_ret_wait_37); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
 
-    bool actual_ret_write_exit = writeLineStdin(
-        send_h_,
-        "exit"); // [手順] - 送信直後に SENDER のサービスを閉じるため、SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    // [手順] - 送信直後に SENDER のサービスを閉じるため、SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
     ASSERT_TRUE(actual_ret_write_exit); // [状態確認] - writeLineStdin() の戻り値が true であること。
     int actual_ret_send_exit = waitForExit(send_h_, 5000);
-    bool actual_ret_wait_38 =
-        tryWaitForOutput(recv_h_, payload, 3000); // [手順] - RECIEVER が最終 DATA を出力するまで待機する。
+    // [手順] - RECIEVER が最終 DATA を出力するまで待機する。
+    bool actual_ret_wait_38 = tryWaitForOutput(recv_h_, payload, 3000);
     ASSERT_TRUE(actual_ret_wait_38); // [確認_正常系] - payload を待つ tryWaitForOutput() の戻り値が true であること。
-    bool actual_ret_wait_39 =
-        tryWaitForOutput(recv_h_, "切断検知", 3000); // [手順] - RECIEVER が "切断検知" を出力するまで待機する。
+    // [手順] - RECIEVER が "切断検知" を出力するまで待機する。
+    bool actual_ret_wait_39 = tryWaitForOutput(recv_h_, "切断検知", 3000);
 
-    interruptProcess(
-        recv_h_); // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    interruptProcess(recv_h_);
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
@@ -1017,12 +1000,12 @@ TEST_F(porterSendRecvTest, n1_pending_fin_completion_keeps_receiver_running)
     PorterConfigBuilder cfg;
     const string payload = "n1-pending-fin-complete"; // [状態] - FIN の目標通番に到達させるメッセージを用意する。
     const string recovery_payload = "n1-after-fin";   // [状態] - peer 解放後の受信継続を確認するメッセージを用意する。
-    string config_path = cfg.addUnicastBidirN1Service(58, test_ports[0], 1, "0.0.0.0")
-                             .build(); // [状態] - N:1 サーバー側サービスを払い出したポート で定義する。
+    // [状態] - N:1 サーバー側サービスを払い出したポート で定義する。
+    string config_path = cfg.addUnicastBidirN1Service(58, test_ports[0], 1, "0.0.0.0").build();
 
-    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "INFO", config_path, "58"},
-                                makeOpts()); // [状態] - INFO トレース付きで RECEIVER を起動する。
-    ASSERT_NE(nullptr, recv_h_);             // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
+    // [状態] - INFO トレース付きで RECEIVER を起動する。
+    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "INFO", config_path, "58"}, makeOpts());
+    ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECEIVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
@@ -1030,51 +1013,47 @@ TEST_F(porterSendRecvTest, n1_pending_fin_completion_keeps_receiver_running)
     // Pre-Assert
 
     // Act
-    int actual_ret_send_ping1 = send_udp_packet(
-        make_plain_ping_packet(58, 0x5801U, 6234, 10678, 0U, POTR_PING_STATE_NORMAL),
-        test_ports[0]); // [手順] - PING を送信して N:1 peer を作成するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    // [手順] - PING を送信して N:1 peer を作成するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    int actual_ret_send_ping1 =
+        send_udp_packet(make_plain_ping_packet(58, 0x5801U, 6234, 10678, 0U, POTR_PING_STATE_NORMAL), test_ports[0]);
     ASSERT_EQ(0, actual_ret_send_ping1); // [状態確認] - send_udp_packet() の戻り値が 0 であること。
-    bool actual_ret_wait_41 =
-        tryWaitForOutput(recv_h_, "接続確立", 3000); // [手順] - RECIEVER が peer の "接続確立" を出力するまで待機する。
+    // [手順] - RECIEVER が peer の "接続確立" を出力するまで待機する。
+    bool actual_ret_wait_41 = tryWaitForOutput(recv_h_, "接続確立", 3000);
     ASSERT_TRUE(
         actual_ret_wait_41); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
 
-    int actual_ret_send_fin = send_udp_packet(
-        make_plain_fin_packet(58, 0x5801U, 6234, 10678, 1U, true),
-        test_ports[0]); // [手順] - 未到達の通番 1 を目標とする FIN を送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    // [手順] - 未到達の通番 1 を目標とする FIN を送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    int actual_ret_send_fin = send_udp_packet(make_plain_fin_packet(58, 0x5801U, 6234, 10678, 1U, true), test_ports[0]);
     ASSERT_EQ(0, actual_ret_send_fin); // [状態確認] - send_udp_packet() の戻り値が 0 であること。
-    bool actual_ret_wait_fin_pending = wait_for_stderr(
-        recv_h_, "FIN pending",
-        3000U); // [手順] - RECIEVER が FIN の pending 状態への登録を示す "FIN pending" を出力するまで待機する。
+    // [手順] - RECIEVER が FIN の pending 状態への登録を示す "FIN pending" を出力するまで待機する。
+    bool actual_ret_wait_fin_pending = wait_for_stderr(recv_h_, "FIN pending", 3000U);
     ASSERT_TRUE(
         actual_ret_wait_fin_pending); // [確認_正常系] - "FIN pending" を探した wait_for_stderr() の戻り値が true であること。(FIN が pending 状態に登録されたことの確認)
-    int actual_ret_send_data = send_udp_packet(
-        make_plain_data_packet(58, 0x5801U, 6234, 10678, 0U, payload),
-        test_ports[0]); // [手順] - 通番 0 の DATA で pending FIN の目標に到達させるため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    // [手順] - 通番 0 の DATA で pending FIN の目標に到達させるため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    int actual_ret_send_data =
+        send_udp_packet(make_plain_data_packet(58, 0x5801U, 6234, 10678, 0U, payload), test_ports[0]);
     ASSERT_EQ(0, actual_ret_send_data); // [状態確認] - send_udp_packet() の戻り値が 0 であること。
-    bool actual_ret_wait_42 =
-        tryWaitForOutput(recv_h_, payload, 3000); // [手順] - FIN 完了前に RECIEVER が payload を出力するまで待機する。
+    // [手順] - FIN 完了前に RECIEVER が payload を出力するまで待機する。
+    bool actual_ret_wait_42 = tryWaitForOutput(recv_h_, payload, 3000);
     ASSERT_TRUE(actual_ret_wait_42); // [確認_正常系] - payload を待つ tryWaitForOutput() の戻り値が true であること。
-    bool actual_ret_wait_43 =
-        tryWaitForOutput(recv_h_, "切断検知",
-                         3000); // [手順] - RECIEVER が pending FIN による peer の "切断検知" を出力するまで待機する。
+    // [手順] - RECIEVER が pending FIN による peer の "切断検知" を出力するまで待機する。
+    bool actual_ret_wait_43 = tryWaitForOutput(recv_h_, "切断検知", 3000);
     ASSERT_TRUE(
         actual_ret_wait_43); // [確認_正常系] - "切断検知" を待つ tryWaitForOutput() の戻り値が true であること。
 
-    int actual_ret_send_ping2 = send_udp_packet(
-        make_plain_ping_packet(58, 0x5802U, 6235, 10679, 0U, POTR_PING_STATE_NORMAL),
-        test_ports[0]); // [手順] - 切断後に別セッションの PING を送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    // [手順] - 切断後に別セッションの PING を送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    int actual_ret_send_ping2 =
+        send_udp_packet(make_plain_ping_packet(58, 0x5802U, 6235, 10679, 0U, POTR_PING_STATE_NORMAL), test_ports[0]);
     ASSERT_EQ(0, actual_ret_send_ping2); // [状態確認] - send_udp_packet() の戻り値が 0 であること。
-    int actual_ret_send_recovery = send_udp_packet(
-        make_plain_data_packet(58, 0x5802U, 6235, 10679, 0U, recovery_payload),
-        test_ports[0]); // [手順] - 新しい peer から DATA を送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    // [手順] - 新しい peer から DATA を送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    int actual_ret_send_recovery =
+        send_udp_packet(make_plain_data_packet(58, 0x5802U, 6235, 10679, 0U, recovery_payload), test_ports[0]);
     ASSERT_EQ(0, actual_ret_send_recovery); // [状態確認] - send_udp_packet() の戻り値が 0 であること。
-    bool actual_ret_wait_44 =
-        tryWaitForOutput(recv_h_, recovery_payload,
-                         3000); // [手順] - RECIEVER が新しい peer の recovery_payload を出力するまで待機する。
+    // [手順] - RECIEVER が新しい peer の recovery_payload を出力するまで待機する。
+    bool actual_ret_wait_44 = tryWaitForOutput(recv_h_, recovery_payload, 3000);
 
-    interruptProcess(
-        recv_h_); // [手順] - RECEIVER に SIGINT (Ctrl + C) を入力するため、RECEIVER のハンドルを指定して interruptProcess() を呼び出す。
+    // [手順] - RECEIVER に SIGINT (Ctrl + C) を入力するため、RECEIVER のハンドルを指定して interruptProcess() を呼び出す。
+    interruptProcess(recv_h_);
     int receiver_exit = waitForExit(recv_h_, 3000); // [手順] - RECEIVER が終了するまで待機する。
 
     // Assert
@@ -1105,12 +1084,11 @@ TEST_F(porterSendRecvTest, health_timeout_clears_pending_fin_before_new_session)
     const string first_payload = "before-timeout-pending"; // [状態] - timeout 前後のメッセージを 2 種類用意する。
     // health timeout は最後の受信から数えるため、受信の表示待ちと FIN の送信が CI の負荷で延びても、
     // FIN の 150 ms 後の確認より前に期限が来ないよう、十分に長くする。
-    string config_path = cfg.setUdpHealthTimeout("1000ms")
-                             .addUnicastService(55, test_ports[0])
-                             .build(); // [状態] - health timeout 1000 ms の unicast サービスを払い出したポート で定義する。
+    // [状態] - health timeout 1000 ms の unicast サービスを払い出したポート で定義する。
+    string config_path = cfg.setUdpHealthTimeout("1000ms").addUnicastService(55, test_ports[0]).build();
 
-    recv_h_ =
-        startProcessAsync(recv_path, {"receiver", config_path, "55"}, makeOpts()); // [状態] - RECIEVER を起動する。
+    // [状態] - RECIEVER を起動する。
+    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "55"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
@@ -1119,37 +1097,36 @@ TEST_F(porterSendRecvTest, health_timeout_clears_pending_fin_before_new_session)
     // Pre-Assert
 
     // Act
-    int actual_ret_send_first = send_udp_packet(
-        make_plain_data_packet(55, 0x5501U, 3234, 7678, 0U, first_payload),
-        test_ports[0]); // [手順] - 1 つ目のセッションで DATA を送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    // [手順] - 1 つ目のセッションで DATA を送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    int actual_ret_send_first =
+        send_udp_packet(make_plain_data_packet(55, 0x5501U, 3234, 7678, 0U, first_payload), test_ports[0]);
     ASSERT_EQ(0, actual_ret_send_first); // [状態確認] - send_udp_packet() の戻り値が 0 であること。
-    bool actual_ret_wait_46 =
-        tryWaitForOutput(recv_h_, first_payload, 3000); // [手順] - RECIEVER が受信を出力するまで待機する。
+    // [手順] - RECIEVER が受信を出力するまで待機する。
+    bool actual_ret_wait_46 = tryWaitForOutput(recv_h_, first_payload, 3000);
     ASSERT_TRUE(
         actual_ret_wait_46); // [確認_正常系] - first_payload を待つ tryWaitForOutput() の戻り値が true であること。
 
-    int actual_ret_send_fin = send_udp_packet(
-        make_plain_fin_packet(55, 0x5501U, 3234, 7678, 2U, true),
-        test_ports[0]); // [手順] - 未到達の target (通番 2) を指す FIN を送信し pending FIN 状態にするため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    // [手順] - 未到達の target (通番 2) を指す FIN を送信し pending FIN 状態にするため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    int actual_ret_send_fin = send_udp_packet(make_plain_fin_packet(55, 0x5501U, 3234, 7678, 2U, true), test_ports[0]);
     ASSERT_EQ(0, actual_ret_send_fin); // [状態確認] - send_udp_packet() の戻り値が 0 であること。
     sleep_ms(150);                     // [手順] - 150 ms を指定して sleep_ms() を呼び出す。
     size_t actual_ret_find_disc_early = getStdout(recv_h_).find("切断検知");
-    bool actual_ret_wait_47 = tryWaitForOutput(
-        recv_h_, "切断検知", 3000); // [手順] - health timeout により RECIEVER が "切断検知" を出力するまで待機する。
+    // [手順] - health timeout により RECIEVER が "切断検知" を出力するまで待機する。
+    bool actual_ret_wait_47 = tryWaitForOutput(recv_h_, "切断検知", 3000);
     ASSERT_TRUE(
         actual_ret_wait_47); // [確認_正常系] - "切断検知" を待つ tryWaitForOutput() の戻り値が true であること。
 
-    int actual_ret_send_payload = send_udp_packet(
-        make_plain_data_packet(55, 0x5502U, 3235, 7679, 0U, payload),
-        test_ports[0]); // [手順] - 新しいセッション ID で DATA を送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    // [手順] - 新しいセッション ID で DATA を送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    int actual_ret_send_payload =
+        send_udp_packet(make_plain_data_packet(55, 0x5502U, 3235, 7679, 0U, payload), test_ports[0]);
     ASSERT_EQ(0, actual_ret_send_payload); // [状態確認] - send_udp_packet() の戻り値が 0 であること。
-    bool actual_ret_wait_48 =
-        tryWaitForOutput(recv_h_, payload, 3000); // [手順] - RECIEVER が新セッションの受信を出力するまで待機する。
-    sleep_ms(
-        150); // [手順] - stale な pending FIN による誤切断がないか観察するため、150 ms を指定して sleep_ms() を呼び出す。
+    // [手順] - RECIEVER が新セッションの受信を出力するまで待機する。
+    bool actual_ret_wait_48 = tryWaitForOutput(recv_h_, payload, 3000);
+    // [手順] - stale な pending FIN による誤切断がないか観察するため、150 ms を指定して sleep_ms() を呼び出す。
+    sleep_ms(150);
 
-    interruptProcess(
-        recv_h_); // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    interruptProcess(recv_h_);
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
@@ -1182,21 +1159,20 @@ TEST_F(porterSendRecvTest, unicast_recent_data_defers_ping_until_last_data_inter
 {
     // Arrange
     PorterConfigBuilder cfg;
-    string config_path = cfg.setUdpHealthInterval("500ms")
-                             .setUdpHealthTimeout("1500ms")
-                             .addUnicastService(14, test_ports[0])
-                             .build(); // [状態] - PING 周期 500 ms の unicast サービスを払い出したポート で定義する。
+    // [状態] - PING 周期 500 ms の unicast サービスを払い出したポート で定義する。
+    string config_path =
+        cfg.setUdpHealthInterval("500ms").setUdpHealthTimeout("1500ms").addUnicastService(14, test_ports[0]).build();
 
-    recv_h_ =
-        startProcessAsync(recv_path, {"receiver", config_path, "14"}, makeOpts()); // [状態] - RECIEVER を起動する。
+    // [状態] - RECIEVER を起動する。
+    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "14"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
 
-    send_h_ = startProcessAsync(send_path, {"sender", "-l", "VERBOSE", config_path, "14"},
-                                makeOpts()); // [状態] - SENDER を VERBOSE トレース付きで起動する。
-    ASSERT_NE(nullptr, send_h_);             // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
+    // [状態] - SENDER を VERBOSE トレース付きで起動する。
+    send_h_ = startProcessAsync(send_path, {"sender", "-l", "VERBOSE", config_path, "14"}, makeOpts());
+    ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(send_h_, "porter-test[sender:", 5000)); // [状態] - SENDER がプロンプトを出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
@@ -1204,45 +1180,41 @@ TEST_F(porterSendRecvTest, unicast_recent_data_defers_ping_until_last_data_inter
     // Pre-Assert
 
     // Act
-    bool actual_ret_write_delay1 = writeLineStdin(
-        send_h_,
-        "send ping-delay-1"); // [手順] - 1 通目の送信コマンド "send ping-delay-1" と SENDER のハンドルを指定して writeLineStdin() を呼び出す。
+    // [手順] - 1 通目の送信コマンド "send ping-delay-1" と SENDER のハンドルを指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_delay1 = writeLineStdin(send_h_, "send ping-delay-1");
     ASSERT_TRUE(actual_ret_write_delay1); // [状態確認] - writeLineStdin() の戻り値が true であること。
-    bool actual_ret_wait_51 = tryWaitForOutput(
-        send_h_, "porter-test[sender:", 3000); // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    bool actual_ret_wait_51 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
     ASSERT_TRUE(
         actual_ret_wait_51); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
-    bool actual_ret_wait_52 =
-        tryWaitForOutput(recv_h_, "ping-delay-1", 3000); // [手順] - RECIEVER が "ping-delay-1" を出力するまで待機する。
+    // [手順] - RECIEVER が "ping-delay-1" を出力するまで待機する。
+    bool actual_ret_wait_52 = tryWaitForOutput(recv_h_, "ping-delay-1", 3000);
     ASSERT_TRUE(
         actual_ret_wait_52); // [確認_正常系] - "ping-delay-1" を待つ tryWaitForOutput() の戻り値が true であること。
 
     sleep_ms(250); // [手順] - PING 周期の半分の 250 [ms] を指定して sleep_ms() を呼び出す。
-    bool actual_ret_write_delay2 = writeLineStdin(
-        send_h_,
-        "send ping-delay-2"); // [手順] - recent DATA を更新する 2 通目の送信コマンド "send ping-delay-2" と SENDER のハンドルを指定して writeLineStdin() を呼び出す。
+    // [手順] - recent DATA を更新する 2 通目の送信コマンド "send ping-delay-2" と SENDER のハンドルを指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_delay2 = writeLineStdin(send_h_, "send ping-delay-2");
     ASSERT_TRUE(actual_ret_write_delay2); // [状態確認] - writeLineStdin() の戻り値が true であること。
-    bool actual_ret_wait_53 = tryWaitForOutput(
-        send_h_, "porter-test[sender:", 3000); // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    bool actual_ret_wait_53 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
     ASSERT_TRUE(
         actual_ret_wait_53); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
-    bool actual_ret_wait_54 =
-        tryWaitForOutput(recv_h_, "ping-delay-2", 3000); // [手順] - RECIEVER が "ping-delay-2" を出力するまで待機する。
+    // [手順] - RECIEVER が "ping-delay-2" を出力するまで待機する。
+    bool actual_ret_wait_54 = tryWaitForOutput(recv_h_, "ping-delay-2", 3000);
 
-    bool actual_ret_wait_suppress = wait_for_stderr(
-        send_h_, "suppress PING due to recent DATA",
-        10000U); // [手順] - SENDER が "suppress PING due to recent DATA" を出力するまで待機する。
-    bool actual_ret_wait_ping = wait_for_stderr(
-        send_h_, "health[service_id=14]: PING seq=",
-        10000U); // [手順] - SENDER が "health[service_id=14]: PING seq=" を出力するまで待機する。
+    // [手順] - SENDER が "suppress PING due to recent DATA" を出力するまで待機する。
+    bool actual_ret_wait_suppress = wait_for_stderr(send_h_, "suppress PING due to recent DATA", 10000U);
+    // [手順] - SENDER が "health[service_id=14]: PING seq=" を出力するまで待機する。
+    bool actual_ret_wait_ping = wait_for_stderr(send_h_, "health[service_id=14]: PING seq=", 10000U);
 
-    bool actual_ret_write_exit = writeLineStdin(
-        send_h_, "exit"); // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
     ASSERT_TRUE(actual_ret_write_exit); // [状態確認] - writeLineStdin() の戻り値が true であること。
     int actual_ret_send_exit = waitForExit(send_h_, 5000);
 
-    interruptProcess(
-        recv_h_); // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    interruptProcess(recv_h_);
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
@@ -1293,13 +1265,12 @@ TEST_F(porterSendRecvTest, bidir_echo)
 {
     // Arrange
     PorterConfigBuilder cfg;
-    string config_path =
-        cfg.addUnicastBidirService(20, test_ports[0])
-            .build(); // [状態] - 127.0.0.1 の払い出したポートを送受信に利用する unicast_bidir サービスを定義する。
+    // [状態] - 127.0.0.1 の払い出したポートを送受信に利用する unicast_bidir サービスを定義する。
+    string config_path = cfg.addUnicastBidirService(20, test_ports[0]).build();
 
     // RECIEVER を先に起動してリスナー確立を待つ
-    recv_h_ =
-        startProcessAsync(recv_path, {"receiver", config_path, "20"}, makeOpts()); // [状態] - RECIEVER を起動する。
+    // [状態] - RECIEVER を起動する。
+    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "20"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
@@ -1325,28 +1296,27 @@ TEST_F(porterSendRecvTest, bidir_echo)
     // Pre-Assert
 
     // Act
-    bool actual_ret_write_message = writeLineStdin(
-        send_h_,
-        "send bidir-test"); // [手順] - SENDER のハンドルと "bidir-test" の送信コマンドを指定して writeLineStdin() を呼び出す。
+    // [手順] - SENDER のハンドルと "bidir-test" の送信コマンドを指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_message = writeLineStdin(send_h_, "send bidir-test");
     ASSERT_TRUE(actual_ret_write_message);
     // [状態確認] - "send bidir-test" を入力する writeLineStdin() の戻り値が true であること。
-    bool actual_ret_wait_60 =
-        tryWaitForOutput(send_h_, "送信完了。", 3000); // [手順] - SENDER が "送信完了。" を出力するまで待機する。
+    // [手順] - SENDER が "送信完了。" を出力するまで待機する。
+    bool actual_ret_wait_60 = tryWaitForOutput(send_h_, "送信完了。", 3000);
     ASSERT_TRUE(
         actual_ret_wait_60); // [確認_正常系] - "送信完了。" を待つ tryWaitForOutput() の戻り値が true であること。
-    bool actual_ret_write_exit = writeLineStdin(
-        send_h_, "exit"); // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
     ASSERT_TRUE(actual_ret_write_exit);
     // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
 
     int send_exit = waitForExit(send_h_, 5000); // [手順] - SENDER が終了するまで待機する。
 
-    bool actual_ret_wait_61 =
-        tryWaitForOutput(recv_h_, "bidir-test", 3000); // [手順] - RECIEVER が "bidir-test" を出力するまで待機する。
+    // [手順] - RECIEVER が "bidir-test" を出力するまで待機する。
+    bool actual_ret_wait_61 = tryWaitForOutput(recv_h_, "bidir-test", 3000);
 
     // RECIEVER を停止して出力を回収する
-    interruptProcess(
-        recv_h_); // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    interruptProcess(recv_h_);
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
@@ -1370,12 +1340,11 @@ TEST_F(porterSendRecvTest, encrypted_unicast_drops_plain_udp_packet)
 {
     // Arrange
     PorterConfigBuilder cfg;
-    string config_path =
-        cfg.addUnicastService(30, test_ports[0], "127.0.0.1", "mysecretphrase")
-            .build(); // [状態] - パスフレーズ "mysecretphrase" で暗号化した unicast サービスを払い出したポート で定義する。
+    // [状態] - パスフレーズ "mysecretphrase" で暗号化した unicast サービスを払い出したポート で定義する。
+    string config_path = cfg.addUnicastService(30, test_ports[0], "127.0.0.1", "mysecretphrase").build();
 
-    recv_h_ =
-        startProcessAsync(recv_path, {"receiver", config_path, "30"}, makeOpts()); // [状態] - RECIEVER を起動する。
+    // [状態] - RECIEVER を起動する。
+    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "30"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
@@ -1384,43 +1353,41 @@ TEST_F(porterSendRecvTest, encrypted_unicast_drops_plain_udp_packet)
     // Pre-Assert
 
     // Act
-    int actual_ret_send_packet = send_udp_packet(
-        make_plain_data_packet(30, 0x1001U, 1234, 5678, 0U, "plain-should-drop"),
-        test_ports[0]); // [手順] - 平文の DATA パケット "plain-should-drop" を UDP で直接送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    // [手順] - 平文の DATA パケット "plain-should-drop" を UDP で直接送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    int actual_ret_send_packet =
+        send_udp_packet(make_plain_data_packet(30, 0x1001U, 1234, 5678, 0U, "plain-should-drop"), test_ports[0]);
     ASSERT_EQ(0, actual_ret_send_packet);
     // [状態確認] - send_udp_packet() の戻り値が 0 であること。
     sleep_ms(300); // [手順] - 破棄処理を待つため、300 ms を指定して sleep_ms() を呼び出す。
 
-    send_h_ = startProcessAsync(
-        send_path, {"sender", config_path, "30"},
-        makeOpts()); // [手順] - 暗号化設定の SENDER を起動するため、起動引数を指定して startProcessAsync() を呼び出す。
+    // [手順] - 暗号化設定の SENDER を起動するため、起動引数を指定して startProcessAsync() を呼び出す。
+    send_h_ = startProcessAsync(send_path, {"sender", config_path, "30"}, makeOpts());
     ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    bool actual_ret_wait_63 = tryWaitForOutput(
-        send_h_, "porter-test[sender:", 5000); // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    bool actual_ret_wait_63 = tryWaitForOutput(send_h_, "porter-test[sender:", 5000);
     ASSERT_TRUE(
         actual_ret_wait_63); // [状態確認] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
 
-    bool actual_ret_write_message = writeLineStdin(
-        send_h_,
-        "send encrypted-ok"); // [手順] - 暗号化経路で "encrypted-ok" を送信するため、SENDER のハンドルとコマンドを指定して writeLineStdin() を呼び出す。
+    // [手順] - 暗号化経路で "encrypted-ok" を送信するため、SENDER のハンドルとコマンドを指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_message = writeLineStdin(send_h_, "send encrypted-ok");
     ASSERT_TRUE(actual_ret_write_message);
     // [状態確認] - "send encrypted-ok" を入力する writeLineStdin() の戻り値が true であること。
-    bool actual_ret_wait_64 = tryWaitForOutput(
-        send_h_, "porter-test[sender:", 3000); // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    bool actual_ret_wait_64 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
     ASSERT_TRUE(
         actual_ret_wait_64); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
-    bool actual_ret_write_exit = writeLineStdin(
-        send_h_, "exit"); // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
     ASSERT_TRUE(actual_ret_write_exit);
     // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
 
     int actual_ret_send_exit = waitForExit(send_h_, 5000); // [手順] - SENDER が終了するまで待機する。
 
-    bool actual_ret_wait_65 =
-        tryWaitForOutput(recv_h_, "encrypted-ok", 3000); // [手順] - RECIEVER が暗号化経路の受信を出力するまで待機する。
+    // [手順] - RECIEVER が暗号化経路の受信を出力するまで待機する。
+    bool actual_ret_wait_65 = tryWaitForOutput(recv_h_, "encrypted-ok", 3000);
 
-    interruptProcess(
-        recv_h_); // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    interruptProcess(recv_h_);
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
@@ -1454,14 +1421,16 @@ TEST_F(porterSendRecvTest, encrypted_n1_bad_tag_does_not_consume_peer_slot)
      * 本テストでは PorterConfigBuilder が 1 ファイル内に同じ service_id の複数定義を持てないため、
      * server/client 用に別ファイルを生成して同一 service_id の構成を模擬する。
      */
-    string server_config_path = server_cfg.addUnicastBidirN1Service(50, test_ports[0], 1, "0.0.0.0", "mysecretphrase")
-                                    .build(); // [状態] - 暗号化 N:1 サーバー (peer 上限 1) を払い出したポート で定義する。
-    string client_config_path = client_cfg.addUnicastBidirService(50, test_ports[0], "127.0.0.1", "mysecretphrase")
-                                    .build(); // [状態] - 同じパスフレーズのクライアント側サービスを定義する。
+    // [状態] - 暗号化 N:1 サーバー (peer 上限 1) を払い出したポート で定義する。
+    string server_config_path =
+        server_cfg.addUnicastBidirN1Service(50, test_ports[0], 1, "0.0.0.0", "mysecretphrase").build();
+    // [状態] - 同じパスフレーズのクライアント側サービスを定義する。
+    string client_config_path =
+        client_cfg.addUnicastBidirService(50, test_ports[0], "127.0.0.1", "mysecretphrase").build();
 
-    recv_h_ = startProcessAsync(recv_path, {"receiver", server_config_path, "50"},
-                                makeOpts()); // [状態] - RECIEVER (N:1 サーバー) を起動する。
-    ASSERT_NE(nullptr, recv_h_);             // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
+    // [状態] - RECIEVER (N:1 サーバー) を起動する。
+    recv_h_ = startProcessAsync(recv_path, {"receiver", server_config_path, "50"}, makeOpts());
+    ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
@@ -1469,60 +1438,58 @@ TEST_F(porterSendRecvTest, encrypted_n1_bad_tag_does_not_consume_peer_slot)
     // Pre-Assert
 
     // Act
-    int actual_ret_send_packet = send_udp_packet(
-        make_invalid_encrypted_ping_packet(50, 0x2001U, 2234, 6678, 0U),
-        test_ports[0]); // [手順] - 認証タグ不正の暗号化 PING パケットを UDP で直接送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    // [手順] - 認証タグ不正の暗号化 PING パケットを UDP で直接送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    int actual_ret_send_packet =
+        send_udp_packet(make_invalid_encrypted_ping_packet(50, 0x2001U, 2234, 6678, 0U), test_ports[0]);
     ASSERT_EQ(0, actual_ret_send_packet);
     // [状態確認] - send_udp_packet() の戻り値が 0 であること。
     sleep_ms(300); // [手順] - 破棄処理を待つため、300 ms を指定して sleep_ms() を呼び出す。
 
     size_t actual_ret_find_connection = getStdout(recv_h_).find("接続確立");
 
-    send_h_ = startProcessAsync(
-        send_path, {"sender", client_config_path, "50"},
-        makeOpts()); // [手順] - 正規のクライアントを起動するため、起動引数を指定して startProcessAsync() を呼び出す。
+    // [手順] - 正規のクライアントを起動するため、起動引数を指定して startProcessAsync() を呼び出す。
+    send_h_ = startProcessAsync(send_path, {"sender", client_config_path, "50"}, makeOpts());
     ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    bool actual_ret_wait_67 =
-        tryWaitForOutput(send_h_, "双方向モード", 5000); // [手順] - SENDER が "双方向モード" を出力するまで待機する。
+    // [手順] - SENDER が "双方向モード" を出力するまで待機する。
+    bool actual_ret_wait_67 = tryWaitForOutput(send_h_, "双方向モード", 5000);
     ASSERT_TRUE(
         actual_ret_wait_67); // [状態確認] - "双方向モード" を待つ tryWaitForOutput() の戻り値が true であること。
-    bool actual_ret_wait_68 = tryWaitForOutput(
-        send_h_, "porter-test[sender:", 3000); // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    bool actual_ret_wait_68 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
     ASSERT_TRUE(
         actual_ret_wait_68); // [状態確認] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
 
     /* 状態変化時の割り込み PING により、双方向 CONNECTED が 2 周期未満で成立することを確認する。 */
     /* TCP は接続確立の完了後に最初の PING 周期へ入るため、UDP より少し余裕を持たせる。 */
-    bool actual_ret_wait_69 =
-        tryWaitForOutput(recv_h_, "接続確立", 2800); // [手順] - 双方が "接続確立" を出力するまで待機する。
+    // [手順] - 双方が "接続確立" を出力するまで待機する。
+    bool actual_ret_wait_69 = tryWaitForOutput(recv_h_, "接続確立", 2800);
     ASSERT_TRUE(
         actual_ret_wait_69); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
-    bool actual_ret_wait_70 =
-        tryWaitForOutput(send_h_, "接続確立", 2800); // [手順] - SENDER が "接続確立" を出力するまで待機する。
+    // [手順] - SENDER が "接続確立" を出力するまで待機する。
+    bool actual_ret_wait_70 = tryWaitForOutput(send_h_, "接続確立", 2800);
     ASSERT_TRUE(
         actual_ret_wait_70); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
 
-    bool actual_ret_write_message = writeLineStdin(
-        send_h_,
-        "send n1-secure-ok"); // [手順] - 正規クライアントから "n1-secure-ok" を送信するため、SENDER のハンドルとコマンドを指定して writeLineStdin() を呼び出す。
+    // [手順] - 正規クライアントから "n1-secure-ok" を送信するため、SENDER のハンドルとコマンドを指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_message = writeLineStdin(send_h_, "send n1-secure-ok");
     ASSERT_TRUE(actual_ret_write_message);
     // [状態確認] - "send n1-secure-ok" を入力する writeLineStdin() の戻り値が true であること。
-    bool actual_ret_wait_71 = tryWaitForOutput(
-        send_h_, "porter-test[sender:", 3000); // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    bool actual_ret_wait_71 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
     ASSERT_TRUE(
         actual_ret_wait_71); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
-    bool actual_ret_write_exit = writeLineStdin(
-        send_h_, "exit"); // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
     ASSERT_TRUE(actual_ret_write_exit);
     // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
 
     int actual_ret_send_exit = waitForExit(send_h_, 5000); // [手順] - SENDER が終了するまで待機する。
 
-    bool actual_ret_wait_72 =
-        tryWaitForOutput(recv_h_, "n1-secure-ok", 3000); // [手順] - RECIEVER が受信を出力するまで待機する。
+    // [手順] - RECIEVER が受信を出力するまで待機する。
+    bool actual_ret_wait_72 = tryWaitForOutput(recv_h_, "n1-secure-ok", 3000);
 
-    interruptProcess(
-        recv_h_); // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    interruptProcess(recv_h_);
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
@@ -1553,14 +1520,14 @@ TEST_F(porterSendRecvTest, n1_initial_plain_data_does_not_consume_peer_slot)
     // Arrange
     PorterConfigBuilder server_cfg;
     PorterConfigBuilder client_cfg;
-    string server_config_path = server_cfg.addUnicastBidirN1Service(52, test_ports[0], 1, "0.0.0.0")
-                                    .build(); // [状態] - N:1 サーバー (peer 上限 1) を払い出したポート で定義する。
-    string client_config_path = client_cfg.addUnicastBidirService(52, test_ports[0])
-                                    .build(); // [状態] - クライアント側の unicast_bidir サービスを定義する。
+    // [状態] - N:1 サーバー (peer 上限 1) を払い出したポート で定義する。
+    string server_config_path = server_cfg.addUnicastBidirN1Service(52, test_ports[0], 1, "0.0.0.0").build();
+    // [状態] - クライアント側の unicast_bidir サービスを定義する。
+    string client_config_path = client_cfg.addUnicastBidirService(52, test_ports[0]).build();
 
-    recv_h_ = startProcessAsync(recv_path, {"receiver", server_config_path, "52"},
-                                makeOpts()); // [状態] - RECIEVER (N:1 サーバー) を起動する。
-    ASSERT_NE(nullptr, recv_h_);             // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
+    // [状態] - RECIEVER (N:1 サーバー) を起動する。
+    recv_h_ = startProcessAsync(recv_path, {"receiver", server_config_path, "52"}, makeOpts());
+    ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
@@ -1568,9 +1535,9 @@ TEST_F(porterSendRecvTest, n1_initial_plain_data_does_not_consume_peer_slot)
     // Pre-Assert
 
     // Act
-    int actual_ret_send_packet = send_udp_packet(
-        make_plain_data_packet(52, 0x3001U, 3234, 7678, 0U, "plain-n1-drop"),
-        test_ports[0]); // [手順] - 未知 peer からの初回 DATA "plain-n1-drop" を UDP で直接送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    // [手順] - 未知 peer からの初回 DATA "plain-n1-drop" を UDP で直接送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
+    int actual_ret_send_packet =
+        send_udp_packet(make_plain_data_packet(52, 0x3001U, 3234, 7678, 0U, "plain-n1-drop"), test_ports[0]);
     ASSERT_EQ(0, actual_ret_send_packet);
     // [状態確認] - send_udp_packet() の戻り値が 0 であること。
     sleep_ms(300); // [手順] - 破棄処理を待つため、300 ms を指定して sleep_ms() を呼び出す。
@@ -1578,48 +1545,46 @@ TEST_F(porterSendRecvTest, n1_initial_plain_data_does_not_consume_peer_slot)
     size_t actual_ret_find_connection = getStdout(recv_h_).find("接続確立");
     size_t actual_ret_find_plain = getStdout(recv_h_).find("plain-n1-drop");
 
-    send_h_ = startProcessAsync(
-        send_path, {"sender", client_config_path, "52"},
-        makeOpts()); // [手順] - 正規のクライアントを起動するため、起動引数を指定して startProcessAsync() を呼び出す。
+    // [手順] - 正規のクライアントを起動するため、起動引数を指定して startProcessAsync() を呼び出す。
+    send_h_ = startProcessAsync(send_path, {"sender", client_config_path, "52"}, makeOpts());
     ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    bool actual_ret_wait_74 =
-        tryWaitForOutput(send_h_, "双方向モード", 5000); // [手順] - SENDER が "双方向モード" を出力するまで待機する。
+    // [手順] - SENDER が "双方向モード" を出力するまで待機する。
+    bool actual_ret_wait_74 = tryWaitForOutput(send_h_, "双方向モード", 5000);
     ASSERT_TRUE(
         actual_ret_wait_74); // [状態確認] - "双方向モード" を待つ tryWaitForOutput() の戻り値が true であること。
-    bool actual_ret_wait_75 = tryWaitForOutput(
-        send_h_, "porter-test[sender:", 3000); // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    bool actual_ret_wait_75 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
     ASSERT_TRUE(
         actual_ret_wait_75); // [状態確認] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
-    bool actual_ret_wait_76 =
-        tryWaitForOutput(recv_h_, "接続確立", 5000); // [手順] - 双方が "接続確立" を出力するまで待機する。
+    // [手順] - 双方が "接続確立" を出力するまで待機する。
+    bool actual_ret_wait_76 = tryWaitForOutput(recv_h_, "接続確立", 5000);
     ASSERT_TRUE(
         actual_ret_wait_76); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
-    bool actual_ret_wait_77 =
-        tryWaitForOutput(send_h_, "接続確立", 5000); // [手順] - SENDER が "接続確立" を出力するまで待機する。
+    // [手順] - SENDER が "接続確立" を出力するまで待機する。
+    bool actual_ret_wait_77 = tryWaitForOutput(send_h_, "接続確立", 5000);
     ASSERT_TRUE(
         actual_ret_wait_77); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
 
-    bool actual_ret_write_message = writeLineStdin(
-        send_h_,
-        "send n1-after-ping-ok"); // [手順] - 正規クライアントから "n1-after-ping-ok" を送信するため、SENDER のハンドルとコマンドを指定して writeLineStdin() を呼び出す。
+    // [手順] - 正規クライアントから "n1-after-ping-ok" を送信するため、SENDER のハンドルとコマンドを指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_message = writeLineStdin(send_h_, "send n1-after-ping-ok");
     ASSERT_TRUE(actual_ret_write_message);
     // [状態確認] - "send n1-after-ping-ok" を入力する writeLineStdin() の戻り値が true であること。
-    bool actual_ret_wait_78 = tryWaitForOutput(
-        send_h_, "porter-test[sender:", 3000); // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    bool actual_ret_wait_78 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
     ASSERT_TRUE(
         actual_ret_wait_78); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
-    bool actual_ret_write_exit = writeLineStdin(
-        send_h_, "exit"); // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
     ASSERT_TRUE(actual_ret_write_exit);
     // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
 
     int actual_ret_send_exit = waitForExit(send_h_, 5000); // [手順] - SENDER が終了するまで待機する。
 
-    bool actual_ret_wait_79 =
-        tryWaitForOutput(recv_h_, "n1-after-ping-ok", 3000); // [手順] - RECIEVER が受信を出力するまで待機する。
+    // [手順] - RECIEVER が受信を出力するまで待機する。
+    bool actual_ret_wait_79 = tryWaitForOutput(recv_h_, "n1-after-ping-ok", 3000);
 
-    interruptProcess(
-        recv_h_); // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    interruptProcess(recv_h_);
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
@@ -1653,21 +1618,23 @@ TEST_F(porterSendRecvTest, encrypted_n1_client_reaches_connected_before_send)
     // Arrange
     PorterConfigBuilder server_cfg;
     PorterConfigBuilder client_cfg;
-    string server_config_path = server_cfg.addUnicastBidirN1Service(51, test_ports[0], 1, "0.0.0.0", "mysecretphrase")
-                                    .build(); // [状態] - 暗号化 N:1 サーバーを払い出したポート で定義する。
-    string client_config_path = client_cfg.addUnicastBidirService(51, test_ports[0], "127.0.0.1", "mysecretphrase")
-                                    .build(); // [状態] - 同じパスフレーズのクライアント側サービスを定義する。
+    // [状態] - 暗号化 N:1 サーバーを払い出したポート で定義する。
+    string server_config_path =
+        server_cfg.addUnicastBidirN1Service(51, test_ports[0], 1, "0.0.0.0", "mysecretphrase").build();
+    // [状態] - 同じパスフレーズのクライアント側サービスを定義する。
+    string client_config_path =
+        client_cfg.addUnicastBidirService(51, test_ports[0], "127.0.0.1", "mysecretphrase").build();
 
-    recv_h_ = startProcessAsync(recv_path, {"receiver", server_config_path, "51"},
-                                makeOpts()); // [状態] - RECIEVER (N:1 サーバー) を起動する。
-    ASSERT_NE(nullptr, recv_h_);             // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
+    // [状態] - RECIEVER (N:1 サーバー) を起動する。
+    recv_h_ = startProcessAsync(recv_path, {"receiver", server_config_path, "51"}, makeOpts());
+    ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
 
-    send_h_ = startProcessAsync(send_path, {"sender", client_config_path, "51"},
-                                makeOpts()); // [状態] - SENDER (クライアント) を起動する。
-    ASSERT_NE(nullptr, send_h_);             // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
+    // [状態] - SENDER (クライアント) を起動する。
+    send_h_ = startProcessAsync(send_path, {"sender", client_config_path, "51"}, makeOpts());
+    ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(send_h_, "双方向モード", 5000)); // [状態] - SENDER が "双方向モード" を出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
@@ -1678,36 +1645,35 @@ TEST_F(porterSendRecvTest, encrypted_n1_client_reaches_connected_before_send)
     // Pre-Assert
 
     // Act
-    bool actual_ret_wait_83 = tryWaitForOutput(
-        recv_h_, "接続確立", 2800); // [手順] - サーバー側の RECIEVER が "接続確立" を出力するまで待機する。
+    // [手順] - サーバー側の RECIEVER が "接続確立" を出力するまで待機する。
+    bool actual_ret_wait_83 = tryWaitForOutput(recv_h_, "接続確立", 2800);
     ASSERT_TRUE(
         actual_ret_wait_83); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
-    bool actual_ret_wait_84 = tryWaitForOutput(
-        send_h_, "接続確立", 2800); // [手順] - クライアント側の SENDER が "接続確立" を出力するまで待機する。
+    // [手順] - クライアント側の SENDER が "接続確立" を出力するまで待機する。
+    bool actual_ret_wait_84 = tryWaitForOutput(send_h_, "接続確立", 2800);
     ASSERT_TRUE(
         actual_ret_wait_84); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
 
-    bool actual_ret_write_message = writeLineStdin(
-        send_h_,
-        "send n1-connected-ok"); // [手順] - CONNECTED 後に "n1-connected-ok" を送信するため、SENDER のハンドルとコマンドを指定して writeLineStdin() を呼び出す。
+    // [手順] - CONNECTED 後に "n1-connected-ok" を送信するため、SENDER のハンドルとコマンドを指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_message = writeLineStdin(send_h_, "send n1-connected-ok");
     ASSERT_TRUE(actual_ret_write_message);
     // [状態確認] - "send n1-connected-ok" を入力する writeLineStdin() の戻り値が true であること。
-    bool actual_ret_wait_85 = tryWaitForOutput(
-        send_h_, "porter-test[sender:", 3000); // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    bool actual_ret_wait_85 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
     ASSERT_TRUE(
         actual_ret_wait_85); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
-    bool actual_ret_write_exit = writeLineStdin(
-        send_h_, "exit"); // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
     ASSERT_TRUE(actual_ret_write_exit);
     // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
 
     int actual_ret_send_exit = waitForExit(send_h_, 5000); // [手順] - SENDER が終了するまで待機する。
 
-    bool actual_ret_wait_86 =
-        tryWaitForOutput(recv_h_, "n1-connected-ok", 3000); // [手順] - RECIEVER が受信を出力するまで待機する。
+    // [手順] - RECIEVER が受信を出力するまで待機する。
+    bool actual_ret_wait_86 = tryWaitForOutput(recv_h_, "n1-connected-ok", 3000);
 
-    interruptProcess(
-        recv_h_); // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    interruptProcess(recv_h_);
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
@@ -1734,20 +1700,19 @@ TEST_F(porterSendRecvTest, encrypted_tcp_bidir_stays_healthy_and_receives)
 {
     // Arrange
     PorterConfigBuilder cfg;
-    string config_path =
-        cfg.addTcpBidirService(60, test_ports[0], "127.0.0.1", "mysecretphrase")
-            .build(); // [状態] - パスフレーズ "mysecretphrase" で暗号化した tcp_bidir サービスを払い出したポート で定義する。
+    // [状態] - パスフレーズ "mysecretphrase" で暗号化した tcp_bidir サービスを払い出したポート で定義する。
+    string config_path = cfg.addTcpBidirService(60, test_ports[0], "127.0.0.1", "mysecretphrase").build();
 
-    recv_h_ =
-        startProcessAsync(recv_path, {"receiver", config_path, "60"}, makeOpts()); // [状態] - RECIEVER を起動する。
+    // [状態] - RECIEVER を起動する。
+    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "60"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
 
-    send_h_ = startProcessAsync(send_path, {"sender", "-l", "VERBOSE", config_path, "60"},
-                                makeOpts()); // [状態] - SENDER を VERBOSE トレース付きで起動する。
-    ASSERT_NE(nullptr, send_h_);             // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
+    // [状態] - SENDER を VERBOSE トレース付きで起動する。
+    send_h_ = startProcessAsync(send_path, {"sender", "-l", "VERBOSE", config_path, "60"}, makeOpts());
+    ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(send_h_, "porter-test[sender:", 5000)); // [状態] - SENDER がプロンプトを出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
@@ -1755,39 +1720,38 @@ TEST_F(porterSendRecvTest, encrypted_tcp_bidir_stays_healthy_and_receives)
     // Pre-Assert
 
     // Act
-    bool actual_ret_wait_89 =
-        tryWaitForOutput(recv_h_, "接続確立", 2800); // [手順] - 双方が "接続確立" を出力するまで待機する。
+    // [手順] - 双方が "接続確立" を出力するまで待機する。
+    bool actual_ret_wait_89 = tryWaitForOutput(recv_h_, "接続確立", 2800);
     ASSERT_TRUE(
         actual_ret_wait_89); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
-    bool actual_ret_wait_90 =
-        tryWaitForOutput(send_h_, "接続確立", 2800); // [手順] - SENDER が "接続確立" を出力するまで待機する。
+    // [手順] - SENDER が "接続確立" を出力するまで待機する。
+    bool actual_ret_wait_90 = tryWaitForOutput(send_h_, "接続確立", 2800);
     ASSERT_TRUE(
         actual_ret_wait_90); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
 
-    bool actual_ret_write_message = writeLineStdin(
-        send_h_,
-        "send tcp-encrypted-ok"); // [手順] - ヘルス チェック経過後に "tcp-encrypted-ok" を送信するため、SENDER のハンドルとコマンドを指定して writeLineStdin() を呼び出す。
+    // [手順] - ヘルス チェック経過後に "tcp-encrypted-ok" を送信するため、SENDER のハンドルとコマンドを指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_message = writeLineStdin(send_h_, "send tcp-encrypted-ok");
     ASSERT_TRUE(actual_ret_write_message);
     // [状態確認] - "send tcp-encrypted-ok" を入力する writeLineStdin() の戻り値が true であること。
-    bool actual_ret_wait_91 = tryWaitForOutput(
-        send_h_, "porter-test[sender:", 3000); // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    bool actual_ret_wait_91 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
     ASSERT_TRUE(
         actual_ret_wait_91); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
     // send 側プロンプト復帰後でも recv 側 stdout への反映には遅延が出るため、
     // exit/interrupt の前に recv 側で受信文字列の出力を確認する。CPU 高負荷下
     // (テスト並列実行下) では recv 側の出力反映よりも interrupt が先行し、
     // recv_out に "tcp-encrypted-ok" が残らないことがある。
-    bool actual_ret_wait_92 =
-        tryWaitForOutput(recv_h_, "tcp-encrypted-ok", 5000); // [手順] - RECIEVER が受信を出力するまで待機する。
-    bool actual_ret_write_exit = writeLineStdin(
-        send_h_, "exit"); // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    // [手順] - RECIEVER が受信を出力するまで待機する。
+    bool actual_ret_wait_92 = tryWaitForOutput(recv_h_, "tcp-encrypted-ok", 5000);
+    // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
     ASSERT_TRUE(actual_ret_write_exit);
     // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
 
     int actual_ret_send_exit = waitForExit(send_h_, 5000); // [手順] - SENDER が終了するまで待機する。
 
-    interruptProcess(
-        recv_h_); // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    interruptProcess(recv_h_);
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
@@ -1814,14 +1778,14 @@ TEST_F(porterSendRecvTest, tcp_bidir_connects_without_periodic_health_ping)
 {
     // Arrange
     PorterConfigBuilder cfg;
-    string config_path =
-        cfg.setTcpHealthInterval("disabled")
-            .setTcpHealthTimeout("disabled")
-            .addTcpBidirService(61, test_ports[0])
-            .build(); // [状態] - 定周期 health PING 無効 (interval 0) の tcp_bidir サービスを払い出したポート で定義する。
+    // [状態] - 定周期 health PING 無効 (interval 0) の tcp_bidir サービスを払い出したポート で定義する。
+    string config_path = cfg.setTcpHealthInterval("disabled")
+                             .setTcpHealthTimeout("disabled")
+                             .addTcpBidirService(61, test_ports[0])
+                             .build();
 
-    recv_h_ =
-        startProcessAsync(recv_path, {"receiver", config_path, "61"}, makeOpts()); // [状態] - RECIEVER を起動する。
+    // [状態] - RECIEVER を起動する。
+    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "61"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
@@ -1830,44 +1794,42 @@ TEST_F(porterSendRecvTest, tcp_bidir_connects_without_periodic_health_ping)
     // Pre-Assert
 
     // Act
-    send_h_ = startProcessAsync(
-        send_path, {"sender", "-l", "VERBOSE", config_path, "61"},
-        makeOpts()); // [手順] - SENDER を VERBOSE トレース付きで起動するため、起動引数を指定して startProcessAsync() を呼び出す。
+    // [手順] - SENDER を VERBOSE トレース付きで起動するため、起動引数を指定して startProcessAsync() を呼び出す。
+    send_h_ = startProcessAsync(send_path, {"sender", "-l", "VERBOSE", config_path, "61"}, makeOpts());
     ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    bool actual_ret_wait_94 = tryWaitForOutput(
-        send_h_, "porter-test[sender:", 5000); // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    bool actual_ret_wait_94 = tryWaitForOutput(send_h_, "porter-test[sender:", 5000);
     ASSERT_TRUE(
         actual_ret_wait_94); // [状態確認] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
-    bool actual_ret_wait_95 = tryWaitForOutput(
-        recv_h_, "接続確立", 3000); // [手順] - bootstrap PING だけで RECIEVER が "接続確立" を出力するまで待機する。
+    // [手順] - bootstrap PING だけで RECIEVER が "接続確立" を出力するまで待機する。
+    bool actual_ret_wait_95 = tryWaitForOutput(recv_h_, "接続確立", 3000);
     ASSERT_TRUE(
         actual_ret_wait_95); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
-    bool actual_ret_wait_96 =
-        tryWaitForOutput(send_h_, "接続確立", 3000); // [手順] - SENDER が "接続確立" を出力するまで待機する。
+    // [手順] - SENDER が "接続確立" を出力するまで待機する。
+    bool actual_ret_wait_96 = tryWaitForOutput(send_h_, "接続確立", 3000);
     ASSERT_TRUE(
         actual_ret_wait_96); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
 
-    bool actual_ret_write_message = writeLineStdin(
-        send_h_,
-        "send tcp-before-connected"); // [手順] - "tcp-before-connected" を送信するため、SENDER のハンドルとコマンドを指定して writeLineStdin() を呼び出す。
+    // [手順] - "tcp-before-connected" を送信するため、SENDER のハンドルとコマンドを指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_message = writeLineStdin(send_h_, "send tcp-before-connected");
     ASSERT_TRUE(actual_ret_write_message);
     // [状態確認] - "send tcp-before-connected" を入力する writeLineStdin() の戻り値が true であること。
-    bool actual_ret_wait_97 = tryWaitForOutput(
-        send_h_, "porter-test[sender:", 3000); // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    bool actual_ret_wait_97 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
     ASSERT_TRUE(
         actual_ret_wait_97); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
-    bool actual_ret_write_exit = writeLineStdin(
-        send_h_, "exit"); // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
     ASSERT_TRUE(actual_ret_write_exit);
     // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
 
     int actual_ret_send_exit = waitForExit(send_h_, 5000); // [手順] - SENDER が終了するまで待機する。
 
-    bool actual_ret_wait_98 =
-        tryWaitForOutput(recv_h_, "tcp-before-connected", 3000); // [手順] - RECIEVER が受信を出力するまで待機する。
+    // [手順] - RECIEVER が受信を出力するまで待機する。
+    bool actual_ret_wait_98 = tryWaitForOutput(recv_h_, "tcp-before-connected", 3000);
 
-    interruptProcess(
-        recv_h_); // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    interruptProcess(recv_h_);
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
@@ -1895,22 +1857,20 @@ TEST_F(porterSendRecvTest, tcp_bidir_without_periodic_health_ping_ignores_timeou
 {
     // Arrange
     PorterConfigBuilder cfg;
+    // [状態] - PING 無効かつ timeout 500 ms の tcp_bidir サービスを払い出したポート で定義する。
     string config_path =
-        cfg.setTcpHealthInterval("disabled")
-            .setTcpHealthTimeout("500ms")
-            .addTcpBidirService(62, test_ports[0])
-            .build(); // [状態] - PING 無効かつ timeout 500 ms の tcp_bidir サービスを払い出したポート で定義する。
+        cfg.setTcpHealthInterval("disabled").setTcpHealthTimeout("500ms").addTcpBidirService(62, test_ports[0]).build();
 
-    recv_h_ =
-        startProcessAsync(recv_path, {"receiver", config_path, "62"}, makeOpts()); // [状態] - RECIEVER を起動する。
+    // [状態] - RECIEVER を起動する。
+    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "62"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
 
-    send_h_ = startProcessAsync(send_path, {"sender", "-l", "VERBOSE", config_path, "62"},
-                                makeOpts()); // [状態] - SENDER を VERBOSE トレース付きで起動する。
-    ASSERT_NE(nullptr, send_h_);             // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
+    // [状態] - SENDER を VERBOSE トレース付きで起動する。
+    send_h_ = startProcessAsync(send_path, {"sender", "-l", "VERBOSE", config_path, "62"}, makeOpts());
+    ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(send_h_, "porter-test[sender:", 5000)); // [状態] - SENDER がプロンプトを出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
@@ -1924,27 +1884,26 @@ TEST_F(porterSendRecvTest, tcp_bidir_without_periodic_health_ping_ignores_timeou
     // Act
     sleep_ms(1200); // [手順] - tcp_health_timeout (500 ms) を大きく超える 1200 ms を指定して sleep_ms() を呼び出す。
 
-    bool actual_ret_write_message = writeLineStdin(
-        send_h_,
-        "send tcp-timeout-ignored"); // [手順] - timeout 経過後に "tcp-timeout-ignored" を送信するため、SENDER のハンドルとコマンドを指定して writeLineStdin() を呼び出す。
+    // [手順] - timeout 経過後に "tcp-timeout-ignored" を送信するため、SENDER のハンドルとコマンドを指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_message = writeLineStdin(send_h_, "send tcp-timeout-ignored");
     ASSERT_TRUE(actual_ret_write_message);
     // [状態確認] - "send tcp-timeout-ignored" を入力する writeLineStdin() の戻り値が true であること。
-    bool actual_ret_wait_103 = tryWaitForOutput(
-        send_h_, "porter-test[sender:", 3000); // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    bool actual_ret_wait_103 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
     ASSERT_TRUE(
         actual_ret_wait_103); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
-    bool actual_ret_write_exit = writeLineStdin(
-        send_h_, "exit"); // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
     ASSERT_TRUE(actual_ret_write_exit);
     // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
 
     int actual_ret_send_exit = waitForExit(send_h_, 5000); // [手順] - SENDER が終了するまで待機する。
 
-    bool actual_ret_wait_104 =
-        tryWaitForOutput(recv_h_, "tcp-timeout-ignored", 3000); // [手順] - RECIEVER が受信を出力するまで待機する。
+    // [手順] - RECIEVER が受信を出力するまで待機する。
+    bool actual_ret_wait_104 = tryWaitForOutput(recv_h_, "tcp-timeout-ignored", 3000);
 
-    interruptProcess(
-        recv_h_); // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    interruptProcess(recv_h_);
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
@@ -1972,21 +1931,20 @@ TEST_F(porterSendRecvTest, send_binary_file_and_recv_saves)
 {
     // Arrange
     PorterConfigBuilder cfg;
-    string config_path =
-        cfg.addUnicastService(10, test_ports[0])
-            .build(); // [状態] - 127.0.0.1 の払い出したポートを送受信に利用する unicast サービスを定義する。
+    // [状態] - 127.0.0.1 の払い出したポートを送受信に利用する unicast サービスを定義する。
+    string config_path = cfg.addUnicastService(10, test_ports[0]).build();
 
     // バイナリ ファイルを作成する (NUL バイトを含むデータ)
     TempBinaryFile bin_file;
     vector<uint8_t> bin_content = {0x00, 0x01, 0x02, 0x03, 0xFF, 0xFE, 0x80, 0x7F,
                                    0x00, 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70};
-    string bin_path =
-        bin_file.create(bin_content); // [状態] - NUL バイトを含む 16 バイトのバイナリ ファイルを作成する。
-    ASSERT_FALSE(bin_path.empty());   // [状態確認] - bin_path.empty() の戻り値が false であること。
+    // [状態] - NUL バイトを含む 16 バイトのバイナリ ファイルを作成する。
+    string bin_path = bin_file.create(bin_content);
+    ASSERT_FALSE(bin_path.empty()); // [状態確認] - bin_path.empty() の戻り値が false であること。
 
     // RECIEVER を先に起動してリスナー確立を待つ
-    recv_h_ =
-        startProcessAsync(recv_path, {"receiver", config_path, "10"}, makeOpts()); // [状態] - RECIEVER を起動する。
+    // [状態] - RECIEVER を起動する。
+    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "10"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
@@ -2002,33 +1960,31 @@ TEST_F(porterSendRecvTest, send_binary_file_and_recv_saves)
     // Pre-Assert
 
     // Act
-    bool actual_ret_write_file = writeLineStdin(
-        send_h_,
-        string("file ") +
-            bin_path); // [手順] - SENDER のハンドルとバイナリ ファイル送信コマンドを指定して writeLineStdin() を呼び出す。
+    // [手順] - SENDER のハンドルとバイナリ ファイル送信コマンドを指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_file = writeLineStdin(send_h_, string("file ") + bin_path);
     ASSERT_TRUE(actual_ret_write_file);
     // [状態確認] - バイナリ ファイル送信コマンドを入力する writeLineStdin() の戻り値が true であること。
-    bool actual_ret_wait_107 = tryWaitForOutput(send_h_, "ファイル送信完了",
-                                                3000); // [手順] - SENDER が "ファイル送信完了" を出力するまで待機する。
+    // [手順] - SENDER が "ファイル送信完了" を出力するまで待機する。
+    bool actual_ret_wait_107 = tryWaitForOutput(send_h_, "ファイル送信完了", 3000);
     ASSERT_TRUE(
         actual_ret_wait_107); // [確認_正常系] - "ファイル送信完了" を待つ tryWaitForOutput() の戻り値が true であること。
 
-    bool actual_ret_wait_108 = tryWaitForOutput(
-        send_h_, "porter-test[sender:", 3000); // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    bool actual_ret_wait_108 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
     ASSERT_TRUE(
         actual_ret_wait_108); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
 
-    bool actual_ret_wait_109 = tryWaitForOutput(recv_h_, "バイナリ データを保存しました",
-                                                3000); // [手順] - RECIEVER が保存メッセージを出力するまで待機する。
+    // [手順] - RECIEVER が保存メッセージを出力するまで待機する。
+    bool actual_ret_wait_109 = tryWaitForOutput(recv_h_, "バイナリ データを保存しました", 3000);
 
-    writeLineStdin(send_h_,
-                   "exit"); // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    writeLineStdin(send_h_, "exit");
 
     int send_exit = waitForExit(send_h_, 5000); // [手順] - SENDER が終了するまで待機する。
 
     // RECIEVER を停止して出力を回収する
-    interruptProcess(
-        recv_h_); // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    interruptProcess(recv_h_);
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
@@ -2053,13 +2009,12 @@ TEST_F(porterSendRecvTest, send_text_still_displays_as_text)
 {
     // Arrange
     PorterConfigBuilder cfg;
-    string config_path =
-        cfg.addUnicastService(10, test_ports[0])
-            .build(); // [状態] - 127.0.0.1 の払い出したポートを送受信に利用する unicast サービスを定義する。
+    // [状態] - 127.0.0.1 の払い出したポートを送受信に利用する unicast サービスを定義する。
+    string config_path = cfg.addUnicastService(10, test_ports[0]).build();
 
     // RECIEVER を先に起動してリスナー確立を待つ
-    recv_h_ =
-        startProcessAsync(recv_path, {"receiver", config_path, "10"}, makeOpts()); // [状態] - RECIEVER を起動する。
+    // [状態] - RECIEVER を起動する。
+    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "10"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
         tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
@@ -2075,27 +2030,26 @@ TEST_F(porterSendRecvTest, send_text_still_displays_as_text)
     // Pre-Assert
 
     // Act
-    bool actual_ret_write_message = writeLineStdin(
-        send_h_,
-        "send Hello Text"); // [手順] - SENDER のハンドルとテキスト メッセージ "Hello Text" の送信コマンドを指定して writeLineStdin() を呼び出す。
+    // [手順] - SENDER のハンドルとテキスト メッセージ "Hello Text" の送信コマンドを指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_message = writeLineStdin(send_h_, "send Hello Text");
     ASSERT_TRUE(actual_ret_write_message);
     // [状態確認] - "send Hello Text" を入力する writeLineStdin() の戻り値が true であること。
-    bool actual_ret_wait_112 = tryWaitForOutput(
-        send_h_, "porter-test[sender:", 3000); // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    bool actual_ret_wait_112 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
     ASSERT_TRUE(
         actual_ret_wait_112); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
 
-    bool actual_ret_wait_113 =
-        tryWaitForOutput(recv_h_, "Hello Text", 3000); // [手順] - RECIEVER が "Hello Text" を出力するまで待機する。
+    // [手順] - RECIEVER が "Hello Text" を出力するまで待機する。
+    bool actual_ret_wait_113 = tryWaitForOutput(recv_h_, "Hello Text", 3000);
 
-    writeLineStdin(send_h_,
-                   "exit"); // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    writeLineStdin(send_h_, "exit");
 
     int send_exit = waitForExit(send_h_, 5000); // [手順] - SENDER が終了するまで待機する。
 
     // RECIEVER を停止して出力を回収する
-    interruptProcess(
-        recv_h_); // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    interruptProcess(recv_h_);
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
@@ -2120,9 +2074,8 @@ TEST_F(porterSendRecvTest, send_file_too_large_fails)
 {
     // Arrange
     PorterConfigBuilder cfg;
-    string config_path =
-        cfg.addUnicastService(10, test_ports[0])
-            .build(); // [状態] - 127.0.0.1 の払い出したポートを送受信に利用する unicast サービスを定義する。
+    // [状態] - 127.0.0.1 の払い出したポートを送受信に利用する unicast サービスを定義する。
+    string config_path = cfg.addUnicastService(10, test_ports[0]).build();
 
     // 65536 バイトのファイルを作成する (POTR_MAX_MESSAGE_SIZE = 65535 を超過)
     TempBinaryFile large_file;
@@ -2140,17 +2093,15 @@ TEST_F(porterSendRecvTest, send_file_too_large_fails)
     // Pre-Assert
 
     // Act
-    bool actual_ret_write_file = writeLineStdin(
-        send_h_,
-        string("file ") +
-            large_path); // [手順] - SENDER のハンドルとサイズ超過ファイルの送信コマンドを指定して writeLineStdin() を呼び出す。
+    // [手順] - SENDER のハンドルとサイズ超過ファイルの送信コマンドを指定して writeLineStdin() を呼び出す。
+    bool actual_ret_write_file = writeLineStdin(send_h_, string("file ") + large_path);
     ASSERT_TRUE(actual_ret_write_file);
     // [状態確認] - サイズ超過ファイルの送信コマンドを入力する writeLineStdin() の戻り値が true であること。
-    bool actual_ret_wait_115 = tryWaitForOutput(
-        send_h_, "porter-test[sender:", 3000); // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
+    bool actual_ret_wait_115 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
 
-    writeLineStdin(send_h_,
-                   "exit"); // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    writeLineStdin(send_h_, "exit");
 
     int send_exit = waitForExit(send_h_, 5000); // [手順] - SENDER が終了するまで待機する。
 

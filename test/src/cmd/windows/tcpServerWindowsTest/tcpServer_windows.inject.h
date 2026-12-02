@@ -20,9 +20,8 @@ extern "C"
     DWORD tcpserver_test_get_native_executable_path(char **path_out);
     DWORD tcpserver_test_build_command_line(const char *executable_path, const char *arguments,
                                             char **command_line_out);
-    BOOL tcpserver_test_start_child_process(const char *executable_path, const char *arguments,
-                                            BOOL inherit_handles, LPPROCESS_INFORMATION process_info,
-                                            DWORD *error_out);
+    BOOL tcpserver_test_start_child_process(const char *executable_path, const char *arguments, BOOL inherit_handles,
+                                            LPPROCESS_INFORMATION process_info, DWORD *error_out);
 #ifdef __cplusplus
 }
 #endif

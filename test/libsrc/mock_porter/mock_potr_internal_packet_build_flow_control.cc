@@ -5,7 +5,8 @@
 #include <testfw.h>
 #include <mock_porter.h>
 
-MOCK_WEAK_IMPL(int, potr_internal_packet_build_flow_control, potr_packet *packet, const potr_internal_packet_session_hdr *shdr, uint8_t *payload, uint8_t state, uint32_t send_limit)
+MOCK_WEAK_IMPL(int, potr_internal_packet_build_flow_control, potr_packet *packet,
+               const potr_internal_packet_session_hdr *shdr, uint8_t *payload, uint8_t state, uint32_t send_limit)
 {
     int mock_ret = 0;
     if (_mock_porter != nullptr)

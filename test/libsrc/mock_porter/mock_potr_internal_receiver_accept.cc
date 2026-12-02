@@ -6,7 +6,8 @@
 #include <mock_porter.h>
 #include <porter/porter_result.h>
 
-MOCK_WEAK_IMPL(int, potr_internal_receiver_accept, potr_context *ctx, const potr_packet *packet, const uint8_t *wire_header)
+MOCK_WEAK_IMPL(int, potr_internal_receiver_accept, potr_context *ctx, const potr_packet *packet,
+               const uint8_t *wire_header)
 {
     int mock_ret = POTR_OK;
     if (_mock_porter != nullptr)

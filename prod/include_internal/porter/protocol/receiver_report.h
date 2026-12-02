@@ -19,11 +19,11 @@
 /** 片方向 UDP の返送元セッション。離脱後も再利用までリプレイ記録を保持します。 */
 typedef struct potr_internal_receiver
 {
-    potr_internal_certificate_state certificate;  /**< 認証前から受信者ごとに保持する相互認証。 */
-    potr_internal_replay_window replay_window;    /**< NACK と REPORT に共通の受信記録。 */
-    struct potr_internal_receiver *next;          /**< 次の管理エントリ。 */
-    cplat_monotonic_time last_report_at;          /**< 最後に受理した REPORT の到着時刻。 */
-    cplat_monotonic_time retired_at;              /**< 離脱時刻。NACK だけのエントリは登録時刻。再利用順の基準。 */
+    potr_internal_certificate_state certificate; /**< 認証前から受信者ごとに保持する相互認証。 */
+    potr_internal_replay_window replay_window;   /**< NACK と REPORT に共通の受信記録。 */
+    struct potr_internal_receiver *next;         /**< 次の管理エントリ。 */
+    cplat_monotonic_time last_report_at;         /**< 最後に受理した REPORT の到着時刻。 */
+    cplat_monotonic_time retired_at;             /**< 離脱時刻。NACK だけのエントリは登録時刻。再利用順の基準。 */
     potr_internal_optional_monotonic_time flow_request_expires_at; /**< 受理した抑制の要求の期限。未設定は要求なし。 */
     uint64_t
         flow_send_limit; /**< 受理した送出上限の状態と通番の組 (POTR_FLOW_SEND_LIMIT_*)。multicast と broadcast では 0 = 上限なし。 */

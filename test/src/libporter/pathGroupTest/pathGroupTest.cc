@@ -64,8 +64,8 @@ TEST(pathGroupTest, two_paths_four_groups)
     potr_internal_path_group_evaluate(&input, &state, &state, &selection);
     // [手順] - 最上位グループの全経路を不達にする。
     // Assert
-    EXPECT_EQ(3U, initial.data_paths); // [確認_正常系] - 最上位グループの全経路を選ぶこと。
-    EXPECT_EQ(3U, partial.data_paths); // [確認_正常系] - グループ内の 1 経路の断では選択を維持すること。
+    EXPECT_EQ(3U, initial.data_paths);    // [確認_正常系] - 最上位グループの全経路を選ぶこと。
+    EXPECT_EQ(3U, partial.data_paths);    // [確認_正常系] - グループ内の 1 経路の断では選択を維持すること。
     EXPECT_EQ(12U, selection.data_paths); // [確認_正常系] - 到達できる次のグループの全経路を選ぶこと。
     EXPECT_EQ(0, selection.disconnected); // [確認_正常系] - 到達可能なグループがなければ論理切断になること。
 }
@@ -105,9 +105,9 @@ TEST(pathGroupTest, eight_paths_one_group)
     potr_internal_path_group_evaluate(&input, &state, &state, &selection);
     // [手順] - 最上位グループの全経路を不達にする。
     // Assert
-    EXPECT_EQ(255U, initial.data_paths); // [確認_正常系] - 最上位グループの全経路を選ぶこと。
-    EXPECT_EQ(255U, partial.data_paths); // [確認_正常系] - グループ内の 1 経路の断では選択を維持すること。
-    EXPECT_EQ(0U, selection.data_paths); // [確認_正常系] - 到達できる次のグループの全経路を選ぶこと。
+    EXPECT_EQ(255U, initial.data_paths);  // [確認_正常系] - 最上位グループの全経路を選ぶこと。
+    EXPECT_EQ(255U, partial.data_paths);  // [確認_正常系] - グループ内の 1 経路の断では選択を維持すること。
+    EXPECT_EQ(0U, selection.data_paths);  // [確認_正常系] - 到達できる次のグループの全経路を選ぶこと。
     EXPECT_EQ(1, selection.disconnected); // [確認_正常系] - 到達可能なグループがなければ論理切断になること。
 }
 
@@ -146,10 +146,10 @@ TEST(pathGroupTest, three_and_five_paths)
     potr_internal_path_group_evaluate(&input, &state, &state, &selection);
     // [手順] - 最上位グループの全経路を不達にする。
     // Assert
-    EXPECT_EQ(7U, initial.data_paths); // [確認_正常系] - 最上位グループの全経路を選ぶこと。
-    EXPECT_EQ(7U, partial.data_paths); // [確認_正常系] - グループ内の 1 経路の断では選択を維持すること。
+    EXPECT_EQ(7U, initial.data_paths);     // [確認_正常系] - 最上位グループの全経路を選ぶこと。
+    EXPECT_EQ(7U, partial.data_paths);     // [確認_正常系] - グループ内の 1 経路の断では選択を維持すること。
     EXPECT_EQ(248U, selection.data_paths); // [確認_正常系] - 到達できる次のグループの全経路を選ぶこと。
-    EXPECT_EQ(0, selection.disconnected); // [確認_正常系] - 到達可能なグループがなければ論理切断になること。
+    EXPECT_EQ(0, selection.disconnected);  // [確認_正常系] - 到達可能なグループがなければ論理切断になること。
 }
 
 // 経路構成に応じて最上位を選び、グループ内の全断で切り替えることの確認
@@ -187,10 +187,10 @@ TEST(pathGroupTest, groups_one_and_three)
     potr_internal_path_group_evaluate(&input, &state, &state, &selection);
     // [手順] - 最上位グループの全経路を不達にする。
     // Assert
-    EXPECT_EQ(3U, initial.data_paths); // [確認_正常系] - 最上位グループの全経路を選ぶこと。
-    EXPECT_EQ(3U, partial.data_paths); // [確認_正常系] - グループ内の 1 経路の断では選択を維持すること。
+    EXPECT_EQ(3U, initial.data_paths);     // [確認_正常系] - 最上位グループの全経路を選ぶこと。
+    EXPECT_EQ(3U, partial.data_paths);     // [確認_正常系] - グループ内の 1 経路の断では選択を維持すること。
     EXPECT_EQ(252U, selection.data_paths); // [確認_正常系] - 到達できる次のグループの全経路を選ぶこと。
-    EXPECT_EQ(0, selection.disconnected); // [確認_正常系] - 到達可能なグループがなければ論理切断になること。
+    EXPECT_EQ(0, selection.disconnected);  // [確認_正常系] - 到達可能なグループがなければ論理切断になること。
 }
 
 // 切り戻し待機中は 2 グループへ送り、期限後に上位へ戻ることの確認
@@ -219,13 +219,13 @@ TEST(pathGroupTest, failback_parallel_then_upper_only)
     potr_internal_path_group_evaluate(&input, &state, &state, &selection);
     // [手順] - 上位回復時と待機期限に判定する。
     // Assert
-    EXPECT_EQ(3U, waiting.data_paths); // [確認_正常系] - 待機中の DATA は 2 グループに送ること。
-    EXPECT_EQ(2U, waiting.selected_paths); // [確認_正常系] - 再送と REJECT は選択中だけに送ること。
-    EXPECT_EQ(1U, selection.data_paths); // [確認_正常系] - 期限後は上位だけに送ること。
-    EXPECT_EQ(1U, selection.changed); // [確認_正常系] - 切り戻しを記録すること。
+    EXPECT_EQ(3U, waiting.data_paths);       // [確認_正常系] - 待機中の DATA は 2 グループに送ること。
+    EXPECT_EQ(2U, waiting.selected_paths);   // [確認_正常系] - 再送と REJECT は選択中だけに送ること。
+    EXPECT_EQ(1U, selection.data_paths);     // [確認_正常系] - 期限後は上位だけに送ること。
+    EXPECT_EQ(1U, selection.changed);        // [確認_正常系] - 切り戻しを記録すること。
     EXPECT_EQ(3U, selection.previous_group); // [確認_正常系] - 元グループを出力すること。
-    EXPECT_EQ(1U, selection.next_group); // [確認_正常系] - 戻り先を出力すること。
-    EXPECT_EQ(0U, selection.tcp_resend); // [確認_正常系] - 切り戻しでは送り直しを要求しないこと。
+    EXPECT_EQ(1U, selection.next_group);     // [確認_正常系] - 戻り先を出力すること。
+    EXPECT_EQ(0U, selection.tcp_resend);     // [確認_正常系] - 切り戻しでは送り直しを要求しないこと。
 }
 
 // 回復後の再不達で待機を取り消し、再回復から待ち直すことの確認
@@ -258,11 +258,12 @@ TEST(pathGroupTest, unstable_recovery_cancels_wait)
     potr_internal_path_group_evaluate(&input, &state, &state, &selection);
     // [手順] - 上位グループの回復、不達、再回復を順に判定する。
     // Assert
-    EXPECT_EQ(2U, canceled.data_paths); // [確認_正常系] - 再不達では選択中だけへ送ること。
-    EXPECT_EQ(3U, selection.data_paths); // [確認_正常系] - 再回復直後は並行送信すること。
-    EXPECT_EQ(2U, state.selected); // [確認_正常系] - 前回の待機時間を引き継がないこと。
+    EXPECT_EQ(2U, canceled.data_paths);                        // [確認_正常系] - 再不達では選択中だけへ送ること。
+    EXPECT_EQ(3U, selection.data_paths);                       // [確認_正常系] - 再回復直後は並行送信すること。
+    EXPECT_EQ(2U, state.selected);                             // [確認_正常系] - 前回の待機時間を引き継がないこと。
     EXPECT_EQ(input.now.tv_sec, state.candidate_since.tv_sec); // [確認_正常系] - 再回復した単調時刻から待ち直すこと。
-    EXPECT_EQ(input.now.tv_nsec, state.candidate_since.tv_nsec); // [確認_正常系] - ナノ秒部も再回復した時刻と一致すること。
+    EXPECT_EQ(input.now.tv_nsec,
+              state.candidate_since.tv_nsec); // [確認_正常系] - ナノ秒部も再回復した時刻と一致すること。
 }
 
 // 複数の上位回復では最上位を切り戻し候補にすることの確認
@@ -292,10 +293,11 @@ TEST(pathGroupTest, highest_recovery_replaces_candidate)
     potr_internal_path_group_evaluate(&input, &state, &state, &selection);
     // [手順] - グループ 2 の回復後にグループ 1 を回復させる。
     // Assert
-    EXPECT_EQ(1U, state.candidate); // [確認_正常系] - 最上位を候補にすること。
+    EXPECT_EQ(1U, state.candidate);      // [確認_正常系] - 最上位を候補にすること。
     EXPECT_EQ(5U, selection.data_paths); // [確認_正常系] - 候補と現在の 2 グループだけを選ぶこと。
     EXPECT_EQ(input.now.tv_sec, state.candidate_since.tv_sec); // [確認_正常系] - 候補変更時の単調時刻から待つこと。
-    EXPECT_EQ(input.now.tv_nsec, state.candidate_since.tv_nsec); // [確認_正常系] - ナノ秒部も候補変更時刻と一致すること。
+    EXPECT_EQ(input.now.tv_nsec,
+              state.candidate_since.tv_nsec); // [確認_正常系] - ナノ秒部も候補変更時刻と一致すること。
 }
 
 // 切り戻し時間 0 では実効タイムアウトの間待つことの確認
@@ -328,7 +330,7 @@ TEST(pathGroupTest, zero_failback_uses_effective_timeout)
     // [手順] - 実効タイムアウトの直前と期限で判定する。
     // Assert
     EXPECT_EQ(3U, before_deadline.data_paths); // [確認_正常系] - 期限前は 2 グループへ送ること。
-    EXPECT_EQ(1U, selection.data_paths); // [確認_正常系] - 実効タイムアウト経過後に切り戻すこと。
+    EXPECT_EQ(1U, selection.data_paths);       // [確認_正常系] - 実効タイムアウト経過後に切り戻すこと。
 }
 
 // TCP の不達切り替えだけで送り直しを要求することの確認
@@ -359,8 +361,8 @@ TEST(pathGroupTest, tcp_switch_requires_replay_but_failback_does_not)
     potr_internal_path_group_evaluate(&input, &state, &state, &selection);
     // [手順] - 不達による切り替えを判定し、送り直し完了後に上位を回復させる。
     // Assert
-    EXPECT_EQ(1U, switched.tcp_resend); // [確認_正常系] - 不達切り替えでは送り直しを要求すること。
-    EXPECT_EQ(2U, switched.next_group); // [確認_正常系] - 到達可能な下位へ切り替えること。
+    EXPECT_EQ(1U, switched.tcp_resend);  // [確認_正常系] - 不達切り替えでは送り直しを要求すること。
+    EXPECT_EQ(2U, switched.next_group);  // [確認_正常系] - 到達可能な下位へ切り替えること。
     EXPECT_EQ(0U, selection.tcp_resend); // [確認_正常系] - 切り戻し待機では送り直さないこと。
     EXPECT_EQ(3U, selection.data_paths); // [確認_正常系] - 切り戻し待機では 2 グループへ送ること。
 }
@@ -390,8 +392,8 @@ TEST(pathGroupTest, oneway_startup_then_no_reports)
     potr_internal_path_group_evaluate(&input, &state, &state, &selection);
     // [手順] - 報告を受け取らず起動直後とタイムアウト経過時を判定する。
     // Assert
-    EXPECT_EQ(1U, initial.data_paths); // [確認_正常系] - 経路を持つ最小番号のグループだけへ送ること。
-    EXPECT_EQ(3U, selection.data_paths); // [確認_正常系] - 到達確認手段がなければ全経路へ送ること。
+    EXPECT_EQ(1U, initial.data_paths);     // [確認_正常系] - 経路を持つ最小番号のグループだけへ送ること。
+    EXPECT_EQ(3U, selection.data_paths);   // [確認_正常系] - 到達確認手段がなければ全経路へ送ること。
     EXPECT_EQ(0U, selection.disconnected); // [確認_正常系] - 片方向の送信を失敗させないこと。
 }
 
@@ -399,8 +401,9 @@ TEST(pathGroupTest, oneway_startup_then_no_reports)
 TEST(pathGroupTest, all_groups_unreachable)
 {
     // Arrange
-    const potr_type types[] = {POTR_TYPE_UNICAST_BIDIR, POTR_TYPE_UNICAST_BIDIR_N1,
-        POTR_TYPE_TCP, POTR_TYPE_TCP_BIDIR, POTR_TYPE_UNICAST, POTR_TYPE_MULTICAST, POTR_TYPE_BROADCAST};
+    const potr_type types[] = {POTR_TYPE_UNICAST_BIDIR, POTR_TYPE_UNICAST_BIDIR_N1, POTR_TYPE_TCP,
+                               POTR_TYPE_TCP_BIDIR,     POTR_TYPE_UNICAST,          POTR_TYPE_MULTICAST,
+                               POTR_TYPE_BROADCAST};
     potr_internal_path_group_result results[7] = {};
     // Pre-Assert
     // Act
@@ -465,7 +468,7 @@ TEST(pathGroupTest, raw_and_disabled_health_use_all_available_paths)
     // Assert
     for (size_t i = 0; i < 5; i++)
     {
-        EXPECT_EQ(5U, results[i].data_paths); // [確認_正常系 回数=5] - 有効な全経路へ送ること。
+        EXPECT_EQ(5U, results[i].data_paths);   // [確認_正常系 回数=5] - 有効な全経路へ送ること。
         EXPECT_EQ(0U, results[i].disconnected); // [確認_正常系 回数=5] - 監視から論理切断を作らないこと。
     }
 }
@@ -489,7 +492,7 @@ TEST(pathGroupTest, unavailable_upper_group_is_not_selected)
     potr_internal_path_group_evaluate(&input, &state, &state, &selection);
     // [手順] - 上位の論理状態が残っていても接続がない入力を判定する。
     // Assert
-    EXPECT_EQ(3U, state.selected); // [確認_正常系] - 接続を持つグループを選ぶこと。
+    EXPECT_EQ(3U, state.selected);       // [確認_正常系] - 接続を持つグループを選ぶこと。
     EXPECT_EQ(2U, selection.data_paths); // [確認_正常系] - 利用できる経路だけへ送ること。
-    EXPECT_EQ(0U, state.candidate); // [確認_正常系] - 経路のない上位を切り戻し候補にしないこと。
+    EXPECT_EQ(0U, state.candidate);      // [確認_正常系] - 経路のない上位を切り戻し候補にしないこと。
 }

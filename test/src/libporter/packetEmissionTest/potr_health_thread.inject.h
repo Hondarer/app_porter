@@ -2,9 +2,10 @@
 #define POTR_HEALTH_THREAD_INJECT_H
 #include <porter/potr_context.h>
 #ifdef __cplusplus
-extern "C" {
+extern "C"
+{
 #endif
-void test_health_thread_run(potr_context *ctx);
+    void test_health_thread_run(potr_context *ctx);
 #ifdef __cplusplus
 }
 #endif

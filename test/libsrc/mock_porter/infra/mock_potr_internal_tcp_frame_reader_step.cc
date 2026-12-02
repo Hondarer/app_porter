@@ -12,7 +12,8 @@ MOCK_WEAK_IMPL(int, potr_internal_tcp_frame_reader_step, potr_internal_tcp_frame
     int mock_ret = POTR_OK;
     if (_mock_porter != nullptr)
     {
-        mock_ret = _mock_porter->potr_internal_tcp_frame_reader_step(reader, fd, buf, max_buf, complete_out, detail_out);
+        mock_ret =
+            _mock_porter->potr_internal_tcp_frame_reader_step(reader, fd, buf, max_buf, complete_out, detail_out);
     }
     return mock_ret;
 }

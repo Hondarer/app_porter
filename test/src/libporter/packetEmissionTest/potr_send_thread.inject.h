@@ -5,7 +5,7 @@
 extern "C"
 {
 #endif
-int test_flush_packed(potr_context *ctx, size_t packed_len);
+    int test_flush_packed(potr_context *ctx, size_t packed_len);
 #ifdef __cplusplus
 }
 #endif

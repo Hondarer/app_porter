@@ -81,9 +81,8 @@ TEST_F(packetTest, potr_internal_packet_build_packed_sets_protocol_version)
     // Pre-Assert
 
     // Act
-    int actual_ret = potr_internal_packet_build_packed(
-        &pkt, &shdr, 9U, payload,
-        sizeof(payload)); // [手順] - 1 バイトのペイロードを指定して potr_internal_packet_build_packed() を呼び出す。
+    // [手順] - 1 バイトのペイロードを指定して potr_internal_packet_build_packed() を呼び出す。
+    int actual_ret = potr_internal_packet_build_packed(&pkt, &shdr, 9U, payload, sizeof(payload));
 
     // Assert
     ASSERT_EQ(POTR_OK,
@@ -106,8 +105,8 @@ TEST_F(packetTest, potr_internal_packet_parse_accepts_current_protocol_version)
     // Pre-Assert
 
     // Act
-    int actual_ret = potr_internal_packet_parse(
-        &pkt, wire, sizeof(wire)); // [手順] - wire パケットを指定して potr_internal_packet_parse() を呼び出す。
+    // [手順] - wire パケットを指定して potr_internal_packet_parse() を呼び出す。
+    int actual_ret = potr_internal_packet_parse(&pkt, wire, sizeof(wire));
 
     // Assert
     ASSERT_EQ(
@@ -131,8 +130,8 @@ TEST_F(packetTest, potr_internal_packet_parse_rejects_different_protocol_version
     // Pre-Assert
 
     // Act
-    int actual_ret = potr_internal_packet_parse(
-        &pkt, wire, sizeof(wire)); // [手順] - wire パケットを指定して potr_internal_packet_parse() を呼び出す。
+    // [手順] - wire パケットを指定して potr_internal_packet_parse() を呼び出す。
+    int actual_ret = potr_internal_packet_parse(&pkt, wire, sizeof(wire));
 
     // Assert
     EXPECT_EQ(
@@ -152,8 +151,8 @@ TEST_F(packetTest, potr_internal_packet_parse_rejects_version_zero)
     // Pre-Assert
 
     // Act
-    int actual_ret = potr_internal_packet_parse(
-        &pkt, wire, sizeof(wire)); // [手順] - wire パケットを指定して potr_internal_packet_parse() を呼び出す。
+    // [手順] - wire パケットを指定して potr_internal_packet_parse() を呼び出す。
+    int actual_ret = potr_internal_packet_parse(&pkt, wire, sizeof(wire));
 
     // Assert
     EXPECT_EQ(
@@ -169,10 +168,10 @@ TEST_F(packetTest, wire_layout_matches_protocol)
     // Act
     size_t header_size = POTR_PACKET_HEADER_SIZE; // [手順] - 外側ヘッダーの長さを取得する。
     // Assert
-    EXPECT_EQ(88U, header_size); // [確認_正常系] - ヘッダー長が 88 であること。
+    EXPECT_EQ(88U, header_size);          // [確認_正常系] - ヘッダー長が 88 であること。
     EXPECT_EQ(5U, POTR_PROTOCOL_VERSION); // [確認_正常系] - プロトコル版が 5 であること。
-    EXPECT_EQ(65419U, POTR_MAX_PAYLOAD); // [確認_正常系] - 最大ペイロードが 65419 であること。
-    EXPECT_EQ(8U, POTR_MAX_PATH); // [確認_正常系] - 最大経路数が 8 であること。
+    EXPECT_EQ(65419U, POTR_MAX_PAYLOAD);  // [確認_正常系] - 最大ペイロードが 65419 であること。
+    EXPECT_EQ(8U, POTR_MAX_PATH);         // [確認_正常系] - 最大経路数が 8 であること。
 }
 
 // build が送出情報と予約領域をゼロで符号化し parse が復号することの確認
@@ -195,14 +194,14 @@ TEST_F(packetTest, builds_zero_transmission_fields)
     int decoded = potr_internal_packet_parse(&parsed, wire, sizeof(wire));
     // [手順] - 構築したワイヤー データを解析する。
     // Assert
-    EXPECT_EQ(POTR_OK, built); // [確認_正常系] - build の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, decoded); // [確認_正常系] - parse の戻り値が POTR_OK であること。
-    EXPECT_EQ(0U, parsed.tx_counter); // [確認_正常系] - 送出通番が 0 であること。
-    EXPECT_EQ(0, parsed.tx_tv_sec); // [確認_正常系] - 送出秒部が 0 であること。
-    EXPECT_EQ(0, parsed.tx_tv_nsec); // [確認_正常系] - 送出ナノ秒部が 0 であること。
-    EXPECT_EQ(0U, parsed.time_state); // [確認_正常系] - 時刻情報の状態が未設定であること。
-    EXPECT_EQ(0, parsed.elapsed_sec); // [確認_正常系] - 経過秒が 0 であること。
-    EXPECT_EQ(0, parsed.elapsed_nsec); // [確認_正常系] - 経過ナノ秒が 0 であること。
+    EXPECT_EQ(POTR_OK, built);           // [確認_正常系] - build の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, decoded);         // [確認_正常系] - parse の戻り値が POTR_OK であること。
+    EXPECT_EQ(0U, parsed.tx_counter);    // [確認_正常系] - 送出通番が 0 であること。
+    EXPECT_EQ(0, parsed.tx_tv_sec);      // [確認_正常系] - 送出秒部が 0 であること。
+    EXPECT_EQ(0, parsed.tx_tv_nsec);     // [確認_正常系] - 送出ナノ秒部が 0 であること。
+    EXPECT_EQ(0U, parsed.time_state);    // [確認_正常系] - 時刻情報の状態が未設定であること。
+    EXPECT_EQ(0, parsed.elapsed_sec);    // [確認_正常系] - 経過秒が 0 であること。
+    EXPECT_EQ(0, parsed.elapsed_nsec);   // [確認_正常系] - 経過ナノ秒が 0 であること。
     EXPECT_EQ(0xABU, parsed.payload[0]); // [確認_正常系] - ペイロードが復元されること。
 }
 
@@ -225,13 +224,14 @@ TEST_F(packetTest, parses_transmission_fields_with_valid_state)
     int actual_ret = potr_internal_packet_parse(&parsed, wire, sizeof(wire));
     // [手順] - 88 バイトのヘッダーを解析する。
     // Assert
-    ASSERT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 有効な時刻状態と数値欄を受理すること。
+    ASSERT_EQ(POTR_OK, actual_ret);                            // [確認_正常系] - 有効な時刻状態と数値欄を受理すること。
     EXPECT_EQ(UINT64_C(0x123456789ABCDEF), parsed.tx_counter); // [確認_正常系] - 送出通番が復元されること。
-    EXPECT_EQ(-123456789, parsed.tx_tv_sec); // [確認_正常系] - 符号付きの送出秒部が復元されること。
-    EXPECT_EQ(987654321, parsed.tx_tv_nsec); // [確認_正常系] - 送出ナノ秒部が復元されること。
-    EXPECT_EQ(POTR_TIME_STATE_TX_UTC_VALID | POTR_TIME_STATE_ELAPSED_VALID, parsed.time_state); // [確認_正常系] - 時刻状態が復元されること。
+    EXPECT_EQ(-123456789, parsed.tx_tv_sec);                   // [確認_正常系] - 符号付きの送出秒部が復元されること。
+    EXPECT_EQ(987654321, parsed.tx_tv_nsec);                   // [確認_正常系] - 送出ナノ秒部が復元されること。
+    EXPECT_EQ(POTR_TIME_STATE_TX_UTC_VALID | POTR_TIME_STATE_ELAPSED_VALID,
+              parsed.time_state);                              // [確認_正常系] - 時刻状態が復元されること。
     EXPECT_EQ(INT64_C(0x23456789ABCDEF0), parsed.elapsed_sec); // [確認_正常系] - 経過秒が復元されること。
-    EXPECT_EQ(123456789, parsed.elapsed_nsec); // [確認_正常系] - 経過ナノ秒が復元されること。
+    EXPECT_EQ(123456789, parsed.elapsed_nsec);                 // [確認_正常系] - 経過ナノ秒が復元されること。
     EXPECT_EQ(wire + 88, parsed.payload); // [確認_正常系] - ペイロード位置がオフセット 88 であること。
 }
 
@@ -258,10 +258,10 @@ TEST_F(packetTest, build_flow_control_sets_flag_state_and_send_limit)
     potr_internal_packet_session_hdr session = {};
     uint8_t payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE];
     const uint8_t expected_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {(uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS, 0x12U,
-                                                                       0x34U, 0x56U, 0x78U};
+                                                                      0x34U, 0x56U, 0x78U};
     session.service_id = 42;
     session.session_id = 7U;
-    memset(&packet, 0xFF, sizeof(packet));   // [状態] - 出力領域を非ゼロにする。
+    memset(&packet, 0xFF, sizeof(packet));  // [状態] - 出力領域を非ゼロにする。
     memset(payload, 0xEE, sizeof(payload)); // [状態] - ペイロードの格納先を非ゼロにする。
     // Pre-Assert
     // Act
@@ -270,9 +270,10 @@ TEST_F(packetTest, build_flow_control_sets_flag_state_and_send_limit)
     // [手順] - 状態を「抑制の要求」、送出上限を 0x12345678 として potr_internal_packet_build_flow_control() を呼び出す。
     // Assert
     ASSERT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 戻り値が POTR_OK であること。
-    EXPECT_EQ(htons(POTR_FLAG_FLOW_CONTROL), packet.flags); // [確認_正常系] - flags が POTR_FLAG_FLOW_CONTROL であること。
+    EXPECT_EQ(htons(POTR_FLAG_FLOW_CONTROL),
+              packet.flags);                  // [確認_正常系] - flags が POTR_FLAG_FLOW_CONTROL であること。
     EXPECT_EQ(htons(5U), packet.payload_len); // [確認_正常系] - ペイロード長が 5 バイトであること。
-    EXPECT_EQ(payload, packet.payload); // [確認_正常系] - ペイロードが格納先を指すこと。
+    EXPECT_EQ(payload, packet.payload);       // [確認_正常系] - ペイロードが格納先を指すこと。
     EXPECT_EQ(0, memcmp(expected_payload, payload, sizeof(payload)));
     // [確認_正常系] - ペイロードが状態 1 バイトと、ネットワーク バイト オーダーの送出上限 4 バイトであること。
     EXPECT_EQ(0U, packet.seq_num); // [確認_正常系] - seq_num が 0 であること。
@@ -299,10 +300,11 @@ TEST_F(packetTest, build_flow_control_rejects_undefined_state)
                                                              (uint8_t)POTR_FLOW_CONTROL_STATE_RESUME, 0xFFFFFFFFU);
     // [手順] - 状態が 0、3、格納先が NULL、「解除」(送出上限 0xFFFFFFFF) の場合でそれぞれ構築する。
     // Assert
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, undefined_zero_ret);  // [確認_異常系] - 状態 0 を拒否すること。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, undefined_three_ret); // [確認_異常系] - 状態 3 (監視対象の一覧は専用の関数で構築する) を拒否すること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, undefined_zero_ret); // [確認_異常系] - 状態 0 を拒否すること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
+              undefined_three_ret); // [確認_異常系] - 状態 3 (監視対象の一覧は専用の関数で構築する) を拒否すること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, null_ret); // [確認_異常系] - 格納先が NULL の場合を拒否すること。
-    EXPECT_EQ(POTR_OK, resume_ret); // [確認_正常系] - 状態「解除」の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, resume_ret);                 // [確認_正常系] - 状態「解除」の戻り値が POTR_OK であること。
     EXPECT_EQ((uint8_t)POTR_FLOW_CONTROL_STATE_RESUME, payload[0]); // [確認_正常系] - 先頭が状態「解除」であること。
     EXPECT_EQ(0xFFU, payload[4]); // [確認_正常系] - 送出上限の最下位バイトが格納されること。
 }
@@ -323,14 +325,15 @@ TEST_F(packetTest, flow_control_payload_decode_round_trip)
     // [状態確認] - 構築の戻り値が POTR_OK であること。
     memset(&received, 0, sizeof(received));
     received.payload = built.payload;
-    received.payload_len = ntohs(built.payload_len); // [状態] - 開封後と同じく、ペイロード長をホスト バイト オーダーにする。
+    // [状態] - 開封後と同じく、ペイロード長をホスト バイト オーダーにする。
+    received.payload_len = ntohs(built.payload_len);
     // Pre-Assert
     // Act
     int actual_ret = flow_control_payload_decode(&received, &state, &send_limit); // [手順] - 状態と送出上限を取り出す。
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_ret);                            // [確認_正常系] - 戻り値が POTR_OK であること。
     EXPECT_EQ((uint8_t)POTR_FLOW_CONTROL_STATE_RESUME, state); // [確認_正常系] - 状態が「解除」であること。
-    EXPECT_EQ(0xFFFFFFFEU, send_limit); // [確認_正常系] - 送出上限が構築した値と一致すること。
+    EXPECT_EQ(0xFFFFFFFEU, send_limit);                        // [確認_正常系] - 送出上限が構築した値と一致すること。
 }
 
 // 長さが 5 バイトでないペイロード、不正な状態、0 でない通番、NULL のペイロードを破棄することの確認
@@ -386,7 +389,7 @@ TEST_F(packetTest, rejects_protocol_version_one)
     int version_ret = potr_internal_packet_parse(&parsed, wire, sizeof(wire));
     // [手順] - 40 バイトと 88 バイトでそれぞれ解析する。
     // Assert
-    EXPECT_EQ(POTR_ERR_PROTOCOL, short_ret); // [確認_異常系] - 40 バイトのパケットを拒否すること。
+    EXPECT_EQ(POTR_ERR_PROTOCOL, short_ret);   // [確認_異常系] - 40 バイトのパケットを拒否すること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, version_ret); // [確認_異常系] - 版 1 のパケットを拒否すること。
 }
 
@@ -409,12 +412,12 @@ TEST_F(packetTest, transmission_fields_round_trip)
     int actual_ret = potr_internal_packet_parse(&decoded, wire, sizeof(wire));
     // [手順] - 固定長ヘッダーを解析する。
     // Assert
-    ASSERT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, actual_ret);                              // [確認_正常系] - 戻り値が POTR_OK であること。
     EXPECT_EQ(UINT64_C(0x123456789ABCDEF0), decoded.tx_counter); // [確認_正常系] - 送出通番が復元されること。
-    EXPECT_EQ(INT64_C(-123456789012), decoded.tx_tv_sec); // [確認_正常系] - 送出 UTC 秒が復元されること。
-    EXPECT_EQ(123456789, decoded.tx_tv_nsec); // [確認_正常系] - 送出 UTC ナノ秒が復元されること。
-    EXPECT_EQ(INT64_C(0x123456789), decoded.elapsed_sec); // [確認_正常系] - 経過秒が復元されること。
-    EXPECT_EQ(987654321, decoded.elapsed_nsec); // [確認_正常系] - 経過ナノ秒が復元されること。
+    EXPECT_EQ(INT64_C(-123456789012), decoded.tx_tv_sec);        // [確認_正常系] - 送出 UTC 秒が復元されること。
+    EXPECT_EQ(123456789, decoded.tx_tv_nsec);                    // [確認_正常系] - 送出 UTC ナノ秒が復元されること。
+    EXPECT_EQ(INT64_C(0x123456789), decoded.elapsed_sec);        // [確認_正常系] - 経過秒が復元されること。
+    EXPECT_EQ(987654321, decoded.elapsed_nsec);                  // [確認_正常系] - 経過ナノ秒が復元されること。
 }
 
 // 制御パケットの build が送出情報と予約領域をゼロ初期化することの確認
@@ -436,12 +439,12 @@ TEST_F(packetTest, control_builders_clear_transmission_fields)
     // Assert
     for (size_t i = 0; i < 5U; i++)
     {
-        EXPECT_EQ(POTR_OK, results[i]); // [確認_正常系 回数=5] - build の戻り値が POTR_OK であること。
-        EXPECT_EQ(0U, packets[i].tx_counter); // [確認_正常系 回数=5] - 送出通番が 0 であること。
-        EXPECT_EQ(0, packets[i].tx_tv_sec); // [確認_正常系 回数=5] - 送出秒部が 0 であること。
-        EXPECT_EQ(0, packets[i].tx_tv_nsec); // [確認_正常系 回数=5] - 送出ナノ秒部が 0 であること。
-        EXPECT_EQ(0U, packets[i].time_state); // [確認_正常系 回数=5] - 時刻状態が未設定であること。
-        EXPECT_EQ(0, packets[i].elapsed_sec); // [確認_正常系 回数=5] - 経過秒が 0 であること。
+        EXPECT_EQ(POTR_OK, results[i]);        // [確認_正常系 回数=5] - build の戻り値が POTR_OK であること。
+        EXPECT_EQ(0U, packets[i].tx_counter);  // [確認_正常系 回数=5] - 送出通番が 0 であること。
+        EXPECT_EQ(0, packets[i].tx_tv_sec);    // [確認_正常系 回数=5] - 送出秒部が 0 であること。
+        EXPECT_EQ(0, packets[i].tx_tv_nsec);   // [確認_正常系 回数=5] - 送出ナノ秒部が 0 であること。
+        EXPECT_EQ(0U, packets[i].time_state);  // [確認_正常系 回数=5] - 時刻状態が未設定であること。
+        EXPECT_EQ(0, packets[i].elapsed_sec);  // [確認_正常系 回数=5] - 経過秒が 0 であること。
         EXPECT_EQ(0, packets[i].elapsed_nsec); // [確認_正常系 回数=5] - 経過ナノ秒が 0 であること。
     }
 }
@@ -468,7 +471,7 @@ TEST_F(packetTest, build_flow_control_list_round_trip)
     receivers[1].session_tv_sec = 100;
     receivers[1].session_id = 0x55U;
     receivers[1].session_tv_nsec = 999999999;
-    memset(&packet, 0xFF, sizeof(packet));   // [状態] - 出力領域を非ゼロにする。
+    memset(&packet, 0xFF, sizeof(packet));  // [状態] - 出力領域を非ゼロにする。
     memset(payload, 0xEE, sizeof(payload)); // [状態] - ペイロードの格納先を非ゼロにする。
     // [状態] - 2 台の受信者のセッション識別子を用意する。
     // Pre-Assert
@@ -477,31 +480,37 @@ TEST_F(packetTest, build_flow_control_list_round_trip)
     // [手順] - 2 台の一覧で potr_internal_packet_build_flow_control_list() を呼び出す。
     memset(&received, 0, sizeof(received));
     received.payload = packet.payload;
-    received.payload_len = ntohs(packet.payload_len); // [手順] - 開封後と同じく、ペイロード長をホスト バイト オーダーにする。
+    // [手順] - 開封後と同じく、ペイロード長をホスト バイト オーダーにする。
+    received.payload_len = ntohs(packet.payload_len);
     int decode_ret = flow_control_monitor_decode(&received, &count); // [手順] - 台数を取り出す。
     flow_control_monitor_entry(&received, 0U, &decoded[0]);
     flow_control_monitor_entry(&received, 1U, &decoded[1]);
     // [手順] - 2 台分の受信者のセッション識別子を取り出す。
     // Assert
     ASSERT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 戻り値が POTR_OK であること。
-    EXPECT_EQ(htons(POTR_FLAG_FLOW_CONTROL), packet.flags); // [確認_正常系] - flags が POTR_FLAG_FLOW_CONTROL であること。
+    EXPECT_EQ(htons(POTR_FLAG_FLOW_CONTROL),
+              packet.flags);                   // [確認_正常系] - flags が POTR_FLAG_FLOW_CONTROL であること。
     EXPECT_EQ(htons(42U), packet.payload_len); // [確認_正常系] - ペイロード長が 2 + 20 × 2 バイトであること。
-    EXPECT_EQ(payload, packet.payload); // [確認_正常系] - ペイロードが格納先を指すこと。
+    EXPECT_EQ(payload, packet.payload);        // [確認_正常系] - ペイロードが格納先を指すこと。
     EXPECT_EQ((uint8_t)POTR_FLOW_CONTROL_STATE_MONITOR, payload[0]); // [確認_正常系] - 先頭が状態 3 であること。
     EXPECT_EQ(2U, payload[1]); // [確認_正常系] - 次の 1 バイトが台数 2 であること。
     EXPECT_EQ(0, memcmp(expected_first, payload + 2, sizeof(expected_first)));
     // [確認_正常系] - 1 台目が UTC 秒 8 バイト、UTC ナノ秒 8 バイト、session_id 4 バイトのネットワーク バイト オーダーであること。
-    EXPECT_EQ(0U, packet.seq_num); // [確認_正常系] - seq_num が 0 であること。
-    EXPECT_EQ(0U, packet.ack_num); // [確認_正常系] - ack_num が 0 であること。
+    EXPECT_EQ(0U, packet.seq_num);           // [確認_正常系] - seq_num が 0 であること。
+    EXPECT_EQ(0U, packet.ack_num);           // [確認_正常系] - ack_num が 0 であること。
     EXPECT_EQ(htonl(7U), packet.session_id); // [確認_正常系] - 送信者自身のセッション識別子であること。
-    EXPECT_EQ(POTR_OK, decode_ret); // [確認_正常系] - 解析の戻り値が POTR_OK であること。
-    EXPECT_EQ(2U, count); // [確認_正常系] - 台数が 2 であること。
-    EXPECT_EQ(receivers[0].session_tv_sec, decoded[0].session_tv_sec); // [確認_正常系] - 1 台目の session_tv_sec が一致すること。
-    EXPECT_EQ(receivers[0].session_id, decoded[0].session_id);         // [確認_正常系] - 1 台目の session_id が一致すること。
-    EXPECT_EQ(receivers[0].session_tv_nsec, decoded[0].session_tv_nsec); // [確認_正常系] - 1 台目の session_tv_nsec が一致すること。
-    EXPECT_EQ(receivers[1].session_tv_sec, decoded[1].session_tv_sec); // [確認_正常系] - 2 台目の session_tv_sec が一致すること。
-    EXPECT_EQ(receivers[1].session_id, decoded[1].session_id);         // [確認_正常系] - 2 台目の session_id が一致すること。
-    EXPECT_EQ(receivers[1].session_tv_nsec, decoded[1].session_tv_nsec); // [確認_正常系] - 2 台目の session_tv_nsec が一致すること。
+    EXPECT_EQ(POTR_OK, decode_ret);          // [確認_正常系] - 解析の戻り値が POTR_OK であること。
+    EXPECT_EQ(2U, count);                    // [確認_正常系] - 台数が 2 であること。
+    EXPECT_EQ(receivers[0].session_tv_sec,
+              decoded[0].session_tv_sec); // [確認_正常系] - 1 台目の session_tv_sec が一致すること。
+    EXPECT_EQ(receivers[0].session_id, decoded[0].session_id); // [確認_正常系] - 1 台目の session_id が一致すること。
+    EXPECT_EQ(receivers[0].session_tv_nsec,
+              decoded[0].session_tv_nsec); // [確認_正常系] - 1 台目の session_tv_nsec が一致すること。
+    EXPECT_EQ(receivers[1].session_tv_sec,
+              decoded[1].session_tv_sec); // [確認_正常系] - 2 台目の session_tv_sec が一致すること。
+    EXPECT_EQ(receivers[1].session_id, decoded[1].session_id); // [確認_正常系] - 2 台目の session_id が一致すること。
+    EXPECT_EQ(receivers[1].session_tv_nsec,
+              decoded[1].session_tv_nsec); // [確認_正常系] - 2 台目の session_tv_nsec が一致すること。
 }
 
 // 監視対象の一覧の構築が、台数が範囲外の場合と NULL の引数を拒否することの確認
@@ -525,10 +534,11 @@ TEST_F(packetTest, build_flow_control_list_rejects_invalid_arguments)
     // Assert
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, zero_ret); // [確認_異常系] - 台数 0 を拒否すること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, over_ret); // [確認_異常系] - 台数 65 を拒否すること。
-    EXPECT_EQ(POTR_OK, max_ret); // [確認_正常系] - 台数 64 を受け付けること。
+    EXPECT_EQ(POTR_OK, max_ret);                    // [確認_正常系] - 台数 64 を受け付けること。
     EXPECT_EQ(htons((uint16_t)POTR_FLOW_CONTROL_MONITOR_PAYLOAD_MAX), packet.payload_len);
     // [確認_正常系] - 台数 64 のペイロード長が 2 + 20 × 64 バイトであること。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, null_receivers_ret); // [確認_異常系] - 受信者の配列が NULL の場合を拒否すること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
+              null_receivers_ret); // [確認_異常系] - 受信者の配列が NULL の場合を拒否すること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, null_payload_ret); // [確認_異常系] - 格納先が NULL の場合を拒否すること。
 }
 
@@ -549,7 +559,8 @@ TEST_F(packetTest, flow_control_monitor_decode_rejects_malformed)
     cases[1].payload = zero_count;
     cases[1].payload_len = (uint16_t)sizeof(zero_count); // 台数が 0
     cases[2].payload = over_count;
-    cases[2].payload_len = (uint16_t)(POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE + POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE * 65U);
+    cases[2].payload_len =
+        (uint16_t)(POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE + POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE * 65U);
     // 台数が 65
     cases[3].payload = valid;
     cases[3].payload_len = (uint16_t)(sizeof(valid) - 1U); // 長さが台数に合わない
@@ -577,7 +588,8 @@ TEST_F(packetTest, flow_control_monitor_decode_rejects_malformed)
     // Assert
     for (size_t i = 0; i < 7; i++)
     {
-        EXPECT_EQ(POTR_ERR_PROTOCOL, actual_rets[i]); // [確認_異常系] - 不正な一覧を POTR_ERR_PROTOCOL とすること。(確認 7 回)
+        EXPECT_EQ(POTR_ERR_PROTOCOL,
+                  actual_rets[i]); // [確認_異常系] - 不正な一覧を POTR_ERR_PROTOCOL とすること。(確認 7 回)
     }
     EXPECT_EQ(POTR_OK, accepted_ret); // [確認_正常系] - 正しい一覧を受け付けること。
     EXPECT_EQ(1U, count);             // [確認_正常系] - 台数が 1 であること。
@@ -618,11 +630,11 @@ TEST_F(packetTest, flow_control_query_build_and_decode)
     // [状態] - 出力領域とペイロード格納先を非ゼロにする。
     // Pre-Assert
     // Act
-    int build_ok = potr_internal_packet_build_flow_control(&built, &session, payload,
-                                                           (uint8_t)POTR_FLOW_CONTROL_STATE_QUERY, 0U);
+    int build_ok =
+        potr_internal_packet_build_flow_control(&built, &session, payload, (uint8_t)POTR_FLOW_CONTROL_STATE_QUERY, 0U);
     // [手順] - 状態「問い合わせ」、送出上限 0 で構築する。
-    int build_nonzero = potr_internal_packet_build_flow_control(&built, &session, payload,
-                                                                (uint8_t)POTR_FLOW_CONTROL_STATE_QUERY, 1U);
+    int build_nonzero =
+        potr_internal_packet_build_flow_control(&built, &session, payload, (uint8_t)POTR_FLOW_CONTROL_STATE_QUERY, 1U);
     // [手順] - 状態「問い合わせ」、送出上限 1 で構築する。
     memset(&received, 0, sizeof(received));
     received.payload = built.payload;
@@ -636,14 +648,18 @@ TEST_F(packetTest, flow_control_query_build_and_decode)
     // [手順] - 問い合わせのペイロード長が 5 バイトのパケットを解析する。
     // Assert
     ASSERT_EQ(POTR_OK, build_ok); // [確認_正常系] - 状態「問い合わせ」の構築が POTR_OK であること。
-    EXPECT_EQ(htons(POTR_FLAG_FLOW_CONTROL), built.flags); // [確認_正常系] - flags が POTR_FLAG_FLOW_CONTROL であること。
+    EXPECT_EQ(htons(POTR_FLAG_FLOW_CONTROL),
+              built.flags);                  // [確認_正常系] - flags が POTR_FLAG_FLOW_CONTROL であること。
     EXPECT_EQ(htons(1U), built.payload_len); // [確認_正常系] - ペイロード長が 1 バイトであること。
-    EXPECT_EQ((uint8_t)POTR_FLOW_CONTROL_STATE_QUERY, payload[0]); // [確認_正常系] - ペイロード先頭が状態 4 であること。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, build_nonzero); // [確認_異常系] - 問い合わせで送出上限が 0 でない構築を拒否すること。
+    EXPECT_EQ((uint8_t)POTR_FLOW_CONTROL_STATE_QUERY,
+              payload[0]); // [確認_正常系] - ペイロード先頭が状態 4 であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
+              build_nonzero);      // [確認_異常系] - 問い合わせで送出上限が 0 でない構築を拒否すること。
     EXPECT_EQ(POTR_OK, decode_ok); // [確認_正常系] - 解析が POTR_OK であること。
     EXPECT_EQ((uint8_t)POTR_FLOW_CONTROL_STATE_QUERY, state); // [確認_正常系] - 状態が 4 であること。
-    EXPECT_EQ(0U, send_limit); // [確認_正常系] - 送出上限が 0 であること。
-    EXPECT_EQ(POTR_ERR_PROTOCOL, decode_bad_len); // [確認_異常系] - ペイロード長が 1 バイトでない問い合わせを拒否すること。
+    EXPECT_EQ(0U, send_limit);                                // [確認_正常系] - 送出上限が 0 であること。
+    EXPECT_EQ(POTR_ERR_PROTOCOL,
+              decode_bad_len); // [確認_異常系] - ペイロード長が 1 バイトでない問い合わせを拒否すること。
 }
 
 // 状態 5 (上限なし) のフロー制御パケットの構築と解析が往復で一致し、不正な形式を拒否することの確認
@@ -655,9 +671,9 @@ TEST_F(packetTest, flow_control_unlimited_build_and_decode)
     potr_internal_packet_session_hdr session = {};
     uint8_t payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE];
     const uint8_t expected_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {(uint8_t)POTR_FLOW_CONTROL_STATE_UNLIMITED, 0U,
-                                                                       0U, 0U, 0U};
+                                                                      0U, 0U, 0U};
     const uint8_t nonzero_limit_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {(uint8_t)POTR_FLOW_CONTROL_STATE_UNLIMITED,
-                                                                            0U, 0U, 0U, 1U};
+                                                                           0U, 0U, 0U, 1U};
     const uint8_t undefined_six_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {6U, 0U, 0U, 0U, 0U};
     uint8_t state = 0U;
     uint32_t send_limit = 99U;
@@ -700,16 +716,18 @@ TEST_F(packetTest, flow_control_unlimited_build_and_decode)
     // [手順] - 未定義の状態 6 のパケットを解析する。
     // Assert
     ASSERT_EQ(POTR_OK, build_ok); // [確認_正常系] - 状態「上限なし」の構築が POTR_OK であること。
-    EXPECT_EQ(htons(POTR_FLAG_FLOW_CONTROL), built.flags); // [確認_正常系] - flags が POTR_FLAG_FLOW_CONTROL であること。
+    EXPECT_EQ(htons(POTR_FLAG_FLOW_CONTROL),
+              built.flags);                  // [確認_正常系] - flags が POTR_FLAG_FLOW_CONTROL であること。
     EXPECT_EQ(htons(5U), built.payload_len); // [確認_正常系] - ペイロード長が 5 バイトであること。
     EXPECT_EQ(0, memcmp(expected_payload, payload, sizeof(payload)));
     // [確認_正常系] - ペイロードが状態 5 と送出上限 0 の 5 バイトであること。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, build_nonzero); // [確認_異常系] - 上限なしで送出上限が 0 でない構築を拒否すること。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, build_six);     // [確認_異常系] - 未定義の状態 6 の構築を拒否すること。
-    EXPECT_EQ(POTR_OK, decode_ok); // [確認_正常系] - 解析が POTR_OK であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
+              build_nonzero); // [確認_異常系] - 上限なしで送出上限が 0 でない構築を拒否すること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, build_six); // [確認_異常系] - 未定義の状態 6 の構築を拒否すること。
+    EXPECT_EQ(POTR_OK, decode_ok);                   // [確認_正常系] - 解析が POTR_OK であること。
     EXPECT_EQ((uint8_t)POTR_FLOW_CONTROL_STATE_UNLIMITED, state); // [確認_正常系] - 状態が 5 であること。
-    EXPECT_EQ(0U, send_limit); // [確認_正常系] - 送出上限が 0 であること。
+    EXPECT_EQ(0U, send_limit);                                    // [確認_正常系] - 送出上限が 0 であること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, decode_nonzero); // [確認_異常系] - 送出上限が 0 でない上限なしを拒否すること。
-    EXPECT_EQ(POTR_ERR_PROTOCOL, decode_short);   // [確認_異常系] - ペイロード長が 5 バイトでない上限なしを拒否すること。
-    EXPECT_EQ(POTR_ERR_PROTOCOL, decode_six);     // [確認_異常系] - 未定義の状態 6 を拒否すること。
+    EXPECT_EQ(POTR_ERR_PROTOCOL, decode_short); // [確認_異常系] - ペイロード長が 5 バイトでない上限なしを拒否すること。
+    EXPECT_EQ(POTR_ERR_PROTOCOL, decode_six);   // [確認_異常系] - 未定義の状態 6 を拒否すること。
 }

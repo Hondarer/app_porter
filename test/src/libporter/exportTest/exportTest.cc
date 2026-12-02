@@ -25,11 +25,10 @@
     EXPORT_ENTRY(potr_service_close, int(POTR_API *)(potr_context * handle)) \
     EXPORT_ENTRY(potr_tracer_get, cplat_tracer *(POTR_API *)(void)) \
     EXPORT_ENTRY(potr_service_get_type, int(POTR_API *)(const char *config_path, int64_t service_id, potr_type *type)) \
-    EXPORT_ENTRY(potr_config_validate_file, \
-                 int(POTR_API *)(const char *config_path, const potr_config_validate_options *options, \
-                                 size_t *issue_count)) \
-    EXPORT_ENTRY(potr_config_list_service_ids, \
-                 int(POTR_API *)(const char *config_path, int64_t **ids, size_t *count)) \
+    EXPORT_ENTRY( \
+        potr_config_validate_file, \
+        int(POTR_API *)(const char *config_path, const potr_config_validate_options *options, size_t *issue_count)) \
+    EXPORT_ENTRY(potr_config_list_service_ids, int(POTR_API *)(const char *config_path, int64_t **ids, size_t *count)) \
     EXPORT_ENTRY(potr_config_service_ids_free, void(POTR_API *)(int64_t *ids))
 
 // libporter が公開エクスポートすべき変数の一覧。
@@ -71,21 +70,20 @@ class exportTest : public Test
 TEST_F(exportTest, symbol_names_match)
 {
     // Arrange
-    std::set<std::string> expected(
-        std::begin(kExpectedExportNames),
-        std::end(kExpectedExportNames)); // [状態] - POTR_EXPORT_TABLE から期待シンボル名一覧を構築する。
+    // [状態] - POTR_EXPORT_TABLE から期待シンボル名一覧を構築する。
+    std::set<std::string> expected(std::begin(kExpectedExportNames), std::end(kExpectedExportNames));
 #if defined(PLATFORM_WINDOWS)
     // _ident_manifest_libporter_dll は gen_ident_manifest.py が自動生成するビルド識別データであり、
     // 関数ではないためシグネチャ検証の対象外としつつ、名前一致の期待値には含める。
-    expected.insert(testing::identManifestSymbolName(
-        "libporter" TESTFW_SHARED_LIBRARY_EXTENSION)); // [状態] - IDENT manifest シンボル名を期待値へ追加する (Windows のみ実際にエクスポートされる)。
-#endif                                                 /* PLATFORM_WINDOWS */
+    // [状態] - IDENT manifest シンボル名を期待値へ追加する (Windows のみ実際にエクスポートされる)。
+    expected.insert(testing::identManifestSymbolName("libporter" TESTFW_SHARED_LIBRARY_EXTENSION));
+#endif /* PLATFORM_WINDOWS */
 
     // Pre-Assert
 
     // Act
-    std::set<std::string> actual = testing::getActualExportNames(
-        dll_path); // [手順] - libporter の共有ライブラリのパスを指定して testing::getActualExportNames() を呼び出す。
+    // [手順] - libporter の共有ライブラリのパスを指定して testing::getActualExportNames() を呼び出す。
+    std::set<std::string> actual = testing::getActualExportNames(dll_path);
 
     // Assert
     // [サブ手順参照 名前=testing.expectExportNamesMatch]
@@ -100,16 +98,14 @@ TEST_F(exportTest, symbol_names_match)
 TEST_F(exportTest, public_header_variables_declare_export_macro)
 {
     // Arrange
-    std::string include_dir =
-        workspace_root +
-        "/app/porter/prod/include"; // [状態] - 公開ヘッダーのディレクトリを "/app/porter/prod/include" に設定する。
+    // [状態] - 公開ヘッダーのディレクトリを "/app/porter/prod/include" に設定する。
+    std::string include_dir = workspace_root + "/app/porter/prod/include";
 
     // Pre-Assert
 
     // Act
-    std::vector<std::string> undecorated = testing::findUndecoratedExternVariables(
-        include_dir,
-        "POTR_EXPORT"); // [手順] - 公開ヘッダーのディレクトリと POTR_EXPORT を指定して testing::findUndecoratedExternVariables() を呼び出す。
+    // [手順] - 公開ヘッダーのディレクトリと POTR_EXPORT を指定して testing::findUndecoratedExternVariables() を呼び出す。
+    std::vector<std::string> undecorated = testing::findUndecoratedExternVariables(include_dir, "POTR_EXPORT");
 
     // Assert
     EXPECT_TRUE(undecorated.empty())

@@ -12,9 +12,7 @@
 #include "tcpServer_linux.inject.h"
 
 // セッション処理関数として登録する関数 (呼び出さない)。
-static void test_session(ClientFd)
-{
-}
+static void test_session(ClientFd) {}
 
 // platform_init() が SIGPIPE を無視する設定を行うことの確認
 TEST(tcpServerLinuxTest, platform_init_ignores_sigpipe)
@@ -40,8 +38,8 @@ TEST(tcpServerLinuxTest, platform_init_ignores_sigpipe)
     platform_init(test_session); // [手順] - platform_init() を呼び出す。
 
     // Assert
-    EXPECT_EQ(SIG_IGN, actual_handler);     // [確認_正常系] - sigaction() に渡された sa_handler が SIG_IGN であること。
-    EXPECT_EQ(0, actual_flags);             // [確認_正常系] - sigaction() に渡された sa_flags が 0 であること。
+    EXPECT_EQ(SIG_IGN, actual_handler);    // [確認_正常系] - sigaction() に渡された sa_handler が SIG_IGN であること。
+    EXPECT_EQ(0, actual_flags);            // [確認_正常系] - sigaction() に渡された sa_flags が 0 であること。
     EXPECT_EQ(test_session, g_session_fn); // [確認_正常系] - g_session_fn が test_session であること。
 
     // Cleanup
@@ -56,22 +54,25 @@ TEST(tcpServerLinuxTest, worker_closes_connection_when_write_fails)
     NiceMock<Mock_unistd> mock_unistd;
     testing::Mock::AllowLeak(&mock_unistd);
     int server_fd = socket(AF_INET, SOCK_STREAM, 0); // [状態] - ワーカーが待ち受けるソケットを作成する。
-    ASSERT_GE(server_fd, 0); // [状態確認] - socket() の戻り値が 0 以上であること。
+    ASSERT_GE(server_fd, 0);                         // [状態確認] - socket() の戻り値が 0 以上であること。
     struct sockaddr_in addr = {};
     socklen_t addr_len = sizeof(addr);
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     addr.sin_port = 0;
-    ASSERT_EQ(0, bind(server_fd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr))); // [状態] - bind() でループバックの空きポートへ割り当てる。
-                                                                         // [状態確認] - bind() の戻り値が 0 であること。
+    ASSERT_EQ(0, bind(server_fd, reinterpret_cast<struct sockaddr *>(&addr),
+                      sizeof(addr)));   // [状態] - bind() でループバックの空きポートへ割り当てる。
+                                        // [状態確認] - bind() の戻り値が 0 であること。
     ASSERT_EQ(0, listen(server_fd, 1)); // [状態] - 待ち受けを開始する。
                                         // [状態確認] - listen() の戻り値が 0 であること。
-    ASSERT_EQ(0, getsockname(server_fd, reinterpret_cast<struct sockaddr *>(&addr), &addr_len)); // [状態] - 割り当てられたポートを取得する。
-                                                                             // [状態確認] - getsockname() の戻り値が 0 であること。
+    ASSERT_EQ(0, getsockname(server_fd, reinterpret_cast<struct sockaddr *>(&addr),
+                             &addr_len));            // [状態] - 割り当てられたポートを取得する。
+                                                     // [状態確認] - getsockname() の戻り値が 0 であること。
     int client_fd = socket(AF_INET, SOCK_STREAM, 0); // [状態] - クライアントのソケットを作成する。
-    ASSERT_GE(client_fd, 0); // [状態確認] - socket() の戻り値が 0 以上であること。
-    ASSERT_EQ(0, connect(client_fd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr))); // [状態] - ワーカーの待ち受けへ接続する。
-                                                                             // [状態確認] - connect() の戻り値が 0 であること。
+    ASSERT_GE(client_fd, 0);                         // [状態確認] - socket() の戻り値が 0 以上であること。
+    ASSERT_EQ(0, connect(client_fd, reinterpret_cast<struct sockaddr *>(&addr),
+                         sizeof(addr)));          // [状態] - ワーカーの待ち受けへ接続する。
+                                                  // [状態確認] - connect() の戻り値が 0 であること。
     ASSERT_EQ(5, send(client_fd, "hello", 5, 0)); // [状態] - ワーカーがエコーするデータを送る。
                                                   // [状態確認] - send() の戻り値が 5 であること。
     ON_CALL(mock_unistd, write(_, _, _, _, _, 5U))

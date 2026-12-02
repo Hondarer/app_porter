@@ -6,7 +6,8 @@
 #include <mock_porter.h>
 #include <porter/porter_result.h>
 
-MOCK_WEAK_IMPL(int, potr_internal_path_group_select, potr_context *ctx, potr_internal_peer_context *peer, potr_internal_path_group_result *selection)
+MOCK_WEAK_IMPL(int, potr_internal_path_group_select, potr_context *ctx, potr_internal_peer_context *peer,
+               potr_internal_path_group_result *selection)
 {
     int mock_ret = POTR_OK;
     *selection = {};

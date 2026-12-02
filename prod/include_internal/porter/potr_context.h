@@ -197,8 +197,8 @@ static_assert(POTR_NACK_DEDUP_SLOTS >= 1U && POTR_NACK_DEDUP_SLOTS <= UINT8_MAX,
 /** NACK 重複抑制バッファーの 1 エントリ。 */
 typedef struct potr_internal_nack_dedup_entry
 {
-    uint32_t ack_num;                  /**< 再送または REJECT した ack_num。 */
-    uint32_t _pad;                     /**< パディング (processed_at を 8 [byte] 境界に揃える)。 */
+    uint32_t ack_num;                                   /**< 再送または REJECT した ack_num。 */
+    uint32_t _pad;                                      /**< パディング (processed_at を 8 [byte] 境界に揃える)。 */
     potr_internal_optional_monotonic_time processed_at; /**< 処理時刻。未設定は未使用スロット。 */
 } potr_internal_nack_dedup_entry;
 
@@ -249,7 +249,7 @@ typedef struct potr_internal_peer_context
     cplat_atomic_u8 path_ping_state
         [POTR_MAX_PATH]; /**< 自端の各パス PING 受信状態 (POTR_PING_STATE_*)。受信スレッドが更新し、ヘルス チェック スレッドが読み取ります。アトミックに読み書きします。 */
     uint8_t remote_path_ping_state
-        [POTR_MAX_PATH];               /**< 相手端から PING ペイロードで受信した各パス受信状態 (POTR_PING_STATE_*)。 */
+        [POTR_MAX_PATH]; /**< 相手端から PING ペイロードで受信した各パス受信状態 (POTR_PING_STATE_*)。 */
     potr_internal_optional_monotonic_time last_recv_at; /**< 最終受信時刻。未設定は未受信。 */
     potr_internal_optional_monotonic_time
         flow_request_expire_at; /**< このピアから受けた抑制の要求の期限。未設定は要求なし。peers_mutex で保護。 */
@@ -672,8 +672,8 @@ struct potr_context
     potr_internal_path_group_state path_group_state; /**< 選択状態。callback_mutex で保護。 */
     cplat_monotonic_time started_at;                 /**< 起動時の単調時刻。スレッド起動後は不変。 */
     potr_internal_optional_monotonic_time
-        next_report_at; /**< 次の報告予定時刻。未設定は予定なし。UDP 受信スレッドだけが使用。 */
-    int report_received;                             /**< REPORT を一度以上受理したか。callback_mutex で保護。 */
+        next_report_at;       /**< 次の報告予定時刻。未設定は予定なし。UDP 受信スレッドだけが使用。 */
+    int report_received;      /**< REPORT を一度以上受理したか。callback_mutex で保護。 */
     int flow_monitor_changed; /**< 送信側: multicast と broadcast で、監視対象の一覧を最後に取り出した後に監視対象が変わったか (1: 変わった)。callback_mutex で保護。 */
     cplat_atomic_i32
         flow_monitor_unnotified; /**< 監視対象に最初の送出上限を未受理の受信者がいるか。一覧を取得するときに更新。 */
@@ -722,7 +722,7 @@ struct potr_context
     uint32_t peer_address[POTR_MAX_PATH]; /**< 受信で観測した送信者アドレス (NBO)。UDP 受信スレッドが所有。 */
 
     /* ヘルス チェック: 最終受信時刻 (受信者が使用。CLOCK_MONOTONIC 基準) */
-    uint32_t _pad_last_recv;           /**< パディング (last_recv_at を 8 [byte] 境界に揃える)。 */
+    uint32_t _pad_last_recv;                            /**< パディング (last_recv_at を 8 [byte] 境界に揃える)。 */
     potr_internal_optional_monotonic_time last_recv_at; /**< 最終受信時刻。未設定は未受信。 */
 
     /* 受信者: パスごとの最終受信時刻 (パス単位の peer_port クリア用。CLOCK_MONOTONIC 基準) */

@@ -27,12 +27,14 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, thread_recv_health_check_service(_)).WillByDefault(Return());
     ON_CALL(*this, thread_recv_health_wake_tcp(_, _, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_path_group_select(_, _, _))
-        .WillByDefault([](potr_context *, potr_internal_peer_context *, potr_internal_path_group_result *selection) {
-            *selection = {};
-            selection->data_paths = UINT8_MAX;
-            selection->selected_paths = UINT8_MAX;
-            return POTR_OK;
-        });
+        .WillByDefault(
+            [](potr_context *, potr_internal_peer_context *, potr_internal_path_group_result *selection)
+            {
+                *selection = {};
+                selection->data_paths = UINT8_MAX;
+                selection->selected_paths = UINT8_MAX;
+                return POTR_OK;
+            });
     ON_CALL(*this, potr_internal_receiver_accept(_, _, _)).WillByDefault(Return(POTR_OK));
     ON_CALL(*this, thread_recv_report_tick(_, _)).WillByDefault(Return(POTR_OK));
 
@@ -104,30 +106,34 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, potr_internal_send_queue_wait_drained_until(_, _)).WillByDefault(Return(POTR_OK));
     ON_CALL(*this, potr_internal_tcp_close_deadline_publish(_)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_tcp_close_remaining(_, _, _))
-        .WillByDefault([](potr_context *, int *has_deadline_out, cplat_timespan *remaining_out) {
-            if (has_deadline_out != nullptr)
+        .WillByDefault(
+            [](potr_context *, int *has_deadline_out, cplat_timespan *remaining_out)
             {
-                *has_deadline_out = 0;
-            }
-            if (remaining_out != nullptr)
-            {
-                *remaining_out = cplat_timespan_infinity();
-            }
-            return POTR_OK;
-        });
+                if (has_deadline_out != nullptr)
+                {
+                    *has_deadline_out = 0;
+                }
+                if (remaining_out != nullptr)
+                {
+                    *remaining_out = cplat_timespan_infinity();
+                }
+                return POTR_OK;
+            });
     ON_CALL(*this, potr_internal_health_send_data_record(_, _, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_tcp_conn_request_close(_, _, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_tcp_conn_request_close_all(_)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_tcp_conn_release(_, _, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_udp_sendto(_, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
     ON_CALL(*this, potr_internal_udp_sendto_multi(_, _, _, _, _))
-        .WillByDefault([](potr_context *, int, const cplat_socket_datagram *, size_t count, int *results_out) {
-            for (size_t i = 0U; i < count; i++)
+        .WillByDefault(
+            [](potr_context *, int, const cplat_socket_datagram *, size_t count, int *results_out)
             {
-                results_out[i] = POTR_OK;
-            }
-            return POTR_OK;
-        });
+                for (size_t i = 0U; i < count; i++)
+                {
+                    results_out[i] = POTR_OK;
+                }
+                return POTR_OK;
+            });
     ON_CALL(*this, potr_internal_tcp_send_all_locked(_, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
     ON_CALL(*this, potr_internal_tcp_send_all(_, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
     ON_CALL(*this, potr_internal_tcp_check_writable(_, _)).WillByDefault(Return(POTR_OK));
@@ -185,13 +191,15 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, potr_internal_flow_control_piggyback_limit(_, _, _)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_flow_control_suppressed(_, _, _, _)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_flow_control_peer_state(_, _, _, _, _))
-        .WillByDefault([](potr_context *, potr_peer_id, cplat_monotonic_time, int *, uint32_t *allowance) {
-            if (allowance != nullptr)
+        .WillByDefault(
+            [](potr_context *, potr_peer_id, cplat_monotonic_time, int *, uint32_t *allowance)
             {
-                *allowance = UINT32_MAX;
-            }
-            return 0;
-        });
+                if (allowance != nullptr)
+                {
+                    *allowance = UINT32_MAX;
+                }
+                return 0;
+            });
     ON_CALL(*this, potr_internal_flow_control_peer_mark_blocking(_, _, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_flow_control_note_queue_full(_, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_flow_control_collect_slow_peers_locked(_, _, _, _, _, _)).WillByDefault(Return(0U));

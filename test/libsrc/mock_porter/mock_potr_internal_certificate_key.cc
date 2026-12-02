@@ -6,7 +6,8 @@
 #include <mock_porter.h>
 #include <porter/porter_result.h>
 
-MOCK_WEAK_IMPL(int, potr_internal_certificate_key, potr_context *ctx, const potr_internal_tx_session *session, const potr_packet *packet, int sending, uint8_t *key)
+MOCK_WEAK_IMPL(int, potr_internal_certificate_key, potr_context *ctx, const potr_internal_tx_session *session,
+               const potr_packet *packet, int sending, uint8_t *key)
 {
     int mock_ret = POTR_ERR_DISCONNECTED;
     if (_mock_porter != nullptr)

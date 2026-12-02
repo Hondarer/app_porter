@@ -6,7 +6,8 @@
 #include <mock_porter.h>
 #include <porter/porter_result.h>
 
-MOCK_WEAK_IMPL(int, potr_internal_certificate_receive, potr_context *ctx, potr_packet *packet, const uint8_t *wire_header, const cplat_ipv4_endpoint *sender, int path_idx)
+MOCK_WEAK_IMPL(int, potr_internal_certificate_receive, potr_context *ctx, potr_packet *packet,
+               const uint8_t *wire_header, const cplat_ipv4_endpoint *sender, int path_idx)
 {
     int mock_ret = POTR_ERR_NOT_FOUND;
     if (_mock_porter != nullptr)
