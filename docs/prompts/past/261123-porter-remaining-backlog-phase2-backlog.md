@@ -40,7 +40,7 @@ Table: 残課題一覧
 | BL-011 | Windows で、Registered I/O の送信だけに使う専用のソケットによる一括の送信が未検討 | 作業中摘出 | 低 | 移管済 (../current/261203-past-backlog-inventory-backlog.md の BL-008) |
 | BL-012 | Windows の一括の送信の性能の基準 (処理件数が上がる) を満たせない | 作業中摘出 | 低 | 移管済 (../current/261203-past-backlog-inventory-backlog.md の BL-009) |
 | BL-013 | 暗号化と複数経路の UDP の一括の送信の性能を測っていない | 作業中摘出 | 低 | 移管済 (../current/261203-past-backlog-inventory-backlog.md の BL-010) |
-| BL-014 | make test の実行の省略の判定が、テストの実行ファイルの古さを見ず、古い実行ファイルの結果のまま成功と扱うことがある | 作業中摘出 | 中 | 対応中 (継続案件 `261130-consumable-backlog-items-phase2`) |
+| BL-014 | make test の実行の省略の判定が、テストの実行ファイルの古さを見ず、古い実行ファイルの結果のまま成功と扱うことがある | 作業中摘出 | 中 | 対策済み (継続案件 `261130-consumable-backlog-items-phase2`。testfw c8ed7b7、makefw 693a6b8) |
 | BL-015 | Windows の p1 の 1,000 byte の blocking で、target が base より 1.8% 低く出た | 作業中摘出 | 低 | 移管済 (../current/261203-past-backlog-inventory-backlog.md の BL-011) |
 | BL-016 | porter-bench の p7 が、p6 や別の p7 の直後に起動すると "[P7] stage=connect_or_register failed" で失敗することがある | 作業中摘出 | 低 | 移管済 (../current/261203-past-backlog-inventory-backlog.md の BL-012) |
 
@@ -467,6 +467,7 @@ Table: 残課題一覧
 - **継続作業での経緯と対処**:
     - 2026-12-01: 継続案件 `261130-consumable-backlog-items-phase2` (全体管理文書 `../../../../general/docs/prompts/current/261130-consumable-backlog-items-phase2-overview.md`) が、この課題を対象の 1 つとして検討を始めました。ユーザーの許可を受け、この課題の状態を「未着手」から「検討中」へ更新しました。
     - 2026-12-02: 継続案件 `261130-consumable-backlog-items-phase2` の最終仕様がユーザーに承認されました (2026-12-02、対話)。この課題の状態を「検討中」から「対応中」へ更新しました。対策は同案件の最終仕様の作業の単位 U18 で行います。
+    - 2026-12-03: 継続案件 `261130-consumable-backlog-items-phase2` の作業の単位 U18 で対策しました。テストの入力の署名の計算を testfw の `compute_test_signature.sh` へ切り出し、テストの実行ファイルのリンクの後に、ビルド時の入力の署名を `obj/build_input.signature` (Windows は `obj/md` など) へ記録します。`make test` は、実行の前に現在の署名と記録を比べ、異なれば作り直します。`test.stamp` の署名には実行ファイルのハッシュを加えました (testfw c8ed7b7、49a2c39、makefw 693a6b8)。ソースの内容を変えて更新時刻を古くした場合に作り直すこと、作り直した実行ファイルでは省略しないことを、`test_build_input_signature.py` で Linux と Windows で確かめました。
 
 ### 影響範囲とリスク
 
