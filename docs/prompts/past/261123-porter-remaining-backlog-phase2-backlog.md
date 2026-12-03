@@ -469,6 +469,7 @@ Table: 残課題一覧
     - 2026-12-02: 継続案件 `261130-consumable-backlog-items-phase2` の最終仕様がユーザーに承認されました (2026-12-02、対話)。この課題の状態を「検討中」から「対応中」へ更新しました。対策は同案件の最終仕様の作業の単位 U18 で行います。
     - 2026-12-03: 継続案件 `261130-consumable-backlog-items-phase2` の作業の単位 U18 で対策しました。テストの入力の署名の計算を testfw の `compute_test_signature.sh` へ切り出し、テストの実行ファイルのリンクの後に、ビルド時の入力の署名を `obj/build_input.signature` (Windows は `obj/md` など) へ記録します。`make test` は、実行の前に現在の署名と記録を比べ、異なれば作り直します。`test.stamp` の署名には実行ファイルのハッシュを加えました (testfw c8ed7b7、49a2c39、makefw 693a6b8)。ソースの内容を変えて更新時刻を古くした場合に作り直すこと、作り直した実行ファイルでは省略しないことを、`test_build_input_signature.py` で Linux と Windows で確かめました。
     - 2026-12-03: 対策の後、Windows の CI (47019868629) で porter の certificateTest の make test が失敗しました。署名の照合で _test_main のレシピに入力の一覧が 2 回展開され、8,536 文字になり、MSYS の sh.exe が約 8,186 文字で -c の文字列を切り詰めたためです。一覧を環境変数でレシピへ渡すように直し (makefw 1b03060)、ADD_SRCS が多いテストでもレシピが短いことを確かめるテストを加えました (testfw 48a277b)。
+    - 2026-12-03: 新しいテスト (testfw 48a277b) が Windows で失敗し、ソースの一覧をレシピの 1 行に展開する makefw のレシピが、ほかにもあることが分かりました。MSVC のコンパイルは失敗し、.gitignore_stamp は .gitignore を作らずにスタンプだけを更新していました。makefw のレシピを棚卸しし、MSVC のコンパイル、.gitignore_stamp、clean の一覧を環境変数またはレシピ行の分割で渡すように直しました (makefw ac815a8)。テストを、コンパイル、.gitignore、テストの実行、clean を確かめるものに広げました (testfw bb286d3)。
 
 ### 影響範囲とリスク
 
