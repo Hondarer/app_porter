@@ -475,6 +475,7 @@ Table: 残課題一覧
     - 2026-12-03: makefw 2b646b9 の修正を Windows で確かめました。samplecatalog と struct_meta だけを clean した状態から、string-catalog-sample の make (生成される 2 本もコンパイル) と struct-meta の make が成功し、certificateTest の make test が 33 件成功しました。testfw の test_long_add_srcs_keeps_recipes_short も成功しました。新しいテストは、記録用のスクリプトのパスを引用せずに sh へ渡していたため、Windows でバックスラッシュが消えて失敗しました。/ 区切りにして引用するように直しました (makefw ff2ff7d)。
     - 2026-12-04: CI 47112585492 では Windows のビルドが成功しましたが、testfw の bin_test で 2 件が失敗し、certificateTest は実行されませんでした。make -n で $(file) が未作成の OBJDIR へ書こうとして止まる不具合を直し (makefw fdc9786)、ADD_SRCS の一覧を表示するテスト自体のレシピが sh で切り詰められる問題を直しました (testfw 9cc0c7d)。
     - 2026-12-04: makefw fdc9786 と testfw 9cc0c7d の修正を Windows で確かめました。testfw の bin_test の一括の実行が 133 件成功 (省略 3 件) し、porter の make と certificateTest の make test (33 件成功) が成功しました。内容のある .warn はありません。
+    - 2026-12-04: CI 47164785105 では Windows だけが失敗し、certificateTest は実行されませんでした。makefw のパスの正規化が使う $(abspath) が、PATH_MAX (mingw の make では 260) 以上の長さのパスを黙って捨て、testfw のテストの ADD_SRCS が空になりました。47112585492 の同じテストの失敗も同じ原因です。$(abspath) を使わず字句的に畳むように直し (makefw fadf311)、テストの診断を改善しました (testfw f1550a4)。
 
 ### 影響範囲とリスク
 
