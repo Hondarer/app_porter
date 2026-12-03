@@ -471,6 +471,7 @@ Table: 残課題一覧
     - 2026-12-03: 対策の後、Windows の CI (47019868629) で porter の certificateTest の make test が失敗しました。署名の照合で _test_main のレシピに入力の一覧が 2 回展開され、8,536 文字になり、MSYS の sh.exe が約 8,186 文字で -c の文字列を切り詰めたためです。一覧を環境変数でレシピへ渡すように直し (makefw 1b03060)、ADD_SRCS が多いテストでもレシピが短いことを確かめるテストを加えました (testfw 48a277b)。
     - 2026-12-03: 新しいテスト (testfw 48a277b) が Windows で失敗し、ソースの一覧をレシピの 1 行に展開する makefw のレシピが、ほかにもあることが分かりました。MSVC のコンパイルは失敗し、.gitignore_stamp は .gitignore を作らずにスタンプだけを更新していました。makefw のレシピを棚卸しし、MSVC のコンパイル、.gitignore_stamp、clean の一覧を環境変数またはレシピ行の分割で渡すように直しました (makefw ac815a8)。テストを、コンパイル、.gitignore、テストの実行、clean を確かめるものに広げました (testfw bb286d3)。
     - 2026-12-03: makefw ac815a8 と testfw bb286d3 の修正を Windows で確かめました。新しいテストが成功し、certificateTest の make test が 33 件成功しました。certificateTest の .gitignore は、引き込んだ 53 本をすべて含みます。
+    - 2026-12-03: CI 47074586021 (ルート 23ff352d) の Windows のビルドで、string-catalog-sample と struct-meta の生成されるソース (メッセージ表、flex と bison の出力) がコンパイルされず、リンクが失敗しました。makefw ac815a8 の target-specific の export が、前提条件のレシピの環境を作る時点で評価され、ソースの一覧が生成の前に固定されたためです。一覧はレシピの展開時に $(file) でリスト ファイルへ書き、シェルが読むように直しました (makefw 2b646b9)。生成されるソースと 8,192 文字を超える一覧の双方がコンパイルされ、sh へ渡す -c が 8,000 文字未満であることを、Linux で Windows のルールを動かして確かめるテストを加えました (makefw の bin_test/test_msvc_compile_sources.py。ac815a8 と、その前の makefw では失敗することを確認)。
 
 ### 影響範囲とリスク
 
