@@ -1,11 +1,11 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-05 02:26:00 JST
-最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53QawnvdanraeLsNLWw
+最終更新日時: 2026-12-05 08:40:00 JST
+最終更新エージェント: claude code (Fable 5.2) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: 転記元の past の残課題一覧 `../past/261123-porter-remaining-backlog-phase2-backlog.md`、`../past/261115-porter-multicast-src-contract-backlog.md`、`../past/261115-porter-reject-recovery-backlog.md`。この文書は、過去の残課題の棚卸し (2026-12-03) の結果を移管したもので、専用の全体管理文書・最終仕様はありません。
-下流文書: この残課題一覧を対策する継続作業が開始された場合は、その全体管理文書・検討用 Markdown・最終仕様・残課題一覧のパスを追記します。未作成の場合や、削除されている場合があります。継続案件 (BL-006): `../../../../../framework/makefw/docs/prompts/current/261205-makefw-windows-long-path-overview.md` (全体管理文書)、`../../../../../framework/makefw/docs/prompts/current/261205-makefw-windows-long-path-discussion.md` (検討用 Markdown)、`../../../../../framework/makefw/docs/prompts/current/261205-makefw-windows-long-path-design.md` (最終仕様)。
+下流文書: この残課題一覧を対策する継続作業が開始された場合は、その全体管理文書・検討用 Markdown・最終仕様・残課題一覧のパスを追記します。未作成の場合や、削除されている場合があります。継続案件 (BL-006): `../../../../../framework/makefw/docs/prompts/current/261205-makefw-windows-long-path-overview.md` (全体管理文書)、`../../../../../framework/makefw/docs/prompts/current/261205-makefw-windows-long-path-discussion.md` (検討用 Markdown)、`../../../../../framework/makefw/docs/prompts/current/261205-makefw-windows-long-path-design.md` (最終仕様)。 継続案件 (BL-012): `261205-porter-test-diagnostics-overview.md` (全体管理文書)、`261205-porter-test-diagnostics-discussion.md` (検討用 Markdown)。
 再開手順: このファイルを開いたエージェントは、作業の前に agree-before-implement スキルを読み込んでください。「整理状態」が「随時追記中」であれば、案件の作業中です。気付いた事項を追記し、第 3 ゲートの前に文書を再構築して整理します。上流文書が存在する場合は、各課題の背景と見送りの判断を上流文書で確認します。存在しない場合は、この文書を単体の残課題一覧として扱います。このファイルの残課題を参照して新たな成果物の作成または更新を始めるときは、元案件の再開とは別の作業として扱います。その開始には agree-before-implement を原則として使い、新しい全体管理文書と検討用 Markdown から開始してください。継続作業によってこのファイルの残課題を対策する場合は、このファイルや各項目の記載を削除することなく、継続作業の開始時 (全体管理文書と検討用 Markdown の作成時) から検討・設計・実装・整理の各段階において、このファイルのメタ情報、各項目の状態、および経緯と対処を随時更新することを原則とします。また、フェーズ分けした対策で対処できていない項目がある場合は、当該継続作業の backlog にも必ず転記し、最新作業の backlog を見れば残件が把握できるようにしてください。最終更新エージェントのセッション情報や稼働 OS・最終更新日時が参照可能であれば再開時のコンテキストや環境差分の把握に利用し、別エージェントや別環境・別 OS からの引き継ぎ、担当変更によりセッションが見つからない場合も異常とせず、文書の記載から継続してください。
 -->
 
@@ -45,7 +45,7 @@ Table: 移管した残課題
 | BL-009 | Windows の一括の送信の性能の基準の扱いが未確定 | 同 BL-012 | 低 | 未着手 |
 | BL-010 | 暗号化と複数経路の UDP の一括の送信の性能を測っていない | 同 BL-013 | 低 | 未着手 |
 | BL-011 | Windows の p1 の 1,000 byte の blocking で、条件付きの受入を確定する測定が残っている | 同 BL-015 | 低 | 未着手 |
-| BL-012 | porter-bench の p7 が、p6 や別の p7 の直後に起動すると接続・登録で失敗することがある | 同 BL-016 | 低 | 未着手 |
+| BL-012 | porter-bench の p7 が、p6 や別の p7 の直後に起動すると接続・登録で失敗することがある | 同 BL-016 | 低 | 検討中 (継続案件 261205-porter-test-diagnostics) |
 
 転記元の `261123-porter-remaining-backlog-phase2-backlog.md` の BL-001 (完了) と BL-014 (対応中、継続案件 `261130-consumable-backlog-items-phase2`) は、この文書の対象外です。
 
@@ -433,7 +433,7 @@ Table: 移管した残課題
 
 - **転記元**: `../past/261123-porter-remaining-backlog-phase2-backlog.md` の BL-016 (2026-12-03 の棚卸しで転記)
 - **見送り理由**: 既存の事象であり、`porter-bench` の改修は転記元の案件の範囲外。
-- **継続作業での経緯と対処**: なし。
+- **継続作業での経緯と対処**: 2026-12-05 に継続案件 `261205-porter-test-diagnostics` (全体管理文書 `261205-porter-test-diagnostics-overview.md`) で検討を開始しました (状態: 検討中。次のイテレーションに向けて検討文書を先行して作成し、確認項目の回答待ちです)。
 
 ### 影響範囲とリスク
 
@@ -454,6 +454,12 @@ Table: 移管した残課題
 - **推奨案**: A。B は、原因の調査中の測定の継続に限ります。
 - **着手前に確認する事項**: 「原因の調査まで」か「回避だけ」か。前者を推奨します。単独の `p7`、`p6` から `p7`、`p7` から `p7` を、同一ポート・別ポートで比較する範囲を決めます。
 - **検証の環境と方法**: WSL2 と Windows で上記の順序を反復し、失敗率、終了コード、接続・登録の状態、CSV の生成状況を記録します。通常ユーザーのログから始め、固定待機の追加だけで解消と判定しません。
+
+### 着手前の調査の追記 (2026-12-05)
+
+継続案件の検討文書の作成に伴う読み取りの調査です (ルート 6284ce14 の作業ツリー)。対策や検証を実行した結果ではありません。
+
+- サーバーとクライアントの open の失敗は、段階別に出力済みです (`porter-bench.cc` の 4051〜4071 行目)。1 行にまとめられるのは、登録の送信の失敗、送信の期限切れ、接続・登録の完了の待機の期限切れです。共通の期限は `kConnectRecvTimeout` (10 秒) です (4080〜4122 行目)。
 
 ## 着手の順序と継続案件の切り方の提案 (2026-12-03 の棚卸し)
 
