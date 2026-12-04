@@ -81,6 +81,7 @@ int main(int argc, char *argv[])
         (void)fprintf(stderr, "引数の解析の準備に失敗しました。\n");
         return EXIT_FAILURE;
     }
+
     /* 登録の失敗は直後の cplat_argparser_get_register_error_count() でまとめて検査するため、戻り値は明示的に破棄する。 */
     (void)cplat_argparser_register_flag("-h", "--help", "ヘルプを表示します。", &need_help);
     (void)cplat_argparser_register_option_string(NULL, "--mode", "mode", "fork または prefork。", 0, &mode_str);

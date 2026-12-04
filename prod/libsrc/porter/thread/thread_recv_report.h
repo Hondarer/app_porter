@@ -89,6 +89,7 @@ extern "C"
  *  @note           一対多は実効間隔の 100%〜150%、それ以外は実効間隔です。所有権は移動しません。
  */
     int thread_recv_report_interval(const potr_context *ctx, cplat_timespan *interval_out);
+
     /**
  *  @brief          報告予定時刻に全経路から受信状態を返送します。
  *  @param[in,out]  ctx サービス。NULL は許可しません。
@@ -100,6 +101,7 @@ extern "C"
  *                  ソケットの送出失敗は次の報告周期で再試行します。所有権は移動しません。
  */
     int thread_recv_report_tick(potr_context *ctx, cplat_monotonic_time now);
+
     /**
  *  @brief          新しい送信者のセッションを採用した時点で、臨時の受信報告を 1 回送出します。
  *  @param[in,out]  ctx サービス。NULL は許可しません。
@@ -110,6 +112,7 @@ extern "C"
  *                  UDP 受信スレッドから呼び出します。所有権は移動しません。
  */
     int thread_recv_report_on_adopted(potr_context *ctx);
+
     /**
  *  @brief          採用している送信者の DATA を 1 個処理したことを記録し、読み出しが遅れていれば臨時の受信報告を送出します。
  *  @param[in,out]  ctx サービス。NULL は許可しません。

@@ -23,10 +23,12 @@ static inline uint64_t potr_internal_monotonic_time_to_milliseconds(cplat_monoto
     {
         return 0U;
     }
+
     if ((uint64_t)value.tv_sec > (UINT64_MAX - (uint64_t)value.tv_nsec / UINT64_C(1000000)) / UINT64_C(1000))
     {
         return UINT64_MAX;
     }
+
     return (uint64_t)value.tv_sec * UINT64_C(1000) + (uint64_t)value.tv_nsec / UINT64_C(1000000);
 }
 
@@ -38,6 +40,7 @@ static inline uint64_t potr_internal_monotonic_time_to_milliseconds(cplat_monoto
 static inline cplat_timespan potr_internal_timespan_from_milliseconds(int64_t milliseconds)
 {
     cplat_timespan result;
+
     if (milliseconds == INT_MAX)
     {
         result.tv_sec = 0;
@@ -53,6 +56,7 @@ static inline cplat_timespan potr_internal_timespan_from_milliseconds(int64_t mi
         result.tv_sec = milliseconds / 1000;
         result.tv_nsec = (milliseconds % 1000) * 1000000;
     }
+
     return result;
 }
 
@@ -71,10 +75,12 @@ static inline uint32_t potr_internal_timespan_to_milliseconds(cplat_timespan spa
     {
         return 0U;
     }
+
     if ((uint64_t)milliseconds > UINT32_MAX)
     {
         return UINT32_MAX;
     }
+
     return (uint32_t)milliseconds;
 }
 
@@ -89,6 +95,7 @@ static inline uint32_t potr_internal_time_setting_to_milliseconds(potr_time_sett
     {
         return 0U;
     }
+
     return potr_internal_timespan_to_milliseconds(setting.value);
 }
 

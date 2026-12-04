@@ -71,7 +71,9 @@ int potr_internal_tcp_send_control_packet(potr_context *ctx, const potr_packet *
                 last_err = send_ret;
             }
         }
+
         cplat_local_lock_unlock(ctx->tcp_send_mutex[i]);
+
         if (ret != POTR_OK)
         {
             return ret;

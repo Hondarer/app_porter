@@ -194,6 +194,7 @@ static inline int session_ts_compare(const cplat_utc_time *left, const cplat_utc
 {
     int order = 0;
     (void)cplat_utc_time_compare(left, right, &order);
+
     return order;
 }
 

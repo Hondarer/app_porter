@@ -27,15 +27,19 @@ int potr_internal_path_group_select(potr_context *ctx, potr_internal_peer_contex
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
+
     if (ctx->n_path < 0 || ctx->n_path > (int)POTR_MAX_PATH)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
+
     state = &ctx->path_group_state;
+
     if (cplat_monotonic_time_now(&input.now) != CPLAT_OK)
     {
         return POTR_ERR_IO;
     }
+
     input.started_at = ctx->started_at;
     input.timeout = ctx->health_timeout.value;
     input.interval = ctx->health_interval.value;
@@ -58,12 +62,15 @@ int potr_internal_path_group_select(potr_context *ctx, potr_internal_peer_contex
                                            (peer == NULL || !endpoint_is_unset(&peer->dest_addr[i])));
         }
     }
+
     cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
+
     if (peer != NULL)
     {
         state = &peer->path_group_state;
         peer_id = peer->peer_id;
     }
+
     for (i = 0; i < ctx->n_path; i++)
     {
         if (peer != NULL)
@@ -75,18 +82,24 @@ int potr_internal_path_group_select(potr_context *ctx, potr_internal_peer_contex
             input.reachable[i] = (uint8_t)(ctx->path_logical_alive[i] != 0);
         }
     }
+
     input.report_received = (uint8_t)ctx->report_received;
+
     if (is_oneway_udp_type(ctx->service.type) && !is_raw_type(ctx->service.type))
     {
         input.reported_groups = potr_internal_receiver_groups_at_locked(ctx, input.now);
     }
+
     potr_internal_path_group_evaluate(&input, state, state, result);
+
     if (result->changed)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_INFO, "path_group[service_id=%" PRId64 " peer=%u]: group %u -> %u",
                    ctx->service.service_id, (unsigned)peer_id, (unsigned)result->previous_group,
                    (unsigned)result->next_group);
     }
+
     cplat_local_lock_unlock(ctx->callback_mutex);
+
     return POTR_OK;
 }

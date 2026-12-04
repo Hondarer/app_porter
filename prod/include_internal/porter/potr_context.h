@@ -334,10 +334,12 @@ static inline int potr_internal_monotonic_atomic_time_store(potr_internal_atomic
                                                             cplat_monotonic_time value)
 {
     uint64_t sequence;
+
     if (target == NULL)
     {
         return CPLAT_ERR_INVALID_ARGUMENT;
     }
+
     if (value.tv_sec < 0 || value.tv_nsec < 0 || value.tv_nsec >= 1000000000LL)
     {
         return CPLAT_ERR_OUT_OF_RANGE;
@@ -353,9 +355,11 @@ static inline int potr_internal_monotonic_atomic_time_store(potr_internal_atomic
             break;
         }
     }
+
     cplat_atomic_store_u64(&target->seconds, (uint64_t)value.tv_sec, CPLAT_MEMORY_ORDER_SEQ_CST);
     cplat_atomic_store_u64(&target->nanoseconds, (uint64_t)value.tv_nsec, CPLAT_MEMORY_ORDER_SEQ_CST);
     cplat_atomic_store_u64(&target->sequence, sequence + 2U, CPLAT_MEMORY_ORDER_SEQ_CST);
+
     return CPLAT_OK;
 }
 
@@ -367,10 +371,12 @@ static inline int potr_internal_monotonic_atomic_time_load(const potr_internal_a
     uint64_t second;
     uint64_t seconds;
     uint64_t nanoseconds;
+
     if (source == NULL || value_out == NULL)
     {
         return CPLAT_ERR_INVALID_ARGUMENT;
     }
+
     for (;;)
     {
         first = cplat_atomic_load_u64(&source->sequence, CPLAT_MEMORY_ORDER_SEQ_CST);
@@ -378,6 +384,7 @@ static inline int potr_internal_monotonic_atomic_time_load(const potr_internal_a
         {
             continue;
         }
+
         seconds = cplat_atomic_load_u64(&source->seconds, CPLAT_MEMORY_ORDER_SEQ_CST);
         nanoseconds = cplat_atomic_load_u64(&source->nanoseconds, CPLAT_MEMORY_ORDER_SEQ_CST);
         second = cplat_atomic_load_u64(&source->sequence, CPLAT_MEMORY_ORDER_SEQ_CST);
@@ -386,12 +393,15 @@ static inline int potr_internal_monotonic_atomic_time_load(const potr_internal_a
             break;
         }
     }
+
     if (nanoseconds >= 1000000000U || seconds > INT64_MAX)
     {
         return CPLAT_ERR_UNKNOWN;
     }
+
     value_out->tv_sec = (int64_t)seconds;
     value_out->tv_nsec = (int64_t)nanoseconds;
+
     return CPLAT_OK;
 }
 
@@ -922,6 +932,7 @@ static inline void potr_internal_flow_peer_ready_cache_store(potr_context *ctx, 
     {
         sequence++;
     }
+
     writing_sequence = sequence + 1U;
     complete_sequence = sequence + 2U;
     cplat_atomic_store_u64(&entry->sequence, writing_sequence, CPLAT_MEMORY_ORDER_SEQ_CST);
@@ -965,10 +976,12 @@ static inline int potr_internal_flow_peer_ready_cache_load(const potr_context *c
                                                            cplat_monotonic_time *deadline_out)
 {
     const potr_internal_flow_peer_ready_entry *entry;
+
     if (ctx == NULL || deadline_out == NULL)
     {
         return 0;
     }
+
     entry = &ctx->flow_peer_ready[peer_id & (POTR_FLOW_PEER_READY_CACHE_SIZE - 1U)];
     uint64_t first = cplat_atomic_load_u64(&entry->sequence, CPLAT_MEMORY_ORDER_SEQ_CST);
     uint32_t cached_peer_id;
@@ -981,6 +994,7 @@ static inline int potr_internal_flow_peer_ready_cache_load(const potr_context *c
     {
         return 0;
     }
+
     seconds = cplat_atomic_load_u64(&entry->deadline_seconds, CPLAT_MEMORY_ORDER_SEQ_CST);
     peer_nanoseconds = cplat_atomic_load_u64(&entry->deadline_peer_nanoseconds, CPLAT_MEMORY_ORDER_SEQ_CST);
     second = cplat_atomic_load_u64(&entry->sequence, CPLAT_MEMORY_ORDER_SEQ_CST);
@@ -993,6 +1007,7 @@ static inline int potr_internal_flow_peer_ready_cache_load(const potr_context *c
 
     deadline_out->tv_sec = (int64_t)seconds;
     deadline_out->tv_nsec = (int64_t)nanoseconds;
+
     return 1;
 }
 
@@ -1008,6 +1023,7 @@ static inline int potr_internal_flow_peer_ready_cache_contains(potr_context *ctx
     {
         return 0;
     }
+
     return cplat_monotonic_time_compare(&now, &deadline, &order) == CPLAT_OK && order < 0;
 }
 
@@ -1058,12 +1074,14 @@ static inline void potr_internal_flow_control_peer_sync(potr_context *ctx, potr_
     if (holding != 0 && peer->flow_tracked == 0)
     {
         peer->flow_tracked = 1;
+
         /* 加算前の値は使わないため、戻り値は明示的に破棄する。 */
         (void)cplat_atomic_fetch_add_i32(&ctx->flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELEASE);
     }
     else if (holding == 0 && peer->flow_tracked != 0)
     {
         peer->flow_tracked = 0;
+
         /* 減算前の値は使わないため、戻り値は明示的に破棄する。 */
         (void)cplat_atomic_fetch_sub_i32(&ctx->flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELEASE);
     }
@@ -1080,9 +1098,11 @@ static inline void potr_internal_flow_control_peer_sync(potr_context *ctx, potr_
 static inline void potr_internal_flow_control_peer_untrack(potr_context *ctx, potr_internal_peer_context *peer)
 {
     potr_internal_flow_peer_ready_cache_invalidate(ctx, peer->peer_id);
+
     if (peer->flow_tracked != 0)
     {
         peer->flow_tracked = 0;
+
         /* 減算前の値は使わないため、戻り値は明示的に破棄する。 */
         (void)cplat_atomic_fetch_sub_i32(&ctx->flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELEASE);
     }
@@ -1099,12 +1119,15 @@ static inline void potr_internal_flow_control_peer_untrack(potr_context *ctx, po
 static inline void potr_internal_flow_control_peer_clear_blocking(potr_context *ctx, potr_internal_peer_context *peer)
 {
     cplat_timespan zero_span = {0, 0};
+
     if (peer->flow_blocking != 0)
     {
         peer->flow_blocking = 0;
+
         /* 減算前の値は使わないため、戻り値は明示的に破棄する。 */
         (void)cplat_atomic_fetch_sub_i32(&ctx->flow_blocking_peers, 1, CPLAT_MEMORY_ORDER_RELEASE);
     }
+
     peer->flow_stall_accum = zero_span;
     peer->flow_stall_accum_decay_remainder = 0U;
     potr_internal_optional_monotonic_time_clear(&peer->flow_stall_last_at);

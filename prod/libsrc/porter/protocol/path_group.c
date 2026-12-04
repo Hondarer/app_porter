@@ -23,6 +23,7 @@ void potr_internal_path_group_evaluate(const potr_internal_path_group_input *inp
     {
         return;
     }
+
     previous = *before;
     uint8_t reachable[POTR_MAX_PATH_GROUP + 1U] = {0};
     uint8_t first = 0U;
@@ -48,10 +49,12 @@ void potr_internal_path_group_evaluate(const potr_internal_path_group_input *inp
         {
             continue;
         }
+
         if (first == 0U || group < first)
         {
             first = group;
         }
+
         if (bidir)
         {
             reachable[group] |= input->reachable[i];
@@ -61,6 +64,7 @@ void potr_internal_path_group_evaluate(const potr_internal_path_group_input *inp
             reachable[group] = (uint8_t)(((unsigned int)input->reported_groups >> (group - 1U)) & 1U);
         }
     }
+
     for (group = 1U; group <= POTR_MAX_PATH_GROUP; group++)
     {
         if (reachable[group] && group_paths(input, group) != 0U)
@@ -98,17 +102,21 @@ void potr_internal_path_group_evaluate(const potr_internal_path_group_input *inp
         {
             after->selected = best;
         }
+
         after->confirmed = (uint8_t)(!bidir || best != 0U);
     }
+
     if (best == 0U)
     {
         after->candidate = 0U;
         result->disconnected = (uint8_t)bidir;
+
         if (!bidir)
         {
             result->data_paths = group_paths(input, 0U);
             result->selected_paths = result->data_paths;
         }
+
         result->next_group = after->selected;
         return;
     }
@@ -119,6 +127,7 @@ void potr_internal_path_group_evaluate(const potr_internal_path_group_input *inp
         {
             after->resend_group = best;
         }
+
         after->selected = best;
         after->candidate = 0U;
     }
@@ -130,11 +139,13 @@ void potr_internal_path_group_evaluate(const potr_internal_path_group_input *inp
         {
             wait = input->timeout;
         }
+
         if (after->candidate != best)
         {
             after->candidate = best;
             after->candidate_since = input->now;
         }
+
         if (cplat_monotonic_time_difference(&input->now, &after->candidate_since, &elapsed) == CPLAT_OK &&
             cplat_timespan_compare(&elapsed, &wait, &elapsed_order) == CPLAT_OK && elapsed_order >= 0)
         {
@@ -150,10 +161,12 @@ void potr_internal_path_group_evaluate(const potr_internal_path_group_input *inp
 
     result->selected_paths = group_paths(input, after->selected);
     result->data_paths = result->selected_paths;
+
     if (after->candidate != 0U)
     {
         result->data_paths |= group_paths(input, after->candidate);
     }
+
     result->next_group = after->selected;
     result->changed = (uint8_t)(before->selected != 0U && before->selected != after->selected);
     result->tcp_resend = (uint8_t)(after->resend_group != 0U);
@@ -172,5 +185,6 @@ static uint8_t group_paths(const potr_internal_path_group_input *input, uint8_t 
             paths |= (uint8_t)(1U << i);
         }
     }
+
     return paths;
 }

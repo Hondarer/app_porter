@@ -78,6 +78,7 @@ potr_internal_config_time_parse_result potr_internal_config_parse_timespan(const
 
     number_length = text_length - suffix_length;
     decimal_index = number_length;
+
     for (i = 0U; i < number_length; i++)
     {
         if (text[i] == '.')
@@ -86,6 +87,7 @@ potr_internal_config_time_parse_result potr_internal_config_parse_timespan(const
             {
                 return POTR_INTERNAL_CONFIG_TIME_PARSE_INVALID;
             }
+
             decimal_index = i;
         }
     }
@@ -104,7 +106,9 @@ potr_internal_config_time_parse_result potr_internal_config_parse_timespan(const
         {
             return POTR_INTERNAL_CONFIG_TIME_PARSE_INVALID;
         }
+
         digit = (unsigned int)(text[i] - '0');
+
         if (integer_overflow == 0)
         {
             uint64_t expanded_remainder = integer_remainder * 10U + digit;
@@ -132,6 +136,7 @@ potr_internal_config_time_parse_result potr_internal_config_parse_timespan(const
     }
 
     fraction_precision = 0U;
+
     for (i = nanoseconds_per_unit; i > 1U; i /= 10U)
     {
         fraction_precision++;
@@ -145,7 +150,9 @@ potr_internal_config_time_parse_result potr_internal_config_parse_timespan(const
         {
             return POTR_INTERNAL_CONFIG_TIME_PARSE_INVALID;
         }
+
         digit = (unsigned int)(text[decimal_index + 1U + i] - '0');
+
         if (i < fraction_precision)
         {
             fraction_nanoseconds = fraction_nanoseconds * 10U + digit;

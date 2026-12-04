@@ -186,6 +186,7 @@ int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *p
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "recv[service_id=%" PRId64 "]: DATA seq=%u updates health on path=%d",
                    ctx->service.service_id, (unsigned)pkt->seq_num, path_idx);
+
         /*
          * 結果は受信状態が変化したかどうかであり、直後の thread_recv_sync_path_state が変化の有無によらず状態を
          * 反映するため、戻り値は明示的に破棄する。
@@ -202,6 +203,7 @@ int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *p
         {
             return 0;
         }
+
         state_changed |= drain_state_changed;
     }
 
@@ -211,6 +213,7 @@ int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *p
         {
             return 1;
         }
+
         return 0;
     }
 
@@ -406,6 +409,7 @@ void thread_recv_window_scan_ping_gap(thread_recv_slot *slot, const potr_packet 
         *slot->reorder_pending = 0;
         return;
     }
+
     if ((int32_t)(pkt->seq_num - next_seq) < 0)
     {
         return;
@@ -467,6 +471,7 @@ void thread_recv_window_check_reorder_timeout(thread_recv_slot *slot)
         raw_session_disconnect(slot);
         *slot->peer_session_known = 0;
         potr_internal_optional_monotonic_time_clear(slot->last_recv_at);
+
         /*
          * サービスまたはピアを作る時点で同じ window_size と max_payload で確保したウィンドウの状態をリセットするだけで
          * 再確保が起きないため、戻り値は明示的に破棄する。
@@ -501,6 +506,7 @@ static void slot_send_packet(thread_recv_slot *slot, const potr_packet *packet)
         session = &slot->peer->tx_session;
         count = (int)POTR_MAX_PATH;
     }
+
     if ((cplat_ntoh16(packet->flags) & (POTR_FLAG_DATA | POTR_FLAG_REJECT)) != 0U)
     {
         potr_internal_path_group_result selection;
@@ -509,8 +515,10 @@ static void slot_send_packet(thread_recv_slot *slot, const potr_packet *packet)
         {
             return;
         }
+
         paths = selection.selected_paths;
     }
+
     for (i = 0; i < count; i++)
     {
         size_t wire_len = POTR_PACKET_HEADER_SIZE + ctx->global.max_payload;
@@ -519,10 +527,12 @@ static void slot_send_packet(thread_recv_slot *slot, const potr_packet *packet)
         {
             continue;
         }
+
         if (potr_internal_packet_seal_for_context(ctx, session, packet, ctx->recv_buf, &wire_len) != POTR_OK)
         {
             return;
         }
+
         /* UDP の送出は届く保証がなく、失われた NACK、REJECT、再送 DATA は相手の再要求で回復するため、戻り値は明示的に破棄する。 */
         (void)potr_internal_udp_sendto(ctx, i, ctx->recv_buf, wire_len, &slot->dest_addr[i], NULL);
     }
@@ -580,12 +590,14 @@ static void slot_send_nack(thread_recv_slot *slot, uint32_t nack_seq)
         {
             dest.address = ctx->peer_address[i];
         }
+
         dest.port = port;
         wire_len = sizeof(wire_buf);
         if (potr_internal_packet_seal_for_context(ctx, &ctx->tx_session, &nack_pkt, wire_buf, &wire_len) != POTR_OK)
         {
             return;
         }
+
         /* NACK が届かない場合は、欠番が残る間の再判定で送り直すため、戻り値は明示的に破棄する。 */
         (void)potr_internal_udp_sendto(ctx, i, wire_buf, wire_len, &dest, NULL);
     }
@@ -648,6 +660,7 @@ static int reorder_gap_ready(thread_recv_slot *slot, uint32_t nack_num)
                 POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "recv: cannot calculate reorder jitter");
                 return 1;
             }
+
             wait = adjusted;
         }
 
@@ -657,6 +670,7 @@ static int reorder_gap_ready(thread_recv_slot *slot, uint32_t nack_num)
             POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "recv: cannot calculate reorder deadline");
             return 1;
         }
+
         *slot->reorder_pending = 1;
         *slot->reorder_nack_num = nack_num;
         return 0;
@@ -676,7 +690,9 @@ static int reorder_gap_ready(thread_recv_slot *slot, uint32_t nack_num)
             return 0;
         }
     }
+
     *slot->reorder_pending = 0;
+
     return 1;
 }
 
@@ -785,6 +801,7 @@ static int slot_drain_recv_window(thread_recv_slot *slot, int *state_changed)
             potr_packet elem;
 
             slot->packet_expanded_size = 0U;
+
             while (potr_internal_packet_unpack_next(&pop_pkt, &offset, &elem) == POTR_OK)
             {
                 thread_recv_slot_deliver_payload_elem(slot, &elem);
@@ -860,6 +877,7 @@ static int nack_is_duplicate(thread_recv_slot *slot, uint32_t ack_num)
                 potr_internal_send_queue_abort(&slot->ctx->send_queue, POTR_ERR_IO);
                 return 1;
             }
+
             if (order < 0)
             {
                 return 1;

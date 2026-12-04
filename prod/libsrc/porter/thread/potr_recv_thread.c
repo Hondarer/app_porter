@@ -194,6 +194,7 @@ int potr_internal_tcp_recv_thread_start(potr_context *ctx, int path_idx)
 
     ctx->tcp_recv_args[path_idx].ctx = ctx;
     ctx->tcp_recv_args[path_idx].path_idx = path_idx;
+
     if (ctx->tcp_lifecycle_mutex[path_idx] != NULL)
     {
         cplat_local_lock_lock(ctx->tcp_lifecycle_mutex[path_idx], cplat_timespan_infinity());
@@ -261,6 +262,7 @@ static int check_service_replay(potr_context *ctx, const potr_packet *packet, co
         {
             return POTR_OK;
         }
+
         potr_internal_path_group_result selection;
         int ret = potr_internal_path_group_select(ctx, NULL, &selection);
 
@@ -268,13 +270,16 @@ static int check_service_replay(potr_context *ctx, const potr_packet *packet, co
         {
             return ret;
         }
+
         /* 到着前に期限切れを反映し、途絶を挟んだ回復を連続到達として数えません。 */
         return potr_internal_receiver_accept(ctx, packet, wire_header);
     }
+
     if (ctx->service.encrypt_enabled && !ctx->peer_session_known)
     {
         potr_internal_replay_window_prepare(&ctx->replay_window, packet);
     }
+
     return thread_recv_replay_packet(&ctx->replay_window, packet, wire_header);
 }
 
@@ -290,6 +295,7 @@ static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t 
     thread_recv_slot peer_slot;
 
     cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
+
     if (thread_recv_authenticate_packet(ctx, pkt, wire_hdr, "recv", -1) != POTR_OK)
     {
         cplat_local_lock_unlock(ctx->peers_mutex);
@@ -331,10 +337,12 @@ static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t 
                 peer->peer_session_id = pkt->session_id;
                 peer->peer_session_ts = pkt_session_ts;
                 peer->peer_session_known = 1;
+
                 if (ctx->service.encrypt_enabled)
                 {
                     potr_internal_replay_window_prepare(&peer->replay_window, pkt);
                 }
+
                 /*
                  * potr_internal_peer_create が同じ window_size と max_payload で確保したウィンドウの状態を
                  * リセットするだけで再確保が起きないため、戻り値は明示的に破棄する。
@@ -364,6 +372,7 @@ static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t 
         cplat_local_lock_unlock(ctx->peers_mutex);
         return;
     }
+
     thread_recv_slot_init_peer(&peer_slot, ctx, peer);
 
     if (is_new_peer)
@@ -389,6 +398,7 @@ static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t 
             potr_internal_peer_free(ctx, peer_to_free);
             peer_slot.peer = NULL;
         }
+
         cplat_local_lock_unlock(ctx->peers_mutex);
 
         thread_recv_wake_udp_interrupt_ping(ctx, state_changed);
@@ -412,6 +422,7 @@ static int sender_handle_packet(thread_recv_slot *slot, const potr_packet *pkt)
     if (pkt->flags == POTR_FLAG_REPORT)
     {
         potr_internal_path_group_result selection;
+
         /*
          * REPORT の反映でグループの状態を更新する目的だけで呼び、失敗 (時計の取得の失敗) は次の送信の経路選択が
          * 検出するため、戻り値は明示的に破棄する。
@@ -433,6 +444,7 @@ static int sender_handle_packet(thread_recv_slot *slot, const potr_packet *pkt)
         potr_internal_send_queue_wake_flow(&ctx->send_queue);
         return 1;
     }
+
     if (pkt->flags == POTR_FLAG_NACK && ctx->service.type == POTR_TYPE_UNICAST_BIDIR)
     {
         potr_internal_flow_control_on_peer_packet(ctx, NULL, pkt);
@@ -469,6 +481,7 @@ static void recv_thread_func(void *arg)
         {
             poll_interval = minimum_poll;
         }
+
         poll_interval = timespan_min(poll_interval, minimum_poll);
     }
     else
@@ -501,6 +514,7 @@ static void recv_thread_func(void *arg)
             potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
             break;
         }
+
         if (ctx->is_multi_peer)
         {
             potr_internal_optional_monotonic_time slow_next;
@@ -520,20 +534,25 @@ static void recv_thread_func(void *arg)
         {
             thread_recv_health_check_service(&svc_slot);
         }
+
         potr_internal_certificate_tick(ctx, now);
+
         if (ctx->service.auth == POTR_AUTH_CERT)
         {
             const cplat_timespan certificate_poll = {0, (int64_t)POTR_RECV_POLL_CERT_MS * 1000000LL};
             wait_interval = timespan_min(wait_interval, certificate_poll);
         }
+
         cplat_monotonic_time report_now = {0, 0};
         int report_ret;
+
         if (cplat_monotonic_time_now(&report_now) != CPLAT_OK)
         {
             cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
             potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
             break;
         }
+
         report_ret = thread_recv_report_tick(ctx, report_now);
         if (report_ret != POTR_OK)
         {
@@ -583,6 +602,7 @@ static void recv_thread_func(void *arg)
             potr_internal_flow_control_tick(ctx, now);
             wait_interval = timespan_min(wait_interval, ctx->flow_control_config.request_interval);
         }
+
         {
             cplat_monotonic_time wait_start = {0};
             cplat_monotonic_time wait_end = {0};
@@ -601,6 +621,7 @@ static void recv_thread_func(void *arg)
             {
                 break;
             }
+
             if (poll_result == CPLAT_ERR_TIMEOUT)
             {
                 if (track_lag != 0)
@@ -617,12 +638,14 @@ static void recv_thread_func(void *arg)
 
                 continue;
             }
+
             if (poll_result != CPLAT_OK)
             {
                 if (cplat_atomic_load_i32(&ctx->running[0], CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
                 {
                     break;
                 }
+
                 POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "recv[service_id=%" PRId64 "]: socket poll failed: rc=%d",
                            ctx->service.service_id, poll_result);
                 break;
@@ -649,10 +672,12 @@ static void recv_thread_func(void *arg)
             {
                 break;
             }
+
             if (ctx->sock[i] == CPLAT_INVALID_SOCKET)
             {
                 continue;
             }
+
             if (ready[i] == 0U)
             {
                 continue;
@@ -666,16 +691,19 @@ static void recv_thread_func(void *arg)
             {
                 continue;
             }
+
             if (recv_result != CPLAT_OK)
             {
                 if (cplat_atomic_load_i32(&ctx->running[0], CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
                 {
                     break;
                 }
+
                 POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "recv[service_id=%" PRId64 "]: recvfrom failed (rc=%d)",
                            ctx->service.service_id, recv_result);
                 continue;
             }
+
             if (recv_len == 0U)
             {
                 /* 0 [byte] の UDP データグラムは EOF とせず、パケット長の検査として破棄する。 */
@@ -777,6 +805,7 @@ static int tcp_recv_on_wait_timeout(potr_context *ctx, thread_recv_slot *svc_slo
         potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
         return 1;
     }
+
     if (use_flow_tick != 0)
     {
         potr_internal_flow_control_tick(ctx, now);
@@ -948,6 +977,7 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
             potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
             return POTR_ERR_IO;
         }
+
         cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
         potr_internal_optional_monotonic_time_set(&ctx->tcp_last_ping_recv_at[path_idx], ping_time);
         ping_state_changed = thread_recv_set_path_ping_state(&ctx->path_ping_state[path_idx], POTR_PING_STATE_NORMAL);
@@ -1031,6 +1061,7 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
                     cplat_local_lock_unlock(ctx->recv_window_mutex);
 
                     svc_slot->packet_expanded_size = 0U;
+
                     while (potr_internal_packet_unpack_next(&out, &offset, &elem) == POTR_OK)
                     {
                         thread_recv_slot_deliver_payload_elem(svc_slot, &elem);
@@ -1185,6 +1216,7 @@ static void tcp_recv_thread_func(void *arg)
             {
                 break; /* 解除通知: 部分フレームを配信せず終了する */
             }
+
             if (wait_rc == CPLAT_ERR_TIMEOUT)
             {
                 /* フレーム途中でも周期監視 (フロー制御と PING 受信期限) を実施する。 */
@@ -1193,8 +1225,10 @@ static void tcp_recv_thread_func(void *arg)
                     potr_internal_tcp_conn_request_close(ctx, path_idx, generation);
                     break;
                 }
+
                 continue;
             }
+
             if (wait_rc != CPLAT_OK)
             {
                 POTR_TRACE_SOCKET_FAILURE(CPLAT_TRACE_LEVEL_WARNING, &detail,
@@ -1220,6 +1254,7 @@ static void tcp_recv_thread_func(void *arg)
                                               "tcp_recv[service_id=%" PRId64 " path=%d]: recv failed (r=%d)",
                                               ctx->service.service_id, path_idx, r);
                 }
+
                 potr_internal_tcp_conn_request_close(ctx, path_idx, generation);
                 break;
             }
@@ -1269,13 +1304,16 @@ static int timespan_divide_positive(cplat_timespan value, int64_t divisor, cplat
     int64_t seconds;
     int64_t remaining_seconds;
     int64_t nanoseconds;
+
     if (result == NULL || divisor <= 0 || value.tv_sec < 0 || value.tv_nsec < 0)
     {
         return CPLAT_ERR_INVALID_ARGUMENT;
     }
+
     seconds = value.tv_sec / divisor;
     remaining_seconds = value.tv_sec % divisor;
     nanoseconds = (remaining_seconds * 1000000000LL + value.tv_nsec) / divisor;
+
     return cplat_timespan_from_parts(seconds, nanoseconds, result);
 }
 
@@ -1288,5 +1326,6 @@ static cplat_timespan timespan_min(cplat_timespan first, cplat_timespan second)
     {
         return first;
     }
+
     return second;
 }

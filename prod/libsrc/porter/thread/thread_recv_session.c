@@ -42,6 +42,7 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
     {
         replay_window = &slot->peer->replay_window;
     }
+
     if (!*slot->peer_session_known)
     {
         /*
@@ -57,6 +58,7 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
         {
             potr_internal_replay_window_prepare(replay_window, pkt);
         }
+
         *slot->peer_session_id = pkt->session_id;
         session_ts_from_hdr(pkt->session_tv_sec, pkt->session_tv_nsec, slot->peer_session_ts);
         *slot->peer_session_known = 1;
@@ -66,6 +68,7 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
                    "recv[service_id=%" PRId64 "]: new session (first contact), new_id=%u seq=%u",
                    ctx->service.service_id, pkt->session_id, (unsigned)pkt->seq_num);
+
         /*
          * サービスまたはピアを作る時点で同じ window_size と max_payload で確保したウィンドウの状態をリセットするだけで
          * 再確保が起きないため、戻り値は明示的に破棄する。
@@ -135,11 +138,13 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
     {
         potr_internal_replay_window_prepare(replay_window, pkt);
     }
+
     *slot->peer_session_id = pkt->session_id;
     *slot->peer_session_ts = pkt_session_ts;
     *slot->reorder_pending = 0;
     slot_clear_pending_fin(slot);
     slot_forget_flow_control(slot);
+
     /*
      * サービスまたはピアを作る時点で同じ window_size と max_payload で確保したウィンドウの状態をリセットするだけで
      * 再確保が起きないため、戻り値は明示的に破棄する。
@@ -245,6 +250,7 @@ void thread_recv_sync_path_state(thread_recv_slot *slot)
         potr_internal_emit_peer_path_events_locked(ctx, slot->peer, &prepared);
         cplat_local_lock_unlock(ctx->callback_mutex);
         potr_internal_path_group_result selection;
+
         /*
          * 経路状態の変化をグループの状態へ反映する目的だけで呼び、失敗 (時計の取得の失敗) は次の送信の経路選択と
          * 受信スレッドの周期処理が検出するため、戻り値は明示的に破棄する。
@@ -271,6 +277,7 @@ void thread_recv_sync_path_state(thread_recv_slot *slot)
     potr_internal_emit_service_path_events_locked(ctx, &prepared);
     cplat_local_lock_unlock(ctx->callback_mutex);
     potr_internal_path_group_result selection;
+
     /*
      * 経路状態の変化をグループの状態へ反映する目的だけで呼び、失敗 (時計の取得の失敗) は次の送信の経路選択と
      * 受信スレッドの周期処理が検出するため、戻り値は明示的に破棄する。

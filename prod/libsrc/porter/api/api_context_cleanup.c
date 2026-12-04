@@ -42,6 +42,7 @@ void api_context_dispose_tcp_sync(potr_context *ctx)
         dispose_lock(&ctx->tcp_lifecycle_mutex[i]);
         dispose_lock(&ctx->health_mutex[i]);
         dispose_condvar(&ctx->health_wakeup[i]);
+
         if (ctx->tcp_connect_cancel[i] != NULL)
         {
             cplat_socket_wait_cancel_dispose(ctx->tcp_connect_cancel[i]);
@@ -78,6 +79,7 @@ void api_context_dispose_resources(potr_context *ctx)
     ctx->send_batch_cap = 0U;
     dispose_secret_buffer(ctx->recv_buf, POTR_PACKET_HEADER_SIZE + ctx->global.max_payload);
     ctx->recv_buf = NULL;
+
     while (ctx->receivers != NULL)
     {
         potr_internal_receiver *source = ctx->receivers;
@@ -102,6 +104,7 @@ void api_context_dispose_resources(potr_context *ctx)
             cplat_socket_watch_detach(ctx->tcp_listen_watch[i]);
             ctx->tcp_listen_watch[i] = NULL;
         }
+
         if (ctx->tcp_listen_sock[i] != CPLAT_INVALID_SOCKET)
         {
             cplat_socket_close(ctx->tcp_listen_sock[i]);
@@ -113,16 +116,19 @@ void api_context_dispose_resources(potr_context *ctx)
             cplat_socket_watch_detach(ctx->tcp_conn_watch[i]);
             ctx->tcp_conn_watch[i] = NULL;
         }
+
         if (ctx->tcp_conn_fd[i] != CPLAT_INVALID_SOCKET)
         {
             cplat_socket_close(ctx->tcp_conn_fd[i]);
             ctx->tcp_conn_fd[i] = CPLAT_INVALID_SOCKET;
         }
+
         if (ctx->tcp_conn_cancel[i] != NULL)
         {
             cplat_socket_wait_cancel_dispose(ctx->tcp_conn_cancel[i]);
             ctx->tcp_conn_cancel[i] = NULL;
         }
+
         ctx->tcp_conn_generation[i] = 0U;
         ctx->tcp_conn_closing[i] = 0;
 
@@ -141,11 +147,13 @@ void api_context_dispose_resources(potr_context *ctx)
                 (void)cplat_socket_leave_multicast_group(ctx->sock[i], group_addr, ctx->multicast_if_resolved[i], NULL);
             }
         }
+
         if (ctx->udp_watch[i] != NULL)
         {
             cplat_socket_watch_detach(ctx->udp_watch[i]);
             ctx->udp_watch[i] = NULL;
         }
+
         if (ctx->sock[i] != CPLAT_INVALID_SOCKET)
         {
             cplat_socket_close(ctx->sock[i]);
@@ -163,6 +171,7 @@ void api_context_dispose_resources(potr_context *ctx)
 
     /* 全利用者スレッドと通知スレッドの終了後に、TCP・health 同期資源と送信キューを破棄する。 */
     api_context_dispose_tcp_sync(ctx);
+
     if (ctx->send_queue.mutex != NULL || ctx->send_queue.entries != NULL || ctx->send_queue.payload_pool != NULL)
     {
         potr_internal_send_queue_dispose(&ctx->send_queue);

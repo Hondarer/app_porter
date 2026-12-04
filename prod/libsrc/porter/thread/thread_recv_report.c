@@ -34,12 +34,14 @@ int thread_recv_report_interval(const potr_context *ctx, cplat_timespan *interva
         {
             return POTR_ERR_INVALID_ARGUMENT;
         }
+
         range = interval_ns / 2 + 1;
 
         if (cplat_random_bytes(&random_value, sizeof(random_value)) != CPLAT_OK)
         {
             return POTR_ERR_IO;
         }
+
         jitter_ns = (int64_t)((uint64_t)random_value % (uint64_t)range);
         if (cplat_timespan_from_nanoseconds(jitter_ns, &jitter) != CPLAT_OK ||
             cplat_timespan_add(&interval, &jitter, interval_out) != CPLAT_OK)
@@ -51,6 +53,7 @@ int thread_recv_report_interval(const potr_context *ctx, cplat_timespan *interva
     {
         *interval_out = interval;
     }
+
     return POTR_OK;
 }
 
@@ -74,6 +77,7 @@ int thread_recv_report_tick(potr_context *ctx, cplat_monotonic_time now)
     {
         return POTR_OK;
     }
+
     ret = thread_recv_report_interval(ctx, &interval);
     if (ret != POTR_OK)
     {
@@ -198,6 +202,7 @@ static int send_report(potr_context *ctx)
     {
         return ret;
     }
+
     packet.flags = cplat_hton16(POTR_FLAG_REPORT);
 
     /*
@@ -227,24 +232,30 @@ static int send_report(potr_context *ctx)
         {
             destination.address = ctx->peer_address[i];
         }
+
         destination.port = cplat_hton16(ctx->service.src_port);
+
         if (ctx->service.src_port == 0U)
         {
             destination.port = ctx->peer_port[i];
         }
+
         if (ctx->sock[i] == CPLAT_INVALID_SOCKET || destination.port == 0U || destination.address == 0U)
         {
             continue;
         }
+
         ret = potr_internal_packet_seal_for_context(ctx, &ctx->tx_session, &packet, wire, &wire_len);
         if (ret == POTR_ERR_DISCONNECTED && ctx->service.auth == POTR_AUTH_CERT)
         {
             continue;
         }
+
         if (ret != POTR_OK)
         {
             return ret;
         }
+
         /* REPORT は次の周期に送り直すため、戻り値は明示的に破棄する。 */
         (void)potr_internal_udp_sendto(ctx, i, wire, wire_len, &destination, NULL);
     }

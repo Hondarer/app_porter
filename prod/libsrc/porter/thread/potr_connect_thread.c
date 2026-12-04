@@ -245,10 +245,12 @@ static int publish_tcp_conn(potr_context *ctx, int path_idx, cplat_socket sock, 
     }
 
     ctx->tcp_next_generation[path_idx]++;
+
     if (ctx->tcp_next_generation[path_idx] == 0U)
     {
         ctx->tcp_next_generation[path_idx] = 1U;
     }
+
     generation = ctx->tcp_next_generation[path_idx];
 
     ctx->tcp_conn_fd[path_idx] = sock;
@@ -261,6 +263,7 @@ static int publish_tcp_conn(potr_context *ctx, int path_idx, cplat_socket sock, 
     cplat_local_lock_unlock(ctx->tcp_lifecycle_mutex[path_idx]);
 
     *generation_out = generation;
+
     return POTR_OK;
 }
 
@@ -271,6 +274,7 @@ static void close_unpublished_tcp_conn(cplat_socket sock, cplat_socket_watch *wa
     {
         cplat_socket_watch_detach(watch);
     }
+
     if (sock != CPLAT_INVALID_SOCKET)
     {
         cplat_socket_close(sock);
@@ -341,6 +345,7 @@ static void reset_connection_state(potr_context *ctx)
     ctx->pending_fin = 0;
     cplat_atomic_store_i32(&ctx->tcp_peer_fin_received, 0, CPLAT_MEMORY_ORDER_RELEASE);
     cplat_atomic_store_i32(&ctx->tcp_sent_after_peer_fin, 0, CPLAT_MEMORY_ORDER_RELEASE);
+
     if (ctx->send_window_mutex != NULL)
     {
         cplat_local_lock_lock(ctx->send_window_mutex, cplat_timespan_infinity());
@@ -351,6 +356,7 @@ static void reset_connection_state(potr_context *ctx)
     {
         next_seq = ctx->send_window.next_seq;
     }
+
     /* 初回 DATA の採用では通知を取り消さないため、接続の公開前に未通知と要求なしへ戻す。 */
     cplat_local_lock_lock(ctx->flow_limit_mutex, cplat_timespan_infinity());
     (void)potr_internal_atomic_optional_monotonic_time_store(&ctx->flow_first_limit_at,
@@ -396,6 +402,7 @@ static void reset_all_paths_disconnected(potr_context *ctx)
         potr_internal_certificate_state_dispose(&ctx->certificate);
         cplat_local_lock_unlock(ctx->certificate_mutex);
     }
+
     ctx->peer_session_known = 0;
     memset(&ctx->replay_window, 0, sizeof(ctx->replay_window));
     ctx->frag_buf_len = 0;
@@ -541,19 +548,23 @@ static void sender_connect_loop(potr_context *ctx, int path_idx)
         cplat_monotonic_time connected_time;
 
         cplat_local_lock_lock(ctx->tcp_recv_mutex, cplat_timespan_infinity());
+
         if (potr_internal_certificate_connect(ctx, sock, watch, ctx->tcp_connect_cancel[path_idx], NULL) != POTR_OK)
         {
             cplat_local_lock_unlock(ctx->tcp_recv_mutex);
             close_unpublished_tcp_conn(sock, watch);
+
             if (cplat_atomic_load_i32(&ctx->connect_thread_running[path_idx], CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
             {
                 break;
             }
+
             if (ctx->service.reconnect_interval.control != POTR_TIME_CONTROL_VALUE ||
                 cplat_timespan_is_zero(ctx->service.reconnect_interval.value))
             {
                 break;
             }
+
             reconnect_wait(ctx, path_idx, ctx->service.reconnect_interval.value);
             continue;
         }
@@ -602,6 +613,7 @@ static void sender_connect_loop(potr_context *ctx, int path_idx)
             {
                 break;
             }
+
             if (ctx->service.reconnect_interval.control != POTR_TIME_CONTROL_VALUE ||
                 cplat_timespan_is_zero(ctx->service.reconnect_interval.value))
             {
@@ -682,6 +694,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
         !cplat_timespan_is_zero(ctx->global.tcp_health_timeout.value))
     {
         cplat_timespan scaled_timeout;
+
         if (cplat_timespan_add(&ctx->global.tcp_health_timeout.value, &ctx->global.tcp_health_timeout.value,
                                &scaled_timeout) == CPLAT_OK &&
             cplat_timespan_add(&scaled_timeout, &ctx->global.tcp_health_timeout.value, &first_pkt_timeout) != CPLAT_OK)
@@ -718,12 +731,14 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
         {
             break;
         }
+
         if (wait_rc != CPLAT_OK)
         {
             if (cplat_atomic_load_i32(&ctx->connect_thread_running[path_idx], CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
             {
                 break;
             }
+
             POTR_TRACE_SOCKET_FAILURE(CPLAT_TRACE_LEVEL_ERROR, &detail,
                                       "connect_thread[service_id=%" PRId64 " path=%d]: listen wait failed (rc=%d)",
                                       ctx->service.service_id, path_idx, wait_rc);
@@ -736,6 +751,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
         {
             continue;
         }
+
         if (accept_rc != CPLAT_OK)
         {
             if (cplat_atomic_load_i32(&ctx->connect_thread_running[path_idx], CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
@@ -757,6 +773,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
          * see: https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-wsaeventselect
          */
         cplat_error_clear(&detail);
+
         if (cplat_socket_watch_attach(conn, &watch, &detail) != CPLAT_OK)
         {
             POTR_TRACE_SOCKET_FAILURE(CPLAT_TRACE_LEVEL_ERROR, &detail,
@@ -836,10 +853,12 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
                            "first packet read failed (r=%d), closing",
                            ctx->service.service_id, path_idx, r);
                 close_unpublished_tcp_conn(conn, watch);
+
                 if (r == POTR_ERR_CANCELED)
                 {
                     break;
                 }
+
                 continue;
             }
 
@@ -871,10 +890,12 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
                     cplat_local_lock_unlock(ctx->tcp_recv_mutex);
                     cplat_local_lock_unlock(ctx->session_establish_mutex);
                     close_unpublished_tcp_conn(conn, watch);
+
                     if (cert_rc == POTR_ERR_CANCELED)
                     {
                         break;
                     }
+
                     continue;
                 }
             }
@@ -918,6 +939,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
             {
                 potr_internal_replay_window_prepare(&ctx->replay_window, &pkt);
             }
+
             if (thread_recv_replay_packet(&ctx->replay_window, &pkt, ctx->tcp_first_pkt_buf[path_idx]) != POTR_OK)
             {
                 cplat_local_lock_unlock(ctx->tcp_recv_mutex);

@@ -211,6 +211,7 @@ typedef struct potr_service_def
     /* TCP 固有フィールド (POTR_TYPE_TCP / POTR_TYPE_TCP_BIDIR 以外では無視) */
     potr_time_setting reconnect_interval; /**< SENDER 自動再接続間隔です。DISABLED は自動再接続なしです。 */
     potr_time_setting connect_timeout;    /**< SENDER TCP 接続タイムアウトです。OS_DEFAULT は OS 既定動作です。 */
+
     /* フロー制御 (0 = グローバル値を使用。RAW 系の通信種別では無視) */
     uint32_t
         flow_control_capacity; /**< 通知キューの容量 [byte]。受信側が使用します。0 = グローバル値を使用。POTR_FLOW_CONTROL_DISABLED = このサービスではフロー制御を無効にします。 */
@@ -237,6 +238,7 @@ typedef struct potr_service_def
         flow_control_receive_buffer_percent; /**< OS の受信バッファーの大きさのうち、受信バッファーの幅の計算に使う割合 [%]。受信側が使用します。0 = グローバル値を使用。POTR_FLOW_CONTROL_DISABLED = このサービスでは OS の受信バッファーに基づく送出上限を使いません。 */
     uint32_t
         udp_receive_buffer_size; /**< UDP ソケットを開くときに OS へ要求する受信バッファーの大きさ [byte]。0 = グローバル値を使用。POTR_FLOW_CONTROL_DISABLED = 要求しません。TCP 通信種別では無視します。 */
+
     /** @name 証明書の設定
      * ポインター、配列とその文字列は potr_service_open() の呼び出し中だけ参照します。
      * porter はこれらのポインターを保持しません。証明書などは open 時に読み込みます。
@@ -249,6 +251,7 @@ typedef struct potr_service_def
     size_t pinned_cert_count;        /**< 直接登録する証明書数。 */
     const char *const *peer_names;   /**< CA 検証で照合する SAN の DNS 名または URI の配列。 */
     size_t peer_name_count;          /**< 相手の名前の数。ca_file 指定時は 1 以上。 */
+
     /** @} */
 } potr_service_def;
 

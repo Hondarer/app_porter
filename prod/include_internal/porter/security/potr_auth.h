@@ -15,6 +15,7 @@
 
 /** @brief 証明書、秘密鍵、信頼情報を所有する不透明型です。生成後は変更しません。 */
 typedef struct potr_internal_auth_credentials potr_internal_auth_credentials;
+
 /** @brief 1 回のハンドシェイクを保持する不透明型です。 */
 typedef struct potr_internal_auth_session potr_internal_auth_session;
 

@@ -330,6 +330,7 @@ static int tcp_write_all_paths(potr_context *ctx, const potr_packet *packets, si
             {
                 continue;
             }
+
             if (check_rc == POTR_ERR_TIMEOUT)
             {
                 writable = 0;
@@ -342,6 +343,7 @@ static int tcp_write_all_paths(potr_context *ctx, const potr_packet *packets, si
             if (ctx->buf_full_suppress_cnt[i] > 0)
             {
                 ++ctx->buf_full_suppress_cnt[i];
+
                 if (ctx->buf_full_suppress_cnt[i] > POTR_TCP_BUF_FULL_SUPPRESS_COUNT)
                 {
                     ctx->buf_full_suppress_cnt[i] = 0;
@@ -434,14 +436,17 @@ static int tcp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
     if (result != POTR_OK || selection.disconnected)
     {
         cplat_local_lock_unlock(ctx->send_window_mutex);
+
         if (result != POTR_OK)
         {
             return result;
         }
+
         return POTR_ERR_DISCONNECTED;
     }
 
     seq = ctx->send_window.next_seq;
+
     for (i = 0U; i < n_packets; i++)
     {
         result = potr_internal_packet_build_packed(&packets[i], &shdr, seq + (uint32_t)i,
@@ -469,17 +474,21 @@ static int tcp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
             {
                 result = tcp_write_all_paths(ctx, &retained_packet, 1U, selection.selected_paths);
             }
+
             if (result != POTR_OK)
             {
                 cplat_local_lock_unlock(ctx->send_window_mutex);
                 return result;
             }
         }
+
         cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
+
         if (ctx->path_group_state.resend_group == selection.next_group)
         {
             ctx->path_group_state.resend_group = 0U;
         }
+
         cplat_local_lock_unlock(ctx->callback_mutex);
     }
 
@@ -492,6 +501,7 @@ static int tcp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
          */
         (void)tcp_write_all_paths(ctx, packets, n_packets, (uint8_t)(selection.data_paths & ~selection.selected_paths));
     }
+
     if (result == POTR_OK)
     {
         for (i = 0U; i < n_packets; i++)
@@ -499,6 +509,7 @@ static int tcp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
             /* 満杯でも最古のエントリを追い出して格納し、NULL の場合だけ失敗する契約のため、戻り値は明示的に破棄する。 */
             (void)potr_internal_window_send_push(&ctx->send_window, &packets[i]);
         }
+
         ctx->send_has_data = 1;
     }
 
@@ -567,14 +578,17 @@ static int udp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
     if (result != POTR_OK || selection.disconnected)
     {
         cplat_local_lock_unlock(ctx->send_window_mutex);
+
         if (result != POTR_OK)
         {
             return result;
         }
+
         return POTR_ERR_DISCONNECTED;
     }
 
     seq = ctx->send_window.next_seq;
+
     for (k = 0U; k < n_packets; k++)
     {
         result = potr_internal_packet_build_packed(&packets[k], &shdr, seq + (uint32_t)k,
@@ -613,6 +627,7 @@ static int udp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
         {
             continue;
         }
+
         result = udp_send_path(ctx, &ctx->tx_session, i, packets, n_packets, &ctx->dest_addr[i], results);
         if (result != POTR_OK)
         {
@@ -620,9 +635,11 @@ static int udp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
             {
                 potr_internal_flow_control_piggyback_complete(ctx, POTR_PEER_NA, cplat_ntoh32(packets[0].ack_num), 0);
             }
+
             cplat_local_lock_unlock(ctx->send_window_mutex);
             return result;
         }
+
         if (window_pending)
         {
             /*
@@ -633,9 +650,11 @@ static int udp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
             {
                 (void)potr_internal_window_send_push(&ctx->send_window, &packets[k]);
             }
+
             ctx->send_has_data = 1;
             window_pending = 0;
         }
+
         for (k = 0U; k < n_packets; k++)
         {
             if (results[k] == POTR_OK)
@@ -643,16 +662,19 @@ static int udp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
                 sent_any = 1;
             }
         }
+
         if (results[0] == POTR_OK && piggyback_pending != 0)
         {
             potr_internal_flow_control_piggyback_complete(ctx, POTR_PEER_NA, cplat_ntoh32(packets[0].ack_num), 1);
             piggyback_pending = 0;
         }
+
         if (sent_any && should_track_valid_data_send_time(ctx))
         {
             if (cplat_monotonic_time_now(&sent_at) == CPLAT_OK)
             {
                 has_sent_time = 1;
+
                 /*
                  * PING の期限は後ろへ動くだけなので、ヘルス スレッドは起こさない。
                  * ヘルス スレッドは待機中の期限が来た時点で、新しい期限を計算し直す。
@@ -673,7 +695,9 @@ static int udp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
     {
         potr_internal_flow_control_piggyback_complete(ctx, POTR_PEER_NA, cplat_ntoh32(packets[0].ack_num), 0);
     }
+
     cplat_local_lock_unlock(ctx->send_window_mutex);
+
     if (!window_pending && (ctx->service.type == POTR_TYPE_UNICAST || ctx->service.type == POTR_TYPE_UNICAST_BIDIR))
     {
         /*
@@ -712,6 +736,7 @@ static int udp_send_path(potr_context *ctx, potr_internal_tx_session *session, i
         {
             return result;
         }
+
         results[0] = potr_internal_udp_sendto(ctx, path_idx, ctx->crypto_buf, wire_len, endpoint, NULL);
         return POTR_OK;
     }
@@ -726,6 +751,7 @@ static int udp_send_path(potr_context *ctx, potr_internal_tx_session *session, i
         {
             return result;
         }
+
         datagrams[k].buf = wire;
         datagrams[k].len = wire_len;
         datagrams[k].endpoint = endpoint;
@@ -772,6 +798,7 @@ static void udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context
         cplat_local_lock_unlock(peer->send_window_mutex);
         return;
     }
+
     seq = peer->send_window.next_seq;
 
     for (k = 0U; k < n_packets; k++)
@@ -813,6 +840,7 @@ static void udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context
             {
                 continue;
             }
+
             if (udp_send_path(ctx, &peer->tx_session, i, packets, n_packets, &peer->dest_addr[i], results) != POTR_OK)
             {
                 if (piggyback_pending != 0)
@@ -820,17 +848,21 @@ static void udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context
                     potr_internal_flow_control_piggyback_complete(ctx, peer->peer_id, cplat_ntoh32(packets[0].ack_num),
                                                                   0);
                 }
+
                 if (window_pending)
                 {
                     cplat_local_lock_unlock(peer->send_window_mutex);
                 }
+
                 return;
             }
+
             if (results[0] == POTR_OK && piggyback_pending != 0)
             {
                 potr_internal_flow_control_piggyback_complete(ctx, peer->peer_id, cplat_ntoh32(packets[0].ack_num), 1);
                 piggyback_pending = 0;
             }
+
             if (window_pending)
             {
                 cplat_monotonic_time sent_at;
@@ -840,21 +872,26 @@ static void udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context
                 {
                     (void)potr_internal_window_send_push(&peer->send_window, &packets[k]);
                 }
+
                 peer->send_has_data = 1;
+
                 if (cplat_monotonic_time_now(&sent_at) == CPLAT_OK)
                 {
                     potr_internal_optional_monotonic_time_set(&peer->flow_last_data_send_at, sent_at);
                 }
+
                 potr_internal_flow_control_peer_sync(ctx, peer);
                 cplat_local_lock_unlock(peer->send_window_mutex);
                 window_pending = 0;
             }
         }
     }
+
     if (piggyback_pending != 0)
     {
         potr_internal_flow_control_piggyback_complete(ctx, peer->peer_id, cplat_ntoh32(packets[0].ack_num), 0);
     }
+
     if (window_pending)
     {
         cplat_local_lock_unlock(peer->send_window_mutex);
@@ -915,10 +952,12 @@ static void send_packed_peer_mode(potr_context *ctx, potr_internal_payload_elem 
             potr_internal_payload_elem next;
 
             append_payload_elem(packed_buf, &packed_len, &cur);
+
             if (!(cur.flags & POTR_FLAG_MORE_FRAG))
             {
                 pack_queued_entries(ctx, &target_peer_id, packed_buf, &packed_len, &n_dequeued);
             }
+
             payload_lens[n_packets++] = packed_len;
 
             if (n_packets >= batch_cap || potr_internal_send_queue_peek(&ctx->send_queue, &next) != POTR_OK ||
@@ -926,6 +965,7 @@ static void send_packed_peer_mode(potr_context *ctx, potr_internal_payload_elem 
             {
                 break;
             }
+
             n_dequeued++;
         }
     }
@@ -941,6 +981,7 @@ static void send_packed_peer_mode(potr_context *ctx, potr_internal_payload_elem 
         {
             pack_queued_entries(ctx, &target_peer_id, packed_buf, &packed_len, &n_dequeued);
         }
+
         payload_lens[n_packets++] = packed_len;
     }
 
@@ -954,6 +995,7 @@ static void send_packed_peer_mode(potr_context *ctx, potr_internal_payload_elem 
     if (peer != NULL)
     {
         udp_flush_packets_peer(ctx, peer, payload_base, stride, payload_lens, n_packets);
+
         if (cplat_atomic_load_i32(&peer->tx_session.exhausted, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
         {
             thread_recv_disconnect_peer_all_paths(ctx, peer);
@@ -998,6 +1040,7 @@ static void pack_queued_entries(potr_context *ctx, const potr_peer_id *peer_id, 
         {
             break;
         }
+
         if (next.flags & POTR_FLAG_MORE_FRAG)
         {
             break;
@@ -1067,16 +1110,19 @@ static int send_batch(potr_context *ctx, const potr_internal_payload_elem *first
         size_t packed_len = 0U;
 
         append_payload_elem(packed_buf, &packed_len, &cur);
+
         if (!(cur.flags & POTR_FLAG_MORE_FRAG))
         {
             pack_queued_entries(ctx, NULL, packed_buf, &packed_len, n_dequeued);
         }
+
         payload_lens[n_packets++] = packed_len;
 
         if (n_packets >= batch_cap || potr_internal_send_queue_try_pop(&ctx->send_queue, &cur) != POTR_OK)
         {
             break;
         }
+
         (*n_dequeued)++;
     }
 
@@ -1192,9 +1238,11 @@ static int defer_entry_if_blocked(potr_context *ctx, const potr_internal_payload
                 potr_internal_optional_monotonic_time_set(&peer->flow_deferred_since_at, deferred_at);
             }
         }
+
         peer->flow_deferred_entries++;
         potr_internal_flow_control_peer_sync(ctx, peer);
     }
+
     cplat_local_lock_unlock(ctx->peers_mutex);
 
     potr_internal_send_queue_defer(&ctx->send_queue);
@@ -1223,6 +1271,7 @@ static void send_deferred_entry(potr_context *ctx, potr_internal_deferred_entry 
         if (peer->flow_deferred_entries > 0)
         {
             peer->flow_deferred_entries--;
+
             if (peer->flow_deferred_entries == 0)
             {
                 potr_internal_optional_monotonic_time_clear(&peer->flow_deferred_since_at);
@@ -1230,12 +1279,14 @@ static void send_deferred_entry(potr_context *ctx, potr_internal_deferred_entry 
         }
 
         udp_flush_packets_peer(ctx, peer, packed_buf, 0U, &packed_len, 1U);
+
         if (cplat_atomic_load_i32(&peer->tx_session.exhausted, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
         {
             thread_recv_disconnect_peer_all_paths(ctx, peer);
             potr_internal_peer_free(ctx, peer);
         }
     }
+
     cplat_local_lock_unlock(ctx->peers_mutex);
 
     potr_internal_send_queue_complete_deferred(&ctx->send_queue);
@@ -1428,6 +1479,7 @@ static int flow_control_sender_idle(potr_context *ctx)
     limit_state =
         cplat_atomic_load_u64(&ctx->flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE) & POTR_FLOW_SEND_LIMIT_STATE_MASK;
     (void)potr_internal_atomic_optional_monotonic_time_load(&ctx->flow_request_expire_at, &request_expire_at);
+
     if ((limit_state != POTR_FLOW_SEND_LIMIT_UNLIMITED && limit_state != POTR_FLOW_SEND_LIMIT_NO_PEER) ||
         potr_internal_optional_monotonic_time_is_set(&request_expire_at))
     {

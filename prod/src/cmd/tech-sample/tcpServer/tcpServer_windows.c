@@ -402,6 +402,7 @@ void run_fork_server(int port)
         if (!SetHandleInformation((HANDLE)client_socket, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT))
         {
             (void)fprintf(stderr, "[親プロセス] SetHandleInformation 失敗: %lu\n", GetLastError());
+
             /* 子へ渡せなかった接続を閉じる後始末であり、失敗しても動作が変わらないため、戻り値は明示的に破棄する。 */
             (void)closesocket(client_socket);
             continue;
@@ -483,6 +484,7 @@ void run_prefork_server(int port, int num_workers, int conns_per_worker)
             (void)fprintf(stderr, "利用可能なワーカーがありません\n");
             continue;
         }
+
         WorkerInfo *worker = &workers[worker_id];
         WSAPROTOCOL_INFOW protocol_info;
         int duplicated = WSADuplicateSocketW(client_socket, worker->process_id, &protocol_info) == 0;
@@ -490,12 +492,15 @@ void run_prefork_server(int port, int num_workers, int conns_per_worker)
         {
             EnterCriticalSection(&worker->state_lock);
             worker->pending = 0;
+
             if (duplicated)
             {
                 worker->alive = 0; /* 書きかけの転送があるパイプは再利用しない。 */
             }
+
             set_event_or_exit(events[worker_id]);
             LeaveCriticalSection(&worker->state_lock);
+
             if (duplicated)
             {
                 /*
@@ -504,9 +509,11 @@ void run_prefork_server(int port, int num_workers, int conns_per_worker)
                  */
                 (void)DisconnectNamedPipe(worker->pipe);
             }
+
             close_parent_socket(client_socket, worker->process_id);
             continue;
         }
+
         /* 受領通知の読み取りは監視スレッドへ委ねる。ワーカー終了も待機を解除する。 */
         HANDLE wait_handles[] = {worker->ack_event, worker->process};
         prefork_trace("ack_wait", worker->process_id, client_socket, 0);
@@ -517,14 +524,17 @@ void run_prefork_server(int port, int num_workers, int conns_per_worker)
                                                    wait_handles, FALSE, INFINITE);
         EnterCriticalSection(&worker->state_lock);
         int accepted = wait_result == WAIT_OBJECT_0 && worker->alive && worker->ack_ok;
+
         if (wait_result != WAIT_OBJECT_0)
         {
             worker->alive = 0;
             worker->pending = 0;
             set_event_or_exit(events[worker_id]);
         }
+
         LeaveCriticalSection(&worker->state_lock);
         close_parent_socket(client_socket, worker->process_id);
+
         if (!accepted)
         {
             (void)fprintf(stderr, "ワーカー %d へのソケット引き渡しに失敗しました\n", worker_id);
@@ -559,6 +569,7 @@ static DWORD get_native_executable_path(char **path_out)
         cplat_free(path);
         return error;
     }
+
     if (copied >= (DWORD)TCPSERVER_EXE_PATH_UTF8_CAP)
     {
         cplat_free(path);
@@ -566,6 +577,7 @@ static DWORD get_native_executable_path(char **path_out)
     }
 
     *path_out = path;
+
     return ERROR_SUCCESS;
 }
 
@@ -586,6 +598,7 @@ static DWORD build_command_line(const char *executable_path, const char *argumen
     }
 
     *command_line_out = NULL;
+
     if (executable_path == NULL || arguments == NULL)
     {
         return ERROR_INVALID_PARAMETER;
@@ -597,6 +610,7 @@ static DWORD build_command_line(const char *executable_path, const char *argumen
     {
         return ERROR_INSUFFICIENT_BUFFER;
     }
+
     capacity = executable_length + arguments_length + 3U;
 
     command_line = (char *)cplat_malloc(capacity);
@@ -630,6 +644,7 @@ static DWORD build_command_line(const char *executable_path, const char *argumen
 
     cplat_free(wide_command_line);
     *command_line_out = command_line;
+
     return ERROR_SUCCESS;
 }
 
@@ -646,7 +661,9 @@ static BOOL start_child_process(const char *executable_path, const char *argumen
     {
         return FALSE;
     }
+
     *error_out = ERROR_INVALID_PARAMETER;
+
     if (process_info == NULL)
     {
         return FALSE;
@@ -670,6 +687,7 @@ static BOOL start_child_process(const char *executable_path, const char *argumen
 
     cplat_free(command_line);
     *error_out = ERROR_SUCCESS;
+
     return TRUE;
 }
 
@@ -708,6 +726,7 @@ static void close_parent_socket(const SOCKET connection, const DWORD worker_pid)
 static int pipe_transfer(const HANDLE pipe, void *data, DWORD length, const int writing)
 {
     unsigned char *cursor = (unsigned char *)data;
+
     while (length > 0U)
     {
         DWORD transferred = 0;
@@ -718,21 +737,26 @@ static int pipe_transfer(const HANDLE pipe, void *data, DWORD length, const int 
         {
             return 0;
         }
+
         ok = writing ? WriteFile(pipe, cursor, length, &transferred, &operation)
                      : ReadFile(pipe, cursor, length, &transferred, &operation);
         if (ok || GetLastError() == ERROR_IO_PENDING)
         {
             ok = GetOverlappedResult(pipe, &operation, &transferred, TRUE);
         }
+
         /* 1 回の転送に使ったイベント ハンドルの後始末であり、転送の結果は ok で判定するため、戻り値は明示的に破棄する。 */
         (void)CloseHandle(operation.hEvent);
+
         if (!ok || transferred == 0U)
         {
             return 0;
         }
+
         cursor += transferred;
         length -= transferred;
     }
+
     return 1;
 }
 
@@ -745,6 +769,7 @@ static int worker_reply(const HANDLE pipe, const DWORD type, const DWORD accepte
     }
     #endif
     WorkerReply reply = {type, accepted};
+
     return pipe_transfer(pipe, &reply, sizeof(reply), 1);
 }
 
@@ -755,6 +780,7 @@ static SOCKET receive_socket(const HANDLE pipe)
 {
     WSAPROTOCOL_INFOW protocol_info;
     SOCKET result;
+
     if (!pipe_transfer(pipe, &protocol_info, sizeof(protocol_info), 0))
     {
         return INVALID_SOCKET;
@@ -767,6 +793,7 @@ static SOCKET receive_socket(const HANDLE pipe)
         WSASocketW(FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, &protocol_info, 0, WSA_FLAG_OVERLAPPED);
     #endif
     prefork_trace("restore", GetCurrentProcessId(), result, result != INVALID_SOCKET);
+
     if (!worker_reply(pipe, WORKER_ACK, result != INVALID_SOCKET))
     {
         if (result != INVALID_SOCKET)
@@ -777,8 +804,10 @@ static SOCKET receive_socket(const HANDLE pipe)
              */
             (void)closesocket(result);
         }
+
         return INVALID_SOCKET;
     }
+
     return result;
 }
 
@@ -928,6 +957,7 @@ static void worker_loop(const char *pipe_name, int conns_per_worker)
                 {
                     break;
                 }
+
                 active[active_count++] = new_sock;
             }
 
@@ -1005,6 +1035,7 @@ static void worker_loop(const char *pipe_name, int conns_per_worker)
                         {
                             (void)closesocket(active[j]);
                         }
+
                         cplat_free(active);
                         (void)CloseHandle(pipe);
                         return;
@@ -1018,6 +1049,7 @@ static void worker_loop(const char *pipe_name, int conns_per_worker)
         {
             (void)closesocket(active[i]);
         }
+
         cplat_free(active);
     }
 
@@ -1057,18 +1089,22 @@ static void worker_monitor_thread(void *arg)
     WorkerMonitorArg *ctx = (WorkerMonitorArg *)arg;
     WorkerInfo *worker = &ctx->workers[ctx->id];
     WorkerReply reply;
+
     /* このスレッドだけが親側パイプを読み、ACK と DONE を振り分ける。 */
     while (pipe_transfer(worker->pipe, &reply, sizeof(reply), 0))
     {
         EnterCriticalSection(&worker->state_lock);
+
         if (reply.type == WORKER_ACK && worker->pending)
         {
             worker->ack_ok = reply.accepted != 0U;
             worker->pending = 0;
+
             if (worker->ack_ok)
             {
                 ++worker->conn_count;
             }
+
             set_event_or_exit(worker->ack_event);
         }
         else if (reply.type == WORKER_DONE && worker->conn_count > 0)
@@ -1080,7 +1116,9 @@ static void worker_monitor_thread(void *arg)
             LeaveCriticalSection(&worker->state_lock);
             break;
         }
+
         int connection_count = worker->conn_count;
+
         if (worker->alive && worker->conn_count + worker->pending < ctx->conns_per_worker)
         {
             set_event_or_exit(ctx->events[ctx->id]);
@@ -1089,10 +1127,12 @@ static void worker_monitor_thread(void *arg)
         {
             reset_event_or_exit(ctx->events[ctx->id]);
         }
+
         LeaveCriticalSection(&worker->state_lock);
         prefork_trace(reply.type == WORKER_ACK ? "ack" : "done", worker->process_id, INVALID_SOCKET,
                       reply.type == WORKER_ACK ? (int)reply.accepted : connection_count);
     }
+
     /* ワーカーの終了後にパイプを切る後始末であり、以後このパイプを使わないため、戻り値は明示的に破棄する。 */
     (void)DisconnectNamedPipe(worker->pipe);
     EnterCriticalSection(&worker->state_lock);
@@ -1112,22 +1152,27 @@ static int find_available_worker(WorkerInfo *workers, HANDLE *events, int n, int
     for (;;)
     {
         int any_alive = 0;
+
         for (int i = 0; i < n; ++i)
         {
             WorkerInfo *worker = &workers[i];
             EnterCriticalSection(&worker->state_lock);
+
             if (worker->alive)
             {
                 any_alive = 1;
+
                 if (worker->conn_count + worker->pending < conns_per_worker)
                 {
                     worker->pending = 1;
                     worker->ack_ok = 0;
                     reset_event_or_exit(worker->ack_event);
+
                     if (worker->conn_count + worker->pending == conns_per_worker)
                     {
                         reset_event_or_exit(events[i]);
                     }
+
                     LeaveCriticalSection(&worker->state_lock);
                     return i;
                 }
@@ -1136,13 +1181,17 @@ static int find_available_worker(WorkerInfo *workers, HANDLE *events, int n, int
             {
                 reset_event_or_exit(events[i]);
             }
+
             LeaveCriticalSection(&worker->state_lock);
         }
+
         if (!any_alive)
         {
             return -1;
         }
+
         prefork_trace("capacity_wait", 0, INVALID_SOCKET, 0);
+
         if (WaitForMultipleObjects((DWORD)n, events, FALSE, INFINITE) == WAIT_FAILED)
         {
             return -1;
@@ -1203,6 +1252,7 @@ static void start_prefork_workers(WorkerInfo *workers, HANDLE *events, int n, in
         workers[i].pending = 0;
         workers[i].ack_ok = 0;
         workers[i].alive = 1;
+
         if (events[i] == NULL || workers[i].ack_event == NULL)
         {
             cplat_free(args);
@@ -1223,6 +1273,7 @@ static void start_prefork_workers(WorkerInfo *workers, HANDLE *events, int n, in
                 process_error =
                     (format_result == CPLAT_ERR_BUFFER_TOO_SMALL) ? ERROR_INSUFFICIENT_BUFFER : ERROR_INVALID_DATA;
             }
+
             cplat_free(args);
             cplat_free(exepath);
             (void)fprintf(stderr, "ワーカー起動失敗: %d (GetLastError=%lu)\n", i, process_error);
@@ -1235,6 +1286,7 @@ static void start_prefork_workers(WorkerInfo *workers, HANDLE *events, int n, in
         prefork_probe_worker_started(i, pi.dwProcessId);
     #endif
         workers[i].conn_count = 0;
+
         /* 使わないワーカーのスレッド ハンドルを閉じる処理であり、失敗しても動作が変わらないため、戻り値は明示的に破棄する。 */
         (void)CloseHandle(pi.hThread);
 
@@ -1260,6 +1312,7 @@ static void start_prefork_workers(WorkerInfo *workers, HANDLE *events, int n, in
                     else if (error == ERROR_IO_PENDING)
                     {
                         HANDLE waits[] = {connection.hEvent, pi.hProcess};
+
                         if (WaitForMultipleObjects((DWORD)(sizeof(waits) / sizeof(waits[0])), waits, FALSE, INFINITE) ==
                             WAIT_OBJECT_0)
                         {
@@ -1276,9 +1329,11 @@ static void start_prefork_workers(WorkerInfo *workers, HANDLE *events, int n, in
                         }
                     }
                 }
+
                 /* パイプ接続の待機に使ったイベント ハンドルの後始末であり、動作が変わらないため、戻り値は明示的に破棄する。 */
                 (void)CloseHandle(connection.hEvent);
             }
+
             if (!connected)
             {
                 /*

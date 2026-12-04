@@ -179,6 +179,7 @@ extern "C"
  *                  所有権は移動しません。
  */
     int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, const uint8_t *wire_header);
+
     /**
  *  @brief          期限切れを除いた全受信者に届くグループの集合を返します。
  *  @param[in,out]  ctx 送信者。NULL は許可しません。
@@ -188,6 +189,7 @@ extern "C"
  *                  呼び出し側が callback_mutex を保持します。所有権は移動しません。
  */
     uint8_t potr_internal_receiver_groups_locked(potr_context *ctx, cplat_monotonic_time now);
+
     /**
  *  @brief          指定した単調増加時刻で有効な受信者に共通する正常経路グループの集合を返します。
  *  @param[in,out]  ctx 送信者。NULL は許可しません。
@@ -197,6 +199,7 @@ extern "C"
  *                  呼び出し側が callback_mutex を保持します。所有権は移動しません。
  */
     uint8_t potr_internal_receiver_groups_at_locked(potr_context *ctx, cplat_monotonic_time now);
+
     /**
  *  @brief          片方向 UDP の送信者が、受信者からの抑制の要求と送出上限によって送出を止めるべきかを判定します。
  *
@@ -229,6 +232,7 @@ extern "C"
  */
     int potr_internal_receiver_flow_suppressed(potr_context *ctx, cplat_monotonic_time now, uint32_t next_seq,
                                                size_t *tracked, potr_internal_optional_monotonic_time *until_out);
+
     /**
  *  @brief          multicast と broadcast の送信者が、監視対象を選び直し、その一覧を返します。
  *

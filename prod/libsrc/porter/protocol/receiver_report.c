@@ -96,6 +96,7 @@ uint8_t potr_internal_receiver_groups_locked(potr_context *ctx, cplat_monotonic_
     {
         return 0U;
     }
+
     for (receiver = ctx->receivers; receiver != NULL; receiver = receiver->next)
     {
         uint8_t receiver_groups = 0U;
@@ -112,6 +113,7 @@ uint8_t potr_internal_receiver_groups_locked(potr_context *ctx, cplat_monotonic_
             (void)monotonic_add(receiver->last_report_at, ctx->health_timeout.value, &receiver->retired_at);
             receiver->flow_unexclude_pending = 0;
             receiver->flow_unexclude_since_at = (cplat_monotonic_time){0, 0};
+
             if (receiver->flow_excluded)
             {
                 /* 期限切れを検出した時点で解き、同一セッションの REPORT の再開時も除外を引き継がせない。 */
@@ -123,11 +125,14 @@ uint8_t potr_internal_receiver_groups_locked(potr_context *ctx, cplat_monotonic_
                            ctx->service.service_id, (unsigned)receiver->session_id);
             }
         }
+
         if (!receiver->active)
         {
             continue;
         }
+
         active = 1;
+
         for (i = 0; i < ctx->n_path; i++)
         {
             uint8_t group = ctx->service.path_group[i];
@@ -137,12 +142,15 @@ uint8_t potr_internal_receiver_groups_locked(potr_context *ctx, cplat_monotonic_
                 receiver_groups |= (uint8_t)(1U << (group - 1U));
             }
         }
+
         groups &= receiver_groups;
     }
+
     if (!active)
     {
         return 0U;
     }
+
     return groups;
 }
 
@@ -178,6 +186,7 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
+
     report = packet->flags == POTR_FLAG_REPORT;
     flow = packet->flags == POTR_FLAG_FLOW_CONTROL;
     limit = ctx->service.max_peers;
@@ -185,16 +194,19 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
     {
         limit = POTR_DEFAULT_MAX_PEERS;
     }
+
     if (!report && !flow && packet->flags != POTR_FLAG_NACK)
     {
         return POTR_ERR_PROTOCOL;
     }
+
     /* ペイロードの形式が不正なフロー制御パケットと、受信側向けの問い合わせは破棄する。 */
     if (flow && (flow_control_payload_decode(packet, &flow_state, &flow_send_limit) != POTR_OK ||
                  flow_state == POTR_FLOW_CONTROL_STATE_QUERY))
     {
         return POTR_ERR_PROTOCOL;
     }
+
     if (report)
     {
         /* seq_num は許可数の上限 (1 以上 = ack_num に送出上限がある、0 = ない)。ない場合の ack_num は 0 である。 */
@@ -203,6 +215,7 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
         {
             return POTR_ERR_PROTOCOL;
         }
+
         for (i = 0U; i < POTR_MAX_PATH; i++)
         {
             if (packet->payload[i] != POTR_PING_STATE_UNDEFINED && packet->payload[i] != POTR_PING_STATE_NORMAL &&
@@ -212,6 +225,7 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
             }
         }
     }
+
     if (cplat_monotonic_time_now(&now) != CPLAT_OK)
     {
         return POTR_ERR_IO;
@@ -223,9 +237,12 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
     {
         next_seq = read_send_next_seq(ctx);
     }
+
     cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
+
     /* 期限切れの受信者を無効にする副作用だけを使い、到達できるグループの集合はここでは使わないため、戻り値は明示的に破棄する。 */
     (void)potr_internal_receiver_groups_locked(ctx, now);
+
     for (receiver = ctx->receivers; receiver != NULL; receiver = receiver->next)
     {
         if (receiver->session_id == packet->session_id && receiver->session_tv_sec == packet->session_tv_sec &&
@@ -233,6 +250,7 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
         {
             break;
         }
+
         int retired_order = 0;
         if (!receiver->active && (oldest == NULL || (monotonic_compare(receiver->retired_at, oldest->retired_at,
                                                                        &retired_order) == CPLAT_OK &&
@@ -240,13 +258,16 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
         {
             oldest = receiver;
         }
+
         count++;
     }
+
     if (ctx->service.auth == POTR_AUTH_CERT && (receiver == NULL || !receiver->certificate.established))
     {
         cplat_local_lock_unlock(ctx->callback_mutex);
         return POTR_ERR_PROTOCOL;
     }
+
     if (receiver == NULL)
     {
         if (count < limit)
@@ -280,22 +301,27 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
             cplat_local_lock_unlock(ctx->callback_mutex);
             return POTR_ERR_FULL;
         }
+
         if (receiver == NULL)
         {
             cplat_local_lock_unlock(ctx->callback_mutex);
             return POTR_ERR_OUT_OF_MEMORY;
         }
+
         receiver->retired_at = now;
         receiver->session_id = packet->session_id;
         receiver->session_tv_sec = packet->session_tv_sec;
         receiver->session_tv_nsec = packet->session_tv_nsec;
         is_new_receiver = 1;
     }
+
     memcpy(&wire_flags, wire_header + POTR_PACKET_FLAGS_OFFSET, sizeof(wire_flags));
+
     if ((cplat_ntoh16(wire_flags) & POTR_FLAG_ENCRYPTED) != 0U)
     {
         ret = potr_internal_replay_window_accept(&receiver->replay_window, packet);
     }
+
     if (ret == POTR_OK)
     {
         int handle_was_no_peer = 0;
@@ -347,6 +373,7 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
                     receiver->flow_margin_known = 1;
                     receiver->flow_report_send_limit = packet->ack_num;
                     receiver->flow_report_limit_known = 1;
+
                     if (receiver->flow_margin <= 0)
                     {
                         receiver->flow_unexclude_pending = 0;
@@ -461,6 +488,7 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
                     {
                         potr_internal_optional_monotonic_time_set(&receiver->flow_first_limit_at, now);
                     }
+
                     receiver->flow_send_limit = POTR_FLOW_SEND_LIMIT_HELD | (uint64_t)flow_send_limit;
                     receiver->flow_limit_received_at = now;
                 }
@@ -509,6 +537,7 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
                 receiver->flow_limit_received_at = now;
                 potr_internal_optional_monotonic_time_clear(&receiver->flow_limit_stalled_at);
                 cplat_atomic_store_i32(&ctx->flow_request_pending, 1, CPLAT_MEMORY_ORDER_RELEASE);
+
                 if (!is_new_receiver || handle_was_no_peer)
                 {
                     need_query = 1;
@@ -516,11 +545,14 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
             }
         }
     }
+
     cplat_local_lock_unlock(ctx->callback_mutex);
+
     if (need_query != 0)
     {
         potr_internal_flow_control_send_query(ctx, NULL);
     }
+
     return ret;
 }
 
@@ -615,6 +647,7 @@ int potr_internal_receiver_flow_suppressed(potr_context *ctx, cplat_monotonic_ti
         }
 
         stopping = valid || limit_state == POTR_SEND_LIMIT_REACHED;
+
         if (limit_state == POTR_SEND_LIMIT_REACHED)
         {
             limit_reached_count++;
@@ -697,6 +730,7 @@ size_t potr_internal_receiver_monitor_list(potr_context *ctx, cplat_monotonic_ti
             {
                 unnotified = 1;
             }
+
             list[count].service_id = 0;
             list[count].session_id = receiver->session_id;
             list[count].session_tv_sec = receiver->session_tv_sec;
@@ -766,6 +800,7 @@ static int monotonic_elapsed_compare(cplat_monotonic_time now, cplat_monotonic_t
     {
         return CPLAT_ERR_INVALID_ARGUMENT;
     }
+
     return cplat_timespan_compare(&elapsed, &duration, order_out);
 }
 
@@ -899,6 +934,7 @@ static void monitor_select_locked(potr_context *ctx, cplat_monotonic_time now)
     {
         feedback_percent = (uint32_t)POTR_DEFAULT_FLOW_CONTROL_FEEDBACK_PERCENT;
     }
+
     budget = (uint64_t)feedback_percent * POTR_FLOW_MONITOR_BUDGET_PER_PERCENT;
 
     /* 候補から最大でも 1 パケット上限 (64 と max_payload 上限、候補数の最小値) までを優先順に抽出する。 */
@@ -1027,6 +1063,7 @@ static potr_internal_send_limit_state monitoring_judge_receiver_limit(const potr
      * 何も届かない場合だけ、有効期限の経過後に送出上限を破棄する。
      */
     activity_at = receiver->flow_limit_received_at;
+
     {
         int order = 0;
         if (monotonic_compare(receiver->flow_last_packet_at, activity_at, &order) == CPLAT_OK && order > 0)
@@ -1096,6 +1133,7 @@ static int monitoring_flow_suppressed_locked(potr_context *ctx, cplat_monotonic_
         {
             elapsed = cplat_timespan_zero();
         }
+
         prev_stalled = ctx->flow_judge_last_suppressed;
     }
 
@@ -1110,10 +1148,12 @@ static int monitoring_flow_suppressed_locked(potr_context *ctx, cplat_monotonic_
         {
             active_count++;
         }
+
         if (receiver->flow_last_stopping)
         {
             previous_stopping_count++;
         }
+
         if (receiver->flow_excluded)
         {
             stopping =
@@ -1127,11 +1167,13 @@ static int monitoring_flow_suppressed_locked(potr_context *ctx, cplat_monotonic_
 
             stopping = request_valid || limit_state == POTR_SEND_LIMIT_REACHED;
         }
+
         if (stopping)
         {
             current_stopping_count++;
         }
     }
+
     excluded_limit = flow_excluded_limit(active_count, ctx->flow_control_config.excluded_receiver_count,
                                          ctx->flow_control_config.excluded_receiver_percent);
     previous_all_slow = previous_stopping_count > excluded_limit;
@@ -1184,6 +1226,7 @@ static int monitoring_flow_suppressed_locked(potr_context *ctx, cplat_monotonic_
                 {
                     reason = "receiver inactive (report expired)";
                 }
+
                 POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
                            "flow_control[service_id=%" PRId64 "]: receiver session=%u unexcluded (%s)",
                            ctx->service.service_id, (unsigned)receiver->session_id, reason);
@@ -1300,6 +1343,7 @@ static int monitoring_flow_suppressed_locked(potr_context *ctx, cplat_monotonic_
                 receiver->active &&
                 (optional_monotonic_is_after(receiver->flow_request_expires_at, now) ||
                  (receiver->flow_report_limit_known && (int32_t)(receiver->flow_report_send_limit - next_seq) <= 0));
+
             /* 除外中の受信者は、除外を解く条件を判定し続けるため tracked に数える。 */
             tracked_count++;
             continue;
@@ -1348,6 +1392,7 @@ static int monitoring_flow_suppressed_locked(potr_context *ctx, cplat_monotonic_
             {
                 cplat_timespan remaining = {0, 0};
                 cplat_monotonic_time exclude_at;
+
                 if (cplat_timespan_compare(&grace, &receiver->flow_stall_accum, &grace_compare) == CPLAT_OK &&
                     grace_compare > 0 &&
                     cplat_timespan_subtract(&grace, &receiver->flow_stall_accum, &remaining) == CPLAT_OK &&

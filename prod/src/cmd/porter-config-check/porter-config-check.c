@@ -246,6 +246,7 @@ int main(int argc, char *argv[])
         /* 複製に失敗しても結果コードが記録され、既定の文で表示して終了するため、戻り値は明示的に破棄する。 */
         (void)cplat_argparser_set_validation_error(CPLAT_ERR_OUT_OF_RANGE, "--role",
                                                    "value of '--role' must be sender, receiver, or all");
+
         /* 診断の表示後はそのまま実行失敗として終了するため、出力関数の戻り値は明示的に破棄する。 */
         (void)cplat_argparser_print_error_messages(stderr);
         (void)cplat_argparser_print_usage(stderr);
@@ -272,6 +273,7 @@ int main(int argc, char *argv[])
             (state.validate_ret == POTR_ERR_IO) ? "設定ファイルを読み取れません" : "設定ファイルを検証できません";
 
         exec_failed = 1;
+
         if (fprintf(stderr, "エラー: %s: %s (%s)\n", reason_text, config_path, potr_err_name(state.validate_ret)) < 0)
         {
             exec_failed = 1;
@@ -280,6 +282,7 @@ int main(int argc, char *argv[])
     else if (state.record_oom != 0)
     {
         exec_failed = 1;
+
         if (fprintf(stderr, "エラー: サービス一覧の記録領域を確保できませんでした (%s)\n",
                     potr_err_name(POTR_ERR_OUT_OF_MEMORY)) < 0)
         {
@@ -299,6 +302,7 @@ int main(int argc, char *argv[])
     if (state.stdout_failed != 0 && exec_failed == 0)
     {
         exec_failed = 1;
+
         /* 標準出力失敗の診断後に終了コード 1 で終了するため、戻り値は明示的に破棄する。 */
         (void)fprintf(stderr, "エラー: 検証結果を標準出力へ書き込めませんでした。\n");
     }
@@ -567,6 +571,7 @@ static void on_issue_cb(const potr_config_issue *issue, void *user_data)
     }
 
     state->total_issues++;
+
     if (issue->has_service_id != 0)
     {
         increment_service_issue(state, issue->service_id);
@@ -581,6 +586,7 @@ static void on_issue_cb(const potr_config_issue *issue, void *user_data)
         {
             state->stdout_failed = 1;
         }
+
         return;
     }
 

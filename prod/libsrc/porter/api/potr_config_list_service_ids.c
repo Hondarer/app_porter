@@ -30,6 +30,7 @@ int POTR_API potr_config_list_service_ids(const char *config_path, int64_t **ids
     {
         *ids = NULL;
     }
+
     if (count != NULL)
     {
         *count = 0U;
@@ -55,6 +56,7 @@ int POTR_API potr_config_list_service_ids(const char *config_path, int64_t **ids
         {
             POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "potr_config_list_service_ids: config '%s' out of memory", config_path);
         }
+
         return ret;
     }
 
@@ -67,12 +69,14 @@ int POTR_API potr_config_list_service_ids(const char *config_path, int64_t **ids
         {
             POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "potr_config_list_service_ids: config '%s' out of memory", config_path);
         }
+
         cplat_free(id_list.ids);
         return ret;
     }
 
     *ids = id_list.ids;
     *count = id_list.count;
+
     return POTR_OK;
 }
 

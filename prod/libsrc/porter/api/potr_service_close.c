@@ -137,11 +137,13 @@ static void send_fin(potr_context *ctx)
         {
             continue;
         }
+
         wire_len = sizeof(wire_buf);
         if (potr_internal_packet_seal_for_context(ctx, &ctx->tx_session, &fin_pkt, wire_buf, &wire_len) != POTR_OK)
         {
             return;
         }
+
         /*
          * FIN は終了の通知であり、届かなくても閉じる処理を続け、相手はヘルス チェックのタイムアウトで切断を検出するため、
          * 戻り値は明示的に破棄する。

@@ -55,6 +55,7 @@ int potr_service_get_type(const char *config_path, int64_t service_id, potr_type
                        "potr_service_get_type: service_id=%" PRId64 " config '%s' out of memory", service_id,
                        config_path);
         }
+
         return result;
     }
 
@@ -62,12 +63,14 @@ int potr_service_get_type(const char *config_path, int64_t service_id, potr_type
     if (result != POTR_OK)
     {
         cjson_app_cJSON_Delete(root);
+
         if (result == POTR_ERR_OUT_OF_MEMORY)
         {
             POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
                        "potr_service_get_type: service_id=%" PRId64 " config '%s' out of memory", service_id,
                        config_path);
         }
+
         return result;
     }
 

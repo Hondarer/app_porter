@@ -319,6 +319,7 @@ int api_open_paths_unicast_bidir(potr_context *ctx, const potr_role role)
             {
                 break;
             }
+
             if (role == POTR_ROLE_RECEIVER && ctx->service.src_addr[i][0] == '\0')
             {
                 break;
@@ -489,6 +490,7 @@ static void rollback_udp_paths(potr_context *ctx)
             cplat_socket_watch_detach(ctx->udp_watch[i]);
             ctx->udp_watch[i] = NULL;
         }
+
         if (ctx->sock[i] != CPLAT_INVALID_SOCKET)
         {
             cplat_socket_close(ctx->sock[i]);
@@ -565,6 +567,7 @@ static void configure_udp_receive_buffer(const cplat_socket sock, const potr_con
                        " actual=unknown; check OS receive buffer settings (e.g. net.core.rmem_max on Linux)",
                        ctx->service.service_id, requested_size);
         }
+
         *logged = 1;
     }
 }
@@ -622,6 +625,7 @@ static int open_socket_unicast(const potr_context *ctx, const uint32_t bind_addr
     }
 
     *sock_out = sock;
+
     return POTR_OK;
 }
 
@@ -730,6 +734,7 @@ static int open_socket_multicast(const potr_context *ctx, int path_idx, const ui
     }
 
     *sock_out = sock;
+
     return POTR_OK;
 }
 
@@ -818,5 +823,6 @@ static int open_socket_broadcast(const potr_context *ctx, uint16_t src_port, uin
     }
 
     *sock_out = sock;
+
     return POTR_OK;
 }

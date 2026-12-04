@@ -86,6 +86,7 @@ int potr_service_open_from_config(const char *config_path, int64_t service_id, p
                        "potr_service_open_from_config: service_id=%" PRId64 " config '%s' has %zu error(s)", service_id,
                        config_path, reporter.issue_count);
         }
+
         return result;
     }
 
@@ -93,6 +94,7 @@ int potr_service_open_from_config(const char *config_path, int64_t service_id, p
     if (result != POTR_OK)
     {
         cjson_app_cJSON_Delete(root);
+
         if (result == POTR_ERR_NOT_FOUND)
         {
             POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
@@ -111,6 +113,7 @@ int potr_service_open_from_config(const char *config_path, int64_t service_id, p
                        "potr_service_open_from_config: service_id=%" PRId64 " config '%s' has %zu error(s)", service_id,
                        config_path, reporter.issue_count);
         }
+
         return result;
     }
 

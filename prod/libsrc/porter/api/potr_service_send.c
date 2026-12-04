@@ -141,6 +141,7 @@ static cplat_timespan flow_recheck_timeout(void)
 {
     cplat_timespan timeout = {0, 0};
     (void)cplat_timespan_from_milliseconds((int64_t)POTR_INTERNAL_FLOW_LIMIT_RECHECK_MS, &timeout);
+
     return timeout;
 }
 
@@ -191,6 +192,7 @@ static int push_message(potr_context *ctx, potr_peer_id peer_id, const uint8_t *
                      * 待機開始後に保留が増える場合も、区切りごとに満杯と保留を確かめ直す。
                      */
                     note_queue_full_if_deferred(ctx);
+
                     if (cplat_atomic_load_i32(&ctx->send_thread_running, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
                     {
                         result = POTR_ERR_CANCELED;
@@ -310,6 +312,7 @@ static int wait_peer_sendable(potr_context *ctx, potr_peer_id peer_id, int block
             {
                 potr_internal_flow_control_peer_mark_blocking(ctx, peer_id, now.value);
             }
+
             if (blocking == 0)
             {
                 POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
@@ -349,6 +352,7 @@ static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *
     uint64_t first_ticket = 0U;
     uint64_t last_ticket = 0U;
     int result;
+
     /* flags はビット フラグであり、POTR_SEND_* 定数は int に収まる。 */
     int blocking = (((unsigned)flags & POTR_SEND_BLOCKING) != 0U);
 
@@ -389,6 +393,7 @@ static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *
         {
             note_queue_full_if_deferred(ctx);
         }
+
         return result;
     }
 
@@ -509,6 +514,7 @@ static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *dat
         packet.flags = cplat_hton16(POTR_FLAG_DATA);
         ready = potr_internal_certificate_key(ctx, &ctx->tx_session, &packet, 1, key);
         cplat_secure_zero(key, sizeof(key));
+
         if (ready != POTR_OK)
         {
             return POTR_ERR_DISCONNECTED;

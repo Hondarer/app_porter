@@ -62,6 +62,7 @@ int thread_connect_read_first_packet(const cplat_socket fd, cplat_socket_watch *
     if (has_deadline)
     {
         cplat_monotonic_time now;
+
         if (cplat_monotonic_time_now(&now) != CPLAT_OK ||
             cplat_monotonic_time_add_timespan(&now, &timeout, &deadline) != CPLAT_OK)
         {
@@ -90,18 +91,22 @@ int thread_connect_read_first_packet(const cplat_socket fd, cplat_socket_watch *
             {
                 return POTR_ERR_IO;
             }
+
             if (cplat_monotonic_time_compare(&now, &deadline, &order) != CPLAT_OK)
             {
                 return POTR_ERR_IO;
             }
+
             if (order >= 0)
             {
                 return POTR_ERR_TIMEOUT;
             }
+
             if (cplat_monotonic_time_difference(&deadline, &now, &remaining) != CPLAT_OK)
             {
                 return POTR_ERR_IO;
             }
+
             wait = remaining;
         }
 
@@ -140,6 +145,7 @@ tcp_session_cmp thread_connect_session_compare(const potr_context *ctx, const po
     }
 
     session_ts_from_hdr(pkt->session_tv_sec, pkt->session_tv_nsec, &pkt_session_ts);
+
     if (cplat_utc_time_compare(&pkt_session_ts, &ctx->tcp_accepted_session_ts, &ts_cmp) != CPLAT_OK)
     {
         return TCP_SESSION_OLD;
@@ -288,6 +294,7 @@ cplat_socket thread_connect_with_timeout(potr_context *ctx, const int path_idx, 
     }
 
     *watch_out = watch;
+
     return sock;
 }
 

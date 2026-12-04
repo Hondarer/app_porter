@@ -96,6 +96,7 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
          * 古いセッションのパケットは破棄する。
          */
         session_ts_from_hdr(pkt->session_tv_sec, pkt->session_tv_nsec, &pkt_session_ts);
+
         if (*slot->peer_session_known != 0 && *slot->peer_session_id == pkt->session_id &&
             slot->peer_session_ts->tv_sec == pkt_session_ts.tv_sec &&
             slot->peer_session_ts->tv_nsec == pkt_session_ts.tv_nsec)
@@ -120,6 +121,7 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
         cplat_utc_time pkt_session_ts;
 
         session_ts_from_hdr(pkt->session_tv_sec, pkt->session_tv_nsec, &pkt_session_ts);
+
         if (potr_internal_flow_control_refused(ctx, slot->peer_id, pkt->session_id, &pkt_session_ts) != 0)
         {
             return 0;
@@ -172,6 +174,7 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
             potr_internal_flow_control_on_received(ctx, slot->peer_id, *slot->peer_session_id, slot->peer_session_ts,
                                                    slot->recv_window->next_seq, 0, 0U);
             ping_ret = dispatch_ping(slot, pkt, path_idx);
+
             if (adopted_new_session != 0 && *slot->peer_session_known != 0)
             {
                 int report_ret = thread_recv_report_on_adopted(ctx);
@@ -190,6 +193,7 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
             int peer_was_present = (slot->peer != NULL);
 
             state_changed = thread_recv_window_accept_outer(slot, pkt, path_idx);
+
             if (peer_was_present != 0 && slot->peer == NULL)
             {
                 return state_changed;
@@ -298,6 +302,7 @@ static int dispatch_ping(thread_recv_slot *slot, const potr_packet *pkt, int pat
 
     thread_recv_sync_path_state(slot);
     thread_recv_window_scan_ping_gap(slot, pkt);
+
     if (ctx->service.type == POTR_TYPE_UNICAST_BIDIR || ctx->service.type == POTR_TYPE_UNICAST_BIDIR_N1)
     {
         return ping_state_changed;

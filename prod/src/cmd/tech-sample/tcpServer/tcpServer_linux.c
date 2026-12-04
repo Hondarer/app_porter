@@ -150,6 +150,7 @@ void run_fork_server(int port)
     (void)sigaction(SIGCHLD, &sa, NULL);
 
     server_fd = create_listen_socket(port);
+
     /* 稼働状況は利用者が画面で確認する表示であり、失敗を伝える先がないため、この関数の printf の戻り値は明示的に破棄する。 */
     (void)printf("[親プロセス %lu] fork モード、ポート %d で待ち受け開始\n", (unsigned long)get_pid(), port);
 
@@ -169,6 +170,7 @@ void run_fork_server(int port)
         if (pid < 0)
         {
             perror("fork");
+
             /* fork の失敗後、子へ渡せなかった接続を閉じる後始末であり、失敗しても動作が変わらないため、戻り値は明示的に破棄する。 */
             (void)cplat_close(client_fd, NULL);
         }
@@ -222,6 +224,7 @@ void run_prefork_server(int port, int num_workers, int conns_per_worker)
     (void)sigaction(SIGCHLD, &sa, NULL);
 
     server_fd = create_listen_socket(port);
+
     /* 稼働状況は利用者が画面で確認する表示であり、失敗を伝える先がないため、この関数の printf の戻り値は明示的に破棄する。 */
     (void)printf("[親プロセス %lu] prefork モード、ポート %d で待ち受け開始\n", (unsigned long)get_pid(), port);
     (void)printf("[親プロセス] %d 個のワーカープロセスを起動 (1 ワーカーあたり最大 %d 接続)\n", num_workers,
@@ -290,6 +293,7 @@ void run_prefork_server(int port, int num_workers, int conns_per_worker)
     }
 
     cplat_free(worker_pids);
+
     /* 親プロセスの終了の直前に待ち受けソケットを閉じる後始末であり、失敗しても動作が変わらないため、戻り値は明示的に破棄する。 */
     (void)cplat_close(server_fd, NULL);
     (void)printf("[親プロセス] 終了\n");
@@ -489,6 +493,7 @@ static void worker_loop(int server_fd, int worker_id, int conns_per_worker)
                     if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, client_fd, &ev) < 0)
                     {
                         perror("epoll_ctl add client_fd");
+
                         /* 登録に失敗した接続を捨てる後始末であり、失敗しても動作が変わらないため、戻り値は明示的に破棄する。 */
                         (void)cplat_close(client_fd, NULL);
                         continue;

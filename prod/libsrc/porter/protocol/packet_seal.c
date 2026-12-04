@@ -46,6 +46,7 @@ void potr_internal_tx_session_init(potr_internal_tx_session *session)
     {
         return;
     }
+
     cplat_atomic_store_u64(&session->next_counter, 0U, CPLAT_MEMORY_ORDER_RELAXED);
     cplat_atomic_store_i32(&session->exhausted, 0, CPLAT_MEMORY_ORDER_RELAXED);
     session->start_monotonic_time = (cplat_monotonic_time){0, 0};
@@ -73,10 +74,12 @@ int potr_internal_packet_seal(potr_internal_tx_session *session, const potr_pack
 
     payload_len = cplat_ntoh16(packet->payload_len);
     output_len = payload_len;
+
     if (key != NULL)
     {
         output_len += POTR_CRYPTO_TAG_SIZE;
     }
+
     if ((payload_len != 0U && packet->payload == NULL) || output_len > POTR_MAX_PAYLOAD ||
         *wire_len < POTR_PACKET_HEADER_SIZE + output_len)
     {
@@ -84,12 +87,14 @@ int potr_internal_packet_seal(potr_internal_tx_session *session, const potr_pack
     }
 
     counter = cplat_atomic_load_u64(&session->next_counter, CPLAT_MEMORY_ORDER_RELAXED);
+
     for (;;)
     {
         if (counter == UINT64_MAX)
         {
             return POTR_ERR_DISCONNECTED;
         }
+
         if (cplat_atomic_compare_exchange_u64(&session->next_counter, &counter, counter + 1U,
                                               CPLAT_MEMORY_ORDER_RELAXED))
         {
@@ -104,12 +109,14 @@ int potr_internal_packet_seal(potr_internal_tx_session *session, const potr_pack
     header.tx_tv_nsec = 0;
     header.elapsed_sec = 0;
     header.elapsed_nsec = 0;
+
     if (cplat_utc_time_now(&now) == CPLAT_OK)
     {
         header.tx_tv_sec = (int64_t)to_network_u64((uint64_t)now.tv_sec);
         header.tx_tv_nsec = (int64_t)to_network_u64((uint64_t)now.tv_nsec);
         header.time_state |= POTR_TIME_STATE_TX_UTC_VALID;
     }
+
     if (cplat_monotonic_time_now(&monotonic_now) == CPLAT_OK && session->start_mono_valid &&
         cplat_monotonic_time_difference(&monotonic_now, &session->start_monotonic_time, &elapsed) == CPLAT_OK &&
         elapsed.tv_sec >= 0)
@@ -118,12 +125,15 @@ int potr_internal_packet_seal(potr_internal_tx_session *session, const potr_pack
         header.elapsed_nsec = (int64_t)to_network_u64((uint64_t)elapsed.tv_nsec);
         header.time_state |= POTR_TIME_STATE_ELAPSED_VALID;
     }
+
     header.time_state = cplat_hton32(header.time_state);
     header.flags &= (uint16_t)~cplat_hton16(POTR_FLAG_ENCRYPTED);
+
     if (key != NULL)
     {
         header.flags |= cplat_hton16(POTR_FLAG_ENCRYPTED);
     }
+
     header.payload_len = cplat_hton16((uint16_t)output_len);
     encode_header(&header, wire);
 
@@ -131,6 +141,7 @@ int potr_internal_packet_seal(potr_internal_tx_session *session, const potr_pack
     {
         memcpy(nonce, &header.session_id, NONCE_SESSION_ID_SIZE);
         memcpy(nonce + NONCE_TX_COUNTER_OFF, &header.tx_counter, NONCE_TX_COUNTER_SIZE);
+
         if (cplat_crypto_encrypt(wire + POTR_PACKET_HEADER_SIZE, &output_len, packet->payload, payload_len, key, nonce,
                                  wire, POTR_PACKET_HEADER_SIZE) != CPLAT_OK)
         {
@@ -141,7 +152,9 @@ int potr_internal_packet_seal(potr_internal_tx_session *session, const potr_pack
     {
         memcpy(wire + POTR_PACKET_HEADER_SIZE, packet->payload, payload_len);
     }
+
     *wire_len = POTR_PACKET_HEADER_SIZE + output_len;
+
     return POTR_OK;
 }
 
@@ -158,6 +171,7 @@ int potr_internal_packet_seal_for_context(potr_context *ctx, potr_internal_tx_se
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
+
     if (ctx->service.auth == POTR_AUTH_CERT)
     {
         if (cplat_ntoh16(packet->flags) != POTR_FLAG_HANDSHAKE)
@@ -168,6 +182,7 @@ int potr_internal_packet_seal_for_context(potr_context *ctx, potr_internal_tx_se
                 cplat_secure_zero(derived_key, sizeof(derived_key));
                 return ret;
             }
+
             key = derived_key;
         }
     }
@@ -175,11 +190,14 @@ int potr_internal_packet_seal_for_context(potr_context *ctx, potr_internal_tx_se
     {
         key = ctx->service.encrypt_key;
     }
+
     ret = potr_internal_packet_seal(session, packet, key, wire, wire_len);
     cplat_secure_zero(derived_key, sizeof(derived_key));
+
     if (ret == POTR_ERR_DISCONNECTED)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "packet seal: transmit counter exhausted, closing session");
+
         if (ctx->is_multi_peer && session != &ctx->tx_session)
         {
             cplat_atomic_store_i32(&session->exhausted, 1, CPLAT_MEMORY_ORDER_RELEASE);
@@ -190,6 +208,7 @@ int potr_internal_packet_seal_for_context(potr_context *ctx, potr_internal_tx_se
             potr_internal_send_queue_abort(&ctx->send_queue, ret);
         }
     }
+
     return ret;
 }
 
@@ -206,14 +225,17 @@ int potr_internal_packet_open(potr_packet *packet, const uint8_t *wire_header, c
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
+
     if (!(packet->flags & POTR_FLAG_ENCRYPTED))
     {
         if (key != NULL)
         {
             return POTR_ERR_PROTOCOL;
         }
+
         return POTR_OK;
     }
+
     if (packet->payload_len < POTR_CRYPTO_TAG_SIZE ||
         (!(packet->flags &
            (POTR_FLAG_DATA | POTR_FLAG_PING | POTR_FLAG_REPORT | POTR_FLAG_KEY | POTR_FLAG_FLOW_CONTROL)) &&
@@ -222,10 +244,12 @@ int potr_internal_packet_open(potr_packet *packet, const uint8_t *wire_header, c
     {
         return POTR_ERR_PROTOCOL;
     }
+
     if (plaintext == NULL || packet->payload == NULL)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
+
     memcpy(nonce, wire_header + POTR_PKT_OFF_SESSION_ID, NONCE_SESSION_ID_SIZE);
     memcpy(nonce + NONCE_TX_COUNTER_OFF, wire_header + POTR_PKT_OFF_TX_COUNTER, NONCE_TX_COUNTER_SIZE);
     ret = cplat_crypto_decrypt(plaintext, &plaintext_len, packet->payload, packet->payload_len, key, nonce, wire_header,
@@ -236,28 +260,35 @@ int potr_internal_packet_open(potr_packet *packet, const uint8_t *wire_header, c
         {
             return POTR_ERR_PROTOCOL;
         }
+
         if (ret == CPLAT_ERR_OUT_OF_MEMORY)
         {
             return POTR_ERR_OUT_OF_MEMORY;
         }
+
         if (ret == CPLAT_ERR_INVALID_ARGUMENT || ret == CPLAT_ERR_BUFFER_TOO_SMALL || ret == CPLAT_ERR_OUT_OF_RANGE)
         {
             return POTR_ERR_INVALID_ARGUMENT;
         }
+
         return POTR_ERR_UNKNOWN;
     }
+
     /*
      * 復号・認証後に payload を平文 (空なら NULL) へ差し替え、メモリ上の flags も
      * 平文の状態へ合わせる (DATA 以外の制御パケットでも payload と flags の状態を一致させる)。
      * 後続のリプレイ検出 (thread_recv_replay_packet) は元の暗号化状態の判定に wire_header を参照する。
      */
     packet->payload = NULL;
+
     if (plaintext_len != 0U)
     {
         packet->payload = plaintext;
     }
+
     packet->payload_len = (uint16_t)plaintext_len;
     packet->flags = (uint16_t)(packet->flags & ~POTR_FLAG_ENCRYPTED);
+
     return POTR_OK;
 }
 
@@ -269,6 +300,7 @@ void potr_internal_replay_window_prepare(potr_internal_replay_window *window, co
     {
         return;
     }
+
     if (window->session_id != packet->session_id || window->session_tv_sec != packet->session_tv_sec ||
         window->session_tv_nsec != packet->session_tv_nsec)
     {
@@ -289,6 +321,7 @@ int potr_internal_replay_window_accept(potr_internal_replay_window *window, cons
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
+
     same_session = window->known && window->session_id == packet->session_id &&
                    window->session_tv_sec == packet->session_tv_sec &&
                    window->session_tv_nsec == packet->session_tv_nsec;
@@ -302,6 +335,7 @@ int potr_internal_replay_window_accept(potr_internal_replay_window *window, cons
         {
             return POTR_ERR_PROTOCOL;
         }
+
         memset(window, 0, sizeof(*window));
         window->known = 1;
         window->session_id = packet->session_id;
@@ -309,6 +343,7 @@ int potr_internal_replay_window_accept(potr_internal_replay_window *window, cons
         window->session_tv_nsec = packet->session_tv_nsec;
         window->highest = packet->tx_counter;
     }
+
     if (packet->tx_counter > window->highest)
     {
         uint64_t shifted[POTR_REPLAY_WINDOW_WORDS] = {0};
@@ -329,21 +364,26 @@ int potr_internal_replay_window_accept(potr_internal_replay_window *window, cons
                 }
             }
         }
+
         memcpy(window->bitmap, shifted, sizeof(shifted));
         window->highest = packet->tx_counter;
     }
+
     distance = window->highest - packet->tx_counter;
     if (distance >= POTR_REPLAY_WINDOW_BITS)
     {
         return POTR_ERR_PROTOCOL;
     }
+
     word = (size_t)(distance / POTR_REPLAY_WINDOW_WORD_BITS);
     bit = UINT64_C(1) << (distance % POTR_REPLAY_WINDOW_WORD_BITS);
     if ((window->bitmap[word] & bit) != 0U)
     {
         return POTR_ERR_PROTOCOL;
     }
+
     window->bitmap[word] |= bit;
+
     return POTR_OK;
 }
 

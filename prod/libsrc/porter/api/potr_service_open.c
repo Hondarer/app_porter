@@ -73,6 +73,7 @@ static_assert(POTR_DEFAULT_UDP_HEALTH_INTERVAL_MS < POTR_DEFAULT_UDP_HEALTH_TIME
               "porter: UDP health interval must be shorter than timeout");
 static_assert(POTR_DEFAULT_TCP_HEALTH_INTERVAL_MS < POTR_DEFAULT_TCP_HEALTH_TIMEOUT_MS,
               "porter: TCP health interval must be shorter than timeout");
+
 /* 経路数の上限が、経路の集合を表す uint8_t のビット集合に収まることを確かめる。 */
 static_assert(POTR_MAX_PATH <= 8U, "porter: POTR_MAX_PATH must fit in the uint8_t path bitmask");
 
@@ -270,6 +271,7 @@ static int alloc_context_buffers(potr_context *ctx)
         {
             batch_cap = POTR_SEND_BATCH_MAX_PACKETS;
         }
+
         if (batch_cap >= POTR_SEND_BATCH_MIN_PACKETS)
         {
             ctx->send_batch_plain_buf = (uint8_t *)cplat_malloc(batch_cap * (size_t)ctx->global.max_payload);
@@ -278,6 +280,7 @@ static int alloc_context_buffers(potr_context *ctx)
             {
                 return POTR_ERR_OUT_OF_MEMORY;
             }
+
             ctx->send_batch_cap = batch_cap;
         }
     }

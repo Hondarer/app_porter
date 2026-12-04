@@ -49,17 +49,20 @@ extern "C"
  *  @note           スレッドの起動前に呼びます。失敗時の途中資源は dispose で解放します。
  */
     int potr_internal_certificate_initialize(potr_context *ctx, const potr_service_def *service);
+
     /**
  *  @brief          認証セッションと方向別の鍵を消去します。
  *  @param[in,out]  state 所有する状態。NULL は無処理です。
  *  @note           並行使用を停止するか、ctx の certificate_mutex を保持して呼びます。
  */
     void potr_internal_certificate_state_dispose(potr_internal_certificate_state *state);
+
     /**
  *  @brief          サービスが所有する認証資源を解放します。
  *  @param[in,out]  ctx サービス。NULL は無処理です。全スレッドの停止後に呼びます。
  */
     void potr_internal_certificate_dispose(potr_context *ctx);
+
     /**
  *  @brief          UDP の HANDSHAKE と KEY を消費します。
  *  @param[in,out]  ctx サービス。NULL は不可です。
@@ -72,6 +75,7 @@ extern "C"
  */
     int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, const uint8_t *wire_header,
                                           const cplat_ipv4_endpoint *sender, int path_idx);
+
     /**
  *  @brief          UDP の開始、DTLS の再送と周期的な再試行を処理します。
  *  @param[in,out]  ctx サービス。NULL は無処理です。
@@ -79,6 +83,7 @@ extern "C"
  *  @note           UDP 受信スレッドから呼びます。各認証セッションの操作は内部で直列化します。
  */
     void potr_internal_certificate_tick(potr_context *ctx, cplat_monotonic_time now);
+
     /**
  *  @brief          パケットに対応する方向別の鍵をコピーします。
  *  @param[in,out]  ctx サービス。NULL は不可です。
@@ -91,6 +96,7 @@ extern "C"
  */
     int potr_internal_certificate_key(potr_context *ctx, const potr_internal_tx_session *session,
                                       const potr_packet *packet, int sending, uint8_t key[POTR_CRYPTO_KEY_SIZE]);
+
     /**
  *  @brief          TCP の最初の経路で TLS を完了させます。後続経路は確立済みの鍵を共用します。
  *  @param[in,out]  ctx サービス。NULL は不可です。

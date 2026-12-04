@@ -146,10 +146,12 @@ flow_send_limit_judge(uint64_t send_limit, potr_internal_optional_monotonic_time
     {
         return POTR_SEND_LIMIT_EXPIRED;
     }
+
     if (cplat_monotonic_time_compare(&deadline, &now, &order) != CPLAT_OK)
     {
         return POTR_SEND_LIMIT_EXPIRED;
     }
+
     if (order > 0)
     {
         *until = deadline;
@@ -365,6 +367,7 @@ static inline cplat_timespan flow_stall_accum_update(cplat_timespan accum, cplat
         {
             return result;
         }
+
         return accum;
     }
 
@@ -389,21 +392,26 @@ static inline cplat_timespan flow_stall_accum_update(cplat_timespan accum, cplat
     {
         next_remainder_ns = *decay_remainder_ns - next_remainder_ns;
     }
+
     if (reduction.tv_nsec >= 1000000000LL)
     {
         reduction.tv_sec++;
         reduction.tv_nsec -= 1000000000LL;
     }
+
     if (cplat_timespan_compare(&accum, &reduction, &compare) != CPLAT_OK || compare <= 0)
     {
         *decay_remainder_ns = 0U;
         return cplat_timespan_zero();
     }
+
     if (cplat_timespan_subtract(&accum, &reduction, &result) != CPLAT_OK)
     {
         return accum;
     }
+
     *decay_remainder_ns = (uint8_t)next_remainder_ns;
+
     return result;
 }
 
@@ -506,6 +514,7 @@ static inline int potr_internal_flow_control_resolve_values(const potr_service_d
     {
         err_mask |= (1U << 8U);
     }
+
     if (service->flow_control_capacity == POTR_FLOW_CONTROL_DISABLED)
     {
         config->capacity = 0U;
@@ -564,6 +573,7 @@ static inline int potr_internal_flow_control_resolve_values(const potr_service_d
         {
             setting = global->flow_control_request_interval;
         }
+
         if (setting.control != POTR_TIME_CONTROL_VALUE)
         {
             err_mask |= (1U << 3U);
@@ -580,6 +590,7 @@ static inline int potr_internal_flow_control_resolve_values(const potr_service_d
         {
             setting = global->flow_control_request_lifetime;
         }
+
         if (setting.control != POTR_TIME_CONTROL_VALUE)
         {
             err_mask |= (1U << 4U);
@@ -596,6 +607,7 @@ static inline int potr_internal_flow_control_resolve_values(const potr_service_d
         {
             setting = global->flow_control_grace;
         }
+
         if (setting.control != POTR_TIME_CONTROL_VALUE)
         {
             err_mask |= (1U << 5U);
@@ -630,6 +642,7 @@ static inline int potr_internal_flow_control_resolve_values(const potr_service_d
     {
         err_mask |= (1U << 8U);
     }
+
     if (service->flow_control_monitored_receiver_count == POTR_FLOW_CONTROL_DISABLED)
     {
         config->monitored_receiver_count = 0U;
@@ -718,6 +731,7 @@ static inline int potr_internal_flow_control_resolve_values(const potr_service_d
     {
         recv_buf_pct = 0U;
     }
+
     config->receive_buffer_percent = recv_buf_pct;
 
     if (disabled_error_mask_out != NULL)

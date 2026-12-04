@@ -132,6 +132,7 @@ static void rollback_tcp_listen_paths(potr_context *ctx)
             cplat_socket_watch_detach(ctx->tcp_listen_watch[i]);
             ctx->tcp_listen_watch[i] = NULL;
         }
+
         if (ctx->tcp_listen_sock[i] != CPLAT_INVALID_SOCKET)
         {
             cplat_socket_close(ctx->tcp_listen_sock[i]);

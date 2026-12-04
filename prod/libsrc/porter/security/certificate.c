@@ -100,6 +100,7 @@ int potr_internal_certificate_initialize(potr_context *ctx, const potr_service_d
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
+
     ctx->service.cert_file = NULL;
     ctx->service.key_file = NULL;
     ctx->service.ca_file = NULL;
@@ -108,15 +109,18 @@ int potr_internal_certificate_initialize(potr_context *ctx, const potr_service_d
     ctx->service.peer_names = NULL;
     ctx->service.pinned_cert_count = 0U;
     ctx->service.peer_name_count = 0U;
+
     if (service->auth == POTR_AUTH_PSK)
     {
         return POTR_OK;
     }
+
     if (service->auth != POTR_AUTH_CERT ||
         (ctx->role == POTR_ROLE_SENDER && is_oneway_udp_type(ctx->service.type) && service->src_port == 0U))
     {
         return POTR_ERR_INVALID_CONFIG;
     }
+
     config.cert_file = service->cert_file;
     config.key_file = service->key_file;
     config.ca_file = service->ca_file;
@@ -125,29 +129,36 @@ int potr_internal_certificate_initialize(potr_context *ctx, const potr_service_d
     config.pinned_cert_count = service->pinned_cert_count;
     config.peer_names = service->peer_names;
     config.peer_name_count = service->peer_name_count;
+
     if (is_tcp_type(service->type))
     {
         transport = POTR_INTERNAL_AUTH_TRANSPORT_STREAM;
     }
+
     ret = potr_internal_auth_credentials_create(&config, transport, &ctx->credentials);
     if (ret != POTR_OK)
     {
         return ret;
     }
+
     if (cplat_local_lock_create(&ctx->certificate_mutex) != CPLAT_OK)
     {
         return POTR_ERR_OUT_OF_MEMORY;
     }
+
     ctx->service.encrypt_enabled = 1;
     cplat_secure_zero(ctx->service.encrypt_key, sizeof(ctx->service.encrypt_key));
+
     if (ctx->role == POTR_ROLE_SENDER && uses_group_key(ctx))
     {
         if (cplat_random_bytes(ctx->group_key, sizeof(ctx->group_key)) != CPLAT_OK)
         {
             return POTR_ERR_IO;
         }
+
         ctx->group_key_known = 1;
     }
+
     return POTR_OK;
 }
 
@@ -159,11 +170,13 @@ void potr_internal_certificate_dispose(potr_context *ctx)
     {
         return;
     }
+
     potr_internal_certificate_state_dispose(&ctx->certificate);
     potr_internal_auth_credentials_dispose(ctx->credentials);
     ctx->credentials = NULL;
     cplat_secure_zero(ctx->group_key, sizeof(ctx->group_key));
     ctx->group_key_known = 0;
+
     if (ctx->certificate_mutex != NULL)
     {
         cplat_local_lock_dispose(ctx->certificate_mutex);
@@ -191,27 +204,34 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
+
     state = &ctx->certificate;
     managed = ctx->is_multi_peer || (is_oneway_udp_type(ctx->service.type) && ctx->role == POTR_ROLE_SENDER);
+
     if ((packet->flags & (POTR_FLAG_HANDSHAKE | POTR_FLAG_KEY)) == 0U)
     {
         return POTR_ERR_NOT_FOUND;
     }
+
     if (ctx->service.auth != POTR_AUTH_CERT || packet->service_id != ctx->service.service_id ||
         (packet->flags != POTR_FLAG_HANDSHAKE && packet->flags != (POTR_FLAG_KEY | POTR_FLAG_ENCRYPTED)))
     {
         return POTR_OK;
     }
+
     if (cplat_monotonic_time_now(&now) != CPLAT_OK)
     {
         return POTR_OK;
     }
+
     if (ctx->is_multi_peer)
     {
         cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
     }
+
     cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
     cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
+
     if (ctx->is_multi_peer)
     {
         peer = find_peer(ctx, packet);
@@ -224,6 +244,7 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
             cplat_utc_time pkt_session_ts;
 
             session_ts_from_hdr(packet->session_tv_sec, packet->session_tv_nsec, &pkt_session_ts);
+
             if (potr_internal_flow_control_slow_peer_rejected_locked(ctx, packet->session_id, &pkt_session_ts, now) !=
                 0)
             {
@@ -231,6 +252,7 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
             }
         }
     }
+
     if (managed && peer == NULL)
     {
         receiver = find_receiver(ctx, packet, packet->flags == POTR_FLAG_HANDSHAKE, now);
@@ -238,8 +260,10 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
         {
             goto out_unlock;
         }
+
         state = &receiver->certificate;
     }
+
     if (packet->flags & POTR_FLAG_KEY)
     {
         uint8_t key[POTR_CRYPTO_KEY_SIZE];
@@ -253,13 +277,16 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
             memcpy(ctx->group_key, key, sizeof(key));
             ctx->group_key_known = 1;
         }
+
         cplat_secure_zero(key, sizeof(key));
         goto out_unlock;
     }
+
     if (packet->payload_len == 0U || packet->payload == NULL || packet->seq_num != 0U || packet->ack_num != 0U)
     {
         goto out_unlock;
     }
+
     /* DTLS の epoch 0 の ClientHello は、KEY 未受信の受信者による再試行も表します。 */
     if (!is_client(ctx) && state->session != NULL && packet->payload_len > DTLS_RECORD_HDR_LEN &&
         packet->payload[DTLS_RECORD_OFF_CONTENT_TYPE] == DTLS_CONTENT_TYPE_HANDSHAKE &&
@@ -269,28 +296,34 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
     {
         potr_internal_certificate_state_dispose(state);
     }
+
     if (state->failed)
     {
         if (!elapsed_reaches(&now, &state->retry_at, retry_interval(ctx)))
         {
             goto out_unlock;
         }
+
         potr_internal_certificate_state_dispose(state);
     }
+
     if (state->session == NULL && start_session(ctx, state, is_client(ctx), now) != POTR_OK)
     {
         goto out_unlock;
     }
+
     if (peer != NULL && !state->peer_known)
     {
         state->local_identifier = peer->session_id;
         state->local_timestamp = peer->session_ts;
     }
+
     if (state->peer_known && !matches_identity(state, packet))
     {
         /* クライアントは周期的な再試行で相手セッションの変更を採用します。 */
         goto out_unlock;
     }
+
     identity_bytes(state->peer_identity, packet->session_tv_sec, packet->session_id, packet->session_tv_nsec);
     state->peer_known = 1;
     new_path = endpoint_is_unset(&state->destination[path_idx]);
@@ -298,9 +331,11 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
     ret = advance_session(state, packet->payload, packet->payload_len);
     output_ret = flush_output(ctx, state, NULL, NULL, NULL, &produced);
     trace_output_failure("handshake output", output_ret);
+
     if (ret == POTR_OK && new_path && !produced)
     {
         struct potr_internal_certificate_flight *record;
+
         /*
          * 遅れて観測した経路にも同じバイト列を送り、DTLS に重複処理を任せます。
          * 新しい経路への補助的な再送出であり、失敗しても DTLS の再送で回復するため、戻り値は明示的に破棄する。
@@ -310,26 +345,31 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
             (void)send_record(ctx, state, record->bytes, record->length, POTR_FLAG_HANDSHAKE, NULL, NULL, NULL);
         }
     }
+
     if (ret != POTR_OK || !state->established)
     {
         goto out_unlock;
     }
+
     if (ctx->role == POTR_ROLE_SENDER && uses_group_key(ctx))
     {
         output_ret = send_record(ctx, state, ctx->group_key, sizeof(ctx->group_key), POTR_FLAG_KEY, NULL, NULL, NULL);
         trace_output_failure("group key send", output_ret);
     }
+
     if (ctx->is_multi_peer && peer != NULL)
     {
         peer->session_id = state->local_identifier;
         peer->session_ts = state->local_timestamp;
     }
+
     if (ctx->is_multi_peer && peer == NULL)
     {
         /* ピアの通信状態は相互認証が完了してから生成します。 */
         cplat_local_lock_unlock(ctx->callback_mutex);
         peer = potr_internal_peer_create(ctx, sender, path_idx);
         cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
+
         if (peer != NULL)
         {
             peer->session_id = state->local_identifier;
@@ -345,10 +385,12 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
 out_unlock:
     cplat_local_lock_unlock(ctx->callback_mutex);
     cplat_local_lock_unlock(ctx->certificate_mutex);
+
     if (ctx->is_multi_peer)
     {
         cplat_local_lock_unlock(ctx->peers_mutex);
     }
+
     return POTR_OK;
 }
 
@@ -369,13 +411,17 @@ void potr_internal_certificate_tick(potr_context *ctx, cplat_monotonic_time now)
     {
         return;
     }
+
     state = &ctx->certificate;
+
     if (ctx->is_multi_peer)
     {
         cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
     }
+
     cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
     cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
+
     if (is_client(ctx))
     {
         /*
@@ -397,11 +443,13 @@ void potr_internal_certificate_tick(potr_context *ctx, cplat_monotonic_time now)
         if (should_retry && retry_elapsed)
         {
             potr_internal_certificate_state_dispose(state);
+
             if (uses_group_key(ctx))
             {
                 cplat_secure_zero(ctx->group_key, sizeof(ctx->group_key));
                 ctx->group_key_known = 0;
             }
+
             if (start_session(ctx, state, 1, now) == POTR_OK)
             {
                 for (i = 0; i < ctx->n_path; i++)
@@ -410,10 +458,12 @@ void potr_internal_certificate_tick(potr_context *ctx, cplat_monotonic_time now)
                     {
                         state->destination[i].address = ctx->src_addr_resolved[i];
                         state->destination[i].port = cplat_hton16(ctx->service.src_port);
+
                         if (state->destination[i].address == 0U)
                         {
                             state->destination[i].address = ctx->peer_address[i];
                         }
+
                         if (state->destination[i].port == 0U)
                         {
                             state->destination[i].port = ctx->peer_port[i];
@@ -424,6 +474,7 @@ void potr_internal_certificate_tick(potr_context *ctx, cplat_monotonic_time now)
                         state->destination[i] = ctx->dest_addr[i];
                     }
                 }
+
                 /*
                  * 失敗は advance_session が状態 (failed) と WARNING のトレースに記録し、次の周期の再試行で回復するため、
                  * 戻り値は明示的に破棄する。
@@ -442,10 +493,12 @@ void potr_internal_certificate_tick(potr_context *ctx, cplat_monotonic_time now)
     {
         tick_session(ctx, state);
     }
+
     for (receiver = ctx->receivers; receiver != NULL; receiver = receiver->next)
     {
         tick_session(ctx, &receiver->certificate);
     }
+
     if (ctx->is_multi_peer)
     {
         for (i = 0; i < ctx->max_peers; i++)
@@ -456,8 +509,10 @@ void potr_internal_certificate_tick(potr_context *ctx, cplat_monotonic_time now)
             }
         }
     }
+
     cplat_local_lock_unlock(ctx->callback_mutex);
     cplat_local_lock_unlock(ctx->certificate_mutex);
+
     if (ctx->is_multi_peer)
     {
         for (i = 0; i < ctx->max_peers; i++)
@@ -471,6 +526,7 @@ void potr_internal_certificate_tick(potr_context *ctx, cplat_monotonic_time now)
                 potr_internal_peer_free(ctx, &ctx->peers[i]);
             }
         }
+
         cplat_local_lock_unlock(ctx->peers_mutex);
     }
 }
@@ -491,17 +547,22 @@ int potr_internal_certificate_key(potr_context *ctx, const potr_internal_tx_sess
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
+
     state = &ctx->certificate;
     flags = packet->flags;
+
     if (sending)
     {
         flags = cplat_ntoh16(flags);
     }
+
     cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
     cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
+
     if (ctx->is_multi_peer)
     {
         state = NULL;
+
         for (i = 0; i < ctx->max_peers; i++)
         {
             if (ctx->peers[i].active && ((sending && session == &ctx->peers[i].tx_session) ||
@@ -515,6 +576,7 @@ int potr_internal_certificate_key(potr_context *ctx, const potr_internal_tx_sess
     else if (ctx->role == POTR_ROLE_SENDER && is_oneway_udp_type(ctx->service.type))
     {
         state = NULL;
+
         for (receiver = ctx->receivers; receiver != NULL; receiver = receiver->next)
         {
             if (receiver->certificate.established && (sending || matches_identity(&receiver->certificate, packet)))
@@ -524,6 +586,7 @@ int potr_internal_certificate_key(potr_context *ctx, const potr_internal_tx_sess
             }
         }
     }
+
     /*
      * 一対多の送信者から受信者への向きは、グループ鍵で保護する。この向きのフロー制御パケットは、
      * 送信者が送る監視対象の一覧であり、PING と同じ鍵を使う。受信者から送信者への向きは、受信者ごとの鍵を使う。
@@ -548,10 +611,13 @@ int potr_internal_certificate_key(potr_context *ctx, const potr_internal_tx_sess
         {
             memcpy(key, state->receive_key, POTR_CRYPTO_KEY_SIZE);
         }
+
         ret = POTR_OK;
     }
+
     cplat_local_lock_unlock(ctx->callback_mutex);
     cplat_local_lock_unlock(ctx->certificate_mutex);
+
     return ret;
 }
 
@@ -573,40 +639,51 @@ int potr_internal_certificate_connect(potr_context *ctx, cplat_socket socket, cp
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
+
     state = &ctx->certificate;
+
     if (ctx->service.auth != POTR_AUTH_CERT)
     {
         return POTR_OK;
     }
+
     if (watch == NULL || socket == CPLAT_INVALID_SOCKET)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
+
     wire = (uint8_t *)cplat_malloc(POTR_PACKET_HEADER_SIZE + ctx->global.max_payload);
     if (wire == NULL)
     {
         return POTR_ERR_OUT_OF_MEMORY;
     }
+
     cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
+
     if (state->established)
     {
         if (first == NULL)
         {
             goto out;
         }
+
         if (cplat_atomic_load_i32(&ctx->tcp_active_paths, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
         {
             ret = POTR_ERR_PROTOCOL;
             goto out;
         }
+
         /* 接続を公開する前に切断した相手も、新しい ClientHello から再認証します。 */
     }
+
     potr_internal_certificate_state_dispose(state);
+
     if (cplat_monotonic_time_now(&now) != CPLAT_OK)
     {
         ret = POTR_ERR_IO;
         goto out;
     }
+
     if (ctx->health_timeout.control != POTR_TIME_CONTROL_VALUE || cplat_timespan_is_zero(ctx->health_timeout.value))
     {
         timeout = milliseconds_span(POTR_DEFAULT_TCP_HEALTH_TIMEOUT_MS);
@@ -615,6 +692,7 @@ int potr_internal_certificate_connect(potr_context *ctx, cplat_socket socket, cp
     {
         timeout = ctx->health_timeout.value;
     }
+
     if (cplat_monotonic_time_add_timespan(&now, &timeout, &deadline) != CPLAT_OK)
     {
         ret = POTR_ERR_IO;
@@ -626,6 +704,7 @@ int potr_internal_certificate_connect(potr_context *ctx, cplat_socket socket, cp
     {
         goto out;
     }
+
     if (state->client)
     {
         ret = advance_session(state, NULL, 0U);
@@ -643,8 +722,10 @@ int potr_internal_certificate_connect(potr_context *ctx, cplat_socket socket, cp
             {
                 break;
             }
+
             input = &packet;
         }
+
         if (input->service_id != ctx->service.service_id || input->flags != POTR_FLAG_HANDSHAKE ||
             input->payload_len == 0U || input->seq_num != 0U || input->ack_num != 0U ||
             (state->peer_known && !matches_identity(state, input)))
@@ -652,6 +733,7 @@ int potr_internal_certificate_connect(potr_context *ctx, cplat_socket socket, cp
             ret = POTR_ERR_PROTOCOL;
             break;
         }
+
         identity_bytes(state->peer_identity, input->session_tv_sec, input->session_id, input->session_tv_nsec);
         state->peer_known = 1;
         ret = advance_session(state, input->payload, input->payload_len);
@@ -659,8 +741,10 @@ int potr_internal_certificate_connect(potr_context *ctx, cplat_socket socket, cp
         {
             ret = flush_output(ctx, state, watch, cancel, &deadline, NULL);
         }
+
         input = NULL;
     }
+
     if (ret != POTR_OK)
     {
         potr_internal_certificate_state_dispose(state);
@@ -669,6 +753,7 @@ out:
     cplat_local_lock_unlock(ctx->certificate_mutex);
     cplat_secure_zero(wire, POTR_PACKET_HEADER_SIZE + ctx->global.max_payload);
     cplat_free(wire);
+
     return ret;
 }
 
@@ -677,6 +762,7 @@ static cplat_timespan milliseconds_span(uint32_t milliseconds)
     cplat_timespan span;
     span.tv_sec = (int64_t)(milliseconds / 1000U);
     span.tv_nsec = (int64_t)(milliseconds % 1000U) * 1000000;
+
     return span;
 }
 
@@ -694,6 +780,7 @@ static int elapsed_reaches(const cplat_monotonic_time *now, const cplat_monotoni
     {
         return 0;
     }
+
     return deadline_reached(now, &deadline);
 }
 
@@ -706,11 +793,13 @@ static int remaining_until(const cplat_monotonic_time *now, const cplat_monotoni
     {
         return CPLAT_ERR_INVALID_ARGUMENT;
     }
+
     if (order >= 0)
     {
         *remaining_out = cplat_timespan_zero();
         return CPLAT_ERR_TIMEOUT;
     }
+
     return cplat_monotonic_time_difference(deadline, now, remaining_out);
 }
 
@@ -738,6 +827,7 @@ static int is_client(const potr_context *ctx)
     {
         return ctx->role == POTR_ROLE_RECEIVER;
     }
+
     return !ctx->is_multi_peer && ctx->role == POTR_ROLE_SENDER;
 }
 
@@ -747,6 +837,7 @@ static cplat_timespan retry_interval(const potr_context *ctx)
     {
         return ctx->health_interval.value;
     }
+
     /* ヘルス チェック無効時も相互認証と DTLS 再送を継続します。 */
     return milliseconds_span(POTR_DEFAULT_UDP_HEALTH_INTERVAL_MS);
 }
@@ -760,9 +851,11 @@ static void identity_bytes(uint8_t out[POTR_IDENTITY_SIZE], int64_t seconds, uin
     {
         out[POTR_IDENTITY_UTC_SEC_OFF + i] = (uint8_t)(value >> ((POTR_IDENTITY_UTC_SEC_SIZE - 1U - i) * 8U));
     }
+
     identifier = cplat_hton32(identifier);
     memcpy(out + POTR_IDENTITY_ID_OFF, &identifier, POTR_IDENTITY_ID_SIZE);
     value = (uint64_t)nanoseconds;
+
     for (i = 0U; i < POTR_IDENTITY_UTC_NSEC_SIZE; i++)
     {
         out[POTR_IDENTITY_UTC_NSEC_OFF + i] = (uint8_t)(value >> ((POTR_IDENTITY_UTC_NSEC_SIZE - 1U - i) * 8U));
@@ -774,6 +867,7 @@ static int matches_identity(const potr_internal_certificate_state *state, const 
     uint8_t identity[POTR_IDENTITY_SIZE];
 
     identity_bytes(identity, packet->session_tv_sec, packet->session_id, packet->session_tv_nsec);
+
     return state->peer_known && memcmp(identity, state->peer_identity, sizeof(identity)) == 0;
 }
 
@@ -784,12 +878,15 @@ static int start_session(potr_context *ctx, potr_internal_certificate_state *sta
     int ret;
 
     state->retry_at = now;
+
     if (client)
     {
         role = POTR_INTERNAL_AUTH_ROLE_CLIENT;
     }
+
     state->local_identifier = ctx->session_id;
     state->local_timestamp = ctx->session_ts;
+
     if (ctx->is_multi_peer)
     {
         if (cplat_random_bytes(&state->local_identifier, sizeof(state->local_identifier)) != CPLAT_OK ||
@@ -798,8 +895,10 @@ static int start_session(potr_context *ctx, potr_internal_certificate_state *sta
             state->failed = 1;
             return POTR_ERR_IO;
         }
+
         potr_internal_tx_session_init(&state->transmit);
     }
+
     state->client = client;
     ret = potr_internal_auth_session_create(ctx->credentials, role, ctx->global.max_payload, &state->session);
     if (ret != POTR_OK)
@@ -807,6 +906,7 @@ static int start_session(potr_context *ctx, potr_internal_certificate_state *sta
         state->failed = 1;
         POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING, "certificate: session creation failed result=%d", ret);
     }
+
     return ret;
 }
 
@@ -833,12 +933,15 @@ static int advance_session(potr_internal_certificate_state *state, const uint8_t
         cplat_secure_zero(state->receive_key, sizeof(state->receive_key));
         return POTR_ERR_PROTOCOL;
     }
+
     if (result != POTR_INTERNAL_AUTH_STATE_ESTABLISHED || state->established || !state->peer_known)
     {
         return POTR_OK;
     }
+
     identity_bytes(own_identity, state->local_timestamp.tv_sec, state->local_identifier,
                    (int32_t)state->local_timestamp.tv_nsec);
+
     if (state->client)
     {
         memcpy(context, own_identity, POTR_IDENTITY_SIZE);
@@ -849,6 +952,7 @@ static int advance_session(potr_internal_certificate_state *state, const uint8_t
         memcpy(context, state->peer_identity, POTR_IDENTITY_SIZE);
         memcpy(context + POTR_IDENTITY_SIZE, own_identity, POTR_IDENTITY_SIZE);
     }
+
     ret = potr_internal_auth_session_export_keys(state->session, context, sizeof(context), client_key, server_key);
     if (ret == POTR_OK)
     {
@@ -862,6 +966,7 @@ static int advance_session(potr_internal_certificate_state *state, const uint8_t
             memcpy(state->send_key, server_key, sizeof(server_key));
             memcpy(state->receive_key, client_key, sizeof(client_key));
         }
+
         state->established = 1;
     }
     else
@@ -872,8 +977,10 @@ static int advance_session(potr_internal_certificate_state *state, const uint8_t
         state->session = NULL;
         dispose_flight(state);
     }
+
     cplat_secure_zero(client_key, sizeof(client_key));
     cplat_secure_zero(server_key, sizeof(server_key));
+
     return ret;
 }
 
@@ -893,6 +1000,7 @@ static int send_record(potr_context *ctx, potr_internal_certificate_state *state
     if (ctx->is_multi_peer)
     {
         transmit = &state->transmit;
+
         for (i = 0; i < ctx->max_peers; i++)
         {
             if (ctx->peers[i].active && state == &ctx->peers[i].certificate)
@@ -902,6 +1010,7 @@ static int send_record(potr_context *ctx, potr_internal_certificate_state *state
             }
         }
     }
+
     header.service_id = ctx->service.service_id;
     header.session_id = state->local_identifier;
     session_ts_to_hdr(&state->local_timestamp, &header.session_tv_sec, &header.session_tv_nsec);
@@ -910,16 +1019,20 @@ static int send_record(potr_context *ctx, potr_internal_certificate_state *state
     {
         return ret;
     }
+
     packet.flags = cplat_hton16(flags);
+
     if (flags == POTR_FLAG_KEY)
     {
         key = state->send_key;
     }
+
     wire = (uint8_t *)cplat_malloc(capacity);
     if (wire == NULL)
     {
         return POTR_ERR_OUT_OF_MEMORY;
     }
+
     for (i = 0; i < ctx->n_path; i++)
     {
         size_t wire_len = capacity;
@@ -929,6 +1042,7 @@ static int send_record(potr_context *ctx, potr_internal_certificate_state *state
         {
             continue;
         }
+
         ret = potr_internal_packet_seal(transmit, &packet, key, wire, &wire_len);
         if (ret != POTR_OK)
         {
@@ -936,6 +1050,7 @@ static int send_record(potr_context *ctx, potr_internal_certificate_state *state
             {
                 state->failed = 1;
                 state->established = 0;
+
                 if (ctx->is_multi_peer)
                 {
                     cplat_atomic_store_i32(&transmit->exhausted, 1, CPLAT_MEMORY_ORDER_RELEASE);
@@ -946,8 +1061,10 @@ static int send_record(potr_context *ctx, potr_internal_certificate_state *state
                     potr_internal_send_queue_abort(&ctx->send_queue, ret);
                 }
             }
+
             break;
         }
+
         if (stream_watch != NULL)
         {
             cplat_monotonic_time now;
@@ -960,12 +1077,14 @@ static int send_record(potr_context *ctx, potr_internal_certificate_state *state
                 ret = POTR_ERR_IO;
                 break;
             }
+
             ret = remaining_until(&now, deadline, &remaining);
             if (ret == CPLAT_ERR_TIMEOUT)
             {
                 ret = POTR_ERR_TIMEOUT;
                 break;
             }
+
             if (ret != CPLAT_OK)
             {
                 ret = POTR_ERR_IO;
@@ -979,16 +1098,20 @@ static int send_record(potr_context *ctx, potr_internal_certificate_state *state
                 /* 一部送信済み (sent > 0) の場合も接続は途中で切れているため、呼び出し元が接続を解放する。 */
                 ret = potr_internal_result_from_socket_result(send_rc, &detail);
             }
+
             break;
         }
+
         /*
          * UDP の送出は届く保証がなく、失われたハンドシェイクは DTLS の再送と周期的な再試行で回復するため、
          * 戻り値は明示的に破棄する。
          */
         (void)potr_internal_udp_sendto(ctx, i, wire, wire_len, &state->destination[i], NULL);
     }
+
     cplat_secure_zero(wire, capacity);
     cplat_free(wire);
+
     return ret;
 }
 
@@ -1005,15 +1128,18 @@ static int flush_output(potr_context *ctx, potr_internal_certificate_state *stat
     {
         *produced = 0;
     }
+
     if (state->session == NULL)
     {
         return POTR_ERR_DISCONNECTED;
     }
+
     record = (uint8_t *)cplat_malloc(ctx->global.max_payload);
     if (record == NULL)
     {
         return POTR_ERR_OUT_OF_MEMORY;
     }
+
     for (;;)
     {
         ret = potr_internal_auth_session_take_output(state->session, record, ctx->global.max_payload, &length);
@@ -1021,21 +1147,25 @@ static int flush_output(potr_context *ctx, potr_internal_certificate_state *stat
         {
             break;
         }
+
         if (stream_watch == NULL)
         {
             struct potr_internal_certificate_flight *cached;
+
             if (first_output)
             {
                 dispose_flight(state);
                 first_output = 0;
                 tail = &state->flight;
             }
+
             cached = (struct potr_internal_certificate_flight *)cplat_calloc(1U, sizeof(*cached));
             if (cached == NULL)
             {
                 ret = POTR_ERR_OUT_OF_MEMORY;
                 break;
             }
+
             cached->bytes = (uint8_t *)cplat_malloc(length);
             if (cached->bytes == NULL)
             {
@@ -1043,23 +1173,28 @@ static int flush_output(potr_context *ctx, potr_internal_certificate_state *stat
                 ret = POTR_ERR_OUT_OF_MEMORY;
                 break;
             }
+
             memcpy(cached->bytes, record, length);
             cached->length = length;
             *tail = cached;
             tail = &cached->next;
         }
+
         if (produced != NULL)
         {
             *produced = 1;
         }
+
         ret = send_record(ctx, state, record, length, POTR_FLAG_HANDSHAKE, stream_watch, cancel, deadline);
         if (ret != POTR_OK)
         {
             break;
         }
     }
+
     cplat_secure_zero(record, ctx->global.max_payload);
     cplat_free(record);
+
     return ret;
 }
 
@@ -1088,6 +1223,7 @@ static potr_internal_receiver *find_receiver(potr_context *ctx, const potr_packe
     {
         limit = POTR_DEFAULT_MAX_PEERS;
     }
+
     for (receiver = ctx->receivers; receiver != NULL; receiver = receiver->next)
     {
         int retired_order = -1;
@@ -1097,6 +1233,7 @@ static potr_internal_receiver *find_receiver(potr_context *ctx, const potr_packe
         {
             return receiver;
         }
+
         if (!receiver->active && elapsed_reaches(&now, &receiver->certificate.retry_at, retry_interval(ctx)) &&
             (oldest == NULL ||
              (cplat_monotonic_time_compare(&receiver->retired_at, &oldest->retired_at, &retired_order) == CPLAT_OK &&
@@ -1104,12 +1241,15 @@ static potr_internal_receiver *find_receiver(potr_context *ctx, const potr_packe
         {
             oldest = receiver;
         }
+
         ++count;
     }
+
     if (!create)
     {
         return NULL;
     }
+
     if (count < limit)
     {
         receiver = (potr_internal_receiver *)cplat_calloc(1U, sizeof(*receiver));
@@ -1117,6 +1257,7 @@ static potr_internal_receiver *find_receiver(potr_context *ctx, const potr_packe
         {
             return NULL;
         }
+
         receiver->next = ctx->receivers;
         ctx->receivers = receiver;
     }
@@ -1132,10 +1273,12 @@ static potr_internal_receiver *find_receiver(potr_context *ctx, const potr_packe
         POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING, "certificate: max_peers reached, dropping receiver");
         return NULL;
     }
+
     receiver->session_id = packet->session_id;
     receiver->session_tv_sec = packet->session_tv_sec;
     receiver->session_tv_nsec = packet->session_tv_nsec;
     receiver->retired_at = now;
+
     return receiver;
 }
 
@@ -1144,6 +1287,7 @@ static potr_internal_peer_context *find_peer(potr_context *ctx, const potr_packe
     cplat_utc_time timestamp;
 
     session_ts_from_hdr(packet->session_tv_sec, packet->session_tv_nsec, &timestamp);
+
     return potr_internal_peer_find_by_session(ctx, packet->session_id, &timestamp);
 }
 
@@ -1157,6 +1301,7 @@ static int is_retransmission_due(potr_internal_certificate_state *state)
     {
         return 0;
     }
+
     return potr_internal_auth_session_get_timeout(state->session, &has_timeout, &timeout) == POTR_OK && has_timeout &&
            cplat_timespan_is_zero(timeout);
 }
@@ -1168,8 +1313,10 @@ static void retransmit_session(potr_context *ctx, potr_internal_certificate_stat
     int output_ret;
 
     state->retransmitted = 1;
+
     /* 引数は NULL でないため POTR_OK だけを返し、再送の失敗は result の FAILED で受け取るため、戻り値は明示的に破棄する。 */
     (void)potr_internal_auth_session_handle_timeout(state->session, &result);
+
     if (result == POTR_INTERNAL_AUTH_STATE_FAILED)
     {
         state->failed = 1;
@@ -1182,6 +1329,7 @@ static void retransmit_session(potr_context *ctx, potr_internal_certificate_stat
         cplat_secure_zero(state->send_key, sizeof(state->send_key));
         cplat_secure_zero(state->receive_key, sizeof(state->receive_key));
     }
+
     output_ret = flush_output(ctx, state, NULL, NULL, NULL, NULL);
     trace_output_failure("handshake output", output_ret);
 }
@@ -1214,15 +1362,18 @@ static int read_stream_bytes(potr_context *ctx, cplat_socket socket, cplat_socke
         {
             return POTR_ERR_CANCELED;
         }
+
         if (deadline == NULL || cplat_monotonic_time_now(&now) != CPLAT_OK)
         {
             return POTR_ERR_IO;
         }
+
         wait_result = remaining_until(&now, deadline, &remaining);
         if (wait_result == CPLAT_ERR_TIMEOUT)
         {
             return POTR_ERR_TIMEOUT;
         }
+
         if (wait_result != CPLAT_OK)
         {
             return POTR_ERR_IO;
@@ -1241,16 +1392,20 @@ static int read_stream_bytes(potr_context *ctx, cplat_socket socket, cplat_socke
         {
             continue;
         }
+
         if (recv_result != CPLAT_OK)
         {
             return potr_internal_result_from_socket_result(recv_result, &detail);
         }
+
         if (received == 0U)
         {
             return POTR_ERR_EOF;
         }
+
         used += received;
     }
+
     return POTR_OK;
 }
 
@@ -1266,16 +1421,19 @@ static int read_stream_record(potr_context *ctx, cplat_socket socket, cplat_sock
     {
         return ret;
     }
+
     memcpy(&length, wire + POTR_PACKET_PAYLOAD_LEN_OFFSET, sizeof(length));
     length = cplat_ntoh16(length);
     if (length > ctx->global.max_payload)
     {
         return POTR_ERR_PROTOCOL;
     }
+
     ret = read_stream_bytes(ctx, socket, watch, cancel, wire + POTR_PACKET_HEADER_SIZE, length, deadline);
     if (ret != POTR_OK)
     {
         return ret;
     }
+
     return potr_internal_packet_parse(packet, wire, POTR_PACKET_HEADER_SIZE + length);
 }

@@ -44,6 +44,7 @@ int POTR_API potr_config_validate_file(const char *config_path, const potr_confi
         {
             return POTR_ERR_INVALID_ARGUMENT;
         }
+
         roles = options->roles;
         on_issue = options->on_issue;
         on_auth_file = options->on_auth_file;

@@ -90,6 +90,7 @@ void thread_recv_health_check_peers(potr_context *ctx)
         {
             continue;
         }
+
         if (cplat_atomic_load_i32(&ctx->peers[i].health_alive, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
         {
             continue;
@@ -216,7 +217,9 @@ potr_internal_optional_monotonic_time thread_recv_health_check_slow_peers(potr_c
         grace.tv_sec = (int64_t)(POTR_DEFAULT_FLOW_CONTROL_GRACE_MS / 1000U);
         grace.tv_nsec = (int64_t)(POTR_DEFAULT_FLOW_CONTROL_GRACE_MS % 1000U) * 1000000;
     }
+
     reject = cplat_timespan_zero();
+
     for (i = 0U; i < POTR_FLOW_UNEXCLUDE_GRACE_MULTIPLIER; ++i)
     {
         if (cplat_timespan_add(&reject, &grace, &reject) != CPLAT_OK)
@@ -248,10 +251,12 @@ potr_internal_optional_monotonic_time thread_recv_health_check_slow_peers(potr_c
 
         memset((void *)peer->remote_path_ping_state, 0, sizeof(peer->remote_path_ping_state));
         thread_recv_disconnect_peer_all_paths(ctx, peer);
+
         if (peer->peer_session_known != 0)
         {
             potr_internal_flow_control_slow_peer_record_locked(ctx, peer->peer_session_id, &peer->peer_session_ts, now);
         }
+
         potr_internal_peer_free(ctx, peer);
         disconnected = 1;
     }
@@ -267,6 +272,7 @@ potr_internal_optional_monotonic_time thread_recv_health_check_slow_peers(potr_c
             potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_UNKNOWN);
             return potr_internal_optional_monotonic_time_none();
         }
+
         if (next_check_order > 0)
         {
             potr_internal_optional_monotonic_time_set(&next_check, max_next);
@@ -431,6 +437,7 @@ void thread_recv_health_check_service(thread_recv_slot *slot)
                 thread_recv_set_all_path_ping_states(ctx->path_ping_state, POTR_MAX_PATH, POTR_PING_STATE_UNDEFINED);
             memset((void *)ctx->remote_path_ping_state, 0, sizeof(ctx->remote_path_ping_state));
             thread_recv_disconnect_service_all_paths(ctx);
+
             /*
              * サービスを開く時点で同じ window_size と max_payload で確保したウィンドウの状態をリセットするだけで
              * 再確保が起きないため、戻り値は明示的に破棄する。
@@ -454,5 +461,6 @@ static int elapsed_status(cplat_monotonic_time now, cplat_monotonic_time since, 
     {
         return -1;
     }
+
     return order >= 0;
 }

@@ -272,6 +272,7 @@ const potr_internal_config_field_spec *potr_internal_config_schema_global_table(
     {
         *count_out = sizeof(s_global_schema) / sizeof(s_global_schema[0]);
     }
+
     return s_global_schema;
 }
 
@@ -283,6 +284,7 @@ const potr_internal_config_field_spec *potr_internal_config_schema_service_table
     {
         *count_out = sizeof(s_service_schema) / sizeof(s_service_schema[0]);
     }
+
     return s_service_schema;
 }
 
@@ -384,10 +386,12 @@ int potr_internal_config_path_key_is_applicable(potr_internal_config_path_key_ki
     {
         return potr_internal_config_type_is_applicable(type, TYPE_SRC_ADDR_MASK);
     }
+
     if (kind == POTR_CONFIG_PATH_DST_ADDR)
     {
         return potr_internal_config_type_is_applicable(type, TYPE_DST_ADDR_MASK);
     }
+
     return potr_internal_config_type_is_applicable(type, TYPE_NON_RAW_MASK);
 }
 
@@ -471,6 +475,7 @@ void potr_internal_config_global_init_defaults(potr_global_config *global)
                 setting.value.tv_sec = (int64_t)(spec->default_val / 1000U);
                 setting.value.tv_nsec = (int64_t)(spec->default_val % 1000U) * INT64_C(1000000);
             }
+
             memcpy(field_ptr, &setting, sizeof(setting));
         }
     }
@@ -522,6 +527,7 @@ void potr_internal_config_service_init_defaults(potr_service_def *service, int64
                 setting.value.tv_sec = (int64_t)(spec->default_val / 1000U);
                 setting.value.tv_nsec = (int64_t)(spec->default_val % 1000U) * INT64_C(1000000);
             }
+
             memcpy(field_ptr, &setting, sizeof(setting));
         }
         else if (spec->kind == POTR_CONFIG_VAL_AUTH_ENUM)

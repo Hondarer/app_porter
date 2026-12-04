@@ -44,6 +44,7 @@ int potr_internal_callback_mutex_init(potr_context *ctx)
     {
         return POTR_ERR_UNKNOWN;
     }
+
     if (cplat_local_lock_create(&ctx->flow_limit_mutex) != CPLAT_OK)
     {
         cplat_local_lock_dispose(ctx->callback_mutex);
@@ -63,6 +64,7 @@ void potr_internal_callback_mutex_dispose(potr_context *ctx)
         cplat_local_lock_dispose(ctx->flow_limit_mutex);
         ctx->flow_limit_mutex = NULL;
     }
+
     if (ctx->callback_mutex != NULL)
     {
         cplat_local_lock_dispose(ctx->callback_mutex);

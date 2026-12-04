@@ -55,21 +55,25 @@ void potr_internal_tcp_close_deadline_publish(potr_context *ctx)
     }
 
     cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
+
     if (cplat_atomic_load_i32(&ctx->tcp_close_deadline_active, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
     {
         if (ctx->global.tcp_close_timeout.control == POTR_TIME_CONTROL_VALUE)
         {
             timeout = ctx->global.tcp_close_timeout.value;
         }
+
         if (cplat_monotonic_time_now(&now) != CPLAT_OK ||
             cplat_monotonic_time_add_timespan(&now, &timeout, &deadline) != CPLAT_OK)
         {
             /* 単調時刻を取得できない場合でも期限超過扱いとして待機を打ち切る。 */
             deadline = (cplat_monotonic_time){0, 0};
         }
+
         ctx->tcp_close_deadline_at = deadline;
         cplat_atomic_store_i32(&ctx->tcp_close_deadline_active, 1, CPLAT_MEMORY_ORDER_RELEASE);
     }
+
     cplat_local_lock_unlock(ctx->tcp_state_mutex);
 }
 
@@ -85,6 +89,7 @@ int potr_internal_tcp_close_remaining(potr_context *ctx, int *has_deadline_out, 
     {
         *has_deadline_out = 0;
     }
+
     if (remaining_out != NULL)
     {
         *remaining_out = cplat_timespan_infinity();
@@ -109,6 +114,7 @@ int potr_internal_tcp_close_remaining(potr_context *ctx, int *has_deadline_out, 
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
+
     cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
     deadline = ctx->tcp_close_deadline_at;
     cplat_local_lock_unlock(ctx->tcp_state_mutex);
@@ -119,6 +125,7 @@ int potr_internal_tcp_close_remaining(potr_context *ctx, int *has_deadline_out, 
         {
             *remaining_out = cplat_timespan_zero();
         }
+
         return POTR_ERR_IO;
     }
 
@@ -126,12 +133,14 @@ int potr_internal_tcp_close_remaining(potr_context *ctx, int *has_deadline_out, 
     {
         return POTR_ERR_IO;
     }
+
     if (order >= 0)
     {
         if (remaining_out != NULL)
         {
             *remaining_out = cplat_timespan_zero();
         }
+
         return POTR_ERR_TIMEOUT;
     }
 
@@ -242,10 +251,12 @@ void potr_internal_tcp_conn_release(potr_context *ctx, int path_idx, uint64_t ge
     {
         cplat_socket_watch_detach(watch);
     }
+
     if (fd != CPLAT_INVALID_SOCKET)
     {
         cplat_socket_close(fd);
     }
+
     if (cancel != NULL)
     {
         cplat_socket_wait_cancel_dispose(cancel);
@@ -332,6 +343,7 @@ int potr_internal_udp_sendto_multi(potr_context *ctx, int path_idx, const cplat_
         {
             results_out[i] = POTR_ERR_IO;
         }
+
         next = count;
     }
 
@@ -350,10 +362,12 @@ int potr_internal_udp_sendto_multi(potr_context *ctx, int path_idx, const cplat_
             {
                 sent = count - next;
             }
+
             for (i = 0U; i < sent; i++)
             {
                 results_out[next + i] = POTR_OK;
             }
+
             next += sent;
             break;
         }
@@ -373,6 +387,7 @@ int potr_internal_udp_sendto_multi(potr_context *ctx, int path_idx, const cplat_
             {
                 results_out[next] = wait_result;
             }
+
             break;
         }
 
@@ -415,6 +430,7 @@ int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const voi
     {
         *sent_out = 0U;
     }
+
     if (detail_out != NULL)
     {
         cplat_error_clear(detail_out);
@@ -431,6 +447,7 @@ int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const voi
     }
 
     cplat_local_lock_lock(ctx->tcp_lifecycle_mutex[path_idx], cplat_timespan_infinity());
+
     if (ctx->tcp_conn_fd[path_idx] != CPLAT_INVALID_SOCKET && ctx->tcp_conn_watch[path_idx] != NULL &&
         ctx->tcp_conn_generation[path_idx] != 0U && ctx->tcp_conn_closing[path_idx] == 0)
     {
@@ -438,6 +455,7 @@ int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const voi
         cancel = ctx->tcp_conn_cancel[path_idx];
         generation = ctx->tcp_conn_generation[path_idx];
     }
+
     cplat_local_lock_unlock(ctx->tcp_lifecycle_mutex[path_idx]);
 
     if (watch == NULL || generation == 0U)
@@ -455,10 +473,12 @@ int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const voi
         int send_rc;
 
         cplat_local_lock_lock(ctx->tcp_lifecycle_mutex[path_idx], cplat_timespan_infinity());
+
         if (ctx->tcp_conn_generation[path_idx] != generation || ctx->tcp_conn_closing[path_idx] != 0)
         {
             closing = 1;
         }
+
         cplat_local_lock_unlock(ctx->tcp_lifecycle_mutex[path_idx]);
 
         if (closing != 0)
@@ -481,12 +501,14 @@ int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const voi
         if (send_rc == CPLAT_OK)
         {
             total_sent += chunk_sent;
+
             if (chunk_sent == 0U)
             {
                 potr_internal_tcp_conn_request_close(ctx, path_idx, generation);
                 result = POTR_ERR_IO;
                 break;
             }
+
             continue;
         }
 
@@ -528,6 +550,7 @@ int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const voi
             {
                 *detail_out = detail;
             }
+
             potr_internal_tcp_conn_request_close(ctx, path_idx, generation);
             result = potr_internal_result_from_socket_result(wait_rc, &detail);
             break;
@@ -537,6 +560,7 @@ int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const voi
         {
             *detail_out = detail;
         }
+
         potr_internal_tcp_conn_request_close(ctx, path_idx, generation);
         result = potr_internal_result_from_socket_result(send_rc, &detail);
         break;
@@ -563,6 +587,7 @@ int potr_internal_tcp_send_all(potr_context *ctx, int path_idx, const void *buf,
         {
             *sent_out = 0U;
         }
+
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
@@ -572,6 +597,7 @@ int potr_internal_tcp_send_all(potr_context *ctx, int path_idx, const void *buf,
         {
             *sent_out = 0U;
         }
+
         return POTR_ERR_DISCONNECTED;
     }
 
@@ -625,6 +651,7 @@ int potr_internal_tcp_check_writable(potr_context *ctx, int path_idx)
     {
         return POTR_ERR_TIMEOUT;
     }
+
     if (wait_rc == CPLAT_ERR_CANCELED)
     {
         return POTR_ERR_CANCELED;
@@ -663,6 +690,7 @@ int potr_internal_tcp_frame_reader_step(potr_internal_tcp_frame_reader *reader, 
     {
         cplat_error_clear(detail_out);
     }
+
     if (complete_out != NULL)
     {
         *complete_out = 0;
@@ -685,14 +713,17 @@ int potr_internal_tcp_frame_reader_step(potr_internal_tcp_frame_reader *reader, 
     {
         return POTR_OK;
     }
+
     if (rc != CPLAT_OK)
     {
         if (detail_out != NULL && cplat_error_is_set(&detail))
         {
             *detail_out = detail;
         }
+
         return potr_internal_result_from_socket_result(rc, &detail);
     }
+
     if (n == 0U)
     {
         return POTR_ERR_EOF;
@@ -705,10 +736,12 @@ int potr_internal_tcp_frame_reader_step(potr_internal_tcp_frame_reader *reader, 
         uint32_t wire_version;
 
         memcpy(&wire_version, buf + POTR_PKT_OFF_PROTOCOL_VERSION, POTR_PKT_SIZE_PROTOCOL_VERSION);
+
         if (cplat_ntoh32(wire_version) != POTR_PROTOCOL_VERSION)
         {
             return POTR_ERR_PROTOCOL;
         }
+
         reader->header_done = 2U;
         reader->expected = POTR_PACKET_HEADER_SIZE;
     }
@@ -770,6 +803,7 @@ static int udp_sendto_locked(potr_context *ctx, cplat_socket_watch *watch, const
             {
                 result = POTR_OK;
             }
+
             break;
         }
 
@@ -791,6 +825,7 @@ static int udp_sendto_locked(potr_context *ctx, cplat_socket_watch *watch, const
         {
             *detail_out = detail;
         }
+
         break;
     }
 
@@ -826,6 +861,7 @@ static int udp_wait_send_ready(potr_context *ctx, cplat_socket_watch *watch, int
         {
             return POTR_ERR_IO;
         }
+
         *has_deadline = 1;
     }
 
@@ -833,6 +869,7 @@ static int udp_wait_send_ready(potr_context *ctx, cplat_socket_watch *watch, int
     {
         return POTR_ERR_IO;
     }
+
     if (order >= 0)
     {
         return POTR_ERR_TIMEOUT;

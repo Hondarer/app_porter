@@ -124,6 +124,7 @@ int potr_internal_config_document_load(const char *config_path, potr_internal_co
                 {
                     memcpy(next_buf, buf, used);
                 }
+
                 cplat_secure_zero(buf, cap);
                 cplat_free(buf);
                 buf = next_buf;
@@ -145,6 +146,7 @@ int potr_internal_config_document_load(const char *config_path, potr_internal_co
                 ret = POTR_ERR_IO;
                 goto cleanup;
             }
+
             break;
         }
     }
@@ -166,12 +168,14 @@ int potr_internal_config_document_load(const char *config_path, potr_internal_co
      * cJSON_GetErrorPtr() は、ラッパーが解放した正規化済みの複製を指すため使用しない。
      */
     root = cjson_app_cJSON_ParseJSONCWithLengthOpts(buf, used, &jsonc_status, &error_offset);
+
     if (jsonc_status == CJSON_APP_JSONC_OUT_OF_MEMORY)
     {
         if (root != NULL)
         {
             cjson_app_cJSON_Delete(root);
         }
+
         ret = POTR_ERR_OUT_OF_MEMORY;
         goto cleanup;
     }
@@ -185,6 +189,7 @@ int potr_internal_config_document_load(const char *config_path, potr_internal_co
         {
             cjson_app_cJSON_Delete(root);
         }
+
         offset_to_line_column(buf, used, error_offset, &line, &col);
         potr_internal_config_report_issue(reporter, POTR_CONFIG_ISSUE_SYNTAX, 0, 0, "", "JSONC syntax error", NULL,
                                           line, col);
@@ -198,6 +203,7 @@ int potr_internal_config_document_load(const char *config_path, potr_internal_co
         {
             cjson_app_cJSON_Delete(root);
         }
+
         ret = (jsonc_status == CJSON_APP_JSONC_INVALID_ARGUMENT) ? POTR_ERR_UNKNOWN : POTR_ERR_OUT_OF_MEMORY;
         goto cleanup;
     }
@@ -212,11 +218,13 @@ cleanup:
         (void)fclose(fp);
     }
     cplat_secure_zero(chunk, sizeof(chunk));
+
     if (buf != NULL)
     {
         cplat_secure_zero(buf, cap);
         cplat_free(buf);
     }
+
     return ret;
 }
 
@@ -275,6 +283,7 @@ static int find_string_u0000_escape(const char *buf, size_t len, size_t *offset_
                     i += 2U;
                     continue;
                 }
+
                 if (buf[i + 1U] == '*')
                 {
                     state = JSONC_SCAN_BLOCK_COMMENT;
@@ -282,6 +291,7 @@ static int find_string_u0000_escape(const char *buf, size_t len, size_t *offset_
                     continue;
                 }
             }
+
             i++;
         }
         else if (state == JSONC_SCAN_LINE_COMMENT)
@@ -290,6 +300,7 @@ static int find_string_u0000_escape(const char *buf, size_t len, size_t *offset_
             {
                 state = JSONC_SCAN_NORMAL;
             }
+
             i++;
         }
         else if (state == JSONC_SCAN_BLOCK_COMMENT)
@@ -300,6 +311,7 @@ static int find_string_u0000_escape(const char *buf, size_t len, size_t *offset_
                 i += 2U;
                 continue;
             }
+
             i++;
         }
         else /* JSONC_SCAN_STRING */
@@ -312,6 +324,7 @@ static int find_string_u0000_escape(const char *buf, size_t len, size_t *offset_
                     *offset_out = i;
                     return 1;
                 }
+
                 if ((i + 1U) < len)
                 {
                     i += 2U;
@@ -327,6 +340,7 @@ static int find_string_u0000_escape(const char *buf, size_t len, size_t *offset_
                 {
                     state = JSONC_SCAN_NORMAL;
                 }
+
                 i++;
             }
         }

@@ -76,6 +76,7 @@ extern "C"
                                            const potr_internal_path_group_state *before,
                                            potr_internal_path_group_state *after,
                                            potr_internal_path_group_result *result);
+
     /**
  *  @brief          既存の論理経路状態から送出経路を選択し、変更をログに記録します。
  *  @param[in,out]  ctx サービス。NULL は許可しません。

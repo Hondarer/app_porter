@@ -104,6 +104,7 @@ void potr_internal_config_report_issue(potr_internal_config_reporter *reporter, 
         if (expected != NULL)
         {
             (void)snprintf(expected_buf, sizeof(expected_buf), " (expected: %s)", expected);
+
             /* 書式長の上限を超える場合も末尾が切り詰められるだけで安全に継続するため、戻り値は明示的に破棄する */
         }
         else
@@ -114,6 +115,7 @@ void potr_internal_config_report_issue(potr_internal_config_reporter *reporter, 
         if (issue.has_service_id != 0)
         {
             (void)snprintf(service_buf, sizeof(service_buf), " (service_id=%" PRId64 ")", issue.service_id);
+
             /* 固定幅の整数文字列はバッファーに収まるため、戻り値は明示的に破棄する */
         }
         else
@@ -164,6 +166,7 @@ int potr_internal_config_path_push(potr_internal_config_path_buf *buf, const cha
         {
             return POTR_ERR_OUT_OF_MEMORY;
         }
+
         buf->heap_buf = target;
     }
 
@@ -171,6 +174,7 @@ int potr_internal_config_path_push(potr_internal_config_path_buf *buf, const cha
     {
         memcpy(target, base, base_len);
     }
+
     target[base_len] = '/';
     write_pointer_segment(target + base_len + 1U, segment);
     buf->ptr = target;
@@ -185,6 +189,7 @@ int potr_internal_config_path_push_index(potr_internal_config_path_buf *buf, con
     char idx_str[32];
 
     (void)snprintf(idx_str, sizeof(idx_str), "%zu", index);
+
     /* 32 byte バッファーに size_t の十進文字列は必ず収まるため、戻り値は明示的に破棄する */
 
     return potr_internal_config_path_push(buf, parent, idx_str);
@@ -204,6 +209,7 @@ void potr_internal_config_path_dispose(potr_internal_config_path_buf *buf)
         cplat_free(buf->heap_buf);
         buf->heap_buf = NULL;
     }
+
     buf->ptr = NULL;
 }
 
@@ -238,6 +244,7 @@ static void escape_for_trace(char *dest, size_t dest_size, const char *src)
             {
                 break;
             }
+
             dest[out++] = '\\';
             dest[out++] = 'n';
         }
@@ -247,6 +254,7 @@ static void escape_for_trace(char *dest, size_t dest_size, const char *src)
             {
                 break;
             }
+
             dest[out++] = '\\';
             dest[out++] = 'r';
         }
@@ -256,6 +264,7 @@ static void escape_for_trace(char *dest, size_t dest_size, const char *src)
             {
                 break;
             }
+
             dest[out++] = '\\';
             dest[out++] = 't';
         }
@@ -265,6 +274,7 @@ static void escape_for_trace(char *dest, size_t dest_size, const char *src)
             {
                 break;
             }
+
             dest[out++] = '\\';
             dest[out++] = 'x';
             dest[out++] = hex_digits[(ch >> 4U) & 0x0FU];
@@ -276,8 +286,10 @@ static void escape_for_trace(char *dest, size_t dest_size, const char *src)
             {
                 break;
             }
+
             dest[out++] = (char)ch;
         }
+
         i++;
     }
 
@@ -311,6 +323,7 @@ static size_t measure_pointer_segment(const char *segment)
             {
                 return SIZE_MAX;
             }
+
             len += 2U;
         }
         else
@@ -319,8 +332,10 @@ static size_t measure_pointer_segment(const char *segment)
             {
                 return SIZE_MAX;
             }
+
             len += 1U;
         }
+
         i++;
     }
 
@@ -348,7 +363,9 @@ static void write_pointer_segment(char *dest, const char *segment)
         {
             dest[out++] = segment[i];
         }
+
         i++;
     }
+
     dest[out] = '\0';
 }

@@ -39,36 +39,43 @@ int thread_recv_authenticate_packet(potr_context *ctx, potr_packet *pkt, const u
     {
         return POTR_ERR_PROTOCOL;
     }
+
     if (ctx->service.auth == POTR_AUTH_CERT)
     {
         if (!(pkt->flags & POTR_FLAG_ENCRYPTED))
         {
             return POTR_ERR_PROTOCOL;
         }
+
         ret = potr_internal_certificate_key(ctx, NULL, pkt, 0, derived_key);
         if (ret != POTR_OK)
         {
             cplat_secure_zero(derived_key, sizeof(derived_key));
             return ret;
         }
+
         key = derived_key;
     }
     else if (ctx->service.encrypt_enabled || (pkt->flags & POTR_FLAG_ENCRYPTED))
     {
         key = ctx->service.encrypt_key;
     }
+
     if (!(pkt->flags & (POTR_FLAG_DATA | POTR_FLAG_PING | POTR_FLAG_REPORT | POTR_FLAG_FLOW_CONTROL)))
     {
         plaintext = dummy;
         capacity = sizeof(dummy);
     }
+
     ret = potr_internal_packet_open(pkt, wire_hdr, key, plaintext, capacity);
     cplat_secure_zero(derived_key, sizeof(derived_key));
+
     if (ret != POTR_OK)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "%s[service_id=%" PRId64 " path=%d]: authentication failed result=%d",
                    log_prefix, ctx->service.service_id, path_idx, ret);
     }
+
     return ret;
 }
 
@@ -81,16 +88,19 @@ int thread_recv_replay_packet(potr_internal_replay_window *window, const potr_pa
     int ret;
 
     memcpy(&flags, wire_header + POTR_PACKET_FLAGS_OFFSET, sizeof(flags));
+
     if (!(cplat_ntoh16(flags) & POTR_FLAG_ENCRYPTED))
     {
         return POTR_OK;
     }
+
     ret = potr_internal_replay_window_accept(window, packet);
     if (ret != POTR_OK)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "replay: dropping session=%u counter=%" PRIu64,
                    (unsigned)packet->session_id, packet->tx_counter);
     }
+
     return ret;
 }
 
@@ -127,6 +137,7 @@ int thread_recv_check_src_addr(const potr_context *ctx, const cplat_ipv4_endpoin
         {
             return 1;
         }
+
         for (i = 0; i < ctx->n_path; i++)
         {
             if (sender->address == ctx->dst_addr_resolved[i])
@@ -134,6 +145,7 @@ int thread_recv_check_src_addr(const potr_context *ctx, const cplat_ipv4_endpoin
                 return 1;
             }
         }
+
         return 0;
     }
 

@@ -459,6 +459,7 @@ int potr_internal_send_queue_wait_drained_until(potr_internal_send_queue *q, cpl
             result = POTR_ERR_IO;
             break;
         }
+
         if (order >= 0)
         {
             result = POTR_ERR_TIMEOUT;

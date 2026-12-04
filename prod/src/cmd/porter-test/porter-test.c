@@ -505,6 +505,7 @@ int main(int argc, char *argv[])
         (void)fprintf(stderr, "引数の解析の準備に失敗しました。\n");
         return EXIT_FAILURE;
     }
+
     /* 登録の失敗は直後の cplat_argparser_get_register_error_count() でまとめて検査するため、戻り値は明示的に破棄する。 */
     (void)cplat_argparser_register_flag("-h", "--help", "ヘルプを表示します。", &need_help);
     (void)cplat_argparser_register_option_string("-l", NULL, "level", "ログレベル。", 0, &log_level);
@@ -704,6 +705,7 @@ int main(int argc, char *argv[])
         int close_ret = potr_service_close(session.handle);
 
         session.is_open = 0;
+
         if (close_ret != POTR_OK)
         {
             (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
@@ -713,6 +715,7 @@ int main(int argc, char *argv[])
     }
 
     (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT, "終了しました。\n");
+
     /* callback の登録解除 API がなく main 終了処理後も実行され得るため、同じ永続ロック下で画面ハンドルを先に NULL 化してから破棄する。 */
     set_stop_target_screen(stop_lock, NULL);
     cplat_pinned_prompt_dispose(s_screen);
@@ -797,10 +800,12 @@ static void porter_test_shutdown_request_callback(const cplat_shutdown_event *ev
     if (stop_lock != NULL)
     {
         cplat_local_lock_lock(stop_lock, cplat_timespan_infinity());
+
         if (s_stop_target_screen != NULL)
         {
             stop_result = cplat_pinned_prompt_stop_input(s_stop_target_screen);
         }
+
         cplat_local_lock_unlock(stop_lock);
     }
 
@@ -1036,6 +1041,7 @@ static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, 
                                              "[サービス %" PRId64 "] path[%d] %s states={%s}\n", service_id, path_idx,
                                              event_str, states);
         }
+
         break;
     }
 
@@ -1069,15 +1075,19 @@ static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, 
 
             const int created = fp != NULL;
             int saved = 0;
+
             if (fp != NULL)
             {
                 saved = fwrite(data, 1, len, fp) == len;
+
                 if (fclose(fp) != 0)
                 {
                     saved = 0;
                 }
+
                 fp = NULL;
             }
+
             if (saved)
             {
                 (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
@@ -1134,6 +1144,7 @@ static void trace_console_hook(cplat_tracer_hook_entry *prev, cplat_tracer *hand
 
         /* 失敗時も既定の時刻文字列が格納され、表示の時刻欄だけが変わるため、戻り値は明示的に破棄する。 */
         (void)cplat_utc_time_format_rfc3339(timestamp, 3, ts, sizeof(ts));
+
         /* 利用者が画面で確認するトレースの表示であり、失敗を伝える先がないため、戻り値は明示的に破棄する。 */
         (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR, "%s %c %s\n", ts, lc, message);
     }
@@ -1395,6 +1406,7 @@ static int read_file_data(const char *path, unsigned char **data_out, size_t *le
 
     rewind(fp);
     read_count = fread(buf, 1, (size_t)file_size, fp);
+
     /* 読み取り専用のファイルを閉じるだけで、読み込みの成否は read_count で検査するため、戻り値は明示的に破棄する。 */
     (void)fclose(fp);
 
@@ -1631,6 +1643,7 @@ static void apply_burst_command(potr_context *handle, char *cursor)
 
     memcpy(buffer, BURST_MAGIC, BURST_MAGIC_SIZE);
     write_u32_le(buffer + BURST_MAGIC_SIZE + BURST_SEQ_SIZE, count);
+
     for (i = BURST_HEADER_SIZE; i < bytes; i++)
     {
         buffer[i] = (unsigned char)('a' + (i % BURST_PATTERN_ALPHABET_COUNT));
@@ -1645,6 +1658,7 @@ static void apply_burst_command(potr_context *handle, char *cursor)
                                      "burst 送信中: %u 件、%zu バイト、blocking=%d\n", count, bytes, blocking);
 
     started_at = monotonic_now();
+
     for (sequence = 0U; sequence < count; sequence++)
     {
         cplat_monotonic_time stall_started_at = {0};
@@ -1658,6 +1672,7 @@ static void apply_burst_command(potr_context *handle, char *cursor)
         }
 
         write_u32_le(buffer + BURST_MAGIC_SIZE, sequence);
+
         for (;;)
         {
             send_ret = potr_service_send(handle, POTR_PEER_NA, buffer, bytes, send_flags);
@@ -1711,6 +1726,7 @@ static void apply_burst_command(potr_context *handle, char *cursor)
         cplat_monotonic_time finished_at = monotonic_now();
         elapsed_ms = elapsed_milliseconds(&started_at, &finished_at);
     }
+
     cplat_free(buffer);
 
     if (result_code != POTR_OK)
@@ -1755,8 +1771,10 @@ static void ensure_tracer_started(void)
             (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
                                              "エラー: トレースの表示を開始できませんでした。\n");
         }
+
         return;
     }
+
     hook_entry = cplat_tracer_set_hook(tracer, trace_console_hook, &s_trace_level);
     if (hook_entry == NULL)
     {
@@ -1769,6 +1787,7 @@ static void ensure_tracer_started(void)
             (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
                                              "エラー: トレースの表示を開始できませんでした。\n");
         }
+
         return;
     }
 
@@ -1776,6 +1795,7 @@ static void ensure_tracer_started(void)
     if (ret != CPLAT_OK)
     {
         cplat_tracer_remove_hook(tracer, hook_entry);
+
         if (s_screen == NULL)
         {
             (void)fprintf(stderr, "エラー: トレースの表示を開始できませんでした (result=%d)。\n", ret);
@@ -1785,6 +1805,7 @@ static void ensure_tracer_started(void)
             (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
                                              "エラー: トレースの表示を開始できませんでした (result=%d)。\n", ret);
         }
+
         return;
     }
 

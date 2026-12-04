@@ -212,6 +212,7 @@ typedef enum potr_ping_state
     POTR_PING_STATE_NORMAL = 1,  /**< 正常: 定周期で PING を受信中。 */
     POTR_PING_STATE_ABNORMAL = 2 /**< 異常: PING タイムアウト (途絶)。 */
 } potr_ping_state;
+
 /** @} */
 
 /** @defgroup POTR_FLOW_CONTROL フロー制御

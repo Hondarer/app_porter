@@ -94,6 +94,7 @@ void potr_internal_config_resolve_health(const potr_service_def *service, const 
     {
         *interval_out = interval;
     }
+
     if (timeout_out != NULL)
     {
         *timeout_out = timeout;
@@ -135,6 +136,7 @@ int potr_internal_config_check_global(const potr_global_config *global, const po
             if (potr_internal_config_validate_time_setting(spec, 0, &setting, &issue_kind) == 0)
             {
                 found_err = 1;
+
                 if (report_field_issue(reporter, issue_kind, 0, 0, base_path, spec->name,
                                        (issue_kind == POTR_CONFIG_ISSUE_OUT_OF_RANGE) ? "time is out of range"
                                                                                       : "invalid time setting",
@@ -147,6 +149,7 @@ int potr_internal_config_check_global(const potr_global_config *global, const po
             {
                 tcp_health_timeout_valid = 1;
             }
+
             continue;
         }
 
@@ -159,6 +162,7 @@ int potr_internal_config_check_global(const potr_global_config *global, const po
         if (val < spec->min_val || val > spec->max_val)
         {
             found_err = 1;
+
             if (report_field_issue(reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, 0, 0, base_path, spec->name,
                                    "value is out of range", spec->expected) != POTR_OK)
             {
@@ -177,18 +181,21 @@ int potr_internal_config_check_global(const potr_global_config *global, const po
         for (scale_index = 1U; scale_index < (unsigned int)POTR_TCP_FIRST_PKT_TIMEOUT_SCALE; scale_index++)
         {
             cplat_timespan next_scaled_timeout;
+
             if (cplat_timespan_add(&scaled_timeout, &global->tcp_health_timeout.value, &next_scaled_timeout) !=
                 CPLAT_OK)
             {
                 scale_ok = 0;
                 break;
             }
+
             scaled_timeout = next_scaled_timeout;
         }
 
         if (scale_ok == 0)
         {
             found_err = 1;
+
             if (report_field_issue(reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, 0, 0, base_path, "tcp_health_timeout",
                                    "scaled TCP first-packet timeout is out of range",
                                    "3 * tcp_health_timeout must fit in cplat_timespan") != POTR_OK)
@@ -203,6 +210,7 @@ int potr_internal_config_check_global(const potr_global_config *global, const po
         global->max_message_size < (uint32_t)global->max_payload)
     {
         found_err = 1;
+
         if (report_field_issue(reporter, POTR_CONFIG_ISSUE_CONSTRAINT, 0, 0, base_path, "max_message_size",
                                "max_message_size must be at least max_payload",
                                "max_message_size >= max_payload") != POTR_OK)
@@ -243,6 +251,7 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
         if (src_nul_ok[i] == 0)
         {
             found_err = 1;
+
             if (report_indexed_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id, service_id,
                                            base_path, "src_addr", i, "string buffer is not NUL-terminated",
                                            "1..63 bytes") != POTR_OK)
@@ -255,6 +264,7 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
         if (dst_nul_ok[i] == 0)
         {
             found_err = 1;
+
             if (report_indexed_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id, service_id,
                                            base_path, "dst_addr", i, "string buffer is not NUL-terminated",
                                            "1..63 bytes") != POTR_OK)
@@ -268,6 +278,7 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
     {
         mcast_nul_ok = 0;
         found_err = 1;
+
         if (report_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id, service_id, base_path,
                                "multicast_group", "string buffer is not NUL-terminated",
                                "IPv4 multicast address (224.0.0.0..239.255.255.255)") != POTR_OK)
@@ -280,6 +291,7 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
     {
         bcast_nul_ok = 0;
         found_err = 1;
+
         if (report_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id, service_id, base_path,
                                "broadcast_addr", "string buffer is not NUL-terminated", "IPv4 address") != POTR_OK)
         {
@@ -300,6 +312,7 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
         if (has_s_err(errors, POTR_CONFIG_SFIELD_TYPE) == 0 && type_ok == 0)
         {
             found_err = 1;
+
             if (report_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id, service_id, base_path,
                                    "type", "unsupported service type", table[0].expected) != POTR_OK)
             {
@@ -324,12 +337,14 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
                 if (eff_ttl < 1U || eff_ttl > UINT8_MAX)
                 {
                     found_err = 1;
+
                     if (report_field_issue(reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, has_service_id, service_id,
                                            base_path, spec->name, "value is out of range", spec->expected) != POTR_OK)
                     {
                         return POTR_ERR_OUT_OF_MEMORY;
                     }
                 }
+
                 continue;
             }
 
@@ -341,6 +356,7 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
                 if (potr_internal_config_validate_time_setting(spec, 1, &setting, &issue_kind) == 0)
                 {
                     found_err = 1;
+
                     if (report_field_issue(reporter, issue_kind, has_service_id, service_id, base_path, spec->name,
                                            (issue_kind == POTR_CONFIG_ISSUE_OUT_OF_RANGE) ? "time is out of range"
                                                                                           : "invalid time setting",
@@ -349,6 +365,7 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
                         return POTR_ERR_OUT_OF_MEMORY;
                     }
                 }
+
                 continue;
             }
 
@@ -357,6 +374,7 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
             {
                 continue;
             }
+
             if (spec->allow_minus_one != 0 && val == POTR_FLOW_CONTROL_DISABLED)
             {
                 continue;
@@ -365,6 +383,7 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
             if (val < spec->min_val || val > spec->max_val)
             {
                 found_err = 1;
+
                 if (report_field_issue(reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, has_service_id, service_id, base_path,
                                        spec->name, "value is out of range", spec->expected) != POTR_OK)
                 {
@@ -379,6 +398,7 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
             if (pg > POTR_MAX_PATH_GROUP)
             {
                 found_err = 1;
+
                 if (report_indexed_field_issue(reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, has_service_id, service_id,
                                                base_path, "path_group", i, "value is out of range", "1..4") != POTR_OK)
                 {
@@ -388,6 +408,7 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
             else if (type_ok != 0 && is_raw_type(service->type) && pg >= 2U)
             {
                 found_err = 1;
+
                 if (report_indexed_field_issue(reporter, POTR_CONFIG_ISSUE_NOT_APPLICABLE, has_service_id, service_id,
                                                base_path, "path_group", i, "key is not applicable to RAW service type",
                                                NULL) != POTR_OK)
@@ -406,6 +427,7 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
             if (service->multicast_group[0] == '\0')
             {
                 found_err = 1;
+
                 if (report_field_issue(reporter, POTR_CONFIG_ISSUE_MISSING, has_service_id, service_id, base_path,
                                        "multicast_group", "required key is missing",
                                        "IPv4 multicast address (224.0.0.0..239.255.255.255)") != POTR_OK)
@@ -423,6 +445,7 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
                     const char *msg = (is_syntax != 0) ? "invalid IPv4 multicast address"
                                                        : "multicast_group is outside 224.0.0.0..239.255.255.255";
                     found_err = 1;
+
                     if (report_field_issue(reporter, kind, has_service_id, service_id, base_path, "multicast_group",
                                            msg, "IPv4 multicast address (224.0.0.0..239.255.255.255)") != POTR_OK)
                     {
@@ -440,6 +463,7 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
             if (cplat_ipv4_parse(service->broadcast_addr, &tmp_ip) != CPLAT_OK)
             {
                 found_err = 1;
+
                 if (report_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id, service_id, base_path,
                                        "broadcast_addr", "invalid IPv4 address", "IPv4 address") != POTR_OK)
                 {
@@ -508,6 +532,7 @@ int potr_internal_config_check_all(const potr_global_config *global, const potr_
     {
         return POTR_ERR_OUT_OF_MEMORY;
     }
+
     if (ret_global != POTR_OK)
     {
         has_err = 1;
@@ -519,6 +544,7 @@ int potr_internal_config_check_all(const potr_global_config *global, const potr_
     {
         return POTR_ERR_OUT_OF_MEMORY;
     }
+
     if (ret_service != POTR_OK)
     {
         has_err = 1;
@@ -570,6 +596,7 @@ int potr_internal_config_validate_time_setting(const potr_internal_config_field_
         {
             return 1;
         }
+
         *issue_kind_out = POTR_CONFIG_ISSUE_INVALID_VALUE;
         return 0;
     }
@@ -595,6 +622,7 @@ int potr_internal_config_validate_time_setting(const potr_internal_config_field_
 
     minimum.tv_sec = (int64_t)(spec->min_val / 1000U);
     minimum.tv_nsec = (int64_t)(spec->min_val % 1000U) * INT64_C(1000000);
+
     if (cplat_timespan_compare(&setting->value, &minimum, &order) != CPLAT_OK || order < 0)
     {
         *issue_kind_out = POTR_CONFIG_ISSUE_OUT_OF_RANGE;
@@ -605,6 +633,7 @@ int potr_internal_config_validate_time_setting(const potr_internal_config_field_
     {
         maximum.tv_sec = (int64_t)(spec->max_val / 1000U);
         maximum.tv_nsec = (int64_t)(spec->max_val % 1000U) * INT64_C(1000000);
+
         if (cplat_timespan_compare(&setting->value, &maximum, &order) != CPLAT_OK || order > 0)
         {
             *issue_kind_out = POTR_CONFIG_ISSUE_OUT_OF_RANGE;
@@ -659,6 +688,7 @@ static int report_field_issue(potr_internal_config_reporter *reporter, potr_conf
         {
             return ret;
         }
+
         potr_internal_config_report_issue(reporter, kind, has_service_id, service_id, path_buf.ptr, message, expected,
                                           0U, 0U);
         potr_internal_config_path_dispose(&path_buf);
@@ -679,6 +709,7 @@ static int report_indexed_field_issue(potr_internal_config_reporter *reporter, p
     char key_buf[32];
 
     (void)snprintf(key_buf, sizeof(key_buf), "%s%zu", prefix, idx + 1U);
+
     /* 32 byte バッファーに 1..8 番の経路キー名は必ず収まるため、戻り値は明示的に破棄する */
 
     return report_field_issue(reporter, kind, has_service_id, service_id, base_path, key_buf, message, expected);
@@ -694,6 +725,7 @@ static uint32_t read_u32_field(const void *base, const potr_internal_config_fiel
         memcpy(&v, ptr, sizeof(v));
         return (uint32_t)v;
     }
+
     if (spec->kind == POTR_CONFIG_VAL_U16)
     {
         uint16_t v = 0U;
@@ -713,6 +745,7 @@ static potr_time_setting read_time_setting_field(const void *base, const potr_in
     potr_time_setting setting = {0};
     const uint8_t *ptr = (const uint8_t *)base + spec->offset;
     memcpy(&setting, ptr, sizeof(setting));
+
     return setting;
 }
 
@@ -723,6 +756,7 @@ static int check_ipv4_multicast_string(const char *text, int *is_syntax_err)
     uint32_t first_octet;
 
     *is_syntax_err = 0;
+
     if (cplat_ipv4_parse(text, &net_ip) != CPLAT_OK)
     {
         *is_syntax_err = 1;
@@ -770,6 +804,7 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
         if (src_occ[0] == 0)
         {
             *found_err = 1;
+
             if (report_field_issue(reporter, POTR_CONFIG_ISSUE_MISSING, has_service_id, service_id, service_path,
                                    "src_addr1", "required key is missing", "1..63 bytes") != POTR_OK)
             {
@@ -782,6 +817,7 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
             if (i >= consec && src_occ[i] != 0 && has_src_err(errors, i) == 0)
             {
                 *found_err = 1;
+
                 if (report_indexed_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id, service_id,
                                                service_path, "src_addr", i, "path numbers must be contiguous from 1",
                                                NULL) != POTR_OK)
@@ -799,6 +835,7 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
                     const char *msg =
                         (i == 0U) ? "required key is missing" : "dst_addr is required for configured src_addr";
                     *found_err = 1;
+
                     if (report_indexed_field_issue(reporter, kind, has_service_id, service_id, service_path, "dst_addr",
                                                    i, msg, "1..63 bytes") != POTR_OK)
                     {
@@ -808,6 +845,7 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
                 else if (i >= consec && dst_occ[i] != 0 && has_dst_err(errors, i) == 0)
                 {
                     *found_err = 1;
+
                     if (report_indexed_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id,
                                                    service_id, service_path, "dst_addr", i,
                                                    "path address requires corresponding src_addr", NULL) != POTR_OK)
@@ -821,6 +859,7 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
                 if (i >= consec && dst_occ[i] != 0 && has_dst_err(errors, i) == 0)
                 {
                     *found_err = 1;
+
                     if (report_indexed_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id,
                                                    service_id, service_path, "dst_addr", i,
                                                    "path address requires corresponding src_addr", NULL) != POTR_OK)
@@ -834,6 +873,7 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
                 has_pg_err(errors, i) == 0)
             {
                 *found_err = 1;
+
                 if (report_indexed_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id, service_id,
                                                service_path, "path_group", i, "path_group requires corresponding path",
                                                NULL) != POTR_OK)
@@ -857,6 +897,7 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
             if (src_occ[0] != 0)
             {
                 *found_err = 1;
+
                 if (report_field_issue(reporter, POTR_CONFIG_ISSUE_MISSING, has_service_id, service_id, service_path,
                                        "dst_addr1", "static unicast_bidir requires dst_addr1",
                                        "1..63 bytes") != POTR_OK)
@@ -867,6 +908,7 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
             else if ((roles & POTR_CONFIG_ROLE_SENDER) != 0U)
             {
                 *found_err = 1;
+
                 if (report_field_issue(reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id, service_path,
                                        "dst_addr1", "unicast_bidir sender requires dst_addr1",
                                        "1..63 bytes") != POTR_OK)
@@ -883,6 +925,7 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
                 if (dst_occ[i] != 0 && has_dst_err(errors, i) == 0)
                 {
                     *found_err = 1;
+
                     if (report_indexed_field_issue(
                             reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id, service_path,
                             "dst_addr", i, "dynamic unicast_bidir receiver only supports path 1", NULL) != POTR_OK)
@@ -890,9 +933,11 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
                         return POTR_ERR_OUT_OF_MEMORY;
                     }
                 }
+
                 if (src_occ[i] != 0 && has_src_err(errors, i) == 0)
                 {
                     *found_err = 1;
+
                     if (report_indexed_field_issue(
                             reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id, service_path,
                             "src_addr", i, "dynamic unicast_bidir receiver only supports path 1", NULL) != POTR_OK)
@@ -900,9 +945,11 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
                         return POTR_ERR_OUT_OF_MEMORY;
                     }
                 }
+
                 if (is_json_config != 0 && has_explicit_pg(errors, i) != 0 && has_pg_err(errors, i) == 0)
                 {
                     *found_err = 1;
+
                     if (report_indexed_field_issue(
                             reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id, service_path,
                             "path_group", i, "dynamic unicast_bidir receiver only supports path 1", NULL) != POTR_OK)
@@ -910,12 +957,14 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
                         return POTR_ERR_OUT_OF_MEMORY;
                     }
                 }
+
                 continue;
             }
 
             if (i >= consec && dst_occ[i] != 0 && has_dst_err(errors, i) == 0)
             {
                 *found_err = 1;
+
                 if (report_indexed_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id, service_id,
                                                service_path, "dst_addr", i, "path numbers must be contiguous from 1",
                                                NULL) != POTR_OK)
@@ -927,6 +976,7 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
             if (src_occ[0] != 0 && (roles & POTR_CONFIG_ROLE_RECEIVER) != 0U && i < consec && src_occ[i] == 0)
             {
                 *found_err = 1;
+
                 if (report_indexed_field_issue(
                         reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id, service_path, "src_addr", i,
                         "static unicast_bidir receiver requires src_addr for all paths", "1..63 bytes") != POTR_OK)
@@ -937,6 +987,7 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
             else if (i >= consec && src_occ[i] != 0 && has_src_err(errors, i) == 0)
             {
                 *found_err = 1;
+
                 if (report_indexed_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id, service_id,
                                                service_path, "src_addr", i,
                                                "path address requires corresponding dst_addr", NULL) != POTR_OK)
@@ -949,6 +1000,7 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
                 has_pg_err(errors, i) == 0)
             {
                 *found_err = 1;
+
                 if (report_indexed_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id, service_id,
                                                service_path, "path_group", i, "path_group requires corresponding path",
                                                NULL) != POTR_OK)
@@ -967,6 +1019,7 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
                 if (dst_occ[i] != 0 && has_dst_err(errors, i) == 0)
                 {
                     *found_err = 1;
+
                     if (report_indexed_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id,
                                                    service_id, service_path, "dst_addr", i,
                                                    "path numbers must be contiguous from 1", NULL) != POTR_OK)
@@ -974,9 +1027,11 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
                         return POTR_ERR_OUT_OF_MEMORY;
                     }
                 }
+
                 if (is_json_config != 0 && has_explicit_pg(errors, i) != 0 && has_pg_err(errors, i) == 0)
                 {
                     *found_err = 1;
+
                     if (report_indexed_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id,
                                                    service_id, service_path, "path_group", i,
                                                    "path_group requires corresponding path", NULL) != POTR_OK)
@@ -992,11 +1047,13 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
             {
                 consec++;
             }
+
             for (i = consec; i < (size_t)POTR_MAX_PATH; i++)
             {
                 if (dst_occ[i] != 0 && has_dst_err(errors, i) == 0)
                 {
                     *found_err = 1;
+
                     if (report_indexed_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id,
                                                    service_id, service_path, "dst_addr", i,
                                                    "path numbers must be contiguous from 1", NULL) != POTR_OK)
@@ -1004,9 +1061,11 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
                         return POTR_ERR_OUT_OF_MEMORY;
                     }
                 }
+
                 if (is_json_config != 0 && has_explicit_pg(errors, i) != 0 && has_pg_err(errors, i) == 0)
                 {
                     *found_err = 1;
+
                     if (report_indexed_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id,
                                                    service_id, service_path, "path_group", i,
                                                    "path_group requires corresponding path", NULL) != POTR_OK)
@@ -1027,6 +1086,7 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
         if (dst_occ[0] == 0)
         {
             *found_err = 1;
+
             if (report_field_issue(reporter, POTR_CONFIG_ISSUE_MISSING, has_service_id, service_id, service_path,
                                    "dst_addr1", "required key is missing", "1..63 bytes") != POTR_OK)
             {
@@ -1039,6 +1099,7 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
             if (dst_occ[i] != 0 && has_dst_err(errors, i) == 0)
             {
                 *found_err = 1;
+
                 if (report_indexed_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id, service_id,
                                                service_path, "dst_addr", i, "path numbers must be contiguous from 1",
                                                NULL) != POTR_OK)
@@ -1046,9 +1107,11 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
                     return POTR_ERR_OUT_OF_MEMORY;
                 }
             }
+
             if (src_occ[i] != 0 && has_src_err(errors, i) == 0)
             {
                 *found_err = 1;
+
                 if (report_indexed_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id, service_id,
                                                service_path, "src_addr", i,
                                                "path address requires corresponding dst_addr", NULL) != POTR_OK)
@@ -1056,9 +1119,11 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
                     return POTR_ERR_OUT_OF_MEMORY;
                 }
             }
+
             if (is_json_config != 0 && has_explicit_pg(errors, i) != 0 && has_pg_err(errors, i) == 0)
             {
                 *found_err = 1;
+
                 if (report_indexed_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id, service_id,
                                                service_path, "path_group", i, "path_group requires corresponding path",
                                                NULL) != POTR_OK)
@@ -1100,6 +1165,7 @@ static int validate_auth_combinations(const potr_service_def *service, uint32_t 
         has_s_err(errors, POTR_CONFIG_SFIELD_CERT_FILE) == 0)
     {
         *found_err = 1;
+
         if (report_field_issue(reporter, POTR_CONFIG_ISSUE_MISSING, has_service_id, service_id, service_path,
                                "cert_file", "cert_file is required for cert auth", "non-empty string") != POTR_OK)
         {
@@ -1111,6 +1177,7 @@ static int validate_auth_combinations(const potr_service_def *service, uint32_t 
         has_s_err(errors, POTR_CONFIG_SFIELD_KEY_FILE) == 0)
     {
         *found_err = 1;
+
         if (report_field_issue(reporter, POTR_CONFIG_ISSUE_MISSING, has_service_id, service_id, service_path,
                                "key_file", "key_file is required for cert auth", "non-empty string") != POTR_OK)
         {
@@ -1125,15 +1192,18 @@ static int validate_auth_combinations(const potr_service_def *service, uint32_t 
         if (service->ca_file != NULL && service->ca_file[0] == '\0')
         {
             *found_err = 1;
+
             if (report_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id, service_id, service_path,
                                    "ca_file", "string must not be empty", "non-empty string") != POTR_OK)
             {
                 return POTR_ERR_OUT_OF_MEMORY;
             }
         }
+
         if (service->crl_file != NULL && effective_has_ca == 0)
         {
             *found_err = 1;
+
             if (report_field_issue(reporter, POTR_CONFIG_ISSUE_NOT_APPLICABLE, has_service_id, service_id, service_path,
                                    "crl_file", "crl_file requires ca_file", NULL) != POTR_OK)
             {
@@ -1143,6 +1213,7 @@ static int validate_auth_combinations(const potr_service_def *service, uint32_t 
         else if (service->crl_file != NULL && service->crl_file[0] == '\0')
         {
             *found_err = 1;
+
             if (report_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id, service_id, service_path,
                                    "crl_file", "string must not be empty", "non-empty string") != POTR_OK)
             {
@@ -1153,6 +1224,7 @@ static int validate_auth_combinations(const potr_service_def *service, uint32_t 
         if (service->pinned_cert_count > 0U && service->pinned_certs == NULL)
         {
             *found_err = 1;
+
             if (report_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id, service_id, service_path,
                                    "pinned_certs", "pinned_certs array is NULL with non-zero count", NULL) != POTR_OK)
             {
@@ -1162,17 +1234,20 @@ static int validate_auth_combinations(const potr_service_def *service, uint32_t 
         else
         {
             size_t i;
+
             for (i = 0U; i < service->pinned_cert_count; i++)
             {
                 if (service->pinned_certs[i] == NULL || service->pinned_certs[i][0] == '\0')
                 {
                     *found_err = 1;
+
                     if (report_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id, service_id,
                                            service_path, "pinned_certs", "pinned_certs contains empty entry",
                                            "non-empty string") != POTR_OK)
                     {
                         return POTR_ERR_OUT_OF_MEMORY;
                     }
+
                     break;
                 }
             }
@@ -1181,6 +1256,7 @@ static int validate_auth_combinations(const potr_service_def *service, uint32_t 
         if (service->peer_name_count > 0U && service->peer_names == NULL)
         {
             *found_err = 1;
+
             if (report_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id, service_id, service_path,
                                    "peer_names", "peer_names array is NULL with non-zero count", NULL) != POTR_OK)
             {
@@ -1190,17 +1266,20 @@ static int validate_auth_combinations(const potr_service_def *service, uint32_t 
         else
         {
             size_t i;
+
             for (i = 0U; i < service->peer_name_count; i++)
             {
                 if (service->peer_names[i] == NULL || service->peer_names[i][0] == '\0')
                 {
                     *found_err = 1;
+
                     if (report_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id, service_id,
                                            service_path, "peer_names", "peer_names contains empty entry",
                                            "non-empty string") != POTR_OK)
                     {
                         return POTR_ERR_OUT_OF_MEMORY;
                     }
+
                     break;
                 }
             }
@@ -1211,6 +1290,7 @@ static int validate_auth_combinations(const potr_service_def *service, uint32_t 
         has_s_err(errors, POTR_CONFIG_SFIELD_CA_FILE) == 0 && has_s_err(errors, POTR_CONFIG_SFIELD_PINNED_CERTS) == 0)
     {
         *found_err = 1;
+
         if (report_field_issue(reporter, POTR_CONFIG_ISSUE_MISSING, has_service_id, service_id, service_path, "ca_file",
                                "either ca_file or pinned_certs is required for cert auth", NULL) != POTR_OK)
         {
@@ -1222,6 +1302,7 @@ static int validate_auth_combinations(const potr_service_def *service, uint32_t 
         has_s_err(errors, POTR_CONFIG_SFIELD_PEER_NAMES) == 0)
     {
         *found_err = 1;
+
         if (report_field_issue(reporter, POTR_CONFIG_ISSUE_MISSING, has_service_id, service_id, service_path,
                                "peer_names", "peer_names is required when ca_file is specified",
                                "array of non-empty strings") != POTR_OK)
@@ -1234,6 +1315,7 @@ static int validate_auth_combinations(const potr_service_def *service, uint32_t 
         has_s_err(errors, POTR_CONFIG_SFIELD_SRC_PORT) == 0 && service->src_port == 0U)
     {
         *found_err = 1;
+
         if (report_field_issue(reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id, service_path,
                                "src_port", "one-way UDP sender with cert auth requires src_port >= 1",
                                "1..65535") != POTR_OK)
@@ -1270,6 +1352,7 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
     if ((disabled_err & (1U << 1U)) != 0U && has_s_err(errors, POTR_CONFIG_SFIELD_FC_SUPPRESS_PERCENT) == 0)
     {
         *found_err = 1;
+
         if (report_field_issue(reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, has_service_id, service_id, service_path,
                                "flow_control_suppress_percent",
                                "POTR_FLOW_CONTROL_DISABLED is not allowed for this field", "0..100") != POTR_OK)
@@ -1277,9 +1360,11 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
             return POTR_ERR_OUT_OF_MEMORY;
         }
     }
+
     if ((disabled_err & (1U << 2U)) != 0U && has_s_err(errors, POTR_CONFIG_SFIELD_FC_RESUME_PERCENT) == 0)
     {
         *found_err = 1;
+
         if (report_field_issue(reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, has_service_id, service_id, service_path,
                                "flow_control_resume_percent",
                                "POTR_FLOW_CONTROL_DISABLED is not allowed for this field", "0..99") != POTR_OK)
@@ -1291,6 +1376,7 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
     if ((disabled_err & (1U << 3U)) != 0U && has_s_err(errors, POTR_CONFIG_SFIELD_FC_REQUEST_INTERVAL) == 0)
     {
         *found_err = 1;
+
         if (report_field_issue(reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, has_service_id, service_id, service_path,
                                "flow_control_request_interval",
                                "POTR_FLOW_CONTROL_DISABLED is not allowed for this field",
@@ -1303,6 +1389,7 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
     if ((disabled_err & (1U << 4U)) != 0U && has_s_err(errors, POTR_CONFIG_SFIELD_FC_REQUEST_LIFETIME) == 0)
     {
         *found_err = 1;
+
         if (report_field_issue(reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, has_service_id, service_id, service_path,
                                "flow_control_request_lifetime",
                                "POTR_FLOW_CONTROL_DISABLED is not allowed for this field",
@@ -1315,6 +1402,7 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
     if ((disabled_err & (1U << 5U)) != 0U && has_s_err(errors, POTR_CONFIG_SFIELD_FC_GRACE) == 0)
     {
         *found_err = 1;
+
         if (report_field_issue(reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, has_service_id, service_id, service_path,
                                "flow_control_grace", "POTR_FLOW_CONTROL_DISABLED is not allowed for this field",
                                "positive duration") != POTR_OK)
@@ -1322,9 +1410,11 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
             return POTR_ERR_OUT_OF_MEMORY;
         }
     }
+
     if ((disabled_err & (1U << 6U)) != 0U && has_s_err(errors, POTR_CONFIG_SFIELD_FC_FEEDBACK_PERCENT) == 0)
     {
         *found_err = 1;
+
         if (report_field_issue(reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, has_service_id, service_id, service_path,
                                "flow_control_feedback_percent",
                                "POTR_FLOW_CONTROL_DISABLED is not allowed for this field", "0..100") != POTR_OK)
@@ -1341,6 +1431,7 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
         fc.resume_percent < 100U && fc.resume_percent >= fc.suppress_percent)
     {
         *found_err = 1;
+
         if (report_field_issue(reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id, service_path,
                                "flow_control_resume_percent",
                                "effective flow_control_resume_percent must be less than flow_control_suppress_percent",
@@ -1354,6 +1445,7 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
               has_s_err(errors, POTR_CONFIG_SFIELD_FC_REQUEST_INTERVAL);
     life_err = has_g_err(errors, POTR_CONFIG_GFIELD_FC_REQUEST_LIFETIME) ||
                has_s_err(errors, POTR_CONFIG_SFIELD_FC_REQUEST_LIFETIME);
+
     {
         int order = 1;
         int compared = cplat_timespan_compare(&fc.request_lifetime, &fc.request_interval, &order) == CPLAT_OK;
@@ -1361,6 +1453,7 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
         if (!int_err && !life_err && (disabled_err & ((1U << 3U) | (1U << 4U))) == 0U && compared != 0 && order <= 0)
         {
             *found_err = 1;
+
             if (report_field_issue(reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id, service_path,
                                    "flow_control_request_lifetime",
                                    "effective flow_control_request_lifetime must exceed flow_control_request_interval",
@@ -1381,6 +1474,7 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
         if (margin < (uint64_t)global->max_message_size)
         {
             *found_err = 1;
+
             if (report_field_issue(reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id, service_path,
                                    "flow_control_capacity",
                                    "capacity margin above suppress threshold must be at least max_message_size",
@@ -1400,6 +1494,7 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
          (eff_health_interval->value.tv_sec == 0 && eff_health_interval->value.tv_nsec == 0)))
     {
         *found_err = 1;
+
         if (report_field_issue(reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id, service_path,
                                "health_interval",
                                "multicast/broadcast receiver with flow control requires a positive health_interval",
