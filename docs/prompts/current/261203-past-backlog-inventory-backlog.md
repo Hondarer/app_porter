@@ -1,11 +1,11 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-03 JST
-最終更新エージェント: claude code (主セッション session_01KJc53RVYNGgfcitng7LYAm から起動したサブエージェント)
+最終更新日時: 2026-12-05 02:26:00 JST
+最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53QawnvdanraeLsNLWw
 稼働 OS: Linux (WSL)
 上流文書: 転記元の past の残課題一覧 `../past/261123-porter-remaining-backlog-phase2-backlog.md`、`../past/261115-porter-multicast-src-contract-backlog.md`、`../past/261115-porter-reject-recovery-backlog.md`。この文書は、過去の残課題の棚卸し (2026-12-03) の結果を移管したもので、専用の全体管理文書・最終仕様はありません。
-下流文書: この残課題一覧を対策する継続作業が開始された場合は、その全体管理文書・検討用 Markdown・最終仕様・残課題一覧のパスを追記します。未作成の場合や、削除されている場合があります。
+下流文書: この残課題一覧を対策する継続作業が開始された場合は、その全体管理文書・検討用 Markdown・最終仕様・残課題一覧のパスを追記します。未作成の場合や、削除されている場合があります。継続案件 (BL-006): `../../../../../framework/makefw/docs/prompts/current/261205-makefw-windows-long-path-overview.md` (全体管理文書)、`../../../../../framework/makefw/docs/prompts/current/261205-makefw-windows-long-path-discussion.md` (検討用 Markdown)、`../../../../../framework/makefw/docs/prompts/current/261205-makefw-windows-long-path-design.md` (最終仕様)。
 再開手順: このファイルを開いたエージェントは、作業の前に agree-before-implement スキルを読み込んでください。「整理状態」が「随時追記中」であれば、案件の作業中です。気付いた事項を追記し、第 3 ゲートの前に文書を再構築して整理します。上流文書が存在する場合は、各課題の背景と見送りの判断を上流文書で確認します。存在しない場合は、この文書を単体の残課題一覧として扱います。このファイルの残課題を参照して新たな成果物の作成または更新を始めるときは、元案件の再開とは別の作業として扱います。その開始には agree-before-implement を原則として使い、新しい全体管理文書と検討用 Markdown から開始してください。継続作業によってこのファイルの残課題を対策する場合は、このファイルや各項目の記載を削除することなく、継続作業の開始時 (全体管理文書と検討用 Markdown の作成時) から検討・設計・実装・整理の各段階において、このファイルのメタ情報、各項目の状態、および経緯と対処を随時更新することを原則とします。また、フェーズ分けした対策で対処できていない項目がある場合は、当該継続作業の backlog にも必ず転記し、最新作業の backlog を見れば残件が把握できるようにしてください。最終更新エージェントのセッション情報や稼働 OS・最終更新日時が参照可能であれば再開時のコンテキストや環境差分の把握に利用し、別エージェントや別環境・別 OS からの引き継ぎ、担当変更によりセッションが見つからない場合も異常とせず、文書の記載から継続してください。
 -->
 
@@ -39,7 +39,7 @@ Table: 移管した残課題
 | BL-003 | Linux の 5,000 byte・待ち合わせ・1 スレッドの TCP 送信で処理件数が対策前より約 17% 低い | 同 BL-004 | 低 | 未着手 |
 | BL-004 | Windows の圧縮送信の処理件数が測定ごとに大きく変わる | 同 BL-005 | 低 | 未着手 |
 | BL-005 | multicast の多数の受信者での確認を、複数のホストで行っていない | 同 BL-006 | 低 | 未着手 |
-| BL-006 | Windows のコンパイルのコマンド行が、ソースの一覧の全体を展開する (makefw の _msvc_compile.mk) | 同 BL-007 | 中 | 未着手 |
+| BL-006 | Windows のコンパイルのコマンド行が、ソースの一覧の全体を展開する (makefw の _msvc_compile.mk) | 同 BL-007 | 中 | 対応中 (継続案件 261205-makefw-windows-long-path) |
 | BL-007 | Windows で、N 対 1 の送出上限を有効にすると、処理件数が約 10% 下がる | 同 BL-008 | 低 | 未着手 |
 | BL-008 | Windows で、Registered I/O の送信だけに使う専用のソケットによる一括の送信が未検討 | 同 BL-011 | 低 | 未着手 |
 | BL-009 | Windows の一括の送信の性能の基準の扱いが未確定 | 同 BL-012 | 低 | 未着手 |
@@ -232,7 +232,7 @@ Table: 移管した残課題
 
 - **転記元**: `../past/261123-porter-remaining-backlog-phase2-backlog.md` の BL-007 (2026-12-03 の棚卸しで転記。「一部有効」で、porter 側の回避は済み、makefw 側の一般的な懸念が残る)
 - **見送り理由**: 転記元の案件の対策範囲外。
-- **継続作業での経緯と対処**: なし。
+- **継続作業での経緯と対処**: 2026-12-05 に継続案件 `261205-makefw-windows-long-path` (`framework/makefw`) で検討を開始しました (状態: 検討中)。 2026-12-05 の最終仕様 (`../../../../../framework/makefw/docs/prompts/current/261205-makefw-windows-long-path-design.md`) で、パスの正規化の変更の後に MSVC のコンパイルのレシピの長さを確かめ、MSYS の切り詰めに達しなければ閉じ、達すれば応答ファイルで渡すと決めました (状態: 対応中)。
 
 ### 影響範囲とリスク
 
