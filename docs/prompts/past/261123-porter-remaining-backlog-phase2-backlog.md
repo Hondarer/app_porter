@@ -477,6 +477,7 @@ Table: 残課題一覧
     - 2026-12-04: makefw fdc9786 と testfw 9cc0c7d の修正を Windows で確かめました。testfw の bin_test の一括の実行が 133 件成功 (省略 3 件) し、porter の make と certificateTest の make test (33 件成功) が成功しました。内容のある .warn はありません。
     - 2026-12-04: CI 47164785105 では Windows だけが失敗し、certificateTest は実行されませんでした。makefw のパスの正規化が使う $(abspath) が、PATH_MAX (mingw の make では 260) 以上の長さのパスを黙って捨て、testfw のテストの ADD_SRCS が空になりました。47112585492 の同じテストの失敗も同じ原因です。$(abspath) を使わず字句的に畳むように直し (makefw fadf311)、テストの診断を改善しました (testfw f1550a4)。
     - 2026-12-04: makefw fadf311 と testfw f1550a4 の修正を Windows で確かめました。CI とほぼ同じ長さの TEMP で、修正前は CI と同じく失敗し、修正後は合格しました。certificateTest の make test は 33 件成功しました。TEMP をさらに長くすると別の制約 (MAX_PATH) で失敗することが分かり、ルートの案件 `261130-consumable-backlog-items-phase2` の残課題 BL-009 に記録しました。
+    - 2026-12-04: makefw fadf311 と testfw f1550a4 を含む CI 47219446999 (ルート 7f2932c0) が、Windows を含むすべてのジョブで成功しました。Windows でも certificateTest の 33 件が成功し、警告のまとめは 0 件です。
 
 ### 影響範囲とリスク
 
