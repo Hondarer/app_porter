@@ -28,10 +28,10 @@ Table: 残課題一覧
 | 課題 ID | 題名 | 区分 | 優先度 / 影響度 | 状態 |
 | --- | --- | --- | --- | --- |
 | BL-001 | `unicast` の処理件数が、同じ条件の `tcp` を下回る (5,000 byte のメッセージで 0.23 倍) | 検討時見送り | 高 | 対応済み (継続案件 261123-porter-remaining-backlog で主因を対策し、5,000 byte・送信の指定なしの比は 0.62 になった。待ち合わせを指定した 5,000 byte に残る差 (0.47) は、`../current/261123-porter-remaining-backlog-backlog.md` の BL-010 へ転記。2026-11-23 に同案件の第 3 ゲートで承認) |
-| BL-002 | `multicast` の多数の受信者での確認を、複数のホストで行っていない | 検討時見送り | 低 | 次フェーズへ転記 (継続案件 261123-porter-remaining-backlog では扱わない。`../current/261123-porter-remaining-backlog-backlog.md` の BL-006 へ転記) |
-| BL-003 | Windows のビルドで、1 つのディレクトリのソースが多いと、コンパイルのコマンド行が長さの上限を超える | 作業中の気付き | 中 | 次フェーズへ転記 (継続案件 261123-porter-remaining-backlog では扱わない。`../current/261123-porter-remaining-backlog-backlog.md` の BL-007 へ転記) |
+| BL-002 | `multicast` の多数の受信者での確認を、複数のホストで行っていない | 検討時見送り | 低 | 移管済 (261123-porter-remaining-backlog-phase2-backlog.md の BL-006 を経て ../current/261203-past-backlog-inventory-backlog.md の BL-005)。それまでの状態: 次フェーズへ転記 (継続案件 261123-porter-remaining-backlog では扱わない。`../current/261123-porter-remaining-backlog-backlog.md` の BL-006 へ転記) |
+| BL-003 | Windows のビルドで、1 つのディレクトリのソースが多いと、コンパイルのコマンド行が長さの上限を超える | 作業中の気付き | 中 | 対策済み (261123-porter-remaining-backlog-phase2-backlog.md の BL-007 を経て ../current/261203-past-backlog-inventory-backlog.md の BL-006。継続案件 261205-makefw-windows-long-path)。それまでの状態: 次フェーズへ転記 (継続案件 261123-porter-remaining-backlog では扱わない。`../current/261123-porter-remaining-backlog-backlog.md` の BL-007 へ転記) |
 | BL-004 | `multicast` の受信者の切断が起きる構成の測定で、1 回、プロセスが異常終了 (SIGSEGV) した。再現できていない | 作業中の気付き | 中 | 解消 (継続案件 261123-porter-remaining-backlog の再現の試験で再発せず。ユーザーの判断で解消とした。2026-11-23 に同案件の第 3 ゲートで承認) |
-| BL-005 | Windows で、N 対 1 の送出上限を有効にすると、処理件数が約 10% 下がる | 作業中の気付き | 低 | 次フェーズへ転記 (継続案件 261123-porter-remaining-backlog では扱わない。`../current/261123-porter-remaining-backlog-backlog.md` の BL-008 へ転記) |
+| BL-005 | Windows で、N 対 1 の送出上限を有効にすると、処理件数が約 10% 下がる | 作業中の気付き | 低 | 移管済 (261123-porter-remaining-backlog-phase2-backlog.md の BL-008 を経て ../current/261203-past-backlog-inventory-backlog.md の BL-007)。それまでの状態: 次フェーズへ転記 (継続案件 261123-porter-remaining-backlog では扱わない。`../current/261123-porter-remaining-backlog-backlog.md` の BL-008 へ転記) |
 | BL-006 | `docs/protocol.md` と実装の食い違いの、全件の照合をしていない | 作業中の気付き | 中 | 対応済み (継続案件 261123-porter-remaining-backlog で、残っていた 13 か所を修正。2026-11-23 に同案件の第 3 ゲートで承認) |
 
 ## BL-001 unicast の処理件数が、同じ条件の tcp を下回る

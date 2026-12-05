@@ -27,14 +27,14 @@ Table: 残課題一覧
 
 | 課題 ID | 題名 | 区分 | 優先度 / 影響度 | 状態 |
 | --- | --- | --- | --- | --- |
-| BL-001 | TCP 双方向 N:1 通信の実施要否判断と設計・実装 | 過去 backlog からの転記 (`../past/261115-porter-tcp-bidir-n1-backlog.md` の BL-001) | 低 | 次フェーズへ転記 |
-| BL-002 | Windows/WSL 相互接続試験のスクリプトの、Windows での実行の確認 | 過去 backlog からの転記 (`../past/261115-porter-multicast-src-contract-backlog.md` の BL-005) | 低 | 次フェーズへ転記 |
-| BL-003 | 小さいメッセージと圧縮送信で処理件数が低下し通知遅延が増える | 過去 backlog からの転記 (`../past/261117-porter-transport-performance-redo-backlog.md` の BL-001) | 中 | 次フェーズへ転記 |
-| BL-004 | Linux の 5,000 byte・待ち合わせ・1 スレッドの TCP 送信で処理件数が対策前より約 17% 低い | 過去 backlog からの転記 (`../past/261117-porter-transport-performance-redo-backlog.md` の BL-002) | 低 | 次フェーズへ転記 |
-| BL-005 | Windows の圧縮送信の処理件数が測定ごとに大きく変わる | 過去 backlog からの転記 (`../past/261117-porter-transport-performance-redo-backlog.md` の BL-003) | 低 | 次フェーズへ転記 |
-| BL-006 | multicast の多数の受信者での確認を、複数のホストで行っていない | 過去 backlog からの転記 (`../past/261121-porter-flow-control-refine-backlog.md` の BL-002) | 低 | 次フェーズへ転記 |
-| BL-007 | Windows のビルドで、1 つのディレクトリのソースが多いと、コンパイルのコマンド行が長さの上限を超える | 過去 backlog からの転記 (`../past/261121-porter-flow-control-refine-backlog.md` の BL-003) | 中 | 次フェーズへ転記 |
-| BL-008 | Windows で、N 対 1 の送出上限を有効にすると、処理件数が約 10% 下がる | 過去 backlog からの転記 (`../past/261121-porter-flow-control-refine-backlog.md` の BL-005) | 低 | 次フェーズへ転記 |
+| BL-001 | TCP 双方向 N:1 通信の実施要否判断と設計・実装 | 過去 backlog からの転記 (`../past/261115-porter-tcp-bidir-n1-backlog.md` の BL-001) | 低 | 完了 (実施しない。261123-porter-remaining-backlog-phase2-backlog.md の BL-001 で 2026-12-01 にユーザーが判断)。それまでの状態: 次フェーズへ転記 |
+| BL-002 | Windows/WSL 相互接続試験のスクリプトの、Windows での実行の確認 | 過去 backlog からの転記 (`../past/261115-porter-multicast-src-contract-backlog.md` の BL-005) | 低 | 移管済 (261123-porter-remaining-backlog-phase2-backlog.md の BL-002 を経て ../current/261203-past-backlog-inventory-backlog.md の BL-001)。それまでの状態: 次フェーズへ転記 |
+| BL-003 | 小さいメッセージと圧縮送信で処理件数が低下し通知遅延が増える | 過去 backlog からの転記 (`../past/261117-porter-transport-performance-redo-backlog.md` の BL-001) | 中 | 移管済 (261123-porter-remaining-backlog-phase2-backlog.md の BL-003 を経て ../current/261203-past-backlog-inventory-backlog.md の BL-002)。それまでの状態: 次フェーズへ転記 |
+| BL-004 | Linux の 5,000 byte・待ち合わせ・1 スレッドの TCP 送信で処理件数が対策前より約 17% 低い | 過去 backlog からの転記 (`../past/261117-porter-transport-performance-redo-backlog.md` の BL-002) | 低 | 移管済 (261123-porter-remaining-backlog-phase2-backlog.md の BL-004 を経て ../current/261203-past-backlog-inventory-backlog.md の BL-003)。それまでの状態: 次フェーズへ転記 |
+| BL-005 | Windows の圧縮送信の処理件数が測定ごとに大きく変わる | 過去 backlog からの転記 (`../past/261117-porter-transport-performance-redo-backlog.md` の BL-003) | 低 | 移管済 (261123-porter-remaining-backlog-phase2-backlog.md の BL-005 を経て ../current/261203-past-backlog-inventory-backlog.md の BL-004)。それまでの状態: 次フェーズへ転記 |
+| BL-006 | multicast の多数の受信者での確認を、複数のホストで行っていない | 過去 backlog からの転記 (`../past/261121-porter-flow-control-refine-backlog.md` の BL-002) | 低 | 移管済 (261123-porter-remaining-backlog-phase2-backlog.md の BL-006 を経て ../current/261203-past-backlog-inventory-backlog.md の BL-005)。それまでの状態: 次フェーズへ転記 |
+| BL-007 | Windows のビルドで、1 つのディレクトリのソースが多いと、コンパイルのコマンド行が長さの上限を超える | 過去 backlog からの転記 (`../past/261121-porter-flow-control-refine-backlog.md` の BL-003) | 中 | 対策済み (261123-porter-remaining-backlog-phase2-backlog.md の BL-007 を経て ../current/261203-past-backlog-inventory-backlog.md の BL-006。継続案件 261205-makefw-windows-long-path)。それまでの状態: 次フェーズへ転記 |
+| BL-008 | Windows で、N 対 1 の送出上限を有効にすると、処理件数が約 10% 下がる | 過去 backlog からの転記 (`../past/261121-porter-flow-control-refine-backlog.md` の BL-005) | 低 | 移管済 (261123-porter-remaining-backlog-phase2-backlog.md の BL-008 を経て ../current/261203-past-backlog-inventory-backlog.md の BL-007)。それまでの状態: 次フェーズへ転記 |
 | BL-009 | 開発環境に、アドレス サニタイザーとスレッド サニタイザーの実行時ライブラリ (libasan、libtsan) が導入されていない | 作業中の気付き | 低 | 完了 |
 | BL-010 | unicast の待ち合わせを指定した 5,000 byte の送信が、tcp の約 0.48 倍にとどまる (複数のパケットを 1 回の呼び出しで送る方法が未実装) | 検討時見送り | 中 | 対策済み |
 

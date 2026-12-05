@@ -23,8 +23,8 @@
 
 | 課題 ID | 題名 | 区分 | 優先度 / 影響度 | 状態 |
 | --- | --- | --- | --- | --- |
-| BL-003 | cplat の単調増加時計を高分解能の実装へ一本化する | 見送り | 低 | 対応済み (実機計測・一本化完了。仮想環境では未計測) |
-| BL-004 | Windows/MSVC でのビルド・局所テストと OS 間の相互接続確認が未実施 | 移管済み | 高 | Windows 検証完了。相互接続 10/12 成功。残りは新 backlog `261114-porter-windows-verification-clock-unify-backlog.md` へ移管 |
+| BL-003 | cplat の単調増加時計を高分解能の実装へ一本化する | 見送り | 低 | 対策済み (仮想環境の計測は 261114-porter-windows-verification-clock-unify-backlog.md の BL-002 で対応不要としてクローズ)。それまでの状態: 対応済み (実機計測・一本化完了。仮想環境では未計測) |
+| BL-004 | Windows/MSVC でのビルド・局所テストと OS 間の相互接続確認が未実施 | 移管済み | 高 | 対策済み (残りの相互接続の 2 組み合わせは 261114-porter-windows-verification-clock-unify-backlog.md の BL-001 で解消)。それまでの状態: Windows 検証完了。相互接続 10/12 成功。残りは新 backlog `261114-porter-windows-verification-clock-unify-backlog.md` へ移管 |
 
 作業中に記録した BL-001 (PING の nonce の再使用) と BL-002 (`max_payload` の検査上限) は、本案件で解消したため一覧から除外しました。課題 ID は振り直していません。
 

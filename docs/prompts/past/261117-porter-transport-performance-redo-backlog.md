@@ -27,9 +27,9 @@
 
 | 課題 ID | 題名 | 区分 | 優先度 / 影響度 | 状態 |
 | --- | --- | --- | --- | --- |
-| BL-001 | 小さいメッセージと圧縮送信で処理件数が低下し通知遅延が増える | 過去 backlog からの転記 | 中 | 次フェーズへ転記 (継続案件 261123-porter-remaining-backlog では扱わない。`../current/261123-porter-remaining-backlog-backlog.md` の BL-003 へ転記) |
-| BL-002 | Linux の 5000[B]・ブロッキング・1 スレッドの TCP 送信で処理件数が対策前より約 17% 低い | 作業中摘出 | 低 | 次フェーズへ転記 (継続案件 261123-porter-remaining-backlog では扱わない。`../current/261123-porter-remaining-backlog-backlog.md` の BL-004 へ転記) |
-| BL-003 | Windows の圧縮送信の処理件数が測定ごとに大きく変わる | 作業中摘出 | 低 | 次フェーズへ転記 (継続案件 261123-porter-remaining-backlog では扱わない。`../current/261123-porter-remaining-backlog-backlog.md` の BL-005 へ転記) |
+| BL-001 | 小さいメッセージと圧縮送信で処理件数が低下し通知遅延が増える | 過去 backlog からの転記 | 中 | 移管済 (261123-porter-remaining-backlog-phase2-backlog.md の BL-003 を経て ../current/261203-past-backlog-inventory-backlog.md の BL-002)。それまでの状態: 次フェーズへ転記 (継続案件 261123-porter-remaining-backlog では扱わない。`../current/261123-porter-remaining-backlog-backlog.md` の BL-003 へ転記) |
+| BL-002 | Linux の 5000[B]・ブロッキング・1 スレッドの TCP 送信で処理件数が対策前より約 17% 低い | 作業中摘出 | 低 | 移管済 (261123-porter-remaining-backlog-phase2-backlog.md の BL-004 を経て ../current/261203-past-backlog-inventory-backlog.md の BL-003)。それまでの状態: 次フェーズへ転記 (継続案件 261123-porter-remaining-backlog では扱わない。`../current/261123-porter-remaining-backlog-backlog.md` の BL-004 へ転記) |
+| BL-003 | Windows の圧縮送信の処理件数が測定ごとに大きく変わる | 作業中摘出 | 低 | 移管済 (261123-porter-remaining-backlog-phase2-backlog.md の BL-005 を経て ../current/261203-past-backlog-inventory-backlog.md の BL-004)。それまでの状態: 次フェーズへ転記 (継続案件 261123-porter-remaining-backlog では扱わない。`../current/261123-porter-remaining-backlog-backlog.md` の BL-005 へ転記) |
 | BL-004 | 性能の測定プログラムが Git で管理されていない | 検討時見送り | 低 | 解消 (案件 261119-porter-flow-control で `porter-bench` として収録。2026-11-23 に、継続案件 261123-porter-remaining-backlog で現状を確かめ、記録を更新) |
 
 ## BL-001 小さいメッセージと圧縮送信で処理件数が低下し通知遅延が増える
