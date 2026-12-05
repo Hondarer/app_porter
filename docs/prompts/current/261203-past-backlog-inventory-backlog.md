@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-05 17:10:00 JST
+最終更新日時: 2026-12-05 22:16:12 JST
 最終更新エージェント: claude code (Fable 5.2) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: 転記元の past の残課題一覧 `../past/261123-porter-remaining-backlog-phase2-backlog.md`、`../past/261115-porter-multicast-src-contract-backlog.md`、`../past/261115-porter-reject-recovery-backlog.md`。この文書は、過去の残課題の棚卸し (2026-12-03) の結果を移管したもので、専用の全体管理文書・最終仕様はありません。
@@ -39,7 +39,7 @@ Table: 移管した残課題
 | BL-003 | Linux の 5,000 byte・待ち合わせ・1 スレッドの TCP 送信で処理件数が対策前より約 17% 低い | 同 BL-004 | 低 | 未着手 |
 | BL-004 | Windows の圧縮送信の処理件数が測定ごとに大きく変わる | 同 BL-005 | 低 | 未着手 |
 | BL-005 | multicast の多数の受信者での確認を、複数のホストで行っていない | 同 BL-006 | 低 | 未着手 |
-| BL-006 | Windows のコンパイルのコマンド行が、ソースの一覧の全体を展開する (makefw の _msvc_compile.mk) | 同 BL-007 | 中 | 対応中 (継続案件 261205-makefw-windows-long-path) |
+| BL-006 | Windows のコンパイルのコマンド行が、ソースの一覧の全体を展開する (makefw の _msvc_compile.mk) | 同 BL-007 | 中 | 対策済み (継続案件 261205-makefw-windows-long-path。最長のコンパイルのレシピは約 4,720 文字で上限に達しないと判定) |
 | BL-007 | Windows で、N 対 1 の送出上限を有効にすると、処理件数が約 10% 下がる | 同 BL-008 | 低 | 未着手 |
 | BL-008 | Windows で、Registered I/O の送信だけに使う専用のソケットによる一括の送信が未検討 | 同 BL-011 | 低 | 未着手 |
 | BL-009 | Windows の一括の送信の性能の基準の扱いが未確定 | 同 BL-012 | 低 | 未着手 |
