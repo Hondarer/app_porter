@@ -5,7 +5,7 @@
 最終更新エージェント: claude code (Fable 5.2) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: 転記元の past の残課題一覧 `../past/261123-porter-remaining-backlog-phase2-backlog.md`、`../past/261115-porter-multicast-src-contract-backlog.md`、`../past/261115-porter-reject-recovery-backlog.md`。この文書は、過去の残課題の棚卸し (2026-12-03) の結果を移管したもので、専用の全体管理文書・最終仕様はありません。
-下流文書: この残課題一覧を対策する継続作業が開始された場合は、その全体管理文書・検討用 Markdown・最終仕様・残課題一覧のパスを追記します。未作成の場合や、削除されている場合があります。継続案件 (BL-006): `../../../../../framework/makefw/docs/prompts/current/261205-makefw-windows-long-path-overview.md` (全体管理文書)、`../../../../../framework/makefw/docs/prompts/current/261205-makefw-windows-long-path-discussion.md` (検討用 Markdown)、`../../../../../framework/makefw/docs/prompts/current/261205-makefw-windows-long-path-design.md` (最終仕様)。 継続案件 (BL-012): `261205-porter-test-diagnostics-overview.md` (全体管理文書)、`261205-porter-test-diagnostics-discussion.md` (検討用 Markdown)、`261205-porter-test-diagnostics-design.md` (最終仕様)。
+下流文書: この残課題一覧を対策する継続作業が開始された場合は、その全体管理文書・検討用 Markdown・最終仕様・残課題一覧のパスを追記します。未作成の場合や、削除されている場合があります。継続案件 (BL-006): `../../../../../framework/makefw/docs/prompts/past/261205-makefw-windows-long-path-overview.md` (全体管理文書)、`../../../../../framework/makefw/docs/prompts/past/261205-makefw-windows-long-path-discussion.md` (検討用 Markdown)、`../../../../../framework/makefw/docs/prompts/past/261205-makefw-windows-long-path-design.md` (最終仕様)。 継続案件 (BL-012): `261205-porter-test-diagnostics-overview.md` (全体管理文書)、`261205-porter-test-diagnostics-discussion.md` (検討用 Markdown)、`261205-porter-test-diagnostics-design.md` (最終仕様)。
 再開手順: このファイルを開いたエージェントは、作業の前に agree-before-implement スキルを読み込んでください。「整理状態」が「随時追記中」であれば、案件の作業中です。気付いた事項を追記し、第 3 ゲートの前に文書を再構築して整理します。上流文書が存在する場合は、各課題の背景と見送りの判断を上流文書で確認します。存在しない場合は、この文書を単体の残課題一覧として扱います。このファイルの残課題を参照して新たな成果物の作成または更新を始めるときは、元案件の再開とは別の作業として扱います。その開始には agree-before-implement を原則として使い、新しい全体管理文書と検討用 Markdown から開始してください。継続作業によってこのファイルの残課題を対策する場合は、このファイルや各項目の記載を削除することなく、継続作業の開始時 (全体管理文書と検討用 Markdown の作成時) から検討・設計・実装・整理の各段階において、このファイルのメタ情報、各項目の状態、および経緯と対処を随時更新することを原則とします。また、フェーズ分けした対策で対処できていない項目がある場合は、当該継続作業の backlog にも必ず転記し、最新作業の backlog を見れば残件が把握できるようにしてください。最終更新エージェントのセッション情報や稼働 OS・最終更新日時が参照可能であれば再開時のコンテキストや環境差分の把握に利用し、別エージェントや別環境・別 OS からの引き継ぎ、担当変更によりセッションが見つからない場合も異常とせず、文書の記載から継続してください。
 -->
 
@@ -232,7 +232,7 @@ Table: 移管した残課題
 
 - **転記元**: `../past/261123-porter-remaining-backlog-phase2-backlog.md` の BL-007 (2026-12-03 の棚卸しで転記。「一部有効」で、porter 側の回避は済み、makefw 側の一般的な懸念が残る)
 - **見送り理由**: 転記元の案件の対策範囲外。
-- **継続作業での経緯と対処**: 2026-12-05 に継続案件 `261205-makefw-windows-long-path` (`framework/makefw`) で検討を開始しました (状態: 検討中)。 2026-12-05 の最終仕様 (`../../../../../framework/makefw/docs/prompts/current/261205-makefw-windows-long-path-design.md`) で、パスの正規化の変更の後に MSVC のコンパイルのレシピの長さを確かめ、MSYS の切り詰めに達しなければ閉じ、達すれば応答ファイルで渡すと決めました (状態: 対応中)。
+- **継続作業での経緯と対処**: 2026-12-05 に継続案件 `261205-makefw-windows-long-path` (`framework/makefw`) で検討を開始しました (状態: 検討中)。 2026-12-05 の最終仕様 (`../../../../../framework/makefw/docs/prompts/past/261205-makefw-windows-long-path-design.md`) で、パスの正規化の変更の後に MSVC のコンパイルのレシピの長さを確かめ、MSYS の切り詰めに達しなければ閉じ、達すれば応答ファイルで渡すと決めました (状態: 対応中)。
 
 ### 影響範囲とリスク
 
