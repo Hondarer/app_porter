@@ -1,8 +1,8 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 検討用 Markdown (discussion)
-最終更新日時: 2026-12-05 16:33:36 JST
-最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
+最終更新日時: 2026-12-05 23:40:00 JST
+最終更新エージェント: claude code (Fable 5.2) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-overview.md` (全体管理文書)。削除されている場合があります。
 下流文書: `261205-porter-test-diagnostics-lightadr.md` (簡易 ADR)、`261205-porter-test-diagnostics-design.md` (最終仕様)、`261205-porter-test-diagnostics-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -670,4 +670,528 @@
 
 **Related**
 
-[Q-001](#q-001-命名を直す範囲)、[Q-002](#q-002-命名の規則の明記)、[Q-007](#q-007-ハイフンを含むコマンドのテストの名前)
+[Q-001](#q-001-命名を直す範囲)、[Q-002](#q-002-命名の規則の明記)、[Q-007](#q-007-ハイフンを含むコマンドのテストの名前)、[Q-011](#q-011-param-test-の新しい名前)、[Q-012](#q-012-static-access-の新しい名前)、[Q-013](#q-013-subfolder-sample-のテストの新しい名前)
+
+### Q-011 param-test の新しい名前
+
+**Status**
+
+未回答
+
+**Question**
+
+`app/tutorial/test/src/param-test/` のディレクトリ、ファイル、スイートの新しい名前を、どれにしますか。
+
+**Context**
+
+- **経緯と背景**: [Q-010](#q-010-例示用のテストの名前) の回答 (A: 規範に合わせて改名する) で、例示用のテストを改名すると決まりました。新しい名前そのものは決まっていません。最終仕様の案は名前を仮に置いていますが、複数の付け方があるため確認します。
+- **現状** (ルート 71e500cb の作業ツリー):
+
+    | ファイル | スイート | ファイルの中で定義している試験対象のクラス |
+    | --- | --- | --- |
+    | `param-test/param-test1.cc` | `ParamTest1Test` (`TEST_P`、1 件) | `ParamTest1` |
+    | `param-test/param-test2.cc` | `ParamTest2Test` (`TEST_P`、1 件) | `ParamTest2` |
+    | `param-test/param-test3.cc` | `ParamTest3Test` (`TEST_P`、1 件) | `ParamTest3` |
+
+    ディレクトリには `makefile` だけがあり、`makepart.mk` はありません。対象ソース (`TEST_SRCS`) を持たないため、「対象ソースのファイル名から導く」というディレクトリ名の規則を当てはめられません。`param-test` という名前は、makefile、CI、正本文書のどこからも参照されていません (`git grep` で確認)。
+- **各案の具体例**:
+
+    ```text
+    案 A: いまの名前を lowerCamelCase にして Test を付ける (ファイルの中のクラス名に Test を付けた形)
+    app/tutorial/test/src/paramTest/paramTest1Test.cc   TEST_P(paramTest1Test, ...)
+    app/tutorial/test/src/paramTest/paramTest2Test.cc   TEST_P(paramTest2Test, ...)
+    app/tutorial/test/src/paramTest/paramTest3Test.cc   TEST_P(paramTest3Test, ...)
+
+    案 B: Test の重なりを避けた名前にする
+    app/tutorial/test/src/paramTest/param1Test.cc       TEST_P(param1Test, ...)
+    app/tutorial/test/src/paramTest/param2Test.cc       TEST_P(param2Test, ...)
+    app/tutorial/test/src/paramTest/param3Test.cc       TEST_P(param3Test, ...)
+    ```
+
+    どちらの案も、ファイルの中の試験対象のクラス (`ParamTest1` など) の名前は変えません。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: (推奨) ディレクトリを `paramTest`、ファイルとスイートを `paramTest1Test`、`paramTest2Test`、`paramTest3Test` にする。
+- [ ] B: ディレクトリを `paramTest`、ファイルとスイートを `param1Test`、`param2Test`、`param3Test` にする。
+- [ ] C: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: A  
+優先した基準: いまの名前との対応が分かることと、変更量の抑制を優先しました。  
+理由: 案 A は、いまのスイート名の先頭を小文字にするだけで、試験対象のクラス名 (`ParamTest1`) に `Test` を付けた形のままです。案 B は名前が短くなりますが、試験対象のクラス名との対応が崩れます。
+
+**Related**
+
+[Q-010](#q-010-例示用のテストの名前)
+
+### Q-012 static-access の新しい名前
+
+**Status**
+
+未回答
+
+**Question**
+
+`app/tutorial/test/src/static-access/` のディレクトリ、ファイル、スイートの新しい名前を、どれにしますか。
+
+**Context**
+
+- **経緯と背景**: [Q-010](#q-010-例示用のテストの名前) の回答 (A) で改名すると決まりました。[Q-010](#q-010-例示用のテストの名前) の Context は、名前の例として `staticAccessTest` を挙げていました。一方、このテストには対象ソースがあり、規範の文面に従うと別の名前になります。
+- **現状**: ファイルは `static-access/static-access.cc`、スイートは `test_static_access` (`TEST_F`、1 件) です。`makepart.mk` の `TEST_SRCS` は `sample-static-lib/samplestatic.c` です。
+- **規範** (`framework/testfw/docs/how-to-test.md` の 90〜91 行目): 「テスト ディレクトリ名は、対象ソースのファイル名を lowerCamelCase 化して `Test` を付けた名前とします。対象ソースが担う代表的な関数名や機能名をディレクトリ名にしません。」
+- **名前への参照**: `how-to-test.md` の 161 行目 (静的関数のテストの置き場所の例)、`app/tutorial/README.md` の 10 行目、`static-access/README.md` と `static-access/sample-static-lib/README.md`、`static-access/makepart.mk` の 7 行目 (`INCDIR`)、`.vscode/c_cpp_properties.json` の 65 行目と 145 行目。どの案でも、これらを新しい名前に更新します。
+- **各案の具体例**:
+
+    ```text
+    案 A: 対象ソースのファイル名から導く
+    app/tutorial/test/src/samplestaticTest/samplestaticTest.cc   TEST_F(samplestaticTest, ...)
+
+    案 B: いまの名前 (機能名) を lowerCamelCase にする
+    app/tutorial/test/src/staticAccessTest/staticAccessTest.cc   TEST_F(staticAccessTest, ...)
+    ```
+
+    案 B は、チュートリアルの主題 (static へのアクセス) が名前から分かりますが、規範の「機能名をディレクトリ名にしません」に合いません。案 B を選ぶ場合は、例示用のテストの例外として扱うことになります。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: (推奨) `samplestaticTest/samplestaticTest.cc`、スイート `samplestaticTest` にする。
+- [ ] B: `staticAccessTest/staticAccessTest.cc`、スイート `staticAccessTest` にする。
+- [ ] C: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: A  
+優先した基準: 規範の文面との一致を優先しました。  
+理由: [Q-010](#q-010-例示用のテストの名前) の回答は、例示用のテストも規範に合わせるというものです。対象ソースがあるため、規範の規則をそのまま当てはめられます。チュートリアルの主題は、ディレクトリの `README.md` と `how-to-test.md` の説明で伝えられます。
+
+**Related**
+
+[Q-010](#q-010-例示用のテストの名前)
+
+### Q-013 subfolder-sample のテストの新しい名前
+
+**Status**
+
+未回答
+
+**Question**
+
+`app/subfolder-sample/` のテストのディレクトリ、ファイル、スイートの新しい名前を、どれにしますか。
+
+**Context**
+
+- **経緯と背景**: [Q-010](#q-010-例示用のテストの名前) の回答 (A) で改名すると決まりました。[Q-010](#q-010-例示用のテストの名前) の Assessment は、「`subfolder-sample` は、Q-007 の回答の規則 (ソースのファイル名 + `Test`、スイート名はハイフンをアンダースコアに置き換え) にそろえます」としています。最終仕様の作成の際にソースを確かめたところ、この記載は実態と食い違っていました。
+- **食い違いの内容**: このテストの対象ソースは、ライブラリ `libsubfolder-sample` の 3 本で、どのファイル名もハイフンを含みません。ハイフンを含むのはライブラリ名です。
+
+    | テストのファイル | スイート (1 件ずつ) | `TEST_SRCS` |
+    | --- | --- | --- |
+    | `libsubfolder-sampleTest/subfolder-sampleTest/subfolder-sampleTest.cc` | `subfolder_sampleTest` | `prod/libsrc/libsubfolder-sample/func.c` |
+    | 同 `subfolder_a/subfolder-sampleTest_a.cc` | `subfolder_sampleTest_a` | `prod/libsrc/libsubfolder-sample/subfolder_a/func_a.c` |
+    | 同 `subfolder_b/subfolder-sampleTest_b.cc` | `subfolder_sampleTest_b` | `prod/libsrc/libsubfolder-sample/subfolder_b/func_b.c` |
+
+    サブフォルダーの `makelocal.mk` は `NO_LINK = 1` で、3 本のソースとテストを 1 つの実行ファイルにまとめます。テスト ディレクトリの下のサブフォルダーのコンパイルを示す例です。このため、「ソースのファイル名 + `Test`」をそのまま当てはめると、ディレクトリ名は `funcTest` になります。
+- **各案の具体例**:
+
+    ```text
+    案 A: ディレクトリ名は保ち、ファイル名とスイート名の末尾を Test にそろえる
+    subfolder-sampleTest/subfolder-sampleTest.cc                TEST(subfolder_sampleTest, ...)    (変更なし)
+    subfolder-sampleTest/subfolder_a/subfolder-sampleATest.cc   TEST(subfolder_sampleATest, ...)
+    subfolder-sampleTest/subfolder_b/subfolder-sampleBTest.cc   TEST(subfolder_sampleBTest, ...)
+
+    案 B: 対象ソースのファイル名から導く
+    funcTest/funcTest.cc                 TEST(funcTest, ...)
+    funcTest/subfolder_a/funcATest.cc    TEST(funcATest, ...)
+    funcTest/subfolder_b/funcBTest.cc    TEST(funcBTest, ...)
+
+    案 C: 名前を変えない
+    いまの名前のまま。_a と _b で終わるファイル名とスイート名が、明記する規則に合わないテストとして残る
+    ```
+
+    - 案 A は、ライブラリ名に `Test` を付けたいまのディレクトリ名を、ハイフンを含む名前の規則に準じて保ちます。単一の対象ソースを持たないテストとして扱います。
+    - 案 B は、規範の文面どおりです。ディレクトリ名から、サブフォルダーの例であることが分からなくなります。サブフォルダー名 (`subfolder_a`、`subfolder_b`) は、製品側のソースの配置に合わせた名前のため、どの案でも変えません。
+    - 案 C は、[Q-010](#q-010-例示用のテストの名前) の回答 (改名する) と合わないため、選ぶ場合は例外として規範に明記するか、残課題一覧へ送ることになります。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: (推奨) ディレクトリ名を保ち、`subfolder-sampleATest.cc` (`subfolder_sampleATest`) と `subfolder-sampleBTest.cc` (`subfolder_sampleBTest`) にする。
+- [ ] B: 対象ソースから導き、`funcTest/funcTest.cc`、`funcATest.cc`、`funcBTest.cc` にする。
+- [ ] C: 名前を変えない。
+- [ ] D: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: A  
+優先した基準: 例の主題 (サブフォルダーのコンパイル) が名前から分かることと、変更量の抑制を優先しました。  
+理由: このテストは 3 本のソースを 1 つの実行ファイルで試験するため、1 本のソースの名前をディレクトリ名にすると、残りの 2 本との対応が崩れます。案 A は、末尾が `Test` でない 2 本だけを直します。規範の文面との一致を優先する場合は案 B です。
+
+**Related**
+
+[Q-007](#q-007-ハイフンを含むコマンドのテストの名前)、[Q-010](#q-010-例示用のテストの名前)
+
+### Q-014 p7 の反復の回数
+
+**Status**
+
+未回答
+
+**Question**
+
+p7 の原因の調査で、1 つの並びを 1 つの環境で何回反復しますか。
+
+**Context**
+
+- **経緯と背景**: [Q-005](#q-005-p7-の失敗への対処の範囲) の回答 (A) で、単独の p7、p6 から p7、p7 から p7 を、同じポートと別のポートで反復して失敗率を記録すると決まりました。[Q-006](#q-006-p7-の原因調査の実行環境) の回答 (B) で、Linux (WSL) と Windows の両方で行うと決まりました。回数は決まっていません。
+- **並び**: 単独、p6 から p7 (同じポート)、p6 から p7 (別のポート)、p7 から p7 (同じポート)、p7 から p7 (別のポート) の 5 つです。
+- **過去の記録** (対策元の残課題一覧の BL-012): Windows の単独の起動 10 回は成功しました。連続した起動での失敗は、Windows で 3 回、Linux で 1 回です。失敗したときの試行の総数は記録がなく、失敗の頻度は分かっていません。
+- **所要時間**: p7 の 1 回の所要時間は確かめていません。1 回あたりの打ち切り時間の既定値は 60 秒です (`app/porter/docs/performance-measurement.md` の `--run-timeout-s`)。反復は CPU を取り合うため、ほかのビルドやテストと同時に実行しません。Windows の分は、Windows 側のセッションの時間を使います。
+- **各案の規模**:
+
+    | 案 | 並びごとの回数 | 環境ごとの起動の組 | 2 つの環境の合計 |
+    | --- | --- | --- | --- |
+    | A | 20 回 | 100 | 200 |
+    | B | 10 回 | 50 | 100 |
+    | C | 50 回 | 250 | 500 |
+
+    失敗の頻度が低い場合、回数が少ないと再現しないまま終わる可能性があります。再現しなかった場合は、[Q-005](#q-005-p7-の失敗への対処の範囲) の回答のとおり、診断を追加済みで再発待ちの状態で完了とします。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: 並びごとに 20 回 (環境ごとに 100)。
+- [ ] B: 並びごとに 10 回 (環境ごとに 50)。
+- [ ] C: 並びごとに 50 回 (環境ごとに 250)。
+- [ ] D: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: なし  
+優先した基準: 示せません。  
+理由: 失敗の頻度と p7 の 1 回の所要時間が分かっておらず、再現に必要な回数を見積もる根拠が不足しています。最終仕様の案は、過去に成功した単独の 10 回の 2 倍として案 A を仮に置いていますが、根拠のある値ではありません。原因の特定の確実さを優先する場合は回数の多い案、Windows 側のセッションの占有を抑えることを優先する場合は回数の少ない案が整合します。
+
+**Related**
+
+[Q-005](#q-005-p7-の失敗への対処の範囲)、[Q-006](#q-006-p7-の原因調査の実行環境)、[Q-015](#q-015-p7-の反復で使うオプション)
+
+### Q-015 p7 の反復で使うオプション
+
+**Status**
+
+未回答
+
+**Question**
+
+p7 の原因の調査の反復で、`porter-bench` の p6 と p7 に指定するオプションを、どれにしますか。
+
+**Context**
+
+- **経緯と背景**: [Q-005](#q-005-p7-の失敗への対処の範囲) の回答で反復の並びは決まりましたが、p6 と p7 に指定するオプションは決まっていません。過去に p7 が失敗したときのオプションとポートは、記録が見つかりません。
+- **オプションと既定値** (`app/porter/docs/performance-measurement.md` の 56〜79 行目):
+
+    | オプション | p6 の既定値 | p7 の既定値 |
+    | --- | --- | --- |
+    | `--bytes` | 1000 | 1000 |
+    | `--count` | 10000 | 10000 |
+    | `--warmup` | 1000 | 1000 |
+    | `--receivers` / `--clients` | 受信者 3 | クライアント 4 |
+    | `--stalled-clients` | - | 1 |
+    | `--port` | 19000 | 19000 |
+
+    同じ文書の 149 行目は、p7 の実行例として `porter-bench --cond p7 --clients 4 --stalled-clients 1 --bytes 1000 --count 10000` で始まるコマンドを示しています。
+- **各案の違い**:
+    - 案 A: `--cond` と `--port` だけを指定し、ほかは既定値にします。「同じポート」は 2 回とも既定の 19000、「別のポート」は 2 回目に別の値 (例: 19500) を指定します。
+    - 案 B: 案 A に加え、接続・登録の段階だけを早く繰り返すために、`--count` と `--warmup` を小さくします (例: `--count 100 --warmup 10`)。1 回の所要時間が短くなり、同じ時間で多く反復できます。失敗が起きるのは測定の前の接続・登録の段階のため、測定の件数は再現に影響しない見込みですが、確かめていません。
+    - 案 C: ユーザーが、過去に失敗したときの条件に近いオプションを指定します。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: (推奨) `--cond` と `--port` だけを指定し、ほかは既定値にする。
+- [ ] B: 案 A に加え、`--count` と `--warmup` を小さくして 1 回を短くする。
+- [ ] C: 「その他の回答 / 補足」に指定するオプションを使う。
+- [ ] D: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: A  
+優先した基準: 過去の失敗の条件に近いと考えられることを優先しました。  
+理由: 過去の失敗は、性能測定の連続した実行で起きています。条件の記録がないため、正本文書の実行例と同じ既定値が、最も近いと考えられます。案 B は反復を増やせますが、測定の件数を変えることが再現に影響しないことを確かめていません。
+
+**Related**
+
+[Q-005](#q-005-p7-の失敗への対処の範囲)、[Q-014](#q-014-p7-の反復の回数)
+
+### Q-016 -l ERROR を加える起動の範囲
+
+**Status**
+
+未回答
+
+**Question**
+
+結合テストの子プロセスの起動のうち、`-l ERROR` を加える範囲を、どこまでにしますか。
+
+**Context**
+
+- **経緯と背景**: [Q-003](#q-003-待ち受けの失敗の診断の範囲) の回答 (A) は、「子プロセスに `-l ERROR` を指定し、待機の失敗時に子プロセスの出力を示す」というものです。どの起動に指定するかは決まっていません。
+- **現状** (porter 0ac3525): `porter-test` を子プロセスとして起動する箇所は 85 か所で、すべて `app/porter/test/src/integration/porterSendRecvTest/porterSendRecvTest.cc` にあります。このうち `-l` を指定しているのは 5 か所です (1007 行目の受信側の `-l INFO`、1174、1714、1798、1872 行目の送信側の `-l VERBOSE`)。`"受信待機中"` を待つ箇所は 23 か所で、待つ対象は受信側の子プロセスです。
+- 対策元の課題 (BL-023) は、受信側が待ち受けの開始に失敗したときに理由が出ないことです。送信側の起動の失敗は、課題の対象に含まれていません。
+- `-l ERROR` を指定すると、エラーのトレースの行が子プロセスの出力に加わります。子プロセスの出力を検査している既存の確認への影響は、確かめていません。影響が見つかった場合は、作業を止めて確認項目を追加します。
+- **各案の違い**:
+    - 案 A: `"受信待機中"` を待つ対象の受信側の起動のうち、`-l` を指定していないものだけに加えます。課題の対象に限った最小の変更です。
+    - 案 B: `-l` を指定していないすべての起動 (80 か所。送信側を含む) に加えます。送信側のエラーのトレースも失敗時に見えますが、既存の確認への影響を確かめる範囲が広がります。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: (推奨) `"受信待機中"` を待つ対象の受信側の起動だけに加える。
+- [ ] B: `-l` を指定していないすべての起動に加える。
+- [ ] C: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: A  
+優先した基準: 課題の対象との一致と、既存の確認への影響の抑制を優先しました。  
+理由: 課題は受信側の待ち受けの失敗の診断で、案 A で解決できます。送信側の診断も同時にそろえることを優先する場合は案 B です。
+
+**Related**
+
+[Q-003](#q-003-待ち受けの失敗の診断の範囲)、[Q-004](#q-004-子プロセスの出力を示す処理の置き場所)
+
+### Q-017 分割で設ける共有のヘッダーの名前
+
+**Status**
+
+未回答
+
+**Question**
+
+テスト ファイルの分割で、複数のスイートが共有する定義を移すヘッダーの名前を、どの形にしますか。
+
+**Context**
+
+- **経緯と背景**: [Q-009](#q-009-複数のスイートを持つファイルの分割) の回答 (A) で、複数のスイートを持つファイルを分割すると決まりました。分割すると、複数のスイートが共有するフィクスチャ、補助関数、型、サブ手順の定義を、同じテスト ディレクトリのヘッダーへ移す必要があります。ヘッダーへ移すこと自体は、サブ手順の入力の規則 (`framework/testfw/docs/test-subprocedures.md` の 33 行目。「対象ディレクトリのテスト ソース、相対パスで取り込む補助ヘッダー」) から決まります。ヘッダーの名前の付け方は、規範に定めがありません。
+- **対象**: 分割する 20 本 (porter 5、cplat 14、ルートの app 1) のうち、共有する定義があるディレクトリです。数は着手時に確定します。
+- **既存の例**:
+
+    | 例 | 形 |
+    | --- | --- |
+    | `app/cplat/test/src/libcplatTest/trace/trace_fileTest/traceFileRegistryTest.h` | 共有するフィクスチャのクラス名 (`traceFileRegistryTest`) をファイル名にした形 |
+    | `app/porter/test/src/integration/certificateTest/certificate_test_support.h` | snake_case で `_test_support` を付けた形 |
+    | `app/cplat/test/src/libcplatTest/win32/serviceApiTest/service_api_fake.h` | snake_case で役割 (`_fake`) を付けた形 |
+
+- **各案の具体例** (`potrSendThreadTest.cc` を 4 本に分割する場合):
+
+    ```text
+    案 A: 元のファイル名に Support を付ける
+    potrSendThreadTest/potrSendThreadTestSupport.h
+
+    案 B: snake_case で _test_support を付ける (porter の certificateTest の形)
+    potrSendThreadTest/potr_send_thread_test_support.h
+
+    案 C: 共有するフィクスチャのクラス名をファイル名にする (cplat の traceFileRegistryTest.h の形)
+    potrSendThreadTest/potrSendThreadFixture.h など。フィクスチャを共有しないディレクトリには当てはめられない
+    ```
+
+    どの案でも、既存のヘッダー (`traceFileRegistryTest.h` など) は改名せず、そのまま使います。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: (推奨) `<元のファイル名のベース>Support.h` にする。
+- [ ] B: snake_case で `<名前>_test_support.h` にする。
+- [ ] C: 共有するフィクスチャのクラス名をファイル名にする。
+- [ ] D: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: A  
+優先した基準: 20 本で同じ規則を機械的に適用できることと、テスト ファイルの名前 (lowerCamelCase) との統一を優先しました。  
+理由: 案 A は、元のファイル名から一意に決まり、フィクスチャを共有しないディレクトリにも当てはめられます。案 B は porter の既存の 1 例と同じ形ですが、テスト ファイルの名前の形と異なります。案 C は、共有する定義がフィクスチャでない場合に名前を決められません。
+
+**Related**
+
+[Q-009](#q-009-複数のスイートを持つファイルの分割)
+
+### Q-018 auth_test の分割後のスイート名
+
+**Status**
+
+未回答
+
+**Question**
+
+porter の `auth_test.cc` の 4 つのスイートの新しい名前を、どの形にしますか。
+
+**Context**
+
+- **経緯と背景**: [Q-001](#q-001-命名を直す範囲) の Context は、`auth_test` について「ディレクトリ `potrAuthTest`、スイートごとに 1 ファイル」と示していました。ディレクトリ名は、対象ソース (`prod/libsrc/porter/security/potr_auth.c`) から決まります。4 つのスイートとファイルの新しい名前は示していませんでした。
+- **現状** (`app/porter/test/src/libporter/auth_test/auth_test.cc`、1828 行):
+
+    | スイート | 定義 | テストの件数 |
+    | --- | --- | --- |
+    | `auth_test` | `TEST` | 16 |
+    | `auth_success_test` | `TEST_P` (193 行目のクラス) | 1 |
+    | `auth_rejection_test` | `TEST_P` (330 行目のクラス) | 1 |
+    | `auth_transport_test` | `TEST_P` (407 行目のクラス) | 7 |
+
+- **規範**: `how-to-test.md` は、ファイルを分けない場合に「ディレクトリ名と同じ名前のファイル 1 本」と定めています。分けた場合のファイル名に、ディレクトリ名と同じ接頭辞を付けるかどうかは定めていません。規範の例 (`sampleNameTest/` に `sampleFooTest.cc` と `sampleBarTest.cc`) は、対象の関数名から付けています。
+- **各案の具体例**:
+
+    ```text
+    案 A: 対象ソースの名前 (potrAuth) を接頭辞にする
+    potrAuthTest/potrAuthTest.cc            TEST(potrAuthTest, ...)
+    potrAuthTest/potrAuthSuccessTest.cc     TEST_P(potrAuthSuccessTest, ...)
+    potrAuthTest/potrAuthRejectionTest.cc   TEST_P(potrAuthRejectionTest, ...)
+    potrAuthTest/potrAuthTransportTest.cc   TEST_P(potrAuthTransportTest, ...)
+
+    案 B: いまのスイート名を lowerCamelCase にするだけにする
+    potrAuthTest/authTest.cc                TEST(authTest, ...)
+    potrAuthTest/authSuccessTest.cc         TEST_P(authSuccessTest, ...)
+    potrAuthTest/authRejectionTest.cc       TEST_P(authRejectionTest, ...)
+    potrAuthTest/authTransportTest.cc       TEST_P(authTransportTest, ...)
+    ```
+
+    案 B は、ディレクトリ名と同じ名前のファイルがなくなります。porter の `libporter` のテストのスイート名は、多くが `potr` で始まります (`potrSendThreadTest`、`potrServiceOpenTest` など)。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: (推奨) `potrAuthTest`、`potrAuthSuccessTest`、`potrAuthRejectionTest`、`potrAuthTransportTest` にする。
+- [ ] B: `authTest`、`authSuccessTest`、`authRejectionTest`、`authTransportTest` にする。
+- [ ] C: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: A  
+優先した基準: ディレクトリ名とスイート名の対応と、porter のほかのスイート名との統一を優先しました。  
+理由: 案 A は、スイート名からテスト ディレクトリと対象ソースを導けます。案 B は、いまの名前からの変更が小さい一方で、ディレクトリ名との対応が弱くなります。
+
+**Related**
+
+[Q-001](#q-001-命名を直す範囲)、[Q-009](#q-009-複数のスイートを持つファイルの分割)
+
+### Q-019 改名と分割のコミットの分け方
+
+**Status**
+
+未回答
+
+**Question**
+
+改名と分割を、リポジトリごとに別のコミットに分けますか。
+
+**Context**
+
+- **経緯と背景**: この案件は、4 つのリポジトリ (testfw、porter、cplat、ルート) で、10 ディレクトリの改名と、20 本から 50 本への分割を行います。コミットは統括が行います。コミットの分け方は、どの Q でも決まっていません。
+- 改名は、ファイルの移動と、スイート名とサブ手順の名前の置換です。分割は、1 本のファイルの内容を複数のファイルへ移します。同じコミットに入れると、Git が改名を検出しにくくなり、差分のレビューで、名前の置換と内容の移動を見分けにくくなります。分けると、コミットの数が増えます。
+- **各案の違い**:
+    - 案 A: リポジトリごとに、改名のコミットと分割のコミットを分けます (porter、cplat、ルートで 2 つずつ。porter はこのほかに診断と p7 のコミット)。改名のコミットの時点でも、ビルドとテストが通る状態にします。
+    - 案 B: リポジトリごとに、改名と分割を 1 つのコミットにまとめます。
+    - 案 C: 分け方を統括に任せ、最終仕様には定めません。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: (推奨) リポジトリごとに、改名のコミットと分割のコミットを分ける。
+- [ ] B: リポジトリごとに、改名と分割を 1 つのコミットにまとめる。
+- [ ] C: 最終仕様には定めず、統括がコミットの時点で決める。
+- [ ] D: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: A  
+優先した基準: 差分のレビューのしやすさと、履歴の追跡 (`git log --follow`) を優先しました。  
+理由: 分割するファイルには 3000 行を超えるものがあり、改名と同じコミットに入れると、内容が変わっていないことを差分から確かめにくくなります。コミットの数を抑えることを優先する場合は案 B です。
+
+**Related**
+
+[Q-001](#q-001-命名を直す範囲)、[Q-009](#q-009-複数のスイートを持つファイルの分割)
+
+### Q-020 override-sampleIoTest の名前の扱い
+
+**Status**
+
+未回答
+
+**Question**
+
+`app/override-sample/test/src/cmd/override-sampleIoTest/` の名前を、どう扱いますか。
+
+**Context**
+
+- **経緯と背景**: [Q-007](#q-007-ハイフンを含むコマンドのテストの名前) の回答 (B) と補足 (「ソース ファイル名+Test であれば問題ない」) で、ハイフンを含むソースのテストは「ソースのファイル名 + `Test`」の規則を明記して改名しないと決まりました。[Q-007](#q-007-ハイフンを含むコマンドのテストの名前) の 19 ディレクトリのうち、次の 1 つは、この形に厳密には合いません。
+- **現状**:
+
+    | ディレクトリ | ファイルとスイート | `TEST_SRCS` |
+    | --- | --- | --- |
+    | `override-sampleTest/` | `override-sampleTest.cc` (`override_sampleTest`、7 件) | なし (`makepart.mk` がない) |
+    | `override-sampleIoTest/` | `override-sampleIoTest.cc` (`override_sampleIoTest`、9 件) | `prod/src/cmd/override-sample/override-sample.c` |
+
+    対象ソースは `override-sample.c` の 1 本です。`override-sampleIoTest` は、ソースのファイル名と `Test` の間に `Io` が入っています。`override-sample.c` を `TEST_SRCS` に指定しているテスト ディレクトリは `override-sampleIoTest` だけのため、「ソース 1 本につきテスト ディレクトリは 1 つ」の規則には合っています。
+- **各案の違い**:
+    - 案 A: 名前を変えず、`how-to-test.md` に、ハイフンを含むソースのテストを同じソースについて複数に分ける場合は、`Test` の前に語を加えてよい、という趣旨を明記します。最終仕様の案は、この形の注記を仮に置いています。
+    - 案 B: 名前を変えず、規範にも書きません。明記する規則に厳密には合わないディレクトリが 1 つ残ることを、この案件の残課題一覧に記録します。
+    - 案 C: 2 つのディレクトリの役割を調べたうえで、規則に合う形 (例: `TEST_SRCS` を持つ側を `override-sampleTest` にする) へ改名または統合します。内容は、調べた結果を確認項目として追加してから決めます。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: 名前を変えず、`Test` の前に語を加えてよいことを `how-to-test.md` に明記する。
+- [ ] B: 名前を変えず、規範にも書かず、残課題一覧に記録する。
+- [ ] C: 規則に合う形へ改名または統合する (内容は追加の確認項目で決める)。
+- [ ] D: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: なし  
+優先した基準: 示せません。  
+理由: 2 つのディレクトリを分けている理由 (`override-sampleTest` が `TEST_SRCS` を持たない理由) を確かめておらず、どの形が本来の姿かを判断する根拠が不足しています。変更量の抑制を優先する場合は案 A または案 B、規則と実装の厳密な一致を優先する場合は案 C が整合します。
+
+**Related**
+
+[Q-007](#q-007-ハイフンを含むコマンドのテストの名前)

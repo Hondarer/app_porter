@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-05 17:08:00 JST
+最終更新日時: 2026-12-05 23:40:00 JST
 最終更新エージェント: claude code (Fable 5.2) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: 対策元の残課題一覧 `../../../../general/docs/prompts/current/261130-consumable-backlog-items-phase2-backlog.md` (BL-002)、`../../../../general/docs/prompts/current/261203-past-backlog-inventory-backlog.md` (BL-023)、`261203-past-backlog-inventory-backlog.md` (BL-012)。削除されている場合があります。
@@ -19,9 +19,9 @@
 
 検討 ID: 261205-porter-test-diagnostics
 
-検討用 Markdown の版: 2
+検討用 Markdown の版: 3
 
-状態: 最終仕様の承認待ち
+状態: 検討中
 
 ## 作業 WBS と進捗管理
 
@@ -42,7 +42,7 @@
 - 🚫 3. 最終決定事項 (最終仕様) の作成と承認の受付
     - ✅ 3.1. `261205-porter-test-diagnostics-design.md` の作成 (対策元の 3 項目の状態を「対応中」へ更新)
     - ✅ 3.2. 最終仕様における受入条件と整合性の確認 (受入条件は AC-01 から AC-20。改名の表 R-01 から R-18 と分割の表 S-01 から S-20 を、走査の結果と照合)
-    - 🚫 3.3. 対話セッションにおける最終仕様の承認の受付 (第 2 ゲート) (停止理由: ユーザーの承認待ち。承認の依頼は統括が行う) ← **CURRENT**
+    - 🚫 3.3. 対話セッションにおける最終仕様の承認の受付 (第 2 ゲート) (停止理由: 追加した [Q-011](261205-porter-test-diagnostics-discussion.md#q-011-param-test-の新しい名前) から [Q-020](261205-porter-test-diagnostics-discussion.md#q-020-override-sampleiotest-の名前の扱い) の回答待ち。回答を最終仕様に反映してから承認を依頼する) ← **CURRENT**
 - ⏸️ 4. 承認された最終仕様に従った作業の実施
     - ⏸️ 4.1. 命名の規則の正本への記載 (`framework/testfw/docs/how-to-test.md`。案件 261204-managed-system の testfw のコミットの後)
     - ⏸️ 4.2. 変更前のテストの一覧、件数、`results.md` の保存 (改名と分割の対象のテスト ディレクトリ。前後の比較に使用)
@@ -117,7 +117,17 @@
 | [Q-007](261205-porter-test-diagnostics-discussion.md#q-007-ハイフンを含むコマンドのテストの名前) | ハイフンを含むコマンドのテストの名前 | 解決済み | Q-001、Q-002 | LADR-002 |
 | [Q-008](261205-porter-test-diagnostics-discussion.md#q-008-先頭が大文字のスイート名) | 先頭が大文字のスイート名 | 解決済み | Q-001、Q-002 | LADR-001 |
 | [Q-009](261205-porter-test-diagnostics-discussion.md#q-009-複数のスイートを持つファイルの分割) | 複数のスイートを持つファイルの分割 | 解決済み | Q-001 | LADR-007 |
-| [Q-010](261205-porter-test-diagnostics-discussion.md#q-010-例示用のテストの名前) | 例示用のテストの名前 | 解決済み | Q-001、Q-002、Q-007 | LADR-001、LADR-002 |
+| [Q-010](261205-porter-test-diagnostics-discussion.md#q-010-例示用のテストの名前) | 例示用のテストの名前 | 解決済み | Q-001、Q-002、Q-007、Q-011、Q-012、Q-013 | LADR-001、LADR-002 |
+| [Q-011](261205-porter-test-diagnostics-discussion.md#q-011-param-test-の新しい名前) | param-test の新しい名前 | 未回答 | Q-010 | 未反映 |
+| [Q-012](261205-porter-test-diagnostics-discussion.md#q-012-static-access-の新しい名前) | static-access の新しい名前 | 未回答 | Q-010 | 未反映 |
+| [Q-013](261205-porter-test-diagnostics-discussion.md#q-013-subfolder-sample-のテストの新しい名前) | subfolder-sample のテストの新しい名前 | 未回答 | Q-007、Q-010 | 未反映 |
+| [Q-014](261205-porter-test-diagnostics-discussion.md#q-014-p7-の反復の回数) | p7 の反復の回数 | 未回答 | Q-005、Q-006、Q-015 | 未反映 |
+| [Q-015](261205-porter-test-diagnostics-discussion.md#q-015-p7-の反復で使うオプション) | p7 の反復で使うオプション | 未回答 | Q-005、Q-014 | 未反映 |
+| [Q-016](261205-porter-test-diagnostics-discussion.md#q-016--l-error-を加える起動の範囲) | -l ERROR を加える起動の範囲 | 未回答 | Q-003、Q-004 | 未反映 |
+| [Q-017](261205-porter-test-diagnostics-discussion.md#q-017-分割で設ける共有のヘッダーの名前) | 分割で設ける共有のヘッダーの名前 | 未回答 | Q-009 | 未反映 |
+| [Q-018](261205-porter-test-diagnostics-discussion.md#q-018-auth_test-の分割後のスイート名) | auth_test の分割後のスイート名 | 未回答 | Q-001、Q-009 | 未反映 |
+| [Q-019](261205-porter-test-diagnostics-discussion.md#q-019-改名と分割のコミットの分け方) | 改名と分割のコミットの分け方 | 未回答 | Q-001、Q-009 | 未反映 |
+| [Q-020](261205-porter-test-diagnostics-discussion.md#q-020-override-sampleiotest-の名前の扱い) | override-sampleIoTest の名前の扱い | 未回答 | Q-007 | 未反映 |
 
 ## 対象成果物と合意版
 
@@ -143,6 +153,7 @@
 | 2026-12-05 16:33 | 追加の Q の回答の記録 | Q-007 B (補足あり)、Q-008 A、Q-009 A、Q-010 A。範囲が推奨より広がったため、最終仕様の案でコミットの順序と Windows での確認を示す |
 | 2026-12-05 16:45 | 簡易 ADR への反映と第 1 ゲートの通過 | Q-007 から Q-010 の回答を LADR-001 と LADR-002 に反映し、LADR-007 を追加。全 10 問が解決済みで、未解決の懸念がないことを確認。検討用 Markdown の合意版は版 2 |
 | 2026-12-05 17:05 | 最終仕様の案の作成と WBS の見直し | `261205-porter-test-diagnostics-design.md` を作成 (改名 R-01 から R-18、分割 S-01 から S-20、受入条件 AC-01 から AC-20)。WBS の項目 4 を最終仕様に合わせて 17 項目に見直し。対策元の 3 項目を「対応中」に更新。第 2 ゲートの承認待ち |
+| 2026-12-05 23:40 | 最終仕様の案の監査と追加の Q | 最終仕様の案に、回答で決まっていない自明でない判断が 10 件残っていたため、Q-011 から Q-020 を追加し、検討用 Markdown を版 3 にした。最終仕様の該当箇所は「未決定」の注記に置き換えた。状態を「検討中」に戻し、回答を最終仕様に反映してから承認を依頼する |
 
 ## 反映と検証の記録
 
