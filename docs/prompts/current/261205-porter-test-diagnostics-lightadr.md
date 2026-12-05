@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-05 12:40:00 JST
+最終更新日時: 2026-12-05 16:45:00 JST
 最終更新エージェント: claude code (Fable 5.2) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-overview.md` (全体管理文書)、`261205-porter-test-diagnostics-discussion.md` (検討用 Markdown)。いずれも削除されている場合があります。
@@ -19,12 +19,13 @@
 
 | 決定 ID | 題名 | 最終更新日 | 源泉 |
 | --- | --- | --- | --- |
-| [LADR-001](#ladr-001-命名を直す範囲) | 命名を直す範囲 | 2026-12-05 | [Q-001](261205-porter-test-diagnostics-discussion.md#q-001-命名を直す範囲) |
-| [LADR-002](#ladr-002-命名の規則の正本への明記) | 命名の規則の正本への明記 | 2026-12-05 | [Q-002](261205-porter-test-diagnostics-discussion.md#q-002-命名の規則の明記) |
+| [LADR-001](#ladr-001-命名を直す範囲) | 命名を直す範囲 | 2026-12-05 | [Q-001](261205-porter-test-diagnostics-discussion.md#q-001-命名を直す範囲)、[Q-008](261205-porter-test-diagnostics-discussion.md#q-008-先頭が大文字のスイート名)、[Q-010](261205-porter-test-diagnostics-discussion.md#q-010-例示用のテストの名前) |
+| [LADR-002](#ladr-002-命名の規則の正本への明記) | 命名の規則の正本への明記 | 2026-12-05 | [Q-002](261205-porter-test-diagnostics-discussion.md#q-002-命名の規則の明記)、[Q-007](261205-porter-test-diagnostics-discussion.md#q-007-ハイフンを含むコマンドのテストの名前)、[Q-010](261205-porter-test-diagnostics-discussion.md#q-010-例示用のテストの名前) |
 | [LADR-003](#ladr-003-待ち受けの失敗の診断の範囲) | 待ち受けの失敗の診断の範囲 | 2026-12-05 | [Q-003](261205-porter-test-diagnostics-discussion.md#q-003-待ち受けの失敗の診断の範囲) |
 | [LADR-004](#ladr-004-子プロセスの出力を示す処理の置き場所) | 子プロセスの出力を示す処理の置き場所 | 2026-12-05 | [Q-004](261205-porter-test-diagnostics-discussion.md#q-004-子プロセスの出力を示す処理の置き場所) |
 | [LADR-005](#ladr-005-p7-の失敗への対処の範囲) | p7 の失敗への対処の範囲 | 2026-12-05 | [Q-005](261205-porter-test-diagnostics-discussion.md#q-005-p7-の失敗への対処の範囲) |
 | [LADR-006](#ladr-006-p7-の原因調査の実行環境) | p7 の原因調査の実行環境 | 2026-12-05 | [Q-006](261205-porter-test-diagnostics-discussion.md#q-006-p7-の原因調査の実行環境) |
+| [LADR-007](#ladr-007-複数のスイートを持つファイルの分割) | 複数のスイートを持つファイルの分割 | 2026-12-05 | [Q-009](261205-porter-test-diagnostics-discussion.md#q-009-複数のスイートを持つファイルの分割) |
 
 ## LADR-001 命名を直す範囲
 
@@ -46,27 +47,34 @@
 最終仕様の作成の前に行った全件の走査で得た事実 (2026-12-05、ルート 5b6312c5、porter 024d068、cplat 55a19892、testfw ccd54c1。Git 管理下の `test/` 配下で `TEST` 系のマクロを含む `.cc` の 370 本を、正規表現で走査):
 
 - `_` を含むディレクトリ名またはファイル名は、porter が 4 か所、cplat が 4 ディレクトリ (`.cc` は 7 本。うち `_` を含むファイル名は 4 本)、`override-sample` が 1 ディレクトリです。質問の時点の記載と一致します。
-- 質問の時点で件数を示していなかった形が、ほかに 3 種類あります。
-    - ハイフンを含むディレクトリ名とファイル名 (コマンド名に `Test` を付けた名前。スイート名は `-` を `_` に置き換えた名前): cplat の `test/src/cmd/` の 12 ディレクトリ (`argparser-sampleTest` から `trace-cliTest`)、ルートの app の 10 ディレクトリ (`calc` 1、`override-sample` 2、`service-sample` 1、`string-catalog-sample` 3、`subfolder-sample` 1、`tutorial` 2)。
-    - 先頭が大文字のスイート名: `struct-meta` の 3 本 (`JsonDecodeTest`、`JsonEncodeTest`、`StructMetaPatchTest`)、`process-orchestration-sample` の `ipcUnitTest.cc` (`IpcBackendTest`、`IpcLinuxRawTest`)、`tutorial` の `param-test1.cc` から `param-test3.cc`。
+- 質問の時点で件数を示していなかった形が、ほかに 4 種類あります。
+    - ハイフンを含むディレクトリ名とファイル名 (コマンド名に `Test` を付けた名前。スイート名は `-` を `_` に置き換えた名前): cplat の `test/src/cmd/` の 12 ディレクトリ (`argparser-sampleTest` から `trace-cliTest`)、ルートの app の 7 ディレクトリ (`calc` 1、`override-sample` 2、`service-sample` 1、`string-catalog-sample` 3)。対象ソースはコマンドの `.c` で、ソースのファイル名がハイフンを含みます。
+    - 先頭が大文字のスイート名: `struct-meta` の 3 本 (`JsonDecodeTest`、`JsonEncodeTest`、`StructMetaPatchTest`)、`process-orchestration-sample` の `ipcUnitTest.cc` (`IpcBackendTest`、`IpcLinuxRawTest`)。
+    - 例示用のテスト: `tutorial` の `test/src/param-test/` (3 本。スイートは `ParamTest1Test` など) と `test/src/static-access/` (1 本。スイートは `test_static_access`)、`subfolder-sample` の `subfolder-sampleTest/` (3 本。うち 2 本は名前が `_a` と `_b` で終わる)。
     - 名前は lowerCamelCase で、1 ファイルに複数のスイートがあるファイル: porter の 4 本 (`potrRecvThreadTest.cc`、`potrSendQueueTest.cc`、`potrSendThreadTest.cc`、`potrServiceOpenTest.cc`)、cplat の 14 本。
 - `tutorial` の `test/src/static-access/` は、`framework/testfw/docs/how-to-test.md` の 161 行目が、静的関数のテストの置き場所の例として名前を挙げています。
 - cjson、sqlite、lua、zlib、openssl、testfw のテストには、上記のどの形も見つかりません。
 
 ### 決定
 
-porter の 4 か所に加え、cplat とルートの app の不適合も直します。
+次のテストの名前を、この案件で規範に合わせて直します。
 
-cplat への書き込みは、案件 261204-managed-system のコミットの後に行います。ルートの app のテストへの書き込みは、案件 261205-test-tag-placement の一括の変更より先に行います。
+- `_` を含むディレクトリ名やファイル名: porter の 4 か所、cplat の 4 ディレクトリ (`trace_etwTest`、`trace_etw_sessionTest`、`trace_fileTest`、`trace_syslogTest`)、`override-sample` の `libbase_lifecycleTest`。
+- 先頭が大文字のスイート名: `struct-meta` の 3 本と、`process-orchestration-sample` の `ipcUnitTest.cc` の 4 本。`ipcUnitTest.cc` は 3 スイートのため、スイートごとのファイルへ分割します。
+- 例示用のテスト: `tutorial` の `param-test/` と `static-access/`、`subfolder-sample` の `subfolder-sampleTest/`。名前への参照 (`framework/testfw/docs/how-to-test.md`、`.vscode/c_cpp_properties.json`、`app/tutorial/README.md`) も更新します。
 
-全件の走査で見つかった 3 種類の形 (ハイフンを含む名前、先頭が大文字のスイート名、名前が適合していて複数のスイートを持つファイル) を不適合として直すかどうかは、決定していません。
+ハイフンを含むコマンドのテストの 19 ディレクトリは、改名しません (LADR-002)。
+
+cplat への書き込みは、案件 261204-managed-system のコミットの後に行います。ルートの app のテストへの書き込みは、案件 261205-test-tag-placement の一括の変更より先に行います。`ipcUnitTest.cc` は、案件 261205-process-orchestration-sample-backlog-phase3 の移設の対象でもあるため、この案件の修正を先に入れます。
 
 ### 経緯
 
 | 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
 | --- | --- | --- | --- | --- |
 | 2026-12-05 09:05 | [Q-001](261205-porter-test-diagnostics-discussion.md#q-001-命名を直す範囲) | C: porter に加え、cplat とルートの app の不適合も直す | なし | 新規に決定 |
-| 2026-12-05 12:40 | 最終仕様の作成の前の全件の走査 (エージェントの調査) | なし | なし | 決定を補足 (質問の時点で示していない 3 種類の形の扱いが未決定であることを追記。追加の Q での確認を統括へ報告) |
+| 2026-12-05 12:40 | 最終仕様の作成の前の全件の走査 (エージェントの調査) | なし | なし | 決定を補足 (質問の時点で示していない形の扱いが未決定であることを追記。追加の Q での確認を統括へ報告) |
+| 2026-12-05 16:26 | [Q-008](261205-porter-test-diagnostics-discussion.md#q-008-先頭が大文字のスイート名) | A: 4 本とも、この案件で直す (推奨は B: `struct-meta` の 3 本だけを直し、`ipcUnitTest.cc` は移設の案件で直す) | なし | 決定を補足 (先頭が大文字のスイート名の 4 本を範囲に追加。未決定の記載を解消) |
+| 2026-12-05 16:26 | [Q-010](261205-porter-test-diagnostics-discussion.md#q-010-例示用のテストの名前) | A: 規範に合わせて改名し、参照 (`how-to-test.md`、`.vscode/c_cpp_properties.json`、`app/tutorial/README.md`) も更新する (推奨はなし) | なし | 決定を補足 (例示用のテストの 3 ディレクトリを範囲に追加) |
 
 ## LADR-002 命名の規則の正本への明記
 
@@ -82,16 +90,24 @@ cplat への書き込みは、案件 261204-managed-system のコミットの後
 - `framework/testfw/docs/how-to-test.md` の「ディレクトリ名を対象ソースに一致させる」(88〜91 行目) は、ディレクトリ名を「対象ソースのファイル名を lowerCamelCase 化して `Test` を付けた名前」と定めています。
 - 同じ文書の「テスト ファイルとスイート名を一致させる」(93〜108 行目) は、ファイル名とスイート名を「一致させ、1 ファイルに 1 スイートのみを配置します」と定めています。lowerCamelCase であることは、例 (`sampleFooTest.cc` と `TEST_F(sampleFooTest, ...)`) から読み取れるだけです。
 - `tcp_allocation_failure_test.cc` は、ファイル名とスイート名が一致しており、明記された規則には違反していません。
+- ハイフンを含むコマンドのテストは、ディレクトリ名とファイル名が「ソースのファイル名 + `Test`」です (例: `argparser-sample.c` に対する `argparser-sampleTest/argparser-sampleTest.cc`)。スイート名は、19 ディレクトリのうち 17 が `-` を `_` に置き換えた名前です。`calc` の `shared-and-static-calcTest.cc` は `shared_and_static_addTest`、`service-sample` の `service-sampleTest.cc` は `serviceSampleTest` です (2026-12-05 の走査)。
+- 同じ文書の 161 行目は、静的関数のテストの置き場所の例に `app/example/test/src/static-access/` を挙げています。
 
 ### 決定
 
 `framework/testfw/docs/how-to-test.md` の「テスト ファイルとスイート名を一致させる」の節に、テスト ファイル名とスイート名を lowerCamelCase で末尾に `Test` を付けた名前とする規則を明記します。
+
+対象ソースのファイル名がハイフンを含む場合 (コマンドなど) の規則も、同じ文書に明記します。ディレクトリ名とファイル名は「ソースのファイル名 + `Test`」とし、スイート名はハイフンをアンダースコアに置き換えた名前とします。ハイフンを含むコマンドのテストの 19 ディレクトリ (cplat 12、ルートの app 7) は改名しません。`calc` と `service-sample` のスイート名は、この規則に合わせて直します。
+
+同じ文書が静的関数のテストの置き場所の例に挙げている `static-access/` の名前は、例示用のテストの改名 (LADR-001) に合わせて更新します。
 
 ### 経緯
 
 | 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
 | --- | --- | --- | --- | --- |
 | 2026-12-05 09:05 | [Q-002](261205-porter-test-diagnostics-discussion.md#q-002-命名の規則の明記) | A: `how-to-test.md` に規則を明記する | なし | 新規に決定 |
+| 2026-12-05 16:26 | [Q-007](261205-porter-test-diagnostics-discussion.md#q-007-ハイフンを含むコマンドのテストの名前) | B: 改名せず、ハイフンを含むソースのテストの名前の規則を `how-to-test.md` に明記する | 「ソース ファイル名+Test であれば問題ないので、B」 | 決定を補足 (ハイフンを含むソースのテストの規則と、`calc` と `service-sample` のスイート名の修正を追加) |
+| 2026-12-05 16:26 | [Q-010](261205-porter-test-diagnostics-discussion.md#q-010-例示用のテストの名前) | A: 規範に合わせて改名し、参照も更新する | なし | 決定を補足 (`static-access/` の例の更新を追加) |
 
 ## LADR-003 待ち受けの失敗の診断の範囲
 
@@ -193,3 +209,29 @@ Linux (WSL) に加え、Windows 側のセッションにも同じ反復の実行
 | 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
 | --- | --- | --- | --- | --- |
 | 2026-12-05 09:05 | [Q-006](261205-porter-test-diagnostics-discussion.md#q-006-p7-の原因調査の実行環境) | B: Windows 側のセッションにも反復を依頼する | なし | 新規に決定 |
+
+## LADR-007 複数のスイートを持つファイルの分割
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-05
+
+### 背景と課題
+
+名前は規範に合っていて、1 ファイルに複数のスイートを持つテスト ファイルが、全件の走査で見つかりました。命名とは別の規則 (1 ファイルに 1 スイート) への不適合のため、この案件でスイートごとのファイルへ分割するかどうかを決める必要がありました。
+
+### 得られた事実
+
+- `framework/testfw/docs/how-to-test.md` の 98 行目は、「テスト ファイル名とスイート名 (`TEST_F` の第 1 引数) は一致させ、1 ファイルに 1 スイートのみを配置します」と定めています。
+- 該当は 18 本です (2026-12-05 の走査。ルート 71e500cb、porter 0ac3525、cplat 309b218b で再確認)。porter は `test/src/libporter/` の 4 本 (`potrRecvThreadTest.cc`、`potrSendQueueTest.cc`、`potrSendThreadTest.cc`、`potrServiceOpenTest.cc`)、cplat は `test/src/libcplatTest/` の 13 本と `test/src/integration/` の 1 本 (`etwSessionIntegrationTest.cc`) です。
+- cplat の 14 本のうち、Windows だけでビルドされるのは `accountLsaWindowsTest.cc` と `serviceWindowsTest.cc` (`makepart.mk` の `SKIP_BUILD = LINUX`)、および `etwSessionIntegrationTest.cc` (ファイル全体が `#if defined(PLATFORM_WINDOWS)`) です。
+- サブ手順の定義は、同じテスト ディレクトリの別のファイルと、相対パスで取り込む補助ヘッダーから参照できます (`framework/testfw/docs/test-subprocedures.md` の 32〜33 行目)。
+
+### 決定
+
+18 本を、この案件ですべてスイートごとのファイルへ分割します。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-05 16:26 | [Q-009](261205-porter-test-diagnostics-discussion.md#q-009-複数のスイートを持つファイルの分割) | A: 18 本を、この案件ですべて分割する (推奨は B: この案件では分割せず、残課題一覧へ送る) | なし | 新規に決定 |

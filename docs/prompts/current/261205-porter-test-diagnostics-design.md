@@ -1,0 +1,446 @@
+<!--
+生成元: agree-before-implement スキル
+文書種別: 最終仕様 (design)
+最終更新日時: 2026-12-05 17:05:00 JST
+最終更新エージェント: claude code (Fable 5.2) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
+稼働 OS: Linux (WSL)
+上流文書: `261205-porter-test-diagnostics-overview.md` (全体管理文書)、`261205-porter-test-diagnostics-discussion.md` (検討用 Markdown)、`261205-porter-test-diagnostics-lightadr.md` (簡易 ADR)。いずれも削除されている場合があります。
+再開手順: このファイルを開いたエージェントは、作業の前に agree-before-implement スキルを読み込んでください。上流文書の全体管理文書が存在する場合は、その再開手順に従って進行位置を確認し、決定事項を簡易 ADR で、判断の経緯を検討用 Markdown の Q&A で確認します。存在しない場合は、この文書を単体の最終仕様として扱います。最終更新エージェントのセッション情報や稼働 OS・最終更新日時が参照可能であれば再開時のコンテキストや環境差分の把握に利用し、別エージェントや別環境・別 OS からの引き継ぎ、担当変更によりセッションが見つからない場合も異常とせず、文書の記載から継続してください。
+-->
+
+# 261205 porter テストの命名と診断 最終仕様
+
+ファイル名: `261205-porter-test-diagnostics-design.md`
+
+## 目的
+
+この案件は、次の 3 つを実現します。
+
+- テストのディレクトリ名、ファイル名、スイート名を規範にそろえ、規範に命名の規則を明記します。テストを書く開発者とエージェントが、名前を規則から導けるようにします。
+- porter の結合テストで、子プロセスの `porter-test` が待ち受けの開始に失敗したときに、理由をテストの出力から特定できるようにします。
+- `porter-bench` の p7 が接続・登録で失敗したときに、止まった段階とクライアントを出力から特定できるようにし、連続実行で原因を調べます。
+
+## 対象と範囲
+
+### 対象
+
+| 区分 | 内容 | 規模 |
+| --- | --- | --- |
+| 命名の規則の明記 | `framework/testfw/docs/how-to-test.md` に、ファイル名とスイート名の規則と、ハイフンを含むソースのテストの規則を明記 | 1 ファイル |
+| 改名 | ディレクトリ名、ファイル名、スイート名の変更 | 10 ディレクトリ、スイート 25 個 (porter 7、cplat 4、ルートの app 14) |
+| 分割 | 複数のスイートを持つファイルを、スイートごとのファイルへ分割 | 20 本を 50 本へ (porter 5 本を 15 本、cplat 14 本を 32 本、ルートの app 1 本を 3 本) |
+| 結合テストの診断 | porter の結合テストの、待機の失敗時の子プロセスの出力の提示と、`-l ERROR` の指定 | `porterSendRecvTest.cc` の待機 23 か所 |
+| p7 の診断と調査 | `porter-bench.cc` の失敗のメッセージの分離と、Linux と Windows での反復 | 1 ファイルと、反復の実行 |
+
+件数は、ルート 71e500cb、porter 0ac3525、cplat 309b218b、testfw ccd54c1 の作業ツリーで数えた値です。Git 管理下の `test/` 配下にあり、`TEST` 系のマクロを含む `.cc` の 370 本を、正規表現で走査しました。
+
+### 対象外
+
+- ハイフンを含むコマンドのテストの 19 ディレクトリ (cplat の `test/src/cmd/` の 12、ルートの app の 7) の、ディレクトリ名とファイル名の変更。明記する規則に合っているため、変更しません。
+- `porter-test` の出力の契約の変更。起動の失敗時に OS のエラーを常に標準エラーへ出す変更は行いません。
+- testfw のプロセス制御 (`framework/testfw/include/processController.h` と実装) の変更。
+- テスト関数名 (`TEST` 系のマクロの第 2 引数) の命名の統一。
+- p7 の失敗の原因の修正。原因を特定できた場合は、修正の内容を確認項目として追加し、回答を得てから行います。
+- cjson、sqlite、lua、zlib、openssl、testfw のテスト。走査で不適合が見つかっていません。
+
+## 仕様
+
+### 命名の規則
+
+`framework/testfw/docs/how-to-test.md` の「テストの構成単位」を、次のとおり変更します。
+
+「ディレクトリ名を対象ソースに一致させる」の節に、次の趣旨を加えます。
+
+```text
+対象ソースのファイル名がハイフンを含む場合 (コマンドのソースなど) は、lowerCamelCase 化せず、
+ソースのファイル名にそのまま Test を付けた名前とします。
+
+prod/src/cmd/sample-command/sample-command.c
+    -> test/src/cmd/sample-commandTest/
+```
+
+「テスト ファイルとスイート名を一致させる」の節に、次の趣旨を加えます。
+
+```text
+テスト ファイル名とスイート名は、lowerCamelCase で末尾に Test を付けた名前とします。
+
+対象ソースのファイル名がハイフンを含む場合は、テスト ファイル名を「ソースのファイル名 + Test」とし、
+スイート名はハイフンをアンダースコアに置き換えた名前とします。
+
+test/src/cmd/sample-commandTest/
+   +- sample-commandTest.cc   TEST_F(sample_commandTest, ...)
+```
+
+「ファイル内に閉じた関数は inject で到達させる」の節 (161 行目) の例のパス `app/example/test/src/static-access/` を、改名の後の `app/tutorial/test/src/samplestaticTest/` に改めます。
+
+> [!NOTE]
+> ハイフンを含むソースのテストで、1 つのディレクトリのテスト ファイルを分ける場合は、`Test` の前に語を加えます。既存の `override-sampleIoTest` がこの形です。
+
+### 改名
+
+改名は、ディレクトリとファイルの移動、スイート名の置換、サブ手順の名前の置換で構成します。テストの本体 (手順と確認の内容) は変えません。
+
+サブ手順の名前がスイート名を含む場合は、定義 (`[サブ手順 名前=...]`) と参照 (`[サブ手順参照 名前=...]`) の両方を、新しいスイート名に置き換えます。スイート名を含まない名前 (`auth_pair.open` など) は変えません。
+
+`<対象ソース名>.inject.c` と `<対象ソース名>.inject.h` は、対象ソースの名前に対応するため、名前を変えません。
+
+#### porter (サブモジュール app/porter)
+
+パスは `app/porter/test/src/` からの相対パスです。括弧の中はテストの件数です。
+
+| ID | 変更前 | 変更後 | スイート名 |
+| --- | --- | --- | --- |
+| R-01 | `integration/porterSendRecvTest/tcp_allocation_failure_test.cc` | `integration/porterSendRecvTest/tcpAllocationFailureTest.cc` | `tcp_allocation_failure_test` を `tcpAllocationFailureTest` (1) |
+| R-02 | `libporter/auth_test/auth_test.cc` | `libporter/potrAuthTest/` の 4 本 (分割は S-05) | `auth_test` を `potrAuthTest` (16)、`auth_success_test` を `potrAuthSuccessTest` (1)、`auth_rejection_test` を `potrAuthRejectionTest` (1)、`auth_transport_test` を `potrAuthTransportTest` (7) |
+| R-03 | `libporter/potr_peer_disconnect_test/potr_peer_disconnect_test.cc` | `libporter/potrPeerDisconnectTest/potrPeerDisconnectTest.cc` | `potrDisconnectPeerTest` を `potrPeerDisconnectTest` (8) |
+| R-04 | `libporter/potr_service_send_test/potr_service_send_test.cc` | `libporter/potrServiceSendTest/potrServiceSendTest.cc` | `potrSendTest` を `potrServiceSendTest` (30) |
+
+- R-01 は、サブ手順 `tcp_allocation_failure_test.SetUp` と `tcp_allocation_failure_test.TearDown` (定義は 148 行目と 207 行目、参照は 223 行目と 331 行目) の名前も変えます。
+- R-02 の対象ソースは `prod/libsrc/porter/security/potr_auth.c` です。ディレクトリの `data/` (試験用の証明書) と `makepart.mk` も、新しいディレクトリへ移ります。`data/` への参照を、次のとおり更新します。
+
+    | ファイル | 箇所 |
+    | --- | --- |
+    | `app/porter/test/src/integration/certificateTest/certificate_test_support.h` | 64 行目 |
+    | `app/porter/bin/interop_matrix.py` | 39 行目 (`CERTIFICATE_DIRECTORY`) |
+    | `app/porter/bin_test/test_interop_matrix.py` | 137、147、321、322 行目 |
+    | `app/porter/docs/interop-test.md` | 107 行目 |
+
+- R-03 は、サブ手順 `potrDisconnectPeerTest.SetUp` と `.TearDown` の名前も変えます。
+- R-04 は、サブ手順 `potrSendTest.SetUp`、`.TearDown`、`.popQueuedElem` の名前も変えます。
+
+#### cplat (サブモジュール app/cplat)
+
+パスは `app/cplat/test/src/libcplatTest/trace/` からの相対パスです。
+
+| ID | 変更前 | 変更後 | スイート名 | 対象ソース |
+| --- | --- | --- | --- | --- |
+| R-05 | `trace_etwTest/trace_etwTest.cc` | `traceEtwTest/traceEtwTest.cc` | `trace_etwTest` を `traceEtwTest` (4) | `trace/backends/etw/trace_etw.c` |
+| R-06 | `trace_etw_sessionTest/trace_etw_sessionTest.cc` | `traceEtwSessionTest/traceEtwSessionTest.cc` | `trace_etw_sessionTest` を `traceEtwSessionTest` (14) | `trace/backends/etw/trace_etw_session.c` |
+| R-07 | `trace_fileTest/trace_fileTest.cc` | `traceFileTest/traceFileTest.cc` | `trace_fileTest` を `traceFileTest` (36) | `trace/backends/file/trace_file.c` |
+| R-08 | `trace_syslogTest/trace_syslogTest.cc` | `traceSyslogTest/traceSyslogTest.cc` | `trace_syslogTest` を `traceSyslogTest` (11) | `trace/backends/syslog/trace_syslog.c` |
+
+- R-07 のディレクトリにある `traceFileAllocFailureTest.cc`、`traceFileCoverageTest.cc`、`traceFileRegistryTest.h` は、ディレクトリの移動だけで、名前は変えません。`traceFileCoverageTest.cc` は S-19 で分割します。
+- R-08 のディレクトリにある `syslogFailureInjectionTest.cc` は、ディレクトリの移動だけです。
+- これらのディレクトリ名は、makefile、CI、正本文書のどこからも名前で参照されていません (`git grep` で確認)。
+
+#### ルートの app
+
+| ID | 変更前 | 変更後 | スイート名 |
+| --- | --- | --- | --- |
+| R-09 | `app/override-sample/test/src/libbase/libbase_lifecycleTest/libbase_lifecycleTest.cc` | `app/override-sample/test/src/libbase/libbaseLifecycleTest/libbaseLifecycleTest.cc` | `libbase_lifecycleTest` を `libbaseLifecycleTest` (3) |
+| R-10 | `app/calc/test/src/cmd/shared-and-static-calcTest/shared-and-static-calcTest.cc` | 変更なし | `shared_and_static_addTest` を `shared_and_static_calcTest` (3) |
+| R-11 | `app/service-sample/test/src/cmd/service-sampleTest/service-sampleTest.cc` | 変更なし | `serviceSampleTest` を `service_sampleTest` (19) |
+| R-12 | `app/struct-meta/test/src/jsonDecodeTest/jsonDecodeTest.cc` | 変更なし | `JsonDecodeTest` (9) を `jsonDecodeTest` に改め、既存の `jsonDecodeTest` (2) と 1 つのスイート (11) にする |
+| R-13 | `app/struct-meta/test/src/jsonEncodeTest/jsonEncodeTest.cc` | 変更なし | `JsonEncodeTest` (6) を `jsonEncodeTest` に改め、既存の `jsonEncodeTest` (2) と 1 つのスイート (8) にする |
+| R-14 | `app/struct-meta/test/src/structMetaPatchTest/structMetaPatchTest.cc` | 変更なし | `StructMetaPatchTest` を `structMetaPatchTest` (18) |
+| R-15 | `app/process-orchestration-sample/test/src/libprocess_orchestrationTest/ipcUnitTest/ipcUnitTest.cc` | 同じディレクトリの 3 本 (分割は S-20) | `IpcBackendTest` を `ipcBackendTest` (12)、`IpcLinuxRawTest` を `ipcLinuxRawTest` (3)。`ipcUnitTest` (1) は変更なし |
+| R-16 | `app/tutorial/test/src/param-test/param-test1.cc`、`param-test2.cc`、`param-test3.cc` | `app/tutorial/test/src/paramTest/paramTest1Test.cc`、`paramTest2Test.cc`、`paramTest3Test.cc` | `ParamTest1Test` を `paramTest1Test` (1)、`ParamTest2Test` を `paramTest2Test` (1)、`ParamTest3Test` を `paramTest3Test` (1) |
+| R-17 | `app/tutorial/test/src/static-access/static-access.cc` | `app/tutorial/test/src/samplestaticTest/samplestaticTest.cc` | `test_static_access` を `samplestaticTest` (1) |
+| R-18 | `app/subfolder-sample/test/src/libsubfolder-sampleTest/subfolder-sampleTest/subfolder_a/subfolder-sampleTest_a.cc`、`subfolder_b/subfolder-sampleTest_b.cc` | 同じディレクトリの `subfolder-sampleATest.cc`、`subfolder-sampleBTest.cc` | `subfolder_sampleTest_a` を `subfolder_sampleATest` (1)、`subfolder_sampleTest_b` を `subfolder_sampleBTest` (1) |
+
+- R-09 は、サブ手順 `libbase_lifecycleTest.SetUp` の名前も変えます。
+- R-10 は、サブ手順 `shared_and_static_addTest.SetUp` の名前も変えます。
+- R-12 と R-13 は、どちらのスイートもフィクスチャを持たない `TEST` で定義されており、テスト関数名の重複はありません。
+- R-14 は、サブ手順 `StructMetaPatchTest.expect_inputs` (定義 1 か所、参照 11 か所) の名前も変えます。
+- R-17 は、対象ソースが `sample-static-lib/samplestatic.c` のため、ディレクトリ名をソースのファイル名から導きます。あわせて、次の参照を更新します。
+
+    | ファイル | 内容 |
+    | --- | --- |
+    | `app/tutorial/test/src/static-access/makepart.mk` (移動後は `samplestaticTest/makepart.mk`) | 7 行目の `INCDIR` のパス |
+    | `app/tutorial/test/src/static-access/README.md` (移動後) | 見出し、ファイル名、スイート名、`cd` のパス (1、17、120 行目など) |
+    | `app/tutorial/test/src/static-access/sample-static-lib/README.md` (移動後) | 7、52、74 行目 |
+    | `app/tutorial/README.md` | 10 行目のリンク |
+    | `framework/testfw/docs/how-to-test.md` | 161 行目の例のパス |
+    | `.vscode/c_cpp_properties.json` | 65 行目と 145 行目。`framework/makefw/bin/sync_c_cpp_properties.sh --write` で同期し、手作業では編集しません |
+
+- R-18 のディレクトリ `subfolder-sampleTest/` と `subfolder-sampleTest.cc` (スイート `subfolder_sampleTest`) は変えません。
+
+> [!IMPORTANT]
+> R-16、R-17、R-18 の新しい名前は、次の考え方による案です。承認の際に確定します。
+>
+> - R-16: `param-test` は対象ソースを持たないため、いまの名前を lowerCamelCase にして `Test` を付けます。
+> - R-17: 対象ソースのファイル名 (`samplestatic.c`) から導きます。機能名から導く `staticAccessTest` は、「対象ソースが担う機能名をディレクトリ名にしません」という規範に合わないため、採りません。
+> - R-18: このテストは、ライブラリ `libsubfolder-sample` の 3 本のソース (`func.c`、`subfolder_a/func_a.c`、`subfolder_b/func_b.c`) を 1 つの実行ファイルで試験する例です。単一の対象ソースを持たないため、ライブラリ名に `Test` を付けたいまのディレクトリ名を保ち、ファイル名とスイート名の末尾を `Test` にそろえます。
+
+`framework/testfw/bin_test/test_results_markdown.py` の 146 行目の文字列 `test_static_access.test` は、Markdown の変換の入力の例で、tutorial のスイートを参照していないため、変えません。
+
+### 分割
+
+複数のスイートを持つファイルを、スイートごとのファイルへ分割します。分割の規則は次のとおりです。
+
+- 新しいファイル名は、スイート名に `.cc` を付けた名前です。元のファイルと同じ名前のスイートは、元のファイルに残します。
+- スイート名、テスト関数名、テストの本体、確認のタグは変えません (R-02 と R-15 のスイート名の変更を除く)。
+- 複数のスイートが共有するフィクスチャ、補助関数、型、サブ手順の定義は、同じテスト ディレクトリのヘッダーへ移し、各ファイルから相対パスで取り込みます。ヘッダーの名前は `<元のファイル名のベース>Support.h` です (例: `potrSendThreadTestSupport.h`)。既存のヘッダー (`traceFileRegistryTest.h` など) は、そのまま使います。
+- 1 つのスイートだけが使う定義は、そのスイートのファイルに置きます。
+- ディレクトリ内のすべての `.cc` がビルド対象のため、`makepart.mk` は変えません。
+
+括弧の中はテストの件数です。
+
+#### porter
+
+パスは `app/porter/test/src/libporter/` からの相対パスです。
+
+| ID | 分割するファイル (行数) | 分割後のファイル |
+| --- | --- | --- |
+| S-01 | `potrRecvThreadTest/potrRecvThreadTest.cc` (1092) | `potrRecvThreadTest.cc` (12)、`potrRecvThreadTcpDataTest.cc` (6) |
+| S-02 | `potrSendQueueTest/potrSendQueueTest.cc` (709) | `potrSendQueueTest.cc` (19)、`potrSendQueueUninitializedTest.cc` (1) |
+| S-03 | `potrSendThreadTest/potrSendThreadTest.cc` (2533) | `potrSendThreadTest.cc` (15)、`potrSendThreadTcpTest.cc` (12)、`potrSendThreadTcpBatchTest.cc` (10)、`potrSendThreadUdpBatchTest.cc` (12) |
+| S-04 | `potrServiceOpenTest/potrServiceOpenTest.cc` (3458) | `potrServiceOpenTest.cc` (41)、`potrServiceOpenRawPathGroupTest.cc` (3)、`potrServiceOpenLongWaitTest.cc` (1) |
+| S-05 | `auth_test/auth_test.cc` (1828。R-02 で改名) | `potrAuthTest/potrAuthTest.cc` (16)、`potrAuthSuccessTest.cc` (1)、`potrAuthRejectionTest.cc` (1)、`potrAuthTransportTest.cc` (7) |
+
+S-05 は、`__FILE__` から `data/` のパスを求める補助関数 (26 行目) と、サブ手順 `auth_pair.open`、`auth_pair.exchange`、`auth_pair.cleanup` の定義を、共有のヘッダーへ移します。
+
+#### cplat
+
+パスは `app/cplat/test/src/` からの相対パスです。
+
+| ID | 分割するファイル (行数) | 分割後のファイル | ビルドの対象 |
+| --- | --- | --- | --- |
+| S-06 | `libcplatTest/account/accountLsaWindowsTest/accountLsaWindowsTest.cc` (1043) | `accountLsaWindowsTest.cc` (19)、`accountLsaWindowsLogonFailureTest.cc` (1) | Windows だけ |
+| S-07 | `libcplatTest/account/accountTokenLinuxTest/accountTokenLinuxTest.cc` (837) | `accountTokenLinuxTest.cc` (22)、`accountTokenLinuxAllocationTest.cc` (1) | Linux だけ |
+| S-08 | `libcplatTest/base/errorTest/errorTest.cc` (769) | `errorTest.cc` (18)、`errorResidualTest.cc` (1) | 両方 |
+| S-09 | `libcplatTest/crt/stdioTempTest/stdioTempTest.cc` (927) | `stdioTempTest.cc` (18)、`stdioTempLongPathTest.cc` (1) | 両方 |
+| S-10 | `libcplatTest/locale/uiLanguageTest/uiLanguageTest.cc` (677) | `uiLanguageTest.cc` (14)、`uiLanguageTagTest.cc` (6) | 両方 |
+| S-11 | `libcplatTest/net/endpointTest/endpointTest.cc` (898) | `endpointTest.cc` (19)、`endpointResidualTest.cc` (1) | 両方 |
+| S-12 | `libcplatTest/prompt/pinnedPromptTest/pinnedPromptTest.cc` (3026) | `pinnedPromptTest.cc` (43)、`pinnedPromptCompletionKeysTest.cc` (1)、`pinnedPromptCompletionWidthTest.cc` (1)、`pinnedPromptResizeTest.cc` (3) | 両方 |
+| S-13 | `libcplatTest/prompt/promptEditTest/promptEditTest.cc` (1210) | `promptEditTest.cc` (39)、`promptUtf16Test.cc` (1)、`promptEmojiWidthTest.cc` (1) | 両方 |
+| S-14 | `libcplatTest/service/serviceLinuxTest/serviceLinuxTest.cc` (3621) | `serviceLinuxTest.cc` (14)、`serviceLinuxRunTest.cc` (35)、`serviceLinuxSessionTest.cc` (14) | Linux だけ |
+| S-15 | `libcplatTest/service/serviceWindowsTest/serviceWindowsTest.cc` (1461) | `serviceWindowsTest.cc` (17)、`serviceWindowsSessionTest.cc` (10) | Windows だけ |
+| S-16 | `libcplatTest/string_catalog/stringCatalogFilterSlotTest/stringCatalogFilterSourceTest.cc` (1293) | `stringCatalogFilterSourceTest.cc` (18)、`stringCatalogFilterLockedSourceTest.cc` (9) | 両方 |
+| S-17 | `libcplatTest/trace/traceTest/traceTest.cc` (2795) | `traceTest.cc` (58)、`traceResidualTest.cc` (1) | 両方 |
+| S-18 | `integration/trace/etwSessionIntegrationTest/etwSessionIntegrationTest.cc` (590) | `etwSessionIntegrationTest.cc` (3)、`etwSessionSubscribeIntegrationTest.cc` (6) | Windows だけ |
+| S-19 | `libcplatTest/trace/trace_fileTest/traceFileCoverageTest.cc` (807。R-07 でディレクトリを改名) | `traceFileTest/traceFileCoverageTest.cc` (16)、`traceFileTest/traceFileResidualTest.cc` (1) | 両方 |
+
+- S-16 の `stringCatalogFilterLockedSourceTest` は、`stringCatalogFilterSourceTest` のフィクスチャを継承しています (783 行目)。フィクスチャのクラスを共有のヘッダーへ移します。
+- S-19 の `traceFileCoverageTest` は、既存の `traceFileRegistryTest.h` のフィクスチャを継承しています。
+- 「Windows だけ」は、`makepart.mk` の `SKIP_BUILD = LINUX` (S-06、S-15) と、ファイル全体の `#if defined(PLATFORM_WINDOWS)` (S-18) によります。「Linux だけ」は `SKIP_BUILD = WINDOWS` によります。
+
+#### ルートの app
+
+| ID | 分割するファイル (行数) | 分割後のファイル |
+| --- | --- | --- |
+| S-20 | `app/process-orchestration-sample/test/src/libprocess_orchestrationTest/ipcUnitTest/ipcUnitTest.cc` (1042。スイート名は R-15) | `ipcUnitTest.cc` (1)、`ipcBackendTest.cc` (12)、`ipcLinuxRawTest.cc` (3) |
+
+### 改名と分割の作業の方法
+
+- ディレクトリとファイルの移動は `mv` で行います。`git mv` はインデックスを書き換えるため使いません。
+- 移動の前に、変更前の状態で対象のテスト ディレクトリの局所テストを実行し、テストの一覧と件数、各テストの `results.md` を、セッション用の一時ディレクトリへ保存します。受入条件の前後の比較に使います。
+- 移動の後、変更前のディレクトリに残る未追跡の生成物 (`obj/`、`bin/`、`results/`) は、ディレクトリごと削除します。Windows 側の作業ツリーにも、同じディレクトリが残ります。Windows 側のセッションへの依頼に、削除の手順を含めます。
+- 新しい `.cc` には clang-format を適用します。
+- リポジトリごとに、改名のコミットと分割のコミットを分けます。コミットは統括が行います。
+
+### 結合テストの待機の失敗の診断
+
+対象は、`app/porter/test/src/integration/porterSendRecvTest/porterSendRecvTest.cc` です。`porter-test` を子プロセスとして起動する 85 か所と、`"受信待機中"` を待つ 23 か所は、すべてこのファイルにあります。
+
+#### 補助関数
+
+`app/porter/test/include/` に、新しいヘッダー `porter_child_process_test.h` を置きます。既存の `porter_test_helper.h` は testfw のプロセス制御に依存しないため、分けます。
+
+```cpp
+/**
+ * 子プロセスの出力に pattern が現れるまで待つ。
+ * 期限切れのときは、子プロセスの標準出力と標準エラーを失敗のメッセージに含めて返す。
+ */
+::testing::AssertionResult waitForChildOutput(AsyncProcessHandle &handle, const std::string &pattern,
+                                              int timeout_ms);
+```
+
+- 成功のときは `AssertionSuccess()` を返します。
+- 期限切れのときは、`AssertionFailure()` に、待ったパターン、期限、`getStdout()` と `getStderr()` の内容を含めて返します。
+- 待機そのものは、testfw の `tryWaitForOutput()` に委ねます。
+
+#### 置き換えと起動の引数
+
+- `"受信待機中"` を待つ 23 か所の `tryWaitForOutput(<ハンドル>, "受信待機中", ...)` を、`waitForChildOutput(<ハンドル>, "受信待機中", ...)` に置き換えます。確認のタグの文は、関数名に合わせて直します。
+- その待機の対象である受信側の起動のうち、`-l` を指定していないものに、`-l ERROR` を加えます。`-l` を指定している起動 (1007 行目の `-l INFO` など) は変えません。
+- `-l ERROR` でトレースの行が増えるため、子プロセスの出力を検査している既存の確認への影響を、着手時に確かめます。影響があるテストは、`-l ERROR` を加えず、補助関数への置き換えだけにします。その場合は、対象のテストを反映と検証の記録に残します。
+
+> [!NOTE]
+> `porter-test` は、サービスを開けなかった場合に、ログ レベルによらず porter のエラーの名前を標準エラーへ出します (`porter-test.c` の `print_open_failure()`、1862 行目から)。ポートが使用中であるなどの OS のエラーはトレースにだけ出るため、`-l ERROR` を指定して、失敗の理由を子プロセスの出力に含めます。
+
+### p7 の失敗の診断
+
+対象は、`app/porter/prod/src/cmd/porter-bench/porter-bench.cc` の p7 の、登録のメッセージの送信と、接続・登録の完了の待機です (4079〜4126 行目)。いまは、どの失敗も 4122 行目の `[P7] stage=connect_or_register failed` の 1 行にまとめられています。
+
+この 1 行を廃止し、失敗の種類ごとに次のメッセージを標準エラーへ出します。形式は、既存の `[P7] stage=open_server err=%d (%s)` (4054 行目) にそろえます。
+
+| 失敗の種類 | 条件 | メッセージ |
+| --- | --- | --- |
+| 送信の失敗 | `potr_service_send()` が `POTR_ERR_FULL` と `POTR_ERR_DISCONNECTED` 以外のエラーを返した | `[P7] stage=register_send client=<番号> err=<値> (<エラーの名前>)` |
+| 送信の期限切れ | `POTR_ERR_FULL` または `POTR_ERR_DISCONNECTED` が続いたまま、共通の期限 (`kConnectRecvTimeout`、10 秒) を過ぎた | `[P7] stage=register_send_timeout client=<番号> last_err=<値> (<エラーの名前>)` |
+| 接続の未完了 | 完了の待機が期限切れになり、`connected` でないクライアントがある | `[P7] stage=connect_incomplete pending=<該当のクライアントの数>/<クライアントの数>` |
+| 登録の未完了 | 完了の待機が期限切れになり、全クライアントが `connected` で、`registered` でない、またはサーバー側でピアが接続済みでないクライアントがある | `[P7] stage=register_incomplete pending=<該当のクライアントの数>/<クライアントの数>` |
+
+接続の未完了と登録の未完了では、条件を満たしていないクライアントごとに、次の 1 行を続けて出します。
+
+```text
+[P7]   client=<番号> connected=<0|1> registered=<0|1> server_peer_connected=<0|1>
+```
+
+- 値は、`P7ClientState` の `connected` と `registered`、および `ctx.connected_peers` に `peer_id` が含まれるかどうかから求めます。状態の読み取りは、`ctx.state_mtx` を保持して行います。
+- 終了コード (1) と、失敗時に CSV を出力しない動作は変えません。
+- `connect_or_register` の文字列は、スクリプト、テスト、正本文書のどこからも参照されていません (`git grep` で確認)。
+
+### p7 の原因の調査
+
+メッセージの分離の後、次の 5 つの並びを反復し、失敗率と、失敗時のメッセージを記録します。
+
+| 並び | 内容 |
+| --- | --- |
+| 単独 | p7 を 1 回だけ起動する |
+| p6 から p7 (同じポート) | p6 の終了の直後に、同じ `--port` で p7 を起動する |
+| p6 から p7 (別のポート) | p6 の終了の直後に、別の `--port` で p7 を起動する |
+| p7 から p7 (同じポート) | p7 の終了の直後に、同じ `--port` で p7 を起動する |
+| p7 から p7 (別のポート) | p7 の終了の直後に、別の `--port` で p7 を起動する |
+
+- 反復は、Linux (WSL) と Windows の両方で行います。Windows は、Windows 側のセッションへ依頼します。
+- 記録する項目は、並び、回、終了コード、標準エラーの `[P7]` の行、CSV の生成の有無です。
+- 待機を足すだけの変更で解消と判定しません。
+- 原因を特定できた場合は、修正の内容を確認項目として追加します。再現しなかった場合は、診断を追加済みで再発待ちの状態で完了とし、その旨をこの案件の残課題一覧に記録します。
+- 反復は CPU を取り合うため、ほかのビルドやテストと同時に実行しません。実行の時間帯は統括が調整します。
+
+> [!IMPORTANT]
+> 反復の回数と、p6 と p7 のオプションは、回答で決まっていません。次の案を、承認の際に確定します。
+>
+> - 回数: 並びごとに 20 回、環境ごとに 100 回。過去の記録は、Windows の単独の起動 10 回が成功、連続した起動での失敗が Windows 3 回と Linux 1 回です。失敗の頻度は分かっていないため、単独の 10 回の 2 倍を案としました。
+> - オプション: `--cond` と `--port` のほかは既定値。過去に失敗したときのオプションは記録が見つからないため、既定値を案としました。
+
+## 書き込み先のファイル
+
+### testfw (サブモジュール framework/testfw)
+
+| ファイル | 変更 |
+| --- | --- |
+| `docs/how-to-test.md` | 「ディレクトリ名を対象ソースに一致させる」と「テスト ファイルとスイート名を一致させる」への規則の追記、161 行目の例のパスの更新 |
+
+testfw のコードは変えません。
+
+### porter (サブモジュール app/porter)
+
+| ファイル | 変更 |
+| --- | --- |
+| `test/src/integration/porterSendRecvTest/tcp_allocation_failure_test.cc` | 改名 (R-01) |
+| `test/src/libporter/auth_test/` (`auth_test.cc`、`data/`、`makefile`、`makepart.mk`、`.gitignore`) | ディレクトリの改名と分割 (R-02、S-05)。共有のヘッダーを新設 |
+| `test/src/libporter/potr_peer_disconnect_test/`、`test/src/libporter/potr_service_send_test/` | ディレクトリとファイルの改名 (R-03、R-04) |
+| `test/src/libporter/potrRecvThreadTest/`、`potrSendQueueTest/`、`potrSendThreadTest/`、`potrServiceOpenTest/` の `.cc` | 分割 (S-01 から S-04)。新しい `.cc` は 7 本。共有のヘッダーを新設 |
+| `test/src/integration/certificateTest/certificate_test_support.h`、`bin/interop_matrix.py`、`bin_test/test_interop_matrix.py`、`docs/interop-test.md` | `auth_test/data` のパスの更新 |
+| `test/include/porter_child_process_test.h` | 新設 (補助関数) |
+| `test/src/integration/porterSendRecvTest/porterSendRecvTest.cc` | 待機の 23 か所の置き換えと、受信側の起動への `-l ERROR` の追加 |
+| `prod/src/cmd/porter-bench/porter-bench.cc` | p7 の失敗のメッセージの分離 |
+
+### cplat (サブモジュール app/cplat)
+
+| ファイル | 変更 |
+| --- | --- |
+| `test/src/libcplatTest/trace/trace_etwTest/`、`trace_etw_sessionTest/`、`trace_fileTest/`、`trace_syslogTest/` | ディレクトリとファイルの改名 (R-05 から R-08) |
+| 「分割」の cplat の表の 14 本と、同じディレクトリに新設する `.cc` (18 本) と共有のヘッダー | 分割 (S-06 から S-19) |
+
+cplat の `prod/`、`mock_cplat`、`exportTest` は変えません。
+
+### ルート
+
+| ファイル | 変更 |
+| --- | --- |
+| `app/override-sample/test/src/libbase/libbase_lifecycleTest/` | ディレクトリとファイルの改名 (R-09) |
+| `app/calc/test/src/cmd/shared-and-static-calcTest/shared-and-static-calcTest.cc`、`app/service-sample/test/src/cmd/service-sampleTest/service-sampleTest.cc` | スイート名の変更 (R-10、R-11) |
+| `app/struct-meta/test/src/jsonDecodeTest/jsonDecodeTest.cc`、`jsonEncodeTest/jsonEncodeTest.cc`、`structMetaPatchTest/structMetaPatchTest.cc` | スイート名の変更 (R-12 から R-14) |
+| `app/process-orchestration-sample/test/src/libprocess_orchestrationTest/ipcUnitTest/` | スイート名の変更と分割 (R-15、S-20)。新しい `.cc` は 2 本 |
+| `app/tutorial/test/src/param-test/`、`app/tutorial/test/src/static-access/`、`app/tutorial/README.md` | 改名と参照の更新 (R-16、R-17) |
+| `app/subfolder-sample/test/src/libsubfolder-sampleTest/subfolder-sampleTest/subfolder_a/`、`subfolder_b/` の `.cc` | ファイルの改名 (R-18) |
+| `.vscode/c_cpp_properties.json` | 同期スクリプトによる更新 (R-17) |
+| サブモジュールの参照 (porter、cplat、testfw) | 各サブモジュールのコミットの後に更新 |
+
+## 並行する案件との関係とコミットの順序
+
+前提として、いまのイテレーション (`261205-makefw-windows-long-path`、`261205-blank-line-migration`) の完了とコミットの後に着手します。
+
+### cplat
+
+cplat への書き込みの順序は、次のとおりです。
+
+1. `261204-managed-system`
+2. この案件 (R-05 から R-08 の改名、S-06 から S-19 の分割)
+3. `261205-test-tag-placement` の cplat への適用
+4. `261205-service-dispatcher-testfw-mock`
+5. `261205-process-orchestration-sample-backlog-phase3` の `cplat_ipc` の新設
+6. `261205-systemd-live-verification` の手順書
+
+| 相手の案件 | 重なり | 扱い |
+| --- | --- | --- |
+| `261204-managed-system` | 相手は `test/src/libcplatTest/service/serviceLinuxTest/serviceLinuxTest.cc` にテストを追加し、既存のテストの期待値を変えます。この案件の分割 S-14 と同じファイルです。相手のそのほかの書き込み先 (`runtime/processTest/`、`exportTest`、`mock_cplat` など) は、この案件が改名・分割するファイルと重なりません | 相手を先にします。S-14 は、相手の `service_linux.c` の置き換えと `serviceLinuxTest` の更新のコミットの後の版を分割します。相手が追加したテストも、スイートごとの分割先へ振り分けます |
+| `261205-test-tag-placement` | cplat のすべてのテスト ファイルのタグを移します。この案件の改名・分割の対象と重なります | この案件を先にします。タグの移動は、改名と分割の後のファイルに適用します |
+| `261205-service-dispatcher-testfw-mock` | 相手が変えるのは `test/src/libcplatTest/win32/serviceApiTest/` で、この案件の対象ではありません。相手は `serviceWindowsTest` を変えず、回帰の確認だけを行います | ファイルの重なりはありません。相手の回帰の確認は、S-15 の分割の後の `serviceWindowsTest` (2 本) に対して行います |
+| `261205-process-orchestration-sample-backlog-phase3` | 相手は `test/src/libcplat_ipcTest/` を新設します。この案件の対象と重なりません | 相手は、新しいテストを、明記した命名の規則で作ります |
+
+### ルートの app のテスト
+
+1. この案件 (R-09 から R-18、S-20)
+2. `261205-test-tag-placement` のタグの一括の移動
+3. `261205-process-orchestration-sample-backlog-phase3` (`ipcUnitTest` を含む IPC のテストの修正と、cplat への移設)
+
+`ipcUnitTest.cc` は、この案件の修正 (R-15、S-20) を先に入れます。`261205-process-orchestration-sample-backlog-phase3` は、不具合の修正の段階も、cplat への移設の段階も、この案件のコミットの後の 3 本を編集し、移します。
+
+### testfw
+
+testfw への書き込みの順序は、(1) `261204-managed-system`、(2) この案件、(3) `261205-test-tag-placement`、(4) `261205-test-hang-and-bin-test-skip`、(5) `261205-service-dispatcher-testfw-mock` です。
+
+この案件が変えるのは `docs/how-to-test.md` の「テストの構成単位」の節だけです。`261205-test-hang-and-bin-test-skip` は同じ文書の「個別のテストを行う方法」の節を変えるため、この案件を先にし、同時に編集しません。
+
+### porter
+
+porter のサブモジュールへ書き込む並行の案件は、ありません。porter の中では、改名と分割 (R-01 から R-04、S-01 から S-05)、結合テストの診断、p7 の診断の順に進めます。`261205-test-tag-placement` の porter への適用は、この案件の porter のコミットの後です。
+
+### Windows 側のセッション
+
+Windows 側のセッションへの依頼は、この案件では 2 種類です (Windows だけでビルドされるテストの確認と、p7 の反復)。`261204-managed-system` などの依頼との順序は、統括が調整します。
+
+## 知見の反映計画
+
+| 反映先 | 内容 |
+| --- | --- |
+| `framework/testfw/docs/how-to-test.md` | テスト ファイル名とスイート名の規則 (lowerCamelCase で末尾に `Test`) と、ハイフンを含むソースのテストの規則 |
+| `app/porter/test/include/porter_child_process_test.h` の Doxygen コメント | 補助関数の契約 (期限切れのときに子プロセスの出力を失敗のメッセージに含めること) |
+| `app/porter/prod/src/cmd/porter-bench/porter-bench.cc` のコメント | p7 の接続・登録の失敗の段階の区別 |
+| `app/porter/docs/performance-measurement.md` | p7 の原因を特定できた場合に限り、連続した測定の注意点を追記。特定できなかった場合は反映しません |
+
+分割で設ける共有のヘッダーの名前の付け方と、反復の結果の記録は、正本文書へ反映しません。反復の結果は、全体管理文書の反映と検証の記録に残します。
+
+## 受入条件
+
+| ID | 受入条件 | 検証の手段 |
+| --- | --- | --- |
+| AC-01 | `how-to-test.md` に、ファイル名とスイート名の規則と、ハイフンを含むソースのテストの規則が記載され、161 行目の例のパスが実在する | Linux の局所テスト (目視と `text_style_jp.py --dry-run`) |
+| AC-02 | 全件の走査を再実行し、規則に合わないディレクトリ名、ファイル名、スイート名、および複数のスイートを持つファイルが 0 件である (ハイフンを含むソースのテストは、明記した規則で判定) | Linux の局所テスト (走査のスクリプト) |
+| AC-03 | 改名と分割の対象のテスト ディレクトリごとに、変更の前後で、スイート名とテスト関数名の組の一覧が一致する (スイート名は改名の対応表で読み替える)。Windows だけでビルドされるファイルも、ソースの走査で比較する | Linux の局所テスト (ソースの走査) |
+| AC-04 | Linux でビルドされる対象のテスト ディレクトリごとに、変更の前後で、実行されたテストの件数と結果 (成功、スキップ) が一致する | Linux の局所テスト |
+| AC-05 | Linux でビルドされる対象のテストごとに、`results.md` のテスト項目 (概要、状態、手順、確認の内容と件数) が、変更の前後で一致する (スイート名、ファイル名、行番号の差を除く) | Linux の局所テスト |
+| AC-06 | 旧い名前 (`auth_test`、`trace_fileTest`、`static-access` など、改名の表の変更前の名前) への参照が、Git 管理下のコード、設定、正本文書に残っていない | Linux の局所テスト (`git grep`) |
+| AC-07 | porter、cplat、および変更したルートの app (override-sample、calc、service-sample、struct-meta、process-orchestration-sample、tutorial、subfolder-sample) の、対象のテスト ディレクトリの局所ビルドと局所テストが成功し、内容のある `.warn` がない | Linux の局所テスト |
+| AC-08 | `app/porter/bin_test/test_interop_matrix.py` が成功する | Linux の局所テスト |
+| AC-09 | `sync_c_cpp_properties.sh --check` が成功する | Linux の局所テスト |
+| AC-10 | Windows だけでビルドされる 5 つのテスト ディレクトリ (`accountLsaWindowsTest`、`serviceWindowsTest`、`etwSessionIntegrationTest`、`traceEtwTest`、`traceEtwSessionTest`) のビルドとテストが成功し、テストの件数が変更の前と一致し、内容のある `.warn` がない | Windows 側のセッションへの依頼 |
+| AC-11 | Windows のジョブで、変更したすべてのテストのビルドとテストが成功する | CI |
+| AC-12 | Windows 以外のジョブもすべて成功し、警告のまとめと注釈に、この案件に起因する警告がない | CI |
+| AC-13 | 待ち受けに失敗する条件 (受信側のポートを先に占有する) で結合テストを実行すると、失敗のメッセージに、子プロセスの標準出力、標準エラー、OS のエラーを含むトレースの行が出る。確認の後、条件を元に戻す | Linux の局所テスト (一時的な条件での実行) |
+| AC-14 | `porterSendRecvTest` の全テストが、変更の前と同じ件数で成功する | Linux の局所テスト、CI |
+| AC-15 | `porter-bench.cc` に `connect_or_register` の文字列が残っておらず、4 種類のメッセージの分岐がある。`porter-bench` のビルドが Linux と Windows で成功する | Linux の局所テスト、CI |
+| AC-16 | p7 の単独の起動が、変更の前と同じく成功し、CSV が生成される | Linux の局所テスト、Windows 側のセッションへの依頼 |
+| AC-17 | 5 つの並びの反復の結果 (並び、回、終了コード、`[P7]` の行、CSV の有無) が、Linux と Windows のそれぞれについて、全体管理文書に記録されている | Linux の局所テスト、Windows 側のセッションへの依頼 |
+| AC-18 | p7 の原因を特定できた場合は確認項目が追加され、再現しなかった場合は残課題一覧に再発待ちの項目が記録されている | 文書の確認 |
+| AC-19 | 新設と変更の `.cc` と `.h` に clang-format の差分がなく、`text_style_jp.py --mode cpp --dry-run` に指摘がない | Linux の局所テスト |
+| AC-20 | 変更した Markdown (`how-to-test.md`、`interop-test.md`、tutorial の `README.md` 3 本) の `text_style_jp.py --dry-run` に指摘がない | Linux の局所テスト |
+
+AC-07 の局所テストは、対象のテスト ディレクトリと、その依存先のライブラリに限ります。cplat の全体テストは CI に任せます。
+
+## 未確認の事項
+
+- 走査は正規表現によるものです。マクロで包んだスイートの定義は検出できません。着手時に、テストの実行の結果のスイート名の一覧と照合します。
+- 分割で共有のヘッダーへ移す定義の範囲 (フィクスチャ、補助関数、無名の名前空間の変数) は、ファイルごとに着手時に確定します。ファイル スコープの `static` 変数を複数のスイートが共有している場合の扱いは、確かめていません。
+- `results.md` に、ソースのファイル名や行番号がどの形で含まれるかは確かめていません。AC-05 の比較で除く差分は、着手時に確定します。
+- 起動に `-l` を指定しているのが 85 か所のうち 5 か所という値は、`"-l"` の文字列の検索で確かめました。受信側の起動のうち `-l ERROR` を加える箇所の数と、`-l ERROR` が既存の出力の確認に与える影響は、確かめていません。
+- p7 の 1 回の所要時間と、反復の全体の所要時間は確かめていません。
+- 過去に p7 が失敗したときのオプションとポートは、記録が見つかりません。
+- `261204-managed-system` のコミットの後の `serviceLinuxTest.cc` の行数、スイートごとのテストの件数は、分割 S-14 の着手の時点で数え直します。この文書の S-14 の件数は、相手の変更の前の値です。
+- `app/tutorial/` と `app/subfolder-sample/` のテストを、`app/general/docs/testing-tutorial.md` などの正本文書がファイル名で参照していないことは、`param-test` と `static-access` の文字列の検索で確かめました。スイート名やテスト関数名での参照は、確かめていません。
+- Windows の作業ツリーに残る、変更前のディレクトリの未追跡の生成物が、ビルドに影響しないことは確かめていません。porter には、Git 管理外の `test/src/libporter/potr_send_test/` (`obj/` だけ) が残っており、いまのビルドは成功しています。
