@@ -1,8 +1,8 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 検討用 Markdown (discussion)
-最終更新日時: 2026-12-05 09:12:30 JST
-最終更新エージェント: claude code (Fable 5.2) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
+最終更新日時: 2026-12-05 16:02:58 JST
+最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-overview.md` (全体管理文書)。削除されている場合があります。
 下流文書: `261205-porter-test-diagnostics-lightadr.md` (簡易 ADR)、`261205-porter-test-diagnostics-design.md` (最終仕様)、`261205-porter-test-diagnostics-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -76,7 +76,7 @@
 
 **Related**
 
-[Q-002](#q-002-命名の規則の明記)
+[Q-002](#q-002-命名の規則の明記)、[Q-007](#q-007-ハイフンを含むコマンドのテストの名前)、[Q-008](#q-008-先頭が大文字のスイート名)、[Q-009](#q-009-複数のスイートを持つファイルの分割)、[Q-010](#q-010-例示用のテストの名前)
 
 ### Q-002 命名の規則の明記
 
@@ -143,7 +143,7 @@
 
 **Related**
 
-[Q-001](#q-001-命名を直す範囲)
+[Q-001](#q-001-命名を直す範囲)、[Q-007](#q-007-ハイフンを含むコマンドのテストの名前)、[Q-008](#q-008-先頭が大文字のスイート名)、[Q-010](#q-010-例示用のテストの名前)
 
 ### Q-003 待ち受けの失敗の診断の範囲
 
@@ -378,3 +378,252 @@
 **Related**
 
 [Q-005](#q-005-p7-の失敗への対処の範囲)
+
+### Q-007 ハイフンを含むコマンドのテストの名前
+
+**Status**
+
+未回答
+
+**Question**
+
+コマンド名に `Test` を付けた、ハイフンを含むテストのディレクトリ名とファイル名 (19 ディレクトリ) を、どう扱いますか。
+
+**Context**
+
+- **経緯と背景**: [Q-001](#q-001-命名を直す範囲) の回答 (C: porter に加え、cplat とルートの app の不適合も直す) を受けて、最終仕様に載せる不適合の全件を走査しました。[Q-001](#q-001-命名を直す範囲) の Context は、cplat を「`_` が残るテストが 4 件」と示していました。走査の結果、`_` を含む名前は記載のとおりでしたが、件数を示していない形が見つかりました。この Q は、そのうちハイフンを含むコマンドのテストの名前を扱います。残りは [Q-008](#q-008-先頭が大文字のスイート名)、[Q-009](#q-009-複数のスイートを持つファイルの分割)、[Q-010](#q-010-例示用のテストの名前) で扱います。
+- **走査の方法**: 2026-12-05 の作業ツリー (ルート 5b6312c5、porter 024d068、cplat 55a19892、testfw ccd54c1) で、Git 管理下の `test/` 配下にあり `TEST` 系のマクロを含む `.cc` の 370 本を、正規表現で調べました。マクロで包んだスイートの定義は検出できません。
+- **走査の結果の全体**:
+
+    | 形 | 件数 | 例 | 扱う Q |
+    | --- | --- | --- | --- |
+    | `_` を含むディレクトリ名やファイル名 | porter 4 か所、cplat 4 ディレクトリ (`.cc` は 7 本)、`override-sample` 1 ディレクトリ | `auth_test`、`trace_etwTest`、`libbase_lifecycleTest` | [Q-001](#q-001-命名を直す範囲) (直すと回答済み) |
+    | ハイフンを含むディレクトリ名とファイル名 (コマンドのテスト) | cplat 12 ディレクトリ、ルートの app 7 ディレクトリ | `argparser-sampleTest/argparser-sampleTest.cc` とスイート `argparser_sampleTest` | この Q |
+    | 先頭が大文字のスイート名 | `struct-meta` 3 本、`process-orchestration-sample` 1 本 | `JsonDecodeTest`、`IpcBackendTest` | [Q-008](#q-008-先頭が大文字のスイート名) |
+    | 名前は適合していて、1 ファイルに複数のスイート | porter 4 本、cplat 14 本 | `potrSendThreadTest.cc` に 4 スイート | [Q-009](#q-009-複数のスイートを持つファイルの分割) |
+    | 例示用のテスト (`tutorial` と `subfolder-sample`) | 3 ディレクトリ、7 本 | `param-test/param-test1.cc`、`static-access/static-access.cc` | [Q-010](#q-010-例示用のテストの名前) |
+
+    cjson、sqlite、lua、zlib、openssl、testfw のテストには、どの形も見つかりません。
+- **この Q の対象 (19 ディレクトリ)**: いずれも、対象ソースがコマンドの `.c` で、ソースのファイル名がハイフンを含みます (例: `app/cplat/prod/src/cmd/argparser-sample/argparser-sample.c`)。テストは、ディレクトリ名とファイル名を「ソースのファイル名 + `Test`」とし、スイート名は `-` を `_` に置き換えています (C++ の識別子にハイフンを使えないため)。
+
+    | 場所 | ディレクトリ |
+    | --- | --- |
+    | `app/cplat/test/src/cmd/` (12) | `argparser-sampleTest`、`bench-hashtableTest`、`bench-ioTest`、`bench-tracerTest`、`compress-cliTest`、`etw-viewerTest`、`eventlog-registerTest`、`hashtable-required-sizeTest`、`pinned-promptTest`、`show-ui-languageTest`、`string-catalog-filter-required-sizeTest`、`trace-cliTest` |
+    | `app/calc/test/src/cmd/` (1) | `shared-and-static-calcTest` (スイートは `shared_and_static_addTest`) |
+    | `app/override-sample/test/src/cmd/` (2) | `override-sampleTest`、`override-sampleIoTest` |
+    | `app/service-sample/test/src/cmd/` (1) | `service-sampleTest` (スイートは `serviceSampleTest`) |
+    | `app/string-catalog-sample/test/src/cmd/` (3) | `string-catalog-command-sampleTest`、`string-catalog-filter-sampleTest`、`string-catalog-library-sampleTest` |
+
+    これらのディレクトリ名は、makefile、CI、正本文書のどこからも名前で参照されていません (`git grep` で確認)。
+- **規範との関係**: `framework/testfw/docs/how-to-test.md` の 90 行目は、ディレクトリ名を「対象ソースのファイル名を lowerCamelCase 化して `Test` を付けた名前」と定めています。この文面に従うと、`argparser-sample.c` のテストは `argparserSampleTest` です。[Q-002](#q-002-命名の規則の明記) で明記する文面 (ファイル名とスイート名は lowerCamelCase で末尾に `Test`) をそのまま加えると、この 19 ディレクトリは規則に合わないテストとして残ります。
+- **各案の具体例**:
+
+    ```text
+    案 A: 改名する
+    app/cplat/test/src/cmd/argparserSampleTest/argparserSampleTest.cc   TEST_F(argparserSampleTest, ...)
+
+    案 B: 改名せず、規則に明記する
+    app/cplat/test/src/cmd/argparser-sampleTest/argparser-sampleTest.cc TEST_F(argparser_sampleTest, ...)
+    how-to-test.md に追記する趣旨:
+      対象ソースのファイル名がハイフンを含む場合 (コマンドなど) は、ディレクトリ名とファイル名を
+      「ソースのファイル名 + Test」とし、スイート名はハイフンをアンダースコアに置き換えた名前とします。
+    ```
+
+    - 案 A は、cplat の改名が 4 ディレクトリから 16 ディレクトリに増えます。テスト エビデンスのスイート名とディレクトリ名も変わります。
+    - 案 B の場合も、`calc` と `service-sample` のスイート名は、明記する規則に合わせて直します (`shared_and_static_calcTest`、`service_sampleTest`)。
+    - 案 C は、何も変えず、この案件の残課題一覧へ送ります。[Q-002](#q-002-命名の規則の明記) で明記する規則と合わないテストが 19 ディレクトリ残ります。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: lowerCamelCase に改名する (`argparserSampleTest`。スイート名も同じ名前にする)。
+- [ ] B: (推奨) 改名せず、ハイフンを含むソースのテストの名前の規則を `how-to-test.md` に明記する。
+- [ ] C: 今回は対象外とし、残課題一覧へ送る。
+- [ ] D: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: B  
+優先した基準: 対象ソースの名前とテストの名前の対応の維持を優先し、次に変更量の抑制を優先しました。  
+理由: いまの名前は、ソースのファイル名から機械的に導け、19 ディレクトリでほぼ一貫しています。案 B は、この慣行を規則として明記するもので、規則に合わないテストが残りません。命名の形を 1 つに統一することを優先する場合は案 A です。案 A は、cplat への書き込みが増え、案件 261204-managed-system や 261205-process-orchestration-sample-backlog-phase3 とのコミットの順序の調整の対象が広がります。
+
+**Related**
+
+[Q-001](#q-001-命名を直す範囲)、[Q-002](#q-002-命名の規則の明記)、[Q-008](#q-008-先頭が大文字のスイート名)、[Q-009](#q-009-複数のスイートを持つファイルの分割)、[Q-010](#q-010-例示用のテストの名前)
+
+### Q-008 先頭が大文字のスイート名
+
+**Status**
+
+未回答
+
+**Question**
+
+先頭が大文字のスイート名 (`struct-meta` の 3 本と `process-orchestration-sample` の 1 本) を、この案件で lowerCamelCase に直しますか。
+
+**Context**
+
+- **経緯と背景**: [Q-007](#q-007-ハイフンを含むコマンドのテストの名前) と同じ全件の走査で見つかった形です。ディレクトリ名とファイル名は規範に合っていますが、スイート名の先頭が大文字で、ファイル名と一致しません。[Q-001](#q-001-命名を直す範囲) の Context には記載していませんでした。
+- **対象**:
+
+    | ファイル | スイート (テストの件数) |
+    | --- | --- |
+    | `app/struct-meta/test/src/jsonDecodeTest/jsonDecodeTest.cc` | `JsonDecodeTest` (9)、`jsonDecodeTest` (2) |
+    | `app/struct-meta/test/src/jsonEncodeTest/jsonEncodeTest.cc` | `JsonEncodeTest` (6)、`jsonEncodeTest` (2) |
+    | `app/struct-meta/test/src/structMetaPatchTest/structMetaPatchTest.cc` | `StructMetaPatchTest` (18) |
+    | `app/process-orchestration-sample/test/src/libprocess_orchestrationTest/ipcUnitTest/ipcUnitTest.cc` | `IpcBackendTest` (12)、`IpcLinuxRawTest` (3)、`ipcUnitTest` (1) |
+
+- **現状のコード** (`jsonDecodeTest.cc` の 119 行目、`ipcUnitTest.cc` の 126 行目):
+
+    ```cpp
+    TEST(JsonDecodeTest, DecodesEachIntegerWidth)
+
+    class IpcBackendTest : public ::testing::TestWithParam<pos_ipc_backend>
+    ```
+
+- **並行する案件との重なり**: `ipcUnitTest.cc` は、汎用 IPC のテストです。案件 261205-process-orchestration-sample-backlog-phase3 は、汎用 IPC を cplat の別 DLL (`cplat_ipc`) へ移すと決めており、このテストも移設や書き換えの対象になる可能性があります。この案件で先に直すと、同じファイルを 2 つの案件が変えるため、コミットの順序の調整が要ります。
+- **各案の違い**:
+    - 案 A: 4 本とも直します。`struct-meta` は、スイート名を `jsonDecodeTest` などへそろえます。`ipcUnitTest.cc` は 3 スイートのため、スイートごとのファイルへの分割 (例: `ipcBackendTest.cc`、`ipcLinuxRawTest.cc`) を伴います。テスト エビデンスのスイート名が変わります。
+    - 案 B: `struct-meta` の 3 本だけを直します。`ipcUnitTest.cc` は、案件 261205-process-orchestration-sample-backlog-phase3 の移設の中で、新しい規則に合わせて直すよう、その案件へ引き継ぎます。
+    - 案 C: どれも直さず、この案件の残課題一覧へ送ります。[Q-002](#q-002-命名の規則の明記) で明記する規則と合わないテストが 4 本残ります。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: 4 本とも、この案件で直す。
+- [ ] B: (推奨) `struct-meta` の 3 本をこの案件で直し、`ipcUnitTest.cc` は案件 261205-process-orchestration-sample-backlog-phase3 の移設の中で直す。
+- [ ] C: 今回は対象外とし、残課題一覧へ送る。
+- [ ] D: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: B  
+優先した基準: 明記する規則と実装の一致を優先し、次に、並行する案件との同じファイルへの書き込みの重なりを避けることを優先しました。  
+理由: [Q-001](#q-001-命名を直す範囲) の回答はルートの app の不適合も直すというもので、`struct-meta` の 3 本はほかの案件と重なりません。`ipcUnitTest.cc` は移設の対象になる可能性があり、移設の前に直すと作業が二重になります。移設の範囲がこのテストに及ばなかった場合は、その案件の残課題として扱います。
+
+**Related**
+
+[Q-001](#q-001-命名を直す範囲)、[Q-002](#q-002-命名の規則の明記)、[Q-007](#q-007-ハイフンを含むコマンドのテストの名前)、[Q-009](#q-009-複数のスイートを持つファイルの分割)
+
+### Q-009 複数のスイートを持つファイルの分割
+
+**Status**
+
+未回答
+
+**Question**
+
+名前は規範に合っていて、1 ファイルに複数のスイートを持つテスト ファイル (porter 4 本、cplat 14 本) を、この案件でスイートごとのファイルへ分割しますか。
+
+**Context**
+
+- **経緯と背景**: [Q-007](#q-007-ハイフンを含むコマンドのテストの名前) と同じ全件の走査で見つかった形です。`framework/testfw/docs/how-to-test.md` の 98 行目は、すでに「テスト ファイル名とスイート名 (`TEST_F` の第 1 引数) は一致させ、1 ファイルに 1 スイートのみを配置します」と明記しています。次のファイルは、ファイル名、ディレクトリ名、スイート名のどれも lowerCamelCase ですが、この規則に合いません。[Q-001](#q-001-命名を直す範囲) は命名を直す範囲を問うており、porter の次の 4 本は「4 か所」に含めていませんでした。
+- **対象**:
+
+    | 場所 | ファイル (スイートの数) |
+    | --- | --- |
+    | `app/porter/test/src/libporter/` (4 本) | `potrRecvThreadTest.cc` (2)、`potrSendQueueTest.cc` (2)、`potrSendThreadTest.cc` (4)、`potrServiceOpenTest.cc` (3) |
+    | `app/cplat/test/src/libcplatTest/` (13 本) | `accountLsaWindowsTest.cc` (2)、`accountTokenLinuxTest.cc` (2)、`errorTest.cc` (2)、`stdioTempTest.cc` (2)、`uiLanguageTest.cc` (2)、`endpointTest.cc` (2)、`pinnedPromptTest.cc` (4)、`promptEditTest.cc` (3)、`serviceLinuxTest.cc` (3)、`serviceWindowsTest.cc` (2)、`stringCatalogFilterSourceTest.cc` (2)、`traceTest.cc` (2)、`traceFileCoverageTest.cc` (2) |
+    | `app/cplat/test/src/integration/` (1 本) | `etwSessionIntegrationTest.cc` (2) |
+
+    例: `potrSendThreadTest.cc` は、`potrSendThreadTest` (15 件)、`potrSendThreadTcpTest` (12 件)、`potrSendThreadTcpBatchTest` (10 件)、`potrSendThreadUdpBatchTest` (12 件) の 4 スイートを持ちます。
+- [Q-001](#q-001-命名を直す範囲) の回答で改名する `auth_test.cc` (4 スイート) は、同じ Q の Context で、スイートごとのファイルに分割すると示しています。cplat の `trace_fileTest/` の `traceFileCoverageTest.cc` は、ディレクトリの改名で触るファイルです。
+- cplat の `serviceLinuxTest.cc` と `serviceWindowsTest.cc` は、案件 261205-service-dispatcher-testfw-mock が変更する可能性があるテストです。分割する場合は、その案件とのコミットの順序の調整が要ります。
+- **各案の違い**:
+    - 案 A: 18 本をすべて分割します。共通のフィクスチャや補助関数をヘッダーへ移す作業が生じ、変更は 40 本を超えるファイルに広がります。cplat の Windows 専用のテスト (`accountLsaWindowsTest.cc`、`serviceWindowsTest.cc`、`etwSessionIntegrationTest.cc`) は、Windows での確認が要ります。
+    - 案 B: この案件では分割せず、残課題一覧へ送ります。`how-to-test.md` の既存の規則に合わないファイルが 18 本残ります。
+    - 案 C: [Q-001](#q-001-命名を直す範囲) の改名で触るディレクトリにあるファイル (`traceFileCoverageTest.cc` の 1 本) だけを分割し、残りの 17 本は残課題一覧へ送ります。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: 18 本を、この案件ですべて分割する。
+- [ ] B: (推奨) この案件では分割せず、残課題一覧へ送る。
+- [ ] C: 改名で触るディレクトリの 1 本だけを分割し、残りは残課題一覧へ送る。
+- [ ] D: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: B  
+優先した基準: 案件の範囲 (命名と診断) の維持と、並行する案件との書き込み先の重なりを避けることを優先しました。  
+理由: 分割は命名とは別の規則への対応で、フィクスチャの共有の整理を伴うため、改名よりも変更が大きくなります。cplat の 14 本は、案件 261204-managed-system や 261205-service-dispatcher-testfw-mock が変えるテストと重なる可能性があります。規則と実装の一致を早くそろえることを優先する場合は案 A です。
+
+**Related**
+
+[Q-001](#q-001-命名を直す範囲)、[Q-007](#q-007-ハイフンを含むコマンドのテストの名前)、[Q-008](#q-008-先頭が大文字のスイート名)
+
+### Q-010 例示用のテストの名前
+
+**Status**
+
+未回答
+
+**Question**
+
+`tutorial` と `subfolder-sample` の例示用のテスト (3 ディレクトリ、7 本) の名前を、どう扱いますか。
+
+**Context**
+
+- **経緯と背景**: [Q-007](#q-007-ハイフンを含むコマンドのテストの名前) と同じ全件の走査で見つかった形です。[Q-001](#q-001-命名を直す範囲) の Context は、ルートの app の不適合の例に `tutorial` の `param-test1.cc` を挙げていました。`tutorial` と `subfolder-sample` のテストは、testfw や makefw の機能の使い方を示す例です。名前を規範に合わせると、正本文書と設定の参照も変わります。
+- **対象**:
+
+    | ディレクトリ | ファイルとスイート | 規範と合わない点 |
+    | --- | --- | --- |
+    | `app/tutorial/test/src/param-test/` | `param-test1.cc` (`ParamTest1Test`)、`param-test2.cc` (`ParamTest2Test`)、`param-test3.cc` (`ParamTest3Test`) | ディレクトリ名とファイル名がハイフンを含み、`Test` で終わらない。スイート名の先頭が大文字で、ファイル名と不一致 |
+    | `app/tutorial/test/src/static-access/` | `static-access.cc` (`test_static_access`) | ディレクトリ名とファイル名がハイフンを含み、`Test` で終わらない。スイート名が snake_case |
+    | `app/subfolder-sample/test/src/libsubfolder-sampleTest/subfolder-sampleTest/` | `subfolder-sampleTest.cc` (`subfolder_sampleTest`)、`subfolder_a/subfolder-sampleTest_a.cc` (`subfolder_sampleTest_a`)、`subfolder_b/subfolder-sampleTest_b.cc` (`subfolder_sampleTest_b`) | ファイル名とスイート名がハイフンを含み、2 本は `_a` と `_b` で終わる |
+
+- **名前への参照**:
+    - `framework/testfw/docs/how-to-test.md` の 161 行目は、「静的関数を扱うテストは、`app/example/test/src/static-access/` のように専用ディレクトリへ配置します」と、`static-access` の名前を例に挙げています。
+    - `.vscode/c_cpp_properties.json` の 65 行目と 145 行目は、`app/tutorial/test/src/static-access/sample-static-lib` を参照します。
+    - `app/tutorial/README.md` の 10 行目は、`test/src/static-access/README.md` へリンクしています。
+    - `subfolder-sample` は、テスト ディレクトリの下のサブフォルダー (`subfolder_a`、`subfolder_b`) のコンパイルを示す例です。
+- **各案の具体例**:
+
+    ```text
+    案 A: 規範に合わせる (名前は例)
+    app/tutorial/test/src/paramTest/paramTest1Test.cc           TEST_P(paramTest1Test, ...)
+    app/tutorial/test/src/staticAccessTest/staticAccessTest.cc  TEST_F(staticAccessTest, ...)
+    how-to-test.md の 161 行目、.vscode/c_cpp_properties.json、app/tutorial/README.md も更新
+
+    案 B: 名前は変えず、規則に例外を明記する
+    how-to-test.md に追記する趣旨:
+      tutorial と subfolder-sample の例示用のテストは、命名の規則の対象外とします。
+    ```
+
+    - 案 C は、何も変えず、この案件の残課題一覧へ送ります。[Q-002](#q-002-命名の規則の明記) で明記する規則と合わないテストが 7 本残ります。
+    - `param-test` は対象ソースを持たないため、ディレクトリ名の規則 (対象ソースのファイル名から導く) をそのまま当てはめられません。案 A を選ぶ場合は、新しい名前の一覧を最終仕様で示します。`subfolder-sample` の扱いは、[Q-007](#q-007-ハイフンを含むコマンドのテストの名前) の回答 (ハイフンを含む名前の規則) とそろえます。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: 規範に合わせて改名し、参照 (`how-to-test.md`、`.vscode/c_cpp_properties.json`、`app/tutorial/README.md`) も更新する。
+- [ ] B: 名前は変えず、例示用のテストを規則の対象外とすることを `how-to-test.md` に明記する。
+- [ ] C: 今回は対象外とし、残課題一覧へ送る。
+- [ ] D: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: なし  
+優先した基準: 示せません。  
+理由: 判断は、例示用のテストを「規範に沿う書き方の見本」と位置づけるか、「機能の使い方だけを示す例」と位置づけるかで決まります。この位置づけを定めた資料が見つからず、どちらを優先するかの根拠が不足しているため、推奨案を示しません。見本と位置づける場合は案 A、機能の例と位置づける場合は案 B が整合します。[Q-001](#q-001-命名を直す範囲) の Context が `param-test1.cc` を不適合の例に挙げていたことは、案 A の側の材料です。`how-to-test.md` が `static-access/` の名前を置き場所の例として示していることは、案 B の側の材料です。
+
+**Related**
+
+[Q-001](#q-001-命名を直す範囲)、[Q-002](#q-002-命名の規則の明記)、[Q-007](#q-007-ハイフンを含むコマンドのテストの名前)

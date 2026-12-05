@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-05 09:13:48 JST
+最終更新日時: 2026-12-05 16:02:58 JST
 最終更新エージェント: claude code (Fable 5.2) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: 対策元の残課題一覧 `../../../../general/docs/prompts/current/261130-consumable-backlog-items-phase2-backlog.md` (BL-002)、`../../../../general/docs/prompts/current/261203-past-backlog-inventory-backlog.md` (BL-023)、`261203-past-backlog-inventory-backlog.md` (BL-012)。削除されている場合があります。
@@ -19,7 +19,7 @@
 
 検討 ID: 261205-porter-test-diagnostics
 
-検討用 Markdown の版: 1
+検討用 Markdown の版: 2
 
 状態: 検討中
 
@@ -31,11 +31,11 @@
 
 凡例: ⏸️ 未着手、🔄 実施中、🚫 ブロック中、⚠️ 要注意、✅ 完了。現在取り組んでいる項目の末尾に `← **CURRENT**` を付けます。
 
-- 🔄 1. 検討用 Markdown のための情報収集と質問の実施
+- 🚫 1. 検討用 Markdown のための情報収集と質問の実施
     - ✅ 1.1. 前提条件と要求事項の調査 (porter のテストの命名の実数、`porterSendRecvTest.cc` の子プロセスの起動と待機、`porter-test.c` の起動の失敗の出力、`porter-bench.cc` の p7 の接続と登録。対策元の 3 項目を「検討中」へ更新し、継続案件の開始を記録)
     - ✅ 1.2. 課題・論点の抽出と確認項目 ([Q-001](261205-porter-test-diagnostics-discussion.md#q-001-命名を直す範囲) から [Q-006](261205-porter-test-diagnostics-discussion.md#q-006-p7-の原因調査の実行環境)) の作成
-    - ✅ 1.3. Q&A ターンごとのユーザー回答の受付と記録 (09:13 に回答を記録。全 Q が解決済み)
-    - 🔄 1.4. 回答に基づく前提・制約の検証、簡易 ADR への決定事項の反映、WBS の見直し、対策元の残課題一覧への合意方針の反映 ← **CURRENT**
+    - 🚫 1.3. Q&A ターンごとのユーザー回答の受付と記録。停止理由: 全件の走査で見つかった命名の形について追加した [Q-007](261205-porter-test-diagnostics-discussion.md#q-007-ハイフンを含むコマンドのテストの名前) から [Q-010](261205-porter-test-diagnostics-discussion.md#q-010-例示用のテストの名前) の回答待ち ← **CURRENT**
+    - 🚫 1.4. 回答に基づく前提・制約の検証、簡易 ADR への決定事項の反映、WBS の見直し、対策元の残課題一覧への合意方針の反映 (簡易 ADR の LADR-001 から LADR-006 と、対策元の 3 項目への合意方針の反映は実施済み。停止理由: 全件の走査で、[Q-001](261205-porter-test-diagnostics-discussion.md#q-001-命名を直す範囲) の時点で件数を示していない 3 種類の形 (ハイフンを含む名前、先頭が大文字のスイート名、名前が適合していて複数のスイートを持つファイル) が見つかり、不適合として直すかどうかの判断が回答の範囲を超えるため。[Q-002](261205-porter-test-diagnostics-discussion.md#q-002-命名の規則の明記) で明記する規則の文面にも影響する。追加の Q の文案を統括へ報告済みで、ユーザーの判断待ち)
 - ⏸️ 2. 前提合意と残懸念の解消 (第 1 ゲート: 最終仕様作成への着手)
     - ⏸️ 2.1. 全論点に対する未解決事項および質問の解消確認
     - ⏸️ 2.2. 方針・前提条件の合意確定
@@ -89,11 +89,11 @@
 | 観点 | 状態 | 根拠・関連 Q |
 | --- | --- | --- |
 | 目的・利用者 | 確認済み | テストを書く開発者とエージェントが名前の規則を推測でき、結合テストと性能測定の失敗の原因を出力から特定できるようにします (対策元の 3 項目の記載) |
-| 範囲・境界 | 未解決 | [Q-001](261205-porter-test-diagnostics-discussion.md#q-001-命名を直す範囲)、[Q-003](261205-porter-test-diagnostics-discussion.md#q-003-待ち受けの失敗の診断の範囲)、[Q-005](261205-porter-test-diagnostics-discussion.md#q-005-p7-の失敗への対処の範囲) (局所対応と横断的対応の境界は [Q-004](261205-porter-test-diagnostics-discussion.md#q-004-子プロセスの出力を示す処理の置き場所)) |
+| 範囲・境界 | 未解決 | 診断の範囲は [Q-003](261205-porter-test-diagnostics-discussion.md#q-003-待ち受けの失敗の診断の範囲) と [Q-004](261205-porter-test-diagnostics-discussion.md#q-004-子プロセスの出力を示す処理の置き場所)、p7 の範囲は [Q-005](261205-porter-test-diagnostics-discussion.md#q-005-p7-の失敗への対処の範囲) の回答で確認済みです。命名の範囲は、[Q-001](261205-porter-test-diagnostics-discussion.md#q-001-命名を直す範囲) の回答 (porter、cplat、ルートの app) の後の全件の走査で、質問の時点で件数を示していない 3 種類の形が見つかり、不適合として直すかどうかが未解決です (簡易 ADR の LADR-001 の「得られた事実」) |
 | 入力・根拠 | 確認済み | 2026-12-05 の作業ツリーで、対象のコードと規範を確認しました (検討用 Markdown の各 Q の Context) |
-| 整合性・依存関係 | 未解決 | [Q-002](261205-porter-test-diagnostics-discussion.md#q-002-命名の規則の明記) (規範に明記のない規則を直す根拠)、[Q-001](261205-porter-test-diagnostics-discussion.md#q-001-命名を直す範囲) (ほかの app の不適合との整合) |
-| 実現性・例外 | 未解決 | [Q-006](261205-porter-test-diagnostics-discussion.md#q-006-p7-の原因調査の実行環境) (p7 の失敗が Linux で再現しない場合の扱い) |
-| 受入条件・検証 | 未解決 | [Q-005](261205-porter-test-diagnostics-discussion.md#q-005-p7-の失敗への対処の範囲) (p7 の完了の基準)。命名と診断の受入条件は、回答の後に最終仕様で確定します |
+| 整合性・依存関係 | 未解決 | 規則を明記することは [Q-002](261205-porter-test-diagnostics-discussion.md#q-002-命名の規則の明記) の回答で確認済みです。明記する文面 (lowerCamelCase で末尾に `Test`) と、ハイフンを含むコマンドのテストの名前、`how-to-test.md` の 161 行目が例に挙げる `static-access/` との整合が未解決です |
+| 実現性・例外 | 確認済み | [Q-005](261205-porter-test-diagnostics-discussion.md#q-005-p7-の失敗への対処の範囲) と [Q-006](261205-porter-test-diagnostics-discussion.md#q-006-p7-の原因調査の実行環境) の回答 (Linux と Windows で反復し、再現しない場合は診断を追加済みで再発待ちとして残課題一覧に記録) |
+| 受入条件・検証 | 未解決 | p7 の完了の基準は [Q-005](261205-porter-test-diagnostics-discussion.md#q-005-p7-の失敗への対処の範囲) の回答で確認済みです。命名の受入条件は、直す範囲が確定した後に最終仕様で確定します |
 
 ## 質問一覧
 
@@ -101,12 +101,16 @@
 
 | Q-ID | 論点 | 状態 | 依存・関連 | 反映先の決定 |
 | --- | --- | --- | --- | --- |
-| [Q-001](261205-porter-test-diagnostics-discussion.md#q-001-命名を直す範囲) | 命名を直す範囲 | 解決済み | Q-002 | 未反映 |
-| [Q-002](261205-porter-test-diagnostics-discussion.md#q-002-命名の規則の明記) | 命名の規則の明記 | 解決済み | Q-001 | 未反映 |
-| [Q-003](261205-porter-test-diagnostics-discussion.md#q-003-待ち受けの失敗の診断の範囲) | 待ち受けの失敗の診断の範囲 | 解決済み | Q-004 | 未反映 |
-| [Q-004](261205-porter-test-diagnostics-discussion.md#q-004-子プロセスの出力を示す処理の置き場所) | 子プロセスの出力を示す処理の置き場所 | 解決済み | Q-003 | 未反映 |
-| [Q-005](261205-porter-test-diagnostics-discussion.md#q-005-p7-の失敗への対処の範囲) | p7 の失敗への対処の範囲 | 解決済み | Q-006 | 未反映 |
-| [Q-006](261205-porter-test-diagnostics-discussion.md#q-006-p7-の原因調査の実行環境) | p7 の原因調査の実行環境 | 解決済み | Q-005 | 未反映 |
+| [Q-001](261205-porter-test-diagnostics-discussion.md#q-001-命名を直す範囲) | 命名を直す範囲 | 解決済み | Q-002 | LADR-001 (範囲の一部が未決定) |
+| [Q-002](261205-porter-test-diagnostics-discussion.md#q-002-命名の規則の明記) | 命名の規則の明記 | 解決済み | Q-001 | LADR-002 |
+| [Q-003](261205-porter-test-diagnostics-discussion.md#q-003-待ち受けの失敗の診断の範囲) | 待ち受けの失敗の診断の範囲 | 解決済み | Q-004 | LADR-003 |
+| [Q-004](261205-porter-test-diagnostics-discussion.md#q-004-子プロセスの出力を示す処理の置き場所) | 子プロセスの出力を示す処理の置き場所 | 解決済み | Q-003 | LADR-004 |
+| [Q-005](261205-porter-test-diagnostics-discussion.md#q-005-p7-の失敗への対処の範囲) | p7 の失敗への対処の範囲 | 解決済み | Q-006 | LADR-005 |
+| [Q-006](261205-porter-test-diagnostics-discussion.md#q-006-p7-の原因調査の実行環境) | p7 の原因調査の実行環境 | 解決済み | Q-005 | LADR-006 |
+| [Q-007](261205-porter-test-diagnostics-discussion.md#q-007-ハイフンを含むコマンドのテストの名前) | ハイフンを含むコマンドのテストの名前 | 未回答 | Q-001、Q-002 | 未反映 |
+| [Q-008](261205-porter-test-diagnostics-discussion.md#q-008-先頭が大文字のスイート名) | 先頭が大文字のスイート名 | 未回答 | Q-001、Q-002 | 未反映 |
+| [Q-009](261205-porter-test-diagnostics-discussion.md#q-009-複数のスイートを持つファイルの分割) | 複数のスイートを持つファイルの分割 | 未回答 | Q-001 | 未反映 |
+| [Q-010](261205-porter-test-diagnostics-discussion.md#q-010-例示用のテストの名前) | 例示用のテストの名前 | 未回答 | Q-001、Q-002、Q-007 | 未反映 |
 
 ## 対象成果物と合意版
 
@@ -126,6 +130,9 @@
 | --- | --- | --- |
 | 2026-12-05 08:30 | 案件の開始 | 次のイテレーションに向けて、統括の指示で全体管理文書と検討用 Markdown を先行して作成。実装の着手は、いまのイテレーションの完了後 |
 | 2026-12-05 09:13 | ユーザーの回答の記録 | Q-001 は C (推奨は A。cplat とルートの app の不適合も直す)、Q-006 は B (推奨は A。Windows 側のセッションにも反復を依頼)、ほかは推奨案。cplat は案件 261204-managed-system のコミットの後、ルートの app は案件 261205-test-tag-placement とコミットの順序を調整する。全 Q を解決済みとして記録 |
+| 2026-12-05 12:40 | 簡易 ADR の作成と、対策元の残課題一覧への合意方針の反映 | `261205-porter-test-diagnostics-lightadr.md` を作成 (LADR-001 から LADR-006)。対策元の 3 項目の「継続作業での経緯と対処」に合意した方針を追記 (状態は「検討中」のまま) |
+| 2026-12-05 12:45 | 作業の中断 (WBS 1.4 をブロック中に変更) | 最終仕様に載せる不適合の全件を走査した結果、質問の時点で件数を示していない 3 種類の形が見つかった。直す範囲の判断が回答の範囲を超えるため、第 1 ゲートへ進まず、最終仕様を作成していない。追加の Q の文案を統括へ報告。走査の結果は簡易 ADR の LADR-001 の「得られた事実」 |
+| 2026-12-05 16:02 | 追加の Q | 最終仕様の作成の前の全件の走査で、Q-001 の時点で件数を示していなかった命名の形 (ハイフンを含むコマンドのテスト 19 ディレクトリ、先頭が大文字のスイート名 4 本、複数のスイートを持つファイル 18 本、例示用のテスト 7 本) が見つかったため、Q-007 から Q-010 を追加し、検討用 Markdown を版 2 にした。前回の報告の cplat のコマンドのテストは 12 ディレクトリ (13 ではない) |
 
 ## 反映と検証の記録
 
