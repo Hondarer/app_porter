@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 検討用 Markdown (discussion)
-最終更新日時: 2026-12-05 16:02:58 JST
+最終更新日時: 2026-12-05 16:33:36 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-overview.md` (全体管理文書)。削除されている場合があります。
@@ -383,7 +383,7 @@
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -438,12 +438,23 @@
 選択方式: 単一選択
 
 - [ ] A: lowerCamelCase に改名する (`argparserSampleTest`。スイート名も同じ名前にする)。
-- [ ] B: (推奨) 改名せず、ハイフンを含むソースのテストの名前の規則を `how-to-test.md` に明記する。
+- [x] B: (推奨) 改名せず、ハイフンを含むソースのテストの名前の規則を `how-to-test.md` に明記する。
 - [ ] C: 今回は対象外とし、残課題一覧へ送る。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
-その他の回答 / 補足:
+その他の回答 / 補足: ソース ファイル名+Test であれば問題ないので、B
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-05 16:26:48 JST
+
+**Assessment**
+
+選択は B (推奨) です。補足は「ソース ファイル名+Test であれば問題ないので、B」です。ハイフンを含むソースのテストは、ディレクトリ名とファイル名を「ソースのファイル名 + `Test`」とし、スイート名はハイフンをアンダースコアに置き換えた名前とする規則を `how-to-test.md` に明記します。`calc` と `service-sample` のスイート名は、この規則に合わせて直します。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-05 16:26: 回答 (B、補足あり)。解決済み。
 
 **Recommendation**
 
@@ -459,7 +470,7 @@
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -495,13 +506,24 @@
 
 選択方式: 単一選択
 
-- [ ] A: 4 本とも、この案件で直す。
+- [x] A: 4 本とも、この案件で直す。
 - [ ] B: (推奨) `struct-meta` の 3 本をこの案件で直し、`ipcUnitTest.cc` は案件 261205-process-orchestration-sample-backlog-phase3 の移設の中で直す。
 - [ ] C: 今回は対象外とし、残課題一覧へ送る。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-05 16:26:48 JST
+
+**Assessment**
+
+選択は A です。4 本ともこの案件で直します。`ipcUnitTest.cc` は 3 スイートのため、スイートごとのファイルへ分割します。このファイルは、案件 261205-process-orchestration-sample-backlog-phase3 の移設の対象でもあるため、コミットの順序 (この案件の直しを先に入れ、移設の側はその後の版を移す、など) を最終仕様の案で示します。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-05 16:26: 回答 (A)。解決済み。
 
 **Recommendation**
 
@@ -517,7 +539,7 @@
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -546,13 +568,24 @@
 
 選択方式: 単一選択
 
-- [ ] A: 18 本を、この案件ですべて分割する。
+- [x] A: 18 本を、この案件ですべて分割する。
 - [ ] B: (推奨) この案件では分割せず、残課題一覧へ送る。
 - [ ] C: 改名で触るディレクトリの 1 本だけを分割し、残りは残課題一覧へ送る。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-05 16:26:48 JST
+
+**Assessment**
+
+選択は A です。複数のスイートを持つ 18 本を、この案件ですべてスイートごとのファイルへ分割します。共通のフィクスチャや補助関数の置き場所、Windows 専用のテスト (`accountLsaWindowsTest.cc`、`serviceWindowsTest.cc`、`etwSessionIntegrationTest.cc`) の Windows での確認、案件 261204-managed-system と 261205-service-dispatcher-testfw-mock とのコミットの順序は、最終仕様の案で示します。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-05 16:26: 回答 (A)。解決済み。
 
 **Recommendation**
 
@@ -568,7 +601,7 @@
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -610,13 +643,24 @@
 
 選択方式: 単一選択
 
-- [ ] A: 規範に合わせて改名し、参照 (`how-to-test.md`、`.vscode/c_cpp_properties.json`、`app/tutorial/README.md`) も更新する。
+- [x] A: 規範に合わせて改名し、参照 (`how-to-test.md`、`.vscode/c_cpp_properties.json`、`app/tutorial/README.md`) も更新する。
 - [ ] B: 名前は変えず、例示用のテストを規則の対象外とすることを `how-to-test.md` に明記する。
 - [ ] C: 今回は対象外とし、残課題一覧へ送る。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-05 16:26:48 JST
+
+**Assessment**
+
+選択は A です。例示用のテストも規範に合わせて改名し、参照 (`how-to-test.md`、`.vscode/c_cpp_properties.json`、`app/tutorial/README.md`) も更新します。対象ソースを持たない `param-test` の新しい名前は、一覧を最終仕様の案で示します。`subfolder-sample` は、Q-007 の回答の規則 (ソースのファイル名 + `Test`、スイート名はハイフンをアンダースコアに置き換え) にそろえます。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-05 16:26: 回答 (A)。解決済み。
 
 **Recommendation**
 
