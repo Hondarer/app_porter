@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 最終仕様 (design)
-最終更新日時: 2026-12-06 13:40:00 JST
+最終更新日時: 2026-12-06 14:50:00 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-overview.md` (全体管理文書)、`261205-porter-test-diagnostics-discussion.md` (検討用 Markdown)、`261205-porter-test-diagnostics-lightadr.md` (簡易 ADR)。いずれも削除されている場合があります。
@@ -27,39 +27,47 @@
 | 区分 | 内容 | 規模 |
 | --- | --- | --- |
 | 命名の規則の明記 | `framework/testfw/docs/how-to-test.md` に、ファイル名とスイート名の規則と、ハイフンを含むソースのテストの規則を明記 | 1 ファイル |
-| 改名 | ディレクトリ名、ファイル名、スイート名の変更 (R-01 から R-41) | 35 ディレクトリ (porter 8、cplat 7、zlib 1、ルートの app 19) と、名前だけを変えるファイル 3 か所 (R-01、R-18) とスイート 3 か所 (R-10、R-11、R-15)。このほか、`override-sample` のコマンドのテストの 2 ディレクトリの改名と `integration/` への移動 (R-19) |
-| 規則から形が決まらない不適合の是正 | ディレクトリ名と対象ソースの対応、`TEST_SRCS` の本数、ソースとディレクトリの対応の是正 (改名、ディレクトリの統合と新設、`TEST_SRCS` の変更、テストの移動) | 38 ディレクトリ (porter 4、cplat 21、cjson 2、lua 1、sqlite 1、zlib 1、openssl 1、ルートの app 7)。形は未決定 |
+| 改名 | ディレクトリ名、ファイル名、スイート名の変更と、`TEST_SRCS` を変えない `integration/` への移動 (R-01 から R-43) | 35 ディレクトリ (porter 8、cplat 7、zlib 1、ルートの app 19) と、名前だけを変えるファイル 3 か所 (R-01、R-18) とスイート 3 か所 (R-10、R-11、R-15)。このほか、`override-sample` のコマンドのテストの 2 ディレクトリの改名と `integration/` への移動 (R-19)、`TEST_SRCS` を持たない 2 ディレクトリの `integration/` への移動 (R-42、R-43) |
+| 再構成 | ディレクトリ名と対象ソースの対応、`TEST_SRCS` の本数、ソースとディレクトリの対応の是正 (ディレクトリの統合、分離、新設、`TEST_SRCS` の変更、テストの移動。T-01 から T-21) | 規則から形が一意に決まらなかった 38 ディレクトリ (porter 4、cplat 21、cjson 2、lua 1、sqlite 1、zlib 1、openssl 1、ルートの app 7) のうち 23 ディレクトリを変更し、15 ディレクトリは規範に加える規則と例外に合うため変えない。ディレクトリの新設は 34、廃止は 12 |
+| `TEST_SRCS` を持たないテストの是正 | `TEST_SRCS` を持たず `test/src/integration/` の外にあるテストの、`integration/` への移動 (R-42、R-43) と、残りの扱い | 11 ディレクトリ (cjson 2、lua 1、sqlite 1、zlib 1、cplat 4、struct-meta 1、process-orchestration-sample 1)。残りの 9 ディレクトリの形は未決定 |
 | 分割 | 複数のスイートを持つファイルを、スイートごとのファイルへ分割 | 20 本を 50 本へ (porter 5 本を 15 本、cplat 14 本を 32 本、ルートの app 1 本を 3 本) |
 | 結合テストの診断 | porter の結合テストの、待機の失敗時の子プロセスの出力の提示と、`-l ERROR` の指定 | `porterSendRecvTest.cc` の待機 23 か所 |
 | p7 の診断と調査 | `porter-bench.cc` の失敗のメッセージの分離と、Linux と Windows での反復 | 1 ファイルと、反復の実行 |
 
-件数は、ルート 71e500cb、porter 0ac3525、cplat 309b218b、testfw ccd54c1 の作業ツリーで数えた値です。Git 管理下の `test/` 配下にあり、`TEST` 系のマクロを含む `.cc` の 370 本を、正規表現で走査しました。ディレクトリ名と対象ソースの対応 (R-20 から R-41 と、形が決まらない不適合) は、ルート 176bec13、porter 8f2cfde、cplat 79ea83bb の作業ツリーで、`app/*/test/src/` の `.cc` を含むディレクトリの `makepart.mk` と `makelocal.mk` から `TEST_SRCS` を読み、ディレクトリ名と比べた値です。
+件数は、ルート 71e500cb、porter 0ac3525、cplat 309b218b、testfw ccd54c1 の作業ツリーで数えた値です。再構成と `TEST_SRCS` を持たないテストの内容は、ルート 2787f2af、porter d160ef2、cplat 581c0bbf、cjson 9a2d518、zlib 582690d、lua cd84249、sqlite b940ac4 の作業ツリーで確かめました。Git 管理下の `test/` 配下にあり、`TEST` 系のマクロを含む `.cc` の 370 本を、正規表現で走査しました。ディレクトリ名と対象ソースの対応 (R-20 から R-41 と、形が決まらない不適合) は、ルート 176bec13、porter 8f2cfde、cplat 79ea83bb の作業ツリーで、`app/*/test/src/` の `.cc` を含むディレクトリの `makepart.mk` と `makelocal.mk` から `TEST_SRCS` を読み、ディレクトリ名と比べた値です。
 
 ### 作業量と影響範囲
 
 | 区分 | 件数 | 状態 |
 | --- | --- | --- |
-| 規則から名前が一意に決まる改名 | R-01 から R-41 (35 ディレクトリと R-19 の 2 ディレクトリ) | 確定 |
-| 規則から形が決まらない不適合 | 38 ディレクトリ (「規則から形が決まらない不適合」の表) | 未決定 |
-| `TEST_SRCS` を持たず `test/src/integration/` の外にあるテスト | 11 ディレクトリ | 範囲に含めるかは未決定 |
+| 規則から名前が一意に決まる改名と移動 | R-01 から R-43 (35 ディレクトリと、R-19 の 2 ディレクトリ、R-42 と R-43 の 2 ディレクトリ) | R-42 と R-43 の移動後の名前を除き確定 |
+| 再構成 | T-01 から T-21 (23 ディレクトリを変更。新設 34、廃止 12) | T-15、T-17、T-19、T-20 の移したファイルの名前と、T-21 の `cjsonTest.cc` の置き場所を除き確定 |
+| 再構成で変えないディレクトリ | 15 ディレクトリ (OS ごとのソースのテスト 9、カバレッジ以外の目的で `TEST_SRCS` を使うテスト 6) | 確定 |
+| `TEST_SRCS` を持たないテストの残り | 9 ディレクトリ | 未決定 |
 | 分割 | 20 本を 50 本へ (S-01 から S-20) | 確定 |
+| 改名しないディレクトリのファイル名の接頭辞 | 12 ディレクトリの 34 本 | 直すかどうかは未決定 |
+| 名前に OS の接尾辞を含む既存のディレクトリ | 16 ディレクトリ | 直すかどうかと形は未決定 |
 
 > [!IMPORTANT]
-> 未決定。規則から形が決まらない不適合の是正の形は、検討用 Markdown の確認項目 Q-024 から Q-030 の回答で確定します。`TEST_SRCS` を持たないテストを範囲に含めるかは Q-031、コミットの分け方は Q-032、追加のサブモジュールと案件 `261205-test-tag-placement` の順序は Q-033 の回答で確定します。
+> 未決定。次の点は、検討用 Markdown の確認項目の回答で確定します。
+>
+> - `TEST_SRCS` を持たないテストの残りの 9 ディレクトリの形と、規範の例外の範囲 (Q-034)
+> - `integration/` へ移すテストの名前 (R-42、R-43。Q-034 の回答によっては種類 1 の 5 ディレクトリも。Q-035)
+> - cjson の `cjsonTest.cc` の置き場所 (T-21。Q-036)
+> - ファイル名の接頭辞の規則を規範に明記し、改名しないディレクトリにも当てはめるか (Q-037)
+> - 統合や移動で、移し先のファイルと名前が重なる場合のファイル名 (T-15、T-17、T-19、T-20 など。Q-038)
+> - OS ごとのソースの規則と、名前に OS の接尾辞を含む既存の 16 ディレクトリの関係 (Q-039)
 
 影響は次のとおりです。
 
-- 書き込み先のリポジトリは、testfw、porter、cplat、zlib、cjson、ルート (calc、override-sample、service-sample、string-catalog-sample、struct-meta、process-orchestration-sample、tutorial、subfolder-sample) です。lua、sqlite、openssl は、Q-028 と Q-031 の回答によって加わります。
+- 書き込み先のリポジトリは、testfw、porter、cplat、zlib、cjson、ルート (calc、override-sample、service-sample、string-catalog-sample、struct-meta、process-orchestration-sample、tutorial、subfolder-sample) です。lua と sqlite は、Q-034 の回答が `integration/` への移動を含む場合に加わります。openssl は書き込み先に含みません。
 - 改名は、テストの本体、`TEST_SRCS`、リンクの構成を変えないため、テストの件数、結果、カバレッジの値は変わりません。
-- 規則から形が決まらない不適合の是正は、`TEST_SRCS` とリンクの構成を変えるため、ディレクトリごとのカバレッジの値と、テストの通り方が変わることがあります。`ADD_SRCS` は override ヘッダーによる関数の置換とカバレッジの集計の対象にならないためです (`framework/makefw/docs/makeparts.md` の「TEST_SRCS と ADD_SRCS の選択基準」)。
+- 再構成は、`TEST_SRCS` とリンクの構成を変えるため、ディレクトリごとのカバレッジの値と、テストの通り方が変わることがあります。`ADD_SRCS` は override ヘッダーによる関数の置換とカバレッジの集計の対象にならないためです (`framework/makefw/docs/makeparts.md` の「TEST_SRCS と ADD_SRCS の選択基準」)。
 
 ### 対象外
 
 - ハイフンを含むコマンドのテストの 19 ディレクトリ (cplat の `test/src/cmd/` の 12、ルートの app の 7) のうち、`override-sample` の 2 つ (R-19) を除く 17 ディレクトリの、ディレクトリ名とファイル名の変更。明記する規則に合っているため、変更しません。
-- `TEST_SRCS` を持たず、`test/src/integration/` の外にある 11 ディレクトリ (cjson 2、lua 1、sqlite 1、zlib 1、cplat 4、struct-meta 1、process-orchestration-sample 1)。公開シンボル表の照合の `exportTest` は、規範の例外に当たるため含みません。
-
-    > [!IMPORTANT]
-    > 未決定。上の対象外の項目は仮の案です。この 11 ディレクトリを範囲に含めるかは、検討用 Markdown の確認項目 Q-031 の回答で確定します。
+- OS ごとに分けたソースのテストのうち、`net/socketTest/` を除く cplat の 9 ディレクトリと、カバレッジ以外の目的で `TEST_SRCS` を使う 6 ディレクトリの、名前と形の変更。規範に加える規則と例外に合うため、変更しません (「再構成」の節)。
 - `porter-test` の出力の契約の変更。起動の失敗時に OS のエラーを常に標準エラーへ出す変更は行いません。
 - testfw のプロセス制御 (`framework/testfw/include/processController.h` と実装) の変更。
 - テスト関数名 (`TEST` 系のマクロの第 2 引数) の命名の統一。
@@ -96,8 +104,30 @@ test/src/cmd/sample-commandTest/
 
 「ファイル内に閉じた関数は inject で到達させる」の節 (161 行目) の例のパス `app/example/test/src/static-access/` を、改名の後の `app/tutorial/test/src/samplestaticTest/` (R-17) に改めます。この名前は規則どおりのため、例外の注記は書きません。
 
+「ディレクトリ名を対象ソースに一致させる」の節に、OS ごとに分けたソースの規則として、次の趣旨を加えます。
+
+```text
+対象ソースが OS ごとに分かれている場合 (ファイル名の末尾が _linux または _windows) は、
+OS の接尾辞を除いた名前からディレクトリ名を導きます。同じ語幹の OS ごとのソースと、
+共通のソースを、1 つのディレクトリの TEST_SRCS に並べます。
+1 回のビルドで中身がコンパイルされるのは組のうち 1 本だけのため、カバレッジは重複計上されません。
+
+prod/libsrc/sample/sample_io_linux.c、sample_io_windows.c
+    -> test/src/libsampleTest/sampleIoTest/   TEST_SRCS = sample_io_linux.c sample_io_windows.c
+```
+
+「TEST_SRCS を空にしない」の節の近くに、カバレッジ以外の目的で `TEST_SRCS` を使う例外として、次の趣旨を加えます。
+
+```text
+override ヘッダーによる置換を効かせるために、製品ソースのカバレッジ以外の目的で TEST_SRCS を使う場合
+(mock ライブラリの試験の補助ソース、統合テストでの OS の mock の注入) は、理由を makepart.mk に書いたうえで認めます。
+mock ライブラリの試験のディレクトリ名は「mock ライブラリ名 + Test」とします (例: mockCjsonTest)。
+```
+
 > [!IMPORTANT]
-> 未決定。規則から形が決まらない不適合の是正に伴って規範に加える規則 (OS ごとに分けたソースのテストの名前、機能の単位のテスト、カバレッジ以外の目的で `TEST_SRCS` を使うテスト、リンクの構成が異なる場合のディレクトリ) の有無と文面は、検討用 Markdown の確認項目 Q-025、Q-027、Q-028、Q-029 の回答で確定します。
+> 未決定。OS ごとのソースの規則と、OS ごとのソースを別々のディレクトリで試験し、名前に接尾辞を含めている既存の 16 ディレクトリ (cplat の `prompt/promptLinuxTest/`、`account/accountLsaWindowsTest/` など) との関係 (別々の形を認めるか、組の片方しかないソースの名前をそろえるか、1 つのディレクトリへまとめるか) は、検討用 Markdown の確認項目 Q-039 の回答で確定します。
+>
+> 「TEST_SRCS を空にしない」の例外の範囲 (ビルド済みライブラリの動作確認、ヘッダーだけの検査、mock の委譲の検査、公開 API 全件の契約の検査をどこまで例外にするか) は、検討用 Markdown の確認項目 Q-034 の回答で確定します。複数のファイルを持つディレクトリのファイル名をディレクトリ名の語幹で始める扱いを「テスト ファイルとスイート名を一致させる」の節に明記し、例を改めるかは、Q-037 の回答で確定します。
 
 `app/override-sample/test/src/cmd/override-sampleIoTest/` は、ソースのファイル名と `Test` の間に `Io` が入っており、上の規則に合いません。規則に語を加えることはせず、単体の試験を `cmd/override-sampleTest/` に改め、`TEST_SRCS` を持たない結合の試験を `integration/` へ移します (R-19)。
 
@@ -108,6 +138,16 @@ test/src/cmd/sample-commandTest/
 サブ手順の名前がスイート名を含む場合は、定義 (`[サブ手順 名前=...]`) と参照 (`[サブ手順参照 名前=...]`) の両方を、新しいスイート名に置き換えます。スイート名を含まない名前 (`auth_pair.open` など) は変えません。
 
 `<対象ソース名>.inject.c` と `<対象ソース名>.inject.h` は、対象ソースの名前に対応するため、名前を変えません。
+
+テスト ファイルを複数持つディレクトリを改名する場合と、統合や移動でテスト ファイルを別の名前のディレクトリへ移す場合は、そのディレクトリのすべてのテスト ファイルの名前とスイート名を、新しいディレクトリ名の語幹 (末尾の `Test` を除いた部分) で始まる名前にします。
+
+- すでに新しい語幹で始まるファイルは、名前を変えません (例: R-07 の `traceFileAllocFailureTest.cc`)。
+- 新しい語幹で始まらないファイルは、ファイル名の先頭のうち元のディレクトリ名と共通する語を、新しい語幹に置き換えます (例: R-27 の `traceAllocFailureTest.cc` は `tracerAllocFailureTest.cc`、R-08 の `syslogFailureInjectionTest.cc` は `traceSyslogFailureInjectionTest.cc`)。
+- 対象ソースのファイル名がハイフンを含むディレクトリでは、ハイフンを含む語幹に区別の語を続け、スイート名はハイフンをアンダースコアに置き換えます (R-18 の `subfolder-sampleATest.cc` と同じ形)。
+- 名前を変えるのは、スイートを定義するテスト ファイル (`.cc`) です。共有のヘッダーとテスト用の補助のソース (`traceSyncMock.h`、`trace_file_internal_stub.c`、`catalog_unreferenced_stubs.c` など) は、名前を変えません。
+
+> [!IMPORTANT]
+> 未決定。置き換えると移し先のほかのファイルと名前が重なる場合 (統合する 2 つのディレクトリの主たるファイルどうしや、既存のディレクトリへ移すファイル) の名前は、検討用 Markdown の確認項目 Q-038 の回答で確定します。
 
 #### porter (サブモジュール app/porter)
 
@@ -152,12 +192,12 @@ test/src/cmd/sample-commandTest/
 | R-08 | `trace_syslogTest/trace_syslogTest.cc` | `traceSyslogTest/traceSyslogTest.cc` | `trace_syslogTest` を `traceSyslogTest` (11) | `trace/backends/syslog/trace_syslog.c` |
 | R-25 | `../service/serviceCommonTest/serviceCommonTest.cc` | `../service/serviceTest/serviceTest.cc` | `serviceCommonTest` を `serviceTest` (21) | `service/service.c` |
 | R-26 | `../test/syslogFdTest/syslogFdTest.cc` | `../test/syslogTestTest/syslogTestTest.cc` | `syslogFdTest` を `syslogTestTest` (2) | `test/syslog_test.c` |
-| R-27 | `traceTest/` | `tracerTest/` | 未決定。Q-024 の回答で確定 | `trace/tracer.c` |
+| R-27 | `traceTest/` の 5 本 | `tracerTest/` の 5 本 (下の注記) | `traceTest` を `tracerTest` (58)、`traceResidualTest` を `tracerResidualTest` (1)、`traceAllocFailureTest` を `tracerAllocFailureTest` (4)、`traceCoverageTest` を `tracerCoverageTest` (19)、`traceHookTest` を `tracerHookTest` (15)、`traceShutdownTest` を `tracerShutdownTest` (1) | `trace/tracer.c` |
 
 - R-07 のディレクトリにある `traceFileAllocFailureTest.cc`、`traceFileCoverageTest.cc`、`traceFileRegistryTest.h` は、ディレクトリの移動だけで、名前は変えません。`traceFileCoverageTest.cc` は S-19 で分割します。
-- R-08 のディレクトリにある `syslogFailureInjectionTest.cc` は、ディレクトリの移動だけです。
+- R-08 のディレクトリにある `syslogFailureInjectionTest.cc` (スイート `syslogFailureInjectionTest`、24 件) は、`traceSyslogFailureInjectionTest.cc` (スイート `traceSyslogFailureInjectionTest`) に改めます。
 - R-25 から R-27 の新しい名前は、規範の「ディレクトリ名を対象ソースに一致させる」から一意に決まります。R-26 の対象ソース `syslog_test.c` は、cplat の製品のテスト支援のソース (`prod/libsrc/cplat/test/`) で、規則どおりの名前は `syslogTestTest` です。
-- R-27 のディレクトリには、`traceTest.cc` (S-17 で分割)、`traceAllocFailureTest.cc`、`traceCoverageTest.cc`、`traceHookTest.cc`、`traceShutdownTest.cc`、`traceSyncMock.h`、`tracer.inject.c` などがあります。ファイル名とスイート名を変えるかどうかは、未決定です。検討用 Markdown の確認項目 Q-024 の回答で確定します。
+- R-27 は、`traceTest.cc` を `tracerTest.cc` (S-17 で分割)、`traceAllocFailureTest.cc` を `tracerAllocFailureTest.cc`、`traceCoverageTest.cc` を `tracerCoverageTest.cc`、`traceHookTest.cc` を `tracerHookTest.cc`、`traceShutdownTest.cc` を `tracerShutdownTest.cc` に改めます。5 つのスイート名を含むサブ手順の名前 (定義 9 か所、参照 186 か所) も、`tracer` で始まる名前に変えます。`traceSyncMock.h`、`trace_file_internal_stub.c`、`tracer.inject.c`、`tracer.inject.h` は、名前を変えません。
 - これらのディレクトリ名は、makefile、CI、正本文書のどこからも名前で参照されていません (`git grep` で確認)。
 
 #### zlib (サブモジュール app/zlib)
@@ -176,7 +216,7 @@ test/src/cmd/sample-commandTest/
 | R-12 | `app/struct-meta/test/src/jsonDecodeTest/jsonDecodeTest.cc` | `app/struct-meta/test/src/decodeTest/decodeTest.cc` | `JsonDecodeTest` (9) と `jsonDecodeTest` (2) を、1 つのスイート `decodeTest` (11) にする |
 | R-13 | `app/struct-meta/test/src/jsonEncodeTest/jsonEncodeTest.cc` | `app/struct-meta/test/src/encodeTest/encodeTest.cc` | `JsonEncodeTest` (6) と `jsonEncodeTest` (2) を、1 つのスイート `encodeTest` (8) にする |
 | R-14 | `app/struct-meta/test/src/structMetaPatchTest/structMetaPatchTest.cc` | `app/struct-meta/test/src/patchTest/patchTest.cc` | `StructMetaPatchTest` を `patchTest` (18) |
-| R-15 | `app/process-orchestration-sample/test/src/libprocess_orchestrationTest/ipcUnitTest/ipcUnitTest.cc` | 同じディレクトリの 3 本 (分割は S-20) | `IpcBackendTest` を `ipcBackendTest` (12)、`IpcLinuxRawTest` を `ipcLinuxRawTest` (3)。`ipcUnitTest` (1) は変更なし |
+| R-15 | `app/process-orchestration-sample/test/src/libprocess_orchestrationTest/ipcUnitTest/ipcUnitTest.cc` | 同じディレクトリの 3 本 (分割は S-20。ディレクトリの移動は R-43) | `IpcBackendTest` を `ipcBackendTest` (12)、`IpcLinuxRawTest` を `ipcLinuxRawTest` (3)。`ipcUnitTest` (1) は変更なし。R-43 で名前を変える場合は、その名前に合わせる |
 | R-16 | `app/tutorial/test/src/param-test/param-test1.cc`、`param-test2.cc`、`param-test3.cc` | `app/tutorial/test/src/paramTest/paramTest1Test.cc`、`paramTest2Test.cc`、`paramTest3Test.cc` | `ParamTest1Test` を `paramTest1Test` (1)、`ParamTest2Test` を `paramTest2Test` (1)、`ParamTest3Test` を `paramTest3Test` (1) |
 | R-17 | `app/tutorial/test/src/static-access/static-access.cc` | `app/tutorial/test/src/samplestaticTest/samplestaticTest.cc` | `test_static_access` を `samplestaticTest` (1) |
 | R-18 | `app/subfolder-sample/test/src/libsubfolder-sampleTest/subfolder-sampleTest/subfolder_a/subfolder-sampleTest_a.cc`、`subfolder_b/subfolder-sampleTest_b.cc` | 同じディレクトリの `subfolder-sampleATest.cc`、`subfolder-sampleBTest.cc` | `subfolder_sampleTest_a` を `subfolder_sampleATest` (1)、`subfolder_sampleTest_b` を `subfolder_sampleBTest` (1) |
@@ -195,6 +235,8 @@ test/src/cmd/sample-commandTest/
 | R-39 | `app/struct-meta/test/src/structMetaPrintTest/structMetaPrintTest.cc` | `app/struct-meta/test/src/printTest/printTest.cc` | `structMetaPrintTest` を `printTest` (12) |
 | R-40 | `app/struct-meta/test/src/structMetaLayoutTest/structMetaLayoutTest.cc` | `app/struct-meta/test/src/layoutTest/layoutTest.cc` | `structMetaLayoutTest` を `layoutTest` (5) |
 | R-41 | `app/struct-meta/test/src/structMetaCatalogIndexFailureTest/structMetaCatalogIndexFailureTest.cc` | `app/struct-meta/test/src/catalogTest/catalogTest.cc` | `structMetaCatalogIndexFailureTest` を `catalogTest` (1) |
+| R-42 | `app/struct-meta/test/src/structMetaCatalogTest/` | `app/struct-meta/test/src/integration/<名前>/` (名前は未決定) | 未決定 (6) |
+| R-43 | `app/process-orchestration-sample/test/src/libprocess_orchestrationTest/ipcUnitTest/` | `app/process-orchestration-sample/test/src/integration/<名前>/` (名前は未決定) | 未決定 (16) |
 
 - R-09 は、サブ手順 `libbase_lifecycleTest.SetUp` の名前も変えます。
 - R-10 は、サブ手順 `shared_and_static_addTest.SetUp` の名前も変えます。
@@ -219,26 +261,105 @@ test/src/cmd/sample-commandTest/
     3. 2 つのディレクトリ名とスイート名は、テスト ディレクトリの外から参照されていません (`git grep` で確認)。
 - R-20 から R-41 は、規範の「ディレクトリ名を対象ソースに一致させる」と、ファイルが 1 本の場合はディレクトリ名と同じ名前にする規則から、新しい名前が一意に決まります。対象ソースは、R-29 から R-32 が `prod/libsrc/calcbase/calcbase_<演算>.c`、R-33 が `prod/libsrc/samplecatalog/samplecatalog_context.c`、R-34 が `prod/src/cmd/struct-meta-sample/struct_meta_sample.c`、R-35 から R-41 が `prod/libsrc/struct_meta/` 配下の `catalog/build.c`、`json/file.c`、`meta/bytes.c`、`parse/doc.c`、`print/print.c`、`layout/layout.c`、`catalog/catalog.c` です。
 - R-35 の旧い名前 `structMetaBuildTest` は、`app/struct-meta/test/src/structMetaCatalogTest/makepart.mk` のコメントが参照しています。新しい名前に改めます。
+- R-42 と R-43 は、`TEST_SRCS` を持たず、複数のコンポーネントを実際に動かす試験 (R-42 は `struct_meta` と `cplat`、R-43 は `process_orchestration` と `cplat`) で、規範の「統合テストは `TEST_SRCS` を宣言しない」に当たるため、`test/src/integration/` へ移します。`TEST_SRCS` とリンクの構成は変えません。struct-meta には `test/src/integration/` がないため、`integration/makefile` (makefw のテンプレート) を新設します。R-43 は `makepart.mk` を持たず、app の `test/makepart.mk` の `LIBS += process_orchestration cplat` でリンクします。
+
+    > [!IMPORTANT]
+    > 未決定。R-42 と R-43 の移した後のディレクトリ名、ファイル名、スイート名は、検討用 Markdown の確認項目 Q-035 の回答で確定します (名前を変えない案と、末尾を `IntegrationTest` にそろえる案)。
 
 `framework/testfw/bin_test/test_results_markdown.py` の 146 行目の文字列 `test_static_access.test` は、Markdown の変換の入力の例で、tutorial のスイートを参照していないため、変えません。
 
-### 規則から形が決まらない不適合
+### 再構成
 
-次の 38 ディレクトリは、ディレクトリ名と対象ソースの対応、`TEST_SRCS` の本数、ソースとディレクトリの対応のいずれかが規範に合わず、規範から是正の形が一意に決まりません。これらも、この案件で是正します。
+次の 38 ディレクトリは、ディレクトリ名と対象ソースの対応、`TEST_SRCS` の本数、ソースとディレクトリの対応のいずれかが規範に合わず、規範のいまの文面からは是正の形が一意に決まりません。次の規則で是正します。
 
-| 種類 | ディレクトリ | 件数 |
+- `TEST_SRCS` は、対象ソース 1 本 (OS ごとに分けたソースは、同じ語幹の組と共通のソース) にします。
+- `TEST_SRCS` から外したソースのうち、そのソースを `TEST_SRCS` に持つディレクトリがあるものは、リンクに必要な場合に `ADD_SRCS` へ移します。ないものは、ディレクトリを新設して `TEST_SRCS` に指定します。
+- テストは、主に試験する (分岐へ到達させる) 対象ソースのディレクトリへ移します。振り分けは着手の時点で決め、変更の前後のスイートとテスト関数の対応を、全体管理文書の反映と検証の記録に残します。
+- `ADD_SRCS` へ移したことで失敗するテスト (override ヘッダーによる置換や inject に頼るもの) は、そのソースのディレクトリへ移します。
+- 次の場合は、作業を止めて扱いを確認項目として追加します。複数のソースの `static` 関数を同時に使うなど、振り分けられないテストがある場合。新設するディレクトリへ移すテストが見つからない場合。
+- 移したテストが使う `<対象ソース名>.inject.c` と `.inject.h` は、そのソースのディレクトリへ移します。移し先にすでにある場合は、1 組にまとめます。
+- 移したファイルの名前は、「改名」の節のファイル名の規則に従います。新設するディレクトリのファイルが 1 本になる場合は、ディレクトリ名と同じ名前にします。
+- 親のディレクトリは変えません。新設するディレクトリは、元のディレクトリと同じ親に置き、makefw のテンプレートの `makefile` を置きます。
+- 複数の新しいディレクトリが使う共有のヘッダーは、親のディレクトリへ移し、`INCDIR` で参照します (cplat の `string_catalog/filterTestSupport.h` と同じ形)。
+
+#### OS ごとに分けたソースのテスト
+
+| ID | 変更前 | 変更後 |
 | --- | --- | --- |
-| OS ごとに分けたソースのテスト | cplat の `runtime/processPriorityTest/`、`crypto/cryptoTest/`、`crypto/randomTest/`、`mmap/mmapTest/`、`sync/syncTest/`、`net/socketTest/`、`net/endpointTest/`、`runtime/stackLimitTest/`、`crt/tempDirTest/`、`crt/tempFileTest/` | 10 |
-| `TEST_SRCS` が 2 本以上で、主たる対象がディレクトリ名から決まる | cplat の `clock/localTimeTest/`、`clock/utcTimeTest/`、`crt/sysStatTest/`、`runtime/symLoaderInitTest/`、`runtime/symLoaderResolveTest/`、`locale/uiLanguageTest/`、`service/serviceLinuxTest/`、service-sample の `cmd/service-sampleTest/`、string-catalog-sample の `cmd/sampleMessagesTest/` | 9 |
-| `TEST_SRCS` が 2 本以上で、主たる対象が決まらない | cplat の `hashtable/hashtableTest/`、`string_catalog/stringCatalogFilterSlotTest/`、`string_catalog/stringCatalogFilterImageTest/`、`benchIoFailureTest/`、porter の `libporter/packetEmissionTest/`、string-catalog-sample の `cmd/sampleFilterTest/`、`cmd/sampleFilterShareClockTest/`、struct-meta の `structMetaAccessTest/` | 8 |
-| カバレッジ以外の目的で `TEST_SRCS` を使う | cjson の `libcjsonTest/mockCjsonTest/`、lua の `libluaTest/mockLuaTest/`、sqlite の `libsqlite3Test/mockSqlite3Test/`、zlib の `libzlibTest/mockZlibTest/`、openssl の `mockOpensslTest/`、porter の `integration/porterCancelFailureTest/` | 6 |
-| 同じソースを対象にし、リンクの構成が異なる | porter の `cmd/porterTestOutputTest/` と `cmd/porterTestOutputTracerTest/` (`porter-test.c`)、struct-meta の `structMetaIndexTest/` と `structMetaIndexFailureTest/` (`index.c`) | 4 |
-| 大文字の続く語を含むソースのテスト | cjson の `cmd/cjsonTest/` (`cJSON_JSONC.c`) | 1 |
+| T-01 | cplat の `test/src/libcplatTest/net/socketTest/` (`TEST_SRCS` は `socket_linux.c`、`socket_windows.c`、`socket_watch_linux.c`、`socket_watch_windows.c`。`socketTest.cc` の 86 件) | `net/socketTest/` (`socket_linux.c`、`socket_windows.c`) と、新設の `net/socketWatchTest/` (`socket_watch_linux.c`、`socket_watch_windows.c`)。`socket_watch_*.c` を主に試験するテスト (テスト関数名が `watch_` で始まる 30 件が候補) を `socketWatchTest/socketWatchTest.cc` (スイート `socketWatchTest`) へ移す |
 
-1 本のソースを複数のディレクトリが `TEST_SRCS` に指定している 12 本は、この表の是正で解消します (cplat の `calendar.c`、`utc_time.c`、`timespan.c`、`sys_stat_format.c`、`sym_loader_dispose.c` は 2 行目、porter の `potr_send_thread.c`、`potr_health_thread.c`、`potr_recv_thread.c`、`thread_recv_window.c` と string-catalog-sample の `sample_filter_share_region.c` は 3 行目、`porter-test.c` と `index.c` は 5 行目)。
+cplat の `runtime/processPriorityTest/`、`crypto/cryptoTest/`、`crypto/randomTest/`、`mmap/mmapTest/`、`sync/syncTest/`、`net/endpointTest/`、`runtime/stackLimitTest/`、`crt/tempDirTest/`、`crt/tempFileTest/` は、「命名の規則」の OS ごとのソースの規則に合うため、変えません。
+
+#### 主たる対象がディレクトリ名から決まるテスト
+
+| ID | ディレクトリ | `TEST_SRCS` (変更後) | `ADD_SRCS` へ移すソース | 新設するディレクトリ (`TEST_SRCS`) |
+| --- | --- | --- | --- | --- |
+| T-02 | cplat `clock/localTimeTest/` | `local_time.c` | `calendar.c`、`utc_time.c`、`timespan.c` と、リンクに必要な場合は `clock_local_rules_*.c` | `clock/clockLocalRulesTest/` (`clock_local_rules_linux.c`、`clock_local_rules_windows.c`) |
+| T-03 | cplat `clock/utcTimeTest/` | `utc_time.c` | `calendar.c` | なし |
+| T-04 | cplat `crt/sysStatTest/` | `sys_stat.c` | `sys_stat_format.c` | なし |
+| T-05 | cplat `runtime/symLoaderInitTest/` | `sym_loader_init.c` | `sym_loader_dispose.c` | なし |
+| T-06 | cplat `runtime/symLoaderResolveTest/` | `sym_loader_resolve.c` | `sym_loader_dispose.c` | なし |
+| T-07 | cplat `locale/uiLanguageTest/` | `ui_language.c` | `ui_language_tag.c` | `locale/uiLanguageTagTest/` (`ui_language_tag.c`)。S-10 で分けた `uiLanguageTagTest.cc` (6) を移す |
+| T-08 | cplat `service/serviceLinuxTest/` | `service_linux.c` | `service_linux_events.c` | `service/serviceLinuxEventsTest/` (`service_linux_events.c`。`SKIP_BUILD = WINDOWS`)。`service_linux_events.inject.c` と `.inject.h` を移す |
+| T-09 | service-sample `cmd/service-sampleTest/` | `service-sample.c` | `service-sample-impl.c` | `cmd/service-sample-implTest/` (`service-sample-impl.c`)。ファイルは `service-sample-implTest.cc` (スイート `service_sample_implTest`) |
+| T-10 | string-catalog-sample `cmd/sampleMessagesTest/` | `gen/sample_messages.c` | `gen/sample_metrics.c`、`gen/sample_trace.c` | `cmd/sampleMetricsTest/` (`gen/sample_metrics.c`)、`cmd/sampleTraceTest/` (`gen/sample_trace.c`) |
+
+#### 主たる対象がディレクトリ名から決まらないテスト
+
+元のディレクトリを廃止し、ソースごとのディレクトリへテストを振り分けます。
+
+| ID | 変更前 | 変更後 (`TEST_SRCS` はディレクトリ名に対応するソース 1 本) |
+| --- | --- | --- |
+| T-11 | cplat `libcplatTest/hashtable/hashtableTest/` (ソース 8 本、17 ファイル、175 件) | `hashtable/` の `hashtableLayoutTest/`、`hashtableKeyTest/`、`hashtableArenaTest/`、`hashtableCreateTest/`、`hashtableValidateTest/`、`hashtableModifyTest/`、`hashtableQueryTest/`、`hashtableGrowTest/` |
+| T-12 | cplat `libcplatTest/string_catalog/stringCatalogFilterSlotTest/` (`filter_slot.c`、`filter_describe.c`、`filter_source.c`。S-16 の後は 11 ファイル) | `string_catalog/` の `filterSlotTest/`、`filterDescribeTest/`、`filterSourceTest/`。テスト用のカタログの定義 (`filter_test_trace.jsonc`、`filter_test_mixed.jsonc`) と、`makepart.mk` の生成の手順は、それを使うディレクトリへ移す |
+| T-13 | cplat `libcplatTest/string_catalog/stringCatalogFilterImageTest/` (`filter_compile.c`、`filter_image.c`。6 ファイル) | `string_catalog/` の `filterCompileTest/`、`filterImageTest/` |
+| T-14 | cplat `test/src/benchIoFailureTest/` (`cmd/bench-io/bench_stdio.c`、`bench_mmap.c`。3 件) | `test/src/` の `benchStdioTest/`、`benchMmapTest/` |
+| T-15 | porter `libporter/packetEmissionTest/` (5 本。10 件。4 本の `.inject.c` を使う) | 既存の `libporter/potrSendThreadTest/`、`potrHealthThreadTest/`、`threadRecvWindowTest/`、`potrRecvThreadTest/` と、新設の `libporter/potrTcpControlTest/` (`infra/potr_tcp_control.c`) |
+| T-16 | string-catalog-sample `cmd/sampleFilterTest/` (6 本。5 ファイル、28 件) | `cmd/` の `sampleFilterFileTest/`、`sampleFilterShareTest/`、`sampleFilterShareRegionTest/`、`sampleFilterWarningTest/`、`sampleWorkerContextTest/`、`sampleWorkerTraceTest/` (`gen/sample_worker_trace.c`)。`sampleFilterTestSupport.h` は、複数のディレクトリが使う場合に親の `cmd/` へ移す |
+| T-17 | string-catalog-sample `cmd/sampleFilterShareClockTest/` (`sample_filter_share_region.c`。1 件) | T-16 の `cmd/sampleFilterShareRegionTest/` へまとめる |
+| T-18 | struct-meta `structMetaAccessTest/` (`access/access.c`、`access/path.c`。10 件) | `accessTest/`、`pathTest/` |
+
+#### カバレッジ以外の目的で TEST_SRCS を使うテスト
+
+cjson の `libcjsonTest/mockCjsonTest/`、lua の `libluaTest/mockLuaTest/`、sqlite の `libsqlite3Test/mockSqlite3Test/`、zlib の `libzlibTest/mockZlibTest/`、openssl の `mockOpensslTest/`、porter の `integration/porterCancelFailureTest/` は、「命名の規則」に加える例外に合うため、名前と形を変えません。いずれも `makepart.mk` に理由のコメントがあることを、着手時に確かめます。
+
+#### 同じソースを対象にし、リンクの構成が異なるテスト
+
+2 つのディレクトリを 1 つに統合し、リンクの構成を mock の側にそろえます。2 つの `.inject.c` と `.inject.h` は、統合先で 1 組にまとめます。
+
+| ID | 変更前 | 変更後 |
+| --- | --- | --- |
+| T-19 | porter `cmd/porterTestOutputTest/` (24 件。`LIBS += porter mock_cplat mock_libc`) と `cmd/porterTestOutputTracerTest/` (1 件。`LIBS += mock_porter mock_cplat mock_libc`) | `cmd/porter-testTest/` (`TEST_SRCS` は `prod/src/cmd/porter-test/porter-test.c`。`LIBS += mock_porter mock_cplat mock_libc`)。`porterTestOutputTest` の 24 件のうち実際の porter の動作に頼る箇所を、`mock_porter` の期待値に書き換える |
+| T-20 | struct-meta `structMetaIndexTest/` (9 件。`LIBS += cplat mock_libc`) と `structMetaIndexFailureTest/` (5 件。`LIBS += mock_cplat mock_libc`) | `indexTest/` (`TEST_SRCS` は `meta/index.c`。`LIBS += mock_cplat mock_libc`) |
+
+`mock_cplat` は既定で実際の libcplat へ委ねるため、T-20 の `structMetaIndexTest` の 9 件は、本体を変えずに通る見込みです。`mock_porter` は実際の porter へ委ねないため、T-19 は期待値の書き換えを伴います。
+
+#### 大文字の続く語を含むソースのテスト
+
+| ID | 変更前 | 変更後 |
+| --- | --- | --- |
+| T-21 | cjson `cmd/cjsonTest/` (`TEST_SRCS` は `jsonc/cJSON_JSONC.c`。`cjsonTest.cc` (3) と `cjsonJsoncTest.cc` (9)) | `cmd/cjsonJsoncTest/` (`TEST_SRCS` と `ADD_SRCS` といまの設定を引き継ぐ)。`cjsonJsoncTest.cc` を移す |
+
+`cJSON_JSONC.c` のディレクトリ名は、語ごとに先頭だけを大文字にし、ほかを小文字にした名前です。該当が 1 つだけのため、変換の規則は規範に加えません。
 
 > [!IMPORTANT]
-> 未決定。種類ごとの是正の形 (改名、ディレクトリの統合と新設、`TEST_SRCS` の変更、テストの移動、規範への規則の追加) と、変更後の名前の一覧は、検討用 Markdown の確認項目 Q-025 (1 行目)、Q-026 (2 行目)、Q-027 (3 行目)、Q-028 (4 行目)、Q-029 (5 行目)、Q-030 (6 行目) の回答で確定します。統合や移動で別のディレクトリへ移すファイルの名前は Q-024 の回答に従います。
+> 未決定。JSONC を試験していない `cjsonTest.cc` の 3 件 (`cJSON.c` と `cJSON_Utils.c` の関数を呼び出す) の置き場所は、検討用 Markdown の確認項目 Q-036 の回答で確定します。T-15、T-17、T-19、T-20 と、T-02 などで既存のディレクトリへ移すテストのファイル名のうち、移し先のファイルと名前が重なるものは、Q-038 の回答で確定します。
+
+1 本のソースを複数のディレクトリが `TEST_SRCS` に指定している 12 本は、再構成で解消します (cplat の `calendar.c`、`utc_time.c`、`timespan.c`、`sys_stat_format.c`、`sym_loader_dispose.c` は T-02 から T-06、porter の `potr_send_thread.c`、`potr_health_thread.c`、`potr_recv_thread.c`、`thread_recv_window.c` は T-15、string-catalog-sample の `sample_filter_share_region.c` は T-16 と T-17、`porter-test.c` は T-19、`index.c` は T-20)。
+
+### TEST_SRCS を持たないテストの残り
+
+`TEST_SRCS` を持たず `test/src/integration/` の外にある 11 ディレクトリのうち、R-42 と R-43 を除く 9 ディレクトリは、次のとおりです。
+
+| 種類 | ディレクトリ |
+| --- | --- |
+| 種類 1: ビルド済みライブラリの動作確認 | cjson の `cmd/cjsonJsoncDynamicLoadTest/`、`cmd/cjsonIntegerTest/`、lua の `cmd/luaTest/`、sqlite の `cmd/sqliteTest/`、zlib の `cmd/zlibTest/` |
+| 種類 2: ヘッダーだけの検査 | cplat の `libcplatTest/base/platformFeatureTest/` (`platform.h`)、`libcplatTest/sync/atomicTest/` (`atomic.h`) |
+| 種類 3: mock の委譲の検査 | cplat の `libcplatTest/crt/parseMockTest/` |
+| 種類 4: 公開 API 全件の契約の検査 | cplat の `libcplatTest/errorContractTest/` |
+
+> [!IMPORTANT]
+> 未決定。9 ディレクトリの形 (規範の例外として残す、`integration/` へ移す、ヘッダー名から名前を導く、削除する) と、規範の例外の範囲は、検討用 Markdown の確認項目 Q-034 の回答で確定します。
 
 ### 分割
 
@@ -286,32 +407,32 @@ S-05 は、`__FILE__` から `data/` のパスを求める補助関数 (26 行�
 | S-14 | `libcplatTest/service/serviceLinuxTest/serviceLinuxTest.cc` (3621) | `serviceLinuxTest.cc` (14)、`serviceLinuxRunTest.cc` (35)、`serviceLinuxSessionTest.cc` (14) | Linux だけ |
 | S-15 | `libcplatTest/service/serviceWindowsTest/serviceWindowsTest.cc` (1461) | `serviceWindowsTest.cc` (17)、`serviceWindowsSessionTest.cc` (10) | Windows だけ |
 | S-16 | `libcplatTest/string_catalog/stringCatalogFilterSlotTest/stringCatalogFilterSourceTest.cc` (1293) | `stringCatalogFilterSourceTest.cc` (18)、`stringCatalogFilterLockedSourceTest.cc` (9) | 両方 |
-| S-17 | `libcplatTest/trace/traceTest/traceTest.cc` (2795) | `traceTest.cc` (58)、`traceResidualTest.cc` (1) | 両方 |
+| S-17 | `libcplatTest/trace/traceTest/traceTest.cc` (2795。R-27 で `tracerTest/tracerTest.cc` に改名) | `tracerTest.cc` (58)、`tracerResidualTest.cc` (1) | 両方 |
 | S-18 | `integration/trace/etwSessionIntegrationTest/etwSessionIntegrationTest.cc` (590) | `etwSessionIntegrationTest.cc` (3)、`etwSessionSubscribeIntegrationTest.cc` (6) | Windows だけ |
 | S-19 | `libcplatTest/trace/trace_fileTest/traceFileCoverageTest.cc` (807。R-07 でディレクトリを改名) | `traceFileTest/traceFileCoverageTest.cc` (16)、`traceFileTest/traceFileResidualTest.cc` (1) | 両方 |
 
 - S-16 の `stringCatalogFilterLockedSourceTest` は、`stringCatalogFilterSourceTest` のフィクスチャを継承しています (783 行目)。フィクスチャのクラスを共有のヘッダーへ移します。
 - S-19 の `traceFileCoverageTest` は、既存の `traceFileRegistryTest.h` のフィクスチャを継承しています。
-- S-17 の `traceTest/` は、R-27 で `tracerTest/` に改名します。
-- S-10 (`uiLanguageTest`)、S-11 (`endpointTest`)、S-14 (`serviceLinuxTest`)、S-16 (`stringCatalogFilterSlotTest`) のディレクトリは、「規則から形が決まらない不適合」の対象でもあります。分割は、その是正の前に行います。分割したファイルを別のディレクトリへ移すかどうかは、是正の形 (Q-025 から Q-027 の回答) によります。
+- S-17 は、R-27 の改名の後の `tracerTest/tracerTest.cc` (スイート `tracerTest` と `tracerResidualTest`) を、`tracerTest.cc` (58) と `tracerResidualTest.cc` (1) に分けます。
+- S-10 (`uiLanguageTest`)、S-14 (`serviceLinuxTest`)、S-16 (`stringCatalogFilterSlotTest`) のディレクトリは、再構成の対象でもあります。分割は、再構成の前に行います。S-10 の `uiLanguageTagTest.cc` は T-07 で `locale/uiLanguageTagTest/` へ移し、S-14 と S-16 の分割後のファイルは、T-08 と T-12 の振り分けに従って移します。S-11 (`endpointTest`) は、OS ごとのソースの規則に合うため、移しません。
 - 「Windows だけ」は、`makepart.mk` の `SKIP_BUILD = LINUX` (S-06、S-15) と、ファイル全体の `#if defined(PLATFORM_WINDOWS)` (S-18) によります。「Linux だけ」は `SKIP_BUILD = WINDOWS` によります。
 
 #### ルートの app
 
 | ID | 分割するファイル (行数) | 分割後のファイル |
 | --- | --- | --- |
-| S-20 | `app/process-orchestration-sample/test/src/libprocess_orchestrationTest/ipcUnitTest/ipcUnitTest.cc` (1042。スイート名は R-15) | `ipcUnitTest.cc` (1)、`ipcBackendTest.cc` (12)、`ipcLinuxRawTest.cc` (3) |
+| S-20 | `app/process-orchestration-sample/test/src/libprocess_orchestrationTest/ipcUnitTest/ipcUnitTest.cc` (1042。スイート名は R-15。ディレクトリの移動は R-43) | `ipcUnitTest.cc` (1)、`ipcBackendTest.cc` (12)、`ipcLinuxRawTest.cc` (3)。R-43 で名前を変える場合は、その名前に合わせる |
 
-### 改名と分割の作業の方法
+### 改名、分割、再構成の作業の方法
 
 - ディレクトリとファイルの移動は `mv` で行います。`git mv` はインデックスを書き換えるため使いません。
 - 移動の前に、変更前の状態で対象のテスト ディレクトリの局所テストを実行し、テストの一覧と件数、各テストの `results.md` を、セッション用の一時ディレクトリへ保存します。受入条件の前後の比較に使います。
 - 移動の後、変更前のディレクトリに残る未追跡の生成物 (`obj/`、`bin/`、`results/`) は、ディレクトリごと削除します。Windows 側の作業ツリーにも、同じディレクトリが残ります。Windows 側のセッションへの依頼に、削除の手順を含めます。
 - 新しい `.cc` には clang-format を適用します。
-- リポジトリごとに、改名のコミットと分割のコミットを分けます (確認項目 Q-019 の回答)。改名のコミットの時点でも、ビルドとテストが通る状態にします。コミットは統括が行います。
-
-    > [!IMPORTANT]
-    > 未決定。規則から形が決まらない不適合の是正 (ディレクトリの統合と新設、`TEST_SRCS` の変更、テストの移動) をどのコミットに入れるかは、検討用 Markdown の確認項目 Q-032 の回答で確定します。
+- リポジトリごとに、改名、分割、再構成の 3 つのコミットに分け、この順に作ります。該当する変更がないリポジトリでは、そのコミットを作りません。どのコミットの時点でも、ビルドとテストが通る状態にします。コミットは統括が行います。
+    - 改名のコミット: `TEST_SRCS` を変えない名前の変更と移動 (R-01 から R-43。R-19、R-42、R-43 の `integration/` への移動を含む)。
+    - 分割のコミット: スイートごとのファイルへの分割 (S-01 から S-20)。
+    - 再構成のコミット: ディレクトリの統合、分離、新設、`TEST_SRCS` の変更、テストの移動 (T-01 から T-21)。
 
 ### 結合テストの待機の失敗の診断
 
@@ -392,7 +513,7 @@ S-05 は、`__FILE__` から `data/` のパスを求める補助関数 (26 行�
 
 | ファイル | 変更 |
 | --- | --- |
-| `docs/how-to-test.md` | 「ディレクトリ名を対象ソースに一致させる」と「テスト ファイルとスイート名を一致させる」への規則の追記、161 行目の例のパスの `samplestaticTest/` への更新。規則から形が決まらない不適合の是正に伴う規則の追加は、Q-025、Q-027、Q-028、Q-029 の回答で確定 |
+| `docs/how-to-test.md` | 「ディレクトリ名を対象ソースに一致させる」と「テスト ファイルとスイート名を一致させる」への規則の追記 (ハイフンを含むソース、OS ごとに分けたソース)、カバレッジ以外の目的で `TEST_SRCS` を使う例外の追記、161 行目の例のパスの `samplestaticTest/` への更新。「TEST_SRCS を空にしない」の例外の範囲は Q-034、ファイル名の接頭辞の規則は Q-037、OS の接尾辞を含む名前の扱いは Q-039 の回答で確定 |
 
 testfw のコードは変えません。
 
@@ -405,7 +526,9 @@ testfw のコードは変えません。
 | `test/src/libporter/potr_peer_disconnect_test/`、`test/src/libporter/potr_service_send_test/` | ディレクトリとファイルの改名 (R-03、R-04) |
 | `test/src/libporter/potrRecvThreadTest/`、`potrSendQueueTest/`、`potrSendThreadTest/`、`potrServiceOpenTest/` の `.cc` | 分割 (S-01 から S-04)。新しい `.cc` は 7 本。共有のヘッダーを新設 |
 | `test/src/libporter/configListServiceIdsTest/`、`configValidateFileTest/`、`resultTest/`、`certificateOutputTest/`、`test/src/cmd/porterConfigCheckTest/` | ディレクトリとファイルの改名 (R-20 から R-24) |
-| `test/src/libporter/packetEmissionTest/`、`test/src/cmd/porterTestOutputTest/`、`porterTestOutputTracerTest/`、`test/src/integration/porterCancelFailureTest/` | 規則から形が決まらない不適合の是正 (Q-027、Q-028、Q-029 の回答で確定) |
+| `test/src/libporter/packetEmissionTest/` (廃止)、`potrSendThreadTest/`、`potrHealthThreadTest/`、`threadRecvWindowTest/`、`potrRecvThreadTest/`、`potrTcpControlTest/` (新設) | 再構成 (T-15) |
+| `test/src/cmd/porterTestOutputTest/`、`porterTestOutputTracerTest/` (廃止)、`test/src/cmd/porter-testTest/` (新設) | 再構成 (T-19)。`mock_porter` の期待値への書き換えを含む |
+| `test/src/cmd/linux/tcpServerLinuxTest/`、`test/src/cmd/windows/tcpServerWindowsTest/` | Q-039 の回答で確定 (案 A と B では変更なし) |
 | `test/src/integration/certificateTest/certificate_test_support.h`、`bin/interop_matrix.py`、`bin_test/test_interop_matrix.py`、`docs/interop-test.md` | `auth_test/data` のパスの更新 |
 | `test/include/porter_child_process_test.h` | 新設 (補助関数) |
 | `test/src/integration/porterSendRecvTest/porterSendRecvTest.cc` | 待機の 23 か所の置き換えと、受信側の起動への `-l ERROR` の追加 |
@@ -418,19 +541,22 @@ testfw のコードは変えません。
 | `test/src/libcplatTest/trace/trace_etwTest/`、`trace_etw_sessionTest/`、`trace_fileTest/`、`trace_syslogTest/` | ディレクトリとファイルの改名 (R-05 から R-08) |
 | 「分割」の cplat の表の 14 本と、同じディレクトリに新設する `.cc` (18 本) と共有のヘッダー | 分割 (S-06 から S-19) |
 | `test/src/libcplatTest/service/serviceCommonTest/`、`test/syslogFdTest/`、`trace/traceTest/` | ディレクトリとファイルの改名 (R-25 から R-27) |
-| 「規則から形が決まらない不適合」の cplat の 21 ディレクトリ | 是正 (Q-025 から Q-027 の回答で確定) |
+| 「再構成」の表の cplat の行 (T-01 から T-08、T-11 から T-14) の、変更、新設、廃止するディレクトリ | 再構成 |
+| `test/src/cmd/bench-ioTest/makepart.mk` のコメント | T-14 で廃止する `benchIoFailureTest` の名前の更新 |
+| `test/src/libcplatTest/base/platformFeatureTest/`、`sync/atomicTest/`、`crt/parseMockTest/`、`errorContractTest/` | Q-034 の回答で確定 |
+| 名前に OS の接尾辞を含む `account/`、`prompt/`、`service/`、`session/` の 11 ディレクトリ | Q-039 の回答で確定 (案 A では変更なし。案 B では `account/accountLsaWindowsTest/` だけを改名) |
 
 cplat の `prod/`、`mock_cplat`、`exportTest` は変えません。
 
-### zlib、cjson (サブモジュール app/zlib、app/cjson)
+### zlib、cjson、lua、sqlite (サブモジュール app/zlib、app/cjson、app/lua、app/sqlite)
 
 | ファイル | 変更 |
 | --- | --- |
 | zlib の `test/src/cmd/sampleTest/` | ディレクトリとファイルの改名 (R-28) |
-| zlib の `test/src/libzlibTest/mockZlibTest/`、cjson の `test/src/libcjsonTest/mockCjsonTest/` | Q-028 の回答で確定 (案 A では変更なし) |
-| cjson の `test/src/cmd/cjsonTest/` | 改名 (名前は Q-030、中のファイル名は Q-024 の回答で確定) |
+| cjson の `test/src/cmd/cjsonTest/` と `test/src/cmd/cjsonJsoncTest/` (新設) | 再構成 (T-21)。`cjsonTest.cc` の置き場所は Q-036 の回答で確定 |
+| cjson の `test/src/cmd/cjsonJsoncDynamicLoadTest/`、`cmd/cjsonIntegerTest/`、lua の `test/src/cmd/luaTest/`、sqlite の `test/src/cmd/sqliteTest/`、zlib の `test/src/cmd/zlibTest/` | Q-034 の回答で確定 (案 A では zlib の `makepart.mk` へのコメントの追記だけ。案 B と C では `test/src/integration/` への移動と `integration/makefile` の新設) |
 
-外部由来のソース (`prod/` 配下) は変えません。lua、sqlite、openssl の mock の試験 (`mockLuaTest`、`mockSqlite3Test`、`mockOpensslTest`) は、Q-028 の回答によって書き込み先に加わります。
+外部由来のソース (`prod/` 配下) は変えません。mock の試験 (`mockCjsonTest`、`mockLuaTest`、`mockSqlite3Test`、`mockZlibTest`、`mockOpensslTest`) は変えません。lua と sqlite は、Q-034 の回答が `integration/` への移動を含む場合に書き込み先に加わります。openssl は書き込み先に含みません。
 
 ### ルート
 
@@ -439,16 +565,21 @@ cplat の `prod/`、`mock_cplat`、`exportTest` は変えません。
 | `app/override-sample/test/src/libbase/libbase_lifecycleTest/` | ディレクトリとファイルの改名 (R-09) |
 | `app/calc/test/src/cmd/shared-and-static-calcTest/shared-and-static-calcTest.cc`、`app/service-sample/test/src/cmd/service-sampleTest/service-sampleTest.cc` | スイート名の変更 (R-10、R-11) |
 | `app/struct-meta/test/src/jsonDecodeTest/jsonDecodeTest.cc`、`jsonEncodeTest/jsonEncodeTest.cc`、`structMetaPatchTest/structMetaPatchTest.cc` | スイート名の変更 (R-12 から R-14) |
-| `app/process-orchestration-sample/test/src/libprocess_orchestrationTest/ipcUnitTest/` | スイート名の変更と分割 (R-15、S-20)。新しい `.cc` は 2 本 |
+| `app/process-orchestration-sample/test/src/libprocess_orchestrationTest/ipcUnitTest/` | スイート名の変更、`integration/` への移動、分割 (R-15、R-43、S-20)。新しい `.cc` は 2 本 |
+| `app/struct-meta/test/src/structMetaCatalogTest/`、`app/struct-meta/test/src/integration/` (新設) | `integration/` への移動 (R-42)。`integration/makefile` を新設 |
 | `app/tutorial/test/src/param-test/` (`paramTest/` へ)、`app/tutorial/test/src/static-access/` (`samplestaticTest/` へ)、`app/tutorial/README.md` | 改名と参照の更新 (R-16、R-17) |
 | `app/override-sample/test/src/cmd/override-sampleTest/`、`override-sampleIoTest/`、`app/override-sample/test/src/integration/` (新設) | 改名と移動 (R-19)。`integration/makefile` と `overrideSampleIntegrationTest/makepart.mk` を新設 |
 | `app/calc/test/src/libcalcbaseTest/` の 4 ディレクトリ | ディレクトリとファイルの改名 (R-29 から R-32) |
 | `app/string-catalog-sample/test/src/libsamplecatalog/contextTest/` | ディレクトリとファイルの改名 (R-33) |
 | `app/struct-meta/test/src/` の 11 ディレクトリ (R-12 から R-14、R-34 から R-41)、`structMetaCatalogTest/makepart.mk` | ディレクトリとファイルの改名、コメントの更新 |
-| `app/service-sample/test/src/cmd/service-sampleTest/`、`app/string-catalog-sample/test/src/cmd/` の 3 ディレクトリ、`app/struct-meta/test/src/` の 3 ディレクトリ | 規則から形が決まらない不適合の是正 (Q-026、Q-027、Q-029 の回答で確定) |
+| `app/service-sample/test/src/cmd/service-sampleTest/`、`cmd/service-sample-implTest/` (新設) | 再構成 (T-09) |
+| `app/string-catalog-sample/test/src/cmd/sampleMessagesTest/`、`sampleFilterTest/` (廃止)、`sampleFilterShareClockTest/` (廃止) と、`cmd/` に新設する 8 ディレクトリ | 再構成 (T-10、T-16、T-17) |
+| `app/struct-meta/test/src/structMetaAccessTest/`、`structMetaIndexTest/`、`structMetaIndexFailureTest/` (いずれも廃止) と、新設する `accessTest/`、`pathTest/`、`indexTest/` | 再構成 (T-18、T-20) |
+| `app/process-orchestration-sample/test/src/libprocess_orchestrationTest/ipcTransportPipeWindowsTest/`、`ipcTransportUnixLinuxTest/`、`ipcTransportUnixWindowsTest/` | Q-039 の回答で確定 (案 A では変更なし。案 B では `ipcTransportPipeWindowsTest/` だけを `ipcTransportPipeTest/` へ改名) |
 | `app/subfolder-sample/test/src/libsubfolder-sampleTest/subfolder-sampleTest/subfolder_a/`、`subfolder_b/` の `.cc` | ファイルの改名 (R-18) |
-| `.vscode/c_cpp_properties.json` | 同期スクリプトによる更新 (R-17) |
-| サブモジュールの参照 (porter、cplat、testfw、zlib、cjson。回答によって lua、sqlite、openssl) | 各サブモジュールのコミットの後に更新 |
+| `.vscode/c_cpp_properties.json` | 同期スクリプトによる更新 (R-17。T-12 で廃止する `stringCatalogFilterSlotTest` の探索パス) |
+| `app/string-catalog-sample/test/src/cmd/string-catalog-filter-sampleTest/makepart.mk`、`app/struct-meta/test/src/structMetaCatalogIndexFailureTest/makepart.mk`、`app/struct-meta/test/src/structMetaBuildTest/makepart.mk` のコメント | 廃止、移動するディレクトリの名前の更新 (T-16、T-20、R-42) |
+| サブモジュールの参照 (porter、cplat、testfw、zlib、cjson。Q-034 の回答によって lua、sqlite) | 各サブモジュールのコミットの後に更新 |
 
 ## 並行する案件との関係とコミットの順序
 
@@ -459,7 +590,7 @@ cplat の `prod/`、`mock_cplat`、`exportTest` は変えません。
 cplat への書き込みの順序は、次のとおりです。
 
 1. `261204-managed-system`
-2. この案件 (R-05 から R-08 の改名、S-06 から S-19 の分割)
+2. この案件 (R-05 から R-08 と R-25 から R-27 の改名、S-06 から S-19 の分割、T-01 から T-08 と T-11 から T-14 の再構成)
 3. `261205-test-tag-placement` の cplat への適用
 4. `261205-service-dispatcher-testfw-mock`
 5. `261205-process-orchestration-sample-backlog-phase3` の `cplat_ipc` の新設
@@ -467,18 +598,18 @@ cplat への書き込みの順序は、次のとおりです。
 
 | 相手の案件 | 重なり | 扱い |
 | --- | --- | --- |
-| `261204-managed-system` | 相手は `test/src/libcplatTest/service/serviceLinuxTest/serviceLinuxTest.cc` にテストを追加し、既存のテストの期待値を変えます。この案件の分割 S-14 と同じファイルです。相手のそのほかの書き込み先 (`runtime/processTest/`、`exportTest`、`mock_cplat` など) は、この案件が改名・分割するファイルと重なりません | 相手を先にします。S-14 は、相手の `service_linux.c` の置き換えと `serviceLinuxTest` の更新のコミットの後の版を分割します。相手が追加したテストも、スイートごとの分割先へ振り分けます |
-| `261205-test-tag-placement` | cplat のすべてのテスト ファイルのタグを移します。この案件の改名・分割の対象と重なります | この案件を先にします。タグの移動は、改名と分割の後のファイルに適用します |
+| `261204-managed-system` | 相手は `test/src/libcplatTest/service/serviceLinuxTest/serviceLinuxTest.cc` にテストを追加し、既存のテストの期待値を変えます。この案件の分割 S-14 と再構成 T-08 の対象と同じファイルです。相手のそのほかの書き込み先 (`runtime/processTest/`、`exportTest`、`mock_cplat` など) は、この案件が改名・分割するファイルと重なりません | 相手を先にします。S-14 は、相手の `service_linux.c` の置き換えと `serviceLinuxTest` の更新のコミットの後の版を分割します。相手が追加したテストも、スイートごとの分割先へ振り分けます |
+| `261205-test-tag-placement` | cplat のすべてのテスト ファイルのタグを移します。この案件の改名、分割、再構成の対象と重なります | この案件を先にします。タグの移動は、改名、分割、再構成の後のファイルに適用します |
 | `261205-service-dispatcher-testfw-mock` | 相手が変えるのは `test/src/libcplatTest/win32/serviceApiTest/` で、この案件の対象ではありません。相手は `serviceWindowsTest` を変えず、回帰の確認だけを行います | ファイルの重なりはありません。相手の回帰の確認は、S-15 の分割の後の `serviceWindowsTest` (2 本) に対して行います |
 | `261205-process-orchestration-sample-backlog-phase3` | 相手は `test/src/libcplat_ipcTest/` を新設します。この案件の対象と重なりません | 相手は、新しいテストを、明記した命名の規則で作ります |
 
 ### ルートの app のテスト
 
-1. この案件 (R-09 から R-19、R-29 から R-41、S-20、規則から形が決まらない不適合の是正)
+1. この案件 (R-09 から R-19、R-29 から R-43、S-20、T-09、T-10、T-16 から T-18、T-20)
 2. `261205-test-tag-placement` のタグの一括の移動
 3. `261205-process-orchestration-sample-backlog-phase3` (`ipcUnitTest` を含む IPC のテストの修正と、cplat への移設)
 
-`ipcUnitTest.cc` は、この案件の修正 (R-15、S-20) を先に入れます。`261205-process-orchestration-sample-backlog-phase3` は、不具合の修正の段階も、cplat への移設の段階も、この案件のコミットの後の 3 本を編集し、移します。
+`ipcUnitTest.cc` は、この案件の修正 (R-15、R-43、S-20) を先に入れます。`261205-process-orchestration-sample-backlog-phase3` は、不具合の修正の段階も、cplat への移設の段階も、この案件のコミットの後の `integration/` の下の 3 本を編集し、移します。Q-039 の回答で `ipcTransportPipeWindowsTest/` を改名する場合は、相手はその改名の後のディレクトリを移します。
 
 ### testfw
 
@@ -488,18 +619,17 @@ testfw への書き込みの順序は、(1) `261204-managed-system`、(2) この
 
 ### porter
 
-porter のサブモジュールへ書き込む並行の案件は、ありません。porter の中では、改名と分割 (R-01 から R-04、S-01 から S-05)、結合テストの診断、p7 の診断の順に進めます。`261205-test-tag-placement` の porter への適用は、この案件の porter のコミットの後です。
+porter のサブモジュールへ書き込む並行の案件は、ありません。porter の中では、改名 (R-01 から R-04、R-20 から R-24)、分割 (S-01 から S-05)、再構成 (T-15、T-19)、結合テストの診断、p7 の診断の順に進めます。`261205-test-tag-placement` の porter への適用は、この案件の porter のコミットの後です。
 
-### 追加のサブモジュール (zlib、cjson。回答によって lua、sqlite、openssl)
+### 追加のサブモジュール (zlib、cjson。Q-034 の回答によって lua、sqlite)
 
 案件 `261205-test-tag-placement` は、これらのサブモジュールのテスト ファイル (`mockCjsonTest.cc`、`cjsonJsoncTest.cc`、`mockZlibTest.cc` など) の確認のタグを移します。
 
-> [!IMPORTANT]
-> 未決定。この案件と案件 `261205-test-tag-placement` の、これらのサブモジュールへの書き込みの順序は、検討用 Markdown の確認項目 Q-033 の回答で確定します。
+cplat とルートの app と同じく、この案件の改名と再構成を先にします。案件 `261205-test-tag-placement` は、この案件のコミットの後のパス (cjson の `cmd/cjsonJsoncTest/cjsonJsoncTest.cc` など) に対してタグを移します。openssl は、この案件では変えないため、順序の制約はありません。
 
 ### リポジトリの間の順序
 
-testfw の `docs/how-to-test.md` の規則の追記を、各 app のテストの変更より先にコミットします。各 app の変更は、追記した規則に従うためです。app のリポジトリの間には、順序の制約はありません。テスト ディレクトリの名前は、そのディレクトリの外から参照されておらず (R-19 と R-35 で更新する 2 つのコメントを除く。いずれも同じリポジトリの中)、porter の `integration/porterCancelFailureTest/` が参照する cplat のソースは、この案件で移動しないためです。
+testfw の `docs/how-to-test.md` の規則の追記を、各 app のテストの変更より先にコミットします。各 app の変更は、追記した規則に従うためです。app のリポジトリの間には、順序の制約はありません。改名、廃止するテスト ディレクトリの名前は、そのディレクトリの外から参照されておらず (R-19 と R-35 で更新する 2 つのコメントと、再構成で更新するコメントを除く。いずれも同じリポジトリの中。ルートの `.vscode/c_cpp_properties.json` は同期スクリプトで更新)、porter の `integration/porterCancelFailureTest/` が参照する cplat のソースは、この案件で移動しないためです。
 
 ### Windows 側のセッション
 
@@ -509,7 +639,7 @@ Windows 側のセッションへの依頼は、この案件では 2 種類です
 
 | 反映先 | 内容 |
 | --- | --- |
-| `framework/testfw/docs/how-to-test.md` | テスト ファイル名とスイート名の規則 (lowerCamelCase で末尾に `Test`) と、ハイフンを含むソースのテストの規則。規則から形が決まらない不適合の是正に伴う規則の追加は、Q-025、Q-027、Q-028、Q-029 の回答で確定 |
+| `framework/testfw/docs/how-to-test.md` | テスト ファイル名とスイート名の規則 (lowerCamelCase で末尾に `Test`)、ハイフンを含むソースのテストの規則、OS ごとに分けたソースのテストの規則、カバレッジ以外の目的で `TEST_SRCS` を使う例外。「TEST_SRCS を空にしない」の例外の範囲は Q-034、ファイル名の接頭辞の規則は Q-037、OS の接尾辞を含む名前の扱いは Q-039 の回答で確定 |
 | `app/porter/test/include/porter_child_process_test.h` の Doxygen コメント | 補助関数の契約 (期限切れのときに子プロセスの出力を失敗のメッセージに含めること) |
 | `app/porter/prod/src/cmd/porter-bench/porter-bench.cc` のコメント | p7 の接続・登録の失敗の段階の区別 |
 | `app/porter/docs/performance-measurement.md` | p7 の原因を特定できた場合に限り、連続した測定の注意点を追記。特定できなかった場合は反映しません |
@@ -520,10 +650,10 @@ Windows 側のセッションへの依頼は、この案件では 2 種類です
 
 | ID | 受入条件 | 検証の手段 |
 | --- | --- | --- |
-| AC-01 | `how-to-test.md` に、ファイル名とスイート名の規則と、ハイフンを含むソースのテストの規則が記載され、161 行目の例のパス (`app/tutorial/test/src/samplestaticTest/`) が実在する。Q-025、Q-027、Q-028、Q-029 の回答で規則を加える場合は、その規則が記載されている | Linux の局所テスト (目視と `text_style_jp.py --dry-run`) |
-| AC-02 | 全件の走査を再実行し、次の不適合が 0 件である。(1) 規則に合わないディレクトリ名、ファイル名、スイート名、(2) 複数のスイートを持つファイル、(3) ディレクトリ名が対象ソースのファイル名に対応しないディレクトリ、(4) `TEST_SRCS` が 2 本以上のディレクトリ、(5) 同じソースを `TEST_SRCS` に指定する複数のディレクトリ。ハイフンを含むソースのテストは、明記した規則で判定する。`paramTest` (R-16、対象ソースなし) と `subfolder-sampleTest` とその `subfolder_a`、`subfolder_b` (R-18、単一の対象ソースなし) は除く。`TEST_SRCS` を持たない `exportTest` は、規範の例外として除く。規範に加える規則と例外による判定 (Q-025、Q-027、Q-028、Q-029) と、`TEST_SRCS` を持たないテストの判定 (Q-031) は、未決定。回答で確定 | Linux の局所テスト (走査のスクリプト) |
-| AC-03 | 改名と分割の対象のテスト ディレクトリごとに、変更の前後で、スイート名とテスト関数名の組の一覧が一致する (スイート名は改名の対応表で読み替える)。統合、新設、テストの移動を伴う是正では、関係するディレクトリの全体で比べる。Windows だけでビルドされるファイルも、ソースの走査で比較する | Linux の局所テスト (ソースの走査) |
-| AC-04 | Linux でビルドされる対象のテスト ディレクトリごとに、変更の前後で、実行されたテストの件数と結果 (成功、スキップ) が一致する | Linux の局所テスト |
+| AC-01 | `how-to-test.md` に、ファイル名とスイート名の規則、ハイフンを含むソースのテストの規則、OS ごとに分けたソースのテストの規則、カバレッジ以外の目的で `TEST_SRCS` を使う例外が記載され、161 行目の例のパス (`app/tutorial/test/src/samplestaticTest/`) が実在する。Q-034、Q-037、Q-039 の回答で規則を加える場合は、その規則が記載されている | Linux の局所テスト (目視と `text_style_jp.py --dry-run`) |
+| AC-02 | 全件の走査を再実行し、次の不適合が 0 件である。(1) 規則に合わないディレクトリ名、ファイル名、スイート名、(2) 複数のスイートを持つファイル、(3) ディレクトリ名が対象ソースのファイル名に対応しないディレクトリ、(4) `TEST_SRCS` が 2 本以上のディレクトリ、(5) 同じソースを `TEST_SRCS` に指定する複数のディレクトリ、(6) 改名、統合、移動をしたディレクトリで、ディレクトリ名の語幹で始まらないテスト ファイル。ハイフンを含むソースのテストと、OS ごとに分けたソースのテスト (同じ語幹の組と共通のソースを並べる `TEST_SRCS` は (4) に数えない) は、明記した規則で判定する。カバレッジ以外の目的で `TEST_SRCS` を使う 6 ディレクトリは、明記した例外として (3) と (4) から除く。`test/src/integration/` の下のディレクトリは (3) から除く。`paramTest` (R-16、対象ソースなし) と `subfolder-sampleTest` とその `subfolder_a`、`subfolder_b` (R-18、単一の対象ソースなし) は除く。`TEST_SRCS` を持たない `exportTest` は、規範の例外として除く。`TEST_SRCS` を持たないテストの残りの 9 ディレクトリの判定は Q-034、(6) をすべてのディレクトリに当てはめるかは Q-037、名前に OS の接尾辞を含むディレクトリの判定は Q-039 の回答で確定 | Linux の局所テスト (走査のスクリプト) |
+| AC-03 | 改名、分割、再構成の対象のテスト ディレクトリごとに、変更の前後で、スイート名とテスト関数名の組の一覧が一致する (スイート名は改名の対応表と、再構成の振り分けの対応表で読み替える)。再構成では、元のディレクトリと移し先のディレクトリの全体で比べる。Windows だけでビルドされるファイルも、ソースの走査で比較する | Linux の局所テスト (ソースの走査) |
+| AC-04 | Linux でビルドされる対象のテスト ディレクトリごとに (再構成では、元のディレクトリと移し先のディレクトリの全体で)、変更の前後で、実行されたテストの件数と結果 (成功、スキップ) が一致する | Linux の局所テスト |
 | AC-05 | Linux でビルドされる対象のテストごとに、`results.md` のテスト項目 (概要、状態、手順、確認の内容と件数) が、変更の前後で一致する (スイート名、ファイル名、行番号の差を除く) | Linux の局所テスト |
 | AC-06 | 旧い名前 (`auth_test`、`trace_fileTest`、`static-access`、`structMetaBuildTest`、`structMetaSampleIoTest` など、改名の表の変更前の名前) への参照が、Git 管理下のコード、設定、正本文書に残っていない | Linux の局所テスト (`git grep`) |
 | AC-07 | porter、cplat、zlib、cjson、および変更したルートの app (override-sample、calc、service-sample、string-catalog-sample、struct-meta、process-orchestration-sample、tutorial、subfolder-sample) の、対象のテスト ディレクトリの局所ビルドと局所テストが成功し、内容のある `.warn` がない。回答によって lua、sqlite、openssl を加える | Linux の局所テスト |
@@ -543,8 +673,10 @@ Windows 側のセッションへの依頼は、この案件では 2 種類です
 
 AC-07 の局所テストは、対象のテスト ディレクトリと、その依存先のライブラリに限ります。cplat の全体テストは CI に任せます。
 
+再構成で新設するディレクトリに、Windows だけでビルドされるものはありません (T-08 の `serviceLinuxEventsTest` は Linux だけ)。
+
 > [!IMPORTANT]
-> 未決定。Windows だけでビルドされるディレクトリが是正で新たに生じるか (Q-025 の案 B の場合など) は、検討用 Markdown の確認項目 Q-025 の回答で確定します。生じる場合は、AC-10 の対象に加えます。
+> 未決定。検討用 Markdown の確認項目 Q-039 の回答で `accountLsaWindowsTest` を改名する場合は、AC-10 の対象を改名の後の名前に読み替えます。
 
 ## 未確認の事項
 
@@ -557,4 +689,7 @@ AC-07 の局所テストは、対象のテスト ディレクトリと、その�
 - `261204-managed-system` のコミットの後の `serviceLinuxTest.cc` の行数、スイートごとのテストの件数は、分割 S-14 の着手の時点で数え直します。この文書の S-14 の件数は、相手の変更の前の値です。
 - 改名するスイート名 (`addTest`、`printTest` など) を、CI の設定やスクリプトが gtest のフィルターで参照していないことは、確かめていません。ディレクトリ名は `git grep` で確かめました。着手時に、変更前のスイート名で `git grep` を行います。
 - `app/tutorial/` と `app/subfolder-sample/` のテストを、`app/general/docs/testing-tutorial.md` などの正本文書がファイル名で参照していないことは、`param-test` と `static-access` の文字列の検索で確かめました。スイート名やテスト関数名での参照は、確かめていません。
+- 再構成 (T-01 から T-21) の移し先のディレクトリで、元のディレクトリの `makepart.mk` の設定 (`INCDIR`、`LIBS`、`ADD_SRCS`、mock の指定) のうち、どれが要るかは着手時に確定します。各テストの mock の期待値が、移した後の `TEST_SRCS` の組み合わせでも成り立つかは、確かめていません。
+- T-19 の `mock_porter` の期待値への書き換えで、`porterTestOutputTest` と `porterTestOutputTracerTest` のテストの確認の内容を、そのまま保てるかは確かめていません。
+- `app/string-catalog-sample/docs/trace-filter-poc.md` と、`string-catalog-filter-migration-design.md` が、廃止する `sampleFilterTest`、`stringCatalogFilterSlotTest`、`stringCatalogFilterImageTest` を名前で参照しています。いずれも作業の時点の記録を記載した節で、更新の要否は着手時に確かめます。`app/process-orchestration-sample/docs/verification-guide.md` は `ipcUnitTest` を名前だけで参照しており、R-43 の移動では変わりません (R-43 で名前を変える場合は更新)。
 - Windows の作業ツリーに残る、変更前のディレクトリの未追跡の生成物が、ビルドに影響しないことは確かめていません。porter には、Git 管理外の `test/src/libporter/potr_send_test/` (`obj/` だけ) が残っており、いまのビルドは成功しています。

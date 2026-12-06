@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-06 13:40:00 JST
+最終更新日時: 2026-12-06 14:30:00 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-overview.md` (全体管理文書)、`261205-porter-test-diagnostics-discussion.md` (検討用 Markdown)。いずれも削除されている場合があります。
@@ -26,8 +26,17 @@
 | [LADR-005](#ladr-005-p7-の失敗への対処の範囲) | p7 の失敗への対処の範囲 | 2026-12-06 | [Q-005](261205-porter-test-diagnostics-discussion.md#q-005-p7-の失敗への対処の範囲)、[Q-014](261205-porter-test-diagnostics-discussion.md#q-014-p7-の反復の回数)、[Q-015](261205-porter-test-diagnostics-discussion.md#q-015-p7-の反復で使うオプション) |
 | [LADR-006](#ladr-006-p7-の原因調査の実行環境) | p7 の原因調査の実行環境 | 2026-12-05 | [Q-006](261205-porter-test-diagnostics-discussion.md#q-006-p7-の原因調査の実行環境) |
 | [LADR-007](#ladr-007-複数のスイートを持つファイルの分割) | 複数のスイートを持つファイルの分割 | 2026-12-06 | [Q-009](261205-porter-test-diagnostics-discussion.md#q-009-複数のスイートを持つファイルの分割)、[Q-017](261205-porter-test-diagnostics-discussion.md#q-017-分割で設ける共有のヘッダーの名前)、[Q-018](261205-porter-test-diagnostics-discussion.md#q-018-auth_test-の分割後のスイート名) |
-| [LADR-008](#ladr-008-改名と分割のコミットの分け方) | 改名と分割のコミットの分け方 | 2026-12-06 | [Q-019](261205-porter-test-diagnostics-discussion.md#q-019-改名と分割のコミットの分け方) |
+| [LADR-008](#ladr-008-改名と分割のコミットの分け方) | 改名と分割のコミットの分け方 | 2026-12-06 | [Q-019](261205-porter-test-diagnostics-discussion.md#q-019-改名と分割のコミットの分け方)、[Q-032](261205-porter-test-diagnostics-discussion.md#q-032-再構成のコミットの分け方) |
 | [LADR-009](#ladr-009-ディレクトリ名と対象ソースの対応の是正) | ディレクトリ名と対象ソースの対応の是正 | 2026-12-06 | [Q-022](261205-porter-test-diagnostics-discussion.md#q-022-ディレクトリ名と対象ソースの対応の不適合の扱い) |
+| [LADR-010](#ladr-010-改名や移動をするディレクトリのファイル名) | 改名や移動をするディレクトリのファイル名 | 2026-12-06 | [Q-024](261205-porter-test-diagnostics-discussion.md#q-024-複数のファイルを持つディレクトリの改名でのファイル名) |
+| [LADR-011](#ladr-011-os-ごとに分けたソースのテスト) | OS ごとに分けたソースのテスト | 2026-12-06 | [Q-025](261205-porter-test-diagnostics-discussion.md#q-025-os-ごとに分けたソースのテストの名前と形) |
+| [LADR-012](#ladr-012-主たる対象が名前から決まるディレクトリの残りのソース) | 主たる対象が名前から決まるディレクトリの残りのソース | 2026-12-06 | [Q-026](261205-porter-test-diagnostics-discussion.md#q-026-主たる対象が名前から決まるディレクトリの残りのソース) |
+| [LADR-013](#ladr-013-主たる対象が名前から決まらないディレクトリ) | 主たる対象が名前から決まらないディレクトリ | 2026-12-06 | [Q-027](261205-porter-test-diagnostics-discussion.md#q-027-主たる対象が名前から決まらないディレクトリの扱い) |
+| [LADR-014](#ladr-014-カバレッジ以外の目的で-test_srcs-を使うテスト) | カバレッジ以外の目的で TEST_SRCS を使うテスト | 2026-12-06 | [Q-028](261205-porter-test-diagnostics-discussion.md#q-028-カバレッジ以外の目的で-test_srcs-を使うテスト) |
+| [LADR-015](#ladr-015-同じソースを対象にしリンクの構成が異なるディレクトリ) | 同じソースを対象にしリンクの構成が異なるディレクトリ | 2026-12-06 | [Q-029](261205-porter-test-diagnostics-discussion.md#q-029-同じソースを対象にしリンクの構成が異なるディレクトリ) |
+| [LADR-016](#ladr-016-大文字の続くソース名のテストの名前) | 大文字の続くソース名のテストの名前 | 2026-12-06 | [Q-030](261205-porter-test-diagnostics-discussion.md#q-030-大文字の続くソース名の-lowercamelcase-化) |
+| [LADR-017](#ladr-017-test_srcs-を持たない-integration-の外のテスト) | TEST_SRCS を持たない integration の外のテスト | 2026-12-06 | [Q-031](261205-porter-test-diagnostics-discussion.md#q-031-test_srcs-を持たない-integration-の外のテスト) |
+| [LADR-018](#ladr-018-追加のサブモジュールとタグの移動の案件の順序) | 追加のサブモジュールとタグの移動の案件の順序 | 2026-12-06 | [Q-033](261205-porter-test-diagnostics-discussion.md#q-033-追加のサブモジュールとタグの移動の案件の順序) |
 
 ## LADR-001 命名を直す範囲
 
@@ -288,16 +297,23 @@ porter の `auth_test.cc` の 4 つのスイートは、`potrAuthTest`、`potrAu
 
 - コミットは統括が行います。
 - 分割するファイルには、3000 行を超えるもの (`potrServiceOpenTest.cc`、`pinnedPromptTest.cc`、`serviceLinuxTest.cc`) があります。
+- 改名は `TEST_SRCS` を変えず、テストの結果も変わりません。ディレクトリの統合、`TEST_SRCS` から `ADD_SRCS` への移動、ディレクトリの新設、テストの別のディレクトリへの移動 (以下、再構成) は、`TEST_SRCS` とリンクの構成を変えるため、カバレッジの値とテストの通り方が変わることがあります (`framework/makefw/docs/makeparts.md` の「TEST_SRCS と ADD_SRCS の選択基準」)。
 
 ### 決定
 
-リポジトリごとに、改名のコミットと分割のコミットを分けます (porter、cplat、ルートで 2 つずつ。porter はこのほかに、結合テストの診断と p7 の診断のコミット)。改名のコミットの時点でも、ビルドとテストが通る状態にします。
+リポジトリごとに、改名、分割、再構成の 3 つのコミットに分けます。該当する変更がないリポジトリでは、そのコミットを作りません。porter は、このほかに結合テストの診断と p7 の診断のコミットを作ります。
+
+- 改名のコミットは、`TEST_SRCS` を変えない名前の変更と移動だけです。`override-sample` の結合の試験の `integration/` への移動 (LADR-001) と、`TEST_SRCS` を持たないテストの `integration/` への移動 (LADR-017) を含みます。
+- 分割のコミットは、複数のスイートを持つファイルのスイートごとの分割 (LADR-007) です。
+- 再構成のコミットは、ディレクトリの統合と新設、`TEST_SRCS` の変更、テストの移動です。
+- コミットは、改名、分割、再構成の順に作ります。どのコミットの時点でも、ビルドとテストが通る状態にします。
 
 ### 経緯
 
 | 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
 | --- | --- | --- | --- | --- |
 | 2026-12-06 11:18 | [Q-019](261205-porter-test-diagnostics-discussion.md#q-019-改名と分割のコミットの分け方) | A: リポジトリごとに、改名のコミットと分割のコミットを分ける (推奨) | なし | 新規に決定 |
+| 2026-12-06 13:40 | [Q-032](261205-porter-test-diagnostics-discussion.md#q-032-再構成のコミットの分け方) | A: リポジトリごとに、改名、分割、再構成の 3 つのコミットに分ける (推奨) | なし | 決定を補足 (再構成のコミットを追加し、3 つのコミットの内容と順序を確定) |
 
 ## LADR-009 ディレクトリ名と対象ソースの対応の是正
 
@@ -326,21 +342,285 @@ LADR-001 の範囲は、名前の文字の形 (`_`、ハイフン、先頭の大
 
 規範から新しい名前が一意に決まる 25 ディレクトリは、規則どおりの名前に改名します。ファイルが 1 本のディレクトリは、ファイル名とスイート名、およびスイート名を含むサブ手順の名前も、新しいディレクトリ名に合わせます。
 
-規範から形が一意に決まらない次の種類は、検討用 Markdown の追加の確認項目で確定します。
+規範から形が一意に決まらない種類の扱いは、次の決定に記録します。
 
-- 複数のファイルを持つディレクトリの改名でのファイル名 (Q-024)
-- OS ごとに分けたソースのテスト (Q-025)
-- 主たる対象が名前から決まるディレクトリの残りのソース (Q-026)
-- 主たる対象が名前から決まらないディレクトリ (Q-027)
-- カバレッジ以外の目的で `TEST_SRCS` を使うテスト (Q-028)
-- 同じソースを対象にし、リンクの構成が異なるディレクトリ (Q-029)
-- 大文字の続くソース名の変換 (Q-030)
-- `TEST_SRCS` を持たず `integration/` の外にあるテストを範囲に含めるか (Q-031)
-- ディレクトリの統合、`TEST_SRCS` の変更、テストの移動のコミットの分け方 (Q-032)
-- 書き込み先に加わるサブモジュールと、案件 261205-test-tag-placement の順序 (Q-033)
+| 種類 | 決定 |
+| --- | --- |
+| 改名や移動をするディレクトリのファイル名 | LADR-010 |
+| OS ごとに分けたソースのテスト | LADR-011 |
+| 主たる対象が名前から決まるディレクトリの残りのソース | LADR-012 |
+| 主たる対象が名前から決まらないディレクトリ | LADR-013 |
+| カバレッジ以外の目的で `TEST_SRCS` を使うテスト | LADR-014 |
+| 同じソースを対象にし、リンクの構成が異なるディレクトリ | LADR-015 |
+| 大文字の続くソース名のテストの名前 | LADR-016 |
+| `TEST_SRCS` を持たず `integration/` の外にあるテスト | LADR-017 |
+| 再構成のコミットの分け方 | LADR-008 |
+| 書き込み先に加わるサブモジュールと、案件 261205-test-tag-placement の順序 | LADR-018 |
 
 ### 経緯
 
 | 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
 | --- | --- | --- | --- | --- |
 | 2026-12-06 13:07 | [Q-022](261205-porter-test-diagnostics-discussion.md#q-022-ディレクトリ名と対象ソースの対応の不適合の扱い) | C: 3 種類の不適合を、すべてこの案件で直す (推奨は A: この案件では直さず残課題一覧へ記録する) | なし | 新規に決定 (規範から一意に決まる 25 ディレクトリの改名を確定し、一意に決まらない種類を追加の Q-024 から Q-033 で確認) |
+| 2026-12-06 13:40 | [Q-024](261205-porter-test-diagnostics-discussion.md#q-024-複数のファイルを持つディレクトリの改名でのファイル名) から [Q-033](261205-porter-test-diagnostics-discussion.md#q-033-追加のサブモジュールとタグの移動の案件の順序) | 種類ごとの回答 (LADR-008、LADR-010 から LADR-018 に記録) | なし | 決定を補足 (一意に決まらない種類の扱いを、種類ごとの決定へ振り分け) |
+
+## LADR-010 改名や移動をするディレクトリのファイル名
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-06
+
+### 背景と課題
+
+規範は、ファイルが 1 本のディレクトリではファイル名をディレクトリ名と同じにすると定めていますが、ファイルが複数のディレクトリでは、ファイル名とディレクトリ名の関係を定めていません。テスト ファイルを複数持つディレクトリを改名する場合と、統合や移動でテスト ファイルを別の名前のディレクトリへ移す場合に、ファイル名とスイート名を変えるかどうかを決める必要がありました。
+
+### 得られた事実
+
+- `framework/testfw/docs/how-to-test.md` の「テスト ファイルとスイート名を一致させる」は、ファイル名とスイート名を一致させ、1 ファイルに 1 スイートとすること、テスト対象の関数ごとにファイルを分けられることを定めています。例は `sampleNameTest/` の中の `sampleFooTest.cc` と `sampleBarTest.cc` です。
+- 改名するディレクトリのうち、テスト ファイルが複数あるのは、cplat の `trace/traceTest/` (R-27。`traceTest.cc`、`traceAllocFailureTest.cc`、`traceCoverageTest.cc`、`traceHookTest.cc`、`traceShutdownTest.cc`)、`trace/trace_fileTest/` (R-07。ほかの 2 本は `traceFile` で始まる)、`trace/trace_syslogTest/` (R-08。`syslogFailureInjectionTest.cc`) です (2026-12-06、cplat 581c0bbf)。
+- cjson の `cmd/cjsonTest/` には、`cjsonTest.cc` (スイート `cjsonTest`、3 件) と `cjsonJsoncTest.cc` (スイート `cjsonJsoncTest`、9 件) があります。`cjsonTest.cc` の 3 件は、`cJSON.c` と `cJSON_Utils.c` (`ADD_SRCS`) の関数 (`cjson_app_cJSON_Parse()`、`cjson_app_cJSONUtils_MergePatch()` など) を呼び出し、対象ソースの `cJSON_JSONC.c` を試験していません (2026-12-06、cjson 9a2d518)。
+- `traceTest/` のサブ手順の名前は、5 つのスイート名を含みます (定義 9 か所、参照 186 か所)。
+
+### 決定
+
+テスト ファイルを複数持つディレクトリを改名する場合と、統合や移動でテスト ファイルを別の名前のディレクトリへ移す場合は、そのディレクトリのすべてのテスト ファイルの名前とスイート名を、新しいディレクトリ名の語幹 (末尾の `Test` を除いた部分) で始まる名前にします。スイート名を含むサブ手順の名前も合わせて変えます。
+
+- すでに新しい語幹で始まるファイルは、名前を変えません (例: `traceFileAllocFailureTest.cc`)。
+- 新しい語幹で始まらないファイルは、ファイル名の先頭のうち元のディレクトリ名と共通する語を、新しい語幹に置き換えます (例: `traceAllocFailureTest.cc` は `tracerAllocFailureTest.cc`、`syslogFailureInjectionTest.cc` は `traceSyslogFailureInjectionTest.cc`)。
+- 置き換えると、移し先のほかのファイルと名前が重なる場合や、区別する語がなくなる場合の名前は、追加の [Q-038](261205-porter-test-diagnostics-discussion.md#q-038-移し先のファイルと名前が重なる場合のファイル名) で確定します。cjson の `cjsonTest.cc` の扱いは、追加の [Q-036](261205-porter-test-diagnostics-discussion.md#q-036-cjson-の-cjsontestcc-の扱い) で確定します。
+- この扱いを規範に明記し、改名しないディレクトリにも当てはめるかは、追加の [Q-037](261205-porter-test-diagnostics-discussion.md#q-037-ファイル名の接頭辞の規則の規範への明記) で確定します。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-06 13:40 | [Q-024](261205-porter-test-diagnostics-discussion.md#q-024-複数のファイルを持つディレクトリの改名でのファイル名) | C: すべてのファイルの接頭辞を、新しいディレクトリ名に合わせる (推奨は A: ファイル名とスイート名を変えず、ディレクトリだけを改名する) | なし | 新規に決定 (名前が重なる場合、cjson の扱い、規範への明記は追加の Q-036 から Q-038 で確認) |
+
+## LADR-011 OS ごとに分けたソースのテスト
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-06
+
+### 背景と課題
+
+規範は、ディレクトリ名を対象ソースのファイル名から導き、`TEST_SRCS` に対象ソースを 1 本だけ指定すると定めています。OS ごとに分けたソース (`socket_linux.c` と `socket_windows.c` など) を対象にするテストの名前と形を決める必要がありました。
+
+### 得られた事実
+
+- cplat の OS ごとのソースは、ファイル全体を `#if defined(PLATFORM_LINUX)` または `#if defined(PLATFORM_WINDOWS)` で囲んでいます。1 回のビルドで中身がコンパイルされるのは、組のうち 1 本だけです。
+- 該当は cplat の 10 ディレクトリです (`runtime/processPriorityTest/`、`crypto/cryptoTest/`、`crypto/randomTest/`、`mmap/mmapTest/`、`sync/syncTest/`、`net/socketTest/`、`net/endpointTest/`、`runtime/stackLimitTest/`、`crt/tempDirTest/`、`crt/tempFileTest/`)。
+- `net/socketTest/` は、`socket_linux.c`、`socket_windows.c`、`socket_watch_linux.c`、`socket_watch_windows.c` の 4 本を `TEST_SRCS` に持ち、`socketTest.cc` (7600 行、86 件) の 1 本です。テスト関数名が `watch_` で始まるテストは 30 件です (2026-12-06、cplat 581c0bbf)。
+
+### 決定
+
+`framework/testfw/docs/how-to-test.md` に、OS の接尾辞 (`_linux`、`_windows`) を除いた名前をディレクトリ名とし、同じ語幹の OS ごとのソース (と共通のソース) を 1 つのディレクトリの `TEST_SRCS` に並べる規則を加えます。
+
+- cplat の `net/socketTest/` を、`socketTest/` (`socket_linux.c`、`socket_windows.c`) と `socketWatchTest/` (`socket_watch_linux.c`、`socket_watch_windows.c`。新設) に分け、`socket_watch_*.c` を主に試験するテストを `socketWatchTest/` へ移します。
+- ほかの 9 ディレクトリは、規則に合うため、名前と形を変えません。
+- cplat の `clock/localTimeTest/` の `clock_local_rules_linux.c` と `clock_local_rules_windows.c` は、この規則で `clock/clockLocalRulesTest/` にまとめます (LADR-012)。
+- OS ごとのソースを別々のディレクトリで試験し、ディレクトリ名に接尾辞を含めている既存の 16 ディレクトリ (`promptLinuxTest` など) と、この規則の関係は、追加の [Q-039](261205-porter-test-diagnostics-discussion.md#q-039-os-の接尾辞を含む名前の既存のディレクトリの扱い) で確定します。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-06 13:40 | [Q-025](261205-porter-test-diagnostics-discussion.md#q-025-os-ごとに分けたソースのテストの名前と形) | A: OS の接尾辞を除いた名前をディレクトリ名とし、同じ語幹の OS ごとのソースを 1 つのディレクトリの `TEST_SRCS` に並べる規則を加える。`socketTest` は `socketTest` と `socketWatchTest` に分ける (推奨) | なし | 新規に決定 (接尾辞を含む名前の既存のディレクトリとの関係は追加の Q-039 で確認) |
+
+## LADR-012 主たる対象が名前から決まるディレクトリの残りのソース
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-06
+
+### 背景と課題
+
+`TEST_SRCS` が 2 本以上で、そのうち 1 本がディレクトリ名に対応するテストについて、残りのソースの扱いを決める必要がありました。
+
+### 得られた事実
+
+- `ADD_SRCS` は、override ヘッダーによる関数の置換とカバレッジの集計の対象になりません (`framework/makefw/docs/makeparts.md` の「TEST_SRCS と ADD_SRCS の選択基準」)。
+- 該当は 9 ディレクトリです。残りのソースのうち、そのソースを `TEST_SRCS` に持つ別のディレクトリがあるのは 5 本 (`calendar.c`、`utc_time.c`、`timespan.c`、`sys_stat_format.c`、`sym_loader_dispose.c`)、ないのは 7 本 (`clock_local_rules_linux.c`、`clock_local_rules_windows.c`、`ui_language_tag.c`、`service_linux_events.c`、`service-sample-impl.c`、`gen/sample_metrics.c`、`gen/sample_trace.c`) です。
+- cplat の `service/serviceLinuxTest/` は、`service_linux_events.inject.c` で `service_linux_events.c` の内部を操作しています (2026-12-06、cplat 581c0bbf)。
+
+### 決定
+
+残りのソースを `TEST_SRCS` から外し、`TEST_SRCS` を主たる対象の 1 本にします。
+
+- 自分のディレクトリがあるソースは、`ADD_SRCS` へ移します。
+- 自分のディレクトリがないソースは、ディレクトリを新設し、そのソースを主に試験するテストを移します。新設するのは、cplat の `clock/clockLocalRulesTest/`、`locale/uiLanguageTagTest/`、`service/serviceLinuxEventsTest/`、service-sample の `cmd/service-sample-implTest/`、string-catalog-sample の `cmd/sampleMetricsTest/` と `cmd/sampleTraceTest/` です。
+- `ADD_SRCS` へ移したことで失敗するテストは、そのソースのディレクトリへ移します。
+- 新設するディレクトリへ移すテストが見つからない場合は、作業を止めて扱いを確認項目として追加します。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-06 13:40 | [Q-026](261205-porter-test-diagnostics-discussion.md#q-026-主たる対象が名前から決まるディレクトリの残りのソース) | A: 残りのソースを `TEST_SRCS` から外す。自分のディレクトリがあるソースは `ADD_SRCS` へ移し、ないソースはディレクトリを新設してテストを移す (推奨) | なし | 新規に決定 |
+
+## LADR-013 主たる対象が名前から決まらないディレクトリ
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-06
+
+### 背景と課題
+
+`TEST_SRCS` が 2 本以上で、どのソースもディレクトリ名に対応しない 8 ディレクトリは、残すソースを規則から決められません。どの形で規則に合わせるかを決める必要がありました。
+
+### 得られた事実
+
+- 該当は、cplat の `hashtable/hashtableTest/` (ソース 8 本、17 ファイル、175 件)、`string_catalog/stringCatalogFilterSlotTest/` (ソース 3 本)、`string_catalog/stringCatalogFilterImageTest/` (ソース 2 本)、`benchIoFailureTest/` (ソース 2 本)、porter の `libporter/packetEmissionTest/` (ソース 5 本。うち 4 本は自分のディレクトリでも `TEST_SRCS`。4 本の `.inject.c` を使う)、string-catalog-sample の `cmd/sampleFilterTest/` (ソース 6 本)、`cmd/sampleFilterShareClockTest/` (`sample_filter_share_region.c`。`sampleFilterTest` と重複)、struct-meta の `structMetaAccessTest/` (ソース 2 本) です。
+- 規範は、ソース 1 本ごとに `static` 関数を含む全分岐へ到達する設計を定めています (`how-to-test.md` の「テストの構成単位」)。
+
+### 決定
+
+ソースごとにディレクトリを分け、各テストを、主に試験するソースのディレクトリへ振り分けます。規範に規則は加えません。
+
+- 振り分けは、着手の時点で、各テストが主に到達させる対象ソースの分岐から決めます。複数のソースの `static` 関数を同時に使うなど、振り分けられないテストが見つかった場合は、作業を止めて扱いを確認項目として追加します。
+- 移したファイルの名前は LADR-010 に従います。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-06 13:40 | [Q-027](261205-porter-test-diagnostics-discussion.md#q-027-主たる対象が名前から決まらないディレクトリの扱い) | A: ソースごとにディレクトリを分け、テストを主に試験するソースのディレクトリへ振り分ける (推奨) | なし | 新規に決定 |
+
+## LADR-014 カバレッジ以外の目的で TEST_SRCS を使うテスト
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-06
+
+### 背景と課題
+
+製品ソースのカバレッジではなく、override ヘッダーによる関数の置換を効かせるために `TEST_SRCS` を使っているテストの扱いを決める必要がありました。
+
+### 得られた事実
+
+- `TEST_SRCS` だけが override ヘッダーによる置換の対象になり、`ADD_SRCS` とテスト ディレクトリ直下のソースは対象になりません (`framework/makefw/docs/makeparts.md`)。
+- 該当は 6 ディレクトリです。mock ライブラリの試験の 5 つ (cjson の `libcjsonTest/mockCjsonTest/`、lua の `libluaTest/mockLuaTest/`、sqlite の `libsqlite3Test/mockSqlite3Test/`、zlib の `libzlibTest/mockZlibTest/`、openssl の `mockOpensslTest/`) は、テスト ディレクトリの補助ソースを `TEST_SRCS` に指定します。porter の `integration/porterCancelFailureTest/` は、OS の mock を cplat のソケットの実装に効かせるため、cplat のソケットの 4 本を `TEST_SRCS` に指定します。
+
+### 決定
+
+`framework/testfw/docs/how-to-test.md` に、override ヘッダーによる置換を効かせるために、製品ソースのカバレッジ以外の目的で `TEST_SRCS` を使う場合 (mock ライブラリの試験の補助ソース、統合テストでの OS の mock の注入) は、理由を `makepart.mk` に書いたうえで認める例外を加えます。mock ライブラリの試験のディレクトリ名は「mock ライブラリ名 + `Test`」とします。6 つのディレクトリの名前と形は変えません。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-06 13:40 | [Q-028](261205-porter-test-diagnostics-discussion.md#q-028-カバレッジ以外の目的で-test_srcs-を使うテスト) | A: 規範に例外を加え、6 つのディレクトリの名前と形を変えない (推奨) | なし | 新規に決定 |
+
+## LADR-015 同じソースを対象にしリンクの構成が異なるディレクトリ
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-06
+
+### 背景と課題
+
+同じソースを `TEST_SRCS` に持ち、リンクするライブラリが異なる 2 つのテスト ディレクトリの組が 2 つあり、そのままでは 1 つのディレクトリに入れられません。扱いを決める必要がありました。
+
+### 得られた事実
+
+- porter の `prod/src/cmd/porter-test/porter-test.c` は、`cmd/porterTestOutputTest/` (24 件。実ライブラリの `porter`、`mock_cplat`、`mock_libc`) と `cmd/porterTestOutputTracerTest/` (1 件。`mock_porter`、`mock_cplat`、`mock_libc`) が対象にしています。
+- struct-meta の `prod/libsrc/struct_meta/meta/index.c` は、`structMetaIndexTest/` (9 件。実ライブラリの `cplat`、`mock_libc`) と `structMetaIndexFailureTest/` (5 件。`mock_cplat`、`mock_libc`) が対象にしています。
+- `mock_cplat` は既定で実際の libcplat へ処理を委ねます。`mock_porter` は実際の porter へ委ねず、既定では固定の値を返します。
+- 4 つのディレクトリは、それぞれ `porter-test.inject.c` または `index.inject.c` を持ちます (2026-12-06)。
+
+### 決定
+
+2 組とも 1 つのディレクトリに統合し、リンクの構成を mock の側にそろえます。
+
+- porter は `cmd/porter-testTest/` (`LIBS += mock_porter mock_cplat mock_libc`) にします。`porterTestOutputTest` の 24 件のうち実際の porter の動作に頼る箇所を、`mock_porter` の期待値に書き換えます。
+- struct-meta は `indexTest/` (`LIBS += mock_cplat mock_libc`) にします。
+- 2 つの `.inject.c` と `.inject.h` は、統合先で 1 組にまとめます。
+- 統合先のファイル名は LADR-010 に従います。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-06 13:40 | [Q-029](261205-porter-test-diagnostics-discussion.md#q-029-同じソースを対象にしリンクの構成が異なるディレクトリ) | A: 2 本とも統合し、リンクの構成を mock の側にそろえる (`porter-test.c` はテストの書き換えを含む) (推奨) | なし | 新規に決定 |
+
+## LADR-016 大文字の続くソース名のテストの名前
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-06
+
+### 背景と課題
+
+規範は「対象ソースのファイル名を lowerCamelCase 化」と定めていますが、`JSON` のような大文字の続く語の変換を定めていません。cjson の `cJSON_JSONC.c` のテスト ディレクトリ名を決める必要がありました。
+
+### 得られた事実
+
+- 該当は cjson の `test/src/cmd/cjsonTest/` の 1 ディレクトリだけです。`TEST_SRCS` は `prod/libsrc/cjson/jsonc/cJSON_JSONC.c` です。
+- 同じディレクトリのファイル名とスイート名は、すでに `cjsonJsoncTest` の形です。
+
+### 決定
+
+`cJSON_JSONC.c` のテスト ディレクトリ名は、語ごとに先頭だけを大文字にし、ほかを小文字にした `cmd/cjsonJsoncTest/` にします。変換の規則は、該当が 1 つだけのため、`how-to-test.md` に加えません。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-06 13:40 | [Q-030](261205-porter-test-diagnostics-discussion.md#q-030-大文字の続くソース名の-lowercamelcase-化) | A: `cjsonJsoncTest/` にする (推奨) | なし | 新規に決定 |
+
+## LADR-017 TEST_SRCS を持たない integration の外のテスト
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-06
+
+### 背景と課題
+
+規範は「`TEST_SRCS` を空にしない」(例外はライブラリ全体を対象とする検査で、理由を `makepart.mk` に書く) と「統合テストは `TEST_SRCS` を宣言しない」を定めています。`TEST_SRCS` を持たず、`test/src/integration/` の外に置かれているテストを、この案件の範囲に含めるかを決める必要がありました。
+
+### 得られた事実
+
+走査で見つかったのは次の 11 ディレクトリです (公開シンボル表の照合の `exportTest` は、規範の例外に当たるため除く)。内容は、2026-12-06 の作業ツリー (ルート 2787f2af、cplat 581c0bbf、cjson 9a2d518、zlib 582690d、lua cd84249、sqlite b940ac4) の `makepart.mk` とテストで確かめました。
+
+| app | ディレクトリ | 試験の内容 | リンク |
+| --- | --- | --- | --- |
+| cjson | `cmd/cjsonJsoncDynamicLoadTest/` | 動的ライブラリ `libcjson_app` を `dlopen` などで読み込んだ後の、スレッド局所の状態の確認 (1 件) | `dl` (Linux) |
+| cjson | `cmd/cjsonIntegerTest/` | ビルド済みの `cjson_app` の整数拡張 API の動作確認 (12 件) | `cjson_app` |
+| lua | `cmd/luaTest/` | ビルド済みの `lua_app` の API の動作確認 (3 件) | `lua_app` |
+| sqlite | `cmd/sqliteTest/` | ビルド済みの `sqlite3_app` の API の動作確認 (3 件) | `sqlite3_app` |
+| zlib | `cmd/zlibTest/` | ビルド済みの `zlib_app` の API の動作確認 (8 件)。`makepart.mk` に理由のコメントがない | `zlib_app` |
+| cplat | `libcplatTest/errorContractTest/` | `detail_out` を持つ公開 API 全件の契約の横断的な検査 (4 件) | `cplat` |
+| cplat | `libcplatTest/base/platformFeatureTest/` | `<cplat/base/platform.h>` の取り込みと `_GNU_SOURCE` の検査 (1 件)。テスト ディレクトリの `platformFeatureProbe.c` を使う | なし |
+| cplat | `libcplatTest/sync/atomicTest/` | `static inline` 関数だけで構成される `atomic.h` の契約の検査 (8 ファイル、46 件) | `cplat` |
+| cplat | `libcplatTest/crt/parseMockTest/` | `mock_cplat` の整数の解析の関数が実際の libcplat へ委ねることの検査 (4 件) | `mock_cplat` |
+| struct-meta | `structMetaCatalogTest/` | 実行時にヘッダーを解析する経路の、公開 API の端から端までの確認 (6 件) | `cplat`、`struct_meta` |
+| process-orchestration-sample | `libprocess_orchestrationTest/ipcUnitTest/` | IPC のクライアント、サーバー、転送路を実際のライブラリで動かす試験 (16 件)。`makepart.mk` がなく、app の `test/makepart.mk` の `LIBS += process_orchestration cplat` でリンクする | `process_orchestration`、`cplat` |
+
+### 決定
+
+11 ディレクトリを、この案件の範囲に含めます。
+
+- 複数のコンポーネントを実際に動かす試験は、`test/src/integration/` へ移します。該当は、struct-meta の `structMetaCatalogTest/` (`struct_meta` と `cplat`) と、process-orchestration-sample の `ipcUnitTest/` (`process_orchestration` と `cplat`) の 2 つです。移した後の名前は、追加の [Q-035](261205-porter-test-diagnostics-discussion.md#q-035-integration-へ移すテストの名前) で確定します。
+- 規範の例外に当たらない残りの 9 ディレクトリ (ビルド済みライブラリの動作確認、ヘッダーだけの検査、mock の委譲の検査、公開 API 全件の契約の検査) の扱いは、追加の [Q-034](261205-porter-test-diagnostics-discussion.md#q-034-test_srcs-を持たないテストの残りの扱い) で確定します。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-06 13:40 | [Q-031](261205-porter-test-diagnostics-discussion.md#q-031-test_srcs-を持たない-integration-の外のテスト) | B: 範囲に含め、結合の試験は `integration/` へ移す。残りの扱いは追加の確認項目で決める (推奨は A: この案件の範囲外とし、残課題一覧に記録する) | なし | 新規に決定 (移した後の名前を Q-035、残りの扱いを Q-034 で確認) |
+
+## LADR-018 追加のサブモジュールとタグの移動の案件の順序
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-06
+
+### 背景と課題
+
+範囲の拡大で、サブモジュールの cjson と zlib (回答によって lua、sqlite) が書き込み先に加わりました。案件 261205-test-tag-placement も、これらのサブモジュールのテスト ファイルの確認のタグを移すため、書き込みの順序を決める必要がありました。
+
+### 得られた事実
+
+- 案件 261205-test-tag-placement (最終仕様の承認待ち) は、作業の単位 U27 で、cjson、openssl、sqlite、lua、zlib のテスト ファイル (`cjsonTest/cjsonJsoncTest.cc`、`mockCjsonTest.cc` など) のタグを移します。
+- この案件の最終仕様は、cplat とルートの app について、この案件の改名と分割を先にし、タグの移動を改名と分割の後のファイルに適用するとしています。
+
+### 決定
+
+追加のサブモジュールも、cplat とルートの app と同じく、この案件の改名、分割、再構成を先にします。案件 261205-test-tag-placement は、この案件のコミットの後のパスに対してタグを移します。openssl は、LADR-014 で変更しないため、この案件の書き込み先に含みません。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-06 13:40 | [Q-033](261205-porter-test-diagnostics-discussion.md#q-033-追加のサブモジュールとタグの移動の案件の順序) | A: この案件を先にする (cplat とルートの app と同じ順序) (推奨) | なし | 新規に決定 |

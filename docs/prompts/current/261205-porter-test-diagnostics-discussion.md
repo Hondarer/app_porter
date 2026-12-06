@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 検討用 Markdown (discussion)
-最終更新日時: 2026-12-06 13:40:00 JST
+最終更新日時: 2026-12-06 14:45:00 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-overview.md` (全体管理文書)。削除されている場合があります。
@@ -1519,7 +1519,7 @@ porter の `auth_test.cc` の 4 つのスイートの新しい名前を、どの
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -1568,11 +1568,22 @@ porter の `auth_test.cc` の 4 つのスイートの新しい名前を、どの
 
 - [ ] A: (推奨) ファイル名とスイート名を変えず、ディレクトリだけを改名する。
 - [ ] B: 変更前のディレクトリと同じ名前のファイルだけを、新しいディレクトリ名に改める。
-- [ ] C: すべてのファイルの接頭辞を、新しいディレクトリ名に合わせる。
+- [x] C: すべてのファイルの接頭辞を、新しいディレクトリ名に合わせる。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 13:40:47 JST
+
+**Assessment**
+
+選択は C です。推奨と異なり、複数のファイルを持つディレクトリを改名する場合は、すべてのファイルの接頭辞とスイート名を新しいディレクトリ名に合わせます。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 13:40: 回答 (C)。解決済み。
 
 **Recommendation**
 
@@ -1588,7 +1599,7 @@ porter の `auth_test.cc` の 4 つのスイートの新しい名前を、どの
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -1637,12 +1648,23 @@ OS ごとに分けたソース (`socket_linux.c` と `socket_windows.c` など) 
 
 選択方式: 単一選択
 
-- [ ] A: (推奨) OS の接尾辞を除いた名前をディレクトリ名とし、同じ語幹の OS ごとのソース (と共通のソース) を 1 つのディレクトリの `TEST_SRCS` に並べる規則を `how-to-test.md` に加える。`socketTest` は `socketTest` と `socketWatchTest` に分ける。
+- [x] A: (推奨) OS の接尾辞を除いた名前をディレクトリ名とし、同じ語幹の OS ごとのソース (と共通のソース) を 1 つのディレクトリの `TEST_SRCS` に並べる規則を `how-to-test.md` に加える。`socketTest` は `socketTest` と `socketWatchTest` に分ける。
 - [ ] B: OS ごとのソースごとにディレクトリを分ける (`socketLinuxTest` など)。片方の OS だけのソースは、接尾辞を含めた名前に改名する。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 13:40:47 JST
+
+**Assessment**
+
+選択は A (推奨) です。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 13:40: 回答 (A)。解決済み。
 
 **Recommendation**
 
@@ -1658,7 +1680,7 @@ OS ごとに分けたソース (`socket_linux.c` と `socket_windows.c` など) 
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -1709,13 +1731,24 @@ OS ごとに分けたソース (`socket_linux.c` と `socket_windows.c` など) 
 
 選択方式: 単一選択
 
-- [ ] A: (推奨) 残りのソースを `TEST_SRCS` から外す。自分のディレクトリがあるソースは `ADD_SRCS` へ移し、ないソースはディレクトリを新設してテストを移す。
+- [x] A: (推奨) 残りのソースを `TEST_SRCS` から外す。自分のディレクトリがあるソースは `ADD_SRCS` へ移し、ないソースはディレクトリを新設してテストを移す。
 - [ ] B: 自分のディレクトリがあるソースだけを `ADD_SRCS` へ移し、ないソースは `TEST_SRCS` に残すことを例外として認める。
 - [ ] C: 残りのソースをすべて `ADD_SRCS` へ移し、ディレクトリは新設しない。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 13:40:47 JST
+
+**Assessment**
+
+選択は A (推奨) です。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 13:40: 回答 (A)。解決済み。
 
 **Recommendation**
 
@@ -1731,7 +1764,7 @@ OS ごとに分けたソース (`socket_linux.c` と `socket_windows.c` など) 
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -1776,12 +1809,23 @@ OS ごとに分けたソース (`socket_linux.c` と `socket_windows.c` など) 
 
 選択方式: 単一選択
 
-- [ ] A: (推奨) ソースごとにディレクトリを分け、テストを主に試験するソースのディレクトリへ振り分ける。
+- [x] A: (推奨) ソースごとにディレクトリを分け、テストを主に試験するソースのディレクトリへ振り分ける。
 - [ ] B: 機能の単位のテストとして、1 つのディレクトリに複数のソースを置く規則を `how-to-test.md` に加え、名前とディレクトリの重なりだけを直す。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 13:40:47 JST
+
+**Assessment**
+
+選択は A (推奨) です。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 13:40: 回答 (A)。解決済み。
 
 **Recommendation**
 
@@ -1797,7 +1841,7 @@ OS ごとに分けたソース (`socket_linux.c` と `socket_windows.c` など) 
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -1834,12 +1878,23 @@ OS ごとに分けたソース (`socket_linux.c` と `socket_windows.c` など) 
 
 選択方式: 単一選択
 
-- [ ] A: (推奨) 規範に例外を加え、6 つのディレクトリの名前と形を変えない。
+- [x] A: (推奨) 規範に例外を加え、6 つのディレクトリの名前と形を変えない。
 - [ ] B: mock ライブラリの試験の 5 つだけを例外にし、`porterCancelFailureTest` は規則に合う形へ直す (直し方は追加の確認項目で決める)。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 13:40:47 JST
+
+**Assessment**
+
+選択は A (推奨) です。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 13:40: 回答 (A)。解決済み。
 
 **Recommendation**
 
@@ -1855,7 +1910,7 @@ OS ごとに分けたソース (`socket_linux.c` と `socket_windows.c` など) 
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -1884,13 +1939,24 @@ OS ごとに分けたソース (`socket_linux.c` と `socket_windows.c` など) 
 
 選択方式: 単一選択
 
-- [ ] A: (推奨) 2 本とも統合し、リンクの構成を mock の側にそろえる (`porter-test.c` はテストの書き換えを含む)。
+- [x] A: (推奨) 2 本とも統合し、リンクの構成を mock の側にそろえる (`porter-test.c` はテストの書き換えを含む)。
 - [ ] B: 統合せず、リンクの構成が異なる場合の例外を `how-to-test.md` に加える。
 - [ ] C: `index.c` だけを統合し、`porter-test.c` は例外にする。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 13:40:47 JST
+
+**Assessment**
+
+選択は A (推奨) です。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 13:40: 回答 (A)。解決済み。
 
 **Recommendation**
 
@@ -1906,7 +1972,7 @@ OS ごとに分けたソース (`socket_linux.c` と `socket_windows.c` など) 
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -1931,13 +1997,24 @@ OS ごとに分けたソース (`socket_linux.c` と `socket_windows.c` など) 
 
 選択方式: 単一選択
 
-- [ ] A: (推奨) `cjsonJsoncTest/` にする。
+- [x] A: (推奨) `cjsonJsoncTest/` にする。
 - [ ] B: `cJSONJSONCTest/` にする。
 - [ ] C: `cJsonJsoncTest/` にする。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 13:40:47 JST
+
+**Assessment**
+
+選択は A (推奨) です。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 13:40: 回答 (A)。解決済み。
 
 **Recommendation**
 
@@ -1953,7 +2030,7 @@ OS ごとに分けたソース (`socket_linux.c` と `socket_windows.c` など) 
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -1984,11 +2061,22 @@ OS ごとに分けたソース (`socket_linux.c` と `socket_windows.c` など) 
 選択方式: 単一選択
 
 - [ ] A: (推奨) この案件の範囲外とし、残課題一覧に記録する。
-- [ ] B: 範囲に含め、結合の試験は `integration/` へ移す。残りの扱いは追加の確認項目で決める。
+- [x] B: 範囲に含め、結合の試験は `integration/` へ移す。残りの扱いは追加の確認項目で決める。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 13:40:47 JST
+
+**Assessment**
+
+選択は B です。推奨と異なり、`TEST_SRCS` を持たない integration の外の 11 ディレクトリを範囲に含め、複数のコンポーネントを実際に動かす試験は `integration/` へ移します。規範の例外に当たらない残りの扱いは、追加の Q で確認します。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 13:40: 回答 (B)。解決済み。
 
 **Recommendation**
 
@@ -2004,7 +2092,7 @@ OS ごとに分けたソース (`socket_linux.c` と `socket_windows.c` など) 
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -2026,13 +2114,24 @@ OS ごとに分けたソース (`socket_linux.c` と `socket_windows.c` など) 
 
 選択方式: 単一選択
 
-- [ ] A: (推奨) リポジトリごとに、改名、分割、再構成の 3 つのコミットに分ける。
+- [x] A: (推奨) リポジトリごとに、改名、分割、再構成の 3 つのコミットに分ける。
 - [ ] B: 再構成を、確認項目の種類ごとに別のコミットにする。
 - [ ] C: 改名と再構成を 1 つのコミットにまとめ、分割だけを分ける。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 13:40:47 JST
+
+**Assessment**
+
+選択は A (推奨) です。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 13:40: 回答 (A)。解決済み。
 
 **Recommendation**
 
@@ -2048,7 +2147,7 @@ OS ごとに分けたソース (`socket_linux.c` と `socket_windows.c` など) 
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -2067,12 +2166,23 @@ OS ごとに分けたソース (`socket_linux.c` と `socket_windows.c` など) 
 
 選択方式: 単一選択
 
-- [ ] A: (推奨) この案件を先にする (cplat とルートの app と同じ順序)。
+- [x] A: (推奨) この案件を先にする (cplat とルートの app と同じ順序)。
 - [ ] B: 案件 261205-test-tag-placement を先にする。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 13:40:47 JST
+
+**Assessment**
+
+選択は A (推奨) です。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 13:40: 回答 (A)。解決済み。
 
 **Recommendation**
 
@@ -2083,3 +2193,429 @@ OS ごとに分けたソース (`socket_linux.c` と `socket_windows.c` など) 
 **Related**
 
 [Q-022](#q-022-ディレクトリ名と対象ソースの対応の不適合の扱い)、[Q-028](#q-028-カバレッジ以外の目的で-test_srcs-を使うテスト)
+
+### Q-034 TEST_SRCS を持たないテストの残りの扱い
+
+**Status**
+
+未回答
+
+**Question**
+
+`TEST_SRCS` を持たず `integration/` の外にある 11 ディレクトリのうち、`integration/` へ移す 2 つを除いた残りの 9 ディレクトリを、どの形にしますか。
+
+**Context**
+
+- **経緯と背景**: [Q-031](#q-031-test_srcs-を持たない-integration-の外のテスト) の回答 (B) で、11 ディレクトリを範囲に含め、複数のコンポーネントを実際に動かす試験は `integration/` へ移すと決まりました。規範の例外に当たらない残りの扱いは、この確認項目で決めます。規範 (`framework/testfw/docs/how-to-test.md`) の「TEST_SRCS を空にしない」は、例外を「ライブラリ全体を対象とする検査 (公開シンボル表の照合など)」に限り、理由を `makepart.mk` に書くと定めています。「統合テストは TEST_SRCS を宣言しない」は、複数のコンポーネントを実際にリンクして動作を検証する統合テストを定めています。
+- **11 ディレクトリの分類** (2026-12-06、ルート 2787f2af、cplat 581c0bbf、cjson 9a2d518、zlib 582690d、lua cd84249、sqlite b940ac4 の作業ツリーで、`makepart.mk` とテストを確認):
+
+    | app | ディレクトリ | 試験の内容 (件数) | リンク | 分類 |
+    | --- | --- | --- | --- | --- |
+    | struct-meta | `structMetaCatalogTest/` | 実行時にヘッダーを解析する経路の、公開 API の端から端までの確認 (6) | `cplat`、`struct_meta` | `integration/` へ移す (2 つのライブラリを実際に動かす) |
+    | process-orchestration-sample | `libprocess_orchestrationTest/ipcUnitTest/` | IPC のクライアント、サーバー、転送路を実際のライブラリで動かす試験 (16) | `process_orchestration`、`cplat` | `integration/` へ移す (同上) |
+    | cjson | `cmd/cjsonJsoncDynamicLoadTest/` | `libcjson_app` を動的に読み込んだ後のスレッド局所の状態の確認 (1) | `dl` (Linux) | 種類 1: ビルド済みライブラリの動作確認 |
+    | cjson | `cmd/cjsonIntegerTest/` | `cjson_app` の整数拡張 API の動作確認 (12) | `cjson_app` | 種類 1 |
+    | lua | `cmd/luaTest/` | `lua_app` の API の動作確認 (3) | `lua_app` | 種類 1 |
+    | sqlite | `cmd/sqliteTest/` | `sqlite3_app` の API の動作確認 (3) | `sqlite3_app` | 種類 1 |
+    | zlib | `cmd/zlibTest/` | `zlib_app` の API の動作確認 (8)。`makepart.mk` に理由のコメントがない | `zlib_app` | 種類 1 |
+    | cplat | `libcplatTest/base/platformFeatureTest/` | `<cplat/base/platform.h>` を先頭に取り込んだときの `_GNU_SOURCE` の検査 (1) | なし | 種類 2: ヘッダーだけの検査 |
+    | cplat | `libcplatTest/sync/atomicTest/` | `static inline` 関数だけで構成される `atomic.h` の契約の検査 (8 ファイル、46) | `cplat` (並行性の試験のスレッドのため) | 種類 2 |
+    | cplat | `libcplatTest/crt/parseMockTest/` | `mock_cplat` の整数の解析の関数が、mock を注入しない場合と注入した場合に実際の libcplat へ委ねることの検査 (4)。整数の解析の API の追加 (a5332f8f) と同時に追加 | `mock_cplat` | 種類 3: mock の委譲の検査 |
+    | cplat | `libcplatTest/errorContractTest/` | `detail_out` を持つ公開 API 全件の契約の横断的な検査 (4) | `cplat` | 種類 4: 公開 API 全件の契約の検査 |
+
+    種類 1 の 5 つは、いずれも app が提供する 1 つの共有ライブラリを、ビルド済みのまま呼び出します。lua、sqlite、cjson の `makepart.mk` は「ソース自体のカバレッジ計測ではなく、動的ライブラリ API の動作確認を目的とする」と書いています。[Q-036](#q-036-cjson-の-cjsontestcc-の扱い) の回答によっては、cjson の `cmd/cjsonTest/` も種類 1 に加わります。種類 2 は、対象が `.c` を持たないため、`TEST_SRCS` に指定できるソースがありません。種類 4 は、ライブラリ全体を対象とする検査で、`makepart.mk` は規範の例外として理由を書いています。
+
+- **各案の具体例**:
+
+    ```text
+    案 A: 4 種類すべてを規範の例外として認める
+    how-to-test.md (趣旨): 例外は、(1) ライブラリ全体を対象とする検査 (公開シンボル表の照合、公開 API 全件の契約の検査、
+      ビルド済みライブラリの動作確認)、(2) ヘッダーだけで実装された対象の検査、(3) mock ライブラリ自体の検査に限る。
+    9 ディレクトリの名前と置き場所は変えない。理由のコメントがない app/zlib/test/src/cmd/zlibTest/makepart.mk に書き足す。
+
+    案 B: 例外を「ライブラリ全体の検査」と「ヘッダーだけの検査」に限り、ほかは形を変える
+    種類 1 -> integration/ へ移す (名前は Q-035 の回答に従う。各リポジトリに integration/makefile を新設)
+      app/cjson/test/src/cmd/cjsonJsoncDynamicLoadTest/ -> app/cjson/test/src/integration/<名前>/
+      app/cjson/test/src/cmd/cjsonIntegerTest/          -> app/cjson/test/src/integration/<名前>/
+      app/lua/test/src/cmd/luaTest/                     -> app/lua/test/src/integration/<名前>/
+      app/sqlite/test/src/cmd/sqliteTest/               -> app/sqlite/test/src/integration/<名前>/
+      app/zlib/test/src/cmd/zlibTest/                   -> app/zlib/test/src/integration/<名前>/
+    種類 2 -> 例外として残し、ディレクトリ名をヘッダーのファイル名から導く
+      libcplatTest/base/platformFeatureTest/platformFeatureTest.cc -> libcplatTest/base/platformTest/platformTest.cc
+      libcplatTest/sync/atomicTest/ (atomic.h から導いた名前のため変更なし)
+    種類 3 -> libcplatTest/crt/parseMockTest/ を削除する
+    種類 4 -> 例外として残す (libcplatTest/errorContractTest/ は変更なし)
+
+    案 C: 案 B のうち、種類 3 だけを削除せず、mock ライブラリの試験の名前 (Q-028 の回答) で残す
+      libcplatTest/crt/parseMockTest/parseMockTest.cc -> libcplatTest/mockCplatTest/mockCplatTest.cc
+      (例外の (3) mock ライブラリ自体の検査を加える)
+    ```
+
+    - 案 A は、変更が規範の文面とコメントの追記だけです。例外が 3 つに増えます。
+    - 案 B は、種類 1 を既存の規則「統合テストは TEST_SRCS を宣言しない」で扱い、例外の追加をヘッダーだけの検査の 1 つにとどめます。書き込み先に lua と sqlite が加わります。種類 3 は、mock の委譲を確かめるための試験で、mock を使う各テストの既定の動作としても委譲が働きます。
+    - 案 C は、案 B と同じですが、mock の委譲の検査を残します。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: 4 種類すべてを規範の例外として認め、9 ディレクトリの名前と置き場所を変えない。
+- [ ] B: (推奨) 例外を「ライブラリ全体の検査」と「ヘッダーだけの検査」に限る。種類 1 は `integration/` へ移し、種類 2 はヘッダー名から名前を導き、種類 3 は削除し、種類 4 は残す。
+- [ ] C: 案 B のうち、種類 3 を削除せず、`mockCplatTest/` として mock ライブラリの試験の例外で残す。
+- [ ] D: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: B  
+優先した基準: 例外を最小にして規範に合わせること ([Q-022](#q-022-ディレクトリ名と対象ソースの対応の不適合の扱い) の回答 C、[Q-023](#q-023-staticaccesstest-の規則との違いの書き方) の補足、[Q-031](#q-031-test_srcs-を持たない-integration-の外のテスト) の回答 B の方針) を優先しました。  
+理由: 種類 1 は、ビルド済みのライブラリをそのまま動かし、カバレッジの充足を目的としないため、統合テストの既存の規則で扱えます。種類 2 は `TEST_SRCS` に指定できるソースがないため、例外が避けられません。種類 3 は、mock の自己検査を委譲の確認のために作り、用が済んだら削除する方針が、これまでの対話でユーザーから示されています。種類 4 は、規範の例外の「ライブラリ全体を対象とする検査」に当たります。mock の自己検査を残すことを優先する場合は案 C、変更量を抑えることを優先する場合は案 A です。
+
+**Related**
+
+[Q-028](#q-028-カバレッジ以外の目的で-test_srcs-を使うテスト)、[Q-031](#q-031-test_srcs-を持たない-integration-の外のテスト)、[Q-035](#q-035-integration-へ移すテストの名前)、[Q-036](#q-036-cjson-の-cjsontestcc-の扱い)
+
+### Q-035 integration へ移すテストの名前
+
+**Status**
+
+未回答
+
+**Question**
+
+`integration/` へ移すテストのディレクトリ名を、どの形にしますか。
+
+**Context**
+
+- **経緯と背景**: [Q-031](#q-031-test_srcs-を持たない-integration-の外のテスト) の回答 (B) で、struct-meta の `structMetaCatalogTest/` と process-orchestration-sample の `libprocess_orchestrationTest/ipcUnitTest/` を `integration/` へ移すと決まりました。[Q-034](#q-034-test_srcs-を持たないテストの残りの扱い) の回答が B または C の場合は、種類 1 の 5 ディレクトリも移します。規範は、統合テストのディレクトリ名を定めていません。
+- **既存の統合テストの名前** (2026-12-06):
+
+    | app | ディレクトリ |
+    | --- | --- |
+    | cplat | `integration/hashtable/hashtableIntegrationTest/`、`integration/trace/traceFileIntegrationTest/`、`integration/trace/etwSessionIntegrationTest/` |
+    | string-catalog-sample | `integration/catalogIntegrationTest/` |
+    | override-sample | `integration/overrideSampleIntegrationTest/` ([Q-021](#q-021-override-sample-のテストを規則に合わせる形) の回答で新設) |
+    | porter | `integration/certificateTest/`、`configFileLoadTest/`、`porterCancelFailureTest/`、`porterSendRecvTest/`、`tcpServerPreforkTest/` |
+    | process-orchestration-sample | `integration/orchestrationE2ETest/` |
+
+- **ファイル名**: ディレクトリ名を変える場合は、[Q-024](#q-024-複数のファイルを持つディレクトリの改名でのファイル名) の回答 (C) で、中のすべてのファイル名とスイート名を新しいディレクトリ名の語幹で始めます。`ipcUnitTest.cc` は、分割 S-20 で `ipcUnitTest.cc`、`ipcBackendTest.cc`、`ipcLinuxRawTest.cc` の 3 本になります。
+- **各案の具体例**:
+
+    ```text
+    案 A: 名前を変えずに移す
+    app/struct-meta/test/src/integration/structMetaCatalogTest/structMetaCatalogTest.cc
+    app/process-orchestration-sample/test/src/integration/ipcUnitTest/
+       +- ipcUnitTest.cc、ipcBackendTest.cc、ipcLinuxRawTest.cc
+    (種類 1 を移す場合: integration/luaTest/、integration/zlibTest/ など)
+
+    案 B: 末尾を IntegrationTest にそろえる
+    app/struct-meta/test/src/integration/structMetaCatalogIntegrationTest/structMetaCatalogIntegrationTest.cc
+    app/process-orchestration-sample/test/src/integration/ipcIntegrationTest/
+       +- ipcIntegrationTest.cc、ipcIntegrationBackendTest.cc、ipcIntegrationLinuxRawTest.cc
+    (種類 1 を移す場合: integration/luaIntegrationTest/、integration/zlibIntegrationTest/、
+     integration/cjsonIntegerIntegrationTest/、integration/cjsonJsoncDynamicLoadIntegrationTest/ など)
+    ```
+
+    - 案 A は、名前の変更がありません。`ipcUnitTest` は、統合テストの置き場所で「Unit」を名前に含みます。
+    - 案 B は、porter 以外の app の統合テストの形 (6 のうち 5) と、[Q-021](#q-021-override-sample-のテストを規則に合わせる形) の回答の形にそろいます。`ipcUnitTest` の「Unit」は除きます。スイート名とサブ手順の名前も変わります。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: 名前を変えずに `integration/` へ移す。
+- [ ] B: (推奨) 末尾を `IntegrationTest` にそろえた名前にする (`structMetaCatalogIntegrationTest`、`ipcIntegrationTest` など)。
+- [ ] D: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: B  
+優先した基準: 同じ置き場所の名前の一貫性と、[Q-021](#q-021-override-sample-のテストを規則に合わせる形) の回答との一致を優先しました。  
+理由: porter 以外の app の統合テスト 6 のうち 5 (この案件で新設する `overrideSampleIntegrationTest` を含む) が `IntegrationTest` で終わります。porter の 5 つは、この形ではありません。`ipcUnitTest` の名前は、統合テストへ移した後の内容と合いません。変更量を抑えることを優先する場合は案 A です。
+
+**Related**
+
+[Q-021](#q-021-override-sample-のテストを規則に合わせる形)、[Q-024](#q-024-複数のファイルを持つディレクトリの改名でのファイル名)、[Q-031](#q-031-test_srcs-を持たない-integration-の外のテスト)、[Q-034](#q-034-test_srcs-を持たないテストの残りの扱い)
+
+### Q-036 cjson の cjsonTest.cc の扱い
+
+**Status**
+
+未回答
+
+**Question**
+
+cjson の `cmd/cjsonTest/` を `cmd/cjsonJsoncTest/` に改めるとき、JSONC を試験していない `cjsonTest.cc` の 3 件を、どこに置きますか。
+
+**Context**
+
+- **経緯と背景**: [Q-030](#q-030-大文字の続くソース名の-lowercamelcase-化) の回答 (A) で、`cJSON_JSONC.c` のテスト ディレクトリ名は `cmd/cjsonJsoncTest/` に決まりました。[Q-024](#q-024-複数のファイルを持つディレクトリの改名でのファイル名) の回答 (C) に従って `cjsonTest.cc` の接頭辞を新しいディレクトリ名に合わせると `cjsonJsoncTest.cc` になり、既存の `cjsonJsoncTest.cc` (9 件) と名前が重なります。規範と回答からは、名前が一意に決まりません。
+- **ファイルの事実** (2026-12-06、cjson 9a2d518):
+    - `cjsonTest.cc` (スイート `cjsonTest`、3 件) は、`cjson_app_cJSON_Parse()` などで JSON の解析と出力の往復、不正な JSON の拒否、`cjson_app_cJSONUtils_MergePatch()` の適用を確かめます。呼び出すのは `cJSON.c` と `cJSON_Utils.c` の関数で、どちらもこのディレクトリの `ADD_SRCS` です (外部由来のソース)。対象ソースの `cJSON_JSONC.c` は試験していません。
+    - `cjsonJsoncTest.cc` (スイート `cjsonJsoncTest`、9 件) は、`cJSON_JSONC.c` を試験します。mock で割り当ての失敗を注入するフィクスチャを持ちます。
+    - 呼び出している関数は、ビルド済みの `cjson_app` ライブラリの公開ヘッダー (`prod/include/cJSON.h`、`cJSON_Utils.h`) にあり、`cmd/cjsonIntegerTest/` は `LIBS += cjson_app` で同じ形の関数を呼び出しています。
+    - lua、sqlite、zlib は、ライブラリ名に `Test` を付けた `cmd/luaTest/`、`cmd/sqliteTest/`、`cmd/zlibTest/` で、ビルド済みライブラリの動作を確かめています。外部由来のソースのカバレッジは計測していません。
+- **各案の具体例**:
+
+    ```text
+    案 A: cjsonTest.cc を、ビルド済みライブラリの動作確認として cmd/cjsonTest/ に残し、JSONC の試験だけを移す
+    app/cjson/test/src/cmd/cjsonTest/          LIBS += cjson_app (TEST_SRCS と ADD_SRCS を持たない。理由をコメントに書く)
+       +- cjsonTest.cc                         (変更なし。扱いは Q-034 の種類 1 に従う)
+    app/cjson/test/src/cmd/cjsonJsoncTest/     TEST_SRCS = cJSON_JSONC.c (ADD_SRCS といまの設定を引き継ぐ)
+       +- cjsonJsoncTest.cc                    (変更なし)
+
+    案 B: 3 件を cjsonJsoncTest.cc へまとめる
+    app/cjson/test/src/cmd/cjsonJsoncTest/
+       +- cjsonJsoncTest.cc   TEST_F(cjsonJsoncTest, ...) 12 件 (3 件は JSONC を試験しない)
+
+    案 C: 試験する外部由来のソースごとにディレクトリを新設する
+    app/cjson/test/src/cmd/cjsonTest/       TEST_SRCS = cJSON.c        (解析と出力の 2 件)
+    app/cjson/test/src/cmd/cjsonUtilsTest/  TEST_SRCS = cJSON_Utils.c  (MergePatch の 1 件)
+    app/cjson/test/src/cmd/cjsonJsoncTest/  TEST_SRCS = cJSON_JSONC.c  (9 件)
+    ```
+
+    - 案 A は、試験の対象と置き場所が一致し、lua、sqlite、zlib と同じ形になります。`cmd/cjsonTest/` は [Q-034](#q-034-test_srcs-を持たないテストの残りの扱い) の種類 1 に加わり、その回答によっては `integration/` へ移ります。
+    - 案 B は、ディレクトリが 1 つで済みますが、JSONC のディレクトリに JSONC を試験しないテストが残ります。3 件は、割り当ての失敗を注入するフィクスチャの下で動きます。
+    - 案 C は、外部由来のソース 2 本がカバレッジの集計の対象に加わります。2 本は 3 件の試験だけでは大半が未到達になります。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: (推奨) `cjsonTest.cc` をビルド済みライブラリの動作確認として `cmd/cjsonTest/` に残し、JSONC の試験を `cmd/cjsonJsoncTest/` へ移す。
+- [ ] B: 3 件を `cjsonJsoncTest.cc` へまとめ、`cmd/cjsonJsoncTest/` をファイル 1 本にする。
+- [ ] C: 外部由来のソースごとに `cmd/cjsonTest/` と `cmd/cjsonUtilsTest/` を新設し、`TEST_SRCS` に指定する。
+- [ ] D: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: A  
+優先した基準: 試験の対象とディレクトリの対象を一致させることと、外部由来のソースをカバレッジの集計に入れない既存の形 (lua、sqlite、zlib) にそろえることを優先しました。  
+理由: 3 件はビルド済みライブラリの公開関数を呼ぶだけで、`cJSON_JSONC.c` の分岐を試験していません。案 B は対象の異なる試験が同じスイートに混ざり、案 C は外部由来のソースの低いカバレッジが集計に加わります。ディレクトリの数を抑えることを優先する場合は案 B です。
+
+**Related**
+
+[Q-024](#q-024-複数のファイルを持つディレクトリの改名でのファイル名)、[Q-030](#q-030-大文字の続くソース名の-lowercamelcase-化)、[Q-034](#q-034-test_srcs-を持たないテストの残りの扱い)
+
+### Q-037 ファイル名の接頭辞の規則の規範への明記
+
+**Status**
+
+未回答
+
+**Question**
+
+「複数のファイルを持つディレクトリでは、すべてのテスト ファイル名をディレクトリ名の語幹で始める」扱いを規範に明記し、この案件で改名しないディレクトリにも当てはめますか。
+
+**Context**
+
+- **経緯と背景**: [Q-024](#q-024-複数のファイルを持つディレクトリの改名でのファイル名) の回答 (C) で、改名、統合、移動をするディレクトリでは、すべてのテスト ファイルの名前とスイート名を、新しいディレクトリ名の語幹 (末尾の `Test` を除いた部分) で始めることになりました。質問は改名のときの扱いで、規範への明記と、改名しないディレクトリへの適用は決まっていません。規範 (`how-to-test.md` の「テスト ファイルとスイート名を一致させる」) は「テスト対象の関数ごとにテスト ファイルを分けられます」と定め、例は `sampleNameTest/` の中の `sampleFooTest.cc` と `sampleBarTest.cc` で、語幹 `sampleName` で始まっていません。
+- **改名しないディレクトリで、語幹で始まらないテスト ファイル** (2026-12-06、`TEST` 系のマクロを含む `.cc` の走査。改名、統合、移動の対象を除く):
+
+    | app | ディレクトリ | 語幹で始まらないファイル (本数/全体) |
+    | --- | --- | --- |
+    | cplat | `libcplatTest/crt/pathNameTest/` | `pathBasenameTest.cc`、`pathDirnameTest.cc`、`pathExtensionTest.cc`、`pathJoinTest.cc`、`pathStripExtensionTest.cc` (5/6) |
+    | cplat | `libcplatTest/crt/stdioTest/` | `fgetsTest.cc`、`freopenTest.cc`、`scanfTest.cc`、`snprintfTest.cc` (4/5) |
+    | cplat | `libcplatTest/crt/stdlibTest/` | `allocTest.cc`、`basicTypeParseTest.cc`、`envTest.cc`、`fixedWidthParseTest.cc`、`parseTest.cc` (5/5) |
+    | cplat | `libcplatTest/crt/sysStatTest/` | `fileStatIsRegularTest.cc`、`makedirsTest.cc`、`pathConversionTest.cc`、`rmdirTest.cc`、`statTimestampTest.cc` (5/5) |
+    | cplat | `libcplatTest/crt/unistdTest/` | `accessTest.cc`、`fdTest.cc`、`isattyTest.cc` (3/3) |
+    | cplat | `libcplatTest/prompt/pinnedPromptTest/` | `pinnedFailureTest.cc` (1/3) |
+    | cplat | `libcplatTest/prompt/promptEditTest/` | 分割 S-13 で生じる `promptUtf16Test.cc`、`promptEmojiWidthTest.cc` |
+    | cplat | `libcplatTest/runtime/memoryLockTest/` | `secureZeroTest.cc` (1/2) |
+    | cplat | `libcplatTest/string_catalog/stringCatalogFormatTest/` | `stringCatalogVerifyTest.cc` (1/2) |
+    | cplat | `libcplatTest/string_catalog/stringCatalogRenderTest/` | `stringCatalogValidateTest.cc` (1/2) |
+    | cplat | `integration/trace/etwSessionIntegrationTest/` | 分割 S-18 で生じる `etwSessionSubscribeIntegrationTest.cc` |
+    | porter | `integration/porterSendRecvTest/` | `handleConcurrencyTest.cc`、`nonblockingStopIntegrationTest.cc`、`pathGroupReportTest.cc`、`tcpMultipathTest.cc`、`tcpAllocationFailureTest.cc` (R-01 の後) (5/6) |
+
+    合計は cplat 11 ディレクトリの 29 本と、porter 1 ディレクトリの 5 本の 34 本です。
+
+- **各案の具体例**:
+
+    ```text
+    案 A: 規範に書かず、この案件で改名、統合、移動するディレクトリだけに当てはめる
+    libcplatTest/crt/stdlibTest/allocTest.cc   (変更なし)
+    how-to-test.md の例 sampleNameTest/sampleFooTest.cc  (変更なし)
+
+    案 B: 規範に明記し、改名しないディレクトリにも当てはめる
+    how-to-test.md (趣旨): 複数のファイルを持つディレクトリでは、すべてのテスト ファイル名とスイート名を、
+      ディレクトリ名の語幹で始める。例を sampleNameTest/sampleNameFooTest.cc、sampleNameBarTest.cc に改める。
+    libcplatTest/crt/stdlibTest/allocTest.cc -> stdlibAllocTest.cc   TEST_F(stdlibAllocTest, ...)
+    libcplatTest/prompt/promptEditTest/ の分割後 -> promptEditUtf16Test.cc、promptEditEmojiWidthTest.cc
+    integration/porterSendRecvTest/tcpMultipathTest.cc -> porterSendRecvTcpMultipathTest.cc
+    ```
+
+    - 案 A は、変更が回答の範囲にとどまります。改名したディレクトリと改名しないディレクトリで、ファイル名の付け方が異なったまま残ります。
+    - 案 B は、全体の付け方がそろい、走査 (AC-02) で検出できます。34 本のファイル名、スイート名、スイート名を含むサブ手順の名前が変わり、分割 S-13 と S-18 の新しいファイル名も変わります。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: 規範に書かず、この案件で改名、統合、移動するディレクトリだけに当てはめる。
+- [ ] B: (推奨) 規範に明記して例を改め、改名しないディレクトリの 34 本もこの案件で直す。
+- [ ] D: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: B  
+優先した基準: 規範と実体の一致と、規則を新設したときに既存のコードを同じ変更で移すことを優先しました。  
+理由: [Q-024](#q-024-複数のファイルを持つディレクトリの改名でのファイル名) の回答 C の扱いを改名のときだけにとどめると、同じリポジトリの中で 2 通りの付け方が残り、次にテストを書く人が規則を推測できません。変更量を抑えることを優先する場合は案 A です。
+
+**Related**
+
+[Q-002](#q-002-命名の規則の明記)、[Q-024](#q-024-複数のファイルを持つディレクトリの改名でのファイル名)、[Q-038](#q-038-移し先のファイルと名前が重なる場合のファイル名)
+
+### Q-038 移し先のファイルと名前が重なる場合のファイル名
+
+**Status**
+
+未回答
+
+**Question**
+
+統合や移動で、ファイル名の接頭辞を新しいディレクトリ名に合わせると、移し先のほかのファイルと名前が重なる場合に、どの名前にしますか。
+
+**Context**
+
+- **経緯と背景**: [Q-024](#q-024-複数のファイルを持つディレクトリの改名でのファイル名) の回答 (C) で、移したファイルの名前は、先頭の元のディレクトリ名と共通する語を新しい語幹に置き換えます (例: `traceAllocFailureTest.cc` は `tracerAllocFailureTest.cc`)。元のディレクトリ名と同じ名前のファイル (例: `porterTestOutputTest.cc`) は、置き換えると新しいディレクトリ名と同じ名前になります。2 つのディレクトリを統合する場合や、既存のディレクトリへ移す場合は、名前が重なります。接頭辞の規則は名前の残りの部分を定めないため、名前が一意に決まりません。
+- **重なる例** ([Q-026](#q-026-主たる対象が名前から決まるディレクトリの残りのソース)、[Q-027](#q-027-主たる対象が名前から決まらないディレクトリの扱い)、[Q-029](#q-029-同じソースを対象にしリンクの構成が異なるディレクトリ) の回答による):
+
+    | 移すファイル (件数) | 移し先 | 置き換えた名前 | 重なる相手 |
+    | --- | --- | --- | --- |
+    | porter `cmd/porterTestOutputTest/porterTestOutputTest.cc` (24) と `cmd/porterTestOutputTracerTest/porterTestOutputTracerTest.cc` (1) | `cmd/porter-testTest/` (統合) | どちらも `porter-testTest.cc` | 互いに重なる |
+    | struct-meta `structMetaIndexTest/structMetaIndexTest.cc` (9) と `structMetaIndexFailureTest/structMetaIndexFailureTest.cc` (5) | `indexTest/` (統合) | どちらも `indexTest.cc` | 互いに重なる |
+    | porter `libporter/packetEmissionTest/packetEmissionTest.cc` (10) の一部 | 既存の `potrSendThreadTest/` など 4 ディレクトリ | `potrSendThreadTest.cc` など | 既存の主たるファイル |
+    | cplat `clock/localTimeTest/localTimeTest.cc` のうち、`ADD_SRCS` へ移したことで失敗するテスト (着手時に判明) | 既存の `calendarTest/` など | `calendarTest.cc` など | 既存の主たるファイル |
+
+- **各案の具体例**:
+
+    ```text
+    案 A: 元のディレクトリ名のうち、移し先の対象を表す語以外の語を残し、別のファイルにする
+    cmd/porter-testTest/
+       +- porter-testTest.cc         TEST_F(porter_testTest, ...)        (24。いまの porterTestOutputTest.cc)
+       +- porter-testTracerTest.cc   TEST_F(porter_testTracerTest, ...)  (1。いまの porterTestOutputTracerTest.cc)
+    indexTest/
+       +- indexTest.cc               TEST_F(indexTest, ...)              (9)
+       +- indexFailureTest.cc        TEST_F(indexFailureTest, ...)       (5)
+    libporter/potrSendThreadTest/
+       +- potrSendThreadPacketEmissionTest.cc   (packetEmissionTest.cc から移すテスト)
+    clock/calendarTest/
+       +- calendarLocalTimeTest.cc              (localTimeTest.cc から移すテスト)
+
+    案 B: 移し先の同じ名前のファイルとスイートへまとめる
+    cmd/porter-testTest/porter-testTest.cc   TEST_F(porter_testTest, ...) 25 件
+    indexTest/indexTest.cc                   TEST_F(indexTest, ...) 14 件
+    libporter/potrSendThreadTest/potrSendThreadTest.cc に、packetEmissionTest.cc から移すテストを加える
+    ```
+
+    - 案 A は、移すテストのフィクスチャと本体を変えずに済み、変更の前後のスイートの対応 (AC-03) を追えます。残す語がない場合 (元のディレクトリ名がすべて移し先の対象を表す語の場合) は、作業を止めて確認項目を追加します。
+    - 案 B は、ファイルとスイートの数が増えません。フィクスチャが異なるテスト (`porterTestOutputTracerTest` は `mock_porter` の設定を持つ、`structMetaIndexFailureTest` は `mock_cplat` で失敗を注入する) は、1 つのフィクスチャへまとめ直します。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: (推奨) 元のディレクトリ名のうち、移し先の対象を表す語以外の語を残し、別のファイルにする。
+- [ ] B: 移し先の同じ名前のファイルとスイートへまとめる。
+- [ ] D: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: A  
+優先した基準: テストの本体とフィクスチャを変えずに移し、変更の前後を比べやすくすることを優先しました。  
+理由: 案 B は、フィクスチャの異なるテストを 1 つにまとめ直す変更が、統合のたびに要ります。ファイルとスイートの数を抑えることを優先する場合は案 B です。
+
+**Related**
+
+[Q-024](#q-024-複数のファイルを持つディレクトリの改名でのファイル名)、[Q-026](#q-026-主たる対象が名前から決まるディレクトリの残りのソース)、[Q-027](#q-027-主たる対象が名前から決まらないディレクトリの扱い)、[Q-029](#q-029-同じソースを対象にしリンクの構成が異なるディレクトリ)、[Q-037](#q-037-ファイル名の接頭辞の規則の規範への明記)
+
+### Q-039 OS の接尾辞を含む名前の既存のディレクトリの扱い
+
+**Status**
+
+未回答
+
+**Question**
+
+[Q-025](#q-025-os-ごとに分けたソースのテストの名前と形) の回答で規範に加える OS ごとのソースの規則を、OS の接尾辞を含む名前の既存のテスト ディレクトリ (`promptLinuxTest` など) に、どう当てはめますか。
+
+**Context**
+
+- **経緯と背景**: [Q-025](#q-025-os-ごとに分けたソースのテストの名前と形) の回答 (A) で、「OS の接尾辞 (`_linux`、`_windows`) を除いた名前をディレクトリ名とし、同じ語幹の OS ごとのソース (と共通のソース) を 1 つのディレクトリの `TEST_SRCS` に並べる」規則を `how-to-test.md` に加えると決まりました。Q-025 は、OS ごとのソースを 1 つのディレクトリで試験している 10 ディレクトリを対象にしており、OS ごとのソースを別々のディレクトリで試験し、ディレクトリ名に接尾辞を含めている既存のディレクトリは扱っていません。これらはいまの規範 (ソースのファイル名をそのまま lowerCamelCase 化) には合っていますが、加える規則の文面をそのまま当てはめると、接尾辞を除いた名前へ改め、同じ語幹のソースを 1 つのディレクトリへまとめることになります。
+- **接尾辞を含む名前の既存のディレクトリ** (2026-12-06。`TEST_SRCS` はそれぞれ 1 本):
+
+    | app | ディレクトリ (`TEST_SRCS`) | 同じ語幹の組 | 同じ語幹の共通のソースのディレクトリ |
+    | --- | --- | --- | --- |
+    | cplat | `account/accountLinuxTest/` (`account_linux.c`)、`account/accountWindowsTest/` (`account_windows.c`) | あり | なし |
+    | cplat | `account/accountTokenLinuxTest/`、`account/accountTokenWindowsTest/` | あり | なし |
+    | cplat | `account/accountLsaWindowsTest/` (`account_lsa_windows.c`) | なし (Windows だけ) | なし |
+    | cplat | `prompt/promptLinuxTest/`、`prompt/promptWindowsTest/` | あり | `prompt/promptTest/` (`prompt.c`) |
+    | cplat | `service/serviceLinuxTest/`、`service/serviceWindowsTest/` | あり | `service/serviceTest/` (`service.c`。R-25 で `serviceCommonTest` から改名) |
+    | cplat | `session/sessionLinuxTest/`、`session/sessionWindowsTest/` | あり | なし |
+    | porter | `cmd/linux/tcpServerLinuxTest/`、`cmd/windows/tcpServerWindowsTest/` | あり | `cmd/tcpServerTest/` (`tcpServer.c`) |
+    | process-orchestration-sample | `ipcTransportUnixLinuxTest/`、`ipcTransportUnixWindowsTest/` | あり | なし |
+    | process-orchestration-sample | `ipcTransportPipeWindowsTest/` (`ipc_transport_pipe_windows.c`) | なし (Windows だけ) | なし |
+
+    合計 16 ディレクトリです。組の片方しかないソースのうち、cplat の `runtime/stackLimitTest/` (`stack_limit_linux.c`)、`crt/tempDirTest/` (`temp_dir_windows.c`)、`crt/tempFileTest/` (`temp_file_windows.c`) は接尾辞を除いた名前で、Q-025 の回答で変えないと決まっています。同じ形の `accountLsaWindowsTest` と `ipcTransportPipeWindowsTest` は、接尾辞を含む名前です。`service/serviceLinuxTest/` の `TEST_SRCS` の `service_linux_events.c` は、再構成 (T-08) で `service/serviceLinuxEventsTest/` へ分けます (接尾辞が末尾にないため、この規則の対象外)。
+
+- **各案の具体例**:
+
+    ```text
+    案 A: 別々のディレクトリで試験する形を規則の中で認め、片方しかないソースは接尾辞の有無のどちらも認める (変更なし)
+    how-to-test.md (趣旨): 組を 1 つのディレクトリで試験する場合は接尾辞を除いた名前、
+      組を OS ごとのディレクトリで試験する場合は接尾辞を含めた名前とする。
+      組の片方しかないソースは、どちらの名前でもよい。
+
+    案 B: 案 A と同じく別々の形を認め、片方しかないソースは接尾辞を除いた名前にそろえる
+    how-to-test.md (趣旨): 組を OS ごとのディレクトリで試験する場合に限り、接尾辞を含めた名前とする。
+    account/accountLsaWindowsTest/accountLsaWindowsTest.cc -> account/accountLsaTest/accountLsaTest.cc
+    ipcTransportPipeWindowsTest/ (2 本)                    -> ipcTransportPipeTest/ (ipcTransportPipeTest.cc、
+                                                              ipcTransportPipeProtectionTest.cc)
+
+    案 C: 規則をそのまま当てはめ、同じ語幹のソースのテストを 1 つのディレクトリへまとめる
+    service/serviceTest/   TEST_SRCS = service.c service_linux.c service_windows.c
+                           (serviceTest、serviceLinuxTest、serviceWindowsTest の 3 つを統合)
+    prompt/promptTest/     TEST_SRCS = prompt.c prompt_linux.c prompt_windows.c
+    account/accountTest/、accountTokenTest/、accountLsaTest/、session/sessionTest/、
+    porter の cmd/tcpServerTest/、process-orchestration-sample の ipcTransportUnixTest/、ipcTransportPipeTest/
+    ```
+
+    - 案 A は、変更がありません。組の片方しかないソースのディレクトリ名が 2 通りのまま残ります。
+    - 案 B は、名前がソースと試験の形から一意に決まります。改名は 2 ディレクトリです。`ipcTransportPipeWindowsTest` は、案件 261205-process-orchestration-sample-backlog-phase3 で cplat へ移す対象です。
+    - 案 C は、規則の文面と一致しますが、`SKIP_BUILD` で OS ごとにビルドを分けているディレクトリを統合し、OS ごとの mock の設定を `#if` で分け直す変更が 7 組に要ります。分割 S-06、S-07、S-14、S-15 の後のファイルも統合先へ移ります。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: 別々のディレクトリで試験する形を規則の中で認め、片方しかないソースは接尾辞の有無のどちらも認める (変更なし)。
+- [ ] B: (推奨) 別々のディレクトリで試験する形を規則の中で認め、片方しかないソースは接尾辞を除いた名前にそろえる (2 ディレクトリを改名)。
+- [ ] C: 規則をそのまま当てはめ、同じ語幹のソースのテストを 1 つのディレクトリへまとめる。
+- [ ] D: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: B  
+優先した基準: 名前をソースと試験の形から一意に導けることと、[Q-025](#q-025-os-ごとに分けたソースのテストの名前と形) の回答の目的 (同じ API の試験を OS ごとに重複させない) を、ビルドの分け方を変えずに満たすことを優先しました。  
+理由: 別々のディレクトリで試験している組は、それぞれ片方の OS だけでビルドされ、カバレッジも重複しません。案 C は、試験の重複を減らす効果に比べて、統合の変更が大きくなります。案 A は、同じ形のソースに 2 通りの名前が残ります。規則の文面との一致を優先する場合は案 C です。
+
+**Related**
+
+[Q-025](#q-025-os-ごとに分けたソースのテストの名前と形)、[Q-026](#q-026-主たる対象が名前から決まるディレクトリの残りのソース)
