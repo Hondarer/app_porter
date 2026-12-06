@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 検討用 Markdown (discussion)
-最終更新日時: 2026-12-06 14:45:00 JST
+最終更新日時: 2026-12-06 15:30:00 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-overview.md` (全体管理文書)。削除されている場合があります。
@@ -2198,7 +2198,7 @@ OS ごとに分けたソース (`socket_linux.c` と `socket_windows.c` など) 
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -2260,12 +2260,23 @@ OS ごとに分けたソース (`socket_linux.c` と `socket_windows.c` など) 
 選択方式: 単一選択
 
 - [ ] A: 4 種類すべてを規範の例外として認め、9 ディレクトリの名前と置き場所を変えない。
-- [ ] B: (推奨) 例外を「ライブラリ全体の検査」と「ヘッダーだけの検査」に限る。種類 1 は `integration/` へ移し、種類 2 はヘッダー名から名前を導き、種類 3 は削除し、種類 4 は残す。
+- [x] B: (推奨) 例外を「ライブラリ全体の検査」と「ヘッダーだけの検査」に限る。種類 1 は `integration/` へ移し、種類 2 はヘッダー名から名前を導き、種類 3 は削除し、種類 4 は残す。
 - [ ] C: 案 B のうち、種類 3 を削除せず、`mockCplatTest/` として mock ライブラリの試験の例外で残す。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 14:23:30 JST
+
+**Assessment**
+
+選択は B (推奨) です。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 14:23: 回答 (B)。解決済み。
 
 **Recommendation**
 
@@ -2281,7 +2292,7 @@ OS ごとに分けたソース (`socket_linux.c` と `socket_windows.c` など) 
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -2326,11 +2337,22 @@ OS ごとに分けたソース (`socket_linux.c` と `socket_windows.c` など) 
 選択方式: 単一選択
 
 - [ ] A: 名前を変えずに `integration/` へ移す。
-- [ ] B: (推奨) 末尾を `IntegrationTest` にそろえた名前にする (`structMetaCatalogIntegrationTest`、`ipcIntegrationTest` など)。
+- [x] B: (推奨) 末尾を `IntegrationTest` にそろえた名前にする (`structMetaCatalogIntegrationTest`、`ipcIntegrationTest` など)。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 14:23:30 JST
+
+**Assessment**
+
+選択は B (推奨) です。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 14:23: 回答 (B)。解決済み。
 
 **Recommendation**
 
@@ -2346,7 +2368,7 @@ OS ごとに分けたソース (`socket_linux.c` と `socket_windows.c` など) 
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -2387,13 +2409,24 @@ cjson の `cmd/cjsonTest/` を `cmd/cjsonJsoncTest/` に改めるとき、JSONC 
 
 選択方式: 単一選択
 
-- [ ] A: (推奨) `cjsonTest.cc` をビルド済みライブラリの動作確認として `cmd/cjsonTest/` に残し、JSONC の試験を `cmd/cjsonJsoncTest/` へ移す。
+- [x] A: (推奨) `cjsonTest.cc` をビルド済みライブラリの動作確認として `cmd/cjsonTest/` に残し、JSONC の試験を `cmd/cjsonJsoncTest/` へ移す。
 - [ ] B: 3 件を `cjsonJsoncTest.cc` へまとめ、`cmd/cjsonJsoncTest/` をファイル 1 本にする。
 - [ ] C: 外部由来のソースごとに `cmd/cjsonTest/` と `cmd/cjsonUtilsTest/` を新設し、`TEST_SRCS` に指定する。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 14:23:30 JST
+
+**Assessment**
+
+選択は A (推奨) です。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 14:23: 回答 (A)。解決済み。
 
 **Recommendation**
 
@@ -2409,7 +2442,7 @@ cjson の `cmd/cjsonTest/` を `cmd/cjsonJsoncTest/` に改めるとき、JSONC 
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -2460,11 +2493,22 @@ cjson の `cmd/cjsonTest/` を `cmd/cjsonJsoncTest/` に改めるとき、JSONC 
 選択方式: 単一選択
 
 - [ ] A: 規範に書かず、この案件で改名、統合、移動するディレクトリだけに当てはめる。
-- [ ] B: (推奨) 規範に明記して例を改め、改名しないディレクトリの 34 本もこの案件で直す。
+- [x] B: (推奨) 規範に明記して例を改め、改名しないディレクトリの 34 本もこの案件で直す。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 14:23:30 JST
+
+**Assessment**
+
+選択は B (推奨) です。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 14:23: 回答 (B)。解決済み。
 
 **Recommendation**
 
@@ -2480,7 +2524,7 @@ cjson の `cmd/cjsonTest/` を `cmd/cjsonJsoncTest/` に改めるとき、JSONC 
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -2526,12 +2570,23 @@ cjson の `cmd/cjsonTest/` を `cmd/cjsonJsoncTest/` に改めるとき、JSONC 
 
 選択方式: 単一選択
 
-- [ ] A: (推奨) 元のディレクトリ名のうち、移し先の対象を表す語以外の語を残し、別のファイルにする。
+- [x] A: (推奨) 元のディレクトリ名のうち、移し先の対象を表す語以外の語を残し、別のファイルにする。
 - [ ] B: 移し先の同じ名前のファイルとスイートへまとめる。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 14:23:30 JST
+
+**Assessment**
+
+選択は A (推奨) です。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 14:23: 回答 (A)。解決済み。
 
 **Recommendation**
 
@@ -2547,7 +2602,7 @@ cjson の `cmd/cjsonTest/` を `cmd/cjsonJsoncTest/` に改めるとき、JSONC 
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -2603,12 +2658,23 @@ cjson の `cmd/cjsonTest/` を `cmd/cjsonJsoncTest/` に改めるとき、JSONC 
 選択方式: 単一選択
 
 - [ ] A: 別々のディレクトリで試験する形を規則の中で認め、片方しかないソースは接尾辞の有無のどちらも認める (変更なし)。
-- [ ] B: (推奨) 別々のディレクトリで試験する形を規則の中で認め、片方しかないソースは接尾辞を除いた名前にそろえる (2 ディレクトリを改名)。
+- [x] B: (推奨) 別々のディレクトリで試験する形を規則の中で認め、片方しかないソースは接尾辞を除いた名前にそろえる (2 ディレクトリを改名)。
 - [ ] C: 規則をそのまま当てはめ、同じ語幹のソースのテストを 1 つのディレクトリへまとめる。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 14:23:30 JST
+
+**Assessment**
+
+選択は B (推奨) です。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 14:23: 回答 (B)。解決済み。
 
 **Recommendation**
 
@@ -2619,3 +2685,61 @@ cjson の `cmd/cjsonTest/` を `cmd/cjsonJsoncTest/` に改めるとき、JSONC 
 **Related**
 
 [Q-025](#q-025-os-ごとに分けたソースのテストの名前と形)、[Q-026](#q-026-主たる対象が名前から決まるディレクトリの残りのソース)
+
+### Q-040 語幹を付けた名前で同じ語が重なる場合のファイル名
+
+**Status**
+
+未回答
+
+**Question**
+
+ファイル名の先頭をディレクトリ名の語幹に合わせた結果、語幹と残りの部分に同じ語が重なる場合に、重なる語を残しますか。
+
+**Context**
+
+- **経緯と背景**: [Q-024](#q-024-複数のファイルを持つディレクトリの改名でのファイル名) の回答 (C) と [Q-037](#q-037-ファイル名の接頭辞の規則の規範への明記) の回答 (B) で、複数のファイルを持つディレクトリのすべてのテスト ファイル名とスイート名を、ディレクトリ名の語幹で始めることになりました。語幹で始まらないファイルは、ファイル名の先頭のうちディレクトリ名と共通する語を語幹に置き換え、共通する語がなければ語幹を前に付けます (例: `allocTest.cc` は `stdlibAllocTest.cc`、`pinnedFailureTest.cc` は `pinnedPromptFailureTest.cc`)。この規則をそのまま当てはめると、次の 2 本で、語幹に含まれる語が残りの部分にもう一度現れます。規則は重なる語の扱いを定めていないため、名前が一意に決まりません。
+- **該当するファイル** (2026-12-06、cplat 581c0bbf。対象の 34 本を規則で変換して確認):
+
+    | ディレクトリ (語幹) | いまのファイル名 (スイート名) | 規則をそのまま当てはめた名前 | 重なる語 |
+    | --- | --- | --- | --- |
+    | `libcplatTest/crt/sysStatTest/` (`sysStat`) | `statTimestampTest.cc` (`statTimestampTest`) | `sysStatStatTimestampTest.cc` | `Stat` |
+    | `integration/trace/etwSessionIntegrationTest/` (`etwSessionIntegration`) | 分割 S-18 で生じる `etwSessionSubscribeIntegrationTest.cc` | `etwSessionIntegrationSubscribeIntegrationTest.cc` | `Integration` |
+
+    再構成 (T-11、T-12、T-16 など) で着手時に名前を決めるファイルにも、同じ形が生じる可能性があります。
+
+- **各案の具体例**:
+
+    ```text
+    案 A: 重なる語を残す (規則をそのまま当てはめる)
+    crt/sysStatTest/sysStatStatTimestampTest.cc                                   TEST(sysStatStatTimestampTest, ...)
+    integration/trace/etwSessionIntegrationTest/etwSessionIntegrationSubscribeIntegrationTest.cc
+
+    案 B: 残りの部分から、語幹に含まれる語を除く
+    crt/sysStatTest/sysStatTimestampTest.cc                                       TEST(sysStatTimestampTest, ...)
+    integration/trace/etwSessionIntegrationTest/etwSessionIntegrationSubscribeTest.cc
+    ```
+
+    - 案 A は、規則に例外がなく、機械的に名前を導けます。同じ語が 2 回現れる名前が残ります。
+    - 案 B は、名前が短く読みやすくなります。規則に「語幹に含まれる語は残りの部分から除く」を加えます。除いた結果、移し先のほかのファイルと名前が重なる場合は、[Q-038](#q-038-移し先のファイルと名前が重なる場合のファイル名) の回答と同じく、作業を止めて確認項目を追加します。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: 重なる語を残す (規則をそのまま当てはめる)。
+- [ ] B: (推奨) 残りの部分から、語幹に含まれる語を除く。
+- [ ] D: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: B  
+優先した基準: 名前を読んで対象を推測できることを優先しました。  
+理由: 重なる語は区別の情報を持たず、`sysStatStatTimestampTest` は誤記と区別しにくい名前です。案 B の追加の規則は 1 文で済み、名前は引き続き機械的に導けます。規則の単純さを優先する場合は案 A です。
+
+**Related**
+
+[Q-024](#q-024-複数のファイルを持つディレクトリの改名でのファイル名)、[Q-037](#q-037-ファイル名の接頭辞の規則の規範への明記)、[Q-038](#q-038-移し先のファイルと名前が重なる場合のファイル名)

@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-06 14:30:00 JST
+最終更新日時: 2026-12-06 15:20:00 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-overview.md` (全体管理文書)、`261205-porter-test-diagnostics-discussion.md` (検討用 Markdown)。いずれも削除されている場合があります。
@@ -28,14 +28,14 @@
 | [LADR-007](#ladr-007-複数のスイートを持つファイルの分割) | 複数のスイートを持つファイルの分割 | 2026-12-06 | [Q-009](261205-porter-test-diagnostics-discussion.md#q-009-複数のスイートを持つファイルの分割)、[Q-017](261205-porter-test-diagnostics-discussion.md#q-017-分割で設ける共有のヘッダーの名前)、[Q-018](261205-porter-test-diagnostics-discussion.md#q-018-auth_test-の分割後のスイート名) |
 | [LADR-008](#ladr-008-改名と分割のコミットの分け方) | 改名と分割のコミットの分け方 | 2026-12-06 | [Q-019](261205-porter-test-diagnostics-discussion.md#q-019-改名と分割のコミットの分け方)、[Q-032](261205-porter-test-diagnostics-discussion.md#q-032-再構成のコミットの分け方) |
 | [LADR-009](#ladr-009-ディレクトリ名と対象ソースの対応の是正) | ディレクトリ名と対象ソースの対応の是正 | 2026-12-06 | [Q-022](261205-porter-test-diagnostics-discussion.md#q-022-ディレクトリ名と対象ソースの対応の不適合の扱い) |
-| [LADR-010](#ladr-010-改名や移動をするディレクトリのファイル名) | 改名や移動をするディレクトリのファイル名 | 2026-12-06 | [Q-024](261205-porter-test-diagnostics-discussion.md#q-024-複数のファイルを持つディレクトリの改名でのファイル名) |
-| [LADR-011](#ladr-011-os-ごとに分けたソースのテスト) | OS ごとに分けたソースのテスト | 2026-12-06 | [Q-025](261205-porter-test-diagnostics-discussion.md#q-025-os-ごとに分けたソースのテストの名前と形) |
+| [LADR-010](#ladr-010-改名や移動をするディレクトリのファイル名) | 改名や移動をするディレクトリのファイル名 | 2026-12-06 | [Q-024](261205-porter-test-diagnostics-discussion.md#q-024-複数のファイルを持つディレクトリの改名でのファイル名)、[Q-037](261205-porter-test-diagnostics-discussion.md#q-037-ファイル名の接頭辞の規則の規範への明記)、[Q-038](261205-porter-test-diagnostics-discussion.md#q-038-移し先のファイルと名前が重なる場合のファイル名) |
+| [LADR-011](#ladr-011-os-ごとに分けたソースのテスト) | OS ごとに分けたソースのテスト | 2026-12-06 | [Q-025](261205-porter-test-diagnostics-discussion.md#q-025-os-ごとに分けたソースのテストの名前と形)、[Q-039](261205-porter-test-diagnostics-discussion.md#q-039-os-の接尾辞を含む名前の既存のディレクトリの扱い) |
 | [LADR-012](#ladr-012-主たる対象が名前から決まるディレクトリの残りのソース) | 主たる対象が名前から決まるディレクトリの残りのソース | 2026-12-06 | [Q-026](261205-porter-test-diagnostics-discussion.md#q-026-主たる対象が名前から決まるディレクトリの残りのソース) |
 | [LADR-013](#ladr-013-主たる対象が名前から決まらないディレクトリ) | 主たる対象が名前から決まらないディレクトリ | 2026-12-06 | [Q-027](261205-porter-test-diagnostics-discussion.md#q-027-主たる対象が名前から決まらないディレクトリの扱い) |
 | [LADR-014](#ladr-014-カバレッジ以外の目的で-test_srcs-を使うテスト) | カバレッジ以外の目的で TEST_SRCS を使うテスト | 2026-12-06 | [Q-028](261205-porter-test-diagnostics-discussion.md#q-028-カバレッジ以外の目的で-test_srcs-を使うテスト) |
 | [LADR-015](#ladr-015-同じソースを対象にしリンクの構成が異なるディレクトリ) | 同じソースを対象にしリンクの構成が異なるディレクトリ | 2026-12-06 | [Q-029](261205-porter-test-diagnostics-discussion.md#q-029-同じソースを対象にしリンクの構成が異なるディレクトリ) |
-| [LADR-016](#ladr-016-大文字の続くソース名のテストの名前) | 大文字の続くソース名のテストの名前 | 2026-12-06 | [Q-030](261205-porter-test-diagnostics-discussion.md#q-030-大文字の続くソース名の-lowercamelcase-化) |
-| [LADR-017](#ladr-017-test_srcs-を持たない-integration-の外のテスト) | TEST_SRCS を持たない integration の外のテスト | 2026-12-06 | [Q-031](261205-porter-test-diagnostics-discussion.md#q-031-test_srcs-を持たない-integration-の外のテスト) |
+| [LADR-016](#ladr-016-大文字の続くソース名のテストの名前) | 大文字の続くソース名のテストの名前 | 2026-12-06 | [Q-030](261205-porter-test-diagnostics-discussion.md#q-030-大文字の続くソース名の-lowercamelcase-化)、[Q-036](261205-porter-test-diagnostics-discussion.md#q-036-cjson-の-cjsontestcc-の扱い) |
+| [LADR-017](#ladr-017-test_srcs-を持たない-integration-の外のテスト) | TEST_SRCS を持たない integration の外のテスト | 2026-12-06 | [Q-031](261205-porter-test-diagnostics-discussion.md#q-031-test_srcs-を持たない-integration-の外のテスト)、[Q-034](261205-porter-test-diagnostics-discussion.md#q-034-test_srcs-を持たないテストの残りの扱い)、[Q-035](261205-porter-test-diagnostics-discussion.md#q-035-integration-へ移すテストの名前) |
 | [LADR-018](#ladr-018-追加のサブモジュールとタグの移動の案件の順序) | 追加のサブモジュールとタグの移動の案件の順序 | 2026-12-06 | [Q-033](261205-porter-test-diagnostics-discussion.md#q-033-追加のサブモジュールとタグの移動の案件の順序) |
 
 ## LADR-001 命名を直す範囲
@@ -379,6 +379,7 @@ LADR-001 の範囲は、名前の文字の形 (`_`、ハイフン、先頭の大
 - 改名するディレクトリのうち、テスト ファイルが複数あるのは、cplat の `trace/traceTest/` (R-27。`traceTest.cc`、`traceAllocFailureTest.cc`、`traceCoverageTest.cc`、`traceHookTest.cc`、`traceShutdownTest.cc`)、`trace/trace_fileTest/` (R-07。ほかの 2 本は `traceFile` で始まる)、`trace/trace_syslogTest/` (R-08。`syslogFailureInjectionTest.cc`) です (2026-12-06、cplat 581c0bbf)。
 - cjson の `cmd/cjsonTest/` には、`cjsonTest.cc` (スイート `cjsonTest`、3 件) と `cjsonJsoncTest.cc` (スイート `cjsonJsoncTest`、9 件) があります。`cjsonTest.cc` の 3 件は、`cJSON.c` と `cJSON_Utils.c` (`ADD_SRCS`) の関数 (`cjson_app_cJSON_Parse()`、`cjson_app_cJSONUtils_MergePatch()` など) を呼び出し、対象ソースの `cJSON_JSONC.c` を試験していません (2026-12-06、cjson 9a2d518)。
 - `traceTest/` のサブ手順の名前は、5 つのスイート名を含みます (定義 9 か所、参照 186 か所)。
+- 改名しないディレクトリで、ディレクトリ名の語幹で始まらないテスト ファイルは、cplat の 11 ディレクトリの 29 本と、porter の `integration/porterSendRecvTest/` の 5 本です (2026-12-06、`TEST` 系のマクロを含む `.cc` の走査)。規則を当てはめると、cplat の `crt/sysStatTest/statTimestampTest.cc` は `sysStatStatTimestampTest.cc` に、分割 S-18 で生じる `etwSessionSubscribeIntegrationTest.cc` は `etwSessionIntegrationSubscribeIntegrationTest.cc` になり、同じ語が重なります。
 
 ### 決定
 
@@ -386,14 +387,18 @@ LADR-001 の範囲は、名前の文字の形 (`_`、ハイフン、先頭の大
 
 - すでに新しい語幹で始まるファイルは、名前を変えません (例: `traceFileAllocFailureTest.cc`)。
 - 新しい語幹で始まらないファイルは、ファイル名の先頭のうち元のディレクトリ名と共通する語を、新しい語幹に置き換えます (例: `traceAllocFailureTest.cc` は `tracerAllocFailureTest.cc`、`syslogFailureInjectionTest.cc` は `traceSyslogFailureInjectionTest.cc`)。
-- 置き換えると、移し先のほかのファイルと名前が重なる場合や、区別する語がなくなる場合の名前は、追加の [Q-038](261205-porter-test-diagnostics-discussion.md#q-038-移し先のファイルと名前が重なる場合のファイル名) で確定します。cjson の `cjsonTest.cc` の扱いは、追加の [Q-036](261205-porter-test-diagnostics-discussion.md#q-036-cjson-の-cjsontestcc-の扱い) で確定します。
-- この扱いを規範に明記し、改名しないディレクトリにも当てはめるかは、追加の [Q-037](261205-porter-test-diagnostics-discussion.md#q-037-ファイル名の接頭辞の規則の規範への明記) で確定します。
+- ディレクトリ名と共通する語がないファイルは、語幹を前に付けます (例: `allocTest.cc` は `stdlibAllocTest.cc`)。
+- 置き換えると、移し先のほかのファイルと名前が重なる場合は、元のディレクトリ名のうち、移し先の対象を表す語以外の語を残し、別のファイルにします (例: `porterTestOutputTracerTest.cc` は `porter-testTracerTest.cc`、`structMetaIndexFailureTest.cc` は `indexFailureTest.cc`、`packetEmissionTest.cc` から `potrSendThreadTest/` へ移すテストは `potrSendThreadPacketEmissionTest.cc`)。残す語がない場合は、作業を止めて確認項目を追加します。
+- この扱いを `how-to-test.md` の「テスト ファイルとスイート名を一致させる」の節に明記し、例を `sampleNameTest/sampleNameFooTest.cc`、`sampleNameBarTest.cc` に改めます。改名しないディレクトリの 34 本 (cplat 11 ディレクトリの 29 本、porter の `integration/porterSendRecvTest/` の 5 本。分割 S-13 と S-18 で生じる 3 本を含む) も、この案件で直します。
+- 語幹を付けた名前で、語幹と残りの部分に同じ語が重なる場合 (`sysStatStatTimestampTest.cc`、`etwSessionIntegrationSubscribeIntegrationTest.cc`) の扱いは、追加の [Q-040](261205-porter-test-diagnostics-discussion.md#q-040-語幹を付けた名前で同じ語が重なる場合のファイル名) で確定します。
 
 ### 経緯
 
 | 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
 | --- | --- | --- | --- | --- |
 | 2026-12-06 13:40 | [Q-024](261205-porter-test-diagnostics-discussion.md#q-024-複数のファイルを持つディレクトリの改名でのファイル名) | C: すべてのファイルの接頭辞を、新しいディレクトリ名に合わせる (推奨は A: ファイル名とスイート名を変えず、ディレクトリだけを改名する) | なし | 新規に決定 (名前が重なる場合、cjson の扱い、規範への明記は追加の Q-036 から Q-038 で確認) |
+| 2026-12-06 15:20 | [Q-037](261205-porter-test-diagnostics-discussion.md#q-037-ファイル名の接頭辞の規則の規範への明記) | B: 規範に明記して例を改め、改名しないディレクトリの 34 本もこの案件で直す (推奨) | なし | 決定を拡張 (規範への明記と、すべてのディレクトリへの適用。同じ語が重なる場合は追加の Q-040 で確認) |
+| 2026-12-06 15:20 | [Q-038](261205-porter-test-diagnostics-discussion.md#q-038-移し先のファイルと名前が重なる場合のファイル名) | A: 元のディレクトリ名のうち、移し先の対象を表す語以外の語を残し、別のファイルにする (推奨) | なし | 決定を補足 (名前が重なる場合の規則) |
 
 ## LADR-011 OS ごとに分けたソースのテスト
 
@@ -409,6 +414,7 @@ LADR-001 の範囲は、名前の文字の形 (`_`、ハイフン、先頭の大
 - cplat の OS ごとのソースは、ファイル全体を `#if defined(PLATFORM_LINUX)` または `#if defined(PLATFORM_WINDOWS)` で囲んでいます。1 回のビルドで中身がコンパイルされるのは、組のうち 1 本だけです。
 - 該当は cplat の 10 ディレクトリです (`runtime/processPriorityTest/`、`crypto/cryptoTest/`、`crypto/randomTest/`、`mmap/mmapTest/`、`sync/syncTest/`、`net/socketTest/`、`net/endpointTest/`、`runtime/stackLimitTest/`、`crt/tempDirTest/`、`crt/tempFileTest/`)。
 - `net/socketTest/` は、`socket_linux.c`、`socket_windows.c`、`socket_watch_linux.c`、`socket_watch_windows.c` の 4 本を `TEST_SRCS` に持ち、`socketTest.cc` (7600 行、86 件) の 1 本です。テスト関数名が `watch_` で始まるテストは 30 件です (2026-12-06、cplat 581c0bbf)。
+- OS ごとのソースを別々のディレクトリで試験し、ディレクトリ名に接尾辞を含めている既存のディレクトリが 16 あります。うち 14 は組の両方を試験し、cplat の `account/accountLsaWindowsTest/` (`account_lsa_windows.c`) と process-orchestration-sample の `ipcTransportPipeWindowsTest/` (`ipc_transport_pipe_windows.c`) は、組の片方しかないソースのテストです。同じ形の cplat の `runtime/stackLimitTest/`、`crt/tempDirTest/`、`crt/tempFileTest/` は、接尾辞を除いた名前です。
 
 ### 決定
 
@@ -417,13 +423,15 @@ LADR-001 の範囲は、名前の文字の形 (`_`、ハイフン、先頭の大
 - cplat の `net/socketTest/` を、`socketTest/` (`socket_linux.c`、`socket_windows.c`) と `socketWatchTest/` (`socket_watch_linux.c`、`socket_watch_windows.c`。新設) に分け、`socket_watch_*.c` を主に試験するテストを `socketWatchTest/` へ移します。
 - ほかの 9 ディレクトリは、規則に合うため、名前と形を変えません。
 - cplat の `clock/localTimeTest/` の `clock_local_rules_linux.c` と `clock_local_rules_windows.c` は、この規則で `clock/clockLocalRulesTest/` にまとめます (LADR-012)。
-- OS ごとのソースを別々のディレクトリで試験し、ディレクトリ名に接尾辞を含めている既存の 16 ディレクトリ (`promptLinuxTest` など) と、この規則の関係は、追加の [Q-039](261205-porter-test-diagnostics-discussion.md#q-039-os-の接尾辞を含む名前の既存のディレクトリの扱い) で確定します。
+- 組を OS ごとに別々のディレクトリで試験する形も、規則の中で認めます。その場合に限り、ディレクトリ名に OS の接尾辞を含めます。該当する既存の 14 ディレクトリ (cplat の `account/accountLinuxTest/` と `accountWindowsTest/`、`accountTokenLinuxTest/` と `accountTokenWindowsTest/`、`prompt/promptLinuxTest/` と `promptWindowsTest/`、`service/serviceLinuxTest/` と `serviceWindowsTest/`、`session/sessionLinuxTest/` と `sessionWindowsTest/`、porter の `cmd/linux/tcpServerLinuxTest/` と `cmd/windows/tcpServerWindowsTest/`、process-orchestration-sample の `ipcTransportUnixLinuxTest/` と `ipcTransportUnixWindowsTest/`) は変えません。
+- 組の片方しかないソースのテストは、接尾辞を除いた名前にそろえます。cplat の `account/accountLsaWindowsTest/` を `account/accountLsaTest/` に、process-orchestration-sample の `ipcTransportPipeWindowsTest/` を `ipcTransportPipeTest/` に改名し、中のファイル名とスイート名も LADR-010 の規則で改めます。
 
 ### 経緯
 
 | 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
 | --- | --- | --- | --- | --- |
 | 2026-12-06 13:40 | [Q-025](261205-porter-test-diagnostics-discussion.md#q-025-os-ごとに分けたソースのテストの名前と形) | A: OS の接尾辞を除いた名前をディレクトリ名とし、同じ語幹の OS ごとのソースを 1 つのディレクトリの `TEST_SRCS` に並べる規則を加える。`socketTest` は `socketTest` と `socketWatchTest` に分ける (推奨) | なし | 新規に決定 (接尾辞を含む名前の既存のディレクトリとの関係は追加の Q-039 で確認) |
+| 2026-12-06 15:20 | [Q-039](261205-porter-test-diagnostics-discussion.md#q-039-os-の接尾辞を含む名前の既存のディレクトリの扱い) | B: 別々のディレクトリで試験する形を規則の中で認め、片方しかないソースは接尾辞を除いた名前にそろえる (2 ディレクトリを改名) (推奨) | なし | 決定を補足 |
 
 ## LADR-012 主たる対象が名前から決まるディレクトリの残りのソース
 
@@ -550,16 +558,20 @@ LADR-001 の範囲は、名前の文字の形 (`_`、ハイフン、先頭の大
 
 - 該当は cjson の `test/src/cmd/cjsonTest/` の 1 ディレクトリだけです。`TEST_SRCS` は `prod/libsrc/cjson/jsonc/cJSON_JSONC.c` です。
 - 同じディレクトリのファイル名とスイート名は、すでに `cjsonJsoncTest` の形です。
+- 同じディレクトリの `cjsonTest.cc` (スイート `cjsonTest`、3 件) は、`cJSON.c` と `cJSON_Utils.c` (`ADD_SRCS`) の関数を呼び出し、`cJSON_JSONC.c` を試験していません。呼び出す関数は、ビルド済みの `cjson_app` ライブラリの公開ヘッダーにあります (2026-12-06、cjson 9a2d518)。
 
 ### 決定
 
 `cJSON_JSONC.c` のテスト ディレクトリ名は、語ごとに先頭だけを大文字にし、ほかを小文字にした `cmd/cjsonJsoncTest/` にします。変換の規則は、該当が 1 つだけのため、`how-to-test.md` に加えません。
+
+`cmd/cjsonTest/` の `cjsonJsoncTest.cc` (9 件) を、新設の `cmd/cjsonJsoncTest/` へ移し、`TEST_SRCS` と `ADD_SRCS` といまの設定を引き継ぎます。JSONC を試験していない `cjsonTest.cc` (3 件) は、ビルド済みライブラリの動作確認として `cmd/cjsonTest/` に残し、`TEST_SRCS` と `ADD_SRCS` を持たない `LIBS += cjson_app` の構成にします。このディレクトリは、LADR-017 の種類 1 として `integration/cjsonIntegrationTest/` へ移します。
 
 ### 経緯
 
 | 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
 | --- | --- | --- | --- | --- |
 | 2026-12-06 13:40 | [Q-030](261205-porter-test-diagnostics-discussion.md#q-030-大文字の続くソース名の-lowercamelcase-化) | A: `cjsonJsoncTest/` にする (推奨) | なし | 新規に決定 |
+| 2026-12-06 15:20 | [Q-036](261205-porter-test-diagnostics-discussion.md#q-036-cjson-の-cjsontestcc-の扱い) | A: `cjsonTest.cc` をビルド済みライブラリの動作確認として `cmd/cjsonTest/` に残し、JSONC の試験を `cmd/cjsonJsoncTest/` へ移す (推奨) | なし | 決定を補足 |
 
 ## LADR-017 TEST_SRCS を持たない integration の外のテスト
 
@@ -592,14 +604,20 @@ LADR-001 の範囲は、名前の文字の形 (`_`、ハイフン、先頭の大
 
 11 ディレクトリを、この案件の範囲に含めます。
 
-- 複数のコンポーネントを実際に動かす試験は、`test/src/integration/` へ移します。該当は、struct-meta の `structMetaCatalogTest/` (`struct_meta` と `cplat`) と、process-orchestration-sample の `ipcUnitTest/` (`process_orchestration` と `cplat`) の 2 つです。移した後の名前は、追加の [Q-035](261205-porter-test-diagnostics-discussion.md#q-035-integration-へ移すテストの名前) で確定します。
-- 規範の例外に当たらない残りの 9 ディレクトリ (ビルド済みライブラリの動作確認、ヘッダーだけの検査、mock の委譲の検査、公開 API 全件の契約の検査) の扱いは、追加の [Q-034](261205-porter-test-diagnostics-discussion.md#q-034-test_srcs-を持たないテストの残りの扱い) で確定します。
+- 複数のコンポーネントを実際に動かす試験は、`test/src/integration/` へ移します。該当は、struct-meta の `structMetaCatalogTest/` (`struct_meta` と `cplat`) と、process-orchestration-sample の `ipcUnitTest/` (`process_orchestration` と `cplat`) の 2 つです。
+- ビルド済みライブラリの動作確認 (種類 1) も、`test/src/integration/` へ移します。該当は、cjson の `cmd/cjsonJsoncDynamicLoadTest/`、`cmd/cjsonIntegerTest/`、`cmd/cjsonTest/` (LADR-016 の後)、lua の `cmd/luaTest/`、sqlite の `cmd/sqliteTest/`、zlib の `cmd/zlibTest/` です。`integration/` を持たない app には `integration/makefile` を新設し、空になる lua と sqlite の `cmd/` は削除します。
+- `integration/` へ移すテストの名前は、末尾を `IntegrationTest` にそろえます (`structMetaCatalogIntegrationTest`、`ipcIntegrationTest`、`cjsonJsoncDynamicLoadIntegrationTest`、`cjsonIntegerIntegrationTest`、`cjsonIntegrationTest`、`luaIntegrationTest`、`sqliteIntegrationTest`、`zlibIntegrationTest`)。ファイル名とスイート名は LADR-010 の規則に従います。
+- `how-to-test.md` の「TEST_SRCS を空にしない」の例外は、ライブラリ全体を対象とする検査と、ヘッダーだけで実装された対象の検査の 2 つにします。ヘッダーだけの検査 (種類 2) のディレクトリ名は、ヘッダーのファイル名から導きます。cplat の `base/platformFeatureTest/` を `base/platformTest/` に改名し、`sync/atomicTest/` は変えません。
+- mock の委譲の検査 (種類 3) の cplat の `crt/parseMockTest/` は削除します。
+- 公開 API 全件の契約の検査 (種類 4) の cplat の `errorContractTest/` は、ライブラリ全体を対象とする検査として変えません。
 
 ### 経緯
 
 | 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
 | --- | --- | --- | --- | --- |
 | 2026-12-06 13:40 | [Q-031](261205-porter-test-diagnostics-discussion.md#q-031-test_srcs-を持たない-integration-の外のテスト) | B: 範囲に含め、結合の試験は `integration/` へ移す。残りの扱いは追加の確認項目で決める (推奨は A: この案件の範囲外とし、残課題一覧に記録する) | なし | 新規に決定 (移した後の名前を Q-035、残りの扱いを Q-034 で確認) |
+| 2026-12-06 15:20 | [Q-034](261205-porter-test-diagnostics-discussion.md#q-034-test_srcs-を持たないテストの残りの扱い) | B: 例外を「ライブラリ全体の検査」と「ヘッダーだけの検査」に限る。種類 1 は `integration/` へ移し、種類 2 はヘッダー名から名前を導き、種類 3 は削除し、種類 4 は残す (推奨) | なし | 決定を補足 |
+| 2026-12-06 15:20 | [Q-035](261205-porter-test-diagnostics-discussion.md#q-035-integration-へ移すテストの名前) | B: 末尾を `IntegrationTest` にそろえた名前にする (推奨) | なし | 決定を補足 |
 
 ## LADR-018 追加のサブモジュールとタグの移動の案件の順序
 
@@ -608,7 +626,7 @@ LADR-001 の範囲は、名前の文字の形 (`_`、ハイフン、先頭の大
 
 ### 背景と課題
 
-範囲の拡大で、サブモジュールの cjson と zlib (回答によって lua、sqlite) が書き込み先に加わりました。案件 261205-test-tag-placement も、これらのサブモジュールのテスト ファイルの確認のタグを移すため、書き込みの順序を決める必要がありました。
+範囲の拡大で、サブモジュールの cjson、zlib、lua、sqlite が書き込み先に加わりました (lua と sqlite は LADR-017)。案件 261205-test-tag-placement も、これらのサブモジュールのテスト ファイルの確認のタグを移すため、書き込みの順序を決める必要がありました。
 
 ### 得られた事実
 
