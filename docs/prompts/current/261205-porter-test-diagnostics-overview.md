@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-06 11:55:00 JST
+最終更新日時: 2026-12-06 13:08:04 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: 対策元の残課題一覧 `../../../../general/docs/prompts/current/261130-consumable-backlog-items-phase2-backlog.md` (BL-002)、`../../../../general/docs/prompts/current/261203-past-backlog-inventory-backlog.md` (BL-023)、`261203-past-backlog-inventory-backlog.md` (BL-012)。削除されている場合があります。
@@ -42,7 +42,7 @@
 - 🚫 3. 最終決定事項 (最終仕様) の作成と承認の受付
     - ✅ 3.1. `261205-porter-test-diagnostics-design.md` の作成 (対策元の 3 項目の状態を「対応中」へ更新)
     - ✅ 3.2. 最終仕様における受入条件と整合性の確認 (受入条件は AC-01 から AC-20。改名の表 R-01 から R-18 と分割の表 S-01 から S-20 を、走査の結果と照合)
-    - 🚫 3.3. 対話セッションにおける最終仕様の承認の受付 (第 2 ゲート) (停止理由: 追加した Q-021、Q-022、Q-023 の回答待ち) ← **CURRENT**
+    - 🚫 3.3. 対話セッションにおける最終仕様の承認の受付 (第 2 ゲート) (停止理由: 2026-12-06 13:08 に記録した追加の Q の回答を、簡易 ADR と最終仕様へ反映中。反映の後に統括が承認を依頼する) ← **CURRENT**
 - ⏸️ 4. 承認された最終仕様に従った作業の実施
     - ⏸️ 4.1. 命名の規則の正本への記載 (`framework/testfw/docs/how-to-test.md`。案件 261204-managed-system の testfw のコミットの後)
     - ⏸️ 4.2. 変更前のテストの一覧、件数、`results.md` の保存 (改名と分割の対象のテスト ディレクトリ。前後の比較に使用)
@@ -128,9 +128,9 @@
 | [Q-018](261205-porter-test-diagnostics-discussion.md#q-018-auth_test-の分割後のスイート名) | auth_test の分割後のスイート名 | 解決済み | Q-001、Q-009 | LADR-007 |
 | [Q-019](261205-porter-test-diagnostics-discussion.md#q-019-改名と分割のコミットの分け方) | 改名と分割のコミットの分け方 | 解決済み | Q-001、Q-009 | LADR-008 |
 | [Q-020](261205-porter-test-diagnostics-discussion.md#q-020-override-sampleiotest-の名前の扱い) | override-sampleIoTest の名前の扱い | 解決済み | Q-007、Q-021 | LADR-001 |
-| [Q-021](261205-porter-test-diagnostics-discussion.md#q-021-override-sample-のテストを規則に合わせる形) | override-sample のテストを規則に合わせる形 | 未回答 | Q-007、Q-020、Q-022 | 未反映 |
-| [Q-022](261205-porter-test-diagnostics-discussion.md#q-022-ディレクトリ名と対象ソースの対応の不適合の扱い) | ディレクトリ名と対象ソースの対応の不適合の扱い | 未回答 | Q-001、Q-020、Q-021 | 未反映 |
-| [Q-023](261205-porter-test-diagnostics-discussion.md#q-023-staticaccesstest-の規則との違いの書き方) | staticAccessTest の規則との違いの書き方 | 未回答 | Q-010、Q-012 | 未反映 |
+| [Q-021](261205-porter-test-diagnostics-discussion.md#q-021-override-sample-のテストを規則に合わせる形) | override-sample のテストを規則に合わせる形 | 解決済み | Q-007、Q-020、Q-022 | 未反映 |
+| [Q-022](261205-porter-test-diagnostics-discussion.md#q-022-ディレクトリ名と対象ソースの対応の不適合の扱い) | ディレクトリ名と対象ソースの対応の不適合の扱い | 解決済み | Q-001、Q-020、Q-021 | 未反映 |
+| [Q-023](261205-porter-test-diagnostics-discussion.md#q-023-staticaccesstest-の規則との違いの書き方) | staticAccessTest の規則との違いの書き方 | 解決済み | Q-010、Q-012 | 未反映 |
 
 ## 対象成果物と合意版
 
@@ -159,6 +159,7 @@
 | 2026-12-05 23:40 | 最終仕様の案の監査と追加の Q | 最終仕様の案に、回答で決まっていない自明でない判断が 10 件残っていたため、Q-011 から Q-020 を追加し、検討用 Markdown を版 3 にした。最終仕様の該当箇所は「未決定」の注記に置き換えた。状態を「検討中」に戻し、回答を最終仕様に反映してから承認を依頼する |
 | 2026-12-06 11:31 | 追加の Q の回答の記録 | 追加の Q 10 件の回答を記録した。簡易 ADR と最終仕様へ反映する |
 | 2026-12-06 11:55 | 回答の反映と追加の Q | Q-011 から Q-020 の回答を簡易 ADR (LADR-001、LADR-002、LADR-003、LADR-005、LADR-007 に追記し、LADR-008 を新設) と最終仕様に反映した。Q-020 C の具体的な形を決める Q-021、反映の後の点検で見つかった自明でない判断 (ディレクトリ名と対象ソースの対応の不適合 35 ディレクトリなどの扱いを Q-022、`staticAccessTest` の例外の書き方を Q-023) を追加し、検討用 Markdown を版 4 にした。最終仕様の該当箇所は「未決定」の注記を残した |
+| 2026-12-06 13:08 | 追加の Q の回答の記録 | 追加の Q 3 件の回答を記録した。簡易 ADR と最終仕様へ反映する |
 
 ## 反映と検証の記録
 

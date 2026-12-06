@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 検討用 Markdown (discussion)
-最終更新日時: 2026-12-06 11:55:00 JST
+最終更新日時: 2026-12-06 13:08:04 JST
 最終更新エージェント: claude code (Fable 5.2) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-overview.md` (全体管理文書)。削除されている場合があります。
@@ -1310,7 +1310,7 @@ porter の `auth_test.cc` の 4 つのスイートの新しい名前を、どの
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -1366,11 +1366,22 @@ porter の `auth_test.cc` の 4 つのスイートの新しい名前を、どの
 選択方式: 単一選択
 
 - [ ] A: 統合し、`override-sampleTest/` に `override-sampleTest.cc` と `override-sampleIoTest.cc` を置く。ハイフンを含むソースのテストでファイルを分ける場合の名前の規則を `how-to-test.md` に加える。
-- [ ] B: (推奨) 単体の試験を `override-sampleTest/override-sampleTest.cc` (スイート `override_sampleTest`) にし、結合の試験を `integration/overrideSampleIntegrationTest/overrideSampleIntegrationTest.cc` (スイート `overrideSampleIntegrationTest`) へ移す。
+- [x] B: (推奨) 単体の試験を `override-sampleTest/override-sampleTest.cc` (スイート `override_sampleTest`) にし、結合の試験を `integration/overrideSampleIntegrationTest/overrideSampleIntegrationTest.cc` (スイート `overrideSampleIntegrationTest`) へ移す。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 13:07:25 JST
+
+**Assessment**
+
+選択は B (推奨) です。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 13:07: 回答 (B)。解決済み。
 
 **Recommendation**
 
@@ -1386,7 +1397,7 @@ porter の `auth_test.cc` の 4 つのスイートの新しい名前を、どの
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -1416,11 +1427,22 @@ porter の `auth_test.cc` の 4 つのスイートの新しい名前を、どの
 
 - [ ] A: (推奨) この案件では直さず、残課題一覧へ記録する。AC-02 の判定の範囲を明記する。
 - [ ] B: `structMetaSampleIoTest` だけを `structMetaSampleTest` に改名し、残りは残課題一覧へ記録する。
-- [ ] C: 3 種類の不適合を、すべてこの案件で直す。
+- [x] C: 3 種類の不適合を、すべてこの案件で直す。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 13:07:25 JST
+
+**Assessment**
+
+選択は C です。推奨と異なり、3 種類の不適合 (ディレクトリ名と対象ソースの不対応、TEST_SRCS が 2 本以上、1 本のソースを複数のディレクトリが対象にする) をすべてこの案件で直します。範囲が広がるため、規範で名前を一意に決められない形 (OS ごとに分けたソースなど) の扱いは、追加の Q で確認します。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 13:07: 回答 (C)。解決済み。
 
 **Recommendation**
 
@@ -1436,7 +1458,7 @@ porter の `auth_test.cc` の 4 つのスイートの新しい名前を、どの
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -1467,10 +1489,21 @@ porter の `auth_test.cc` の 4 つのスイートの新しい名前を、どの
 
 - [ ] A: `how-to-test.md` には書かず、最終仕様の AC-02 の判定だけで例外として扱う。
 - [ ] B: (推奨) `how-to-test.md` の 161 行目の後に、この例が規則の例外であることを書く。
-- [ ] D: その他
+- [x] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
-その他の回答 / 補足:
+その他の回答 / 補足: app/tutorial/test/src/static-access/ を規範に合わせることを優先したい。
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 13:07:25 JST
+
+**Assessment**
+
+選択は D です。補足は「app/tutorial/test/src/static-access/ を規範に合わせることを優先したい。」です。規則の例外を設けず、規範の「ディレクトリ名を対象ソースに一致させる」に従い、対象ソース `samplestatic.c` から `samplestaticTest/samplestaticTest.cc` (スイート `samplestaticTest`) とします。Q-012 の回答 (B、`staticAccessTest`) は、この回答で置き換えます。`how-to-test.md` の 161 行目の例も、この名前に改めます。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 13:07: 回答 (D)。解決済み。
 
 **Recommendation**
 
