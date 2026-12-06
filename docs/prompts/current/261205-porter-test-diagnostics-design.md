@@ -1,8 +1,8 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 最終仕様 (design)
-最終更新日時: 2026-12-05 23:40:00 JST
-最終更新エージェント: claude code (Fable 5.2) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
+最終更新日時: 2026-12-06 11:55:00 JST
+最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-overview.md` (全体管理文書)、`261205-porter-test-diagnostics-discussion.md` (検討用 Markdown)、`261205-porter-test-diagnostics-lightadr.md` (簡易 ADR)。いずれも削除されている場合があります。
 再開手順: このファイルを開いたエージェントは、作業の前に agree-before-implement スキルを読み込んでください。上流文書の全体管理文書が存在する場合は、その再開手順に従って進行位置を確認し、決定事項を簡易 ADR で、判断の経緯を検討用 Markdown の Q&A で確認します。存在しない場合は、この文書を単体の最終仕様として扱います。最終更新エージェントのセッション情報や稼働 OS・最終更新日時が参照可能であれば再開時のコンテキストや環境差分の把握に利用し、別エージェントや別環境・別 OS からの引き継ぎ、担当変更によりセッションが見つからない場合も異常とせず、文書の記載から継続してください。
@@ -27,7 +27,7 @@
 | 区分 | 内容 | 規模 |
 | --- | --- | --- |
 | 命名の規則の明記 | `framework/testfw/docs/how-to-test.md` に、ファイル名とスイート名の規則と、ハイフンを含むソースのテストの規則を明記 | 1 ファイル |
-| 改名 | ディレクトリ名、ファイル名、スイート名の変更 | 10 ディレクトリ、スイート 25 個 (porter 7、cplat 4、ルートの app 14) |
+| 改名 | ディレクトリ名、ファイル名、スイート名の変更 | 10 ディレクトリ、スイート 25 個 (porter 7、cplat 4、ルートの app 14)。このほか、`override-sample` の `test/src/cmd/` の 2 ディレクトリ (R-19。規模は Q-021 の回答で確定) |
 | 分割 | 複数のスイートを持つファイルを、スイートごとのファイルへ分割 | 20 本を 50 本へ (porter 5 本を 15 本、cplat 14 本を 32 本、ルートの app 1 本を 3 本) |
 | 結合テストの診断 | porter の結合テストの、待機の失敗時の子プロセスの出力の提示と、`-l ERROR` の指定 | `porterSendRecvTest.cc` の待機 23 か所 |
 | p7 の診断と調査 | `porter-bench.cc` の失敗のメッセージの分離と、Linux と Windows での反復 | 1 ファイルと、反復の実行 |
@@ -36,7 +36,11 @@
 
 ### 対象外
 
-- ハイフンを含むコマンドのテストの 19 ディレクトリ (cplat の `test/src/cmd/` の 12、ルートの app の 7) の、ディレクトリ名とファイル名の変更。明記する規則に合っているため、変更しません。
+- ハイフンを含むコマンドのテストの 19 ディレクトリ (cplat の `test/src/cmd/` の 12、ルートの app の 7) のうち、`override-sample` の 2 つ (R-19) を除く 17 ディレクトリの、ディレクトリ名とファイル名の変更。明記する規則に合っているため、変更しません。
+- テスト ディレクトリ名と対象ソースのファイル名の対応、およびソース 1 本につきテスト ディレクトリ 1 つの規則に合わないテスト (改名の表の対象を除く)。
+
+    > [!IMPORTANT]
+    > 未決定。上の対象外の項目は仮の案です。この不適合 (`TEST_SRCS` が 1 本で対応しない 35 ディレクトリ、`TEST_SRCS` が 2 本以上の 28 ディレクトリ、複数のディレクトリが対象にする 12 本のソース) の扱いは、検討用 Markdown の確認項目 Q-022 の回答で確定します。
 - `porter-test` の出力の契約の変更。起動の失敗時に OS のエラーを常に標準エラーへ出す変更は行いません。
 - testfw のプロセス制御 (`framework/testfw/include/processController.h` と実装) の変更。
 - テスト関数名 (`TEST` 系のマクロの第 2 引数) の命名の統一。
@@ -71,10 +75,15 @@ test/src/cmd/sample-commandTest/
    +- sample-commandTest.cc   TEST_F(sample_commandTest, ...)
 ```
 
-「ファイル内に閉じた関数は inject で到達させる」の節 (161 行目) の例のパス `app/example/test/src/static-access/` を、改名の後の `app/tutorial/test/src/samplestaticTest/` に改めます。
+「ファイル内に閉じた関数は inject で到達させる」の節 (161 行目) の例のパス `app/example/test/src/static-access/` を、改名の後の `app/tutorial/test/src/staticAccessTest/` (R-17) に改めます。
 
 > [!IMPORTANT]
-> 未決定。`app/override-sample/test/src/cmd/override-sampleIoTest/` は、ソースのファイル名と `Test` の間に `Io` が入っており、上の規則に厳密には合いません。この名前の扱い (規則に「`Test` の前に語を加えてよい」と明記するか、残課題にするか、改名するか) は、検討用 Markdown の確認項目 Q-020 の回答で確定します。
+> 未決定。`staticAccessTest` が「ディレクトリ名を対象ソースに一致させる」の例外であることを 161 行目の後に書くかどうかは、検討用 Markdown の確認項目 Q-023 の回答で確定します。
+
+`app/override-sample/test/src/cmd/override-sampleIoTest/` は、ソースのファイル名と `Test` の間に `Io` が入っており、上の規則に合いません。規則に語を加えることはせず、2 つのテスト ディレクトリ (`override-sampleTest/` と `override-sampleIoTest/`) を規則に合う形へ改名または統合します (R-19)。
+
+> [!IMPORTANT]
+> 未決定。R-19 の具体的な形は、検討用 Markdown の確認項目 Q-021 の回答で確定します。統合する案 (Q-021 の案 A) の場合は、ハイフンを含むソースのテスト ディレクトリでファイルを分けるときの名前 (「ソースのファイル名 + 語 + `Test`」) を、上の規則に加えます。
 
 ### 改名
 
@@ -135,32 +144,28 @@ test/src/cmd/sample-commandTest/
 | R-14 | `app/struct-meta/test/src/structMetaPatchTest/structMetaPatchTest.cc` | 変更なし | `StructMetaPatchTest` を `structMetaPatchTest` (18) |
 | R-15 | `app/process-orchestration-sample/test/src/libprocess_orchestrationTest/ipcUnitTest/ipcUnitTest.cc` | 同じディレクトリの 3 本 (分割は S-20) | `IpcBackendTest` を `ipcBackendTest` (12)、`IpcLinuxRawTest` を `ipcLinuxRawTest` (3)。`ipcUnitTest` (1) は変更なし |
 | R-16 | `app/tutorial/test/src/param-test/param-test1.cc`、`param-test2.cc`、`param-test3.cc` | `app/tutorial/test/src/paramTest/paramTest1Test.cc`、`paramTest2Test.cc`、`paramTest3Test.cc` | `ParamTest1Test` を `paramTest1Test` (1)、`ParamTest2Test` を `paramTest2Test` (1)、`ParamTest3Test` を `paramTest3Test` (1) |
-| R-17 | `app/tutorial/test/src/static-access/static-access.cc` | `app/tutorial/test/src/samplestaticTest/samplestaticTest.cc` | `test_static_access` を `samplestaticTest` (1) |
+| R-17 | `app/tutorial/test/src/static-access/static-access.cc` | `app/tutorial/test/src/staticAccessTest/staticAccessTest.cc` | `test_static_access` を `staticAccessTest` (1) |
 | R-18 | `app/subfolder-sample/test/src/libsubfolder-sampleTest/subfolder-sampleTest/subfolder_a/subfolder-sampleTest_a.cc`、`subfolder_b/subfolder-sampleTest_b.cc` | 同じディレクトリの `subfolder-sampleATest.cc`、`subfolder-sampleBTest.cc` | `subfolder_sampleTest_a` を `subfolder_sampleATest` (1)、`subfolder_sampleTest_b` を `subfolder_sampleBTest` (1) |
+| R-19 | `app/override-sample/test/src/cmd/override-sampleTest/override-sampleTest.cc` (`override_sampleTest`、7)、`app/override-sample/test/src/cmd/override-sampleIoTest/override-sampleIoTest.cc` (`override_sampleIoTest`、9) | 未決定。Q-021 の回答で確定 | 未決定。Q-021 の回答で確定 |
 
 - R-09 は、サブ手順 `libbase_lifecycleTest.SetUp` の名前も変えます。
 - R-10 は、サブ手順 `shared_and_static_addTest.SetUp` の名前も変えます。
 - R-12 と R-13 は、どちらのスイートもフィクスチャを持たない `TEST` で定義されており、テスト関数名の重複はありません。
 - R-14 は、サブ手順 `StructMetaPatchTest.expect_inputs` (定義 1 か所、参照 11 か所) の名前も変えます。
-- R-17 は、対象ソースが `sample-static-lib/samplestatic.c` のため、ディレクトリ名をソースのファイル名から導きます。あわせて、次の参照を更新します。
+- R-16 は、対象ソースを持たないため、いまの名前を lowerCamelCase にして `Test` を付けます (確認項目 Q-011 の回答)。試験対象のクラス (`ParamTest1` など) の名前は変えません。
+- R-17 は、対象ソース (`sample-static-lib/samplestatic.c`) ではなく、チュートリアルの主題 (static へのアクセス) を示す機能名から導きます (確認項目 Q-012 の回答)。規範の「対象ソースが担う代表的な関数名や機能名をディレクトリ名にしません」の例外として扱い、AC-02 の判定から除きます。あわせて、次の参照を更新します。
 
     | ファイル | 内容 |
     | --- | --- |
-    | `app/tutorial/test/src/static-access/makepart.mk` (移動後は `samplestaticTest/makepart.mk`) | 7 行目の `INCDIR` のパス |
+    | `app/tutorial/test/src/static-access/makepart.mk` (移動後は `staticAccessTest/makepart.mk`) | 7 行目の `INCDIR` のパス |
     | `app/tutorial/test/src/static-access/README.md` (移動後) | 見出し、ファイル名、スイート名、`cd` のパス (1、17、120 行目など) |
     | `app/tutorial/test/src/static-access/sample-static-lib/README.md` (移動後) | 7、52、74 行目 |
     | `app/tutorial/README.md` | 10 行目のリンク |
     | `framework/testfw/docs/how-to-test.md` | 161 行目の例のパス |
     | `.vscode/c_cpp_properties.json` | 65 行目と 145 行目。`framework/makefw/bin/sync_c_cpp_properties.sh --write` で同期し、手作業では編集しません |
 
-- R-18 のディレクトリ `subfolder-sampleTest/` と `subfolder-sampleTest.cc` (スイート `subfolder_sampleTest`) は変えません。
-
-> [!IMPORTANT]
-> 未決定。R-16、R-17、R-18 の新しい名前は、検討用 Markdown の確認項目 Q-011 (R-16)、Q-012 (R-17)、Q-013 (R-18) の回答で確定します。表の名前は、次の考え方による仮の案です。
->
-> - R-16: `param-test` は対象ソースを持たないため、いまの名前を lowerCamelCase にして `Test` を付けます。
-> - R-17: 対象ソースのファイル名 (`samplestatic.c`) から導きます。機能名から導く `staticAccessTest` は、「対象ソースが担う機能名をディレクトリ名にしません」という規範に合わないため、採りません。
-> - R-18: このテストは、ライブラリ `libsubfolder-sample` の 3 本のソース (`func.c`、`subfolder_a/func_a.c`、`subfolder_b/func_b.c`) を 1 つの実行ファイルで試験する例です。単一の対象ソースを持たないため、ライブラリ名に `Test` を付けたいまのディレクトリ名を保ち、ファイル名とスイート名の末尾を `Test` にそろえます。
+- R-18 のディレクトリ `subfolder-sampleTest/` と `subfolder-sampleTest.cc` (スイート `subfolder_sampleTest`) は変えません (確認項目 Q-013 の回答)。このテストは、ライブラリ `libsubfolder-sample` の 3 本のソース (`func.c`、`subfolder_a/func_a.c`、`subfolder_b/func_b.c`) を 1 つの実行ファイルで試験する例で、単一の対象ソースを持たないテストとして扱い、ディレクトリ名を AC-02 の判定から除きます。
+- R-19 は、`override-sample` のコマンドのテストを、規則に合う形へ改名または統合します (確認項目 Q-020 の回答)。`override-sampleTest/` は `TEST_SRCS` を持たず、ビルド済みのコマンドを子プロセスとして起動する結合の試験です。`override-sampleIoTest/` は `override-sample.c` を対象ソースとする単体の試験です。2 つのディレクトリ名とスイート名は、テスト ディレクトリの外から参照されていません (`git grep` で確認)。
 
 `framework/testfw/bin_test/test_results_markdown.py` の 146 行目の文字列 `test_static_access.test` は、Markdown の変換の入力の例で、tutorial のスイートを参照していないため、変えません。
 
@@ -170,12 +175,10 @@ test/src/cmd/sample-commandTest/
 
 - 新しいファイル名は、スイート名に `.cc` を付けた名前です。元のファイルと同じ名前のスイートは、元のファイルに残します。この割り当ては、規範の「テスト ファイル名とスイート名は一致させ、1 ファイルに 1 スイートのみを配置します」から一意に決まります。
 - スイート名、テスト関数名、テストの本体、確認のタグは変えません (R-02 と R-15 のスイート名の変更を除く)。
-- 複数のスイートが共有するフィクスチャ、補助関数、型、サブ手順の定義は、同じテスト ディレクトリのヘッダーへ移し、各ファイルから相対パスで取り込みます。ヘッダーへ移すことは、サブ手順の入力が「対象ディレクトリのテスト ソース、相対パスで取り込む補助ヘッダー」に限られること (`framework/testfw/docs/test-subprocedures.md`) から決まります。ヘッダーの名前は `<元のファイル名のベース>Support.h` です (例: `potrSendThreadTestSupport.h`)。既存のヘッダー (`traceFileRegistryTest.h` など) は、そのまま使います。
+- 複数のスイートが共有するフィクスチャ、補助関数、型、サブ手順の定義は、同じテスト ディレクトリのヘッダーへ移し、各ファイルから相対パスで取り込みます。ヘッダーへ移すことは、サブ手順の入力が「対象ディレクトリのテスト ソース、相対パスで取り込む補助ヘッダー」に限られること (`framework/testfw/docs/test-subprocedures.md`) から決まります。ヘッダーの名前は `<元のファイル名のベース>Support.h` です (例: `potrSendThreadTestSupport.h`。確認項目 Q-017 の回答)。既存のヘッダー (`traceFileRegistryTest.h` など) は、そのまま使います。
 - 複数のスイートが共有するファイル スコープの変数は、ヘッダーに `extern` の宣言を置き、定義は元のファイルと同じ名前の `.cc` に 1 つだけ置きます。分割の前と同じく、1 つの実行ファイルの中で 1 つの実体を共有するため、テストの動作は変わりません。
 - 1 つのスイートだけが使う定義は、そのスイートのファイルに置きます。
-
-> [!IMPORTANT]
-> 未決定。共有のヘッダーの名前の形 (`<元のファイル名のベース>Support.h`) は、検討用 Markdown の確認項目 Q-017 の回答で確定します。S-05 の分割後の 4 つのスイートとファイルの名前 (`potrAuthTest` など。改名の表の R-02) は、確認項目 Q-018 の回答で確定します。
+- S-05 の分割後の 4 つのスイートとファイルの名前 (`potrAuthTest`、`potrAuthSuccessTest`、`potrAuthRejectionTest`、`potrAuthTransportTest`。改名の表の R-02) は、確認項目 Q-018 の回答によります。
 
 - ディレクトリ内のすべての `.cc` がビルド対象のため、`makepart.mk` は変えません。
 
@@ -232,10 +235,7 @@ S-05 は、`__FILE__` から `data/` のパスを求める補助関数 (26 行�
 - 移動の前に、変更前の状態で対象のテスト ディレクトリの局所テストを実行し、テストの一覧と件数、各テストの `results.md` を、セッション用の一時ディレクトリへ保存します。受入条件の前後の比較に使います。
 - 移動の後、変更前のディレクトリに残る未追跡の生成物 (`obj/`、`bin/`、`results/`) は、ディレクトリごと削除します。Windows 側の作業ツリーにも、同じディレクトリが残ります。Windows 側のセッションへの依頼に、削除の手順を含めます。
 - 新しい `.cc` には clang-format を適用します。
-- リポジトリごとに、改名のコミットと分割のコミットを分けます。コミットは統括が行います。
-
-> [!IMPORTANT]
-> 未決定。改名と分割のコミットを分けるかどうかは、検討用 Markdown の確認項目 Q-019 の回答で確定します。
+- リポジトリごとに、改名のコミットと分割のコミットを分けます (確認項目 Q-019 の回答)。改名のコミットの時点でも、ビルドとテストが通る状態にします。コミットは統括が行います。
 
 ### 結合テストの待機の失敗の診断
 
@@ -261,11 +261,8 @@ S-05 は、`__FILE__` から `data/` のパスを求める補助関数 (26 行�
 #### 置き換えと起動の引数
 
 - `"受信待機中"` を待つ 23 か所の `tryWaitForOutput(<ハンドル>, "受信待機中", ...)` を、`waitForChildOutput(<ハンドル>, "受信待機中", ...)` に置き換えます。確認のタグの文は、関数名に合わせて直します。
-- その待機の対象である受信側の起動のうち、`-l` を指定していないものに、`-l ERROR` を加えます。`-l` を指定している起動 (1007 行目の `-l INFO` など) は変えません。
+- その待機の対象である受信側の起動のうち、`-l` を指定していないものに、`-l ERROR` を加えます (確認項目 Q-016 の回答)。`-l` を指定している起動 (1007 行目の `-l INFO` など) と、送信側の起動は変えません。
 - `-l ERROR` でトレースの行が増えるため、子プロセスの出力を検査している既存の確認への影響を、着手時に確かめます。影響が見つかった場合は、作業を止めて、扱いを確認項目として追加します。
-
-> [!IMPORTANT]
-> 未決定。`-l ERROR` を加える起動の範囲 (`"受信待機中"` を待つ対象の受信側だけか、`-l` を指定していないすべての起動か) は、検討用 Markdown の確認項目 Q-016 の回答で確定します。上の記載は、受信側だけに加える仮の案です。
 
 > [!NOTE]
 > `porter-test` は、サービスを開けなかった場合に、ログ レベルによらず porter のエラーの名前を標準エラーへ出します (`porter-test.c` の `print_open_failure()`、1862 行目から)。ポートが使用中であるなどの OS のエラーはトレースにだけ出るため、`-l ERROR` を指定して、失敗の理由を子プロセスの出力に含めます。
@@ -305,17 +302,13 @@ S-05 は、`__FILE__` から `data/` のパスを求める補助関数 (26 行�
 | p7 から p7 (同じポート) | p7 の終了の直後に、同じ `--port` で p7 を起動する |
 | p7 から p7 (別のポート) | p7 の終了の直後に、別の `--port` で p7 を起動する |
 
+- 反復の 1 回は、並びの 1 組の起動 (単独は 1 回の起動、ほかは 2 回の起動) です。並びごとに 50 回、1 つの環境で 250 回行います (確認項目 Q-014 の回答)。
+- `porter-bench` には `--cond` と `--port` だけを指定し、ほかのオプションは既定値にします (確認項目 Q-015 の回答)。「同じポート」は 2 回とも既定の 19000 を使い、「別のポート」は 2 回目に 19500 を指定します。19500 は、1 回目の起動が使うポート (基準ポート + 回 × 10。`--runs` の既定値 5 で 19000 から 19041) と重ならない値で、ほかの値を選んでも調査の結果に影響しないため、確認項目にしていません。
 - 反復は、Linux (WSL) と Windows の両方で行います。Windows は、Windows 側のセッションへ依頼します。
 - 記録する項目は、並び、回、終了コード、標準エラーの `[P7]` の行、CSV の生成の有無です。
 - 待機を足すだけの変更で解消と判定しません。
 - 原因を特定できた場合は、修正の内容を確認項目として追加します。再現しなかった場合は、診断を追加済みで再発待ちの状態で完了とし、その旨をこの案件の残課題一覧に記録します。
 - 反復は CPU を取り合うため、ほかのビルドやテストと同時に実行しません。実行の時間帯は統括が調整します。
-
-> [!IMPORTANT]
-> 未決定。反復の回数は検討用 Markdown の確認項目 Q-014、p6 と p7 のオプションは確認項目 Q-015 の回答で確定します。次は仮の案です。
->
-> - 回数: 並びごとに 20 回、環境ごとに 100 回。過去の記録は、Windows の単独の起動 10 回が成功、連続した起動での失敗が Windows 3 回と Linux 1 回です。失敗の頻度は分かっていないため、単独の 10 回の 2 倍を案としました。
-> - オプション: `--cond` と `--port` のほかは既定値。過去に失敗したときのオプションは記録が見つからないため、既定値を案としました。
 
 ## 書き込み先のファイル
 
@@ -323,7 +316,7 @@ S-05 は、`__FILE__` から `data/` のパスを求める補助関数 (26 行�
 
 | ファイル | 変更 |
 | --- | --- |
-| `docs/how-to-test.md` | 「ディレクトリ名を対象ソースに一致させる」と「テスト ファイルとスイート名を一致させる」への規則の追記、161 行目の例のパスの更新 |
+| `docs/how-to-test.md` | 「ディレクトリ名を対象ソースに一致させる」と「テスト ファイルとスイート名を一致させる」への規則の追記、161 行目の例のパスの更新。例外の注記 (Q-023) とファイルを分ける場合の名前の規則 (Q-021 の案 A) は、回答で確定 |
 
 testfw のコードは変えません。
 
@@ -357,7 +350,8 @@ cplat の `prod/`、`mock_cplat`、`exportTest` は変えません。
 | `app/calc/test/src/cmd/shared-and-static-calcTest/shared-and-static-calcTest.cc`、`app/service-sample/test/src/cmd/service-sampleTest/service-sampleTest.cc` | スイート名の変更 (R-10、R-11) |
 | `app/struct-meta/test/src/jsonDecodeTest/jsonDecodeTest.cc`、`jsonEncodeTest/jsonEncodeTest.cc`、`structMetaPatchTest/structMetaPatchTest.cc` | スイート名の変更 (R-12 から R-14) |
 | `app/process-orchestration-sample/test/src/libprocess_orchestrationTest/ipcUnitTest/` | スイート名の変更と分割 (R-15、S-20)。新しい `.cc` は 2 本 |
-| `app/tutorial/test/src/param-test/`、`app/tutorial/test/src/static-access/`、`app/tutorial/README.md` | 改名と参照の更新 (R-16、R-17) |
+| `app/tutorial/test/src/param-test/` (`paramTest/` へ)、`app/tutorial/test/src/static-access/` (`staticAccessTest/` へ)、`app/tutorial/README.md` | 改名と参照の更新 (R-16、R-17) |
+| `app/override-sample/test/src/cmd/override-sampleTest/`、`override-sampleIoTest/` | 改名または統合 (R-19)。書き込み先 (`test/src/integration/` の新設の有無を含む) は Q-021 の回答で確定 |
 | `app/subfolder-sample/test/src/libsubfolder-sampleTest/subfolder-sampleTest/subfolder_a/`、`subfolder_b/` の `.cc` | ファイルの改名 (R-18) |
 | `.vscode/c_cpp_properties.json` | 同期スクリプトによる更新 (R-17) |
 | サブモジュールの参照 (porter、cplat、testfw) | 各サブモジュールのコミットの後に更新 |
@@ -386,7 +380,7 @@ cplat への書き込みの順序は、次のとおりです。
 
 ### ルートの app のテスト
 
-1. この案件 (R-09 から R-18、S-20)
+1. この案件 (R-09 から R-19、S-20)
 2. `261205-test-tag-placement` のタグの一括の移動
 3. `261205-process-orchestration-sample-backlog-phase3` (`ipcUnitTest` を含む IPC のテストの修正と、cplat への移設)
 
@@ -410,7 +404,7 @@ Windows 側のセッションへの依頼は、この案件では 2 種類です
 
 | 反映先 | 内容 |
 | --- | --- |
-| `framework/testfw/docs/how-to-test.md` | テスト ファイル名とスイート名の規則 (lowerCamelCase で末尾に `Test`) と、ハイフンを含むソースのテストの規則 |
+| `framework/testfw/docs/how-to-test.md` | テスト ファイル名とスイート名の規則 (lowerCamelCase で末尾に `Test`) と、ハイフンを含むソースのテストの規則。`staticAccessTest` の例外の注記は Q-023 の回答で確定 |
 | `app/porter/test/include/porter_child_process_test.h` の Doxygen コメント | 補助関数の契約 (期限切れのときに子プロセスの出力を失敗のメッセージに含めること) |
 | `app/porter/prod/src/cmd/porter-bench/porter-bench.cc` のコメント | p7 の接続・登録の失敗の段階の区別 |
 | `app/porter/docs/performance-measurement.md` | p7 の原因を特定できた場合に限り、連続した測定の注意点を追記。特定できなかった場合は反映しません |
@@ -422,7 +416,7 @@ Windows 側のセッションへの依頼は、この案件では 2 種類です
 | ID | 受入条件 | 検証の手段 |
 | --- | --- | --- |
 | AC-01 | `how-to-test.md` に、ファイル名とスイート名の規則と、ハイフンを含むソースのテストの規則が記載され、161 行目の例のパスが実在する | Linux の局所テスト (目視と `text_style_jp.py --dry-run`) |
-| AC-02 | 全件の走査を再実行し、規則に合わないディレクトリ名、ファイル名、スイート名、および複数のスイートを持つファイルが 0 件である (ハイフンを含むソースのテストは、明記した規則で判定) | Linux の局所テスト (走査のスクリプト) |
+| AC-02 | 全件の走査を再実行し、規則に合わないディレクトリ名、ファイル名、スイート名、および複数のスイートを持つファイルが 0 件である (ハイフンを含むソースのテストは、明記した規則で判定。`staticAccessTest` (R-17)、`paramTest` (R-16、対象ソースなし)、`subfolder-sampleTest` (R-18、単一の対象ソースなし) のディレクトリ名は例外として除く)。走査の判定の範囲 (ディレクトリ名と対象ソースの対応、ソース 1 本につきディレクトリ 1 つの規則を含めるか) は、未決定。Q-022 の回答で確定 | Linux の局所テスト (走査のスクリプト) |
 | AC-03 | 改名と分割の対象のテスト ディレクトリごとに、変更の前後で、スイート名とテスト関数名の組の一覧が一致する (スイート名は改名の対応表で読み替える)。Windows だけでビルドされるファイルも、ソースの走査で比較する | Linux の局所テスト (ソースの走査) |
 | AC-04 | Linux でビルドされる対象のテスト ディレクトリごとに、変更の前後で、実行されたテストの件数と結果 (成功、スキップ) が一致する | Linux の局所テスト |
 | AC-05 | Linux でビルドされる対象のテストごとに、`results.md` のテスト項目 (概要、状態、手順、確認の内容と件数) が、変更の前後で一致する (スイート名、ファイル名、行番号の差を除く) | Linux の局所テスト |
@@ -437,7 +431,7 @@ Windows 側のセッションへの依頼は、この案件では 2 種類です
 | AC-14 | `porterSendRecvTest` の全テストが、変更の前と同じ件数で成功する | Linux の局所テスト、CI |
 | AC-15 | `porter-bench.cc` に `connect_or_register` の文字列が残っておらず、4 種類のメッセージの分岐がある。`porter-bench` のビルドが Linux と Windows で成功する | Linux の局所テスト、CI |
 | AC-16 | p7 の単独の起動が、変更の前と同じく成功し、CSV が生成される | Linux の局所テスト、Windows 側のセッションへの依頼 |
-| AC-17 | 5 つの並びの反復の結果 (並び、回、終了コード、`[P7]` の行、CSV の有無) が、Linux と Windows のそれぞれについて、全体管理文書に記録されている | Linux の局所テスト、Windows 側のセッションへの依頼 |
+| AC-17 | 5 つの並びを各 50 回 (環境ごとに 250 回) 反復した結果 (並び、回、終了コード、`[P7]` の行、CSV の有無) が、Linux と Windows のそれぞれについて、全体管理文書に記録されている | Linux の局所テスト、Windows 側のセッションへの依頼 |
 | AC-18 | p7 の原因を特定できた場合は確認項目が追加され、再現しなかった場合は残課題一覧に再発待ちの項目が記録されている | 文書の確認 |
 | AC-19 | 新設と変更の `.cc` と `.h` に clang-format の差分がなく、`text_style_jp.py --mode cpp --dry-run` に指摘がない | Linux の局所テスト |
 | AC-20 | 変更した Markdown (`how-to-test.md`、`interop-test.md`、tutorial の `README.md` 3 本) の `text_style_jp.py --dry-run` に指摘がない | Linux の局所テスト |
@@ -450,7 +444,7 @@ AC-07 の局所テストは、対象のテスト ディレクトリと、その�
 - 分割で共有のヘッダーへ移す定義の範囲 (フィクスチャ、補助関数、無名の名前空間の変数) は、ファイルごとに着手時に確定します。ファイル スコープの `static` 変数を複数のスイートが共有している箇所の有無は、確かめていません。
 - `results.md` に、ソースのファイル名や行番号がどの形で含まれるかは確かめていません。AC-05 の比較で除く差分は、着手時に確定します。
 - 起動に `-l` を指定しているのが 85 か所のうち 5 か所という値は、`"-l"` の文字列の検索で確かめました。受信側の起動のうち `-l ERROR` を加える箇所の数と、`-l ERROR` が既存の出力の確認に与える影響は、確かめていません。
-- p7 の 1 回の所要時間と、反復の全体の所要時間は確かめていません。
+- p7 の 1 回の所要時間と、反復の全体の所要時間は確かめていません。1 回の起動の打ち切り時間は、回ごとに既定の 60 秒 (`--run-timeout-s`) です。着手時に数回を実行して所要時間を見積もり、Windows 側のセッションへの依頼に含めます。
 - 過去に p7 が失敗したときのオプションとポートは、記録が見つかりません。
 - `261204-managed-system` のコミットの後の `serviceLinuxTest.cc` の行数、スイートごとのテストの件数は、分割 S-14 の着手の時点で数え直します。この文書の S-14 の件数は、相手の変更の前の値です。
 - `app/tutorial/` と `app/subfolder-sample/` のテストを、`app/general/docs/testing-tutorial.md` などの正本文書がファイル名で参照していないことは、`param-test` と `static-access` の文字列の検索で確かめました。スイート名やテスト関数名での参照は、確かめていません。

@@ -1,8 +1,8 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-06 11:31:20 JST
-最終更新エージェント: claude code (Fable 5.2) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
+最終更新日時: 2026-12-06 11:55:00 JST
+最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: 対策元の残課題一覧 `../../../../general/docs/prompts/current/261130-consumable-backlog-items-phase2-backlog.md` (BL-002)、`../../../../general/docs/prompts/current/261203-past-backlog-inventory-backlog.md` (BL-023)、`261203-past-backlog-inventory-backlog.md` (BL-012)。削除されている場合があります。
 下流文書: `261205-porter-test-diagnostics-discussion.md` (検討用 Markdown)、`261205-porter-test-diagnostics-lightadr.md` (簡易 ADR)、`261205-porter-test-diagnostics-design.md` (最終仕様)、`261205-porter-test-diagnostics-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -19,7 +19,7 @@
 
 検討 ID: 261205-porter-test-diagnostics
 
-検討用 Markdown の版: 3
+検討用 Markdown の版: 4
 
 状態: 検討中
 
@@ -42,7 +42,7 @@
 - 🚫 3. 最終決定事項 (最終仕様) の作成と承認の受付
     - ✅ 3.1. `261205-porter-test-diagnostics-design.md` の作成 (対策元の 3 項目の状態を「対応中」へ更新)
     - ✅ 3.2. 最終仕様における受入条件と整合性の確認 (受入条件は AC-01 から AC-20。改名の表 R-01 から R-18 と分割の表 S-01 から S-20 を、走査の結果と照合)
-    - 🚫 3.3. 対話セッションにおける最終仕様の承認の受付 (第 2 ゲート) (停止理由: 2026-12-06 11:31 に記録した追加の Q の回答を、簡易 ADR と最終仕様へ反映中。反映の後に統括が承認を依頼する) ← **CURRENT**
+    - 🚫 3.3. 対話セッションにおける最終仕様の承認の受付 (第 2 ゲート) (停止理由: 追加した Q-021、Q-022、Q-023 の回答待ち) ← **CURRENT**
 - ⏸️ 4. 承認された最終仕様に従った作業の実施
     - ⏸️ 4.1. 命名の規則の正本への記載 (`framework/testfw/docs/how-to-test.md`。案件 261204-managed-system の testfw のコミットの後)
     - ⏸️ 4.2. 変更前のテストの一覧、件数、`results.md` の保存 (改名と分割の対象のテスト ディレクトリ。前後の比較に使用)
@@ -96,11 +96,11 @@
 | 観点 | 状態 | 根拠・関連 Q |
 | --- | --- | --- |
 | 目的・利用者 | 確認済み | テストを書く開発者とエージェントが名前の規則を推測でき、結合テストと性能測定の失敗の原因を出力から特定できるようにします (対策元の 3 項目の記載) |
-| 範囲・境界 | 確認済み | 命名の範囲は [Q-001](261205-porter-test-diagnostics-discussion.md#q-001-命名を直す範囲)、[Q-007](261205-porter-test-diagnostics-discussion.md#q-007-ハイフンを含むコマンドのテストの名前)、[Q-008](261205-porter-test-diagnostics-discussion.md#q-008-先頭が大文字のスイート名)、[Q-009](261205-porter-test-diagnostics-discussion.md#q-009-複数のスイートを持つファイルの分割)、[Q-010](261205-porter-test-diagnostics-discussion.md#q-010-例示用のテストの名前)、診断の範囲は [Q-003](261205-porter-test-diagnostics-discussion.md#q-003-待ち受けの失敗の診断の範囲) と [Q-004](261205-porter-test-diagnostics-discussion.md#q-004-子プロセスの出力を示す処理の置き場所)、p7 の範囲は [Q-005](261205-porter-test-diagnostics-discussion.md#q-005-p7-の失敗への対処の範囲) の回答で確定しました。局所対応と横断的対応の境界は [Q-004](261205-porter-test-diagnostics-discussion.md#q-004-子プロセスの出力を示す処理の置き場所) (porter の中に置く) です |
+| 範囲・境界 | 確認中 | 命名の範囲は [Q-001](261205-porter-test-diagnostics-discussion.md#q-001-命名を直す範囲)、[Q-007](261205-porter-test-diagnostics-discussion.md#q-007-ハイフンを含むコマンドのテストの名前)、[Q-008](261205-porter-test-diagnostics-discussion.md#q-008-先頭が大文字のスイート名)、[Q-009](261205-porter-test-diagnostics-discussion.md#q-009-複数のスイートを持つファイルの分割)、[Q-010](261205-porter-test-diagnostics-discussion.md#q-010-例示用のテストの名前)、診断の範囲は [Q-003](261205-porter-test-diagnostics-discussion.md#q-003-待ち受けの失敗の診断の範囲) と [Q-004](261205-porter-test-diagnostics-discussion.md#q-004-子プロセスの出力を示す処理の置き場所)、p7 の範囲は [Q-005](261205-porter-test-diagnostics-discussion.md#q-005-p7-の失敗への対処の範囲) の回答で確定しました。局所対応と横断的対応の境界は [Q-004](261205-porter-test-diagnostics-discussion.md#q-004-子プロセスの出力を示す処理の置き場所) (porter の中に置く) です。`override-sample` のコマンドのテストの形は [Q-021](261205-porter-test-diagnostics-discussion.md#q-021-override-sample-のテストを規則に合わせる形)、ディレクトリ名と対象ソースの対応の不適合の扱いは [Q-022](261205-porter-test-diagnostics-discussion.md#q-022-ディレクトリ名と対象ソースの対応の不適合の扱い) で確認中です |
 | 入力・根拠 | 確認済み | 2026-12-05 の作業ツリー (ルート 71e500cb) で、対象のコード、規範、全件の走査の結果を確認しました (簡易 ADR の各決定の「得られた事実」) |
 | 整合性・依存関係 | 確認済み | 規則の明記は [Q-002](261205-porter-test-diagnostics-discussion.md#q-002-命名の規則の明記)、ハイフンを含むソースのテストとの整合は [Q-007](261205-porter-test-diagnostics-discussion.md#q-007-ハイフンを含むコマンドのテストの名前)、`how-to-test.md` が例に挙げる `static-access/` との整合は [Q-010](261205-porter-test-diagnostics-discussion.md#q-010-例示用のテストの名前) の回答で確定しました。並行する案件とのコミットの順序は、最終仕様に記載しました |
 | 実現性・例外 | 確認済み | [Q-005](261205-porter-test-diagnostics-discussion.md#q-005-p7-の失敗への対処の範囲) と [Q-006](261205-porter-test-diagnostics-discussion.md#q-006-p7-の原因調査の実行環境) の回答 (Linux と Windows で反復し、再現しない場合は診断を追加済みで再発待ちとして残課題一覧に記録)。分割したファイルの間でのサブ手順の参照は、`framework/testfw/docs/test-subprocedures.md` で可能と確認しました |
-| 受入条件・検証 | 確認済み | 最終仕様の AC-01 から AC-20。p7 の完了の基準は [Q-005](261205-porter-test-diagnostics-discussion.md#q-005-p7-の失敗への対処の範囲) の回答によります。反復の回数と例示用のテストの新しい名前は、最終仕様の案を承認の際に確定します |
+| 受入条件・検証 | 確認済み | 最終仕様の AC-01 から AC-20。p7 の完了の基準は [Q-005](261205-porter-test-diagnostics-discussion.md#q-005-p7-の失敗への対処の範囲) の回答、反復の回数は [Q-014](261205-porter-test-diagnostics-discussion.md#q-014-p7-の反復の回数) の回答、例示用のテストの新しい名前は [Q-011](261205-porter-test-diagnostics-discussion.md#q-011-param-test-の新しい名前) から [Q-013](261205-porter-test-diagnostics-discussion.md#q-013-subfolder-sample-のテストの新しい名前) の回答で確定しました。AC-02 の走査の判定の範囲は [Q-022](261205-porter-test-diagnostics-discussion.md#q-022-ディレクトリ名と対象ソースの対応の不適合の扱い) の回答で確定します |
 
 ## 質問一覧
 
@@ -118,16 +118,19 @@
 | [Q-008](261205-porter-test-diagnostics-discussion.md#q-008-先頭が大文字のスイート名) | 先頭が大文字のスイート名 | 解決済み | Q-001、Q-002 | LADR-001 |
 | [Q-009](261205-porter-test-diagnostics-discussion.md#q-009-複数のスイートを持つファイルの分割) | 複数のスイートを持つファイルの分割 | 解決済み | Q-001 | LADR-007 |
 | [Q-010](261205-porter-test-diagnostics-discussion.md#q-010-例示用のテストの名前) | 例示用のテストの名前 | 解決済み | Q-001、Q-002、Q-007、Q-011、Q-012、Q-013 | LADR-001、LADR-002 |
-| [Q-011](261205-porter-test-diagnostics-discussion.md#q-011-param-test-の新しい名前) | param-test の新しい名前 | 解決済み | Q-010 | 未反映 |
-| [Q-012](261205-porter-test-diagnostics-discussion.md#q-012-static-access-の新しい名前) | static-access の新しい名前 | 解決済み | Q-010 | 未反映 |
-| [Q-013](261205-porter-test-diagnostics-discussion.md#q-013-subfolder-sample-のテストの新しい名前) | subfolder-sample のテストの新しい名前 | 解決済み | Q-007、Q-010 | 未反映 |
-| [Q-014](261205-porter-test-diagnostics-discussion.md#q-014-p7-の反復の回数) | p7 の反復の回数 | 解決済み | Q-005、Q-006、Q-015 | 未反映 |
-| [Q-015](261205-porter-test-diagnostics-discussion.md#q-015-p7-の反復で使うオプション) | p7 の反復で使うオプション | 解決済み | Q-005、Q-014 | 未反映 |
-| [Q-016](261205-porter-test-diagnostics-discussion.md#q-016--l-error-を加える起動の範囲) | -l ERROR を加える起動の範囲 | 解決済み | Q-003、Q-004 | 未反映 |
-| [Q-017](261205-porter-test-diagnostics-discussion.md#q-017-分割で設ける共有のヘッダーの名前) | 分割で設ける共有のヘッダーの名前 | 解決済み | Q-009 | 未反映 |
-| [Q-018](261205-porter-test-diagnostics-discussion.md#q-018-auth_test-の分割後のスイート名) | auth_test の分割後のスイート名 | 解決済み | Q-001、Q-009 | 未反映 |
-| [Q-019](261205-porter-test-diagnostics-discussion.md#q-019-改名と分割のコミットの分け方) | 改名と分割のコミットの分け方 | 解決済み | Q-001、Q-009 | 未反映 |
-| [Q-020](261205-porter-test-diagnostics-discussion.md#q-020-override-sampleiotest-の名前の扱い) | override-sampleIoTest の名前の扱い | 解決済み | Q-007 | 未反映 |
+| [Q-011](261205-porter-test-diagnostics-discussion.md#q-011-param-test-の新しい名前) | param-test の新しい名前 | 解決済み | Q-010 | LADR-001 |
+| [Q-012](261205-porter-test-diagnostics-discussion.md#q-012-static-access-の新しい名前) | static-access の新しい名前 | 解決済み | Q-010 | LADR-001、LADR-002 |
+| [Q-013](261205-porter-test-diagnostics-discussion.md#q-013-subfolder-sample-のテストの新しい名前) | subfolder-sample のテストの新しい名前 | 解決済み | Q-007、Q-010 | LADR-001 |
+| [Q-014](261205-porter-test-diagnostics-discussion.md#q-014-p7-の反復の回数) | p7 の反復の回数 | 解決済み | Q-005、Q-006、Q-015 | LADR-005 |
+| [Q-015](261205-porter-test-diagnostics-discussion.md#q-015-p7-の反復で使うオプション) | p7 の反復で使うオプション | 解決済み | Q-005、Q-014 | LADR-005 |
+| [Q-016](261205-porter-test-diagnostics-discussion.md#q-016--l-error-を加える起動の範囲) | -l ERROR を加える起動の範囲 | 解決済み | Q-003、Q-004 | LADR-003 |
+| [Q-017](261205-porter-test-diagnostics-discussion.md#q-017-分割で設ける共有のヘッダーの名前) | 分割で設ける共有のヘッダーの名前 | 解決済み | Q-009 | LADR-007 |
+| [Q-018](261205-porter-test-diagnostics-discussion.md#q-018-auth_test-の分割後のスイート名) | auth_test の分割後のスイート名 | 解決済み | Q-001、Q-009 | LADR-007 |
+| [Q-019](261205-porter-test-diagnostics-discussion.md#q-019-改名と分割のコミットの分け方) | 改名と分割のコミットの分け方 | 解決済み | Q-001、Q-009 | LADR-008 |
+| [Q-020](261205-porter-test-diagnostics-discussion.md#q-020-override-sampleiotest-の名前の扱い) | override-sampleIoTest の名前の扱い | 解決済み | Q-007、Q-021 | LADR-001 |
+| [Q-021](261205-porter-test-diagnostics-discussion.md#q-021-override-sample-のテストを規則に合わせる形) | override-sample のテストを規則に合わせる形 | 未回答 | Q-007、Q-020、Q-022 | 未反映 |
+| [Q-022](261205-porter-test-diagnostics-discussion.md#q-022-ディレクトリ名と対象ソースの対応の不適合の扱い) | ディレクトリ名と対象ソースの対応の不適合の扱い | 未回答 | Q-001、Q-020、Q-021 | 未反映 |
+| [Q-023](261205-porter-test-diagnostics-discussion.md#q-023-staticaccesstest-の規則との違いの書き方) | staticAccessTest の規則との違いの書き方 | 未回答 | Q-010、Q-012 | 未反映 |
 
 ## 対象成果物と合意版
 
@@ -155,6 +158,7 @@
 | 2026-12-05 17:05 | 最終仕様の案の作成と WBS の見直し | `261205-porter-test-diagnostics-design.md` を作成 (改名 R-01 から R-18、分割 S-01 から S-20、受入条件 AC-01 から AC-20)。WBS の項目 4 を最終仕様に合わせて 17 項目に見直し。対策元の 3 項目を「対応中」に更新。第 2 ゲートの承認待ち |
 | 2026-12-05 23:40 | 最終仕様の案の監査と追加の Q | 最終仕様の案に、回答で決まっていない自明でない判断が 10 件残っていたため、Q-011 から Q-020 を追加し、検討用 Markdown を版 3 にした。最終仕様の該当箇所は「未決定」の注記に置き換えた。状態を「検討中」に戻し、回答を最終仕様に反映してから承認を依頼する |
 | 2026-12-06 11:31 | 追加の Q の回答の記録 | 追加の Q 10 件の回答を記録した。簡易 ADR と最終仕様へ反映する |
+| 2026-12-06 11:55 | 回答の反映と追加の Q | Q-011 から Q-020 の回答を簡易 ADR (LADR-001、LADR-002、LADR-003、LADR-005、LADR-007 に追記し、LADR-008 を新設) と最終仕様に反映した。Q-020 C の具体的な形を決める Q-021、反映の後の点検で見つかった自明でない判断 (ディレクトリ名と対象ソースの対応の不適合 35 ディレクトリなどの扱いを Q-022、`staticAccessTest` の例外の書き方を Q-023) を追加し、検討用 Markdown を版 4 にした。最終仕様の該当箇所は「未決定」の注記を残した |
 
 ## 反映と検証の記録
 

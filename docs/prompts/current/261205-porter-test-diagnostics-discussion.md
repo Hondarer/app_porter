@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 検討用 Markdown (discussion)
-最終更新日時: 2026-12-06 11:29:52 JST
+最終更新日時: 2026-12-06 11:55:00 JST
 最終更新エージェント: claude code (Fable 5.2) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-overview.md` (全体管理文書)。削除されている場合があります。
@@ -1305,3 +1305,179 @@ porter の `auth_test.cc` の 4 つのスイートの新しい名前を、どの
 **Related**
 
 [Q-007](#q-007-ハイフンを含むコマンドのテストの名前)
+
+### Q-021 override-sample のテストを規則に合わせる形
+
+**Status**
+
+未回答
+
+**Question**
+
+`app/override-sample/test/src/cmd/` の 2 つのテスト ディレクトリ (`override-sampleTest/` と `override-sampleIoTest/`) を、どの形で規則に合わせますか。
+
+**Context**
+
+- **経緯と背景**: [Q-020](#q-020-override-sampleiotest-の名前の扱い) の回答 (C) で、2 つのディレクトリの役割を調べたうえで、規則に合う形へ改名または統合すると決まりました。この Q で具体的な形を決めます。規則は、`framework/testfw/docs/how-to-test.md` の「ソース 1 本につきテスト ディレクトリは 1 つとする」「ディレクトリ名を対象ソースに一致させる」「テスト ファイルとスイート名を一致させる」(1 ファイルに 1 スイート)、および [Q-007](#q-007-ハイフンを含むコマンドのテストの名前) の回答で明記するハイフンを含むソースの規則 (ディレクトリ名とファイル名は「ソースのファイル名 + `Test`」、スイート名はハイフンをアンダースコアに置き換えた名前) です。
+- **2 つのディレクトリの役割** (2026-12-06、ルート b22771a6 の作業ツリー):
+
+    | 項目 | `override-sampleTest/` | `override-sampleIoTest/` |
+    | --- | --- | --- |
+    | ファイル | `makefile` (テンプレート)、`override-sampleTest.cc` (343 行) | `makefile` (テンプレート)、`makepart.mk`、`.gitignore` (`/override-sample.c`)、`override-sampleIoTest.cc` (350 行) |
+    | `TEST_SRCS` | なし (`makepart.mk` がない) | `prod/src/cmd/override-sample/override-sample.c` |
+    | リンク | 既定だけ | `LIBS += base mock_cplat mock_libc`、`USE_WRAP_MAIN := 1`。Windows は `CPLAT_STATIC` |
+    | スイート | `override_sampleTest` (`TEST_F`、7 件) | `override_sampleIoTest` (`TEST`、9 件) |
+    | 試験の方法 | ビルド済みのコマンド (`prod/cbin/override-sample`) を `startProcess()` で子プロセスとして起動する黒箱の試験。`LD_LIBRARY_PATH` (Windows は `PATH`) に override-sample、cplat、cjson、zlib、openssl の `prod/lib` を設定し、実ライブラリを使う | 製品の `main` を `__real_main()` として呼ぶ白箱の試験。mock で標準出力の失敗を注入する |
+    | 試験の内容 | `--help`、定義ファイルなしの既定動作、定義ファイルによる `liboverride` への差し替え (移譲先が 2 件の場合を含む)、アンロード時の診断ログ (Linux は `libmock_syslog.so` を `LD_PRELOAD`)、長すぎる `TMPDIR` での終了コード 1 | `--help` と通常の経路で、使い方の表示、`fflush()`、`ferror()`、`/dev/full` への出力が失敗したときに `EXIT_FAILURE` を返すこと |
+    | サブ手順 | `override_sampleTest.SetUp`、`.TearDown`、`.createConfigFile` | `override_sampleIoTest.disable_console_init` |
+    | 追加の経緯 (`git log`) | 2026-02-22 の「テストの構造変更」(a04a0015) 以降 | 2026-11-24 の de529eb3「override-sample の標準出力の失敗の時の終了コードのテストを加える」。ファイルの冒頭のコメントは、先例として `app/struct-meta/test/src/structMetaSampleIoTest/` を挙げています |
+
+- **分かれている理由**: 2 つは、試験の方法とリンクの構成が異なります。`override-sampleTest` は、複数のコンポーネント (コマンド、`libbase`、`liboverride`、cplat など) を実際に動かす結合の試験で、`TEST_SRCS` を持ちません。`override-sampleIoTest` は、`override-sample.c` を対象ソースとし、依存を mock へ差し替える単体の試験です。`override-sampleIoTest` は、既存のディレクトリに加えず、先例 (`structMetaSampleIoTest`) にならって別のディレクトリとして追加されました。
+- **規範の関連する記載**: `how-to-test.md` の「`TEST_SRCS` を空にしない」は、`TEST_SRCS` が空でよい例外を、ライブラリ全体を対象とする検査に限っています。同じ文書の「統合テストは `TEST_SRCS` を宣言しない」は、複数のコンポーネントを実際にリンクして検証する統合テストを定めています。`TEST_SRCS` を持たない結合の試験は、porter (`test/src/integration/porterSendRecvTest/` など。`makepart.mk` に「複数コンポーネントの結合確認のため `TEST_SRCS` は指定しない」とコメント)、cplat、process-orchestration-sample、string-catalog-sample では `test/src/integration/` に置かれています。一方、cjson、lua、sqlite、zlib には、`TEST_SRCS` を持たない `test/src/cmd/` のテスト ディレクトリがあります。
+- **名前への参照**: 2 つのディレクトリ名とスイート名は、テスト ディレクトリの外 (makefile、CI、正本文書、`.vscode/`) から参照されていません (`git grep` で確認)。`test/src/cmd/` と `test/src/` の makefile は、サブディレクトリを走査するテンプレートです。
+- **各案の具体例**:
+
+    ```text
+    案 A: 統合する (TEST_SRCS を持つ 1 つのディレクトリにまとめる)
+    test/src/cmd/override-sampleTest/
+       +- makepart.mk               (override-sampleIoTest/ から移す。TEST_SRCS は override-sample.c)
+       +- .gitignore                (override-sampleIoTest/ から移す)
+       +- override-sampleTest.cc    TEST_F(override_sampleTest, ...)    7 件 (変更なし)
+       +- override-sampleIoTest.cc  TEST(override_sampleIoTest, ...)    9 件 (変更なし)
+    test/src/cmd/override-sampleIoTest/ は削除
+
+    案 B: 単体の試験を override-sampleTest に改名し、結合の試験を integration/ へ移す
+    test/src/cmd/override-sampleTest/
+       +- makepart.mk、.gitignore   (override-sampleIoTest/ から移す)
+       +- override-sampleTest.cc    TEST(override_sampleTest, ...)      9 件 (いまの override-sampleIoTest.cc)
+    test/src/integration/overrideSampleIntegrationTest/
+       +- makepart.mk               (新設。TEST_SRCS を指定しない理由のコメントだけ)
+       +- overrideSampleIntegrationTest.cc  TEST_F(overrideSampleIntegrationTest, ...)  7 件 (いまの override-sampleTest.cc)
+    test/src/integration/makefile (新設。テンプレート)
+    ```
+
+    - 案 A は、ディレクトリ名とソースの対応 (`override-sampleTest` と `override-sample.c`) と、ソース 1 本につきディレクトリ 1 つの規則に合います。テスト ディレクトリは 2 つから 1 つになり、1 つの実行ファイルで 16 件を実行します。ファイル名とスイート名は変わりません。ただし、ハイフンを含むソースのテスト ディレクトリでファイルを分ける場合の名前 (`override-sampleIoTest.cc`) を、`how-to-test.md` の規則に加える必要があります (lowerCamelCase の場合の `sampleFooTest.cc` と同じく、「ソースのファイル名 + 語 + `Test`」を許す趣旨)。また、結合の試験 7 件が、mock_cplat と mock_libc と `libbase` をリンクし、`main` を差し替えた実行ファイルで動くようになります。子プロセスの動作は変わりませんが、テストの実行体が読み込む `libbase` が起動時に定義ファイルを読むこと (`override-sampleIoTest.cc` の冒頭のコメント) との干渉がないことを、着手時に確かめます。
+    - 案 B は、単体の試験と結合の試験を、規範と他の app の配置 (`integration/`) に合わせて分けます。変更は、スイート名 2 つ (`override_sampleIoTest` を `override_sampleTest`、`override_sampleTest` を `overrideSampleIntegrationTest`) とサブ手順の名前 4 つ、ディレクトリ 1 つと makefile 1 つの新設です。結合のテストの名前は、cplat (`hashtableIntegrationTest` など) と string-catalog-sample (`catalogIntegrationTest`) の `<対象>IntegrationTest` の形にならった例で、規範に定めはありません。別の名前にする場合は D に記入してください。
+    - どちらの案も、テストの件数 (合計 16 件) と、テストの本体は変わりません。`override-sample.c` のカバレッジの帰属先は 1 つのままです。
+    - 同じ形 (コマンドのソースのテストに `Io` を挟んだ名前) の `app/struct-meta/test/src/structMetaSampleIoTest/` の扱いは、[Q-022](#q-022-ディレクトリ名と対象ソースの対応の不適合の扱い) で確認します。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: 統合し、`override-sampleTest/` に `override-sampleTest.cc` と `override-sampleIoTest.cc` を置く。ハイフンを含むソースのテストでファイルを分ける場合の名前の規則を `how-to-test.md` に加える。
+- [ ] B: (推奨) 単体の試験を `override-sampleTest/override-sampleTest.cc` (スイート `override_sampleTest`) にし、結合の試験を `integration/overrideSampleIntegrationTest/overrideSampleIntegrationTest.cc` (スイート `overrideSampleIntegrationTest`) へ移す。
+- [ ] D: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: B  
+優先した基準: 規範が定める単体テストと統合テストの区別 (`TEST_SRCS` の有無) に、ディレクトリの配置を合わせることを優先しました。  
+理由: `override-sampleTest.cc` は、複数のコンポーネントを実際に動かす結合の試験で、規範の「統合テストは `TEST_SRCS` を宣言しない」に当たります。いまは `TEST_SRCS` を持たないまま `cmd/` に置かれており、「`TEST_SRCS` を空にしない」の例外 (ライブラリ全体の検査) にも当たりません。案 B は、結合の試験を他の app と同じ `integration/` へ移し、`cmd/` には対象ソースに対応する単体のテスト 1 つだけを残すため、どの規則にも例外を加えずに済みます。変更量と規則の追記を避けることを優先する場合は、ディレクトリが 1 つで済む案 A です。ただし案 A は、ハイフンを含むソースの規則への追記が要ります。
+
+**Related**
+
+[Q-007](#q-007-ハイフンを含むコマンドのテストの名前)、[Q-020](#q-020-override-sampleiotest-の名前の扱い)、[Q-022](#q-022-ディレクトリ名と対象ソースの対応の不適合の扱い)
+
+### Q-022 ディレクトリ名と対象ソースの対応の不適合の扱い
+
+**Status**
+
+未回答
+
+**Question**
+
+テスト ディレクトリ名が対象ソースのファイル名と対応しないテストと、1 本のソースを複数のテスト ディレクトリが対象にしているテストを、この案件でどこまで直しますか。
+
+**Context**
+
+- **経緯と背景**: 最終仕様の受入条件 AC-02 は、「全件の走査を再実行し、規則に合わないディレクトリ名、ファイル名、スイート名、および複数のスイートを持つファイルが 0 件」としています。これまでの走査 ([Q-001](#q-001-命名を直す範囲) から [Q-010](#q-010-例示用のテストの名前) の時点) が対象にしたのは、名前の文字の形 (`_` やハイフン、先頭の大文字、末尾の `Test`) と、1 ファイルに 1 スイートの規則でした。[Q-021](#q-021-override-sample-のテストを規則に合わせる形) の調査で、`override-sampleIoTest` と同じ形のテストがほかにもあることが分かったため、ディレクトリ名と `TEST_SRCS` の対応を全件で走査しました。
+- **走査の方法**: 2026-12-06 の作業ツリー (ルート b22771a6) で、`app/*/test/src/` の `.cc` を含むディレクトリの `makepart.mk` と `makelocal.mk` から `TEST_SRCS` を読み、ソースのファイル名から規則どおりに導いた名前 (lowerCamelCase 化して `Test`。ハイフンを含む場合はそのまま `Test`) とディレクトリ名を比べました。スクリプトによる機械的な比較のため、件数は目安です。この案件ですでに改名するディレクトリ (改名の表の R-01 から R-18) と、[Q-020](#q-020-override-sampleiotest-の名前の扱い)、[Q-021](#q-021-override-sample-のテストを規則に合わせる形) の 2 つは、除いています。
+- **走査の結果**:
+
+    | 種類 | 件数 | 例 |
+    | --- | --- | --- |
+    | `TEST_SRCS` が 1 本で、ディレクトリ名がソースのファイル名と対応しない | 35 ディレクトリ (struct-meta 13、porter 7、cplat 6、calc 4、string-catalog-sample 2、cjson 1、openssl 1、zlib 1) | struct-meta の `structMetaSampleIoTest` (`struct_meta_sample.c`)、`jsonDecodeTest` (`decode.c`)、`structMetaIndexTest` (`index.c`)。porter の `cmd/porterConfigCheckTest` (`porter-config-check.c`。ハイフンを含むソースを lowerCamelCase 化した名前)。calc の `libcalcbaseTest/addTest` (`calcbase_add.c`) |
+    | `TEST_SRCS` が 2 本以上 | 28 ディレクトリ (cplat 18 など) | cplat の `net/socketTest` (`socket_linux.c`、`socket_windows.c` など 4 本)、`hashtable/hashtableTest` (8 本) |
+    | 1 本のソースを、複数のテスト ディレクトリが `TEST_SRCS` に指定している | 12 本のソース (cplat 5、porter 5、string-catalog-sample 1、struct-meta 1) | porter の `porter-test.c` (`cmd/porterTestOutputTest` と `cmd/porterTestOutputTracerTest`)、struct-meta の `index.c` (`structMetaIndexTest` と `structMetaIndexFailureTest`) |
+
+- **規則を当てはめにくい形**: `TEST_SRCS` が 2 本以上のディレクトリの多くは、OS ごとに分けたソース (`socket_linux.c` と `socket_windows.c` など) を 1 つのテストで試験しています。いまの規範は、この場合のディレクトリ名を定めていません。直す場合は、規則の追加から検討が要ります。
+- **各案の違い**:
+    - 案 A: この案件では直さず、3 種類の不適合を、この案件の残課題一覧へ記録します。AC-02 の走査の判定の範囲を、名前の文字の形と 1 ファイルに 1 スイートの規則に限ると、最終仕様に明記します。`structMetaSampleIoTest` は、`override-sampleIoTest` と同じ形のまま残ります。
+    - 案 B: 案 A に加え、`override-sampleIoTest` と同じ形で、対象ソースに対応するテスト ディレクトリがほかにない `structMetaSampleIoTest` 1 つだけを、`structMetaSampleTest` (ファイルとスイートも同名) に改名します。残りは残課題一覧へ記録します。
+    - 案 C: 3 種類の不適合を、すべてこの案件で直します。OS ごとに分けたソースの規則の追加、約 60 のディレクトリの改名または統合、porter と cplat と struct-meta などの書き込み先の追加、並行する案件とのコミットの順序の再調整が要ります。改名の一覧は、最終仕様の案で示します。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: (推奨) この案件では直さず、残課題一覧へ記録する。AC-02 の判定の範囲を明記する。
+- [ ] B: `structMetaSampleIoTest` だけを `structMetaSampleTest` に改名し、残りは残課題一覧へ記録する。
+- [ ] C: 3 種類の不適合を、すべてこの案件で直す。
+- [ ] D: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: A  
+優先した基準: 規則を当てはめられない形を、規則の検討なしに直さないことと、この案件の対象 (命名の文字の形と診断) を保つことを優先しました。  
+理由: 3 種類の不適合のうち、`TEST_SRCS` が 2 本以上の 28 ディレクトリは、いまの規範ではディレクトリ名を一意に決められず、規則の追加から検討が要ります。複数のディレクトリが同じソースを対象にしている 12 本も、統合するかソースを分けるかの判断がソースごとに要ります。この案件で扱うと、合意済みの範囲 (改名 10 ディレクトリ、分割 20 本) を大きく超えます。`override-sampleIoTest` と同じ形を残さないことを優先する場合は、変更が 1 ディレクトリで済む案 B です。
+
+**Related**
+
+[Q-001](#q-001-命名を直す範囲)、[Q-020](#q-020-override-sampleiotest-の名前の扱い)、[Q-021](#q-021-override-sample-のテストを規則に合わせる形)
+
+### Q-023 staticAccessTest の規則との違いの書き方
+
+**Status**
+
+未回答
+
+**Question**
+
+[Q-012](#q-012-static-access-の新しい名前) の回答で決めた `staticAccessTest` は、規範の「対象ソースが担う代表的な関数名や機能名をディレクトリ名にしません」に合いません。このことを、`how-to-test.md` に書きますか。
+
+**Context**
+
+- **経緯と背景**: [Q-012](#q-012-static-access-の新しい名前) の回答 (B) で、`app/tutorial/test/src/static-access/` を `staticAccessTest/staticAccessTest.cc` (スイート `staticAccessTest`) に改めると決まりました。対象ソースは `sample-static-lib/samplestatic.c` で、規範の文面どおりの名前は `samplestaticTest` です。[Q-012](#q-012-static-access-の新しい名前) の Context は、案 B を「例示用のテストの例外として扱うことになります」としていました。例外をどこに書くかは決まっていません。
+- **規範の該当箇所**: `framework/testfw/docs/how-to-test.md` の「ディレクトリ名を対象ソースに一致させる」(88〜91 行目) が規則を定め、同じ文書の「ファイル内に閉じた関数は inject で到達させる」(161 行目) が、静的関数のテストの置き場所の例として、このディレクトリの名前を挙げています。[Q-010](#q-010-例示用のテストの名前) の回答 (A) で、161 行目の例は新しい名前に更新すると決まっています。更新すると、規則の節の 70 行ほど後に、規則と異なる名前が例として現れます。
+- **各案の具体例**:
+
+    ```text
+    案 A: how-to-test.md には書かない
+    161 行目: 静的関数を扱うテストは、app/tutorial/test/src/staticAccessTest/ のように専用ディレクトリへ配置します。
+    例外は、この案件の最終仕様の AC-02 の判定だけで扱う
+
+    案 B: how-to-test.md の 161 行目の後に、例外であることを書く (趣旨)
+    この例はチュートリアルの主題を名前で示すため、対象ソース (samplestatic.c) ではなく
+    機能の名前を使っています。通常のテストは「ディレクトリ名を対象ソースに一致させる」に従います。
+    ```
+
+    - 案 A は、規範の文面を変えません。読み手が 161 行目の例から名前の付け方をまねると、規則と異なる名前のテストが作られるおそれがあります。
+    - 案 B は、規範の中で規則と例の関係が閉じます。規範に、特定の例のための記載が 1 つ加わります。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: `how-to-test.md` には書かず、最終仕様の AC-02 の判定だけで例外として扱う。
+- [ ] B: (推奨) `how-to-test.md` の 161 行目の後に、この例が規則の例外であることを書く。
+- [ ] D: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: B  
+優先した基準: 正本の中で、規則と例が食い違わないことを優先しました。  
+理由: 161 行目は、テストの置き場所の例として名前を示しており、読み手がそのまま名前の付け方の見本にするおそれがあります。案 B は、例外であることを同じ文書で示すため、規則の読み違いを防げます。規範の記載を増やさないことを優先する場合は案 A です。
+
+**Related**
+
+[Q-010](#q-010-例示用のテストの名前)、[Q-012](#q-012-static-access-の新しい名前)
