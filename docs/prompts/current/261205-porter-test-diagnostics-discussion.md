@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 検討用 Markdown (discussion)
-最終更新日時: 2026-12-05 23:40:00 JST
+最終更新日時: 2026-12-06 11:29:52 JST
 最終更新エージェント: claude code (Fable 5.2) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-overview.md` (全体管理文書)。削除されている場合があります。
@@ -676,7 +676,7 @@
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -714,12 +714,23 @@
 
 選択方式: 単一選択
 
-- [ ] A: (推奨) ディレクトリを `paramTest`、ファイルとスイートを `paramTest1Test`、`paramTest2Test`、`paramTest3Test` にする。
+- [x] A: (推奨) ディレクトリを `paramTest`、ファイルとスイートを `paramTest1Test`、`paramTest2Test`、`paramTest3Test` にする。
 - [ ] B: ディレクトリを `paramTest`、ファイルとスイートを `param1Test`、`param2Test`、`param3Test` にする。
 - [ ] C: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 11:18:24 JST
+
+**Assessment**
+
+選択は A (推奨) です。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 11:18: 回答 (A)。解決済み。
 
 **Recommendation**
 
@@ -735,7 +746,7 @@
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -764,11 +775,22 @@
 選択方式: 単一選択
 
 - [ ] A: (推奨) `samplestaticTest/samplestaticTest.cc`、スイート `samplestaticTest` にする。
-- [ ] B: `staticAccessTest/staticAccessTest.cc`、スイート `staticAccessTest` にする。
+- [x] B: `staticAccessTest/staticAccessTest.cc`、スイート `staticAccessTest` にする。
 - [ ] C: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 11:18:24 JST
+
+**Assessment**
+
+選択は B です。推奨と異なり、`staticAccessTest/staticAccessTest.cc` (スイート `staticAccessTest`) にします。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 11:18: 回答 (B)。解決済み。
 
 **Recommendation**
 
@@ -784,7 +806,7 @@
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -827,13 +849,24 @@
 
 選択方式: 単一選択
 
-- [ ] A: (推奨) ディレクトリ名を保ち、`subfolder-sampleATest.cc` (`subfolder_sampleATest`) と `subfolder-sampleBTest.cc` (`subfolder_sampleBTest`) にする。
+- [x] A: (推奨) ディレクトリ名を保ち、`subfolder-sampleATest.cc` (`subfolder_sampleATest`) と `subfolder-sampleBTest.cc` (`subfolder_sampleBTest`) にする。
 - [ ] B: 対象ソースから導き、`funcTest/funcTest.cc`、`funcATest.cc`、`funcBTest.cc` にする。
 - [ ] C: 名前を変えない。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 11:18:24 JST
+
+**Assessment**
+
+選択は A (推奨) です。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 11:18: 回答 (A)。解決済み。
 
 **Recommendation**
 
@@ -849,7 +882,7 @@
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -877,11 +910,22 @@ p7 の原因の調査で、1 つの並びを 1 つの環境で何回反復しま
 
 - [ ] A: 並びごとに 20 回 (環境ごとに 100)。
 - [ ] B: 並びごとに 10 回 (環境ごとに 50)。
-- [ ] C: 並びごとに 50 回 (環境ごとに 250)。
+- [x] C: 並びごとに 50 回 (環境ごとに 250)。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 11:18:24 JST
+
+**Assessment**
+
+選択は C です。反復は並びごとに 50 回 (環境ごとに 250 回) とします。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 11:18: 回答 (C)。解決済み。
 
 **Recommendation**
 
@@ -897,7 +941,7 @@ p7 の原因の調査で、1 つの並びを 1 つの環境で何回反復しま
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -927,13 +971,24 @@ p7 の原因の調査の反復で、`porter-bench` の p6 と p7 に指定する
 
 選択方式: 単一選択
 
-- [ ] A: (推奨) `--cond` と `--port` だけを指定し、ほかは既定値にする。
+- [x] A: (推奨) `--cond` と `--port` だけを指定し、ほかは既定値にする。
 - [ ] B: 案 A に加え、`--count` と `--warmup` を小さくして 1 回を短くする。
 - [ ] C: 「その他の回答 / 補足」に指定するオプションを使う。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 11:18:24 JST
+
+**Assessment**
+
+選択は A (推奨) です。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 11:18: 回答 (A)。解決済み。
 
 **Recommendation**
 
@@ -949,7 +1004,7 @@ p7 の原因の調査の反復で、`porter-bench` の p6 と p7 に指定する
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -969,12 +1024,23 @@ p7 の原因の調査の反復で、`porter-bench` の p6 と p7 に指定する
 
 選択方式: 単一選択
 
-- [ ] A: (推奨) `"受信待機中"` を待つ対象の受信側の起動だけに加える。
+- [x] A: (推奨) `"受信待機中"` を待つ対象の受信側の起動だけに加える。
 - [ ] B: `-l` を指定していないすべての起動に加える。
 - [ ] C: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 11:18:24 JST
+
+**Assessment**
+
+選択は A (推奨) です。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 11:18: 回答 (A)。解決済み。
 
 **Recommendation**
 
@@ -990,7 +1056,7 @@ p7 の原因の調査の反復で、`porter-bench` の p6 と p7 に指定する
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -1027,13 +1093,24 @@ p7 の原因の調査の反復で、`porter-bench` の p6 と p7 に指定する
 
 選択方式: 単一選択
 
-- [ ] A: (推奨) `<元のファイル名のベース>Support.h` にする。
+- [x] A: (推奨) `<元のファイル名のベース>Support.h` にする。
 - [ ] B: snake_case で `<名前>_test_support.h` にする。
 - [ ] C: 共有するフィクスチャのクラス名をファイル名にする。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 11:18:24 JST
+
+**Assessment**
+
+選択は A (推奨) です。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 11:18: 回答 (A)。解決済み。
 
 **Recommendation**
 
@@ -1049,7 +1126,7 @@ p7 の原因の調査の反復で、`porter-bench` の p6 と p7 に指定する
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -1090,12 +1167,23 @@ porter の `auth_test.cc` の 4 つのスイートの新しい名前を、どの
 
 選択方式: 単一選択
 
-- [ ] A: (推奨) `potrAuthTest`、`potrAuthSuccessTest`、`potrAuthRejectionTest`、`potrAuthTransportTest` にする。
+- [x] A: (推奨) `potrAuthTest`、`potrAuthSuccessTest`、`potrAuthRejectionTest`、`potrAuthTransportTest` にする。
 - [ ] B: `authTest`、`authSuccessTest`、`authRejectionTest`、`authTransportTest` にする。
 - [ ] C: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 11:18:24 JST
+
+**Assessment**
+
+選択は A (推奨) です。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 11:18: 回答 (A)。解決済み。
 
 **Recommendation**
 
@@ -1111,7 +1199,7 @@ porter の `auth_test.cc` の 4 つのスイートの新しい名前を、どの
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -1130,13 +1218,24 @@ porter の `auth_test.cc` の 4 つのスイートの新しい名前を、どの
 
 選択方式: 単一選択
 
-- [ ] A: (推奨) リポジトリごとに、改名のコミットと分割のコミットを分ける。
+- [x] A: (推奨) リポジトリごとに、改名のコミットと分割のコミットを分ける。
 - [ ] B: リポジトリごとに、改名と分割を 1 つのコミットにまとめる。
 - [ ] C: 最終仕様には定めず、統括がコミットの時点で決める。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 11:18:24 JST
+
+**Assessment**
+
+選択は A (推奨) です。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 11:18: 回答 (A)。解決済み。
 
 **Recommendation**
 
@@ -1152,7 +1251,7 @@ porter の `auth_test.cc` の 4 つのスイートの新しい名前を、どの
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -1180,11 +1279,22 @@ porter の `auth_test.cc` の 4 つのスイートの新しい名前を、どの
 
 - [ ] A: 名前を変えず、`Test` の前に語を加えてよいことを `how-to-test.md` に明記する。
 - [ ] B: 名前を変えず、規範にも書かず、残課題一覧に記録する。
-- [ ] C: 規則に合う形へ改名または統合する (内容は追加の確認項目で決める)。
+- [x] C: 規則に合う形へ改名または統合する (内容は追加の確認項目で決める)。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 11:18:24 JST
+
+**Assessment**
+
+選択は C です。2 つのディレクトリの役割を調べたうえで、規則に合う形へ改名または統合します。具体的な形は、調べた結果を Q-021 として確認します。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 11:18: 回答 (C)。解決済み。
 
 **Recommendation**
 
