@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-06 11:55:00 JST
+最終更新日時: 2026-12-06 13:40:00 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-overview.md` (全体管理文書)、`261205-porter-test-diagnostics-discussion.md` (検討用 Markdown)。いずれも削除されている場合があります。
@@ -19,14 +19,15 @@
 
 | 決定 ID | 題名 | 最終更新日 | 源泉 |
 | --- | --- | --- | --- |
-| [LADR-001](#ladr-001-命名を直す範囲) | 命名を直す範囲 | 2026-12-06 | [Q-001](261205-porter-test-diagnostics-discussion.md#q-001-命名を直す範囲)、[Q-008](261205-porter-test-diagnostics-discussion.md#q-008-先頭が大文字のスイート名)、[Q-010](261205-porter-test-diagnostics-discussion.md#q-010-例示用のテストの名前)、[Q-011](261205-porter-test-diagnostics-discussion.md#q-011-param-test-の新しい名前)、[Q-012](261205-porter-test-diagnostics-discussion.md#q-012-static-access-の新しい名前)、[Q-013](261205-porter-test-diagnostics-discussion.md#q-013-subfolder-sample-のテストの新しい名前)、[Q-020](261205-porter-test-diagnostics-discussion.md#q-020-override-sampleiotest-の名前の扱い) |
-| [LADR-002](#ladr-002-命名の規則の正本への明記) | 命名の規則の正本への明記 | 2026-12-06 | [Q-002](261205-porter-test-diagnostics-discussion.md#q-002-命名の規則の明記)、[Q-007](261205-porter-test-diagnostics-discussion.md#q-007-ハイフンを含むコマンドのテストの名前)、[Q-010](261205-porter-test-diagnostics-discussion.md#q-010-例示用のテストの名前)、[Q-012](261205-porter-test-diagnostics-discussion.md#q-012-static-access-の新しい名前) |
+| [LADR-001](#ladr-001-命名を直す範囲) | 命名を直す範囲 | 2026-12-06 | [Q-001](261205-porter-test-diagnostics-discussion.md#q-001-命名を直す範囲)、[Q-008](261205-porter-test-diagnostics-discussion.md#q-008-先頭が大文字のスイート名)、[Q-010](261205-porter-test-diagnostics-discussion.md#q-010-例示用のテストの名前)、[Q-011](261205-porter-test-diagnostics-discussion.md#q-011-param-test-の新しい名前)、[Q-012](261205-porter-test-diagnostics-discussion.md#q-012-static-access-の新しい名前)、[Q-013](261205-porter-test-diagnostics-discussion.md#q-013-subfolder-sample-のテストの新しい名前)、[Q-020](261205-porter-test-diagnostics-discussion.md#q-020-override-sampleiotest-の名前の扱い)、[Q-021](261205-porter-test-diagnostics-discussion.md#q-021-override-sample-のテストを規則に合わせる形)、[Q-023](261205-porter-test-diagnostics-discussion.md#q-023-staticaccesstest-の規則との違いの書き方) |
+| [LADR-002](#ladr-002-命名の規則の正本への明記) | 命名の規則の正本への明記 | 2026-12-06 | [Q-002](261205-porter-test-diagnostics-discussion.md#q-002-命名の規則の明記)、[Q-007](261205-porter-test-diagnostics-discussion.md#q-007-ハイフンを含むコマンドのテストの名前)、[Q-010](261205-porter-test-diagnostics-discussion.md#q-010-例示用のテストの名前)、[Q-012](261205-porter-test-diagnostics-discussion.md#q-012-static-access-の新しい名前)、[Q-023](261205-porter-test-diagnostics-discussion.md#q-023-staticaccesstest-の規則との違いの書き方) |
 | [LADR-003](#ladr-003-待ち受けの失敗の診断の範囲) | 待ち受けの失敗の診断の範囲 | 2026-12-06 | [Q-003](261205-porter-test-diagnostics-discussion.md#q-003-待ち受けの失敗の診断の範囲)、[Q-016](261205-porter-test-diagnostics-discussion.md#q-016--l-error-を加える起動の範囲) |
 | [LADR-004](#ladr-004-子プロセスの出力を示す処理の置き場所) | 子プロセスの出力を示す処理の置き場所 | 2026-12-05 | [Q-004](261205-porter-test-diagnostics-discussion.md#q-004-子プロセスの出力を示す処理の置き場所) |
 | [LADR-005](#ladr-005-p7-の失敗への対処の範囲) | p7 の失敗への対処の範囲 | 2026-12-06 | [Q-005](261205-porter-test-diagnostics-discussion.md#q-005-p7-の失敗への対処の範囲)、[Q-014](261205-porter-test-diagnostics-discussion.md#q-014-p7-の反復の回数)、[Q-015](261205-porter-test-diagnostics-discussion.md#q-015-p7-の反復で使うオプション) |
 | [LADR-006](#ladr-006-p7-の原因調査の実行環境) | p7 の原因調査の実行環境 | 2026-12-05 | [Q-006](261205-porter-test-diagnostics-discussion.md#q-006-p7-の原因調査の実行環境) |
 | [LADR-007](#ladr-007-複数のスイートを持つファイルの分割) | 複数のスイートを持つファイルの分割 | 2026-12-06 | [Q-009](261205-porter-test-diagnostics-discussion.md#q-009-複数のスイートを持つファイルの分割)、[Q-017](261205-porter-test-diagnostics-discussion.md#q-017-分割で設ける共有のヘッダーの名前)、[Q-018](261205-porter-test-diagnostics-discussion.md#q-018-auth_test-の分割後のスイート名) |
 | [LADR-008](#ladr-008-改名と分割のコミットの分け方) | 改名と分割のコミットの分け方 | 2026-12-06 | [Q-019](261205-porter-test-diagnostics-discussion.md#q-019-改名と分割のコミットの分け方) |
+| [LADR-009](#ladr-009-ディレクトリ名と対象ソースの対応の是正) | ディレクトリ名と対象ソースの対応の是正 | 2026-12-06 | [Q-022](261205-porter-test-diagnostics-discussion.md#q-022-ディレクトリ名と対象ソースの対応の不適合の扱い) |
 
 ## LADR-001 命名を直す範囲
 
@@ -62,6 +63,8 @@
 - `tutorial` の `static-access/` の対象ソースは `sample-static-lib/samplestatic.c` です。
 - `subfolder-sample` の `subfolder-sampleTest/` は、ライブラリ `libsubfolder-sample` の 3 本のソース (`func.c`、`subfolder_a/func_a.c`、`subfolder_b/func_b.c`) を、サブフォルダーごとの `makelocal.mk` で 1 つの実行ファイルにまとめて試験します。ハイフンを含むのはライブラリ名で、ソースのファイル名ではありません。
 - `override-sample` の `cmd/override-sampleTest/` は、`TEST_SRCS` を持たず、ビルド済みのコマンドを子プロセスとして起動する結合の試験 (7 件) です。`cmd/override-sampleIoTest/` は、`override-sample.c` を対象ソースとし、mock で標準出力の失敗を注入する単体の試験 (9 件) です。
+- `TEST_SRCS` を持たない結合の試験は、porter、cplat、process-orchestration-sample、string-catalog-sample では `test/src/integration/` に置かれています (2026-12-06、ルート b22771a6)。`override-sample` には `test/src/integration/` がありません。
+- 規範の「ディレクトリ名を対象ソースに一致させる」に従うと、`static-access/` の名前は、対象ソース `samplestatic.c` から `samplestaticTest` です。
 
 ### 決定
 
@@ -71,11 +74,11 @@
 - 先頭が大文字のスイート名: `struct-meta` の 3 本と、`process-orchestration-sample` の `ipcUnitTest.cc` の 4 本。`ipcUnitTest.cc` は 3 スイートのため、スイートごとのファイルへ分割します。
 - 例示用のテスト: 次のとおり改名します。名前への参照 (`framework/testfw/docs/how-to-test.md`、`.vscode/c_cpp_properties.json`、`app/tutorial/README.md`) も更新します。
     - `tutorial` の `param-test/` は、ディレクトリを `paramTest/`、ファイルとスイートを `paramTest1Test`、`paramTest2Test`、`paramTest3Test` にします。試験対象のクラス (`ParamTest1` など) の名前は変えません。
-    - `tutorial` の `static-access/` は、`staticAccessTest/staticAccessTest.cc` (スイート `staticAccessTest`) にします。対象ソース (`samplestatic.c`) ではなく機能の名前から導いた名前で、規範の「対象ソースが担う代表的な関数名や機能名をディレクトリ名にしません」の例外として扱います。
+    - `tutorial` の `static-access/` は、規範の「ディレクトリ名を対象ソースに一致させる」に従い、対象ソース `samplestatic.c` から `samplestaticTest/samplestaticTest.cc` (スイート `samplestaticTest`) にします。規則の例外は設けません。
     - `subfolder-sample` の `subfolder-sampleTest/` は、ディレクトリ名と `subfolder-sampleTest.cc` (スイート `subfolder_sampleTest`) を保ちます。`subfolder_a/subfolder-sampleTest_a.cc` を `subfolder-sampleATest.cc` (スイート `subfolder_sampleATest`)、`subfolder_b/subfolder-sampleTest_b.cc` を `subfolder-sampleBTest.cc` (スイート `subfolder_sampleBTest`) にします。単一の対象ソースを持たないテストとして扱います。
-- `override-sample` の `cmd/override-sampleIoTest/` と `cmd/override-sampleTest/`: 2 つのディレクトリの役割を踏まえ、規則に合う形へ改名または統合します。具体的な形は、検討用 Markdown の Q-021 の回答で確定します。
+- `override-sample` のコマンドのテスト: 単体の試験 `cmd/override-sampleIoTest/` を `cmd/override-sampleTest/override-sampleTest.cc` (スイート `override_sampleTest`) に改め、結合の試験 `cmd/override-sampleTest/` を `integration/overrideSampleIntegrationTest/overrideSampleIntegrationTest.cc` (スイート `overrideSampleIntegrationTest`) へ移します。`test/src/integration/` とその `makefile` を新設します。
 
-ハイフンを含むコマンドのテストの 19 ディレクトリは、`override-sampleIoTest` を除き、改名しません (LADR-002)。
+ハイフンを含むコマンドのテストの 19 ディレクトリは、`override-sample` の 2 つを除き、改名しません (LADR-002)。ディレクトリ名と対象ソースの対応の不適合の是正は、LADR-009 に記録します。
 
 cplat への書き込みは、案件 261204-managed-system のコミットの後に行います。ルートの app のテストへの書き込みは、案件 261205-test-tag-placement の一括の変更より先に行います。`ipcUnitTest.cc` は、案件 261205-process-orchestration-sample-backlog-phase3 の移設の対象でもあるため、この案件の修正を先に入れます。
 
@@ -91,6 +94,8 @@ cplat への書き込みは、案件 261204-managed-system のコミットの後
 | 2026-12-06 11:18 | [Q-012](261205-porter-test-diagnostics-discussion.md#q-012-static-access-の新しい名前) | B: `staticAccessTest/staticAccessTest.cc`、スイート `staticAccessTest` にする (推奨は A: `samplestaticTest`) | なし | 決定を補足 (`static-access/` の新しい名前と、規範の例外としての扱い) |
 | 2026-12-06 11:18 | [Q-013](261205-porter-test-diagnostics-discussion.md#q-013-subfolder-sample-のテストの新しい名前) | A: ディレクトリ名を保ち、`subfolder-sampleATest.cc` と `subfolder-sampleBTest.cc` にする (推奨) | なし | 決定を補足 (`subfolder-sample` の新しい名前) |
 | 2026-12-06 11:18 | [Q-020](261205-porter-test-diagnostics-discussion.md#q-020-override-sampleiotest-の名前の扱い) | C: 2 つのディレクトリの役割を調べたうえで、規則に合う形へ改名または統合する (推奨はなし) | なし | 決定を補足 (`override-sampleIoTest` を範囲に追加。具体的な形は追加の Q-021 で確認) |
+| 2026-12-06 13:07 | [Q-021](261205-porter-test-diagnostics-discussion.md#q-021-override-sample-のテストを規則に合わせる形) | B: 単体の試験を `override-sampleTest/override-sampleTest.cc` (スイート `override_sampleTest`) にし、結合の試験を `integration/overrideSampleIntegrationTest/` (スイート `overrideSampleIntegrationTest`) へ移す (推奨) | なし | 決定を補足 (`override-sample` のコマンドのテストの形を確定) |
+| 2026-12-06 13:07 | [Q-023](261205-porter-test-diagnostics-discussion.md#q-023-staticaccesstest-の規則との違いの書き方) | D: その他 (推奨は B) | 「app/tutorial/test/src/static-access/ を規範に合わせることを優先したい。」 | 決定を変更 ([Q-012](261205-porter-test-diagnostics-discussion.md#q-012-static-access-の新しい名前) の回答 B による `staticAccessTest` と、規範の例外としての扱いを廃止し、規則どおりの `samplestaticTest` に置き換え) |
 
 ## LADR-002 命名の規則の正本への明記
 
@@ -115,7 +120,7 @@ cplat への書き込みは、案件 261204-managed-system のコミットの後
 
 対象ソースのファイル名がハイフンを含む場合 (コマンドなど) の規則も、同じ文書に明記します。ディレクトリ名とファイル名は「ソースのファイル名 + `Test`」とし、スイート名はハイフンをアンダースコアに置き換えた名前とします。ハイフンを含むコマンドのテストの 19 ディレクトリ (cplat 12、ルートの app 7) は改名しません。`calc` と `service-sample` のスイート名は、この規則に合わせて直します。
 
-同じ文書が静的関数のテストの置き場所の例に挙げている `app/example/test/src/static-access/` は、例示用のテストの改名 (LADR-001) に合わせて、`app/tutorial/test/src/staticAccessTest/` に更新します。この名前が規則の例外であることを同じ文書に書くかどうかは、検討用 Markdown の Q-023 の回答で確定します。
+同じ文書が静的関数のテストの置き場所の例に挙げている `app/example/test/src/static-access/` は、例示用のテストの改名 (LADR-001) に合わせて、`app/tutorial/test/src/samplestaticTest/` に更新します。この名前は規則どおりのため、例外の注記は書きません。
 
 ### 経緯
 
@@ -125,6 +130,7 @@ cplat への書き込みは、案件 261204-managed-system のコミットの後
 | 2026-12-05 16:26 | [Q-007](261205-porter-test-diagnostics-discussion.md#q-007-ハイフンを含むコマンドのテストの名前) | B: 改名せず、ハイフンを含むソースのテストの名前の規則を `how-to-test.md` に明記する | 「ソース ファイル名+Test であれば問題ないので、B」 | 決定を補足 (ハイフンを含むソースのテストの規則と、`calc` と `service-sample` のスイート名の修正を追加) |
 | 2026-12-05 16:26 | [Q-010](261205-porter-test-diagnostics-discussion.md#q-010-例示用のテストの名前) | A: 規範に合わせて改名し、参照も更新する | なし | 決定を補足 (`static-access/` の例の更新を追加) |
 | 2026-12-06 11:18 | [Q-012](261205-porter-test-diagnostics-discussion.md#q-012-static-access-の新しい名前) | B: `staticAccessTest` にする (推奨は A) | なし | 決定を補足 (例のパスを `staticAccessTest/` に確定。例外の書き方は追加の Q-023 で確認) |
+| 2026-12-06 13:07 | [Q-023](261205-porter-test-diagnostics-discussion.md#q-023-staticaccesstest-の規則との違いの書き方) | D: その他 (推奨は B) | 「app/tutorial/test/src/static-access/ を規範に合わせることを優先したい。」 | 決定を変更 ([Q-012](261205-porter-test-diagnostics-discussion.md#q-012-static-access-の新しい名前) の回答 B による `staticAccessTest/` の例を廃止し、規則どおりの `samplestaticTest/` に置き換え。例外の注記は書かない) |
 
 ## LADR-003 待ち受けの失敗の診断の範囲
 
@@ -292,3 +298,49 @@ porter の `auth_test.cc` の 4 つのスイートは、`potrAuthTest`、`potrAu
 | 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
 | --- | --- | --- | --- | --- |
 | 2026-12-06 11:18 | [Q-019](261205-porter-test-diagnostics-discussion.md#q-019-改名と分割のコミットの分け方) | A: リポジトリごとに、改名のコミットと分割のコミットを分ける (推奨) | なし | 新規に決定 |
+
+## LADR-009 ディレクトリ名と対象ソースの対応の是正
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-06
+
+### 背景と課題
+
+LADR-001 の範囲は、名前の文字の形 (`_`、ハイフン、先頭の大文字、末尾の `Test`) と、1 ファイルに 1 スイートの規則でした。`override-sample` のテストの調査で、テスト ディレクトリ名が対象ソースのファイル名と対応しないテストと、`TEST_SRCS` の本数やソースとディレクトリの対応が規範に合わないテストがほかにもあると分かり、この案件でどこまで直すかを決める必要がありました。
+
+### 得られた事実
+
+- `framework/testfw/docs/how-to-test.md` の「テストの構成単位」は、ソース 1 本につきテスト ディレクトリ 1 つ、ディレクトリ名は対象ソースのファイル名を lowerCamelCase 化して `Test` を付けた名前、`TEST_SRCS` は対象ソース 1 本、ファイルが 1 本の場合はディレクトリ名と同じ名前のファイル、統合テストは `TEST_SRCS` を宣言しない、と定めています。
+- 質問の時点の走査 (2026-12-06、ルート b22771a6) と、回答の後の再走査 (2026-12-06、ルート 176bec13、porter 8f2cfde、cplat 79ea83bb) の結果は同じです。`app/*/test/src/` の `.cc` を含むディレクトリの `makepart.mk` と `makelocal.mk` から `TEST_SRCS` を読み、ディレクトリ名と比べました。
+    - `TEST_SRCS` が 1 本で、ディレクトリ名がソースのファイル名と対応しない: 35 ディレクトリ (struct-meta 13、porter 7、cplat 6、calc 4、string-catalog-sample 2、cjson 1、openssl 1、zlib 1)。LADR-001 で改名するもの、`override-sample` の 2 つ、`subfolder-sample` の 3 つを除きます。
+    - `TEST_SRCS` が 2 本以上: 28 ディレクトリ (cplat 18、porter 2、string-catalog-sample 2、cjson、lua、sqlite、zlib、service-sample、struct-meta が 1 ずつ)。
+    - 1 本のソースを複数のディレクトリが `TEST_SRCS` に指定: 12 本 (cplat 5、porter 5、string-catalog-sample 1、struct-meta 1)。
+- 35 ディレクトリのうち 25 は、ファイルが 1 本 (cplat の `traceTest/` だけは複数) で、対象ソースが 1 本、OS の接尾辞や大文字の続く語を含まず、ほかのディレクトリと対象ソースが重ならないため、規範から新しい名前が一意に決まります。
+- `ADD_SRCS` は override ヘッダーによる関数の置換とカバレッジの集計の対象になりません (`framework/makefw/docs/makeparts.md` の「TEST_SRCS と ADD_SRCS の選択基準」)。
+- cplat の OS ごとのソースは、ファイル全体を `#if defined(PLATFORM_LINUX)` または `#if defined(PLATFORM_WINDOWS)` で囲んでいます。
+- 実行ファイル名はテスト ディレクトリ名から決まりますが、同じ app の別の親ディレクトリに同じ名前のテスト ディレクトリがある例が、すでにあります (calc の `cmd/addTest/` と `libcalcbaseTest/addTest/`)。
+
+### 決定
+
+3 種類の不適合 (ディレクトリ名と対象ソースの不対応、`TEST_SRCS` が 2 本以上、1 本のソースを複数のディレクトリが対象にする) を、すべてこの案件で直します。
+
+規範から新しい名前が一意に決まる 25 ディレクトリは、規則どおりの名前に改名します。ファイルが 1 本のディレクトリは、ファイル名とスイート名、およびスイート名を含むサブ手順の名前も、新しいディレクトリ名に合わせます。
+
+規範から形が一意に決まらない次の種類は、検討用 Markdown の追加の確認項目で確定します。
+
+- 複数のファイルを持つディレクトリの改名でのファイル名 (Q-024)
+- OS ごとに分けたソースのテスト (Q-025)
+- 主たる対象が名前から決まるディレクトリの残りのソース (Q-026)
+- 主たる対象が名前から決まらないディレクトリ (Q-027)
+- カバレッジ以外の目的で `TEST_SRCS` を使うテスト (Q-028)
+- 同じソースを対象にし、リンクの構成が異なるディレクトリ (Q-029)
+- 大文字の続くソース名の変換 (Q-030)
+- `TEST_SRCS` を持たず `integration/` の外にあるテストを範囲に含めるか (Q-031)
+- ディレクトリの統合、`TEST_SRCS` の変更、テストの移動のコミットの分け方 (Q-032)
+- 書き込み先に加わるサブモジュールと、案件 261205-test-tag-placement の順序 (Q-033)
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-06 13:07 | [Q-022](261205-porter-test-diagnostics-discussion.md#q-022-ディレクトリ名と対象ソースの対応の不適合の扱い) | C: 3 種類の不適合を、すべてこの案件で直す (推奨は A: この案件では直さず残課題一覧へ記録する) | なし | 新規に決定 (規範から一意に決まる 25 ディレクトリの改名を確定し、一意に決まらない種類を追加の Q-024 から Q-033 で確認) |
