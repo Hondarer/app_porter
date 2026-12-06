@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 最終仕様 (design)
-最終更新日時: 2026-12-06 15:40:00 JST
+最終更新日時: 2026-12-06 14:43:31 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-overview.md` (全体管理文書)、`261205-porter-test-diagnostics-discussion.md` (検討用 Markdown)、`261205-porter-test-diagnostics-lightadr.md` (簡易 ADR)。いずれも削除されている場合があります。
@@ -48,8 +48,7 @@
 | 名前に OS の接尾辞を含む既存のディレクトリ | 16 ディレクトリのうち 2 を改名 (R-45、R-46)。14 は変えない | 確定 |
 | 分割 | 20 本を 50 本へ (S-01 から S-20) | 確定 |
 
-> [!IMPORTANT]
-> 未決定。語幹を付けた名前で同じ語が重なる場合のファイル名 (R-55 の `statTimestampTest.cc`、S-18 の `etwSessionSubscribeIntegrationTest.cc`) は、検討用 Markdown の確認項目 Q-040 の回答で確定します。
+語幹を付けた名前で同じ語が重なる場合は、残りの部分から語幹に含まれる語を除きます ([Q-040](261205-porter-test-diagnostics-discussion.md#q-040-語幹を付けた名前で同じ語が重なる場合のファイル名) の回答 B。R-55 の `statTimestampTest.cc` は `sysStatTimestampTest.cc`、S-18 の `etwSessionSubscribeIntegrationTest.cc` は `etwSessionIntegrationSubscribeTest.cc`)。
 
 影響は次のとおりです。
 
@@ -162,8 +161,7 @@ OS ごとのソースを別々のディレクトリで試験している既存�
 
 この規則は、改名しないディレクトリにも当てはめます (R-52 から R-61、S-13、S-18)。
 
-> [!IMPORTANT]
-> 未決定。語幹を付けた名前で、語幹と残りの部分に同じ語が重なる場合 (R-55 の `statTimestampTest.cc` を当てはめた `sysStatStatTimestampTest.cc`、S-18 の `etwSessionSubscribeIntegrationTest.cc` を当てはめた `etwSessionIntegrationSubscribeIntegrationTest.cc`) に、重なる語を残すか除くかは、検討用 Markdown の確認項目 Q-040 の回答で確定します。
+語幹を付けた名前で、語幹と残りの部分に同じ語が重なる場合は、残りの部分から語幹に含まれる語を除きます ([Q-040](261205-porter-test-diagnostics-discussion.md#q-040-語幹を付けた名前で同じ語が重なる場合のファイル名) の回答 B)。たとえば `statTimestampTest.cc` に語幹 `sysStat` を付けると `sysStatTimestampTest.cc`、`etwSessionSubscribeIntegrationTest.cc` に語幹 `etwSessionIntegration` を付けると `etwSessionIntegrationSubscribeTest.cc` になります。
 
 #### porter (サブモジュール app/porter)
 
@@ -306,7 +304,7 @@ OS ごとのソースを別々のディレクトリで試験している既存�
 | R-52 | cplat `libcplatTest/crt/pathNameTest/` | `pathBasenameTest.cc`、`pathDirnameTest.cc`、`pathExtensionTest.cc`、`pathJoinTest.cc`、`pathStripExtensionTest.cc` | `pathNameBasenameTest.cc`、`pathNameDirnameTest.cc`、`pathNameExtensionTest.cc`、`pathNameJoinTest.cc`、`pathNameStripExtensionTest.cc` |
 | R-53 | cplat `libcplatTest/crt/stdioTest/` | `fgetsTest.cc`、`freopenTest.cc`、`scanfTest.cc`、`snprintfTest.cc` | `stdioFgetsTest.cc`、`stdioFreopenTest.cc`、`stdioScanfTest.cc`、`stdioSnprintfTest.cc` |
 | R-54 | cplat `libcplatTest/crt/stdlibTest/` | `allocTest.cc`、`basicTypeParseTest.cc`、`envTest.cc`、`fixedWidthParseTest.cc`、`parseTest.cc` | `stdlibAllocTest.cc`、`stdlibBasicTypeParseTest.cc`、`stdlibEnvTest.cc`、`stdlibFixedWidthParseTest.cc`、`stdlibParseTest.cc` |
-| R-55 | cplat `libcplatTest/crt/sysStatTest/` | `fileStatIsRegularTest.cc`、`makedirsTest.cc`、`pathConversionTest.cc`、`rmdirTest.cc`、`statTimestampTest.cc` | `sysStatFileStatIsRegularTest.cc`、`sysStatMakedirsTest.cc`、`sysStatPathConversionTest.cc`、`sysStatRmdirTest.cc`。`statTimestampTest.cc` の新しい名前は Q-040 の回答で確定 |
+| R-55 | cplat `libcplatTest/crt/sysStatTest/` | `fileStatIsRegularTest.cc`、`makedirsTest.cc`、`pathConversionTest.cc`、`rmdirTest.cc`、`statTimestampTest.cc` | `sysStatFileStatIsRegularTest.cc`、`sysStatMakedirsTest.cc`、`sysStatPathConversionTest.cc`、`sysStatRmdirTest.cc`、`sysStatTimestampTest.cc` |
 | R-56 | cplat `libcplatTest/crt/unistdTest/` | `accessTest.cc`、`fdTest.cc`、`isattyTest.cc` | `unistdAccessTest.cc`、`unistdFdTest.cc`、`unistdIsattyTest.cc` |
 | R-57 | cplat `libcplatTest/prompt/pinnedPromptTest/` | `pinnedFailureTest.cc` | `pinnedPromptFailureTest.cc` |
 | R-58 | cplat `libcplatTest/runtime/memoryLockTest/` | `secureZeroTest.cc` | `memoryLockSecureZeroTest.cc` |
@@ -480,7 +478,7 @@ S-05 は、`__FILE__` から `data/` のパスを求める補助関数 (26 行�
 | S-15 | `libcplatTest/service/serviceWindowsTest/serviceWindowsTest.cc` (1461) | `serviceWindowsTest.cc` (17)、`serviceWindowsSessionTest.cc` (10) | Windows だけ |
 | S-16 | `libcplatTest/string_catalog/stringCatalogFilterSlotTest/stringCatalogFilterSourceTest.cc` (1293) | `stringCatalogFilterSourceTest.cc` (18)、`stringCatalogFilterLockedSourceTest.cc` (9) | 両方 |
 | S-17 | `libcplatTest/trace/traceTest/traceTest.cc` (2795。R-27 で `tracerTest/tracerTest.cc` に改名) | `tracerTest.cc` (58)、`tracerResidualTest.cc` (1) | 両方 |
-| S-18 | `integration/trace/etwSessionIntegrationTest/etwSessionIntegrationTest.cc` (590) | `etwSessionIntegrationTest.cc` (3)、スイート `etwSessionSubscribeIntegrationTest` のファイル (6。ファイル名とスイート名は Q-040 の回答で確定) | Windows だけ |
+| S-18 | `integration/trace/etwSessionIntegrationTest/etwSessionIntegrationTest.cc` (590) | `etwSessionIntegrationTest.cc` (3)、`etwSessionIntegrationSubscribeTest.cc` (6。スイート `etwSessionIntegrationSubscribeTest`) | Windows だけ |
 | S-19 | `libcplatTest/trace/trace_fileTest/traceFileCoverageTest.cc` (807。R-07 でディレクトリを改名) | `traceFileTest/traceFileCoverageTest.cc` (16)、`traceFileTest/traceFileResidualTest.cc` (1) | 両方 |
 
 - S-16 の `stringCatalogFilterLockedSourceTest` は、`stringCatalogFilterSourceTest` のフィクスチャを継承しています (783 行目)。フィクスチャのクラスを共有のヘッダーへ移します。

@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 検討用 Markdown (discussion)
-最終更新日時: 2026-12-06 15:30:00 JST
+最終更新日時: 2026-12-06 14:43:31 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-overview.md` (全体管理文書)。削除されている場合があります。
@@ -2690,7 +2690,7 @@ cjson の `cmd/cjsonTest/` を `cmd/cjsonJsoncTest/` に改めるとき、JSONC 
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -2728,11 +2728,22 @@ cjson の `cmd/cjsonTest/` を `cmd/cjsonJsoncTest/` に改めるとき、JSONC 
 選択方式: 単一選択
 
 - [ ] A: 重なる語を残す (規則をそのまま当てはめる)。
-- [ ] B: (推奨) 残りの部分から、語幹に含まれる語を除く。
+- [x] B: (推奨) 残りの部分から、語幹に含まれる語を除く。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-06 14:42:54 JST
+
+**Assessment**
+
+選択は B (推奨) です。語幹を付けた名前で、残りの部分にある語幹に含まれる語を除きます (`sysStatTimestampTest.cc`、`etwSessionIntegrationSubscribeTest.cc`)。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-06 14:42: 回答 (B)。解決済み。
 
 **Recommendation**
 

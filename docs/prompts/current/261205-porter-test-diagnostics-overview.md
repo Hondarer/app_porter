@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-06 15:45:00 JST
+最終更新日時: 2026-12-06 14:43:31 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: 対策元の残課題一覧 `../../../../general/docs/prompts/current/261130-consumable-backlog-items-phase2-backlog.md` (BL-002)、`../../../../general/docs/prompts/current/261203-past-backlog-inventory-backlog.md` (BL-023)、`261203-past-backlog-inventory-backlog.md` (BL-012)。削除されている場合があります。
@@ -42,7 +42,7 @@
 - 🚫 3. 最終決定事項 (最終仕様) の作成と承認の受付
     - ✅ 3.1. `261205-porter-test-diagnostics-design.md` の作成 (対策元の 3 項目の状態を「対応中」へ更新)
     - ✅ 3.2. 最終仕様における受入条件と整合性の確認 (受入条件は AC-01 から AC-20。改名の表 R-01 から R-18 と分割の表 S-01 から S-20 を、走査の結果と照合)
-    - 🚫 3.3. 対話セッションにおける最終仕様の承認の受付 (第 2 ゲート) (停止理由: 追加した [Q-040](261205-porter-test-diagnostics-discussion.md#q-040-語幹を付けた名前で同じ語が重なる場合のファイル名) の回答待ち。Q-034 から Q-039 の回答は簡易 ADR と最終仕様へ反映済み) ← **CURRENT**
+    - 🚫 3.3. 対話セッションにおける最終仕様の承認の受付 (第 2 ゲート) (停止理由: 回答を反映した最終仕様の承認待ち。承認の依頼は統括が行う) ← **CURRENT**
 - ⏸️ 4. 承認された最終仕様に従った作業の実施
     - ⏸️ 4.1. 命名の規則の正本への記載 (`framework/testfw/docs/how-to-test.md`。案件 261204-managed-system の testfw のコミットの後)
     - ⏸️ 4.2. 変更前のテストの一覧、件数、`results.md` の保存 (改名、分割、再構成の対象のテスト ディレクトリ。前後の比較に使用)
@@ -103,7 +103,7 @@
 | 目的・利用者 | 確認済み | テストを書く開発者とエージェントが名前の規則を推測でき、結合テストと性能測定の失敗の原因を出力から特定できるようにします (対策元の 3 項目の記載) |
 | 範囲・境界 | 確認済み | 命名の範囲は [Q-001](261205-porter-test-diagnostics-discussion.md#q-001-命名を直す範囲)、[Q-007](261205-porter-test-diagnostics-discussion.md#q-007-ハイフンを含むコマンドのテストの名前)、[Q-008](261205-porter-test-diagnostics-discussion.md#q-008-先頭が大文字のスイート名)、[Q-009](261205-porter-test-diagnostics-discussion.md#q-009-複数のスイートを持つファイルの分割)、[Q-010](261205-porter-test-diagnostics-discussion.md#q-010-例示用のテストの名前)、診断の範囲は [Q-003](261205-porter-test-diagnostics-discussion.md#q-003-待ち受けの失敗の診断の範囲) と [Q-004](261205-porter-test-diagnostics-discussion.md#q-004-子プロセスの出力を示す処理の置き場所)、p7 の範囲は [Q-005](261205-porter-test-diagnostics-discussion.md#q-005-p7-の失敗への対処の範囲) の回答で確定しました。局所対応と横断的対応の境界は [Q-004](261205-porter-test-diagnostics-discussion.md#q-004-子プロセスの出力を示す処理の置き場所) (porter の中に置く) です。`override-sample` のコマンドのテストの形は [Q-021](261205-porter-test-diagnostics-discussion.md#q-021-override-sample-のテストを規則に合わせる形)、ディレクトリ名と対象ソースの対応の不適合を直す範囲は [Q-022](261205-porter-test-diagnostics-discussion.md#q-022-ディレクトリ名と対象ソースの対応の不適合の扱い) の回答で確定しました。規則から形が決まらない不適合の種類ごとの形は [Q-024](261205-porter-test-diagnostics-discussion.md#q-024-複数のファイルを持つディレクトリの改名でのファイル名) から [Q-030](261205-porter-test-diagnostics-discussion.md#q-030-大文字の続くソース名の-lowercamelcase-化)、`TEST_SRCS` を持たないテストを範囲に含めるかは [Q-031](261205-porter-test-diagnostics-discussion.md#q-031-test_srcs-を持たない-integration-の外のテスト) の回答で確定しました (LADR-010 から LADR-017)。`TEST_SRCS` を持たないテストの残りは [Q-034](261205-porter-test-diagnostics-discussion.md#q-034-test_srcs-を持たないテストの残りの扱い)、改名しないディレクトリのファイル名の接頭辞は [Q-037](261205-porter-test-diagnostics-discussion.md#q-037-ファイル名の接頭辞の規則の規範への明記)、名前に OS の接尾辞を含む既存のディレクトリは [Q-039](261205-porter-test-diagnostics-discussion.md#q-039-os-の接尾辞を含む名前の既存のディレクトリの扱い) の回答で確定しました (LADR-010、LADR-011、LADR-017) |
 | 入力・根拠 | 確認済み | 2026-12-05 の作業ツリー (ルート 71e500cb) で、対象のコード、規範、全件の走査の結果を確認しました (簡易 ADR の各決定の「得られた事実」) |
-| 整合性・依存関係 | 確認中 | 規則の明記は [Q-002](261205-porter-test-diagnostics-discussion.md#q-002-命名の規則の明記)、ハイフンを含むソースのテストとの整合は [Q-007](261205-porter-test-diagnostics-discussion.md#q-007-ハイフンを含むコマンドのテストの名前)、`how-to-test.md` が例に挙げる `static-access/` との整合は [Q-010](261205-porter-test-diagnostics-discussion.md#q-010-例示用のテストの名前) の回答で確定しました。`static-access/` の新しい名前は [Q-023](261205-porter-test-diagnostics-discussion.md#q-023-staticaccesstest-の規則との違いの書き方) の回答で規則どおりの `samplestaticTest` に確定し、例外はなくなりました。並行する案件とのコミットの順序は、最終仕様に記載しました。再構成のコミットの分け方は [Q-032](261205-porter-test-diagnostics-discussion.md#q-032-再構成のコミットの分け方)、追加のサブモジュールと案件 261205-test-tag-placement の順序は [Q-033](261205-porter-test-diagnostics-discussion.md#q-033-追加のサブモジュールとタグの移動の案件の順序) の回答で確定しました (LADR-008、LADR-018)。`integration/` へ移すテストの名前は [Q-035](261205-porter-test-diagnostics-discussion.md#q-035-integration-へ移すテストの名前)、cjson の `cjsonTest.cc` の扱いは [Q-036](261205-porter-test-diagnostics-discussion.md#q-036-cjson-の-cjsontestcc-の扱い)、移し先のファイルと名前が重なる場合のファイル名は [Q-038](261205-porter-test-diagnostics-discussion.md#q-038-移し先のファイルと名前が重なる場合のファイル名) の回答で確定しました (LADR-010、LADR-016、LADR-017)。語幹を付けた名前で同じ語が重なる場合のファイル名は [Q-040](261205-porter-test-diagnostics-discussion.md#q-040-語幹を付けた名前で同じ語が重なる場合のファイル名) で確認中です |
+| 整合性・依存関係 | 確認済み | 規則の明記は [Q-002](261205-porter-test-diagnostics-discussion.md#q-002-命名の規則の明記)、ハイフンを含むソースのテストとの整合は [Q-007](261205-porter-test-diagnostics-discussion.md#q-007-ハイフンを含むコマンドのテストの名前)、`how-to-test.md` が例に挙げる `static-access/` との整合は [Q-010](261205-porter-test-diagnostics-discussion.md#q-010-例示用のテストの名前) の回答で確定しました。`static-access/` の新しい名前は [Q-023](261205-porter-test-diagnostics-discussion.md#q-023-staticaccesstest-の規則との違いの書き方) の回答で規則どおりの `samplestaticTest` に確定し、例外はなくなりました。並行する案件とのコミットの順序は、最終仕様に記載しました。再構成のコミットの分け方は [Q-032](261205-porter-test-diagnostics-discussion.md#q-032-再構成のコミットの分け方)、追加のサブモジュールと案件 261205-test-tag-placement の順序は [Q-033](261205-porter-test-diagnostics-discussion.md#q-033-追加のサブモジュールとタグの移動の案件の順序) の回答で確定しました (LADR-008、LADR-018)。`integration/` へ移すテストの名前は [Q-035](261205-porter-test-diagnostics-discussion.md#q-035-integration-へ移すテストの名前)、cjson の `cjsonTest.cc` の扱いは [Q-036](261205-porter-test-diagnostics-discussion.md#q-036-cjson-の-cjsontestcc-の扱い)、移し先のファイルと名前が重なる場合のファイル名は [Q-038](261205-porter-test-diagnostics-discussion.md#q-038-移し先のファイルと名前が重なる場合のファイル名) の回答で確定しました (LADR-010、LADR-016、LADR-017)。語幹を付けた名前で同じ語が重なる場合のファイル名は [Q-040](261205-porter-test-diagnostics-discussion.md#q-040-語幹を付けた名前で同じ語が重なる場合のファイル名) で確認中です |
 | 実現性・例外 | 確認済み | [Q-005](261205-porter-test-diagnostics-discussion.md#q-005-p7-の失敗への対処の範囲) と [Q-006](261205-porter-test-diagnostics-discussion.md#q-006-p7-の原因調査の実行環境) の回答 (Linux と Windows で反復し、再現しない場合は診断を追加済みで再発待ちとして残課題一覧に記録)。分割したファイルの間でのサブ手順の参照は、`framework/testfw/docs/test-subprocedures.md` で可能と確認しました |
 | 受入条件・検証 | 確認済み | 最終仕様の AC-01 から AC-20。p7 の完了の基準は [Q-005](261205-porter-test-diagnostics-discussion.md#q-005-p7-の失敗への対処の範囲) の回答、反復の回数は [Q-014](261205-porter-test-diagnostics-discussion.md#q-014-p7-の反復の回数) の回答、例示用のテストの新しい名前は [Q-011](261205-porter-test-diagnostics-discussion.md#q-011-param-test-の新しい名前) から [Q-013](261205-porter-test-diagnostics-discussion.md#q-013-subfolder-sample-のテストの新しい名前) の回答で確定しました。AC-02 の走査の判定の範囲は [Q-022](261205-porter-test-diagnostics-discussion.md#q-022-ディレクトリ名と対象ソースの対応の不適合の扱い) の回答で確定しました。規範に加える規則による判定は [Q-025](261205-porter-test-diagnostics-discussion.md#q-025-os-ごとに分けたソースのテストの名前と形)、[Q-027](261205-porter-test-diagnostics-discussion.md#q-027-主たる対象が名前から決まらないディレクトリの扱い)、[Q-028](261205-porter-test-diagnostics-discussion.md#q-028-カバレッジ以外の目的で-test_srcs-を使うテスト)、[Q-029](261205-porter-test-diagnostics-discussion.md#q-029-同じソースを対象にしリンクの構成が異なるディレクトリ) の回答で確定しました。`TEST_SRCS` を持たないテストの残りの判定は [Q-034](261205-porter-test-diagnostics-discussion.md#q-034-test_srcs-を持たないテストの残りの扱い)、ファイル名の接頭辞の判定の範囲は [Q-037](261205-porter-test-diagnostics-discussion.md#q-037-ファイル名の接頭辞の規則の規範への明記)、名前に OS の接尾辞を含むディレクトリの判定と AC-10 の対象は [Q-039](261205-porter-test-diagnostics-discussion.md#q-039-os-の接尾辞を含む名前の既存のディレクトリの扱い) の回答で確定しました |
 
@@ -152,7 +152,7 @@
 | [Q-037](261205-porter-test-diagnostics-discussion.md#q-037-ファイル名の接頭辞の規則の規範への明記) | ファイル名の接頭辞の規則の規範への明記 | 解決済み | Q-024 | LADR-010 |
 | [Q-038](261205-porter-test-diagnostics-discussion.md#q-038-移し先のファイルと名前が重なる場合のファイル名) | 移し先のファイルと名前が重なる場合のファイル名 | 解決済み | Q-024、Q-026、Q-029 | LADR-010 |
 | [Q-039](261205-porter-test-diagnostics-discussion.md#q-039-os-の接尾辞を含む名前の既存のディレクトリの扱い) | OS の接尾辞を含む名前の既存のディレクトリの扱い | 解決済み | Q-025、Q-026 | LADR-011 |
-| [Q-040](261205-porter-test-diagnostics-discussion.md#q-040-語幹を付けた名前で同じ語が重なる場合のファイル名) | 語幹を付けた名前で同じ語が重なる場合のファイル名 | 未回答 | Q-024、Q-037、Q-038 | 未反映 |
+| [Q-040](261205-porter-test-diagnostics-discussion.md#q-040-語幹を付けた名前で同じ語が重なる場合のファイル名) | 語幹を付けた名前で同じ語が重なる場合のファイル名 | 解決済み | Q-024、Q-037、Q-038 | LADR-010 |
 
 ## 対象成果物と合意版
 
@@ -160,7 +160,7 @@
 
 検討用 Markdown の合意版 (第 1 ゲート): 版 2 (2026-12-05 16:45 に残懸念なしを確認)
 
-最終仕様 (design.md) の合意版 (第 2 ゲート): 未承認 (2026-12-06 15:40 に Q-034 から Q-039 の回答を反映した案。Q-040 の回答待ち)
+最終仕様 (design.md) の合意版 (第 2 ゲート): 未承認 (2026-12-06 15:40 に Q-034 から Q-039 の回答を反映した案。2026-12-06 14:43 に Q-040 の回答を反映した案)
 
 更新予定の成果物: testfw の `docs/how-to-test.md`、porter のテストと `porter-bench.cc` と `auth_test/data` の参照元、cplat のテスト (改名 9 ディレクトリと 9 ディレクトリのファイル名、分割 14 本、再構成 T-01 から T-08、T-11 から T-14、T-22)、zlib、cjson、lua、sqlite のテストと `README.md`、ルートの app のテスト (8 つの app)、`app/tutorial/README.md`、`.vscode/c_cpp_properties.json`。規則から名前が決まる改名は 35 ディレクトリ (R-01 から R-61。このほか R-19 の 2 ディレクトリ、`integration/` へ移す 7 ディレクトリ、R-44 から R-46 の 3 ディレクトリ、改名しない 10 ディレクトリのファイル名)、分割は 20 本を 50 本へ、再構成は T-01 から T-21 (38 ディレクトリのうち 23 を変更し、新設 34、廃止 12)。一覧は最終仕様の「書き込み先のファイル」
 
@@ -187,6 +187,7 @@
 | 2026-12-06 14:55 | 回答の反映と追加の Q | Q-024 から Q-033 の回答を簡易 ADR (LADR-008、LADR-009 を更新し、LADR-010 から LADR-018 を新設) と最終仕様 (改名 R-42、R-43 の追加、R-27 のファイル名、再構成 T-01 から T-21 の新設、コミットの 3 分割、書き込み先、順序、受入条件) に反映した。反映の後の点検で見つかった自明でない判断を Q-034 から Q-039 として追加し、検討用 Markdown を版 6 にした。最終仕様の該当箇所は「未決定」の注記に置き換えた |
 | 2026-12-06 14:23 | 追加の Q の回答の記録 | 追加の Q 6 件の回答を記録した (すべて推奨)。簡易 ADR と最終仕様へ反映する |
 | 2026-12-06 15:45 | 回答の反映と追加の Q | Q-034 から Q-039 の回答を簡易 ADR (LADR-010、LADR-011、LADR-016、LADR-017、LADR-018 を更新) と最終仕様 (改名 R-44 から R-61 の追加と R-01、R-15、R-42、R-43 の名前の確定、T-21 の `cjsonTest.cc` の移動、T-22 の削除、移したテストのファイル名、規範に加える規則と例外、書き込み先への lua と sqlite の追加、受入条件) に反映した。反映の後の点検で、語幹を付けた名前で同じ語が重なる 2 本の扱いが規則から決まらないため Q-040 を追加し、検討用 Markdown を版 7 にした。WBS の項目 4 を 21 項目に見直した |
+| 2026-12-06 14:43 | 追加の Q の回答の記録と反映 | Q-040 B を記録し、LADR-010 と最終仕様 (命名の規則、R-55、S-18) へ反映した。自明でない判断は残っていない。最終仕様の承認待ち |
 
 ## 反映と検証の記録
 

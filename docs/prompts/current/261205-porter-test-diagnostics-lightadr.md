@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-06 15:20:00 JST
+最終更新日時: 2026-12-06 14:43:31 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-overview.md` (全体管理文書)、`261205-porter-test-diagnostics-discussion.md` (検討用 Markdown)。いずれも削除されている場合があります。
@@ -390,7 +390,7 @@ LADR-001 の範囲は、名前の文字の形 (`_`、ハイフン、先頭の大
 - ディレクトリ名と共通する語がないファイルは、語幹を前に付けます (例: `allocTest.cc` は `stdlibAllocTest.cc`)。
 - 置き換えると、移し先のほかのファイルと名前が重なる場合は、元のディレクトリ名のうち、移し先の対象を表す語以外の語を残し、別のファイルにします (例: `porterTestOutputTracerTest.cc` は `porter-testTracerTest.cc`、`structMetaIndexFailureTest.cc` は `indexFailureTest.cc`、`packetEmissionTest.cc` から `potrSendThreadTest/` へ移すテストは `potrSendThreadPacketEmissionTest.cc`)。残す語がない場合は、作業を止めて確認項目を追加します。
 - この扱いを `how-to-test.md` の「テスト ファイルとスイート名を一致させる」の節に明記し、例を `sampleNameTest/sampleNameFooTest.cc`、`sampleNameBarTest.cc` に改めます。改名しないディレクトリの 34 本 (cplat 11 ディレクトリの 29 本、porter の `integration/porterSendRecvTest/` の 5 本。分割 S-13 と S-18 で生じる 3 本を含む) も、この案件で直します。
-- 語幹を付けた名前で、語幹と残りの部分に同じ語が重なる場合 (`sysStatStatTimestampTest.cc`、`etwSessionIntegrationSubscribeIntegrationTest.cc`) の扱いは、追加の [Q-040](261205-porter-test-diagnostics-discussion.md#q-040-語幹を付けた名前で同じ語が重なる場合のファイル名) で確定します。
+- 語幹を付けた名前で、語幹と残りの部分に同じ語が重なる場合 (`sysStatStatTimestampTest.cc`、`etwSessionIntegrationSubscribeIntegrationTest.cc`) 場合は、残りの部分から語幹に含まれる語を除きます ([Q-040](261205-porter-test-diagnostics-discussion.md#q-040-語幹を付けた名前で同じ語が重なる場合のファイル名) の回答 B。`sysStatTimestampTest.cc`、`etwSessionIntegrationSubscribeTest.cc`)。
 
 ### 経緯
 
@@ -398,6 +398,7 @@ LADR-001 の範囲は、名前の文字の形 (`_`、ハイフン、先頭の大
 | --- | --- | --- | --- | --- |
 | 2026-12-06 13:40 | [Q-024](261205-porter-test-diagnostics-discussion.md#q-024-複数のファイルを持つディレクトリの改名でのファイル名) | C: すべてのファイルの接頭辞を、新しいディレクトリ名に合わせる (推奨は A: ファイル名とスイート名を変えず、ディレクトリだけを改名する) | なし | 新規に決定 (名前が重なる場合、cjson の扱い、規範への明記は追加の Q-036 から Q-038 で確認) |
 | 2026-12-06 15:20 | [Q-037](261205-porter-test-diagnostics-discussion.md#q-037-ファイル名の接頭辞の規則の規範への明記) | B: 規範に明記して例を改め、改名しないディレクトリの 34 本もこの案件で直す (推奨) | なし | 決定を拡張 (規範への明記と、すべてのディレクトリへの適用。同じ語が重なる場合は追加の Q-040 で確認) |
+| 2026-12-06 14:43 | [Q-040](261205-porter-test-diagnostics-discussion.md#q-040-語幹を付けた名前で同じ語が重なる場合のファイル名) | B: 残りの部分から、語幹に含まれる語を除く (推奨) | なし | LADR-010 に補足 |
 | 2026-12-06 15:20 | [Q-038](261205-porter-test-diagnostics-discussion.md#q-038-移し先のファイルと名前が重なる場合のファイル名) | A: 元のディレクトリ名のうち、移し先の対象を表す語以外の語を残し、別のファイルにする (推奨) | なし | 決定を補足 (名前が重なる場合の規則) |
 
 ## LADR-011 OS ごとに分けたソースのテスト
