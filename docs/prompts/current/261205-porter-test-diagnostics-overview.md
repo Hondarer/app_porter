@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-07 15:07:31 JST
+最終更新日時: 2026-12-07 15:43:40 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53QX58Mr98Ysb42caFt
 稼働 OS: Linux (WSL)
 上流文書: 対策元の残課題一覧 `../../../../general/docs/prompts/current/261130-consumable-backlog-items-phase2-backlog.md` (BL-002)、`../../../../general/docs/prompts/current/261203-past-backlog-inventory-backlog.md` (BL-023)、`261203-past-backlog-inventory-backlog.md` (BL-012)。削除されている場合があります。
@@ -58,9 +58,9 @@
     - ✅ 4.12. 結合テストの子プロセスの診断の改善 (`app/porter/test/include/porter_child_process_test.h` の新設、`porterSendRecvTest.cc` の待機 23 か所の置き換えと `-l ERROR` の追加) (12:08 委譲 (kiro auto、4.12 と 4.13)) (12:11 委譲先が完了。porter_child_process_test.h を新設、待機 23 か所を置き換え、受信側の 22 起動に -l ERROR。make test 54 件合格、テスト ID は変更前と一致)
     - ✅ 4.13. `porter-bench` の p7 の失敗のメッセージの分離 (`app/porter/prod/src/cmd/porter-bench/porter-bench.cc`) (12:13 委譲先が完了。失敗の分類を 4 つに分け、未完了のクライアントごとの状態の行を追加。ビルドで警告なし、p7 の単独の成功)
     - ⏸️ 4.14. 正本ドキュメントおよびコード コメントへの永続的知見の反映
-    - ⏸️ 4.15. Linux の局所ビルドと局所テスト、前後の比較 (AC-02 から AC-09、AC-13 から AC-16、AC-19、AC-20。再構成は元と移し先のディレクトリの全体で比較)、`.warn` の確認
-    - ⏸️ 4.16. Windows 側のセッションへの依頼 (Windows だけでビルドまたは試験される 6 つのテスト ディレクトリの確認 (AC-10)、変更前のディレクトリの生成物の削除)
-    - 🔄 4.17. p7 の反復の実行 (Linux と、Windows 側のセッションへの依頼。AC-16、AC-17) と、結果に応じた確認項目の追加または残課題一覧への記録 (AC-18) (12:13 Windows の反復を c-mod-win に依頼 (porter 2644543)。Linux の反復は、WSL のビルドとテストが落ち着いた後に統括が実施) (14:24 Windows の反復を完了 (p7 の起動ごとの失敗率 15% から 20%、すべて register_incomplete)。結果は「反映と検証の記録」。Linux の反復と原因の調査が残る) (14:28 読み取りだけの原因の調査で、登録の DATA がサーバー側の接続の確立より先に届き破棄される競合が最有力 (BL-004)。Linux の反復と、確定の検証 (接続済みピア数の診断、一時的な待機での再現) は ptd2 の後)
+    - 🔄 4.15. Linux の局所ビルドと局所テスト、前後の比較 (AC-02 から AC-09、AC-13 から AC-16、AC-19、AC-20。再構成は元と移し先のディレクトリの全体で比較)、`.warn` の確認 (15:08 着手。CI (ルート 98512ca9) を起動し、Linux の全体は CI で確認。局所の前後比較は委譲先の照合の結果を確認) ← **CURRENT**
+    - ✅ 4.16. Windows 側のセッションへの依頼 (Windows だけでビルドまたは試験される 6 つのテスト ディレクトリの確認 (AC-10)、変更前のディレクトリの生成物の削除) (15:08 c-mod-win に依頼 (ルート 98512ca9、cplat 61a49515)) (15:43 c-mod-win の報告: 6 ディレクトリとも make と make test が成功、失敗 0、内容のある .warn なし (29、22、9、4、14、11 件)。accountLsaTest の 22 件は、変更前のソースの TEST マクロ 20 本のうち 1 本が 3 値の TEST_P のため 22 件で、変更前と一致。古いディレクトリの生成物 65 ディレクトリを Windows で削除)
+    - 🔄 4.17. p7 の反復の実行 (Linux と、Windows 側のセッションへの依頼。AC-16、AC-17) と、結果に応じた確認項目の追加または残課題一覧への記録 (AC-18) (12:13 Windows の反復を c-mod-win に依頼 (porter 2644543)。Linux の反復は、WSL のビルドとテストが落ち着いた後に統括が実施) (14:24 Windows の反復を完了 (p7 の起動ごとの失敗率 15% から 20%、すべて register_incomplete)。結果は「反映と検証の記録」。Linux の反復と原因の調査が残る) (14:28 読み取りだけの原因の調査で、登録の DATA がサーバー側の接続の確立より先に届き破棄される競合が最有力 (BL-004)。Linux の反復と、確定の検証 (接続済みピア数の診断、一時的な待機での再現) は ptd2 の後) (15:08 Linux (WSL) の反復を開始 (porter 2644543 以降の main、scratchpad/p7loop。約 1.5 時間、その間 WSL でほかのビルドとテストをしない))
     - ⏸️ 4.18. CI の確認 (AC-11、AC-12。警告のまとめと注釈を含む)
     - ⏸️ 4.19. 受入条件への適合確認
     - ⏸️ 4.20. 簡易 ADR の最終確認
