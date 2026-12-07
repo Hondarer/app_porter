@@ -1,6 +1,6 @@
 /**
  *******************************************************************************
- *  @file           configListServiceIdsTest.cc
+ *  @file           potrConfigListServiceIdsTest.cc
  *  @brief          サービス ID 列挙 API の単体テストを定義します。
  *  @author         Tetsuo Honda
  *  @date           2026/11/24
@@ -76,7 +76,7 @@ void setup_stream(NiceMock<Mock_cplat> &mock_cplat, const TempJsoncFile &file, c
 
 // 必須引数が NULL の場合に POTR_ERR_INVALID_ARGUMENT を返し、出力を初期化することの確認
 // potr-req: id=POTR-CONFIG-FUNC-007; uuid=a1ee646d-15a7-466f-904e-d1c2d752f69f
-TEST(configListServiceIdsTest, returnsInvalidArgumentWhenParameterIsNull)
+TEST(potrConfigListServiceIdsTest, returnsInvalidArgumentWhenParameterIsNull)
 {
     // Arrange
     int64_t dummy = 1;
@@ -116,7 +116,7 @@ TEST(configListServiceIdsTest, returnsInvalidArgumentWhenParameterIsNull)
 
 // 設定ファイルの open に失敗した場合に POTR_ERR_IO を返すことの確認
 // potr-req: id=POTR-CONFIG-FUNC-007; uuid=a1ee646d-15a7-466f-904e-d1c2d752f69f
-TEST(configListServiceIdsTest, returnsIoErrorWhenFileCannotBeOpened)
+TEST(potrConfigListServiceIdsTest, returnsIoErrorWhenFileCannotBeOpened)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -141,7 +141,7 @@ TEST(configListServiceIdsTest, returnsIoErrorWhenFileCannotBeOpened)
 
 // 70 件のサービスで初期容量を超えて拡張し、書かれた順で全 ID を取得して解放できることの確認
 // potr-req: id=POTR-CONFIG-FUNC-007; uuid=a1ee646d-15a7-466f-904e-d1c2d752f69f
-TEST(configListServiceIdsTest, listsOnlyServiceSectionsAndExpandsBeyondDefaultCapacity)
+TEST(potrConfigListServiceIdsTest, listsOnlyServiceSectionsAndExpandsBeyondDefaultCapacity)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -179,7 +179,7 @@ TEST(configListServiceIdsTest, listsOnlyServiceSectionsAndExpandsBeyondDefaultCa
 
 // サービス 0 件 (services なし、空オブジェクト) で POTR_OK、*ids が NULL、*count が 0 になることの確認
 // potr-req: id=POTR-CONFIG-FUNC-007; uuid=a1ee646d-15a7-466f-904e-d1c2d752f69f
-TEST(configListServiceIdsTest, returnsNullAndZeroForEmptyOrMissingServices)
+TEST(potrConfigListServiceIdsTest, returnsNullAndZeroForEmptyOrMissingServices)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -209,7 +209,7 @@ TEST(configListServiceIdsTest, returnsNullAndZeroForEmptyOrMissingServices)
 
 // 正規でない ID や重複した ID で POTR_ERR_INVALID_CONFIG を返し、失敗時に出力を初期化することの確認
 // potr-req: id=POTR-CONFIG-FUNC-007; uuid=a1ee646d-15a7-466f-904e-d1c2d752f69f
-TEST(configListServiceIdsTest, rejectsNonCanonicalAndDuplicateServiceIds)
+TEST(potrConfigListServiceIdsTest, rejectsNonCanonicalAndDuplicateServiceIds)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -243,7 +243,7 @@ TEST(configListServiceIdsTest, rejectsNonCanonicalAndDuplicateServiceIds)
 
 // 配列確保の失敗時に POTR_ERR_OUT_OF_MEMORY を返すことの確認
 // potr-req: id=POTR-CONFIG-FUNC-007; uuid=a1ee646d-15a7-466f-904e-d1c2d752f69f
-TEST(configListServiceIdsTest, returnsOutOfMemoryWhenResultArrayAllocationFails)
+TEST(potrConfigListServiceIdsTest, returnsOutOfMemoryWhenResultArrayAllocationFails)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -291,7 +291,7 @@ TEST(configListServiceIdsTest, returnsOutOfMemoryWhenResultArrayAllocationFails)
 
 // type のないサービス、非オブジェクトのサービス、本文の重複キー・未知キー・値の誤りを含む設定でも ID を列挙できることの確認
 // potr-req: id=POTR-CONFIG-FUNC-007; uuid=a1ee646d-15a7-466f-904e-d1c2d752f69f
-TEST(configListServiceIdsTest, ignoresServiceBodyErrorsAndNonObjectEntries)
+TEST(potrConfigListServiceIdsTest, ignoresServiceBodyErrorsAndNonObjectEntries)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;

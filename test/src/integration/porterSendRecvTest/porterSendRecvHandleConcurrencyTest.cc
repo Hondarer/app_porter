@@ -119,7 +119,7 @@ void gated_callback(int64_t service_id, potr_peer_id peer_id, potr_event event, 
     uint8_t reply = 7;
     s_gate_send = potr_service_send(s_server, peer_id, &reply, sizeof(reply), POTR_SEND_BLOCKING);
 }
-// [サブ手順 名前=handleConcurrencyTest.reentry_callback]
+// [サブ手順 名前=porterSendRecvHandleConcurrencyTest.reentry_callback]
 void reentry_callback(int64_t, potr_peer_id peer_id, potr_event event, const void *data, size_t len)
 {
     if (event == POTR_EVENT_DATA && s_server != nullptr)
@@ -196,7 +196,7 @@ potr_service_def make_n1_client(uint16_t port)
 }
 } // namespace
 
-class handleConcurrencyTest : public Test
+class porterSendRecvHandleConcurrencyTest : public Test
 {
   protected:
     potr_context *server = nullptr;
@@ -204,7 +204,7 @@ class handleConcurrencyTest : public Test
     // 払い出したポート (要素は 1 個)。uint16_t のメンバーは構造体の詰め物の警告になるため、配列で持つ。
     std::vector<uint16_t> test_ports;
 
-    // [サブ手順 名前=handleConcurrencyTest.SetUp]
+    // [サブ手順 名前=porterSendRecvHandleConcurrencyTest.SetUp]
     void SetUp() override
     {
         ASSERT_TRUE(
@@ -226,7 +226,7 @@ class handleConcurrencyTest : public Test
     }
     // [サブ手順終了]
 
-    // [サブ手順 名前=handleConcurrencyTest.TearDown]
+    // [サブ手順 名前=porterSendRecvHandleConcurrencyTest.TearDown]
     void TearDown() override
     {
         for (potr_context *client : clients)
@@ -243,7 +243,7 @@ class handleConcurrencyTest : public Test
     }
     // [サブ手順終了]
 
-    // [サブ手順 名前=handleConcurrencyTest.open_tcp_pair]
+    // [サブ手順 名前=porterSendRecvHandleConcurrencyTest.open_tcp_pair]
     void open_tcp_pair(uint16_t port)
     {
         potr_global_config global = make_global();
@@ -259,7 +259,7 @@ class handleConcurrencyTest : public Test
     }
     // [サブ手順終了]
 
-    // [サブ手順 名前=handleConcurrencyTest.open_n1]
+    // [サブ手順 名前=porterSendRecvHandleConcurrencyTest.open_n1]
     void open_n1(uint16_t port, int n_clients, potr_recv_fn server_callback)
     {
         potr_global_config global = make_global();
@@ -284,11 +284,11 @@ class handleConcurrencyTest : public Test
 };
 
 // 同一ハンドルの複数スレッドから、分割と圧縮を伴うメッセージを同時に送っても、内容が壊れずに届くことの確認
-// [サブ手順参照 名前=handleConcurrencyTest.SetUp]
-TEST_F(handleConcurrencyTest, concurrent_fragmented_compressed_sends_arrive_intact)
+// [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.SetUp]
+TEST_F(porterSendRecvHandleConcurrencyTest, concurrent_fragmented_compressed_sends_arrive_intact)
 {
     // Arrange
-    // [サブ手順参照 名前=handleConcurrencyTest.open_tcp_pair]
+    // [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.open_tcp_pair]
     ASSERT_NO_FATAL_FAILURE(open_tcp_pair(test_ports[0]));
     // [状態確認] - open_tcp_pair() の中で致命的な失敗が起きないこと。
     potr_context *client = clients[0];
@@ -356,14 +356,14 @@ TEST_F(handleConcurrencyTest, concurrent_fragmented_compressed_sends_arrive_inta
     EXPECT_EQ(0, corrupted);    // [確認_正常系] - 届いたメッセージに、他のメッセージと混ざったものがないこと。
     EXPECT_EQ(0, out_of_order); // [確認_正常系] - 各スレッドの送信順序が保たれていること。
 }
-// [サブ手順参照 名前=handleConcurrencyTest.TearDown]
+// [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.TearDown]
 
 // 非ブロッキング送信を流し続ける間も、別スレッドのブロッキング送信が復帰することの確認
-// [サブ手順参照 名前=handleConcurrencyTest.SetUp]
-TEST_F(handleConcurrencyTest, blocking_send_returns_while_others_keep_sending)
+// [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.SetUp]
+TEST_F(porterSendRecvHandleConcurrencyTest, blocking_send_returns_while_others_keep_sending)
 {
     // Arrange
-    // [サブ手順参照 名前=handleConcurrencyTest.open_tcp_pair]
+    // [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.open_tcp_pair]
     ASSERT_NO_FATAL_FAILURE(open_tcp_pair(test_ports[0]));
     // [状態確認] - open_tcp_pair() の中で致命的な失敗が起きないこと。
     potr_context *client = clients[0];
@@ -411,14 +411,14 @@ TEST_F(handleConcurrencyTest, blocking_send_returns_while_others_keep_sending)
     // [確認_正常系] - 非ブロッキング送信が続いている間に、ブロッキング送信が 10 秒以内に復帰すること。
     EXPECT_EQ(POTR_OK, blocking_ret); // [確認_正常系] - ブロッキング送信の戻り値が POTR_OK であること。
 }
-// [サブ手順参照 名前=handleConcurrencyTest.TearDown]
+// [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.TearDown]
 
 // N:1 で全ピア宛の送信を続ける間にピアの切断を繰り返しても、異常終了しないことの確認
-// [サブ手順参照 名前=handleConcurrencyTest.SetUp]
-TEST_F(handleConcurrencyTest, n1_disconnect_peers_while_sending)
+// [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.SetUp]
+TEST_F(porterSendRecvHandleConcurrencyTest, n1_disconnect_peers_while_sending)
 {
     // Arrange
-    // [サブ手順参照 名前=handleConcurrencyTest.open_n1]
+    // [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.open_n1]
     ASSERT_NO_FATAL_FAILURE(open_n1(test_ports[0], 4, record_callback));
     // [状態確認] - open_n1() の中で致命的な失敗が起きないこと。
     std::vector<potr_peer_id> peers;
@@ -470,15 +470,15 @@ TEST_F(handleConcurrencyTest, n1_disconnect_peers_while_sending)
     }
     EXPECT_EQ(POTR_OK, close_ret); // [確認_正常系] - 切断と送信の後もサーバーを正常に閉じられること。
 }
-// [サブ手順参照 名前=handleConcurrencyTest.TearDown]
+// [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.TearDown]
 
 // N:1 のコールバック内からブロッキング送信と切断を実行でき、終了だけを拒否することの確認
-// [サブ手順参照 名前=handleConcurrencyTest.SetUp]
-TEST_F(handleConcurrencyTest, n1_callback_supports_send_and_disconnect)
+// [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.SetUp]
+TEST_F(porterSendRecvHandleConcurrencyTest, n1_callback_supports_send_and_disconnect)
 {
     // Arrange
-    // [サブ手順参照 名前=handleConcurrencyTest.open_n1]
-    // [サブ手順参照 名前=handleConcurrencyTest.reentry_callback]
+    // [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.open_n1]
+    // [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.reentry_callback]
     ASSERT_NO_FATAL_FAILURE(open_n1(test_ports[0], 1, reentry_callback));
     // [状態確認] - open_n1() の中で致命的な失敗が起きないこと。
     potr_context *client = clients[0];
@@ -506,13 +506,13 @@ TEST_F(handleConcurrencyTest, n1_callback_supports_send_and_disconnect)
     // [確認_異常系] - コールバック内の potr_service_close() の戻り値が POTR_ERR_UNSUPPORTED であること。
     // (サーバーは閉じられずに残り、TearDown で正常に閉じる)
 }
-// [サブ手順参照 名前=handleConcurrencyTest.TearDown]
+// [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.TearDown]
 
-// [サブ手順参照 名前=handleConcurrencyTest.SetUp]
-TEST_F(handleConcurrencyTest, concurrent_close_and_send_preserve_handle_lifetime)
+// [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.SetUp]
+TEST_F(porterSendRecvHandleConcurrencyTest, concurrent_close_and_send_preserve_handle_lifetime)
 {
     // Arrange
-    // [サブ手順参照 名前=handleConcurrencyTest.open_tcp_pair]
+    // [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.open_tcp_pair]
     ASSERT_NO_FATAL_FAILURE(open_tcp_pair(test_ports[0]));
     // [状態確認] - open_tcp_pair() の中で致命的な失敗が起きないこと。
     potr_context *client = clients[0];
@@ -566,16 +566,16 @@ TEST_F(handleConcurrencyTest, concurrent_close_and_send_preserve_handle_lifetime
     EXPECT_EQ(POTR_ERR_INVALID_HANDLE, stale_disconnect); // [確認_異常系] - 古いハンドルによるピア操作を拒否すること。
     EXPECT_EQ(POTR_ERR_INVALID_HANDLE, stale_close);      // [確認_異常系] - close 完了後の再 close を拒否すること。
 }
-// [サブ手順参照 名前=handleConcurrencyTest.TearDown]
+// [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.TearDown]
 
-// [サブ手順参照 名前=handleConcurrencyTest.SetUp]
-TEST_F(handleConcurrencyTest, close_waits_for_running_callback_and_rejects_callback_send)
+// [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.SetUp]
+TEST_F(porterSendRecvHandleConcurrencyTest, close_waits_for_running_callback_and_rejects_callback_send)
 {
     // Arrange
     s_gate_entered = false;
     s_gate_release = false;
     s_gate_send = POTR_OK;
-    // [サブ手順参照 名前=handleConcurrencyTest.open_n1]
+    // [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.open_n1]
     ASSERT_NO_FATAL_FAILURE(open_n1(test_ports[0], 1, gated_callback));
     // [状態確認] - open_n1() の中で致命的な失敗が起きないこと。
     uint8_t data = 3;
@@ -617,14 +617,14 @@ TEST_F(handleConcurrencyTest, close_waits_for_running_callback_and_rejects_callb
               s_gate_send);               // [確認_異常系] - close 中にコールバックから行う新しい送信を拒否すること。
     EXPECT_EQ(POTR_OK, actual_ret_close); // [確認_正常系] - コールバック完了後に資源を回収すること。
 }
-// [サブ手順参照 名前=handleConcurrencyTest.TearDown]
+// [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.TearDown]
 
 // TCP_BIDIR で送受信後に送信側→受信側の順で待ちなし連続 close してもタイムアウトせず成功することの確認
-// [サブ手順参照 名前=handleConcurrencyTest.SetUp]
-TEST_F(handleConcurrencyTest, tcp_bidir_consecutive_close_sender_then_receiver)
+// [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.SetUp]
+TEST_F(porterSendRecvHandleConcurrencyTest, tcp_bidir_consecutive_close_sender_then_receiver)
 {
     // Arrange
-    // [サブ手順参照 名前=handleConcurrencyTest.open_tcp_pair]
+    // [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.open_tcp_pair]
     ASSERT_NO_FATAL_FAILURE(open_tcp_pair(test_ports[0]));
     // [状態確認] - open_tcp_pair() の中で致命的な失敗が起きないこと。
     potr_context *client = clients[0];
@@ -652,11 +652,11 @@ TEST_F(handleConcurrencyTest, tcp_bidir_consecutive_close_sender_then_receiver)
     EXPECT_EQ(POTR_OK, ret_server); // [確認_正常系] - 受信側の potr_service_close() が POTR_OK を返すこと。
     EXPECT_LT(elapsed_ms, 3000); // [確認_正常系] - 連続 close の所要時間が tcp_close_timeout (3000 ms) 未満であること。
 }
-// [サブ手順参照 名前=handleConcurrencyTest.TearDown]
+// [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.TearDown]
 
 // TCP_BIDIR で送受信後に受信側→送信側の順で待ちなし連続 close してもタイムアウトせず成功することの確認
-// [サブ手順参照 名前=handleConcurrencyTest.SetUp]
-TEST_F(handleConcurrencyTest, tcp_bidir_consecutive_close_receiver_then_sender)
+// [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.SetUp]
+TEST_F(porterSendRecvHandleConcurrencyTest, tcp_bidir_consecutive_close_receiver_then_sender)
 {
     // Arrange
     static std::atomic<int> s_client_data_count(0);
@@ -708,11 +708,11 @@ TEST_F(handleConcurrencyTest, tcp_bidir_consecutive_close_receiver_then_sender)
     EXPECT_EQ(POTR_OK, ret_client); // [確認_正常系] - 後から閉じた側の potr_service_close() が POTR_OK を返すこと。
     EXPECT_LT(elapsed_ms, 3000); // [確認_正常系] - 連続 close の所要時間が tcp_close_timeout (3000 ms) 未満であること。
 }
-// [サブ手順参照 名前=handleConcurrencyTest.TearDown]
+// [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.TearDown]
 
 // TCP_BIDIR で両端がそれぞれ DATA を送受信した後に送信側→受信側の順で待ちなし連続 close しても両方 POTR_OK かつタイムアウト未満であることの確認
-// [サブ手順参照 名前=handleConcurrencyTest.SetUp]
-TEST_F(handleConcurrencyTest, tcp_bidir_both_send_consecutive_close_sender_then_receiver)
+// [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.SetUp]
+TEST_F(porterSendRecvHandleConcurrencyTest, tcp_bidir_both_send_consecutive_close_sender_then_receiver)
 {
     // Arrange
     static std::atomic<int> s_client_data_count(0);
@@ -769,11 +769,11 @@ TEST_F(handleConcurrencyTest, tcp_bidir_both_send_consecutive_close_sender_then_
     EXPECT_EQ(POTR_OK, ret_server); // [確認_正常系] - 後から閉じた側の potr_service_close() が POTR_OK を返すこと。
     EXPECT_LT(elapsed_ms, 3000); // [確認_正常系] - 連続 close の所要時間が tcp_close_timeout (3000 ms) 未満であること。
 }
-// [サブ手順参照 名前=handleConcurrencyTest.TearDown]
+// [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.TearDown]
 
 // TCP_BIDIR で両端がそれぞれ DATA を送受信した後に受信側→送信側の順で待ちなし連続 close しても両方 POTR_OK かつタイムアウト未満であることの確認
-// [サブ手順参照 名前=handleConcurrencyTest.SetUp]
-TEST_F(handleConcurrencyTest, tcp_bidir_both_send_consecutive_close_receiver_then_sender)
+// [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.SetUp]
+TEST_F(porterSendRecvHandleConcurrencyTest, tcp_bidir_both_send_consecutive_close_receiver_then_sender)
 {
     // Arrange
     static std::atomic<int> s_client_data_count(0);
@@ -830,4 +830,4 @@ TEST_F(handleConcurrencyTest, tcp_bidir_both_send_consecutive_close_receiver_the
     EXPECT_EQ(POTR_OK, ret_client); // [確認_正常系] - 後から閉じた側の potr_service_close() が POTR_OK を返すこと。
     EXPECT_LT(elapsed_ms, 3000); // [確認_正常系] - 連続 close の所要時間が tcp_close_timeout (3000 ms) 未満であること。
 }
-// [サブ手順参照 名前=handleConcurrencyTest.TearDown]
+// [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.TearDown]

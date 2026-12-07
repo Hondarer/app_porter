@@ -27,10 +27,10 @@
 
 using namespace testing;
 
-class potrSendTest : public Test
+class potrServiceSendTest : public Test
 {
   protected:
-    // [サブ手順 名前=potrSendTest.SetUp]
+    // [サブ手順 名前=potrServiceSendTest.SetUp]
     void SetUp() override
     {
         memset(&ctx, 0, sizeof(ctx));
@@ -52,7 +52,7 @@ class potrSendTest : public Test
     }
     // [サブ手順終了]
 
-    // [サブ手順 名前=potrSendTest.TearDown]
+    // [サブ手順 名前=potrServiceSendTest.TearDown]
     void TearDown() override
     {
         potr_internal_handle_discard(&ctx);
@@ -61,7 +61,7 @@ class potrSendTest : public Test
     }
     // [サブ手順終了]
 
-    // [サブ手順 名前=potrSendTest.popQueuedElem]
+    // [サブ手順 名前=potrServiceSendTest.popQueuedElem]
     potr_internal_payload_elem popQueuedElem()
     {
         potr_internal_payload_elem elem = {};
@@ -77,8 +77,8 @@ class potrSendTest : public Test
 };
 
 // 終了処理中の送信が中止コードで拒否されることの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, close_requested_returns_canceled)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, close_requested_returns_canceled)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -101,11 +101,11 @@ TEST_F(potrSendTest, close_requested_returns_canceled)
         ctx.send_queue
             .count); // [確認_異常系] - ctx.send_queue.count が 0U であること。(終了処理中の送信がキューに積まれないことの確認)
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // N:1 モードで POTR_PEER_NA を指定すると引数不正になることの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, n1_peer_na_returns_invalid_argument)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, n1_peer_na_returns_invalid_argument)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -130,11 +130,11 @@ TEST_F(potrSendTest, n1_peer_na_returns_invalid_argument)
         ctx.send_queue
             .count); // [確認_異常系] - ctx.send_queue.count が 0U であること。(引数不正のためキューに積まれないことの確認)
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // N:1 モードで自サービスのコールバック内から送信を受け付けることの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, n1_call_from_own_callback_is_accepted)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, n1_call_from_own_callback_is_accepted)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -166,11 +166,11 @@ TEST_F(potrSendTest, n1_call_from_own_callback_is_accepted)
         ctx.send_queue
             .count); // [確認_正常系] - ctx.send_queue.count が 1U であること。(コールバック内からの送信がキューに積まれることの確認)
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // N:1 以外では自サービスのコールバック内からでも送信できることの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, non_n1_call_from_own_callback_is_accepted)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, non_n1_call_from_own_callback_is_accepted)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -193,11 +193,11 @@ TEST_F(potrSendTest, non_n1_call_from_own_callback_is_accepted)
         actual_ret); // [確認_正常系] - N:1 以外のコールバック内からの potr_service_send() の戻り値が POTR_OK であること。
     EXPECT_EQ(1U, ctx.send_queue.count); // [確認_正常系] - ctx.send_queue.count が 1U であること。
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // N:1 モードで存在しないピアを指定すると未検出コードになることの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, n1_unknown_peer_returns_not_found)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, n1_unknown_peer_returns_not_found)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -221,11 +221,11 @@ TEST_F(potrSendTest, n1_unknown_peer_returns_not_found)
         ctx.send_queue
             .count); // [確認_異常系] - ctx.send_queue.count が 0U であること。(未登録の peer への送信がキューに積まれないことの確認)
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // TCP は物理パスが active でも論理接続前の送信が拒否されることの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, tcp_requires_logical_connected_even_with_active_path)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, tcp_requires_logical_connected_even_with_active_path)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -254,11 +254,11 @@ TEST_F(potrSendTest, tcp_requires_logical_connected_even_with_active_path)
         ctx.send_queue
             .count); // [確認_異常系] - ctx.send_queue.count が 0U であること。(論理接続前の送信がキューに積まれないことの確認)
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // N:1 の全 peer 送信で接続済み peer が 1 件もない場合に切断エラーとなることの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, peer_all_returns_disconnected_when_no_connected_peers)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, peer_all_returns_disconnected_when_no_connected_peers)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -289,11 +289,11 @@ TEST_F(potrSendTest, peer_all_returns_disconnected_when_no_connected_peers)
         ctx.send_queue
             .count); // [確認_異常系] - ctx.send_queue.count が 0U であること。(接続済み peer がないためキューに積まれないことの確認)
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // N:1 の全 peer 送信が接続済み peer だけへ送信されることの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, peer_all_sends_only_to_connected_peers)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, peer_all_sends_only_to_connected_peers)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -328,7 +328,7 @@ TEST_F(potrSendTest, peer_all_sends_only_to_connected_peers)
             .count); // [確認_正常系] - ctx.send_queue.count が 1U であること。(接続済み peer への送信だけが 1 件キューに積まれたことの確認)
 
     // Act_2
-    // [サブ手順参照 名前=potrSendTest.popQueuedElem]
+    // [サブ手順参照 名前=potrServiceSendTest.popQueuedElem]
     potr_internal_payload_elem elem = popQueuedElem();
 
     // Assert_2
@@ -346,11 +346,11 @@ TEST_F(potrSendTest, peer_all_sends_only_to_connected_peers)
             strlen(
                 payload))); // [確認_正常系] - memcmp() の戻り値が 0 であること。(キューに積んだ内容が送信ペイロードと一致することの確認)
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // TCP のブロッキング送信で、送信スレッドが送信失敗として完了させた場合に失敗を返すことの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, tcp_blocking_send_returns_recorded_send_failure)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, tcp_blocking_send_returns_recorded_send_failure)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -386,11 +386,11 @@ TEST_F(potrSendTest, tcp_blocking_send_returns_recorded_send_failure)
     EXPECT_EQ(POTR_ERR_DISCONNECTED, actual_ret);
     // [確認_異常系] - ブロッキング送信の potr_service_send() の戻り値が、記録した POTR_ERR_DISCONNECTED であること。
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // 片方向 unicast は接続状態がなくても送信できることの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, unicast_sender_path_still_sends_without_connected_state)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, unicast_sender_path_still_sends_without_connected_state)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -419,7 +419,7 @@ TEST_F(potrSendTest, unicast_sender_path_still_sends_without_connected_state)
             .count); // [確認_正常系] - ctx.send_queue.count が 1U であること。(接続状態がなくても送信が 1 件キューに積まれたことの確認)
 
     // Act_2
-    // [サブ手順参照 名前=potrSendTest.popQueuedElem]
+    // [サブ手順参照 名前=potrServiceSendTest.popQueuedElem]
     potr_internal_payload_elem elem = popQueuedElem();
 
     // Assert_2
@@ -435,11 +435,11 @@ TEST_F(potrSendTest, unicast_sender_path_still_sends_without_connected_state)
             strlen(
                 payload))); // [確認_正常系] - memcmp() の戻り値が 0 であること。(キューに積んだ内容が送信ペイロードと一致することの確認)
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // データ送信による health ping 抑止が type 1〜6 (片方向 UDP 系) だけに適用されることの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, data_based_health_ping_suppression_applies_only_to_type_1_to_6)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, data_based_health_ping_suppression_applies_only_to_type_1_to_6)
 {
     // Arrange
 
@@ -483,11 +483,11 @@ TEST_F(potrSendTest, data_based_health_ping_suppression_applies_only_to_type_1_t
     EXPECT_FALSE(oneway_tcp_bidir);
     // [確認_正常系] - POTR_TYPE_TCP_BIDIR に対する is_oneway_udp_type() の戻り値が false であること。
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // 接続直後の immediate health ping が type 1〜6 (片方向 UDP 系) だけで無効になることの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, immediate_health_ping_is_disabled_only_for_type_1_to_6)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, immediate_health_ping_is_disabled_only_for_type_1_to_6)
 {
     // Arrange
 
@@ -531,11 +531,11 @@ TEST_F(potrSendTest, immediate_health_ping_is_disabled_only_for_type_1_to_6)
     EXPECT_TRUE(immediate_tcp_bidir);
     // [確認_正常系] - POTR_TYPE_TCP_BIDIR に対する type_uses_immediate_health_ping() の戻り値が true であること。
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // 片方向の受信専用サービスからの送信を拒否することの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, receive_only_service_rejects_send)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, receive_only_service_rejects_send)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -550,11 +550,11 @@ TEST_F(potrSendTest, receive_only_service_rejects_send)
     EXPECT_EQ(POTR_ERR_UNSUPPORTED, actual_ret);
     // [確認_異常系] - 送信キューを使う前に未対応の操作を拒否すること。
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // 境界サイズ (max_message_size) の非圧縮性データを COMPRESS 指定で送っても非圧縮へフォールバックし送信できることの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, incompressible_boundary_message_falls_back_to_uncompressed)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, incompressible_boundary_message_falls_back_to_uncompressed)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -589,11 +589,11 @@ TEST_F(potrSendTest, incompressible_boundary_message_falls_back_to_uncompressed)
     EXPECT_EQ(0, memcmp(queued.payload, data.data(), data.size()));
     // [確認_正常系] - キューへ積まれたデータが元の非圧縮データと一致すること。
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // CPLAT_ERR_BUFFER_TOO_SMALL 以外の圧縮失敗では従来通り POTR_ERR_UNKNOWN を返しキューへ積まないことの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, other_compress_error_returns_unknown_without_enqueue)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, other_compress_error_returns_unknown_without_enqueue)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -620,11 +620,11 @@ TEST_F(potrSendTest, other_compress_error_returns_unknown_without_enqueue)
               actual_ret); // [確認_異常系] - BUFFER_TOO_SMALL 以外の圧縮失敗は POTR_ERR_UNKNOWN を返すこと。
     EXPECT_EQ(POTR_ERR_EMPTY, pop_ret); // [確認_異常系] - 送信キューにデータが積まれないこと。
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // 待ち合わせを指定しない送信が、送信キューに空きがない場合に待たずに容量不足を返すことの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, nonblocking_send_returns_full_when_queue_has_no_space)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, nonblocking_send_returns_full_when_queue_has_no_space)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -653,11 +653,11 @@ TEST_F(potrSendTest, nonblocking_send_returns_full_when_queue_has_no_space)
         ctx.send_queue
             .count); // [確認_異常系] - ctx.send_queue.count が 8U のままであること。(受け付けなかったメッセージが登録されないことの確認)
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // 待ち合わせを指定しない送信が、全断片分の空きがない場合に断片を 1 つも登録しないことの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, nonblocking_send_does_not_queue_part_of_fragmented_message)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, nonblocking_send_does_not_queue_part_of_fragmented_message)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -702,11 +702,11 @@ TEST_F(potrSendTest, nonblocking_send_does_not_queue_part_of_fragmented_message)
         8U, ctx.send_queue
                 .count); // [確認_正常系] - ctx.send_queue.count が 8U であること。(3 断片がすべて登録されたことの確認)
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // 待ち合わせを指定しない全 peer 宛の送信が、全 peer 分の空きがない場合にどの peer 宛も登録しないことの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, nonblocking_peer_all_queues_no_peer_when_space_is_short)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, nonblocking_peer_all_queues_no_peer_when_space_is_short)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -750,11 +750,11 @@ TEST_F(potrSendTest, nonblocking_peer_all_queues_no_peer_when_space_is_short)
         ctx.send_queue
             .count); // [確認_異常系] - ctx.send_queue.count が 7U のままであること。(どの peer 宛も登録されないことの確認)
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // 待ち合わせを指定した送信が、送信キューに空きがない場合に空きを待って登録することの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, blocking_send_waits_for_space_when_queue_is_full)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, blocking_send_waits_for_space_when_queue_is_full)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -793,11 +793,11 @@ TEST_F(potrSendTest, blocking_send_waits_for_space_when_queue_is_full)
     // [確認_正常系] - 満杯時に待ち合わせを指定した potr_service_send() の戻り値が POTR_OK であること。(容量不足を返さず、空きを待って登録したことの確認)
     EXPECT_EQ(0U, ctx.send_queue.count); // [確認_正常系] - ctx.send_queue.count が 0U であること。
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // 待ち合わせを指定しない送信が、宛先のピアがフロー制御で抑制中の場合に、空きがあっても容量不足を返すことの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, n1_nonblocking_send_returns_full_when_peer_is_suppressed)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, n1_nonblocking_send_returns_full_when_peer_is_suppressed)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -833,11 +833,11 @@ TEST_F(potrSendTest, n1_nonblocking_send_returns_full_when_peer_is_suppressed)
         ctx.send_queue
             .count); // [確認_異常系] - ctx.send_queue.count が 0U であること。(送信キューに空きがあっても登録されないことの確認)
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // 待ち合わせを指定しない全 peer 宛の送信が、1 つの peer だけが抑制中でもどの peer 宛も登録しないことの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, n1_nonblocking_peer_all_queues_no_peer_when_one_peer_is_suppressed)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, n1_nonblocking_peer_all_queues_no_peer_when_one_peer_is_suppressed)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -876,11 +876,11 @@ TEST_F(potrSendTest, n1_nonblocking_peer_all_queues_no_peer_when_one_peer_is_sup
         ctx.send_queue
             .count); // [確認_異常系] - ctx.send_queue.count が 0U であること。(抑制中でない peer 10 宛も登録されないことの確認)
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // 待ち合わせを指定した送信が、宛先のピアの抑制が解除されるまで待ってから登録することの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, n1_blocking_send_waits_until_peer_suppression_is_released)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, n1_blocking_send_waits_until_peer_suppression_is_released)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -945,11 +945,11 @@ TEST_F(potrSendTest, n1_blocking_send_waits_until_peer_suppression_is_released)
               elem.peer_id);             // [確認_正常系] - 取り出した elem.peer_id が 10 と一致すること。
     EXPECT_EQ(0U, ctx.send_queue.count); // [確認_正常系] - ctx.send_queue.count が 0U であること。
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // 待ち合わせを指定した送信が、送信スレッドの保留したエントリが送出されるまで戻らないことの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, n1_blocking_send_waits_until_deferred_entries_are_released)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, n1_blocking_send_waits_until_deferred_entries_are_released)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -1043,11 +1043,11 @@ TEST_F(potrSendTest, n1_blocking_send_waits_until_deferred_entries_are_released)
     }
     cplat_atomic_store_i32(&ctx.flow_deferred_total, 0, CPLAT_MEMORY_ORDER_RELEASE);
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // 待ち合わせを指定した送信が、宛先のピアが抑制中のまま送信スレッドが停止した場合に中止コードを返すことの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, n1_blocking_send_returns_canceled_when_send_thread_stops_while_suppressed)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, n1_blocking_send_returns_canceled_when_send_thread_stops_while_suppressed)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -1100,11 +1100,11 @@ TEST_F(potrSendTest, n1_blocking_send_returns_canceled_when_send_thread_stops_wh
         ctx.send_queue
             .count); // [確認_異常系] - ctx.send_queue.count が 0U であること。(抑制中のため登録されなかったことの確認)
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // N:1 で、抑制の要求または送出上限を保持しているピアがなく、保留もない場合に、ピアの抑制の判定を行わずに登録することの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, n1_send_skips_peer_state_when_no_peer_is_tracked)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, n1_send_skips_peer_state_when_no_peer_is_tracked)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -1150,11 +1150,11 @@ TEST_F(potrSendTest, n1_send_skips_peer_state_when_no_peer_is_tracked)
     EXPECT_EQ((potr_peer_id)10, elem.peer_id); // [確認_正常系] - 取り出した elem.peer_id が 10 と一致すること。
     EXPECT_EQ(0U, ctx.send_queue.count);       // [確認_正常系] - ctx.send_queue.count が 0U であること。
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // N:1 で、特定ピア宛の送信だけが止める状態で拒否された場合に妨げを記録せず、切断もしないことの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, n1_single_peer_suppressed_does_not_mark_blocking_or_disconnect)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, n1_single_peer_suppressed_does_not_mark_blocking_or_disconnect)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -1191,11 +1191,11 @@ TEST_F(potrSendTest, n1_single_peer_suppressed_does_not_mark_blocking_or_disconn
     // Assert
     EXPECT_EQ(POTR_ERR_FULL, actual_ret); // [確認_正常系] - 戻り値が POTR_ERR_FULL であること。
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // N:1 で、全ピア宛 (POTR_PEER_ALL) の非ブロッキング送信が止める状態のピアで拒否された場合に妨げを記録し切断しないことの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, n1_peer_all_nonblocking_marks_blocking_without_disconnect)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, n1_peer_all_nonblocking_marks_blocking_without_disconnect)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -1234,12 +1234,12 @@ TEST_F(potrSendTest, n1_peer_all_nonblocking_marks_blocking_without_disconnect)
     // Assert
     EXPECT_EQ(POTR_ERR_FULL, actual_ret); // [確認_正常系] - 戻り値が POTR_ERR_FULL であること。
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // N:1 で、全ピア宛 (POTR_PEER_ALL) のブロッキング送信が止める状態のピアで待たされた場合に妨げを記録し、
 // 切断は行わず、そのピアの切断後に待機から抜けて進むことの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, n1_peer_all_blocking_marks_blocking_and_proceeds_after_peer_disconnect)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, n1_peer_all_blocking_marks_blocking_and_proceeds_after_peer_disconnect)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -1314,12 +1314,12 @@ TEST_F(potrSendTest, n1_peer_all_blocking_marks_blocking_and_proceeds_after_peer
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - ピア 11 の切断後にブロッキング送信が完了すること。
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // N:1 で、送信キューが満杯で保留エントリがある状態で、非ブロッキング送信とブロッキング送信の両方が
 // キュー満杯を記録し、切断は行わないことの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, n1_queue_full_with_deferred_notes_queue_full_for_nonblocking_and_blocking)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, n1_queue_full_with_deferred_notes_queue_full_for_nonblocking_and_blocking)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -1395,11 +1395,11 @@ TEST_F(potrSendTest, n1_queue_full_with_deferred_notes_queue_full_for_nonblockin
     EXPECT_EQ(POTR_ERR_FULL, nb_ret); // [確認_正常系] - 非ブロッキング送信が POTR_ERR_FULL を返すこと。
     EXPECT_EQ(POTR_OK, blocking_ret); // [確認_正常系] - ブロッキング送信が空き後に POTR_OK で完了すること。
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
 // 空き待ちを始めた後に保留へ移った場合も、キュー満杯の妨げを記録することの確認
-// [サブ手順参照 名前=potrSendTest.SetUp]
-TEST_F(potrSendTest, n1_queue_full_detects_deferred_after_wait_started)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, n1_queue_full_detects_deferred_after_wait_started)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -1467,4 +1467,4 @@ TEST_F(potrSendTest, n1_queue_full_detects_deferred_after_wait_started)
     EXPECT_GT(notes_after_defer, 0);          // [確認_正常系] - 待機開始後の保留も満杯の妨げとして記録すること。
     EXPECT_EQ(POTR_ERR_CANCELED, actual_ret); // [確認_正常系] - 終了要求で待機を解除できること。
 }
-// [サブ手順参照 名前=potrSendTest.TearDown]
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]

@@ -60,12 +60,12 @@ static std::vector<int> all_error_codes()
                             POTR_ERR_CANCELED};
 }
 
-class resultTest : public Test
+class potrResultTest : public Test
 {
 };
 
 // すべての結果コードが相異なる値であることの確認
-TEST_F(resultTest, all_codes_are_distinct)
+TEST_F(potrResultTest, all_codes_are_distinct)
 {
     // Arrange
     std::vector<int> codes = all_error_codes(); // [状態] - porter_result.h が定義する全エラー コードを列挙する。
@@ -87,7 +87,7 @@ TEST_F(resultTest, all_codes_are_distinct)
 }
 
 // POTR_OK のみが 0 で、エラー コードがすべて負値であることの確認
-TEST_F(resultTest, only_ok_is_zero_and_all_errors_are_negative)
+TEST_F(potrResultTest, only_ok_is_zero_and_all_errors_are_negative)
 {
     // Arrange
     const std::vector<int> error_codes = all_error_codes(); // [状態] - POTR_OK を除く全エラー コードを列挙する。
@@ -113,7 +113,7 @@ TEST_F(resultTest, only_ok_is_zero_and_all_errors_are_negative)
 }
 
 // 詳細がない場合にも結果コードから porter 結果コードへ変換することの確認
-TEST_F(resultTest, socket_result_without_detail)
+TEST_F(potrResultTest, socket_result_without_detail)
 {
     // Arrange
     cplat_error empty_detail = {}; // [状態] - 要因のない空の詳細エラーを用意する。
@@ -148,7 +148,7 @@ TEST_F(resultTest, socket_result_without_detail)
 }
 
 // 詳細がある場合に結果コードと詳細要因の双方に従って変換することの確認
-TEST_F(resultTest, socket_result_with_detail)
+TEST_F(potrResultTest, socket_result_with_detail)
 {
     // Arrange
     cplat_error detail_timeout = {};

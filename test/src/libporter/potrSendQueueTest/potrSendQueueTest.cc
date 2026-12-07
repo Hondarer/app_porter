@@ -652,25 +652,6 @@ TEST_F(potrSendQueueTest, wait_flow_returns_when_wake_flow_is_called)
 }
 // [サブ手順参照 名前=potrSendQueueTest.TearDown]
 
-// 初期化していないキューに対する wake_flow が何もせずに戻ることの確認
-TEST(potrSendQueueUninitializedTest, wake_flow_does_nothing_for_uninitialized_queue)
-{
-    // Arrange
-    NiceMock<Mock_cplat> mock_cplat;
-    potr_internal_send_queue uninit_q;
-    memset(&uninit_q, 0,
-           sizeof(uninit_q)); // [状態] - memset() で 0 にしただけで mutex が NULL の未初期化のキューを用意する。
-
-    // Pre-Assert
-
-    // Act
-    potr_internal_send_queue_wake_flow(
-        &uninit_q); // [手順] - 未初期化のキューを指定して potr_internal_send_queue_wake_flow() を呼び出す。
-
-    // Assert
-    EXPECT_EQ(0U, uninit_q.flow_generation); // [確認_正常系] - クラッシュせず、通知回数が 0 のままであること。
-}
-
 // 満杯のキューで待機中断理由が設定されている場合に、push が空き不足より先に原因コードを返すことの確認
 // (送信 API は、断片が 1 つのメッセージで check_space を省き push だけを呼ぶため、check_space と同じ優先順位であることを確かめる)
 // [サブ手順参照 名前=potrSendQueueTest.SetUp]

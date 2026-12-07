@@ -134,7 +134,7 @@ class BuildServiceConfigTest(unittest.TestCase):
 
     def test_cert_windows_side_uses_windows_paths(self) -> None:
         service = self.service_of("cert/tcp", "windows")
-        base = r"D:\repos\kit\app\porter\test\src\libporter\auth_test\data"
+        base = r"D:\repos\kit\app\porter\test\src\libporter\potrAuthTest\data"
         self.assertEqual("cert", service["auth"])
         self.assertEqual(base + r"\ca.pem", service["ca_file"])
         self.assertEqual(base + r"\server.pem", service["cert_file"])
@@ -144,7 +144,7 @@ class BuildServiceConfigTest(unittest.TestCase):
 
     def test_cert_wsl_side_uses_posix_paths(self) -> None:
         service = self.service_of("cert/tcp", "wsl")
-        base = "/work/kit/app/porter/test/src/libporter/auth_test/data"
+        base = "/work/kit/app/porter/test/src/libporter/potrAuthTest/data"
         self.assertEqual(base + "/ca.pem", service["ca_file"])
         self.assertEqual(base + "/client.pem", service["cert_file"])
         self.assertEqual(base + "/client-key.pem", service["key_file"])
@@ -318,8 +318,8 @@ class ReverseDirectionConfigTest(unittest.TestCase):
         case = reverse_case("cert/tcp")
         sender_side = self.service_of(case, "wsl")
         receiver_side = self.service_of(case, "windows")
-        wsl_base = "/work/kit/app/porter/test/src/libporter/auth_test/data"
-        windows_base = r"D:\repos\kit\app\porter\test\src\libporter\auth_test\data"
+        wsl_base = "/work/kit/app/porter/test/src/libporter/potrAuthTest/data"
+        windows_base = r"D:\repos\kit\app\porter\test\src\libporter\potrAuthTest\data"
         self.assertEqual(wsl_base + "/server.pem", sender_side["cert_file"])
         self.assertEqual(["porter.test"], sender_side["peer_names"])
         self.assertEqual(windows_base + r"\client.pem", receiver_side["cert_file"])

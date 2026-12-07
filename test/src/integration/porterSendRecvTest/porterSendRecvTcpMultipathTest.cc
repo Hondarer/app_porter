@@ -57,7 +57,7 @@ void put(bytes &out, size_t offset, uint64_t value, size_t width)
     }
 }
 
-// [サブ手順 名前=tcpMultipathTest.packet]
+// [サブ手順 名前=porterSendRecvTcpMultipathTest.packet]
 bytes packet(uint32_t seq, uint16_t flags, const bytes &payload, bool encrypted)
 {
     static uint64_t next_counter = 0;
@@ -187,7 +187,7 @@ extern "C" int cplat_decompress(uint8_t *dest, size_t *dest_len, const uint8_t *
     return ret;
 }
 
-class tcpMultipathTest : public Test
+class porterSendRecvTcpMultipathTest : public Test
 {
   protected:
     potr_context *handle = nullptr;
@@ -195,7 +195,7 @@ class tcpMultipathTest : public Test
     // 払い出したポート (要素は 1 個)。uint16_t のメンバーは構造体の詰め物の警告になるため、配列で持つ。
     std::vector<uint16_t> test_ports;
 
-    // [サブ手順 名前=tcpMultipathTest.SetUp]
+    // [サブ手順 名前=porterSendRecvTcpMultipathTest.SetUp]
     void SetUp() override
     {
         ASSERT_TRUE(
@@ -218,7 +218,7 @@ class tcpMultipathTest : public Test
     }
     // [サブ手順終了]
 
-    // [サブ手順 名前=tcpMultipathTest.open_receiver]
+    // [サブ手順 名前=porterSendRecvTcpMultipathTest.open_receiver]
     void open_receiver(bool crypto = false, bool bidirectional = false, bool seed_first_path = true)
     {
         potr_global_config global = {};
@@ -255,12 +255,12 @@ class tcpMultipathTest : public Test
             // [状態確認] - cplat_socket_open() の戻り値が CPLAT_OK であること。
             ASSERT_EQ(CPLAT_OK, cplat_socket_connect(sockets[i], &endpoint, nullptr));
             // [状態確認] - cplat_socket_connect() の戻り値が CPLAT_OK であること。
-            // [サブ手順参照 名前=tcpMultipathTest.send_packet]
-            // [サブ手順参照 名前=tcpMultipathTest.packet]
+            // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.send_packet]
+            // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.packet]
             send_packet(i, packet(0, POTR_FLAG_PING, bytes(POTR_MAX_PATH, 1), crypto));
             if (i == 0 && seed_first_path)
             {
-                // [サブ手順参照 名前=tcpMultipathTest.send_packet]
+                // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.send_packet]
                 send_packet(0, data_packet(0, bytes{'s'}, crypto));
                 ASSERT_TRUE(wait_for([] { return s_received.size() == 1; }));
                 // [状態確認] - s_received.size() の戻り値が 1 になるまで待つ wait_for() の戻り値が true であること。
@@ -276,7 +276,7 @@ class tcpMultipathTest : public Test
         // [状態確認] - s_live_paths が 3 になるまで待つ wait_for() の戻り値が true であること。
         if (!seed_first_path)
         {
-            // [サブ手順参照 名前=tcpMultipathTest.send_packet]
+            // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.send_packet]
             send_packet(0, data_packet(0, bytes{'s'}, crypto));
             ASSERT_TRUE(wait_for([] { return s_received.size() == 1; }));
             // [状態確認] - s_received.size() の戻り値が 1 になるまで待つ wait_for() の戻り値が true であること。
@@ -284,7 +284,7 @@ class tcpMultipathTest : public Test
     }
     // [サブ手順終了]
 
-    // [サブ手順 名前=tcpMultipathTest.send_packet]
+    // [サブ手順 名前=porterSendRecvTcpMultipathTest.send_packet]
     void send_packet(int path, const bytes &wire)
     {
         ASSERT_EQ(CPLAT_OK, cplat_socket_send_all(sockets[path], wire.data(), wire.size(), nullptr));
@@ -292,7 +292,7 @@ class tcpMultipathTest : public Test
     }
     // [サブ手順終了]
 
-    // [サブ手順 名前=tcpMultipathTest.TearDown]
+    // [サブ手順 名前=porterSendRecvTcpMultipathTest.TearDown]
     void TearDown() override
     {
         {
@@ -314,11 +314,11 @@ class tcpMultipathTest : public Test
 };
 
 // 一方のヘッダー読み取り停止中に、他方の受信が内容を上書きしないことの確認
-// [サブ手順参照 名前=tcpMultipathTest.SetUp]
-TEST_F(tcpMultipathTest, interleaved_headers_preserve_packets)
+// [サブ手順参照 名前=porterSendRecvTcpMultipathTest.SetUp]
+TEST_F(porterSendRecvTcpMultipathTest, interleaved_headers_preserve_packets)
 {
     // Arrange
-    // [サブ手順参照 名前=tcpMultipathTest.open_receiver]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.open_receiver]
     ASSERT_NO_FATAL_FAILURE(open_receiver());
     // [状態確認] - open_receiver() の中で致命的な失敗が起きないこと。
     bytes first(50, 'A');
@@ -329,7 +329,7 @@ TEST_F(tcpMultipathTest, interleaved_headers_preserve_packets)
         s_hold_header = true;
     }
     // Act
-    // [サブ手順参照 名前=tcpMultipathTest.send_packet]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.send_packet]
     // [手順] - 第 1 経路をヘッダー読み取り直後に停止させるパケットを指定して send_packet() を呼び出す。
     send_packet(0, data_packet(1, first, false));
     bool actual_ret_header = wait_for(
@@ -339,7 +339,7 @@ TEST_F(tcpMultipathTest, interleaved_headers_preserve_packets)
         }); // [手順] - ヘッダー読み取りが停止したことを判定する条件を指定して wait_for() を呼び出す。
     ASSERT_TRUE(actual_ret_header);
     // [状態確認] - s_header_held が true になるまで待つ wait_for() の戻り値が true であること。
-    // [サブ手順参照 名前=tcpMultipathTest.send_packet]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.send_packet]
     // [手順] - 第 1 経路とは異なる長さのパケットと第 2 経路を指定して send_packet() を呼び出す。
     send_packet(1, data_packet(2, second, false));
     bool actual_ret_headers = wait_for(
@@ -364,14 +364,14 @@ TEST_F(tcpMultipathTest, interleaved_headers_preserve_packets)
     EXPECT_EQ(first, s_received[1]);  // [確認_正常系] - s_received[1] が first と一致すること。
     EXPECT_EQ(second, s_received[2]); // [確認_正常系] - s_received[2] が second と一致すること。
 }
-// [サブ手順参照 名前=tcpMultipathTest.TearDown]
+// [サブ手順参照 名前=porterSendRecvTcpMultipathTest.TearDown]
 
 // 復号・展開したフラグメントを複数経路で順序どおりに結合することの確認
-// [サブ手順参照 名前=tcpMultipathTest.SetUp]
-TEST_F(tcpMultipathTest, encrypted_compressed_fragments)
+// [サブ手順参照 名前=porterSendRecvTcpMultipathTest.SetUp]
+TEST_F(porterSendRecvTcpMultipathTest, encrypted_compressed_fragments)
 {
     // Arrange
-    // [サブ手順参照 名前=tcpMultipathTest.open_receiver]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.open_receiver]
     ASSERT_NO_FATAL_FAILURE(open_receiver(true));
     // [状態確認] - open_receiver() の中で致命的な失敗が起きないこと。
     bytes expected(4096);
@@ -402,7 +402,7 @@ TEST_F(tcpMultipathTest, encrypted_compressed_fragments)
         {
             flags |= POTR_FLAG_MORE_FRAG;
         }
-        // [サブ手順参照 名前=tcpMultipathTest.send_packet]
+        // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.send_packet]
         send_packet(static_cast<int>(seq % 2), data_packet(seq,
                                                            bytes(compressed.begin() + static_cast<ptrdiff_t>(offset),
                                                                  compressed.begin() + static_cast<ptrdiff_t>(end)),
@@ -418,14 +418,14 @@ TEST_F(tcpMultipathTest, encrypted_compressed_fragments)
     std::lock_guard<std::mutex> lock(s_mutex);
     EXPECT_EQ(expected, s_received[1]); // [確認_正常系] - s_received[1] が expected と一致すること。
 }
-// [サブ手順参照 名前=tcpMultipathTest.TearDown]
+// [サブ手順参照 名前=porterSendRecvTcpMultipathTest.TearDown]
 
 // 他経路の読み取り待機が、到着済み DATA の処理を停止させないことの確認
-// [サブ手順参照 名前=tcpMultipathTest.SetUp]
-TEST_F(tcpMultipathTest, blocked_path_does_not_stop_other_path)
+// [サブ手順参照 名前=porterSendRecvTcpMultipathTest.SetUp]
+TEST_F(porterSendRecvTcpMultipathTest, blocked_path_does_not_stop_other_path)
 {
     // Arrange
-    // [サブ手順参照 名前=tcpMultipathTest.open_receiver]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.open_receiver]
     ASSERT_NO_FATAL_FAILURE(open_receiver());
     // [状態確認] - open_receiver() の中で致命的な失敗が起きないこと。
     bytes first(40, 'A');
@@ -437,7 +437,7 @@ TEST_F(tcpMultipathTest, blocked_path_does_not_stop_other_path)
         s_held_seq = 2;
     }
     // Act
-    // [サブ手順参照 名前=tcpMultipathTest.send_packet]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.send_packet]
     send_packet(0, data_packet(2, second, false));
     bool actual_ret_header = wait_for(
         []
@@ -446,7 +446,7 @@ TEST_F(tcpMultipathTest, blocked_path_does_not_stop_other_path)
         }); // [手順] - ヘッダー読み取りが停止したことを判定する条件を指定して wait_for() を呼び出す。
     ASSERT_TRUE(actual_ret_header);
     // [状態確認] - s_header_held が true になるまで待つ wait_for() の戻り値が true であること。
-    // [サブ手順参照 名前=tcpMultipathTest.send_packet]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.send_packet]
     // [手順] - 他経路のヘッダー待機中に先行 DATA を指定して send_packet() を呼び出す。
     send_packet(1, data_packet(1, first, false));
     // Assert
@@ -470,14 +470,14 @@ TEST_F(tcpMultipathTest, blocked_path_does_not_stop_other_path)
     EXPECT_EQ(first, s_received[1]);  // [確認_正常系] - s_received[1] が first と一致すること。
     EXPECT_EQ(second, s_received[2]); // [確認_正常系] - s_received[2] が second と一致すること。
 }
-// [サブ手順参照 名前=tcpMultipathTest.TearDown]
+// [サブ手順参照 名前=porterSendRecvTcpMultipathTest.TearDown]
 
 // 圧縮した返信が、コールバック中の展開済みデータを変更しないことの確認
-// [サブ手順参照 名前=tcpMultipathTest.SetUp]
-TEST_F(tcpMultipathTest, encrypted_compressed_reply_preserves_callback_data)
+// [サブ手順参照 名前=porterSendRecvTcpMultipathTest.SetUp]
+TEST_F(porterSendRecvTcpMultipathTest, encrypted_compressed_reply_preserves_callback_data)
 {
     // Arrange
-    // [サブ手順参照 名前=tcpMultipathTest.open_receiver]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.open_receiver]
     ASSERT_NO_FATAL_FAILURE(open_receiver(true, true));
     // [状態確認] - open_receiver() の中で致命的な失敗が起きないこと。
     bytes expected(400, 'Q');
@@ -492,7 +492,7 @@ TEST_F(tcpMultipathTest, encrypted_compressed_reply_preserves_callback_data)
         s_reply_handle = handle;
     }
     // Act
-    // [サブ手順参照 名前=tcpMultipathTest.send_packet]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.send_packet]
     // [手順] - 復号・展開後のコールバックから圧縮返信させるパケットを指定して send_packet() を呼び出す。
     send_packet(0, data_packet(1, compressed, true, POTR_FLAG_COMPRESSED));
     // Assert
@@ -504,14 +504,14 @@ TEST_F(tcpMultipathTest, encrypted_compressed_reply_preserves_callback_data)
         s_payload_stable); // [確認_正常系] - s_payload_stable が true であること。(返信の前後で受信データが変化しないことの確認)
     EXPECT_EQ(expected, s_received[1]); // [確認_正常系] - s_received[1] が expected と一致すること。
 }
-// [サブ手順参照 名前=tcpMultipathTest.TearDown]
+// [サブ手順参照 名前=porterSendRecvTcpMultipathTest.TearDown]
 
 // 配信中に別経路から受信しても、展開済みデータの寿命と順序を維持することの確認
-// [サブ手順参照 名前=tcpMultipathTest.SetUp]
-TEST_F(tcpMultipathTest, callback_lifetime_across_paths)
+// [サブ手順参照 名前=porterSendRecvTcpMultipathTest.SetUp]
+TEST_F(porterSendRecvTcpMultipathTest, callback_lifetime_across_paths)
 {
     // Arrange
-    // [サブ手順参照 名前=tcpMultipathTest.open_receiver]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.open_receiver]
     ASSERT_NO_FATAL_FAILURE(open_receiver(true));
     // [状態確認] - open_receiver() の中で致命的な失敗が起きないこと。
     bytes first(400, 'A');
@@ -532,7 +532,7 @@ TEST_F(tcpMultipathTest, callback_lifetime_across_paths)
         s_hold_callback = true;
     }
     // Act
-    // [サブ手順参照 名前=tcpMultipathTest.send_packet]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.send_packet]
     send_packet(0, data_packet(1, first_compressed, true, POTR_FLAG_COMPRESSED));
     bool actual_ret_callback = wait_for(
         []
@@ -541,7 +541,7 @@ TEST_F(tcpMultipathTest, callback_lifetime_across_paths)
         }); // [手順] - 最初の DATA コールバックが停止したことを判定する条件を指定して wait_for() を呼び出す。
     ASSERT_TRUE(actual_ret_callback);
     // [状態確認] - s_callback_held が true になるまで待つ wait_for() の戻り値が true であること。
-    // [サブ手順参照 名前=tcpMultipathTest.send_packet]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.send_packet]
     send_packet(1, data_packet(2, second_compressed, true, POTR_FLAG_COMPRESSED));
     bool actual_ret_headers = wait_for(
         []
@@ -566,17 +566,17 @@ TEST_F(tcpMultipathTest, callback_lifetime_across_paths)
     EXPECT_EQ(first, s_received[1]);  // [確認_正常系] - s_received[1] が first と一致すること。
     EXPECT_EQ(second, s_received[2]); // [確認_正常系] - s_received[2] が second と一致すること。
 }
-// [サブ手順参照 名前=tcpMultipathTest.TearDown]
+// [サブ手順参照 名前=porterSendRecvTcpMultipathTest.TearDown]
 
 // DATA より先に両経路の暗号化 PING だけで同一セッションを採用できることの確認
-// [サブ手順参照 名前=tcpMultipathTest.SetUp]
-TEST_F(tcpMultipathTest, bootstrap_both_paths_before_data)
+// [サブ手順参照 名前=porterSendRecvTcpMultipathTest.SetUp]
+TEST_F(porterSendRecvTcpMultipathTest, bootstrap_both_paths_before_data)
 {
     // Arrange
     // Pre-Assert
     // Act
     ASSERT_NO_FATAL_FAILURE(
-        // [サブ手順参照 名前=tcpMultipathTest.open_receiver]
+        // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.open_receiver]
         open_receiver(
             true, true,
             false)); // [手順] - 両経路を PING で確立した後に DATA を送信する設定を指定して open_receiver() を呼び出す。
@@ -588,14 +588,14 @@ TEST_F(tcpMultipathTest, bootstrap_both_paths_before_data)
         0U,
         s_disconnects); // [確認_正常系] - s_disconnects が 0U であること。(同一セッションの経路を切断しないことの確認)
 }
-// [サブ手順参照 名前=tcpMultipathTest.TearDown]
+// [サブ手順参照 名前=porterSendRecvTcpMultipathTest.TearDown]
 
 // 部分再接続をまたいで DATA の順序と FIN の完了条件を維持することの確認
-// [サブ手順参照 名前=tcpMultipathTest.SetUp]
-TEST_F(tcpMultipathTest, reconnect_path_and_finish_in_order)
+// [サブ手順参照 名前=porterSendRecvTcpMultipathTest.SetUp]
+TEST_F(porterSendRecvTcpMultipathTest, reconnect_path_and_finish_in_order)
 {
     // Arrange
-    // [サブ手順参照 名前=tcpMultipathTest.open_receiver]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.open_receiver]
     ASSERT_NO_FATAL_FAILURE(open_receiver(false, true));
     // [状態確認] - open_receiver() の中で致命的な失敗が起きないこと。
     bytes first(40, 'A');
@@ -613,7 +613,7 @@ TEST_F(tcpMultipathTest, reconnect_path_and_finish_in_order)
         }); // [手順] - 一方の経路が切断したことを判定する条件を指定して wait_for() を呼び出す。
     ASSERT_TRUE(actual_ret_disconnected);
     // [確認_正常系] - s_live_paths が 2 になるまで待つ wait_for() の戻り値が true であること。
-    // [サブ手順参照 名前=tcpMultipathTest.send_packet]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.send_packet]
     // [手順] - 一方の経路を切断した状態で残存経路の DATA を指定して send_packet() を呼び出す。
     send_packet(1, data_packet(1, first, false));
     bool actual_ret_received = wait_for(
@@ -637,8 +637,8 @@ TEST_F(tcpMultipathTest, reconnect_path_and_finish_in_order)
     int actual_ret_connect = cplat_socket_connect(sockets[0], &endpoint, nullptr);
     ASSERT_EQ(CPLAT_OK, actual_ret_connect);
     // [状態確認] - cplat_socket_connect() の戻り値が CPLAT_OK であること。
-    // [サブ手順参照 名前=tcpMultipathTest.send_packet]
-    // [サブ手順参照 名前=tcpMultipathTest.packet]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.send_packet]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.packet]
     send_packet(0, packet(2, POTR_FLAG_PING, bytes(POTR_MAX_PATH, 1), false));
     bool actual_ret_reconnected = wait_for(
         []
@@ -647,14 +647,14 @@ TEST_F(tcpMultipathTest, reconnect_path_and_finish_in_order)
         }); // [手順] - 両経路が再接続したことを判定する条件を指定して wait_for() を呼び出す。
     ASSERT_TRUE(actual_ret_reconnected);
     // [確認_正常系] - 再接続後の wait_for() の戻り値が true であること。
-    // [サブ手順参照 名前=tcpMultipathTest.packet]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.packet]
     bytes fin = packet(0, POTR_FLAG_FIN | POTR_FLAG_FIN_TARGET_VALID, {}, false);
     put(fin, 24, 3, 4); // ack_num (オフセット 24..27) に FIN の対象通番を書く。
-    // [サブ手順参照 名前=tcpMultipathTest.send_packet]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.send_packet]
     // [手順] - 最後の DATA より先に FIN を受信させるため、FIN を指定して send_packet() を呼び出す。
     send_packet(1, fin);
     s_expected_close_ret = POTR_OK;
-    // [サブ手順参照 名前=tcpMultipathTest.send_packet]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.send_packet]
     send_packet(0, data_packet(2, second, false));
     // Assert
     ASSERT_TRUE(wait_for(
@@ -666,39 +666,39 @@ TEST_F(tcpMultipathTest, reconnect_path_and_finish_in_order)
     EXPECT_EQ(first, s_received[1]);  // [確認_正常系] - s_received[1] が first と一致すること。
     EXPECT_EQ(second, s_received[2]); // [確認_正常系] - s_received[2] が second と一致すること。
 }
-// [サブ手順参照 名前=tcpMultipathTest.TearDown]
+// [サブ手順参照 名前=porterSendRecvTcpMultipathTest.TearDown]
 
 // TCP の残存経路で保持 DATA を送り直しても重複配信やストリーム切断を起こさないことの確認
-// [サブ手順参照 名前=tcpMultipathTest.SetUp]
-TEST_F(tcpMultipathTest, retained_window_replay_on_remaining_path_preserves_stream)
+// [サブ手順参照 名前=porterSendRecvTcpMultipathTest.SetUp]
+TEST_F(porterSendRecvTcpMultipathTest, retained_window_replay_on_remaining_path_preserves_stream)
 {
     // Arrange
-    // [サブ手順参照 名前=tcpMultipathTest.open_receiver]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.open_receiver]
     open_receiver(false, false, true);
     const bytes first = {'a'};
     const bytes second = {'b'};
     const bytes third = {'c'};
     // Pre-Assert
     // Act
-    // [サブ手順参照 名前=tcpMultipathTest.send_packet]
-    // [サブ手順参照 名前=tcpMultipathTest.packet]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.send_packet]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.packet]
     send_packet(0, data_packet(1, first, false));
     bool actual_ret_first = wait_for([] { return s_received.size() == 2; });
     // [手順] - 旧グループ相当の経路で通番 1 の配信を待つ。
     ASSERT_TRUE(actual_ret_first); // [状態確認] - 旧経路の DATA を配信できること。
     cplat_socket_shutdown(sockets[0]);
     // [手順] - 旧経路を切断し、通番 2 は旧経路へ書き込まない。
-    // [サブ手順参照 名前=tcpMultipathTest.send_packet]
-    // [サブ手順参照 名前=tcpMultipathTest.packet]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.send_packet]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.packet]
     send_packet(1, data_packet(0, bytes{'s'}, false));
-    // [サブ手順参照 名前=tcpMultipathTest.send_packet]
-    // [サブ手順参照 名前=tcpMultipathTest.packet]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.send_packet]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.packet]
     send_packet(1, data_packet(1, first, false));
-    // [サブ手順参照 名前=tcpMultipathTest.send_packet]
-    // [サブ手順参照 名前=tcpMultipathTest.packet]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.send_packet]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.packet]
     send_packet(1, data_packet(2, second, false));
-    // [サブ手順参照 名前=tcpMultipathTest.send_packet]
-    // [サブ手順参照 名前=tcpMultipathTest.packet]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.send_packet]
+    // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.packet]
     send_packet(1, data_packet(3, third, false));
     // [手順] - 新グループ相当の経路で直近 3 通番を送り直した後、新しい通番 3 を書き込む。
     bool actual_ret_replayed = wait_for([] { return s_received.size() == 4; });
@@ -711,5 +711,5 @@ TEST_F(tcpMultipathTest, retained_window_replay_on_remaining_path_preserves_stre
     EXPECT_EQ(third, s_received[3]);  // [確認_正常系] - 新しい DATA をその後に配信すること。
     EXPECT_EQ(0U, s_disconnects);     // [確認_正常系] - ストリーム全体を論理切断しないこと。
 }
-// [サブ手順参照 名前=tcpMultipathTest.TearDown]
+// [サブ手順参照 名前=porterSendRecvTcpMultipathTest.TearDown]
 #endif

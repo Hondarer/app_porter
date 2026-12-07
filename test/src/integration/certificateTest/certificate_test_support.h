@@ -61,7 +61,7 @@ struct certificate_configuration
         {
             source_directory = std::filesystem::current_path();
         }
-        auto directory = source_directory.parent_path().parent_path() / "libporter" / "auth_test" / "data";
+        auto directory = source_directory.parent_path().parent_path() / "libporter" / "potrAuthTest" / "data";
         certificate = (directory / (std::string(identity) + ".pem")).string();
         key = (directory / (std::string(identity) + "-key.pem")).string();
         authority = (directory / "ca.pem").string();

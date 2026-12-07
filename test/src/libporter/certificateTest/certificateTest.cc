@@ -1,12 +1,11 @@
 /**
  *******************************************************************************
- *  @file           certificateOutputTest.cc
+ *  @file           certificateTest.cc
  *  @brief          証明書方式のハンドシェイクの出力の失敗の診断と、クライアントの再試行と DTLS の再送の出力を確認します。
  *
  *  認証の処理は mock_porter の mock で置き換え、cplat_malloc の失敗で出力の失敗を起こします。
  *  再試行と再送の出力は、新しい試行の作成 (potr_internal_auth_session_create) と古い試行の再送
  *  (potr_internal_auth_session_handle_timeout) の呼び出しで判定します。
- *  結合テスト integration/certificateTest と区別するため、名前に Output を付けます。
  *
  *******************************************************************************
  */
@@ -65,10 +64,10 @@ potr_internal_auth_session *const kFakeSession = reinterpret_cast<potr_internal_
 potr_internal_auth_session *const kNewSession = reinterpret_cast<potr_internal_auth_session *>(0x2000);
 } // namespace
 
-class certificateOutputTest : public Test
+class certificateTest : public Test
 {
   protected:
-    // [サブ手順 名前=certificateOutputTest.SetUp]
+    // [サブ手順 名前=certificateTest.SetUp]
     void SetUp() override
     {
         ctx = static_cast<potr_context *>(std::calloc(1U, sizeof(potr_context)));
@@ -86,7 +85,7 @@ class certificateOutputTest : public Test
     }
     // [サブ手順終了]
 
-    // [サブ手順 名前=certificateOutputTest.TearDown]
+    // [サブ手順 名前=certificateTest.TearDown]
     void TearDown() override
     {
         if (ctx == nullptr)
@@ -111,7 +110,7 @@ class certificateOutputTest : public Test
     }
     // [サブ手順終了]
 
-    // [サブ手順 名前=certificateOutputTest.PrepareClient]
+    // [サブ手順 名前=certificateTest.PrepareClient]
     void PrepareClient(Mock_porter &mock_porter, uint32_t retry_interval_ms)
     {
         ctx->service.type = POTR_TYPE_UNICAST;
@@ -138,8 +137,8 @@ class certificateOutputTest : public Test
 };
 
 // 受信したハンドシェイクの出力の確保に失敗した場合に、WARNING のトレースを 1 回出すことの確認 (P-022)
-// [サブ手順参照 名前=certificateOutputTest.SetUp]
-TEST_F(certificateOutputTest, receive_warns_when_handshake_output_fails)
+// [サブ手順参照 名前=certificateTest.SetUp]
+TEST_F(certificateTest, receive_warns_when_handshake_output_fails)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -185,11 +184,11 @@ TEST_F(certificateOutputTest, receive_warns_when_handshake_output_fails)
     EXPECT_EQ(POTR_OK,
               actual_ret); // [確認_異常系] - 出力の失敗でも potr_internal_certificate_receive() が POTR_OK を返すこと。
 }
-// [サブ手順参照 名前=certificateOutputTest.TearDown]
+// [サブ手順参照 名前=certificateTest.TearDown]
 
 // N:1 モードで遅いピアとして拒否中のセッションからの HANDSHAKE を破棄し、認証開始・ピア生成・応答を行わないことの確認
-// [サブ手順参照 名前=certificateOutputTest.SetUp]
-TEST_F(certificateOutputTest, receive_drops_handshake_from_rejected_slow_peer_in_n1)
+// [サブ手順参照 名前=certificateTest.SetUp]
+TEST_F(certificateTest, receive_drops_handshake_from_rejected_slow_peer_in_n1)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -252,11 +251,11 @@ TEST_F(certificateOutputTest, receive_drops_handshake_from_rejected_slow_peer_in
     cplat_local_lock_dispose(ctx->peers_mutex);
     ctx->peers_mutex = nullptr;
 }
-// [サブ手順参照 名前=certificateOutputTest.TearDown]
+// [サブ手順参照 名前=certificateTest.TearDown]
 
 // 認証の失敗でセッションを破棄した後の出力 (POTR_ERR_DISCONNECTED) では、出力の失敗の WARNING を出さないことの確認 (P-022)
-// [サブ手順参照 名前=certificateOutputTest.SetUp]
-TEST_F(certificateOutputTest, receive_does_not_warn_when_session_is_disconnected)
+// [サブ手順参照 名前=certificateTest.SetUp]
+TEST_F(certificateTest, receive_does_not_warn_when_session_is_disconnected)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -303,11 +302,11 @@ TEST_F(certificateOutputTest, receive_does_not_warn_when_session_is_disconnected
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_異常系] - potr_internal_certificate_receive() が POTR_OK を返すこと。
     EXPECT_EQ(nullptr, ctx->certificate.session); // [確認_異常系] - 認証セッションが破棄されていること。
 }
-// [サブ手順参照 名前=certificateOutputTest.TearDown]
+// [サブ手順参照 名前=certificateTest.TearDown]
 
 // マルチキャストの送信者でグループ鍵の送出の確保に失敗した場合に、WARNING のトレースを 1 回出すことの確認 (P-023)
-// [サブ手順参照 名前=certificateOutputTest.SetUp]
-TEST_F(certificateOutputTest, receive_warns_when_group_key_send_fails)
+// [サブ手順参照 名前=certificateTest.SetUp]
+TEST_F(certificateTest, receive_warns_when_group_key_send_fails)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -361,11 +360,11 @@ TEST_F(certificateOutputTest, receive_warns_when_group_key_send_fails)
     EXPECT_NE(
         0, ctx->receivers->certificate.established); // [確認_異常系] - 受信者との認証は確立した状態のままであること。
 }
-// [サブ手順参照 名前=certificateOutputTest.TearDown]
+// [サブ手順参照 名前=certificateTest.TearDown]
 
 // DTLS の再送の出力の確保に失敗した場合に、WARNING のトレースを 1 回出すことの確認 (P-024)
-// [サブ手順参照 名前=certificateOutputTest.SetUp]
-TEST_F(certificateOutputTest, tick_warns_when_retransmission_output_fails)
+// [サブ手順参照 名前=certificateTest.SetUp]
+TEST_F(certificateTest, tick_warns_when_retransmission_output_fails)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -402,11 +401,11 @@ TEST_F(certificateOutputTest, tick_warns_when_retransmission_output_fails)
     EXPECT_EQ(kFakeSession, ctx->certificate.session); // [確認_異常系] - 出力の失敗では認証セッションを破棄しないこと。
     EXPECT_NE(0, ctx->certificate.retransmitted);      // [確認_異常系] - 再送を試みた状態が記録されていること。
 }
-// [サブ手順参照 名前=certificateOutputTest.TearDown]
+// [サブ手順参照 名前=certificateTest.TearDown]
 
 // クライアントの最初の送出の確保に失敗した場合に、WARNING のトレースを 1 回出すことの確認 (P-025)
-// [サブ手順参照 名前=certificateOutputTest.SetUp]
-TEST_F(certificateOutputTest, tick_warns_when_client_first_output_fails)
+// [サブ手順参照 名前=certificateTest.SetUp]
+TEST_F(certificateTest, tick_warns_when_client_first_output_fails)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -444,16 +443,16 @@ TEST_F(certificateOutputTest, tick_warns_when_client_first_output_fails)
     EXPECT_EQ(kFakeSession,
               ctx->certificate.session); // [確認_異常系] - 出力の失敗では作成した認証セッションを破棄しないこと。
 }
-// [サブ手順参照 名前=certificateOutputTest.TearDown]
+// [サブ手順参照 名前=certificateTest.TearDown]
 
 // DTLS の再送の期限と再試行の周期 (DTLS の初回の再送タイマーより短い) が同じ周期処理で到来した場合に、
 // 古い試行を再送せず、新しい試行だけを開始することの確認
-// [サブ手順参照 名前=certificateOutputTest.SetUp]
-TEST_F(certificateOutputTest, tick_client_starts_only_new_attempt_when_retransmission_and_retry_are_due)
+// [サブ手順参照 名前=certificateTest.SetUp]
+TEST_F(certificateTest, tick_client_starts_only_new_attempt_when_retransmission_and_retry_are_due)
 {
     // Arrange
     NiceMock<Mock_porter> mock_porter;
-    PrepareClient(mock_porter, 500U); // [サブ手順参照 名前=certificateOutputTest.PrepareClient]
+    PrepareClient(mock_porter, 500U); // [サブ手順参照 名前=certificateTest.PrepareClient]
     ctx->certificate.session = kFakeSession;
     ctx->certificate.retry_at = monotonic_ms(0U);
     // [状態] - 時刻 0 [ms] に開始し、まだ再送していない試行の認証セッションを持つ状態を用意する。
@@ -485,16 +484,16 @@ TEST_F(certificateOutputTest, tick_client_starts_only_new_attempt_when_retransmi
                           ctx->certificate.retry_at)); // [確認_正常系] - 試行の開始時刻が 1000 [ms] であること。
     EXPECT_EQ(0, ctx->certificate.retransmitted);      // [確認_正常系] - 新しい試行は再送していない状態であること。
 }
-// [サブ手順参照 名前=certificateOutputTest.TearDown]
+// [サブ手順参照 名前=certificateTest.TearDown]
 
 // 再送済みの試行で、DTLS の再送の期限と再試行の周期 (DTLS の再送タイマーより長い) が同じ周期処理で到来した場合に、
 // 古い試行を再送せず、新しい試行だけを開始することの確認
-// [サブ手順参照 名前=certificateOutputTest.SetUp]
-TEST_F(certificateOutputTest, tick_client_starts_only_new_attempt_when_retransmitted_attempt_reaches_retry)
+// [サブ手順参照 名前=certificateTest.SetUp]
+TEST_F(certificateTest, tick_client_starts_only_new_attempt_when_retransmitted_attempt_reaches_retry)
 {
     // Arrange
     NiceMock<Mock_porter> mock_porter;
-    PrepareClient(mock_porter, 3000U); // [サブ手順参照 名前=certificateOutputTest.PrepareClient]
+    PrepareClient(mock_porter, 3000U); // [サブ手順参照 名前=certificateTest.PrepareClient]
     ctx->certificate.session = kFakeSession;
     ctx->certificate.retry_at = monotonic_ms(0U);
     ctx->certificate.retransmitted = 1;
@@ -523,15 +522,15 @@ TEST_F(certificateOutputTest, tick_client_starts_only_new_attempt_when_retransmi
                           ctx->certificate.retry_at)); // [確認_正常系] - 試行の開始時刻が 3000 [ms] であること。
     EXPECT_EQ(0, ctx->certificate.retransmitted);      // [確認_正常系] - 新しい試行は再送していない状態であること。
 }
-// [サブ手順参照 名前=certificateOutputTest.TearDown]
+// [サブ手順参照 名前=certificateTest.TearDown]
 
 // 再試行の周期が経過していない周期処理で DTLS の再送の期限が到来した場合に、古い試行の再送だけを行うことの確認
-// [サブ手順参照 名前=certificateOutputTest.SetUp]
-TEST_F(certificateOutputTest, tick_client_only_retransmits_when_retry_interval_has_not_elapsed)
+// [サブ手順参照 名前=certificateTest.SetUp]
+TEST_F(certificateTest, tick_client_only_retransmits_when_retry_interval_has_not_elapsed)
 {
     // Arrange
     NiceMock<Mock_porter> mock_porter;
-    PrepareClient(mock_porter, 3000U); // [サブ手順参照 名前=certificateOutputTest.PrepareClient]
+    PrepareClient(mock_porter, 3000U); // [サブ手順参照 名前=certificateTest.PrepareClient]
     ctx->certificate.session = kFakeSession;
     ctx->certificate.retry_at = monotonic_ms(0U);
     // [状態] - 時刻 0 [ms] に開始し、まだ再送していない試行の認証セッションを持つ状態を用意する。
@@ -557,15 +556,15 @@ TEST_F(certificateOutputTest, tick_client_only_retransmits_when_retry_interval_h
                           ctx->certificate.retry_at)); // [確認_正常系] - 試行の開始時刻が 0 [ms] のままであること。
     EXPECT_NE(0, ctx->certificate.retransmitted);      // [確認_正常系] - 再送した状態が記録されていること。
 }
-// [サブ手順参照 名前=certificateOutputTest.TearDown]
+// [サブ手順参照 名前=certificateTest.TearDown]
 
 // 前の周期処理で再送した試行は、DTLS の再送の期限が到来していなくても、再試行の周期の経過で再試行することの確認
-// [サブ手順参照 名前=certificateOutputTest.SetUp]
-TEST_F(certificateOutputTest, tick_client_retries_retransmitted_attempt_after_retry_interval)
+// [サブ手順参照 名前=certificateTest.SetUp]
+TEST_F(certificateTest, tick_client_retries_retransmitted_attempt_after_retry_interval)
 {
     // Arrange
     NiceMock<Mock_porter> mock_porter;
-    PrepareClient(mock_porter, 500U); // [サブ手順参照 名前=certificateOutputTest.PrepareClient]
+    PrepareClient(mock_porter, 500U); // [サブ手順参照 名前=certificateTest.PrepareClient]
     ctx->certificate.session = kFakeSession;
     ctx->certificate.retry_at = monotonic_ms(0U);
     ctx->certificate.retransmitted = 1;
@@ -589,15 +588,15 @@ TEST_F(certificateOutputTest, tick_client_retries_retransmitted_attempt_after_re
     EXPECT_TRUE(same_time(monotonic_ms(1000U),
                           ctx->certificate.retry_at)); // [確認_正常系] - 試行の開始時刻が 1000 [ms] であること。
 }
-// [サブ手順参照 名前=certificateOutputTest.TearDown]
+// [サブ手順参照 名前=certificateTest.TearDown]
 
 // 再送の期限が到来せず、再送もしていない試行は、再試行の周期が経過しても再試行も再送もしないことの確認
-// [サブ手順参照 名前=certificateOutputTest.SetUp]
-TEST_F(certificateOutputTest, tick_client_keeps_attempt_without_retransmission)
+// [サブ手順参照 名前=certificateTest.SetUp]
+TEST_F(certificateTest, tick_client_keeps_attempt_without_retransmission)
 {
     // Arrange
     NiceMock<Mock_porter> mock_porter;
-    PrepareClient(mock_porter, 500U); // [サブ手順参照 名前=certificateOutputTest.PrepareClient]
+    PrepareClient(mock_porter, 500U); // [サブ手順参照 名前=certificateTest.PrepareClient]
     ctx->certificate.session = kFakeSession;
     ctx->certificate.retry_at = monotonic_ms(0U);
     // [状態] - 時刻 0 [ms] に開始し、まだ再送していない試行の認証セッションを持つ状態を用意する。
@@ -619,15 +618,15 @@ TEST_F(certificateOutputTest, tick_client_keeps_attempt_without_retransmission)
     EXPECT_EQ(kFakeSession, ctx->certificate.session); // [確認_正常系] - 認証セッションが進行中の試行のままであること。
     EXPECT_EQ(0, ctx->certificate.retransmitted);      // [確認_正常系] - 再送していない状態のままであること。
 }
-// [サブ手順参照 名前=certificateOutputTest.TearDown]
+// [サブ手順参照 名前=certificateTest.TearDown]
 
 // 認証に失敗した後は、再試行の周期の経過で新しい試行を開始することの確認
-// [サブ手順参照 名前=certificateOutputTest.SetUp]
-TEST_F(certificateOutputTest, tick_client_retries_after_failure)
+// [サブ手順参照 名前=certificateTest.SetUp]
+TEST_F(certificateTest, tick_client_retries_after_failure)
 {
     // Arrange
     NiceMock<Mock_porter> mock_porter;
-    PrepareClient(mock_porter, 500U); // [サブ手順参照 名前=certificateOutputTest.PrepareClient]
+    PrepareClient(mock_porter, 500U); // [サブ手順参照 名前=certificateTest.PrepareClient]
     ctx->certificate.failed = 1;
     ctx->certificate.retry_at = monotonic_ms(0U);
     // [状態] - 時刻 0 [ms] に開始した試行が失敗し、認証セッションを破棄した状態を用意する。
@@ -650,15 +649,15 @@ TEST_F(certificateOutputTest, tick_client_retries_after_failure)
     EXPECT_TRUE(same_time(monotonic_ms(500U),
                           ctx->certificate.retry_at)); // [確認_正常系] - 試行の開始時刻が 500 [ms] であること。
 }
-// [サブ手順参照 名前=certificateOutputTest.TearDown]
+// [サブ手順参照 名前=certificateTest.TearDown]
 
 // 認証に失敗した後は、再試行の周期が経過するまで新しい試行を開始しないことの確認
-// [サブ手順参照 名前=certificateOutputTest.SetUp]
-TEST_F(certificateOutputTest, tick_client_waits_retry_interval_after_failure)
+// [サブ手順参照 名前=certificateTest.SetUp]
+TEST_F(certificateTest, tick_client_waits_retry_interval_after_failure)
 {
     // Arrange
     NiceMock<Mock_porter> mock_porter;
-    PrepareClient(mock_porter, 500U); // [サブ手順参照 名前=certificateOutputTest.PrepareClient]
+    PrepareClient(mock_porter, 500U); // [サブ手順参照 名前=certificateTest.PrepareClient]
     ctx->certificate.failed = 1;
     ctx->certificate.retry_at = monotonic_ms(0U);
     // [状態] - 時刻 0 [ms] に開始した試行が失敗し、認証セッションを破棄した状態を用意する。
@@ -675,15 +674,15 @@ TEST_F(certificateOutputTest, tick_client_waits_retry_interval_after_failure)
     EXPECT_EQ(nullptr, ctx->certificate.session); // [確認_正常系] - 認証セッションを持たないままであること。
     EXPECT_NE(0, ctx->certificate.failed);        // [確認_正常系] - 失敗の状態のままであること。
 }
-// [サブ手順参照 名前=certificateOutputTest.TearDown]
+// [サブ手順参照 名前=certificateTest.TearDown]
 
 // 認証セッションを持たない最初の周期処理では、再試行の周期を待たずに試行を開始することの確認
-// [サブ手順参照 名前=certificateOutputTest.SetUp]
-TEST_F(certificateOutputTest, tick_client_starts_first_attempt_without_session)
+// [サブ手順参照 名前=certificateTest.SetUp]
+TEST_F(certificateTest, tick_client_starts_first_attempt_without_session)
 {
     // Arrange
     NiceMock<Mock_porter> mock_porter;
-    PrepareClient(mock_porter, 500U); // [サブ手順参照 名前=certificateOutputTest.PrepareClient]
+    PrepareClient(mock_porter, 500U); // [サブ手順参照 名前=certificateTest.PrepareClient]
     ctx->certificate.retry_at = monotonic_ms(0U);
     // [状態] - 認証セッションを持たず、失敗もしていない状態を用意する。
 
@@ -706,4 +705,4 @@ TEST_F(certificateOutputTest, tick_client_starts_first_attempt_without_session)
     EXPECT_TRUE(same_time(monotonic_ms(100U),
                           ctx->certificate.retry_at)); // [確認_正常系] - 試行の開始時刻が 100 [ms] であること。
 }
-// [サブ手順参照 名前=certificateOutputTest.TearDown]
+// [サブ手順参照 名前=certificateTest.TearDown]

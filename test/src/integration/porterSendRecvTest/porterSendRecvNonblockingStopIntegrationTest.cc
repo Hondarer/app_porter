@@ -54,7 +54,7 @@ potr_global_config make_global(uint32_t close_timeout_ms = 1000U)
 } // namespace
 
 // UDP 無通信・複数経路・双方向・N:1 の各構成が recv_cancel により 1 秒以内に安全停止することの確認
-TEST(nonblockingStopIntegrationTest, udp_idle_multipath_bidir_n1_stop_quickly)
+TEST(porterSendRecvNonblockingStopIntegrationTest, udp_idle_multipath_bidir_n1_stop_quickly)
 {
     // Arrange
     potr_global_config global = make_global();
@@ -175,7 +175,7 @@ TEST(nonblockingStopIntegrationTest, udp_idle_multipath_bidir_n1_stop_quickly)
 }
 
 // TCP の受け付け待ちおよびヘッダー途中での停止が 1 秒以内に完了し、部分フレームを配信しないことの確認
-TEST(nonblockingStopIntegrationTest, tcp_accept_wait_and_partial_header_stop_within_1s)
+TEST(porterSendRecvNonblockingStopIntegrationTest, tcp_accept_wait_and_partial_header_stop_within_1s)
 {
     // Arrange
     g_recv_count.store(0, std::memory_order_release);
@@ -258,7 +258,7 @@ TEST(nonblockingStopIntegrationTest, tcp_accept_wait_and_partial_header_stop_wit
 }
 
 // 実ソケットのマルチキャスト送受信 (ttl = 1 および構造体 0 -> 実効 1) の確認
-TEST(nonblockingStopIntegrationTest, multicast_send_recv_with_ttl)
+TEST(porterSendRecvNonblockingStopIntegrationTest, multicast_send_recv_with_ttl)
 {
     // Arrange
     g_recv_count.store(0, std::memory_order_release);

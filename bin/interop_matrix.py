@@ -36,7 +36,7 @@ DEPENDENCY_APPS = ("cplat", "porter", "cjson", "zlib", "openssl")
 # 試験用の固定値。PSK の鍵文字列。
 PRE_SHARED_KEY = "interop-cross-platform-psk-20261118"
 # 試験用の証明書の置き場 (リポジトリ ルートからの相対パス)。
-CERTIFICATE_DIRECTORY = "app/porter/test/src/libporter/auth_test/data"
+CERTIFICATE_DIRECTORY = "app/porter/test/src/libporter/potrAuthTest/data"
 AUTH_KINDS = ("psk", "cert")
 COMMUNICATION_TYPES = (
     "unicast",

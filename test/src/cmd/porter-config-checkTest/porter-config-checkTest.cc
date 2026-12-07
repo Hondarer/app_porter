@@ -1,6 +1,6 @@
 /**
  *******************************************************************************
- *  @file           porterConfigCheckTest.cc
+ *  @file           porter-config-checkTest.cc
  *  @brief          設定確認用 CLI (porter-config-check) の単体テストです。
  *  @author         Tetsuo Honda
  *  @date           2026/11/24
@@ -143,7 +143,7 @@ std::string find_sample_config()
 } // namespace
 
 // -h、引数誤り (位置引数なし・未知オプション・--role 不正値)、不在ファイル (1)、sample-config (0) の終了コード確認
-TEST(porterConfigCheckTest, verifiesHelpArgErrorsIoFailureAndSampleConfig)
+TEST(porter_config_checkTest, verifiesHelpArgErrorsIoFailureAndSampleConfig)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -196,7 +196,7 @@ TEST(porterConfigCheckTest, verifiesHelpArgErrorsIoFailureAndSampleConfig)
 }
 
 // 誤り書式・全誤り種別・[expected: ...]・ルート '/'・エスケープ・サービス順行・不正 ID 時の非表示・鍵非漏洩の確認
-TEST(porterConfigCheckTest, formatsIssuesServicesSummaryEscapingAndSecretMasking)
+TEST(porter_config_checkTest, formatsIssuesServicesSummaryEscapingAndSecretMasking)
 {
     // Arrange
     TempDirGuard dir("formats");
@@ -301,7 +301,7 @@ TEST(porterConfigCheckTest, formatsIssuesServicesSummaryEscapingAndSecretMasking
 }
 
 // --role、--check-files (通常ファイル/不在/ディレクトリ/fopen失敗、未指定時非統計)、単一解析差し替え不変の確認
-TEST(porterConfigCheckTest, checksRolesAuthFilesAndSingleParseGuarantee)
+TEST(porter_config_checkTest, checksRolesAuthFilesAndSingleParseGuarantee)
 {
     // Arrange
     TempDirGuard dir("files");
@@ -408,7 +408,7 @@ TEST(porterConfigCheckTest, checksRolesAuthFilesAndSingleParseGuarantee)
 }
 
 // 記録領域 OOM (誤り報告後の含む) と stdout fflush/ferror 失敗が終了コード 2 より優先して 1 を返すことの確認
-TEST(porterConfigCheckTest, prioritizesExecutionFailuresOverConfigErrorExitCode)
+TEST(porter_config_checkTest, prioritizesExecutionFailuresOverConfigErrorExitCode)
 {
     // Arrange
     TempDirGuard dir("prio");
@@ -462,7 +462,7 @@ TEST(porterConfigCheckTest, prioritizesExecutionFailuresOverConfigErrorExitCode)
 }
 
 // 引数の解析の準備に失敗した場合に、診断を出して実行失敗の終了コード (1) を返すことの確認
-TEST(porterConfigCheckTest, returnsExecutionFailureWhenArgparserInitFails)
+TEST(porter_config_checkTest, returnsExecutionFailureWhenArgparserInitFails)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;

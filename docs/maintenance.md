@@ -23,7 +23,7 @@ N:1 の NACK 重複抑制は、1:1 と同じ時間窓でピアごとのバッフ
 ## TCP マルチパスの受信バッファー共有への対策
 
 Linux の実ソケットを使用する回帰試験で、修正前の共有受信領域に起因する不具合を再現しました。  
-試験は `test/src/integration/porterSendRecvTest/tcpMultipathTest.cc` にあります。
+試験は `test/src/integration/porterSendRecvTest/porterSendRecvTcpMultipathTest.cc` にあります。
 
 `interleaved_headers_preserve_packets` は、一方の経路をヘッダー読み取り直後に停止し、他方の経路へ異なる長さと内容の DATA を送信します。  
 修正前は先行ヘッダーが上書きされ、期待する DATA が配信されませんでした。  

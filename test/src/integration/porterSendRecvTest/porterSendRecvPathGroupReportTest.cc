@@ -1,6 +1,6 @@
 /**
  *******************************************************************************
- *  @file           pathGroupReportTest.cc
+ *  @file           porterSendRecvPathGroupReportTest.cc
  *  @brief          実ソケットによる受信報告と優先グループの切り替えを検証します。
  *
  *******************************************************************************
@@ -36,7 +36,7 @@ void report_test_receive(int64_t, potr_peer_id, potr_event event, const void *da
     }
 }
 
-class pathGroupReportTest : public testing::Test
+class porterSendRecvPathGroupReportTest : public testing::Test
 {
   protected:
     potr_context *sender = nullptr;
@@ -44,7 +44,7 @@ class pathGroupReportTest : public testing::Test
     cplat_socket observer = CPLAT_INVALID_SOCKET;
     std::vector<uint16_t> ports;
 
-    // [サブ手順 名前=pathGroupReportTest.SetUp]
+    // [サブ手順 名前=porterSendRecvPathGroupReportTest.SetUp]
     void SetUp() override
     {
         ASSERT_TRUE(
@@ -56,7 +56,7 @@ class pathGroupReportTest : public testing::Test
     }
     // [サブ手順終了]
 
-    // [サブ手順 名前=pathGroupReportTest.TearDown]
+    // [サブ手順 名前=porterSendRecvPathGroupReportTest.TearDown]
     void TearDown() override
     {
         if (sender != nullptr)
@@ -79,8 +79,8 @@ class pathGroupReportTest : public testing::Test
 } // namespace
 
 // 受信者の報告により DATA が到達できる下位グループへ切り替わることの確認
-// [サブ手順参照 名前=pathGroupReportTest.SetUp]
-TEST_F(pathGroupReportTest, receiver_reports_select_reachable_group)
+// [サブ手順参照 名前=porterSendRecvPathGroupReportTest.SetUp]
+TEST_F(porterSendRecvPathGroupReportTest, receiver_reports_select_reachable_group)
 {
     // Arrange
     potr_global_config global = {};
@@ -187,4 +187,4 @@ TEST_F(pathGroupReportTest, receiver_reports_select_reachable_group)
     EXPECT_TRUE(confirmation_delivered); // [確認_正常系] - 切り替え後の DATA を受信すること。
     EXPECT_FALSE(primary_received_data); // [確認_正常系] - 切り替え後は最優先グループへ DATA を送らないこと。
 }
-// [サブ手順参照 名前=pathGroupReportTest.TearDown]
+// [サブ手順参照 名前=porterSendRecvPathGroupReportTest.TearDown]

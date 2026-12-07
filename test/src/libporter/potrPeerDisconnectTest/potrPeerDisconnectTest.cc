@@ -51,10 +51,10 @@ static void mock_callback(int64_t service_id, potr_peer_id peer_id, potr_event e
     }
 }
 
-class potrDisconnectPeerTest : public Test
+class potrPeerDisconnectTest : public Test
 {
   protected:
-    // [サブ手順 名前=potrDisconnectPeerTest.SetUp]
+    // [サブ手順 名前=potrPeerDisconnectTest.SetUp]
     void SetUp() override
     {
         memset(&ctx, 0, sizeof(ctx));
@@ -75,7 +75,7 @@ class potrDisconnectPeerTest : public Test
     }
     // [サブ手順終了]
 
-    // [サブ手順 名前=potrDisconnectPeerTest.TearDown]
+    // [サブ手順 名前=potrPeerDisconnectTest.TearDown]
     void TearDown() override
     {
         potr_internal_handle_discard(&ctx);
@@ -92,8 +92,8 @@ class potrDisconnectPeerTest : public Test
 /* ---------- 異常系 ---------- */
 
 // ハンドルが NULL の場合に POTR_ERR_INVALID_ARGUMENT を返すことの確認
-// [サブ手順参照 名前=potrDisconnectPeerTest.SetUp]
-TEST_F(potrDisconnectPeerTest, handle_null)
+// [サブ手順参照 名前=potrPeerDisconnectTest.SetUp]
+TEST_F(potrPeerDisconnectTest, handle_null)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -115,11 +115,11 @@ TEST_F(potrDisconnectPeerTest, handle_null)
         POTR_ERR_INVALID_ARGUMENT,
         actual_ret); // [確認_異常系] - handle が nullptr の場合に potr_peer_disconnect() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
 }
-// [サブ手順参照 名前=potrDisconnectPeerTest.TearDown]
+// [サブ手順参照 名前=potrPeerDisconnectTest.TearDown]
 
 // peer_id に POTR_PEER_NA を指定した場合に POTR_ERR_INVALID_ARGUMENT を返すことの確認
-// [サブ手順参照 名前=potrDisconnectPeerTest.SetUp]
-TEST_F(potrDisconnectPeerTest, peer_id_na)
+// [サブ手順参照 名前=potrPeerDisconnectTest.SetUp]
+TEST_F(potrPeerDisconnectTest, peer_id_na)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -141,11 +141,11 @@ TEST_F(potrDisconnectPeerTest, peer_id_na)
         POTR_ERR_INVALID_ARGUMENT,
         actual_ret); // [確認_異常系] - peer_id に POTR_PEER_NA を指定した場合に potr_peer_disconnect() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
 }
-// [サブ手順参照 名前=potrDisconnectPeerTest.TearDown]
+// [サブ手順参照 名前=potrPeerDisconnectTest.TearDown]
 
 // peer_id に POTR_PEER_ALL を指定した場合に POTR_ERR_INVALID_ARGUMENT を返すことの確認
-// [サブ手順参照 名前=potrDisconnectPeerTest.SetUp]
-TEST_F(potrDisconnectPeerTest, peer_id_all)
+// [サブ手順参照 名前=potrPeerDisconnectTest.SetUp]
+TEST_F(potrPeerDisconnectTest, peer_id_all)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -167,11 +167,11 @@ TEST_F(potrDisconnectPeerTest, peer_id_all)
         POTR_ERR_INVALID_ARGUMENT,
         actual_ret); // [確認_異常系] - peer_id に POTR_PEER_ALL を指定した場合に potr_peer_disconnect() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
 }
-// [サブ手順参照 名前=potrDisconnectPeerTest.TearDown]
+// [サブ手順参照 名前=potrPeerDisconnectTest.TearDown]
 
 // N:1 モードでない場合に POTR_ERR_UNSUPPORTED を返すことの確認
-// [サブ手順参照 名前=potrDisconnectPeerTest.SetUp]
-TEST_F(potrDisconnectPeerTest, not_multi_peer)
+// [サブ手順参照 名前=potrPeerDisconnectTest.SetUp]
+TEST_F(potrPeerDisconnectTest, not_multi_peer)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -194,11 +194,11 @@ TEST_F(potrDisconnectPeerTest, not_multi_peer)
         POTR_ERR_UNSUPPORTED,
         actual_ret); // [確認_異常系] - N:1 モードでない場合に potr_peer_disconnect() の戻り値が POTR_ERR_UNSUPPORTED であること。
 }
-// [サブ手順参照 名前=potrDisconnectPeerTest.TearDown]
+// [サブ手順参照 名前=potrPeerDisconnectTest.TearDown]
 
 // 指定した peer_id のピアが存在しない場合に POTR_ERR_NOT_FOUND を返すことの確認
-// [サブ手順参照 名前=potrDisconnectPeerTest.SetUp]
-TEST_F(potrDisconnectPeerTest, peer_not_found)
+// [サブ手順参照 名前=potrPeerDisconnectTest.SetUp]
+TEST_F(potrPeerDisconnectTest, peer_not_found)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -226,13 +226,13 @@ TEST_F(potrDisconnectPeerTest, peer_not_found)
         POTR_ERR_NOT_FOUND,
         actual_ret); // [確認_異常系] - 指定した peer_id が存在しない場合に potr_peer_disconnect() の戻り値が POTR_ERR_NOT_FOUND であること。
 }
-// [サブ手順参照 名前=potrDisconnectPeerTest.TearDown]
+// [サブ手順参照 名前=potrPeerDisconnectTest.TearDown]
 
 /* ---------- 正常系 ---------- */
 
 // ピアが存在し health_alive=1 の場合に切断処理とコールバック発火が行われることの確認
-// [サブ手順参照 名前=potrDisconnectPeerTest.SetUp]
-TEST_F(potrDisconnectPeerTest, normal_with_callback)
+// [サブ手順参照 名前=potrPeerDisconnectTest.SetUp]
+TEST_F(potrPeerDisconnectTest, normal_with_callback)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -331,11 +331,11 @@ TEST_F(potrDisconnectPeerTest, normal_with_callback)
         peer_ctx.path_logical_alive
             [2]); // [確認_正常系] - peer_ctx.path_logical_alive[2] が 0 であること。(切断後の path 2 の論理状態が切断であることの確認)
 }
-// [サブ手順参照 名前=potrDisconnectPeerTest.TearDown]
+// [サブ手順参照 名前=potrPeerDisconnectTest.TearDown]
 
 // コールバック内の切断も通常のピア検証へ進むことの確認
-// [サブ手順参照 名前=potrDisconnectPeerTest.SetUp]
-TEST_F(potrDisconnectPeerTest, own_callback_uses_normal_peer_validation)
+// [サブ手順参照 名前=potrPeerDisconnectTest.SetUp]
+TEST_F(potrPeerDisconnectTest, own_callback_uses_normal_peer_validation)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -351,12 +351,12 @@ TEST_F(potrDisconnectPeerTest, own_callback_uses_normal_peer_validation)
     // Assert
     EXPECT_EQ(POTR_ERR_NOT_FOUND, ret); // [確認_異常系] - 再入拒否ではなくピアの不在を返すこと。
 }
-// [サブ手順参照 名前=potrDisconnectPeerTest.TearDown]
+// [サブ手順参照 名前=potrPeerDisconnectTest.TearDown]
 /* ---------- 正常系 (切断済みピア) ---------- */
 
 // ピアが存在し health_alive=0 の場合に切断処理のみ行われコールバックが発火しないことの確認
-// [サブ手順参照 名前=potrDisconnectPeerTest.SetUp]
-TEST_F(potrDisconnectPeerTest, normal_health_dead)
+// [サブ手順参照 名前=potrPeerDisconnectTest.SetUp]
+TEST_F(potrPeerDisconnectTest, normal_health_dead)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_log;
@@ -390,4 +390,4 @@ TEST_F(potrDisconnectPeerTest, normal_health_dead)
         static_cast<size_t>(0),
         s_cb.count); // [確認_正常系] - s_cb.count が 0 と一致すること。(health_alive が 0 のためコールバックが発火しないことの確認)
 }
-// [サブ手順参照 名前=potrDisconnectPeerTest.TearDown]
+// [サブ手順参照 名前=potrPeerDisconnectTest.TearDown]

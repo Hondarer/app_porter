@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-07 08:32:00 JST
+最終更新日時: 2026-12-07 12:07:06 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53QX58Mr98Ysb42caFt
 稼働 OS: Linux (WSL)
 上流文書: 対策元の残課題一覧 `../../../../general/docs/prompts/current/261130-consumable-backlog-items-phase2-backlog.md` (BL-002)、`../../../../general/docs/prompts/current/261203-past-backlog-inventory-backlog.md` (BL-023)、`261203-past-backlog-inventory-backlog.md` (BL-012)。削除されている場合があります。
@@ -44,11 +44,11 @@
     - ✅ 3.2. 最終仕様における受入条件と整合性の確認 (受入条件は AC-01 から AC-20。改名の表 R-01 から R-18 と分割の表 S-01 から S-20 を、走査の結果と照合)
     - ✅ 3.3. 対話セッションにおける最終仕様の承認の受付 (第 2 ゲート) (2026-12-07 08:25 にユーザーが対話で承認)
 - 🔄 4. 承認された最終仕様に従った作業の実施
-    - 🔄 4.1. 命名の規則の正本への記載 (`framework/testfw/docs/how-to-test.md`。案件 261204-managed-system の testfw のコミットの後) ← **CURRENT**
-    - ⏸️ 4.2. 変更前のテストの一覧、件数、`results.md` の保存 (改名、分割、再構成の対象のテスト ディレクトリ。前後の比較に使用)
-    - ⏸️ 4.3. porter の改名 (R-01 から R-04、R-20 から R-24、R-61。`auth_test/data` の参照 4 ファイルの更新を含む)
-    - ⏸️ 4.4. porter の分割 (S-01 から S-05)
-    - ⏸️ 4.5. porter の再構成 (T-15 の `packetEmissionTest` の振り分けと `potrTcpControlTest` の新設、T-19 の `cmd/porter-testTest` の新設と `mock_porter` の期待値への書き換え)
+    - ✅ 4.1. 命名の規則の正本への記載 (`framework/testfw/docs/how-to-test.md`。案件 261204-managed-system の testfw のコミットの後) (08:32 委譲先 (kiro opus) が完了。how-to-test.md の「テストの構成単位」に命名の規則を追記)
+    - ✅ 4.2. 変更前のテストの一覧、件数、`results.md` の保存 (改名、分割、再構成の対象のテスト ディレクトリ。前後の比較に使用) (12:05 委譲先の報告で完了を確認。101 ディレクトリの変更前の一覧、件数、results.md を scratchpad/ptd-baseline に保存。3 ディレクトリは、並行で編集していた testfw の exec_test_c_cpp.sh (案件 test-hang-and-bin-test-skip) の影響で集計の段階が rc=2 で止まったが、テストは全件 PASSED)
+    - ✅ 4.3. porter の改名 (R-01 から R-04、R-20 から R-24、R-61。`auth_test/data` の参照 4 ファイルの更新を含む) (10:31 委譲先が改名と参照 (auth_test/data の 4 ファイル、docs/maintenance.md) を更新。12:06 改名した 13 ディレクトリで変更前とテスト ID、判定、results.md のテスト項目が一致。test_interop_matrix.py 68 件成功)
+    - ✅ 4.4. porter の分割 (S-01 から S-05) (11:28 確認: 委譲先が 11:28 に完了。5 ディレクトリで変更前とテスト ID、判定、results.md のテスト項目が一致)
+    - ⚠️ 4.5. porter の再構成 (T-15 の `packetEmissionTest` の振り分けと `potrTcpControlTest` の新設、T-19 の `cmd/porter-testTest` の新設と `mock_porter` の期待値への書き換え) (12:07 T-15 と T-19 は最終仕様の停止条件に当たり、委譲先が未着手で停止。自走の指示により問い合わせず、残課題 BL-001 と BL-002 へ送った。元のディレクトリは変更前の構成のまま。第 3 ゲートで提示する)
     - ⏸️ 4.6. cplat の改名 (R-05 から R-08、R-25 から R-27、R-44、R-45、R-52 から R-60。案件 261204-managed-system のコミットの後)
     - ⏸️ 4.7. cplat の分割 (S-06 から S-19)
     - ⏸️ 4.8. cplat の再構成 (T-01 から T-08、T-11 から T-14、T-22 の `parseMockTest` の削除。`bench-ioTest/makepart.mk` のコメントの更新を含む)

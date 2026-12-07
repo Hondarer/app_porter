@@ -1,6 +1,6 @@
 /**
  *******************************************************************************
- *  @file           configValidateFileTest.cc
+ *  @file           potrConfigValidateFileTest.cc
  *  @brief          設定ファイル検証 API (potr_config_validate_file) の単体テストです。
  *  @author         Tetsuo Honda
  *  @date           2026/11/24
@@ -130,7 +130,7 @@ bool has_issue(const recorded_validation &rec, potr_config_issue_kind kind, cons
 } // namespace
 
 // NULL パス、未定義役割ビット、予約値非 0 で POTR_ERR_INVALID_ARGUMENT と件数 0、options NULL で件数返却の確認
-TEST(configValidateFileTest, checksArgumentsAndAllowsNullOptions)
+TEST(potrConfigValidateFileTest, checksArgumentsAndAllowsNullOptions)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -178,7 +178,7 @@ TEST(configValidateFileTest, checksArgumentsAndAllowsNullOptions)
 }
 
 // 構文誤り・I/O 失敗・途中 OOM での打ち切りと、それまでの報告保持・未通知の確認
-TEST(configValidateFileTest, abortsOnSyntaxIoAndMidValidationOom)
+TEST(potrConfigValidateFileTest, abortsOnSyntaxIoAndMidValidationOom)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -256,7 +256,7 @@ TEST(configValidateFileTest, abortsOnSyntaxIoAndMidValidationOom)
 }
 
 // 複数サービス・役割フィルタ・認証ファイル通知・ID 通知順・鍵非漏洩・トレース非出力の網羅確認
-TEST(configValidateFileTest, reportsAllIssuesFiltersByRoleNotifiesAuthFilesAndServicesInOrder)
+TEST(potrConfigValidateFileTest, reportsAllIssuesFiltersByRoleNotifiesAuthFilesAndServicesInOrder)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;

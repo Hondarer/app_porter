@@ -136,7 +136,7 @@ void PrintTo(const allocation_case &c, std::ostream *os)
     *os << "name: \"" << c.name << "\", size: " << c.size << ", occurrence: " << c.occurrence;
 }
 
-class tcp_allocation_failure_test : public TestWithParam<allocation_case>
+class porterSendRecvTcpAllocationFailureTest : public TestWithParam<allocation_case>
 {
 #if defined(PLATFORM_LINUX)
   protected:
@@ -145,7 +145,7 @@ class tcp_allocation_failure_test : public TestWithParam<allocation_case>
     potr_context *handle = nullptr;
     allocation_probe probe;
 
-    // [サブ手順 名前=tcp_allocation_failure_test.SetUp]
+    // [サブ手順 名前=porterSendRecvTcpAllocationFailureTest.SetUp]
     void SetUp() override
     {
         uint16_t port = allocateTestPort(); // [状態] - 待ち受けに使うポートを allocateTestPort() で払い出す。
@@ -204,7 +204,7 @@ class tcp_allocation_failure_test : public TestWithParam<allocation_case>
         return ret;
     }
 
-    // [サブ手順 名前=tcp_allocation_failure_test.TearDown]
+    // [サブ手順 名前=porterSendRecvTcpAllocationFailureTest.TearDown]
     void TearDown() override
     {
         arm(0, 0);
@@ -220,8 +220,8 @@ class tcp_allocation_failure_test : public TestWithParam<allocation_case>
 };
 
 // 受信バッファーの確保失敗後に、確保済み領域と全経路の listen ソケットを解放することの確認
-// [サブ手順参照 名前=tcp_allocation_failure_test.SetUp 回数=PARAM]
-TEST_P(tcp_allocation_failure_test, releases_buffers_and_reopens_endpoints)
+// [サブ手順参照 名前=porterSendRecvTcpAllocationFailureTest.SetUp 回数=PARAM]
+TEST_P(porterSendRecvTcpAllocationFailureTest, releases_buffers_and_reopens_endpoints)
 {
     // Arrange
 #if defined(PLATFORM_LINUX)
@@ -328,7 +328,7 @@ TEST_P(tcp_allocation_failure_test, releases_buffers_and_reopens_endpoints)
     GTEST_SKIP() << "Linux の動的 cplat_malloc/cplat_free 差し替えを使用するため Windows では対象外";
 #endif
 }
-// [サブ手順参照 名前=tcp_allocation_failure_test.TearDown 回数=PARAM]
+// [サブ手順参照 名前=porterSendRecvTcpAllocationFailureTest.TearDown 回数=PARAM]
 
 #if defined(PLATFORM_LINUX)
 /* 圧縮用の領域は送信時に呼び出しごとに確保するため、open 時の max_message_size は組み立て用の次が受信用です。
@@ -336,7 +336,7 @@ TEST_P(tcp_allocation_failure_test, releases_buffers_and_reopens_endpoints)
  * まとめ送りの平文バッファーは max_message_size と同じサイズの 3 番目、連結バッファーは固有のサイズです。
  * 総 malloc 回数には依存せず、公開設定から決まるサイズの出現順で指定します。 */
 INSTANTIATE_TEST_SUITE_P(
-    receive_buffers, tcp_allocation_failure_test,
+    receive_buffers, porterSendRecvTcpAllocationFailureTest,
     Values(allocation_case{"recv_compress_buf", compress_size, 2}, allocation_case{"recv_crypto_buf", crypto_size, 2},
            allocation_case{"tcp_recv_buf_0", wire_size, 3}, allocation_case{"tcp_recv_buf_1", wire_size, 4},
            allocation_case{"tcp_recv_buf_2", wire_size, 5}, allocation_case{"tcp_recv_buf_3", wire_size, 6},
@@ -344,5 +344,6 @@ INSTANTIATE_TEST_SUITE_P(
            allocation_case{"send_batch_wire_buf", batch_wire_size, 1}),
     [](const TestParamInfo<allocation_case> &case_info) { return case_info.param.name; });
 #else
-INSTANTIATE_TEST_SUITE_P(receive_buffers, tcp_allocation_failure_test, Values(allocation_case{"linux_only", 0, 0}));
+INSTANTIATE_TEST_SUITE_P(receive_buffers, porterSendRecvTcpAllocationFailureTest,
+                         Values(allocation_case{"linux_only", 0, 0}));
 #endif

@@ -104,7 +104,7 @@ python app\porter\bin\interop_matrix.py ... --scenario flow-control --direction 
 
 組み合わせごとに、次の順で実行します。手順中の「WSL」と「Windows」は、`windows-to-wsl` の場合の割り当てです。`wsl-to-windows` では、sender と receiver の OS を入れ替えます。
 
-1. 設定ファイルを、Windows 用と WSL 用の 2 つ生成します。証明書認証では、リポジトリの試験用の証明書 (`app/porter/test/src/libporter/auth_test/data`) を使います。
+1. 設定ファイルを、Windows 用と WSL 用の 2 つ生成します。証明書認証では、リポジトリの試験用の証明書 (`app/porter/test/src/libporter/potrAuthTest/data`) を使います。
 2. WSL 側で `porter-test receiver` を起動し、`opened successfully` が出るまで待ちます。
 3. Windows 側で `porter-test.exe sender` を起動し、同じく開くまで待ちます。開けなかった場合は、`FAIL` (open failed) または `BLOCKED` (open timeout) とします。
 4. `unicast_bidir`、`unicast_bidir_n1`、`tcp`、`tcp_bidir` では、WSL のログに接続の確立 (`CONNECTED` または `接続確立`) が出るまで、最大 7 秒待ちます。
