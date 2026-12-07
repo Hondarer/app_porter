@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-07 12:07:06 JST
+最終更新日時: 2026-12-07 12:13:11 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53QX58Mr98Ysb42caFt
 稼働 OS: Linux (WSL)
 上流文書: 対策元の残課題一覧 `../../../../general/docs/prompts/current/261130-consumable-backlog-items-phase2-backlog.md` (BL-002)、`../../../../general/docs/prompts/current/261203-past-backlog-inventory-backlog.md` (BL-023)、`261203-past-backlog-inventory-backlog.md` (BL-012)。削除されている場合があります。
@@ -49,14 +49,14 @@
     - ✅ 4.3. porter の改名 (R-01 から R-04、R-20 から R-24、R-61。`auth_test/data` の参照 4 ファイルの更新を含む) (10:31 委譲先が改名と参照 (auth_test/data の 4 ファイル、docs/maintenance.md) を更新。12:06 改名した 13 ディレクトリで変更前とテスト ID、判定、results.md のテスト項目が一致。test_interop_matrix.py 68 件成功)
     - ✅ 4.4. porter の分割 (S-01 から S-05) (11:28 確認: 委譲先が 11:28 に完了。5 ディレクトリで変更前とテスト ID、判定、results.md のテスト項目が一致)
     - ⚠️ 4.5. porter の再構成 (T-15 の `packetEmissionTest` の振り分けと `potrTcpControlTest` の新設、T-19 の `cmd/porter-testTest` の新設と `mock_porter` の期待値への書き換え) (12:07 T-15 と T-19 は最終仕様の停止条件に当たり、委譲先が未着手で停止。自走の指示により問い合わせず、残課題 BL-001 と BL-002 へ送った。元のディレクトリは変更前の構成のまま。第 3 ゲートで提示する)
-    - ⏸️ 4.6. cplat の改名 (R-05 から R-08、R-25 から R-27、R-44、R-45、R-52 から R-60。案件 261204-managed-system のコミットの後)
+    - 🔄 4.6. cplat の改名 (R-05 から R-08、R-25 から R-27、R-44、R-45、R-52 から R-60。案件 261204-managed-system のコミットの後) (12:08 委譲 (kiro opus、4.6 から 4.8)) ← **CURRENT**
     - ⏸️ 4.7. cplat の分割 (S-06 から S-19)
     - ⏸️ 4.8. cplat の再構成 (T-01 から T-08、T-11 から T-14、T-22 の `parseMockTest` の削除。`bench-ioTest/makepart.mk` のコメントの更新を含む)
-    - ⏸️ 4.9. ルートの app の改名と分割 (R-09 から R-19、R-29 から R-43、R-46、S-20。R-42 と R-43 は `integration/` への移動。`.vscode/c_cpp_properties.json` の同期と `verification-guide.md` の参照の更新を含む。案件 261205-test-tag-placement と 261205-process-orchestration-sample-backlog-phase3 より先)
+    - 🔄 4.9. ルートの app の改名と分割 (R-09 から R-19、R-29 から R-43、R-46、S-20。R-42 と R-43 は `integration/` への移動。`.vscode/c_cpp_properties.json` の同期と `verification-guide.md` の参照の更新を含む。案件 261205-test-tag-placement と 261205-process-orchestration-sample-backlog-phase3 より先) (12:08 委譲 (kiro opus、4.9 から 4.11))
     - ⏸️ 4.10. zlib、cjson、lua、sqlite の改名 (R-28、R-47 から R-51 の `integration/` への移動と `integration/makefile` の新設、lua と sqlite の `cmd/` の削除、`README.md` の参照の更新) と cjson の再構成 (T-21 の `cmd/cjsonJsoncTest/` と `integration/cjsonIntegrationTest/` の新設)。案件 261205-test-tag-placement より先
     - ⏸️ 4.11. ルートの app の再構成 (T-09、T-10、T-16 から T-18、T-20。`makepart.mk` のコメントの更新を含む)
-    - ⏸️ 4.12. 結合テストの子プロセスの診断の改善 (`app/porter/test/include/porter_child_process_test.h` の新設、`porterSendRecvTest.cc` の待機 23 か所の置き換えと `-l ERROR` の追加)
-    - ⏸️ 4.13. `porter-bench` の p7 の失敗のメッセージの分離 (`app/porter/prod/src/cmd/porter-bench/porter-bench.cc`)
+    - ✅ 4.12. 結合テストの子プロセスの診断の改善 (`app/porter/test/include/porter_child_process_test.h` の新設、`porterSendRecvTest.cc` の待機 23 か所の置き換えと `-l ERROR` の追加) (12:08 委譲 (kiro auto、4.12 と 4.13)) (12:11 委譲先が完了。porter_child_process_test.h を新設、待機 23 か所を置き換え、受信側の 22 起動に -l ERROR。make test 54 件合格、テスト ID は変更前と一致)
+    - ✅ 4.13. `porter-bench` の p7 の失敗のメッセージの分離 (`app/porter/prod/src/cmd/porter-bench/porter-bench.cc`) (12:13 委譲先が完了。失敗の分類を 4 つに分け、未完了のクライアントごとの状態の行を追加。ビルドで警告なし、p7 の単独の成功)
     - ⏸️ 4.14. 正本ドキュメントおよびコード コメントへの永続的知見の反映
     - ⏸️ 4.15. Linux の局所ビルドと局所テスト、前後の比較 (AC-02 から AC-09、AC-13 から AC-16、AC-19、AC-20。再構成は元と移し先のディレクトリの全体で比較)、`.warn` の確認
     - ⏸️ 4.16. Windows 側のセッションへの依頼 (Windows だけでビルドまたは試験される 6 つのテスト ディレクトリの確認 (AC-10)、変更前のディレクトリの生成物の削除)

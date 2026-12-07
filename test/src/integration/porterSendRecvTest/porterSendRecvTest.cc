@@ -2,6 +2,7 @@
 #include <porter/porter_result.h>
 #include <porter/porter_const.h>
 #include <porter/porter_type.h>
+#include <porter_child_process_test.h>
 #include <porter_test_helper.h>
 #include <testfw.h>
 
@@ -355,11 +356,11 @@ TEST_F(porterSendRecvTest, send_single_message)
 
     // RECIEVER を先に起動してリスナー確立を待つ
     // [状態] - RECIEVER を起動する。
-    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "10"}, makeOpts());
+    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "10"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
-        tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
-    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態確認] - waitForChildOutput() の戻り値が成功であること。
 
     // SENDER を起動して最初のプロンプトを待つ
     send_h_ = startProcessAsync(send_path, {"sender", config_path, "10"}, makeOpts()); // [状態] - SENDER を起動する。
@@ -423,11 +424,11 @@ TEST_F(porterSendRecvTest, send_multiple_messages)
 
     // RECIEVER を先に起動してリスナー確立を待つ
     // [状態] - RECIEVER を起動する。
-    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "10"}, makeOpts());
+    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "10"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
-        tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
-    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態確認] - waitForChildOutput() の戻り値が成功であること。
 
     // SENDER を起動して最初のプロンプトを待つ
     send_h_ = startProcessAsync(send_path, {"sender", config_path, "10"}, makeOpts()); // [状態] - SENDER を起動する。
@@ -496,11 +497,11 @@ TEST_F(porterSendRecvTest, recv_exits_cleanly_on_sigint)
 
     // RECIEVER を先に起動してリスナー確立を待つ
     // [状態] - RECIEVER を起動する。
-    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "10"}, makeOpts());
+    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "10"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
-        tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
-    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態確認] - waitForChildOutput() の戻り値が成功であること。
 
     // Pre-Assert
 
@@ -531,11 +532,11 @@ TEST_F(porterSendRecvTest, unicast_initial_data_establishes_connected_without_pi
         cfg.setUdpHealthInterval("disabled").setUdpHealthTimeout("1200ms").addUnicastService(11, test_ports[0]).build();
 
     // [状態] - RECIEVER を起動する。
-    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "11"}, makeOpts());
+    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "11"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
-        tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
-    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態確認] - waitForChildOutput() の戻り値が成功であること。
 
     // Pre-Assert
 
@@ -584,11 +585,11 @@ TEST_F(porterSendRecvTest, unicast_sender_open_does_not_trigger_immediate_ping)
         cfg.setUdpHealthInterval("1000ms").setUdpHealthTimeout("1500ms").addUnicastService(13, test_ports[0]).build();
 
     // [状態] - RECIEVER を起動する。
-    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "13"}, makeOpts());
+    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "13"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
-        tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
-    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態確認] - waitForChildOutput() の戻り値が成功であること。
 
     // Pre-Assert
 
@@ -637,11 +638,11 @@ TEST_F(porterSendRecvTest, unicast_data_resets_health_timeout_without_ping)
         cfg.setUdpHealthInterval("disabled").setUdpHealthTimeout("900ms").addUnicastService(12, test_ports[0]).build();
 
     // [状態] - RECIEVER を起動する。
-    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "12"}, makeOpts());
+    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "12"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
-        tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
-    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態確認] - waitForChildOutput() の戻り値が成功であること。
 
     // Pre-Assert
 
@@ -719,11 +720,11 @@ TEST_F(porterSendRecvTest, unicast_close_after_single_send_delivers_before_disco
     string config_path = cfg.addUnicastService(53, test_ports[0]).build();
 
     // [状態] - RECIEVER を起動する。
-    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "53"}, makeOpts());
+    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "53"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
-        tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
-    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態確認] - waitForChildOutput() の戻り値が成功であること。
 
     send_h_ = startProcessAsync(send_path, {"sender", config_path, "53"}, makeOpts()); // [状態] - SENDER を起動する。
     ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
@@ -791,11 +792,11 @@ TEST_F(porterSendRecvTest, fin_without_target_flag_disconnects_immediately)
     string config_path = cfg.addUnicastService(56, test_ports[0]).build();
 
     // [状態] - RECIEVER を起動する。
-    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "56"}, makeOpts());
+    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "56"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
-        tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
-    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態確認] - waitForChildOutput() の戻り値が成功であること。
 
     // Pre-Assert
 
@@ -849,11 +850,11 @@ TEST_F(porterSendRecvTest, fin_target_zero_wrap_is_handled_by_flag)
     string config_path = cfg.addUnicastService(57, test_ports[0]).build();
 
     // [状態] - RECIEVER を起動する。
-    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "57"}, makeOpts());
+    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "57"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
-        tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
-    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態確認] - waitForChildOutput() の戻り値が成功であること。
 
     // Pre-Assert
 
@@ -924,11 +925,11 @@ TEST_F(porterSendRecvTest, n1_close_after_single_send_delivers_before_disconnect
     string client_config_path = client_cfg.addUnicastBidirService(54, test_ports[0]).build();
 
     // [状態] - RECIEVER (N:1 サーバー) を起動する。
-    recv_h_ = startProcessAsync(recv_path, {"receiver", server_config_path, "54"}, makeOpts());
+    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", server_config_path, "54"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
-        tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
-    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態確認] - waitForChildOutput() の戻り値が成功であること。
 
     // [状態] - SENDER (クライアント) を起動する。
     send_h_ = startProcessAsync(send_path, {"sender", client_config_path, "54"}, makeOpts());
@@ -1007,8 +1008,8 @@ TEST_F(porterSendRecvTest, n1_pending_fin_completion_keeps_receiver_running)
     recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "INFO", config_path, "58"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
-        tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECEIVER が "受信待機中" を出力するまで待機する。
-    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECEIVER が "受信待機中" を出力するまで待機する。
+    // [状態確認] - waitForChildOutput() の戻り値が成功であること。
 
     // Pre-Assert
 
@@ -1088,11 +1089,11 @@ TEST_F(porterSendRecvTest, health_timeout_clears_pending_fin_before_new_session)
     string config_path = cfg.setUdpHealthTimeout("1000ms").addUnicastService(55, test_ports[0]).build();
 
     // [状態] - RECIEVER を起動する。
-    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "55"}, makeOpts());
+    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "55"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
-        tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
-    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態確認] - waitForChildOutput() の戻り値が成功であること。
 
     // Pre-Assert
 
@@ -1164,11 +1165,11 @@ TEST_F(porterSendRecvTest, unicast_recent_data_defers_ping_until_last_data_inter
         cfg.setUdpHealthInterval("500ms").setUdpHealthTimeout("1500ms").addUnicastService(14, test_ports[0]).build();
 
     // [状態] - RECIEVER を起動する。
-    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "14"}, makeOpts());
+    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "14"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
-        tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
-    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態確認] - waitForChildOutput() の戻り値が成功であること。
 
     // [状態] - SENDER を VERBOSE トレース付きで起動する。
     send_h_ = startProcessAsync(send_path, {"sender", "-l", "VERBOSE", config_path, "14"}, makeOpts());
@@ -1270,11 +1271,11 @@ TEST_F(porterSendRecvTest, bidir_echo)
 
     // RECIEVER を先に起動してリスナー確立を待つ
     // [状態] - RECIEVER を起動する。
-    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "20"}, makeOpts());
+    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "20"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
-        tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
-    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態確認] - waitForChildOutput() の戻り値が成功であること。
 
     // SENDER を起動して最初のプロンプトを待つ
     send_h_ = startProcessAsync(send_path, {"sender", config_path, "20"}, makeOpts()); // [状態] - SENDER を起動する。
@@ -1344,11 +1345,11 @@ TEST_F(porterSendRecvTest, encrypted_unicast_drops_plain_udp_packet)
     string config_path = cfg.addUnicastService(30, test_ports[0], "127.0.0.1", "mysecretphrase").build();
 
     // [状態] - RECIEVER を起動する。
-    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "30"}, makeOpts());
+    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "30"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
-        tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
-    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態確認] - waitForChildOutput() の戻り値が成功であること。
 
     // Pre-Assert
 
@@ -1429,11 +1430,11 @@ TEST_F(porterSendRecvTest, encrypted_n1_bad_tag_does_not_consume_peer_slot)
         client_cfg.addUnicastBidirService(50, test_ports[0], "127.0.0.1", "mysecretphrase").build();
 
     // [状態] - RECIEVER (N:1 サーバー) を起動する。
-    recv_h_ = startProcessAsync(recv_path, {"receiver", server_config_path, "50"}, makeOpts());
+    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", server_config_path, "50"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
-        tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
-    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態確認] - waitForChildOutput() の戻り値が成功であること。
 
     // Pre-Assert
 
@@ -1526,11 +1527,11 @@ TEST_F(porterSendRecvTest, n1_initial_plain_data_does_not_consume_peer_slot)
     string client_config_path = client_cfg.addUnicastBidirService(52, test_ports[0]).build();
 
     // [状態] - RECIEVER (N:1 サーバー) を起動する。
-    recv_h_ = startProcessAsync(recv_path, {"receiver", server_config_path, "52"}, makeOpts());
+    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", server_config_path, "52"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
-        tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
-    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態確認] - waitForChildOutput() の戻り値が成功であること。
 
     // Pre-Assert
 
@@ -1626,11 +1627,11 @@ TEST_F(porterSendRecvTest, encrypted_n1_client_reaches_connected_before_send)
         client_cfg.addUnicastBidirService(51, test_ports[0], "127.0.0.1", "mysecretphrase").build();
 
     // [状態] - RECIEVER (N:1 サーバー) を起動する。
-    recv_h_ = startProcessAsync(recv_path, {"receiver", server_config_path, "51"}, makeOpts());
+    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", server_config_path, "51"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
-        tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
-    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態確認] - waitForChildOutput() の戻り値が成功であること。
 
     // [状態] - SENDER (クライアント) を起動する。
     send_h_ = startProcessAsync(send_path, {"sender", client_config_path, "51"}, makeOpts());
@@ -1704,11 +1705,11 @@ TEST_F(porterSendRecvTest, encrypted_tcp_bidir_stays_healthy_and_receives)
     string config_path = cfg.addTcpBidirService(60, test_ports[0], "127.0.0.1", "mysecretphrase").build();
 
     // [状態] - RECIEVER を起動する。
-    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "60"}, makeOpts());
+    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "60"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
-        tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
-    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態確認] - waitForChildOutput() の戻り値が成功であること。
 
     // [状態] - SENDER を VERBOSE トレース付きで起動する。
     send_h_ = startProcessAsync(send_path, {"sender", "-l", "VERBOSE", config_path, "60"}, makeOpts());
@@ -1785,11 +1786,11 @@ TEST_F(porterSendRecvTest, tcp_bidir_connects_without_periodic_health_ping)
                              .build();
 
     // [状態] - RECIEVER を起動する。
-    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "61"}, makeOpts());
+    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "61"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
-        tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
-    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態確認] - waitForChildOutput() の戻り値が成功であること。
 
     // Pre-Assert
 
@@ -1862,11 +1863,11 @@ TEST_F(porterSendRecvTest, tcp_bidir_without_periodic_health_ping_ignores_timeou
         cfg.setTcpHealthInterval("disabled").setTcpHealthTimeout("500ms").addTcpBidirService(62, test_ports[0]).build();
 
     // [状態] - RECIEVER を起動する。
-    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "62"}, makeOpts());
+    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "62"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
-        tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
-    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態確認] - waitForChildOutput() の戻り値が成功であること。
 
     // [状態] - SENDER を VERBOSE トレース付きで起動する。
     send_h_ = startProcessAsync(send_path, {"sender", "-l", "VERBOSE", config_path, "62"}, makeOpts());
@@ -1944,11 +1945,11 @@ TEST_F(porterSendRecvTest, send_binary_file_and_recv_saves)
 
     // RECIEVER を先に起動してリスナー確立を待つ
     // [状態] - RECIEVER を起動する。
-    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "10"}, makeOpts());
+    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "10"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
-        tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
-    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態確認] - waitForChildOutput() の戻り値が成功であること。
 
     // SENDER を起動してプロンプトを待つ
     send_h_ = startProcessAsync(send_path, {"sender", config_path, "10"}, makeOpts()); // [状態] - SENDER を起動する。
@@ -2014,11 +2015,11 @@ TEST_F(porterSendRecvTest, send_text_still_displays_as_text)
 
     // RECIEVER を先に起動してリスナー確立を待つ
     // [状態] - RECIEVER を起動する。
-    recv_h_ = startProcessAsync(recv_path, {"receiver", config_path, "10"}, makeOpts());
+    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "10"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     ASSERT_TRUE(
-        tryWaitForOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
-    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態確認] - waitForChildOutput() の戻り値が成功であること。
 
     // SENDER を起動してプロンプトを待つ
     send_h_ = startProcessAsync(send_path, {"sender", config_path, "10"}, makeOpts()); // [状態] - SENDER を起動する。

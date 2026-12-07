@@ -4088,9 +4088,17 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                 {
                     break;
                 }
-                if ((ret != POTR_ERR_FULL && ret != POTR_ERR_DISCONNECTED) ||
-                    std::chrono::steady_clock::now() >= connect_deadline)
+                if (ret != POTR_ERR_FULL && ret != POTR_ERR_DISCONNECTED)
                 {
+                    std::fprintf(stderr, "[P7] stage=register_send client=%u err=%d (%s)\n", idx, ret,
+                                 potr_err_name(ret));
+                    registered = false;
+                    break;
+                }
+                if (std::chrono::steady_clock::now() >= connect_deadline)
+                {
+                    std::fprintf(stderr, "[P7] stage=register_send_timeout client=%u last_err=%d (%s)\n", idx, ret,
+                                 potr_err_name(ret));
                     registered = false;
                     break;
                 }
@@ -4116,10 +4124,42 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                                                             client.peer_id) != ctx.connected_peers.end();
                                        });
                 });
+            if (!registered)
+            {
+                /* 期限切れのときは、state_mtx を保持したまま、未完了のクライアントを種類ごとに数えて出力する。 */
+                const auto is_server_peer_connected = [&](const P7ClientState &client)
+                {
+                    return std::find(ctx.connected_peers.begin(), ctx.connected_peers.end(), client.peer_id) !=
+                           ctx.connected_peers.end();
+                };
+                const size_t not_connected =
+                    static_cast<size_t>(std::count_if(ctx.clients.begin(), ctx.clients.end(),
+                                                      [](const P7ClientState &client) { return !client.connected; }));
+                const bool connect_incomplete = not_connected > 0U;
+                const auto is_pending = [&](const P7ClientState &client)
+                {
+                    return connect_incomplete ? !client.connected
+                                              : (!client.registered || !is_server_peer_connected(client));
+                };
+                const size_t pending =
+                    static_cast<size_t>(std::count_if(ctx.clients.begin(), ctx.clients.end(), is_pending));
+                std::fprintf(stderr, "[P7] stage=%s pending=%zu/%zu\n",
+                             connect_incomplete ? "connect_incomplete" : "register_incomplete", pending,
+                             ctx.clients.size());
+                for (size_t idx = 0U; idx < ctx.clients.size(); ++idx)
+                {
+                    const P7ClientState &client = ctx.clients[idx];
+                    if (is_pending(client))
+                    {
+                        std::fprintf(stderr, "[P7]   client=%zu connected=%d registered=%d server_peer_connected=%d\n",
+                                     idx, client.connected ? 1 : 0, client.registered ? 1 : 0,
+                                     is_server_peer_connected(client) ? 1 : 0);
+                    }
+                }
+            }
         }
         if (!registered)
         {
-            std::fprintf(stderr, "[P7] stage=connect_or_register failed\n");
             cleanup_run();
             return false;
         }
