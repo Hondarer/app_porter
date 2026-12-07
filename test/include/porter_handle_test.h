@@ -9,8 +9,8 @@ class porter_handle_test
     // [サブ手順 名前=porter_handle_test.constructor]
     explicit porter_handle_test(potr_context *ctx) : ctx_(ctx)
     {
-        EXPECT_EQ(POTR_OK, potr_internal_handle_prepare(ctx_));
         // [状態確認] - potr_internal_handle_prepare() が成功すること。
+        EXPECT_EQ(POTR_OK, potr_internal_handle_prepare(ctx_));
     }
     // [サブ手順終了]
     ~porter_handle_test()
