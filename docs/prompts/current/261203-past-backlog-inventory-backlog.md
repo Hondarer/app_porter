@@ -1,8 +1,8 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-05 22:16:12 JST
-最終更新エージェント: claude code (Fable 5.2) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
+最終更新日時: 2026-12-07 09:30:00 JST
+最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53QX58Mr98Ysb42caFt
 稼働 OS: Linux (WSL)
 上流文書: 転記元の past の残課題一覧 `../past/261123-porter-remaining-backlog-phase2-backlog.md`、`../past/261115-porter-multicast-src-contract-backlog.md`、`../past/261115-porter-reject-recovery-backlog.md`。この文書は、過去の残課題の棚卸し (2026-12-03) の結果を移管したもので、専用の全体管理文書・最終仕様はありません。
 下流文書: この残課題一覧を対策する継続作業が開始された場合は、その全体管理文書・検討用 Markdown・最終仕様・残課題一覧のパスを追記します。未作成の場合や、削除されている場合があります。継続案件 (BL-006): `../../../../../framework/makefw/docs/prompts/past/261205-makefw-windows-long-path-overview.md` (全体管理文書)、`../../../../../framework/makefw/docs/prompts/past/261205-makefw-windows-long-path-discussion.md` (検討用 Markdown)、`../../../../../framework/makefw/docs/prompts/past/261205-makefw-windows-long-path-design.md` (最終仕様)。 継続案件 (BL-012): `261205-porter-test-diagnostics-overview.md` (全体管理文書)、`261205-porter-test-diagnostics-discussion.md` (検討用 Markdown)、`261205-porter-test-diagnostics-design.md` (最終仕様)。
@@ -433,7 +433,7 @@ Table: 移管した残課題
 
 - **転記元**: `../past/261123-porter-remaining-backlog-phase2-backlog.md` の BL-016 (2026-12-03 の棚卸しで転記)
 - **見送り理由**: 既存の事象であり、`porter-bench` の改修は転記元の案件の範囲外。
-- **継続作業での経緯と対処**: 2026-12-05 に継続案件 `261205-porter-test-diagnostics` (全体管理文書 `261205-porter-test-diagnostics-overview.md`) で検討を開始しました (状態: 検討中。次のイテレーションに向けて検討文書を先行して作成し、確認項目の回答待ちです)。 2026-12-05 09:05 の回答で、失敗のメッセージを送信の失敗、送信の期限切れ、接続の未完了、登録の未完了に分け、単独の p7、p6 から p7、p7 から p7 を同じポートと別のポートで反復して原因を調べると合意しました。反復は Linux (WSL) に加え、Windows 側のセッションにも依頼します。原因が特定できた場合の修正は、確認項目を追加してから行います (簡易 ADR `261205-porter-test-diagnostics-lightadr.md` の LADR-005 と LADR-006)。同じ案件の命名の範囲に追加の確認項目が要るため、最終仕様は未作成です (状態: 検討中)。 2026-12-05 の最終仕様 (`261205-porter-test-diagnostics-design.md`) で、`[P7] stage=connect_or_register failed` を `register_send`、`register_send_timeout`、`connect_incomplete`、`register_incomplete` の 4 種類に分け、止まったクライアントの状態を出力すると決めました。反復は 5 つの並び (単独、p6 から p7 と p7 から p7 を、同じポートと別のポートで) を Linux と Windows で行います。回数の案は並びごとに 20 回で、承認の際に確定します。最終仕様の承認待ちです (状態: 対応中)。
+- **継続作業での経緯と対処**: 2026-12-05 に継続案件 `261205-porter-test-diagnostics` (全体管理文書 `261205-porter-test-diagnostics-overview.md`) で検討を開始しました (状態: 検討中。次のイテレーションに向けて検討文書を先行して作成し、確認項目の回答待ちです)。 2026-12-05 09:05 の回答で、失敗のメッセージを送信の失敗、送信の期限切れ、接続の未完了、登録の未完了に分け、単独の p7、p6 から p7、p7 から p7 を同じポートと別のポートで反復して原因を調べると合意しました。反復は Linux (WSL) に加え、Windows 側のセッションにも依頼します。原因が特定できた場合の修正は、確認項目を追加してから行います (簡易 ADR `261205-porter-test-diagnostics-lightadr.md` の LADR-005 と LADR-006)。同じ案件の命名の範囲に追加の確認項目が要るため、最終仕様は未作成です (状態: 検討中)。 2026-12-05 の最終仕様 (`261205-porter-test-diagnostics-design.md`) で、`[P7] stage=connect_or_register failed` を `register_send`、`register_send_timeout`、`connect_incomplete`、`register_incomplete` の 4 種類に分け、止まったクライアントの状態を出力すると決めました。反復は 5 つの並び (単独、p6 から p7 と p7 から p7 を、同じポートと別のポートで) を Linux と Windows で行います。回数の案は並びごとに 20 回で、承認の際に確定します。最終仕様の承認待ちです (状態: 対応中)。 2026-12-07: 継続案件 261205-porter-test-diagnostics で、失敗のメッセージを 4 種類に分け、Linux と Windows で各 250 回の反復を行った。失敗はすべて登録の未完了で、原因を特定した (サーバー側のピアが CONNECTED になる前に届いた登録の DATA が、ライブラリの仕様どおり破棄される)。修正の範囲は同案件の確認項目 Q-041 の回答を待つ (同案件の残課題 BL-004)。
 
 ### 影響範囲とリスク
 

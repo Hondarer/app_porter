@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-07 12:07:03 JST
+最終更新日時: 2026-12-07 21:20:29 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53QX58Mr98Ysb42caFt
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-overview.md` (全体管理文書)、`261205-porter-test-diagnostics-design.md` (最終仕様)、`261205-porter-test-diagnostics-discussion.md` (検討用 Markdown)、`261205-porter-test-diagnostics-lightadr.md` (簡易 ADR)。いずれも削除されている場合があります。
@@ -15,7 +15,7 @@
 
 案件名: `261205-porter-test-diagnostics`  
 作成日: `2026-12-07`  
-整理状態: 随時追記中
+整理状態: 整理済み (2026-12-07)
 
 この文書は、作業中に判明したものの、今回は対策しない問題点を記録します。第 3 ゲートの前に再構築して整理します。
 
@@ -28,6 +28,8 @@
 | BL-003 | ルートの app の再構成 (T-10、T-16、T-17、T-18) が振り分けの規則で決まらない | 作業中摘出 | 中 | 未着手 |
 | BL-005 | cplat の再構成 (T-01、T-02、T-05、T-06、T-08、T-11、T-12) が振り分けの規則で決まらない | 作業中摘出 | 中 | 未着手 |
 | BL-004 | porter-bench の p7 が、サーバー側の接続の確立を待たずに登録を送り、破棄される | 作業中摘出 | 高 | 検討中 |
+| BL-006 | testfw の 4 つのテスト ディレクトリが AC-02 の規則の例外に列挙されていない | 作業中摘出 | 低 | 未着手 |
+| BL-007 | 改名したテストのファイルに、改名の前からある表記の指摘が残る | 作業中摘出 | 低 | 未着手 |
 
 ## BL-001 packetEmissionTest の再構成 (T-15) が振り分けの規則で決まらない
 
@@ -157,3 +159,51 @@
 ### 推奨される対応策
 
 - **恒久対応案**: 補助ソースと共有のヘッダーの置き場所の規則、複数のソースの override に頼るテストの置き場所、主な試験対象の決め方 (テスト名か固有のカバレッジ行か) を確認項目にして合意し、再構成します。
+
+## BL-006 testfw の 4 つのテスト ディレクトリが AC-02 の規則の例外に列挙されていない
+
+### 概要と問題点
+
+- **現状の事象**: 2026-12-07 の受入条件の確認 (作業 4.19) で、全件を走査し直したところ、`framework/testfw/test/src/` の次の 4 ディレクトリが AC-02 の規則に合いませんでした。最終仕様は testfw を「走査で不適合が見つかっていない」としており、例外の列挙にも含めていません。
+    - `mockSystemdTest`: `TEST_SRCS` が `mock_systemd_target.c` で、ディレクトリ名と対応しない (mock を試験するための補助のソース)。
+    - `exportCheckTest`、`mockInstanceTest`、`testPortTest`: `TEST_SRCS` を持たない。各 `makepart.mk` には、黒箱のテストのため指定しない旨のコメントがある。
+- **本来あるべき姿**: 規則の例外 (「TEST_SRCS を空にしない」の例外、カバレッジ以外の目的で `TEST_SRCS` を使う例外) が、testfw のディレクトリを含めて `how-to-test.md` の記載と一致すること。
+
+### 経緯と見送り理由
+
+- **摘出契機**: 作業 4.19 の AC-02 の走査 (委譲先の kiro-cli)。
+- **今回の見送り理由**: 4 ディレクトリはこの案件で変更しておらず、例外として扱うか、ディレクトリを `integration/` へ移すかなどの判断が最終仕様から決まらないため。
+
+### 影響範囲とリスク
+
+- **影響対象**: `framework/testfw/test/src/` の 4 ディレクトリと、`framework/testfw/docs/how-to-test.md` の例外の記載。
+- **放置した場合のリスク**: 規則の走査を機械化した場合に、毎回同じ 4 件が不適合として出ます。
+
+### 推奨される対応策
+
+- **恒久対応案**: `how-to-test.md` の例外の説明に当てはまるかを確かめ、当てはまるなら例外の例として明記します。当てはまらないなら、黒箱のテストを `integration/` の構成へ移します。
+
+## BL-007 改名したテストのファイルに、改名の前からある表記の指摘が残る
+
+### 概要と問題点
+
+- **現状の事象**: 作業 4.19 の AC-19 の確認で、この案件で改名した次のファイルに、`text_style_jp.py --mode cpp --dry-run` の指摘が残りました。指摘の行は、いずれも改名の前からある行で、この案件の改名と分割では内容が変わっていません。
+    - `app/cplat/test/src/libcplatTest/crt/sysStatTest/sysStatMakedirsTest.cc` 701 行 (dict-no-space-boundary)
+    - `app/porter/test/src/cmd/porter-config-checkTest/porter-config-checkTest.cc` 214、270、281、289、295、389、448、450 行 (fullwidth-halfwidth-space)
+    - `app/porter/test/src/libporter/potrAuthTest/potrAuthTest.cc` 830、853 行 (dict-no-space-boundary、fullwidth-halfwidth-space)
+    - ほかに `app/cplat/test/src/libcplatTest/prompt/pinnedPromptTest/pinnedPromptTest.cc` 2057 行 (dict-no-space-boundary) は、案件 261205-test-tag-placement のコミットで加わった行です。
+- **本来あるべき姿**: テストのソースに表記の指摘がないこと。
+
+### 経緯と見送り理由
+
+- **摘出契機**: 作業 4.19 の AC-19 の確認 (委譲先の kiro-cli)。
+- **今回の見送り理由**: 指摘の行はテストのコメントで、エビデンス (`results.md`) に出力されます。この案件の目的 (命名と構成の変更で、エビデンスの内容は変えない) と分けて、表記の修正として扱うため。
+
+### 影響範囲とリスク
+
+- **影響対象**: 上記の 4 ファイルと、そのエビデンス。
+- **放置した場合のリスク**: 表記の一括確認 (`check-all-markdown-style` などの機械的な確認) で、同じ指摘が出続けます。
+
+### 推奨される対応策
+
+- **恒久対応案**: `text_style_jp.py --mode cpp --in-place` で直し、エビデンスの差分が表記だけであることを確かめてコミットします。
