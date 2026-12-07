@@ -185,8 +185,8 @@ TEST(configFileLoadTest, isolatesOtherServiceBodyErrorsAndPreservesTypeOnError)
     // [手順] - 有効な 1001、未定義 9999、値域外 1002 に対する get_type() と、ファイル全体の検証を呼び出す。
 
     // Assert
-    EXPECT_EQ(POTR_OK,
-              ret_valid_svc); // [確認_正常系] - 1001 の種別取得は他サービスの誤りに影響されず POTR_OK であること。
+    // [確認_正常系] - 1001 の種別取得は他サービスの誤りに影響されず POTR_OK であること。
+    EXPECT_EQ(POTR_OK, ret_valid_svc);
     EXPECT_EQ(POTR_TYPE_UNICAST, target_ok);        // [確認_正常系] - 1001 の種別が POTR_TYPE_UNICAST であること。
     EXPECT_EQ(POTR_ERR_NOT_FOUND, ret_not_found);   // [確認_異常系] - 未定義 ID 9999 は POTR_ERR_NOT_FOUND であること。
     EXPECT_EQ(POTR_TYPE_MULTICAST, target_missing); // [確認_異常系] - NOT_FOUND 時に *type が維持されること。
@@ -258,8 +258,8 @@ TEST(configFileLoadTest, validatesSampleConfigSuccessfully)
         }
         sample = sample.parent_path();
     }
-    ASSERT_FALSE(sample.empty())
-        << "sample-config/porter-services.jsonc not found from cwd"; // [状態確認] - sample.empty() の戻り値が false であること。
+    // [状態確認] - sample.empty() の戻り値が false であること。
+    ASSERT_FALSE(sample.empty()) << "sample-config/porter-services.jsonc not found from cwd";
     std::string sample_path = (sample / "prod" / "sample-config" / "porter-services.jsonc").u8string();
 
     size_t issue_count = 99U;
@@ -333,11 +333,10 @@ TEST(configFileLoadTest, parityWithOpenAndConcurrentValidateAndListIds)
         &issue_count); // [手順] - 正常・異常サービスを含む設定ファイルを指定して potr_config_validate_file() を呼び出す。
 
     // Assert
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
-              ret_val); // [確認_異常系] - potr_config_validate_file() の戻り値が POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_EQ(
-        1U,
-        issue_count); // [確認_異常系] - issue_count が 1U であること。(サービス 1002 の誤り 1 件だけが報告されることの確認)
+    // [確認_異常系] - potr_config_validate_file() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_val);
+    // [確認_異常系] - issue_count が 1U であること。(サービス 1002 の誤り 1 件だけが報告されることの確認)
+    EXPECT_EQ(1U, issue_count);
 
     // Act_2
     std::vector<std::string> trace_lines;
@@ -362,9 +361,8 @@ TEST(configFileLoadTest, parityWithOpenAndConcurrentValidateAndListIds)
     g_trace_lines = nullptr;
 
     // Assert_2
-    EXPECT_EQ(
-        POTR_ERR_INVALID_CONFIG,
-        ret_open); // [確認_異常系] - potr_service_open_from_config() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+    // [確認_異常系] - potr_service_open_from_config() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_open);
     EXPECT_EQ(nullptr, handle); // [確認_異常系] - handle が nullptr であること。
     bool found_matching_trace = false;
     for (const auto &line : trace_lines)
@@ -376,8 +374,8 @@ TEST(configFileLoadTest, parityWithOpenAndConcurrentValidateAndListIds)
             break;
         }
     }
-    EXPECT_TRUE(found_matching_trace);
     // [確認_異常系] - validate_file の報告箇所と同じエラーが open_from_config の ERROR トレースへ記録されること。
+    EXPECT_TRUE(found_matching_trace);
 
     // Act_3
     // 2) potr_config_validate_file() と potr_config_list_service_ids() の複数スレッド同時実行
@@ -409,8 +407,8 @@ TEST(configFileLoadTest, parityWithOpenAndConcurrentValidateAndListIds)
     // Assert_3
     for (size_t t = 0U; t < kThreads; t++)
     {
-        EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
-                  val_rets[t]);           // [確認_正常系 回数=4] - val_rets[t] が POTR_ERR_INVALID_CONFIG であること。
+        // [確認_正常系 回数=4] - val_rets[t] が POTR_ERR_INVALID_CONFIG であること。
+        EXPECT_EQ(POTR_ERR_INVALID_CONFIG, val_rets[t]);
         EXPECT_EQ(1U, val_counts[t]);     // [確認_正常系 回数=4] - val_counts[t] が 1U であること。
         EXPECT_EQ(POTR_OK, list_rets[t]); // [確認_正常系 回数=4] - list_rets[t] が POTR_OK であること。
         EXPECT_EQ(2U, list_counts[t]);    // [確認_正常系 回数=4] - list_counts[t] が 2U であること。

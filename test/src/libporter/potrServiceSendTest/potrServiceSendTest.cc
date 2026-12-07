@@ -34,8 +34,8 @@ class potrServiceSendTest : public Test
     void SetUp() override
     {
         memset(&ctx, 0, sizeof(ctx));
-        ASSERT_EQ(POTR_OK, potr_internal_handle_prepare(&ctx));
         // [状態確認] - potr_internal_handle_prepare() が成功すること。
+        ASSERT_EQ(POTR_OK, potr_internal_handle_prepare(&ctx));
         handle = potr_internal_handle_public(&ctx);
         memset(peers, 0, sizeof(peers));
 
@@ -46,8 +46,8 @@ class potrServiceSendTest : public Test
         ctx.max_peers = (int)(sizeof(peers) / sizeof(peers[0]));
         ctx.peers = peers;
 
-        ASSERT_EQ(POTR_OK, potr_internal_send_queue_init(&ctx.send_queue, 8, 1400));
         // [状態確認] - potr_internal_send_queue_init() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_internal_send_queue_init(&ctx.send_queue, 8, 1400));
         cplat_local_lock_create(&ctx.peers_mutex);
     }
     // [サブ手順終了]
@@ -65,8 +65,8 @@ class potrServiceSendTest : public Test
     potr_internal_payload_elem popQueuedElem()
     {
         potr_internal_payload_elem elem = {};
-        EXPECT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&ctx.send_queue, &elem));
         // [状態確認] - potr_internal_send_queue_try_pop() の戻り値が POTR_OK であること。
+        EXPECT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&ctx.send_queue, &elem));
         return elem;
     }
     // [サブ手順終了]
@@ -94,12 +94,10 @@ TEST_F(potrServiceSendTest, close_requested_returns_canceled)
                                        0); // [手順] - 終了処理中のサービスを指定して potr_service_send() を呼び出す。
 
     // Assert
-    EXPECT_EQ(POTR_ERR_CANCELED,
-              actual_ret); // [確認_異常系] - 終了処理中の potr_service_send() の戻り値が POTR_ERR_CANCELED であること。
-    EXPECT_EQ(
-        0U,
-        ctx.send_queue
-            .count); // [確認_異常系] - ctx.send_queue.count が 0U であること。(終了処理中の送信がキューに積まれないことの確認)
+    // [確認_異常系] - 終了処理中の potr_service_send() の戻り値が POTR_ERR_CANCELED であること。
+    EXPECT_EQ(POTR_ERR_CANCELED, actual_ret);
+    // [確認_異常系] - ctx.send_queue.count が 0U であること。(終了処理中の送信がキューに積まれないことの確認)
+    EXPECT_EQ(0U, ctx.send_queue.count);
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
@@ -122,13 +120,10 @@ TEST_F(potrServiceSendTest, n1_peer_na_returns_invalid_argument)
                           0); // [手順] - peer_id に POTR_PEER_NA を指定して potr_service_send() を呼び出す。
 
     // Assert
-    EXPECT_EQ(
-        POTR_ERR_INVALID_ARGUMENT,
-        actual_ret); // [確認_異常系] - POTR_PEER_NA を指定した potr_service_send() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
-    EXPECT_EQ(
-        0U,
-        ctx.send_queue
-            .count); // [確認_異常系] - ctx.send_queue.count が 0U であること。(引数不正のためキューに積まれないことの確認)
+    // [確認_異常系] - POTR_PEER_NA を指定した potr_service_send() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret);
+    // [確認_異常系] - ctx.send_queue.count が 0U であること。(引数不正のためキューに積まれないことの確認)
+    EXPECT_EQ(0U, ctx.send_queue.count);
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
@@ -149,8 +144,8 @@ TEST_F(potrServiceSendTest, n1_call_from_own_callback_is_accepted)
     ON_CALL(mock_porter, potr_internal_in_own_callback(&ctx))
         .WillByDefault(Return(1)); // [状態] - 自サービスのコールバック内からの呼び出しとする。
 
-    ON_CALL(mock_porter, potr_internal_peer_find_by_id(&ctx, 10U)).WillByDefault(Return(&peers[0]));
     // [状態] - 接続済みピアを検索できるようにする。
+    ON_CALL(mock_porter, potr_internal_peer_find_by_id(&ctx, 10U)).WillByDefault(Return(&peers[0]));
 
     // Pre-Assert
 
@@ -159,12 +154,10 @@ TEST_F(potrServiceSendTest, n1_call_from_own_callback_is_accepted)
                                        0); // [手順] - 接続済みの peer 10 を指定して potr_service_send() を呼び出す。
 
     // Assert
-    EXPECT_EQ(POTR_OK,
-              actual_ret); // [確認_正常系] - コールバック内からの potr_service_send() の戻り値が POTR_OK であること。
-    EXPECT_EQ(
-        1U,
-        ctx.send_queue
-            .count); // [確認_正常系] - ctx.send_queue.count が 1U であること。(コールバック内からの送信がキューに積まれることの確認)
+    // [確認_正常系] - コールバック内からの potr_service_send() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_ret);
+    // [確認_正常系] - ctx.send_queue.count が 1U であること。(コールバック内からの送信がキューに積まれることの確認)
+    EXPECT_EQ(1U, ctx.send_queue.count);
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
@@ -188,9 +181,8 @@ TEST_F(potrServiceSendTest, non_n1_call_from_own_callback_is_accepted)
                           0); // [手順] - 片方向 unicast のサービスを指定して potr_service_send() を呼び出す。
 
     // Assert
-    EXPECT_EQ(
-        POTR_OK,
-        actual_ret); // [確認_正常系] - N:1 以外のコールバック内からの potr_service_send() の戻り値が POTR_OK であること。
+    // [確認_正常系] - N:1 以外のコールバック内からの potr_service_send() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_ret);
     EXPECT_EQ(1U, ctx.send_queue.count); // [確認_正常系] - ctx.send_queue.count が 1U であること。
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
@@ -213,13 +205,10 @@ TEST_F(potrServiceSendTest, n1_unknown_peer_returns_not_found)
                                        0); // [手順] - 未登録のピア ID を指定して potr_service_send() を呼び出す。
 
     // Assert
-    EXPECT_EQ(
-        POTR_ERR_NOT_FOUND,
-        actual_ret); // [確認_異常系] - 未登録の peer を指定した potr_service_send() の戻り値が POTR_ERR_NOT_FOUND であること。
-    EXPECT_EQ(
-        0U,
-        ctx.send_queue
-            .count); // [確認_異常系] - ctx.send_queue.count が 0U であること。(未登録の peer への送信がキューに積まれないことの確認)
+    // [確認_異常系] - 未登録の peer を指定した potr_service_send() の戻り値が POTR_ERR_NOT_FOUND であること。
+    EXPECT_EQ(POTR_ERR_NOT_FOUND, actual_ret);
+    // [確認_異常系] - ctx.send_queue.count が 0U であること。(未登録の peer への送信がキューに積まれないことの確認)
+    EXPECT_EQ(0U, ctx.send_queue.count);
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
@@ -246,13 +235,10 @@ TEST_F(potrServiceSendTest, tcp_requires_logical_connected_even_with_active_path
                           0); // [手順] - 論理接続が未成立のサービスを指定して potr_service_send() を呼び出す。
 
     // Assert
-    EXPECT_EQ(
-        POTR_ERR_DISCONNECTED,
-        actual_ret); // [確認_異常系] - 論理接続前の TCP に対する potr_service_send() の戻り値が POTR_ERR_DISCONNECTED であること。
-    EXPECT_EQ(
-        0U,
-        ctx.send_queue
-            .count); // [確認_異常系] - ctx.send_queue.count が 0U であること。(論理接続前の送信がキューに積まれないことの確認)
+    // [確認_異常系] - 論理接続前の TCP に対する potr_service_send() の戻り値が POTR_ERR_DISCONNECTED であること。
+    EXPECT_EQ(POTR_ERR_DISCONNECTED, actual_ret);
+    // [確認_異常系] - ctx.send_queue.count が 0U であること。(論理接続前の送信がキューに積まれないことの確認)
+    EXPECT_EQ(0U, ctx.send_queue.count);
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
@@ -281,13 +267,10 @@ TEST_F(potrServiceSendTest, peer_all_returns_disconnected_when_no_connected_peer
                           0); // [手順] - peer_id に POTR_PEER_ALL を指定して potr_service_send() を呼び出す。
 
     // Assert
-    EXPECT_EQ(
-        POTR_ERR_DISCONNECTED,
-        actual_ret); // [確認_異常系] - 接続済み peer がない場合の potr_service_send() の戻り値が POTR_ERR_DISCONNECTED であること。
-    EXPECT_EQ(
-        0U,
-        ctx.send_queue
-            .count); // [確認_異常系] - ctx.send_queue.count が 0U であること。(接続済み peer がないためキューに積まれないことの確認)
+    // [確認_異常系] - 接続済み peer がない場合の potr_service_send() の戻り値が POTR_ERR_DISCONNECTED であること。
+    EXPECT_EQ(POTR_ERR_DISCONNECTED, actual_ret);
+    // [確認_異常系] - ctx.send_queue.count が 0U であること。(接続済み peer がないためキューに積まれないことの確認)
+    EXPECT_EQ(0U, ctx.send_queue.count);
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
@@ -319,32 +302,22 @@ TEST_F(potrServiceSendTest, peer_all_sends_only_to_connected_peers)
                           0); // [手順] - peer_id に POTR_PEER_ALL を指定して potr_service_send() を呼び出す。
 
     // Assert
-    EXPECT_EQ(
-        POTR_OK,
-        actual_ret); // [確認_正常系] - 接続済み peer がある場合の potr_service_send() の戻り値が POTR_OK であること。
-    EXPECT_EQ(
-        1U,
-        ctx.send_queue
-            .count); // [確認_正常系] - ctx.send_queue.count が 1U であること。(接続済み peer への送信だけが 1 件キューに積まれたことの確認)
+    // [確認_正常系] - 接続済み peer がある場合の potr_service_send() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_ret);
+    // [確認_正常系] - ctx.send_queue.count が 1U であること。(接続済み peer への送信だけが 1 件キューに積まれたことの確認)
+    EXPECT_EQ(1U, ctx.send_queue.count);
 
     // Act_2
     // [サブ手順参照 名前=potrServiceSendTest.popQueuedElem]
     potr_internal_payload_elem elem = popQueuedElem();
 
     // Assert_2
-    EXPECT_EQ(
-        (potr_peer_id)10,
-        elem.peer_id); // [確認_正常系] - elem.peer_id が 10 と一致すること。(接続済みの peer 10 だけが宛先であることの確認)
-    EXPECT_EQ(
-        strlen(payload),
-        (size_t)
-            elem.payload_len); // [確認_正常系] - elem.payload_len が payload に対する strlen() の戻り値と一致すること。
-    EXPECT_EQ(
-        0,
-        memcmp(
-            elem.payload, payload,
-            strlen(
-                payload))); // [確認_正常系] - memcmp() の戻り値が 0 であること。(キューに積んだ内容が送信ペイロードと一致することの確認)
+    // [確認_正常系] - elem.peer_id が 10 と一致すること。(接続済みの peer 10 だけが宛先であることの確認)
+    EXPECT_EQ((potr_peer_id)10, elem.peer_id);
+    // [確認_正常系] - elem.payload_len が payload に対する strlen() の戻り値と一致すること。
+    EXPECT_EQ(strlen(payload), (size_t)elem.payload_len);
+    // [確認_正常系] - memcmp() の戻り値が 0 であること。(キューに積んだ内容が送信ペイロードと一致することの確認)
+    EXPECT_EQ(0, memcmp(elem.payload, payload, strlen(payload)));
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
@@ -383,8 +356,8 @@ TEST_F(potrServiceSendTest, tcp_blocking_send_returns_recorded_send_failure)
     sender.join();
 
     // Assert
-    EXPECT_EQ(POTR_ERR_DISCONNECTED, actual_ret);
     // [確認_異常系] - ブロッキング送信の potr_service_send() の戻り値が、記録した POTR_ERR_DISCONNECTED であること。
+    EXPECT_EQ(POTR_ERR_DISCONNECTED, actual_ret);
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
@@ -410,13 +383,10 @@ TEST_F(potrServiceSendTest, unicast_sender_path_still_sends_without_connected_st
                           0); // [手順] - 片方向 unicast のサービスを指定して potr_service_send() を呼び出す。
 
     // Assert
-    EXPECT_EQ(
-        POTR_OK,
-        actual_ret); // [確認_正常系] - 接続状態がない片方向 unicast に対する potr_service_send() の戻り値が POTR_OK であること。
-    EXPECT_EQ(
-        1U,
-        ctx.send_queue
-            .count); // [確認_正常系] - ctx.send_queue.count が 1U であること。(接続状態がなくても送信が 1 件キューに積まれたことの確認)
+    // [確認_正常系] - 接続状態がない片方向 unicast に対する potr_service_send() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_ret);
+    // [確認_正常系] - ctx.send_queue.count が 1U であること。(接続状態がなくても送信が 1 件キューに積まれたことの確認)
+    EXPECT_EQ(1U, ctx.send_queue.count);
 
     // Act_2
     // [サブ手順参照 名前=potrServiceSendTest.popQueuedElem]
@@ -424,16 +394,10 @@ TEST_F(potrServiceSendTest, unicast_sender_path_still_sends_without_connected_st
 
     // Assert_2
     EXPECT_EQ(POTR_PEER_NA, elem.peer_id); // [確認_正常系] - elem.peer_id が POTR_PEER_NA であること。
-    EXPECT_EQ(
-        strlen(payload),
-        (size_t)
-            elem.payload_len); // [確認_正常系] - elem.payload_len が payload に対する strlen() の戻り値と一致すること。
-    EXPECT_EQ(
-        0,
-        memcmp(
-            elem.payload, payload,
-            strlen(
-                payload))); // [確認_正常系] - memcmp() の戻り値が 0 であること。(キューに積んだ内容が送信ペイロードと一致することの確認)
+    // [確認_正常系] - elem.payload_len が payload に対する strlen() の戻り値と一致すること。
+    EXPECT_EQ(strlen(payload), (size_t)elem.payload_len);
+    // [確認_正常系] - memcmp() の戻り値が 0 であること。(キューに積んだ内容が送信ペイロードと一致することの確認)
+    EXPECT_EQ(0, memcmp(elem.payload, payload, strlen(payload)));
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
@@ -460,28 +424,28 @@ TEST_F(potrServiceSendTest, data_based_health_ping_suppression_applies_only_to_t
 
     // Assert
     // 片方向 UDP 系の type 1〜6 が is_oneway_udp_type で真と判定されること。
-    EXPECT_TRUE(oneway_unicast_raw);
     // [確認_正常系] - POTR_TYPE_UNICAST_RAW に対する is_oneway_udp_type() の戻り値が true であること。
-    EXPECT_TRUE(oneway_multicast_raw);
+    EXPECT_TRUE(oneway_unicast_raw);
     // [確認_正常系] - POTR_TYPE_MULTICAST_RAW に対する is_oneway_udp_type() の戻り値が true であること。
-    EXPECT_TRUE(oneway_broadcast_raw);
+    EXPECT_TRUE(oneway_multicast_raw);
     // [確認_正常系] - POTR_TYPE_BROADCAST_RAW に対する is_oneway_udp_type() の戻り値が true であること。
-    EXPECT_TRUE(oneway_unicast);
+    EXPECT_TRUE(oneway_broadcast_raw);
     // [確認_正常系] - POTR_TYPE_UNICAST に対する is_oneway_udp_type() の戻り値が true であること。
-    EXPECT_TRUE(oneway_multicast);
+    EXPECT_TRUE(oneway_unicast);
     // [確認_正常系] - POTR_TYPE_MULTICAST に対する is_oneway_udp_type() の戻り値が true であること。
-    EXPECT_TRUE(oneway_broadcast);
+    EXPECT_TRUE(oneway_multicast);
     // [確認_正常系] - POTR_TYPE_BROADCAST に対する is_oneway_udp_type() の戻り値が true であること。
+    EXPECT_TRUE(oneway_broadcast);
 
     // 双方向系と TCP 系が is_oneway_udp_type で偽と判定されること。
-    EXPECT_FALSE(oneway_unicast_bidir);
     // [確認_正常系] - POTR_TYPE_UNICAST_BIDIR に対する is_oneway_udp_type() の戻り値が false であること。
-    EXPECT_FALSE(oneway_unicast_bidir_n1);
+    EXPECT_FALSE(oneway_unicast_bidir);
     // [確認_正常系] - POTR_TYPE_UNICAST_BIDIR_N1 に対する is_oneway_udp_type() の戻り値が false であること。
-    EXPECT_FALSE(oneway_tcp);
+    EXPECT_FALSE(oneway_unicast_bidir_n1);
     // [確認_正常系] - POTR_TYPE_TCP に対する is_oneway_udp_type() の戻り値が false であること。
-    EXPECT_FALSE(oneway_tcp_bidir);
+    EXPECT_FALSE(oneway_tcp);
     // [確認_正常系] - POTR_TYPE_TCP_BIDIR に対する is_oneway_udp_type() の戻り値が false であること。
+    EXPECT_FALSE(oneway_tcp_bidir);
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
@@ -508,28 +472,28 @@ TEST_F(potrServiceSendTest, immediate_health_ping_is_disabled_only_for_type_1_to
 
     // Assert
     // 片方向 UDP 系の type 1〜6 が type_uses_immediate_health_ping で偽と判定されること。
-    EXPECT_FALSE(immediate_unicast_raw);
     // [確認_正常系] - POTR_TYPE_UNICAST_RAW に対する type_uses_immediate_health_ping() の戻り値が false であること。
-    EXPECT_FALSE(immediate_multicast_raw);
+    EXPECT_FALSE(immediate_unicast_raw);
     // [確認_正常系] - POTR_TYPE_MULTICAST_RAW に対する type_uses_immediate_health_ping() の戻り値が false であること。
-    EXPECT_FALSE(immediate_broadcast_raw);
+    EXPECT_FALSE(immediate_multicast_raw);
     // [確認_正常系] - POTR_TYPE_BROADCAST_RAW に対する type_uses_immediate_health_ping() の戻り値が false であること。
-    EXPECT_FALSE(immediate_unicast);
+    EXPECT_FALSE(immediate_broadcast_raw);
     // [確認_正常系] - POTR_TYPE_UNICAST に対する type_uses_immediate_health_ping() の戻り値が false であること。
-    EXPECT_FALSE(immediate_multicast);
+    EXPECT_FALSE(immediate_unicast);
     // [確認_正常系] - POTR_TYPE_MULTICAST に対する type_uses_immediate_health_ping() の戻り値が false であること。
-    EXPECT_FALSE(immediate_broadcast);
+    EXPECT_FALSE(immediate_multicast);
     // [確認_正常系] - POTR_TYPE_BROADCAST に対する type_uses_immediate_health_ping() の戻り値が false であること。
+    EXPECT_FALSE(immediate_broadcast);
 
     // 双方向系と TCP 系が type_uses_immediate_health_ping で真と判定されること。
-    EXPECT_TRUE(immediate_unicast_bidir);
     // [確認_正常系] - POTR_TYPE_UNICAST_BIDIR に対する type_uses_immediate_health_ping() の戻り値が true であること。
-    EXPECT_TRUE(immediate_unicast_bidir_n1);
+    EXPECT_TRUE(immediate_unicast_bidir);
     // [確認_正常系] - POTR_TYPE_UNICAST_BIDIR_N1 に対する type_uses_immediate_health_ping() の戻り値が true であること。
-    EXPECT_TRUE(immediate_tcp);
+    EXPECT_TRUE(immediate_unicast_bidir_n1);
     // [確認_正常系] - POTR_TYPE_TCP に対する type_uses_immediate_health_ping() の戻り値が true であること。
-    EXPECT_TRUE(immediate_tcp_bidir);
+    EXPECT_TRUE(immediate_tcp);
     // [確認_正常系] - POTR_TYPE_TCP_BIDIR に対する type_uses_immediate_health_ping() の戻り値が true であること。
+    EXPECT_TRUE(immediate_tcp_bidir);
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
@@ -547,8 +511,7 @@ TEST_F(potrServiceSendTest, receive_only_service_rejects_send)
     int actual_ret = potr_service_send(handle, POTR_PEER_NA, &data, sizeof(data), 0);
     // [手順] - 受信専用ハンドルから送信する。
     // Assert
-    EXPECT_EQ(POTR_ERR_UNSUPPORTED, actual_ret);
-    // [確認_異常系] - 送信キューを使う前に未対応の操作を拒否すること。
+    EXPECT_EQ(POTR_ERR_UNSUPPORTED, actual_ret); // [確認_異常系] - 送信キューを使う前に未対応の操作を拒否すること。
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
@@ -582,12 +545,12 @@ TEST_F(potrServiceSendTest, incompressible_boundary_message_falls_back_to_uncomp
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 圧縮先容量超過でも非圧縮フォールバックで送信成功すること。
-    EXPECT_EQ(0U, static_cast<unsigned>(queued.flags & POTR_FLAG_COMPRESSED));
     // [確認_正常系] - キューへ積まれたエレメントに POTR_FLAG_COMPRESSED が付かないこと。
-    EXPECT_EQ(data.size(), static_cast<size_t>(queued.payload_len));
+    EXPECT_EQ(0U, static_cast<unsigned>(queued.flags & POTR_FLAG_COMPRESSED));
     // [確認_正常系] - キューへ積まれた長さが元のデータ長と一致すること。
-    EXPECT_EQ(0, memcmp(queued.payload, data.data(), data.size()));
+    EXPECT_EQ(data.size(), static_cast<size_t>(queued.payload_len));
     // [確認_正常系] - キューへ積まれたデータが元の非圧縮データと一致すること。
+    EXPECT_EQ(0, memcmp(queued.payload, data.data(), data.size()));
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
@@ -606,9 +569,9 @@ TEST_F(potrServiceSendTest, other_compress_error_returns_unknown_without_enqueue
     // [状態] - 圧縮時に CPLAT_ERR_UNKNOWN を返す条件を用意する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_compress(_, _, _, _)).Times(1).WillOnce(Return(CPLAT_ERR_UNKNOWN));
     // [Pre-Assert確認_異常系] - cplat_compress() が 1 回呼ばれること。
     // [Pre-Assert手順] - CPLAT_ERR_UNKNOWN を返す。
+    EXPECT_CALL(mock_cplat, cplat_compress(_, _, _, _)).Times(1).WillOnce(Return(CPLAT_ERR_UNKNOWN));
 
     // Act
     int actual_ret = potr_service_send(handle, POTR_PEER_NA, data.data(), data.size(), POTR_SEND_COMPRESS);
@@ -616,8 +579,8 @@ TEST_F(potrServiceSendTest, other_compress_error_returns_unknown_without_enqueue
     // [手順] - 圧縮エラー発生時の送信結果と送信キュー状態を確認する。
 
     // Assert
-    EXPECT_EQ(POTR_ERR_UNKNOWN,
-              actual_ret); // [確認_異常系] - BUFFER_TOO_SMALL 以外の圧縮失敗は POTR_ERR_UNKNOWN を返すこと。
+    // [確認_異常系] - BUFFER_TOO_SMALL 以外の圧縮失敗は POTR_ERR_UNKNOWN を返すこと。
+    EXPECT_EQ(POTR_ERR_UNKNOWN, actual_ret);
     EXPECT_EQ(POTR_ERR_EMPTY, pop_ret); // [確認_異常系] - 送信キューにデータが積まれないこと。
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
@@ -634,8 +597,8 @@ TEST_F(potrServiceSendTest, nonblocking_send_returns_full_when_queue_has_no_spac
     ctx.service.type = POTR_TYPE_UNICAST;
     for (int i = 0; i < 8; i++)
     {
-        ASSERT_EQ(POTR_OK, potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), 0));
         // [状態確認] - 容量 8 の送信キューを満杯にする送信 (8 回) の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), 0));
     }
 
     // Pre-Assert
@@ -646,12 +609,10 @@ TEST_F(potrServiceSendTest, nonblocking_send_returns_full_when_queue_has_no_spac
         0); // [手順] - 送信キューが満杯の状態で、待ち合わせを指定せずに potr_service_send() を呼び出す。
 
     // Assert
-    EXPECT_EQ(POTR_ERR_FULL,
-              actual_ret); // [確認_異常系] - 満杯時の potr_service_send() の戻り値が POTR_ERR_FULL であること。
-    EXPECT_EQ(
-        8U,
-        ctx.send_queue
-            .count); // [確認_異常系] - ctx.send_queue.count が 8U のままであること。(受け付けなかったメッセージが登録されないことの確認)
+    // [確認_異常系] - 満杯時の potr_service_send() の戻り値が POTR_ERR_FULL であること。
+    EXPECT_EQ(POTR_ERR_FULL, actual_ret);
+    // [確認_異常系] - ctx.send_queue.count が 8U のままであること。(受け付けなかったメッセージが登録されないことの確認)
+    EXPECT_EQ(8U, ctx.send_queue.count);
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
@@ -668,8 +629,8 @@ TEST_F(potrServiceSendTest, nonblocking_send_does_not_queue_part_of_fragmented_m
     ctx.service.type = POTR_TYPE_UNICAST;
     for (int i = 0; i < 6; i++)
     {
-        ASSERT_EQ(POTR_OK, potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), 0));
         // [状態確認] - 容量 8 の送信キューの空きを 2 にする送信 (6 回) の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), 0));
     }
 
     // Pre-Assert
@@ -680,17 +641,15 @@ TEST_F(potrServiceSendTest, nonblocking_send_does_not_queue_part_of_fragmented_m
                           0); // [手順] - 空きが 2 の状態で、3 断片になるメッセージを待ち合わせを指定せずに送信する。
 
     // Assert
-    EXPECT_EQ(POTR_ERR_FULL,
-              actual_ret); // [確認_異常系] - 空きが断片数に満たない場合の戻り値が POTR_ERR_FULL であること。
-    EXPECT_EQ(
-        6U,
-        ctx.send_queue
-            .count); // [確認_異常系] - ctx.send_queue.count が 6U のままであること。(一部の断片だけが登録されないことの確認)
+    // [確認_異常系] - 空きが断片数に満たない場合の戻り値が POTR_ERR_FULL であること。
+    EXPECT_EQ(POTR_ERR_FULL, actual_ret);
+    // [確認_異常系] - ctx.send_queue.count が 6U のままであること。(一部の断片だけが登録されないことの確認)
+    EXPECT_EQ(6U, ctx.send_queue.count);
 
     // Act_2
     potr_internal_payload_elem elem = {};
-    ASSERT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&ctx.send_queue, &elem));
     // [状態確認] - potr_internal_send_queue_try_pop() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&ctx.send_queue, &elem));
     potr_internal_send_queue_complete(&ctx.send_queue); // [手順] - 1 件を取り出して完了させ、空きを 3 にする。
     int actual_ret_2 =
         potr_service_send(handle, POTR_PEER_NA, large.data(), large.size(),
@@ -698,9 +657,8 @@ TEST_F(potrServiceSendTest, nonblocking_send_does_not_queue_part_of_fragmented_m
 
     // Assert_2
     EXPECT_EQ(POTR_OK, actual_ret_2); // [確認_正常系] - 全断片分の空きがある場合の戻り値が POTR_OK であること。
-    EXPECT_EQ(
-        8U, ctx.send_queue
-                .count); // [確認_正常系] - ctx.send_queue.count が 8U であること。(3 断片がすべて登録されたことの確認)
+    // [確認_正常系] - ctx.send_queue.count が 8U であること。(3 断片がすべて登録されたことの確認)
+    EXPECT_EQ(8U, ctx.send_queue.count);
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
@@ -724,15 +682,15 @@ TEST_F(potrServiceSendTest, nonblocking_peer_all_queues_no_peer_when_space_is_sh
                            CPLAT_MEMORY_ORDER_RELAXED); // [状態] - 接続済みの peer 10 と peer 11 を用意する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_peer_table, potr_internal_peer_find_by_id(_, 10)).WillRepeatedly(Return(&peers[0]));
     // [Pre-Assert確認_正常系] - potr_internal_peer_find_by_id() が 10 を指定して任意の回数呼び出されること。
     // [Pre-Assert手順] - potr_internal_peer_find_by_id() から &peers[0] を返す。(peer 10 を検索できるようにする)
+    EXPECT_CALL(mock_peer_table, potr_internal_peer_find_by_id(_, 10)).WillRepeatedly(Return(&peers[0]));
 
     // Arrange_2
     for (int i = 0; i < 7; i++)
     {
-        ASSERT_EQ(POTR_OK, potr_service_send(handle, 10, payload, strlen(payload), 0));
         // [状態確認] - 容量 8 の送信キューの空きを 1 にする送信 (7 回) の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_service_send(handle, 10, payload, strlen(payload), 0));
     }
 
     // Pre-Assert_2
@@ -743,12 +701,10 @@ TEST_F(potrServiceSendTest, nonblocking_peer_all_queues_no_peer_when_space_is_sh
         0); // [手順] - 空きが 1 の状態で、2 つの peer 宛になる POTR_PEER_ALL の送信を待ち合わせを指定せずに呼び出す。
 
     // Assert
-    EXPECT_EQ(POTR_ERR_FULL,
-              actual_ret); // [確認_異常系] - 全 peer 分の空きがない場合の戻り値が POTR_ERR_FULL であること。
-    EXPECT_EQ(
-        7U,
-        ctx.send_queue
-            .count); // [確認_異常系] - ctx.send_queue.count が 7U のままであること。(どの peer 宛も登録されないことの確認)
+    // [確認_異常系] - 全 peer 分の空きがない場合の戻り値が POTR_ERR_FULL であること。
+    EXPECT_EQ(POTR_ERR_FULL, actual_ret);
+    // [確認_異常系] - ctx.send_queue.count が 7U のままであること。(どの peer 宛も登録されないことの確認)
+    EXPECT_EQ(7U, ctx.send_queue.count);
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
@@ -766,8 +722,8 @@ TEST_F(potrServiceSendTest, blocking_send_waits_for_space_when_queue_is_full)
     ctx.service.type = POTR_TYPE_UNICAST;
     for (int i = 0; i < 8; i++)
     {
-        ASSERT_EQ(POTR_OK, potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), 0));
         // [状態確認] - 容量 8 の送信キューを満杯にする送信 (8 回) の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), 0));
     }
 
     // Pre-Assert
@@ -789,8 +745,8 @@ TEST_F(potrServiceSendTest, blocking_send_waits_for_space_when_queue_is_full)
     sender.join();
 
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret);
     // [確認_正常系] - 満杯時に待ち合わせを指定した potr_service_send() の戻り値が POTR_OK であること。(容量不足を返さず、空きを待って登録したことの確認)
+    EXPECT_EQ(POTR_OK, actual_ret);
     EXPECT_EQ(0U, ctx.send_queue.count); // [確認_正常系] - ctx.send_queue.count が 0U であること。
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
@@ -810,28 +766,25 @@ TEST_F(potrServiceSendTest, n1_nonblocking_send_returns_full_when_peer_is_suppre
     peers[0].peer_id = 10;
     cplat_atomic_store_i32(&peers[0].health_alive, 1,
                            CPLAT_MEMORY_ORDER_RELAXED); // [状態] - 接続済みの peer 10 を用意する。
-    ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U)).WillByDefault(Return(&peers[0]));
     // [状態] - peer 10 を検索できるようにする。
+    ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U)).WillByDefault(Return(&peers[0]));
     cplat_atomic_store_i32(&ctx.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
     // [状態] - 抑制の要求または送出上限を保持しているピアが 1 つあるものとする。
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 10U, _, _, _)).Times(1).WillOnce(Return(1));
     // [Pre-Assert確認_異常系] - potr_internal_flow_control_peer_state() が peer 10 を指定して 1 回呼ばれること。
     // [Pre-Assert手順] - peer 10 が抑制中であるとして 1 を返す。
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 10U, _, _, _)).Times(1).WillOnce(Return(1));
 
     // Act
     int actual_ret = potr_service_send(handle, 10U, payload, strlen(payload),
                                        0); // [手順] - 抑制中の peer 10 を指定して、待ち合わせを指定せずに送信する。
 
     // Assert
-    EXPECT_EQ(
-        POTR_ERR_FULL,
-        actual_ret); // [確認_異常系] - 抑制中の peer 宛の potr_service_send() の戻り値が POTR_ERR_FULL であること。
-    EXPECT_EQ(
-        0U,
-        ctx.send_queue
-            .count); // [確認_異常系] - ctx.send_queue.count が 0U であること。(送信キューに空きがあっても登録されないことの確認)
+    // [確認_異常系] - 抑制中の peer 宛の potr_service_send() の戻り値が POTR_ERR_FULL であること。
+    EXPECT_EQ(POTR_ERR_FULL, actual_ret);
+    // [確認_異常系] - ctx.send_queue.count が 0U であること。(送信キューに空きがあっても登録されないことの確認)
+    EXPECT_EQ(0U, ctx.send_queue.count);
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
@@ -856,8 +809,8 @@ TEST_F(potrServiceSendTest, n1_nonblocking_peer_all_queues_no_peer_when_one_peer
     ON_CALL(mock_porter, potr_internal_flow_control_peer_state(_, 10U, _, _, _))
         .WillByDefault(Return(
             0)); // [状態] - 10U を指定した potr_internal_flow_control_peer_state() から 0 を返すように既定動作を設定する。
-    ON_CALL(mock_porter, potr_internal_flow_control_peer_state(_, 11U, _, _, _)).WillByDefault(Return(1));
     // [状態] - peer 10 は抑制中でなく、peer 11 は抑制中とする。
+    ON_CALL(mock_porter, potr_internal_flow_control_peer_state(_, 11U, _, _, _)).WillByDefault(Return(1));
     cplat_atomic_store_i32(&ctx.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
     // [状態] - 抑制の要求または送出上限を保持しているピアが 1 つあるものとする。
 
@@ -869,12 +822,10 @@ TEST_F(potrServiceSendTest, n1_nonblocking_peer_all_queues_no_peer_when_one_peer
         0); // [手順] - 待ち合わせを指定せずに POTR_PEER_ALL を指定して potr_service_send() を呼び出す。
 
     // Assert
-    EXPECT_EQ(POTR_ERR_FULL,
-              actual_ret); // [確認_異常系] - 一部の peer が抑制中の POTR_PEER_ALL の戻り値が POTR_ERR_FULL であること。
-    EXPECT_EQ(
-        0U,
-        ctx.send_queue
-            .count); // [確認_異常系] - ctx.send_queue.count が 0U であること。(抑制中でない peer 10 宛も登録されないことの確認)
+    // [確認_異常系] - 一部の peer が抑制中の POTR_PEER_ALL の戻り値が POTR_ERR_FULL であること。
+    EXPECT_EQ(POTR_ERR_FULL, actual_ret);
+    // [確認_異常系] - ctx.send_queue.count が 0U であること。(抑制中でない peer 10 宛も登録されないことの確認)
+    EXPECT_EQ(0U, ctx.send_queue.count);
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
@@ -897,13 +848,15 @@ TEST_F(potrServiceSendTest, n1_blocking_send_waits_until_peer_suppression_is_rel
     peers[0].peer_id = 10;
     cplat_atomic_store_i32(&peers[0].health_alive, 1,
                            CPLAT_MEMORY_ORDER_RELAXED); // [状態] - 接続済みの peer 10 を用意する。
-    ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U)).WillByDefault(Return(&peers[0]));
     // [状態] - peer 10 を検索できるようにする。
+    ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U)).WillByDefault(Return(&peers[0]));
 
     cplat_atomic_store_i32(&ctx.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
     // [状態] - 抑制の要求または送出上限を保持しているピアが 1 つあり、送信スレッドが保留しているエントリはないものとする。
 
     // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_flow_control_peer_state() が 4 回呼ばれること。(登録前の確認が 4 回。保留の総数が 0 のため、完了後の確認は行わない)
+    // [Pre-Assert手順] - 最初の 3 回は抑制中として 1 を、以降は 0 を返す。
     EXPECT_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 10U, _, _, _))
         .Times(4)
         .WillRepeatedly(Invoke(
@@ -920,8 +873,6 @@ TEST_F(potrServiceSendTest, n1_blocking_send_waits_until_peer_suppression_is_rel
                 }
                 return 0;
             }));
-    // [Pre-Assert確認_正常系] - potr_internal_flow_control_peer_state() が 4 回呼ばれること。(登録前の確認が 4 回。保留の総数が 0 のため、完了後の確認は行わない)
-    // [Pre-Assert手順] - 最初の 3 回は抑制中として 1 を、以降は 0 を返す。
 
     // Act
     std::thread sender(
@@ -937,13 +888,12 @@ TEST_F(potrServiceSendTest, n1_blocking_send_waits_until_peer_suppression_is_rel
     sender.join();
 
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret);
     // [確認_正常系] - 抑制の解除を待った potr_service_send() の戻り値が POTR_OK であること。
-    EXPECT_EQ(0, queued_while_suppressed.load());
+    EXPECT_EQ(POTR_OK, actual_ret);
     // [確認_正常系] - 抑制中の確認 (3 回) の時点で、送信キューへ登録されていないこと。
-    EXPECT_EQ((potr_peer_id)10,
-              elem.peer_id);             // [確認_正常系] - 取り出した elem.peer_id が 10 と一致すること。
-    EXPECT_EQ(0U, ctx.send_queue.count); // [確認_正常系] - ctx.send_queue.count が 0U であること。
+    EXPECT_EQ(0, queued_while_suppressed.load());
+    EXPECT_EQ((potr_peer_id)10, elem.peer_id); // [確認_正常系] - 取り出した elem.peer_id が 10 と一致すること。
+    EXPECT_EQ(0U, ctx.send_queue.count);       // [確認_正常系] - ctx.send_queue.count が 0U であること。
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
@@ -968,10 +918,12 @@ TEST_F(potrServiceSendTest, n1_blocking_send_waits_until_deferred_entries_are_re
     peers[0].peer_id = 10;
     cplat_atomic_store_i32(&peers[0].health_alive, 1,
                            CPLAT_MEMORY_ORDER_RELAXED); // [状態] - 接続済みの peer 10 を用意する。
-    ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U)).WillByDefault(Return(&peers[0]));
     // [状態] - peer 10 を検索できるようにする。
+    ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U)).WillByDefault(Return(&peers[0]));
 
     // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_flow_control_peer_state() が 1 回以上呼ばれること。
+    // [Pre-Assert手順] - potr_internal_flow_control_peer_state() から、保留の前は抑制なし・保留 0 を返し、保留の後は 3 回までおよび release_deferred が 0 の間は保留 1 を、解除の後は保留 0 を返す。
     EXPECT_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 10U, _, _, _))
         .Times(AtLeast(1))
         .WillRepeatedly(Invoke(
@@ -986,8 +938,6 @@ TEST_F(potrServiceSendTest, n1_blocking_send_waits_until_deferred_entries_are_re
                 *deferred = (n <= 3 || release_deferred.load() == 0) ? 1 : 0;
                 return 0;
             }));
-    // [Pre-Assert確認_正常系] - potr_internal_flow_control_peer_state() が 1 回以上呼ばれること。
-    // [Pre-Assert手順] - potr_internal_flow_control_peer_state() から、保留の前は抑制なし・保留 0 を返し、保留の後は 3 回までおよび release_deferred が 0 の間は保留 1 を、解除の後は保留 0 を返す。
 
     // Act
     std::thread sender(
@@ -1026,15 +976,14 @@ TEST_F(potrServiceSendTest, n1_blocking_send_waits_until_deferred_entries_are_re
     sender.join();
 
     // Assert
-    EXPECT_GE(
-        calls_while_deferred,
-        3); // [確認_正常系] - calls_while_deferred が 3 以上であること。(保留 1 の確認が 3 回以上行われたことの確認)
-    EXPECT_EQ(0, done_while_deferred);
+    // [確認_正常系] - calls_while_deferred が 3 以上であること。(保留 1 の確認が 3 回以上行われたことの確認)
+    EXPECT_GE(calls_while_deferred, 3);
     // [確認_正常系] - done_while_deferred が 0 であること。(完了待ちの番号が進んでいても、保留が残っている間は potr_service_send() が戻らないことの確認)
-    EXPECT_EQ(POTR_OK, actual_ret);
+    EXPECT_EQ(0, done_while_deferred);
     // [確認_正常系] - 保留がなくなった後の potr_service_send() の戻り値が POTR_OK であること。
-    EXPECT_GE(post_defer_calls.load(), 4);
+    EXPECT_EQ(POTR_OK, actual_ret);
     // [確認_正常系] - post_defer_calls.load() の戻り値が 4 以上であること。(保留 1 が 3 回以上返された後に、保留 0 が返されたことの確認)
+    EXPECT_GE(post_defer_calls.load(), 4);
 
     // Cleanup
     if (pop_ret == POTR_OK)
@@ -1062,16 +1011,15 @@ TEST_F(potrServiceSendTest, n1_blocking_send_returns_canceled_when_send_thread_s
     peers[0].peer_id = 10;
     cplat_atomic_store_i32(&peers[0].health_alive, 1,
                            CPLAT_MEMORY_ORDER_RELAXED); // [状態] - 接続済みの peer 10 を用意する。
-    ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U)).WillByDefault(Return(&peers[0]));
     // [状態] - peer 10 を検索できるようにする。
+    ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U)).WillByDefault(Return(&peers[0]));
     ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 10U, _, _, _))
         .WillByDefault(Invoke(
             [&](potr_context *, potr_peer_id, cplat_monotonic_time, int *, uint32_t *)
             {
                 ++state_calls;
                 return 1;
-            }));
-    // [状態] - peer 10 を常に抑制中とする。
+            })); // [状態] - peer 10 を常に抑制中とする。
     cplat_atomic_store_i32(&ctx.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
     // [状態] - 抑制の要求または送出上限を保持しているピアが 1 つあるものとする。
 
@@ -1092,13 +1040,10 @@ TEST_F(potrServiceSendTest, n1_blocking_send_returns_canceled_when_send_thread_s
     sender.join();
 
     // Assert
-    EXPECT_EQ(
-        POTR_ERR_CANCELED,
-        actual_ret); // [確認_異常系] - 送信スレッドの停止後の potr_service_send() の戻り値が POTR_ERR_CANCELED であること。
-    EXPECT_EQ(
-        0U,
-        ctx.send_queue
-            .count); // [確認_異常系] - ctx.send_queue.count が 0U であること。(抑制中のため登録されなかったことの確認)
+    // [確認_異常系] - 送信スレッドの停止後の potr_service_send() の戻り値が POTR_ERR_CANCELED であること。
+    EXPECT_EQ(POTR_ERR_CANCELED, actual_ret);
+    // [確認_異常系] - ctx.send_queue.count が 0U であること。(抑制中のため登録されなかったことの確認)
+    EXPECT_EQ(0U, ctx.send_queue.count);
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
@@ -1119,12 +1064,12 @@ TEST_F(potrServiceSendTest, n1_send_skips_peer_state_when_no_peer_is_tracked)
     peers[0].peer_id = 10;
     cplat_atomic_store_i32(&peers[0].health_alive, 1,
                            CPLAT_MEMORY_ORDER_RELAXED); // [状態] - 接続済みの peer 10 を用意する。
-    ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U)).WillByDefault(Return(&peers[0]));
     // [状態] - peer 10 を検索できるようにする。flow_tracked_peers と flow_deferred_total は 0 のままとする。
+    ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U)).WillByDefault(Return(&peers[0]));
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_flow_control_peer_state(_, _, _, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - potr_internal_flow_control_peer_state() が呼ばれないこと。(登録前と完了後の確認を省くことの確認)
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_peer_state(_, _, _, _, _)).Times(0);
 
     // Act
     int actual_ret = potr_service_send(handle, 10U, payload, strlen(payload),
@@ -1171,12 +1116,12 @@ TEST_F(potrServiceSendTest, n1_single_peer_suppressed_does_not_mark_blocking_or_
         .WillByDefault(Return(
             &peers
                 [0])); // [状態] - 10U を指定した potr_internal_peer_find_by_id() から &peers[0] を返すように既定動作を設定する。
-    ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 10U, _, _, _)).WillByDefault(Return(1));
     // [状態] - ピア 10 が止める状態であるとする。
+    ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 10U, _, _, _)).WillByDefault(Return(1));
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_flow_control_peer_mark_blocking(_, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - 特定ピア宛では妨げを記録しないこと。
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_peer_mark_blocking(_, _, _)).Times(0);
     EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(_, _))
         .Times(
             0); // [Pre-Assert確認_正常系] - thread_recv_disconnect_peer_all_paths() が呼び出されないこと。(送信 API スレッドからは切断しないことの確認)
@@ -1214,12 +1159,12 @@ TEST_F(potrServiceSendTest, n1_peer_all_nonblocking_marks_blocking_without_disco
     ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 10U, _, _, _))
         .WillByDefault(Return(
             0)); // [状態] - &ctx、10U を指定した potr_internal_flow_control_peer_state() から 0 を返すように既定動作を設定する。
-    ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 11U, _, _, _)).WillByDefault(Return(1));
     // [状態] - ピア 10 は送信可能、ピア 11 は止める状態とする。
+    ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 11U, _, _, _)).WillByDefault(Return(1));
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_flow_control_peer_mark_blocking(&ctx, 11U, _)).Times(1);
     // [Pre-Assert確認_正常系] - 止める状態のピア 11 に対して妨げが 1 回記録されること。
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_peer_mark_blocking(&ctx, 11U, _)).Times(1);
     EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(_, _))
         .Times(
             0); // [Pre-Assert確認_正常系] - thread_recv_disconnect_peer_all_paths() が呼び出されないこと。(送信 API スレッドからは切断しないことの確認)
@@ -1269,13 +1214,13 @@ TEST_F(potrServiceSendTest, n1_peer_all_blocking_marks_blocking_and_proceeds_aft
                 *deferred = 0;
                 return peer11_suppressed.load();
             }); // [状態] - &ctx、11U を指定した potr_internal_flow_control_peer_state() から、deferred に 0 を設定して peer11_suppressed の値を返すように既定動作を設定する。
+    // [状態] - ピア 11 が止める状態の間は待ち、切断後に 0 を返すようにする。
     ON_CALL(mock_porter, potr_internal_flow_control_peer_mark_blocking(&ctx, 11U, _))
         .WillByDefault([&](potr_context *, potr_peer_id, cplat_monotonic_time) { mark_calls.fetch_add(1); });
-    // [状態] - ピア 11 が止める状態の間は待ち、切断後に 0 を返すようにする。
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_flow_control_peer_mark_blocking(&ctx, 11U, _)).Times(AtLeast(1));
     // [Pre-Assert確認_正常系] - 待たされたピア 11 に妨げが記録されること。
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_peer_mark_blocking(&ctx, 11U, _)).Times(AtLeast(1));
     EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(_, _))
         .Times(
             0); // [Pre-Assert確認_正常系] - thread_recv_disconnect_peer_all_paths() が呼び出されないこと。(送信 API スレッドからは切断しないことの確認)
@@ -1349,16 +1294,15 @@ TEST_F(potrServiceSendTest, n1_queue_full_with_deferred_notes_queue_full_for_non
     // 送信キューを満杯にする。
     for (size_t i = 0U; i < ctx.send_queue.depth; i++)
     {
+        // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK,
-                  potr_internal_send_queue_push(
-                      &ctx.send_queue, 20U, 0U, payload, (uint16_t)strlen(payload),
-                      nullptr)); // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
+                  potr_internal_send_queue_push(&ctx.send_queue, 20U, 0U, payload, (uint16_t)strlen(payload), nullptr));
     }
     // [状態] - flow_deferred_total = 1 の状態で送信キューを満杯にする。
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_flow_control_note_queue_full(&ctx, _)).Times(AtLeast(2));
     // [Pre-Assert確認_正常系] - 非ブロッキングとブロッキングで計 2 回以上、キュー満杯が記録されること。待機中は再確認ごとに記録する。
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_note_queue_full(&ctx, _)).Times(AtLeast(2));
     EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(_, _))
         .Times(
             0); // [Pre-Assert確認_正常系] - thread_recv_disconnect_peer_all_paths() が呼び出されないこと。(送信 API スレッドからは切断しないことの確認)
@@ -1433,9 +1377,9 @@ TEST_F(potrServiceSendTest, n1_queue_full_detects_deferred_after_wait_started)
             }); // [状態] - 実物の待機を使い、空き待ちへ入った回数を記録する。
     for (size_t i = 0U; i < ctx.send_queue.depth; i++)
     {
+        // [状態確認] - 8 枠すべての登録に成功すること。
         ASSERT_EQ(POTR_OK,
                   potr_internal_send_queue_push(&ctx.send_queue, 20U, 0U, payload, (uint16_t)strlen(payload), nullptr));
-        // [状態確認] - 8 枠すべての登録に成功すること。
     }
     // [状態] - 保留が 0 の状態で送信キューの 8 枠を満杯にする。
     // Pre-Assert

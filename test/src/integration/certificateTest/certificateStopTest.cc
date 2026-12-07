@@ -39,36 +39,34 @@ TEST(certificateStopTest, tcp_stop_during_certificate_exchange_completes_quickly
 
     std::vector<uint16_t> ports;
     ASSERT_TRUE(allocateTestPorts(2U, ports)); // [状態確認] - allocateTestPorts() の戻り値が true であること。
-    ASSERT_TRUE(
-        porter_test_start_error_trace()); // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
+    // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
+    ASSERT_TRUE(porter_test_start_error_trace());
     const uint16_t port = ports[0];
     cplat_error detail{};
 
     certificate_configuration receiver_cfg(POTR_TYPE_TCP, 0, "client", "server", port, ports[1]);
     potr_context *receiver = nullptr;
+    // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK,
-              potr_service_open(&global, &receiver_cfg.definition, POTR_ROLE_RECEIVER, receive_data,
-                                &receiver)); // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
+              potr_service_open(&global, &receiver_cfg.definition, POTR_ROLE_RECEIVER, receive_data, &receiver));
 
     /* 相手側ソケットを接続したまま証明書ハンドシェイクを送らずに停止させる。 */
     cplat_socket client = CPLAT_INVALID_SOCKET;
-    ASSERT_EQ(CPLAT_OK,
-              cplat_socket_open(CPLAT_SOCKET_TCP, &client,
-                                &detail)); // [状態確認] - cplat_socket_open() の戻り値が CPLAT_OK であること。
+    // [状態確認] - cplat_socket_open() の戻り値が CPLAT_OK であること。
+    ASSERT_EQ(CPLAT_OK, cplat_socket_open(CPLAT_SOCKET_TCP, &client, &detail));
     cplat_ipv4_endpoint dst{};
     dst.address = cplat_hton32(0x7F000001U);
     dst.port = cplat_hton16(port);
-    ASSERT_EQ(CPLAT_OK,
-              cplat_socket_connect(client, &dst,
-                                   &detail)); // [状態確認] - cplat_socket_connect() の戻り値が CPLAT_OK であること。
+    // [状態確認] - cplat_socket_connect() の戻り値が CPLAT_OK であること。
+    ASSERT_EQ(CPLAT_OK, cplat_socket_connect(client, &dst, &detail));
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
     // Act
     const auto start = std::chrono::steady_clock::now(); // [手順] - 停止の計測を開始する。
 
     // Assert
-    EXPECT_EQ(POTR_OK,
-              potr_service_close(receiver)); // [確認_正常系] - potr_service_close() の戻り値が POTR_OK であること。
+    // [確認_正常系] - potr_service_close() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, potr_service_close(receiver));
     const auto elapsed_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
     EXPECT_LT(elapsed_ms, 1000); // [確認_正常系] - potr_service_close() の所要時間が 1000 [ms] 未満であること。

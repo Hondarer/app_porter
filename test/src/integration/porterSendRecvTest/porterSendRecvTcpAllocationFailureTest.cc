@@ -151,11 +151,10 @@ class porterSendRecvTcpAllocationFailureTest : public TestWithParam<allocation_c
         uint16_t port = allocateTestPort(); // [状態] - 待ち受けに使うポートを allocateTestPort() で払い出す。
         ASSERT_NE(0U, port);                // [状態確認] - allocateTestPort() の戻り値が 0 以外であること。
         // プロセス共通トレーサーの寿命は service_close を超えるため、追跡開始前に初期化します。
-        ASSERT_NE(nullptr, potr_tracer_get());
-        // [状態確認] - potr_tracer_get() の戻り値が nullptr 以外であること。
-        ASSERT_TRUE(
-            porter_test_start_error_trace()); // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
+        ASSERT_NE(nullptr, potr_tracer_get()); // [状態確認] - potr_tracer_get() の戻り値が nullptr 以外であること。
+        // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
         // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
+        ASSERT_TRUE(porter_test_start_error_trace());
         porter_test_init_global_time_settings(global);
         porter_test_init_service_time_settings(service);
         global.window_size = 16;
@@ -250,24 +249,19 @@ TEST_P(porterSendRecvTcpAllocationFailureTest, releases_buffers_and_reopens_endp
     // Assert
     ASSERT_EQ(POTR_OK, baseline_ret); // [確認_正常系 回数=PARAM] - 注入前の open() の戻り値が POTR_OK であること。
     ASSERT_NE(nullptr, handle);       // [確認_正常系 回数=PARAM] - 注入前の handle が nullptr 以外であること。
-    ASSERT_EQ(
-        expected_calls,
-        baseline
-            .matching_calls); // [確認_正常系 回数=PARAM] - baseline.matching_calls が expected_calls と一致すること。(対象サイズの全バッファー確保を捕捉したことの確認)
+    // [確認_正常系 回数=PARAM] - baseline.matching_calls が expected_calls と一致すること。(対象サイズの全バッファー確保を捕捉したことの確認)
+    ASSERT_EQ(expected_calls, baseline.matching_calls);
 
     // Act_2
     int baseline_close_ret = close(); // [手順] - 注入前のサービスに対して close() を呼び出す。
     auto baseline_closed = snapshot();
     // Assert_2
-    ASSERT_EQ(POTR_OK,
-              baseline_close_ret); // [確認_正常系 回数=PARAM] - 注入前の close() の戻り値が POTR_OK であること。
-    ASSERT_FALSE(
-        baseline_closed
-            .overflow); // [確認_正常系 回数=PARAM] - baseline_closed.overflow が false であること。(確保追跡の容量を超えないことの確認)
-    ASSERT_EQ(
-        baseline_closed.allocated,
-        baseline_closed
-            .freed); // [確認_正常系 回数=PARAM] - baseline_closed.freed が baseline_closed.allocated と一致すること。(正常終了で追跡した全領域を解放したことの確認)
+    // [確認_正常系 回数=PARAM] - 注入前の close() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, baseline_close_ret);
+    // [確認_正常系 回数=PARAM] - baseline_closed.overflow が false であること。(確保追跡の容量を超えないことの確認)
+    ASSERT_FALSE(baseline_closed.overflow);
+    // [確認_正常系 回数=PARAM] - baseline_closed.freed が baseline_closed.allocated と一致すること。(正常終了で追跡した全領域を解放したことの確認)
+    ASSERT_EQ(baseline_closed.allocated, baseline_closed.freed);
 
     // Arrange_3
     arm(target.size, target.occurrence);
@@ -277,24 +271,17 @@ TEST_P(porterSendRecvTcpAllocationFailureTest, releases_buffers_and_reopens_endp
     auto failed = snapshot();
     arm(0, 0);
     // Assert_3
-    EXPECT_EQ(
-        1U,
-        failed
-            .failures); // [確認_異常系 回数=PARAM] - failed.failures が 1U であること。(指定した確保で 1 回だけ失敗を注入したことの確認)
-    EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY,
-              failure_ret); // [確認_異常系 回数=PARAM] - 注入時の open() の戻り値が POTR_ERR_OUT_OF_MEMORY であること。
+    // [確認_異常系 回数=PARAM] - failed.failures が 1U であること。(指定した確保で 1 回だけ失敗を注入したことの確認)
+    EXPECT_EQ(1U, failed.failures);
+    // [確認_異常系 回数=PARAM] - 注入時の open() の戻り値が POTR_ERR_OUT_OF_MEMORY であること。
+    EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, failure_ret);
     EXPECT_EQ(nullptr, handle); // [確認_異常系 回数=PARAM] - 失敗時の handle が nullptr であること。
-    EXPECT_GT(
-        failed.allocated,
-        baseline_closed
-            .allocated); // [確認_異常系 回数=PARAM] - failed.allocated が baseline_closed.allocated より大きいこと。(失敗より前に実際の確保が成功したことの確認)
-    EXPECT_FALSE(
-        failed
-            .overflow); // [確認_異常系 回数=PARAM] - failed.overflow が false であること。(失敗経路でも確保追跡の容量を超えないことの確認)
-    EXPECT_EQ(
-        failed.allocated,
-        failed
-            .freed); // [確認_異常系 回数=PARAM] - failed.freed が failed.allocated と一致すること。(失敗時に確保済み領域をすべて解放したことの確認)
+    // [確認_異常系 回数=PARAM] - failed.allocated が baseline_closed.allocated より大きいこと。(失敗より前に実際の確保が成功したことの確認)
+    EXPECT_GT(failed.allocated, baseline_closed.allocated);
+    // [確認_異常系 回数=PARAM] - failed.overflow が false であること。(失敗経路でも確保追跡の容量を超えないことの確認)
+    EXPECT_FALSE(failed.overflow);
+    // [確認_異常系 回数=PARAM] - failed.freed が failed.allocated と一致すること。(失敗時に確保済み領域をすべて解放したことの確認)
+    EXPECT_EQ(failed.allocated, failed.freed);
     // Cleanup
     if (handle != nullptr)
     {
@@ -304,9 +291,8 @@ TEST_P(porterSendRecvTcpAllocationFailureTest, releases_buffers_and_reopens_endp
     // Act_4
     int reopen_ret = open(); // [手順] - 注入を解除し、同じ 4 エンドポイントを指定して open() を呼び出す。
     // Assert_4
-    ASSERT_EQ(
-        POTR_OK,
-        reopen_ret); // [確認_正常系 回数=PARAM] - 失敗後の open() の戻り値が POTR_OK であること。(全 listen ソケットを再利用できることの確認)
+    // [確認_正常系 回数=PARAM] - 失敗後の open() の戻り値が POTR_OK であること。(全 listen ソケットを再利用できることの確認)
+    ASSERT_EQ(POTR_OK, reopen_ret);
     ASSERT_NE(nullptr, handle); // [確認_正常系 回数=PARAM] - 再オープン後の handle が nullptr 以外であること。
 
     // Act_5
@@ -314,13 +300,10 @@ TEST_P(porterSendRecvTcpAllocationFailureTest, releases_buffers_and_reopens_endp
     auto closed = snapshot();
     // Assert_5
     EXPECT_EQ(POTR_OK, close_ret); // [確認_正常系 回数=PARAM] - 再オープン後の close() の戻り値が POTR_OK であること。
-    EXPECT_FALSE(
-        closed
-            .overflow); // [確認_正常系 回数=PARAM] - closed.overflow が false であること。(再オープン後も確保追跡の容量を超えないことの確認)
-    EXPECT_EQ(
-        closed.allocated,
-        closed
-            .freed); // [確認_正常系 回数=PARAM] - closed.freed が closed.allocated と一致すること。(再オープン後も追跡した全領域を解放したことの確認)
+    // [確認_正常系 回数=PARAM] - closed.overflow が false であること。(再オープン後も確保追跡の容量を超えないことの確認)
+    EXPECT_FALSE(closed.overflow);
+    // [確認_正常系 回数=PARAM] - closed.freed が closed.allocated と一致すること。(再オープン後も追跡した全領域を解放したことの確認)
+    EXPECT_EQ(closed.allocated, closed.freed);
 #else
     // Pre-Assert
     // Act

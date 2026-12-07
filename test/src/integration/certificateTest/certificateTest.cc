@@ -42,10 +42,12 @@ TEST_P(certificateTest, sends_data_after_mutual_authentication)
     const auto mode = GetParam().trust;
     auto global = global_configuration();
     std::vector<uint16_t> ports;
-    ASSERT_TRUE(allocateTestPorts(2U, ports)); // [状態] - 宛先と送信元のポートを allocateTestPorts() で 2 個払い出す。
+    // [状態] - 宛先と送信元のポートを allocateTestPorts() で 2 個払い出す。
     // [状態確認] - allocateTestPorts() の戻り値が true であること。
-    ASSERT_TRUE(porter_test_start_error_trace()); // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
+    ASSERT_TRUE(allocateTestPorts(2U, ports));
+    // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
     // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
+    ASSERT_TRUE(porter_test_start_error_trace());
     certificate_configuration sender(type, mode, "server", "client", ports[0], ports[1]);
     certificate_configuration receiver(type, mode, "client", "server", ports[0], ports[1]);
     if (type == POTR_TYPE_UNICAST_BIDIR_N1)
@@ -56,15 +58,17 @@ TEST_P(certificateTest, sends_data_after_mutual_authentication)
     service_handle sending;
     delivered.store(0U);
     connected_peer.store(POTR_PEER_NA);
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, receive_data,
-                                         &receiving.value)); // [状態確認] - 受信側のサービスが開くこと。
+    // [状態確認] - 受信側のサービスが開くこと。
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, receive_data, &receiving.value));
     potr_recv_fn sender_callback = nullptr;
     if (sender.definition.type == POTR_TYPE_UNICAST_BIDIR || sender.definition.type == POTR_TYPE_TCP_BIDIR)
     {
         sender_callback = receive_data;
     }
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, sender_callback,
-                                         &sending.value)); // [状態確認] - 送信側のサービスが開くこと。
+    // [状態確認] - 送信側のサービスが開くこと。
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, sender_callback, &sending.value));
 
     // Pre-Assert
     // Act

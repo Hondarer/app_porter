@@ -637,8 +637,8 @@ TEST(tcpServerPreforkObservationTest, releases_ack_wait_when_worker_exits)
     // [サブ手順参照 名前=tcpServerPreforkObservationTest.ack_fault_observation]
     std::string error = ack_fault_observation(PREFORK_PROBE_WORKER_EXIT);
     // Assert
-    EXPECT_TRUE(error.empty())
-        << error; // [確認_異常系] - ワーカー終了で ACK 待機を解除し、接続切断と後続通信が成立すること。
+    // [確認_異常系] - ワーカー終了で ACK 待機を解除し、接続切断と後続通信が成立すること。
+    EXPECT_TRUE(error.empty()) << error;
 }
 
 TEST(tcpServerPreforkObservationTest, releases_ack_wait_on_pipe_failure_with_worker_alive)
@@ -649,8 +649,8 @@ TEST(tcpServerPreforkObservationTest, releases_ack_wait_on_pipe_failure_with_wor
     // [サブ手順参照 名前=tcpServerPreforkObservationTest.ack_fault_observation]
     std::string error = ack_fault_observation(PREFORK_PROBE_PIPE_BREAK);
     // Assert
-    EXPECT_TRUE(error.empty())
-        << error; // [確認_異常系] - ワーカーを終了せずパイプ障害で ACK 待機を解除し、後続通信が成立すること。
+    // [確認_異常系] - ワーカーを終了せずパイプ障害で ACK 待機を解除し、後続通信が成立すること。
+    EXPECT_TRUE(error.empty()) << error;
 }
 
 TEST(tcpServerPreforkObservationTest, releases_ack_wait_when_socket_restore_fails)
@@ -661,8 +661,8 @@ TEST(tcpServerPreforkObservationTest, releases_ack_wait_when_socket_restore_fail
     // [サブ手順参照 名前=tcpServerPreforkObservationTest.ack_fault_observation]
     std::string error = ack_fault_observation(PREFORK_PROBE_RESTORE_FAIL);
     // Assert
-    EXPECT_TRUE(error.empty())
-        << error; // [確認_異常系] - 復元戻り値の異常注入で ACK 不受理を確認し、後続通信が成立すること。
+    // [確認_異常系] - 復元戻り値の異常注入で ACK 不受理を確認し、後続通信が成立すること。
+    EXPECT_TRUE(error.empty()) << error;
 }
 
 TEST(tcpServerPreforkObservationTest, retains_parent_socket_until_ack_is_released)
@@ -673,8 +673,8 @@ TEST(tcpServerPreforkObservationTest, retains_parent_socket_until_ack_is_release
     // [サブ手順参照 名前=tcpServerPreforkObservationTest.ack_fault_observation]
     std::string error = ack_fault_observation(PREFORK_PROBE_HOLD_ACK);
     // Assert
-    EXPECT_TRUE(error.empty())
-        << error; // [確認_正常系] - ACK 保留中は親参照を保持し、解除後に通信と EOF が成立すること。
+    // [確認_正常系] - ACK 保留中は親参照を保持し、解除後に通信と EOF が成立すること。
+    EXPECT_TRUE(error.empty()) << error;
 }
 
 TEST(tcpServerPreforkObservationTest, accepts_ack_signaled_before_wait_begins)
@@ -685,8 +685,8 @@ TEST(tcpServerPreforkObservationTest, accepts_ack_signaled_before_wait_begins)
     // [サブ手順参照 名前=tcpServerPreforkObservationTest.early_ack_observation]
     std::string error = early_ack_observation();
     // Assert
-    EXPECT_TRUE(error.empty())
-        << error; // [確認_正常系] - 待機開始前に到着した ACK を失わず、親参照の解放と EOF が成立すること。
+    // [確認_正常系] - 待機開始前に到着した ACK を失わず、親参照の解放と EOF が成立すること。
+    EXPECT_TRUE(error.empty()) << error;
 }
 
 TEST(tcpServerPreforkObservationTest, detects_omitted_parent_close_by_missing_eof)
@@ -697,8 +697,8 @@ TEST(tcpServerPreforkObservationTest, detects_omitted_parent_close_by_missing_eo
     // [サブ手順参照 名前=tcpServerPreforkObservationTest.leak_sensitivity]
     std::string error = leak_sensitivity();
     // Assert
-    EXPECT_TRUE(error.empty())
-        << error; // [確認_異常系] - 親の閉鎖省略で EOF が期限切れになり、回収後に EOF を受信すること。
+    // [確認_異常系] - 親の閉鎖省略で EOF が期限切れになり、回収後に EOF を受信すること。
+    EXPECT_TRUE(error.empty()) << error;
 }
 
 TEST(tcpServerPreforkObservationTest, retains_capacity_until_done_is_released)
@@ -709,8 +709,8 @@ TEST(tcpServerPreforkObservationTest, retains_capacity_until_done_is_released)
     // [サブ手順参照 名前=tcpServerPreforkObservationTest.done_sensitivity]
     std::string error = done_sensitivity();
     // Assert
-    EXPECT_TRUE(error.empty())
-        << error; // [確認_正常系] - DONE 保留中は満杯のままで、解除後に追加接続の通信が完了すること。
+    // [確認_正常系] - DONE 保留中は満杯のままで、解除後に追加接続の通信が完了すること。
+    EXPECT_TRUE(error.empty()) << error;
 }
 
 TEST(tcpServerPreforkObservationTest, releases_capacity_wait_after_worker_loss)
@@ -721,8 +721,8 @@ TEST(tcpServerPreforkObservationTest, releases_capacity_wait_after_worker_loss)
     // [サブ手順参照 名前=tcpServerPreforkObservationTest.capacity_fault_observation]
     std::string error = capacity_fault_observation(false);
     // Assert
-    EXPECT_TRUE(error.empty())
-        << error; // [確認_異常系] - 空き待機中のワーカー終了後に、生存ワーカーの枠を再利用できること。
+    // [確認_異常系] - 空き待機中のワーカー終了後に、生存ワーカーの枠を再利用できること。
+    EXPECT_TRUE(error.empty()) << error;
 }
 
 TEST(tcpServerPreforkObservationTest, rejects_connections_and_continues_after_all_workers_exit)
@@ -733,7 +733,7 @@ TEST(tcpServerPreforkObservationTest, rejects_connections_and_continues_after_al
     // [サブ手順参照 名前=tcpServerPreforkObservationTest.capacity_fault_observation]
     std::string error = capacity_fault_observation(true);
     // Assert
-    EXPECT_TRUE(error.empty())
-        << error; // [確認_異常系] - 全ワーカー喪失で接続を閉じ、親が次の接続も受理して閉じること。
+    // [確認_異常系] - 全ワーカー喪失で接続を閉じ、親が次の接続も受理して閉じること。
+    EXPECT_TRUE(error.empty()) << error;
 }
 #endif

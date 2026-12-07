@@ -262,8 +262,8 @@ TEST(pathGroupTest, unstable_recovery_cancels_wait)
     EXPECT_EQ(3U, selection.data_paths);                       // [確認_正常系] - 再回復直後は並行送信すること。
     EXPECT_EQ(2U, state.selected);                             // [確認_正常系] - 前回の待機時間を引き継がないこと。
     EXPECT_EQ(input.now.tv_sec, state.candidate_since.tv_sec); // [確認_正常系] - 再回復した単調時刻から待ち直すこと。
-    EXPECT_EQ(input.now.tv_nsec,
-              state.candidate_since.tv_nsec); // [確認_正常系] - ナノ秒部も再回復した時刻と一致すること。
+    // [確認_正常系] - ナノ秒部も再回復した時刻と一致すること。
+    EXPECT_EQ(input.now.tv_nsec, state.candidate_since.tv_nsec);
 }
 
 // 複数の上位回復では最上位を切り戻し候補にすることの確認
@@ -296,8 +296,8 @@ TEST(pathGroupTest, highest_recovery_replaces_candidate)
     EXPECT_EQ(1U, state.candidate);      // [確認_正常系] - 最上位を候補にすること。
     EXPECT_EQ(5U, selection.data_paths); // [確認_正常系] - 候補と現在の 2 グループだけを選ぶこと。
     EXPECT_EQ(input.now.tv_sec, state.candidate_since.tv_sec); // [確認_正常系] - 候補変更時の単調時刻から待つこと。
-    EXPECT_EQ(input.now.tv_nsec,
-              state.candidate_since.tv_nsec); // [確認_正常系] - ナノ秒部も候補変更時刻と一致すること。
+    // [確認_正常系] - ナノ秒部も候補変更時刻と一致すること。
+    EXPECT_EQ(input.now.tv_nsec, state.candidate_since.tv_nsec);
 }
 
 // 切り戻し時間 0 では実効タイムアウトの間待つことの確認
@@ -431,10 +431,9 @@ TEST(pathGroupTest, all_groups_unreachable)
             expected_disconnected = 1U;
             expected_paths = 0U;
         }
-        EXPECT_EQ(expected_disconnected, results[i].disconnected);
         // [確認_正常系 回数=7] - 双方向と TCP だけを論理切断にすること。
-        EXPECT_EQ(expected_paths, results[i].data_paths);
-        // [確認_正常系 回数=7] - 片方向と一対多は全経路へ送ること。
+        EXPECT_EQ(expected_disconnected, results[i].disconnected);
+        EXPECT_EQ(expected_paths, results[i].data_paths); // [確認_正常系 回数=7] - 片方向と一対多は全経路へ送ること。
     }
 }
 

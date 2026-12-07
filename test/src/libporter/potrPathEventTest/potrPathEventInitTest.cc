@@ -46,8 +46,8 @@ TEST(potrPathEventInitTest, flow_limit_lock_failure_releases_callback_lock)
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     potr_context ctx = {};
-    ON_CALL(mock_cplat, cplat_local_lock_create(&ctx.flow_limit_mutex)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
     // [状態] - 2 個目の通知・期限切れ用ロックの生成だけを失敗させる。
+    ON_CALL(mock_cplat, cplat_local_lock_create(&ctx.flow_limit_mutex)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
     // Pre-Assert
     // Act
     int actual_ret = potr_internal_callback_mutex_init(&ctx); // [手順] - ロックを生成する。

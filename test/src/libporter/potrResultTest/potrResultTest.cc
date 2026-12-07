@@ -80,10 +80,8 @@ TEST_F(potrResultTest, all_codes_are_distinct)
     unique_codes.insert(codes.begin(), codes.end());
 
     // Assert
-    EXPECT_EQ(
-        codes.size(),
-        unique_codes
-            .size()); // [確認_正常系] - unique_codes.size() の戻り値が codes.size() の戻り値と一致すること。(列挙した結果コードに重複がないことの確認)
+    // [確認_正常系] - unique_codes.size() の戻り値が codes.size() の戻り値と一致すること。(列挙した結果コードに重複がないことの確認)
+    EXPECT_EQ(codes.size(), unique_codes.size());
 }
 
 // POTR_OK のみが 0 で、エラー コードがすべて負値であることの確認
@@ -106,9 +104,8 @@ TEST_F(potrResultTest, only_ok_is_zero_and_all_errors_are_negative)
 
     // Assert
     EXPECT_EQ(0, POTR_OK); // [確認_正常系] - POTR_OK の値が 0 であること。
-    EXPECT_EQ(
-        0U,
-        non_negative_count); // [確認_正常系] - non_negative_count が 0U であること。(0 以上の値を持つエラー コードが存在しないことの確認)
+    // [確認_正常系] - non_negative_count が 0U であること。(0 以上の値を持つエラー コードが存在しないことの確認)
+    EXPECT_EQ(0U, non_negative_count);
     EXPECT_FALSE(error_codes.empty()); // [確認_正常系] - error_codes.empty() の戻り値が false であること。
 }
 
@@ -137,13 +134,13 @@ TEST_F(potrResultTest, socket_result_without_detail)
     EXPECT_EQ(POTR_ERR_TIMEOUT, ret_timeout);   // [確認_正常系] - CPLAT_ERR_TIMEOUT が POTR_ERR_TIMEOUT であること。
     EXPECT_EQ(POTR_ERR_CANCELED, ret_canceled); // [確認_正常系] - CPLAT_ERR_CANCELED が POTR_ERR_CANCELED であること。
     EXPECT_EQ(POTR_ERR_EOF, ret_eof);           // [確認_正常系] - CPLAT_ERR_EOF が POTR_ERR_EOF であること。
-    EXPECT_EQ(POTR_ERR_IO,
-              ret_would_block); // [確認_正常系] - 未処理の CPLAT_ERR_WOULD_BLOCK が防御として POTR_ERR_IO であること。
+    // [確認_正常系] - 未処理の CPLAT_ERR_WOULD_BLOCK が防御として POTR_ERR_IO であること。
+    EXPECT_EQ(POTR_ERR_IO, ret_would_block);
     EXPECT_EQ(POTR_ERR_IO, ret_busy); // [確認_正常系] - CPLAT_ERR_BUSY が POTR_ERR_IO であること。
-    EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY,
-              ret_oom); // [確認_正常系] - CPLAT_ERR_OUT_OF_MEMORY が POTR_ERR_OUT_OF_MEMORY であること。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
-              ret_invalid_arg); // [確認_正常系] - CPLAT_ERR_INVALID_ARGUMENT が POTR_ERR_INVALID_ARGUMENT であること。
+    // [確認_正常系] - CPLAT_ERR_OUT_OF_MEMORY が POTR_ERR_OUT_OF_MEMORY であること。
+    EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, ret_oom);
+    // [確認_正常系] - CPLAT_ERR_INVALID_ARGUMENT が POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, ret_invalid_arg);
     EXPECT_EQ(POTR_ERR_IO, ret_unknown); // [確認_正常系] - 詳細のない CPLAT_ERR_UNKNOWN が POTR_ERR_IO であること。
 }
 
@@ -206,12 +203,12 @@ TEST_F(potrResultTest, socket_result_with_detail)
 
     // Assert
     EXPECT_EQ(POTR_ERR_TIMEOUT, ret_timeout); // [確認_正常系] - TIMEOUT が POTR_ERR_TIMEOUT であること。
-    EXPECT_EQ(POTR_ERR_CANCELED,
-              ret_canceled);          // [確認_正常系] - CANCELED が詳細より優先して POTR_ERR_CANCELED であること。
-    EXPECT_EQ(POTR_ERR_EOF, ret_eof); // [確認_正常系] - EOF が詳細より優先して POTR_ERR_EOF であること。
+    // [確認_正常系] - CANCELED が詳細より優先して POTR_ERR_CANCELED であること。
+    EXPECT_EQ(POTR_ERR_CANCELED, ret_canceled);
+    EXPECT_EQ(POTR_ERR_EOF, ret_eof);           // [確認_正常系] - EOF が詳細より優先して POTR_ERR_EOF であること。
     EXPECT_EQ(POTR_ERR_IO, ret_would_block);    // [確認_正常系] - WOULD_BLOCK が POTR_ERR_IO であること。
     EXPECT_EQ(POTR_ERR_IO, ret_busy);           // [確認_正常系] - BUSY が POTR_ERR_IO であること。
     EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, ret_oom); // [確認_正常系] - OUT_OF_MEMORY が POTR_ERR_OUT_OF_MEMORY であること。
-    EXPECT_EQ(POTR_ERR_DISCONNECTED,
-              ret_reset); // [確認_正常系] - CONNECTION_RESET が POTR_ERR_DISCONNECTED であること。
+    // [確認_正常系] - CONNECTION_RESET が POTR_ERR_DISCONNECTED であること。
+    EXPECT_EQ(POTR_ERR_DISCONNECTED, ret_reset);
 }

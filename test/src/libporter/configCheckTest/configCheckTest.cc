@@ -119,14 +119,14 @@ TEST(configCheckTest, detectsMissingNulTerminatorInCharArrays)
 
     // Assert
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret); // [確認_異常系] - 戻り値が POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_INVALID_VALUE, "/src_addr1"));
     // [確認_異常系] - src_addr1 の非 NUL 終端が報告されること。
-    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_INVALID_VALUE, "/dst_addr1"));
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_INVALID_VALUE, "/src_addr1"));
     // [確認_異常系] - dst_addr1 の非 NUL 終端が報告されること。
-    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_INVALID_VALUE, "/multicast_group"));
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_INVALID_VALUE, "/dst_addr1"));
     // [確認_異常系] - multicast_group の非 NUL 終端が報告されること。
-    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_INVALID_VALUE, "/broadcast_addr"));
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_INVALID_VALUE, "/multicast_group"));
     // [確認_異常系] - broadcast_addr の非 NUL 終端が報告されること。
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_INVALID_VALUE, "/broadcast_addr"));
 }
 
 // global・フロー制御の値域・制約・役割依存条件と、複数誤りの一括報告の確認 (potrFlowControlResolveTest からの移行項目を含む)
@@ -165,35 +165,27 @@ TEST(configCheckTest, validatesAllFlowControlRangesConstraintsAndReportsAllError
 
     // Assert
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret); // [確認_異常系] - 戻り値が POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_TRUE(has_issue_path(
-        issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE,
-        "/global/window_size")); // [確認_異常系] - POTR_CONFIG_ISSUE_OUT_OF_RANGE と "/global/window_size" を指定した has_issue_path() の戻り値が true であること。
-    EXPECT_TRUE(has_issue_path(
-        issues, POTR_CONFIG_ISSUE_CONSTRAINT,
-        "/global/max_message_size")); // [確認_異常系] - POTR_CONFIG_ISSUE_CONSTRAINT と "/global/max_message_size" を指定した has_issue_path() の戻り値が true であること。
-    EXPECT_TRUE(has_issue_path(
-        issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE,
-        "/global/flow_control_capacity")); // [確認_異常系] - POTR_CONFIG_ISSUE_OUT_OF_RANGE と "/global/flow_control_capacity" を指定した has_issue_path() の戻り値が true であること。
-    EXPECT_TRUE(has_issue_path(
-        issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE,
-        "/global/flow_control_monitored_receiver_count")); // [確認_異常系] - POTR_CONFIG_ISSUE_OUT_OF_RANGE と "/global/flow_control_monitored_receiver_count" を指定した has_issue_path() の戻り値が true であること。
-    EXPECT_TRUE(has_issue_path(
-        issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE,
-        "/global/flow_control_feedback_percent")); // [確認_異常系] - POTR_CONFIG_ISSUE_OUT_OF_RANGE と "/global/flow_control_feedback_percent" を指定した has_issue_path() の戻り値が true であること。
-    EXPECT_TRUE(has_issue_path(
-        issues, POTR_CONFIG_ISSUE_INVALID_VALUE,
-        "/global/flow_control_grace")); // [確認_異常系] - POTR_CONFIG_ISSUE_INVALID_VALUE と "/global/flow_control_grace" を指定した has_issue_path() の戻り値が true であること。
-    EXPECT_TRUE(has_issue_path(
-        issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE,
-        "/flow_control_excluded_receiver_percent")); // [確認_異常系] - POTR_CONFIG_ISSUE_OUT_OF_RANGE と "/flow_control_excluded_receiver_percent" を指定した has_issue_path() の戻り値が true であること。
-    EXPECT_TRUE(has_issue_path(
-        issues, POTR_CONFIG_ISSUE_CONSTRAINT,
-        "/flow_control_resume_percent")); // [確認_異常系] - POTR_CONFIG_ISSUE_CONSTRAINT と "/flow_control_resume_percent" を指定した has_issue_path() の戻り値が true であること。
-    EXPECT_TRUE(has_issue_path(
-        issues, POTR_CONFIG_ISSUE_CONSTRAINT,
-        "/flow_control_request_lifetime")); // [確認_異常系] - POTR_CONFIG_ISSUE_CONSTRAINT と "/flow_control_request_lifetime" を指定した has_issue_path() の戻り値が true であること。
-    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_CONSTRAINT, "/health_interval"));
+    // [確認_異常系] - POTR_CONFIG_ISSUE_OUT_OF_RANGE と "/global/window_size" を指定した has_issue_path() の戻り値が true であること。
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/window_size"));
+    // [確認_異常系] - POTR_CONFIG_ISSUE_CONSTRAINT と "/global/max_message_size" を指定した has_issue_path() の戻り値が true であること。
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_CONSTRAINT, "/global/max_message_size"));
+    // [確認_異常系] - POTR_CONFIG_ISSUE_OUT_OF_RANGE と "/global/flow_control_capacity" を指定した has_issue_path() の戻り値が true であること。
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/flow_control_capacity"));
+    // [確認_異常系] - POTR_CONFIG_ISSUE_OUT_OF_RANGE と "/global/flow_control_monitored_receiver_count" を指定した has_issue_path() の戻り値が true であること。
+    EXPECT_TRUE(
+        has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/flow_control_monitored_receiver_count"));
+    // [確認_異常系] - POTR_CONFIG_ISSUE_OUT_OF_RANGE と "/global/flow_control_feedback_percent" を指定した has_issue_path() の戻り値が true であること。
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/flow_control_feedback_percent"));
+    // [確認_異常系] - POTR_CONFIG_ISSUE_INVALID_VALUE と "/global/flow_control_grace" を指定した has_issue_path() の戻り値が true であること。
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_INVALID_VALUE, "/global/flow_control_grace"));
+    // [確認_異常系] - POTR_CONFIG_ISSUE_OUT_OF_RANGE と "/flow_control_excluded_receiver_percent" を指定した has_issue_path() の戻り値が true であること。
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/flow_control_excluded_receiver_percent"));
+    // [確認_異常系] - POTR_CONFIG_ISSUE_CONSTRAINT と "/flow_control_resume_percent" を指定した has_issue_path() の戻り値が true であること。
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_CONSTRAINT, "/flow_control_resume_percent"));
+    // [確認_異常系] - POTR_CONFIG_ISSUE_CONSTRAINT と "/flow_control_request_lifetime" を指定した has_issue_path() の戻り値が true であること。
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_CONSTRAINT, "/flow_control_request_lifetime"));
     // [確認_異常系] - 打ち切らずにすべての独立した値域・制約・役割依存誤りが一括報告されること。
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_CONSTRAINT, "/health_interval"));
 }
 
 // INT_MAX [ms] を超える有限時間幅を受理し、TCP 初回先読みの 3 倍が timespan 値域を超える場合だけ拒否することの確認
@@ -242,10 +234,10 @@ TEST(configCheckTest, acceptsTimespansAboveIntMaxAndChecksScaledTcpTimeoutRange)
         // [手順] - INT_MAX [ms] を 1 [ms] 超える時間幅を各設定へ指定して検証する。
 
         // Assert
-        EXPECT_EQ(POTR_OK, ret)
-            << item.path; // [確認_正常系 回数=8] - potr_internal_config_check_all() の戻り値が POTR_OK であること。
-        EXPECT_FALSE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, item.path)) << item.path;
+        // [確認_正常系 回数=8] - potr_internal_config_check_all() の戻り値が POTR_OK であること。
+        EXPECT_EQ(POTR_OK, ret) << item.path;
         // [確認_正常系 回数=8] - 各時間幅が INT_MAX [ms] を超えても設定検査で拒否されないこと。
+        EXPECT_FALSE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, item.path)) << item.path;
     }
 
     potr_global_config g;
@@ -256,26 +248,23 @@ TEST(configCheckTest, acceptsTimespansAboveIntMaxAndChecksScaledTcpTimeoutRange)
     std::vector<check_issue> issues;
     potr_internal_config_reporter reporter = {};
     potr_internal_config_reporter_init(&reporter, "tcp-timeout", collect_issue, &issues, 0);
-    EXPECT_EQ(POTR_OK, potr_internal_config_check_all(&g, &s, POTR_ROLE_RECEIVER, &reporter));
     // [確認_正常系] - tcp_health_timeout が INT_MAX [ms] を超えても、3 倍を timespan で表現できる範囲なら受理されること。
+    EXPECT_EQ(POTR_OK, potr_internal_config_check_all(&g, &s, POTR_ROLE_RECEIVER, &reporter));
 
     g.tcp_health_timeout.control = POTR_TIME_CONTROL_VALUE;
     g.tcp_health_timeout.value.tv_sec = INT64_MAX / 3;
     g.tcp_health_timeout.value.tv_nsec = INT64_C(666666666);
     g.tcp_health_timeout._pad = 0U;
     issues.clear();
-    EXPECT_EQ(POTR_OK, potr_internal_config_check_all(&g, &s, POTR_ROLE_RECEIVER, &reporter));
     // [確認_正常系] - 3 倍が有限 timespan の最大値以下になる境界値を受理すること。
+    EXPECT_EQ(POTR_OK, potr_internal_config_check_all(&g, &s, POTR_ROLE_RECEIVER, &reporter));
 
     g.tcp_health_timeout.value.tv_nsec++;
     issues.clear();
-    EXPECT_EQ(
-        POTR_ERR_INVALID_CONFIG,
-        potr_internal_config_check_all(
-            &g, &s, POTR_ROLE_RECEIVER,
-            &reporter)); // [確認_異常系] - potr_internal_config_check_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/tcp_health_timeout"));
+    // [確認_異常系] - potr_internal_config_check_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_config_check_all(&g, &s, POTR_ROLE_RECEIVER, &reporter));
     // [確認_異常系] - 3 倍が有限 timespan の秒部上限を超える場合に拒否すること。
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/tcp_health_timeout"));
 }
 
 // 明示的 disabled と、Q062 で拒否する zero 時間幅が構造体検査でも区別されることの確認
@@ -291,8 +280,8 @@ TEST(configCheckTest, validatesTimeControlsAndRejectsZeroForSelectedFields)
     std::vector<check_issue> issues;
     potr_internal_config_reporter reporter = {};
     potr_internal_config_reporter_init(&reporter, "time-controls", collect_issue, &issues, 0);
-    EXPECT_EQ(POTR_OK, potr_internal_config_check_all(&global, &service, POTR_ROLE_RECEIVER, &reporter));
     // [確認_正常系] - service health interval/timeout の明示的 disabled が受理されること。
+    EXPECT_EQ(POTR_OK, potr_internal_config_check_all(&global, &service, POTR_ROLE_RECEIVER, &reporter));
 
     set_time_ms(&global.udp_health_timeout, 0);
     set_time_ms(&service.health_timeout, 0);
@@ -302,19 +291,16 @@ TEST(configCheckTest, validatesTimeControlsAndRejectsZeroForSelectedFields)
     int ret = potr_internal_config_check_all(&global, &service, POTR_ROLE_RECEIVER, &reporter);
     // [手順] - global/service health_timeout、connect_timeout、group_failback を VALUE の 0 にして検査する。
 
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
-              ret); // [確認_異常系] - potr_internal_config_check_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_TRUE(has_issue_path(
-        issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE,
-        "/global/udp_health_timeout")); // [確認_異常系] - POTR_CONFIG_ISSUE_OUT_OF_RANGE と "/global/udp_health_timeout" を指定した has_issue_path() の戻り値が true であること。
-    EXPECT_TRUE(has_issue_path(
-        issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE,
-        "/health_timeout")); // [確認_異常系] - POTR_CONFIG_ISSUE_OUT_OF_RANGE と "/health_timeout" を指定した has_issue_path() の戻り値が true であること。
-    EXPECT_TRUE(has_issue_path(
-        issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE,
-        "/connect_timeout")); // [確認_異常系] - POTR_CONFIG_ISSUE_OUT_OF_RANGE と "/connect_timeout" を指定した has_issue_path() の戻り値が true であること。
-    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/group_failback"));
+    // [確認_異常系] - potr_internal_config_check_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
+    // [確認_異常系] - POTR_CONFIG_ISSUE_OUT_OF_RANGE と "/global/udp_health_timeout" を指定した has_issue_path() の戻り値が true であること。
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/udp_health_timeout"));
+    // [確認_異常系] - POTR_CONFIG_ISSUE_OUT_OF_RANGE と "/health_timeout" を指定した has_issue_path() の戻り値が true であること。
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/health_timeout"));
+    // [確認_異常系] - POTR_CONFIG_ISSUE_OUT_OF_RANGE と "/connect_timeout" を指定した has_issue_path() の戻り値が true であること。
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/connect_timeout"));
     // [確認_異常系] - 指定された四つの VALUE=0 は OUT_OF_RANGE として拒否されること。
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/group_failback"));
 }
 
 // 段階 3 で誤りが記録された項目を参照する段階 4 の制約 (余裕・しきい値など) が省略されることの確認
@@ -346,8 +332,8 @@ TEST(configCheckTest, skipsDerivedConstraintsWhenPrerequisiteFieldHadStage3Error
 
     // Assert
     EXPECT_EQ(POTR_OK, ret_g); // [確認_正常系] - 前提崩れの max_message_size >= max_payload 制約を重複報告しないこと。
-    EXPECT_EQ(POTR_OK,
-              ret_s); // [確認_正常系] - suppress_percent 誤り時に resume < suppress と余裕制約を重複報告しないこと。
+    // [確認_正常系] - suppress_percent 誤り時に resume < suppress と余裕制約を重複報告しないこと。
+    EXPECT_EQ(POTR_OK, ret_s);
     EXPECT_TRUE(issues.empty()); // [確認_正常系] - 追加誤りが 0 件であること。
 }
 
@@ -410,36 +396,30 @@ TEST(configCheckTest, validatesAll8PathsRolesCertOneWaySrcPortAndRawPathGroup)
     int ret_raw = potr_internal_config_check_service(&g, &s, POTR_CONFIG_ROLE_SENDER, 0, 0, nullptr, "", 1, 4, &r_raw);
 
     // Assert
-    EXPECT_EQ(
-        POTR_ERR_INVALID_CONFIG,
-        ret_gap); // [確認_異常系] - 番号飛びのサービス構造体に対する potr_internal_config_check_service() の戻り値が POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_TRUE(has_issue_path(
-        gap_issues, POTR_CONFIG_ISSUE_INVALID_VALUE,
-        "/src_addr3")); // [確認_異常系] - POTR_CONFIG_ISSUE_INVALID_VALUE と "/src_addr3" を指定した has_issue_path() の戻り値が true であること。
-    EXPECT_TRUE(has_issue_path(gap_issues, POTR_CONFIG_ISSUE_INVALID_VALUE, "/dst_addr3"));
+    // [確認_異常系] - 番号飛びのサービス構造体に対する potr_internal_config_check_service() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_gap);
+    // [確認_異常系] - POTR_CONFIG_ISSUE_INVALID_VALUE と "/src_addr3" を指定した has_issue_path() の戻り値が true であること。
+    EXPECT_TRUE(has_issue_path(gap_issues, POTR_CONFIG_ISSUE_INVALID_VALUE, "/src_addr3"));
     // [確認_異常系] - 全 8 経路の番号飛びが src_addr3 と dst_addr3 の両方で検出されること。
-    EXPECT_EQ(
-        POTR_ERR_INVALID_CONFIG,
-        ret_bs_sender); // [確認_異常系] - unicast_bidir 送信側に対する potr_internal_config_check_service() の戻り値が POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_TRUE(has_issue_path(bidir_send_issues, POTR_CONFIG_ISSUE_CONSTRAINT, "/dst_addr1"));
+    EXPECT_TRUE(has_issue_path(gap_issues, POTR_CONFIG_ISSUE_INVALID_VALUE, "/dst_addr3"));
+    // [確認_異常系] - unicast_bidir 送信側に対する potr_internal_config_check_service() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_bs_sender);
     // [確認_異常系] - unicast_bidir 送信側の dst_addr1 欠落が CONSTRAINT として検出されること。
-    EXPECT_EQ(
-        POTR_ERR_INVALID_CONFIG,
-        ret_br_dyn_p2); // [確認_異常系] - 動的 unicast_bidir 受信側に対する potr_internal_config_check_service() の戻り値が POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_TRUE(has_issue_path(bidir_recv_issues, POTR_CONFIG_ISSUE_CONSTRAINT, "/dst_addr2"));
+    EXPECT_TRUE(has_issue_path(bidir_send_issues, POTR_CONFIG_ISSUE_CONSTRAINT, "/dst_addr1"));
+    // [確認_異常系] - 動的 unicast_bidir 受信側に対する potr_internal_config_check_service() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_br_dyn_p2);
     // [確認_異常系] - 動的 unicast_bidir 受信側の経路 2 以降が CONSTRAINT として拒否されること。
-    EXPECT_EQ(
-        POTR_ERR_INVALID_CONFIG,
-        ret_cert_sender); // [確認_異常系] - 証明書方式の片方向送信側に対する potr_internal_config_check_service() の戻り値が POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_TRUE(has_issue_path(cert_issues, POTR_CONFIG_ISSUE_CONSTRAINT, "/src_port"));
+    EXPECT_TRUE(has_issue_path(bidir_recv_issues, POTR_CONFIG_ISSUE_CONSTRAINT, "/dst_addr2"));
+    // [確認_異常系] - 証明書方式の片方向送信側に対する potr_internal_config_check_service() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_cert_sender);
     // [確認_異常系] - 証明書方式の片方向送信側で src_port == 0 が拒否されること。
-    EXPECT_EQ(POTR_OK, ret_cert_recv);
+    EXPECT_TRUE(has_issue_path(cert_issues, POTR_CONFIG_ISSUE_CONSTRAINT, "/src_port"));
     // [確認_正常系] - 同じ設定でも受信側のみの役割検査なら src_port == 0 が許可されること。
-    EXPECT_EQ(
-        POTR_ERR_INVALID_CONFIG,
-        ret_raw); // [確認_異常系] - RAW 構造体に対する potr_internal_config_check_service() の戻り値が POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_TRUE(has_issue_path(raw_issues, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/path_group1"));
+    EXPECT_EQ(POTR_OK, ret_cert_recv);
+    // [確認_異常系] - RAW 構造体に対する potr_internal_config_check_service() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_raw);
     // [確認_異常系] - RAW 構造体の path_group >= 2 が NOT_APPLICABLE として拒否されること。
+    EXPECT_TRUE(has_issue_path(raw_issues, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/path_group1"));
 }
 
 // NULL 引数および不正役割に対して POTR_ERR_INVALID_ARGUMENT を返すことの確認
@@ -453,33 +433,20 @@ TEST(configCheckTest, returnsInvalidArgumentForNullOrBadRole)
     // Pre-Assert
 
     // Act & Assert
-    EXPECT_EQ(
-        POTR_ERR_INVALID_ARGUMENT,
-        potr_internal_config_check_global(
-            nullptr, nullptr, "/global",
-            nullptr)); // [確認_異常系] - global と reporter に nullptr を指定した potr_internal_config_check_global() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
-    EXPECT_EQ(
-        POTR_ERR_INVALID_ARGUMENT,
-        potr_internal_config_check_service(
-            nullptr, &s, POTR_CONFIG_ROLE_ALL, 0, 0, nullptr, "", 0, 0,
-            nullptr)); // [確認_異常系] - global に nullptr を指定した potr_internal_config_check_service() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
-    EXPECT_EQ(
-        POTR_ERR_INVALID_ARGUMENT,
-        potr_internal_config_check_service(
-            &g, nullptr, POTR_CONFIG_ROLE_ALL, 0, 0, nullptr, "", 0, 0,
-            nullptr)); // [確認_異常系] - service に nullptr を指定した potr_internal_config_check_service() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
-    EXPECT_EQ(
-        POTR_ERR_INVALID_ARGUMENT,
-        potr_internal_config_check_all(
-            nullptr, &s, POTR_ROLE_SENDER,
-            nullptr)); // [確認_異常系] - global に nullptr を指定した potr_internal_config_check_all() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
-    EXPECT_EQ(
-        POTR_ERR_INVALID_ARGUMENT,
-        potr_internal_config_check_all(
-            &g, nullptr, POTR_ROLE_SENDER,
-            nullptr)); // [確認_異常系] - service に nullptr を指定した potr_internal_config_check_all() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
+    // [確認_異常系] - global と reporter に nullptr を指定した potr_internal_config_check_global() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, potr_internal_config_check_global(nullptr, nullptr, "/global", nullptr));
+    // [確認_異常系] - global に nullptr を指定した potr_internal_config_check_service() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
+              potr_internal_config_check_service(nullptr, &s, POTR_CONFIG_ROLE_ALL, 0, 0, nullptr, "", 0, 0, nullptr));
+    // [確認_異常系] - service に nullptr を指定した potr_internal_config_check_service() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
+              potr_internal_config_check_service(&g, nullptr, POTR_CONFIG_ROLE_ALL, 0, 0, nullptr, "", 0, 0, nullptr));
+    // [確認_異常系] - global に nullptr を指定した potr_internal_config_check_all() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, potr_internal_config_check_all(nullptr, &s, POTR_ROLE_SENDER, nullptr));
+    // [確認_異常系] - service に nullptr を指定した potr_internal_config_check_all() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, potr_internal_config_check_all(&g, nullptr, POTR_ROLE_SENDER, nullptr));
     int invalid_role = 99;
+    // [確認_異常系] - NULL 引数および未定義の役割で POTR_ERR_INVALID_ARGUMENT となること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
               potr_internal_config_check_all(&g, &s, static_cast<potr_role>(invalid_role), nullptr));
-    // [確認_異常系] - NULL 引数および未定義の役割で POTR_ERR_INVALID_ARGUMENT となること。
 }

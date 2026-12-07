@@ -48,8 +48,8 @@ TEST(threadRecvSlotTest, compressed_message_at_max_message_size_delivers_data)
     std::vector<uint8_t> plain(kMaxMessageSize, 0x41);
     std::vector<uint8_t> compressed(CPLAT_COMPRESS_HEADER_SIZE + kMaxMessageSize + 64U);
     size_t compressed_len = compressed.size();
-    ASSERT_EQ(CPLAT_OK, cplat_compress(compressed.data(), &compressed_len, plain.data(), plain.size()));
     // [状態確認] - max_message_size ちょうどのテスト入力を圧縮できること。
+    ASSERT_EQ(CPLAT_OK, cplat_compress(compressed.data(), &compressed_len, plain.data(), plain.size()));
 
     potr_context ctx = {};
     std::vector<uint8_t> recv_compress_buf(kMaxMessageSize);
@@ -74,6 +74,8 @@ TEST(threadRecvSlotTest, compressed_message_at_max_message_size_delivers_data)
     // [状態] - 展開先サイズを max_message_size と一致させた受信スロットと境界ちょうど入力を用意する。
 
     // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_callback_emit() が 1 回呼ばれること。
+    // [Pre-Assert手順] - 渡された展開データを actual_delivered へ保存する。
     EXPECT_CALL(mock_porter, potr_internal_callback_emit(&ctx, POTR_PEER_NA, POTR_EVENT_DATA, _, kMaxMessageSize))
         .Times(1)
         .WillOnce(
@@ -82,8 +84,6 @@ TEST(threadRecvSlotTest, compressed_message_at_max_message_size_delivers_data)
                 const auto *bytes = static_cast<const uint8_t *>(data);
                 actual_delivered.assign(bytes, bytes + len);
             });
-    // [Pre-Assert確認_正常系] - potr_internal_callback_emit() が 1 回呼ばれること。
-    // [Pre-Assert手順] - 渡された展開データを actual_delivered へ保存する。
 
     // Act
     thread_recv_slot_deliver_payload_elem(&slot, &elem);
@@ -91,8 +91,8 @@ TEST(threadRecvSlotTest, compressed_message_at_max_message_size_delivers_data)
 
     // Assert
     EXPECT_EQ(plain, actual_delivered); // [確認_正常系] - 展開結果が元データと一致すること。
-    EXPECT_EQ(kMaxMessageSize, slot.packet_expanded_size);
     // [確認_正常系] - 単一圧縮パケットの展開後の大きさが slot.packet_expanded_size に記録されること。
+    EXPECT_EQ(kMaxMessageSize, slot.packet_expanded_size);
 }
 
 // max_message_size を 1 バイト超過する圧縮メッセージは展開失敗し DATA コールバックを呼ばないことの確認
@@ -105,8 +105,8 @@ TEST(threadRecvSlotTest, compressed_message_one_over_max_message_size_skips_data
     std::vector<uint8_t> over_plain(kMaxMessageSize + 1U, 0x42);
     std::vector<uint8_t> compressed(CPLAT_COMPRESS_HEADER_SIZE + over_plain.size() + 64U);
     size_t compressed_len = compressed.size();
-    ASSERT_EQ(CPLAT_OK, cplat_compress(compressed.data(), &compressed_len, over_plain.data(), over_plain.size()));
     // [状態確認] - max_message_size + 1 のテスト入力を圧縮できること。
+    ASSERT_EQ(CPLAT_OK, cplat_compress(compressed.data(), &compressed_len, over_plain.data(), over_plain.size()));
 
     potr_context ctx = {};
     std::vector<uint8_t> recv_compress_buf(kMaxMessageSize);
@@ -129,8 +129,8 @@ TEST(threadRecvSlotTest, compressed_message_one_over_max_message_size_skips_data
     // [状態] - 展開先サイズを max_message_size に保ったまま 1 バイト超過の圧縮入力を用意する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_callback_emit(_, _, POTR_EVENT_DATA, _, _)).Times(0);
     // [Pre-Assert確認_異常系] - 上限超過時は DATA コールバックを呼ばないこと。
+    EXPECT_CALL(mock_porter, potr_internal_callback_emit(_, _, POTR_EVENT_DATA, _, _)).Times(0);
 
     // Act
     thread_recv_slot_deliver_payload_elem(&slot, &elem);
@@ -150,10 +150,9 @@ TEST(threadRecvSlotTest, fragmented_compressed_message_at_max_message_size_deliv
     std::vector<uint8_t> plain(kMaxMessageSize, 0x43);
     std::vector<uint8_t> compressed(CPLAT_COMPRESS_HEADER_SIZE + kMaxMessageSize + 64U);
     size_t compressed_len = compressed.size();
-    ASSERT_EQ(CPLAT_OK, cplat_compress(compressed.data(), &compressed_len, plain.data(), plain.size()));
     // [状態確認] - max_message_size ちょうどの入力を cplat_compress() で圧縮できること。
-    ASSERT_GE(compressed_len, 2U);
-    // [状態確認] - 圧縮結果が 2 フラグメントへ分割できる長さ (2 バイト以上) であること。
+    ASSERT_EQ(CPLAT_OK, cplat_compress(compressed.data(), &compressed_len, plain.data(), plain.size()));
+    ASSERT_GE(compressed_len, 2U); // [状態確認] - 圧縮結果が 2 フラグメントへ分割できる長さ (2 バイト以上) であること。
 
     potr_context ctx = {};
     std::vector<uint8_t> recv_compress_buf(kMaxMessageSize);
@@ -184,6 +183,8 @@ TEST(threadRecvSlotTest, fragmented_compressed_message_at_max_message_size_deliv
     // [状態] - 境界ちょうどの圧縮データを 2 フラグメントへ分割した受信入力を用意する。
 
     // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_callback_emit() が 1 回呼ばれること。
+    // [Pre-Assert手順] - 結合展開後のデータを actual_delivered へ保存する。
     EXPECT_CALL(mock_porter, potr_internal_callback_emit(&ctx, POTR_PEER_NA, POTR_EVENT_DATA, _, kMaxMessageSize))
         .Times(1)
         .WillOnce(
@@ -192,8 +193,6 @@ TEST(threadRecvSlotTest, fragmented_compressed_message_at_max_message_size_deliv
                 const auto *bytes = static_cast<const uint8_t *>(data);
                 actual_delivered.assign(bytes, bytes + len);
             });
-    // [Pre-Assert確認_正常系] - potr_internal_callback_emit() が 1 回呼ばれること。
-    // [Pre-Assert手順] - 結合展開後のデータを actual_delivered へ保存する。
 
     // Act
     thread_recv_slot_deliver_payload_elem(&slot, &frag1);
@@ -202,8 +201,8 @@ TEST(threadRecvSlotTest, fragmented_compressed_message_at_max_message_size_deliv
 
     // Assert
     EXPECT_EQ(plain, actual_delivered); // [確認_正常系] - 展開結果が元データと一致すること。
-    EXPECT_EQ((kMaxMessageSize + 1U) / 2U, slot.packet_expanded_size);
     // [確認_正常系] - 2 フラグメント圧縮メッセージの 1 パケットあたりの展開後の大きさが記録されること。
+    EXPECT_EQ((kMaxMessageSize + 1U) / 2U, slot.packet_expanded_size);
 }
 
 // 分割受信後に結合した圧縮メッセージが max_message_size + 1 のときは DATA コールバックを呼ばないことの確認
@@ -216,10 +215,9 @@ TEST(threadRecvSlotTest, fragmented_compressed_message_one_over_max_message_size
     std::vector<uint8_t> over_plain(kMaxMessageSize + 1U, 0x44);
     std::vector<uint8_t> compressed(CPLAT_COMPRESS_HEADER_SIZE + over_plain.size() + 64U);
     size_t compressed_len = compressed.size();
-    ASSERT_EQ(CPLAT_OK, cplat_compress(compressed.data(), &compressed_len, over_plain.data(), over_plain.size()));
     // [状態確認] - max_message_size + 1 の入力を cplat_compress() で圧縮できること。
-    ASSERT_GE(compressed_len, 2U);
-    // [状態確認] - 圧縮結果が 2 フラグメントへ分割できる長さ (2 バイト以上) であること。
+    ASSERT_EQ(CPLAT_OK, cplat_compress(compressed.data(), &compressed_len, over_plain.data(), over_plain.size()));
+    ASSERT_GE(compressed_len, 2U); // [状態確認] - 圧縮結果が 2 フラグメントへ分割できる長さ (2 バイト以上) であること。
 
     potr_context ctx = {};
     std::vector<uint8_t> recv_compress_buf(kMaxMessageSize);
@@ -248,8 +246,8 @@ TEST(threadRecvSlotTest, fragmented_compressed_message_one_over_max_message_size
     // [状態] - max_message_size + 1 の圧縮データを 2 フラグメントへ分割した受信入力を用意する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_callback_emit(_, _, POTR_EVENT_DATA, _, _)).Times(0);
     // [Pre-Assert確認_異常系] - 上限超過時は結合後の展開失敗により DATA コールバックを呼ばないこと。
+    EXPECT_CALL(mock_porter, potr_internal_callback_emit(_, _, POTR_EVENT_DATA, _, _)).Times(0);
 
     // Act
     thread_recv_slot_deliver_payload_elem(&slot, &frag1);

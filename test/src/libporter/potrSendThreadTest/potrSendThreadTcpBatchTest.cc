@@ -232,8 +232,8 @@ TEST_F(potrSendThreadTcpBatchTest, fragmented_message_written_once_with_same_byt
     std::vector<uint8_t> expected = runReference(&reference_writes);
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(4);
     // [Pre-Assert確認_正常系] - 取り出した 4 件を成功として完了させること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(4);
 
     // Act
     // [サブ手順参照 名前=potrSendThreadTcpBatchTest.runQueue]
@@ -263,8 +263,8 @@ TEST_F(potrSendThreadTcpBatchTest, messages_across_boundaries_written_once)
     std::vector<uint8_t> expected = runReference(&reference_writes);
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(4);
     // [Pre-Assert確認_正常系] - 取り出した 4 件を成功として完了させること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(4);
 
     // Act
     // [サブ手順参照 名前=potrSendThreadTcpBatchTest.runQueue]
@@ -292,8 +292,8 @@ TEST_F(potrSendThreadTcpBatchTest, packets_over_cap_split_into_next_write)
     std::vector<uint8_t> expected = runReference(&reference_writes);
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(20);
     // [Pre-Assert確認_正常系] - 取り出した 20 件を成功として完了させること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(20);
 
     // Act
     // [サブ手順参照 名前=potrSendThreadTcpBatchTest.runQueue]
@@ -321,13 +321,13 @@ TEST_F(potrSendThreadTcpBatchTest, batch_is_limited_by_send_limit_allowance)
     addMessage(8U * (1400U - POTR_PAYLOAD_ELEM_HDR_SIZE), 0x58U); // [状態] - 8 個の断片に分かれるメッセージを登録する。
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD | 3U, CPLAT_MEMORY_ORDER_RELAXED);
     // [状態] - 相手から送出上限を受けている状態にし、送信スレッドが抑制の判定を行うようにする。
+    // [状態] - 抑制せず、送出上限までに送出できる数を 3 個として返す。
     ON_CALL(mock_porter, potr_internal_flow_control_suppressed(&ctx, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(3U), Return(0)));
-    // [状態] - 抑制せず、送出上限までに送出できる数を 3 個として返す。
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(8);
     // [Pre-Assert確認_正常系] - 取り出した 8 件を成功として完了させること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(8);
 
     // Act
     // [サブ手順参照 名前=potrSendThreadTcpBatchTest.runQueue]
@@ -361,8 +361,8 @@ TEST_F(potrSendThreadTcpBatchTest, single_packet_uses_single_packet_path)
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 開始に成功すること。
     ASSERT_EQ(1U, writes.size());   // [確認_正常系] - 1 回で書き込むこと。
-    EXPECT_EQ(static_cast<const void *>(ctx.crypto_buf),
-              write_bufs[0]);                // [確認_正常系] - crypto_buf から書き込むこと。
+    // [確認_正常系] - crypto_buf から書き込むこと。
+    EXPECT_EQ(static_cast<const void *>(ctx.crypto_buf), write_bufs[0]);
     EXPECT_EQ(expected, writes[0]);          // [確認_正常系] - 従来の手順と同じバイト列であること。
     EXPECT_EQ(1U, ctx.send_window.next_seq); // [確認_正常系] - 1 個の DATA の通番を消費すること。
 }
@@ -377,15 +377,15 @@ TEST_F(potrSendThreadTcpBatchTest, batch_write_failure_completes_all_entries_as_
     addMessage(5000U, 0x70U); // [状態] - 4 個の断片に分かれるメッセージを登録する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_tcp_send_all_locked(&ctx, 0, _, _, _, _)).WillOnce(Return(POTR_ERR_IO));
     // [Pre-Assert確認_異常系] - まとめた DATA の書き込みを 1 回試みること。
     // [Pre-Assert手順] - 書き込みの失敗を返す。
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete_failed(&ctx.send_queue, POTR_ERR_DISCONNECTED)).Times(4);
+    EXPECT_CALL(mock_porter, potr_internal_tcp_send_all_locked(&ctx, 0, _, _, _, _)).WillOnce(Return(POTR_ERR_IO));
     // [Pre-Assert確認_異常系] - 取り出した 4 件を POTR_ERR_DISCONNECTED の送信失敗として完了させること。
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(_)).Times(0);
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete_failed(&ctx.send_queue, POTR_ERR_DISCONNECTED)).Times(4);
     // [Pre-Assert確認_異常系] - 成功として完了させないこと。
-    EXPECT_CALL(mock_porter, potr_internal_window_send_push(_, _)).Times(0);
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(_)).Times(0);
     // [Pre-Assert確認_異常系] - 送信ウィンドウへ登録しないこと。
+    EXPECT_CALL(mock_porter, potr_internal_window_send_push(_, _)).Times(0);
 
     // Act
     // [サブ手順参照 名前=potrSendThreadTcpBatchTest.runQueue]
@@ -408,14 +408,14 @@ TEST_F(potrSendThreadTcpBatchTest, batch_seal_failure_writes_nothing)
     // [状態] - 3 個目の封緘で送出通番が尽きるようにする。
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_tcp_send_all_locked(_, _, _, _, _, _)).Times(0);
     // [Pre-Assert確認_異常系] - 封緘できたパケットも含めて書き込まないこと。
-    EXPECT_CALL(mock_porter, potr_internal_tcp_conn_request_close(&ctx, 0, 0U)).Times(1);
+    EXPECT_CALL(mock_porter, potr_internal_tcp_send_all_locked(_, _, _, _, _, _)).Times(0);
     // [Pre-Assert確認_異常系] - 封緘できなかった path へ閉じる要求を発行すること。
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete_failed(&ctx.send_queue, POTR_ERR_DISCONNECTED)).Times(4);
+    EXPECT_CALL(mock_porter, potr_internal_tcp_conn_request_close(&ctx, 0, 0U)).Times(1);
     // [Pre-Assert確認_異常系] - 取り出した 4 件を POTR_ERR_DISCONNECTED の送信失敗として完了させること。
-    EXPECT_CALL(mock_porter, potr_internal_window_send_push(_, _)).Times(0);
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete_failed(&ctx.send_queue, POTR_ERR_DISCONNECTED)).Times(4);
     // [Pre-Assert確認_異常系] - 送信ウィンドウへ登録しないこと。
+    EXPECT_CALL(mock_porter, potr_internal_window_send_push(_, _)).Times(0);
 
     // Act
     // [サブ手順参照 名前=potrSendThreadTcpBatchTest.runQueue]
@@ -469,19 +469,19 @@ TEST_F(potrSendThreadTcpBatchTest, two_paths_receive_same_packets)
     ASSERT_EQ(4U, second_path.size());  // [確認_正常系] - path 1 へ 4 個のパケットを書き込むこと。
     for (size_t i = 0U; i < 4U; ++i)
     {
-        EXPECT_EQ(first_path[i].seq_num, second_path[i].seq_num);
         // [確認_正常系 回数=4] - 両経路の i 番目のパケットの通番が一致すること。
-        EXPECT_EQ(0, std::memcmp(first_path[i].payload, second_path[i].payload, first_path[i].payload_len));
+        EXPECT_EQ(first_path[i].seq_num, second_path[i].seq_num);
         // [確認_正常系 回数=4] - 両経路の i 番目のパケットのペイロードが一致すること。
-        EXPECT_EQ(static_cast<uint64_t>(i), first_path[i].tx_counter);
+        EXPECT_EQ(0, std::memcmp(first_path[i].payload, second_path[i].payload, first_path[i].payload_len));
         // [確認_正常系 回数=4] - path 0 の送出通番が 0 から続けて割り当てられること。
-        EXPECT_EQ(static_cast<uint64_t>(4U + i), second_path[i].tx_counter);
+        EXPECT_EQ(static_cast<uint64_t>(i), first_path[i].tx_counter);
         // [確認_正常系 回数=4] - path 1 の送出通番が path 0 の後に続けて割り当てられること。
+        EXPECT_EQ(static_cast<uint64_t>(4U + i), second_path[i].tx_counter);
     }
     for (size_t i = 0U; i < 8U; ++i)
     {
-        EXPECT_EQ(POTR_OK, replay_results[i]);
         // [確認_正常系 回数=8] - 経路間で順序が入れ替わって届いても、重複検出がすべて受け入れること。
+        EXPECT_EQ(POTR_OK, replay_results[i]);
     }
     EXPECT_EQ(4U, ctx.send_window.next_seq); // [確認_正常系] - 4 個の DATA の通番を 1 回だけ消費すること。
 
@@ -505,8 +505,8 @@ TEST_F(potrSendThreadTcpBatchTest, two_paths_full_path_is_skipped_as_before)
     addMessage(5000U, 0x90U); // [状態] - 4 個の断片に分かれるメッセージを登録する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(4);
     // [Pre-Assert確認_正常系] - 取り出した 4 件を成功として完了させること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(4);
 
     // Act
     // [サブ手順参照 名前=potrSendThreadTcpBatchTest.runQueue]

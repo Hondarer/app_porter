@@ -84,8 +84,8 @@ TEST(threadRecvHealthTest, service_disabled)
             SetArgPointee<2>(cplat_timespan{0, 100000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - 受信済みセッションと監視期限を指定する。
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // Pre-Assert
     InSequence sequence;
     EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -147,8 +147,8 @@ TEST(threadRecvHealthTest, service_before)
             SetArgPointee<2>(cplat_timespan{0, 99000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 99000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - 受信済みセッションと監視期限を指定する。
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // Pre-Assert
     InSequence sequence;
     EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -210,8 +210,8 @@ TEST(threadRecvHealthTest, service_at_deadline)
             SetArgPointee<2>(cplat_timespan{0, 100000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - 受信済みセッションと監視期限を指定する。
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // Pre-Assert
     InSequence sequence;
     EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -273,8 +273,8 @@ TEST(threadRecvHealthTest, service_after_deadline)
             SetArgPointee<2>(cplat_timespan{0, 101000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 101000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - 受信済みセッションと監視期限を指定する。
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // Pre-Assert
     InSequence sequence;
     EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -326,8 +326,8 @@ TEST(threadRecvHealthTest, service_zero_time_last_recv_is_judged_by_elapsed_time
                 out->tv_nsec = 0;
                 return CPLAT_OK;
             }); // [状態] - cplat_monotonic_time_now() から、出力引数に 1 秒 0 ナノ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - 秒 0・ナノ秒 0 の時刻に受信し、現在が 1 [s] で、監視期限が 100 [ms] の状態とする。
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // Pre-Assert
     EXPECT_CALL(mock_porter, thread_recv_disconnect_service_all_paths(&ctx))
         .Times(1); // [Pre-Assert確認_正常系] - 秒 0 の受信時刻から期限を過ぎたため、サービスを切断すること。
@@ -336,8 +336,8 @@ TEST(threadRecvHealthTest, service_zero_time_last_recv_is_judged_by_elapsed_time
     // Assert
     EXPECT_EQ(0, ctx.peer_port[0]); // [確認_正常系] - 秒 0 の受信時刻から経路の期限を判定し、ポートを解除すること。
     EXPECT_EQ(0, ctx.peer_session_known); // [確認_正常系] - 秒 0 の受信時刻から期限を判定し、セッションを解除すること。
-    EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(
-        &ctx.last_recv_at)); // [確認_正常系] - 切断の後に最終受信時刻を未設定にすること。
+    // [確認_正常系] - 切断の後に最終受信時刻を未設定にすること。
+    EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(&ctx.last_recv_at));
 }
 
 TEST(threadRecvHealthTest, service_inactive_service)
@@ -376,8 +376,8 @@ TEST(threadRecvHealthTest, service_inactive_service)
             SetArgPointee<2>(cplat_timespan{0, 100000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - 受信済みセッションと監視期限を指定する。
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // Pre-Assert
     InSequence sequence;
     EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -433,8 +433,8 @@ TEST(threadRecvHealthTest, peers_disabled)
             SetArgPointee<2>(cplat_timespan{0, 100000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - ピアとパスの受信時刻、監視状態を指定する。
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // Pre-Assert
     InSequence sequence;
     EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.peers_mutex, _))
@@ -487,14 +487,13 @@ TEST(threadRecvHealthTest, peers_before)
             SetArgPointee<2>(cplat_timespan{0, 99000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 99000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - ピアとパスの受信時刻、監視状態を指定する。
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // Pre-Assert
     InSequence sequence;
-    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.peers_mutex, _))
-        .Times(1)
-        .WillRepeatedly(Return(CPLAT_OK)); // [Pre-Assert確認_正常系] - 有効時だけピアのロックを取得すること。
+    // [Pre-Assert確認_正常系] - 有効時だけピアのロックを取得すること。
     // [Pre-Assert手順] - ロック取得成功を返す。
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.peers_mutex, _)).Times(1).WillRepeatedly(Return(CPLAT_OK));
     EXPECT_CALL(mock_porter, potr_internal_peer_path_clear(&ctx, &peer, 0))
         .Times(0); // [Pre-Assert確認_正常系] - 期限に達したパスだけを解除すること。
     EXPECT_CALL(mock_porter, thread_recv_sync_path_state(_))
@@ -503,10 +502,9 @@ TEST(threadRecvHealthTest, peers_before)
         .Times(0); // [Pre-Assert確認_正常系] - ピア期限到達時だけ切断すること。
     EXPECT_CALL(mock_porter, potr_internal_peer_free(&ctx, &peer))
         .Times(0); // [Pre-Assert確認_正常系] - 切断したピアを解放すること。
-    EXPECT_CALL(mock_cplat, cplat_local_lock_unlock(ctx.peers_mutex))
-        .Times(1)
-        .WillRepeatedly(Return()); // [Pre-Assert確認_正常系] - 起床前にロックを解放すること。
+    // [Pre-Assert確認_正常系] - 起床前にロックを解放すること。
     // [Pre-Assert手順] - ロック解放成功を返す。
+    EXPECT_CALL(mock_cplat, cplat_local_lock_unlock(ctx.peers_mutex)).Times(1).WillRepeatedly(Return());
     EXPECT_CALL(mock_porter, potr_internal_health_thread_wake(&ctx))
         .Times(0); // [Pre-Assert確認_正常系] - ロック解放後に変化を通知すること。
     // Act
@@ -545,14 +543,13 @@ TEST(threadRecvHealthTest, peers_at_deadline)
             SetArgPointee<2>(cplat_timespan{0, 100000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - ピアとパスの受信時刻、監視状態を指定する。
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // Pre-Assert
     InSequence sequence;
-    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.peers_mutex, _))
-        .Times(1)
-        .WillRepeatedly(Return(CPLAT_OK)); // [Pre-Assert確認_正常系] - 有効時だけピアのロックを取得すること。
+    // [Pre-Assert確認_正常系] - 有効時だけピアのロックを取得すること。
     // [Pre-Assert手順] - ロック取得成功を返す。
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.peers_mutex, _)).Times(1).WillRepeatedly(Return(CPLAT_OK));
     EXPECT_CALL(mock_porter, potr_internal_peer_path_clear(&ctx, &peer, 0))
         .Times(1); // [Pre-Assert確認_正常系] - 期限に達したパスだけを解除すること。
     EXPECT_CALL(mock_porter, thread_recv_sync_path_state(_))
@@ -561,10 +558,9 @@ TEST(threadRecvHealthTest, peers_at_deadline)
         .Times(1); // [Pre-Assert確認_正常系] - ピア期限到達時だけ切断すること。
     EXPECT_CALL(mock_porter, potr_internal_peer_free(&ctx, &peer))
         .Times(1); // [Pre-Assert確認_正常系] - 切断したピアを解放すること。
-    EXPECT_CALL(mock_cplat, cplat_local_lock_unlock(ctx.peers_mutex))
-        .Times(1)
-        .WillRepeatedly(Return()); // [Pre-Assert確認_正常系] - 起床前にロックを解放すること。
+    // [Pre-Assert確認_正常系] - 起床前にロックを解放すること。
     // [Pre-Assert手順] - ロック解放成功を返す。
+    EXPECT_CALL(mock_cplat, cplat_local_lock_unlock(ctx.peers_mutex)).Times(1).WillRepeatedly(Return());
     EXPECT_CALL(mock_porter, potr_internal_health_thread_wake(&ctx))
         .Times(1); // [Pre-Assert確認_正常系] - ロック解放後に変化を通知すること。
     // Act
@@ -603,14 +599,13 @@ TEST(threadRecvHealthTest, peers_after_deadline)
             SetArgPointee<2>(cplat_timespan{0, 101000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 101000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - ピアとパスの受信時刻、監視状態を指定する。
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // Pre-Assert
     InSequence sequence;
-    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.peers_mutex, _))
-        .Times(1)
-        .WillRepeatedly(Return(CPLAT_OK)); // [Pre-Assert確認_正常系] - 有効時だけピアのロックを取得すること。
+    // [Pre-Assert確認_正常系] - 有効時だけピアのロックを取得すること。
     // [Pre-Assert手順] - ロック取得成功を返す。
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.peers_mutex, _)).Times(1).WillRepeatedly(Return(CPLAT_OK));
     EXPECT_CALL(mock_porter, potr_internal_peer_path_clear(&ctx, &peer, 0))
         .Times(1); // [Pre-Assert確認_正常系] - 期限に達したパスだけを解除すること。
     EXPECT_CALL(mock_porter, thread_recv_sync_path_state(_))
@@ -619,10 +614,9 @@ TEST(threadRecvHealthTest, peers_after_deadline)
         .Times(1); // [Pre-Assert確認_正常系] - ピア期限到達時だけ切断すること。
     EXPECT_CALL(mock_porter, potr_internal_peer_free(&ctx, &peer))
         .Times(1); // [Pre-Assert確認_正常系] - 切断したピアを解放すること。
-    EXPECT_CALL(mock_cplat, cplat_local_lock_unlock(ctx.peers_mutex))
-        .Times(1)
-        .WillRepeatedly(Return()); // [Pre-Assert確認_正常系] - 起床前にロックを解放すること。
+    // [Pre-Assert確認_正常系] - 起床前にロックを解放すること。
     // [Pre-Assert手順] - ロック解放成功を返す。
+    EXPECT_CALL(mock_cplat, cplat_local_lock_unlock(ctx.peers_mutex)).Times(1).WillRepeatedly(Return());
     EXPECT_CALL(mock_porter, potr_internal_health_thread_wake(&ctx))
         .Times(1); // [Pre-Assert確認_正常系] - ロック解放後に変化を通知すること。
     // Act
@@ -661,14 +655,13 @@ TEST(threadRecvHealthTest, peers_inactive_peer)
             SetArgPointee<2>(cplat_timespan{0, 100000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - ピアとパスの受信時刻、監視状態を指定する。
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // Pre-Assert
     InSequence sequence;
-    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.peers_mutex, _))
-        .Times(1)
-        .WillRepeatedly(Return(CPLAT_OK)); // [Pre-Assert確認_正常系] - 有効時だけピアのロックを取得すること。
+    // [Pre-Assert確認_正常系] - 有効時だけピアのロックを取得すること。
     // [Pre-Assert手順] - ロック取得成功を返す。
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.peers_mutex, _)).Times(1).WillRepeatedly(Return(CPLAT_OK));
     EXPECT_CALL(mock_porter, potr_internal_peer_path_clear(&ctx, &peer, 0))
         .Times(0); // [Pre-Assert確認_正常系] - 期限に達したパスだけを解除すること。
     EXPECT_CALL(mock_porter, thread_recv_sync_path_state(_))
@@ -677,10 +670,9 @@ TEST(threadRecvHealthTest, peers_inactive_peer)
         .Times(0); // [Pre-Assert確認_正常系] - ピア期限到達時だけ切断すること。
     EXPECT_CALL(mock_porter, potr_internal_peer_free(&ctx, &peer))
         .Times(0); // [Pre-Assert確認_正常系] - 切断したピアを解放すること。
-    EXPECT_CALL(mock_cplat, cplat_local_lock_unlock(ctx.peers_mutex))
-        .Times(1)
-        .WillRepeatedly(Return()); // [Pre-Assert確認_正常系] - 起床前にロックを解放すること。
+    // [Pre-Assert確認_正常系] - 起床前にロックを解放すること。
     // [Pre-Assert手順] - ロック解放成功を返す。
+    EXPECT_CALL(mock_cplat, cplat_local_lock_unlock(ctx.peers_mutex)).Times(1).WillRepeatedly(Return());
     EXPECT_CALL(mock_porter, potr_internal_health_thread_wake(&ctx))
         .Times(0); // [Pre-Assert確認_正常系] - ロック解放後に変化を通知すること。
     // Act
@@ -719,14 +711,13 @@ TEST(threadRecvHealthTest, peers_dead_peer)
             SetArgPointee<2>(cplat_timespan{0, 100000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - ピアとパスの受信時刻、監視状態を指定する。
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // Pre-Assert
     InSequence sequence;
-    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.peers_mutex, _))
-        .Times(1)
-        .WillRepeatedly(Return(CPLAT_OK)); // [Pre-Assert確認_正常系] - 有効時だけピアのロックを取得すること。
+    // [Pre-Assert確認_正常系] - 有効時だけピアのロックを取得すること。
     // [Pre-Assert手順] - ロック取得成功を返す。
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.peers_mutex, _)).Times(1).WillRepeatedly(Return(CPLAT_OK));
     EXPECT_CALL(mock_porter, potr_internal_peer_path_clear(&ctx, &peer, 0))
         .Times(0); // [Pre-Assert確認_正常系] - 期限に達したパスだけを解除すること。
     EXPECT_CALL(mock_porter, thread_recv_sync_path_state(_))
@@ -735,10 +726,9 @@ TEST(threadRecvHealthTest, peers_dead_peer)
         .Times(0); // [Pre-Assert確認_正常系] - ピア期限到達時だけ切断すること。
     EXPECT_CALL(mock_porter, potr_internal_peer_free(&ctx, &peer))
         .Times(0); // [Pre-Assert確認_正常系] - 切断したピアを解放すること。
-    EXPECT_CALL(mock_cplat, cplat_local_lock_unlock(ctx.peers_mutex))
-        .Times(1)
-        .WillRepeatedly(Return()); // [Pre-Assert確認_正常系] - 起床前にロックを解放すること。
+    // [Pre-Assert確認_正常系] - 起床前にロックを解放すること。
     // [Pre-Assert手順] - ロック解放成功を返す。
+    EXPECT_CALL(mock_cplat, cplat_local_lock_unlock(ctx.peers_mutex)).Times(1).WillRepeatedly(Return());
     EXPECT_CALL(mock_porter, potr_internal_health_thread_wake(&ctx))
         .Times(0); // [Pre-Assert確認_正常系] - ロック解放後に変化を通知すること。
     // Act
@@ -777,14 +767,13 @@ TEST(threadRecvHealthTest, peers_path_only)
             SetArgPointee<2>(cplat_timespan{0, 100000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - ピアとパスの受信時刻、監視状態を指定する。
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // Pre-Assert
     InSequence sequence;
-    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.peers_mutex, _))
-        .Times(1)
-        .WillRepeatedly(Return(CPLAT_OK)); // [Pre-Assert確認_正常系] - 有効時だけピアのロックを取得すること。
+    // [Pre-Assert確認_正常系] - 有効時だけピアのロックを取得すること。
     // [Pre-Assert手順] - ロック取得成功を返す。
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.peers_mutex, _)).Times(1).WillRepeatedly(Return(CPLAT_OK));
     EXPECT_CALL(mock_porter, potr_internal_peer_path_clear(&ctx, &peer, 0))
         .Times(1); // [Pre-Assert確認_正常系] - 期限に達したパスだけを解除すること。
     EXPECT_CALL(mock_porter, thread_recv_sync_path_state(_))
@@ -793,10 +782,9 @@ TEST(threadRecvHealthTest, peers_path_only)
         .Times(0); // [Pre-Assert確認_正常系] - ピア期限到達時だけ切断すること。
     EXPECT_CALL(mock_porter, potr_internal_peer_free(&ctx, &peer))
         .Times(0); // [Pre-Assert確認_正常系] - 切断したピアを解放すること。
-    EXPECT_CALL(mock_cplat, cplat_local_lock_unlock(ctx.peers_mutex))
-        .Times(1)
-        .WillRepeatedly(Return()); // [Pre-Assert確認_正常系] - 起床前にロックを解放すること。
+    // [Pre-Assert確認_正常系] - 起床前にロックを解放すること。
     // [Pre-Assert手順] - ロック解放成功を返す。
+    EXPECT_CALL(mock_cplat, cplat_local_lock_unlock(ctx.peers_mutex)).Times(1).WillRepeatedly(Return());
     EXPECT_CALL(mock_porter, potr_internal_health_thread_wake(&ctx))
         .Times(1); // [Pre-Assert確認_正常系] - ロック解放後に変化を通知すること。
     // Act
@@ -912,10 +900,9 @@ TEST(threadRecvHealthTest, tcp_immediate_ping_failure_traces_warning)
     set_health_interval(ctx, 0);
     // [状態] - 定周期の health を使わない TCP の通信方式を指定する。
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_tcp_send_ping_now(&ctx, 0))
-        .WillOnce(Return(
-            POTR_ERR_IO)); // [Pre-Assert確認_異常系] - potr_internal_tcp_send_ping_now() が &ctx、0 を指定して 1 回呼び出されること。
-                           // [Pre-Assert手順] - potr_internal_tcp_send_ping_now() から POTR_ERR_IO を返す。
+    // [Pre-Assert確認_異常系] - potr_internal_tcp_send_ping_now() が &ctx、0 を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - potr_internal_tcp_send_ping_now() から POTR_ERR_IO を返す。
+    EXPECT_CALL(mock_porter, potr_internal_tcp_send_ping_now(&ctx, 0)).WillOnce(Return(POTR_ERR_IO));
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
         .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
@@ -938,10 +925,9 @@ TEST(threadRecvHealthTest, tcp_immediate_ping_disconnected_does_not_trace_warnin
     set_health_interval(ctx, 0);
     // [状態] - 定周期の health を使わない TCP の通信方式を指定する。
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_tcp_send_ping_now(&ctx, 0))
-        .WillOnce(Return(
-            POTR_ERR_DISCONNECTED)); // [Pre-Assert確認_正常系] - potr_internal_tcp_send_ping_now() が &ctx、0 を指定して 1 回呼び出されること。
+    // [Pre-Assert確認_正常系] - potr_internal_tcp_send_ping_now() が &ctx、0 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - potr_internal_tcp_send_ping_now() から POTR_ERR_DISCONNECTED を返す。
+    EXPECT_CALL(mock_porter, potr_internal_tcp_send_ping_now(&ctx, 0)).WillOnce(Return(POTR_ERR_DISCONNECTED));
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
         .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, _, _))
@@ -1000,22 +986,21 @@ TEST(threadRecvHealthTest, clock_failure_preserves_path_state)
     ctx.peer_port[0] = 123;
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillOnce(Return(CPLAT_ERR_UNKNOWN));
     // [Pre-Assert確認_異常系] - cplat_monotonic_time_now() が 1 回呼び出されること。(監視用の時計を取得することの確認)
     // [Pre-Assert手順] - cplat_monotonic_time_now() から CPLAT_ERR_UNKNOWN を返す。
-    EXPECT_CALL(mock_porter, thread_recv_disconnect_service_all_paths(_)).Times(0);
+    EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillOnce(Return(CPLAT_ERR_UNKNOWN));
     // [Pre-Assert確認_異常系] - thread_recv_disconnect_service_all_paths() が呼び出されないこと。(不正な時刻で切断を判断しないことの確認)
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_abort(&ctx.send_queue, POTR_ERR_IO)).Times(1);
+    EXPECT_CALL(mock_porter, thread_recv_disconnect_service_all_paths(_)).Times(0);
     // [Pre-Assert確認_異常系] - potr_internal_send_queue_abort() が &ctx.send_queue、POTR_ERR_IO を指定して 1 回呼び出されること。(送信キューの待機を解除することの確認)
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_abort(&ctx.send_queue, POTR_ERR_IO)).Times(1);
 
     // Act
     thread_recv_health_check_service(&slot); // [手順] - 監視中の時刻取得を失敗させる。
 
     // Assert
-    EXPECT_EQ(POTR_ERR_IO, cplat_atomic_load_i32(
-                               &ctx.fatal_error,
-                               CPLAT_MEMORY_ORDER_ACQUIRE)); // [確認_異常系] - 呼び出し元へ入出力失敗を通知すること。
-    EXPECT_EQ(123, ctx.peer_port[0]);                        // [確認_異常系] - パス状態を変更しないこと。
+    // [確認_異常系] - 呼び出し元へ入出力失敗を通知すること。
+    EXPECT_EQ(POTR_ERR_IO, cplat_atomic_load_i32(&ctx.fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE));
+    EXPECT_EQ(123, ctx.peer_port[0]); // [確認_異常系] - パス状態を変更しないこと。
 }
 
 // 妨げ記録もキュー満杯記録もない場合はロックや収集を行わずにゼロ時刻を返すことの確認
@@ -1028,18 +1013,18 @@ TEST(threadRecvHealthTest, slow_peers_idle_returns_zero_without_locking)
     ctx.is_multi_peer = 1;
     // [状態] - N:1 サーバーで flow_blocking_peers と flow_queue_full_pending が 0 のコンテキストを用意する。
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_flow_control_collect_slow_peers_locked(_, _, _, _, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - 妨げ記録がないため収集関数が呼ばれないこと。
-    EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(_, _)).Times(0);
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_collect_slow_peers_locked(_, _, _, _, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - 切断通知が呼ばれないこと。
-    EXPECT_CALL(mock_porter, potr_internal_peer_free(_, _)).Times(0);
+    EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(_, _)).Times(0);
     // [Pre-Assert確認_正常系] - ピア解放が呼ばれないこと。
+    EXPECT_CALL(mock_porter, potr_internal_peer_free(_, _)).Times(0);
     // Act
     potr_internal_optional_monotonic_time next = thread_recv_health_check_slow_peers(&ctx, monotonic_ms(1000));
     // [手順] - 時刻 1000 [ms] で遅いピアの確認を呼ぶ。
     // Assert
-    EXPECT_FALSE(
-        potr_internal_optional_monotonic_time_is_set(&next)); // [確認_正常系] - 次回確認時刻が未設定であること。
+    // [確認_正常系] - 次回確認時刻が未設定であること。
+    EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(&next));
 }
 
 // 猶予時間に達した遅いピアをヘルス チェックのタイムアウトと同じ手順で切断し、送信側を起床させることの確認
@@ -1075,27 +1060,27 @@ TEST(threadRecvHealthTest, slow_peers_disconnects_same_as_health_timeout)
             }); // [状態] - 収集関数がピア 42 (積算 200 [ms]) と次回確認時刻 1250 を返すようにする。
     // Pre-Assert
     InSequence seq;
-    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(lock, _)).Times(1).WillOnce(Return(CPLAT_OK));
     // [Pre-Assert確認_正常系] - peers_mutex を取得すること。
     // [Pre-Assert手順] - cplat_local_lock_lock() から CPLAT_OK を返す。
-    EXPECT_CALL(mock_porter, potr_internal_flow_control_collect_slow_peers_locked(&ctx, _, _, _, _, _)).Times(1);
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(lock, _)).Times(1).WillOnce(Return(CPLAT_OK));
     // [Pre-Assert確認_正常系] - peers_mutex 保持下で切断対象を収集すること。
-    EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(&ctx, &peer)).Times(1);
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_collect_slow_peers_locked(&ctx, _, _, _, _, _)).Times(1);
     // [Pre-Assert確認_正常系] - ヘルス チェックのタイムアウトと同じ切断通知を呼ぶこと。
-    EXPECT_CALL(mock_porter, potr_internal_peer_free(&ctx, &peer)).Times(1);
+    EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(&ctx, &peer)).Times(1);
     // [Pre-Assert確認_正常系] - 切断通知の後にピアを解放すること。
-    EXPECT_CALL(mock_cplat, cplat_local_lock_unlock(lock)).Times(1).WillOnce(Return());
+    EXPECT_CALL(mock_porter, potr_internal_peer_free(&ctx, &peer)).Times(1);
     // [Pre-Assert確認_正常系] - peers_mutex を解放すること。
     // [Pre-Assert手順] - cplat_local_lock_unlock() から戻る。
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_wake_flow(&ctx.send_queue)).Times(1);
+    EXPECT_CALL(mock_cplat, cplat_local_lock_unlock(lock)).Times(1).WillOnce(Return());
     // [Pre-Assert確認_正常系] - ロック解放後に送信キューの待機を起床させること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_wake_flow(&ctx.send_queue)).Times(1);
     // Act
     potr_internal_optional_monotonic_time next = thread_recv_health_check_slow_peers(&ctx, monotonic_ms(1200));
     // [手順] - 時刻 1200 [ms] で遅いピアの切断確認を呼ぶ。
     // Assert
     EXPECT_TRUE(same_time(monotonic_ms(1250), next)); // [確認_正常系] - 次回確認時刻 1250 [ms] が返ること。
-    EXPECT_EQ(0U, peer.remote_path_ping_state[0]);
     // [確認_正常系] - ヘルス チェックのタイムアウトと同じく remote_path_ping_state が 0 クリアされること。
+    EXPECT_EQ(0U, peer.remote_path_ping_state[0]);
 }
 
 // 次の判定予定時刻に達する前はロックと走査を省き、判定間隔の上限が POTR_INTERNAL_FLOW_RECHECK_MS を超えないことの確認
@@ -1127,10 +1112,10 @@ TEST(threadRecvHealthTest, slow_peers_skips_scan_before_next_check_and_clamps_in
                 return 0U;
             }); // [状態] - 収集関数が 200 [ms] 後を返すようにする (POTR_INTERNAL_FLOW_RECHECK_MS を超える値)。
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(lock, _)).Times(2);
     // [Pre-Assert確認_正常系] - 初回と予定時刻到達後の 2 回だけロックを取得すること (間隔内の呼び出しは省く)。
-    EXPECT_CALL(mock_porter, potr_internal_flow_control_collect_slow_peers_locked(&ctx, _, _, _, _, _)).Times(2);
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(lock, _)).Times(2);
     // [Pre-Assert確認_正常系] - 初回 (1000) と予定時刻到達後 (1050) の 2 回だけ収集が呼ばれること。
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_collect_slow_peers_locked(&ctx, _, _, _, _, _)).Times(2);
     // Act
     potr_internal_optional_monotonic_time next1 = thread_recv_health_check_slow_peers(&ctx, monotonic_ms(1000));
     // [手順] - 時刻 1000 [ms] で初回判定する。
@@ -1139,12 +1124,12 @@ TEST(threadRecvHealthTest, slow_peers_skips_scan_before_next_check_and_clamps_in
     potr_internal_optional_monotonic_time next3 = thread_recv_health_check_slow_peers(&ctx, monotonic_ms(1050));
     // [手順] - 予定時刻 (1050 [ms]) で呼ぶ。
     // Assert
-    EXPECT_TRUE(same_time(monotonic_ms(1050), next1));
     // [確認_正常系] - 200 [ms] 後の値を再確認間隔 50 [ms] で上限丸めすること。
-    EXPECT_TRUE(
-        same_time(next1.value, next2)); // [確認_正常系] - 間隔内の呼び出しでは前回の予定時刻をそのまま返すこと。
-    EXPECT_TRUE(same_time(monotonic_ms(1100), next3));
+    EXPECT_TRUE(same_time(monotonic_ms(1050), next1));
+    // [確認_正常系] - 間隔内の呼び出しでは前回の予定時刻をそのまま返すこと。
+    EXPECT_TRUE(same_time(next1.value, next2));
     // [確認_正常系] - 予定時刻到達後の呼び出しで次の予定時刻へ進むこと。
+    EXPECT_TRUE(same_time(monotonic_ms(1100), next3));
 }
 
 // 判定予定時刻に達する前でも、妨げの記録が新しく増えた場合とキュー満杯が新しく記録された場合は即座に判定することの確認
@@ -1179,10 +1164,10 @@ TEST(threadRecvHealthTest, slow_peers_scans_immediately_on_new_blocking_or_queue
                 return 0U;
             }); // [状態] - 収集関数が再確認間隔 50 [ms] 後を返すようにする。
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(lock, _)).Times(3);
     // [Pre-Assert確認_正常系] - 初回、妨げ増加時、キュー満杯新規記録時の 3 回ロックを取得すること。
-    EXPECT_CALL(mock_porter, potr_internal_flow_control_collect_slow_peers_locked(&ctx, _, _, _, _, _)).Times(3);
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(lock, _)).Times(3);
     // [Pre-Assert確認_正常系] - 予定時刻未満でも新しい記録のたびに即座に収集が呼ばれること。
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_collect_slow_peers_locked(&ctx, _, _, _, _, _)).Times(3);
     // Act
     potr_internal_optional_monotonic_time next1 = thread_recv_health_check_slow_peers(&ctx, monotonic_ms(1000));
     // [手順] - 時刻 1000 [ms] で初回判定する (次回 1050 [ms])。
@@ -1237,24 +1222,22 @@ TEST(threadRecvHealthTest, slow_peers_records_disconnected_session_before_free)
         .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat,
                 cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr("reject=2.000000000s")))
-        .Times(1);
-    // [Pre-Assert確認_正常系] - 切断の WARNING に受け入れない期間 (reject=2.000000000s) が含まれること。
+        .Times(1); // [Pre-Assert確認_正常系] - 切断の WARNING に受け入れない期間 (reject=2.000000000s) が含まれること。
     {
         InSequence seq;
-        EXPECT_CALL(mock_cplat, cplat_local_lock_lock(lock, _)).Times(1).WillOnce(Return(CPLAT_OK));
         // [Pre-Assert確認_正常系] - peers_mutex を取得すること。
         // [Pre-Assert手順] - cplat_local_lock_lock() から CPLAT_OK を返す。
-        EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(&ctx, &peer)).Times(1);
+        EXPECT_CALL(mock_cplat, cplat_local_lock_lock(lock, _)).Times(1).WillOnce(Return(CPLAT_OK));
         // [Pre-Assert確認_正常系] - 切断通知を呼ぶこと。
+        EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(&ctx, &peer)).Times(1);
         EXPECT_CALL(mock_porter,
                     potr_internal_flow_control_slow_peer_record_locked(&ctx, 777U, &peer.peer_session_ts, _))
-            .Times(1);
-        // [Pre-Assert確認_正常系] - ピアを解放する前に、セッションと切断時刻を拒否表へ記録すること。
-        EXPECT_CALL(mock_porter, potr_internal_peer_free(&ctx, &peer)).Times(1);
+            .Times(1); // [Pre-Assert確認_正常系] - ピアを解放する前に、セッションと切断時刻を拒否表へ記録すること。
         // [Pre-Assert確認_正常系] - 記録の後にピアを解放すること。
-        EXPECT_CALL(mock_cplat, cplat_local_lock_unlock(lock)).Times(1).WillOnce(Return());
+        EXPECT_CALL(mock_porter, potr_internal_peer_free(&ctx, &peer)).Times(1);
         // [Pre-Assert確認_正常系] - peers_mutex を解放すること。
         // [Pre-Assert手順] - cplat_local_lock_unlock() から戻る。
+        EXPECT_CALL(mock_cplat, cplat_local_lock_unlock(lock)).Times(1).WillOnce(Return());
     }
     // Act
     potr_internal_optional_monotonic_time next = thread_recv_health_check_slow_peers(&ctx, monotonic_ms(1200));
@@ -1308,12 +1291,12 @@ TEST(threadRecvHealthTest, health_timeout_does_not_record_slow_peer_reject)
         .WillByDefault(
             Return()); // [状態] - lock を指定した cplat_local_lock_unlock() から戻るように既定動作を設定する。
     // Pre-Assert
-    EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(&ctx, &peers[0])).Times(1);
     // [Pre-Assert確認_正常系] - タイムアウトで切断通知を呼ぶこと。
-    EXPECT_CALL(mock_porter, potr_internal_peer_free(&ctx, &peers[0])).Times(1);
+    EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(&ctx, &peers[0])).Times(1);
     // [Pre-Assert確認_正常系] - タイムアウトでピアを解放すること。
-    EXPECT_CALL(mock_porter, potr_internal_flow_control_slow_peer_record_locked(_, _, _, _)).Times(0);
+    EXPECT_CALL(mock_porter, potr_internal_peer_free(&ctx, &peers[0])).Times(1);
     // [Pre-Assert確認_正常系] - ヘルス チェックのタイムアウトでは拒否表へ記録しないこと。
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_slow_peer_record_locked(_, _, _, _)).Times(0);
     // Act
     thread_recv_health_check_peers(&ctx); // [手順] - N:1 のヘルス チェック タイムアウト確認を呼ぶ。
     // Assert
@@ -1356,8 +1339,8 @@ TEST(threadRecvHealthTest, service_sender_keeps_fixed_dest_addr_on_timeout)
             SetArgPointee<2>(cplat_timespan{0, 100000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - src_addr が空で src_port が 0 の UNICAST_BIDIR SENDER で、固定宛先を設定した状態を用意する。
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
 
     // Pre-Assert
     EXPECT_CALL(mock_porter, thread_recv_sync_path_state(&slot))
@@ -1375,8 +1358,8 @@ TEST(threadRecvHealthTest, service_sender_keeps_fixed_dest_addr_on_timeout)
     EXPECT_EQ(0x0100007fU, ctx.dest_addr[0].address); // [確認_正常系] - SENDER の固定宛先アドレスを保持すること。
     EXPECT_EQ(31000, ctx.dest_addr[0].port);          // [確認_正常系] - SENDER の固定宛先ポートを保持すること。
     EXPECT_EQ(0, ctx.peer_session_known);             // [確認_正常系] - セッション既知フラグを初期化すること。
-    EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(
-        &ctx.last_recv_at)); // [確認_正常系] - 最終受信時刻をクリアすること。
+    // [確認_正常系] - 最終受信時刻をクリアすること。
+    EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(&ctx.last_recv_at));
 }
 
 // 固定の src_addr と src_port を持つ UNICAST_BIDIR RECEIVER は経路タイムアウト後に宛先を保持することの確認
@@ -1414,8 +1397,8 @@ TEST(threadRecvHealthTest, service_receiver_fixed_addr_and_port_preserved_on_tim
             SetArgPointee<2>(cplat_timespan{0, 100000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - src_addr と src_port の両方が設定で固定の UNICAST_BIDIR RECEIVER を用意する。
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
 
     // Pre-Assert
     EXPECT_CALL(mock_porter, thread_recv_sync_path_state(&slot))
@@ -1466,8 +1449,8 @@ TEST(threadRecvHealthTest, service_receiver_fixed_addr_learned_port_clears_only_
             SetArgPointee<2>(cplat_timespan{0, 100000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - src_addr が固定で src_port が 0 の UNICAST_BIDIR RECEIVER を用意する。
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
 
     // Pre-Assert
     EXPECT_CALL(mock_porter, thread_recv_sync_path_state(&slot))
@@ -1523,34 +1506,32 @@ TEST(threadRecvHealthTest, service_full_disconnect_runs_once_when_sync_drops_hea
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _))
         .WillByDefault(Return(1)); // [状態] - thread_recv_set_path_ping_state() から 1 を返すように既定動作を設定する。
-    ON_CALL(mock_porter, thread_recv_set_all_path_ping_states(_, _, _)).WillByDefault(Return(1));
     // [状態] - 経路状態の同期で health_alive が 1 から 0 へ落ちる 1 経路のサービスを用意する。
+    ON_CALL(mock_porter, thread_recv_set_all_path_ping_states(_, _, _)).WillByDefault(Return(1));
 
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
         .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat,
                 cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr("DISCONNECTED (timeout")))
-        .Times(1);
-    // [Pre-Assert確認_正常系] - タイムアウト切断の WARNING が 1 回だけ記録されること。
+        .Times(1); // [Pre-Assert確認_正常系] - タイムアウト切断の WARNING が 1 回だけ記録されること。
     {
         InSequence sequence;
+        // [Pre-Assert確認_正常系] - 経路同期が 1 回だけ呼ばれること。
+        // [Pre-Assert手順] - 経路同期の副作用として health_alive を 0 へ更新する。
         EXPECT_CALL(mock_porter, thread_recv_sync_path_state(&slot))
             .Times(1)
             .WillOnce([&](thread_recv_slot *)
                       { cplat_atomic_store_i32(&ctx.health_alive, 0, CPLAT_MEMORY_ORDER_RELEASE); });
-        // [Pre-Assert確認_正常系] - 経路同期が 1 回だけ呼ばれること。
-        // [Pre-Assert手順] - 経路同期の副作用として health_alive を 0 へ更新する。
         EXPECT_CALL(mock_porter,
                     thread_recv_set_all_path_ping_states(ctx.path_ping_state, POTR_MAX_PATH, POTR_PING_STATE_UNDEFINED))
-            .Times(1);
-        // [Pre-Assert確認_正常系] - 全経路の PING 受信状態を不定へ 1 回戻すこと。
-        EXPECT_CALL(mock_porter, thread_recv_disconnect_service_all_paths(&ctx)).Times(1);
+            .Times(1); // [Pre-Assert確認_正常系] - 全経路の PING 受信状態を不定へ 1 回戻すこと。
         // [Pre-Assert確認_正常系] - サービス全体の切断処理が 1 回だけ呼ばれること。
-        EXPECT_CALL(mock_porter, potr_internal_window_init(&ctx.recv_window, 0, _, _)).Times(1);
+        EXPECT_CALL(mock_porter, thread_recv_disconnect_service_all_paths(&ctx)).Times(1);
         // [Pre-Assert確認_正常系] - 受信ウィンドウの初期化が 1 回だけ呼ばれること。
-        EXPECT_CALL(mock_porter, thread_recv_wake_udp_interrupt_ping(&ctx, 1)).Times(1);
+        EXPECT_CALL(mock_porter, potr_internal_window_init(&ctx.recv_window, 0, _, _)).Times(1);
         // [Pre-Assert確認_正常系] - 割り込み PING の起床が 1 回だけ呼ばれること。
+        EXPECT_CALL(mock_porter, thread_recv_wake_udp_interrupt_ping(&ctx, 1)).Times(1);
     }
 
     // Act
@@ -1559,14 +1540,14 @@ TEST(threadRecvHealthTest, service_full_disconnect_runs_once_when_sync_drops_hea
         &slot); // [手順] - 切断後に 2 回目の受信期限確認を呼び、重複実行されないことを確かめる。
 
     // Assert
-    EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.health_alive, CPLAT_MEMORY_ORDER_ACQUIRE));
     // [確認_正常系] - health_alive が 0 であること。
+    EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.health_alive, CPLAT_MEMORY_ORDER_ACQUIRE));
     EXPECT_EQ(0, ctx.pending_fin);        // [確認_正常系] - pending_fin が 0 へ初期化されること。
     EXPECT_EQ(0U, ctx.fin_target_seq);    // [確認_正常系] - fin_target_seq が 0 へ初期化されること。
     EXPECT_EQ(0, ctx.peer_session_known); // [確認_正常系] - peer_session_known が 0 へ初期化されること。
     EXPECT_EQ(0, ctx.reorder_pending);    // [確認_正常系] - reorder_pending が 0 へ初期化されること。
-    EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(
-        &ctx.last_recv_at));                      // [確認_正常系] - last_recv_at がクリアされること。
+    // [確認_正常系] - last_recv_at がクリアされること。
+    EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(&ctx.last_recv_at));
     EXPECT_EQ(0U, ctx.remote_path_ping_state[0]); // [確認_正常系] - remote_path_ping_state が消去されること。
 }
 
@@ -1619,8 +1600,8 @@ TEST(threadRecvHealthTest, service_partial_path_timeout_preserves_healthy_path_a
                 }
                 return CPLAT_OK;
             }); // [状態] - cplat_monotonic_time_difference() から、過去の時刻が 10 秒なら 100 ミリ秒、それ以外なら 10 ミリ秒を出力引数に設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
     // [状態] - 2 経路のうち経路 0 だけがタイムアウト期限に達し、経路 1 とサービス全体の最終受信時刻は新しい状態を用意する。
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
 
     // Pre-Assert
     EXPECT_CALL(mock_porter, thread_recv_set_path_ping_state(&ctx.path_ping_state[0], POTR_PING_STATE_ABNORMAL))
@@ -1643,13 +1624,13 @@ TEST(threadRecvHealthTest, service_partial_path_timeout_preserves_healthy_path_a
 
     // Assert
     EXPECT_EQ(0, ctx.peer_port[0]); // [確認_正常系] - タイムアウトした経路 0 の送信元ポートをクリアすること。
-    EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(
-        &ctx.path_last_recv_at[0]));    // [確認_正常系] - タイムアウトした経路 0 の最終受信時刻をクリアすること。
-    EXPECT_EQ(31001, ctx.peer_port[1]); // [確認_正常系] - 正常な経路 1 の送信元ポートを保持すること。
+    // [確認_正常系] - タイムアウトした経路 0 の最終受信時刻をクリアすること。
+    EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(&ctx.path_last_recv_at[0]));
+    EXPECT_EQ(31001, ctx.peer_port[1]);                   // [確認_正常系] - 正常な経路 1 の送信元ポートを保持すること。
     EXPECT_EQ(11, ctx.path_last_recv_at[1].value.tv_sec); // [確認_正常系] - 正常な経路 1 の最終受信時刻を保持すること。
     EXPECT_EQ(11, ctx.last_recv_at.value.tv_sec);         // [確認_正常系] - サービス全体の最終受信時刻を保持すること。
     EXPECT_EQ(1, ctx.peer_session_known);                 // [確認_正常系] - セッション既知状態を保持すること。
     EXPECT_EQ(1, ctx.pending_fin);                        // [確認_正常系] - FIN 保留状態を保持すること。
-    EXPECT_EQ(POTR_PING_STATE_NORMAL, ctx.remote_path_ping_state[1]);
     // [確認_正常系] - 正常な経路 1 の相手受信状態を保持すること。
+    EXPECT_EQ(POTR_PING_STATE_NORMAL, ctx.remote_path_ping_state[1]);
 }

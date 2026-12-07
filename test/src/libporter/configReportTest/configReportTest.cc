@@ -73,8 +73,8 @@ TEST(configReportTest, reporterInitAndIssueDispatch)
     // [状態] - コールバック付き・トレース無効の報告先と、パスが NULL の報告先を用意する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_ERROR, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - trace_errors == 0 の報告では ERROR トレースが出ないこと。
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_ERROR, _, _)).Times(0);
 
     // Act
     potr_internal_config_reporter_init(nullptr, "ignored", capture_issue_cb, &issues, 0);
@@ -89,8 +89,8 @@ TEST(configReportTest, reporterInitAndIssueDispatch)
     // [手順] - 初期化と報告の呼び出しを実行する。
 
     // Assert
-    EXPECT_STREQ("(null)",
-                 null_path_reporter.config_path);        // [確認_正常系] - config_path == NULL が "(null)" になること。
+    // [確認_正常系] - config_path == NULL が "(null)" になること。
+    EXPECT_STREQ("(null)", null_path_reporter.config_path);
     EXPECT_EQ(1U, null_path_reporter.issue_count);       // [確認_異常系] - コールバックなしでも件数が増えること。
     ASSERT_EQ(2U, issues.size());                        // [確認_正常系] - 2 件の誤りがコールバックへ渡ること。
     EXPECT_EQ(2U, reporter.issue_count);                 // [確認_正常系] - reporter.issue_count が 2 になること。
@@ -170,9 +170,9 @@ TEST(configReportTest, buildsAndDisposesRfc6901JsonPointers)
     int ret_long = potr_internal_config_path_push(&plong, "/services/1", big_seg.c_str());
 
     // Pre-Assert_2
-    EXPECT_CALL(mock_cplat, cplat_malloc(_))
-        .WillOnce(Return(nullptr)); // [Pre-Assert確認_異常系] - cplat_malloc() が 1 回呼び出されること。
-                                    // [Pre-Assert手順] - cplat_malloc() から nullptr を返す。
+    // [Pre-Assert確認_異常系] - cplat_malloc() が 1 回呼び出されること。
+    // [Pre-Assert手順] - cplat_malloc() から nullptr を返す。
+    EXPECT_CALL(mock_cplat, cplat_malloc(_)).WillOnce(Return(nullptr));
 
     // Act_2
     int ret_oom = potr_internal_config_path_push(

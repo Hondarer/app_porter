@@ -26,10 +26,9 @@ TEST(potrPeerTableTest, allocation_failure_does_not_retain_table)
     // Act
     int actual_ret = potr_internal_peer_table_init(&ctx); // [手順] - ピアテーブルの初期化を失敗させる。
     // Assert
-    EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, actual_ret);
-    // [確認_異常系] - 失敗原因に対応した分類を返すこと。
-    EXPECT_EQ(nullptr, ctx.peers);       // [確認_異常系] - テーブルを残さないこと。
-    EXPECT_EQ(nullptr, ctx.peers_mutex); // [確認_異常系] - ロックを残さないこと。
+    EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, actual_ret); // [確認_異常系] - 失敗原因に対応した分類を返すこと。
+    EXPECT_EQ(nullptr, ctx.peers);                 // [確認_異常系] - テーブルを残さないこと。
+    EXPECT_EQ(nullptr, ctx.peers_mutex);           // [確認_異常系] - ロックを残さないこと。
 }
 
 // N:1 ピアテーブルの mutex 失敗時にテーブルを残さないことの確認
@@ -46,10 +45,9 @@ TEST(potrPeerTableTest, mutex_failure_does_not_retain_table)
     // Act
     int actual_ret = potr_internal_peer_table_init(&ctx); // [手順] - ピアテーブルの初期化を失敗させる。
     // Assert
-    EXPECT_EQ(POTR_ERR_UNKNOWN, actual_ret);
-    // [確認_異常系] - 失敗原因に対応した分類を返すこと。
-    EXPECT_EQ(nullptr, ctx.peers);       // [確認_異常系] - テーブルを残さないこと。
-    EXPECT_EQ(nullptr, ctx.peers_mutex); // [確認_異常系] - ロックを残さないこと。
+    EXPECT_EQ(POTR_ERR_UNKNOWN, actual_ret); // [確認_異常系] - 失敗原因に対応した分類を返すこと。
+    EXPECT_EQ(nullptr, ctx.peers);           // [確認_異常系] - テーブルを残さないこと。
+    EXPECT_EQ(nullptr, ctx.peers_mutex);     // [確認_異常系] - ロックを残さないこと。
 }
 
 // N:1 テーブルの通常破棄で所有ポインターを未生成状態へ戻すことの確認
@@ -91,10 +89,9 @@ TEST(potrPeerTableTest, peer_mutex_failure_rolls_back_windows)
             Return(POTR_OK)); // [状態] - potr_internal_window_init() から POTR_OK を返すように既定動作を設定する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_local_lock_create(_))
-        .WillOnce(
-            Return(CPLAT_ERR_UNKNOWN)); // [Pre-Assert確認_異常系] - cplat_local_lock_create() が 1 回呼び出されること。
+    // [Pre-Assert確認_異常系] - cplat_local_lock_create() が 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_local_lock_create() から CPLAT_ERR_UNKNOWN を返す。
+    EXPECT_CALL(mock_cplat, cplat_local_lock_create(_)).WillOnce(Return(CPLAT_ERR_UNKNOWN));
     EXPECT_CALL(mock_porter, potr_internal_window_dispose(&peer.recv_window))
         .Times(
             1); // [Pre-Assert確認_異常系] - potr_internal_window_dispose() が peer.recv_window を指定して 1 回呼び出されること。

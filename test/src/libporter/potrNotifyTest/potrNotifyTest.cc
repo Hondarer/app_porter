@@ -56,10 +56,10 @@ class potrNotifyTest : public Test
         s_events.clear();
         s_values.clear();
         ctx.callback = capture;
-        ASSERT_EQ(POTR_OK, potr_internal_send_queue_init(&ctx.send_queue, 2U, 64U));
         // [状態確認] - potr_internal_send_queue_init() が成功すること。
-        ASSERT_EQ(POTR_OK, potr_internal_notify_start(&ctx));
+        ASSERT_EQ(POTR_OK, potr_internal_send_queue_init(&ctx.send_queue, 2U, 64U));
         // [状態確認] - potr_internal_notify_start() が成功すること。
+        ASSERT_EQ(POTR_OK, potr_internal_notify_start(&ctx));
     }
     // [サブ手順終了]
     // [サブ手順 名前=potrNotifyTest.TearDown]
@@ -67,8 +67,7 @@ class potrNotifyTest : public Test
     {
         release();
         potr_internal_notify_stop(&ctx);
-        EXPECT_EQ(nullptr, ctx.notifications);
-        // [状態確認] - potr_internal_notify_stop() で資源を回収できること。
+        EXPECT_EQ(nullptr, ctx.notifications); // [状態確認] - potr_internal_notify_stop() で資源を回収できること。
         potr_internal_send_queue_dispose(&ctx.send_queue);
     }
     // [サブ手順終了]
@@ -106,8 +105,8 @@ TEST_F(potrNotifyTest, owns_data_and_drains_in_order)
     // Assert
     EXPECT_TRUE(entered);                  // [確認_正常系] - 通知スレッドが先行通知を開始したこと。
     EXPECT_EQ(nullptr, ctx.notifications); // [確認_正常系] - 通知をすべて処理して停止したこと。
-    EXPECT_EQ((std::vector<int>{17, 23}),
-              s_values); // [確認_正常系] - 元領域の変更から独立した内容と順序を保持すること。
+    // [確認_正常系] - 元領域の変更から独立した内容と順序を保持すること。
+    EXPECT_EQ((std::vector<int>{17, 23}), s_values);
 }
 // [サブ手順参照 名前=potrNotifyTest.TearDown]
 
@@ -118,23 +117,21 @@ TEST_F(potrNotifyTest, allocation_failure_uses_reserved_error_and_wakes_senders)
     // Arrange
     unsigned char data = 31;
     uint64_t ticket = 0U;
-    ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&ctx.send_queue, 1U, 0U, &data, 1U, &ticket));
     // [状態確認] - 未完了の送信チケットを発行できること。
+    ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&ctx.send_queue, 1U, 0U, &data, 1U, &ticket));
     potr_internal_notify_enqueue(&ctx, 1U, POTR_EVENT_DATA, &data, 1U);
     bool entered = wait_entered();
     std::atomic<bool> waiter_entered(false);
     std::atomic<bool> waiter_done(false);
     NiceMock<Mock_cplat> mock_cplat;
-    ON_CALL(mock_cplat, cplat_malloc(_)).WillByDefault(Return(nullptr));
-    // [状態] - 通知領域の追加確保を失敗させる。
+    ON_CALL(mock_cplat, cplat_malloc(_)).WillByDefault(Return(nullptr)); // [状態] - 通知領域の追加確保を失敗させる。
     ON_CALL(mock_cplat, cplat_condvar_wait(ctx.send_queue.progress, ctx.send_queue.mutex, _))
         .WillByDefault(
             [&](cplat_condvar *cv, cplat_local_lock *mutex, cplat_timespan timeout)
             {
                 waiter_entered.store(true);
                 return delegate_real_cplat_condvar_wait(cv, mutex, timeout);
-            });
-    // [状態] - チケット待機へ入った時点を記録する。
+            }); // [状態] - チケット待機へ入った時点を記録する。
     // Pre-Assert
     // Act
     std::thread waiter(
@@ -162,11 +159,10 @@ TEST_F(potrNotifyTest, allocation_failure_uses_reserved_error_and_wakes_senders)
     EXPECT_TRUE(waiter_done.load());       // [確認_異常系] - 異常理由によって送信待機が解除されること。
     EXPECT_TRUE(entered);                  // [確認_正常系] - 先行コールバックの実行を確認したこと。
     EXPECT_EQ(nullptr, ctx.notifications); // [確認_正常系] - 異常通知後に回収できること。
-    EXPECT_EQ((std::vector<potr_event>{POTR_EVENT_DATA, POTR_EVENT_ERROR}), s_events);
     // [確認_異常系] - 先行通知の後に異常通知だけを一度実行すること。
-    EXPECT_EQ((std::vector<int>{31, POTR_ERR_OUT_OF_MEMORY}), s_values);
+    EXPECT_EQ((std::vector<potr_event>{POTR_EVENT_DATA, POTR_EVENT_ERROR}), s_events);
     // [確認_異常系] - 予約領域から原因コードを渡すこと。
-    EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, ctx.send_queue.failure);
-    // [確認_異常系] - 送信待機にメモリ不足を設定すること。
+    EXPECT_EQ((std::vector<int>{31, POTR_ERR_OUT_OF_MEMORY}), s_values);
+    EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, ctx.send_queue.failure); // [確認_異常系] - 送信待機にメモリ不足を設定すること。
 }
 // [サブ手順参照 名前=potrNotifyTest.TearDown]

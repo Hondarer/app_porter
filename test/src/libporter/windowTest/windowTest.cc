@@ -83,30 +83,22 @@ TEST_F(windowTest, initInitializesStateAndReusesBuffersOnSameSize)
         128U); // [手順] - 同一サイズで initial_seq に 200 を指定して potr_internal_window_init() を呼び出す。
 
     // Assert
-    EXPECT_EQ(
-        POTR_ERR_INVALID_ARGUMENT,
-        actual_ret_null); // [確認_異常系] - win が nullptr の場合に potr_internal_window_init() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
-    EXPECT_EQ(
-        POTR_OK,
-        actual_ret_first); // [確認_正常系] - initial_seq が 100 の場合に potr_internal_window_init() の戻り値が POTR_OK であること。
-    EXPECT_EQ(
-        POTR_OK,
-        actual_ret_second); // [確認_正常系] - 同一サイズで initial_seq が 200 の場合に potr_internal_window_init() の戻り値が POTR_OK であること。
-    EXPECT_EQ(
-        200U,
-        win.base_seq); // [確認_正常系] - win.base_seq が 200U であること。(再初期化時の initial_seq になることの確認)
-    EXPECT_EQ(
-        200U,
-        win.next_seq); // [確認_正常系] - win.next_seq が 200U であること。(再初期化時の initial_seq になることの確認)
-    EXPECT_EQ(
-        first_packets,
-        win.packets); // [確認_正常系] - win.packets が first_packets と一致すること。(同一サイズの再初期化でバッファーが再確保されないことの確認)
-    EXPECT_EQ(
-        8U,
-        win.window_size); // [確認_正常系] - win.window_size が 8U であること。(再初期化後も window_size が保持されることの確認)
-    EXPECT_EQ(
-        128U,
-        win.max_payload); // [確認_正常系] - win.max_payload が 128U であること。(再初期化後も max_payload が保持されることの確認)
+    // [確認_異常系] - win が nullptr の場合に potr_internal_window_init() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret_null);
+    // [確認_正常系] - initial_seq が 100 の場合に potr_internal_window_init() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_ret_first);
+    // [確認_正常系] - 同一サイズで initial_seq が 200 の場合に potr_internal_window_init() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_ret_second);
+    // [確認_正常系] - win.base_seq が 200U であること。(再初期化時の initial_seq になることの確認)
+    EXPECT_EQ(200U, win.base_seq);
+    // [確認_正常系] - win.next_seq が 200U であること。(再初期化時の initial_seq になることの確認)
+    EXPECT_EQ(200U, win.next_seq);
+    // [確認_正常系] - win.packets が first_packets と一致すること。(同一サイズの再初期化でバッファーが再確保されないことの確認)
+    EXPECT_EQ(first_packets, win.packets);
+    // [確認_正常系] - win.window_size が 8U であること。(再初期化後も window_size が保持されることの確認)
+    EXPECT_EQ(8U, win.window_size);
+    // [確認_正常系] - win.max_payload が 128U であること。(再初期化後も max_payload が保持されることの確認)
+    EXPECT_EQ(128U, win.max_payload);
 }
 // [サブ手順参照 名前=windowTest.TearDown]
 
@@ -120,8 +112,9 @@ TEST_F(windowTest, sendPushEvictsOldestEntryWhenFull)
     potr_packet out;
     uint32_t seq;
 
-    ASSERT_EQ(POTR_OK, potr_internal_window_init(&win, 0U, 4U, 16U)); // [状態] - window_size を 4 とする。
+    // [状態] - window_size を 4 とする。
     // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&win, 0U, 4U, 16U));
 
     // Pre-Assert
 
@@ -131,17 +124,15 @@ TEST_F(windowTest, sendPushEvictsOldestEntryWhenFull)
         potr_packet pkt = make_send_packet(seq, payload, sizeof(payload));
         int actual_ret_push_fill = potr_internal_window_send_push(
             &win, &pkt); // [手順] - 通番ごとに送信パケットを指定して potr_internal_window_send_push() を呼び出す。
-        ASSERT_EQ(
-            POTR_OK,
-            actual_ret_push_fill); // [確認_正常系 回数=4] - potr_internal_window_send_push() の戻り値が POTR_OK であること。
+        // [確認_正常系 回数=4] - potr_internal_window_send_push() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, actual_ret_push_fill);
     }
     int full_after_4 = potr_internal_window_send_full(
         &win); // [手順] - 4 件のパケットを格納した直後の状態で potr_internal_window_send_full() を呼び出す。
 
     // Assert
-    EXPECT_EQ(
-        1,
-        full_after_4); // [確認_正常系] - window_size 件 push した直後に potr_internal_window_send_full() の戻り値が 1 であること。(満杯であることの確認)
+    // [確認_正常系] - window_size 件 push した直後に potr_internal_window_send_full() の戻り値が 1 であること。(満杯であることの確認)
+    EXPECT_EQ(1, full_after_4);
 
     // Act_2
     potr_packet pkt = make_send_packet(4U, payload, sizeof(payload));
@@ -155,18 +146,14 @@ TEST_F(windowTest, sendPushEvictsOldestEntryWhenFull)
         &win, 4U, &out); // [手順] - 最新の通番 4 を指定して potr_internal_window_send_get() を呼び出す。
 
     // Assert_2
-    EXPECT_EQ(
-        POTR_OK,
-        actual_ret_push); // [確認_正常系] - 満杯状態で 5 件目を push した場合に potr_internal_window_send_push() の戻り値が POTR_OK であること。
-    EXPECT_EQ(
-        POTR_ERR_NOT_FOUND,
-        actual_ret_evicted); // [確認_異常系] - evict された通番 0 の potr_internal_window_send_get() の戻り値が POTR_ERR_NOT_FOUND であること。
-    EXPECT_EQ(
-        POTR_OK,
-        actual_ret_latest); // [確認_正常系] - 通番 4 の場合に potr_internal_window_send_get() の戻り値が POTR_OK であること。
-    EXPECT_EQ(
-        1U,
-        win.base_seq); // [確認_正常系] - win.base_seq が 1U であること。(evict により base_seq が前進することの確認)
+    // [確認_正常系] - 満杯状態で 5 件目を push した場合に potr_internal_window_send_push() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_ret_push);
+    // [確認_異常系] - evict された通番 0 の potr_internal_window_send_get() の戻り値が POTR_ERR_NOT_FOUND であること。
+    EXPECT_EQ(POTR_ERR_NOT_FOUND, actual_ret_evicted);
+    // [確認_正常系] - 通番 4 の場合に potr_internal_window_send_get() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_ret_latest);
+    // [確認_正常系] - win.base_seq が 1U であること。(evict により base_seq が前進することの確認)
+    EXPECT_EQ(1U, win.base_seq);
 }
 // [サブ手順参照 名前=windowTest.TearDown]
 
@@ -179,8 +166,9 @@ TEST_F(windowTest, sendGetReturnsDeepCopiedPayload)
     uint8_t payload[3] = {0x01, 0x02, 0x03}; // [状態] - ディープ コピー検証用のペイロード 3 バイトを用意する。
     potr_packet out;
 
-    ASSERT_EQ(POTR_OK, potr_internal_window_init(&win, 0U, 4U, 16U)); // [状態] - window_size を 4 とする。
+    // [状態] - window_size を 4 とする。
     // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&win, 0U, 4U, 16U));
 
     // Pre-Assert
 
@@ -190,8 +178,8 @@ TEST_F(windowTest, sendGetReturnsDeepCopiedPayload)
         int actual_ret_push = potr_internal_window_send_push(
             &win,
             &pkt); // [手順] - ディープ コピーを確認するパケットを指定して potr_internal_window_send_push() を呼び出す。
-        ASSERT_EQ(POTR_OK,
-                  actual_ret_push); // [状態確認] - potr_internal_window_send_push() の戻り値が POTR_OK であること。
+        // [状態確認] - potr_internal_window_send_push() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, actual_ret_push);
     }
     payload[0] =
         0xFF; // [手順] - potr_internal_window_send_push() の呼び出し後に元バッファーを書き換え、ディープ コピーであることを確認する。
@@ -200,16 +188,12 @@ TEST_F(windowTest, sendGetReturnsDeepCopiedPayload)
         &win, 99U, &out); // [手順] - 範囲外の通番を指定して potr_internal_window_send_get() を呼び出す。
 
     // Assert
-    EXPECT_EQ(
-        POTR_OK,
-        actual_ret_get); // [確認_正常系] - 通番 0 の場合に potr_internal_window_send_get() の戻り値が POTR_OK であること。
-    EXPECT_EQ(
-        0x01,
-        out.payload
-            [0]); // [確認_正常系] - out.payload[0] が 0x01 であること。(push 時点のペイロードがディープ コピーで保持されることの確認)
-    EXPECT_EQ(
-        POTR_ERR_NOT_FOUND,
-        actual_ret_out_of_range); // [確認_異常系] - 範囲外の通番 99 の potr_internal_window_send_get() の戻り値が POTR_ERR_NOT_FOUND であること。
+    // [確認_正常系] - 通番 0 の場合に potr_internal_window_send_get() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_ret_get);
+    // [確認_正常系] - out.payload[0] が 0x01 であること。(push 時点のペイロードがディープ コピーで保持されることの確認)
+    EXPECT_EQ(0x01, out.payload[0]);
+    // [確認_異常系] - 範囲外の通番 99 の potr_internal_window_send_get() の戻り値が POTR_ERR_NOT_FOUND であること。
+    EXPECT_EQ(POTR_ERR_NOT_FOUND, actual_ret_out_of_range);
 }
 // [サブ手順参照 名前=windowTest.TearDown]
 
@@ -223,10 +207,9 @@ TEST_F(windowTest, sendGetKeepsPacketsDistinctAcrossSequenceWrap)
     potr_packet out_at_wrap;
     potr_packet out_after_wrap;
 
-    ASSERT_EQ(POTR_OK,
-              potr_internal_window_init(&win, UINT32_MAX - 1U, 3U,
-                                        16U)); // [状態] - サイズ 3 で通番上限をまたぐ送信ウィンドウを用意する。
+    // [状態] - サイズ 3 で通番上限をまたぐ送信ウィンドウを用意する。
     // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&win, UINT32_MAX - 1U, 3U, 16U));
 
     // Pre-Assert
 
@@ -237,47 +220,35 @@ TEST_F(windowTest, sendGetKeepsPacketsDistinctAcrossSequenceWrap)
     int actual_ret_push_before = potr_internal_window_send_push(
         &win,
         &packet_before_wrap); // [手順] - 周回前の 3 通番のパケットを順に指定して potr_internal_window_send_push() を呼び出す。
-    ASSERT_EQ(
-        POTR_OK,
-        actual_ret_push_before); // [状態確認] - 周回前の通番の場合に potr_internal_window_send_push() の戻り値が POTR_OK であること。
+    // [状態確認] - 周回前の通番の場合に potr_internal_window_send_push() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, actual_ret_push_before);
     int actual_ret_push_at = potr_internal_window_send_push(
         &win,
         &packet_at_wrap); // [手順] - 通番上限の送信パケットを指定して potr_internal_window_send_push() を呼び出す。
-    ASSERT_EQ(
-        POTR_OK,
-        actual_ret_push_at); // [状態確認] - 通番上限の場合に potr_internal_window_send_push() の戻り値が POTR_OK であること。
+    // [状態確認] - 通番上限の場合に potr_internal_window_send_push() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, actual_ret_push_at);
     int actual_ret_push_after = potr_internal_window_send_push(
         &win,
         &packet_after_wrap); // [手順] - 周回後の送信パケットを指定して potr_internal_window_send_push() を呼び出す。
-    ASSERT_EQ(
-        POTR_OK,
-        actual_ret_push_after); // [状態確認] - 周回後の通番の場合に potr_internal_window_send_push() の戻り値が POTR_OK であること。
+    // [状態確認] - 周回後の通番の場合に potr_internal_window_send_push() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, actual_ret_push_after);
     int actual_before_wrap = potr_internal_window_send_get(&win, UINT32_MAX - 1U, &out_before_wrap);
     int actual_at_wrap = potr_internal_window_send_get(&win, UINT32_MAX, &out_at_wrap);
     int actual_after_wrap = potr_internal_window_send_get(&win, 0U, &out_after_wrap);
 
     // Assert
-    EXPECT_EQ(
-        POTR_OK,
-        actual_before_wrap); // [確認_正常系] - 通番が UINT32_MAX - 1U の場合に potr_internal_window_send_get() の戻り値が POTR_OK であること。
-    EXPECT_EQ(
-        POTR_OK,
-        actual_at_wrap); // [確認_正常系] - 通番が UINT32_MAX の場合に potr_internal_window_send_get() の戻り値が POTR_OK であること。
-    EXPECT_EQ(
-        POTR_OK,
-        actual_after_wrap); // [確認_正常系] - 通番が 0U の場合に potr_internal_window_send_get() の戻り値が POTR_OK であること。
-    EXPECT_EQ(
-        UINT32_MAX - 1U,
-        out_before_wrap
-            .seq_num); // [確認_正常系] - out_before_wrap.seq_num が UINT32_MAX - 1U であること。(周回前の先頭通番が保持されることの確認)
-    EXPECT_EQ(
-        UINT32_MAX,
-        out_at_wrap
-            .seq_num); // [確認_正常系] - out_at_wrap.seq_num が UINT32_MAX であること。(通番上限が保持されることの確認)
-    EXPECT_EQ(
-        0U,
-        out_after_wrap
-            .seq_num); // [確認_正常系] - out_after_wrap.seq_num が 0U であること。(周回後の通番 0 が保持されることの確認)
+    // [確認_正常系] - 通番が UINT32_MAX - 1U の場合に potr_internal_window_send_get() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_before_wrap);
+    // [確認_正常系] - 通番が UINT32_MAX の場合に potr_internal_window_send_get() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_at_wrap);
+    // [確認_正常系] - 通番が 0U の場合に potr_internal_window_send_get() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_after_wrap);
+    // [確認_正常系] - out_before_wrap.seq_num が UINT32_MAX - 1U であること。(周回前の先頭通番が保持されることの確認)
+    EXPECT_EQ(UINT32_MAX - 1U, out_before_wrap.seq_num);
+    // [確認_正常系] - out_at_wrap.seq_num が UINT32_MAX であること。(通番上限が保持されることの確認)
+    EXPECT_EQ(UINT32_MAX, out_at_wrap.seq_num);
+    // [確認_正常系] - out_after_wrap.seq_num が 0U であること。(周回後の通番 0 が保持されることの確認)
+    EXPECT_EQ(0U, out_after_wrap.seq_num);
 }
 // [サブ手順参照 名前=windowTest.TearDown]
 
@@ -289,8 +260,9 @@ TEST_F(windowTest, recvPushAndPopDeliversInOrder)
     uint8_t payload[2] = {0x10, 0x20}; // [状態] - 受信パケットのペイロード 2 バイトを用意する。
     potr_packet out;
 
-    ASSERT_EQ(POTR_OK, potr_internal_window_init(&win, 0U, 4U, 16U)); // [状態] - base_seq を 0 とする。
+    // [状態] - base_seq を 0 とする。
     // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&win, 0U, 4U, 16U));
 
     // Pre-Assert
 
@@ -300,13 +272,11 @@ TEST_F(windowTest, recvPushAndPopDeliversInOrder)
         potr_packet pkt1 = make_recv_packet(1U, payload, sizeof(payload));
         int actual_ret_push0 = potr_internal_window_recv_push(
             &win, &pkt0); // [手順] - seq が 0、1 のパケットを順に指定して potr_internal_window_recv_push() を呼び出す。
-        ASSERT_EQ(
-            POTR_OK,
-            actual_ret_push0); // [確認_正常系] - seq が 0 の場合に potr_internal_window_recv_push() の戻り値が POTR_OK であること。
+        // [確認_正常系] - seq が 0 の場合に potr_internal_window_recv_push() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, actual_ret_push0);
         int actual_ret_push1 = potr_internal_window_recv_push(&win, &pkt1);
-        ASSERT_EQ(
-            POTR_OK,
-            actual_ret_push1); // [確認_正常系] - seq が 1 の場合に potr_internal_window_recv_push() の戻り値が POTR_OK であること。
+        // [確認_正常系] - seq が 1 の場合に potr_internal_window_recv_push() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, actual_ret_push1);
     }
     int actual_ret_pop0 = potr_internal_window_recv_pop(&win, &out);
     uint32_t seq0 = out.seq_num;
@@ -316,18 +286,15 @@ TEST_F(windowTest, recvPushAndPopDeliversInOrder)
         &win, &out); // [手順] - ウィンドウが空になった状態で potr_internal_window_recv_pop() を呼び出す。
 
     // Assert
-    EXPECT_EQ(
-        POTR_OK,
-        actual_ret_pop0); // [確認_正常系] - 1 件目の potr_internal_window_recv_pop() の戻り値が POTR_OK であること。
-    EXPECT_EQ(0U, seq0);  // [確認_正常系] - seq0 が 0U であること。(1 件目が通番 0 で取り出されることの確認)
-    EXPECT_EQ(
-        POTR_OK,
-        actual_ret_pop1); // [確認_正常系] - 2 件目の potr_internal_window_recv_pop() の戻り値が POTR_OK であること。
-    EXPECT_EQ(1U,
-              seq1); // [確認_正常系] - seq1 が 1U であること。(2 件目が通番 1 で取り出され、通番順が保たれることの確認)
-    EXPECT_EQ(
-        POTR_ERR_EMPTY,
-        actual_ret_pop_empty); // [確認_異常系] - 空ウィンドウの potr_internal_window_recv_pop() の戻り値が POTR_ERR_EMPTY であること。
+    // [確認_正常系] - 1 件目の potr_internal_window_recv_pop() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_ret_pop0);
+    EXPECT_EQ(0U, seq0); // [確認_正常系] - seq0 が 0U であること。(1 件目が通番 0 で取り出されることの確認)
+    // [確認_正常系] - 2 件目の potr_internal_window_recv_pop() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_ret_pop1);
+    // [確認_正常系] - seq1 が 1U であること。(2 件目が通番 1 で取り出され、通番順が保たれることの確認)
+    EXPECT_EQ(1U, seq1);
+    // [確認_異常系] - 空ウィンドウの potr_internal_window_recv_pop() の戻り値が POTR_ERR_EMPTY であること。
+    EXPECT_EQ(POTR_ERR_EMPTY, actual_ret_pop_empty);
 }
 // [サブ手順参照 名前=windowTest.TearDown]
 
@@ -340,10 +307,9 @@ TEST_F(windowTest, recvPushAndPopAcrossSequenceWrap)
     potr_packet out;
     uint32_t actual_sequences[3] = {};
 
-    ASSERT_EQ(POTR_OK,
-              potr_internal_window_init(&win, UINT32_MAX - 1U, 3U,
-                                        16U)); // [状態] - サイズ 3 で通番上限をまたぐ受信ウィンドウを用意する。
+    // [状態] - サイズ 3 で通番上限をまたぐ受信ウィンドウを用意する。
     // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&win, UINT32_MAX - 1U, 3U, 16U));
 
     // Pre-Assert
 
@@ -354,45 +320,35 @@ TEST_F(windowTest, recvPushAndPopAcrossSequenceWrap)
     int actual_ret_push_before = potr_internal_window_recv_push(
         &win,
         &packet_before_wrap); // [手順] - 周回前の 3 通番のパケットを順に指定して potr_internal_window_recv_push() を呼び出す。
-    ASSERT_EQ(
-        POTR_OK,
-        actual_ret_push_before); // [確認_正常系] - 周回前の通番の場合に potr_internal_window_recv_push() の戻り値が POTR_OK であること。
+    // [確認_正常系] - 周回前の通番の場合に potr_internal_window_recv_push() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, actual_ret_push_before);
     int actual_ret_push_at = potr_internal_window_recv_push(
         &win,
         &packet_at_wrap); // [手順] - 通番上限の受信パケットを指定して potr_internal_window_recv_push() を呼び出す。
-    ASSERT_EQ(
-        POTR_OK,
-        actual_ret_push_at); // [確認_正常系] - 通番上限の場合に potr_internal_window_recv_push() の戻り値が POTR_OK であること。
+    // [確認_正常系] - 通番上限の場合に potr_internal_window_recv_push() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, actual_ret_push_at);
     int actual_ret_push_after = potr_internal_window_recv_push(
         &win,
         &packet_after_wrap); // [手順] - 周回後の受信パケットを指定して potr_internal_window_recv_push() を呼び出す。
-    ASSERT_EQ(
-        POTR_OK,
-        actual_ret_push_after); // [確認_正常系] - 周回後の通番の場合に potr_internal_window_recv_push() の戻り値が POTR_OK であること。
+    // [確認_正常系] - 周回後の通番の場合に potr_internal_window_recv_push() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, actual_ret_push_after);
     for (size_t i = 0U; i < 3U; i++)
     {
         int actual_ret_pop = potr_internal_window_recv_pop(
             &win,
             &out); // [手順] - 格納した 3 パケットを順に取り出すため、ウィンドウを指定して potr_internal_window_recv_pop() を呼び出す。
-        ASSERT_EQ(
-            POTR_OK,
-            actual_ret_pop); // [確認_正常系 回数=3] - potr_internal_window_recv_pop() の戻り値が POTR_OK であること。
+        // [確認_正常系 回数=3] - potr_internal_window_recv_pop() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, actual_ret_pop);
         actual_sequences[i] = out.seq_num;
     }
 
     // Assert
-    EXPECT_EQ(
-        UINT32_MAX - 1U,
-        actual_sequences
-            [0]); // [確認_正常系] - actual_sequences[0] が UINT32_MAX - 1U であること。(周回前の先頭通番を最初に取り出すことの確認)
-    EXPECT_EQ(
-        UINT32_MAX,
-        actual_sequences
-            [1]); // [確認_正常系] - actual_sequences[1] が UINT32_MAX であること。(通番上限を 2 番目に取り出すことの確認)
-    EXPECT_EQ(
-        0U,
-        actual_sequences
-            [2]); // [確認_正常系] - actual_sequences[2] が 0U であること。(周回後の通番 0 を最後に取り出すことの確認)
+    // [確認_正常系] - actual_sequences[0] が UINT32_MAX - 1U であること。(周回前の先頭通番を最初に取り出すことの確認)
+    EXPECT_EQ(UINT32_MAX - 1U, actual_sequences[0]);
+    // [確認_正常系] - actual_sequences[1] が UINT32_MAX であること。(通番上限を 2 番目に取り出すことの確認)
+    EXPECT_EQ(UINT32_MAX, actual_sequences[1]);
+    // [確認_正常系] - actual_sequences[2] が 0U であること。(周回後の通番 0 を最後に取り出すことの確認)
+    EXPECT_EQ(0U, actual_sequences[2]);
 }
 // [サブ手順参照 名前=windowTest.TearDown]
 
@@ -406,8 +362,9 @@ TEST_F(windowTest, recvOutOfOrderDetectsGapAndRecovers)
     potr_packet out;
     uint32_t nack_num = 999U;
 
-    ASSERT_EQ(POTR_OK, potr_internal_window_init(&win, 0U, 8U, 16U)); // [状態] - base_seq を 0 とする。
+    // [状態] - base_seq を 0 とする。
     // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&win, 0U, 8U, 16U));
 
     // Pre-Assert
 
@@ -421,16 +378,13 @@ TEST_F(windowTest, recvOutOfOrderDetectsGapAndRecovers)
         &win, &out); // [手順] - 欠番が未解消の状態で potr_internal_window_recv_pop() を呼び出す。
 
     // Assert
-    ASSERT_EQ(
-        POTR_OK,
-        actual_ret_push2); // [確認_正常系] - seq が 2 の場合に potr_internal_window_recv_push() の戻り値が POTR_OK であること。
-    EXPECT_EQ(
-        1,
-        actual_ret_gap); // [確認_正常系] - 先行パケット到着時に potr_internal_window_recv_needs_nack() の戻り値が 1 であること。(欠番が検出されることの確認)
+    // [確認_正常系] - seq が 2 の場合に potr_internal_window_recv_push() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, actual_ret_push2);
+    // [確認_正常系] - 先行パケット到着時に potr_internal_window_recv_needs_nack() の戻り値が 1 であること。(欠番が検出されることの確認)
+    EXPECT_EQ(1, actual_ret_gap);
     EXPECT_EQ(0U, nack_num); // [確認_正常系] - nack_num が 0U であること。(NACK 対象が next_seq であることの確認)
-    EXPECT_EQ(
-        POTR_ERR_EMPTY,
-        actual_ret_pop_blocked); // [確認_異常系] - 欠番未解消時の potr_internal_window_recv_pop() の戻り値が POTR_ERR_EMPTY であること。
+    // [確認_異常系] - 欠番未解消時の potr_internal_window_recv_pop() の戻り値が POTR_ERR_EMPTY であること。
+    EXPECT_EQ(POTR_ERR_EMPTY, actual_ret_pop_blocked);
 
     // Act_2
     potr_packet pkt0 = make_recv_packet(0U, payload, sizeof(payload));
@@ -448,15 +402,12 @@ TEST_F(windowTest, recvOutOfOrderDetectsGapAndRecovers)
     }
 
     // Assert_2
-    ASSERT_EQ(
-        POTR_OK,
-        actual_ret_push0); // [確認_正常系] - seq が 0 の場合に potr_internal_window_recv_push() の戻り値が POTR_OK であること。
-    ASSERT_EQ(
-        POTR_OK,
-        actual_ret_push1); // [確認_正常系] - seq が 1 の場合に potr_internal_window_recv_push() の戻り値が POTR_OK であること。
-    EXPECT_EQ(
-        0,
-        actual_ret_no_gap); // [確認_正常系] - 欠番解消後に potr_internal_window_recv_needs_nack() の戻り値が 0 であること。(NACK が不要であることの確認)
+    // [確認_正常系] - seq が 0 の場合に potr_internal_window_recv_push() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, actual_ret_push0);
+    // [確認_正常系] - seq が 1 の場合に potr_internal_window_recv_push() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, actual_ret_push1);
+    // [確認_正常系] - 欠番解消後に potr_internal_window_recv_needs_nack() の戻り値が 0 であること。(NACK が不要であることの確認)
+    EXPECT_EQ(0, actual_ret_no_gap);
     EXPECT_EQ(3, pop_count); // [確認_正常系] - pop_count が 3 であること。(3 件すべて順に取り出せることの確認)
 }
 // [サブ手順参照 名前=windowTest.TearDown]
@@ -468,8 +419,9 @@ TEST_F(windowTest, recvPushRejectsOutOfWindowAndAcceptsDuplicate)
     // Arrange
     uint8_t payload[1] = {0x55}; // [状態] - 受信パケットのペイロード 1 バイトを用意する。
 
-    ASSERT_EQ(POTR_OK, potr_internal_window_init(&win, 0U, 4U, 16U)); // [状態] - window_size を 4 とする。
+    // [状態] - window_size を 4 とする。
     // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&win, 0U, 4U, 16U));
 
     // Pre-Assert
 
@@ -484,15 +436,12 @@ TEST_F(windowTest, recvPushRejectsOutOfWindowAndAcceptsDuplicate)
         &win, &pkt0); // [手順] - 同一通番のパケットを重複して指定して potr_internal_window_recv_push() を呼び出す。
 
     // Assert
-    EXPECT_EQ(
-        POTR_ERR_OUT_OF_WINDOW,
-        actual_ret_out); // [確認_異常系] - 範囲外通番の potr_internal_window_recv_push() の戻り値が POTR_ERR_OUT_OF_WINDOW であること。
-    EXPECT_EQ(
-        POTR_OK,
-        actual_ret_first); // [確認_正常系] - 範囲内の通番の場合に potr_internal_window_recv_push() の戻り値が POTR_OK であること。
-    EXPECT_EQ(
-        POTR_OK,
-        actual_ret_dup); // [確認_正常系] - 同一通番の重複 push の場合に potr_internal_window_recv_push() の戻り値が POTR_OK であること。
+    // [確認_異常系] - 範囲外通番の potr_internal_window_recv_push() の戻り値が POTR_ERR_OUT_OF_WINDOW であること。
+    EXPECT_EQ(POTR_ERR_OUT_OF_WINDOW, actual_ret_out);
+    // [確認_正常系] - 範囲内の通番の場合に potr_internal_window_recv_push() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_ret_first);
+    // [確認_正常系] - 同一通番の重複 push の場合に potr_internal_window_recv_push() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_ret_dup);
 }
 // [サブ手順参照 名前=windowTest.TearDown]
 
@@ -503,11 +452,12 @@ TEST_F(windowTest, recvHasPacketUsesStableIndexWithNonzeroBase)
     // Arrange
     uint8_t payload[1] = {0x5a}; // [状態] - 受信パケットのペイロード 1 バイトを用意する。
     potr_packet pkt12 = make_recv_packet(12U, payload, sizeof(payload));
-    ASSERT_EQ(POTR_OK,
-              potr_internal_window_init(&win, 10U, 4U, 16U)); // [状態] - 非ゼロ基点 10 のウィンドウを用意する。
+    // [状態] - 非ゼロ基点 10 のウィンドウを用意する。
     // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_window_recv_push(&win, &pkt12)); // [状態] - 基点から 2 先の通番 12 を格納する。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&win, 10U, 4U, 16U));
+    // [状態] - 基点から 2 先の通番 12 を格納する。
     // [状態確認] - potr_internal_window_recv_push() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_recv_push(&win, &pkt12));
 
     // Pre-Assert
 
@@ -521,15 +471,12 @@ TEST_F(windowTest, recvHasPacketUsesStableIndexWithNonzeroBase)
         &win, 14U); // [手順] - ウィンドウ外の通番を指定して potr_internal_window_recv_has_packet() を呼び出す。
 
     // Assert
-    EXPECT_EQ(
-        1,
-        actual_has_12); // [確認_正常系] - 通番 12 の場合に potr_internal_window_recv_has_packet() の戻り値が 1 であること。(非ゼロ基点でも到着済みと判定されることの確認)
-    EXPECT_EQ(
-        0,
-        actual_has_11); // [確認_正常系] - 通番 11 の場合に potr_internal_window_recv_has_packet() の戻り値が 0 であること。(未到着と判定されることの確認)
-    EXPECT_EQ(
-        0,
-        actual_has_outside); // [確認_正常系] - 通番 14 の場合に potr_internal_window_recv_has_packet() の戻り値が 0 であること。(ウィンドウ外の通番が未到着と判定されることの確認)
+    // [確認_正常系] - 通番 12 の場合に potr_internal_window_recv_has_packet() の戻り値が 1 であること。(非ゼロ基点でも到着済みと判定されることの確認)
+    EXPECT_EQ(1, actual_has_12);
+    // [確認_正常系] - 通番 11 の場合に potr_internal_window_recv_has_packet() の戻り値が 0 であること。(未到着と判定されることの確認)
+    EXPECT_EQ(0, actual_has_11);
+    // [確認_正常系] - 通番 14 の場合に potr_internal_window_recv_has_packet() の戻り値が 0 であること。(ウィンドウ外の通番が未到着と判定されることの確認)
+    EXPECT_EQ(0, actual_has_outside);
 }
 // [サブ手順参照 名前=windowTest.TearDown]
 
@@ -541,11 +488,12 @@ TEST_F(windowTest, recvHasPacketUsesStableIndexAcrossSequenceWrap)
     uint8_t payload[1] = {0x5a}; // [状態] - 受信パケットのペイロード 1 バイトを用意する。
     potr_packet pkt0 = make_recv_packet(0U, payload, sizeof(payload));
 
-    ASSERT_EQ(POTR_OK, potr_internal_window_init(&win, UINT32_MAX - 1U, 3U,
-                                                 16U)); // [状態] - UINT32_MAX をまたぐウィンドウを用意する。
+    // [状態] - UINT32_MAX をまたぐウィンドウを用意する。
     // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_window_recv_push(&win, &pkt0)); // [状態] - 周回後の通番 0 を格納する。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&win, UINT32_MAX - 1U, 3U, 16U));
+    // [状態] - 周回後の通番 0 を格納する。
     // [状態確認] - potr_internal_window_recv_push() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_recv_push(&win, &pkt0));
 
     // Pre-Assert
 
@@ -554,9 +502,8 @@ TEST_F(windowTest, recvHasPacketUsesStableIndexAcrossSequenceWrap)
         &win, 0U); // [手順] - 周回後の到着済み通番を指定して potr_internal_window_recv_has_packet() を呼び出す。
 
     // Assert
-    EXPECT_EQ(
-        1,
-        actual_has_wrapped); // [確認_正常系] - 通番 0 の場合に potr_internal_window_recv_has_packet() の戻り値が 1 であること。(周回後の通番が到着済みと判定されることの確認)
+    // [確認_正常系] - 通番 0 の場合に potr_internal_window_recv_has_packet() の戻り値が 1 であること。(周回後の通番が到着済みと判定されることの確認)
+    EXPECT_EQ(1, actual_has_wrapped);
 }
 // [サブ手順参照 名前=windowTest.TearDown]
 
@@ -565,8 +512,9 @@ TEST_F(windowTest, recvHasPacketUsesStableIndexAcrossSequenceWrap)
 TEST_F(windowTest, recvHasPacketReturnsFalseForUnavailableWindow)
 {
     // Arrange
-    ASSERT_EQ(POTR_OK, potr_internal_window_init(&win, 0U, 4U, 16U)); // [状態] - 解放済み状態を作るため初期化する。
+    // [状態] - 解放済み状態を作るため初期化する。
     // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&win, 0U, 4U, 16U));
     potr_internal_window_dispose(&win); // [状態] - ウィンドウを解放済みにする。
 
     // Pre-Assert
@@ -578,12 +526,10 @@ TEST_F(windowTest, recvHasPacketReturnsFalseForUnavailableWindow)
         &win, 0U); // [手順] - 解放済みウィンドウを指定して potr_internal_window_recv_has_packet() を呼び出す。
 
     // Assert
-    EXPECT_EQ(
-        0,
-        actual_null); // [確認_異常系] - win が nullptr の場合に potr_internal_window_recv_has_packet() の戻り値が 0 であること。(未到着と判定されることの確認)
-    EXPECT_EQ(
-        0,
-        actual_disposed); // [確認_異常系] - 解放済みウィンドウの場合に potr_internal_window_recv_has_packet() の戻り値が 0 であること。(未到着と判定されることの確認)
+    // [確認_異常系] - win が nullptr の場合に potr_internal_window_recv_has_packet() の戻り値が 0 であること。(未到着と判定されることの確認)
+    EXPECT_EQ(0, actual_null);
+    // [確認_異常系] - 解放済みウィンドウの場合に potr_internal_window_recv_has_packet() の戻り値が 0 であること。(未到着と判定されることの確認)
+    EXPECT_EQ(0, actual_disposed);
 }
 // [サブ手順参照 名前=windowTest.TearDown]
 
@@ -595,12 +541,14 @@ TEST_F(windowTest, recvResetClearsSlotsAndSetsNewBase)
     uint8_t payload[1] = {0x99}; // [状態] - 受信パケットのペイロード 1 バイトを用意する。
     potr_packet out;
 
-    ASSERT_EQ(POTR_OK, potr_internal_window_init(&win, 0U, 4U, 16U)); // [状態] - base_seq を 0 とする。
+    // [状態] - base_seq を 0 とする。
     // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&win, 0U, 4U, 16U));
     {
         potr_packet pkt = make_recv_packet(0U, payload, sizeof(payload));
-        ASSERT_EQ(POTR_OK, potr_internal_window_recv_push(&win, &pkt)); // [状態] - スロットにパケットを格納しておく。
+        // [状態] - スロットにパケットを格納しておく。
         // [状態確認] - potr_internal_window_recv_push() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_internal_window_recv_push(&win, &pkt));
     }
 
     // Pre-Assert
@@ -613,8 +561,7 @@ TEST_F(windowTest, recvResetClearsSlotsAndSetsNewBase)
     // Assert
     EXPECT_EQ(500U, win.base_seq); // [確認_正常系] - win.base_seq が 500U であること。(新基点になることの確認)
     EXPECT_EQ(500U, win.next_seq); // [確認_正常系] - win.next_seq が 500U であること。(新基点になることの確認)
-    EXPECT_EQ(
-        POTR_ERR_EMPTY,
-        actual_ret_pop); // [確認_正常系] - リセット後の potr_internal_window_recv_pop() の戻り値が POTR_ERR_EMPTY であること。(格納済みスロットが無効化されることの確認)
+    // [確認_正常系] - リセット後の potr_internal_window_recv_pop() の戻り値が POTR_ERR_EMPTY であること。(格納済みスロットが無効化されることの確認)
+    EXPECT_EQ(POTR_ERR_EMPTY, actual_ret_pop);
 }
 // [サブ手順参照 名前=windowTest.TearDown]

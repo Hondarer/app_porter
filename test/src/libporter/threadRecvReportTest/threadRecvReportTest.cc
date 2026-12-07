@@ -108,8 +108,8 @@ TEST(threadRecvReportTest, disabled_and_raw_do_not_send)
     SetHealthInterval(ctx, 100);
     int actual_ret[5] = {};
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - 対象外の構成で受信報告を送出しないこと。
+    EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _)).Times(0);
     // Act
     ctx.service.type = POTR_TYPE_UNICAST_RAW;
     actual_ret[0] = thread_recv_report_tick(&ctx, MonoMs(1000));
@@ -191,13 +191,13 @@ TEST(threadRecvReportTest, encrypted_report_at_each_deadline_on_all_paths)
     {
         potr_packet packet = {};
         uint8_t plaintext[POTR_MAX_PATH] = {};
-        ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&packet, emitted[i].data(), emitted[i].size()));
         // [確認_正常系 回数=4] - REPORT のワイヤーを解析できること。
-        EXPECT_EQ(POTR_FLAG_REPORT | POTR_FLAG_ENCRYPTED, packet.flags);
+        ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&packet, emitted[i].data(), emitted[i].size()));
         // [確認_正常系 回数=4] - REPORT を暗号化していること。
+        EXPECT_EQ(POTR_FLAG_REPORT | POTR_FLAG_ENCRYPTED, packet.flags);
+        // [確認_正常系 回数=4] - REPORT のペイロードを開封できること。
         ASSERT_EQ(POTR_OK, potr_internal_packet_open(&packet, emitted[i].data(), ctx.service.encrypt_key, plaintext,
                                                      sizeof(plaintext)));
-        // [確認_正常系 回数=4] - REPORT のペイロードを開封できること。
         EXPECT_EQ(123U, packet.session_id);           // [確認_正常系 回数=4] - 受信者自身のセッション識別子を使うこと。
         EXPECT_EQ(0U, packet.seq_num);                // [確認_正常系 回数=4] - 通番を 0 とすること。
         EXPECT_EQ(0U, packet.ack_num);                // [確認_正常系 回数=4] - 確認通番を 0 とすること。
@@ -445,16 +445,16 @@ TEST(threadRecvReportTest, ad_hoc_report_skipped_without_width_or_when_monitored
     ctx.src_addr_resolved[0] = cplat_hton32(0x7f000001U);
     potr_internal_tx_session_init(&ctx.tx_session);
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - 幅がない構成、監視対象、unicast、報告無効では一切送出しないこと。
+    EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _)).Times(0);
     // Act
     ctx.flow_receive_buffer_width = 0U; // [手順] - 受信バッファーの幅を 0 にする。
 
     // Assert
     for (int i = 0; i < 10; i++)
     {
-        EXPECT_EQ(POTR_OK, thread_recv_report_on_data_accepted(&ctx, MonoMs(1000)));
         // [確認_正常系 回数=10] - 幅がない構成での処理が成功すること。
+        EXPECT_EQ(POTR_OK, thread_recv_report_on_data_accepted(&ctx, MonoMs(1000)));
     }
 
     // Act_2
@@ -465,8 +465,8 @@ TEST(threadRecvReportTest, ad_hoc_report_skipped_without_width_or_when_monitored
     EXPECT_EQ(POTR_OK, thread_recv_report_on_adopted(&ctx)); // [確認_正常系] - 監視対象の採用時処理が成功すること。
     for (int i = 0; i < 10; i++)
     {
-        EXPECT_EQ(POTR_OK, thread_recv_report_on_data_accepted(&ctx, MonoMs(2000)));
         // [確認_正常系 回数=10] - 監視対象での処理が成功すること。
+        EXPECT_EQ(POTR_OK, thread_recv_report_on_data_accepted(&ctx, MonoMs(2000)));
     }
 
     // Act_3
@@ -477,8 +477,8 @@ TEST(threadRecvReportTest, ad_hoc_report_skipped_without_width_or_when_monitored
     EXPECT_EQ(POTR_OK, thread_recv_report_on_adopted(&ctx)); // [確認_正常系] - unicast の採用時処理が成功すること。
     for (int i = 0; i < 6; i++)
     {
-        EXPECT_EQ(POTR_OK, thread_recv_report_on_data_accepted(&ctx, MonoMs(3000)));
         // [確認_正常系 回数=6] - unicast での処理が成功すること。
+        EXPECT_EQ(POTR_OK, thread_recv_report_on_data_accepted(&ctx, MonoMs(3000)));
     }
 
     // Act_4
@@ -489,8 +489,8 @@ TEST(threadRecvReportTest, ad_hoc_report_skipped_without_width_or_when_monitored
     EXPECT_EQ(POTR_OK, thread_recv_report_on_adopted(&ctx)); // [確認_正常系] - 報告無効の採用時処理が成功すること。
     for (int i = 0; i < 6; i++)
     {
-        EXPECT_EQ(POTR_OK, thread_recv_report_on_data_accepted(&ctx, MonoMs(4000)));
         // [確認_正常系 回数=6] - 報告無効での処理が成功すること。
+        EXPECT_EQ(POTR_OK, thread_recv_report_on_data_accepted(&ctx, MonoMs(4000)));
     }
 
     // Assert
@@ -631,8 +631,8 @@ TEST(threadRecvReportTest, ad_hoc_report_matches_periodic_format_and_preserves_n
     for (size_t i = 0; i < 3U; i++)
     {
         potr_packet packet = {};
-        ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&packet, emitted[i].data(), emitted[i].size()));
         // [確認_正常系 回数=3] - すべての受信報告を解析できること。
+        ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&packet, emitted[i].data(), emitted[i].size()));
         EXPECT_EQ(POTR_FLAG_REPORT, packet.flags);    // [確認_正常系 回数=3] - 種別が REPORT であること。
         EXPECT_EQ(321U, packet.session_id);           // [確認_正常系 回数=3] - セッション識別子が一致すること。
         EXPECT_EQ(84U, packet.seq_num);               // [確認_正常系 回数=3] - 許可数の上限 (84) が一致すること。

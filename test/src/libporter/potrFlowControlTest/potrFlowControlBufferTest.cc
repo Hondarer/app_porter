@@ -242,10 +242,10 @@ class potrFlowControlBufferTest : public Test
                     }
                     return nullptr;
                 }); // [状態] - ピア識別子 10 と 11 だけ存在するピアを返す。
+        // [状態] - cplat_socket_get_receive_buffer_size() で、ソケットごとの buffer_sizes を返す (receive_buffer_query_fails が 1 なら失敗)。
         ON_CALL(mock_cplat, cplat_socket_get_receive_buffer_size(_, _, _))
             .WillByDefault([this](cplat_socket sock, size_t *size_out, cplat_error *)
                            { return fill_buffer_size((intptr_t)sock, size_out); });
-        // [状態] - cplat_socket_get_receive_buffer_size() で、ソケットごとの buffer_sizes を返す (receive_buffer_query_fails が 1 なら失敗)。
     }
     // [サブ手順終了]
 
@@ -365,9 +365,9 @@ TEST_F(potrFlowControlBufferTest, receive_buffer_width_examples)
 TEST_F(potrFlowControlBufferTest, zero_capacity_receiver_notifies_first_and_updates)
 {
     // Arrange
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - 容量 0、OS の受信バッファー 212992 [byte] で start する (幅 42)。
     // [状態確認] - start の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // Pre-Assert
     // Act
     int actual_ret_admit =
@@ -380,8 +380,8 @@ TEST_F(potrFlowControlBufferTest, zero_capacity_receiver_notifies_first_and_upda
     EXPECT_NE(nullptr, ctx.flow_control); // [確認_正常系] - 容量 0 でも資源を生成すること。
     EXPECT_EQ(POTR_OK, actual_ret_admit); // [確認_正常系] - 占有量を数えず POTR_OK を返すこと。
     EXPECT_EQ(1U, count_at_30);           // [確認_正常系] - 範囲の半分に満たない間は更新しないこと。
-    EXPECT_EQ((std::vector<uint8_t>{kResume, kResume}),
-              states); // [確認_正常系] - 最初の通知と更新がどちらも解除の状態であること。
+    // [確認_正常系] - 最初の通知と更新がどちらも解除の状態であること。
+    EXPECT_EQ((std::vector<uint8_t>{kResume, kResume}), states);
     EXPECT_EQ((std::vector<uint32_t>{52U, 73U}), limits); // [確認_正常系] - 送出上限が 10 + 42 と 31 + 42 であること。
     EXPECT_EQ(2, sendto_count);                           // [確認_正常系] - 2 回送出すること。
 }
@@ -392,9 +392,9 @@ TEST_F(potrFlowControlBufferTest, zero_capacity_receiver_notifies_first_and_upda
 TEST_F(potrFlowControlBufferTest, zero_capacity_receiver_updates_at_send_limit_without_request)
 {
     // Arrange
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - 容量 0、幅 42 で start する。
     // [状態確認] - start の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     received(POTR_PEER_NA, 10U, 0); // [状態] - 次に受信する通番 10 で、送出上限 52 を知らせる。
     clear_records();
     // Pre-Assert
@@ -403,8 +403,8 @@ TEST_F(potrFlowControlBufferTest, zero_capacity_receiver_updates_at_send_limit_w
     potr_internal_flow_control_tick(
         &ctx, flow_test_monotonic_add_ms(now_at, 1000)); // [手順] - 再送周期より後の時刻で tick を呼び出す。
     // Assert
-    EXPECT_EQ(std::vector<uint8_t>{kResume},
-              states); // [確認_正常系] - 抑制の要求ではなく、解除の状態の更新を送出すること。
+    // [確認_正常系] - 抑制の要求ではなく、解除の状態の更新を送出すること。
+    EXPECT_EQ(std::vector<uint8_t>{kResume}, states);
     EXPECT_EQ(std::vector<uint32_t>{94U}, limits); // [確認_正常系] - 送出上限が 52 + 42 であること。
     EXPECT_EQ(1, sendto_count);                    // [確認_正常系] - tick で要求を再送しないこと。
 }
@@ -416,9 +416,9 @@ TEST_F(potrFlowControlBufferTest, capacity_receiver_uses_smaller_allowance)
 {
     // Arrange
     ctx.flow_control_config.capacity = 10000000U;
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - 容量 10000000 (要求のしきい値 8000000、占有量 0 で許可数 5715)、幅 42 で start する。
     // [状態確認] - start の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // Pre-Assert
     // Act
     received(POTR_PEER_NA, 10U, 0); // [手順] - 次に受信する通番 10 で、最初の通知を送出させる。
@@ -427,8 +427,8 @@ TEST_F(potrFlowControlBufferTest, capacity_receiver_uses_smaller_allowance)
     received(POTR_PEER_NA, 5U, 0); // [手順] - 次に受信する通番を 5 へ戻し、送出上限を知らせ直させる。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_admit); // [確認_正常系] - admit() の戻り値が POTR_OK であること。
-    EXPECT_EQ((std::vector<uint32_t>{52U, 6U}), limits);
     // [確認_正常系] - 送出上限が 10 + min(5715, 42) と 5 + min(1, 42) であること。
+    EXPECT_EQ((std::vector<uint32_t>{52U, 6U}), limits);
 }
 // [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]
 
@@ -478,8 +478,8 @@ TEST_F(potrFlowControlBufferTest, query_failure_does_not_use_receive_buffer)
     EXPECT_EQ(std::vector<uint32_t>{0U}, limits_zero);        // [確認_正常系] - 「上限なし」の送出上限が 0 であること。
     EXPECT_EQ(POTR_OK, actual_ret_capacity); // [確認_正常系] - 容量を設定した start が POTR_OK であること。
     EXPECT_NE(nullptr, ctx.flow_control);    // [確認_正常系] - 容量を設定した場合は資源を生成すること。
-    EXPECT_EQ(std::vector<uint32_t>{5725U},
-              limits); // [確認_正常系] - 送出上限が 10 + 占有量による許可数 5715 であること。
+    // [確認_正常系] - 送出上限が 10 + 占有量による許可数 5715 であること。
+    EXPECT_EQ(std::vector<uint32_t>{5725U}, limits);
 }
 // [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]
 
@@ -491,9 +491,9 @@ TEST_F(potrFlowControlBufferTest, smallest_buffer_among_paths_is_used)
     ctx.n_path = 2;
     buffer_sizes[0] = kLinuxDefaultBuffer;
     buffer_sizes[1] = kWindowsDefaultBuffer;
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - 経路 2 本の OS の受信バッファーを 212992 と 65536 [byte] にして start する。
     // [状態確認] - start の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // Pre-Assert
     // Act
     received(POTR_PEER_NA, 10U, 0); // [手順] - 次に受信する通番 10 で on_received を呼び出す。
@@ -509,17 +509,17 @@ TEST_F(potrFlowControlBufferTest, multi_peer_divides_width_by_peer_count)
 {
     // Arrange
     enable_multi_peer(4);
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - N:1 モードで接続中のピアを 4 つにして start する (全体の幅 42、送信中のピア 0)。
     // [状態確認] - start の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // Pre-Assert
     // Act
     received(10U, 10U, 0); // [手順] - ピア 10 について、PING の受理 (送信中にならない) で on_received を呼び出す。
     received(10U, 11U, 1); // [手順] - ピア 10 について、DATA の受理で送信中のピアを 1 にする。
     received(11U, 10U, 1); // [手順] - ピア 11 について、DATA の受理で送信中のピアを 2 にする。
     // Assert
-    EXPECT_EQ((std::vector<uint32_t>{52U, 31U}), limits);
     // [確認_正常系] - 送出上限が、送信中 0 の PING 時の 10 + 42 (52) と、送信中 2 の 10 + 42 ÷ 2 (31) であること。
+    EXPECT_EQ((std::vector<uint32_t>{52U, 31U}), limits);
 }
 // [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]
 
@@ -536,9 +536,9 @@ TEST_F(potrFlowControlBufferTest, report_limit_after_adoption)
     uint32_t max_disabled = 99U;
     int held_disabled = potr_internal_flow_control_report_limit(&ctx, &limit_disabled, &max_disabled);
     // [状態] - 資源を生成する前 (フロー制御パケットを送出しない受信側) に report_limit を呼び出す。
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - 容量 0、幅 42 で start する。
     // [状態確認] - start の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // Pre-Assert
     // Act
     int held_none = potr_internal_flow_control_report_limit(&ctx, &limit_none, &max_none);
@@ -571,9 +571,9 @@ TEST_F(potrFlowControlBufferTest, multicast_receiver_not_monitored_does_not_noti
 {
     // Arrange
     enable_multicast_receiver();
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - multicast の受信者で、容量 0、幅 42 で start する。
     // [状態確認] - start の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     uint32_t report_limit = 0U;
     uint32_t max_allowance = 0U;
     // Pre-Assert
@@ -598,9 +598,9 @@ TEST_F(potrFlowControlBufferTest, monitor_list_including_self_starts_and_excludi
 {
     // Arrange
     enable_multicast_receiver();
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - multicast の受信者で、容量 0、幅 42 で start する。
     // [状態確認] - start の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     std::vector<uint8_t> included_payload;
     std::vector<uint8_t> excluded_payload;
     potr_packet included = make_list(included_payload, 1);
@@ -621,8 +621,8 @@ TEST_F(potrFlowControlBufferTest, monitor_list_including_self_starts_and_excludi
     EXPECT_EQ(1U, count_after_included); // [確認_正常系] - 監視対象になった時点で最初の通知を送出すること。
     EXPECT_EQ(2U, count_after_update);   // [確認_正常系] - 監視対象の間は、範囲の半分で更新を送出すること。
     EXPECT_EQ(2U, count_after_excluded); // [確認_正常系] - 監視対象でなくなった後は送出しないこと。
-    EXPECT_EQ((std::vector<uint32_t>{52U, 73U, 102U}), limits);
     // [確認_正常系] - 送出上限が 10 + 42、31 + 42、再び監視対象になった時点の 60 + 42 であること。
+    EXPECT_EQ((std::vector<uint32_t>{52U, 73U, 102U}), limits);
 }
 // [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]
 
@@ -632,9 +632,9 @@ TEST_F(potrFlowControlBufferTest, monitor_list_expires_after_lifetime)
 {
     // Arrange
     enable_multicast_receiver();
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - multicast の受信者で、容量 0、幅 42、有効期限 1000 [ms] で start する。
     // [状態確認] - start の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     std::vector<uint8_t> payload;
     potr_packet included = make_list(payload, 1);
     received(POTR_PEER_NA, 10U, 0);                                 // [状態] - 次に受信する通番 10 で送信者を採用する。
@@ -662,9 +662,9 @@ TEST_F(potrFlowControlBufferTest, sender_session_change_clears_monitored)
 {
     // Arrange
     enable_multicast_receiver();
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - multicast の受信者で、容量 0、幅 42 で start する。
     // [状態確認] - start の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     std::vector<uint8_t> payload;
     potr_packet included = make_list(payload, 1);
     received(POTR_PEER_NA, 10U, 0);                                 // [状態] - 次に受信する通番 10 で送信者を採用する。
@@ -694,9 +694,9 @@ TEST_F(potrFlowControlBufferTest, invalid_monitor_list_is_ignored)
     std::vector<uint8_t> mismatch_payload;
     std::vector<uint8_t> sequence_payload;
     enable_multicast_receiver();
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - multicast の受信者で、容量 0、幅 42 で start する。
     // [状態確認] - start の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     received(POTR_PEER_NA, 10U, 0); // [状態] - 次に受信する通番 10 で送信者を採用する。
     potr_packet valid = make_list(valid_payload, 1);
     potr_packet zero = make_list(zero_payload, 1);
@@ -725,9 +725,8 @@ TEST_F(potrFlowControlBufferTest, invalid_monitor_list_is_ignored)
     size_t count_after_invalid = states.size();
     potr_internal_flow_control_on_packet(&ctx, nullptr, &valid); // [手順] - ピアを指定せずに、正しい一覧を渡す。
     // Assert
-    EXPECT_EQ(
-        0U,
-        count_after_invalid); // [確認_異常系] - 不正な一覧とピアを指定した一覧では監視対象にならず、送出しないこと。
+    // [確認_異常系] - 不正な一覧とピアを指定した一覧では監視対象にならず、送出しないこと。
+    EXPECT_EQ(0U, count_after_invalid);
     EXPECT_EQ(1U, states.size()); // [確認_正常系] - 正しい一覧で監視対象になり、最初の通知を送出すること。
 }
 // [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]
@@ -743,9 +742,9 @@ TEST_F(potrFlowControlBufferTest, sender_ignores_monitor_list)
     ctx.role = POTR_ROLE_SENDER;
     ctx.flow_control_config.capacity = 1000U;
     ctx.flow_control_config.receive_buffer_percent = 0U;
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - multicast の送信者で、容量 1000 の資源を start で生成する。
     // [状態確認] - start の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_send_queue_wake_flow(_))
         .Times(0); // [Pre-Assert確認_正常系] - potr_internal_send_queue_wake_flow() が呼び出されないこと。
@@ -753,8 +752,8 @@ TEST_F(potrFlowControlBufferTest, sender_ignores_monitor_list)
     potr_internal_flow_control_on_packet(&ctx, nullptr, &included); // [手順] - 監視対象の一覧を渡す。
     // Assert
     EXPECT_TRUE(states.empty()); // [確認_正常系] - フロー制御パケットを組み立てないこと。
-    EXPECT_EQ(0U, cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE));
     // [確認_正常系] - 送信側の送出上限を変えないこと。
+    EXPECT_EQ(0U, cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE));
 }
 // [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]
 
@@ -764,9 +763,9 @@ TEST_F(potrFlowControlBufferTest, monitor_list_from_other_sender_is_ignored)
 {
     // Arrange
     enable_multicast_receiver();
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - multicast の受信者で、容量 0、幅 42 で start する。
     // [状態確認] - start の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     std::vector<uint8_t> other_payload;
     std::vector<uint8_t> adopted_payload;
     potr_packet other = make_list(other_payload, 1, 2U);
@@ -787,8 +786,8 @@ TEST_F(potrFlowControlBufferTest, monitor_list_from_other_sender_is_ignored)
     // Assert
     EXPECT_EQ(0U, count_after_other);   // [確認_異常系] - 採用していない送信者の一覧では監視対象にならないこと。
     EXPECT_EQ(0U, count_after_unknown); // [確認_異常系] - 送信者を追跡していない間の一覧では監視対象にならないこと。
-    EXPECT_EQ(1U,
-              states.size()); // [確認_正常系] - 採用している送信者の一覧で監視対象になり、最初の通知を送出すること。
+    // [確認_正常系] - 採用している送信者の一覧で監視対象になり、最初の通知を送出すること。
+    EXPECT_EQ(1U, states.size());
 }
 // [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]
 
@@ -799,9 +798,9 @@ TEST_F(potrFlowControlBufferTest, unicast_receiver_ignores_monitor_list)
     // Arrange
     std::vector<uint8_t> payload;
     potr_packet included = make_list(payload, 1);
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - unicast の受信者で、容量 0、幅 42 で start する。
     // [状態確認] - start の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     received(POTR_PEER_NA, 10U, 0); // [状態] - 次に受信する通番 10 で、最初の通知を送出させる。
     clear_records();
     // Pre-Assert
@@ -824,9 +823,9 @@ TEST_F(potrFlowControlBufferTest, non_monitored_receiver_still_requests_and_resu
     enable_multicast_receiver();
     ctx.flow_control_config.capacity = 1000U;
     ctx.global.max_payload = 100U;
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - multicast の受信者で、容量 1000、要求 80%、解除 60%、max_payload 100 で start する。
     // [状態確認] - start の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     received(POTR_PEER_NA, 10U, 0); // [状態] - 次に受信する通番 10 で送信者を採用する。
     // Pre-Assert
     // Act
@@ -842,8 +841,8 @@ TEST_F(potrFlowControlBufferTest, non_monitored_receiver_still_requests_and_resu
     // [手順] - 100 [byte] を 4 回 release する (占有量 500)。
     received(POTR_PEER_NA, 40U); // [手順] - 次に受信する通番 40 で on_received を呼び出す。
     // Assert
-    EXPECT_EQ((std::vector<uint8_t>{kSuppress, kResume}), states);
     // [確認_正常系] - 監視対象でなくても、抑制の要求と解除を送出し、その後の更新は送出しないこと。
+    EXPECT_EQ((std::vector<uint8_t>{kSuppress, kResume}), states);
 }
 // [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]
 
@@ -906,10 +905,10 @@ TEST_F(potrFlowControlBufferTest, monitor_tick_sends_on_change_and_interval)
     EXPECT_EQ(4, sendto_count);         // [確認_正常系] - 周期ちょうどで、全経路へ送出すること。
     EXPECT_EQ((std::vector<size_t>{2U, 2U}), built_counts); // [確認_正常系] - 2 台の一覧を 2 回組み立てること。
     ASSERT_EQ(4U, destinations.size());                     // [確認_正常系] - 送出先が 4 件記録されていること。
-    EXPECT_EQ(ctx.dest_addr[0].address,
-              destinations[0].address); // [確認_正常系] - 1 本目の宛先が DATA と同じであること。
-    EXPECT_EQ(ctx.dest_addr[1].address,
-              destinations[1].address); // [確認_正常系] - 2 本目の宛先が DATA と同じであること。
+    // [確認_正常系] - 1 本目の宛先が DATA と同じであること。
+    EXPECT_EQ(ctx.dest_addr[0].address, destinations[0].address);
+    // [確認_正常系] - 2 本目の宛先が DATA と同じであること。
+    EXPECT_EQ(ctx.dest_addr[1].address, destinations[1].address);
 }
 // [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]
 
@@ -987,8 +986,8 @@ TEST_F(potrFlowControlBufferTest, query_responds_with_resume_suppress_and_unlimi
     ctx.flow_control_config.resume_percent = 50U;
     ctx.flow_control_config.receive_buffer_percent = 0U;
     ctx.global.max_payload = 100U;
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     received(POTR_PEER_NA, 20U, 0); // [状態] - 容量 1000、要求なし、次に受信する通番 20 の状態にする (許可数 9)。
     clear_records();
     // Pre-Assert
@@ -996,8 +995,9 @@ TEST_F(potrFlowControlBufferTest, query_responds_with_resume_suppress_and_unlimi
     potr_internal_flow_control_on_packet(&ctx, nullptr, &query); // [手順] - 要求なしの状態で問い合わせを受ける。
     std::vector<uint8_t> states_resume = states;
     std::vector<uint32_t> limits_resume = limits;
-    ASSERT_EQ(POTR_OK, admit(850U)); // [手順] - 要求のしきい値 (800) を超えて抑制の要求中へ遷移させる。
+    // [手順] - 要求のしきい値 (800) を超えて抑制の要求中へ遷移させる。
     // [状態確認] - admit() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, admit(850U));
     clear_records();
     potr_internal_flow_control_on_packet(&ctx, nullptr, &query); // [手順] - 抑制の要求中の状態で問い合わせを受ける。
     std::vector<uint8_t> states_suppress = states;
@@ -1006,25 +1006,23 @@ TEST_F(potrFlowControlBufferTest, query_responds_with_resume_suppress_and_unlimi
     clear_records();
     ctx.flow_control_config.capacity = 0U;
     ctx.flow_control_config.receive_buffer_percent = 0U;
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - 送出上限を使わない受信側 (容量 0、受信バッファーの幅の割合 0) に切り替える。
     // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     potr_internal_flow_control_on_packet(&ctx, nullptr,
                                          &query); // [手順] - 送出上限を使わない状態で問い合わせを受ける。
     // Assert
-    EXPECT_EQ(std::vector<uint8_t>{kResume}, states_resume);
-    // [確認_正常系] - 要求なしの応答が状態「解除」であること。
-    EXPECT_EQ(std::vector<uint32_t>{29U}, limits_resume);
+    EXPECT_EQ(std::vector<uint8_t>{kResume}, states_resume); // [確認_正常系] - 要求なしの応答が状態「解除」であること。
     // [確認_正常系] - 要求なしの送出上限が 20 + 9 = 29 であること。
-    EXPECT_EQ(std::vector<uint8_t>{kSuppress}, states_suppress);
+    EXPECT_EQ(std::vector<uint32_t>{29U}, limits_resume);
     // [確認_正常系] - 抑制の要求中の応答が状態「抑制の要求」であること。
-    EXPECT_EQ(std::vector<uint32_t>{20U}, limits_suppress);
+    EXPECT_EQ(std::vector<uint8_t>{kSuppress}, states_suppress);
     // [確認_正常系] - 抑制の要求中の送出上限が 20 + 0 = 20 であること。
-    EXPECT_EQ(std::vector<uint8_t>{kUnlimited}, states);
+    EXPECT_EQ(std::vector<uint32_t>{20U}, limits_suppress);
     // [確認_正常系] - 送出上限を使わない場合の応答が状態「上限なし」であること。
-    EXPECT_EQ(std::vector<uint32_t>{0U}, limits);
-    // [確認_正常系] - 上限なしの送出上限の欄が 0 であること。
-    EXPECT_EQ(1, sendto_count); // [確認_正常系] - 上限なしを 1 回送出すること。
+    EXPECT_EQ(std::vector<uint8_t>{kUnlimited}, states);
+    EXPECT_EQ(std::vector<uint32_t>{0U}, limits); // [確認_正常系] - 上限なしの送出上限の欄が 0 であること。
+    EXPECT_EQ(1, sendto_count);                   // [確認_正常系] - 上限なしを 1 回送出すること。
 }
 // [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]
 
@@ -1047,8 +1045,8 @@ TEST_F(potrFlowControlBufferTest, query_responds_resume_and_ignores_other_sessio
     other_id.session_id = 2U;
     other_ts = adopted;
     other_ts.session_tv_nsec = (int32_t)sender_ts.tv_nsec + 1;
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     received(POTR_PEER_NA, 10U, 0); // [状態] - 幅 42、次に受信する通番 10 で採用する (送出上限 52)。
     clear_records();
     // Pre-Assert
@@ -1066,8 +1064,8 @@ TEST_F(potrFlowControlBufferTest, query_responds_resume_and_ignores_other_sessio
                                          &adopted); // [手順] - 採用しているセッションからの問い合わせを受ける。
     // Assert
     EXPECT_EQ(0U, count_before_adopted); // [確認_異常系] - 未採用および他セッションの問い合わせには応答しないこと。
-    EXPECT_EQ(std::vector<uint8_t>{kResume},
-              states); // [確認_正常系] - 採用しているセッションには状態「解除」で応答すること。
+    // [確認_正常系] - 採用しているセッションには状態「解除」で応答すること。
+    EXPECT_EQ(std::vector<uint8_t>{kResume}, states);
     EXPECT_EQ(std::vector<uint32_t>{52U}, limits); // [確認_正常系] - 送出上限が 10 + 42 = 52 であること。
     EXPECT_EQ(1, sendto_count);                    // [確認_正常系] - 1 回だけ送出すること。
 }
@@ -1100,10 +1098,10 @@ TEST_F(potrFlowControlBufferTest, sender_clears_limit_on_unlimited)
     int suppressed = potr_internal_flow_control_suppressed(&ctx, now_at, &wait_span, &allowance);
     // [手順] - 抑制の判定を行う。
     // Assert
-    EXPECT_EQ(POTR_FLOW_SEND_LIMIT_UNLIMITED, cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE));
     // [確認_正常系] - 送出上限の状態が「上限なし (通知済み)」になること。
-    EXPECT_EQ(0U, flow_test_optional_to_ms(flow_test_atomic_optional_time_load(&ctx.flow_request_expire_at)));
+    EXPECT_EQ(POTR_FLOW_SEND_LIMIT_UNLIMITED, cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE));
     // [確認_正常系] - 抑制の要求の期限が未設定 (0) に戻ること。
+    EXPECT_EQ(0U, flow_test_optional_to_ms(flow_test_atomic_optional_time_load(&ctx.flow_request_expire_at)));
     EXPECT_EQ(0, suppressed);         // [確認_正常系] - 抑制されないこと。
     EXPECT_EQ(UINT32_MAX, allowance); // [確認_正常系] - 送出可能数が UINT32_MAX であること。
 }
@@ -1114,9 +1112,9 @@ TEST_F(potrFlowControlBufferTest, sender_clears_limit_on_unlimited)
 TEST_F(potrFlowControlBufferTest, receiver_updates_after_half_lifetime_idle_gap)
 {
     // Arrange
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - unicast 受信者、幅 42、有効期限 1000 [ms] (半分は 500 [ms]) で start する。
     // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     now_at = flow_test_monotonic_from_ms(1000U);
     received(POTR_PEER_NA, 10U, 1); // [状態] - 時刻 1000 に初回 DATA を受理する (送出上限 52 を初回送出)。
     clear_records();
@@ -1139,8 +1137,8 @@ TEST_F(potrFlowControlBufferTest, receiver_updates_after_half_lifetime_idle_gap)
     ON_CALL(mock_porter, potr_internal_tcp_send_all_locked(_, _, _, _, _, _))
         .WillByDefault(Return(
             POTR_OK)); // [状態] - potr_internal_tcp_send_all_locked() から POTR_OK を返すように既定動作を設定する。
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     now_at = flow_test_monotonic_from_ms(1000U);
     received(POTR_PEER_NA, 10U, 1);
     clear_records();
@@ -1152,8 +1150,8 @@ TEST_F(potrFlowControlBufferTest, receiver_updates_after_half_lifetime_idle_gap)
     // [手順] - TCP 受信側では有効期限の半分以上たっても途中更新を送出しないことを確認する。
     // Assert
     EXPECT_EQ(0U, count_before_half); // [確認_正常系] - 半分未満 (499 [ms]) では更新を送出しないこと。
-    EXPECT_EQ(std::vector<uint8_t>{kResume},
-              udp_states);                             // [確認_正常系] - ちょうど半分 (500 [ms]) で更新を送出すること。
+    // [確認_正常系] - ちょうど半分 (500 [ms]) で更新を送出すること。
+    EXPECT_EQ(std::vector<uint8_t>{kResume}, udp_states);
     EXPECT_EQ(std::vector<uint32_t>{54U}, udp_limits); // [確認_正常系] - 送出上限が 12 + 42 = 54 であること。
     EXPECT_EQ(0U, tcp_count);                          // [確認_正常系] - TCP では途絶による更新を送出しないこと。
 }
@@ -1165,9 +1163,9 @@ TEST_F(potrFlowControlBufferTest, context_width_and_monitored_state_track_flow_c
 {
     // Arrange
     enable_multicast_receiver();
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - multicast 受信者で Linux 既定の受信バッファー (幅 42) で start する。
     // [状態確認] - start の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     uint32_t width_after_start = ctx.flow_receive_buffer_width;
     int monitored_after_start = ctx.flow_monitored;
     std::vector<uint8_t> included_payload;
@@ -1226,8 +1224,8 @@ TEST_F(potrFlowControlBufferTest, report_limit_max_allowance_by_configuration_an
     // Pre-Assert
     // Act
     // 1. 幅だけ (容量 0、OS の受信バッファー幅 42)
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     received(POTR_PEER_NA, 10U, 0);
     int held_width_only = potr_internal_flow_control_report_limit(&ctx, &limit_width_only, &max_width_only);
     potr_internal_flow_control_stop(&ctx);
@@ -1236,8 +1234,8 @@ TEST_F(potrFlowControlBufferTest, report_limit_max_allowance_by_configuration_an
     // 2. 容量だけ (容量 10000、要求 80% = 8000、max_payload 1400 -> 最大許可数 8000 ÷ 1400 + 1 = 6)
     ctx.flow_control_config.capacity = 10000U;
     ctx.flow_control_config.receive_buffer_percent = 0U;
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     received(POTR_PEER_NA, 10U, 0);
     int held_cap_only = potr_internal_flow_control_report_limit(&ctx, &limit_cap_only, &max_cap_only);
     int ret_admit_mid = potr_internal_flow_control_admit(&ctx, POTR_PEER_NA, kSenderSessionId, &sender_ts, 5000U);
@@ -1252,8 +1250,8 @@ TEST_F(potrFlowControlBufferTest, report_limit_max_allowance_by_configuration_an
     // 3. 両方 (幅 42、容量から決まる最大許可数 6 -> 小さいほうの 6)
     ctx.flow_control_config.capacity = 10000U;
     ctx.flow_control_config.receive_buffer_percent = 100U;
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     received(POTR_PEER_NA, 10U, 0);
     int held_both_cap_smaller =
         potr_internal_flow_control_report_limit(&ctx, &limit_both_cap_smaller, &max_both_cap_smaller);
@@ -1263,8 +1261,8 @@ TEST_F(potrFlowControlBufferTest, report_limit_max_allowance_by_configuration_an
     // 4. 両方 (幅 42、容量 200000 -> 要求 160000 -> 最大許可数 115 -> 小さいほうの 42)
     ctx.flow_control_config.capacity = 200000U;
     ctx.flow_control_config.receive_buffer_percent = 100U;
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     received(POTR_PEER_NA, 10U, 0);
     int held_both_width_smaller =
         potr_internal_flow_control_report_limit(&ctx, &limit_both_width_smaller, &max_both_width_smaller);
@@ -1274,8 +1272,8 @@ TEST_F(potrFlowControlBufferTest, report_limit_max_allowance_by_configuration_an
     // 5. どちらもなし (容量 0、幅の割合 0 -> 上限なしモード)
     ctx.flow_control_config.capacity = 0U;
     ctx.flow_control_config.receive_buffer_percent = 0U;
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     received(POTR_PEER_NA, 10U, 0);
     int held_neither = potr_internal_flow_control_report_limit(&ctx, &limit_neither, &max_neither);
     potr_internal_flow_control_stop(&ctx);
@@ -1321,9 +1319,9 @@ TEST_F(potrFlowControlBufferTest, monitor_list_responds_every_time_with_current_
     enable_multicast_receiver();
     ctx.flow_control_config.capacity = 1000U;
     ctx.global.max_payload = 100U;
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // [状態] - multicast の受信者で、容量 1000 (要求 80%、解除 60%)、max_payload 100 (許可数 9)、幅 42 で start する。
     // [状態確認] - start の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     std::vector<uint8_t> included_payload;
     std::vector<uint8_t> other_sender_payload;
     std::vector<uint8_t> excluded_payload;
@@ -1371,14 +1369,14 @@ TEST_F(potrFlowControlBufferTest, monitor_list_responds_every_time_with_current_
     EXPECT_EQ(2U, count_second);        // [確認_正常系] - 監視対象のまま 2 回目の一覧を受けても 1 回送出すること。
     EXPECT_EQ(kResume, state_second);   // [確認_正常系] - 2 回目の状態が解除であること。
     EXPECT_EQ(21U, limit_second);       // [確認_正常系] - 2 回目の送出上限が 12 + 9 = 21 であること。
-    EXPECT_EQ(count_before_suppress_list + 1U, count_after_suppress_list);
     // [確認_正常系] - 抑制の要求中に一覧を受けた場合も 1 回送出すること。
+    EXPECT_EQ(count_before_suppress_list + 1U, count_after_suppress_list);
     EXPECT_EQ(kSuppress, state_suppress_list); // [確認_正常系] - 抑制の要求中は状態が抑制の要求であること。
     EXPECT_EQ(12U, limit_suppress_list);       // [確認_正常系] - 抑制の要求中の送出上限が 12 + 0 = 12 であること。
-    EXPECT_EQ(count_after_suppress_list, count_after_other_sender);
     // [確認_異常系] - 採用していない送信者のセッションからの一覧では送出しないこと。
-    EXPECT_EQ(count_after_suppress_list, count_after_excluded);
+    EXPECT_EQ(count_after_suppress_list, count_after_other_sender);
     // [確認_正常系] - 自身を含まない一覧では送出しないこと。
+    EXPECT_EQ(count_after_suppress_list, count_after_excluded);
     EXPECT_EQ(0, monitored_after_excluded); // [確認_正常系] - 自身を含まない一覧で監視対象から外れること。
 }
 // [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]
@@ -1497,17 +1495,16 @@ TEST_F(potrFlowControlBufferTest, multicast_stalled_resends_monitor_list_with_ba
     EXPECT_EQ(5, sent_before_cap);                    // [確認_正常系] - 40, 80, 160 [ms] 後に計 5 回送出し直すこと。
     EXPECT_EQ(5, sent_cap_before); // [確認_正常系] - 上限 200 [ms] 未満では 6 回目を送出し直さないこと。
     EXPECT_EQ(6, sent_cap);        // [確認_正常系] - 上限 200 [ms] 後に 6 回目を送出し直すこと。
-    EXPECT_EQ(5000U, flow_test_optional_to_ms(monitor_next_after_stall));
     // [確認_正常系] - 既存の周期送出時刻 flow_monitor_next_ms を変更しないこと。
+    EXPECT_EQ(5000U, flow_test_optional_to_ms(monitor_next_after_stall));
     EXPECT_EQ(1, sup_suppress_only);  // [確認_正常系] - 抑制の要求だけでも抑制を返すこと。
     EXPECT_EQ(6, sent_suppress_only); // [確認_正常系] - 抑制の要求だけでは一覧を送出し直さないこと。
-    EXPECT_EQ(10,
-              flow_test_timespan_to_ms(
-                  wait_after_suppress_reset)); // [確認_正常系] - 送出上限停止が解けた後は間隔が 10 [ms] に戻ること。
-    EXPECT_EQ(7, sent_after_suppress_reset);   // [確認_正常系] - 再停止の 10 [ms] 後に 7 回目を送出し直すこと。
-    EXPECT_EQ(0, sup_open);                    // [確認_正常系] - 停止解除時は 0 を返すこと。
-    EXPECT_EQ(
-        10, flow_test_timespan_to_ms(wait_broadcast)); // [確認_正常系] - broadcast でも再停止時は 10 [ms] に戻ること。
+    // [確認_正常系] - 送出上限停止が解けた後は間隔が 10 [ms] に戻ること。
+    EXPECT_EQ(10, flow_test_timespan_to_ms(wait_after_suppress_reset));
+    EXPECT_EQ(7, sent_after_suppress_reset); // [確認_正常系] - 再停止の 10 [ms] 後に 7 回目を送出し直すこと。
+    EXPECT_EQ(0, sup_open);                  // [確認_正常系] - 停止解除時は 0 を返すこと。
+    // [確認_正常系] - broadcast でも再停止時は 10 [ms] に戻ること。
+    EXPECT_EQ(10, flow_test_timespan_to_ms(wait_broadcast));
     EXPECT_EQ(8, sent_broadcast);       // [確認_正常系] - broadcast でも 10 [ms] 後に一覧を送出し直すこと。
     EXPECT_EQ(8U, built_counts.size()); // [確認_正常系] - 監視対象の一覧パケットを 8 回組み立てること。
 }
@@ -1578,12 +1575,12 @@ TEST_F(potrFlowControlBufferTest, multicast_unnotified_monitor_retries_and_stops
     {
         EXPECT_EQ(expected[i], counts[i]); // [確認_正常系 回数=7] - 初回と 10、20、40 [ms] 後だけ送出すること。
     }
-    EXPECT_EQ(0,
-              flow_test_timespan_to_ms(interval_after_notification)); // [確認_正常系] - 通知完了で間隔を元へ戻すこと。
-    EXPECT_EQ(4, count_after_notification);                           // [確認_正常系] - 通知完了後は再送しないこと。
-    EXPECT_EQ(5, sendto_count); // [確認_正常系] - 対象から外れた後は再送しないこと。
-    EXPECT_EQ(0U, flow_test_optional_to_ms(
-                      ctx.flow_monitor_retry_next_at)); // [確認_正常系] - 対象がなくなると再送予定を消すこと。
+    // [確認_正常系] - 通知完了で間隔を元へ戻すこと。
+    EXPECT_EQ(0, flow_test_timespan_to_ms(interval_after_notification));
+    EXPECT_EQ(4, count_after_notification); // [確認_正常系] - 通知完了後は再送しないこと。
+    EXPECT_EQ(5, sendto_count);             // [確認_正常系] - 対象から外れた後は再送しないこと。
+    // [確認_正常系] - 対象がなくなると再送予定を消すこと。
+    EXPECT_EQ(0U, flow_test_optional_to_ms(ctx.flow_monitor_retry_next_at));
 }
 // [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]
 
@@ -1652,11 +1649,11 @@ TEST_F(potrFlowControlBufferTest, broadcast_unnotified_monitor_retries_and_stops
     {
         EXPECT_EQ(expected[i], counts[i]); // [確認_正常系 回数=7] - 初回と 10、20、40 [ms] 後だけ送出すること。
     }
-    EXPECT_EQ(0,
-              flow_test_timespan_to_ms(interval_after_notification)); // [確認_正常系] - 通知完了で間隔を元へ戻すこと。
-    EXPECT_EQ(4, count_after_notification);                           // [確認_正常系] - 通知完了後は再送しないこと。
-    EXPECT_EQ(5, sendto_count); // [確認_正常系] - 対象から外れた後は再送しないこと。
-    EXPECT_EQ(0U, flow_test_optional_to_ms(
-                      ctx.flow_monitor_retry_next_at)); // [確認_正常系] - 対象がなくなると再送予定を消すこと。
+    // [確認_正常系] - 通知完了で間隔を元へ戻すこと。
+    EXPECT_EQ(0, flow_test_timespan_to_ms(interval_after_notification));
+    EXPECT_EQ(4, count_after_notification); // [確認_正常系] - 通知完了後は再送しないこと。
+    EXPECT_EQ(5, sendto_count);             // [確認_正常系] - 対象から外れた後は再送しないこと。
+    // [確認_正常系] - 対象がなくなると再送予定を消すこと。
+    EXPECT_EQ(0U, flow_test_optional_to_ms(ctx.flow_monitor_retry_next_at));
 }
 // [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]

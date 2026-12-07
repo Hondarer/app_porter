@@ -252,12 +252,12 @@ TEST_F(potrSendThreadUdpBatchTest, udp_fragmented_message_sent_in_one_call)
     addMessage(5000U, 0x10U); // [状態] - 4 個の断片に分かれる 5000 [byte] のメッセージを登録する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - potr_internal_udp_sendto() が呼び出されないこと。
-    EXPECT_CALL(mock_porter, potr_internal_window_send_push(&ctx.send_window, _)).Times(4);
+    EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - potr_internal_window_send_push() が 4 回呼び出されること。
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(4);
+    EXPECT_CALL(mock_porter, potr_internal_window_send_push(&ctx.send_window, _)).Times(4);
     // [Pre-Assert確認_正常系] - 取り出した 4 件を成功として完了させること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(4);
 
     // Act
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
@@ -271,10 +271,10 @@ TEST_F(potrSendThreadUdpBatchTest, udp_fragmented_message_sent_in_one_call)
     for (size_t i = 0U; i < 4U; ++i)
     {
         potr_packet packet = parseDatagram(multi_calls[0][i]);
-        EXPECT_EQ(static_cast<uint32_t>(i), packet.seq_num);
         // [確認_正常系 回数=4] - i 番目のデータグラムの通番が i であること。
-        EXPECT_EQ(&ctx.dest_addr[0], multi_endpoints[i]);
+        EXPECT_EQ(static_cast<uint32_t>(i), packet.seq_num);
         // [確認_正常系 回数=4] - i 番目のデータグラムの送信先が path 0 の送信先であること。
+        EXPECT_EQ(&ctx.dest_addr[0], multi_endpoints[i]);
     }
     EXPECT_EQ(4U, ctx.send_window.next_seq); // [確認_正常系] - 4 個の DATA の通番を消費すること。
 }
@@ -291,8 +291,8 @@ TEST_F(potrSendThreadUdpBatchTest, udp_messages_across_boundaries_sent_in_one_ca
     addMessage(8U, 0x40U);    // [状態] - 分割されないメッセージを登録する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(4);
     // [Pre-Assert確認_正常系] - 取り出した 4 件を成功として完了させること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(4);
 
     // Act
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
@@ -317,8 +317,8 @@ TEST_F(potrSendThreadUdpBatchTest, udp_packets_over_cap_split_into_next_call)
                0x50U); // [状態] - 20 個の断片に分かれるメッセージを登録する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(20);
     // [Pre-Assert確認_正常系] - 取り出した 20 件を成功として完了させること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(20);
 
     // Act
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
@@ -343,13 +343,13 @@ TEST_F(potrSendThreadUdpBatchTest, udp_batch_is_limited_by_send_limit_allowance)
     addMessage(8U * (1400U - POTR_PAYLOAD_ELEM_HDR_SIZE), 0x58U); // [状態] - 8 個の断片に分かれるメッセージを登録する。
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD | 3U, CPLAT_MEMORY_ORDER_RELAXED);
     // [状態] - 相手から送出上限を受けている状態にし、送信スレッドが抑制の判定を行うようにする。
+    // [状態] - 抑制せず、送出上限までに送出できる数を 3 個として返す。
     ON_CALL(mock_porter, potr_internal_flow_control_suppressed(&ctx, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(3U), Return(0)));
-    // [状態] - 抑制せず、送出上限までに送出できる数を 3 個として返す。
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(8);
     // [Pre-Assert確認_正常系] - 取り出した 8 件を成功として完了させること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(8);
 
     // Act
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
@@ -402,15 +402,15 @@ TEST_F(potrSendThreadUdpBatchTest, udp_encrypted_batch_seals_each_packet)
     for (size_t i = 0U; i < 4U; ++i)
     {
         potr_packet packet = parseDatagram(multi_calls[0][i]);
-        EXPECT_EQ(static_cast<uint64_t>(i), packet.tx_counter);
         // [確認_正常系 回数=4] - i 番目のデータグラムを送出通番 i で個別に封緘すること。
+        EXPECT_EQ(static_cast<uint64_t>(i), packet.tx_counter);
+        // [確認_正常系 回数=4] - i 番目のデータグラムを事前共有鍵で開封できること。
         EXPECT_EQ(POTR_OK, potr_internal_packet_open(&packet, multi_calls[0][i].data(), ctx.service.encrypt_key,
                                                      opened.data(), opened.size()));
-        // [確認_正常系 回数=4] - i 番目のデータグラムを事前共有鍵で開封できること。
-        EXPECT_EQ(static_cast<uint32_t>(i), packet.seq_num);
         // [確認_正常系 回数=4] - 開封した i 番目の外側パケットの通番が i であること。
-        EXPECT_EQ(plain[i], std::vector<uint8_t>(packet.payload, packet.payload + packet.payload_len));
+        EXPECT_EQ(static_cast<uint32_t>(i), packet.seq_num);
         // [確認_正常系 回数=4] - 開封した i 番目のペイロードが元の外側パケットと一致すること。
+        EXPECT_EQ(plain[i], std::vector<uint8_t>(packet.payload, packet.payload + packet.payload_len));
     }
 }
 // [サブ手順参照 名前=potrSendThreadUdpBatchTest.TearDown]
@@ -440,10 +440,10 @@ TEST_F(potrSendThreadUdpBatchTest, udp_two_paths_send_same_packets_per_path)
     {
         potr_packet first_path = parseDatagram(multi_calls[0][i]);
         potr_packet second_path = parseDatagram(multi_calls[1][i]);
-        EXPECT_EQ(first_path.seq_num, second_path.seq_num);
         // [確認_正常系 回数=4] - 両経路の i 番目のデータグラムの通番が一致すること。
-        EXPECT_EQ(&ctx.dest_addr[1], multi_endpoints[4U + i]);
+        EXPECT_EQ(first_path.seq_num, second_path.seq_num);
         // [確認_正常系 回数=4] - path 1 の i 番目のデータグラムの送信先が path 1 の送信先であること。
+        EXPECT_EQ(&ctx.dest_addr[1], multi_endpoints[4U + i]);
     }
     EXPECT_EQ(4U, ctx.send_window.next_seq); // [確認_正常系] - 4 個の DATA の通番を 1 回だけ消費すること。
 }
@@ -460,12 +460,12 @@ TEST_F(potrSendThreadUdpBatchTest, udp_partial_failure_registers_all_packets)
     // [状態] - 一括の送信で、2 個目と 4 個目の送信が失敗したことを返す。
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_window_send_push(&ctx.send_window, _)).Times(4);
     // [Pre-Assert確認_正常系] - potr_internal_window_send_push() が 4 回呼び出されること。
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(4);
+    EXPECT_CALL(mock_porter, potr_internal_window_send_push(&ctx.send_window, _)).Times(4);
     // [Pre-Assert確認_正常系] - 取り出した 4 件を成功として完了させること。
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete_failed(_, _)).Times(0);
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(4);
     // [Pre-Assert確認_正常系] - 送信失敗として完了させないこと。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete_failed(_, _)).Times(0);
 
     // Act
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
@@ -489,14 +489,14 @@ TEST_F(potrSendThreadUdpBatchTest, udp_seal_failure_on_first_path_sends_nothing)
     // [状態] - 3 個目の封緘で送出通番が尽きるようにする。
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_udp_sendto_multi(_, _, _, _, _)).Times(0);
     // [Pre-Assert確認_異常系] - 封緘できたパケットも含めて一括の送信を呼び出さないこと。
-    EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _)).Times(0);
+    EXPECT_CALL(mock_porter, potr_internal_udp_sendto_multi(_, _, _, _, _)).Times(0);
     // [Pre-Assert確認_異常系] - 1 個の送信も呼び出さないこと。
-    EXPECT_CALL(mock_porter, potr_internal_window_send_push(_, _)).Times(0);
+    EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _)).Times(0);
     // [Pre-Assert確認_異常系] - 送信ウィンドウへ登録しないこと。
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete_failed(&ctx.send_queue, POTR_ERR_DISCONNECTED)).Times(4);
+    EXPECT_CALL(mock_porter, potr_internal_window_send_push(_, _)).Times(0);
     // [Pre-Assert確認_異常系] - 取り出した 4 件を POTR_ERR_DISCONNECTED の送信失敗として完了させること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete_failed(&ctx.send_queue, POTR_ERR_DISCONNECTED)).Times(4);
 
     // Act
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
@@ -526,12 +526,12 @@ TEST_F(potrSendThreadUdpBatchTest, udp_piggyback_on_first_packet_only)
     // [状態] - 1 回目の一括の送信は全件成功とする。
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_flow_control_piggyback_limit(&ctx, POTR_PEER_NA, _)).Times(2);
     // [Pre-Assert確認_正常系] - 相乗りの値を、一括の送信ごとに 1 回ずつ、2 回求めること。
-    EXPECT_CALL(mock_porter, potr_internal_flow_control_piggyback_complete(&ctx, POTR_PEER_NA, 123U, 1)).Times(1);
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_piggyback_limit(&ctx, POTR_PEER_NA, _)).Times(2);
     // [Pre-Assert確認_正常系] - 先頭を送れた 1 回目に、相乗りを記録済みにすること。
-    EXPECT_CALL(mock_porter, potr_internal_flow_control_piggyback_complete(&ctx, POTR_PEER_NA, 123U, 0)).Times(1);
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_piggyback_complete(&ctx, POTR_PEER_NA, 123U, 1)).Times(1);
     // [Pre-Assert確認_正常系] - 先頭を送れなかった 2 回目に、相乗りを記録しないこと。
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_piggyback_complete(&ctx, POTR_PEER_NA, 123U, 0)).Times(1);
 
     // Act
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
@@ -548,14 +548,14 @@ TEST_F(potrSendThreadUdpBatchTest, udp_piggyback_on_first_packet_only)
     ASSERT_EQ(1U, sent_calls.size());    // [確認_正常系] - 1 回目に一括の送信を 1 回呼び出すこと。
     ASSERT_EQ(4U, sent_calls[0].size()); // [確認_正常系] - 1 回目に 4 個のデータグラムを送ること。
     potr_packet head = parseDatagram(sent_calls[0][0]);
-    EXPECT_EQ((uint16_t)(POTR_FLAG_DATA | POTR_FLAG_SEND_LIMIT), head.flags);
     // [確認_正常系] - 先頭のデータグラムに DATA フラグと POTR_FLAG_SEND_LIMIT の両方が立つこと。
+    EXPECT_EQ((uint16_t)(POTR_FLAG_DATA | POTR_FLAG_SEND_LIMIT), head.flags);
     EXPECT_EQ(123U, head.ack_num); // [確認_正常系] - 先頭のデータグラムの ack_num に送出上限 123 が載ること。
     for (size_t i = 1U; i < 4U; ++i)
     {
         potr_packet rest = parseDatagram(sent_calls[0][i]);
-        EXPECT_EQ((uint16_t)POTR_FLAG_DATA, rest.flags);
         // [確認_正常系 回数=3] - 2 個目以降のデータグラムに POTR_FLAG_SEND_LIMIT が立たないこと。
+        EXPECT_EQ((uint16_t)POTR_FLAG_DATA, rest.flags);
     }
 }
 // [サブ手順参照 名前=potrSendThreadUdpBatchTest.TearDown]
@@ -572,8 +572,8 @@ TEST_F(potrSendThreadUdpBatchTest, udp_single_packet_uses_single_packet_path)
         .WillByDefault(Return(POTR_ERR_TIMEOUT)); // [状態] - パッキングの待ちでは、追加のエントリはないものとする。
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_udp_sendto_multi(_, _, _, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - 一括の送信を呼び出さないこと。
+    EXPECT_CALL(mock_porter, potr_internal_udp_sendto_multi(_, _, _, _, _)).Times(0);
 
     // Act
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
@@ -587,11 +587,11 @@ TEST_F(potrSendThreadUdpBatchTest, udp_single_packet_uses_single_packet_path)
     EXPECT_EQ(POTR_OK, no_wait_ret);  // [確認_正常系] - 待ちなしの開始に成功すること。
     EXPECT_EQ(POTR_OK, wait_ret);     // [確認_正常系] - 待ちありの開始に成功すること。
     ASSERT_EQ(1U, first_bufs.size()); // [確認_正常系] - 待ちなしで 1 個の送信を 1 回呼び出すこと。
-    EXPECT_EQ(static_cast<const void *>(ctx.crypto_buf),
-              first_bufs[0]);          // [確認_正常系] - 待ちなしで crypto_buf から送ること。
+    // [確認_正常系] - 待ちなしで crypto_buf から送ること。
+    EXPECT_EQ(static_cast<const void *>(ctx.crypto_buf), first_bufs[0]);
     ASSERT_EQ(1U, single_bufs.size()); // [確認_正常系] - 待ちありで 1 個の送信を 1 回呼び出すこと。
-    EXPECT_EQ(static_cast<const void *>(ctx.crypto_buf),
-              single_bufs[0]);               // [確認_正常系] - 待ちありで crypto_buf から送ること。
+    // [確認_正常系] - 待ちありで crypto_buf から送ること。
+    EXPECT_EQ(static_cast<const void *>(ctx.crypto_buf), single_bufs[0]);
     EXPECT_EQ(2U, ctx.send_window.next_seq); // [確認_正常系] - 2 回の実行で 2 個の DATA の通番を消費すること。
 }
 // [サブ手順参照 名前=potrSendThreadUdpBatchTest.TearDown]
@@ -609,8 +609,8 @@ TEST_F(potrSendThreadUdpBatchTest, n1_same_peer_entries_batched_and_other_peer_e
     addMessage(8U, 0xC0U, 5U);    // [状態] - ピア 5 宛てに、分割されないメッセージを登録する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(7);
     // [Pre-Assert確認_正常系] - 取り出した 7 件を完了させること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(7);
 
     // Act
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
@@ -623,13 +623,13 @@ TEST_F(potrSendThreadUdpBatchTest, n1_same_peer_entries_batched_and_other_peer_e
     ASSERT_EQ(2U, multi_calls[1].size()); // [確認_正常系] - 2 回目はピア 6 宛ての 2 個であること。
     for (size_t i = 0U; i < 4U; ++i)
     {
-        EXPECT_EQ(&peers[0].dest_addr[0], multi_endpoints[i]);
         // [確認_正常系 回数=4] - 1 回目の i 番目のデータグラムの送信先がピア 5 であること。
+        EXPECT_EQ(&peers[0].dest_addr[0], multi_endpoints[i]);
     }
     for (size_t i = 0U; i < 2U; ++i)
     {
-        EXPECT_EQ(&peers[1].dest_addr[0], multi_endpoints[4U + i]);
         // [確認_正常系 回数=2] - 2 回目の i 番目のデータグラムの送信先がピア 6 であること。
+        EXPECT_EQ(&peers[1].dest_addr[0], multi_endpoints[4U + i]);
     }
     ASSERT_EQ(1U, single_calls.size());           // [確認_正常系] - ピア 5 宛ての最後の 1 個は、1 個の送信で送ること。
     EXPECT_EQ(5U, peers[0].send_window.next_seq); // [確認_正常系] - ピア 5 の通番を 5 個消費すること。
@@ -649,15 +649,15 @@ TEST_F(potrSendThreadUdpBatchTest, n1_batch_is_limited_by_peer_allowance)
                5U); // [状態] - ピア 5 宛てに、8 個の断片に分かれるメッセージを登録する。
     cplat_atomic_store_i32(&ctx.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
     // [状態] - 抑制の要求または送出上限を保持しているピアが 1 つあるものとする。
+    // [状態] - ピア 5 を抑制せず、送出上限までに送出できる数を 3 個として返す。
     ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 5U, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<4>(3U), Return(0)));
-    // [状態] - ピア 5 を抑制せず、送出上限までに送出できる数を 3 個として返す。
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 5U, _, _, NotNull())).Times(3);
     // [Pre-Assert確認_正常系] - 一括の送信ごとに、送出できる数の格納先を指定してピア 5 の状態を 3 回判定すること。
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(8);
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 5U, _, _, NotNull())).Times(3);
     // [Pre-Assert確認_正常系] - 取り出した 8 件を完了させること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(8);
 
     // Act
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]

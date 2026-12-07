@@ -25,14 +25,13 @@ TEST(threadRecvWindowTest, arithmetic_failure_clears_pending_and_handles_gap_imm
     slot.reorder_deadline = &deadline; // [状態] - 別の欠番の待機状態を用意する。
 
     // Pre-Assert
-    EXPECT_CALL(mock, cplat_monotonic_time_now(_))
-        .WillOnce(
-            DoAll(SetArgPointee<0>(cplat_monotonic_time{1, 0}),
-                  Return(CPLAT_OK))); // [Pre-Assert確認_異常系] - cplat_monotonic_time_now() が 1 回呼び出されること。
+    // [Pre-Assert確認_異常系] - cplat_monotonic_time_now() が 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_monotonic_time_now() から、1 秒を設定して CPLAT_OK を返す。
-    EXPECT_CALL(mock, cplat_monotonic_time_add_timespan(_, _, _)).WillOnce(Return(CPLAT_ERR_OUT_OF_RANGE));
+    EXPECT_CALL(mock, cplat_monotonic_time_now(_))
+        .WillOnce(DoAll(SetArgPointee<0>(cplat_monotonic_time{1, 0}), Return(CPLAT_OK)));
     // [Pre-Assert確認_異常系] - 新しい欠番の期限を 1 回計算すること。
     // [Pre-Assert手順] - 表現範囲外を返す。
+    EXPECT_CALL(mock, cplat_monotonic_time_add_timespan(_, _, _)).WillOnce(Return(CPLAT_ERR_OUT_OF_RANGE));
 
     // Act
     int actual = test_reorder_gap_ready(&slot, 11); // [手順] - 欠番が変わった際の期限計算失敗を処理する。
@@ -40,10 +39,10 @@ TEST(threadRecvWindowTest, arithmetic_failure_clears_pending_and_handles_gap_imm
     // Assert
     EXPECT_EQ(1, actual);  // [確認_異常系] - 即時処理を指示すること。
     EXPECT_EQ(0, pending); // [確認_異常系] - 待機を解除すること。
-    EXPECT_EQ(42,
-              deadline.tv_sec); // [確認_異常系] - deadline.tv_sec が 42 であること。(既存の期限を変更しないことの確認)
-    EXPECT_EQ(
-        43, deadline.tv_nsec); // [確認_異常系] - deadline.tv_nsec が 43 であること。(既存の期限を変更しないことの確認)
+    // [確認_異常系] - deadline.tv_sec が 42 であること。(既存の期限を変更しないことの確認)
+    EXPECT_EQ(42, deadline.tv_sec);
+    // [確認_異常系] - deadline.tv_nsec が 43 であること。(既存の期限を変更しないことの確認)
+    EXPECT_EQ(43, deadline.tv_nsec);
 }
 
 // NACK 重複抑制リング バッファーが POTR_NACK_DEDUP_SLOTS 件の ack_num を保持することの確認
@@ -62,20 +61,19 @@ TEST(threadRecvWindowTest, nack_dedup_retains_slot_count_of_potr_nack_dedup_slot
             {
                 *out = cplat_monotonic_time{1, 0};
                 return CPLAT_OK;
-            });
-    // [状態] - 単調時刻が常に同じ値を返すようにする。
+            }); // [状態] - 単調時刻が常に同じ値を返すようにする。
     for (uint32_t ack_num = 1U; ack_num <= POTR_NACK_DEDUP_SLOTS; ack_num++)
     {
-        ASSERT_EQ(0, test_nack_is_duplicate(&slot, ack_num));
         // [状態確認] - 異なる ack_num を 1 から POTR_NACK_DEDUP_SLOTS まで登録し、重複と判定しないこと。
+        ASSERT_EQ(0, test_nack_is_duplicate(&slot, ack_num));
     }
 
     // Act & Assert
     for (uint32_t ack_num = 1U; ack_num <= POTR_NACK_DEDUP_SLOTS; ack_num++)
     {
-        EXPECT_EQ(1, test_nack_is_duplicate(&slot, ack_num)) << "ack_num=" << ack_num;
         // [手順] - 登録済みの ack_num を先頭から末尾まで再入力する。
         // [確認_正常系] - POTR_NACK_DEDUP_SLOTS 件すべてを重複として抑制すること。
+        EXPECT_EQ(1, test_nack_is_duplicate(&slot, ack_num)) << "ack_num=" << ack_num;
     }
 }
 
@@ -95,12 +93,11 @@ TEST(threadRecvWindowTest, nack_dedup_evicts_oldest_after_potr_nack_dedup_slots)
             {
                 *out = cplat_monotonic_time{1, 0};
                 return CPLAT_OK;
-            });
-    // [状態] - 単調時刻が常に同じ値を返すようにする。
+            }); // [状態] - 単調時刻が常に同じ値を返すようにする。
     for (uint32_t ack_num = 1U; ack_num <= POTR_NACK_DEDUP_SLOTS + 1U; ack_num++)
     {
-        ASSERT_EQ(0, test_nack_is_duplicate(&slot, ack_num));
         // [状態確認] - 異なる ack_num を 1 から POTR_NACK_DEDUP_SLOTS + 1 まで登録し、重複と判定しないこと。
+        ASSERT_EQ(0, test_nack_is_duplicate(&slot, ack_num));
     }
 
     // Act

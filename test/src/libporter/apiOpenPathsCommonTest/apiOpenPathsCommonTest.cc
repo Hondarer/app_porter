@@ -15,8 +15,8 @@ TEST(apiOpenPathsCommonTest, resolve_success)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     uint32_t address = 0;
-    ON_CALL(mock_cplat, cplat_ipv4_resolve(_, _, _)).WillByDefault(Return(CPLAT_OK));
     // [状態] - 下位層の結果を指定する。
+    ON_CALL(mock_cplat, cplat_ipv4_resolve(_, _, _)).WillByDefault(Return(CPLAT_OK));
     // Act
     int actual_ret = api_paths_resolve_ipv4("host", &address); // [手順] - アドレスを変換する。
     // Assert
@@ -29,8 +29,8 @@ TEST(apiOpenPathsCommonTest, resolve_invalid)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     uint32_t address = 0;
-    ON_CALL(mock_cplat, cplat_ipv4_resolve(_, _, _)).WillByDefault(Return(CPLAT_ERR_INVALID_ARGUMENT));
     // [状態] - 下位層の結果を指定する。
+    ON_CALL(mock_cplat, cplat_ipv4_resolve(_, _, _)).WillByDefault(Return(CPLAT_ERR_INVALID_ARGUMENT));
     // Act
     int actual_ret = api_paths_resolve_ipv4("host", &address); // [手順] - アドレスを変換する。
     // Assert
@@ -43,8 +43,8 @@ TEST(apiOpenPathsCommonTest, resolve_failure)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     uint32_t address = 0;
-    ON_CALL(mock_cplat, cplat_ipv4_resolve(_, _, _)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
     // [状態] - 下位層の結果を指定する。
+    ON_CALL(mock_cplat, cplat_ipv4_resolve(_, _, _)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
     // Act
     int actual_ret = api_paths_resolve_ipv4("host", &address); // [手順] - アドレスを変換する。
     // Assert
@@ -57,8 +57,7 @@ TEST(apiOpenPathsCommonTest, parse_success)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     uint32_t address = 0;
-    ON_CALL(mock_cplat, cplat_ipv4_parse(_, _)).WillByDefault(Return(CPLAT_OK));
-    // [状態] - 下位層の結果を指定する。
+    ON_CALL(mock_cplat, cplat_ipv4_parse(_, _)).WillByDefault(Return(CPLAT_OK)); // [状態] - 下位層の結果を指定する。
     // Act
     int actual_ret = api_paths_parse_ipv4("host", &address); // [手順] - アドレスを変換する。
     // Assert
@@ -71,8 +70,8 @@ TEST(apiOpenPathsCommonTest, parse_invalid)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     uint32_t address = 0;
-    ON_CALL(mock_cplat, cplat_ipv4_parse(_, _)).WillByDefault(Return(CPLAT_ERR_INVALID_ARGUMENT));
     // [状態] - 下位層の結果を指定する。
+    ON_CALL(mock_cplat, cplat_ipv4_parse(_, _)).WillByDefault(Return(CPLAT_ERR_INVALID_ARGUMENT));
     // Act
     int actual_ret = api_paths_parse_ipv4("host", &address); // [手順] - アドレスを変換する。
     // Assert
@@ -85,8 +84,8 @@ TEST(apiOpenPathsCommonTest, parse_failure)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     uint32_t address = 0;
-    ON_CALL(mock_cplat, cplat_ipv4_parse(_, _)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
     // [状態] - 下位層の結果を指定する。
+    ON_CALL(mock_cplat, cplat_ipv4_parse(_, _)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
     // Act
     int actual_ret = api_paths_parse_ipv4("host", &address); // [手順] - アドレスを変換する。
     // Assert

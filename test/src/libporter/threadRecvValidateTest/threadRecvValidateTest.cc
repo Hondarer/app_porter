@@ -31,14 +31,15 @@ TEST(threadRecvValidateTest, classifies_crypto_errors_without_publishing_plainte
     } // [状態] - DATA と制御パケットをそれぞれ 3 件用意する。
 
     // Pre-Assert
+    // [Pre-Assert確認_異常系] - 復号が合計 6 回呼ばれること。
+    // [Pre-Assert手順] - 認証失敗、メモリ不足、内部失敗を順番に返す。
     EXPECT_CALL(mock, cplat_crypto_decrypt(_, _, _, _, _, _, _, _))
         .WillOnce(Return(CPLAT_ERR_AUTHENTICATION_FAILED))
         .WillOnce(Return(CPLAT_ERR_OUT_OF_MEMORY))
         .WillOnce(Return(CPLAT_ERR_UNKNOWN))
         .WillOnce(Return(CPLAT_ERR_AUTHENTICATION_FAILED))
         .WillOnce(Return(CPLAT_ERR_OUT_OF_MEMORY))
-        .WillOnce(Return(CPLAT_ERR_UNKNOWN)); // [Pre-Assert確認_異常系] - 復号が合計 6 回呼ばれること。
-    // [Pre-Assert手順] - 認証失敗、メモリ不足、内部失敗を順番に返す。
+        .WillOnce(Return(CPLAT_ERR_UNKNOWN));
 
     // Act
     for (int i = 0; i < 6; ++i)
@@ -49,26 +50,16 @@ TEST(threadRecvValidateTest, classifies_crypto_errors_without_publishing_plainte
 
     // Assert
     EXPECT_EQ(POTR_ERR_PROTOCOL, actual[0]); // [確認_異常系] - 認証失敗を通信エラーへ変換すること。
-    EXPECT_EQ(
-        POTR_ERR_OUT_OF_MEMORY,
-        actual
-            [1]); // [確認_異常系] - メモリ不足を受けた DATA パケットへの thread_recv_authenticate_packet() の戻り値が POTR_ERR_OUT_OF_MEMORY であること。
-    EXPECT_EQ(
-        POTR_ERR_UNKNOWN,
-        actual
-            [2]); // [確認_異常系] - 内部失敗を受けた DATA パケットへの thread_recv_authenticate_packet() の戻り値が POTR_ERR_UNKNOWN であること。
-    EXPECT_EQ(
-        POTR_ERR_PROTOCOL,
-        actual
-            [3]); // [確認_異常系] - 認証失敗を受けた制御パケットへの thread_recv_authenticate_packet() の戻り値が POTR_ERR_PROTOCOL であること。
-    EXPECT_EQ(
-        POTR_ERR_OUT_OF_MEMORY,
-        actual
-            [4]); // [確認_異常系] - メモリ不足を受けた制御パケットへの thread_recv_authenticate_packet() の戻り値が POTR_ERR_OUT_OF_MEMORY であること。
-    EXPECT_EQ(
-        POTR_ERR_UNKNOWN,
-        actual
-            [5]); // [確認_異常系] - 内部失敗を受けた制御パケットへの thread_recv_authenticate_packet() の戻り値が POTR_ERR_UNKNOWN であること。
+    // [確認_異常系] - メモリ不足を受けた DATA パケットへの thread_recv_authenticate_packet() の戻り値が POTR_ERR_OUT_OF_MEMORY であること。
+    EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, actual[1]);
+    // [確認_異常系] - 内部失敗を受けた DATA パケットへの thread_recv_authenticate_packet() の戻り値が POTR_ERR_UNKNOWN であること。
+    EXPECT_EQ(POTR_ERR_UNKNOWN, actual[2]);
+    // [確認_異常系] - 認証失敗を受けた制御パケットへの thread_recv_authenticate_packet() の戻り値が POTR_ERR_PROTOCOL であること。
+    EXPECT_EQ(POTR_ERR_PROTOCOL, actual[3]);
+    // [確認_異常系] - メモリ不足を受けた制御パケットへの thread_recv_authenticate_packet() の戻り値が POTR_ERR_OUT_OF_MEMORY であること。
+    EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, actual[4]);
+    // [確認_異常系] - 内部失敗を受けた制御パケットへの thread_recv_authenticate_packet() の戻り値が POTR_ERR_UNKNOWN であること。
+    EXPECT_EQ(POTR_ERR_UNKNOWN, actual[5]);
     for (const auto &packet : packets)
     {
         EXPECT_EQ(ciphertext, packet.payload);             // [確認_異常系 回数=6] - 失敗した復号出力を公開しないこと。
@@ -91,6 +82,8 @@ TEST(threadRecvValidateTest, classifies_local_argument_capacity_and_range_errors
     int actual[6] = {}; // [状態] - DATA と制御パケットに対して各エラーを試す。
 
     // Pre-Assert
+    // [Pre-Assert確認_異常系] - 復号を合計 6 回試すこと。
+    // [Pre-Assert手順] - 引数不正、容量不足、範囲外を返す。
     EXPECT_CALL(mock, cplat_crypto_decrypt(_, _, _, _, _, _, _, _))
         .WillOnce(Return(failures[0]))
         .WillOnce(Return(failures[1]))
@@ -98,8 +91,6 @@ TEST(threadRecvValidateTest, classifies_local_argument_capacity_and_range_errors
         .WillOnce(Return(failures[0]))
         .WillOnce(Return(failures[1]))
         .WillOnce(Return(failures[2]));
-    // [Pre-Assert確認_異常系] - 復号を合計 6 回試すこと。
-    // [Pre-Assert手順] - 引数不正、容量不足、範囲外を返す。
 
     // Act
     for (int i = 0; i < 6; ++i)
@@ -134,8 +125,8 @@ TEST(threadRecvValidateTest, rejects_malformed_payload_lengths_before_decryption
     control.flags = POTR_FLAG_ENCRYPTED | POTR_FLAG_FIN; // [状態] - 両形式のタグを 1 バイト不足させる。
 
     // Pre-Assert
-    EXPECT_CALL(mock, cplat_crypto_decrypt(_, _, _, _, _, _, _, _)).Times(0);
     // [Pre-Assert確認_異常系] - 不正な受信長で復号を呼ばないこと。
+    EXPECT_CALL(mock, cplat_crypto_decrypt(_, _, _, _, _, _, _, _)).Times(0);
 
     // Act
     int data_ret = thread_recv_authenticate_packet(&ctx, &data, header, "test", -1);

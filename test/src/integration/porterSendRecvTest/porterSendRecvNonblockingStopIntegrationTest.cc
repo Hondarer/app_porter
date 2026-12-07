@@ -60,8 +60,8 @@ TEST(porterSendRecvNonblockingStopIntegrationTest, udp_idle_multipath_bidir_n1_s
     potr_global_config global = make_global();
     std::vector<uint16_t> ports;
     ASSERT_TRUE(allocateTestPorts(4U, ports)); // [状態確認] - allocateTestPorts() の戻り値が true であること。
-    ASSERT_TRUE(
-        porter_test_start_error_trace()); // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
+    // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
+    ASSERT_TRUE(porter_test_start_error_trace());
     const uint16_t p1 = ports[0];
     const uint16_t p2 = ports[1];
     const uint16_t p3 = ports[2];
@@ -77,9 +77,9 @@ TEST(porterSendRecvNonblockingStopIntegrationTest, udp_idle_multipath_bidir_n1_s
         cplat_strcpy(svc.src_addr[0], sizeof(svc.src_addr[0]), "127.0.0.1");
         cplat_strcpy(svc.dst_addr[0], sizeof(svc.dst_addr[0]), "127.0.0.1");
         potr_context *h = nullptr;
-        ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, noop_cb,
-                                             &h)); // [状態] - 受信者としてサービスを開く。
+        // [状態] - 受信者としてサービスを開く。
         // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, noop_cb, &h));
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
         // Pre-Assert
@@ -88,8 +88,8 @@ TEST(porterSendRecvNonblockingStopIntegrationTest, udp_idle_multipath_bidir_n1_s
         auto t0 = std::chrono::steady_clock::now(); // [手順] - 停止の計測を開始する。
 
         // Assert
-        EXPECT_EQ(POTR_OK,
-                  potr_service_close(h)); // [確認_正常系] - potr_service_close() の戻り値が POTR_OK であること。
+        // [確認_正常系] - potr_service_close() の戻り値が POTR_OK であること。
+        EXPECT_EQ(POTR_OK, potr_service_close(h));
         EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count(),
                   1000); // [確認_正常系] - potr_service_close() の所要時間 (ミリ秒) が 1000 より小さいこと。
     }
@@ -107,17 +107,17 @@ TEST(porterSendRecvNonblockingStopIntegrationTest, udp_idle_multipath_bidir_n1_s
         cplat_strcpy(svc.src_addr[1], sizeof(svc.src_addr[1]), "127.0.0.1");
         cplat_strcpy(svc.dst_addr[1], sizeof(svc.dst_addr[1]), "127.0.0.1");
         potr_context *h = nullptr;
-        ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, noop_cb,
-                                             &h)); // [状態] - 受信者としてサービスを開く。
+        // [状態] - 受信者としてサービスを開く。
         // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, noop_cb, &h));
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
         // Act_2
         auto t0 = std::chrono::steady_clock::now(); // [手順] - 停止の計測を開始する。
 
         // Assert_2
-        EXPECT_EQ(POTR_OK,
-                  potr_service_close(h)); // [確認_正常系] - potr_service_close() の戻り値が POTR_OK であること。
+        // [確認_正常系] - potr_service_close() の戻り値が POTR_OK であること。
+        EXPECT_EQ(POTR_OK, potr_service_close(h));
         EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count(),
                   1000); // [確認_正常系] - potr_service_close() の所要時間 (ミリ秒) が 1000 より小さいこと。
     }
@@ -133,17 +133,17 @@ TEST(porterSendRecvNonblockingStopIntegrationTest, udp_idle_multipath_bidir_n1_s
         cplat_strcpy(svc.src_addr[0], sizeof(svc.src_addr[0]), "127.0.0.1");
         cplat_strcpy(svc.dst_addr[0], sizeof(svc.dst_addr[0]), "127.0.0.1");
         potr_context *h = nullptr;
-        ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, noop_cb,
-                                             &h)); // [状態] - 受信者としてサービスを開く。
+        // [状態] - 受信者としてサービスを開く。
         // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, noop_cb, &h));
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
         // Act_3
         auto t0 = std::chrono::steady_clock::now(); // [手順] - 停止の計測を開始する。
 
         // Assert_3
-        EXPECT_EQ(POTR_OK,
-                  potr_service_close(h)); // [確認_正常系] - potr_service_close() の戻り値が POTR_OK であること。
+        // [確認_正常系] - potr_service_close() の戻り値が POTR_OK であること。
+        EXPECT_EQ(POTR_OK, potr_service_close(h));
         EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count(),
                   1000); // [確認_正常系] - potr_service_close() の所要時間 (ミリ秒) が 1000 より小さいこと。
     }
@@ -158,17 +158,17 @@ TEST(porterSendRecvNonblockingStopIntegrationTest, udp_idle_multipath_bidir_n1_s
         svc.dst_port = p4;
         cplat_strcpy(svc.dst_addr[0], sizeof(svc.dst_addr[0]), "127.0.0.1");
         potr_context *h = nullptr;
-        ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, noop_cb,
-                                             &h)); // [状態] - 受信者としてサービスを開く。
+        // [状態] - 受信者としてサービスを開く。
         // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, noop_cb, &h));
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
         // Act_4
         auto t0 = std::chrono::steady_clock::now(); // [手順] - 停止の計測を開始する。
 
         // Assert_4
-        EXPECT_EQ(POTR_OK,
-                  potr_service_close(h)); // [確認_正常系] - potr_service_close() の戻り値が POTR_OK であること。
+        // [確認_正常系] - potr_service_close() の戻り値が POTR_OK であること。
+        EXPECT_EQ(POTR_OK, potr_service_close(h));
         EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count(),
                   1000); // [確認_正常系] - potr_service_close() の所要時間 (ミリ秒) が 1000 より小さいこと。
     }
@@ -182,8 +182,8 @@ TEST(porterSendRecvNonblockingStopIntegrationTest, tcp_accept_wait_and_partial_h
     potr_global_config global = make_global(500U);
     const uint16_t port = allocateTestPort();
     ASSERT_NE(0U, port); // [状態確認] - allocateTestPort() の戻り値が 0 以外であること。
-    ASSERT_TRUE(
-        porter_test_start_error_trace()); // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
+    // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
+    ASSERT_TRUE(porter_test_start_error_trace());
 
     // 1. 無期限の受け付け待ちからの即時停止
     {
@@ -194,9 +194,9 @@ TEST(porterSendRecvNonblockingStopIntegrationTest, tcp_accept_wait_and_partial_h
         svc.dst_port = port;
         cplat_strcpy(svc.dst_addr[0], sizeof(svc.dst_addr[0]), "127.0.0.1");
         potr_context *h = nullptr;
-        ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, noop_cb,
-                                             &h)); // [状態] - 受信者としてサービスを開く。
+        // [状態] - 受信者としてサービスを開く。
         // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, noop_cb, &h));
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
         // Pre-Assert
@@ -205,8 +205,8 @@ TEST(porterSendRecvNonblockingStopIntegrationTest, tcp_accept_wait_and_partial_h
         auto t0 = std::chrono::steady_clock::now(); // [手順] - 停止の計測を開始する。
 
         // Assert
-        EXPECT_EQ(POTR_OK,
-                  potr_service_close(h)); // [確認_正常系] - potr_service_close() の戻り値が POTR_OK であること。
+        // [確認_正常系] - potr_service_close() の戻り値が POTR_OK であること。
+        EXPECT_EQ(POTR_OK, potr_service_close(h));
         EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count(),
                   1000); // [確認_正常系] - potr_service_close() の所要時間 (ミリ秒) が 1000 より小さいこと。
     }
@@ -221,36 +221,37 @@ TEST(porterSendRecvNonblockingStopIntegrationTest, tcp_accept_wait_and_partial_h
         svc.dst_port = port;
         cplat_strcpy(svc.dst_addr[0], sizeof(svc.dst_addr[0]), "127.0.0.1");
         potr_context *h = nullptr;
-        ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, noop_cb,
-                                             &h)); // [状態] - 受信者としてサービスを開く。
+        // [状態] - 受信者としてサービスを開く。
         // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, noop_cb, &h));
 
         cplat_error detail = {};
         cplat_socket client = CPLAT_INVALID_SOCKET;
-        ASSERT_EQ(CPLAT_OK,
-                  cplat_socket_open(CPLAT_SOCKET_TCP, &client, &detail)); // [状態] - TCP クライアントのソケットを開く。
+        // [状態] - TCP クライアントのソケットを開く。
         // [状態確認] - cplat_socket_open() の戻り値が CPLAT_OK であること。
+        ASSERT_EQ(CPLAT_OK, cplat_socket_open(CPLAT_SOCKET_TCP, &client, &detail));
         cplat_ipv4_endpoint ep = {};
         ep.address = cplat_hton32(0x7F000001U);
         ep.port = cplat_hton16(port);
-        ASSERT_EQ(CPLAT_OK, cplat_socket_connect(client, &ep, &detail)); // [状態] - 受信者へ接続する。
+        // [状態] - 受信者へ接続する。
         // [状態確認] - cplat_socket_connect() の戻り値が CPLAT_OK であること。
+        ASSERT_EQ(CPLAT_OK, cplat_socket_connect(client, &ep, &detail));
         const uint8_t partial[12] = {0, 0, 0, 0, 0, 0, 0x20, 0x0A, 1, 2, 3, 4};
-        ASSERT_EQ(CPLAT_OK, cplat_socket_send_all(client, partial, sizeof(partial),
-                                                  &detail)); // [状態] - ヘッダー途中までの 12 バイトを送信する。
+        // [状態] - ヘッダー途中までの 12 バイトを送信する。
         // [状態確認] - cplat_socket_send_all() の戻り値が CPLAT_OK であること。
+        ASSERT_EQ(CPLAT_OK, cplat_socket_send_all(client, partial, sizeof(partial), &detail));
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
         // Act_2
         auto t0 = std::chrono::steady_clock::now(); // [手順] - 停止の計測を開始する。
 
         // Assert_2
-        EXPECT_EQ(POTR_OK,
-                  potr_service_close(h)); // [確認_正常系] - potr_service_close() の戻り値が POTR_OK であること。
+        // [確認_正常系] - potr_service_close() の戻り値が POTR_OK であること。
+        EXPECT_EQ(POTR_OK, potr_service_close(h));
         EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count(),
                   1000); // [確認_正常系] - potr_service_close() の所要時間 (ミリ秒) が 1000 より小さいこと。
-        EXPECT_EQ(0, g_recv_count.load(
-                         std::memory_order_acquire)); // [確認_正常系] - g_recv_count.load() の戻り値が 0 であること。
+        // [確認_正常系] - g_recv_count.load() の戻り値が 0 であること。
+        EXPECT_EQ(0, g_recv_count.load(std::memory_order_acquire));
 
         // Cleanup
         cplat_socket_close(client);
@@ -265,8 +266,8 @@ TEST(porterSendRecvNonblockingStopIntegrationTest, multicast_send_recv_with_ttl)
     potr_global_config global = make_global();
     const uint16_t port = allocateTestPort();
     ASSERT_NE(0U, port); // [状態確認] - allocateTestPort() の戻り値が 0 以外であること。
-    ASSERT_TRUE(
-        porter_test_start_error_trace()); // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
+    // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
+    ASSERT_TRUE(porter_test_start_error_trace());
 
     potr_service_def svc = {};
 
@@ -281,29 +282,28 @@ TEST(porterSendRecvNonblockingStopIntegrationTest, multicast_send_recv_with_ttl)
 
     potr_context *rx = nullptr;
     potr_context *tx = nullptr;
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, noop_cb,
-                                         &rx)); // [状態] - 受信者としてサービスを開く。
+    // [状態] - 受信者としてサービスを開く。
     // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_SENDER, nullptr,
-                                         &tx)); // [状態] - 送信者としてサービスを開く。
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, noop_cb, &rx));
+    // [状態] - 送信者としてサービスを開く。
     // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_SENDER, nullptr, &tx));
 
     const char msg[] = "mcast-ttl";
 
     // Pre-Assert
 
     // Act & Assert
-    EXPECT_EQ(POTR_OK, potr_service_send(
-                           tx, POTR_PEER_NA, msg, sizeof(msg),
-                           POTR_SEND_BLOCKING)); // [確認_正常系] - potr_service_send() の戻り値が POTR_OK であること。
+    // [確認_正常系] - potr_service_send() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, potr_service_send(tx, POTR_PEER_NA, msg, sizeof(msg), POTR_SEND_BLOCKING));
 
     auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
     while (g_recv_count.load(std::memory_order_acquire) == 0 && std::chrono::steady_clock::now() < deadline)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    EXPECT_GE(g_recv_count.load(std::memory_order_acquire),
-              1); // [確認_正常系] - g_recv_count.load() の戻り値が 1 以上こと。
+    // [確認_正常系] - g_recv_count.load() の戻り値が 1 以上こと。
+    EXPECT_GE(g_recv_count.load(std::memory_order_acquire), 1);
 
     EXPECT_EQ(POTR_OK, potr_service_close(tx)); // [確認_正常系] - potr_service_close() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_service_close(rx)); // [確認_正常系] - potr_service_close() の戻り値が POTR_OK であること。

@@ -52,20 +52,14 @@ TEST(configSchemaTest, findsAllGlobalAndServiceSchemaEntries)
     for (size_t i = 0U; i < gcount; i++)
     {
         EXPECT_EQ(i, gtab[i].id); // [確認_正常系 回数=22] - gtab[i].id が i と一致すること。
-        EXPECT_EQ(
-            &gtab[i],
-            potr_internal_config_schema_find_global(
-                gtab[i]
-                    .name)); // [確認_正常系 回数=22] - potr_internal_config_schema_find_global() の戻り値が &gtab[i] と一致すること。
+        // [確認_正常系 回数=22] - potr_internal_config_schema_find_global() の戻り値が &gtab[i] と一致すること。
+        EXPECT_EQ(&gtab[i], potr_internal_config_schema_find_global(gtab[i].name));
     }
     for (size_t i = 0U; i < scount; i++)
     {
         EXPECT_EQ(i, stab[i].id); // [確認_正常系 回数=33] - stab[i].id が i と一致すること。
-        EXPECT_EQ(
-            &stab[i],
-            potr_internal_config_schema_find_service(
-                stab[i]
-                    .name)); // [確認_正常系 回数=33] - potr_internal_config_schema_find_service() の戻り値が &stab[i] と一致すること。
+        // [確認_正常系 回数=33] - potr_internal_config_schema_find_service() の戻り値が &stab[i] と一致すること。
+        EXPECT_EQ(&stab[i], potr_internal_config_schema_find_service(stab[i].name));
     }
     EXPECT_EQ(nullptr, g_unknown); // [確認_異常系] - global の未知キーは NULL であること。
     EXPECT_EQ(nullptr, g_null);    // [確認_異常系] - global の NULL 検索は NULL であること。
@@ -88,103 +82,52 @@ TEST(configSchemaTest, parsesPathKeysStrictly)
         std::string s_key = "src_addr" + std::to_string(n);
         std::string d_key = "dst_addr" + std::to_string(n);
         std::string p_key = "path_group" + std::to_string(n);
-        EXPECT_EQ(
-            POTR_OK,
-            potr_internal_config_schema_parse_path_key(
-                s_key.c_str(), &kind,
-                &idx)); // [確認_正常系 回数=8] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_OK であること。
-        EXPECT_EQ(POTR_CONFIG_PATH_SRC_ADDR,
-                  kind);        // [確認_正常系 回数=8] - kind が POTR_CONFIG_PATH_SRC_ADDR であること。
+        // [確認_正常系 回数=8] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_OK であること。
+        EXPECT_EQ(POTR_OK, potr_internal_config_schema_parse_path_key(s_key.c_str(), &kind, &idx));
+        // [確認_正常系 回数=8] - kind が POTR_CONFIG_PATH_SRC_ADDR であること。
+        EXPECT_EQ(POTR_CONFIG_PATH_SRC_ADDR, kind);
         EXPECT_EQ(n - 1U, idx); // [確認_正常系 回数=8] - idx が n - 1U と一致すること。
-        EXPECT_EQ(
-            POTR_OK,
-            potr_internal_config_schema_parse_path_key(
-                d_key.c_str(), &kind,
-                &idx)); // [確認_正常系 回数=8] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_OK であること。
-        EXPECT_EQ(POTR_CONFIG_PATH_DST_ADDR,
-                  kind);        // [確認_正常系 回数=8] - kind が POTR_CONFIG_PATH_DST_ADDR であること。
+        // [確認_正常系 回数=8] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_OK であること。
+        EXPECT_EQ(POTR_OK, potr_internal_config_schema_parse_path_key(d_key.c_str(), &kind, &idx));
+        // [確認_正常系 回数=8] - kind が POTR_CONFIG_PATH_DST_ADDR であること。
+        EXPECT_EQ(POTR_CONFIG_PATH_DST_ADDR, kind);
         EXPECT_EQ(n - 1U, idx); // [確認_正常系 回数=8] - idx が n - 1U と一致すること。
-        EXPECT_EQ(
-            POTR_OK,
-            potr_internal_config_schema_parse_path_key(
-                p_key.c_str(), &kind,
-                &idx)); // [確認_正常系 回数=8] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_OK であること。
+        // [確認_正常系 回数=8] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_OK であること。
+        EXPECT_EQ(POTR_OK, potr_internal_config_schema_parse_path_key(p_key.c_str(), &kind, &idx));
         EXPECT_EQ(POTR_CONFIG_PATH_GROUP, kind); // [確認_正常系 回数=8] - kind が POTR_CONFIG_PATH_GROUP であること。
         EXPECT_EQ(n - 1U, idx);                  // [確認_正常系 回数=8] - idx が n - 1U と一致すること。
     }
 
-    EXPECT_EQ(
-        POTR_ERR_INVALID_CONFIG,
-        potr_internal_config_schema_parse_path_key(
-            "src_addr0", &kind,
-            &idx)); // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_EQ(
-        POTR_ERR_INVALID_CONFIG,
-        potr_internal_config_schema_parse_path_key(
-            "src_addr9", &kind,
-            &idx)); // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_EQ(
-        POTR_ERR_INVALID_CONFIG,
-        potr_internal_config_schema_parse_path_key(
-            "dst_addr10", &kind,
-            &idx)); // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_EQ(
-        POTR_ERR_INVALID_CONFIG,
-        potr_internal_config_schema_parse_path_key(
-            "path_group0", &kind,
-            &idx)); // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_EQ(
-        POTR_ERR_INVALID_CONFIG,
-        potr_internal_config_schema_parse_path_key(
-            "path_group9", &kind,
-            &idx)); // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+    // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_config_schema_parse_path_key("src_addr0", &kind, &idx));
+    // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_config_schema_parse_path_key("src_addr9", &kind, &idx));
+    // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_config_schema_parse_path_key("dst_addr10", &kind, &idx));
+    // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_config_schema_parse_path_key("path_group0", &kind, &idx));
+    // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_config_schema_parse_path_key("path_group9", &kind, &idx));
 
-    EXPECT_EQ(
-        POTR_ERR_NOT_FOUND,
-        potr_internal_config_schema_parse_path_key(
-            "src_addr01", &kind,
-            &idx)); // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_NOT_FOUND であること。
-    EXPECT_EQ(
-        POTR_ERR_NOT_FOUND,
-        potr_internal_config_schema_parse_path_key(
-            "src_addr", &kind,
-            &idx)); // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_NOT_FOUND であること。
-    EXPECT_EQ(
-        POTR_ERR_NOT_FOUND,
-        potr_internal_config_schema_parse_path_key(
-            "src_addr1a", &kind,
-            &idx)); // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_NOT_FOUND であること。
-    EXPECT_EQ(
-        POTR_ERR_NOT_FOUND,
-        potr_internal_config_schema_parse_path_key(
-            "src_addr-1", &kind,
-            &idx)); // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_NOT_FOUND であること。
-    EXPECT_EQ(
-        POTR_ERR_NOT_FOUND,
-        potr_internal_config_schema_parse_path_key(
-            "unknown_key", &kind,
-            &idx)); // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_NOT_FOUND であること。
-    EXPECT_EQ(
-        POTR_ERR_NOT_FOUND,
-        potr_internal_config_schema_parse_path_key(
-            "", &kind,
-            &idx)); // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_NOT_FOUND であること。
+    // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_NOT_FOUND であること。
+    EXPECT_EQ(POTR_ERR_NOT_FOUND, potr_internal_config_schema_parse_path_key("src_addr01", &kind, &idx));
+    // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_NOT_FOUND であること。
+    EXPECT_EQ(POTR_ERR_NOT_FOUND, potr_internal_config_schema_parse_path_key("src_addr", &kind, &idx));
+    // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_NOT_FOUND であること。
+    EXPECT_EQ(POTR_ERR_NOT_FOUND, potr_internal_config_schema_parse_path_key("src_addr1a", &kind, &idx));
+    // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_NOT_FOUND であること。
+    EXPECT_EQ(POTR_ERR_NOT_FOUND, potr_internal_config_schema_parse_path_key("src_addr-1", &kind, &idx));
+    // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_NOT_FOUND であること。
+    EXPECT_EQ(POTR_ERR_NOT_FOUND, potr_internal_config_schema_parse_path_key("unknown_key", &kind, &idx));
+    // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_NOT_FOUND であること。
+    EXPECT_EQ(POTR_ERR_NOT_FOUND, potr_internal_config_schema_parse_path_key("", &kind, &idx));
 
-    EXPECT_EQ(
-        POTR_ERR_INVALID_ARGUMENT,
-        potr_internal_config_schema_parse_path_key(
-            nullptr, &kind,
-            &idx)); // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
-    EXPECT_EQ(
-        POTR_ERR_INVALID_ARGUMENT,
-        potr_internal_config_schema_parse_path_key(
-            "src_addr1", nullptr,
-            &idx)); // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
-    EXPECT_EQ(
-        POTR_ERR_INVALID_ARGUMENT,
-        potr_internal_config_schema_parse_path_key(
-            "src_addr1", &kind,
-            nullptr)); // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
+    // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, potr_internal_config_schema_parse_path_key(nullptr, &kind, &idx));
+    // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, potr_internal_config_schema_parse_path_key("src_addr1", nullptr, &idx));
+    // [確認_異常系] - potr_internal_config_schema_parse_path_key() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, potr_internal_config_schema_parse_path_key("src_addr1", &kind, nullptr));
 }
 
 // 通信種別変換・種別ごとの項目/経路適用マトリクス・既定値初期化の整合性確認
@@ -204,110 +147,69 @@ TEST(configSchemaTest, checksTypeConversionApplicabilityAndDefaults)
     // [手順] - NULL 許容と既定値初期化、通信種別変換・適用判定を呼び出す。
 
     // Assert
-    EXPECT_EQ(
-        POTR_TYPE_UNICAST,
-        potr_internal_config_type_from_string(
-            "unicast")); // [確認_正常系] - potr_internal_config_type_from_string() の戻り値が POTR_TYPE_UNICAST であること。
-    EXPECT_EQ(
-        POTR_TYPE_TCP_BIDIR,
-        potr_internal_config_type_from_string(
-            "tcp_bidir")); // [確認_正常系] - potr_internal_config_type_from_string() の戻り値が POTR_TYPE_TCP_BIDIR であること。
-    EXPECT_EQ((potr_type)0,
-              potr_internal_config_type_from_string(
-                  "UNICAST")); // [確認_正常系] - potr_internal_config_type_from_string() の戻り値が 0 であること。
-    EXPECT_EQ((potr_type)0,
-              potr_internal_config_type_from_string(
-                  nullptr)); // [確認_正常系] - potr_internal_config_type_from_string() の戻り値が 0 であること。
+    // [確認_正常系] - potr_internal_config_type_from_string() の戻り値が POTR_TYPE_UNICAST であること。
+    EXPECT_EQ(POTR_TYPE_UNICAST, potr_internal_config_type_from_string("unicast"));
+    // [確認_正常系] - potr_internal_config_type_from_string() の戻り値が POTR_TYPE_TCP_BIDIR であること。
+    EXPECT_EQ(POTR_TYPE_TCP_BIDIR, potr_internal_config_type_from_string("tcp_bidir"));
+    // [確認_正常系] - potr_internal_config_type_from_string() の戻り値が 0 であること。
+    EXPECT_EQ((potr_type)0, potr_internal_config_type_from_string("UNICAST"));
+    // [確認_正常系] - potr_internal_config_type_from_string() の戻り値が 0 であること。
+    EXPECT_EQ((potr_type)0, potr_internal_config_type_from_string(nullptr));
 
-    EXPECT_EQ(
-        0,
-        potr_internal_config_path_key_is_applicable(
-            POTR_CONFIG_PATH_SRC_ADDR,
-            POTR_TYPE_UNICAST_BIDIR_N1)); // [確認_正常系] - potr_internal_config_path_key_is_applicable() の戻り値が 0 であること。
-    EXPECT_EQ(
-        1,
-        potr_internal_config_path_key_is_applicable(
-            POTR_CONFIG_PATH_DST_ADDR,
-            POTR_TYPE_UNICAST_BIDIR_N1)); // [確認_正常系] - potr_internal_config_path_key_is_applicable() の戻り値が 1 であること。
-    EXPECT_EQ(
-        0,
-        potr_internal_config_path_key_is_applicable(
-            POTR_CONFIG_PATH_DST_ADDR,
-            POTR_TYPE_BROADCAST)); // [確認_正常系] - potr_internal_config_path_key_is_applicable() の戻り値が 0 であること。
-    EXPECT_EQ(
-        0,
-        potr_internal_config_path_key_is_applicable(
-            POTR_CONFIG_PATH_GROUP,
-            POTR_TYPE_UNICAST_RAW)); // [確認_正常系] - potr_internal_config_path_key_is_applicable() の戻り値が 0 であること。
-    EXPECT_EQ(
-        0,
-        potr_internal_config_path_key_is_applicable(
-            POTR_CONFIG_PATH_GROUP,
-            POTR_TYPE_MULTICAST_RAW)); // [確認_正常系] - potr_internal_config_path_key_is_applicable() の戻り値が 0 であること。
-    EXPECT_EQ(
-        0,
-        potr_internal_config_path_key_is_applicable(
-            POTR_CONFIG_PATH_GROUP,
-            POTR_TYPE_BROADCAST_RAW)); // [確認_正常系] - potr_internal_config_path_key_is_applicable() の戻り値が 0 であること。
-    EXPECT_EQ(
-        1,
-        potr_internal_config_path_key_is_applicable(
-            POTR_CONFIG_PATH_GROUP,
-            POTR_TYPE_TCP_BIDIR)); // [確認_正常系] - potr_internal_config_path_key_is_applicable() の戻り値が 1 であること。
-    EXPECT_EQ(0,
-              potr_internal_config_type_is_applicable(
-                  (potr_type)0,
-                  UINT32_MAX)); // [確認_正常系] - potr_internal_config_type_is_applicable() の戻り値が 0 であること。
+    // [確認_正常系] - potr_internal_config_path_key_is_applicable() の戻り値が 0 であること。
+    EXPECT_EQ(0, potr_internal_config_path_key_is_applicable(POTR_CONFIG_PATH_SRC_ADDR, POTR_TYPE_UNICAST_BIDIR_N1));
+    // [確認_正常系] - potr_internal_config_path_key_is_applicable() の戻り値が 1 であること。
+    EXPECT_EQ(1, potr_internal_config_path_key_is_applicable(POTR_CONFIG_PATH_DST_ADDR, POTR_TYPE_UNICAST_BIDIR_N1));
+    // [確認_正常系] - potr_internal_config_path_key_is_applicable() の戻り値が 0 であること。
+    EXPECT_EQ(0, potr_internal_config_path_key_is_applicable(POTR_CONFIG_PATH_DST_ADDR, POTR_TYPE_BROADCAST));
+    // [確認_正常系] - potr_internal_config_path_key_is_applicable() の戻り値が 0 であること。
+    EXPECT_EQ(0, potr_internal_config_path_key_is_applicable(POTR_CONFIG_PATH_GROUP, POTR_TYPE_UNICAST_RAW));
+    // [確認_正常系] - potr_internal_config_path_key_is_applicable() の戻り値が 0 であること。
+    EXPECT_EQ(0, potr_internal_config_path_key_is_applicable(POTR_CONFIG_PATH_GROUP, POTR_TYPE_MULTICAST_RAW));
+    // [確認_正常系] - potr_internal_config_path_key_is_applicable() の戻り値が 0 であること。
+    EXPECT_EQ(0, potr_internal_config_path_key_is_applicable(POTR_CONFIG_PATH_GROUP, POTR_TYPE_BROADCAST_RAW));
+    // [確認_正常系] - potr_internal_config_path_key_is_applicable() の戻り値が 1 であること。
+    EXPECT_EQ(1, potr_internal_config_path_key_is_applicable(POTR_CONFIG_PATH_GROUP, POTR_TYPE_TCP_BIDIR));
+    // [確認_正常系] - potr_internal_config_type_is_applicable() の戻り値が 0 であること。
+    EXPECT_EQ(0, potr_internal_config_type_is_applicable((potr_type)0, UINT32_MAX));
     int invalid_type = 99;
-    EXPECT_EQ(0, potr_internal_config_type_is_applicable(static_cast<potr_type>(invalid_type), UINT32_MAX));
     // [確認_正常系] - 経路キー適用可否および範囲外通信種別が設計仕様の表と一致すること。
+    EXPECT_EQ(0, potr_internal_config_type_is_applicable(static_cast<potr_type>(invalid_type), UINT32_MAX));
 
     EXPECT_EQ(64U, global.window_size);         // [確認_正常系] - global.window_size が 64U であること。
     EXPECT_EQ(1400U, global.max_payload);       // [確認_正常系] - global.max_payload が 1400U であること。
     EXPECT_EQ(65535U, global.max_message_size); // [確認_正常系] - global.max_message_size が 65535U であること。
     EXPECT_EQ(1024U, global.send_queue_depth);  // [確認_正常系] - global.send_queue_depth が 1024U であること。
-    EXPECT_EQ(
-        4194304U,
-        global.udp_receive_buffer_size); // [確認_正常系] - global.udp_receive_buffer_size が 4194304U であること。
+    // [確認_正常系] - global.udp_receive_buffer_size が 4194304U であること。
+    EXPECT_EQ(4194304U, global.udp_receive_buffer_size);
     EXPECT_EQ(42, service.service_id);   // [確認_正常系] - service.service_id が 42 であること。
     EXPECT_EQ(1U, service.ttl);          // [確認_正常系] - service.ttl が 1U であること。
     EXPECT_EQ(1024U, service.max_peers); // [確認_正常系] - service.max_peers が 1024U であること。
-    EXPECT_EQ(
-        POTR_TIME_CONTROL_VALUE,
-        service.reconnect_interval
-            .control); // [確認_正常系] - service.reconnect_interval.control が POTR_TIME_CONTROL_VALUE であること。
-    EXPECT_EQ(5, service.reconnect_interval.value
-                     .tv_sec); // [確認_正常系] - service.reconnect_interval.value.tv_sec が 5 であること。
-    EXPECT_EQ(0, service.reconnect_interval.value
-                     .tv_nsec); // [確認_正常系] - service.reconnect_interval.value.tv_nsec が 0 であること。
-    EXPECT_EQ(POTR_TIME_CONTROL_VALUE,
-              service.connect_timeout
-                  .control); // [確認_正常系] - service.connect_timeout.control が POTR_TIME_CONTROL_VALUE であること。
-    EXPECT_EQ(10, service.connect_timeout.value
-                      .tv_sec); // [確認_正常系] - service.connect_timeout.value.tv_sec が 10 であること。
-    EXPECT_EQ(0, service.connect_timeout.value
-                     .tv_nsec); // [確認_正常系] - service.connect_timeout.value.tv_nsec が 0 であること。
-    EXPECT_EQ(
-        POTR_TIME_CONTROL_VALUE,
-        global.udp_health_timeout
-            .control); // [確認_正常系] - global.udp_health_timeout.control が POTR_TIME_CONTROL_VALUE であること。
-    EXPECT_EQ(10, global.udp_health_timeout.value
-                      .tv_sec); // [確認_正常系] - global.udp_health_timeout.value.tv_sec が 10 であること。
-    EXPECT_EQ(
-        POTR_TIME_CONTROL_VALUE,
-        global.tcp_health_timeout
-            .control); // [確認_正常系] - global.tcp_health_timeout.control が POTR_TIME_CONTROL_VALUE であること。
-    EXPECT_EQ(31, global.tcp_health_timeout.value
-                      .tv_sec); // [確認_正常系] - global.tcp_health_timeout.value.tv_sec が 31 であること。
-    EXPECT_EQ(
-        POTR_TIME_CONTROL_INHERIT,
-        service.health_interval
-            .control); // [確認_正常系] - service.health_interval.control が POTR_TIME_CONTROL_INHERIT であること。
-    EXPECT_EQ(POTR_TIME_CONTROL_INHERIT,
-              service.health_timeout
-                  .control); // [確認_正常系] - service.health_timeout.control が POTR_TIME_CONTROL_INHERIT であること。
-    EXPECT_EQ(POTR_TIME_CONTROL_INHERIT,
-              service.group_failback
-                  .control); // [確認_正常系] - service.group_failback.control が POTR_TIME_CONTROL_INHERIT であること。
+    // [確認_正常系] - service.reconnect_interval.control が POTR_TIME_CONTROL_VALUE であること。
+    EXPECT_EQ(POTR_TIME_CONTROL_VALUE, service.reconnect_interval.control);
+    // [確認_正常系] - service.reconnect_interval.value.tv_sec が 5 であること。
+    EXPECT_EQ(5, service.reconnect_interval.value.tv_sec);
+    // [確認_正常系] - service.reconnect_interval.value.tv_nsec が 0 であること。
+    EXPECT_EQ(0, service.reconnect_interval.value.tv_nsec);
+    // [確認_正常系] - service.connect_timeout.control が POTR_TIME_CONTROL_VALUE であること。
+    EXPECT_EQ(POTR_TIME_CONTROL_VALUE, service.connect_timeout.control);
+    // [確認_正常系] - service.connect_timeout.value.tv_sec が 10 であること。
+    EXPECT_EQ(10, service.connect_timeout.value.tv_sec);
+    // [確認_正常系] - service.connect_timeout.value.tv_nsec が 0 であること。
+    EXPECT_EQ(0, service.connect_timeout.value.tv_nsec);
+    // [確認_正常系] - global.udp_health_timeout.control が POTR_TIME_CONTROL_VALUE であること。
+    EXPECT_EQ(POTR_TIME_CONTROL_VALUE, global.udp_health_timeout.control);
+    // [確認_正常系] - global.udp_health_timeout.value.tv_sec が 10 であること。
+    EXPECT_EQ(10, global.udp_health_timeout.value.tv_sec);
+    // [確認_正常系] - global.tcp_health_timeout.control が POTR_TIME_CONTROL_VALUE であること。
+    EXPECT_EQ(POTR_TIME_CONTROL_VALUE, global.tcp_health_timeout.control);
+    // [確認_正常系] - global.tcp_health_timeout.value.tv_sec が 31 であること。
+    EXPECT_EQ(31, global.tcp_health_timeout.value.tv_sec);
+    // [確認_正常系] - service.health_interval.control が POTR_TIME_CONTROL_INHERIT であること。
+    EXPECT_EQ(POTR_TIME_CONTROL_INHERIT, service.health_interval.control);
+    // [確認_正常系] - service.health_timeout.control が POTR_TIME_CONTROL_INHERIT であること。
+    EXPECT_EQ(POTR_TIME_CONTROL_INHERIT, service.health_timeout.control);
+    // [確認_正常系] - service.group_failback.control が POTR_TIME_CONTROL_INHERIT であること。
+    EXPECT_EQ(POTR_TIME_CONTROL_INHERIT, service.group_failback.control);
     EXPECT_EQ(POTR_AUTH_PSK, service.auth); // [確認_正常系] - service.auth が POTR_AUTH_PSK であること。
 }

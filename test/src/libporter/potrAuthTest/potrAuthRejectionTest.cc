@@ -146,13 +146,12 @@ TEST_P(potrAuthRejectionTest, rejects_certificate_with_reason)
     }
 
     // Assert
-    EXPECT_EQ(
-        POTR_OK,
-        pair.report.result); // [確認_異常系 回数=PARAM] - 認証の拒否時も pair.report.result が POTR_OK であること。
-    EXPECT_EQ(POTR_INTERNAL_AUTH_STATE_FAILED,
-              state); // [確認_異常系 回数=PARAM] - 証明書を検証した側の状態が FAILED であること。
-    EXPECT_THAT(potr_internal_auth_session_failure_reason(session),
-                HasSubstr(rejection.reason)); // [確認_異常系 回数=PARAM] - 失敗理由が rejection.reason を含むこと。
+    // [確認_異常系 回数=PARAM] - 認証の拒否時も pair.report.result が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, pair.report.result);
+    // [確認_異常系 回数=PARAM] - 証明書を検証した側の状態が FAILED であること。
+    EXPECT_EQ(POTR_INTERNAL_AUTH_STATE_FAILED, state);
+    // [確認_異常系 回数=PARAM] - 失敗理由が rejection.reason を含むこと。
+    EXPECT_THAT(potr_internal_auth_session_failure_reason(session), HasSubstr(rejection.reason));
 }
 // [サブ手順参照 名前=auth_pair.cleanup 回数=PARAM]
 

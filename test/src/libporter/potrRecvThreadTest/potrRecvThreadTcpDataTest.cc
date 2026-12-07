@@ -45,6 +45,7 @@ class potrRecvThreadTcpDataTest : public Test
                     entry_arg = arg;
                     return CPLAT_OK;
                 }); // [状態] - スレッド本体を捕捉し、同じスレッドで実行できるようにする。
+        // [状態] - thread_recv_slot_init_ctx() から、受信スロットを初期化して ctx を設定して戻るように既定動作を設定する。
         ON_CALL(mock_porter, thread_recv_slot_init_ctx(_, _))
             .WillByDefault(
                 [](thread_recv_slot *slot, potr_context *context)
@@ -52,11 +53,11 @@ class potrRecvThreadTcpDataTest : public Test
                     *slot = thread_recv_slot{};
                     slot->ctx = context;
                 });
-        // [状態] - thread_recv_slot_init_ctx() から、受信スロットを初期化して ctx を設定して戻るように既定動作を設定する。
         ON_CALL(mock_porter, thread_recv_session_adopt(_, _))
             .WillByDefault(Return(1)); // [状態] - thread_recv_session_adopt() から 1 を返すように既定動作を設定する。
         ON_CALL(mock_porter, potr_internal_window_recv_push(&ctx.recv_window, _))
             .WillByDefault(Return(POTR_ERR_OUT_OF_WINDOW)); // [状態] - DATA が受信ウィンドウの範囲外となるものとする。
+        // [状態] - cplat_socket_watch_wait_readable_multi() から、ready[0] に 1 を設定して CPLAT_OK を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, _, _, _, _))
             .WillByDefault(
                 [](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan,
@@ -65,7 +66,6 @@ class potrRecvThreadTcpDataTest : public Test
                     ready[0] = 1U;
                     return CPLAT_OK;
                 });
-        // [状態] - cplat_socket_watch_wait_readable_multi() から、ready[0] に 1 を設定して CPLAT_OK を返すように既定動作を設定する。
         ON_CALL(mock_porter, potr_internal_tcp_frame_reader_step(_, _, _, _, _, _))
             .WillByDefault(Return(POTR_ERR_EOF)); // [状態] - 2 パケット目の読み取りは EOF で終了するものとする。
     }
@@ -86,12 +86,13 @@ class potrRecvThreadTcpDataTest : public Test
         potr_packet pkt = {};
         pkt.flags = POTR_FLAG_DATA;
         pkt.seq_num = seq_num;
-        EXPECT_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
-            .WillOnce(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
         // [Pre-Assert確認_正常系] - 先読みしたパケットを 1 回解析すること。
         // [Pre-Assert手順] - 指定の通番の DATA を返す。
-        ASSERT_EQ(POTR_OK, potr_internal_tcp_recv_thread_start(&ctx, 0)); // [手順] - 受信処理を準備する。
+        EXPECT_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
+            .WillOnce(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
+        // [手順] - 受信処理を準備する。
         // [状態確認] - potr_internal_tcp_recv_thread_start() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_internal_tcp_recv_thread_start(&ctx, 0));
         ASSERT_NE(nullptr, entry); // [状態確認] - スレッド本体を捕捉できたこと。
         entry(entry_arg);          // [手順] - 受信ループを同じスレッドで同期実行する。
     }
@@ -115,18 +116,18 @@ TEST_F(potrRecvThreadTcpDataTest, data_beyond_window_disconnects_stream)
     // Arrange
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_tcp_frame_reader_step(_, _, _, _, _, _)).Times(0);
     // [Pre-Assert確認_異常系] - 範囲外の DATA の後は、次のパケットを読み取らないこと。
-    EXPECT_CALL(mock_porter, potr_internal_window_recv_pop(_, _)).Times(0);
+    EXPECT_CALL(mock_porter, potr_internal_tcp_frame_reader_step(_, _, _, _, _, _)).Times(0);
     // [Pre-Assert確認_異常系] - 受信ウィンドウから配信しないこと。
+    EXPECT_CALL(mock_porter, potr_internal_window_recv_pop(_, _)).Times(0);
 
     // Act
     // [サブ手順参照 名前=potrRecvThreadTcpDataTest.receiveData]
     receiveData(100U + 64U); // [手順] - ウィンドウ先頭より 64 先の通番の DATA を受信する。
 
     // Assert
-    EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.running[0], CPLAT_MEMORY_ORDER_RELAXED));
     // [確認_異常系] - 受信ループが終了し、実行フラグが 0 であること。
+    EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.running[0], CPLAT_MEMORY_ORDER_RELAXED));
 }
 // [サブ手順参照 名前=potrRecvThreadTcpDataTest.TearDown]
 
@@ -137,18 +138,18 @@ TEST_F(potrRecvThreadTcpDataTest, duplicate_data_is_skipped_and_reading_continue
     // Arrange
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_tcp_frame_reader_step(_, _, _, _, _, _)).Times(1);
     // [Pre-Assert確認_正常系] - 重複の DATA の後も、次のパケットの読み取りを 1 回行うこと。
-    EXPECT_CALL(mock_porter, potr_internal_window_recv_pop(_, _)).Times(0);
+    EXPECT_CALL(mock_porter, potr_internal_tcp_frame_reader_step(_, _, _, _, _, _)).Times(1);
     // [Pre-Assert確認_正常系] - 重複の DATA を配信しないこと。
+    EXPECT_CALL(mock_porter, potr_internal_window_recv_pop(_, _)).Times(0);
 
     // Act
     // [サブ手順参照 名前=potrRecvThreadTcpDataTest.receiveData]
     receiveData(100U - 1U); // [手順] - ウィンドウ先頭より 1 前の通番の DATA を受信する。
 
     // Assert
-    EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.running[0], CPLAT_MEMORY_ORDER_RELAXED));
     // [確認_正常系] - 読み取り失敗で受信ループが終了し、実行フラグが 0 であること。
+    EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.running[0], CPLAT_MEMORY_ORDER_RELAXED));
 }
 // [サブ手順参照 名前=potrRecvThreadTcpDataTest.TearDown]
 
@@ -161,30 +162,31 @@ TEST_F(potrRecvThreadTcpDataTest, fin_fire_stops_tcp_recv_loop)
     pkt.flags = POTR_FLAG_FIN;
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
-        .WillOnce(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
     // [Pre-Assert確認_正常系] - 先読みした FIN パケットを 1 回解析すること。
     // [Pre-Assert手順] - potr_internal_packet_parse() から、pkt を設定して POTR_OK を返す。
-    EXPECT_CALL(mock_porter, thread_recv_fin_on_packet(_, _, _))
-        .WillOnce(DoAll(SetArgPointee<2>(7U), Return(THREAD_RECV_FIN_FIRE)));
+    EXPECT_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
+        .WillOnce(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
     // [Pre-Assert確認_正常系] - FIN パケットを即時発動として判定すること。
     // [Pre-Assert手順] - thread_recv_fin_on_packet() から、出力引数に 7 を設定して THREAD_RECV_FIN_FIRE を返す。
-    EXPECT_CALL(mock_porter, thread_recv_fin_fire(_, 7U)).Times(1);
+    EXPECT_CALL(mock_porter, thread_recv_fin_on_packet(_, _, _))
+        .WillOnce(DoAll(SetArgPointee<2>(7U), Return(THREAD_RECV_FIN_FIRE)));
     // [Pre-Assert確認_正常系] - FIN 発動処理 (FIN_ACK 送信等) を 1 回呼び出すこと。
-    EXPECT_CALL(mock_porter, potr_internal_tcp_frame_reader_step(_, _, _, _, _, _)).Times(0);
+    EXPECT_CALL(mock_porter, thread_recv_fin_fire(_, 7U)).Times(1);
     // [Pre-Assert確認_正常系] - FIN 発動後は次のパケット読み取りを行わず受信ループを終了すること。
+    EXPECT_CALL(mock_porter, potr_internal_tcp_frame_reader_step(_, _, _, _, _, _)).Times(0);
 
     // Act
-    ASSERT_EQ(POTR_OK, potr_internal_tcp_recv_thread_start(&ctx, 0)); // [手順] - 受信処理を準備する。
+    // [手順] - 受信処理を準備する。
     // [状態確認] - potr_internal_tcp_recv_thread_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_tcp_recv_thread_start(&ctx, 0));
     ASSERT_NE(nullptr, entry); // [状態確認] - スレッド本体を捕捉できたこと。
     entry(entry_arg);          // [手順] - 受信ループを同じスレッドで同期実行する。
 
     // Assert
-    EXPECT_EQ(1, cplat_atomic_load_i32(&ctx.tcp_peer_fin_received, CPLAT_MEMORY_ORDER_RELAXED));
     // [確認_正常系] - 相手の正常 FIN 受理フラグが 1 になること。
-    EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.running[0], CPLAT_MEMORY_ORDER_RELAXED));
+    EXPECT_EQ(1, cplat_atomic_load_i32(&ctx.tcp_peer_fin_received, CPLAT_MEMORY_ORDER_RELAXED));
     // [確認_正常系] - 受信スレッド動作フラグが 0 になること。
+    EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.running[0], CPLAT_MEMORY_ORDER_RELAXED));
 }
 // [サブ手順参照 名前=potrRecvThreadTcpDataTest.TearDown]
 
@@ -198,39 +200,36 @@ TEST_F(potrRecvThreadTcpDataTest, pending_fin_triggered_by_data_stops_tcp_recv_l
     pkt.seq_num = 1U;
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
-        .WillOnce(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
     // [Pre-Assert確認_正常系] - 先読みした DATA パケットを 1 回解析すること。
     // [Pre-Assert手順] - potr_internal_packet_parse() から、pkt を設定して POTR_OK を返す。
-    EXPECT_CALL(mock_porter, potr_internal_window_recv_push(&ctx.recv_window, _))
-        .WillOnce(Return(POTR_OK)); // [Pre-Assert手順] - potr_internal_window_recv_push() から POTR_OK を返す。
+    EXPECT_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
+        .WillOnce(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
+    // [Pre-Assert手順] - potr_internal_window_recv_push() から POTR_OK を返す。
     // [Pre-Assert確認_正常系] - 受信ウィンドウへの投入が成功すること。
-    EXPECT_CALL(mock_porter, potr_internal_window_recv_pop(&ctx.recv_window, _))
-        .WillOnce(Return(
-            POTR_ERR_NOT_FOUND)); // [Pre-Assert手順] - potr_internal_window_recv_pop() から POTR_ERR_NOT_FOUND を返す。
+    EXPECT_CALL(mock_porter, potr_internal_window_recv_push(&ctx.recv_window, _)).WillOnce(Return(POTR_OK));
+    // [Pre-Assert手順] - potr_internal_window_recv_pop() から POTR_ERR_NOT_FOUND を返す。
     // [Pre-Assert確認_正常系] - 取り出す連続 DATA がない状態で保留 FIN 判定へ進むこと。
-    EXPECT_CALL(mock_porter, thread_recv_fin_pending_reached(_, _))
-        .WillOnce(DoAll(
-            SetArgPointee<1>(2U),
-            Return(
-                1))); // [Pre-Assert手順] - thread_recv_fin_pending_reached() から、出力引数に 2 を設定して 1 を返す。
+    EXPECT_CALL(mock_porter, potr_internal_window_recv_pop(&ctx.recv_window, _)).WillOnce(Return(POTR_ERR_NOT_FOUND));
+    // [Pre-Assert手順] - thread_recv_fin_pending_reached() から、出力引数に 2 を設定して 1 を返す。
     // [Pre-Assert確認_正常系] - 保留 FIN の target 通番に追いついたと判定すること。
-    EXPECT_CALL(mock_porter, thread_recv_fin_fire(_, 2U)).Times(1);
+    EXPECT_CALL(mock_porter, thread_recv_fin_pending_reached(_, _)).WillOnce(DoAll(SetArgPointee<1>(2U), Return(1)));
     // [Pre-Assert確認_正常系] - 保留 FIN の発動処理を 1 回呼び出すこと。
-    EXPECT_CALL(mock_porter, potr_internal_tcp_frame_reader_step(_, _, _, _, _, _)).Times(0);
+    EXPECT_CALL(mock_porter, thread_recv_fin_fire(_, 2U)).Times(1);
     // [Pre-Assert確認_正常系] - 保留 FIN 発動後は次のパケット読み取りを行わず受信ループを終了すること。
+    EXPECT_CALL(mock_porter, potr_internal_tcp_frame_reader_step(_, _, _, _, _, _)).Times(0);
 
     // Act
-    ASSERT_EQ(POTR_OK, potr_internal_tcp_recv_thread_start(&ctx, 0)); // [手順] - 受信処理を準備する。
+    // [手順] - 受信処理を準備する。
     // [状態確認] - potr_internal_tcp_recv_thread_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_tcp_recv_thread_start(&ctx, 0));
     ASSERT_NE(nullptr, entry); // [状態確認] - スレッド本体を捕捉できたこと。
     entry(entry_arg);          // [手順] - 受信ループを同じスレッドで同期実行する。
 
     // Assert
-    EXPECT_EQ(1, cplat_atomic_load_i32(&ctx.tcp_peer_fin_received, CPLAT_MEMORY_ORDER_RELAXED));
     // [確認_正常系] - 相手の正常 FIN 受理フラグが 1 になること。
-    EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.running[0], CPLAT_MEMORY_ORDER_RELAXED));
+    EXPECT_EQ(1, cplat_atomic_load_i32(&ctx.tcp_peer_fin_received, CPLAT_MEMORY_ORDER_RELAXED));
     // [確認_正常系] - 受信スレッド動作フラグが 0 になること。
+    EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.running[0], CPLAT_MEMORY_ORDER_RELAXED));
 }
 // [サブ手順参照 名前=potrRecvThreadTcpDataTest.TearDown]
 
@@ -257,33 +256,33 @@ TEST_F(potrRecvThreadTcpDataTest, tcp_recv_data_calls_flow_control_on_received)
                 slot->peer_session_ts = &context->peer_session_ts;
             }); // [状態] - 受信スロットに相手セッション識別子と時刻のポインターを結び付ける。
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
-        .WillOnce(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
     // [Pre-Assert確認_正常系] - 先読みした DATA パケットを 1 回解析すること。
     // [Pre-Assert手順] - 通番 100 の DATA パケットを返す。
-    EXPECT_CALL(mock_porter, potr_internal_window_recv_push(&ctx.recv_window, _)).WillOnce(Return(POTR_OK));
+    EXPECT_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
+        .WillOnce(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
     // [Pre-Assert確認_正常系] - 受信ウィンドウへの投入が 1 回呼び出されること。
     // [Pre-Assert手順] - 投入成功 (POTR_OK) を返す。
+    EXPECT_CALL(mock_porter, potr_internal_window_recv_push(&ctx.recv_window, _)).WillOnce(Return(POTR_OK));
+    // [Pre-Assert確認_正常系] - 受信ウィンドウからの取り出しが 2 回呼び出されること。
+    // [Pre-Assert手順] - 1 回目は通番 100 の DATA を返し、2 回目は空 (POTR_ERR_NOT_FOUND) を返す。
     EXPECT_CALL(mock_porter, potr_internal_window_recv_pop(&ctx.recv_window, _))
         .WillOnce(DoAll(SetArgPointee<1>(pkt), Return(POTR_OK)))
         .WillOnce(Return(POTR_ERR_NOT_FOUND));
-    // [Pre-Assert確認_正常系] - 受信ウィンドウからの取り出しが 2 回呼び出されること。
-    // [Pre-Assert手順] - 1 回目は通番 100 の DATA を返し、2 回目は空 (POTR_ERR_NOT_FOUND) を返す。
-    EXPECT_CALL(mock_porter, potr_internal_packet_unpack_next(_, _, _)).WillOnce(Return(POTR_ERR_NOT_FOUND));
     // [Pre-Assert確認_正常系] - ペイロードの取り出しが 1 回呼び出されること。
     // [Pre-Assert手順] - 取り出す要素なしを返す。
+    EXPECT_CALL(mock_porter, potr_internal_packet_unpack_next(_, _, _)).WillOnce(Return(POTR_ERR_NOT_FOUND));
+    // [Pre-Assert確認_正常系] - TCP DATA 配信後に次通番 101、data_packet=1 でフロー制御通知処理が 1 回呼び出されること。
     EXPECT_CALL(mock_porter,
                 potr_internal_flow_control_on_received(&ctx, POTR_PEER_NA, 77U, &ctx.peer_session_ts, 101U, 1, 0U))
         .Times(1);
-    // [Pre-Assert確認_正常系] - TCP DATA 配信後に次通番 101、data_packet=1 でフロー制御通知処理が 1 回呼び出されること。
     // Act
     int actual_ret = potr_internal_tcp_recv_thread_start(&ctx, 0); // [手順] - TCP 受信処理を準備する。
     ASSERT_NE(nullptr, entry);                                     // [状態確認] - スレッド本体を捕捉できたこと。
     entry(entry_arg);                                              // [手順] - TCP 受信ループを同期実行する。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - TCP 受信スレッド開始準備が成功すること。
-    EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.running[0], CPLAT_MEMORY_ORDER_RELAXED));
     // [確認_正常系] - 後続の読み取り失敗で受信ループが終了すること。
+    EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.running[0], CPLAT_MEMORY_ORDER_RELAXED));
 }
 // [サブ手順参照 名前=potrRecvThreadTcpDataTest.TearDown]
 
@@ -298,6 +297,8 @@ TEST_F(potrRecvThreadTcpDataTest, tcp_mid_frame_timeout_and_cancel_do_not_delive
     int wait_calls = 0;
 
     // Pre-Assert
+    // [Pre-Assert確認_正常系] - cplat_socket_watch_wait_readable_multi() が 1、ctx.tcp_conn_cancel[0] を指定して 3 回呼び出されること。
+    // [Pre-Assert手順] - cplat_socket_watch_wait_readable_multi() から 1 回目は ready[0] に 1 を設定して CPLAT_OK を、2 回目は ready[0] に 0 を設定して CPLAT_ERR_TIMEOUT を、3 回目は CPLAT_ERR_CANCELED を返す。
     EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, ctx.tcp_conn_cancel[0], _, _, _))
         .WillOnce(
             [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
@@ -322,12 +323,12 @@ TEST_F(potrRecvThreadTcpDataTest, tcp_mid_frame_timeout_and_cancel_do_not_delive
                 wait_calls++;
                 return CPLAT_ERR_CANCELED;
             });
-    // [Pre-Assert確認_正常系] - cplat_socket_watch_wait_readable_multi() が 1、ctx.tcp_conn_cancel[0] を指定して 3 回呼び出されること。
-    // [Pre-Assert手順] - cplat_socket_watch_wait_readable_multi() から 1 回目は ready[0] に 1 を設定して CPLAT_OK を、2 回目は ready[0] に 0 を設定して CPLAT_ERR_TIMEOUT を、3 回目は CPLAT_ERR_CANCELED を返す。
-    EXPECT_CALL(mock_porter, potr_internal_tcp_frame_reader_step(_, _, _, _, _, _))
-        .WillOnce(DoAll(SetArgPointee<4>(0), Return(POTR_OK)));
     // [Pre-Assert確認_正常系] - potr_internal_tcp_frame_reader_step() が 1 回呼び出されること。
     // [Pre-Assert手順] - potr_internal_tcp_frame_reader_step() から、出力引数に 0 を設定して POTR_OK を返す。
+    EXPECT_CALL(mock_porter, potr_internal_tcp_frame_reader_step(_, _, _, _, _, _))
+        .WillOnce(DoAll(SetArgPointee<4>(0), Return(POTR_OK)));
+    // [Pre-Assert確認_正常系] - cplat_monotonic_time_now() が 1 回以上呼び出されること。
+    // [Pre-Assert手順] - cplat_monotonic_time_now() から、単調時刻に 0 秒 100000000 ナノ秒を設定して CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .Times(AtLeast(1))
         .WillRepeatedly(
@@ -336,15 +337,13 @@ TEST_F(potrRecvThreadTcpDataTest, tcp_mid_frame_timeout_and_cancel_do_not_delive
                 *out = cplat_monotonic_time{0, 100000000};
                 return CPLAT_OK;
             });
-    // [Pre-Assert確認_正常系] - cplat_monotonic_time_now() が 1 回以上呼び出されること。
-    // [Pre-Assert手順] - cplat_monotonic_time_now() から、単調時刻に 0 秒 100000000 ナノ秒を設定して CPLAT_OK を返す。
     EXPECT_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
         .Times(0); // [Pre-Assert確認_正常系] - potr_internal_packet_parse() が呼び出されないこと。
 
     // Act
-    ASSERT_EQ(POTR_OK, potr_internal_tcp_recv_thread_start(&ctx, 0));
     // [手順] - 受信処理を準備する。
     // [状態確認] - potr_internal_tcp_recv_thread_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_tcp_recv_thread_start(&ctx, 0));
     ASSERT_NE(nullptr, entry); // [状態確認] - スレッド本体を捕捉できたこと。
     entry(entry_arg);          // [手順] - 受信ループを同じスレッドで同期実行する。
 

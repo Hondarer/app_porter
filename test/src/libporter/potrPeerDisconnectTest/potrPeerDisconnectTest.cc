@@ -58,8 +58,8 @@ class potrPeerDisconnectTest : public Test
     void SetUp() override
     {
         memset(&ctx, 0, sizeof(ctx));
-        ASSERT_EQ(POTR_OK, potr_internal_handle_prepare(&ctx));
         // [状態確認] - potr_internal_handle_prepare() が成功すること。
+        ASSERT_EQ(POTR_OK, potr_internal_handle_prepare(&ctx));
         handle = potr_internal_handle_public(&ctx);
         cplat_local_lock_create(&ctx.peers_mutex);
         cplat_local_lock_create(&ctx.callback_mutex);
@@ -111,9 +111,8 @@ TEST_F(potrPeerDisconnectTest, handle_null)
         potr_peer_disconnect(nullptr, 1); // [手順] - handle に nullptr を指定して potr_peer_disconnect() を呼び出す。
 
     // Assert
-    EXPECT_EQ(
-        POTR_ERR_INVALID_ARGUMENT,
-        actual_ret); // [確認_異常系] - handle が nullptr の場合に potr_peer_disconnect() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
+    // [確認_異常系] - handle が nullptr の場合に potr_peer_disconnect() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret);
 }
 // [サブ手順参照 名前=potrPeerDisconnectTest.TearDown]
 
@@ -137,9 +136,8 @@ TEST_F(potrPeerDisconnectTest, peer_id_na)
         handle, POTR_PEER_NA); // [手順] - peer_id に POTR_PEER_NA を指定して potr_peer_disconnect() を呼び出す。
 
     // Assert
-    EXPECT_EQ(
-        POTR_ERR_INVALID_ARGUMENT,
-        actual_ret); // [確認_異常系] - peer_id に POTR_PEER_NA を指定した場合に potr_peer_disconnect() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
+    // [確認_異常系] - peer_id に POTR_PEER_NA を指定した場合に potr_peer_disconnect() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret);
 }
 // [サブ手順参照 名前=potrPeerDisconnectTest.TearDown]
 
@@ -163,9 +161,8 @@ TEST_F(potrPeerDisconnectTest, peer_id_all)
         handle, POTR_PEER_ALL); // [手順] - peer_id に POTR_PEER_ALL を指定して potr_peer_disconnect() を呼び出す。
 
     // Assert
-    EXPECT_EQ(
-        POTR_ERR_INVALID_ARGUMENT,
-        actual_ret); // [確認_異常系] - peer_id に POTR_PEER_ALL を指定した場合に potr_peer_disconnect() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
+    // [確認_異常系] - peer_id に POTR_PEER_ALL を指定した場合に potr_peer_disconnect() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret);
 }
 // [サブ手順参照 名前=potrPeerDisconnectTest.TearDown]
 
@@ -190,9 +187,8 @@ TEST_F(potrPeerDisconnectTest, not_multi_peer)
         potr_peer_disconnect(handle, 1); // [手順] - is_multi_peer=0 の状態で potr_peer_disconnect() を呼び出す。
 
     // Assert
-    EXPECT_EQ(
-        POTR_ERR_UNSUPPORTED,
-        actual_ret); // [確認_異常系] - N:1 モードでない場合に potr_peer_disconnect() の戻り値が POTR_ERR_UNSUPPORTED であること。
+    // [確認_異常系] - N:1 モードでない場合に potr_peer_disconnect() の戻り値が POTR_ERR_UNSUPPORTED であること。
+    EXPECT_EQ(POTR_ERR_UNSUPPORTED, actual_ret);
 }
 // [サブ手順参照 名前=potrPeerDisconnectTest.TearDown]
 
@@ -206,10 +202,9 @@ TEST_F(potrPeerDisconnectTest, peer_not_found)
     ctx.is_multi_peer = 1; // [状態] - N:1 モードに設定する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_peer_table, potr_internal_peer_find_by_id(&ctx, (potr_peer_id)99))
-        .WillOnce(Return(
-            nullptr)); // [Pre-Assert確認_異常系] - potr_internal_peer_find_by_id() が &ctx、99 を指定して 1 回呼び出されること。
+    // [Pre-Assert確認_異常系] - potr_internal_peer_find_by_id() が &ctx、99 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - potr_internal_peer_find_by_id() から nullptr を返す。
+    EXPECT_CALL(mock_peer_table, potr_internal_peer_find_by_id(&ctx, (potr_peer_id)99)).WillOnce(Return(nullptr));
 
     EXPECT_CALL(mock_log, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_ERROR, nullptr,
                                                  AllOf(HasSubstr("potr_peer_disconnect.c"),
@@ -222,9 +217,8 @@ TEST_F(potrPeerDisconnectTest, peer_not_found)
         handle, 99); // [手順] - 存在しない peer_id に 99 を指定して potr_peer_disconnect() を呼び出す。
 
     // Assert
-    EXPECT_EQ(
-        POTR_ERR_NOT_FOUND,
-        actual_ret); // [確認_異常系] - 指定した peer_id が存在しない場合に potr_peer_disconnect() の戻り値が POTR_ERR_NOT_FOUND であること。
+    // [確認_異常系] - 指定した peer_id が存在しない場合に potr_peer_disconnect() の戻り値が POTR_ERR_NOT_FOUND であること。
+    EXPECT_EQ(POTR_ERR_NOT_FOUND, actual_ret);
 }
 // [サブ手順参照 名前=potrPeerDisconnectTest.TearDown]
 
@@ -245,10 +239,9 @@ TEST_F(potrPeerDisconnectTest, normal_with_callback)
     peer_ctx.path_logical_alive[2] = 1;
 
     // Pre-Assert
-    EXPECT_CALL(mock_peer_table, potr_internal_peer_find_by_id(&ctx, (potr_peer_id)1))
-        .WillOnce(Return(
-            &peer_ctx)); // [Pre-Assert確認_正常系] - potr_internal_peer_find_by_id() が &ctx、1 を指定して 1 回呼び出されること。
+    // [Pre-Assert確認_正常系] - potr_internal_peer_find_by_id() が &ctx、1 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - potr_internal_peer_find_by_id() から、ピア コンテキストを返す。
+    EXPECT_CALL(mock_peer_table, potr_internal_peer_find_by_id(&ctx, (potr_peer_id)1)).WillOnce(Return(&peer_ctx));
 
     EXPECT_CALL(mock_log, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_INFO, nullptr,
                                                  AllOf(HasSubstr("potr_peer_disconnect.c"),
@@ -269,67 +262,43 @@ TEST_F(potrPeerDisconnectTest, normal_with_callback)
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - potr_peer_disconnect() の戻り値が POTR_OK であること。
-    EXPECT_EQ(
-        static_cast<size_t>(3),
-        s_cb.count); // [確認_正常系] - s_cb.count が 3 と一致すること。(PATH_DISCONNECTED が 2 件と DISCONNECTED が 1 件発火したことの確認)
+    // [確認_正常系] - s_cb.count が 3 と一致すること。(PATH_DISCONNECTED が 2 件と DISCONNECTED が 1 件発火したことの確認)
+    EXPECT_EQ(static_cast<size_t>(3), s_cb.count);
     EXPECT_EQ(42, s_cb.entries[0].service_id); // [確認_正常系] - s_cb.entries[0].service_id が 42 であること。
-    EXPECT_EQ((potr_peer_id)1,
-              s_cb.entries[0].peer_id); // [確認_正常系] - s_cb.entries[0].peer_id が 1 と一致すること。
-    EXPECT_EQ(
-        POTR_EVENT_PATH_DISCONNECTED,
-        s_cb.entries[0].event); // [確認_正常系] - s_cb.entries[0].event が POTR_EVENT_PATH_DISCONNECTED であること。
-    EXPECT_EQ(
-        0U,
-        s_cb.entries[0]
-            .len); // [確認_正常系] - s_cb.entries[0].len が 0U であること。(PATH_DISCONNECTED の対象 path が 0 であることの確認)
-    EXPECT_EQ(
-        0,
-        s_cb.entries[0].path_states
-            [0]); // [確認_正常系] - s_cb.entries[0].path_states[0] が 0 であること。(通知された path 0 が切断であることの確認)
-    EXPECT_EQ(
-        0,
-        s_cb.entries[0].path_states
-            [2]); // [確認_正常系] - s_cb.entries[0].path_states[2] が 0 であること。(通知された path 2 が切断であることの確認)
+    // [確認_正常系] - s_cb.entries[0].peer_id が 1 と一致すること。
+    EXPECT_EQ((potr_peer_id)1, s_cb.entries[0].peer_id);
+    // [確認_正常系] - s_cb.entries[0].event が POTR_EVENT_PATH_DISCONNECTED であること。
+    EXPECT_EQ(POTR_EVENT_PATH_DISCONNECTED, s_cb.entries[0].event);
+    // [確認_正常系] - s_cb.entries[0].len が 0U であること。(PATH_DISCONNECTED の対象 path が 0 であることの確認)
+    EXPECT_EQ(0U, s_cb.entries[0].len);
+    // [確認_正常系] - s_cb.entries[0].path_states[0] が 0 であること。(通知された path 0 が切断であることの確認)
+    EXPECT_EQ(0, s_cb.entries[0].path_states[0]);
+    // [確認_正常系] - s_cb.entries[0].path_states[2] が 0 であること。(通知された path 2 が切断であることの確認)
+    EXPECT_EQ(0, s_cb.entries[0].path_states[2]);
     EXPECT_EQ(42, s_cb.entries[1].service_id); // [確認_正常系] - s_cb.entries[1].service_id が 42 であること。
-    EXPECT_EQ((potr_peer_id)1,
-              s_cb.entries[1].peer_id); // [確認_正常系] - s_cb.entries[1].peer_id が 1 と一致すること。
-    EXPECT_EQ(
-        POTR_EVENT_PATH_DISCONNECTED,
-        s_cb.entries[1].event); // [確認_正常系] - s_cb.entries[1].event が POTR_EVENT_PATH_DISCONNECTED であること。
-    EXPECT_EQ(
-        2U,
-        s_cb.entries[1]
-            .len); // [確認_正常系] - s_cb.entries[1].len が 2U であること。(PATH_DISCONNECTED の対象 path が 2 であることの確認)
-    EXPECT_EQ(
-        0,
-        s_cb.entries[1].path_states
-            [0]); // [確認_正常系] - s_cb.entries[1].path_states[0] が 0 であること。(通知された path 0 が切断であることの確認)
-    EXPECT_EQ(
-        0,
-        s_cb.entries[1].path_states
-            [2]); // [確認_正常系] - s_cb.entries[1].path_states[2] が 0 であること。(通知された path 2 が切断であることの確認)
+    // [確認_正常系] - s_cb.entries[1].peer_id が 1 と一致すること。
+    EXPECT_EQ((potr_peer_id)1, s_cb.entries[1].peer_id);
+    // [確認_正常系] - s_cb.entries[1].event が POTR_EVENT_PATH_DISCONNECTED であること。
+    EXPECT_EQ(POTR_EVENT_PATH_DISCONNECTED, s_cb.entries[1].event);
+    // [確認_正常系] - s_cb.entries[1].len が 2U であること。(PATH_DISCONNECTED の対象 path が 2 であることの確認)
+    EXPECT_EQ(2U, s_cb.entries[1].len);
+    // [確認_正常系] - s_cb.entries[1].path_states[0] が 0 であること。(通知された path 0 が切断であることの確認)
+    EXPECT_EQ(0, s_cb.entries[1].path_states[0]);
+    // [確認_正常系] - s_cb.entries[1].path_states[2] が 0 であること。(通知された path 2 が切断であることの確認)
+    EXPECT_EQ(0, s_cb.entries[1].path_states[2]);
     EXPECT_EQ(42, s_cb.entries[2].service_id); // [確認_正常系] - s_cb.entries[2].service_id が 42 であること。
-    EXPECT_EQ((potr_peer_id)1,
-              s_cb.entries[2].peer_id); // [確認_正常系] - s_cb.entries[2].peer_id が 1 と一致すること。
-    EXPECT_EQ(POTR_EVENT_DISCONNECTED,
-              s_cb.entries[2].event); // [確認_正常系] - s_cb.entries[2].event が POTR_EVENT_DISCONNECTED であること。
-    EXPECT_EQ(
-        0U,
-        s_cb.entries[2]
-            .len); // [確認_正常系] - s_cb.entries[2].len が 0U であること。(DISCONNECTED が path を伴わないことの確認)
-    EXPECT_EQ(
-        0,
-        cplat_atomic_load_i32(
-            &peer_ctx.health_alive,
-            CPLAT_MEMORY_ORDER_RELAXED)); // [確認_正常系] - peer_ctx.health_alive を読み込んだ cplat_atomic_load_i32() の戻り値が 0 であること。(切断後に health_alive がクリアされたことの確認)
-    EXPECT_EQ(
-        0,
-        peer_ctx.path_logical_alive
-            [0]); // [確認_正常系] - peer_ctx.path_logical_alive[0] が 0 であること。(切断後の path 0 の論理状態が切断であることの確認)
-    EXPECT_EQ(
-        0,
-        peer_ctx.path_logical_alive
-            [2]); // [確認_正常系] - peer_ctx.path_logical_alive[2] が 0 であること。(切断後の path 2 の論理状態が切断であることの確認)
+    // [確認_正常系] - s_cb.entries[2].peer_id が 1 と一致すること。
+    EXPECT_EQ((potr_peer_id)1, s_cb.entries[2].peer_id);
+    // [確認_正常系] - s_cb.entries[2].event が POTR_EVENT_DISCONNECTED であること。
+    EXPECT_EQ(POTR_EVENT_DISCONNECTED, s_cb.entries[2].event);
+    // [確認_正常系] - s_cb.entries[2].len が 0U であること。(DISCONNECTED が path を伴わないことの確認)
+    EXPECT_EQ(0U, s_cb.entries[2].len);
+    // [確認_正常系] - peer_ctx.health_alive を読み込んだ cplat_atomic_load_i32() の戻り値が 0 であること。(切断後に health_alive がクリアされたことの確認)
+    EXPECT_EQ(0, cplat_atomic_load_i32(&peer_ctx.health_alive, CPLAT_MEMORY_ORDER_RELAXED));
+    // [確認_正常系] - peer_ctx.path_logical_alive[0] が 0 であること。(切断後の path 0 の論理状態が切断であることの確認)
+    EXPECT_EQ(0, peer_ctx.path_logical_alive[0]);
+    // [確認_正常系] - peer_ctx.path_logical_alive[2] が 0 であること。(切断後の path 2 の論理状態が切断であることの確認)
+    EXPECT_EQ(0, peer_ctx.path_logical_alive[2]);
 }
 // [サブ手順参照 名前=potrPeerDisconnectTest.TearDown]
 
@@ -341,10 +310,10 @@ TEST_F(potrPeerDisconnectTest, own_callback_uses_normal_peer_validation)
     NiceMock<Mock_cplat> mock_log;
     NiceMock<Mock_porter> mock_peer_table;
     ctx.is_multi_peer = 1; // [状態] - N:1 モードとする。
-    ON_CALL(mock_peer_table, potr_internal_in_own_callback(&ctx)).WillByDefault(Return(1));
     // [状態] - 自サービスのコールバック内として応答する。
-    ON_CALL(mock_peer_table, potr_internal_peer_find_by_id(&ctx, 1U)).WillByDefault(Return(nullptr));
+    ON_CALL(mock_peer_table, potr_internal_in_own_callback(&ctx)).WillByDefault(Return(1));
     // [状態] - 指定ピアは切断済みとする。
+    ON_CALL(mock_peer_table, potr_internal_peer_find_by_id(&ctx, 1U)).WillByDefault(Return(nullptr));
     // Pre-Assert
     // Act
     int ret = potr_peer_disconnect(handle, 1U); // [手順] - コールバック内から切断する。
@@ -367,10 +336,9 @@ TEST_F(potrPeerDisconnectTest, normal_health_dead)
                            CPLAT_MEMORY_ORDER_RELAXED); // [状態] - ピアを切断済み状態 (health_alive=0) に設定する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_peer_table, potr_internal_peer_find_by_id(&ctx, (potr_peer_id)1))
-        .WillOnce(Return(
-            &peer_ctx)); // [Pre-Assert確認_正常系] - potr_internal_peer_find_by_id() が &ctx、1 を指定して 1 回呼び出されること。
+    // [Pre-Assert確認_正常系] - potr_internal_peer_find_by_id() が &ctx、1 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - potr_internal_peer_find_by_id() から、ピア コンテキストを返す。
+    EXPECT_CALL(mock_peer_table, potr_internal_peer_find_by_id(&ctx, (potr_peer_id)1)).WillOnce(Return(&peer_ctx));
 
     EXPECT_CALL(mock_peer_table, potr_internal_peer_send_fin(&ctx, &peer_ctx))
         .Times(
@@ -386,8 +354,7 @@ TEST_F(potrPeerDisconnectTest, normal_health_dead)
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - potr_peer_disconnect() の戻り値が POTR_OK であること。
-    EXPECT_EQ(
-        static_cast<size_t>(0),
-        s_cb.count); // [確認_正常系] - s_cb.count が 0 と一致すること。(health_alive が 0 のためコールバックが発火しないことの確認)
+    // [確認_正常系] - s_cb.count が 0 と一致すること。(health_alive が 0 のためコールバックが発火しないことの確認)
+    EXPECT_EQ(static_cast<size_t>(0), s_cb.count);
 }
 // [サブ手順参照 名前=potrPeerDisconnectTest.TearDown]

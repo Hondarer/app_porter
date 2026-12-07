@@ -53,11 +53,11 @@ TEST(pathGroupContextTest, n1_peers_select_independently)
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
         .WillByDefault(
             Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // [状態] - 2 ピアの異なる論理接続状態を用意し、単一スレッドで判定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_callback_emit(_, _, _, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - グループ選択で公開イベントを通知しないこと。
+    EXPECT_CALL(mock_porter, potr_internal_callback_emit(_, _, _, _, _)).Times(0);
     // Act
     int actual_ret_first = potr_internal_path_group_select(&ctx, &peers[0], &first);
     int actual_ret_second = potr_internal_path_group_select(&ctx, &peers[1], &second);

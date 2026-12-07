@@ -51,20 +51,20 @@ TEST(packetEmissionTest, udp_paths_ping_and_retransmissions_are_sealed_independe
     ctx.recv_crypto_buf = plaintext;
     packed[POTR_PACKET_HEADER_SIZE] = 7;
     packed[POTR_PACKET_HEADER_SIZE + 1] = 8;
-    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.callback_mutex));
     // [状態確認] - グループ状態のロックを作成できること。
-    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.send_window_mutex));
+    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.callback_mutex));
     // [状態確認] - 送信ウィンドウのロックを作成できること。
-    ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.send_window, 0, 4, 128));
+    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.send_window_mutex));
     // [状態確認] - 平文を保持する送信ウィンドウを作成できること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.send_window, 0, 4, 128));
     slot.ctx = &ctx;
     slot.send_window = &ctx.send_window;
     slot.send_window_mutex = ctx.send_window_mutex;
     slot.dest_addr = ctx.dest_addr;
     potr_internal_packet_session_hdr identity = {};
     potr_packet ping = {};
-    ASSERT_EQ(POTR_OK, potr_internal_packet_build_ping(&ping, &identity, 1, health, sizeof(health)));
     // [状態確認] - DATA の次の通番を持つ PING を作成できること。
+    ASSERT_EQ(POTR_OK, potr_internal_packet_build_ping(&ping, &identity, 1, health, sizeof(health)));
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(
             [&](cplat_monotonic_time *out)
@@ -84,6 +84,8 @@ TEST(packetEmissionTest, udp_paths_ping_and_retransmissions_are_sealed_independe
             }); // [状態] - 各送出の実時刻を進める。
     potr_internal_tx_session_init(&ctx.tx_session);
     // Pre-Assert
+    // [Pre-Assert確認_正常系] - 各経路への送出に対応して暗号化を 10 回呼ぶこと。
+    // [Pre-Assert手順] - nonce を収集し暗号化へ委譲する。
     EXPECT_CALL(mock_cplat, cplat_crypto_encrypt(_, _, _, _, _, _, _, POTR_PACKET_HEADER_SIZE))
         .Times(10)
         .WillRepeatedly(
@@ -95,8 +97,8 @@ TEST(packetEmissionTest, udp_paths_ping_and_retransmissions_are_sealed_independe
                 nonces.insert(saved);
                 return delegate_real_cplat_crypto_encrypt(out, len, input, input_len, key, nonce, aad, aad_len);
             });
-    // [Pre-Assert確認_正常系] - 各経路への送出に対応して暗号化を 10 回呼ぶこと。
-    // [Pre-Assert手順] - nonce を収集し暗号化へ委譲する。
+    // [Pre-Assert確認_正常系] - DATA 2 回、PING 4 回、再送 4 回の計 10 回送出すること。
+    // [Pre-Assert手順] - ワイヤーを保存して送信成功を返す。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _))
         .Times(10)
         .WillRepeatedly(
@@ -106,8 +108,6 @@ TEST(packetEmissionTest, udp_paths_ping_and_retransmissions_are_sealed_independe
                 emitted.emplace_back(bytes, bytes + len);
                 return POTR_OK;
             });
-    // [Pre-Assert確認_正常系] - DATA 2 回、PING 4 回、再送 4 回の計 10 回送出すること。
-    // [Pre-Assert手順] - ワイヤーを保存して送信成功を返す。
     // Act
     int actual_ret = test_flush_packed(&ctx, 2);
     test_slot_send_packet(&slot, &ping);
@@ -116,29 +116,27 @@ TEST(packetEmissionTest, udp_paths_ping_and_retransmissions_are_sealed_independe
     test_slot_retransmit(&slot, 0);
     // [手順] - DATA、PING 2 回、同じ DATA の再送 2 回をそれぞれ 2 経路へ送出する。
     potr_packet retained = {};
-    ASSERT_EQ(POTR_OK, potr_internal_window_send_get(&ctx.send_window, 0, &retained));
     // [状態確認] - 保持された DATA を取り出せること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_send_get(&ctx.send_window, 0, &retained));
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret);                    // [確認_正常系] - DATA の送出が成功すること。
     EXPECT_EQ(10U, nonces.size());                     // [確認_正常系] - すべての nonce が異なること。
     ASSERT_EQ(10U, emitted.size());                    // [確認_正常系] - 全経路への送出を捕捉できること。
     EXPECT_EQ(2U, cplat_ntoh16(retained.payload_len)); // [確認_正常系] - ウィンドウは認証タグを保持しないこと。
-    EXPECT_EQ(POTR_FLAG_DATA,
-              cplat_ntoh16(retained.flags)); // [確認_正常系] - ウィンドウは暗号化フラグを保持しないこと。
-    EXPECT_EQ(0, std::memcmp(retained.payload, packed + POTR_PACKET_HEADER_SIZE, 2));
+    // [確認_正常系] - ウィンドウは暗号化フラグを保持しないこと。
+    EXPECT_EQ(POTR_FLAG_DATA, cplat_ntoh16(retained.flags));
     // [確認_正常系] - 再送用の平文が元の DATA と一致すること。
+    EXPECT_EQ(0, std::memcmp(retained.payload, packed + POTR_PACKET_HEADER_SIZE, 2));
     const std::array<int64_t, 10> expected_elapsed_nsec = {200, 300, 500, 600, 700, 800, 1000, 1100, 1300, 1400};
     for (size_t i = 0; i < emitted.size(); i++)
     {
         potr_packet packet = {};
-        ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&packet, emitted[i].data(), emitted[i].size()));
         // [確認_正常系 回数=10] - 各送出ワイヤーが解析可能であること。
+        ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&packet, emitted[i].data(), emitted[i].size()));
         EXPECT_EQ(i, packet.tx_counter); // [確認_正常系 回数=10] - 経路複製と再送でも採番すること。
         EXPECT_EQ(10 + static_cast<int64_t>(i), packet.tx_tv_sec); // [確認_正常系 回数=10] - 実時刻を取得し直すこと。
-        EXPECT_EQ(
-            POTR_TIME_STATE_TX_UTC_VALID | POTR_TIME_STATE_ELAPSED_VALID,
-            packet
-                .time_state); // [確認_正常系 回数=10] - packet.time_state が POTR_TIME_STATE_TX_UTC_VALID | POTR_TIME_STATE_ELAPSED_VALID と一致すること。
+        // [確認_正常系 回数=10] - packet.time_state が POTR_TIME_STATE_TX_UTC_VALID | POTR_TIME_STATE_ELAPSED_VALID と一致すること。
+        EXPECT_EQ(POTR_TIME_STATE_TX_UTC_VALID | POTR_TIME_STATE_ELAPSED_VALID, packet.time_state);
         EXPECT_EQ(0, packet.elapsed_sec); // [確認_正常系 回数=10] - packet.elapsed_sec が 0 であること。
         EXPECT_EQ(expected_elapsed_nsec[i], packet.elapsed_nsec); // [確認_正常系 回数=10] - 経過時間を取得し直すこと。
         uint32_t expected_sequence = 0;
@@ -146,8 +144,8 @@ TEST(packetEmissionTest, udp_paths_ping_and_retransmissions_are_sealed_independe
         {
             expected_sequence = 1;
         }
-        EXPECT_EQ(expected_sequence,
-                  packet.seq_num); // [確認_正常系 回数=10] - PING の next_seq と再送の DATA 通番を保持すること。
+        // [確認_正常系 回数=10] - PING の next_seq と再送の DATA 通番を保持すること。
+        EXPECT_EQ(expected_sequence, packet.seq_num);
     }
     // Cleanup
     potr_internal_window_dispose(&ctx.send_window);
@@ -175,17 +173,17 @@ TEST(packetEmissionTest, tcp_locks_cover_sealing_and_writing_on_each_path)
     ctx.crypto_buf_size = sizeof(sealed);
     ctx.tcp_conn_fd[0] = static_cast<cplat_socket>(7);
     ctx.tcp_conn_fd[1] = static_cast<cplat_socket>(8);
-    ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.send_window, 0, 4, 128));
     // [状態確認] - TCP の保持ウィンドウを作成できること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.send_window, 0, 4, 128));
     cplat_atomic_store_i32(&ctx.tcp_active_paths, 2, CPLAT_MEMORY_ORDER_RELAXED);
-    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.callback_mutex));
     // [状態確認] - グループ状態のロックを作成できること。
-    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.send_window_mutex));
+    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.callback_mutex));
     // [状態確認] - 送信ウィンドウのロックを作成できること。
+    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.send_window_mutex));
     for (size_t i = 0; i < 2; i++)
     {
-        ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.tcp_send_mutex[i]));
         // [状態確認] - 経路ごとのロックを作成できること。
+        ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.tcp_send_mutex[i]));
     }
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
         .WillByDefault(
@@ -202,8 +200,8 @@ TEST(packetEmissionTest, tcp_locks_cover_sealing_and_writing_on_each_path)
                 locked.erase(lock);
                 return delegate_real_cplat_local_lock_unlock(lock);
             }); // [状態] - ロック解除を記録する。
-    ON_CALL(mock_porter, potr_internal_tcp_check_writable(_, _)).WillByDefault(Return(POTR_OK));
     // [状態] - 2 経路とも書き込み可能とする。
+    ON_CALL(mock_porter, potr_internal_tcp_check_writable(_, _)).WillByDefault(Return(POTR_OK));
     potr_internal_tx_session_init(&ctx.tx_session);
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_crypto_encrypt(_, _, _, _, _, _, _, _))
@@ -238,11 +236,10 @@ TEST(packetEmissionTest, tcp_locks_cover_sealing_and_writing_on_each_path)
     int actual_ret_data = test_flush_packed(&ctx, 2);
     potr_packet control = {};
     potr_internal_packet_session_hdr identity = {};
-    ASSERT_EQ(POTR_OK, potr_internal_packet_build_fin(&control, &identity));
-    // [状態確認] - FIN を構築できること。
+    ASSERT_EQ(POTR_OK, potr_internal_packet_build_fin(&control, &identity)); // [状態確認] - FIN を構築できること。
     int actual_ret_fin = potr_internal_tcp_send_control_packet(&ctx, &control);
-    ASSERT_EQ(POTR_OK, potr_internal_packet_build_fin_ack(&control, &identity, 1));
     // [状態確認] - FIN_ACK を構築できること。
+    ASSERT_EQ(POTR_OK, potr_internal_packet_build_fin_ack(&control, &identity, 1));
     int actual_ret_ack = potr_internal_tcp_send_control_packet(&ctx, &control);
     // [手順] - PING が先行する DATA、FIN、FIN_ACK を各経路へ書き込む。
     // Assert
@@ -294,24 +291,24 @@ TEST(packetEmissionTest, replayed_tcp_ping_does_not_change_receive_state)
     potr_packet packet = {};
     potr_internal_tx_session sender = {};
     potr_internal_packet_session_hdr identity = {};
-    ASSERT_EQ(POTR_OK, potr_internal_packet_build_ping(&packet, &identity, 55, health, sizeof(health)));
     // [状態確認] - リプレイする PING を構築できること。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_seal(&sender, &packet, key, wire, &wire_len));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_build_ping(&packet, &identity, 55, health, sizeof(health)));
     // [状態確認] - PING の暗号化が成功すること。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&packet, wire, wire_len));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_seal(&sender, &packet, key, wire, &wire_len));
     // [状態確認] - 認証済み受信記録の準備に使うヘッダーを解析できること。
-    ASSERT_EQ(POTR_OK, potr_internal_replay_window_accept(&ctx.replay_window, &packet));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&packet, wire, wire_len));
     // [状態確認] - 同じ送出通番を受信済みとして記録できること。
+    ASSERT_EQ(POTR_OK, potr_internal_replay_window_accept(&ctx.replay_window, &packet));
     potr_internal_replay_window before = ctx.replay_window;
     // Pre-Assert
-    EXPECT_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).Times(0);
     // [Pre-Assert確認_異常系] - 経路の PING 状態を更新しないこと。
-    EXPECT_CALL(mock_porter, thread_recv_session_adopt(_, _)).Times(0);
+    EXPECT_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).Times(0);
     // [Pre-Assert確認_異常系] - セッション採用処理を行わないこと。
-    EXPECT_CALL(mock_porter, potr_internal_window_recv_push(_, _)).Times(0);
+    EXPECT_CALL(mock_porter, thread_recv_session_adopt(_, _)).Times(0);
     // [Pre-Assert確認_異常系] - 受信ウィンドウへ投入しないこと。
-    EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_)).Times(0);
+    EXPECT_CALL(mock_porter, potr_internal_window_recv_push(_, _)).Times(0);
     // [Pre-Assert確認_異常系] - 経路の最終受信時刻を取得しないこと。
+    EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_)).Times(0);
     // Act
     int actual_ret =
         test_tcp_handle_packet(&ctx, &slot, wire, static_cast<uint16_t>(wire_len - POTR_PACKET_HEADER_SIZE));
@@ -323,17 +320,15 @@ TEST(packetEmissionTest, replayed_tcp_ping_does_not_change_receive_state)
     EXPECT_EQ(1, ctx.peer_session_known);     // [確認_異常系] - セッション追跡状態を変更しないこと。
     EXPECT_EQ(7U, ctx.peer_session_id);       // [確認_異常系] - 相手セッション識別子を変更しないこと。
     EXPECT_EQ(1, ctx.path_logical_alive[0]);  // [確認_異常系] - 論理経路状態を変更しないこと。
-    EXPECT_EQ(POTR_PING_STATE_UNDEFINED, cplat_atomic_load_u8(&ctx.path_ping_state[0], CPLAT_MEMORY_ORDER_RELAXED));
     // [確認_異常系] - 経路の PING 受信状態を変更しないこと。
-    EXPECT_TRUE(potr_internal_optional_monotonic_time_is_set(
-        &ctx.tcp_last_ping_recv_at
-             [0])); // [確認_異常系] - &ctx.tcp_last_ping_recv_at[0] を指定した potr_internal_optional_monotonic_time_is_set() の戻り値が true であること。
-    EXPECT_EQ(123, ctx.tcp_last_ping_recv_at[0]
-                       .value.tv_sec); // [確認_異常系] - ctx.tcp_last_ping_recv_at[0].value.tv_sec が 123 であること。
-    EXPECT_EQ(0, ctx.tcp_last_ping_recv_at[0].value.tv_nsec);
-    // [確認_異常系] - 最終受信時刻を変更しないこと。
-    EXPECT_EQ(0,
-              std::memcmp(&before, &ctx.replay_window, sizeof(before))); // [確認_異常系] - リプレイ窓を変更しないこと。
+    EXPECT_EQ(POTR_PING_STATE_UNDEFINED, cplat_atomic_load_u8(&ctx.path_ping_state[0], CPLAT_MEMORY_ORDER_RELAXED));
+    // [確認_異常系] - &ctx.tcp_last_ping_recv_at[0] を指定した potr_internal_optional_monotonic_time_is_set() の戻り値が true であること。
+    EXPECT_TRUE(potr_internal_optional_monotonic_time_is_set(&ctx.tcp_last_ping_recv_at[0]));
+    // [確認_異常系] - ctx.tcp_last_ping_recv_at[0].value.tv_sec が 123 であること。
+    EXPECT_EQ(123, ctx.tcp_last_ping_recv_at[0].value.tv_sec);
+    EXPECT_EQ(0, ctx.tcp_last_ping_recv_at[0].value.tv_nsec); // [確認_異常系] - 最終受信時刻を変更しないこと。
+    // [確認_異常系] - リプレイ窓を変更しないこと。
+    EXPECT_EQ(0, std::memcmp(&before, &ctx.replay_window, sizeof(before)));
 }
 
 // 片方向 UDP の複数返送元の通番を独立して記録することの確認
@@ -349,8 +344,8 @@ TEST(packetEmissionTest, one_way_udp_replay_records_are_per_return_session)
     ctx.role = POTR_ROLE_SENDER;
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.service.max_peers = 2;
-    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.callback_mutex));
     // [状態確認] - 受信者表のロックを作成できること。
+    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.callback_mutex));
     packet.flags = POTR_FLAG_NACK;
     int actual_ret[4] = {};
     // Pre-Assert
@@ -410,13 +405,13 @@ TEST(packetEmissionTest, selected_data_paths_and_all_control_paths)
     slot.session_id = &ctx.session_id;
     slot.session_ts = &ctx.session_ts;
     ctx.recv_crypto_buf = sealed;
-    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.callback_mutex));
     // [状態確認] - グループ状態のロックを作成できること。
-    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.send_window_mutex));
+    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.callback_mutex));
     // [状態確認] - ウィンドウのロックを作成できること。
+    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.send_window_mutex));
     slot.send_window_mutex = ctx.send_window_mutex;
-    ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.send_window, 0, 4, 128));
     // [状態確認] - 送信ウィンドウを初期化できること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.send_window, 0, 4, 128));
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(
             [](cplat_monotonic_time *out)
@@ -429,11 +424,12 @@ TEST(packetEmissionTest, selected_data_paths_and_all_control_paths)
     potr_packet ping = {};
     potr_packet fin = {};
     potr_internal_packet_session_hdr identity = {};
-    ASSERT_EQ(POTR_OK, potr_internal_packet_build_ping(&ping, &identity, 0, nullptr, 0));
     // [状態確認] - PING を構築できること。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_build_fin(&fin, &identity));
-    // [状態確認] - FIN を構築できること。
+    ASSERT_EQ(POTR_OK, potr_internal_packet_build_ping(&ping, &identity, 0, nullptr, 0));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_build_fin(&fin, &identity)); // [状態確認] - FIN を構築できること。
     // Pre-Assert
+    // [Pre-Assert確認_正常系] - DATA と再送・REJECT 各 1 経路、PING と FIN 各 2 経路の計 7 回送ること。
+    // [Pre-Assert手順] - 種別ごとの送出経路を記録する。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _))
         .Times(7)
         .WillRepeatedly(
@@ -453,8 +449,6 @@ TEST(packetEmissionTest, selected_data_paths_and_all_control_paths)
                 }
                 return POTR_OK;
             });
-    // [Pre-Assert確認_正常系] - DATA と再送・REJECT 各 1 経路、PING と FIN 各 2 経路の計 7 回送ること。
-    // [Pre-Assert手順] - 種別ごとの送出経路を記録する。
     // Act
     int actual_ret = test_flush_packed(&ctx, 2);
     test_slot_retransmit(&slot, 0);
@@ -464,10 +458,10 @@ TEST(packetEmissionTest, selected_data_paths_and_all_control_paths)
     // [手順] - 起動直後の DATA、再送、保持範囲外の REJECT、全経路対象の PING・FIN を送る。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - DATA の送信が成功すること。
-    EXPECT_EQ((std::vector<cplat_socket>{7, 7}),
-              data_paths); // [確認_正常系] - DATA と再送は最優先グループだけに送ること。
-    EXPECT_EQ((std::vector<cplat_socket>{7, 7, 8, 7, 8}), control_paths);
+    // [確認_正常系] - DATA と再送は最優先グループだけに送ること。
+    EXPECT_EQ((std::vector<cplat_socket>{7, 7}), data_paths);
     // [確認_正常系] - REJECT は選択中だけへ送り、PING と FIN は待機グループにも送ること。
+    EXPECT_EQ((std::vector<cplat_socket>{7, 7, 8, 7, 8}), control_paths);
     // Cleanup
     potr_internal_window_dispose(&ctx.send_window);
     delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
@@ -492,12 +486,11 @@ TEST(packetEmissionTest, standby_path_ping_is_not_suppressed_by_selected_path_da
     ctx.health_send_state[0].has_last_valid_data_send = 1;
     ctx.health_send_state[1].last_ping_send_at = cplat_monotonic_time{0, 800000000};
     ctx.health_send_state[1].has_last_ping_send = 1;
-    ASSERT_EQ(CPLAT_OK,
-              delegate_real_cplat_local_lock_create(
-                  &ctx.send_window_mutex)); // [状態] - 送信ウィンドウのロックを ctx.send_window_mutex へ作成する。
+    // [状態] - 送信ウィンドウのロックを ctx.send_window_mutex へ作成する。
     // [状態確認] - delegate_real_cplat_local_lock_create() の戻り値が CPLAT_OK であること。
-    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.health_mutex[0]));
+    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.send_window_mutex));
     // [状態確認] - DATA と health 送信時刻を保護するロックを作成できること。
+    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.health_mutex[0]));
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(
             [](cplat_monotonic_time *out)
@@ -507,6 +500,8 @@ TEST(packetEmissionTest, standby_path_ping_is_not_suppressed_by_selected_path_da
             }); // [状態] - cplat_monotonic_time_now() から、出力に 1 秒 0 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
     potr_internal_tx_session_init(&ctx.tx_session);
     // Pre-Assert
+    // [Pre-Assert確認_正常系] - 待機グループに PING を 1 回送ること。
+    // [Pre-Assert手順] - 送出経路を記録し、ヘルス スレッドを停止する。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _))
         .Times(1)
         .WillOnce(
@@ -516,21 +511,17 @@ TEST(packetEmissionTest, standby_path_ping_is_not_suppressed_by_selected_path_da
                 cplat_atomic_store_i32(&ctx.health_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 return POTR_OK;
             });
-    // [Pre-Assert確認_正常系] - 待機グループに PING を 1 回送ること。
-    // [Pre-Assert手順] - 送出経路を記録し、ヘルス スレッドを停止する。
     // Act
     test_health_thread_run(&ctx);
     // [手順] - 経路 0 が DATA を送った直後に経路 1 の PING 期限を迎える。
     // Assert
     EXPECT_EQ((std::vector<cplat_socket>{8}), emitted); // [確認_正常系] - 待機経路だけに PING を送ること。
-    EXPECT_EQ(1, ctx.health_send_state[1]
-                     .last_ping_send_at
-                     .tv_sec); // [確認_正常系] - ctx.health_send_state[1].last_ping_send_at.tv_sec が 1 であること。
-    EXPECT_EQ(0, ctx.health_send_state[1]
-                     .last_ping_send_at
-                     .tv_nsec); // [確認_正常系] - ctx.health_send_state[1].last_ping_send_at.tv_nsec が 0 であること。
-    EXPECT_EQ(1, ctx.health_send_state[1].has_last_ping_send);
+    // [確認_正常系] - ctx.health_send_state[1].last_ping_send_at.tv_sec が 1 であること。
+    EXPECT_EQ(1, ctx.health_send_state[1].last_ping_send_at.tv_sec);
+    // [確認_正常系] - ctx.health_send_state[1].last_ping_send_at.tv_nsec が 0 であること。
+    EXPECT_EQ(0, ctx.health_send_state[1].last_ping_send_at.tv_nsec);
     // [確認_正常系] - 送った経路だけの PING 時刻を更新すること。
+    EXPECT_EQ(1, ctx.health_send_state[1].has_last_ping_send);
     // Cleanup
     delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
     delegate_real_cplat_local_lock_dispose(ctx.health_mutex[0]);
@@ -562,22 +553,24 @@ TEST(packetEmissionTest, tcp_failover_replays_retained_window_before_new_data)
     ctx.tcp_conn_fd[1] = static_cast<cplat_socket>(8);
     ctx.path_logical_alive[0] = ctx.path_logical_alive[1] = 1;
     cplat_atomic_store_i32(&ctx.tcp_active_paths, 2, CPLAT_MEMORY_ORDER_RELAXED);
-    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.callback_mutex));
     // [状態確認] - グループ状態のロックを作成できること。
-    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.send_window_mutex));
+    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.callback_mutex));
     // [状態確認] - 送信ウィンドウのロックを作成できること。
+    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.send_window_mutex));
     for (size_t i = 0; i < 2; i++)
     {
-        ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.tcp_send_mutex[i]));
         // [状態確認] - TCP 経路ごとのロックを作成できること。
+        ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.tcp_send_mutex[i]));
     }
-    ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.send_window, 0, 3, 128));
     // [状態確認] - 直近 3 通番のウィンドウを用意できること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.send_window, 0, 3, 128));
     ON_CALL(mock_porter, potr_internal_tcp_check_writable(_, _))
         .WillByDefault(Return(
             POTR_OK)); // [状態] - potr_internal_tcp_check_writable() から POTR_OK を返すように既定動作を設定する。
     potr_internal_tx_session_init(&ctx.tx_session);
     // Pre-Assert
+    // [Pre-Assert確認_正常系] - 旧経路の PING と DATA 5 件、新経路の PING と DATA 4 件の計 11 回書くこと。
+    // [Pre-Assert手順] - DATA の通番と経路を保存する。
     EXPECT_CALL(mock_porter, potr_internal_tcp_send_all_locked(_, _, _, _, _, _))
         .Times(11)
         .WillRepeatedly(
@@ -595,8 +588,6 @@ TEST(packetEmissionTest, tcp_failover_replays_retained_window_before_new_data)
                 }
                 return POTR_OK;
             });
-    // [Pre-Assert確認_正常系] - 旧経路の PING と DATA 5 件、新経路の PING と DATA 4 件の計 11 回書くこと。
-    // [Pre-Assert手順] - DATA の通番と経路を保存する。
     // Act
     for (size_t i = 0; i < 5; i++)
     {
@@ -611,10 +602,10 @@ TEST(packetEmissionTest, tcp_failover_replays_retained_window_before_new_data)
         EXPECT_EQ(POTR_OK, actual_ret_initial[i]); // [確認_正常系 回数=5] - 旧グループへの送信が成功すること。
     }
     EXPECT_EQ(POTR_OK, actual_ret_switch); // [確認_正常系] - 切り替え後の送信が成功すること。
-    EXPECT_EQ((std::vector<uint32_t>{2, 3, 4, 5}), replayed);
     // [確認_正常系] - 直近 3 通番を古い順に送り直してから新しい通番を書くこと。
-    EXPECT_EQ((std::vector<cplat_socket>{7, 7, 7, 7, 7, 8, 8, 8, 8}), emitted_paths);
+    EXPECT_EQ((std::vector<uint32_t>{2, 3, 4, 5}), replayed);
     // [確認_正常系] - DATA を選択したグループだけに送ること。
+    EXPECT_EQ((std::vector<cplat_socket>{7, 7, 7, 7, 7, 8, 8, 8, 8}), emitted_paths);
     EXPECT_EQ(6U, ctx.send_window.next_seq); // [確認_正常系] - 送り直しでは DATA 通番を消費しないこと。
     // Cleanup
     potr_internal_window_dispose(&ctx.send_window);
@@ -646,8 +637,8 @@ TEST(packetEmissionTest, piggyback_dispatch_accepts_only_adopted_session_data)
     ctx.peer_session_id = 200U;
     ctx.peer_session_ts.tv_sec = 500;
     ctx.peer_session_ts.tv_nsec = 100;
-    ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.recv_window, 0U, 16U, 128U));
     // [状態確認] - 採用中のセッション (ts=500.100, id=200) と受信ウィンドウを用意できること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.recv_window, 0U, 16U, 128U));
     slot.ctx = &ctx;
     slot.peer = nullptr;
     slot.peer_id = POTR_PEER_NA;
@@ -684,10 +675,10 @@ TEST(packetEmissionTest, piggyback_dispatch_accepts_only_adopted_session_data)
     adopted_pkt.ack_num = 77U;
     // [状態] - 旧セッションの DATA (ack_num=999) と採用中セッションの DATA (ack_num=77) を用意する。
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_flow_control_on_peer_packet(&ctx, nullptr, &stale_pkt)).Times(0);
     // [Pre-Assert確認_正常系] - 旧セッションの DATA では相乗り受理処理を呼び出さないこと。
-    EXPECT_CALL(mock_porter, potr_internal_flow_control_on_peer_packet(&ctx, nullptr, &adopted_pkt)).Times(1);
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_on_peer_packet(&ctx, nullptr, &stale_pkt)).Times(0);
     // [Pre-Assert確認_正常系] - 採用中セッションの DATA だけで相乗り受理処理を呼び出すこと。
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_on_peer_packet(&ctx, nullptr, &adopted_pkt)).Times(1);
     // Act
     int ret_stale = thread_recv_dispatch_packet(&slot, &stale_pkt, 0, &sender);
     int ret_adopted = thread_recv_dispatch_packet(&slot, &adopted_pkt, 0, &sender);
@@ -714,8 +705,8 @@ TEST(packetEmissionTest, ping_adoption_triggers_initial_flow_control_notificatio
     ctx.global.window_size = 64U;
     ctx.global.max_payload = 128U;
     ctx.peer_session_known = 0;
-    ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.recv_window, 0U, 64U, 128U));
     // [状態確認] - 未採用状態 (peer_session_known=0) と受信ウィンドウを用意できること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.recv_window, 0U, 64U, 128U));
     slot.ctx = &ctx;
     slot.peer = nullptr;
     slot.peer_id = POTR_PEER_NA;
@@ -750,13 +741,12 @@ TEST(packetEmissionTest, ping_adoption_triggers_initial_flow_control_notificatio
                 out->tv_nsec = 20;
                 return CPLAT_OK;
             }); // [状態] - cplat_monotonic_time_now() から、出力に 10 秒 20 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, potr_internal_flow_control_refused(_, _, _, _)).WillByDefault(Return(0));
     // [状態] - 未採用の相手 (ts=600.200, id=300) から DATA より先に届く PING パケットを用意する。
+    ON_CALL(mock_porter, potr_internal_flow_control_refused(_, _, _, _)).WillByDefault(Return(0));
     // Pre-Assert
     EXPECT_CALL(mock_porter,
                 potr_internal_flow_control_on_received(&ctx, POTR_PEER_NA, 300U, &ctx.peer_session_ts, 0U, 0, 0U))
-        .Times(2);
-    // [Pre-Assert確認_正常系] - 2 回の PING で data_packet=0 の送出上限通知処理を行うこと。
+        .Times(2); // [Pre-Assert確認_正常系] - 2 回の PING で data_packet=0 の送出上限通知処理を行うこと。
     // Act
     int actual_ret = thread_recv_dispatch_packet(&slot, &ping_pkt, 0, &sender);
     // [手順] - DATA より先に PING を受信ディスパッチへ渡す。
@@ -764,8 +754,8 @@ TEST(packetEmissionTest, ping_adoption_triggers_initial_flow_control_notificatio
     EXPECT_EQ(1, actual_ret);             // [確認_正常系] - PING で経路状態が変わったことを返す。
     EXPECT_EQ(1, ctx.peer_session_known); // [確認_正常系] - 新しい相手のセッションが採用されること。
     EXPECT_EQ(300U, ctx.peer_session_id); // [確認_正常系] - 採用したセッション識別子が 300 であること。
-    EXPECT_EQ(POTR_PING_STATE_NORMAL, cplat_atomic_load_u8(&ctx.path_ping_state[0], CPLAT_MEMORY_ORDER_RELAXED));
     // [確認_正常系] - PING 受信で path_ping_state[0] が NORMAL になること。
+    EXPECT_EQ(POTR_PING_STATE_NORMAL, cplat_atomic_load_u8(&ctx.path_ping_state[0], CPLAT_MEMORY_ORDER_RELAXED));
     // Arrange_2
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(Return(
@@ -775,8 +765,8 @@ TEST(packetEmissionTest, ping_adoption_triggers_initial_flow_control_notificatio
     // [手順] - 単調時計の失敗を発生させて、致命的エラー後に同じ PING を振り分ける。
     // Assert_2
     EXPECT_EQ(0, fatal_ret); // [確認_異常系] - 致命的な PING 処理失敗を真偽値の 0 として返す。
-    EXPECT_EQ(POTR_ERR_IO, cplat_atomic_load_i32(&ctx.fatal_error, CPLAT_MEMORY_ORDER_RELAXED));
     // [確認_異常系] - 致命的な失敗を ctx.fatal_error へ設定する。
+    EXPECT_EQ(POTR_ERR_IO, cplat_atomic_load_i32(&ctx.fatal_error, CPLAT_MEMORY_ORDER_RELAXED));
     // Cleanup
     potr_internal_window_dispose(&ctx.recv_window);
 }
@@ -788,12 +778,12 @@ TEST(packetEmissionTest, udp_interrupt_ping_wake_targets_both_bidirectional_type
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
-    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(
-                            &ctx.health_mutex[0])); // [状態] - 通知用のロックを ctx.health_mutex[0] へ作成する。
+    // [状態] - 通知用のロックを ctx.health_mutex[0] へ作成する。
     // [状態確認] - delegate_real_cplat_local_lock_create() の戻り値が CPLAT_OK であること。
-    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_condvar_create(
-                            &ctx.health_wakeup[0])); // [状態] - 起床用の条件変数を ctx.health_wakeup[0] へ作成する。
+    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.health_mutex[0]));
+    // [状態] - 起床用の条件変数を ctx.health_wakeup[0] へ作成する。
     // [状態確認] - delegate_real_cplat_condvar_create() の戻り値が CPLAT_OK であること。
+    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_condvar_create(&ctx.health_wakeup[0]));
     cplat_atomic_store_i32(&ctx.health_running[0], 1, CPLAT_MEMORY_ORDER_RELEASE);
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
         .WillByDefault(
@@ -801,8 +791,8 @@ TEST(packetEmissionTest, udp_interrupt_ping_wake_targets_both_bidirectional_type
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
         .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_condvar_signal(ctx.health_wakeup[0])).Times(2);
     // [Pre-Assert確認_正常系] - UDP 双方向 2 種別だけで health thread の条件変数へ通知すること。
+    EXPECT_CALL(mock_cplat, cplat_condvar_signal(ctx.health_wakeup[0])).Times(2);
     // Act
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     thread_recv_wake_udp_interrupt_ping(&ctx, 1);

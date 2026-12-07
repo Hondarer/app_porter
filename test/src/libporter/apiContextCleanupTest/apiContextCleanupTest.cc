@@ -72,18 +72,17 @@ TEST(apiContextCleanupTest, clears_owned_buffers_and_key_before_free)
                 }
             }); // [状態] - 解放前の内容と解放回数を記録する。
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_window_dispose(&ctx.send_window)).Times(1);
     // [Pre-Assert確認_正常系] - N:1 でもコンテキストの送信ウィンドウを 1 回破棄すること。
-    EXPECT_CALL(mock_porter, potr_internal_window_dispose(&ctx.recv_window)).Times(1);
+    EXPECT_CALL(mock_porter, potr_internal_window_dispose(&ctx.send_window)).Times(1);
     // [Pre-Assert確認_正常系] - N:1 でもコンテキストの受信ウィンドウを 1 回破棄すること。
+    EXPECT_CALL(mock_porter, potr_internal_window_dispose(&ctx.recv_window)).Times(1);
     // Act
     api_context_dispose_resources(&ctx); // [手順] - 停止済みコンテキストの資源を解放する。
     // Assert
     EXPECT_EQ(owned.size(), freed); // [確認_正常系] - 所有した全バッファーを一度ずつ解放すること。
     EXPECT_TRUE(all_zero);          // [確認_正常系] - 全バッファーの内容を解放前に消去すること。
     EXPECT_TRUE(std::all_of(std::begin(ctx.service.encrypt_key), std::end(ctx.service.encrypt_key),
-                            [](uint8_t b) { return b == 0; }));
-    // [確認_正常系] - コンテキスト内の鍵を消去すること。
+                            [](uint8_t b) { return b == 0; })); // [確認_正常系] - コンテキスト内の鍵を消去すること。
     EXPECT_EQ(nullptr, ctx.frag_buf); // [確認_正常系] - 解放したバッファーを NULL にすること。
 }
 
@@ -98,16 +97,16 @@ TEST(apiContextCleanupTest, partial_tcp_sync_disposal_is_repeatable)
     ctx.health_mutex[2] = reinterpret_cast<cplat_local_lock *>(&lock_token);
     ctx.health_wakeup[2] = reinterpret_cast<cplat_condvar *>(&cv_token);
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_local_lock_dispose(ctx.health_mutex[2])).WillOnce(Return());
     // [Pre-Assert確認_正常系] - 生成済みの health ロックだけを 1 回破棄すること。
     // [Pre-Assert手順] - テスト用ハンドルの実解放を抑止する。
-    EXPECT_CALL(mock_cplat, cplat_condvar_dispose(ctx.health_wakeup[2])).WillOnce(Return());
+    EXPECT_CALL(mock_cplat, cplat_local_lock_dispose(ctx.health_mutex[2])).WillOnce(Return());
     // [Pre-Assert確認_正常系] - 生成済みの health 条件変数だけを 1 回破棄すること。
     // [Pre-Assert手順] - テスト用ハンドルの実解放を抑止する。
-    EXPECT_CALL(mock_cplat, cplat_local_lock_dispose(nullptr)).Times(0);
+    EXPECT_CALL(mock_cplat, cplat_condvar_dispose(ctx.health_wakeup[2])).WillOnce(Return());
     // [Pre-Assert確認_正常系] - 未生成のロックを破棄しないこと。
-    EXPECT_CALL(mock_cplat, cplat_condvar_dispose(nullptr)).Times(0);
+    EXPECT_CALL(mock_cplat, cplat_local_lock_dispose(nullptr)).Times(0);
     // [Pre-Assert確認_正常系] - 未生成の条件変数を破棄しないこと。
+    EXPECT_CALL(mock_cplat, cplat_condvar_dispose(nullptr)).Times(0);
     // Act
     api_context_dispose_tcp_sync(&ctx); // [手順] - 部分初期化した同期資源を破棄する。
     api_context_dispose_tcp_sync(&ctx); // [手順] - 解放済み状態で再度破棄を呼ぶ。
@@ -134,21 +133,21 @@ TEST(apiContextCleanupTest, closes_remaining_sockets_and_disposes_peer_table)
     ctx.tcp_listen_sock[2] = (cplat_socket)102;
     int token = 0;
     ctx.peers = reinterpret_cast<potr_internal_peer_context *>(&token);
+    // [状態] - potr_internal_peer_table_dispose() から、渡されたコンテキストの peers を nullptr にして戻るように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_peer_table_dispose(_))
         .WillByDefault([](potr_context *p) { p->peers = nullptr; });
-    // [状態] - potr_internal_peer_table_dispose() から、渡されたコンテキストの peers を nullptr にして戻るように既定動作を設定する。
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_socket_close((cplat_socket)100)).WillOnce(Return());
     // [Pre-Assert確認_正常系] - 残存 UDP ソケットを一度閉じること。
     // [Pre-Assert手順] - テスト用ソケットを実際には閉じない。
-    EXPECT_CALL(mock_cplat, cplat_socket_close((cplat_socket)101)).WillOnce(Return());
+    EXPECT_CALL(mock_cplat, cplat_socket_close((cplat_socket)100)).WillOnce(Return());
     // [Pre-Assert確認_正常系] - 残存 TCP 接続を一度閉じること。
     // [Pre-Assert手順] - テスト用ソケットを実際には閉じない。
-    EXPECT_CALL(mock_cplat, cplat_socket_close((cplat_socket)102)).WillOnce(Return());
+    EXPECT_CALL(mock_cplat, cplat_socket_close((cplat_socket)101)).WillOnce(Return());
     // [Pre-Assert確認_正常系] - 残存 listen ソケットを一度閉じること。
     // [Pre-Assert手順] - テスト用ソケットを実際には閉じない。
-    EXPECT_CALL(mock_porter, potr_internal_peer_table_dispose(&ctx)).Times(1);
+    EXPECT_CALL(mock_cplat, cplat_socket_close((cplat_socket)102)).WillOnce(Return());
     // [Pre-Assert確認_正常系] - ピアテーブルの破棄を一度委譲すること。
+    EXPECT_CALL(mock_porter, potr_internal_peer_table_dispose(&ctx)).Times(1);
     // Act
     api_context_dispose_resources(&ctx); // [手順] - 残存資源を回収する。
     api_context_dispose_resources(&ctx); // [手順] - 再度解放を呼ぶ。
@@ -180,14 +179,14 @@ TEST(apiContextCleanupTest, frees_return_source_replay_records_once)
     }
     // [状態] - 2 セッションの記録を持つ停止済みコンテキストを用意する。
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_free(nullptr)).Times(2);
     // [Pre-Assert確認_正常系] - 未確保の送信バッファーを各破棄で 1 回ずつ解放へ渡すこと。
-    EXPECT_CALL(mock_cplat, cplat_free(first)).Times(1).WillOnce(Invoke(delegate_real_cplat_free));
+    EXPECT_CALL(mock_cplat, cplat_free(nullptr)).Times(2);
     // [Pre-Assert確認_正常系] - 先頭の記録を 1 回だけ解放すること。
     // [Pre-Assert手順] - 確保した記録を解放する。
-    EXPECT_CALL(mock_cplat, cplat_free(second)).Times(1).WillOnce(Invoke(delegate_real_cplat_free));
+    EXPECT_CALL(mock_cplat, cplat_free(first)).Times(1).WillOnce(Invoke(delegate_real_cplat_free));
     // [Pre-Assert確認_正常系] - 後続の記録を 1 回だけ解放すること。
     // [Pre-Assert手順] - 確保した記録を解放する。
+    EXPECT_CALL(mock_cplat, cplat_free(second)).Times(1).WillOnce(Invoke(delegate_real_cplat_free));
     // Act
     api_context_dispose_resources(&ctx);
     api_context_dispose_resources(&ctx);
@@ -222,29 +221,26 @@ TEST(apiContextCleanupTest, multicast_leave_detach_close_and_cancel_dispose_orde
     // Pre-Assert
     {
         InSequence seq;
-        EXPECT_CALL(mock_cplat, cplat_socket_leave_multicast_group(static_cast<cplat_socket>(9), _, 77U, nullptr))
-            .WillOnce(Return(CPLAT_OK));
         // [Pre-Assert確認_正常系] - cplat_socket_leave_multicast_group() が 9、77U、nullptr を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_leave_multicast_group() から CPLAT_OK を返す。
-        EXPECT_CALL(mock_cplat, cplat_socket_watch_detach(ctx.udp_watch[0])).WillOnce(Return());
+        EXPECT_CALL(mock_cplat, cplat_socket_leave_multicast_group(static_cast<cplat_socket>(9), _, 77U, nullptr))
+            .WillOnce(Return(CPLAT_OK));
         // [Pre-Assert確認_正常系] - cplat_socket_watch_detach() が ctx.udp_watch[0] を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_watch_detach() から戻る。
-        EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).WillOnce(Return());
+        EXPECT_CALL(mock_cplat, cplat_socket_watch_detach(ctx.udp_watch[0])).WillOnce(Return());
         // [Pre-Assert確認_正常系] - cplat_socket_close() が 9 を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_close() から戻る。
-        EXPECT_CALL(mock_cplat, cplat_socket_wait_cancel_dispose(ctx.recv_cancel)).WillOnce(Return());
+        EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).WillOnce(Return());
         // [Pre-Assert確認_正常系] - cplat_socket_wait_cancel_dispose() が ctx.recv_cancel を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_wait_cancel_dispose() から戻る。
+        EXPECT_CALL(mock_cplat, cplat_socket_wait_cancel_dispose(ctx.recv_cancel)).WillOnce(Return());
     }
 
     // Act
     api_context_dispose_resources(&ctx);
 
     // Assert
-    EXPECT_EQ(nullptr, ctx.udp_watch[0]);
-    // [確認_正常系] - ctx.udp_watch[0] が nullptr であること。
-    EXPECT_EQ(CPLAT_INVALID_SOCKET, ctx.sock[0]);
-    // [確認_正常系] - ctx.sock[0] が CPLAT_INVALID_SOCKET であること。
-    EXPECT_EQ(nullptr, ctx.recv_cancel);
-    // [確認_正常系] - ctx.recv_cancel が nullptr であること。
+    EXPECT_EQ(nullptr, ctx.udp_watch[0]);         // [確認_正常系] - ctx.udp_watch[0] が nullptr であること。
+    EXPECT_EQ(CPLAT_INVALID_SOCKET, ctx.sock[0]); // [確認_正常系] - ctx.sock[0] が CPLAT_INVALID_SOCKET であること。
+    EXPECT_EQ(nullptr, ctx.recv_cancel);          // [確認_正常系] - ctx.recv_cancel が nullptr であること。
 }

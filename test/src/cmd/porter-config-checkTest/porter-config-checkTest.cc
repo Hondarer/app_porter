@@ -154,14 +154,13 @@ TEST(porter_config_checkTest, verifiesHelpArgErrorsIoFailureAndSampleConfig)
     // 1) --help -> 0
     int rc_help = run_cli({"porter-config-check", "-h"}, &out, &err);
     EXPECT_EQ(0, rc_help); // [確認_正常系] - -h で終了コード 0 を返すこと。
-    EXPECT_NE(std::string::npos, out.find("porter-config-check"));
     // [確認_正常系] - "porter-config-check" を探した out.find() の戻り値が std::string::npos 以外であること。
+    EXPECT_NE(std::string::npos, out.find("porter-config-check"));
 
     // 2) 位置引数不足 -> 1
     int rc_no_pos = run_cli({"porter-config-check"}, &out, &err);
-    EXPECT_EQ(1, rc_no_pos); // [確認_異常系] - config_path 欠如で終了コード 1 を返すこと。
-    EXPECT_FALSE(err.empty());
-    // [確認_異常系] - err.empty() の戻り値が false であること。
+    EXPECT_EQ(1, rc_no_pos);   // [確認_異常系] - config_path 欠如で終了コード 1 を返すこと。
+    EXPECT_FALSE(err.empty()); // [確認_異常系] - err.empty() の戻り値が false であること。
 
     // 3) 未知オプション -> 1
     int rc_unk_opt = run_cli({"porter-config-check", "--no-such-opt", "a.jsonc"}, &out, &err);
@@ -170,29 +169,26 @@ TEST(porter_config_checkTest, verifiesHelpArgErrorsIoFailureAndSampleConfig)
     // 4) --role 不正値 -> 1
     int rc_bad_role = run_cli({"porter-config-check", "--role", "invalid", "a.jsonc"}, &out, &err);
     EXPECT_EQ(1, rc_bad_role); // [確認_異常系] - --role 不正値で終了コード 1 を返すこと。
-    EXPECT_NE(std::string::npos, err.find("--role"));
     // [確認_異常系] - "--role" を探した err.find() の戻り値が std::string::npos 以外であること。
+    EXPECT_NE(std::string::npos, err.find("--role"));
 
     // 5) 存在しないファイル -> 1 (STDERR に POTR_ERR_IO)
     int rc_missing = run_cli({"porter-config-check", "Z:/no/such/file/porter-missing.jsonc"}, &out, &err);
     EXPECT_EQ(1, rc_missing); // [確認_異常系] - 存在しないファイルで終了コード 1 を返すこと。
-    EXPECT_NE(std::string::npos, err.find("エラー: 設定ファイルを読み取れません:"));
     // [確認_異常系] - "エラー: 設定ファイルを読み取れません:" を探した err.find() の戻り値が std::string::npos 以外であること。
-    EXPECT_NE(std::string::npos, err.find("POTR_ERR_IO"));
+    EXPECT_NE(std::string::npos, err.find("エラー: 設定ファイルを読み取れません:"));
     // [確認_異常系] - "POTR_ERR_IO" を探した err.find() の戻り値が std::string::npos 以外であること。
-    EXPECT_TRUE(out.empty());
-    // [確認_異常系] - out.empty() の戻り値が true であること。
+    EXPECT_NE(std::string::npos, err.find("POTR_ERR_IO"));
+    EXPECT_TRUE(out.empty()); // [確認_異常系] - out.empty() の戻り値が true であること。
 
     // 6) リポジトリの sample-config/porter-services.jsonc -> 0
     std::string sample = find_sample_config();
-    ASSERT_FALSE(sample.empty());
-    // [状態確認] - sample.empty() の戻り値が false であること。
+    ASSERT_FALSE(sample.empty()); // [状態確認] - sample.empty() の戻り値が false であること。
     int rc_sample = run_cli({"porter-config-check", sample}, &out, &err);
     EXPECT_EQ(0, rc_sample); // [確認_正常系] - sample-config が終了コード 0 になること。
-    EXPECT_NE(std::string::npos, out.find(": OK ("));
     // [確認_正常系] - ": OK (" を探した out.find() の戻り値が std::string::npos 以外であること。
-    EXPECT_TRUE(err.empty());
-    // [確認_正常系] - err.empty() の戻り値が true であること。
+    EXPECT_NE(std::string::npos, out.find(": OK ("));
+    EXPECT_TRUE(err.empty()); // [確認_正常系] - err.empty() の戻り値が true であること。
 }
 
 // 誤り書式・全誤り種別・[expected: ...]・ルート '/'・エスケープ・サービス順行・不正 ID 時の非表示・鍵非漏洩の確認
@@ -209,14 +205,14 @@ TEST(porter_config_checkTest, formatsIssuesServicesSummaryEscapingAndSecretMaski
     std::string syn_path = dir.writeFile("syn.jsonc", "{\n  \"global\":{,}\n}\n");
     int rc_syn = run_cli({"porter-config-check", syn_path}, &out, &err);
     EXPECT_EQ(2, rc_syn); // [確認_異常系] - 構文誤りで終了コード 2。
-    EXPECT_NE(std::string::npos, out.find(replace_backslashes(syn_path) + ":2:"));
     // [確認_異常系] - syn_path のエスケープ結果に ":2:" を連結した文字列を探した out.find() の戻り値が std::string::npos 以外であること。
-    EXPECT_NE(std::string::npos, out.find(": error: syntax:"));
+    EXPECT_NE(std::string::npos, out.find(replace_backslashes(syn_path) + ":2:"));
     // [確認_異常系] - ": error: syntax:" を探した out.find() の戻り値が std::string::npos 以外であること。
-    EXPECT_NE(std::string::npos, out.find(": 1 error(s)\n"));
+    EXPECT_NE(std::string::npos, out.find(": error: syntax:"));
     // [確認_異常系] - ": 1 error(s)\n" を探した out.find() の戻り値が std::string::npos 以外であること。
-    EXPECT_EQ(std::string::npos, out.find(": service "));
+    EXPECT_NE(std::string::npos, out.find(": 1 error(s)\n"));
     // [確認_異常系] - ": service " を探した out.find() の戻り値が std::string::nposであること。
+    EXPECT_EQ(std::string::npos, out.find(": service "));
 
     // 2) 構文以外の全種別 + 制御文字/バックスラッシュ エスケープ + encrypt_key 非漏洩
     const std::string secret = "cli-secret-passphrase-abc";
@@ -245,59 +241,55 @@ TEST(porter_config_checkTest, formatsIssuesServicesSummaryEscapingAndSecretMaski
                                                               "}\n");
     int rc_multi = run_cli({"porter-config-check", multi_path}, &out, &err);
     EXPECT_EQ(2, rc_multi); // [確認_異常系] - 複数種別誤りで終了コード 2。
-    EXPECT_NE(std::string::npos, out.find(": error: range: /global/window_size: "));
     // [確認_異常系] - ": error: range: /global/window_size: " を探した out.find() の戻り値が std::string::npos 以外であること。
-    EXPECT_NE(std::string::npos, out.find("[expected: 2..256]"));
+    EXPECT_NE(std::string::npos, out.find(": error: range: /global/window_size: "));
     // [確認_異常系] - "[expected: 2..256]" を探した out.find() の戻り値が std::string::npos 以外であること。
-    EXPECT_NE(std::string::npos, out.find(": error: duplicate-key: /global/window_size: "));
+    EXPECT_NE(std::string::npos, out.find("[expected: 2..256]"));
     // [確認_異常系] - ": error: duplicate-key: /global/window_size: " を探した out.find() の戻り値が std::string::npos 以外であること。
-    EXPECT_NE(std::string::npos, out.find(": error: unknown-key: /global/unknown_global: "));
+    EXPECT_NE(std::string::npos, out.find(": error: duplicate-key: /global/window_size: "));
     // [確認_異常系] - ": error: unknown-key: /global/unknown_global: " を探した out.find() の戻り値が std::string::npos 以外であること。
-    EXPECT_NE(std::string::npos, out.find(": error: unknown-key: /global/bad\\\\key\\x01: "));
+    EXPECT_NE(std::string::npos, out.find(": error: unknown-key: /global/unknown_global: "));
     // [確認_異常系] - ": error: unknown-key: /global/bad\\\\key\\x01: " を探した out.find() の戻り値が std::string::npos 以外であること。
-    EXPECT_NE(std::string::npos, out.find(": error: type: /global/max_payload: "));
+    EXPECT_NE(std::string::npos, out.find(": error: unknown-key: /global/bad\\\\key\\x01: "));
     // [確認_異常系] - ": error: type: /global/max_payload: " を探した out.find() の戻り値が std::string::npos 以外であること。
-    EXPECT_NE(std::string::npos, out.find(": error: not-applicable: /services/20/ttl: "));
+    EXPECT_NE(std::string::npos, out.find(": error: type: /global/max_payload: "));
     // [確認_異常系] - ": error: not-applicable: /services/20/ttl: " を探した out.find() の戻り値が std::string::npos 以外であること。
-    EXPECT_NE(std::string::npos, out.find(": error: missing: /services/20/dst_port: "));
+    EXPECT_NE(std::string::npos, out.find(": error: not-applicable: /services/20/ttl: "));
     // [確認_異常系] - ": error: missing: /services/20/dst_port: " を探した out.find() の戻り値が std::string::npos 以外であること。
-    EXPECT_NE(std::string::npos, out.find(": error: value: /services/10/dst_port: "));
+    EXPECT_NE(std::string::npos, out.find(": error: missing: /services/20/dst_port: "));
     // [確認_異常系] - ": error: value: /services/10/dst_port: " を探した out.find() の戻り値が std::string::npos 以外であること。
-    EXPECT_NE(std::string::npos, out.find(": error: constraint: /services/10/dst_addr1: "));
+    EXPECT_NE(std::string::npos, out.find(": error: value: /services/10/dst_port: "));
     // [確認_異常系] - ": error: constraint: /services/10/dst_addr1: " を探した out.find() の戻り値が std::string::npos 以外であること。
+    EXPECT_NE(std::string::npos, out.find(": error: constraint: /services/10/dst_addr1: "));
     // サービス順行 (20 -> 10) が保持されること
     size_t pos20 = out.find(": service 20: ");
     size_t pos10 = out.find(": service 10: ");
-    EXPECT_NE(std::string::npos, pos20);
-    // [確認_異常系] - pos20 が std::string::npos 以外であること。
-    EXPECT_NE(std::string::npos, pos10);
-    // [確認_異常系] - pos10 が std::string::npos 以外であること。
-    EXPECT_LT(pos20, pos10); // [確認_異常系] - ファイル記載順 (20 -> 10) でサービス行が出力されること。
-    EXPECT_EQ(std::string::npos, out.find(secret));
+    EXPECT_NE(std::string::npos, pos20); // [確認_異常系] - pos20 が std::string::npos 以外であること。
+    EXPECT_NE(std::string::npos, pos10); // [確認_異常系] - pos10 が std::string::npos 以外であること。
+    EXPECT_LT(pos20, pos10);             // [確認_異常系] - ファイル記載順 (20 -> 10) でサービス行が出力されること。
     // [確認_異常系] - secret を探した out.find() の戻り値が std::string::nposであること。
-    EXPECT_EQ(std::string::npos, err.find(secret));
+    EXPECT_EQ(std::string::npos, out.find(secret));
     // [確認_異常系] - secret を探した err.find() の戻り値が std::string::npos であること。(encrypt_key の値が stdout と stderr に出ないことの確認)
+    EXPECT_EQ(std::string::npos, err.find(secret));
 
     // 3) ルート誤り ('/') + service-id 不正 -> サービスごとの行を出さず、合計件数のみ出力
     std::string root_err_path = dir.writeFile("badroot.jsonc", "[]");
     int rc_arr = run_cli({"porter-config-check", root_err_path}, &out, &err);
-    EXPECT_EQ(2, rc_arr);
-    // [確認_異常系] - ルート誤りの入力に対する run_cli() の戻り値が 2 であること。
-    EXPECT_NE(std::string::npos, out.find(": error: type: /: "));
+    EXPECT_EQ(2, rc_arr); // [確認_異常系] - ルート誤りの入力に対する run_cli() の戻り値が 2 であること。
     // [確認_異常系] - ": error: type: /: " を探した out.find() の戻り値が std::string::npos 以外であること。
-    EXPECT_EQ(std::string::npos, out.find(": service "));
+    EXPECT_NE(std::string::npos, out.find(": error: type: /: "));
     // [確認_異常系] - ": service " を探した out.find() の戻り値が std::string::nposであること。
+    EXPECT_EQ(std::string::npos, out.find(": service "));
 
     std::string bad_id_path = dir.writeFile("badid.jsonc", "{\"services\":{\"010\":{\"type\":\"unicast\"}}}");
     int rc_badid = run_cli({"porter-config-check", bad_id_path}, &out, &err);
-    EXPECT_EQ(2, rc_badid);
-    // [確認_異常系] - service-id が不正な入力に対する run_cli() の戻り値が 2 であること。
-    EXPECT_NE(std::string::npos, out.find(": error: service-id: /services/010: "));
+    EXPECT_EQ(2, rc_badid); // [確認_異常系] - service-id が不正な入力に対する run_cli() の戻り値が 2 であること。
     // [確認_異常系] - ": error: service-id: /services/010: " を探した out.find() の戻り値が std::string::npos 以外であること。
-    EXPECT_EQ(std::string::npos, out.find(": service 010:"));
+    EXPECT_NE(std::string::npos, out.find(": error: service-id: /services/010: "));
     // [確認_異常系] - ": service 010:" を探した out.find() の戻り値が std::string::nposであること。
-    EXPECT_NE(std::string::npos, out.find(": 1 error(s)\n"));
+    EXPECT_EQ(std::string::npos, out.find(": service 010:"));
     // [確認_異常系] - ": 1 error(s)\n" を探した out.find() の戻り値が std::string::npos 以外であること。
+    EXPECT_NE(std::string::npos, out.find(": 1 error(s)\n"));
 }
 
 // --role、--check-files (通常ファイル/不在/ディレクトリ/fopen失敗、未指定時非統計)、単一解析差し替え不変の確認
@@ -315,8 +307,8 @@ TEST(porter_config_checkTest, checksRolesAuthFilesAndSingleParseGuarantee)
         dir.writeFile("role.jsonc", "{\"services\":{\"1\":{\"type\":\"unicast_bidir\",\"dst_port\":5001}}}");
     int rc_recv = run_cli({"porter-config-check", "--role", "receiver", role_path}, &out, &err);
     EXPECT_EQ(0, rc_recv); // [確認_正常系] - --role receiver では送信側専用 constraint が出ず 0 になること。
-    EXPECT_NE(std::string::npos, out.find(": service 1: OK\n"));
     // [確認_正常系] - ": service 1: OK\n" を探した out.find() の戻り値が std::string::npos 以外であること。
+    EXPECT_NE(std::string::npos, out.find(": service 1: OK\n"));
 
     int rc_send = run_cli({"porter-config-check", "--role", "sender", role_path}, &out, &err);
     EXPECT_EQ(2, rc_send); // [確認_異常系] - --role sender では 2 になること。
@@ -355,8 +347,8 @@ TEST(porter_config_checkTest, checksRolesAuthFilesAndSingleParseGuarantee)
                                                         "}\n");
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_stat(_, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - cplat_stat() が呼び出されないこと。
+    EXPECT_CALL(mock_cplat, cplat_stat(_, _, _)).Times(0);
 
     // Act
     int rc_no_cf = run_cli({"porter-config-check", cf_path}, &out, &err);
@@ -367,13 +359,14 @@ TEST(porter_config_checkTest, checksRolesAuthFilesAndSingleParseGuarantee)
     // 3) --check-files 指定時 + 単一解析中のファイル差し替えで元のサービスのみ出力
     // Pre-Assert_2
     Mock::VerifyAndClearExpectations(&mock_cplat);
-    EXPECT_CALL(mock_cplat, cplat_fopen(_, _, _)).Times(AnyNumber());
     // [Pre-Assert確認_正常系] - cplat_fopen() が任意の回数呼び出されること。
-    EXPECT_CALL(mock_cplat, cplat_fopen(StrEq(pin_unreadable), StrEq("rb"), nullptr)).WillOnce(Return(nullptr));
+    EXPECT_CALL(mock_cplat, cplat_fopen(_, _, _)).Times(AnyNumber());
     // [Pre-Assert確認_異常系] - pin_unreadable と等しい文字列、"rb" と等しい文字列、nullptr を指定して cplat_fopen() が 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_fopen() から nullptr を返す。
+    EXPECT_CALL(mock_cplat, cplat_fopen(StrEq(pin_unreadable), StrEq("rb"), nullptr)).WillOnce(Return(nullptr));
     // 単一解析検証のため、cert_file の stat 時にファイル内容を別サービスへ差し替える
     bool swapped = false;
+    // [状態] - cplat_stat() から、cert_file の確認時に cf.jsonc を別サービスの内容へ差し替えた後、製品 (prod) の処理へ委譲するように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_stat(_, _, _))
         .WillByDefault(Invoke(
             [&](cplat_file_stat_t *st, cplat_error *detail, const char *p) -> int
@@ -388,23 +381,22 @@ TEST(porter_config_checkTest, checksRolesAuthFilesAndSingleParseGuarantee)
                 }
                 return delegate_real_cplat_stat(st, detail, p);
             }));
-    // [状態] - cplat_stat() から、cert_file の確認時に cf.jsonc を別サービスの内容へ差し替えた後、製品 (prod) の処理へ委譲するように既定動作を設定する。
 
     // Act_2
     int rc_cf = run_cli({"porter-config-check", "--check-files", cf_path}, &out, &err);
 
     // Assert_2
     EXPECT_EQ(2, rc_cf); // [確認_異常系] - 不在・ディレクトリ・fopen失敗を検出し終了コード 2 になること。
-    EXPECT_NE(std::string::npos, out.find(": error: file: /services/500/ca_file: "));
     // [確認_異常系] - ": error: file: /services/500/ca_file: " を探した out.find() の戻り値が std::string::npos 以外であること。
-    EXPECT_NE(std::string::npos, out.find(": error: file: /services/500/crl_file: "));
+    EXPECT_NE(std::string::npos, out.find(": error: file: /services/500/ca_file: "));
     // [確認_異常系] - ": error: file: /services/500/crl_file: " を探した out.find() の戻り値が std::string::npos 以外であること。
-    EXPECT_NE(std::string::npos, out.find(": error: file: /services/500/pinned_certs/0: "));
+    EXPECT_NE(std::string::npos, out.find(": error: file: /services/500/crl_file: "));
     // [確認_異常系] - ": error: file: /services/500/pinned_certs/0: " を探した out.find() の戻り値が std::string::npos 以外であること。
-    EXPECT_NE(std::string::npos, out.find(": service 500: 3 error(s)\n"));
+    EXPECT_NE(std::string::npos, out.find(": error: file: /services/500/pinned_certs/0: "));
     // [確認_異常系] - ": service 500: 3 error(s)\n" を探した out.find() の戻り値が std::string::npos 以外であること。
-    EXPECT_EQ(std::string::npos, out.find(": service 999:"));
+    EXPECT_NE(std::string::npos, out.find(": service 500: 3 error(s)\n"));
     // [確認_異常系] - ": service 999:" を探した out.find() の戻り値が std::string::npos であること。(差し替え後の 999 が出力されず、1 回の解析結果のみで集計されることの確認)
+    EXPECT_EQ(std::string::npos, out.find(": service 999:"));
 }
 
 // 記録領域 OOM (誤り報告後の含む) と stdout fflush/ferror 失敗が終了コード 2 より優先して 1 を返すことの確認
@@ -422,43 +414,43 @@ TEST(porter_config_checkTest, prioritizesExecutionFailuresOverConfigErrorExitCod
 
     // Pre-Assert
     // 1) stdout の fflush 失敗 -> 設定誤りがあっても 1 が優先 (stderr の fflush は通常許可)
-    EXPECT_CALL(mock_stdio, fflush(_, _, _, _)).Times(AnyNumber());
     // [Pre-Assert確認_正常系] - fflush() が任意の回数呼び出されること。
-    EXPECT_CALL(mock_stdio, fflush(_, _, _, stdout)).WillOnce(Return(EOF));
+    EXPECT_CALL(mock_stdio, fflush(_, _, _, _)).Times(AnyNumber());
     // [Pre-Assert確認_異常系] - stdout を指定して fflush() が 1 回呼び出されること。
     // [Pre-Assert手順] - fflush() から EOF を返す。
+    EXPECT_CALL(mock_stdio, fflush(_, _, _, stdout)).WillOnce(Return(EOF));
 
     // Act
     int rc_flush = run_cli({"porter-config-check", bad_path}, &out, &err);
 
     // Assert
     EXPECT_EQ(1, rc_flush); // [確認_異常系] - fflush(stdout) 失敗で終了コード 1 が優先されること。
-    EXPECT_NE(std::string::npos, err.find("標準出力へ書き込めませんでした"));
     // [確認_異常系] - "標準出力へ書き込めませんでした" を探した err.find() の戻り値が std::string::npos 以外であること。
+    EXPECT_NE(std::string::npos, err.find("標準出力へ書き込めませんでした"));
 
     // Pre-Assert_2
     // 2) on_service 内のサービス記録配列確保 (16 * sizeof(config_service_entry)) を失敗させると
     // すでに標準出力へ出た global 誤りは残し、サービス行と要約を出さずに 1 を返す
     Mock::VerifyAndClearExpectations(&mock_stdio);
-    EXPECT_CALL(mock_cplat, cplat_malloc(_)).Times(AnyNumber());
     // [Pre-Assert確認_正常系] - cplat_malloc() が任意の回数呼び出されること。
-    EXPECT_CALL(mock_cplat, cplat_malloc(16U * 16U)).WillOnce(Return(nullptr));
+    EXPECT_CALL(mock_cplat, cplat_malloc(_)).Times(AnyNumber());
     // [Pre-Assert確認_異常系] - 16U * 16U を指定して cplat_malloc() が 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_malloc() から nullptr を返す。
+    EXPECT_CALL(mock_cplat, cplat_malloc(16U * 16U)).WillOnce(Return(nullptr));
 
     // Act_2
     int rc_oom = run_cli({"porter-config-check", bad_path}, &out, &err);
 
     // Assert_2
     EXPECT_EQ(1, rc_oom); // [確認_異常系] - サービス配列確保失敗で終了コード 1 になること。
-    EXPECT_NE(std::string::npos, out.find(": error: range: /global/window_size: "));
     // [確認_異常系] - ": error: range: /global/window_size: " を探した out.find() の戻り値が std::string::npos 以外であること。
-    EXPECT_EQ(std::string::npos, out.find(": service "));
+    EXPECT_NE(std::string::npos, out.find(": error: range: /global/window_size: "));
     // [確認_異常系] - ": service " を探した out.find() の戻り値が std::string::nposであること。
-    EXPECT_EQ(std::string::npos, out.find(": 1 error(s)\n"));
+    EXPECT_EQ(std::string::npos, out.find(": service "));
     // [確認_異常系] - ": 1 error(s)\n" を探した out.find() の戻り値が std::string::nposであること。
-    EXPECT_NE(std::string::npos, err.find("POTR_ERR_OUT_OF_MEMORY"));
+    EXPECT_EQ(std::string::npos, out.find(": 1 error(s)\n"));
     // [確認_異常系] - "POTR_ERR_OUT_OF_MEMORY" を探した err.find() の戻り値が std::string::npos 以外であること。
+    EXPECT_NE(std::string::npos, err.find("POTR_ERR_OUT_OF_MEMORY"));
 }
 
 // 引数の解析の準備に失敗した場合に、診断を出して実行失敗の終了コード (1) を返すことの確認
@@ -471,10 +463,9 @@ TEST(porter_config_checkTest, returnsExecutionFailureWhenArgparserInitFails)
     std::string err;
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_argparser_init(_, _, _))
-        .WillOnce(Return(
-            CPLAT_ERR_OUT_OF_MEMORY)); // [Pre-Assert確認_異常系] - cplat_argparser_init() が 1 回呼び出されること。
+    // [Pre-Assert確認_異常系] - cplat_argparser_init() が 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_argparser_init() から CPLAT_ERR_OUT_OF_MEMORY を返す。
+    EXPECT_CALL(mock_cplat, cplat_argparser_init(_, _, _)).WillOnce(Return(CPLAT_ERR_OUT_OF_MEMORY));
 
     // Act
     int rc = run_cli({"porter-config-check", "a.jsonc"}, &out,
@@ -482,8 +473,7 @@ TEST(porter_config_checkTest, returnsExecutionFailureWhenArgparserInitFails)
 
     // Assert
     EXPECT_EQ(1, rc); // [確認_異常系] - 終了コード 1 (実行失敗) を返すこと。
-    EXPECT_NE(
-        std::string::npos,
-        err.find("引数の解析の準備に失敗しました。")); // [確認_異常系] - 標準エラー出力に準備の失敗の診断が出ること。
-    EXPECT_TRUE(out.empty());                          // [確認_異常系] - 標準出力に何も出さないこと。
+    // [確認_異常系] - 標準エラー出力に準備の失敗の診断が出ること。
+    EXPECT_NE(std::string::npos, err.find("引数の解析の準備に失敗しました。"));
+    EXPECT_TRUE(out.empty()); // [確認_異常系] - 標準出力に何も出さないこと。
 }

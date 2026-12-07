@@ -187,12 +187,12 @@ TEST(apiOpenPathsUdpTest, unicast_success)
                 *out = static_cast<cplat_socket>(++opens);
                 return CPLAT_OK;
             }); // [状態] - cplat_socket_open() から、出力に呼び出しごとに 1 ずつ増やしたソケット番号を設定して CPLAT_OK を返すように既定動作を設定する。
+    // [状態] - ソケット生成と bind の結果を制御する。
     ON_CALL(mock_cplat, cplat_socket_bind(_, _, _))
         .WillByDefault([&](cplat_socket, const cplat_ipv4_endpoint *, cplat_error *) { return CPLAT_OK; });
-    // [状態] - ソケット生成と bind の結果を制御する。
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(2))).Times(0);
     // [Pre-Assert確認_正常系] - 未登録ソケットを 閉じないこと。
+    EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(2))).Times(0);
     // Act
     int actual_ret = api_open_paths_unicast(&ctx, POTR_ROLE_SENDER); // [手順] - unicast を準備する。
     // Assert
@@ -247,23 +247,20 @@ TEST(apiOpenPathsUdpTest, unicast_second_bind_failure)
             {
                 *watch_out = reinterpret_cast<cplat_socket_watch *>(&watch_token);
                 return CPLAT_OK;
-            });
-    // [状態] - ソケット生成と bind の結果を制御する。
+            }); // [状態] - ソケット生成と bind の結果を制御する。
     // Pre-Assert
     {
         InSequence seq;
-        EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(2)))
-            .WillOnce(
-                Return()); // [Pre-Assert確認_異常系] - cplat_socket_close() が 2 を指定して 1 回呼び出されること。
+        // [Pre-Assert確認_異常系] - cplat_socket_close() が 2 を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_close() から戻る。
-        EXPECT_CALL(mock_cplat, cplat_socket_watch_detach(reinterpret_cast<cplat_socket_watch *>(&watch_token)))
-            .WillOnce(
-                Return()); // [Pre-Assert確認_異常系] - cplat_socket_watch_detach() が watch_token の watch を指定して 1 回呼び出されること。
+        EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(2))).WillOnce(Return());
+        // [Pre-Assert確認_異常系] - cplat_socket_watch_detach() が watch_token の watch を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_watch_detach() から戻る。
-        EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(1)))
-            .WillOnce(
-                Return()); // [Pre-Assert確認_異常系] - cplat_socket_close() が 1 を指定して 1 回呼び出されること。
-                           // [Pre-Assert手順] - cplat_socket_close() から戻る。
+        EXPECT_CALL(mock_cplat, cplat_socket_watch_detach(reinterpret_cast<cplat_socket_watch *>(&watch_token)))
+            .WillOnce(Return());
+        // [Pre-Assert確認_異常系] - cplat_socket_close() が 1 を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_close() から戻る。
+        EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(1))).WillOnce(Return());
     }
     // 失敗した 2 本目のソケットを閉じた後、1 本目の watch を解除してソケットを閉じること。
     // Act
@@ -311,11 +308,11 @@ TEST(apiOpenPathsUdpTest, multicast_success)
     ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _))
         .WillByDefault(Return(
             CPLAT_OK)); // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
     // [状態] - 方式に必要な設定と bind の結果を指定する。
+    ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(0);
     // [Pre-Assert確認_正常系] - 未登録ソケットを 閉じないこと。
+    EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(0);
     // Act
     int actual_ret = api_open_paths_multicast(&ctx, POTR_ROLE_RECEIVER); // [手順] - 方式別の経路を準備する。
     // Assert
@@ -359,11 +356,11 @@ TEST(apiOpenPathsUdpTest, multicast_operation_failure)
     ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _))
         .WillByDefault(Return(
             CPLAT_OK)); // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
     // [状態] - 方式に必要な設定と bind の結果を指定する。
+    ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(1);
     // [Pre-Assert確認_異常系] - 未登録ソケットを 1 回閉じること。
+    EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(1);
     // Act
     int actual_ret = api_open_paths_multicast(&ctx, POTR_ROLE_RECEIVER); // [手順] - 方式別の経路を準備する。
     // Assert
@@ -407,11 +404,11 @@ TEST(apiOpenPathsUdpTest, broadcast_success)
     ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _))
         .WillByDefault(Return(
             CPLAT_OK)); // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
     // [状態] - 方式に必要な設定と bind の結果を指定する。
+    ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(0);
     // [Pre-Assert確認_正常系] - 未登録ソケットを 閉じないこと。
+    EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(0);
     // Act
     int actual_ret = api_open_paths_broadcast(&ctx, POTR_ROLE_RECEIVER); // [手順] - 方式別の経路を準備する。
     // Assert
@@ -455,11 +452,11 @@ TEST(apiOpenPathsUdpTest, broadcast_operation_failure)
     ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _))
         .WillByDefault(Return(
             CPLAT_OK)); // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
     // [状態] - 方式に必要な設定と bind の結果を指定する。
+    ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(1);
     // [Pre-Assert確認_異常系] - 未登録ソケットを 1 回閉じること。
+    EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(1);
     // Act
     int actual_ret = api_open_paths_broadcast(&ctx, POTR_ROLE_RECEIVER); // [手順] - 方式別の経路を準備する。
     // Assert
@@ -503,11 +500,11 @@ TEST(apiOpenPathsUdpTest, dynamic_bidir_success)
     ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _))
         .WillByDefault(Return(
             CPLAT_OK)); // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
     // [状態] - 方式に必要な設定と bind の結果を指定する。
+    ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(0);
     // [Pre-Assert確認_正常系] - 未登録ソケットを 閉じないこと。
+    EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(0);
     // Act
     int actual_ret = api_open_paths_unicast_bidir(&ctx, POTR_ROLE_RECEIVER); // [手順] - 方式別の経路を準備する。
     // Assert
@@ -551,11 +548,11 @@ TEST(apiOpenPathsUdpTest, dynamic_bidir_operation_failure)
     ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _))
         .WillByDefault(Return(
             CPLAT_OK)); // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
     // [状態] - 方式に必要な設定と bind の結果を指定する。
+    ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(1);
     // [Pre-Assert確認_異常系] - 未登録ソケットを 1 回閉じること。
+    EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(1);
     // Act
     int actual_ret = api_open_paths_unicast_bidir(&ctx, POTR_ROLE_RECEIVER); // [手順] - 方式別の経路を準備する。
     // Assert
@@ -599,11 +596,11 @@ TEST(apiOpenPathsUdpTest, n1_success)
     ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _))
         .WillByDefault(Return(
             CPLAT_OK)); // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
     // [状態] - 方式に必要な設定と bind の結果を指定する。
+    ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(0);
     // [Pre-Assert確認_正常系] - 未登録ソケットを 閉じないこと。
+    EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(0);
     // Act
     int actual_ret = api_open_paths_unicast_bidir_n1(&ctx); // [手順] - 方式別の経路を準備する。
     // Assert
@@ -647,11 +644,11 @@ TEST(apiOpenPathsUdpTest, n1_operation_failure)
     ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _))
         .WillByDefault(Return(
             CPLAT_OK)); // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
     // [状態] - 方式に必要な設定と bind の結果を指定する。
+    ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(1);
     // [Pre-Assert確認_異常系] - 未登録ソケットを 1 回閉じること。
+    EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(1);
     // Act
     int actual_ret = api_open_paths_unicast_bidir_n1(&ctx); // [手順] - 方式別の経路を準備する。
     // Assert
@@ -697,19 +694,18 @@ TEST(apiOpenPathsUdpTest, n1_table_failure_preserves_socket_for_cleanup)
                 *watch_out = reinterpret_cast<cplat_socket_watch *>(&watch_token);
                 return CPLAT_OK;
             }); // [状態] - cplat_socket_watch_attach() から、出力に watch_token の watch を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, potr_internal_peer_table_init(_)).WillByDefault(Return(POTR_ERR_OUT_OF_MEMORY));
     // [状態] - ソケット生成後のピア テーブル初期化を失敗させる。
+    ON_CALL(mock_porter, potr_internal_peer_table_init(_)).WillByDefault(Return(POTR_ERR_OUT_OF_MEMORY));
     // Pre-Assert
     {
         InSequence seq;
-        EXPECT_CALL(mock_cplat, cplat_socket_watch_detach(reinterpret_cast<cplat_socket_watch *>(&watch_token)))
-            .WillOnce(
-                Return()); // [Pre-Assert確認_異常系] - cplat_socket_watch_detach() が watch_token の watch を指定して 1 回呼び出されること。
+        // [Pre-Assert確認_異常系] - cplat_socket_watch_detach() が watch_token の watch を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_watch_detach() から戻る。
-        EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(5)))
-            .WillOnce(
-                Return()); // [Pre-Assert確認_異常系] - cplat_socket_close() が 5 を指定して 1 回呼び出されること。
-                           // [Pre-Assert手順] - cplat_socket_close() から戻る。
+        EXPECT_CALL(mock_cplat, cplat_socket_watch_detach(reinterpret_cast<cplat_socket_watch *>(&watch_token)))
+            .WillOnce(Return());
+        // [Pre-Assert確認_異常系] - cplat_socket_close() が 5 を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_close() から戻る。
+        EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(5))).WillOnce(Return());
     }
     // テーブル初期化失敗時に watch を解除してソケットを閉じること。
     // Act
@@ -744,8 +740,8 @@ TEST(apiOpenPathsUdpTest, resolution_failure_precedes_socket_creation)
     ctx.service.dst_port = 1234;
     std::memcpy(ctx.service.src_addr[0], "src", sizeof("src"));
     std::memcpy(ctx.service.dst_addr[0], "dst", sizeof("dst"));
-    ON_CALL(mock_porter, api_paths_resolve_ipv4(_, _)).WillByDefault(Return(POTR_ERR_INVALID_ARGUMENT));
     // [状態] - アドレス解決を失敗させる。
+    ON_CALL(mock_porter, api_paths_resolve_ipv4(_, _)).WillByDefault(Return(POTR_ERR_INVALID_ARGUMENT));
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_socket_open(_, _, _))
         .Times(0); // [Pre-Assert確認_異常系] - 解決失敗後にソケットを生成しないこと。
@@ -796,28 +792,22 @@ TEST(apiOpenPathsUdpTest, multicast_receiver_joins_with_dst_addr)
                 *out = static_cast<cplat_socket>(9);
                 return CPLAT_OK;
             }); // [状態] - ソケット生成を成功させる。
-    ON_CALL(mock_cplat, cplat_socket_bind(_, _, _)).WillByDefault(Return(CPLAT_OK));
-    // [状態] - bind を成功させる。
-    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_socket_bind(_, _, _)).WillByDefault(Return(CPLAT_OK)); // [状態] - bind を成功させる。
     // [状態] - グループ参加を成功させる。
+    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, 77U, _)).Times(1);
     // [Pre-Assert確認_正常系] - cplat_socket_join_multicast_group() が 77U を指定して 1 回呼び出されること。
-    EXPECT_CALL(mock_cplat, cplat_socket_close(_)).Times(0);
-    // [Pre-Assert確認_正常系] - 未登録ソケットを閉じないこと。
+    EXPECT_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, 77U, _)).Times(1);
+    EXPECT_CALL(mock_cplat, cplat_socket_close(_)).Times(0); // [Pre-Assert確認_正常系] - 未登録ソケットを閉じないこと。
     // Act
     int actual_ret = api_open_paths_multicast(&ctx, POTR_ROLE_RECEIVER); // [手順] - 受信側の経路を準備する。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - api_open_paths_multicast() の戻り値が POTR_OK であること。
     EXPECT_EQ(1, ctx.n_path);       // [確認_正常系] - ctx.n_path が 1 であること。
-    EXPECT_EQ(
-        77U,
-        ctx.multicast_if_resolved
-            [0]); // [確認_正常系] - ctx.multicast_if_resolved[0] が 77U であること。(dst_addr1 の解決値を参加 NIC として保持したことの確認)
-    EXPECT_EQ(
-        42U,
-        ctx.src_addr_resolved
-            [0]); // [確認_正常系] - ctx.src_addr_resolved[0] が 42U であること。(送信元の照合値を変えていないことの確認)
+    // [確認_正常系] - ctx.multicast_if_resolved[0] が 77U であること。(dst_addr1 の解決値を参加 NIC として保持したことの確認)
+    EXPECT_EQ(77U, ctx.multicast_if_resolved[0]);
+    // [確認_正常系] - ctx.src_addr_resolved[0] が 42U であること。(送信元の照合値を変えていないことの確認)
+    EXPECT_EQ(42U, ctx.src_addr_resolved[0]);
 }
 
 // 受信側が dst_addr1 を省略したとき src_addr1 の解決値でグループに参加することの確認
@@ -852,22 +842,19 @@ TEST(apiOpenPathsUdpTest, multicast_receiver_joins_with_src_addr_when_dst_omitte
                 *out = static_cast<cplat_socket>(9);
                 return CPLAT_OK;
             }); // [状態] - ソケット生成を成功させる。
-    ON_CALL(mock_cplat, cplat_socket_bind(_, _, _)).WillByDefault(Return(CPLAT_OK));
-    // [状態] - bind を成功させる。
-    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_socket_bind(_, _, _)).WillByDefault(Return(CPLAT_OK)); // [状態] - bind を成功させる。
     // [状態] - グループ参加を成功させる。
+    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, 42U, _)).Times(1);
     // [Pre-Assert確認_正常系] - cplat_socket_join_multicast_group() が 42U を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, 42U, _)).Times(1);
     // Act
     int actual_ret = api_open_paths_multicast(&ctx, POTR_ROLE_RECEIVER); // [手順] - 受信側の経路を準備する。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - api_open_paths_multicast() の戻り値が POTR_OK であること。
     EXPECT_EQ(1, ctx.n_path);       // [確認_正常系] - ctx.n_path が 1 であること。
-    EXPECT_EQ(
-        42U,
-        ctx.multicast_if_resolved
-            [0]); // [確認_正常系] - ctx.multicast_if_resolved[0] が 42U であること。(省略時に src_addr1 の解決値を参加 NIC としたことの確認)
+    // [確認_正常系] - ctx.multicast_if_resolved[0] が 42U であること。(省略時に src_addr1 の解決値を参加 NIC としたことの確認)
+    EXPECT_EQ(42U, ctx.multicast_if_resolved[0]);
 }
 
 // 送信側は dst_addr1 があっても src_addr1 の解決値でグループに参加することの確認
@@ -910,26 +897,23 @@ TEST(apiOpenPathsUdpTest, multicast_sender_joins_with_src_addr)
                 *out = static_cast<cplat_socket>(9);
                 return CPLAT_OK;
             }); // [状態] - ソケット生成を成功させる。
-    ON_CALL(mock_cplat, cplat_socket_bind(_, _, _)).WillByDefault(Return(CPLAT_OK));
-    // [状態] - bind を成功させる。
-    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_socket_bind(_, _, _)).WillByDefault(Return(CPLAT_OK)); // [状態] - bind を成功させる。
     // [状態] - グループ参加を成功させる。
-    ON_CALL(mock_cplat, cplat_socket_set_multicast_interface(_, _, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
     // [状態] - 送信インターフェイスの設定を成功させる。
+    ON_CALL(mock_cplat, cplat_socket_set_multicast_interface(_, _, _)).WillByDefault(Return(CPLAT_OK));
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, 42U, _)).Times(1);
     // [Pre-Assert確認_正常系] - cplat_socket_join_multicast_group() が 42U を指定して 1 回呼び出されること。
-    EXPECT_CALL(mock_porter, api_paths_resolve_ipv4(_, _)).Times(1);
+    EXPECT_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, 42U, _)).Times(1);
     // [Pre-Assert確認_正常系] - api_paths_resolve_ipv4() が 1 回呼び出されること。(dst_addr1 を解決しないことの確認)
+    EXPECT_CALL(mock_porter, api_paths_resolve_ipv4(_, _)).Times(1);
     // Act
     int actual_ret = api_open_paths_multicast(&ctx, POTR_ROLE_SENDER); // [手順] - 送信側の経路を準備する。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - api_open_paths_multicast() の戻り値が POTR_OK であること。
     EXPECT_EQ(1, ctx.n_path);       // [確認_正常系] - ctx.n_path が 1 であること。
-    EXPECT_EQ(
-        42U,
-        ctx.multicast_if_resolved
-            [0]); // [確認_正常系] - ctx.multicast_if_resolved[0] が 42U であること。(送信側が src_addr1 の解決値を参加 NIC としたことの確認)
+    // [確認_正常系] - ctx.multicast_if_resolved[0] が 42U であること。(送信側が src_addr1 の解決値を参加 NIC としたことの確認)
+    EXPECT_EQ(42U, ctx.multicast_if_resolved[0]);
 }
 
 // 送信側で送信インターフェイスの設定に失敗した場合に、ソケットを閉じて POTR_ERR_IO を返すことの確認
@@ -963,22 +947,21 @@ TEST(apiOpenPathsUdpTest, multicast_sender_set_interface_failure)
                 *out = static_cast<cplat_socket>(9);
                 return CPLAT_OK;
             }); // [状態] - ソケット生成を成功させる。
-    ON_CALL(mock_cplat, cplat_socket_bind(_, _, _)).WillByDefault(Return(CPLAT_OK));
-    // [状態] - bind を成功させる。
-    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_socket_bind(_, _, _)).WillByDefault(Return(CPLAT_OK)); // [状態] - bind を成功させる。
     // [状態] - グループ参加を成功させる。
+    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_socket_set_multicast_interface(static_cast<cplat_socket>(9), 42U, _))
-        .WillOnce(Return(CPLAT_ERR_UNKNOWN));
     // [Pre-Assert確認_異常系] - cplat_socket_set_multicast_interface() が 9、42U を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_socket_set_multicast_interface() から CPLAT_ERR_UNKNOWN を返す。
-    EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(1);
+    EXPECT_CALL(mock_cplat, cplat_socket_set_multicast_interface(static_cast<cplat_socket>(9), 42U, _))
+        .WillOnce(Return(CPLAT_ERR_UNKNOWN));
     // [Pre-Assert確認_異常系] - cplat_socket_close() が 9 を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(1);
     // Act
     int actual_ret = api_open_paths_multicast(&ctx, POTR_ROLE_SENDER); // [手順] - 送信側の経路を準備する。
     // Assert
-    EXPECT_EQ(POTR_ERR_IO,
-              actual_ret); // [確認_異常系] - api_open_paths_multicast() の戻り値が POTR_ERR_IO であること。
+    // [確認_異常系] - api_open_paths_multicast() の戻り値が POTR_ERR_IO であること。
+    EXPECT_EQ(POTR_ERR_IO, actual_ret);
 }
 
 // dst_addr2 だけの経路を列挙しないことの確認
@@ -1021,15 +1004,14 @@ TEST(apiOpenPathsUdpTest, multicast_ignores_dst_only_path)
                 *out = static_cast<cplat_socket>(9);
                 return CPLAT_OK;
             }); // [状態] - ソケット生成を成功させる。
-    ON_CALL(mock_cplat, cplat_socket_bind(_, _, _)).WillByDefault(Return(CPLAT_OK));
-    // [状態] - bind を成功させる。
-    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_socket_bind(_, _, _)).WillByDefault(Return(CPLAT_OK)); // [状態] - bind を成功させる。
     // [状態] - グループ参加を成功させる。
+    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, 42U, _)).Times(1);
     // [Pre-Assert確認_正常系] - cplat_socket_join_multicast_group() が 42U を指定して 1 回呼び出されること。
-    EXPECT_CALL(mock_porter, api_paths_resolve_ipv4(_, _)).Times(1);
+    EXPECT_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, 42U, _)).Times(1);
     // [Pre-Assert確認_正常系] - api_paths_resolve_ipv4() が 1 回呼び出されること。(dst_addr2 だけの経路を解決しないことの確認)
+    EXPECT_CALL(mock_porter, api_paths_resolve_ipv4(_, _)).Times(1);
     // Act
     int actual_ret = api_open_paths_multicast(&ctx, POTR_ROLE_RECEIVER); // [手順] - 受信側の経路を準備する。
     // Assert
@@ -1067,14 +1049,13 @@ TEST(apiOpenPathsUdpTest, multicast_receiver_dst_resolution_failure)
     std::memcpy(ctx.service.dst_addr[0], "dst", sizeof("dst"));
     std::memcpy(ctx.service.multicast_group, "239.1.2.3", sizeof("239.1.2.3"));
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_socket_open(_, _, _)).Times(0);
     // [Pre-Assert確認_異常系] - 解決失敗後にソケットを生成しないこと。
+    EXPECT_CALL(mock_cplat, cplat_socket_open(_, _, _)).Times(0);
     // Act
     int actual_ret = api_open_paths_multicast(&ctx, POTR_ROLE_RECEIVER); // [手順] - 受信側の経路を準備する。
     // Assert
-    EXPECT_EQ(
-        POTR_ERR_INVALID_ARGUMENT,
-        actual_ret); // [確認_異常系] - api_open_paths_multicast() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。(解決関数の結果を返したことの確認)
+    // [確認_異常系] - api_open_paths_multicast() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。(解決関数の結果を返したことの確認)
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret);
     EXPECT_EQ(0, ctx.n_path); // [確認_異常系] - ctx.n_path が 0 であること。
 }
 
@@ -1109,17 +1090,15 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_resolution)
     // [手順] - global が POTR_FLOW_CONTROL_DISABLED のまま、service に 262144U を指定して解決する。
 
     // Assert
-    EXPECT_EQ(POTR_DEFAULT_UDP_RECEIVE_BUFFER_SIZE,
-              default_val);              // [確認_正常系] - 両方 0 のとき既定値 (4194304U) であること。
+    // [確認_正常系] - 両方 0 のとき既定値 (4194304U) であること。
+    EXPECT_EQ(POTR_DEFAULT_UDP_RECEIVE_BUFFER_SIZE, default_val);
     EXPECT_EQ(1048576U, global_val);     // [確認_正常系] - service が 0 のとき global の値であること。
     EXPECT_EQ(524288U, service_val);     // [確認_正常系] - service が非 0 のとき service の値が優先されること。
     EXPECT_EQ(0U, service_disabled_val); // [確認_正常系] - service が DISABLED のとき 0U (要求しない) であること。
-    EXPECT_EQ(
-        0U,
-        global_disabled_val); // [確認_正常系] - global が DISABLED かつ service が 0 のとき 0U (要求しない) であること。
-    EXPECT_EQ(
-        262144U,
-        service_over_global_disabled_val); // [確認_正常系] - global の DISABLED を service の値で上書きできること。
+    // [確認_正常系] - global が DISABLED かつ service が 0 のとき 0U (要求しない) であること。
+    EXPECT_EQ(0U, global_disabled_val);
+    // [確認_正常系] - global の DISABLED を service の値で上書きできること。
+    EXPECT_EQ(262144U, service_over_global_disabled_val);
 }
 
 // UDP の全通信種別 (送信者・受信者、片方向・双方向・N 対 1) で cplat_socket_set_receive_buffer_size() を呼ぶことの確認
@@ -1171,16 +1150,15 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_requested_on_all_udp_paths)
             {
                 *size_out = POTR_DEFAULT_UDP_RECEIVE_BUFFER_SIZE;
                 return CPLAT_OK;
-            });
-    // [状態] - UDP ソケットの作成・設定をすべて成功させ、取得値は要求値と同じにする。
+            }); // [状態] - UDP ソケットの作成・設定をすべて成功させ、取得値は要求値と同じにする。
 
     // Pre-Assert
+    // [Pre-Assert確認_正常系] - UDP の全 11 経路で既定値 (4 MiB) の要求が 1 回ずつ呼ばれること。
+    // [Pre-Assert手順] - cplat_socket_set_receive_buffer_size() から CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat,
                 cplat_socket_set_receive_buffer_size(_, static_cast<size_t>(POTR_DEFAULT_UDP_RECEIVE_BUFFER_SIZE), _))
         .Times(11)
         .WillRepeatedly(Return(CPLAT_OK));
-    // [Pre-Assert確認_正常系] - UDP の全 11 経路で既定値 (4 MiB) の要求が 1 回ずつ呼ばれること。
-    // [Pre-Assert手順] - cplat_socket_set_receive_buffer_size() から CPLAT_OK を返す。
 
     // Act
     potr_context ctx = {};
@@ -1275,10 +1253,10 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_disabled_skips_request)
     // [状態] - サービスの udp_receive_buffer_size に POTR_FLOW_CONTROL_DISABLED を設定する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_socket_set_receive_buffer_size(_, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - cplat_socket_set_receive_buffer_size() が呼ばれないこと。
-    EXPECT_CALL(mock_cplat, cplat_socket_get_receive_buffer_size(_, _, _)).Times(0);
+    EXPECT_CALL(mock_cplat, cplat_socket_set_receive_buffer_size(_, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - cplat_socket_get_receive_buffer_size() が呼ばれないこと。
+    EXPECT_CALL(mock_cplat, cplat_socket_get_receive_buffer_size(_, _, _)).Times(0);
 
     // Act
     int actual_ret = api_open_paths_unicast(&ctx, POTR_ROLE_RECEIVER); // [手順] - unicast 経路を開く。
@@ -1334,11 +1312,11 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_failure_continues_and_logs_inf
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
         .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
+    // [Pre-Assert確認_正常系] - 2 経路あっても INFO に要求値、実際の値、OS 設定の見直しが 1 回だけ記録されること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_INFO, nullptr,
                                                    AllOf(HasSubstr("requested=4194304"), HasSubstr("actual=212992"),
                                                          HasSubstr("OS receive buffer settings"))))
         .Times(1);
-    // [Pre-Assert確認_正常系] - 2 経路あっても INFO に要求値、実際の値、OS 設定の見直しが 1 回だけ記録されること。
 
     // Act
     int actual_ret = api_open_paths_unicast(&ctx, POTR_ROLE_RECEIVER); // [手順] - 2 経路の unicast を開く。
@@ -1400,18 +1378,16 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_compares_actual_and_requested_
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
         .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
+    // [Pre-Assert確認_正常系] - 取得値が要求値より小さいサービス 1002 は 2 経路でも INFO が 1 回だけ記録されること。
     EXPECT_CALL(mock_cplat,
                 cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_INFO, nullptr,
                                        AllOf(HasSubstr("service_id=1002"), HasSubstr("requested=4194304"),
                                              HasSubstr("actual=425984"), HasSubstr("OS receive buffer settings"))))
         .Times(1);
-    // [Pre-Assert確認_正常系] - 取得値が要求値より小さいサービス 1002 は 2 経路でも INFO が 1 回だけ記録されること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_INFO, nullptr, HasSubstr("service_id=1003")))
-        .Times(0);
-    // [Pre-Assert確認_正常系] - 取得値が要求値と同じサービス 1003 は INFO を記録しないこと。
+        .Times(0); // [Pre-Assert確認_正常系] - 取得値が要求値と同じサービス 1003 は INFO を記録しないこと。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_INFO, nullptr, HasSubstr("service_id=1004")))
-        .Times(0);
-    // [Pre-Assert確認_正常系] - 取得値が要求値の 2 倍のサービス 1004 は INFO を記録しないこと。
+        .Times(0); // [Pre-Assert確認_正常系] - 取得値が要求値の 2 倍のサービス 1004 は INFO を記録しないこと。
 
     // Act
     mock_actual_size = 425984U;
@@ -1466,8 +1442,8 @@ TEST(apiOpenPathsUdpTest, unicast_ephemeral_port_skips_reuse_address)
     // [状態] - unicast と unicast_bidir の送信者に src_port=0 を設定し、ソケット作成と bind を成功させる。
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_socket_set_reuse_address(_, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - cplat_socket_set_reuse_address() が呼び出されないこと。
+    EXPECT_CALL(mock_cplat, cplat_socket_set_reuse_address(_, _, _)).Times(0);
 
     // Act
     int ret_unicast = api_open_paths_unicast(&ctx_unicast, POTR_ROLE_SENDER);
@@ -1505,13 +1481,13 @@ TEST(apiOpenPathsUdpTest, unicast_fixed_port_sets_reuse_address)
                 *out = static_cast<cplat_socket>(++opens);
                 return CPLAT_OK;
             }); // [状態] - cplat_socket_open() から、出力に呼び出しごとに 1 ずつ増やしたソケット番号を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_bind(_, _, _)).WillByDefault(Return(CPLAT_OK));
     // [状態] - 固定ポートでのソケット作成と bind を成功させる。
+    ON_CALL(mock_cplat, cplat_socket_bind(_, _, _)).WillByDefault(Return(CPLAT_OK));
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_socket_set_reuse_address(_, 1, _)).Times(5).WillRepeatedly(Return(CPLAT_OK));
     // [Pre-Assert確認_正常系] - 固定ポートを使う 5 経路それぞれで cplat_socket_set_reuse_address() が 1 を指定して計 5 回呼び出されること。
     // [Pre-Assert手順] - cplat_socket_set_reuse_address() から CPLAT_OK を返す。
+    EXPECT_CALL(mock_cplat, cplat_socket_set_reuse_address(_, 1, _)).Times(5).WillRepeatedly(Return(CPLAT_OK));
 
     // Act
     potr_context ctx = {};
@@ -1584,34 +1560,34 @@ TEST(apiOpenPathsUdpTest, multicast_and_broadcast_reuse_address_follows_bind_por
     ON_CALL(mock_cplat, cplat_socket_set_multicast_interface(_, _, _))
         .WillByDefault(Return(
             CPLAT_OK)); // [状態] - cplat_socket_set_multicast_interface() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
     // [状態] - multicast と broadcast のソケット操作をすべて成功させる。
+    ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_socket_set_reuse_address(static_cast<cplat_socket>(1), _, _)).Times(0);
     // [Pre-Assert確認_正常系] - multicast 送信者 (src_port=0) のソケット 1 では cplat_socket_set_reuse_address() が呼び出されないこと。
-    EXPECT_CALL(mock_cplat, cplat_socket_set_reuse_address(static_cast<cplat_socket>(2), 1, _))
-        .Times(1)
-        .WillOnce(Return(CPLAT_OK));
+    EXPECT_CALL(mock_cplat, cplat_socket_set_reuse_address(static_cast<cplat_socket>(1), _, _)).Times(0);
     // [Pre-Assert確認_正常系] - multicast 送信者 (固定 src_port) のソケット 2 では cplat_socket_set_reuse_address() が 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_socket_set_reuse_address() から CPLAT_OK を返す。
-    EXPECT_CALL(mock_cplat, cplat_socket_set_reuse_address(static_cast<cplat_socket>(3), 1, _))
+    EXPECT_CALL(mock_cplat, cplat_socket_set_reuse_address(static_cast<cplat_socket>(2), 1, _))
         .Times(1)
         .WillOnce(Return(CPLAT_OK));
     // [Pre-Assert確認_正常系] - multicast 受信者 (dst_port) のソケット 3 では cplat_socket_set_reuse_address() が 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_socket_set_reuse_address() から CPLAT_OK を返す。
-    EXPECT_CALL(mock_cplat, cplat_socket_set_reuse_address(static_cast<cplat_socket>(4), _, _)).Times(0);
-    // [Pre-Assert確認_正常系] - broadcast 送信者 (src_port=0) のソケット 4 では cplat_socket_set_reuse_address() が呼び出されないこと。
-    EXPECT_CALL(mock_cplat, cplat_socket_set_reuse_address(static_cast<cplat_socket>(5), 1, _))
+    EXPECT_CALL(mock_cplat, cplat_socket_set_reuse_address(static_cast<cplat_socket>(3), 1, _))
         .Times(1)
         .WillOnce(Return(CPLAT_OK));
+    // [Pre-Assert確認_正常系] - broadcast 送信者 (src_port=0) のソケット 4 では cplat_socket_set_reuse_address() が呼び出されないこと。
+    EXPECT_CALL(mock_cplat, cplat_socket_set_reuse_address(static_cast<cplat_socket>(4), _, _)).Times(0);
     // [Pre-Assert確認_正常系] - broadcast 送信者 (固定 src_port) のソケット 5 では cplat_socket_set_reuse_address() が 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_socket_set_reuse_address() から CPLAT_OK を返す。
-    EXPECT_CALL(mock_cplat, cplat_socket_set_reuse_address(static_cast<cplat_socket>(6), 1, _))
+    EXPECT_CALL(mock_cplat, cplat_socket_set_reuse_address(static_cast<cplat_socket>(5), 1, _))
         .Times(1)
         .WillOnce(Return(CPLAT_OK));
     // [Pre-Assert確認_正常系] - broadcast 受信者 (dst_port) のソケット 6 では cplat_socket_set_reuse_address() が 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_socket_set_reuse_address() から CPLAT_OK を返す。
+    EXPECT_CALL(mock_cplat, cplat_socket_set_reuse_address(static_cast<cplat_socket>(6), 1, _))
+        .Times(1)
+        .WillOnce(Return(CPLAT_OK));
 
     // Act
     potr_context ctx = {};
@@ -1684,8 +1660,8 @@ TEST(apiOpenPathsUdpTest, multicast_sender_sets_effective_ttl_before_watch_attac
     ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _))
         .WillByDefault(Return(
             CPLAT_OK)); // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_set_multicast_interface(_, _, _)).WillByDefault(Return(CPLAT_OK));
     // [状態] - multicast と multicast_raw の 2 経路送信役で ttl = 0、1、255 を検証する。
+    ON_CALL(mock_cplat, cplat_socket_set_multicast_interface(_, _, _)).WillByDefault(Return(CPLAT_OK));
 
     const potr_type types[2] = {POTR_TYPE_MULTICAST, POTR_TYPE_MULTICAST_RAW};
     const uint8_t configured_ttls[3] = {0U, 1U, 255U};
@@ -1704,16 +1680,14 @@ TEST(apiOpenPathsUdpTest, multicast_sender_sets_effective_ttl_before_watch_attac
                     sock_id++;
                     cplat_socket expected_sock = static_cast<cplat_socket>(sock_id);
                     cplat_socket_watch *watch_ptr = reinterpret_cast<cplat_socket_watch *>(&watch_tokens[sock_id - 1]);
+                    // [Pre-Assert確認_正常系 回数=12] - cplat_socket_set_multicast_ttl() が経路のソケットと実効 TTL を指定して 1 回呼び出されること。
+                    // [Pre-Assert手順] - cplat_socket_set_multicast_ttl() から CPLAT_OK を返す。
                     EXPECT_CALL(mock_cplat, cplat_socket_set_multicast_ttl(expected_sock, expected_ttls[v], _))
-                        .WillOnce(Return(
-                            CPLAT_OK)); // [Pre-Assert確認_正常系 回数=12] - cplat_socket_set_multicast_ttl() が経路のソケットと実効 TTL を指定して 1 回呼び出されること。
-                                        // [Pre-Assert手順] - cplat_socket_set_multicast_ttl() から CPLAT_OK を返す。
-                    EXPECT_CALL(mock_cplat, cplat_socket_watch_attach(expected_sock, _, _))
-                        .WillOnce(DoAll(
-                            SetArgPointee<1>(watch_ptr),
-                            Return(
-                                CPLAT_OK))); // [Pre-Assert確認_正常系 回数=12] - cplat_socket_watch_attach() が経路のソケットを指定して 1 回呼び出されること。
+                        .WillOnce(Return(CPLAT_OK));
+                    // [Pre-Assert確認_正常系 回数=12] - cplat_socket_watch_attach() が経路のソケットを指定して 1 回呼び出されること。
                     // [Pre-Assert手順] - cplat_socket_watch_attach() から、出力に経路の watch を設定して CPLAT_OK を返す。
+                    EXPECT_CALL(mock_cplat, cplat_socket_watch_attach(expected_sock, _, _))
+                        .WillOnce(DoAll(SetArgPointee<1>(watch_ptr), Return(CPLAT_OK)));
                 }
             }
         }
@@ -1785,12 +1759,11 @@ TEST(apiOpenPathsUdpTest, multicast_ttl_not_set_for_receiver_or_other_types)
             {
                 *watch_out = reinterpret_cast<cplat_socket_watch *>(&watch_token);
                 return CPLAT_OK;
-            });
-    // [状態] - 受信役および unicast / broadcast / unicast_bidir / unicast_bidir_n1 を用意する。
+            }); // [状態] - 受信役および unicast / broadcast / unicast_bidir / unicast_bidir_n1 を用意する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_socket_set_multicast_ttl(_, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - cplat_socket_set_multicast_ttl() が一度も呼ばれないこと。
+    EXPECT_CALL(mock_cplat, cplat_socket_set_multicast_ttl(_, _, _)).Times(0);
 
     // Act
     potr_context ctx = {};
@@ -1894,32 +1867,27 @@ TEST(apiOpenPathsUdpTest, multicast_second_path_ttl_failure_rolls_back_all_paths
     // Pre-Assert
     {
         InSequence seq;
+        // [Pre-Assert確認_異常系] - cplat_socket_set_multicast_ttl() が 1 と 8 を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_set_multicast_ttl() から CPLAT_OK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_set_multicast_ttl(static_cast<cplat_socket>(1), 8U, _))
-            .WillOnce(Return(
-                CPLAT_OK)); // [Pre-Assert確認_異常系] - cplat_socket_set_multicast_ttl() が 1 と 8 を指定して 1 回呼び出されること。
-                            // [Pre-Assert手順] - cplat_socket_set_multicast_ttl() から CPLAT_OK を返す。
-        EXPECT_CALL(mock_cplat, cplat_socket_watch_attach(static_cast<cplat_socket>(1), _, _))
-            .WillOnce(DoAll(
-                SetArgPointee<1>(watch1),
-                Return(
-                    CPLAT_OK))); // [Pre-Assert確認_異常系] - cplat_socket_watch_attach() が 1 を指定して 1 回呼び出されること。
+            .WillOnce(Return(CPLAT_OK));
+        // [Pre-Assert確認_異常系] - cplat_socket_watch_attach() が 1 を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_watch_attach() から、出力に watch1 を設定して CPLAT_OK を返す。
-        EXPECT_CALL(mock_cplat, cplat_socket_set_multicast_ttl(static_cast<cplat_socket>(2), 8U, _))
-            .WillOnce(Return(
-                CPLAT_ERR_UNKNOWN)); // [Pre-Assert確認_異常系] - cplat_socket_set_multicast_ttl() が 2 と 8 を指定して 1 回呼び出されること。
+        EXPECT_CALL(mock_cplat, cplat_socket_watch_attach(static_cast<cplat_socket>(1), _, _))
+            .WillOnce(DoAll(SetArgPointee<1>(watch1), Return(CPLAT_OK)));
+        // [Pre-Assert確認_異常系] - cplat_socket_set_multicast_ttl() が 2 と 8 を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_set_multicast_ttl() から CPLAT_ERR_UNKNOWN を返す。
-        EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(2)))
-            .WillOnce(
-                Return()); // [Pre-Assert確認_異常系] - cplat_socket_close() が 2 を指定して 1 回呼び出されること。
+        EXPECT_CALL(mock_cplat, cplat_socket_set_multicast_ttl(static_cast<cplat_socket>(2), 8U, _))
+            .WillOnce(Return(CPLAT_ERR_UNKNOWN));
+        // [Pre-Assert確認_異常系] - cplat_socket_close() が 2 を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_close() から戻る。
-        EXPECT_CALL(mock_cplat, cplat_socket_watch_detach(watch1))
-            .WillOnce(
-                Return()); // [Pre-Assert確認_異常系] - cplat_socket_watch_detach() が watch1 を指定して 1 回呼び出されること。
+        EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(2))).WillOnce(Return());
+        // [Pre-Assert確認_異常系] - cplat_socket_watch_detach() が watch1 を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_watch_detach() から戻る。
-        EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(1)))
-            .WillOnce(
-                Return()); // [Pre-Assert確認_異常系] - cplat_socket_close() が 1 を指定して 1 回呼び出されること。
-                           // [Pre-Assert手順] - cplat_socket_close() から戻る。
+        EXPECT_CALL(mock_cplat, cplat_socket_watch_detach(watch1)).WillOnce(Return());
+        // [Pre-Assert確認_異常系] - cplat_socket_close() が 1 を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - cplat_socket_close() から戻る。
+        EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(1))).WillOnce(Return());
     }
     // 2 本目の失敗後に 2 本目を閉じ、1 本目の watch 解除とソケット閉鎖を行うこと。
 

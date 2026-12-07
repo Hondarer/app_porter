@@ -287,11 +287,10 @@ class porterSendRecvTest : public Test
     void SetUp() override
     {
         string ws = findWorkspaceRoot();
-        ASSERT_FALSE(ws.empty());
-        // [状態確認] - ws.empty() の戻り値が false であること。
-        ASSERT_TRUE(allocateTestPorts(
-            1U, test_ports)); // [状態] - サービスが送受信に使うポートを allocateTestPorts() で 1 個払い出す。
-                              // [状態確認] - allocateTestPorts() の戻り値が true であること。
+        ASSERT_FALSE(ws.empty()); // [状態確認] - ws.empty() の戻り値が false であること。
+        // [状態] - サービスが送受信に使うポートを allocateTestPorts() で 1 個払い出す。
+        // [状態確認] - allocateTestPorts() の戻り値が true であること。
+        ASSERT_TRUE(allocateTestPorts(1U, test_ports));
 #if defined(PLATFORM_LINUX)
         recv_path = ws + "/app/porter/prod/cbin/porter-test";
         send_path = ws + "/app/porter/prod/cbin/porter-test";
@@ -358,16 +357,16 @@ TEST_F(porterSendRecvTest, send_single_message)
     // [状態] - RECIEVER を起動する。
     recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "10"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - waitForChildOutput() の戻り値が成功であること。
+    ASSERT_TRUE(waitForChildOutput(recv_h_, "受信待機中", 5000));
 
     // SENDER を起動して最初のプロンプトを待つ
     send_h_ = startProcessAsync(send_path, {"sender", config_path, "10"}, makeOpts()); // [状態] - SENDER を起動する。
     ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        tryWaitForOutput(send_h_, "porter-test[sender:", 5000)); // [状態] - SENDER がプロンプトを出力するまで待機する。
+    // [状態] - SENDER がプロンプトを出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(tryWaitForOutput(send_h_, "porter-test[sender:", 5000));
 
     // Pre-Assert
 
@@ -377,8 +376,8 @@ TEST_F(porterSendRecvTest, send_single_message)
     ASSERT_TRUE(actual_ret_write_hello); // [状態確認] - writeLineStdin() の戻り値が true であること。
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_3 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_3); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_3);
 
     // [手順] - RECIEVER が "Hello Porter" を出力するまで待機する。
     bool actual_ret_wait_4 = tryWaitForOutput(recv_h_, "Hello Porter", 3000);
@@ -397,19 +396,14 @@ TEST_F(porterSendRecvTest, send_single_message)
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
-    ASSERT_TRUE(
-        actual_ret_wait_5); // [確認_正常系] - "受信 (12 バイト)" を待つ tryWaitForOutput() の戻り値が true であること。
-    EXPECT_EQ(
-        0,
-        send_exit); // [確認_正常系] - waitForExit() の戻り値が 0 であること。(SENDER の終了コードが 0 であることの確認)
-    EXPECT_NE(
-        string::npos,
-        getStdout(recv_h_).find(
-            "Hello Porter")); // [確認_正常系] - "Hello Porter" を探した getStdout(recv_h_).find() の戻り値が string::npos 以外であること。
-    EXPECT_NE(
-        string::npos,
-        getStdout(recv_h_).find(
-            "受信 (12 バイト)")); // [確認_正常系] - "受信 (12 バイト)" を探した getStdout(recv_h_).find() の戻り値が string::npos 以外であること。
+    // [確認_正常系] - "受信 (12 バイト)" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_5);
+    // [確認_正常系] - waitForExit() の戻り値が 0 であること。(SENDER の終了コードが 0 であることの確認)
+    EXPECT_EQ(0, send_exit);
+    // [確認_正常系] - "Hello Porter" を探した getStdout(recv_h_).find() の戻り値が string::npos 以外であること。
+    EXPECT_NE(string::npos, getStdout(recv_h_).find("Hello Porter"));
+    // [確認_正常系] - "受信 (12 バイト)" を探した getStdout(recv_h_).find() の戻り値が string::npos 以外であること。
+    EXPECT_NE(string::npos, getStdout(recv_h_).find("受信 (12 バイト)"));
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
 
@@ -426,9 +420,9 @@ TEST_F(porterSendRecvTest, send_multiple_messages)
     // [状態] - RECIEVER を起動する。
     recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "10"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - waitForChildOutput() の戻り値が成功であること。
+    ASSERT_TRUE(waitForChildOutput(recv_h_, "受信待機中", 5000));
 
     // SENDER を起動して最初のプロンプトを待つ
     send_h_ = startProcessAsync(send_path, {"sender", config_path, "10"}, makeOpts()); // [状態] - SENDER を起動する。
@@ -445,14 +439,14 @@ TEST_F(porterSendRecvTest, send_multiple_messages)
     {
         // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
         bool actual_ret_wait_7 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
-        ASSERT_TRUE(
-            actual_ret_wait_7); // [確認_正常系 回数=3] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+        // [確認_正常系 回数=3] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+        ASSERT_TRUE(actual_ret_wait_7);
         bool actual_ret_write_msg = writeLineStdin(send_h_, string("send ") + messages[i]);
         ASSERT_TRUE(actual_ret_write_msg); // [状態確認] - writeLineStdin() の戻り値が true であること。
         // [手順] - RECIEVER が messages[i] を出力するまで待機する。
         bool actual_ret_wait_8 = tryWaitForOutput(recv_h_, messages[i], 3000);
-        ASSERT_TRUE(
-            actual_ret_wait_8); // [確認_正常系 回数=3] - messages[i] を待つ tryWaitForOutput() の戻り値が true であること。
+        // [確認_正常系 回数=3] - messages[i] を待つ tryWaitForOutput() の戻り値が true であること。
+        ASSERT_TRUE(actual_ret_wait_8);
     }
 
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
@@ -468,21 +462,17 @@ TEST_F(porterSendRecvTest, send_multiple_messages)
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
-    ASSERT_TRUE(
-        actual_ret_wait_9); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_9);
     string recv_out = getStdout(recv_h_);
-    EXPECT_EQ(
-        0,
-        send_exit); // [確認_正常系] - waitForExit() の戻り値が 0 であること。(SENDER の終了コードが 0 であることの確認)
-    EXPECT_NE(string::npos,
-              recv_out.find(
-                  "msg1")); // [確認_正常系] - "msg1" を探した recv_out.find() の戻り値が string::npos 以外であること。
-    EXPECT_NE(string::npos,
-              recv_out.find(
-                  "msg2")); // [確認_正常系] - "msg2" を探した recv_out.find() の戻り値が string::npos 以外であること。
-    EXPECT_NE(string::npos,
-              recv_out.find(
-                  "msg3")); // [確認_正常系] - "msg3" を探した recv_out.find() の戻り値が string::npos 以外であること。
+    // [確認_正常系] - waitForExit() の戻り値が 0 であること。(SENDER の終了コードが 0 であることの確認)
+    EXPECT_EQ(0, send_exit);
+    // [確認_正常系] - "msg1" を探した recv_out.find() の戻り値が string::npos 以外であること。
+    EXPECT_NE(string::npos, recv_out.find("msg1"));
+    // [確認_正常系] - "msg2" を探した recv_out.find() の戻り値が string::npos 以外であること。
+    EXPECT_NE(string::npos, recv_out.find("msg2"));
+    // [確認_正常系] - "msg3" を探した recv_out.find() の戻り値が string::npos 以外であること。
+    EXPECT_NE(string::npos, recv_out.find("msg3"));
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
 
@@ -499,9 +489,9 @@ TEST_F(porterSendRecvTest, recv_exits_cleanly_on_sigint)
     // [状態] - RECIEVER を起動する。
     recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "10"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - waitForChildOutput() の戻り値が成功であること。
+    ASSERT_TRUE(waitForChildOutput(recv_h_, "受信待機中", 5000));
 
     // Pre-Assert
 
@@ -511,13 +501,10 @@ TEST_F(porterSendRecvTest, recv_exits_cleanly_on_sigint)
     int recv_exit = waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
-    EXPECT_EQ(
-        0,
-        recv_exit); // [確認_正常系] - waitForExit() の戻り値が 0 であること。(RECIEVER の終了コードが 0 であることの確認)
-    EXPECT_NE(
-        string::npos,
-        getStdout(recv_h_).find(
-            "終了しました")); // [確認_正常系] - "終了しました" を探した getStdout(recv_h_).find() の戻り値が string::npos 以外であること。
+    // [確認_正常系] - waitForExit() の戻り値が 0 であること。(RECIEVER の終了コードが 0 であることの確認)
+    EXPECT_EQ(0, recv_exit);
+    // [確認_正常系] - "終了しました" を探した getStdout(recv_h_).find() の戻り値が string::npos 以外であること。
+    EXPECT_NE(string::npos, getStdout(recv_h_).find("終了しました"));
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
 
@@ -534,9 +521,9 @@ TEST_F(porterSendRecvTest, unicast_initial_data_establishes_connected_without_pi
     // [状態] - RECIEVER を起動する。
     recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "11"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - waitForChildOutput() の戻り値が成功であること。
+    ASSERT_TRUE(waitForChildOutput(recv_h_, "受信待機中", 5000));
 
     // Pre-Assert
 
@@ -558,18 +545,14 @@ TEST_F(porterSendRecvTest, unicast_initial_data_establishes_connected_without_pi
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
-    ASSERT_TRUE(
-        actual_ret_wait_13); // [確認_正常系] - "data-connect-ok" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "data-connect-ok" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_13);
     {
         string recv_out = getStdout(recv_h_);
-        EXPECT_NE(
-            string::npos,
-            recv_out.find(
-                "接続確立")); // [確認_正常系] - "接続確立" を探した recv_out.find() の戻り値が string::npos 以外であること。(PING なしでも初回 DATA で接続確立することの確認)
-        EXPECT_NE(
-            string::npos,
-            recv_out.find(
-                "data-connect-ok")); // [確認_正常系] - "data-connect-ok" を探した recv_out.find() の戻り値が string::npos 以外であること。
+        // [確認_正常系] - "接続確立" を探した recv_out.find() の戻り値が string::npos 以外であること。(PING なしでも初回 DATA で接続確立することの確認)
+        EXPECT_NE(string::npos, recv_out.find("接続確立"));
+        // [確認_正常系] - "data-connect-ok" を探した recv_out.find() の戻り値が string::npos 以外であること。
+        EXPECT_NE(string::npos, recv_out.find("data-connect-ok"));
     }
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
@@ -587,9 +570,9 @@ TEST_F(porterSendRecvTest, unicast_sender_open_does_not_trigger_immediate_ping)
     // [状態] - RECIEVER を起動する。
     recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "13"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - waitForChildOutput() の戻り値が成功であること。
+    ASSERT_TRUE(waitForChildOutput(recv_h_, "受信待機中", 5000));
 
     // Pre-Assert
 
@@ -599,8 +582,8 @@ TEST_F(porterSendRecvTest, unicast_sender_open_does_not_trigger_immediate_ping)
     ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     // [手順] - SENDER がプロンプトを出力するまで待機する。
     bool actual_ret_wait_15 = tryWaitForOutput(send_h_, "porter-test[sender:", 5000);
-    ASSERT_TRUE(
-        actual_ret_wait_15); // [状態確認] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [状態確認] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_15);
 
     sleep_ms(250); // [手順] - PING 周期 (1000 ms) より短い 250 ms を指定して sleep_ms() を呼び出す。
     size_t actual_ret_find_conn_early = getStdout(recv_h_).find("接続確立");
@@ -614,16 +597,12 @@ TEST_F(porterSendRecvTest, unicast_sender_open_does_not_trigger_immediate_ping)
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
-    EXPECT_EQ(
-        string::npos,
-        actual_ret_find_conn_early); // [確認_正常系] - "接続確立" を探した getStdout().find() の戻り値が string::npos であること。(open 直後に接続確立しないことの確認)
-    EXPECT_EQ(
-        0,
-        actual_ret_send_exit); // [確認_正常系] - waitForExit() の戻り値が 0 であること。(SENDER の終了コードが 0 であることの確認)
-    EXPECT_EQ(
-        string::npos,
-        getStdout(recv_h_).find(
-            "接続確立")); // [確認_正常系] - "接続確立" を探した getStdout(recv_h_).find() の戻り値が string::npos であること。(immediate PING による接続確立が発生しないことの確認)
+    // [確認_正常系] - "接続確立" を探した getStdout().find() の戻り値が string::npos であること。(open 直後に接続確立しないことの確認)
+    EXPECT_EQ(string::npos, actual_ret_find_conn_early);
+    // [確認_正常系] - waitForExit() の戻り値が 0 であること。(SENDER の終了コードが 0 であることの確認)
+    EXPECT_EQ(0, actual_ret_send_exit);
+    // [確認_正常系] - "接続確立" を探した getStdout(recv_h_).find() の戻り値が string::npos であること。(immediate PING による接続確立が発生しないことの確認)
+    EXPECT_EQ(string::npos, getStdout(recv_h_).find("接続確立"));
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
 
@@ -640,9 +619,9 @@ TEST_F(porterSendRecvTest, unicast_data_resets_health_timeout_without_ping)
     // [状態] - RECIEVER を起動する。
     recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "12"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - waitForChildOutput() の戻り値が成功であること。
+    ASSERT_TRUE(waitForChildOutput(recv_h_, "受信待機中", 5000));
 
     // Pre-Assert
 
@@ -653,8 +632,8 @@ TEST_F(porterSendRecvTest, unicast_data_resets_health_timeout_without_ping)
     ASSERT_EQ(0, actual_ret_send_data1); // [状態確認] - send_udp_packet() の戻り値が 0 であること。
     // [手順] - RECIEVER が 1 通目の受信を出力するまで待機する。
     bool actual_ret_wait_17 = tryWaitForOutput(recv_h_, "timeout-reset-1", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_17); // [確認_正常系] - "timeout-reset-1" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "timeout-reset-1" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_17);
 
     sleep_ms(450); // [手順] - timeout (900 ms) の半分の 450 ms を指定して sleep_ms() を呼び出す。
     size_t actual_ret_find_disc_mid1 = getStdout(recv_h_).find("切断検知");
@@ -665,8 +644,8 @@ TEST_F(porterSendRecvTest, unicast_data_resets_health_timeout_without_ping)
     ASSERT_EQ(0, actual_ret_send_data2); // [状態確認] - send_udp_packet() の戻り値が 0 であること。
     // [手順] - RECIEVER が 2 通目の受信を出力するまで待機する。
     bool actual_ret_wait_18 = tryWaitForOutput(recv_h_, "timeout-reset-2", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_18); // [確認_正常系] - "timeout-reset-2" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "timeout-reset-2" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_18);
 
     sleep_ms(550); // [手順] - 1 通目基準なら timeout する 550 ms を指定して sleep_ms() を呼び出す。
     size_t actual_ret_find_disc_mid2 = getStdout(recv_h_).find("切断検知");
@@ -679,32 +658,22 @@ TEST_F(porterSendRecvTest, unicast_data_resets_health_timeout_without_ping)
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
-    ASSERT_TRUE(
-        actual_ret_wait_19); // [確認_正常系] - "切断検知" を待つ tryWaitForOutput() の戻り値が true であること。
-    EXPECT_EQ(
-        string::npos,
-        actual_ret_find_disc_mid1); // [確認_正常系] - "切断検知" を探した getStdout().find() の戻り値が string::npos であること。(timeout 前は切断検知が出力されないことの確認)
-    EXPECT_EQ(
-        string::npos,
-        actual_ret_find_disc_mid2); // [確認_正常系] - "切断検知" を探した getStdout().find() の戻り値が string::npos であること。(2 通目の DATA で timeout が延長されていることの確認)
+    // [確認_正常系] - "切断検知" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_19);
+    // [確認_正常系] - "切断検知" を探した getStdout().find() の戻り値が string::npos であること。(timeout 前は切断検知が出力されないことの確認)
+    EXPECT_EQ(string::npos, actual_ret_find_disc_mid1);
+    // [確認_正常系] - "切断検知" を探した getStdout().find() の戻り値が string::npos であること。(2 通目の DATA で timeout が延長されていることの確認)
+    EXPECT_EQ(string::npos, actual_ret_find_disc_mid2);
     {
         string recv_out = getStdout(recv_h_);
-        EXPECT_NE(
-            string::npos,
-            recv_out.find(
-                "接続確立")); // [確認_正常系] - "接続確立" を探した recv_out.find() の戻り値が string::npos 以外であること。
-        EXPECT_NE(
-            string::npos,
-            recv_out.find(
-                "timeout-reset-1")); // [確認_正常系] - "timeout-reset-1" を探した recv_out.find() の戻り値が string::npos 以外であること。
-        EXPECT_NE(
-            string::npos,
-            recv_out.find(
-                "timeout-reset-2")); // [確認_正常系] - "timeout-reset-2" を探した recv_out.find() の戻り値が string::npos 以外であること。
-        EXPECT_NE(
-            string::npos,
-            recv_out.find(
-                "切断検知")); // [確認_正常系] - "切断検知" を探した recv_out.find() の戻り値が string::npos 以外であること。(最終 DATA 基準の timeout で切断検知することの確認)
+        // [確認_正常系] - "接続確立" を探した recv_out.find() の戻り値が string::npos 以外であること。
+        EXPECT_NE(string::npos, recv_out.find("接続確立"));
+        // [確認_正常系] - "timeout-reset-1" を探した recv_out.find() の戻り値が string::npos 以外であること。
+        EXPECT_NE(string::npos, recv_out.find("timeout-reset-1"));
+        // [確認_正常系] - "timeout-reset-2" を探した recv_out.find() の戻り値が string::npos 以外であること。
+        EXPECT_NE(string::npos, recv_out.find("timeout-reset-2"));
+        // [確認_正常系] - "切断検知" を探した recv_out.find() の戻り値が string::npos 以外であること。(最終 DATA 基準の timeout で切断検知することの確認)
+        EXPECT_NE(string::npos, recv_out.find("切断検知"));
     }
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
@@ -722,15 +691,15 @@ TEST_F(porterSendRecvTest, unicast_close_after_single_send_delivers_before_disco
     // [状態] - RECIEVER を起動する。
     recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "53"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - waitForChildOutput() の戻り値が成功であること。
+    ASSERT_TRUE(waitForChildOutput(recv_h_, "受信待機中", 5000));
 
     send_h_ = startProcessAsync(send_path, {"sender", config_path, "53"}, makeOpts()); // [状態] - SENDER を起動する。
     ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        tryWaitForOutput(send_h_, "porter-test[sender:", 5000)); // [状態] - SENDER がプロンプトを出力するまで待機する。
+    // [状態] - SENDER がプロンプトを出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(tryWaitForOutput(send_h_, "porter-test[sender:", 5000));
 
     // Pre-Assert
 
@@ -740,8 +709,8 @@ TEST_F(porterSendRecvTest, unicast_close_after_single_send_delivers_before_disco
     ASSERT_TRUE(actual_ret_write_payload); // [状態確認] - writeLineStdin() の戻り値が true であること。
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_22 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_22); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_22);
 
     /* sender 側は追加送信せず即 close する。 */
     // [手順] - 送信直後に SENDER のサービスを閉じるため、SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
@@ -760,24 +729,20 @@ TEST_F(porterSendRecvTest, unicast_close_after_single_send_delivers_before_disco
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
-    ASSERT_TRUE(
-        actual_ret_wait_24); // [確認_正常系] - "切断検知" を待つ tryWaitForOutput() の戻り値が true であること。
-    EXPECT_EQ(
-        0,
-        actual_ret_send_exit); // [確認_正常系] - waitForExit() の戻り値が 0 であること。(SENDER の終了コードが 0 であることの確認)
+    // [確認_正常系] - "切断検知" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_24);
+    // [確認_正常系] - waitForExit() の戻り値が 0 であること。(SENDER の終了コードが 0 であることの確認)
+    EXPECT_EQ(0, actual_ret_send_exit);
     {
         string recv_out = getStdout(recv_h_);
         size_t data_pos = recv_out.find(payload);
         size_t disc_pos = recv_out.find("切断検知");
-        EXPECT_NE(
-            string::npos,
-            data_pos); // [確認_正常系] - "fin-pending-ok" を探した recv_out.find() の戻り値が string::npos 以外であること。
-        EXPECT_NE(
-            string::npos,
-            disc_pos); // [確認_正常系] - "切断検知" を探した recv_out.find() の戻り値が string::npos 以外であること。
-        EXPECT_LT(
-            data_pos,
-            disc_pos); // [確認_正常系] - "fin-pending-ok" を探した recv_out.find() の戻り値が "切断検知" を探した recv_out.find() の戻り値より小さいこと。(最終 DATA の配信が切断検知より先であることの確認)
+        // [確認_正常系] - "fin-pending-ok" を探した recv_out.find() の戻り値が string::npos 以外であること。
+        EXPECT_NE(string::npos, data_pos);
+        // [確認_正常系] - "切断検知" を探した recv_out.find() の戻り値が string::npos 以外であること。
+        EXPECT_NE(string::npos, disc_pos);
+        // [確認_正常系] - "fin-pending-ok" を探した recv_out.find() の戻り値が "切断検知" を探した recv_out.find() の戻り値より小さいこと。(最終 DATA の配信が切断検知より先であることの確認)
+        EXPECT_LT(data_pos, disc_pos);
     }
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
@@ -794,9 +759,9 @@ TEST_F(porterSendRecvTest, fin_without_target_flag_disconnects_immediately)
     // [状態] - RECIEVER を起動する。
     recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "56"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - waitForChildOutput() の戻り値が成功であること。
+    ASSERT_TRUE(waitForChildOutput(recv_h_, "受信待機中", 5000));
 
     // Pre-Assert
 
@@ -807,8 +772,8 @@ TEST_F(porterSendRecvTest, fin_without_target_flag_disconnects_immediately)
     ASSERT_EQ(0, actual_ret_send_ping); // [状態確認] - send_udp_packet() の戻り値が 0 であること。
     // [手順] - RECIEVER が "接続確立" を出力するまで待機する。
     bool actual_ret_wait_26 = tryWaitForOutput(recv_h_, "接続確立", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_26); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_26);
 
     // [手順] - target フラグなしの FIN パケットを送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
     int actual_ret_send_fin = send_udp_packet(make_plain_fin_packet(56, 0x5601U, 4234, 8678, 0U, false), test_ports[0]);
@@ -821,20 +786,14 @@ TEST_F(porterSendRecvTest, fin_without_target_flag_disconnects_immediately)
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
-    ASSERT_TRUE(
-        actual_ret_wait_27); // [確認_正常系] - "切断検知" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "切断検知" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_27);
     {
         string recv_out = getStdout(recv_h_);
-        EXPECT_EQ(
-            (size_t)1,
-            count_occurrences(
-                recv_out,
-                "接続確立")); // [確認_正常系] - "接続確立" を数えた count_occurrences() の戻り値が 1 であること。(接続確立が 1 回だけ出力されることの確認)
-        EXPECT_EQ(
-            (size_t)1,
-            count_occurrences(
-                recv_out,
-                "切断検知")); // [確認_正常系] - "切断検知" を数えた count_occurrences() の戻り値が 1 であること。(FIN により切断検知が即時に 1 回出力されることの確認)
+        // [確認_正常系] - "接続確立" を数えた count_occurrences() の戻り値が 1 であること。(接続確立が 1 回だけ出力されることの確認)
+        EXPECT_EQ((size_t)1, count_occurrences(recv_out, "接続確立"));
+        // [確認_正常系] - "切断検知" を数えた count_occurrences() の戻り値が 1 であること。(FIN により切断検知が即時に 1 回出力されることの確認)
+        EXPECT_EQ((size_t)1, count_occurrences(recv_out, "切断検知"));
     }
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
@@ -852,9 +811,9 @@ TEST_F(porterSendRecvTest, fin_target_zero_wrap_is_handled_by_flag)
     // [状態] - RECIEVER を起動する。
     recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "57"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - waitForChildOutput() の戻り値が成功であること。
+    ASSERT_TRUE(waitForChildOutput(recv_h_, "受信待機中", 5000));
 
     // Pre-Assert
 
@@ -865,8 +824,8 @@ TEST_F(porterSendRecvTest, fin_target_zero_wrap_is_handled_by_flag)
     ASSERT_EQ(0, actual_ret_send_ping); // [状態確認] - send_udp_packet() の戻り値が 0 であること。
     // [手順] - RECIEVER が "接続確立" を出力するまで待機する。
     bool actual_ret_wait_29 = tryWaitForOutput(recv_h_, "接続確立", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_29); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_29);
 
     // [手順] - target が 0 に wrap した FIN (target フラグ付き) を送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
     int actual_ret_send_fin = send_udp_packet(make_plain_fin_packet(57, 0x5701U, 5234, 9678, 0U, true), test_ports[0]);
@@ -889,24 +848,20 @@ TEST_F(porterSendRecvTest, fin_target_zero_wrap_is_handled_by_flag)
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
-    ASSERT_TRUE(
-        actual_ret_wait_31); // [確認_正常系] - "切断検知" を待つ tryWaitForOutput() の戻り値が true であること。
-    EXPECT_EQ(
-        string::npos,
-        actual_ret_find_disc_early); // [確認_正常系] - "切断検知" を探した getStdout().find() の戻り値が string::npos であること。(最終 DATA 到着前は pending FIN のまま切断されないことの確認)
+    // [確認_正常系] - "切断検知" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_31);
+    // [確認_正常系] - "切断検知" を探した getStdout().find() の戻り値が string::npos であること。(最終 DATA 到着前は pending FIN のまま切断されないことの確認)
+    EXPECT_EQ(string::npos, actual_ret_find_disc_early);
     {
         string recv_out = getStdout(recv_h_);
         size_t data_pos = recv_out.find(payload);
         size_t disc_pos = recv_out.find("切断検知");
-        EXPECT_NE(
-            string::npos,
-            data_pos); // [確認_正常系] - "wrap-fin-target-zero" を探した recv_out.find() の戻り値が string::npos 以外であること。
-        EXPECT_NE(
-            string::npos,
-            disc_pos); // [確認_正常系] - "切断検知" を探した recv_out.find() の戻り値が string::npos 以外であること。(pending FIN が解消され切断検知が出力されることの確認)
-        EXPECT_LT(
-            data_pos,
-            disc_pos); // [確認_正常系] - "wrap-fin-target-zero" を探した recv_out.find() の戻り値が "切断検知" を探した recv_out.find() の戻り値より小さいこと。(最終 DATA の配信が切断検知より先であることの確認)
+        // [確認_正常系] - "wrap-fin-target-zero" を探した recv_out.find() の戻り値が string::npos 以外であること。
+        EXPECT_NE(string::npos, data_pos);
+        // [確認_正常系] - "切断検知" を探した recv_out.find() の戻り値が string::npos 以外であること。(pending FIN が解消され切断検知が出力されることの確認)
+        EXPECT_NE(string::npos, disc_pos);
+        // [確認_正常系] - "wrap-fin-target-zero" を探した recv_out.find() の戻り値が "切断検知" を探した recv_out.find() の戻り値より小さいこと。(最終 DATA の配信が切断検知より先であることの確認)
+        EXPECT_LT(data_pos, disc_pos);
     }
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
@@ -927,23 +882,25 @@ TEST_F(porterSendRecvTest, n1_close_after_single_send_delivers_before_disconnect
     // [状態] - RECIEVER (N:1 サーバー) を起動する。
     recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", server_config_path, "54"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - waitForChildOutput() の戻り値が成功であること。
+    ASSERT_TRUE(waitForChildOutput(recv_h_, "受信待機中", 5000));
 
     // [状態] - SENDER (クライアント) を起動する。
     send_h_ = startProcessAsync(send_path, {"sender", client_config_path, "54"}, makeOpts());
     ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        tryWaitForOutput(send_h_, "双方向モード", 5000)); // [状態] - SENDER が "双方向モード" を出力するまで待機する。
+    // [状態] - SENDER が "双方向モード" を出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
-    ASSERT_TRUE(
-        tryWaitForOutput(send_h_, "porter-test[sender:", 3000)); // [状態] - SENDER がプロンプトを出力するまで待機する。
+    ASSERT_TRUE(tryWaitForOutput(send_h_, "双方向モード", 5000));
+    // [状態] - SENDER がプロンプトを出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
-    ASSERT_TRUE(tryWaitForOutput(recv_h_, "接続確立", 3000)); // [状態] - 双方が "接続確立" を出力するまで待機する。
+    ASSERT_TRUE(tryWaitForOutput(send_h_, "porter-test[sender:", 3000));
+    // [状態] - 双方が "接続確立" を出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
-    ASSERT_TRUE(tryWaitForOutput(send_h_, "接続確立", 3000)); // [状態] - SENDER が "接続確立" を出力するまで待機する。
+    ASSERT_TRUE(tryWaitForOutput(recv_h_, "接続確立", 3000));
+    // [状態] - SENDER が "接続確立" を出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(tryWaitForOutput(send_h_, "接続確立", 3000));
 
     // Pre-Assert
 
@@ -953,8 +910,8 @@ TEST_F(porterSendRecvTest, n1_close_after_single_send_delivers_before_disconnect
     ASSERT_TRUE(actual_ret_write_payload); // [状態確認] - writeLineStdin() の戻り値が true であること。
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_37 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_37); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_37);
 
     // [手順] - 送信直後に SENDER のサービスを閉じるため、SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
@@ -971,24 +928,20 @@ TEST_F(porterSendRecvTest, n1_close_after_single_send_delivers_before_disconnect
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
-    ASSERT_TRUE(
-        actual_ret_wait_39); // [確認_正常系] - "切断検知" を待つ tryWaitForOutput() の戻り値が true であること。
-    EXPECT_EQ(
-        0,
-        actual_ret_send_exit); // [確認_正常系] - waitForExit() の戻り値が 0 であること。(SENDER の終了コードが 0 であることの確認)
+    // [確認_正常系] - "切断検知" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_39);
+    // [確認_正常系] - waitForExit() の戻り値が 0 であること。(SENDER の終了コードが 0 であることの確認)
+    EXPECT_EQ(0, actual_ret_send_exit);
     {
         string recv_out = getStdout(recv_h_);
         size_t data_pos = recv_out.find(payload);
         size_t disc_pos = recv_out.find("切断検知");
-        EXPECT_NE(
-            string::npos,
-            data_pos); // [確認_正常系] - "n1-fin-pending-ok" を探した recv_out.find() の戻り値が string::npos 以外であること。
-        EXPECT_NE(
-            string::npos,
-            disc_pos); // [確認_正常系] - "切断検知" を探した recv_out.find() の戻り値が string::npos 以外であること。
-        EXPECT_LT(
-            data_pos,
-            disc_pos); // [確認_正常系] - "n1-fin-pending-ok" を探した recv_out.find() の戻り値が "切断検知" を探した recv_out.find() の戻り値より小さいこと。(最終 DATA の配信が peer 解放より先であることの確認)
+        // [確認_正常系] - "n1-fin-pending-ok" を探した recv_out.find() の戻り値が string::npos 以外であること。
+        EXPECT_NE(string::npos, data_pos);
+        // [確認_正常系] - "切断検知" を探した recv_out.find() の戻り値が string::npos 以外であること。
+        EXPECT_NE(string::npos, disc_pos);
+        // [確認_正常系] - "n1-fin-pending-ok" を探した recv_out.find() の戻り値が "切断検知" を探した recv_out.find() の戻り値より小さいこと。(最終 DATA の配信が peer 解放より先であることの確認)
+        EXPECT_LT(data_pos, disc_pos);
     }
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
@@ -1007,9 +960,9 @@ TEST_F(porterSendRecvTest, n1_pending_fin_completion_keeps_receiver_running)
     // [状態] - INFO トレース付きで RECEIVER を起動する。
     recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "INFO", config_path, "58"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECEIVER が "受信待機中" を出力するまで待機する。
+    // [状態] - RECEIVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - waitForChildOutput() の戻り値が成功であること。
+    ASSERT_TRUE(waitForChildOutput(recv_h_, "受信待機中", 5000));
 
     // Pre-Assert
 
@@ -1020,8 +973,8 @@ TEST_F(porterSendRecvTest, n1_pending_fin_completion_keeps_receiver_running)
     ASSERT_EQ(0, actual_ret_send_ping1); // [状態確認] - send_udp_packet() の戻り値が 0 であること。
     // [手順] - RECIEVER が peer の "接続確立" を出力するまで待機する。
     bool actual_ret_wait_41 = tryWaitForOutput(recv_h_, "接続確立", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_41); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_41);
 
     // [手順] - 未到達の通番 1 を目標とする FIN を送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
     int actual_ret_send_fin = send_udp_packet(make_plain_fin_packet(58, 0x5801U, 6234, 10678, 1U, true), test_ports[0]);
@@ -1039,8 +992,8 @@ TEST_F(porterSendRecvTest, n1_pending_fin_completion_keeps_receiver_running)
     ASSERT_TRUE(actual_ret_wait_42); // [確認_正常系] - payload を待つ tryWaitForOutput() の戻り値が true であること。
     // [手順] - RECIEVER が pending FIN による peer の "切断検知" を出力するまで待機する。
     bool actual_ret_wait_43 = tryWaitForOutput(recv_h_, "切断検知", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_43); // [確認_正常系] - "切断検知" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "切断検知" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_43);
 
     // [手順] - 切断後に別セッションの PING を送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
     int actual_ret_send_ping2 =
@@ -1058,20 +1011,15 @@ TEST_F(porterSendRecvTest, n1_pending_fin_completion_keeps_receiver_running)
     int receiver_exit = waitForExit(recv_h_, 3000); // [手順] - RECEIVER が終了するまで待機する。
 
     // Assert
-    ASSERT_TRUE(
-        actual_ret_wait_44); // [確認_正常系] - recovery_payload を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - recovery_payload を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_44);
     string recv_out = getStdout(recv_h_);
-    EXPECT_EQ(
-        0,
-        receiver_exit); // [確認_正常系] - waitForExit() の戻り値が 0 であること。(FIN 完了後も RECEIVER が正常終了できることの確認)
-    EXPECT_NE(
-        string::npos,
-        recv_out.find(
-            payload)); // [確認_正常系] - "n1-pending-fin-complete" を探した recv_out.find() の戻り値が string::npos 以外であること。(pending FIN 完了前に最終 DATA が配信されることの確認)
-    EXPECT_NE(
-        string::npos,
-        recv_out.find(
-            recovery_payload)); // [確認_正常系] - "n1-after-fin" を探した recv_out.find() の戻り値が string::npos 以外であること。(peer 解放後に新しいセッションの DATA を受信できることの確認)
+    // [確認_正常系] - waitForExit() の戻り値が 0 であること。(FIN 完了後も RECEIVER が正常終了できることの確認)
+    EXPECT_EQ(0, receiver_exit);
+    // [確認_正常系] - "n1-pending-fin-complete" を探した recv_out.find() の戻り値が string::npos 以外であること。(pending FIN 完了前に最終 DATA が配信されることの確認)
+    EXPECT_NE(string::npos, recv_out.find(payload));
+    // [確認_正常系] - "n1-after-fin" を探した recv_out.find() の戻り値が string::npos 以外であること。(peer 解放後に新しいセッションの DATA を受信できることの確認)
+    EXPECT_NE(string::npos, recv_out.find(recovery_payload));
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
 
@@ -1091,9 +1039,9 @@ TEST_F(porterSendRecvTest, health_timeout_clears_pending_fin_before_new_session)
     // [状態] - RECIEVER を起動する。
     recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "55"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - waitForChildOutput() の戻り値が成功であること。
+    ASSERT_TRUE(waitForChildOutput(recv_h_, "受信待機中", 5000));
 
     // Pre-Assert
 
@@ -1104,8 +1052,8 @@ TEST_F(porterSendRecvTest, health_timeout_clears_pending_fin_before_new_session)
     ASSERT_EQ(0, actual_ret_send_first); // [状態確認] - send_udp_packet() の戻り値が 0 であること。
     // [手順] - RECIEVER が受信を出力するまで待機する。
     bool actual_ret_wait_46 = tryWaitForOutput(recv_h_, first_payload, 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_46); // [確認_正常系] - first_payload を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - first_payload を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_46);
 
     // [手順] - 未到達の target (通番 2) を指す FIN を送信し pending FIN 状態にするため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
     int actual_ret_send_fin = send_udp_packet(make_plain_fin_packet(55, 0x5501U, 3234, 7678, 2U, true), test_ports[0]);
@@ -1114,8 +1062,8 @@ TEST_F(porterSendRecvTest, health_timeout_clears_pending_fin_before_new_session)
     size_t actual_ret_find_disc_early = getStdout(recv_h_).find("切断検知");
     // [手順] - health timeout により RECIEVER が "切断検知" を出力するまで待機する。
     bool actual_ret_wait_47 = tryWaitForOutput(recv_h_, "切断検知", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_47); // [確認_正常系] - "切断検知" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "切断検知" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_47);
 
     // [手順] - 新しいセッション ID で DATA を送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
     int actual_ret_send_payload =
@@ -1132,24 +1080,16 @@ TEST_F(porterSendRecvTest, health_timeout_clears_pending_fin_before_new_session)
 
     // Assert
     ASSERT_TRUE(actual_ret_wait_48); // [確認_正常系] - payload を待つ tryWaitForOutput() の戻り値が true であること。
-    EXPECT_EQ(
-        string::npos,
-        actual_ret_find_disc_early); // [確認_正常系] - "切断検知" を探した getStdout().find() の戻り値が string::npos であること。(pending FIN の時点では切断されないことの確認)
+    // [確認_正常系] - "切断検知" を探した getStdout().find() の戻り値が string::npos であること。(pending FIN の時点では切断されないことの確認)
+    EXPECT_EQ(string::npos, actual_ret_find_disc_early);
     {
         string recv_out = getStdout(recv_h_);
-        EXPECT_NE(
-            string::npos,
-            recv_out.find(
-                first_payload)); // [確認_正常系] - "before-timeout-pending" を探した recv_out.find() の戻り値が string::npos 以外であること。(timeout 前の DATA が配信されていることの確認)
-        EXPECT_NE(
-            string::npos,
-            recv_out.find(
-                payload)); // [確認_正常系] - "after-timeout-ok" を探した recv_out.find() の戻り値が string::npos 以外であること。(新セッションの DATA が配信されていることの確認)
-        EXPECT_EQ(
-            (size_t)1,
-            count_occurrences(
-                recv_out,
-                "切断検知")); // [確認_正常系] - "切断検知" を数えた count_occurrences() の戻り値が 1 であること。(切断検知が timeout の 1 回だけで stale FIN が再発しないことの確認)
+        // [確認_正常系] - "before-timeout-pending" を探した recv_out.find() の戻り値が string::npos 以外であること。(timeout 前の DATA が配信されていることの確認)
+        EXPECT_NE(string::npos, recv_out.find(first_payload));
+        // [確認_正常系] - "after-timeout-ok" を探した recv_out.find() の戻り値が string::npos 以外であること。(新セッションの DATA が配信されていることの確認)
+        EXPECT_NE(string::npos, recv_out.find(payload));
+        // [確認_正常系] - "切断検知" を数えた count_occurrences() の戻り値が 1 であること。(切断検知が timeout の 1 回だけで stale FIN が再発しないことの確認)
+        EXPECT_EQ((size_t)1, count_occurrences(recv_out, "切断検知"));
     }
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
@@ -1167,16 +1107,16 @@ TEST_F(porterSendRecvTest, unicast_recent_data_defers_ping_until_last_data_inter
     // [状態] - RECIEVER を起動する。
     recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "14"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - waitForChildOutput() の戻り値が成功であること。
+    ASSERT_TRUE(waitForChildOutput(recv_h_, "受信待機中", 5000));
 
     // [状態] - SENDER を VERBOSE トレース付きで起動する。
     send_h_ = startProcessAsync(send_path, {"sender", "-l", "VERBOSE", config_path, "14"}, makeOpts());
     ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        tryWaitForOutput(send_h_, "porter-test[sender:", 5000)); // [状態] - SENDER がプロンプトを出力するまで待機する。
+    // [状態] - SENDER がプロンプトを出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(tryWaitForOutput(send_h_, "porter-test[sender:", 5000));
 
     // Pre-Assert
 
@@ -1190,8 +1130,8 @@ TEST_F(porterSendRecvTest, unicast_recent_data_defers_ping_until_last_data_inter
         actual_ret_wait_51); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
     // [手順] - RECIEVER が "ping-delay-1" を出力するまで待機する。
     bool actual_ret_wait_52 = tryWaitForOutput(recv_h_, "ping-delay-1", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_52); // [確認_正常系] - "ping-delay-1" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "ping-delay-1" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_52);
 
     sleep_ms(250); // [手順] - PING 周期の半分の 250 [ms] を指定して sleep_ms() を呼び出す。
     // [手順] - recent DATA を更新する 2 通目の送信コマンド "send ping-delay-2" と SENDER のハンドルを指定して writeLineStdin() を呼び出す。
@@ -1219,43 +1159,33 @@ TEST_F(porterSendRecvTest, unicast_recent_data_defers_ping_until_last_data_inter
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
-    ASSERT_TRUE(
-        actual_ret_wait_54); // [確認_正常系] - "ping-delay-2" を待つ tryWaitForOutput() の戻り値が true であること。
-    ASSERT_TRUE(
-        actual_ret_wait_suppress); // [確認_正常系] - "suppress PING due to recent DATA" を待つ wait_for_stderr() の戻り値が true であること。(recent DATA による PING 抑止トレースが出力されることの確認)
-    ASSERT_TRUE(
-        actual_ret_wait_ping); // [確認_正常系] - "health[service_id=14]: PING seq=" を待つ wait_for_stderr() の戻り値が true であること。(最後の DATA 基準で periodic PING が再開されることの確認)
+    // [確認_正常系] - "ping-delay-2" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_54);
+    // [確認_正常系] - "suppress PING due to recent DATA" を待つ wait_for_stderr() の戻り値が true であること。(recent DATA による PING 抑止トレースが出力されることの確認)
+    ASSERT_TRUE(actual_ret_wait_suppress);
+    // [確認_正常系] - "health[service_id=14]: PING seq=" を待つ wait_for_stderr() の戻り値が true であること。(最後の DATA 基準で periodic PING が再開されることの確認)
+    ASSERT_TRUE(actual_ret_wait_ping);
     {
         string send_err = getStderr(send_h_);
         size_t actual_ret_find_suppress = send_err.find("suppress PING due to recent DATA");
         size_t actual_ret_find_ping = send_err.find("health[service_id=14]: PING seq=");
-        EXPECT_NE(
-            string::npos,
-            actual_ret_find_suppress); // [確認_正常系] - "suppress PING due to recent DATA" を探した send_err.find() の戻り値が string::npos 以外であること。
-        EXPECT_NE(
-            string::npos,
-            actual_ret_find_ping); // [確認_正常系] - "health[service_id=14]: PING seq=" を探した send_err.find() の戻り値が string::npos 以外であること。
-        EXPECT_LT(
-            actual_ret_find_suppress,
-            actual_ret_find_ping); // [確認_正常系] - "suppress PING due to recent DATA" を探した send_err.find() の戻り値が "health[service_id=14]: PING seq=" を探した send_err.find() の戻り値より小さいこと。(抑止のトレースより前に periodic PING が送信されないことの確認)
+        // [確認_正常系] - "suppress PING due to recent DATA" を探した send_err.find() の戻り値が string::npos 以外であること。
+        EXPECT_NE(string::npos, actual_ret_find_suppress);
+        // [確認_正常系] - "health[service_id=14]: PING seq=" を探した send_err.find() の戻り値が string::npos 以外であること。
+        EXPECT_NE(string::npos, actual_ret_find_ping);
+        // [確認_正常系] - "suppress PING due to recent DATA" を探した send_err.find() の戻り値が "health[service_id=14]: PING seq=" を探した send_err.find() の戻り値より小さいこと。(抑止のトレースより前に periodic PING が送信されないことの確認)
+        EXPECT_LT(actual_ret_find_suppress, actual_ret_find_ping);
     }
-    EXPECT_EQ(
-        0,
-        actual_ret_send_exit); // [確認_正常系] - waitForExit() の戻り値が 0 であること。(SENDER の終了コードが 0 であることの確認)
+    // [確認_正常系] - waitForExit() の戻り値が 0 であること。(SENDER の終了コードが 0 であることの確認)
+    EXPECT_EQ(0, actual_ret_send_exit);
     {
         string recv_out = getStdout(recv_h_);
-        EXPECT_NE(
-            string::npos,
-            recv_out.find(
-                "接続確立")); // [確認_正常系] - "接続確立" を探した recv_out.find() の戻り値が string::npos 以外であること。
-        EXPECT_NE(
-            string::npos,
-            recv_out.find(
-                "ping-delay-1")); // [確認_正常系] - "ping-delay-1" を探した recv_out.find() の戻り値が string::npos 以外であること。(1 通目が配信されていることの確認)
-        EXPECT_NE(
-            string::npos,
-            recv_out.find(
-                "ping-delay-2")); // [確認_正常系] - "ping-delay-2" を探した recv_out.find() の戻り値が string::npos 以外であること。(2 通目が配信されていることの確認)
+        // [確認_正常系] - "接続確立" を探した recv_out.find() の戻り値が string::npos 以外であること。
+        EXPECT_NE(string::npos, recv_out.find("接続確立"));
+        // [確認_正常系] - "ping-delay-1" を探した recv_out.find() の戻り値が string::npos 以外であること。(1 通目が配信されていることの確認)
+        EXPECT_NE(string::npos, recv_out.find("ping-delay-1"));
+        // [確認_正常系] - "ping-delay-2" を探した recv_out.find() の戻り値が string::npos 以外であること。(2 通目が配信されていることの確認)
+        EXPECT_NE(string::npos, recv_out.find("ping-delay-2"));
     }
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
@@ -1273,42 +1203,42 @@ TEST_F(porterSendRecvTest, bidir_echo)
     // [状態] - RECIEVER を起動する。
     recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "20"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - waitForChildOutput() の戻り値が成功であること。
+    ASSERT_TRUE(waitForChildOutput(recv_h_, "受信待機中", 5000));
 
     // SENDER を起動して最初のプロンプトを待つ
     send_h_ = startProcessAsync(send_path, {"sender", config_path, "20"}, makeOpts()); // [状態] - SENDER を起動する。
     ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        tryWaitForOutput(send_h_, "双方向モード", 5000)); // [状態] - SENDER が "双方向モード" を出力するまで待機する。
+    // [状態] - SENDER が "双方向モード" を出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
-    ASSERT_TRUE(tryWaitForOutput(
-        send_h_, "porter-test[sender:", 3000)); // [状態] - SENDER が送信方法選択プロンプトを出力するまで待機する。
+    ASSERT_TRUE(tryWaitForOutput(send_h_, "双方向モード", 5000));
+    // [状態] - SENDER が送信方法選択プロンプトを出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(tryWaitForOutput(send_h_, "porter-test[sender:", 3000));
     /* UDP 双方向通信は各プロセスが PING を受信した時点で個別に接続確立となるため、
        RECIEVER と SENDER の両方の接続確立を待つ。 */
-    ASSERT_TRUE(
-        tryWaitForOutput(recv_h_, "接続確立", 3000)); // [状態] - RECIEVER が "接続確立" を出力するまで待機する。
+    // [状態] - RECIEVER が "接続確立" を出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
-    ASSERT_TRUE(tryWaitForOutput(send_h_, "接続確立", 3000)); // [状態] - SENDER が "接続確立" を出力するまで待機する。
+    ASSERT_TRUE(tryWaitForOutput(recv_h_, "接続確立", 3000));
+    // [状態] - SENDER が "接続確立" を出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(tryWaitForOutput(send_h_, "接続確立", 3000));
 
     // Pre-Assert
 
     // Act
     // [手順] - SENDER のハンドルと "bidir-test" の送信コマンドを指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_message = writeLineStdin(send_h_, "send bidir-test");
-    ASSERT_TRUE(actual_ret_write_message);
     // [状態確認] - "send bidir-test" を入力する writeLineStdin() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_write_message);
     // [手順] - SENDER が "送信完了。" を出力するまで待機する。
     bool actual_ret_wait_60 = tryWaitForOutput(send_h_, "送信完了。", 3000);
     ASSERT_TRUE(
         actual_ret_wait_60); // [確認_正常系] - "送信完了。" を待つ tryWaitForOutput() の戻り値が true であること。
     // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
-    ASSERT_TRUE(actual_ret_write_exit);
-    // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_write_exit); // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
 
     int send_exit = waitForExit(send_h_, 5000); // [手順] - SENDER が終了するまで待機する。
 
@@ -1321,17 +1251,13 @@ TEST_F(porterSendRecvTest, bidir_echo)
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
-    ASSERT_TRUE(
-        actual_ret_wait_61); // [確認_正常系] - "bidir-test" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "bidir-test" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_61);
     EXPECT_EQ(0, send_exit); // [確認_正常系] - SENDER の waitForExit() の戻り値が 0 であること。
-    EXPECT_EQ(
-        string::npos,
-        getStderr(send_h_).find(
-            "未接続のため送信できません")); // [確認_正常系] - "未接続のため送信できません" を探した getStderr().find() の戻り値が string::npos であること。
-    EXPECT_NE(
-        string::npos,
-        getStdout(recv_h_).find(
-            "bidir-test")); // [確認_正常系] - "bidir-test" を探した getStdout().find() の戻り値が string::npos 以外であること。
+    // [確認_正常系] - "未接続のため送信できません" を探した getStderr().find() の戻り値が string::npos であること。
+    EXPECT_EQ(string::npos, getStderr(send_h_).find("未接続のため送信できません"));
+    // [確認_正常系] - "bidir-test" を探した getStdout().find() の戻り値が string::npos 以外であること。
+    EXPECT_NE(string::npos, getStdout(recv_h_).find("bidir-test"));
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
 
@@ -1347,9 +1273,9 @@ TEST_F(porterSendRecvTest, encrypted_unicast_drops_plain_udp_packet)
     // [状態] - RECIEVER を起動する。
     recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "30"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - waitForChildOutput() の戻り値が成功であること。
+    ASSERT_TRUE(waitForChildOutput(recv_h_, "受信待機中", 5000));
 
     // Pre-Assert
 
@@ -1357,30 +1283,28 @@ TEST_F(porterSendRecvTest, encrypted_unicast_drops_plain_udp_packet)
     // [手順] - 平文の DATA パケット "plain-should-drop" を UDP で直接送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
     int actual_ret_send_packet =
         send_udp_packet(make_plain_data_packet(30, 0x1001U, 1234, 5678, 0U, "plain-should-drop"), test_ports[0]);
-    ASSERT_EQ(0, actual_ret_send_packet);
-    // [状態確認] - send_udp_packet() の戻り値が 0 であること。
-    sleep_ms(300); // [手順] - 破棄処理を待つため、300 ms を指定して sleep_ms() を呼び出す。
+    ASSERT_EQ(0, actual_ret_send_packet); // [状態確認] - send_udp_packet() の戻り値が 0 であること。
+    sleep_ms(300);                        // [手順] - 破棄処理を待つため、300 ms を指定して sleep_ms() を呼び出す。
 
     // [手順] - 暗号化設定の SENDER を起動するため、起動引数を指定して startProcessAsync() を呼び出す。
     send_h_ = startProcessAsync(send_path, {"sender", config_path, "30"}, makeOpts());
     ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_63 = tryWaitForOutput(send_h_, "porter-test[sender:", 5000);
-    ASSERT_TRUE(
-        actual_ret_wait_63); // [状態確認] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [状態確認] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_63);
 
     // [手順] - 暗号化経路で "encrypted-ok" を送信するため、SENDER のハンドルとコマンドを指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_message = writeLineStdin(send_h_, "send encrypted-ok");
-    ASSERT_TRUE(actual_ret_write_message);
     // [状態確認] - "send encrypted-ok" を入力する writeLineStdin() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_write_message);
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_64 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
     ASSERT_TRUE(
         actual_ret_wait_64); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
     // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
-    ASSERT_TRUE(actual_ret_write_exit);
-    // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_write_exit); // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
 
     int actual_ret_send_exit = waitForExit(send_h_, 5000); // [手順] - SENDER が終了するまで待機する。
 
@@ -1392,19 +1316,15 @@ TEST_F(porterSendRecvTest, encrypted_unicast_drops_plain_udp_packet)
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
-    ASSERT_TRUE(
-        actual_ret_wait_65); // [確認_正常系] - "encrypted-ok" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "encrypted-ok" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_65);
     EXPECT_EQ(0, actual_ret_send_exit); // [確認_正常系] - SENDER の waitForExit() の戻り値が 0 であること。
     {
         string recv_out = getStdout(recv_h_);
-        EXPECT_EQ(
-            string::npos,
-            recv_out.find(
-                "plain-should-drop")); // [確認_異常系] - "plain-should-drop" を探した recv_out.find() の戻り値が string::npos であること。
-        EXPECT_NE(
-            string::npos,
-            recv_out.find(
-                "encrypted-ok")); // [確認_正常系] - "encrypted-ok" を探した recv_out.find() の戻り値が string::npos 以外であること。
+        // [確認_異常系] - "plain-should-drop" を探した recv_out.find() の戻り値が string::npos であること。
+        EXPECT_EQ(string::npos, recv_out.find("plain-should-drop"));
+        // [確認_正常系] - "encrypted-ok" を探した recv_out.find() の戻り値が string::npos 以外であること。
+        EXPECT_NE(string::npos, recv_out.find("encrypted-ok"));
     }
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
@@ -1432,9 +1352,9 @@ TEST_F(porterSendRecvTest, encrypted_n1_bad_tag_does_not_consume_peer_slot)
     // [状態] - RECIEVER (N:1 サーバー) を起動する。
     recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", server_config_path, "50"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - waitForChildOutput() の戻り値が成功であること。
+    ASSERT_TRUE(waitForChildOutput(recv_h_, "受信待機中", 5000));
 
     // Pre-Assert
 
@@ -1442,9 +1362,8 @@ TEST_F(porterSendRecvTest, encrypted_n1_bad_tag_does_not_consume_peer_slot)
     // [手順] - 認証タグ不正の暗号化 PING パケットを UDP で直接送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
     int actual_ret_send_packet =
         send_udp_packet(make_invalid_encrypted_ping_packet(50, 0x2001U, 2234, 6678, 0U), test_ports[0]);
-    ASSERT_EQ(0, actual_ret_send_packet);
-    // [状態確認] - send_udp_packet() の戻り値が 0 であること。
-    sleep_ms(300); // [手順] - 破棄処理を待つため、300 ms を指定して sleep_ms() を呼び出す。
+    ASSERT_EQ(0, actual_ret_send_packet); // [状態確認] - send_udp_packet() の戻り値が 0 であること。
+    sleep_ms(300);                        // [手順] - 破棄処理を待つため、300 ms を指定して sleep_ms() を呼び出す。
 
     size_t actual_ret_find_connection = getStdout(recv_h_).find("接続確立");
 
@@ -1457,8 +1376,8 @@ TEST_F(porterSendRecvTest, encrypted_n1_bad_tag_does_not_consume_peer_slot)
         actual_ret_wait_67); // [状態確認] - "双方向モード" を待つ tryWaitForOutput() の戻り値が true であること。
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_68 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_68); // [状態確認] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [状態確認] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_68);
 
     /* 状態変化時の割り込み PING により、双方向 CONNECTED が 2 周期未満で成立することを確認する。 */
     /* TCP は接続確立の完了後に最初の PING 周期へ入るため、UDP より少し余裕を持たせる。 */
@@ -1468,21 +1387,20 @@ TEST_F(porterSendRecvTest, encrypted_n1_bad_tag_does_not_consume_peer_slot)
         actual_ret_wait_69); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
     // [手順] - SENDER が "接続確立" を出力するまで待機する。
     bool actual_ret_wait_70 = tryWaitForOutput(send_h_, "接続確立", 2800);
-    ASSERT_TRUE(
-        actual_ret_wait_70); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_70);
 
     // [手順] - 正規クライアントから "n1-secure-ok" を送信するため、SENDER のハンドルとコマンドを指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_message = writeLineStdin(send_h_, "send n1-secure-ok");
-    ASSERT_TRUE(actual_ret_write_message);
     // [状態確認] - "send n1-secure-ok" を入力する writeLineStdin() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_write_message);
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_71 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
     ASSERT_TRUE(
         actual_ret_wait_71); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
     // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
-    ASSERT_TRUE(actual_ret_write_exit);
-    // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_write_exit); // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
 
     int actual_ret_send_exit = waitForExit(send_h_, 5000); // [手順] - SENDER が終了するまで待機する。
 
@@ -1494,22 +1412,17 @@ TEST_F(porterSendRecvTest, encrypted_n1_bad_tag_does_not_consume_peer_slot)
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
-    ASSERT_TRUE(
-        actual_ret_wait_72); // [確認_正常系] - "n1-secure-ok" を待つ tryWaitForOutput() の戻り値が true であること。
-    EXPECT_EQ(
-        string::npos,
-        actual_ret_find_connection); // [確認_異常系] - タグ不正パケットの送信後に "接続確立" を探した getStdout().find() の戻り値が string::npos であること。
+    // [確認_正常系] - "n1-secure-ok" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_72);
+    // [確認_異常系] - タグ不正パケットの送信後に "接続確立" を探した getStdout().find() の戻り値が string::npos であること。
+    EXPECT_EQ(string::npos, actual_ret_find_connection);
     EXPECT_EQ(0, actual_ret_send_exit); // [確認_正常系] - SENDER の waitForExit() の戻り値が 0 であること。
     {
         string recv_out = getStdout(recv_h_);
-        EXPECT_NE(
-            string::npos,
-            recv_out.find(
-                "接続確立")); // [確認_正常系] - "接続確立" を探した recv_out.find() の戻り値が string::npos 以外であること。(peer slot が消費されず正規クライアントが接続できることの確認)
-        EXPECT_NE(
-            string::npos,
-            recv_out.find(
-                "n1-secure-ok")); // [確認_正常系] - "n1-secure-ok" を探した recv_out.find() の戻り値が string::npos 以外であること。
+        // [確認_正常系] - "接続確立" を探した recv_out.find() の戻り値が string::npos 以外であること。(peer slot が消費されず正規クライアントが接続できることの確認)
+        EXPECT_NE(string::npos, recv_out.find("接続確立"));
+        // [確認_正常系] - "n1-secure-ok" を探した recv_out.find() の戻り値が string::npos 以外であること。
+        EXPECT_NE(string::npos, recv_out.find("n1-secure-ok"));
     }
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
@@ -1529,9 +1442,9 @@ TEST_F(porterSendRecvTest, n1_initial_plain_data_does_not_consume_peer_slot)
     // [状態] - RECIEVER (N:1 サーバー) を起動する。
     recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", server_config_path, "52"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - waitForChildOutput() の戻り値が成功であること。
+    ASSERT_TRUE(waitForChildOutput(recv_h_, "受信待機中", 5000));
 
     // Pre-Assert
 
@@ -1539,9 +1452,8 @@ TEST_F(porterSendRecvTest, n1_initial_plain_data_does_not_consume_peer_slot)
     // [手順] - 未知 peer からの初回 DATA "plain-n1-drop" を UDP で直接送信するため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
     int actual_ret_send_packet =
         send_udp_packet(make_plain_data_packet(52, 0x3001U, 3234, 7678, 0U, "plain-n1-drop"), test_ports[0]);
-    ASSERT_EQ(0, actual_ret_send_packet);
-    // [状態確認] - send_udp_packet() の戻り値が 0 であること。
-    sleep_ms(300); // [手順] - 破棄処理を待つため、300 ms を指定して sleep_ms() を呼び出す。
+    ASSERT_EQ(0, actual_ret_send_packet); // [状態確認] - send_udp_packet() の戻り値が 0 であること。
+    sleep_ms(300);                        // [手順] - 破棄処理を待つため、300 ms を指定して sleep_ms() を呼び出す。
 
     size_t actual_ret_find_connection = getStdout(recv_h_).find("接続確立");
     size_t actual_ret_find_plain = getStdout(recv_h_).find("plain-n1-drop");
@@ -1563,21 +1475,20 @@ TEST_F(porterSendRecvTest, n1_initial_plain_data_does_not_consume_peer_slot)
         actual_ret_wait_76); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
     // [手順] - SENDER が "接続確立" を出力するまで待機する。
     bool actual_ret_wait_77 = tryWaitForOutput(send_h_, "接続確立", 5000);
-    ASSERT_TRUE(
-        actual_ret_wait_77); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_77);
 
     // [手順] - 正規クライアントから "n1-after-ping-ok" を送信するため、SENDER のハンドルとコマンドを指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_message = writeLineStdin(send_h_, "send n1-after-ping-ok");
-    ASSERT_TRUE(actual_ret_write_message);
     // [状態確認] - "send n1-after-ping-ok" を入力する writeLineStdin() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_write_message);
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_78 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
     ASSERT_TRUE(
         actual_ret_wait_78); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
     // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
-    ASSERT_TRUE(actual_ret_write_exit);
-    // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_write_exit); // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
 
     int actual_ret_send_exit = waitForExit(send_h_, 5000); // [手順] - SENDER が終了するまで待機する。
 
@@ -1589,25 +1500,19 @@ TEST_F(porterSendRecvTest, n1_initial_plain_data_does_not_consume_peer_slot)
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
-    ASSERT_TRUE(
-        actual_ret_wait_79); // [確認_正常系] - "n1-after-ping-ok" を待つ tryWaitForOutput() の戻り値が true であること。
-    EXPECT_EQ(
-        string::npos,
-        actual_ret_find_connection); // [確認_異常系] - 初回 DATA の送信後に "接続確立" を探した getStdout().find() の戻り値が string::npos であること。
-    EXPECT_EQ(
-        string::npos,
-        actual_ret_find_plain); // [確認_異常系] - 初回 DATA の送信後に "plain-n1-drop" を探した getStdout().find() の戻り値が string::npos であること。
+    // [確認_正常系] - "n1-after-ping-ok" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_79);
+    // [確認_異常系] - 初回 DATA の送信後に "接続確立" を探した getStdout().find() の戻り値が string::npos であること。
+    EXPECT_EQ(string::npos, actual_ret_find_connection);
+    // [確認_異常系] - 初回 DATA の送信後に "plain-n1-drop" を探した getStdout().find() の戻り値が string::npos であること。
+    EXPECT_EQ(string::npos, actual_ret_find_plain);
     EXPECT_EQ(0, actual_ret_send_exit); // [確認_正常系] - SENDER の waitForExit() の戻り値が 0 であること。
     {
         string recv_out = getStdout(recv_h_);
-        EXPECT_EQ(
-            string::npos,
-            recv_out.find(
-                "plain-n1-drop")); // [確認_異常系] - "plain-n1-drop" を探した recv_out.find() の戻り値が string::npos であること。
-        EXPECT_NE(
-            string::npos,
-            recv_out.find(
-                "n1-after-ping-ok")); // [確認_正常系] - "n1-after-ping-ok" を探した recv_out.find() の戻り値が string::npos 以外であること。(peer slot が消費されず正規クライアントが通信できることの確認)
+        // [確認_異常系] - "plain-n1-drop" を探した recv_out.find() の戻り値が string::npos であること。
+        EXPECT_EQ(string::npos, recv_out.find("plain-n1-drop"));
+        // [確認_正常系] - "n1-after-ping-ok" を探した recv_out.find() の戻り値が string::npos 以外であること。(peer slot が消費されず正規クライアントが通信できることの確認)
+        EXPECT_NE(string::npos, recv_out.find("n1-after-ping-ok"));
     }
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
@@ -1629,19 +1534,19 @@ TEST_F(porterSendRecvTest, encrypted_n1_client_reaches_connected_before_send)
     // [状態] - RECIEVER (N:1 サーバー) を起動する。
     recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", server_config_path, "51"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - waitForChildOutput() の戻り値が成功であること。
+    ASSERT_TRUE(waitForChildOutput(recv_h_, "受信待機中", 5000));
 
     // [状態] - SENDER (クライアント) を起動する。
     send_h_ = startProcessAsync(send_path, {"sender", client_config_path, "51"}, makeOpts());
     ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        tryWaitForOutput(send_h_, "双方向モード", 5000)); // [状態] - SENDER が "双方向モード" を出力するまで待機する。
+    // [状態] - SENDER が "双方向モード" を出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
-    ASSERT_TRUE(
-        tryWaitForOutput(send_h_, "porter-test[sender:", 3000)); // [状態] - SENDER がプロンプトを出力するまで待機する。
+    ASSERT_TRUE(tryWaitForOutput(send_h_, "双方向モード", 5000));
+    // [状態] - SENDER がプロンプトを出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(tryWaitForOutput(send_h_, "porter-test[sender:", 3000));
 
     // Pre-Assert
 
@@ -1652,21 +1557,20 @@ TEST_F(porterSendRecvTest, encrypted_n1_client_reaches_connected_before_send)
         actual_ret_wait_83); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
     // [手順] - クライアント側の SENDER が "接続確立" を出力するまで待機する。
     bool actual_ret_wait_84 = tryWaitForOutput(send_h_, "接続確立", 2800);
-    ASSERT_TRUE(
-        actual_ret_wait_84); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_84);
 
     // [手順] - CONNECTED 後に "n1-connected-ok" を送信するため、SENDER のハンドルとコマンドを指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_message = writeLineStdin(send_h_, "send n1-connected-ok");
-    ASSERT_TRUE(actual_ret_write_message);
     // [状態確認] - "send n1-connected-ok" を入力する writeLineStdin() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_write_message);
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_85 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
     ASSERT_TRUE(
         actual_ret_wait_85); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
     // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
-    ASSERT_TRUE(actual_ret_write_exit);
-    // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_write_exit); // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
 
     int actual_ret_send_exit = waitForExit(send_h_, 5000); // [手順] - SENDER が終了するまで待機する。
 
@@ -1678,19 +1582,15 @@ TEST_F(porterSendRecvTest, encrypted_n1_client_reaches_connected_before_send)
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
-    ASSERT_TRUE(
-        actual_ret_wait_86); // [確認_正常系] - "n1-connected-ok" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "n1-connected-ok" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_86);
     EXPECT_EQ(0, actual_ret_send_exit); // [確認_正常系] - SENDER の waitForExit() の戻り値が 0 であること。
     {
         string recv_out = getStdout(recv_h_);
-        EXPECT_NE(
-            string::npos,
-            recv_out.find(
-                "接続確立")); // [確認_正常系] - "接続確立" を探した recv_out.find() の戻り値が string::npos 以外であること。
-        EXPECT_NE(
-            string::npos,
-            recv_out.find(
-                "n1-connected-ok")); // [確認_正常系] - "n1-connected-ok" を探した recv_out.find() の戻り値が string::npos 以外であること。
+        // [確認_正常系] - "接続確立" を探した recv_out.find() の戻り値が string::npos 以外であること。
+        EXPECT_NE(string::npos, recv_out.find("接続確立"));
+        // [確認_正常系] - "n1-connected-ok" を探した recv_out.find() の戻り値が string::npos 以外であること。
+        EXPECT_NE(string::npos, recv_out.find("n1-connected-ok"));
     }
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
@@ -1707,16 +1607,16 @@ TEST_F(porterSendRecvTest, encrypted_tcp_bidir_stays_healthy_and_receives)
     // [状態] - RECIEVER を起動する。
     recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "60"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - waitForChildOutput() の戻り値が成功であること。
+    ASSERT_TRUE(waitForChildOutput(recv_h_, "受信待機中", 5000));
 
     // [状態] - SENDER を VERBOSE トレース付きで起動する。
     send_h_ = startProcessAsync(send_path, {"sender", "-l", "VERBOSE", config_path, "60"}, makeOpts());
     ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        tryWaitForOutput(send_h_, "porter-test[sender:", 5000)); // [状態] - SENDER がプロンプトを出力するまで待機する。
+    // [状態] - SENDER がプロンプトを出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(tryWaitForOutput(send_h_, "porter-test[sender:", 5000));
 
     // Pre-Assert
 
@@ -1727,13 +1627,13 @@ TEST_F(porterSendRecvTest, encrypted_tcp_bidir_stays_healthy_and_receives)
         actual_ret_wait_89); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
     // [手順] - SENDER が "接続確立" を出力するまで待機する。
     bool actual_ret_wait_90 = tryWaitForOutput(send_h_, "接続確立", 2800);
-    ASSERT_TRUE(
-        actual_ret_wait_90); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_90);
 
     // [手順] - ヘルス チェック経過後に "tcp-encrypted-ok" を送信するため、SENDER のハンドルとコマンドを指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_message = writeLineStdin(send_h_, "send tcp-encrypted-ok");
-    ASSERT_TRUE(actual_ret_write_message);
     // [状態確認] - "send tcp-encrypted-ok" を入力する writeLineStdin() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_write_message);
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_91 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
     ASSERT_TRUE(
@@ -1746,8 +1646,7 @@ TEST_F(porterSendRecvTest, encrypted_tcp_bidir_stays_healthy_and_receives)
     bool actual_ret_wait_92 = tryWaitForOutput(recv_h_, "tcp-encrypted-ok", 5000);
     // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
-    ASSERT_TRUE(actual_ret_write_exit);
-    // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_write_exit); // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
 
     int actual_ret_send_exit = waitForExit(send_h_, 5000); // [手順] - SENDER が終了するまで待機する。
 
@@ -1756,19 +1655,15 @@ TEST_F(porterSendRecvTest, encrypted_tcp_bidir_stays_healthy_and_receives)
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
-    ASSERT_TRUE(
-        actual_ret_wait_92); // [確認_正常系] - "tcp-encrypted-ok" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "tcp-encrypted-ok" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_92);
     EXPECT_EQ(0, actual_ret_send_exit); // [確認_正常系] - SENDER の waitForExit() の戻り値が 0 であること。
     {
         string recv_out = getStdout(recv_h_);
-        EXPECT_NE(
-            string::npos,
-            recv_out.find(
-                "接続確立")); // [確認_正常系] - "接続確立" を探した recv_out.find() の戻り値が string::npos 以外であること。
-        EXPECT_NE(
-            string::npos,
-            recv_out.find(
-                "tcp-encrypted-ok")); // [確認_正常系] - "tcp-encrypted-ok" を探した recv_out.find() の戻り値が string::npos 以外であること。(ヘルス チェック経過後も暗号化 TCP で受信できることの確認)
+        // [確認_正常系] - "接続確立" を探した recv_out.find() の戻り値が string::npos 以外であること。
+        EXPECT_NE(string::npos, recv_out.find("接続確立"));
+        // [確認_正常系] - "tcp-encrypted-ok" を探した recv_out.find() の戻り値が string::npos 以外であること。(ヘルス チェック経過後も暗号化 TCP で受信できることの確認)
+        EXPECT_NE(string::npos, recv_out.find("tcp-encrypted-ok"));
     }
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
@@ -1788,9 +1683,9 @@ TEST_F(porterSendRecvTest, tcp_bidir_connects_without_periodic_health_ping)
     // [状態] - RECIEVER を起動する。
     recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "61"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - waitForChildOutput() の戻り値が成功であること。
+    ASSERT_TRUE(waitForChildOutput(recv_h_, "受信待機中", 5000));
 
     // Pre-Assert
 
@@ -1808,21 +1703,20 @@ TEST_F(porterSendRecvTest, tcp_bidir_connects_without_periodic_health_ping)
         actual_ret_wait_95); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
     // [手順] - SENDER が "接続確立" を出力するまで待機する。
     bool actual_ret_wait_96 = tryWaitForOutput(send_h_, "接続確立", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_96); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_96);
 
     // [手順] - "tcp-before-connected" を送信するため、SENDER のハンドルとコマンドを指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_message = writeLineStdin(send_h_, "send tcp-before-connected");
-    ASSERT_TRUE(actual_ret_write_message);
     // [状態確認] - "send tcp-before-connected" を入力する writeLineStdin() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_write_message);
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_97 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
     ASSERT_TRUE(
         actual_ret_wait_97); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
     // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
-    ASSERT_TRUE(actual_ret_write_exit);
-    // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_write_exit); // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
 
     int actual_ret_send_exit = waitForExit(send_h_, 5000); // [手順] - SENDER が終了するまで待機する。
 
@@ -1834,21 +1728,15 @@ TEST_F(porterSendRecvTest, tcp_bidir_connects_without_periodic_health_ping)
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
-    ASSERT_TRUE(
-        actual_ret_wait_98); // [確認_正常系] - "tcp-before-connected" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "tcp-before-connected" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_98);
     EXPECT_EQ(0, actual_ret_send_exit); // [確認_正常系] - SENDER の waitForExit() の戻り値が 0 であること。
-    EXPECT_EQ(
-        string::npos,
-        getStderr(send_h_).find(
-            "未接続のため送信できません")); // [確認_正常系] - "未接続のため送信できません" を探した getStderr().find() の戻り値が string::npos であること。
-    EXPECT_NE(
-        string::npos,
-        getStdout(recv_h_).find(
-            "接続確立")); // [確認_正常系] - "接続確立" を探した getStdout().find() の戻り値が string::npos 以外であること。(bootstrap PING だけで接続確立できることの確認)
-    EXPECT_NE(
-        string::npos,
-        getStdout(recv_h_).find(
-            "tcp-before-connected")); // [確認_正常系] - "tcp-before-connected" を探した getStdout().find() の戻り値が string::npos 以外であること。
+    // [確認_正常系] - "未接続のため送信できません" を探した getStderr().find() の戻り値が string::npos であること。
+    EXPECT_EQ(string::npos, getStderr(send_h_).find("未接続のため送信できません"));
+    // [確認_正常系] - "接続確立" を探した getStdout().find() の戻り値が string::npos 以外であること。(bootstrap PING だけで接続確立できることの確認)
+    EXPECT_NE(string::npos, getStdout(recv_h_).find("接続確立"));
+    // [確認_正常系] - "tcp-before-connected" を探した getStdout().find() の戻り値が string::npos 以外であること。
+    EXPECT_NE(string::npos, getStdout(recv_h_).find("tcp-before-connected"));
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
 
@@ -1865,20 +1753,22 @@ TEST_F(porterSendRecvTest, tcp_bidir_without_periodic_health_ping_ignores_timeou
     // [状態] - RECIEVER を起動する。
     recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "62"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - waitForChildOutput() の戻り値が成功であること。
+    ASSERT_TRUE(waitForChildOutput(recv_h_, "受信待機中", 5000));
 
     // [状態] - SENDER を VERBOSE トレース付きで起動する。
     send_h_ = startProcessAsync(send_path, {"sender", "-l", "VERBOSE", config_path, "62"}, makeOpts());
     ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        tryWaitForOutput(send_h_, "porter-test[sender:", 5000)); // [状態] - SENDER がプロンプトを出力するまで待機する。
+    // [状態] - SENDER がプロンプトを出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
-    ASSERT_TRUE(tryWaitForOutput(recv_h_, "接続確立", 3000)); // [状態] - 双方が "接続確立" を出力するまで待機する。
+    ASSERT_TRUE(tryWaitForOutput(send_h_, "porter-test[sender:", 5000));
+    // [状態] - 双方が "接続確立" を出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
-    ASSERT_TRUE(tryWaitForOutput(send_h_, "接続確立", 3000)); // [状態] - SENDER が "接続確立" を出力するまで待機する。
+    ASSERT_TRUE(tryWaitForOutput(recv_h_, "接続確立", 3000));
+    // [状態] - SENDER が "接続確立" を出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(tryWaitForOutput(send_h_, "接続確立", 3000));
 
     // Pre-Assert
 
@@ -1887,16 +1777,15 @@ TEST_F(porterSendRecvTest, tcp_bidir_without_periodic_health_ping_ignores_timeou
 
     // [手順] - timeout 経過後に "tcp-timeout-ignored" を送信するため、SENDER のハンドルとコマンドを指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_message = writeLineStdin(send_h_, "send tcp-timeout-ignored");
-    ASSERT_TRUE(actual_ret_write_message);
     // [状態確認] - "send tcp-timeout-ignored" を入力する writeLineStdin() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_write_message);
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_103 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
     ASSERT_TRUE(
         actual_ret_wait_103); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
     // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
-    ASSERT_TRUE(actual_ret_write_exit);
-    // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_write_exit); // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
 
     int actual_ret_send_exit = waitForExit(send_h_, 5000); // [手順] - SENDER が終了するまで待機する。
 
@@ -1908,21 +1797,15 @@ TEST_F(porterSendRecvTest, tcp_bidir_without_periodic_health_ping_ignores_timeou
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
-    ASSERT_TRUE(
-        actual_ret_wait_104); // [確認_正常系] - "tcp-timeout-ignored" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "tcp-timeout-ignored" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_104);
     EXPECT_EQ(0, actual_ret_send_exit); // [確認_正常系] - SENDER の waitForExit() の戻り値が 0 であること。
-    EXPECT_EQ(
-        string::npos,
-        getStderr(send_h_).find(
-            "PING timeout")); // [確認_正常系] - SENDER の "PING timeout" を探した getStderr().find() の戻り値が string::npos であること。
-    EXPECT_EQ(
-        string::npos,
-        getStderr(recv_h_).find(
-            "PING timeout")); // [確認_正常系] - RECIEVER の "PING timeout" を探した getStderr().find() の戻り値が string::npos であること。
-    EXPECT_NE(
-        string::npos,
-        getStdout(recv_h_).find(
-            "tcp-timeout-ignored")); // [確認_正常系] - "tcp-timeout-ignored" を探した getStdout().find() の戻り値が string::npos 以外であること。(timeout 経過後も接続が維持され配信されることの確認)
+    // [確認_正常系] - SENDER の "PING timeout" を探した getStderr().find() の戻り値が string::npos であること。
+    EXPECT_EQ(string::npos, getStderr(send_h_).find("PING timeout"));
+    // [確認_正常系] - RECIEVER の "PING timeout" を探した getStderr().find() の戻り値が string::npos であること。
+    EXPECT_EQ(string::npos, getStderr(recv_h_).find("PING timeout"));
+    // [確認_正常系] - "tcp-timeout-ignored" を探した getStdout().find() の戻り値が string::npos 以外であること。(timeout 経過後も接続が維持され配信されることの確認)
+    EXPECT_NE(string::npos, getStdout(recv_h_).find("tcp-timeout-ignored"));
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
 
@@ -1947,33 +1830,33 @@ TEST_F(porterSendRecvTest, send_binary_file_and_recv_saves)
     // [状態] - RECIEVER を起動する。
     recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "10"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - waitForChildOutput() の戻り値が成功であること。
+    ASSERT_TRUE(waitForChildOutput(recv_h_, "受信待機中", 5000));
 
     // SENDER を起動してプロンプトを待つ
     send_h_ = startProcessAsync(send_path, {"sender", config_path, "10"}, makeOpts()); // [状態] - SENDER を起動する。
     ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(tryWaitForOutput(
-        send_h_, "porter-test[sender:", 5000)); // [状態] - SENDER が送信方法選択プロンプトを出力するまで待機する。
+    // [状態] - SENDER が送信方法選択プロンプトを出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(tryWaitForOutput(send_h_, "porter-test[sender:", 5000));
 
     // Pre-Assert
 
     // Act
     // [手順] - SENDER のハンドルとバイナリ ファイル送信コマンドを指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_file = writeLineStdin(send_h_, string("file ") + bin_path);
-    ASSERT_TRUE(actual_ret_write_file);
     // [状態確認] - バイナリ ファイル送信コマンドを入力する writeLineStdin() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_write_file);
     // [手順] - SENDER が "ファイル送信完了" を出力するまで待機する。
     bool actual_ret_wait_107 = tryWaitForOutput(send_h_, "ファイル送信完了", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_107); // [確認_正常系] - "ファイル送信完了" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "ファイル送信完了" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_107);
 
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_108 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_108); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_108);
 
     // [手順] - RECIEVER が保存メッセージを出力するまで待機する。
     bool actual_ret_wait_109 = tryWaitForOutput(recv_h_, "バイナリ データを保存しました", 3000);
@@ -1989,18 +1872,14 @@ TEST_F(porterSendRecvTest, send_binary_file_and_recv_saves)
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
-    ASSERT_TRUE(
-        actual_ret_wait_109); // [確認_正常系] - "バイナリ データを保存しました" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "バイナリ データを保存しました" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_109);
     string recv_out = getStdout(recv_h_);
     EXPECT_EQ(0, send_exit); // [確認_正常系] - SENDER の waitForExit() の戻り値が 0 であること。
-    EXPECT_NE(
-        string::npos,
-        recv_out.find(
-            "バイナリ データを保存しました")); // [確認_正常系] - "バイナリ データを保存しました" を探した recv_out.find() の戻り値が string::npos 以外であること。
-    EXPECT_NE(
-        string::npos,
-        recv_out.find(
-            "受信 (16 バイト)")); // [確認_正常系] - "受信 (16 バイト)" を探した recv_out.find() の戻り値が string::npos 以外であること。
+    // [確認_正常系] - "バイナリ データを保存しました" を探した recv_out.find() の戻り値が string::npos 以外であること。
+    EXPECT_NE(string::npos, recv_out.find("バイナリ データを保存しました"));
+    // [確認_正常系] - "受信 (16 バイト)" を探した recv_out.find() の戻り値が string::npos 以外であること。
+    EXPECT_NE(string::npos, recv_out.find("受信 (16 バイト)"));
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
 
@@ -2017,28 +1896,28 @@ TEST_F(porterSendRecvTest, send_text_still_displays_as_text)
     // [状態] - RECIEVER を起動する。
     recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "10"}, makeOpts());
     ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(
-        waitForChildOutput(recv_h_, "受信待機中", 5000)); // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
     // [状態確認] - waitForChildOutput() の戻り値が成功であること。
+    ASSERT_TRUE(waitForChildOutput(recv_h_, "受信待機中", 5000));
 
     // SENDER を起動してプロンプトを待つ
     send_h_ = startProcessAsync(send_path, {"sender", config_path, "10"}, makeOpts()); // [状態] - SENDER を起動する。
     ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(tryWaitForOutput(
-        send_h_, "porter-test[sender:", 5000)); // [状態] - SENDER が送信方法選択プロンプトを出力するまで待機する。
+    // [状態] - SENDER が送信方法選択プロンプトを出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(tryWaitForOutput(send_h_, "porter-test[sender:", 5000));
 
     // Pre-Assert
 
     // Act
     // [手順] - SENDER のハンドルとテキスト メッセージ "Hello Text" の送信コマンドを指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_message = writeLineStdin(send_h_, "send Hello Text");
-    ASSERT_TRUE(actual_ret_write_message);
     // [状態確認] - "send Hello Text" を入力する writeLineStdin() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_write_message);
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_112 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_112); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_112);
 
     // [手順] - RECIEVER が "Hello Text" を出力するまで待機する。
     bool actual_ret_wait_113 = tryWaitForOutput(recv_h_, "Hello Text", 3000);
@@ -2054,18 +1933,14 @@ TEST_F(porterSendRecvTest, send_text_still_displays_as_text)
     waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
 
     // Assert
-    ASSERT_TRUE(
-        actual_ret_wait_113); // [確認_正常系] - "Hello Text" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "Hello Text" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_113);
     string recv_out = getStdout(recv_h_);
     EXPECT_EQ(0, send_exit); // [確認_正常系] - SENDER の waitForExit() の戻り値が 0 であること。
-    EXPECT_NE(
-        string::npos,
-        recv_out.find(
-            "Hello Text")); // [確認_正常系] - "Hello Text" を探した recv_out.find() の戻り値が string::npos 以外であること。
-    EXPECT_EQ(
-        string::npos,
-        recv_out.find(
-            "バイナリ データを保存しました")); // [確認_正常系] - "バイナリ データを保存しました" を探した recv_out.find() の戻り値が string::npos であること。
+    // [確認_正常系] - "Hello Text" を探した recv_out.find() の戻り値が string::npos 以外であること。
+    EXPECT_NE(string::npos, recv_out.find("Hello Text"));
+    // [確認_正常系] - "バイナリ データを保存しました" を探した recv_out.find() の戻り値が string::npos であること。
+    EXPECT_EQ(string::npos, recv_out.find("バイナリ データを保存しました"));
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
 
@@ -2087,17 +1962,17 @@ TEST_F(porterSendRecvTest, send_file_too_large_fails)
     // SENDER を起動してプロンプトを待つ (RECIEVER は不要: 送信されないため)
     send_h_ = startProcessAsync(send_path, {"sender", config_path, "10"}, makeOpts()); // [状態] - SENDER を起動する。
     ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
-    ASSERT_TRUE(tryWaitForOutput(
-        send_h_, "porter-test[sender:", 5000)); // [状態] - SENDER が送信方法選択プロンプトを出力するまで待機する。
+    // [状態] - SENDER が送信方法選択プロンプトを出力するまで待機する。
     // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(tryWaitForOutput(send_h_, "porter-test[sender:", 5000));
 
     // Pre-Assert
 
     // Act
     // [手順] - SENDER のハンドルとサイズ超過ファイルの送信コマンドを指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_file = writeLineStdin(send_h_, string("file ") + large_path);
-    ASSERT_TRUE(actual_ret_write_file);
     // [状態確認] - サイズ超過ファイルの送信コマンドを入力する writeLineStdin() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_write_file);
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_115 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
 
@@ -2107,15 +1982,12 @@ TEST_F(porterSendRecvTest, send_file_too_large_fails)
     int send_exit = waitForExit(send_h_, 5000); // [手順] - SENDER が終了するまで待機する。
 
     // Assert
-    ASSERT_TRUE(
-        actual_ret_wait_115); // [確認_異常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_異常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_115);
     string send_err = getStderr(send_h_);
-    EXPECT_EQ(
-        0,
-        send_exit); // [確認_正常系] - SENDER の waitForExit() の戻り値が 0 であること。(エラーがループ内で処理されたことの確認)
-    EXPECT_NE(
-        string::npos,
-        send_err.find(
-            "最大送信サイズ")); // [確認_異常系] - "最大送信サイズ" を探した send_err.find() の戻り値が string::npos 以外であること。
+    // [確認_正常系] - SENDER の waitForExit() の戻り値が 0 であること。(エラーがループ内で処理されたことの確認)
+    EXPECT_EQ(0, send_exit);
+    // [確認_異常系] - "最大送信サイズ" を探した send_err.find() の戻り値が string::npos 以外であること。
+    EXPECT_NE(string::npos, send_err.find("最大送信サイズ"));
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]

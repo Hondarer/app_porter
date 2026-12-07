@@ -20,12 +20,12 @@ TEST(potrHandleTest, close_waits_for_reference_and_rejects_late_entries)
 {
     // Arrange
     potr_context ctx = {};
-    ASSERT_EQ(POTR_OK, potr_internal_handle_prepare(&ctx));
     // [状態確認] - potr_internal_handle_prepare() が成功すること。
+    ASSERT_EQ(POTR_OK, potr_internal_handle_prepare(&ctx));
     potr_context *handle = potr_internal_handle_public(&ctx);
     potr_context *active = nullptr;
-    ASSERT_EQ(POTR_OK, potr_internal_handle_acquire(handle, &active));
     // [状態確認] - 先行 API の使用中参照を確保できること。
+    ASSERT_EQ(POTR_OK, potr_internal_handle_acquire(handle, &active));
     std::atomic<int> close_ret(POTR_ERR_UNKNOWN);
     std::atomic<bool> finished(false);
     int late_ret = POTR_OK;
@@ -76,8 +76,7 @@ TEST(potrHandleTest, closed_value_is_not_reused)
     // Arrange
     potr_context first = {};
     potr_context second = {};
-    ASSERT_EQ(POTR_OK, potr_internal_handle_prepare(&first));
-    // [状態確認] - 最初のハンドルを準備できること。
+    ASSERT_EQ(POTR_OK, potr_internal_handle_prepare(&first)); // [状態確認] - 最初のハンドルを準備できること。
     potr_context *old_handle = potr_internal_handle_public(&first);
     potr_context *resolved = nullptr;
     // Pre-Assert
@@ -93,9 +92,9 @@ TEST(potrHandleTest, closed_value_is_not_reused)
     // [手順] - 新しいハンドルを作成した後に古い値を使用する。
     // Assert
     EXPECT_EQ(POTR_OK, initial); // [確認_正常系] - 最初の終了処理を受け付けること。
-    EXPECT_EQ(POTR_ERR_INVALID_HANDLE,
-              closed_again);      // [確認_異常系] - 終了後の close を無効ハンドルとして拒否すること。
-    EXPECT_EQ(POTR_OK, prepared); // [確認_正常系] - 新しいハンドルを準備できること。
+    // [確認_異常系] - 終了後の close を無効ハンドルとして拒否すること。
+    EXPECT_EQ(POTR_ERR_INVALID_HANDLE, closed_again);
+    EXPECT_EQ(POTR_OK, prepared);                                // [確認_正常系] - 新しいハンドルを準備できること。
     EXPECT_NE(old_handle, potr_internal_handle_public(&second)); // [確認_正常系] - 終了済みの公開値を再利用しないこと。
     EXPECT_EQ(POTR_ERR_INVALID_HANDLE, stale); // [確認_異常系] - 古い値から新しいコンテキストへ到達しないこと。
     // Cleanup
@@ -108,8 +107,7 @@ TEST(potrHandleTest, fatal_error_rejects_normal_operation_but_allows_close)
 {
     // Arrange
     potr_context ctx = {};
-    ASSERT_EQ(POTR_OK, potr_internal_handle_prepare(&ctx));
-    // [状態確認] - ハンドルを準備できること。
+    ASSERT_EQ(POTR_OK, potr_internal_handle_prepare(&ctx)); // [状態確認] - ハンドルを準備できること。
     potr_context *handle = potr_internal_handle_public(&ctx);
     potr_context *resolved = nullptr;
     cplat_atomic_store_i32(&ctx.fatal_error, POTR_ERR_OUT_OF_MEMORY, CPLAT_MEMORY_ORDER_RELEASE);
@@ -119,10 +117,9 @@ TEST(potrHandleTest, fatal_error_rejects_normal_operation_but_allows_close)
     int actual_ret_close = potr_internal_handle_begin_close(handle, &resolved);
     // [手順] - 異常状態で通常操作と close を要求する。
     // Assert
-    EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, actual_ret_normal);
     // [確認_異常系] - 通常操作を通知継続不能の原因で拒否すること。
-    EXPECT_EQ(POTR_OK, actual_ret_close);
-    // [確認_正常系] - close による資源回収を受け付けること。
+    EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, actual_ret_normal);
+    EXPECT_EQ(POTR_OK, actual_ret_close); // [確認_正常系] - close による資源回収を受け付けること。
     // Cleanup
     potr_internal_handle_end_close(&ctx);
     potr_internal_handle_discard(&ctx);
@@ -138,33 +135,34 @@ TEST(potrHandleTest, tcp_close_deadline_timeout_aborts_queue_and_requests_close_
     ctx.service.type = POTR_TYPE_TCP;
     ctx.global.tcp_close_timeout.value = cplat_timespan{0, 50000000};
     ctx.global.tcp_close_timeout.control = POTR_TIME_CONTROL_VALUE;
-    ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&ctx.send_queue.mutex));
     // [状態] - 送信キューのミューテックスを生成する。
     // [状態確認] - cplat_local_lock_create() の戻り値が CPLAT_OK であること。
-    ASSERT_EQ(CPLAT_OK, cplat_condvar_create(&ctx.send_queue.not_empty));
+    ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&ctx.send_queue.mutex));
     // [状態] - 送信キューの not_empty 条件変数を生成する。
     // [状態確認] - cplat_condvar_create() の戻り値が CPLAT_OK であること。
-    ASSERT_EQ(CPLAT_OK, cplat_condvar_create(&ctx.send_queue.not_full));
+    ASSERT_EQ(CPLAT_OK, cplat_condvar_create(&ctx.send_queue.not_empty));
     // [状態] - 送信キューの not_full 条件変数を生成する。
     // [状態確認] - cplat_condvar_create() の戻り値が CPLAT_OK であること。
-    ASSERT_EQ(CPLAT_OK, cplat_condvar_create(&ctx.send_queue.progress));
+    ASSERT_EQ(CPLAT_OK, cplat_condvar_create(&ctx.send_queue.not_full));
     // [状態] - 送信キューの progress 条件変数を生成する。
     // [状態確認] - cplat_condvar_create() の戻り値が CPLAT_OK であること。
-    ASSERT_EQ(CPLAT_OK, cplat_condvar_create(&ctx.send_queue.drained));
+    ASSERT_EQ(CPLAT_OK, cplat_condvar_create(&ctx.send_queue.progress));
     // [状態] - 送信キューの drained 条件変数を生成する。
     // [状態確認] - cplat_condvar_create() の戻り値が CPLAT_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_handle_prepare(&ctx));
+    ASSERT_EQ(CPLAT_OK, cplat_condvar_create(&ctx.send_queue.drained));
     // [状態] - ハンドルを準備する。
     // [状態確認] - potr_internal_handle_prepare() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_handle_prepare(&ctx));
     potr_context *handle = potr_internal_handle_public(&ctx);
     potr_context *active = nullptr;
-    ASSERT_EQ(POTR_OK, potr_internal_handle_acquire(handle, &active));
     // [状態] - 先行 API の使用中参照を確保する。
     // [状態確認] - potr_internal_handle_acquire() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_handle_acquire(handle, &active));
 
     std::promise<void> abort_called;
-    ON_CALL(mock_porter, potr_internal_tcp_close_deadline_publish(&ctx)).WillByDefault(Return());
     // [状態] - potr_internal_tcp_close_deadline_publish() から戻るように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_tcp_close_deadline_publish(&ctx)).WillByDefault(Return());
+    // [状態] - potr_internal_tcp_close_remaining() から、has_out に 1、rem_out に 0 を設定して POTR_ERR_TIMEOUT を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_tcp_close_remaining(&ctx, _, _))
         .WillByDefault(
             [](potr_context *, int *has_out, cplat_timespan *rem_out)
@@ -179,17 +177,16 @@ TEST(potrHandleTest, tcp_close_deadline_timeout_aborts_queue_and_requests_close_
                 }
                 return POTR_ERR_TIMEOUT;
             });
-    // [状態] - potr_internal_tcp_close_remaining() から、has_out に 1、rem_out に 0 を設定して POTR_ERR_TIMEOUT を返すように既定動作を設定する。
 
     // Pre-Assert
     {
         InSequence seq;
-        EXPECT_CALL(mock_porter, potr_internal_tcp_close_deadline_publish(&ctx)).Times(1);
         // [Pre-Assert確認_正常系] - potr_internal_tcp_close_deadline_publish() が ctx のアドレスを指定して 1 回呼び出されること。
-        EXPECT_CALL(mock_porter, potr_internal_tcp_conn_request_close_all(&ctx))
-            .WillOnce([&](potr_context *) { abort_called.set_value(); });
+        EXPECT_CALL(mock_porter, potr_internal_tcp_close_deadline_publish(&ctx)).Times(1);
         // [Pre-Assert確認_正常系] - potr_internal_tcp_conn_request_close_all() が ctx のアドレスを指定して 1 回呼び出されること。
         // [Pre-Assert手順] - potr_internal_tcp_conn_request_close_all() から、abort_called に完了を通知して戻る。
+        EXPECT_CALL(mock_porter, potr_internal_tcp_conn_request_close_all(&ctx))
+            .WillOnce([&](potr_context *) { abort_called.set_value(); });
     }
 
     // Act
@@ -200,20 +197,19 @@ TEST(potrHandleTest, tcp_close_deadline_timeout_aborts_queue_and_requests_close_
             potr_context *closing = nullptr;
             close_ret = potr_internal_handle_begin_close(handle, &closing);
         });
-    ASSERT_EQ(std::future_status::ready, abort_called.get_future().wait_for(std::chrono::seconds(5)));
     // [状態確認] - abort_called の完了を 5 秒以内に待てること。
+    ASSERT_EQ(std::future_status::ready, abort_called.get_future().wait_for(std::chrono::seconds(5)));
     potr_internal_handle_release(active);
     closer.join();
 
     // Assert
-    EXPECT_EQ(POTR_OK, close_ret);
-    // [確認_正常系] - close_ret が POTR_OK であること。
-    EXPECT_EQ(POTR_ERR_TIMEOUT, ctx.send_queue.failure);
+    EXPECT_EQ(POTR_OK, close_ret); // [確認_正常系] - close_ret が POTR_OK であること。
     // [確認_異常系] - ctx.send_queue.failure が POTR_ERR_TIMEOUT であること。
-    EXPECT_EQ(1, cplat_atomic_load_i32(&ctx.tcp_close_timed_out, CPLAT_MEMORY_ORDER_ACQUIRE));
+    EXPECT_EQ(POTR_ERR_TIMEOUT, ctx.send_queue.failure);
     // [確認_正常系] - ctx.tcp_close_timed_out を読んだ cplat_atomic_load_i32() の戻り値が 1 であること。
-    EXPECT_EQ(1, cplat_atomic_load_i32(&ctx.tcp_publish_stopped, CPLAT_MEMORY_ORDER_ACQUIRE));
+    EXPECT_EQ(1, cplat_atomic_load_i32(&ctx.tcp_close_timed_out, CPLAT_MEMORY_ORDER_ACQUIRE));
     // [確認_正常系] - ctx.tcp_publish_stopped を読んだ cplat_atomic_load_i32() の戻り値が 1 であること。
+    EXPECT_EQ(1, cplat_atomic_load_i32(&ctx.tcp_publish_stopped, CPLAT_MEMORY_ORDER_ACQUIRE));
 
     // Cleanup
     potr_internal_handle_end_close(&ctx);

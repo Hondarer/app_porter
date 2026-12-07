@@ -102,15 +102,15 @@ TEST(potrConfigListServiceIdsTest, returnsInvalidArgumentWhenParameterIsNull)
         nullptr); // [手順] - count に nullptr を指定して potr_config_list_service_ids() を呼び出す。
 
     // Assert
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret_null_path);
     // [確認_異常系] - config_path が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret_null_path);
     EXPECT_EQ(nullptr, ids_after_null_path); // [確認_異常系] - 失敗時に *ids が nullptr になること。
     EXPECT_EQ(0U, count_after_null_path);    // [確認_異常系] - 失敗時に *count が 0 になること。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret_null_ids);
     // [確認_異常系] - ids が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret_null_ids);
     EXPECT_EQ(0U, count_after_null_ids); // [確認_異常系] - ids が nullptr の場合に *count が 0 になること。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret_null_count);
     // [確認_異常系] - count が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret_null_count);
     EXPECT_EQ(nullptr, ids); // [確認_異常系] - count が nullptr の場合に *ids が nullptr になること。
 }
 
@@ -125,9 +125,9 @@ TEST(potrConfigListServiceIdsTest, returnsIoErrorWhenFileCannotBeOpened)
     size_t count = 5U;
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_fopen(StrEq("missing.jsonc"), StrEq("rb"), nullptr))
-        .WillOnce(Return(nullptr)); // [Pre-Assert確認_異常系] - cplat_fopen() がバイナリ モード "rb" で呼ばれること。
-                                    // [Pre-Assert手順] - nullptr を返す。
+    // [Pre-Assert確認_異常系] - cplat_fopen() がバイナリ モード "rb" で呼ばれること。
+    // [Pre-Assert手順] - nullptr を返す。
+    EXPECT_CALL(mock_cplat, cplat_fopen(StrEq("missing.jsonc"), StrEq("rb"), nullptr)).WillOnce(Return(nullptr));
 
     // Act
     int actual_ret = potr_config_list_service_ids("missing.jsonc", &ids, &count);
@@ -158,8 +158,8 @@ TEST(potrConfigListServiceIdsTest, listsOnlyServiceSectionsAndExpandsBeyondDefau
     // [状態] - 70 個の service 定義を含む JSONC を用意する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_fopen(StrEq("config.jsonc"), StrEq("rb"), nullptr)).Times(1);
     // [Pre-Assert確認_正常系] - cplat_fopen() が "rb" で 1 回呼ばれること。
+    EXPECT_CALL(mock_cplat, cplat_fopen(StrEq("config.jsonc"), StrEq("rb"), nullptr)).Times(1);
 
     // Act
     int actual_ret = potr_config_list_service_ids("config.jsonc", &ids, &count);
@@ -232,10 +232,10 @@ TEST(potrConfigListServiceIdsTest, rejectsNonCanonicalAndDuplicateServiceIds)
     // [手順] - 非正規 ID と重複 ID を含む設定をそれぞれ列挙する。
 
     // Assert
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
-              ret_bad);          // [確認_異常系] - 先頭ゼロ付き ID で POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_EQ(nullptr, ids_bad); // [確認_異常系] - 非正規 ID 失敗時に *ids が nullptr であること。
-    EXPECT_EQ(0U, count_bad);    // [確認_異常系] - 非正規 ID 失敗時に *count が 0 であること。
+    // [確認_異常系] - 先頭ゼロ付き ID で POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_bad);
+    EXPECT_EQ(nullptr, ids_bad);                 // [確認_異常系] - 非正規 ID 失敗時に *ids が nullptr であること。
+    EXPECT_EQ(0U, count_bad);                    // [確認_異常系] - 非正規 ID 失敗時に *count が 0 であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_dup); // [確認_異常系] - 重複 ID で POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(nullptr, ids);                     // [確認_異常系] - 重複 ID 失敗時に *ids が nullptr であること。
     EXPECT_EQ(0U, count);                        // [確認_異常系] - 重複 ID 失敗時に *count が 0 であること。
@@ -256,11 +256,11 @@ TEST(potrConfigListServiceIdsTest, returnsOutOfMemoryWhenResultArrayAllocationFa
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_malloc(_))
         .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_malloc() が任意の回数呼び出されること。
+    // [Pre-Assert確認_異常系] - 結果配列の cplat_malloc() が POTR_MAX_SERVICES 件分で呼ばれること。
+    // [Pre-Assert手順] - nullptr を返す。
     EXPECT_CALL(mock_cplat, cplat_malloc((size_t)POTR_MAX_SERVICES * sizeof(int64_t)))
         .WillOnce(Return(nullptr))
         .RetiresOnSaturation();
-    // [Pre-Assert確認_異常系] - 結果配列の cplat_malloc() が POTR_MAX_SERVICES 件分で呼ばれること。
-    // [Pre-Assert手順] - nullptr を返す。
 
     // Act
     int actual_ret = potr_config_list_service_ids(
@@ -269,10 +269,9 @@ TEST(potrConfigListServiceIdsTest, returnsOutOfMemoryWhenResultArrayAllocationFa
     size_t count_doc_oom = 7U;
 
     // Pre-Assert_2
-    EXPECT_CALL(mock_cplat, cplat_malloc(4096U))
-        .WillOnce(
-            Return(nullptr)); // [Pre-Assert確認_異常系] - cplat_malloc() が 4096 を指定して 1 回呼び出されること。
-                              // [Pre-Assert手順] - cplat_malloc() から nullptr を返す。
+    // [Pre-Assert確認_異常系] - cplat_malloc() が 4096 を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - cplat_malloc() から nullptr を返す。
+    EXPECT_CALL(mock_cplat, cplat_malloc(4096U)).WillOnce(Return(nullptr));
 
     // Act_2
     int ret_doc_oom = potr_config_list_service_ids(
@@ -283,8 +282,8 @@ TEST(potrConfigListServiceIdsTest, returnsOutOfMemoryWhenResultArrayAllocationFa
     EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, actual_ret); // [確認_異常系] - 配列確保失敗で POTR_ERR_OUT_OF_MEMORY であること。
     EXPECT_EQ(nullptr, ids);                       // [確認_異常系] - 失敗時に *ids が nullptr であること。
     EXPECT_EQ(0U, count);                          // [確認_異常系] - 失敗時に *count が 0 であること。
-    EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY,
-              ret_doc_oom);          // [確認_異常系] - 文書読込 OOM でも POTR_ERR_OUT_OF_MEMORY であること。
+    // [確認_異常系] - 文書読込 OOM でも POTR_ERR_OUT_OF_MEMORY であること。
+    EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, ret_doc_oom);
     EXPECT_EQ(nullptr, ids_doc_oom); // [確認_異常系] - 文書読込 OOM 時に *ids が nullptr であること。
     EXPECT_EQ(0U, count_doc_oom);    // [確認_異常系] - 文書読込 OOM 時に *count が 0 であること。
 }

@@ -47,12 +47,12 @@ class porterSendRecvPathGroupReportTest : public testing::Test
     // [サブ手順 名前=porterSendRecvPathGroupReportTest.SetUp]
     void SetUp() override
     {
-        ASSERT_TRUE(
-            allocateTestPorts(2U, ports)); // [状態] - 送信元と宛先のポートを allocateTestPorts() で 2 個払い出す。
+        // [状態] - 送信元と宛先のポートを allocateTestPorts() で 2 個払い出す。
         // [状態確認] - allocateTestPorts() の戻り値が true であること。
-        ASSERT_TRUE(
-            porter_test_start_error_trace()); // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
+        ASSERT_TRUE(allocateTestPorts(2U, ports));
+        // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
         // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
+        ASSERT_TRUE(porter_test_start_error_trace());
     }
     // [サブ手順終了]
 
@@ -61,13 +61,11 @@ class porterSendRecvPathGroupReportTest : public testing::Test
     {
         if (sender != nullptr)
         {
-            EXPECT_EQ(POTR_OK, potr_service_close(sender));
-            // [状態確認] - 送信者を終了できること。
+            EXPECT_EQ(POTR_OK, potr_service_close(sender)); // [状態確認] - 送信者を終了できること。
         }
         if (receiver != nullptr)
         {
-            EXPECT_EQ(POTR_OK, potr_service_close(receiver));
-            // [状態確認] - 受信者を終了できること。
+            EXPECT_EQ(POTR_OK, potr_service_close(receiver)); // [状態確認] - 受信者を終了できること。
         }
         if (observer != CPLAT_INVALID_SOCKET)
         {
@@ -114,17 +112,17 @@ TEST_F(porterSendRecvPathGroupReportTest, receiver_reports_select_reachable_grou
         report_test_messages.clear();
     }
     // [状態] - 最優先経路は観測ソケットだけに届き、porter 受信者は下位経路だけで受信する。
-    ASSERT_EQ(CPLAT_OK, cplat_ipv4_parse("127.0.0.1", &observer_address.address));
     // [状態確認] - 観測アドレスを解決できること。
+    ASSERT_EQ(CPLAT_OK, cplat_ipv4_parse("127.0.0.1", &observer_address.address));
     observer_address.port = cplat_hton16(source.dst_port);
-    ASSERT_EQ(CPLAT_OK, cplat_socket_open(CPLAT_SOCKET_UDP, &observer, nullptr));
     // [状態確認] - 最優先経路の観測ソケットを作成できること。
-    ASSERT_EQ(CPLAT_OK, cplat_socket_bind(observer, &observer_address, nullptr));
+    ASSERT_EQ(CPLAT_OK, cplat_socket_open(CPLAT_SOCKET_UDP, &observer, nullptr));
     // [状態確認] - 最優先経路の宛先を観測できること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &destination, POTR_ROLE_RECEIVER, report_test_receive, &receiver));
+    ASSERT_EQ(CPLAT_OK, cplat_socket_bind(observer, &observer_address, nullptr));
     // [状態確認] - 2 経路の受信者を起動できること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &source, POTR_ROLE_SENDER, nullptr, &sender));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &destination, POTR_ROLE_RECEIVER, report_test_receive, &receiver));
     // [状態確認] - 2 グループの送信者を起動できること。
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &source, POTR_ROLE_SENDER, nullptr, &sender));
     bool delivered = false;
     bool primary_received_data = false;
     int actual_ret = POTR_OK;

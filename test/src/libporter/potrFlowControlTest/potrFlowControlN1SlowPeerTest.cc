@@ -292,8 +292,8 @@ TEST_F(potrFlowControlN1SlowPeerTest, accum_reaches_grace_and_collects_slow_peer
     EXPECT_EQ(1200U, next_before); // [確認_正常系] - 次回確認時刻が猶予時間到達時刻 1200 であること。
     ASSERT_EQ(1U, count_at_grace); // [確認_正常系] - 猶予時間到達で切断対象が 1 件になること。
     EXPECT_EQ(10U, slow_peers[0]); // [確認_正常系] - 切断対象がピア 10 であること。
-    EXPECT_EQ(200U,
-              flow_test_timespan_to_ms(slow_accum[0])); // [確認_正常系] - 報告される積算時間が 200 [ms] であること。
+    // [確認_正常系] - 報告される積算時間が 200 [ms] であること。
+    EXPECT_EQ(200U, flow_test_timespan_to_ms(slow_accum[0]));
 }
 // [サブ手順参照 名前=potrFlowControlN1SlowPeerTest.TearDown]
 
@@ -329,14 +329,12 @@ TEST_F(potrFlowControlN1SlowPeerTest, stopping_peers_exceeding_limit_suppresses_
     size_t count_after_grace = collect_slow(slow_peers, slow_accum, &next_check);
     // [手順] - 全体停止が終わった後の単独停止を 200 [ms] 積算する。
     // Assert
-    EXPECT_EQ(0U, count_over_limit);
-    // [確認_正常系] - 同時停止数が上限を超えている間は切断対象が 0 件であること。
-    EXPECT_EQ(0, flow_test_timespan_to_nanoseconds(clamped_accum));
+    EXPECT_EQ(0U, count_over_limit); // [確認_正常系] - 同時停止数が上限を超えている間は切断対象が 0 件であること。
     // [確認_正常系] - 全体が遅い間の積算が 0 のままであること。
-    EXPECT_EQ(0U, count_within_limit);
-    // [確認_正常系] - 同時停止数が上限以下に戻った直後はまだ切断しないこと。
-    ASSERT_EQ(1U, count_after_grace); // [確認_正常系] - 単独停止の猶予時間で切断対象が 1 件になること。
-    EXPECT_EQ(10U, slow_peers[0]);    // [確認_正常系] - 残った止める状態のピア 10 が切断対象になること。
+    EXPECT_EQ(0, flow_test_timespan_to_nanoseconds(clamped_accum));
+    EXPECT_EQ(0U, count_within_limit); // [確認_正常系] - 同時停止数が上限以下に戻った直後はまだ切断しないこと。
+    ASSERT_EQ(1U, count_after_grace);  // [確認_正常系] - 単独停止の猶予時間で切断対象が 1 件になること。
+    EXPECT_EQ(10U, slow_peers[0]);     // [確認_正常系] - 残った止める状態のピア 10 が切断対象になること。
 }
 // [サブ手順参照 名前=potrFlowControlN1SlowPeerTest.TearDown]
 
@@ -381,16 +379,16 @@ TEST_F(potrFlowControlN1SlowPeerTest, recovery_decays_accum_and_clears_blocking_
     size_t count_after_remark = collect_slow(slow_peers, slow_accum, &next_check);
 
     // Assert
+    // [確認_正常系] - 450 [ms] 回復後に積算が 450 単位相当であること。
     EXPECT_EQ(flow_test_timespan_to_nanoseconds(flow_test_timespan_from_units(450U)),
-              flow_test_timespan_to_nanoseconds(
-                  mid_accum));  // [確認_正常系] - 450 [ms] 回復後に積算が 450 単位相当であること。
+              flow_test_timespan_to_nanoseconds(mid_accum));
     EXPECT_EQ(1, mid_blocking); // [確認_正常系] - 積算が残っている間は妨げの記録が維持されること。
-    EXPECT_EQ(0, flow_test_timespan_to_nanoseconds(
-                     cleared_accum));         // [確認_正常系] - 合計 900 [ms] 回復後に積算が 0 に戻ること。
+    // [確認_正常系] - 合計 900 [ms] 回復後に積算が 0 に戻ること。
+    EXPECT_EQ(0, flow_test_timespan_to_nanoseconds(cleared_accum));
     EXPECT_EQ(0, cleared_blocking);           // [確認_正常系] - 積算が 0 に戻った時点で妨げの記録が消えること。
     EXPECT_EQ(0, blocking_peers_after_clear); // [確認_正常系] - flow_blocking_peers が 0 に戻ること。
-    EXPECT_EQ(0U, count_without_remark);
     // [確認_正常系] - 記録消去後に再停止しても、再度の妨げ記録までは切断対象にならないこと。
+    EXPECT_EQ(0U, count_without_remark);
     ASSERT_EQ(1U, count_after_remark); // [確認_正常系] - count_after_remark が 1 であること。
     EXPECT_EQ(10U, slow_peers[0]);     // [確認_正常系] - 妨げを再記録すると、そこから猶予時間後に切断対象になること。
 }
@@ -518,14 +516,14 @@ TEST_F(potrFlowControlN1SlowPeerTest, short_stops_accumulate_on_release_and_all_
     // Assert
     for (size_t cycle = 0U; cycle < 5U; cycle++)
     {
+        // [確認_正常系] - 解除で起きた判定でも直前の 40 [ms] を加算し、1 周期で 340 単位相当ずつ増えること。(確認 5 回)
         EXPECT_EQ(flow_test_timespan_to_nanoseconds(flow_test_timespan_from_units((cycle + 1U) * (40U * 9U - 20U))),
                   flow_test_timespan_to_nanoseconds(cycle_accum[cycle]));
-        // [確認_正常系] - 解除で起きた判定でも直前の 40 [ms] を加算し、1 周期で 340 単位相当ずつ増えること。(確認 5 回)
     }
     EXPECT_EQ(0U, count_all_slow); // [確認_正常系] - 全体が遅い間は切断対象にならないこと。
-    EXPECT_EQ(
-        flow_test_timespan_to_nanoseconds(flow_test_timespan_from_units(1700U)),
-        flow_test_timespan_to_nanoseconds(accum_all_slow)); // [確認_正常系] - 全体が遅い間は既存の積算を据え置くこと。
+    // [確認_正常系] - 全体が遅い間は既存の積算を据え置くこと。
+    EXPECT_EQ(flow_test_timespan_to_nanoseconds(flow_test_timespan_from_units(1700U)),
+              flow_test_timespan_to_nanoseconds(accum_all_slow));
     ASSERT_EQ(1U, count_at_grace); // [確認_正常系] - 単独停止へ戻った後に残りの積算で切断対象になること。
     EXPECT_EQ(10U, slow_peers[0]); // [確認_正常系] - 切断対象がピア 10 であること。
 }
@@ -544,10 +542,10 @@ TEST_F(potrFlowControlN1SlowPeerTest, slow_peer_reject_within_duration_and_accep
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
         .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
+    // [Pre-Assert確認_正常系] - 期間内のパケット破棄の INFO 出力がセッションごとに最初の 1 回だけであること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_INFO, nullptr,
                                                    HasSubstr("ignoring packets from disconnected slow peer")))
         .Times(1);
-    // [Pre-Assert確認_正常系] - 期間内のパケット破棄の INFO 出力がセッションごとに最初の 1 回だけであること。
     // Act
     (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
     potr_internal_flow_control_slow_peer_record_locked(&ctx, session_id, &session_ts,
@@ -642,8 +640,8 @@ TEST_F(potrFlowControlN1SlowPeerTest, slow_peer_reject_table_full_overwrites_old
     int newest_rejected = potr_internal_flow_control_slow_peer_rejected_locked(&ctx, newest_id, &base_ts, check_at);
     cplat_local_lock_unlock(ctx.peers_mutex);
     // Assert
-    EXPECT_EQ((size_t)POTR_FLOW_SLOW_PEER_REJECT_MAX, count);
     // [確認_正常系] - 有効な記録数が表の上限のままであること。
+    EXPECT_EQ((size_t)POTR_FLOW_SLOW_PEER_REJECT_MAX, count);
     EXPECT_EQ(0, oldest_rejected); // [確認_正常系] - 最も古い記録 (1000) が上書きされて受け入れ (0) になること。
     EXPECT_EQ(1, second_rejected); // [確認_正常系] - 2 番目に古い記録 (1001) は保持されて拒否 (1) されること。
     EXPECT_EQ(1, newest_rejected); // [確認_正常系] - 新しく追加した記録が保持されて拒否 (1) されること。
@@ -673,10 +671,10 @@ TEST_F(potrFlowControlN1SlowPeerTest, slow_peer_reaccepted_and_slow_again_is_dis
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
         .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
+    // [Pre-Assert確認_正常系] - 1 回目と 2 回目の拒否期間で、破棄の INFO 出力がそれぞれ 1 回ずつ出ること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_INFO, nullptr,
                                                    HasSubstr("ignoring packets from disconnected slow peer")))
         .Times(2);
-    // [Pre-Assert確認_正常系] - 1 回目と 2 回目の拒否期間で、破棄の INFO 出力がそれぞれ 1 回ずつ出ること。
     // Act
     now = flow_test_monotonic_from_ms(1200U);
     size_t first_count = collect_slow(slow_peers, slow_accum, &next_check);

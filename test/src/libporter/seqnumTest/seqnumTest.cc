@@ -42,10 +42,10 @@ TEST(seqnumTest, includesFirstAndLastSequenceNumbers)
         window_size); // [手順] - ウィンドウ末尾の通番を指定して potr_internal_seqnum_in_window() を呼び出す。
 
     // Assert
-    EXPECT_EQ(1,
-              first_result); // [確認_正常系] - 先頭に対する potr_internal_seqnum_in_window() の戻り値が 1 であること。
-    EXPECT_EQ(1,
-              last_result); // [確認_正常系] - 末尾に対する potr_internal_seqnum_in_window() の戻り値が 1 であること。
+    // [確認_正常系] - 先頭に対する potr_internal_seqnum_in_window() の戻り値が 1 であること。
+    EXPECT_EQ(1, first_result);
+    // [確認_正常系] - 末尾に対する potr_internal_seqnum_in_window() の戻り値が 1 であること。
+    EXPECT_EQ(1, last_result);
 }
 
 // ウィンドウ直後と直前を範囲外と判定することの確認
@@ -66,10 +66,10 @@ TEST(seqnumTest, excludesSequenceNumbersImmediatelyOutsideWindow)
         window_size); // [手順] - ウィンドウ直前の通番を指定して potr_internal_seqnum_in_window() を呼び出す。
 
     // Assert
-    EXPECT_EQ(0,
-              after_result); // [確認_正常系] - 直後に対する potr_internal_seqnum_in_window() の戻り値が 0 であること。
-    EXPECT_EQ(0,
-              before_result); // [確認_正常系] - 直前に対する potr_internal_seqnum_in_window() の戻り値が 0 であること。
+    // [確認_正常系] - 直後に対する potr_internal_seqnum_in_window() の戻り値が 0 であること。
+    EXPECT_EQ(0, after_result);
+    // [確認_正常系] - 直前に対する potr_internal_seqnum_in_window() の戻り値が 0 であること。
+    EXPECT_EQ(0, before_result);
 }
 
 // サイズ 0 のウィンドウが先頭を範囲外と判定することの確認
@@ -86,8 +86,8 @@ TEST(seqnumTest, excludesBaseFromEmptyWindow)
         0U); // [手順] - サイズ 0 のウィンドウと先頭の通番を指定して potr_internal_seqnum_in_window() を呼び出す。
 
     // Assert
-    EXPECT_EQ(0,
-              result); // [確認_正常系] - サイズ 0 に対する potr_internal_seqnum_in_window() の戻り値が 0 であること。
+    // [確認_正常系] - サイズ 0 に対する potr_internal_seqnum_in_window() の戻り値が 0 であること。
+    EXPECT_EQ(0, result);
 }
 
 // uint32_t の上限をまたぐウィンドウを正しく判定することの確認
@@ -120,22 +120,16 @@ TEST(seqnumTest, handlesWindowAcrossUint32Wraparound)
         window_size); // [手順] - 折り返し前の直前の通番を指定して potr_internal_seqnum_in_window() を呼び出す。
 
     // Assert
-    EXPECT_EQ(
-        1,
-        max_minus_one_result); // [確認_正常系] - 折り返し前の先頭に対する potr_internal_seqnum_in_window() の戻り値が 1 であること。
-    EXPECT_EQ(
-        1,
-        max_result); // [確認_正常系] - uint32_t の上限に対する potr_internal_seqnum_in_window() の戻り値が 1 であること。
-    EXPECT_EQ(
-        1,
-        zero_result); // [確認_正常系] - 折り返し後の 0 に対する potr_internal_seqnum_in_window() の戻り値が 1 であること。
-    EXPECT_EQ(
-        1,
-        one_result); // [確認_正常系] - 折り返し後の末尾に対する potr_internal_seqnum_in_window() の戻り値が 1 であること。
-    EXPECT_EQ(
-        0,
-        two_result); // [確認_正常系] - 折り返し後の直後に対する potr_internal_seqnum_in_window() の戻り値が 0 であること。
-    EXPECT_EQ(
-        0,
-        before_result); // [確認_正常系] - 折り返し前の直前に対する potr_internal_seqnum_in_window() の戻り値が 0 であること。
+    // [確認_正常系] - 折り返し前の先頭に対する potr_internal_seqnum_in_window() の戻り値が 1 であること。
+    EXPECT_EQ(1, max_minus_one_result);
+    // [確認_正常系] - uint32_t の上限に対する potr_internal_seqnum_in_window() の戻り値が 1 であること。
+    EXPECT_EQ(1, max_result);
+    // [確認_正常系] - 折り返し後の 0 に対する potr_internal_seqnum_in_window() の戻り値が 1 であること。
+    EXPECT_EQ(1, zero_result);
+    // [確認_正常系] - 折り返し後の末尾に対する potr_internal_seqnum_in_window() の戻り値が 1 であること。
+    EXPECT_EQ(1, one_result);
+    // [確認_正常系] - 折り返し後の直後に対する potr_internal_seqnum_in_window() の戻り値が 0 であること。
+    EXPECT_EQ(0, two_result);
+    // [確認_正常系] - 折り返し前の直前に対する potr_internal_seqnum_in_window() の戻り値が 0 であること。
+    EXPECT_EQ(0, before_result);
 }

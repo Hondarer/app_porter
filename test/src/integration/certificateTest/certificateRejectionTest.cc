@@ -36,20 +36,22 @@ TEST(certificateRejectionTest, rejects_untrusted_authority)
     testing::NiceMock<Mock_openssl> mock_openssl;
     auto global = global_configuration();
     std::vector<uint16_t> ports;
-    ASSERT_TRUE(allocateTestPorts(2U, ports)); // [状態] - 宛先と送信元のポートを allocateTestPorts() で 2 個払い出す。
+    // [状態] - 宛先と送信元のポートを allocateTestPorts() で 2 個払い出す。
     // [状態確認] - allocateTestPorts() の戻り値が true であること。
-    ASSERT_TRUE(porter_test_start_error_trace()); // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
+    ASSERT_TRUE(allocateTestPorts(2U, ports));
+    // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
     // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
+    ASSERT_TRUE(porter_test_start_error_trace());
     certificate_configuration sender(POTR_TYPE_UNICAST_BIDIR, 0, "foreign", "client", ports[0], ports[1]);
     certificate_configuration receiver(POTR_TYPE_UNICAST_BIDIR, 0, "client", "foreign", ports[0], ports[1]);
     service_handle receiving;
     service_handle sending;
     delivered.store(0U);
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, receive_data,
-                                         &receiving.value)); // [状態確認] - 受信側のサービスが開くこと。
+    // [状態確認] - 受信側のサービスが開くこと。
     ASSERT_EQ(POTR_OK,
-              potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, receive_data,
-                                &sending.value)); // [状態確認] - 信頼しない CA の証明書を持つサービスが開くこと。
+              potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, receive_data, &receiving.value));
+    // [状態確認] - 信頼しない CA の証明書を持つサービスが開くこと。
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, receive_data, &sending.value));
 
     // Pre-Assert
     // Act

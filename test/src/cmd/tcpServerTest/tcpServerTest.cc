@@ -73,10 +73,8 @@ TEST(tcpServerTest, rejects_port_below_range)
 
     // Assert
     EXPECT_EQ(EXIT_FAILURE, exit_code); // [確認_異常系] - main() の戻り値が EXIT_FAILURE であること。
-    EXPECT_THAT(
-        captured,
-        HasSubstr(
-            "--port には 1 から 65535 を指定してください。")); // [確認_異常系] - 標準エラー出力が "--port には 1 から 65535 を指定してください。" を含む文字列であること。
+    // [確認_異常系] - 標準エラー出力が "--port には 1 から 65535 を指定してください。" を含む文字列であること。
+    EXPECT_THAT(captured, HasSubstr("--port には 1 から 65535 を指定してください。"));
     EXPECT_EQ(-1, s_fork_server_port);      // [確認_異常系] - run_fork_server() が呼び出されないこと。
     EXPECT_EQ(-1, s_prefork_server_port);   // [確認_異常系] - run_prefork_server() が呼び出されないこと。
     EXPECT_EQ(1, s_platform_cleanup_count); // [確認_異常系] - platform_cleanup() が 1 回呼び出されること。
@@ -101,10 +99,8 @@ TEST(tcpServerTest, rejects_port_above_range)
 
     // Assert
     EXPECT_EQ(EXIT_FAILURE, exit_code); // [確認_異常系] - main() の戻り値が EXIT_FAILURE であること。
-    EXPECT_THAT(
-        captured,
-        HasSubstr(
-            "--port には 1 から 65535 を指定してください。")); // [確認_異常系] - 標準エラー出力が "--port には 1 から 65535 を指定してください。" を含む文字列であること。
+    // [確認_異常系] - 標準エラー出力が "--port には 1 から 65535 を指定してください。" を含む文字列であること。
+    EXPECT_THAT(captured, HasSubstr("--port には 1 から 65535 を指定してください。"));
     EXPECT_EQ(-1, s_fork_server_port);      // [確認_異常系] - run_fork_server() が呼び出されないこと。
     EXPECT_EQ(-1, s_prefork_server_port);   // [確認_異常系] - run_prefork_server() が呼び出されないこと。
     EXPECT_EQ(1, s_platform_cleanup_count); // [確認_異常系] - platform_cleanup() が 1 回呼び出されること。
@@ -165,10 +161,9 @@ TEST(tcpServerTest, help_returns_failure_when_print_usage_fails)
     reset_platform_records(); // [状態] - プラットフォームのフックの記録を初期化する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_argparser_print_usage(stdout))
-        .WillOnce(Return(
-            CPLAT_ERR_UNKNOWN)); // [Pre-Assert確認_異常系] - cplat_argparser_print_usage() が stdout を指定して 1 回呼び出されること。
-                                 // [Pre-Assert手順] - cplat_argparser_print_usage() から CPLAT_ERR_UNKNOWN を返す。
+    // [Pre-Assert確認_異常系] - cplat_argparser_print_usage() が stdout を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - cplat_argparser_print_usage() から CPLAT_ERR_UNKNOWN を返す。
+    EXPECT_CALL(mock_cplat, cplat_argparser_print_usage(stdout)).WillOnce(Return(CPLAT_ERR_UNKNOWN));
 
     // Act
     testing::internal::CaptureStderr();
@@ -177,10 +172,8 @@ TEST(tcpServerTest, help_returns_failure_when_print_usage_fails)
 
     // Assert
     EXPECT_EQ(EXIT_FAILURE, exit_code); // [確認_異常系] - main() の戻り値が EXIT_FAILURE であること。
-    EXPECT_THAT(
-        captured,
-        HasSubstr(
-            "使い方を標準出力へ書き込めませんでした。")); // [確認_異常系] - 標準エラー出力が "使い方を標準出力へ書き込めませんでした。" を含む文字列であること。
+    // [確認_異常系] - 標準エラー出力が "使い方を標準出力へ書き込めませんでした。" を含む文字列であること。
+    EXPECT_THAT(captured, HasSubstr("使い方を標準出力へ書き込めませんでした。"));
     EXPECT_EQ(1, s_platform_cleanup_count); // [確認_異常系] - platform_cleanup() が 1 回呼び出されること。
 }
 
@@ -196,13 +189,12 @@ TEST(tcpServerTest, help_returns_failure_when_fflush_fails)
     reset_platform_records(); // [状態] - プラットフォームのフックの記録を初期化する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_argparser_print_usage(stdout))
-        .WillOnce(Return(
-            CPLAT_OK)); // [Pre-Assert確認_異常系] - cplat_argparser_print_usage() が stdout を指定して 1 回呼び出されること。
-                        // [Pre-Assert手順] - cplat_argparser_print_usage() から CPLAT_OK を返す。
-    EXPECT_CALL(mock_stdio, fflush(_, _, _, stdout))
-        .WillOnce(Return(EOF)); // [Pre-Assert確認_異常系] - fflush() が stdout を指定して 1 回呼び出されること。
-                                // [Pre-Assert手順] - fflush() から EOF を返す。
+    // [Pre-Assert確認_異常系] - cplat_argparser_print_usage() が stdout を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - cplat_argparser_print_usage() から CPLAT_OK を返す。
+    EXPECT_CALL(mock_cplat, cplat_argparser_print_usage(stdout)).WillOnce(Return(CPLAT_OK));
+    // [Pre-Assert確認_異常系] - fflush() が stdout を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - fflush() から EOF を返す。
+    EXPECT_CALL(mock_stdio, fflush(_, _, _, stdout)).WillOnce(Return(EOF));
 
     // Act
     testing::internal::CaptureStderr();
@@ -211,10 +203,8 @@ TEST(tcpServerTest, help_returns_failure_when_fflush_fails)
 
     // Assert
     EXPECT_EQ(EXIT_FAILURE, exit_code); // [確認_異常系] - main() の戻り値が EXIT_FAILURE であること。
-    EXPECT_THAT(
-        captured,
-        HasSubstr(
-            "使い方を標準出力へ書き込めませんでした。")); // [確認_異常系] - 標準エラー出力が "使い方を標準出力へ書き込めませんでした。" を含む文字列であること。
+    // [確認_異常系] - 標準エラー出力が "使い方を標準出力へ書き込めませんでした。" を含む文字列であること。
+    EXPECT_THAT(captured, HasSubstr("使い方を標準出力へ書き込めませんでした。"));
     EXPECT_EQ(1, s_platform_cleanup_count); // [確認_異常系] - platform_cleanup() が 1 回呼び出されること。
 }
 
@@ -230,16 +220,15 @@ TEST(tcpServerTest, help_returns_failure_when_ferror_is_set)
     reset_platform_records(); // [状態] - プラットフォームのフックの記録を初期化する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_argparser_print_usage(stdout))
-        .WillOnce(Return(
-            CPLAT_OK)); // [Pre-Assert確認_異常系] - cplat_argparser_print_usage() が stdout を指定して 1 回呼び出されること。
-                        // [Pre-Assert手順] - cplat_argparser_print_usage() から CPLAT_OK を返す。
-    EXPECT_CALL(mock_stdio, fflush(_, _, _, stdout))
-        .WillOnce(Return(0)); // [Pre-Assert確認_異常系] - fflush() が stdout を指定して 1 回呼び出されること。
-                              // [Pre-Assert手順] - fflush() から 0 を返す。
-    EXPECT_CALL(mock_stdio, ferror(_, _, _, stdout))
-        .WillOnce(Return(1)); // [Pre-Assert確認_異常系] - ferror() が stdout を指定して 1 回呼び出されること。
-                              // [Pre-Assert手順] - ferror() から 1 を返す。
+    // [Pre-Assert確認_異常系] - cplat_argparser_print_usage() が stdout を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - cplat_argparser_print_usage() から CPLAT_OK を返す。
+    EXPECT_CALL(mock_cplat, cplat_argparser_print_usage(stdout)).WillOnce(Return(CPLAT_OK));
+    // [Pre-Assert確認_異常系] - fflush() が stdout を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - fflush() から 0 を返す。
+    EXPECT_CALL(mock_stdio, fflush(_, _, _, stdout)).WillOnce(Return(0));
+    // [Pre-Assert確認_異常系] - ferror() が stdout を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - ferror() から 1 を返す。
+    EXPECT_CALL(mock_stdio, ferror(_, _, _, stdout)).WillOnce(Return(1));
 
     // Act
     testing::internal::CaptureStderr();
@@ -248,10 +237,8 @@ TEST(tcpServerTest, help_returns_failure_when_ferror_is_set)
 
     // Assert
     EXPECT_EQ(EXIT_FAILURE, exit_code); // [確認_異常系] - main() の戻り値が EXIT_FAILURE であること。
-    EXPECT_THAT(
-        captured,
-        HasSubstr(
-            "使い方を標準出力へ書き込めませんでした。")); // [確認_異常系] - 標準エラー出力が "使い方を標準出力へ書き込めませんでした。" を含む文字列であること。
+    // [確認_異常系] - 標準エラー出力が "使い方を標準出力へ書き込めませんでした。" を含む文字列であること。
+    EXPECT_THAT(captured, HasSubstr("使い方を標準出力へ書き込めませんでした。"));
     EXPECT_EQ(1, s_platform_cleanup_count); // [確認_異常系] - platform_cleanup() が 1 回呼び出されること。
 }
 
@@ -267,16 +254,15 @@ TEST(tcpServerTest, help_returns_success_when_output_succeeds)
     reset_platform_records(); // [状態] - プラットフォームのフックの記録を初期化する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_argparser_print_usage(stdout))
-        .WillOnce(Return(
-            CPLAT_OK)); // [Pre-Assert確認_正常系] - cplat_argparser_print_usage() が stdout を指定して 1 回呼び出されること。
-                        // [Pre-Assert手順] - cplat_argparser_print_usage() から CPLAT_OK を返す。
-    EXPECT_CALL(mock_stdio, fflush(_, _, _, stdout))
-        .WillOnce(Return(0)); // [Pre-Assert確認_正常系] - fflush() が stdout を指定して 1 回呼び出されること。
-                              // [Pre-Assert手順] - fflush() から 0 を返す。
-    EXPECT_CALL(mock_stdio, ferror(_, _, _, stdout))
-        .WillOnce(Return(0)); // [Pre-Assert確認_正常系] - ferror() が stdout を指定して 1 回呼び出されること。
-                              // [Pre-Assert手順] - ferror() から 0 を返す。
+    // [Pre-Assert確認_正常系] - cplat_argparser_print_usage() が stdout を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - cplat_argparser_print_usage() から CPLAT_OK を返す。
+    EXPECT_CALL(mock_cplat, cplat_argparser_print_usage(stdout)).WillOnce(Return(CPLAT_OK));
+    // [Pre-Assert確認_正常系] - fflush() が stdout を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - fflush() から 0 を返す。
+    EXPECT_CALL(mock_stdio, fflush(_, _, _, stdout)).WillOnce(Return(0));
+    // [Pre-Assert確認_正常系] - ferror() が stdout を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - ferror() から 0 を返す。
+    EXPECT_CALL(mock_stdio, ferror(_, _, _, stdout)).WillOnce(Return(0));
 
     // Act
     int exit_code = __real_main(2, argv); // [手順] - --help を指定して main() を実行する。
@@ -298,21 +284,21 @@ TEST(tcpServerTest, session_stops_when_send_fails)
     const SOCKET client = (SOCKET)123; // [状態] - クライアントのソケットの値を用意する。
 
     // Pre-Assert
+    // [Pre-Assert確認_異常系] - recv() が client、0 を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - recv() から、"hello" を出力バッファーに設定して 5 を返す。
     EXPECT_CALL(mock_winsock, recv(_, _, _, client, _, _, 0))
         .WillOnce(Invoke(
             [](const char *, const int, const char *, SOCKET, char *buf, int, int) -> int
             {
                 memcpy(buf, "hello", 5);
                 return 5;
-            })); // [Pre-Assert確認_異常系] - recv() が client、0 を指定して 1 回呼び出されること。
-                 // [Pre-Assert手順] - recv() から、"hello" を出力バッファーに設定して 5 を返す。
-    EXPECT_CALL(mock_winsock, send(_, _, _, client, _, 5, 0))
-        .WillOnce(
-            Return(SOCKET_ERROR)); // [Pre-Assert確認_異常系] - send() が client、5、0 を指定して 1 回呼び出されること。
-                                   // [Pre-Assert手順] - send() から SOCKET_ERROR を返す。
-    EXPECT_CALL(mock_winsock, closesocket(_, _, _, client))
-        .WillOnce(Return(0)); // [Pre-Assert確認_異常系] - closesocket() が client を指定して 1 回呼び出されること。
-                              // [Pre-Assert手順] - closesocket() から 0 を返す。
+            }));
+    // [Pre-Assert確認_異常系] - send() が client、5、0 を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - send() から SOCKET_ERROR を返す。
+    EXPECT_CALL(mock_winsock, send(_, _, _, client, _, 5, 0)).WillOnce(Return(SOCKET_ERROR));
+    // [Pre-Assert確認_異常系] - closesocket() が client を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - closesocket() から 0 を返す。
+    EXPECT_CALL(mock_winsock, closesocket(_, _, _, client)).WillOnce(Return(0));
 
     // Act
     testing::internal::CaptureStderr();
@@ -320,10 +306,8 @@ TEST(tcpServerTest, session_stops_when_send_fails)
     std::string captured = testing::internal::GetCapturedStderr();
 
     // Assert
-    EXPECT_THAT(
-        captured,
-        HasSubstr(
-            "送信に失敗しました")); // [確認_異常系] - 標準エラー出力が "送信に失敗しました" を含む文字列であること。
+    // [確認_異常系] - 標準エラー出力が "送信に失敗しました" を含む文字列であること。
+    EXPECT_THAT(captured, HasSubstr("送信に失敗しました"));
 }
 
 // エコーの送信が一部だけの場合に、診断を出して受信のループを抜け、接続を閉じることの確認
@@ -334,20 +318,21 @@ TEST(tcpServerTest, session_stops_when_send_is_partial)
     const SOCKET client = (SOCKET)123; // [状態] - クライアントのソケットの値を用意する。
 
     // Pre-Assert
+    // [Pre-Assert確認_異常系] - recv() が client、0 を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - recv() から、"hello" を出力バッファーに設定して 5 を返す。
     EXPECT_CALL(mock_winsock, recv(_, _, _, client, _, _, 0))
         .WillOnce(Invoke(
             [](const char *, const int, const char *, SOCKET, char *buf, int, int) -> int
             {
                 memcpy(buf, "hello", 5);
                 return 5;
-            })); // [Pre-Assert確認_異常系] - recv() が client、0 を指定して 1 回呼び出されること。
-                 // [Pre-Assert手順] - recv() から、"hello" を出力バッファーに設定して 5 を返す。
-    EXPECT_CALL(mock_winsock, send(_, _, _, client, _, 5, 0))
-        .WillOnce(Return(2)); // [Pre-Assert確認_異常系] - send() が client、5、0 を指定して 1 回呼び出されること。
-                              // [Pre-Assert手順] - send() から、一部だけの送信を表す 2 を返す。
-    EXPECT_CALL(mock_winsock, closesocket(_, _, _, client))
-        .WillOnce(Return(0)); // [Pre-Assert確認_異常系] - closesocket() が client を指定して 1 回呼び出されること。
-                              // [Pre-Assert手順] - closesocket() から 0 を返す。
+            }));
+    // [Pre-Assert確認_異常系] - send() が client、5、0 を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - send() から、一部だけの送信を表す 2 を返す。
+    EXPECT_CALL(mock_winsock, send(_, _, _, client, _, 5, 0)).WillOnce(Return(2));
+    // [Pre-Assert確認_異常系] - closesocket() が client を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - closesocket() から 0 を返す。
+    EXPECT_CALL(mock_winsock, closesocket(_, _, _, client)).WillOnce(Return(0));
 
     // Act
     testing::internal::CaptureStderr();
@@ -355,10 +340,8 @@ TEST(tcpServerTest, session_stops_when_send_is_partial)
     std::string captured = testing::internal::GetCapturedStderr();
 
     // Assert
-    EXPECT_THAT(
-        captured,
-        HasSubstr(
-            "送信に失敗しました")); // [確認_異常系] - 標準エラー出力が "送信に失敗しました" を含む文字列であること。
+    // [確認_異常系] - 標準エラー出力が "送信に失敗しました" を含む文字列であること。
+    EXPECT_THAT(captured, HasSubstr("送信に失敗しました"));
 }
 
 #else // PLATFORM_WINDOWS
@@ -372,22 +355,21 @@ TEST(tcpServerTest, session_stops_when_send_fails)
     const int client = 123; // [状態] - クライアントの記述子の値を用意する。
 
     // Pre-Assert
+    // [Pre-Assert確認_異常系] - read() が client を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - read() から、"hello" を出力バッファーに設定して 5 を返す。
     EXPECT_CALL(mock_unistd, read(_, _, _, client, _, _))
         .WillOnce(Invoke(
             [](const char *, const int, const char *, int, void *buf, size_t) -> ssize_t
             {
                 memcpy(buf, "hello", 5);
                 return 5;
-            })); // [Pre-Assert確認_異常系] - read() が client を指定して 1 回呼び出されること。
-                 // [Pre-Assert手順] - read() から、"hello" を出力バッファーに設定して 5 を返す。
-    EXPECT_CALL(mock_unistd, write(_, _, _, client, _, 5U))
-        .WillOnce(
-            Return((ssize_t)-1)); // [Pre-Assert確認_異常系] - write() が client、5U を指定して 1 回呼び出されること。
-                                  // [Pre-Assert手順] - write() から -1 を返す。
-    EXPECT_CALL(mock_cplat, cplat_close(client, nullptr))
-        .WillOnce(Return(
-            CPLAT_OK)); // [Pre-Assert確認_異常系] - cplat_close() が client、nullptr を指定して 1 回呼び出されること。
-                        // [Pre-Assert手順] - cplat_close() から CPLAT_OK を返す。
+            }));
+    // [Pre-Assert確認_異常系] - write() が client、5U を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - write() から -1 を返す。
+    EXPECT_CALL(mock_unistd, write(_, _, _, client, _, 5U)).WillOnce(Return((ssize_t)-1));
+    // [Pre-Assert確認_異常系] - cplat_close() が client、nullptr を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - cplat_close() から CPLAT_OK を返す。
+    EXPECT_CALL(mock_cplat, cplat_close(client, nullptr)).WillOnce(Return(CPLAT_OK));
 
     // Act
     testing::internal::CaptureStderr();
@@ -395,10 +377,8 @@ TEST(tcpServerTest, session_stops_when_send_fails)
     std::string captured = testing::internal::GetCapturedStderr();
 
     // Assert
-    EXPECT_THAT(
-        captured,
-        HasSubstr(
-            "送信に失敗しました")); // [確認_異常系] - 標準エラー出力が "送信に失敗しました" を含む文字列であること。
+    // [確認_異常系] - 標準エラー出力が "送信に失敗しました" を含む文字列であること。
+    EXPECT_THAT(captured, HasSubstr("送信に失敗しました"));
 }
 
 // エコーの送信が一部だけの場合に、診断を出して受信のループを抜け、接続を閉じることの確認
@@ -410,22 +390,21 @@ TEST(tcpServerTest, session_stops_when_send_is_partial)
     const int client = 123; // [状態] - クライアントの記述子の値を用意する。
 
     // Pre-Assert
+    // [Pre-Assert確認_異常系] - read() が client を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - read() から、"hello" を出力バッファーに設定して 5 を返す。
     EXPECT_CALL(mock_unistd, read(_, _, _, client, _, _))
         .WillOnce(Invoke(
             [](const char *, const int, const char *, int, void *buf, size_t) -> ssize_t
             {
                 memcpy(buf, "hello", 5);
                 return 5;
-            })); // [Pre-Assert確認_異常系] - read() が client を指定して 1 回呼び出されること。
-                 // [Pre-Assert手順] - read() から、"hello" を出力バッファーに設定して 5 を返す。
-    EXPECT_CALL(mock_unistd, write(_, _, _, client, _, 5U))
-        .WillOnce(
-            Return((ssize_t)2)); // [Pre-Assert確認_異常系] - write() が client、5U を指定して 1 回呼び出されること。
-                                 // [Pre-Assert手順] - write() から、一部だけの送信を表す 2 を返す。
-    EXPECT_CALL(mock_cplat, cplat_close(client, nullptr))
-        .WillOnce(Return(
-            CPLAT_OK)); // [Pre-Assert確認_異常系] - cplat_close() が client、nullptr を指定して 1 回呼び出されること。
-                        // [Pre-Assert手順] - cplat_close() から CPLAT_OK を返す。
+            }));
+    // [Pre-Assert確認_異常系] - write() が client、5U を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - write() から、一部だけの送信を表す 2 を返す。
+    EXPECT_CALL(mock_unistd, write(_, _, _, client, _, 5U)).WillOnce(Return((ssize_t)2));
+    // [Pre-Assert確認_異常系] - cplat_close() が client、nullptr を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - cplat_close() から CPLAT_OK を返す。
+    EXPECT_CALL(mock_cplat, cplat_close(client, nullptr)).WillOnce(Return(CPLAT_OK));
 
     // Act
     testing::internal::CaptureStderr();
@@ -433,10 +412,8 @@ TEST(tcpServerTest, session_stops_when_send_is_partial)
     std::string captured = testing::internal::GetCapturedStderr();
 
     // Assert
-    EXPECT_THAT(
-        captured,
-        HasSubstr(
-            "送信に失敗しました")); // [確認_異常系] - 標準エラー出力が "送信に失敗しました" を含む文字列であること。
+    // [確認_異常系] - 標準エラー出力が "送信に失敗しました" を含む文字列であること。
+    EXPECT_THAT(captured, HasSubstr("送信に失敗しました"));
 }
 
 #endif // PLATFORM_WINDOWS
