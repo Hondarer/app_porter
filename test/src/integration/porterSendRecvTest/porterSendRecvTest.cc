@@ -381,8 +381,8 @@ TEST_F(porterSendRecvTest, send_single_message)
 
     // [手順] - RECIEVER が "Hello Porter" を出力するまで待機する。
     bool actual_ret_wait_4 = tryWaitForOutput(recv_h_, "Hello Porter", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_4); // [確認_正常系] - "Hello Porter" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "Hello Porter" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_4);
     // [手順] - RECIEVER が受信バイト数を出力するまで待機する。
     bool actual_ret_wait_5 = tryWaitForOutput(recv_h_, "受信 (12 バイト)", 3000);
 
@@ -535,8 +535,8 @@ TEST_F(porterSendRecvTest, unicast_initial_data_establishes_connected_without_pi
 
     // [手順] - RECIEVER が "接続確立" を出力するまで待機する。
     bool actual_ret_wait_12 = tryWaitForOutput(recv_h_, "接続確立", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_12); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_12);
     // [手順] - RECIEVER が "data-connect-ok" を出力するまで待機する。
     bool actual_ret_wait_13 = tryWaitForOutput(recv_h_, "data-connect-ok", 3000);
 
@@ -981,8 +981,8 @@ TEST_F(porterSendRecvTest, n1_pending_fin_completion_keeps_receiver_running)
     ASSERT_EQ(0, actual_ret_send_fin); // [状態確認] - send_udp_packet() の戻り値が 0 であること。
     // [手順] - RECIEVER が FIN の pending 状態への登録を示す "FIN pending" を出力するまで待機する。
     bool actual_ret_wait_fin_pending = wait_for_stderr(recv_h_, "FIN pending", 3000U);
-    ASSERT_TRUE(
-        actual_ret_wait_fin_pending); // [確認_正常系] - "FIN pending" を探した wait_for_stderr() の戻り値が true であること。(FIN が pending 状態に登録されたことの確認)
+    // [確認_正常系] - "FIN pending" を探した wait_for_stderr() の戻り値が true であること。(FIN が pending 状態に登録されたことの確認)
+    ASSERT_TRUE(actual_ret_wait_fin_pending);
     // [手順] - 通番 0 の DATA で pending FIN の目標に到達させるため、対象パケットと宛先ポートを指定して send_udp_packet() を呼び出す。
     int actual_ret_send_data =
         send_udp_packet(make_plain_data_packet(58, 0x5801U, 6234, 10678, 0U, payload), test_ports[0]);
@@ -1126,8 +1126,8 @@ TEST_F(porterSendRecvTest, unicast_recent_data_defers_ping_until_last_data_inter
     ASSERT_TRUE(actual_ret_write_delay1); // [状態確認] - writeLineStdin() の戻り値が true であること。
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_51 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_51); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_51);
     // [手順] - RECIEVER が "ping-delay-1" を出力するまで待機する。
     bool actual_ret_wait_52 = tryWaitForOutput(recv_h_, "ping-delay-1", 3000);
     // [確認_正常系] - "ping-delay-1" を待つ tryWaitForOutput() の戻り値が true であること。
@@ -1139,8 +1139,8 @@ TEST_F(porterSendRecvTest, unicast_recent_data_defers_ping_until_last_data_inter
     ASSERT_TRUE(actual_ret_write_delay2); // [状態確認] - writeLineStdin() の戻り値が true であること。
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_53 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_53); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_53);
     // [手順] - RECIEVER が "ping-delay-2" を出力するまで待機する。
     bool actual_ret_wait_54 = tryWaitForOutput(recv_h_, "ping-delay-2", 3000);
 
@@ -1234,8 +1234,8 @@ TEST_F(porterSendRecvTest, bidir_echo)
     ASSERT_TRUE(actual_ret_write_message);
     // [手順] - SENDER が "送信完了。" を出力するまで待機する。
     bool actual_ret_wait_60 = tryWaitForOutput(send_h_, "送信完了。", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_60); // [確認_正常系] - "送信完了。" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "送信完了。" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_60);
     // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
     ASSERT_TRUE(actual_ret_write_exit); // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
@@ -1300,8 +1300,8 @@ TEST_F(porterSendRecvTest, encrypted_unicast_drops_plain_udp_packet)
     ASSERT_TRUE(actual_ret_write_message);
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_64 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_64); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_64);
     // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
     ASSERT_TRUE(actual_ret_write_exit); // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
@@ -1372,8 +1372,8 @@ TEST_F(porterSendRecvTest, encrypted_n1_bad_tag_does_not_consume_peer_slot)
     ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     // [手順] - SENDER が "双方向モード" を出力するまで待機する。
     bool actual_ret_wait_67 = tryWaitForOutput(send_h_, "双方向モード", 5000);
-    ASSERT_TRUE(
-        actual_ret_wait_67); // [状態確認] - "双方向モード" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [状態確認] - "双方向モード" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_67);
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_68 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
     // [状態確認] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
@@ -1383,8 +1383,8 @@ TEST_F(porterSendRecvTest, encrypted_n1_bad_tag_does_not_consume_peer_slot)
     /* TCP は接続確立の完了後に最初の PING 周期へ入るため、UDP より少し余裕を持たせる。 */
     // [手順] - 双方が "接続確立" を出力するまで待機する。
     bool actual_ret_wait_69 = tryWaitForOutput(recv_h_, "接続確立", 2800);
-    ASSERT_TRUE(
-        actual_ret_wait_69); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_69);
     // [手順] - SENDER が "接続確立" を出力するまで待機する。
     bool actual_ret_wait_70 = tryWaitForOutput(send_h_, "接続確立", 2800);
     // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
@@ -1396,8 +1396,8 @@ TEST_F(porterSendRecvTest, encrypted_n1_bad_tag_does_not_consume_peer_slot)
     ASSERT_TRUE(actual_ret_write_message);
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_71 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_71); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_71);
     // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
     ASSERT_TRUE(actual_ret_write_exit); // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
@@ -1463,16 +1463,16 @@ TEST_F(porterSendRecvTest, n1_initial_plain_data_does_not_consume_peer_slot)
     ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     // [手順] - SENDER が "双方向モード" を出力するまで待機する。
     bool actual_ret_wait_74 = tryWaitForOutput(send_h_, "双方向モード", 5000);
-    ASSERT_TRUE(
-        actual_ret_wait_74); // [状態確認] - "双方向モード" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [状態確認] - "双方向モード" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_74);
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_75 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_75); // [状態確認] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [状態確認] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_75);
     // [手順] - 双方が "接続確立" を出力するまで待機する。
     bool actual_ret_wait_76 = tryWaitForOutput(recv_h_, "接続確立", 5000);
-    ASSERT_TRUE(
-        actual_ret_wait_76); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_76);
     // [手順] - SENDER が "接続確立" を出力するまで待機する。
     bool actual_ret_wait_77 = tryWaitForOutput(send_h_, "接続確立", 5000);
     // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
@@ -1484,8 +1484,8 @@ TEST_F(porterSendRecvTest, n1_initial_plain_data_does_not_consume_peer_slot)
     ASSERT_TRUE(actual_ret_write_message);
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_78 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_78); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_78);
     // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
     ASSERT_TRUE(actual_ret_write_exit); // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
@@ -1553,8 +1553,8 @@ TEST_F(porterSendRecvTest, encrypted_n1_client_reaches_connected_before_send)
     // Act
     // [手順] - サーバー側の RECIEVER が "接続確立" を出力するまで待機する。
     bool actual_ret_wait_83 = tryWaitForOutput(recv_h_, "接続確立", 2800);
-    ASSERT_TRUE(
-        actual_ret_wait_83); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_83);
     // [手順] - クライアント側の SENDER が "接続確立" を出力するまで待機する。
     bool actual_ret_wait_84 = tryWaitForOutput(send_h_, "接続確立", 2800);
     // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
@@ -1566,8 +1566,8 @@ TEST_F(porterSendRecvTest, encrypted_n1_client_reaches_connected_before_send)
     ASSERT_TRUE(actual_ret_write_message);
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_85 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_85); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_85);
     // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
     ASSERT_TRUE(actual_ret_write_exit); // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
@@ -1623,8 +1623,8 @@ TEST_F(porterSendRecvTest, encrypted_tcp_bidir_stays_healthy_and_receives)
     // Act
     // [手順] - 双方が "接続確立" を出力するまで待機する。
     bool actual_ret_wait_89 = tryWaitForOutput(recv_h_, "接続確立", 2800);
-    ASSERT_TRUE(
-        actual_ret_wait_89); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_89);
     // [手順] - SENDER が "接続確立" を出力するまで待機する。
     bool actual_ret_wait_90 = tryWaitForOutput(send_h_, "接続確立", 2800);
     // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
@@ -1636,8 +1636,8 @@ TEST_F(porterSendRecvTest, encrypted_tcp_bidir_stays_healthy_and_receives)
     ASSERT_TRUE(actual_ret_write_message);
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_91 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_91); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_91);
     // send 側プロンプト復帰後でも recv 側 stdout への反映には遅延が出るため、
     // exit/interrupt の前に recv 側で受信文字列の出力を確認する。CPU 高負荷下
     // (テスト並列実行下) では recv 側の出力反映よりも interrupt が先行し、
@@ -1695,12 +1695,12 @@ TEST_F(porterSendRecvTest, tcp_bidir_connects_without_periodic_health_ping)
     ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_94 = tryWaitForOutput(send_h_, "porter-test[sender:", 5000);
-    ASSERT_TRUE(
-        actual_ret_wait_94); // [状態確認] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [状態確認] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_94);
     // [手順] - bootstrap PING だけで RECIEVER が "接続確立" を出力するまで待機する。
     bool actual_ret_wait_95 = tryWaitForOutput(recv_h_, "接続確立", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_95); // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_95);
     // [手順] - SENDER が "接続確立" を出力するまで待機する。
     bool actual_ret_wait_96 = tryWaitForOutput(send_h_, "接続確立", 3000);
     // [確認_正常系] - "接続確立" を待つ tryWaitForOutput() の戻り値が true であること。
@@ -1712,8 +1712,8 @@ TEST_F(porterSendRecvTest, tcp_bidir_connects_without_periodic_health_ping)
     ASSERT_TRUE(actual_ret_write_message);
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_97 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_97); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_97);
     // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
     ASSERT_TRUE(actual_ret_write_exit); // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
@@ -1781,8 +1781,8 @@ TEST_F(porterSendRecvTest, tcp_bidir_without_periodic_health_ping_ignores_timeou
     ASSERT_TRUE(actual_ret_write_message);
     // [手順] - SENDER が "porter-test[sender:" を出力するまで待機する。
     bool actual_ret_wait_103 = tryWaitForOutput(send_h_, "porter-test[sender:", 3000);
-    ASSERT_TRUE(
-        actual_ret_wait_103); // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    // [確認_正常系] - "porter-test[sender:" を待つ tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(actual_ret_wait_103);
     // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
     bool actual_ret_write_exit = writeLineStdin(send_h_, "exit");
     ASSERT_TRUE(actual_ret_write_exit); // [状態確認] - "exit" を入力する writeLineStdin() の戻り値が true であること。
