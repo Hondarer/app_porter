@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-07 16:52:05 JST
+最終更新日時: 2026-12-07 20:57:47 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53QX58Mr98Ysb42caFt
 稼働 OS: Linux (WSL)
 上流文書: 対策元の残課題一覧 `../../../../general/docs/prompts/current/261130-consumable-backlog-items-phase2-backlog.md` (BL-002)、`../../../../general/docs/prompts/current/261203-past-backlog-inventory-backlog.md` (BL-023)、`261203-past-backlog-inventory-backlog.md` (BL-012)。削除されている場合があります。
@@ -19,7 +19,7 @@
 
 検討 ID: 261205-porter-test-diagnostics
 
-検討用 Markdown の版: 7
+検討用 Markdown の版: 8
 
 状態: 作業中 (最終仕様は承認済み)
 
@@ -58,11 +58,11 @@
     - ✅ 4.12. 結合テストの子プロセスの診断の改善 (`app/porter/test/include/porter_child_process_test.h` の新設、`porterSendRecvTest.cc` の待機 23 か所の置き換えと `-l ERROR` の追加) (12:08 委譲 (kiro auto、4.12 と 4.13)) (12:11 委譲先が完了。porter_child_process_test.h を新設、待機 23 か所を置き換え、受信側の 22 起動に -l ERROR。make test 54 件合格、テスト ID は変更前と一致)
     - ✅ 4.13. `porter-bench` の p7 の失敗のメッセージの分離 (`app/porter/prod/src/cmd/porter-bench/porter-bench.cc`) (12:13 委譲先が完了。失敗の分類を 4 つに分け、未完了のクライアントごとの状態の行を追加。ビルドで警告なし、p7 の単独の成功)
     - ✅ 4.14. 正本ドキュメントおよびコード コメントへの永続的知見の反映 (16:52 how-to-test.md は 4.1 で反映済み (testfw 1ea1c1d)。porter_child_process_test.h の Doxygen (期限切れのときの診断の契約) と porter-bench.cc の失敗の段階の区別のコメントは 4.12、4.13 で反映済みを確認。performance-measurement.md は、特定した原因が連続した測定 (並びとポート) に依存しないため、反映計画の「連続した測定の注意点」が生じず、反映しない)
-    - 🔄 4.15. Linux の局所ビルドと局所テスト、前後の比較 (AC-02 から AC-09、AC-13 から AC-16、AC-19、AC-20。再構成は元と移し先のディレクトリの全体で比較)、`.warn` の確認 (15:08 着手。CI (ルート 98512ca9) を起動し、Linux の全体は CI で確認。局所の前後比較は委譲先の照合の結果を確認) (16:52 委譲先の前後比較 (porter、cplat、ルートの app、zlib 等。ptd-baseline と ptd-snapshots) を確認済み。全体の Linux と Windows は CI 47761389751 (ルート 98512ca9) の結果待ち) ← **CURRENT**
+    - ✅ 4.15. Linux の局所ビルドと局所テスト、前後の比較 (AC-02 から AC-09、AC-13 から AC-16、AC-19、AC-20。再構成は元と移し先のディレクトリの全体で比較)、`.warn` の確認 (15:08 着手。CI (ルート 98512ca9) を起動し、Linux の全体は CI で確認。局所の前後比較は委譲先の照合の結果を確認) (16:52 委譲先の前後比較 (porter、cplat、ルートの app、zlib 等。ptd-baseline と ptd-snapshots) を確認済み。全体の Linux と Windows は CI 47761389751 (ルート 98512ca9) の結果待ち) (20:57 CI 47761389751 (ルート 98512ca9) が成功 (Linux の ol8、ol9、ol10 と Windows のビルドとテスト、bin-test、docs))
     - ✅ 4.16. Windows 側のセッションへの依頼 (Windows だけでビルドまたは試験される 6 つのテスト ディレクトリの確認 (AC-10)、変更前のディレクトリの生成物の削除) (15:08 c-mod-win に依頼 (ルート 98512ca9、cplat 61a49515)) (15:43 c-mod-win の報告: 6 ディレクトリとも make と make test が成功、失敗 0、内容のある .warn なし (29、22、9、4、14、11 件)。accountLsaTest の 22 件は、変更前のソースの TEST マクロ 20 本のうち 1 本が 3 値の TEST_P のため 22 件で、変更前と一致。古いディレクトリの生成物 65 ディレクトリを Windows で削除)
     - ⚠️ 4.17. p7 の反復の実行 (Linux と、Windows 側のセッションへの依頼。AC-16、AC-17) と、結果に応じた確認項目の追加または残課題一覧への記録 (AC-18) (12:13 Windows の反復を c-mod-win に依頼 (porter 2644543)。Linux の反復は、WSL のビルドとテストが落ち着いた後に統括が実施) (14:24 Windows の反復を完了 (p7 の起動ごとの失敗率 15% から 20%、すべて register_incomplete)。結果は「反映と検証の記録」。Linux の反復と原因の調査が残る) (14:28 読み取りだけの原因の調査で、登録の DATA がサーバー側の接続の確立より先に届き破棄される競合が最有力 (BL-004)。Linux の反復と、確定の検証 (接続済みピア数の診断、一時的な待機での再現) は ptd2 の後) (15:08 Linux (WSL) の反復を開始 (porter 2644543 以降の main、scratchpad/p7loop。約 1.5 時間、その間 WSL でほかのビルドとテストをしない)) (16:45 Linux の反復を完了 (p7 の起動ごとの失敗 18%、すべて register_incomplete)。一時的な診断のビルドで原因の確定を実施中 (porter-bench.cc の一時的な変更は確定後に戻す)) (16:51 Linux の反復と原因の確定を完了 (失敗時はサーバーの接続済みピア数 4、登録の DATA の破棄のトレースあり)。最終仕様に従い、修正の内容を確認項目 (BL-004) として第 3 ゲートで提示する)
-    - ⏸️ 4.18. CI の確認 (AC-11、AC-12。警告のまとめと注釈を含む)
-    - ⏸️ 4.19. 受入条件への適合確認
+    - ✅ 4.18. CI の確認 (AC-11、AC-12。警告のまとめと注釈を含む) (20:57 CI 47761389751 は全ジョブ成功。警告のアーティファクト (*-warns) はなく、warnings-summary は「No warning artifacts were uploaded in this run.」、注釈 0 件)
+    - 🔄 4.19. 受入条件への適合確認 ← **CURRENT**
     - ⏸️ 4.20. 簡易 ADR の最終確認
     - ⏸️ 4.21. 残課題一覧の再構築と整理、対策元の 3 項目の最終状態の確定
 - ⏸️ 5. 成果物の承認の受付 (第 3 ゲート)
@@ -153,6 +153,7 @@
 | [Q-038](261205-porter-test-diagnostics-discussion.md#q-038-移し先のファイルと名前が重なる場合のファイル名) | 移し先のファイルと名前が重なる場合のファイル名 | 解決済み | Q-024、Q-026、Q-029 | LADR-010 |
 | [Q-039](261205-porter-test-diagnostics-discussion.md#q-039-os-の接尾辞を含む名前の既存のディレクトリの扱い) | OS の接尾辞を含む名前の既存のディレクトリの扱い | 解決済み | Q-025、Q-026 | LADR-011 |
 | [Q-040](261205-porter-test-diagnostics-discussion.md#q-040-語幹を付けた名前で同じ語が重なる場合のファイル名) | 語幹を付けた名前で同じ語が重なる場合のファイル名 | 解決済み | Q-024、Q-037、Q-038 | LADR-010 |
+| [Q-041](261205-porter-test-diagnostics-discussion.md#q-041-p7-の登録の破棄への対処の範囲) | p7 の登録の破棄への対処の範囲 | 未回答 | Q-005 | 回答後に決定 (BL-004) |
 
 ## 対象成果物と合意版
 
@@ -189,6 +190,7 @@
 | 2026-12-06 15:45 | 回答の反映と追加の Q | Q-034 から Q-039 の回答を簡易 ADR (LADR-010、LADR-011、LADR-016、LADR-017、LADR-018 を更新) と最終仕様 (改名 R-44 から R-61 の追加と R-01、R-15、R-42、R-43 の名前の確定、T-21 の `cjsonTest.cc` の移動、T-22 の削除、移したテストのファイル名、規範に加える規則と例外、書き込み先への lua と sqlite の追加、受入条件) に反映した。反映の後の点検で、語幹を付けた名前で同じ語が重なる 2 本の扱いが規則から決まらないため Q-040 を追加し、検討用 Markdown を版 7 にした。WBS の項目 4 を 21 項目に見直した |
 | 2026-12-06 14:43 | 追加の Q の回答の記録と反映 | Q-040 B を記録し、LADR-010 と最終仕様 (命名の規則、R-55、S-18) へ反映した。自明でない判断は残っていない。最終仕様の承認待ち |
 | 2026-12-07 08:25 | 最終仕様の承認 (第 2 ゲート) | ユーザーが対話で、承認待ちの案件をすべて承認した (「承認待ちの案件をすべて承認します。Windows, wsl で分担して順次進めてください」)。統括 (WSL 側の c-mod-wsl) が作業順を立て、委譲先と Windows 側のセッション (c-mod-win) と連携して進める |
+| 2026-12-07 20:58 | 確認項目の追加 (p7) | 最終仕様 (p7 の原因を特定できた場合は修正の内容を確認項目として追加) に従い、[Q-041](261205-porter-test-diagnostics-discussion.md#q-041-p7-の登録の破棄への対処の範囲) を追加。検討用 Markdown の版を 8 に更新。回答は第 3 ゲートの提示とあわせて受ける |
 
 ## 反映と検証の記録
 
