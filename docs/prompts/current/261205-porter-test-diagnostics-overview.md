@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-08 05:45:45 JST
+最終更新日時: 2026-12-09 06:26:23 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53QX58Mr98Ysb42caFt
 稼働 OS: Linux (WSL)
 上流文書: 対策元の残課題一覧 `../../../../general/docs/prompts/current/261130-consumable-backlog-items-phase2-backlog.md` (BL-002)、`../../../../general/docs/prompts/current/261203-past-backlog-inventory-backlog.md` (BL-023)、`261203-past-backlog-inventory-backlog.md` (BL-012)。削除されている場合があります。
@@ -21,7 +21,7 @@
 
 検討用 Markdown の版: 9
 
-状態: 作業中 (最終仕様は承認済み)
+状態: 完了 (第 3 ゲートで成果物を承認。今回対策しなかった項目は残課題一覧に記載)
 
 ## 作業 WBS と進捗管理
 
@@ -43,31 +43,31 @@
     - ✅ 3.1. `261205-porter-test-diagnostics-design.md` の作成 (対策元の 3 項目の状態を「対応中」へ更新)
     - ✅ 3.2. 最終仕様における受入条件と整合性の確認 (受入条件は AC-01 から AC-20。改名の表 R-01 から R-18 と分割の表 S-01 から S-20 を、走査の結果と照合)
     - ✅ 3.3. 対話セッションにおける最終仕様の承認の受付 (第 2 ゲート) (2026-12-07 08:25 にユーザーが対話で承認)
-- ⚠️ 4. 承認された最終仕様に従った作業の実施
+- ✅ 4. 承認された最終仕様に従った作業の実施
     - ✅ 4.1. 命名の規則の正本への記載 (`framework/testfw/docs/how-to-test.md`。案件 261204-managed-system の testfw のコミットの後) (08:32 委譲先 (kiro opus) が完了。how-to-test.md の「テストの構成単位」に命名の規則を追記)
     - ✅ 4.2. 変更前のテストの一覧、件数、`results.md` の保存 (改名、分割、再構成の対象のテスト ディレクトリ。前後の比較に使用) (12:05 委譲先の報告で完了を確認。101 ディレクトリの変更前の一覧、件数、results.md を scratchpad/ptd-baseline に保存。3 ディレクトリは、並行で編集していた testfw の exec_test_c_cpp.sh (案件 test-hang-and-bin-test-skip) の影響で集計の段階が rc=2 で止まったが、テストは全件 PASSED)
     - ✅ 4.3. porter の改名 (R-01 から R-04、R-20 から R-24、R-61。`auth_test/data` の参照 4 ファイルの更新を含む) (10:31 委譲先が改名と参照 (auth_test/data の 4 ファイル、docs/maintenance.md) を更新。12:06 改名した 13 ディレクトリで変更前とテスト ID、判定、results.md のテスト項目が一致。test_interop_matrix.py 68 件成功)
     - ✅ 4.4. porter の分割 (S-01 から S-05) (11:28 確認: 委譲先が 11:28 に完了。5 ディレクトリで変更前とテスト ID、判定、results.md のテスト項目が一致)
-    - ⚠️ 4.5. porter の再構成 (T-15 の `packetEmissionTest` の振り分けと `potrTcpControlTest` の新設、T-19 の `cmd/porter-testTest` の新設と `mock_porter` の期待値への書き換え) (12:07 T-15 と T-19 は最終仕様の停止条件に当たり、委譲先が未着手で停止。自走の指示により問い合わせず、残課題 BL-001 と BL-002 へ送った。元のディレクトリは変更前の構成のまま。第 3 ゲートで提示する)
+    - ✅ 4.5. porter の再構成 (T-15 の `packetEmissionTest` の振り分けと `potrTcpControlTest` の新設、T-19 の `cmd/porter-testTest` の新設と `mock_porter` の期待値への書き換え) (12:07 T-15 と T-19 は最終仕様の停止条件に当たり、委譲先が未着手で停止。自走の指示により問い合わせず、残課題 BL-001 と BL-002 へ送った。元のディレクトリは変更前の構成のまま。第 3 ゲートで提示する) (06:26 第 3 ゲートでユーザーが承認。未確認の事項と未達の項目は、提示した扱い (残課題一覧) のまま受け入れ)
     - ✅ 4.6. cplat の改名 (R-05 から R-08、R-25 から R-27、R-44、R-45、R-52 から R-60。案件 261204-managed-system のコミットの後) (12:08 委譲 (kiro opus、4.6 から 4.8)) (12:42 porter、zlib、cjson、lua、sqlite、ルートの分をコミット (ルート 56a6d4be [skip ci])。cplat は委譲先が作業中) (14:11 委譲先が完了。18 ディレクトリで変更前とテスト ID、判定、results.md のテスト項目が一致 (Linux で 0 件の 3 ディレクトリを含む)。内容のある .warn なし)
     - ✅ 4.7. cplat の分割 (S-06 から S-19) (14:39 委譲先が完了。14 本を 32 本へ分割、共有のヘッダー 8 本を新設。Linux でビルドされる 11 ディレクトリで変更前と一致。Windows だけでビルドされる 3 ディレクトリ (accountLsaTest、serviceWindowsTest、etwSessionIntegrationTest) はスイートとテスト関数の組の照合だけで、4.16 で確認)
-    - ⚠️ 4.8. cplat の再構成 (T-01 から T-08、T-11 から T-14、T-22 の `parseMockTest` の削除。`bench-ioTest/makepart.mk` のコメントの更新を含む) (15:07 委譲先が完了。T-03、T-04、T-07、T-13、T-14、T-22 は変更前と一致。T-01、T-02、T-05、T-06、T-08、T-11、T-12 は停止条件に当たり BL-005 へ。T-13 の 1 件の置き場所の判断を第 3 ゲートで提示)
+    - ✅ 4.8. cplat の再構成 (T-01 から T-08、T-11 から T-14、T-22 の `parseMockTest` の削除。`bench-ioTest/makepart.mk` のコメントの更新を含む) (15:07 委譲先が完了。T-03、T-04、T-07、T-13、T-14、T-22 は変更前と一致。T-01、T-02、T-05、T-06、T-08、T-11、T-12 は停止条件に当たり BL-005 へ。T-13 の 1 件の置き場所の判断を第 3 ゲートで提示) (06:26 第 3 ゲートでユーザーが承認。未確認の事項と未達の項目は、提示した扱い (残課題一覧) のまま受け入れ)
     - ✅ 4.9. ルートの app の改名と分割 (R-09 から R-19、R-29 から R-43、R-46、S-20。R-42 と R-43 は `integration/` への移動。`.vscode/c_cpp_properties.json` の同期と `verification-guide.md` の参照の更新を含む。案件 261205-test-tag-placement と 261205-process-orchestration-sample-backlog-phase3 より先) (12:08 委譲 (kiro opus、4.9 から 4.11)) (12:32 委譲先が完了。integration/ を override-sample と struct-meta に新設、ipcIntegrationTest を 3 本に分割。29 ディレクトリで変更前とテスト ID、判定、results.md が一致)
     - ✅ 4.10. zlib、cjson、lua、sqlite の改名 (R-28、R-47 から R-51 の `integration/` への移動と `integration/makefile` の新設、lua と sqlite の `cmd/` の削除、`README.md` の参照の更新) と cjson の再構成 (T-21 の `cmd/cjsonJsoncTest/` と `integration/cjsonIntegrationTest/` の新設)。案件 261205-test-tag-placement より先 (12:32 委譲先が完了。4 リポジトリに integration/makefile を新設、lua と sqlite の cmd/ を削除。8 ディレクトリで変更前と一致。cjson の docs/integer-extension-design.md の段階の表 (完了した作業の記録) の旧パスは、記録のため更新しない (統括の判断))
-    - ⚠️ 4.11. ルートの app の再構成 (T-09、T-10、T-16 から T-18、T-20。`makepart.mk` のコメントの更新を含む) (12:35 T-09 と T-20 は変更前と一致。T-10、T-16、T-17、T-18 は停止条件に当たり、自走の指示により残課題 BL-003 へ送った)
+    - ✅ 4.11. ルートの app の再構成 (T-09、T-10、T-16 から T-18、T-20。`makepart.mk` のコメントの更新を含む) (12:35 T-09 と T-20 は変更前と一致。T-10、T-16、T-17、T-18 は停止条件に当たり、自走の指示により残課題 BL-003 へ送った) (06:26 第 3 ゲートでユーザーが承認。未確認の事項と未達の項目は、提示した扱い (残課題一覧) のまま受け入れ)
     - ✅ 4.12. 結合テストの子プロセスの診断の改善 (`app/porter/test/include/porter_child_process_test.h` の新設、`porterSendRecvTest.cc` の待機 23 か所の置き換えと `-l ERROR` の追加) (12:08 委譲 (kiro auto、4.12 と 4.13)) (12:11 委譲先が完了。porter_child_process_test.h を新設、待機 23 か所を置き換え、受信側の 22 起動に -l ERROR。make test 54 件合格、テスト ID は変更前と一致)
     - ✅ 4.13. `porter-bench` の p7 の失敗のメッセージの分離 (`app/porter/prod/src/cmd/porter-bench/porter-bench.cc`) (12:13 委譲先が完了。失敗の分類を 4 つに分け、未完了のクライアントごとの状態の行を追加。ビルドで警告なし、p7 の単独の成功)
     - ✅ 4.14. 正本ドキュメントおよびコード コメントへの永続的知見の反映 (16:52 how-to-test.md は 4.1 で反映済み (testfw 1ea1c1d)。porter_child_process_test.h の Doxygen (期限切れのときの診断の契約) と porter-bench.cc の失敗の段階の区別のコメントは 4.12、4.13 で反映済みを確認。performance-measurement.md は、特定した原因が連続した測定 (並びとポート) に依存しないため、反映計画の「連続した測定の注意点」が生じず、反映しない)
     - ✅ 4.15. Linux の局所ビルドと局所テスト、前後の比較 (AC-02 から AC-09、AC-13 から AC-16、AC-19、AC-20。再構成は元と移し先のディレクトリの全体で比較)、`.warn` の確認 (15:08 着手。CI (ルート 98512ca9) を起動し、Linux の全体は CI で確認。局所の前後比較は委譲先の照合の結果を確認) (16:52 委譲先の前後比較 (porter、cplat、ルートの app、zlib 等。ptd-baseline と ptd-snapshots) を確認済み。全体の Linux と Windows は CI 47761389751 (ルート 98512ca9) の結果待ち) (20:57 CI 47761389751 (ルート 98512ca9) が成功 (Linux の ol8、ol9、ol10 と Windows のビルドとテスト、bin-test、docs))
     - ✅ 4.16. Windows 側のセッションへの依頼 (Windows だけでビルドまたは試験される 6 つのテスト ディレクトリの確認 (AC-10)、変更前のディレクトリの生成物の削除) (15:08 c-mod-win に依頼 (ルート 98512ca9、cplat 61a49515)) (15:43 c-mod-win の報告: 6 ディレクトリとも make と make test が成功、失敗 0、内容のある .warn なし (29、22、9、4、14、11 件)。accountLsaTest の 22 件は、変更前のソースの TEST マクロ 20 本のうち 1 本が 3 値の TEST_P のため 22 件で、変更前と一致。古いディレクトリの生成物 65 ディレクトリを Windows で削除)
-    - ⚠️ 4.17. p7 の反復の実行 (Linux と、Windows 側のセッションへの依頼。AC-16、AC-17) と、結果に応じた確認項目の追加または残課題一覧への記録 (AC-18) (12:13 Windows の反復を c-mod-win に依頼 (porter 2644543)。Linux の反復は、WSL のビルドとテストが落ち着いた後に統括が実施) (14:24 Windows の反復を完了 (p7 の起動ごとの失敗率 15% から 20%、すべて register_incomplete)。結果は「反映と検証の記録」。Linux の反復と原因の調査が残る) (14:28 読み取りだけの原因の調査で、登録の DATA がサーバー側の接続の確立より先に届き破棄される競合が最有力 (BL-004)。Linux の反復と、確定の検証 (接続済みピア数の診断、一時的な待機での再現) は ptd2 の後) (15:08 Linux (WSL) の反復を開始 (porter 2644543 以降の main、scratchpad/p7loop。約 1.5 時間、その間 WSL でほかのビルドとテストをしない)) (16:45 Linux の反復を完了 (p7 の起動ごとの失敗 18%、すべて register_incomplete)。一時的な診断のビルドで原因の確定を実施中 (porter-bench.cc の一時的な変更は確定後に戻す)) (16:51 Linux の反復と原因の確定を完了 (失敗時はサーバーの接続済みピア数 4、登録の DATA の破棄のトレースあり)。最終仕様に従い、修正の内容を確認項目 (BL-004) として第 3 ゲートで提示する)
+    - ✅ 4.17. p7 の反復の実行 (Linux と、Windows 側のセッションへの依頼。AC-16、AC-17) と、結果に応じた確認項目の追加または残課題一覧への記録 (AC-18) (12:13 Windows の反復を c-mod-win に依頼 (porter 2644543)。Linux の反復は、WSL のビルドとテストが落ち着いた後に統括が実施) (14:24 Windows の反復を完了 (p7 の起動ごとの失敗率 15% から 20%、すべて register_incomplete)。結果は「反映と検証の記録」。Linux の反復と原因の調査が残る) (14:28 読み取りだけの原因の調査で、登録の DATA がサーバー側の接続の確立より先に届き破棄される競合が最有力 (BL-004)。Linux の反復と、確定の検証 (接続済みピア数の診断、一時的な待機での再現) は ptd2 の後) (15:08 Linux (WSL) の反復を開始 (porter 2644543 以降の main、scratchpad/p7loop。約 1.5 時間、その間 WSL でほかのビルドとテストをしない)) (16:45 Linux の反復を完了 (p7 の起動ごとの失敗 18%、すべて register_incomplete)。一時的な診断のビルドで原因の確定を実施中 (porter-bench.cc の一時的な変更は確定後に戻す)) (16:51 Linux の反復と原因の確定を完了 (失敗時はサーバーの接続済みピア数 4、登録の DATA の破棄のトレースあり)。最終仕様に従い、修正の内容を確認項目 (BL-004) として第 3 ゲートで提示する) (06:26 第 3 ゲートでユーザーが承認。未確認の事項と未達の項目は、提示した扱い (残課題一覧) のまま受け入れ)
     - ✅ 4.18. CI の確認 (AC-11、AC-12。警告のまとめと注釈を含む) (20:57 CI 47761389751 は全ジョブ成功。警告のアーティファクト (*-warns) はなく、warnings-summary は「No warning artifacts were uploaded in this run.」、注釈 0 件)
-    - ⚠️ 4.19. 受入条件への適合確認 (21:19 委譲先の確認 (scratchpad/deleg/ptd5-result.md) を確認。AC-01、03 から 05、07、08、10 から 18 は各作業と CI で確認済み。AC-09、AC-20 は合格。AC-02 は、停止条件で見送った再構成 (BL-001、002、003、005) の不適合のほかに、(a) 案件 process-orchestration-sample-backlog-phase3 の作業 4.7 で加わった ipcTransportUnixLinuxTest.cc の 3 スイート (同案件で分割中)、(b) testfw の 4 ディレクトリ (BL-006) が残る。AC-06 は、完了した移行作業の記録 (string-catalog-filter-migration-design.md の段階の表。cjson と同じく更新しない) と、実在しない app/example の例示だけで、旧い名前への参照は 0 件 (統括の判断)。AC-19 は clang-format が合格。text_style_jp の指摘は、確認のタグの置き場所の移行で取りこぼしたヘッダー 4 本 (案件 test-tag-placement の手直しとして修正中) と、改名の前からある行 (BL-007)。AC-02 と AC-19 は第 3 ゲートで提示する)
+    - ✅ 4.19. 受入条件への適合確認 (21:19 委譲先の確認 (scratchpad/deleg/ptd5-result.md) を確認。AC-01、03 から 05、07、08、10 から 18 は各作業と CI で確認済み。AC-09、AC-20 は合格。AC-02 は、停止条件で見送った再構成 (BL-001、002、003、005) の不適合のほかに、(a) 案件 process-orchestration-sample-backlog-phase3 の作業 4.7 で加わった ipcTransportUnixLinuxTest.cc の 3 スイート (同案件で分割中)、(b) testfw の 4 ディレクトリ (BL-006) が残る。AC-06 は、完了した移行作業の記録 (string-catalog-filter-migration-design.md の段階の表。cjson と同じく更新しない) と、実在しない app/example の例示だけで、旧い名前への参照は 0 件 (統括の判断)。AC-19 は clang-format が合格。text_style_jp の指摘は、確認のタグの置き場所の移行で取りこぼしたヘッダー 4 本 (案件 test-tag-placement の手直しとして修正中) と、改名の前からある行 (BL-007)。AC-02 と AC-19 は第 3 ゲートで提示する) (06:26 第 3 ゲートでユーザーが承認。未確認の事項と未達の項目は、提示した扱い (残課題一覧) のまま受け入れ)
     - ✅ 4.20. 簡易 ADR の最終確認 (21:20 LADR-001 から 018 の決定と実施を照合。再構成の 13 件を停止条件で見送ったことを LADR-009 の経緯に記録。LADR-005 の修正は Q-041 の回答待ち (回答後に決定を補足))
     - ✅ 4.21. 残課題一覧の再構築と整理、対策元の 3 項目の最終状態の確定 (21:20 残課題一覧を整理済みにした (BL-001 から BL-007。すべて今回は対策しなかった残渣)。対策元の BL-002 (consumable phase2) と BL-023 (general の inventory) を対応済みに、BL-012 (porter の inventory) は Q-041 の回答待ちのため対応中のまま経緯を追記。Q-041 の回答後に BL-004 と BL-012 の最終状態を確定する) (05:45 Q-041 の回答 (C) により、BL-004 をライブラリの修正の課題として書き直し、優先度を高 (次の案件で最優先) にした。この案件では p7 を変更しない)
-- ⏸️ 5. 成果物の承認の受付 (第 3 ゲート)
-    - ⏸️ 5.1. 成果物・検証結果・残課題の提示 (全案件の完了時に一覧で提示する (一括進行の第 3 ゲート)。Q-041 の回答もあわせて受ける)
-    - ⏸️ 5.2. 対話セッションにおける成果物の承認の受付
+- ✅ 5. 成果物の承認の受付 (第 3 ゲート)
+    - ✅ 5.1. 成果物・検証結果・残課題の提示 (全案件の完了時に一覧で提示する (一括進行の第 3 ゲート)。Q-041 の回答もあわせて受ける) (06:26 一括提示を実施)
+    - ✅ 5.2. 対話セッションにおける成果物の承認の受付 (06:26 ユーザーが対話で「承認」と回答)
 
 ## 対象と参照資料
 
@@ -192,6 +192,7 @@
 | 2026-12-07 08:25 | 最終仕様の承認 (第 2 ゲート) | ユーザーが対話で、承認待ちの案件をすべて承認した (「承認待ちの案件をすべて承認します。Windows, wsl で分担して順次進めてください」)。統括 (WSL 側の c-mod-wsl) が作業順を立て、委譲先と Windows 側のセッション (c-mod-win) と連携して進める |
 | 2026-12-07 20:58 | 確認項目の追加 (p7) | 最終仕様 (p7 の原因を特定できた場合は修正の内容を確認項目として追加) に従い、[Q-041](261205-porter-test-diagnostics-discussion.md#q-041-p7-の登録の破棄への対処の範囲) を追加。検討用 Markdown の版を 8 に更新。回答は第 3 ゲートの提示とあわせて受ける |
 | 2026-12-08 05:50 | 回答の反映 (Q-041) | [Q-041](261205-porter-test-diagnostics-discussion.md#q-041-p7-の登録の破棄への対処の範囲) の回答 (C: ライブラリを直す。別の案件) を、LADR-005 の決定の補足と残課題一覧の BL-004 (優先度を高、次の案件で最優先) に反映。検討用 Markdown の版を 9 に更新 |
+| 2026-12-09 06:26 | 第 3 ゲートの通過 | 全案件の一括提示に対し、ユーザーが対話で「承認」と回答した。未確認の事項と未達の項目は、提示した扱い (残課題一覧) のまま受け入れた |
 
 ## 反映と検証の記録
 
