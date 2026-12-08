@@ -59,6 +59,7 @@ TEST(threadRecvHealthTest, service_disabled)
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.n_path = 1;
+    // [状態] - 受信済みセッションと監視期限を指定する。
     set_health_timeout(ctx, 0);
     potr_internal_optional_monotonic_time_set(&ctx.path_last_recv_at[0], cplat_monotonic_time{10, 0});
     potr_internal_optional_monotonic_time_set(&ctx.last_recv_at, cplat_monotonic_time{10, 0});
@@ -84,8 +85,8 @@ TEST(threadRecvHealthTest, service_disabled)
             SetArgPointee<2>(cplat_timespan{0, 100000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    // [状態] - 受信済みセッションと監視期限を指定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _))
+        .WillByDefault(Return(1)); // [状態] - thread_recv_set_path_ping_state() から 1 を返すように既定動作を設定する。
     // Pre-Assert
     InSequence sequence;
     EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -122,6 +123,7 @@ TEST(threadRecvHealthTest, service_before)
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.n_path = 1;
+    // [状態] - 受信済みセッションと監視期限を指定する。
     set_health_timeout(ctx, 100);
     potr_internal_optional_monotonic_time_set(&ctx.path_last_recv_at[0], cplat_monotonic_time{10, 0});
     potr_internal_optional_monotonic_time_set(&ctx.last_recv_at, cplat_monotonic_time{10, 0});
@@ -147,8 +149,8 @@ TEST(threadRecvHealthTest, service_before)
             SetArgPointee<2>(cplat_timespan{0, 99000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 99000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    // [状態] - 受信済みセッションと監視期限を指定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _))
+        .WillByDefault(Return(1)); // [状態] - thread_recv_set_path_ping_state() から 1 を返すように既定動作を設定する。
     // Pre-Assert
     InSequence sequence;
     EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -185,6 +187,7 @@ TEST(threadRecvHealthTest, service_at_deadline)
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.n_path = 1;
+    // [状態] - 受信済みセッションと監視期限を指定する。
     set_health_timeout(ctx, 100);
     potr_internal_optional_monotonic_time_set(&ctx.path_last_recv_at[0], cplat_monotonic_time{10, 0});
     potr_internal_optional_monotonic_time_set(&ctx.last_recv_at, cplat_monotonic_time{10, 0});
@@ -210,8 +213,8 @@ TEST(threadRecvHealthTest, service_at_deadline)
             SetArgPointee<2>(cplat_timespan{0, 100000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    // [状態] - 受信済みセッションと監視期限を指定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _))
+        .WillByDefault(Return(1)); // [状態] - thread_recv_set_path_ping_state() から 1 を返すように既定動作を設定する。
     // Pre-Assert
     InSequence sequence;
     EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -248,6 +251,7 @@ TEST(threadRecvHealthTest, service_after_deadline)
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.n_path = 1;
+    // [状態] - 受信済みセッションと監視期限を指定する。
     set_health_timeout(ctx, 100);
     potr_internal_optional_monotonic_time_set(&ctx.path_last_recv_at[0], cplat_monotonic_time{10, 0});
     potr_internal_optional_monotonic_time_set(&ctx.last_recv_at, cplat_monotonic_time{10, 0});
@@ -273,8 +277,8 @@ TEST(threadRecvHealthTest, service_after_deadline)
             SetArgPointee<2>(cplat_timespan{0, 101000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 101000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    // [状態] - 受信済みセッションと監視期限を指定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _))
+        .WillByDefault(Return(1)); // [状態] - thread_recv_set_path_ping_state() から 1 を返すように既定動作を設定する。
     // Pre-Assert
     InSequence sequence;
     EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -312,6 +316,7 @@ TEST(threadRecvHealthTest, service_zero_time_last_recv_is_judged_by_elapsed_time
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.n_path = 1;
+    // [状態] - 秒 0・ナノ秒 0 の時刻に受信し、現在が 1 [s] で、監視期限が 100 [ms] の状態とする。
     set_health_timeout(ctx, 100);
     potr_internal_optional_monotonic_time_set(&ctx.path_last_recv_at[0], cplat_monotonic_time{0, 0});
     potr_internal_optional_monotonic_time_set(&ctx.last_recv_at, cplat_monotonic_time{0, 0});
@@ -326,8 +331,8 @@ TEST(threadRecvHealthTest, service_zero_time_last_recv_is_judged_by_elapsed_time
                 out->tv_nsec = 0;
                 return CPLAT_OK;
             }); // [状態] - cplat_monotonic_time_now() から、出力引数に 1 秒 0 ナノ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
-    // [状態] - 秒 0・ナノ秒 0 の時刻に受信し、現在が 1 [s] で、監視期限が 100 [ms] の状態とする。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _))
+        .WillByDefault(Return(1)); // [状態] - thread_recv_set_path_ping_state() から 1 を返すように既定動作を設定する。
     // Pre-Assert
     EXPECT_CALL(mock_porter, thread_recv_disconnect_service_all_paths(&ctx))
         .Times(1); // [Pre-Assert確認_正常系] - 秒 0 の受信時刻から期限を過ぎたため、サービスを切断すること。
@@ -351,6 +356,7 @@ TEST(threadRecvHealthTest, service_inactive_service)
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.n_path = 1;
+    // [状態] - 受信済みセッションと監視期限を指定する。
     set_health_timeout(ctx, 100);
     potr_internal_optional_monotonic_time_set(&ctx.path_last_recv_at[0], cplat_monotonic_time{10, 0});
     potr_internal_optional_monotonic_time_set(&ctx.last_recv_at, cplat_monotonic_time{10, 0});
@@ -376,8 +382,8 @@ TEST(threadRecvHealthTest, service_inactive_service)
             SetArgPointee<2>(cplat_timespan{0, 100000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    // [状態] - 受信済みセッションと監視期限を指定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _))
+        .WillByDefault(Return(1)); // [状態] - thread_recv_set_path_ping_state() から 1 を返すように既定動作を設定する。
     // Pre-Assert
     InSequence sequence;
     EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -413,6 +419,7 @@ TEST(threadRecvHealthTest, peers_disabled)
     ctx.peers = &peer;
     ctx.max_peers = 1;
     set_health_timeout(ctx, 0);
+    // [状態] - ピアとパスの受信時刻、監視状態を指定する。
     peer.active = 1;
     peer.dest_addr[0].address = 42;
     peer.dest_addr[0].port = 123;
@@ -433,8 +440,8 @@ TEST(threadRecvHealthTest, peers_disabled)
             SetArgPointee<2>(cplat_timespan{0, 100000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    // [状態] - ピアとパスの受信時刻、監視状態を指定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _))
+        .WillByDefault(Return(1)); // [状態] - thread_recv_set_path_ping_state() から 1 を返すように既定動作を設定する。
     // Pre-Assert
     InSequence sequence;
     EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.peers_mutex, _))
@@ -467,6 +474,7 @@ TEST(threadRecvHealthTest, peers_before)
     ctx.peers = &peer;
     ctx.max_peers = 1;
     set_health_timeout(ctx, 100);
+    // [状態] - ピアとパスの受信時刻、監視状態を指定する。
     peer.active = 1;
     peer.dest_addr[0].address = 42;
     peer.dest_addr[0].port = 123;
@@ -487,8 +495,8 @@ TEST(threadRecvHealthTest, peers_before)
             SetArgPointee<2>(cplat_timespan{0, 99000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 99000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    // [状態] - ピアとパスの受信時刻、監視状態を指定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _))
+        .WillByDefault(Return(1)); // [状態] - thread_recv_set_path_ping_state() から 1 を返すように既定動作を設定する。
     // Pre-Assert
     InSequence sequence;
     // [Pre-Assert確認_正常系] - 有効時だけピアのロックを取得すること。
@@ -523,6 +531,7 @@ TEST(threadRecvHealthTest, peers_at_deadline)
     ctx.peers = &peer;
     ctx.max_peers = 1;
     set_health_timeout(ctx, 100);
+    // [状態] - ピアとパスの受信時刻、監視状態を指定する。
     peer.active = 1;
     peer.dest_addr[0].address = 42;
     peer.dest_addr[0].port = 123;
@@ -543,8 +552,8 @@ TEST(threadRecvHealthTest, peers_at_deadline)
             SetArgPointee<2>(cplat_timespan{0, 100000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    // [状態] - ピアとパスの受信時刻、監視状態を指定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _))
+        .WillByDefault(Return(1)); // [状態] - thread_recv_set_path_ping_state() から 1 を返すように既定動作を設定する。
     // Pre-Assert
     InSequence sequence;
     // [Pre-Assert確認_正常系] - 有効時だけピアのロックを取得すること。
@@ -579,6 +588,7 @@ TEST(threadRecvHealthTest, peers_after_deadline)
     ctx.peers = &peer;
     ctx.max_peers = 1;
     set_health_timeout(ctx, 100);
+    // [状態] - ピアとパスの受信時刻、監視状態を指定する。
     peer.active = 1;
     peer.dest_addr[0].address = 42;
     peer.dest_addr[0].port = 123;
@@ -599,8 +609,8 @@ TEST(threadRecvHealthTest, peers_after_deadline)
             SetArgPointee<2>(cplat_timespan{0, 101000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 101000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    // [状態] - ピアとパスの受信時刻、監視状態を指定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _))
+        .WillByDefault(Return(1)); // [状態] - thread_recv_set_path_ping_state() から 1 を返すように既定動作を設定する。
     // Pre-Assert
     InSequence sequence;
     // [Pre-Assert確認_正常系] - 有効時だけピアのロックを取得すること。
@@ -635,6 +645,7 @@ TEST(threadRecvHealthTest, peers_inactive_peer)
     ctx.peers = &peer;
     ctx.max_peers = 1;
     set_health_timeout(ctx, 100);
+    // [状態] - ピアとパスの受信時刻、監視状態を指定する。
     peer.active = 0;
     peer.dest_addr[0].address = 42;
     peer.dest_addr[0].port = 123;
@@ -655,8 +666,8 @@ TEST(threadRecvHealthTest, peers_inactive_peer)
             SetArgPointee<2>(cplat_timespan{0, 100000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    // [状態] - ピアとパスの受信時刻、監視状態を指定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _))
+        .WillByDefault(Return(1)); // [状態] - thread_recv_set_path_ping_state() から 1 を返すように既定動作を設定する。
     // Pre-Assert
     InSequence sequence;
     // [Pre-Assert確認_正常系] - 有効時だけピアのロックを取得すること。
@@ -691,6 +702,7 @@ TEST(threadRecvHealthTest, peers_dead_peer)
     ctx.peers = &peer;
     ctx.max_peers = 1;
     set_health_timeout(ctx, 100);
+    // [状態] - ピアとパスの受信時刻、監視状態を指定する。
     peer.active = 1;
     peer.dest_addr[0].address = 42;
     peer.dest_addr[0].port = 123;
@@ -711,8 +723,8 @@ TEST(threadRecvHealthTest, peers_dead_peer)
             SetArgPointee<2>(cplat_timespan{0, 100000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    // [状態] - ピアとパスの受信時刻、監視状態を指定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _))
+        .WillByDefault(Return(1)); // [状態] - thread_recv_set_path_ping_state() から 1 を返すように既定動作を設定する。
     // Pre-Assert
     InSequence sequence;
     // [Pre-Assert確認_正常系] - 有効時だけピアのロックを取得すること。
@@ -747,6 +759,7 @@ TEST(threadRecvHealthTest, peers_path_only)
     ctx.peers = &peer;
     ctx.max_peers = 1;
     set_health_timeout(ctx, 100);
+    // [状態] - ピアとパスの受信時刻、監視状態を指定する。
     peer.active = 1;
     peer.dest_addr[0].address = 42;
     peer.dest_addr[0].port = 123;
@@ -767,8 +780,8 @@ TEST(threadRecvHealthTest, peers_path_only)
             SetArgPointee<2>(cplat_timespan{0, 100000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    // [状態] - ピアとパスの受信時刻、監視状態を指定する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _))
+        .WillByDefault(Return(1)); // [状態] - thread_recv_set_path_ping_state() から 1 を返すように既定動作を設定する。
     // Pre-Assert
     InSequence sequence;
     // [Pre-Assert確認_正常系] - 有効時だけピアのロックを取得すること。
@@ -1312,6 +1325,7 @@ TEST(threadRecvHealthTest, service_sender_keeps_fixed_dest_addr_on_timeout)
     potr_context ctx = {};
     thread_recv_slot slot = {};
     slot.ctx = &ctx;
+    // [状態] - src_addr が空で src_port が 0 の UNICAST_BIDIR SENDER で、固定宛先を設定した状態を用意する。
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx.role = POTR_ROLE_SENDER;
     ctx.service.src_addr[0][0] = '\0';
@@ -1339,8 +1353,8 @@ TEST(threadRecvHealthTest, service_sender_keeps_fixed_dest_addr_on_timeout)
             SetArgPointee<2>(cplat_timespan{0, 100000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    // [状態] - src_addr が空で src_port が 0 の UNICAST_BIDIR SENDER で、固定宛先を設定した状態を用意する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _))
+        .WillByDefault(Return(1)); // [状態] - thread_recv_set_path_ping_state() から 1 を返すように既定動作を設定する。
 
     // Pre-Assert
     EXPECT_CALL(mock_porter, thread_recv_sync_path_state(&slot))
@@ -1371,6 +1385,7 @@ TEST(threadRecvHealthTest, service_receiver_fixed_addr_and_port_preserved_on_tim
     potr_context ctx = {};
     thread_recv_slot slot = {};
     slot.ctx = &ctx;
+    // [状態] - src_addr と src_port の両方が設定で固定の UNICAST_BIDIR RECEIVER を用意する。
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx.role = POTR_ROLE_RECEIVER;
     std::memcpy(ctx.service.src_addr[0], "127.0.0.1", sizeof("127.0.0.1"));
@@ -1397,8 +1412,8 @@ TEST(threadRecvHealthTest, service_receiver_fixed_addr_and_port_preserved_on_tim
             SetArgPointee<2>(cplat_timespan{0, 100000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    // [状態] - src_addr と src_port の両方が設定で固定の UNICAST_BIDIR RECEIVER を用意する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _))
+        .WillByDefault(Return(1)); // [状態] - thread_recv_set_path_ping_state() から 1 を返すように既定動作を設定する。
 
     // Pre-Assert
     EXPECT_CALL(mock_porter, thread_recv_sync_path_state(&slot))
@@ -1423,6 +1438,7 @@ TEST(threadRecvHealthTest, service_receiver_fixed_addr_learned_port_clears_only_
     potr_context ctx = {};
     thread_recv_slot slot = {};
     slot.ctx = &ctx;
+    // [状態] - src_addr が固定で src_port が 0 の UNICAST_BIDIR RECEIVER を用意する。
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx.role = POTR_ROLE_RECEIVER;
     std::memcpy(ctx.service.src_addr[0], "127.0.0.1", sizeof("127.0.0.1"));
@@ -1449,8 +1465,8 @@ TEST(threadRecvHealthTest, service_receiver_fixed_addr_learned_port_clears_only_
             SetArgPointee<2>(cplat_timespan{0, 100000000}),
             Return(
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
-    // [状態] - src_addr が固定で src_port が 0 の UNICAST_BIDIR RECEIVER を用意する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _))
+        .WillByDefault(Return(1)); // [状態] - thread_recv_set_path_ping_state() から 1 を返すように既定動作を設定する。
 
     // Pre-Assert
     EXPECT_CALL(mock_porter, thread_recv_sync_path_state(&slot))
@@ -1475,6 +1491,7 @@ TEST(threadRecvHealthTest, service_full_disconnect_runs_once_when_sync_drops_hea
     potr_context ctx = {};
     thread_recv_slot slot = {};
     slot.ctx = &ctx;
+    // [状態] - 経路状態の同期で health_alive が 1 から 0 へ落ちる 1 経路のサービスを用意する。
     ctx.service.service_id = 5;
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx.role = POTR_ROLE_SENDER;
@@ -1506,8 +1523,9 @@ TEST(threadRecvHealthTest, service_full_disconnect_runs_once_when_sync_drops_hea
                 CPLAT_OK))); // [状態] - cplat_monotonic_time_difference() から、3 番目の引数に cplat_timespan{0, 100000000} を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _))
         .WillByDefault(Return(1)); // [状態] - thread_recv_set_path_ping_state() から 1 を返すように既定動作を設定する。
-    // [状態] - 経路状態の同期で health_alive が 1 から 0 へ落ちる 1 経路のサービスを用意する。
-    ON_CALL(mock_porter, thread_recv_set_all_path_ping_states(_, _, _)).WillByDefault(Return(1));
+    ON_CALL(mock_porter, thread_recv_set_all_path_ping_states(_, _, _))
+        .WillByDefault(
+            Return(1)); // [状態] - thread_recv_set_all_path_ping_states() から 1 を返すように既定動作を設定する。
 
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
@@ -1562,6 +1580,7 @@ TEST(threadRecvHealthTest, service_partial_path_timeout_preserves_healthy_path_a
     slot.ctx = &ctx;
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx.role = POTR_ROLE_SENDER;
+    // [状態] - 2 経路のうち経路 0 だけがタイムアウト期限に達し、経路 1 とサービス全体の最終受信時刻は新しい状態を用意する。
     ctx.n_path = 2;
     set_health_timeout(ctx, 100);
     potr_internal_optional_monotonic_time_set(&ctx.path_last_recv_at[0], cplat_monotonic_time{10, 0});
@@ -1600,8 +1619,8 @@ TEST(threadRecvHealthTest, service_partial_path_timeout_preserves_healthy_path_a
                 }
                 return CPLAT_OK;
             }); // [状態] - cplat_monotonic_time_difference() から、過去の時刻が 10 秒なら 100 ミリ秒、それ以外なら 10 ミリ秒を出力引数に設定して CPLAT_OK を返すように既定動作を設定する。
-    // [状態] - 2 経路のうち経路 0 だけがタイムアウト期限に達し、経路 1 とサービス全体の最終受信時刻は新しい状態を用意する。
-    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _))
+        .WillByDefault(Return(1)); // [状態] - thread_recv_set_path_ping_state() から 1 を返すように既定動作を設定する。
 
     // Pre-Assert
     EXPECT_CALL(mock_porter, thread_recv_set_path_ping_state(&ctx.path_ping_state[0], POTR_PING_STATE_ABNORMAL))

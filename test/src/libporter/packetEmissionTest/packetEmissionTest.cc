@@ -728,6 +728,7 @@ TEST(packetEmissionTest, ping_adoption_triggers_initial_flow_control_notificatio
     slot.remote_path_ping_state = ctx.remote_path_ping_state;
     slot.last_recv_at = &ctx.last_recv_at;
     slot.path_last_recv_at = ctx.path_last_recv_at;
+    // [状態] - 未採用の相手 (ts=600.200, id=300) から DATA より先に届く PING パケットを用意する。
     ping_pkt.flags = POTR_FLAG_PING;
     ping_pkt.session_tv_sec = 600;
     ping_pkt.session_tv_nsec = 200;
@@ -741,8 +742,9 @@ TEST(packetEmissionTest, ping_adoption_triggers_initial_flow_control_notificatio
                 out->tv_nsec = 20;
                 return CPLAT_OK;
             }); // [状態] - cplat_monotonic_time_now() から、出力に 10 秒 20 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
-    // [状態] - 未採用の相手 (ts=600.200, id=300) から DATA より先に届く PING パケットを用意する。
-    ON_CALL(mock_porter, potr_internal_flow_control_refused(_, _, _, _)).WillByDefault(Return(0));
+    ON_CALL(mock_porter, potr_internal_flow_control_refused(_, _, _, _))
+        .WillByDefault(
+            Return(0)); // [状態] - potr_internal_flow_control_refused() から 0 を返すように既定動作を設定する。
     // Pre-Assert
     EXPECT_CALL(mock_porter,
                 potr_internal_flow_control_on_received(&ctx, POTR_PEER_NA, 300U, &ctx.peer_session_ts, 0U, 0, 0U))

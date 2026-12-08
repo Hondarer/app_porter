@@ -477,6 +477,7 @@ TEST(potrConnectThreadTest, sender_calls_preparation_without_publishing_failed_s
     ctx.tcp_conn_fd[0] = CPLAT_INVALID_SOCKET;
     cplat_thread_fn entry = nullptr;
     void *entry_arg = nullptr;
+    // [状態] - 管理スレッド本体を実スレッドを生成せずに捕捉する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(
             [&](cplat_thread **out, cplat_thread_fn fn, void *arg)
@@ -498,8 +499,8 @@ TEST(potrConnectThreadTest, sender_calls_preparation_without_publishing_failed_s
         .WillByDefault(Return()); // [状態] - cplat_socket_wait_cancel_dispose() から戻るように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_detach(_))
         .WillByDefault(Return()); // [状態] - cplat_socket_watch_detach() から戻るように既定動作を設定する。
-    // [状態] - 管理スレッド本体を実スレッドを生成せずに捕捉する。
-    ON_CALL(mock_cplat, cplat_socket_close(_)).WillByDefault(Return());
+    ON_CALL(mock_cplat, cplat_socket_close(_))
+        .WillByDefault(Return()); // [状態] - cplat_socket_close() から戻るように既定動作を設定する。
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 接続準備を 1 回呼ぶこと。
     // [Pre-Assert手順] - 失敗と停止要求を返す。
@@ -534,6 +535,7 @@ TEST(potrConnectThreadTest, reconnect_wait_failure_traces_error)
     ctx.tcp_conn_fd[0] = CPLAT_INVALID_SOCKET;
     cplat_thread_fn entry = nullptr;
     void *entry_arg = nullptr;
+    // [状態] - 管理スレッド本体を実スレッドを生成せずに捕捉する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(
             [&](cplat_thread **out, cplat_thread_fn fn, void *arg)
@@ -547,7 +549,6 @@ TEST(potrConnectThreadTest, reconnect_wait_failure_traces_error)
         .WillByDefault(Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() が何もしないように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
         .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() が何もしないように既定動作を設定する。
-    // [状態] - 管理スレッド本体を実スレッドを生成せずに捕捉する。
     ON_CALL(mock_porter, thread_connect_with_timeout(&ctx, 0, _, _))
         .WillByDefault(Return(
             CPLAT_INVALID_SOCKET)); // [状態] - thread_connect_with_timeout() から CPLAT_INVALID_SOCKET を返すように既定動作を設定する。
@@ -592,6 +593,7 @@ TEST(potrConnectThreadTest, reconnect_wait_timeout_does_not_trace_error)
     ctx.tcp_conn_fd[0] = CPLAT_INVALID_SOCKET;
     cplat_thread_fn entry = nullptr;
     void *entry_arg = nullptr;
+    // [状態] - 管理スレッド本体を実スレッドを生成せずに捕捉する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(
             [&](cplat_thread **out, cplat_thread_fn fn, void *arg)
@@ -605,7 +607,6 @@ TEST(potrConnectThreadTest, reconnect_wait_timeout_does_not_trace_error)
         .WillByDefault(Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() が何もしないように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
         .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() が何もしないように既定動作を設定する。
-    // [状態] - 管理スレッド本体を実スレッドを生成せずに捕捉する。
     ON_CALL(mock_porter, thread_connect_with_timeout(&ctx, 0, _, _))
         .WillByDefault(Return(
             CPLAT_INVALID_SOCKET)); // [状態] - thread_connect_with_timeout() から CPLAT_INVALID_SOCKET を返すように既定動作を設定する。
@@ -641,6 +642,7 @@ TEST(potrConnectThreadTest, receiver_sets_nodelay_before_first_packet)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    // [状態] - 双方向の受け入れで、最初の 1 接続だけを成功させ、TCP_NODELAY は失敗させる。
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.service.type = POTR_TYPE_TCP_BIDIR;
     ctx.service.service_id = 11;
@@ -694,8 +696,9 @@ TEST(potrConnectThreadTest, receiver_sets_nodelay_before_first_packet)
                 *out = static_cast<cplat_socket>(7);
                 return CPLAT_OK;
             }); // [状態] - cplat_socket_accept() から、accepts に呼び出し回数を数え、接続元に 1 と 1 を設定し、ソケットに 7 を出力して CPLAT_OK を返すように既定動作を設定する。
-    // [状態] - 双方向の受け入れで、最初の 1 接続だけを成功させ、TCP_NODELAY は失敗させる。
-    ON_CALL(mock_cplat, cplat_socket_wait_cancel_signal(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_socket_wait_cancel_signal(_, _))
+        .WillByDefault(Return(
+            CPLAT_OK)); // [状態] - cplat_socket_wait_cancel_signal() から CPLAT_OK を返すように既定動作を設定する。
     // Pre-Assert
     cplat_error nodelay_failure = {};
     nodelay_failure.result = CPLAT_ERR_UNKNOWN;
@@ -745,6 +748,7 @@ TEST(potrConnectThreadTest, tcp_reconnect_resets_flow_control_to_unnotified)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    // [状態] - TCP_BIDIR SENDER で 1 回目の接続中に上限なしと抑制要求を受け、切断後に再接続する。
     ctx.role = POTR_ROLE_SENDER;
     ctx.service.type = POTR_TYPE_TCP_BIDIR;
     ctx.service.service_id = 12;
@@ -850,7 +854,7 @@ TEST(potrConnectThreadTest, tcp_reconnect_resets_flow_control_to_unnotified)
                 }
                 return POTR_OK;
             }); // [状態] - potr_internal_start_connected_threads() から、1 回目は送出上限と抑制要求の期限を記録して「上限なし」と期限 8.888 秒の抑制要求を設定し、2 回目は送出上限と期限を記録して connect_thread_running[0] を 0 にし、POTR_OK を返すように既定動作を設定する。
-    // [状態] - TCP_BIDIR SENDER で 1 回目の接続中に上限なしと抑制要求を受け、切断後に再接続する。
+    // [状態] - cplat_condvar_wait() から CPLAT_ERR_TIMEOUT を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_condvar_wait(_, _, _)).WillByDefault(Return(CPLAT_ERR_TIMEOUT));
     // Pre-Assert
     // Act
@@ -877,6 +881,7 @@ TEST(potrConnectThreadTest, tcp_reconnect_discards_held_send_limit_and_suppressi
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    // [状態] - TCP SENDER で 1 回目の接続中に保持した送出上限 (HELD | 120) と抑制要求を受け、切断後に再接続する。
     ctx.role = POTR_ROLE_SENDER;
     ctx.service.type = POTR_TYPE_TCP;
     ctx.service.service_id = 13;
@@ -982,7 +987,7 @@ TEST(potrConnectThreadTest, tcp_reconnect_discards_held_send_limit_and_suppressi
                 }
                 return POTR_OK;
             }); // [状態] - potr_internal_start_connected_threads() から、1 回目は送出上限と抑制要求の期限を記録して送出上限 kHeldSendLimit と期限 8.888 秒の抑制要求を設定し、2 回目は送出上限と期限を記録して connect_thread_running[0] を 0 にし、POTR_OK を返すように既定動作を設定する。
-    // [状態] - TCP SENDER で 1 回目の接続中に保持した送出上限 (HELD | 120) と抑制要求を受け、切断後に再接続する。
+    // [状態] - cplat_condvar_wait() から CPLAT_ERR_TIMEOUT を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_condvar_wait(_, _, _)).WillByDefault(Return(CPLAT_ERR_TIMEOUT));
     // Pre-Assert
     // Act

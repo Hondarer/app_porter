@@ -560,12 +560,11 @@ TEST_F(porterSendRecvTcpMultipathTest, bootstrap_both_paths_before_data)
     // Arrange
     // Pre-Assert
     // Act
+    // [手順] - 両経路を PING で確立した後に DATA を送信する設定を指定して open_receiver() を呼び出す。
+    // [確認_正常系] - open_receiver() の中で致命的な失敗が起きないこと。
     ASSERT_NO_FATAL_FAILURE(
         // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.open_receiver]
-        open_receiver(
-            true, true,
-            false)); // [手順] - 両経路を PING で確立した後に DATA を送信する設定を指定して open_receiver() を呼び出す。
-    // [確認_正常系] - open_receiver() の中で致命的な失敗が起きないこと。
+        open_receiver(true, true, false));
     // Assert
     std::lock_guard<std::mutex> lock(s_mutex);
     EXPECT_EQ(3U, s_live_paths); // [確認_正常系] - s_live_paths が 3U であること。(両経路の接続を維持したことの確認)

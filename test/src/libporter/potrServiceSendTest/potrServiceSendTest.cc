@@ -1207,14 +1207,16 @@ TEST_F(potrServiceSendTest, n1_peer_all_blocking_marks_blocking_and_proceeds_aft
     ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 10U, _, _, _))
         .WillByDefault(Return(
             0)); // [状態] - &ctx、10U を指定した potr_internal_flow_control_peer_state() から 0 を返すように既定動作を設定する。
+    // [状態] - &ctx、11U を指定した potr_internal_flow_control_peer_state() から、deferred に 0 を設定して peer11_suppressed の値を返すように既定動作を設定する。
+    // [状態] - ピア 11 が止める状態の間は待ち、切断後に 0 を返すようにする。
     ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 11U, _, _, _))
         .WillByDefault(
             [&](potr_context *, potr_peer_id, cplat_monotonic_time, int *deferred, uint32_t *)
             {
                 *deferred = 0;
                 return peer11_suppressed.load();
-            }); // [状態] - &ctx、11U を指定した potr_internal_flow_control_peer_state() から、deferred に 0 を設定して peer11_suppressed の値を返すように既定動作を設定する。
-    // [状態] - ピア 11 が止める状態の間は待ち、切断後に 0 を返すようにする。
+            });
+    // [状態] - &ctx、11U を指定した potr_internal_flow_control_peer_mark_blocking() から、mark_calls に呼び出し回数を数えるように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_flow_control_peer_mark_blocking(&ctx, 11U, _))
         .WillByDefault([&](potr_context *, potr_peer_id, cplat_monotonic_time) { mark_calls.fetch_add(1); });
 

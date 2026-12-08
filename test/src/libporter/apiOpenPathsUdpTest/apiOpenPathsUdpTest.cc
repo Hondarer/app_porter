@@ -1660,9 +1660,10 @@ TEST(apiOpenPathsUdpTest, multicast_sender_sets_effective_ttl_before_watch_attac
     ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _))
         .WillByDefault(Return(
             CPLAT_OK)); // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
-    // [状態] - multicast と multicast_raw の 2 経路送信役で ttl = 0、1、255 を検証する。
+    // [状態] - cplat_socket_set_multicast_interface() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_set_multicast_interface(_, _, _)).WillByDefault(Return(CPLAT_OK));
 
+    // [状態] - multicast と multicast_raw の 2 経路送信役で ttl = 0、1、255 を検証する。
     const potr_type types[2] = {POTR_TYPE_MULTICAST, POTR_TYPE_MULTICAST_RAW};
     const uint8_t configured_ttls[3] = {0U, 1U, 255U};
     const unsigned int expected_ttls[3] = {1U, 1U, 255U};

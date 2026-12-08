@@ -460,6 +460,7 @@ TEST_F(packetTest, build_flow_control_list_round_trip)
     size_t count = 0U;
     session.service_id = 42;
     session.session_id = 7U;
+    // [状態] - 2 台の受信者のセッション識別子を用意する。
     receivers[0].session_tv_sec = 0x0102030405060708LL;
     receivers[0].session_id = 0xA1A2A3A4U;
     receivers[0].session_tv_nsec = 9;
@@ -468,7 +469,6 @@ TEST_F(packetTest, build_flow_control_list_round_trip)
     receivers[1].session_tv_nsec = 999999999;
     memset(&packet, 0xFF, sizeof(packet));  // [状態] - 出力領域を非ゼロにする。
     memset(payload, 0xEE, sizeof(payload)); // [状態] - ペイロードの格納先を非ゼロにする。
-    // [状態] - 2 台の受信者のセッション識別子を用意する。
     // Pre-Assert
     // Act
     int actual_ret = potr_internal_packet_build_flow_control_list(&packet, &session, payload, receivers, 2U);

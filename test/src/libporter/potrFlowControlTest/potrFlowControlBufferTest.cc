@@ -851,6 +851,7 @@ TEST_F(potrFlowControlBufferTest, non_monitored_receiver_still_requests_and_resu
 TEST_F(potrFlowControlBufferTest, monitor_tick_sends_on_change_and_interval)
 {
     // Arrange
+    // [状態] - multicast の送信者で、経路 2 本、再送周期 200 [ms] とする。
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.role = POTR_ROLE_SENDER;
     ctx.n_path = 2;
@@ -881,7 +882,6 @@ TEST_F(potrFlowControlBufferTest, monitor_tick_sends_on_change_and_interval)
                 packet->payload_len = cplat_hton16((uint16_t)1U);
                 return POTR_OK;
             }); // [状態] - 台数を記録し、封緘できる最小のパケットを組み立てて POTR_OK を返す。
-    // [状態] - multicast の送信者で、経路 2 本、再送周期 200 [ms] とする。
     // Pre-Assert
     // Act
     potr_internal_flow_control_monitor_tick(
@@ -1387,6 +1387,7 @@ TEST_F(potrFlowControlBufferTest, monitor_list_responds_every_time_with_current_
 TEST_F(potrFlowControlBufferTest, multicast_stalled_resends_monitor_list_with_backoff_and_resets)
 {
     // Arrange
+    // [状態] - multicast 送信者、再送周期 200 [ms]、flow_monitor_next_ms = 5000 とする。
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.role = POTR_ROLE_SENDER;
     ctx.n_path = 1;
@@ -1432,7 +1433,6 @@ TEST_F(potrFlowControlBufferTest, multicast_stalled_resends_monitor_list_with_ba
                 packet->payload_len = cplat_hton16((uint16_t)1U);
                 return POTR_OK;
             }); // [状態] - 一覧パケットの組み立て回数と台数を記録する。
-    // [状態] - multicast 送信者、再送周期 200 [ms]、flow_monitor_next_ms = 5000 とする。
     // Pre-Assert
     // Act
     int sup_0 = potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_span, &allowance);
