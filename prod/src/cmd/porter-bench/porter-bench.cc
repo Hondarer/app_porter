@@ -4146,14 +4146,17 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                 std::fprintf(stderr, "[P7] stage=%s pending=%zu/%zu\n",
                              connect_incomplete ? "connect_incomplete" : "register_incomplete", pending,
                              ctx.clients.size());
+
+                /* peer_id は登録の応答で初めて分かるため、サーバーの接続済みピア数はクライアント単位ではなく全体で示す。 */
+                std::fprintf(stderr, "[P7]   server_connected_peers=%zu clients=%zu\n", ctx.connected_peers.size(),
+                             ctx.clients.size());
                 for (size_t idx = 0U; idx < ctx.clients.size(); ++idx)
                 {
                     const P7ClientState &client = ctx.clients[idx];
                     if (is_pending(client))
                     {
-                        std::fprintf(stderr, "[P7]   client=%zu connected=%d registered=%d server_peer_connected=%d\n",
-                                     idx, client.connected ? 1 : 0, client.registered ? 1 : 0,
-                                     is_server_peer_connected(client) ? 1 : 0);
+                        std::fprintf(stderr, "[P7]   client=%zu connected=%d registered=%d\n", idx,
+                                     client.connected ? 1 : 0, client.registered ? 1 : 0);
                     }
                 }
             }

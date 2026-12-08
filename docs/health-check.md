@@ -84,10 +84,11 @@ Table: 通信形態ごとの CONNECTED イベント発火条件
 | 通信形態 | CONNECTED の発火条件 |
 |---|---|
 | 片方向 (type 1-6) | いずれかの path logical が 0->1 になったとき |
-| 双方向 UDP (type 7, 8) | `path_ping_state[k] == NORMAL` かつ `remote_path_ping_state[k] == NORMAL` の path が 1 本以上になったとき |
+| 双方向 UDP (type 7, 8) | `path_ping_state[k] == NORMAL` かつ `remote_path_ping_state[k] == NORMAL` の path が 1 本以上になったとき (相手の PING を受信している経路に相手の有効な `DATA` が届き、`remote_path_ping_state[k]` が `UNDEFINED` の場合も `NORMAL` とみなす) |
 | TCP (type 9, 10) | `tcp_conn_fd[k]` 有効かつ `path_ping_state[k] == NORMAL` かつ `remote_path_ping_state[k] == NORMAL` の path が 1 本以上になったとき |
 
-双方向 UDP では `remote_path_ping_state[k] == POTR_PING_STATE_NORMAL` が一つ以上存在するときに CONNECTED を発火します。これは「相手端が自端からの PING を正常受信済みである」ことを意味し、往復疎通が確認できた時点で CONNECTED となります。
+双方向 UDP では、`path_ping_state[k]` と `remote_path_ping_state[k]` の双方が `POTR_PING_STATE_NORMAL` である経路が 1 本以上存在するときに CONNECTED を発火します。これは「自端と相手端の双方が相手の PING を正常受信済みである」ことを意味し、往復疎通が確認できた時点で CONNECTED となります。  
+加えて、自分が相手の PING を受信している経路 (`path_ping_state[k] == POTR_PING_STATE_NORMAL`) に相手の有効な `DATA` が届き、相手がその経路を受信できていないと通知していなければ (`remote_path_ping_state[k] == POTR_PING_STATE_UNDEFINED`)、相手の受信状態を `POTR_PING_STATE_NORMAL` とみなして CONNECTED にし、`POTR_EVENT_CONNECTED` を通知してから `DATA` を配送します。相手が `DATA` を送れるのは相手が CONNECTED のときだけであるため、有効な `DATA` の到着が往復の疎通の証拠になります。なお、相手が受信できていないと通知している経路 (`remote_path_ping_state[k] == POTR_PING_STATE_ABNORMAL`) では、片方向だけ到達している経路を接続とみなさないため、この判定を行いません。
 
 TCP はコネクション確立 (accept / connect 完了) だけでは CONNECTED を発火しません。接続直後に送る bootstrap PING に対する応答 PING を受信し、そのペイロード中の `remote_path_ping_state[]` に `POTR_PING_STATE_NORMAL` を確認した時点で CONNECTED となります。つまり TCP 双方向でも「自端が PING を送信し、相手端がその受信結果を返信し、それを受信する」往復完了が初回 CONNECTED の条件です。
 
@@ -99,12 +100,13 @@ TCP はコネクション確立 (accept / connect 完了) だけでは CONNECTED
 2. 相手端が自端の PING を受信し、`path_ping_state` を `NORMAL` に更新します。
 3. 相手端が `path_ping_state` 変化に反応して割り込み PING を送出する (変化がなければ次の定周期 PING まで待つ)。
 4. 自端がその PING を受信し、ペイロードに `NORMAL` を確認して CONNECTED を発火します。
+5. 先に CONNECTED になった自端が直後に `DATA` を送った場合、相手端は手順 2 で `path_ping_state` が `NORMAL` になっている経路にその有効な `DATA` が届き、相手がその経路を受信できていないと通知していなければ (`remote_path_ping_state == UNDEFINED`)、`remote_path_ping_state` を `NORMAL` とみなして `POTR_EVENT_CONNECTED` を通知してから `DATA` を配送します (自端からの割り込み PING が先に届いた場合は、その PING のペイロードで `NORMAL` を確認して CONNECTED を発火します)。
 
 双方向 UDP では、この往復 PING が接続確立そのものです。実効 `health_interval = 0`、または `udp_health_interval = 0` かつサービス側で `health_interval` を上書きしない構成では初回 PING が送信されないため、CONNECTED は成立しません。
 
 片方向通信では手順 2-3 に相当する往復が不要で、有効な `PING` または `DATA` の受信で即 CONNECTED となります。
 
-実装箇所は `thread/potr_recv_thread.c` / `thread/potr_connect_thread.c` の path logical 同期処理、および `potr_path_event.c` です。
+実装箇所は `thread/potr_recv_thread.c` / `thread/potr_connect_thread.c` の path logical 同期処理、`potr_path_event.c`、および双方向 UDP の `DATA` による判定を行う `thread/thread_recv_window.c` の `thread_recv_window_accept_outer()` と `thread/thread_recv_session.c` の `thread_recv_infer_remote_path_state_from_data()` です。
 
 ## 接続状態別の実装
 
@@ -112,7 +114,7 @@ TCP はコネクション確立 (accept / connect 完了) だけでは CONNECTED
 
 - CONNECTED 前: `POTR_EVENT_DATA` は発火しません。
 - CONNECTED 後: `DATA` を配送できます。
-- CONNECTED の定義: 片方向 (type 1-6) はいずれかのパスで有効な `PING` または `DATA` を受信した時点、双方向 UDP (type 7-8) は受信 `PING` ペイロード内の `remote_path_ping_state[]` に `POTR_PING_STATE_NORMAL` を確認した時点、TCP (type 9-10) は bootstrap PING に対する応答 `PING` のペイロード内に `POTR_PING_STATE_NORMAL` を確認した時点
+- CONNECTED の定義: 片方向 (type 1-6) はいずれかのパスで有効な `PING` または `DATA` を受信した時点、双方向 UDP (type 7-8) は `path_ping_state[k] == POTR_PING_STATE_NORMAL` の経路について、受信 `PING` ペイロード内の `remote_path_ping_state[k]` に `POTR_PING_STATE_NORMAL` を確認した時点、または同経路に相手の有効な `DATA` が届き `remote_path_ping_state[k]` が `POTR_PING_STATE_UNDEFINED` であり `POTR_PING_STATE_NORMAL` とみなした時点、TCP (type 9-10) は bootstrap PING に対する応答 `PING` のペイロード内に `POTR_PING_STATE_NORMAL` を確認した時点
 
 ### type 1-6: UNICAST_RAW / MULTICAST_RAW / BROADCAST_RAW / UNICAST / MULTICAST / BROADCAST
 
@@ -131,7 +133,7 @@ Table: UNICAST_BIDIR (type 7) の接続状態別の実装
 
 | 状態 | 実装 |
 |---|---|
-| CONNECTED 前 | `PING` は両端が送信します。`potr_service_send()` は `health_alive == 0` の間 `POTR_ERR_DISCONNECTED` を返します。受信側は `health_alive == 0` の間 `DATA` を配送しません。 |
+| CONNECTED 前 | `PING` は両端が送信します。`potr_service_send()` は `health_alive == 0` の間 `POTR_ERR_DISCONNECTED` を返します。受信側は `health_alive == 0` の間 `DATA` を配送しません。ただし、自分が相手の `PING` を受信している経路 (`path_ping_state[k] == POTR_PING_STATE_NORMAL`) に相手の有効な `DATA` が届き、相手がその経路を受信できていないと通知していなければ (`remote_path_ping_state[k] == POTR_PING_STATE_UNDEFINED`)、`thread_recv_window_accept_outer()` (`thread/thread_recv_window.c`) から呼ぶ `thread_recv_infer_remote_path_state_from_data()` (`thread/thread_recv_session.c`) が `remote_path_ping_state[k]` を `POTR_PING_STATE_NORMAL` とみなして `POTR_EVENT_CONNECTED` を通知し、その後で `DATA` を配送します。 |
 | CONNECTED 後 | `health_alive == 1` になり、`potr_service_send()` が成功します。受信側も `DATA` を配送します。 |
 | CONNECTED 解除 | `health_timeout` 超過、`FIN` 受信、状態を変える `REJECT`、通知キューの容量超過で `health_alive == 0` に戻り、以後は再び CONNECTED 前と同じ扱いになります。 |
 | potr_event 順序 | `POTR_EVENT_CONNECTED` 前に `POTR_EVENT_DATA` は発火しません。 |
@@ -142,7 +144,7 @@ Table: UNICAST_BIDIR_N1 (type 8) の接続状態別の実装
 
 | 状態 | 実装 |
 |---|---|
-| CONNECTED 前 | サーバー/クライアントとも `PING` を送信します。`peer_id` 指定送信は `peer->health_alive == 0` の間 `POTR_ERR_DISCONNECTED` を返します。`POTR_PEER_ALL` は接続済み peer が 0 件なら `POTR_ERR_DISCONNECTED` を返します。受信側は `peer->health_alive == 0` の間 `thread_recv_slot_deliver_payload_elem()` (`thread/thread_recv_slot.c`) で `DATA` を配送しません。未知 peer の初回 `DATA` では peer を生成せずに破棄し、初回 `PING` でのみ peer slot と session 状態を生成します。 |
+| CONNECTED 前 | サーバー/クライアントとも `PING` を送信します。`peer_id` 指定送信は `peer->health_alive == 0` の間 `POTR_ERR_DISCONNECTED` を返します。`POTR_PEER_ALL` は接続済み peer が 0 件なら `POTR_ERR_DISCONNECTED` を返します。受信側は `peer->health_alive == 0` の間 `thread_recv_slot_deliver_payload_elem()` (`thread/thread_recv_slot.c`) で `DATA` を配送しません。未知 peer の初回 `DATA` では peer を生成せずに破棄し、初回 `PING` でのみ peer slot と session 状態を生成します。生成済みの peer について、自分が相手の `PING` を受信している経路 (`path_ping_state[k] == POTR_PING_STATE_NORMAL`) に相手の有効な `DATA` が届き、相手がその経路を受信できていないと通知していなければ (`remote_path_ping_state[k] == POTR_PING_STATE_UNDEFINED`)、`thread_recv_window_accept_outer()` (`thread/thread_recv_window.c`) から呼ぶ `thread_recv_infer_remote_path_state_from_data()` (`thread/thread_recv_session.c`) が `remote_path_ping_state[k]` を `POTR_PING_STATE_NORMAL` とみなして `POTR_EVENT_CONNECTED` を通知し、その後で `DATA` を配送します。 |
 | CONNECTED 後 | 対象 peer の `health_alive == 1` になり、その peer に対する送受信が有効になります。 |
 | CONNECTED 解除 | ピア単位で `health_timeout` 超過、`FIN` 受信、状態を変える `REJECT`、通知キューの容量超過時に `peer->health_alive == 0` となります。`FIN` とタイムアウトでは `potr_internal_peer_free()` でピアを削除し、REJECT と容量超過では受信セッション状態を破棄します。以後はその peer を未接続として扱い、再接続は再度 `PING` 起点で行います。 |
 | potr_event 順序 | `POTR_EVENT_CONNECTED` 前に `POTR_EVENT_DATA` は発火しません。未知 peer の初回 `DATA` でも peer table は前進しません。 |
@@ -307,5 +309,7 @@ Table: 死活監視機能の実装ファイルと関数一覧
 | UDP タイムアウト検出 (N:1) | `thread/thread_recv_health.c` | `thread_recv_health_check_peers()` |
 | N:1 遅いピアの猶予時間判定と切断 | `thread/thread_recv_health.c` | `thread_recv_health_check_slow_peers()` |
 | TCP タイムアウト検出 | `thread/potr_recv_thread.c` | `tcp_recv_thread_func()` 内 |
+| 双方向 UDP の DATA による接続確立判定の呼び出し | `thread/thread_recv_window.c` | `thread_recv_window_accept_outer()` |
+| 双方向 UDP の DATA による相手経路状態の推定 | `thread/thread_recv_session.c` | `thread_recv_infer_remote_path_state_from_data()` |
 | health スレッド起動/停止 | `thread/potr_health_thread.h` | `potr_internal_health_thread_start/stop()` |
 | tcp_health スレッド起動/停止 | `thread/potr_health_thread.h` | `potr_internal_tcp_health_thread_start/stop()` |

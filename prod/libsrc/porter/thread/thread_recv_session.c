@@ -287,6 +287,30 @@ void thread_recv_sync_path_state(thread_recv_slot *slot)
 
 /* Doxygen コメントは、宣言に記載 */
 
+void thread_recv_infer_remote_path_state_from_data(thread_recv_slot *slot, int path_idx)
+{
+    potr_context *ctx = slot->ctx;
+
+    if (slot->peer == NULL && ctx->service.type != POTR_TYPE_UNICAST_BIDIR)
+    {
+        return;
+    }
+
+    if (cplat_atomic_load_u8(&slot->path_ping_state[path_idx], CPLAT_MEMORY_ORDER_RELAXED) != POTR_PING_STATE_NORMAL ||
+        slot->remote_path_ping_state[path_idx] != POTR_PING_STATE_UNDEFINED)
+    {
+        return;
+    }
+
+    slot->remote_path_ping_state[path_idx] = POTR_PING_STATE_NORMAL;
+    POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
+               "recv[service_id=%" PRId64 "]: peer=%u DATA on path=%d infers remote path state NORMAL",
+               ctx->service.service_id, (unsigned)slot->peer_id, path_idx);
+    thread_recv_sync_path_state(slot);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
 void thread_recv_learn_sender_path(thread_recv_slot *slot, int path_idx, const cplat_ipv4_endpoint *sender)
 {
     potr_context *ctx = slot->ctx;

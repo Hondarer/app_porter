@@ -89,6 +89,20 @@ int thread_recv_update_path_health(thread_recv_slot *slot, int path_idx);
 void thread_recv_sync_path_state(thread_recv_slot *slot);
 
 /**
+ * @brief 双方向 UDP で受け付けた DATA を往復の疎通の証拠とみなし、経路の相手の受信状態を反映します。
+ * @param[in,out] slot 構成済みの受信状態ビュー。NULL は許可しません。
+ * @param[in] path_idx DATA を受信した経路番号。
+ * @note 相手が DATA を送れるのは、相手が CONNECTED のとき、つまり相手が自分の PING を受信しているときだけです。
+ *       そのため、自分が相手の PING を受信している経路 (自分の受信状態が NORMAL) に DATA が届いた場合、
+ *       相手から未通知 (UNDEFINED) の経路の相手の受信状態を NORMAL とみなし、経路イベントへ反映します。
+ *       相手が先に CONNECTED になって送った最初の DATA を、配送の前に接続を確立することで破棄しないためです。
+ *       相手が受信できていないと通知している経路 (ABNORMAL) は、片方向だけの到達を接続とみなさないため変更しません。
+ *       UNICAST_BIDIR と、UNICAST_BIDIR_N1 のピア以外では何もしません。
+ *       状態を変えた場合はコールバック mutex を取得します。所有権は移動しません。
+ */
+void thread_recv_infer_remote_path_state_from_data(thread_recv_slot *slot, int path_idx);
+
+/**
  * @brief 受信した送信元アドレスを経路の送信先として記録します。
  * @param[in,out] slot 構成済みの受信状態ビュー。NULL は許可しません。
  * @param[in] path_idx 更新する経路番号。

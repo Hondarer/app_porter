@@ -194,6 +194,14 @@ int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *p
         (void)thread_recv_update_path_health(slot, path_idx);
         thread_recv_sync_path_state(slot);
     }
+    else if ((pkt->flags & POTR_FLAG_DATA) != 0)
+    {
+        /*
+         * 双方向 UDP では、相手が先に CONNECTED になって送った DATA を、配送の前に接続を確立して受け取る。
+         * 判定の条件は thread_recv_infer_remote_path_state_from_data の宣言を参照。
+         */
+        thread_recv_infer_remote_path_state_from_data(slot, path_idx);
+    }
 
     /* 整列済みのデータを配信する。N:1 で peer が解放された場合は slot を参照せずに戻る。 */
     {
@@ -264,7 +272,7 @@ int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt,
 
     /*
      * 一対多では他の受信者向けの REJECT も届き、再送要求の反復で同じ REJECT が複数回届くこともある。
-     * 自スロットの next_seq より前または受信ウィンドウ内で既に受信済みの通番は無視し、不要な切断を防ぐ。
+     * 自スロットの next_seq より前または受信ウィンドウ内ですでに受信済みの通番は無視し、不要な切断を防ぐ。
      */
     next_seq = slot->recv_window->next_seq;
     if ((int32_t)(pkt->ack_num - next_seq) < 0 ||
@@ -402,7 +410,7 @@ void thread_recv_window_scan_ping_gap(thread_recv_slot *slot, const potr_packet 
     /*
      * 1:1 の通常モードでは、next_seq から PING の seq_num の手前まで未着の通番を順に走査して NACK を送る。
      * 待機期限に達していない欠番に当たった時点で走査を打ち切り、残りは期限後の判定に回す。
-     * 既に next_seq が進んでいる古い PING では走査しない。
+     * すでに next_seq が進んでいる古い PING では走査しない。
      */
     if (pkt->seq_num == next_seq)
     {
