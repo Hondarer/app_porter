@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-07 21:20:53 JST
+最終更新日時: 2026-12-08 05:45:45 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53QX58Mr98Ysb42caFt
 稼働 OS: Linux (WSL)
 上流文書: 対策元の残課題一覧 `../../../../general/docs/prompts/current/261130-consumable-backlog-items-phase2-backlog.md` (BL-002)、`../../../../general/docs/prompts/current/261203-past-backlog-inventory-backlog.md` (BL-023)、`261203-past-backlog-inventory-backlog.md` (BL-012)。削除されている場合があります。
@@ -19,7 +19,7 @@
 
 検討 ID: 261205-porter-test-diagnostics
 
-検討用 Markdown の版: 8
+検討用 Markdown の版: 9
 
 状態: 作業中 (最終仕様は承認済み)
 
@@ -64,7 +64,7 @@
     - ✅ 4.18. CI の確認 (AC-11、AC-12。警告のまとめと注釈を含む) (20:57 CI 47761389751 は全ジョブ成功。警告のアーティファクト (*-warns) はなく、warnings-summary は「No warning artifacts were uploaded in this run.」、注釈 0 件)
     - ⚠️ 4.19. 受入条件への適合確認 (21:19 委譲先の確認 (scratchpad/deleg/ptd5-result.md) を確認。AC-01、03 から 05、07、08、10 から 18 は各作業と CI で確認済み。AC-09、AC-20 は合格。AC-02 は、停止条件で見送った再構成 (BL-001、002、003、005) の不適合のほかに、(a) 案件 process-orchestration-sample-backlog-phase3 の作業 4.7 で加わった ipcTransportUnixLinuxTest.cc の 3 スイート (同案件で分割中)、(b) testfw の 4 ディレクトリ (BL-006) が残る。AC-06 は、完了した移行作業の記録 (string-catalog-filter-migration-design.md の段階の表。cjson と同じく更新しない) と、実在しない app/example の例示だけで、旧い名前への参照は 0 件 (統括の判断)。AC-19 は clang-format が合格。text_style_jp の指摘は、確認のタグの置き場所の移行で取りこぼしたヘッダー 4 本 (案件 test-tag-placement の手直しとして修正中) と、改名の前からある行 (BL-007)。AC-02 と AC-19 は第 3 ゲートで提示する)
     - ✅ 4.20. 簡易 ADR の最終確認 (21:20 LADR-001 から 018 の決定と実施を照合。再構成の 13 件を停止条件で見送ったことを LADR-009 の経緯に記録。LADR-005 の修正は Q-041 の回答待ち (回答後に決定を補足))
-    - ⚠️ 4.21. 残課題一覧の再構築と整理、対策元の 3 項目の最終状態の確定 (21:20 残課題一覧を整理済みにした (BL-001 から BL-007。すべて今回は対策しなかった残渣)。対策元の BL-002 (consumable phase2) と BL-023 (general の inventory) を対応済みに、BL-012 (porter の inventory) は Q-041 の回答待ちのため対応中のまま経緯を追記。Q-041 の回答後に BL-004 と BL-012 の最終状態を確定する)
+    - ✅ 4.21. 残課題一覧の再構築と整理、対策元の 3 項目の最終状態の確定 (21:20 残課題一覧を整理済みにした (BL-001 から BL-007。すべて今回は対策しなかった残渣)。対策元の BL-002 (consumable phase2) と BL-023 (general の inventory) を対応済みに、BL-012 (porter の inventory) は Q-041 の回答待ちのため対応中のまま経緯を追記。Q-041 の回答後に BL-004 と BL-012 の最終状態を確定する) (05:45 Q-041 の回答 (C) により、BL-004 をライブラリの修正の課題として書き直し、優先度を高 (次の案件で最優先) にした。この案件では p7 を変更しない)
 - ⏸️ 5. 成果物の承認の受付 (第 3 ゲート)
     - ⏸️ 5.1. 成果物・検証結果・残課題の提示 (全案件の完了時に一覧で提示する (一括進行の第 3 ゲート)。Q-041 の回答もあわせて受ける)
     - ⏸️ 5.2. 対話セッションにおける成果物の承認の受付
@@ -153,7 +153,7 @@
 | [Q-038](261205-porter-test-diagnostics-discussion.md#q-038-移し先のファイルと名前が重なる場合のファイル名) | 移し先のファイルと名前が重なる場合のファイル名 | 解決済み | Q-024、Q-026、Q-029 | LADR-010 |
 | [Q-039](261205-porter-test-diagnostics-discussion.md#q-039-os-の接尾辞を含む名前の既存のディレクトリの扱い) | OS の接尾辞を含む名前の既存のディレクトリの扱い | 解決済み | Q-025、Q-026 | LADR-011 |
 | [Q-040](261205-porter-test-diagnostics-discussion.md#q-040-語幹を付けた名前で同じ語が重なる場合のファイル名) | 語幹を付けた名前で同じ語が重なる場合のファイル名 | 解決済み | Q-024、Q-037、Q-038 | LADR-010 |
-| [Q-041](261205-porter-test-diagnostics-discussion.md#q-041-p7-の登録の破棄への対処の範囲) | p7 の登録の破棄への対処の範囲 | 未回答 | Q-005 | 回答後に決定 (BL-004) |
+| [Q-041](261205-porter-test-diagnostics-discussion.md#q-041-p7-の登録の破棄への対処の範囲) | p7 の登録の破棄への対処の範囲 | 解決済み | Q-005 | LADR-005、BL-004 |
 
 ## 対象成果物と合意版
 
@@ -191,6 +191,7 @@
 | 2026-12-06 14:43 | 追加の Q の回答の記録と反映 | Q-040 B を記録し、LADR-010 と最終仕様 (命名の規則、R-55、S-18) へ反映した。自明でない判断は残っていない。最終仕様の承認待ち |
 | 2026-12-07 08:25 | 最終仕様の承認 (第 2 ゲート) | ユーザーが対話で、承認待ちの案件をすべて承認した (「承認待ちの案件をすべて承認します。Windows, wsl で分担して順次進めてください」)。統括 (WSL 側の c-mod-wsl) が作業順を立て、委譲先と Windows 側のセッション (c-mod-win) と連携して進める |
 | 2026-12-07 20:58 | 確認項目の追加 (p7) | 最終仕様 (p7 の原因を特定できた場合は修正の内容を確認項目として追加) に従い、[Q-041](261205-porter-test-diagnostics-discussion.md#q-041-p7-の登録の破棄への対処の範囲) を追加。検討用 Markdown の版を 8 に更新。回答は第 3 ゲートの提示とあわせて受ける |
+| 2026-12-08 05:50 | 回答の反映 (Q-041) | [Q-041](261205-porter-test-diagnostics-discussion.md#q-041-p7-の登録の破棄への対処の範囲) の回答 (C: ライブラリを直す。別の案件) を、LADR-005 の決定の補足と残課題一覧の BL-004 (優先度を高、次の案件で最優先) に反映。検討用 Markdown の版を 9 に更新 |
 
 ## 反映と検証の記録
 
