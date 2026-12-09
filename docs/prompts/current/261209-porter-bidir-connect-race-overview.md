@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-09 07:54:43 JST
+最終更新日時: 2026-12-09 18:18:17 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53QX58Mr98Ysb42caFt
 稼働 OS: Linux (WSL)
 上流文書: 対策元の残課題一覧 `261205-porter-test-diagnostics-backlog.md` (BL-004)。削除されている場合があります。
@@ -30,29 +30,29 @@
 - ✅ 1. 検討用 Markdown のための情報収集と質問の実施
     - ✅ 1.1. 前提条件と要求事項の調査 (接続確立の手順、DATA の破棄の箇所、機能仕様の死活監視の要件。対策元 BL-004 の状態を「検討中」へ更新)
     - ✅ 1.2. 課題・論点の抽出と確認項目 ([Q-001](261209-porter-bidir-connect-race-discussion.md#q-001-接続確立の競合を解消する方式) から [Q-004](261209-porter-bidir-connect-race-discussion.md#q-004-受入の判定に使う-p7-の反復の回数)) の作成
-    - ✅ 1.3. Q&A ターンごとのユーザー回答の受付と記録 (2026-12-09 06:58 Q-001 から Q-004 をすべて推奨の A で回答、コメントなし)
+    - ✅ 1.3. Q&A ターンごとのユーザー回答の受付と記録 (2026-12-09 06:40 Q-001 から Q-004 をすべて推奨の A で回答、コメントなし)
     - ✅ 1.4. 回答に基づく前提・制約の検証、簡易 ADR への決定事項の反映、WBS の見直し (対策元 BL-004 へ合意方針を反映) (LADR-002 から LADR-004 を新設。対策元 BL-004 に方針を追記。WBS の見直しは不要)
 - ✅ 2. 前提合意と残懸念の解消 (第 1 ゲート: 最終仕様作成への着手)
     - ✅ 2.1. 全論点に対する未解決事項および質問の解消確認 (未回答・未解決の Q なし。観点はすべて確認済み)
     - ✅ 2.2. 方針・前提条件の合意確定 (LADR-001 から LADR-004 が各 Q の回答とユーザーの指示に一致)
 - ✅ 3. 最終決定事項 (最終仕様) の作成と承認の受付
-    - ✅ 3.1. `261209-porter-bidir-connect-race-design.md` の作成 (対策元 BL-004 へ確定方針を反映し、状態を「対応中」へ) (07:20 作成。切断の後の扱いは、FIN、REJECT、容量超過、タイムアウトのコードで受信状態が UNDEFINED に戻ることを確かめて記載)
+    - ✅ 3.1. `261209-porter-bidir-connect-race-design.md` の作成 (対策元 BL-004 へ確定方針を反映し、状態を「対応中」へ) (06:42 作成。切断の後の扱いは、FIN、REJECT、容量超過、タイムアウトのコードで受信状態が UNDEFINED に戻ることを確かめて記載)
     - ✅ 3.2. 最終仕様における受入条件と整合性の確認 (AC-01 から AC-08 が LADR-001 から LADR-004 と対応)
     - ✅ 3.3. 対話セッションにおける最終仕様の承認の受付 (第 2 ゲート) (2026-12-09 ユーザーが対話で「承認」と回答)
-- 🔄 4. 承認された最終仕様に従った作業の実施 (Q の回答に応じて見直す)
+- ✅ 4. 承認された最終仕様に従った作業の実施 (Q の回答に応じて見直す)
     - ✅ 4.1. ライブラリの対策 (`prod/libsrc/porter/` の受信の処理と経路の状態の判定) (thread_recv_session.c と .h に thread_recv_infer_remote_path_state_from_data を新設し、thread_recv_window_accept_outer から DATA の受け付けの後、配送の前に呼ぶ。ライブラリのビルド rc=0、.warn なし、clang-format、check_c_topdown、check_c_blank_lines、text_style_jp の指摘 0 (thread_recv_window.c の既存の「すでに」2 か所も規則どおり直した))
     - ✅ 4.2. ライブラリの単体テスト (`test/src/libporter/` の該当するディレクトリ) (kiro opus (bcr42) へ委譲) (kiro opus (bcr42) の結果待ち) (kiro opus (bcr42): threadRecvWindowConnectTest.cc を新設し 6 件 (type 7 と 8 の判定、ABNORMAL、自分が未受信、接続済み、片方向)。make test 24/24、.warn なし、clang-format とテストのコメントの検査の指摘 0。配送の関数はこのディレクトリでは mock のため、破棄は mock の既定動作で製品と同じ条件を再現して確かめる)
     - ✅ 4.3. porter-bench の p7 の変更 (Q-002、Q-003 の回答による) (4.2 の委譲と並行) (失敗時の表示から server_peer_connected を外し、server_connected_peers と clients を 1 行で表示。pending の判定は不変。porter-bench のビルド rc=0、.warn なし、clang-format と空行の検査で新しい指摘なし)
     - ✅ 4.4. 正本ドキュメントの更新 (`docs/health-check.md`、`docs/sequence-bidir.md`、機能仕様 `docs/functional-spec/health.md` など) とコード コメント (正本ドキュメント 3 本を agy (bcr44) へ委譲) (agy (bcr44): health-check.md (発火条件、手順 5、type 7 と 8 の CONNECTED 前、実装箇所)、sequence-bidir.md (1:1 と N:1 の接続の図。N:1 の古い記載を PING でピアを生成する形に修正)、functional-spec/health.md (POTR-HEALTH-FUNC-012 と説明)。text_style_jp の指摘 0、check_functional_spec.py 合格 (porter 163 件))
     - ✅ 4.5. 局所テストと機械的検証 (porter の該当するディレクトリの make と make test、clang-format、text_style_jp など) (porter の test/libsrc と test 全体を Linux でビルドとテスト: rc=0、57 ディレクトリ、合計 1000 件、失敗 0。内容のある .warn なし)
-    - 🔄 4.6. Windows の確認 (Windows 側のセッションへの依頼) と CI (コミットと push、c-mod-win への依頼、CI) ← **CURRENT**
-    - ⏸️ 4.7. p7 の反復 (Linux と Windows。回数は Q-004 の回答による)
-    - ⏸️ 4.8. 受入条件への適合確認
-    - ⏸️ 4.9. 簡易 ADR の最終確認
-    - ⏸️ 4.10. 残課題一覧の再構築と整理 (対策元 BL-004 の最終状態の確定)
-- ⏸️ 5. 成果物の承認の受付 (第 3 ゲート)
-    - ⏸️ 5.1. 成果物・検証結果・残課題の提示
-    - ⏸️ 5.2. 対話セッションにおける成果物の承認の受付
+    - ✅ 4.6. Windows の確認 (Windows 側のセッションへの依頼) と CI (コミットと push、c-mod-win への依頼、CI) (Windows (c-mod-win): ルート 2d2b00a0 で cplat/prod、porter の libsrc、porter-bench、test/libsrc の make rc=0、threadRecvWindowTest 24/24 (新しい 6 件を含む)、warning C/LNK なし。CI 48181427285 の完了待ち) (CI 48181427285 (ルート 2d2b00a0): 全ジョブ成功 (ol8、ol9、ol10、Windows、docs、verify-gen、warnings-summary、deploy-pages)、注釈なし、警告のアーティファクトなし)
+    - ✅ 4.7. p7 の反復 (Linux と Windows。回数は Q-004 の回答による) (Linux は /tmp/claude-1000/s/658234947632/scratchpad/p7loop2 で 07:56 開始 (並行して 4.6 の Windows の確認と CI)) (Linux: 07:56〜09:25、5 つの並び × 50 回で p7 の起動 350 回 (p6 100 回)、失敗 0、全起動で CSV を出力、[P7] の失敗の行なし。Windows は c-mod-win の結果待ち) (Linux: 07:56〜09:25、p7 の起動 350 回 (5 つの並び × 50 回)、失敗 0。Windows (c-mod-win): 同じ手順で p7 の起動 350 回、失敗 0 (p6 の 100 回も失敗 0、平均 16.6 秒、最大 35.4 秒)。両 OS とも全起動で CSV を出力)
+    - ✅ 4.8. 受入条件への適合確認 (AC-01 から AC-08 すべて合格 (「反映と検証の記録」))
+    - ✅ 4.9. 簡易 ADR の最終確認 (LADR-001 から LADR-004 が実装と一致することを確認。LADR-004 に、250 回の反復の手順 (p7 の起動は 350 回) を事実として追記)
+    - ✅ 4.10. 残課題一覧の再構築と整理 (対策元 BL-004 の最終状態の確定) (残課題一覧を整理済みに (BL-001 testfw の署名の計算のメモリ)。対策元 BL-004 を「対策済み」にし、完了の経緯を記録)
+- 🔄 5. 成果物の承認の受付 (第 3 ゲート)
+    - ✅ 5.1. 成果物・検証結果・残課題の提示 (2026-12-09 18:25 対話で提示)
+    - 🔄 5.2. 対話セッションにおける成果物の承認の受付 ← **CURRENT**
 
 ## 対象と参照資料
 
@@ -97,9 +97,9 @@
 
 最終決定事項 (最終仕様) の設計書: `261209-porter-bidir-connect-race-design.md`
 
-検討用 Markdown の合意版 (第 1 ゲート): 版 2 (2026-12-09 07:02)
+検討用 Markdown の合意版 (第 1 ゲート): 版 2 (2026-12-09 06:41)
 
-最終仕様 (design.md) の合意版 (第 2 ゲート): 未承認
+最終仕様 (design.md) の合意版 (第 2 ゲート): 2026-12-09 06:43 の版 (06:58 にユーザーが対話で「承認」と回答)
 
 更新予定の成果物: 最終仕様の「対象」の表のとおり
 
@@ -109,12 +109,45 @@
 
 | 日時 (JST) | 出来事 | 内容・参照先 |
 | --- | --- | --- |
-| 2026-12-09 06:42 | 案件の開始 | ユーザーの指示 (BL-004 を対策元に porter の新しい案件を始める) により、全体管理文書、検討用 Markdown、簡易 ADR を作成。対策元 BL-004 の状態を「検討中」へ更新 |
-| 2026-12-09 06:58 | Q&A の回答 | Q-001 から Q-004 が解決済み。簡易 ADR に LADR-002 から LADR-004 を新設 |
-| 2026-12-09 07:02 | 第 1 ゲートの通過 | 未解決の Q と観点がなく、最終仕様の作成に着手 |
-| 2026-12-09 07:25 | 最終仕様の作成 | `261209-porter-bidir-connect-race-design.md` を作成し、第 2 ゲートの承認を求める |
-| 2026-12-09 08:05 | 範囲外の気付きの記録 | 局所テストの実行中に、testfw の署名の計算が mock のライブラリ (最大約 2.8 GB) を丸ごとメモリへ読むことを発見。ユーザーの指示で `261209-porter-bidir-connect-race-backlog.md` の BL-001 に記録 |
+| 2026-12-09 06:33 | 案件の開始 | ユーザーの指示 (BL-004 を対策元に porter の新しい案件を始める) により、全体管理文書、検討用 Markdown、簡易 ADR を作成。対策元 BL-004 の状態を「検討中」へ更新 |
+| 2026-12-09 06:40 | Q&A の回答 | Q-001 から Q-004 が解決済み。簡易 ADR に LADR-002 から LADR-004 を新設 |
+| 2026-12-09 06:41 | 第 1 ゲートの通過 | 未解決の Q と観点がなく、最終仕様の作成に着手 |
+| 2026-12-09 06:43 | 最終仕様の作成 | `261209-porter-bidir-connect-race-design.md` を作成し、第 2 ゲートの承認を求める |
+| 2026-12-09 07:50 | 範囲外の気付きの記録 | 局所テストの実行中に、testfw の署名の計算が mock のライブラリ (最大約 2.8 GB) を丸ごとメモリへ読むことを発見。ユーザーの指示で `261209-porter-bidir-connect-race-backlog.md` の BL-001 に記録 |
+| 2026-12-09 06:58 | 第 2 ゲートの通過 | ユーザーが対話で最終仕様を「承認」。作業 4.1 に着手 |
+| 2026-12-09 07:55 | コミットと push | porter `9847346` (案件の文書)、`71db979` (対策、テスト、文書、p7 の表示)、ルート `2d2b00a0`。CI 48181427285 を起動し、Windows 側のセッションへ確認を依頼 |
+| 2026-12-09 09:25 | p7 の反復 (Linux) | 350 回で失敗 0 |
+| 2026-12-09 | Windows の確認 | Windows 側のセッションから、make と make test の合格と、p7 の 350 回で失敗 0 の報告 |
+| 2026-12-09 18:15 | CI の確認と受入条件の確認 | CI の全ジョブの成功を確認し、AC-01 から AC-08 の合格を「反映と検証の記録」に記録 |
+| 2026-12-09 18:17 | 記録の時刻の訂正 | Q&A の回答、第 1 ゲート、最終仕様の作成、案件の開始の時刻が、対話の記録の時刻と異なっていたため訂正 (例: 最終仕様の作成は 07:25 と記載していたが、実際は 06:42) |
 
 ## 反映と検証の記録
 
-未着手。作業後の対応箇所、検証結果、未完了項目を記録します。
+### 対応箇所
+
+| 成果物 | コミット (porter) | 内容 |
+|---|---|---|
+| `prod/libsrc/porter/thread/thread_recv_session.c`、`.h` | `71db979` | 判定の関数 `thread_recv_infer_remote_path_state_from_data` を追加 (Doxygen は宣言側) |
+| `prod/libsrc/porter/thread/thread_recv_window.c` | `71db979` | `thread_recv_window_accept_outer` から、DATA の受け付けの後、配送の前に判定の関数を呼ぶ |
+| `test/src/libporter/threadRecvWindowTest/threadRecvWindowConnectTest.cc` | `71db979` | 最終仕様の 6 観点のテスト |
+| `prod/src/cmd/porter-bench/porter-bench.cc` | `71db979` | p7 の失敗時の表示 |
+| `docs/health-check.md`、`docs/sequence-bidir.md`、`docs/functional-spec/health.md` | `71db979` | 正本ドキュメントの更新と `POTR-HEALTH-FUNC-012` |
+
+ルートの参照の更新は `2d2b00a0` です。
+
+### 受入条件の確認
+
+| ID | 結果 | 根拠 |
+|---|---|---|
+| AC-01 | 合格 | `threadRecvWindowConnectTest` の type 7 と type 8 の判定のテストが、Linux と Windows で合格 (通知の順序は経路の CONNECTED、CONNECTED、DATA) |
+| AC-02 | 合格 | 同じテストの ABNORMAL と、自分が未受信の場合のテストが合格 |
+| AC-03 | 合格 | Linux の porter のテスト全体 (57 ディレクトリ、1000 件) で失敗 0。CI の ol8、ol9、ol10、Windows が成功 |
+| AC-04 | 合格 | p7 の起動 350 回 (5 つの並び × 50 回) で、Linux と Windows ともに失敗 0 (変更前は Windows で 15% から 20% が失敗) |
+| AC-05 | 合格 | ソースから `server_peer_connected` を外したことを確認。期限だけを 1 ms にした一時的な複製 (作業用の一時ディレクトリでビルド。製品のソースは変更しない) を起動し、`[P7]   server_connected_peers=4 clients=4` の行と、`server_peer_connected` のないクライアントの行が出ることを確認 |
+| AC-06 | 合格 | 正本ドキュメント 3 本を更新し、`check_functional_spec.py` が合格 (porter の要件 163 件) |
+| AC-07 | 合格 | Linux の局所テストと、Windows 側のセッションでの make と make test が合格。内容のある `.warn` なし。clang-format、`check_c_topdown.py`、`check_c_blank_lines.py` (新しい指摘なし)、`text_style_jp.py`、`check_test_comments.py` の指摘なし |
+| AC-08 | 合格 | CI 48181427285 の全ジョブが成功し、注釈と警告のアーティファクトなし |
+
+### 未完了項目
+
+なし。範囲外の気付き (testfw の署名の計算のメモリ) は、残課題一覧の BL-001 に記録しています。

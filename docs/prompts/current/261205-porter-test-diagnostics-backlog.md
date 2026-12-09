@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-09 07:25:00 JST
+最終更新日時: 2026-12-09 18:20:00 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53QX58Mr98Ysb42caFt
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-overview.md` (全体管理文書)、`261205-porter-test-diagnostics-design.md` (最終仕様)、`261205-porter-test-diagnostics-discussion.md` (検討用 Markdown)、`261205-porter-test-diagnostics-lightadr.md` (簡易 ADR)。いずれも削除されている場合があります。
@@ -27,7 +27,7 @@
 | BL-002 | porter-testTest の新設 (T-19) に必要な mock_porter の mock がない | 作業中摘出 | 中 | 未着手 |
 | BL-003 | ルートの app の再構成 (T-10、T-16、T-17、T-18) が振り分けの規則で決まらない | 作業中摘出 | 中 | 未着手 |
 | BL-005 | cplat の再構成 (T-01、T-02、T-05、T-06、T-08、T-11、T-12) が振り分けの規則で決まらない | 作業中摘出 | 中 | 未着手 |
-| BL-004 | 双方向の通信種別で、自端が CONNECTED になっても相手側が DATA を受け付けず、最初の送信が破棄される (porter-bench の p7 の失敗) | 作業中摘出 | 高 | 検討中 (`261209-porter-bidir-connect-race`) |
+| BL-004 | 双方向の通信種別で、自端が CONNECTED になっても相手側が DATA を受け付けず、最初の送信が破棄される (porter-bench の p7 の失敗) | 作業中摘出 | 高 | 対策済み (継続案件 `261209-porter-bidir-connect-race`) |
 | BL-006 | testfw の 4 つのテスト ディレクトリが AC-02 の規則の例外に列挙されていない | 作業中摘出 | 低 | 未着手 |
 | BL-007 | 改名したテストのファイルに、改名の前からある表記の指摘が残る | 作業中摘出 | 低 | 未着手 |
 
@@ -130,8 +130,9 @@
 
 ### 継続作業での経緯と対処
 
-- 2026-12-09 06:42: 継続案件 `261209-porter-bidir-connect-race` (`261209-porter-bidir-connect-race-overview.md`) で検討を開始しました。状態を「検討中」にしました。
-- 2026-12-09 07:25: 対策の方針が決まりました (受信側で、相手の PING を受信している経路に届いた有効な DATA を往復の疎通の証拠として扱い、CONNECTED を通知してから配送する。電文の形式は変えない。p7 には待機を加えず、診断の表示を直す。受入は p7 の 250 回の反復を両 OS で)。最終仕様は `261209-porter-bidir-connect-race-design.md` です。
+- 2026-12-09 06:33: 継続案件 `261209-porter-bidir-connect-race` (`261209-porter-bidir-connect-race-overview.md`) で検討を開始しました。状態を「検討中」にしました。
+- 2026-12-09 06:43: 対策の方針が決まりました (受信側で、相手の PING を受信している経路に届いた有効な DATA を往復の疎通の証拠として扱い、CONNECTED を通知してから配送する。電文の形式は変えない。p7 には待機を加えず、診断の表示を直す。受入は p7 の 250 回の反復を両 OS で)。最終仕様は `261209-porter-bidir-connect-race-design.md` です。
+- 2026-12-09 18:20: 対策が完了しました。受信側で、相手の PING を受信している経路に届いた有効な DATA で接続を確立してから配送するよう、ライブラリを直しました (porter `71db979`)。p7 の失敗時の表示から `server_peer_connected` を外し、サーバーの接続済みピア数を全体の値で表示します。p7 の起動 350 回 (5 つの並び × 50 回) の反復で、Linux と Windows ともに失敗は 0 件でした (対策の前は Windows で 15% から 20%)。CI 48181427285 も成功しました。状態を「対策済み」にしました。
 
 ## BL-005 cplat の再構成 (T-01、T-02、T-05、T-06、T-08、T-11、T-12) が振り分けの規則で決まらない
 
