@@ -1122,7 +1122,7 @@ static void trace_console_hook(cplat_tracer_hook_entry *prev, cplat_tracer *hand
     static const char lc_table[] = {'C', 'E', 'W', 'I', 'V', 'D'};
     cplat_trace_level threshold = *(const cplat_trace_level *)context;
     cplat_trace_level display_level = level;
-    char ts[48];
+    char ts[CPLAT_UTC_TIME_RFC3339_BUFFER_SIZE];
     char lc;
 
     /* 強制出力は、しきい値によらず出力する指定であり、記録の重大度は対応する通常のレベルと同じである。 */
