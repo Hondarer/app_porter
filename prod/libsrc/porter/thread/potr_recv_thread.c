@@ -920,7 +920,7 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
     else if (pkt.flags & POTR_FLAG_FIN)
     {
         uint32_t fin_target_seq = pkt.ack_num;
-        int fin_action;
+        thread_recv_fin_result fin_action;
 
         cplat_local_lock_lock(ctx->recv_window_mutex, cplat_timespan_infinity());
 

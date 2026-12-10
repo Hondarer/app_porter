@@ -47,6 +47,18 @@
 static_assert(POTR_TRACE_CONTEXT_BUF_SIZE >= 2U && POTR_TRACE_MESSAGE_BUF_SIZE >= 2U,
               "porter: trace buffers must hold at least one character and NUL");
 
+/**
+ *  トレース プロバイダーの生成の状態です。\n
+ *  atomic の格納先 (s_trace_state) は cplat_atomic_i32 とし、格納と読み出しの箇所でこの型と変換します。
+ */
+typedef enum trace_provider_state
+{
+    TRACE_PROVIDER_STATE_UNCREATED = 0, /**< 未生成です。生成の失敗後もこの値へ戻し、次の呼び出しで再試行します。 */
+    TRACE_PROVIDER_STATE_CREATING = 1,  /**< 生成中です。 */
+    TRACE_PROVIDER_STATE_CREATED = 2,   /**< 生成済みです。 */
+    TRACE_PROVIDER_STATE_FINALIZED = 3  /**< 終了済みです。cplat の終了処理の開始を示し、以後は未生成へ戻しません。 */
+} trace_provider_state;
+
 /* ── ファイル内補助関数の前方宣言 ─────────────────────────────────────────── */
 
 /**
@@ -77,11 +89,8 @@ static void potr_trace_shutdown(const cplat_shutdown_event *event, void *context
 /** トレース プロバイダー ハンドル。生成に成功した後に公開する。 */
 static cplat_atomic_ptr s_trace = CPLAT_ATOMIC_INIT(NULL);
 
-/**
- *  状態は 0 が未生成、1 が生成中、2 が生成済み、3 が終了済みです。\n
- *  生成の失敗後は 0 へ戻して次の呼び出しで再試行します。3 は cplat の終了処理の開始を示し、以後は 0 へ戻しません。
- */
-static cplat_atomic_i32 s_trace_state = CPLAT_ATOMIC_INIT(0);
+/** トレース プロバイダーの生成の状態 (trace_provider_state の値)。 */
+static cplat_atomic_i32 s_trace_state = CPLAT_ATOMIC_INIT((int32_t)TRACE_PROVIDER_STATE_UNCREATED);
 
 /* ── 公開 API ─────────────────────────────────────────────────────────── */
 
@@ -100,7 +109,7 @@ cplat_tracer *potr_internal_trace_get(void)
 {
     cplat_tracer *trace;
     int32_t expected_state;
-    int32_t state;
+    trace_provider_state state;
 
     trace = (cplat_tracer *)cplat_atomic_load_ptr(&s_trace, CPLAT_MEMORY_ORDER_ACQUIRE);
     if (trace != NULL)
@@ -108,13 +117,14 @@ cplat_tracer *potr_internal_trace_get(void)
         return trace;
     }
 
-    expected_state = 0;
-    if (cplat_atomic_compare_exchange_i32(&s_trace_state, &expected_state, 1, CPLAT_MEMORY_ORDER_ACQ_REL))
+    expected_state = (int32_t)TRACE_PROVIDER_STATE_UNCREATED;
+    if (cplat_atomic_compare_exchange_i32(&s_trace_state, &expected_state, (int32_t)TRACE_PROVIDER_STATE_CREATING,
+                                          CPLAT_MEMORY_ORDER_ACQ_REL))
     {
         trace = create_trace();
         if (trace == NULL)
         {
-            cplat_atomic_store_i32(&s_trace_state, 0, CPLAT_MEMORY_ORDER_RELEASE);
+            cplat_atomic_store_i32(&s_trace_state, (int32_t)TRACE_PROVIDER_STATE_UNCREATED, CPLAT_MEMORY_ORDER_RELEASE);
             return NULL;
         }
 
@@ -129,28 +139,28 @@ cplat_tracer *potr_internal_trace_get(void)
         if (cplat_shutdown_register(potr_trace_shutdown, NULL) != CPLAT_OK)
         {
             cplat_tracer_dispose(&trace);
-            cplat_atomic_store_i32(&s_trace_state, 0, CPLAT_MEMORY_ORDER_RELEASE);
+            cplat_atomic_store_i32(&s_trace_state, (int32_t)TRACE_PROVIDER_STATE_UNCREATED, CPLAT_MEMORY_ORDER_RELEASE);
             return NULL;
         }
 
         cplat_atomic_store_ptr(&s_trace, trace, CPLAT_MEMORY_ORDER_RELEASE);
-        cplat_atomic_store_i32(&s_trace_state, 2, CPLAT_MEMORY_ORDER_RELEASE);
+        cplat_atomic_store_i32(&s_trace_state, (int32_t)TRACE_PROVIDER_STATE_CREATED, CPLAT_MEMORY_ORDER_RELEASE);
         return trace;
     }
 
-    state = cplat_atomic_load_i32(&s_trace_state, CPLAT_MEMORY_ORDER_ACQUIRE);
-    while (state == 1)
+    state = (trace_provider_state)cplat_atomic_load_i32(&s_trace_state, CPLAT_MEMORY_ORDER_ACQUIRE);
+    while (state == TRACE_PROVIDER_STATE_CREATING)
     {
         cplat_thread_yield();
-        state = cplat_atomic_load_i32(&s_trace_state, CPLAT_MEMORY_ORDER_ACQUIRE);
+        state = (trace_provider_state)cplat_atomic_load_i32(&s_trace_state, CPLAT_MEMORY_ORDER_ACQUIRE);
     }
 
-    if (state == 2)
+    if (state == TRACE_PROVIDER_STATE_CREATED)
     {
         return (cplat_tracer *)cplat_atomic_load_ptr(&s_trace, CPLAT_MEMORY_ORDER_ACQUIRE);
     }
 
-    /* 0 は生成の失敗、3 は終了済み (待機の後に見た場合を含む) である。終了済みでは再生成しない。 */
+    /* 未生成は生成の失敗、終了済みは待機の後に見た場合を含む。終了済みでは再生成しない。 */
     return NULL;
 }
 
@@ -223,5 +233,5 @@ static void potr_trace_shutdown(const cplat_shutdown_event *event, void *context
     (void)context;
 
     cplat_atomic_store_ptr(&s_trace, NULL, CPLAT_MEMORY_ORDER_RELEASE);
-    cplat_atomic_store_i32(&s_trace_state, 3, CPLAT_MEMORY_ORDER_RELEASE);
+    cplat_atomic_store_i32(&s_trace_state, (int32_t)TRACE_PROVIDER_STATE_FINALIZED, CPLAT_MEMORY_ORDER_RELEASE);
 }

@@ -21,6 +21,7 @@
 #ifndef PORTER_TYPE_H
 #define PORTER_TYPE_H
 
+#include <assert.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -102,6 +103,7 @@ typedef enum
 
     POTR_TYPE_TCP_BIDIR = 10, /**< TCP 双方向通信 (両端が potr_service_send 可)。 */
 } potr_type;
+static_assert(sizeof(potr_type) == sizeof(int), "potr_type must be int-sized");
 
 /**
  *  @brief          役割種別。
@@ -113,6 +115,7 @@ typedef enum
     POTR_ROLE_SENDER = 1,   /**< 送信者。 */
     POTR_ROLE_RECEIVER = 2, /**< 受信者。 */
 } potr_role;
+static_assert(sizeof(potr_role) == sizeof(int), "potr_role must be int-sized");
 
 /** @brief サービスの認証方式。0 初期化では事前共有鍵方式です。 */
 typedef enum
@@ -120,6 +123,7 @@ typedef enum
     POTR_AUTH_PSK = 0, /**< encrypt_key を使用します。 */
     POTR_AUTH_CERT = 1 /**< 証明書による相互認証と方向別の鍵を使用します。 */
 } potr_auth;
+static_assert(sizeof(potr_auth) == sizeof(int), "potr_auth must be int-sized");
 
 /**
  *  @brief          時間幅設定の制御状態です。
@@ -133,6 +137,7 @@ typedef enum potr_time_control
     POTR_TIME_CONTROL_DISABLED = 2,  /**< 対応する機能を無効にします。 */
     POTR_TIME_CONTROL_OS_DEFAULT = 3 /**< OS の既定動作を使用します。 */
 } potr_time_control;
+static_assert(sizeof(potr_time_control) == sizeof(int), "potr_time_control must be int-sized");
 
 /**
  *  @brief          時間幅と、その設定制御を保持します。
@@ -434,6 +439,7 @@ typedef enum
     POTR_EVENT_ERROR =
         5, /**< 通知継続不能。data は const int * の原因コード、len は sizeof(int)。サービス単位で 1 回通知します。 */
 } potr_event;
+static_assert(sizeof(potr_event) == sizeof(int), "potr_event must be int-sized");
 
 /**
  *  @brief          受信コールバック関数型 (全通信種別共通)。
@@ -482,6 +488,7 @@ typedef enum potr_config_issue_kind
     POTR_CONFIG_ISSUE_CONSTRAINT = 10,        /**< 項目の間の制約、または役割に依存する条件が成り立ちません。 */
     POTR_CONFIG_ISSUE_KEY_DERIVATION = 11     /**< encrypt_key のパスフレーズから鍵を導出できません。 */
 } potr_config_issue_kind;
+static_assert(sizeof(potr_config_issue_kind) == sizeof(int), "potr_config_issue_kind must be int-sized");
 
 /**
  *  @brief          設定の誤り 1 件の内容です。

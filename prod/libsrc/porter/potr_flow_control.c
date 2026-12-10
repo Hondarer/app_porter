@@ -128,7 +128,7 @@ static flow_account *find_account(const potr_context *ctx, struct potr_internal_
 static void remove_account(struct potr_internal_flow_control *fc, flow_account *target);
 static void refresh_reply(const potr_context *ctx, struct potr_internal_flow_control *fc);
 static int send_state(potr_context *ctx, struct potr_internal_flow_control *fc, const flow_account *account,
-                      uint8_t state, uint32_t send_limit);
+                      potr_flow_control_state state, uint32_t send_limit);
 static uint64_t total_buffer_width(const struct potr_internal_flow_control *fc);
 static uint64_t multi_peer_width(const struct potr_internal_flow_control *fc);
 static int is_turn_mode(const potr_context *ctx, const struct potr_internal_flow_control *fc);
@@ -144,7 +144,7 @@ static uint32_t buffer_allowance(const potr_context *ctx, const struct potr_inte
 static uint32_t send_allowance(const potr_context *ctx, const struct potr_internal_flow_control *fc,
                                const flow_account *account);
 static void record_notified(struct potr_internal_flow_control *fc, flow_account *account, uint32_t send_limit);
-static uint8_t current_state(const flow_account *account);
+static potr_flow_control_state current_state(const flow_account *account);
 static int mark_sending_active(struct potr_internal_flow_control *fc, flow_account *account, cplat_monotonic_time now);
 static uint32_t turn_grant_allowance(const struct potr_internal_flow_control *fc, const flow_account *account);
 static int dispatch_turn_grants(potr_context *ctx, struct potr_internal_flow_control *fc, potr_peer_id target_peer_id,
@@ -152,7 +152,7 @@ static int dispatch_turn_grants(potr_context *ctx, struct potr_internal_flow_con
 static int may_notify_limit(const struct potr_internal_flow_control *fc);
 static int below_resume(const struct potr_internal_flow_control *fc, const flow_account *account);
 static void notify_state(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account,
-                         uint8_t state);
+                         potr_flow_control_state state);
 static void notify_unlimited(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account);
 static void adopt_session(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account,
                           uint32_t session_id, const cplat_utc_time *session_ts);
@@ -680,7 +680,7 @@ void potr_internal_flow_control_on_received(potr_context *ctx, potr_peer_id peer
             }
             else if (idle_gap != 0 && granted_self == 0)
             {
-                notify_state(ctx, fc, account, (uint8_t)POTR_FLOW_CONTROL_STATE_RESUME);
+                notify_state(ctx, fc, account, POTR_FLOW_CONTROL_STATE_RESUME);
             }
         }
     }
@@ -699,7 +699,7 @@ void potr_internal_flow_control_on_received(potr_context *ctx, potr_peer_id peer
     {
         if (idle_gap != 0)
         {
-            notify_state(ctx, fc, account, (uint8_t)POTR_FLOW_CONTROL_STATE_RESUME);
+            notify_state(ctx, fc, account, POTR_FLOW_CONTROL_STATE_RESUME);
         }
         else
         {
@@ -765,12 +765,12 @@ void potr_internal_flow_control_release(potr_context *ctx, potr_peer_id peer_id,
 
                     if (granted_self == 0)
                     {
-                        notify_state(ctx, fc, account, (uint8_t)POTR_FLOW_CONTROL_STATE_RESUME);
+                        notify_state(ctx, fc, account, POTR_FLOW_CONTROL_STATE_RESUME);
                     }
                 }
                 else
                 {
-                    notify_state(ctx, fc, account, (uint8_t)POTR_FLOW_CONTROL_STATE_RESUME);
+                    notify_state(ctx, fc, account, POTR_FLOW_CONTROL_STATE_RESUME);
                 }
 
                 POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
@@ -903,7 +903,7 @@ void potr_internal_flow_control_tick(potr_context *ctx, cplat_monotonic_time now
                         account->refused == 0 && account->requesting == 0 && !account_has_grant(account) &&
                         below_resume(fc, account))
                     {
-                        notify_state(ctx, fc, account, (uint8_t)POTR_FLOW_CONTROL_STATE_RESUME);
+                        notify_state(ctx, fc, account, POTR_FLOW_CONTROL_STATE_RESUME);
                     }
                 }
             }
@@ -1041,7 +1041,7 @@ int potr_internal_flow_control_refused(potr_context *ctx, potr_peer_id peer_id, 
 void potr_internal_flow_control_on_packet(potr_context *ctx, struct potr_internal_peer_context *peer,
                                           const potr_packet *pkt)
 {
-    uint8_t state = 0U;
+    potr_flow_control_state state;
     uint32_t send_limit = 0U;
     cplat_monotonic_time now;
     cplat_monotonic_time request_deadline;
@@ -1192,8 +1192,7 @@ void potr_internal_flow_control_send_query(potr_context *ctx, struct potr_intern
         dest = ctx->dest_addr;
     }
 
-    if (potr_internal_packet_build_flow_control(&packet, &shdr, payload, (uint8_t)POTR_FLOW_CONTROL_STATE_QUERY, 0U) !=
-        POTR_OK)
+    if (potr_internal_packet_build_flow_control(&packet, &shdr, payload, POTR_FLOW_CONTROL_STATE_QUERY, 0U) != POTR_OK)
     {
         return;
     }
@@ -2625,7 +2624,7 @@ static void refresh_reply(const potr_context *ctx, struct potr_internal_flow_con
  * 解除は送信側の要求の有効期限で補うためである。
  */
 static int send_state(potr_context *ctx, struct potr_internal_flow_control *fc, const flow_account *account,
-                      uint8_t state, uint32_t send_limit)
+                      potr_flow_control_state state, uint32_t send_limit)
 {
     potr_packet packet;
     potr_internal_packet_session_hdr shdr;
@@ -2950,14 +2949,14 @@ static void record_notified(struct potr_internal_flow_control *fc, flow_account 
 }
 
 /* 現在の状態の値を返す。要求中なら抑制の要求、それ以外は解除とする。 */
-static uint8_t current_state(const flow_account *account)
+static potr_flow_control_state current_state(const flow_account *account)
 {
     if (account->requesting != 0)
     {
-        return (uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS;
+        return POTR_FLOW_CONTROL_STATE_SUPPRESS;
     }
 
-    return (uint8_t)POTR_FLOW_CONTROL_STATE_RESUME;
+    return POTR_FLOW_CONTROL_STATE_RESUME;
 }
 
 /*
@@ -3132,7 +3131,8 @@ static int below_resume(const struct potr_internal_flow_control *fc, const flow_
  * multicast と broadcast の受信者で監視対象でない間は、抑制の要求と解除にも送出上限を載せるが、
  * 送信者はその送出上限を使わないため、知らせたものとして記録しない。
  */
-static void notify_state(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account, uint8_t state)
+static void notify_state(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account,
+                         potr_flow_control_state state)
 {
     uint32_t send_limit = account->next_seq + send_allowance(ctx, fc, account);
 
@@ -3149,7 +3149,7 @@ static void notify_state(potr_context *ctx, struct potr_internal_flow_control *f
  */
 static void notify_unlimited(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account)
 {
-    if (send_state(ctx, fc, account, (uint8_t)POTR_FLOW_CONTROL_STATE_UNLIMITED, 0U) != 0)
+    if (send_state(ctx, fc, account, POTR_FLOW_CONTROL_STATE_UNLIMITED, 0U) != 0)
     {
         account->notified = 1;
         account->notified_base = account->next_seq;
@@ -3230,7 +3230,7 @@ static void start_request(potr_context *ctx, struct potr_internal_flow_control *
 {
     account->requesting = 1;
     account->next_request_at = next_request_time(ctx, now);
-    notify_state(ctx, fc, account, (uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS);
+    notify_state(ctx, fc, account, POTR_FLOW_CONTROL_STATE_SUPPRESS);
 }
 
 /*
@@ -3268,7 +3268,7 @@ static void judge_progress(potr_context *ctx, struct potr_internal_flow_control 
         }
         else
         {
-            notify_state(ctx, fc, account, (uint8_t)POTR_FLOW_CONTROL_STATE_RESUME);
+            notify_state(ctx, fc, account, POTR_FLOW_CONTROL_STATE_RESUME);
         }
 
         return;
@@ -3290,7 +3290,7 @@ static void judge_progress(potr_context *ctx, struct potr_internal_flow_control 
             }
         }
 
-        notify_state(ctx, fc, account, (uint8_t)POTR_FLOW_CONTROL_STATE_RESUME);
+        notify_state(ctx, fc, account, POTR_FLOW_CONTROL_STATE_RESUME);
     }
 }
 
@@ -3314,7 +3314,7 @@ static void tick_account(potr_context *ctx, struct potr_internal_flow_control *f
          (cplat_monotonic_time_compare(&now, &account->next_request_at.value, &order) == CPLAT_OK && order >= 0)))
     {
         account->next_request_at = next_request_time(ctx, potr_internal_optional_monotonic_time_some(now));
-        notify_state(ctx, fc, account, (uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS);
+        notify_state(ctx, fc, account, POTR_FLOW_CONTROL_STATE_SUPPRESS);
         return;
     }
 

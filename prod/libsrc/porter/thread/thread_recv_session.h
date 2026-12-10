@@ -44,7 +44,7 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt);
  * @return 値が変更された場合は 1、変更がない場合は 0 を返します。
  * @note 変化の有無を返す述語のため共通結果コードの適用対象外です。
  */
-int thread_recv_set_path_ping_state(cplat_atomic_u8 *state, uint8_t next_state);
+int thread_recv_set_path_ping_state(cplat_atomic_u8 *state, potr_ping_state next_state);
 
 /**
  * @brief 複数経路の PING 受信状態を同じ値へ更新します。
@@ -54,7 +54,7 @@ int thread_recv_set_path_ping_state(cplat_atomic_u8 *state, uint8_t next_state);
  * @return 1 要素でも値が変更された場合は 1、いずれの要素も変更がない場合は 0 を返します。
  * @note 変化の有無を返す述語のため共通結果コードの適用対象外です。
  */
-int thread_recv_set_all_path_ping_states(cplat_atomic_u8 *states, size_t count, uint8_t next_state);
+int thread_recv_set_all_path_ping_states(cplat_atomic_u8 *states, size_t count, potr_ping_state next_state);
 
 /**
  * @brief サービスの全経路を切断し、経路イベントを発行します。

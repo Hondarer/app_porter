@@ -243,7 +243,7 @@ static int dispatch_fin(thread_recv_slot *slot, const potr_packet *pkt)
 {
     potr_context *ctx = slot->ctx;
     uint32_t fin_target_seq = 0U;
-    int fin_action;
+    thread_recv_fin_result fin_action;
 
     if (slot->peer == NULL)
     {

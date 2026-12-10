@@ -42,7 +42,7 @@ extern "C"
         void (*join_recv)(potr_context *ctx, int path_idx);
         void (*stop_health)(potr_context *ctx, int path_idx);
         void (*release_conn)(potr_context *ctx, int path_idx, uint64_t generation);
-        void (*set_path_ping_state)(potr_context *ctx, int path_idx, uint8_t next_state);
+        void (*set_path_ping_state)(potr_context *ctx, int path_idx, potr_ping_state next_state);
     } potr_internal_connected_threads_ops;
 
     /**

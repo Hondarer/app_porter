@@ -176,7 +176,7 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
     int need_query = 0;
     int ret = POTR_OK;
     uint32_t next_seq = 0U;
-    uint8_t flow_state = 0U;
+    potr_flow_control_state flow_state = POTR_FLOW_CONTROL_STATE_RESUME; /* フロー制御パケットの場合だけ参照する。 */
     uint32_t flow_send_limit = 0U;
     size_t count = 0U;
     size_t limit;

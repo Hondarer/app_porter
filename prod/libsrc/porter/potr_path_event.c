@@ -26,7 +26,7 @@
  *  @param[in]      state   判定する PING 受信状態 (POTR_PING_STATE_*)。
  *  @return         POTR_PING_STATE_NORMAL の場合は 1、それ以外は 0 を返します。
  */
-static int path_state_is_normal(uint8_t state);
+static int path_state_is_normal(potr_ping_state state);
 
 /**
  *  @brief          論理接続中の path が 1 本以上存在するかを判定します。
@@ -147,7 +147,8 @@ void potr_internal_copy_oneway_path_states(const potr_context *ctx, int *states)
 
     for (k = 0; k < (int)POTR_MAX_PATH; k++)
     {
-        states[k] = path_state_is_normal(cplat_atomic_load_u8(&ctx->path_ping_state[k], CPLAT_MEMORY_ORDER_RELAXED));
+        states[k] = path_state_is_normal(
+            (potr_ping_state)cplat_atomic_load_u8(&ctx->path_ping_state[k], CPLAT_MEMORY_ORDER_RELAXED));
     }
 }
 
@@ -159,8 +160,9 @@ void potr_internal_copy_bidir_udp_path_states(const potr_context *ctx, int *stat
 
     for (k = 0; k < (int)POTR_MAX_PATH; k++)
     {
-        states[k] = path_state_is_normal(cplat_atomic_load_u8(&ctx->path_ping_state[k], CPLAT_MEMORY_ORDER_RELAXED)) &&
-                    path_state_is_normal(ctx->remote_path_ping_state[k]);
+        states[k] = path_state_is_normal(
+                        (potr_ping_state)cplat_atomic_load_u8(&ctx->path_ping_state[k], CPLAT_MEMORY_ORDER_RELAXED)) &&
+                    path_state_is_normal((potr_ping_state)ctx->remote_path_ping_state[k]);
     }
 }
 
@@ -172,8 +174,9 @@ void potr_internal_copy_bidir_n1_path_states(const potr_internal_peer_context *p
 
     for (k = 0; k < (int)POTR_MAX_PATH; k++)
     {
-        states[k] = path_state_is_normal(cplat_atomic_load_u8(&peer->path_ping_state[k], CPLAT_MEMORY_ORDER_RELAXED)) &&
-                    path_state_is_normal(peer->remote_path_ping_state[k]);
+        states[k] = path_state_is_normal(
+                        (potr_ping_state)cplat_atomic_load_u8(&peer->path_ping_state[k], CPLAT_MEMORY_ORDER_RELAXED)) &&
+                    path_state_is_normal((potr_ping_state)peer->remote_path_ping_state[k]);
     }
 }
 
@@ -186,8 +189,9 @@ void potr_internal_copy_tcp_path_states(const potr_context *ctx, int *states)
     for (k = 0; k < (int)POTR_MAX_PATH; k++)
     {
         states[k] = (ctx->tcp_conn_fd[k] != CPLAT_INVALID_SOCKET) &&
-                    path_state_is_normal(cplat_atomic_load_u8(&ctx->path_ping_state[k], CPLAT_MEMORY_ORDER_RELAXED)) &&
-                    path_state_is_normal(ctx->remote_path_ping_state[k]);
+                    path_state_is_normal(
+                        (potr_ping_state)cplat_atomic_load_u8(&ctx->path_ping_state[k], CPLAT_MEMORY_ORDER_RELAXED)) &&
+                    path_state_is_normal((potr_ping_state)ctx->remote_path_ping_state[k]);
     }
 }
 
@@ -355,7 +359,7 @@ void potr_internal_emit_peer_path_events_locked(potr_context *ctx, const potr_in
 
 /* Doxygen コメントは、宣言に記載 */
 
-static int path_state_is_normal(uint8_t state)
+static int path_state_is_normal(potr_ping_state state)
 {
     if (state == POTR_PING_STATE_NORMAL)
     {

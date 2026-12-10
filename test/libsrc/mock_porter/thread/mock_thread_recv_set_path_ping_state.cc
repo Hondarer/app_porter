@@ -5,7 +5,7 @@
 #include <testfw.h>
 #include <mock_porter.h>
 
-MOCK_WEAK_IMPL(int, thread_recv_set_path_ping_state, cplat_atomic_u8 *state, uint8_t next_state)
+MOCK_WEAK_IMPL(int, thread_recv_set_path_ping_state, cplat_atomic_u8 *state, potr_ping_state next_state)
 {
     int mock_ret = 0;
     if (_mock_porter != nullptr)

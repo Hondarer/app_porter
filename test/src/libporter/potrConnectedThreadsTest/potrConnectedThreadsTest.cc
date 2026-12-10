@@ -126,12 +126,12 @@ static void fake_release_conn(potr_context *ctx, int path_idx, uint64_t generati
     ctx->tcp_conn_fd[path_idx] = CPLAT_INVALID_SOCKET;
 }
 
-static void fake_set_path_ping_state(potr_context *ctx, int path_idx, uint8_t next_state)
+static void fake_set_path_ping_state(potr_context *ctx, int path_idx, potr_ping_state next_state)
 {
     s_calls.set_ping_state_calls++;
     s_calls.last_set_ping_path = path_idx;
     s_calls.last_set_ping_state = (int)next_state;
-    cplat_atomic_store_u8(&ctx->path_ping_state[path_idx], next_state, CPLAT_MEMORY_ORDER_RELAXED);
+    cplat_atomic_store_u8(&ctx->path_ping_state[path_idx], (uint8_t)next_state, CPLAT_MEMORY_ORDER_RELAXED);
 }
 
 class potrConnectedThreadsTest : public Test

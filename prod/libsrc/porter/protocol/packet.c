@@ -156,7 +156,7 @@ int potr_internal_packet_build_nack(potr_packet *packet, const potr_internal_pac
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_packet_build_flow_control(potr_packet *packet, const potr_internal_packet_session_hdr *shdr,
-                                            uint8_t *payload, uint8_t state, uint32_t send_limit)
+                                            uint8_t *payload, potr_flow_control_state state, uint32_t send_limit)
 {
     uint16_t payload_len;
 
@@ -172,7 +172,7 @@ int potr_internal_packet_build_flow_control(potr_packet *packet, const potr_inte
             return POTR_ERR_INVALID_ARGUMENT;
         }
 
-        payload[0] = state;
+        payload[0] = (uint8_t)state;
         payload_len = (uint16_t)POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE;
     }
     else if (state == POTR_FLOW_CONTROL_STATE_SUPPRESS || state == POTR_FLOW_CONTROL_STATE_RESUME ||
@@ -184,7 +184,7 @@ int potr_internal_packet_build_flow_control(potr_packet *packet, const potr_inte
         }
 
         /* 送出上限はネットワーク バイト オーダーで格納する。解析側の flow_control_payload_decode() と対称にする。 */
-        payload[0] = state;
+        payload[0] = (uint8_t)state;
         payload[1] = (uint8_t)(send_limit >> 24);
         payload[2] = (uint8_t)(send_limit >> 16);
         payload[3] = (uint8_t)(send_limit >> 8);

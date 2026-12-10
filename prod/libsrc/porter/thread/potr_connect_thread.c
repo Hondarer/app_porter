@@ -48,7 +48,7 @@
 #include "thread_connect_prepare.h"
 
 static void sync_tcp_service_path_state_locked(potr_context *ctx);
-static void set_tcp_path_ping_state(potr_context *ctx, int path_idx, uint8_t next_state);
+static void set_tcp_path_ping_state(potr_context *ctx, int path_idx, potr_ping_state next_state);
 static int publish_tcp_conn(potr_context *ctx, int path_idx, cplat_socket sock, cplat_socket_watch *watch,
                             uint64_t *generation_out);
 static void close_unpublished_tcp_conn(cplat_socket sock, cplat_socket_watch *watch);
@@ -201,14 +201,14 @@ static void sync_tcp_service_path_state_locked(potr_context *ctx)
 }
 
 /* 指定パスの PING 受信状態を更新し、状態が変化した場合はヘルス スレッド全件へ起床シグナルを送る。 */
-static void set_tcp_path_ping_state(potr_context *ctx, int path_idx, uint8_t next_state)
+static void set_tcp_path_ping_state(potr_context *ctx, int path_idx, potr_ping_state next_state)
 {
-    if (cplat_atomic_load_u8(&ctx->path_ping_state[path_idx], CPLAT_MEMORY_ORDER_RELAXED) == next_state)
+    if (cplat_atomic_load_u8(&ctx->path_ping_state[path_idx], CPLAT_MEMORY_ORDER_RELAXED) == (uint8_t)next_state)
     {
         return;
     }
 
-    cplat_atomic_store_u8(&ctx->path_ping_state[path_idx], next_state, CPLAT_MEMORY_ORDER_RELAXED);
+    cplat_atomic_store_u8(&ctx->path_ping_state[path_idx], (uint8_t)next_state, CPLAT_MEMORY_ORDER_RELAXED);
     potr_internal_tcp_health_thread_wake_all(ctx);
 }
 
@@ -713,7 +713,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
         int active_count;
         char peer_addr_str[CPLAT_IPV4_ADDR_STRLEN];
         cplat_error detail;
-        int session_result;
+        tcp_session_cmp session_result;
         unsigned char ready = 0U;
         int wait_rc;
         int accept_rc;

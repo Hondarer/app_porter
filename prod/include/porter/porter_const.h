@@ -21,6 +21,8 @@
 #ifndef PORTER_CONST_H
 #define PORTER_CONST_H
 
+#include <assert.h>
+
 /** @defgroup POTR_SEND_FLAG 送信オプション フラグ (potr_service_send の flags 引数)
  *  @ingroup        PORTER_PUBLIC_API
  *  `potr_service_send()` の `flags` 引数に論理和で組み合わせて指定するビット フラグです。\n
@@ -203,7 +205,7 @@
  *  @brief          PING 受信状態です。
  *
  *  PING と受信報告のペイロードでは 1 [byte] で表します。
- *  配列、引数、構造体のメンバーの型は、uint8_t のままとします。
+ *  ペイロードと atomic の格納先は uint8_t とします。
  */
 typedef enum potr_ping_state
 {
@@ -212,6 +214,7 @@ typedef enum potr_ping_state
     POTR_PING_STATE_NORMAL = 1,  /**< 正常: 定周期で PING を受信中。 */
     POTR_PING_STATE_ABNORMAL = 2 /**< 異常: PING タイムアウト (途絶)。 */
 } potr_ping_state;
+static_assert(sizeof(potr_ping_state) == sizeof(int), "potr_ping_state must be int-sized");
 
 /** @} */
 
@@ -232,7 +235,7 @@ typedef enum potr_ping_state
  *  @brief          フロー制御パケットの状態です。
  *
  *  フロー制御パケットのペイロードでは 1 [byte] で表します。
- *  引数と構造体のメンバーの型は、uint8_t のままとします。
+ *  ペイロードと atomic の格納先は uint8_t とします。
  */
 typedef enum potr_flow_control_state
 {
@@ -245,6 +248,7 @@ typedef enum potr_flow_control_state
     POTR_FLOW_CONTROL_STATE_UNLIMITED =
         5 /**< フロー制御パケットの状態: 上限なし。送出上限を使わない受信側が送信側へ知らせます。 */
 } potr_flow_control_state;
+static_assert(sizeof(potr_flow_control_state) == sizeof(int), "potr_flow_control_state must be int-sized");
 
 #define POTR_FLOW_CONTROL_MONITORED_RECEIVER_MAX \
     64U /**< multicast と broadcast の送信者が監視する受信者の台数の上限。flow_control_monitored_receiver_count の検査上限です。 */

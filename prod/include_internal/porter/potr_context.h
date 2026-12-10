@@ -157,13 +157,13 @@ static inline void copy_path_ping_state(uint8_t *dst, const cplat_atomic_u8 *src
 }
 
 /** アトミックな path_ping_state 配列を同一値で初期化します。 */
-static inline void fill_path_ping_state(cplat_atomic_u8 *dst, uint8_t value, size_t count)
+static inline void fill_path_ping_state(cplat_atomic_u8 *dst, potr_ping_state value, size_t count)
 {
     size_t i;
 
     for (i = 0; i < count; i++)
     {
-        cplat_atomic_store_u8(&dst[i], value, CPLAT_MEMORY_ORDER_RELAXED);
+        cplat_atomic_store_u8(&dst[i], (uint8_t)value, CPLAT_MEMORY_ORDER_RELAXED);
     }
 }
 

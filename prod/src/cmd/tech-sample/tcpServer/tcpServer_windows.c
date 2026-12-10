@@ -130,11 +130,11 @@ typedef struct WorkerMonitorArg
     int conns_per_worker; /**< 1 ワーカーあたりの同時接続数上限。 */
 } WorkerMonitorArg;
 
-enum WorkerReplyType
+typedef enum worker_reply_type
 {
     WORKER_ACK = 1,
     WORKER_DONE = 2
-};
+} worker_reply_type;
 
 typedef struct WorkerReply
 {
@@ -188,7 +188,7 @@ static BOOL start_child_process(const char *executable_path, const char *argumen
 static void prefork_trace(const char *stage, const DWORD worker_pid, const SOCKET connection, const int result);
 static void close_parent_socket(const SOCKET connection, const DWORD worker_pid);
 static int pipe_transfer(const HANDLE pipe, void *data, DWORD length, const int writing);
-static int worker_reply(const HANDLE pipe, const DWORD type, const DWORD accepted);
+static int worker_reply(const HANDLE pipe, const worker_reply_type type, const DWORD accepted);
 static SOCKET receive_socket(const HANDLE pipe);
 
 /**
@@ -760,7 +760,7 @@ static int pipe_transfer(const HANDLE pipe, void *data, DWORD length, const int 
     return 1;
 }
 
-static int worker_reply(const HANDLE pipe, const DWORD type, const DWORD accepted)
+static int worker_reply(const HANDLE pipe, const worker_reply_type type, const DWORD accepted)
 {
     #if defined(TCPSERVER_PREFORK_TEST)
     if (type == WORKER_DONE)
@@ -768,7 +768,7 @@ static int worker_reply(const HANDLE pipe, const DWORD type, const DWORD accepte
         prefork_probe_before_done();
     }
     #endif
-    WorkerReply reply = {type, accepted};
+    WorkerReply reply = {(DWORD)type, accepted};
 
     return pipe_transfer(pipe, &reply, sizeof(reply), 1);
 }

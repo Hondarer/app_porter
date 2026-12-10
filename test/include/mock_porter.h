@@ -363,8 +363,8 @@ class Mock_porter
     MOCK_METHOD(int, thread_recv_fin_pending_reached, (const thread_recv_slot *slot, uint32_t *fin_target_seq_out));
     MOCK_METHOD(int, thread_recv_session_adopt, (thread_recv_slot * slot, const potr_packet *pkt));
     MOCK_METHOD(int, thread_recv_set_all_path_ping_states,
-                (cplat_atomic_u8 * states, size_t count, uint8_t next_state));
-    MOCK_METHOD(int, thread_recv_set_path_ping_state, (cplat_atomic_u8 * state, uint8_t next_state));
+                (cplat_atomic_u8 * states, size_t count, potr_ping_state next_state));
+    MOCK_METHOD(int, thread_recv_set_path_ping_state, (cplat_atomic_u8 * state, potr_ping_state next_state));
     MOCK_METHOD(int, potr_internal_flow_control_resolve,
                 (const potr_service_def *service, const potr_global_config *global, potr_role role,
                  const potr_time_setting *effective_health_interval, potr_internal_flow_control_config *config));
@@ -408,8 +408,8 @@ class Mock_porter
     MOCK_METHOD(int, potr_internal_flow_control_slow_peer_rejected_locked,
                 (potr_context * ctx, uint32_t session_id, const cplat_utc_time *session_ts, cplat_monotonic_time now));
     MOCK_METHOD(int, potr_internal_packet_build_flow_control,
-                (potr_packet * packet, const potr_internal_packet_session_hdr *shdr, uint8_t *payload, uint8_t state,
-                 uint32_t send_limit));
+                (potr_packet * packet, const potr_internal_packet_session_hdr *shdr, uint8_t *payload,
+                 potr_flow_control_state state, uint32_t send_limit));
     MOCK_METHOD(int, potr_internal_packet_build_flow_control_list,
                 (potr_packet * packet, const potr_internal_packet_session_hdr *shdr, uint8_t *payload,
                  const potr_internal_packet_session_hdr *receivers, size_t count));

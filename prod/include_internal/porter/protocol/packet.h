@@ -210,8 +210,10 @@ static inline int session_ts_compare(const cplat_utc_time *left, const cplat_utc
  *
  *  送出上限はネットワーク バイト オーダーの 4 [byte] を、バイトの並びから組み立てます。
  */
-static inline int flow_control_payload_decode(const potr_packet *packet, uint8_t *state, uint32_t *send_limit)
+static inline int flow_control_payload_decode(const potr_packet *packet, potr_flow_control_state *state,
+                                              uint32_t *send_limit)
 {
+    uint8_t raw_state;
     uint32_t limit;
 
     if (packet->payload == NULL || packet->payload_len == 0U || packet->seq_num != 0U || packet->ack_num != 0U)
@@ -219,14 +221,16 @@ static inline int flow_control_payload_decode(const potr_packet *packet, uint8_t
         return POTR_ERR_PROTOCOL;
     }
 
-    *state = packet->payload[POTR_FLOW_CTRL_OFF_STATE];
-    if (*state == POTR_FLOW_CONTROL_STATE_QUERY)
+    /* ペイロードの 1 [byte] の値は、検証を終えてから状態の型へ変換する。 */
+    raw_state = packet->payload[POTR_FLOW_CTRL_OFF_STATE];
+    if (raw_state == POTR_FLOW_CONTROL_STATE_QUERY)
     {
         if (packet->payload_len != POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE)
         {
             return POTR_ERR_PROTOCOL;
         }
 
+        *state = POTR_FLOW_CONTROL_STATE_QUERY;
         *send_limit = 0U;
         return POTR_OK;
     }
@@ -236,8 +240,8 @@ static inline int flow_control_payload_decode(const potr_packet *packet, uint8_t
         return POTR_ERR_PROTOCOL;
     }
 
-    if (*state != POTR_FLOW_CONTROL_STATE_SUPPRESS && *state != POTR_FLOW_CONTROL_STATE_RESUME &&
-        *state != POTR_FLOW_CONTROL_STATE_UNLIMITED)
+    if (raw_state != POTR_FLOW_CONTROL_STATE_SUPPRESS && raw_state != POTR_FLOW_CONTROL_STATE_RESUME &&
+        raw_state != POTR_FLOW_CONTROL_STATE_UNLIMITED)
     {
         return POTR_ERR_PROTOCOL;
     }
@@ -246,11 +250,12 @@ static inline int flow_control_payload_decode(const potr_packet *packet, uint8_t
             ((uint32_t)packet->payload[POTR_FLOW_CTRL_OFF_LIMIT + 1U] << 16) |
             ((uint32_t)packet->payload[POTR_FLOW_CTRL_OFF_LIMIT + 2U] << 8) |
             (uint32_t)packet->payload[POTR_FLOW_CTRL_OFF_LIMIT + 3U];
-    if (*state == POTR_FLOW_CONTROL_STATE_UNLIMITED && limit != 0U)
+    if (raw_state == POTR_FLOW_CONTROL_STATE_UNLIMITED && limit != 0U)
     {
         return POTR_ERR_PROTOCOL;
     }
 
+    *state = (potr_flow_control_state)raw_state;
     *send_limit = limit;
 
     return POTR_OK;
@@ -356,7 +361,7 @@ extern "C"
      */
     extern int potr_internal_packet_build_flow_control(potr_packet *packet,
                                                        const potr_internal_packet_session_hdr *shdr, uint8_t *payload,
-                                                       uint8_t state, uint32_t send_limit);
+                                                       potr_flow_control_state state, uint32_t send_limit);
 
     /**
      *  @brief          監視対象の一覧のフロー制御パケットを構築します。

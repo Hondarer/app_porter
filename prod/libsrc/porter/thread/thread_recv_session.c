@@ -156,30 +156,30 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
 
 /* Doxygen コメントは、宣言に記載 */
 
-int thread_recv_set_path_ping_state(cplat_atomic_u8 *state, uint8_t next_state)
+int thread_recv_set_path_ping_state(cplat_atomic_u8 *state, potr_ping_state next_state)
 {
-    if (cplat_atomic_load_u8(state, CPLAT_MEMORY_ORDER_RELAXED) == next_state)
+    if (cplat_atomic_load_u8(state, CPLAT_MEMORY_ORDER_RELAXED) == (uint8_t)next_state)
     {
         return 0;
     }
 
-    cplat_atomic_store_u8(state, next_state, CPLAT_MEMORY_ORDER_RELAXED);
+    cplat_atomic_store_u8(state, (uint8_t)next_state, CPLAT_MEMORY_ORDER_RELAXED);
 
     return 1;
 }
 
 /* Doxygen コメントは、宣言に記載 */
 
-int thread_recv_set_all_path_ping_states(cplat_atomic_u8 *states, size_t count, uint8_t next_state)
+int thread_recv_set_all_path_ping_states(cplat_atomic_u8 *states, size_t count, potr_ping_state next_state)
 {
     size_t i;
     int changed = 0;
 
     for (i = 0; i < count; i++)
     {
-        if (cplat_atomic_load_u8(&states[i], CPLAT_MEMORY_ORDER_RELAXED) != next_state)
+        if (cplat_atomic_load_u8(&states[i], CPLAT_MEMORY_ORDER_RELAXED) != (uint8_t)next_state)
         {
-            cplat_atomic_store_u8(&states[i], next_state, CPLAT_MEMORY_ORDER_RELAXED);
+            cplat_atomic_store_u8(&states[i], (uint8_t)next_state, CPLAT_MEMORY_ORDER_RELAXED);
             changed = 1;
         }
     }
