@@ -25,7 +25,7 @@
 
 この検討用 Markdown が管理する作業 WBS です。過去 backlog `261114-porter-windows-verification-clock-unify-backlog.md` の BL-001 を対策します。作業 4 の内訳は、[Q-001](#q-001-マルチキャストの送信元制限の維持) から [Q-004](#q-004-受入試験の範囲) の回答で見直しました。
 
-凡例: ⏸️ 未着手、🔄 実施中、🚫 ブロック中、⚠️ 要注意、✅ 完了。現在取り組んでいる項目の末尾に `← **CURRENT**` を付けます。
+凡例: ⏸️ 未着手、🔁️ 実施中、🚫 ブロック中、⚠️ 要注意、✅ 完了。現在取り組んでいる項目の末尾に `← **CURRENT**` を付けます。
 
 - ✅ 1. 検討用 Markdown のための情報収集と質問の実施
     - ✅ 1.1. 前提条件と要求事項の調査 (`config.md`、`transport.md`、`porter_type.h`、`api_open_paths_udp.c`、`thread_recv_validate.c`、`thread_recv_window.c`、`thread_recv_report.c`、`certificate.c`、`potr_service_close.c`、`config_load_service.c`、`porter-services.jsonc`)
