@@ -687,8 +687,12 @@ static void sender_connect_loop(potr_context *ctx, int path_idx)
  */
 static void receiver_accept_loop(potr_context *ctx, int path_idx)
 {
-    /* TCP health timeout を 3 倍し、disabled の場合は既定の 30 秒を使う。 */
-    cplat_timespan first_pkt_timeout = {30, 0};
+    /* TCP health timeout を 3 倍し、disabled の場合は既定値 (POTR_DEFAULT_TCP_FIRST_PKT_TIMEOUT_MS) を使う。 */
+    cplat_timespan default_first_pkt_timeout = cplat_timespan_zero();
+    cplat_timespan first_pkt_timeout;
+
+    (void)cplat_timespan_from_milliseconds((int64_t)POTR_DEFAULT_TCP_FIRST_PKT_TIMEOUT_MS, &default_first_pkt_timeout);
+    first_pkt_timeout = default_first_pkt_timeout;
 
     if (ctx->global.tcp_health_timeout.control == POTR_TIME_CONTROL_VALUE &&
         !cplat_timespan_is_zero(ctx->global.tcp_health_timeout.value))
@@ -699,7 +703,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
                                &scaled_timeout) == CPLAT_OK &&
             cplat_timespan_add(&scaled_timeout, &ctx->global.tcp_health_timeout.value, &first_pkt_timeout) != CPLAT_OK)
         {
-            first_pkt_timeout = (cplat_timespan){30, 0};
+            first_pkt_timeout = default_first_pkt_timeout;
         }
     }
 
