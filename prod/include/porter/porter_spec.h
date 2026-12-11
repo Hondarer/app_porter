@@ -41,16 +41,16 @@ extern "C"
 
     /**
      *  @brief          設定構造体から指定サービスを開きます。
-     *  @param[in]      global      グローバル設定構造体へのポインター。
-     *  @param[in]      service     サービス定義構造体へのポインター。
+     *  @param[in]      global      グローバル設定構造体へのポインター。NULL を渡してはなりません。
+     *  @param[in]      service     サービス定義構造体へのポインター。NULL を渡してはなりません。
      *  @param[in]      role        役割種別。POTR_ROLE_SENDER または POTR_ROLE_RECEIVER。
      *  @param[in]      callback    イベント発生時に呼び出されるコールバック関数 (potr_recv_fn)。
      *                              POTR_ROLE_RECEIVER の場合は必須。データ受信・接続検知・切断検知を受け取る。
-     *                              POTR_ROLE_SENDER の場合は通常 NULL を指定すること。\n
+     *                              POTR_ROLE_SENDER の場合は NULL を指定します。NULL 以外を指定すると POTR_ERR_INVALID_ARGUMENT を返します。\n
      *                              ただし POTR_TYPE_TCP_BIDIR および POTR_TYPE_UNICAST_BIDIR では
      *                              SENDER にもコールバックが必須。これらの種別では POTR_ROLE_SENDER でも
      *                              callback が NULL の場合は失敗を返します。
-     *  @param[out]     handle      成功時にセッション ハンドルを格納するポインター。
+     *  @param[out]     handle      成功時にセッション ハンドルを格納するポインター。NULL を渡してはなりません。
      *  @retval         POTR_OK                    サービスを開きました。
      *  @retval         POTR_ERR_INVALID_ARGUMENT  引数 (NULL、未定義の役割、または役割とコールバックの組み合わせ) が不正です。
      *  @retval         POTR_ERR_INVALID_CONFIG    設定構造体の値、または証明書と鍵の形式・組み合わせが不正です。誤りは ERROR のトレースへ出力します。
@@ -74,6 +74,8 @@ extern "C"
      *  | POTR_TYPE_MULTICAST   | 受信者   | INADDR_ANY        | dst_port      |
      *  | POTR_TYPE_BROADCAST   | 送信者   | src_addr          | src_port      |
      *  | POTR_TYPE_BROADCAST   | 受信者   | INADDR_ANY        | dst_port      |
+     *
+     *  表にない通信種別 (RAW 系、POTR_TYPE_UNICAST_BIDIR、POTR_TYPE_UNICAST_BIDIR_N1、POTR_TYPE_TCP、POTR_TYPE_TCP_BIDIR) の bind は、@ref potr_type の説明と設定ファイルの項目の説明に従います。
      *
      *  POTR_ROLE_RECEIVER の場合、内部で受信スレッドを起動します。
      *
@@ -197,16 +199,16 @@ extern "C"
 
     /**
      *  @brief          設定ファイルから指定サービスを開きます。
-     *  @param[in]      config_path 設定ファイルのパス。
+     *  @param[in]      config_path 設定ファイルのパス (UTF-8)。NULL を渡してはなりません。
      *  @param[in]      service_id  開くサービスの ID。
      *  @param[in]      role        役割種別。POTR_ROLE_SENDER または POTR_ROLE_RECEIVER。
      *  @param[in]      callback    イベント発生時に呼び出されるコールバック関数 (potr_recv_fn)。
      *                              POTR_ROLE_RECEIVER の場合は必須。データ受信・接続検知・切断検知を受け取る。
-     *                              POTR_ROLE_SENDER の場合は通常 NULL を指定すること。\n
+     *                              POTR_ROLE_SENDER の場合は NULL を指定します。NULL 以外を指定すると POTR_ERR_INVALID_ARGUMENT を返します。\n
      *                              ただし POTR_TYPE_TCP_BIDIR および POTR_TYPE_UNICAST_BIDIR では
      *                              SENDER にもコールバックが必須。これらの種別では POTR_ROLE_SENDER でも
      *                              callback が NULL の場合は失敗を返します。
-     *  @param[out]     handle      成功時にセッション ハンドルを格納するポインター。
+     *  @param[out]     handle      成功時にセッション ハンドルを格納するポインター。NULL を渡してはなりません。
      *  @retval         POTR_OK                    サービスを開きました。
      *  @retval         POTR_ERR_INVALID_ARGUMENT  引数 (NULL、未定義の役割、または役割とコールバックの組み合わせ) が不正です。
      *  @retval         POTR_ERR_INVALID_CONFIG    設定ファイルの内容、または証明書と鍵の形式・組み合わせが不正です。誤りは ERROR のトレースへ出力します。
@@ -231,6 +233,8 @@ extern "C"
      *  | POTR_TYPE_MULTICAST   | 受信者   | INADDR_ANY        | dst_port      |
      *  | POTR_TYPE_BROADCAST   | 送信者   | src_addr          | src_port      |
      *  | POTR_TYPE_BROADCAST   | 受信者   | INADDR_ANY        | dst_port      |
+     *
+     *  表にない通信種別 (RAW 系、POTR_TYPE_UNICAST_BIDIR、POTR_TYPE_UNICAST_BIDIR_N1、POTR_TYPE_TCP、POTR_TYPE_TCP_BIDIR) の bind は、@ref potr_type の説明と設定ファイルの項目の説明に従います。
      *
      *  POTR_ROLE_RECEIVER の場合、内部で受信スレッドを起動します。
      *
@@ -280,10 +284,10 @@ extern "C"
      *                              N:1 モード: POTR_PEER_ALL を指定すると全接続ピアへ一斉送信します。\n
      *                              N:1 モード: POTR_PEER_NA を指定すると POTR_ERR_INVALID_ARGUMENT を返します。\n
      *                              1:1 モードおよびその他の通信種別: POTR_PEER_NA または POTR_PEER_ALL を指定します (通常は POTR_PEER_NA を使用)。
-     *  @param[in]      data        送信するメッセージへのポインター。
-     *  @param[in]      len         送信するメッセージのバイト数。
+     *  @param[in]      data        送信するメッセージへのポインター。NULL を渡してはなりません。
+     *  @param[in]      len         送信するメッセージのバイト数。1 以上、かつ global の max_message_size 以下。範囲外の場合は POTR_ERR_INVALID_ARGUMENT を返します。
      *  @param[in]      flags       送信オプション フラグ。以下のフラグを論理和で組み合わせて指定します。
-     *                              0 を指定すると非圧縮・非ブロッキング送信になります。
+     *                              0 を指定すると非圧縮・非ブロッキング送信になります。ただし RAW 系の通信種別は、指定によらず常にブロッキング送信です。
      *
      *  Table: 送信オプション フラグ
      *

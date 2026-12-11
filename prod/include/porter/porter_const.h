@@ -61,7 +61,7 @@
                                        *   POTR_FLAG_DATA と組み合わせる場合: [ヘッダー][暗号文: packed_len B][GCM 認証タグ: 16B]。\n
                                        *   POTR_FLAG_PING と組み合わせる場合: [ヘッダー][暗号文: POTR_MAX_PATH B][GCM 認証タグ: 16B]。\n
                                        *   その他 (NACK/REJECT/FIN/FIN_ACK): ペイロードなし (平文 0B) の GCM 認証タグのみ (16B)。\n
-                                       *   いずれの場合も 72 [byte]のヘッダー全体が AAD として認証されます。\n
+                                       *   いずれの場合も 88 [byte] のヘッダー全体が AAD として認証されます。\n
                                        *   Nonce (12B) = session_id (4B NBO) + tx_counter (8B NBO)。\n
                                        *   経路ごとの複製、再送と制御パケットも送出ごとに tx_counter を採番します。 */
 #define POTR_FLAG_FIN_TARGET_VALID \
@@ -157,7 +157,7 @@
 #define POTR_CRYPTO_KEY_SIZE \
     32U /**< AES-256-GCM 鍵サイズ [byte]。設定ファイルの encrypt_key に 64 文字 hex で指定します。 */
 #define POTR_CRYPTO_NONCE_SIZE \
-    12U /**< AES-256-GCM ノンス サイズ [byte]。session_id (4B NBO) + tx_counter (8B NBO) で構成し、72 [byte]のヘッダー全体を AAD に使用します。 */
+    12U /**< AES-256-GCM ノンス サイズ [byte]。session_id (4B NBO) + tx_counter (8B NBO) で構成し、88 [byte] のヘッダー全体を AAD に使用します。 */
 #define POTR_CRYPTO_TAG_SIZE 16U /**< AES-256-GCM 認証タグ サイズ [byte]。暗号文の直後に付加します。 */
 /** @} */
 

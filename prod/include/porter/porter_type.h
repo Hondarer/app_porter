@@ -54,7 +54,7 @@
  *    NACK / 再送・スライディング ウィンドウによる信頼性・順序保証。\n
  *    ギャップ検出時は RECEIVER が SENDER に NACK を送信し再送を要求します。\n
  *    再送不可能な場合は REJECT を送出し POTR_EVENT_DISCONNECTED を発行します。\n
- *    potr_service_send は送信ウィンドウに空きがある場合は非同期、満杯の場合はブロッキング。\n
+ *    potr_service_send は、POTR_SEND_BLOCKING を指定しない場合、送信キューに空きがなければ POTR_ERR_FULL を返します。POTR_SEND_BLOCKING を指定した場合は、空きが生じるまで待機します。\n
  * 
  *  - POTR_TYPE_UNICAST_BIDIR\n
  *    双方向 1:1 通信 (UDP ユニキャスト)。\n
@@ -464,11 +464,11 @@ static_assert(sizeof(potr_event) == sizeof(int), "potr_event must be int-sized")
  */
 typedef void (*potr_recv_fn)(int64_t service_id, potr_peer_id peer_id, potr_event event, const void *data, size_t len);
 
-/** 検証で、送信側の役割に依存する条件を検査します。 */
+/** @brief 検証で、送信側の役割に依存する条件を検査します。 */
 #define POTR_CONFIG_ROLE_SENDER 0x1U
-/** 検証で、受信側の役割に依存する条件を検査します。 */
+/** @brief 検証で、受信側の役割に依存する条件を検査します。 */
 #define POTR_CONFIG_ROLE_RECEIVER 0x2U
-/** 検証で、すべての役割に依存する条件を検査します。 */
+/** @brief 検証で、すべての役割に依存する条件を検査します。 */
 #define POTR_CONFIG_ROLE_ALL (POTR_CONFIG_ROLE_SENDER | POTR_CONFIG_ROLE_RECEIVER)
 
 /**
@@ -522,13 +522,13 @@ typedef struct potr_config_file_ref
     const char *path;     /**< 設定ファイルに書かれたままのファイルのパス (UTF-8)。 */
 } potr_config_file_ref;
 
-/** 設定の誤り 1 件を受け取るコールバックです。 */
+/** @brief 設定の誤り 1 件を受け取るコールバックです。 */
 typedef void (*potr_config_issue_fn)(const potr_config_issue *issue, void *user_data);
 
-/** 同じ解析結果のサービス ID を受け取るコールバックです。 */
+/** @brief 同じ解析結果のサービス ID を受け取るコールバックです。 */
 typedef void (*potr_config_service_fn)(int64_t service_id, void *user_data);
 
-/** 認証のファイルのパス 1 件を受け取るコールバックです。 */
+/** @brief 認証のファイルのパス 1 件を受け取るコールバックです。 */
 typedef void (*potr_config_file_fn)(const potr_config_file_ref *file, void *user_data);
 
 /**
