@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-13 07:50:49 JST
+最終更新日時: 2026-12-13 08:06:05 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 上流文書: `261212-porter-packet-trace-overview.md` (全体管理文書)、`261212-porter-packet-trace-discussion.md` (検討用 Markdown)。いずれも削除されている場合があります。
@@ -24,7 +24,7 @@ Table: 送受信トレースの要求と出典
 | [LADR-006](#ladr-006-出力停滞時の通信継続) | 出力停滞時の通信継続 | 2026-12-13 | [Q-009](261212-porter-packet-trace-discussion.md#q-009-記録領域が満杯のときの扱い)、[Q-010](261212-porter-packet-trace-discussion.md#q-010-出力障害時の通信)、[Q-011](261212-porter-packet-trace-discussion.md#q-011-記録の欠落の通知)、[Q-045](261212-porter-packet-trace-discussion.md#q-045-未出力の記録のメモリ上限)、[Q-048](261212-porter-packet-trace-discussion.md#q-048-未出力の記録に使う既定容量)、[Q-054](261212-porter-packet-trace-discussion.md#q-054-満杯時の記録の優先順位)、[Q-055](261212-porter-packet-trace-discussion.md#q-055-抑制する通信の範囲)、[Q-056](261212-porter-packet-trace-discussion.md#q-056-書き出しが進まないときの扱い)、[Q-057](261212-porter-packet-trace-discussion.md#q-057-通信中の書き出し待ちの上限)、[Q-060](261212-porter-packet-trace-discussion.md#q-060-送出を抑制する使用率)、[Q-061](261212-porter-packet-trace-discussion.md#q-061-送出の抑制を解除する使用率)、[Q-062](261212-porter-packet-trace-discussion.md#q-062-通信中の一秒の計測開始)、[Q-066](261212-porter-packet-trace-discussion.md#q-066-抑制中の送信-api-の振る舞い)、[Q-067](261212-porter-packet-trace-discussion.md#q-067-終了処理の開始後の抑制) |
 | [LADR-007](#ladr-007-記録ファイルの管理) | 記録ファイルの管理 | 2026-12-13 | [Q-012](261212-porter-packet-trace-discussion.md#q-012-出力ファイルの単位)、[Q-013](261212-porter-packet-trace-discussion.md#q-013-記録ファイルの保護)、[Q-014](261212-porter-packet-trace-discussion.md#q-014-保存先の閲覧権限)、[Q-015](261212-porter-packet-trace-discussion.md#q-015-ファイルの切り替えと容量の上限)、[Q-041](261212-porter-packet-trace-discussion.md#q-041-保存先を変更する境界)、[Q-042](261212-porter-packet-trace-discussion.md#q-042-容量を引き下げたときの既存記録)、[Q-043](261212-porter-packet-trace-discussion.md#q-043-ファイル容量の指定)、[Q-044](261212-porter-packet-trace-discussion.md#q-044-保存世代数の指定)、[Q-073](261212-porter-packet-trace-discussion.md#q-073-所有者だけが読めるファイルを作る部品)、[Q-074](261212-porter-packet-trace-discussion.md#q-074-実行ユーザーだけが読めることの定義) |
 | [LADR-008](#ladr-008-終了時の保全範囲) | 終了時の保全範囲 | 2026-12-13 | [Q-016](261212-porter-packet-trace-discussion.md#q-016-正常終了時の未出力分)、[Q-017](261212-porter-packet-trace-discussion.md#q-017-異常終了時の記録の保全)、[Q-050](261212-porter-packet-trace-discussion.md#q-050-終了時に書き込みが戻らない場合)、[Q-058](261212-porter-packet-trace-discussion.md#q-058-正常終了時の待ち時間の起点)、[Q-059](261212-porter-packet-trace-discussion.md#q-059-記録終了の失敗の通知先)、[Q-072](261212-porter-packet-trace-discussion.md#q-072-実行中の無効化での未出力の記録)、[Q-085](261212-porter-packet-trace-discussion.md#q-085-close-での記録の受付終了の位置)、[Q-086](261212-porter-packet-trace-discussion.md#q-086-期限後も戻らない書き込みとサービスの終了) |
-| [LADR-009](#ladr-009-記録形式と解析手段) | 記録形式と解析手段 | 2026-12-13 | [Q-018](261212-porter-packet-trace-discussion.md#q-018-出力形式)、[Q-019](261212-porter-packet-trace-discussion.md#q-019-分析用の付属物)、[Q-020](261212-porter-packet-trace-discussion.md#q-020-pcapng-のリンク種別)、[Q-046](261212-porter-packet-trace-discussion.md#q-046-再送の集計根拠)、[Q-051](261212-porter-packet-trace-discussion.md#q-051-未知の記録形式の扱い)、[Q-090](261212-porter-packet-trace-discussion.md#q-090-解析ツールでの圧縮と分割の扱い)、[Q-092](261212-porter-packet-trace-discussion.md#q-092-解析手段の形) |
+| [LADR-009](#ladr-009-記録形式と解析手段) | 記録形式と解析手段 | 2026-12-13 | [Q-018](261212-porter-packet-trace-discussion.md#q-018-出力形式)、[Q-019](261212-porter-packet-trace-discussion.md#q-019-分析用の付属物)、[Q-020](261212-porter-packet-trace-discussion.md#q-020-pcapng-のリンク種別)、[Q-046](261212-porter-packet-trace-discussion.md#q-046-再送の集計根拠)、[Q-051](261212-porter-packet-trace-discussion.md#q-051-未知の記録形式の扱い)、[Q-090](261212-porter-packet-trace-discussion.md#q-090-解析ツールでの圧縮と分割の扱い)、[Q-092](261212-porter-packet-trace-discussion.md#q-092-解析手段の形)、[Q-093](261212-porter-packet-trace-discussion.md#q-093-wireshark-の解析器の検証方法) |
 | [LADR-010](#ladr-010-性能の合否判定) | 性能の合否判定 | 2026-12-13 | [Q-021](261212-porter-packet-trace-discussion.md#q-021-性能の受入条件)、[Q-030](261212-porter-packet-trace-discussion.md#q-030-無効時に許容する低下率)、[Q-052](261212-porter-packet-trace-discussion.md#q-052-低下率を判定する測定条件)、[Q-053](261212-porter-packet-trace-discussion.md#q-053-性能測定での無効状態)、[Q-075](261212-porter-packet-trace-discussion.md#q-075-性能の受入条件の判定の手順)、[Q-076](261212-porter-packet-trace-discussion.md#q-076-性能を測る-os) |
 | [LADR-011](#ladr-011-共通化の判断基準) | 共通化の判断基準 | 2026-12-12 | [Q-022](261212-porter-packet-trace-discussion.md#q-022-部品の配置先) |
 | [LADR-012](#ladr-012-機能仕様の分類) | 機能仕様の分類 | 2026-12-12 | [Q-023](261212-porter-packet-trace-discussion.md#q-023-機能仕様での扱い) |
@@ -304,6 +304,8 @@ pcapng を直接出力します。LINKTYPE_USER0 で版番号付きの記録ヘ�
 
 解析手段は、Python のスクリプト (表示と集計) と Wireshark の Lua の解析器 (表示) の両方を提供します。解析ツールは、平文で記録した本文の分割を連結し、圧縮を展開して、送ったメッセージとして表示します。
 
+Lua の解析器は、`tshark` で読み込んだ表示を Python のスクリプトの出力と突き合わせる自動テストで検証し、CI のコンテナーに `tshark` を加えます。各テストは `tshark` がない環境ではスキップし、テスト全体を失敗にしません。
+
 ### 経緯
 
 - [Q-018](261212-porter-packet-trace-discussion.md#q-018-出力形式) で A: pcapng を直接出力する。
@@ -313,6 +315,7 @@ pcapng を直接出力します。LINKTYPE_USER0 で版番号付きの記録ヘ�
 - [Q-051](261212-porter-packet-trace-discussion.md#q-051-未知の記録形式の扱い) で A を選択。未知の版は件数を示して読み飛ばします。
 - [Q-090](261212-porter-packet-trace-discussion.md#q-090-解析ツールでの圧縮と分割の扱い) で A を選択。解析ツールが連結と展開を行います。
 - [Q-092](261212-porter-packet-trace-discussion.md#q-092-解析手段の形) で C を選択。Python のスクリプトと Wireshark の Lua の解析器の両方を提供します。
+- [Q-093](261212-porter-packet-trace-discussion.md#q-093-wireshark-の解析器の検証方法) で A を選択。補足: 個別のテストには、`tshark` がない環境のテストスキップを実装すること。たとえば、ローカルではスキップ、CI でのみ検証という組み合わせ、あるいは、ローカルも CI もスキップ。という条件でも全体が失敗しないようにする。
 
 ## LADR-010 性能の合否判定
 
