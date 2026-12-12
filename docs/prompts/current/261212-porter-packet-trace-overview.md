@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-13 08:39:56 JST
+最終更新日時: 2026-12-13 08:45:59 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -14,9 +14,9 @@
 
 検討 ID: 261212-porter-packet-trace
 
-検討用 Markdown の版: 15
+検討用 Markdown の版: 16
 
-状態: 検討中 (版 15 の回答待ち)
+状態: 検討中 (版 16 の回答待ち)
 
 ## 作業 WBS と進捗管理
 
@@ -45,7 +45,8 @@
     - ✅ 1.18. 改訂した最終仕様のレビュー (Fable) の指摘から、版 14 の質問 ([Q-094](261212-porter-packet-trace-discussion.md#q-094-トレースだけで要求中の相手が送出上限にも達している場合の積算) から [Q-109](261212-porter-packet-trace-discussion.md#q-109-windows-の-ci-での-lua-の解析器の検証)) の作成
     - ✅ 1.19. 版 14 の回答の受付と検証 ([Q-094](261212-porter-packet-trace-discussion.md#q-094-トレースだけで要求中の相手が送出上限にも達している場合の積算) から [Q-109](261212-porter-packet-trace-discussion.md#q-109-windows-の-ci-での-lua-の解析器の検証)。2026-12-13 08:28:39 JST 保存の回答で、すべて解決済み)
     - ✅ 1.20. 最終仕様の改訂で回答から一意に決まらなかった点から、版 15 の質問 ([Q-110](261212-porter-packet-trace-discussion.md#q-110-cli-の置き換えの再試行の間隔) から [Q-112](261212-porter-packet-trace-discussion.md#q-112-サービス設定のない専用ファイルを-cli-が新規作成する場合)) の作成
-    - 🚫 1.21. 版 15 の回答の受付と検証 (ユーザーの回答待ち: [Q-110](261212-porter-packet-trace-discussion.md#q-110-cli-の置き換えの再試行の間隔) から [Q-112](261212-porter-packet-trace-discussion.md#q-112-サービス設定のない専用ファイルを-cli-が新規作成する場合)) ← **CURRENT**
+    - ✅ 1.21. 版 15 の回答の受付と検証 ([Q-110](261212-porter-packet-trace-discussion.md#q-110-cli-の置き換えの再試行の間隔) から [Q-112](261212-porter-packet-trace-discussion.md#q-112-サービス設定のない専用ファイルを-cli-が新規作成する場合)。2026-12-13 08:43:20 JST 保存。Q-111 と Q-112 は解決、Q-110 は Q-104 との食い違いを Q-113 で確認)
+    - 🚫 1.22. 版 16 の回答の受付と検証 (ユーザーの回答待ち: [Q-113](261212-porter-packet-trace-discussion.md#q-113-cli-の再試行の合計時間) から [Q-115](261212-porter-packet-trace-discussion.md#q-115-記録設定を取り消す対象の範囲)。CLI の取り消しの操作は対話での追加の指示による) ← **CURRENT**
 - ⏸️ 2. 前提合意と残懸念の解消 (第 1 ゲート: 最終仕様作成への着手。版 14 での通過を、版 15 の質問の追加で取り消し)
     - ⏸️ 2.1. 全論点に対する未解決事項および質問の解消確認
     - ⏸️ 2.2. 方針・前提条件の合意確定 (簡易 ADR の決定事項と、根拠となった解決済み Q の回答またはユーザーの明示的な指示との一致を確認し、懸念がないことをもってフェーズ 2 へ着手)
@@ -99,10 +100,10 @@ Table: 要件を確定するための確認状況
 | 観点 | 状態 | 根拠・関連 Q |
 | --- | --- | --- |
 | 目的・利用者 | 確認済み | OSS の利用者が通信障害を事後に調べる際の粒度を確認しました。[Q-001](261212-porter-packet-trace-discussion.md#q-001-送受信を数える単位) 〜 [Q-003](261212-porter-packet-trace-discussion.md#q-003-メタデータで追える範囲) |
-| 範囲・境界 | 確認済み | 抑制の範囲は [Q-055](261212-porter-packet-trace-discussion.md#q-055-抑制する通信の範囲)、既定のメモリ容量と本文の長さは [Q-048](261212-porter-packet-trace-discussion.md#q-048-未出力の記録に使う既定容量)、[Q-049](261212-porter-packet-trace-discussion.md#q-049-先頭だけを記録する長さ)、容量の指定は [Q-043](261212-porter-packet-trace-discussion.md#q-043-ファイル容量の指定) 〜 [Q-045](261212-porter-packet-trace-discussion.md#q-045-未出力の記録のメモリ上限)、変更対象は [Q-038](261212-porter-packet-trace-discussion.md#q-038-実行中に変更できる項目)、制御種別は [Q-029](261212-porter-packet-trace-discussion.md#q-029-本文の保存を許可できる制御種別)、本文の扱いは [Q-004](261212-porter-packet-trace-discussion.md#q-004-初期状態) 〜 [Q-007](261212-porter-packet-trace-discussion.md#q-007-記録する位置)、共通化と機能分類は [Q-022](261212-porter-packet-trace-discussion.md#q-022-部品の配置先) 〜 [Q-023](261212-porter-packet-trace-discussion.md#q-023-機能仕様での扱い) |
+| 範囲・境界 | 未解決 | 対話での追加の指示 (CLI で記録設定をクリアまたは無効化する機能) の範囲を [Q-114](261212-porter-packet-trace-discussion.md#q-114-cli-で記録設定を取り消す操作) と [Q-115](261212-porter-packet-trace-discussion.md#q-115-記録設定を取り消す対象の範囲) で確かめています。抑制の範囲は [Q-055](261212-porter-packet-trace-discussion.md#q-055-抑制する通信の範囲)、既定のメモリ容量と本文の長さは [Q-048](261212-porter-packet-trace-discussion.md#q-048-未出力の記録に使う既定容量)、[Q-049](261212-porter-packet-trace-discussion.md#q-049-先頭だけを記録する長さ)、容量の指定は [Q-043](261212-porter-packet-trace-discussion.md#q-043-ファイル容量の指定) 〜 [Q-045](261212-porter-packet-trace-discussion.md#q-045-未出力の記録のメモリ上限)、変更対象は [Q-038](261212-porter-packet-trace-discussion.md#q-038-実行中に変更できる項目)、制御種別は [Q-029](261212-porter-packet-trace-discussion.md#q-029-本文の保存を許可できる制御種別)、本文の扱いは [Q-004](261212-porter-packet-trace-discussion.md#q-004-初期状態) 〜 [Q-007](261212-porter-packet-trace-discussion.md#q-007-記録する位置)、共通化と機能分類は [Q-022](261212-porter-packet-trace-discussion.md#q-022-部品の配置先) 〜 [Q-023](261212-porter-packet-trace-discussion.md#q-023-機能仕様での扱い) |
 | 入力・根拠 | 確認済み | 初回の要求と今回の目標は LADR-001、LADR-002 に記録。参照版は上記のとおり |
 | 整合性・依存関係 | 確認済み | 版 14 の質問 ([Q-094](261212-porter-packet-trace-discussion.md#q-094-トレースだけで要求中の相手が送出上限にも達している場合の積算) から [Q-109](261212-porter-packet-trace-discussion.md#q-109-windows-の-ci-での-lua-の解析器の検証)) は解決しました。版 10 と版 11 の回答で、抑制の理由をプロトコルで区別する形式と送信側の扱いが決まりました ([Q-081](261212-porter-packet-trace-discussion.md#q-081-抑制の理由を区別するパケットの形式) から [Q-084](261212-porter-packet-trace-discussion.md#q-084-送出上限を使わない受信側のトレースによる要求))。版 10 のそのほかの未定義の点は解決しました ([Q-063](261212-porter-packet-trace-discussion.md#q-063-相手へ抑制を要求する経路) から [Q-080](261212-porter-packet-trace-discussion.md#q-080-専用ファイル名の大文字と小文字))。 抑制と解除の使用率は [Q-060](261212-porter-packet-trace-discussion.md#q-060-送出を抑制する使用率)、[Q-061](261212-porter-packet-trace-discussion.md#q-061-送出の抑制を解除する使用率)、満杯時の優先順位は [Q-054](261212-porter-packet-trace-discussion.md#q-054-満杯時の記録の優先順位)、未対応の形式は [Q-051](261212-porter-packet-trace-discussion.md#q-051-未知の記録形式の扱い)、公開 API と命名は [Q-039](261212-porter-packet-trace-discussion.md#q-039-引数の省略と既存コードの互換性)、[Q-040](261212-porter-packet-trace-discussion.md#q-040-末尾が-jsonc-以外のファイル名)、専用ファイルの指定と権限は [Q-031](261212-porter-packet-trace-discussion.md#q-031-専用ファイルの命名)、[Q-036](261212-porter-packet-trace-discussion.md#q-036-直接開く場合の指定方法)、[Q-037](261212-porter-packet-trace-discussion.md#q-037-専用ファイルの変更権限)、現行仕様との整合は [Q-024](261212-porter-packet-trace-discussion.md#q-024-実行中の設定の読み込み元) 〜 [Q-028](261212-porter-packet-trace-discussion.md#q-028-設定ファイルを使わないサービス)、設定の変更時点は [Q-008](261212-porter-packet-trace-discussion.md#q-008-指定の手段)、形式と解析方法は [Q-018](261212-porter-packet-trace-discussion.md#q-018-出力形式) 〜 [Q-020](261212-porter-packet-trace-discussion.md#q-020-pcapng-のリンク種別) |
-| 実現性・例外 | 未解決 | CLI の再試行の間隔と対象の指定、引き継ぎ元のない新規作成 ([Q-110](261212-porter-packet-trace-discussion.md#q-110-cli-の置き換えの再試行の間隔) から [Q-112](261212-porter-packet-trace-discussion.md#q-112-サービス設定のない専用ファイルを-cli-が新規作成する場合)) の回答待ちです。版 14 の質問 ([Q-094](261212-porter-packet-trace-discussion.md#q-094-トレースだけで要求中の相手が送出上限にも達している場合の積算) から [Q-109](261212-porter-packet-trace-discussion.md#q-109-windows-の-ci-での-lua-の解析器の検証)) は解決しました。版 12 の質問 ([Q-085](261212-porter-packet-trace-discussion.md#q-085-close-での記録の受付終了の位置) から [Q-092](261212-porter-packet-trace-discussion.md#q-092-解析手段の形)) は解決しました。Wireshark の解析器の検証方法は [Q-093](261212-porter-packet-trace-discussion.md#q-093-wireshark-の解析器の検証方法) で決まりました。 版 10 と版 11 の回答で、抑制の理由をプロトコルで区別する形式と送信側の扱いが決まりました ([Q-081](261212-porter-packet-trace-discussion.md#q-081-抑制の理由を区別するパケットの形式) から [Q-084](261212-porter-packet-trace-discussion.md#q-084-送出上限を使わない受信側のトレースによる要求))。版 10 のそのほかの未定義の点は解決しました ([Q-063](261212-porter-packet-trace-discussion.md#q-063-相手へ抑制を要求する経路) から [Q-080](261212-porter-packet-trace-discussion.md#q-080-専用ファイル名の大文字と小文字))。 計測開始は [Q-062](261212-porter-packet-trace-discussion.md#q-062-通信中の一秒の計測開始)、停滞時と終了時の扱いは [Q-056](261212-porter-packet-trace-discussion.md#q-056-書き出しが進まないときの扱い) 〜 [Q-059](261212-porter-packet-trace-discussion.md#q-059-記録終了の失敗の通知先)、終了待ちは [Q-050](261212-porter-packet-trace-discussion.md#q-050-終了時に書き込みが戻らない場合)、保存済みの世代と未出力分は [Q-041](261212-porter-packet-trace-discussion.md#q-041-保存先を変更する境界)、[Q-042](261212-porter-packet-trace-discussion.md#q-042-容量を引き下げたときの既存記録)、確認間隔と失敗時の扱いは [Q-032](261212-porter-packet-trace-discussion.md#q-032-変更の確認間隔) 〜 [Q-035](261212-porter-packet-trace-discussion.md#q-035-設定の復旧後の再開)、関連する回答は [Q-027](261212-porter-packet-trace-discussion.md#q-027-再読み込み時の不正な設定)、過負荷、出力障害、保存先の保護、終了時の扱いは [Q-009](261212-porter-packet-trace-discussion.md#q-009-記録領域が満杯のときの扱い) 〜 [Q-017](261212-porter-packet-trace-discussion.md#q-017-異常終了時の記録の保全) |
+| 実現性・例外 | 未解決 | CLI の再試行の合計時間 ([Q-113](261212-porter-packet-trace-discussion.md#q-113-cli-の再試行の合計時間)) と、記録設定を取り消す操作と範囲 ([Q-114](261212-porter-packet-trace-discussion.md#q-114-cli-で記録設定を取り消す操作)、[Q-115](261212-porter-packet-trace-discussion.md#q-115-記録設定を取り消す対象の範囲)) の回答待ちです。CLI の対象の指定と新規作成は解決しました (LADR-005) |
 | 受入条件・検証 | 確認済み | 版 14 の質問 ([Q-094](261212-porter-packet-trace-discussion.md#q-094-トレースだけで要求中の相手が送出上限にも達している場合の積算) から [Q-109](261212-porter-packet-trace-discussion.md#q-109-windows-の-ci-での-lua-の解析器の検証)) は解決しました。版 12 の質問 ([Q-085](261212-porter-packet-trace-discussion.md#q-085-close-での記録の受付終了の位置) から [Q-092](261212-porter-packet-trace-discussion.md#q-092-解析手段の形)) は解決しました。Wireshark の解析器の検証方法は [Q-093](261212-porter-packet-trace-discussion.md#q-093-wireshark-の解析器の検証方法) で決まりました。 版 10 と版 11 の回答で、抑制の理由をプロトコルで区別する形式と送信側の扱いが決まりました ([Q-081](261212-porter-packet-trace-discussion.md#q-081-抑制の理由を区別するパケットの形式) から [Q-084](261212-porter-packet-trace-discussion.md#q-084-送出上限を使わない受信側のトレースによる要求))。版 10 のそのほかの未定義の点は解決しました ([Q-063](261212-porter-packet-trace-discussion.md#q-063-相手へ抑制を要求する経路) から [Q-080](261212-porter-packet-trace-discussion.md#q-080-専用ファイル名の大文字と小文字))。 しきい値と計測開始は [Q-060](261212-porter-packet-trace-discussion.md#q-060-送出を抑制する使用率) 〜 [Q-062](261212-porter-packet-trace-discussion.md#q-062-通信中の一秒の計測開始)、停止と復旧の判定は [Q-056](261212-porter-packet-trace-discussion.md#q-056-書き出しが進まないときの扱い) 〜 [Q-059](261212-porter-packet-trace-discussion.md#q-059-記録終了の失敗の通知先)、測定条件は [Q-052](261212-porter-packet-trace-discussion.md#q-052-低下率を判定する測定条件)、[Q-053](261212-porter-packet-trace-discussion.md#q-053-性能測定での無効状態)、再送と時刻は [Q-046](261212-porter-packet-trace-discussion.md#q-046-再送の集計根拠)、[Q-047](261212-porter-packet-trace-discussion.md#q-047-観測時刻の基準)。下記の検証案と [Q-021](261212-porter-packet-trace-discussion.md#q-021-性能の受入条件) の低下率の上限を [Q-030](261212-porter-packet-trace-discussion.md#q-030-無効時に許容する低下率) で確認しました。 |
 
 ## 質問一覧
@@ -229,9 +230,12 @@ Table: 版 10 の質問
 | [Q-107](261212-porter-packet-trace-discussion.md#q-107-暗号化した制御種別の本文の表現) | 暗号化した制御種別の本文の表現 | 解決済み | | LADR-004 |
 | [Q-108](261212-porter-packet-trace-discussion.md#q-108-停滞で記録を止めたときの未出力の記録) | 停滞で記録を止めたときの未出力の記録 | 解決済み | | LADR-006 |
 | [Q-109](261212-porter-packet-trace-discussion.md#q-109-windows-の-ci-での-lua-の解析器の検証) | Windows の CI での Lua の解析器の検証 | 解決済み | | LADR-009 |
-| [Q-110](261212-porter-packet-trace-discussion.md#q-110-cli-の置き換えの再試行の間隔) | CLI の置き換えの再試行の間隔 | 未回答 | Q-104、Q-105 | |
-| [Q-111](261212-porter-packet-trace-discussion.md#q-111-cli-で変更対象の専用ファイルを指定する方法) | CLI で変更対象の専用ファイルを指定する方法 | 未回答 | Q-104、Q-105 | |
-| [Q-112](261212-porter-packet-trace-discussion.md#q-112-サービス設定のない専用ファイルを-cli-が新規作成する場合) | サービス設定のない専用ファイルを CLI が新規作成する場合 | 未回答 | Q-104、Q-105 | |
+| [Q-110](261212-porter-packet-trace-discussion.md#q-110-cli-の置き換えの再試行の間隔) | CLI の置き換えの再試行の間隔 | 未解決 (Q-113 で確認) | Q-104、Q-105 | |
+| [Q-111](261212-porter-packet-trace-discussion.md#q-111-cli-で変更対象の専用ファイルを指定する方法) | CLI で変更対象の専用ファイルを指定する方法 | 解決済み | Q-104、Q-105 | LADR-005 |
+| [Q-112](261212-porter-packet-trace-discussion.md#q-112-サービス設定のない専用ファイルを-cli-が新規作成する場合) | サービス設定のない専用ファイルを CLI が新規作成する場合 | 解決済み | Q-104、Q-105 | LADR-005 |
+| [Q-113](261212-porter-packet-trace-discussion.md#q-113-cli-の再試行の合計時間) | CLI の再試行の合計時間 | 未回答 | Q-104、Q-110 | |
+| [Q-114](261212-porter-packet-trace-discussion.md#q-114-cli-で記録設定を取り消す操作) | CLI で記録設定を取り消す操作 | 未回答 | 対話での指示、Q-105、Q-111 | |
+| [Q-115](261212-porter-packet-trace-discussion.md#q-115-記録設定を取り消す対象の範囲) | 記録設定を取り消す対象の範囲 | 未回答 | Q-114 | |
 
 ## 対象成果物と合意版
 
@@ -616,6 +620,7 @@ Table: 案件の進行記録
 | 2026-12-13 08:21:14 | 版 14 の質問の作成と第 1 ゲートの取り消し | 改訂した最終仕様のレビューの指摘のうち判断が要る点を、Q-094 から Q-109 の 16 件にしました。未解決の Q ができたため、版 13 での第 1 ゲートの通過を取り消しました。質問なしで反映できる修正 13 件は「最終仕様の改訂で反映する修正」に記録しました |
 | 2026-12-13 08:35:39 | 版 14 の回答の検証と第 1 ゲートの通過 | Q-094 から Q-109 の回答 (2026-12-13 08:28:39 JST 保存) を検証し、すべて解決済みにしました。Q-100 は B (RAW モードはトレースによる抑制の対象外) で、ほかは推奨の A でした。未解決の Q と観点がなくなったため第 1 ゲートを通過とし、版 14 を合意版として最終仕様の改訂に着手しました |
 | 2026-12-13 08:39:56 | 最終仕様の改訂と版 15 の質問 | Fable が版 14 の回答と修正 13 件を最終仕様に反映しました。回答から一意に決まらない点のうち、CLI の再試行の間隔、対象の指定、引き継ぎ元のない新規作成を Q-110 から Q-112 にし、第 1 ゲートの通過を取り消しました。実装で確かめる 2 点は作業 WBS の 4.0 に置きました |
+| 2026-12-13 08:45:59 | 版 15 の回答の検証と版 16 の質問 | Q-110 から Q-112 の回答 (2026-12-13 08:43:20 JST 保存) を検証しました。Q-111 は C、Q-112 は A で解決しました。Q-110 の補足 (初回と 3 秒間隔で 2 回の再試行) が Q-104 の「合計 1 秒まで」と食い違うため Q-113 にしました。対話で、CLI でサービスを指定して記録設定をクリアまたは無効化する機能の追加の指示を受け、Q-114 と Q-115 にしました。P04 の Q-034 と Q-035 は未回答でした |
 
 ## 反映と検証の記録
 
