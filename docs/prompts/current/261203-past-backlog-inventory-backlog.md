@@ -1,11 +1,11 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-07 09:30:00 JST
-最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53QX58Mr98Ysb42caFt
+最終更新日時: 2026-12-11 07:50:06 JST
+最終更新エージェント: claude code (Opus 5.5、セッション c-mod-main-wsl)
 稼働 OS: Linux (WSL)
 上流文書: 転記元の past の残課題一覧 `../past/261123-porter-remaining-backlog-phase2-backlog.md`、`../past/261115-porter-multicast-src-contract-backlog.md`、`../past/261115-porter-reject-recovery-backlog.md`。この文書は、過去の残課題の棚卸し (2026-12-03) の結果を移管したもので、専用の全体管理文書・最終仕様はありません。
-下流文書: この残課題一覧を対策する継続作業が開始された場合は、その全体管理文書・検討用 Markdown・最終仕様・残課題一覧のパスを追記します。未作成の場合や、削除されている場合があります。継続案件 (BL-006): `../../../../../framework/makefw/docs/prompts/past/261205-makefw-windows-long-path-overview.md` (全体管理文書)、`../../../../../framework/makefw/docs/prompts/past/261205-makefw-windows-long-path-discussion.md` (検討用 Markdown)、`../../../../../framework/makefw/docs/prompts/past/261205-makefw-windows-long-path-design.md` (最終仕様)。 継続案件 (BL-012): `261205-porter-test-diagnostics-overview.md` (全体管理文書)、`261205-porter-test-diagnostics-discussion.md` (検討用 Markdown)、`261205-porter-test-diagnostics-design.md` (最終仕様)。
+下流文書: この残課題一覧を対策する継続作業が開始された場合は、その全体管理文書・検討用 Markdown・最終仕様・残課題一覧のパスを追記します。未作成の場合や、削除されている場合があります。継続案件 (BL-006): `../../../../../framework/makefw/docs/prompts/past/261205-makefw-windows-long-path-overview.md` (全体管理文書)、`../../../../../framework/makefw/docs/prompts/past/261205-makefw-windows-long-path-discussion.md` (検討用 Markdown)、`../../../../../framework/makefw/docs/prompts/past/261205-makefw-windows-long-path-design.md` (最終仕様)。 継続案件 (BL-012): `261205-porter-test-diagnostics-overview.md` (全体管理文書)、`261205-porter-test-diagnostics-discussion.md` (検討用 Markdown)、`261205-porter-test-diagnostics-design.md` (最終仕様)。 推進計画 (261211-remaining-backlog-plan): `../../../../general/docs/prompts/current/261211-remaining-backlog-plan-overview.md` (全体管理文書)、`../../../../general/docs/prompts/current/261211-remaining-backlog-plan-design.md` (最終仕様)。
 再開手順: このファイルを開いたエージェントは、作業の前に agree-before-implement スキルを読み込んでください。「整理状態」が「随時追記中」であれば、案件の作業中です。気付いた事項を追記し、第 3 ゲートの前に文書を再構築して整理します。上流文書が存在する場合は、各課題の背景と見送りの判断を上流文書で確認します。存在しない場合は、この文書を単体の残課題一覧として扱います。このファイルの残課題を参照して新たな成果物の作成または更新を始めるときは、元案件の再開とは別の作業として扱います。その開始には agree-before-implement を原則として使い、新しい全体管理文書と検討用 Markdown から開始してください。継続作業によってこのファイルの残課題を対策する場合は、このファイルや各項目の記載を削除することなく、継続作業の開始時 (全体管理文書と検討用 Markdown の作成時) から検討・設計・実装・整理の各段階において、このファイルのメタ情報、各項目の状態、および経緯と対処を随時更新することを原則とします。また、フェーズ分けした対策で対処できていない項目がある場合は、当該継続作業の backlog にも必ず転記し、最新作業の backlog を見れば残件が把握できるようにしてください。最終更新エージェントのセッション情報や稼働 OS・最終更新日時が参照可能であれば再開時のコンテキストや環境差分の把握に利用し、別エージェントや別環境・別 OS からの引き継ぎ、担当変更によりセッションが見つからない場合も異常とせず、文書の記載から継続してください。
 -->
 
@@ -36,16 +36,16 @@ Table: 移管した残課題
 | --- | --- | --- | --- | --- |
 | BL-001 | Windows/WSL 相互接続試験のスクリプトの、Windows での実行の確認 | `../past/261123-porter-remaining-backlog-phase2-backlog.md` の BL-002 | 低 | 未着手 |
 | BL-002 | 小さいメッセージと圧縮送信で、元の条件での性能の再評価が済んでいない | 同 BL-003 | 中 | 未着手 |
-| BL-003 | Linux の 5,000 byte・待ち合わせ・1 スレッドの TCP 送信で処理件数が対策前より約 17% 低い | 同 BL-004 | 低 | 未着手 |
+| BL-003 | Linux の 5,000 byte・待ち合わせ・1 スレッドの TCP 送信で処理件数が対策前より約 17% 低い | 同 BL-004 | 低 | 未着手 (保留) |
 | BL-004 | Windows の圧縮送信の処理件数が測定ごとに大きく変わる | 同 BL-005 | 低 | 未着手 |
-| BL-005 | multicast の多数の受信者での確認を、複数のホストで行っていない | 同 BL-006 | 低 | 未着手 |
+| BL-005 | multicast の多数の受信者での確認を、複数のホストで行っていない | 同 BL-006 | 低 | 未着手 (機材待ち) |
 | BL-006 | Windows のコンパイルのコマンド行が、ソースの一覧の全体を展開する (makefw の _msvc_compile.mk) | 同 BL-007 | 中 | 対策済み (継続案件 261205-makefw-windows-long-path。最長のコンパイルのレシピは約 4,720 文字で上限に達しないと判定) |
-| BL-007 | Windows で、N 対 1 の送出上限を有効にすると、処理件数が約 10% 下がる | 同 BL-008 | 低 | 未着手 |
-| BL-008 | Windows で、Registered I/O の送信だけに使う専用のソケットによる一括の送信が未検討 | 同 BL-011 | 低 | 未着手 |
-| BL-009 | Windows の一括の送信の性能の基準の扱いが未確定 | 同 BL-012 | 低 | 未着手 |
-| BL-010 | 暗号化と複数経路の UDP の一括の送信の性能を測っていない | 同 BL-013 | 低 | 未着手 |
+| BL-007 | Windows で、N 対 1 の送出上限を有効にすると、処理件数が約 10% 下がる | 同 BL-008 | 低 | 未着手 (保留) |
+| BL-008 | Windows で、Registered I/O の送信だけに使う専用のソケットによる一括の送信が未検討 | 同 BL-011 | 低 | 未着手 (保留) |
+| BL-009 | Windows の一括の送信の性能の基準の扱いが未確定 | 同 BL-012 | 低 | 未着手 (保留) |
+| BL-010 | 暗号化と複数経路の UDP の一括の送信の性能を測っていない | 同 BL-013 | 低 | 未着手 (保留) |
 | BL-011 | Windows の p1 の 1,000 byte の blocking で、条件付きの受入を確定する測定が残っている | 同 BL-015 | 低 | 未着手 |
-| BL-012 | porter-bench の p7 が、p6 や別の p7 の直後に起動すると接続・登録で失敗することがある | 同 BL-016 | 低 | 対応中 (継続案件 261205-porter-test-diagnostics) |
+| BL-012 | porter-bench の p7 が、p6 や別の p7 の直後に起動すると接続・登録で失敗することがある | 同 BL-016 | 低 | 対策済み (継続案件 261209-porter-bidir-connect-race) |
 
 転記元の `261123-porter-remaining-backlog-phase2-backlog.md` の BL-001 (完了) と BL-014 (対応中、継続案件 `261130-consumable-backlog-items-phase2`) は、この文書の対象外です。
 
@@ -60,7 +60,7 @@ Table: 移管した残課題
 
 - **転記元**: `../past/261123-porter-remaining-backlog-phase2-backlog.md` の BL-002 (2026-12-03 の棚卸しで転記)
 - **見送り理由**: 転記元の案件で、ユーザーが対策の範囲を UDP の一括送信だけにすると決めたため。
-- **継続作業での経緯と対処**: なし。
+- **継続作業での経緯と対処**: なし。 2026-12-11: 推進計画 (261211-remaining-backlog-plan) の案件 P17 に割り当てました (状態: 未着手)。
 
 ### 影響範囲とリスク
 
@@ -95,7 +95,7 @@ Table: 移管した残課題
 
 - **転記元**: `../past/261123-porter-remaining-backlog-phase2-backlog.md` の BL-003 (2026-12-03 の棚卸しで転記。さらに `../past/261115-porter-reject-recovery-backlog.md` の BL-002 から引き継いだ項目)
 - **見送り理由**: 転記元の案件の対策範囲外。
-- **継続作業での経緯と対処**: なし。
+- **継続作業での経緯と対処**: なし。 2026-12-11: 推進計画 (261211-remaining-backlog-plan) の案件 P16 に割り当てました (状態: 未着手)。
 
 ### 影響範囲とリスク
 
@@ -131,7 +131,7 @@ Table: 移管した残課題
 
 - **転記元**: `../past/261123-porter-remaining-backlog-phase2-backlog.md` の BL-004 (2026-12-03 の棚卸しで転記)
 - **見送り理由**: 待ち合わせ・1 スレッドでは送信キューに同時に 1 メッセージしか入らず、待ち時間を足さずにまとめる方法がないため、ユーザーが既知の特性として残しました。
-- **継続作業での経緯と対処**: なし。
+- **継続作業での経緯と対処**: なし。 2026-12-11: 推進計画 (261211-remaining-backlog-plan) で保留としました。性能の要求が出るまで保留とし、案件 P16 (porter の性能の測定方法と再評価) の結果を見て着手するかを判断します (状態: 未着手 (保留))。
 
 ### 影響範囲とリスク
 
@@ -164,7 +164,7 @@ Table: 移管した残課題
 
 - **転記元**: `../past/261123-porter-remaining-backlog-phase2-backlog.md` の BL-005 (2026-12-03 の棚卸しで転記)
 - **見送り理由**: 転記元の案件の対策範囲外。
-- **継続作業での経緯と対処**: なし。
+- **継続作業での経緯と対処**: なし。 2026-12-11: 推進計画 (261211-remaining-backlog-plan) の案件 P16 に割り当てました (状態: 未着手)。
 
 ### 影響範囲とリスク
 
@@ -199,7 +199,7 @@ Table: 移管した残課題
 
 - **転記元**: `../past/261123-porter-remaining-backlog-phase2-backlog.md` の BL-006 (2026-12-03 の棚卸しで転記)
 - **見送り理由**: 複数のホストの環境が必要なため。
-- **継続作業での経緯と対処**: なし。
+- **継続作業での経緯と対処**: なし。 2026-12-11: 推進計画 (261211-remaining-backlog-plan) で機材待ちとしました。複数のホストが用意できた時点で着手します (状態: 未着手 (機材待ち))。
 
 ### 影響範囲とリスク
 
@@ -268,7 +268,7 @@ Table: 移管した残課題
 
 - **転記元**: `../past/261123-porter-remaining-backlog-phase2-backlog.md` の BL-008 (2026-12-03 の棚卸しで転記)
 - **見送り理由**: 転記元の案件の対策範囲外。
-- **継続作業での経緯と対処**: なし。
+- **継続作業での経緯と対処**: なし。 2026-12-11: 推進計画 (261211-remaining-backlog-plan) で保留としました。性能の要求が出るまで保留とし、案件 P16 (porter の性能の測定方法と再評価) の結果を見て着手するかを判断します (状態: 未着手 (保留))。
 
 ### 影響範囲とリスク
 
@@ -301,7 +301,7 @@ Table: 移管した残課題
 
 - **転記元**: `../past/261123-porter-remaining-backlog-phase2-backlog.md` の BL-011 (2026-12-03 の棚卸しで転記)
 - **見送り理由**: 専用のソケットでは、DATA の送信元のポートが、受信と制御パケットのソケットのポートと分かれます。受信側の相手の識別や送信元の契約に影響する可能性があり (未確認)、要件の判断が必要なため。
-- **継続作業での経緯と対処**: なし。
+- **継続作業での経緯と対処**: なし。 2026-12-11: 推進計画 (261211-remaining-backlog-plan) で保留としました。性能の要求が出るまで保留とし、案件 P16 (porter の性能の測定方法と再評価) の結果を見て着手するかを判断します (状態: 未着手 (保留))。
 
 ### 影響範囲とリスク
 
@@ -334,7 +334,7 @@ Table: 移管した残課題
 
 - **転記元**: `../past/261123-porter-remaining-backlog-phase2-backlog.md` の BL-012 (2026-12-03 の棚卸しで転記。「一部有効」で、残るのは基準の扱いと BL-011 の評価)
 - **見送り理由**: 送出方式が `sendto` の繰り返しのままとなるため、基準を転記元の案件の受入条件から外しました (転記元の簡易 ADR の LADR-009)。
-- **継続作業での経緯と対処**: なし。
+- **継続作業での経緯と対処**: なし。 2026-12-11: 推進計画 (261211-remaining-backlog-plan) で保留としました。性能の要求が出るまで保留とし、案件 P16 (porter の性能の測定方法と再評価) の結果を見て着手するかを判断します (状態: 未着手 (保留))。
 
 ### 影響範囲とリスク
 
@@ -367,7 +367,7 @@ Table: 移管した残課題
 
 - **転記元**: `../past/261123-porter-remaining-backlog-phase2-backlog.md` の BL-013 (2026-12-03 の棚卸しで転記)
 - **見送り理由**: `porter-bench` の拡張は、転記元の案件の範囲外。
-- **継続作業での経緯と対処**: なし。
+- **継続作業での経緯と対処**: なし。 2026-12-11: 推進計画 (261211-remaining-backlog-plan) で保留としました。性能の要求が出るまで保留とし、案件 P16 (porter の性能の測定方法と再評価) の結果を見て着手するかを判断します (状態: 未着手 (保留))。
 
 ### 影響範囲とリスク
 
@@ -400,7 +400,7 @@ Table: 移管した残課題
 
 - **転記元**: `../past/261123-porter-remaining-backlog-phase2-backlog.md` の BL-015 (2026-12-03 の棚卸しで転記。「一部有効」で、残るのは条件付き受入を確定させる測定)
 - **見送り理由**: 追加の 5 回の交互の測定で差がなく、転記元の案件では「条件付きで適合」としたため。
-- **継続作業での経緯と対処**: なし。
+- **継続作業での経緯と対処**: なし。 2026-12-11: 推進計画 (261211-remaining-backlog-plan) の案件 P16 に割り当てました (状態: 未着手)。
 
 ### 影響範囲とリスク
 
@@ -433,7 +433,7 @@ Table: 移管した残課題
 
 - **転記元**: `../past/261123-porter-remaining-backlog-phase2-backlog.md` の BL-016 (2026-12-03 の棚卸しで転記)
 - **見送り理由**: 既存の事象であり、`porter-bench` の改修は転記元の案件の範囲外。
-- **継続作業での経緯と対処**: 2026-12-05 に継続案件 `261205-porter-test-diagnostics` (全体管理文書 `261205-porter-test-diagnostics-overview.md`) で検討を開始しました (状態: 検討中。次のイテレーションに向けて検討文書を先行して作成し、確認項目の回答待ちです)。 2026-12-05 09:05 の回答で、失敗のメッセージを送信の失敗、送信の期限切れ、接続の未完了、登録の未完了に分け、単独の p7、p6 から p7、p7 から p7 を同じポートと別のポートで反復して原因を調べると合意しました。反復は Linux (WSL) に加え、Windows 側のセッションにも依頼します。原因が特定できた場合の修正は、確認項目を追加してから行います (簡易 ADR `261205-porter-test-diagnostics-lightadr.md` の LADR-005 と LADR-006)。同じ案件の命名の範囲に追加の確認項目が要るため、最終仕様は未作成です (状態: 検討中)。 2026-12-05 の最終仕様 (`261205-porter-test-diagnostics-design.md`) で、`[P7] stage=connect_or_register failed` を `register_send`、`register_send_timeout`、`connect_incomplete`、`register_incomplete` の 4 種類に分け、止まったクライアントの状態を出力すると決めました。反復は 5 つの並び (単独、p6 から p7 と p7 から p7 を、同じポートと別のポートで) を Linux と Windows で行います。回数の案は並びごとに 20 回で、承認の際に確定します。最終仕様の承認待ちです (状態: 対応中)。 2026-12-07: 継続案件 261205-porter-test-diagnostics で、失敗のメッセージを 4 種類に分け、Linux と Windows で各 250 回の反復を行った。失敗はすべて登録の未完了で、原因を特定した (サーバー側のピアが CONNECTED になる前に届いた登録の DATA が、ライブラリの仕様どおり破棄される)。修正の範囲は同案件の確認項目 Q-041 の回答を待つ (同案件の残課題 BL-004)。
+- **継続作業での経緯と対処**: 2026-12-05 に継続案件 `261205-porter-test-diagnostics` (全体管理文書 `261205-porter-test-diagnostics-overview.md`) で検討を開始しました (状態: 検討中。次のイテレーションに向けて検討文書を先行して作成し、確認項目の回答待ちです)。 2026-12-05 09:05 の回答で、失敗のメッセージを送信の失敗、送信の期限切れ、接続の未完了、登録の未完了に分け、単独の p7、p6 から p7、p7 から p7 を同じポートと別のポートで反復して原因を調べると合意しました。反復は Linux (WSL) に加え、Windows 側のセッションにも依頼します。原因が特定できた場合の修正は、確認項目を追加してから行います (簡易 ADR `261205-porter-test-diagnostics-lightadr.md` の LADR-005 と LADR-006)。同じ案件の命名の範囲に追加の確認項目が要るため、最終仕様は未作成です (状態: 検討中)。 2026-12-05 の最終仕様 (`261205-porter-test-diagnostics-design.md`) で、`[P7] stage=connect_or_register failed` を `register_send`、`register_send_timeout`、`connect_incomplete`、`register_incomplete` の 4 種類に分け、止まったクライアントの状態を出力すると決めました。反復は 5 つの並び (単独、p6 から p7 と p7 から p7 を、同じポートと別のポートで) を Linux と Windows で行います。回数の案は並びごとに 20 回で、承認の際に確定します。最終仕様の承認待ちです (状態: 対応中)。 2026-12-07: 継続案件 261205-porter-test-diagnostics で、失敗のメッセージを 4 種類に分け、Linux と Windows で各 250 回の反復を行った。失敗はすべて登録の未完了で、原因を特定した (サーバー側のピアが CONNECTED になる前に届いた登録の DATA が、ライブラリの仕様どおり破棄される)。修正の範囲は同案件の確認項目 Q-041 の回答を待つ (同案件の残課題 BL-004)。 2026-12-11: 推進計画 (261211-remaining-backlog-plan) の棚卸しで、状態が実態より古いことを確認し、対策済みへ更新しました。原因は `261205-porter-test-diagnostics` の BL-004 で、継続案件 `261209-porter-bidir-connect-race` で porter `71db979` によりライブラリを修正しました。p7 の起動 350 回 (5 つの並び × 50 回) が Linux と Windows の両方で失敗 0 でした (状態: 対策済み)。
 
 ### 影響範囲とリスク
 
