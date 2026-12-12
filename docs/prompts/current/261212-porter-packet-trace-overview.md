@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-13 08:21:14 JST
+最終更新日時: 2026-12-13 08:35:39 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -16,7 +16,7 @@
 
 検討用 Markdown の版: 14
 
-状態: 検討中 (版 14 の回答待ち)
+状態: 合意済み (版 14 で第 1 ゲートを通過。最終仕様を改訂中)
 
 ## 作業 WBS と進捗管理
 
@@ -24,7 +24,7 @@
 
 凡例: ⏸️ 未着手、🔁️ 実施中、🚫 ブロック中、⚠️ 要注意、✅ 完了。現在取り組んでいる項目の末尾に `← **CURRENT**` を付けます。
 
-- 🚫 1. 検討用 Markdown のための情報収集と質問の実施
+- ✅ 1. 検討用 Markdown のための情報収集と質問の実施
     - ✅ 1.1. 前提条件と要求事項の調査 (既存の `potr_trace.h`、送受信の経路、封緘、スレッド構成、構成ファイル、cplat の部品)
     - ✅ 1.2. 初版の質問案を作成
     - ✅ 1.3. 現行仕様と照合し、回答前に質問と受入条件案を見直す
@@ -43,12 +43,12 @@
     - ✅ 1.16. 版 12 の回答の受付と検証 ([Q-085](261212-porter-packet-trace-discussion.md#q-085-close-での記録の受付終了の位置) から [Q-092](261212-porter-packet-trace-discussion.md#q-092-解析手段の形))
     - ✅ 1.17. 版 13 の回答の受付と検証 ([Q-093](261212-porter-packet-trace-discussion.md#q-093-wireshark-の解析器の検証方法))
     - ✅ 1.18. 改訂した最終仕様のレビュー (Fable) の指摘から、版 14 の質問 ([Q-094](261212-porter-packet-trace-discussion.md#q-094-トレースだけで要求中の相手が送出上限にも達している場合の積算) から [Q-109](261212-porter-packet-trace-discussion.md#q-109-windows-の-ci-での-lua-の解析器の検証)) の作成
-    - 🚫 1.19. 版 14 の回答の受付と検証 (ユーザーの回答待ち: [Q-094](261212-porter-packet-trace-discussion.md#q-094-トレースだけで要求中の相手が送出上限にも達している場合の積算) から [Q-109](261212-porter-packet-trace-discussion.md#q-109-windows-の-ci-での-lua-の解析器の検証)) ← **CURRENT**
-- ⏸️ 2. 前提合意と残懸念の解消 (第 1 ゲート: 最終仕様作成への着手。版 13 で通過したが、版 14 の質問の追加で取り消し)
-    - ⏸️ 2.1. 全論点に対する未解決事項および質問の解消確認
-    - ⏸️ 2.2. 方針・前提条件の合意確定 (簡易 ADR の決定事項と、根拠となった解決済み Q の回答またはユーザーの明示的な指示との一致を確認し、懸念がないことをもってフェーズ 2 へ着手)
-- ⏸️ 3. 最終決定事項 (最終仕様) の作成と承認の受付
-    - ⏸️ 3.1. `261212-porter-packet-trace-design.md` の作成 (版 14 の回答と、下記の「最終仕様の改訂で反映する修正」を反映して改める。版 9 で作成済み。版 10 から版 13 の回答を反映して改める。`docs/protocol.md` とプロトコルの実装、cplat の所有者だけが読み書きできるファイルの API と mock を成果物の表に加える、Wireshark の Lua の解析器と `tshark` のテスト、CI のコンテナーへの `tshark` の追加も加える)
+    - ✅ 1.19. 版 14 の回答の受付と検証 ([Q-094](261212-porter-packet-trace-discussion.md#q-094-トレースだけで要求中の相手が送出上限にも達している場合の積算) から [Q-109](261212-porter-packet-trace-discussion.md#q-109-windows-の-ci-での-lua-の解析器の検証)。2026-12-13 08:28:39 JST 保存の回答で、すべて解決済み)
+- ✅ 2. 前提合意と残懸念の解消 (第 1 ゲート: 最終仕様作成への着手。版 13 での通過を取り消し、版 14 で再び通過)
+    - ✅ 2.1. 全論点に対する未解決事項および質問の解消確認
+    - ✅ 2.2. 方針・前提条件の合意確定 (簡易 ADR の決定事項と、根拠となった解決済み Q の回答またはユーザーの明示的な指示との一致を確認し、懸念がないことをもってフェーズ 2 へ着手)
+- 🔁️ 3. 最終決定事項 (最終仕様) の作成と承認の受付
+    - 🔁️ 3.1. `261212-porter-packet-trace-design.md` の作成 (版 14 の回答と、下記の「最終仕様の改訂で反映する修正」を反映して改める。版 9 で作成済み。版 10 から版 13 の回答を反映して改める。`docs/protocol.md` とプロトコルの実装、cplat の所有者だけが読み書きできるファイルの API と mock を成果物の表に加える、Wireshark の Lua の解析器と `tshark` のテスト、CI のコンテナーへの `tshark` の追加も加える) ← **CURRENT**
     - ✅ 3.2. 最終仕様における受入条件と整合性の確認 (Fable による改訂版のレビューを含む)。Fable のレビューで A 5 件、B 11 件、C 11 件の指摘を受け、判断が要る点を版 14 の質問にし、質問なしで反映できる修正を下記の「最終仕様の改訂で反映する修正」に記録
     - ⏸️ 3.3. 第 2 ゲート (最終仕様の承認待ち)
 - ⏸️ 4. 承認された最終仕様に従った作業の実施
@@ -98,9 +98,9 @@ Table: 要件を確定するための確認状況
 | 目的・利用者 | 確認済み | OSS の利用者が通信障害を事後に調べる際の粒度を確認しました。[Q-001](261212-porter-packet-trace-discussion.md#q-001-送受信を数える単位) 〜 [Q-003](261212-porter-packet-trace-discussion.md#q-003-メタデータで追える範囲) |
 | 範囲・境界 | 確認済み | 抑制の範囲は [Q-055](261212-porter-packet-trace-discussion.md#q-055-抑制する通信の範囲)、既定のメモリ容量と本文の長さは [Q-048](261212-porter-packet-trace-discussion.md#q-048-未出力の記録に使う既定容量)、[Q-049](261212-porter-packet-trace-discussion.md#q-049-先頭だけを記録する長さ)、容量の指定は [Q-043](261212-porter-packet-trace-discussion.md#q-043-ファイル容量の指定) 〜 [Q-045](261212-porter-packet-trace-discussion.md#q-045-未出力の記録のメモリ上限)、変更対象は [Q-038](261212-porter-packet-trace-discussion.md#q-038-実行中に変更できる項目)、制御種別は [Q-029](261212-porter-packet-trace-discussion.md#q-029-本文の保存を許可できる制御種別)、本文の扱いは [Q-004](261212-porter-packet-trace-discussion.md#q-004-初期状態) 〜 [Q-007](261212-porter-packet-trace-discussion.md#q-007-記録する位置)、共通化と機能分類は [Q-022](261212-porter-packet-trace-discussion.md#q-022-部品の配置先) 〜 [Q-023](261212-porter-packet-trace-discussion.md#q-023-機能仕様での扱い) |
 | 入力・根拠 | 確認済み | 初回の要求と今回の目標は LADR-001、LADR-002 に記録。参照版は上記のとおり |
-| 整合性・依存関係 | 未解決 | 版 14 の質問 ([Q-094](261212-porter-packet-trace-discussion.md#q-094-トレースだけで要求中の相手が送出上限にも達している場合の積算) から [Q-109](261212-porter-packet-trace-discussion.md#q-109-windows-の-ci-での-lua-の解析器の検証)) の回答待ちです。版 10 と版 11 の回答で、抑制の理由をプロトコルで区別する形式と送信側の扱いが決まりました ([Q-081](261212-porter-packet-trace-discussion.md#q-081-抑制の理由を区別するパケットの形式) から [Q-084](261212-porter-packet-trace-discussion.md#q-084-送出上限を使わない受信側のトレースによる要求))。版 10 のそのほかの未定義の点は解決しました ([Q-063](261212-porter-packet-trace-discussion.md#q-063-相手へ抑制を要求する経路) から [Q-080](261212-porter-packet-trace-discussion.md#q-080-専用ファイル名の大文字と小文字))。 抑制と解除の使用率は [Q-060](261212-porter-packet-trace-discussion.md#q-060-送出を抑制する使用率)、[Q-061](261212-porter-packet-trace-discussion.md#q-061-送出の抑制を解除する使用率)、満杯時の優先順位は [Q-054](261212-porter-packet-trace-discussion.md#q-054-満杯時の記録の優先順位)、未対応の形式は [Q-051](261212-porter-packet-trace-discussion.md#q-051-未知の記録形式の扱い)、公開 API と命名は [Q-039](261212-porter-packet-trace-discussion.md#q-039-引数の省略と既存コードの互換性)、[Q-040](261212-porter-packet-trace-discussion.md#q-040-末尾が-jsonc-以外のファイル名)、専用ファイルの指定と権限は [Q-031](261212-porter-packet-trace-discussion.md#q-031-専用ファイルの命名)、[Q-036](261212-porter-packet-trace-discussion.md#q-036-直接開く場合の指定方法)、[Q-037](261212-porter-packet-trace-discussion.md#q-037-専用ファイルの変更権限)、現行仕様との整合は [Q-024](261212-porter-packet-trace-discussion.md#q-024-実行中の設定の読み込み元) 〜 [Q-028](261212-porter-packet-trace-discussion.md#q-028-設定ファイルを使わないサービス)、設定の変更時点は [Q-008](261212-porter-packet-trace-discussion.md#q-008-指定の手段)、形式と解析方法は [Q-018](261212-porter-packet-trace-discussion.md#q-018-出力形式) 〜 [Q-020](261212-porter-packet-trace-discussion.md#q-020-pcapng-のリンク種別) |
-| 実現性・例外 | 未解決 | 版 14 の質問 ([Q-094](261212-porter-packet-trace-discussion.md#q-094-トレースだけで要求中の相手が送出上限にも達している場合の積算) から [Q-109](261212-porter-packet-trace-discussion.md#q-109-windows-の-ci-での-lua-の解析器の検証)) の回答待ちです。版 12 の質問 ([Q-085](261212-porter-packet-trace-discussion.md#q-085-close-での記録の受付終了の位置) から [Q-092](261212-porter-packet-trace-discussion.md#q-092-解析手段の形)) は解決しました。Wireshark の解析器の検証方法は [Q-093](261212-porter-packet-trace-discussion.md#q-093-wireshark-の解析器の検証方法) で決まりました。 版 10 と版 11 の回答で、抑制の理由をプロトコルで区別する形式と送信側の扱いが決まりました ([Q-081](261212-porter-packet-trace-discussion.md#q-081-抑制の理由を区別するパケットの形式) から [Q-084](261212-porter-packet-trace-discussion.md#q-084-送出上限を使わない受信側のトレースによる要求))。版 10 のそのほかの未定義の点は解決しました ([Q-063](261212-porter-packet-trace-discussion.md#q-063-相手へ抑制を要求する経路) から [Q-080](261212-porter-packet-trace-discussion.md#q-080-専用ファイル名の大文字と小文字))。 計測開始は [Q-062](261212-porter-packet-trace-discussion.md#q-062-通信中の一秒の計測開始)、停滞時と終了時の扱いは [Q-056](261212-porter-packet-trace-discussion.md#q-056-書き出しが進まないときの扱い) 〜 [Q-059](261212-porter-packet-trace-discussion.md#q-059-記録終了の失敗の通知先)、終了待ちは [Q-050](261212-porter-packet-trace-discussion.md#q-050-終了時に書き込みが戻らない場合)、保存済みの世代と未出力分は [Q-041](261212-porter-packet-trace-discussion.md#q-041-保存先を変更する境界)、[Q-042](261212-porter-packet-trace-discussion.md#q-042-容量を引き下げたときの既存記録)、確認間隔と失敗時の扱いは [Q-032](261212-porter-packet-trace-discussion.md#q-032-変更の確認間隔) 〜 [Q-035](261212-porter-packet-trace-discussion.md#q-035-設定の復旧後の再開)、関連する回答は [Q-027](261212-porter-packet-trace-discussion.md#q-027-再読み込み時の不正な設定)、過負荷、出力障害、保存先の保護、終了時の扱いは [Q-009](261212-porter-packet-trace-discussion.md#q-009-記録領域が満杯のときの扱い) 〜 [Q-017](261212-porter-packet-trace-discussion.md#q-017-異常終了時の記録の保全) |
-| 受入条件・検証 | 未解決 | 版 14 の質問 ([Q-094](261212-porter-packet-trace-discussion.md#q-094-トレースだけで要求中の相手が送出上限にも達している場合の積算) から [Q-109](261212-porter-packet-trace-discussion.md#q-109-windows-の-ci-での-lua-の解析器の検証)) の回答待ちです。版 12 の質問 ([Q-085](261212-porter-packet-trace-discussion.md#q-085-close-での記録の受付終了の位置) から [Q-092](261212-porter-packet-trace-discussion.md#q-092-解析手段の形)) は解決しました。Wireshark の解析器の検証方法は [Q-093](261212-porter-packet-trace-discussion.md#q-093-wireshark-の解析器の検証方法) で決まりました。 版 10 と版 11 の回答で、抑制の理由をプロトコルで区別する形式と送信側の扱いが決まりました ([Q-081](261212-porter-packet-trace-discussion.md#q-081-抑制の理由を区別するパケットの形式) から [Q-084](261212-porter-packet-trace-discussion.md#q-084-送出上限を使わない受信側のトレースによる要求))。版 10 のそのほかの未定義の点は解決しました ([Q-063](261212-porter-packet-trace-discussion.md#q-063-相手へ抑制を要求する経路) から [Q-080](261212-porter-packet-trace-discussion.md#q-080-専用ファイル名の大文字と小文字))。 しきい値と計測開始は [Q-060](261212-porter-packet-trace-discussion.md#q-060-送出を抑制する使用率) 〜 [Q-062](261212-porter-packet-trace-discussion.md#q-062-通信中の一秒の計測開始)、停止と復旧の判定は [Q-056](261212-porter-packet-trace-discussion.md#q-056-書き出しが進まないときの扱い) 〜 [Q-059](261212-porter-packet-trace-discussion.md#q-059-記録終了の失敗の通知先)、測定条件は [Q-052](261212-porter-packet-trace-discussion.md#q-052-低下率を判定する測定条件)、[Q-053](261212-porter-packet-trace-discussion.md#q-053-性能測定での無効状態)、再送と時刻は [Q-046](261212-porter-packet-trace-discussion.md#q-046-再送の集計根拠)、[Q-047](261212-porter-packet-trace-discussion.md#q-047-観測時刻の基準)。下記の検証案と [Q-021](261212-porter-packet-trace-discussion.md#q-021-性能の受入条件) の低下率の上限を [Q-030](261212-porter-packet-trace-discussion.md#q-030-無効時に許容する低下率) で確認しました。 |
+| 整合性・依存関係 | 確認済み | 版 14 の質問 ([Q-094](261212-porter-packet-trace-discussion.md#q-094-トレースだけで要求中の相手が送出上限にも達している場合の積算) から [Q-109](261212-porter-packet-trace-discussion.md#q-109-windows-の-ci-での-lua-の解析器の検証)) は解決しました。版 10 と版 11 の回答で、抑制の理由をプロトコルで区別する形式と送信側の扱いが決まりました ([Q-081](261212-porter-packet-trace-discussion.md#q-081-抑制の理由を区別するパケットの形式) から [Q-084](261212-porter-packet-trace-discussion.md#q-084-送出上限を使わない受信側のトレースによる要求))。版 10 のそのほかの未定義の点は解決しました ([Q-063](261212-porter-packet-trace-discussion.md#q-063-相手へ抑制を要求する経路) から [Q-080](261212-porter-packet-trace-discussion.md#q-080-専用ファイル名の大文字と小文字))。 抑制と解除の使用率は [Q-060](261212-porter-packet-trace-discussion.md#q-060-送出を抑制する使用率)、[Q-061](261212-porter-packet-trace-discussion.md#q-061-送出の抑制を解除する使用率)、満杯時の優先順位は [Q-054](261212-porter-packet-trace-discussion.md#q-054-満杯時の記録の優先順位)、未対応の形式は [Q-051](261212-porter-packet-trace-discussion.md#q-051-未知の記録形式の扱い)、公開 API と命名は [Q-039](261212-porter-packet-trace-discussion.md#q-039-引数の省略と既存コードの互換性)、[Q-040](261212-porter-packet-trace-discussion.md#q-040-末尾が-jsonc-以外のファイル名)、専用ファイルの指定と権限は [Q-031](261212-porter-packet-trace-discussion.md#q-031-専用ファイルの命名)、[Q-036](261212-porter-packet-trace-discussion.md#q-036-直接開く場合の指定方法)、[Q-037](261212-porter-packet-trace-discussion.md#q-037-専用ファイルの変更権限)、現行仕様との整合は [Q-024](261212-porter-packet-trace-discussion.md#q-024-実行中の設定の読み込み元) 〜 [Q-028](261212-porter-packet-trace-discussion.md#q-028-設定ファイルを使わないサービス)、設定の変更時点は [Q-008](261212-porter-packet-trace-discussion.md#q-008-指定の手段)、形式と解析方法は [Q-018](261212-porter-packet-trace-discussion.md#q-018-出力形式) 〜 [Q-020](261212-porter-packet-trace-discussion.md#q-020-pcapng-のリンク種別) |
+| 実現性・例外 | 確認済み | 版 14 の質問 ([Q-094](261212-porter-packet-trace-discussion.md#q-094-トレースだけで要求中の相手が送出上限にも達している場合の積算) から [Q-109](261212-porter-packet-trace-discussion.md#q-109-windows-の-ci-での-lua-の解析器の検証)) は解決しました。版 12 の質問 ([Q-085](261212-porter-packet-trace-discussion.md#q-085-close-での記録の受付終了の位置) から [Q-092](261212-porter-packet-trace-discussion.md#q-092-解析手段の形)) は解決しました。Wireshark の解析器の検証方法は [Q-093](261212-porter-packet-trace-discussion.md#q-093-wireshark-の解析器の検証方法) で決まりました。 版 10 と版 11 の回答で、抑制の理由をプロトコルで区別する形式と送信側の扱いが決まりました ([Q-081](261212-porter-packet-trace-discussion.md#q-081-抑制の理由を区別するパケットの形式) から [Q-084](261212-porter-packet-trace-discussion.md#q-084-送出上限を使わない受信側のトレースによる要求))。版 10 のそのほかの未定義の点は解決しました ([Q-063](261212-porter-packet-trace-discussion.md#q-063-相手へ抑制を要求する経路) から [Q-080](261212-porter-packet-trace-discussion.md#q-080-専用ファイル名の大文字と小文字))。 計測開始は [Q-062](261212-porter-packet-trace-discussion.md#q-062-通信中の一秒の計測開始)、停滞時と終了時の扱いは [Q-056](261212-porter-packet-trace-discussion.md#q-056-書き出しが進まないときの扱い) 〜 [Q-059](261212-porter-packet-trace-discussion.md#q-059-記録終了の失敗の通知先)、終了待ちは [Q-050](261212-porter-packet-trace-discussion.md#q-050-終了時に書き込みが戻らない場合)、保存済みの世代と未出力分は [Q-041](261212-porter-packet-trace-discussion.md#q-041-保存先を変更する境界)、[Q-042](261212-porter-packet-trace-discussion.md#q-042-容量を引き下げたときの既存記録)、確認間隔と失敗時の扱いは [Q-032](261212-porter-packet-trace-discussion.md#q-032-変更の確認間隔) 〜 [Q-035](261212-porter-packet-trace-discussion.md#q-035-設定の復旧後の再開)、関連する回答は [Q-027](261212-porter-packet-trace-discussion.md#q-027-再読み込み時の不正な設定)、過負荷、出力障害、保存先の保護、終了時の扱いは [Q-009](261212-porter-packet-trace-discussion.md#q-009-記録領域が満杯のときの扱い) 〜 [Q-017](261212-porter-packet-trace-discussion.md#q-017-異常終了時の記録の保全) |
+| 受入条件・検証 | 確認済み | 版 14 の質問 ([Q-094](261212-porter-packet-trace-discussion.md#q-094-トレースだけで要求中の相手が送出上限にも達している場合の積算) から [Q-109](261212-porter-packet-trace-discussion.md#q-109-windows-の-ci-での-lua-の解析器の検証)) は解決しました。版 12 の質問 ([Q-085](261212-porter-packet-trace-discussion.md#q-085-close-での記録の受付終了の位置) から [Q-092](261212-porter-packet-trace-discussion.md#q-092-解析手段の形)) は解決しました。Wireshark の解析器の検証方法は [Q-093](261212-porter-packet-trace-discussion.md#q-093-wireshark-の解析器の検証方法) で決まりました。 版 10 と版 11 の回答で、抑制の理由をプロトコルで区別する形式と送信側の扱いが決まりました ([Q-081](261212-porter-packet-trace-discussion.md#q-081-抑制の理由を区別するパケットの形式) から [Q-084](261212-porter-packet-trace-discussion.md#q-084-送出上限を使わない受信側のトレースによる要求))。版 10 のそのほかの未定義の点は解決しました ([Q-063](261212-porter-packet-trace-discussion.md#q-063-相手へ抑制を要求する経路) から [Q-080](261212-porter-packet-trace-discussion.md#q-080-専用ファイル名の大文字と小文字))。 しきい値と計測開始は [Q-060](261212-porter-packet-trace-discussion.md#q-060-送出を抑制する使用率) 〜 [Q-062](261212-porter-packet-trace-discussion.md#q-062-通信中の一秒の計測開始)、停止と復旧の判定は [Q-056](261212-porter-packet-trace-discussion.md#q-056-書き出しが進まないときの扱い) 〜 [Q-059](261212-porter-packet-trace-discussion.md#q-059-記録終了の失敗の通知先)、測定条件は [Q-052](261212-porter-packet-trace-discussion.md#q-052-低下率を判定する測定条件)、[Q-053](261212-porter-packet-trace-discussion.md#q-053-性能測定での無効状態)、再送と時刻は [Q-046](261212-porter-packet-trace-discussion.md#q-046-再送の集計根拠)、[Q-047](261212-porter-packet-trace-discussion.md#q-047-観測時刻の基準)。下記の検証案と [Q-021](261212-porter-packet-trace-discussion.md#q-021-性能の受入条件) の低下率の上限を [Q-030](261212-porter-packet-trace-discussion.md#q-030-無効時に許容する低下率) で確認しました。 |
 
 ## 質問一覧
 
@@ -210,28 +210,28 @@ Table: 版 10 の質問
 | [Q-091](261212-porter-packet-trace-discussion.md#q-091-監視と書き出しを行うスレッド) | 監視と書き出しを行うスレッド | 解決済み | [Q-010](261212-porter-packet-trace-discussion.md#q-010-出力障害時の通信)、[Q-065](261212-porter-packet-trace-discussion.md#q-065-フロー制御の資源を作る時点) | LADR-005 |
 | [Q-092](261212-porter-packet-trace-discussion.md#q-092-解析手段の形) | 解析手段の形 | 解決済み | [Q-019](261212-porter-packet-trace-discussion.md#q-019-分析用の付属物)、[Q-090](261212-porter-packet-trace-discussion.md#q-090-解析ツールでの圧縮と分割の扱い) | LADR-009 |
 | [Q-093](261212-porter-packet-trace-discussion.md#q-093-wireshark-の解析器の検証方法) | Wireshark の解析器の検証方法 | 解決済み | [Q-092](261212-porter-packet-trace-discussion.md#q-092-解析手段の形) | LADR-009 |
-| [Q-094](261212-porter-packet-trace-discussion.md#q-094-トレースだけで要求中の相手が送出上限にも達している場合の積算) | トレースだけで要求中の相手が送出上限にも達している場合の積算 | 未回答 | | |
-| [Q-095](261212-porter-packet-trace-discussion.md#q-095-トレースによる要求中の送出上限の更新) | トレースによる要求中の送出上限の更新 | 未回答 | | |
-| [Q-096](261212-porter-packet-trace-discussion.md#q-096-トレースによる要求に載せる送出上限の値) | トレースによる要求に載せる送出上限の値 | 未回答 | | |
-| [Q-097](261212-porter-packet-trace-discussion.md#q-097-上限なしの通知とトレースによる要求の関係) | 「上限なし」の通知とトレースによる要求の関係 | 未回答 | | |
-| [Q-098](261212-porter-packet-trace-discussion.md#q-098-理由のバイトの不正な組み合わせの扱い) | 理由のバイトの不正な組み合わせの扱い | 未回答 | | |
-| [Q-099](261212-porter-packet-trace-discussion.md#q-099-トレースだけの要求と監視対象の選び直し) | トレースだけの要求と監視対象の選び直し | 未回答 | | |
-| [Q-100](261212-porter-packet-trace-discussion.md#q-100-raw-モードでのトレースによる送出の抑制) | RAW モードでのトレースによる送出の抑制 | 未回答 | | |
-| [Q-101](261212-porter-packet-trace-discussion.md#q-101-書き出しの停滞を検出するスレッド) | 書き出しの停滞を検出するスレッド | 未回答 | | |
-| [Q-102](261212-porter-packet-trace-discussion.md#q-102-残ったトレースのスレッドとライブラリのアンロード) | 残ったトレースのスレッドとライブラリのアンロード | 未回答 | | |
-| [Q-103](261212-porter-packet-trace-discussion.md#q-103-cli-が置き換えたファイルの所有者と権限) | CLI が置き換えたファイルの所有者と権限 | 未回答 | | |
-| [Q-104](261212-porter-packet-trace-discussion.md#q-104-windows-で読み取り中のファイルを置き換えられない場合) | Windows で読み取り中のファイルを置き換えられない場合 | 未回答 | | |
-| [Q-105](261212-porter-packet-trace-discussion.md#q-105-cli-の対象の項目や専用ファイルがない場合) | CLI の対象の項目や専用ファイルがない場合 | 未回答 | | |
-| [Q-106](261212-porter-packet-trace-discussion.md#q-106-保存世代数の実行中の変更) | 保存世代数の実行中の変更 | 未回答 | | |
-| [Q-107](261212-porter-packet-trace-discussion.md#q-107-暗号化した制御種別の本文の表現) | 暗号化した制御種別の本文の表現 | 未回答 | | |
-| [Q-108](261212-porter-packet-trace-discussion.md#q-108-停滞で記録を止めたときの未出力の記録) | 停滞で記録を止めたときの未出力の記録 | 未回答 | | |
-| [Q-109](261212-porter-packet-trace-discussion.md#q-109-windows-の-ci-での-lua-の解析器の検証) | Windows の CI での Lua の解析器の検証 | 未回答 | | |
+| [Q-094](261212-porter-packet-trace-discussion.md#q-094-トレースだけで要求中の相手が送出上限にも達している場合の積算) | トレースだけで要求中の相手が送出上限にも達している場合の積算 | 解決済み | | LADR-015 |
+| [Q-095](261212-porter-packet-trace-discussion.md#q-095-トレースによる要求中の送出上限の更新) | トレースによる要求中の送出上限の更新 | 解決済み | | LADR-015 |
+| [Q-096](261212-porter-packet-trace-discussion.md#q-096-トレースによる要求に載せる送出上限の値) | トレースによる要求に載せる送出上限の値 | 解決済み | | LADR-015 |
+| [Q-097](261212-porter-packet-trace-discussion.md#q-097-上限なしの通知とトレースによる要求の関係) | 「上限なし」の通知とトレースによる要求の関係 | 解決済み | | LADR-015 |
+| [Q-098](261212-porter-packet-trace-discussion.md#q-098-理由のバイトの不正な組み合わせの扱い) | 理由のバイトの不正な組み合わせの扱い | 解決済み | | LADR-015 |
+| [Q-099](261212-porter-packet-trace-discussion.md#q-099-トレースだけの要求と監視対象の選び直し) | トレースだけの要求と監視対象の選び直し | 解決済み | | LADR-015 |
+| [Q-100](261212-porter-packet-trace-discussion.md#q-100-raw-モードでのトレースによる送出の抑制) | RAW モードでのトレースによる送出の抑制 | 解決済み | | LADR-015 |
+| [Q-101](261212-porter-packet-trace-discussion.md#q-101-書き出しの停滞を検出するスレッド) | 書き出しの停滞を検出するスレッド | 解決済み | | LADR-006 |
+| [Q-102](261212-porter-packet-trace-discussion.md#q-102-残ったトレースのスレッドとライブラリのアンロード) | 残ったトレースのスレッドとライブラリのアンロード | 解決済み | | LADR-008 |
+| [Q-103](261212-porter-packet-trace-discussion.md#q-103-cli-が置き換えたファイルの所有者と権限) | CLI が置き換えたファイルの所有者と権限 | 解決済み | | LADR-005 |
+| [Q-104](261212-porter-packet-trace-discussion.md#q-104-windows-で読み取り中のファイルを置き換えられない場合) | Windows で読み取り中のファイルを置き換えられない場合 | 解決済み | | LADR-005 |
+| [Q-105](261212-porter-packet-trace-discussion.md#q-105-cli-の対象の項目や専用ファイルがない場合) | CLI の対象の項目や専用ファイルがない場合 | 解決済み | | LADR-005 |
+| [Q-106](261212-porter-packet-trace-discussion.md#q-106-保存世代数の実行中の変更) | 保存世代数の実行中の変更 | 解決済み | | LADR-007 |
+| [Q-107](261212-porter-packet-trace-discussion.md#q-107-暗号化した制御種別の本文の表現) | 暗号化した制御種別の本文の表現 | 解決済み | | LADR-004 |
+| [Q-108](261212-porter-packet-trace-discussion.md#q-108-停滞で記録を止めたときの未出力の記録) | 停滞で記録を止めたときの未出力の記録 | 解決済み | | LADR-006 |
+| [Q-109](261212-porter-packet-trace-discussion.md#q-109-windows-の-ci-での-lua-の解析器の検証) | Windows の CI での Lua の解析器の検証 | 解決済み | | LADR-009 |
 
 ## 対象成果物と合意版
 
 最終決定事項 (最終仕様) の設計書: `261212-porter-packet-trace-design.md`
 
-検討用 Markdown の合意版 (第 1 ゲート): 未確定 (版 13 で通過したが、版 14 の質問の追加で取り消し)
+検討用 Markdown の合意版 (第 1 ゲート): 版 14
 
 最終仕様 (design.md) の合意版 (第 2 ゲート): 未承認
 
@@ -608,6 +608,7 @@ Table: 案件の進行記録
 | 2026-12-13 08:08:01 | 最終仕様の改訂 | 合意版 13 に基づき最終仕様を改訂しました。プロトコルの版 6 と理由の 1 バイト、cplat の `CPLAT_FILE_OPEN_OWNER_ONLY`、トレースのスレッド、close の受付終了と期限、解析手段 (Python と Lua)、性能の判定の条件を加えました。第 2 ゲートの前に Fable にレビューさせます |
 | 2026-12-13 08:15:21 | 改訂した最終仕様のレビュー | Fable のレビュー (`/tmp/claude-1000/s/658234947632/scratchpad/fable-trace2/review.md`、セッションの一時ファイル) で、A 5 件、B 11 件、C 11 件の指摘を受けました。既存の送出上限による停止と状態 5 との相互作用が未定義のため、第 2 ゲートを依頼せず、版 14 の質問を作成します |
 | 2026-12-13 08:21:14 | 版 14 の質問の作成と第 1 ゲートの取り消し | 改訂した最終仕様のレビューの指摘のうち判断が要る点を、Q-094 から Q-109 の 16 件にしました。未解決の Q ができたため、版 13 での第 1 ゲートの通過を取り消しました。質問なしで反映できる修正 13 件は「最終仕様の改訂で反映する修正」に記録しました |
+| 2026-12-13 08:35:39 | 版 14 の回答の検証と第 1 ゲートの通過 | Q-094 から Q-109 の回答 (2026-12-13 08:28:39 JST 保存) を検証し、すべて解決済みにしました。Q-100 は B (RAW モードはトレースによる抑制の対象外) で、ほかは推奨の A でした。未解決の Q と観点がなくなったため第 1 ゲートを通過とし、版 14 を合意版として最終仕様の改訂に着手しました |
 
 ## 反映と検証の記録
 
