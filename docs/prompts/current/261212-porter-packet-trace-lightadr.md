@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-13 06:48:18 JST
+最終更新日時: 2026-12-13 07:33:53 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 上流文書: `261212-porter-packet-trace-overview.md` (全体管理文書)、`261212-porter-packet-trace-discussion.md` (検討用 Markdown)。いずれも削除されている場合があります。
@@ -30,7 +30,7 @@ Table: 送受信トレースの要求と出典
 | [LADR-012](#ladr-012-機能仕様の分類) | 機能仕様の分類 | 2026-12-12 | [Q-023](261212-porter-packet-trace-discussion.md#q-023-機能仕様での扱い) |
 | [LADR-013](#ladr-013-再読み込み失敗時の記録) | 再読み込み失敗時の記録 | 2026-12-13 | [Q-027](261212-porter-packet-trace-discussion.md#q-027-再読み込み時の不正な設定)、[Q-033](261212-porter-packet-trace-discussion.md#q-033-直前の設定を維持する条件)、[Q-034](261212-porter-packet-trace-discussion.md#q-034-旧設定を維持する時間)、[Q-035](261212-porter-packet-trace-discussion.md#q-035-設定の復旧後の再開)、[Q-068](261212-porter-packet-trace-discussion.md#q-068-開く時点で専用ファイルがない場合)、[Q-069](261212-porter-packet-trace-discussion.md#q-069-開く時点で専用ファイルを解析できない場合)、[Q-071](261212-porter-packet-trace-discussion.md#q-071-記録が止まった後の再開の条件) |
 | [LADR-014](#ladr-014-直接開く場合のパス指定) | 直接開く場合のパス指定 | 2026-12-12 | [Q-036](261212-porter-packet-trace-discussion.md#q-036-直接開く場合の指定方法)、[Q-039](261212-porter-packet-trace-discussion.md#q-039-引数の省略と既存コードの互換性) |
-| [LADR-015](#ladr-015-相手への抑制要求のプロトコル) | 相手への抑制要求のプロトコル | 2026-12-13 | [Q-063](261212-porter-packet-trace-discussion.md#q-063-相手へ抑制を要求する経路)、[Q-064](261212-porter-packet-trace-discussion.md#q-064-相手への抑制要求の方式)、[Q-065](261212-porter-packet-trace-discussion.md#q-065-フロー制御の資源を作る時点) |
+| [LADR-015](#ladr-015-相手への抑制要求のプロトコル) | 相手への抑制要求のプロトコル | 2026-12-13 | [Q-063](261212-porter-packet-trace-discussion.md#q-063-相手へ抑制を要求する経路)、[Q-064](261212-porter-packet-trace-discussion.md#q-064-相手への抑制要求の方式)、[Q-065](261212-porter-packet-trace-discussion.md#q-065-フロー制御の資源を作る時点)、[Q-081](261212-porter-packet-trace-discussion.md#q-081-抑制の理由を区別するパケットの形式)、[Q-082](261212-porter-packet-trace-discussion.md#q-082-トレースによる止める状態と積算)、[Q-083](261212-porter-packet-trace-discussion.md#q-083-トレースによる抑制で全体が止まる時間)、[Q-084](261212-porter-packet-trace-discussion.md#q-084-送出上限を使わない受信側のトレースによる要求) |
 
 ## LADR-001 ユーザーが示した要求
 
@@ -442,7 +442,13 @@ porter と cplat の責務を分けます。
 
 ### 決定
 
-抑制の理由の区別をプロトコルに加え、相手側でトレースによる要求を切断と除外の積算から除きます。プロトコルの版を 5 から 6 へ上げます。既存の状態 1 と 2 をそのまま流用することはしません。区別の形式と送信側の扱いは確認中です。
+抑制の理由の区別をプロトコルに加え、相手側でトレースによる要求を切断と除外の積算から除きます。プロトコルの版を 5 から 6 へ上げます。既存の状態 1 と 2 をそのまま流用することはしません。
+
+状態 1 (抑制の要求) と 2 (解除) の末尾に理由の 1 バイト (0x01 = 容量、0x02 = トレース) を加えます。受信側は理由が 1 つでもあれば状態 1 を送り、理由の組が変わるたびに送り直し、すべて解けたら状態 2 を送ります。送信側は要求の期限を 1 つのまま、最後に受けた理由の組を保持します。
+
+送信側は、トレースだけを理由に止める状態の相手に合わせて新しい DATA の送出を止めますが、その相手の除外と切断の積算を据え置き、「全体が遅い間」の判定の数にも含めません。容量とトレースの両方を理由とする相手は従来どおり積算します。トレースによる要求で全体の送出を止める時間に上限は設けません。
+
+送出上限を使わない受信側のトレースによる要求と解除は、送出上限を運ばないことを理由のバイトのビットで示し、送信側は保持している送出上限を変えません。
 
 記録を有効にした時点で、相手への要求に使う資源を作り、無効にした時点で解放します。
 
@@ -451,3 +457,7 @@ porter と cplat の責務を分けます。
 - [Q-063](261212-porter-packet-trace-discussion.md#q-063-相手へ抑制を要求する経路) で C を選択。相手側で切断の積算から除く区別をプロトコルに加え、プロトコルの版を変えます。
 - [Q-064](261212-porter-packet-trace-discussion.md#q-064-相手への抑制要求の方式) で C を選択。補足: Q-63 のとおり、この機能を満足するようプロトコルの改善検討をする。
 - [Q-065](261212-porter-packet-trace-discussion.md#q-065-フロー制御の資源を作る時点) で A を選択。記録を有効にした時点で作り、無効にした時点で解放します。
+- [Q-081](261212-porter-packet-trace-discussion.md#q-081-抑制の理由を区別するパケットの形式) で A を選択。状態 1 と 2 に理由の 1 バイトを加えます。
+- [Q-082](261212-porter-packet-trace-discussion.md#q-082-トレースによる止める状態と積算) で A を選択。積算を据え置き、「全体が遅い間」の数にも含めません。
+- [Q-083](261212-porter-packet-trace-discussion.md#q-083-トレースによる抑制で全体が止まる時間) で A を選択。上限を設けず、書き出しが進む間の減速は許容します。
+- [Q-084](261212-porter-packet-trace-discussion.md#q-084-送出上限を使わない受信側のトレースによる要求) で A を選択。送出上限を運ばないことをパケットで示し、送信側は送出上限を変えません。
