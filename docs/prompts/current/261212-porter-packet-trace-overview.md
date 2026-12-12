@@ -1,56 +1,60 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-12 07:21:55 JST
-最終更新エージェント: claude code / セッション ID: session_01KJc53TygMG6ukXUtc5XoEY
-稼働 OS: Linux
+最終更新日時: 2026-12-12 16:52:38 JST
+最終更新エージェント: codex
+稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
 再開手順: このファイルを開いたエージェントは、作業の前に agree-before-implement スキルを読み込んでください。同一セッション内で会話の文脈が要約 (コンパクション) された後や、長い中断の後に作業を続ける場合も再開として扱います。この文書と、ユーザーが編集した最新の検討用 Markdown を読み直し、作業 WBS と実態 (対象成果物の内容や差分、生成物、検証結果など) を照合したうえで、`← **CURRENT**` の項目 (並行作業中の待ち状態で `← **CURRENT**` がない場合は実施中 (🔁️) の項目) から再開します。最終更新エージェントのセッション情報や稼働 OS・最終更新日時が参照可能であれば再開時のコンテキストや環境差分の把握に利用し、別エージェントや別環境・別 OS からの引き継ぎ、担当変更によりセッションが見つからない場合も異常とせず、文書の記載から継続してください。`← **CURRENT**` の項目は処理が中止された項目である場合があり、どこまで進んでいたかは文書だけでは分かりません。対象成果物の内容を確認して実施済みの範囲を特定してから、作業を再開してください。`← **CURRENT**` がなく、作業 WBS がすべて完了 (✅) であれば、この案件の合意フローは完了しています。
 -->
 
 # 261212 porter 送受信トレース 全体管理
 
-ファイル名: `261212-porter-packet-trace-overview.md`
-
-この文書は、案件の識別、作業 WBS、対象範囲、確認状況、経緯を管理します。質問と回答の本文は検討用 Markdown (`261212-porter-packet-trace-discussion.md`) に、決定事項は簡易 ADR (`261212-porter-packet-trace-lightadr.md`) に記載し、この文書には重複して記載しません。
-
 ## 案件の識別
 
 検討 ID: 261212-porter-packet-trace
 
-検討用 Markdown の版: 1
+検討用 Markdown の版: 9
 
-状態: 検討中 (Q-001 から Q-014 の回答待ち)
+状態: 最終仕様の承認待ち
 
 ## 作業 WBS と進捗管理
 
-この案件の作業 WBS です。フェーズ 4 の作業対象は、Q&A の回答に応じて具体化します。
+この案件の作業 WBS です。項目 4 は最終仕様の承認後に着手します。
 
 凡例: ⏸️ 未着手、🔁️ 実施中、🚫 ブロック中、⚠️ 要注意、✅ 完了。現在取り組んでいる項目の末尾に `← **CURRENT**` を付けます。
 
-- 🚫 1. 検討用 Markdown のための情報収集と質問の実施
+- ✅ 1. 検討用 Markdown のための情報収集と質問の実施
     - ✅ 1.1. 前提条件と要求事項の調査 (既存の `potr_trace.h`、送受信の経路、封緘、スレッド構成、構成ファイル、cplat の部品)
-    - ✅ 1.2. 課題・論点の抽出と明確化のための確認項目 ([Q-001](261212-porter-packet-trace-discussion.md#q-001-記録対象の範囲) から [Q-014](261212-porter-packet-trace-discussion.md#q-014-性能の受入条件)) の作成
-    - 🚫 1.3. Q&A ターンごとのユーザー回答の受付と記録 (JST 日時、Git ユーザー名または発言者) ← **CURRENT** (ユーザーの回答待ち: [Q-001](261212-porter-packet-trace-discussion.md#q-001-記録対象の範囲) から [Q-014](261212-porter-packet-trace-discussion.md#q-014-性能の受入条件))
-    - ⏸️ 1.4. 回答に基づく前提・制約の検証、簡易 ADR (`261212-porter-packet-trace-lightadr.md`) への決定事項の反映、WBS の見直し
-- ⏸️ 2. 前提合意と残懸念の解消 (第 1 ゲート: 最終仕様作成への着手)
-    - ⏸️ 2.1. 全論点に対する未解決事項および質問の解消確認
-    - ⏸️ 2.2. 方針・前提条件の合意確定 (簡易 ADR の決定事項と、根拠となった解決済み Q の回答またはユーザーの明示的な指示との一致を確認し、懸念がないことをもってフェーズ 2 へ着手)
-- ⏸️ 3. 最終決定事項 (最終仕様) の作成と承認の受付
-    - ⏸️ 3.1. `261212-porter-packet-trace-design.md` の作成
-    - ⏸️ 3.2. 最終仕様における受入条件と整合性の確認
-    - ⏸️ 3.3. 対話セッションにおける最終仕様 (design.md) の承認の受付 (第 2 ゲート: 作業着手の合意)
+    - ✅ 1.2. 初版の質問案を作成
+    - ✅ 1.3. 現行仕様と照合し、回答前に質問と受入条件案を見直す
+    - ✅ 1.4. 版 2 の回答 23 件の受付と記録
+    - ✅ 1.5. 版 2 の回答の検証、簡易 ADR への反映と追加質問の作成
+    - ✅ 1.6. 版 3 の追加回答の受付と検証、版 4 の質問作成
+    - ✅ 1.7. 版 4 の回答の検証と版 5 の質問作成
+    - ✅ 1.8. 版 5 の回答の検証と版 6 の質問作成
+    - ✅ 1.9. 版 6 の回答の検証と版 7 の質問作成
+    - ✅ 1.10. 版 7 の回答の検証と版 8 の質問作成
+    - ✅ 1.11. 版 8 の回答の受付と検証
+- ✅ 2. 前提合意と残懸念の解消 (第 1 ゲート: 最終仕様作成への着手)
+    - ✅ 2.1. 全論点に対する未解決事項および質問の解消確認
+    - ✅ 2.2. 方針・前提条件の合意確定 (簡易 ADR の決定事項と、根拠となった解決済み Q の回答またはユーザーの明示的な指示との一致を確認し、懸念がないことをもってフェーズ 2 へ着手)
+- 🚫 3. 最終決定事項 (最終仕様) の作成と承認の受付
+    - ✅ 3.1. `261212-porter-packet-trace-design.md` の作成
+    - ✅ 3.2. 最終仕様における受入条件と整合性の確認
+    - 🚫 3.3. 第 2 ゲート (最終仕様の承認待ち。未解決の質問なし) ← **CURRENT**
 - ⏸️ 4. 承認された最終仕様に従った作業の実施
-    - ⏸️ 4.1. 機能仕様 (`docs/functional-spec/` の該当文書、README の文書一覧、`docs/functional-spec-guideline.md` の主語表) の更新
+    - ⏸️ 4.1. 独立した通信記録の機能仕様、docs/functional-spec/README.md、docs/functional-spec-guideline.md の主語表を更新
     - ⏸️ 4.2. 構成ファイルの仕様 (`docs/config.md`、`prod/sample-config/porter-services.jsonc`) と構成の解析 (`prod/libsrc/porter/protocol/config_*.c`) の更新
-    - ⏸️ 4.3. リング バッファー、書き出しスレッド、出力形式の書き出しの実装 (配置先は [Q-011](261212-porter-packet-trace-discussion.md#q-011-部品の配置先) で決定)
+    - ⏸️ 4.2a. トレース専用ファイルの定期確認と対象サービスの設定を変更する CLI の実装 (prod/src/cmd/ 配下)
+    - ⏸️ 4.3. 記録の保持とファイル出力の実装 (配置先は [Q-022](261212-porter-packet-trace-discussion.md#q-022-部品の配置先) で決定)
     - ⏸️ 4.4. 送受信の記録点の組み込み (`prod/libsrc/porter/infra/potr_socket_io.c`、`prod/libsrc/porter/protocol/packet_seal.c`、受信スレッドなど)
-    - ⏸️ 4.5. 公開 API の追加と同期 (`prod/include/`、`test/src/libporter/exportTest/exportTest.cc`、`docs/api.md`) ([Q-006](261212-porter-packet-trace-discussion.md#q-006-指定の手段) の回答により要否が決まる)
-    - ⏸️ 4.6. 分析用の付属物の作成 ([Q-012](261212-porter-packet-trace-discussion.md#q-012-分析用の付属物) で決定)
+    - ⏸️ 4.5. potr_service_open() の 6 引数化、prod/ と test/ の呼び出し元の移行と再ビルド、prod/include/、test/src/libporter/exportTest/exportTest.cc、docs/api.md の同期 ([Q-039](261212-porter-packet-trace-discussion.md#q-039-引数の省略と既存コードの互換性))
+    - ⏸️ 4.6. pcapng の形式仕様、解析手段、再送と記録欠落の集計ツールの作成 ([Q-019](261212-porter-packet-trace-discussion.md#q-019-分析用の付属物) で決定)
     - ⏸️ 4.7. 単体テストの追加 (`test/` 配下、付属のスクリプトは `bin_test/`)
     - ⏸️ 4.8. 正本ドキュメントおよびコード コメントへの永続的知見の反映 (`docs/architecture.md` など)
     - ⏸️ 4.9. 局所テスト (`make`、`make test`、`.warn` の確認) と、機能仕様の検査 (`python3 app/general/bin/check_functional_spec.py`)、`text_style_jp.py` の実施
-    - ⏸️ 4.10. 性能の測定 (`porter-bench`、`bin/porter_bench_ab.py`) と受入条件 ([Q-014](261212-porter-packet-trace-discussion.md#q-014-性能の受入条件)) への適合確認
+    - ⏸️ 4.10. 性能の測定 (`porter-bench`、`bin/porter_bench_ab.py`) と受入条件 ([Q-021](261212-porter-packet-trace-discussion.md#q-021-性能の受入条件)) への適合確認
     - ⏸️ 4.11. 簡易 ADR (`261212-porter-packet-trace-lightadr.md`) の最終確認
     - ⏸️ 4.12. 残課題一覧 (`261212-porter-packet-trace-backlog.md`) の再構築と整理
 - ⏸️ 5. 成果物の承認の受付 (第 3 ゲート)
@@ -61,11 +65,11 @@
 
 対象成果物: porter (`app/porter`、リポジトリ `Hondarer/app_porter`) の送受信トレース機能。具体的なファイルは最終仕様で確定します。
 
-今回の対象範囲: 送受信データをバイナリで記録し、後から分析するためのトレース機能の設計と実装。範囲の詳細は [Q-001](261212-porter-packet-trace-discussion.md#q-001-記録対象の範囲)、[Q-010](261212-porter-packet-trace-discussion.md#q-010-異常終了時の記録の保全)、[Q-011](261212-porter-packet-trace-discussion.md#q-011-部品の配置先) で決定します。
+第 1 ゲートを通過しました。最終仕様の承認までは、検討記録と最終仕様だけを更新します。
 
 書き込み可能な検討文書: この文書、検討用 Markdown (`261212-porter-packet-trace-discussion.md`)、簡易 ADR (`261212-porter-packet-trace-lightadr.md`)
 
-参照資料と版 (porter のコミット `60062b9`、cplat のコミット `4d3c042`):
+参照資料と版 (porter のコミット `7ce448a`、cplat のコミット `af2ececd`):
 
 - `prod/include_internal/porter/infra/potr_trace.h` (既存の文字列のトレース)
 - `prod/include_internal/porter/infra/potr_socket_io.h` (ソケットの入出力)
@@ -79,54 +83,151 @@
 
 ## 観点別の確認
 
+Table: 要件を確定するための確認状況
+
 | 観点 | 状態 | 根拠・関連 Q |
 | --- | --- | --- |
-| 目的・利用者 | 未解決 | [LADR-001](261212-porter-packet-trace-lightadr.md#ladr-001-ユーザーが示した要求)、[Q-001](261212-porter-packet-trace-discussion.md#q-001-記録対象の範囲) |
-| 範囲・境界 | 未解決 | [Q-001](261212-porter-packet-trace-discussion.md#q-001-記録対象の範囲)、[Q-010](261212-porter-packet-trace-discussion.md#q-010-異常終了時の記録の保全)、[Q-011](261212-porter-packet-trace-discussion.md#q-011-部品の配置先) (porter と cplat の境界を含む) |
-| 入力・根拠 | 確認済み | 「対象と参照資料」の資料と版 |
-| 整合性・依存関係 | 未解決 | [Q-006](261212-porter-packet-trace-discussion.md#q-006-指定の手段) (公開 API と文書の同期)、[Q-013](261212-porter-packet-trace-discussion.md#q-013-機能仕様での扱い) (機能仕様の同期) |
-| 実現性・例外 | 未解決 | [Q-002](261212-porter-packet-trace-discussion.md#q-002-記録する位置)、[Q-004](261212-porter-packet-trace-discussion.md#q-004-pcapng-のリンク種別)、[Q-007](261212-porter-packet-trace-discussion.md#q-007-記録領域が満杯のときの扱い)、[Q-009](261212-porter-packet-trace-discussion.md#q-009-ファイルの切り替えと容量の上限) |
-| 受入条件・検証 | 未解決 | [Q-014](261212-porter-packet-trace-discussion.md#q-014-性能の受入条件) |
+| 目的・利用者 | 確認済み | OSS の利用者が通信障害を事後に調べる際の粒度を確認しました。[Q-001](261212-porter-packet-trace-discussion.md#q-001-送受信を数える単位) 〜 [Q-003](261212-porter-packet-trace-discussion.md#q-003-メタデータで追える範囲) |
+| 範囲・境界 | 確認済み | 抑制の範囲は [Q-055](261212-porter-packet-trace-discussion.md#q-055-抑制する通信の範囲)、既定のメモリ容量と本文の長さは [Q-048](261212-porter-packet-trace-discussion.md#q-048-未出力の記録に使う既定容量)、[Q-049](261212-porter-packet-trace-discussion.md#q-049-先頭だけを記録する長さ)、容量の指定は [Q-043](261212-porter-packet-trace-discussion.md#q-043-ファイル容量の指定) 〜 [Q-045](261212-porter-packet-trace-discussion.md#q-045-未出力の記録のメモリ上限)、変更対象は [Q-038](261212-porter-packet-trace-discussion.md#q-038-実行中に変更できる項目)、制御種別は [Q-029](261212-porter-packet-trace-discussion.md#q-029-本文の保存を許可できる制御種別)、本文の扱いは [Q-004](261212-porter-packet-trace-discussion.md#q-004-初期状態) 〜 [Q-007](261212-porter-packet-trace-discussion.md#q-007-記録する位置)、共通化と機能分類は [Q-022](261212-porter-packet-trace-discussion.md#q-022-部品の配置先) 〜 [Q-023](261212-porter-packet-trace-discussion.md#q-023-機能仕様での扱い) |
+| 入力・根拠 | 確認済み | 初回の要求と今回の目標は LADR-001、LADR-002 に記録。参照版は上記のとおり |
+| 整合性・依存関係 | 確認済み | 抑制と解除の使用率は [Q-060](261212-porter-packet-trace-discussion.md#q-060-送出を抑制する使用率)、[Q-061](261212-porter-packet-trace-discussion.md#q-061-送出の抑制を解除する使用率)、満杯時の優先順位は [Q-054](261212-porter-packet-trace-discussion.md#q-054-満杯時の記録の優先順位)、未対応の形式は [Q-051](261212-porter-packet-trace-discussion.md#q-051-未知の記録形式の扱い)、公開 API と命名は [Q-039](261212-porter-packet-trace-discussion.md#q-039-引数の省略と既存コードの互換性)、[Q-040](261212-porter-packet-trace-discussion.md#q-040-末尾が-jsonc-以外のファイル名)、専用ファイルの指定と権限は [Q-031](261212-porter-packet-trace-discussion.md#q-031-専用ファイルの命名)、[Q-036](261212-porter-packet-trace-discussion.md#q-036-直接開く場合の指定方法)、[Q-037](261212-porter-packet-trace-discussion.md#q-037-専用ファイルの変更権限)、現行仕様との整合は [Q-024](261212-porter-packet-trace-discussion.md#q-024-実行中の設定の読み込み元) 〜 [Q-028](261212-porter-packet-trace-discussion.md#q-028-設定ファイルを使わないサービス)、設定の変更時点は [Q-008](261212-porter-packet-trace-discussion.md#q-008-指定の手段)、形式と解析方法は [Q-018](261212-porter-packet-trace-discussion.md#q-018-出力形式) 〜 [Q-020](261212-porter-packet-trace-discussion.md#q-020-pcapng-のリンク種別) |
+| 実現性・例外 | 確認済み | 計測開始は [Q-062](261212-porter-packet-trace-discussion.md#q-062-通信中の一秒の計測開始)、停滞時と終了時の扱いは [Q-056](261212-porter-packet-trace-discussion.md#q-056-書き出しが進まないときの扱い) 〜 [Q-059](261212-porter-packet-trace-discussion.md#q-059-記録終了の失敗の通知先)、終了待ちは [Q-050](261212-porter-packet-trace-discussion.md#q-050-終了時に書き込みが戻らない場合)、保存済みの世代と未出力分は [Q-041](261212-porter-packet-trace-discussion.md#q-041-保存先を変更する境界)、[Q-042](261212-porter-packet-trace-discussion.md#q-042-容量を引き下げたときの既存記録)、確認間隔と失敗時の扱いは [Q-032](261212-porter-packet-trace-discussion.md#q-032-変更の確認間隔) 〜 [Q-035](261212-porter-packet-trace-discussion.md#q-035-設定の復旧後の再開)、関連する回答は [Q-027](261212-porter-packet-trace-discussion.md#q-027-再読み込み時の不正な設定)、過負荷、出力障害、保存先の保護、終了時の扱いは [Q-009](261212-porter-packet-trace-discussion.md#q-009-記録領域が満杯のときの扱い) 〜 [Q-017](261212-porter-packet-trace-discussion.md#q-017-異常終了時の記録の保全) |
+| 受入条件・検証 | 確認済み | しきい値と計測開始は [Q-060](261212-porter-packet-trace-discussion.md#q-060-送出を抑制する使用率) 〜 [Q-062](261212-porter-packet-trace-discussion.md#q-062-通信中の一秒の計測開始)、停止と復旧の判定は [Q-056](261212-porter-packet-trace-discussion.md#q-056-書き出しが進まないときの扱い) 〜 [Q-059](261212-porter-packet-trace-discussion.md#q-059-記録終了の失敗の通知先)、測定条件は [Q-052](261212-porter-packet-trace-discussion.md#q-052-低下率を判定する測定条件)、[Q-053](261212-porter-packet-trace-discussion.md#q-053-性能測定での無効状態)、再送と時刻は [Q-046](261212-porter-packet-trace-discussion.md#q-046-再送の集計根拠)、[Q-047](261212-porter-packet-trace-discussion.md#q-047-観測時刻の基準)。下記の検証案と [Q-021](261212-porter-packet-trace-discussion.md#q-021-性能の受入条件) の低下率の上限を [Q-030](261212-porter-packet-trace-discussion.md#q-030-無効時に許容する低下率) で確認しました。 |
 
 ## 質問一覧
 
-各 Q の本文は検討用 Markdown にあります。
+版 9 で全 62 件の回答を検証しました。各判断の反映先を次の表に示します。
+
+Table: 版 9 の質問と関連する判断
 
 | Q-ID | 論点 | 状態 | 依存・関連 | 反映先の決定 |
 | --- | --- | --- | --- | --- |
-| [Q-001](261212-porter-packet-trace-discussion.md#q-001-記録対象の範囲) | 記録対象の範囲 | 未回答 | Q-002、Q-003 | 未反映 |
-| [Q-002](261212-porter-packet-trace-discussion.md#q-002-記録する位置) | 記録する位置 | 未回答 | Q-001、Q-005 | 未反映 |
-| [Q-003](261212-porter-packet-trace-discussion.md#q-003-出力形式) | 出力形式 | 未回答 | Q-004、Q-012 | 未反映 |
-| [Q-004](261212-porter-packet-trace-discussion.md#q-004-pcapng-のリンク種別) | pcapng のリンク種別 | 未回答 | Q-003 に依存 | 未反映 |
-| [Q-005](261212-porter-packet-trace-discussion.md#q-005-詳細度の指定の軸) | 詳細度の指定の軸 | 未回答 | Q-002、Q-006 | 未反映 |
-| [Q-006](261212-porter-packet-trace-discussion.md#q-006-指定の手段) | 指定の手段 | 未回答 | Q-005、Q-013 | 未反映 |
-| [Q-007](261212-porter-packet-trace-discussion.md#q-007-記録領域が満杯のときの扱い) | 記録領域が満杯のときの扱い | 未回答 | Q-010、Q-014 | 未反映 |
-| [Q-008](261212-porter-packet-trace-discussion.md#q-008-出力ファイルの単位) | 出力ファイルの単位 | 未回答 | Q-009 | 未反映 |
-| [Q-009](261212-porter-packet-trace-discussion.md#q-009-ファイルの切り替えと容量の上限) | ファイルの切り替えと容量の上限 | 未回答 | Q-008 | 未反映 |
-| [Q-010](261212-porter-packet-trace-discussion.md#q-010-異常終了時の記録の保全) | 異常終了時の記録の保全 | 未回答 | Q-007 | 未反映 |
-| [Q-011](261212-porter-packet-trace-discussion.md#q-011-部品の配置先) | 部品の配置先 | 未回答 | Q-001 | 未反映 |
-| [Q-012](261212-porter-packet-trace-discussion.md#q-012-分析用の付属物) | 分析用の付属物 | 未回答 | Q-003、Q-004 | 未反映 |
-| [Q-013](261212-porter-packet-trace-discussion.md#q-013-機能仕様での扱い) | 機能仕様での扱い | 未回答 | Q-006 | 未反映 |
-| [Q-014](261212-porter-packet-trace-discussion.md#q-014-性能の受入条件) | 性能の受入条件 | 未回答 | Q-003、Q-007、Q-012 | 未反映 |
+| [Q-001](261212-porter-packet-trace-discussion.md#q-001-送受信を数える単位) | 送受信を数える単位 | 解決済み | [Q-002](261212-porter-packet-trace-discussion.md#q-002-記録対象の範囲)、[Q-003](261212-porter-packet-trace-discussion.md#q-003-メタデータで追える範囲) | LADR-003 |
+| [Q-002](261212-porter-packet-trace-discussion.md#q-002-記録対象の範囲) | 記録対象の範囲 | 解決済み | [Q-001](261212-porter-packet-trace-discussion.md#q-001-送受信を数える単位)、[Q-003](261212-porter-packet-trace-discussion.md#q-003-メタデータで追える範囲) | LADR-003 |
+| [Q-003](261212-porter-packet-trace-discussion.md#q-003-メタデータで追える範囲) | メタデータで追える範囲 | 解決済み | [Q-001](261212-porter-packet-trace-discussion.md#q-001-送受信を数える単位)、[Q-005](261212-porter-packet-trace-discussion.md#q-005-詳細度の指定の軸)、[Q-011](261212-porter-packet-trace-discussion.md#q-011-記録の欠落の通知) | LADR-003 |
+| [Q-004](261212-porter-packet-trace-discussion.md#q-004-初期状態) | 初期状態 | 解決済み | [Q-005](261212-porter-packet-trace-discussion.md#q-005-詳細度の指定の軸)、[Q-008](261212-porter-packet-trace-discussion.md#q-008-指定の手段) | LADR-004 |
+| [Q-005](261212-porter-packet-trace-discussion.md#q-005-詳細度の指定の軸) | 詳細度の指定の軸 | 解決済み | [Q-007](261212-porter-packet-trace-discussion.md#q-007-記録する位置)、[Q-004](261212-porter-packet-trace-discussion.md#q-004-初期状態)、[Q-006](261212-porter-packet-trace-discussion.md#q-006-本文を保存できる種別) | LADR-004 |
+| [Q-006](261212-porter-packet-trace-discussion.md#q-006-本文を保存できる種別) | 本文を保存できる種別 | 解決済み | [Q-007](261212-porter-packet-trace-discussion.md#q-007-記録する位置)、[Q-005](261212-porter-packet-trace-discussion.md#q-005-詳細度の指定の軸)、[Q-013](261212-porter-packet-trace-discussion.md#q-013-記録ファイルの保護) | LADR-004 |
+| [Q-007](261212-porter-packet-trace-discussion.md#q-007-記録する位置) | 記録する位置 | 解決済み | [Q-005](261212-porter-packet-trace-discussion.md#q-005-詳細度の指定の軸)、[Q-004](261212-porter-packet-trace-discussion.md#q-004-初期状態)、[Q-006](261212-porter-packet-trace-discussion.md#q-006-本文を保存できる種別) | LADR-004 |
+| [Q-008](261212-porter-packet-trace-discussion.md#q-008-指定の手段) | 指定の手段 | 解決済み | [Q-005](261212-porter-packet-trace-discussion.md#q-005-詳細度の指定の軸)、[Q-012](261212-porter-packet-trace-discussion.md#q-012-出力ファイルの単位)、[Q-004](261212-porter-packet-trace-discussion.md#q-004-初期状態) | LADR-005 |
+| [Q-009](261212-porter-packet-trace-discussion.md#q-009-記録領域が満杯のときの扱い) | 記録領域が満杯のときの扱い | 解決済み | [Q-010](261212-porter-packet-trace-discussion.md#q-010-出力障害時の通信)、[Q-011](261212-porter-packet-trace-discussion.md#q-011-記録の欠落の通知) | LADR-006 |
+| [Q-010](261212-porter-packet-trace-discussion.md#q-010-出力障害時の通信) | 出力障害時の通信 | 解決済み | [Q-009](261212-porter-packet-trace-discussion.md#q-009-記録領域が満杯のときの扱い)、[Q-015](261212-porter-packet-trace-discussion.md#q-015-ファイルの切り替えと容量の上限)、[Q-011](261212-porter-packet-trace-discussion.md#q-011-記録の欠落の通知) | LADR-006 |
+| [Q-011](261212-porter-packet-trace-discussion.md#q-011-記録の欠落の通知) | 記録の欠落の通知 | 解決済み | [Q-009](261212-porter-packet-trace-discussion.md#q-009-記録領域が満杯のときの扱い)、[Q-010](261212-porter-packet-trace-discussion.md#q-010-出力障害時の通信)、[Q-021](261212-porter-packet-trace-discussion.md#q-021-性能の受入条件) | LADR-006 |
+| [Q-012](261212-porter-packet-trace-discussion.md#q-012-出力ファイルの単位) | 出力ファイルの単位 | 解決済み | [Q-015](261212-porter-packet-trace-discussion.md#q-015-ファイルの切り替えと容量の上限)、[Q-013](261212-porter-packet-trace-discussion.md#q-013-記録ファイルの保護) | LADR-007 |
+| [Q-013](261212-porter-packet-trace-discussion.md#q-013-記録ファイルの保護) | 記録ファイルの保護 | 解決済み | [Q-012](261212-porter-packet-trace-discussion.md#q-012-出力ファイルの単位)、[Q-010](261212-porter-packet-trace-discussion.md#q-010-出力障害時の通信)、[Q-014](261212-porter-packet-trace-discussion.md#q-014-保存先の閲覧権限) | LADR-007 |
+| [Q-014](261212-porter-packet-trace-discussion.md#q-014-保存先の閲覧権限) | 保存先の閲覧権限 | 解決済み | [Q-006](261212-porter-packet-trace-discussion.md#q-006-本文を保存できる種別)、[Q-010](261212-porter-packet-trace-discussion.md#q-010-出力障害時の通信)、[Q-013](261212-porter-packet-trace-discussion.md#q-013-記録ファイルの保護) | LADR-007 |
+| [Q-015](261212-porter-packet-trace-discussion.md#q-015-ファイルの切り替えと容量の上限) | ファイルの切り替えと容量の上限 | 解決済み | [Q-012](261212-porter-packet-trace-discussion.md#q-012-出力ファイルの単位)、[Q-010](261212-porter-packet-trace-discussion.md#q-010-出力障害時の通信) | LADR-007 |
+| [Q-016](261212-porter-packet-trace-discussion.md#q-016-正常終了時の未出力分) | 正常終了時の未出力分 | 解決済み | [Q-017](261212-porter-packet-trace-discussion.md#q-017-異常終了時の記録の保全)、[Q-011](261212-porter-packet-trace-discussion.md#q-011-記録の欠落の通知) | LADR-008 |
+| [Q-017](261212-porter-packet-trace-discussion.md#q-017-異常終了時の記録の保全) | 異常終了時の記録の保全 | 解決済み | [Q-011](261212-porter-packet-trace-discussion.md#q-011-記録の欠落の通知)、[Q-016](261212-porter-packet-trace-discussion.md#q-016-正常終了時の未出力分) | LADR-008 |
+| [Q-018](261212-porter-packet-trace-discussion.md#q-018-出力形式) | 出力形式 | 解決済み | [Q-020](261212-porter-packet-trace-discussion.md#q-020-pcapng-のリンク種別)、[Q-019](261212-porter-packet-trace-discussion.md#q-019-分析用の付属物)、[Q-021](261212-porter-packet-trace-discussion.md#q-021-性能の受入条件) | LADR-009 |
+| [Q-019](261212-porter-packet-trace-discussion.md#q-019-分析用の付属物) | 分析用の付属物 | 解決済み | [Q-018](261212-porter-packet-trace-discussion.md#q-018-出力形式)、[Q-020](261212-porter-packet-trace-discussion.md#q-020-pcapng-のリンク種別)、[Q-003](261212-porter-packet-trace-discussion.md#q-003-メタデータで追える範囲)、[Q-011](261212-porter-packet-trace-discussion.md#q-011-記録の欠落の通知) | LADR-009 |
+| [Q-020](261212-porter-packet-trace-discussion.md#q-020-pcapng-のリンク種別) | pcapng のリンク種別 | 解決済み | [Q-018](261212-porter-packet-trace-discussion.md#q-018-出力形式)、[Q-019](261212-porter-packet-trace-discussion.md#q-019-分析用の付属物) | LADR-009 |
+| [Q-021](261212-porter-packet-trace-discussion.md#q-021-性能の受入条件) | 性能の受入条件 | 解決済み | [Q-005](261212-porter-packet-trace-discussion.md#q-005-詳細度の指定の軸)、[Q-009](261212-porter-packet-trace-discussion.md#q-009-記録領域が満杯のときの扱い)、[Q-011](261212-porter-packet-trace-discussion.md#q-011-記録の欠落の通知) | LADR-010 |
+| [Q-022](261212-porter-packet-trace-discussion.md#q-022-部品の配置先) | 部品の配置先 | 解決済み | [Q-018](261212-porter-packet-trace-discussion.md#q-018-出力形式)、[Q-009](261212-porter-packet-trace-discussion.md#q-009-記録領域が満杯のときの扱い) | LADR-011 |
+| [Q-023](261212-porter-packet-trace-discussion.md#q-023-機能仕様での扱い) | 機能仕様での扱い | 解決済み | [Q-002](261212-porter-packet-trace-discussion.md#q-002-記録対象の範囲)、[Q-008](261212-porter-packet-trace-discussion.md#q-008-指定の手段) | LADR-012 |
+| [Q-024](261212-porter-packet-trace-discussion.md#q-024-実行中の設定の読み込み元) | 実行中の設定の読み込み元 | 解決済み | [Q-008](261212-porter-packet-trace-discussion.md#q-008-指定の手段) | LADR-005 |
+| [Q-025](261212-porter-packet-trace-discussion.md#q-025-変更を反映する契機) | 変更を反映する契機 | 解決済み | [Q-008](261212-porter-packet-trace-discussion.md#q-008-指定の手段) | LADR-005 |
+| [Q-026](261212-porter-packet-trace-discussion.md#q-026-構成変更用の-cli) | 構成変更用の CLI | 解決済み | [Q-008](261212-porter-packet-trace-discussion.md#q-008-指定の手段) | LADR-005 |
+| [Q-027](261212-porter-packet-trace-discussion.md#q-027-再読み込み時の不正な設定) | 再読み込み時の不正な設定 | 解決済み | [Q-008](261212-porter-packet-trace-discussion.md#q-008-指定の手段) | LADR-013 |
+| [Q-028](261212-porter-packet-trace-discussion.md#q-028-設定ファイルを使わないサービス) | 設定ファイルを使わないサービス | 解決済み | [Q-008](261212-porter-packet-trace-discussion.md#q-008-指定の手段) | LADR-005 |
+| [Q-029](261212-porter-packet-trace-discussion.md#q-029-本文の保存を許可できる制御種別) | 本文の保存を許可できる制御種別 | 解決済み | [Q-006](261212-porter-packet-trace-discussion.md#q-006-本文を保存できる種別) | LADR-004 |
+| [Q-030](261212-porter-packet-trace-discussion.md#q-030-無効時に許容する低下率) | 無効時に許容する低下率 | 解決済み | [Q-021](261212-porter-packet-trace-discussion.md#q-021-性能の受入条件) | LADR-010 |
+| [Q-031](261212-porter-packet-trace-discussion.md#q-031-専用ファイルの命名) | 専用ファイルの命名 | 解決済み | [Q-024](261212-porter-packet-trace-discussion.md#q-024-実行中の設定の読み込み元) | LADR-005 |
+| [Q-032](261212-porter-packet-trace-discussion.md#q-032-変更の確認間隔) | 変更の確認間隔 | 解決済み | [Q-025](261212-porter-packet-trace-discussion.md#q-025-変更を反映する契機) | LADR-005 |
+| [Q-033](261212-porter-packet-trace-discussion.md#q-033-直前の設定を維持する条件) | 直前の設定を維持する条件 | 解決済み | [Q-027](261212-porter-packet-trace-discussion.md#q-027-再読み込み時の不正な設定) | LADR-013 |
+| [Q-034](261212-porter-packet-trace-discussion.md#q-034-旧設定を維持する時間) | 旧設定を維持する時間 | 解決済み | [Q-027](261212-porter-packet-trace-discussion.md#q-027-再読み込み時の不正な設定) | LADR-013 |
+| [Q-035](261212-porter-packet-trace-discussion.md#q-035-設定の復旧後の再開) | 設定の復旧後の再開 | 解決済み | [Q-027](261212-porter-packet-trace-discussion.md#q-027-再読み込み時の不正な設定) | LADR-013 |
+| [Q-036](261212-porter-packet-trace-discussion.md#q-036-直接開く場合の指定方法) | 直接開く場合の指定方法 | 解決済み | [Q-028](261212-porter-packet-trace-discussion.md#q-028-設定ファイルを使わないサービス) | LADR-014 |
+| [Q-037](261212-porter-packet-trace-discussion.md#q-037-専用ファイルの変更権限) | 専用ファイルの変更権限 | 解決済み | [Q-024](261212-porter-packet-trace-discussion.md#q-024-実行中の設定の読み込み元) | LADR-005 |
+| [Q-038](261212-porter-packet-trace-discussion.md#q-038-実行中に変更できる項目) | 実行中に変更できる項目 | 解決済み | [Q-025](261212-porter-packet-trace-discussion.md#q-025-変更を反映する契機) | LADR-005 |
+| [Q-039](261212-porter-packet-trace-discussion.md#q-039-引数の省略と既存コードの互換性) | 引数の省略と既存コードの互換性 | 解決済み | [Q-036](261212-porter-packet-trace-discussion.md#q-036-直接開く場合の指定方法) | LADR-014 |
+| [Q-040](261212-porter-packet-trace-discussion.md#q-040-末尾が-jsonc-以外のファイル名) | 末尾が jsonc 以外のファイル名 | 解決済み | [Q-031](261212-porter-packet-trace-discussion.md#q-031-専用ファイルの命名) | LADR-005 |
+| [Q-041](261212-porter-packet-trace-discussion.md#q-041-保存先を変更する境界) | 保存先を変更する境界 | 解決済み | [Q-038](261212-porter-packet-trace-discussion.md#q-038-実行中に変更できる項目) | LADR-007 |
+| [Q-042](261212-porter-packet-trace-discussion.md#q-042-容量を引き下げたときの既存記録) | 容量を引き下げたときの既存記録 | 解決済み | [Q-038](261212-porter-packet-trace-discussion.md#q-038-実行中に変更できる項目) | LADR-007 |
+| [Q-043](261212-porter-packet-trace-discussion.md#q-043-ファイル容量の指定) | ファイル容量の指定 | 解決済み | [Q-015](261212-porter-packet-trace-discussion.md#q-015-ファイルの切り替えと容量の上限) | LADR-007 |
+| [Q-044](261212-porter-packet-trace-discussion.md#q-044-保存世代数の指定) | 保存世代数の指定 | 解決済み | [Q-015](261212-porter-packet-trace-discussion.md#q-015-ファイルの切り替えと容量の上限) | LADR-007 |
+| [Q-045](261212-porter-packet-trace-discussion.md#q-045-未出力の記録のメモリ上限) | 未出力の記録のメモリ上限 | 解決済み | [Q-009](261212-porter-packet-trace-discussion.md#q-009-記録領域が満杯のときの扱い) | LADR-006 |
+| [Q-046](261212-porter-packet-trace-discussion.md#q-046-再送の集計根拠) | 再送の集計根拠 | 解決済み | [Q-019](261212-porter-packet-trace-discussion.md#q-019-分析用の付属物) | LADR-009 |
+| [Q-047](261212-porter-packet-trace-discussion.md#q-047-観測時刻の基準) | 観測時刻の基準 | 解決済み | [Q-003](261212-porter-packet-trace-discussion.md#q-003-メタデータで追える範囲) | LADR-003 |
+| [Q-048](261212-porter-packet-trace-discussion.md#q-048-未出力の記録に使う既定容量) | 未出力の記録に使う既定容量 | 解決済み | [Q-045](261212-porter-packet-trace-discussion.md#q-045-未出力の記録のメモリ上限) | LADR-006 |
+| [Q-049](261212-porter-packet-trace-discussion.md#q-049-先頭だけを記録する長さ) | 先頭だけを記録する長さ | 解決済み | [Q-005](261212-porter-packet-trace-discussion.md#q-005-詳細度の指定の軸) | LADR-004 |
+| [Q-050](261212-porter-packet-trace-discussion.md#q-050-終了時に書き込みが戻らない場合) | 終了時に書き込みが戻らない場合 | 解決済み | [Q-016](261212-porter-packet-trace-discussion.md#q-016-正常終了時の未出力分) | LADR-008 |
+| [Q-051](261212-porter-packet-trace-discussion.md#q-051-未知の記録形式の扱い) | 未知の記録形式の扱い | 解決済み | [Q-020](261212-porter-packet-trace-discussion.md#q-020-pcapng-のリンク種別) | LADR-009 |
+| [Q-052](261212-porter-packet-trace-discussion.md#q-052-低下率を判定する測定条件) | 低下率を判定する測定条件 | 解決済み | [Q-030](261212-porter-packet-trace-discussion.md#q-030-無効時に許容する低下率) | LADR-010 |
+| [Q-053](261212-porter-packet-trace-discussion.md#q-053-性能測定での無効状態) | 性能測定での無効状態 | 解決済み | [Q-030](261212-porter-packet-trace-discussion.md#q-030-無効時に許容する低下率) | LADR-010 |
+| [Q-054](261212-porter-packet-trace-discussion.md#q-054-満杯時の記録の優先順位) | 満杯時の記録の優先順位 | 解決済み | [Q-009](261212-porter-packet-trace-discussion.md#q-009-記録領域が満杯のときの扱い)、[Q-048](261212-porter-packet-trace-discussion.md#q-048-未出力の記録に使う既定容量) | LADR-006 |
+| [Q-055](261212-porter-packet-trace-discussion.md#q-055-抑制する通信の範囲) | 抑制する通信の範囲 | 解決済み | [Q-048](261212-porter-packet-trace-discussion.md#q-048-未出力の記録に使う既定容量)、[Q-054](261212-porter-packet-trace-discussion.md#q-054-満杯時の記録の優先順位) | LADR-006 |
+| [Q-056](261212-porter-packet-trace-discussion.md#q-056-書き出しが進まないときの扱い) | 書き出しが進まないときの扱い | 解決済み | [Q-010](261212-porter-packet-trace-discussion.md#q-010-出力障害時の通信)、[Q-011](261212-porter-packet-trace-discussion.md#q-011-記録の欠落の通知)、[Q-054](261212-porter-packet-trace-discussion.md#q-054-満杯時の記録の優先順位) | LADR-006 |
+| [Q-057](261212-porter-packet-trace-discussion.md#q-057-通信中の書き出し待ちの上限) | 通信中の書き出し待ちの上限 | 解決済み | [Q-056](261212-porter-packet-trace-discussion.md#q-056-書き出しが進まないときの扱い) | LADR-006 |
+| [Q-058](261212-porter-packet-trace-discussion.md#q-058-正常終了時の待ち時間の起点) | 正常終了時の待ち時間の起点 | 解決済み | [Q-016](261212-porter-packet-trace-discussion.md#q-016-正常終了時の未出力分)、[Q-050](261212-porter-packet-trace-discussion.md#q-050-終了時に書き込みが戻らない場合) | LADR-008 |
+| [Q-059](261212-porter-packet-trace-discussion.md#q-059-記録終了の失敗の通知先) | 記録終了の失敗の通知先 | 解決済み | [Q-010](261212-porter-packet-trace-discussion.md#q-010-出力障害時の通信)、[Q-050](261212-porter-packet-trace-discussion.md#q-050-終了時に書き込みが戻らない場合)、[Q-058](261212-porter-packet-trace-discussion.md#q-058-正常終了時の待ち時間の起点) | LADR-008 |
+| [Q-060](261212-porter-packet-trace-discussion.md#q-060-送出を抑制する使用率) | 送出を抑制する使用率 | 解決済み | [Q-055](261212-porter-packet-trace-discussion.md#q-055-抑制する通信の範囲) | LADR-006 |
+| [Q-061](261212-porter-packet-trace-discussion.md#q-061-送出の抑制を解除する使用率) | 送出の抑制を解除する使用率 | 解決済み | [Q-055](261212-porter-packet-trace-discussion.md#q-055-抑制する通信の範囲)、[Q-060](261212-porter-packet-trace-discussion.md#q-060-送出を抑制する使用率) | LADR-006 |
+| [Q-062](261212-porter-packet-trace-discussion.md#q-062-通信中の一秒の計測開始) | 通信中の一秒の計測開始 | 解決済み | [Q-055](261212-porter-packet-trace-discussion.md#q-055-抑制する通信の範囲)、[Q-056](261212-porter-packet-trace-discussion.md#q-056-書き出しが進まないときの扱い)、[Q-057](261212-porter-packet-trace-discussion.md#q-057-通信中の書き出し待ちの上限) | LADR-006 |
 
 ## 対象成果物と合意版
 
 最終決定事項 (最終仕様) の設計書: `261212-porter-packet-trace-design.md`
 
-検討用 Markdown の合意版 (第 1 ゲート): 未確定 (残懸念なし確認時に確定)
+検討用 Markdown の合意版 (第 1 ゲート): 版 9
 
 最終仕様 (design.md) の合意版 (第 2 ゲート): 未承認
 
-更新予定の成果物: 未確定
+更新予定の成果物: porter の機能仕様、構成と CLI、公開 API と呼び出し元、送受信処理、記録と解析の部品、テスト、利用者向け文書 (作業 WBS の 4.1 〜 4.10)
 
-受入条件: 未確定
+無効時は変更前からのスループット低下率が 3% 以下なら合格とし、有効時は測定結果を報告します。以下を受入条件とします。
+
+Table: 通信記録の受入条件と検証方法
+
+| 条件 | 確認方法 |
+| --- | --- |
+| 公開 API と設定名 | 6 引数で再ビルドし、パスと NULL の両方を検証する。east.json と east.jsonc が同じ専用ファイルを参照することを確認する |
+| 容量と世代管理 | 既定の 64 MB と 10 世代、保存先変更前後の振り分け、上限引き下げ後の次の切り替えでの削除を検証する |
+| 再送と時刻 | 初回の複数経路送出を再送に含めず、印のある送信を経路別に照合する。UTC とプロセス内の経過時間を読み戻す |
+| UDP の一括送信と TCP の分割読み取り | 既知の送受信件数を記録と照合し、二重計上や未完了の送信を成功とする誤りを検出する |
+| 再送、複数経路、検証失敗 | 同じ通番を含む試験データで経路と送出を区別し、受信後の破棄と記録の欠落を区別できるか調べる |
+| 無効時と各詳細度 | 既知の目印を含む本文で保存範囲を検査する。先頭 N バイトの指定では N の前後と空の本文を試す。鍵や許可していない平文が含まれないことを確認する |
+| 再読み込みの失敗 | 1 秒ごとの確認、初回失敗から 5 秒の期限、再失敗時の期限維持、権限拒否時の即時停止、復旧通知と自動再開を確認する |
+| 実行中の設定変更 | 記録の開始と停止、詳細度の切り替え、構文エラー、対象外サービスの動作を確認する |
+| 送出抑制と解除 | 抑制 (80%) と解除 (50%) のしきい値の直前、一致、直後を試す。満杯に達しないまま出力が止まる場合と、別の理由で抑制が続く場合を確認する |
+| 記録領域の満杯 | 既定の 16 MB で低速な出力と出力の停止を分けて再現し、送受信の抑制と解除、制御通信、UDP の受信損失、記録の欠落を別々に確認する |
+| 終了時の出力停滞 | 受付終了から合計 1 秒で記録の終了を失敗とし、通信の戻り値と通知に影響せず、既存ログに失敗が残ることを確認する。処理中の資源を解放しないことも確認する |
+| 未対応の記録形式 | 対応版の間に未知の版を挟み、読み飛ばした件数と不完全な集計の表示、後続の解析を確認する |
+| 出力遅延、容量不足、権限不足、同名ファイル | 通信結果、停止通知、欠落件数、既存ファイルの内容を確認する |
+| 正常終了と異常終了 | 未出力件数と終了時間を測り、末尾を切ったファイルで完全な記録と不完全な記録を判別できるか調べる |
+| 解析と性能 | Linux と Windows で記録を読み比べる。通信条件と出力先をそろえ、変更前、無効時、各詳細度のスループットと記録の欠落率を併記する |
+
+性能は p1 と p5 のそれぞれでパス未指定と設定監視中の無効状態を測り、4 条件すべてで中央値が変更前の 97% 以上であることを確認します。
 
 ## 経緯
+
+Table: 案件の進行記録
 
 | 日時 (JST) | 出来事 | 内容・参照先 |
 | --- | --- | --- |
 | 2026-12-12 07:21 | 案件の開始 | 全体管理文書、検討用 Markdown (版 1、Q-001 から Q-014)、簡易 ADR (LADR-001) を作成 |
+| 2026-12-12 15:50:12 | 検討再開 | ユーザーの依頼により、質問前に 3 文書を見直す |
+| 2026-12-12 15:51:34 | ユーザーの補足 | 回答前の質問と選択肢の全面再生成を許可 |
+| 2026-12-12 15:53:26 | ユーザーの補足 | 確認前のため、質問番号を含めて全面的に再構成 |
+| 2026-12-12 15:55:59 | 版 2 の作成 | 23 問に再構成し、質問一覧と検証案を更新。回答はすべて未記入 |
+| 2026-12-12 16:07:09 | 回答受付 | 版 2 の 23 問に対する保存済みの回答を確認 |
+| 2026-12-12 16:10:03 | 版 3 の作成 | 23 件の回答を LADR-003 〜 LADR-012 に反映し、7 問を追加 |
+| 2026-12-12 16:18:08 | 回答受付 | 追加 7 問の回答を確認 |
+| 2026-12-12 16:19:50 | 版 4 の作成 | 6 件を決定事項に反映。再読み込み失敗時の扱いを含む 8 問を追加 |
+| 2026-12-12 16:23:11 | 回答受付 | 追加 8 問の回答を確認 |
+| 2026-12-12 16:25:11 | 版 5 の作成 | 再読み込みの猶予と復旧条件を LADR-013 に記録。公開 API の互換性など 9 問を追加 |
+| 2026-12-12 16:32:17 | 回答受付 | 保存済みの 9 件の回答と補足を確認 |
+| 2026-12-12 16:34:13 | 版 6 の作成 | 47 件の判断を解決済みとし、容量、終了時の動作、解析、性能について 6 問を追加 |
+| 2026-12-12 16:38:00 | 回答受付 | 6 問の回答と補足を確認 |
+| 2026-12-12 16:40:04 | 版 7 の作成 | 満杯時の扱いを再検討し、通信の抑制と終了時の期限について 6 問を追加 |
+| 2026-12-12 16:45:30 | 回答受付 | 追加 6 問の回答と補足を確認 |
+| 2026-12-12 16:46:52 | 版 8 の作成 | 59 件の回答を反映し、抑制と解除のしきい値、計測開始について 3 問を追加 |
+| 2026-12-12 16:49:40 | 回答受付 | しきい値と計測開始の回答 3 件を確認 |
+| 2026-12-12 16:50:11 | 版 9 の作成 | 62 件の回答を反映し、しきい値と計測開始を LADR-006 に記録 |
+| 2026-12-12 16:50:28 | 第 1 ゲート通過 | 6 観点と全 62 件の回答を簡易 ADR の 14 項目と照合し、版 9 を合意版に確定 |
+| 2026-12-12 16:52:03 | 最終仕様作成 | 前提合意版 9 に基づき最終仕様を作成 |
+| 2026-12-12 16:52:38 | 第 2 ゲートの承認待ち | 最終仕様と受入条件の照合を完了 |
 
 ## 反映と検証の記録
 
-未着手。作業後の対応箇所、検証結果、未完了項目を記録します。
+前提合意版 9 と最終仕様の受入条件を照合しました。全 62 件の選択、評価、決定事項との対応、4 文書のリンクと Markdown の整形を確認しました。実装と動作検証は未着手です。
