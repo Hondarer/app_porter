@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-13 10:39:43 JST
+最終更新日時: 2026-12-13 10:45:36 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -16,7 +16,7 @@
 
 検討用 Markdown の版: 22
 
-状態: 合意済み (版 22 で第 1 ゲートを通過。最終仕様の再承認待ち)
+状態: 実施中 (前提合意版 22 の最終仕様を承認済み)
 
 ## 作業 WBS と進捗管理
 
@@ -50,24 +50,27 @@
 - ✅ 2. 前提合意と残懸念の解消 (第 1 ゲート: 最終仕様作成への着手。版 14 での通過を版 15 の質問の追加で取り消し、版 16 で再び通過)
     - ✅ 2.1. 全論点に対する未解決事項および質問の解消確認
     - ✅ 2.2. 方針・前提条件の合意確定 (簡易 ADR の決定事項と、根拠となった解決済み Q の回答またはユーザーの明示的な指示との一致を確認し、懸念がないことをもってフェーズ 2 へ着手)
-- 🚫 3. 最終決定事項 (最終仕様) の作成と承認の受付
+- ✅ 3. 最終決定事項 (最終仕様) の作成と承認の受付
     - ✅ 3.1. `261212-porter-packet-trace-design.md` の作成 (版 14 の回答と、下記の「最終仕様の改訂で反映する修正」を反映して改める。版 9 で作成済み。版 10 から版 13 の回答を反映して改める。`docs/protocol.md` とプロトコルの実装、cplat の所有者だけが読み書きできるファイルの API と mock を成果物の表に加える、Wireshark の Lua の解析器と `tshark` のテスト、CI のコンテナーへの `tshark` の追加も加える)。版 14 の回答と修正 13 件は反映済み (Fable、2026-12-13 08:36)。版 15 と版 16 の回答 (CLI の対象の指定、クリアと無効化、再試行) も反映済み
     - ✅ 3.2. 最終仕様における受入条件と整合性の確認 (Fable による改訂版のレビューを含む)。Fable のレビューで A 5 件、B 11 件、C 11 件の指摘を受け、判断が要る点を版 14 の質問にし、質問なしで反映できる修正を下記の「最終仕様の改訂で反映する修正」に記録
     - ✅ 3.3. 第 2 ゲート (前提合意版 16 の最終仕様を 2026-12-13 09:14:22 JST に承認)
-    - 🚫 3.4. 第 2 ゲートの再承認 (前提合意版 22。プロセスの終了時の扱い (Q-116 から Q-118)、close の打ち切りの方式 (Q-119 から Q-124、最長 2 秒、64 KiB ごとにフラグを確かめる)、複数のサービスを閉じる場合の記載を加えたため。ユーザーの承認待ち) ← **CURRENT**
-- ⏸️ 4. 承認された最終仕様に従った作業の実施
+    - ✅ 3.4. 第 2 ゲートの再承認 (前提合意版 22。プロセスの終了時の扱い (Q-116 から Q-118)、close の打ち切りの方式 (Q-119 から Q-124、最長 2 秒、64 KiB ごとにフラグを確かめる)、複数のサービスを閉じる場合の記載を加えたため。2026-12-13 10:45:19 JST に承認)
+- 🔁️ 4. 承認された最終仕様に従った作業の実施
     - ✅ 4.0. 着手前の確認: (1) 再送の DATA の本文を平文で記録できるか (送信ウィンドウが保持する本文の形)。できない場合は、平文の指定のときの再送の扱いを最終仕様に加えて承認を受け直す。(2) Linux で、切り離したトレースのスレッドが動いたままプロセスが終了する場合の動作 (結果: (1) は記録でき仕様の変更は不要。(2) は [Q-116](261212-porter-packet-trace-discussion.md#q-116-プロセスの終了時に残ったトレースのスレッドの扱い) から [Q-118](261212-porter-packet-trace-discussion.md#q-118-プロセスの終了時の未出力の記録の喪失) の回答 (2026-12-13 09:25:36 JST 保存) で決まり、最終仕様を前提合意版 17 に改めた)
-    - ⏸️ 4.1. 独立した通信記録の機能仕様、docs/functional-spec/README.md、docs/functional-spec-guideline.md の主語表を更新
+    - 🔁️ 4.1. 独立した通信記録の機能仕様、docs/functional-spec/README.md、docs/functional-spec-guideline.md の主語表を更新 (ビルドを伴わないため P04 と並行。kiro-cli (auto) に依頼済み)
     - ⏸️ 4.2. 構成ファイルの仕様 (`docs/config.md`、`prod/sample-config/porter-services.jsonc`) と構成の解析 (`prod/libsrc/porter/protocol/config_*.c`) の更新
     - ⏸️ 4.2a. トレース専用ファイルの定期確認と対象サービスの設定を変更する CLI の実装 (prod/src/cmd/ 配下)
+    - ⏸️ 4.2b. プロトコルの版 6 (`docs/protocol.md`、`prod/include/porter/porter_const.h`、フロー制御の実装、`docs/interop-test.md`。理由の 1 バイト、破棄する組み合わせ、受信側と送信側の規則、RAW モードの扱い)
+    - ⏸️ 4.2c. cplat の 3 つの部品 (`CPLAT_FILE_OPEN_OWNER_ONLY`、所有者と権限の引き継ぎ、スレッドによるライブラリへの参照の保持) と、mock_cplat、testfw の mock、exportTest、api-cheatsheet、機能仕様の同期。P04 の cplat の段階 (段階 4 から 6) の後に行う
     - ⏸️ 4.3. 記録の保持とファイル出力の実装 (配置先は [Q-022](261212-porter-packet-trace-discussion.md#q-022-部品の配置先) で決定)
     - ⏸️ 4.4. 送受信の記録点の組み込み (`prod/libsrc/porter/infra/potr_socket_io.c`、`prod/libsrc/porter/protocol/packet_seal.c`、受信スレッドなど)。再送の印は封緘の関数の中では付けられないため、呼び出し元 (`thread/thread_recv_window.c` の NACK による再送、`thread/potr_send_thread.c` の TCP の送り直し) から渡す。`slot_send_packet()` は NACK と REJECT の送出にも使うため、DATA の再送だけに印を付ける
     - ⏸️ 4.5. potr_service_open() の 6 引数化、prod/ と test/ の呼び出し元の移行と再ビルド、prod/include/、test/src/libporter/exportTest/exportTest.cc、docs/api.md の同期 ([Q-039](261212-porter-packet-trace-discussion.md#q-039-引数の省略と既存コードの互換性))
     - ⏸️ 4.6. pcapng の形式仕様、解析手段、再送と記録欠落の集計ツールの作成 ([Q-019](261212-porter-packet-trace-discussion.md#q-019-分析用の付属物) で決定)
+    - ⏸️ 4.6a. CI のコンテナーの定義 (`/home/user/oracle-linux-container`) への `tshark` の追加
     - ⏸️ 4.7. 単体テストの追加 (`test/` 配下、付属のスクリプトは `bin_test/`)
     - ⏸️ 4.8. 正本ドキュメントおよびコード コメントへの永続的知見の反映 (`docs/architecture.md` など)
     - ⏸️ 4.9. 局所テスト (`make`、`make test`、`.warn` の確認) と、機能仕様の検査 (`python3 app/general/bin/check_functional_spec.py`)、`text_style_jp.py` の実施
-    - ⏸️ 4.10. 性能の測定 (`porter-bench`、`bin/porter_bench_ab.py`) と受入条件 ([Q-021](261212-porter-packet-trace-discussion.md#q-021-性能の受入条件)) への適合確認
+    - ⏸️ 4.10. 性能の測定 (porter-bench への専用ファイルのパスの引数の追加、`porter_bench_ab.py` の版ごとの引数と件数・回数の指定、`bin_test/test_porter_bench.py`、`docs/performance-measurement.md` を含む) (`porter-bench`、`bin/porter_bench_ab.py`) と受入条件 ([Q-021](261212-porter-packet-trace-discussion.md#q-021-性能の受入条件)) への適合確認
     - ⏸️ 4.11. 簡易 ADR (`261212-porter-packet-trace-lightadr.md`) の最終確認
     - ⏸️ 4.12. 残課題一覧 (`261212-porter-packet-trace-backlog.md`) の再構築と整理
 - ⏸️ 5. 成果物の承認の受付 (第 3 ゲート)
@@ -253,7 +256,7 @@ Table: 版 10 の質問
 
 検討用 Markdown の合意版 (第 1 ゲート): 版 22
 
-最終仕様 (design.md) の合意版 (第 2 ゲート): 前提合意版 16 で承認済み (2026-12-13 09:14:22 JST)
+最終仕様 (design.md) の合意版 (第 2 ゲート): 前提合意版 22 で承認済み (2026-12-13 10:45:19 JST)
 
 更新予定の成果物: porter の機能仕様、構成と CLI、公開 API と呼び出し元、送受信処理、記録と解析の部品、テスト、利用者向け文書 (作業 WBS の 4.1 〜 4.10)
 
@@ -644,6 +647,8 @@ Table: 案件の進行記録
 | 2026-12-13 10:29 | 版 21 の回答の検証と最終仕様の改訂 | Q-122 は A (1 秒で打ち切り、残りを捨てて件数を残す)、Q-123 は B (補足: プラス 1 秒程度待つ。最長 2 秒) でした (2026-12-13 10:28:52 JST 保存)。第 1 ゲートを通過とし、最終仕様を前提合意版 21 に改めました |
 | 2026-12-13 10:36 | close の方式の見解と版 22 の質問 | ユーザーの求めで close の方式への見解を示しました (欠けるのは終了の直前の記録であること、フラグを見る単位、複数のサービスを閉じる場合の合計)。指示により、フラグを見る単位を Q-124 にし、複数のサービスを閉じる場合の記載を決定として最終仕様と LADR-008 に反映しました |
 | 2026-12-13 10:39 | 版 22 の回答の検証と最終仕様の改訂 | Q-124 は B (64 KiB までまとめて書き込み、そのたびにフラグを見る) で、補足の実装の想定とも一致しました (2026-12-13 10:39:07 JST 保存)。第 1 ゲートを通過とし、最終仕様を前提合意版 22 に改めました |
+| 2026-12-13 10:45 | 第 2 ゲートの再承認 | ユーザーの指示 (「送受信トレースの最終仕様 (前提合意版 22) を承認します。」、2026-12-13 10:45:19 JST に受領) で、前提合意版 22 の最終仕様が承認されました。P04 が cplat の段階 4 から 6 を進めているため、cplat と porter のビルドを伴う作業は P04 の cplat の段階の後に順に行い、ビルドを伴わない文書の作業 (4.1) から着手します |
+| 2026-12-13 10:45 | 作業 WBS の見直し | 最終仕様の成果物の表に合わせ、プロトコルの版 6 (4.2b)、cplat の 3 つの部品 (4.2c。P04 の cplat の段階の後)、CI のコンテナーへの tshark の追加 (4.6a) を加え、4.10 に porter-bench の変更を明記しました。4.1 を kiro-cli (auto) に依頼しました |
 
 ## 反映と検証の記録
 
