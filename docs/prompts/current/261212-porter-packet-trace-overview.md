@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-13 09:14:22 JST
+最終更新日時: 2026-12-13 09:18:49 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -14,9 +14,9 @@
 
 検討 ID: 261212-porter-packet-trace
 
-検討用 Markdown の版: 16
+検討用 Markdown の版: 17
 
-状態: 実施中 (最終仕様を承認済み。着手前の確認中)
+状態: 実施中 (着手前の確認で版 17 の質問を追加。回答待ち)
 
 ## 作業 WBS と進捗管理
 
@@ -54,13 +54,13 @@
     - ✅ 3.1. `261212-porter-packet-trace-design.md` の作成 (版 14 の回答と、下記の「最終仕様の改訂で反映する修正」を反映して改める。版 9 で作成済み。版 10 から版 13 の回答を反映して改める。`docs/protocol.md` とプロトコルの実装、cplat の所有者だけが読み書きできるファイルの API と mock を成果物の表に加える、Wireshark の Lua の解析器と `tshark` のテスト、CI のコンテナーへの `tshark` の追加も加える)。版 14 の回答と修正 13 件は反映済み (Fable、2026-12-13 08:36)。版 15 と版 16 の回答 (CLI の対象の指定、クリアと無効化、再試行) も反映済み
     - ✅ 3.2. 最終仕様における受入条件と整合性の確認 (Fable による改訂版のレビューを含む)。Fable のレビューで A 5 件、B 11 件、C 11 件の指摘を受け、判断が要る点を版 14 の質問にし、質問なしで反映できる修正を下記の「最終仕様の改訂で反映する修正」に記録
     - ✅ 3.3. 第 2 ゲート (前提合意版 16 の最終仕様を 2026-12-13 09:14:22 JST に承認)
-- 🔁️ 4. 承認された最終仕様に従った作業の実施
-    - 🔁️ 4.0. 着手前の確認: (1) 再送の DATA の本文を平文で記録できるか (送信ウィンドウが保持する本文の形)。できない場合は、平文の指定のときの再送の扱いを最終仕様に加えて承認を受け直す。(2) Linux で、切り離したトレースのスレッドが動いたままプロセスが終了する場合の動作 (Fable に調査を依頼済み)
+- 🚫 4. 承認された最終仕様に従った作業の実施
+    - 🚫 4.0. 着手前の確認: (1) 再送の DATA の本文を平文で記録できるか (送信ウィンドウが保持する本文の形)。できない場合は、平文の指定のときの再送の扱いを最終仕様に加えて承認を受け直す。(2) Linux で、切り離したトレースのスレッドが動いたままプロセスが終了する場合の動作 (結果: (1) は記録でき仕様の変更は不要。(2) は仕様に記載がなく、[Q-116](261212-porter-packet-trace-discussion.md#q-116-プロセスの終了時に残ったトレースのスレッドの扱い) から [Q-118](261212-porter-packet-trace-discussion.md#q-118-プロセスの終了時の未出力の記録の喪失) の回答待ち。回答後に最終仕様を改め、承認を受け直す) ← **CURRENT**
     - ⏸️ 4.1. 独立した通信記録の機能仕様、docs/functional-spec/README.md、docs/functional-spec-guideline.md の主語表を更新
     - ⏸️ 4.2. 構成ファイルの仕様 (`docs/config.md`、`prod/sample-config/porter-services.jsonc`) と構成の解析 (`prod/libsrc/porter/protocol/config_*.c`) の更新
     - ⏸️ 4.2a. トレース専用ファイルの定期確認と対象サービスの設定を変更する CLI の実装 (prod/src/cmd/ 配下)
     - ⏸️ 4.3. 記録の保持とファイル出力の実装 (配置先は [Q-022](261212-porter-packet-trace-discussion.md#q-022-部品の配置先) で決定)
-    - ⏸️ 4.4. 送受信の記録点の組み込み (`prod/libsrc/porter/infra/potr_socket_io.c`、`prod/libsrc/porter/protocol/packet_seal.c`、受信スレッドなど)
+    - ⏸️ 4.4. 送受信の記録点の組み込み (`prod/libsrc/porter/infra/potr_socket_io.c`、`prod/libsrc/porter/protocol/packet_seal.c`、受信スレッドなど)。再送の印は封緘の関数の中では付けられないため、呼び出し元 (`thread/thread_recv_window.c` の NACK による再送、`thread/potr_send_thread.c` の TCP の送り直し) から渡す。`slot_send_packet()` は NACK と REJECT の送出にも使うため、DATA の再送だけに印を付ける
     - ⏸️ 4.5. potr_service_open() の 6 引数化、prod/ と test/ の呼び出し元の移行と再ビルド、prod/include/、test/src/libporter/exportTest/exportTest.cc、docs/api.md の同期 ([Q-039](261212-porter-packet-trace-discussion.md#q-039-引数の省略と既存コードの互換性))
     - ⏸️ 4.6. pcapng の形式仕様、解析手段、再送と記録欠落の集計ツールの作成 ([Q-019](261212-porter-packet-trace-discussion.md#q-019-分析用の付属物) で決定)
     - ⏸️ 4.7. 単体テストの追加 (`test/` 配下、付属のスクリプトは `bin_test/`)
@@ -103,7 +103,7 @@ Table: 要件を確定するための確認状況
 | 範囲・境界 | 確認済み | 対話での追加の指示 (CLI のクリアと無効化) は、両方の操作とすべてのサービスの指定を設けることで決まりました (LADR-005)。抑制の範囲は [Q-055](261212-porter-packet-trace-discussion.md#q-055-抑制する通信の範囲)、既定のメモリ容量と本文の長さは [Q-048](261212-porter-packet-trace-discussion.md#q-048-未出力の記録に使う既定容量)、[Q-049](261212-porter-packet-trace-discussion.md#q-049-先頭だけを記録する長さ)、容量の指定は [Q-043](261212-porter-packet-trace-discussion.md#q-043-ファイル容量の指定) 〜 [Q-045](261212-porter-packet-trace-discussion.md#q-045-未出力の記録のメモリ上限)、変更対象は [Q-038](261212-porter-packet-trace-discussion.md#q-038-実行中に変更できる項目)、制御種別は [Q-029](261212-porter-packet-trace-discussion.md#q-029-本文の保存を許可できる制御種別)、本文の扱いは [Q-004](261212-porter-packet-trace-discussion.md#q-004-初期状態) 〜 [Q-007](261212-porter-packet-trace-discussion.md#q-007-記録する位置)、共通化と機能分類は [Q-022](261212-porter-packet-trace-discussion.md#q-022-部品の配置先) 〜 [Q-023](261212-porter-packet-trace-discussion.md#q-023-機能仕様での扱い) |
 | 入力・根拠 | 確認済み | 初回の要求と今回の目標は LADR-001、LADR-002 に記録。参照版は上記のとおり |
 | 整合性・依存関係 | 確認済み | 版 14 の質問 ([Q-094](261212-porter-packet-trace-discussion.md#q-094-トレースだけで要求中の相手が送出上限にも達している場合の積算) から [Q-109](261212-porter-packet-trace-discussion.md#q-109-windows-の-ci-での-lua-の解析器の検証)) は解決しました。版 10 と版 11 の回答で、抑制の理由をプロトコルで区別する形式と送信側の扱いが決まりました ([Q-081](261212-porter-packet-trace-discussion.md#q-081-抑制の理由を区別するパケットの形式) から [Q-084](261212-porter-packet-trace-discussion.md#q-084-送出上限を使わない受信側のトレースによる要求))。版 10 のそのほかの未定義の点は解決しました ([Q-063](261212-porter-packet-trace-discussion.md#q-063-相手へ抑制を要求する経路) から [Q-080](261212-porter-packet-trace-discussion.md#q-080-専用ファイル名の大文字と小文字))。 抑制と解除の使用率は [Q-060](261212-porter-packet-trace-discussion.md#q-060-送出を抑制する使用率)、[Q-061](261212-porter-packet-trace-discussion.md#q-061-送出の抑制を解除する使用率)、満杯時の優先順位は [Q-054](261212-porter-packet-trace-discussion.md#q-054-満杯時の記録の優先順位)、未対応の形式は [Q-051](261212-porter-packet-trace-discussion.md#q-051-未知の記録形式の扱い)、公開 API と命名は [Q-039](261212-porter-packet-trace-discussion.md#q-039-引数の省略と既存コードの互換性)、[Q-040](261212-porter-packet-trace-discussion.md#q-040-末尾が-jsonc-以外のファイル名)、専用ファイルの指定と権限は [Q-031](261212-porter-packet-trace-discussion.md#q-031-専用ファイルの命名)、[Q-036](261212-porter-packet-trace-discussion.md#q-036-直接開く場合の指定方法)、[Q-037](261212-porter-packet-trace-discussion.md#q-037-専用ファイルの変更権限)、現行仕様との整合は [Q-024](261212-porter-packet-trace-discussion.md#q-024-実行中の設定の読み込み元) 〜 [Q-028](261212-porter-packet-trace-discussion.md#q-028-設定ファイルを使わないサービス)、設定の変更時点は [Q-008](261212-porter-packet-trace-discussion.md#q-008-指定の手段)、形式と解析方法は [Q-018](261212-porter-packet-trace-discussion.md#q-018-出力形式) 〜 [Q-020](261212-porter-packet-trace-discussion.md#q-020-pcapng-のリンク種別) |
-| 実現性・例外 | 確認済み | CLI の再試行、対象の指定、新規作成、クリアと無効化が決まりました (LADR-005)。実装で確かめる 2 点は作業 WBS の 4.0 にあります |
+| 実現性・例外 | 未解決 | プロセスの終了時に残ったスレッドの扱い (Q-116 から Q-118) の回答待ちです。CLI の再試行、対象の指定、新規作成、クリアと無効化が決まりました (LADR-005)。実装で確かめる 2 点は作業 WBS の 4.0 にあります |
 | 受入条件・検証 | 確認済み | 版 14 の質問 ([Q-094](261212-porter-packet-trace-discussion.md#q-094-トレースだけで要求中の相手が送出上限にも達している場合の積算) から [Q-109](261212-porter-packet-trace-discussion.md#q-109-windows-の-ci-での-lua-の解析器の検証)) は解決しました。版 12 の質問 ([Q-085](261212-porter-packet-trace-discussion.md#q-085-close-での記録の受付終了の位置) から [Q-092](261212-porter-packet-trace-discussion.md#q-092-解析手段の形)) は解決しました。Wireshark の解析器の検証方法は [Q-093](261212-porter-packet-trace-discussion.md#q-093-wireshark-の解析器の検証方法) で決まりました。 版 10 と版 11 の回答で、抑制の理由をプロトコルで区別する形式と送信側の扱いが決まりました ([Q-081](261212-porter-packet-trace-discussion.md#q-081-抑制の理由を区別するパケットの形式) から [Q-084](261212-porter-packet-trace-discussion.md#q-084-送出上限を使わない受信側のトレースによる要求))。版 10 のそのほかの未定義の点は解決しました ([Q-063](261212-porter-packet-trace-discussion.md#q-063-相手へ抑制を要求する経路) から [Q-080](261212-porter-packet-trace-discussion.md#q-080-専用ファイル名の大文字と小文字))。 しきい値と計測開始は [Q-060](261212-porter-packet-trace-discussion.md#q-060-送出を抑制する使用率) 〜 [Q-062](261212-porter-packet-trace-discussion.md#q-062-通信中の一秒の計測開始)、停止と復旧の判定は [Q-056](261212-porter-packet-trace-discussion.md#q-056-書き出しが進まないときの扱い) 〜 [Q-059](261212-porter-packet-trace-discussion.md#q-059-記録終了の失敗の通知先)、測定条件は [Q-052](261212-porter-packet-trace-discussion.md#q-052-低下率を判定する測定条件)、[Q-053](261212-porter-packet-trace-discussion.md#q-053-性能測定での無効状態)、再送と時刻は [Q-046](261212-porter-packet-trace-discussion.md#q-046-再送の集計根拠)、[Q-047](261212-porter-packet-trace-discussion.md#q-047-観測時刻の基準)。下記の検証案と [Q-021](261212-porter-packet-trace-discussion.md#q-021-性能の受入条件) の低下率の上限を [Q-030](261212-porter-packet-trace-discussion.md#q-030-無効時に許容する低下率) で確認しました。 |
 
 ## 質問一覧
@@ -236,6 +236,9 @@ Table: 版 10 の質問
 | [Q-113](261212-porter-packet-trace-discussion.md#q-113-cli-の再試行の合計時間) | CLI の再試行の合計時間 | 解決済み | Q-104、Q-110 | LADR-005 |
 | [Q-114](261212-porter-packet-trace-discussion.md#q-114-cli-で記録設定を取り消す操作) | CLI で記録設定を取り消す操作 | 解決済み | 対話での指示、Q-105、Q-111 | LADR-005 |
 | [Q-115](261212-porter-packet-trace-discussion.md#q-115-記録設定を取り消す対象の範囲) | 記録設定を取り消す対象の範囲 | 解決済み | Q-114 | LADR-005 |
+| [Q-116](261212-porter-packet-trace-discussion.md#q-116-プロセスの終了時に残ったトレースのスレッドの扱い) | プロセスの終了時に残ったトレースのスレッドの扱い | 未回答 | Q-086 | |
+| [Q-117](261212-porter-packet-trace-discussion.md#q-117-切り離した後のスレッドの既存ログへの出力) | 切り離した後のスレッドの既存ログへの出力 | 未回答 | Q-086 | |
+| [Q-118](261212-porter-packet-trace-discussion.md#q-118-プロセスの終了時の未出力の記録の喪失) | プロセスの終了時の未出力の記録の喪失 | 未回答 | Q-086 | |
 
 ## 対象成果物と合意版
 
@@ -624,6 +627,7 @@ Table: 案件の進行記録
 | 2026-12-13 08:56:14 | 版 16 の回答の検証、第 1 ゲートの通過、最終仕様の改訂 | Q-113 から Q-115 の回答 (2026-12-13 08:54:39 JST 保存) を検証し、すべて解決済みにしました。Q-110 も解決しました。第 1 ゲートを通過とし、版 15 と版 16 の回答を最終仕様に反映して、前提合意版を 16 にしました。第 2 ゲートの承認を依頼します |
 | 2026-12-13 09:14 | 第 2 ゲートの通過 | ユーザーの指示 (「送受信トレースの最終仕様を承認。」、2026-12-13 09:14:22 JST に受領) で、前提合意版 16 の最終仕様が承認されました。作業 4.0 (着手前の確認) に着手しました |
 | 2026-12-13 09:16 | 着手前の確認の委譲 | 作業 4.0 の 2 点 (再送の DATA の平文の記録、Linux で切り離したスレッドが残るプロセスの終了) の調査を Fable に依頼しました (読み取りと scratchpad での実験だけ) |
+| 2026-12-13 09:18 | 着手前の確認の結果と版 17 の質問 | Fable の調査の結果、再送の DATA は封緘の前の平文で記録でき、仕様の変更は不要でした。Linux で切り離したスレッドが残ったままプロセスが終了する場合は、最終仕様に扱いがなく、実験で解放済みのメモリの参照が起きました。Q-116 から Q-118 を追加し、作業 4.0 をブロック中にしました。回答の後に最終仕様を改め、承認を受け直します |
 
 ## 反映と検証の記録
 
