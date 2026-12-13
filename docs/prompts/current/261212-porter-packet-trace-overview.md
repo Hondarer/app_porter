@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-14 06:18:28 JST
+最終更新日時: 2026-12-14 07:24:04 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -14,9 +14,9 @@
 
 検討 ID: 261212-porter-packet-trace
 
-検討用 Markdown の版: 23
+検討用 Markdown の版: 24
 
-状態: 実施中 (前提合意版 22 の最終仕様を承認済み。作業 WBS の 4.2 で見つかった未定の点を版 23 の質問 (Q-125 から Q-128) で確認中)
+状態: 実施中 (前提合意版 22 の最終仕様を承認済み。作業 WBS の 4.2 で見つかった未定の点を確認中。版 23 の Q-125 から Q-128 は解決済み、版 24 の Q-129 と Q-130 の回答待ち)
 
 ## 作業 WBS と進捗管理
 
@@ -47,7 +47,8 @@
     - ✅ 1.20. 最終仕様の改訂で回答から一意に決まらなかった点から、版 15 の質問 ([Q-110](261212-porter-packet-trace-discussion.md#q-110-cli-の置き換えの再試行の間隔) から [Q-112](261212-porter-packet-trace-discussion.md#q-112-サービス設定のない専用ファイルを-cli-が新規作成する場合)) の作成
     - ✅ 1.21. 版 15 の回答の受付と検証 ([Q-110](261212-porter-packet-trace-discussion.md#q-110-cli-の置き換えの再試行の間隔) から [Q-112](261212-porter-packet-trace-discussion.md#q-112-サービス設定のない専用ファイルを-cli-が新規作成する場合)。2026-12-13 08:43:20 JST 保存。Q-111 と Q-112 は解決、Q-110 は Q-104 との食い違いを Q-113 で確認)
     - ✅ 1.22. 版 16 の回答の受付と検証 ([Q-113](261212-porter-packet-trace-discussion.md#q-113-cli-の再試行の合計時間) から [Q-115](261212-porter-packet-trace-discussion.md#q-115-記録設定を取り消す対象の範囲)。CLI の取り消しの操作は対話での追加の指示による。2026-12-13 08:54:39 JST 保存の回答ですべて解決済み。Q-110 も Q-113 で解決)
-    - 🔁️ 1.23. 作業 WBS の 4.2 の実装で見つかった未定の点 (専用ファイルの構造と項目名、有効・無効と詳細度の関係、保存先の省略、MB の単位) の、版 23 の質問 ([Q-125](261212-porter-packet-trace-discussion.md#q-125-専用ファイルの構造と項目名) から [Q-128](261212-porter-packet-trace-discussion.md#q-128-容量の-mb-の単位)) の作成と回答の受付
+    - ✅ 1.23. 作業 WBS の 4.2 の実装で見つかった未定の点 (専用ファイルの構造と項目名、有効・無効と詳細度の関係、保存先の省略、MB の単位) の、版 23 の質問 ([Q-125](261212-porter-packet-trace-discussion.md#q-125-専用ファイルの構造と項目名) から [Q-128](261212-porter-packet-trace-discussion.md#q-128-容量の-mb-の単位)) の作成と回答の受付 (A、A、B、A。Q-125 の補足で専用ファイルを JSONC とする。LADR-016)
+    - 🔁️ 1.24. 版 23 の回答の検証で見つかった、実行中の読み直しで値の誤りがある場合の扱い ([Q-129](261212-porter-packet-trace-discussion.md#q-129-実行中の読み直しで値の誤りがある場合)) と、ほかのサービスの記録設定の誤りの影響 ([Q-130](261212-porter-packet-trace-discussion.md#q-130-ほかのサービスの記録設定の誤りの影響)) の質問の作成と回答の受付
 - ✅ 2. 前提合意と残懸念の解消 (第 1 ゲート: 最終仕様作成への着手。版 14 での通過を版 15 の質問の追加で取り消し、版 16 で再び通過)
     - ✅ 2.1. 全論点に対する未解決事項および質問の解消確認
     - ✅ 2.2. 方針・前提条件の合意確定 (簡易 ADR の決定事項と、根拠となった解決済み Q の回答またはユーザーの明示的な指示との一致を確認し、懸念がないことをもってフェーズ 2 へ着手)
@@ -59,7 +60,7 @@
 - 🚫 4. 承認された最終仕様に従った作業の実施
     - ✅ 4.0. 着手前の確認: (1) 再送の DATA の本文を平文で記録できるか (送信ウィンドウが保持する本文の形)。できない場合は、平文の指定のときの再送の扱いを最終仕様に加えて承認を受け直す。(2) Linux で、切り離したトレースのスレッドが動いたままプロセスが終了する場合の動作 (結果: (1) は記録でき仕様の変更は不要。(2) は [Q-116](261212-porter-packet-trace-discussion.md#q-116-プロセスの終了時に残ったトレースのスレッドの扱い) から [Q-118](261212-porter-packet-trace-discussion.md#q-118-プロセスの終了時の未出力の記録の喪失) の回答 (2026-12-13 09:25:36 JST 保存) で決まり、最終仕様を前提合意版 17 に改めた)
     - ✅ 4.1. 独立した通信記録の機能仕様、docs/functional-spec/README.md、docs/functional-spec-guideline.md の主語表を更新 (kiro-cli (auto) が `docs/functional-spec/trace.md` (要件 90 件) を作成し、README と主語表を同期。機能仕様の検査は指摘なし)
-    - 🚫 4.2. 構成ファイルの仕様 (`docs/config.md`、`prod/sample-config/porter-services.jsonc`) と構成の解析 (`prod/libsrc/porter/protocol/config_*.c`) の更新 (kiro-cli (opus) が仮の実装を作成。作業ツリーにあり未コミット。停止理由: 専用ファイルの構造と項目名などが最終仕様で未定のため、[Q-125](261212-porter-packet-trace-discussion.md#q-125-専用ファイルの構造と項目名) から [Q-128](261212-porter-packet-trace-discussion.md#q-128-容量の-mb-の単位) の回答を待つ) ← **CURRENT**
+    - 🚫 4.2. 構成ファイルの仕様 (`docs/config.md`、`prod/sample-config/porter-services.jsonc`) と構成の解析 (`prod/libsrc/porter/protocol/config_*.c`) の更新 (kiro-cli (opus) が仮の実装を作成。作業ツリーにあり未コミット。停止理由: 専用ファイルの構造と項目名などが最終仕様で未定だった。Q-125 から Q-128 は解決済み。値の誤りの扱いの [Q-129](261212-porter-packet-trace-discussion.md#q-129-実行中の読み直しで値の誤りがある場合) と [Q-130](261212-porter-packet-trace-discussion.md#q-130-ほかのサービスの記録設定の誤りの影響) の回答を待ち、最終仕様の改訂部分の承認を受けてから仮の実装を直す) ← **CURRENT**
     - ⏸️ 4.2a. トレース専用ファイルの定期確認と対象サービスの設定を変更する CLI の実装 (prod/src/cmd/ 配下)
     - ⏸️ 4.2b. プロトコルの版 6 (`docs/protocol.md`、`prod/include/porter/porter_const.h`、フロー制御の実装、`docs/interop-test.md`。理由の 1 バイト、破棄する組み合わせ、受信側と送信側の規則、RAW モードの扱い)
     - ⏸️ 4.2c. cplat の 3 つの部品 (`CPLAT_FILE_OPEN_OWNER_ONLY`、所有者と権限の引き継ぎ、スレッドによるライブラリへの参照の保持) と、mock_cplat、testfw の mock、exportTest、api-cheatsheet、機能仕様の同期。P04 の cplat の段階 (段階 4 から 6) の後に行う
@@ -250,10 +251,12 @@ Table: 版 10 の質問
 | [Q-122](261212-porter-packet-trace-discussion.md#q-122-close-の書き出しを-1-秒で打ち切る方式) | close の書き出しを 1 秒で打ち切る方式 | 解決済み | Q-086、Q-120、Q-121 | LADR-008 |
 | [Q-123](261212-porter-packet-trace-discussion.md#q-123-打ち切りの時点で書き込みが止まっている場合の-close) | 打ち切りの時点で書き込みが止まっている場合の close | 解決済み | Q-086、Q-122 | LADR-008 |
 | [Q-124](261212-porter-packet-trace-discussion.md#q-124-close-の打ち切りのフラグを見る単位) | close の打ち切りのフラグを見る単位 | 解決済み | Q-122、Q-123 | LADR-008 |
-| [Q-125](261212-porter-packet-trace-discussion.md#q-125-専用ファイルの構造と項目名) | 専用ファイルの構造と項目名 | 未回答 | Q-126、Q-127、Q-128 | (回答後に決定) |
-| [Q-126](261212-porter-packet-trace-discussion.md#q-126-記録の有効無効と詳細度の無効の関係) | 記録の有効・無効と詳細度の「無効」の関係 | 未回答 | Q-115、Q-125 | (回答後に決定) |
-| [Q-127](261212-porter-packet-trace-discussion.md#q-127-保存先を省略した場合) | 保存先を省略した場合 | 未回答 | Q-125 | (回答後に決定) |
-| [Q-128](261212-porter-packet-trace-discussion.md#q-128-容量の-mb-の単位) | 容量の MB の単位 | 未回答 | Q-125 | (回答後に決定) |
+| [Q-125](261212-porter-packet-trace-discussion.md#q-125-専用ファイルの構造と項目名) | 専用ファイルの構造と項目名 | 解決済み | Q-126、Q-127、Q-128 | LADR-016 |
+| [Q-126](261212-porter-packet-trace-discussion.md#q-126-記録の有効無効と詳細度の無効の関係) | 記録の有効・無効と詳細度の「無効」の関係 | 解決済み | Q-115、Q-125 | LADR-016 |
+| [Q-127](261212-porter-packet-trace-discussion.md#q-127-保存先を省略した場合) | 保存先を省略した場合 | 解決済み | Q-125 | LADR-016 |
+| [Q-128](261212-porter-packet-trace-discussion.md#q-128-容量の-mb-の単位) | 容量の MB の単位 | 解決済み | Q-125 | LADR-016 |
+| [Q-129](261212-porter-packet-trace-discussion.md#q-129-実行中の読み直しで値の誤りがある場合) | 実行中の読み直しで値の誤りがある場合 | 未回答 | Q-027、Q-033、Q-069、Q-127、Q-130 | (回答後に決定) |
+| [Q-130](261212-porter-packet-trace-discussion.md#q-130-ほかのサービスの記録設定の誤りの影響) | ほかのサービスの記録設定の誤りの影響 | 未回答 | Q-125、Q-129 | (回答後に決定) |
 
 ## 対象成果物と合意版
 
@@ -655,6 +658,7 @@ Table: 案件の進行記録
 | 2026-12-13 10:45 | 第 2 ゲートの再承認 | ユーザーの指示 (「送受信トレースの最終仕様 (前提合意版 22) を承認します。」、2026-12-13 10:45:19 JST に受領) で、前提合意版 22 の最終仕様が承認されました。P04 が cplat の段階 4 から 6 を進めているため、cplat と porter のビルドを伴う作業は P04 の cplat の段階の後に順に行い、ビルドを伴わない文書の作業 (4.1) から着手します |
 | 2026-12-13 10:45 | 作業 WBS の見直し | 最終仕様の成果物の表に合わせ、プロトコルの版 6 (4.2b)、cplat の 3 つの部品 (4.2c。P04 の cplat の段階の後)、CI のコンテナーへの tshark の追加 (4.6a) を加え、4.10 に porter-bench の変更を明記しました。4.1 を kiro-cli (auto) に依頼しました |
 | 2026-12-14 06:18 | 4.2 の着手と版 23 の質問 | 作業 WBS の 4.2 を kiro-cli (opus) に依頼しました。仮の実装 (専用ファイルのパスの導出と解析、構成の検査への組み込み、`docs/config.md`、サンプル、テスト 29 件) の確認で、専用ファイルの構造と項目名、有効・無効と詳細度の関係、保存先の省略時の扱い、MB の単位が最終仕様で決まっていないことが分かりました。仮の実装はコミットせず、版 23 の質問 (Q-125 から Q-128) にしました |
+| 2026-12-14 07:24 | 版 23 の回答の検証と版 24 の質問 | Q-125 から Q-128 は推奨どおりで、Q-125 の補足 (専用ファイルを JSONC とし、サンプルを残す) を含めて解決済みとし、LADR-016 に記録しました (回答は 2026-12-14 07:21:37 JST 保存)。検証で、実行中の読み直しで値の誤りがある場合の扱いが最終仕様から一意に決まらないことが分かり、版 24 の質問 (Q-129、Q-130) にしました |
 
 ## 反映と検証の記録
 

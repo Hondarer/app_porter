@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-13 10:39:43 JST
+最終更新日時: 2026-12-14 07:24:04 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 上流文書: `261212-porter-packet-trace-overview.md` (全体管理文書)、`261212-porter-packet-trace-discussion.md` (検討用 Markdown)。いずれも削除されている場合があります。
@@ -31,6 +31,7 @@ Table: 送受信トレースの要求と出典
 | [LADR-013](#ladr-013-再読み込み失敗時の記録) | 再読み込み失敗時の記録 | 2026-12-13 | [Q-027](261212-porter-packet-trace-discussion.md#q-027-再読み込み時の不正な設定)、[Q-033](261212-porter-packet-trace-discussion.md#q-033-直前の設定を維持する条件)、[Q-034](261212-porter-packet-trace-discussion.md#q-034-旧設定を維持する時間)、[Q-035](261212-porter-packet-trace-discussion.md#q-035-設定の復旧後の再開)、[Q-068](261212-porter-packet-trace-discussion.md#q-068-開く時点で専用ファイルがない場合)、[Q-069](261212-porter-packet-trace-discussion.md#q-069-開く時点で専用ファイルを解析できない場合)、[Q-071](261212-porter-packet-trace-discussion.md#q-071-記録が止まった後の再開の条件) |
 | [LADR-014](#ladr-014-直接開く場合のパス指定) | 直接開く場合のパス指定 | 2026-12-13 | [Q-036](261212-porter-packet-trace-discussion.md#q-036-直接開く場合の指定方法)、[Q-039](261212-porter-packet-trace-discussion.md#q-039-引数の省略と既存コードの互換性)、[Q-089](261212-porter-packet-trace-discussion.md#q-089-第-6-引数の空文字列と長すぎるパス) |
 | [LADR-015](#ladr-015-相手への抑制要求のプロトコル) | 相手への抑制要求のプロトコル | 2026-12-13 | [Q-063](261212-porter-packet-trace-discussion.md#q-063-相手へ抑制を要求する経路)、[Q-064](261212-porter-packet-trace-discussion.md#q-064-相手への抑制要求の方式)、[Q-065](261212-porter-packet-trace-discussion.md#q-065-フロー制御の資源を作る時点)、[Q-081](261212-porter-packet-trace-discussion.md#q-081-抑制の理由を区別するパケットの形式)、[Q-082](261212-porter-packet-trace-discussion.md#q-082-トレースによる止める状態と積算)、[Q-083](261212-porter-packet-trace-discussion.md#q-083-トレースによる抑制で全体が止まる時間)、[Q-084](261212-porter-packet-trace-discussion.md#q-084-送出上限を使わない受信側のトレースによる要求)、[Q-094](261212-porter-packet-trace-discussion.md#q-094-トレースだけで要求中の相手が送出上限にも達している場合の積算)、[Q-095](261212-porter-packet-trace-discussion.md#q-095-トレースによる要求中の送出上限の更新)、[Q-096](261212-porter-packet-trace-discussion.md#q-096-トレースによる要求に載せる送出上限の値)、[Q-097](261212-porter-packet-trace-discussion.md#q-097-上限なしの通知とトレースによる要求の関係)、[Q-098](261212-porter-packet-trace-discussion.md#q-098-理由のバイトの不正な組み合わせの扱い)、[Q-099](261212-porter-packet-trace-discussion.md#q-099-トレースだけの要求と監視対象の選び直し)、[Q-100](261212-porter-packet-trace-discussion.md#q-100-raw-モードでのトレースによる送出の抑制) |
+| [LADR-016](#ladr-016-専用ファイルの構造と項目) | 専用ファイルの構造と項目 | 2026-12-14 | [Q-125](261212-porter-packet-trace-discussion.md#q-125-専用ファイルの構造と項目名)、[Q-126](261212-porter-packet-trace-discussion.md#q-126-記録の有効無効と詳細度の無効の関係)、[Q-127](261212-porter-packet-trace-discussion.md#q-127-保存先を省略した場合)、[Q-128](261212-porter-packet-trace-discussion.md#q-128-容量の-mb-の単位) |
 
 ## LADR-001 ユーザーが示した要求
 
@@ -542,3 +543,37 @@ porter と cplat の責務を分けます。
 - [Q-098](261212-porter-packet-trace-discussion.md#q-098-理由のバイトの不正な組み合わせの扱い) で A を選択。意味を持たない組み合わせのパケットは破棄する。
 - [Q-099](261212-porter-packet-trace-discussion.md#q-099-トレースだけの要求と監視対象の選び直し) で A を選択。トレースだけの要求では余裕を記録せず、監視対象の選び直しの契機にもしない。
 - [Q-100](261212-porter-packet-trace-discussion.md#q-100-raw-モードでのトレースによる送出の抑制) で B を選択。RAW モードではトレースによる抑制を行わず、あふれた記録を欠落として数える。補足: RAW モードは真の一方通行のユース ケースを想定しており、データの伝達方向と逆の情報は現在も存在しないため、抑制の対象外とする。
+
+## LADR-016 専用ファイルの構造と項目
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-14
+
+### 背景と課題
+
+作業 WBS の 4.2 の実装で、トレース専用ファイルの構造、項目名、有効・無効と詳細度の「無効」の関係、保存先を省略した場合の扱い、容量の単位が、最終仕様で決まっていないことが分かりました。
+
+### 得られた事実
+
+- 最終仕様の「専用ファイルの読み込みと監視」は、変更できる項目 (有効・無効、詳細度、先頭のバイト数、本文を許可する制御種別、平文の指定、保存先、ファイル 1 個の容量、保存世代数、未出力の記録に使うメモリの上限) だけを定めていました。
+- `porter-services.jsonc` のキーは小文字のスネーク ケースで、大きさはバイト数の整数です。
+- 既存の設定の読み込み処理 (`prod/libsrc/porter/protocol/config_document.c`) は、JSONC のコメントを読み飛ばします。
+
+### 決定
+
+専用ファイルは JSONC とし、コメントを書けます。サンプルには、項目の説明をコメントで残します。最上位のキーをサービス ID の 10 進の文字列とし、その値にサービスごとの記録設定のオブジェクトを置きます。
+
+記録設定の項目名は `enabled`、`verbosity`、`head_bytes`、`allow_body_types`、`plaintext`、`output_dir`、`file_size_limit`、`generations`、`buffer_limit` とします。
+
+有効・無効は `enabled` だけで表します。`verbosity` は `metadata`、`head_n`、`full` の 3 つとし、詳細度の「無効」は `enabled` が `false` の状態として文書に書きます。
+
+`enabled` が `true` で `output_dir` がない場合は記録を始めず、理由を既存ログに残します。構成の検査は、この場合を誤りとして報告します。
+
+容量の 1 MB は 1,048,576 バイトとし、文書の表記を MiB に改めます。既定値は、ファイル 1 個の容量 64 MiB (67,108,864 バイト)、未出力の記録に使うメモリの上限 16 MiB (16,777,216 バイト) です。
+
+### 経緯
+
+- 2026-12-14 07:24: [Q-125](261212-porter-packet-trace-discussion.md#q-125-専用ファイルの構造と項目名) で A (サービス ID を最上位のキー、9 個の項目名) が選ばれ、補足で JSONC とし、サンプルを残すよう指示されました。
+- 2026-12-14 07:24: [Q-126](261212-porter-packet-trace-discussion.md#q-126-記録の有効無効と詳細度の無効の関係) で A (`enabled` だけで有効・無効を表す) が選ばれました。
+- 2026-12-14 07:24: [Q-127](261212-porter-packet-trace-discussion.md#q-127-保存先を省略した場合) で B (保存先は必須。省略時は記録を始めない) が選ばれました。
+- 2026-12-14 07:24: [Q-128](261212-porter-packet-trace-discussion.md#q-128-容量の-mb-の単位) で A (MiB) が選ばれました。
