@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-13 10:45:36 JST
+最終更新日時: 2026-12-13 10:50:01 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -57,7 +57,7 @@
     - ✅ 3.4. 第 2 ゲートの再承認 (前提合意版 22。プロセスの終了時の扱い (Q-116 から Q-118)、close の打ち切りの方式 (Q-119 から Q-124、最長 2 秒、64 KiB ごとにフラグを確かめる)、複数のサービスを閉じる場合の記載を加えたため。2026-12-13 10:45:19 JST に承認)
 - 🔁️ 4. 承認された最終仕様に従った作業の実施
     - ✅ 4.0. 着手前の確認: (1) 再送の DATA の本文を平文で記録できるか (送信ウィンドウが保持する本文の形)。できない場合は、平文の指定のときの再送の扱いを最終仕様に加えて承認を受け直す。(2) Linux で、切り離したトレースのスレッドが動いたままプロセスが終了する場合の動作 (結果: (1) は記録でき仕様の変更は不要。(2) は [Q-116](261212-porter-packet-trace-discussion.md#q-116-プロセスの終了時に残ったトレースのスレッドの扱い) から [Q-118](261212-porter-packet-trace-discussion.md#q-118-プロセスの終了時の未出力の記録の喪失) の回答 (2026-12-13 09:25:36 JST 保存) で決まり、最終仕様を前提合意版 17 に改めた)
-    - 🔁️ 4.1. 独立した通信記録の機能仕様、docs/functional-spec/README.md、docs/functional-spec-guideline.md の主語表を更新 (ビルドを伴わないため P04 と並行。kiro-cli (auto) に依頼済み)
+    - ✅ 4.1. 独立した通信記録の機能仕様、docs/functional-spec/README.md、docs/functional-spec-guideline.md の主語表を更新 (kiro-cli (auto) が `docs/functional-spec/trace.md` (要件 90 件) を作成し、README と主語表を同期。機能仕様の検査は指摘なし)
     - ⏸️ 4.2. 構成ファイルの仕様 (`docs/config.md`、`prod/sample-config/porter-services.jsonc`) と構成の解析 (`prod/libsrc/porter/protocol/config_*.c`) の更新
     - ⏸️ 4.2a. トレース専用ファイルの定期確認と対象サービスの設定を変更する CLI の実装 (prod/src/cmd/ 配下)
     - ⏸️ 4.2b. プロトコルの版 6 (`docs/protocol.md`、`prod/include/porter/porter_const.h`、フロー制御の実装、`docs/interop-test.md`。理由の 1 バイト、破棄する組み合わせ、受信側と送信側の規則、RAW モードの扱い)

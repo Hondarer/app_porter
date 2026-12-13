@@ -43,6 +43,7 @@ Table: 機能仕様カテゴリごとの要件文の主語
 | `SECURITY` | porter の通信保護機能 |
 | `SERVICE` | porter のサービス管理機能 |
 | `SESSION` | porter のセッション識別機能 |
+| `TRACE` | porter の通信記録機能 |
 | `TRANSPORT` | porter の通信種別機能 |
 
 カテゴリは、`docs/functional-spec/` に配置する機能仕様のファイル名と一対一で対応します。  
