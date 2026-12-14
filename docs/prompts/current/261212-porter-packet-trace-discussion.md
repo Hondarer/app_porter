@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 検討用 Markdown (discussion)
-最終更新日時: 2026-12-15 05:14:55 JST
+最終更新日時: 2026-12-15 05:18:24 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 上流文書: `261212-porter-packet-trace-overview.md` (全体管理文書)。削除されている場合があります。
@@ -6577,3 +6577,57 @@ A を選択されました。補足はありません。値の変更だけ、変
 **Related**
 
 [Q-137](#q-137-cli-で値を変更する場合の値の書き方)、[Q-129](#q-129-実行中の読み直しで値の誤りがある場合)、[Q-130](#q-130-ほかのサービスの記録設定の誤りの影響)
+
+### Q-139 CLI が専用ファイルのパスの導出と検査に使う手段
+
+**Status**
+
+未回答
+
+**Question**
+
+CLI `porter-trace-config` は、専用ファイルのパスの導出と、置き換える前の検査を、どの手段で行いますか。
+
+**Context**
+
+- **経緯と背景**: [Q-111](#q-111-cli-で変更対象の専用ファイルを指定する方法) で、サービス設定のパスを指定した場合は CLI が専用ファイル名を導くと決まりました。[Q-138](#q-138-cli-が置き換える前の検査) で、`set` は置き換える前に、変更したサービスの項目を構成の検査と同じ規則で検査すると決まりました。
+- **実装上の事実**:
+    - porter は共有ライブラリ (`libporter.so`、Windows は DLL) で、`prod/src/cmd/` のコマンドは公開 API だけを使えます。既存の `porter-config-check` も公開 API の `potr_config_validate_file()` を使います。
+    - パスの導出 (`potr_internal_trace_config_derive_path()`) と専用ファイルの検査 (`potr_internal_trace_config_validate()`) は、内部の関数で、公開されていません。
+    - 公開の `potr_config_validate_file()` は、サービス設定のパスを受け取り、同じディレクトリの専用ファイルも検査します。CLI が書いた一時ファイルは名前が違うため、この関数では検査できません。
+    - 誤りの通知 (`potr_config_issue`) には、サービス ID (`has_service_id`、`service_id`) があります。変更したサービスの誤りだけを選り分けられます。
+- **A の例**: porter に公開 API を 2 つ加えます。
+
+```c
+/* サービス設定のパスから専用ファイルのパスを導きます (サービスを開く場合と同じ規則)。 */
+int potr_trace_config_path_derive(const char *config_path, char **trace_path_out);
+void potr_trace_config_path_free(char *trace_path);
+
+/* 専用ファイルだけを検査します。誤りは options->on_issue へ、サービス ID を付けて通知します。 */
+int potr_trace_config_validate_file(const char *trace_path, const potr_config_validate_options *options,
+                                    size_t *issue_count);
+```
+
+- **B の例**: CLI のビルドで、porter の内部のソース (`config_trace.c`、構成の解析と誤りの報告の部品) を取り込みます。取り込む部品は、cJSON の読み込み、誤りの報告、パスの組み立てなどに広がります。
+- **影響**: A は公開 API と機能仕様 (`docs/functional-spec/config.md` または `trace.md`) が増えます。利用側のプログラムも、CLI を使わずに専用ファイルを検査できるようになります。最終仕様の「サービスを直接操作して記録設定を変える公開 API は設けません」は、サービスを操作する API の話で、ファイルのパスの導出と検査は対象外です。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: (推奨) porter に公開 API (専用ファイルのパスの導出と解放、専用ファイルだけの検査) を加え、CLI はそれを使う。機能仕様、mock (必要な場合)、api の文書を合わせて更新する。
+- [ ] B: CLI のビルドで porter の内部のソースを取り込む。
+- [ ] C: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: A  
+優先した基準: 正しい最終形、実装の重複の回避  
+理由: 導出と検査の規則を porter の 1 か所に保ち、サービスを開く処理、`porter-config-check`、CLI で同じ結果になります。B は内部の部品を 2 つのバイナリに重複して持ち、ほかの内部の部品にも依存が広がります。共有ライブラリの内部の関数を外へ出すために、取り込むソースの一覧を保守し続ける必要もあります。
+
+**Related**
+
+[Q-111](#q-111-cli-で変更対象の専用ファイルを指定する方法)、[Q-138](#q-138-cli-が置き換える前の検査)、[Q-070](#q-070-専用ファイルを設定の検査の対象にするか)
