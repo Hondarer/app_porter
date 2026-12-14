@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 最終仕様 (design)
-最終更新日時: 2026-12-14 07:36:40 JST
+最終更新日時: 2026-12-14 07:49:14 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 上流文書: `261212-porter-packet-trace-overview.md` (全体管理文書)、`261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)。いずれも削除されている場合があります。
@@ -70,7 +70,7 @@ Table: 記録設定の項目
 | `head_bytes` | 整数 | `verbosity` が `head_n` の場合は誤り | 1 〜 65,419 |
 | `allow_body_types` | 文字列の配列 | 空 (DATA 以外の本文を残さない) | `"PING"`、`"REPORT"`、`"FLOW_CONTROL"`、`"HANDSHAKE"`。大文字と小文字を区別します。`"DATA"`、`"KEY"`、知らない名前、重複は誤りです。 |
 | `plaintext` | 真偽値 | `false` | `true` で平文を記録します。 |
-| `output_dir` | 文字列 | `enabled` が `true` の場合は誤り | 絶対パス。相対パスは誤りです。 |
+| `output_dir` | 文字列 | `enabled` が `true` の場合は誤り | 絶対パス。相対パスは誤りです。判定は cplat の絶対パスの判定に従います。 |
 | `file_size_limit` | 整数 (バイト) | 64 MiB (67,108,864) | 1 MiB (1,048,576) 以上 |
 | `generations` | 整数 | 10 | 2 〜 1,000 |
 | `buffer_limit` | 整数 (バイト) | 16 MiB (16,777,216) | 1 MiB (1,048,576) 以上。開く時点の値で固定します。 |
@@ -378,6 +378,7 @@ Table: 成果物と反映内容
 | `app/cplat` の `prod/include/cplat/crt/file.h`、実装、`mock_cplat`、testfw の mock、テスト、`docs/api-cheatsheet.md`、`docs/functional-spec/` | `CPLAT_FILE_OPEN_OWNER_ONLY` を加え、両 OS の権限の設定、作成後の確認、失敗の経路を検証します。API の逆引きと機能仕様 (プラットフォーム差) を同期します。 |
 | `app/cplat` の公開ヘッダー、実装、`mock_cplat`、testfw の mock、テスト、`test/src/libcplatTest/exportTest/exportTest.cc`、`docs/api-cheatsheet.md`、`docs/functional-spec/` | ファイルの所有者、グループ、権限 (Windows では所有者とアクセス許可) を別のファイルへ引き継ぐ公開 API を加えます。両 OS の引き継ぎと、引き継げない場合の失敗を検証し、エクスポートのテスト、API の逆引き、機能仕様を同期します。 |
 | `app/cplat` の公開ヘッダー、実装、`mock_cplat`、testfw の mock、テスト、`test/src/libcplatTest/exportTest/exportTest.cc`、`docs/api-cheatsheet.md`、`docs/functional-spec/` | 実行中のスレッドが、自分が属するライブラリへの参照を保持し、終了時に手放す公開 API を加えます。両 OS の動作 (Windows は終了と同時に手放す、Linux はアンロードの対象から外す) を検証し、OS の仕様の根拠を `see:` でソースに残します。エクスポートのテスト、API の逆引き、機能仕様を同期します。 |
+| `app/cplat` の `crt/path.h`、実装、`mock_cplat`、テスト、`exportTest.cc`、`docs/api-cheatsheet.md`、`docs/functional-spec/crt.md` | パスが絶対パスかを判定する公開 API (`cplat_path_is_absolute()`) を加えます。ファイル システムにアクセスしない文字列の判定で、ビルドした OS の規則に従います。`output_dir` の検査に使います。 |
 | `docs/functional-spec/`、`docs/functional-spec-guideline.md` | 通信記録を独立した機能カテゴリとし、要件 ID、UUID、文書一覧、主語表を同期します。 |
 | `prod/include/`、`docs/api.md`、`test/src/libporter/exportTest/exportTest.cc` | 6 引数の宣言、第 6 引数の誤り、移行手順、戻り値、スレッド セーフ性、close の所要時間 (サービスごとに最長 2 秒、複数のサービスを順に閉じると合計されること) と、1 秒で書き出せなかった記録を捨てること、切り離した後にライブラリがメモリに残る場合、プロセスの終了時に切り離したスレッドの未出力の記録が失われる制約、エクスポート検査を同期します。 |
 | `docs/protocol.md`、`prod/include/porter/porter_const.h`、フロー制御の実装、`docs/interop-test.md` | プロトコルの版 6、理由の 1 バイト、破棄する組み合わせ、受信側の規則 (要求中の扱い、載せる送出上限、送出上限を運ばない印)、送信側の規則 (積算の扱い、上限なしが要求を取り消さないこと、監視対象の選び直し) を実装し、仕様に記載します。RAW モードがトレースによる抑制の対象外であることも記載します。相互接続の確認は、両側を版 6 でビルドして行います。 |

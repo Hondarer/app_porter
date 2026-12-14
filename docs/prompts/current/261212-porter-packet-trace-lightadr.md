@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-14 07:37:21 JST
+最終更新日時: 2026-12-14 07:49:14 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 上流文書: `261212-porter-packet-trace-overview.md` (全体管理文書)、`261212-porter-packet-trace-discussion.md` (検討用 Markdown)。いずれも削除されている場合があります。
@@ -568,7 +568,7 @@ porter と cplat の責務を分けます。
 
 記録設定の項目の省略時の値は、`enabled` が `true`、`verbosity` が `metadata`、`allow_body_types` が空、`plaintext` が `false` です。`head_bytes` は `verbosity` が `head_n` の場合に必須です。
 
-値の範囲は、`head_bytes` が 1 〜 65,419、`file_size_limit` と `buffer_limit` が 1 MiB 以上、`generations` が 2 〜 1,000 です。`output_dir` は絶対パスだけを受け付けます。`allow_body_types` は文字列の配列で、`"PING"`、`"REPORT"`、`"FLOW_CONTROL"`、`"HANDSHAKE"` だけを、大文字と小文字を区別して受け付けます。`"DATA"`、`"KEY"`、知らない名前、重複は誤りです。
+値の範囲は、`head_bytes` が 1 〜 65,419、`file_size_limit` と `buffer_limit` が 1 MiB 以上、`generations` が 2 〜 1,000 です。`output_dir` は絶対パスだけを受け付けます。絶対パスの判定は、cplat に加える判定の API (`cplat_path_is_absolute()`) で行います。`allow_body_types` は文字列の配列で、`"PING"`、`"REPORT"`、`"FLOW_CONTROL"`、`"HANDSHAKE"` だけを、大文字と小文字を区別して受け付けます。`"DATA"`、`"KEY"`、知らない名前、重複は誤りです。
 
 有効・無効は `enabled` だけで表します。`verbosity` は `metadata`、`head_n`、`full` の 3 つとし、詳細度の「無効」は `enabled` が `false` の状態として文書に書きます。
 
@@ -592,3 +592,4 @@ JSONC として読めても値に誤りがある場合 (範囲外の値、未知
 - 2026-12-14 07:37: [Q-132](261212-porter-packet-trace-discussion.md#q-132-容量と世代数の値の範囲) で A (容量は 1 MiB 以上、世代数は 2 〜 1,000) が選ばれました。
 - 2026-12-14 07:37: [Q-133](261212-porter-packet-trace-discussion.md#q-133-保存先の相対パスの起点) で A (絶対パスだけ) が選ばれました。
 - 2026-12-14 07:37: [Q-134](261212-porter-packet-trace-discussion.md#q-134-本文を許可する制御種別の書き方) で A (大文字の種別名の配列) が選ばれました。
+- 2026-12-14 07:49: 4.2 の実装中、cplat に絶対パスを判定する関数がないことが分かり、ユーザーから「絶対パス判定関数をcplatに追加する方向で進めて」と指示されました。

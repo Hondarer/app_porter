@@ -1,0 +1,41 @@
+// porter のトレース設定。サービス設定ファイル porter-services.jsonc に対応します。
+// 設定項目の説明は docs/config.md を参照してください。
+//
+// トレース設定はサービス ID ごとに記載します。サービスの項目を書くと記録が有効になります。
+// 同じサービス設定から同じサービス ID を開く複数のプロセス (送信側と受信側など) は、
+// トレース設定を共有します。送信側だけ、受信側だけを記録する設定はできません。
+{
+  // サービス 1001 のトレース設定
+  "1001": {
+    // 記録の有効・無効。省略時は true (有効)。false で記録を止めます。
+    "enabled": false,
+    // 詳細度。metadata (メタデータのみ)、head_n (先頭 N バイト)、full (全文)。省略時は metadata。
+    "verbosity": "metadata",
+    // 先頭から保存するバイト数 (1 〜 65419)。verbosity が head_n のときは必須。
+    // "head_bytes": 64,
+    // 本文の保存を許可するパケット種別。"PING"、"REPORT"、"FLOW_CONTROL"、"HANDSHAKE" の配列。省略時は空。
+    // DATA とその再送は詳細度に従って常に対象。KEY、種別不明、検証失敗の場合は詳細度にかかわらず本文を残しません。
+    "allow_body_types": [],
+    // 平文で記録する指定。true で平文、false または省略で通信時の表現のまま。
+    // 暗号化した DATA と、本文の保存を許可した PING、REPORT、FLOW_CONTROL に適用します。
+    // HANDSHAKE は指定によらず通信時の表現で記録します。
+    "plaintext": false,
+    // 保存先ディレクトリの絶対パス。enabled が true のときは必須。
+    // 絶対パスの形式は OS で異なります (Linux: "/var/log/porter/trace"、Windows: "C:/porter/trace")。
+    // "output_dir": "/var/log/porter/trace",
+    // ファイル 1 個の容量上限 (バイト)。1 MiB (1048576) 以上。既定は 64 MiB (67108864)。
+    "file_size_limit": 67108864,
+    // 保存世代数。書き込み中のファイルを含めた数で、2 〜 1000。既定は 10。
+    "generations": 10,
+    // 未出力記録のメモリ上限 (バイト)。1 MiB (1048576) 以上。既定は 16 MiB (16777216)。
+    // サービスを開く時点で固定し、実行中は変更しません。
+    "buffer_limit": 16777216
+  }
+  // ほかのサービスのトレース設定が必要な場合は、ここにサービス ID を追加します。
+  // "1002": {
+  //   "verbosity": "full",
+  //   "allow_body_types": ["PING", "REPORT"],
+  //   "plaintext": true,
+  //   "output_dir": "/var/log/porter/trace"
+  // }
+}

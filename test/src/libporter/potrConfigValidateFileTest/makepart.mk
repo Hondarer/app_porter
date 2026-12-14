@@ -8,7 +8,8 @@ ADD_SRCS += \
 	$(MYAPP_DIR)/prod/libsrc/porter/protocol/config_decode.c \
 	$(MYAPP_DIR)/prod/libsrc/porter/protocol/config_schema.c \
 	$(MYAPP_DIR)/prod/libsrc/porter/protocol/config_check.c \
-	$(MYAPP_DIR)/prod/libsrc/porter/protocol/config_report.c
+	$(MYAPP_DIR)/prod/libsrc/porter/protocol/config_report.c \
+	$(MYAPP_DIR)/prod/libsrc/porter/protocol/config_trace.c
 
 INCDIR += $(MYAPP_DIR)/test/include
 
