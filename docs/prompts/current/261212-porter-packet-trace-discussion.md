@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 検討用 Markdown (discussion)
-最終更新日時: 2026-12-15 05:18:24 JST
+最終更新日時: 2026-12-15 05:25:21 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 上流文書: `261212-porter-packet-trace-overview.md` (全体管理文書)。削除されている場合があります。
@@ -6582,7 +6582,7 @@ A を選択されました。補足はありません。値の変更だけ、変
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -6615,12 +6615,19 @@ int potr_trace_config_validate_file(const char *trace_path, const potr_config_va
 
 選択方式: 単一選択
 
-- [ ] A: (推奨) porter に公開 API (専用ファイルのパスの導出と解放、専用ファイルだけの検査) を加え、CLI はそれを使う。機能仕様、mock (必要な場合)、api の文書を合わせて更新する。
-- [ ] B: CLI のビルドで porter の内部のソースを取り込む。
-- [ ] C: その他
-- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+- ✅ A: (推奨) porter に公開 API (専用ファイルのパスの導出と解放、専用ファイルだけの検査) を加え、CLI はそれを使う。機能仕様、mock (必要な場合)、api の文書を合わせて更新する。
+- ➖ B: CLI のビルドで porter の内部のソースを取り込む。
+- ➖ C: その他
+- ➖ X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-15 05:24:37 JST (ファイルの最終保存日時)
+
+**Assessment**
+
+A を選択されました。補足はありません。porter に、専用ファイルのパスの導出と解放、専用ファイルだけの検査の公開 API を加え、CLI はそれを使います。機能仕様、api の文書、exportTest、必要な場合は mock を合わせて更新します。最終仕様の「サービスを直接操作して記録設定を変える公開 API は設けません」とは矛盾しません。決定は LADR-005 に記録します。
 
 **Recommendation**
 

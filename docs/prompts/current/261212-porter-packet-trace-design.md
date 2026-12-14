@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 最終仕様 (design)
-最終更新日時: 2026-12-15 05:14:55 JST
+最終更新日時: 2026-12-15 05:25:21 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 上流文書: `261212-porter-packet-trace-overview.md` (全体管理文書)、`261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)。いずれも削除されている場合があります。
@@ -164,6 +164,7 @@ CLI は、同じディレクトリの一時ファイルに書いてから `cplat
 - 引き継げない場合は、置き換えずに一時ファイルを削除し、元のファイルを残して、エラーで終了します。
 - Windows では、ほかのプログラムが専用ファイルを開いている間、置き換えが失敗することがあります。CLI は、置き換えに失敗した場合に、初回の試行の後、3 秒の間隔で 2 回再試行します。それでも失敗した場合は、一時ファイルを削除し、元のファイルを残して、エラーで終了します。
 - 所有者、グループ、権限を別のファイルへ引き継ぐ処理は、cplat に加えます。
+- 専用ファイルのパスの導出と、専用ファイルだけの検査は、porter の公開 API として加え、CLI はそれを使います。導出の規則はサービスを開く場合と同じです。検査の規則は構成の検査と同じで、誤りにはサービス ID を付けて通知します。利用側のプログラムも、この API で専用ファイルを検査できます。
 
 専用ファイルを変更できる利用者をサービスの実行ユーザーと管理者に限るよう、配置先の権限を設定することを運用条件として [構成ファイルの仕様](../../config.md) に記載します。サービスを直接操作して記録設定を変える公開 API は設けません。
 
@@ -404,6 +405,8 @@ Table: 成果物と反映内容
 | `app/cplat` の `crt/path.h`、実装、`mock_cplat`、テスト、`exportTest.cc`、`docs/api-cheatsheet.md`、`docs/functional-spec/crt.md` | パスが絶対パスかを判定する公開 API (`cplat_path_is_absolute()`) を加えます。ファイル システムにアクセスしない文字列の判定で、ビルドした OS の規則に従います。`output_dir` の検査に使います。 |
 | `docs/functional-spec/`、`docs/functional-spec-guideline.md` | 通信記録を独立した機能カテゴリとし、要件 ID、UUID、文書一覧、主語表を同期します。 |
 | `prod/include/`、`docs/api.md`、`test/src/libporter/exportTest/exportTest.cc` | 6 引数の宣言、第 6 引数の誤り、移行手順、戻り値、スレッド セーフ性、close の所要時間 (サービスごとに最長 2 秒、複数のサービスを順に閉じると合計されること) と、1 秒で書き出せなかった記録を捨てること、切り離した後にライブラリがメモリに残る場合、プロセスの終了時に切り離したスレッドの未出力の記録が失われる制約、エクスポート検査を同期します。 |
+| `prod/include/`、`prod/libsrc/porter/`、`docs/api.md`、`docs/functional-spec/`、`test/src/libporter/exportTest/exportTest.cc`、テスト | 専用ファイルのパスの導出と解放、専用ファイルだけの検査の公開 API を加えます。サービスを開く処理と構成の検査と同じ結果になること、誤りのサービス ID、引数の誤りを検証します。 |
+| `prod/src/cmd/porter-trace-config/`、テスト | CLI `porter-trace-config` を加えます。 |
 | `docs/protocol.md`、`prod/include/porter/porter_const.h`、フロー制御の実装、`docs/interop-test.md` | プロトコルの版 6、理由の 1 バイト、破棄する組み合わせ、受信側の規則 (要求中の扱い、載せる送出上限、送出上限を運ばない印)、送信側の規則 (積算の扱い、上限なしが要求を取り消さないこと、監視対象の選び直し) を実装し、仕様に記載します。RAW モードがトレースによる抑制の対象外であることも記載します。相互接続の確認は、両側を版 6 でビルドして行います。 |
 | `prod/libsrc/porter/`、`prod/include_internal/`、`docs/architecture.md` | 観測位置、検証と本文の保護、抑制理由の分離、速い経路の切り替え、停滞の検出、トレースのスレッド、出力処理と資源の寿命 (切り離したスレッドが使う資源と、プロセスの終了時の扱いを含む) を実装し、設計の根拠を文書とコメントに残します。 |
 | `docs/config.md`、`prod/sample-config/`、`prod/src/cmd/` | 専用設定の例、権限、既定値、変更方法、CLI (対象の指定、値の変更、クリア、無効化、すべてのサービスの指定、不足分の追加、所有者と権限の引き継ぎ、置き換えの再試行)、記録設定を役割ごとに分けられない制約、過去の起動のファイルの削除手順、設定や記録の異常時の調査手順を提供します。専用ファイルを、置き換えを妨げない開き方で読みます。 |
