@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-14 09:55:19 JST
+最終更新日時: 2026-12-14 14:22:23 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -674,6 +674,7 @@ Table: 案件の進行記録
 | 2026-12-14 07:49 | cplat の絶対パスの判定の追加 | 4.2 で `output_dir` の絶対パスの判定に使う関数が cplat にないことが分かり、ユーザーの指示 (「絶対パス判定関数をcplatに追加する方向で進めて」) で 4.2d を加え、最終仕様の成果物の表に cplat の行を加えました。4.2d を kiro-cli (opus) に依頼しました。4.2 の仮の実装は、`enabled` の省略時の値、範囲、必須の項目、`allow_body_types` の重複、サンプル、`docs/config.md` を直し、configTraceTest の 38 件が成功しました |
 | 2026-12-14 09:20 | 4.2d の受領と 4.2 への組み込み | kiro-cli (opus) が `cplat_path_is_absolute()` を加えました (pathNameTest の Linux 分が成功、exportTest、mock_cplat の作成)。`output_dir` の検査に組み込み、相対パスを値の誤りとしました。見本の `output_dir` は OS で形式が異なるため、注釈に Linux と Windows の例を書く形にしました。configTraceTest にエビデンスのタグを付け、絶対パスのテスト 3 件を加えて 41 件が成功しました |
 | 2026-12-14 09:55 | 4.2d の完了 | Windows 側のセッションで、pathNameTest (pathIsAbsoluteTest の Windows 分 18 件を含む 77 件)、exportTest、porter の configTraceTest (41 件)、potrConfigValidateFileTest、configFileLoadTest、porter-config-checkTest が成功し、`.warn` は空でした。4.2d を完了にしました。4.2 は CI 49184470061 の結果を待ちます |
+| 2026-12-14 14:22 | CI 49184470061 の失敗 | 3 つのジョブが失敗しましたが、どれも 4.2 の変更とは関係しません。Windows は、実行環境とサーバーの通信が途絶えて途中で止まりました。ol10 は、cplat の ipcClientTest の 1 件が終了処理で異常終了しました (同じテストは ol8 と ol9 で成功)。ol8 は、makefw の test_app_compile_budget の 1 件が失敗しました (時間に依存する検査)。porter のテストは ol8 と ol9 で成功しました。同じ変更を含む CI 49206141673 の結果で 4.2 を判断します |
 
 ## 反映と検証の記録
 
