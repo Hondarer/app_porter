@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-15 05:36:13 JST
+最終更新日時: 2026-12-15 06:30:54 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -700,6 +700,7 @@ Table: 案件の進行記録
 | 2026-12-15 05:25 | 版 29 の回答の検証と第 1 ゲートの通過 | Q-139 は A で、補足はありませんでした (2026-12-15 05:24:37 JST 保存)。解決済みとし、LADR-005 に加えました。第 1 ゲートを通過とし、版 30 を合意版にしました。最終仕様に公開 API と成果物の行を加え、改訂部分の承認を依頼します |
 | 2026-12-15 05:34 | 第 2 ゲートの再承認 (版 30) と 4.2a の再開 | porter の公開 API を加えた部分の承認を受けました。4.2a の公開 API と CLI `porter-trace-config` に着手します |
 | 2026-12-15 05:36 | 4.2a の委譲 | porter の公開 API (`potr_trace_config_path_derive()`、`potr_trace_config_path_free()`、`potr_trace_config_validate_file()`) と CLI `porter-trace-config` の実装、単体テスト、機能仕様、`docs/api.md`、`docs/config.md` を kiro-cli (opus) に依頼しました。終了コードは porter-config-check に合わせ、0 (成功)、1 (実行の失敗)、2 (設定の誤り) としました |
+| 2026-12-15 06:30 | 4.2a の CLI と公開 API の実装と Linux の検証 | 委譲先 (kiro-cli) の CLI は cJSON で解析して書き戻すためコメントを失い、所有者と権限の引き継ぎと公開 API の検査も使っていませんでした。書き込みのテストも省いていたため、CLI を JSONC の字句の位置で値だけを置き換える形に書き直し、テストを作り直しました (CLI 12 件、公開 API 3 件)。公開 API の失敗時の出力の不備も直し、`docs/config.md` の CLI の節を最終仕様に合わせて書き直しました。Linux の局所テスト (exportTest、potrConfigValidateFileTest、configTraceTest、porter-config-checkTest を含む) は成功し、内容のある `.warn` はありません。porter 4b94bea で push し、Windows 側のセッションでの確認に進みます |
 
 ## 反映と検証の記録
 
