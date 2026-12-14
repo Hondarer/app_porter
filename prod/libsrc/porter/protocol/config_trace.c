@@ -42,16 +42,47 @@
 /** generations の最大値。 */
 #define TRACE_GENERATIONS_MAX ((uint32_t)1000U)
 
+/**
+ *  @brief          文字列が指定サフィックスで終わるか大文字小文字を区別せずに判定します。
+ */
 static int ends_with_case_insensitive(const char *str, size_t str_len, const char *suffix, size_t suffix_len);
+
+/**
+ *  @brief          トレース設定のルート構造を検証します。
+ */
 static int validate_trace_root(const cJSON *root, potr_internal_config_reporter *reporter, int *has_error);
+
+/**
+ *  @brief          トレース設定の 1 サービス分を検証します。
+ */
 static int validate_trace_service(const cJSON *svc_obj, int64_t service_id, const char *service_path,
                                   potr_internal_config_reporter *reporter, int *has_error);
+
+/**
+ *  @brief          必須の項目がないことを報告します。
+ */
 static int report_missing(potr_internal_config_reporter *reporter, int64_t service_id, const char *service_path,
                           const char *key, const char *expected);
+
+/**
+ *  @brief          verbosity 文字列を解析します。
+ */
 static int parse_verbosity(const cJSON *item, potr_trace_verbosity *out, const char **err_msg);
+
+/**
+ *  @brief          allow_body_types 配列を解析します。
+ */
 static int parse_body_types(const cJSON *item, uint32_t *out, const char **err_msg);
+
+/**
+ *  @brief          uint32 を指定範囲で解析します。
+ */
 static int parse_uint32_in_range(const cJSON *item, uint32_t min_val, uint32_t max_val, uint32_t *out,
                                  const char **err_msg);
+
+/**
+ *  @brief          uint64 を下限つきで解析します。
+ */
 static int parse_uint64_at_least(const cJSON *item, uint64_t min_val, uint64_t *out, const char **err_msg);
 
 /* Doxygen コメントは、宣言に記載 */
@@ -191,9 +222,8 @@ void potr_internal_trace_config_owned_dispose(potr_internal_trace_config_owned *
     owned->count = 0U;
 }
 
-/**
- *  @brief          文字列が指定サフィックスで終わるか大文字小文字を区別せずに判定します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static int ends_with_case_insensitive(const char *str, size_t str_len, const char *suffix, size_t suffix_len)
 {
     size_t i;
@@ -217,9 +247,8 @@ static int ends_with_case_insensitive(const char *str, size_t str_len, const cha
     return 1;
 }
 
-/**
- *  @brief          トレース設定のルート構造を検証します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static int validate_trace_root(const cJSON *root, potr_internal_config_reporter *reporter, int *has_error)
 {
     const cJSON *child;
@@ -319,9 +348,8 @@ static int validate_trace_root(const cJSON *root, potr_internal_config_reporter 
     return POTR_OK;
 }
 
-/**
- *  @brief          トレース設定の 1 サービス分を検証します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static int validate_trace_service(const cJSON *svc_obj, int64_t service_id, const char *service_path,
                                   potr_internal_config_reporter *reporter, int *has_error)
 {
@@ -450,6 +478,7 @@ static int validate_trace_service(const cJSON *svc_obj, int64_t service_id, cons
         else if (strcmp(key, "output_dir") == 0)
         {
             has_output_dir = 1;
+
             if (!cjson_app_cJSON_IsString(child) || child->valuestring == NULL)
             {
                 *has_error = 1;
@@ -514,6 +543,7 @@ static int validate_trace_service(const cJSON *svc_obj, int64_t service_id, cons
     if (is_head_n != 0 && has_head_bytes == 0)
     {
         *has_error = 1;
+
         if (report_missing(reporter, service_id, service_path, "head_bytes", "1..65419") != POTR_OK)
         {
             return POTR_ERR_OUT_OF_MEMORY;
@@ -524,6 +554,7 @@ static int validate_trace_service(const cJSON *svc_obj, int64_t service_id, cons
     if (enabled != 0 && has_output_dir == 0)
     {
         *has_error = 1;
+
         if (report_missing(reporter, service_id, service_path, "output_dir", "absolute path") != POTR_OK)
         {
             return POTR_ERR_OUT_OF_MEMORY;
@@ -533,9 +564,8 @@ static int validate_trace_service(const cJSON *svc_obj, int64_t service_id, cons
     return POTR_OK;
 }
 
-/**
- *  @brief          必須の項目がないことを報告します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static int report_missing(potr_internal_config_reporter *reporter, int64_t service_id, const char *service_path,
                           const char *key, const char *expected)
 {
@@ -555,9 +585,8 @@ static int report_missing(potr_internal_config_reporter *reporter, int64_t servi
     return POTR_OK;
 }
 
-/**
- *  @brief          verbosity 文字列を解析します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static int parse_verbosity(const cJSON *item, potr_trace_verbosity *out, const char **err_msg)
 {
     if (!cjson_app_cJSON_IsString(item) || item->valuestring == NULL)
@@ -589,9 +618,8 @@ static int parse_verbosity(const cJSON *item, potr_trace_verbosity *out, const c
     return 0;
 }
 
-/**
- *  @brief          allow_body_types 配列を解析します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static int parse_body_types(const cJSON *item, uint32_t *out, const char **err_msg)
 {
     const cJSON *elem;
@@ -649,9 +677,8 @@ static int parse_body_types(const cJSON *item, uint32_t *out, const char **err_m
     return 1;
 }
 
-/**
- *  @brief          uint32 を指定範囲で解析します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static int parse_uint32_in_range(const cJSON *item, uint32_t min_val, uint32_t max_val, uint32_t *out,
                                  const char **err_msg)
 {
@@ -680,9 +707,8 @@ static int parse_uint32_in_range(const cJSON *item, uint32_t min_val, uint32_t m
     return 1;
 }
 
-/**
- *  @brief          uint64 を下限つきで解析します。
- */
+/* Doxygen コメントは、宣言に記載 */
+
 static int parse_uint64_at_least(const cJSON *item, uint64_t min_val, uint64_t *out, const char **err_msg)
 {
     int64_t i64 = 0;

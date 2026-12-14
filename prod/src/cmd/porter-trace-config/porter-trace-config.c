@@ -460,7 +460,7 @@ int main(int argc, char *argv[])
     const char *config_path = NULL;
     const char *trace_file = NULL;
     const char *service_text = NULL;
-    const char *assignment_args[TRACE_KEY_COUNT];
+    const char *assignment_args[TRACE_KEY_COUNT] = {NULL};
     size_t assignment_arg_count = 0U;
     key_assignment assignments[TRACE_KEY_COUNT];
     size_t assignment_count = 0U;
@@ -480,7 +480,6 @@ int main(int argc, char *argv[])
 
     cplat_console_init();
     memset(assignments, 0, sizeof(assignments));
-    memset(assignment_args, 0, sizeof(assignment_args));
     service_key[0] = '\0';
 
     if (cplat_argparser_init(argc, argv,
@@ -794,6 +793,7 @@ int main(int argc, char *argv[])
 
     buffer_dispose(&content);
     potr_trace_config_path_free(trace_path);
+
     return result;
 }
 
@@ -915,6 +915,7 @@ static int buffer_splice(text_buffer *buf, size_t start, size_t end, const char 
 
     buf->length = new_length;
     buf->data[new_length] = '\0';
+
     return 0;
 }
 
@@ -1062,6 +1063,7 @@ static int convert_value(int kind, const char *value, char **json_out)
     }
 
     *json_out = out.data;
+
     return 0;
 }
 
@@ -1109,6 +1111,7 @@ static int skip_space_and_comments(const char *text, size_t len, size_t *pos)
     }
 
     *pos = p;
+
     return 0;
 }
 
@@ -1229,6 +1232,7 @@ static int skip_value(const char *text, size_t len, size_t *pos, size_t depth)
     }
 
     *pos = p;
+
     return 0;
 }
 
@@ -1521,6 +1525,7 @@ static int append_member(text_buffer *buf, const jsonc_object *obj, const char *
     }
 
     buffer_dispose(&insert);
+
     return (ret == 0) ? 0 : -1;
 }
 
@@ -1906,6 +1911,7 @@ static int write_and_replace(const char *trace_path, const text_buffer *content,
     }
 
     buffer_dispose(&temp_path);
+
     return result;
 }
 
@@ -2010,6 +2016,7 @@ static int apply_set(text_buffer *buf, const char *service_key, const key_assign
 
     buffer_dispose(&unit);
     object_dispose(&root);
+
     return result;
 }
 
@@ -2061,6 +2068,7 @@ static int apply_clear(text_buffer *buf, const char *service_key, int *changed)
     }
 
     object_dispose(&root);
+
     return result;
 }
 
@@ -2143,6 +2151,7 @@ static int apply_disable(text_buffer *buf, const char *service_key, const char *
 
     buffer_dispose(&unit);
     object_dispose(&root);
+
     return result;
 }
 
@@ -2166,5 +2175,6 @@ static int build_new_file(text_buffer *buf, const char *service_key, const key_a
     }
 
     ret |= buffer_append_str(buf, "\n  }\n}\n");
+
     return (ret == 0) ? 0 : -1;
 }
