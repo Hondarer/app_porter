@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-14 09:20:31 JST
+最終更新日時: 2026-12-14 09:55:19 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -63,7 +63,7 @@
     - ✅ 4.0. 着手前の確認: (1) 再送の DATA の本文を平文で記録できるか (送信ウィンドウが保持する本文の形)。できない場合は、平文の指定のときの再送の扱いを最終仕様に加えて承認を受け直す。(2) Linux で、切り離したトレースのスレッドが動いたままプロセスが終了する場合の動作 (結果: (1) は記録でき仕様の変更は不要。(2) は [Q-116](261212-porter-packet-trace-discussion.md#q-116-プロセスの終了時に残ったトレースのスレッドの扱い) から [Q-118](261212-porter-packet-trace-discussion.md#q-118-プロセスの終了時の未出力の記録の喪失) の回答 (2026-12-13 09:25:36 JST 保存) で決まり、最終仕様を前提合意版 17 に改めた)
     - ✅ 4.1. 独立した通信記録の機能仕様、docs/functional-spec/README.md、docs/functional-spec-guideline.md の主語表を更新 (kiro-cli (auto) が `docs/functional-spec/trace.md` (要件 90 件) を作成し、README と主語表を同期。機能仕様の検査は指摘なし)
     - 🔁️ 4.2. 構成ファイルの仕様 (`docs/config.md`、`prod/sample-config/porter-services.jsonc`) と構成の解析 (`prod/libsrc/porter/protocol/config_*.c`) の更新 (kiro-cli (opus) が作成した仮の実装を、前提合意版 26 に合わせて直す) ← **CURRENT**
-    - ⚠️ 4.2d. cplat の絶対パスの判定 (`cplat_path_is_absolute()`。`crt/path.h`、実装、mock_cplat、テスト、exportTest、api-cheatsheet、機能仕様。kiro-cli (opus) に依頼) (未確認: Windows の場合分けのテスト。Windows 側のセッションに pathNameTest の実行を依頼して確かめる)
+    - ✅ 4.2d. cplat の絶対パスの判定 (`cplat_path_is_absolute()`。`crt/path.h`、実装、mock_cplat、テスト、exportTest、api-cheatsheet、機能仕様。kiro-cli (opus) に依頼)
     - ⏸️ 4.2a. トレース専用ファイルの定期確認と対象サービスの設定を変更する CLI の実装 (prod/src/cmd/ 配下)
     - ⏸️ 4.2b. プロトコルの版 6 (`docs/protocol.md`、`prod/include/porter/porter_const.h`、フロー制御の実装、`docs/interop-test.md`。理由の 1 バイト、破棄する組み合わせ、受信側と送信側の規則、RAW モードの扱い)
     - ⏸️ 4.2c. cplat の 3 つの部品 (`CPLAT_FILE_OPEN_OWNER_ONLY`、所有者と権限の引き継ぎ、スレッドによるライブラリへの参照の保持) と、mock_cplat、testfw の mock、exportTest、api-cheatsheet、機能仕様の同期。P04 の cplat の段階 (段階 4 から 6) の後に行う
@@ -673,9 +673,10 @@ Table: 案件の進行記録
 | 2026-12-14 07:43 | 第 2 ゲートの再承認 | 前提合意版 26 の改訂部分が承認されました。4.2 を再開し、仮の実装を最終仕様に合わせて直します |
 | 2026-12-14 07:49 | cplat の絶対パスの判定の追加 | 4.2 で `output_dir` の絶対パスの判定に使う関数が cplat にないことが分かり、ユーザーの指示 (「絶対パス判定関数をcplatに追加する方向で進めて」) で 4.2d を加え、最終仕様の成果物の表に cplat の行を加えました。4.2d を kiro-cli (opus) に依頼しました。4.2 の仮の実装は、`enabled` の省略時の値、範囲、必須の項目、`allow_body_types` の重複、サンプル、`docs/config.md` を直し、configTraceTest の 38 件が成功しました |
 | 2026-12-14 09:20 | 4.2d の受領と 4.2 への組み込み | kiro-cli (opus) が `cplat_path_is_absolute()` を加えました (pathNameTest の Linux 分が成功、exportTest、mock_cplat の作成)。`output_dir` の検査に組み込み、相対パスを値の誤りとしました。見本の `output_dir` は OS で形式が異なるため、注釈に Linux と Windows の例を書く形にしました。configTraceTest にエビデンスのタグを付け、絶対パスのテスト 3 件を加えて 41 件が成功しました |
+| 2026-12-14 09:55 | 4.2d の完了 | Windows 側のセッションで、pathNameTest (pathIsAbsoluteTest の Windows 分 18 件を含む 77 件)、exportTest、porter の configTraceTest (41 件)、potrConfigValidateFileTest、configFileLoadTest、porter-config-checkTest が成功し、`.warn` は空でした。4.2d を完了にしました。4.2 は CI 49184470061 の結果を待ちます |
 
 ## 反映と検証の記録
 
 前提合意版 9 と最終仕様の受入条件を照合しました。全 62 件の選択、評価、決定事項との対応、4 文書のリンクと Markdown の整形を確認しました。実装と動作検証は未着手です。
 
-4.2 と 4.2d の Linux の局所検証 (2026-12-14 09:18): cplat の pathNameTest と exportTest、porter の configTraceTest (41 件)、potrConfigValidateFileTest、configFileLoadTest、porter-config-checkTest が成功し、`.warn` は空です。Windows での確認は未実施です。
+4.2 と 4.2d の Linux の局所検証 (2026-12-14 09:18): cplat の pathNameTest と exportTest、porter の configTraceTest (41 件)、potrConfigValidateFileTest、configFileLoadTest、porter-config-checkTest が成功し、`.warn` は空です。Windows でも同じテストが成功しました (2026-12-14 Windows 側のセッションの報告)。
