@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-14 18:31:17 JST
+最終更新日時: 2026-12-14 19:35:31 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -66,7 +66,7 @@
     - ✅ 4.2d. cplat の絶対パスの判定 (`cplat_path_is_absolute()`。`crt/path.h`、実装、mock_cplat、テスト、exportTest、api-cheatsheet、機能仕様。kiro-cli (opus) に依頼)
     - ⏸️ 4.2a. トレース専用ファイルの定期確認と対象サービスの設定を変更する CLI の実装 (prod/src/cmd/ 配下) (CLI は 4.2c の所有者と権限の引き継ぎを使うため 4.2c の後に行う。定期確認はトレースのスレッドの上で動くため 4.3 と合わせて行う)
     - ⏸️ 4.2b. プロトコルの版 6 (`docs/protocol.md`、`prod/include/porter/porter_const.h`、フロー制御の実装、`docs/interop-test.md`。理由の 1 バイト、破棄する組み合わせ、受信側と送信側の規則、RAW モードの扱い)
-    - 🔁️ 4.2c. cplat の 3 つの部品 (`CPLAT_FILE_OPEN_OWNER_ONLY`、所有者と権限の引き継ぎ、スレッドによるライブラリへの参照の保持) と、mock_cplat、testfw の mock、exportTest、api-cheatsheet、機能仕様の同期。P04 の cplat の段階 (段階 4 から 6) の後に行う (段階 4 から 6 は完了。API は `CPLAT_FILE_OPEN_OWNER_ONLY`、`cplat_file_copy_security()`、`cplat_thread_create_holding_module()` とし、kiro-cli (opus) に依頼) ← **CURRENT**
+    - 🔁️ 4.2c. cplat の 3 つの部品 (`CPLAT_FILE_OPEN_OWNER_ONLY`、所有者と権限の引き継ぎ、スレッドによるライブラリへの参照の保持) と、mock_cplat、testfw の mock、exportTest、api-cheatsheet、機能仕様の同期。P04 の cplat の段階 (段階 4 から 6) の後に行う (段階 4 から 6 は完了。API は `CPLAT_FILE_OPEN_OWNER_ONLY`、`cplat_file_copy_security()`、`cplat_thread_create_holding_module()` とし、kiro-cli (opus) に依頼) (app/cplat f0e47e79、framework/testfw の mock を含む。Linux の fileTest、syncTest、exportTest が成功。Windows の確認と CI の結果待ち) ← **CURRENT**
     - ⏸️ 4.3. 記録の保持とファイル出力の実装 (配置先は [Q-022](261212-porter-packet-trace-discussion.md#q-022-部品の配置先) で決定)
     - ⏸️ 4.4. 送受信の記録点の組み込み (`prod/libsrc/porter/infra/potr_socket_io.c`、`prod/libsrc/porter/protocol/packet_seal.c`、受信スレッドなど)。再送の印は封緘の関数の中では付けられないため、呼び出し元 (`thread/thread_recv_window.c` の NACK による再送、`thread/potr_send_thread.c` の TCP の送り直し) から渡す。`slot_send_packet()` は NACK と REJECT の送出にも使うため、DATA の再送だけに印を付ける
     - ⏸️ 4.5. potr_service_open() の 6 引数化、prod/ と test/ の呼び出し元の移行と再ビルド、prod/include/、test/src/libporter/exportTest/exportTest.cc、docs/api.md の同期 ([Q-039](261212-porter-packet-trace-discussion.md#q-039-引数の省略と既存コードの互換性))
@@ -678,6 +678,7 @@ Table: 案件の進行記録
 | 2026-12-14 17:03 | 4.2 の完了と 4.2a の着手 | 同じ変更を含む CI 49206141673 は全ジョブが成功し (ol10 の ipcClientTest も成功)、注釈と警告のアーティファクトはありませんでした。4.2 を完了にし、4.2a に着手しました |
 | 2026-12-14 17:05 | 作業の順序の見直しと 4.2c の着手 | 4.2a の CLI は 4.2c の所有者と権限の引き継ぎを、定期確認は 4.3 のトレースのスレッドを使うため、4.2c を先に行います。P04 の段階 4 から 6 は完了しています。3 つの API の名前と形 (`CPLAT_FILE_OPEN_OWNER_ONLY`、`cplat_file_copy_security()`、作成する側が参照を取り、終了時に cplat が手放す `cplat_thread_create_holding_module()`) を決め、kiro-cli (opus) に依頼しました |
 | 2026-12-14 18:31 | 4.2c の実装の受領と見直し | kiro-cli (opus) が 3 つの API、mock_cplat、exportTest、api-cheatsheet、機能仕様 (CPLAT-CRT-FUNC-009、010、CPLAT-SYNC-FUNC-012) を加えました (Linux の cplat と exportTest が成功)。単体テストと testfw の mock は未作成でした。見直しで、Linux の権限を umask によらず 0600 にそろえる、Windows の DACL を実行ユーザーの SID で作り読み直して確かめる、Windows の引き継ぎにグループと継承の保護を加える、Linux の参照の保持に `RTLD_NOLOAD` を付けて実行ファイル本体でも成功させる、を直しました。参照を保持するライブラリは、引数を増やさず、スレッド関数を含むライブラリとしました。`OWNER_ONLY` は `CREATE_NEW` との併用を必須にしました (記録ファイルは常に新規に作るため)。testfw の mock と単体テストを kiro-cli (opus) に依頼しました |
+| 2026-12-14 19:35 | 4.2c の実装の完了と Windows の確認の依頼 | kiro-cli (opus) が testfw の mock (fchmod、chmod、chown) と、失敗の経路のテスト 15 件を加えました。成功の経路のテスト (umask によらず 0600、`CREATE_NEW` の必須、権限の引き継ぎ、引き継ぎ元がない場合、スレッドの実行と参照の解放、実行ファイル本体の関数、detach) と、Windows の実物のテスト (DACL の保護と 3 つの ACE、DACL の引き継ぎ、スレッドの join と detach) を加えました。Windows で DACL を読み直すため、`READ_CONTROL` を加えました。Linux の fileTest、syncTest、exportTest が成功し、`.warn` は空です。Windows の確認を Windows 側のセッションに依頼し、CI を起動します |
 
 ## 反映と検証の記録
 
