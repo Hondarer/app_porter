@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-15 05:34:42 JST
+最終更新日時: 2026-12-15 05:36:13 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -699,6 +699,7 @@ Table: 案件の進行記録
 | 2026-12-15 05:18 | 4.2a の停止と版 29 の質問 | CLI の実装に着手したところ、porter は共有ライブラリで、コマンドは公開 API だけを使えるため、専用ファイルのパスの導出と、一時ファイルの検査ができないことが分かりました。4.2a を止め、手段を版 29 の質問 (Q-139) にしました |
 | 2026-12-15 05:25 | 版 29 の回答の検証と第 1 ゲートの通過 | Q-139 は A で、補足はありませんでした (2026-12-15 05:24:37 JST 保存)。解決済みとし、LADR-005 に加えました。第 1 ゲートを通過とし、版 30 を合意版にしました。最終仕様に公開 API と成果物の行を加え、改訂部分の承認を依頼します |
 | 2026-12-15 05:34 | 第 2 ゲートの再承認 (版 30) と 4.2a の再開 | porter の公開 API を加えた部分の承認を受けました。4.2a の公開 API と CLI `porter-trace-config` に着手します |
+| 2026-12-15 05:36 | 4.2a の委譲 | porter の公開 API (`potr_trace_config_path_derive()`、`potr_trace_config_path_free()`、`potr_trace_config_validate_file()`) と CLI `porter-trace-config` の実装、単体テスト、機能仕様、`docs/api.md`、`docs/config.md` を kiro-cli (opus) に依頼しました。終了コードは porter-config-check に合わせ、0 (成功)、1 (実行の失敗)、2 (設定の誤り) としました |
 
 ## 反映と検証の記録
 
