@@ -69,22 +69,22 @@ OS の受信バッファーに基づく送出上限は、容量 (`flow_control_c
 
 ### 設定検証・サービス開始・種別取得 API の戻り値
 
-`potr_service_open()`、`potr_service_open_from_config()`、`potr_service_get_type()`、`potr_config_validate_file()`、`potr_config_list_service_ids()` では、API の呼び出し方の誤りと設定内容の誤りを結果コードで区別します。
+`potr_service_open()`、`potr_service_open_from_config()`、`potr_service_get_type()`、`potr_config_validate_file()`、`potr_config_list_service_ids()`、`potr_trace_config_path_derive()`、`potr_trace_config_validate_file()` では、API の呼び出し方の誤りと設定内容の誤りを結果コードで区別します。
 
 Table: 設定検証・開始系 API の主な戻り値一覧
 
 | 結果コード | 意味 | 返す主な API |
 |---|---|---|
 | `POTR_OK` | 成功 | 全 API |
-| `POTR_ERR_INVALID_ARGUMENT` | NULL ポインター、未定義の役割、役割とコールバックの組み合わせ、未定義のフラグや予約値の誤り | 5 関数すべて |
-| `POTR_ERR_INVALID_CONFIG` | 設定ファイルの内容、設定構造体の値、または証明書と鍵の形式・組み合わせの誤り | 5 関数すべて (`potr_config_list_service_ids()` は構文とルート構造のみ) |
+| `POTR_ERR_INVALID_ARGUMENT` | NULL ポインター、未定義の役割、役割とコールバックの組み合わせ、未定義のフラグや予約値の誤り | 7 関数すべて |
+| `POTR_ERR_INVALID_CONFIG` | 設定ファイルの内容、設定構造体の値、または証明書と鍵の形式・組み合わせの誤り | `potr_trace_config_path_derive()` 以外の 6 関数 (`potr_config_list_service_ids()` は構文とルート構造のみ) |
 | `POTR_ERR_UNSUPPORTED` | 未対応の通信種別 | `potr_service_open()`、`potr_service_open_from_config()` |
 | `POTR_ERR_NOT_FOUND` | 指定したサービス ID が設定ファイルに存在しない | `potr_service_open_from_config()`、`potr_service_get_type()` |
-| `POTR_ERR_IO` | 設定ファイルや認証ファイルを開けない、読み取れない、またはアドレス解決・ソケット操作の失敗 | 5 関数すべて |
-| `POTR_ERR_OUT_OF_MEMORY` | メモリまたは内部バッファーの確保失敗 | 5 関数すべて |
+| `POTR_ERR_IO` | 設定ファイルや認証ファイルを開けない、読み取れない、またはアドレス解決・ソケット操作の失敗 | `potr_trace_config_path_derive()` 以外の 6 関数 |
+| `POTR_ERR_OUT_OF_MEMORY` | メモリまたは内部バッファーの確保失敗 | 7 関数すべて |
 | `POTR_ERR_UNKNOWN` | スレッド生成など分類不能な内部処理の失敗 | `potr_service_open()`、`potr_service_open_from_config()`、`potr_config_validate_file()` |
 
-`potr_config_validate_file()` は、トレースへ出力せず `potr_config_validate_options::on_issue` コールバックへ誤りを渡します。`potr_config_service_ids_free()` は `potr_config_list_service_ids()` が返した配列を解放します (`libporter` 内で確保するため、必ず専用関数で解放してください)。
+`potr_config_validate_file()` と `potr_trace_config_validate_file()` は、トレースへ出力せず `potr_config_validate_options::on_issue` コールバックへ誤りを渡します。`potr_config_service_ids_free()` は `potr_config_list_service_ids()` が返した配列を解放します (`libporter` 内で確保するため、必ず専用関数で解放してください)。`potr_trace_config_path_free()` は `potr_trace_config_path_derive()` が返したパスを解放します。
 
 ## スレッド セーフ
 
@@ -104,6 +104,9 @@ Table: porter API のスレッド セーフ性一覧
 | `potr_config_validate_file()` | はい (条件付き) | JSONC 解析はスレッドごとに独立した状態を使い、ほかの解析 (cJSON の直接解析を含む) と並行実行可。各呼び出し内でコールバックを直列実行し、トレースへ出力しない。ロード後に `cJSON_InitHooks()` を呼ばないこと |
 | `potr_config_list_service_ids()` | はい (条件付き) | JSONC 解析はスレッドごとに独立した状態を使い、ほかの解析 (cJSON の直接解析を含む) と並行実行可。ロード後に `cJSON_InitHooks()` を呼ばないこと |
 | `potr_config_service_ids_free()` | はい | 同じ配列を同時に解放しない場合。`potr_config_list_service_ids()` で確保した配列を解放する |
+| `potr_trace_config_path_derive()` | はい | 文字列の操作だけで、共有の状態を持たない |
+| `potr_trace_config_path_free()` | はい | 同じポインターを同時に解放しない場合。`potr_trace_config_path_derive()` で確保したパスを解放する |
+| `potr_trace_config_validate_file()` | はい (条件付き) | JSONC 解析はスレッドごとに独立した状態を使い、ほかの解析 (cJSON の直接解析を含む) と並行実行可。各呼び出し内でコールバックを直列実行し、トレースへ出力しない。ロード後に `cJSON_InitHooks()` を呼ばないこと |
 
 > [!IMPORTANT]
 > JSONC 解析をほかの解析と並行に実行できるのは、`app/cjson` の libcjson_app が、同梱の cJSON 本体へ独自のパッチ (`patches/0003-thread-local-global-error.patch`) を当て、解析の誤りの位置 (`global_error`) をスレッド ローカルにしているためです。  

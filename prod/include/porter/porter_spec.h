@@ -592,6 +592,107 @@ extern "C"
                                                               const potr_config_validate_options *options,
                                                               size_t *issue_count);
 
+    /* potr-req: id=POTR-TRACE-FUNC-080; uuid=2c7a4068-7e8c-430b-abb5-08ce4d1456a5 */
+    /**
+     *  @brief          サービス設定ファイルのパスからトレース専用ファイルのパスを導出します。
+     *  @param[in]      config_path サービス設定ファイルのパス (UTF-8、NUL 終端)。NULL を渡してはなりません。
+     *  @param[out]     trace_path_out トレース専用ファイルのパスを格納するポインター。
+     *                  成功時は確保した文字列を格納し、potr_trace_config_path_free() で解放します。
+     *                  失敗時は、trace_path_out が NULL でなければ NULL を格納します。
+     *  @retval         POTR_OK                   パスを導出しました。
+     *  @retval         POTR_ERR_INVALID_ARGUMENT config_path または trace_path_out が NULL、
+     *                                            またはパスが OS の扱える長さを超えます。
+     *  @retval         POTR_ERR_OUT_OF_MEMORY    メモリを確保できません。
+     *
+     *  サービス設定ファイルのパスの末尾から `.json` または `.jsonc` を大文字小文字を区別せずに
+     *  取り除き、`.trace.jsonc` を付加したパスを返します。\n
+     *  この規則は、potr_service_open_from_config() がサービスを開く場合と同じです。
+     *
+     *  @par            使用例
+        @code{.c}
+        char *trace_path = NULL;
+        if (potr_trace_config_path_derive("porter-services.jsonc", &trace_path) == POTR_OK) {
+            // trace_path は "porter-services.trace.jsonc"
+            potr_trace_config_path_free(trace_path);
+        }
+        @endcode
+     *
+     *  @par            スレッド セーフ
+     *  本関数はスレッド セーフです。
+     */
+    POTR_EXPORT extern int POTR_API potr_trace_config_path_derive(const char *config_path, char **trace_path_out);
+
+    /**
+     *  @brief          potr_trace_config_path_derive() が返した文字列を解放します。
+     *  @param[in]      trace_path 解放する文字列。NULL の場合は何もしません。
+     *
+     *  文字列は libporter の中で確保するため、利用側の free() ではなく本関数で解放してください
+     *  (Windows では、モジュールごとに C ランタイムのヒープが異なる構成があるためです)。
+     *
+     *  @par            スレッド セーフ
+     *  本関数はスレッド セーフです (同じ文字列を同時に解放しない場合)。
+     */
+    POTR_EXPORT extern void POTR_API potr_trace_config_path_free(char *trace_path);
+
+    /* potr-req: id=POTR-TRACE-FUNC-081; uuid=a4687b0c-8709-4bb5-a23e-e66086101e9d */
+    /**
+     *  @brief          トレース専用ファイルを検証し、誤りを報告します。
+     *  @param[in]      trace_path トレース専用ファイルのパス (UTF-8)。
+     *  @param[in]      options    検証の動作。NULL の場合はコールバックを呼びません。
+     *                             roles、on_auth_file、on_service は使用しません (呼びません)。
+     *  @param[out]     issue_count 見つけた誤りの件数を格納するポインター。NULL 可。
+     *                              戻り値によらず、関数が復帰する時点までに報告した件数を格納します
+     *                              (引数の誤りでは 0)。
+     *  @retval         POTR_OK                    誤りはありません。
+     *  @retval         POTR_ERR_INVALID_CONFIG    設定に誤りがあります (*issue_count は 1 以上)。
+     *  @retval         POTR_ERR_INVALID_ARGUMENT  trace_path が NULL、options の roles に未定義のビット、
+     *                                             または reserved が 0 でありません (*issue_count は 0)。
+     *  @retval         POTR_ERR_IO                ファイルを開けない、または読み取りに失敗しました。
+     *  @retval         POTR_ERR_OUT_OF_MEMORY     メモリを確保できません。それまでに報告した誤りは有効です。
+     *
+     *  トレース専用ファイルだけを、potr_config_validate_file() の専用ファイルの部分と同じ規則で
+     *  検証し、誤りを見つけるたびに options->on_issue を呼びます。\n
+     *  誤りには、サービスに属する場合 has_service_id と service_id を付けます。\n
+     *  構文の誤りは 1 件だけ報告して検証を打ち切ります。読み取りの失敗とメモリ不足は、
+     *  誤りを報告せずに打ち切ります。\n
+     *  それ以外の誤りでは検証を続け、すべての誤りを報告します。
+     *
+     *  @note           options の roles は potr_config_validate_file() との互換のために受け付けますが、
+     *                  トレース専用ファイルの検証には使用しません。on_auth_file と on_service も
+     *                  トレース専用ファイルには該当しないため呼びません。
+     *
+     *  @par            使用例
+        @code{.c}
+        static void on_issue(const potr_config_issue *issue, void *user_data)
+        {
+            (void)user_data;
+            fprintf(stderr, "%s: %s\n", issue->key_path, issue->message);
+        }
+
+        potr_config_validate_options options = {0};
+        size_t count = 0;
+        options.roles = POTR_CONFIG_ROLE_ALL;
+        options.on_issue = on_issue;
+        int ret = potr_trace_config_validate_file("porter-services.trace.jsonc", &options, &count);
+        if (ret == POTR_ERR_INVALID_CONFIG) {
+            // 設定の誤りが count 件ある
+        }
+        @endcode
+     *
+     *  @par            スレッド セーフ
+     *  本関数は条件付きスレッド セーフです。\n
+     *  JSONC の解析はスレッドごとに独立した状態を使うため、ほかの解析と並行に実行できます。
+     *  ほかの解析には、設定の読み込み・検証・列挙の解析と、同じプロセスで cJSON を直接呼ぶ解析
+     *  (struct_meta_json_file_load() を含みます) が含まれます。\n
+     *  この並行実行は、libcjson_app が同梱の cJSON 本体へ独自のパッチ (0003) を当て、誤りの位置を
+     *  スレッド ローカルにしていることに依存します。パッチ 0003 の適用はビルド時に検査されます。\n
+     *  ロード後に cJSON_InitHooks() を解除・再差し替えしないでください。\n
+     *  入力、出力先、コールバックの user_data を共有する場合の同期は、利用側が行います。
+     */
+    POTR_EXPORT extern int POTR_API potr_trace_config_validate_file(const char *trace_path,
+                                                                    const potr_config_validate_options *options,
+                                                                    size_t *issue_count);
+
     /* potr-req: id=POTR-CONFIG-FUNC-007; uuid=a1ee646d-15a7-466f-904e-d1c2d752f69f */
     /**
      *  @brief          設定ファイルに定義されたサービスの ID を列挙します。

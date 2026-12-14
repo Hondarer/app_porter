@@ -29,7 +29,13 @@
         potr_config_validate_file, \
         int(POTR_API *)(const char *config_path, const potr_config_validate_options *options, size_t *issue_count)) \
     EXPORT_ENTRY(potr_config_list_service_ids, int(POTR_API *)(const char *config_path, int64_t **ids, size_t *count)) \
-    EXPORT_ENTRY(potr_config_service_ids_free, void(POTR_API *)(int64_t *ids))
+    EXPORT_ENTRY(potr_config_service_ids_free, void(POTR_API *)(int64_t *ids)) \
+    EXPORT_ENTRY(potr_trace_config_path_derive, \
+                 int(POTR_API *)(const char *base_config_path, char **trace_config_path)) \
+    EXPORT_ENTRY(potr_trace_config_path_free, void(POTR_API *)(char *trace_config_path)) \
+    EXPORT_ENTRY(potr_trace_config_validate_file, \
+                 int(POTR_API *)(const char *trace_config_path, const potr_config_validate_options *options, \
+                                 size_t *issue_count))
 
 // libporter が公開エクスポートすべき変数の一覧。
 // 現時点ではエントリなし (公開ヘッダーに dllexport 付きの変数エクスポートが存在しないため)。
