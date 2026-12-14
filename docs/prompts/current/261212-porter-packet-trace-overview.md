@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-14 17:03:35 JST
+最終更新日時: 2026-12-14 17:05:51 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -16,7 +16,7 @@
 
 検討用 Markdown の版: 26
 
-状態: 実施中 (前提合意版 26 の最終仕様を承認済み。作業 WBS の 4.2a を実施中)
+状態: 実施中 (前提合意版 26 の最終仕様を承認済み。作業 WBS の 4.2c を実施中)
 
 ## 作業 WBS と進捗管理
 
@@ -64,9 +64,9 @@
     - ✅ 4.1. 独立した通信記録の機能仕様、docs/functional-spec/README.md、docs/functional-spec-guideline.md の主語表を更新 (kiro-cli (auto) が `docs/functional-spec/trace.md` (要件 90 件) を作成し、README と主語表を同期。機能仕様の検査は指摘なし)
     - ✅ 4.2. 構成ファイルの仕様 (`docs/config.md`、`prod/sample-config/porter-services.jsonc`) と構成の解析 (`prod/libsrc/porter/protocol/config_*.c`) の更新 (kiro-cli (opus) が作成した仮の実装を、前提合意版 26 に合わせて直す)
     - ✅ 4.2d. cplat の絶対パスの判定 (`cplat_path_is_absolute()`。`crt/path.h`、実装、mock_cplat、テスト、exportTest、api-cheatsheet、機能仕様。kiro-cli (opus) に依頼)
-    - 🔁️ 4.2a. トレース専用ファイルの定期確認と対象サービスの設定を変更する CLI の実装 (prod/src/cmd/ 配下) ← **CURRENT**
+    - ⏸️ 4.2a. トレース専用ファイルの定期確認と対象サービスの設定を変更する CLI の実装 (prod/src/cmd/ 配下) (CLI は 4.2c の所有者と権限の引き継ぎを使うため 4.2c の後に行う。定期確認はトレースのスレッドの上で動くため 4.3 と合わせて行う)
     - ⏸️ 4.2b. プロトコルの版 6 (`docs/protocol.md`、`prod/include/porter/porter_const.h`、フロー制御の実装、`docs/interop-test.md`。理由の 1 バイト、破棄する組み合わせ、受信側と送信側の規則、RAW モードの扱い)
-    - ⏸️ 4.2c. cplat の 3 つの部品 (`CPLAT_FILE_OPEN_OWNER_ONLY`、所有者と権限の引き継ぎ、スレッドによるライブラリへの参照の保持) と、mock_cplat、testfw の mock、exportTest、api-cheatsheet、機能仕様の同期。P04 の cplat の段階 (段階 4 から 6) の後に行う
+    - 🔁️ 4.2c. cplat の 3 つの部品 (`CPLAT_FILE_OPEN_OWNER_ONLY`、所有者と権限の引き継ぎ、スレッドによるライブラリへの参照の保持) と、mock_cplat、testfw の mock、exportTest、api-cheatsheet、機能仕様の同期。P04 の cplat の段階 (段階 4 から 6) の後に行う (段階 4 から 6 は完了。API は `CPLAT_FILE_OPEN_OWNER_ONLY`、`cplat_file_copy_security()`、`cplat_thread_create_holding_module()` とし、kiro-cli (opus) に依頼) ← **CURRENT**
     - ⏸️ 4.3. 記録の保持とファイル出力の実装 (配置先は [Q-022](261212-porter-packet-trace-discussion.md#q-022-部品の配置先) で決定)
     - ⏸️ 4.4. 送受信の記録点の組み込み (`prod/libsrc/porter/infra/potr_socket_io.c`、`prod/libsrc/porter/protocol/packet_seal.c`、受信スレッドなど)。再送の印は封緘の関数の中では付けられないため、呼び出し元 (`thread/thread_recv_window.c` の NACK による再送、`thread/potr_send_thread.c` の TCP の送り直し) から渡す。`slot_send_packet()` は NACK と REJECT の送出にも使うため、DATA の再送だけに印を付ける
     - ⏸️ 4.5. potr_service_open() の 6 引数化、prod/ と test/ の呼び出し元の移行と再ビルド、prod/include/、test/src/libporter/exportTest/exportTest.cc、docs/api.md の同期 ([Q-039](261212-porter-packet-trace-discussion.md#q-039-引数の省略と既存コードの互換性))
@@ -676,6 +676,7 @@ Table: 案件の進行記録
 | 2026-12-14 09:55 | 4.2d の完了 | Windows 側のセッションで、pathNameTest (pathIsAbsoluteTest の Windows 分 18 件を含む 77 件)、exportTest、porter の configTraceTest (41 件)、potrConfigValidateFileTest、configFileLoadTest、porter-config-checkTest が成功し、`.warn` は空でした。4.2d を完了にしました。4.2 は CI 49184470061 の結果を待ちます |
 | 2026-12-14 14:22 | CI 49184470061 の失敗 | 3 つのジョブが失敗しましたが、どれも 4.2 の変更とは関係しません。Windows は、実行環境とサーバーの通信が途絶えて途中で止まりました。ol10 は、cplat の ipcClientTest の 1 件が終了処理で異常終了しました (同じテストは ol8 と ol9 で成功)。ol8 は、makefw の test_app_compile_budget の 1 件が失敗しました (時間に依存する検査)。porter のテストは ol8 と ol9 で成功しました。同じ変更を含む CI 49206141673 の結果で 4.2 を判断します |
 | 2026-12-14 17:03 | 4.2 の完了と 4.2a の着手 | 同じ変更を含む CI 49206141673 は全ジョブが成功し (ol10 の ipcClientTest も成功)、注釈と警告のアーティファクトはありませんでした。4.2 を完了にし、4.2a に着手しました |
+| 2026-12-14 17:05 | 作業の順序の見直しと 4.2c の着手 | 4.2a の CLI は 4.2c の所有者と権限の引き継ぎを、定期確認は 4.3 のトレースのスレッドを使うため、4.2c を先に行います。P04 の段階 4 から 6 は完了しています。3 つの API の名前と形 (`CPLAT_FILE_OPEN_OWNER_ONLY`、`cplat_file_copy_security()`、作成する側が参照を取り、終了時に cplat が手放す `cplat_thread_create_holding_module()`) を決め、kiro-cli (opus) に依頼しました |
 
 ## 反映と検証の記録
 
