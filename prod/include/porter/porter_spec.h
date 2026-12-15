@@ -605,7 +605,7 @@ extern "C"
      *  @retval         POTR_ERR_OUT_OF_MEMORY    メモリを確保できません。
      *
      *  サービス設定ファイルのパスの末尾から `.json` または `.jsonc` を大文字小文字を区別せずに
-     *  取り除き、`.trace.jsonc` を付加したパスを返します。\n
+     *  取り除き、拡張子 `.trace.jsonc` を付加したパスを返します。\n
      *  この規則は、potr_service_open_from_config() がサービスを開く場合と同じです。
      *
      *  @par            使用例
