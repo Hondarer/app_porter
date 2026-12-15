@@ -593,6 +593,43 @@ TEST(porterTestOutputTest, help_returns_exit_success_when_print_succeeds)
     EXPECT_EQ(std::string::npos, errors.find("使い方を標準出力へ書き込めませんでした"));
 }
 
+// 位置引数を指定しない場合に、起動時の open を実行せず、対話コンソールへ進むことの確認
+TEST(porterTestOutputTest, main_enters_console_without_positional_arguments)
+{
+    // Arrange
+    char arg0[] = "porter-test";
+    char *argv[] = {arg0}; // [状態] - 位置引数を指定しない引数を用意する。
+    cplat_pinned_prompt *fake_screen = reinterpret_cast<cplat_pinned_prompt *>(0x2000);
+    NiceMock<Mock_cplat> mock_cplat;
+    ON_CALL(mock_cplat, cplat_pinned_prompt_create(_))
+        .WillByDefault(Return(
+            fake_screen)); // [状態] - cplat_pinned_prompt_create() から fake_screen を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_pinned_prompt_dispose(_))
+        .WillByDefault(Return()); // [状態] - cplat_pinned_prompt_dispose() から戻るように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_pinned_prompt_printf(_, _, _))
+        .WillByDefault(Return(0)); // [状態] - cplat_pinned_prompt_printf() から 0 を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_shutdown_request_register(_, _))
+        .WillByDefault(Return(
+            CPLAT_OK)); // [状態] - cplat_shutdown_request_register() から CPLAT_OK を返すように既定動作を設定する。
+
+    // Pre-Assert
+    EXPECT_CALL(mock_cplat, cplat_pinned_prompt_printf(_, _, _))
+        .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_pinned_prompt_printf() が任意の回数呼び出されること。
+    // [Pre-Assert確認_正常系] - 標準出力のチャネルへ、open コマンドの案内を 1 回表示すること。(起動時の open を実行しないことの確認)
+    EXPECT_CALL(mock_cplat, cplat_pinned_prompt_printf(fake_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
+                                                       HasSubstr("open <role> <config_path> <service_id>")))
+        .Times(1);
+    // [Pre-Assert確認_正常系] - 入力の待機の cplat_pinned_prompt_readline_fmt() が 1 回呼び出されること。(対話コンソールへ進むことの確認)
+    // [Pre-Assert手順] - cplat_pinned_prompt_readline_fmt() から CPLAT_ERR_UNKNOWN を返して、入力ループを抜ける。
+    EXPECT_CALL(mock_cplat, cplat_pinned_prompt_readline_fmt_at(_, _, _, _, _, _)).WillOnce(Return(CPLAT_ERR_UNKNOWN));
+
+    // Act
+    int exit_code = __real_main(1, argv); // [手順] - 位置引数を指定せずに main() を実行する。
+
+    // Assert
+    EXPECT_EQ(EXIT_SUCCESS, exit_code); // [確認_正常系] - main() の戻り値が EXIT_SUCCESS であること。
+}
+
 // --recv-delay-ms の範囲の外の値と、整数でない service_id を、引数解析の誤りとして EXIT_FAILURE で終了することの確認
 TEST(porterTestOutputTest, main_rejects_recv_delay_out_of_range_and_non_integer_service_id)
 {

@@ -116,10 +116,11 @@ TEST(tcpServerTest, rejects_workers_and_conns_per_worker_below_range)
     char zero[] = "0";
     char negative[] = "-1";
     char one[] = "1";
-    // [状態] - --workers に 0 と -1、--conns-per-worker に 0 を指定する引数と、どちらにも下限の 1 を指定する引数を用意する。
+    // [状態] - --workers と --conns-per-worker のそれぞれに 0 と -1 を指定する引数と、どちらにも下限の 1 を指定する引数を用意する。
     char *workers_zero_argv[] = {arg0, workers_name, zero};
     char *workers_negative_argv[] = {arg0, workers_name, negative};
     char *conns_zero_argv[] = {arg0, conns_name, zero};
+    char *conns_negative_argv[] = {arg0, conns_name, negative};
     char *lower_bound_argv[] = {arg0, workers_name, one, conns_name, one};
     reset_platform_records(); // [状態] - プラットフォームのフックの記録を初期化する。
 
@@ -137,6 +138,10 @@ TEST(tcpServerTest, rejects_workers_and_conns_per_worker_below_range)
     // [手順] - --conns-per-worker 0 を指定して main() を実行する。
     int conns_zero_exit = __real_main(3, conns_zero_argv);
     std::string conns_zero_errors = testing::internal::GetCapturedStderr();
+    testing::internal::CaptureStderr();
+    // [手順] - --conns-per-worker -1 を指定して main() を実行する。
+    int conns_negative_exit = __real_main(3, conns_negative_argv);
+    std::string conns_negative_errors = testing::internal::GetCapturedStderr();
     int prefork_port_after_errors = s_prefork_server_port;
     // [手順] - --workers 1 と --conns-per-worker 1 を指定して main() を実行する。
     int lower_bound_exit = __real_main(5, lower_bound_argv);
@@ -154,6 +159,10 @@ TEST(tcpServerTest, rejects_workers_and_conns_per_worker_below_range)
     EXPECT_EQ(EXIT_FAILURE, conns_zero_exit);
     // [確認_異常系] - 標準エラー出力が "error: value of '--conns-per-worker' must be at least 1" を含む文字列であること。
     EXPECT_THAT(conns_zero_errors, HasSubstr("error: value of '--conns-per-worker' must be at least 1"));
+    // [確認_異常系] - --conns-per-worker -1 の main() の戻り値が EXIT_FAILURE であること。
+    EXPECT_EQ(EXIT_FAILURE, conns_negative_exit);
+    // [確認_異常系] - 標準エラー出力が "error: value of '--conns-per-worker' must be at least 1" を含む文字列であること。
+    EXPECT_THAT(conns_negative_errors, HasSubstr("error: value of '--conns-per-worker' must be at least 1"));
     // [確認_異常系] - 範囲の外の値では run_prefork_server() が呼び出されないこと。
     EXPECT_EQ(-1, prefork_port_after_errors);
     EXPECT_EQ(EXIT_SUCCESS, lower_bound_exit); // [確認_正常系] - 下限の値の main() の戻り値が EXIT_SUCCESS であること。

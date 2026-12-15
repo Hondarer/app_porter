@@ -602,6 +602,49 @@ TEST(configDecodeTest, validatesAllGlobalKeysAndTimeStringEdgeCases)
     EXPECT_FALSE(has_issue(cap_bad, POTR_CONFIG_ISSUE_TYPE_MISMATCH, "/global/reorder_timeout"));
 }
 
+// 整数の項目の数値の文字列で、下限より小さい値、上限より大きい値、uint32_t を超える値を範囲外、数値でない文字列を不正な値として報告することの確認
+TEST(configDecodeTest, reportsIntegerStringsOutOfRangeAndInvalid)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    // [状態] - 整数の項目に、下限より 1 小さい値 (window_size は 2 以上)、上限より 1 大きい値 (max_payload は 65419 以下)、
+    //          uint32_t を超える値、数値の後に文字が続く値を、文字列で指定した設定を用意する。
+    const std::string json = "{"
+                             "\"global\":{"
+                             "  \"window_size\": \"1\","
+                             "  \"max_payload\": \"65420\","
+                             "  \"send_queue_depth\": \"4294967296\","
+                             "  \"max_message_size\": \"12x\""
+                             "}"
+                             "}";
+    cJSON *root = parse_jsonc(json);
+    ASSERT_NE(nullptr, root); // [状態確認] - 設定を JSON として解釈できること。
+    decode_capture cap;
+    potr_internal_config_reporter reporter = {};
+    potr_internal_config_reporter_init(&reporter, "range.jsonc", on_decode_issue, &cap, 0);
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 用意した設定を指定して potr_internal_config_decode_validate_all() を呼び出す。
+    int ret = potr_internal_config_decode_validate_all(root, POTR_CONFIG_ROLE_ALL, nullptr, nullptr, &cap, &reporter);
+    cjson_app_cJSON_Delete(root);
+
+    // Assert
+    // [確認_異常系] - potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
+    // [確認_異常系] - 下限より 1 小さい "1" が、"/global/window_size" の OUT_OF_RANGE として報告されること。
+    EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/window_size"));
+    // [確認_異常系] - 上限より 1 大きい "65420" が、"/global/max_payload" の OUT_OF_RANGE として報告されること。
+    EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/max_payload"));
+    // [確認_異常系] - uint32_t を超える "4294967296" が、"/global/send_queue_depth" の OUT_OF_RANGE として報告されること。
+    EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/send_queue_depth"));
+    // [確認_異常系] - "12x" が、"/global/max_message_size" の INVALID_VALUE として報告されること。
+    EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_INVALID_VALUE, "/global/max_message_size"));
+    // [確認_異常系] - "12x" が、"/global/max_message_size" の OUT_OF_RANGE としては報告されないこと。
+    EXPECT_FALSE(has_issue(cap, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/max_message_size"));
+}
+
 // サービス 33 固定キーと経路キー、通信種別×項目適用表、認証方式、encrypt_key 秘匿、文字列長 63/64 境界の確認
 TEST(configDecodeTest, validatesServiceKeysTypeMatrixAuthAndKeySecrecy)
 {
