@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-16 00:58:19 JST
+最終更新日時: 2026-12-16 02:22:24 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -14,7 +14,7 @@
 
 検討 ID: 261212-porter-packet-trace
 
-検討用 Markdown の版: 30
+検討用 Markdown の版: 31
 
 状態: 実施中 (前提合意版 26 の最終仕様を承認済み。4.2c は完了。前提合意版 28 の改訂部分を承認済み。前提合意版 30 の改訂部分を承認済み。作業 WBS の 4.2a の公開 API と CLI は完了し、定期確認は 4.3 と合わせて行う)
 
@@ -52,6 +52,7 @@
     - ✅ 1.25. 最終仕様に項目の表を書くために見直して見つかった、省略時の値、値の範囲、保存先の相対パス、本文を許可する種別の書き方の質問 ([Q-131](261212-porter-packet-trace-discussion.md#q-131-記録設定の項目を省略した場合の値)、[Q-132](261212-porter-packet-trace-discussion.md#q-132-容量と世代数の値の範囲)、[Q-133](261212-porter-packet-trace-discussion.md#q-133-保存先の相対パスの起点)、[Q-134](261212-porter-packet-trace-discussion.md#q-134-本文を許可する制御種別の書き方)) の作成と回答の受付 (C (`enabled` の省略時は `true`)、A、A、A。LADR-016)
     - ✅ 1.26. 作業 WBS の 4.2a の着手前に見つかった、CLI のコマンド名、操作と対象の指定の書き方、値の書き方、置き換える前の検査の、版 27 の質問 ([Q-135](261212-porter-packet-trace-discussion.md#q-135-専用ファイルを変更する-cli-のコマンド名)、[Q-136](261212-porter-packet-trace-discussion.md#q-136-cli-の操作と対象の指定の書き方)、[Q-137](261212-porter-packet-trace-discussion.md#q-137-cli-で値を変更する場合の値の書き方)、[Q-138](261212-porter-packet-trace-discussion.md#q-138-cli-が置き換える前の検査)) の作成と回答の受付 (4 件とも A。2026-12-15 05:12:21 JST 保存)
     - ✅ 1.27. 4.2a の CLI の着手で見つかった、CLI が専用ファイルのパスの導出と検査に使う手段の、版 29 の質問 ([Q-139](261212-porter-packet-trace-discussion.md#q-139-cli-が専用ファイルのパスの導出と検査に使う手段)) の作成と回答の受付 (A。2026-12-15 05:24:37 JST 保存)
+    - 🔁️ 1.28. 4.3 の実装で見つかった、出力先の分け方、保存先がない場合、引き下げ時の上限、削除の失敗の、版 31 の質問 ([Q-140](261212-porter-packet-trace-discussion.md#q-140-サービスを開くたびに出力先を分ける方法)、[Q-141](261212-porter-packet-trace-discussion.md#q-141-保存先のディレクトリがない場合)、[Q-142](261212-porter-packet-trace-discussion.md#q-142-容量上限を引き下げた場合に満たす上限)、[Q-143](261212-porter-packet-trace-discussion.md#q-143-世代の削除に失敗した場合)) の作成と回答の受付
 - ✅ 2. 前提合意と残懸念の解消 (第 1 ゲート: 最終仕様作成への着手。版 14 での通過を版 15 の質問の追加で取り消し、版 16 で再び通過。版 22、版 26、版 28、版 30 でも再び通過)
     - ✅ 2.1. 全論点に対する未解決事項および質問の解消確認
     - ✅ 2.2. 方針・前提条件の合意確定 (簡易 ADR の決定事項と、根拠となった解決済み Q の回答またはユーザーの明示的な指示との一致を確認し、懸念がないことをもってフェーズ 2 へ着手)
@@ -68,10 +69,10 @@
     - ✅ 4.1. 独立した通信記録の機能仕様、docs/functional-spec/README.md、docs/functional-spec-guideline.md の主語表を更新 (kiro-cli (auto) が `docs/functional-spec/trace.md` (要件 90 件) を作成し、README と主語表を同期。機能仕様の検査は指摘なし)
     - ✅ 4.2. 構成ファイルの仕様 (`docs/config.md`、`prod/sample-config/porter-services.jsonc`) と構成の解析 (`prod/libsrc/porter/protocol/config_*.c`) の更新 (kiro-cli (opus) が作成した仮の実装を、前提合意版 26 に合わせて直す)
     - ✅ 4.2d. cplat の絶対パスの判定 (`cplat_path_is_absolute()`。`crt/path.h`、実装、mock_cplat、テスト、exportTest、api-cheatsheet、機能仕様。kiro-cli (opus) に依頼)
-    - 🔁️ 4.2a. トレース専用ファイルの定期確認と対象サービスの設定を変更する CLI の実装 (prod/src/cmd/ 配下) (CLI は 4.2c の所有者と権限の引き継ぎを使うため 4.2c の後に行う。定期確認はトレースのスレッドの上で動くため 4.3 と合わせて行う) (CLI `porter-trace-config` は、[Q-139](261212-porter-packet-trace-discussion.md#q-139-cli-が専用ファイルのパスの導出と検査に使う手段) で決めた porter の公開 API (専用ファイルのパスの導出と検査) を加えてから作る) (公開 API `potr_trace_config_path_derive()`、`potr_trace_config_path_free()`、`potr_trace_config_validate_file()` と CLI `porter-trace-config` は完了。porter 4b94bea、97b6b44、de49ebf。Linux、Windows 側のセッション、CI 49409019718 で確認済み。残りの定期確認は 4.3 と合わせて行う)
+    - ⚠️ 4.2a. トレース専用ファイルの定期確認と対象サービスの設定を変更する CLI の実装 (prod/src/cmd/ 配下) (CLI は 4.2c の所有者と権限の引き継ぎを使うため 4.2c の後に行う。定期確認はトレースのスレッドの上で動くため 4.3 と合わせて行う) (CLI `porter-trace-config` は、[Q-139](261212-porter-packet-trace-discussion.md#q-139-cli-が専用ファイルのパスの導出と検査に使う手段) で決めた porter の公開 API (専用ファイルのパスの導出と検査) を加えてから作る) (公開 API `potr_trace_config_path_derive()`、`potr_trace_config_path_free()`、`potr_trace_config_validate_file()` と CLI `porter-trace-config` は完了。porter 4b94bea、97b6b44、de49ebf。Linux、Windows 側のセッション、CI 49409019718 で確認済み。残りの定期確認は 4.3 と合わせて行う) (定期確認は 4.3 とともに実装し、Linux の単体テストが成功。Windows での確認は 4.3 とともに行う)
     - ⏸️ 4.2b. プロトコルの版 6 (`docs/protocol.md`、`prod/include/porter/porter_const.h`、フロー制御の実装、`docs/interop-test.md`。理由の 1 バイト、破棄する組み合わせ、受信側と送信側の規則、RAW モードの扱い)
     - ✅ 4.2c. cplat の 3 つの部品 (`CPLAT_FILE_OPEN_OWNER_ONLY`、所有者と権限の引き継ぎ、スレッドによるライブラリへの参照の保持) と、mock_cplat、testfw の mock、exportTest、api-cheatsheet、機能仕様の同期。P04 の cplat の段階 (段階 4 から 6) の後に行う (段階 4 から 6 は完了。API は `CPLAT_FILE_OPEN_OWNER_ONLY`、`cplat_file_copy_security()`、`cplat_thread_create_holding_module()` とし、kiro-cli (opus) に依頼) (app/cplat f0e47e79、framework/testfw の mock を含む。Linux の fileTest、syncTest、exportTest が成功。Windows の確認は成功 (app/cplat 7d049f59)。CI 49277157358 は成功。Doxygen の参照名を直した (app/cplat 5562193c)。修正を含む CI 49335773536 も成功し、注釈と警告はない)
-    - 🔁️ 4.3. 記録の保持とファイル出力の実装 (4.2a の残りの定期確認と合わせて Fable に委譲) (配置先は [Q-022](261212-porter-packet-trace-discussion.md#q-022-部品の配置先) で決定) ← **CURRENT**
+    - 🚫 4.3. 記録の保持とファイル出力の実装 (4.2a の残りの定期確認を含む。実装と Linux の単体テストは完了 (porter 94171d5)。最終仕様から一意に決まらない 4 点を版 31 の質問 [Q-140](261212-porter-packet-trace-discussion.md#q-140-サービスを開くたびに出力先を分ける方法)、[Q-141](261212-porter-packet-trace-discussion.md#q-141-保存先のディレクトリがない場合)、[Q-142](261212-porter-packet-trace-discussion.md#q-142-容量上限を引き下げた場合に満たす上限)、[Q-143](261212-porter-packet-trace-discussion.md#q-143-世代の削除に失敗した場合) で確認中。回答に応じて直し、Windows での確認を行う) (配置先は [Q-022](261212-porter-packet-trace-discussion.md#q-022-部品の配置先) で決定) ← **CURRENT**
     - ⏸️ 4.4. 送受信の記録点の組み込み (`prod/libsrc/porter/infra/potr_socket_io.c`、`prod/libsrc/porter/protocol/packet_seal.c`、受信スレッドなど)。再送の印は封緘の関数の中では付けられないため、呼び出し元 (`thread/thread_recv_window.c` の NACK による再送、`thread/potr_send_thread.c` の TCP の送り直し) から渡す。`slot_send_packet()` は NACK と REJECT の送出にも使うため、DATA の再送だけに印を付ける
     - ⏸️ 4.5. potr_service_open() の 6 引数化、prod/ と test/ の呼び出し元の移行と再ビルド、prod/include/、test/src/libporter/exportTest/exportTest.cc、docs/api.md の同期 ([Q-039](261212-porter-packet-trace-discussion.md#q-039-引数の省略と既存コードの互換性))
     - ⏸️ 4.6. pcapng の形式仕様、解析手段、再送と記録欠落の集計ツールの作成 ([Q-019](261212-porter-packet-trace-discussion.md#q-019-分析用の付属物) で決定)
@@ -273,6 +274,10 @@ Table: 版 10 の質問
 | [Q-137](261212-porter-packet-trace-discussion.md#q-137-cli-で値を変更する場合の値の書き方) | CLI で値を変更する場合の値の書き方 | 解決済み | Q-134、Q-136、Q-138 | LADR-005 |
 | [Q-138](261212-porter-packet-trace-discussion.md#q-138-cli-が置き換える前の検査) | CLI が置き換える前の検査 | 解決済み | Q-129、Q-130、Q-137 | LADR-005 |
 | [Q-139](261212-porter-packet-trace-discussion.md#q-139-cli-が専用ファイルのパスの導出と検査に使う手段) | CLI が専用ファイルのパスの導出と検査に使う手段 | 解決済み | Q-070、Q-111、Q-138 | LADR-005 |
+| [Q-140](261212-porter-packet-trace-discussion.md#q-140-サービスを開くたびに出力先を分ける方法) | サービスを開くたびに出力先を分ける方法 | 未回答 | Q-141 | - |
+| [Q-141](261212-porter-packet-trace-discussion.md#q-141-保存先のディレクトリがない場合) | 保存先のディレクトリがない場合 | 未回答 | Q-140 | - |
+| [Q-142](261212-porter-packet-trace-discussion.md#q-142-容量上限を引き下げた場合に満たす上限) | 容量上限を引き下げた場合に満たす上限 | 未回答 | Q-143 | - |
+| [Q-143](261212-porter-packet-trace-discussion.md#q-143-世代の削除に失敗した場合) | 世代の削除に失敗した場合 | 未回答 | Q-142 | - |
 
 ## 対象成果物と合意版
 
@@ -703,6 +708,7 @@ Table: 案件の進行記録
 | 2026-12-15 06:30 | 4.2a の CLI と公開 API の実装と Linux の検証 | 委譲先 (kiro-cli) の CLI は cJSON で解析して書き戻すためコメントを失い、所有者と権限の引き継ぎと公開 API の検査も使っていませんでした。書き込みのテストも省いていたため、CLI を JSONC の字句の位置で値だけを置き換える形に書き直し、テストを作り直しました (CLI 12 件、公開 API 3 件)。公開 API の失敗時の出力の不備も直し、`docs/config.md` の CLI の節を最終仕様に合わせて書き直しました。Linux の局所テスト (exportTest、potrConfigValidateFileTest、configTraceTest、porter-config-checkTest を含む) は成功し、内容のある `.warn` はありません。porter 4b94bea で push し、Windows 側のセッションでの確認に進みます |
 | 2026-12-15 12:27 | 4.2a の公開 API と CLI の完了 | CI 49409019718 は全ジョブが成功しました。docs-warns に、追加した `porter_spec.h` の Doxygen の警告 2 件 (`</tt>` の対応) があり、表現を直しました (porter de49ebf。手元の Doxygen で警告が消えることを確認し、CI での確認は次の CI に含めます)。Windows 側のセッションでも C4090 が消え、テストが成功しました。4.2a の公開 API と CLI の部分を完了とし、残りの定期確認は 4.3 と合わせて行います |
 | 2026-12-16 00:58 | 4.3 の着手 | cplat の空白区切り行解析の案件の移行 (porter の porter-test、config_decode.c、tcpServer を含む) が終わったため、4.3 (記録の保持とファイル出力) と 4.2a の残り (専用ファイルの定期確認) を Fable に委譲しました |
+| 2026-12-16 02:22 | 4.3 の実装の受領と版 31 の質問 | 委譲先から、記録の保持、ファイル出力、専用ファイルの定期確認の実装を受け取りました。Linux の単体テスト 8 ディレクトリが成功し、検査も 0 件でした (porter 94171d5)。最終仕様から一意に決まらない 4 点を仮の形で実装していたため、4.3 を止め、版 31 の質問 (Q-140 から Q-143) にしました。記録ヘッダーの配置は 4.6 で確定します |
 
 ## 反映と検証の記録
 
@@ -711,3 +717,37 @@ Table: 案件の進行記録
 4.2 と 4.2d の Linux の局所検証 (2026-12-14 09:18): cplat の pathNameTest と exportTest、porter の configTraceTest (41 件)、potrConfigValidateFileTest、configFileLoadTest、porter-config-checkTest が成功し、`.warn` は空です。Windows でも同じテストが成功しました (2026-12-14 Windows 側のセッションの報告)。
 
 4.2a の公開 API と CLI の検証 (2026-12-15 12:27): Linux で porter-trace-configTest (12 件)、potrTraceConfigApiTest (3 件)、configTraceTest (41 件)、exportTest が成功しました。Windows 側のセッションで porter-trace-configTest (11 件)、potrTraceConfigApiTest (3 件)、configTraceTest (41 件) が成功し、内容のある `.warn` はありません。CI 49409019718 は全ジョブが成功し、注釈は警告のまとめの 1 件で、docs-warns の Doxygen の警告 2 件は porter de49ebf で直しました。
+
+### 記録の保持とファイル出力、定期確認の実装 (WBS 4.3 と 4.2a、2026-12-16 02:22)
+
+記録点 (4.4) に先立ち、記録を保持してファイルへ出力する部品を、`prod/libsrc/porter/trace/` に独立して作りました。まだサービスの開閉と送受信からは呼ばれません。
+
+| 部品 | 役割 |
+| --- | --- |
+| `trace_format` | pcapng のブロックの組み立て (`LINKTYPE_USER0`、版付きの記録ヘッダー) |
+| `trace_buffer` | 未出力の記録の保持、80% と 50% の抑制の判定、1 秒の停滞の検出 |
+| `trace_file` | 記録ファイルの作成 (新規作成のみ、所有者だけ)、世代の切り替えと削除 |
+| `trace_monitor` | 専用ファイルの読み込み、1 秒ごとの変更の検出、5 秒の猶予 |
+| `trace_recorder` | トレースのスレッド、記録の受付、close の 1 秒と 2 秒の手順、切り離し |
+
+既存の変更: `potr_internal_config_document_parse()` を load から切り出し、`potr_internal_trace_config_decode_service()` を加えました。
+
+Linux の単体テスト: traceFormatTest 4 件、traceBufferTest 18 件、traceFileTest 10 件、traceMonitorTest 12 件、traceRecorderTest 21 件、configTraceTest 48 件、configDocumentTest 5 件、exportTest 2 件がすべて成功しました。内容のある `.warn` はなく、3 種の検査は 0 件、機能仕様の検証は成功です。
+
+仮の形で実装した点:
+
+- Q-140 から Q-143 の 4 点。回答が推奨と異なる場合は直します。
+- 記録ヘッダーの配置 (パケット 104 バイト、集計 64 バイト) と集計の理由の値。形式の仕様は 4.6 で確定し、異なれば `trace_format` を直します。
+
+最終仕様から導いた細部:
+
+- 使用量には、記録ごとの管理情報 8 バイトを含めます。メモリの上限に対する実際の使用量であるためです。
+- ライブラリの参照は、切り離すときだけ、参照を保持する見届け役のスレッドを作って保持します。「切り離した場合だけ保持」に合わせるためです。
+- 停滞や出力障害で止まった記録は、専用ファイルが次に変わるまで再開しません。
+- 欠落は、次の書き込みの直前に集計として書きます。
+
+未確認の事項:
+
+- Windows でのビルドとテスト (Q の回答の後にまとめて依頼します)。
+- 記録ファイルの読み取り (4.6)。
+- 記録点からの呼び出し順 (4.4、4.5)。
