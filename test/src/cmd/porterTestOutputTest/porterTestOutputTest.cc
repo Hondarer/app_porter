@@ -593,6 +593,57 @@ TEST(porterTestOutputTest, help_returns_exit_success_when_print_succeeds)
     EXPECT_EQ(std::string::npos, errors.find("使い方を標準出力へ書き込めませんでした"));
 }
 
+// --recv-delay-ms の範囲の外の値と、整数でない service_id を、引数解析の誤りとして EXIT_FAILURE で終了することの確認
+TEST(porterTestOutputTest, main_rejects_recv_delay_out_of_range_and_non_integer_service_id)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    char arg0[] = "porter-test";
+    char delay_name[] = "--recv-delay-ms";
+    char delay_below[] = "-1";
+    char delay_above[] = "600001";
+    char role[] = "sender";
+    char config_path[] = "porter.conf";
+    char service_id_text[] = "12x";
+    // [状態] - --recv-delay-ms に下限より小さい -1 と上限より大きい 600001 を指定する引数を用意する。
+    char *delay_below_argv[] = {arg0, delay_name, delay_below};
+    char *delay_above_argv[] = {arg0, delay_name, delay_above};
+    // [状態] - 位置引数 service_id に、整数として解釈できない "12x" を指定する引数を用意する。
+    char *service_id_argv[] = {arg0, role, config_path, service_id_text};
+
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - 対話の画面を作成する cplat_pinned_prompt_create() が呼び出されないこと。
+    EXPECT_CALL(mock_cplat, cplat_pinned_prompt_create(_)).Times(0);
+
+    // Act
+    testing::internal::CaptureStderr();
+    int delay_below_exit =
+        __real_main(3, delay_below_argv); // [手順] - --recv-delay-ms -1 を指定して main() を実行する。
+    std::string delay_below_errors = testing::internal::GetCapturedStderr();
+    testing::internal::CaptureStderr();
+    // [手順] - --recv-delay-ms 600001 を指定して main() を実行する。
+    int delay_above_exit = __real_main(3, delay_above_argv);
+    std::string delay_above_errors = testing::internal::GetCapturedStderr();
+    testing::internal::CaptureStderr();
+    // [手順] - service_id に "12x" を指定して main() を実行する。
+    int service_id_exit = __real_main(4, service_id_argv);
+    std::string service_id_errors = testing::internal::GetCapturedStderr();
+
+    // Assert
+    EXPECT_EQ(EXIT_FAILURE,
+              delay_below_exit); // [確認_異常系] - --recv-delay-ms -1 の main() の戻り値が EXIT_FAILURE であること。
+    // [確認_異常系] - 標準エラー出力が "error: value of '--recv-delay-ms' must be between 0 and 600000" を含む文字列であること。
+    EXPECT_THAT(delay_below_errors, HasSubstr("error: value of '--recv-delay-ms' must be between 0 and 600000"));
+    // [確認_異常系] - --recv-delay-ms 600001 の main() の戻り値が EXIT_FAILURE であること。
+    EXPECT_EQ(EXIT_FAILURE, delay_above_exit);
+    // [確認_異常系] - 標準エラー出力が "error: value of '--recv-delay-ms' must be between 0 and 600000" を含む文字列であること。
+    EXPECT_THAT(delay_above_errors, HasSubstr("error: value of '--recv-delay-ms' must be between 0 and 600000"));
+    EXPECT_EQ(EXIT_FAILURE,
+              service_id_exit); // [確認_異常系] - service_id が "12x" の main() の戻り値が EXIT_FAILURE であること。
+    // [確認_異常系] - 標準エラー出力が "error: value of 'service_id' must be an integer" を含む文字列であること。
+    EXPECT_THAT(service_id_errors, HasSubstr("error: value of 'service_id' must be an integer"));
+}
+
 // 全経路の状態を、指定した順のカンマ区切りへまとめることの確認
 TEST(porterTestOutputTest, format_path_states_joins_all_paths_in_order)
 {

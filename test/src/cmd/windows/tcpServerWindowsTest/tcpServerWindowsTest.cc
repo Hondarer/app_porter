@@ -761,3 +761,31 @@ TEST(tcpServerWindowsTest, fork_server_closes_client_once_and_continues_after_cr
     s_fork_process_close_count = 0;
     (void)WSACleanup();
 }
+
+// --child のソケットのハンドルを数値として解釈できない場合に、診断を出して終了コード 1 で終了することの確認
+TEST(tcpServerWindowsTest, dispatch_internal_args_exits_when_child_socket_handle_is_invalid)
+{
+    // Arrange
+    // EXPECT_EXIT の子プロセスは exit で mock を破棄しないため、子プロセス側の mock 登録を解放対象外にする。
+    NiceMock<Mock_cplat> mock_cplat;
+    testing::Mock::AllowLeak(&mock_cplat);
+    char program[] = "tcpServer";
+    char child_option[] = "--child";
+    char trailing_characters[] = "12x"; // [状態] - 数値の後に文字が続く値を用意する。
+    char empty_text[] = "";             // [状態] - 空文字列を用意する。
+    char *trailing_argv[] = {program, child_option, trailing_characters, nullptr};
+    char *empty_argv[] = {program, child_option, empty_text, nullptr};
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 子プロセスで、--child に "12x" を指定して dispatch_internal_args() を実行する。
+    // [手順] - 子プロセスで、--child に空文字列を指定して dispatch_internal_args() を実行する。
+    // Assert
+    // [確認_異常系] - "12x" の子プロセスが終了コード 1 で終了し、標準エラー出力がハンドルの不正の診断を含むこと。
+    EXPECT_EXIT(dispatch_internal_args(3, trailing_argv), ::testing::ExitedWithCode(1),
+                "--child のソケット ハンドルが不正です");
+    // [確認_異常系] - 空文字列の子プロセスが終了コード 1 で終了し、標準エラー出力がハンドルの不正の診断を含むこと。
+    EXPECT_EXIT(dispatch_internal_args(3, empty_argv), ::testing::ExitedWithCode(1),
+                "--child のソケット ハンドルが不正です");
+}

@@ -526,7 +526,7 @@ static int parse_u32_field_item(const cJSON *item, const potr_internal_config_fi
     {
         const char *text = item->valuestring;
         const char *trimmed = text;
-        uint64_t u64 = 0U;
+        uint32_t u32 = 0U;
         int parse_ret;
 
         while (*trimmed != '\0' && isspace((unsigned char)*trimmed) != 0)
@@ -571,7 +571,8 @@ static int parse_u32_field_item(const cJSON *item, const potr_internal_config_fi
             return 0;
         }
 
-        parse_ret = cplat_parse_uint64(&u64, text, 10);
+        /* 項目の定義の下限と上限で変換する。失敗時は格納先を変更しないため、局所の変数へ変換する。 */
+        parse_ret = cplat_parse_uint32_range(&u32, text, 10, spec->min_val, spec->max_val);
         if (parse_ret == CPLAT_ERR_INVALID_INTEGER)
         {
             *err_kind_out = POTR_CONFIG_ISSUE_INVALID_VALUE;
@@ -579,14 +580,14 @@ static int parse_u32_field_item(const cJSON *item, const potr_internal_config_fi
             return 0;
         }
 
-        if (parse_ret == CPLAT_ERR_OUT_OF_RANGE || u64 < (uint64_t)spec->min_val || u64 > (uint64_t)spec->max_val)
+        if (parse_ret != CPLAT_OK)
         {
             *err_kind_out = POTR_CONFIG_ISSUE_OUT_OF_RANGE;
             *err_msg_out = "value is out of range";
             return 0;
         }
 
-        *val_out = (uint32_t)u64;
+        *val_out = u32;
         return 1;
     }
 

@@ -85,10 +85,14 @@ int main(int argc, char *argv[])
     /* 登録の失敗は直後の cplat_argparser_get_register_error_count() でまとめて検査するため、戻り値は明示的に破棄する。 */
     (void)cplat_argparser_register_flag("-h", "--help", "ヘルプを表示します。", &need_help);
     (void)cplat_argparser_register_option_string(NULL, "--mode", "mode", "fork または prefork。", 0, &mode_str);
-    (void)cplat_argparser_register_option_int(NULL, "--port", "port", "待ち受けポート番号。", 0, &port);
-    (void)cplat_argparser_register_option_int(NULL, "--workers", "count", "ワーカー数。", 0, &workers);
-    (void)cplat_argparser_register_option_int(NULL, "--conns-per-worker", "count", "ワーカーごとの接続数。", 0,
-                                              &conns_per_worker);
+
+    /* ポート番号は 16 bit の範囲だけを受け付ける。範囲外の値は、別のポートへの切り詰めや書式化の失敗を招くため。 */
+    (void)cplat_argparser_register_option_int_range(NULL, "--port", "port", "待ち受けポート番号。", 0, &port, PORT_MIN,
+                                                    PORT_MAX);
+    (void)cplat_argparser_register_option_int_range(NULL, "--workers", "count", "ワーカー数。", 0, &workers, 1,
+                                                    INT_MAX);
+    (void)cplat_argparser_register_option_int_range(NULL, "--conns-per-worker", "count", "ワーカーごとの接続数。", 0,
+                                                    &conns_per_worker, 1, INT_MAX);
 
     if (cplat_argparser_get_register_error_count() > 0)
     {
@@ -118,16 +122,6 @@ int main(int argc, char *argv[])
     {
         /* 診断の出力先がほかになく、終了コードはすでに失敗に決まっているため、この 2 つの表示の関数の戻り値は明示的に破棄する。 */
         (void)cplat_argparser_print_error_messages(stderr);
-        (void)cplat_argparser_print_usage(stderr);
-        platform_cleanup();
-        return EXIT_FAILURE;
-    }
-
-    /* ポート番号は 16 bit の範囲だけを受け付ける。範囲外の値は、別のポートへの切り詰めや書式化の失敗を招くため。 */
-    if (port < PORT_MIN || port > PORT_MAX)
-    {
-        /* 診断の出力先がほかになく、終了コードはすでに失敗に決まっているため、この 2 つの出力の戻り値は明示的に破棄する。 */
-        (void)fprintf(stderr, "エラー: --port には %d から %d を指定してください。\n\n", PORT_MIN, PORT_MAX);
         (void)cplat_argparser_print_usage(stderr);
         platform_cleanup();
         return EXIT_FAILURE;

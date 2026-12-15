@@ -25,6 +25,7 @@
  */
 
 #include <cplat/base/platform.h>
+#include <cplat/base/result.h>
 #include <cplat/clock/timespan.h>
 #include <cplat/crt/stdlib.h>
 #include <cplat/sync/sync.h>
@@ -321,7 +322,17 @@ int dispatch_internal_args(int argc, char *argv[])
     {
         if (strcmp(argv[i], "--child") == 0)
         {
-            SOCKET sock = (SOCKET)_strtoui64(argv[i + 1], NULL, 10);
+            uint64_t socket_value = 0U;
+
+            /* 数値として解釈できないハンドルで接続の処理へ進まないよう、変換の失敗は異常終了にする。 */
+            if (cplat_parse_uint64(&socket_value, argv[i + 1], 10) != CPLAT_OK)
+            {
+                /* 診断の出力先がほかにないため、戻り値は明示的に破棄する。 */
+                (void)fprintf(stderr, "--child のソケット ハンドルが不正です: %s\n", argv[i + 1]);
+                cplat_exit(1);
+            }
+
+            SOCKET sock = (SOCKET)socket_value;
             run_as_fork_child(sock);
         }
 
@@ -334,15 +345,8 @@ int dispatch_internal_args(int argc, char *argv[])
             {
                 if (strcmp(argv[j], "--conns-per-worker") == 0)
                 {
-                    {
-                        int64_t parsed;
-
-                        if (cplat_parse_int64(&parsed, argv[j + 1], 10) == CPLAT_OK && parsed > 0 &&
-                            parsed <= (int64_t)INT_MAX)
-                        {
-                            conns_per_worker = (int)parsed;
-                        }
-                    }
+                    /* 失敗時は格納先を変更しないため、既定値のままになる。 */
+                    (void)cplat_parse_int_range(&conns_per_worker, argv[j + 1], 10, 1, INT_MAX);
 
                     break;
                 }

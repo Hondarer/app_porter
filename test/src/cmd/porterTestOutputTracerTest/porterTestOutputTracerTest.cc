@@ -125,3 +125,78 @@ TEST(porterTestOutputTracerTest, send_checks_payload_size_after_parsing)
     fclose(input);
     remove(path);
 }
+
+// burst の件数とバイト数を範囲付きで変換し、範囲の外の値と数値として解釈できない値を送信せずにエラーにすることの確認
+TEST(porterTestOutputTracerTest, burst_accepts_only_count_and_bytes_within_range)
+{
+    // Arrange
+    NiceMock<Mock_porter> porter;
+    char config[] = "sender.json";
+    char arg0[] = "porter-test";
+    char arg1[] = "sender";
+    char arg3[] = "2";
+    char *argv[] = {arg0, arg1, config, arg3};
+    char path[PLATFORM_PATH_MAX] = {};
+    FILE *input = cplat_fopen_temp("ptb", "w+b", path, sizeof(path), nullptr);
+    ASSERT_NE(nullptr, input); // [状態確認] - 入力用ファイルを開けること。
+    // [状態] - 件数が下限より小さい値、下限、上限、上限より大きい値、負の数、数値の後に文字が続く値の順に指定する。
+    // [状態] - 続けて、バイト数が上限、上限より大きい値、下限より小さい値のコマンドと、区切りに \v と \f を使うコマンドを指定する。
+    const std::string commands = std::string("burst 0 64\n") + "burst 1 64\n" + "burst 1000000 64\n" +
+                                 "burst 1000001 64\n" + "burst -1 64\n" + "burst 12x 64\n" + "burst 1 65535\n" +
+                                 "burst 1 65536\n" + "burst 1 1\n" + "burst\v1\f64\n";
+    // [状態確認] - コマンドを順に書き込めること。
+    ASSERT_EQ(commands.size(), fwrite(commands.data(), 1U, commands.size(), input));
+    rewind(input);
+    size_t limit = 0U;
+    auto *screen = reinterpret_cast<cplat_pinned_prompt *>(0x2000);
+    NiceMock<Mock_cplat> mock;
+    // [状態] - cplat_pinned_prompt_create() で入力の上限を記録し、screen を返すように既定動作を設定する。
+    ON_CALL(mock, cplat_pinned_prompt_create(_))
+        .WillByDefault(
+            [&](const cplat_pinned_prompt_options *options)
+            {
+                limit = options == nullptr ? 0U : options->input.input_max_bytes;
+                return screen;
+            });
+    // [状態] - cplat_pinned_prompt_dispose() から戻るように既定動作を設定する。
+    ON_CALL(mock, cplat_pinned_prompt_dispose(_)).WillByDefault(Return());
+    // [状態] - cplat_shutdown_request_register() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock, cplat_shutdown_request_register(_, _)).WillByDefault(Return(CPLAT_OK));
+    // [状態] - cplat_pinned_prompt_printf() から 0 を返すように既定動作を設定する。
+    ON_CALL(mock, cplat_pinned_prompt_printf(_, _, _)).WillByDefault(Return(0));
+    // [状態] - プロンプトに指定された上限で入力ファイルを 1 行ずつ読む。
+    ON_CALL(mock, cplat_pinned_prompt_readline_fmt_at(_, _, _, _, _, _))
+        .WillByDefault([&](cplat_pinned_prompt *, cplat_line_buffer *line, const char *, int, const char *, va_list)
+                       { return cplat_line_buffer_read(line, input, limit, nullptr); });
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - 入力の終了時にサービスを閉じること。
+    // [Pre-Assert手順] - potr_service_close() から POTR_OK を返す。
+    EXPECT_CALL(porter, potr_service_close(_)).WillOnce(Return(POTR_OK));
+    EXPECT_CALL(mock, cplat_pinned_prompt_printf(_, _, _))
+        .Times(AnyNumber()); // [Pre-Assert確認_正常系] - 通常の表示を許可する。
+    // [Pre-Assert確認_正常系] - 範囲の中の件数とバイト数の 4 個のコマンドで、送信の開始を表示すること。
+    EXPECT_CALL(mock,
+                cplat_pinned_prompt_printf(screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT, HasSubstr("burst 送信中:")))
+        .Times(4);
+    // [Pre-Assert確認_異常系] - 件数が 0、1000001、-1、12x の 4 個のコマンドで、件数のエラーを表示すること。
+    EXPECT_CALL(mock, cplat_pinned_prompt_printf(screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                                 HasSubstr("count は 1 から 1000000 の整数で指定してください。")))
+        .Times(4);
+    // [Pre-Assert確認_異常系] - バイト数が 65536 と 1 の 2 個のコマンドで、バイト数のエラーを表示すること。
+    EXPECT_CALL(mock, cplat_pinned_prompt_printf(screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR, HasSubstr("bytes は")))
+        .Times(2);
+
+    // Act
+    int result = __real_main(4, argv); // [手順] - 送信者として対話入力を処理する。
+
+    // Assert
+    // [確認_正常系] - 送信の回数が、受け付けた 4 個のコマンドの件数の合計 (1 + 1000000 + 1 + 1) であること。
+    EXPECT_EQ(1000003U, test_send_count);
+    EXPECT_EQ(64U, test_send_length); // [確認_正常系] - 最後に受け付けたコマンドのバイト数で送信すること。
+    EXPECT_EQ(EXIT_SUCCESS, result);  // [確認_正常系] - 入力終了で正常終了すること。
+
+    // Cleanup
+    fclose(input);
+    remove(path);
+}

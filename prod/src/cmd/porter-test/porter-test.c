@@ -66,6 +66,7 @@
  */
 
 #include <cplat/argparser/argparser.h>
+#include <cplat/base/result.h>
 #include <cplat/crt/stdlib.h>
 #include <cplat/base/platform.h>
 #include <cplat/clock/monotonic_time.h>
@@ -73,6 +74,7 @@
 #include <cplat/clock/utc_time.h>
 #include <cplat/crt/path.h>
 #include <cplat/crt/stdio.h>
+#include <cplat/crt/string.h>
 #include <cplat/prompt/pinned_prompt.h>
 #include <cplat/runtime/shutdown.h>
 #include <cplat/sync/atomic.h>
@@ -350,13 +352,6 @@ static char *skip_spaces(char *p);
 static void trim_right(char *s);
 
 /**
- *  @brief          次の空白区切りトークンを取得します。
- *  @param[in,out]  cursor 解析位置。
- *  @return         トークン先頭。トークンがない場合は NULL。
- */
-static char *next_token(char **cursor);
-
-/**
  *  @brief          前後が同じ引用符なら引用符を外す。
  *  @param[in,out]  value 文字列。
  *  @return         引用符を外した文字列。
@@ -483,7 +478,8 @@ int main(int argc, char *argv[])
     char prompt_state[PROMPT_STATE_SIZE];
     const char *role_arg = NULL;
     const char *config_path_arg = NULL;
-    const char *service_id_arg = NULL;
+    int64_t service_id_arg = 0;
+    int service_id_specified = 0;
     int positional_count = 0;
     porter_test_session session;
     int need_help = 0;
@@ -509,11 +505,12 @@ int main(int argc, char *argv[])
     /* 登録の失敗は直後の cplat_argparser_get_register_error_count() でまとめて検査するため、戻り値は明示的に破棄する。 */
     (void)cplat_argparser_register_flag("-h", "--help", "ヘルプを表示します。", &need_help);
     (void)cplat_argparser_register_option_string("-l", NULL, "level", "ログレベル。", 0, &log_level);
-    (void)cplat_argparser_register_option_int(
-        NULL, "--recv-delay-ms", "ms", "POTR_EVENT_DATA を受けるたびに待つ時間 [ms]。既定は 0。", 0, &recv_delay_ms);
+    (void)cplat_argparser_register_option_int_range(NULL, "--recv-delay-ms", "ms",
+                                                    "POTR_EVENT_DATA を受けるたびに待つ時間 [ms]。既定は 0。", 0,
+                                                    &recv_delay_ms, 0, RECV_DELAY_MAX_MS);
     (void)cplat_argparser_register_positional_string("role", "sender または receiver。", 0, &role_arg);
     (void)cplat_argparser_register_positional_string("config_path", "設定ファイル。", 0, &config_path_arg);
-    (void)cplat_argparser_register_positional_string("service_id", "サービス ID。", 0, &service_id_arg);
+    (void)cplat_argparser_register_positional_int64("service_id", "サービス ID。", 0, &service_id_arg);
 
     if (cplat_argparser_get_register_error_count() > 0)
     {
@@ -554,17 +551,10 @@ int main(int argc, char *argv[])
         positional_count++;
     }
 
-    if (service_id_arg != NULL)
+    /* 0 も有効なサービス ID のため、指定の有無は値ではなく、引数解析への問い合わせで判定する。 */
+    if (cplat_argparser_is_specified("service_id", &service_id_specified) == CPLAT_OK && service_id_specified != 0)
     {
         positional_count++;
-    }
-
-    if (recv_delay_ms < 0 || recv_delay_ms > RECV_DELAY_MAX_MS)
-    {
-        /* 診断の出力先がほかになく、終了コードはすでに失敗に決まっているため、この 2 つの出力の戻り値は明示的に破棄する。 */
-        (void)fprintf(stderr, "エラー: --recv-delay-ms は 0 から %d の整数で指定してください。\n\n", RECV_DELAY_MAX_MS);
-        (void)cplat_argparser_print_usage(stderr);
-        return EXIT_FAILURE;
     }
 
     if (cplat_timespan_from_milliseconds(recv_delay_ms, &s_recv_delay) != CPLAT_OK)
@@ -654,19 +644,8 @@ int main(int argc, char *argv[])
         }
         else
         {
-            int64_t service_id;
-
-            if (cplat_parse_int64(&service_id, service_id_arg, 10) != CPLAT_OK)
-            {
-                (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
-                                                 "エラー: service_id \"%s\" を整数として解釈できません。\n",
-                                                 service_id_arg);
-            }
-            else
-            {
-                /* 失敗は do_open が表示済みで、失敗時も対話コンソールへ移行するため、戻り値は明示的に破棄する。 */
-                (void)do_open(&session, role, config_path_arg, service_id);
-            }
+            /* 失敗は do_open が表示済みで、失敗時も対話コンソールへ移行するため、戻り値は明示的に破棄する。 */
+            (void)do_open(&session, role, config_path_arg, service_id_arg);
         }
     }
     else
@@ -1262,43 +1241,6 @@ static void trim_right(char *s)
 
 /* Doxygen コメントは、宣言に記載 */
 
-static char *next_token(char **cursor)
-{
-    char *p;
-    char *start;
-
-    if (cursor == NULL || *cursor == NULL)
-    {
-        return NULL;
-    }
-
-    p = skip_spaces(*cursor);
-    if (*p == '\0')
-    {
-        *cursor = p;
-        return NULL;
-    }
-
-    start = p;
-
-    while (*p != '\0' && *p != ' ' && *p != '\t')
-    {
-        p++;
-    }
-
-    if (*p != '\0')
-    {
-        *p = '\0';
-        p++;
-    }
-
-    *cursor = p;
-
-    return start;
-}
-
-/* Doxygen コメントは、宣言に記載 */
-
 static char *strip_matching_quotes(char *value)
 {
     size_t len;
@@ -1576,12 +1518,12 @@ static void apply_send_command(potr_context *handle, int is_file, char *cursor)
 
 static void apply_burst_command(potr_context *handle, char *cursor)
 {
-    char *token;
     char *count_token = NULL;
     char *bytes_token = NULL;
+    char *extra_token = NULL;
+    int field_result;
     int blocking = 0;
-    int64_t count_value = 0;
-    int64_t bytes_value = 0;
+    uint32_t bytes_value = 0U;
     uint32_t count;
     size_t bytes;
     unsigned char *buffer;
@@ -1601,24 +1543,27 @@ static void apply_burst_command(potr_context *handle, char *cursor)
      * 送信の結果は試験スクリプトと利用者が画面で確認する表示であり、診断も出力先がほかにないため、
      * この関数の cplat_pinned_prompt_printf の戻り値は明示的に破棄する。
      */
-    token = next_token(&cursor);
-    if (token != NULL && (strcmp(token, "-b") == 0 || strcmp(token, "--blocking") == 0))
+    field_result = cplat_line_next_field(&cursor, &count_token);
+    if (field_result == CPLAT_OK && (strcmp(count_token, "-b") == 0 || strcmp(count_token, "--blocking") == 0))
     {
         blocking = 1;
-        token = next_token(&cursor);
+        field_result = cplat_line_next_field(&cursor, &count_token);
     }
 
-    count_token = token;
-    bytes_token = next_token(&cursor);
-    if (count_token == NULL || bytes_token == NULL || next_token(&cursor) != NULL)
+    if (field_result == CPLAT_OK)
+    {
+        field_result = cplat_line_next_field(&cursor, &bytes_token);
+    }
+
+    /* count と bytes の 2 個がそろい、その後に項目がない (CPLAT_ERR_EOF) 場合だけを受け付ける。 */
+    if (field_result != CPLAT_OK || cplat_line_next_field(&cursor, &extra_token) != CPLAT_ERR_EOF)
     {
         (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
                                          "エラー: burst [-b|--blocking] <count> <bytes> を指定してください。\n");
         return;
     }
 
-    if (cplat_parse_int64(&count_value, count_token, 10) != CPLAT_OK || count_value < (int64_t)BURST_MIN_COUNT ||
-        count_value > (int64_t)BURST_MAX_COUNT)
+    if (cplat_parse_uint32_range(&count, count_token, 10, BURST_MIN_COUNT, BURST_MAX_COUNT) != CPLAT_OK)
     {
         (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
                                          "エラー: count は %u から %u の整数で指定してください。\n",
@@ -1626,8 +1571,8 @@ static void apply_burst_command(potr_context *handle, char *cursor)
         return;
     }
 
-    if (cplat_parse_int64(&bytes_value, bytes_token, 10) != CPLAT_OK || bytes_value < (int64_t)BURST_HEADER_SIZE ||
-        bytes_value > (int64_t)POTR_MAX_MESSAGE_SIZE)
+    if (cplat_parse_uint32_range(&bytes_value, bytes_token, 10, (uint32_t)BURST_HEADER_SIZE,
+                                 (uint32_t)POTR_MAX_MESSAGE_SIZE) != CPLAT_OK)
     {
         (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
                                          "エラー: bytes は %u から %u の整数で指定してください。\n",
@@ -1635,7 +1580,6 @@ static void apply_burst_command(potr_context *handle, char *cursor)
         return;
     }
 
-    count = (uint32_t)count_value;
     bytes = (size_t)bytes_value;
 
     if (cplat_timespan_from_milliseconds(BURST_RETRY_WAIT_MS, &retry_wait) != CPLAT_OK ||
@@ -2044,12 +1988,10 @@ static void handle_open_command(porter_test_session *session, char *cursor)
     potr_role role;
     int64_t service_id;
 
-    role_token = next_token(&cursor);
-    config_token = next_token(&cursor);
-    id_token = next_token(&cursor);
-
     /* 診断の出力先がほかにないため、この関数の cplat_pinned_prompt_printf の戻り値は明示的に破棄する。 */
-    if (role_token == NULL || config_token == NULL || id_token == NULL)
+    if (cplat_line_next_field(&cursor, &role_token) != CPLAT_OK ||
+        cplat_line_next_field(&cursor, &config_token) != CPLAT_OK ||
+        cplat_line_next_field(&cursor, &id_token) != CPLAT_OK)
     {
         (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
                                          "エラー: open <role> <config_path> <service_id> を指定してください。\n");
@@ -2082,13 +2024,11 @@ static void handle_log_command(char *cursor)
     char *level_token;
     cplat_trace_level level;
 
-    level_token = next_token(&cursor);
-
     /*
      * 設定の結果は利用者が画面で確認する表示であり、診断も出力先がほかにないため、
      * この関数の cplat_pinned_prompt_printf の戻り値は明示的に破棄する。
      */
-    if (level_token == NULL)
+    if (cplat_line_next_field(&cursor, &level_token) != CPLAT_OK)
     {
         (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
                                          "エラー: log <level> を指定してください。\n");
@@ -2117,15 +2057,23 @@ static int process_line(porter_test_session *session, char *line)
     char *cursor;
     char *command;
     int is_file;
+    int field_result;
 
+    /* 診断の出力先がほかにないため、この関数の cplat_pinned_prompt_printf の戻り値は明示的に破棄する。 */
     cursor = line;
-    command = next_token(&cursor);
-    if (command == NULL)
+    field_result = cplat_line_next_field(&cursor, &command);
+    if (field_result != CPLAT_OK)
     {
+        /* コマンド名がない行 (CPLAT_ERR_EOF) は何もしない。LF を含む行は、行の解析の失敗として通知する。 */
+        if (field_result != CPLAT_ERR_EOF)
+        {
+            (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                             "エラー: 入力行に改行を含めることはできません。\n");
+        }
+
         return 1;
     }
 
-    /* 診断の出力先がほかにないため、この関数の cplat_pinned_prompt_printf の戻り値は明示的に破棄する。 */
     if (strcmp(command, "help") == 0)
     {
         print_interactive_help();
