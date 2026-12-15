@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-15 06:30:54 JST
+最終更新日時: 2026-12-15 12:27:57 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -16,7 +16,7 @@
 
 検討用 Markdown の版: 30
 
-状態: 実施中 (前提合意版 26 の最終仕様を承認済み。4.2c は完了。前提合意版 28 の改訂部分を承認済み。前提合意版 30 の改訂部分を承認済み。作業 WBS の 4.2a の公開 API と CLI を実施中)
+状態: 実施中 (前提合意版 26 の最終仕様を承認済み。4.2c は完了。前提合意版 28 の改訂部分を承認済み。前提合意版 30 の改訂部分を承認済み。作業 WBS の 4.2a の公開 API と CLI は完了し、定期確認は 4.3 と合わせて行う)
 
 ## 作業 WBS と進捗管理
 
@@ -68,7 +68,7 @@
     - ✅ 4.1. 独立した通信記録の機能仕様、docs/functional-spec/README.md、docs/functional-spec-guideline.md の主語表を更新 (kiro-cli (auto) が `docs/functional-spec/trace.md` (要件 90 件) を作成し、README と主語表を同期。機能仕様の検査は指摘なし)
     - ✅ 4.2. 構成ファイルの仕様 (`docs/config.md`、`prod/sample-config/porter-services.jsonc`) と構成の解析 (`prod/libsrc/porter/protocol/config_*.c`) の更新 (kiro-cli (opus) が作成した仮の実装を、前提合意版 26 に合わせて直す)
     - ✅ 4.2d. cplat の絶対パスの判定 (`cplat_path_is_absolute()`。`crt/path.h`、実装、mock_cplat、テスト、exportTest、api-cheatsheet、機能仕様。kiro-cli (opus) に依頼)
-    - 🔁️ 4.2a. トレース専用ファイルの定期確認と対象サービスの設定を変更する CLI の実装 (prod/src/cmd/ 配下) (CLI は 4.2c の所有者と権限の引き継ぎを使うため 4.2c の後に行う。定期確認はトレースのスレッドの上で動くため 4.3 と合わせて行う) (CLI `porter-trace-config` は、[Q-139](261212-porter-packet-trace-discussion.md#q-139-cli-が専用ファイルのパスの導出と検査に使う手段) で決めた porter の公開 API (専用ファイルのパスの導出と検査) を加えてから作る) ← **CURRENT**
+    - 🔁️ 4.2a. トレース専用ファイルの定期確認と対象サービスの設定を変更する CLI の実装 (prod/src/cmd/ 配下) (CLI は 4.2c の所有者と権限の引き継ぎを使うため 4.2c の後に行う。定期確認はトレースのスレッドの上で動くため 4.3 と合わせて行う) (CLI `porter-trace-config` は、[Q-139](261212-porter-packet-trace-discussion.md#q-139-cli-が専用ファイルのパスの導出と検査に使う手段) で決めた porter の公開 API (専用ファイルのパスの導出と検査) を加えてから作る) (公開 API `potr_trace_config_path_derive()`、`potr_trace_config_path_free()`、`potr_trace_config_validate_file()` と CLI `porter-trace-config` は完了。porter 4b94bea、97b6b44、de49ebf。Linux、Windows 側のセッション、CI 49409019718 で確認済み。残りの定期確認は 4.3 と合わせて行う)
     - ⏸️ 4.2b. プロトコルの版 6 (`docs/protocol.md`、`prod/include/porter/porter_const.h`、フロー制御の実装、`docs/interop-test.md`。理由の 1 バイト、破棄する組み合わせ、受信側と送信側の規則、RAW モードの扱い)
     - ✅ 4.2c. cplat の 3 つの部品 (`CPLAT_FILE_OPEN_OWNER_ONLY`、所有者と権限の引き継ぎ、スレッドによるライブラリへの参照の保持) と、mock_cplat、testfw の mock、exportTest、api-cheatsheet、機能仕様の同期。P04 の cplat の段階 (段階 4 から 6) の後に行う (段階 4 から 6 は完了。API は `CPLAT_FILE_OPEN_OWNER_ONLY`、`cplat_file_copy_security()`、`cplat_thread_create_holding_module()` とし、kiro-cli (opus) に依頼) (app/cplat f0e47e79、framework/testfw の mock を含む。Linux の fileTest、syncTest、exportTest が成功。Windows の確認は成功 (app/cplat 7d049f59)。CI 49277157358 は成功。Doxygen の参照名を直した (app/cplat 5562193c)。修正を含む CI 49335773536 も成功し、注釈と警告はない)
     - ⏸️ 4.3. 記録の保持とファイル出力の実装 (配置先は [Q-022](261212-porter-packet-trace-discussion.md#q-022-部品の配置先) で決定)
@@ -701,9 +701,12 @@ Table: 案件の進行記録
 | 2026-12-15 05:34 | 第 2 ゲートの再承認 (版 30) と 4.2a の再開 | porter の公開 API を加えた部分の承認を受けました。4.2a の公開 API と CLI `porter-trace-config` に着手します |
 | 2026-12-15 05:36 | 4.2a の委譲 | porter の公開 API (`potr_trace_config_path_derive()`、`potr_trace_config_path_free()`、`potr_trace_config_validate_file()`) と CLI `porter-trace-config` の実装、単体テスト、機能仕様、`docs/api.md`、`docs/config.md` を kiro-cli (opus) に依頼しました。終了コードは porter-config-check に合わせ、0 (成功)、1 (実行の失敗)、2 (設定の誤り) としました |
 | 2026-12-15 06:30 | 4.2a の CLI と公開 API の実装と Linux の検証 | 委譲先 (kiro-cli) の CLI は cJSON で解析して書き戻すためコメントを失い、所有者と権限の引き継ぎと公開 API の検査も使っていませんでした。書き込みのテストも省いていたため、CLI を JSONC の字句の位置で値だけを置き換える形に書き直し、テストを作り直しました (CLI 12 件、公開 API 3 件)。公開 API の失敗時の出力の不備も直し、`docs/config.md` の CLI の節を最終仕様に合わせて書き直しました。Linux の局所テスト (exportTest、potrConfigValidateFileTest、configTraceTest、porter-config-checkTest を含む) は成功し、内容のある `.warn` はありません。porter 4b94bea で push し、Windows 側のセッションでの確認に進みます |
+| 2026-12-15 12:27 | 4.2a の公開 API と CLI の完了 | CI 49409019718 は全ジョブが成功しました。docs-warns に、追加した `porter_spec.h` の Doxygen の警告 2 件 (`</tt>` の対応) があり、表現を直しました (porter de49ebf。手元の Doxygen で警告が消えることを確認し、CI での確認は次の CI に含めます)。Windows 側のセッションでも C4090 が消え、テストが成功しました。4.2a の公開 API と CLI の部分を完了とし、残りの定期確認は 4.3 と合わせて行います |
 
 ## 反映と検証の記録
 
 前提合意版 9 と最終仕様の受入条件を照合しました。全 62 件の選択、評価、決定事項との対応、4 文書のリンクと Markdown の整形を確認しました。実装と動作検証は未着手です。
 
 4.2 と 4.2d の Linux の局所検証 (2026-12-14 09:18): cplat の pathNameTest と exportTest、porter の configTraceTest (41 件)、potrConfigValidateFileTest、configFileLoadTest、porter-config-checkTest が成功し、`.warn` は空です。Windows でも同じテストが成功しました (2026-12-14 Windows 側のセッションの報告)。
+
+4.2a の公開 API と CLI の検証 (2026-12-15 12:27): Linux で porter-trace-configTest (12 件)、potrTraceConfigApiTest (3 件)、configTraceTest (41 件)、exportTest が成功しました。Windows 側のセッションで porter-trace-configTest (11 件)、potrTraceConfigApiTest (3 件)、configTraceTest (41 件) が成功し、内容のある `.warn` はありません。CI 49409019718 は全ジョブが成功し、注釈は警告のまとめの 1 件で、docs-warns の Doxygen の警告 2 件は porter de49ebf で直しました。
