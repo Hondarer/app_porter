@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-16 02:22:24 JST
+最終更新日時: 2026-12-16 08:00:43 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -14,7 +14,7 @@
 
 検討 ID: 261212-porter-packet-trace
 
-検討用 Markdown の版: 31
+検討用 Markdown の版: 32
 
 状態: 実施中 (前提合意版 26 の最終仕様を承認済み。4.2c は完了。前提合意版 28 の改訂部分を承認済み。前提合意版 30 の改訂部分を承認済み。作業 WBS の 4.2a の公開 API と CLI は完了し、定期確認は 4.3 と合わせて行う)
 
@@ -52,7 +52,7 @@
     - ✅ 1.25. 最終仕様に項目の表を書くために見直して見つかった、省略時の値、値の範囲、保存先の相対パス、本文を許可する種別の書き方の質問 ([Q-131](261212-porter-packet-trace-discussion.md#q-131-記録設定の項目を省略した場合の値)、[Q-132](261212-porter-packet-trace-discussion.md#q-132-容量と世代数の値の範囲)、[Q-133](261212-porter-packet-trace-discussion.md#q-133-保存先の相対パスの起点)、[Q-134](261212-porter-packet-trace-discussion.md#q-134-本文を許可する制御種別の書き方)) の作成と回答の受付 (C (`enabled` の省略時は `true`)、A、A、A。LADR-016)
     - ✅ 1.26. 作業 WBS の 4.2a の着手前に見つかった、CLI のコマンド名、操作と対象の指定の書き方、値の書き方、置き換える前の検査の、版 27 の質問 ([Q-135](261212-porter-packet-trace-discussion.md#q-135-専用ファイルを変更する-cli-のコマンド名)、[Q-136](261212-porter-packet-trace-discussion.md#q-136-cli-の操作と対象の指定の書き方)、[Q-137](261212-porter-packet-trace-discussion.md#q-137-cli-で値を変更する場合の値の書き方)、[Q-138](261212-porter-packet-trace-discussion.md#q-138-cli-が置き換える前の検査)) の作成と回答の受付 (4 件とも A。2026-12-15 05:12:21 JST 保存)
     - ✅ 1.27. 4.2a の CLI の着手で見つかった、CLI が専用ファイルのパスの導出と検査に使う手段の、版 29 の質問 ([Q-139](261212-porter-packet-trace-discussion.md#q-139-cli-が専用ファイルのパスの導出と検査に使う手段)) の作成と回答の受付 (A。2026-12-15 05:24:37 JST 保存)
-    - 🔁️ 1.28. 4.3 の実装で見つかった、出力先の分け方、保存先がない場合、引き下げ時の上限、削除の失敗の、版 31 の質問 ([Q-140](261212-porter-packet-trace-discussion.md#q-140-サービスを開くたびに出力先を分ける方法)、[Q-141](261212-porter-packet-trace-discussion.md#q-141-保存先のディレクトリがない場合)、[Q-142](261212-porter-packet-trace-discussion.md#q-142-容量上限を引き下げた場合に満たす上限)、[Q-143](261212-porter-packet-trace-discussion.md#q-143-世代の削除に失敗した場合)) の作成と回答の受付
+    - ✅ 1.28. 4.3 の実装で見つかった、出力先の分け方、保存先がない場合、引き下げ時の上限、削除の失敗の、版 31 の質問 ([Q-140](261212-porter-packet-trace-discussion.md#q-140-サービスを開くたびに出力先を分ける方法)、[Q-141](261212-porter-packet-trace-discussion.md#q-141-保存先のディレクトリがない場合)、[Q-142](261212-porter-packet-trace-discussion.md#q-142-容量上限を引き下げた場合に満たす上限)、[Q-143](261212-porter-packet-trace-discussion.md#q-143-世代の削除に失敗した場合)) の作成と回答の受付 (すべて A。2026-12-16 07:59:59 JST 保存)
 - ✅ 2. 前提合意と残懸念の解消 (第 1 ゲート: 最終仕様作成への着手。版 14 での通過を版 15 の質問の追加で取り消し、版 16 で再び通過。版 22、版 26、版 28、版 30 でも再び通過)
     - ✅ 2.1. 全論点に対する未解決事項および質問の解消確認
     - ✅ 2.2. 方針・前提条件の合意確定 (簡易 ADR の決定事項と、根拠となった解決済み Q の回答またはユーザーの明示的な指示との一致を確認し、懸念がないことをもってフェーズ 2 へ着手)
@@ -72,7 +72,7 @@
     - ⚠️ 4.2a. トレース専用ファイルの定期確認と対象サービスの設定を変更する CLI の実装 (prod/src/cmd/ 配下) (CLI は 4.2c の所有者と権限の引き継ぎを使うため 4.2c の後に行う。定期確認はトレースのスレッドの上で動くため 4.3 と合わせて行う) (CLI `porter-trace-config` は、[Q-139](261212-porter-packet-trace-discussion.md#q-139-cli-が専用ファイルのパスの導出と検査に使う手段) で決めた porter の公開 API (専用ファイルのパスの導出と検査) を加えてから作る) (公開 API `potr_trace_config_path_derive()`、`potr_trace_config_path_free()`、`potr_trace_config_validate_file()` と CLI `porter-trace-config` は完了。porter 4b94bea、97b6b44、de49ebf。Linux、Windows 側のセッション、CI 49409019718 で確認済み。残りの定期確認は 4.3 と合わせて行う) (定期確認は 4.3 とともに実装し、Linux の単体テストが成功。Windows での確認は 4.3 とともに行う)
     - ⏸️ 4.2b. プロトコルの版 6 (`docs/protocol.md`、`prod/include/porter/porter_const.h`、フロー制御の実装、`docs/interop-test.md`。理由の 1 バイト、破棄する組み合わせ、受信側と送信側の規則、RAW モードの扱い)
     - ✅ 4.2c. cplat の 3 つの部品 (`CPLAT_FILE_OPEN_OWNER_ONLY`、所有者と権限の引き継ぎ、スレッドによるライブラリへの参照の保持) と、mock_cplat、testfw の mock、exportTest、api-cheatsheet、機能仕様の同期。P04 の cplat の段階 (段階 4 から 6) の後に行う (段階 4 から 6 は完了。API は `CPLAT_FILE_OPEN_OWNER_ONLY`、`cplat_file_copy_security()`、`cplat_thread_create_holding_module()` とし、kiro-cli (opus) に依頼) (app/cplat f0e47e79、framework/testfw の mock を含む。Linux の fileTest、syncTest、exportTest が成功。Windows の確認は成功 (app/cplat 7d049f59)。CI 49277157358 は成功。Doxygen の参照名を直した (app/cplat 5562193c)。修正を含む CI 49335773536 も成功し、注釈と警告はない)
-    - 🚫 4.3. 記録の保持とファイル出力の実装 (4.2a の残りの定期確認を含む。実装と Linux の単体テストは完了 (porter 94171d5)。最終仕様から一意に決まらない 4 点を版 31 の質問 [Q-140](261212-porter-packet-trace-discussion.md#q-140-サービスを開くたびに出力先を分ける方法)、[Q-141](261212-porter-packet-trace-discussion.md#q-141-保存先のディレクトリがない場合)、[Q-142](261212-porter-packet-trace-discussion.md#q-142-容量上限を引き下げた場合に満たす上限)、[Q-143](261212-porter-packet-trace-discussion.md#q-143-世代の削除に失敗した場合) で確認中。回答に応じて直し、Windows での確認を行う) (配置先は [Q-022](261212-porter-packet-trace-discussion.md#q-022-部品の配置先) で決定) ← **CURRENT**
+    - 🔁️ 4.3. 記録の保持とファイル出力の実装 (4.2a の残りの定期確認を含む。実装と Linux の単体テストは完了 (porter 94171d5)。版 31 の質問はすべて推奨の A で、実装の変更は不要。最終仕様の改訂部分の承認と、Windows での確認を待つ) ← **CURRENT**
     - ⏸️ 4.4. 送受信の記録点の組み込み (`prod/libsrc/porter/infra/potr_socket_io.c`、`prod/libsrc/porter/protocol/packet_seal.c`、受信スレッドなど)。再送の印は封緘の関数の中では付けられないため、呼び出し元 (`thread/thread_recv_window.c` の NACK による再送、`thread/potr_send_thread.c` の TCP の送り直し) から渡す。`slot_send_packet()` は NACK と REJECT の送出にも使うため、DATA の再送だけに印を付ける
     - ⏸️ 4.5. potr_service_open() の 6 引数化、prod/ と test/ の呼び出し元の移行と再ビルド、prod/include/、test/src/libporter/exportTest/exportTest.cc、docs/api.md の同期 ([Q-039](261212-porter-packet-trace-discussion.md#q-039-引数の省略と既存コードの互換性))
     - ⏸️ 4.6. pcapng の形式仕様、解析手段、再送と記録欠落の集計ツールの作成 ([Q-019](261212-porter-packet-trace-discussion.md#q-019-分析用の付属物) で決定)
@@ -274,10 +274,10 @@ Table: 版 10 の質問
 | [Q-137](261212-porter-packet-trace-discussion.md#q-137-cli-で値を変更する場合の値の書き方) | CLI で値を変更する場合の値の書き方 | 解決済み | Q-134、Q-136、Q-138 | LADR-005 |
 | [Q-138](261212-porter-packet-trace-discussion.md#q-138-cli-が置き換える前の検査) | CLI が置き換える前の検査 | 解決済み | Q-129、Q-130、Q-137 | LADR-005 |
 | [Q-139](261212-porter-packet-trace-discussion.md#q-139-cli-が専用ファイルのパスの導出と検査に使う手段) | CLI が専用ファイルのパスの導出と検査に使う手段 | 解決済み | Q-070、Q-111、Q-138 | LADR-005 |
-| [Q-140](261212-porter-packet-trace-discussion.md#q-140-サービスを開くたびに出力先を分ける方法) | サービスを開くたびに出力先を分ける方法 | 未回答 | Q-141 | - |
-| [Q-141](261212-porter-packet-trace-discussion.md#q-141-保存先のディレクトリがない場合) | 保存先のディレクトリがない場合 | 未回答 | Q-140 | - |
-| [Q-142](261212-porter-packet-trace-discussion.md#q-142-容量上限を引き下げた場合に満たす上限) | 容量上限を引き下げた場合に満たす上限 | 未回答 | Q-143 | - |
-| [Q-143](261212-porter-packet-trace-discussion.md#q-143-世代の削除に失敗した場合) | 世代の削除に失敗した場合 | 未回答 | Q-142 | - |
+| [Q-140](261212-porter-packet-trace-discussion.md#q-140-サービスを開くたびに出力先を分ける方法) | サービスを開くたびに出力先を分ける方法 | 解決済み | Q-141 | LADR-007 |
+| [Q-141](261212-porter-packet-trace-discussion.md#q-141-保存先のディレクトリがない場合) | 保存先のディレクトリがない場合 | 解決済み | Q-140 | LADR-007 |
+| [Q-142](261212-porter-packet-trace-discussion.md#q-142-容量上限を引き下げた場合に満たす上限) | 容量上限を引き下げた場合に満たす上限 | 解決済み | Q-143 | LADR-007 |
+| [Q-143](261212-porter-packet-trace-discussion.md#q-143-世代の削除に失敗した場合) | 世代の削除に失敗した場合 | 解決済み | Q-142 | LADR-007 |
 
 ## 対象成果物と合意版
 
@@ -709,6 +709,7 @@ Table: 案件の進行記録
 | 2026-12-15 12:27 | 4.2a の公開 API と CLI の完了 | CI 49409019718 は全ジョブが成功しました。docs-warns に、追加した `porter_spec.h` の Doxygen の警告 2 件 (`</tt>` の対応) があり、表現を直しました (porter de49ebf。手元の Doxygen で警告が消えることを確認し、CI での確認は次の CI に含めます)。Windows 側のセッションでも C4090 が消え、テストが成功しました。4.2a の公開 API と CLI の部分を完了とし、残りの定期確認は 4.3 と合わせて行います |
 | 2026-12-16 00:58 | 4.3 の着手 | cplat の空白区切り行解析の案件の移行 (porter の porter-test、config_decode.c、tcpServer を含む) が終わったため、4.3 (記録の保持とファイル出力) と 4.2a の残り (専用ファイルの定期確認) を Fable に委譲しました |
 | 2026-12-16 02:22 | 4.3 の実装の受領と版 31 の質問 | 委譲先から、記録の保持、ファイル出力、専用ファイルの定期確認の実装を受け取りました。Linux の単体テスト 8 ディレクトリが成功し、検査も 0 件でした (porter 94171d5)。最終仕様から一意に決まらない 4 点を仮の形で実装していたため、4.3 を止め、版 31 の質問 (Q-140 から Q-143) にしました。記録ヘッダーの配置は 4.6 で確定します |
+| 2026-12-16 08:00 | 版 31 の回答の検証と最終仕様の改訂 | Q-140 から Q-143 はすべて A で、補足はありませんでした (2026-12-16 07:59:59 JST 保存)。解決済みとし、LADR-007 に加えました。第 1 ゲートを通過とし、版 32 を合意版にしました。4.3 の実装と一致するため、コードは変えません。最終仕様の「ファイルの保護と世代管理」に 4 点を加え、改訂部分の承認を依頼します。Windows での確認を Windows 側のセッションに依頼します |
 
 ## 反映と検証の記録
 
