@@ -6,6 +6,7 @@
  */
 
 #include <ctype.h>
+#include <inttypes.h>
 #include <string.h>
 
 #include <cJSON.h>
@@ -13,6 +14,7 @@
 #include <cJSON_Integer.h>
 
 #include <cplat/crt/path.h>
+#include <cplat/crt/stdio.h>
 #include <cplat/crt/stdlib.h>
 
 #include <porter/porter_const.h>
@@ -57,6 +59,11 @@ static int validate_trace_root(const cJSON *root, potr_internal_config_reporter 
  */
 static int validate_trace_service(const cJSON *svc_obj, int64_t service_id, const char *service_path,
                                   potr_internal_config_reporter *reporter, int *has_error);
+
+/**
+ *  @brief          検査済みの 1 サービス分の項目から、記録設定の値を取り出します。
+ */
+static void decode_trace_service(const cJSON *svc_obj, potr_trace_service_config *config_out);
 
 /**
  *  @brief          必須の項目がないことを報告します。
@@ -167,6 +174,91 @@ int potr_internal_trace_config_validate(const char *trace_path, potr_internal_co
     }
 
     return (has_error != 0) ? POTR_ERR_INVALID_CONFIG : POTR_OK;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_trace_config_decode_service(const struct cJSON *root, int64_t service_id,
+                                              potr_internal_config_reporter *reporter,
+                                              potr_trace_service_config *config_out, int *found_out)
+{
+    char id_key[32];
+    const cJSON *child;
+    const cJSON *svc_obj = NULL;
+    potr_internal_config_path_buf svc_path;
+    int has_error = 0;
+    int ret;
+
+    if (root == NULL || config_out == NULL || found_out == NULL)
+    {
+        return POTR_ERR_INVALID_ARGUMENT;
+    }
+
+    potr_internal_trace_config_init_defaults(config_out);
+    *found_out = 0;
+
+    if (!cjson_app_cJSON_IsObject(root))
+    {
+        potr_internal_config_report_issue(reporter, POTR_CONFIG_ISSUE_TYPE_MISMATCH, 0, 0, "",
+                                          "root value must be a JSON object", "object", 0U, 0U);
+        return POTR_ERR_INVALID_CONFIG;
+    }
+
+    /* int64_t の 10 進表記は符号を含めて 20 文字以内のため、切り詰めは起きない。 */
+    if (cplat_snprintf(id_key, sizeof(id_key), "%" PRId64, service_id) != CPLAT_OK)
+    {
+        return POTR_ERR_UNKNOWN;
+    }
+
+    ret = potr_internal_config_path_push(&svc_path, "", id_key);
+    if (ret != POTR_OK)
+    {
+        return POTR_ERR_OUT_OF_MEMORY;
+    }
+
+    for (child = root->child; child != NULL; child = child->next)
+    {
+        if (child->string == NULL || strcmp(child->string, id_key) != 0)
+        {
+            continue;
+        }
+
+        if (svc_obj != NULL)
+        {
+            potr_internal_config_report_issue(reporter, POTR_CONFIG_ISSUE_DUPLICATE_KEY, 1, service_id, svc_path.ptr,
+                                              "duplicate key", NULL, 0U, 0U);
+            potr_internal_config_path_dispose(&svc_path);
+
+            return POTR_ERR_INVALID_CONFIG;
+        }
+
+        svc_obj = child;
+    }
+
+    if (svc_obj == NULL)
+    {
+        potr_internal_config_path_dispose(&svc_path);
+
+        return POTR_OK;
+    }
+
+    ret = validate_trace_service(svc_obj, service_id, svc_path.ptr, reporter, &has_error);
+    potr_internal_config_path_dispose(&svc_path);
+
+    if (ret == POTR_ERR_OUT_OF_MEMORY)
+    {
+        return POTR_ERR_OUT_OF_MEMORY;
+    }
+
+    if (has_error != 0)
+    {
+        return POTR_ERR_INVALID_CONFIG;
+    }
+
+    decode_trace_service(svc_obj, config_out);
+    *found_out = 1;
+
+    return POTR_OK;
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -562,6 +654,59 @@ static int validate_trace_service(const cJSON *svc_obj, int64_t service_id, cons
     }
 
     return POTR_OK;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static void decode_trace_service(const cJSON *svc_obj, potr_trace_service_config *config_out)
+{
+    const cJSON *child;
+    const char *err_msg = NULL;
+
+    /* validate_trace_service() が成功した項目だけを渡すため、各解析の失敗は起きない。戻り値は使わない。 */
+    for (child = svc_obj->child; child != NULL; child = child->next)
+    {
+        const char *key = (child->string != NULL) ? child->string : "";
+
+        if (strcmp(key, "enabled") == 0)
+        {
+            config_out->enabled = cjson_app_cJSON_IsFalse(child) ? 0 : 1;
+        }
+        else if (strcmp(key, "verbosity") == 0)
+        {
+            (void)parse_verbosity(child, &config_out->verbosity, &err_msg);
+        }
+        else if (strcmp(key, "head_bytes") == 0)
+        {
+            (void)parse_uint32_in_range(child, 1U, TRACE_HEAD_BYTES_MAX, &config_out->head_bytes, &err_msg);
+        }
+        else if (strcmp(key, "allow_body_types") == 0)
+        {
+            (void)parse_body_types(child, &config_out->allow_body_types, &err_msg);
+        }
+        else if (strcmp(key, "plaintext") == 0)
+        {
+            config_out->plaintext = cjson_app_cJSON_IsTrue(child) ? 1 : 0;
+        }
+        else if (strcmp(key, "output_dir") == 0)
+        {
+            config_out->output_dir = child->valuestring;
+        }
+        else if (strcmp(key, "file_size_limit") == 0)
+        {
+            (void)parse_uint64_at_least(child, TRACE_SIZE_LIMIT_MIN, &config_out->file_size_limit, &err_msg);
+        }
+        else if (strcmp(key, "generations") == 0)
+        {
+            (void)parse_uint32_in_range(child, TRACE_GENERATIONS_MIN, TRACE_GENERATIONS_MAX, &config_out->generations,
+                                        &err_msg);
+        }
+        else
+        {
+            /* 残るキーは buffer_limit だけである (知らないキーは検査で誤りになる)。 */
+            (void)parse_uint64_at_least(child, TRACE_SIZE_LIMIT_MIN, &config_out->buffer_limit, &err_msg);
+        }
+    }
 }
 
 /* Doxygen コメントは、宣言に記載 */

@@ -354,3 +354,61 @@ TEST(configDocumentTest, mapsJsoncWrapperStatusAndLineColumnPositions)
     EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, ret_oom); // [確認_異常系] - OOM で POTR_ERR_OUT_OF_MEMORY かつ追加 syntax なし。
     EXPECT_EQ(1U, issues.size());               // [確認_異常系] - issues.size() の戻り値が 1 であること。
 }
+
+// メモリ上の内容の解析で、NULL 引数、正しい JSONC、構文の誤り、生の NUL を、ファイルからの読み込みと同じ規則で扱うことの確認
+// potr-req: id=POTR-TRACE-FUNC-006; uuid=813361c6-30e0-42c4-a405-a23dc648ee39
+TEST(configDocumentTest, parsesInMemoryContentWithSameRulesAsLoad)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_cjson> mock_cjson;
+    std::vector<doc_issue> issues;
+    potr_internal_config_reporter reporter = {};
+    potr_internal_config_reporter_init(&reporter, "memory.jsonc", on_doc_issue, &issues, 0);
+    cJSON *root = reinterpret_cast<cJSON *>(&issues); // [状態] - 受け取り先に nullptr 以外を入れておく。
+    const std::string ok_text = "{ // comment\n  \"a\": 1 }";
+    const std::string bad_text = "{\n  \"a\": }";
+    const char nul_text[] = {'{', '\0', '}', '\0'};
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - buf に nullptr を指定して potr_internal_config_document_parse() を呼び出す。
+    int ret_null_buf = potr_internal_config_document_parse(nullptr, 0U, &reporter, &root);
+    cJSON *root_after_null_buf = root;
+    // [手順] - root_out に nullptr を指定して potr_internal_config_document_parse() を呼び出す。
+    int ret_null_out = potr_internal_config_document_parse(ok_text.c_str(), ok_text.size(), &reporter, nullptr);
+    // [手順] - コメントを含む正しい JSONC を指定して potr_internal_config_document_parse() を呼び出す。
+    cJSON *ok_root = nullptr;
+    int ret_ok = potr_internal_config_document_parse(ok_text.c_str(), ok_text.size(), &reporter, &ok_root);
+    size_t issues_after_ok = issues.size();
+    // [手順] - 2 行目に構文の誤りがある内容を指定して potr_internal_config_document_parse() を呼び出す。
+    cJSON *bad_root = reinterpret_cast<cJSON *>(&issues);
+    int ret_bad = potr_internal_config_document_parse(bad_text.c_str(), bad_text.size(), &reporter, &bad_root);
+    size_t issues_after_bad = issues.size();
+    // [手順] - 生の NUL を含む 3 バイトの内容を指定して potr_internal_config_document_parse() を呼び出す。
+    cJSON *nul_root = reinterpret_cast<cJSON *>(&issues);
+    int ret_nul = potr_internal_config_document_parse(nul_text, 3U, &reporter, &nul_root);
+
+    // Assert
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
+              ret_null_buf); // [確認_異常系] - buf が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(nullptr, root_after_null_buf); // [確認_異常系] - 失敗時に *root_out が nullptr になること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
+              ret_null_out);     // [確認_異常系] - root_out が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_OK, ret_ok);  // [確認_正常系] - 正しい JSONC で POTR_OK であること。
+    EXPECT_NE(nullptr, ok_root); // [確認_正常系] - 解析した JSON ツリーを返すこと。
+    EXPECT_EQ(0U, issues_after_ok);              // [確認_正常系] - 正しい JSONC で誤りの報告がないこと。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_bad); // [確認_異常系] - 構文の誤りで POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(nullptr, bad_root);                // [確認_異常系] - 構文の誤りで *root_out が nullptr になること。
+    ASSERT_EQ(1U, issues_after_bad);             // [確認_異常系] - 構文の誤りを 1 件報告すること。
+    EXPECT_EQ(POTR_CONFIG_ISSUE_SYNTAX,
+              issues[0].kind);                   // [確認_異常系] - 誤りの種類が POTR_CONFIG_ISSUE_SYNTAX であること。
+    EXPECT_EQ(2U, issues[0].line);               // [確認_異常系] - 誤りの位置が 2 行目であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_nul); // [確認_異常系] - 生の NUL で POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(nullptr, nul_root);                // [確認_異常系] - 生の NUL で *root_out が nullptr になること。
+    EXPECT_EQ(2U, issues.size());                // [確認_異常系] - 生の NUL を 1 件報告すること (合計 2 件)。
+
+    // Cleanup
+    cjson_app_cJSON_Delete(ok_root);
+}

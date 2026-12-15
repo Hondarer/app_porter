@@ -12,9 +12,11 @@
 #endif /* PLATFORM_WINDOWS */
 #include <testfw.h>
 
+#include <cJSON_JSONC.h>
 #include <mock_cplat.h>
 #include <mock_porter.h>
 #include <porter/porter_result.h>
+#include <porter/protocol/config_document.h>
 #include <porter/protocol/config_trace.h>
 
 #include <cstdint>
@@ -995,4 +997,211 @@ TEST_F(ConfigTraceOwnedDispose, ZeroInitOwned_DoesNotCrash)
 
     // Assert
     SUCCEED(); // [確認_正常系] - SUCCEED() に到達すること。(空の所有物を解放できることの確認)
+}
+
+/* ========================================================================== */
+/*  指定したサービスの記録設定の取り出しテスト                                */
+/* ========================================================================== */
+
+class ConfigTraceDecodeService : public Test
+{
+  protected:
+    void TearDown() override
+    {
+        if (root != nullptr)
+        {
+            cjson_app_cJSON_Delete(root);
+        }
+    }
+
+    /* text を解析して root に保持し、サービス 1001 の記録設定を取り出す。 */
+    int decode(const std::string &text, int64_t service_id = 1001)
+    {
+        potr_internal_config_reporter_init(&reporter, "decode.trace.jsonc", on_issue_rec, &issues, 0);
+        if (potr_internal_config_document_parse(text.c_str(), text.size(), &reporter, &root) != POTR_OK)
+        {
+            return -9999;
+        }
+        return potr_internal_trace_config_decode_service(root, service_id, &reporter, &config, &found);
+    }
+
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    cJSON *root = nullptr;
+    potr_internal_config_reporter reporter = {};
+    std::vector<recorded_issue> issues;
+    potr_trace_service_config config = {};
+    int found = -1;
+    int pad = 0; /* 明示的アラインメントです。 */
+};
+
+// 引数が nullptr の場合に、引数の誤りを返すことを確認する。
+TEST_F(ConfigTraceDecodeService, NullArgument_ReturnsInvalidArgument)
+{
+    // Arrange
+    ASSERT_EQ(POTR_OK, decode("{}")); // [状態] - 空のオブジェクトを解析した JSON ツリーを用意する。
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - root に nullptr を指定して potr_internal_trace_config_decode_service() を呼び出す。
+    int ret_root = potr_internal_trace_config_decode_service(nullptr, 1001, &reporter, &config, &found);
+    // [手順] - config_out に nullptr を指定して potr_internal_trace_config_decode_service() を呼び出す。
+    int ret_config = potr_internal_trace_config_decode_service(root, 1001, &reporter, nullptr, &found);
+    // [手順] - found_out に nullptr を指定して potr_internal_trace_config_decode_service() を呼び出す。
+    int ret_found = potr_internal_trace_config_decode_service(root, 1001, &reporter, &config, nullptr);
+
+    // Assert
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
+              ret_root); // [確認_異常系] - root が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
+              ret_config); // [確認_異常系] - config_out が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
+              ret_found); // [確認_異常系] - found_out が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
+}
+
+// 自分のサービスの項目を、全項目の値で取り出すことを確認する。
+// potr-req: id=POTR-TRACE-FUNC-007; uuid=f9171533-9635-4bc8-866e-08c864c71356
+TEST_F(ConfigTraceDecodeService, OwnEntry_DecodesAllItems)
+{
+    // Arrange
+    // [状態] - サービス 1001 の全項目を指定した内容を用意する。
+    std::string text = R"({ "1001": { "enabled": true, "verbosity": "head_n", "head_bytes": 128,
+                                      "allow_body_types": ["PING", "HANDSHAKE"], "plaintext": true, "output_dir": ")" +
+                       std::string(kAbsoluteDir) +
+                       R"(", "file_size_limit": 2097152, "generations": 5, "buffer_limit": 4194304 } })";
+
+    // Pre-Assert
+
+    // Act
+    int ret =
+        decode(text); // [手順] - サービス 1001 を指定して potr_internal_trace_config_decode_service() を呼び出す。
+
+    // Assert
+    EXPECT_EQ(POTR_OK, ret);      // [確認_正常系] - 戻り値が POTR_OK であること。
+    EXPECT_EQ(1, found);          // [確認_正常系] - found が 1 であること。
+    EXPECT_EQ(1, config.enabled); // [確認_正常系] - enabled が 1 であること。
+    EXPECT_EQ(POTR_TRACE_VERBOSITY_HEAD_N,
+              config.verbosity);        // [確認_正常系] - verbosity が POTR_TRACE_VERBOSITY_HEAD_N であること。
+    EXPECT_EQ(128U, config.head_bytes); // [確認_正常系] - head_bytes が 128 であること。
+    // [確認_正常系] - allow_body_types が PING と HANDSHAKE の OR であること。
+    EXPECT_EQ(static_cast<uint32_t>(POTR_TRACE_BODY_PING) | static_cast<uint32_t>(POTR_TRACE_BODY_HANDSHAKE),
+              config.allow_body_types);
+    EXPECT_EQ(1, config.plaintext);                // [確認_正常系] - plaintext が 1 であること。
+    EXPECT_STREQ(kAbsoluteDir, config.output_dir); // [確認_正常系] - output_dir が指定した絶対パスであること。
+    EXPECT_EQ(2097152U, config.file_size_limit);   // [確認_正常系] - file_size_limit が 2097152 であること。
+    EXPECT_EQ(5U, config.generations);             // [確認_正常系] - generations が 5 であること。
+    EXPECT_EQ(4194304U, config.buffer_limit);      // [確認_正常系] - buffer_limit が 4194304 であること。
+    EXPECT_EQ(0U, issues.size());                  // [確認_正常系] - 誤りの報告がないこと。
+}
+
+// 自分のサービスの項目がない場合に、成功として既定値を返すことを確認する。
+// potr-req: id=POTR-TRACE-FUNC-037; uuid=5cf65319-021d-4ddf-bb94-fc6214617ae7
+TEST_F(ConfigTraceDecodeService, NoOwnEntry_ReturnsDefaultsAndNotFound)
+{
+    // Arrange
+    // [状態] - サービス 2002 の項目だけがある内容を用意する。
+    std::string text = R"({ "2002": { "enabled": true, "output_dir": ")" + std::string(kAbsoluteDir) + R"(" } })";
+
+    // Pre-Assert
+
+    // Act
+    int ret =
+        decode(text); // [手順] - サービス 1001 を指定して potr_internal_trace_config_decode_service() を呼び出す。
+
+    // Assert
+    EXPECT_EQ(POTR_OK, ret);                      // [確認_正常系] - 戻り値が POTR_OK であること。
+    EXPECT_EQ(0, found);                          // [確認_正常系] - found が 0 であること。
+    EXPECT_EQ(nullptr, config.output_dir);        // [確認_正常系] - output_dir が nullptr (既定値) であること。
+    EXPECT_EQ(67108864U, config.file_size_limit); // [確認_正常系] - file_size_limit が既定の 67108864 であること。
+    EXPECT_EQ(10U, config.generations);           // [確認_正常系] - generations が既定の 10 であること。
+    EXPECT_EQ(16777216U, config.buffer_limit);    // [確認_正常系] - buffer_limit が既定の 16777216 であること。
+}
+
+// ほかのサービスの項目と、サービス ID として解釈できないキーの誤りを検査しないことを確認する。
+// potr-req: id=POTR-TRACE-FUNC-007; uuid=f9171533-9635-4bc8-866e-08c864c71356
+TEST_F(ConfigTraceDecodeService, OtherServiceErrors_AreIgnored)
+{
+    // Arrange
+    // [状態] - サービス 2002 の head_bytes が範囲外、キー "abc" の値が数値で、サービス 1001 が正しい内容を用意する。
+    std::string text = R"({ "2002": { "enabled": true, "head_bytes": 0 }, "abc": 1, "1001": { "enabled": false } })";
+
+    // Pre-Assert
+
+    // Act
+    int ret =
+        decode(text); // [手順] - サービス 1001 を指定して potr_internal_trace_config_decode_service() を呼び出す。
+
+    // Assert
+    EXPECT_EQ(POTR_OK, ret);      // [確認_正常系] - 戻り値が POTR_OK であること。
+    EXPECT_EQ(1, found);          // [確認_正常系] - found が 1 であること。
+    EXPECT_EQ(0, config.enabled); // [確認_正常系] - enabled が 0 であること。
+    EXPECT_EQ(0U, issues.size()); // [確認_正常系] - 誤りの報告がないこと。
+}
+
+// 自分のサービスの項目に誤りがある場合に、構成の誤りを返して報告することを確認する。
+TEST_F(ConfigTraceDecodeService, OwnEntryError_ReturnsInvalidConfig)
+{
+    // Arrange
+    // [状態] - サービス 1001 の enabled が true で、output_dir がない内容を用意する。
+    std::string text = R"({ "1001": { "enabled": true } })";
+
+    // Pre-Assert
+
+    // Act
+    int ret =
+        decode(text); // [手順] - サービス 1001 を指定して potr_internal_trace_config_decode_service() を呼び出す。
+
+    // Assert
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret); // [確認_異常系] - 戻り値が POTR_ERR_INVALID_CONFIG であること。
+    ASSERT_EQ(1U, issues.size());            // [確認_異常系] - 誤りの報告が 1 件であること。
+    // [確認_異常系] - 報告した誤りが、サービス 1001 のものであること。
+    EXPECT_EQ(1001, issues[0].service_id);
+    EXPECT_EQ(nullptr, config.output_dir); // [確認_異常系] - 失敗時の output_dir が nullptr (既定値) であること。
+}
+
+// 自分のサービスの項目が重複する場合と、最上位がオブジェクトでない場合に、構成の誤りを返すことを確認する。
+TEST_F(ConfigTraceDecodeService, DuplicateOwnEntryAndNonObjectRoot_ReturnInvalidConfig)
+{
+    // Arrange
+    // [状態] - サービス 1001 の項目が 2 個ある内容を用意する。
+    std::string text = R"({ "1001": { "enabled": false }, "1001": { "enabled": false } })";
+
+    // Pre-Assert
+
+    // Act
+    int ret_duplicate =
+        decode(text); // [手順] - サービス 1001 を指定して potr_internal_trace_config_decode_service() を呼び出す。
+    size_t issues_duplicate = issues.size();
+    potr_config_issue_kind kind_duplicate = issues.empty() ? POTR_CONFIG_ISSUE_SYNTAX : issues[0].kind;
+    cjson_app_cJSON_Delete(root);
+    root = nullptr;
+    int ret_array = decode("[]"); // [手順] - 最上位が配列の内容で、同じ関数を呼び出す。
+
+    // Assert
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
+              ret_duplicate);        // [確認_異常系] - 重複の場合の戻り値が POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(1U, issues_duplicate); // [確認_異常系] - 重複の場合の誤りの報告が 1 件であること。
+    // [確認_異常系] - 重複の場合の誤りの種類が POTR_CONFIG_ISSUE_DUPLICATE_KEY であること。
+    EXPECT_EQ(POTR_CONFIG_ISSUE_DUPLICATE_KEY, kind_duplicate);
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
+              ret_array); // [確認_異常系] - 最上位が配列の場合の戻り値が POTR_ERR_INVALID_CONFIG であること。
+}
+
+// サービス ID の正規の 10 進表記と一致するキーだけを、自分の項目として扱うことを確認する。
+TEST_F(ConfigTraceDecodeService, NonCanonicalKey_IsNotOwnEntry)
+{
+    // Arrange
+    // [状態] - キーが "01001" (先頭に 0 がある) の項目だけがある内容を用意する。
+    std::string text = R"({ "01001": { "enabled": false } })";
+
+    // Pre-Assert
+
+    // Act
+    int ret =
+        decode(text); // [手順] - サービス 1001 を指定して potr_internal_trace_config_decode_service() を呼び出す。
+
+    // Assert
+    EXPECT_EQ(POTR_OK, ret); // [確認_正常系] - 戻り値が POTR_OK であること。
+    EXPECT_EQ(0, found);     // [確認_正常系] - found が 0 であること。
 }

@@ -1,0 +1,8 @@
+/config_document.c
+/config_report.c
+/config_trace.c
+/trace_buffer.c
+/trace_file.c
+/trace_format.c
+/trace_monitor.c
+/trace_recorder.c

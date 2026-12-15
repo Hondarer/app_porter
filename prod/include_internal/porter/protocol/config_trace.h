@@ -85,6 +85,26 @@ extern "C"
     extern int potr_internal_trace_config_validate(const char *trace_path, potr_internal_config_reporter *reporter);
 
     /**
+     *  @brief          解析済みの専用ファイルから、指定したサービスの記録設定だけを検査して取り出します。
+     *  @param[in]      root        専用ファイルを解析した JSON ツリー。NULL は不可です。
+     *  @param[in]      service_id  自分が開いたサービス ID。
+     *  @param[in,out]  reporter    誤り報告先。NULL 可。
+     *  @param[out]     config_out  記録設定の格納先。NULL は不可です。項目がない場合と失敗時は既定値を格納します。\n
+     *                              output_dir は @p root が所有する文字列を指します。
+     *                              @p root を解放した後に使う場合は、呼び出し元で複製してください。
+     *  @param[out]     found_out   サービスの項目がある場合は 1、ない場合は 0 を格納します。NULL は不可です。
+     *  @return         誤りがなければ POTR_OK (項目がない場合を含みます)、最上位がオブジェクトでない場合、
+     *                  自分のサービスの項目が重複する場合、項目に誤りがある場合は POTR_ERR_INVALID_CONFIG、
+     *                  引数が NULL の場合は POTR_ERR_INVALID_ARGUMENT、メモリ不足なら POTR_ERR_OUT_OF_MEMORY。
+     *
+     *  ほかのサービスの項目と、サービス ID として解釈できないキーは検査しません。\n
+     *  項目のキーは、サービス ID の正規の 10 進表記と一致するものだけを自分の項目として扱います。
+     */
+    extern int potr_internal_trace_config_decode_service(const struct cJSON *root, int64_t service_id,
+                                                         potr_internal_config_reporter *reporter,
+                                                         potr_trace_service_config *config_out, int *found_out);
+
+    /**
      *  @brief          トレース設定の既定値を設定します。
      *  @param[out]     config 初期化先。
      */

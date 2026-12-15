@@ -46,9 +46,6 @@ int potr_internal_config_document_load(const char *config_path, potr_internal_co
     size_t cap = CONFIG_DOCUMENT_CHUNK_SIZE;
     size_t used = 0U;
     int ret = POTR_ERR_UNKNOWN;
-    cjson_app_jsonc_status jsonc_status = CJSON_APP_JSONC_SYNTAX_ERROR;
-    size_t error_offset = 0U;
-    cJSON *root = NULL;
 
     if (root_out != NULL)
     {
@@ -157,59 +154,7 @@ int potr_internal_config_document_load(const char *config_path, potr_internal_co
 
     buf[used] = '\0';
 
-    ret = check_no_nul_or_u0000(buf, used, reporter);
-    if (ret != POTR_OK)
-    {
-        goto cleanup;
-    }
-
-    /*
-     * 構文の誤りの位置は、JSONC のラッパーが入力の先頭からの位置として error_offset に返す。
-     * cJSON_GetErrorPtr() は、ラッパーが解放した正規化済みの複製を指すため使用しない。
-     */
-    root = cjson_app_cJSON_ParseJSONCWithLengthOpts(buf, used, &jsonc_status, &error_offset);
-
-    if (jsonc_status == CJSON_APP_JSONC_OUT_OF_MEMORY)
-    {
-        if (root != NULL)
-        {
-            cjson_app_cJSON_Delete(root);
-        }
-
-        ret = POTR_ERR_OUT_OF_MEMORY;
-        goto cleanup;
-    }
-
-    if (jsonc_status == CJSON_APP_JSONC_SYNTAX_ERROR)
-    {
-        uint32_t line = 1U;
-        uint32_t col = 1U;
-
-        if (root != NULL)
-        {
-            cjson_app_cJSON_Delete(root);
-        }
-
-        offset_to_line_column(buf, used, error_offset, &line, &col);
-        potr_internal_config_report_issue(reporter, POTR_CONFIG_ISSUE_SYNTAX, 0, 0, "", "JSONC syntax error", NULL,
-                                          line, col);
-        ret = POTR_ERR_INVALID_CONFIG;
-        goto cleanup;
-    }
-
-    if (jsonc_status != CJSON_APP_JSONC_OK || root == NULL)
-    {
-        if (root != NULL)
-        {
-            cjson_app_cJSON_Delete(root);
-        }
-
-        ret = (jsonc_status == CJSON_APP_JSONC_INVALID_ARGUMENT) ? POTR_ERR_UNKNOWN : POTR_ERR_OUT_OF_MEMORY;
-        goto cleanup;
-    }
-
-    *root_out = root;
-    ret = POTR_OK;
+    ret = potr_internal_config_document_parse(buf, used, reporter, root_out);
 
 cleanup:
     if (fp != NULL)
@@ -226,6 +171,80 @@ cleanup:
     }
 
     return ret;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_config_document_parse(const char *buf, size_t used, potr_internal_config_reporter *reporter,
+                                        struct cJSON **root_out)
+{
+    cjson_app_jsonc_status jsonc_status = CJSON_APP_JSONC_SYNTAX_ERROR;
+    size_t error_offset = 0U;
+    cJSON *root = NULL;
+    int ret;
+
+    if (root_out != NULL)
+    {
+        *root_out = NULL;
+    }
+
+    if (buf == NULL || root_out == NULL)
+    {
+        return POTR_ERR_INVALID_ARGUMENT;
+    }
+
+    ret = check_no_nul_or_u0000(buf, used, reporter);
+    if (ret != POTR_OK)
+    {
+        return ret;
+    }
+
+    /*
+     * 構文の誤りの位置は、JSONC のラッパーが入力の先頭からの位置として error_offset に返す。
+     * cJSON_GetErrorPtr() は、ラッパーが解放した正規化済みの複製を指すため使用しない。
+     */
+    root = cjson_app_cJSON_ParseJSONCWithLengthOpts(buf, used, &jsonc_status, &error_offset);
+
+    if (jsonc_status == CJSON_APP_JSONC_OUT_OF_MEMORY)
+    {
+        if (root != NULL)
+        {
+            cjson_app_cJSON_Delete(root);
+        }
+
+        return POTR_ERR_OUT_OF_MEMORY;
+    }
+
+    if (jsonc_status == CJSON_APP_JSONC_SYNTAX_ERROR)
+    {
+        uint32_t line = 1U;
+        uint32_t col = 1U;
+
+        if (root != NULL)
+        {
+            cjson_app_cJSON_Delete(root);
+        }
+
+        offset_to_line_column(buf, used, error_offset, &line, &col);
+        potr_internal_config_report_issue(reporter, POTR_CONFIG_ISSUE_SYNTAX, 0, 0, "", "JSONC syntax error", NULL,
+                                          line, col);
+
+        return POTR_ERR_INVALID_CONFIG;
+    }
+
+    if (jsonc_status != CJSON_APP_JSONC_OK || root == NULL)
+    {
+        if (root != NULL)
+        {
+            cjson_app_cJSON_Delete(root);
+        }
+
+        return (jsonc_status == CJSON_APP_JSONC_INVALID_ARGUMENT) ? POTR_ERR_UNKNOWN : POTR_ERR_OUT_OF_MEMORY;
+    }
+
+    *root_out = root;
+
+    return POTR_OK;
 }
 
 /*
