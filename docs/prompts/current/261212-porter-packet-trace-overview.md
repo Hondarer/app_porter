@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-16 08:14:05 JST
+最終更新日時: 2026-12-16 08:14:53 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -72,9 +72,9 @@
     - ⚠️ 4.2a. トレース専用ファイルの定期確認と対象サービスの設定を変更する CLI の実装 (prod/src/cmd/ 配下) (CLI は 4.2c の所有者と権限の引き継ぎを使うため 4.2c の後に行う。定期確認はトレースのスレッドの上で動くため 4.3 と合わせて行う) (CLI `porter-trace-config` は、[Q-139](261212-porter-packet-trace-discussion.md#q-139-cli-が専用ファイルのパスの導出と検査に使う手段) で決めた porter の公開 API (専用ファイルのパスの導出と検査) を加えてから作る) (公開 API `potr_trace_config_path_derive()`、`potr_trace_config_path_free()`、`potr_trace_config_validate_file()` と CLI `porter-trace-config` は完了。porter 4b94bea、97b6b44、de49ebf。Linux、Windows 側のセッション、CI 49409019718 で確認済み。残りの定期確認は 4.3 と合わせて行う) (定期確認は 4.3 とともに実装し、Linux の単体テストが成功。Windows での確認は 4.3 とともに行う)
     - ⏸️ 4.2b. プロトコルの版 6 (`docs/protocol.md`、`prod/include/porter/porter_const.h`、フロー制御の実装、`docs/interop-test.md`。理由の 1 バイト、破棄する組み合わせ、受信側と送信側の規則、RAW モードの扱い)
     - ✅ 4.2c. cplat の 3 つの部品 (`CPLAT_FILE_OPEN_OWNER_ONLY`、所有者と権限の引き継ぎ、スレッドによるライブラリへの参照の保持) と、mock_cplat、testfw の mock、exportTest、api-cheatsheet、機能仕様の同期。P04 の cplat の段階 (段階 4 から 6) の後に行う (段階 4 から 6 は完了。API は `CPLAT_FILE_OPEN_OWNER_ONLY`、`cplat_file_copy_security()`、`cplat_thread_create_holding_module()` とし、kiro-cli (opus) に依頼) (app/cplat f0e47e79、framework/testfw の mock を含む。Linux の fileTest、syncTest、exportTest が成功。Windows の確認は成功 (app/cplat 7d049f59)。CI 49277157358 は成功。Doxygen の参照名を直した (app/cplat 5562193c)。修正を含む CI 49335773536 も成功し、注釈と警告はない)
-    - 🔁️ 4.3. 記録の保持とファイル出力の実装 (4.2a の残りの定期確認を含む。実装と Linux の単体テストは完了 (porter 94171d5)。版 31 の質問はすべて推奨の A で、実装の変更は不要。版 32 の改訂部分は承認済み。Windows での確認は CI 49665609908 を待つ) ← **CURRENT**
-    - ⏸️ 4.4. 送受信の記録点の組み込み (`prod/libsrc/porter/infra/potr_socket_io.c`、`prod/libsrc/porter/protocol/packet_seal.c`、受信スレッドなど)。再送の印は封緘の関数の中では付けられないため、呼び出し元 (`thread/thread_recv_window.c` の NACK による再送、`thread/potr_send_thread.c` の TCP の送り直し) から渡す。`slot_send_packet()` は NACK と REJECT の送出にも使うため、DATA の再送だけに印を付ける
-    - ⏸️ 4.5. potr_service_open() の 6 引数化、prod/ と test/ の呼び出し元の移行と再ビルド、prod/include/、test/src/libporter/exportTest/exportTest.cc、docs/api.md の同期 ([Q-039](261212-porter-packet-trace-discussion.md#q-039-引数の省略と既存コードの互換性))
+    - 🔁️ 4.3. 記録の保持とファイル出力の実装 (4.2a の残りの定期確認を含む。実装と Linux の単体テストは完了 (porter 94171d5)。版 31 の質問はすべて推奨の A で、実装の変更は不要。版 32 の改訂部分は承認済み。Windows での確認は CI 49665609908 を待つ)
+    - 🔁️ 4.4. 送受信の記録点の組み込み (4.5 とともに Fable に委譲) (`prod/libsrc/porter/infra/potr_socket_io.c`、`prod/libsrc/porter/protocol/packet_seal.c`、受信スレッドなど)。再送の印は封緘の関数の中では付けられないため、呼び出し元 (`thread/thread_recv_window.c` の NACK による再送、`thread/potr_send_thread.c` の TCP の送り直し) から渡す。`slot_send_packet()` は NACK と REJECT の送出にも使うため、DATA の再送だけに印を付ける
+    - 🔁️ 4.5. potr_service_open() の 6 引数化、prod/ と test/ の呼び出し元の移行と再ビルド、prod/include/、test/src/libporter/exportTest/exportTest.cc、docs/api.md の同期 ([Q-039](261212-porter-packet-trace-discussion.md#q-039-引数の省略と既存コードの互換性)) (4.4 とともに Fable に委譲) ← **CURRENT**
     - ⏸️ 4.6. pcapng の形式仕様、解析手段、再送と記録欠落の集計ツールの作成 ([Q-019](261212-porter-packet-trace-discussion.md#q-019-分析用の付属物) で決定)
     - ⏸️ 4.6a. CI のコンテナーの定義 (`/home/user/oracle-linux-container`) への `tshark` の追加
     - ⏸️ 4.7. 単体テストの追加 (`test/` 配下、付属のスクリプトは `bin_test/`)
@@ -711,6 +711,7 @@ Table: 案件の進行記録
 | 2026-12-16 02:22 | 4.3 の実装の受領と版 31 の質問 | 委譲先から、記録の保持、ファイル出力、専用ファイルの定期確認の実装を受け取りました。Linux の単体テスト 8 ディレクトリが成功し、検査も 0 件でした (porter 94171d5)。最終仕様から一意に決まらない 4 点を仮の形で実装していたため、4.3 を止め、版 31 の質問 (Q-140 から Q-143) にしました。記録ヘッダーの配置は 4.6 で確定します |
 | 2026-12-16 08:00 | 版 31 の回答の検証と最終仕様の改訂 | Q-140 から Q-143 はすべて A で、補足はありませんでした (2026-12-16 07:59:59 JST 保存)。解決済みとし、LADR-007 に加えました。第 1 ゲートを通過とし、版 32 を合意版にしました。4.3 の実装と一致するため、コードは変えません。最終仕様の「ファイルの保護と世代管理」に 4 点を加え、改訂部分の承認を依頼します。Windows での確認を Windows 側のセッションに依頼します |
 | 2026-12-16 08:14 | 版 32 の改訂部分の承認 | ユーザーが「porter 4.3 の最終仕様の改訂部分 を承認します。」と回答し、記録ファイルの管理の 4 点を加えた最終仕様の改訂部分が承認されました。4.3 は Windows での確認 (CI 49665609908) を待ちます |
+| 2026-12-16 08:14 | 4.5 と 4.4 の着手 | 4.3 の Windows での確認 (CI) を待つ間に、`potr_service_open()` の 6 引数化 (4.5) と送受信の記録点の組み込み (4.4) を、4.3 と同じ Fable に委譲しました。相手への抑制要求 (4.2b) は含めません |
 
 ## 反映と検証の記録
 
