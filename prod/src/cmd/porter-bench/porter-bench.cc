@@ -94,6 +94,7 @@
 #endif
 
 #include <cplat/console/console.h>
+#include <cplat/crt/stdio.h>
 #include <porter.h>
 
 #include <algorithm>
@@ -122,8 +123,6 @@ namespace
 
 /* --- バッファーの大きさ [byte] --- */
 
-/** /proc/self/status の 1 行を読み込むバッファーの大きさ [byte]。超える行は分割して読まれる。 */
-constexpr size_t kProcStatusLineBytes = 512U;
 /** CSV の値を書式化するバッファーの大きさ [byte]。 */
 constexpr size_t kFormatValueBufBytes = 64U;
 /** CSV の params 列を書式化するバッファーの大きさ [byte]。 */
@@ -462,30 +461,46 @@ static MemSample sample_memory(bool include_handles_threads = false)
      * VmRSS、VmHWM、RssAnon、Threads を読む。RssAnon は Windows の PrivateUsage に相当する値として扱う。
      * see: https://man7.org/linux/man-pages/man5/proc_pid_status.5.html
      */
-    FILE *fp = std::fopen("/proc/self/status", "r");
+    FILE *fp = std::fopen("/proc/self/status", "rb");
     if (fp != nullptr)
     {
-        char buf[kProcStatusLineBytes];
-        while (std::fgets(buf, sizeof(buf), fp) != nullptr)
+        cplat_line_buffer line;
+        cplat_line_buffer_init(&line);
+
+        for (;;)
         {
+            const int rc = cplat_line_buffer_read(&line, fp, 0U, nullptr);
+            if (rc == CPLAT_ERR_LIMIT_EXCEEDED)
+            {
+                /* 上限を超える行は読み捨てられている。対象の項目は短い行のため、次の行へ進む。 */
+                continue;
+            }
+
+            if (rc != CPLAT_OK)
+            {
+                break;
+            }
+
             uint64_t val = 0;
-            if (parse_proc_status_u64(buf, "VmRSS:", &val))
+            if (parse_proc_status_u64(line.data, "VmRSS:", &val))
             {
                 s.rss_bytes = val * 1024ULL;
             }
-            else if (parse_proc_status_u64(buf, "VmHWM:", &val))
+            else if (parse_proc_status_u64(line.data, "VmHWM:", &val))
             {
                 s.peak_rss_bytes = val * 1024ULL;
             }
-            else if (parse_proc_status_u64(buf, "RssAnon:", &val))
+            else if (parse_proc_status_u64(line.data, "RssAnon:", &val))
             {
                 s.priv_bytes = val * 1024ULL;
             }
-            else if (parse_proc_status_u64(buf, "Threads:", &val))
+            else if (parse_proc_status_u64(line.data, "Threads:", &val))
             {
                 s.threads = val;
             }
         }
+
+        cplat_line_buffer_dispose(&line);
         std::fclose(fp);
     }
     if (include_handles_threads)

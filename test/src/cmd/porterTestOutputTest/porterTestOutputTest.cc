@@ -443,9 +443,9 @@ TEST(porterTestOutputTest, main_reports_close_failure_at_exit)
         .WillByDefault(Return(
             CPLAT_OK)); // [状態] - cplat_shutdown_request_register() から CPLAT_OK を返すように既定動作を設定する。
     // [状態] - 入力の待機で、接続を受け付けて最初のパケットを受信してから、入力の失敗を返して入力ループを抜ける。
-    ON_CALL(mock_cplat, cplat_pinned_prompt_readline_fmt_at(_, _, _, _, _, _, _))
+    ON_CALL(mock_cplat, cplat_pinned_prompt_readline_fmt_at(_, _, _, _, _, _))
         .WillByDefault(Invoke(
-            [&](cplat_pinned_prompt *, char *, size_t, const char *, int, const char *, va_list) -> int
+            [&](cplat_pinned_prompt *, cplat_line_buffer *, const char *, int, const char *, va_list) -> int
             {
                 cplat_ipv4_endpoint peer_addr = {};
                 uint8_t buffer[256];

@@ -7,6 +7,8 @@
 #include <mock_porter.h>
 #include <mock_stdio.h>
 #include <porter/porter_result.h>
+#include <wrapmain.h>
+#include <string>
 #include "porter-test.inject.h"
 
 using namespace testing;
@@ -60,4 +62,66 @@ TEST(porterTestOutputTracerTest, retries_start_after_tracer_get_returns_null)
     // Cleanup
     test_reset_tracer_started();
     test_reset_tracer_screen();
+}
+
+// send の本文だけで最大送信サイズを判定し、超過した本文を送信しないことの確認
+TEST(porterTestOutputTracerTest, send_checks_payload_size_after_parsing)
+{
+    // Arrange
+    NiceMock<Mock_porter> porter;
+    char config[] = "sender.json";
+    char arg0[] = "porter-test";
+    char arg1[] = "sender";
+    char arg3[] = "2";
+    char *argv[] = {arg0, arg1, config, arg3};
+    char path[PLATFORM_PATH_MAX] = {};
+    FILE *input = cplat_fopen_temp("pto", "w+b", path, sizeof(path), nullptr);
+    ASSERT_NE(nullptr, input); // [状態確認] - 入力用ファイルを開けること。
+    const std::string commands = "send --compress " + std::string(65535U, 'a') + "  \n" +
+                                 "send " + std::string(65536U, 'b') + "\n";
+    // [状態確認] - 上限と上限超過のコマンドを順に書き込めること。
+    ASSERT_EQ(commands.size(), fwrite(commands.data(), 1U, commands.size(), input));
+    rewind(input);
+    size_t limit = 0U;
+    auto *screen = reinterpret_cast<cplat_pinned_prompt *>(0x2000);
+    NiceMock<Mock_cplat> mock;
+    ON_CALL(mock, cplat_pinned_prompt_create(_)).WillByDefault(
+        [&](const cplat_pinned_prompt_options *options)
+        {
+            limit = options == nullptr ? 0U : options->input.input_max_bytes;
+            return screen;
+        });
+    ON_CALL(mock, cplat_pinned_prompt_dispose(_)).WillByDefault(Return());
+    ON_CALL(mock, cplat_shutdown_request_register(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock, cplat_pinned_prompt_printf(_, _, _)).WillByDefault(Return(0));
+    // [状態] - プロンプトに指定された上限で入力ファイルを 1 行ずつ読む。
+    ON_CALL(mock, cplat_pinned_prompt_readline_fmt_at(_, _, _, _, _, _)).WillByDefault(
+        [&](cplat_pinned_prompt *, cplat_line_buffer *line, const char *, int, const char *, va_list)
+        {
+            return cplat_line_buffer_read(line, input, limit, nullptr);
+        });
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - 入力の終了時にサービスを閉じること。
+    EXPECT_CALL(porter, potr_service_close(_)).WillOnce(Return(POTR_OK));
+    EXPECT_CALL(mock, cplat_pinned_prompt_printf(_, _, _)).Times(AnyNumber()); // [Pre-Assert確認_正常系] - 通常の表示を許可する。
+    // [Pre-Assert確認_正常系] - 上限の本文の送信が完了すること。
+    EXPECT_CALL(mock, cplat_pinned_prompt_printf(screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
+                                                 HasSubstr("送信完了。"))).Times(1);
+    // [Pre-Assert確認_異常系] - 超過した本文の長さと上限を表示すること。
+    EXPECT_CALL(mock, cplat_pinned_prompt_printf(screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                                 HasSubstr("65536 バイト) が最大送信サイズ (65535 バイト)"))).Times(1);
+
+    // Act
+    int result = __real_main(4, argv); // [手順] - 送信者として対話入力を処理する。
+
+    // Assert
+    EXPECT_EQ(1U, test_send_count); // [確認_異常系] - 超過した本文は送信せず、送信は 1 回だけであること。
+    EXPECT_EQ(65535U, test_send_length); // [確認_正常系] - コマンドと空白を除いた本文を送信すること。
+    EXPECT_EQ(65535U + 1024U, limit); // [確認_正常系] - 入力上限にコマンドの余裕を含めること。
+    EXPECT_EQ(EXIT_SUCCESS, result); // [確認_正常系] - 入力終了で正常終了すること。
+
+    // Cleanup
+    fclose(input);
+    remove(path);
 }

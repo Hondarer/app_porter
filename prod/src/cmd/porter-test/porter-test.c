@@ -88,8 +88,8 @@
 #include <porter.h>
 #include <porter/porter_result.h>
 
-/** 入力バッファー サイズ [byte]。POTR_MAX_MESSAGE_SIZE + 改行 + NUL。 */
-#define INPUT_BUF_SIZE (POTR_MAX_MESSAGE_SIZE + 2U)
+/** メッセージにコマンド、オプション、空白の余裕を加えた入力上限 [byte]。 */
+#define INPUT_MAX_BYTES (POTR_MAX_MESSAGE_SIZE + 1024U)
 /** プロンプト状態文字列のバッファー サイズ [byte]。 */
 #define PROMPT_STATE_SIZE 32U
 
@@ -479,7 +479,7 @@ static void build_prompt_state(const porter_test_session *session, char *buf, si
  */
 int main(int argc, char *argv[])
 {
-    char line[INPUT_BUF_SIZE];
+    cplat_line_buffer line;
     char prompt_state[PROMPT_STATE_SIZE];
     const char *role_arg = NULL;
     const char *config_path_arg = NULL;
@@ -605,7 +605,9 @@ int main(int argc, char *argv[])
 
     cplat_local_lock *stop_lock;
 
-    s_screen = cplat_pinned_prompt_create(NULL);
+    cplat_pinned_prompt_options options = {0};
+    options.input.input_max_bytes = INPUT_MAX_BYTES;
+    s_screen = cplat_pinned_prompt_create(&options);
     if (s_screen == NULL)
     {
         /* 診断の出力先がほかにないため、戻り値は明示的に破棄する。 */
@@ -674,25 +676,29 @@ int main(int argc, char *argv[])
                                          "help でコマンド一覧を表示します。\n");
     }
 
+    cplat_line_buffer_init(&line);
+
     /* 対話入力ループを実行し、終了指示があるまでコマンドを順次処理する。 */
     while (cplat_atomic_load_i32(&s_running, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
     {
         build_prompt_state(&session, prompt_state, sizeof(prompt_state));
 
-        if (cplat_pinned_prompt_readline_fmt(s_screen, line, sizeof(line), "porter-test[%s]> ", prompt_state) !=
+        if (cplat_pinned_prompt_readline_fmt(s_screen, &line, "porter-test[%s]> ", prompt_state) !=
             CPLAT_OK)
         {
             break;
         }
 
         (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT, "porter-test[%s]> %s\n",
-                                         prompt_state, line);
+                                         prompt_state, line.data);
 
-        if (process_line(&session, line) == 0)
+        if (process_line(&session, line.data) == 0)
         {
             break;
         }
     }
+
+    cplat_line_buffer_dispose(&line);
 
     if (s_shutdown_requested)
     {
@@ -1491,6 +1497,13 @@ static void apply_send_command(potr_context *handle, int is_file, char *cursor)
     {
         send_data = payload;
         send_len = strlen(payload);
+        if (send_len > POTR_MAX_MESSAGE_SIZE)
+        {
+            (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                             "エラー: メッセージサイズ (%zu バイト) が最大送信サイズ (%u バイト) を超えています。\n",
+                                             send_len, (unsigned)POTR_MAX_MESSAGE_SIZE);
+            return;
+        }
     }
 
     if (compress)
