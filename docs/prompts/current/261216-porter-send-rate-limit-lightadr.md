@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-16 12:32:10 JST
+最終更新日時: 2026-12-16 12:35:29 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: 261216-porter-send-rate-limit-overview.md、261216-porter-send-rate-limit-discussion.md (削除あり)
@@ -34,6 +34,7 @@
 | [LADR-016](#ladr-016-udp-の終了処理でも制限を守ってすべて送出する) | UDP の終了処理でも制限を守ってすべて送出する | 2026-12-16 | [Q-016](261216-porter-send-rate-limit-discussion.md#q-016-udp-の終了処理での送信待ちの送出) |
 | [LADR-017](#ladr-017-速度だけが決まり集中許容量が決まらなければ設定エラーとする) | 速度だけが決まり集中許容量が決まらなければ設定エラーとする | 2026-12-16 | [Q-017](261216-porter-send-rate-limit-discussion.md#q-017-速度と集中許容量の片方だけが決まる場合) |
 | [LADR-018](#ladr-018-制限で待ったことを既存のログに-verbose-で出力する) | 制限で待ったことを既存のログに VERBOSE で出力する | 2026-12-16 | [Q-018](261216-porter-send-rate-limit-discussion.md#q-018-制限で待ったことを確かめる手段) |
+| [LADR-019](#ladr-019-nack-に応える再送は送信スレッドが先に送る) | NACK に応える再送は送信スレッドが先に送る | 2026-12-16 | [Q-019](261216-porter-send-rate-limit-discussion.md#q-019-nack-に応える再送の-data-の待ち方) |
 
 ## LADR-001 送信量の制限を porter に組み込む
 
@@ -448,3 +449,26 @@ porter は既存のログ (POTR_TRACE) に送信の詳細を VERBOSE で出力�
 | 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
 | --- | --- | --- | --- | --- |
 | 2026-12-16 12:30 | [Q-018](261216-porter-send-rate-limit-discussion.md#q-018-制限で待ったことを確かめる手段) | A (推奨) | なし | 決定を新設 |
+
+## LADR-019 NACK に応える再送は送信スレッドが先に送る
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-16
+
+### 背景と課題
+
+再送も送信量として数えますが (LADR-003)、再送は受信スレッドが行うため、送ってよい量が足りないときの待ち方を決める必要がありました。
+
+### 得られた事実
+
+受信スレッドは NACK を受けると、送信ウィンドウから該当の DATA を取り出し、その場で送り直します (thread_recv_window.c の slot_retransmit_or_reject)。受信スレッドで待つと、その間はほかの受信の処理が止まります。
+
+### 決定
+
+NACK に応える再送の DATA は、受信スレッドから送信スレッドへ渡します。送信スレッドは、再送を新規の DATA より先に、送ってよい量の範囲で送ります。受信スレッドは制限で待ちません。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-16 12:34 | [Q-019](261216-porter-send-rate-limit-discussion.md#q-019-nack-に応える再送の-data-の待ち方) | A (推奨) | なし | 決定を新設 |
