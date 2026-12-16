@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-16 12:35:29 JST
+最終更新日時: 2026-12-16 12:36:41 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: 261214-porter-send-rate-limit-backlog.md (BL-001)、261214-porter-send-rate-limit-advisory.md
@@ -15,9 +15,9 @@
 
 検討 ID: 261216-porter-send-rate-limit
 
-検討用 Markdown の版: 3
+検討用 Markdown の版: 4
 
-状態: 合意済み (最終仕様の作成中)
+状態: 検討中
 
 ## 作業 WBS と進捗管理
 
@@ -27,7 +27,7 @@
     - ✅ 0.1. 対策元 ([BL-001](261214-porter-send-rate-limit-backlog.md#bl-001-一定時間内の送信量を制限する方法を決める)) の状態を「検討中」にし、継続案件を記録
     - ⏸️ 0.2. 最終仕様の作成時に、確定方針と状態「対応中」を記録
     - ⏸️ 0.3. 実装と検証の完了時に、状態「対応済み」と対処内容を記録
-- ✅ 1. 検討用 Markdown のための情報収集と質問の実施
+- 🔁️ 1. 検討用 Markdown のための情報収集と質問の実施
     - ✅ 1.1. 前提条件と要求事項の調査 (アドバイザリの記載を porter 2fb2818 の送信経路と照合)
     - ✅ 1.2. 課題・論点の抽出と確認項目 ([Q-001](261216-porter-send-rate-limit-discussion.md#q-001-送信量の制限を-porter-に組み込むか) から [Q-010](261216-porter-send-rate-limit-discussion.md#q-010-着手の時期)) の作成
     - ✅ 1.3. ユーザー回答の受付と記録 (版 1)
@@ -38,11 +38,14 @@
     - ✅ 1.8. 版 3 の確認項目 ([Q-019](261216-porter-send-rate-limit-discussion.md#q-019-nack-に応える再送の-data-の待ち方)) の作成
     - ✅ 1.9. ユーザー回答の受付と記録 (版 3)
     - ✅ 1.10. 回答検証、簡易 ADR 反映 (LADR-019)、WBS 見直し (版 3)
-- ✅ 2. 前提合意と残懸念の解消 (第 1 ゲート: 自動通過)
-    - ✅ 2.1. 全論点の未解決事項・質問の解消確認
-    - ✅ 2.2. 方針確定・簡易 ADR 一致確認・合意版記録
-- 🔁️ 3. 最終仕様 (design.md) の作成と承認の受付 (第 2 ゲート)
-    - 🔁️ 3.1. 最終仕様 (261216-porter-send-rate-limit-design.md) の作成 ← **CURRENT**
+    - ✅ 1.11. 版 4 の確認項目 ([Q-020](261216-porter-send-rate-limit-discussion.md#q-020-速度の-0-と既存の-0-と--1-の規則の食い違い)) の作成 (最終仕様の作成中に、Q-013 の決定と既存の 0 と -1 の規則の食い違いを発見)
+    - 🔁️ 1.12. ユーザー回答の受付と記録 (版 4) ← **CURRENT**
+    - ⏸️ 1.13. 回答検証、簡易 ADR 反映、WBS 見直し (版 4)
+- ⏸️ 2. 前提合意と残懸念の解消 (第 1 ゲート: 自動通過) (版 3 で一度通過したが、Q-020 の追加により取り消し)
+    - ⏸️ 2.1. 全論点の未解決事項・質問の解消確認
+    - ⏸️ 2.2. 方針確定・簡易 ADR 一致確認・合意版記録
+- ⏸️ 3. 最終仕様 (design.md) の作成と承認の受付 (第 2 ゲート)
+    - ⏸️ 3.1. 最終仕様 (261216-porter-send-rate-limit-design.md) の作成
     - ⏸️ 3.2. 受入条件と整合性の確認
     - ⏸️ 3.3. 最終仕様の承認の受付 (第 2 ゲート)
 - ⏸️ 4. 承認された最終仕様に従った作業の実施 (項目は最終仕様の作成時に具体化)
@@ -78,11 +81,12 @@
 | --- | --- | --- |
 | 目的・利用者 | 確認済み | [LADR-001](261216-porter-send-rate-limit-lightadr.md#ladr-001-送信量の制限を-porter-に組み込む)、[LADR-002](261216-porter-send-rate-limit-lightadr.md#ladr-002-制限の方式はトークン-バケットとする) |
 | 範囲・境界 | 確認済み | [LADR-006](261216-porter-send-rate-limit-lightadr.md#ladr-006-サービスごとに全経路と全相手の合計を制限する)、[LADR-007](261216-porter-send-rate-limit-lightadr.md#ladr-007-raw-モード以外の通信種別に適用する)、[LADR-011](261216-porter-send-rate-limit-lightadr.md#ladr-011-raw-モードのサービスに書いた設定は設定エラーとする) |
-| 入力・根拠 | 確認済み | [LADR-003](261216-porter-send-rate-limit-lightadr.md#ladr-003-ソケットへ渡す長さを数える)、[LADR-005](261216-porter-send-rate-limit-lightadr.md#ladr-005-設定は-send_rate_limit-と-send_burst_size-とする)、[LADR-008](261216-porter-send-rate-limit-lightadr.md#ladr-008-global-とサービスの両方に置き未指定なら制限しない)、[LADR-013](261216-porter-send-rate-limit-lightadr.md#ladr-013-速度の-0-は制限しないことを表す)、[LADR-014](261216-porter-send-rate-limit-lightadr.md#ladr-014-速度は-64-ビットの整数で上限-1-tbps-とする)、[LADR-017](261216-porter-send-rate-limit-lightadr.md#ladr-017-速度だけが決まり集中許容量が決まらなければ設定エラーとする) |
+| 入力・根拠 | 未解決 | [LADR-003](261216-porter-send-rate-limit-lightadr.md#ladr-003-ソケットへ渡す長さを数える)、[LADR-005](261216-porter-send-rate-limit-lightadr.md#ladr-005-設定は-send_rate_limit-と-send_burst_size-とする)、[LADR-008](261216-porter-send-rate-limit-lightadr.md#ladr-008-global-とサービスの両方に置き未指定なら制限しない)、[LADR-013](261216-porter-send-rate-limit-lightadr.md#ladr-013-速度の-0-は制限しないことを表す)、[LADR-014](261216-porter-send-rate-limit-lightadr.md#ladr-014-速度は-64-ビットの整数で上限-1-tbps-とする)、[LADR-017](261216-porter-send-rate-limit-lightadr.md#ladr-017-速度だけが決まり集中許容量が決まらなければ設定エラーとする)、[Q-020](261216-porter-send-rate-limit-discussion.md#q-020-速度の-0-と既存の-0-と--1-の規則の食い違い) |
 | 整合性・依存関係 | 確認済み | [LADR-009](261216-porter-send-rate-limit-lightadr.md#ladr-009-送信スレッドで送出を遅らせ戻り値は従来どおりとする)、[LADR-010](261216-porter-send-rate-limit-lightadr.md#ladr-010-実装は通信記録の案件の完了後に着手する) |
 | 実現性・例外 | 確認済み | [LADR-004](261216-porter-send-rate-limit-lightadr.md#ladr-004-制御パケットは数えるが待たせない)、[LADR-012](261216-porter-send-rate-limit-lightadr.md#ladr-012-集中許容量が最大パケット長より小さければ設定エラーとする)、[LADR-015](261216-porter-send-rate-limit-lightadr.md#ladr-015-開いた直後は送ってよい量を満杯から始める)、[LADR-016](261216-porter-send-rate-limit-lightadr.md#ladr-016-udp-の終了処理でも制限を守ってすべて送出する)、[LADR-019](261216-porter-send-rate-limit-lightadr.md#ladr-019-nack-に応える再送は送信スレッドが先に送る) |
 | 受入条件・検証 | 確認済み | 各決定 (LADR-001 から LADR-018) を単体テストと結合テストで確かめ、Linux と Windows の両方で成功することを受入条件とする。[LADR-018](261216-porter-send-rate-limit-lightadr.md#ladr-018-制限で待ったことを既存のログに-verbose-で出力する) のログで待機を確かめる |
 | [Q-019](261216-porter-send-rate-limit-discussion.md#q-019-nack-に応える再送の-data-の待ち方) | NACK に応える再送の DATA の待ち方 | 解決済み | Q-003、Q-004 | [LADR-019](261216-porter-send-rate-limit-lightadr.md#ladr-019-nack-に応える再送は送信スレッドが先に送る) |
+| [Q-020](261216-porter-send-rate-limit-discussion.md#q-020-速度の-0-と既存の-0-と--1-の規則の食い違い) | 速度の 0 と既存の 0 と -1 の規則の食い違い | 未回答 | Q-013、Q-017 | 未反映 |
 
 ## 質問一覧
 
@@ -111,7 +115,7 @@
 
 最終仕様の設計書: 261216-porter-send-rate-limit-design.md
 
-検討用 Markdown の合意版 (第 1 ゲート): 版 3 (2026-12-16 12:35、全 19 問が解決済み、6 観点が確認済み、LADR-001 から LADR-019 が各 Q の最終回答と一致)
+検討用 Markdown の合意版 (第 1 ゲート): 未確定 (版 3 での通過を取り消し)
 
 最終仕様の合意版 (第 2 ゲート): 未承認
 
@@ -128,6 +132,7 @@
 | 2026-12-16 12:23 | 版 2 の質問の提示 | Q-001 から Q-010 を解決済みにし、簡易 ADR (LADR-001 から LADR-010) を作成。Q-011 から Q-018 を追記 |
 | 2026-12-16 12:32 | 版 2 の回答の受領と版 3 の質問 | Q-011 から Q-018 はすべて推奨案 A (補足なし)。簡易 ADR に LADR-011 から LADR-018 を追加。第 1 ゲートの確認で、受信スレッドが行う再送の待ち方が未決定と分かり、Q-019 を追記 |
 | 2026-12-16 12:35 | 版 3 の回答の受領と第 1 ゲートの通過 | Q-019 は推奨案 A (補足なし)。LADR-019 を追加。全 Q の解決、6 観点の確認、簡易 ADR と回答の一致を確かめて第 1 ゲートを通過し、最終仕様の作成に着手 |
+| 2026-12-16 12:36 | 第 1 ゲートの通過の取り消しと版 4 の質問 | 最終仕様の作成のために設定の読み込みを確かめ、Q-013 の決定 (速度の 0 は制限しない) が、既存のサービスの数値項目の規則 (0 は global の値を使用、-1 は無効) と公開の構造体の規則に食い違うことを発見。Q-013 の作成時に既存の規則を示していなかったため、第 1 ゲートの通過を取り消し、Q-020 を追記 |
 
 ## 反映と検証の記録
 

@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 検討用 Markdown (discussion)
-最終更新日時: 2026-12-16 12:35:28 JST
+最終更新日時: 2026-12-16 12:36:41 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: 261216-porter-send-rate-limit-overview.md (削除あり)
@@ -829,3 +829,68 @@ NACK (再送要求) に応えて DATA を送り直すとき、送ってよい量
 **Related**
 
 [Q-003](#q-003-数える量)、[Q-004](#q-004-制御パケットの扱い)
+
+### Q-020 速度の 0 と既存の 0 と -1 の規則の食い違い
+
+**Status**
+
+未回答
+
+**Question**
+
+[Q-013](#q-013-速度に-0-を書いた場合) の決定 (`send_rate_limit` の 0 は「制限しない」) を、既存の設定項目の 0 と `-1` の規則に合わせて改めますか。
+
+**Context**
+
+- **経緯と背景**: Q-013 を作ったとき、既存の規則を説明に含めていませんでした。最終仕様の作成のために設定の読み込みを確かめて、食い違いに気付きました。
+- **既存の規則**: [設定仕様](../../config.md) の「フロー制御の設定」では、サービスの数値項目の `0` は「`global` の値を使用」を表します。サービスで「無効」にするときは `-1` を書きます (`flow_control_capacity`、`udp_receive_buffer_size` など)。
+- **公開の構造体との関係**: 設定ファイルの値は、公開の構造体 `potr_service_def` と `potr_global_config` ([porter_type.h](../../../prod/include/porter/porter_type.h)) に入ります。`potr_service_def` の数値のメンバーは「`0` = グローバル値を使用」「`POTR_FLOW_CONTROL_DISABLED` = 無効」です。利用側がゼロで初期化した構造体は、すべての項目が `global` の値を使う指定になります。
+- **各案の記述例**: `global` で 100 Mbps に制限し、サービス 20 だけ制限を外す場合です。
+
+```json
+"global": { "send_rate_limit": 100000000, "send_burst_size": 125000 },
+"services": [
+    { "service_id": 10, "type": "unicast", ... },
+    { "service_id": 20, "type": "unicast", "send_rate_limit": -1, ... }
+]
+```
+
+Figure: 案 A (既存の規則に合わせる)
+
+```json
+"global": { "send_rate_limit": 100000000, "send_burst_size": 125000 },
+"services": [
+    { "service_id": 10, "type": "unicast", ... },
+    { "service_id": 20, "type": "unicast", "send_rate_limit": 0, ... }
+]
+```
+
+Figure: 案 B (Q-013 の決定のまま)
+
+- **案 A の値の意味**:
+    - `global` の `send_rate_limit`: `0` または省略で「制限しない」(既定)。
+    - サービスの `send_rate_limit`: `0` または省略で「`global` の値を使用」、`-1` で「制限しない」。
+    - `send_burst_size`: `0` または省略で、サービスでは「`global` の値を使用」。`-1` は受け付けません。
+    - 構造体では、`potr_service_def` の `0` が「グローバル値を使用」、新しい定数 (例: `POTR_SEND_RATE_UNLIMITED`) が「制限しない」です。
+- **案 B の値の意味**: サービスの `0` が「制限しない」です。構造体では「`global` の値を使用」を `0` 以外の特別な値で表すことになり、ゼロで初期化した `potr_service_def` は、`global` の値によらず制限しない指定になります。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: (推奨) 既存の規則に合わせます。サービスの `0` は「`global` の値を使用」、`-1` は「制限しない」とします。
+- [ ] B: Q-013 の決定のまま、サービスの `0` は「制限しない」とします。
+- [ ] C: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: A  
+優先した基準: 既存の設定項目と公開の構造体の規則との統一  
+理由: 同じ設定ファイルの中で、項目によって `0` の意味が変わると、運用者が誤って読みます。公開の構造体でも、ゼロで初期化すれば `global` の値を使うという既存の性質を保てます。Q-013 で決めた「特定のサービスだけ制限を外せる」ことは、`-1` で実現できます。
+
+**Related**
+
+[Q-013](#q-013-速度に-0-を書いた場合)、[Q-017](#q-017-速度と集中許容量の片方だけが決まる場合)
