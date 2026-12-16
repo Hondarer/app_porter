@@ -151,7 +151,7 @@ class TraceRecorderTest : public Test
                     if (is_packet_write)
                     {
                         {
-                            std::lock_guard<std::mutex> guard(mutex);
+                            std::lock_guard<std::mutex> guard{state_mutex};
                             packet_write_lengths.push_back(length);
                         }
                         if (fail_packet_writes.load() > 0)
@@ -160,7 +160,7 @@ class TraceRecorderTest : public Test
                             cplat_error_clear(detail);
                             return CPLAT_ERR_UNKNOWN;
                         }
-                        std::unique_lock<std::mutex> lock(mutex);
+                        std::unique_lock<std::mutex> lock{state_mutex};
                         if (gate_closed != 0)
                         {
                             blocked_writes++;
@@ -173,7 +173,7 @@ class TraceRecorderTest : public Test
             .WillByDefault(Invoke(
                 [this](cplat_tracer *, cplat_trace_level level, const cplat_utc_time *, const char *format) -> int
                 {
-                    std::lock_guard<std::mutex> guard(mutex);
+                    std::lock_guard<std::mutex> guard{state_mutex};
                     logs.push_back({format != nullptr ? format : "", static_cast<int64_t>(level)});
                     return CPLAT_OK;
                 }));
@@ -285,14 +285,14 @@ class TraceRecorderTest : public Test
 
     void close_gate()
     {
-        std::lock_guard<std::mutex> guard(mutex);
+        std::lock_guard<std::mutex> guard{state_mutex};
         gate_closed = 1;
     }
 
     void open_gate()
     {
         {
-            std::lock_guard<std::mutex> guard(mutex);
+            std::lock_guard<std::mutex> guard{state_mutex};
             gate_closed = 0;
         }
         gate_cv.notify_all();
@@ -313,7 +313,7 @@ class TraceRecorderTest : public Test
 
     int count_logs(int level, const std::string &substring = "")
     {
-        std::lock_guard<std::mutex> guard(mutex);
+        std::lock_guard<std::mutex> guard{state_mutex};
         return static_cast<int>(std::count_if(
             logs.begin(), logs.end(), [&](const logged &log)
             { return log.level == static_cast<int64_t>(level) && log.format.find(substring) != std::string::npos; }));
@@ -321,13 +321,13 @@ class TraceRecorderTest : public Test
 
     size_t log_count()
     {
-        std::lock_guard<std::mutex> guard(mutex);
+        std::lock_guard<std::mutex> guard{state_mutex};
         return logs.size();
     }
 
     std::vector<size_t> write_lengths()
     {
-        std::lock_guard<std::mutex> guard(mutex);
+        std::lock_guard<std::mutex> guard{state_mutex};
         return packet_write_lengths;
     }
 
@@ -438,7 +438,7 @@ class TraceRecorderTest : public Test
     std::string out2_dir;
     std::vector<uint8_t> body;
 
-    std::mutex mutex;
+    std::mutex state_mutex;
     std::condition_variable gate_cv;
     std::vector<size_t> packet_write_lengths;
     std::vector<logged> logs;
