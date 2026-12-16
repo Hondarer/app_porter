@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-16 12:12:30 JST
+最終更新日時: 2026-12-16 12:23:00 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: 261214-porter-send-rate-limit-backlog.md (BL-001)、261214-porter-send-rate-limit-advisory.md
@@ -15,7 +15,7 @@
 
 検討 ID: 261216-porter-send-rate-limit
 
-検討用 Markdown の版: 1
+検討用 Markdown の版: 2
 
 状態: 検討中
 
@@ -30,8 +30,11 @@
 - 🔁️ 1. 検討用 Markdown のための情報収集と質問の実施
     - ✅ 1.1. 前提条件と要求事項の調査 (アドバイザリの記載を porter 2fb2818 の送信経路と照合)
     - ✅ 1.2. 課題・論点の抽出と確認項目 ([Q-001](261216-porter-send-rate-limit-discussion.md#q-001-送信量の制限を-porter-に組み込むか) から [Q-010](261216-porter-send-rate-limit-discussion.md#q-010-着手の時期)) の作成
-    - 🔁️ 1.3. ユーザー回答の受付と記録 (版 1) ← **CURRENT**
-    - ⏸️ 1.4. 回答検証、簡易 ADR (lightadr.md) 反映、WBS 見直し
+    - ✅ 1.3. ユーザー回答の受付と記録 (版 1)
+    - ✅ 1.4. 回答検証、簡易 ADR (lightadr.md) 反映 (LADR-001 から LADR-010)、WBS 見直し
+    - ✅ 1.5. 版 2 の確認項目 ([Q-011](261216-porter-send-rate-limit-discussion.md#q-011-raw-モードのサービスに書いた設定の扱い) から [Q-018](261216-porter-send-rate-limit-discussion.md#q-018-制限で待ったことを確かめる手段)) の作成
+    - 🔁️ 1.6. ユーザー回答の受付と記録 (版 2) ← **CURRENT**
+    - ⏸️ 1.7. 回答検証、簡易 ADR 反映、WBS 見直し (版 2)
 - ⏸️ 2. 前提合意と残懸念の解消 (第 1 ゲート: 自動通過)
     - ⏸️ 2.1. 全論点の未解決事項・質問の解消確認
     - ⏸️ 2.2. 方針確定・簡易 ADR 一致確認・合意版記録
@@ -55,7 +58,7 @@
 
 ## 対象と参照資料
 
-対象成果物: 未確定 ([Q-001](261216-porter-send-rate-limit-discussion.md#q-001-送信量の制限を-porter-に組み込むか) の回答で決まる。組み込む場合は、porter の機能仕様、設定仕様、設定の読み込み、送信経路、テスト)
+対象成果物: porter の機能仕様 (通信方式、配送、サービス管理)、設定仕様、設定の読み込みと検査、送信経路 (送信スレッド、ソケット入出力、制御パケットの送信経路)、テスト ([LADR-001](261216-porter-send-rate-limit-lightadr.md#ladr-001-送信量の制限を-porter-に組み込む))
 
 今回の対象範囲: 一定時間内の送信量の制限 (対策元 BL-001)。受信側の処理能力に応じた既存のフロー制御の変更は対象外。
 
@@ -70,27 +73,35 @@
 
 | 観点 | 状態 | 根拠・関連 Q |
 | --- | --- | --- |
-| 目的・利用者 | 未解決 | [Q-001](261216-porter-send-rate-limit-discussion.md#q-001-送信量の制限を-porter-に組み込むか)、[Q-002](261216-porter-send-rate-limit-discussion.md#q-002-上限の意味と制限の方式) |
-| 範囲・境界 | 未解決 | [Q-006](261216-porter-send-rate-limit-discussion.md#q-006-集計する範囲)、[Q-007](261216-porter-send-rate-limit-discussion.md#q-007-対象の通信種別) |
-| 入力・根拠 | 未解決 | [Q-003](261216-porter-send-rate-limit-discussion.md#q-003-数える量)、[Q-005](261216-porter-send-rate-limit-discussion.md#q-005-設定の単位と名前)、[Q-008](261216-porter-send-rate-limit-discussion.md#q-008-設定の置き場所と既定値) |
-| 整合性・依存関係 | 未解決 | [Q-009](261216-porter-send-rate-limit-discussion.md#q-009-上限を超えたときの呼び出し元への見え方)、[Q-010](261216-porter-send-rate-limit-discussion.md#q-010-着手の時期) |
-| 実現性・例外 | 未解決 | [Q-004](261216-porter-send-rate-limit-discussion.md#q-004-制御パケットの扱い)。集中許容量が最大パケット長より小さい場合の検査、待機中の終了処理は版 2 で確認 |
-| 受入条件・検証 | 未解決 | 版 1 の回答後に、アドバイザリの試験案を基に確認 |
+| 目的・利用者 | 確認済み | [LADR-001](261216-porter-send-rate-limit-lightadr.md#ladr-001-送信量の制限を-porter-に組み込む)、[LADR-002](261216-porter-send-rate-limit-lightadr.md#ladr-002-制限の方式はトークン-バケットとする) |
+| 範囲・境界 | 未解決 | [LADR-006](261216-porter-send-rate-limit-lightadr.md#ladr-006-サービスごとに全経路と全相手の合計を制限する)、[LADR-007](261216-porter-send-rate-limit-lightadr.md#ladr-007-raw-モード以外の通信種別に適用する)、[Q-011](261216-porter-send-rate-limit-discussion.md#q-011-raw-モードのサービスに書いた設定の扱い) |
+| 入力・根拠 | 未解決 | [LADR-003](261216-porter-send-rate-limit-lightadr.md#ladr-003-ソケットへ渡す長さを数える)、[LADR-005](261216-porter-send-rate-limit-lightadr.md#ladr-005-設定は-send_rate_limit-と-send_burst_size-とする)、[LADR-008](261216-porter-send-rate-limit-lightadr.md#ladr-008-global-とサービスの両方に置き未指定なら制限しない)、[Q-013](261216-porter-send-rate-limit-discussion.md#q-013-速度に-0-を書いた場合)、[Q-014](261216-porter-send-rate-limit-discussion.md#q-014-速度の上限値)、[Q-017](261216-porter-send-rate-limit-discussion.md#q-017-速度と集中許容量の片方だけが決まる場合) |
+| 整合性・依存関係 | 確認済み | [LADR-009](261216-porter-send-rate-limit-lightadr.md#ladr-009-送信スレッドで送出を遅らせ戻り値は従来どおりとする)、[LADR-010](261216-porter-send-rate-limit-lightadr.md#ladr-010-実装は通信記録の案件の完了後に着手する) |
+| 実現性・例外 | 未解決 | [LADR-004](261216-porter-send-rate-limit-lightadr.md#ladr-004-制御パケットは数えるが待たせない)、[Q-012](261216-porter-send-rate-limit-discussion.md#q-012-集中許容量が最大パケット長より小さい場合)、[Q-015](261216-porter-send-rate-limit-discussion.md#q-015-開いた直後の送ってよい量)、[Q-016](261216-porter-send-rate-limit-discussion.md#q-016-udp-の終了処理での送信待ちの送出) |
+| 受入条件・検証 | 未解決 | [Q-018](261216-porter-send-rate-limit-discussion.md#q-018-制限で待ったことを確かめる手段)。受入条件は版 2 の回答後に最終仕様で示す |
 
 ## 質問一覧
 
 | Q-ID | 論点 | 状態 | 依存・関連 | 反映先の決定 |
 | --- | --- | --- | --- | --- |
-| [Q-001](261216-porter-send-rate-limit-discussion.md#q-001-送信量の制限を-porter-に組み込むか) | 送信量の制限を porter に組み込むか | 未回答 | なし | 未反映 |
-| [Q-002](261216-porter-send-rate-limit-discussion.md#q-002-上限の意味と制限の方式) | 上限の意味と制限の方式 | 未回答 | Q-001 | 未反映 |
-| [Q-003](261216-porter-send-rate-limit-discussion.md#q-003-数える量) | 数える量 | 未回答 | Q-001 | 未反映 |
-| [Q-004](261216-porter-send-rate-limit-discussion.md#q-004-制御パケットの扱い) | 制御パケットの扱い | 未回答 | Q-002、Q-003 | 未反映 |
-| [Q-005](261216-porter-send-rate-limit-discussion.md#q-005-設定の単位と名前) | 設定の単位と名前 | 未回答 | Q-002 | 未反映 |
-| [Q-006](261216-porter-send-rate-limit-discussion.md#q-006-集計する範囲) | 集計する範囲 | 未回答 | Q-001 | 未反映 |
-| [Q-007](261216-porter-send-rate-limit-discussion.md#q-007-対象の通信種別) | 対象の通信種別 | 未回答 | Q-001 | 未反映 |
-| [Q-008](261216-porter-send-rate-limit-discussion.md#q-008-設定の置き場所と既定値) | 設定の置き場所と既定値 | 未回答 | Q-005 | 未反映 |
-| [Q-009](261216-porter-send-rate-limit-discussion.md#q-009-上限を超えたときの呼び出し元への見え方) | 上限を超えたときの呼び出し元への見え方 | 未回答 | Q-007 | 未反映 |
-| [Q-010](261216-porter-send-rate-limit-discussion.md#q-010-着手の時期) | 着手の時期 | 未回答 | 261212-porter-packet-trace | 未反映 |
+| [Q-001](261216-porter-send-rate-limit-discussion.md#q-001-送信量の制限を-porter-に組み込むか) | 送信量の制限を porter に組み込むか | 解決済み | なし | [LADR-001](261216-porter-send-rate-limit-lightadr.md#ladr-001-送信量の制限を-porter-に組み込む) |
+| [Q-002](261216-porter-send-rate-limit-discussion.md#q-002-上限の意味と制限の方式) | 上限の意味と制限の方式 | 解決済み | Q-001 | [LADR-002](261216-porter-send-rate-limit-lightadr.md#ladr-002-制限の方式はトークン-バケットとする) |
+| [Q-003](261216-porter-send-rate-limit-discussion.md#q-003-数える量) | 数える量 | 解決済み | Q-001 | [LADR-003](261216-porter-send-rate-limit-lightadr.md#ladr-003-ソケットへ渡す長さを数える) |
+| [Q-004](261216-porter-send-rate-limit-discussion.md#q-004-制御パケットの扱い) | 制御パケットの扱い | 解決済み | Q-002、Q-003 | [LADR-004](261216-porter-send-rate-limit-lightadr.md#ladr-004-制御パケットは数えるが待たせない) |
+| [Q-005](261216-porter-send-rate-limit-discussion.md#q-005-設定の単位と名前) | 設定の単位と名前 | 解決済み | Q-002 | [LADR-005](261216-porter-send-rate-limit-lightadr.md#ladr-005-設定は-send_rate_limit-と-send_burst_size-とする) |
+| [Q-006](261216-porter-send-rate-limit-discussion.md#q-006-集計する範囲) | 集計する範囲 | 解決済み | Q-001 | [LADR-006](261216-porter-send-rate-limit-lightadr.md#ladr-006-サービスごとに全経路と全相手の合計を制限する) |
+| [Q-007](261216-porter-send-rate-limit-discussion.md#q-007-対象の通信種別) | 対象の通信種別 | 解決済み | Q-001 | [LADR-007](261216-porter-send-rate-limit-lightadr.md#ladr-007-raw-モード以外の通信種別に適用する) |
+| [Q-008](261216-porter-send-rate-limit-discussion.md#q-008-設定の置き場所と既定値) | 設定の置き場所と既定値 | 解決済み | Q-005 | [LADR-008](261216-porter-send-rate-limit-lightadr.md#ladr-008-global-とサービスの両方に置き未指定なら制限しない) |
+| [Q-009](261216-porter-send-rate-limit-discussion.md#q-009-上限を超えたときの呼び出し元への見え方) | 上限を超えたときの呼び出し元への見え方 | 解決済み | Q-007 | [LADR-009](261216-porter-send-rate-limit-lightadr.md#ladr-009-送信スレッドで送出を遅らせ戻り値は従来どおりとする) |
+| [Q-010](261216-porter-send-rate-limit-discussion.md#q-010-着手の時期) | 着手の時期 | 解決済み | 261212-porter-packet-trace | [LADR-010](261216-porter-send-rate-limit-lightadr.md#ladr-010-実装は通信記録の案件の完了後に着手する) |
+| [Q-011](261216-porter-send-rate-limit-discussion.md#q-011-raw-モードのサービスに書いた設定の扱い) | RAW モードのサービスに書いた設定の扱い | 未回答 | Q-007 | 未反映 |
+| [Q-012](261216-porter-send-rate-limit-discussion.md#q-012-集中許容量が最大パケット長より小さい場合) | 集中許容量が最大パケット長より小さい場合 | 未回答 | Q-005 | 未反映 |
+| [Q-013](261216-porter-send-rate-limit-discussion.md#q-013-速度に-0-を書いた場合) | 速度に 0 を書いた場合 | 未回答 | Q-008 | 未反映 |
+| [Q-014](261216-porter-send-rate-limit-discussion.md#q-014-速度の上限値) | 速度の上限値 | 未回答 | Q-005 | 未反映 |
+| [Q-015](261216-porter-send-rate-limit-discussion.md#q-015-開いた直後の送ってよい量) | 開いた直後の送ってよい量 | 未回答 | Q-002 | 未反映 |
+| [Q-016](261216-porter-send-rate-limit-discussion.md#q-016-udp-の終了処理での送信待ちの送出) | UDP の終了処理での送信待ちの送出 | 未回答 | Q-009 | 未反映 |
+| [Q-017](261216-porter-send-rate-limit-discussion.md#q-017-速度と集中許容量の片方だけが決まる場合) | 速度と集中許容量の片方だけが決まる場合 | 未回答 | Q-008 | 未反映 |
+| [Q-018](261216-porter-send-rate-limit-discussion.md#q-018-制限で待ったことを確かめる手段) | 制限で待ったことを確かめる手段 | 未回答 | Q-009 | 未反映 |
 
 ## 対象成果物と合意版
 
@@ -109,6 +120,8 @@
 | 日時 (JST) | 出来事 | 内容・参照先 |
 | --- | --- | --- |
 | 2026-12-16 12:12 | 案件の開始 | 対策元 BL-001 から継続案件として開始。全体管理文書と検討用 Markdown (版 1、Q-001 から Q-010) を作成 |
+| 2026-12-16 12:19 | 版 1 の回答の受領 | Q-001 から Q-010 に回答 (Q-007 は RAW モードを除く補足付き) |
+| 2026-12-16 12:23 | 版 2 の質問の提示 | Q-001 から Q-010 を解決済みにし、簡易 ADR (LADR-001 から LADR-010) を作成。Q-011 から Q-018 を追記 |
 
 ## 反映と検証の記録
 
