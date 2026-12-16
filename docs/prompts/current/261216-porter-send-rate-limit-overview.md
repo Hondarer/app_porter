@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-16 12:23:00 JST
+最終更新日時: 2026-12-16 12:32:10 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: 261214-porter-send-rate-limit-backlog.md (BL-001)、261214-porter-send-rate-limit-advisory.md
@@ -15,7 +15,7 @@
 
 検討 ID: 261216-porter-send-rate-limit
 
-検討用 Markdown の版: 2
+検討用 Markdown の版: 3
 
 状態: 検討中
 
@@ -33,8 +33,11 @@
     - ✅ 1.3. ユーザー回答の受付と記録 (版 1)
     - ✅ 1.4. 回答検証、簡易 ADR (lightadr.md) 反映 (LADR-001 から LADR-010)、WBS 見直し
     - ✅ 1.5. 版 2 の確認項目 ([Q-011](261216-porter-send-rate-limit-discussion.md#q-011-raw-モードのサービスに書いた設定の扱い) から [Q-018](261216-porter-send-rate-limit-discussion.md#q-018-制限で待ったことを確かめる手段)) の作成
-    - 🔁️ 1.6. ユーザー回答の受付と記録 (版 2) ← **CURRENT**
-    - ⏸️ 1.7. 回答検証、簡易 ADR 反映、WBS 見直し (版 2)
+    - ✅ 1.6. ユーザー回答の受付と記録 (版 2)
+    - ✅ 1.7. 回答検証、簡易 ADR 反映 (LADR-011 から LADR-018)、WBS 見直し (版 2)
+    - ✅ 1.8. 版 3 の確認項目 ([Q-019](261216-porter-send-rate-limit-discussion.md#q-019-nack-に応える再送の-data-の待ち方)) の作成
+    - 🔁️ 1.9. ユーザー回答の受付と記録 (版 3) ← **CURRENT**
+    - ⏸️ 1.10. 回答検証、簡易 ADR 反映、WBS 見直し (版 3)
 - ⏸️ 2. 前提合意と残懸念の解消 (第 1 ゲート: 自動通過)
     - ⏸️ 2.1. 全論点の未解決事項・質問の解消確認
     - ⏸️ 2.2. 方針確定・簡易 ADR 一致確認・合意版記録
@@ -74,11 +77,12 @@
 | 観点 | 状態 | 根拠・関連 Q |
 | --- | --- | --- |
 | 目的・利用者 | 確認済み | [LADR-001](261216-porter-send-rate-limit-lightadr.md#ladr-001-送信量の制限を-porter-に組み込む)、[LADR-002](261216-porter-send-rate-limit-lightadr.md#ladr-002-制限の方式はトークン-バケットとする) |
-| 範囲・境界 | 未解決 | [LADR-006](261216-porter-send-rate-limit-lightadr.md#ladr-006-サービスごとに全経路と全相手の合計を制限する)、[LADR-007](261216-porter-send-rate-limit-lightadr.md#ladr-007-raw-モード以外の通信種別に適用する)、[Q-011](261216-porter-send-rate-limit-discussion.md#q-011-raw-モードのサービスに書いた設定の扱い) |
-| 入力・根拠 | 未解決 | [LADR-003](261216-porter-send-rate-limit-lightadr.md#ladr-003-ソケットへ渡す長さを数える)、[LADR-005](261216-porter-send-rate-limit-lightadr.md#ladr-005-設定は-send_rate_limit-と-send_burst_size-とする)、[LADR-008](261216-porter-send-rate-limit-lightadr.md#ladr-008-global-とサービスの両方に置き未指定なら制限しない)、[Q-013](261216-porter-send-rate-limit-discussion.md#q-013-速度に-0-を書いた場合)、[Q-014](261216-porter-send-rate-limit-discussion.md#q-014-速度の上限値)、[Q-017](261216-porter-send-rate-limit-discussion.md#q-017-速度と集中許容量の片方だけが決まる場合) |
+| 範囲・境界 | 確認済み | [LADR-006](261216-porter-send-rate-limit-lightadr.md#ladr-006-サービスごとに全経路と全相手の合計を制限する)、[LADR-007](261216-porter-send-rate-limit-lightadr.md#ladr-007-raw-モード以外の通信種別に適用する)、[LADR-011](261216-porter-send-rate-limit-lightadr.md#ladr-011-raw-モードのサービスに書いた設定は設定エラーとする) |
+| 入力・根拠 | 確認済み | [LADR-003](261216-porter-send-rate-limit-lightadr.md#ladr-003-ソケットへ渡す長さを数える)、[LADR-005](261216-porter-send-rate-limit-lightadr.md#ladr-005-設定は-send_rate_limit-と-send_burst_size-とする)、[LADR-008](261216-porter-send-rate-limit-lightadr.md#ladr-008-global-とサービスの両方に置き未指定なら制限しない)、[LADR-013](261216-porter-send-rate-limit-lightadr.md#ladr-013-速度の-0-は制限しないことを表す)、[LADR-014](261216-porter-send-rate-limit-lightadr.md#ladr-014-速度は-64-ビットの整数で上限-1-tbps-とする)、[LADR-017](261216-porter-send-rate-limit-lightadr.md#ladr-017-速度だけが決まり集中許容量が決まらなければ設定エラーとする) |
 | 整合性・依存関係 | 確認済み | [LADR-009](261216-porter-send-rate-limit-lightadr.md#ladr-009-送信スレッドで送出を遅らせ戻り値は従来どおりとする)、[LADR-010](261216-porter-send-rate-limit-lightadr.md#ladr-010-実装は通信記録の案件の完了後に着手する) |
-| 実現性・例外 | 未解決 | [LADR-004](261216-porter-send-rate-limit-lightadr.md#ladr-004-制御パケットは数えるが待たせない)、[Q-012](261216-porter-send-rate-limit-discussion.md#q-012-集中許容量が最大パケット長より小さい場合)、[Q-015](261216-porter-send-rate-limit-discussion.md#q-015-開いた直後の送ってよい量)、[Q-016](261216-porter-send-rate-limit-discussion.md#q-016-udp-の終了処理での送信待ちの送出) |
-| 受入条件・検証 | 未解決 | [Q-018](261216-porter-send-rate-limit-discussion.md#q-018-制限で待ったことを確かめる手段)。受入条件は版 2 の回答後に最終仕様で示す |
+| 実現性・例外 | 未解決 | [LADR-004](261216-porter-send-rate-limit-lightadr.md#ladr-004-制御パケットは数えるが待たせない)、[LADR-012](261216-porter-send-rate-limit-lightadr.md#ladr-012-集中許容量が最大パケット長より小さければ設定エラーとする)、[LADR-015](261216-porter-send-rate-limit-lightadr.md#ladr-015-開いた直後は送ってよい量を満杯から始める)、[LADR-016](261216-porter-send-rate-limit-lightadr.md#ladr-016-udp-の終了処理でも制限を守ってすべて送出する)、[Q-019](261216-porter-send-rate-limit-discussion.md#q-019-nack-に応える再送の-data-の待ち方) |
+| 受入条件・検証 | 確認済み | 各決定 (LADR-001 から LADR-018) を単体テストと結合テストで確かめ、Linux と Windows の両方で成功することを受入条件とする。[LADR-018](261216-porter-send-rate-limit-lightadr.md#ladr-018-制限で待ったことを既存のログに-verbose-で出力する) のログで待機を確かめる |
+| [Q-019](261216-porter-send-rate-limit-discussion.md#q-019-nack-に応える再送の-data-の待ち方) | NACK に応える再送の DATA の待ち方 | 未回答 | Q-003、Q-004 | 未反映 |
 
 ## 質問一覧
 
@@ -94,14 +98,14 @@
 | [Q-008](261216-porter-send-rate-limit-discussion.md#q-008-設定の置き場所と既定値) | 設定の置き場所と既定値 | 解決済み | Q-005 | [LADR-008](261216-porter-send-rate-limit-lightadr.md#ladr-008-global-とサービスの両方に置き未指定なら制限しない) |
 | [Q-009](261216-porter-send-rate-limit-discussion.md#q-009-上限を超えたときの呼び出し元への見え方) | 上限を超えたときの呼び出し元への見え方 | 解決済み | Q-007 | [LADR-009](261216-porter-send-rate-limit-lightadr.md#ladr-009-送信スレッドで送出を遅らせ戻り値は従来どおりとする) |
 | [Q-010](261216-porter-send-rate-limit-discussion.md#q-010-着手の時期) | 着手の時期 | 解決済み | 261212-porter-packet-trace | [LADR-010](261216-porter-send-rate-limit-lightadr.md#ladr-010-実装は通信記録の案件の完了後に着手する) |
-| [Q-011](261216-porter-send-rate-limit-discussion.md#q-011-raw-モードのサービスに書いた設定の扱い) | RAW モードのサービスに書いた設定の扱い | 未回答 | Q-007 | 未反映 |
-| [Q-012](261216-porter-send-rate-limit-discussion.md#q-012-集中許容量が最大パケット長より小さい場合) | 集中許容量が最大パケット長より小さい場合 | 未回答 | Q-005 | 未反映 |
-| [Q-013](261216-porter-send-rate-limit-discussion.md#q-013-速度に-0-を書いた場合) | 速度に 0 を書いた場合 | 未回答 | Q-008 | 未反映 |
-| [Q-014](261216-porter-send-rate-limit-discussion.md#q-014-速度の上限値) | 速度の上限値 | 未回答 | Q-005 | 未反映 |
-| [Q-015](261216-porter-send-rate-limit-discussion.md#q-015-開いた直後の送ってよい量) | 開いた直後の送ってよい量 | 未回答 | Q-002 | 未反映 |
-| [Q-016](261216-porter-send-rate-limit-discussion.md#q-016-udp-の終了処理での送信待ちの送出) | UDP の終了処理での送信待ちの送出 | 未回答 | Q-009 | 未反映 |
-| [Q-017](261216-porter-send-rate-limit-discussion.md#q-017-速度と集中許容量の片方だけが決まる場合) | 速度と集中許容量の片方だけが決まる場合 | 未回答 | Q-008 | 未反映 |
-| [Q-018](261216-porter-send-rate-limit-discussion.md#q-018-制限で待ったことを確かめる手段) | 制限で待ったことを確かめる手段 | 未回答 | Q-009 | 未反映 |
+| [Q-011](261216-porter-send-rate-limit-discussion.md#q-011-raw-モードのサービスに書いた設定の扱い) | RAW モードのサービスに書いた設定の扱い | 解決済み | Q-007 | [LADR-011](261216-porter-send-rate-limit-lightadr.md#ladr-011-raw-モードのサービスに書いた設定は設定エラーとする) |
+| [Q-012](261216-porter-send-rate-limit-discussion.md#q-012-集中許容量が最大パケット長より小さい場合) | 集中許容量が最大パケット長より小さい場合 | 解決済み | Q-005 | [LADR-012](261216-porter-send-rate-limit-lightadr.md#ladr-012-集中許容量が最大パケット長より小さければ設定エラーとする) |
+| [Q-013](261216-porter-send-rate-limit-discussion.md#q-013-速度に-0-を書いた場合) | 速度に 0 を書いた場合 | 解決済み | Q-008 | [LADR-013](261216-porter-send-rate-limit-lightadr.md#ladr-013-速度の-0-は制限しないことを表す) |
+| [Q-014](261216-porter-send-rate-limit-discussion.md#q-014-速度の上限値) | 速度の上限値 | 解決済み | Q-005 | [LADR-014](261216-porter-send-rate-limit-lightadr.md#ladr-014-速度は-64-ビットの整数で上限-1-tbps-とする) |
+| [Q-015](261216-porter-send-rate-limit-discussion.md#q-015-開いた直後の送ってよい量) | 開いた直後の送ってよい量 | 解決済み | Q-002 | [LADR-015](261216-porter-send-rate-limit-lightadr.md#ladr-015-開いた直後は送ってよい量を満杯から始める) |
+| [Q-016](261216-porter-send-rate-limit-discussion.md#q-016-udp-の終了処理での送信待ちの送出) | UDP の終了処理での送信待ちの送出 | 解決済み | Q-009 | [LADR-016](261216-porter-send-rate-limit-lightadr.md#ladr-016-udp-の終了処理でも制限を守ってすべて送出する) |
+| [Q-017](261216-porter-send-rate-limit-discussion.md#q-017-速度と集中許容量の片方だけが決まる場合) | 速度と集中許容量の片方だけが決まる場合 | 解決済み | Q-008 | [LADR-017](261216-porter-send-rate-limit-lightadr.md#ladr-017-速度だけが決まり集中許容量が決まらなければ設定エラーとする) |
+| [Q-018](261216-porter-send-rate-limit-discussion.md#q-018-制限で待ったことを確かめる手段) | 制限で待ったことを確かめる手段 | 解決済み | Q-009 | [LADR-018](261216-porter-send-rate-limit-lightadr.md#ladr-018-制限で待ったことを既存のログに-verbose-で出力する) |
 
 ## 対象成果物と合意版
 
@@ -122,6 +126,7 @@
 | 2026-12-16 12:12 | 案件の開始 | 対策元 BL-001 から継続案件として開始。全体管理文書と検討用 Markdown (版 1、Q-001 から Q-010) を作成 |
 | 2026-12-16 12:19 | 版 1 の回答の受領 | Q-001 から Q-010 に回答 (Q-007 は RAW モードを除く補足付き) |
 | 2026-12-16 12:23 | 版 2 の質問の提示 | Q-001 から Q-010 を解決済みにし、簡易 ADR (LADR-001 から LADR-010) を作成。Q-011 から Q-018 を追記 |
+| 2026-12-16 12:32 | 版 2 の回答の受領と版 3 の質問 | Q-011 から Q-018 はすべて推奨案 A (補足なし)。簡易 ADR に LADR-011 から LADR-018 を追加。第 1 ゲートの確認で、受信スレッドが行う再送の待ち方が未決定と分かり、Q-019 を追記 |
 
 ## 反映と検証の記録
 
