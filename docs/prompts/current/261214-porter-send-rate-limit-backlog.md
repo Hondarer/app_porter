@@ -1,11 +1,11 @@
 <!--
 生成元: agree-before-implement スキルを参考に作成
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-16 12:12:30 JST
+最終更新日時: 2026-12-16 12:40:27 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: 261214-porter-send-rate-limit-advisory.md
-下流文書: 261216-porter-send-rate-limit-overview.md、261216-porter-send-rate-limit-discussion.md (継続案件。未作成・削除の場合あり)
+下流文書: 261216-porter-send-rate-limit-overview.md、261216-porter-send-rate-limit-discussion.md、261216-porter-send-rate-limit-design.md (継続案件。未作成・削除の場合あり)
 再開手順: agree-before-implement の SKILL.md を環境内で探索して読み込み、BL-001 を起点に新規案件として検討してください。対策元の残課題一覧を保持し、継続作業の進捗を記録してください。
 -->
 
@@ -27,7 +27,7 @@ Table: 一定時間内の送信量に関する残課題
 
 | 課題 ID | 題名 | 区分 | 優先度 / 影響度 | 状態 |
 | --- | --- | --- | --- | --- |
-| BL-001 | 一定時間内の送信量を制限する方法を決める | 調査時に摘出 | 未定 | 検討中 |
+| BL-001 | 一定時間内の送信量を制限する方法を決める | 調査時に摘出 | 未定 | 対応中 |
 
 ## BL-001 一定時間内の送信量を制限する方法を決める
 
@@ -39,7 +39,7 @@ Table: 一定時間内の送信量に関する残課題
 
 [通信方式の機能仕様](../../functional-spec/transport.md) と [配送の機能仕様](../../functional-spec/delivery.md) は帯域の制御を適用範囲外としています。現行仕様の不具合としては扱わず、機能追加の候補として記録しました。今回は調査と方式比較までを行いました。実装の要否、平均速度と厳密な時間枠のどちらを求めるか、具体的な制限値は未決定です。
 
-- **継続作業での経緯と対処**: 2026-12-16 に継続案件 [261216 porter の送信帯域制限](261216-porter-send-rate-limit-overview.md) を開始しました。検討用 Markdown の版 1 で、組み込みの要否、制限の方式、数える量などを質問しました。同日の回答で、porter に組み込み、トークン バケットで RAW モード以外の通信種別の送信量を制限する方針に決まりました。版 2 で設定の検査と終了処理の細部を確認しています。
+- **継続作業での経緯と対処**: 2026-12-16 に継続案件 [261216 porter の送信帯域制限](261216-porter-send-rate-limit-overview.md) を開始しました。検討用 Markdown の版 1 で、組み込みの要否、制限の方式、数える量などを質問しました。同日の回答で、porter に組み込み、トークン バケットで RAW モード以外の通信種別の送信量を制限する方針に決まりました。版 2 から版 4 で、設定の検査、終了処理、再送の待ち方を確認しました。同日、最終仕様 ([261216-porter-send-rate-limit-design.md](261216-porter-send-rate-limit-design.md)) を作成しました。トークン バケットで、porter がソケットへ渡す長さを、開いたサービスごとに全経路の合計で制限します。設定は `send_rate_limit` (ビット毎秒) と `send_burst_size` (バイト) です。実装は通信記録の案件の完了後に着手します。
 
 ### 影響範囲とリスク
 
