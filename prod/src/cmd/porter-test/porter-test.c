@@ -596,7 +596,7 @@ int main(int argc, char *argv[])
     cplat_local_lock *stop_lock;
 
     cplat_pinned_prompt_options options = {0};
-    options.input.input_max_bytes = INPUT_MAX_BYTES;
+    options.input.input_max_size = INPUT_MAX_BYTES;
     s_screen = cplat_pinned_prompt_create(&options);
     if (s_screen == NULL)
     {

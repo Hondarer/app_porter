@@ -84,7 +84,7 @@ class potrSendThreadUdpBatchTest : public Test
                     for (size_t i = 0U; i < count; ++i)
                     {
                         const uint8_t *bytes = static_cast<const uint8_t *>(datagrams[i].buf);
-                        call.emplace_back(bytes, bytes + datagrams[i].len);
+                        call.emplace_back(bytes, bytes + datagrams[i].size);
                         multi_endpoints.push_back(datagrams[i].endpoint);
                         results_out[i] = (i < results.size()) ? results[i] : POTR_OK;
                     }

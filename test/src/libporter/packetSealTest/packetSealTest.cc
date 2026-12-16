@@ -119,8 +119,8 @@ TEST(packetSealTest, default_max_payload_fits_ipv4_udp_datagram)
     EXPECT_CALL(mock_cplat, cplat_crypto_encrypt(_, _, _, _, _, _, _, POTR_PACKET_HEADER_SIZE))
         .WillOnce(
             [](uint8_t *out, size_t *len, const uint8_t *in, size_t input_len, const uint8_t *actual_key,
-               const uint8_t *nonce, const uint8_t *aad, size_t aad_len)
-            { return delegate_real_cplat_crypto_encrypt(out, len, in, input_len, actual_key, nonce, aad, aad_len); });
+               const uint8_t *nonce, const uint8_t *aad, size_t aad_size)
+            { return delegate_real_cplat_crypto_encrypt(out, len, in, input_len, actual_key, nonce, aad, aad_size); });
     // Act
     int plaintext_result = potr_internal_packet_seal(&plaintext_session, &plaintext_packet, nullptr,
                                                      plaintext_wire.data(), &plaintext_wire_len);
@@ -162,7 +162,7 @@ TEST(packetSealTest, counters_and_nonces_are_unique_for_every_emission)
         .Times(9)
         .WillRepeatedly(
             [&](uint8_t *out, size_t *len, const uint8_t *in, size_t input_len, const uint8_t *actual_key,
-                const uint8_t *nonce, const uint8_t *aad, size_t aad_len)
+                const uint8_t *nonce, const uint8_t *aad, size_t aad_size)
             {
                 std::array<uint8_t, POTR_CRYPTO_NONCE_SIZE> saved = {};
                 std::memcpy(saved.data(), nonce, saved.size());
@@ -177,7 +177,7 @@ TEST(packetSealTest, counters_and_nonces_are_unique_for_every_emission)
                 // [Pre-Assert確認_正常系 回数=9] - nonce の先頭がワイヤーの session_id であること。
                 EXPECT_EQ(0, std::memcmp(nonce + 4, aad + 48, 8));
                 // [Pre-Assert確認_正常系 回数=9] - nonce の後半がワイヤーの tx_counter であること。
-                return delegate_real_cplat_crypto_encrypt(out, len, in, input_len, actual_key, nonce, aad, aad_len);
+                return delegate_real_cplat_crypto_encrypt(out, len, in, input_len, actual_key, nonce, aad, aad_size);
             });
     // [Pre-Assert確認_正常系] - 88 [byte]の AAD を指定して暗号化が 9 回呼ばれること。
     // [Pre-Assert手順] - nonce を収集して暗号化処理へ委譲する。

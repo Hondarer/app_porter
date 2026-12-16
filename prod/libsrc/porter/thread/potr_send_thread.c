@@ -818,7 +818,7 @@ static int udp_send_path(potr_context *ctx, potr_internal_tx_session *session, i
         }
 
         datagrams[k].buf = wire;
-        datagrams[k].len = wire_len;
+        datagrams[k].size = wire_len;
         datagrams[k].endpoint = endpoint;
     }
 
@@ -837,7 +837,7 @@ static int udp_send_path(potr_context *ctx, potr_internal_tx_session *session, i
         for (k = 0U; k < n_packets; k++)
         {
             potr_internal_trace_point_send(ctx, path_idx, &packets[k], (const uint8_t *)datagrams[k].buf,
-                                           datagrams[k].len, endpoint, results[k], 0);
+                                           datagrams[k].size, endpoint, results[k], 0);
         }
     }
 

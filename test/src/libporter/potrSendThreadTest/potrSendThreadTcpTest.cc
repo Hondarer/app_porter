@@ -281,10 +281,10 @@ TEST_F(potrSendThreadTcpTest, encrypted_packet_packing_reserves_tag_capacity)
     EXPECT_CALL(mock_cplat, cplat_crypto_encrypt(_, _, _, _, _, _, _, POTR_PACKET_HEADER_SIZE))
         .WillOnce(
             [&](uint8_t *out, size_t *len, const uint8_t *in, size_t input_len, const uint8_t *key,
-                const uint8_t *nonce, const uint8_t *aad, size_t aad_len)
+                const uint8_t *nonce, const uint8_t *aad, size_t aad_size)
             {
                 encrypted_plaintext_len = input_len;
-                return delegate_real_cplat_crypto_encrypt(out, len, in, input_len, key, nonce, aad, aad_len);
+                return delegate_real_cplat_crypto_encrypt(out, len, in, input_len, key, nonce, aad, aad_size);
             });
     // [Pre-Assert確認_正常系] - 上限を超える追加エレメントを取り出さないこと。
     EXPECT_CALL(mock_porter, potr_internal_send_queue_try_pop(&ctx.send_queue, _)).Times(0);

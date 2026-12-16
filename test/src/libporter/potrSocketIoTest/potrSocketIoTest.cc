@@ -342,7 +342,7 @@ TEST(potrSocketIoTest, udp_sendto_multi_sends_all_in_one_call)
     for (size_t i = 0U; i < 3U; i++)
     {
         datagrams[i].buf = payload[i];
-        datagrams[i].len = sizeof(payload[i]);
+        datagrams[i].size = sizeof(payload[i]);
         datagrams[i].endpoint = &ep;
     } // [状態] - 4 [byte] のデータグラムを 3 個用意する。
 
@@ -384,7 +384,7 @@ TEST(potrSocketIoTest, udp_sendto_multi_waits_and_retries_on_would_block)
     for (size_t i = 0U; i < 3U; i++)
     {
         datagrams[i].buf = payload[i];
-        datagrams[i].len = sizeof(payload[i]);
+        datagrams[i].size = sizeof(payload[i]);
         datagrams[i].endpoint = &ep;
     } // [状態] - 4 [byte] のデータグラムを 3 個用意する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -439,7 +439,7 @@ TEST(potrSocketIoTest, udp_sendto_multi_sends_rest_one_by_one_after_partial)
     for (size_t i = 0U; i < 4U; i++)
     {
         datagrams[i].buf = payload[i];
-        datagrams[i].len = sizeof(payload[i]);
+        datagrams[i].size = sizeof(payload[i]);
         datagrams[i].endpoint = &ep;
     } // [状態] - 4 [byte] のデータグラムを 4 個用意する。
 
@@ -490,7 +490,7 @@ TEST(potrSocketIoTest, udp_sendto_multi_times_out)
     for (size_t i = 0U; i < 2U; i++)
     {
         datagrams[i].buf = payload[i];
-        datagrams[i].len = sizeof(payload[i]);
+        datagrams[i].size = sizeof(payload[i]);
         datagrams[i].endpoint = &ep;
     } // [状態] - 4 [byte] のデータグラムを 2 個用意する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -548,7 +548,7 @@ TEST(potrSocketIoTest, udp_sendto_multi_rejects_invalid_arguments)
     for (size_t i = 0U; i < 2U; i++)
     {
         datagrams[i].buf = payload;
-        datagrams[i].len = sizeof(payload);
+        datagrams[i].size = sizeof(payload);
         datagrams[i].endpoint = &ep;
         null_buf[i] = datagrams[i];
         null_endpoint[i] = datagrams[i];

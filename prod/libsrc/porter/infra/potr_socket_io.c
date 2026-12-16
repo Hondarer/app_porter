@@ -403,7 +403,7 @@ int potr_internal_udp_sendto_multi(potr_context *ctx, int path_idx, const cplat_
     for (; next < count; next++)
     {
         results_out[next] =
-            udp_sendto_locked(ctx, watch, datagrams[next].buf, datagrams[next].len, datagrams[next].endpoint, NULL);
+            udp_sendto_locked(ctx, watch, datagrams[next].buf, datagrams[next].size, datagrams[next].endpoint, NULL);
     }
 
     if (ctx->udp_send_mutex[path_idx] != NULL)

@@ -90,12 +90,12 @@ TEST(packetEmissionTest, udp_paths_ping_and_retransmissions_are_sealed_independe
         .Times(10)
         .WillRepeatedly(
             [&](uint8_t *out, size_t *len, const uint8_t *input, size_t input_len, const uint8_t *key,
-                const uint8_t *nonce, const uint8_t *aad, size_t aad_len)
+                const uint8_t *nonce, const uint8_t *aad, size_t aad_size)
             {
                 std::array<uint8_t, POTR_CRYPTO_NONCE_SIZE> saved = {};
                 std::memcpy(saved.data(), nonce, saved.size());
                 nonces.insert(saved);
-                return delegate_real_cplat_crypto_encrypt(out, len, input, input_len, key, nonce, aad, aad_len);
+                return delegate_real_cplat_crypto_encrypt(out, len, input, input_len, key, nonce, aad, aad_size);
             });
     // [Pre-Assert確認_正常系] - DATA 2 回、PING 4 回、再送 4 回の計 10 回送出すること。
     // [Pre-Assert手順] - ワイヤーを保存して送信成功を返す。
@@ -208,11 +208,11 @@ TEST(packetEmissionTest, tcp_locks_cover_sealing_and_writing_on_each_path)
         .Times(8)
         .WillRepeatedly(
             [&](uint8_t *out, size_t *len, const uint8_t *input, size_t input_len, const uint8_t *key,
-                const uint8_t *nonce, const uint8_t *aad, size_t aad_len)
+                const uint8_t *nonce, const uint8_t *aad, size_t aad_size)
             {
                 EXPECT_TRUE(locked.count(ctx.tcp_send_mutex[0]) || locked.count(ctx.tcp_send_mutex[1]));
                 // [Pre-Assert確認_正常系 回数=8] - 暗号化時に送信経路のロックを保持すること。
-                return delegate_real_cplat_crypto_encrypt(out, len, input, input_len, key, nonce, aad, aad_len);
+                return delegate_real_cplat_crypto_encrypt(out, len, input, input_len, key, nonce, aad, aad_size);
             });
     // [Pre-Assert確認_正常系] - PING、DATA、FIN、FIN_ACK をそれぞれ 2 経路で暗号化すること。
     // [Pre-Assert手順] - ロック保持を確認して暗号化へ委譲する。

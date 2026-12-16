@@ -176,11 +176,11 @@ extern "C" int CPLAT_API cplat_socket_recv(cplat_socket sock, void *buf, size_t 
     return ret;
 }
 
-extern "C" int cplat_decompress(uint8_t *dest, size_t *dest_len, const uint8_t *src, size_t src_len)
+extern "C" int cplat_decompress(uint8_t *dest, size_t *dest_size, const uint8_t *src, size_t src_size)
 {
     using decompress_fn = int (*)(uint8_t *, size_t *, const uint8_t *, size_t);
     static auto real_decompress = reinterpret_cast<decompress_fn>(dlsym(RTLD_NEXT, "cplat_decompress"));
-    int ret = real_decompress(dest, dest_len, src, src_len);
+    int ret = real_decompress(dest, dest_size, src, src_size);
     std::lock_guard<std::mutex> lock(s_mutex);
     ++s_decompressions;
     s_cv.notify_all();

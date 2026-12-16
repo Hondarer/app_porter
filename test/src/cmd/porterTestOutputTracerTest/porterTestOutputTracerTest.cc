@@ -85,12 +85,13 @@ TEST(porterTestOutputTracerTest, send_checks_payload_size_after_parsing)
     size_t limit = 0U;
     auto *screen = reinterpret_cast<cplat_pinned_prompt *>(0x2000);
     NiceMock<Mock_cplat> mock;
-    ON_CALL(mock, cplat_pinned_prompt_create(_)).WillByDefault(
-        [&](const cplat_pinned_prompt_options *options)
-        {
-            limit = options == nullptr ? 0U : options->input.input_max_bytes;
-            return screen;
-        });
+    ON_CALL(mock, cplat_pinned_prompt_create(_))
+        .WillByDefault(
+            [&](const cplat_pinned_prompt_options *options)
+            {
+                limit = options == nullptr ? 0U : options->input.input_max_size;
+                return screen;
+            });
     ON_CALL(mock, cplat_pinned_prompt_dispose(_)).WillByDefault(Return());
     ON_CALL(mock, cplat_shutdown_request_register(_, _)).WillByDefault(Return(CPLAT_OK));
     ON_CALL(mock, cplat_pinned_prompt_printf(_, _, _)).WillByDefault(Return(0));
@@ -155,7 +156,7 @@ TEST(porterTestOutputTracerTest, burst_accepts_only_count_and_bytes_within_range
         .WillByDefault(
             [&](const cplat_pinned_prompt_options *options)
             {
-                limit = options == nullptr ? 0U : options->input.input_max_bytes;
+                limit = options == nullptr ? 0U : options->input.input_max_size;
                 return screen;
             });
     // [状態] - cplat_pinned_prompt_dispose() から戻るように既定動作を設定する。
