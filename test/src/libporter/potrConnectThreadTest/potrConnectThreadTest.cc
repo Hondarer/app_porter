@@ -826,7 +826,7 @@ TEST(potrConnectThreadTest, tcp_reconnect_resets_flow_control_to_unnotified)
                 cplat_atomic_store_i32(&ctx.connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 return CPLAT_INVALID_SOCKET;
             }); // [状態] - thread_connect_with_timeout() から、connect_count に呼び出し回数を数え、2 回目までは watch_toks の要素を示す watch を出力して接続済みソケットを返し、3 回目は connect_thread_running[0] を 0 にして CPLAT_INVALID_SOCKET を返すように既定動作を設定する。
-    ON_CALL(mock_porter, potr_internal_certificate_connect(_, _, _, _, _))
+    ON_CALL(mock_porter, potr_internal_certificate_connect(_, _, _, _, _, _, _))
         .WillByDefault(Return(
             POTR_OK)); // [状態] - potr_internal_certificate_connect() から POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_start_connected_threads(_, _, _, _))
@@ -960,7 +960,7 @@ TEST(potrConnectThreadTest, tcp_reconnect_discards_held_send_limit_and_suppressi
                 cplat_atomic_store_i32(&ctx.connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 return CPLAT_INVALID_SOCKET;
             }); // [状態] - thread_connect_with_timeout() から、connect_count に呼び出し回数を数え、2 回目までは watch_toks の要素を示す watch を出力して接続済みソケットを返し、3 回目は connect_thread_running[0] を 0 にして CPLAT_INVALID_SOCKET を返すように既定動作を設定する。
-    ON_CALL(mock_porter, potr_internal_certificate_connect(_, _, _, _, _))
+    ON_CALL(mock_porter, potr_internal_certificate_connect(_, _, _, _, _, _, _))
         .WillByDefault(Return(
             POTR_OK)); // [状態] - potr_internal_certificate_connect() から POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_start_connected_threads(_, _, _, _))
@@ -1114,7 +1114,7 @@ TEST(potrConnectThreadTest, receiver_new_session_requests_close_on_other_path_an
             SetArgPointee<0>(first_pkt),
             Return(
                 POTR_OK))); // [状態] - potr_internal_packet_parse() から、1 番目の引数に first_pkt を設定して POTR_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, potr_internal_certificate_connect(_, _, _, _, _))
+    ON_CALL(mock_porter, potr_internal_certificate_connect(_, _, _, _, _, _, _))
         .WillByDefault(Return(
             POTR_OK)); // [状態] - potr_internal_certificate_connect() から POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_connect_session_compare(_, _))

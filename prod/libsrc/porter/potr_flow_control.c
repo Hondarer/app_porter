@@ -18,6 +18,7 @@
 #include <porter/porter_const.h>
 #include <porter/potr_context.h>
 #include <porter/infra/potr_socket_io.h>
+#include <porter/trace/trace_point.h>
 #include <porter/potr_flow_control.h>
 #include <porter/potr_peer_table.h>
 #include <porter/infra/potr_trace.h>
@@ -1200,6 +1201,7 @@ void potr_internal_flow_control_send_query(potr_context *ctx, struct potr_intern
     for (i = 0; i < ctx->n_path; i++)
     {
         size_t wire_len = sizeof(wire);
+        int send_result;
 
         if (ctx->sock[i] == CPLAT_INVALID_SOCKET || endpoint_is_unset(&dest[i]))
         {
@@ -1211,8 +1213,9 @@ void potr_internal_flow_control_send_query(potr_context *ctx, struct potr_intern
             continue;
         }
 
-        /* 問い合わせは止まっている間に周期を延ばして送出し直すため、戻り値は明示的に破棄する。 */
-        (void)potr_internal_udp_sendto(ctx, i, wire, wire_len, &dest[i], NULL);
+        /* 問い合わせは止まっている間に周期を延ばして送出し直すため、戻り値は記録にだけ使う。 */
+        send_result = potr_internal_udp_sendto(ctx, i, wire, wire_len, &dest[i], NULL);
+        potr_internal_trace_point_send(ctx, i, &packet, wire, wire_len, &dest[i], send_result, 0);
     }
 }
 
@@ -2674,10 +2677,16 @@ static int send_state(potr_context *ctx, struct potr_internal_flow_control *fc, 
             /* 書き込めない経路は、受信スレッドが切断を検知する。送出できた経路の有無だけを記録する。 */
             cplat_local_lock_lock(ctx->tcp_send_mutex[i], cplat_timespan_infinity());
 
-            if (potr_internal_packet_seal_for_context(ctx, session, &packet, wire, &wire_len) == POTR_OK &&
-                potr_internal_tcp_send_all_locked(ctx, i, wire, wire_len, NULL, NULL) == POTR_OK)
+            if (potr_internal_packet_seal_for_context(ctx, session, &packet, wire, &wire_len) == POTR_OK)
             {
-                sent_any = 1;
+                int send_result = potr_internal_tcp_send_all_locked(ctx, i, wire, wire_len, NULL, NULL);
+
+                potr_internal_trace_point_send(ctx, i, &packet, wire, wire_len, NULL, send_result, 0);
+
+                if (send_result == POTR_OK)
+                {
+                    sent_any = 1;
+                }
             }
 
             cplat_local_lock_unlock(ctx->tcp_send_mutex[i]);
@@ -2692,7 +2701,11 @@ static int send_state(potr_context *ctx, struct potr_internal_flow_control *fc, 
         /* 証明書方式でハンドシェイクが完了していない経路は、封緘に失敗するため送出しない。 */
         if (potr_internal_packet_seal_for_context(ctx, session, &packet, wire, &wire_len) == POTR_OK)
         {
-            if (potr_internal_udp_sendto(ctx, i, wire, wire_len, &dest[i], NULL) == POTR_OK)
+            int send_result = potr_internal_udp_sendto(ctx, i, wire, wire_len, &dest[i], NULL);
+
+            potr_internal_trace_point_send(ctx, i, &packet, wire, wire_len, &dest[i], send_result, 0);
+
+            if (send_result == POTR_OK)
             {
                 sent_any = 1;
             }
@@ -3595,6 +3608,7 @@ static void send_monitor_list(potr_context *ctx, const potr_internal_packet_sess
     {
         uint8_t wire[FLOW_CONTROL_MONITOR_WIRE_SIZE];
         size_t wire_len = sizeof(wire);
+        int send_result;
 
         if (ctx->sock[i] == CPLAT_INVALID_SOCKET || endpoint_is_unset(&ctx->dest_addr[i]))
         {
@@ -3607,8 +3621,9 @@ static void send_monitor_list(potr_context *ctx, const potr_internal_packet_sess
             continue;
         }
 
-        /* 一覧は周期ごとに送出し直し、受信者は期限内の最新の一覧で動作するため、戻り値は明示的に破棄する。 */
-        (void)potr_internal_udp_sendto(ctx, i, wire, wire_len, &ctx->dest_addr[i], NULL);
+        /* 一覧は周期ごとに送出し直し、受信者は期限内の最新の一覧で動作するため、戻り値は記録にだけ使う。 */
+        send_result = potr_internal_udp_sendto(ctx, i, wire, wire_len, &ctx->dest_addr[i], NULL);
+        potr_internal_trace_point_send(ctx, i, &packet, wire, wire_len, &ctx->dest_addr[i], send_result, 0);
     }
 }
 

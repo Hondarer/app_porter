@@ -42,6 +42,8 @@
 #include <porter/thread/potr_health_thread.h>
 #include <porter/thread/potr_recv_thread.h>
 #include <porter/thread/potr_send_thread.h>
+#include <porter/trace/trace_point.h>
+#include <porter/trace/trace_recorder.h>
 
 static void send_fin(potr_context *ctx);
 static uint32_t get_fin_target_seq(potr_context *ctx, int *has_data);
@@ -87,6 +89,15 @@ int potr_service_close(potr_context *handle)
     ret = close_impl(ctx);
 
     potr_internal_notify_stop(ctx);
+
+    /*
+     * 通信スレッド (送信、受信、ヘルス チェック、接続) と通知スレッドの停止後に、通信記録の受付を終える。
+     * この時点までに送受信した FIN と FIN_ACK は記録に残る。受付済みの記録の書き出しを最大 1 秒待ち、
+     * 書き終わらない場合の打ち切りと切り離しを含めて最長 2 秒で戻る。
+     * 記録の終了の失敗は診断出力だけに残し、戻り値は通信の結果だけで決める。
+     */
+    potr_internal_trace_recorder_close(ctx->trace_recorder);
+    ctx->trace_recorder = NULL;
     potr_internal_flow_control_stop(ctx);
     api_context_dispose_resources(ctx);
     potr_internal_handle_end_close(ctx);
@@ -132,6 +143,7 @@ static void send_fin(potr_context *ctx)
     for (i = 0; i < ctx->n_path; i++)
     {
         uint8_t wire_buf[POTR_PACKET_HEADER_SIZE + POTR_CRYPTO_TAG_SIZE];
+        int send_result;
 
         if (ctx->sock[i] == CPLAT_INVALID_SOCKET)
         {
@@ -146,9 +158,10 @@ static void send_fin(potr_context *ctx)
 
         /*
          * FIN は終了の通知であり、届かなくても閉じる処理を続け、相手はヘルス チェックのタイムアウトで切断を検出するため、
-         * 戻り値は明示的に破棄する。
+         * 戻り値は記録にだけ使う。
          */
-        (void)potr_internal_udp_sendto(ctx, i, wire_buf, wire_len, &ctx->dest_addr[i], NULL);
+        send_result = potr_internal_udp_sendto(ctx, i, wire_buf, wire_len, &ctx->dest_addr[i], NULL);
+        potr_internal_trace_point_send(ctx, i, &fin_pkt, wire_buf, wire_len, &ctx->dest_addr[i], send_result, 0);
     }
 }
 
@@ -354,6 +367,9 @@ static int close_impl(potr_context *handle)
 
     POTR_TRACE(CPLAT_TRACE_LEVEL_INFO, "potr_service_close: service_id=%" PRId64 " closing", ctx->service.service_id);
     cplat_atomic_store_i32(&ctx->close_requested, 1, CPLAT_MEMORY_ORDER_RELEASE);
+
+    /* handle_begin_close を経ずに呼ばれた場合も含め、以後は記録による送出の抑制を行わない。 */
+    potr_internal_trace_recorder_begin_close(ctx->trace_recorder);
 
     /* TCP: 接続管理スレッドを停止する (send/recv/health スレッドは connect スレッド内で停止)。 */
     if (is_tcp_type(ctx->service.type))

@@ -35,6 +35,7 @@
 #include <porter/infra/potr_trace.h>
 #include <porter/infra/potr_result.h>
 #include <porter/infra/potr_socket_io.h>
+#include <porter/trace/trace_point.h>
 #include <porter/thread/potr_connect_thread.h>
 #include <porter/thread/potr_connected_threads.h>
 #include <porter/thread/potr_recv_thread.h>
@@ -549,7 +550,8 @@ static void sender_connect_loop(potr_context *ctx, int path_idx)
 
         cplat_local_lock_lock(ctx->tcp_recv_mutex, cplat_timespan_infinity());
 
-        if (potr_internal_certificate_connect(ctx, sock, watch, ctx->tcp_connect_cancel[path_idx], NULL) != POTR_OK)
+        if (potr_internal_certificate_connect(ctx, sock, watch, ctx->tcp_connect_cancel[path_idx], path_idx, NULL,
+                                              NULL) != POTR_OK)
         {
             cplat_local_lock_unlock(ctx->tcp_recv_mutex);
             close_unpublished_tcp_conn(sock, watch);
@@ -771,6 +773,12 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
         }
 
         /*
+         * 接続の相手を、通信記録の記録点が読める形で保持する。
+         * この経路の前の接続のスレッドは終了済みのため、公開の前に書き換えてよい。
+         */
+        potr_internal_trace_point_set_tcp_peer(ctx, path_idx, &peer_addr);
+
+        /*
          * cplat_socket_accept() が返すソケットは両 OS で未登録・ブロッキングのため、
          * 通信 (先読み、認証、公開) より前に watch へ登録する。
          * see: https://man7.org/linux/man-pages/man2/accept.2.html
@@ -844,6 +852,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
         {
             potr_packet pkt;
             size_t pkt_len = 0;
+            int first_discard = (int)POTR_TRACE_RESULT_OK;
             int r;
 
             r = thread_connect_read_first_packet(
@@ -872,6 +881,8 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
                            "connect_thread[service_id=%" PRId64 " path=%d]: "
                            "first packet parse failed, closing",
                            ctx->service.service_id, path_idx);
+                potr_internal_trace_point_recv(ctx, path_idx, ctx->tcp_first_pkt_buf[path_idx], pkt_len, NULL, NULL,
+                                               (int)POTR_TRACE_DISCARD_MALFORMED);
                 close_unpublished_tcp_conn(conn, watch);
                 continue;
             }
@@ -883,13 +894,26 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
 
             if (ctx->service.auth == POTR_AUTH_CERT && pkt.flags == POTR_FLAG_HANDSHAKE)
             {
-                int cert_rc =
-                    potr_internal_certificate_connect(ctx, conn, watch, ctx->tcp_connect_cancel[path_idx], &pkt);
-                if (cert_rc != POTR_OK ||
-                    thread_connect_read_first_packet(
+                int cert_rc = potr_internal_certificate_connect(ctx, conn, watch, ctx->tcp_connect_cancel[path_idx],
+                                                                path_idx, &pkt, ctx->tcp_first_pkt_buf[path_idx]);
+                int first_rc = cert_rc;
+
+                if (first_rc == POTR_OK)
+                {
+                    first_rc = thread_connect_read_first_packet(
                         conn, watch, ctx->tcp_connect_cancel[path_idx], ctx->tcp_first_pkt_buf[path_idx],
-                        POTR_PACKET_HEADER_SIZE + ctx->global.max_payload, &pkt_len, first_pkt_timeout) != POTR_OK ||
+                        POTR_PACKET_HEADER_SIZE + ctx->global.max_payload, &pkt_len, first_pkt_timeout);
+                }
+
+                if (first_rc == POTR_OK &&
                     potr_internal_packet_parse(&pkt, ctx->tcp_first_pkt_buf[path_idx], pkt_len) != POTR_OK)
+                {
+                    potr_internal_trace_point_recv(ctx, path_idx, ctx->tcp_first_pkt_buf[path_idx], pkt_len, NULL, NULL,
+                                                   (int)POTR_TRACE_DISCARD_MALFORMED);
+                    first_rc = POTR_ERR_PROTOCOL;
+                }
+
+                if (first_rc != POTR_OK)
                 {
                     cplat_local_lock_unlock(ctx->tcp_recv_mutex);
                     cplat_local_lock_unlock(ctx->session_establish_mutex);
@@ -914,10 +938,24 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
                 return;
             }
 
-            if (pkt.service_id != ctx->service.service_id ||
-                thread_recv_authenticate_packet(ctx, &pkt, ctx->tcp_first_pkt_buf[path_idx], "tcp_accept", path_idx) !=
-                    POTR_OK)
+            /*
+             * 最初のフレームは、採用した場合は受信スレッドが処理する時点で記録する。
+             * ここでは、接続を公開せずに破棄する場合だけ、理由とともに記録する。
+             */
+            if (pkt.service_id != ctx->service.service_id)
             {
+                first_discard = (int)POTR_TRACE_DISCARD_SERVICE_MISMATCH;
+            }
+            else if (thread_recv_authenticate_packet(ctx, &pkt, ctx->tcp_first_pkt_buf[path_idx], "tcp_accept",
+                                                     path_idx) != POTR_OK)
+            {
+                first_discard = (int)POTR_TRACE_DISCARD_AUTHENTICATION;
+            }
+
+            if (first_discard != (int)POTR_TRACE_RESULT_OK)
+            {
+                potr_internal_trace_point_recv(ctx, path_idx, ctx->tcp_first_pkt_buf[path_idx], pkt_len, &pkt, NULL,
+                                               first_discard);
                 cplat_local_lock_unlock(ctx->tcp_recv_mutex);
                 cplat_local_lock_unlock(ctx->session_establish_mutex);
                 close_unpublished_tcp_conn(conn, watch);
@@ -933,6 +971,8 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
                            "connect_thread[service_id=%" PRId64 " path=%d]: "
                            "old session rejected (known_id=%u pkt_id=%u)",
                            ctx->service.service_id, path_idx, ctx->tcp_accepted_session_id, pkt.session_id);
+                potr_internal_trace_point_recv(ctx, path_idx, ctx->tcp_first_pkt_buf[path_idx], pkt_len, &pkt, NULL,
+                                               (int)POTR_TRACE_DISCARD_SESSION);
                 cplat_local_lock_unlock(ctx->tcp_recv_mutex);
                 cplat_local_lock_unlock(ctx->session_establish_mutex);
                 close_unpublished_tcp_conn(conn, watch);
@@ -946,6 +986,8 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
 
             if (thread_recv_replay_packet(&ctx->replay_window, &pkt, ctx->tcp_first_pkt_buf[path_idx]) != POTR_OK)
             {
+                potr_internal_trace_point_recv(ctx, path_idx, ctx->tcp_first_pkt_buf[path_idx], pkt_len, &pkt, NULL,
+                                               (int)POTR_TRACE_DISCARD_REPLAY);
                 cplat_local_lock_unlock(ctx->tcp_recv_mutex);
                 cplat_local_lock_unlock(ctx->session_establish_mutex);
                 close_unpublished_tcp_conn(conn, watch);

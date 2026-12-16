@@ -76,7 +76,7 @@ Table: 設定検証・開始系 API の主な戻り値一覧
 | 結果コード | 意味 | 返す主な API |
 |---|---|---|
 | `POTR_OK` | 成功 | 全 API |
-| `POTR_ERR_INVALID_ARGUMENT` | NULL ポインター、未定義の役割、役割とコールバックの組み合わせ、未定義のフラグや予約値の誤り | 7 関数すべて |
+| `POTR_ERR_INVALID_ARGUMENT` | NULL ポインター、未定義の役割、役割とコールバックの組み合わせ、未定義のフラグや予約値の誤り、`potr_service_open()` の第 6 引数 (通信記録の専用ファイルのパス) の誤り | 7 関数すべて |
 | `POTR_ERR_INVALID_CONFIG` | 設定ファイルの内容、設定構造体の値、または証明書と鍵の形式・組み合わせの誤り | `potr_trace_config_path_derive()` 以外の 6 関数 (`potr_config_list_service_ids()` は構文とルート構造のみ) |
 | `POTR_ERR_UNSUPPORTED` | 未対応の通信種別 | `potr_service_open()`、`potr_service_open_from_config()` |
 | `POTR_ERR_NOT_FOUND` | 指定したサービス ID が設定ファイルに存在しない | `potr_service_open_from_config()`、`potr_service_get_type()` |
@@ -94,10 +94,10 @@ Table: porter API のスレッド セーフ性一覧
 
 | API | スレッド セーフ | 備考 |
 |---|---|---|
-| `potr_service_open()` | はい | 複数スレッドから並行してハンドルを取得可 (低レベル API) |
+| `potr_service_open()` | はい | 複数スレッドから並行してハンドルを取得可 (低レベル API)。第 6 引数のパスは呼び出し中だけ参照する |
 | `potr_service_open_from_config()` | はい (条件付き) | JSONC 解析はスレッドごとに独立した状態を使い、ほかの解析 (cJSON の直接解析を含む) と並行実行可。ロード後に `cJSON_InitHooks()` を呼ばないこと |
 | `potr_service_send()` | はい (条件付き) | 同一ハンドルへの並行送信、close との並行呼び出し可 |
-| `potr_service_close()` | はい (条件付き) | 受付済み操作と通知の完了を待つ。同一コールバック内からは拒否 |
+| `potr_service_close()` | はい (条件付き) | 受付済み操作と通知の完了を待つ。同一コールバック内からは拒否。通信記録を利用するサービスでは、記録の書き出しを最長 2 秒待つ |
 | `potr_peer_disconnect()` | はい (条件付き) | close との並行呼び出しと、コールバック内からの呼び出し可 |
 | `potr_tracer_get()` | はい | 生成失敗後は次の呼び出しで再試行し、成功後は同じ共有ハンドルを返す。NULL の場合は設定と開始を行わず、後で再取得する。cplat の終了処理と並行して porter を使うスレッドを残さないこと。終了処理の前に取得したハンドルを終了処理の開始後に使わないこと |
 | `potr_service_get_type()` | はい (条件付き) | JSONC 解析はスレッドごとに独立した状態を使い、ほかの解析 (cJSON の直接解析を含む) と並行実行可。ロード後に `cJSON_InitHooks()` を呼ばないこと |
@@ -130,10 +130,41 @@ Table: サービス開始 API の入力と用途の使い分け
 
 | API | 入力 | 用途 |
 |---|---|---|
-| `potr_service_open()` | `potr_global_config` + `potr_service_def` 構造体 | テストやプログラム的な設定構築。構成ファイル不要 |
+| `potr_service_open()` | `potr_global_config` + `potr_service_def` 構造体 + 通信記録の専用ファイルのパス | テストやプログラム的な設定構築。構成ファイル不要 |
 | `potr_service_open_from_config()` | 構成ファイル パス + service_id | 構成ファイル ベースの既存フロー。後方互換 |
 
-`potr_service_open_from_config()` の実装は構成ファイルを解析して構造体を構築し、`potr_service_open()` に委譲します。
+`potr_service_open_from_config()` の実装は構成ファイルを解析して構造体を構築し、`potr_service_open()` と同じ処理でサービスを開きます。
+
+#### potr_service_open() の第 6 引数 (通信記録の専用ファイルのパス)
+
+`potr_service_open()` は 6 引数です。
+
+```c
+int potr_service_open(const potr_global_config *global, const potr_service_def *service, potr_role role,
+                      potr_recv_fn callback, potr_context **handle, const char *trace_config_path);
+```
+
+第 6 引数には、[通信記録](functional-spec/trace.md) の専用ファイルのパスを渡します。
+
+Table: potr_service_open() の第 6 引数の値と結果
+
+| 値 | 結果 |
+| --- | --- |
+| `NULL` | サービスを開き、そのサービスでは通信記録を利用しません。 |
+| 空文字列、OS が扱えない長さのパス | 呼び出し方の誤りとして `POTR_ERR_INVALID_ARGUMENT` を返し、サービスを開きません。 |
+| 相対パス | プロセスのカレント ディレクトリを基準にします。 |
+
+OS が扱える長さは、終端のヌル文字を含めて cplat の `PLATFORM_PATH_MAX` に収まる長さです。  
+パスの文字列は呼び出し中だけ参照し、porter が複製して保持します。  
+指定したパスに専用ファイルがない場合と、専用ファイルを解析できない場合も、サービスを開くことは成功します。
+
+`potr_service_open_from_config()` は 5 引数のままで、専用ファイルのパスを構成ファイルのパスから導きます (`potr_trace_config_path_derive()` と同じ規則)。  
+導いたパスが OS の扱える長さを超える場合は、サービスを開くことを成功させ、通信記録を利用せず、理由を `WARNING` のトレースに 1 回残します。
+
+5 引数の `potr_service_open()` の呼び出しとは、ソースとバイナリのどちらにも互換性がありません。次の手順で移行してください。
+
+1. `potr_service_open()` の呼び出しに第 6 引数を加えます。通信記録を利用しない場合は `NULL` を渡します。
+2. 呼び出し元を、6 引数の宣言を持つヘッダーで再コンパイルし、同じ版の `libporter` とともに配布します。
 
 #### potr_service_def の証明書方式設定
 
@@ -176,6 +207,15 @@ TCP でどの path にも書き込めなかった場合は `POTR_ERR_DISCONNECTE
 TCP の FIN 待機失敗で資源回収を完了した場合は、ハンドルは終了済みです。  
 TCP 通信種別では、close 開始時に `tcp_close_timeout` から 1 つの絶対期限を決定し、受付済み API の通信待機の回収、送信キューの排出、FIN の送信、および FIN_ACK の待機で同じ期限を共有します (段階の移行や再試行で期限を延長しません)。期限を超過した場合は、送信キューの中断と未送信データの破棄、通信待機の解除を行い、参照とスレッドをすべて回収してから `POTR_ERR_TIMEOUT` を返します。`tcp_close_timeout` が 0 の場合も、同じ期限で各待機を打ち切り、使用中の資源を回収前に解放しません。  
 TCP 通信種別で close 開始時に相手端の正常な FIN を受理済みの場合は FIN を送らず、相手 FIN 受理後に DATA を送信していなければ `POTR_OK`、送信していれば `POTR_ERR_DISCONNECTED` を返します。FIN_ACK 待機中に全パスが切断された場合もタイムアウトを待たずに復帰し、相手 FIN 受理済みなら受理後の DATA 送信の有無で、未受理なら現セッションの送信済みデータの有無で `POTR_OK` または `POTR_ERR_DISCONNECTED` を返します。
+
+通信記録を利用するサービスの close は、通信スレッド (送信、受信、ヘルス チェック、接続) の停止後に新しい記録の受付を終え、受付済みの記録の書き出しを待ちます。FIN と FIN_ACK も記録に残ります。
+
+- 書き出しを待つ時間は最大 1 秒です。1 秒たっても書き終わらない記録は捨て、捨てた件数を記録ファイルとトレースに残します。
+- 記録を捨てた後、書き出しを担うスレッドの終了をさらに最大 1 秒待ちます。close が通信記録のために待つ時間は、サービス 1 つあたり最長 2 秒です。複数のサービスを順に閉じると、所要時間は足し合わされます (出力先が止まった 10 個のサービスを順に閉じると最長 20 秒)。
+- 記録の終了の失敗は close の戻り値に反映しません。戻り値は通信の結果だけで決まります。
+- 2 秒たっても書き出しを担うスレッドが終わらない場合 (出力先への書き込みが戻らない場合など) は、close はそのスレッドを切り離して戻ります。切り離したスレッドは、書き込みが戻った後に残りの記録を捨てて終わります。
+- 切り離したスレッドは `libporter` への参照を保持するため、利用側が `libporter` をアンロードしても、スレッドが終わるまでライブラリがメモリに残る場合があります。アンロードの前の待ち合わせは不要です。
+- 切り離したスレッドが残ったままプロセスが終了する場合、プロセスの終了はスレッドを待ちません。記録ファイルは読み出せる最後の完全な記録までになり、未出力の記録は失われます。
 
 通知領域と通信資源は close で回収します。  
 古いハンドルを識別する軽量な制御情報はライブラリの存続中保持するため、その保持量は累計 open 数に比例します。  

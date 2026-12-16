@@ -13,6 +13,7 @@
 #include <porter/potr_path_event.h>
 #include <porter/infra/potr_send_queue.h>
 #include <porter/infra/potr_socket_io.h>
+#include <porter/trace/trace_recorder.h>
 
 /** 登録表のエントリの状態。 */
 typedef enum handle_entry_state
@@ -316,6 +317,9 @@ int potr_internal_handle_begin_close(potr_context *handle, potr_context **ctx)
          */
         entry->state = HANDLE_STATE_CLOSING;
         cplat_atomic_store_i32(&target->close_requested, 1, CPLAT_MEMORY_ORDER_RELEASE);
+
+        /* サービスを閉じる操作の開始後は、記録による送出の抑制を行わない (受付済み API の回収を妨げない)。 */
+        potr_internal_trace_recorder_begin_close(target->trace_recorder);
 
         if (is_tcp_type(target->service.type))
         {

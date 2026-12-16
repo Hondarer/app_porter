@@ -34,6 +34,7 @@
 #include <porter/infra/potr_trace.h>
 #include <porter/infra/potr_result.h>
 #include <porter/infra/potr_socket_io.h>
+#include <porter/trace/trace_point.h>
 #include <cplat/net/byteorder.h>
 #include <cplat/net/socket.h>
 
@@ -687,6 +688,8 @@ static int tcp_write_ping_locked(potr_context *ctx, int path_idx, int force)
     }
 
     send_result = potr_internal_tcp_send_all_locked(ctx, path_idx, wire_buf, wire_len, NULL, &detail);
+    potr_internal_trace_point_send(ctx, path_idx, &ping_pkt, wire_buf, wire_len, NULL, send_result, 0);
+
     if (send_result != POTR_OK)
     {
         return send_result;
@@ -826,6 +829,7 @@ static void health_thread_func(void *arg)
                 for (k = 0; k < (int)POTR_MAX_PATH; k++)
                 {
                     uint8_t wire_buf[POTR_PACKET_HEADER_SIZE + POTR_MAX_PATH + POTR_CRYPTO_TAG_SIZE];
+                    int peer_send_result;
 
                     if (endpoint_is_unset(&ctx->peers[i].dest_addr[k]))
                     {
@@ -841,9 +845,12 @@ static void health_thread_func(void *arg)
 
                     /*
                      * PING は次の周期に送り直し、届かない状態が続く経路は相手のヘルス チェックのタイムアウトで検出するため、
-                     * 戻り値は明示的に破棄する。
+                     * 戻り値は記録にだけ使う。
                      */
-                    (void)potr_internal_udp_sendto(ctx, k, wire_buf, wire_len, &ctx->peers[i].dest_addr[k], NULL);
+                    peer_send_result =
+                        potr_internal_udp_sendto(ctx, k, wire_buf, wire_len, &ctx->peers[i].dest_addr[k], NULL);
+                    potr_internal_trace_point_send(ctx, k, &ping_pkt, wire_buf, wire_len, &ctx->peers[i].dest_addr[k],
+                                                   peer_send_result, 0);
                 }
 
                 POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "health[service_id=%" PRId64 "]: PING peer=%u seq=%u",
@@ -938,6 +945,8 @@ static void health_thread_func(void *arg)
                 }
 
                 send_ret = potr_internal_udp_sendto(ctx, k, wire_buf, wire_len, &ctx->dest_addr[k], NULL);
+                potr_internal_trace_point_send(ctx, k, &ping_pkt, wire_buf, wire_len, &ctx->dest_addr[k], send_ret, 0);
+
                 if (send_ret == POTR_OK)
                 {
                     sent_any = 1;

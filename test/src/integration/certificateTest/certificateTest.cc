@@ -59,16 +59,16 @@ TEST_P(certificateTest, sends_data_after_mutual_authentication)
     delivered.store(0U);
     connected_peer.store(POTR_PEER_NA);
     // [状態確認] - 受信側のサービスが開くこと。
-    ASSERT_EQ(POTR_OK,
-              potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, receive_data, &receiving.value));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, receive_data,
+                                         &receiving.value, nullptr));
     potr_recv_fn sender_callback = nullptr;
     if (sender.definition.type == POTR_TYPE_UNICAST_BIDIR || sender.definition.type == POTR_TYPE_TCP_BIDIR)
     {
         sender_callback = receive_data;
     }
     // [状態確認] - 送信側のサービスが開くこと。
-    ASSERT_EQ(POTR_OK,
-              potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, sender_callback, &sending.value));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, sender_callback, &sending.value,
+                                         nullptr));
 
     // Pre-Assert
     // Act

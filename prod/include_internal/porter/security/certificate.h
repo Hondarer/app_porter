@@ -103,7 +103,9 @@ extern "C"
  *  @param[in]      socket 登録済みの接続ソケット。
  *  @param[in]      watch `socket` の登録オブジェクト。TCP 認証では NULL は不可です。
  *  @param[in]      cancel 接続管理用の解除オブジェクト。NULL 可。
+ *  @param[in]      path_idx 認証に使う接続の経路の番号。通信記録に使います。
  *  @param[in]      first 先読みした HANDSHAKE。クライアントは NULL。
+ *  @param[in]      first_wire `first` を解析した通信時の表現の先頭。通信記録に使います。`first` が NULL の場合は NULL。
  *  @return         成功は POTR_OK、認証・形式不正は POTR_ERR_PROTOCOL、解除は POTR_ERR_CANCELED、
  *                  期限切れは POTR_ERR_TIMEOUT、EOF は POTR_ERR_EOF、通信失敗は POTR_ERR_IO。
  *                  NULL のサービスは POTR_ERR_INVALID_ARGUMENT。
@@ -111,7 +113,8 @@ extern "C"
  *                  サーバーは session_establish_mutex も保持します。内部で認証操作を直列化します。
  */
     int potr_internal_certificate_connect(potr_context *ctx, cplat_socket socket, cplat_socket_watch *watch,
-                                          cplat_socket_wait_cancel *cancel, const potr_packet *first);
+                                          cplat_socket_wait_cancel *cancel, int path_idx, const potr_packet *first,
+                                          const uint8_t *first_wire);
 #ifdef __cplusplus
 }
 #endif

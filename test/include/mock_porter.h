@@ -22,7 +22,10 @@ extern "C"
 #include <porter/thread/potr_health_thread.h>
 #include <porter/thread/potr_recv_thread.h>
 #include <porter/thread/potr_send_thread.h>
+#include <porter/trace/trace_point.h>
+#include <porter/trace/trace_recorder.h>
 #include "../../prod/libsrc/porter/api/api_context_cleanup.h"
+#include "../../prod/libsrc/porter/api/api_open_internal.h"
 #include "../../prod/libsrc/porter/api/api_open_paths.h"
 #include "../../prod/libsrc/porter/api/api_open_paths_common.h"
 #include "../../prod/libsrc/porter/api/api_open_paths_udp.h"
@@ -41,6 +44,13 @@ extern "C"
 
 #if defined(COMPILER_MSVC)
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_certificate_connect")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_trace_recorder_create")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_trace_recorder_get_capture")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_trace_recorder_record")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_trace_recorder_begin_close")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_trace_recorder_close")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_trace_point_record_send")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_trace_point_record_recv")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_certificate_key")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_certificate_tick")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_certificate_receive")
@@ -58,6 +68,7 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_api_context_dispose_resources")
     #pragma comment(linker, "/INCLUDE:_mock_impl_api_context_dispose_tcp_sync")
     #pragma comment(linker, "/INCLUDE:_mock_impl_api_open_paths_by_type")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_api_service_open_validated")
     #pragma comment(linker, "/INCLUDE:_mock_impl_api_setup_dest_addr")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_callback_emit")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_callback_mutex_dispose")
@@ -237,6 +248,9 @@ class Mock_porter
     MOCK_METHOD(void, api_context_dispose_resources, (potr_context * ctx));
     MOCK_METHOD(void, api_context_dispose_tcp_sync, (potr_context * ctx));
     MOCK_METHOD(int, api_open_paths_by_type, (potr_context * ctx, potr_role role));
+    MOCK_METHOD(int, api_service_open_validated,
+                (const potr_global_config *global, const potr_service_def *service, potr_role role,
+                 potr_recv_fn callback, potr_context **handle, const char *trace_config_path));
     MOCK_METHOD(int, api_setup_dest_addr, (potr_context * ctx, potr_role role));
     MOCK_METHOD(void, potr_internal_callback_emit,
                 (potr_context * ctx, potr_peer_id peer_id, potr_event event, const void *data, size_t len));
@@ -500,7 +514,24 @@ class Mock_porter
 
     MOCK_METHOD(int, potr_internal_certificate_connect,
                 (potr_context * ctx, cplat_socket socket, cplat_socket_watch *watch, cplat_socket_wait_cancel *cancel,
-                 const potr_packet *first));
+                 int path_idx, const potr_packet *first, const uint8_t *first_wire));
+
+    // 通信記録
+    MOCK_METHOD(int, potr_internal_trace_recorder_create,
+                (const char *trace_path, int64_t service_id, potr_type type,
+                 potr_internal_trace_recorder **recorder_out));
+    MOCK_METHOD(int, potr_internal_trace_recorder_get_capture,
+                (const potr_internal_trace_recorder *recorder, potr_internal_trace_capture *capture_out));
+    MOCK_METHOD(void, potr_internal_trace_recorder_record,
+                (potr_internal_trace_recorder * recorder, const potr_internal_trace_record *record));
+    MOCK_METHOD(void, potr_internal_trace_recorder_begin_close, (potr_internal_trace_recorder * recorder));
+    MOCK_METHOD(void, potr_internal_trace_recorder_close, (potr_internal_trace_recorder * recorder));
+    MOCK_METHOD(void, potr_internal_trace_point_record_send,
+                (potr_context * ctx, int path_idx, const potr_packet *plain_packet, const uint8_t *wire,
+                 size_t wire_len, const cplat_ipv4_endpoint *endpoint, int send_result, int retransmit));
+    MOCK_METHOD(void, potr_internal_trace_point_record_recv,
+                (potr_context * ctx, int path_idx, const uint8_t *wire, size_t wire_len, const potr_packet *packet,
+                 const cplat_ipv4_endpoint *endpoint, int result));
 
     // Auth mock methods
     MOCK_METHOD(int, potr_internal_auth_credentials_create,

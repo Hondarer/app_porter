@@ -29,6 +29,7 @@
 #include <porter/infra/potr_trace.h>
 #include <porter/infra/potr_result.h>
 #include <porter/infra/potr_socket_io.h>
+#include <porter/trace/trace_point.h>
 #include <porter/thread/potr_connect_thread.h>
 #include <porter/thread/potr_connected_threads.h>
 #include <porter/thread/potr_recv_thread.h>
@@ -292,6 +293,9 @@ cplat_socket thread_connect_with_timeout(potr_context *ctx, const int path_idx, 
         cplat_socket_close(sock);
         return CPLAT_INVALID_SOCKET;
     }
+
+    /* 接続の相手を、通信記録の記録点が読める形で保持する。 */
+    potr_internal_trace_point_set_tcp_peer(ctx, path_idx, &addr);
 
     *watch_out = watch;
 

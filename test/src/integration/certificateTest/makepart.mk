@@ -5,6 +5,7 @@ ADD_SRCS += $(wildcard $(MYAPP_DIR)/prod/libsrc/porter/infra/*.c)
 ADD_SRCS += $(wildcard $(MYAPP_DIR)/prod/libsrc/porter/protocol/*.c)
 ADD_SRCS += $(wildcard $(MYAPP_DIR)/prod/libsrc/porter/security/*.c)
 ADD_SRCS += $(wildcard $(MYAPP_DIR)/prod/libsrc/porter/thread/*.c)
+ADD_SRCS += $(wildcard $(MYAPP_DIR)/prod/libsrc/porter/trace/*.c)
 LIBS := mock_openssl cplat cjson_app mock_libc
 INCDIR += $(MYAPP_DIR)/test/include
 INCDIR += $(MYAPP_DIR)/prod/libsrc/porter/api

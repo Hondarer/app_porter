@@ -1622,7 +1622,7 @@ static bool run_p1_or_p5(const Options &opt, std::vector<RunMetrics> *out_runs, 
         potr_context *receiver = nullptr;
         potr_context *sender = nullptr;
 
-        int rc = potr_service_open(&global, &def, POTR_ROLE_RECEIVER, p1_receiver_cb, &receiver);
+        int rc = potr_service_open(&global, &def, POTR_ROLE_RECEIVER, p1_receiver_cb, &receiver, nullptr);
         if (rc != POTR_OK)
         {
             std::fprintf(stderr, "[%s] run=%u stage=open_receiver err=%d (%s)\n", tag, r + 1U, rc, potr_err_name(rc));
@@ -1631,7 +1631,7 @@ static bool run_p1_or_p5(const Options &opt, std::vector<RunMetrics> *out_runs, 
         }
 
         const potr_recv_fn sender_cb = (is_tcp && tcp_bidir) ? p1_sender_cb : nullptr;
-        rc = potr_service_open(&global, &def, POTR_ROLE_SENDER, sender_cb, &sender);
+        rc = potr_service_open(&global, &def, POTR_ROLE_SENDER, sender_cb, &sender, nullptr);
         if (rc != POTR_OK)
         {
             std::fprintf(stderr, "[%s] run=%u stage=open_sender err=%d (%s)\n", tag, r + 1U, rc, potr_err_name(rc));
@@ -2204,7 +2204,7 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
 
         potr_service_def srv_def = make_service_def(1LL, POTR_TYPE_UNICAST_BIDIR_N1, port, 0U, "", "127.0.0.1");
         srv_def.max_peers = opt.clients;
-        int rc = potr_service_open(&global, &srv_def, POTR_ROLE_RECEIVER, p2_server_cb, &ctx.server);
+        int rc = potr_service_open(&global, &srv_def, POTR_ROLE_RECEIVER, p2_server_cb, &ctx.server, nullptr);
         if (rc != POTR_OK)
         {
             std::fprintf(stderr, "[P2] run=%u stage=open_server err=%d (%s)\n", r + 1U, rc, potr_err_name(rc));
@@ -2264,7 +2264,7 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         for (uint32_t c = 0U; c < opt.clients; ++c)
         {
             potr_service_def cdef = make_service_def(1LL, POTR_TYPE_UNICAST_BIDIR, port, 0U, "127.0.0.1", "127.0.0.1");
-            rc = potr_service_open(&global, &cdef, POTR_ROLE_SENDER, p2_client_cb, &client_handles[c]);
+            rc = potr_service_open(&global, &cdef, POTR_ROLE_SENDER, p2_client_cb, &client_handles[c], nullptr);
             if (rc != POTR_OK)
             {
                 std::fprintf(stderr, "[P2] run=%u stage=open_client_%u err=%d (%s)\n", r + 1U, c, rc,
@@ -2756,14 +2756,14 @@ static bool run_p3(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
 
         potr_context *receiver = nullptr;
         potr_context *sender = nullptr;
-        int rc = potr_service_open(&global, &def, POTR_ROLE_RECEIVER, p3_receiver_cb, &receiver);
+        int rc = potr_service_open(&global, &def, POTR_ROLE_RECEIVER, p3_receiver_cb, &receiver, nullptr);
         if (rc != POTR_OK)
         {
             std::fprintf(stderr, "[P3] run=%u stage=open_receiver err=%d (%s)\n", r + 1U, rc, potr_err_name(rc));
             s_p3_context = nullptr;
             return false;
         }
-        rc = potr_service_open(&global, &def, POTR_ROLE_SENDER, nullptr, &sender);
+        rc = potr_service_open(&global, &def, POTR_ROLE_SENDER, nullptr, &sender, nullptr);
         if (rc != POTR_OK)
         {
             std::fprintf(stderr, "[P3] run=%u stage=open_sender err=%d (%s)\n", r + 1U, rc, potr_err_name(rc));
@@ -3127,7 +3127,7 @@ static bool run_p4(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
             potr_context *receiver = nullptr;
             potr_context *sender = nullptr;
 
-            int rc = potr_service_open(&global, &def, POTR_ROLE_RECEIVER, p4_recv_cb, &receiver);
+            int rc = potr_service_open(&global, &def, POTR_ROLE_RECEIVER, p4_recv_cb, &receiver, nullptr);
             if (rc != POTR_OK)
             {
                 std::fprintf(stderr, "[P4] run=%u cycle=%u stage=open_receiver err=%d (%s)\n", r + 1U, c, rc,
@@ -3136,7 +3136,7 @@ static bool run_p4(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                 return false;
             }
             const potr_recv_fn scb = (is_tcp && tcp_bidir) ? p4_send_cb : nullptr;
-            rc = potr_service_open(&global, &def, POTR_ROLE_SENDER, scb, &sender);
+            rc = potr_service_open(&global, &def, POTR_ROLE_SENDER, scb, &sender, nullptr);
             if (rc != POTR_OK)
             {
                 std::fprintf(stderr, "[P4] run=%u cycle=%u stage=open_sender err=%d (%s)\n", r + 1U, c, rc,
@@ -3504,7 +3504,8 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
 
         for (uint32_t idx = 0U; idx < receivers; ++idx)
         {
-            const int rc = potr_service_open(&global, &def, POTR_ROLE_RECEIVER, kP6Callbacks[idx], &recv_handles[idx]);
+            const int rc =
+                potr_service_open(&global, &def, POTR_ROLE_RECEIVER, kP6Callbacks[idx], &recv_handles[idx], nullptr);
             if (rc != POTR_OK)
             {
                 std::fprintf(stderr, "[P6] run=%u stage=open_receiver_%u err=%d (%s)\n", r + 1U, idx, rc,
@@ -3514,7 +3515,7 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
             }
         }
 
-        const int open_s_rc = potr_service_open(&global, &def, POTR_ROLE_SENDER, nullptr, &sender);
+        const int open_s_rc = potr_service_open(&global, &def, POTR_ROLE_SENDER, nullptr, &sender, nullptr);
         if (open_s_rc != POTR_OK)
         {
             std::fprintf(stderr, "[P6] run=%u stage=open_sender err=%d (%s)\n", r + 1U, open_s_rc,
@@ -4063,7 +4064,7 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         apply_global_config_overrides(&global, opt.config_overrides);
         potr_service_def def = make_service_def(kP7ServiceId, POTR_TYPE_UNICAST_BIDIR_N1, port, 0U, "", "127.0.0.1");
         def.max_peers = opt.clients;
-        int ret = potr_service_open(&global, &def, POTR_ROLE_RECEIVER, p7_server_cb, &server);
+        int ret = potr_service_open(&global, &def, POTR_ROLE_RECEIVER, p7_server_cb, &server, nullptr);
         if (ret != POTR_OK)
         {
             std::fprintf(stderr, "[P7] stage=open_server err=%d (%s)\n", ret, potr_err_name(ret));
@@ -4078,7 +4079,7 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                 client_global.flow_control_capacity = opt.stalled_capacity;
             }
             def = make_service_def(kP7ServiceId, POTR_TYPE_UNICAST_BIDIR, port, 0U, "127.0.0.1", "127.0.0.1");
-            ret = potr_service_open(&client_global, &def, POTR_ROLE_SENDER, kP7Callbacks[idx], &handles[idx]);
+            ret = potr_service_open(&client_global, &def, POTR_ROLE_SENDER, kP7Callbacks[idx], &handles[idx], nullptr);
             if (ret != POTR_OK)
             {
                 std::fprintf(stderr, "[P7] stage=open_client_%u err=%d (%s)\n", idx, ret, potr_err_name(ret));

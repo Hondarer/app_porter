@@ -31,6 +31,7 @@
 #include <porter/thread/potr_health_thread.h>
 #include <porter/thread/potr_recv_thread.h>
 #include <porter/infra/potr_socket_io.h>
+#include <porter/trace/trace_point.h>
 #include <porter/infra/potr_trace.h>
 #include <cplat/net/byteorder.h>
 #include <cplat/net/endpoint.h>
@@ -94,7 +95,7 @@ static_assert(POTR_SEQNUM_HALF_SPACE == (1UL << 31), "porter: POTR_SEQNUM_HALF_S
 static_assert(RECV_TCP_POLL_INTERVAL_MS > 0U, "porter: RECV_TCP_POLL_INTERVAL_MS must be positive");
 
 static int check_service_replay(potr_context *ctx, const potr_packet *packet, const uint8_t *wire_header);
-static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t *wire_hdr,
+static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t *wire_hdr, size_t wire_len,
                              const cplat_ipv4_endpoint *sender_addr, int path_idx);
 static int sender_handle_packet(thread_recv_slot *slot, const potr_packet *pkt);
 static void recv_thread_func(void *arg);
@@ -285,9 +286,10 @@ static int check_service_replay(potr_context *ctx, const potr_packet *packet, co
 
 /*
  * N:1 モード: 受信パケットをピアごとにディスパッチして処理する。
- * wire_hdr は認証検証用の受信 wire 先頭 (ヘッダー部)。
+ * wire_hdr は認証検証用の受信 wire 先頭 (ヘッダー部)、wire_len は受信したデータグラムの長さ。
+ * 受信検証の結果が決まった時点 (破棄する直前、またはピアの処理へ渡す直前) に、通信記録へ 1 件渡す。
  */
-static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t *wire_hdr,
+static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t *wire_hdr, size_t wire_len,
                              const cplat_ipv4_endpoint *sender_addr, int path_idx)
 {
     potr_internal_peer_context *peer = NULL;
@@ -298,6 +300,8 @@ static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t 
 
     if (thread_recv_authenticate_packet(ctx, pkt, wire_hdr, "recv", -1) != POTR_OK)
     {
+        potr_internal_trace_point_recv(ctx, path_idx, wire_hdr, wire_len, pkt, sender_addr,
+                                       (int)POTR_TRACE_DISCARD_AUTHENTICATION);
         cplat_local_lock_unlock(ctx->peers_mutex);
         return;
     }
@@ -310,6 +314,8 @@ static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t 
     /* 通知キューの容量超過で切断した相手は、占有量が解除のしきい値を下回るまで、新しいピアとして登録しない。 */
     if (peer == NULL && potr_internal_flow_control_refused(ctx, POTR_PEER_NA, pkt->session_id, &pkt_session_ts) != 0)
     {
+        potr_internal_trace_point_recv(ctx, path_idx, wire_hdr, wire_len, pkt, sender_addr,
+                                       (int)POTR_TRACE_DISCARD_REFUSED);
         cplat_local_lock_unlock(ctx->peers_mutex);
         return;
     }
@@ -322,6 +328,8 @@ static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t 
         if (cplat_monotonic_time_now(&now) == CPLAT_OK &&
             potr_internal_flow_control_slow_peer_rejected_locked(ctx, pkt->session_id, &pkt_session_ts, now) != 0)
         {
+            potr_internal_trace_point_recv(ctx, path_idx, wire_hdr, wire_len, pkt, sender_addr,
+                                           (int)POTR_TRACE_DISCARD_REFUSED);
             cplat_local_lock_unlock(ctx->peers_mutex);
             return;
         }
@@ -363,16 +371,22 @@ static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t 
 
     if (peer == NULL)
     {
+        potr_internal_trace_point_recv(ctx, path_idx, wire_hdr, wire_len, pkt, sender_addr,
+                                       (int)POTR_TRACE_DISCARD_SESSION);
         cplat_local_lock_unlock(ctx->peers_mutex);
         return; /* max_peers 超過または初回受理対象外 */
     }
 
     if (thread_recv_replay_packet(&peer->replay_window, pkt, wire_hdr) != POTR_OK)
     {
+        potr_internal_trace_point_recv(ctx, path_idx, wire_hdr, wire_len, pkt, sender_addr,
+                                       (int)POTR_TRACE_DISCARD_REPLAY);
         cplat_local_lock_unlock(ctx->peers_mutex);
         return;
     }
 
+    /* 受信検証を通過した。ピアの処理が返送や再送を送出する前に記録する。 */
+    potr_internal_trace_point_recv(ctx, path_idx, wire_hdr, wire_len, pkt, sender_addr, (int)POTR_TRACE_RESULT_OK);
     thread_recv_slot_init_peer(&peer_slot, ctx, peer);
 
     if (is_new_peer)
@@ -704,9 +718,15 @@ static void recv_thread_func(void *arg)
                 continue;
             }
 
+            /*
+             * 以降は、受信検証の結果が決まった時点 (破棄する直前、または種別ごとの処理へ渡す直前) に、
+             * データグラム 1 個につき 1 件を通信記録へ渡す。
+             */
             if (recv_len == 0U)
             {
                 /* 0 [byte] の UDP データグラムは EOF とせず、パケット長の検査として破棄する。 */
+                potr_internal_trace_point_recv(ctx, i, buf, recv_len, NULL, &sender_addr,
+                                               (int)POTR_TRACE_DISCARD_MALFORMED);
                 continue;
             }
 
@@ -714,6 +734,8 @@ static void recv_thread_func(void *arg)
             {
                 POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "recv[service_id=%" PRId64 "]: packet parse failed (len=%zu)",
                            ctx->service.service_id, recv_len);
+                potr_internal_trace_point_recv(ctx, i, buf, recv_len, NULL, &sender_addr,
+                                               (int)POTR_TRACE_DISCARD_MALFORMED);
                 continue;
             }
 
@@ -722,14 +744,19 @@ static void recv_thread_func(void *arg)
                 POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
                            "recv[service_id=%" PRId64 "]: ignored packet for service_id=%" PRId64 "",
                            ctx->service.service_id, pkt.service_id);
+                potr_internal_trace_point_recv(ctx, i, buf, recv_len, &pkt, &sender_addr,
+                                               (int)POTR_TRACE_DISCARD_SERVICE_MISMATCH);
                 continue;
             }
 
             if (!thread_recv_check_src_addr(ctx, &sender_addr))
             {
+                potr_internal_trace_point_recv(ctx, i, buf, recv_len, &pkt, &sender_addr,
+                                               (int)POTR_TRACE_DISCARD_SOURCE_MISMATCH);
                 continue;
             }
 
+            /* HANDSHAKE と KEY は、証明書の処理が結果とともに記録する。 */
             if (potr_internal_certificate_receive(ctx, &pkt, buf, &sender_addr, i) == POTR_OK)
             {
                 continue;
@@ -738,19 +765,26 @@ static void recv_thread_func(void *arg)
             /* ── N:1 モード: ピアごとにディスパッチ ── */
             if (ctx->is_multi_peer)
             {
-                n1_handle_packet(ctx, &pkt, buf, &sender_addr, i);
+                n1_handle_packet(ctx, &pkt, buf, recv_len, &sender_addr, i);
                 continue;
             }
 
             if (thread_recv_authenticate_packet(ctx, &pkt, buf, "recv", -1) != POTR_OK)
             {
+                potr_internal_trace_point_recv(ctx, i, buf, recv_len, &pkt, &sender_addr,
+                                               (int)POTR_TRACE_DISCARD_AUTHENTICATION);
                 continue;
             }
 
             if (check_service_replay(ctx, &pkt, buf) != POTR_OK)
             {
+                potr_internal_trace_point_recv(ctx, i, buf, recv_len, &pkt, &sender_addr,
+                                               (int)POTR_TRACE_DISCARD_REPLAY);
                 continue;
             }
+
+            /* 受信検証を通過した。種別ごとの処理が返送や再送を送出する前に記録する。 */
+            potr_internal_trace_point_recv(ctx, i, buf, recv_len, &pkt, &sender_addr, (int)POTR_TRACE_RESULT_OK);
 
             /* ── 送信者ロール: REPORT と NACK を処理 ── */
             if (ctx->role == POTR_ROLE_SENDER)
@@ -859,12 +893,18 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
                              uint16_t wire_payload_len, int path_idx, int replay_checked)
 {
     potr_packet pkt;
+    size_t wire_len = POTR_PACKET_HEADER_SIZE + (size_t)wire_payload_len;
 
-    /* パケットを解析する。 */
-    if (potr_internal_packet_parse(&pkt, buf, POTR_PACKET_HEADER_SIZE + wire_payload_len) != POTR_OK)
+    /*
+     * パケットを解析する。
+     * 以降は、受信検証の結果が決まった時点 (破棄する直前、または種別ごとの処理へ渡す直前) に、
+     * フレーム 1 個につき 1 件を通信記録へ渡す。フレームを読み終えてから呼ばれるため、分割して読み取っても重複しない。
+     */
+    if (potr_internal_packet_parse(&pkt, buf, wire_len) != POTR_OK)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "tcp_recv[service_id=%" PRId64 "]: potr_internal_packet_parse failed",
                    ctx->service.service_id);
+        potr_internal_trace_point_recv(ctx, path_idx, buf, wire_len, NULL, NULL, (int)POTR_TRACE_DISCARD_MALFORMED);
         return POTR_ERR_PROTOCOL;
     }
 
@@ -873,11 +913,15 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "tcp_recv[service_id=%" PRId64 "]: service_id mismatch (%" PRId64 ")",
                    ctx->service.service_id, pkt.service_id);
+        potr_internal_trace_point_recv(ctx, path_idx, buf, wire_len, &pkt, NULL,
+                                       (int)POTR_TRACE_DISCARD_SERVICE_MISMATCH);
         return POTR_OK;
     }
 
     if (thread_recv_authenticate_packet(ctx, &pkt, buf, "tcp_recv", path_idx) != POTR_OK)
     {
+        potr_internal_trace_point_recv(ctx, path_idx, buf, wire_len, &pkt, NULL,
+                                       (int)POTR_TRACE_DISCARD_AUTHENTICATION);
         return POTR_OK;
     }
 
@@ -893,14 +937,19 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
         if (pkt.session_id != ctx->tcp_accepted_session_id ||
             session_ts_compare(&packet_session_ts, &ctx->tcp_accepted_session_ts) != 0)
         {
+            potr_internal_trace_point_recv(ctx, path_idx, buf, wire_len, &pkt, NULL, (int)POTR_TRACE_DISCARD_SESSION);
             return POTR_OK;
         }
     }
 
     if (!replay_checked && thread_recv_replay_packet(&ctx->replay_window, &pkt, buf) != POTR_OK)
     {
+        potr_internal_trace_point_recv(ctx, path_idx, buf, wire_len, &pkt, NULL, (int)POTR_TRACE_DISCARD_REPLAY);
         return POTR_OK;
     }
+
+    /* 受信検証を通過した。種別ごとの処理が FIN_ACK などを送出する前に記録する。 */
+    potr_internal_trace_point_recv(ctx, path_idx, buf, wire_len, &pkt, NULL, (int)POTR_TRACE_RESULT_OK);
 
     /* パケット種別に応じた処理を行う。 */
     if (pkt.flags & POTR_FLAG_FLOW_CONTROL)

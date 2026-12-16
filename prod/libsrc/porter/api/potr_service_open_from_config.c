@@ -16,6 +16,7 @@
 #include <cJSON.h>
 #include <cJSON_PatchCheck.h>
 
+#include <cplat/crt/stdlib.h>
 #include <cplat/runtime/memory_lock.h>
 
 #include <porter/porter_const.h>
@@ -26,6 +27,7 @@
 #include <porter/protocol/config_decode.h>
 #include <porter/protocol/config_document.h>
 #include <porter/protocol/config_report.h>
+#include <porter/protocol/config_trace.h>
 #include "api_open_internal.h"
 
 /* Doxygen コメントは、宣言に記載 */
@@ -37,6 +39,7 @@ int potr_service_open_from_config(const char *config_path, int64_t service_id, p
     potr_internal_config_service owned = {0};
     potr_internal_config_reporter reporter;
     cJSON *root = NULL;
+    char *trace_config_path = NULL;
     const char *config_label;
     uint32_t role_mask;
     int result;
@@ -118,7 +121,34 @@ int potr_service_open_from_config(const char *config_path, int64_t service_id, p
     }
 
     owned.document = root;
-    result = api_service_open_validated(&global, &owned.definition, role, callback, handle);
+
+    /*
+     * サービス設定のパスから、通信記録の専用ファイルのパスを導く。
+     * 導いたパスが OS の扱える長さを超える場合は、通信記録を利用せずにサービスを開き、理由を 1 回残す。
+     */
+    result = potr_internal_trace_config_derive_path(config_path, &trace_config_path);
+    if (result == POTR_ERR_INVALID_ARGUMENT)
+    {
+        POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                   "potr_service_open_from_config: service_id=%" PRId64
+                   " trace config path derived from '%s' is too long, packet trace is not used",
+                   service_id, config_path);
+        trace_config_path = NULL;
+        result = POTR_OK;
+    }
+
+    if (result == POTR_OK)
+    {
+        result = api_service_open_validated(&global, &owned.definition, role, callback, handle, trace_config_path);
+    }
+    else
+    {
+        POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
+                   "potr_service_open_from_config: service_id=%" PRId64 " config '%s' out of memory", service_id,
+                   config_path);
+    }
+
+    cplat_free(trace_config_path);
     potr_internal_config_service_dispose(&owned);
 
     cplat_secure_zero(&owned.definition,

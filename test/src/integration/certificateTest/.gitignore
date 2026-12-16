@@ -40,6 +40,8 @@
 /potr_socket_io.c
 /potr_tcp_control.c
 /potr_trace.c
+/potr_trace_config_path.c
+/potr_trace_config_validate_file.c
 /receiver_report.c
 /seqnum.c
 /thread_connect_prepare.c
@@ -51,4 +53,10 @@
 /thread_recv_slot.c
 /thread_recv_validate.c
 /thread_recv_window.c
+/trace_buffer.c
+/trace_file.c
+/trace_format.c
+/trace_monitor.c
+/trace_point.c
+/trace_recorder.c
 /window.c

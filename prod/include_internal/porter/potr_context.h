@@ -545,6 +545,9 @@ typedef struct potr_internal_health_send_state
     int has_last_valid_data_send;                 /**< 有効 DATA 送出時刻が設定済みか。 */
 } potr_internal_health_send_state;
 
+/** 通信記録の受付と書き出しを担う不透明型です。定義は porter/trace/trace_recorder.h にあります。 */
+struct potr_internal_trace_recorder;
+
 /**
  *  @brief  セッション コンテキスト構造体。potr_context の実体。
  *
@@ -912,6 +915,16 @@ struct potr_context
     potr_internal_path_thread_arg connect_args[POTR_MAX_PATH];  /**< connect/accept スレッド引数 (path ごと)。 */
     potr_internal_path_thread_arg tcp_recv_args[POTR_MAX_PATH]; /**< TCP 受信スレッド引数 (path ごと)。 */
     potr_internal_path_thread_arg health_args[POTR_MAX_PATH];   /**< TCP ヘルス チェック スレッド引数 (path ごと)。 */
+
+    /*
+     * 通信記録。
+     * trace_recorder は、サービスを開く処理が通信スレッドの起動前に設定し、サービスを閉じる処理が
+     * 通信スレッドと通知スレッドの停止後に破棄するため、スレッドの生存中は不変である。
+     */
+    struct potr_internal_trace_recorder
+        *trace_recorder; /**< 通信記録の recorder。専用ファイルのパスがないサービスでは NULL。 */
+    cplat_atomic_u64 trace_tcp_peer
+        [POTR_MAX_PATH]; /**< TCP の経路ごとの接続の相手 (上位にアドレス、下位 16 bit にポート。NBO の値)。 */
 };
 
 /* sequence と deadline payload を sequence-consistent に保ち、異なる atomic object 間の snapshot 整合性を保証します。 */

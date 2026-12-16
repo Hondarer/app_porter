@@ -120,9 +120,10 @@ TEST_F(porterSendRecvPathGroupReportTest, receiver_reports_select_reachable_grou
     // [状態確認] - 最優先経路の宛先を観測できること。
     ASSERT_EQ(CPLAT_OK, cplat_socket_bind(observer, &observer_address, nullptr));
     // [状態確認] - 2 経路の受信者を起動できること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &destination, POTR_ROLE_RECEIVER, report_test_receive, &receiver));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&global, &destination, POTR_ROLE_RECEIVER, report_test_receive, &receiver, nullptr));
     // [状態確認] - 2 グループの送信者を起動できること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &source, POTR_ROLE_SENDER, nullptr, &sender));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &source, POTR_ROLE_SENDER, nullptr, &sender, nullptr));
     bool delivered = false;
     bool primary_received_data = false;
     int actual_ret = POTR_OK;

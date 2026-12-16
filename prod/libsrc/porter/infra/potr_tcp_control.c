@@ -25,6 +25,7 @@
 #include <porter/potr_context.h>
 #include <porter/protocol/packet.h>
 #include <porter/protocol/packet_seal.h>
+#include <porter/trace/trace_point.h>
 
 /* Doxygen コメントは、宣言に記載 */
 
@@ -58,6 +59,9 @@ int potr_internal_tcp_send_control_packet(potr_context *ctx, const potr_packet *
         if (ret == POTR_OK)
         {
             int send_ret = potr_internal_tcp_send_all_locked(ctx, i, wire_buf, wire_len, NULL, NULL);
+
+            potr_internal_trace_point_send(ctx, i, pkt, wire_buf, wire_len, NULL, send_ret, 0);
+
             if (send_ret == POTR_OK)
             {
                 sent_any = 1;

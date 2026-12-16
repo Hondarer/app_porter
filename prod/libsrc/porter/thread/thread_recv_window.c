@@ -24,6 +24,7 @@
 #include <cplat/net/socket.h>
 #include <cplat/sync/sync.h>
 #include <porter/infra/potr_socket_io.h>
+#include <porter/trace/trace_point.h>
 #include <porter/infra/potr_trace.h>
 #include <porter/porter_const.h>
 #include <porter/porter_result.h>
@@ -55,7 +56,7 @@ static_assert((uint64_t)POTR_MAX_WINDOW_SIZE * NACK_STRETCH_WARN_DEN <= UINT32_M
               "porter: recv_window utilization comparison must fit in uint32_t");
 
 static void fill_own_session_hdr(const thread_recv_slot *slot, potr_internal_packet_session_hdr *shdr);
-static void slot_send_packet(thread_recv_slot *slot, const potr_packet *packet);
+static void slot_send_packet(thread_recv_slot *slot, const potr_packet *packet, int retransmit);
 static void slot_send_nack(thread_recv_slot *slot, uint32_t nack_seq);
 static void slot_send_reject(thread_recv_slot *slot, uint32_t seq_num);
 static int reorder_gap_ready(thread_recv_slot *slot, uint32_t nack_num);
@@ -501,7 +502,7 @@ static void fill_own_session_hdr(const thread_recv_slot *slot, potr_internal_pac
     session_ts_to_hdr(slot->session_ts, &shdr->session_tv_sec, &shdr->session_tv_nsec);
 }
 
-static void slot_send_packet(thread_recv_slot *slot, const potr_packet *packet)
+static void slot_send_packet(thread_recv_slot *slot, const potr_packet *packet, int retransmit)
 {
     potr_context *ctx = slot->ctx;
     potr_internal_tx_session *session = &ctx->tx_session;
@@ -530,6 +531,7 @@ static void slot_send_packet(thread_recv_slot *slot, const potr_packet *packet)
     for (i = 0; i < count; i++)
     {
         size_t wire_len = POTR_PACKET_HEADER_SIZE + ctx->global.max_payload;
+        int send_result;
 
         if ((paths & (uint8_t)(1U << i)) == 0U || (slot->peer != NULL && endpoint_is_unset(&slot->dest_addr[i])))
         {
@@ -541,8 +543,10 @@ static void slot_send_packet(thread_recv_slot *slot, const potr_packet *packet)
             return;
         }
 
-        /* UDP の送出は届く保証がなく、失われた NACK、REJECT、再送 DATA は相手の再要求で回復するため、戻り値は明示的に破棄する。 */
-        (void)potr_internal_udp_sendto(ctx, i, ctx->recv_buf, wire_len, &slot->dest_addr[i], NULL);
+        /* UDP の送出は届く保証がなく、失われた NACK、REJECT、再送 DATA は相手の再要求で回復するため、戻り値は記録にだけ使う。 */
+        send_result = potr_internal_udp_sendto(ctx, i, ctx->recv_buf, wire_len, &slot->dest_addr[i], NULL);
+        potr_internal_trace_point_send(ctx, i, packet, ctx->recv_buf, wire_len, &slot->dest_addr[i], send_result,
+                                       retransmit);
     }
 }
 
@@ -565,7 +569,7 @@ static void slot_send_nack(thread_recv_slot *slot, uint32_t nack_seq)
     /* N:1 と POTR_TYPE_UNICAST_BIDIR は、slot->dest_addr に設定済みの送信先へ返送する。 */
     if (slot->peer != NULL || ctx->service.type == POTR_TYPE_UNICAST_BIDIR)
     {
-        slot_send_packet(slot, &nack_pkt);
+        slot_send_packet(slot, &nack_pkt, 0);
         return;
     }
 
@@ -578,6 +582,7 @@ static void slot_send_nack(thread_recv_slot *slot, uint32_t nack_seq)
     {
         cplat_ipv4_endpoint dest = {0};
         uint16_t port;
+        int send_result;
 
         if (ctx->service.src_port != 0)
         {
@@ -606,8 +611,9 @@ static void slot_send_nack(thread_recv_slot *slot, uint32_t nack_seq)
             return;
         }
 
-        /* NACK が届かない場合は、欠番が残る間の再判定で送り直すため、戻り値は明示的に破棄する。 */
-        (void)potr_internal_udp_sendto(ctx, i, wire_buf, wire_len, &dest, NULL);
+        /* NACK が届かない場合は、欠番が残る間の再判定で送り直すため、戻り値は記録にだけ使う。 */
+        send_result = potr_internal_udp_sendto(ctx, i, wire_buf, wire_len, &dest, NULL);
+        potr_internal_trace_point_send(ctx, i, &nack_pkt, wire_buf, wire_len, &dest, send_result, 0);
     }
 }
 
@@ -623,7 +629,7 @@ static void slot_send_reject(thread_recv_slot *slot, uint32_t seq_num)
         return;
     }
 
-    slot_send_packet(slot, &reject_pkt);
+    slot_send_packet(slot, &reject_pkt, 0);
 }
 
 static int reorder_gap_ready(thread_recv_slot *slot, uint32_t nack_num)
@@ -926,7 +932,9 @@ static void slot_retransmit_or_reject(thread_recv_slot *slot, uint32_t ack_num)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "recv[service_id=%" PRId64 "]: peer=%u NACK seq=%u -> retransmit",
                    ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)ack_num);
-        slot_send_packet(slot, &resend_pkt);
+
+        /* NACK に応えて DATA を送り直すため、通信記録には再送の印を付ける。 */
+        slot_send_packet(slot, &resend_pkt, 1);
     }
     else
     {

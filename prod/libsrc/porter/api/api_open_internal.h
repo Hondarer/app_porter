@@ -22,12 +22,15 @@ extern "C"
      *  @param[in]      role        開く役割 (POTR_ROLE_SENDER または POTR_ROLE_RECEIVER)。
      *  @param[in]      callback    受信コールバック。
      *  @param[out]     handle      成功時にハンドルを格納するポインター。NULL は不可。
+     *  @param[in]      trace_config_path 通信記録の専用ファイルのパス。NULL の場合は通信記録を利用しません。
+     *                              空文字列と、OS が扱えない長さのパスは POTR_ERR_INVALID_ARGUMENT。
      *  @return         POTR_OK または POTR_ERR_*。
      *
      *  設定ファイル読み込み側 (段階 1..4 済み) と potr_service_open() (構造体検査後に呼び出し) が共用します。
      */
     extern int api_service_open_validated(const potr_global_config *global, const potr_service_def *service,
-                                          potr_role role, potr_recv_fn callback, potr_context **handle);
+                                          potr_role role, potr_recv_fn callback, potr_context **handle,
+                                          const char *trace_config_path);
 
 #ifdef __cplusplus
 }

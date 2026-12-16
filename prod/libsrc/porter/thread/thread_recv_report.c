@@ -10,6 +10,7 @@
 #include <cplat/net/socket.h>
 #include <porter/porter_result.h>
 #include <porter/infra/potr_socket_io.h>
+#include <porter/trace/trace_point.h>
 #include <porter/protocol/packet.h>
 #include "thread_recv_report.h"
 
@@ -226,6 +227,7 @@ static int send_report(potr_context *ctx)
         uint8_t wire[POTR_PACKET_HEADER_SIZE + POTR_MAX_PATH + POTR_CRYPTO_TAG_SIZE];
         size_t wire_len = sizeof(wire);
         cplat_ipv4_endpoint destination = {0};
+        int send_result;
 
         destination.address = ctx->src_addr_resolved[i];
         if (destination.address == 0U)
@@ -256,8 +258,9 @@ static int send_report(potr_context *ctx)
             return ret;
         }
 
-        /* REPORT は次の周期に送り直すため、戻り値は明示的に破棄する。 */
-        (void)potr_internal_udp_sendto(ctx, i, wire, wire_len, &destination, NULL);
+        /* REPORT は次の周期に送り直すため、戻り値は記録にだけ使う。 */
+        send_result = potr_internal_udp_sendto(ctx, i, wire, wire_len, &destination, NULL);
+        potr_internal_trace_point_send(ctx, i, &packet, wire, wire_len, &destination, send_result, 0);
     }
 
     return POTR_OK;

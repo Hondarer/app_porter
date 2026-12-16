@@ -68,6 +68,7 @@
 #include <porter/protocol/packet_seal.h>
 #include <porter/protocol/window.h>
 #include <porter/infra/potr_socket_io.h>
+#include <porter/trace/trace_point.h>
 #include <porter/infra/potr_trace.h>
 #include <cplat/crt/stdlib.h>
 #include <cplat/runtime/memory_lock.h>
@@ -113,8 +114,12 @@ typedef struct potr_internal_deferred_entry
 
 static int should_track_valid_data_send_time(const potr_context *ctx);
 static void append_payload_elem(uint8_t *packed_buf, size_t *packed_len, const potr_internal_payload_elem *entry);
-static int tcp_write_path(potr_context *ctx, int path_idx, const potr_packet *packets, size_t n_packets);
-static int tcp_write_all_paths(potr_context *ctx, const potr_packet *packets, size_t n_packets, uint8_t paths);
+static void trace_tcp_frames(potr_context *ctx, int path_idx, const potr_packet *packets, size_t n_packets,
+                             const uint8_t *wire_buf, size_t sent_len, int retransmit);
+static int tcp_write_path(potr_context *ctx, int path_idx, const potr_packet *packets, size_t n_packets,
+                          int retransmit);
+static int tcp_write_all_paths(potr_context *ctx, const potr_packet *packets, size_t n_packets, uint8_t paths,
+                               int retransmit);
 static int tcp_flush_packets(potr_context *ctx, const uint8_t *payload_base, size_t payload_stride,
                              const size_t *payload_lens, size_t n_packets);
 static int flush_packed(potr_context *ctx, size_t packed_len);
@@ -212,14 +217,51 @@ static void append_payload_elem(uint8_t *packed_buf, size_t *packed_len, const p
 }
 
 /*
+ * 連結して書き込んだ TCP のフレームを、1 個ずつ通信記録へ渡す。
+ * wire_buf は n_packets 個のフレームを連結した封緘済みの領域、sent_len は実際に書き込めた長さである。
+ * 末尾まで書き込めたフレームを成功、途中までしか書き込めなかったフレームと書き込めなかったフレームを失敗として記録する。
+ * retransmit は、送信側で再送と判定した DATA の場合に 1 を渡す。
+ */
+static void trace_tcp_frames(potr_context *ctx, int path_idx, const potr_packet *packets, size_t n_packets,
+                             const uint8_t *wire_buf, size_t sent_len, int retransmit)
+{
+    size_t offset = 0U;
+    size_t i;
+
+    for (i = 0U; i < n_packets; i++)
+    {
+        uint16_t payload_len;
+        size_t frame_len;
+        int frame_result;
+
+        memcpy(&payload_len, wire_buf + offset + POTR_PACKET_PAYLOAD_LEN_OFFSET, sizeof(payload_len));
+        frame_len = POTR_PACKET_HEADER_SIZE + (size_t)cplat_ntoh16(payload_len);
+
+        if (offset + frame_len <= sent_len)
+        {
+            frame_result = POTR_OK;
+        }
+        else
+        {
+            frame_result = POTR_ERR_IO;
+        }
+
+        potr_internal_trace_point_send(ctx, path_idx, &packets[i], wire_buf + offset, frame_len, NULL, frame_result,
+                                       retransmit);
+        offset += frame_len;
+    }
+}
+
+/*
  * TCP の指定 path へ、packets の n_packets 個のパケットを順に封緘して連結し、1 回の送信呼び出しで書き込む。
  * 1 個の場合は crypto_buf、複数の場合は send_batch_wire_buf (send_batch_cap 個分) を封緘先とする。
  * 相手端は CONNECTED になる前に受信した DATA を破棄するため、未通知の経路状態があれば先に PING を書き込む。
  * 書き込めなかった path はストリームの途中が欠けるため、ソケットを停止して受信スレッドに切断を検知させる。
  * 成功時は POTR_OK、path が未接続、封緘または書き込みに失敗した場合は POTR_ERR_DISCONNECTED を返す。
+ * retransmit は、送信側で再送と判定した DATA の場合に 1 を渡し、通信記録の再送の印に使う。
  * 呼び出し元は send_window_mutex を保持する。
  */
-static int tcp_write_path(potr_context *ctx, int path_idx, const potr_packet *packets, size_t n_packets)
+static int tcp_write_path(potr_context *ctx, int path_idx, const potr_packet *packets, size_t n_packets, int retransmit)
 {
     int result = POTR_ERR_DISCONNECTED;
     uint8_t *wire_buf = (n_packets > 1U) ? ctx->send_batch_wire_buf : ctx->crypto_buf;
@@ -273,15 +315,32 @@ static int tcp_write_path(potr_context *ctx, int path_idx, const potr_packet *pa
         {
             potr_internal_tcp_conn_request_close(ctx, path_idx, generation);
         }
-        else if (potr_internal_tcp_send_all_locked(ctx, path_idx, wire_buf, total_len, NULL, &detail) == POTR_OK)
-        {
-            result = POTR_OK;
-        }
         else
         {
-            POTR_TRACE_SOCKET_FAILURE(CPLAT_TRACE_LEVEL_ERROR, &detail,
-                                      "send_thread[service_id=%" PRId64 "]: path[%d] send failed, disconnecting",
-                                      ctx->service.service_id, path_idx);
+            size_t sent_len = 0U;
+            int send_result = potr_internal_tcp_send_all_locked(ctx, path_idx, wire_buf, total_len, &sent_len, &detail);
+
+            /* 通信記録を利用するサービスに限り、連結したフレームを 1 個ずつ記録する。 */
+            if (ctx->trace_recorder != NULL)
+            {
+                if (send_result == POTR_OK)
+                {
+                    sent_len = total_len;
+                }
+
+                trace_tcp_frames(ctx, path_idx, packets, n_packets, wire_buf, sent_len, retransmit);
+            }
+
+            if (send_result == POTR_OK)
+            {
+                result = POTR_OK;
+            }
+            else
+            {
+                POTR_TRACE_SOCKET_FAILURE(CPLAT_TRACE_LEVEL_ERROR, &detail,
+                                          "send_thread[service_id=%" PRId64 "]: path[%d] send failed, disconnecting",
+                                          ctx->service.service_id, path_idx);
+            }
         }
     }
 
@@ -296,9 +355,11 @@ static int tcp_write_path(potr_context *ctx, int path_idx, const potr_packet *pa
  * TCP 受信側は欠けた通番を補えないため、どの path にも書き込めないままパケットを捨ててはならない。
  * まとめたパケット列は、この判定を 1 つの単位として行う。
  * いずれかの path に書き込めた場合は POTR_OK、どの path にも書き込めない場合は POTR_ERR_DISCONNECTED を返す。
+ * retransmit は、送信側で再送と判定した DATA の場合に 1 を渡し、通信記録の再送の印に使う。
  * 呼び出し元は send_window_mutex を保持する。
  */
-static int tcp_write_all_paths(potr_context *ctx, const potr_packet *packets, size_t n_packets, uint8_t paths)
+static int tcp_write_all_paths(potr_context *ctx, const potr_packet *packets, size_t n_packets, uint8_t paths,
+                               int retransmit)
 {
     int skipped[POTR_MAX_PATH];
     int sent_any = 0;
@@ -350,7 +411,7 @@ static int tcp_write_all_paths(potr_context *ctx, const potr_packet *packets, si
                 }
             }
 
-            if (tcp_write_path(ctx, i, packets, n_packets) == POTR_OK)
+            if (tcp_write_path(ctx, i, packets, n_packets, retransmit) == POTR_OK)
             {
                 sent_any = 1;
             }
@@ -371,7 +432,7 @@ static int tcp_write_all_paths(potr_context *ctx, const potr_packet *packets, si
         if (!sent_any)
         {
             /* どの path にも書き込めていないため、空きを待って書き込む。 */
-            if (tcp_write_path(ctx, i, packets, n_packets) == POTR_OK)
+            if (tcp_write_path(ctx, i, packets, n_packets, retransmit) == POTR_OK)
             {
                 sent_any = 1;
             }
@@ -472,7 +533,8 @@ static int tcp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
                 potr_internal_window_send_get(&ctx->send_window, ctx->send_window.base_seq + offset, &retained_packet);
             if (result == POTR_OK)
             {
-                result = tcp_write_all_paths(ctx, &retained_packet, 1U, selection.selected_paths);
+                /* 保持中の DATA の送り直しであるため、通信記録には再送の印を付ける。 */
+                result = tcp_write_all_paths(ctx, &retained_packet, 1U, selection.selected_paths, 1);
             }
 
             if (result != POTR_OK)
@@ -492,14 +554,15 @@ static int tcp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
         cplat_local_lock_unlock(ctx->callback_mutex);
     }
 
-    result = tcp_write_all_paths(ctx, packets, n_packets, selection.selected_paths);
+    result = tcp_write_all_paths(ctx, packets, n_packets, selection.selected_paths, 0);
     if (result == POTR_OK && selection.data_paths != selection.selected_paths)
     {
         /*
          * 選択したグループの経路へは書き込み済みであり、ほかのグループへの複製の失敗で送信の結果は変わらず、
          * 書き込みの失敗は tcp_write_path がトレースするため、戻り値は明示的に破棄する。
          */
-        (void)tcp_write_all_paths(ctx, packets, n_packets, (uint8_t)(selection.data_paths & ~selection.selected_paths));
+        (void)tcp_write_all_paths(ctx, packets, n_packets, (uint8_t)(selection.data_paths & ~selection.selected_paths),
+                                  0);
     }
 
     if (result == POTR_OK)
@@ -738,6 +801,8 @@ static int udp_send_path(potr_context *ctx, potr_internal_tx_session *session, i
         }
 
         results[0] = potr_internal_udp_sendto(ctx, path_idx, ctx->crypto_buf, wire_len, endpoint, NULL);
+        potr_internal_trace_point_send(ctx, path_idx, &packets[0], ctx->crypto_buf, wire_len, endpoint, results[0], 0);
+
         return POTR_OK;
     }
 
@@ -763,6 +828,16 @@ static int udp_send_path(potr_context *ctx, potr_internal_tx_session *session, i
         for (k = 0U; k < n_packets; k++)
         {
             results[k] = POTR_ERR_IO;
+        }
+    }
+
+    /* 一括の送信は、データグラムごとに 1 件として記録する。送れなかったデータグラムは失敗として記録する。 */
+    if (ctx->trace_recorder != NULL)
+    {
+        for (k = 0U; k < n_packets; k++)
+        {
+            potr_internal_trace_point_send(ctx, path_idx, &packets[k], (const uint8_t *)datagrams[k].buf,
+                                           datagrams[k].len, endpoint, results[k], 0);
         }
     }
 

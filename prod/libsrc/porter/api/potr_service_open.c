@@ -12,6 +12,7 @@
  */
 
 #include <cplat/base/platform.h>
+#include <cplat/crt/path.h>
 #include <cplat/crt/stdlib.h>
 #include <cplat/crypto/random.h>
 #include <cplat/crypto/crypto.h>
@@ -42,6 +43,7 @@
 #include <porter/infra/potr_result.h>
 #include <porter/protocol/config_check.h>
 #include <porter/protocol/config_report.h>
+#include <porter/trace/trace_recorder.h>
 #include "api_open_internal.h"
 #include "api_open_paths.h"
 #include "api_context_cleanup.h"
@@ -84,23 +86,25 @@ static void normalize_and_resolve_health(potr_context *ctx);
 static int alloc_context_buffers(potr_context *ctx);
 static int start_threads_tcp(potr_context *ctx, potr_role role);
 static int start_threads_udp(potr_context *ctx, potr_role role);
+static int validate_trace_config_path(const char *trace_config_path);
 static int open_service_impl(const potr_global_config *global, const potr_service_def *service, potr_role role,
-                             potr_recv_fn callback, potr_context **handle, int check_config);
+                             potr_recv_fn callback, potr_context **handle, const char *trace_config_path,
+                             int check_config);
 
 /* Doxygen コメントは、宣言に記載 */
 
 int api_service_open_validated(const potr_global_config *global, const potr_service_def *service, potr_role role,
-                               potr_recv_fn callback, potr_context **handle)
+                               potr_recv_fn callback, potr_context **handle, const char *trace_config_path)
 {
-    return open_service_impl(global, service, role, callback, handle, 0);
+    return open_service_impl(global, service, role, callback, handle, trace_config_path, 0);
 }
 
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_service_open(const potr_global_config *global, const potr_service_def *service, potr_role role,
-                      potr_recv_fn callback, potr_context **handle)
+                      potr_recv_fn callback, potr_context **handle, const char *trace_config_path)
 {
-    return open_service_impl(global, service, role, callback, handle, 1);
+    return open_service_impl(global, service, role, callback, handle, trace_config_path, 1);
 }
 
 /*
@@ -137,6 +141,10 @@ static int generate_session(potr_context *ctx)
 static void ctx_cleanup(potr_context *ctx)
 {
     potr_internal_notify_stop(ctx);
+
+    /* 通信スレッドと通知スレッドの停止後に、通信記録の受付を終えて recorder を破棄する。 */
+    potr_internal_trace_recorder_close(ctx->trace_recorder);
+    ctx->trace_recorder = NULL;
     potr_internal_flow_control_stop(ctx);
     potr_internal_handle_discard(ctx);
     api_context_dispose_resources(ctx);
@@ -456,8 +464,31 @@ static int start_threads_udp(potr_context *ctx, potr_role role)
     return POTR_OK;
 }
 
+/*
+ * 通信記録の専用ファイルのパスを検査する。
+ * NULL (通信記録を利用しない) と、OS が扱える長さのパスは POTR_OK を返す。
+ * 空文字列と、OS が扱えない長さのパスは POTR_ERR_INVALID_ARGUMENT を返す。
+ * 長さの上限は、サービス設定から専用ファイルのパスを導く場合 (potr_internal_trace_config_derive_path()) と同じである。
+ */
+static int validate_trace_config_path(const char *trace_config_path)
+{
+    if (trace_config_path == NULL)
+    {
+        return POTR_OK;
+    }
+
+    /* 終端のヌル文字を含めて PLATFORM_PATH_MAX に収まる長さだけを受け付ける。 */
+    if (trace_config_path[0] == '\0' || strlen(trace_config_path) >= (size_t)PLATFORM_PATH_MAX)
+    {
+        return POTR_ERR_INVALID_ARGUMENT;
+    }
+
+    return POTR_OK;
+}
+
 static int open_service_impl(const potr_global_config *global, const potr_service_def *service, potr_role role,
-                             potr_recv_fn callback, potr_context **handle, int check_config)
+                             potr_recv_fn callback, potr_context **handle, const char *trace_config_path,
+                             int check_config)
 {
     potr_context *ctx;
     int result;
@@ -467,6 +498,14 @@ static int open_service_impl(const potr_global_config *global, const potr_servic
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "potr_service_open: invalid argument (global=%p service=%p handle=%p)",
                    (const void *)global, (const void *)service, (const void *)handle);
+        return POTR_ERR_INVALID_ARGUMENT;
+    }
+
+    if (validate_trace_config_path(trace_config_path) != POTR_OK)
+    {
+        POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
+                   "potr_service_open: service_id=%" PRId64 " trace config path is empty or too long",
+                   service->service_id);
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
@@ -606,6 +645,25 @@ static int open_service_impl(const potr_global_config *global, const potr_servic
     {
         ctx_cleanup(ctx);
         return result;
+    }
+
+    /*
+     * 通信スレッドの起動前に recorder を作り、最初の送受信から記録できるようにする。
+     * 専用ファイルがない場合、解析できない場合、記録ファイルを作成できない場合も、recorder の作成は成功する。
+     * 失敗するのは、メモリやスレッドなどの資源を確保できない場合だけで、ほかの資源の確保の失敗と同じく開く処理を失敗させる。
+     */
+    if (trace_config_path != NULL)
+    {
+        result = potr_internal_trace_recorder_create(trace_config_path, ctx->service.service_id, ctx->service.type,
+                                                     &ctx->trace_recorder);
+        if (result != POTR_OK)
+        {
+            POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
+                       "potr_service_open: service_id=%" PRId64 " trace recorder creation failed (result=%d)",
+                       ctx->service.service_id, result);
+            ctx_cleanup(ctx);
+            return result;
+        }
     }
 
     if (!is_tcp_type(ctx->service.type))

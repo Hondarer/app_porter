@@ -50,7 +50,36 @@ Mock_porter::Mock_porter()
 
     ON_CALL(*this, potr_internal_certificate_key(_, _, _, _, _)).WillByDefault(Return(POTR_ERR_DISCONNECTED));
 
-    ON_CALL(*this, potr_internal_certificate_connect(_, _, _, _, _)).WillByDefault(Return(POTR_OK));
+    ON_CALL(*this, potr_internal_certificate_connect(_, _, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
+
+    // 通信記録: 既定では recorder を作らず (NULL を返し)、記録を受け付けない。
+    ON_CALL(*this, potr_internal_trace_recorder_create(_, _, _, _))
+        .WillByDefault(
+            [](const char *, int64_t, potr_type, potr_internal_trace_recorder **recorder_out)
+            {
+                if (recorder_out != nullptr)
+                {
+                    *recorder_out = nullptr;
+                }
+
+                return POTR_OK;
+            });
+    ON_CALL(*this, potr_internal_trace_recorder_get_capture(_, _))
+        .WillByDefault(
+            [](const potr_internal_trace_recorder *, potr_internal_trace_capture *capture_out)
+            {
+                if (capture_out != nullptr)
+                {
+                    *capture_out = {};
+                }
+
+                return 0;
+            });
+    ON_CALL(*this, potr_internal_trace_recorder_record(_, _)).WillByDefault(Return());
+    ON_CALL(*this, potr_internal_trace_recorder_begin_close(_)).WillByDefault(Return());
+    ON_CALL(*this, potr_internal_trace_recorder_close(_)).WillByDefault(Return());
+    ON_CALL(*this, potr_internal_trace_point_record_send(_, _, _, _, _, _, _, _)).WillByDefault(Return());
+    ON_CALL(*this, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).WillByDefault(Return());
 
     // peer table
     ON_CALL(*this, potr_internal_peer_find_by_id(_, _)).WillByDefault(Return(nullptr));
@@ -64,6 +93,7 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, api_context_dispose_resources(_)).WillByDefault(Return());
     ON_CALL(*this, api_context_dispose_tcp_sync(_)).WillByDefault(Return());
     ON_CALL(*this, api_open_paths_by_type(_, _)).WillByDefault(Return(0));
+    ON_CALL(*this, api_service_open_validated(_, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
     ON_CALL(*this, api_setup_dest_addr(_, _)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_callback_emit(_, _, _, _, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_callback_mutex_dispose(_)).WillByDefault(Return());

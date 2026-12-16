@@ -52,13 +52,14 @@ TEST(certificateGroupTest, isolates_receiver_authentication_failure)
     potr_context *rejected_context = nullptr;
     delivered.store(0U);
     // [状態確認] - 正規の受信者を開始する。
-    ASSERT_EQ(POTR_OK,
-              potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, receive_data, &receiving.value));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, receive_data,
+                                         &receiving.value, nullptr));
     // [状態確認] - 別の返送用ポートから信頼しない証明書で認証する受信者を開始する。
-    ASSERT_EQ(POTR_OK,
-              potr_service_open(&global, &untrusted.definition, POTR_ROLE_RECEIVER, receive_data, &rejecting.value));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &untrusted.definition, POTR_ROLE_RECEIVER, receive_data,
+                                         &rejecting.value, nullptr));
     // [状態確認] - 両受信者が認証を開始する送信者を開く。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, nullptr, &sending.value));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, nullptr, &sending.value, nullptr));
 
     // Pre-Assert
     // Act
@@ -99,10 +100,11 @@ TEST(certificateGroupTest, retries_handshake_until_group_key_is_available)
     potr_context *context = nullptr;
     delivered.store(0U);
     // [状態確認] - 受信者を開始する。
-    ASSERT_EQ(POTR_OK,
-              potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, receive_data, &receiving.value));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, receive_data,
+                                         &receiving.value, nullptr));
     // [状態確認] - 送信者を開始する。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, nullptr, &sending.value));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, nullptr, &sending.value, nullptr));
     // [状態確認] - グループ鍵を取得して DATA を受信する。
     ASSERT_TRUE(send_until_delivered(sending.value, 1U, std::chrono::seconds(10)));
     // [状態確認] - 受信者のグループ鍵を参照する。

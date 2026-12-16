@@ -244,7 +244,7 @@ class porterSendRecvTcpMultipathTest : public Test
         strcpy(service.dst_addr[0], "127.0.0.1");
         strcpy(service.dst_addr[1], "127.0.0.2");
         // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
-        ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, receive, &handle));
+        ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, receive, &handle, nullptr));
         for (int i = 0; i < 2; ++i)
         {
             cplat_ipv4_endpoint endpoint = {};

@@ -51,8 +51,13 @@ extern "C"
      *                              SENDER にもコールバックが必須。これらの種別では POTR_ROLE_SENDER でも
      *                              callback が NULL の場合は失敗を返します。
      *  @param[out]     handle      成功時にセッション ハンドルを格納するポインター。NULL を渡してはなりません。
+     *  @param[in]      trace_config_path 通信記録の専用ファイルのパス (UTF-8)。NULL の場合は、このサービスで通信記録を利用しません。\n
+     *                              空文字列、または OS が扱えない長さのパスを指定すると POTR_ERR_INVALID_ARGUMENT を返します。\n
+     *                              相対パスは、プロセスのカレント ディレクトリを基準にします。\n
+     *                              文字列は内部で複製するため、呼び出しの後に解放できます。
      *  @retval         POTR_OK                    サービスを開きました。
-     *  @retval         POTR_ERR_INVALID_ARGUMENT  引数 (NULL、未定義の役割、または役割とコールバックの組み合わせ) が不正です。
+     *  @retval         POTR_ERR_INVALID_ARGUMENT  引数 (NULL、未定義の役割、役割とコールバックの組み合わせ、
+     *                                             または空文字列か長すぎる trace_config_path) が不正です。
      *  @retval         POTR_ERR_INVALID_CONFIG    設定構造体の値、または証明書と鍵の形式・組み合わせが不正です。誤りは ERROR のトレースへ出力します。
      *  @retval         POTR_ERR_UNSUPPORTED       通信種別が未対応です。
      *  @retval         POTR_ERR_OUT_OF_MEMORY     内部バッファーを確保できません。
@@ -61,6 +66,8 @@ extern "C"
      *
      *  設定構造体からサービス定義を取得し、UDP ソケットを初期化します。\n
      *  role と callback の組み合わせが不正な場合は POTR_ERR_INVALID_ARGUMENT を返します。\n
+     *  @p trace_config_path を指定すると、専用ファイルを読み、以後 1 秒ごとに変更を確かめて、通信記録の設定に従います。
+     *  専用ファイルがない場合と、解析できない場合も、サービスを開きます (記録を始めず、解析できない理由をトレースへ出力します)。\n
      *  role と設定の IP アドレスが不整合で bind に失敗した場合は POTR_ERR_IO を返します。\n
      *  通信種別・役割に応じて以下のソケット設定を行います。
      *
@@ -136,7 +143,7 @@ extern "C"
 
         potr_context * handle;
         if (potr_service_open(&global, &service,
-                            POTR_ROLE_RECEIVER, on_recv, &handle) == POTR_OK) {
+                            POTR_ROLE_RECEIVER, on_recv, &handle, NULL) == POTR_OK) {
             // 受信待機中 (受信スレッドが動作)
             potr_service_close(handle);
         }
@@ -185,7 +192,7 @@ extern "C"
 
         potr_context * handle;
         if (potr_service_open(&global, &service,
-                            POTR_ROLE_SENDER, NULL, &handle) == POTR_OK) {
+                            POTR_ROLE_SENDER, NULL, &handle, NULL) == POTR_OK) {
             potr_service_send(handle, POTR_PEER_NA, "hello", 5, 0);
             potr_service_close(handle);
         }
@@ -195,7 +202,8 @@ extern "C"
      *  本関数はスレッド セーフです。
      */
     POTR_EXPORT extern int POTR_API potr_service_open(const potr_global_config *global, const potr_service_def *service,
-                                                      potr_role role, potr_recv_fn callback, potr_context **handle);
+                                                      potr_role role, potr_recv_fn callback, potr_context **handle,
+                                                      const char *trace_config_path);
 
     /**
      *  @brief          設定ファイルから指定サービスを開きます。
@@ -219,6 +227,8 @@ extern "C"
      *  @retval         POTR_ERR_UNKNOWN           スレッド生成などの分類不能な内部処理に失敗しました。
      *
      *  設定ファイルを解析してサービス定義を取得し、potr_service_open() を呼び出します。\n
+     *  通信記録の専用ファイルは、potr_trace_config_path_derive() と同じ規則で @p config_path から導きます。
+     *  導いたパスが OS の扱える長さを超える場合は、サービスを開き、通信記録を利用せず、理由をトレースへ 1 回出力します。\n
      *  role と callback の組み合わせが不正な場合は POTR_ERR_INVALID_ARGUMENT を返します。\n
      *  role と設定ファイルの IP アドレスが不整合で bind に失敗した場合は POTR_ERR_IO を返します。\n
      *  通信種別・役割に応じて以下のソケット設定を行います。
@@ -427,7 +437,10 @@ extern "C"
      *  いずれかの段階で期限を超過した場合は、送信キューの中断と未送信データの破棄、通信待機の解除を行い、
      *  参照とスレッドをすべて回収してから POTR_ERR_TIMEOUT を返します。\n
      *  tcp_close_timeout が 0 の場合も、同じ期限で各待機を打ち切り、使用中の資源を回収前に解放しません。\n
-     *  いずれの場合も、相手側では POTR_EVENT_DISCONNECTED が発火します。
+     *  いずれの場合も、相手側では POTR_EVENT_DISCONNECTED が発火します。\n
+     *  通信記録を利用するサービスでは、通信スレッドの停止後に新しい記録の受付を終え、受付済みの記録の書き出しを
+     *  最大 1 秒待ちます。書き終わらない場合は残りの記録を捨て、記録を担うスレッドの終了をさらに最大 1 秒待ちます
+     *  (サービス 1 つあたり最長 2 秒)。記録の終了の失敗は戻り値に反映せず、トレースへ出力します。
      *
      *  @attention      受付停止前の API と登録済み通知の完了を待ってから通信資源を解放します。\n
      *                  同一ハンドルのコールバック内では、終了要求を設定せず POTR_ERR_UNSUPPORTED を返します。

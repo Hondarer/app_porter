@@ -14,8 +14,9 @@
 // 関数の追加・削除は、このテーブルのみを編集する。
 // 名前一致チェックとシグネチャの static_assert は、いずれも本テーブルから生成する。
 #define POTR_EXPORT_FUNCTION_TABLE(EXPORT_ENTRY) \
-    EXPORT_ENTRY(potr_service_open, int(POTR_API *)(const potr_global_config *global, const potr_service_def *service, \
-                                                    potr_role role, potr_recv_fn callback, potr_context **handle)) \
+    EXPORT_ENTRY(potr_service_open, \
+                 int(POTR_API *)(const potr_global_config *global, const potr_service_def *service, potr_role role, \
+                                 potr_recv_fn callback, potr_context **handle, const char *trace_config_path)) \
     EXPORT_ENTRY(potr_service_open_from_config, \
                  int(POTR_API *)(const char *config_path, int64_t service_id, potr_role role, potr_recv_fn callback, \
                                  potr_context **handle)) \
