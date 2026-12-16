@@ -58,7 +58,8 @@ class TraceFileTest : public Test
     {
         char name[16];
         std::snprintf(name, sizeof(name), "-%04u.pcapng", sequence);
-        return (std::filesystem::path(dir) / (std::string(kStem) + name)).string();
+        // 実装と同じく cplat_path_join() の区切り文字 (PLATFORM_PATH_SEP) で連結する。
+        return dir + PLATFORM_PATH_SEP + kStem + name;
     }
 
     int open_next(uint64_t limit, uint32_t generations)

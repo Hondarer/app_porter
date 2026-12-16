@@ -143,13 +143,13 @@ TEST_F(PotrServiceOpenFromConfigTest, DerivesTraceConfigPathFromConfigPath)
 TEST_F(PotrServiceOpenFromConfigTest, TooLongDerivedPath_OpensWithoutTrace)
 {
     // Arrange
-    // [状態] - 導いたパスの長さが、終端を含めて PLATFORM_PATH_MAX を 1 文字超えるサービス設定のパスを用意する
+    // [状態] - 導いたパスの長さが、終端を含めて PLATFORM_PATH_SIZE を 1 文字超えるサービス設定のパスを用意する
     //          (.json の 5 文字が .trace.jsonc の 12 文字に置き換わり、7 文字伸びる)。
-    std::string config_path = path_of_length(static_cast<size_t>(PLATFORM_PATH_MAX) - 7U, ".json");
+    std::string config_path = path_of_length(static_cast<size_t>(PLATFORM_PATH_SIZE) - 7U, ".json");
 
     // Pre-Assert
-    // [Pre-Assert確認_正常系] - サービス設定のパス自体は、終端を含めて PLATFORM_PATH_MAX に収まること。
-    ASSERT_LT(config_path.size(), static_cast<size_t>(PLATFORM_PATH_MAX));
+    // [Pre-Assert確認_正常系] - サービス設定のパス自体は、終端を含めて PLATFORM_PATH_SIZE に収まること。
+    ASSERT_LT(config_path.size(), static_cast<size_t>(PLATFORM_PATH_SIZE));
 
     // Act
     int actual_ret =
@@ -167,8 +167,8 @@ TEST_F(PotrServiceOpenFromConfigTest, TooLongDerivedPath_OpensWithoutTrace)
 TEST_F(PotrServiceOpenFromConfigTest, LongestDerivedPath_IsUsed)
 {
     // Arrange
-    // [状態] - 導いたパスの長さが、終端を含めて PLATFORM_PATH_MAX に一致するサービス設定のパスを用意する。
-    std::string config_path = path_of_length(static_cast<size_t>(PLATFORM_PATH_MAX) - 8U, ".json");
+    // [状態] - 導いたパスの長さが、終端を含めて PLATFORM_PATH_SIZE に一致するサービス設定のパスを用意する。
+    std::string config_path = path_of_length(static_cast<size_t>(PLATFORM_PATH_SIZE) - 8U, ".json");
 
     // Pre-Assert
 
@@ -179,8 +179,8 @@ TEST_F(PotrServiceOpenFromConfigTest, LongestDerivedPath_IsUsed)
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 戻り値が POTR_OK であること。
     EXPECT_EQ(1, has_trace_path);   // [確認_正常系] - サービスを開く処理へ、専用ファイルのパスが渡ること。
-    // [確認_正常系] - 専用ファイルのパスの長さが、終端を含めて PLATFORM_PATH_MAX であること。
-    EXPECT_EQ(static_cast<size_t>(PLATFORM_PATH_MAX) - 1U, trace_path.size());
+    // [確認_正常系] - 専用ファイルのパスの長さが、終端を含めて PLATFORM_PATH_SIZE であること。
+    EXPECT_EQ(static_cast<size_t>(PLATFORM_PATH_SIZE) - 1U, trace_path.size());
     EXPECT_EQ(0, too_long_warnings); // [確認_正常系] - パスが長すぎる旨の診断出力がないこと。
 }
 

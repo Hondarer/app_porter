@@ -1055,7 +1055,7 @@ static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, 
         }
         else
         {
-            char tmp_path[PLATFORM_PATH_MAX] = {0};
+            char tmp_path[PLATFORM_PATH_SIZE] = {0};
             FILE *fp = cplat_fopen_temp("ptr", "wb", tmp_path, sizeof(tmp_path), NULL);
 
             const int created = fp != NULL;
@@ -1107,7 +1107,7 @@ static void trace_console_hook(cplat_tracer_hook_entry *prev, cplat_tracer *hand
     static const char lc_table[] = {'C', 'E', 'W', 'I', 'V', 'D'};
     cplat_trace_level threshold = *(const cplat_trace_level *)context;
     cplat_trace_level display_level = level;
-    char ts[CPLAT_UTC_TIME_RFC3339_BUFFER_SIZE];
+    char ts[CPLAT_UTC_TIME_RFC3339_TEXT_SIZE];
     char lc;
 
     /* 強制出力は、しきい値によらず出力する指定であり、記録の重大度は対応する通常のレベルと同じである。 */

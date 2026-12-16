@@ -74,7 +74,7 @@ TEST(porterTestOutputTracerTest, send_checks_payload_size_after_parsing)
     char arg1[] = "sender";
     char arg3[] = "2";
     char *argv[] = {arg0, arg1, config, arg3};
-    char path[PLATFORM_PATH_MAX] = {};
+    char path[PLATFORM_PATH_SIZE] = {};
     FILE *input = cplat_fopen_temp("pto", "w+b", path, sizeof(path), nullptr);
     ASSERT_NE(nullptr, input); // [状態確認] - 入力用ファイルを開けること。
     const std::string commands = "send --compress " + std::string(65535U, 'a') + "  \n" +
@@ -136,7 +136,7 @@ TEST(porterTestOutputTracerTest, burst_accepts_only_count_and_bytes_within_range
     char arg1[] = "sender";
     char arg3[] = "2";
     char *argv[] = {arg0, arg1, config, arg3};
-    char path[PLATFORM_PATH_MAX] = {};
+    char path[PLATFORM_PATH_SIZE] = {};
     FILE *input = cplat_fopen_temp("ptb", "w+b", path, sizeof(path), nullptr);
     ASSERT_NE(nullptr, input); // [状態確認] - 入力用ファイルを開けること。
     // [状態] - 件数が下限より小さい値、下限、上限、上限より大きい値、負の数、数値の後に文字が続く値の順に指定する。

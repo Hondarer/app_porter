@@ -95,7 +95,7 @@ int exercise(const int capacity)
     endpoint.sin_family = AF_INET;
     endpoint.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     endpoint.sin_port = htons(port);
-    char executable_path[PLATFORM_PATH_MAX];
+    char executable_path[PLATFORM_PATH_SIZE];
     int exists = 0;
     if (cplat_getenv("POTR_TCPSERVER_TEST_EXE", executable_path, sizeof(executable_path), &exists, nullptr) != CPLAT_OK)
     {

@@ -127,7 +127,7 @@ int potr_internal_trace_config_derive_path(const char *config_path, char **trace
     trace_len = base_len + sizeof(POTR_TRACE_CONFIG_EXTENSION); /* sizeof はヌル文字を含む */
 
     /* パスが長すぎる場合は失敗 (OS のパス上限は呼び出し元で確認)。 */
-    if (trace_len > (size_t)PLATFORM_PATH_MAX)
+    if (trace_len > (size_t)PLATFORM_PATH_SIZE)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }

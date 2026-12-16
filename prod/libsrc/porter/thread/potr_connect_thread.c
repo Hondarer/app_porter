@@ -717,7 +717,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
         uint64_t generation = 0U;
         cplat_ipv4_endpoint peer_addr = {0};
         int active_count;
-        char peer_addr_str[CPLAT_IPV4_ADDR_STRLEN];
+        char peer_addr_str[CPLAT_IPV4_ADDR_TEXT_SIZE];
         cplat_error detail;
         tcp_session_cmp session_result;
         unsigned char ready = 0U;
@@ -797,7 +797,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
 
         /*
          * 受け付け済みのソケットの経路であり、Windows のソケットの初期化は成功済みである。宛先は
-         * CPLAT_IPV4_ADDR_STRLEN の大きさで、inet_ntop の失敗の条件 (未対応のアドレス ファミリー、容量不足) にも
+         * CPLAT_IPV4_ADDR_TEXT_SIZE の大きさで、inet_ntop の失敗の条件 (未対応のアドレス ファミリー、容量不足) にも
          * 当たらないため、戻り値は明示的に破棄する。
          * see: https://pubs.opengroup.org/onlinepubs/9799919799/functions/inet_ntop.html
          */

@@ -25,7 +25,7 @@
 TEST(porterTestOutputTest, removes_temporary_file_after_partial_write)
 {
     // Arrange
-    char path[PLATFORM_PATH_MAX] = {};
+    char path[PLATFORM_PATH_SIZE] = {};
     FILE *stream = cplat_fopen_temp("pto", "wb", path, sizeof(path), nullptr);
     ASSERT_NE(nullptr, stream); // [状態確認] - 一時ファイルを作成できること。
     NiceMock<Mock_cplat> mock;
@@ -65,7 +65,7 @@ TEST(porterTestOutputTest, removes_temporary_file_after_partial_write)
 TEST(porterTestOutputTest, does_not_remove_path_when_creation_fails)
 {
     // Arrange
-    char path[PLATFORM_PATH_MAX] = {};
+    char path[PLATFORM_PATH_SIZE] = {};
     FILE *stream = cplat_fopen_temp("pto", "wb", path, sizeof(path), nullptr);
     ASSERT_NE(nullptr, stream); // [状態確認] - 保護対象の既存ファイルを用意できること。
     fclose(stream);
@@ -158,7 +158,7 @@ TEST(porterTestOutputTest, one_way_receiver_keeps_can_send_disabled)
 TEST(porterTestOutputTest, do_open_rejects_invalid_config_from_get_type)
 {
     // Arrange
-    char path[PLATFORM_PATH_MAX] = {};
+    char path[PLATFORM_PATH_SIZE] = {};
     FILE *fp = cplat_fopen_temp("pto_cfg", "wb", path, sizeof(path), nullptr);
     ASSERT_NE(nullptr, fp); // [状態確認] - 一時設定ファイルを作成できること。
     const char *bad_json = "{\"services\":{\"10\":{\"dst_port\":5001}}}\n";

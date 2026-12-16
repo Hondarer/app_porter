@@ -152,9 +152,9 @@ class PorterConfigBuilder
             cplat_close(fd, nullptr);
             tmp_path_ = tmpl;
 #elif defined(PLATFORM_WINDOWS)
-            char tmp_dir[PLATFORM_PATH_MAX] = {};
+            char tmp_dir[PLATFORM_PATH_SIZE] = {};
             GetTempPathA(sizeof(tmp_dir), tmp_dir);
-            char tmp_file[PLATFORM_PATH_MAX] = {};
+            char tmp_file[PLATFORM_PATH_SIZE] = {};
             GetTempFileNameA(tmp_dir, "ptr", 0, tmp_file);
             /* .json 拡張子に変更 */
             tmp_path_ = std::string(tmp_file) + ".json";

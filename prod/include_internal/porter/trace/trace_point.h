@@ -102,7 +102,7 @@ extern "C"
      *  @param[in]      wire_len  受信した長さ [byte]。
      *  @param[in]      packet    解析済みのパケット (ホスト バイト オーダー)。解析できなかった場合は NULL。
      *  @param[in]      endpoint  送信元。TCP では NULL を渡し、接続の相手を使います。
-     *  @param[in]      result    POTR_TRACE_RESULT_OK、または @ref potr_internal_trace_discard_reason。
+     *  @param[in]      result    POTR_TRACE_RESULT_OK、または @ref potr_internal_trace_discard_reason の値。
      *
      *  @p packet が NULL の場合は、読み取れない項目 (パケット種別、セッション、両通番) を有効にしません。\n
      *  本文は、@p result が POTR_TRACE_RESULT_OK の場合だけ渡します。
