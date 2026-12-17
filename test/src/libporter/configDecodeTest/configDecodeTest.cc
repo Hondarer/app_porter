@@ -11,6 +11,7 @@
  *******************************************************************************
  */
 
+#include <cplat/base/macro.h>
 #include <cplat/base/platform.h>
 
 #if defined(PLATFORM_WINDOWS)

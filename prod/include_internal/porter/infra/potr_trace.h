@@ -32,6 +32,7 @@
 #ifndef POTR_TRACE_H
 #define POTR_TRACE_H
 
+#include <cplat/base/attribute.h>
 #include <cplat/trace/tracer.h>
 #include <cplat/base/error.h>
 
@@ -68,7 +69,8 @@ extern "C"
      *  発生位置を呼び出し元のものとして記録するため、file と line を引数で受け取ります。
      */
     void potr_internal_trace_socket_failure_at(const char *file, int line, cplat_trace_level level,
-                                               const cplat_error *detail, const char *format, ...);
+                                               const cplat_error *detail, CPLAT_PRINTF_FORMAT_STRING const char *format,
+                                               ...) CPLAT_PRINTF_FORMAT(5, 6);
 
 /**
  *  @brief          porter 内部ログ出力マクロ。

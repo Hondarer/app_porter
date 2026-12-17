@@ -18,6 +18,7 @@
 #include <porter/potr_peer_table.h>
 #include <porter/infra/potr_trace.h>
 #include <porter/infra/potr_result.h>
+#include <cplat/base/attribute.h>
 #include <cplat/net/byteorder.h>
 #include <cplat/net/endpoint.h>
 #include <cplat/net/socket.h>
@@ -51,7 +52,7 @@ int api_open_paths_by_type(potr_context *ctx, potr_role role)
     case POTR_TYPE_MULTICAST_RAW:
     case POTR_TYPE_BROADCAST_RAW:
         /* raw_base_type() は RAW 型をベース型に変換するため、ここには到達しない。 */
-        /* fall through */
+        CPLAT_FALLTHROUGH;
     default:
         return POTR_ERR_UNSUPPORTED;
     }
@@ -146,7 +147,7 @@ int api_setup_dest_addr(potr_context *ctx, potr_role role)
     case POTR_TYPE_MULTICAST_RAW:
     case POTR_TYPE_BROADCAST_RAW:
         /* raw_base_type() は RAW 型をベース型に変換するため、ここには到達しない。 */
-        /* fall through */
+        CPLAT_FALLTHROUGH;
     default:
         break;
     }

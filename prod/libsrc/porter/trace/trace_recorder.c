@@ -18,6 +18,7 @@
 #include <string.h>
 
 #include <cplat/base/error_message.h>
+#include <cplat/base/macro.h>
 #include <cplat/clock/monotonic_time.h>
 #include <cplat/clock/utc_time.h>
 #include <cplat/crt/stdlib.h>

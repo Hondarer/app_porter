@@ -66,6 +66,7 @@
  */
 
 #include <cplat/argparser/argparser.h>
+#include <cplat/base/macro.h>
 #include <cplat/base/result.h>
 #include <cplat/crt/stdlib.h>
 #include <cplat/base/platform.h>

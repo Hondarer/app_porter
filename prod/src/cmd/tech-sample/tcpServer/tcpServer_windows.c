@@ -24,6 +24,8 @@
  *******************************************************************************
  */
 
+#include <cplat/base/attribute.h>
+#include <cplat/base/macro.h>
 #include <cplat/base/platform.h>
 #include <cplat/base/result.h>
 #include <cplat/clock/timespan.h>
@@ -207,7 +209,7 @@ static SOCKET create_listen_socket(int port);
  *
  *  g_session_fn() で通信メイン ループを実行し、platform_cleanup() 後に ExitProcess() で終了します。
  */
-__declspec(noreturn) static void run_as_fork_child(SOCKET client_socket);
+CPLAT_NO_RETURN static void run_as_fork_child(SOCKET client_socket);
 
 /**
  *  @brief          prefork モードのワーカー プロセスとして起動された場合の処理。
@@ -878,7 +880,7 @@ static SOCKET create_listen_socket(int port)
 
 /* Doxygen コメントは、宣言に記載 */
 
-__declspec(noreturn) static void run_as_fork_child(SOCKET client_socket)
+CPLAT_NO_RETURN static void run_as_fork_child(SOCKET client_socket)
 {
     g_session_fn(client_socket);
     platform_cleanup();

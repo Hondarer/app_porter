@@ -7,6 +7,7 @@
 #include <assert.h>
 #include <limits.h>
 #include <string.h>
+#include <cplat/base/macro.h>
 #include <cplat/crt/stdio.h>
 #include <cplat/crt/stdlib.h>
 #include <cplat/crt/string.h>

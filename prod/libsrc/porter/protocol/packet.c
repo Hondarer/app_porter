@@ -11,6 +11,7 @@
  *******************************************************************************
  */
 
+#include <cplat/base/macro.h>
 #include <cplat/base/platform.h>
 #include <assert.h>
 #include <stddef.h>
@@ -38,7 +39,7 @@ static_assert(POTR_PACKET_FLAGS_OFFSET == offsetof(potr_packet, flags), "porter:
 
 /* ワイヤー ヘッダーの各項目の位置と幅が、potr_packet のメンバーと一致することを確かめる。 */
 #define PACKET_FIELD_MATCHES(member, off, size) \
-    (offsetof(potr_packet, member) == (off) && sizeof(((potr_packet *)0)->member) == (size))
+    (offsetof(potr_packet, member) == (off) && CPLAT_SIZEOF_MEMBER(potr_packet, member) == (size))
 static_assert(PACKET_FIELD_MATCHES(service_id, POTR_PKT_OFF_SERVICE_ID, POTR_PKT_SIZE_SERVICE_ID),
               "porter: service_id layout mismatch");
 static_assert(PACKET_FIELD_MATCHES(session_tv_sec, POTR_PKT_OFF_SESSION_UTC_SEC, POTR_PKT_SIZE_SESSION_UTC_SEC),

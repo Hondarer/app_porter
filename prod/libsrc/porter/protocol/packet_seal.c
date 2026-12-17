@@ -5,6 +5,7 @@
  *
  *******************************************************************************
  */
+#include <cplat/base/macro.h>
 #include <cplat/base/platform.h>
 #include <assert.h>
 #include <string.h>
@@ -31,7 +32,8 @@
 
 static_assert(NONCE_TX_COUNTER_OFF + NONCE_TX_COUNTER_SIZE == POTR_CRYPTO_NONCE_SIZE,
               "porter: nonce layout must fill POTR_CRYPTO_NONCE_SIZE");
-static_assert(POTR_CRYPTO_NONCE_SIZE == sizeof(((potr_packet *)0)->session_id) + sizeof(((potr_packet *)0)->tx_counter),
+static_assert(POTR_CRYPTO_NONCE_SIZE ==
+                  CPLAT_SIZEOF_MEMBER(potr_packet, session_id) + CPLAT_SIZEOF_MEMBER(potr_packet, tx_counter),
               "porter: nonce must consist of session_id and tx_counter");
 static_assert(POTR_CRYPTO_KEY_SIZE > 0U && POTR_CRYPTO_TAG_SIZE > 0U, "porter: crypto sizes must be positive");
 

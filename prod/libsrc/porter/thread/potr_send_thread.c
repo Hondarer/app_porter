@@ -47,6 +47,7 @@
  *******************************************************************************
  */
 
+#include <cplat/base/macro.h>
 #include <cplat/base/platform.h>
 #include <cplat/clock/monotonic_time.h>
 #include <cplat/clock/timespan.h>
@@ -85,7 +86,7 @@
  * ずれの最大値をこの範囲内に保つ。
  */
 static_assert(POTR_SEND_BATCH_MAX_PACKETS * POTR_MAX_PATH <
-                  sizeof(((potr_internal_replay_window *)0)->bitmap) * CHAR_BIT,
+                  CPLAT_SIZEOF_MEMBER(potr_internal_replay_window, bitmap) * CHAR_BIT,
               "porter: send batch skew must stay within the replay window");
 static_assert(POTR_SEND_BATCH_MAX_SIZE >=
                   POTR_PACKET_HEADER_WIRE_SIZE + POTR_DEFAULT_MAX_PAYLOAD + POTR_CRYPTO_TAG_SIZE,

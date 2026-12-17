@@ -13,6 +13,7 @@
 #include <porter/porter_result.h>
 #include <porter/potr_context.h>
 #include <porter/protocol/config_schema.h>
+#include <cplat/base/macro.h>
 
 #define TYPE_ALL \
     (POTR_CONFIG_TYPE_BIT(POTR_TYPE_UNICAST) | POTR_CONFIG_TYPE_BIT(POTR_TYPE_MULTICAST) | \
