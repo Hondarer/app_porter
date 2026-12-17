@@ -74,6 +74,10 @@ struct potr_internal_auth_session
 /** PEM ブロックのラベル名の容量 [byte] (終端 NUL を含む)。 */
 #define POTR_AUTH_PEM_LABEL_SIZE (POTR_AUTH_PEM_LABEL_MAX_LEN + 1U)
 
+static_assert(POTR_AUTH_PEM_LINE_HEAD_MAX_LEN == 128U && POTR_AUTH_PEM_LINE_HEAD_SIZE == 129U,
+              "porter: PEM line head must keep 128 bytes and a terminating NUL");
+static_assert(POTR_AUTH_PEM_LABEL_MAX_LEN == 64U && POTR_AUTH_PEM_LABEL_SIZE == 65U,
+              "porter: PEM label must keep 64 bytes and a terminating NUL");
 static_assert(POTR_AUTH_FILE_CHUNK_SIZE > 0U && POTR_AUTH_FILE_CHUNK_SIZE <= (size_t)INT_MAX,
               "porter: POTR_AUTH_FILE_CHUNK_SIZE must fit in int for BIO_write");
 

@@ -53,7 +53,7 @@ static_assert(PACKET_FIELD_MATCHES(ack_num, POTR_PKT_OFF_ACK_NUM, POTR_PKT_SIZE_
               "porter: ack_num layout mismatch");
 static_assert(PACKET_FIELD_MATCHES(flags, POTR_PKT_OFF_FLAGS, POTR_PKT_SIZE_FLAGS), "porter: flags layout mismatch");
 static_assert(PACKET_FIELD_MATCHES(payload_size, POTR_PKT_OFF_PAYLOAD_SIZE, POTR_PKT_SIZE_PAYLOAD_SIZE),
-              "porter: payload_len layout mismatch");
+              "porter: payload_size layout mismatch");
 static_assert(PACKET_FIELD_MATCHES(time_state, POTR_PKT_OFF_TIME_STATE, POTR_PKT_SIZE_TIME_STATE),
               "porter: time_state layout mismatch");
 static_assert(PACKET_FIELD_MATCHES(protocol_version, POTR_PKT_OFF_PROTOCOL_VERSION, POTR_PKT_SIZE_PROTOCOL_VERSION),

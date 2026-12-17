@@ -732,6 +732,50 @@ TEST(potrAuthTest, credentials_reject_invalid_pem_files)
     std::filesystem::remove(std::filesystem::u8path(temp_file), ec);
 }
 
+// PEM の境界の行が、保持する行頭の上限 (128 [byte]) ちょうどなら受け付け、1 [byte] 長ければ拒否することの確認
+TEST(potrAuthTest, credentials_accept_pem_boundary_line_up_to_line_head_max_len)
+{
+    // Arrange
+    NiceMock<Mock_openssl> mock_openssl;
+    const std::string valid_cert = read_binary_file(data_path("client.pem"));
+    const std::string temp_file = make_temp_test_path("porter-pem-line-head", ".pem");
+    const std::string::size_type first_line_end = valid_cert.find('\n');
+    const std::string begin_line = valid_cert.substr(0U, first_line_end);
+    const std::string body = valid_cert.substr(first_line_end);
+    const std::string max_len_content = begin_line + std::string(128U - begin_line.size(), ' ') + body;
+    const std::string over_len_content = begin_line + std::string(129U - begin_line.size(), ' ') + body;
+    // [状態] - BEGIN の行を末尾の空白で 128 [byte] と 129 [byte] にした証明書を用意する。
+    ASSERT_EQ(std::string("-----BEGIN CERTIFICATE-----"), begin_line); // [状態確認] - 先頭の行が BEGIN の行であること。
+
+    // Pre-Assert
+
+    // Act & Assert
+    write_binary_file_utf8(temp_file, max_len_content);
+    auth_configuration max_len_cfg("client", 0, "server");
+    max_len_cfg.config.cert_file = temp_file.c_str();
+    potr_internal_auth_credentials *max_len_credentials = nullptr;
+    int max_len_ret = potr_internal_auth_credentials_create(
+        &max_len_cfg.config, POTR_INTERNAL_AUTH_TRANSPORT_STREAM,
+        &max_len_credentials);               // [手順] - 128 [byte] の行の証明書で認証情報を生成する。
+    EXPECT_EQ(POTR_OK, max_len_ret);         // [確認_正常系] - 128 [byte] の行を受け付けること。
+    EXPECT_NE(nullptr, max_len_credentials); // [確認_正常系] - 認証情報が生成されること。
+    potr_internal_auth_credentials_dispose(max_len_credentials);
+
+    write_binary_file_utf8(temp_file, over_len_content);
+    auth_configuration over_len_cfg("client", 0, "server");
+    over_len_cfg.config.cert_file = temp_file.c_str();
+    potr_internal_auth_credentials *over_len_credentials = nullptr;
+    int over_len_ret = potr_internal_auth_credentials_create(
+        &over_len_cfg.config, POTR_INTERNAL_AUTH_TRANSPORT_STREAM,
+        &over_len_credentials);                       // [手順] - 129 [byte] の行の証明書で認証情報を生成する。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, over_len_ret); // [確認_異常系] - 129 [byte] の行を拒否すること。
+    EXPECT_EQ(nullptr, over_len_credentials);         // [確認_異常系] - 失敗時の出力が nullptr であること。
+
+    // Cleanup
+    std::error_code ec;
+    std::filesystem::remove(std::filesystem::u8path(temp_file), ec);
+}
+
 // 暗号化秘密鍵に対して reject_password を渡し、対話入力を行わず拒否することの確認
 TEST(potrAuthTest, credentials_reject_encrypted_private_key_without_prompt)
 {
