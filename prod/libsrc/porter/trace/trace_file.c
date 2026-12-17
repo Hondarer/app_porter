@@ -26,6 +26,9 @@
 /** ファイル名の、連番と拡張子の部分の長さの上限 [byte] (区切り、10 桁の連番、拡張子、NUL 終端)。 */
 #define NAME_SUFFIX_SIZE ((size_t)24U)
 
+/** ファイル名を組み立てる配列の大きさ [byte] (ステム、連番、拡張子、NUL 終端)。 */
+#define FILE_NAME_SIZE (POTR_TRACE_FILE_STEM_SIZE + NAME_SUFFIX_SIZE)
+
 /** 世代の配列を広げる単位 [件]。 */
 #define GENERATION_GROW_COUNT ((size_t)16U)
 
@@ -299,7 +302,7 @@ static int create_new_file(potr_internal_trace_file *file, const char *output_di
                            cplat_error *detail_out)
 {
     size_t path_size = strlen(output_dir) + sizeof(file->stem) + NAME_SUFFIX_SIZE + 1U;
-    char name[POTR_TRACE_FILE_STEM_SIZE + NAME_SUFFIX_SIZE];
+    char name[FILE_NAME_SIZE];
     char *path;
     unsigned int attempt;
 

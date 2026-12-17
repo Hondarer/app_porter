@@ -125,7 +125,7 @@ int exercise(const int capacity)
     // see: https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw
     wchar_t wide_command[4096];
     if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, command, -1, wide_command,
-                            static_cast<int>(sizeof(wide_command) / sizeof(wide_command[0]))) == 0)
+                            static_cast<int>(CPLAT_COUNTOF(wide_command))) == 0)
     {
         return -1;
     }

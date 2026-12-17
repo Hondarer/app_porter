@@ -292,7 +292,7 @@ TEST(configDecodeTest, rejectsInvalidTimespanConfigLiteralsWithoutChangingOutput
                                     "999999999999999999999999999999999999999999999999999999999999s"};
     size_t i;
 
-    for (i = 0U; i < sizeof(invalid_values) / sizeof(invalid_values[0]); i++)
+    for (i = 0U; i < CPLAT_COUNTOF(invalid_values); i++)
     {
         cplat_timespan value = {29, 31};
         potr_internal_config_time_parse_result expected = POTR_INTERNAL_CONFIG_TIME_PARSE_INVALID;

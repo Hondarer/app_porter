@@ -199,15 +199,17 @@ TEST(certificatePacketTest, monitor_list_sealed_with_group_key_is_verified_and_w
     {
         uint64_t sec_val = (uint64_t)kSenderSec;
         uint64_t nsec_val = (uint64_t)kSenderNsec;
+        const size_t kSecLastIndex = POTR_IDENTITY_UTC_SEC_SIZE - 1U;
+        const size_t kNsecLastIndex = POTR_IDENTITY_UTC_NSEC_SIZE - 1U;
         for (size_t i = 0U; i < POTR_IDENTITY_UTC_SEC_SIZE; i++)
         {
             receiver_ctx.certificate.peer_identity[POTR_IDENTITY_UTC_SEC_OFF + i] =
-                (uint8_t)(sec_val >> ((POTR_IDENTITY_UTC_SEC_SIZE - 1U - i) * 8U));
+                (uint8_t)(sec_val >> ((kSecLastIndex - i) * 8U));
         }
         for (size_t i = 0U; i < POTR_IDENTITY_UTC_NSEC_SIZE; i++)
         {
             receiver_ctx.certificate.peer_identity[POTR_IDENTITY_UTC_NSEC_OFF + i] =
-                (uint8_t)(nsec_val >> ((POTR_IDENTITY_UTC_NSEC_SIZE - 1U - i) * 8U));
+                (uint8_t)(nsec_val >> ((kNsecLastIndex - i) * 8U));
         }
         uint32_t sid_be = cplat_hton32(kSenderSessionId);
         std::memcpy(receiver_ctx.certificate.peer_identity + POTR_IDENTITY_ID_OFF, &sid_be, sizeof(sid_be));

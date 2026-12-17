@@ -458,8 +458,7 @@ void potr_internal_trace_recorder_record(potr_internal_trace_recorder *recorder,
     parts[2].size = potr_internal_trace_format_write_packet_suffix(suffix, (size_t)info.body_saved_size);
 
     /* 積めなかった記録は保持領域が欠落として数えるため、積んだ結果は使わない。 */
-    (void)potr_internal_trace_buffer_push(&recorder->buffer, parts, sizeof(parts) / sizeof(parts[0]), &info.monotonic,
-                                          &stalled);
+    (void)potr_internal_trace_buffer_push(&recorder->buffer, parts, CPLAT_COUNTOF(parts), &info.monotonic, &stalled);
 
     if (stalled != 0)
     {

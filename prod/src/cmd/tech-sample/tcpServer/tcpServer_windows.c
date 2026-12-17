@@ -524,8 +524,7 @@ void run_prefork_server(int port, int num_workers, int conns_per_worker)
     #if defined(TCPSERVER_PREFORK_TEST)
         prefork_probe_before_wait();
     #endif
-        DWORD wait_result = WaitForMultipleObjects((DWORD)(sizeof(wait_handles) / sizeof(wait_handles[0])),
-                                                   wait_handles, FALSE, INFINITE);
+        DWORD wait_result = WaitForMultipleObjects((DWORD)(CPLAT_COUNTOF(wait_handles)), wait_handles, FALSE, INFINITE);
         EnterCriticalSection(&worker->state_lock);
         int accepted = wait_result == WAIT_OBJECT_0 && worker->alive && worker->ack_ok;
 
@@ -1317,7 +1316,7 @@ static void start_prefork_workers(WorkerInfo *workers, HANDLE *events, int n, in
                     {
                         HANDLE waits[] = {connection.hEvent, pi.hProcess};
 
-                        if (WaitForMultipleObjects((DWORD)(sizeof(waits) / sizeof(waits[0])), waits, FALSE, INFINITE) ==
+                        if (WaitForMultipleObjects((DWORD)(CPLAT_COUNTOF(waits)), waits, FALSE, INFINITE) ==
                             WAIT_OBJECT_0)
                         {
                             connected = GetOverlappedResult(workers[i].pipe, &connection, &ignored, FALSE) != 0;

@@ -1041,8 +1041,7 @@ static int load_pinned_certificate(const char *path, X509 **certificate_out)
     int ret;
 
     *certificate_out = NULL;
-    ret = load_file_to_secmem_bio(path, kCertPemLabels, sizeof(kCertPemLabels) / sizeof(kCertPemLabels[0]), 1U, 1U,
-                                  &bio, &expected_blocks);
+    ret = load_file_to_secmem_bio(path, kCertPemLabels, CPLAT_COUNTOF(kCertPemLabels), 1U, 1U, &bio, &expected_blocks);
     if (ret != POTR_OK)
     {
         return ret;
@@ -1122,8 +1121,8 @@ static int load_cert_chain(SSL_CTX *context, const char *path)
     BIO *bio = NULL;
     size_t expected_blocks = 0U;
     size_t loaded = 0U;
-    int ret = load_file_to_secmem_bio(path, kCertPemLabels, sizeof(kCertPemLabels) / sizeof(kCertPemLabels[0]), 1U,
-                                      SIZE_MAX, &bio, &expected_blocks);
+    int ret = load_file_to_secmem_bio(path, kCertPemLabels, CPLAT_COUNTOF(kCertPemLabels), 1U, SIZE_MAX, &bio,
+                                      &expected_blocks);
     if (ret != POTR_OK)
     {
         return ret;
@@ -1190,8 +1189,8 @@ static int load_private_key(SSL_CTX *context, const char *path)
     BIO *bio = NULL;
     size_t expected_blocks = 0U;
     EVP_PKEY *key;
-    int ret = load_file_to_secmem_bio(path, kKeyPemLabels, sizeof(kKeyPemLabels) / sizeof(kKeyPemLabels[0]), 1U, 1U,
-                                      &bio, &expected_blocks);
+    int ret =
+        load_file_to_secmem_bio(path, kKeyPemLabels, CPLAT_COUNTOF(kKeyPemLabels), 1U, 1U, &bio, &expected_blocks);
     if (ret != POTR_OK)
     {
         return ret;
@@ -1234,8 +1233,8 @@ static int load_ca_certificates(SSL_CTX *context, const char *path)
     size_t expected_blocks = 0U;
     size_t loaded = 0U;
     X509_STORE *store;
-    int ret = load_file_to_secmem_bio(path, kCertPemLabels, sizeof(kCertPemLabels) / sizeof(kCertPemLabels[0]), 1U,
-                                      SIZE_MAX, &bio, &expected_blocks);
+    int ret = load_file_to_secmem_bio(path, kCertPemLabels, CPLAT_COUNTOF(kCertPemLabels), 1U, SIZE_MAX, &bio,
+                                      &expected_blocks);
     if (ret != POTR_OK)
     {
         return ret;
@@ -1285,8 +1284,8 @@ static int load_revocations(SSL_CTX *context, const char *path)
     X509_CRL *revocations;
     X509_STORE *store;
     size_t loaded = 0U;
-    int ret = load_file_to_secmem_bio(path, kCrlPemLabels, sizeof(kCrlPemLabels) / sizeof(kCrlPemLabels[0]), 1U,
-                                      SIZE_MAX, &bio, &expected_blocks);
+    int ret = load_file_to_secmem_bio(path, kCrlPemLabels, CPLAT_COUNTOF(kCrlPemLabels), 1U, SIZE_MAX, &bio,
+                                      &expected_blocks);
     if (ret != POTR_OK)
     {
         return ret;

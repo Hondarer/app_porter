@@ -1311,8 +1311,8 @@ TEST(receiverReportTest, monitor_count_cases)
         {100U, 80U, 1U, 1400U, 64U},  // 予算 80 が上限 64 を超える場合は上限 64
         {10U, 5U, 0U, 1400U, 5U},     // 下限 0 でも予算 5 がある場合は 5
     };
-    const size_t case_count = sizeof(cases) / sizeof(cases[0]);
-    size_t actual[sizeof(cases) / sizeof(cases[0])] = {};
+    const size_t case_count = CPLAT_COUNTOF(cases);
+    size_t actual[CPLAT_COUNTOF(cases)] = {};
     // [状態] - 12 通りの入力を用意する (ループ 12 回)。
     // Pre-Assert
     // Act
@@ -2183,8 +2183,8 @@ TEST(receiverReportTest, excluded_limit_cases)
         {5U, 3U, 0U, 3U},     // 割合が無効、台数 3 で活動中 5 → 3
         {100U, 3U, 0U, 3U},   // 割合が無効、台数 3 で活動中 100 → 3
     };
-    const size_t case_count = sizeof(cases) / sizeof(cases[0]);
-    size_t actual[sizeof(cases) / sizeof(cases[0])] = {};
+    const size_t case_count = CPLAT_COUNTOF(cases);
+    size_t actual[CPLAT_COUNTOF(cases)] = {};
     // [状態] - 15 通りの入力を用意する (ループ 15 回)。
     // Pre-Assert
     // Act
@@ -3225,8 +3225,8 @@ TEST(receiverReportTest, monitor_budget_table_limits_and_feedback_percent)
         {20U, 834U, 5U, 1U, 100U, 4U},      // identity 20 byte を含む上限 (100 - 2) / 20 = 4 台に収める -> 4 台
         {3U, 834U, 5U, 1U, 1400U, 3U},      // 予算上は 20 台だが、候補の数 3 台に収める -> 3 台
     };
-    const size_t case_count = sizeof(cases) / sizeof(cases[0]);
-    size_t actual[sizeof(cases) / sizeof(cases[0])] = {};
+    const size_t case_count = CPLAT_COUNTOF(cases);
+    size_t actual[CPLAT_COUNTOF(cases)] = {};
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(
             [&](cplat_monotonic_time *out)

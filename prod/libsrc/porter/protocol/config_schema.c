@@ -251,7 +251,7 @@ const potr_internal_config_time_policy *potr_internal_config_schema_time_policy(
     };
     size_t i;
     size_t begin = (is_service != 0) ? 9U : 0U;
-    size_t end = (is_service != 0) ? sizeof(s_time_policy_ids) / sizeof(s_time_policy_ids[0]) : 9U;
+    size_t end = (is_service != 0) ? CPLAT_COUNTOF(s_time_policy_ids) : 9U;
 
     for (i = begin; i < end; i++)
     {
@@ -270,7 +270,7 @@ const potr_internal_config_field_spec *potr_internal_config_schema_global_table(
 {
     if (count_out != NULL)
     {
-        *count_out = sizeof(s_global_schema) / sizeof(s_global_schema[0]);
+        *count_out = CPLAT_COUNTOF(s_global_schema);
     }
 
     return s_global_schema;
@@ -282,7 +282,7 @@ const potr_internal_config_field_spec *potr_internal_config_schema_service_table
 {
     if (count_out != NULL)
     {
-        *count_out = sizeof(s_service_schema) / sizeof(s_service_schema[0]);
+        *count_out = CPLAT_COUNTOF(s_service_schema);
     }
 
     return s_service_schema;
@@ -292,14 +292,14 @@ const potr_internal_config_field_spec *potr_internal_config_schema_service_table
 
 const potr_internal_config_field_spec *potr_internal_config_schema_find_global(const char *name)
 {
-    return find_in_table(s_global_schema, sizeof(s_global_schema) / sizeof(s_global_schema[0]), name);
+    return find_in_table(s_global_schema, CPLAT_COUNTOF(s_global_schema), name);
 }
 
 /* Doxygen コメントは、宣言に記載 */
 
 const potr_internal_config_field_spec *potr_internal_config_schema_find_service(const char *name)
 {
-    return find_in_table(s_service_schema, sizeof(s_service_schema) / sizeof(s_service_schema[0]), name);
+    return find_in_table(s_service_schema, CPLAT_COUNTOF(s_service_schema), name);
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -425,7 +425,7 @@ potr_type potr_internal_config_type_from_string(const char *text)
         return (potr_type)0;
     }
 
-    for (i = 0U; i < sizeof(table) / sizeof(table[0]); i++)
+    for (i = 0U; i < CPLAT_COUNTOF(table); i++)
     {
         if (strcmp(table[i].name, text) == 0)
         {
@@ -441,7 +441,7 @@ potr_type potr_internal_config_type_from_string(const char *text)
 void potr_internal_config_global_init_defaults(potr_global_config *global)
 {
     size_t i;
-    size_t count = sizeof(s_global_schema) / sizeof(s_global_schema[0]);
+    size_t count = CPLAT_COUNTOF(s_global_schema);
 
     if (global == NULL)
     {
@@ -486,7 +486,7 @@ void potr_internal_config_global_init_defaults(potr_global_config *global)
 void potr_internal_config_service_init_defaults(potr_service_def *service, int64_t service_id)
 {
     size_t i;
-    size_t count = sizeof(s_service_schema) / sizeof(s_service_schema[0]);
+    size_t count = CPLAT_COUNTOF(s_service_schema);
     const char *default_bcast = "255.255.255.255";
 
     if (service == NULL)

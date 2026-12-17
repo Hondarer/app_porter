@@ -754,9 +754,9 @@ TEST_F(potrFlowControlResolveTest, receive_buffer_percent_applies_to_target_type
         {POTR_TYPE_TCP_BIDIR, POTR_ROLE_SENDER, 0U, 0U},
         {POTR_TYPE_UNICAST_RAW, POTR_ROLE_RECEIVER, 0U, 0U},
     };
-    const size_t case_count = sizeof(cases) / sizeof(cases[0]);
-    int actual_rets[sizeof(cases) / sizeof(cases[0])] = {};
-    uint32_t actual_percents[sizeof(cases) / sizeof(cases[0])] = {};
+    const size_t case_count = CPLAT_COUNTOF(cases);
+    int actual_rets[CPLAT_COUNTOF(cases)] = {};
+    uint32_t actual_percents[CPLAT_COUNTOF(cases)] = {};
     // [状態] - 14 通りの通信種別、役割、実効 health_interval の組を用意する (ループ 14 回)。
     // Pre-Assert
     // Act

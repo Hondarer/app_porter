@@ -903,6 +903,11 @@ static cplat_timespan retry_interval(const potr_context *ctx)
     return milliseconds_span(POTR_DEFAULT_UDP_HEALTH_INTERVAL_MS);
 }
 
+/** 秒の領域の最後の byte の添字です。 */
+#define IDENTITY_UTC_SEC_LAST_INDEX (POTR_IDENTITY_UTC_SEC_SIZE - 1U)
+/** ナノ秒の領域の最後の byte の添字です。 */
+#define IDENTITY_UTC_NSEC_LAST_INDEX (POTR_IDENTITY_UTC_NSEC_SIZE - 1U)
+
 static void identity_bytes(uint8_t out[POTR_IDENTITY_SIZE], int64_t seconds, uint32_t identifier, int64_t nanoseconds)
 {
     uint64_t value = (uint64_t)seconds;
@@ -910,7 +915,7 @@ static void identity_bytes(uint8_t out[POTR_IDENTITY_SIZE], int64_t seconds, uin
 
     for (i = 0U; i < POTR_IDENTITY_UTC_SEC_SIZE; i++)
     {
-        out[POTR_IDENTITY_UTC_SEC_OFF + i] = (uint8_t)(value >> ((POTR_IDENTITY_UTC_SEC_SIZE - 1U - i) * 8U));
+        out[POTR_IDENTITY_UTC_SEC_OFF + i] = (uint8_t)(value >> ((IDENTITY_UTC_SEC_LAST_INDEX - i) * 8U));
     }
 
     identifier = cplat_hton32(identifier);
@@ -919,7 +924,7 @@ static void identity_bytes(uint8_t out[POTR_IDENTITY_SIZE], int64_t seconds, uin
 
     for (i = 0U; i < POTR_IDENTITY_UTC_NSEC_SIZE; i++)
     {
-        out[POTR_IDENTITY_UTC_NSEC_OFF + i] = (uint8_t)(value >> ((POTR_IDENTITY_UTC_NSEC_SIZE - 1U - i) * 8U));
+        out[POTR_IDENTITY_UTC_NSEC_OFF + i] = (uint8_t)(value >> ((IDENTITY_UTC_NSEC_LAST_INDEX - i) * 8U));
     }
 }
 

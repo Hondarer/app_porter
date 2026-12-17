@@ -827,7 +827,7 @@ static int key_kind(const char *key, const char **name_out)
     static const char *const array_key = "allow_body_types";
     size_t i;
 
-    for (i = 0U; i < sizeof(bool_keys) / sizeof(bool_keys[0]); i++)
+    for (i = 0U; i < CPLAT_COUNTOF(bool_keys); i++)
     {
         if (strcmp(key, bool_keys[i]) == 0)
         {
@@ -836,7 +836,7 @@ static int key_kind(const char *key, const char **name_out)
         }
     }
 
-    for (i = 0U; i < sizeof(integer_keys) / sizeof(integer_keys[0]); i++)
+    for (i = 0U; i < CPLAT_COUNTOF(integer_keys); i++)
     {
         if (strcmp(key, integer_keys[i]) == 0)
         {
@@ -845,7 +845,7 @@ static int key_kind(const char *key, const char **name_out)
         }
     }
 
-    for (i = 0U; i < sizeof(string_keys) / sizeof(string_keys[0]); i++)
+    for (i = 0U; i < CPLAT_COUNTOF(string_keys); i++)
     {
         if (strcmp(key, string_keys[i]) == 0)
         {

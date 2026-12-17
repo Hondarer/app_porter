@@ -43,7 +43,7 @@ class potrServiceSendTest : public Test
         ctx.global.max_payload = 1400;
         ctx.global.max_message_size = 4096;
         cplat_atomic_store_i32(&ctx.send_thread_running, 1, CPLAT_MEMORY_ORDER_RELAXED);
-        ctx.max_peers = (int)(sizeof(peers) / sizeof(peers[0]));
+        ctx.max_peers = (int)(CPLAT_COUNTOF(peers));
         ctx.peers = peers;
 
         // [状態確認] - potr_internal_send_queue_init() の戻り値が POTR_OK であること。

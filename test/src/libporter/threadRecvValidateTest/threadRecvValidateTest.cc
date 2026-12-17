@@ -115,7 +115,8 @@ TEST(threadRecvValidateTest, rejects_malformed_payload_lengths_before_decryption
     // Arrange
     NiceMock<Mock_cplat> mock;
     potr_context ctx = {};
-    uint8_t payload[POTR_CRYPTO_TAG_SIZE - 1] = {};
+    constexpr size_t kShortPayloadSize = POTR_CRYPTO_TAG_SIZE - 1U;
+    uint8_t payload[kShortPayloadSize] = {};
     uint8_t header[POTR_PACKET_HEADER_SIZE] = {};
     potr_packet data = {};
     data.flags = POTR_FLAG_ENCRYPTED | POTR_FLAG_DATA;

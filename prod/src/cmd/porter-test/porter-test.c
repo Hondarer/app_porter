@@ -94,6 +94,8 @@
 #define INPUT_MAX_SIZE (POTR_MAX_MESSAGE_SIZE + 1024U)
 /** プロンプト状態文字列のバッファー サイズ [byte]。 */
 #define PROMPT_STATE_SIZE 32U
+/** 受信したペイロードを文字列として表示するための配列の大きさ [byte] (終端 NUL を含む)。 */
+#define PAYLOAD_TEXT_SIZE (POTR_MAX_PAYLOAD + 1U)
 
 /** 受信コールバックを遅らせる時間の上限 [ms]。 */
 #define RECV_DELAY_MAX_MS 600000
@@ -131,6 +133,8 @@
 
 /** 経路の状態の一覧の 1 経路分の最大の長さ [byte] (int の最大 11 文字 + カンマ 1 [byte])。 */
 #define PATH_STATE_ENTRY_MAX_LEN 12U
+/** 経路の状態の一覧を格納する配列の大きさ [byte] (終端 NUL を含む)。 */
+#define PATH_STATES_SIZE (POTR_MAX_PATH * PATH_STATE_ENTRY_MAX_LEN + 1U)
 /** ログ レベル名を大文字へ変換して格納するバッファーの大きさ [byte]。 */
 #define TRACE_LEVEL_NAME_SIZE 16U
 /** 値を囲む引用符の文字数 (先頭と末尾の 2 文字)。 */
@@ -956,7 +960,7 @@ static int format_path_states(char *dest, size_t dest_size, const int *states)
 
 static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, const void *data, size_t size)
 {
-    char buf[POTR_MAX_PAYLOAD + 1];
+    char buf[PAYLOAD_TEXT_SIZE];
     size_t copy_len;
     const int *path_states;
     int path_idx;
@@ -998,7 +1002,7 @@ static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, 
     case POTR_EVENT_PATH_DISCONNECTED:
     {
         const char *event_str;
-        char states[POTR_MAX_PATH * PATH_STATE_ENTRY_MAX_LEN + 1U];
+        char states[PATH_STATES_SIZE];
         int format_result;
 
         path_states = (const int *)data;
@@ -1171,7 +1175,7 @@ static int parse_trace_level(const char *str, cplat_trace_level *out)
     upper[j] = '\0';
 
     /* 定義テーブルと照合して一致するログ レベルを取得する。 */
-    for (i = 0; i < sizeof(tbl) / sizeof(tbl[0]); i++)
+    for (i = 0; i < CPLAT_COUNTOF(tbl); i++)
     {
         if (strcmp(upper, tbl[i].name) == 0)
         {
