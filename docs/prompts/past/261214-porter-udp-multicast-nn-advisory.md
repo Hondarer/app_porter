@@ -1,12 +1,12 @@
 <!--
 生成元: agree-before-implement スキルを参考に作成
 文書種別: アドバイザリ (advisory)
-最終更新日時: 2026-12-14 18:35:15 JST
-最終更新エージェント: codex
+最終更新日時: 2026-12-18 07:34:30 JST
+最終更新エージェント: codex / セッション ID: 01a28608-95c3-7831-b929-7a1ca48175d1
 稼働 OS: Linux (WSL)
 上流文書: 対話での調査依頼
 下流文書: 261214-porter-udp-multicast-nn-backlog.md (未作成・削除の場合あり)
-再開手順: agree-before-implement の SKILL.md を環境内で探索して読み込み、BL-001 を起点に新規案件として検討してください。
+再開手順: agree-before-implement の SKILL.md を環境内で探索して読み込み、旧 BL-001 の転記先 (../current/261218-porter-service-reorganization-backlog.md の BL-002) を起点に新規案件として検討してください。
 -->
 
 # 261214 UDP マルチキャスト N:N 通信 アドバイザリ
