@@ -78,10 +78,10 @@ class TracePointTest : public Test
                     captured_record entry;
                     entry.record = *record;
 
-                    if (record->body != nullptr && record->body_length != 0U)
+                    if (record->body != nullptr && record->body_size != 0U)
                     {
                         const uint8_t *body = static_cast<const uint8_t *>(record->body);
-                        entry.body.assign(body, body + record->body_length);
+                        entry.body.assign(body, body + record->body_size);
                     }
 
                     entry.record.body = nullptr;
@@ -117,8 +117,8 @@ class TracePointTest : public Test
 
     void seal(bool encrypt)
     {
-        wire_len = sizeof(wire);
-        ASSERT_EQ(POTR_OK, potr_internal_packet_seal(&session, &plain, encrypt ? key : nullptr, wire, &wire_len));
+        wire_size = sizeof(wire);
+        ASSERT_EQ(POTR_OK, potr_internal_packet_seal(&session, &plain, encrypt ? key : nullptr, wire, &wire_size));
     }
 
     cplat_ipv4_endpoint endpoint_of(uint8_t last_octet, uint16_t port)
@@ -142,7 +142,7 @@ class TracePointTest : public Test
     uint8_t payload[32] = {0x10U, 0x20U, 0x30U, 0x40U, 0x50U, 0x60U, 0x70U, 0x80U};
     potr_packet plain = {};
     uint8_t wire[POTR_PACKET_HEADER_SIZE + 256U] = {};
-    size_t wire_len = 0U;
+    size_t wire_size = 0U;
     std::vector<captured_record> records;
 };
 
@@ -160,9 +160,9 @@ TEST_F(TracePointTest, Send_RecordsIdentityPeerAndResult)
 
     // Act
     // [手順] - 経路 1 への送出の成功として、記録点を呼び出す。
-    potr_internal_trace_point_send(ctx, 1, &plain, wire, wire_len, &endpoint, POTR_OK, 0);
+    potr_internal_trace_point_send(ctx, 1, &plain, wire, wire_size, &endpoint, POTR_OK, 0);
     // [手順] - 同じパケットの送出の失敗 (POTR_ERR_IO) として、記録点を呼び出す。
-    potr_internal_trace_point_send(ctx, 1, &plain, wire, wire_len, &endpoint, POTR_ERR_IO, 0);
+    potr_internal_trace_point_send(ctx, 1, &plain, wire, wire_size, &endpoint, POTR_ERR_IO, 0);
 
     // Assert
     ASSERT_EQ(2U, records.size()); // [確認_正常系] - recorder へ 2 件渡されること。
@@ -177,7 +177,7 @@ TEST_F(TracePointTest, Send_RecordsIdentityPeerAndResult)
                   POTR_TRACE_RECORD_VALID_TX_COUNTER | POTR_TRACE_RECORD_VALID_PEER,
               sent.valid_fields);
     EXPECT_EQ(POTR_FLAG_DATA, sent.packet_flags); // [確認_正常系] - パケット種別が DATA であること。
-    EXPECT_EQ(wire_len, sent.wire_length);        // [確認_正常系] - 長さがデータグラムの長さであること。
+    EXPECT_EQ(wire_size, sent.wire_size);         // [確認_正常系] - 長さがデータグラムの長さであること。
     EXPECT_EQ(0x11223344U, sent.session_id);      // [確認_正常系] - セッション識別子が一致すること。
     EXPECT_EQ(1700000000, sent.session_utc_sec);  // [確認_正常系] - セッション開始時刻の秒部が一致すること。
     EXPECT_EQ(123456789, sent.session_utc_nsec);  // [確認_正常系] - セッション開始時刻のナノ秒部が一致すること。
@@ -189,7 +189,7 @@ TEST_F(TracePointTest, Send_RecordsIdentityPeerAndResult)
     // [確認_正常系] - 本文の種別が DATA であること。
     EXPECT_EQ(static_cast<uint8_t>(POTR_TRACE_BODY_KIND_DATA), sent.body_kind);
     // [確認_正常系] - 本文が通信時の表現のペイロードであること。
-    EXPECT_EQ(std::vector<uint8_t>(wire + POTR_PACKET_HEADER_SIZE, wire + wire_len), records[0].body);
+    EXPECT_EQ(std::vector<uint8_t>(wire + POTR_PACKET_HEADER_SIZE, wire + wire_size), records[0].body);
     // [確認_異常系] - 送出に失敗した記録の結果が、送信の失敗であること。
     EXPECT_EQ(static_cast<uint8_t>(POTR_TRACE_RESULT_SEND_FAILED), records[1].record.result);
 }
@@ -201,11 +201,11 @@ TEST_F(TracePointTest, Send_MarksRetransmitOnlyForData)
     // Arrange
     cplat_ipv4_endpoint endpoint = endpoint_of(10U, 49001U);
     uint8_t data_wire[sizeof(wire)];
-    size_t data_wire_len;
+    size_t data_wire_size;
     potr_packet data_plain;
     seal_data(3U, false); // [状態] - 通番 3 の DATA を封緘する。
-    memcpy(data_wire, wire, wire_len);
-    data_wire_len = wire_len;
+    memcpy(data_wire, wire, wire_size);
+    data_wire_size = wire_size;
     data_plain = plain;
     ASSERT_EQ(POTR_OK,
               potr_internal_packet_build_nack(&plain, &shdr, 3U)); // [状態] - 通番 3 を要求する NACK を組み立てる。
@@ -215,11 +215,11 @@ TEST_F(TracePointTest, Send_MarksRetransmitOnlyForData)
 
     // Act
     // [手順] - DATA を、再送の指定なしで記録する (複数の経路への初回の送出に当たる)。
-    potr_internal_trace_point_send(ctx, 0, &data_plain, data_wire, data_wire_len, &endpoint, POTR_OK, 0);
+    potr_internal_trace_point_send(ctx, 0, &data_plain, data_wire, data_wire_size, &endpoint, POTR_OK, 0);
     // [手順] - 同じ DATA を、再送の指定ありで記録する。
-    potr_internal_trace_point_send(ctx, 1, &data_plain, data_wire, data_wire_len, &endpoint, POTR_OK, 1);
+    potr_internal_trace_point_send(ctx, 1, &data_plain, data_wire, data_wire_size, &endpoint, POTR_OK, 1);
     // [手順] - NACK を、再送の指定ありで記録する。
-    potr_internal_trace_point_send(ctx, 0, &plain, wire, wire_len, &endpoint, POTR_OK, 1);
+    potr_internal_trace_point_send(ctx, 0, &plain, wire, wire_size, &endpoint, POTR_OK, 1);
 
     // Assert
     ASSERT_EQ(3U, records.size()); // [確認_正常系] - recorder へ 3 件渡されること。
@@ -242,7 +242,7 @@ TEST_F(TracePointTest, Send_UsesPlaintextBodyOnlyWhenRequested)
     // Arrange
     cplat_ipv4_endpoint endpoint = endpoint_of(10U, 49001U);
     seal_data(1U, true); // [状態] - 通番 1 の DATA を、暗号化して封緘する。
-    std::vector<uint8_t> cipher(wire + POTR_PACKET_HEADER_SIZE, wire + wire_len);
+    std::vector<uint8_t> cipher(wire + POTR_PACKET_HEADER_SIZE, wire + wire_size);
     std::vector<uint8_t> plain_body(payload, payload + sizeof(payload));
 
     // Pre-Assert
@@ -251,11 +251,11 @@ TEST_F(TracePointTest, Send_UsesPlaintextBodyOnlyWhenRequested)
 
     // Act
     capture.plaintext = 0; // [手順] - 平文の指定がない状態で、DATA の送出を記録する。
-    potr_internal_trace_point_send(ctx, 0, &plain, wire, wire_len, &endpoint, POTR_OK, 0);
+    potr_internal_trace_point_send(ctx, 0, &plain, wire, wire_size, &endpoint, POTR_OK, 0);
     capture.plaintext = 1; // [手順] - 平文の指定がある状態で、同じ DATA の送出を記録する。
-    potr_internal_trace_point_send(ctx, 0, &plain, wire, wire_len, &endpoint, POTR_OK, 0);
+    potr_internal_trace_point_send(ctx, 0, &plain, wire, wire_size, &endpoint, POTR_OK, 0);
     seal_with_flags(POTR_FLAG_PING, true); // [手順] - 暗号化した PING を封緘し、平文の指定がある状態で記録する。
-    potr_internal_trace_point_send(ctx, 0, &plain, wire, wire_len, &endpoint, POTR_OK, 0);
+    potr_internal_trace_point_send(ctx, 0, &plain, wire, wire_size, &endpoint, POTR_OK, 0);
 
     // Assert
     ASSERT_EQ(3U, records.size()); // [確認_正常系] - recorder へ 3 件渡されること。
@@ -289,13 +289,13 @@ TEST_F(TracePointTest, Send_HandshakeUsesWireAndKeyKeepsNoBody)
 
     // Act
     seal_with_flags(POTR_FLAG_HANDSHAKE, false); // [手順] - HANDSHAKE を封緘し、送出を記録する。
-    std::vector<uint8_t> handshake_wire_body(wire + POTR_PACKET_HEADER_SIZE, wire + wire_len);
-    potr_internal_trace_point_send(ctx, 0, &plain, wire, wire_len, &endpoint, POTR_OK, 0);
+    std::vector<uint8_t> handshake_wire_body(wire + POTR_PACKET_HEADER_SIZE, wire + wire_size);
+    potr_internal_trace_point_send(ctx, 0, &plain, wire, wire_size, &endpoint, POTR_OK, 0);
     seal_with_flags(POTR_FLAG_KEY, true); // [手順] - 暗号化した KEY を封緘し、送出を記録する。
-    potr_internal_trace_point_send(ctx, 0, &plain, wire, wire_len, &endpoint, POTR_OK, 0);
+    potr_internal_trace_point_send(ctx, 0, &plain, wire, wire_size, &endpoint, POTR_OK, 0);
     // [手順] - 種別が不明なパケット (フラグが 0) を封緘し、送出を記録する。
     seal_with_flags(0U, false);
-    potr_internal_trace_point_send(ctx, 0, &plain, wire, wire_len, &endpoint, POTR_OK, 0);
+    potr_internal_trace_point_send(ctx, 0, &plain, wire, wire_size, &endpoint, POTR_OK, 0);
 
     // Assert
     ASSERT_EQ(3U, records.size()); // [確認_正常系] - recorder へ 3 件渡されること。
@@ -322,17 +322,17 @@ TEST_F(TracePointTest, Recv_AcceptedRecordCarriesIdentityAndOpenedBody)
     uint8_t opened[256];
     potr_packet parsed;
     seal_data(5U, true); // [状態] - 通番 5 の DATA を、暗号化して封緘する (受信した入力とする)。
-    std::vector<uint8_t> cipher(wire + POTR_PACKET_HEADER_SIZE, wire + wire_len);
-    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&parsed, wire, wire_len));                   // [状態] - 解析する。
+    std::vector<uint8_t> cipher(wire + POTR_PACKET_HEADER_SIZE, wire + wire_size);
+    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&parsed, wire, wire_size));                  // [状態] - 解析する。
     ASSERT_EQ(POTR_OK, potr_internal_packet_open(&parsed, wire, key, opened, sizeof(opened))); // [状態] - 開封する。
 
     // Pre-Assert
 
     // Act
     capture.plaintext = 0; // [手順] - 平文の指定がない状態で、受信検証の成功として記録する。
-    potr_internal_trace_point_recv(ctx, 1, wire, wire_len, &parsed, &endpoint, POTR_TRACE_RESULT_OK);
+    potr_internal_trace_point_recv(ctx, 1, wire, wire_size, &parsed, &endpoint, POTR_TRACE_RESULT_OK);
     capture.plaintext = 1; // [手順] - 平文の指定がある状態で、受信検証の成功として記録する。
-    potr_internal_trace_point_recv(ctx, 1, wire, wire_len, &parsed, &endpoint, POTR_TRACE_RESULT_OK);
+    potr_internal_trace_point_recv(ctx, 1, wire, wire_size, &parsed, &endpoint, POTR_TRACE_RESULT_OK);
 
     // Assert
     ASSERT_EQ(2U, records.size()); // [確認_正常系] - recorder へ 2 件渡されること。
@@ -367,15 +367,15 @@ TEST_F(TracePointTest, Recv_DiscardedRecordKeepsReasonWithoutBody)
     potr_packet parsed;
     capture.plaintext = 1; // [状態] - 平文で記録する指定がある状態にする。
     seal_data(9U, true);   // [状態] - 通番 9 の DATA を、暗号化して封緘する (受信した入力とする)。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&parsed, wire, wire_len)); // [状態] - 解析する (開封はしない)。
+    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&parsed, wire, wire_size)); // [状態] - 解析する (開封はしない)。
 
     // Pre-Assert
 
     // Act
     // [手順] - 認証の失敗による破棄として記録する。
-    potr_internal_trace_point_recv(ctx, 0, wire, wire_len, &parsed, &endpoint, POTR_TRACE_DISCARD_AUTHENTICATION);
+    potr_internal_trace_point_recv(ctx, 0, wire, wire_size, &parsed, &endpoint, POTR_TRACE_DISCARD_AUTHENTICATION);
     // [手順] - リプレイの検査による破棄として記録する。
-    potr_internal_trace_point_recv(ctx, 0, wire, wire_len, &parsed, &endpoint, POTR_TRACE_DISCARD_REPLAY);
+    potr_internal_trace_point_recv(ctx, 0, wire, wire_size, &parsed, &endpoint, POTR_TRACE_DISCARD_REPLAY);
 
     // Assert
     ASSERT_EQ(2U, records.size()); // [確認_正常系] - recorder へ 2 件渡されること。
@@ -418,7 +418,7 @@ TEST_F(TracePointTest, Recv_UnparsedInputHasNoIdentity)
     EXPECT_EQ(0U, records[0].record.session_id);   // [確認_異常系] - セッション識別子の値が 0 であること。
     EXPECT_EQ(0U, records[0].record.seq_num);      // [確認_異常系] - パケット通番の値が 0 であること。
     EXPECT_EQ(0U, records[0].record.tx_counter);   // [確認_異常系] - 送出通番の値が 0 であること。
-    EXPECT_EQ(10U, records[0].record.wire_length); // [確認_正常系] - 長さが、受信した 10 バイトであること。
+    EXPECT_EQ(10U, records[0].record.wire_size);   // [確認_正常系] - 長さが、受信した 10 バイトであること。
     EXPECT_TRUE(records[0].body.empty());          // [確認_異常系] - 本文を渡さないこと。
 }
 
@@ -438,12 +438,12 @@ TEST_F(TracePointTest, NotRecording_PassesNothingToRecorder)
 
     // Act
     capture.recording = 0; // [手順] - recorder が記録を受け付けていない状態で、送信と受信の記録点を呼び出す。
-    potr_internal_trace_point_send(ctx, 0, &plain, wire, wire_len, &endpoint, POTR_OK, 0);
-    potr_internal_trace_point_recv(ctx, 0, wire, wire_len, nullptr, &endpoint, POTR_TRACE_DISCARD_MALFORMED);
+    potr_internal_trace_point_send(ctx, 0, &plain, wire, wire_size, &endpoint, POTR_OK, 0);
+    potr_internal_trace_point_recv(ctx, 0, wire, wire_size, nullptr, &endpoint, POTR_TRACE_DISCARD_MALFORMED);
     ctx->trace_recorder =
         nullptr; // [手順] - recorder がない (専用ファイルのパスがない) 状態で、送信と受信の記録点を呼び出す。
-    potr_internal_trace_point_send(ctx, 0, &plain, wire, wire_len, &endpoint, POTR_OK, 0);
-    potr_internal_trace_point_recv(ctx, 0, wire, wire_len, nullptr, &endpoint, POTR_TRACE_DISCARD_MALFORMED);
+    potr_internal_trace_point_send(ctx, 0, &plain, wire, wire_size, &endpoint, POTR_OK, 0);
+    potr_internal_trace_point_recv(ctx, 0, wire, wire_size, nullptr, &endpoint, POTR_TRACE_DISCARD_MALFORMED);
 
     // Assert
     EXPECT_TRUE(records.empty()); // [確認_正常系] - recorder へ 1 件も渡されないこと。
@@ -461,11 +461,11 @@ TEST_F(TracePointTest, TcpPeer_UsesEndpointStoredForPath)
 
     // Act
     // [手順] - 接続の相手を保持する前に、エンドポイントに nullptr を指定して経路 1 の送出を記録する。
-    potr_internal_trace_point_send(ctx, 1, &plain, wire, wire_len, nullptr, POTR_OK, 0);
+    potr_internal_trace_point_send(ctx, 1, &plain, wire, wire_size, nullptr, POTR_OK, 0);
     // [手順] - 経路 1 の接続の相手として 192.0.2.30:49003 を保持する。
     potr_internal_trace_point_set_tcp_peer(ctx, 1, &endpoint);
     // [手順] - エンドポイントに nullptr を指定して、経路 1 の送出を記録する。
-    potr_internal_trace_point_send(ctx, 1, &plain, wire, wire_len, nullptr, POTR_OK, 0);
+    potr_internal_trace_point_send(ctx, 1, &plain, wire, wire_size, nullptr, POTR_OK, 0);
 
     // Assert
     ASSERT_EQ(2U, records.size()); // [確認_正常系] - recorder へ 2 件渡されること。

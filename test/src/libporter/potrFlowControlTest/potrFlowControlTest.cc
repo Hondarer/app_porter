@@ -206,7 +206,7 @@ class potrFlowControlTest : public Test
                     payload[0] = state;
                     memset(packet, 0, POTR_PACKET_HEADER_SIZE);
                     packet->payload = payload;
-                    packet->payload_len = cplat_hton16((uint16_t)POTR_FLOW_CONTROL_PAYLOAD_SIZE);
+                    packet->payload_size = cplat_hton16((uint16_t)POTR_FLOW_CONTROL_PAYLOAD_SIZE);
                     return POTR_OK;
                 }); // [状態] - 状態と送出上限を記録し、封緘できる最小のパケットを組み立てて POTR_OK を返す。
         ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, _))
@@ -252,7 +252,7 @@ class potrFlowControlTest : public Test
     }
 
     // admit を呼び出す。N:1 モードでは呼び出し元の契約に従い peers_mutex を保持する。
-    int admit(potr_peer_id peer_id, size_t len, uint32_t session_id = 1U, const cplat_utc_time *ts = nullptr)
+    int admit(potr_peer_id peer_id, size_t size, uint32_t session_id = 1U, const cplat_utc_time *ts = nullptr)
     {
         int ret;
 
@@ -264,7 +264,7 @@ class potrFlowControlTest : public Test
         {
             (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
         }
-        ret = potr_internal_flow_control_admit(&ctx, peer_id, session_id, ts, len);
+        ret = potr_internal_flow_control_admit(&ctx, peer_id, session_id, ts, size);
         if (ctx.is_multi_peer)
         {
             cplat_local_lock_unlock(ctx.peers_mutex);
@@ -272,13 +272,13 @@ class potrFlowControlTest : public Test
         return ret;
     }
 
-    // len [byte] を count 回 admit する。戻り値の履歴を返す。
-    std::vector<int> admit_repeat(potr_peer_id peer_id, size_t len, int count)
+    // size [byte] を count 回 admit する。戻り値の履歴を返す。
+    std::vector<int> admit_repeat(potr_peer_id peer_id, size_t size, int count)
     {
         std::vector<int> rets;
         for (int i = 0; i < count; i++)
         {
-            rets.push_back(admit(peer_id, len));
+            rets.push_back(admit(peer_id, size));
         }
         return rets;
     }
@@ -315,12 +315,12 @@ class potrFlowControlTest : public Test
         sendto_count = 0;
     }
 
-    static potr_packet make_packet(const uint8_t *payload, uint16_t len = (uint16_t)POTR_FLOW_CONTROL_PAYLOAD_SIZE)
+    static potr_packet make_packet(const uint8_t *payload, uint16_t size = (uint16_t)POTR_FLOW_CONTROL_PAYLOAD_SIZE)
     {
         potr_packet pkt;
         memset(&pkt, 0, sizeof(pkt));
         pkt.payload = payload;
-        pkt.payload_len = len;
+        pkt.payload_size = size;
         return pkt;
     }
 };
@@ -2563,7 +2563,7 @@ TEST_F(potrFlowControlTest, tcp_first_reverse_data_keeps_unlimited_notification)
     potr_packet notification = {};
     notification.flags = POTR_FLAG_FLOW_CONTROL;
     notification.payload = unlimited_payload;
-    notification.payload_len = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
+    notification.payload_size = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
     potr_packet data = {};
     data.flags = POTR_FLAG_DATA;
     data.session_id = 42U;
@@ -2609,7 +2609,7 @@ TEST_F(potrFlowControlTest, udp_unnotified_no_peer_recovers_and_does_not_oscilla
     potr_packet notified = {};
     notified.flags = POTR_FLAG_FLOW_CONTROL;
     notified.payload = kResumePayload;
-    notified.payload_len = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
+    notified.payload_size = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
     cplat_timespan wait_span = flow_test_timespan_from_ms(0);
     // [状態] - unicast_bidir と unicast_bidir_n1 ピアで、最初の 4 DATA が失われた状態を模擬する。
     // Pre-Assert
@@ -2826,7 +2826,7 @@ TEST_F(potrFlowControlTest, expiry_and_same_value_notification_are_serialized)
     potr_packet pkt = {};
     pkt.flags = POTR_FLAG_FLOW_CONTROL;
     pkt.payload = kResumePayload;
-    pkt.payload_len = sizeof(kResumePayload);
+    pkt.payload_size = sizeof(kResumePayload);
     ON_CALL(mock_cplat, cplat_local_lock_lock(ctx.flow_limit_mutex, _))
         .WillByDefault(
             [&](cplat_local_lock *lock, cplat_timespan timeout)
@@ -3036,7 +3036,7 @@ TEST_F(potrFlowControlTest, ready_peer_cache_load_preserves_full_width_time_and_
 
     // Act
     (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
-    cplat_atomic_store_u64(&ctx.flow_peer_ready[peer_id & (POTR_FLOW_PEER_READY_CACHE_SIZE - 1U)].sequence, 1U,
+    cplat_atomic_store_u64(&ctx.flow_peer_ready[peer_id & (POTR_FLOW_PEER_READY_CACHE_COUNT - 1U)].sequence, 1U,
                            CPLAT_MEMORY_ORDER_SEQ_CST);
     cplat_local_lock_unlock(ctx.peers_mutex);
     // Assert
@@ -3174,7 +3174,7 @@ TEST_F(potrFlowControlTest, ready_peer_cache_invalidates_on_limit_defer_disconne
     EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.peers_mutex, _)).Times(4);
     // Act
     potr_internal_flow_control_peer_sync(&ctx, peer10);
-    int collided = potr_internal_flow_control_peer_state(&ctx, 10U + POTR_FLOW_PEER_READY_CACHE_SIZE,
+    int collided = potr_internal_flow_control_peer_state(&ctx, 10U + POTR_FLOW_PEER_READY_CACHE_COUNT,
                                                          flow_test_monotonic_from_ms(1001U), &deferred, nullptr);
     peer10->send_window.next_seq = 300U;
     potr_internal_flow_control_peer_sync(&ctx, peer10);
@@ -3214,7 +3214,7 @@ TEST_F(potrFlowControlTest, never_sent_data_clamps_from_first_limit_without_exte
     potr_packet notification = {};
     notification.flags = POTR_FLAG_FLOW_CONTROL;
     notification.payload = kResumePayload;
-    notification.payload_len = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
+    notification.payload_size = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
     cplat_timespan wait_span = flow_test_timespan_from_ms(0);
     int deferred = -1;
     // [状態] - DATA 未送出の両経路に、未通知から上限 300 を知らせる。

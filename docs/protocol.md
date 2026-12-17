@@ -20,7 +20,7 @@ UDP データグラム 1 個が外側パケット 1 個に対応します。
 20      seq_num                    4 byte
 24      ack_num                    4 byte
 28      flags                      2 byte
-30      payload_len                2 byte
+30      payload_size               2 byte
 32      time_state                 4 byte
 36      protocol_version           4 byte
 40      session_tv_nsec            8 byte
@@ -44,7 +44,7 @@ Table: 外側パケット (potr_packet) ヘッダーのフィールド構成
 | 20 | `seq_num` | uint32 | パケット通番。各セッション開始時に 0 からカウント |
 | 24 | `ack_num` | uint32 | NACK・REJECT 時: 対象通番。その他の利用法は各パケット種別を参照 |
 | 28 | `flags` | uint16 | パケット種別フラグ (下記参照) |
-| 30 | `payload_len` | uint16 | ペイロード長 (バイト)。暗号化時はタグ長を含む |
+| 30 | `payload_size` | uint16 | ペイロード長 (バイト)。暗号化時はタグ長を含む |
 | 32 | `time_state` | uint32 | bit 0 は送出 UTC、bit 1 は経過時間が有効。他の bit は 0 |
 | 36 | `protocol_version` | uint32 | ワイヤー プロトコル バージョン。現行値は `POTR_PROTOCOL_VERSION` (= 5) |
 | 40 | `session_tv_nsec` | int64 | セッション開始 UTC ナノ秒部 |
@@ -72,7 +72,7 @@ Table: パケット種別フラグ (flags) の定義一覧
 | `POTR_FLAG_NACK` | 0x0002 | 再送要求。`ack_num` に要求する通番を格納 |
 | `POTR_FLAG_PING` | 0x0004 | ヘルス チェック要求・応答。ペイロードにパス受信状態 (`POTR_MAX_PATH` バイト) を格納します。 |
 | `POTR_FLAG_REJECT` | 0x0008 | 再送不能通知。`ack_num` に再送不能な通番を格納 |
-| `POTR_FLAG_FIN` | 0x0010 | 正常終了通知。ペイロードなし (payload_len=0) |
+| `POTR_FLAG_FIN` | 0x0010 | 正常終了通知。ペイロードなし (payload_size=0) |
 | `POTR_FLAG_ENCRYPTED` | 0x0020 | AES-256-GCM による暗号化・認証タグが付与されていることを示します。 |
 | `POTR_FLAG_FIN_TARGET_VALID` | 0x0040 | FIN の `ack_num` が有効な受信完了目標 `next_seq` を表すことを示します。 |
 | `POTR_FLAG_FIN_ACK` | 0x0080 | TCP close 完了通知。`ack_num` に確認対象の FIN target を格納 |
@@ -109,7 +109,7 @@ UDP はデータグラム境界がパケット境界と一致しますが、TCP 
 
 1. ソケットから先頭 40 バイトを読み、`protocol_version` を検査する。版が 5 以外なら、残りのヘッダーを待たずに拒否する。
 2. 版が一致した場合は残り 48 バイトを読み、固定ヘッダーを確定する。
-3. 同じ単調期限を引き継いで、ヘッダーの `payload_len` バイトを読み取る。
+3. 同じ単調期限を引き継いで、ヘッダーの `payload_size` バイトを読み取る。
 
 UDP と TCP で同一のヘッダー フォーマットを使用するため、将来の TCP↔UDP ブリッジ実装を容易にします。
 
@@ -200,15 +200,15 @@ DATA パケットのペイロードには、1 つ以上のペイロード エレ
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 |      elem_flags (uint16, NBO) |   2 バイト
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|            payload_len (uint32, NBO)          |   4 バイト
+|            payload_size (uint32, NBO)         |   4 バイト
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|          payload (payload_len バイト)         |   可変長
+|          payload (payload_size バイト)        |   可変長
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 ```
 
 **エレメント ヘッダー**: 6 バイト固定
 
-ヘッダー フィールド (`elem_flags`・`payload_len`) はネットワーク バイト オーダー (NBO) で格納します。  
+ヘッダー フィールド (`elem_flags`・`payload_size`) はネットワーク バイト オーダー (NBO) で格納します。  
 `payload` 部はアプリケーションが `potr_service_send()` に渡したデータをそのままコピーしたバイト列であり、porter はバイト オーダーの変換を行いません。エンディアン管理はアプリケーションの責務です。
 
 ### エレメント フラグ (elem_flags)
@@ -640,7 +640,7 @@ Table: PING ペイロードにおける各パス受信状態の値と意味
 
 片方向通信 (type 1-6) の送信側は返送用 PING を持たないため、送出する PING ペイロードは全パス `UNDEFINED` のままです。受信側ローカルの `path_ping_state[]` は有効な `PING` または `DATA` 受信で更新されます。双方向通信 (type 7-10) は実際の PING 受信状態を格納します。
 
-暗号化 (`POTR_FLAG_ENCRYPTED`) 時は末尾に GCM 認証タグ (`POTR_CRYPTO_TAG_SIZE` = 16 バイト) が付加され、`payload_len = POTR_MAX_PATH + POTR_CRYPTO_TAG_SIZE` になります。
+暗号化 (`POTR_FLAG_ENCRYPTED`) 時は末尾に GCM 認証タグ (`POTR_CRYPTO_TAG_SIZE` = 16 バイト) が付加され、`payload_size = POTR_MAX_PATH + POTR_CRYPTO_TAG_SIZE` になります。
 
 受信側はペイロードを `remote_path_ping_state[]` に格納します。これにより双方向通信の両端が互いの往復疎通状態を把握できます。
 
@@ -661,7 +661,7 @@ Table: PING ペイロードにおける各パス受信状態の値と意味
 
 Table: 双方向 UDP における PING パケットのフォーマット
 
-| 種別 | `flags` | `seq_num` | `ack_num` | `payload_len` |
+| 種別 | `flags` | `seq_num` | `ack_num` | `payload_size` |
 |---|---|---|---|---|
 | 要求 | `POTR_FLAG_PING` | 送信側の `next_seq` | `0` | `POTR_MAX_PATH` (非暗号化) または `POTR_MAX_PATH + POTR_CRYPTO_TAG_SIZE` (暗号化) |
 | 応答 | `POTR_FLAG_PING` | 応答側の `next_seq` | 要求の `seq_num` | 同上 |
@@ -778,7 +778,7 @@ Table: 鍵配布パケット (`POTR_FLAG_KEY`) の形式
 |---|---|
 | `flags` | `POTR_FLAG_KEY` (`0x0400`) \| `POTR_FLAG_ENCRYPTED` (`0x0020`) |
 | `seq_num`、`ack_num` | `0` |
-| `payload_len` | `48` (暗号化したグループ鍵 32 バイト + GCM 認証タグ 16 バイト) |
+| `payload_size` | `48` (暗号化したグループ鍵 32 バイト + GCM 認証タグ 16 バイト) |
 | ペイロード | 送信者がセッションごとに生成した 32 バイトのグループ鍵を、ハンドシェイクで導出した送信者から受信者方向の鍵を用いて AES-256-GCM で暗号化したデータ (ノンスは `session_id` 4 バイト + `tx_counter` 8 バイト、AAD は 88 バイトのヘッダー全体) と、末尾の 16 バイトの GCM 認証タグ |
 
 一対多の証明書方式では、DATA、PING、REJECT、FIN と、送信者が送る監視対象の一覧 (`POTR_FLAG_FLOW_CONTROL` の状態 `3`) はグループ鍵で保護し、受信報告 (`POTR_FLAG_REPORT`)、NACK、受信者が送るフロー制御パケット (`POTR_FLAG_FLOW_CONTROL` の状態 `1` と `2`) は受信者ごとの鍵で保護します。

@@ -124,7 +124,7 @@ TEST(threadConnectPrepareTest, first_packet_single_deadline_across_header_and_pa
                     return CPLAT_OK;
                 });
         // [Pre-Assert確認_正常系] - ソケット 7 を指定して cplat_socket_recv() が 1 回呼び出されること。(版 prefix の受信)
-        // [Pre-Assert手順] - cplat_socket_recv() から、プロトコル バージョンと payload_len 4 を設定した版 prefix を出力し、CPLAT_OK を返す。
+        // [Pre-Assert手順] - cplat_socket_recv() から、プロトコル バージョンと payload_size 4 を設定した版 prefix を出力し、CPLAT_OK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_recv(static_cast<cplat_socket>(7), _, _, _, _))
             .WillOnce(
                 [](cplat_socket, void *out, size_t, size_t *recv_len, cplat_error *)
@@ -132,9 +132,9 @@ TEST(threadConnectPrepareTest, first_packet_single_deadline_across_header_and_pa
                     std::memset(out, 0, POTR_PACKET_VERSION_PREFIX_SIZE);
                     uint32_t wire = delegate_real_cplat_hton32(POTR_PROTOCOL_VERSION);
                     std::memcpy(static_cast<uint8_t *>(out) + POTR_PKT_OFF_PROTOCOL_VERSION, &wire, sizeof(wire));
-                    uint16_t payload_len = delegate_real_cplat_hton16(4U);
-                    std::memcpy(static_cast<uint8_t *>(out) + POTR_PKT_OFF_PAYLOAD_LEN, &payload_len,
-                                sizeof(payload_len));
+                    uint16_t payload_size = delegate_real_cplat_hton16(4U);
+                    std::memcpy(static_cast<uint8_t *>(out) + POTR_PKT_OFF_PAYLOAD_SIZE, &payload_size,
+                                sizeof(payload_size));
                     *recv_len = POTR_PACKET_VERSION_PREFIX_SIZE;
                     return CPLAT_OK;
                 });

@@ -144,14 +144,14 @@ int potr_internal_window_send_push(potr_internal_window *win, const potr_packet 
 
     /*
      * プール スロットへディープ コピーする
-     * (packet->payload_len は NBO: potr_internal_packet_build_packed が設定)。
+     * (packet->payload_size は NBO: potr_internal_packet_build_packed が設定)。
      */
     {
         /* プール スロット アドレスをインデックスから直接計算することで const 除去キャストを回避する。 */
         uint8_t *slot = win->payload_pool + idx * (size_t)win->max_payload;
         win->packets[idx] = *packet;      /* 構造体コピー */
         win->packets[idx].payload = slot; /* プール スロットを設定 */
-        memcpy(slot, packet->payload, (size_t)cplat_ntoh16(packet->payload_len));
+        memcpy(slot, packet->payload, (size_t)cplat_ntoh16(packet->payload_size));
     }
 
     win->valid[idx] = 1;
@@ -223,13 +223,13 @@ int potr_internal_window_recv_push(potr_internal_window *win, const potr_packet 
     {
         /*
          * プール スロットへディープ コピーする
-         * (packet->payload_len はホスト バイト オーダー: potr_internal_packet_parse が変換済み)。
+         * (packet->payload_size はホスト バイト オーダー: potr_internal_packet_parse が変換済み)。
          * プール スロット アドレスをインデックスから直接計算することで const 除去キャストを回避する。
          */
         uint8_t *slot = win->payload_pool + idx * (size_t)win->max_payload;
         win->packets[idx] = *packet;
         win->packets[idx].payload = slot;
-        memcpy(slot, packet->payload, (size_t)packet->payload_len);
+        memcpy(slot, packet->payload, (size_t)packet->payload_size);
         win->valid[idx] = 1;
     }
 

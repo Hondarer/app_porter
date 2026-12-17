@@ -29,7 +29,7 @@ std::vector<certificate_case> certificate_cases();
 extern std::atomic<unsigned> delivered;
 extern std::atomic<potr_peer_id> connected_peer;
 
-void receive_data(int64_t, potr_peer_id peer, potr_event event, const void *data, size_t length);
+void receive_data(int64_t, potr_peer_id peer, potr_event event, const void *data, size_t size);
 
 struct service_handle
 {

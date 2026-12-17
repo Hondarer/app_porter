@@ -228,7 +228,7 @@ TEST(receiverReportTest, register_update_and_require_every_receiver)
     ctx.health_timeout = SettingMs(100);
     packet.flags = POTR_FLAG_REPORT;
     packet.payload = states;
-    packet.payload_len = POTR_MAX_PATH;
+    packet.payload_size = POTR_MAX_PATH;
     packet.session_id = 1;
     states[0] = POTR_PING_STATE_NORMAL;
     states[2] = POTR_PING_STATE_NORMAL;
@@ -298,7 +298,7 @@ TEST(receiverReportTest, limit_expiry_and_oldest_entry_reuse)
     ctx.health_timeout = SettingMs(100);
     packet.flags = POTR_FLAG_REPORT;
     packet.payload = states;
-    packet.payload_len = POTR_MAX_PATH;
+    packet.payload_size = POTR_MAX_PATH;
     packet.session_id = 1;
     states[0] = POTR_PING_STATE_NORMAL;
     states[2] = POTR_PING_STATE_NORMAL;
@@ -369,7 +369,7 @@ TEST(receiverReportTest, departed_receiver_excluded_but_replay_retained)
     ctx.health_timeout = SettingMs(100);
     packet.flags = POTR_FLAG_REPORT;
     packet.payload = states;
-    packet.payload_len = POTR_MAX_PATH;
+    packet.payload_size = POTR_MAX_PATH;
     packet.session_id = 1;
     states[0] = POTR_PING_STATE_NORMAL;
     states[2] = POTR_PING_STATE_NORMAL;
@@ -443,7 +443,7 @@ TEST(receiverReportTest, nack_and_report_share_replay_window)
     ctx.health_timeout = SettingMs(100);
     packet.flags = POTR_FLAG_REPORT;
     packet.payload = states;
-    packet.payload_len = POTR_MAX_PATH;
+    packet.payload_size = POTR_MAX_PATH;
     packet.session_id = 1;
     states[0] = POTR_PING_STATE_NORMAL;
     states[2] = POTR_PING_STATE_NORMAL;
@@ -466,7 +466,7 @@ TEST(receiverReportTest, nack_and_report_share_replay_window)
     // Act
     int actual_ret_report = potr_internal_receiver_accept(&ctx, &packet, wire);
     packet.flags = POTR_FLAG_NACK;
-    packet.payload_len = 0;
+    packet.payload_size = 0;
     packet.payload = nullptr;
     int actual_ret_duplicate = potr_internal_receiver_accept(&ctx, &packet, wire);
     packet.tx_counter++;
@@ -507,7 +507,7 @@ TEST(receiverReportTest, malformed_report_does_not_register)
     ctx.health_timeout = SettingMs(100);
     packet.flags = POTR_FLAG_REPORT;
     packet.payload = states;
-    packet.payload_len = POTR_MAX_PATH;
+    packet.payload_size = POTR_MAX_PATH;
     packet.session_id = 1;
     states[0] = POTR_PING_STATE_NORMAL;
     states[2] = POTR_PING_STATE_NORMAL;
@@ -525,9 +525,9 @@ TEST(receiverReportTest, malformed_report_does_not_register)
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // Pre-Assert
     // Act
-    packet.payload_len--;
+    packet.payload_size--;
     int actual_ret_length = potr_internal_receiver_accept(&ctx, &packet, wire);
-    packet.payload_len = POTR_MAX_PATH;
+    packet.payload_size = POTR_MAX_PATH;
     states[0] = 255;
     int actual_ret_state = potr_internal_receiver_accept(&ctx, &packet, wire);
     states[0] = POTR_PING_STATE_NORMAL;
@@ -599,7 +599,7 @@ TEST(receiverReportTest, flow_control_suppress_records_expiry_and_resume_clears)
     ctx.flow_control_config.request_lifetime = SpanMs(300);
     packet.flags = POTR_FLAG_FLOW_CONTROL;
     packet.payload = payload;
-    packet.payload_len = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
+    packet.payload_size = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
     packet.session_id = 1;
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(
@@ -666,7 +666,7 @@ TEST(receiverReportTest, malformed_flow_control_is_rejected)
     ctx.flow_control_config.request_lifetime = SpanMs(300);
     packet.flags = POTR_FLAG_FLOW_CONTROL;
     packet.payload = payload;
-    packet.payload_len = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
+    packet.payload_size = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
     packet.session_id = 1;
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(
@@ -682,11 +682,11 @@ TEST(receiverReportTest, malformed_flow_control_is_rejected)
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // Pre-Assert
     // Act
-    packet.payload_len = 1;
+    packet.payload_size = 1;
     int actual_ret_length = potr_internal_receiver_accept(&ctx, &packet, wire);
-    packet.payload_len = 6;
+    packet.payload_size = 6;
     int actual_ret_length_long = potr_internal_receiver_accept(&ctx, &packet, wire);
-    packet.payload_len = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
+    packet.payload_size = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
     state = 0;
     int actual_ret_state_zero = potr_internal_receiver_accept(&ctx, &packet, wire);
     state = 3;
@@ -1257,7 +1257,7 @@ int AcceptReport(potr_context *ctx, uint32_t session_id, uint32_t seq_num, uint3
 
     packet.flags = POTR_FLAG_REPORT;
     packet.payload = states;
-    packet.payload_len = POTR_MAX_PATH;
+    packet.payload_size = POTR_MAX_PATH;
     packet.session_id = session_id;
     packet.seq_num = seq_num;
     packet.ack_num = ack_num;
@@ -1274,7 +1274,7 @@ int AcceptFlowControl(potr_context *ctx, uint32_t session_id, uint8_t state, uin
 
     packet.flags = POTR_FLAG_FLOW_CONTROL;
     packet.payload = payload;
-    packet.payload_len = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
+    packet.payload_size = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
     packet.session_id = session_id;
     return potr_internal_receiver_accept(ctx, &packet, wire);
 }
@@ -1754,7 +1754,7 @@ TEST(receiverReportTest, flow_control_query_rejected_and_unlimited_clears_limit)
     query.flags = POTR_FLAG_FLOW_CONTROL;
     query.session_id = 1U;
     query.payload = query_payload;
-    query.payload_len = POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE;
+    query.payload_size = POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE;
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(
             [&](cplat_monotonic_time *out)
@@ -1813,11 +1813,11 @@ TEST(receiverReportTest, unicast_last_packet_keeps_limit_and_no_peer_recovers_wi
     report_with_limit.seq_num = 1U;
     report_with_limit.ack_num = 14U;
     report_with_limit.payload = report_payload;
-    report_with_limit.payload_len = POTR_MAX_PATH;
+    report_with_limit.payload_size = POTR_MAX_PATH;
     report.flags = POTR_FLAG_REPORT;
     report.session_id = 1U;
     report.payload = report_payload;
-    report.payload_len = POTR_MAX_PATH;
+    report.payload_size = POTR_MAX_PATH;
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(
             [&](cplat_monotonic_time *out)

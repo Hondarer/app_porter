@@ -55,7 +55,7 @@ extern "C"
     {
         int recording;                  /**< 記録を受け付けている間は 1。0 の場合、ほかのメンバーは使いません。 */
         potr_trace_verbosity verbosity; /**< 詳細度。 */
-        uint32_t head_bytes;            /**< 詳細度が先頭 N バイトの場合に、保存するバイト数。 */
+        uint32_t head_size;             /**< 詳細度が先頭 N バイトの場合に、保存するバイト数。 */
         uint32_t allow_body_types;      /**< 本文の保存を許可する種別 (potr_trace_body_type の OR)。 */
         int plaintext;                  /**< 平文で記録する指定があれば 1。 */
     } potr_internal_trace_capture;

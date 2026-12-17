@@ -67,9 +67,9 @@ class TraceFileTest : public Test
         return potr_internal_trace_file_open_next(&file, dir.c_str(), limit, generations, &remove_failures, &detail);
     }
 
-    int write_bytes(size_t length)
+    int write_bytes(size_t size)
     {
-        std::vector<uint8_t> data(length, 0x5AU);
+        std::vector<uint8_t> data(size, 0x5AU);
         return potr_internal_trace_file_write(&file, data.data(), data.size(), &detail);
     }
 

@@ -33,8 +33,8 @@
 /** パケット ヘッダーの固定長 [byte]。payload の開始オフセット。POTR_PACKET_HEADER_WIRE_SIZE と一致します。 */
 #define POTR_PACKET_HEADER_SIZE ((size_t)offsetof(potr_packet, payload))
 
-/** potr_packet のワイヤー フォーマットで payload_len が始まる位置 [byte]。 */
-#define POTR_PACKET_PAYLOAD_LEN_OFFSET 30U
+/** potr_packet のワイヤー フォーマットで payload_size が始まる位置 [byte]。 */
+#define POTR_PACKET_PAYLOAD_SIZE_OFFSET 30U
 
 /** 版 5 を確定するために先行して読むヘッダー長 [byte]。protocol_version の末尾までです。 */
 #define POTR_PACKET_VERSION_PREFIX_SIZE 40U
@@ -58,8 +58,8 @@
 #define POTR_PKT_SIZE_ACK_NUM          4U
 #define POTR_PKT_OFF_FLAGS             POTR_PACKET_FLAGS_OFFSET
 #define POTR_PKT_SIZE_FLAGS            2U
-#define POTR_PKT_OFF_PAYLOAD_LEN       POTR_PACKET_PAYLOAD_LEN_OFFSET
-#define POTR_PKT_SIZE_PAYLOAD_LEN      2U
+#define POTR_PKT_OFF_PAYLOAD_SIZE      POTR_PACKET_PAYLOAD_SIZE_OFFSET
+#define POTR_PKT_SIZE_PAYLOAD_SIZE     2U
 #define POTR_PKT_OFF_TIME_STATE        32U
 #define POTR_PKT_SIZE_TIME_STATE       4U
 #define POTR_PKT_OFF_PROTOCOL_VERSION  36U
@@ -79,7 +79,7 @@
 
 /*
  * パック コンテナー内のペイロード エレメントのヘッダーの各項目の幅と位置 [byte]。
- * flags (POTR_ELEM_HDR_FLAGS_SIZE) の直後に payload_len (POTR_ELEM_HDR_PLEN_SIZE) を置く。
+ * flags (POTR_ELEM_HDR_FLAGS_SIZE) の直後に payload_size (POTR_ELEM_HDR_PLEN_SIZE) を置く。
  */
 #define POTR_ELEM_HDR_FLAGS_SIZE 2U
 #define POTR_ELEM_HDR_PLEN_OFF   POTR_ELEM_HDR_FLAGS_SIZE
@@ -200,7 +200,7 @@ static inline int session_ts_compare(const cplat_utc_time *left, const cplat_utc
 
 /**
  *  @brief          開封済みのフロー制御パケットから、状態と送出上限を取り出します。
- *  @param[in]      packet      開封済みのフロー制御パケット (payload_len はホスト バイト オーダー)。NULL は許可しません。
+ *  @param[in]      packet      開封済みのフロー制御パケット (payload_size はホスト バイト オーダー)。NULL は許可しません。
  *  @param[out]     state       状態 (POTR_FLOW_CONTROL_STATE_*) の格納先。NULL は許可しません。
  *  @param[out]     send_limit  送出上限の格納先。状態が問い合わせまたは上限なしの場合は 0 を格納します。NULL は許可しません。
  *  @return         形式が正しい場合は POTR_OK、ペイロード長が状態に合わない場合 (問い合わせは 1 [byte]、
@@ -216,7 +216,7 @@ static inline int flow_control_payload_decode(const potr_packet *packet, potr_fl
     uint8_t raw_state;
     uint32_t limit;
 
-    if (packet->payload == NULL || packet->payload_len == 0U || packet->seq_num != 0U || packet->ack_num != 0U)
+    if (packet->payload == NULL || packet->payload_size == 0U || packet->seq_num != 0U || packet->ack_num != 0U)
     {
         return POTR_ERR_PROTOCOL;
     }
@@ -225,7 +225,7 @@ static inline int flow_control_payload_decode(const potr_packet *packet, potr_fl
     raw_state = packet->payload[POTR_FLOW_CTRL_OFF_STATE];
     if (raw_state == POTR_FLOW_CONTROL_STATE_QUERY)
     {
-        if (packet->payload_len != POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE)
+        if (packet->payload_size != POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE)
         {
             return POTR_ERR_PROTOCOL;
         }
@@ -235,7 +235,7 @@ static inline int flow_control_payload_decode(const potr_packet *packet, potr_fl
         return POTR_OK;
     }
 
-    if (packet->payload_len != POTR_FLOW_CONTROL_PAYLOAD_SIZE)
+    if (packet->payload_size != POTR_FLOW_CONTROL_PAYLOAD_SIZE)
     {
         return POTR_ERR_PROTOCOL;
     }
@@ -263,7 +263,7 @@ static inline int flow_control_payload_decode(const potr_packet *packet, potr_fl
 
 /**
  *  @brief          開封済みの監視対象の一覧のパケットを検査し、台数を取り出します。
- *  @param[in]      packet  開封済みのフロー制御パケット (payload_len はホスト バイト オーダー)。NULL は許可しません。
+ *  @param[in]      packet  開封済みのフロー制御パケット (payload_size はホスト バイト オーダー)。NULL は許可しません。
  *  @param[out]     count   台数の格納先。NULL は許可しません。
  *  @return         形式が正しい場合は POTR_OK、状態が POTR_FLOW_CONTROL_STATE_MONITOR でない場合、
  *                  台数が 1 から POTR_FLOW_CONTROL_MONITORED_RECEIVER_MAX の範囲にない場合、
@@ -272,7 +272,7 @@ static inline int flow_control_payload_decode(const potr_packet *packet, potr_fl
  */
 static inline int flow_control_monitor_decode(const potr_packet *packet, size_t *count)
 {
-    if (packet->payload == NULL || packet->payload_len < POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE ||
+    if (packet->payload == NULL || packet->payload_size < POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE ||
         packet->seq_num != 0U || packet->ack_num != 0U || packet->payload[0] != POTR_FLOW_CONTROL_STATE_MONITOR)
     {
         return POTR_ERR_PROTOCOL;
@@ -280,7 +280,7 @@ static inline int flow_control_monitor_decode(const potr_packet *packet, size_t 
 
     *count = (size_t)packet->payload[1];
     if (*count < 1U || *count > POTR_FLOW_CONTROL_MONITORED_RECEIVER_MAX ||
-        (size_t)packet->payload_len !=
+        (size_t)packet->payload_size !=
             POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE + POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE * *count)
     {
         return POTR_ERR_PROTOCOL;
@@ -389,8 +389,8 @@ extern "C"
      *  @param[in]      shdr               セッション識別ヘッダーへのポインター。
      *  @param[in]      seq_num            通番 (ウィンドウ管理に使用)。
      *  @param[in]      health_payload     パス PING 受信状態ペイロードへのポインター (POTR_PING_STATE_* 値の配列)。
-     *                                     NULL の場合はペイロードなし (payload_len=0)。
-     *  @param[in]      health_payload_len ペイロード長 [byte]。通常 POTR_MAX_PATH。health_payload が NULL の場合は無視。
+     *                                     NULL の場合はペイロードなし (payload_size=0)。
+     *  @param[in]      health_payload_size ペイロード長 [byte]。通常 POTR_MAX_PATH。health_payload が NULL の場合は無視。
      *  @return         成功時は POTR_OK、引数が不正な場合は POTR_ERR_INVALID_ARGUMENT を返します。
      *
      *  ヘルス チェック パケットです。\n
@@ -401,7 +401,7 @@ extern "C"
      */
     extern int potr_internal_packet_build_ping(potr_packet *packet, const potr_internal_packet_session_hdr *shdr,
                                                uint32_t seq_num, const uint8_t *health_payload,
-                                               uint16_t health_payload_len);
+                                               uint16_t health_payload_size);
 
     /**
      *  @brief          再送不能通知 (REJECT) パケットを構築します。
@@ -446,18 +446,18 @@ extern "C"
      *  @param[in]      shdr            セッション識別ヘッダーへのポインター。
      *  @param[in]      seq_num         外側パケットの通番。再送・順序整列に使用します。
      *  @param[in]      packed_payload  送信スレッドが構築したペイロード エレメント列。
-     *  @param[in]      payload_len     packed_payload のバイト数。
+     *  @param[in]      payload_size    packed_payload のバイト数。
      *  @return         成功時は POTR_OK、引数が不正な場合は POTR_ERR_INVALID_ARGUMENT を返します。
      *
      *  すべてのデータ パケットはパック コンテナー形式で送受信します。\n
      *  ペイロード エレメントが 1 件のみの場合も同じ形式を使用します。\n
      *  再送・順序整列の単位は外側パケット (本関数が構築する UDP ペイロード) であり、
      *  通番は外側パケットの seq_num フィールドで管理します。\n
-     *  ペイロード エレメントの形式は flags(2) + payload_len(4) + payload(N) です。\n
+     *  ペイロード エレメントの形式は flags(2) + payload_size(4) + payload(N) です。\n
      *  受信者は POTR_FLAG_DATA を検出後 potr_internal_packet_unpack_next() でペイロード エレメントを展開します。
      */
     extern int potr_internal_packet_build_packed(potr_packet *out, const potr_internal_packet_session_hdr *shdr,
-                                                 uint32_t seq_num, const void *packed_payload, size_t payload_len);
+                                                 uint32_t seq_num, const void *packed_payload, size_t payload_size);
 
     /**
      *  @brief          データ パケットから次のペイロード エレメントを取り出します。
@@ -468,9 +468,9 @@ extern "C"
      *                  POTR_ERR_INVALID_ARGUMENT、末尾に達した場合は POTR_ERR_EOF、
      *                  エレメントが不正な場合は POTR_ERR_PROTOCOL を返します。
      *
-     *  ペイロード エレメントの形式は flags(2) + payload_len(4) + payload(N) です。\n
+     *  ペイロード エレメントの形式は flags(2) + payload_size(4) + payload(N) です。\n
      *  通番は外側パケットで管理するためペイロード エレメントには含まれません。\n
-     *  container->payload_len はホスト バイト オーダー (potr_internal_packet_parse() 変換済み) で参照します。\n
+     *  container->payload_size はホスト バイト オーダー (potr_internal_packet_parse() 変換済み) で参照します。\n
      *  elem_out の session 情報は container から引き継ぎます。
      */
     extern int potr_internal_packet_unpack_next(const potr_packet *container, size_t *offset, potr_packet *elem_out);
@@ -479,25 +479,25 @@ extern "C"
      *  @brief          受信バイト列をパケット構造体に解析します。
      *  @param[out]     packet      解析結果を格納するパケット構造体へのポインター。
      *  @param[in]      buf         受信バイト列へのポインター。
-     *  @param[in]      buf_len     受信バイト列の長さ。
+     *  @param[in]      buf_size    受信バイト列の長さ。
      *  @return         成功時は POTR_OK、引数が NULL の場合は POTR_ERR_INVALID_ARGUMENT、
      *                  受信データが不正 (ヘッダー長未満、バージョン不一致、長さ不整合) な場合は
      *                  POTR_ERR_PROTOCOL を返します。
      *
      *  各フィールドをホスト バイト オーダーに変換して構造体に格納します。
      */
-    extern int potr_internal_packet_parse(potr_packet *packet, const void *buf, size_t buf_len);
+    extern int potr_internal_packet_parse(potr_packet *packet, const void *buf, size_t buf_size);
 
     /**
      *  @brief          パケットのヘッダー + ペイロードの合計バイト数を返します。
      *  @param[in]      packet  対象のパケット構造体へのポインター。
      *                          potr_internal_packet_build_*() で構築した NBO パケットを渡すこと。
      *                          potr_internal_packet_parse() 済み (ホスト バイト オーダー) のパケットを
-     *                          渡すと payload_len の ntohs 変換が二重になり誤値を返します。
+     *                          渡すと payload_size の ntohs 変換が二重になり誤値を返します。
      *  @return         パケットの送信サイズ [byte]。packet が NULL の場合は 0。
      *
      *  UDP 送信時に sendto() へ渡すバイト数を求めるために使用します。\n
-     *  内部で ntohs(packet->payload_len) を呼び出すため、引数は必ず NBO 状態で渡してください。
+     *  内部で ntohs(packet->payload_size) を呼び出すため、引数は必ず NBO 状態で渡してください。
      */
     extern size_t potr_internal_packet_wire_size(const potr_packet *packet);
 

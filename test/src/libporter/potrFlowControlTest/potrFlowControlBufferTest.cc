@@ -225,7 +225,7 @@ class potrFlowControlBufferTest : public Test
                     payload[0] = state;
                     memset(packet, 0, POTR_PACKET_HEADER_SIZE);
                     packet->payload = payload;
-                    packet->payload_len = cplat_hton16((uint16_t)POTR_FLOW_CONTROL_PAYLOAD_SIZE);
+                    packet->payload_size = cplat_hton16((uint16_t)POTR_FLOW_CONTROL_PAYLOAD_SIZE);
                     return POTR_OK;
                 }); // [状態] - 状態と送出上限を記録し、封緘できる最小のパケットを組み立てて POTR_OK を返す。
         ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, _))
@@ -294,9 +294,9 @@ class potrFlowControlBufferTest : public Test
     }
 
     // admit を呼び出す (N:1 モード以外)。
-    int admit(size_t len)
+    int admit(size_t size)
     {
-        return potr_internal_flow_control_admit(&ctx, POTR_PEER_NA, kSenderSessionId, &sender_ts, len);
+        return potr_internal_flow_control_admit(&ctx, POTR_PEER_NA, kSenderSessionId, &sender_ts, size);
     }
 
     // 監視対象の一覧のパケットを組み立てる。include_self が非 0 なら、受信者自身を 2 台目に含める。
@@ -323,7 +323,7 @@ class potrFlowControlBufferTest : public Test
         pkt.session_tv_sec = (int64_t)sender_ts.tv_sec;
         pkt.session_tv_nsec = (int32_t)sender_ts.tv_nsec;
         pkt.payload = payload.data();
-        pkt.payload_len = (uint16_t)payload.size();
+        pkt.payload_size = (uint16_t)payload.size();
         return pkt;
     }
 
@@ -701,16 +701,16 @@ TEST_F(potrFlowControlBufferTest, invalid_monitor_list_is_ignored)
     potr_packet valid = make_list(valid_payload, 1);
     potr_packet zero = make_list(zero_payload, 1);
     zero_payload[1] = 0U;
-    zero.payload_len = (uint16_t)POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE;
+    zero.payload_size = (uint16_t)POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE;
     // [状態] - 台数 0 の一覧を用意する。
     potr_packet over = valid;
     over_payload[0] = (uint8_t)POTR_FLOW_CONTROL_STATE_MONITOR;
     over_payload[1] = (uint8_t)(POTR_FLOW_CONTROL_MONITORED_RECEIVER_MAX + 1U);
     over.payload = over_payload.data();
-    over.payload_len = (uint16_t)over_payload.size();
+    over.payload_size = (uint16_t)over_payload.size();
     // [状態] - 台数 65 の一覧を用意する。
     potr_packet mismatch = make_list(mismatch_payload, 1);
-    mismatch.payload_len = (uint16_t)(mismatch_payload.size() - 1U);
+    mismatch.payload_size = (uint16_t)(mismatch_payload.size() - 1U);
     // [状態] - 台数 2 に対してペイロード長が 1 [byte] 短い一覧を用意する。
     potr_packet sequence = make_list(sequence_payload, 1);
     sequence.seq_num = 1U;
@@ -879,7 +879,7 @@ TEST_F(potrFlowControlBufferTest, monitor_tick_sends_on_change_and_interval)
                 memset(packet, 0, POTR_PACKET_HEADER_SIZE);
                 payload[0] = (uint8_t)POTR_FLOW_CONTROL_STATE_MONITOR;
                 packet->payload = payload;
-                packet->payload_len = cplat_hton16((uint16_t)1U);
+                packet->payload_size = cplat_hton16((uint16_t)1U);
                 return POTR_OK;
             }); // [状態] - 台数を記録し、封緘できる最小のパケットを組み立てて POTR_OK を返す。
     // Pre-Assert
@@ -977,7 +977,7 @@ TEST_F(potrFlowControlBufferTest, query_responds_with_resume_suppress_and_unlimi
     query.session_tv_sec = (int64_t)sender_ts.tv_sec;
     query.session_tv_nsec = (int32_t)sender_ts.tv_nsec;
     query.payload = query_payload;
-    query.payload_len = POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE;
+    query.payload_size = POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE;
     ctx.peer_session_known = 1;
     ctx.peer_session_id = 1U;
     ctx.peer_session_ts = sender_ts;
@@ -1040,7 +1040,7 @@ TEST_F(potrFlowControlBufferTest, query_responds_resume_and_ignores_other_sessio
     adopted.session_tv_sec = (int64_t)sender_ts.tv_sec;
     adopted.session_tv_nsec = (int32_t)sender_ts.tv_nsec;
     adopted.payload = query_payload;
-    adopted.payload_len = POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE;
+    adopted.payload_size = POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE;
     other_id = adopted;
     other_id.session_id = 2U;
     other_ts = adopted;
@@ -1084,10 +1084,10 @@ TEST_F(potrFlowControlBufferTest, sender_clears_limit_on_unlimited)
     cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
     suppress_pkt.flags = POTR_FLAG_FLOW_CONTROL;
     suppress_pkt.payload = suppress_payload;
-    suppress_pkt.payload_len = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
+    suppress_pkt.payload_size = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
     unlimited_pkt.flags = POTR_FLAG_FLOW_CONTROL;
     unlimited_pkt.payload = unlimited_payload;
-    unlimited_pkt.payload_len = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
+    unlimited_pkt.payload_size = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
     potr_internal_flow_control_on_packet(&ctx, nullptr, &suppress_pkt);
     // [状態] - 抑制の要求と送出上限 10 を保持した状態にする。
     // Pre-Assert
@@ -1430,7 +1430,7 @@ TEST_F(potrFlowControlBufferTest, multicast_stalled_resends_monitor_list_with_ba
                 memset(packet, 0, POTR_PACKET_HEADER_SIZE);
                 payload[0] = (uint8_t)POTR_FLOW_CONTROL_STATE_MONITOR;
                 packet->payload = payload;
-                packet->payload_len = cplat_hton16((uint16_t)1U);
+                packet->payload_size = cplat_hton16((uint16_t)1U);
                 return POTR_OK;
             }); // [状態] - 一覧パケットの組み立て回数と台数を記録する。
     // Pre-Assert
@@ -1538,7 +1538,7 @@ TEST_F(potrFlowControlBufferTest, multicast_unnotified_monitor_retries_and_stops
                 memset(packet, 0, POTR_PACKET_HEADER_SIZE);
                 payload[0] = (uint8_t)POTR_FLOW_CONTROL_STATE_MONITOR;
                 packet->payload = payload;
-                packet->payload_len = cplat_hton16((uint16_t)1U);
+                packet->payload_size = cplat_hton16((uint16_t)1U);
                 return POTR_OK;
             }); // [状態] - 一覧パケットを封緘できるようにする。
     const cplat_monotonic_time times[] = {flow_test_monotonic_from_ms(1000U), flow_test_monotonic_from_ms(1009U),
@@ -1612,7 +1612,7 @@ TEST_F(potrFlowControlBufferTest, broadcast_unnotified_monitor_retries_and_stops
                 memset(packet, 0, POTR_PACKET_HEADER_SIZE);
                 payload[0] = (uint8_t)POTR_FLOW_CONTROL_STATE_MONITOR;
                 packet->payload = payload;
-                packet->payload_len = cplat_hton16((uint16_t)1U);
+                packet->payload_size = cplat_hton16((uint16_t)1U);
                 return POTR_OK;
             }); // [状態] - 一覧パケットを封緘できるようにする。
     const cplat_monotonic_time times[] = {flow_test_monotonic_from_ms(1000U), flow_test_monotonic_from_ms(1009U),

@@ -70,7 +70,7 @@ extern "C"
  *  @param[in]      packet NBO のヘッダーと平文ペイロード。NULL は許可しません。
  *  @param[in]      key 暗号鍵。NULL の場合は平文です。
  *  @param[out]     wire 封緘先。ペイロードと重複させません。NULL は許可しません。
- *  @param[in,out]  wire_len 入力は容量、成功時の出力はワイヤー長。NULL は許可しません。
+ *  @param[in,out]  wire_size 入力は容量、成功時の出力はワイヤー長。NULL は許可しません。
  *  @return         成功時は POTR_OK、通番枯渇時は POTR_ERR_DISCONNECTED、引数・容量不正時は
  *                  POTR_ERR_INVALID_ARGUMENT、暗号化失敗時は POTR_ERR_UNKNOWN です。
  *  @par            スレッド セーフ
@@ -78,7 +78,7 @@ extern "C"
  *  パケットと出力バッファーの並行更新は呼び出し側で排他します。所有権は移動しません。
  */
     int potr_internal_packet_seal(potr_internal_tx_session *session, const potr_packet *packet, const uint8_t *key,
-                                  uint8_t *wire, size_t *wire_len);
+                                  uint8_t *wire, size_t *wire_size);
 
     /**
  *  @brief          封緘し、通番枯渇時にはセッション停止を要求します。
@@ -86,7 +86,7 @@ extern "C"
  *  @param[in,out]  session 自セッション。NULL は許可しません。
  *  @param[in]      packet 平文の NBO パケット。NULL は許可しません。
  *  @param[out]     wire 封緘先。NULL は許可しません。
- *  @param[in,out]  wire_len 容量と成功時のワイヤー長。NULL は許可しません。
+ *  @param[in,out]  wire_size 容量と成功時のワイヤー長。NULL は許可しません。
  *  @return         potr_internal_packet_seal() の結果を返します。
  *                  証明書方式で鍵が未確立の場合は POTR_ERR_DISCONNECTED を返します。
  *  @note           事前共有鍵方式では encrypt_key、証明書方式では送信先セッションの送信鍵を使います。
@@ -96,7 +96,7 @@ extern "C"
  *                  呼び出し側が peers_mutex の下で処理完了後に論理切断して解放します。
  */
     int potr_internal_packet_seal_for_context(potr_context *ctx, potr_internal_tx_session *session,
-                                              const potr_packet *packet, uint8_t *wire, size_t *wire_len);
+                                              const potr_packet *packet, uint8_t *wire, size_t *wire_size);
 
     /**
  *  @brief          解析済みパケットをヘッダー全体の認証後に開封します。

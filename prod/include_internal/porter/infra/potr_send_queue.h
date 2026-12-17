@@ -54,7 +54,7 @@ typedef struct potr_internal_payload_elem
 {
     potr_peer_id peer_id; /**< 送信先ピア識別子 (N:1 モード用。1:1 モードでは 0)。 */
     uint16_t flags;       /**< ペイロード エレメント フラグ (MORE_FRAG, COMPRESSED など)。 */
-    uint16_t payload_len; /**< ペイロード長 [byte]。 */
+    uint16_t payload_size; /**< ペイロード長 [byte]。 */
     uint8_t *payload;     /**< ペイロード データへのポインター (プール スロット内を指す)。 */
 } potr_internal_payload_elem;
 
@@ -127,13 +127,13 @@ extern "C"
      *  @param[in]      peer_id     送信先ピア識別子 (1:1 モードでは POTR_PEER_NA を指定)。
      *  @param[in]      flags       ペイロード エレメント フラグ。
      *  @param[in]      payload     送信ペイロード データへのポインター。
-     *  @param[in]      payload_len 送信ペイロード長 [byte]。
+     *  @param[in]      payload_size 送信ペイロード長 [byte]。
      *  @param[out]     ticket      登録したエントリの番号の格納先。NULL の場合は格納しません。
      *  @return         成功時は POTR_OK、満杯時は POTR_ERR_FULL、
      *                  待機中断理由が設定されている場合は (満杯かどうかによらず) その原因コードを返します。
      */
     extern int potr_internal_send_queue_push(potr_internal_send_queue *q, potr_peer_id peer_id, uint16_t flags,
-                                             const void *payload, uint16_t payload_len, uint64_t *ticket);
+                                             const void *payload, uint16_t payload_size, uint64_t *ticket);
 
     /**
      *  @brief          指定した数のエントリを登録できる空きがあるかを確認します。
@@ -159,13 +159,13 @@ extern "C"
      *  @param[in]      peer_id     送信先ピア識別子 (1:1 モードでは POTR_PEER_NA を指定)。
      *  @param[in]      flags       ペイロード エレメント フラグ。
      *  @param[in]      payload     送信ペイロード データへのポインター。
-     *  @param[in]      payload_len 送信ペイロード長 [byte]。
+     *  @param[in]      payload_size 送信ペイロード長 [byte]。
      *  @param[in]      running     実行フラグへのポインター。取得順序で読み、0 になると待機を中断します。
      *  @param[out]     ticket      登録したエントリの番号の格納先。NULL の場合は格納しません。
      *  @return         成功時は POTR_OK、running が 0 になった場合は POTR_ERR_CANCELED。
      */
     extern int potr_internal_send_queue_push_wait(potr_internal_send_queue *q, potr_peer_id peer_id, uint16_t flags,
-                                                  const void *payload, uint16_t payload_len, cplat_atomic_i32 *running,
+                                                  const void *payload, uint16_t payload_size, cplat_atomic_i32 *running,
                                                   uint64_t *ticket);
 
     /**

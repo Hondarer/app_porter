@@ -131,7 +131,7 @@ extern "C"
         int64_t service_id;             /**< サービス ID。 */
         cplat_utc_time utc;             /**< 観測時刻 (UTC)。 */
         cplat_monotonic_time monotonic; /**< 観測時刻 (単調時計)。 */
-        uint32_t body_saved_length;     /**< 保存する本文の長さ [byte]。 */
+        uint32_t body_saved_size;       /**< 保存する本文の長さ [byte]。 */
         uint8_t service_type;           /**< 通信種別 (potr_type の値)。 */
         uint8_t pad[3];                 /**< 明示的アラインメントです。0 を指定します。 */
     } potr_internal_trace_format_packet_info;
@@ -158,10 +158,10 @@ extern "C"
 
     /**
      *  @brief          パケットの記録 1 件のブロックの長さを返します。
-     *  @param[in]      body_saved_length 保存する本文の長さ [byte]。
+     *  @param[in]      body_saved_size   保存する本文の長さ [byte]。
      *  @return         ブロックの長さ [byte]。4 の倍数です。
      */
-    extern size_t potr_internal_trace_format_packet_block_size(size_t body_saved_length);
+    extern size_t potr_internal_trace_format_packet_block_size(size_t body_saved_size);
 
     /**
      *  @brief          パケットの記録の、本文より前の部分を組み立てます。
@@ -175,10 +175,10 @@ extern "C"
     /**
      *  @brief          パケットの記録の、本文より後の部分を組み立てます。
      *  @param[out]     out               書き込み先。@ref POTR_TRACE_FORMAT_PACKET_SUFFIX_MAX バイト以上の領域。NULL は不可です。
-     *  @param[in]      body_saved_length 保存する本文の長さ [byte]。
+     *  @param[in]      body_saved_size   保存する本文の長さ [byte]。
      *  @return         書き込んだ長さ [byte] (4 バイト境界への詰め物と、ブロックの長さの再掲)。
      */
-    extern size_t potr_internal_trace_format_write_packet_suffix(uint8_t *out, size_t body_saved_length);
+    extern size_t potr_internal_trace_format_write_packet_suffix(uint8_t *out, size_t body_saved_size);
 
     /**
      *  @brief          集計の記録 1 件のブロックを組み立てます。

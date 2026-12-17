@@ -67,8 +67,8 @@ extern "C"
     /** 記録 1 件を構成する、連続しない領域の 1 個です。 */
     typedef struct potr_internal_trace_buffer_part
     {
-        const void *data; /**< 領域の先頭。length が 0 の場合は NULL 可。 */
-        size_t length;    /**< 領域の長さ [byte]。 */
+        const void *data; /**< 領域の先頭。size が 0 の場合は NULL 可。 */
+        size_t size;      /**< 領域の大きさ [byte]。 */
     } potr_internal_trace_buffer_part;
 
     /** 未出力の記録の保持領域です。メンバーは本ヘッダーの関数だけで読み書きします。 */

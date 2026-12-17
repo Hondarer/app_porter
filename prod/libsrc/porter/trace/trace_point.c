@@ -50,7 +50,7 @@ static uint16_t wire_flags_of(const uint8_t *wire);
 /* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_trace_point_record_send(potr_context *ctx, int path_idx, const potr_packet *plain_packet,
-                                           const uint8_t *wire, size_t wire_len, const cplat_ipv4_endpoint *endpoint,
+                                           const uint8_t *wire, size_t wire_size, const cplat_ipv4_endpoint *endpoint,
                                            int send_result, int retransmit)
 {
     potr_internal_trace_capture capture;
@@ -66,7 +66,7 @@ void potr_internal_trace_point_record_send(potr_context *ctx, int path_idx, cons
     memset(&record, 0, sizeof(record));
     record.direction = (uint8_t)POTR_TRACE_DIRECTION_SEND;
     record.path_index = (uint8_t)path_idx;
-    record.wire_length = (uint32_t)wire_len;
+    record.wire_size = (uint32_t)wire_size;
 
     if (send_result == POTR_OK)
     {
@@ -79,7 +79,7 @@ void potr_internal_trace_point_record_send(potr_context *ctx, int path_idx, cons
 
     fill_peer(ctx, path_idx, endpoint, &record);
 
-    if (potr_internal_packet_parse(&parsed, wire, wire_len) == POTR_OK)
+    if (potr_internal_packet_parse(&parsed, wire, wire_size) == POTR_OK)
     {
         uint16_t wire_flags = wire_flags_of(wire);
 
@@ -100,13 +100,13 @@ void potr_internal_trace_point_record_send(potr_context *ctx, int path_idx, cons
             record.body_kind != (uint8_t)POTR_TRACE_BODY_KIND_HANDSHAKE)
         {
             record.body = plain_packet->payload;
-            record.body_length = (size_t)cplat_ntoh16(plain_packet->payload_len);
+            record.body_size = (size_t)cplat_ntoh16(plain_packet->payload_size);
             record.record_flags |= POTR_TRACE_RECORD_FLAG_BODY_PLAINTEXT;
         }
         else
         {
             record.body = wire + POTR_PACKET_HEADER_SIZE;
-            record.body_length = wire_len - POTR_PACKET_HEADER_SIZE;
+            record.body_size = wire_size - POTR_PACKET_HEADER_SIZE;
         }
     }
 
@@ -115,7 +115,7 @@ void potr_internal_trace_point_record_send(potr_context *ctx, int path_idx, cons
 
 /* Doxygen コメントは、宣言に記載 */
 
-void potr_internal_trace_point_record_recv(potr_context *ctx, int path_idx, const uint8_t *wire, size_t wire_len,
+void potr_internal_trace_point_record_recv(potr_context *ctx, int path_idx, const uint8_t *wire, size_t wire_size,
                                            const potr_packet *packet, const cplat_ipv4_endpoint *endpoint, int result)
 {
     potr_internal_trace_capture capture;
@@ -130,12 +130,12 @@ void potr_internal_trace_point_record_recv(potr_context *ctx, int path_idx, cons
     memset(&record, 0, sizeof(record));
     record.direction = (uint8_t)POTR_TRACE_DIRECTION_RECV;
     record.path_index = (uint8_t)path_idx;
-    record.wire_length = (uint32_t)wire_len;
+    record.wire_size = (uint32_t)wire_size;
     record.result = (uint8_t)result;
     fill_peer(ctx, path_idx, endpoint, &record);
 
     /* 解析できなかった入力は、読み取れない項目を有効にしない。 */
-    if (packet != NULL && wire_len >= POTR_PACKET_HEADER_SIZE)
+    if (packet != NULL && wire_size >= POTR_PACKET_HEADER_SIZE)
     {
         uint16_t wire_flags = wire_flags_of(wire);
 
@@ -154,13 +154,13 @@ void potr_internal_trace_point_record_recv(potr_context *ctx, int path_idx, cons
                 record.body_kind != (uint8_t)POTR_TRACE_BODY_KIND_HANDSHAKE)
             {
                 record.body = packet->payload;
-                record.body_length = (size_t)packet->payload_len;
+                record.body_size = (size_t)packet->payload_size;
                 record.record_flags |= POTR_TRACE_RECORD_FLAG_BODY_PLAINTEXT;
             }
             else
             {
                 record.body = wire + POTR_PACKET_HEADER_SIZE;
-                record.body_length = wire_len - POTR_PACKET_HEADER_SIZE;
+                record.body_size = wire_size - POTR_PACKET_HEADER_SIZE;
             }
         }
     }

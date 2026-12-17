@@ -32,7 +32,7 @@
 int potr_internal_tcp_send_control_packet(potr_context *ctx, const potr_packet *pkt)
 {
     uint8_t wire_buf[POTR_PACKET_HEADER_SIZE + POTR_CRYPTO_TAG_SIZE];
-    size_t wire_len;
+    size_t wire_size;
     int attempted = 0;
     int sent_any = 0;
     int last_err = POTR_ERR_IO;
@@ -54,13 +54,13 @@ int potr_internal_tcp_send_control_packet(potr_context *ctx, const potr_packet *
         attempted = 1;
 
         cplat_local_lock_lock(ctx->tcp_send_mutex[i], cplat_timespan_infinity());
-        wire_len = sizeof(wire_buf);
-        int ret = potr_internal_packet_seal_for_context(ctx, &ctx->tx_session, pkt, wire_buf, &wire_len);
+        wire_size = sizeof(wire_buf);
+        int ret = potr_internal_packet_seal_for_context(ctx, &ctx->tx_session, pkt, wire_buf, &wire_size);
         if (ret == POTR_OK)
         {
-            int send_ret = potr_internal_tcp_send_all_locked(ctx, i, wire_buf, wire_len, NULL, NULL);
+            int send_ret = potr_internal_tcp_send_all_locked(ctx, i, wire_buf, wire_size, NULL, NULL);
 
-            potr_internal_trace_point_send(ctx, i, pkt, wire_buf, wire_len, NULL, send_ret, 0);
+            potr_internal_trace_point_send(ctx, i, pkt, wire_buf, wire_size, NULL, send_ret, 0);
 
             if (send_ret == POTR_OK)
             {

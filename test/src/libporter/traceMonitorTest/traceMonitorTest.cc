@@ -214,7 +214,7 @@ TEST_F(TraceMonitorTest, Valid_AppliesItemsAndExplicitDisable)
     // Assert
     EXPECT_EQ(1, recording_full); // [確認_正常系] - 全項目の内容で、記録を有効にする結果であること。
     EXPECT_EQ(POTR_TRACE_VERBOSITY_HEAD_N, config_full.verbosity); // [確認_正常系] - 詳細度が先頭 N バイトであること。
-    EXPECT_EQ(64U, config_full.head_bytes); // [確認_正常系] - 先頭から保存するバイト数が 64 であること。
+    EXPECT_EQ(64U, config_full.head_size); // [確認_正常系] - 先頭から保存するバイト数が 64 であること。
     EXPECT_EQ(static_cast<uint32_t>(POTR_TRACE_BODY_PING),
               config_full.allow_body_types); // [確認_正常系] - 本文の保存を許可する種別が PING だけであること。
     EXPECT_EQ(1, config_full.plaintext);     // [確認_正常系] - 平文で記録する指定であること。

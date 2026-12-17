@@ -56,7 +56,7 @@ void potr_internal_tx_session_init(potr_internal_tx_session *session)
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_packet_seal(potr_internal_tx_session *session, const potr_packet *packet, const uint8_t *key,
-                              uint8_t *wire, size_t *wire_len)
+                              uint8_t *wire, size_t *wire_size)
 {
     potr_packet header;
     cplat_utc_time now;
@@ -64,24 +64,24 @@ int potr_internal_packet_seal(potr_internal_tx_session *session, const potr_pack
     cplat_timespan elapsed;
     uint64_t counter;
     uint8_t nonce[POTR_CRYPTO_NONCE_SIZE];
-    size_t payload_len;
+    size_t payload_size;
     size_t output_len;
 
-    if (session == NULL || packet == NULL || wire == NULL || wire_len == NULL)
+    if (session == NULL || packet == NULL || wire == NULL || wire_size == NULL)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
-    payload_len = cplat_ntoh16(packet->payload_len);
-    output_len = payload_len;
+    payload_size = cplat_ntoh16(packet->payload_size);
+    output_len = payload_size;
 
     if (key != NULL)
     {
         output_len += POTR_CRYPTO_TAG_SIZE;
     }
 
-    if ((payload_len != 0U && packet->payload == NULL) || output_len > POTR_MAX_PAYLOAD ||
-        *wire_len < POTR_PACKET_HEADER_SIZE + output_len)
+    if ((payload_size != 0U && packet->payload == NULL) || output_len > POTR_MAX_PAYLOAD ||
+        *wire_size < POTR_PACKET_HEADER_SIZE + output_len)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
@@ -134,7 +134,7 @@ int potr_internal_packet_seal(potr_internal_tx_session *session, const potr_pack
         header.flags |= cplat_hton16(POTR_FLAG_ENCRYPTED);
     }
 
-    header.payload_len = cplat_hton16((uint16_t)output_len);
+    header.payload_size = cplat_hton16((uint16_t)output_len);
     encode_header(&header, wire);
 
     if (key != NULL)
@@ -142,18 +142,18 @@ int potr_internal_packet_seal(potr_internal_tx_session *session, const potr_pack
         memcpy(nonce, &header.session_id, NONCE_SESSION_ID_SIZE);
         memcpy(nonce + NONCE_TX_COUNTER_OFF, &header.tx_counter, NONCE_TX_COUNTER_SIZE);
 
-        if (cplat_crypto_encrypt(wire + POTR_PACKET_HEADER_SIZE, &output_len, packet->payload, payload_len, key, nonce,
+        if (cplat_crypto_encrypt(wire + POTR_PACKET_HEADER_SIZE, &output_len, packet->payload, payload_size, key, nonce,
                                  wire, POTR_PACKET_HEADER_SIZE) != CPLAT_OK)
         {
             return POTR_ERR_UNKNOWN;
         }
     }
-    else if (payload_len != 0U)
+    else if (payload_size != 0U)
     {
-        memcpy(wire + POTR_PACKET_HEADER_SIZE, packet->payload, payload_len);
+        memcpy(wire + POTR_PACKET_HEADER_SIZE, packet->payload, payload_size);
     }
 
-    *wire_len = POTR_PACKET_HEADER_SIZE + output_len;
+    *wire_size = POTR_PACKET_HEADER_SIZE + output_len;
 
     return POTR_OK;
 }
@@ -161,13 +161,13 @@ int potr_internal_packet_seal(potr_internal_tx_session *session, const potr_pack
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_packet_seal_for_context(potr_context *ctx, potr_internal_tx_session *session,
-                                          const potr_packet *packet, uint8_t *wire, size_t *wire_len)
+                                          const potr_packet *packet, uint8_t *wire, size_t *wire_size)
 {
     const uint8_t *key = NULL;
     uint8_t derived_key[POTR_CRYPTO_KEY_SIZE] = {0};
     int ret;
 
-    if (ctx == NULL || session == NULL || packet == NULL || wire == NULL || wire_len == NULL)
+    if (ctx == NULL || session == NULL || packet == NULL || wire == NULL || wire_size == NULL)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
@@ -191,7 +191,7 @@ int potr_internal_packet_seal_for_context(potr_context *ctx, potr_internal_tx_se
         key = ctx->service.encrypt_key;
     }
 
-    ret = potr_internal_packet_seal(session, packet, key, wire, wire_len);
+    ret = potr_internal_packet_seal(session, packet, key, wire, wire_size);
     cplat_secure_zero(derived_key, sizeof(derived_key));
 
     if (ret == POTR_ERR_DISCONNECTED)
@@ -236,10 +236,10 @@ int potr_internal_packet_open(potr_packet *packet, const uint8_t *wire_header, c
         return POTR_OK;
     }
 
-    if (packet->payload_len < POTR_CRYPTO_TAG_SIZE ||
+    if (packet->payload_size < POTR_CRYPTO_TAG_SIZE ||
         (!(packet->flags &
            (POTR_FLAG_DATA | POTR_FLAG_PING | POTR_FLAG_REPORT | POTR_FLAG_KEY | POTR_FLAG_FLOW_CONTROL)) &&
-         packet->payload_len != POTR_CRYPTO_TAG_SIZE) ||
+         packet->payload_size != POTR_CRYPTO_TAG_SIZE) ||
         key == NULL)
     {
         return POTR_ERR_PROTOCOL;
@@ -252,8 +252,8 @@ int potr_internal_packet_open(potr_packet *packet, const uint8_t *wire_header, c
 
     memcpy(nonce, wire_header + POTR_PKT_OFF_SESSION_ID, NONCE_SESSION_ID_SIZE);
     memcpy(nonce + NONCE_TX_COUNTER_OFF, wire_header + POTR_PKT_OFF_TX_COUNTER, NONCE_TX_COUNTER_SIZE);
-    ret = cplat_crypto_decrypt(plaintext, &plaintext_len, packet->payload, packet->payload_len, key, nonce, wire_header,
-                               POTR_PACKET_HEADER_SIZE);
+    ret = cplat_crypto_decrypt(plaintext, &plaintext_len, packet->payload, packet->payload_size, key, nonce,
+                               wire_header, POTR_PACKET_HEADER_SIZE);
     if (ret != CPLAT_OK)
     {
         if (ret == CPLAT_ERR_AUTHENTICATION_FAILED)
@@ -286,7 +286,7 @@ int potr_internal_packet_open(potr_packet *packet, const uint8_t *wire_header, c
         packet->payload = plaintext;
     }
 
-    packet->payload_len = (uint16_t)plaintext_len;
+    packet->payload_size = (uint16_t)plaintext_len;
     packet->flags = (uint16_t)(packet->flags & ~POTR_FLAG_ENCRYPTED);
 
     return POTR_OK;
@@ -401,7 +401,7 @@ static void encode_header(const potr_packet *header, uint8_t *wire)
     memcpy(wire + POTR_PKT_OFF_SEQ_NUM, &header->seq_num, POTR_PKT_SIZE_SEQ_NUM);
     memcpy(wire + POTR_PKT_OFF_ACK_NUM, &header->ack_num, POTR_PKT_SIZE_ACK_NUM);
     memcpy(wire + POTR_PKT_OFF_FLAGS, &header->flags, POTR_PKT_SIZE_FLAGS);
-    memcpy(wire + POTR_PKT_OFF_PAYLOAD_LEN, &header->payload_len, POTR_PKT_SIZE_PAYLOAD_LEN);
+    memcpy(wire + POTR_PKT_OFF_PAYLOAD_SIZE, &header->payload_size, POTR_PKT_SIZE_PAYLOAD_SIZE);
     memcpy(wire + POTR_PKT_OFF_TIME_STATE, &header->time_state, POTR_PKT_SIZE_TIME_STATE);
     memcpy(wire + POTR_PKT_OFF_PROTOCOL_VERSION, &header->protocol_version, POTR_PKT_SIZE_PROTOCOL_VERSION);
     memcpy(wire + POTR_PKT_OFF_SESSION_UTC_NSEC, &header->session_tv_nsec, POTR_PKT_SIZE_SESSION_UTC_NSEC);

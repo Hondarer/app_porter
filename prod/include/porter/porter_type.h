@@ -178,17 +178,17 @@ typedef struct potr_service_def
     uint8_t _pad[7];             /**< pack_wait を 8 [byte] 境界に揃える明示パディングです。 */
     potr_time_setting pack_wait; /**< パッキング待ち時間です。VALUE のゼロは即時送信です。 */
 
-    char multicast_group[POTR_MAX_ADDR_LEN]; /**< マルチキャスト グループ アドレス。(multicast のみ) */
-    char broadcast_addr
-        [POTR_MAX_ADDR_LEN]; /**< ブロードキャスト宛先アドレス。省略時は 255.255.255.255。(broadcast のみ) */
+    char multicast_group[POTR_ADDR_SIZE]; /**< マルチキャスト グループ アドレス。(multicast のみ) */
+    char
+        broadcast_addr[POTR_ADDR_SIZE]; /**< ブロードキャスト宛先アドレス。省略時は 255.255.255.255。(broadcast のみ) */
 
     /* マルチパス対応 (src_addr は全通信種別。dst_addr は unicast と、マルチキャスト受信側の参加 NIC) */
     char src_addr
         [POTR_MAX_PATH]
-        [POTR_MAX_ADDR_LEN]; /**< 送信元アドレス [0]=src_addr1 〜 [7]=src_addr8。送信者は bind / 送信インターフェイス、受信者は送信元フィルター (全通信種別)。マルチキャストの送信者はグループ参加と IP_MULTICAST_IF、受信者は許可する送信元と NACK などの返送先。受信者は dst_addr を省略した経路の参加 NIC にも使う。 */
+        [POTR_ADDR_SIZE]; /**< 送信元アドレス [0]=src_addr1 〜 [7]=src_addr8。送信者は bind / 送信インターフェイス、受信者は送信元フィルター (全通信種別)。マルチキャストの送信者はグループ参加と IP_MULTICAST_IF、受信者は許可する送信元と NACK などの返送先。受信者は dst_addr を省略した経路の参加 NIC にも使う。 */
     char dst_addr
         [POTR_MAX_PATH]
-        [POTR_MAX_ADDR_LEN]; /**< 宛先アドレス [0]=dst_addr1 〜 [7]=dst_addr8。unicast の送信者は送信先、受信者は bind アドレス。マルチキャストの受信者はグループ参加 NIC で、省略時は同じ番号の src_addr を使う。マルチキャストの送信者は使わない。 */
+        [POTR_ADDR_SIZE]; /**< 宛先アドレス [0]=dst_addr1 〜 [7]=dst_addr8。unicast の送信者は送信先、受信者は bind アドレス。マルチキャストの受信者はグループ参加 NIC で、省略時は同じ番号の src_addr を使う。マルチキャストの送信者は使わない。 */
 
     uint8_t path_group
         [POTR_MAX_PATH]; /**< 各経路の優先グループ番号。1〜POTR_MAX_PATH_GROUP。設定ファイルでの省略時と直接指定時の 0 は 1 として扱います。 */
@@ -326,7 +326,7 @@ typedef struct potr_global_config
     20: seq_num          (uint32_t, 4 [byte])
     24: ack_num          (uint32_t, 4 [byte])
     28: flags            (uint16_t, 2 [byte])
-    30: payload_len      (uint16_t, 2 [byte])
+    30: payload_size     (uint16_t, 2 [byte])
     32: time_state       (uint32_t, 4 [byte])
     36: protocol_version (uint32_t, 4 [byte])
     40: session_tv_nsec  (int64_t, 8 [byte])
@@ -346,7 +346,7 @@ typedef struct potr_packet
     uint32_t seq_num;          /**< 通番。送信側が付与する連番 (NBO)。 */
     uint32_t ack_num;          /**< 再送要求番号 / 再送不能通番 (NBO)。 */
     uint16_t flags;            /**< パケット種別フラグ (POTR_FLAG_*) (NBO)。 */
-    uint16_t payload_len;      /**< ペイロード長 [byte] (NBO)。 */
+    uint16_t payload_size;     /**< ペイロードの大きさ [byte] (NBO)。 */
     uint32_t time_state;       /**< 任意時刻フィールドの有効ビット (NBO)。 */
     uint32_t protocol_version; /**< プロトコル バージョン (NBO)。POTR_PROTOCOL_VERSION と照合します。 */
     int64_t session_tv_nsec;   /**< セッション開始 UTC ナノ秒 (NBO)。0〜999999999。 */
@@ -411,9 +411,9 @@ typedef uint32_t potr_peer_id;
  *
  *  @note
  *
- *  POTR_EVENT_CONNECTED / POTR_EVENT_DISCONNECTED は、data=NULL, len=0 で呼び出されます。\n
+ *  POTR_EVENT_CONNECTED / POTR_EVENT_DISCONNECTED は、data=NULL, size=0 で呼び出されます。\n
  *  POTR_EVENT_PATH_CONNECTED / POTR_EVENT_PATH_DISCONNECTED は、data に `const int*` の
- *  path 状態配列、len に対象 path index を渡します。\n
+ *  path 状態配列、size に対象 path index を渡します。\n
  *  すべてのイベントは内部で直列化されるため、順序性が保証されます。\n
  *  `CONNECTED` / `DISCONNECTED` は path 論理接続状態の OR が 0->1 / 1->0 に変化した時点で
  *  発火します。\n
@@ -431,13 +431,13 @@ typedef uint32_t potr_peer_id;
  */
 typedef enum
 {
-    POTR_EVENT_DATA = 0,              /**< データ受信。data/len に内容が格納される。 */
-    POTR_EVENT_CONNECTED = 1,         /**< 論理接続中の path が 1 本以上になった。data=NULL, len=0。 */
-    POTR_EVENT_DISCONNECTED = 2,      /**< 論理接続中の path が 0 本になった。data=NULL, len=0。 */
-    POTR_EVENT_PATH_CONNECTED = 3,    /**< path 論理接続が 0->1。data=path_states, len=path_idx。 */
-    POTR_EVENT_PATH_DISCONNECTED = 4, /**< path 論理接続が 1->0。data=path_states, len=path_idx。 */
+    POTR_EVENT_DATA = 0,              /**< データ受信。data/size に内容が格納される。 */
+    POTR_EVENT_CONNECTED = 1,         /**< 論理接続中の path が 1 本以上になった。data=NULL, size=0。 */
+    POTR_EVENT_DISCONNECTED = 2,      /**< 論理接続中の path が 0 本になった。data=NULL, size=0。 */
+    POTR_EVENT_PATH_CONNECTED = 3,    /**< path 論理接続が 0->1。data=path_states, size=path_idx。 */
+    POTR_EVENT_PATH_DISCONNECTED = 4, /**< path 論理接続が 1->0。data=path_states, size=path_idx。 */
     POTR_EVENT_ERROR =
-        5, /**< 通知継続不能。data は const int * の原因コード、len は sizeof(int)。サービス単位で 1 回通知します。 */
+        5, /**< 通知継続不能。data は const int * の原因コード、size は sizeof(int)。サービス単位で 1 回通知します。 */
 } potr_event;
 static_assert(sizeof(potr_event) == sizeof(int), "potr_event must be int-sized");
 
@@ -459,10 +459,10 @@ static_assert(sizeof(potr_event) == sizeof(int), "potr_event must be int-sized")
  *                              path 論理接続状態配列 (`const int[POTR_MAX_PATH]`) を指します。
  *                              POTR_EVENT_ERROR では const int * の原因コードです。それ以外は NULL です。\n
  *                              コールバック復帰後は無効になります。
- *  @param[in]      len         `POTR_EVENT_DATA` 時は受信データ長、`POTR_EVENT_PATH_*` 時は
+ *  @param[in]      size        `POTR_EVENT_DATA` 時は受信データ長、`POTR_EVENT_PATH_*` 時は
  *                              対象 path index です。POTR_EVENT_ERROR では sizeof(int)、それ以外では 0 です。
  */
-typedef void (*potr_recv_fn)(int64_t service_id, potr_peer_id peer_id, potr_event event, const void *data, size_t len);
+typedef void (*potr_recv_fn)(int64_t service_id, potr_peer_id peer_id, potr_event event, const void *data, size_t size);
 
 /** @brief 検証で、送信側の役割に依存する条件を検査します。 */
 #define POTR_CONFIG_ROLE_SENDER 0x1U

@@ -143,16 +143,16 @@ class TraceRecorderTest : public Test
                 }));
         ON_CALL(mock_cplat, cplat_file_write(_, _, _, _))
             .WillByDefault(Invoke(
-                [this](cplat_file *file, const void *data, size_t length, cplat_error *detail) -> int
+                [this](cplat_file *file, const void *data, size_t size, cplat_error *detail) -> int
                 {
                     /* 先頭のブロック (60 バイト) と集計 (96 バイト) 以外を、パケットの記録の書き込みとして扱う。 */
-                    bool is_packet_write = (length != POTR_TRACE_FORMAT_FILE_HEADER_SIZE &&
-                                            length != POTR_TRACE_FORMAT_SUMMARY_BLOCK_SIZE);
+                    bool is_packet_write =
+                        (size != POTR_TRACE_FORMAT_FILE_HEADER_SIZE && size != POTR_TRACE_FORMAT_SUMMARY_BLOCK_SIZE);
                     if (is_packet_write)
                     {
                         {
                             std::lock_guard<std::mutex> guard{state_mutex};
-                            packet_write_lengths.push_back(length);
+                            packet_write_lengths.push_back(size);
                         }
                         if (fail_packet_writes.load() > 0)
                         {
@@ -167,7 +167,7 @@ class TraceRecorderTest : public Test
                             gate_cv.wait(lock, [this] { return gate_closed == 0; });
                         }
                     }
-                    return delegate_real_cplat_file_write(file, data, length, detail);
+                    return delegate_real_cplat_file_write(file, data, size, detail);
                 }));
         ON_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
             .WillByDefault(Invoke(
@@ -247,8 +247,8 @@ class TraceRecorderTest : public Test
         potr_internal_trace_recorder_close(target);
     }
 
-    /* seq_num を識別に使う、本文 body_length バイトの送信の記録を 1 件渡す。 */
-    void record(uint32_t seq_num, size_t body_length, uint8_t body_kind = POTR_TRACE_BODY_KIND_DATA)
+    /* seq_num を識別に使う、本文 body_size バイトの送信の記録を 1 件渡す。 */
+    void record(uint32_t seq_num, size_t body_size, uint8_t body_kind = POTR_TRACE_BODY_KIND_DATA)
     {
         potr_internal_trace_record rec;
         std::memset(&rec, 0, sizeof(rec));
@@ -257,8 +257,8 @@ class TraceRecorderTest : public Test
         rec.valid_fields = POTR_TRACE_RECORD_VALID_SEQ_NUM;
         rec.seq_num = seq_num;
         rec.body = body.data();
-        rec.body_length = body_length;
-        rec.wire_length = static_cast<uint32_t>(body_length + 44U);
+        rec.body_size = body_size;
+        rec.wire_size = static_cast<uint32_t>(body_size + 44U);
         potr_internal_trace_recorder_record(recorder, &rec);
     }
 
@@ -601,7 +601,7 @@ TEST_F(TraceRecorderTest, Record_AppliesVerbosityAndAllowedBodyTypes)
     // Assert
     EXPECT_EQ(1, value.recording);                           // [確認_正常系] - recording が 1 であること。
     EXPECT_EQ(POTR_TRACE_VERBOSITY_HEAD_N, value.verbosity); // [確認_正常系] - 詳細度が先頭 N バイトであること。
-    EXPECT_EQ(16U, value.head_bytes); // [確認_正常系] - 先頭から保存するバイト数が 16 であること。
+    EXPECT_EQ(16U, value.head_size); // [確認_正常系] - 先頭から保存するバイト数が 16 であること。
     EXPECT_EQ(static_cast<uint32_t>(POTR_TRACE_BODY_PING),
               value.allow_body_types); // [確認_正常系] - 許可する種別が PING だけであること。
     EXPECT_EQ(1, value.plaintext);     // [確認_正常系] - 平文で記録する指定が 1 であること。

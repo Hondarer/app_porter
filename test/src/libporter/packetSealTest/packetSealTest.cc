@@ -33,7 +33,7 @@ TEST(packetSealTest, plaintext_round_trip)
     uint8_t wire[128] = {};
     potr_packet packet = {};
     potr_packet opened = {};
-    size_t wire_len = sizeof(wire);
+    size_t wire_size = sizeof(wire);
     potr_internal_tx_session_init(&session);
     // [状態確認] - 平文 DATA の構築が成功すること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_build_packed(&packet, &identity, 9, payload, sizeof(payload)));
@@ -41,15 +41,15 @@ TEST(packetSealTest, plaintext_round_trip)
     // [Pre-Assert確認_正常系] - 平文では暗号化を呼ばないこと。
     EXPECT_CALL(mock_cplat, cplat_crypto_encrypt(_, _, _, _, _, _, _, _)).Times(0);
     // Act
-    int actual_ret_seal = potr_internal_packet_seal(&session, &packet, nullptr, wire, &wire_len);
-    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&opened, wire, wire_len)); // [状態確認] - 封緘結果を解析できること。
+    int actual_ret_seal = potr_internal_packet_seal(&session, &packet, nullptr, wire, &wire_size);
+    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&opened, wire, wire_size)); // [状態確認] - 封緘結果を解析できること。
     int actual_ret_open = potr_internal_packet_open(&opened, wire, nullptr, nullptr, 0);
     // [手順] - 平文を封緘して開封する。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_seal); // [確認_正常系] - 封緘が成功すること。
     EXPECT_EQ(POTR_OK, actual_ret_open); // [確認_正常系] - 開封が成功すること。
     // [確認_正常系] - ヘッダー長が 88 [byte]であること。
-    EXPECT_EQ(POTR_PACKET_HEADER_SIZE + sizeof(payload), wire_len);
+    EXPECT_EQ(POTR_PACKET_HEADER_SIZE + sizeof(payload), wire_size);
     EXPECT_EQ(0U, opened.tx_counter); // [確認_正常系] - 最初の送出通番が 0 であること。
     EXPECT_EQ(9U, opened.seq_num);    // [確認_正常系] - DATA 通番を保持すること。
     EXPECT_EQ(0, std::memcmp(payload, opened.payload, sizeof(payload))); // [確認_正常系] - 平文が一致すること。
@@ -68,24 +68,24 @@ TEST(packetSealTest, encrypted_round_trip)
     uint8_t plaintext[32] = {};
     potr_packet packet = {};
     potr_packet opened = {};
-    size_t wire_len = sizeof(wire);
+    size_t wire_size = sizeof(wire);
     potr_internal_tx_session_init(&session);
     // [状態確認] - 暗号化対象の DATA を構築できること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_build_packed(&packet, &identity, 9, payload, sizeof(payload)));
     // Pre-Assert
     // Act
-    int actual_ret_seal = potr_internal_packet_seal(&session, &packet, key, wire, &wire_len);
+    int actual_ret_seal = potr_internal_packet_seal(&session, &packet, key, wire, &wire_size);
     // [状態確認] - 暗号化したワイヤーを解析できること。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&opened, wire, wire_len));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&opened, wire, wire_size));
     int actual_ret_open = potr_internal_packet_open(&opened, wire, key, plaintext, sizeof(plaintext));
     // [手順] - 暗号化して開封する。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_seal);            // [確認_正常系] - 暗号化が成功すること。
     EXPECT_EQ(POTR_OK, actual_ret_open);            // [確認_正常系] - 認証と復号が成功すること。
-    EXPECT_EQ(sizeof(payload), opened.payload_len); // [確認_正常系] - 認証タグを除いた長さになること。
+    EXPECT_EQ(sizeof(payload), opened.payload_size); // [確認_正常系] - 認証タグを除いた長さになること。
     EXPECT_EQ(0, std::memcmp(payload, opened.payload, sizeof(payload))); // [確認_正常系] - 平文が復元されること。
     EXPECT_EQ(POTR_FLAG_DATA, opened.flags);                      // [確認_正常系] - 認証後に暗号化フラグを除くこと。
-    EXPECT_EQ(sizeof(payload), cplat_ntoh16(packet.payload_len)); // [確認_正常系] - 封緘元は平文のままであること。
+    EXPECT_EQ(sizeof(payload), cplat_ntoh16(packet.payload_size)); // [確認_正常系] - 封緘元は平文のままであること。
 }
 
 // 平文と暗号化の既定最大ペイロードを含む IPv4 UDP データグラム長の確認
@@ -118,9 +118,12 @@ TEST(packetSealTest, default_max_payload_fits_ipv4_udp_datagram)
     // [Pre-Assert手順] - cplat_crypto_encrypt() から製品 (prod) の処理へ委譲する。
     EXPECT_CALL(mock_cplat, cplat_crypto_encrypt(_, _, _, _, _, _, _, POTR_PACKET_HEADER_SIZE))
         .WillOnce(
-            [](uint8_t *out, size_t *len, const uint8_t *in, size_t input_len, const uint8_t *actual_key,
+            [](uint8_t *out, size_t *dst_size, const uint8_t *in, size_t src_size, const uint8_t *actual_key,
                const uint8_t *nonce, const uint8_t *aad, size_t aad_size)
-            { return delegate_real_cplat_crypto_encrypt(out, len, in, input_len, actual_key, nonce, aad, aad_size); });
+            {
+                return delegate_real_cplat_crypto_encrypt(out, dst_size, in, src_size, actual_key, nonce, aad,
+                                                          aad_size);
+            });
     // Act
     int plaintext_result = potr_internal_packet_seal(&plaintext_session, &plaintext_packet, nullptr,
                                                      plaintext_wire.data(), &plaintext_wire_len);
@@ -161,7 +164,7 @@ TEST(packetSealTest, counters_and_nonces_are_unique_for_every_emission)
     EXPECT_CALL(mock_cplat, cplat_crypto_encrypt(_, _, _, _, _, _, _, POTR_PACKET_HEADER_SIZE))
         .Times(9)
         .WillRepeatedly(
-            [&](uint8_t *out, size_t *len, const uint8_t *in, size_t input_len, const uint8_t *actual_key,
+            [&](uint8_t *out, size_t *dst_size, const uint8_t *in, size_t src_size, const uint8_t *actual_key,
                 const uint8_t *nonce, const uint8_t *aad, size_t aad_size)
             {
                 std::array<uint8_t, POTR_CRYPTO_NONCE_SIZE> saved = {};
@@ -177,7 +180,8 @@ TEST(packetSealTest, counters_and_nonces_are_unique_for_every_emission)
                 // [Pre-Assert確認_正常系 回数=9] - nonce の先頭がワイヤーの session_id であること。
                 EXPECT_EQ(0, std::memcmp(nonce + 4, aad + 48, 8));
                 // [Pre-Assert確認_正常系 回数=9] - nonce の後半がワイヤーの tx_counter であること。
-                return delegate_real_cplat_crypto_encrypt(out, len, in, input_len, actual_key, nonce, aad, aad_size);
+                return delegate_real_cplat_crypto_encrypt(out, dst_size, in, src_size, actual_key, nonce, aad,
+                                                          aad_size);
             });
     // [Pre-Assert確認_正常系] - 88 [byte]の AAD を指定して暗号化が 9 回呼ばれること。
     // [Pre-Assert手順] - nonce を収集して暗号化処理へ委譲する。
@@ -186,16 +190,16 @@ TEST(packetSealTest, counters_and_nonces_are_unique_for_every_emission)
     {
         potr_packet packet = {};
         uint8_t wire[128] = {};
-        size_t wire_len = sizeof(wire);
+        size_t wire_size = sizeof(wire);
         // [状態確認] - 同じ next_seq を持つ送出元を構築できること。
         ASSERT_EQ(POTR_OK, potr_internal_packet_build_ping(&packet, &identity, 42, payload, sizeof(payload)));
         packet.flags = cplat_hton16(flags[i]);
         if (i >= 5)
         {
-            packet.payload_len = 0;
+            packet.payload_size = 0;
             packet.payload = nullptr;
         }
-        actual_ret[i] = potr_internal_packet_seal(&session, &packet, key, wire, &wire_len);
+        actual_ret[i] = potr_internal_packet_seal(&session, &packet, key, wire, &wire_size);
         // [手順] - 同じセッションで PING 2 回、DATA の経路複製と再送、各制御パケットを封緘する。
     }
     // Assert
@@ -218,7 +222,7 @@ TEST(packetSealTest, clocks_are_sampled_for_each_path_and_retransmission)
     potr_packet emitted[3] = {};
     uint8_t payload = 1;
     packet.protocol_version = cplat_hton32(POTR_PROTOCOL_VERSION);
-    packet.payload_len = cplat_hton16(1);
+    packet.payload_size = cplat_hton16(1);
     packet.payload = &payload;
     int64_t seconds = 10;
     uint64_t nanoseconds = 1000;
@@ -249,11 +253,11 @@ TEST(packetSealTest, clocks_are_sampled_for_each_path_and_retransmission)
     for (size_t i = 0; i < 3; i++)
     {
         uint8_t wire[128] = {};
-        size_t wire_len = sizeof(wire);
+        size_t wire_size = sizeof(wire);
         // [状態確認] - 各経路と再送の封緘が成功すること。
-        ASSERT_EQ(POTR_OK, potr_internal_packet_seal(&session, &packet, nullptr, wire, &wire_len));
+        ASSERT_EQ(POTR_OK, potr_internal_packet_seal(&session, &packet, nullptr, wire, &wire_size));
         // [状態確認] - 時刻を解析できること。
-        ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&emitted[i], wire, wire_len));
+        ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&emitted[i], wire, wire_size));
     }
     // [手順] - 同じ平文から経路複製 2 回と再送 1 回の封緘を行う。
     // Assert
@@ -298,10 +302,10 @@ TEST(packetSealTest, clock_failures_use_sentinels)
             potr_internal_tx_session_init(&session);
         }
         uint8_t wire[128] = {};
-        size_t wire_len = sizeof(wire);
-        actual_ret[i] = potr_internal_packet_seal(&session, &packet, nullptr, wire, &wire_len);
+        size_t wire_size = sizeof(wire);
+        actual_ret[i] = potr_internal_packet_seal(&session, &packet, nullptr, wire, &wire_size);
         // [状態確認] - 既定値を含む送出結果を解析できること。
-        ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&emitted[i], wire, wire_len));
+        ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&emitted[i], wire, wire_size));
     }
     // [手順] - 起点失敗、送出時計失敗、時計逆行の各状態で封緘する。
     // Assert
@@ -340,16 +344,16 @@ TEST(packetSealTest, malformed_monotonic_times_use_sentinel)
 
     // Act
     uint8_t wire[128] = {};
-    size_t wire_len = sizeof(wire);
+    size_t wire_size = sizeof(wire);
     uint32_t actual_time_state[3] = {};
     for (size_t i = 0; i < 3; i++)
     {
         potr_packet emitted = {};
         potr_internal_tx_session_init(&session);
         // [状態確認] - potr_internal_packet_seal() の戻り値が POTR_OK であること。
-        ASSERT_EQ(POTR_OK, potr_internal_packet_seal(&session, &packet, nullptr, wire, &wire_len));
+        ASSERT_EQ(POTR_OK, potr_internal_packet_seal(&session, &packet, nullptr, wire, &wire_size));
         // [状態確認] - potr_internal_packet_parse() の戻り値が POTR_OK であること。
-        ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&emitted, wire, wire_len));
+        ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&emitted, wire, wire_size));
         actual_time_state[i] = emitted.time_state;
     }
 
@@ -369,24 +373,24 @@ TEST(packetSealTest, header_tampering_fails_authentication)
     potr_packet packet = {};
     uint8_t key[POTR_CRYPTO_KEY_SIZE] = {};
     uint8_t wire[128] = {};
-    size_t wire_len = sizeof(wire);
+    size_t wire_size = sizeof(wire);
     const size_t offsets[] = {55, 63, 71, 79, 87};
     int actual_ret[5] = {};
     packet.protocol_version = cplat_hton32(POTR_PROTOCOL_VERSION);
     potr_internal_tx_session_init(&session);
     // [状態確認] - 認証タグだけを持つパケットの準備が成功すること。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_seal(&session, &packet, key, wire, &wire_len));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_seal(&session, &packet, key, wire, &wire_size));
     // Pre-Assert
     // Act
     for (size_t i = 0; i < 5; i++)
     {
         std::array<uint8_t, 128> tampered = {};
-        std::memcpy(tampered.data(), wire, wire_len);
+        std::memcpy(tampered.data(), wire, wire_size);
         tampered[offsets[i]] ^= 1;
         potr_packet opened = {};
         uint8_t plaintext[1] = {};
         // [状態確認] - 改ざん後のヘッダーを解析できること。
-        ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&opened, tampered.data(), wire_len));
+        ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&opened, tampered.data(), wire_size));
         actual_ret[i] = potr_internal_packet_open(&opened, tampered.data(), key, plaintext, sizeof(plaintext));
         // [手順] - 通番、UTC、経過時間の各フィールドを書き換えて開封する。
     }
@@ -497,10 +501,10 @@ TEST(packetSealTest, concurrent_sealing_does_not_duplicate_counters)
                 for (size_t i = 0; i < 64; i++)
                 {
                     uint8_t wire[128] = {};
-                    size_t wire_len = sizeof(wire);
+                    size_t wire_size = sizeof(wire);
                     potr_packet opened = {};
-                    if (potr_internal_packet_seal(&session, &packet, nullptr, wire, &wire_len) != POTR_OK ||
-                        potr_internal_packet_parse(&opened, wire, wire_len) != POTR_OK)
+                    if (potr_internal_packet_seal(&session, &packet, nullptr, wire, &wire_size) != POTR_OK ||
+                        potr_internal_packet_parse(&opened, wire, wire_size) != POTR_OK)
                     {
                         failures[thread]++;
                     }
@@ -537,11 +541,11 @@ TEST(packetSealTest, counter_exhaustion_stops_session_without_wrapping)
     potr_context ctx = {};
     potr_packet packet = {};
     uint8_t wire[128] = {};
-    size_t wire_len = sizeof(wire);
+    size_t wire_size = sizeof(wire);
     packet.protocol_version = cplat_hton32(POTR_PROTOCOL_VERSION);
     cplat_atomic_store_u64(&ctx.tx_session.next_counter, UINT64_MAX - 1U, CPLAT_MEMORY_ORDER_RELAXED);
     // [状態確認] - 最後の有効通番 UINT64_MAX-1 を採番できること。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_seal(&ctx.tx_session, &packet, nullptr, wire, &wire_len));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_seal(&ctx.tx_session, &packet, nullptr, wire, &wire_size));
     std::array<uint8_t, 128> before = {};
     std::memcpy(before.data(), wire, sizeof(wire));
     // Pre-Assert
@@ -554,7 +558,7 @@ TEST(packetSealTest, counter_exhaustion_stops_session_without_wrapping)
     // [Pre-Assert確認_異常系] - 送信待機を切断理由で 1 回解除すること。
     EXPECT_CALL(mock_porter, potr_internal_send_queue_abort(&ctx.send_queue, POTR_ERR_DISCONNECTED)).Times(1);
     // Act
-    int actual_ret = potr_internal_packet_seal_for_context(&ctx, &ctx.tx_session, &packet, wire, &wire_len);
+    int actual_ret = potr_internal_packet_seal_for_context(&ctx, &ctx.tx_session, &packet, wire, &wire_size);
     // [手順] - UINT64_MAX に達したセッションを封緘する。
     // Assert
     EXPECT_EQ(POTR_ERR_DISCONNECTED, actual_ret); // [確認_異常系] - 送出を禁止すること。
@@ -575,14 +579,14 @@ TEST(packetSealTest, multi_peer_exhaustion_requests_only_peer_disconnect)
     potr_internal_peer_context peer = {};
     potr_packet packet = {};
     uint8_t wire[128] = {};
-    size_t wire_len = sizeof(wire);
+    size_t wire_size = sizeof(wire);
     ctx.is_multi_peer = 1;
     cplat_atomic_store_u64(&peer.tx_session.next_counter, UINT64_MAX, CPLAT_MEMORY_ORDER_RELAXED);
     // Pre-Assert
     // [Pre-Assert確認_異常系] - サービス全体の送信待機を解除しないこと。
     EXPECT_CALL(mock_porter, potr_internal_send_queue_abort(_, _)).Times(0);
     // Act
-    int actual_ret = potr_internal_packet_seal_for_context(&ctx, &peer.tx_session, &packet, wire, &wire_len);
+    int actual_ret = potr_internal_packet_seal_for_context(&ctx, &peer.tx_session, &packet, wire, &wire_size);
     // [手順] - ピア固有の送出通番の枯渇を検出する。
     // Assert
     EXPECT_EQ(POTR_ERR_DISCONNECTED, actual_ret); // [確認_異常系] - 当該セッションの送出を拒否すること。
@@ -602,7 +606,7 @@ TEST(packetSealTest, missing_time_metadata_is_zero_and_accepted)
     uint8_t key[POTR_CRYPTO_KEY_SIZE] = {};
     uint8_t wire[128] = {};
     uint8_t plaintext[1] = {};
-    size_t wire_len = sizeof(wire);
+    size_t wire_size = sizeof(wire);
     packet.protocol_version = cplat_hton32(POTR_PROTOCOL_VERSION);
 
     // Pre-Assert
@@ -615,9 +619,9 @@ TEST(packetSealTest, missing_time_metadata_is_zero_and_accepted)
 
     // Act
     // [状態確認] - 欠測時刻を含む認証済みパケットを作成できること。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_seal(&session, &packet, key, wire, &wire_len));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_seal(&session, &packet, key, wire, &wire_size));
     // [状態確認] - 欠測メタデータを解析できること。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&packet, wire, wire_len));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&packet, wire, wire_size));
     // Pre-Assert_2
     // Act_2
     int actual_ret = potr_internal_packet_open(&packet, wire, key, plaintext, sizeof(plaintext));
@@ -672,7 +676,7 @@ TEST(packetSealTest, encrypted_data_send_limit_protects_ack_num_and_flags)
     potr_packet opened_ok = {};
     potr_packet opened_bad_ack = {};
     potr_packet opened_bad_flags = {};
-    size_t wire_len = sizeof(wire);
+    size_t wire_size = sizeof(wire);
     potr_internal_tx_session_init(&session);
     // [状態確認] - DATA パケットを構築できること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_build_packed(&packet, &identity, 9U, payload, sizeof(payload)));
@@ -681,21 +685,21 @@ TEST(packetSealTest, encrypted_data_send_limit_protects_ack_num_and_flags)
     // [状態] - POTR_FLAG_SEND_LIMIT と送出上限 0x12345678 を設定する。
     // Pre-Assert
     // Act
-    int actual_ret_seal = potr_internal_packet_seal(&session, &packet, key, wire, &wire_len);
+    int actual_ret_seal = potr_internal_packet_seal(&session, &packet, key, wire, &wire_size);
     // [状態確認] - potr_internal_packet_parse() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&opened_ok, wire, wire_len));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&opened_ok, wire, wire_size));
     int actual_ret_open = potr_internal_packet_open(&opened_ok, wire, key, plaintext, sizeof(plaintext));
     // [手順] - 改ざん前の暗号化 DATA を開封する。
-    std::memcpy(tampered_ack, wire, wire_len);
+    std::memcpy(tampered_ack, wire, wire_size);
     tampered_ack[27] ^= 0x01U; // [状態] - ヘッダー内の ack_num (オフセット 24..27) を 1 ビット改ざんする。
     // [状態確認] - potr_internal_packet_parse() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&opened_bad_ack, tampered_ack, wire_len));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&opened_bad_ack, tampered_ack, wire_size));
     int actual_ret_bad_ack =
         potr_internal_packet_open(&opened_bad_ack, tampered_ack, key, plaintext, sizeof(plaintext));
-    std::memcpy(tampered_flags, wire, wire_len);
+    std::memcpy(tampered_flags, wire, wire_size);
     tampered_flags[28] ^= 0x10U; // [状態] - ヘッダー内の flags (オフセット 28..29) の POTR_FLAG_SEND_LIMIT を反転する。
     // [状態確認] - potr_internal_packet_parse() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&opened_bad_flags, tampered_flags, wire_len));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&opened_bad_flags, tampered_flags, wire_size));
     int actual_ret_bad_flags =
         potr_internal_packet_open(&opened_bad_flags, tampered_flags, key, plaintext, sizeof(plaintext));
     // [手順] - ack_num と flags をそれぞれ改ざんして開封を試みる。

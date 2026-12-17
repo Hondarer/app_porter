@@ -24,13 +24,13 @@ std::vector<certificate_case> certificate_cases()
 std::atomic<unsigned> delivered{0U};
 std::atomic<potr_peer_id> connected_peer{POTR_PEER_NA};
 
-void receive_data(int64_t, potr_peer_id peer, potr_event event, const void *data, size_t length)
+void receive_data(int64_t, potr_peer_id peer, potr_event event, const void *data, size_t size)
 {
     if (event == POTR_EVENT_CONNECTED)
     {
         connected_peer.store(peer);
     }
-    if (event == POTR_EVENT_DATA && length == 4U && std::memcmp(data, "cert", 4U) == 0)
+    if (event == POTR_EVENT_DATA && size == 4U && std::memcmp(data, "cert", 4U) == 0)
     {
         delivered.fetch_add(1U);
     }

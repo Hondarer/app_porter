@@ -16,11 +16,11 @@
 potr_internal_config_time_parse_result potr_internal_config_parse_timespan(const char *text, cplat_timespan *value_out)
 {
     static const char infinity_text[] = "infinity";
-    size_t text_length;
-    size_t suffix_length;
-    size_t number_length;
+    size_t text_len;
+    size_t suffix_len;
+    size_t number_len;
     size_t decimal_index;
-    size_t integer_length;
+    size_t integer_len;
     size_t fraction_length = 0U;
     size_t fraction_precision;
     size_t i;
@@ -38,8 +38,8 @@ potr_internal_config_time_parse_result potr_internal_config_parse_timespan(const
         return POTR_INTERNAL_CONFIG_TIME_PARSE_INVALID;
     }
 
-    text_length = strlen(text);
-    if (text_length == sizeof(infinity_text) - 1U && memcmp(text, infinity_text, text_length) == 0)
+    text_len = strlen(text);
+    if (text_len == sizeof(infinity_text) - 1U && memcmp(text, infinity_text, text_len) == 0)
     {
         value.tv_sec = 0;
         value.tv_nsec = -1;
@@ -47,27 +47,27 @@ potr_internal_config_time_parse_result potr_internal_config_parse_timespan(const
         return POTR_INTERNAL_CONFIG_TIME_PARSE_OK;
     }
 
-    if (text_length >= 2U && text[text_length - 2U] == 'm' && text[text_length - 1U] == 's')
+    if (text_len >= 2U && text[text_len - 2U] == 'm' && text[text_len - 1U] == 's')
     {
-        suffix_length = 2U;
+        suffix_len = 2U;
         units_per_second = 1000U;
         nanoseconds_per_unit = 1000000U;
     }
-    else if (text_length >= 2U && text[text_length - 2U] == 'u' && text[text_length - 1U] == 's')
+    else if (text_len >= 2U && text[text_len - 2U] == 'u' && text[text_len - 1U] == 's')
     {
-        suffix_length = 2U;
+        suffix_len = 2U;
         units_per_second = 1000000U;
         nanoseconds_per_unit = 1000U;
     }
-    else if (text_length >= 2U && text[text_length - 2U] == 'n' && text[text_length - 1U] == 's')
+    else if (text_len >= 2U && text[text_len - 2U] == 'n' && text[text_len - 1U] == 's')
     {
-        suffix_length = 2U;
+        suffix_len = 2U;
         units_per_second = 1000000000U;
         nanoseconds_per_unit = 1U;
     }
-    else if (text_length >= 1U && text[text_length - 1U] == 's')
+    else if (text_len >= 1U && text[text_len - 1U] == 's')
     {
-        suffix_length = 1U;
+        suffix_len = 1U;
         units_per_second = 1U;
         nanoseconds_per_unit = 1000000000U;
     }
@@ -76,14 +76,14 @@ potr_internal_config_time_parse_result potr_internal_config_parse_timespan(const
         return POTR_INTERNAL_CONFIG_TIME_PARSE_INVALID;
     }
 
-    number_length = text_length - suffix_length;
-    decimal_index = number_length;
+    number_len = text_len - suffix_len;
+    decimal_index = number_len;
 
-    for (i = 0U; i < number_length; i++)
+    for (i = 0U; i < number_len; i++)
     {
         if (text[i] == '.')
         {
-            if (decimal_index != number_length)
+            if (decimal_index != number_len)
             {
                 return POTR_INTERNAL_CONFIG_TIME_PARSE_INVALID;
             }
@@ -92,13 +92,13 @@ potr_internal_config_time_parse_result potr_internal_config_parse_timespan(const
         }
     }
 
-    integer_length = decimal_index;
-    if (integer_length == 0U)
+    integer_len = decimal_index;
+    if (integer_len == 0U)
     {
         return POTR_INTERNAL_CONFIG_TIME_PARSE_INVALID;
     }
 
-    for (i = 0U; i < integer_length; i++)
+    for (i = 0U; i < integer_len; i++)
     {
         unsigned int digit;
 
@@ -126,9 +126,9 @@ potr_internal_config_time_parse_result potr_internal_config_parse_timespan(const
         }
     }
 
-    if (decimal_index != number_length)
+    if (decimal_index != number_len)
     {
-        fraction_length = number_length - decimal_index - 1U;
+        fraction_length = number_len - decimal_index - 1U;
         if (fraction_length == 0U)
         {
             return POTR_INTERNAL_CONFIG_TIME_PARSE_INVALID;

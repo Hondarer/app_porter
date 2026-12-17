@@ -29,10 +29,10 @@ static_assert(CERT_SESSION_BIND_CONTEXT_SIZE == POTR_IDENTITY_SIZE + POTR_IDENTI
  * DTLS (RFC 6347) のレコードの形式の値。レコード ヘッダーは 13 [byte] で、先頭に content type (1 [byte])、
  * 位置 3 から epoch (2 [byte]) を置く。handshake のレコードでは、ヘッダーの直後に handshake の種別 (1 [byte]) を置く。
  */
-#define DTLS_RECORD_HDR_LEN          13U
+#define DTLS_RECORD_HDR_SIZE         13U
 #define DTLS_RECORD_OFF_CONTENT_TYPE 0U
 #define DTLS_RECORD_OFF_EPOCH        3U
-#define DTLS_HS_OFF_MSG_TYPE         DTLS_RECORD_HDR_LEN
+#define DTLS_HS_OFF_MSG_TYPE         DTLS_RECORD_HDR_SIZE
 #define DTLS_CONTENT_TYPE_HANDSHAKE  22U
 #define DTLS_HS_CLIENT_HELLO         1U
 
@@ -41,7 +41,7 @@ struct potr_internal_certificate_flight
 {
     struct potr_internal_certificate_flight *next; /**< 次の出力レコード。 */
     uint8_t *bytes;                                /**< 所有するバイト列。 */
-    size_t length;                                 /**< バイト列の長さ。 */
+    size_t size;                                   /**< バイト列の大きさ [byte]。 */
 };
 
 static cplat_timespan milliseconds_span(uint32_t milliseconds);
@@ -57,8 +57,8 @@ static void identity_bytes(uint8_t out[POTR_IDENTITY_SIZE], int64_t seconds, uin
 static int matches_identity(const potr_internal_certificate_state *state, const potr_packet *packet);
 static int start_session(potr_context *ctx, potr_internal_certificate_state *state, int client,
                          cplat_monotonic_time now);
-static int advance_session(potr_internal_certificate_state *state, const uint8_t *input, size_t length);
-static int send_record(potr_context *ctx, potr_internal_certificate_state *state, const uint8_t *record, size_t length,
+static int advance_session(potr_internal_certificate_state *state, const uint8_t *input, size_t size);
+static int send_record(potr_context *ctx, potr_internal_certificate_state *state, const uint8_t *record, size_t size,
                        uint16_t flags, cplat_socket_watch *stream_watch, int stream_path_idx,
                        cplat_socket_wait_cancel *cancel, const cplat_monotonic_time *deadline);
 static int flush_output(potr_context *ctx, potr_internal_certificate_state *state, cplat_socket_watch *stream_watch,
@@ -72,7 +72,7 @@ static int is_retransmission_due(potr_internal_certificate_state *state);
 static void retransmit_session(potr_context *ctx, potr_internal_certificate_state *state);
 static void tick_session(potr_context *ctx, potr_internal_certificate_state *state);
 static int read_stream_bytes(potr_context *ctx, cplat_socket socket, cplat_socket_watch *watch,
-                             cplat_socket_wait_cancel *cancel, uint8_t *bytes, size_t length,
+                             cplat_socket_wait_cancel *cancel, uint8_t *bytes, size_t size,
                              const cplat_monotonic_time *deadline);
 static int read_stream_record(potr_context *ctx, cplat_socket socket, cplat_socket_watch *watch, int path_idx,
                               cplat_socket_wait_cancel *cancel, uint8_t *wire, potr_packet *packet,
@@ -200,7 +200,7 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
     int output_ret;
     int new_path;
     int produced;
-    size_t wire_len;
+    size_t wire_size;
     int key_pending = 0;
     int key_result = (int)POTR_TRACE_DISCARD_AUTHENTICATION;
 
@@ -211,7 +211,7 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
     }
 
     /* KEY の開封は packet のペイロード長を書き換えるため、通信記録に使う長さを先に求める。 */
-    wire_len = POTR_PACKET_HEADER_SIZE + (size_t)packet->payload_len;
+    wire_size = POTR_PACKET_HEADER_SIZE + (size_t)packet->payload_size;
 
     state = &ctx->certificate;
     managed = ctx->is_multi_peer || (is_oneway_udp_type(ctx->service.type) && ctx->role == POTR_ROLE_SENDER);
@@ -225,7 +225,7 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
         (packet->flags != POTR_FLAG_HANDSHAKE && packet->flags != (POTR_FLAG_KEY | POTR_FLAG_ENCRYPTED)))
     {
         /* 証明書による認証を使わないサービスへの HANDSHAKE と KEY、受け付けない組み合わせの種別は破棄する。 */
-        potr_internal_trace_point_recv(ctx, path_idx, wire_header, wire_len, packet, sender,
+        potr_internal_trace_point_recv(ctx, path_idx, wire_header, wire_size, packet, sender,
                                        (int)POTR_TRACE_DISCARD_AUTHENTICATION);
         return POTR_OK;
     }
@@ -233,7 +233,8 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
     if (packet->flags == POTR_FLAG_HANDSHAKE)
     {
         /* 種別の検査を通過した HANDSHAKE を、認証の処理へ渡す前に記録する。 */
-        potr_internal_trace_point_recv(ctx, path_idx, wire_header, wire_len, packet, sender, (int)POTR_TRACE_RESULT_OK);
+        potr_internal_trace_point_recv(ctx, path_idx, wire_header, wire_size, packet, sender,
+                                       (int)POTR_TRACE_RESULT_OK);
     }
     else
     {
@@ -245,7 +246,7 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
     {
         if (key_pending != 0)
         {
-            potr_internal_trace_point_recv(ctx, path_idx, wire_header, wire_len, packet, sender, key_result);
+            potr_internal_trace_point_recv(ctx, path_idx, wire_header, wire_size, packet, sender, key_result);
         }
 
         return POTR_OK;
@@ -298,7 +299,7 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
         if (ctx->role == POTR_ROLE_RECEIVER && uses_group_key(ctx) && state->established && packet->seq_num == 0U &&
             packet->ack_num == 0U && matches_identity(state, packet) &&
             potr_internal_packet_open(packet, wire_header, state->receive_key, key, sizeof(key)) == POTR_OK &&
-            packet->payload_len == POTR_CRYPTO_KEY_SIZE &&
+            packet->payload_size == POTR_CRYPTO_KEY_SIZE &&
             potr_internal_replay_window_accept(&ctx->replay_window, packet) == POTR_OK)
         {
             memcpy(ctx->group_key, key, sizeof(key));
@@ -310,13 +311,13 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
         goto out_unlock;
     }
 
-    if (packet->payload_len == 0U || packet->payload == NULL || packet->seq_num != 0U || packet->ack_num != 0U)
+    if (packet->payload_size == 0U || packet->payload == NULL || packet->seq_num != 0U || packet->ack_num != 0U)
     {
         goto out_unlock;
     }
 
     /* DTLS の epoch 0 の ClientHello は、KEY 未受信の受信者による再試行も表します。 */
-    if (!is_client(ctx) && state->session != NULL && packet->payload_len > DTLS_RECORD_HDR_LEN &&
+    if (!is_client(ctx) && state->session != NULL && packet->payload_size > DTLS_RECORD_HDR_SIZE &&
         packet->payload[DTLS_RECORD_OFF_CONTENT_TYPE] == DTLS_CONTENT_TYPE_HANDSHAKE &&
         packet->payload[DTLS_RECORD_OFF_EPOCH] == 0U && packet->payload[DTLS_RECORD_OFF_EPOCH + 1U] == 0U &&
         packet->payload[DTLS_HS_OFF_MSG_TYPE] == DTLS_HS_CLIENT_HELLO &&
@@ -356,7 +357,7 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
     state->peer_known = 1;
     new_path = endpoint_is_unset(&state->destination[path_idx]);
     state->destination[path_idx] = *sender;
-    ret = advance_session(state, packet->payload, packet->payload_len);
+    ret = advance_session(state, packet->payload, packet->payload_size);
     output_ret = flush_output(ctx, state, NULL, 0, NULL, NULL, &produced);
     trace_output_failure("handshake output", output_ret);
 
@@ -370,7 +371,7 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
          */
         for (record = state->flight; record != NULL; record = record->next)
         {
-            (void)send_record(ctx, state, record->bytes, record->length, POTR_FLAG_HANDSHAKE, NULL, 0, NULL, NULL);
+            (void)send_record(ctx, state, record->bytes, record->size, POTR_FLAG_HANDSHAKE, NULL, 0, NULL, NULL);
         }
     }
 
@@ -422,7 +423,7 @@ out_unlock:
 
     if (key_pending != 0)
     {
-        potr_internal_trace_point_recv(ctx, path_idx, wire_header, wire_len, packet, sender, key_result);
+        potr_internal_trace_point_recv(ctx, path_idx, wire_header, wire_size, packet, sender, key_result);
     }
 
     return POTR_OK;
@@ -764,7 +765,7 @@ int potr_internal_certificate_connect(potr_context *ctx, cplat_socket socket, cp
         }
 
         if (input->service_id != ctx->service.service_id || input->flags != POTR_FLAG_HANDSHAKE ||
-            input->payload_len == 0U || input->seq_num != 0U || input->ack_num != 0U ||
+            input->payload_size == 0U || input->seq_num != 0U || input->ack_num != 0U ||
             (state->peer_known && !matches_identity(state, input)))
         {
             if (input_wire != NULL)
@@ -777,7 +778,7 @@ int potr_internal_certificate_connect(potr_context *ctx, cplat_socket socket, cp
                 }
 
                 potr_internal_trace_point_recv(ctx, path_idx, input_wire,
-                                               POTR_PACKET_HEADER_SIZE + (size_t)input->payload_len, input, NULL,
+                                               POTR_PACKET_HEADER_SIZE + (size_t)input->payload_size, input, NULL,
                                                discard_reason);
             }
 
@@ -789,13 +790,13 @@ int potr_internal_certificate_connect(potr_context *ctx, cplat_socket socket, cp
         if (input_wire != NULL)
         {
             potr_internal_trace_point_recv(ctx, path_idx, input_wire,
-                                           POTR_PACKET_HEADER_SIZE + (size_t)input->payload_len, input, NULL,
+                                           POTR_PACKET_HEADER_SIZE + (size_t)input->payload_size, input, NULL,
                                            (int)POTR_TRACE_RESULT_OK);
         }
 
         identity_bytes(state->peer_identity, input->session_tv_sec, input->session_id, input->session_tv_nsec);
         state->peer_known = 1;
-        ret = advance_session(state, input->payload, input->payload_len);
+        ret = advance_session(state, input->payload, input->payload_size);
         if (ret == POTR_OK)
         {
             ret = flush_output(ctx, state, watch, path_idx, cancel, &deadline, NULL);
@@ -869,7 +870,7 @@ static void dispose_flight(potr_internal_certificate_state *state)
     {
         struct potr_internal_certificate_flight *record = state->flight;
         state->flight = record->next;
-        cplat_secure_zero(record->bytes, record->length);
+        cplat_secure_zero(record->bytes, record->size);
         cplat_free(record->bytes);
         cplat_free(record);
     }
@@ -970,7 +971,7 @@ static int start_session(potr_context *ctx, potr_internal_certificate_state *sta
     return ret;
 }
 
-static int advance_session(potr_internal_certificate_state *state, const uint8_t *input, size_t length)
+static int advance_session(potr_internal_certificate_state *state, const uint8_t *input, size_t size)
 {
     potr_internal_auth_state result;
     uint8_t context[CERT_SESSION_BIND_CONTEXT_SIZE];
@@ -979,7 +980,7 @@ static int advance_session(potr_internal_certificate_state *state, const uint8_t
     uint8_t own_identity[POTR_IDENTITY_SIZE];
     int ret;
 
-    ret = potr_internal_auth_session_receive(state->session, input, length, &result);
+    ret = potr_internal_auth_session_receive(state->session, input, size, &result);
     if (ret != POTR_OK || result == POTR_INTERNAL_AUTH_STATE_FAILED)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING, "certificate: authentication failed: %s",
@@ -1044,7 +1045,7 @@ static int advance_session(potr_internal_certificate_state *state, const uint8_t
     return ret;
 }
 
-static int send_record(potr_context *ctx, potr_internal_certificate_state *state, const uint8_t *record, size_t length,
+static int send_record(potr_context *ctx, potr_internal_certificate_state *state, const uint8_t *record, size_t size,
                        uint16_t flags, cplat_socket_watch *stream_watch, int stream_path_idx,
                        cplat_socket_wait_cancel *cancel, const cplat_monotonic_time *deadline)
 {
@@ -1074,7 +1075,7 @@ static int send_record(potr_context *ctx, potr_internal_certificate_state *state
     header.service_id = ctx->service.service_id;
     header.session_id = state->local_identifier;
     session_ts_to_hdr(&state->local_timestamp, &header.session_tv_sec, &header.session_tv_nsec);
-    ret = potr_internal_packet_build_ping(&packet, &header, 0U, record, (uint16_t)length);
+    ret = potr_internal_packet_build_ping(&packet, &header, 0U, record, (uint16_t)size);
     if (ret != POTR_OK)
     {
         return ret;
@@ -1095,7 +1096,7 @@ static int send_record(potr_context *ctx, potr_internal_certificate_state *state
 
     for (i = 0; i < ctx->n_path; i++)
     {
-        size_t wire_len = capacity;
+        size_t wire_size = capacity;
         size_t sent = 0U;
         int send_result;
 
@@ -1104,7 +1105,7 @@ static int send_record(potr_context *ctx, potr_internal_certificate_state *state
             continue;
         }
 
-        ret = potr_internal_packet_seal(transmit, &packet, key, wire, &wire_len);
+        ret = potr_internal_packet_seal(transmit, &packet, key, wire, &wire_size);
         if (ret != POTR_OK)
         {
             if (ret == POTR_ERR_DISCONNECTED)
@@ -1153,7 +1154,7 @@ static int send_record(potr_context *ctx, potr_internal_certificate_state *state
             }
 
             cplat_error_clear(&detail);
-            send_rc = cplat_socket_watch_send_all(stream_watch, wire, wire_len, cancel, remaining, &sent, &detail);
+            send_rc = cplat_socket_watch_send_all(stream_watch, wire, wire_size, cancel, remaining, &sent, &detail);
             if (send_rc != CPLAT_OK)
             {
                 /* 一部送信済み (sent > 0) の場合も接続は途中で切れているため、呼び出し元が接続を解放する。 */
@@ -1161,7 +1162,7 @@ static int send_record(potr_context *ctx, potr_internal_certificate_state *state
             }
 
             /* TCP の認証は、接続を公開する前の 1 本の経路で行う。フレームは、その経路の送出として記録する。 */
-            potr_internal_trace_point_send(ctx, stream_path_idx, &packet, wire, wire_len, NULL, ret, 0);
+            potr_internal_trace_point_send(ctx, stream_path_idx, &packet, wire, wire_size, NULL, ret, 0);
             break;
         }
 
@@ -1169,8 +1170,8 @@ static int send_record(potr_context *ctx, potr_internal_certificate_state *state
          * UDP の送出は届く保証がなく、失われたハンドシェイクは DTLS の再送と周期的な再試行で回復するため、
          * 戻り値は記録にだけ使う。
          */
-        send_result = potr_internal_udp_sendto(ctx, i, wire, wire_len, &state->destination[i], NULL);
-        potr_internal_trace_point_send(ctx, i, &packet, wire, wire_len, &state->destination[i], send_result, 0);
+        send_result = potr_internal_udp_sendto(ctx, i, wire, wire_size, &state->destination[i], NULL);
+        potr_internal_trace_point_send(ctx, i, &packet, wire, wire_size, &state->destination[i], send_result, 0);
     }
 
     cplat_secure_zero(wire, capacity);
@@ -1184,7 +1185,7 @@ static int flush_output(potr_context *ctx, potr_internal_certificate_state *stat
                         int *produced)
 {
     uint8_t *record;
-    size_t length;
+    size_t size;
     int ret;
     int first_output = 1;
     struct potr_internal_certificate_flight **tail = &state->flight;
@@ -1207,8 +1208,8 @@ static int flush_output(potr_context *ctx, potr_internal_certificate_state *stat
 
     for (;;)
     {
-        ret = potr_internal_auth_session_take_output(state->session, record, ctx->global.max_payload, &length);
-        if (ret != POTR_OK || length == 0U)
+        ret = potr_internal_auth_session_take_output(state->session, record, ctx->global.max_payload, &size);
+        if (ret != POTR_OK || size == 0U)
         {
             break;
         }
@@ -1231,7 +1232,7 @@ static int flush_output(potr_context *ctx, potr_internal_certificate_state *stat
                 break;
             }
 
-            cached->bytes = (uint8_t *)cplat_malloc(length);
+            cached->bytes = (uint8_t *)cplat_malloc(size);
             if (cached->bytes == NULL)
             {
                 cplat_free(cached);
@@ -1239,8 +1240,8 @@ static int flush_output(potr_context *ctx, potr_internal_certificate_state *stat
                 break;
             }
 
-            memcpy(cached->bytes, record, length);
-            cached->length = length;
+            memcpy(cached->bytes, record, size);
+            cached->size = size;
             *tail = cached;
             tail = &cached->next;
         }
@@ -1250,8 +1251,8 @@ static int flush_output(potr_context *ctx, potr_internal_certificate_state *stat
             *produced = 1;
         }
 
-        ret = send_record(ctx, state, record, length, POTR_FLAG_HANDSHAKE, stream_watch, stream_path_idx, cancel,
-                          deadline);
+        ret =
+            send_record(ctx, state, record, size, POTR_FLAG_HANDSHAKE, stream_watch, stream_path_idx, cancel, deadline);
         if (ret != POTR_OK)
         {
             break;
@@ -1409,12 +1410,12 @@ static void tick_session(potr_context *ctx, potr_internal_certificate_state *sta
 }
 
 static int read_stream_bytes(potr_context *ctx, cplat_socket socket, cplat_socket_watch *watch,
-                             cplat_socket_wait_cancel *cancel, uint8_t *bytes, size_t length,
+                             cplat_socket_wait_cancel *cancel, uint8_t *bytes, size_t size,
                              const cplat_monotonic_time *deadline)
 {
     size_t used = 0U;
 
-    while (used < length)
+    while (used < size)
     {
         cplat_monotonic_time now;
         cplat_timespan remaining;
@@ -1453,7 +1454,7 @@ static int read_stream_bytes(potr_context *ctx, cplat_socket socket, cplat_socke
         }
 
         cplat_error_clear(&detail);
-        recv_result = cplat_socket_recv(socket, bytes + used, length - used, &received, &detail);
+        recv_result = cplat_socket_recv(socket, bytes + used, size - used, &received, &detail);
         if (recv_result == CPLAT_ERR_WOULD_BLOCK)
         {
             continue;
@@ -1479,7 +1480,7 @@ static int read_stream_record(potr_context *ctx, cplat_socket socket, cplat_sock
                               cplat_socket_wait_cancel *cancel, uint8_t *wire, potr_packet *packet,
                               const cplat_monotonic_time *deadline)
 {
-    uint16_t length;
+    uint16_t size;
     int ret;
 
     ret = read_stream_bytes(ctx, socket, watch, cancel, wire, POTR_PACKET_HEADER_SIZE, deadline);
@@ -1488,23 +1489,23 @@ static int read_stream_record(potr_context *ctx, cplat_socket socket, cplat_sock
         return ret;
     }
 
-    memcpy(&length, wire + POTR_PACKET_PAYLOAD_LEN_OFFSET, sizeof(length));
-    length = cplat_ntoh16(length);
-    if (length > ctx->global.max_payload)
+    memcpy(&size, wire + POTR_PACKET_PAYLOAD_SIZE_OFFSET, sizeof(size));
+    size = cplat_ntoh16(size);
+    if (size > ctx->global.max_payload)
     {
         return POTR_ERR_PROTOCOL;
     }
 
-    ret = read_stream_bytes(ctx, socket, watch, cancel, wire + POTR_PACKET_HEADER_SIZE, length, deadline);
+    ret = read_stream_bytes(ctx, socket, watch, cancel, wire + POTR_PACKET_HEADER_SIZE, size, deadline);
     if (ret != POTR_OK)
     {
         return ret;
     }
 
-    ret = potr_internal_packet_parse(packet, wire, POTR_PACKET_HEADER_SIZE + length);
+    ret = potr_internal_packet_parse(packet, wire, POTR_PACKET_HEADER_SIZE + size);
     if (ret != POTR_OK)
     {
-        potr_internal_trace_point_recv(ctx, path_idx, wire, POTR_PACKET_HEADER_SIZE + (size_t)length, NULL, NULL,
+        potr_internal_trace_point_recv(ctx, path_idx, wire, POTR_PACKET_HEADER_SIZE + (size_t)size, NULL, NULL,
                                        (int)POTR_TRACE_DISCARD_MALFORMED);
     }
 

@@ -40,7 +40,7 @@ class potrSendThreadTcpTest : public Test
         delegate_real_cplat_local_lock_create(&ctx.tcp_send_mutex[0]);
         elem.peer_id = POTR_PEER_NA;
         elem.flags = 0U;
-        elem.payload_len = (uint16_t)sizeof(payload);
+        elem.payload_size = (uint16_t)sizeof(payload);
         elem.payload = payload;
         ON_CALL(mock_porter, potr_internal_window_send_push(&ctx.send_window, _))
             .WillByDefault(
@@ -264,11 +264,11 @@ TEST_F(potrSendThreadTcpTest, encrypted_packet_packing_reserves_tag_capacity)
     size_t encrypted_plaintext_len = 0U;
     ctx.global.max_payload = POTR_DEFAULT_MAX_PAYLOAD;
     ctx.service.encrypt_enabled = 1; // [状態] - パケットを暗号化する。
-    elem.payload_len = static_cast<uint16_t>(first_payload.size());
+    elem.payload_size = static_cast<uint16_t>(first_payload.size());
     elem.payload = first_payload.data();
     next_elem.peer_id = POTR_PEER_NA;
     next_elem.flags = 0U;
-    next_elem.payload_len = 1U;
+    next_elem.payload_size = 1U;
     next_elem.payload = &next_payload;
 
     // Pre-Assert
@@ -280,11 +280,11 @@ TEST_F(potrSendThreadTcpTest, encrypted_packet_packing_reserves_tag_capacity)
     // [Pre-Assert手順] - 暗号化する平文長を記録して実際の暗号化へ委譲する。
     EXPECT_CALL(mock_cplat, cplat_crypto_encrypt(_, _, _, _, _, _, _, POTR_PACKET_HEADER_SIZE))
         .WillOnce(
-            [&](uint8_t *out, size_t *len, const uint8_t *in, size_t input_len, const uint8_t *key,
+            [&](uint8_t *out, size_t *dst_size, const uint8_t *in, size_t src_size, const uint8_t *key,
                 const uint8_t *nonce, const uint8_t *aad, size_t aad_size)
             {
-                encrypted_plaintext_len = input_len;
-                return delegate_real_cplat_crypto_encrypt(out, len, in, input_len, key, nonce, aad, aad_size);
+                encrypted_plaintext_len = src_size;
+                return delegate_real_cplat_crypto_encrypt(out, dst_size, in, src_size, key, nonce, aad, aad_size);
             });
     // [Pre-Assert確認_正常系] - 上限を超える追加エレメントを取り出さないこと。
     EXPECT_CALL(mock_porter, potr_internal_send_queue_try_pop(&ctx.send_queue, _)).Times(0);

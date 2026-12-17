@@ -104,12 +104,12 @@ extern "C"
     /**
  *  @brief          受信バイト列を入力して相互認証を進めます。
  *  @param[in]      session 操作する session。NULL は不可です。同時操作は不可です。
- *  @param[in]      in 受信データ。in_len が 0 の場合は NULL を許可します。開始時は NULL を渡します。
- *  @param[in]      in_len 入力長 [byte]。INT_MAX 以下。DTLS では 1 データグラム分です。
+ *  @param[in]      in 受信データ。in_size が 0 の場合は NULL を許可します。開始時は NULL を渡します。
+ *  @param[in]      in_size 入力長 [byte]。INT_MAX 以下。DTLS では 1 データグラム分です。
  *  @param[out]     state_out 認証状態。NULL は不可です。証明書の検証失敗も FAILED で返します。
  *  @return         POTR_OK、POTR_ERR_INVALID_ARGUMENT、または入出力失敗の POTR_ERR_IO です。
  */
-    int potr_internal_auth_session_receive(potr_internal_auth_session *session, const uint8_t *in, const size_t in_len,
+    int potr_internal_auth_session_receive(potr_internal_auth_session *session, const uint8_t *in, const size_t in_size,
                                            potr_internal_auth_state *state_out);
 
     /**
@@ -117,11 +117,11 @@ extern "C"
  *  @param[in]      session 操作する session。NULL は不可です。同時操作は不可です。
  *  @param[out]     out 出力先。NULL は不可です。DTLS はデータグラム全体を格納できる容量が必要です。
  *  @param[in]      out_capacity 容量 [byte]。不足時は出力を消費しません。
- *  @param[out]     out_len_out 出力長。出力がなければ 0。NULL は不可です。
+ *  @param[out]     out_size_out 出力長。出力がなければ 0。NULL は不可です。
  *  @return         POTR_OK、POTR_ERR_INVALID_ARGUMENT、POTR_ERR_PROTOCOL、POTR_ERR_IO です。
  */
     int potr_internal_auth_session_take_output(potr_internal_auth_session *session, uint8_t *out,
-                                               const size_t out_capacity, size_t *out_len_out);
+                                               const size_t out_capacity, size_t *out_size_out);
 
     /**
  *  @brief          DTLS の実時間による次の再送期限を取得します。
@@ -145,18 +145,18 @@ extern "C"
     /**
  *  @brief          相互認証の完了後に EXPORTER-porter-v2 で方向別の鍵を導出します。
  *  @param[in]      session 操作する session。NULL は不可です。同時操作は不可です。
- *  @param[in]      context 導出文脈。context_len が 0 の場合は NULL を許可します。
+ *  @param[in]      context 導出文脈。context_size が 0 の場合は NULL を許可します。
  *                  porter ではクライアントの 20 バイトのセッション識別子の後に、サーバーの
  *                  20 バイトを連結します。各識別子は UTC 秒 (8 バイト)、session_id (4 バイト)、
  *                  UTC ナノ秒 (8 バイト) の順の NBO 表現で、合計 40 バイトです。
- *  @param[in]      context_len 文脈長 [byte]。両端で同じ値を渡します。
+ *  @param[in]      context_size 文脈長 [byte]。両端で同じ値を渡します。
  *  @param[out]     client_to_server_key クライアントからサーバー方向の鍵。NULL は不可です。
  *  @param[out]     server_to_client_key サーバーからクライアント方向の鍵。NULL は不可です。出力先は重ねません。
  *  @return         POTR_OK、POTR_ERR_INVALID_ARGUMENT、未確立時の POTR_ERR_UNSUPPORTED、
  *                  または導出失敗の POTR_ERR_UNKNOWN です。失敗時は出力を書き換えません。
  */
     int potr_internal_auth_session_export_keys(potr_internal_auth_session *session, const uint8_t *context,
-                                               const size_t context_len,
+                                               const size_t context_size,
                                                uint8_t client_to_server_key[POTR_CRYPTO_KEY_SIZE],
                                                uint8_t server_to_client_key[POTR_CRYPTO_KEY_SIZE]);
 

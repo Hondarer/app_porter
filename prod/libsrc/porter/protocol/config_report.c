@@ -16,7 +16,7 @@
 #include <porter/protocol/config_report.h>
 
 /** トレース出力用の制御文字エスケープ後パス領域上限 [byte]。 */
-#define CONFIG_REPORT_TRACE_TEXT_CAP 512U
+#define CONFIG_REPORT_TRACE_TEXT_SIZE 512U
 
 static void escape_for_trace(char *dest, size_t dest_size, const char *src);
 static size_t measure_pointer_segment(const char *segment);
@@ -76,8 +76,8 @@ void potr_internal_config_report_issue(potr_internal_config_reporter *reporter, 
 
     if (reporter->trace_errors != 0)
     {
-        char escaped_cfg[CONFIG_REPORT_TRACE_TEXT_CAP];
-        char escaped_key[CONFIG_REPORT_TRACE_TEXT_CAP];
+        char escaped_cfg[CONFIG_REPORT_TRACE_TEXT_SIZE];
+        char escaped_key[CONFIG_REPORT_TRACE_TEXT_SIZE];
         char expected_buf[192];
         char service_buf[48];
         const char *key_label;

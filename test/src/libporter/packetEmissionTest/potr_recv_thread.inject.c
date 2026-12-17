@@ -2,9 +2,9 @@
     #include "potr_recv_thread.c"
 #endif
 #include "potr_recv_thread.inject.h"
-int test_tcp_handle_packet(potr_context *ctx, thread_recv_slot *slot, const uint8_t *wire, uint16_t payload_len)
+int test_tcp_handle_packet(potr_context *ctx, thread_recv_slot *slot, const uint8_t *wire, uint16_t payload_size)
 {
-    return tcp_handle_packet(ctx, slot, wire, payload_len, 0, 0);
+    return tcp_handle_packet(ctx, slot, wire, payload_size, 0, 0);
 }
 int test_check_service_replay(potr_context *ctx, const potr_packet *packet, const uint8_t *wire)
 {

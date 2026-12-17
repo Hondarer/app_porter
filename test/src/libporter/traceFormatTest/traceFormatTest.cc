@@ -103,13 +103,13 @@ TEST_F(TraceFormatTest, PacketPrefix_HasVersionedRecordHeader)
     record.peer_ipv4[1] = 168U;
     record.peer_ipv4[2] = 1U;
     record.peer_ipv4[3] = 10U;
-    record.wire_length = 1400U;
+    record.wire_size = 1400U;
     record.session_id = 0xA1B2C3D4U;
     record.seq_num = 77U;
     record.session_utc_sec = 1700000000;
     record.session_utc_nsec = 123;
     record.tx_counter = 0x0102030405060708ULL;
-    record.body_length = 100U;
+    record.body_size = 100U;
     // [状態] - サービス ID 1031、通信種別 3、UTC 2 秒 + 5 ナノ秒、単調時計 9 秒 + 7 ナノ秒、保存する本文 10 バイトを用意する。
     info.service_id = 1031;
     info.service_type = 3U;
@@ -117,7 +117,7 @@ TEST_F(TraceFormatTest, PacketPrefix_HasVersionedRecordHeader)
     info.utc.tv_nsec = 5;
     info.monotonic.tv_sec = 9;
     info.monotonic.tv_nsec = 7;
-    info.body_saved_length = 10U;
+    info.body_saved_size = 10U;
 
     // Pre-Assert
 

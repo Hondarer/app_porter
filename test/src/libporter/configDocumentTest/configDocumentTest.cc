@@ -180,10 +180,10 @@ TEST(configDocumentTest, growsWithoutReallocSecureZeroesAllBuffersAndHandlesOom)
     std::vector<std::pair<void *, size_t>> zeroed_calls;
     ON_CALL(mock_cplat, cplat_secure_zero(_, _))
         .WillByDefault(Invoke(
-            [&](void *ptr, size_t len)
+            [&](void *ptr, size_t size)
             {
-                zeroed_calls.emplace_back(ptr, len);
-                std::memset(ptr, 0, len);
+                zeroed_calls.emplace_back(ptr, size);
+                std::memset(ptr, 0, size);
             })); // [状態] - cplat_secure_zero() から、呼び出しの引数を記録して領域をゼロ消去して戻るように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_realloc(_, _, _))
         .WillByDefault(Invoke(

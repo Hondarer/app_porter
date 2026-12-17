@@ -25,7 +25,7 @@ void test_reset_tracer_screen(void)
 }
 
 size_t test_send_count;
-size_t test_send_length;
+size_t test_send_size;
 
 int potr_service_open_from_config(const char *config_path, int64_t service_id, potr_role role, potr_recv_fn callback,
                                   potr_context **handle)
@@ -35,18 +35,18 @@ int potr_service_open_from_config(const char *config_path, int64_t service_id, p
     (void)role;
     (void)callback;
     test_send_count = 0U;
-    test_send_length = 0U;
+    test_send_size = 0U;
     *handle = NULL;
     return POTR_OK;
 }
 
-int potr_service_send(potr_context *handle, potr_peer_id peer_id, const void *data, size_t len, int flags)
+int potr_service_send(potr_context *handle, potr_peer_id peer_id, const void *data, size_t size, int flags)
 {
     (void)handle;
     (void)peer_id;
     (void)data;
     test_send_count++;
-    test_send_length = len;
+    test_send_size = size;
     (void)flags;
     return POTR_OK;
 }

@@ -107,26 +107,26 @@ bytes data_packet(uint32_t seq, const bytes &payload, bool encrypted, uint16_t f
     return packet(seq, POTR_FLAG_DATA, elem, encrypted);
 }
 
-void receive(int64_t, potr_peer_id, potr_event event, const void *data, size_t len)
+void receive(int64_t, potr_peer_id, potr_event event, const void *data, size_t size)
 {
     std::unique_lock<std::mutex> lock(s_mutex);
     if (event == POTR_EVENT_DATA)
     {
         const auto *ptr = static_cast<const uint8_t *>(data);
-        bytes before(ptr, ptr + len);
+        bytes before(ptr, ptr + size);
         if (s_reply_handle != nullptr && s_received.size() == 1)
         {
             bytes reply(400, 'R');
             s_reply_result =
                 potr_service_send(s_reply_handle, POTR_PEER_NA, reply.data(), reply.size(), POTR_SEND_COMPRESS);
-            s_payload_stable = before == bytes(ptr, ptr + len);
+            s_payload_stable = before == bytes(ptr, ptr + size);
         }
         if (s_hold_callback && s_received.size() == 1)
         {
             s_callback_held = true;
             s_cv.notify_all();
             s_cv.wait_for(lock, std::chrono::seconds(5), [] { return s_release; });
-            s_payload_stable = before == bytes(ptr, ptr + len);
+            s_payload_stable = before == bytes(ptr, ptr + size);
         }
         s_received.push_back(before);
     }
@@ -150,13 +150,13 @@ void receive(int64_t, potr_peer_id, potr_event event, const void *data, size_t l
 /* 実ソケットの読み取り完了後に停止し、解析前の上書きを再現します。
  * 受信側はヘッダーの先頭部分 (版の欄まで) を先に読むため、その読み取りで DATA の通番を判定します。
  * Linux の動的シンボル解決を使用するため、この試験だけ Linux を対象とします。 */
-extern "C" int CPLAT_API cplat_socket_recv(cplat_socket sock, void *buf, size_t len, size_t *received_out,
+extern "C" int CPLAT_API cplat_socket_recv(cplat_socket sock, void *buf, size_t size, size_t *received_out,
                                            cplat_error *detail)
 {
     using recv_fn = int(CPLAT_API *)(cplat_socket, void *, size_t, size_t *, cplat_error *);
     static auto real_recv = reinterpret_cast<recv_fn>(dlsym(RTLD_NEXT, "cplat_socket_recv"));
-    int ret = real_recv(sock, buf, len, received_out, detail);
-    if (ret == CPLAT_OK && len == POTR_PACKET_VERSION_PREFIX_SIZE && received_out != nullptr &&
+    int ret = real_recv(sock, buf, size, received_out, detail);
+    if (ret == CPLAT_OK && size == POTR_PACKET_VERSION_PREFIX_SIZE && received_out != nullptr &&
         *received_out == POTR_PACKET_VERSION_PREFIX_SIZE)
     {
         auto *p = static_cast<uint8_t *>(buf);

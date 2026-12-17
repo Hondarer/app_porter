@@ -50,13 +50,13 @@ static_assert(POTR_TRACE_FORMAT_FILE_HEADER_SIZE ==
  *  @param[out]     out              書き込み先。
  *  @param[in]      block_size       ブロック全体の長さ [byte]。
  *  @param[in]      utc              ブロックの時刻。
- *  @param[in]      captured_length  ブロックに格納するパケット データの長さ [byte]。
- *  @param[in]      original_length  切り詰める前のパケット データの長さ [byte]。
+ *  @param[in]      captured_size    ブロックに格納するパケット データの長さ [byte]。
+ *  @param[in]      original_size    切り詰める前のパケット データの長さ [byte]。
  */
-static void write_block_head(uint8_t *out, size_t block_size, const cplat_utc_time *utc, size_t captured_length,
-                             size_t original_length);
+static void write_block_head(uint8_t *out, size_t block_size, const cplat_utc_time *utc, size_t captured_size,
+                             size_t original_size);
 
-static size_t padded_length(size_t length);
+static size_t padded_length(size_t size);
 static void put_u16(uint8_t *out, uint16_t value);
 static void put_u32(uint8_t *out, uint32_t value);
 static void put_u64(uint8_t *out, uint64_t value);
@@ -94,9 +94,9 @@ void potr_internal_trace_format_write_file_header(uint8_t *out)
 
 /* Doxygen コメントは、宣言に記載 */
 
-size_t potr_internal_trace_format_packet_block_size(size_t body_saved_length)
+size_t potr_internal_trace_format_packet_block_size(size_t body_saved_size)
 {
-    return POTR_TRACE_FORMAT_BLOCK_HEAD_SIZE + padded_length(POTR_TRACE_FORMAT_PACKET_HEADER_SIZE + body_saved_length) +
+    return POTR_TRACE_FORMAT_BLOCK_HEAD_SIZE + padded_length(POTR_TRACE_FORMAT_PACKET_HEADER_SIZE + body_saved_size) +
            POTR_TRACE_FORMAT_BLOCK_TAIL_SIZE;
 }
 
@@ -106,21 +106,21 @@ void potr_internal_trace_format_write_packet_prefix(uint8_t *out, const potr_int
                                                     const potr_internal_trace_format_packet_info *info)
 {
     uint8_t *header = out + POTR_TRACE_FORMAT_BLOCK_HEAD_SIZE;
-    uint32_t original_length;
+    uint32_t original_size;
 
     /* 元の本文の長さは、パケットの最大長 (64 KiB 未満) に収まる。収まらない値は上限に丸めて記録する。 */
-    if (record->body_length > (size_t)UINT32_MAX)
+    if (record->body_size > (size_t)UINT32_MAX)
     {
-        original_length = UINT32_MAX;
+        original_size = UINT32_MAX;
     }
     else
     {
-        original_length = (uint32_t)record->body_length;
+        original_size = (uint32_t)record->body_size;
     }
 
-    write_block_head(out, potr_internal_trace_format_packet_block_size(info->body_saved_length), &info->utc,
-                     POTR_TRACE_FORMAT_PACKET_HEADER_SIZE + info->body_saved_length,
-                     POTR_TRACE_FORMAT_PACKET_HEADER_SIZE + (size_t)original_length);
+    write_block_head(out, potr_internal_trace_format_packet_block_size(info->body_saved_size), &info->utc,
+                     POTR_TRACE_FORMAT_PACKET_HEADER_SIZE + info->body_saved_size,
+                     POTR_TRACE_FORMAT_PACKET_HEADER_SIZE + (size_t)original_size);
 
     header[0] = POTR_TRACE_FORMAT_VERSION;
     header[1] = (uint8_t)POTR_TRACE_FORMAT_KIND_PACKET;
@@ -134,9 +134,9 @@ void potr_internal_trace_format_write_packet_prefix(uint8_t *out, const potr_int
     put_u16(header + 12, record->packet_flags);
     put_u16(header + 14, record->peer_port);
     memcpy(header + 16, record->peer_ipv4, sizeof(record->peer_ipv4));
-    put_u32(header + 20, record->wire_length);
-    put_u32(header + 24, original_length);
-    put_u32(header + 28, info->body_saved_length);
+    put_u32(header + 20, record->wire_size);
+    put_u32(header + 24, original_size);
+    put_u32(header + 28, info->body_saved_size);
     put_u64(header + 32, (uint64_t)info->service_id);
     put_u64(header + 40, (uint64_t)info->utc.tv_sec);
     put_u64(header + 48, (uint64_t)info->utc.tv_nsec);
@@ -151,13 +151,13 @@ void potr_internal_trace_format_write_packet_prefix(uint8_t *out, const potr_int
 
 /* Doxygen コメントは、宣言に記載 */
 
-size_t potr_internal_trace_format_write_packet_suffix(uint8_t *out, size_t body_saved_length)
+size_t potr_internal_trace_format_write_packet_suffix(uint8_t *out, size_t body_saved_size)
 {
-    size_t data_length = POTR_TRACE_FORMAT_PACKET_HEADER_SIZE + body_saved_length;
+    size_t data_length = POTR_TRACE_FORMAT_PACKET_HEADER_SIZE + body_saved_size;
     size_t padding = padded_length(data_length) - data_length;
 
     memset(out, 0, padding);
-    put_u32(out + padding, (uint32_t)potr_internal_trace_format_packet_block_size(body_saved_length));
+    put_u32(out + padding, (uint32_t)potr_internal_trace_format_packet_block_size(body_saved_size));
 
     return padding + POTR_TRACE_FORMAT_BLOCK_TAIL_SIZE;
 }
@@ -189,8 +189,8 @@ void potr_internal_trace_format_write_summary(uint8_t *out, const potr_internal_
 
 /* Doxygen コメントは、宣言に記載 */
 
-static void write_block_head(uint8_t *out, size_t block_size, const cplat_utc_time *utc, size_t captured_length,
-                             size_t original_length)
+static void write_block_head(uint8_t *out, size_t block_size, const cplat_utc_time *utc, size_t captured_size,
+                             size_t original_size)
 {
     uint64_t timestamp = 0U;
 
@@ -205,14 +205,14 @@ static void write_block_head(uint8_t *out, size_t block_size, const cplat_utc_ti
     put_u32(out + 8, 0U); /* インターフェースの番号 */
     put_u32(out + 12, (uint32_t)(timestamp >> 32));
     put_u32(out + 16, (uint32_t)(timestamp & (uint64_t)UINT32_MAX));
-    put_u32(out + 20, (uint32_t)captured_length);
-    put_u32(out + 24, (uint32_t)original_length);
+    put_u32(out + 20, (uint32_t)captured_size);
+    put_u32(out + 24, (uint32_t)original_size);
 }
 
 /* 4 バイト境界へ切り上げた長さを返す。 */
-static size_t padded_length(size_t length)
+static size_t padded_length(size_t size)
 {
-    return (length + 3U) & ~(size_t)3U;
+    return (size + 3U) & ~(size_t)3U;
 }
 
 static void put_u16(uint8_t *out, uint16_t value)

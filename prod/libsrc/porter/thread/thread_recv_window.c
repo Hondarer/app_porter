@@ -327,7 +327,7 @@ int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt,
     }
 
     potr_internal_window_recv_reset(slot->recv_window, 0U);
-    *slot->frag_buf_len = 0U;
+    *slot->frag_buf_size = 0U;
     *slot->frag_count = 0U;
     *slot->frag_compressed = 0;
     *slot->reorder_pending = 0;
@@ -530,7 +530,7 @@ static void slot_send_packet(thread_recv_slot *slot, const potr_packet *packet, 
 
     for (i = 0; i < count; i++)
     {
-        size_t wire_len = POTR_PACKET_HEADER_SIZE + ctx->global.max_payload;
+        size_t wire_size = POTR_PACKET_HEADER_SIZE + ctx->global.max_payload;
         int send_result;
 
         if ((paths & (uint8_t)(1U << i)) == 0U || (slot->peer != NULL && endpoint_is_unset(&slot->dest_addr[i])))
@@ -538,14 +538,14 @@ static void slot_send_packet(thread_recv_slot *slot, const potr_packet *packet, 
             continue;
         }
 
-        if (potr_internal_packet_seal_for_context(ctx, session, packet, ctx->recv_buf, &wire_len) != POTR_OK)
+        if (potr_internal_packet_seal_for_context(ctx, session, packet, ctx->recv_buf, &wire_size) != POTR_OK)
         {
             return;
         }
 
         /* UDP の送出は届く保証がなく、失われた NACK、REJECT、再送 DATA は相手の再要求で回復するため、戻り値は記録にだけ使う。 */
-        send_result = potr_internal_udp_sendto(ctx, i, ctx->recv_buf, wire_len, &slot->dest_addr[i], NULL);
-        potr_internal_trace_point_send(ctx, i, packet, ctx->recv_buf, wire_len, &slot->dest_addr[i], send_result,
+        send_result = potr_internal_udp_sendto(ctx, i, ctx->recv_buf, wire_size, &slot->dest_addr[i], NULL);
+        potr_internal_trace_point_send(ctx, i, packet, ctx->recv_buf, wire_size, &slot->dest_addr[i], send_result,
                                        retransmit);
     }
 }
@@ -556,7 +556,7 @@ static void slot_send_nack(thread_recv_slot *slot, uint32_t nack_seq)
     potr_packet nack_pkt;
     potr_internal_packet_session_hdr shdr;
     uint8_t wire_buf[POTR_PACKET_HEADER_SIZE + POTR_CRYPTO_TAG_SIZE];
-    size_t wire_len;
+    size_t wire_size;
     int i;
 
     fill_own_session_hdr(slot, &shdr);
@@ -605,15 +605,15 @@ static void slot_send_nack(thread_recv_slot *slot, uint32_t nack_seq)
         }
 
         dest.port = port;
-        wire_len = sizeof(wire_buf);
-        if (potr_internal_packet_seal_for_context(ctx, &ctx->tx_session, &nack_pkt, wire_buf, &wire_len) != POTR_OK)
+        wire_size = sizeof(wire_buf);
+        if (potr_internal_packet_seal_for_context(ctx, &ctx->tx_session, &nack_pkt, wire_buf, &wire_size) != POTR_OK)
         {
             return;
         }
 
         /* NACK が届かない場合は、欠番が残る間の再判定で送り直すため、戻り値は記録にだけ使う。 */
-        send_result = potr_internal_udp_sendto(ctx, i, wire_buf, wire_len, &dest, NULL);
-        potr_internal_trace_point_send(ctx, i, &nack_pkt, wire_buf, wire_len, &dest, send_result, 0);
+        send_result = potr_internal_udp_sendto(ctx, i, wire_buf, wire_size, &dest, NULL);
+        potr_internal_trace_point_send(ctx, i, &nack_pkt, wire_buf, wire_size, &dest, send_result, 0);
     }
 }
 
@@ -736,7 +736,7 @@ static void raw_session_disconnect(thread_recv_slot *slot)
     thread_recv_disconnect_service_all_paths(slot->ctx);
     *slot->pending_fin = 0;
     *slot->fin_target_seq = 0;
-    *slot->frag_buf_len = 0;
+    *slot->frag_buf_size = 0;
     *slot->frag_count = 0U;
     *slot->frag_compressed = 0;
 }
@@ -768,7 +768,7 @@ static int slot_flow_overflow_disconnect(thread_recv_slot *slot)
     potr_internal_window_recv_reset(slot->recv_window, 0U);
     *slot->pending_fin = 0;
     *slot->fin_target_seq = 0U;
-    *slot->frag_buf_len = 0U;
+    *slot->frag_buf_size = 0U;
     *slot->frag_count = 0U;
     *slot->frag_compressed = 0;
     *slot->reorder_pending = 0;
@@ -922,7 +922,7 @@ static void slot_retransmit_or_reject(thread_recv_slot *slot, uint32_t ack_num)
     get_result = potr_internal_window_send_get(slot->send_window, ack_num, &resend_pkt);
     if (get_result == POTR_OK)
     {
-        memcpy(ctx->recv_crypto_buf, resend_pkt.payload, cplat_ntoh16(resend_pkt.payload_len));
+        memcpy(ctx->recv_crypto_buf, resend_pkt.payload, cplat_ntoh16(resend_pkt.payload_size));
         resend_pkt.payload = ctx->recv_crypto_buf;
     }
 

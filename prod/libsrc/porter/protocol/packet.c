@@ -32,7 +32,7 @@ static_assert(offsetof(potr_packet, tx_tv_sec) == 56U, "porter: tx UTC seconds o
 static_assert(offsetof(potr_packet, tx_tv_nsec) == 64U, "porter: tx UTC nanoseconds offset mismatch");
 static_assert(offsetof(potr_packet, elapsed_sec) == 72U, "porter: elapsed seconds offset mismatch");
 static_assert(offsetof(potr_packet, elapsed_nsec) == 80U, "porter: elapsed nanoseconds offset mismatch");
-static_assert(POTR_PACKET_PAYLOAD_LEN_OFFSET == offsetof(potr_packet, payload_len),
+static_assert(POTR_PACKET_PAYLOAD_SIZE_OFFSET == offsetof(potr_packet, payload_size),
               "porter: payload length offset mismatch");
 static_assert(POTR_PACKET_FLAGS_OFFSET == offsetof(potr_packet, flags), "porter: flags offset mismatch");
 
@@ -52,7 +52,7 @@ static_assert(PACKET_FIELD_MATCHES(seq_num, POTR_PKT_OFF_SEQ_NUM, POTR_PKT_SIZE_
 static_assert(PACKET_FIELD_MATCHES(ack_num, POTR_PKT_OFF_ACK_NUM, POTR_PKT_SIZE_ACK_NUM),
               "porter: ack_num layout mismatch");
 static_assert(PACKET_FIELD_MATCHES(flags, POTR_PKT_OFF_FLAGS, POTR_PKT_SIZE_FLAGS), "porter: flags layout mismatch");
-static_assert(PACKET_FIELD_MATCHES(payload_len, POTR_PKT_OFF_PAYLOAD_LEN, POTR_PKT_SIZE_PAYLOAD_LEN),
+static_assert(PACKET_FIELD_MATCHES(payload_size, POTR_PKT_OFF_PAYLOAD_SIZE, POTR_PKT_SIZE_PAYLOAD_SIZE),
               "porter: payload_len layout mismatch");
 static_assert(PACKET_FIELD_MATCHES(time_state, POTR_PKT_OFF_TIME_STATE, POTR_PKT_SIZE_TIME_STATE),
               "porter: time_state layout mismatch");
@@ -130,7 +130,7 @@ static uint64_t ntoh64(uint64_t v);
  */
 static void fill_session_hdr(potr_packet *packet, const potr_internal_packet_session_hdr *shdr);
 
-static void put_network_order(uint8_t *destination, uint64_t value, size_t length);
+static void put_network_order(uint8_t *destination, uint64_t value, size_t size);
 
 /* Doxygen コメントは、宣言に記載 */
 
@@ -148,7 +148,7 @@ int potr_internal_packet_build_nack(potr_packet *packet, const potr_internal_pac
     packet->seq_num = 0;
     packet->ack_num = cplat_hton32(nack_num);
     packet->flags = cplat_hton16(POTR_FLAG_NACK);
-    packet->payload_len = 0;
+    packet->payload_size = 0;
 
     return POTR_OK;
 }
@@ -158,7 +158,7 @@ int potr_internal_packet_build_nack(potr_packet *packet, const potr_internal_pac
 int potr_internal_packet_build_flow_control(potr_packet *packet, const potr_internal_packet_session_hdr *shdr,
                                             uint8_t *payload, potr_flow_control_state state, uint32_t send_limit)
 {
-    uint16_t payload_len;
+    uint16_t payload_size;
 
     if (packet == NULL || shdr == NULL || payload == NULL)
     {
@@ -173,7 +173,7 @@ int potr_internal_packet_build_flow_control(potr_packet *packet, const potr_inte
         }
 
         payload[0] = (uint8_t)state;
-        payload_len = (uint16_t)POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE;
+        payload_size = (uint16_t)POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE;
     }
     else if (state == POTR_FLOW_CONTROL_STATE_SUPPRESS || state == POTR_FLOW_CONTROL_STATE_RESUME ||
              state == POTR_FLOW_CONTROL_STATE_UNLIMITED)
@@ -189,7 +189,7 @@ int potr_internal_packet_build_flow_control(potr_packet *packet, const potr_inte
         payload[2] = (uint8_t)(send_limit >> 16);
         payload[3] = (uint8_t)(send_limit >> 8);
         payload[4] = (uint8_t)send_limit;
-        payload_len = (uint16_t)POTR_FLOW_CONTROL_PAYLOAD_SIZE;
+        payload_size = (uint16_t)POTR_FLOW_CONTROL_PAYLOAD_SIZE;
     }
     else
     {
@@ -202,7 +202,7 @@ int potr_internal_packet_build_flow_control(potr_packet *packet, const potr_inte
     packet->ack_num = 0;
     packet->flags = cplat_hton16(POTR_FLAG_FLOW_CONTROL);
     packet->payload = payload;
-    packet->payload_len = cplat_hton16(payload_len);
+    packet->payload_size = cplat_hton16(payload_size);
 
     return POTR_OK;
 }
@@ -242,7 +242,7 @@ int potr_internal_packet_build_flow_control_list(potr_packet *packet, const potr
     packet->ack_num = 0;
     packet->flags = cplat_hton16(POTR_FLAG_FLOW_CONTROL);
     packet->payload = payload;
-    packet->payload_len =
+    packet->payload_size =
         cplat_hton16((uint16_t)(POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE + POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE * count));
 
     return POTR_OK;
@@ -251,7 +251,7 @@ int potr_internal_packet_build_flow_control_list(potr_packet *packet, const potr
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_packet_build_ping(potr_packet *packet, const potr_internal_packet_session_hdr *shdr, uint32_t seq_num,
-                                    const uint8_t *health_payload, uint16_t health_payload_len)
+                                    const uint8_t *health_payload, uint16_t health_payload_size)
 {
     if (packet == NULL || shdr == NULL)
     {
@@ -267,12 +267,12 @@ int potr_internal_packet_build_ping(potr_packet *packet, const potr_internal_pac
     if (health_payload != NULL)
     {
         packet->payload = health_payload;
-        packet->payload_len = cplat_hton16(health_payload_len);
+        packet->payload_size = cplat_hton16(health_payload_size);
     }
     else
     {
         packet->payload = NULL;
-        packet->payload_len = 0;
+        packet->payload_size = 0;
     }
 
     return POTR_OK;
@@ -294,7 +294,7 @@ int potr_internal_packet_build_reject(potr_packet *packet, const potr_internal_p
     packet->seq_num = 0;
     packet->ack_num = cplat_hton32(seq_num);
     packet->flags = cplat_hton16(POTR_FLAG_REJECT);
-    packet->payload_len = 0;
+    packet->payload_size = 0;
 
     return POTR_OK;
 }
@@ -314,7 +314,7 @@ int potr_internal_packet_build_fin(potr_packet *packet, const potr_internal_pack
     packet->seq_num = 0;
     packet->ack_num = 0;
     packet->flags = cplat_hton16(POTR_FLAG_FIN);
-    packet->payload_len = 0;
+    packet->payload_size = 0;
 
     return POTR_OK;
 }
@@ -335,7 +335,7 @@ int potr_internal_packet_build_fin_ack(potr_packet *packet, const potr_internal_
     packet->seq_num = 0;
     packet->ack_num = cplat_hton32(fin_target_seq);
     packet->flags = cplat_hton16(POTR_FLAG_FIN_ACK);
-    packet->payload_len = 0;
+    packet->payload_size = 0;
 
     return POTR_OK;
 }
@@ -343,9 +343,9 @@ int potr_internal_packet_build_fin_ack(potr_packet *packet, const potr_internal_
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_packet_build_packed(potr_packet *out, const potr_internal_packet_session_hdr *shdr, uint32_t seq_num,
-                                      const void *packed_payload, size_t payload_len)
+                                      const void *packed_payload, size_t payload_size)
 {
-    if (out == NULL || shdr == NULL || packed_payload == NULL || payload_len == 0 || payload_len > POTR_MAX_PAYLOAD)
+    if (out == NULL || shdr == NULL || packed_payload == NULL || payload_size == 0 || payload_size > POTR_MAX_PAYLOAD)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
@@ -355,7 +355,7 @@ int potr_internal_packet_build_packed(potr_packet *out, const potr_internal_pack
     out->seq_num = cplat_hton32(seq_num);
     out->ack_num = 0;
     out->flags = cplat_hton16(POTR_FLAG_DATA);
-    out->payload_len = cplat_hton16((uint16_t)payload_len);
+    out->payload_size = cplat_hton16((uint16_t)payload_size);
 
     /* ゼロ コピー: 呼び出し元バッファーを直接指す。 */
     out->payload = (const uint8_t *)packed_payload;
@@ -370,15 +370,15 @@ int potr_internal_packet_unpack_next(const potr_packet *container, size_t *offse
     const uint8_t *p;
     uint16_t flags_nbo;
     uint32_t plen_nbo;
-    uint32_t payload_len;
+    uint32_t payload_size;
 
     if (container == NULL || offset == NULL || elem_out == NULL)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
-    /* 末尾チェック (container->payload_len はホスト バイト オーダー)。 */
-    if (*offset + POTR_PAYLOAD_ELEM_HDR_SIZE > (size_t)container->payload_len)
+    /* 末尾チェック (container->payload_size はホスト バイト オーダー)。 */
+    if (*offset + POTR_PAYLOAD_ELEM_HDR_SIZE > (size_t)container->payload_size)
     {
         return POTR_ERR_EOF;
     }
@@ -388,10 +388,10 @@ int potr_internal_packet_unpack_next(const potr_packet *container, size_t *offse
     memcpy(&flags_nbo, p, POTR_ELEM_HDR_FLAGS_SIZE);
     memcpy(&plen_nbo, p + POTR_ELEM_HDR_PLEN_OFF, POTR_ELEM_HDR_PLEN_SIZE);
 
-    payload_len = cplat_ntoh32(plen_nbo);
+    payload_size = cplat_ntoh32(plen_nbo);
 
-    if (*offset + POTR_PAYLOAD_ELEM_HDR_SIZE + payload_len > (size_t)container->payload_len ||
-        payload_len > POTR_MAX_PAYLOAD)
+    if (*offset + POTR_PAYLOAD_ELEM_HDR_SIZE + payload_size > (size_t)container->payload_size ||
+        payload_size > POTR_MAX_PAYLOAD)
     {
         return POTR_ERR_PROTOCOL;
     }
@@ -405,7 +405,7 @@ int potr_internal_packet_unpack_next(const potr_packet *container, size_t *offse
     elem_out->protocol_version = container->protocol_version;
     elem_out->ack_num = 0;
     elem_out->flags = cplat_ntoh16(flags_nbo);
-    elem_out->payload_len = (uint16_t)payload_len;
+    elem_out->payload_size = (uint16_t)payload_size;
 
     /*
      * ゼロ コピー: コンテナーのペイロード領域を直接指す。
@@ -413,14 +413,14 @@ int potr_internal_packet_unpack_next(const potr_packet *container, size_t *offse
      */
     elem_out->payload = p + POTR_PAYLOAD_ELEM_HDR_SIZE;
 
-    *offset += POTR_PAYLOAD_ELEM_HDR_SIZE + payload_len;
+    *offset += POTR_PAYLOAD_ELEM_HDR_SIZE + payload_size;
 
     return POTR_OK;
 }
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_internal_packet_parse(potr_packet *packet, const void *buf, size_t buf_len)
+int potr_internal_packet_parse(potr_packet *packet, const void *buf, size_t buf_size)
 {
     const uint8_t *b = (const uint8_t *)buf;
     uint32_t tmp32;
@@ -433,7 +433,7 @@ int potr_internal_packet_parse(potr_packet *packet, const void *buf, size_t buf_
     }
 
     /* ヘッダー長未満の受信データは不正パケットとして扱う。 */
-    if (buf_len < POTR_PACKET_HEADER_SIZE)
+    if (buf_size < POTR_PACKET_HEADER_SIZE)
     {
         return POTR_ERR_PROTOCOL;
     }
@@ -452,8 +452,8 @@ int potr_internal_packet_parse(potr_packet *packet, const void *buf, size_t buf_
     packet->ack_num = cplat_ntoh32(tmp32);
     memcpy(&tmp16, b + POTR_PKT_OFF_FLAGS, POTR_PKT_SIZE_FLAGS);
     packet->flags = cplat_ntoh16(tmp16);
-    memcpy(&tmp16, b + POTR_PKT_OFF_PAYLOAD_LEN, POTR_PKT_SIZE_PAYLOAD_LEN);
-    packet->payload_len = cplat_ntoh16(tmp16);
+    memcpy(&tmp16, b + POTR_PKT_OFF_PAYLOAD_SIZE, POTR_PKT_SIZE_PAYLOAD_SIZE);
+    packet->payload_size = cplat_ntoh16(tmp16);
     memcpy(&tmp32, b + POTR_PKT_OFF_PROTOCOL_VERSION, POTR_PKT_SIZE_PROTOCOL_VERSION);
     packet->protocol_version = cplat_ntoh32(tmp32);
     memcpy(&tmp64, b + POTR_PKT_OFF_SESSION_UTC_NSEC, POTR_PKT_SIZE_SESSION_UTC_NSEC);
@@ -469,7 +469,7 @@ int potr_internal_packet_parse(potr_packet *packet, const void *buf, size_t buf_
     memcpy(&tmp64, b + POTR_PKT_OFF_ELAPSED_NSEC, POTR_PKT_SIZE_ELAPSED_NSEC);
     packet->elapsed_nsec = (int64_t)ntoh64(tmp64);
 
-    if (packet->protocol_version != POTR_PROTOCOL_VERSION || packet->payload_len > POTR_MAX_PAYLOAD ||
+    if (packet->protocol_version != POTR_PROTOCOL_VERSION || packet->payload_size > POTR_MAX_PAYLOAD ||
         packet->session_tv_nsec < 0 || packet->session_tv_nsec >= 1000000000LL ||
         (packet->time_state & ~(POTR_TIME_STATE_TX_UTC_VALID | POTR_TIME_STATE_ELAPSED_VALID)) != 0U ||
         (((packet->time_state & POTR_TIME_STATE_TX_UTC_VALID) == 0U) &&
@@ -480,7 +480,7 @@ int potr_internal_packet_parse(potr_packet *packet, const void *buf, size_t buf_
          (packet->elapsed_sec != 0 || packet->elapsed_nsec != 0)) ||
         (((packet->time_state & POTR_TIME_STATE_ELAPSED_VALID) != 0U) &&
          (packet->elapsed_sec < 0 || packet->elapsed_nsec < 0 || packet->elapsed_nsec >= 1000000000LL)) ||
-        (size_t)packet->payload_len + POTR_PACKET_HEADER_SIZE > buf_len)
+        (size_t)packet->payload_size + POTR_PACKET_HEADER_SIZE > buf_size)
     {
         return POTR_ERR_PROTOCOL;
     }
@@ -503,7 +503,7 @@ size_t potr_internal_packet_wire_size(const potr_packet *packet)
         return 0;
     }
 
-    return POTR_PACKET_HEADER_SIZE + cplat_ntoh16(packet->payload_len);
+    return POTR_PACKET_HEADER_SIZE + cplat_ntoh16(packet->payload_size);
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -536,13 +536,13 @@ static void fill_session_hdr(potr_packet *packet, const potr_internal_packet_ses
     packet->protocol_version = cplat_hton32(POTR_PROTOCOL_VERSION);
 }
 
-/* 値を、上位のバイトから順に length [byte] 書き込む (ネットワーク バイト オーダー)。 */
-static void put_network_order(uint8_t *destination, uint64_t value, size_t length)
+/* 値を、上位のバイトから順に size [byte] 書き込む (ネットワーク バイト オーダー)。 */
+static void put_network_order(uint8_t *destination, uint64_t value, size_t size)
 {
     size_t i;
 
-    for (i = 0U; i < length; i++)
+    for (i = 0U; i < size; i++)
     {
-        destination[i] = (uint8_t)(value >> (8U * (length - 1U - i)));
+        destination[i] = (uint8_t)(value >> (8U * (size - 1U - i)));
     }
 }

@@ -118,7 +118,7 @@ TEST(porterTestOutputTracerTest, send_checks_payload_size_after_parsing)
 
     // Assert
     EXPECT_EQ(1U, test_send_count); // [確認_異常系] - 超過した本文は送信せず、送信は 1 回だけであること。
-    EXPECT_EQ(65535U, test_send_length); // [確認_正常系] - コマンドと空白を除いた本文を送信すること。
+    EXPECT_EQ(65535U, test_send_size); // [確認_正常系] - コマンドと空白を除いた本文を送信すること。
     EXPECT_EQ(65535U + 1024U, limit); // [確認_正常系] - 入力上限にコマンドの余裕を含めること。
     EXPECT_EQ(EXIT_SUCCESS, result); // [確認_正常系] - 入力終了で正常終了すること。
 
@@ -194,7 +194,7 @@ TEST(porterTestOutputTracerTest, burst_accepts_only_count_and_bytes_within_range
     // Assert
     // [確認_正常系] - 送信の回数が、受け付けた 4 個のコマンドの件数の合計 (1 + 1000000 + 1 + 1) であること。
     EXPECT_EQ(1000003U, test_send_count);
-    EXPECT_EQ(64U, test_send_length); // [確認_正常系] - 最後に受け付けたコマンドのバイト数で送信すること。
+    EXPECT_EQ(64U, test_send_size);   // [確認_正常系] - 最後に受け付けたコマンドのバイト数で送信すること。
     EXPECT_EQ(EXIT_SUCCESS, result);  // [確認_正常系] - 入力終了で正常終了すること。
 
     // Cleanup

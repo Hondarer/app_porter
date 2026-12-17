@@ -103,10 +103,10 @@ TEST(configCheckTest, detectsMissingNulTerminatorInCharArrays)
     potr_global_config g;
     potr_service_def s;
     init_valid_unicast(&g, &s);
-    std::memset(s.src_addr[0], 'a', POTR_MAX_ADDR_LEN);
-    std::memset(s.dst_addr[0], 'b', POTR_MAX_ADDR_LEN);
-    std::memset(s.multicast_group, 'c', POTR_MAX_ADDR_LEN);
-    std::memset(s.broadcast_addr, 'd', POTR_MAX_ADDR_LEN);
+    std::memset(s.src_addr[0], 'a', POTR_ADDR_SIZE);
+    std::memset(s.dst_addr[0], 'b', POTR_ADDR_SIZE);
+    std::memset(s.multicast_group, 'c', POTR_ADDR_SIZE);
+    std::memset(s.broadcast_addr, 'd', POTR_ADDR_SIZE);
     std::vector<check_issue> issues;
     potr_internal_config_reporter reporter = {};
     potr_internal_config_reporter_init(&reporter, "struct", collect_issue, &issues, 0);

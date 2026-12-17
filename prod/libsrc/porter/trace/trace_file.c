@@ -189,7 +189,7 @@ int potr_internal_trace_file_open_next(potr_internal_trace_file *file, const cha
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_internal_trace_file_needs_rotation(const potr_internal_trace_file *file, size_t next_length,
+int potr_internal_trace_file_needs_rotation(const potr_internal_trace_file *file, size_t next_size,
                                             uint64_t file_size_limit)
 {
     if (file->is_open == 0 || file->written <= (uint64_t)POTR_TRACE_FORMAT_FILE_HEADER_SIZE)
@@ -197,12 +197,12 @@ int potr_internal_trace_file_needs_rotation(const potr_internal_trace_file *file
         return 0;
     }
 
-    return (file->written + (uint64_t)next_length > file_size_limit) ? 1 : 0;
+    return (file->written + (uint64_t)next_size > file_size_limit) ? 1 : 0;
 }
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_internal_trace_file_write(potr_internal_trace_file *file, const void *data, size_t length,
+int potr_internal_trace_file_write(potr_internal_trace_file *file, const void *data, size_t size,
                                    cplat_error *detail_out)
 {
     if (file->is_open == 0)
@@ -211,12 +211,12 @@ int potr_internal_trace_file_write(potr_internal_trace_file *file, const void *d
         return POTR_ERR_IO;
     }
 
-    if (cplat_file_write(&file->file, data, length, detail_out) != CPLAT_OK)
+    if (cplat_file_write(&file->file, data, size, detail_out) != CPLAT_OK)
     {
         return POTR_ERR_IO;
     }
 
-    file->written += (uint64_t)length;
+    file->written += (uint64_t)size;
     file->generations[file->generation_count - 1U].size = file->written;
 
     return POTR_OK;

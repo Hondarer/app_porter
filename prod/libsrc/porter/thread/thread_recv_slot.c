@@ -21,8 +21,8 @@
 
 #include "thread_recv_slot.h"
 
-static void slot_emit_data(thread_recv_slot *slot, const uint8_t *data, size_t len);
-static void slot_recv_deliver(thread_recv_slot *slot, const uint8_t *payload, size_t payload_len, int compressed,
+static void slot_emit_data(thread_recv_slot *slot, const uint8_t *data, size_t size);
+static void slot_recv_deliver(thread_recv_slot *slot, const uint8_t *payload, size_t payload_size, int compressed,
                               size_t packet_count);
 
 /* Doxygen コメントは、宣言に記載 */
@@ -51,7 +51,7 @@ void thread_recv_slot_init_ctx(thread_recv_slot *slot, potr_context *ctx)
     slot->pending_fin = &ctx->pending_fin;
     slot->fin_target_seq = &ctx->fin_target_seq;
     slot->frag_buf = ctx->frag_buf;
-    slot->frag_buf_len = &ctx->frag_buf_len;
+    slot->frag_buf_size = &ctx->frag_buf_size;
     slot->frag_count = &ctx->frag_count;
     slot->frag_compressed = &ctx->frag_compressed;
     slot->health_alive = &ctx->health_alive;
@@ -87,7 +87,7 @@ void thread_recv_slot_init_peer(thread_recv_slot *slot, potr_context *ctx, potr_
     slot->pending_fin = &peer->pending_fin;
     slot->fin_target_seq = &peer->fin_target_seq;
     slot->frag_buf = peer->frag_buf;
-    slot->frag_buf_len = &peer->frag_buf_len;
+    slot->frag_buf_size = &peer->frag_buf_size;
     slot->frag_count = &peer->frag_count;
     slot->frag_compressed = &peer->frag_compressed;
     slot->health_alive = &peer->health_alive;
@@ -123,9 +123,9 @@ void thread_recv_slot_deliver_payload_elem(thread_recv_slot *slot, const potr_pa
     if (elem->flags & POTR_FLAG_MORE_FRAG)
     {
         /* 中間フラグメントをバッファーに追記する。 */
-        if (*slot->frag_buf_len + elem->payload_len <= ctx->global.max_message_size)
+        if (*slot->frag_buf_size + elem->payload_size <= ctx->global.max_message_size)
         {
-            if (*slot->frag_buf_len == 0)
+            if (*slot->frag_buf_size == 0)
             {
                 if (elem->flags & POTR_FLAG_COMPRESSED)
                 {
@@ -139,33 +139,34 @@ void thread_recv_slot_deliver_payload_elem(thread_recv_slot *slot, const potr_pa
                 *slot->frag_count = 0U;
             }
 
-            memcpy(slot->frag_buf + *slot->frag_buf_len, elem->payload, elem->payload_len);
-            *slot->frag_buf_len += elem->payload_len;
+            memcpy(slot->frag_buf + *slot->frag_buf_size, elem->payload, elem->payload_size);
+            *slot->frag_buf_size += elem->payload_size;
             (*slot->frag_count)++;
         }
         else
         {
-            *slot->frag_buf_len = 0;
+            *slot->frag_buf_size = 0;
             *slot->frag_count = 0U;
             *slot->frag_compressed = 0;
         }
     }
-    else if (*slot->frag_buf_len > 0)
+    else if (*slot->frag_buf_size > 0)
     {
         /* 最終フラグメントをバッファーに追記し、受信完了データをコールバックへ渡す。 */
-        if (*slot->frag_buf_len + elem->payload_len <= ctx->global.max_message_size)
+        if (*slot->frag_buf_size + elem->payload_size <= ctx->global.max_message_size)
         {
-            memcpy(slot->frag_buf + *slot->frag_buf_len, elem->payload, elem->payload_len);
-            *slot->frag_buf_len += elem->payload_len;
+            memcpy(slot->frag_buf + *slot->frag_buf_size, elem->payload, elem->payload_size);
+            *slot->frag_buf_size += elem->payload_size;
             (*slot->frag_count)++;
 
             if (ctx->callback != NULL)
             {
-                slot_recv_deliver(slot, slot->frag_buf, *slot->frag_buf_len, *slot->frag_compressed, *slot->frag_count);
+                slot_recv_deliver(slot, slot->frag_buf, *slot->frag_buf_size, *slot->frag_compressed,
+                                  *slot->frag_count);
             }
         }
 
-        *slot->frag_buf_len = 0;
+        *slot->frag_buf_size = 0;
         *slot->frag_count = 0U;
         *slot->frag_compressed = 0;
     }
@@ -185,7 +186,7 @@ void thread_recv_slot_deliver_payload_elem(thread_recv_slot *slot, const potr_pa
                 is_compressed = 0;
             }
 
-            slot_recv_deliver(slot, elem->payload, (size_t)elem->payload_len, is_compressed, 1U);
+            slot_recv_deliver(slot, elem->payload, (size_t)elem->payload_size, is_compressed, 1U);
         }
     }
 }
@@ -194,21 +195,21 @@ void thread_recv_slot_deliver_payload_elem(thread_recv_slot *slot, const potr_pa
 /*
  * DATA を通知キューへ登録する。通知キューの容量を超える場合は登録せず、slot->flow_overflow を 1 にする。
  */
-static void slot_emit_data(thread_recv_slot *slot, const uint8_t *data, size_t len)
+static void slot_emit_data(thread_recv_slot *slot, const uint8_t *data, size_t size)
 {
     potr_context *ctx = slot->ctx;
 
-    if (potr_internal_flow_control_admit(ctx, slot->peer_id, *slot->peer_session_id, slot->peer_session_ts, len) !=
+    if (potr_internal_flow_control_admit(ctx, slot->peer_id, *slot->peer_session_id, slot->peer_session_ts, size) !=
         POTR_OK)
     {
         slot->flow_overflow = 1;
         return;
     }
 
-    potr_internal_callback_emit(ctx, slot->peer_id, POTR_EVENT_DATA, data, len);
+    potr_internal_callback_emit(ctx, slot->peer_id, POTR_EVENT_DATA, data, size);
 }
 
-static void slot_recv_deliver(thread_recv_slot *slot, const uint8_t *payload, size_t payload_len, int compressed,
+static void slot_recv_deliver(thread_recv_slot *slot, const uint8_t *payload, size_t payload_size, int compressed,
                               size_t packet_count)
 {
     potr_context *ctx = slot->ctx;
@@ -217,7 +218,7 @@ static void slot_recv_deliver(thread_recv_slot *slot, const uint8_t *payload, si
     {
         size_t dec_len = ctx->compress_buf_size;
 
-        int ret = cplat_decompress(ctx->recv_compress_buf, &dec_len, payload, payload_len);
+        int ret = cplat_decompress(ctx->recv_compress_buf, &dec_len, payload, payload_size);
         if (ret == CPLAT_OK)
         {
             size_t per_packet = dec_len;
@@ -229,23 +230,23 @@ static void slot_recv_deliver(thread_recv_slot *slot, const uint8_t *payload, si
 
             slot->packet_expanded_size += per_packet;
             POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "recv[service_id=%" PRId64 "]: decompress %zu -> %zu bytes",
-                       ctx->service.service_id, payload_len, dec_len);
+                       ctx->service.service_id, payload_size, dec_len);
             slot_emit_data(slot, ctx->recv_compress_buf, dec_len);
         }
         else
         {
             POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
                        "recv[service_id=%" PRId64 "]: decompress failed (src_len=%zu result=%d)",
-                       ctx->service.service_id, payload_len, ret);
+                       ctx->service.service_id, payload_size, ret);
         }
     }
     else
     {
         if (packet_count <= 1U)
         {
-            slot->packet_expanded_size += payload_len;
+            slot->packet_expanded_size += payload_size;
         }
 
-        slot_emit_data(slot, payload, payload_len);
+        slot_emit_data(slot, payload, payload_size);
     }
 }

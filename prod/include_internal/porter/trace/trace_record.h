@@ -81,7 +81,7 @@ extern "C"
         uint16_t packet_flags;    /**< パケット ヘッダーのフラグ (パケット種別)。ホスト バイト オーダー。 */
         uint16_t peer_port;       /**< 相手のポート。ホスト バイト オーダー。 */
         uint8_t peer_ipv4[4];     /**< 相手の IPv4 アドレス。ネットワーク上の並び。 */
-        uint32_t wire_length;     /**< UDP データグラムまたは TCP の porter フレームの長さ [byte]。 */
+        uint32_t wire_size;       /**< UDP データグラムまたは TCP の porter フレームの長さ [byte]。 */
         uint32_t session_id;      /**< セッション識別子。ホスト バイト オーダー。 */
         uint32_t seq_num;         /**< パケット通番。ホスト バイト オーダー。 */
         uint32_t pad;             /**< 明示的アラインメントです。0 を指定します。 */
@@ -89,7 +89,7 @@ extern "C"
         int64_t session_utc_nsec; /**< セッション開始時刻のナノ秒部。 */
         uint64_t tx_counter;      /**< 送出通番。 */
         const void *body;         /**< 本文の先頭。本文を渡さない場合は NULL。 */
-        size_t body_length;       /**< 元の本文の長さ [byte]。 */
+        size_t body_size;         /**< 元の本文の長さ [byte]。 */
     } potr_internal_trace_record;
 
 #ifdef __cplusplus

@@ -65,13 +65,13 @@ bytes make_message(int thread_no, int index)
     return msg;
 }
 
-void record_callback(int64_t, potr_peer_id peer_id, potr_event event, const void *data, size_t len)
+void record_callback(int64_t, potr_peer_id peer_id, potr_event event, const void *data, size_t size)
 {
     std::lock_guard<std::mutex> lock(s_mutex);
     if (event == POTR_EVENT_DATA)
     {
         const auto *ptr = static_cast<const uint8_t *>(data);
-        s_received.emplace_back(ptr, ptr + len);
+        s_received.emplace_back(ptr, ptr + size);
     }
     else if (event == POTR_EVENT_CONNECTED)
     {
@@ -103,11 +103,11 @@ void client_callback(int64_t, potr_peer_id, potr_event event, const void *, size
 bool s_gate_entered = false;
 bool s_gate_release = false;
 int s_gate_send = POTR_OK;
-void gated_callback(int64_t service_id, potr_peer_id peer_id, potr_event event, const void *data, size_t len)
+void gated_callback(int64_t service_id, potr_peer_id peer_id, potr_event event, const void *data, size_t size)
 {
     if (event != POTR_EVENT_DATA)
     {
-        record_callback(service_id, peer_id, event, data, len);
+        record_callback(service_id, peer_id, event, data, size);
         return;
     }
     {
@@ -120,7 +120,7 @@ void gated_callback(int64_t service_id, potr_peer_id peer_id, potr_event event, 
     s_gate_send = potr_service_send(s_server, peer_id, &reply, sizeof(reply), POTR_SEND_BLOCKING);
 }
 // [サブ手順 名前=porterSendRecvHandleConcurrencyTest.reentry_callback]
-void reentry_callback(int64_t, potr_peer_id peer_id, potr_event event, const void *data, size_t len)
+void reentry_callback(int64_t, potr_peer_id peer_id, potr_event event, const void *data, size_t size)
 {
     if (event == POTR_EVENT_DATA && s_server != nullptr)
     {
@@ -139,7 +139,7 @@ void reentry_callback(int64_t, potr_peer_id peer_id, potr_event event, const voi
         s_cv.notify_all();
         return;
     }
-    record_callback(0, peer_id, event, data, len);
+    record_callback(0, peer_id, event, data, size);
 }
 // [サブ手順終了]
 
@@ -166,8 +166,8 @@ potr_service_def make_tcp_service(uint16_t port)
     service.service_id = 8100;
     service.type = POTR_TYPE_TCP_BIDIR;
     service.dst_port = port;
-    cplat_strcpy(service.src_addr[0], POTR_MAX_ADDR_LEN, "127.0.0.1");
-    cplat_strcpy(service.dst_addr[0], POTR_MAX_ADDR_LEN, "127.0.0.1");
+    cplat_strcpy(service.src_addr[0], sizeof(service.src_addr[0]), "127.0.0.1");
+    cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
     return service;
 }
 
@@ -179,7 +179,7 @@ potr_service_def make_n1_server(uint16_t port)
     service.type = POTR_TYPE_UNICAST_BIDIR_N1;
     service.dst_port = port;
     service.max_peers = 8;
-    cplat_strcpy(service.dst_addr[0], POTR_MAX_ADDR_LEN, "127.0.0.1");
+    cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
     return service;
 }
 
@@ -190,8 +190,8 @@ potr_service_def make_n1_client(uint16_t port)
     service.service_id = 8200;
     service.type = POTR_TYPE_UNICAST_BIDIR;
     service.dst_port = port;
-    cplat_strcpy(service.src_addr[0], POTR_MAX_ADDR_LEN, "127.0.0.1");
-    cplat_strcpy(service.dst_addr[0], POTR_MAX_ADDR_LEN, "127.0.0.1");
+    cplat_strcpy(service.src_addr[0], sizeof(service.src_addr[0]), "127.0.0.1");
+    cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
     return service;
 }
 } // namespace
@@ -662,7 +662,7 @@ TEST_F(porterSendRecvHandleConcurrencyTest, tcp_bidir_consecutive_close_receiver
     // Arrange
     static std::atomic<int> s_client_data_count(0);
     s_client_data_count.store(0);
-    auto bidir_client_cb = +[](int64_t sid, potr_peer_id pid, potr_event ev, const void *data, size_t len)
+    auto bidir_client_cb = +[](int64_t sid, potr_peer_id pid, potr_event ev, const void *data, size_t size)
     {
         if (ev == POTR_EVENT_DATA)
         {
@@ -672,7 +672,7 @@ TEST_F(porterSendRecvHandleConcurrencyTest, tcp_bidir_consecutive_close_receiver
         }
         else
         {
-            client_callback(sid, pid, ev, data, len);
+            client_callback(sid, pid, ev, data, size);
         }
     };
     potr_global_config global = make_global();
@@ -718,7 +718,7 @@ TEST_F(porterSendRecvHandleConcurrencyTest, tcp_bidir_both_send_consecutive_clos
     // Arrange
     static std::atomic<int> s_client_data_count(0);
     s_client_data_count.store(0);
-    auto bidir_client_cb = +[](int64_t sid, potr_peer_id pid, potr_event ev, const void *data, size_t len)
+    auto bidir_client_cb = +[](int64_t sid, potr_peer_id pid, potr_event ev, const void *data, size_t size)
     {
         if (ev == POTR_EVENT_DATA)
         {
@@ -728,7 +728,7 @@ TEST_F(porterSendRecvHandleConcurrencyTest, tcp_bidir_both_send_consecutive_clos
         }
         else
         {
-            client_callback(sid, pid, ev, data, len);
+            client_callback(sid, pid, ev, data, size);
         }
     };
     potr_global_config global = make_global();
@@ -779,7 +779,7 @@ TEST_F(porterSendRecvHandleConcurrencyTest, tcp_bidir_both_send_consecutive_clos
     // Arrange
     static std::atomic<int> s_client_data_count(0);
     s_client_data_count.store(0);
-    auto bidir_client_cb = +[](int64_t sid, potr_peer_id pid, potr_event ev, const void *data, size_t len)
+    auto bidir_client_cb = +[](int64_t sid, potr_peer_id pid, potr_event ev, const void *data, size_t size)
     {
         if (ev == POTR_EVENT_DATA)
         {
@@ -789,7 +789,7 @@ TEST_F(porterSendRecvHandleConcurrencyTest, tcp_bidir_both_send_consecutive_clos
         }
         else
         {
-            client_callback(sid, pid, ev, data, len);
+            client_callback(sid, pid, ev, data, size);
         }
     };
     potr_global_config global = make_global();

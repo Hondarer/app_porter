@@ -44,9 +44,9 @@ typedef pid_t PidType;
     /** 現在のプロセス ID を取得します。 */
     #define get_pid() ((PidType)getpid())
     /** クライアントからデータを受信します。 */
-    #define client_recv(fd, buf, len) read((fd), (buf), (len))
+    #define client_recv(fd, buf, size) read((fd), (buf), (size))
     /** クライアントへデータを送信します。 */
-    #define client_send(fd, buf, len) write((fd), (buf), (len))
+    #define client_send(fd, buf, size) write((fd), (buf), (size))
     /** クライアント ソケットを閉じます。 */
     #define client_close(fd) cplat_close((fd), NULL)
 
@@ -63,9 +63,9 @@ typedef DWORD PidType;
     /** 現在のプロセス ID を取得します。 */
     #define get_pid()                 ((PidType)GetCurrentProcessId())
     /** クライアントからデータを受信します。 */
-    #define client_recv(fd, buf, len) recv((fd), (buf), (int)(len), 0)
+    #define client_recv(fd, buf, size) recv((fd), (buf), (int)(size), 0)
     /** クライアントへデータを送信します。 */
-    #define client_send(fd, buf, len) send((fd), (buf), (int)(len), 0)
+    #define client_send(fd, buf, size) send((fd), (buf), (int)(size), 0)
     /** クライアント ソケットを閉じます。 */
     #define client_close(fd)          closesocket(fd)
 

@@ -210,7 +210,7 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
     if (report)
     {
         /* seq_num は許可数の上限 (1 以上 = ack_num に送出上限がある、0 = ない)。ない場合の ack_num は 0 である。 */
-        if (packet->payload == NULL || packet->payload_len != POTR_MAX_PATH ||
+        if (packet->payload == NULL || packet->payload_size != POTR_MAX_PATH ||
             (packet->seq_num == 0U && packet->ack_num != 0U))
         {
             return POTR_ERR_PROTOCOL;

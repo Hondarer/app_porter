@@ -6,7 +6,7 @@
 
 - `potr_recv_fn` は全通信種別共通で `peer_id` 引数を持ちます
 - `potr_recv_fn` には `POTR_EVENT_PATH_CONNECTED` / `POTR_EVENT_PATH_DISCONNECTED` が追加されています
-- `potr_service_send()` は `potr_service_send(handle, peer_id, data, len, flags)` の形です
+- `potr_service_send()` は `potr_service_send(handle, peer_id, data, size, flags)` の形です
 - 1:1 モードおよび `unicast` / `multicast` / `broadcast` では `peer_id` に `POTR_PEER_NA` を使用します
 - `unicast_bidir` の N:1 モードでは、受信コールバックで渡された `peer_id` を `potr_service_send()` に指定して返信できます
 - `POTR_PEER_ALL` を指定すると、N:1 モードでは全接続ピア宛の一斉送信になります
@@ -22,7 +22,7 @@ Table: PATH イベント時のコールバック引数の意味
 |---|---|
 | `peer_id` | N:1 モードでは対象 peer の ID。1:1 モードでは `POTR_PEER_NA` |
 | `data` | `const int[POTR_MAX_PATH]` の path 論理接続状態スナップショット |
-| `len` | 状態が変化した path index |
+| `size` | 状態が変化した path index |
 
 `path_states` は常にイベント発火後の状態です。`PATH_DISCONNECTED` のときも対象 path は 0 です。  
 `CONNECTED` / `DISCONNECTED` は path 論理接続状態の OR が 0->1 / 1->0 に変化したときのみ発火します。  
@@ -224,7 +224,7 @@ x64 の Windows での測定では、1 ハンドルあたり 150〜190 バイト
 ### 通知継続不能のエラー イベント
 
 `POTR_EVENT_ERROR` は通知領域を確保できず、通常の通知を継続できなくなったことを表します。  
-`peer_id` は `POTR_PEER_NA`、`data` は `const int *` の原因コード、`len` は `sizeof(int)` です。  
+`peer_id` は `POTR_PEER_NA`、`data` は `const int *` の原因コード、`size` は `sizeof(int)` です。  
 現在の原因コードは `POTR_ERR_OUT_OF_MEMORY` です。  
 先に登録できた通知の後に 1 回だけ通知し、以後の通常通知は登録しません。  
 通知領域の確保失敗後は通常操作と送信待機が `POTR_ERR_OUT_OF_MEMORY` で失敗し、外部スレッドの close で回収できます。

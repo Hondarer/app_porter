@@ -260,9 +260,9 @@ static_assert(POTR_PERCENT_MAX == 100U, "porter: POTR_PERCENT_MAX must be 100");
 #define POTR_FLOW_ACCUM_DECAY_DIVISOR 9U
 
 /* ピア識別子で参照する、送出可能な状態の記録の件数。衝突時はロック下の判定へ戻る。 */
-#define POTR_FLOW_PEER_READY_CACHE_SIZE 1024U
+#define POTR_FLOW_PEER_READY_CACHE_COUNT 1024U
 
-static_assert((POTR_FLOW_PEER_READY_CACHE_SIZE & (POTR_FLOW_PEER_READY_CACHE_SIZE - 1U)) == 0U,
+static_assert((POTR_FLOW_PEER_READY_CACHE_COUNT & (POTR_FLOW_PEER_READY_CACHE_COUNT - 1U)) == 0U,
               "porter: peer ready cache size must be a power of two");
 
 /* 送出可能な状態の記録で「記録なし」を表すナノ秒部の印。正規範囲外の値のため、読み取りは不一致として扱う。 */
@@ -813,14 +813,14 @@ extern "C"
      *  @param[in]      peer_id         相手のピア識別子 (N:1 モード以外では POTR_PEER_NA)。
      *  @param[in]      session_id      相手のセッション識別子。
      *  @param[in]      session_ts      相手のセッション開始時刻。NULL は許可しません。
-     *  @param[in]      len             DATA のデータ長 [byte]。
+     *  @param[in]      size            DATA のデータ長 [byte]。
      *  @return         加算した場合と、フロー制御が無効の場合は POTR_OK、容量を超える場合は POTR_ERR_FULL を返します。
      *
      *  @par            スレッド セーフ
      *  受信スレッドから呼びます。N:1 モードでは、呼び出し元が peers_mutex を保持していること。
      */
     extern int potr_internal_flow_control_admit(potr_context *ctx, potr_peer_id peer_id, uint32_t session_id,
-                                                const cplat_utc_time *session_ts, size_t len);
+                                                const cplat_utc_time *session_ts, size_t size);
 
     /**
      *  @brief          コールバックから復帰した DATA を占有量から減算します。
@@ -830,12 +830,12 @@ extern "C"
      *
      *  @param[in,out]  ctx             コンテキスト。
      *  @param[in]      peer_id         通知に付与したピア識別子。
-     *  @param[in]      len             DATA のデータ長 [byte]。
+     *  @param[in]      size            DATA のデータ長 [byte]。
      *
      *  @par            スレッド セーフ
      *  通知スレッドから呼びます。呼び出し元はロックを保持しないこと (N:1 モードでは内部で peers_mutex を取得します)。
      */
-    extern void potr_internal_flow_control_release(potr_context *ctx, potr_peer_id peer_id, size_t len);
+    extern void potr_internal_flow_control_release(potr_context *ctx, potr_peer_id peer_id, size_t size);
 
     /**
      *  @brief          受信を終えた位置を反映し、必要な場合に送出上限を送信側へ知らせます。

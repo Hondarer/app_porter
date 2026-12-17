@@ -110,15 +110,15 @@ sequenceDiagram
     CA->>S: DATA (client session=C_A, seq=0)
     Note over S: path_ping_state = NORMAL、remote = UNDEFINED<br>→ remote_path_ping_state を NORMAL とみなす
     S->>APP: callback(service_id, 1, POTR_EVENT_CONNECTED, NULL, 0)
-    S->>APP: callback(service_id, 1, POTR_EVENT_DATA, data, len)
+    S->>APP: callback(service_id, 1, POTR_EVENT_DATA, data, size)
 
     CA->>S: 割り込み PING (client session=C_A, payload=NORMAL)
     Note over S: すでに CONNECTED のため状態は変わらない<br>(この PING が DATA より先に届いた場合は、ここで CONNECTED を通知)
 
-    APP->>S: potr_service_send(handle, 1, reply, len, 0)
+    APP->>S: potr_service_send(handle, 1, reply, size, 0)
     S->>CA: DATA (server session=S_1, seq=0)
 
-    APP->>S: potr_service_send(handle, POTR_PEER_ALL, notice, len, 0)
+    APP->>S: potr_service_send(handle, POTR_PEER_ALL, notice, size, 0)
     S->>CA: DATA (peer_id=1 向け送信)
 ```
 

@@ -97,7 +97,7 @@ TEST(potrSendThreadTest, n1_peer_freed_before_flush_drops_entries)
     peer.peer_id = 5U;
     elem.peer_id = 5U;
     elem.flags = 0U;
-    elem.payload_len = (uint16_t)sizeof(payload);
+    elem.payload_size = (uint16_t)sizeof(payload);
     elem.payload = payload;
     ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _))
         .WillByDefault(Return(POTR_ERR_EMPTY)); // [状態] - 追加のエントリはないものとする。
@@ -143,7 +143,7 @@ TEST(potrSendThreadTest, n1_suppressed_peer_entry_is_deferred_without_sending)
     peer.peer_id = 5U;
     elem.peer_id = 5U;
     elem.flags = 0U;
-    elem.payload_len = (uint16_t)sizeof(payload);
+    elem.payload_size = (uint16_t)sizeof(payload);
     elem.payload = payload;
     cplat_atomic_store_i32(&ctx.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
     // [状態] - 抑制の要求または送出上限を保持しているピアが 1 つあるものとする。
@@ -209,7 +209,7 @@ TEST(potrSendThreadTest, n1_deferred_entry_is_released_after_peer_resumes)
     peer.peer_id = 5U;
     elem.peer_id = 5U;
     elem.flags = 0U;
-    elem.payload_len = (uint16_t)sizeof(payload);
+    elem.payload_size = (uint16_t)sizeof(payload);
     elem.payload = payload;
     cplat_atomic_store_i32(&ctx.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
     // [状態] - 抑制の要求または送出上限を保持しているピアが 1 つあるものとする。
@@ -279,7 +279,7 @@ TEST(potrSendThreadTest, suppressed_sender_waits_until_resume_before_sending)
     ctx.send_wire_buf = wire_buf.data(); // [状態] - 送信 wire 組立バッファーを設定する。
     elem.peer_id = POTR_PEER_NA;
     elem.flags = 0U;
-    elem.payload_len = (uint16_t)sizeof(payload);
+    elem.payload_size = (uint16_t)sizeof(payload);
     elem.payload = payload;
     ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _))
         .WillByDefault(Return(POTR_ERR_EMPTY)); // [状態] - 追加のエントリはないものとする。
@@ -343,7 +343,7 @@ TEST(potrSendThreadTest, n1_idle_peers_skip_flow_control_check)
     peer.peer_id = 5U;
     elem.peer_id = 5U;
     elem.flags = 0U;
-    elem.payload_len = (uint16_t)sizeof(payload);
+    elem.payload_size = (uint16_t)sizeof(payload);
     elem.payload = payload;
     // [状態] - flow_tracked_peers と flow_deferred_head は 0 のまま (フロー制御パケットを受けていない) とする。
     ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _))
@@ -392,7 +392,7 @@ TEST(potrSendThreadTest, oneway_idle_sender_skips_flow_control_check)
     ctx.send_wire_buf = wire_buf.data(); // [状態] - 送信 wire 組立バッファーを設定する。
     elem.peer_id = POTR_PEER_NA;
     elem.flags = 0U;
-    elem.payload_len = (uint16_t)sizeof(payload);
+    elem.payload_size = (uint16_t)sizeof(payload);
     elem.payload = payload;
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_UNLIMITED, CPLAT_MEMORY_ORDER_RELAXED);
     // [状態] - flow_request_pending は 0、上限なし (通知済み) の状態とする。
@@ -452,7 +452,7 @@ TEST(potrSendThreadTest, unicast_bidir_piggybacks_send_limit_on_data)
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_UNLIMITED, CPLAT_MEMORY_ORDER_RELAXED);
     elem.peer_id = POTR_PEER_NA;
     elem.flags = 0U;
-    elem.payload_len = (uint16_t)sizeof(payload);
+    elem.payload_size = (uint16_t)sizeof(payload);
     elem.payload = payload;
     // [状態] - unicast_bidir で flow_control を非 NULL にし、相乗り対象の構成にする。
     ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _)).WillByDefault(Return(POTR_ERR_EMPTY));
@@ -472,9 +472,9 @@ TEST(potrSendThreadTest, unicast_bidir_piggybacks_send_limit_on_data)
     // [Pre-Assert手順] - potr_internal_udp_sendto() から、送出パケットを解析して captured に格納し、POTR_OK を返す。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(&ctx, 0, _, _, _, _))
         .WillOnce(
-            [&](potr_context *, int, const void *buf, size_t len, const cplat_ipv4_endpoint *, cplat_error *)
+            [&](potr_context *, int, const void *buf, size_t size, const cplat_ipv4_endpoint *, cplat_error *)
             {
-                EXPECT_EQ(POTR_OK, potr_internal_packet_parse(&captured, buf, len));
+                EXPECT_EQ(POTR_OK, potr_internal_packet_parse(&captured, buf, size));
                 return POTR_OK;
             });
     // [Pre-Assert確認_正常系] - potr_internal_send_queue_complete() が ctx.send_queue のアドレスを指定して 1 回呼び出されること。
@@ -529,7 +529,7 @@ TEST(potrSendThreadTest, unicast_bidir_n1_piggybacks_send_limit_on_data)
     peer.dest_addr[0].port = cplat_hton16(9000);
     elem.peer_id = 5U;
     elem.flags = 0U;
-    elem.payload_len = (uint16_t)sizeof(payload);
+    elem.payload_size = (uint16_t)sizeof(payload);
     elem.payload = payload;
     // [状態] - N:1 サーバーのピア 5 宛 DATA 送出で相乗り対象にする。
     ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _)).WillByDefault(Return(POTR_ERR_EMPTY));
@@ -552,9 +552,9 @@ TEST(potrSendThreadTest, unicast_bidir_n1_piggybacks_send_limit_on_data)
     // [Pre-Assert手順] - potr_internal_udp_sendto() から、送出パケットを解析して captured に格納し、POTR_OK を返す。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(&ctx, 0, _, _, _, _))
         .WillOnce(
-            [&](potr_context *, int, const void *buf, size_t len, const cplat_ipv4_endpoint *, cplat_error *)
+            [&](potr_context *, int, const void *buf, size_t size, const cplat_ipv4_endpoint *, cplat_error *)
             {
-                EXPECT_EQ(POTR_OK, potr_internal_packet_parse(&captured, buf, len));
+                EXPECT_EQ(POTR_OK, potr_internal_packet_parse(&captured, buf, size));
                 return POTR_OK;
             });
     // [Pre-Assert確認_正常系] - potr_internal_send_queue_complete() が ctx.send_queue のアドレスを指定して 1 回呼び出されること。
@@ -606,7 +606,7 @@ TEST(potrSendThreadTest, oneway_unicast_does_not_piggyback_send_limit)
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_UNLIMITED, CPLAT_MEMORY_ORDER_RELAXED);
     elem.peer_id = POTR_PEER_NA;
     elem.flags = 0U;
-    elem.payload_len = (uint16_t)sizeof(payload);
+    elem.payload_size = (uint16_t)sizeof(payload);
     elem.payload = payload;
     // [状態] - potr_internal_send_queue_peek() から POTR_ERR_EMPTY を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _)).WillByDefault(Return(POTR_ERR_EMPTY));
@@ -622,9 +622,9 @@ TEST(potrSendThreadTest, oneway_unicast_does_not_piggyback_send_limit)
     // [Pre-Assert手順] - potr_internal_udp_sendto() から、送出パケットを解析して captured に格納し、POTR_OK を返す。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(&ctx, 0, _, _, _, _))
         .WillOnce(
-            [&](potr_context *, int, const void *buf, size_t len, const cplat_ipv4_endpoint *, cplat_error *)
+            [&](potr_context *, int, const void *buf, size_t size, const cplat_ipv4_endpoint *, cplat_error *)
             {
-                EXPECT_EQ(POTR_OK, potr_internal_packet_parse(&captured, buf, len));
+                EXPECT_EQ(POTR_OK, potr_internal_packet_parse(&captured, buf, size));
                 return POTR_OK;
             });
     // [Pre-Assert確認_正常系] - potr_internal_send_queue_complete() が ctx.send_queue のアドレスを指定して 1 回呼び出されること。
@@ -672,7 +672,7 @@ TEST(potrSendThreadTest, oneway_unicast_updates_data_send_time_without_health_wa
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_UNLIMITED, CPLAT_MEMORY_ORDER_RELAXED);
     // [状態] - PING 間隔 100 ms の片方向 unicast 送信者で、最終 DATA 送信時刻を 1000 ms とする。
     elem.peer_id = POTR_PEER_NA;
-    elem.payload_len = (uint16_t)sizeof(payload);
+    elem.payload_size = (uint16_t)sizeof(payload);
     elem.payload = payload;
     ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _))
         .WillByDefault(Return(POTR_ERR_EMPTY)); // [状態] - 追加のエントリはないものとする。
@@ -756,7 +756,7 @@ TEST(potrSendThreadTest, failed_data_send_does_not_record_piggyback)
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_UNLIMITED, CPLAT_MEMORY_ORDER_RELAXED);
     elem.peer_id = POTR_PEER_NA;
     elem.flags = 0U;
-    elem.payload_len = (uint16_t)sizeof(payload);
+    elem.payload_size = (uint16_t)sizeof(payload);
     elem.payload = payload;
     // [状態] - unicast_bidir で flow_control を非 NULL にし、相乗り対象の構成にする。
     ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _)).WillByDefault(Return(POTR_ERR_EMPTY));
@@ -776,9 +776,9 @@ TEST(potrSendThreadTest, failed_data_send_does_not_record_piggyback)
     // [Pre-Assert手順] - potr_internal_udp_sendto() から、送出パケットを解析して captured に格納し、POTR_ERR_IO を返す。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(&ctx, 0, _, _, _, _))
         .WillOnce(
-            [&](potr_context *, int, const void *buf, size_t len, const cplat_ipv4_endpoint *, cplat_error *)
+            [&](potr_context *, int, const void *buf, size_t size, const cplat_ipv4_endpoint *, cplat_error *)
             {
-                EXPECT_EQ(POTR_OK, potr_internal_packet_parse(&captured, buf, len));
+                EXPECT_EQ(POTR_OK, potr_internal_packet_parse(&captured, buf, size));
                 return POTR_ERR_IO;
             });
     // [Pre-Assert確認_正常系] - potr_internal_send_queue_complete() が ctx.send_queue のアドレスを指定して 1 回呼び出されること。
@@ -826,7 +826,7 @@ TEST(potrSendThreadTest, all_path_send_failure_updates_flow_last_send_only_and_p
         potr_internal_optional_monotonic_time_set(&ctx.flow_last_data_send_at, cplat_monotonic_time{0, 200000000});
         cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_UNLIMITED, CPLAT_MEMORY_ORDER_RELAXED);
         elem.peer_id = POTR_PEER_NA;
-        elem.payload_len = (uint16_t)sizeof(payload);
+        elem.payload_size = (uint16_t)sizeof(payload);
         elem.payload = payload;
         // [状態] - potr_internal_send_queue_peek() から POTR_ERR_EMPTY を返すように既定動作を設定する。
         ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _)).WillByDefault(Return(POTR_ERR_EMPTY));
@@ -893,7 +893,7 @@ TEST(potrSendThreadTest, all_path_send_failure_updates_flow_last_send_only_and_p
         peer.dest_addr[0].port = cplat_hton16(9000);
         potr_internal_optional_monotonic_time_set(&peer.flow_last_data_send_at, cplat_monotonic_time{0, 300000000});
         elem.peer_id = 5U;
-        elem.payload_len = (uint16_t)sizeof(payload);
+        elem.payload_size = (uint16_t)sizeof(payload);
         elem.payload = payload;
         // [状態] - potr_internal_send_queue_peek() から POTR_ERR_EMPTY を返すように既定動作を設定する。
         ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _)).WillByDefault(Return(POTR_ERR_EMPTY));

@@ -90,23 +90,23 @@ extern "C"
     /**
      *  @brief          書き込み中の記録ファイルへ、次の書き込みの前に世代の切り替えが要るかを返します。
      *  @param[in]      file             管理情報。NULL は不可です。
-     *  @param[in]      next_length      次に書き込む長さ [byte]。
+     *  @param[in]      next_size        次に書き込む長さ [byte]。
      *  @param[in]      file_size_limit  ファイル 1 個の容量の上限 [byte]。
      *  @return         書き込むと上限を超える場合は 1、それ以外は 0。
      *                  記録を 1 件も書いていないファイルでは、上限を超えても 0 を返します。
      */
-    extern int potr_internal_trace_file_needs_rotation(const potr_internal_trace_file *file, size_t next_length,
+    extern int potr_internal_trace_file_needs_rotation(const potr_internal_trace_file *file, size_t next_size,
                                                        uint64_t file_size_limit);
 
     /**
      *  @brief          書き込み中の記録ファイルへ書き込みます。
      *  @param[in,out]  file        管理情報。記録ファイルを開いている必要があります。NULL は不可です。
      *  @param[in]      data        書き込む内容。NULL は不可です。
-     *  @param[in]      length      書き込む長さ [byte]。
+     *  @param[in]      size        書き込む長さ [byte]。
      *  @param[out]     detail_out  失敗の詳細。NULL 可。
      *  @return         POTR_OK、または POTR_ERR_IO。
      */
-    extern int potr_internal_trace_file_write(potr_internal_trace_file *file, const void *data, size_t length,
+    extern int potr_internal_trace_file_write(potr_internal_trace_file *file, const void *data, size_t size,
                                               cplat_error *detail_out);
 
     /**

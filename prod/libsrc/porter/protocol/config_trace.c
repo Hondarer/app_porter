@@ -273,7 +273,7 @@ void potr_internal_trace_config_init_defaults(potr_trace_service_config *config)
     memset(config, 0, sizeof(*config));
     config->enabled = 1;
     config->verbosity = POTR_TRACE_VERBOSITY_METADATA;
-    config->head_bytes = 0U;
+    config->head_size = 0U;
     config->allow_body_types = 0U;
     config->plaintext = 0;
     config->pad1 = 0U;
@@ -678,7 +678,7 @@ static void decode_trace_service(const cJSON *svc_obj, potr_trace_service_config
         }
         else if (strcmp(key, "head_bytes") == 0)
         {
-            (void)parse_uint32_in_range(child, 1U, TRACE_HEAD_BYTES_MAX, &config_out->head_bytes, &err_msg);
+            (void)parse_uint32_in_range(child, 1U, TRACE_HEAD_BYTES_MAX, &config_out->head_size, &err_msg);
         }
         else if (strcmp(key, "allow_body_types") == 0)
         {

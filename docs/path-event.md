@@ -27,7 +27,7 @@ Table: パスイベント通知時の potr_recv_fn 引数の意味
 |---|---|
 | `peer_id` | N:1 モードでは対象 peer の ID。1:1 モードでは `POTR_PEER_NA` |
 | `data` | `const int[POTR_MAX_PATH]` の path 論理接続状態スナップショット |
-| `len` | 状態が変化した path index |
+| `size` | 状態が変化した path index |
 
 `path_states` は常にイベント発火後の状態です。  
 したがって `PATH_DISCONNECTED` でも `path_states[path_idx]` は必ず 0 です。
@@ -36,13 +36,13 @@ Table: パスイベント通知時の potr_recv_fn 引数の意味
 
 ```c
 static void on_recv(int64_t service_id, potr_peer_id peer_id,
-                    potr_event event, const void *data, size_t len)
+                    potr_event event, const void *data, size_t size)
 {
     if (event == POTR_EVENT_PATH_CONNECTED
         || event == POTR_EVENT_PATH_DISCONNECTED)
     {
         const int *path_states = (const int *)data;
-        int path_idx = (int)len;
+        int path_idx = (int)size;
 
         printf("service=%" PRId64 " peer=%u path=%d %s states={%d,%d,%d,%d,%d,%d,%d,%d}\n",
                service_id,

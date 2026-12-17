@@ -63,18 +63,18 @@
     #define TCPSERVER_PORT_STR_SIZE 8U
 
     /** Windows の拡張パス上限を UTF-8 で収める実行ファイル パスの容量 [byte]。 */
-    #define TCPSERVER_EXE_PATH_UTF8_CAP ((size_t)32767U * 3U + 1U)
+    #define TCPSERVER_EXE_PATH_UTF8_SIZE ((size_t)32767U * 3U + 1U)
 
     /** CreateProcessW のコマンド ライン上限 [UTF-16 code unit]。終端 NUL を含む。 */
-    #define TCPSERVER_CMDLINE_WCHAR_MAX 32767U
+    #define TCPSERVER_CMDLINE_WCHAR_COUNT 32767U
 
     /** ワーカー引数だけを格納する容量 [byte]。実行ファイルのパスは含まない。 */
-    #define TCPSERVER_WORKER_ARGS_UTF8_CAP \
+    #define TCPSERVER_WORKER_ARGS_UTF8_SIZE \
         ((sizeof(" --worker ") - 1U) + (TCPSERVER_PIPE_NAME_SIZE - 1U) + (sizeof(" --conns-per-worker ") - 1U) + \
          sizeof("-2147483648"))
 
     /** fork 引数だけを格納する容量 [byte]。実行ファイルのパスは含まない。 */
-    #define TCPSERVER_CHILD_ARGS_UTF8_CAP sizeof(" --child 18446744073709551615")
+    #define TCPSERVER_CHILD_ARGS_UTF8_SIZE sizeof(" --child 18446744073709551615")
 
     /** ワーカーごとの名前付きパイプの最大インスタンス数。 */
     #define TCPSERVER_PIPE_MAX_INSTANCES 1U
@@ -91,9 +91,9 @@
 static_assert(TCPSERVER_PIPE_NAME_SIZE >= sizeof("\\\\.\\pipe\\tcpserver_worker_-2147483648"),
               "tcpServer: TCPSERVER_PIPE_NAME_SIZE too small");
 static_assert(TCPSERVER_PORT_STR_SIZE >= sizeof("65535"), "tcpServer: TCPSERVER_PORT_STR_SIZE too small");
-static_assert(TCPSERVER_WORKER_ARGS_UTF8_CAP >=
+static_assert(TCPSERVER_WORKER_ARGS_UTF8_SIZE >=
                   sizeof(" --worker \\\\.\\pipe\\tcpserver_worker_-2147483648 --conns-per-worker -2147483648"),
-              "tcpServer: TCPSERVER_WORKER_ARGS_UTF8_CAP too small");
+              "tcpServer: TCPSERVER_WORKER_ARGS_UTF8_SIZE too small");
 static_assert(TCPSERVER_PIPE_BUF_SIZE >= sizeof(WSAPROTOCOL_INFOW), "tcpServer: TCPSERVER_PIPE_BUF_SIZE too small");
 static_assert(TCPSERVER_WORKER_PIPE_POLL_MS > 0 && TCPSERVER_WORKER_PIPE_POLL_MS < 1000,
               "tcpServer: TCPSERVER_WORKER_PIPE_POLL_MS must be in (0, 1000)");
@@ -188,7 +188,7 @@ static BOOL start_child_process(const char *executable_path, const char *argumen
                                 LPPROCESS_INFORMATION process_info, DWORD *error_out);
 static void prefork_trace(const char *stage, const DWORD worker_pid, const SOCKET connection, const int result);
 static void close_parent_socket(const SOCKET connection, const DWORD worker_pid);
-static int pipe_transfer(const HANDLE pipe, void *data, DWORD length, const int writing);
+static int pipe_transfer(const HANDLE pipe, void *data, DWORD size, const int writing);
 static int worker_reply(const HANDLE pipe, const worker_reply_type type, const DWORD accepted);
 static SOCKET receive_socket(const HANDLE pipe);
 
@@ -412,7 +412,7 @@ void run_fork_server(int port)
             continue;
         }
 
-        char arguments[TCPSERVER_CHILD_ARGS_UTF8_CAP];
+        char arguments[TCPSERVER_CHILD_ARGS_UTF8_SIZE];
         int format_result =
             cplat_snprintf(arguments, sizeof(arguments), " --child %llu", (unsigned long long)client_socket);
         PROCESS_INFORMATION pi = {0};
@@ -560,13 +560,13 @@ static DWORD get_native_executable_path(char **path_out)
     }
 
     *path_out = NULL;
-    path = (char *)cplat_malloc(TCPSERVER_EXE_PATH_UTF8_CAP);
+    path = (char *)cplat_malloc(TCPSERVER_EXE_PATH_UTF8_SIZE);
     if (path == NULL)
     {
         return ERROR_OUTOFMEMORY;
     }
 
-    copied = GetModuleFileNameU(NULL, path, (DWORD)TCPSERVER_EXE_PATH_UTF8_CAP);
+    copied = GetModuleFileNameU(NULL, path, (DWORD)TCPSERVER_EXE_PATH_UTF8_SIZE);
     if (copied == 0U)
     {
         error = GetLastError();
@@ -574,7 +574,7 @@ static DWORD get_native_executable_path(char **path_out)
         return error;
     }
 
-    if (copied >= (DWORD)TCPSERVER_EXE_PATH_UTF8_CAP)
+    if (copied >= (DWORD)TCPSERVER_EXE_PATH_UTF8_SIZE)
     {
         cplat_free(path);
         return ERROR_INSUFFICIENT_BUFFER;
@@ -589,8 +589,8 @@ static DWORD get_native_executable_path(char **path_out)
 
 static DWORD build_command_line(const char *executable_path, const char *arguments, char **command_line_out)
 {
-    size_t executable_length;
-    size_t arguments_length;
+    size_t executable_len;
+    size_t arguments_len;
     size_t capacity;
     char *command_line;
     wchar_t *wide_command_line = NULL;
@@ -608,14 +608,14 @@ static DWORD build_command_line(const char *executable_path, const char *argumen
         return ERROR_INVALID_PARAMETER;
     }
 
-    executable_length = strlen(executable_path);
-    arguments_length = strlen(arguments);
-    if (arguments_length > SIZE_MAX - 3U || executable_length > SIZE_MAX - arguments_length - 3U)
+    executable_len = strlen(executable_path);
+    arguments_len = strlen(arguments);
+    if (arguments_len > SIZE_MAX - 3U || executable_len > SIZE_MAX - arguments_len - 3U)
     {
         return ERROR_INSUFFICIENT_BUFFER;
     }
 
-    capacity = executable_length + arguments_length + 3U;
+    capacity = executable_len + arguments_len + 3U;
 
     command_line = (char *)cplat_malloc(capacity);
     if (command_line == NULL)
@@ -639,7 +639,7 @@ static DWORD build_command_line(const char *executable_path, const char *argumen
     }
 
     /* CreateProcessW の上限は終端 NUL を含む UTF-16 code unit 数です。 */
-    if (wcslen(wide_command_line) >= TCPSERVER_CMDLINE_WCHAR_MAX)
+    if (wcslen(wide_command_line) >= TCPSERVER_CMDLINE_WCHAR_COUNT)
     {
         cplat_free(wide_command_line);
         cplat_free(command_line);
@@ -727,11 +727,11 @@ static void close_parent_socket(const SOCKET connection, const DWORD worker_pid)
  * see: https://learn.microsoft.com/windows/win32/ipc/named-pipe-type-read-and-wait-modes
  * see: https://learn.microsoft.com/windows/win32/ipc/synchronous-and-overlapped-input-and-output
  */
-static int pipe_transfer(const HANDLE pipe, void *data, DWORD length, const int writing)
+static int pipe_transfer(const HANDLE pipe, void *data, DWORD size, const int writing)
 {
     unsigned char *cursor = (unsigned char *)data;
 
-    while (length > 0U)
+    while (size > 0U)
     {
         DWORD transferred = 0;
         OVERLAPPED operation = {0};
@@ -742,8 +742,8 @@ static int pipe_transfer(const HANDLE pipe, void *data, DWORD length, const int 
             return 0;
         }
 
-        ok = writing ? WriteFile(pipe, cursor, length, &transferred, &operation)
-                     : ReadFile(pipe, cursor, length, &transferred, &operation);
+        ok = writing ? WriteFile(pipe, cursor, size, &transferred, &operation)
+                     : ReadFile(pipe, cursor, size, &transferred, &operation);
         if (ok || GetLastError() == ERROR_IO_PENDING)
         {
             ok = GetOverlappedResult(pipe, &operation, &transferred, TRUE);
@@ -758,7 +758,7 @@ static int pipe_transfer(const HANDLE pipe, void *data, DWORD length, const int 
         }
 
         cursor += transferred;
-        length -= transferred;
+        size -= transferred;
     }
 
     return 1;
@@ -1264,7 +1264,7 @@ static void start_prefork_workers(WorkerInfo *workers, HANDLE *events, int n, in
             cplat_exit(1);
         }
 
-        char arguments[TCPSERVER_WORKER_ARGS_UTF8_CAP];
+        char arguments[TCPSERVER_WORKER_ARGS_UTF8_SIZE];
         int format_result = cplat_snprintf(arguments, sizeof(arguments), " --worker %s --conns-per-worker %d",
                                            pipe_name, conns_per_worker);
         PROCESS_INFORMATION pi = {0};

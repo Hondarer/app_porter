@@ -36,9 +36,9 @@ class ConfigLineStream
         return reinterpret_cast<FILE *>(static_cast<uintptr_t>(0x1));
     }
 
-    void setChunkLimit(size_t max_bytes)
+    void setChunkLimit(size_t max_size)
     {
-        chunk_limit_ = max_bytes;
+        chunk_limit_ = max_size;
     }
 
     size_t readBytes(void *buf, size_t size, size_t nmemb, FILE *stream)
@@ -47,7 +47,7 @@ class ConfigLineStream
         size_t remaining;
         size_t avail_elements;
         size_t copy_elements;
-        size_t copy_bytes;
+        size_t copy_size;
 
         if (buf == nullptr || size == 0U || nmemb == 0U || stream != handle())
         {
@@ -72,17 +72,17 @@ class ConfigLineStream
 
         avail_elements = remaining / size;
         copy_elements = (avail_elements < max_elements) ? avail_elements : max_elements;
-        copy_bytes = copy_elements * size;
-        if (copy_bytes == 0U && size == 1U && remaining > 0U)
+        copy_size = copy_elements * size;
+        if (copy_size == 0U && size == 1U && remaining > 0U)
         {
             copy_elements = 1U;
-            copy_bytes = 1U;
+            copy_size = 1U;
         }
 
-        if (copy_bytes > 0U)
+        if (copy_size > 0U)
         {
-            memcpy(buf, data_.data() + offset_, copy_bytes);
-            offset_ += copy_bytes;
+            memcpy(buf, data_.data() + offset_, copy_size);
+            offset_ += copy_size;
         }
 
         return copy_elements;

@@ -52,7 +52,7 @@ typedef struct thread_recv_slot
     int *pending_fin;
     uint32_t *fin_target_seq;
     uint8_t *frag_buf;
-    size_t *frag_buf_len;
+    size_t *frag_buf_size;
     size_t *frag_count;
     int *frag_compressed;
     cplat_atomic_i32 *health_alive;

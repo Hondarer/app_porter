@@ -622,11 +622,11 @@ TEST(potrHealthThreadTest, bidir_1to1_pending_wake_preserved_across_send_and_bef
     // [状態] - potr_internal_udp_sendto() から、送信内容の状態を sent_states に記録し、1 回目は in_first_send を通知して待機し、2 回目は ctx.health_running[0] を 0 にして second_send_done を通知して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_udp_sendto(&ctx, 0, _, _, _, _))
         .WillByDefault(
-            [&](potr_context *, int, const void *buf, size_t len, const cplat_ipv4_endpoint *, cplat_error *)
+            [&](potr_context *, int, const void *buf, size_t size, const cplat_ipv4_endpoint *, cplat_error *)
             {
                 potr_packet pkt = {};
-                if (potr_internal_packet_parse(&pkt, static_cast<const uint8_t *>(buf), len) == POTR_OK &&
-                    pkt.payload != nullptr && pkt.payload_len > 0U)
+                if (potr_internal_packet_parse(&pkt, static_cast<const uint8_t *>(buf), size) == POTR_OK &&
+                    pkt.payload != nullptr && pkt.payload_size > 0U)
                 {
                     sent_states.push_back(pkt.payload[0]);
                 }
@@ -717,11 +717,11 @@ TEST(potrHealthThreadTest, bidir_n1_pending_wake_preserved_across_send_and_befor
     // [状態] - potr_internal_udp_sendto() から、送信内容の状態を sent_states に記録し、1 回目は in_first_send を通知して待機し、2 回目は ctx.health_running[0] を 0 にして second_send_done を通知して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_udp_sendto(&ctx, 0, _, _, _, _))
         .WillByDefault(
-            [&](potr_context *, int, const void *buf, size_t len, const cplat_ipv4_endpoint *, cplat_error *)
+            [&](potr_context *, int, const void *buf, size_t size, const cplat_ipv4_endpoint *, cplat_error *)
             {
                 potr_packet pkt = {};
-                if (potr_internal_packet_parse(&pkt, static_cast<const uint8_t *>(buf), len) == POTR_OK &&
-                    pkt.payload != nullptr && pkt.payload_len > 0U)
+                if (potr_internal_packet_parse(&pkt, static_cast<const uint8_t *>(buf), size) == POTR_OK &&
+                    pkt.payload != nullptr && pkt.payload_size > 0U)
                 {
                     sent_states.push_back(pkt.payload[0]);
                 }

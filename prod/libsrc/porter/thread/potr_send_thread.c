@@ -87,9 +87,9 @@
 static_assert(POTR_SEND_BATCH_MAX_PACKETS * POTR_MAX_PATH <
                   sizeof(((potr_internal_replay_window *)0)->bitmap) * CHAR_BIT,
               "porter: send batch skew must stay within the replay window");
-static_assert(POTR_SEND_BATCH_MAX_BYTES >=
+static_assert(POTR_SEND_BATCH_MAX_SIZE >=
                   POTR_PACKET_HEADER_WIRE_SIZE + POTR_DEFAULT_MAX_PAYLOAD + POTR_CRYPTO_TAG_SIZE,
-              "porter: POTR_SEND_BATCH_MAX_BYTES must hold a packet of the default max payload");
+              "porter: POTR_SEND_BATCH_MAX_SIZE must hold a packet of the default max payload");
 static_assert(POTR_SEND_BATCH_MAX_PACKETS <= CPLAT_SOCKET_SENDTO_MULTI_MAX,
               "porter: POTR_SEND_BATCH_MAX_PACKETS must not exceed CPLAT_SOCKET_SENDTO_MULTI_MAX");
 
@@ -109,20 +109,20 @@ typedef struct potr_internal_deferred_entry
     struct potr_internal_deferred_entry *next; /**< 次の保留エントリ。 */
     potr_peer_id peer_id;                      /**< 宛先のピア識別子。 */
     uint16_t flags;                            /**< ペイロード エレメント フラグ。 */
-    uint16_t payload_len;                      /**< ペイロード長 [byte]。 */
+    uint16_t payload_size;                     /**< ペイロード長 [byte]。 */
 } potr_internal_deferred_entry;
 
 static int should_track_valid_data_send_time(const potr_context *ctx);
-static void append_payload_elem(uint8_t *packed_buf, size_t *packed_len, const potr_internal_payload_elem *entry);
+static void append_payload_elem(uint8_t *packed_buf, size_t *packed_size, const potr_internal_payload_elem *entry);
 static void trace_tcp_frames(potr_context *ctx, int path_idx, const potr_packet *packets, size_t n_packets,
-                             const uint8_t *wire_buf, size_t sent_len, int retransmit);
+                             const uint8_t *wire_buf, size_t sent_size, int retransmit);
 static int tcp_write_path(potr_context *ctx, int path_idx, const potr_packet *packets, size_t n_packets,
                           int retransmit);
 static int tcp_write_all_paths(potr_context *ctx, const potr_packet *packets, size_t n_packets, uint8_t paths,
                                int retransmit);
 static int tcp_flush_packets(potr_context *ctx, const uint8_t *payload_base, size_t payload_stride,
                              const size_t *payload_lens, size_t n_packets);
-static int flush_packed(potr_context *ctx, size_t packed_len);
+static int flush_packed(potr_context *ctx, size_t packed_size);
 static int udp_flush_packets(potr_context *ctx, const uint8_t *payload_base, size_t payload_stride,
                              const size_t *payload_lens, size_t n_packets);
 static int udp_send_path(potr_context *ctx, potr_internal_tx_session *session, int path_idx, const potr_packet *packets,
@@ -130,8 +130,8 @@ static int udp_send_path(potr_context *ctx, potr_internal_tx_session *session, i
 static void udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context *peer, const uint8_t *payload_base,
                                    size_t payload_stride, const size_t *payload_lens, size_t n_packets);
 static void send_packed_peer_mode(potr_context *ctx, potr_internal_payload_elem *first, uint32_t allowance);
-static void pack_queued_entries(potr_context *ctx, const potr_peer_id *peer_id, uint8_t *packed_buf, size_t *packed_len,
-                                int *n_dequeued);
+static void pack_queued_entries(potr_context *ctx, const potr_peer_id *peer_id, uint8_t *packed_buf,
+                                size_t *packed_size, int *n_dequeued);
 static int send_batch(potr_context *ctx, const potr_internal_payload_elem *first, int *n_dequeued, uint32_t allowance);
 static int peer_send_deferred(potr_context *ctx, potr_peer_id peer_id, int *blocked, uint32_t *allowance);
 static int defer_entry_if_blocked(potr_context *ctx, const potr_internal_payload_elem *entry, uint32_t *allowance);
@@ -203,41 +203,41 @@ static int should_track_valid_data_send_time(const potr_context *ctx)
 }
 
 /* ペイロード エレメントを packed_buf に追記する。 */
-static void append_payload_elem(uint8_t *packed_buf, size_t *packed_len, const potr_internal_payload_elem *entry)
+static void append_payload_elem(uint8_t *packed_buf, size_t *packed_size, const potr_internal_payload_elem *entry)
 {
     uint16_t flags_nbo = cplat_hton16(entry->flags);
-    uint32_t plen_nbo = cplat_hton32((uint32_t)entry->payload_len);
+    uint32_t plen_nbo = cplat_hton32((uint32_t)entry->payload_size);
 
-    memcpy(packed_buf + *packed_len, &flags_nbo, POTR_ELEM_HDR_FLAGS_SIZE);
-    *packed_len += POTR_ELEM_HDR_FLAGS_SIZE;
-    memcpy(packed_buf + *packed_len, &plen_nbo, POTR_ELEM_HDR_PLEN_SIZE);
-    *packed_len += POTR_ELEM_HDR_PLEN_SIZE;
-    memcpy(packed_buf + *packed_len, entry->payload, entry->payload_len);
-    *packed_len += entry->payload_len;
+    memcpy(packed_buf + *packed_size, &flags_nbo, POTR_ELEM_HDR_FLAGS_SIZE);
+    *packed_size += POTR_ELEM_HDR_FLAGS_SIZE;
+    memcpy(packed_buf + *packed_size, &plen_nbo, POTR_ELEM_HDR_PLEN_SIZE);
+    *packed_size += POTR_ELEM_HDR_PLEN_SIZE;
+    memcpy(packed_buf + *packed_size, entry->payload, entry->payload_size);
+    *packed_size += entry->payload_size;
 }
 
 /*
  * 連結して書き込んだ TCP のフレームを、1 個ずつ通信記録へ渡す。
- * wire_buf は n_packets 個のフレームを連結した封緘済みの領域、sent_len は実際に書き込めた長さである。
+ * wire_buf は n_packets 個のフレームを連結した封緘済みの領域、sent_size は実際に書き込めた長さである。
  * 末尾まで書き込めたフレームを成功、途中までしか書き込めなかったフレームと書き込めなかったフレームを失敗として記録する。
  * retransmit は、送信側で再送と判定した DATA の場合に 1 を渡す。
  */
 static void trace_tcp_frames(potr_context *ctx, int path_idx, const potr_packet *packets, size_t n_packets,
-                             const uint8_t *wire_buf, size_t sent_len, int retransmit)
+                             const uint8_t *wire_buf, size_t sent_size, int retransmit)
 {
     size_t offset = 0U;
     size_t i;
 
     for (i = 0U; i < n_packets; i++)
     {
-        uint16_t payload_len;
+        uint16_t payload_size;
         size_t frame_len;
         int frame_result;
 
-        memcpy(&payload_len, wire_buf + offset + POTR_PACKET_PAYLOAD_LEN_OFFSET, sizeof(payload_len));
-        frame_len = POTR_PACKET_HEADER_SIZE + (size_t)cplat_ntoh16(payload_len);
+        memcpy(&payload_size, wire_buf + offset + POTR_PACKET_PAYLOAD_SIZE_OFFSET, sizeof(payload_size));
+        frame_len = POTR_PACKET_HEADER_SIZE + (size_t)cplat_ntoh16(payload_size);
 
-        if (offset + frame_len <= sent_len)
+        if (offset + frame_len <= sent_size)
         {
             frame_result = POTR_OK;
         }
@@ -298,16 +298,16 @@ static int tcp_write_path(potr_context *ctx, int path_idx, const potr_packet *pa
         /* 一部のパケットだけを書き込むとストリームの途中が欠けるため、すべて封緘できた場合に限り書き込む。 */
         for (i = 0U; sealed && i < n_packets; i++)
         {
-            size_t wire_len = ctx->crypto_buf_size;
+            size_t wire_size = ctx->crypto_buf_size;
 
             if (potr_internal_packet_seal_for_context(ctx, &ctx->tx_session, &packets[i], wire_buf + total_len,
-                                                      &wire_len) != POTR_OK)
+                                                      &wire_size) != POTR_OK)
             {
                 sealed = 0;
             }
             else
             {
-                total_len += wire_len;
+                total_len += wire_size;
             }
         }
 
@@ -317,18 +317,19 @@ static int tcp_write_path(potr_context *ctx, int path_idx, const potr_packet *pa
         }
         else
         {
-            size_t sent_len = 0U;
-            int send_result = potr_internal_tcp_send_all_locked(ctx, path_idx, wire_buf, total_len, &sent_len, &detail);
+            size_t sent_size = 0U;
+            int send_result =
+                potr_internal_tcp_send_all_locked(ctx, path_idx, wire_buf, total_len, &sent_size, &detail);
 
             /* 通信記録を利用するサービスに限り、連結したフレームを 1 個ずつ記録する。 */
             if (ctx->trace_recorder != NULL)
             {
                 if (send_result == POTR_OK)
                 {
-                    sent_len = total_len;
+                    sent_size = total_len;
                 }
 
-                trace_tcp_frames(ctx, path_idx, packets, n_packets, wire_buf, sent_len, retransmit);
+                trace_tcp_frames(ctx, path_idx, packets, n_packets, wire_buf, sent_size, retransmit);
             }
 
             if (send_result == POTR_OK)
@@ -582,23 +583,23 @@ static int tcp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
 }
 
 /*
- * send_wire_buf の [POTR_PACKET_HEADER_SIZE .. POTR_PACKET_HEADER_SIZE+packed_len-1] に
+ * send_wire_buf の [POTR_PACKET_HEADER_SIZE .. POTR_PACKET_HEADER_SIZE+packed_size-1] に
  * 詰め済みのペイロードから外側コンテナーを構築して送信する。
  * seq_num を付与し、送信済み DATA を send_window に登録する。
  * send_wire_buf は平文ペイロード、crypto_buf は送出ごとの封緘先として使用する。
  * 成功時は POTR_OK を返す。パケットを構築できない場合と、TCP でどの path にも書き込めない場合は
  * エラー コードを返す。UDP の送信失敗は再送で回復するため、成功として扱う。
  */
-static int flush_packed(potr_context *ctx, size_t packed_len)
+static int flush_packed(potr_context *ctx, size_t packed_size)
 {
     const uint8_t *packed_buf = ctx->send_wire_buf + POTR_PACKET_HEADER_SIZE;
 
     if (is_tcp_type(ctx->service.type))
     {
-        return tcp_flush_packets(ctx, packed_buf, 0U, &packed_len, 1U);
+        return tcp_flush_packets(ctx, packed_buf, 0U, &packed_size, 1U);
     }
 
-    return udp_flush_packets(ctx, packed_buf, 0U, &packed_len, 1U);
+    return udp_flush_packets(ctx, packed_buf, 0U, &packed_size, 1U);
 }
 
 /*
@@ -792,16 +793,16 @@ static int udp_send_path(potr_context *ctx, potr_internal_tx_session *session, i
 
     if (n_packets == 1U)
     {
-        size_t wire_len = ctx->crypto_buf_size;
-        int result = potr_internal_packet_seal_for_context(ctx, session, &packets[0], ctx->crypto_buf, &wire_len);
+        size_t wire_size = ctx->crypto_buf_size;
+        int result = potr_internal_packet_seal_for_context(ctx, session, &packets[0], ctx->crypto_buf, &wire_size);
 
         if (result != POTR_OK)
         {
             return result;
         }
 
-        results[0] = potr_internal_udp_sendto(ctx, path_idx, ctx->crypto_buf, wire_len, endpoint, NULL);
-        potr_internal_trace_point_send(ctx, path_idx, &packets[0], ctx->crypto_buf, wire_len, endpoint, results[0], 0);
+        results[0] = potr_internal_udp_sendto(ctx, path_idx, ctx->crypto_buf, wire_size, endpoint, NULL);
+        potr_internal_trace_point_send(ctx, path_idx, &packets[0], ctx->crypto_buf, wire_size, endpoint, results[0], 0);
 
         return POTR_OK;
     }
@@ -809,8 +810,8 @@ static int udp_send_path(potr_context *ctx, potr_internal_tx_session *session, i
     for (k = 0U; k < n_packets; k++)
     {
         uint8_t *wire = ctx->send_batch_wire_buf + k * ctx->crypto_buf_size;
-        size_t wire_len = ctx->crypto_buf_size;
-        int result = potr_internal_packet_seal_for_context(ctx, session, &packets[k], wire, &wire_len);
+        size_t wire_size = ctx->crypto_buf_size;
+        int result = potr_internal_packet_seal_for_context(ctx, session, &packets[k], wire, &wire_size);
 
         if (result != POTR_OK)
         {
@@ -818,7 +819,7 @@ static int udp_send_path(potr_context *ctx, potr_internal_tx_session *session, i
         }
 
         datagrams[k].buf = wire;
-        datagrams[k].size = wire_len;
+        datagrams[k].size = wire_size;
         datagrams[k].endpoint = endpoint;
     }
 
@@ -1023,17 +1024,17 @@ static void send_packed_peer_mode(potr_context *ctx, potr_internal_payload_elem 
         for (;;)
         {
             uint8_t *packed_buf = ctx->send_batch_plain_buf + n_packets * stride;
-            size_t packed_len = 0U;
+            size_t packed_size = 0U;
             potr_internal_payload_elem next;
 
-            append_payload_elem(packed_buf, &packed_len, &cur);
+            append_payload_elem(packed_buf, &packed_size, &cur);
 
             if (!(cur.flags & POTR_FLAG_MORE_FRAG))
             {
-                pack_queued_entries(ctx, &target_peer_id, packed_buf, &packed_len, &n_dequeued);
+                pack_queued_entries(ctx, &target_peer_id, packed_buf, &packed_size, &n_dequeued);
             }
 
-            payload_lens[n_packets++] = packed_len;
+            payload_lens[n_packets++] = packed_size;
 
             if (n_packets >= batch_cap || potr_internal_send_queue_peek(&ctx->send_queue, &next) != POTR_OK ||
                 next.peer_id != target_peer_id || potr_internal_send_queue_try_pop(&ctx->send_queue, &cur) != POTR_OK)
@@ -1047,17 +1048,17 @@ static void send_packed_peer_mode(potr_context *ctx, potr_internal_payload_elem 
     else
     {
         uint8_t *packed_buf = ctx->send_wire_buf + POTR_PACKET_HEADER_SIZE;
-        size_t packed_len = 0U;
+        size_t packed_size = 0U;
 
-        append_payload_elem(packed_buf, &packed_len, first);
+        append_payload_elem(packed_buf, &packed_size, first);
 
         /* 同一ピア宛の追加エントリを即時パッキングする (pack_wait なし)。 */
         if (!(first->flags & POTR_FLAG_MORE_FRAG))
         {
-            pack_queued_entries(ctx, &target_peer_id, packed_buf, &packed_len, &n_dequeued);
+            pack_queued_entries(ctx, &target_peer_id, packed_buf, &packed_size, &n_dequeued);
         }
 
-        payload_lens[n_packets++] = packed_len;
+        payload_lens[n_packets++] = packed_size;
     }
 
     /*
@@ -1101,8 +1102,8 @@ static void send_packed_peer_mode(potr_context *ctx, potr_internal_payload_elem 
  * packed_buf へ詰める。暗号化時は認証タグの分を空けておく。詰めたエントリ数を *n_dequeued に加算する。
  * peer_id が NULL でない場合 (N:1 モード) は、そのピア宛てのエントリだけを詰める。
  */
-static void pack_queued_entries(potr_context *ctx, const potr_peer_id *peer_id, uint8_t *packed_buf, size_t *packed_len,
-                                int *n_dequeued)
+static void pack_queued_entries(potr_context *ctx, const potr_peer_id *peer_id, uint8_t *packed_buf,
+                                size_t *packed_size, int *n_dequeued)
 {
     potr_internal_payload_elem next;
 
@@ -1121,7 +1122,7 @@ static void pack_queued_entries(potr_context *ctx, const potr_peer_id *peer_id, 
             break;
         }
 
-        elem_size = POTR_PAYLOAD_ELEM_HDR_SIZE + (size_t)next.payload_len;
+        elem_size = POTR_PAYLOAD_ELEM_HDR_SIZE + (size_t)next.payload_size;
 
         if (ctx->service.encrypt_enabled)
         {
@@ -1132,7 +1133,7 @@ static void pack_queued_entries(potr_context *ctx, const potr_peer_id *peer_id, 
             crypto_tag_overhead = 0U;
         }
 
-        if (*packed_len + elem_size > (size_t)ctx->global.max_payload - crypto_tag_overhead)
+        if (*packed_size + elem_size > (size_t)ctx->global.max_payload - crypto_tag_overhead)
         {
             break;
         }
@@ -1142,7 +1143,7 @@ static void pack_queued_entries(potr_context *ctx, const potr_peer_id *peer_id, 
             break;
         }
 
-        append_payload_elem(packed_buf, packed_len, &next);
+        append_payload_elem(packed_buf, packed_size, &next);
         (*n_dequeued)++;
     }
 }
@@ -1182,16 +1183,16 @@ static int send_batch(potr_context *ctx, const potr_internal_payload_elem *first
     for (;;)
     {
         uint8_t *packed_buf = ctx->send_batch_plain_buf + n_packets * stride;
-        size_t packed_len = 0U;
+        size_t packed_size = 0U;
 
-        append_payload_elem(packed_buf, &packed_len, &cur);
+        append_payload_elem(packed_buf, &packed_size, &cur);
 
         if (!(cur.flags & POTR_FLAG_MORE_FRAG))
         {
-            pack_queued_entries(ctx, NULL, packed_buf, &packed_len, n_dequeued);
+            pack_queued_entries(ctx, NULL, packed_buf, &packed_size, n_dequeued);
         }
 
-        payload_lens[n_packets++] = packed_len;
+        payload_lens[n_packets++] = packed_size;
 
         if (n_packets >= batch_cap || potr_internal_send_queue_try_pop(&ctx->send_queue, &cur) != POTR_OK)
         {
@@ -1267,7 +1268,7 @@ static int defer_entry_if_blocked(potr_context *ctx, const potr_internal_payload
         return 0;
     }
 
-    node = (potr_internal_deferred_entry *)cplat_malloc(sizeof(*node) + (size_t)entry->payload_len);
+    node = (potr_internal_deferred_entry *)cplat_malloc(sizeof(*node) + (size_t)entry->payload_size);
     if (node == NULL)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
@@ -1280,8 +1281,8 @@ static int defer_entry_if_blocked(potr_context *ctx, const potr_internal_payload
     node->next = NULL;
     node->peer_id = entry->peer_id;
     node->flags = entry->flags;
-    node->payload_len = entry->payload_len;
-    memcpy(node + 1, entry->payload, entry->payload_len);
+    node->payload_size = entry->payload_size;
+    memcpy(node + 1, entry->payload, entry->payload_size);
 
     if (ctx->flow_deferred_tail != NULL)
     {
@@ -1331,13 +1332,13 @@ static void send_deferred_entry(potr_context *ctx, potr_internal_deferred_entry 
     potr_internal_payload_elem entry;
     potr_internal_peer_context *peer;
     uint8_t *packed_buf = ctx->send_wire_buf + POTR_PACKET_HEADER_SIZE;
-    size_t packed_len = 0;
+    size_t packed_size = 0;
 
     entry.peer_id = node->peer_id;
     entry.flags = node->flags;
-    entry.payload_len = node->payload_len;
+    entry.payload_size = node->payload_size;
     entry.payload = (uint8_t *)(node + 1);
-    append_payload_elem(packed_buf, &packed_len, &entry);
+    append_payload_elem(packed_buf, &packed_size, &entry);
 
     cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
     peer = potr_internal_peer_find_by_id(ctx, node->peer_id);
@@ -1353,7 +1354,7 @@ static void send_deferred_entry(potr_context *ctx, potr_internal_deferred_entry 
             }
         }
 
-        udp_flush_packets_peer(ctx, peer, packed_buf, 0U, &packed_len, 1U);
+        udp_flush_packets_peer(ctx, peer, packed_buf, 0U, &packed_size, 1U);
 
         if (cplat_atomic_load_i32(&peer->tx_session.exhausted, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
         {
@@ -1453,7 +1454,7 @@ static void flush_deferred_entries(potr_context *ctx, int drop_all)
         /* ピアごとの保留数を減らした後に総数を減らす。減算前の値は使わないため、戻り値は明示的に破棄する。 */
         (void)cplat_atomic_fetch_sub_i32(&ctx->flow_deferred_total, 1, CPLAT_MEMORY_ORDER_RELEASE);
 
-        cplat_secure_zero(node + 1, node->payload_len);
+        cplat_secure_zero(node + 1, node->payload_size);
         cplat_free(node);
         node = next;
     }
@@ -1669,7 +1670,7 @@ static void send_thread_func(void *arg)
         {
             /* packed_buf は send_wire_buf のヘッダー直後領域を直接使用する (ゼロ コピー)。 */
             uint8_t *packed_buf = ctx->send_wire_buf + POTR_PACKET_HEADER_SIZE;
-            size_t packed_len = 0;
+            size_t packed_size = 0;
             int n_dequeued = 1;
             int flush_result = POTR_OK;
 
@@ -1686,7 +1687,7 @@ static void send_thread_func(void *arg)
                 goto complete_packed;
             }
 
-            append_payload_elem(packed_buf, &packed_len, &first);
+            append_payload_elem(packed_buf, &packed_size, &first);
 
             /* MORE_FRAG エントリはパッキング不可のため、そのまま単体コンテナーとして送信する。 */
             if (!(first.flags & POTR_FLAG_MORE_FRAG))
@@ -1741,7 +1742,7 @@ static void send_thread_func(void *arg)
                             break; /* MORE_FRAG はパッキング不可 */
                         }
 
-                        elem_size = POTR_PAYLOAD_ELEM_HDR_SIZE + (size_t)next.payload_len;
+                        elem_size = POTR_PAYLOAD_ELEM_HDR_SIZE + (size_t)next.payload_size;
 
                         if (ctx->service.encrypt_enabled)
                         {
@@ -1752,7 +1753,7 @@ static void send_thread_func(void *arg)
                             crypto_tag_overhead = 0U;
                         }
 
-                        if (packed_len + elem_size > (size_t)ctx->global.max_payload - crypto_tag_overhead)
+                        if (packed_size + elem_size > (size_t)ctx->global.max_payload - crypto_tag_overhead)
                         {
                             break; /* 容量満杯: 即時送信してタイマー リセット */
                         }
@@ -1762,19 +1763,19 @@ static void send_thread_func(void *arg)
                             break; /* 競合防止 (通常発生しない) */
                         }
 
-                        append_payload_elem(packed_buf, &packed_len, &next);
+                        append_payload_elem(packed_buf, &packed_size, &next);
                         n_dequeued++;
                     }
                 }
                 else
                 {
                     /* パッキング待ちなし: キューにあるエントリを即時まとめる。 */
-                    pack_queued_entries(ctx, NULL, packed_buf, &packed_len, &n_dequeued);
+                    pack_queued_entries(ctx, NULL, packed_buf, &packed_size, &n_dequeued);
                 }
             }
 
             /* 外側パケットを構築して送信する。 */
-            flush_result = flush_packed(ctx, packed_len);
+            flush_result = flush_packed(ctx, packed_size);
 
         complete_packed:
             /* デキューした全エントリ分の inflight を減算する。送信できなかった場合は失敗を記録する。 */

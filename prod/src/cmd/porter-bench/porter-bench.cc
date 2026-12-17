@@ -124,18 +124,18 @@ namespace
 /* --- バッファーの大きさ [byte] --- */
 
 /** CSV の値を書式化するバッファーの大きさ [byte]。 */
-constexpr size_t kFormatValueBufBytes = 64U;
+constexpr size_t kFormatValueSize = 64U;
 /** CSV の params 列を書式化するバッファーの大きさ [byte]。 */
-constexpr size_t kParamsBufBytes = 256U;
+constexpr size_t kParamsSize = 256U;
 /** p4 のチェックポイントの列名の接尾辞 ("_c" とサイクル数) を書式化するバッファーの大きさ [byte]。 */
-constexpr size_t kCheckpointSuffixBytes = 32U;
+constexpr size_t kCheckpointSuffixSize = 32U;
 
-static_assert(kCheckpointSuffixBytes >= sizeof("_c4294967295"), "porter-bench: kCheckpointSuffixBytes too small");
+static_assert(kCheckpointSuffixSize >= sizeof("_c4294967295"), "porter-bench: kCheckpointSuffixSize too small");
 
 /* --- 計測用ペイロードの形式 --- */
 
 /** 計測用ペイロードのヘッダー長 [byte] (送信時刻 8、送信者の番号 4、通し番号 4)。--bytes の下限を兼ねる。 */
-constexpr size_t kPayloadHeaderBytes = 16U;
+constexpr size_t kPayloadHeaderSize = 16U;
 /** 計測用ペイロードで、送信者の番号 (4 [byte]) が始まる位置 [byte]。送信時刻 (uint64_t) の直後に置く。 */
 constexpr size_t kPayloadSenderIdOffset = sizeof(uint64_t);
 /** 計測用ペイロードで、通し番号 (4 [byte]) が始まる位置 [byte]。送信者の番号の直後に置く。 */
@@ -143,7 +143,7 @@ constexpr size_t kPayloadSeqOffset = kPayloadSenderIdOffset + sizeof(uint32_t);
 /** 計測用ペイロードのヘッダーの後ろに繰り返して入れる英大文字の文字数。 */
 constexpr size_t kAlphabetCount = 26U;
 
-static_assert(kPayloadHeaderBytes == kPayloadSeqOffset + sizeof(uint32_t),
+static_assert(kPayloadHeaderSize == kPayloadSeqOffset + sizeof(uint32_t),
               "porter-bench: payload header must end after the sequence number");
 static_assert(kAlphabetCount == static_cast<size_t>('Z' - 'A' + 1), "porter-bench: alphabet count mismatch");
 
@@ -169,9 +169,9 @@ constexpr uint32_t kBasePortMax = 60000U;
 /** --port の既定値 (ループバックの基準ポート番号)。 */
 constexpr uint16_t kDefaultBasePort = 19000U;
 /** --bytes の既定値 (p1、p2、p4、p5 のペイロード長 [byte])。 */
-constexpr size_t kDefaultPayloadBytes = 64U;
+constexpr size_t kDefaultPayloadSize = 64U;
 /** --bytes の既定値 (p3 のペイロード長 [byte])。 */
-constexpr size_t kP3DefaultBytes = 5000U;
+constexpr size_t kP3DefaultSize = 5000U;
 /** --count の既定値 (p1、p3、p5 の測定件数)。 */
 constexpr uint32_t kDefaultCountP1P3P5 = 10000U;
 /** --count の既定値 (p2 の測定件数)。 */
@@ -187,8 +187,8 @@ static_assert(kDefaultRuns >= 1U, "porter-bench: kDefaultRuns must be at least 1
 static_assert(kDefaultInflight >= 1U, "porter-bench: kDefaultInflight must be at least 1");
 static_assert(kDefaultBasePort >= 1U && kDefaultBasePort <= kBasePortMax,
               "porter-bench: kDefaultBasePort out of range");
-static_assert(kDefaultPayloadBytes >= kPayloadHeaderBytes, "porter-bench: kDefaultPayloadBytes too small");
-static_assert(kP3DefaultBytes >= kPayloadHeaderBytes, "porter-bench: kP3DefaultBytes too small");
+static_assert(kDefaultPayloadSize >= kPayloadHeaderSize, "porter-bench: kDefaultPayloadSize too small");
+static_assert(kP3DefaultSize >= kPayloadHeaderSize, "porter-bench: kP3DefaultSize too small");
 
 /* --- porter の設定値 --- */
 
@@ -674,7 +674,7 @@ struct RunMetrics
 
 static std::string format_value(double v)
 {
-    char buf[kFormatValueBufBytes];
+    char buf[kFormatValueSize];
     std::snprintf(buf, sizeof(buf), "%.3f", v);
     return std::string(buf);
 }
@@ -777,7 +777,7 @@ static uint32_t read_u32_le(const uint8_t *src)
 
 static void fill_payload_pattern(std::vector<uint8_t> &buf)
 {
-    for (size_t i = kPayloadHeaderBytes; i < buf.size(); ++i)
+    for (size_t i = kPayloadHeaderSize; i < buf.size(); ++i)
     {
         buf[i] = static_cast<uint8_t>('A' + (i % kAlphabetCount));
     }
@@ -826,12 +826,12 @@ static potr_global_config make_default_global()
     return g;
 }
 
-static void set_addr(char dst[POTR_MAX_ADDR_LEN], const char *ip)
+static void set_addr(char dst[POTR_ADDR_SIZE], const char *ip)
 {
-    std::memset(dst, 0, POTR_MAX_ADDR_LEN);
+    std::memset(dst, 0, POTR_ADDR_SIZE);
     if (ip != nullptr && ip[0] != '\0')
     {
-        std::snprintf(dst, POTR_MAX_ADDR_LEN, "%s", ip);
+        std::snprintf(dst, POTR_ADDR_SIZE, "%s", ip);
     }
 }
 
@@ -949,11 +949,11 @@ static const GlobalConfigField *find_global_config_field(const std::string &key)
 
 static bool parse_config_duration(const char *text, cplat_timespan *value_out)
 {
-    size_t text_length;
-    size_t suffix_length;
-    size_t number_length;
+    size_t text_len;
+    size_t suffix_len;
+    size_t number_len;
     size_t decimal_index;
-    size_t integer_length;
+    size_t integer_len;
     size_t fraction_length = 0U;
     size_t fraction_precision = 0U;
     size_t i;
@@ -971,28 +971,28 @@ static bool parse_config_duration(const char *text, cplat_timespan *value_out)
         return false;
     }
 
-    text_length = std::strlen(text);
-    if (text_length >= 2U && text[text_length - 2U] == 'm' && text[text_length - 1U] == 's')
+    text_len = std::strlen(text);
+    if (text_len >= 2U && text[text_len - 2U] == 'm' && text[text_len - 1U] == 's')
     {
-        suffix_length = 2U;
+        suffix_len = 2U;
         units_per_second = UINT64_C(1000);
         nanoseconds_per_unit = UINT64_C(1000000);
     }
-    else if (text_length >= 2U && text[text_length - 2U] == 'u' && text[text_length - 1U] == 's')
+    else if (text_len >= 2U && text[text_len - 2U] == 'u' && text[text_len - 1U] == 's')
     {
-        suffix_length = 2U;
+        suffix_len = 2U;
         units_per_second = UINT64_C(1000000);
         nanoseconds_per_unit = UINT64_C(1000);
     }
-    else if (text_length >= 2U && text[text_length - 2U] == 'n' && text[text_length - 1U] == 's')
+    else if (text_len >= 2U && text[text_len - 2U] == 'n' && text[text_len - 1U] == 's')
     {
-        suffix_length = 2U;
+        suffix_len = 2U;
         units_per_second = UINT64_C(1000000000);
         nanoseconds_per_unit = UINT64_C(1);
     }
-    else if (text_length >= 1U && text[text_length - 1U] == 's')
+    else if (text_len >= 1U && text[text_len - 1U] == 's')
     {
-        suffix_length = 1U;
+        suffix_len = 1U;
         units_per_second = UINT64_C(1);
         nanoseconds_per_unit = UINT64_C(1000000000);
     }
@@ -1001,13 +1001,13 @@ static bool parse_config_duration(const char *text, cplat_timespan *value_out)
         return false;
     }
 
-    number_length = text_length - suffix_length;
-    decimal_index = number_length;
-    for (i = 0U; i < number_length; i++)
+    number_len = text_len - suffix_len;
+    decimal_index = number_len;
+    for (i = 0U; i < number_len; i++)
     {
         if (text[i] == '.')
         {
-            if (decimal_index != number_length)
+            if (decimal_index != number_len)
             {
                 return false;
             }
@@ -1015,13 +1015,13 @@ static bool parse_config_duration(const char *text, cplat_timespan *value_out)
         }
     }
 
-    integer_length = decimal_index;
-    if (integer_length == 0U)
+    integer_len = decimal_index;
+    if (integer_len == 0U)
     {
         return false;
     }
 
-    for (i = 0U; i < integer_length; i++)
+    for (i = 0U; i < integer_len; i++)
     {
         unsigned int digit;
 
@@ -1047,9 +1047,9 @@ static bool parse_config_duration(const char *text, cplat_timespan *value_out)
         }
     }
 
-    if (decimal_index != number_length)
+    if (decimal_index != number_len)
     {
-        fraction_length = number_length - decimal_index - 1U;
+        fraction_length = number_len - decimal_index - 1U;
         if (fraction_length == 0U)
         {
             return false;
@@ -1224,7 +1224,7 @@ static constexpr const char *kP6DefaultMcastGroup = "239.0.0.1";
 static constexpr const char *kP6DefaultMcastIf = "127.0.0.1";
 static constexpr uint32_t kP6DefaultReceivers = 3U;
 static constexpr uint32_t kP6DefaultSlowReceivers = 0U;
-static constexpr size_t kP6DefaultBytes = 1000U;
+static constexpr size_t kP6DefaultSize = 1000U;
 static constexpr uint32_t kP6DefaultCount = 10000U;
 static constexpr uint32_t kP6DefaultWarmup = 1000U;
 static constexpr uint32_t kP6DefaultRunTimeoutS = 60U;
@@ -1245,7 +1245,7 @@ constexpr uint32_t kP7DefaultCbSleepMs = 1000U;
 /* 抑制を要求するしきい値 (既定 80%) から容量までの余裕が、max_message_size の既定値 (65,535 byte) 以上になる大きさにする。 */
 constexpr uint32_t kP7DefaultStalledCapacity = 1048576U;
 /** P7 のペイロード長 [byte]。 */
-constexpr size_t kP7DefaultBytes = 1000U;
+constexpr size_t kP7DefaultSize = 1000U;
 /** P7 の測定件数。 */
 constexpr uint32_t kP7DefaultCount = 10000U;
 /** P7 の測定から除く件数。 */
@@ -1262,8 +1262,8 @@ static_assert(kDefaultClients >= 1U && kDefaultClients <= kMaxClients, "porter-b
 static_assert(kP7DefaultStalledClients < kDefaultClients, "porter-bench: P7 needs a healthy client");
 static_assert(kP7DefaultCount > 0U && kP7DefaultWarmup <= UINT32_MAX - kP7DefaultCount,
               "porter-bench: invalid P7 sequence range");
-static_assert(kP7DefaultBytes >= kPayloadHeaderBytes, "porter-bench: P7 payload too small");
-static_assert(kP7DefaultStalledCapacity > kP7DefaultBytes, "porter-bench: P7 capacity too small");
+static_assert(kP7DefaultSize >= kPayloadHeaderSize, "porter-bench: P7 payload too small");
+static_assert(kP7DefaultStalledCapacity > kP7DefaultSize, "porter-bench: P7 capacity too small");
 static_assert(kP7DefaultCbSleepMs > 0U && kP7DefaultRunTimeoutS > 0U, "porter-bench: P7 waits must be positive");
 
 /* ===== コマンド ライン オプション ===== */
@@ -1384,7 +1384,7 @@ static void print_usage(const char *prog)
         "  --out <path>                Write CSV to file instead of stdout\n"
         "  --no-header                 Omit CSV header row\n"
         "  --trace-level <none|error|warning|info|debug>  Porter stderr trace level (default: warning)\n",
-        prog, kPayloadHeaderBytes, kDefaultPayloadBytes, kP3DefaultBytes, kP6DefaultBytes, kP7DefaultBytes,
+        prog, kPayloadHeaderSize, kDefaultPayloadSize, kP3DefaultSize, kP6DefaultSize, kP7DefaultSize,
         static_cast<unsigned>(kDefaultThreads), static_cast<unsigned>(kDefaultCountP1P3P5),
         static_cast<unsigned>(kP2DefaultCount), static_cast<unsigned>(kP4DefaultCycles),
         static_cast<unsigned>(kP6DefaultCount), kP7DefaultCount, static_cast<unsigned>(kDefaultRuns),
@@ -1428,7 +1428,7 @@ struct P1Context
 
 static P1Context *s_p1_context = nullptr;
 
-static void p1_receiver_cb(int64_t service_id, potr_peer_id peer_id, potr_event event, const void *data, size_t len)
+static void p1_receiver_cb(int64_t service_id, potr_peer_id peer_id, potr_event event, const void *data, size_t size)
 {
     const uint64_t rx_ns = mono_now_ns();
     P1Context *ctx = s_p1_context;
@@ -1463,7 +1463,7 @@ static void p1_receiver_cb(int64_t service_id, potr_peer_id peer_id, potr_event 
         return;
     }
 
-    if (data == nullptr || len < kPayloadHeaderBytes)
+    if (data == nullptr || size < kPayloadHeaderSize)
     {
         return;
     }
@@ -1554,10 +1554,10 @@ static bool run_p1_or_p5(const Options &opt, std::vector<RunMetrics> *out_runs, 
         std::fprintf(stderr, "Invalid --flags: %s\n", opt.flags.c_str());
         return false;
     }
-    const size_t bytes = (opt.bytes > 0U) ? opt.bytes : kDefaultPayloadBytes;
-    if (bytes < kPayloadHeaderBytes)
+    const size_t bytes = (opt.bytes > 0U) ? opt.bytes : kDefaultPayloadSize;
+    if (bytes < kPayloadHeaderSize)
     {
-        std::fprintf(stderr, "--bytes must be >= %zu\n", kPayloadHeaderBytes);
+        std::fprintf(stderr, "--bytes must be >= %zu\n", kPayloadHeaderSize);
         return false;
     }
     const uint32_t count = (opt.count > 0U) ? opt.count : kDefaultCountP1P3P5;
@@ -1566,7 +1566,7 @@ static bool run_p1_or_p5(const Options &opt, std::vector<RunMetrics> *out_runs, 
     const uint32_t inflight = (opt.inflight > 0U) ? opt.inflight : kDefaultInflight;
 
     {
-        char pbuf[kParamsBufBytes];
+        char pbuf[kParamsSize];
         if (is_tcp)
         {
             std::snprintf(pbuf, sizeof(pbuf), "tcp_type=%s;bytes=%zu;flags=%s;threads=%u;count=%u;warmup=%u",
@@ -1996,7 +1996,7 @@ static void p2_abort(P2Context *ctx, const std::string &reason)
     }
 }
 
-static int p2_send_reply_retry(potr_context *srv, potr_peer_id peer_id, const void *data, size_t len)
+static int p2_send_reply_retry(potr_context *srv, potr_peer_id peer_id, const void *data, size_t size)
 {
     int retry = 0;
     for (;;)
@@ -2006,7 +2006,7 @@ static int p2_send_reply_retry(potr_context *srv, potr_peer_id peer_id, const vo
         {
             return POTR_ERR_CANCELED;
         }
-        const int rc = potr_service_send(srv, peer_id, data, len, 0);
+        const int rc = potr_service_send(srv, peer_id, data, size, 0);
         if (rc == POTR_OK)
         {
             return POTR_OK;
@@ -2033,7 +2033,7 @@ static int p2_send_reply_retry(potr_context *srv, potr_peer_id peer_id, const vo
     }
 }
 
-static void p2_server_cb(int64_t /*service_id*/, potr_peer_id peer_id, potr_event event, const void *data, size_t len)
+static void p2_server_cb(int64_t /*service_id*/, potr_peer_id peer_id, potr_event event, const void *data, size_t size)
 {
     P2Context *ctx = s_p2_context;
     if (ctx == nullptr)
@@ -2058,14 +2058,14 @@ static void p2_server_cb(int64_t /*service_id*/, potr_peer_id peer_id, potr_even
         }
         return;
     }
-    if (data == nullptr || len == 0U || ctx->closing.load(std::memory_order_acquire) ||
+    if (data == nullptr || size == 0U || ctx->closing.load(std::memory_order_acquire) ||
         ctx->aborted.load(std::memory_order_acquire))
     {
         return;
     }
     if (ctx->cb_reply_mode)
     {
-        const int rc = p2_send_reply_retry(ctx->server, peer_id, data, len);
+        const int rc = p2_send_reply_retry(ctx->server, peer_id, data, size);
         if (rc != POTR_OK && !ctx->closing.load(std::memory_order_acquire) &&
             !ctx->aborted.load(std::memory_order_acquire))
         {
@@ -2079,7 +2079,7 @@ static void p2_server_cb(int64_t /*service_id*/, potr_peer_id peer_id, potr_even
         P2ReplyItem item;
         item.peer_id = peer_id;
         const uint8_t *p = static_cast<const uint8_t *>(data);
-        item.data.assign(p, p + len);
+        item.data.assign(p, p + size);
         {
             std::lock_guard<std::mutex> lk(ctx->q_mtx);
             ctx->q.push_back(std::move(item));
@@ -2089,7 +2089,7 @@ static void p2_server_cb(int64_t /*service_id*/, potr_peer_id peer_id, potr_even
 }
 
 static void p2_client_cb(int64_t /*service_id*/, potr_peer_id /*peer_id*/, potr_event event, const void *data,
-                         size_t len)
+                         size_t size)
 {
     const uint64_t rx_ns = mono_now_ns();
     P2Context *ctx = s_p2_context;
@@ -2114,7 +2114,7 @@ static void p2_client_cb(int64_t /*service_id*/, potr_peer_id /*peer_id*/, potr_
         }
         return;
     }
-    if (data == nullptr || len < kPayloadHeaderBytes || ctx->closing.load(std::memory_order_acquire) ||
+    if (data == nullptr || size < kPayloadHeaderSize || ctx->closing.load(std::memory_order_acquire) ||
         ctx->aborted.load(std::memory_order_acquire))
     {
         return;
@@ -2148,10 +2148,10 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         std::fprintf(stderr, "Invalid --reply-mode: %s (expected cb or ext)\n", opt.reply_mode.c_str());
         return false;
     }
-    const size_t bytes = (opt.bytes > 0U) ? opt.bytes : kDefaultPayloadBytes;
-    if (bytes < kPayloadHeaderBytes)
+    const size_t bytes = (opt.bytes > 0U) ? opt.bytes : kDefaultPayloadSize;
+    if (bytes < kPayloadHeaderSize)
     {
-        std::fprintf(stderr, "--bytes must be >= %zu\n", kPayloadHeaderBytes);
+        std::fprintf(stderr, "--bytes must be >= %zu\n", kPayloadHeaderSize);
         return false;
     }
     const uint32_t count = (opt.count > 0U) ? opt.count : kP2DefaultCount;
@@ -2166,7 +2166,7 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
     const bool cb_mode = (opt.reply_mode == "cb");
 
     {
-        char pbuf[kParamsBufBytes];
+        char pbuf[kParamsSize];
         std::snprintf(pbuf, sizeof(pbuf), "bytes=%zu;reply=%s;clients=%u;count=%u;warmup=%u", bytes,
                       opt.reply_mode.c_str(), opt.clients, count, warmup);
         *out_params = pbuf;
@@ -2669,11 +2669,11 @@ struct P3Context
 static P3Context *s_p3_context = nullptr;
 
 static void p3_receiver_cb(int64_t /*service_id*/, potr_peer_id /*peer_id*/, potr_event event, const void *data,
-                           size_t len)
+                           size_t size)
 {
     const uint64_t rx_ns = mono_now_ns();
     P3Context *ctx = s_p3_context;
-    if (ctx == nullptr || event != POTR_EVENT_DATA || data == nullptr || len < kPayloadHeaderBytes)
+    if (ctx == nullptr || event != POTR_EVENT_DATA || data == nullptr || size < kPayloadHeaderSize)
     {
         return;
     }
@@ -2711,10 +2711,10 @@ static void p3_receiver_cb(int64_t /*service_id*/, potr_peer_id /*peer_id*/, pot
 
 static bool run_p3(const Options &opt, std::vector<RunMetrics> *out_runs, std::string *out_params)
 {
-    const size_t bytes = (opt.bytes > 0U) ? opt.bytes : kP3DefaultBytes;
-    if (bytes < kPayloadHeaderBytes)
+    const size_t bytes = (opt.bytes > 0U) ? opt.bytes : kP3DefaultSize;
+    if (bytes < kPayloadHeaderSize)
     {
-        std::fprintf(stderr, "--bytes must be >= %zu\n", kPayloadHeaderBytes);
+        std::fprintf(stderr, "--bytes must be >= %zu\n", kPayloadHeaderSize);
         return false;
     }
     const uint32_t count = (opt.count > 0U) ? opt.count : kDefaultCountP1P3P5;
@@ -2722,7 +2722,7 @@ static bool run_p3(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
     const uint32_t cb_sleep_ms = opt.cb_sleep_ms;
 
     {
-        char pbuf[kParamsBufBytes];
+        char pbuf[kParamsSize];
         std::snprintf(pbuf, sizeof(pbuf), "bytes=%zu;count=%u;warmup=%u;cb_sleep_ms=%u", bytes, count, warmup,
                       cb_sleep_ms);
         *out_params = pbuf;
@@ -2966,7 +2966,8 @@ struct P4Context
 
 static P4Context *s_p4_context = nullptr;
 
-static void p4_recv_cb(int64_t /*service_id*/, potr_peer_id /*peer_id*/, potr_event event, const void *data, size_t len)
+static void p4_recv_cb(int64_t /*service_id*/, potr_peer_id /*peer_id*/, potr_event event, const void *data,
+                       size_t size)
 {
     P4Context *ctx = s_p4_context;
     if (ctx == nullptr)
@@ -2979,7 +2980,7 @@ static void p4_recv_cb(int64_t /*service_id*/, potr_peer_id /*peer_id*/, potr_ev
         ctx->recv_connected = true;
         ctx->cv.notify_all();
     }
-    else if (event == POTR_EVENT_DATA && data != nullptr && len >= kPayloadHeaderBytes)
+    else if (event == POTR_EVENT_DATA && data != nullptr && size >= kPayloadHeaderSize)
     {
         const uint32_t seq = read_u32_le(static_cast<const uint8_t *>(data) + kPayloadSeqOffset);
         std::lock_guard<std::mutex> lk(ctx->mtx);
@@ -3016,17 +3017,17 @@ static bool run_p4(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
     }
     const bool is_tcp = (opt.proto == "tcp");
     const bool tcp_bidir = (opt.tcp_type == "bidir");
-    const size_t bytes = (opt.bytes > 0U) ? opt.bytes : kDefaultPayloadBytes;
-    if (bytes < kPayloadHeaderBytes)
+    const size_t bytes = (opt.bytes > 0U) ? opt.bytes : kDefaultPayloadSize;
+    if (bytes < kPayloadHeaderSize)
     {
-        std::fprintf(stderr, "--bytes must be >= %zu\n", kPayloadHeaderBytes);
+        std::fprintf(stderr, "--bytes must be >= %zu\n", kPayloadHeaderSize);
         return false;
     }
     const uint32_t cycles = (opt.count > 0U) ? opt.count : kP4DefaultCycles;
     const uint32_t warmup = (opt.warmup != UINT32_MAX) ? opt.warmup : kP4DefaultWarmup;
 
     {
-        char pbuf[kParamsBufBytes];
+        char pbuf[kParamsSize];
         if (is_tcp)
         {
             std::snprintf(pbuf, sizeof(pbuf), "proto=tcp;tcp_type=%s;bytes=%zu;cycles=%u;warmup=%u",
@@ -3241,7 +3242,7 @@ static bool run_p4(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
 
         for (const auto &cp : checkpoints)
         {
-            char suffix[kCheckpointSuffixBytes];
+            char suffix[kCheckpointSuffixSize];
             std::snprintf(suffix, sizeof(suffix), "_c%u", cp.cycle);
             rm.add(std::string("rss_inc_bytes") + suffix, cp.rss_inc);
             rm.add(std::string("priv_inc_bytes") + suffix, cp.priv_inc);
@@ -3284,7 +3285,7 @@ struct P6Context
 static P6Context *s_p6_context = nullptr;
 
 static void p6_receiver_cb_at(uint32_t idx, int64_t /*service_id*/, potr_peer_id /*peer_id*/, potr_event event,
-                              const void *data, size_t len)
+                              const void *data, size_t size)
 {
     const uint64_t rx_ns = mono_now_ns();
     P6Context *ctx = s_p6_context;
@@ -3313,7 +3314,7 @@ static void p6_receiver_cb_at(uint32_t idx, int64_t /*service_id*/, potr_peer_id
         return;
     }
 
-    if (event != POTR_EVENT_DATA || data == nullptr || len < 16U)
+    if (event != POTR_EVENT_DATA || data == nullptr || size < 16U)
     {
         return;
     }
@@ -3370,9 +3371,9 @@ static void p6_receiver_cb_at(uint32_t idx, int64_t /*service_id*/, potr_peer_id
 /* potr_recv_fn は利用者データを持たないため、受信者番号ごとのコールバックをコンパイル時に生成する。 */
 template <size_t Index>
 static void p6_receiver_cb_thunk(int64_t service_id, potr_peer_id peer_id, potr_event event, const void *data,
-                                 size_t len)
+                                 size_t size)
 {
-    p6_receiver_cb_at(static_cast<uint32_t>(Index), service_id, peer_id, event, data, len);
+    p6_receiver_cb_at(static_cast<uint32_t>(Index), service_id, peer_id, event, data, size);
 }
 
 template <size_t... Is>
@@ -3385,7 +3386,7 @@ static constexpr auto kP6Callbacks = make_p6_callbacks(std::make_index_sequence<
 
 static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::string *out_params)
 {
-    const size_t bytes = (opt.bytes > 0U) ? opt.bytes : kP6DefaultBytes;
+    const size_t bytes = (opt.bytes > 0U) ? opt.bytes : kP6DefaultSize;
     if (bytes < 16U)
     {
         std::fprintf(stderr, "--bytes must be >= 16\n");
@@ -3417,15 +3418,15 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         return false;
     }
 
-    if (opt.mcast_group.empty() || opt.mcast_group.size() >= POTR_MAX_ADDR_LEN || opt.mcast_if.empty() ||
-        opt.mcast_if.size() >= POTR_MAX_ADDR_LEN)
+    if (opt.mcast_group.empty() || opt.mcast_group.size() >= POTR_ADDR_SIZE || opt.mcast_if.empty() ||
+        opt.mcast_if.size() >= POTR_ADDR_SIZE)
     {
         std::fprintf(stderr, "Invalid --mcast-group or --mcast-if\n");
         return false;
     }
 
     {
-        char pbuf[kParamsBufBytes];
+        char pbuf[kParamsSize];
         std::snprintf(pbuf, sizeof(pbuf), "receivers=%u;slow_receivers=%u;bytes=%zu;count=%u;warmup=%u", receivers,
                       slow_receivers, bytes, count, warmup);
         *out_params = pbuf;
@@ -3833,7 +3834,7 @@ struct P7Context
 
 static P7Context *s_p7_context = nullptr;
 
-static void p7_server_cb(int64_t /*service_id*/, potr_peer_id peer_id, potr_event event, const void *data, size_t len)
+static void p7_server_cb(int64_t /*service_id*/, potr_peer_id peer_id, potr_event event, const void *data, size_t size)
 {
     P7Context *ctx = s_p7_context;
     if (ctx == nullptr)
@@ -3856,7 +3857,7 @@ static void p7_server_cb(int64_t /*service_id*/, potr_peer_id peer_id, potr_even
         }
         ctx->state_cv.notify_all();
     }
-    else if (event == POTR_EVENT_DATA && data != nullptr && len >= kPayloadHeaderBytes)
+    else if (event == POTR_EVENT_DATA && data != nullptr && size >= kPayloadHeaderSize)
     {
         /* 接続順に依存せず、クライアントが通知した番号をサーバー側のピア ID と対応付ける。 */
         const uint8_t *payload = static_cast<const uint8_t *>(data);
@@ -3894,7 +3895,7 @@ static void p7_server_cb(int64_t /*service_id*/, potr_peer_id peer_id, potr_even
     }
 }
 
-static void p7_client_cb_at(uint32_t idx, potr_event event, const void *data, size_t len)
+static void p7_client_cb_at(uint32_t idx, potr_event event, const void *data, size_t size)
 {
     const uint64_t rx_ns = mono_now_ns();
     P7Context *ctx = s_p7_context;
@@ -3928,7 +3929,7 @@ static void p7_client_cb_at(uint32_t idx, potr_event event, const void *data, si
         return;
     }
 
-    if (event != POTR_EVENT_DATA || data == nullptr || len < kPayloadHeaderBytes)
+    if (event != POTR_EVENT_DATA || data == nullptr || size < kPayloadHeaderSize)
     {
         return;
     }
@@ -3959,9 +3960,9 @@ static void p7_client_cb_at(uint32_t idx, potr_event event, const void *data, si
 /* P6 と同じく、利用者データを渡せない公開コールバックをクライアント番号ごとに生成する。 */
 template <size_t Index>
 static void p7_client_cb_thunk(int64_t /*service_id*/, potr_peer_id /*peer_id*/, potr_event event, const void *data,
-                               size_t len)
+                               size_t size)
 {
-    p7_client_cb_at(static_cast<uint32_t>(Index), event, data, len);
+    p7_client_cb_at(static_cast<uint32_t>(Index), event, data, size);
 }
 
 template <size_t... Is>
@@ -3977,7 +3978,7 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
     size_t bytes = opt.bytes;
     if (bytes == 0U)
     {
-        bytes = kP7DefaultBytes;
+        bytes = kP7DefaultSize;
     }
     uint32_t count = opt.count;
     if (count == 0U)
@@ -3989,9 +3990,9 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
     {
         warmup = kP7DefaultWarmup;
     }
-    if (bytes < kPayloadHeaderBytes || warmup > UINT32_MAX - count)
+    if (bytes < kPayloadHeaderSize || warmup > UINT32_MAX - count)
     {
-        std::fprintf(stderr, "P7 requires bytes >= %zu and warmup + count <= UINT32_MAX\n", kPayloadHeaderBytes);
+        std::fprintf(stderr, "P7 requires bytes >= %zu and warmup + count <= UINT32_MAX\n", kPayloadHeaderSize);
         return false;
     }
     int send_flags = 0;

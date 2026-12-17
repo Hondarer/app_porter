@@ -340,7 +340,7 @@ static void reset_connection_state(potr_context *ctx)
     uint32_t next_seq;
 
     ctx->peer_session_known = 0;
-    ctx->frag_buf_len = 0;
+    ctx->frag_buf_size = 0;
     ctx->frag_count = 0U;
     ctx->frag_compressed = 0;
     ctx->pending_fin = 0;
@@ -406,7 +406,7 @@ static void reset_all_paths_disconnected(potr_context *ctx)
 
     ctx->peer_session_known = 0;
     memset(&ctx->replay_window, 0, sizeof(ctx->replay_window));
-    ctx->frag_buf_len = 0;
+    ctx->frag_buf_size = 0;
     ctx->frag_count = 0U;
     ctx->frag_compressed = 0;
     ctx->pending_fin = 0;
@@ -1024,7 +1024,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
                     }
                 }
 
-                reset_connection_state(ctx); /* peer_session_known = 0, frag_buf_len = 0 */
+                reset_connection_state(ctx); /* peer_session_known = 0, frag_buf_size = 0 */
                 ctx->tcp_accepted_session_id = pkt.session_id;
                 session_ts_from_hdr(pkt.session_tv_sec, pkt.session_tv_nsec, &ctx->tcp_accepted_session_ts);
                 ctx->tcp_accepted_session_known = 1;

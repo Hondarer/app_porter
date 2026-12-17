@@ -58,7 +58,7 @@
     0x0010U /**< 正常終了通知パケットであることを示すフラグ。送信者が potr_service_close 時に送出し、受信者は即座に DISCONNECTED へ遷移します。ペイロードなし。 */
 #define POTR_FLAG_ENCRYPTED \
     0x0020U /**< AES-256-GCM 認証タグが付与されていることを示す外側パケット フラグ。\n
-                                       *   POTR_FLAG_DATA と組み合わせる場合: [ヘッダー][暗号文: packed_len B][GCM 認証タグ: 16B]。\n
+                                       *   POTR_FLAG_DATA と組み合わせる場合: [ヘッダー][暗号文: packed_size B][GCM 認証タグ: 16B]。\n
                                        *   POTR_FLAG_PING と組み合わせる場合: [ヘッダー][暗号文: POTR_MAX_PATH B][GCM 認証タグ: 16B]。\n
                                        *   その他 (NACK/REJECT/FIN/FIN_ACK): ペイロードなし (平文 0B) の GCM 認証タグのみ (16B)。\n
                                        *   いずれの場合も 88 [byte] のヘッダー全体が AAD として認証されます。\n
@@ -169,7 +169,7 @@
  *  @ingroup        POTR_LIMIT
  *  @{
  */
-#define POTR_MAX_ADDR_LEN 64U /**< アドレス文字列の最大長 (バイト、終端 NUL を含む)。 */
+#define POTR_ADDR_SIZE 64U /**< アドレス文字列の最大長 (バイト、終端 NUL を含む)。 */
 #define POTR_UDP_MAX_DATAGRAM_PAYLOAD \
     65507U                               /**< IPv4 UDP データグラムの最大ペイロード長 [byte]。65535 - IP20 - UDP8。 */
 #define POTR_PACKET_HEADER_WIRE_SIZE 88U /**< 外側パケットのワイヤー ヘッダー長 [byte]。 */
@@ -185,7 +185,7 @@
 #define POTR_SEND_QUEUE_DEPTH \
     1024U /**< 非同期送信キューの最大エントリ数のデフォルト値。設定ファイルの send_queue_depth で変更可能。メッセージがフラグメント化される場合、1 メッセージが複数エントリを占有します。 */
 #define POTR_PAYLOAD_ELEM_HDR_SIZE \
-    6U /**< パック コンテナー内ペイロード エレメントのヘッダー サイズ [byte]。flags (2): POTR_FLAG_MORE_FRAG / POTR_FLAG_COMPRESSED を格納 + payload_len (4): uint32_t (NBO)。通番は外側パケットで管理するためペイロード エレメントには含まない。 */
+    6U /**< パック コンテナー内ペイロード エレメントのヘッダー サイズ [byte]。flags (2): POTR_FLAG_MORE_FRAG / POTR_FLAG_COMPRESSED を格納 + payload_size (4): uint32_t (NBO)。通番は外側パケットで管理するためペイロード エレメントには含まない。 */
 #define POTR_MAX_PATH       8U /**< マルチパスの最大パス数。 */
 #define POTR_MAX_PATH_GROUP 4U /**< 経路の優先グループ番号の最大値。番号が小さいほど優先度が高い。 */
 /** @} */

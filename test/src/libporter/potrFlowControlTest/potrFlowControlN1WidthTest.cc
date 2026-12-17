@@ -62,8 +62,8 @@ const uint8_t kSuppress = (uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS;
 const uint8_t kResume = (uint8_t)POTR_FLOW_CONTROL_STATE_RESUME;
 const uint8_t kQuery = (uint8_t)POTR_FLOW_CONTROL_STATE_QUERY;
 // max_payload=1400 の 1 パケットの見積もり = 2 * (88 + 1400 + 16) + 2048 = 5056 [byte]
-const size_t kPacketEstimateBytes = 2U * ((size_t)POTR_PACKET_HEADER_WIRE_SIZE + 1400U + (size_t)POTR_CRYPTO_TAG_SIZE) +
-                                    (size_t)POTR_FLOW_RECEIVE_BUFFER_OVERHEAD;
+const size_t kPacketEstimateSize = 2U * ((size_t)POTR_PACKET_HEADER_WIRE_SIZE + 1400U + (size_t)POTR_CRYPTO_TAG_SIZE) +
+                                   (size_t)POTR_FLOW_RECEIVE_BUFFER_OVERHEAD;
 const uint32_t kPeerSessionBase = 0x100U; // ピアごとの相手セッション識別子の基準値
 
 struct SentRecord
@@ -152,7 +152,7 @@ class potrFlowControlN1WidthTest : public Test
                     payload[0] = state;
                     memset(packet, 0, POTR_PACKET_HEADER_SIZE);
                     packet->payload = payload;
-                    packet->payload_len = cplat_hton16((uint16_t)POTR_FLOW_CONTROL_PAYLOAD_SIZE);
+                    packet->payload_size = cplat_hton16((uint16_t)POTR_FLOW_CONTROL_PAYLOAD_SIZE);
                     return POTR_OK;
                 }); // [状態] - 宛先ピア・状態・送出上限を記録し、封緘できる最小のパケットを組み立てる。
 
@@ -227,10 +227,10 @@ class potrFlowControlN1WidthTest : public Test
         cplat_local_lock_unlock(ctx.peers_mutex);
     }
 
-    int admit(potr_peer_id peer_id, size_t len)
+    int admit(potr_peer_id peer_id, size_t size)
     {
         (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
-        int ret = potr_internal_flow_control_admit(&ctx, peer_id, kPeerSessionBase + peer_id, &sender_ts, len);
+        int ret = potr_internal_flow_control_admit(&ctx, peer_id, kPeerSessionBase + peer_id, &sender_ts, size);
         cplat_local_lock_unlock(ctx.peers_mutex);
         return ret;
     }
@@ -244,7 +244,7 @@ class potrFlowControlN1WidthTest : public Test
         pkt.session_tv_sec = (int64_t)sender_ts.tv_sec;
         pkt.session_tv_nsec = (int32_t)sender_ts.tv_nsec;
         pkt.payload = payload;
-        pkt.payload_len = POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE;
+        pkt.payload_size = POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE;
 
         (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
         potr_internal_peer_context *peer = peers.count(peer_id) ? peers[peer_id].get() : nullptr;
@@ -365,7 +365,7 @@ TEST_F(potrFlowControlN1WidthTest, increasing_active_senders_never_shrinks_notif
 TEST_F(potrFlowControlN1WidthTest, turn_mode_slot_limit_remaining_and_fair_order)
 {
     // Arrange
-    buffer_size = kPacketEstimateBytes * 8U; // 全体の幅 8 -> 同時枠数 = 8 ÷ 4 = 2
+    buffer_size = kPacketEstimateSize * 8U; // 全体の幅 8 -> 同時枠数 = 8 ÷ 4 = 2
     for (potr_peer_id id = 1U; id <= 4U; id++)
     {
         add_peer(id);
@@ -439,7 +439,7 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_slot_limit_remaining_and_fair_order
 TEST_F(potrFlowControlN1WidthTest, turn_mode_idle_holder_keeps_budget_until_disconnect)
 {
     // Arrange
-    buffer_size = kPacketEstimateBytes * 2U; // 計算幅 2 -> 全体の幅の下限 4 -> 同時枠数 = 4 ÷ 4 = 1
+    buffer_size = kPacketEstimateSize * 2U; // 計算幅 2 -> 全体の幅の下限 4 -> 同時枠数 = 4 ÷ 4 = 1
     add_peer(1U);
     add_peer(2U);
     add_peer(3U);
@@ -488,7 +488,7 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_idle_holder_keeps_budget_until_disc
 TEST_F(potrFlowControlN1WidthTest, turn_mode_disconnect_immediately_grants_next_waiting_peer)
 {
     // Arrange
-    buffer_size = kPacketEstimateBytes * 4U; // 全体の幅 4 -> 同時枠数 1
+    buffer_size = kPacketEstimateSize * 4U; // 全体の幅 4 -> 同時枠数 1
     add_peer(1U);
     add_peer(2U);
     add_peer(3U);
@@ -515,7 +515,7 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_disconnect_immediately_grants_next_
 TEST_F(potrFlowControlN1WidthTest, mode_switch_over_quota_and_return_to_normal_via_tick)
 {
     // Arrange
-    buffer_size = kPacketEstimateBytes * 8U; // 全体の幅 8 -> 同時枠数 2
+    buffer_size = kPacketEstimateSize * 8U; // 全体の幅 8 -> 同時枠数 2
     add_peer(1U);
     add_peer(2U);
     add_peer(3U);
@@ -571,7 +571,7 @@ TEST_F(potrFlowControlN1WidthTest, mode_switch_over_quota_and_return_to_normal_v
 TEST_F(potrFlowControlN1WidthTest, turn_mode_initial_width_data_and_capacity_limit)
 {
     // Arrange
-    buffer_size = kPacketEstimateBytes * 4U; // 全体の幅 4 -> 同時枠数 1
+    buffer_size = kPacketEstimateSize * 4U; // 全体の幅 4 -> 同時枠数 1
     ctx.flow_control_config.capacity = 10000U;
     ctx.flow_control_config.suppress_percent = 80U; // 要求のしきい値 = 8000
     ctx.flow_control_config.resume_percent = 50U;
@@ -651,7 +651,7 @@ TEST_F(potrFlowControlN1WidthTest, disabled_receive_buffer_skips_n1_distribution
 TEST_F(potrFlowControlN1WidthTest, turn_mode_newly_active_peer_gets_grant_when_slot_available)
 {
     // Arrange
-    buffer_size = kPacketEstimateBytes * 8U; // 全体の幅 8 -> 同時枠数 2
+    buffer_size = kPacketEstimateSize * 8U; // 全体の幅 8 -> 同時枠数 2
     for (potr_peer_id id = 1U; id <= 4U; id++)
     {
         add_peer(id);
@@ -689,7 +689,7 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_newly_active_peer_gets_grant_when_s
 TEST_F(potrFlowControlN1WidthTest, failed_turn_grant_retries_on_query)
 {
     // Arrange
-    buffer_size = kPacketEstimateBytes * 2U;
+    buffer_size = kPacketEstimateSize * 2U;
     add_peer(1U);
     add_peer(2U);
     add_peer(3U);
@@ -725,7 +725,7 @@ TEST_F(potrFlowControlN1WidthTest, failed_turn_grant_retries_on_query)
 TEST_F(potrFlowControlN1WidthTest, failed_turn_grant_retries_on_tick)
 {
     // Arrange
-    buffer_size = kPacketEstimateBytes * 2U;
+    buffer_size = kPacketEstimateSize * 2U;
     add_peer(1U);
     add_peer(2U);
     add_peer(3U);
@@ -761,7 +761,7 @@ TEST_F(potrFlowControlN1WidthTest, failed_turn_grant_retries_on_tick)
 TEST_F(potrFlowControlN1WidthTest, failed_turn_grant_retries_on_data)
 {
     // Arrange
-    buffer_size = kPacketEstimateBytes * 2U;
+    buffer_size = kPacketEstimateSize * 2U;
     add_peer(1U);
     add_peer(2U);
     add_peer(3U);
@@ -799,7 +799,7 @@ TEST_F(potrFlowControlN1WidthTest, failed_turn_grant_retries_on_data)
 TEST_F(potrFlowControlN1WidthTest, turn_mode_refills_on_exhaustion_including_half_remaining_and_skips_when_full)
 {
     // Arrange
-    buffer_size = kPacketEstimateBytes * 10U; // 全体の幅 10 (送信中 3 でピアごとの幅 3 < 4 -> 順番の許可)
+    buffer_size = kPacketEstimateSize * 10U; // 全体の幅 10 (送信中 3 でピアごとの幅 3 < 4 -> 順番の許可)
     add_peer(1U);
     add_peer(2U);
     add_peer(3U);
@@ -852,7 +852,7 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_refills_on_exhaustion_including_hal
 TEST_F(potrFlowControlN1WidthTest, turn_mode_expired_idle_grant_excluded_and_dispatched_on_tick)
 {
     // Arrange
-    buffer_size = kPacketEstimateBytes * 6U; // 全体の幅 6 (送信中 2 以上でピアごとの幅 <= 3 < 4 -> 順番の許可)
+    buffer_size = kPacketEstimateSize * 6U; // 全体の幅 6 (送信中 2 以上でピアごとの幅 <= 3 < 4 -> 順番の許可)
     add_peer(1U);
     add_peer(2U);
     add_peer(3U);
@@ -925,7 +925,7 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_expired_idle_grant_excluded_and_dis
 TEST_F(potrFlowControlN1WidthTest, turn_mode_no_data_peer_grant_expires_from_notification)
 {
     // Arrange
-    buffer_size = kPacketEstimateBytes * 4U;
+    buffer_size = kPacketEstimateSize * 4U;
     add_peer(1U);
     add_peer(2U);
     add_peer(3U);
@@ -1001,7 +1001,7 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_no_data_peer_grant_expires_from_not
 TEST_F(potrFlowControlN1WidthTest, turn_mode_counts_advanced_piggyback_until_notification_lifetime)
 {
     // Arrange
-    buffer_size = kPacketEstimateBytes * 4U;
+    buffer_size = kPacketEstimateSize * 4U;
     add_peer(1U);
     add_peer(2U);
     add_peer(3U);
@@ -1056,7 +1056,7 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_counts_advanced_piggyback_until_not
 TEST_F(potrFlowControlN1WidthTest, pending_piggyback_reserves_width_and_failure_releases_it)
 {
     // Arrange
-    buffer_size = kPacketEstimateBytes * 6U;
+    buffer_size = kPacketEstimateSize * 6U;
     add_peer(1U);
     add_peer(2U);
     add_peer(3U);

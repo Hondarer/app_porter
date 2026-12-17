@@ -27,7 +27,7 @@ TEST(threadRecvValidateTest, classifies_crypto_errors_without_publishing_plainte
     {
         packets[i].flags = static_cast<uint16_t>(POTR_FLAG_ENCRYPTED | (i < 3 ? POTR_FLAG_DATA : POTR_FLAG_FIN));
         packets[i].payload = ciphertext;
-        packets[i].payload_len = sizeof(ciphertext);
+        packets[i].payload_size = sizeof(ciphertext);
     } // [状態] - DATA と制御パケットをそれぞれ 3 件用意する。
 
     // Pre-Assert
@@ -63,7 +63,7 @@ TEST(threadRecvValidateTest, classifies_crypto_errors_without_publishing_plainte
     for (const auto &packet : packets)
     {
         EXPECT_EQ(ciphertext, packet.payload);             // [確認_異常系 回数=6] - 失敗した復号出力を公開しないこと。
-        EXPECT_EQ(sizeof(ciphertext), packet.payload_len); // [確認_異常系 回数=6] - 元の長さを保持すること。
+        EXPECT_EQ(sizeof(ciphertext), packet.payload_size); // [確認_異常系 回数=6] - 元の長さを保持すること。
     }
 }
 
@@ -98,7 +98,7 @@ TEST(threadRecvValidateTest, classifies_local_argument_capacity_and_range_errors
         potr_packet packet = {};
         packet.flags = static_cast<uint16_t>(POTR_FLAG_ENCRYPTED | (i < 3 ? POTR_FLAG_DATA : POTR_FLAG_FIN));
         packet.payload = payload;
-        packet.payload_len = sizeof(payload);
+        packet.payload_size = sizeof(payload);
         actual[i] = thread_recv_authenticate_packet(&ctx, &packet, header, "test", -1); // [手順] - 各不整合を処理する。
     }
 
@@ -120,7 +120,7 @@ TEST(threadRecvValidateTest, rejects_malformed_payload_lengths_before_decryption
     potr_packet data = {};
     data.flags = POTR_FLAG_ENCRYPTED | POTR_FLAG_DATA;
     data.payload = payload;
-    data.payload_len = sizeof(payload);
+    data.payload_size = sizeof(payload);
     potr_packet control = data;
     control.flags = POTR_FLAG_ENCRYPTED | POTR_FLAG_FIN; // [状態] - 両形式のタグを 1 バイト不足させる。
 

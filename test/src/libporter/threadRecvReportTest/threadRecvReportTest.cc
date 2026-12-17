@@ -161,11 +161,11 @@ TEST(threadRecvReportTest, encrypted_report_at_each_deadline_on_all_paths)
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _))
         .Times(4)
         .WillRepeatedly(
-            [&](potr_context *c, int path_idx, const void *wire, size_t len, const cplat_ipv4_endpoint *destination,
+            [&](potr_context *c, int path_idx, const void *wire, size_t size, const cplat_ipv4_endpoint *destination,
                 cplat_error *)
             {
                 const auto *bytes = static_cast<const uint8_t *>(wire);
-                emitted.emplace_back(bytes, bytes + len);
+                emitted.emplace_back(bytes, bytes + size);
                 paths.push_back(c->sock[path_idx]);
                 EXPECT_EQ(cplat_hton16(4000), destination->port);
                 // [Pre-Assert確認_正常系 回数=4] - NACK と同じ送信元ポートを宛先とすること。
@@ -201,7 +201,7 @@ TEST(threadRecvReportTest, encrypted_report_at_each_deadline_on_all_paths)
         EXPECT_EQ(123U, packet.session_id);           // [確認_正常系 回数=4] - 受信者自身のセッション識別子を使うこと。
         EXPECT_EQ(0U, packet.seq_num);                // [確認_正常系 回数=4] - 通番を 0 とすること。
         EXPECT_EQ(0U, packet.ack_num);                // [確認_正常系 回数=4] - 確認通番を 0 とすること。
-        EXPECT_EQ(POTR_MAX_PATH, packet.payload_len); // [確認_正常系 回数=4] - 全経路の状態を格納すること。
+        EXPECT_EQ(POTR_MAX_PATH, packet.payload_size);     // [確認_正常系 回数=4] - 全経路の状態を格納すること。
         EXPECT_EQ(POTR_PING_STATE_NORMAL, plaintext[0]);   // [確認_正常系 回数=4] - 正常な経路を報告すること。
         EXPECT_EQ(POTR_PING_STATE_ABNORMAL, plaintext[1]); // [確認_正常系 回数=4] - 不達の経路を報告すること。
         EXPECT_EQ(i, packet.tx_counter); // [確認_正常系 回数=4] - 各周期と経路で送出通番を更新すること。
@@ -255,10 +255,10 @@ TEST(threadRecvReportTest, multicast_report_carries_send_limit)
             }); // [状態] - limit_held が 1 の間は送出上限 0x12345678 と許可数の上限 42 を返し、0 の間は送出上限がないことを返す。
     ON_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _))
         .WillByDefault(
-            [&](potr_context *, int, const void *wire, size_t len, const cplat_ipv4_endpoint *, cplat_error *)
+            [&](potr_context *, int, const void *wire, size_t size, const cplat_ipv4_endpoint *, cplat_error *)
             {
                 const auto *bytes = static_cast<const uint8_t *>(wire);
-                emitted.emplace_back(bytes, bytes + len);
+                emitted.emplace_back(bytes, bytes + size);
                 return POTR_OK;
             }); // [状態] - 送出したワイヤーを保存する。
     // Pre-Assert
@@ -311,10 +311,10 @@ TEST(threadRecvReportTest, unicast_report_carries_send_limit)
             }); // [状態] - limit_held が 1 の間は送出上限 0x12345678 と許可数の上限 208 を返し、0 の間は送出上限がないことを返す。
     ON_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _))
         .WillByDefault(
-            [&](potr_context *, int, const void *wire, size_t len, const cplat_ipv4_endpoint *, cplat_error *)
+            [&](potr_context *, int, const void *wire, size_t size, const cplat_ipv4_endpoint *, cplat_error *)
             {
                 const auto *bytes = static_cast<const uint8_t *>(wire);
-                emitted.emplace_back(bytes, bytes + len);
+                emitted.emplace_back(bytes, bytes + size);
                 return POTR_OK;
             }); // [状態] - 送出したワイヤーを保存する。
     // Pre-Assert
@@ -602,10 +602,10 @@ TEST(threadRecvReportTest, ad_hoc_report_matches_periodic_format_and_preserves_n
             }); // [状態] - 送出上限 0x11223344 と許可数の上限 84 を返す。
     ON_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _))
         .WillByDefault(
-            [&](potr_context *, int, const void *wire, size_t len, const cplat_ipv4_endpoint *, cplat_error *)
+            [&](potr_context *, int, const void *wire, size_t size, const cplat_ipv4_endpoint *, cplat_error *)
             {
                 const auto *bytes = static_cast<const uint8_t *>(wire);
-                emitted.emplace_back(bytes, bytes + len);
+                emitted.emplace_back(bytes, bytes + size);
                 return POTR_OK;
             }); // [状態] - 送出したワイヤーを保存する。
     // Pre-Assert
@@ -637,7 +637,7 @@ TEST(threadRecvReportTest, ad_hoc_report_matches_periodic_format_and_preserves_n
         EXPECT_EQ(321U, packet.session_id);           // [確認_正常系 回数=3] - セッション識別子が一致すること。
         EXPECT_EQ(84U, packet.seq_num);               // [確認_正常系 回数=3] - 許可数の上限 (84) が一致すること。
         EXPECT_EQ(0x11223344U, packet.ack_num);       // [確認_正常系 回数=3] - 送出上限の値が一致すること。
-        EXPECT_EQ(POTR_MAX_PATH, packet.payload_len); // [確認_正常系 回数=3] - ペイロード長が一致すること。
+        EXPECT_EQ(POTR_MAX_PATH, packet.payload_size);          // [確認_正常系 回数=3] - ペイロード長が一致すること。
         EXPECT_EQ(POTR_PING_STATE_NORMAL, packet.payload[0]);   // [確認_正常系 回数=3] - 経路 0 の状態が一致すること。
         EXPECT_EQ(POTR_PING_STATE_ABNORMAL, packet.payload[1]); // [確認_正常系 回数=3] - 経路 1 の状態が一致すること。
         EXPECT_EQ(emitted[2].size(), emitted[i].size()); // [確認_正常系 回数=3] - 周期報告とワイヤー長が一致すること。

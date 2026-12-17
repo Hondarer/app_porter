@@ -40,25 +40,25 @@ class windowTest : public Test
     }
     // [サブ手順終了]
 
-    /* 受信ウィンドウ用パケットを組み立てる (payload_len はホスト バイト オーダー) */
-    static potr_packet make_recv_packet(uint32_t seq_num, const uint8_t *payload, uint16_t payload_len)
+    /* 受信ウィンドウ用パケットを組み立てる (payload_size はホスト バイト オーダー) */
+    static potr_packet make_recv_packet(uint32_t seq_num, const uint8_t *payload, uint16_t payload_size)
     {
         potr_packet pkt = {};
 
         pkt.seq_num = seq_num;
         pkt.payload = payload;
-        pkt.payload_len = payload_len;
+        pkt.payload_size = payload_size;
         return pkt;
     }
 
-    /* 送信ウィンドウ用パケットを組み立てる (payload_len は NBO: potr_internal_packet_build_packed 相当) */
-    static potr_packet make_send_packet(uint32_t seq_num, const uint8_t *payload, uint16_t payload_len)
+    /* 送信ウィンドウ用パケットを組み立てる (payload_size は NBO: potr_internal_packet_build_packed 相当) */
+    static potr_packet make_send_packet(uint32_t seq_num, const uint8_t *payload, uint16_t payload_size)
     {
         potr_packet pkt = {};
 
         pkt.seq_num = seq_num;
         pkt.payload = payload;
-        pkt.payload_len = htons(payload_len);
+        pkt.payload_size = htons(payload_size);
         return pkt;
     }
 };

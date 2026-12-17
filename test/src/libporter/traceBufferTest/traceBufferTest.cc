@@ -46,7 +46,7 @@ class TraceBufferTest : public Test
         std::vector<uint8_t> data(size - POTR_TRACE_BUFFER_RECORD_OVERHEAD, fill);
         potr_internal_trace_buffer_part part;
         part.data = data.data();
-        part.length = data.size();
+        part.size = data.size();
         cplat_monotonic_time now = at_ms(now_ms);
         return potr_internal_trace_buffer_push(&buffer, &part, 1U, &now, &stalled);
     }

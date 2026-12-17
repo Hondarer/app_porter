@@ -22,9 +22,9 @@
 #include <porter/security/potr_auth.h>
 
 /** OpenSSL の失敗の理由を付けた失敗の理由を格納するバッファーの大きさ [byte]。 */
-#define POTR_AUTH_FAILURE_TEXT_MAX 128U
+#define POTR_AUTH_FAILURE_TEXT_SIZE 128U
 
-static_assert(POTR_AUTH_FAILURE_TEXT_MAX >= 2U, "porter: POTR_AUTH_FAILURE_TEXT_MAX too small");
+static_assert(POTR_AUTH_FAILURE_TEXT_SIZE >= 2U, "porter: POTR_AUTH_FAILURE_TEXT_SIZE too small");
 
 /*
  * X509_cmp_current_time() の戻り値の分類。日時が現在時刻より前の場合は X509_CMP_TIME_BEFORE、
@@ -56,17 +56,23 @@ struct potr_internal_auth_session
     int padding;
 
     /** OpenSSL の失敗の理由を付けた失敗の理由。failure_reason が指す場合があります。 */
-    char failure_text[POTR_AUTH_FAILURE_TEXT_MAX];
+    char failure_text[POTR_AUTH_FAILURE_TEXT_SIZE];
 };
 
 /** 認証ファイルを読み取るチャンクの大きさ [byte]。 */
 #define POTR_AUTH_FILE_CHUNK_SIZE 4096U
 
-/** PEM ブロック検査で行頭を保持する上限の大きさ [byte]。 */
-#define POTR_AUTH_PEM_LINE_CAP 128U
+/** PEM ブロック検査で保持する行頭の長さの上限 [byte]。終端 NUL を含まない。 */
+#define POTR_AUTH_PEM_LINE_HEAD_MAX_LEN 128U
 
-/** PEM ブロックのラベル名の最大長 [byte]。 */
-#define POTR_AUTH_PEM_LABEL_MAX 64U
+/** PEM ブロック検査で保持する行頭の容量 [byte] (終端 NUL を含む)。 */
+#define POTR_AUTH_PEM_LINE_HEAD_SIZE (POTR_AUTH_PEM_LINE_HEAD_MAX_LEN + 1U)
+
+/** PEM ブロックのラベル名の長さの上限 [byte]。終端 NUL を含まない。 */
+#define POTR_AUTH_PEM_LABEL_MAX_LEN 64U
+
+/** PEM ブロックのラベル名の容量 [byte] (終端 NUL を含む)。 */
+#define POTR_AUTH_PEM_LABEL_SIZE (POTR_AUTH_PEM_LABEL_MAX_LEN + 1U)
 
 static_assert(POTR_AUTH_FILE_CHUNK_SIZE > 0U && POTR_AUTH_FILE_CHUNK_SIZE <= (size_t)INT_MAX,
               "porter: POTR_AUTH_FILE_CHUNK_SIZE must fit in int for BIO_write");
@@ -84,15 +90,17 @@ typedef struct potr_pem_scanner
     size_t line_len;
     size_t current_label_len;
     size_t block_count;
-    size_t total_bytes;
+    size_t total_size;
     int in_block;
     int has_body_char;
     int line_has_non_ws;
     int line_truncated;
     int invalid;
     int pad; /**< 明示的アラインメントです。0 を指定します。 */
-    char current_label[POTR_AUTH_PEM_LABEL_MAX];
-    char line_buf[POTR_AUTH_PEM_LINE_CAP];
+
+    char current_label[POTR_AUTH_PEM_LABEL_SIZE];
+    char line_buf[POTR_AUTH_PEM_LINE_HEAD_SIZE];
+    char tail_pad[6]; /**< 明示的アラインメントです。0 を指定します。 */
 } potr_pem_scanner;
 
 static int reject_password(char *buffer, int size, int writing, void *userdata);
@@ -108,7 +116,7 @@ static void pem_scanner_init(potr_pem_scanner *scanner, const char *const *allow
 static int match_allowed_pem_label(const char *label, size_t label_len, const char *const *allowed_labels,
                                    size_t allowed_label_count);
 static void pem_scanner_finish_line(potr_pem_scanner *scanner);
-static void pem_scanner_feed_chunk(potr_pem_scanner *scanner, const unsigned char *chunk, size_t length);
+static void pem_scanner_feed_chunk(potr_pem_scanner *scanner, const unsigned char *chunk, size_t size);
 static int load_file_to_secmem_bio(const char *path, const char *const *allowed_labels, size_t allowed_label_count,
                                    size_t min_blocks, size_t max_blocks, BIO **bio_out, size_t *block_count_out);
 static int load_pinned_certificate(const char *path, X509 **certificate_out);
@@ -338,10 +346,10 @@ void potr_internal_auth_session_dispose(potr_internal_auth_session *session)
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_internal_auth_session_receive(potr_internal_auth_session *session, const uint8_t *in, const size_t in_len,
+int potr_internal_auth_session_receive(potr_internal_auth_session *session, const uint8_t *in, const size_t in_size,
                                        potr_internal_auth_state *state_out)
 {
-    if (session == NULL || state_out == NULL || (in == NULL && in_len != 0U) || in_len > (size_t)INT_MAX)
+    if (session == NULL || state_out == NULL || (in == NULL && in_size != 0U) || in_size > (size_t)INT_MAX)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
@@ -353,14 +361,14 @@ int potr_internal_auth_session_receive(potr_internal_auth_session *session, cons
         return POTR_OK;
     }
 
-    if (in_len != 0U && BIO_write(session->input, in, (int)in_len) != (int)in_len)
+    if (in_size != 0U && BIO_write(session->input, in, (int)in_size) != (int)in_size)
     {
         fail_session(session, "handshake input failed");
         *state_out = session->state;
         return POTR_ERR_IO;
     }
 
-    if (session->state != POTR_INTERNAL_AUTH_STATE_ESTABLISHED || in_len != 0U)
+    if (session->state != POTR_INTERNAL_AUTH_STATE_ESTABLISHED || in_size != 0U)
     {
         advance_handshake(session, session->state == POTR_INTERNAL_AUTH_STATE_ESTABLISHED);
     }
@@ -373,25 +381,25 @@ int potr_internal_auth_session_receive(potr_internal_auth_session *session, cons
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_auth_session_take_output(potr_internal_auth_session *session, uint8_t *out, const size_t out_capacity,
-                                           size_t *out_len_out)
+                                           size_t *out_size_out)
 {
-    size_t length;
+    size_t size;
     int ret;
 
-    if (out_len_out == NULL)
+    if (out_size_out == NULL)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
-    *out_len_out = 0;
+    *out_size_out = 0;
 
     if (session == NULL || out == NULL || out_capacity == 0U)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
-    length = BIO_ctrl_pending(session->output);
-    if (length == 0U)
+    size = BIO_ctrl_pending(session->output);
+    if (size == 0U)
     {
         return POTR_OK;
     }
@@ -402,38 +410,38 @@ int potr_internal_auth_session_take_output(potr_internal_auth_session *session, 
          * 小さい容量で読み出すと残りが捨てられるため、先に全長を検査する。
          * see: https://docs.openssl.org/3.5/man3/BIO_s_mem/
          * see: https://docs.openssl.org/3.5/man3/BIO_s_dgram_pair/ */
-        if (length > session->max_record_size)
+        if (size > session->max_record_size)
         {
             fail_session(session, "datagram exceeds maximum record size");
             return POTR_ERR_PROTOCOL;
         }
 
-        if (length > out_capacity)
+        if (size > out_capacity)
         {
             return POTR_ERR_INVALID_ARGUMENT;
         }
     }
     else
     {
-        if (length > session->max_record_size)
+        if (size > session->max_record_size)
         {
-            length = session->max_record_size;
+            size = session->max_record_size;
         }
 
-        if (length > out_capacity)
+        if (size > out_capacity)
         {
-            length = out_capacity;
+            size = out_capacity;
         }
     }
 
-    ret = BIO_read(session->output, out, (int)length);
+    ret = BIO_read(session->output, out, (int)size);
     if (ret <= 0)
     {
         fail_session(session, "handshake output failed");
         return POTR_ERR_IO;
     }
 
-    *out_len_out = (size_t)ret;
+    *out_size_out = (size_t)ret;
 
     return POTR_OK;
 }
@@ -513,14 +521,15 @@ int potr_internal_auth_session_handle_timeout(potr_internal_auth_session *sessio
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_auth_session_export_keys(potr_internal_auth_session *session, const uint8_t *context,
-                                           const size_t context_len, uint8_t client_to_server_key[POTR_CRYPTO_KEY_SIZE],
+                                           const size_t context_size,
+                                           uint8_t client_to_server_key[POTR_CRYPTO_KEY_SIZE],
                                            uint8_t server_to_client_key[POTR_CRYPTO_KEY_SIZE])
 {
     static const char label[] = "EXPORTER-porter-v2";
     uint8_t material[POTR_CRYPTO_KEY_SIZE * 2U] = {0};
     int ret;
 
-    if (session == NULL || (context == NULL && context_len != 0U) || client_to_server_key == NULL ||
+    if (session == NULL || (context == NULL && context_size != 0U) || client_to_server_key == NULL ||
         server_to_client_key == NULL)
     {
         return POTR_ERR_INVALID_ARGUMENT;
@@ -534,7 +543,7 @@ int potr_internal_auth_session_export_keys(potr_internal_auth_session *session, 
     /* 空の文脈にも use_context=1 を指定し、DTLS 1.2 の「文脈なし」と区別する。
      * see: https://docs.openssl.org/3.5/man3/SSL_export_keying_material/ */
     ret = SSL_export_keying_material(session->connection, material, sizeof(material), label, sizeof(label) - 1U,
-                                     context, context_len, 1);
+                                     context, context_size, 1);
     if (ret != 1)
     {
         cplat_secure_zero(material, sizeof(material));
@@ -799,7 +808,7 @@ static void pem_scanner_finish_line(potr_pem_scanner *scanner)
                  memcmp(scanner->line_buf + len - 5U, "-----", 5U) == 0)
         {
             size_t label_len = len - 16U;
-            if (scanner->in_block != 0 || label_len == 0U || label_len > POTR_AUTH_PEM_LABEL_MAX ||
+            if (scanner->in_block != 0 || label_len == 0U || label_len > POTR_AUTH_PEM_LABEL_MAX_LEN ||
                 match_allowed_pem_label(scanner->line_buf + 11U, label_len, scanner->allowed_labels,
                                         scanner->allowed_label_count) == 0)
             {
@@ -808,6 +817,7 @@ static void pem_scanner_finish_line(potr_pem_scanner *scanner)
             else
             {
                 memcpy(scanner->current_label, scanner->line_buf + 11U, label_len);
+                scanner->current_label[label_len] = '\0';
                 scanner->current_label_len = label_len;
                 scanner->in_block = 1;
                 scanner->has_body_char = 0;
@@ -825,6 +835,7 @@ static void pem_scanner_finish_line(potr_pem_scanner *scanner)
             else
             {
                 scanner->in_block = 0;
+                scanner->current_label[0] = '\0';
                 scanner->current_label_len = 0U;
                 ++scanner->block_count;
             }
@@ -839,16 +850,17 @@ static void pem_scanner_finish_line(potr_pem_scanner *scanner)
         scanner->has_body_char = 1;
     }
 
+    scanner->line_buf[0] = '\0';
     scanner->line_len = 0U;
     scanner->line_has_non_ws = 0;
     scanner->line_truncated = 0;
 }
 
-static void pem_scanner_feed_chunk(potr_pem_scanner *scanner, const unsigned char *chunk, size_t length)
+static void pem_scanner_feed_chunk(potr_pem_scanner *scanner, const unsigned char *chunk, size_t size)
 {
-    scanner->total_bytes += length;
+    scanner->total_size += size;
 
-    for (size_t i = 0U; i < length; ++i)
+    for (size_t i = 0U; i < size; ++i)
     {
         unsigned char ch = chunk[i];
         if (ch == '\0')
@@ -868,9 +880,10 @@ static void pem_scanner_feed_chunk(potr_pem_scanner *scanner, const unsigned cha
             scanner->line_has_non_ws = 1;
         }
 
-        if (scanner->line_len < sizeof(scanner->line_buf))
+        if (scanner->line_len < POTR_AUTH_PEM_LINE_HEAD_MAX_LEN)
         {
             scanner->line_buf[scanner->line_len++] = (char)ch;
+            scanner->line_buf[scanner->line_len] = '\0';
         }
         else
         {
@@ -980,7 +993,7 @@ static int load_file_to_secmem_bio(const char *path, const char *const *allowed_
             pem_scanner_finish_line(&scanner);
         }
 
-        if (scanner.total_bytes == 0U || scanner.invalid != 0 || scanner.in_block != 0 ||
+        if (scanner.total_size == 0U || scanner.invalid != 0 || scanner.in_block != 0 ||
             scanner.block_count < min_blocks || scanner.block_count > max_blocks)
         {
             ret = POTR_ERR_INVALID_CONFIG;

@@ -69,13 +69,13 @@ extern "C"
      *  @param[in]      peer_id 通知するピア識別子。
      *  @param[in]      event   通知するイベント種別。
      *  @param[in]      data    イベントに付随するデータ。付随しない場合は NULL。
-     *  @param[in]      len     data の長さ、または PATH イベントの対象 path index。
+     *  @param[in]      size    data の長さ、または PATH イベントの対象 path index。
      *
      *  callback_mutex で登録順を保護し、通知専用スレッドへ内容をコピーして引き渡します。\n
      *  ctx または callback が NULL の場合は何もしません。
      */
     extern void potr_internal_callback_emit(potr_context *ctx, potr_peer_id peer_id, potr_event event, const void *data,
-                                            size_t len);
+                                            size_t size);
 
     /**
      *  @brief          通知を登録します (ロック取得なし)。
@@ -83,14 +83,14 @@ extern "C"
      *  @param[in]      peer_id 通知するピア識別子。
      *  @param[in]      event   通知するイベント種別。
      *  @param[in]      data    イベントに付随するデータ。付随しない場合は NULL。
-     *  @param[in]      len     data の長さ、または PATH イベントの対象 path index。
+     *  @param[in]      size    data の長さ、または PATH イベントの対象 path index。
      *
      *  呼び出し側で callback_mutex を保持している前提で、ロックを取得せずにコールバックを呼び出します。\n
      *  呼び出しの間、実行中のスレッドを ctx の callback_active と callback_tid に記録します。\n
      *  ctx または callback が NULL の場合は何もしません。
      */
     extern void potr_internal_callback_emit_locked(potr_context *ctx, potr_peer_id peer_id, potr_event event,
-                                                   const void *data, size_t len);
+                                                   const void *data, size_t size);
 
     /**
      *  @brief          呼び出し元スレッドが ctx のコールバックを実行中かを判定します。

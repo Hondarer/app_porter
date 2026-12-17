@@ -606,7 +606,7 @@ Table: プラットフォーム抽象化の型と定義
 
 ```
 アプリ
- | potr_service_send(peer_id, data, len, flags)
+ | potr_service_send(peer_id, data, size, flags)
  ▼
 [圧縮] --- flags に POTR_SEND_COMPRESS が指定された場合、メッセージ全体を raw DEFLATE 圧縮
  |

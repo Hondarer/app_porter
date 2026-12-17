@@ -111,7 +111,7 @@ static void write_i64_be(vector<uint8_t> &buf, size_t offset, int64_t value)
 /* 版 5 の固定ヘッダー (88 バイト) を書く。time_state は 0 とし、送出 UTC と経過時間の欄は欠測として 0 にする。 */
 static void write_packet_header(vector<uint8_t> &buf, int64_t service_id, uint32_t session_id, int64_t session_tv_sec,
                                 int32_t session_tv_nsec, uint32_t seq_num, uint32_t ack_num, uint16_t flags,
-                                uint16_t payload_len)
+                                uint16_t payload_size)
 {
     write_i64_be(buf, 0, service_id);
     write_i64_be(buf, 8, session_tv_sec);
@@ -119,7 +119,7 @@ static void write_packet_header(vector<uint8_t> &buf, int64_t service_id, uint32
     write_u32_be(buf, 20, seq_num);
     write_u32_be(buf, 24, ack_num);
     write_u16_be(buf, 28, flags);
-    write_u16_be(buf, 30, payload_len);
+    write_u16_be(buf, 30, payload_size);
     write_u32_be(buf, 32, 0U);
     write_u32_be(buf, 36, POTR_PROTOCOL_VERSION);
     write_i64_be(buf, 40, (int64_t)session_tv_nsec);
@@ -129,11 +129,11 @@ static void write_packet_header(vector<uint8_t> &buf, int64_t service_id, uint32
 static vector<uint8_t> make_plain_data_packet(int64_t service_id, uint32_t session_id, int64_t session_tv_sec,
                                               int32_t session_tv_nsec, uint32_t seq_num, const string &payload)
 {
-    size_t packed_len = POTR_PAYLOAD_ELEM_HDR_SIZE + payload.size();
-    vector<uint8_t> packet(kPacketHeaderSize + packed_len, 0);
+    size_t packed_size = POTR_PAYLOAD_ELEM_HDR_SIZE + payload.size();
+    vector<uint8_t> packet(kPacketHeaderSize + packed_size, 0);
 
     write_packet_header(packet, service_id, session_id, session_tv_sec, session_tv_nsec, seq_num, 0U, POTR_FLAG_DATA,
-                        (uint16_t)packed_len);
+                        (uint16_t)packed_size);
     write_u16_be(packet, kPacketHeaderSize, 0U);
     write_u32_be(packet, kPacketHeaderSize + 2U, (uint32_t)payload.size());
     memcpy(packet.data() + kPacketHeaderSize + POTR_PAYLOAD_ELEM_HDR_SIZE, payload.data(), payload.size());

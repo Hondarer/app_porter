@@ -18,7 +18,7 @@
 typedef struct potr_internal_notice
 {
     struct potr_internal_notice *next;
-    size_t len;
+    size_t size;
     size_t capacity;
     size_t bytes;
     potr_peer_id peer_id;
@@ -131,7 +131,7 @@ void potr_internal_notify_stop(potr_context *ctx)
 /* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_notify_enqueue(potr_context *ctx, potr_peer_id peer_id, potr_event event, const void *data,
-                                  size_t len)
+                                  size_t size)
 {
     struct potr_internal_notifications *q;
     potr_internal_notice *node;
@@ -149,11 +149,11 @@ void potr_internal_notify_enqueue(potr_context *ctx, potr_peer_id peer_id, potr_
 
     if (event == POTR_EVENT_DATA)
     {
-        bytes = len;
+        bytes = size;
     }
     else if (event == POTR_EVENT_PATH_CONNECTED || event == POTR_EVENT_PATH_DISCONNECTED)
     {
-        if (len >= POTR_MAX_PATH)
+        if (size >= POTR_MAX_PATH)
         {
             return;
         }
@@ -206,7 +206,7 @@ void potr_internal_notify_enqueue(potr_context *ctx, potr_peer_id peer_id, potr_
         q->error_code = POTR_ERR_OUT_OF_MEMORY;
         node->event = POTR_EVENT_ERROR;
         node->peer_id = POTR_PEER_NA;
-        node->len = sizeof(q->error_code);
+        node->size = sizeof(q->error_code);
         node->bytes = 0U;
         cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_OUT_OF_MEMORY, CPLAT_MEMORY_ORDER_RELEASE);
         failed = 1;
@@ -215,7 +215,7 @@ void potr_internal_notify_enqueue(potr_context *ctx, potr_peer_id peer_id, potr_
     {
         node->event = event;
         node->peer_id = peer_id;
-        node->len = len;
+        node->size = size;
         node->bytes = bytes;
 
         if (bytes != 0U)
@@ -299,13 +299,13 @@ static void notify_thread(void *arg)
             }
 
             cplat_atomic_store_i32(&ctx->callback_active, 1, CPLAT_MEMORY_ORDER_RELEASE);
-            ctx->callback(ctx->service.service_id, node->peer_id, node->event, data, node->len);
+            ctx->callback(ctx->service.service_id, node->peer_id, node->event, data, node->size);
             cplat_atomic_store_i32(&ctx->callback_active, 0, CPLAT_MEMORY_ORDER_RELEASE);
 
             /* コールバックから復帰した DATA を占有量から減算する。解除のしきい値を下回った場合は、ここで解除を送出する。 */
             if (node->event == POTR_EVENT_DATA)
             {
-                potr_internal_flow_control_release(ctx, node->peer_id, node->len);
+                potr_internal_flow_control_release(ctx, node->peer_id, node->size);
             }
 
             if (node != &q->error_notice)

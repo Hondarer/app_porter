@@ -185,12 +185,12 @@ static drain_result drain(potr_internal_trace_recorder *recorder, int allow_yiel
  *  @brief          まとめた記録を書き込む先の記録ファイルを用意します。
  *  @param[in,out]  recorder    recorder。
  *  @param[in]      generation  まとめた記録の設定の世代。
- *  @param[in]      length      書き込む長さ [byte]。
+ *  @param[in]      size        書き込む長さ [byte]。
  *  @return         用意できた場合は 1、出力障害として記録を止めた場合は 0。
  *
  *  設定の世代が変わった場合は保存先を切り替え、容量の上限を超える場合は世代を切り替えます。
  */
-static int prepare_output(potr_internal_trace_recorder *recorder, uint32_t generation, size_t length);
+static int prepare_output(potr_internal_trace_recorder *recorder, uint32_t generation, size_t size);
 
 /**
  *  @brief          書き出す記録の保存先を、指定した設定の世代のものへ切り替えます。
@@ -411,7 +411,7 @@ int potr_internal_trace_recorder_get_capture(const potr_internal_trace_recorder 
 
     capture_out->recording = 1;
     capture_out->verbosity = (potr_trace_verbosity)((capture >> CAPTURE_VERBOSITY_SHIFT) & CAPTURE_VERBOSITY_MASK);
-    capture_out->head_bytes = (capture >> CAPTURE_HEAD_BYTES_SHIFT) & CAPTURE_HEAD_BYTES_MASK;
+    capture_out->head_size = (capture >> CAPTURE_HEAD_BYTES_SHIFT) & CAPTURE_HEAD_BYTES_MASK;
     capture_out->allow_body_types = (capture >> CAPTURE_ALLOW_SHIFT) & CAPTURE_ALLOW_MASK;
     capture_out->plaintext = ((capture & CAPTURE_PLAINTEXT) != 0U) ? 1 : 0;
 
@@ -445,17 +445,17 @@ void potr_internal_trace_recorder_record(potr_internal_trace_recorder *recorder,
     memset(&info, 0, sizeof(info));
     info.service_id = recorder->service_id;
     info.service_type = recorder->service_type;
-    info.body_saved_length = saved_body_length(capture, record);
+    info.body_saved_size = saved_body_length(capture, record);
     now_utc(&info.utc);
     now_monotonic(&info.monotonic);
 
     potr_internal_trace_format_write_packet_prefix(prefix, record, &info);
     parts[0].data = prefix;
-    parts[0].length = sizeof(prefix);
+    parts[0].size = sizeof(prefix);
     parts[1].data = record->body;
-    parts[1].length = (size_t)info.body_saved_length;
+    parts[1].size = (size_t)info.body_saved_size;
     parts[2].data = suffix;
-    parts[2].length = potr_internal_trace_format_write_packet_suffix(suffix, (size_t)info.body_saved_length);
+    parts[2].size = potr_internal_trace_format_write_packet_suffix(suffix, (size_t)info.body_saved_size);
 
     /* 積めなかった記録は保持領域が欠落として数えるため、積んだ結果は使わない。 */
     (void)potr_internal_trace_buffer_push(&recorder->buffer, parts, sizeof(parts) / sizeof(parts[0]), &info.monotonic,
@@ -993,7 +993,7 @@ static drain_result drain(potr_internal_trace_recorder *recorder, int allow_yiel
 
 /* Doxygen コメントは、宣言に記載 */
 
-static int prepare_output(potr_internal_trace_recorder *recorder, uint32_t generation, size_t length)
+static int prepare_output(potr_internal_trace_recorder *recorder, uint32_t generation, size_t size)
 {
     cplat_error detail;
 
@@ -1005,7 +1005,7 @@ static int prepare_output(potr_internal_trace_recorder *recorder, uint32_t gener
     }
 
     if (recorder->file.is_open != 0 &&
-        potr_internal_trace_file_needs_rotation(&recorder->file, length, recorder->file_size_limit) == 0)
+        potr_internal_trace_file_needs_rotation(&recorder->file, size, recorder->file_size_limit) == 0)
     {
         return 1;
     }
@@ -1428,7 +1428,7 @@ static void store_capture(potr_internal_trace_recorder *recorder, const potr_tra
 
     capture |= ((uint32_t)config->verbosity & CAPTURE_VERBOSITY_MASK) << CAPTURE_VERBOSITY_SHIFT;
     capture |= (config->allow_body_types & CAPTURE_ALLOW_MASK) << CAPTURE_ALLOW_SHIFT;
-    capture |= (config->head_bytes & CAPTURE_HEAD_BYTES_MASK) << CAPTURE_HEAD_BYTES_SHIFT;
+    capture |= (config->head_size & CAPTURE_HEAD_BYTES_MASK) << CAPTURE_HEAD_BYTES_SHIFT;
 
     if (config->plaintext != 0)
     {
@@ -1443,9 +1443,9 @@ static uint32_t saved_body_length(uint32_t capture, const potr_internal_trace_re
 {
     uint32_t verbosity = (capture >> CAPTURE_VERBOSITY_SHIFT) & CAPTURE_VERBOSITY_MASK;
     uint32_t allow = (capture >> CAPTURE_ALLOW_SHIFT) & CAPTURE_ALLOW_MASK;
-    uint32_t head_bytes = (capture >> CAPTURE_HEAD_BYTES_SHIFT) & CAPTURE_HEAD_BYTES_MASK;
+    uint32_t head_size = (capture >> CAPTURE_HEAD_BYTES_SHIFT) & CAPTURE_HEAD_BYTES_MASK;
     uint32_t required;
-    size_t length = record->body_length;
+    size_t length = record->body_size;
 
     switch (record->body_kind)
     {
@@ -1474,9 +1474,9 @@ static uint32_t saved_body_length(uint32_t capture, const potr_internal_trace_re
         return 0U;
     }
 
-    if (verbosity == (uint32_t)POTR_TRACE_VERBOSITY_HEAD_N && length > (size_t)head_bytes)
+    if (verbosity == (uint32_t)POTR_TRACE_VERBOSITY_HEAD_N && length > (size_t)head_size)
     {
-        length = (size_t)head_bytes;
+        length = (size_t)head_size;
     }
 
     /* 本文はパケットの最大長 (64 KiB 未満) に収まる。収まらない長さを渡された場合は、本文を残さない。 */

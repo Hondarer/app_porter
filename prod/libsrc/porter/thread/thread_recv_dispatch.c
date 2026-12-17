@@ -288,7 +288,7 @@ static int dispatch_ping(thread_recv_slot *slot, const potr_packet *pkt, int pat
         return 0;
     }
 
-    if (pkt->payload_len >= POTR_MAX_PATH && pkt->payload != NULL)
+    if (pkt->payload_size >= POTR_MAX_PATH && pkt->payload != NULL)
     {
         thread_recv_apply_remote_path_ping_state(slot->remote_path_ping_state, pkt->payload, POTR_MAX_PATH);
     }

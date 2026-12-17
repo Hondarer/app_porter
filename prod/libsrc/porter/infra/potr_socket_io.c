@@ -31,7 +31,7 @@
 static_assert(POTR_UDP_SEND_TIMEOUT_MS > 0U, "porter: UDP send timeout must be positive");
 static_assert(POTR_TCP_SEND_WAIT_SLICE_MS > 0U, "porter: TCP send wait slice must be positive");
 
-static int udp_sendto_locked(potr_context *ctx, cplat_socket_watch *watch, const void *buf, size_t len,
+static int udp_sendto_locked(potr_context *ctx, cplat_socket_watch *watch, const void *buf, size_t size,
                              const cplat_ipv4_endpoint *endpoint, cplat_error *detail_out);
 static int udp_wait_send_ready(potr_context *ctx, cplat_socket_watch *watch, int *has_deadline,
                                cplat_monotonic_time *deadline, cplat_error *detail);
@@ -267,7 +267,7 @@ void potr_internal_tcp_conn_release(potr_context *ctx, int path_idx, uint64_t ge
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_internal_udp_sendto(potr_context *ctx, int path_idx, const void *buf, size_t len,
+int potr_internal_udp_sendto(potr_context *ctx, int path_idx, const void *buf, size_t size,
                              const cplat_ipv4_endpoint *endpoint, cplat_error *detail_out)
 {
     cplat_socket_watch *watch;
@@ -295,7 +295,7 @@ int potr_internal_udp_sendto(potr_context *ctx, int path_idx, const void *buf, s
     }
     else
     {
-        result = udp_sendto_locked(ctx, watch, buf, len, endpoint, detail_out);
+        result = udp_sendto_locked(ctx, watch, buf, size, endpoint, detail_out);
     }
 
     if (ctx->udp_send_mutex[path_idx] != NULL)
@@ -416,7 +416,7 @@ int potr_internal_udp_sendto_multi(potr_context *ctx, int path_idx, const cplat_
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const void *buf, size_t len, size_t *sent_out,
+int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const void *buf, size_t size, size_t *sent_out,
                                       cplat_error *detail_out)
 {
     cplat_socket_watch *watch = NULL;
@@ -436,7 +436,7 @@ int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const voi
         cplat_error_clear(detail_out);
     }
 
-    if (ctx == NULL || (buf == NULL && len > 0U) || path_idx < 0 || path_idx >= (int)POTR_MAX_PATH)
+    if (ctx == NULL || (buf == NULL && size > 0U) || path_idx < 0 || path_idx >= (int)POTR_MAX_PATH)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
@@ -463,7 +463,7 @@ int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const voi
         return POTR_ERR_DISCONNECTED;
     }
 
-    while (total_sent < len)
+    while (total_sent < size)
     {
         int has_deadline = 0;
         cplat_timespan remaining = cplat_timespan_infinity();
@@ -497,7 +497,7 @@ int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const voi
 
         cplat_error_clear(&detail);
         send_rc =
-            cplat_socket_watch_send(watch, (const uint8_t *)buf + total_sent, len - total_sent, &chunk_sent, &detail);
+            cplat_socket_watch_send(watch, (const uint8_t *)buf + total_sent, size - total_sent, &chunk_sent, &detail);
         if (send_rc == CPLAT_OK)
         {
             total_sent += chunk_sent;
@@ -576,7 +576,7 @@ int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const voi
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_internal_tcp_send_all(potr_context *ctx, int path_idx, const void *buf, size_t len, size_t *sent_out,
+int potr_internal_tcp_send_all(potr_context *ctx, int path_idx, const void *buf, size_t size, size_t *sent_out,
                                cplat_error *detail_out)
 {
     int result;
@@ -602,7 +602,7 @@ int potr_internal_tcp_send_all(potr_context *ctx, int path_idx, const void *buf,
     }
 
     cplat_local_lock_lock(ctx->tcp_send_mutex[path_idx], cplat_timespan_infinity());
-    result = potr_internal_tcp_send_all_locked(ctx, path_idx, buf, len, sent_out, detail_out);
+    result = potr_internal_tcp_send_all_locked(ctx, path_idx, buf, size, sent_out, detail_out);
     cplat_local_lock_unlock(ctx->tcp_send_mutex[path_idx]);
 
     return result;
@@ -672,7 +672,7 @@ void potr_internal_tcp_frame_reader_reset(potr_internal_tcp_frame_reader *reader
 
     reader->received = 0U;
     reader->expected = POTR_PACKET_VERSION_PREFIX_SIZE;
-    reader->payload_len = 0U;
+    reader->payload_size = 0U;
     reader->header_done = 0U;
     reader->_pad = 0U;
 }
@@ -749,19 +749,19 @@ int potr_internal_tcp_frame_reader_step(potr_internal_tcp_frame_reader *reader, 
     if (reader->header_done == 2U && reader->received == POTR_PACKET_HEADER_SIZE)
     {
         uint16_t wpl;
-        uint16_t wire_payload_len;
+        uint16_t wire_payload_size;
 
-        memcpy(&wpl, buf + POTR_PACKET_PAYLOAD_LEN_OFFSET, sizeof(wpl));
-        wire_payload_len = cplat_ntoh16(wpl);
+        memcpy(&wpl, buf + POTR_PACKET_PAYLOAD_SIZE_OFFSET, sizeof(wpl));
+        wire_payload_size = cplat_ntoh16(wpl);
 
-        if (POTR_PACKET_HEADER_SIZE + (size_t)wire_payload_len > max_buf)
+        if (POTR_PACKET_HEADER_SIZE + (size_t)wire_payload_size > max_buf)
         {
             return POTR_ERR_PROTOCOL;
         }
 
-        reader->payload_len = wire_payload_len;
+        reader->payload_size = wire_payload_size;
         reader->header_done = 1U;
-        reader->expected = POTR_PACKET_HEADER_SIZE + (size_t)wire_payload_len;
+        reader->expected = POTR_PACKET_HEADER_SIZE + (size_t)wire_payload_size;
     }
 
     if (reader->header_done != 0U && reader->received == reader->expected)
@@ -777,7 +777,7 @@ int potr_internal_tcp_frame_reader_step(potr_internal_tcp_frame_reader *reader, 
  * CPLAT_ERR_WOULD_BLOCK の場合は、最初の試行から POTR_UDP_SEND_TIMEOUT_MS の絶対期限内で待機と再試行を繰り返す。
  * 結果は potr_internal_udp_sendto() と同じである。
  */
-static int udp_sendto_locked(potr_context *ctx, cplat_socket_watch *watch, const void *buf, size_t len,
+static int udp_sendto_locked(potr_context *ctx, cplat_socket_watch *watch, const void *buf, size_t size,
                              const cplat_ipv4_endpoint *endpoint, cplat_error *detail_out)
 {
     cplat_error detail;
@@ -791,10 +791,10 @@ static int udp_sendto_locked(potr_context *ctx, cplat_socket_watch *watch, const
         int send_rc;
 
         cplat_error_clear(&detail);
-        send_rc = cplat_socket_watch_sendto(watch, buf, len, endpoint, &sent, &detail);
+        send_rc = cplat_socket_watch_sendto(watch, buf, size, endpoint, &sent, &detail);
         if (send_rc == CPLAT_OK)
         {
-            if (sent != len)
+            if (sent != size)
             {
                 /* UDP は全量が送信された場合だけ成功とし、短い送信は残りだけを別データグラムとして送らない。 */
                 result = POTR_ERR_IO;

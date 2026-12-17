@@ -21,7 +21,7 @@ struct CapturedEvent
 {
     potr_peer_id peer_id;
     potr_event event;
-    size_t len;
+    size_t size;
     int path_states[POTR_MAX_PATH];
 };
 
@@ -29,14 +29,14 @@ static CapturedEvent s_events[8];
 static int s_event_count;
 
 // [サブ手順 名前=potrPathEventTest.capture_callback]
-static void capture_callback(int64_t service_id, potr_peer_id peer_id, potr_event event, const void *data, size_t len)
+static void capture_callback(int64_t service_id, potr_peer_id peer_id, potr_event event, const void *data, size_t size)
 {
     CapturedEvent *entry = &s_events[s_event_count++];
 
     EXPECT_EQ(42, service_id); // [確認_正常系] - callback に渡す service_id が 42 であること。
     entry->peer_id = peer_id;
     entry->event = event;
-    entry->len = len;
+    entry->size = size;
     memset(entry->path_states, 0, sizeof(entry->path_states));
     if ((event == POTR_EVENT_PATH_CONNECTED || event == POTR_EVENT_PATH_DISCONNECTED) && data != nullptr)
     {
@@ -105,12 +105,12 @@ TEST_F(potrPathEventTest, service_connect_emits_paths_before_connected)
     EXPECT_EQ(POTR_PEER_NA, s_events[0].peer_id); // [確認_正常系] - s_events[0].peer_id が POTR_PEER_NA であること。
     // [確認_正常系] - s_events[0].event が POTR_EVENT_PATH_CONNECTED であること。
     EXPECT_EQ(POTR_EVENT_PATH_CONNECTED, s_events[0].event);
-    EXPECT_EQ(0U, s_events[0].len);           // [確認_正常系] - s_events[0].len が 0U であること。
+    EXPECT_EQ(0U, s_events[0].size);          // [確認_正常系] - s_events[0].size が 0U であること。
     EXPECT_EQ(1, s_events[0].path_states[0]); // [確認_正常系] - s_events[0].path_states[0] が 1 であること。
     EXPECT_EQ(1, s_events[0].path_states[2]); // [確認_正常系] - s_events[0].path_states[2] が 1 であること。
     // [確認_正常系] - s_events[1].event が POTR_EVENT_PATH_CONNECTED であること。
     EXPECT_EQ(POTR_EVENT_PATH_CONNECTED, s_events[1].event);
-    EXPECT_EQ(2U, s_events[1].len);           // [確認_正常系] - s_events[1].len が 2U であること。
+    EXPECT_EQ(2U, s_events[1].size);          // [確認_正常系] - s_events[1].size が 2U であること。
     EXPECT_EQ(1, s_events[1].path_states[0]); // [確認_正常系] - s_events[1].path_states[0] が 1 であること。
     EXPECT_EQ(1, s_events[1].path_states[2]); // [確認_正常系] - s_events[1].path_states[2] が 1 であること。
     // [確認_正常系] - s_events[2].event が POTR_EVENT_CONNECTED であること。
@@ -122,13 +122,13 @@ static int s_probe_same_thread;
 static int s_probe_other_thread;
 
 // [サブ手順 名前=potrPathEventTest.probe_callback]
-static void probe_callback(int64_t service_id, potr_peer_id peer_id, potr_event event, const void *data, size_t len)
+static void probe_callback(int64_t service_id, potr_peer_id peer_id, potr_event event, const void *data, size_t size)
 {
     (void)service_id;
     (void)peer_id;
     (void)event;
     (void)data;
-    (void)len;
+    (void)size;
     s_probe_same_thread = potr_internal_in_own_callback(s_probe_ctx);
     // [手順] - コールバックを実行中のスレッドで potr_internal_in_own_callback() を呼び出す。
     std::thread other([] { s_probe_other_thread = potr_internal_in_own_callback(s_probe_ctx); });
@@ -210,10 +210,10 @@ TEST_F(potrPathEventTest, peer_disconnect_emits_all_paths_before_disconnected)
     EXPECT_EQ((potr_peer_id)7, s_events[0].peer_id); // [確認_正常系] - s_events[0].peer_id が 7 であること。
     // [確認_正常系] - s_events[0].event が POTR_EVENT_PATH_DISCONNECTED であること。
     EXPECT_EQ(POTR_EVENT_PATH_DISCONNECTED, s_events[0].event);
-    EXPECT_EQ(1U, s_events[0].len); // [確認_正常系] - s_events[0].len が 1U であること。
+    EXPECT_EQ(1U, s_events[0].size); // [確認_正常系] - s_events[0].size が 1U であること。
     // [確認_正常系] - s_events[1].event が POTR_EVENT_PATH_DISCONNECTED であること。
     EXPECT_EQ(POTR_EVENT_PATH_DISCONNECTED, s_events[1].event);
-    EXPECT_EQ(3U, s_events[1].len); // [確認_正常系] - s_events[1].len が 3U であること。
+    EXPECT_EQ(3U, s_events[1].size); // [確認_正常系] - s_events[1].size が 3U であること。
     // [確認_正常系] - s_events[2].event が POTR_EVENT_DISCONNECTED であること。
     EXPECT_EQ(POTR_EVENT_DISCONNECTED, s_events[2].event);
     EXPECT_EQ((potr_peer_id)7, s_events[2].peer_id); // [確認_正常系] - s_events[2].peer_id が 7 であること。

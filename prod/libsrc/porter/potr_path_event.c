@@ -75,13 +75,13 @@ void potr_internal_callback_mutex_dispose(potr_context *ctx)
 /* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_callback_emit_locked(potr_context *ctx, potr_peer_id peer_id, potr_event event, const void *data,
-                                        size_t len)
+                                        size_t size)
 {
     if (ctx != NULL && ctx->callback != NULL)
     {
         if (ctx->notifications != NULL)
         {
-            potr_internal_notify_enqueue(ctx, peer_id, event, data, len);
+            potr_internal_notify_enqueue(ctx, peer_id, event, data, size);
             return;
         }
 
@@ -91,7 +91,7 @@ void potr_internal_callback_emit_locked(potr_context *ctx, potr_peer_id peer_id,
          */
         cplat_atomic_store_u32(&ctx->callback_tid, cplat_process_get_tid(), CPLAT_MEMORY_ORDER_RELAXED);
         cplat_atomic_store_i32(&ctx->callback_active, 1, CPLAT_MEMORY_ORDER_RELEASE);
-        ctx->callback(ctx->service.service_id, peer_id, event, data, len);
+        ctx->callback(ctx->service.service_id, peer_id, event, data, size);
         cplat_atomic_store_i32(&ctx->callback_active, 0, CPLAT_MEMORY_ORDER_RELEASE);
     }
 }
@@ -120,7 +120,7 @@ int potr_internal_in_own_callback(const potr_context *ctx)
 /* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_callback_emit(potr_context *ctx, potr_peer_id peer_id, potr_event event, const void *data,
-                                 size_t len)
+                                 size_t size)
 {
     if (ctx == NULL || ctx->callback == NULL)
     {
@@ -128,7 +128,7 @@ void potr_internal_callback_emit(potr_context *ctx, potr_peer_id peer_id, potr_e
     }
 
     cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
-    potr_internal_callback_emit_locked(ctx, peer_id, event, data, len);
+    potr_internal_callback_emit_locked(ctx, peer_id, event, data, size);
     cplat_local_lock_unlock(ctx->callback_mutex);
 }
 

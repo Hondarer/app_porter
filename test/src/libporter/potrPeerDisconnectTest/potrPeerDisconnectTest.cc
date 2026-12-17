@@ -28,7 +28,7 @@ struct CallbackCapture
         int64_t service_id;
         potr_peer_id peer_id;
         potr_event event;
-        size_t len;
+        size_t size;
         int path_states[POTR_MAX_PATH];
     } entries[8];
     size_t count;
@@ -36,14 +36,14 @@ struct CallbackCapture
 
 static CallbackCapture s_cb;
 
-static void mock_callback(int64_t service_id, potr_peer_id peer_id, potr_event event, const void *data, size_t len)
+static void mock_callback(int64_t service_id, potr_peer_id peer_id, potr_event event, const void *data, size_t size)
 {
     CallbackCapture::Entry *entry = &s_cb.entries[s_cb.count++];
 
     entry->service_id = service_id;
     entry->peer_id = peer_id;
     entry->event = event;
-    entry->len = len;
+    entry->size = size;
     memset(entry->path_states, 0, sizeof(entry->path_states));
     if ((event == POTR_EVENT_PATH_CONNECTED || event == POTR_EVENT_PATH_DISCONNECTED) && data != nullptr)
     {
@@ -269,8 +269,8 @@ TEST_F(potrPeerDisconnectTest, normal_with_callback)
     EXPECT_EQ((potr_peer_id)1, s_cb.entries[0].peer_id);
     // [確認_正常系] - s_cb.entries[0].event が POTR_EVENT_PATH_DISCONNECTED であること。
     EXPECT_EQ(POTR_EVENT_PATH_DISCONNECTED, s_cb.entries[0].event);
-    // [確認_正常系] - s_cb.entries[0].len が 0U であること。(PATH_DISCONNECTED の対象 path が 0 であることの確認)
-    EXPECT_EQ(0U, s_cb.entries[0].len);
+    // [確認_正常系] - s_cb.entries[0].size が 0U であること。(PATH_DISCONNECTED の対象 path が 0 であることの確認)
+    EXPECT_EQ(0U, s_cb.entries[0].size);
     // [確認_正常系] - s_cb.entries[0].path_states[0] が 0 であること。(通知された path 0 が切断であることの確認)
     EXPECT_EQ(0, s_cb.entries[0].path_states[0]);
     // [確認_正常系] - s_cb.entries[0].path_states[2] が 0 であること。(通知された path 2 が切断であることの確認)
@@ -280,8 +280,8 @@ TEST_F(potrPeerDisconnectTest, normal_with_callback)
     EXPECT_EQ((potr_peer_id)1, s_cb.entries[1].peer_id);
     // [確認_正常系] - s_cb.entries[1].event が POTR_EVENT_PATH_DISCONNECTED であること。
     EXPECT_EQ(POTR_EVENT_PATH_DISCONNECTED, s_cb.entries[1].event);
-    // [確認_正常系] - s_cb.entries[1].len が 2U であること。(PATH_DISCONNECTED の対象 path が 2 であることの確認)
-    EXPECT_EQ(2U, s_cb.entries[1].len);
+    // [確認_正常系] - s_cb.entries[1].size が 2U であること。(PATH_DISCONNECTED の対象 path が 2 であることの確認)
+    EXPECT_EQ(2U, s_cb.entries[1].size);
     // [確認_正常系] - s_cb.entries[1].path_states[0] が 0 であること。(通知された path 0 が切断であることの確認)
     EXPECT_EQ(0, s_cb.entries[1].path_states[0]);
     // [確認_正常系] - s_cb.entries[1].path_states[2] が 0 であること。(通知された path 2 が切断であることの確認)
@@ -291,8 +291,8 @@ TEST_F(potrPeerDisconnectTest, normal_with_callback)
     EXPECT_EQ((potr_peer_id)1, s_cb.entries[2].peer_id);
     // [確認_正常系] - s_cb.entries[2].event が POTR_EVENT_DISCONNECTED であること。
     EXPECT_EQ(POTR_EVENT_DISCONNECTED, s_cb.entries[2].event);
-    // [確認_正常系] - s_cb.entries[2].len が 0U であること。(DISCONNECTED が path を伴わないことの確認)
-    EXPECT_EQ(0U, s_cb.entries[2].len);
+    // [確認_正常系] - s_cb.entries[2].size が 0U であること。(DISCONNECTED が path を伴わないことの確認)
+    EXPECT_EQ(0U, s_cb.entries[2].size);
     // [確認_正常系] - peer_ctx.health_alive を読み込んだ cplat_atomic_load_i32() の戻り値が 0 であること。(切断後に health_alive がクリアされたことの確認)
     EXPECT_EQ(0, cplat_atomic_load_i32(&peer_ctx.health_alive, CPLAT_MEMORY_ORDER_RELAXED));
     // [確認_正常系] - peer_ctx.path_logical_alive[0] が 0 であること。(切断後の path 0 の論理状態が切断であることの確認)

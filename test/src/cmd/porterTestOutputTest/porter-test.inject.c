@@ -2,9 +2,9 @@
     #include "porter-test.c"
 #endif
 #include "porter-test.inject.h"
-void test_binary_receive(const void *data, const size_t length)
+void test_binary_receive(const void *data, const size_t size)
 {
-    on_recv(1, 0, POTR_EVENT_DATA, data, length);
+    on_recv(1, 0, POTR_EVENT_DATA, data, size);
 }
 
 int test_do_open(potr_role role, const char *config_path, int64_t service_id, int *is_bidir_out, int *can_send_out)
@@ -82,7 +82,7 @@ int test_format_path_states(char *dest, size_t dest_size, const int *states)
 
 size_t test_path_states_capacity(void)
 {
-    return (size_t)POTR_MAX_PATH * PATH_STATE_ENTRY_MAX_BYTES + 1U;
+    return (size_t)POTR_MAX_PATH * PATH_STATE_ENTRY_MAX_LEN + 1U;
 }
 
 void test_on_path_state_event(int64_t service_id, potr_event event, size_t path_idx, const int *states)

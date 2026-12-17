@@ -879,7 +879,7 @@ TEST(potrSocketIoTest, tcp_frame_reader_partial_header_and_payload)
     potr_internal_tcp_frame_reader_reset(&reader);
     uint8_t wire[POTR_PACKET_HEADER_SIZE + 4] = {};
     uint16_t net_len = delegate_real_cplat_hton16(4U);
-    std::memcpy(wire + POTR_PACKET_PAYLOAD_LEN_OFFSET, &net_len, sizeof(net_len));
+    std::memcpy(wire + POTR_PACKET_PAYLOAD_SIZE_OFFSET, &net_len, sizeof(net_len));
     uint32_t net_version = delegate_real_cplat_hton32(POTR_PROTOCOL_VERSION);
     std::memcpy(wire + POTR_PKT_OFF_PROTOCOL_VERSION, &net_version, sizeof(net_version));
     wire[POTR_PACKET_HEADER_SIZE + 0] = 0xAAU;
@@ -999,7 +999,7 @@ TEST(potrSocketIoTest, tcp_frame_reader_oversize_and_eof)
                 std::memcpy(static_cast<uint8_t *>(out) + POTR_PKT_OFF_PROTOCOL_VERSION, &net_version,
                             sizeof(net_version));
                 uint16_t net_len = delegate_real_cplat_hton16(5U);
-                std::memcpy(static_cast<uint8_t *>(out) + POTR_PACKET_PAYLOAD_LEN_OFFSET, &net_len, sizeof(net_len));
+                std::memcpy(static_cast<uint8_t *>(out) + POTR_PACKET_PAYLOAD_SIZE_OFFSET, &net_len, sizeof(net_len));
                 *recv_len = POTR_PACKET_VERSION_PREFIX_SIZE;
                 return CPLAT_OK;
             })

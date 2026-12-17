@@ -55,7 +55,7 @@ PackedDataFixture makePackedDataPacket(uint32_t seq_num, const char *text)
     out.packet.seq_num = seq_num;
     out.packet.ack_num = 0U;
     out.packet.flags = POTR_FLAG_DATA;
-    out.packet.payload_len = static_cast<uint16_t>(out.packed_payload.size());
+    out.packet.payload_size = static_cast<uint16_t>(out.packed_payload.size());
     out.packet.protocol_version = POTR_PROTOCOL_VERSION;
     out.packet.payload = out.packed_payload.data();
 
@@ -137,7 +137,7 @@ class threadRecvWindowConnectTest : public Test
         slot.pending_fin = &ctx.pending_fin;
         slot.fin_target_seq = &ctx.fin_target_seq;
         slot.frag_buf = ctx.frag_buf;
-        slot.frag_buf_len = &ctx.frag_buf_len;
+        slot.frag_buf_size = &ctx.frag_buf_size;
         slot.frag_count = &ctx.frag_count;
         slot.frag_compressed = &ctx.frag_compressed;
         slot.health_alive = &ctx.health_alive;
@@ -160,7 +160,7 @@ class threadRecvWindowConnectTest : public Test
                     }
                     timeline.push_back(POTR_EVENT_DATA);
                     timeline_peers.push_back(recv_slot->peer_id);
-                    delivered.assign(reinterpret_cast<const char *>(elem->payload), elem->payload_len);
+                    delivered.assign(reinterpret_cast<const char *>(elem->payload), elem->payload_size);
                 }); // [状態] - thread_recv_slot_deliver_payload_elem() が、製品と同じく未接続 (health_alive が 0) の DATA を破棄し、接続済みの DATA を配送として記録するように既定動作を設定する。
     }
     // [サブ手順終了]

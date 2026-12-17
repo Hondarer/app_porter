@@ -238,7 +238,7 @@ typedef struct potr_internal_peer_context
 
     /* フラグメント結合 (ピアごと独立) */
     uint8_t *frag_buf;   /**< フラグメント結合バッファー (動的確保)。 */
-    size_t frag_buf_len; /**< 現在のデータ長。 */
+    size_t frag_buf_size; /**< 現在のデータ長。 */
     size_t frag_count;   /**< 結合中のフラグメント数。 */
     int frag_compressed; /**< 圧縮フラグ (非 0: 圧縮あり)。 */
 
@@ -604,7 +604,7 @@ struct potr_context
         flow_deferred_total; /**< 送信側: N:1 モードで、送信スレッドが保留しているエントリの総数。送信スレッドだけが増減し、アトミックに読み取ります。 */
     uint32_t _pad_flow_peer_ready; /**< パディング (flow_peer_ready を 8 [byte] 境界に揃える)。 */
     potr_internal_flow_peer_ready_entry
-        flow_peer_ready[POTR_FLOW_PEER_READY_CACHE_SIZE]; /**< 型付き期限のロック外判定用キャッシュ。 */
+        flow_peer_ready[POTR_FLOW_PEER_READY_CACHE_COUNT]; /**< 型付き期限のロック外判定用キャッシュ。 */
     int flow_receiver_limit_stalled; /**< 送信側: 片方向 UDP (unicast、multicast、broadcast) の受信者管理表で送出上限または初期の幅に達しているか (1: 達している)。送信スレッドだけが使用。 */
     uint32_t _pad_flow_judge_last_at[3]; /**< パディング (flow_judge_last_at を 8 [byte] 境界に揃える)。 */
     cplat_monotonic_time
@@ -742,7 +742,7 @@ struct potr_context
     potr_internal_optional_monotonic_time
         path_last_recv_at[POTR_MAX_PATH]; /**< パスごとの最終受信時刻。未設定は未受信。 */
 
-    size_t frag_buf_len;      /**< フラグメント結合バッファーの現在のデータ長 [byte]。 */
+    size_t frag_buf_size;     /**< フラグメント結合バッファーの現在のデータ長 [byte]。 */
     size_t frag_count;        /**< 結合中のフラグメント数。 */
     int frag_compressed;      /**< フラグメント受信中の圧縮フラグ (非 0: 圧縮あり)。 */
     uint32_t _pad_frag;       /**< パディング (frag_buf を 8 [byte] 境界に揃える)。 */
@@ -933,7 +933,7 @@ static inline void potr_internal_flow_peer_ready_cache_store(potr_context *ctx, 
                                                              cplat_monotonic_time deadline)
 {
     potr_internal_flow_peer_ready_entry *entry =
-        &ctx->flow_peer_ready[peer_id & (POTR_FLOW_PEER_READY_CACHE_SIZE - 1U)];
+        &ctx->flow_peer_ready[peer_id & (POTR_FLOW_PEER_READY_CACHE_COUNT - 1U)];
     uint64_t sequence = cplat_atomic_load_u64(&entry->sequence, CPLAT_MEMORY_ORDER_SEQ_CST);
     uint64_t writing_sequence;
     uint64_t complete_sequence;
@@ -964,7 +964,7 @@ static inline void potr_internal_flow_peer_ready_cache_store(potr_context *ctx, 
 static inline void potr_internal_flow_peer_ready_cache_invalidate(potr_context *ctx, potr_peer_id peer_id)
 {
     potr_internal_flow_peer_ready_entry *entry =
-        &ctx->flow_peer_ready[peer_id & (POTR_FLOW_PEER_READY_CACHE_SIZE - 1U)];
+        &ctx->flow_peer_ready[peer_id & (POTR_FLOW_PEER_READY_CACHE_COUNT - 1U)];
     uint64_t sequence = cplat_atomic_load_u64(&entry->sequence, CPLAT_MEMORY_ORDER_SEQ_CST);
     uint64_t writing_sequence;
     uint64_t complete_sequence;
@@ -995,7 +995,7 @@ static inline int potr_internal_flow_peer_ready_cache_load(const potr_context *c
         return 0;
     }
 
-    entry = &ctx->flow_peer_ready[peer_id & (POTR_FLOW_PEER_READY_CACHE_SIZE - 1U)];
+    entry = &ctx->flow_peer_ready[peer_id & (POTR_FLOW_PEER_READY_CACHE_COUNT - 1U)];
     uint64_t first = cplat_atomic_load_u64(&entry->sequence, CPLAT_MEMORY_ORDER_SEQ_CST);
     uint32_t cached_peer_id;
     uint64_t seconds;

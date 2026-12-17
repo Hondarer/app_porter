@@ -18,7 +18,7 @@ sequenceDiagram
     participant NQ as 通知キュー
     participant NT as 通知専用スレッド
 
-    SAPP->>Q: potr_service_send(handle, POTR_PEER_NA, data, len, 0)<br>→ エレメントを push して即座に復帰
+    SAPP->>Q: potr_service_send(handle, POTR_PEER_NA, data, size, 0)<br>→ エレメントを push して即座に復帰
     Q-->>SAPP: POTR_OK
 
     Note over Q, ST: 非同期に処理
@@ -38,7 +38,7 @@ sequenceDiagram
 
     RRT->>NQ: 通知内容を保持して登録
     NQ->>NT: 登録順に取り出す
-    NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DATA, data, len)
+    NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DATA, data, size)
 ```
 
 Figure: 正常送受信 (非ブロッキング)
@@ -56,7 +56,7 @@ sequenceDiagram
     participant ST as 送信スレッド
     participant UDP as UDP
 
-    SAPP->>+Q: potr_service_send(handle, POTR_PEER_NA, data, len, POTR_SEND_BLOCKING)
+    SAPP->>+Q: potr_service_send(handle, POTR_PEER_NA, data, size, POTR_SEND_BLOCKING)
 
     Q->>Q: (1) 登録用ロックを取得し、全エレメントを push<br>最後のエレメントの番号 (チケット) を保持
     Note over Q: 1 メッセージの断片を連続して格納する
@@ -91,7 +91,7 @@ sequenceDiagram
     participant NQ as 通知キュー
     participant NT as 通知専用スレッド
 
-    SAPP->>Q: potr_service_send(handle, POTR_PEER_NA, data, len=max_payload×3, 0)<br>len が max_payload を超えるためフラグメント化
+    SAPP->>Q: potr_service_send(handle, POTR_PEER_NA, data, size=max_payload×3, 0)<br>size が max_payload を超えるためフラグメント化
 
     Q->>Q: フラグ MORE_FRAG のエレメント push (1/3)
     Q->>Q: フラグ MORE_FRAG のエレメント push (2/3)
@@ -112,7 +112,7 @@ sequenceDiagram
 
     RRT->>NQ: 通知内容を保持して登録
     NQ->>NT: 登録順に取り出す
-    NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DATA, 結合済みデータ, 全体 len)
+    NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DATA, 結合済みデータ, 全体 size)
 ```
 
 Figure: フラグメント化と結合 (3 フラグメントの例)
@@ -190,7 +190,7 @@ sequenceDiagram
     RUDP->>RRT: DATA[seq=10] 受信 → 処理 OK
     RRT->>NQ: 通知内容を保持して登録
     NQ->>NT: 登録順に取り出す
-    NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DATA, data[10], len)
+    NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DATA, data[10], size)
 
     SUDP->>RUDP: DATA[seq=12] 到着 (seq=11 より先に到達)
 
@@ -203,10 +203,10 @@ sequenceDiagram
     RRT->>RRT: seq=11, 12 の順で取り出し
     RRT->>NQ: 通知内容を保持して登録
     NQ->>NT: 登録順に取り出す
-    NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DATA, data[11], len)
+    NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DATA, data[11], size)
     RRT->>NQ: 通知内容を保持して登録
     NQ->>NT: 登録順に取り出す
-    NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DATA, data[12], len)
+    NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DATA, data[12], size)
 
     Note over RRT: NACK は送出されなかった
 ```
@@ -234,7 +234,7 @@ sequenceDiagram
     RUDP->>RRT: DATA[seq=10] 受信 → 処理 OK
     RRT->>NQ: 通知内容を保持して登録
     NQ->>NT: 登録順に取り出す
-    NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DATA, data[10], len)
+    NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DATA, data[10], size)
 
     SUDP->>RUDP: DATA[seq=12] 到着 (seq=11 より先に到達)
 
@@ -247,10 +247,10 @@ sequenceDiagram
     RRT->>RRT: seq=11, 12 の順で取り出し
     RRT->>NQ: 通知内容を保持して登録
     NQ->>NT: 登録順に取り出す
-    NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DATA, data[11], len)
+    NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DATA, data[11], size)
     RRT->>NQ: 通知内容を保持して登録
     NQ->>NT: 登録順に取り出す
-    NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DATA, data[12], len)
+    NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DATA, data[12], size)
 
     Note over RRT: DISCONNECTED は発火しなかった
 ```
@@ -348,7 +348,7 @@ sequenceDiagram
         NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_CONNECTED, NULL, 0)
         RRT->>NQ: 通知内容を保持して登録
         NQ->>NT: 登録順に取り出す
-        NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DATA, data[seq=12], len)
+        NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DATA, data[seq=12], size)
     else reorder_timeout > 0 (リオーダー待機)
         RRT->>RRT: タイマー開始<br>(deadline = now + reorder_timeout)<br>→ 待機中に seq=11 が到着すれば DISCONNECTED 不要
         Note over RRT: タイムアウト後に check_reorder_timeout で<br>DISCONNECTED 発火・ウィンドウリセット

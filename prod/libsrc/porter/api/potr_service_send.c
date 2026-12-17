@@ -40,7 +40,7 @@ static_assert((POTR_SEND_COMPRESS | POTR_SEND_BLOCKING) <= (unsigned)INT_MAX &&
               "porter: send flags must fit in int and must not overlap");
 
 static size_t elem_payload_capacity(const potr_context *ctx);
-static size_t message_entry_count(const potr_context *ctx, size_t len);
+static size_t message_entry_count(const potr_context *ctx, size_t size);
 static void note_queue_full_if_deferred(potr_context *ctx);
 
 /**
@@ -49,30 +49,30 @@ static void note_queue_full_if_deferred(potr_context *ctx);
  */
 static cplat_timespan flow_recheck_timeout(void);
 
-static int push_message(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t len, uint16_t base_flags,
+static int push_message(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size, uint16_t base_flags,
                         int wait, uint64_t *first_ticket, uint64_t *last_ticket);
 static int peer_is_suppressed(potr_context *ctx, potr_peer_id peer_id, int *deferred,
                               potr_internal_optional_monotonic_time *now_out);
 static int wait_peer_sendable(potr_context *ctx, potr_peer_id peer_id, int blocking, int wait_deferred,
                               int record_blocking);
-static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t len, int flags,
+static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size, int flags,
                         uint16_t base_flags, int record_blocking);
 static int send_to_peers_nonblocking(potr_context *ctx, const potr_peer_id *ids, int n_ids, const uint8_t *ptr,
-                                     size_t len, uint16_t base_flags);
-static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *data, size_t len, int flags);
-static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t len, int flags,
+                                     size_t size, uint16_t base_flags);
+static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *data, size_t size, int flags);
+static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size, int flags,
                           uint16_t base_flags);
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_service_send(potr_context *handle, potr_peer_id peer_id, const void *data, size_t len, int flags)
+int potr_service_send(potr_context *handle, potr_peer_id peer_id, const void *data, size_t size, int flags)
 {
     potr_context *ctx = NULL;
     int ret;
 
     if (handle == NULL)
     {
-        return send_impl(NULL, peer_id, data, len, flags);
+        return send_impl(NULL, peer_id, data, size, flags);
     }
 
     ret = potr_internal_handle_acquire(handle, &ctx);
@@ -81,7 +81,7 @@ int potr_service_send(potr_context *handle, potr_peer_id peer_id, const void *da
         return ret;
     }
 
-    ret = send_impl(ctx, peer_id, data, len, flags);
+    ret = send_impl(ctx, peer_id, data, size, flags);
     potr_internal_handle_release(ctx);
 
     return ret;
@@ -108,12 +108,12 @@ static size_t elem_payload_capacity(const potr_context *ctx)
     return capacity;
 }
 
-/* len [byte] のメッセージが占有する送信キューのエントリ数 (断片数) を返す。len は 1 以上である。 */
-static size_t message_entry_count(const potr_context *ctx, size_t len)
+/* size [byte] のメッセージが占有する送信キューのエントリ数 (断片数) を返す。size は 1 以上である。 */
+static size_t message_entry_count(const potr_context *ctx, size_t size)
 {
     size_t capacity = elem_payload_capacity(ctx);
 
-    return (len + capacity - 1U) / capacity;
+    return (size + capacity - 1U) / capacity;
 }
 
 /*
@@ -150,10 +150,10 @@ static cplat_timespan flow_recheck_timeout(void)
  * wait が 0 の場合、呼び出し元は全断片分の空きを確認済みである。登録用ロックの保持中は
  * 他の登録元が空きを減らさないため、確認後の登録は満杯で失敗しない。
  */
-static int push_message(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t len, uint16_t base_flags,
+static int push_message(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size, uint16_t base_flags,
                         int wait, uint64_t *first_ticket, uint64_t *last_ticket)
 {
-    size_t remaining = len;
+    size_t remaining = size;
     size_t capacity = elem_payload_capacity(ctx);
     int result = POTR_OK;
 
@@ -346,7 +346,7 @@ static int wait_peer_sendable(potr_context *ctx, potr_peer_id peer_id, int block
  * 待ち合わせを指定した送信は、空きを待って登録し、最後の断片の送出の完了まで待つ。
  * record_blocking が非 0 の場合は、全ピア宛の送信として、止める状態のピアによる妨げを記録する。
  */
-static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t len, int flags,
+static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size, int flags,
                         uint16_t base_flags, int record_blocking)
 {
     uint64_t first_ticket = 0U;
@@ -371,18 +371,18 @@ static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *
      * 待ち合わせを指定しない送信は、全断片分の空きを先に確かめる。断片が 1 つの場合は、
      * potr_internal_send_queue_push() が空きの確認と登録を 1 回の排他で行うため、確認を省く。
      */
-    if (blocking != 0 || len <= elem_payload_capacity(ctx))
+    if (blocking != 0 || size <= elem_payload_capacity(ctx))
     {
         result = POTR_OK;
     }
     else
     {
-        result = potr_internal_send_queue_check_space(&ctx->send_queue, message_entry_count(ctx, len));
+        result = potr_internal_send_queue_check_space(&ctx->send_queue, message_entry_count(ctx, size));
     }
 
     if (result == POTR_OK)
     {
-        result = push_message(ctx, peer_id, ptr, len, base_flags, blocking, &first_ticket, &last_ticket);
+        result = push_message(ctx, peer_id, ptr, size, base_flags, blocking, &first_ticket, &last_ticket);
     }
 
     potr_internal_send_queue_unlock_push(&ctx->send_queue);
@@ -425,7 +425,7 @@ static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *
  * 全ピア分の断片を登録できる空きがなければ、どのピア宛も登録せずに POTR_ERR_FULL を返す。
  */
 static int send_to_peers_nonblocking(potr_context *ctx, const potr_peer_id *ids, int n_ids, const uint8_t *ptr,
-                                     size_t len, uint16_t base_flags)
+                                     size_t size, uint16_t base_flags)
 {
     uint64_t first_ticket;
     uint64_t last_ticket;
@@ -445,11 +445,11 @@ static int send_to_peers_nonblocking(potr_context *ctx, const potr_peer_id *ids,
     potr_internal_send_queue_lock_push(&ctx->send_queue);
 
     /* n_ids は max_peers 以下の正の値であり、size_t に収まる。 */
-    result = potr_internal_send_queue_check_space(&ctx->send_queue, message_entry_count(ctx, len) * (size_t)n_ids);
+    result = potr_internal_send_queue_check_space(&ctx->send_queue, message_entry_count(ctx, size) * (size_t)n_ids);
 
     for (i = 0; result == POTR_OK && i < n_ids; i++)
     {
-        result = push_message(ctx, ids[i], ptr, len, base_flags, 0, &first_ticket, &last_ticket);
+        result = push_message(ctx, ids[i], ptr, size, base_flags, 0, &first_ticket, &last_ticket);
     }
 
     potr_internal_send_queue_unlock_push(&ctx->send_queue);
@@ -462,7 +462,7 @@ static int send_to_peers_nonblocking(potr_context *ctx, const potr_peer_id *ids,
     return result;
 }
 
-static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *data, size_t len, int flags)
+static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *data, size_t size, int flags)
 {
     potr_context *ctx = (potr_context *)handle;
     const uint8_t *ptr = (const uint8_t *)data;
@@ -471,7 +471,7 @@ static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *dat
     uint8_t *compress_buf = NULL;
     int result;
 
-    if (ctx == NULL || data == NULL || len == 0 || len > (size_t)ctx->global.max_message_size)
+    if (ctx == NULL || data == NULL || size == 0 || size > (size_t)ctx->global.max_message_size)
     {
         if (ctx != NULL)
         {
@@ -483,12 +483,12 @@ static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *dat
         }
 
         POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "potr_service_send: invalid argument (handle=%p data=%p len=%zu max=%u)",
-                   (const void *)handle, data, len, max_message_size);
+                   (const void *)handle, data, size, max_message_size);
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
     POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "potr_service_send: service_id=%" PRId64 " peer_id=%u len=%zu flags=0x%x",
-               ctx->service.service_id, (unsigned)peer_id, len, (unsigned)flags);
+               ctx->service.service_id, (unsigned)peer_id, size, (unsigned)flags);
 
     if (cplat_atomic_load_i32(&ctx->close_requested, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
     {
@@ -572,39 +572,39 @@ static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *dat
             return POTR_ERR_OUT_OF_MEMORY;
         }
 
-        cmp_ret = cplat_compress(compress_buf, &cmp_len, (const uint8_t *)data, len);
-        if (cmp_ret == CPLAT_OK && cmp_len < len)
+        cmp_ret = cplat_compress(compress_buf, &cmp_len, (const uint8_t *)data, size);
+        if (cmp_ret == CPLAT_OK && cmp_len < size)
         {
             POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "potr_service_send: service_id=%" PRId64 " compress %zu -> %zu bytes",
-                       ctx->service.service_id, len, cmp_len);
+                       ctx->service.service_id, size, cmp_len);
             ptr = compress_buf;
-            len = cmp_len;
+            size = cmp_len;
             base_flags = POTR_FLAG_COMPRESSED;
         }
         else if (cmp_ret == CPLAT_OK || cmp_ret == CPLAT_ERR_BUFFER_TOO_SMALL)
         {
             /*
-             * 入口で len <= max_message_size を検証済みで compress_buf_size == max_message_size のため、
+             * 入口で size <= max_message_size を検証済みで compress_buf_size == max_message_size のため、
              * CPLAT_ERR_BUFFER_TOO_SMALL は圧縮後サイズが元データ長以上であることを意味する。
              * 圧縮が有利でないため、元のデータと長さのまま非圧縮で送る。
              */
             POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
                        "potr_service_send: service_id=%" PRId64 " compression skipped"
                        " (result=%d compressed=%zu original=%zu bytes), sending uncompressed",
-                       ctx->service.service_id, cmp_ret, cmp_len, len);
+                       ctx->service.service_id, cmp_ret, cmp_len, size);
         }
         else
         {
             POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
                        "potr_service_send: service_id=%" PRId64 " compression failed (len=%zu result=%d)",
-                       ctx->service.service_id, len, cmp_ret);
+                       ctx->service.service_id, size, cmp_ret);
             cplat_secure_zero(compress_buf, ctx->compress_buf_size);
             cplat_free(compress_buf);
             return POTR_ERR_UNKNOWN; /* 圧縮失敗は入力データ起因と断定できないため、分類不能として扱う */
         }
     }
 
-    result = route_and_send(ctx, peer_id, ptr, len, flags, base_flags);
+    result = route_and_send(ctx, peer_id, ptr, size, flags, base_flags);
 
     if (compress_buf != NULL)
     {
@@ -616,7 +616,7 @@ static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *dat
 }
 
 /* 宛先を決めて送信キューへ登録する。N:1 では peer_id でピアを選び、1:1 では peer_id を無視する。 */
-static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t len, int flags,
+static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size, int flags,
                           uint16_t base_flags)
 {
     /* N:1 モードでは、peer_id に基づいてルーティングする。 */
@@ -673,14 +673,14 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
             /* flags はビット フラグであり、POTR_SEND_* 定数は int に収まる。 */
             if (((unsigned)flags & POTR_SEND_BLOCKING) == 0U)
             {
-                result = send_to_peers_nonblocking(ctx, ids, n_ids, ptr, len, base_flags);
+                result = send_to_peers_nonblocking(ctx, ids, n_ids, ptr, size, base_flags);
                 cplat_free(ids);
                 return result;
             }
 
             for (i = 0; i < n_ids; i++)
             {
-                int send_result = send_to_peer(ctx, ids[i], ptr, len, flags, base_flags, 1);
+                int send_result = send_to_peer(ctx, ids[i], ptr, size, flags, base_flags, 1);
 
                 /* 最初の失敗を結果に残し、残りのピアへの登録は続ける。 */
                 if (result == POTR_OK && send_result != POTR_OK)
@@ -722,10 +722,10 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
                 return POTR_ERR_DISCONNECTED;
             }
 
-            return send_to_peer(ctx, peer_id, ptr, len, flags, base_flags, 0);
+            return send_to_peer(ctx, peer_id, ptr, size, flags, base_flags, 0);
         }
     }
 
     /* 1:1 モードでは、peer_id を無視する。 */
-    return send_to_peer(ctx, POTR_PEER_NA, ptr, len, flags, base_flags, 0);
+    return send_to_peer(ctx, POTR_PEER_NA, ptr, size, flags, base_flags, 0);
 }

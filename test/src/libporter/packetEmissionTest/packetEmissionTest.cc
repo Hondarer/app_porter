@@ -89,23 +89,23 @@ TEST(packetEmissionTest, udp_paths_ping_and_retransmissions_are_sealed_independe
     EXPECT_CALL(mock_cplat, cplat_crypto_encrypt(_, _, _, _, _, _, _, POTR_PACKET_HEADER_SIZE))
         .Times(10)
         .WillRepeatedly(
-            [&](uint8_t *out, size_t *len, const uint8_t *input, size_t input_len, const uint8_t *key,
+            [&](uint8_t *out, size_t *dst_size, const uint8_t *input, size_t src_size, const uint8_t *key,
                 const uint8_t *nonce, const uint8_t *aad, size_t aad_size)
             {
                 std::array<uint8_t, POTR_CRYPTO_NONCE_SIZE> saved = {};
                 std::memcpy(saved.data(), nonce, saved.size());
                 nonces.insert(saved);
-                return delegate_real_cplat_crypto_encrypt(out, len, input, input_len, key, nonce, aad, aad_size);
+                return delegate_real_cplat_crypto_encrypt(out, dst_size, input, src_size, key, nonce, aad, aad_size);
             });
     // [Pre-Assert確認_正常系] - DATA 2 回、PING 4 回、再送 4 回の計 10 回送出すること。
     // [Pre-Assert手順] - ワイヤーを保存して送信成功を返す。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _))
         .Times(10)
         .WillRepeatedly(
-            [&](potr_context *, int, const void *wire, size_t len, const cplat_ipv4_endpoint *, cplat_error *)
+            [&](potr_context *, int, const void *wire, size_t size, const cplat_ipv4_endpoint *, cplat_error *)
             {
                 const auto *bytes = static_cast<const uint8_t *>(wire);
-                emitted.emplace_back(bytes, bytes + len);
+                emitted.emplace_back(bytes, bytes + size);
                 return POTR_OK;
             });
     // Act
@@ -122,7 +122,7 @@ TEST(packetEmissionTest, udp_paths_ping_and_retransmissions_are_sealed_independe
     EXPECT_EQ(POTR_OK, actual_ret);                    // [確認_正常系] - DATA の送出が成功すること。
     EXPECT_EQ(10U, nonces.size());                     // [確認_正常系] - すべての nonce が異なること。
     ASSERT_EQ(10U, emitted.size());                    // [確認_正常系] - 全経路への送出を捕捉できること。
-    EXPECT_EQ(2U, cplat_ntoh16(retained.payload_len)); // [確認_正常系] - ウィンドウは認証タグを保持しないこと。
+    EXPECT_EQ(2U, cplat_ntoh16(retained.payload_size)); // [確認_正常系] - ウィンドウは認証タグを保持しないこと。
     // [確認_正常系] - ウィンドウは暗号化フラグを保持しないこと。
     EXPECT_EQ(POTR_FLAG_DATA, cplat_ntoh16(retained.flags));
     // [確認_正常系] - 再送用の平文が元の DATA と一致すること。
@@ -207,25 +207,25 @@ TEST(packetEmissionTest, tcp_locks_cover_sealing_and_writing_on_each_path)
     EXPECT_CALL(mock_cplat, cplat_crypto_encrypt(_, _, _, _, _, _, _, _))
         .Times(8)
         .WillRepeatedly(
-            [&](uint8_t *out, size_t *len, const uint8_t *input, size_t input_len, const uint8_t *key,
+            [&](uint8_t *out, size_t *dst_size, const uint8_t *input, size_t src_size, const uint8_t *key,
                 const uint8_t *nonce, const uint8_t *aad, size_t aad_size)
             {
                 EXPECT_TRUE(locked.count(ctx.tcp_send_mutex[0]) || locked.count(ctx.tcp_send_mutex[1]));
                 // [Pre-Assert確認_正常系 回数=8] - 暗号化時に送信経路のロックを保持すること。
-                return delegate_real_cplat_crypto_encrypt(out, len, input, input_len, key, nonce, aad, aad_size);
+                return delegate_real_cplat_crypto_encrypt(out, dst_size, input, src_size, key, nonce, aad, aad_size);
             });
     // [Pre-Assert確認_正常系] - PING、DATA、FIN、FIN_ACK をそれぞれ 2 経路で暗号化すること。
     // [Pre-Assert手順] - ロック保持を確認して暗号化へ委譲する。
     EXPECT_CALL(mock_porter, potr_internal_tcp_send_all_locked(_, _, _, _, _, _))
         .Times(8)
         .WillRepeatedly(
-            [&](potr_context *, int path_idx, const void *wire, size_t len, size_t *, cplat_error *)
+            [&](potr_context *, int path_idx, const void *wire, size_t size, size_t *, cplat_error *)
             {
                 size_t path = static_cast<size_t>(path_idx);
                 EXPECT_EQ(1U, locked.count(ctx.tcp_send_mutex[path]));
                 // [Pre-Assert確認_正常系 回数=8] - 書き込み時に同じ経路のロックを保持すること。
                 potr_packet packet = {};
-                EXPECT_EQ(POTR_OK, potr_internal_packet_parse(&packet, wire, len));
+                EXPECT_EQ(POTR_OK, potr_internal_packet_parse(&packet, wire, size));
                 // [Pre-Assert確認_正常系 回数=8] - 各書き込みのヘッダーを解析できること。
                 counters.push_back(packet.tx_counter);
                 return POTR_OK;
@@ -287,16 +287,16 @@ TEST(packetEmissionTest, replayed_tcp_ping_does_not_change_receive_state)
     ctx.crypto_buf_size = sizeof(plaintext);
     uint8_t health[POTR_MAX_PATH] = {};
     uint8_t wire[128] = {};
-    size_t wire_len = sizeof(wire);
+    size_t wire_size = sizeof(wire);
     potr_packet packet = {};
     potr_internal_tx_session sender = {};
     potr_internal_packet_session_hdr identity = {};
     // [状態確認] - リプレイする PING を構築できること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_build_ping(&packet, &identity, 55, health, sizeof(health)));
     // [状態確認] - PING の暗号化が成功すること。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_seal(&sender, &packet, key, wire, &wire_len));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_seal(&sender, &packet, key, wire, &wire_size));
     // [状態確認] - 認証済み受信記録の準備に使うヘッダーを解析できること。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&packet, wire, wire_len));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&packet, wire, wire_size));
     // [状態確認] - 同じ送出通番を受信済みとして記録できること。
     ASSERT_EQ(POTR_OK, potr_internal_replay_window_accept(&ctx.replay_window, &packet));
     potr_internal_replay_window before = ctx.replay_window;
@@ -311,7 +311,7 @@ TEST(packetEmissionTest, replayed_tcp_ping_does_not_change_receive_state)
     EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_)).Times(0);
     // Act
     int actual_ret =
-        test_tcp_handle_packet(&ctx, &slot, wire, static_cast<uint16_t>(wire_len - POTR_PACKET_HEADER_SIZE));
+        test_tcp_handle_packet(&ctx, &slot, wire, static_cast<uint16_t>(wire_size - POTR_PACKET_HEADER_SIZE));
     // [手順] - 受信済みの認証付き PING を再受信する。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret);           // [確認_正常系] - ストリームを切断せず破棄すること。
@@ -433,10 +433,11 @@ TEST(packetEmissionTest, selected_data_paths_and_all_control_paths)
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _))
         .Times(7)
         .WillRepeatedly(
-            [&](potr_context *c, int path_idx, const void *wire, size_t len, const cplat_ipv4_endpoint *, cplat_error *)
+            [&](potr_context *c, int path_idx, const void *wire, size_t size, const cplat_ipv4_endpoint *,
+                cplat_error *)
             {
                 potr_packet packet = {};
-                if (potr_internal_packet_parse(&packet, wire, len) == POTR_OK)
+                if (potr_internal_packet_parse(&packet, wire, size) == POTR_OK)
                 {
                     if (packet.flags == POTR_FLAG_DATA)
                     {
@@ -574,11 +575,11 @@ TEST(packetEmissionTest, tcp_failover_replays_retained_window_before_new_data)
     EXPECT_CALL(mock_porter, potr_internal_tcp_send_all_locked(_, _, _, _, _, _))
         .Times(11)
         .WillRepeatedly(
-            [&](potr_context *c, int path_idx, const void *wire, size_t len, size_t *, cplat_error *)
+            [&](potr_context *c, int path_idx, const void *wire, size_t size, size_t *, cplat_error *)
             {
                 cplat_socket fd = c->tcp_conn_fd[path_idx];
                 potr_packet packet = {};
-                if (potr_internal_packet_parse(&packet, wire, len) == POTR_OK && packet.flags == POTR_FLAG_DATA)
+                if (potr_internal_packet_parse(&packet, wire, size) == POTR_OK && packet.flags == POTR_FLAG_DATA)
                 {
                     emitted_paths.push_back(fd);
                     if (fd == static_cast<cplat_socket>(8))
@@ -653,7 +654,7 @@ TEST(packetEmissionTest, piggyback_dispatch_accepts_only_adopted_session_data)
     slot.pending_fin = &ctx.pending_fin;
     slot.fin_target_seq = &ctx.fin_target_seq;
     slot.frag_buf = ctx.frag_buf;
-    slot.frag_buf_len = &ctx.frag_buf_len;
+    slot.frag_buf_size = &ctx.frag_buf_size;
     slot.frag_count = &ctx.frag_count;
     slot.frag_compressed = &ctx.frag_compressed;
     slot.path_ping_state = ctx.path_ping_state;
@@ -667,7 +668,7 @@ TEST(packetEmissionTest, piggyback_dispatch_accepts_only_adopted_session_data)
     stale_pkt.seq_num = 0U;
     stale_pkt.ack_num = 999U;
     stale_pkt.payload = payload;
-    stale_pkt.payload_len = (uint16_t)sizeof(payload);
+    stale_pkt.payload_size = (uint16_t)sizeof(payload);
     adopted_pkt = stale_pkt;
     adopted_pkt.session_tv_sec = 500;
     adopted_pkt.session_tv_nsec = 100;
@@ -721,7 +722,7 @@ TEST(packetEmissionTest, ping_adoption_triggers_initial_flow_control_notificatio
     slot.pending_fin = &ctx.pending_fin;
     slot.fin_target_seq = &ctx.fin_target_seq;
     slot.frag_buf = ctx.frag_buf;
-    slot.frag_buf_len = &ctx.frag_buf_len;
+    slot.frag_buf_size = &ctx.frag_buf_size;
     slot.frag_count = &ctx.frag_count;
     slot.frag_compressed = &ctx.frag_compressed;
     slot.path_ping_state = ctx.path_ping_state;

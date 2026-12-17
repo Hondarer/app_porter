@@ -49,7 +49,7 @@
  *  封緘後の外側パケットの最大長 (crypto_buf_size) と POTR_SEND_BATCH_MAX_PACKETS の積がこの値を超える場合は、
  *  1 回にまとめる数を下げます。2 個未満になる場合は、まとめ送りを使いません。
  */
-#define POTR_SEND_BATCH_MAX_BYTES 65536U
+#define POTR_SEND_BATCH_MAX_SIZE 65536U
 
 /**
  *  @brief          まとめ送りを使う、1 回にまとめる外側パケットの最小数です。

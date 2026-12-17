@@ -26,9 +26,9 @@ std::mutex report_test_mutex;
 std::condition_variable report_test_condition;
 std::vector<uint8_t> report_test_messages;
 
-void report_test_receive(int64_t, potr_peer_id, potr_event event, const void *data, size_t len)
+void report_test_receive(int64_t, potr_peer_id, potr_event event, const void *data, size_t size)
 {
-    if (event == POTR_EVENT_DATA && len == 1U)
+    if (event == POTR_EVENT_DATA && size == 1U)
     {
         std::lock_guard<std::mutex> lock(report_test_mutex);
         report_test_messages.push_back(*static_cast<const uint8_t *>(data));

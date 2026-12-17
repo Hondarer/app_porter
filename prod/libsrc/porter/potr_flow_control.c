@@ -101,8 +101,8 @@ struct potr_internal_flow_control
     flow_account *accounts;  /**< N:1 モードの相手の一覧 (登録順)。 */
     flow_account service;    /**< N:1 モード以外の相手。 */
     uint64_t capacity;       /**< 容量 [byte]。 */
-    uint64_t suppress_bytes; /**< 抑制を要求するしきい値 [byte]。 */
-    uint64_t resume_bytes;   /**< 解除するしきい値 [byte]。 */
+    uint64_t suppress_size;  /**< 抑制を要求するしきい値 [byte]。 */
+    uint64_t resume_size;    /**< 解除するしきい値 [byte]。 */
     uint64_t max_payload;    /**< 受信側の実効 max_payload [byte]。送出上限の許可数の計算に使う。 */
     uint64_t
         receive_buffer_width; /**< 受信バッファーの幅 [パケット] (N:1 モードのピア数による分割と下限の適用の前)。 */
@@ -372,8 +372,8 @@ int potr_internal_flow_control_start(potr_context *ctx)
     }
 
     fc->capacity = ctx->flow_control_config.capacity;
-    fc->suppress_bytes = fc->capacity * ctx->flow_control_config.suppress_percent / 100U;
-    fc->resume_bytes = fc->capacity * ctx->flow_control_config.resume_percent / 100U;
+    fc->suppress_size = fc->capacity * ctx->flow_control_config.suppress_percent / 100U;
+    fc->resume_size = fc->capacity * ctx->flow_control_config.resume_percent / 100U;
     fc->max_payload = ctx->global.max_payload;
     fc->receive_buffer_used = buffer_used;
     ctx->flow_receive_buffer_width = 0U;
@@ -437,7 +437,7 @@ void potr_internal_flow_control_stop(potr_context *ctx)
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_flow_control_admit(potr_context *ctx, potr_peer_id peer_id, uint32_t session_id,
-                                     const cplat_utc_time *session_ts, size_t len)
+                                     const cplat_utc_time *session_ts, size_t size)
 {
     struct potr_internal_flow_control *fc;
     flow_account *account;
@@ -477,7 +477,7 @@ int potr_internal_flow_control_admit(potr_context *ctx, potr_peer_id peer_id, ui
 
     adopt_session(ctx, fc, account, session_id, session_ts);
 
-    if (account->refused != 0 || (uint64_t)len > fc->capacity - account->occupancy)
+    if (account->refused != 0 || (uint64_t)size > fc->capacity - account->occupancy)
     {
         /*
          * 容量を超える DATA は受け入れない。呼び出し元がこの相手を切断する。
@@ -489,7 +489,7 @@ int potr_internal_flow_control_admit(potr_context *ctx, potr_peer_id peer_id, ui
             POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
                        "flow_control[service_id=%" PRId64 "]: peer=%u capacity exceeded"
                        " (occupancy=%" PRIu64 " len=%zu capacity=%" PRIu64 "), disconnecting",
-                       ctx->service.service_id, (unsigned)peer_id, account->occupancy, len, fc->capacity);
+                       ctx->service.service_id, (unsigned)peer_id, account->occupancy, size, fc->capacity);
         }
 
         account->refused = 1;
@@ -511,9 +511,9 @@ int potr_internal_flow_control_admit(potr_context *ctx, potr_peer_id peer_id, ui
     }
     else
     {
-        account->occupancy += (uint64_t)len;
+        account->occupancy += (uint64_t)size;
 
-        if (account->requesting == 0 && account->occupancy > fc->suppress_bytes)
+        if (account->requesting == 0 && account->occupancy > fc->suppress_size)
         {
             start_request(ctx, fc, account, now);
             POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
@@ -713,7 +713,7 @@ void potr_internal_flow_control_on_received(potr_context *ctx, potr_peer_id peer
 
 /* Doxygen コメントは、宣言に記載 */
 
-void potr_internal_flow_control_release(potr_context *ctx, potr_peer_id peer_id, size_t len)
+void potr_internal_flow_control_release(potr_context *ctx, potr_peer_id peer_id, size_t size)
 {
     struct potr_internal_flow_control *fc;
     flow_account *account;
@@ -742,16 +742,16 @@ void potr_internal_flow_control_release(potr_context *ctx, potr_peer_id peer_id,
 
     if (account != NULL)
     {
-        if ((uint64_t)len > account->occupancy)
+        if ((uint64_t)size > account->occupancy)
         {
             account->occupancy = 0U;
         }
         else
         {
-            account->occupancy -= (uint64_t)len;
+            account->occupancy -= (uint64_t)size;
         }
 
-        if (account->occupancy < fc->resume_bytes)
+        if (account->occupancy < fc->resume_size)
         {
             if (account->requesting != 0)
             {
@@ -1054,7 +1054,7 @@ void potr_internal_flow_control_on_packet(potr_context *ctx, struct potr_interna
     }
 
     /* 監視対象の一覧は、multicast と broadcast の受信者だけが受理する。その他の通信種別では破棄する。 */
-    if (pkt->payload != NULL && pkt->payload_len >= 1U && pkt->payload[0] == POTR_FLOW_CONTROL_STATE_MONITOR)
+    if (pkt->payload != NULL && pkt->payload_size >= 1U && pkt->payload[0] == POTR_FLOW_CONTROL_STATE_MONITOR)
     {
         if (peer == NULL && !ctx->is_multi_peer)
         {
@@ -1200,7 +1200,7 @@ void potr_internal_flow_control_send_query(potr_context *ctx, struct potr_intern
 
     for (i = 0; i < ctx->n_path; i++)
     {
-        size_t wire_len = sizeof(wire);
+        size_t wire_size = sizeof(wire);
         int send_result;
 
         if (ctx->sock[i] == CPLAT_INVALID_SOCKET || endpoint_is_unset(&dest[i]))
@@ -1208,14 +1208,14 @@ void potr_internal_flow_control_send_query(potr_context *ctx, struct potr_intern
             continue;
         }
 
-        if (potr_internal_packet_seal_for_context(ctx, session, &packet, wire, &wire_len) != POTR_OK)
+        if (potr_internal_packet_seal_for_context(ctx, session, &packet, wire, &wire_size) != POTR_OK)
         {
             continue;
         }
 
         /* 問い合わせは止まっている間に周期を延ばして送出し直すため、戻り値は記録にだけ使う。 */
-        send_result = potr_internal_udp_sendto(ctx, i, wire, wire_len, &dest[i], NULL);
-        potr_internal_trace_point_send(ctx, i, &packet, wire, wire_len, &dest[i], send_result, 0);
+        send_result = potr_internal_udp_sendto(ctx, i, wire, wire_size, &dest[i], NULL);
+        potr_internal_trace_point_send(ctx, i, &packet, wire, wire_size, &dest[i], send_result, 0);
     }
 }
 
@@ -1244,7 +1244,7 @@ void potr_internal_flow_control_on_peer_packet(potr_context *ctx, struct potr_in
     }
 
     /* 問い合わせ以外のフロー制御パケットは、直後の on_packet() が送出上限を更新するため問い合わせを重ねない。 */
-    if ((pkt->flags & POTR_FLAG_FLOW_CONTROL) != 0U && pkt->payload != NULL && pkt->payload_len >= 1U &&
+    if ((pkt->flags & POTR_FLAG_FLOW_CONTROL) != 0U && pkt->payload != NULL && pkt->payload_size >= 1U &&
         pkt->payload[0] != POTR_FLOW_CONTROL_STATE_QUERY)
     {
         is_limit_notification = 1;
@@ -2665,7 +2665,7 @@ static int send_state(potr_context *ctx, struct potr_internal_flow_control *fc, 
 
     for (i = 0; i < ctx->n_path; i++)
     {
-        size_t wire_len = sizeof(wire);
+        size_t wire_size = sizeof(wire);
 
         if (is_tcp_type(ctx->service.type))
         {
@@ -2677,11 +2677,11 @@ static int send_state(potr_context *ctx, struct potr_internal_flow_control *fc, 
             /* 書き込めない経路は、受信スレッドが切断を検知する。送出できた経路の有無だけを記録する。 */
             cplat_local_lock_lock(ctx->tcp_send_mutex[i], cplat_timespan_infinity());
 
-            if (potr_internal_packet_seal_for_context(ctx, session, &packet, wire, &wire_len) == POTR_OK)
+            if (potr_internal_packet_seal_for_context(ctx, session, &packet, wire, &wire_size) == POTR_OK)
             {
-                int send_result = potr_internal_tcp_send_all_locked(ctx, i, wire, wire_len, NULL, NULL);
+                int send_result = potr_internal_tcp_send_all_locked(ctx, i, wire, wire_size, NULL, NULL);
 
-                potr_internal_trace_point_send(ctx, i, &packet, wire, wire_len, NULL, send_result, 0);
+                potr_internal_trace_point_send(ctx, i, &packet, wire, wire_size, NULL, send_result, 0);
 
                 if (send_result == POTR_OK)
                 {
@@ -2699,11 +2699,11 @@ static int send_state(potr_context *ctx, struct potr_internal_flow_control *fc, 
         }
 
         /* 証明書方式でハンドシェイクが完了していない経路は、封緘に失敗するため送出しない。 */
-        if (potr_internal_packet_seal_for_context(ctx, session, &packet, wire, &wire_len) == POTR_OK)
+        if (potr_internal_packet_seal_for_context(ctx, session, &packet, wire, &wire_size) == POTR_OK)
         {
-            int send_result = potr_internal_udp_sendto(ctx, i, wire, wire_len, &dest[i], NULL);
+            int send_result = potr_internal_udp_sendto(ctx, i, wire, wire_size, &dest[i], NULL);
 
-            potr_internal_trace_point_send(ctx, i, &packet, wire, wire_len, &dest[i], send_result, 0);
+            potr_internal_trace_point_send(ctx, i, &packet, wire, wire_size, &dest[i], send_result, 0);
 
             if (send_result == POTR_OK)
             {
@@ -2849,7 +2849,7 @@ static uint32_t occupancy_allowance(const struct potr_internal_flow_control *fc,
         return UINT32_MAX;
     }
 
-    if (account->occupancy > fc->suppress_bytes)
+    if (account->occupancy > fc->suppress_size)
     {
         return 0U;
     }
@@ -2862,7 +2862,7 @@ static uint32_t occupancy_allowance(const struct potr_internal_flow_control *fc,
     }
 
     /* 要求のしきい値は容量 (uint32_t) 以下、packet_size は 1 以上のため、商は uint32_t に収まる。 */
-    return (uint32_t)((fc->suppress_bytes - account->occupancy) / packet_size) + 1U;
+    return (uint32_t)((fc->suppress_size - account->occupancy) / packet_size) + 1U;
 }
 
 /*
@@ -3135,7 +3135,7 @@ static int may_notify_limit(const struct potr_internal_flow_control *fc)
  */
 static int below_resume(const struct potr_internal_flow_control *fc, const flow_account *account)
 {
-    return fc->capacity == 0U || account->occupancy < fc->resume_bytes;
+    return fc->capacity == 0U || account->occupancy < fc->resume_size;
 }
 
 /*
@@ -3607,7 +3607,7 @@ static void send_monitor_list(potr_context *ctx, const potr_internal_packet_sess
     for (i = 0; i < ctx->n_path; i++)
     {
         uint8_t wire[FLOW_CONTROL_MONITOR_WIRE_SIZE];
-        size_t wire_len = sizeof(wire);
+        size_t wire_size = sizeof(wire);
         int send_result;
 
         if (ctx->sock[i] == CPLAT_INVALID_SOCKET || endpoint_is_unset(&ctx->dest_addr[i]))
@@ -3616,14 +3616,14 @@ static void send_monitor_list(potr_context *ctx, const potr_internal_packet_sess
         }
 
         /* 証明書方式でハンドシェイクが完了していない間は、封緘に失敗するため送出しない。次の周期で送出し直す。 */
-        if (potr_internal_packet_seal_for_context(ctx, &ctx->tx_session, &packet, wire, &wire_len) != POTR_OK)
+        if (potr_internal_packet_seal_for_context(ctx, &ctx->tx_session, &packet, wire, &wire_size) != POTR_OK)
         {
             continue;
         }
 
         /* 一覧は周期ごとに送出し直し、受信者は期限内の最新の一覧で動作するため、戻り値は記録にだけ使う。 */
-        send_result = potr_internal_udp_sendto(ctx, i, wire, wire_len, &ctx->dest_addr[i], NULL);
-        potr_internal_trace_point_send(ctx, i, &packet, wire, wire_len, &ctx->dest_addr[i], send_result, 0);
+        send_result = potr_internal_udp_sendto(ctx, i, wire, wire_size, &ctx->dest_addr[i], NULL);
+        potr_internal_trace_point_send(ctx, i, &packet, wire, wire_size, &ctx->dest_addr[i], send_result, 0);
     }
 }
 
@@ -3974,7 +3974,7 @@ static uint32_t max_occupancy_allowance(const struct potr_internal_flow_control 
     }
 
     /* 要求のしきい値は容量 (uint32_t) 以下、packet_size は 1 以上のため、商は uint32_t に収まる。 */
-    return (uint32_t)(fc->suppress_bytes / packet_size) + 1U;
+    return (uint32_t)(fc->suppress_size / packet_size) + 1U;
 }
 
 /*

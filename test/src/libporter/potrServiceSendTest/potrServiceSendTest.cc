@@ -314,8 +314,8 @@ TEST_F(potrServiceSendTest, peer_all_sends_only_to_connected_peers)
     // Assert_2
     // [確認_正常系] - elem.peer_id が 10 と一致すること。(接続済みの peer 10 だけが宛先であることの確認)
     EXPECT_EQ((potr_peer_id)10, elem.peer_id);
-    // [確認_正常系] - elem.payload_len が payload に対する strlen() の戻り値と一致すること。
-    EXPECT_EQ(strlen(payload), (size_t)elem.payload_len);
+    // [確認_正常系] - elem.payload_size が payload に対する strlen() の戻り値と一致すること。
+    EXPECT_EQ(strlen(payload), (size_t)elem.payload_size);
     // [確認_正常系] - memcmp() の戻り値が 0 であること。(キューに積んだ内容が送信ペイロードと一致することの確認)
     EXPECT_EQ(0, memcmp(elem.payload, payload, strlen(payload)));
 }
@@ -394,8 +394,8 @@ TEST_F(potrServiceSendTest, unicast_sender_path_still_sends_without_connected_st
 
     // Assert_2
     EXPECT_EQ(POTR_PEER_NA, elem.peer_id); // [確認_正常系] - elem.peer_id が POTR_PEER_NA であること。
-    // [確認_正常系] - elem.payload_len が payload に対する strlen() の戻り値と一致すること。
-    EXPECT_EQ(strlen(payload), (size_t)elem.payload_len);
+    // [確認_正常系] - elem.payload_size が payload に対する strlen() の戻り値と一致すること。
+    EXPECT_EQ(strlen(payload), (size_t)elem.payload_size);
     // [確認_正常系] - memcmp() の戻り値が 0 であること。(キューに積んだ内容が送信ペイロードと一致することの確認)
     EXPECT_EQ(0, memcmp(elem.payload, payload, strlen(payload)));
 }
@@ -548,7 +548,7 @@ TEST_F(potrServiceSendTest, incompressible_boundary_message_falls_back_to_uncomp
     // [確認_正常系] - キューへ積まれたエレメントに POTR_FLAG_COMPRESSED が付かないこと。
     EXPECT_EQ(0U, static_cast<unsigned>(queued.flags & POTR_FLAG_COMPRESSED));
     // [確認_正常系] - キューへ積まれた長さが元のデータ長と一致すること。
-    EXPECT_EQ(data.size(), static_cast<size_t>(queued.payload_len));
+    EXPECT_EQ(data.size(), static_cast<size_t>(queued.payload_size));
     // [確認_正常系] - キューへ積まれたデータが元の非圧縮データと一致すること。
     EXPECT_EQ(0, memcmp(queued.payload, data.data(), data.size()));
 }

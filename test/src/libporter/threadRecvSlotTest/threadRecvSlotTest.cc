@@ -27,13 +27,13 @@ namespace
 {
 
 void dummy_callback(const int64_t service_id, const potr_peer_id peer_id, const potr_event event, const void *data,
-                    const size_t len)
+                    const size_t size)
 {
     (void)service_id;
     (void)peer_id;
     (void)event;
     (void)data;
-    (void)len;
+    (void)size;
 }
 
 } // namespace
@@ -68,7 +68,7 @@ TEST(threadRecvSlotTest, compressed_message_at_max_message_size_delivers_data)
     potr_packet elem = {};
     elem.flags = POTR_FLAG_COMPRESSED;
     elem.payload = compressed.data();
-    elem.payload_len = static_cast<uint16_t>(compressed_len);
+    elem.payload_size = static_cast<uint16_t>(compressed_len);
 
     std::vector<uint8_t> actual_delivered;
     // [状態] - 展開先サイズを max_message_size と一致させた受信スロットと境界ちょうど入力を用意する。
@@ -79,10 +79,10 @@ TEST(threadRecvSlotTest, compressed_message_at_max_message_size_delivers_data)
     EXPECT_CALL(mock_porter, potr_internal_callback_emit(&ctx, POTR_PEER_NA, POTR_EVENT_DATA, _, kMaxMessageSize))
         .Times(1)
         .WillOnce(
-            [&](potr_context *, potr_peer_id, potr_event, const void *data, size_t len)
+            [&](potr_context *, potr_peer_id, potr_event, const void *data, size_t size)
             {
                 const auto *bytes = static_cast<const uint8_t *>(data);
-                actual_delivered.assign(bytes, bytes + len);
+                actual_delivered.assign(bytes, bytes + size);
             });
 
     // Act
@@ -125,7 +125,7 @@ TEST(threadRecvSlotTest, compressed_message_one_over_max_message_size_skips_data
     potr_packet elem = {};
     elem.flags = POTR_FLAG_COMPRESSED;
     elem.payload = compressed.data();
-    elem.payload_len = static_cast<uint16_t>(compressed_len);
+    elem.payload_size = static_cast<uint16_t>(compressed_len);
     // [状態] - 展開先サイズを max_message_size に保ったまま 1 バイト超過の圧縮入力を用意する。
 
     // Pre-Assert
@@ -172,12 +172,12 @@ TEST(threadRecvSlotTest, fragmented_compressed_message_at_max_message_size_deliv
     potr_packet frag1 = {};
     frag1.flags = POTR_FLAG_COMPRESSED | POTR_FLAG_MORE_FRAG;
     frag1.payload = compressed.data();
-    frag1.payload_len = static_cast<uint16_t>(split);
+    frag1.payload_size = static_cast<uint16_t>(split);
 
     potr_packet frag2 = {};
     frag2.flags = 0;
     frag2.payload = compressed.data() + split;
-    frag2.payload_len = static_cast<uint16_t>(compressed_len - split);
+    frag2.payload_size = static_cast<uint16_t>(compressed_len - split);
 
     std::vector<uint8_t> actual_delivered;
     // [状態] - 境界ちょうどの圧縮データを 2 フラグメントへ分割した受信入力を用意する。
@@ -188,10 +188,10 @@ TEST(threadRecvSlotTest, fragmented_compressed_message_at_max_message_size_deliv
     EXPECT_CALL(mock_porter, potr_internal_callback_emit(&ctx, POTR_PEER_NA, POTR_EVENT_DATA, _, kMaxMessageSize))
         .Times(1)
         .WillOnce(
-            [&](potr_context *, potr_peer_id, potr_event, const void *data, size_t len)
+            [&](potr_context *, potr_peer_id, potr_event, const void *data, size_t size)
             {
                 const auto *bytes = static_cast<const uint8_t *>(data);
-                actual_delivered.assign(bytes, bytes + len);
+                actual_delivered.assign(bytes, bytes + size);
             });
 
     // Act
@@ -237,12 +237,12 @@ TEST(threadRecvSlotTest, fragmented_compressed_message_one_over_max_message_size
     potr_packet frag1 = {};
     frag1.flags = POTR_FLAG_COMPRESSED | POTR_FLAG_MORE_FRAG;
     frag1.payload = compressed.data();
-    frag1.payload_len = static_cast<uint16_t>(split);
+    frag1.payload_size = static_cast<uint16_t>(split);
 
     potr_packet frag2 = {};
     frag2.flags = 0;
     frag2.payload = compressed.data() + split;
-    frag2.payload_len = static_cast<uint16_t>(compressed_len - split);
+    frag2.payload_size = static_cast<uint16_t>(compressed_len - split);
     // [状態] - max_message_size + 1 の圧縮データを 2 フラグメントへ分割した受信入力を用意する。
 
     // Pre-Assert

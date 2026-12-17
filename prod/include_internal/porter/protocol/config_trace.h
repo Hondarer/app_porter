@@ -45,7 +45,7 @@ extern "C"
     {
         int enabled;                  /**< 記録の有効・無効。0 は無効。省略時は有効。 */
         potr_trace_verbosity verbosity; /**< 詳細度。 */
-        uint32_t head_bytes;          /**< 先頭から保存するバイト数 (1-65419)。verbosity が HEAD_N のときに使用。 */
+        uint32_t head_size;             /**< 先頭から保存するバイト数 (1-65419)。verbosity が HEAD_N のときに使用。 */
         uint32_t allow_body_types;    /**< 本文の保存を許可する種別のビットマスク。 */
         int plaintext;                /**< 平文で記録する指定。0 は暗号化のまま。 */
         uint32_t pad1;                /**< 明示的アラインメントです。0 を指定します。 */

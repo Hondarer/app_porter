@@ -120,7 +120,7 @@
 typedef struct text_buffer
 {
     char *data;      /**< NUL 終端のテキスト。 */
-    size_t length;   /**< NUL を除く長さ [byte]。 */
+    size_t len;      /**< NUL を除く長さ [byte]。 */
     size_t capacity; /**< 確保済みの大きさ [byte]。 */
 } text_buffer;
 
@@ -867,7 +867,7 @@ static int key_kind(const char *key, const char **name_out)
 
 static int buffer_append(text_buffer *buf, const char *text, size_t len)
 {
-    return buffer_splice(buf, buf->length, buf->length, text, len);
+    return buffer_splice(buf, buf->len, buf->len, text, len);
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -881,7 +881,7 @@ static int buffer_append_str(text_buffer *buf, const char *text)
 
 static int buffer_splice(text_buffer *buf, size_t start, size_t end, const char *insert, size_t len)
 {
-    size_t new_length = buf->length - (end - start) + len;
+    size_t new_length = buf->len - (end - start) + len;
 
     if (new_length + 1U > buf->capacity)
     {
@@ -903,9 +903,9 @@ static int buffer_splice(text_buffer *buf, size_t start, size_t end, const char 
         buf->capacity = new_capacity;
     }
 
-    if (buf->length > 0U || end > 0U)
+    if (buf->len > 0U || end > 0U)
     {
-        memmove(buf->data + start + len, buf->data + end, buf->length - end);
+        memmove(buf->data + start + len, buf->data + end, buf->len - end);
     }
 
     if (len > 0U)
@@ -913,7 +913,7 @@ static int buffer_splice(text_buffer *buf, size_t start, size_t end, const char 
         memcpy(buf->data + start, insert, len);
     }
 
-    buf->length = new_length;
+    buf->len = new_length;
     buf->data[new_length] = '\0';
 
     return 0;
@@ -925,7 +925,7 @@ static void buffer_dispose(text_buffer *buf)
 {
     cplat_free(buf->data);
     buf->data = NULL;
-    buf->length = 0U;
+    buf->len = 0U;
     buf->capacity = 0U;
 }
 
@@ -1513,7 +1513,7 @@ static int append_member(text_buffer *buf, const jsonc_object *obj, const char *
 
     if (ret == 0)
     {
-        ret = buffer_splice(buf, insert_pos, insert_pos, insert.data, insert.length);
+        ret = buffer_splice(buf, insert_pos, insert_pos, insert.data, insert.len);
     }
 
     /* 後ろの位置から先に書き換えるため、コンマは追加の後に補う (前の位置は変わらない)。 */
@@ -1539,15 +1539,15 @@ static int remove_member(text_buffer *buf, const jsonc_object *obj, size_t index
     size_t p = end;
 
     /* メンバーだけの行は、行ごと取り除く。 */
-    while (p < buf->length && (buf->data[p] == ' ' || buf->data[p] == '\t' || buf->data[p] == '\r'))
+    while (p < buf->len && (buf->data[p] == ' ' || buf->data[p] == '\t' || buf->data[p] == '\r'))
     {
         p++;
     }
 
-    if (only_space_before(buf->data, start) != 0 && (p == buf->length || buf->data[p] == '\n'))
+    if (only_space_before(buf->data, start) != 0 && (p == buf->len || buf->data[p] == '\n'))
     {
         start = line_start(buf->data, start);
-        end = (p < buf->length) ? p + 1U : p;
+        end = (p < buf->len) ? p + 1U : p;
     }
 
     if (buffer_splice(buf, start, end, "", 0U) != 0)
@@ -1580,7 +1580,7 @@ static int set_service_key(text_buffer *buf, size_t value_start, const char *uni
     int ret;
 
     memset(&svc, 0, sizeof(svc));
-    ret = scan_object(buf->data, buf->length, value_start, 2U, &svc);
+    ret = scan_object(buf->data, buf->len, value_start, 2U, &svc);
 
     if (ret != 0)
     {
@@ -1721,7 +1721,7 @@ static int read_whole_file(const char *path, text_buffer *buf, int *missing)
         return -1;
     }
 
-    buf->length = total;
+    buf->len = total;
     buf->data[total] = '\0';
 
     if (strlen(buf->data) != total)
@@ -1790,7 +1790,7 @@ static int write_and_replace(const char *trace_path, const text_buffer *content,
         return EXIT_CODE_EXEC_FAILURE;
     }
 
-    base_len = temp_path.length;
+    base_len = temp_path.len;
 
     /* 同じディレクトリに、ほかと衝突しない一時ファイルを作る。作成時から実行ユーザーだけに読み書きを許す。 */
     for (attempt = 0U; attempt < TEMP_NAME_ATTEMPTS; attempt++)
@@ -1798,7 +1798,7 @@ static int write_and_replace(const char *trace_path, const text_buffer *content,
         char suffix[16];
 
         (void)snprintf(suffix, sizeof(suffix), ".tmp%u", attempt);
-        temp_path.length = base_len;
+        temp_path.len = base_len;
         temp_path.data[base_len] = '\0';
 
         if (buffer_append_str(&temp_path, suffix) != 0)
@@ -1830,7 +1830,7 @@ static int write_and_replace(const char *trace_path, const text_buffer *content,
         return EXIT_CODE_EXEC_FAILURE;
     }
 
-    ret = cplat_file_write(&file, content->data, content->length, &err);
+    ret = cplat_file_write(&file, content->data, content->len, &err);
     if (ret == CPLAT_OK)
     {
         ret = cplat_file_flush(&file, &err);
@@ -1931,7 +1931,7 @@ static int apply_set(text_buffer *buf, const char *service_key, const key_assign
     {
         size_t index = 0U;
         size_t found;
-        int ret = scan_root(buf->data, buf->length, &root);
+        int ret = scan_root(buf->data, buf->len, &root);
 
         if (ret != 0)
         {
@@ -2032,7 +2032,7 @@ static int apply_clear(text_buffer *buf, const char *service_key, int *changed)
     for (;;)
     {
         size_t index = 0U;
-        int ret = scan_root(buf->data, buf->length, &root);
+        int ret = scan_root(buf->data, buf->len, &root);
 
         if (ret != 0)
         {
@@ -2086,7 +2086,7 @@ static int apply_disable(text_buffer *buf, const char *service_key, const char *
     for (;;)
     {
         size_t index = 0U;
-        int ret = scan_root(buf->data, buf->length, &root);
+        int ret = scan_root(buf->data, buf->len, &root);
 
         if (ret != 0)
         {

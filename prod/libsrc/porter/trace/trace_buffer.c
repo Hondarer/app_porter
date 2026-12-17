@@ -47,9 +47,9 @@ static void release_if_low_locked(potr_internal_trace_buffer *buffer);
 static int usage_at_least(const potr_internal_trace_buffer *buffer, unsigned int percent);
 
 static void set_suppressing(potr_internal_trace_buffer *buffer, int suppressing);
-static void ring_write(potr_internal_trace_buffer *buffer, size_t position, const void *data, size_t length);
-static void ring_read(const potr_internal_trace_buffer *buffer, size_t position, void *out, size_t length);
-static void ring_read_record_info(const potr_internal_trace_buffer *buffer, size_t position, uint32_t *length_out,
+static void ring_write(potr_internal_trace_buffer *buffer, size_t position, const void *data, size_t size);
+static void ring_read(const potr_internal_trace_buffer *buffer, size_t position, void *out, size_t size);
+static void ring_read_record_info(const potr_internal_trace_buffer *buffer, size_t position, uint32_t *size_out,
                                   uint32_t *generation_out);
 
 /* Doxygen コメントは、宣言に記載 */
@@ -174,7 +174,7 @@ int potr_internal_trace_buffer_push(potr_internal_trace_buffer *buffer, const po
 
     for (i = 0U; i < part_count; i++)
     {
-        length += parts[i].length;
+        length += parts[i].size;
     }
 
     needed = length + POTR_TRACE_BUFFER_RECORD_OVERHEAD;
@@ -207,8 +207,8 @@ int potr_internal_trace_buffer_push(potr_internal_trace_buffer *buffer, const po
 
         for (i = 0U; i < part_count; i++)
         {
-            ring_write(buffer, position, parts[i].data, parts[i].length);
-            position = (position + parts[i].length) % buffer->capacity;
+            ring_write(buffer, position, parts[i].data, parts[i].size);
+            position = (position + parts[i].size) % buffer->capacity;
         }
 
         buffer->used += needed;
@@ -453,56 +453,56 @@ static void set_suppressing(potr_internal_trace_buffer *buffer, int suppressing)
 }
 
 /* リング バッファーの末尾をまたぐ場合は、2 回に分けて複製する。 */
-static void ring_write(potr_internal_trace_buffer *buffer, size_t position, const void *data, size_t length)
+static void ring_write(potr_internal_trace_buffer *buffer, size_t position, const void *data, size_t size)
 {
     size_t first = buffer->capacity - position;
 
-    if (length == 0U)
+    if (size == 0U)
     {
         return;
     }
 
-    if (first > length)
+    if (first > size)
     {
-        first = length;
+        first = size;
     }
 
     memcpy(buffer->ring + position, data, first);
 
-    if (first < length)
+    if (first < size)
     {
-        memcpy(buffer->ring, (const uint8_t *)data + first, length - first);
+        memcpy(buffer->ring, (const uint8_t *)data + first, size - first);
     }
 }
 
-static void ring_read(const potr_internal_trace_buffer *buffer, size_t position, void *out, size_t length)
+static void ring_read(const potr_internal_trace_buffer *buffer, size_t position, void *out, size_t size)
 {
     size_t first = buffer->capacity - position;
 
-    if (length == 0U)
+    if (size == 0U)
     {
         return;
     }
 
-    if (first > length)
+    if (first > size)
     {
-        first = length;
+        first = size;
     }
 
     memcpy(out, buffer->ring + position, first);
 
-    if (first < length)
+    if (first < size)
     {
-        memcpy((uint8_t *)out + first, buffer->ring, length - first);
+        memcpy((uint8_t *)out + first, buffer->ring, size - first);
     }
 }
 
-static void ring_read_record_info(const potr_internal_trace_buffer *buffer, size_t position, uint32_t *length_out,
+static void ring_read_record_info(const potr_internal_trace_buffer *buffer, size_t position, uint32_t *size_out,
                                   uint32_t *generation_out)
 {
     uint8_t info[POTR_TRACE_BUFFER_RECORD_OVERHEAD];
 
     ring_read(buffer, position, info, sizeof(info));
-    memcpy(length_out, info, sizeof(*length_out));
-    memcpy(generation_out, info + sizeof(*length_out), sizeof(*generation_out));
+    memcpy(size_out, info, sizeof(*size_out));
+    memcpy(generation_out, info + sizeof(*size_out), sizeof(*generation_out));
 }

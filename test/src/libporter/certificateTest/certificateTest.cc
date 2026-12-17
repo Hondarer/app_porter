@@ -152,7 +152,7 @@ TEST_F(certificateTest, receive_warns_when_handshake_output_fails)
     packet.service_id = 42;
     packet.flags = POTR_FLAG_HANDSHAKE;
     packet.payload = payload;
-    packet.payload_len = (uint16_t)sizeof(payload);
+    packet.payload_size = (uint16_t)sizeof(payload);
     sender.address = 0x0100007FU;
     sender.port = 0x3930U;
     // [状態] - 双方向 UDP の受信者 (サーバー側) が、最初のハンドシェイクを受信する条件を用意する。
@@ -207,7 +207,7 @@ TEST_F(certificateTest, receive_drops_handshake_from_rejected_slow_peer_in_n1)
     packet.session_tv_nsec = 800;
     packet.flags = POTR_FLAG_HANDSHAKE;
     packet.payload = payload;
-    packet.payload_len = (uint16_t)sizeof(payload);
+    packet.payload_size = (uint16_t)sizeof(payload);
     sender.address = 0x0100007FU;
     sender.port = 0x3930U;
     // [状態] - 証明書方式の N:1 サーバーで、拒否中の未知セッション (909, 700.800) から HANDSHAKE を受信する条件を用意する。
@@ -267,7 +267,7 @@ TEST_F(certificateTest, receive_does_not_warn_when_session_is_disconnected)
     packet.service_id = 42;
     packet.flags = POTR_FLAG_HANDSHAKE;
     packet.payload = payload;
-    packet.payload_len = (uint16_t)sizeof(payload);
+    packet.payload_size = (uint16_t)sizeof(payload);
     sender.address = 0x0100007FU;
     sender.port = 0x3930U;
     // [状態] - 双方向 UDP の受信者 (サーバー側) が、最初のハンドシェイクを受信する条件を用意する。
@@ -317,7 +317,7 @@ TEST_F(certificateTest, receive_warns_when_group_key_send_fails)
     packet.service_id = 42;
     packet.flags = POTR_FLAG_HANDSHAKE;
     packet.payload = payload;
-    packet.payload_len = (uint16_t)sizeof(payload);
+    packet.payload_size = (uint16_t)sizeof(payload);
     sender.address = 0x0100007FU;
     sender.port = 0x3930U;
     // [状態] - マルチキャストの送信者 (サーバー側) が、受信者からハンドシェイクを受信する条件を用意する。

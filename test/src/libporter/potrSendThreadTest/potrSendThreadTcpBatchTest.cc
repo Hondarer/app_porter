@@ -20,7 +20,7 @@
 
 using namespace testing;
 
-// 書き込まれたバイト列を外側パケットに分ける。payload_len はワイヤ上の値 (ネットワーク バイト オーダー) から求める。
+// 書き込まれたバイト列を外側パケットに分ける。payload_size はワイヤ上の値 (ネットワーク バイト オーダー) から求める。
 static std::vector<potr_packet> split_packets(const std::vector<uint8_t> &bytes)
 {
     std::vector<potr_packet> packets;
@@ -30,7 +30,7 @@ static std::vector<potr_packet> split_packets(const std::vector<uint8_t> &bytes)
     {
         uint16_t payload_len_nbo = 0U;
         potr_packet packet = {};
-        std::memcpy(&payload_len_nbo, bytes.data() + offset + POTR_PACKET_PAYLOAD_LEN_OFFSET, sizeof(payload_len_nbo));
+        std::memcpy(&payload_len_nbo, bytes.data() + offset + POTR_PACKET_PAYLOAD_SIZE_OFFSET, sizeof(payload_len_nbo));
         const size_t packet_len = POTR_PACKET_HEADER_SIZE + cplat_ntoh16(payload_len_nbo);
         if (offset + packet_len > bytes.size() ||
             potr_internal_packet_parse(&packet, bytes.data() + offset, packet_len) != POTR_OK)
@@ -97,12 +97,12 @@ class potrSendThreadTcpBatchTest : public Test
                            { return peekFront(out, POTR_ERR_EMPTY); }); // [状態] - 模擬キューの先頭を参照する。
         ON_CALL(mock_porter, potr_internal_tcp_send_all_locked(_, _, _, _, _, _))
             .WillByDefault(
-                [this](potr_context *c, int path_idx, const void *buf, size_t len, size_t *, cplat_error *)
+                [this](potr_context *c, int path_idx, const void *buf, size_t size, size_t *, cplat_error *)
                 {
                     const uint8_t *bytes = static_cast<const uint8_t *>(buf);
                     write_fds.push_back(c->tcp_conn_fd[path_idx]);
                     write_bufs.push_back(buf);
-                    writes.emplace_back(bytes, bytes + len);
+                    writes.emplace_back(bytes, bytes + size);
                     return POTR_OK;
                 }); // [状態] - 書き込みを記録して成功を返す。
     }
@@ -116,25 +116,25 @@ class potrSendThreadTcpBatchTest : public Test
     // [サブ手順終了]
 
     // [サブ手順 名前=potrSendThreadTcpBatchTest.addMessage]
-    // len [byte] のメッセージを、送信 API と同じ規則で断片に分けて登録対象へ加える。
-    void addMessage(size_t len, uint8_t seed)
+    // size [byte] のメッセージを、送信 API と同じ規則で断片に分けて登録対象へ加える。
+    void addMessage(size_t size, uint8_t seed)
     {
         const size_t max_chunk = 1400U - POTR_PAYLOAD_ELEM_HDR_SIZE;
         size_t offset = 0U;
 
-        messages.emplace_back(len);
+        messages.emplace_back(size);
         std::vector<uint8_t> &data = messages.back();
-        for (size_t i = 0U; i < len; ++i)
+        for (size_t i = 0U; i < size; ++i)
         {
             data[i] = static_cast<uint8_t>(seed + i);
         }
-        while (offset < len)
+        while (offset < size)
         {
             potr_internal_payload_elem entry = {};
-            const size_t chunk = (std::min)(max_chunk, len - offset);
+            const size_t chunk = (std::min)(max_chunk, size - offset);
             entry.peer_id = POTR_PEER_NA;
-            entry.flags = (offset + chunk < len) ? POTR_FLAG_MORE_FRAG : 0U;
-            entry.payload_len = static_cast<uint16_t>(chunk);
+            entry.flags = (offset + chunk < size) ? POTR_FLAG_MORE_FRAG : 0U;
+            entry.payload_size = static_cast<uint16_t>(chunk);
             entry.payload = data.data() + offset;
             entries.push_back(entry);
             offset += chunk;
@@ -472,7 +472,7 @@ TEST_F(potrSendThreadTcpBatchTest, two_paths_receive_same_packets)
         // [確認_正常系 回数=4] - 両経路の i 番目のパケットの通番が一致すること。
         EXPECT_EQ(first_path[i].seq_num, second_path[i].seq_num);
         // [確認_正常系 回数=4] - 両経路の i 番目のパケットのペイロードが一致すること。
-        EXPECT_EQ(0, std::memcmp(first_path[i].payload, second_path[i].payload, first_path[i].payload_len));
+        EXPECT_EQ(0, std::memcmp(first_path[i].payload, second_path[i].payload, first_path[i].payload_size));
         // [確認_正常系 回数=4] - path 0 の送出通番が 0 から続けて割り当てられること。
         EXPECT_EQ(static_cast<uint64_t>(i), first_path[i].tx_counter);
         // [確認_正常系 回数=4] - path 1 の送出通番が path 0 の後に続けて割り当てられること。

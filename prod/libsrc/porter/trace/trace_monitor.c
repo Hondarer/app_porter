@@ -272,7 +272,7 @@ static void observe(potr_internal_trace_monitor *monitor, const cplat_atomic_i32
         }
         else if (ret == POTR_ERR_OUT_OF_MEMORY)
         {
-            (void)cplat_snprintf(observed->reason, REASON_SIZE, "out of memory while reading the file");
+            (void)cplat_snprintf(observed->reason, sizeof(observed->reason), "out of memory while reading the file");
         }
         else if (ret != POTR_OK)
         {
@@ -404,7 +404,7 @@ static void parse_content(const potr_internal_trace_monitor *monitor, const char
     else
     {
         observed->kind = OBSERVATION_READ_FAILURE;
-        (void)cplat_snprintf(observed->reason, REASON_SIZE, "out of memory while parsing the file");
+        (void)cplat_snprintf(observed->reason, sizeof(observed->reason), "out of memory while parsing the file");
     }
 }
 
@@ -422,11 +422,13 @@ static void capture_first_issue(const potr_config_issue *issue, void *user_data)
     /* 利用者が書いたキーを含むパスは長さが決まらないため、桁数を限って REASON_SIZE に収める。 */
     if (issue->line != 0U)
     {
+        /* 文字列の大きさの例外: capacity-constant - reason は引数のポインターで、配列の大きさを sizeof で求められない。 */
         (void)cplat_snprintf(reason, REASON_SIZE, "%.120s (line %u, column %u)", issue->message,
                              (unsigned int)issue->line, (unsigned int)issue->column);
     }
     else
     {
+        /* 文字列の大きさの例外: capacity-constant - reason は引数のポインターで、配列の大きさを sizeof で求められない。 */
         (void)cplat_snprintf(reason, REASON_SIZE, "%.120s at '%.100s'", issue->message, issue->key_path);
     }
 }
@@ -578,8 +580,10 @@ static void describe_error(char *reason, const char *operation, const cplat_erro
         text[0] = '\0';
     }
 
+    /* 文字列の大きさの例外: capacity-constant - reason は引数のポインターで、配列の大きさを sizeof で求められない。 */
     if (cplat_snprintf(reason, REASON_SIZE, "%s failed: %.150s", operation, text) != CPLAT_OK)
     {
+        /* 文字列の大きさの例外: capacity-constant - reason は引数のポインターで、配列の大きさを sizeof で求められない。 */
         (void)cplat_snprintf(reason, REASON_SIZE, "%s failed", operation);
     }
 }

@@ -92,14 +92,14 @@ extern "C"
      *  @par            使用例 (受信者)
         @code{.c}
         void on_recv(int64_t service_id, potr_peer_id peer_id,
-                     potr_event event, const void *data, size_t len) {
+                     potr_event event, const void *data, size_t size) {
             (void)peer_id;  // 1:1 モードでは常に POTR_PEER_NA
             if (event == POTR_EVENT_CONNECTED)
                 printf("service %" PRId64 ": connected\n", service_id);
             else if (event == POTR_EVENT_DISCONNECTED)
                 printf("service %" PRId64 ": disconnected\n", service_id);
             else
-                printf("service %" PRId64 ": received %zu bytes\n", service_id, len);
+                printf("service %" PRId64 ": received %zu bytes\n", service_id, size);
         }
 
         potr_global_config global = {0};
@@ -138,8 +138,8 @@ extern "C"
         service.flow_control_request_interval = (potr_time_setting){.control = POTR_TIME_CONTROL_INHERIT};
         service.flow_control_request_lifetime = (potr_time_setting){.control = POTR_TIME_CONTROL_INHERIT};
         service.flow_control_grace = (potr_time_setting){.control = POTR_TIME_CONTROL_INHERIT};
-        cplat_strcpy(service.src_addr[0], POTR_MAX_ADDR_LEN, "127.0.0.1");
-        cplat_strcpy(service.dst_addr[0], POTR_MAX_ADDR_LEN, "127.0.0.1");
+        cplat_strcpy(service.src_addr[0], sizeof(service.src_addr[0]), "127.0.0.1");
+        cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
 
         potr_context * handle;
         if (potr_service_open(&global, &service,
@@ -187,8 +187,8 @@ extern "C"
         service.flow_control_request_interval = (potr_time_setting){.control = POTR_TIME_CONTROL_INHERIT};
         service.flow_control_request_lifetime = (potr_time_setting){.control = POTR_TIME_CONTROL_INHERIT};
         service.flow_control_grace = (potr_time_setting){.control = POTR_TIME_CONTROL_INHERIT};
-        cplat_strcpy(service.src_addr[0], POTR_MAX_ADDR_LEN, "127.0.0.1");
-        cplat_strcpy(service.dst_addr[0], POTR_MAX_ADDR_LEN, "127.0.0.1");
+        cplat_strcpy(service.src_addr[0], sizeof(service.src_addr[0]), "127.0.0.1");
+        cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
 
         potr_context * handle;
         if (potr_service_open(&global, &service,
@@ -251,14 +251,14 @@ extern "C"
      *  @par            使用例 (受信者)
         @code{.c}
         void on_recv(int64_t service_id, potr_peer_id peer_id,
-                     potr_event event, const void *data, size_t len) {
+                     potr_event event, const void *data, size_t size) {
             (void)peer_id;  // 1:1 モードでは常に POTR_PEER_NA
             if (event == POTR_EVENT_CONNECTED)
                 printf("service %" PRId64 ": connected\n", service_id);
             else if (event == POTR_EVENT_DISCONNECTED)
                 printf("service %" PRId64 ": disconnected\n", service_id);
             else
-                printf("service %" PRId64 ": received %zu bytes\n", service_id, len);
+                printf("service %" PRId64 ": received %zu bytes\n", service_id, size);
         }
 
         potr_context * handle;
@@ -295,7 +295,7 @@ extern "C"
      *                              N:1 モード: POTR_PEER_NA を指定すると POTR_ERR_INVALID_ARGUMENT を返します。\n
      *                              1:1 モードおよびその他の通信種別: POTR_PEER_NA または POTR_PEER_ALL を指定します (通常は POTR_PEER_NA を使用)。
      *  @param[in]      data        送信するメッセージへのポインター。NULL を渡してはなりません。
-     *  @param[in]      len         送信するメッセージのバイト数。1 以上、かつ global の max_message_size 以下。範囲外の場合は POTR_ERR_INVALID_ARGUMENT を返します。
+     *  @param[in]      size        送信するメッセージのバイト数。1 以上、かつ global の max_message_size 以下。範囲外の場合は POTR_ERR_INVALID_ARGUMENT を返します。
      *  @param[in]      flags       送信オプション フラグ。以下のフラグを論理和で組み合わせて指定します。
      *                              0 を指定すると非圧縮・非ブロッキング送信になります。ただし RAW 系の通信種別は、指定によらず常にブロッキング送信です。
      *
@@ -375,7 +375,7 @@ extern "C"
      *  通信種別を問わず、送信可能なサービスでは同一ハンドルのコールバック内からも呼び出せます。
      */
     POTR_EXPORT extern int POTR_API potr_service_send(potr_context *handle, potr_peer_id peer_id, const void *data,
-                                                      size_t len, int flags);
+                                                      size_t size, int flags);
 
     /**
      *  @brief          指定ピアを切断します (N:1 モード専用)。

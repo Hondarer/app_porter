@@ -94,13 +94,13 @@ class potrSendThreadUdpBatchTest : public Test
                 }); // [状態] - 一括の送信を記録し、指定した結果 (既定は全件成功) を返す。
         ON_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _))
             .WillByDefault(
-                [this](potr_context *, int path_idx, const void *buf, size_t len, const cplat_ipv4_endpoint *,
+                [this](potr_context *, int path_idx, const void *buf, size_t size, const cplat_ipv4_endpoint *,
                        cplat_error *)
                 {
                     const uint8_t *bytes = static_cast<const uint8_t *>(buf);
                     single_paths.push_back(path_idx);
                     single_bufs.push_back(buf);
-                    single_calls.emplace_back(bytes, bytes + len);
+                    single_calls.emplace_back(bytes, bytes + size);
                     return POTR_OK;
                 }); // [状態] - 1 個の送信を記録して成功を返す。
     }
@@ -146,25 +146,25 @@ class potrSendThreadUdpBatchTest : public Test
     // [サブ手順終了]
 
     // [サブ手順 名前=potrSendThreadUdpBatchTest.addMessage]
-    // len [byte] のメッセージを、送信 API と同じ規則で断片に分けて、peer_id 宛ての登録対象へ加える。
-    void addMessage(size_t len, uint8_t seed, potr_peer_id peer_id = POTR_PEER_NA)
+    // size [byte] のメッセージを、送信 API と同じ規則で断片に分けて、peer_id 宛ての登録対象へ加える。
+    void addMessage(size_t size, uint8_t seed, potr_peer_id peer_id = POTR_PEER_NA)
     {
         const size_t max_chunk = 1400U - POTR_PAYLOAD_ELEM_HDR_SIZE;
         size_t offset = 0U;
 
-        messages.emplace_back(len);
+        messages.emplace_back(size);
         std::vector<uint8_t> &data = messages.back();
-        for (size_t i = 0U; i < len; ++i)
+        for (size_t i = 0U; i < size; ++i)
         {
             data[i] = static_cast<uint8_t>(seed + i);
         }
-        while (offset < len)
+        while (offset < size)
         {
             potr_internal_payload_elem entry = {};
-            const size_t chunk = (std::min)(max_chunk, len - offset);
+            const size_t chunk = (std::min)(max_chunk, size - offset);
             entry.peer_id = peer_id;
-            entry.flags = (offset + chunk < len) ? POTR_FLAG_MORE_FRAG : 0U;
-            entry.payload_len = static_cast<uint16_t>(chunk);
+            entry.flags = (offset + chunk < size) ? POTR_FLAG_MORE_FRAG : 0U;
+            entry.payload_size = static_cast<uint16_t>(chunk);
             entry.payload = data.data() + offset;
             entries.push_back(entry);
             offset += chunk;
@@ -380,7 +380,7 @@ TEST_F(potrSendThreadUdpBatchTest, udp_encrypted_batch_seals_each_packet)
     for (const std::vector<uint8_t> &d : multi_calls[0])
     {
         potr_packet packet = parseDatagram(d);
-        plain.emplace_back(packet.payload, packet.payload + packet.payload_len);
+        plain.emplace_back(packet.payload, packet.payload + packet.payload_size);
     }
     ctx.send_window.next_seq = 0U;
     cplat_atomic_store_u64(&ctx.tx_session.next_counter, 0U, CPLAT_MEMORY_ORDER_RELAXED);
@@ -410,7 +410,7 @@ TEST_F(potrSendThreadUdpBatchTest, udp_encrypted_batch_seals_each_packet)
         // [確認_正常系 回数=4] - 開封した i 番目の外側パケットの通番が i であること。
         EXPECT_EQ(static_cast<uint32_t>(i), packet.seq_num);
         // [確認_正常系 回数=4] - 開封した i 番目のペイロードが元の外側パケットと一致すること。
-        EXPECT_EQ(plain[i], std::vector<uint8_t>(packet.payload, packet.payload + packet.payload_len));
+        EXPECT_EQ(plain[i], std::vector<uint8_t>(packet.payload, packet.payload + packet.payload_size));
     }
 }
 // [サブ手順参照 名前=potrSendThreadUdpBatchTest.TearDown]

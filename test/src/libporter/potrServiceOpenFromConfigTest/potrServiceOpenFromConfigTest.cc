@@ -75,10 +75,10 @@ class PotrServiceOpenFromConfigTest : public Test
         return potr_service_open_from_config(config_path.c_str(), kServiceId, POTR_ROLE_SENDER, nullptr, &handle);
     }
 
-    /* 終端を含めない長さが length で、末尾が suffix のパスを作る。 */
-    static std::string path_of_length(size_t length, const std::string &suffix)
+    /* 終端を含めない長さが len で、末尾が suffix のパスを作る。 */
+    static std::string path_of_length(size_t len, const std::string &suffix)
     {
-        return std::string(length - suffix.size(), 'a') + suffix;
+        return std::string(len - suffix.size(), 'a') + suffix;
     }
 
     NiceMock<Mock_cplat> mock_cplat;

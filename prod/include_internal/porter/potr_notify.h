@@ -32,10 +32,10 @@ extern "C"
      *  @param[in]      peer_id ピア。
      *  @param[in]      event イベント。
      *  @param[in]      data 内容。
-     *  @param[in]      len 長さまたは PATH index。
+     *  @param[in]      size 長さまたは PATH index。
      */
     void potr_internal_notify_enqueue(potr_context *ctx, potr_peer_id peer_id, potr_event event, const void *data,
-                                      size_t len);
+                                      size_t size);
 #ifdef __cplusplus
 }
 #endif

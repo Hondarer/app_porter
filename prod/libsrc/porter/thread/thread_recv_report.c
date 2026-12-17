@@ -225,7 +225,7 @@ static int send_report(potr_context *ctx)
     for (i = 0; i < ctx->n_path; i++)
     {
         uint8_t wire[POTR_PACKET_HEADER_SIZE + POTR_MAX_PATH + POTR_CRYPTO_TAG_SIZE];
-        size_t wire_len = sizeof(wire);
+        size_t wire_size = sizeof(wire);
         cplat_ipv4_endpoint destination = {0};
         int send_result;
 
@@ -247,7 +247,7 @@ static int send_report(potr_context *ctx)
             continue;
         }
 
-        ret = potr_internal_packet_seal_for_context(ctx, &ctx->tx_session, &packet, wire, &wire_len);
+        ret = potr_internal_packet_seal_for_context(ctx, &ctx->tx_session, &packet, wire, &wire_size);
         if (ret == POTR_ERR_DISCONNECTED && ctx->service.auth == POTR_AUTH_CERT)
         {
             continue;
@@ -259,8 +259,8 @@ static int send_report(potr_context *ctx)
         }
 
         /* REPORT は次の周期に送り直すため、戻り値は記録にだけ使う。 */
-        send_result = potr_internal_udp_sendto(ctx, i, wire, wire_len, &destination, NULL);
-        potr_internal_trace_point_send(ctx, i, &packet, wire, wire_len, &destination, send_result, 0);
+        send_result = potr_internal_udp_sendto(ctx, i, wire, wire_size, &destination, NULL);
+        potr_internal_trace_point_send(ctx, i, &packet, wire, wire_size, &destination, send_result, 0);
     }
 
     return POTR_OK;

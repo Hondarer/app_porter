@@ -61,7 +61,7 @@ extern "C"
     {
         size_t received;      /**< 現在のフレームで読み取り済みの総バイト数。 */
         size_t expected;      /**< 現在の段階の目標総バイト数 (ヘッダー段階はヘッダー長、本文段階はフレーム全長)。 */
-        uint16_t payload_len; /**< ヘッダー完了後に抽出したペイロード長 [byte]。 */
+        uint16_t payload_size; /**< ヘッダー完了後に抽出したペイロード長 [byte]。 */
         uint16_t header_done; /**< ヘッダー読み取り完了フラグ (1: 完了, 0: 未完了)。 */
         uint32_t _pad;        /**< パディング。 */
     } potr_internal_tcp_frame_reader;
@@ -128,7 +128,7 @@ extern "C"
      *  @param[in,out]  ctx        セッション コンテキスト。
      *  @param[in]      path_idx   送信経路インデックス。
      *  @param[in]      buf        送信データ。
-     *  @param[in]      len        送信データのバイト数。
+     *  @param[in]      size       送信データのバイト数。
      *  @param[in]      endpoint   送信先エンドポイント。
      *  @param[out]     detail_out 失敗時の詳細エラー格納先。NULL 可。
      *  @retval         POTR_OK                 全量の送信に成功しました。
@@ -141,7 +141,7 @@ extern "C"
      *  `CPLAT_ERR_WOULD_BLOCK` の場合は最初の試行から 100 [ms] の絶対期限内で待機と再試行を繰り返し、
      *  期限を延長しません。短い送信は `POTR_ERR_IO` とし、残りを別データグラムとして送りません。
      */
-    extern int potr_internal_udp_sendto(potr_context *ctx, int path_idx, const void *buf, size_t len,
+    extern int potr_internal_udp_sendto(potr_context *ctx, int path_idx, const void *buf, size_t size,
                                         const cplat_ipv4_endpoint *endpoint, cplat_error *detail_out);
 
     /**
@@ -182,7 +182,7 @@ extern "C"
      *  @param[in,out]  ctx        セッション コンテキスト。
      *  @param[in]      path_idx   送信経路インデックス。
      *  @param[in]      buf        送信データ。
-     *  @param[in]      len        送信データのバイト数。
+     *  @param[in]      size       送信データのバイト数。
      *  @param[out]     sent_out   送信済みバイト数の格納先 (失敗時も途中送信数を格納)。NULL 可。
      *  @param[out]     detail_out 失敗時の詳細エラー格納先。NULL 可。
      *  @retval         POTR_OK               全量を送信しました。
@@ -196,7 +196,7 @@ extern "C"
      *
      *  @pre            呼び出し元が `tcp_send_mutex[path_idx]` を保持していること。
      */
-    extern int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const void *buf, size_t len,
+    extern int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const void *buf, size_t size,
                                                  size_t *sent_out, cplat_error *detail_out);
 
     /**
@@ -204,12 +204,12 @@ extern "C"
      *  @param[in,out]  ctx        セッション コンテキスト。
      *  @param[in]      path_idx   送信経路インデックス。
      *  @param[in]      buf        送信データ。
-     *  @param[in]      len        送信データのバイト数。
+     *  @param[in]      size       送信データのバイト数。
      *  @param[out]     sent_out   送信済みバイト数の格納先。NULL 可。
      *  @param[out]     detail_out 失敗時の詳細エラー格納先。NULL 可。
      *  @return         `potr_internal_tcp_send_all_locked()` と同じ結果コードを返します。
      */
-    extern int potr_internal_tcp_send_all(potr_context *ctx, int path_idx, const void *buf, size_t len,
+    extern int potr_internal_tcp_send_all(potr_context *ctx, int path_idx, const void *buf, size_t size,
                                           size_t *sent_out, cplat_error *detail_out);
 
     /**

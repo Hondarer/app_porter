@@ -47,7 +47,7 @@ void potr_internal_peer_send_fin(potr_context *ctx, potr_internal_peer_context *
     potr_internal_packet_session_hdr shdr;
     uint32_t wire_target_seq = 0U;
     int has_data = 0;
-    size_t wire_len;
+    size_t wire_size;
     int i;
 
     shdr.service_id = ctx->service.service_id;
@@ -86,8 +86,8 @@ void potr_internal_peer_send_fin(potr_context *ctx, potr_internal_peer_context *
             continue;
         }
 
-        wire_len = sizeof(wire_buf);
-        if (potr_internal_packet_seal_for_context(ctx, &peer->tx_session, &fin_pkt, wire_buf, &wire_len) != POTR_OK)
+        wire_size = sizeof(wire_buf);
+        if (potr_internal_packet_seal_for_context(ctx, &peer->tx_session, &fin_pkt, wire_buf, &wire_size) != POTR_OK)
         {
             return;
         }
@@ -96,8 +96,8 @@ void potr_internal_peer_send_fin(potr_context *ctx, potr_internal_peer_context *
          * FIN は終了の通知であり、届かなくてもピアの解放を続け、相手はヘルス チェックのタイムアウトで
          * 切断を検出するため、戻り値は記録にだけ使う。
          */
-        send_result = potr_internal_udp_sendto(ctx, i, wire_buf, wire_len, &peer->dest_addr[i], NULL);
-        potr_internal_trace_point_send(ctx, i, &fin_pkt, wire_buf, wire_len, &peer->dest_addr[i], send_result, 0);
+        send_result = potr_internal_udp_sendto(ctx, i, wire_buf, wire_size, &peer->dest_addr[i], NULL);
+        potr_internal_trace_point_send(ctx, i, &fin_pkt, wire_buf, wire_size, &peer->dest_addr[i], send_result, 0);
     }
 }
 

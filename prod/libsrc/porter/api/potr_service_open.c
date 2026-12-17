@@ -268,13 +268,13 @@ static int alloc_context_buffers(potr_context *ctx)
 
     /*
      * 送信スレッドのまとめ送り用バッファー。TCP と、送信スレッドを起動する UDP の通信種別 (DATA を送る側) で確保する。
-     * 連結バッファーが POTR_SEND_BATCH_MAX_BYTES を超えないよう上限数を決め、
+     * 連結バッファーが POTR_SEND_BATCH_MAX_SIZE を超えないよう上限数を決め、
      * 2 個未満になる設定 (最大ペイロード長が大きい場合) では確保せず、まとめ送りを使わない。
      */
     if (is_tcp_type(ctx->service.type) || ctx->role == POTR_ROLE_SENDER ||
         ctx->service.type == POTR_TYPE_UNICAST_BIDIR || ctx->service.type == POTR_TYPE_UNICAST_BIDIR_N1)
     {
-        size_t batch_cap = POTR_SEND_BATCH_MAX_BYTES / ctx->crypto_buf_size;
+        size_t batch_cap = POTR_SEND_BATCH_MAX_SIZE / ctx->crypto_buf_size;
         if (batch_cap > POTR_SEND_BATCH_MAX_PACKETS)
         {
             batch_cap = POTR_SEND_BATCH_MAX_PACKETS;

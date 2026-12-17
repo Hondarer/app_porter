@@ -47,7 +47,7 @@ Table: 認証・暗号化方式ごとのセキュリティ特性比較
 
 ### ヘッダーは平文であり、メタデータ秘匿は提供しない
 
-88 バイトのヘッダーは平文のまま AAD で保護します。したがって、`service_id`、`session_id`、`seq_num`、`ack_num`、`flags`、`payload_len`、`protocol_version`、`tx_counter`、送信時刻などのメタデータは通信路上で観測可能です。改ざんは検知できますが、トラフィックのメタデータ自体は秘匿されません。
+88 バイトのヘッダーは平文のまま AAD で保護します。したがって、`service_id`、`session_id`、`seq_num`、`ack_num`、`flags`、`payload_size`、`protocol_version`、`tx_counter`、送信時刻などのメタデータは通信路上で観測可能です。改ざんは検知できますが、トラフィックのメタデータ自体は秘匿されません。
 
 ### auth = "psk" の passphrase 導出と鍵固定
 

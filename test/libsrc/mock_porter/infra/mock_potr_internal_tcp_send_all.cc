@@ -6,13 +6,13 @@
 #include <mock_porter.h>
 #include <porter/porter_result.h>
 
-MOCK_WEAK_IMPL(int, potr_internal_tcp_send_all, potr_context *ctx, int path_idx, const void *buf, size_t len,
+MOCK_WEAK_IMPL(int, potr_internal_tcp_send_all, potr_context *ctx, int path_idx, const void *buf, size_t size,
                size_t *sent_out, cplat_error *detail_out)
 {
     int mock_ret = POTR_OK;
     if (_mock_porter != nullptr)
     {
-        mock_ret = _mock_porter->potr_internal_tcp_send_all(ctx, path_idx, buf, len, sent_out, detail_out);
+        mock_ret = _mock_porter->potr_internal_tcp_send_all(ctx, path_idx, buf, size, sent_out, detail_out);
     }
     return mock_ret;
 }

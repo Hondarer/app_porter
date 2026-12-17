@@ -9,7 +9,7 @@ extern "C"
 {
 #endif
     extern size_t test_send_count;
-    extern size_t test_send_length;
+    extern size_t test_send_size;
     void test_ensure_tracer_started(void);
     int test_get_tracer_started(void);
     void test_reset_tracer_started(void);

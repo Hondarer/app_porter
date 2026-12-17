@@ -91,7 +91,7 @@
 #include <porter/porter_result.h>
 
 /** メッセージにコマンド、オプション、空白の余裕を加えた入力上限 [byte]。 */
-#define INPUT_MAX_BYTES (POTR_MAX_MESSAGE_SIZE + 1024U)
+#define INPUT_MAX_SIZE (POTR_MAX_MESSAGE_SIZE + 1024U)
 /** プロンプト状態文字列のバッファー サイズ [byte]。 */
 #define PROMPT_STATE_SIZE 32U
 
@@ -130,9 +130,9 @@
 #define TEXT_UTF8_INVALID_FF 0xFFU
 
 /** 経路の状態の一覧の 1 経路分の最大の長さ [byte] (int の最大 11 文字 + カンマ 1 [byte])。 */
-#define PATH_STATE_ENTRY_MAX_BYTES 12U
+#define PATH_STATE_ENTRY_MAX_LEN 12U
 /** ログ レベル名を大文字へ変換して格納するバッファーの大きさ [byte]。 */
-#define TRACE_LEVEL_BUF_SIZE 16U
+#define TRACE_LEVEL_NAME_SIZE 16U
 /** 値を囲む引用符の文字数 (先頭と末尾の 2 文字)。 */
 #define QUOTE_PAIR_LEN 2U
 /** 位置引数 (role、config_path、service_id) の必須個数。 */
@@ -154,8 +154,8 @@ static_assert(BURST_RETRY_WAIT_MS >= 1, "porter-test: BURST_RETRY_WAIT_MS must b
 static_assert(BURST_STALL_LIMIT_MS >= (uint64_t)BURST_RETRY_WAIT_MS, "porter-test: stall limit below retry wait");
 static_assert(BURST_PROGRESS_INTERVAL >= 1U, "porter-test: BURST_PROGRESS_INTERVAL must be positive");
 static_assert(BURST_PATTERN_ALPHABET_COUNT == ('z' - 'a' + 1U), "porter-test: alphabet count mismatch");
-static_assert(PATH_STATE_ENTRY_MAX_BYTES >= 12U, "porter-test: PATH_STATE_ENTRY_MAX_BYTES too small");
-static_assert(TRACE_LEVEL_BUF_SIZE >= sizeof("CRITICAL"), "porter-test: TRACE_LEVEL_BUF_SIZE too small");
+static_assert(PATH_STATE_ENTRY_MAX_LEN >= 12U, "porter-test: PATH_STATE_ENTRY_MAX_LEN too small");
+static_assert(TRACE_LEVEL_NAME_SIZE >= sizeof("CRITICAL"), "porter-test: TRACE_LEVEL_NAME_SIZE too small");
 
 /** REPL 継続フラグ。終了要求 callback で 0 に設定される。 */
 static cplat_atomic_i32 s_running = CPLAT_ATOMIC_INIT(1);
@@ -214,14 +214,14 @@ static void set_stop_target_screen(cplat_local_lock *stop_lock, cplat_pinned_pro
 /**
  *  @brief          データがテキストかバイナリかを判定します。
  *  @param[in]      data    判定対象のデータ。
- *  @param[in]      len     データのバイト数。
+ *  @param[in]      size    データのバイト数。
  *  @return         テキストと判定した場合は 1、バイナリと判定した場合は 0 を返します。
  *
  *  全バイトを走査し、NUL (0x00)、\\t / \\n / \\r 以外の C0 制御文字
  *  (0x01-0x08, 0x0B, 0x0C, 0x0E-0x1F)、DEL (0x7F)、
  *  UTF-8 で無効な 0xFE / 0xFF のいずれかが含まれる場合にバイナリと判定します。
  */
-static int is_text_data(const void *data, size_t len);
+static int is_text_data(const void *data, size_t size);
 
 /**
  *  @brief          終了要求 callback。
@@ -263,10 +263,10 @@ static uint64_t elapsed_milliseconds(const cplat_monotonic_time *start, const cp
 /**
  *  @brief          burst のメッセージかどうかを判定します。
  *  @param[in]      data    受信データ。
- *  @param[in]      len     データのバイト数。
+ *  @param[in]      size    データのバイト数。
  *  @return         burst のメッセージの場合は 1、それ以外は 0 を返します。
  */
-static int is_burst_message(const void *data, size_t len);
+static int is_burst_message(const void *data, size_t size);
 
 /**
  *  @brief          burst のメッセージを検証し、集計と表示を更新します。
@@ -306,9 +306,9 @@ static int format_path_states(char *dest, size_t dest_size, const int *states);
  *  @param[in]      peer_id     ピア識別子 (N:1 モード時は非ゼロ、1:1 モード時は 0)。
  *  @param[in]      event       イベント種別。
  *  @param[in]      data        受信データまたは path 状態配列。
- *  @param[in]      len         受信データ長または path index。
+ *  @param[in]      size        受信データ長または path index。
  */
-static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, const void *data, size_t len);
+static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, const void *data, size_t size);
 
 /**
  *  @brief          トレース フック コールバック。指定レベル以上のメッセージを stderr へ出力します。
@@ -596,7 +596,7 @@ int main(int argc, char *argv[])
     cplat_local_lock *stop_lock;
 
     cplat_pinned_prompt_options options = {0};
-    options.input.input_max_size = INPUT_MAX_BYTES;
+    options.input.input_max_size = INPUT_MAX_SIZE;
     s_screen = cplat_pinned_prompt_create(&options);
     if (s_screen == NULL)
     {
@@ -735,12 +735,12 @@ static void set_stop_target_screen(cplat_local_lock *stop_lock, cplat_pinned_pro
 
 /* Doxygen コメントは、宣言に記載 */
 
-static int is_text_data(const void *data, size_t len)
+static int is_text_data(const void *data, size_t size)
 {
     const unsigned char *p = (const unsigned char *)data;
     size_t i;
 
-    for (i = 0; i < len; i++)
+    for (i = 0; i < size; i++)
     {
         unsigned char c = p[i];
 
@@ -851,9 +851,9 @@ static uint64_t elapsed_milliseconds(const cplat_monotonic_time *start, const cp
 
 /* Doxygen コメントは、宣言に記載 */
 
-static int is_burst_message(const void *data, size_t len)
+static int is_burst_message(const void *data, size_t size)
 {
-    return len >= BURST_HEADER_SIZE && memcmp(data, BURST_MAGIC, BURST_MAGIC_SIZE) == 0;
+    return size >= BURST_HEADER_SIZE && memcmp(data, BURST_MAGIC, BURST_MAGIC_SIZE) == 0;
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -954,7 +954,7 @@ static int format_path_states(char *dest, size_t dest_size, const int *states)
 
 /* Doxygen コメントは、宣言に記載 */
 
-static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, const void *data, size_t len)
+static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, const void *data, size_t size)
 {
     char buf[POTR_MAX_PAYLOAD + 1];
     size_t copy_len;
@@ -971,7 +971,7 @@ static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, 
             cplat_sleep(s_recv_delay);
         }
 
-        if (is_burst_message(data, len))
+        if (is_burst_message(data, size))
         {
             on_burst_message(data);
             return;
@@ -998,11 +998,11 @@ static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, 
     case POTR_EVENT_PATH_DISCONNECTED:
     {
         const char *event_str;
-        char states[POTR_MAX_PATH * PATH_STATE_ENTRY_MAX_BYTES + 1U];
+        char states[POTR_MAX_PATH * PATH_STATE_ENTRY_MAX_LEN + 1U];
         int format_result;
 
         path_states = (const int *)data;
-        path_idx = (int)len;
+        path_idx = (int)size;
 
         if (event == POTR_EVENT_PATH_CONNECTED)
         {
@@ -1037,11 +1037,11 @@ static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, 
 
     case POTR_EVENT_DATA:
     default:
-        if (is_text_data(data, len))
+        if (is_text_data(data, size))
         {
-            if (len < POTR_MAX_PAYLOAD)
+            if (size < POTR_MAX_PAYLOAD)
             {
-                copy_len = len;
+                copy_len = size;
             }
             else
             {
@@ -1051,7 +1051,7 @@ static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, 
             memcpy(buf, data, copy_len);
             buf[copy_len] = '\0';
             (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
-                                             "[サービス %" PRId64 "] 受信 (%zu バイト): %s\n", service_id, len, buf);
+                                             "[サービス %" PRId64 "] 受信 (%zu バイト): %s\n", service_id, size, buf);
         }
         else
         {
@@ -1063,7 +1063,7 @@ static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, 
 
             if (fp != NULL)
             {
-                saved = fwrite(data, 1, len, fp) == len;
+                saved = fwrite(data, 1, size, fp) == size;
 
                 if (fclose(fp) != 0)
                 {
@@ -1078,7 +1078,7 @@ static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, 
                 (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
                                                  "[サービス %" PRId64
                                                  "] 受信 (%zu バイト): バイナリ データを保存しました: %s\n",
-                                                 service_id, len, tmp_path);
+                                                 service_id, size, tmp_path);
             }
             else
             {
@@ -1091,7 +1091,7 @@ static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, 
                 (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
                                                  "[サービス %" PRId64
                                                  "] 受信 (%zu バイト): バイナリ データの保存に失敗しました。\n",
-                                                 service_id, len);
+                                                 service_id, size);
             }
         }
 
@@ -1151,7 +1151,7 @@ static int parse_trace_level(const char *str, cplat_trace_level *out)
         {"WARNING", CPLAT_TRACE_LEVEL_WARNING, 0U},   {"ERROR", CPLAT_TRACE_LEVEL_ERROR, 0U},
         {"CRITICAL", CPLAT_TRACE_LEVEL_CRITICAL, 0U},
     };
-    char upper[TRACE_LEVEL_BUF_SIZE];
+    char upper[TRACE_LEVEL_NAME_SIZE];
     size_t i;
     size_t j;
 

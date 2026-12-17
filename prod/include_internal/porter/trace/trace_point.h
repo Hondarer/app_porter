@@ -74,7 +74,7 @@ extern "C"
      *  @param[in]      plain_packet  封緘の前のパケット (ネットワーク バイト オーダー)。
      *                                平文の本文を渡せない場合は NULL。
      *  @param[in]      wire          封緘した通信時の表現の先頭。NULL は不可です。
-     *  @param[in]      wire_len      通信時の表現の長さ [byte]。
+     *  @param[in]      wire_size     通信時の表現の長さ [byte]。
      *  @param[in]      endpoint      送出先。TCP では NULL を渡し、接続の相手を使います。
      *  @param[in]      send_result   送出の結果。POTR_OK 以外は失敗として記録します。
      *  @param[in]      retransmit    送信側で再送と判定した DATA の場合は 1、それ以外は 0。
@@ -90,7 +90,7 @@ extern "C"
      *  @note           呼び出しには potr_internal_trace_point_send() を使います。
      */
     extern void potr_internal_trace_point_record_send(potr_context *ctx, int path_idx, const potr_packet *plain_packet,
-                                                      const uint8_t *wire, size_t wire_len,
+                                                      const uint8_t *wire, size_t wire_size,
                                                       const cplat_ipv4_endpoint *endpoint, int send_result,
                                                       int retransmit);
 
@@ -99,7 +99,7 @@ extern "C"
      *  @param[in,out]  ctx       セッション コンテキスト。NULL は不可です。
      *  @param[in]      path_idx  受信した経路の番号。
      *  @param[in]      wire      受信した通信時の表現の先頭。NULL は不可です。
-     *  @param[in]      wire_len  受信した長さ [byte]。
+     *  @param[in]      wire_size 受信した長さ [byte]。
      *  @param[in]      packet    解析済みのパケット (ホスト バイト オーダー)。解析できなかった場合は NULL。
      *  @param[in]      endpoint  送信元。TCP では NULL を渡し、接続の相手を使います。
      *  @param[in]      result    POTR_TRACE_RESULT_OK、または @ref potr_internal_trace_discard_reason の値。
@@ -115,7 +115,7 @@ extern "C"
      *  @note           呼び出しには potr_internal_trace_point_recv() を使います。
      */
     extern void potr_internal_trace_point_record_recv(potr_context *ctx, int path_idx, const uint8_t *wire,
-                                                      size_t wire_len, const potr_packet *packet,
+                                                      size_t wire_size, const potr_packet *packet,
                                                       const cplat_ipv4_endpoint *endpoint, int result);
 
 #ifdef __cplusplus
@@ -132,18 +132,18 @@ extern "C"
  *  @param[in]      path_idx      送出した経路の番号。
  *  @param[in]      plain_packet  封緘の前のパケット。
  *  @param[in]      wire          通信時の表現の先頭。
- *  @param[in]      wire_len      通信時の表現の長さ [byte]。
+ *  @param[in]      wire_size     通信時の表現の長さ [byte]。
  *  @param[in]      endpoint      送出先。TCP では NULL。
  *  @param[in]      send_result   送出の結果。
  *  @param[in]      retransmit    送信側で再送と判定した DATA の場合は 1。
  */
 static inline void potr_internal_trace_point_send(potr_context *ctx, int path_idx, const potr_packet *plain_packet,
-                                                  const uint8_t *wire, size_t wire_len,
+                                                  const uint8_t *wire, size_t wire_size,
                                                   const cplat_ipv4_endpoint *endpoint, int send_result, int retransmit)
 {
     if (ctx->trace_recorder != NULL)
     {
-        potr_internal_trace_point_record_send(ctx, path_idx, plain_packet, wire, wire_len, endpoint, send_result,
+        potr_internal_trace_point_record_send(ctx, path_idx, plain_packet, wire, wire_size, endpoint, send_result,
                                               retransmit);
     }
 }
@@ -157,18 +157,18 @@ static inline void potr_internal_trace_point_send(potr_context *ctx, int path_id
  *  @param[in,out]  ctx       セッション コンテキスト。
  *  @param[in]      path_idx  受信した経路の番号。
  *  @param[in]      wire      受信した通信時の表現の先頭。
- *  @param[in]      wire_len  受信した長さ [byte]。
+ *  @param[in]      wire_size 受信した長さ [byte]。
  *  @param[in]      packet    解析済みのパケット。解析できなかった場合は NULL。
  *  @param[in]      endpoint  送信元。TCP では NULL。
  *  @param[in]      result    POTR_TRACE_RESULT_OK、または破棄した理由。
  */
-static inline void potr_internal_trace_point_recv(potr_context *ctx, int path_idx, const uint8_t *wire, size_t wire_len,
-                                                  const potr_packet *packet, const cplat_ipv4_endpoint *endpoint,
-                                                  int result)
+static inline void potr_internal_trace_point_recv(potr_context *ctx, int path_idx, const uint8_t *wire,
+                                                  size_t wire_size, const potr_packet *packet,
+                                                  const cplat_ipv4_endpoint *endpoint, int result)
 {
     if (ctx->trace_recorder != NULL)
     {
-        potr_internal_trace_point_record_recv(ctx, path_idx, wire, wire_len, packet, endpoint, result);
+        potr_internal_trace_point_record_recv(ctx, path_idx, wire, wire_size, packet, endpoint, result);
     }
 }
 

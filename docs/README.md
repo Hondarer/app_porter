@@ -84,11 +84,11 @@ porter は JSONC 形式の構成ファイルでサービスを定義します。
 #include "porter.h"
 
 static void on_event(int64_t service_id, potr_peer_id peer_id,
-                     potr_event event, const void *data, size_t len) {
+                     potr_event event, const void *data, size_t size) {
     (void)service_id;
     (void)peer_id;
     (void)data;
-    (void)len;
+    (void)size;
     switch (event) {
     case POTR_EVENT_CONNECTED:
         /* 片方向は最初の有効 PING / DATA、双方向は PING ハンドシェイク成立 */
@@ -97,7 +97,7 @@ static void on_event(int64_t service_id, potr_peer_id peer_id,
         /* タイムアウト / FIN / REJECT 受信 / RAW モードのギャップ検出 */
         break;
     case POTR_EVENT_DATA:
-        /* データ受信: data[0..len-1] に内容 */
+        /* データ受信: data[0..size-1] に内容 */
         break;
     case POTR_EVENT_PATH_CONNECTED:
     case POTR_EVENT_PATH_DISCONNECTED:

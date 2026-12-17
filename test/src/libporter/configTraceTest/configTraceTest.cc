@@ -949,7 +949,7 @@ TEST_F(ConfigTraceInitDefaults, SetsExpectedDefaults)
     EXPECT_EQ(1, cfg.enabled); // [確認_正常系] - cfg.enabled が 1 であること。
     // [確認_正常系] - cfg.verbosity が POTR_TRACE_VERBOSITY_METADATA であること。
     EXPECT_EQ(POTR_TRACE_VERBOSITY_METADATA, cfg.verbosity);
-    EXPECT_EQ(0U, cfg.head_bytes);       // [確認_正常系] - cfg.head_bytes が 0 であること。
+    EXPECT_EQ(0U, cfg.head_size);        // [確認_正常系] - cfg.head_size が 0 であること。
     EXPECT_EQ(0U, cfg.allow_body_types); // [確認_正常系] - cfg.allow_body_types が 0 であること。
     EXPECT_EQ(0, cfg.plaintext);         // [確認_正常系] - cfg.plaintext が 0 であること。
     EXPECT_EQ(nullptr, cfg.output_dir);  // [確認_正常系] - cfg.output_dir が nullptr であること。
@@ -1083,7 +1083,7 @@ TEST_F(ConfigTraceDecodeService, OwnEntry_DecodesAllItems)
     EXPECT_EQ(1, config.enabled); // [確認_正常系] - enabled が 1 であること。
     EXPECT_EQ(POTR_TRACE_VERBOSITY_HEAD_N,
               config.verbosity);        // [確認_正常系] - verbosity が POTR_TRACE_VERBOSITY_HEAD_N であること。
-    EXPECT_EQ(128U, config.head_bytes); // [確認_正常系] - head_bytes が 128 であること。
+    EXPECT_EQ(128U, config.head_size);  // [確認_正常系] - head_size が 128 であること。
     // [確認_正常系] - allow_body_types が PING と HANDSHAKE の OR であること。
     EXPECT_EQ(static_cast<uint32_t>(POTR_TRACE_BODY_PING) | static_cast<uint32_t>(POTR_TRACE_BODY_HANDSHAKE),
               config.allow_body_types);
