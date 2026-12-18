@@ -167,7 +167,8 @@ cplat_tracer *potr_internal_trace_get(void)
 /* Doxygen コメントは、宣言に記載 */
 
 void potr_internal_trace_socket_failure_at(const char *file, const int line, const cplat_trace_level level,
-                                           const cplat_error *detail, const char *format, ...)
+                                           const cplat_error *detail, CPLAT_PRINTF_FORMAT_STRING const char *format,
+                                           ...)
 {
     char context[POTR_TRACE_CONTEXT_SIZE];
     char message[POTR_TRACE_MESSAGE_SIZE];

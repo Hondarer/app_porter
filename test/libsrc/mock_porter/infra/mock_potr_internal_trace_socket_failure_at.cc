@@ -9,7 +9,7 @@
 #include <stdio.h>
 
 MOCK_WEAK_IMPL(void, potr_internal_trace_socket_failure_at, const char *file, int line, cplat_trace_level level,
-               const cplat_error *detail, const char *format, ...)
+               const cplat_error *detail, CPLAT_PRINTF_FORMAT_STRING const char *format, ...)
 {
     if (_mock_porter != nullptr)
     {
