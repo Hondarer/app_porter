@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-19 19:06:12 JST
+最終更新日時: 2026-12-19 19:13:17 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261219-porter-service-reorganization-overview.md`、`261219-porter-service-reorganization-discussion.md` (削除あり)
@@ -268,7 +268,7 @@ GROUP の導入で、`peer_id` の扱い、拒否の戻り値、全員送信の�
 - マルチキャストとブロードキャストの GROUP でも、受信の通知に端局ごとの `peer_id` を付け、端局ごとに `POTR_EVENT_CONNECTED` と `POTR_EVENT_DISCONNECTED` を通知します。通知の規則は全種別で同じです。
 
 - サイジング (送信のキュー、ウィンドウ、参加者の数の決め方) の案内は、新しい文書 `docs/sizing.md` に書き、`config.md` と `api.md` から参照します。この案件では `unicast_raw_group` までの内容を書きます。
-- 全員送信では、固定のメンバーには受信の状況にかかわらず常に送り、範囲の端局は認識済みのものだけに送ります。範囲の端局は、開いた直後から PING で自局を知らせます。
+- ユニキャストの GROUP (`unicast_group` と `unicast_raw_group`) の全員送信では、固定のメンバーには受信の状況にかかわらず常に送り、範囲の端局は認識済みのものだけに送ります。範囲の端局は、開いた直後から PING で自局を知らせます。
 - `potr_service_send` に、相手ごとの結果を受け取る、省略できる (NULL を渡せる) 出力の引数を足します。利用側が配列と要素数を渡し、porter は全員分の件数を返して、入る分だけ `peer_id` と結果のコードの組で埋めます。
 - ブロッキングの全員送信で一部の相手だけ失敗した場合は、一部の失敗を表す専用のコードを返し、全員が失敗した場合は最初の失敗のコードを返します。
 
@@ -288,6 +288,7 @@ GROUP の導入で、`peer_id` の扱い、拒否の戻り値、全員送信の�
 | 2026-12-19 19:06 | [Q-065](261219-porter-service-reorganization-discussion.md#q-065-相手ごとの結果を受け取る引数の置き場所) | A | なし | 結果の引数を potr_service_send に足す |
 | 2026-12-19 19:06 | [Q-066](261219-porter-service-reorganization-discussion.md#q-066-相手ごとの結果の形と領域) | A | なし | 結果の形と領域 |
 | 2026-12-19 19:06 | [Q-067](261219-porter-service-reorganization-discussion.md#q-067-一部の相手だけ失敗した場合の戻り値) | B | なし | 一部の失敗の戻り値 |
+| 2026-12-19 19:13 | 対話 (ユーザーの指摘) | なし | 前提のプロトコルを明記したほうがよい。broadcast と multicast は対象外 | 未認識の端局への全員送信の規則の対象を、ユニキャストの GROUP と明記 |
 
 ## LADR-009 移行の進め方と文書
 
