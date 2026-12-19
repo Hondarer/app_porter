@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-19 19:48:22 JST
+最終更新日時: 2026-12-19 20:41:06 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261219-porter-service-reorganization-overview.md`、`261219-porter-service-reorganization-discussion.md` (削除あり)
@@ -21,9 +21,9 @@
 | [LADR-003](#ladr-003-通信種別と役割の名前と番号) | 通信種別と役割の名前と番号 | 2026-12-19 | [Q-007](261219-porter-service-reorganization-discussion.md#q-007-未実装の通信種別の公開時期)、[Q-009](261219-porter-service-reorganization-discussion.md#q-009-役割の列挙子の名前)、[Q-010](261219-porter-service-reorganization-discussion.md#q-010-通信種別の列挙値の番号)、[Q-011](261219-porter-service-reorganization-discussion.md#q-011-旧設定名を読み込んだ場合の扱い)、[Q-083](261219-porter-service-reorganization-discussion.md#q-083-移行の間の通信種別の番号) |
 | [LADR-004](#ladr-004-group-の設定の書式) | GROUP の設定の書式 | 2026-12-19 | [Q-012](261219-porter-service-reorganization-discussion.md#q-012-group-のポートの設定キー)、[Q-013](261219-porter-service-reorganization-discussion.md#q-013-メンバー定義の書式)、[Q-020](261219-porter-service-reorganization-discussion.md#q-020-マルチキャストとブロードキャストの-group-の参加者の列挙)、[Q-045](261219-porter-service-reorganization-discussion.md#q-045-名簿のアドレスの範囲の重なり)、[Q-046](261219-porter-service-reorganization-discussion.md#q-046-マルチキャストとブロードキャストの-group-の名簿の中身) |
 | [LADR-005](#ladr-005-自局のメンバー-id-の渡し方) | 自局のメンバー ID の渡し方 | 2026-12-19 | [Q-040](261219-porter-service-reorganization-discussion.md#q-040-cidr-を書いたメンバーの意味)、[Q-014](261219-porter-service-reorganization-discussion.md#q-014-自局のメンバー-id-を渡す-api-の形)、[Q-015](261219-porter-service-reorganization-discussion.md#q-015-メンバー-id-と-peer_id-の関係)、[Q-044](261219-porter-service-reorganization-discussion.md#q-044-自局のメンバー-id-を自動で決める照合の規則)、[Q-019](261219-porter-service-reorganization-discussion.md#q-019-udp-ユニキャスト-group-の動的な加入)、[Q-047](261219-porter-service-reorganization-discussion.md#q-047-範囲で書いたメンバーの-id-の書き方)、[Q-053](261219-porter-service-reorganization-discussion.md#q-053-範囲で書いたメンバーの-id-とピアの区別の方法の転換)、[Q-054](261219-porter-service-reorganization-discussion.md#q-054-端局の組で区別するピアの-peer_id)、[Q-057](261219-porter-service-reorganization-discussion.md#q-057-範囲で書いたメンバーの端局の経路をまたいだ対応)、[Q-060](261219-porter-service-reorganization-discussion.md#q-060-送信先を指定するための-peer_id-の引き方)、[Q-061](261219-porter-service-reorganization-discussion.md#q-061-まだ受信していない範囲の端局のアドレスを指定した場合)、[Q-068](261219-porter-service-reorganization-discussion.md#q-068-範囲の端局が新しいセッションで送ってきた場合) |
-| [LADR-006](#ladr-006-送信者の識別) | 送信者の識別 | 2026-12-19 | [Q-041](261219-porter-service-reorganization-discussion.md#q-041-cidr-のメンバーの実際のアドレスの知り方)、[Q-016](261219-porter-service-reorganization-discussion.md#q-016-送信者の識別方法とパケット形式)、[Q-017](261219-porter-service-reorganization-discussion.md#q-017-自局から戻ったデータの除外方法)、[Q-018](261219-porter-service-reorganization-discussion.md#q-018-同一ホストの複数参加者の対応範囲) |
+| [LADR-006](#ladr-006-送信者の識別) | 送信者の識別 | 2026-12-19 | [Q-041](261219-porter-service-reorganization-discussion.md#q-041-cidr-のメンバーの実際のアドレスの知り方)、[Q-016](261219-porter-service-reorganization-discussion.md#q-016-送信者の識別方法とパケット形式)、[Q-017](261219-porter-service-reorganization-discussion.md#q-017-自局から戻ったデータの除外方法)、[Q-018](261219-porter-service-reorganization-discussion.md#q-018-同一ホストの複数参加者の対応範囲)、[Q-062](261219-porter-service-reorganization-discussion.md#q-062-範囲のメンバーに自局が含まれる場合の自局から戻ったデータの照合)、[Q-064](261219-porter-service-reorganization-discussion.md#q-064-自局から戻ったデータの照合の鍵の確定) |
 | [LADR-007](#ladr-007-資源の削減効果の合否基準) | 資源の削減効果の合否基準 | 2026-12-19 | [Q-008](261219-porter-service-reorganization-discussion.md#q-008-資源の削減効果の合否基準) |
-| [LADR-008](#ladr-008-送信の検査と戻り値と通知) | 送信の検査と戻り値と通知 | 2026-12-19 | [Q-021](261219-porter-service-reorganization-discussion.md#q-021-片方向の種別に渡した-peer_id-の扱い)、[Q-022](261219-porter-service-reorganization-discussion.md#q-022-共通宛先の-group-で個別送信を拒否する戻り値)、[Q-023](261219-porter-service-reorganization-discussion.md#q-023-非ブロッキングの全員送信で空きが足りない場合)、[Q-025](261219-porter-service-reorganization-discussion.md#q-025-片方向-raw-ユニキャストの送信役への通知)、[Q-026](261219-porter-service-reorganization-discussion.md#q-026-group-での個別切断の-api)、[Q-052](261219-porter-service-reorganization-discussion.md#q-052-サイジングの案内を書く文書)、[Q-024](261219-porter-service-reorganization-discussion.md#q-024-ブロッキングの全員送信の部分的な失敗の戻り値)、[Q-058](261219-porter-service-reorganization-discussion.md#q-058-まだ受信していない端局と範囲への全員送信)、[Q-065](261219-porter-service-reorganization-discussion.md#q-065-相手ごとの結果を受け取る引数の置き場所)、[Q-066](261219-porter-service-reorganization-discussion.md#q-066-相手ごとの結果の形と領域)、[Q-067](261219-porter-service-reorganization-discussion.md#q-067-一部の相手だけ失敗した場合の戻り値)、[Q-069](261219-porter-service-reorganization-discussion.md#q-069-raw-ユニキャスト-group-の接続の通知の契機)、[Q-070](261219-porter-service-reorganization-discussion.md#q-070-group-で死活監視を無効にした場合)、[Q-071](261219-porter-service-reorganization-discussion.md#q-071-共通宛先の-group-の経路の通知)、[Q-081](261219-porter-service-reorganization-discussion.md#q-081-raw-でないユニキャスト-group-の全員送信の対象) |
+| [LADR-008](#ladr-008-送信の検査と戻り値と通知) | 送信の検査と戻り値と通知 | 2026-12-19 | [Q-021](261219-porter-service-reorganization-discussion.md#q-021-片方向の種別に渡した-peer_id-の扱い)、[Q-022](261219-porter-service-reorganization-discussion.md#q-022-共通宛先の-group-で個別送信を拒否する戻り値)、[Q-023](261219-porter-service-reorganization-discussion.md#q-023-非ブロッキングの全員送信で空きが足りない場合)、[Q-025](261219-porter-service-reorganization-discussion.md#q-025-片方向-raw-ユニキャストの送信役への通知)、[Q-026](261219-porter-service-reorganization-discussion.md#q-026-group-での個別切断の-api)、[Q-052](261219-porter-service-reorganization-discussion.md#q-052-サイジングの案内を書く文書)、[Q-024](261219-porter-service-reorganization-discussion.md#q-024-ブロッキングの全員送信の部分的な失敗の戻り値)、[Q-058](261219-porter-service-reorganization-discussion.md#q-058-まだ受信していない端局と範囲への全員送信)、[Q-065](261219-porter-service-reorganization-discussion.md#q-065-相手ごとの結果を受け取る引数の置き場所)、[Q-066](261219-porter-service-reorganization-discussion.md#q-066-相手ごとの結果の形と領域)、[Q-067](261219-porter-service-reorganization-discussion.md#q-067-一部の相手だけ失敗した場合の戻り値)、[Q-069](261219-porter-service-reorganization-discussion.md#q-069-raw-ユニキャスト-group-の接続の通知の契機)、[Q-070](261219-porter-service-reorganization-discussion.md#q-070-group-で死活監視を無効にした場合)、[Q-071](261219-porter-service-reorganization-discussion.md#q-071-共通宛先の-group-の経路の通知)、[Q-081](261219-porter-service-reorganization-discussion.md#q-081-raw-でないユニキャスト-group-の全員送信の対象)、[Q-063](261219-porter-service-reorganization-discussion.md#q-063-共通宛先の-group-で送信者を利用側に区別して見せるか) |
 | [LADR-009](#ladr-009-移行の進め方と文書) | 移行の進め方と文書 | 2026-12-19 | [Q-029](261219-porter-service-reorganization-discussion.md#q-029-片方向-tcp-の構造の載せ替え)、[Q-035](261219-porter-service-reorganization-discussion.md#q-035-旧種別の実装を削除する時期)、[Q-036](261219-porter-service-reorganization-discussion.md#q-036-旧双方向のシーケンス文書の扱い) |
 | [LADR-010](#ladr-010-認証と暗号化の方針) | 認証と暗号化の方針 | 2026-12-19 | [Q-030](261219-porter-service-reorganization-discussion.md#q-030-認証と暗号化の方針を決める時期)、[Q-031](261219-porter-service-reorganization-discussion.md#q-031-同じ鍵でのノンスの重複の避け方)、[Q-032](261219-porter-service-reorganization-discussion.md#q-032-証明書方式の-group-への対応時期)、[Q-074](261219-porter-service-reorganization-discussion.md#q-074-事前共有鍵方式のセッション鍵の導出の入力)、[Q-075](261219-porter-service-reorganization-discussion.md#q-075-鍵の導出関数の提供先)、[Q-076](261219-porter-service-reorganization-discussion.md#q-076-raw-ユニキャスト-group-の-dtls-を始める側)、[Q-077](261219-porter-service-reorganization-discussion.md#q-077-証明書と名簿のメンバーの対応)、[Q-078](261219-porter-service-reorganization-discussion.md#q-078-鍵が未確立の相手を含む全員送信)、[Q-079](261219-porter-service-reorganization-discussion.md#q-079-認証中の相手の状態の上限)、[Q-082](261219-porter-service-reorganization-discussion.md#q-082-同じ-id-の複数の端局へ送る系列のノンス) |
 | [LADR-011](#ladr-011-設計前の確認と検証の方法) | 設計前の確認と検証の方法 | 2026-12-19 | [Q-033](261219-porter-service-reorganization-discussion.md#q-033-設計の前に確かめる未確認点)、[Q-034](261219-porter-service-reorganization-discussion.md#q-034-os-の動作を確かめる手段)、[Q-037](261219-porter-service-reorganization-discussion.md#q-037-検証を行う環境と全体テストの時期)、[Q-038](261219-porter-service-reorganization-discussion.md#q-038-複数ホストの結合テストの範囲)、[Q-039](261219-porter-service-reorganization-discussion.md#q-039-受け入れ条件の出どころ) |
@@ -172,7 +172,7 @@ GROUP のポートとメンバーの書き方を決める必要がありまし�
 - `peer_id` は、porter が端局 (ピア) ごとに割り当てる値です。固定のアドレスのメンバーの `peer_id` は、サービスを開いた時点で割り当て、送受信の有無にかかわらず変えません。`peer_id` の引き方は、次の項目のとおりです。
 - メンバー ID から `peer_id` を引く API (固定のアドレスのメンバーだけ)、端局のアドレスから `peer_id` を引く API、`peer_id` からメンバー ID と端局のアドレスを引く API を用意します。
 - まだ受信していない範囲の端局のアドレスを渡した場合は `POTR_ERR_NOT_FOUND` を返します。範囲の端局のピアは、受信したときだけ作ります。
-- 範囲の端局が新しいセッションで送ってきた場合、同じメンバー ID で、送信元のアドレスが前のピアのいずれかの経路のアドレスと一致すれば、同じピアのセッションの更新とし、`peer_id` を変えません。どの経路に最初に届いたかは問いません。
+- 範囲の端局が新しいセッションで送ってきた場合、同じメンバー ID で、送信元のアドレスが前のピアのいずれかの経路のアドレスと一致すれば、同じピアのセッションの更新とし、`peer_id` を変えません。どの経路に最初に届いたかは問いません。セッションの更新では、そのピアの `POTR_EVENT_DISCONNECTED` と `POTR_EVENT_CONNECTED` を通知します。
 
 ### 経緯
 
@@ -191,6 +191,7 @@ GROUP のポートとメンバーの書き方を決める必要がありまし�
 | 2026-12-19 19:06 | [Q-060](261219-porter-service-reorganization-discussion.md#q-060-送信先を指定するための-peer_id-の引き方) | A、B、C | なし | peer_id の引き方の 3 つの API |
 | 2026-12-19 19:06 | [Q-061](261219-porter-service-reorganization-discussion.md#q-061-まだ受信していない範囲の端局のアドレスを指定した場合) | A | なし | 未受信の範囲の端局は POTR_ERR_NOT_FOUND |
 | 2026-12-19 19:06 | [Q-068](261219-porter-service-reorganization-discussion.md#q-068-範囲の端局が新しいセッションで送ってきた場合) | A | ここでいうアドレスは、ピアを構成するどのパスのアドレスでもセッションを特定できること (マルチパスのパケット到達順は保証されないための注意) | 範囲の端局のセッションの更新 |
+| 2026-12-19 20:41 | 最終仕様の Fable による検証 | なし | なし | [Q-068](261219-porter-service-reorganization-discussion.md#q-068-範囲の端局が新しいセッションで送ってきた場合) の選択肢 A の内容 (セッションの更新で切断と接続を通知する) を決定に書き足し (記載の漏れ) |
 
 ## LADR-006 送信者の識別
 
@@ -209,7 +210,7 @@ GROUP で送信者を識別し、自局から戻ったデータを見分ける�
 
 - ヘッダーにメンバー ID を足し、プロトコルの版を上げます。
 - porter が受信時に、ヘッダーのメンバー ID とセッションの値 (開始時刻の秒とナノ秒、乱数の識別子) の組を自局のものと照合し、一致したデータを自局から戻ったデータとして破棄します。範囲で書いたメンバーに自局が含まれ、ほかの局と同じメンバー ID になる場合も、この照合で区別します。
-- パケットに自局のアドレスを載せません。受信では、送信元のアドレスが、ヘッダーのメンバー ID から決まるアドレス (範囲で書いたメンバーは計算したアドレス) と一致するかを照合し、一致しなければ破棄します。
+- パケットに自局のアドレスを載せません。受信では、送信元のアドレスが、ヘッダーのメンバー ID のメンバーの、受信した経路のアドレスと一致するか (範囲で書いたメンバーは、その範囲に含まれるか) を照合し、一致しなければ破棄します。
 - 同じホストに複数の参加者を置く構成は、参加者ごとに別のアドレスを使う場合だけ対応します。同じ GROUP への参加は、原則として 1 台につき 1 プロセスを想定します。
 
 ### 経緯
@@ -222,6 +223,7 @@ GROUP で送信者を識別し、自局から戻ったデータを見分ける�
 | 2026-12-19 12:41 | [Q-041](261219-porter-service-reorganization-discussion.md#q-041-cidr-のメンバーの実際のアドレスの知り方) | A | なし | パケットにアドレスを載せず、送信元のアドレスを照合する |
 | 2026-12-19 17:59 | [Q-062](261219-porter-service-reorganization-discussion.md#q-062-範囲のメンバーに自局が含まれる場合の自局から戻ったデータの照合) | B | IP でも問題なさそうだが、各送信者がつけるセッションの値がユニークであれば、そちらのほうが確実に自身の送信情報と判断できそうだ | 選択と補足の向きが異なるため、Q-064 で確認 |
 | 2026-12-19 17:59 | [Q-064](261219-porter-service-reorganization-discussion.md#q-064-自局から戻ったデータの照合の鍵の確定) | A | なし | 自局から戻ったデータの照合を、メンバー ID とセッションの値の組に変更 |
+| 2026-12-19 20:41 | 最終仕様の Fable による検証 | なし | なし | 範囲のメンバーの送信元の照合の表現を、Q-053 の転換後の内容 (範囲に含まれるか) に改める (記載の誤り) |
 
 ## LADR-007 資源の削減効果の合否基準
 
@@ -406,6 +408,9 @@ GROUP では複数の送信者が同じ設定を使うため、認証と暗号�
 
 ## LADR-012 接続と受信の状態の資源の構成
 
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-19
+
 ### 背景と課題
 
 再編成では、GROUP の参加者ごとの受信の状態 (通常の UDP の GROUP では送受信のウィンドウを含む) と、TCP GROUP の接続の扱いを、どの資源で持つかを決める必要がありました。範囲で書いたメンバーは、受け入れる端局の数が開く時点で分かりません。
@@ -436,6 +441,9 @@ GROUP では複数の送信者が同じ設定を使うため、認証と暗号�
 | 2026-12-19 19:33 | [Q-080](261219-porter-service-reorganization-discussion.md#q-080-tcp-group-の範囲のメンバーとの接続) | A | TCP の GROUP における範囲の端局どうしは通信相手になり得ないという理解をした。これは仕様で問題ないと思う。 | TCP GROUP の範囲の端局との接続 |
 
 ## LADR-013 経路の選択
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-19
 
 ### 背景と課題
 
