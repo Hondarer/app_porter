@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-19 12:41:04 JST
+最終更新日時: 2026-12-19 15:04:15 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261218-porter-service-reorganization-advisory.md`、`261218-porter-service-reorganization-backlog.md`
@@ -15,7 +15,7 @@
 
 検討 ID: 261219-porter-service-reorganization
 
-検討用 Markdown の版: 3
+検討用 Markdown の版: 4
 
 状態: 検討中
 
@@ -30,8 +30,10 @@
     - ✅ 1.4. 回答検証、簡易 ADR (`lightadr.md`) 反映、WBS 見直し (版 2。Q-019 の CIDR の提案を受けて [Q-040](261219-porter-service-reorganization-discussion.md#q-040-cidr-を書いたメンバーの意味) から [Q-046](261219-porter-service-reorganization-discussion.md#q-046-マルチキャストとブロードキャストの-group-の名簿の中身) を追加)
     - ✅ 1.5. ユーザー回答の受付と記録 (版 2。Q-040 と Q-041 の回答を受領)
     - ✅ 1.6. 回答検証、簡易 ADR 反映、WBS 見直し (版 3。Q-040 の B を受けて Q-042 と Q-043 を取り下げ、[Q-047](261219-porter-service-reorganization-discussion.md#q-047-範囲で書いたメンバーの-id-の書き方) から [Q-051](261219-porter-service-reorganization-discussion.md#q-051-まだ受信していない範囲のメンバーへの個別送信) を追加)
-    - 🔁️ 1.7. ユーザー回答の受付と記録 (版 3。Q-019、Q-021 から Q-039、Q-044 から Q-051) ← **CURRENT**
-    - ⏸️ 1.8. 回答検証、簡易 ADR 反映、WBS 見直し
+    - ✅ 1.7. ユーザー回答の受付と記録 (版 3。Q-021 から Q-023、Q-025、Q-026 の回答を受領)
+    - ✅ 1.8. 回答検証、簡易 ADR 反映、WBS 見直し (版 4。Q-023 の補足を受けて [Q-052](261219-porter-service-reorganization-discussion.md#q-052-サイジングの案内を書く文書) を追加)
+    - 🔁️ 1.9. ユーザー回答の受付と記録 (版 4。Q-019、Q-024、Q-027 から Q-039、Q-044 から Q-052) ← **CURRENT**
+    - ⏸️ 1.10. 回答検証、簡易 ADR 反映、WBS 見直し
 - ⏸️ 2. 前提合意と残懸念の解消 (第 1 ゲート: 自動通過)
     - ⏸️ 2.1. 全論点の未解決事項・質問の解消確認
     - ⏸️ 2.2. 方針確定・簡易 ADR 一致確認・合意版記録
@@ -99,12 +101,12 @@
 | [Q-018](261219-porter-service-reorganization-discussion.md#q-018-同一ホストの複数参加者の対応範囲) | 同一ホストの複数参加者の対応範囲 | 解決済み | Q-016、Q-027、Q-033、Q-038 | [LADR-006](261219-porter-service-reorganization-lightadr.md#ladr-006-送信者の識別) |
 | [Q-019](261219-porter-service-reorganization-discussion.md#q-019-udp-ユニキャスト-group-の動的な加入) | UDP ユニキャスト GROUP の動的な加入 | 未解決 | Q-013、Q-020、Q-035、Q-040〜Q-045 | 未反映 |
 | [Q-020](261219-porter-service-reorganization-discussion.md#q-020-マルチキャストとブロードキャストの-group-の参加者の列挙) | マルチキャストとブロードキャストの GROUP の参加者の列挙 | 解決済み | Q-013、Q-015、Q-016、Q-019 | [LADR-004](261219-porter-service-reorganization-lightadr.md#ladr-004-group-の設定の書式) |
-| [Q-021](261219-porter-service-reorganization-discussion.md#q-021-片方向の種別に渡した-peer_id-の扱い) | 片方向の種別に渡した peer_id の扱い | 未回答 | Q-022 | 未反映 |
-| [Q-022](261219-porter-service-reorganization-discussion.md#q-022-共通宛先の-group-で個別送信を拒否する戻り値) | 共通宛先の GROUP で個別送信を拒否する戻り値 | 未回答 | Q-021 | 未反映 |
-| [Q-023](261219-porter-service-reorganization-discussion.md#q-023-非ブロッキングの全員送信で空きが足りない場合) | 非ブロッキングの全員送信で空きが足りない場合 | 未回答 | Q-024 | 未反映 |
+| [Q-021](261219-porter-service-reorganization-discussion.md#q-021-片方向の種別に渡した-peer_id-の扱い) | 片方向の種別に渡した peer_id の扱い | 解決済み | Q-022 | [LADR-008](261219-porter-service-reorganization-lightadr.md#ladr-008-送信の検査と戻り値と通知) |
+| [Q-022](261219-porter-service-reorganization-discussion.md#q-022-共通宛先の-group-で個別送信を拒否する戻り値) | 共通宛先の GROUP で個別送信を拒否する戻り値 | 解決済み | Q-021 | [LADR-008](261219-porter-service-reorganization-lightadr.md#ladr-008-送信の検査と戻り値と通知) |
+| [Q-023](261219-porter-service-reorganization-discussion.md#q-023-非ブロッキングの全員送信で空きが足りない場合) | 非ブロッキングの全員送信で空きが足りない場合 | 解決済み | Q-024 | [LADR-008](261219-porter-service-reorganization-lightadr.md#ladr-008-送信の検査と戻り値と通知) |
 | [Q-024](261219-porter-service-reorganization-discussion.md#q-024-ブロッキングの全員送信の部分的な失敗の戻り値) | ブロッキングの全員送信の部分的な失敗の戻り値 | 未回答 | Q-023 | 未反映 |
-| [Q-025](261219-porter-service-reorganization-discussion.md#q-025-片方向-raw-ユニキャストの送信役への通知) | 片方向 RAW ユニキャストの送信役への通知 | 未回答 | Q-021 | 未反映 |
-| [Q-026](261219-porter-service-reorganization-discussion.md#q-026-group-での個別切断の-api) | GROUP での個別切断の API | 未回答 | Q-019、Q-035 | 未反映 |
+| [Q-025](261219-porter-service-reorganization-discussion.md#q-025-片方向-raw-ユニキャストの送信役への通知) | 片方向 RAW ユニキャストの送信役への通知 | 解決済み | Q-021 | [LADR-008](261219-porter-service-reorganization-lightadr.md#ladr-008-送信の検査と戻り値と通知) |
+| [Q-026](261219-porter-service-reorganization-discussion.md#q-026-group-での個別切断の-api) | GROUP での個別切断の API | 解決済み | Q-019、Q-035 | [LADR-008](261219-porter-service-reorganization-lightadr.md#ladr-008-送信の検査と戻り値と通知) |
 | [Q-027](261219-porter-service-reorganization-discussion.md#q-027-ブロードキャスト-group-のソケット構成) | ブロードキャスト GROUP のソケット構成 | 未回答 | Q-018、Q-033 | 未反映 |
 | [Q-028](261219-porter-service-reorganization-discussion.md#q-028-tcp-group-の受け付けの並行化) | TCP GROUP の受け付けの並行化 | 未回答 | Q-006、Q-008、Q-029 | 未反映 |
 | [Q-029](261219-porter-service-reorganization-discussion.md#q-029-片方向-tcp-の構造の載せ替え) | 片方向 TCP の構造の載せ替え | 未回答 | Q-006、Q-028 | 未反映 |
@@ -130,6 +132,7 @@
 | [Q-049](261219-porter-service-reorganization-discussion.md#q-049-範囲で書いたメンバーの受信の状態の確保) | 範囲で書いたメンバーの受信の状態の確保 | 未回答 | Q-008、Q-040 | 未反映 |
 | [Q-050](261219-porter-service-reorganization-discussion.md#q-050-範囲で書いたメンバーへの全員送信の対象) | 範囲で書いたメンバーへの全員送信の対象 | 未回答 | Q-040、Q-049、Q-051 | 未反映 |
 | [Q-051](261219-porter-service-reorganization-discussion.md#q-051-まだ受信していない範囲のメンバーへの個別送信) | まだ受信していない範囲のメンバーへの個別送信 | 未回答 | Q-049、Q-050 | 未反映 |
+| [Q-052](261219-porter-service-reorganization-discussion.md#q-052-サイジングの案内を書く文書) | サイジングの案内を書く文書 | 未回答 | Q-008、Q-023、Q-049 | 未反映 |
 
 ## 対象成果物と合意版
 
@@ -151,6 +154,7 @@
 | 2026-12-19 11:00 | 検討用 Markdown の版 1 の作成 | Fable のサブエージェントが、事前検討の 2 文書とソースから、質問 [Q-001](261219-porter-service-reorganization-discussion.md#q-001-リポジトリの外の利用者の有無) から [Q-039](261219-porter-service-reorganization-discussion.md#q-039-受け入れ条件の出どころ) を作りました。Q の間のリンク 155 か所がすべて見出しに対応することを確かめました。回答を依頼しました |
 | 2026-12-19 12:30 | 版 1 の一部の回答の反映と版 2 の作成 | [Q-001](261219-porter-service-reorganization-discussion.md#q-001-リポジトリの外の利用者の有無) から [Q-020](261219-porter-service-reorganization-discussion.md#q-020-マルチキャストとブロードキャストの-group-の参加者の列挙) の回答を反映し、Q-019 以外を解決済みにしました。簡易 ADR を作成しました (LADR-001 から LADR-007)。Q-019 の補足の提案 (メンバーのアドレスに CIDR を許す) と Q-014、Q-020 の補足から一意に決まらない点を、[Q-040](261219-porter-service-reorganization-discussion.md#q-040-cidr-を書いたメンバーの意味) から [Q-046](261219-porter-service-reorganization-discussion.md#q-046-マルチキャストとブロードキャストの-group-の名簿の中身) として追加しました (版 2) |
 | 2026-12-19 12:41 | 版 2 の一部の回答の反映と版 3 の作成 | [Q-040](261219-porter-service-reorganization-discussion.md#q-040-cidr-を書いたメンバーの意味) (B) と [Q-041](261219-porter-service-reorganization-discussion.md#q-041-cidr-のメンバーの実際のアドレスの知り方) (A) の回答を反映し、LADR-005 と LADR-006 を更新しました。B では相手のアドレスが ID から計算で決まるため、[Q-042](261219-porter-service-reorganization-discussion.md#q-042-アドレスが分かる前の-cidr-のメンバーへの送信) と [Q-043](261219-porter-service-reorganization-discussion.md#q-043-アドレスが分かる前の相手への個別送信の戻り値) を取り下げました。B を実現する制約 (ID の書き方、経路の対応、状態の確保、全員送信と個別送信の対象) を、[Q-047](261219-porter-service-reorganization-discussion.md#q-047-範囲で書いたメンバーの-id-の書き方) から [Q-051](261219-porter-service-reorganization-discussion.md#q-051-まだ受信していない範囲のメンバーへの個別送信) として追加しました (版 3) |
+| 2026-12-19 15:04 | 版 3 の一部の回答の反映と版 4 の作成 | [Q-021](261219-porter-service-reorganization-discussion.md#q-021-片方向の種別に渡した-peer_id-の扱い)、[Q-022](261219-porter-service-reorganization-discussion.md#q-022-共通宛先の-group-で個別送信を拒否する戻り値)、[Q-023](261219-porter-service-reorganization-discussion.md#q-023-非ブロッキングの全員送信で空きが足りない場合)、[Q-025](261219-porter-service-reorganization-discussion.md#q-025-片方向-raw-ユニキャストの送信役への通知)、[Q-026](261219-porter-service-reorganization-discussion.md#q-026-group-での個別切断の-api) の回答を反映し、解決済みにしました。LADR-008 を作成しました。Q-023 の補足 (サイジングの文書での案内) から、案内を書く文書を確かめる [Q-052](261219-porter-service-reorganization-discussion.md#q-052-サイジングの案内を書く文書) を追加しました (版 4) |
 
 ## 反映と検証の記録
 

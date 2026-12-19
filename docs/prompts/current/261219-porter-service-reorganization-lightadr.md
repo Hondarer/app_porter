@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-19 12:41:04 JST
+最終更新日時: 2026-12-19 15:04:15 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261219-porter-service-reorganization-overview.md`、`261219-porter-service-reorganization-discussion.md` (削除あり)
@@ -23,6 +23,7 @@
 | [LADR-005](#ladr-005-自局のメンバー-id-の渡し方) | 自局のメンバー ID の渡し方 | 2026-12-19 | [Q-040](261219-porter-service-reorganization-discussion.md#q-040-cidr-を書いたメンバーの意味)、[Q-014](261219-porter-service-reorganization-discussion.md#q-014-自局のメンバー-id-を渡す-api-の形)、[Q-015](261219-porter-service-reorganization-discussion.md#q-015-メンバー-id-と-peer_id-の関係) |
 | [LADR-006](#ladr-006-送信者の識別) | 送信者の識別 | 2026-12-19 | [Q-041](261219-porter-service-reorganization-discussion.md#q-041-cidr-のメンバーの実際のアドレスの知り方)、[Q-016](261219-porter-service-reorganization-discussion.md#q-016-送信者の識別方法とパケット形式)、[Q-017](261219-porter-service-reorganization-discussion.md#q-017-自局から戻ったデータの除外方法)、[Q-018](261219-porter-service-reorganization-discussion.md#q-018-同一ホストの複数参加者の対応範囲) |
 | [LADR-007](#ladr-007-資源の削減効果の合否基準) | 資源の削減効果の合否基準 | 2026-12-19 | [Q-008](261219-porter-service-reorganization-discussion.md#q-008-資源の削減効果の合否基準) |
+| [LADR-008](#ladr-008-送信の検査と戻り値と通知) | 送信の検査と戻り値と通知 | 2026-12-19 | [Q-021](261219-porter-service-reorganization-discussion.md#q-021-片方向の種別に渡した-peer_id-の扱い)、[Q-022](261219-porter-service-reorganization-discussion.md#q-022-共通宛先の-group-で個別送信を拒否する戻り値)、[Q-023](261219-porter-service-reorganization-discussion.md#q-023-非ブロッキングの全員送信で空きが足りない場合)、[Q-025](261219-porter-service-reorganization-discussion.md#q-025-片方向-raw-ユニキャストの送信役への通知)、[Q-026](261219-porter-service-reorganization-discussion.md#q-026-group-での個別切断の-api) |
 
 ## LADR-001 前提と互換性の方針
 
@@ -215,3 +216,36 @@ GROUP で送信者を識別し、自局から戻ったデータを見分ける�
 | 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
 | --- | --- | --- | --- | --- |
 | 2026-12-19 12:27 | [Q-008](261219-porter-service-reorganization-discussion.md#q-008-資源の削減効果の合否基準) | A | なし | 合否基準 |
+
+## LADR-008 送信の検査と戻り値と通知
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-19
+
+### 背景と課題
+
+GROUP の導入で、`peer_id` の扱い、拒否の戻り値、全員送信の空きの不足、片方向の送信役への通知、個別切断の対象を決める必要がありました。
+
+### 得られた事実
+
+- 現行は N:1 のサーバー以外で `peer_id` を読まずに送信します (`prod/libsrc/porter/api/potr_service_send.c:729-730`)。
+- 現行の非ブロッキングの全員送信は、全ピア分の空きがなければ 1 件も登録せず `POTR_ERR_FULL` を返します (`potr_service_send.c:425-463`)。
+- porter の正本の文書に、サイジングを案内する文書はありません。
+
+### 決定
+
+- 片方向の種別では、`peer_id` に `POTR_PEER_NA` と `POTR_PEER_ALL` だけを受け付け、ほかは `POTR_ERR_INVALID_ARGUMENT` で拒否します。
+- マルチキャストとブロードキャストの GROUP で `POTR_PEER_ALL` 以外を指定した個別送信は、`POTR_ERR_UNSUPPORTED` を返します。
+- 非ブロッキングの全員送信で全員分の空きがなければ、だれにも送らずに `POTR_ERR_FULL` を返します。この状態が起きないように、サイジングの設計の文書で案内します。
+- 片方向の RAW ユニキャストの送信役には通知を出さず、コールバックを登録できないままにします。
+- 個別切断の API は、`unicast_group`、`unicast_raw_group`、`tcp_group` で使えるようにします。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-19 15:04 | [Q-021](261219-porter-service-reorganization-discussion.md#q-021-片方向の種別に渡した-peer_id-の扱い) | A | なし | 片方向の peer_id の検査 |
+| 2026-12-19 15:04 | [Q-022](261219-porter-service-reorganization-discussion.md#q-022-共通宛先の-group-で個別送信を拒否する戻り値) | A | なし | 共通宛先の個別送信の拒否 |
+| 2026-12-19 15:04 | [Q-023](261219-porter-service-reorganization-discussion.md#q-023-非ブロッキングの全員送信で空きが足りない場合) | A | サイジングの設計の文書で、この問題が起きないように案内することとセットになる | 空きの不足とサイジングの案内 |
+| 2026-12-19 15:04 | [Q-025](261219-porter-service-reorganization-discussion.md#q-025-片方向-raw-ユニキャストの送信役への通知) | A | なし | 送信役への通知 |
+| 2026-12-19 15:04 | [Q-026](261219-porter-service-reorganization-discussion.md#q-026-group-での個別切断の-api) | A | なし | 個別切断の対象 |
