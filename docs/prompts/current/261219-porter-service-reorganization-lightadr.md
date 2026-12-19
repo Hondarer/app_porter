@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-19 19:33:00 JST
+最終更新日時: 2026-12-19 19:43:31 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261219-porter-service-reorganization-overview.md`、`261219-porter-service-reorganization-discussion.md` (削除あり)
@@ -269,7 +269,7 @@ GROUP の導入で、`peer_id` の扱い、拒否の戻り値、全員送信の�
 - マルチキャストとブロードキャストの GROUP でも、受信の通知に端局ごとの `peer_id` を付け、端局ごとに `POTR_EVENT_CONNECTED` と `POTR_EVENT_DISCONNECTED` を通知します。通知の規則は全種別で同じです。
 
 - サイジング (送信のキュー、ウィンドウ、参加者の数の決め方) の案内は、新しい文書 `docs/sizing.md` に書き、`config.md` と `api.md` から参照します。この案件では `unicast_raw_group` までの内容を書きます。
-- ユニキャストの GROUP (`unicast_group` と `unicast_raw_group`) の全員送信では、固定のメンバーには受信の状況にかかわらず常に送り、範囲の端局は認識済みのものだけに送ります。範囲の端局は、開いた直後から PING で自局を知らせます。
+- `unicast_raw_group` の全員送信では、固定のメンバーには受信の状況にかかわらず常に送り、範囲の端局は認識済みのものだけに送ります。範囲の端局は、開いた直後から PING で自局を知らせます。
 - `potr_service_send` に、相手ごとの結果を受け取る、省略できる (NULL を渡せる) 出力の引数を足します。利用側が配列と要素数を渡し、porter は全員分の件数を返して、入る分だけ `peer_id` と結果のコードの組で埋めます。
 - ブロッキングの全員送信で一部の相手だけ失敗した場合は、一部の失敗を表す専用のコードを返し、全員が失敗した場合は最初の失敗のコードを返します。
 - `unicast_raw_group` では、相手から有効な PING または DATA を 1 回受信した時点で、その相手の `POTR_EVENT_CONNECTED` を通知します。
@@ -296,6 +296,7 @@ GROUP の導入で、`peer_id` の扱い、拒否の戻り値、全員送信の�
 | 2026-12-19 19:33 | [Q-069](261219-porter-service-reorganization-discussion.md#q-069-raw-ユニキャスト-group-の接続の通知の契機) | A | なし | RAW ユニキャスト GROUP の接続の通知の契機 |
 | 2026-12-19 19:33 | [Q-070](261219-porter-service-reorganization-discussion.md#q-070-group-で死活監視を無効にした場合) | A | なし | GROUP の死活監視の無効化の拒否 |
 | 2026-12-19 19:33 | [Q-071](261219-porter-service-reorganization-discussion.md#q-071-共通宛先の-group-の経路の通知) | A | 参加者が多いと通知が増えるが、接続に関する状態通知は不要なら受け取ったアプリケーションが無視すればよく、基盤としての必要な外部仕様を具備しておくことが優先される。 | 共通宛先の GROUP の相手ごとの経路の通知 |
+| 2026-12-19 19:43 | 最終仕様の下書きの照合 | なし | なし | 未認識の端局への全員送信の規則の対象を `unicast_raw_group` に改め、`unicast_group` の対象を Q-081 で確認 (エージェントが対象に `unicast_group` を含めたのは記載の誤り) |
 
 ## LADR-009 移行の進め方と文書
 

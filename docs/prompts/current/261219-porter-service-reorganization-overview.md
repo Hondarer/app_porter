@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-19 19:34:32 JST
+最終更新日時: 2026-12-19 19:43:31 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261218-porter-service-reorganization-advisory.md`、`261218-porter-service-reorganization-backlog.md`
@@ -15,7 +15,7 @@
 
 検討 ID: 261219-porter-service-reorganization
 
-検討用 Markdown の版: 15
+検討用 Markdown の版: 16
 
 状態: 検討中
 
@@ -23,7 +23,7 @@
 
 凡例: ⏸️ 未着手、🔁️ 実施中、🚫 ブロック中、⚠️ 要注意、✅ 完了。現在取り組んでいる末端項目の末尾に `← **CURRENT**` を付けます。
 
-- ✅ 1. 検討用 Markdown のための情報収集と質問の実施
+- 🔁️ 1. 検討用 Markdown のための情報収集と質問の実施
     - ✅ 1.1. 前提条件と要求事項の調査 (事前検討の `261218-porter-service-reorganization-advisory.md` と `-backlog.md` を、Fable のサブエージェントがソースと照合して詳細化。porter 25ca0f8)
     - ✅ 1.2. 課題・論点の抽出と確認項目 (版 1 の [Q-001](261219-porter-service-reorganization-discussion.md#q-001-リポジトリの外の利用者の有無) から [Q-039](261219-porter-service-reorganization-discussion.md#q-039-受け入れ条件の出どころ)) の作成 (Fable のサブエージェントに委譲)
     - ✅ 1.3. ユーザー回答の受付と記録 (版 1。Q-001 から Q-020 の回答を受領)
@@ -56,11 +56,15 @@
     - ✅ 1.30. 対話の指摘の反映 (版 14。Q-058 と LADR-008 の対象をユニキャストの GROUP と明記し、[Q-080](261219-porter-service-reorganization-discussion.md#q-080-tcp-group-の範囲のメンバーとの接続) を追加)
     - ✅ 1.31. ユーザー回答の受付と記録 (版 14。Q-069 から Q-080 の回答を受領)
     - ✅ 1.32. 回答の検証、簡易 ADR 反映、WBS 見直し (版 15。Q-069 から Q-080 を解決し、LADR-008、LADR-010、LADR-012、新しい LADR-013 に反映)
-- ✅ 2. 前提合意と残懸念の解消 (第 1 ゲート: 自動通過)
+    - ✅ 1.33. 最終仕様の下書きの照合で見つかった不足の Q 化 (版 16。Q-081 から Q-083 を追加し、Q-058 と LADR-008 の対象の記載の誤りを直す)
+    - 🔁️ 1.34. ユーザー回答の受付と記録 (版 16。Q-081 から Q-083) ← **CURRENT**
+    - ⏸️ 1.35. 回答の検証、簡易 ADR 反映、最終仕様の下書きへの反映
+- 🔁️ 2. 前提合意と残懸念の解消 (第 1 ゲート: 自動通過)
     - ✅ 2.1. 全論点の未解決事項・質問の解消確認 (Q-001 から Q-080 は解決済みか取り下げ。6 観点を確認済み)
     - ✅ 2.2. 方針確定・簡易 ADR 一致確認・合意版記録 (合意版: 版 15。LADR-001 から LADR-013 を解決済みの Q の最終回答と照合)
-- 🔁️ 3. 最終仕様 (`design.md`) の作成と承認の受付 (第 2 ゲート)
-    - 🔁️ 3.1. 最終仕様 (`261219-porter-service-reorganization-design.md`) の作成 (GPT-6.3-Astra が下書きし、まとめ役が検証する) ← **CURRENT**
+    - ⏸️ 2.3. 第 1 ゲートの再通過 (Q-081 から Q-083 の解決後)
+- 🚫 3. 最終仕様 (`design.md`) の作成と承認の受付 (第 2 ゲート)
+    - 🚫 3.1. 最終仕様 (`261219-porter-service-reorganization-design.md`) の作成 (GPT-6.3-Astra が下書きし、まとめ役が検証する) (停止: 下書きの照合で見つかった不足を [Q-081](261219-porter-service-reorganization-discussion.md#q-081-raw-でないユニキャスト-group-の全員送信の対象) から [Q-083](261219-porter-service-reorganization-discussion.md#q-083-移行の間の通信種別の番号) で確認中。下書きは作成済み)
     - ⏸️ 3.2. 受入条件と整合性の確認
     - ⏸️ 3.3. 最終仕様の承認の受付 (第 2 ゲート)
 - ⏸️ 4. 承認された最終仕様に従った作業の実施 (フェーズ分けと範囲は Q&A で決め、決定後に小項目を展開します)
@@ -183,12 +187,15 @@
 | [Q-078](261219-porter-service-reorganization-discussion.md#q-078-鍵が未確立の相手を含む全員送信) | 鍵が未確立の相手を含む全員送信 | 解決済み | Q-058、Q-065、Q-067、Q-076 | LADR-010 |
 | [Q-079](261219-porter-service-reorganization-discussion.md#q-079-認証中の相手の状態の上限) | 認証中の相手の状態の上限 | 解決済み | Q-056、Q-077 | LADR-010 |
 | [Q-080](261219-porter-service-reorganization-discussion.md#q-080-tcp-group-の範囲のメンバーとの接続) | TCP GROUP の範囲のメンバーとの接続 | 解決済み | Q-028、Q-053、Q-058 | LADR-012 |
+| [Q-081](261219-porter-service-reorganization-discussion.md#q-081-raw-でないユニキャスト-group-の全員送信の対象) | RAW でないユニキャスト GROUP の全員送信の対象 | 未回答 | Q-024、Q-058、Q-069 | 未反映 |
+| [Q-082](261219-porter-service-reorganization-discussion.md#q-082-同じ-id-の複数の端局へ送る系列のノンス) | 同じ ID の複数の端局へ送る系列のノンス | 未回答 | Q-031、Q-074 | 未反映 |
+| [Q-083](261219-porter-service-reorganization-discussion.md#q-083-移行の間の通信種別の番号) | 移行の間の通信種別の番号 | 未回答 | Q-001、Q-010 | 未反映 |
 
 ## 対象成果物と合意版
 
 最終仕様の設計書: `261219-porter-service-reorganization-design.md`
 
-検討用 Markdown の合意版 (第 1 ゲート): 版 15
+検討用 Markdown の合意版 (第 1 ゲート): 版 15 (Q-081 から Q-083 の追加で再確認中)
 
 最終仕様の合意版 (第 2 ゲート): 未承認
 
@@ -222,6 +229,7 @@
 | 2026-12-19 19:33 | 回答の検証と版 15 の作成 | Q-069 から Q-080 は、すべて推奨を選択しました。補足 (Q-071、Q-072、Q-073、Q-077、Q-080) は、いずれも選択と一致します。Q-077 の補足の問い (省略したメンバーは従来どおり CA の検証だけでよいか) は、そのとおりと Assessment に記録しました。LADR-008、LADR-010、LADR-012 を更新し、LADR-013 (経路の選択) を作成しました。未回答と未解決の Q はなくなりました (版 15) |
 | 2026-12-19 19:34 | 第 1 ゲートの通過 | Q-001 から Q-080 が解決済みか取り下げであること、6 観点が確認済みであること、LADR-001 から LADR-013 が解決済みの Q の最終回答と一致することを確かめ、版 15 を合意版として第 1 ゲートを通過しました |
 | 2026-12-19 19:34 | 最終仕様の作成の着手 | 最終仕様 (`261219-porter-service-reorganization-design.md`) の下書きを GPT-6.3-Astra に委譲しました (`--dangerously-bypass-approvals-and-sandbox` で起動)。まとめ役が簡易 ADR と照合して仕上げます |
+| 2026-12-19 19:43 | 最終仕様の下書きの受領と照合 | GPT-6.3-Astra から最終仕様の下書き (326 行、受入条件 21 件と後続 6 件) を受け取りました。下書きの報告と照合で、簡易 ADR で決まっていない点が 3 つ見つかったため、第 1 ゲートに戻り、Q-081 (RAW でない unicast_group の全員送信の対象)、Q-082 (同じ ID の複数の端局へ送る系列のノンス)、Q-083 (移行の間の通信種別の番号) を追加しました。あわせて、エージェントが Q-058 の History と LADR-008 で対象に `unicast_group` を含めた記載の誤りを直しました。報告のほかの指摘は、決定から一意に導けるため、最終仕様の仕上げで扱います (版 16) |
 
 ## 反映と検証の記録
 
