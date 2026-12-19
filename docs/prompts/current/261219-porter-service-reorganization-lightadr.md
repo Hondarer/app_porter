@@ -1,0 +1,213 @@
+<!--
+生成元: agree-before-implement スキル
+文書種別: 簡易 ADR (lightadr)
+最終更新日時: 2026-12-19 12:27:53 JST
+最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
+稼働 OS: Linux (WSL)
+上流文書: `261219-porter-service-reorganization-overview.md`、`261219-porter-service-reorganization-discussion.md` (削除あり)
+再開手順: 作業前に agree-before-implement スキル (`SKILL.md`) を読み込んでください (正規のスキル配置先に見つからない場合は、ワークスペースや環境内のパスから探索してください)。上流の `overview.md` がある場合はそこから進行位置を確認し、なければ単体の決定事項の記録として扱います。
+-->
+
+# 261219 porter サービス再編成 簡易 ADR
+
+この文書は、検討で得られた事実、ユーザーの選択とコメント、および現時点で有効な決定事項をまとめた簡易 ADR (Architectural Decision Record) です。
+
+## 決定事項一覧
+
+| 決定 ID | 題名 | 最終更新日 | 源泉 |
+| --- | --- | --- | --- |
+| [LADR-001](#ladr-001-前提と互換性の方針) | 前提と互換性の方針 | 2026-12-19 | [Q-001](261219-porter-service-reorganization-discussion.md#q-001-リポジトリの外の利用者の有無) |
+| [LADR-002](#ladr-002-案件の範囲とフェーズ) | 案件の範囲とフェーズ | 2026-12-19 | [Q-002](261219-porter-service-reorganization-discussion.md#q-002-この案件で実装まで進める範囲)、[Q-003](261219-porter-service-reorganization-discussion.md#q-003-後続の案件の分け方)、[Q-004](261219-porter-service-reorganization-discussion.md#q-004-フェーズの区切りの採否)、[Q-005](261219-porter-service-reorganization-discussion.md#q-005-判定関数への置き換えの先行)、[Q-006](261219-porter-service-reorganization-discussion.md#q-006-udp-と-tcp-の実装順) |
+| [LADR-003](#ladr-003-通信種別と役割の名前と番号) | 通信種別と役割の名前と番号 | 2026-12-19 | [Q-007](261219-porter-service-reorganization-discussion.md#q-007-未実装の通信種別の公開時期)、[Q-009](261219-porter-service-reorganization-discussion.md#q-009-役割の列挙子の名前)、[Q-010](261219-porter-service-reorganization-discussion.md#q-010-通信種別の列挙値の番号)、[Q-011](261219-porter-service-reorganization-discussion.md#q-011-旧設定名を読み込んだ場合の扱い) |
+| [LADR-004](#ladr-004-group-の設定の書式) | GROUP の設定の書式 | 2026-12-19 | [Q-012](261219-porter-service-reorganization-discussion.md#q-012-group-のポートの設定キー)、[Q-013](261219-porter-service-reorganization-discussion.md#q-013-メンバー定義の書式)、[Q-020](261219-porter-service-reorganization-discussion.md#q-020-マルチキャストとブロードキャストの-group-の参加者の列挙) |
+| [LADR-005](#ladr-005-自局のメンバー-id-の渡し方) | 自局のメンバー ID の渡し方 | 2026-12-19 | [Q-014](261219-porter-service-reorganization-discussion.md#q-014-自局のメンバー-id-を渡す-api-の形)、[Q-015](261219-porter-service-reorganization-discussion.md#q-015-メンバー-id-と-peer_id-の関係) |
+| [LADR-006](#ladr-006-送信者の識別) | 送信者の識別 | 2026-12-19 | [Q-016](261219-porter-service-reorganization-discussion.md#q-016-送信者の識別方法とパケット形式)、[Q-017](261219-porter-service-reorganization-discussion.md#q-017-自局から戻ったデータの除外方法)、[Q-018](261219-porter-service-reorganization-discussion.md#q-018-同一ホストの複数参加者の対応範囲) |
+| [LADR-007](#ladr-007-資源の削減効果の合否基準) | 資源の削減効果の合否基準 | 2026-12-19 | [Q-008](261219-porter-service-reorganization-discussion.md#q-008-資源の削減効果の合否基準) |
+
+## LADR-001 前提と互換性の方針
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-19
+
+### 背景と課題
+
+再編成でどこまで互換性を保つかを決める必要がありました。
+
+### 得られた事実
+
+- [Q-001](261219-porter-service-reorganization-discussion.md#q-001-リポジトリの外の利用者の有無) で、リポジトリの外に porter の利用者はいないと回答されました。
+
+### 決定
+
+- 閉域網の既知のノードで構成するシステムの内部通信基盤として、理想の形を目指します。
+- ABI、公開 API、設定、パケット形式は、この観点で破壊的に見直します。互換性のための旧名の受け入れや番号の維持は行いません。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-19 12:27 | [Q-001](261219-porter-service-reorganization-discussion.md#q-001-リポジトリの外の利用者の有無) | A | 閉域網の既知のノードで構成するシステムの内部通信基盤として理想形を目指し、ABI も破壊的に見直す | 決定の全体 |
+
+## LADR-002 案件の範囲とフェーズ
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-19
+
+### 背景と課題
+
+再編成は 8 フェーズに及ぶため、この案件の範囲と、フェーズの区切りと順序を決める必要がありました。
+
+### 得られた事実
+
+- アドバイザリの「フェーズ分けの案」がフェーズ 0 から 7 を示しています。
+
+### 決定
+
+- この案件では、全体の方針を決め、フェーズ 1 から 3 (`unicast_raw_group` まで) を実装します。
+- フェーズ 4 以降は、フェーズごとに 1 案件に分けます。
+- フェーズ 5 は 5a と 5b に分け、アドバイザリの区切りを採用します。
+- フェーズ 1 (判定関数への置き換え) は、動作を変えない独立した変更として先に行います。
+- UDP の GROUP を先に実装し、TCP はその後にします。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-19 12:27 | [Q-002](261219-porter-service-reorganization-discussion.md#q-002-この案件で実装まで進める範囲) | A | なし | 範囲 |
+| 2026-12-19 12:27 | [Q-003](261219-porter-service-reorganization-discussion.md#q-003-後続の案件の分け方) | A | なし | 後続の分け方 |
+| 2026-12-19 12:27 | [Q-004](261219-porter-service-reorganization-discussion.md#q-004-フェーズの区切りの採否) | A | なし | 区切り |
+| 2026-12-19 12:27 | [Q-005](261219-porter-service-reorganization-discussion.md#q-005-判定関数への置き換えの先行) | A | なし | 判定関数の先行 |
+| 2026-12-19 12:27 | [Q-006](261219-porter-service-reorganization-discussion.md#q-006-udp-と-tcp-の実装順) | A | なし | UDP を先 |
+
+## LADR-003 通信種別と役割の名前と番号
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-19
+
+### 背景と課題
+
+新しい通信種別と役割の名前、列挙値の番号、公開の時期、旧名の扱いを決める必要がありました。
+
+### 得られた事実
+
+- 列挙値の番号はパケットに載らず、設定ファイルは名前で指定します (`prod/include/porter/porter_type.h:341-360`)。設定の適用先のマスクは `1U << 番号` の 32 ビット値です。
+
+### 決定
+
+- 役割は `POTR_ROLE_MEMBER` (値 3) と `POTR_CONFIG_ROLE_MEMBER` (0x4) にします。
+- 通信種別の番号は、片方向を 1 から 7 (`unicast_raw` 1、`multicast_raw` 2、`broadcast_raw` 3、`unicast` 4、`multicast` 5、`broadcast` 6、`tcp` 7) とし、GROUP を 11 から 17 (`unicast_raw_group` 11、`multicast_raw_group` 12、`broadcast_raw_group` 13、`unicast_group` 14、`multicast_group` 15、`broadcast_group` 16、`tcp_group` 17) とします。8 から 10 は使いません。
+- 番号と名前は全 14 種分を設計で決め、公開ヘッダーと設定には実装したフェーズで追加します。
+- 旧種別の名前は表から外し、ほかの未知の値と同じ設定の誤りにします。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-19 12:27 | [Q-007](261219-porter-service-reorganization-discussion.md#q-007-未実装の通信種別の公開時期) | A | 利用者はまだいないので、どのようにしてもかまわない | 公開の時期 |
+| 2026-12-19 12:27 | [Q-009](261219-porter-service-reorganization-discussion.md#q-009-役割の列挙子の名前) | A | なし | 役割の名前 |
+| 2026-12-19 12:27 | [Q-010](261219-porter-service-reorganization-discussion.md#q-010-通信種別の列挙値の番号) | D | 片方向が 1〜7、GROUP が 11〜17 | 番号 |
+| 2026-12-19 12:27 | [Q-011](261219-porter-service-reorganization-discussion.md#q-011-旧設定名を読み込んだ場合の扱い) | A | なし | 旧名 |
+
+## LADR-004 GROUP の設定の書式
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-19
+
+### 背景と課題
+
+GROUP のポートとメンバーの書き方を決める必要がありました。
+
+### 得られた事実
+
+- 現行の設定の値にオブジェクトはなく、入れ子は文字列の配列 (`pinned_certs`、`peer_names`) だけです。
+
+### 決定
+
+- GROUP は `port` を使い、GROUP に `dst_port` と `src_port` を書くと誤りにします。
+- `members` はメンバー ID をキーにしたオブジェクトで書きます。
+- マルチキャストとブロードキャストの GROUP でも `members` を必須にします。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-19 12:27 | [Q-012](261219-porter-service-reorganization-discussion.md#q-012-group-のポートの設定キー) | A | なし | ポート |
+| 2026-12-19 12:27 | [Q-013](261219-porter-service-reorganization-discussion.md#q-013-メンバー定義の書式) | A | なし | 書式 |
+| 2026-12-19 12:27 | [Q-020](261219-porter-service-reorganization-discussion.md#q-020-マルチキャストとブロードキャストの-group-の参加者の列挙) | B | Q-019 のルールと合わせれば、列挙を必須とすると自然 | マルチキャストとブロードキャストの列挙 |
+
+## LADR-005 自局のメンバー ID の渡し方
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-19
+
+### 背景と課題
+
+全参加者が同じ定義を読むため、開くときに自局を指定する方法を決める必要がありました。
+
+### 得られた事実
+
+- 現行の `potr_service_open` と `potr_service_open_from_config` には、自局を渡す引数がありません (`test/src/libporter/exportTest/exportTest.cc:17-22`)。
+- cplat には、自局のネットワーク インターフェイスのアドレスを列挙する関数がありません。
+
+### 決定
+
+- `potr_service_open` と `potr_service_open_from_config` に `member_id` の引数を足します。
+- サービスの定義と環境から自局のメンバー ID が一意に決まる場合に、それを返す API を、定義を渡す形と設定ファイルを渡す形の 2 つ足します。利用側は、その結果を open 関数に渡せます。ID を明示して開く使い方も残します。
+- `peer_id` をメンバー ID と同じ値にします。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-19 12:27 | [Q-014](261219-porter-service-reorganization-discussion.md#q-014-自局のメンバー-id-を渡す-api-の形) | A | 環境から一意に決まる場合はそれを返す API を追加し、開く API に渡せるようにする。明示と自動選択の両方を満たす | 引数の追加と、自動で決める API |
+| 2026-12-19 12:27 | [Q-015](261219-porter-service-reorganization-discussion.md#q-015-メンバー-id-と-peer_id-の関係) | A | なし | peer_id |
+
+## LADR-006 送信者の識別
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-19
+
+### 背景と課題
+
+GROUP で送信者を識別し、自局から戻ったデータを見分ける方法を決める必要がありました。
+
+### 得られた事実
+
+- 現行のヘッダー (88 バイト) には、送信者を表す項目がセッションしかありません (`prod/include/porter/porter_type.h:341-360`)。
+
+### 決定
+
+- ヘッダーにメンバー ID を足し、プロトコルの版を上げます。
+- porter が受信時に送信者のメンバー ID を照合し、自局から戻ったデータを破棄します。
+- 同じホストに複数の参加者を置く構成は、参加者ごとに別のアドレスを使う場合だけ対応します。同じ GROUP への参加は、原則として 1 台につき 1 プロセスを想定します。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-19 12:27 | [Q-016](261219-porter-service-reorganization-discussion.md#q-016-送信者の識別方法とパケット形式) | A | なし | ヘッダー |
+| 2026-12-19 12:27 | [Q-017](261219-porter-service-reorganization-discussion.md#q-017-自局から戻ったデータの除外方法) | A | なし | 自局の破棄 |
+| 2026-12-19 12:27 | [Q-018](261219-porter-service-reorganization-discussion.md#q-018-同一ホストの複数参加者の対応範囲) | A | 原則 1 台 1 プロセス。試験用の構成も考えて A を容認 | 同一ホスト |
+
+## LADR-007 資源の削減効果の合否基準
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-19
+
+### 背景と課題
+
+資源の削減効果を、どの数で合否にするかを決める必要がありました。
+
+### 得られた事実
+
+- アドバイザリの資源の試算は、定義とソースからの計算で、実測値はありません。
+
+### 決定
+
+- 構成から決まる数 (ハンドル、ポート、ソケット、スレッド) が設計どおりであることを合否にし、メモリは測定値を記録するだけにします。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-19 12:27 | [Q-008](261219-porter-service-reorganization-discussion.md#q-008-資源の削減効果の合否基準) | A | なし | 合否基準 |

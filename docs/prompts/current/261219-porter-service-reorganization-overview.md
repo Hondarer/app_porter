@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-19 11:00:58 JST
+最終更新日時: 2026-12-19 12:30:17 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261218-porter-service-reorganization-advisory.md`、`261218-porter-service-reorganization-backlog.md`
@@ -15,7 +15,7 @@
 
 検討 ID: 261219-porter-service-reorganization
 
-検討用 Markdown の版: 1
+検討用 Markdown の版: 2
 
 状態: 検討中
 
@@ -26,8 +26,10 @@
 - 🔁️ 1. 検討用 Markdown のための情報収集と質問の実施
     - ✅ 1.1. 前提条件と要求事項の調査 (事前検討の `261218-porter-service-reorganization-advisory.md` と `-backlog.md` を、Fable のサブエージェントがソースと照合して詳細化。porter 25ca0f8)
     - ✅ 1.2. 課題・論点の抽出と確認項目 (版 1 の [Q-001](261219-porter-service-reorganization-discussion.md#q-001-リポジトリの外の利用者の有無) から [Q-039](261219-porter-service-reorganization-discussion.md#q-039-受け入れ条件の出どころ)) の作成 (Fable のサブエージェントに委譲)
-    - 🔁️ 1.3. ユーザー回答の受付と記録 (版 1。Q-001 から Q-039) ← **CURRENT**
-    - ⏸️ 1.4. 回答検証、簡易 ADR (`lightadr.md`) 反映、WBS 見直し
+    - ✅ 1.3. ユーザー回答の受付と記録 (版 1。Q-001 から Q-020 の回答を受領)
+    - ✅ 1.4. 回答検証、簡易 ADR (`lightadr.md`) 反映、WBS 見直し (版 2。Q-019 の CIDR の提案を受けて [Q-040](261219-porter-service-reorganization-discussion.md#q-040-cidr-を書いたメンバーの意味) から [Q-046](261219-porter-service-reorganization-discussion.md#q-046-マルチキャストとブロードキャストの-group-の名簿の中身) を追加)
+    - 🔁️ 1.5. ユーザー回答の受付と記録 (版 2。Q-019 と Q-021 から Q-046) ← **CURRENT**
+    - ⏸️ 1.6. 回答検証、簡易 ADR 反映、WBS 見直し
 - ⏸️ 2. 前提合意と残懸念の解消 (第 1 ゲート: 自動通過)
     - ⏸️ 2.1. 全論点の未解決事項・質問の解消確認
     - ⏸️ 2.2. 方針確定・簡易 ADR 一致確認・合意版記録
@@ -75,26 +77,26 @@
 
 | Q-ID | 論点 | 状態 | 依存・関連 | 反映先の決定 |
 | --- | --- | --- | --- | --- |
-| [Q-001](261219-porter-service-reorganization-discussion.md#q-001-リポジトリの外の利用者の有無) | リポジトリの外の利用者の有無 | 未回答 | なし | 未反映 |
-| [Q-002](261219-porter-service-reorganization-discussion.md#q-002-この案件で実装まで進める範囲) | この案件で実装まで進める範囲 | 未回答 | Q-003、Q-004、Q-007 | 未反映 |
-| [Q-003](261219-porter-service-reorganization-discussion.md#q-003-後続の案件の分け方) | 後続の案件の分け方 | 未回答 | Q-002、Q-004 | 未反映 |
-| [Q-004](261219-porter-service-reorganization-discussion.md#q-004-フェーズの区切りの採否) | フェーズの区切りの採否 | 未回答 | Q-002、Q-005、Q-006 | 未反映 |
-| [Q-005](261219-porter-service-reorganization-discussion.md#q-005-判定関数への置き換えの先行) | 判定関数への置き換えの先行 | 未回答 | Q-004、Q-037 | 未反映 |
-| [Q-006](261219-porter-service-reorganization-discussion.md#q-006-udp-と-tcp-の実装順) | UDP と TCP の実装順 | 未回答 | Q-002、Q-004 | 未反映 |
-| [Q-007](261219-porter-service-reorganization-discussion.md#q-007-未実装の通信種別の公開時期) | 未実装の通信種別の公開時期 | 未回答 | Q-002、Q-010 | 未反映 |
-| [Q-008](261219-porter-service-reorganization-discussion.md#q-008-資源の削減効果の合否基準) | 資源の削減効果の合否基準 | 未回答 | Q-028、Q-039 | 未反映 |
-| [Q-009](261219-porter-service-reorganization-discussion.md#q-009-役割の列挙子の名前) | 役割の列挙子の名前 | 未回答 | Q-013 | 未反映 |
-| [Q-010](261219-porter-service-reorganization-discussion.md#q-010-通信種別の列挙値の番号) | 通信種別の列挙値の番号 | 未回答 | Q-001、Q-007、Q-011 | 未反映 |
-| [Q-011](261219-porter-service-reorganization-discussion.md#q-011-旧設定名を読み込んだ場合の扱い) | 旧設定名を読み込んだ場合の扱い | 未回答 | Q-001、Q-010、Q-035 | 未反映 |
-| [Q-012](261219-porter-service-reorganization-discussion.md#q-012-group-のポートの設定キー) | GROUP のポートの設定キー | 未回答 | Q-013 | 未反映 |
-| [Q-013](261219-porter-service-reorganization-discussion.md#q-013-メンバー定義の書式) | メンバー定義の書式 | 未回答 | Q-012、Q-015、Q-020 | 未反映 |
-| [Q-014](261219-porter-service-reorganization-discussion.md#q-014-自局のメンバー-id-を渡す-api-の形) | 自局のメンバー ID を渡す API の形 | 未回答 | Q-001、Q-015 | 未反映 |
-| [Q-015](261219-porter-service-reorganization-discussion.md#q-015-メンバー-id-と-peer_id-の関係) | メンバー ID と peer_id の関係 | 未回答 | Q-014、Q-016、Q-020 | 未反映 |
-| [Q-016](261219-porter-service-reorganization-discussion.md#q-016-送信者の識別方法とパケット形式) | 送信者の識別方法とパケット形式 | 未回答 | Q-001、Q-015、Q-017、Q-018、Q-020、Q-031 | 未反映 |
-| [Q-017](261219-porter-service-reorganization-discussion.md#q-017-自局から戻ったデータの除外方法) | 自局から戻ったデータの除外方法 | 未回答 | Q-016、Q-018、Q-033 | 未反映 |
-| [Q-018](261219-porter-service-reorganization-discussion.md#q-018-同一ホストの複数参加者の対応範囲) | 同一ホストの複数参加者の対応範囲 | 未回答 | Q-016、Q-027、Q-033、Q-038 | 未反映 |
-| [Q-019](261219-porter-service-reorganization-discussion.md#q-019-udp-ユニキャスト-group-の動的な加入) | UDP ユニキャスト GROUP の動的な加入 | 未回答 | Q-013、Q-020、Q-035 | 未反映 |
-| [Q-020](261219-porter-service-reorganization-discussion.md#q-020-マルチキャストとブロードキャストの-group-の参加者の列挙) | マルチキャストとブロードキャストの GROUP の参加者の列挙 | 未回答 | Q-013、Q-015、Q-016、Q-019 | 未反映 |
+| [Q-001](261219-porter-service-reorganization-discussion.md#q-001-リポジトリの外の利用者の有無) | リポジトリの外の利用者の有無 | 解決済み | なし | [LADR-001](261219-porter-service-reorganization-lightadr.md#ladr-001-前提と互換性の方針) |
+| [Q-002](261219-porter-service-reorganization-discussion.md#q-002-この案件で実装まで進める範囲) | この案件で実装まで進める範囲 | 解決済み | Q-003、Q-004、Q-007 | [LADR-002](261219-porter-service-reorganization-lightadr.md#ladr-002-案件の範囲とフェーズ) |
+| [Q-003](261219-porter-service-reorganization-discussion.md#q-003-後続の案件の分け方) | 後続の案件の分け方 | 解決済み | Q-002、Q-004 | [LADR-002](261219-porter-service-reorganization-lightadr.md#ladr-002-案件の範囲とフェーズ) |
+| [Q-004](261219-porter-service-reorganization-discussion.md#q-004-フェーズの区切りの採否) | フェーズの区切りの採否 | 解決済み | Q-002、Q-005、Q-006 | [LADR-002](261219-porter-service-reorganization-lightadr.md#ladr-002-案件の範囲とフェーズ) |
+| [Q-005](261219-porter-service-reorganization-discussion.md#q-005-判定関数への置き換えの先行) | 判定関数への置き換えの先行 | 解決済み | Q-004、Q-037 | [LADR-002](261219-porter-service-reorganization-lightadr.md#ladr-002-案件の範囲とフェーズ) |
+| [Q-006](261219-porter-service-reorganization-discussion.md#q-006-udp-と-tcp-の実装順) | UDP と TCP の実装順 | 解決済み | Q-002、Q-004 | [LADR-002](261219-porter-service-reorganization-lightadr.md#ladr-002-案件の範囲とフェーズ) |
+| [Q-007](261219-porter-service-reorganization-discussion.md#q-007-未実装の通信種別の公開時期) | 未実装の通信種別の公開時期 | 解決済み | Q-002、Q-010 | [LADR-003](261219-porter-service-reorganization-lightadr.md#ladr-003-通信種別と役割の名前と番号) |
+| [Q-008](261219-porter-service-reorganization-discussion.md#q-008-資源の削減効果の合否基準) | 資源の削減効果の合否基準 | 解決済み | Q-028、Q-039 | [LADR-007](261219-porter-service-reorganization-lightadr.md#ladr-007-資源の削減効果の合否基準) |
+| [Q-009](261219-porter-service-reorganization-discussion.md#q-009-役割の列挙子の名前) | 役割の列挙子の名前 | 解決済み | Q-013 | [LADR-003](261219-porter-service-reorganization-lightadr.md#ladr-003-通信種別と役割の名前と番号) |
+| [Q-010](261219-porter-service-reorganization-discussion.md#q-010-通信種別の列挙値の番号) | 通信種別の列挙値の番号 | 解決済み | Q-001、Q-007、Q-011 | [LADR-003](261219-porter-service-reorganization-lightadr.md#ladr-003-通信種別と役割の名前と番号) |
+| [Q-011](261219-porter-service-reorganization-discussion.md#q-011-旧設定名を読み込んだ場合の扱い) | 旧設定名を読み込んだ場合の扱い | 解決済み | Q-001、Q-010、Q-035 | [LADR-003](261219-porter-service-reorganization-lightadr.md#ladr-003-通信種別と役割の名前と番号) |
+| [Q-012](261219-porter-service-reorganization-discussion.md#q-012-group-のポートの設定キー) | GROUP のポートの設定キー | 解決済み | Q-013 | [LADR-004](261219-porter-service-reorganization-lightadr.md#ladr-004-group-の設定の書式) |
+| [Q-013](261219-porter-service-reorganization-discussion.md#q-013-メンバー定義の書式) | メンバー定義の書式 | 解決済み | Q-012、Q-015、Q-020 | [LADR-004](261219-porter-service-reorganization-lightadr.md#ladr-004-group-の設定の書式) |
+| [Q-014](261219-porter-service-reorganization-discussion.md#q-014-自局のメンバー-id-を渡す-api-の形) | 自局のメンバー ID を渡す API の形 | 解決済み | Q-001、Q-015 | [LADR-005](261219-porter-service-reorganization-lightadr.md#ladr-005-自局のメンバー-id-の渡し方) |
+| [Q-015](261219-porter-service-reorganization-discussion.md#q-015-メンバー-id-と-peer_id-の関係) | メンバー ID と peer_id の関係 | 解決済み | Q-014、Q-016、Q-020 | [LADR-005](261219-porter-service-reorganization-lightadr.md#ladr-005-自局のメンバー-id-の渡し方) |
+| [Q-016](261219-porter-service-reorganization-discussion.md#q-016-送信者の識別方法とパケット形式) | 送信者の識別方法とパケット形式 | 解決済み | Q-001、Q-015、Q-017、Q-018、Q-020、Q-031 | [LADR-006](261219-porter-service-reorganization-lightadr.md#ladr-006-送信者の識別) |
+| [Q-017](261219-porter-service-reorganization-discussion.md#q-017-自局から戻ったデータの除外方法) | 自局から戻ったデータの除外方法 | 解決済み | Q-016、Q-018、Q-033 | [LADR-006](261219-porter-service-reorganization-lightadr.md#ladr-006-送信者の識別) |
+| [Q-018](261219-porter-service-reorganization-discussion.md#q-018-同一ホストの複数参加者の対応範囲) | 同一ホストの複数参加者の対応範囲 | 解決済み | Q-016、Q-027、Q-033、Q-038 | [LADR-006](261219-porter-service-reorganization-lightadr.md#ladr-006-送信者の識別) |
+| [Q-019](261219-porter-service-reorganization-discussion.md#q-019-udp-ユニキャスト-group-の動的な加入) | UDP ユニキャスト GROUP の動的な加入 | 未解決 | Q-013、Q-020、Q-035 | 未反映 |
+| [Q-020](261219-porter-service-reorganization-discussion.md#q-020-マルチキャストとブロードキャストの-group-の参加者の列挙) | マルチキャストとブロードキャストの GROUP の参加者の列挙 | 解決済み | Q-013、Q-015、Q-016、Q-019 | [LADR-004](261219-porter-service-reorganization-lightadr.md#ladr-004-group-の設定の書式) |
 | [Q-021](261219-porter-service-reorganization-discussion.md#q-021-片方向の種別に渡した-peer_id-の扱い) | 片方向の種別に渡した peer_id の扱い | 未回答 | Q-022 | 未反映 |
 | [Q-022](261219-porter-service-reorganization-discussion.md#q-022-共通宛先の-group-で個別送信を拒否する戻り値) | 共通宛先の GROUP で個別送信を拒否する戻り値 | 未回答 | Q-021 | 未反映 |
 | [Q-023](261219-porter-service-reorganization-discussion.md#q-023-非ブロッキングの全員送信で空きが足りない場合) | 非ブロッキングの全員送信で空きが足りない場合 | 未回答 | Q-024 | 未反映 |
@@ -114,6 +116,13 @@
 | [Q-037](261219-porter-service-reorganization-discussion.md#q-037-検証を行う環境と全体テストの時期) | 検証を行う環境と全体テストの時期 | 未回答 | Q-005、Q-034、Q-038 | 未反映 |
 | [Q-038](261219-porter-service-reorganization-discussion.md#q-038-複数ホストの結合テストの範囲) | 複数ホストの結合テストの範囲 | 未回答 | Q-018、Q-037、Q-039 | 未反映 |
 | [Q-039](261219-porter-service-reorganization-discussion.md#q-039-受け入れ条件の出どころ) | 受け入れ条件の出どころ | 未回答 | Q-002、Q-008、Q-038 | 未反映 |
+| [Q-040](261219-porter-service-reorganization-discussion.md#q-040-cidr-を書いたメンバーの意味) | CIDR を書いたメンバーの意味 | 未回答 | Q-019、Q-041、Q-044、Q-045 | 未反映 |
+| [Q-041](261219-porter-service-reorganization-discussion.md#q-041-cidr-のメンバーの実際のアドレスの知り方) | CIDR のメンバーの実際のアドレスの知り方 | 未回答 | Q-016、Q-019、Q-040、Q-042 | 未反映 |
+| [Q-042](261219-porter-service-reorganization-discussion.md#q-042-アドレスが分かる前の-cidr-のメンバーへの送信) | アドレスが分かる前の CIDR のメンバーへの送信 | 未回答 | Q-041、Q-043 | 未反映 |
+| [Q-043](261219-porter-service-reorganization-discussion.md#q-043-アドレスが分かる前の相手への個別送信の戻り値) | アドレスが分かる前の相手への個別送信の戻り値 | 未回答 | Q-042 | 未反映 |
+| [Q-044](261219-porter-service-reorganization-discussion.md#q-044-自局のメンバー-id-を自動で決める照合の規則) | 自局のメンバー ID を自動で決める照合の規則 | 未回答 | Q-014、Q-018、Q-040、Q-045 | 未反映 |
+| [Q-045](261219-porter-service-reorganization-discussion.md#q-045-名簿のアドレスの範囲の重なり) | 名簿のアドレスの範囲の重なり | 未回答 | Q-040、Q-044 | 未反映 |
+| [Q-046](261219-porter-service-reorganization-discussion.md#q-046-マルチキャストとブロードキャストの-group-の名簿の中身) | マルチキャストとブロードキャストの GROUP の名簿の中身 | 未回答 | Q-020、Q-044 | 未反映 |
 
 ## 対象成果物と合意版
 
@@ -133,6 +142,7 @@
 | --- | --- | --- |
 | 2026-12-19 10:50 | 案件の開始 | ユーザーの指示で、対策元の残課題一覧 `261218-porter-service-reorganization-backlog.md` の継続案件として開始しました。事前検討の 2 文書をコミットしました (ルート 5475d05b)。全体管理文書を作成し、確認項目の作成を Fable のサブエージェントに委譲しました |
 | 2026-12-19 11:00 | 検討用 Markdown の版 1 の作成 | Fable のサブエージェントが、事前検討の 2 文書とソースから、質問 [Q-001](261219-porter-service-reorganization-discussion.md#q-001-リポジトリの外の利用者の有無) から [Q-039](261219-porter-service-reorganization-discussion.md#q-039-受け入れ条件の出どころ) を作りました。Q の間のリンク 155 か所がすべて見出しに対応することを確かめました。回答を依頼しました |
+| 2026-12-19 12:30 | 版 1 の一部の回答の反映と版 2 の作成 | [Q-001](261219-porter-service-reorganization-discussion.md#q-001-リポジトリの外の利用者の有無) から [Q-020](261219-porter-service-reorganization-discussion.md#q-020-マルチキャストとブロードキャストの-group-の参加者の列挙) の回答を反映し、Q-019 以外を解決済みにしました。簡易 ADR を作成しました (LADR-001 から LADR-007)。Q-019 の補足の提案 (メンバーのアドレスに CIDR を許す) と Q-014、Q-020 の補足から一意に決まらない点を、[Q-040](261219-porter-service-reorganization-discussion.md#q-040-cidr-を書いたメンバーの意味) から [Q-046](261219-porter-service-reorganization-discussion.md#q-046-マルチキャストとブロードキャストの-group-の名簿の中身) として追加しました (版 2) |
 
 ## 反映と検証の記録
 
