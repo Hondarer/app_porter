@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-20 02:05:42 JST
+最終更新日時: 2026-12-20 02:07:31 JST
 最終更新エージェント: claude code (Opus 5.5、セッション c-mod-main-wsl)
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-backlog.md` (対策元の残課題一覧 BL-001、BL-002)、`261219-porter-service-reorganization-overview.md` (同調する案件)
@@ -45,7 +45,7 @@
     - ⚠️ 4.3. string-catalog-sample: T-10、T-16、T-17 の振り分けと補足のテスト (BL-003。Linux で 9 ディレクトリ 42 件が成功し、AC-02 から AC-05 を確認済み。未確認: Windows のビルドとテスト、CI。確認方法: Windows 側のセッションに依頼し、CI の結果を見る)
     - ⚠️ 4.4. struct-meta: T-18 の振り分けと `validateTest/` の新設 (BL-003。Linux で 3 ディレクトリ 12 件が成功し、AC-02 から AC-05 を確認済み。未確認: Windows のビルドとテスト、CI。確認方法: 4.3 と同じ)
     - ⚠️ 4.5. cplat: T-01、T-02、T-05/T-06、T-08 の振り分け (BL-005。GPT-6.3-Astra が利用の上限で止まり、agy が引き継いで完了。Linux で 10 ディレクトリが成功し、AC-02 から AC-05 を確認済み。AC-05 の走査で、対象外の `crt/file_id.c` の重複が見つかり [BL-001](261219-porter-test-layout-backlog.md#bl-001-cplat-の-file_idc-を-3-つのテスト-ディレクトリが-test_srcs-に指定している) に記録。未確認: Windows のビルドとテスト (Windows だけでビルドされる部分を含む)、CI。確認方法: Windows 側のセッションに依頼済み)
-    - ⏸️ 4.6. cplat: T-11 (hashtable) と T-12 (filter slot) の振り分け (BL-005)
+    - 🔁️ 4.6. cplat: T-11 (hashtable) と T-12 (filter slot) の振り分け (BL-005。GPT-6.3-Astra が利用の上限のため agy に委譲) ← **CURRENT**
     - ⏸️ 4.7. testfw: `exportCheckTest/` と `testPortTest/` の移動、例外の明記 (BL-006)
     - ⏸️ 4.8. 表記の指摘の 4 ファイルの修正 (BL-007)
     - ⏸️ 4.9. `framework/testfw/docs/how-to-test.md` への原則の反映
