@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-20 02:07:31 JST
+最終更新日時: 2026-12-20 03:26:00 JST
 最終更新エージェント: claude code (Opus 5.5、セッション c-mod-main-wsl)
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-backlog.md` (対策元の残課題一覧 BL-001、BL-002)、`261219-porter-service-reorganization-overview.md` (同調する案件)
@@ -40,11 +40,11 @@
     - ✅ 3.2. 受入条件と整合性の確認 (LADR-001 から LADR-007 と照合。受入条件 8 件)
     - ✅ 3.3. 最終仕様の承認の受付 (第 2 ゲート。承認済み)
 - 🔁️ 4. 承認された最終仕様に従った作業の実施
-    - ⚠️ 4.1. porter: `packetEmissionTest/` の振り分け (BL-001。Linux で 6 ディレクトリ 124 件が成功し、AC-02 から AC-05 を確認済み。未確認: Windows のビルドとテスト、CI。確認方法: Windows 側のセッションに 6 ディレクトリの make test を依頼し、CI の結果を見る)
-    - ⚠️ 4.2. porter: `mock_porter` の 3 関数と `cmd/porter-testTest/` の新設 (BL-002。Linux で 29 件と影響先 2 ディレクトリが成功し、AC-02 から AC-06 を確認済み。`potr_err_name` は porter-test.c の static 関数で公開 API ではないため、mock は不要。未確認: Windows のビルドとテスト、CI。確認方法: Windows 側のセッションに依頼し、CI の結果を見る)
-    - ⚠️ 4.3. string-catalog-sample: T-10、T-16、T-17 の振り分けと補足のテスト (BL-003。Linux で 9 ディレクトリ 42 件が成功し、AC-02 から AC-05 を確認済み。未確認: Windows のビルドとテスト、CI。確認方法: Windows 側のセッションに依頼し、CI の結果を見る)
-    - ⚠️ 4.4. struct-meta: T-18 の振り分けと `validateTest/` の新設 (BL-003。Linux で 3 ディレクトリ 12 件が成功し、AC-02 から AC-05 を確認済み。未確認: Windows のビルドとテスト、CI。確認方法: 4.3 と同じ)
-    - ⚠️ 4.5. cplat: T-01、T-02、T-05/T-06、T-08 の振り分け (BL-005。GPT-6.3-Astra が利用の上限で止まり、agy が引き継いで完了。Linux で 10 ディレクトリが成功し、AC-02 から AC-05 を確認済み。AC-05 の走査で、対象外の `crt/file_id.c` の重複が見つかり [BL-001](261219-porter-test-layout-backlog.md#bl-001-cplat-の-file_idc-を-3-つのテスト-ディレクトリが-test_srcs-に指定している) に記録。未確認: Windows のビルドとテスト (Windows だけでビルドされる部分を含む)、CI。確認方法: Windows 側のセッションに依頼済み)
+    - ⚠️ 4.1. porter: `packetEmissionTest/` の振り分け (BL-001。Linux で 6 ディレクトリ 124 件が成功し、AC-02 から AC-05 を確認済み。Windows のビルドとテストは成功。未確認: CI。確認方法: CI の結果を見る)
+    - ⚠️ 4.2. porter: `mock_porter` の 3 関数と `cmd/porter-testTest/` の新設 (BL-002。Linux で 29 件と影響先 2 ディレクトリが成功し、AC-02 から AC-06 を確認済み。`potr_err_name` は porter-test.c の static 関数で公開 API ではないため、mock は不要。Windows のビルドとテストは成功。未確認: CI。確認方法: CI の結果を見る)
+    - ⚠️ 4.3. string-catalog-sample: T-10、T-16、T-17 の振り分けと補足のテスト (BL-003。Linux で 9 ディレクトリ 42 件が成功し、AC-02 から AC-05 を確認済み。Windows のビルドとテストは成功。未確認: CI。確認方法: CI の結果を見る)
+    - ⚠️ 4.4. struct-meta: T-18 の振り分けと `validateTest/` の新設 (BL-003。Linux で 3 ディレクトリ 12 件が成功し、AC-02 から AC-05 を確認済み。Windows のビルドとテストは成功。未確認: CI。確認方法: CI の結果を見る)
+    - ⚠️ 4.5. cplat: T-01、T-02、T-05/T-06、T-08 の振り分け (BL-005。GPT-6.3-Astra が利用の上限で止まり、agy が引き継いで完了。Linux で 10 ディレクトリが成功し、AC-02 から AC-05 を確認済み。AC-05 の走査で、対象外の `crt/file_id.c` の重複が見つかり [BL-001](261219-porter-test-layout-backlog.md#bl-001-cplat-の-file_idc-を-3-つのテスト-ディレクトリが-test_srcs-に指定している) に記録。Windows のビルドとテストは成功。未確認: CI。確認方法: CI の結果を見る)
     - 🔁️ 4.6. cplat: T-11 (hashtable) と T-12 (filter slot) の振り分け (BL-005。GPT-6.3-Astra が利用の上限のため agy に委譲) ← **CURRENT**
     - ⏸️ 4.7. testfw: `exportCheckTest/` と `testPortTest/` の移動、例外の明記 (BL-006)
     - ⏸️ 4.8. 表記の指摘の 4 ファイルの修正 (BL-007)
@@ -112,6 +112,7 @@
 | 2026-12-19 22:22 | 回答の検証、第 1 ゲートの通過 | Q-006 から Q-010 は、すべて推奨の A を選択しました (補足なし)。LADR-005 から LADR-007 を作成し、未解決の Q がなくなったため第 1 ゲートを通過しました (合意版 4) |
 | 2026-12-19 22:23 | 最終仕様の作成 | 合意版 4 から最終仕様を作成しました。受入条件は AC-01 から AC-08 です。第 2 ゲートの承認を依頼します |
 | 2026-12-19 22:45 | 第 2 ゲートの通過 | ユーザーが最終仕様を承認しました。委譲の順序は GPT-6.3-Astra (codex)、agy、kiro-cli、最後に Opus と Fable とし、Windows 側のセッションにも共有して進めます |
+| 2026-12-20 03:25 | 4.1 から 4.5 の Windows の確認 | Windows 側のセッションが、`mock_porter` の make と、28 ディレクトリの make と make test を直列に実行しました (02:05 から 03:24)。すべて終了コード 0 で失敗は 0 件、コンパイルの警告と内容のある `.warn` はありませんでした。4.1 の追加の修正をした `potrRecvThreadTest` も 20 件すべて成功しました。残る未確認は CI です |
 
 ## 反映と検証の記録
 
@@ -119,9 +120,10 @@ Table: 反映と検証の記録
 
 | WBS | 対応箇所 | 検証結果 | 未完了 |
 | --- | --- | --- | --- |
-| 4.1 | `test/src/libporter/` の potrRecvThreadTest、potrHealthThreadTest、potrSendThreadTest、threadRecvWindowTest、新設の potrTcpControlTest と threadRecvDispatchTest。packetEmissionTest は削除 | Linux: 124 件成功、`.warn` なし。分割していない 115 件の results.md が一致。対象 6 ソースの実行行の欠落 0。TEST_SRCS の重複なし。本番の .c の #include なし (1 回目の作業の #include と改名による取り込みを、テスト内の fake に作り直し) | Windows、CI |
-| 4.2 | `test/include/mock_porter.h`、`test/libsrc/mock_porter/` (`potr_service_open_from_config`、`potr_service_get_type`、`potr_service_send` の mock)、新設の `test/src/cmd/porter-testTest/` (porterTestOutputTest と porterTestOutputTracerTest を統合し、共有ライブラリ porter をリンクしない構成)。旧 2 ディレクトリは削除 | Linux: 29 件成功 (6 件を mock の期待値で書き換え)、影響先の potrServiceOpenFromConfigTest と potrServiceSendTest も成功、`.warn` なし。テスト一覧と results.md が一致。porter-test.c の実行行の欠落 0。TEST_SRCS の重複なし | Windows、CI |
-| 4.3 | `app/string-catalog-sample/test/src/cmd/` の sampleMessagesTest と、新設の sampleMetricsTest、sampleTraceTest、sampleFilterFileTest、sampleFilterWarningTest、sampleWorkerContextTest、sampleWorkerTraceTest、sampleFilterShareTest、sampleFilterShareRegionTest (Clock を統合)。共有のヘッダーは親の `cmd/`。sampleFilterTest と sampleFilterShareClockTest は削除 | Linux: 既存 38 件と補足 4 件が成功 (sampleWorkerTraceTest は着手時のカバレッジで外れる 2 行が見つかり、補足を 1 件追加)、`.warn` なし。results.md が一致。9 ソースの実行行の欠落 0。TEST_SRCS の重複なし | Windows、CI |
-| 4.4 | `app/struct-meta/test/src/` の新設の accessTest、pathTest、validateTest と、共有のヘッダー `test_descriptors.h`。structMetaAccessTest は削除 | Linux: 既存 10 件と補足 2 件が成功、`.warn` なし。results.md が一致。access.c、path.c、validate.c の実行行の欠落 0。TEST_SRCS の重複なし | Windows、CI |
-| 4.5 | `app/cplat/test/src/libcplatTest/` の net/socketTest と新設の socketWatchTest (共有の socketTestSupport.h)、clock/localTimeTest と新設の clockLocalRulesTest (共有の localTimeTestSupport.h)、calendarTest の補足、runtime/symLoaderInitTest、symLoaderResolveTest、symLoaderDisposeTest、service/serviceLinuxTest と新設の serviceLinuxEventsTest (親の service/ に共有のヘッダー) | Linux: 10 ディレクトリが成功、`.warn` なし。results.md は一致 221 件、分割 6 件、Linux 未実行 (Windows 専用) 19 件、予期しない差異 0。12 ソースの実行行の欠落 0。対象の範囲で TEST_SRCS の重複なし | Windows、CI |
-| 4.1 の追加 | `app/porter/test/src/libporter/potrRecvThreadTest/potrRecvThreadTest.cc` の `n1_creates_peer_when_slow_peer_reject_expired` に、`thread_recv_slot_init_peer` の既定の動作を追加 | Windows の再実行で、mock の既定の動作 (何もしない) により初期化されないスロットを読み、アクセス違反で毎回失敗していた。Linux で 20 件成功 | Windows、CI |
+| 4.1 | `test/src/libporter/` の potrRecvThreadTest、potrHealthThreadTest、potrSendThreadTest、threadRecvWindowTest、新設の potrTcpControlTest と threadRecvDispatchTest。packetEmissionTest は削除 | Linux: 124 件成功、`.warn` なし。分割していない 115 件の results.md が一致。対象 6 ソースの実行行の欠落 0。TEST_SRCS の重複なし。本番の .c の #include なし (1 回目の作業の #include と改名による取り込みを、テスト内の fake に作り直し) | CI |
+| 4.2 | `test/include/mock_porter.h`、`test/libsrc/mock_porter/` (`potr_service_open_from_config`、`potr_service_get_type`、`potr_service_send` の mock)、新設の `test/src/cmd/porter-testTest/` (porterTestOutputTest と porterTestOutputTracerTest を統合し、共有ライブラリ porter をリンクしない構成)。旧 2 ディレクトリは削除 | Linux: 29 件成功 (6 件を mock の期待値で書き換え)、影響先の potrServiceOpenFromConfigTest と potrServiceSendTest も成功、`.warn` なし。テスト一覧と results.md が一致。porter-test.c の実行行の欠落 0。TEST_SRCS の重複なし | CI |
+| 4.3 | `app/string-catalog-sample/test/src/cmd/` の sampleMessagesTest と、新設の sampleMetricsTest、sampleTraceTest、sampleFilterFileTest、sampleFilterWarningTest、sampleWorkerContextTest、sampleWorkerTraceTest、sampleFilterShareTest、sampleFilterShareRegionTest (Clock を統合)。共有のヘッダーは親の `cmd/`。sampleFilterTest と sampleFilterShareClockTest は削除 | Linux: 既存 38 件と補足 4 件が成功 (sampleWorkerTraceTest は着手時のカバレッジで外れる 2 行が見つかり、補足を 1 件追加)、`.warn` なし。results.md が一致。9 ソースの実行行の欠落 0。TEST_SRCS の重複なし | CI |
+| 4.4 | `app/struct-meta/test/src/` の新設の accessTest、pathTest、validateTest と、共有のヘッダー `test_descriptors.h`。structMetaAccessTest は削除 | Linux: 既存 10 件と補足 2 件が成功、`.warn` なし。results.md が一致。access.c、path.c、validate.c の実行行の欠落 0。TEST_SRCS の重複なし | CI |
+| 4.5 | `app/cplat/test/src/libcplatTest/` の net/socketTest と新設の socketWatchTest (共有の socketTestSupport.h)、clock/localTimeTest と新設の clockLocalRulesTest (共有の localTimeTestSupport.h)、calendarTest の補足、runtime/symLoaderInitTest、symLoaderResolveTest、symLoaderDisposeTest、service/serviceLinuxTest と新設の serviceLinuxEventsTest (親の service/ に共有のヘッダー) | Linux: 10 ディレクトリが成功、`.warn` なし。results.md は一致 221 件、分割 6 件、Linux 未実行 (Windows 専用) 19 件、予期しない差異 0。12 ソースの実行行の欠落 0。対象の範囲で TEST_SRCS の重複なし | CI |
+| 4.1 の追加 | `app/porter/test/src/libporter/potrRecvThreadTest/potrRecvThreadTest.cc` の `n1_creates_peer_when_slow_peer_reject_expired` に、`thread_recv_slot_init_peer` の既定の動作を追加 | Windows の再実行で、mock の既定の動作 (何もしない) により初期化されないスロットを読み、アクセス違反で毎回失敗していた。Linux で 20 件成功 | CI |
+| 4.1 から 4.5 の Windows | 4.1 から 4.5 の 28 ディレクトリと `mock_porter` | Windows (cl、ルート 91a28c87 以降): porter 7 ディレクトリ 153 件、string-catalog-sample 9 ディレクトリ 42 件、struct-meta 3 ディレクトリ 12 件、cplat 8 ディレクトリ 130 件がすべて成功。警告と内容のある `.warn` なし。socketWatchTest のリンク、`startup_reports_winsock_buffer_exhaustion`、`windows_round_trips_known_utc` が成功し、symLoader の 3 ディレクトリで SEH は 0 件 | CI |
