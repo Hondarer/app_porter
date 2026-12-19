@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-19 19:13:17 JST
+最終更新日時: 2026-12-19 19:34:32 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261218-porter-service-reorganization-advisory.md`、`261218-porter-service-reorganization-backlog.md`
@@ -15,7 +15,7 @@
 
 検討 ID: 261219-porter-service-reorganization
 
-検討用 Markdown の版: 14
+検討用 Markdown の版: 15
 
 状態: 検討中
 
@@ -23,7 +23,7 @@
 
 凡例: ⏸️ 未着手、🔁️ 実施中、🚫 ブロック中、⚠️ 要注意、✅ 完了。現在取り組んでいる末端項目の末尾に `← **CURRENT**` を付けます。
 
-- 🔁️ 1. 検討用 Markdown のための情報収集と質問の実施
+- ✅ 1. 検討用 Markdown のための情報収集と質問の実施
     - ✅ 1.1. 前提条件と要求事項の調査 (事前検討の `261218-porter-service-reorganization-advisory.md` と `-backlog.md` を、Fable のサブエージェントがソースと照合して詳細化。porter 25ca0f8)
     - ✅ 1.2. 課題・論点の抽出と確認項目 (版 1 の [Q-001](261219-porter-service-reorganization-discussion.md#q-001-リポジトリの外の利用者の有無) から [Q-039](261219-porter-service-reorganization-discussion.md#q-039-受け入れ条件の出どころ)) の作成 (Fable のサブエージェントに委譲)
     - ✅ 1.3. ユーザー回答の受付と記録 (版 1。Q-001 から Q-020 の回答を受領)
@@ -54,13 +54,13 @@
     - ✅ 1.28. 確認の結果と回答の横断検証、WBS 見直し (版 12 までの全 Q を解決済みと確認。設計前の確認 U-08、U-09、U-14 で挙がった、設計で判断が要る点のうち、回答で決まっていないものを Q にする)
     - ✅ 1.29. U-08、U-09、U-14 の判断点の Q 化 (版 13。Q-069 から Q-079 を追加)
     - ✅ 1.30. 対話の指摘の反映 (版 14。Q-058 と LADR-008 の対象をユニキャストの GROUP と明記し、[Q-080](261219-porter-service-reorganization-discussion.md#q-080-tcp-group-の範囲のメンバーとの接続) を追加)
-    - 🔁️ 1.31. ユーザー回答の受付と記録 (版 14。Q-069 から Q-080) ← **CURRENT**
-    - ⏸️ 1.32. 回答の検証、簡易 ADR 反映、WBS 見直し
-- ⏸️ 2. 前提合意と残懸念の解消 (第 1 ゲート: 自動通過)
-    - ⏸️ 2.1. 全論点の未解決事項・質問の解消確認
-    - ⏸️ 2.2. 方針確定・簡易 ADR 一致確認・合意版記録
-- ⏸️ 3. 最終仕様 (`design.md`) の作成と承認の受付 (第 2 ゲート)
-    - ⏸️ 3.1. 最終仕様 (`261219-porter-service-reorganization-design.md`) の作成
+    - ✅ 1.31. ユーザー回答の受付と記録 (版 14。Q-069 から Q-080 の回答を受領)
+    - ✅ 1.32. 回答の検証、簡易 ADR 反映、WBS 見直し (版 15。Q-069 から Q-080 を解決し、LADR-008、LADR-010、LADR-012、新しい LADR-013 に反映)
+- ✅ 2. 前提合意と残懸念の解消 (第 1 ゲート: 自動通過)
+    - ✅ 2.1. 全論点の未解決事項・質問の解消確認 (Q-001 から Q-080 は解決済みか取り下げ。6 観点を確認済み)
+    - ✅ 2.2. 方針確定・簡易 ADR 一致確認・合意版記録 (合意版: 版 15。LADR-001 から LADR-013 を解決済みの Q の最終回答と照合)
+- 🔁️ 3. 最終仕様 (`design.md`) の作成と承認の受付 (第 2 ゲート)
+    - 🔁️ 3.1. 最終仕様 (`261219-porter-service-reorganization-design.md`) の作成 (GPT-6.3-Astra が下書きし、まとめ役が検証する) ← **CURRENT**
     - ⏸️ 3.2. 受入条件と整合性の確認
     - ⏸️ 3.3. 最終仕様の承認の受付 (第 2 ゲート)
 - ⏸️ 4. 承認された最終仕様に従った作業の実施 (フェーズ分けと範囲は Q&A で決め、決定後に小項目を展開します)
@@ -92,12 +92,12 @@
 
 | 観点 | 状態 | 根拠・関連 Q |
 | --- | --- | --- |
-| 目的・利用者 | 未解決 | [Q-001](261219-porter-service-reorganization-discussion.md#q-001-リポジトリの外の利用者の有無)、[Q-008](261219-porter-service-reorganization-discussion.md#q-008-資源の削減効果の合否基準)、[Q-019](261219-porter-service-reorganization-discussion.md#q-019-udp-ユニキャスト-group-の動的な加入) |
-| 範囲・境界 | 未解決 | [Q-002](261219-porter-service-reorganization-discussion.md#q-002-この案件で実装まで進める範囲)、[Q-003](261219-porter-service-reorganization-discussion.md#q-003-後続の案件の分け方)、[Q-004](261219-porter-service-reorganization-discussion.md#q-004-フェーズの区切りの採否)、[Q-007](261219-porter-service-reorganization-discussion.md#q-007-未実装の通信種別の公開時期)、[Q-035](261219-porter-service-reorganization-discussion.md#q-035-旧種別の実装を削除する時期)、[Q-036](261219-porter-service-reorganization-discussion.md#q-036-旧双方向のシーケンス文書の扱い) |
-| 入力・根拠 | 未解決 | [Q-033](261219-porter-service-reorganization-discussion.md#q-033-設計の前に確かめる未確認点)、[Q-034](261219-porter-service-reorganization-discussion.md#q-034-os-の動作を確かめる手段) |
-| 整合性・依存関係 | 未解決 | [Q-005](261219-porter-service-reorganization-discussion.md#q-005-判定関数への置き換えの先行)、[Q-006](261219-porter-service-reorganization-discussion.md#q-006-udp-と-tcp-の実装順)、[Q-009](261219-porter-service-reorganization-discussion.md#q-009-役割の列挙子の名前)、[Q-010](261219-porter-service-reorganization-discussion.md#q-010-通信種別の列挙値の番号)、[Q-011](261219-porter-service-reorganization-discussion.md#q-011-旧設定名を読み込んだ場合の扱い)、[Q-012](261219-porter-service-reorganization-discussion.md#q-012-group-のポートの設定キー)、[Q-013](261219-porter-service-reorganization-discussion.md#q-013-メンバー定義の書式)、[Q-014](261219-porter-service-reorganization-discussion.md#q-014-自局のメンバー-id-を渡す-api-の形)、[Q-015](261219-porter-service-reorganization-discussion.md#q-015-メンバー-id-と-peer_id-の関係)、[Q-016](261219-porter-service-reorganization-discussion.md#q-016-送信者の識別方法とパケット形式)、[Q-021](261219-porter-service-reorganization-discussion.md#q-021-片方向の種別に渡した-peer_id-の扱い)、[Q-022](261219-porter-service-reorganization-discussion.md#q-022-共通宛先の-group-で個別送信を拒否する戻り値)、[Q-029](261219-porter-service-reorganization-discussion.md#q-029-片方向-tcp-の構造の載せ替え)、[Q-030](261219-porter-service-reorganization-discussion.md#q-030-認証と暗号化の方針を決める時期) |
-| 実現性・例外 | 未解決 | [Q-017](261219-porter-service-reorganization-discussion.md#q-017-自局から戻ったデータの除外方法)、[Q-018](261219-porter-service-reorganization-discussion.md#q-018-同一ホストの複数参加者の対応範囲)、[Q-020](261219-porter-service-reorganization-discussion.md#q-020-マルチキャストとブロードキャストの-group-の参加者の列挙)、[Q-023](261219-porter-service-reorganization-discussion.md#q-023-非ブロッキングの全員送信で空きが足りない場合)、[Q-024](261219-porter-service-reorganization-discussion.md#q-024-ブロッキングの全員送信の部分的な失敗の戻り値)、[Q-025](261219-porter-service-reorganization-discussion.md#q-025-片方向-raw-ユニキャストの送信役への通知)、[Q-026](261219-porter-service-reorganization-discussion.md#q-026-group-での個別切断の-api)、[Q-027](261219-porter-service-reorganization-discussion.md#q-027-ブロードキャスト-group-のソケット構成)、[Q-028](261219-porter-service-reorganization-discussion.md#q-028-tcp-group-の受け付けの並行化)、[Q-031](261219-porter-service-reorganization-discussion.md#q-031-同じ鍵でのノンスの重複の避け方)、[Q-032](261219-porter-service-reorganization-discussion.md#q-032-証明書方式の-group-への対応時期) |
-| 受入条件・検証 | 未解決 | [Q-037](261219-porter-service-reorganization-discussion.md#q-037-検証を行う環境と全体テストの時期)、[Q-038](261219-porter-service-reorganization-discussion.md#q-038-複数ホストの結合テストの範囲)、[Q-039](261219-porter-service-reorganization-discussion.md#q-039-受け入れ条件の出どころ)、[Q-008](261219-porter-service-reorganization-discussion.md#q-008-資源の削減効果の合否基準) |
+| 目的・利用者 | 確認済み | [Q-001](261219-porter-service-reorganization-discussion.md#q-001-リポジトリの外の利用者の有無)、[Q-008](261219-porter-service-reorganization-discussion.md#q-008-資源の削減効果の合否基準)、[Q-019](261219-porter-service-reorganization-discussion.md#q-019-udp-ユニキャスト-group-の動的な加入) |
+| 範囲・境界 | 確認済み | [Q-002](261219-porter-service-reorganization-discussion.md#q-002-この案件で実装まで進める範囲)、[Q-003](261219-porter-service-reorganization-discussion.md#q-003-後続の案件の分け方)、[Q-004](261219-porter-service-reorganization-discussion.md#q-004-フェーズの区切りの採否)、[Q-007](261219-porter-service-reorganization-discussion.md#q-007-未実装の通信種別の公開時期)、[Q-035](261219-porter-service-reorganization-discussion.md#q-035-旧種別の実装を削除する時期)、[Q-036](261219-porter-service-reorganization-discussion.md#q-036-旧双方向のシーケンス文書の扱い) |
+| 入力・根拠 | 確認済み | [Q-033](261219-porter-service-reorganization-discussion.md#q-033-設計の前に確かめる未確認点)、[Q-034](261219-porter-service-reorganization-discussion.md#q-034-os-の動作を確かめる手段) |
+| 整合性・依存関係 | 確認済み | [Q-005](261219-porter-service-reorganization-discussion.md#q-005-判定関数への置き換えの先行)、[Q-006](261219-porter-service-reorganization-discussion.md#q-006-udp-と-tcp-の実装順)、[Q-009](261219-porter-service-reorganization-discussion.md#q-009-役割の列挙子の名前)、[Q-010](261219-porter-service-reorganization-discussion.md#q-010-通信種別の列挙値の番号)、[Q-011](261219-porter-service-reorganization-discussion.md#q-011-旧設定名を読み込んだ場合の扱い)、[Q-012](261219-porter-service-reorganization-discussion.md#q-012-group-のポートの設定キー)、[Q-013](261219-porter-service-reorganization-discussion.md#q-013-メンバー定義の書式)、[Q-014](261219-porter-service-reorganization-discussion.md#q-014-自局のメンバー-id-を渡す-api-の形)、[Q-015](261219-porter-service-reorganization-discussion.md#q-015-メンバー-id-と-peer_id-の関係)、[Q-016](261219-porter-service-reorganization-discussion.md#q-016-送信者の識別方法とパケット形式)、[Q-021](261219-porter-service-reorganization-discussion.md#q-021-片方向の種別に渡した-peer_id-の扱い)、[Q-022](261219-porter-service-reorganization-discussion.md#q-022-共通宛先の-group-で個別送信を拒否する戻り値)、[Q-029](261219-porter-service-reorganization-discussion.md#q-029-片方向-tcp-の構造の載せ替え)、[Q-030](261219-porter-service-reorganization-discussion.md#q-030-認証と暗号化の方針を決める時期) |
+| 実現性・例外 | 確認済み | [Q-017](261219-porter-service-reorganization-discussion.md#q-017-自局から戻ったデータの除外方法)、[Q-018](261219-porter-service-reorganization-discussion.md#q-018-同一ホストの複数参加者の対応範囲)、[Q-020](261219-porter-service-reorganization-discussion.md#q-020-マルチキャストとブロードキャストの-group-の参加者の列挙)、[Q-023](261219-porter-service-reorganization-discussion.md#q-023-非ブロッキングの全員送信で空きが足りない場合)、[Q-024](261219-porter-service-reorganization-discussion.md#q-024-ブロッキングの全員送信の部分的な失敗の戻り値)、[Q-025](261219-porter-service-reorganization-discussion.md#q-025-片方向-raw-ユニキャストの送信役への通知)、[Q-026](261219-porter-service-reorganization-discussion.md#q-026-group-での個別切断の-api)、[Q-027](261219-porter-service-reorganization-discussion.md#q-027-ブロードキャスト-group-のソケット構成)、[Q-028](261219-porter-service-reorganization-discussion.md#q-028-tcp-group-の受け付けの並行化)、[Q-031](261219-porter-service-reorganization-discussion.md#q-031-同じ鍵でのノンスの重複の避け方)、[Q-032](261219-porter-service-reorganization-discussion.md#q-032-証明書方式の-group-への対応時期) |
+| 受入条件・検証 | 確認済み | [Q-037](261219-porter-service-reorganization-discussion.md#q-037-検証を行う環境と全体テストの時期)、[Q-038](261219-porter-service-reorganization-discussion.md#q-038-複数ホストの結合テストの範囲)、[Q-039](261219-porter-service-reorganization-discussion.md#q-039-受け入れ条件の出どころ)、[Q-008](261219-porter-service-reorganization-discussion.md#q-008-資源の削減効果の合否基準) |
 
 ## 質問一覧
 
@@ -171,30 +171,30 @@
 | [Q-066](261219-porter-service-reorganization-discussion.md#q-066-相手ごとの結果の形と領域) | 相手ごとの結果の形と領域 | 解決済み | Q-024、Q-056、Q-065、Q-067 | LADR-008 |
 | [Q-067](261219-porter-service-reorganization-discussion.md#q-067-一部の相手だけ失敗した場合の戻り値) | 一部の相手だけ失敗した場合の戻り値 | 解決済み | Q-023、Q-024、Q-065、Q-066 | LADR-008 |
 | [Q-068](261219-porter-service-reorganization-discussion.md#q-068-範囲の端局が新しいセッションで送ってきた場合) | 範囲の端局が新しいセッションで送ってきた場合 | 解決済み | Q-018、Q-054、Q-056、Q-057、Q-060 | LADR-005 |
-| [Q-069](261219-porter-service-reorganization-discussion.md#q-069-raw-ユニキャスト-group-の接続の通知の契機) | RAW ユニキャスト GROUP の接続の通知の契機 | 未回答 | Q-058、Q-063、Q-070 | 未反映 |
-| [Q-070](261219-porter-service-reorganization-discussion.md#q-070-group-で死活監視を無効にした場合) | GROUP で死活監視を無効にした場合 | 未回答 | Q-056、Q-058、Q-069 | 未反映 |
-| [Q-071](261219-porter-service-reorganization-discussion.md#q-071-共通宛先の-group-の経路の通知) | 共通宛先の GROUP の経路の通知 | 未回答 | Q-063 | 未反映 |
-| [Q-072](261219-porter-service-reorganization-discussion.md#q-072-group-の経路の優先グループを評価する単位) | GROUP の経路の優先グループを評価する単位 | 未回答 | Q-073 | 未反映 |
-| [Q-073](261219-porter-service-reorganization-discussion.md#q-073-共通宛先の-group-の送出経路の選び方) | 共通宛先の GROUP の送出経路の選び方 | 未回答 | Q-072 | 未反映 |
-| [Q-074](261219-porter-service-reorganization-discussion.md#q-074-事前共有鍵方式のセッション鍵の導出の入力) | 事前共有鍵方式のセッション鍵の導出の入力 | 未回答 | Q-031、Q-075 | 未反映 |
-| [Q-075](261219-porter-service-reorganization-discussion.md#q-075-鍵の導出関数の提供先) | 鍵の導出関数の提供先 | 未回答 | Q-074 | 未反映 |
-| [Q-076](261219-porter-service-reorganization-discussion.md#q-076-raw-ユニキャスト-group-の-dtls-を始める側) | RAW ユニキャスト GROUP の DTLS を始める側 | 未回答 | Q-077、Q-078 | 未反映 |
-| [Q-077](261219-porter-service-reorganization-discussion.md#q-077-証明書と名簿のメンバーの対応) | 証明書と名簿のメンバーの対応 | 未回答 | Q-016、Q-076 | 未反映 |
-| [Q-078](261219-porter-service-reorganization-discussion.md#q-078-鍵が未確立の相手を含む全員送信) | 鍵が未確立の相手を含む全員送信 | 未回答 | Q-058、Q-065、Q-067、Q-076 | 未反映 |
-| [Q-079](261219-porter-service-reorganization-discussion.md#q-079-認証中の相手の状態の上限) | 認証中の相手の状態の上限 | 未回答 | Q-056、Q-077 | 未反映 |
-| [Q-080](261219-porter-service-reorganization-discussion.md#q-080-tcp-group-の範囲のメンバーとの接続) | TCP GROUP の範囲のメンバーとの接続 | 未回答 | Q-028、Q-053、Q-058 | 未反映 |
+| [Q-069](261219-porter-service-reorganization-discussion.md#q-069-raw-ユニキャスト-group-の接続の通知の契機) | RAW ユニキャスト GROUP の接続の通知の契機 | 解決済み | Q-058、Q-063、Q-070 | LADR-008 |
+| [Q-070](261219-porter-service-reorganization-discussion.md#q-070-group-で死活監視を無効にした場合) | GROUP で死活監視を無効にした場合 | 解決済み | Q-056、Q-058、Q-069 | LADR-008 |
+| [Q-071](261219-porter-service-reorganization-discussion.md#q-071-共通宛先の-group-の経路の通知) | 共通宛先の GROUP の経路の通知 | 解決済み | Q-063 | LADR-008 |
+| [Q-072](261219-porter-service-reorganization-discussion.md#q-072-group-の経路の優先グループを評価する単位) | GROUP の経路の優先グループを評価する単位 | 解決済み | Q-073 | LADR-013 |
+| [Q-073](261219-porter-service-reorganization-discussion.md#q-073-共通宛先の-group-の送出経路の選び方) | 共通宛先の GROUP の送出経路の選び方 | 解決済み | Q-072 | LADR-013 |
+| [Q-074](261219-porter-service-reorganization-discussion.md#q-074-事前共有鍵方式のセッション鍵の導出の入力) | 事前共有鍵方式のセッション鍵の導出の入力 | 解決済み | Q-031、Q-075 | LADR-010 |
+| [Q-075](261219-porter-service-reorganization-discussion.md#q-075-鍵の導出関数の提供先) | 鍵の導出関数の提供先 | 解決済み | Q-074 | LADR-010 |
+| [Q-076](261219-porter-service-reorganization-discussion.md#q-076-raw-ユニキャスト-group-の-dtls-を始める側) | RAW ユニキャスト GROUP の DTLS を始める側 | 解決済み | Q-077、Q-078 | LADR-010 |
+| [Q-077](261219-porter-service-reorganization-discussion.md#q-077-証明書と名簿のメンバーの対応) | 証明書と名簿のメンバーの対応 | 解決済み | Q-016、Q-076 | LADR-010 |
+| [Q-078](261219-porter-service-reorganization-discussion.md#q-078-鍵が未確立の相手を含む全員送信) | 鍵が未確立の相手を含む全員送信 | 解決済み | Q-058、Q-065、Q-067、Q-076 | LADR-010 |
+| [Q-079](261219-porter-service-reorganization-discussion.md#q-079-認証中の相手の状態の上限) | 認証中の相手の状態の上限 | 解決済み | Q-056、Q-077 | LADR-010 |
+| [Q-080](261219-porter-service-reorganization-discussion.md#q-080-tcp-group-の範囲のメンバーとの接続) | TCP GROUP の範囲のメンバーとの接続 | 解決済み | Q-028、Q-053、Q-058 | LADR-012 |
 
 ## 対象成果物と合意版
 
 最終仕様の設計書: `261219-porter-service-reorganization-design.md`
 
-検討用 Markdown の合意版 (第 1 ゲート): 未確定
+検討用 Markdown の合意版 (第 1 ゲート): 版 15
 
 最終仕様の合意版 (第 2 ゲート): 未承認
 
-更新予定の成果物: 未確定
+更新予定の成果物: porter の製品のコード (`prod/include/`、`prod/libsrc/`)、テスト (`test/`)、文書 (`docs/` の `config.md`、`api.md`、`protocol.md`、GROUP のシーケンスの文書、新しい `sizing.md` ほか)、cplat の HKDF と mock_cplat (LADR-010)。範囲はフェーズ 1 から 3 (`unicast_raw_group` まで) と、全種別の事前共有鍵のセッション鍵 (LADR-002、LADR-010)
 
-受入条件: 未確定
+受入条件: アドバイザリの受け入れ条件案を基に、この検討の決定で読み替えた一覧を最終仕様に書きます (LADR-011)
 
 ## 経緯
 
@@ -219,6 +219,9 @@
 | 2026-12-19 19:06 | 回答の検証と版 12 の作成 | Q-058 から Q-061 と Q-065 から Q-068 は、すべて推奨を選択しました。Q-068 の補足 (どの経路のアドレスでもセッションを特定できること) は選択と一致します。あわせて Q-024 (Q-065 から Q-067 で確定) と Q-027 (Q-059 で確定) を解決済みにし、LADR-005、LADR-008、LADR-012 に反映しました。未回答と未解決の Q はなくなりました (版 12) |
 | 2026-12-19 19:09 | 判断点の Q 化と版 13 の作成 | 版 12 までの全 Q が解決済みであることを確かめました。設計前の確認の U-09 (死活監視と通知)、U-14 (経路の優先グループ)、U-08 (証明書方式の鍵とノンス) で、設計で判断が要る点として挙がったもののうち、これまでの回答で決まっていないものを、Q-069 から Q-079 として追加しました (版 13)。U-14 の「全員送信の一部の不達の戻り値」は Q-065 から Q-067 で、U-09 の「再起動の旧セッションの扱い」は Q-068 で決まっているため、Q にしていません |
 | 2026-12-19 19:13 | 対話の指摘の反映と版 14 の作成 | ユーザーから「Q-058 の前提のプロトコルを明記したほうがよい。broadcast と multicast は対象外」との指摘を受けました。Q-058 の History と LADR-008 で、対象をユニキャストの GROUP (`unicast_group` と `unicast_raw_group`) と明記しました。明記の際に、`tcp_group` で範囲の端局との接続の規則が決まっていないことが分かったため、Q-080 を追加しました (版 14) |
+| 2026-12-19 19:33 | 回答の検証と版 15 の作成 | Q-069 から Q-080 は、すべて推奨を選択しました。補足 (Q-071、Q-072、Q-073、Q-077、Q-080) は、いずれも選択と一致します。Q-077 の補足の問い (省略したメンバーは従来どおり CA の検証だけでよいか) は、そのとおりと Assessment に記録しました。LADR-008、LADR-010、LADR-012 を更新し、LADR-013 (経路の選択) を作成しました。未回答と未解決の Q はなくなりました (版 15) |
+| 2026-12-19 19:34 | 第 1 ゲートの通過 | Q-001 から Q-080 が解決済みか取り下げであること、6 観点が確認済みであること、LADR-001 から LADR-013 が解決済みの Q の最終回答と一致することを確かめ、版 15 を合意版として第 1 ゲートを通過しました |
+| 2026-12-19 19:34 | 最終仕様の作成の着手 | 最終仕様 (`261219-porter-service-reorganization-design.md`) の下書きを GPT-6.3-Astra に委譲しました (`--dangerously-bypass-approvals-and-sandbox` で起動)。まとめ役が簡易 ADR と照合して仕上げます |
 
 ## 反映と検証の記録
 
