@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキルを参考に作成
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-19 10:50:22 JST
+最終更新日時: 2026-12-19 16:06:06 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: 261218-porter-service-reorganization-advisory.md
@@ -82,6 +82,76 @@ TCP GROUP ではメンバー ID の値域、重複や自局の未登録を検出
 
 未確認: リポジトリの外に porter の利用者がいるかは確認していません。このリポジトリの中で公開 API を使うのは `app/porter` の中だけでした。
 
+#### 設計前の確認の結果: U-13 機能仕様の見直し箇所
+
+2026-12-19 に、porter のコミット `bd65e49` 時点のソースと文書を読んで確かめた結果です (codex による読解)。根拠のパスは `app/porter` からの相対パスです。「推測」と書いた箇所は事実ではありません。
+
+##### U-13 機能仕様で見直す要件と節
+
+現行の要件と節を左に、見直しの見込み (推測) を右に示します。「要」は現行の対象や条件を変更または補足する箇所、「確認」は方針次第で変わる箇所、「維持」は原則を引き継げる箇所です。要件はファイル名を大文字にしたカテゴリごとに F = FUNC、Q = QUAL、S = CONS、C = COMP と略記します。例えば service.md の F3 は POTR-SERVICE-FUNC-003 です。行番号は要件表と本文の両方を示します。
+
+判断の前提は、名簿と共通ポート (docs/prompts/current/261219-porter-service-reorganization-lightadr.md:130-132)、自局の識別と peer_id の固定 (docs/prompts/current/261219-porter-service-reorganization-lightadr.md:158-162)、送信元照合 (docs/prompts/current/261219-porter-service-reorganization-lightadr.md:188-191)、全員送信と個別切断 (docs/prompts/current/261219-porter-service-reorganization-lightadr.md:242-246)、TCP 移行 (docs/prompts/current/261219-porter-service-reorganization-lightadr.md:274-276) です。
+
+Table: 通信種別、役割、構成、識別に関する見直し
+
+| 要件と根拠 | 関連する節 | 見込みと理由 (推測) |
+|---|---|---|
+| 要件なし docs/functional-spec/README.md:18-37 | 機能仕様一覧、変更時の扱い | 確認。既存カテゴリで収まる場合も、名簿と参加者識別の参照先を示せます |
+| F1 docs/functional-spec/base.md:28 | 失敗の区分 docs/functional-spec/base.md:48-61 | 維持。切断、引数不正、非対応、容量不足の区分がすでにあります |
+| F1、3、4、6 docs/functional-spec/transport.md:29-34 | 到達範囲、役割、双方向 docs/functional-spec/transport.md:46-62、docs/functional-spec/transport.md:84-87 | 要。3 区分、TCP は一対一だけ、多対一だけの返信用識別子、開始側と待機側の二分を改めます |
+| F5、7、Q1 docs/functional-spec/transport.md:33-35、docs/functional-spec/transport.md:40 | 所在、再接続、送信元の限定 docs/functional-spec/transport.md:64-83、docs/functional-spec/transport.md:89-95 | 要。参加者別の再接続と名簿照合を加え、無制限受信の対象を限定します |
+| F2、8-11、Q2、S1 docs/functional-spec/transport.md:30、docs/functional-spec/transport.md:36-42 | 下位通信、送信時刻、受信バッファー docs/functional-spec/transport.md:72-82、docs/functional-spec/transport.md:97-118 | 維持。境界復元や OS への要求は共通です。TCP の途中切断は相手ごとに扱います |
+| C1-2 docs/functional-spec/transport.md:43-44 | 通信形式の互換条件 docs/functional-spec/transport.md:105-109 | 要。版不一致時の破棄を維持し、メンバー識別と鍵変更を同じ版で扱います |
+| F1、3、5 docs/functional-spec/transport.md:29-33 | 範囲外、前提、選択 docs/functional-spec/transport.md:120-158、docs/functional-spec/transport.md:160-198 | 要。TCP の複数相手の除外と、所在が未確定なら多対一という選択例を見直し、名簿と逆方向の通過条件を示します |
+| F1-3、8 docs/functional-spec/service.md:25-27、docs/functional-spec/service.md:32 | 開始、役割、選択 docs/functional-spec/service.md:41-58、docs/functional-spec/service.md:129-143 | 要。1 ハンドルで参加する自局の指定と一意に決まる場合の取得を加え、MEMBER と接続方向を分けます |
+| F7-8 docs/functional-spec/service.md:31-32 | 受信と状態変化、前提 docs/functional-spec/service.md:60-69、docs/functional-spec/service.md:116-128 | 要。通知に相手の識別を加えます。片方向送信なら通知先任意という記述に RAW ユニキャストの登録不可を反映します |
+| F4-6、9、Q3 docs/functional-spec/service.md:28-30、docs/functional-spec/service.md:35-36 | 有効期間、終了 docs/functional-spec/service.md:71-94 | 要。全相手への終了と個別切断、待機期限、利用側が閉じた場合の通知抑止を区別します |
+| F11-12 docs/functional-spec/service.md:38-39 | 通知順序と継続不能 docs/functional-spec/service.md:96-106 | 確認。サービス単位の直列通知と相手単位の切断を両立させ、資源不足が全体に及ぶ条件を明記します |
+| F1、4、12、Q2、5 docs/functional-spec/config.md:27-29、docs/functional-spec/config.md:37-42 | 受け取り、検証、事前取得 docs/functional-spec/config.md:46-53、docs/functional-spec/config.md:136-148、docs/functional-spec/config.md:192-198 | 要。旧名拒否、GROUP 専用ポート、全 GROUP の名簿、範囲に対応する ID と自局の一意性を検証する段階を分けます |
+| F10-11 docs/functional-spec/config.md:35-36 | フロー制御、依存条件 docs/functional-spec/config.md:94-128、docs/functional-spec/config.md:149-169 | 要。多対一の待ち受け側と一対多の受信側に限定した監視、除外、容量の条件を配送方式別にします |
+| Q5 docs/functional-spec/config.md:42 | TTL docs/functional-spec/config.md:129-134 | 要。現行の multicast 2 種に限る条件と受信役の例外を見直します |
+| F8-9、Q4 docs/functional-spec/config.md:33-34、docs/functional-spec/config.md:41 | 優先グループ、証明書、選択 docs/functional-spec/config.md:171-190、docs/functional-spec/config.md:218-229 | 確認。優先度と証明書名を全局共通にできる範囲を定めます |
+| F1-3、Q1-2、S1 docs/functional-spec/session.md:26-32 | 開始、切り替え、不受理、時刻の制約 docs/functional-spec/session.md:35-57、docs/functional-spec/session.md:75-85 | 要。新旧を送信元ごとに判定し、別人の受信状態や再送に影響させません |
+| F4 docs/functional-spec/session.md:29 | 送信元の識別 docs/functional-spec/session.md:59-65 | 要。終了後に他者へ再割り当てできる通信中だけの ID を、名簿の ID とセッションの新旧に分けます |
+
+Table: 配送、通知、経路に関する見直し
+
+| 要件と根拠 | 関連する節 | 見込みと理由 (推測) |
+|---|---|---|
+| F1-4、6、11、Q1-3、S1-2 docs/functional-spec/delivery.md:43-47、docs/functional-spec/delivery.md:52、docs/functional-spec/delivery.md:70-72、docs/functional-spec/delivery.md:76-77 | 順序、欠落、再送、待ち時間 docs/functional-spec/delivery.md:83-122 | 要。宛先別の履歴と共通送信の履歴、送信者別の順序、重複、再送要求の集中防止を区別します |
+| F7-8、16、29 docs/functional-spec/delivery.md:48-49、docs/functional-spec/delivery.md:56、docs/functional-spec/delivery.md:68 | RAW、容量超過、切断 docs/functional-spec/delivery.md:123-129、docs/functional-spec/delivery.md:353-386 | 要。欠落、REJECT、容量超過、遅い相手による切断対象と通知する ID を限定します |
+| F9-10 docs/functional-spec/delivery.md:50-51 | 受け付け、待機、終了 docs/functional-spec/delivery.md:130-141、docs/functional-spec/delivery.md:364-369 | 要。個別と全員の対象確定、全件分の容量確保、完了と部分失敗、RAW の未接続時を加えます |
+| F12-13、17-18、25-27、Q4-6、S3 docs/functional-spec/delivery.md:53-54、docs/functional-spec/delivery.md:57-58、docs/functional-spec/delivery.md:64-66、docs/functional-spec/delivery.md:73-78 | 抑制、範囲、初回、回復、再開 docs/functional-spec/delivery.md:142-244 | 要。共有する容量と相手別の送出許可を分け、再送なしの適用除外を確認します |
+| F20-24、30、S4 docs/functional-spec/delivery.md:59-63、docs/functional-spec/delivery.md:69、docs/functional-spec/delivery.md:79 | 一対多、除外と復帰、監視対象 docs/functional-spec/delivery.md:245-298 | 要。各送信者が共通宛先の受信者を監視する場合、名簿と活動中の人数を区別します |
+| F15、28-29 docs/functional-spec/delivery.md:55、docs/functional-spec/delivery.md:67-68 | 多対一の配分、相手別停止、切断 docs/functional-spec/delivery.md:299-352 | 要。待ち受け側だけの配分と遅い相手の切断を、各 MEMBER の送受信にどう適用するか定めます |
+| C1-2 docs/functional-spec/delivery.md:80-81 | 範囲外、前提、選択 docs/functional-spec/delivery.md:388-462 | 確認。通番と抑制要求の互換条件、保持量と相手数、通信種別別の選択例を照合します |
+| F1-3、5-6 docs/functional-spec/message.md:27-32 | 分割、復元、一括、圧縮 docs/functional-spec/message.md:53-81 | 確認。分割片は同一送信者内で復元し、異なる宛先を一括しません。圧縮原則は共通です |
+| F1-5、8、12、Q1-2 docs/functional-spec/health.md:28-35、docs/functional-spec/health.md:39-41 | 監視、確立、切断、双方向 docs/functional-spec/health.md:46-75、docs/functional-spec/health.md:84-97 | 要。最初の有効受信と両方向の確認を区別し、同じ状態の通知抑止を参加者単位にします |
+| F6-7 docs/functional-spec/health.md:33-34 | 経路通知、利用側の終了 docs/functional-spec/health.md:76-83、docs/functional-spec/health.md:115-122 | 要。サービス全体、参加者、経路の区別と個別切断の通知条件を示します |
+| F9-11、Q3、C1 docs/functional-spec/health.md:36-38、docs/functional-spec/health.md:42-44 | 受信報告、管理と離脱 docs/functional-spec/health.md:98-114 | 要。報告先と時刻の分散、上限超過、活動対象からの除外と名簿の存続を区別します |
+| F8、S1 docs/functional-spec/health.md:35、docs/functional-spec/health.md:43 | 前提、選択 docs/functional-spec/health.md:131-159 | 要。監視間隔 0 で確立不可という記述の対象と RAW の送信可否を明示します |
+| F2-3、8、S1-2、Q1 docs/functional-spec/multipath.md:26-27、docs/functional-spec/multipath.md:31、docs/functional-spec/multipath.md:38-40 | 構成、重複、前提 docs/functional-spec/multipath.md:42-54、docs/functional-spec/multipath.md:139-146、docs/functional-spec/multipath.md:162-183 | 確認。経路数の上限は維持できても重複排除には送信者とセッションの区別が必要です |
+| F9-14 docs/functional-spec/multipath.md:32-37 | 選択、切り戻し、不達、送り直し、制御、指針 docs/functional-spec/multipath.md:55-138、docs/functional-spec/multipath.md:184-205 | 要。双方向なら全体切断、一対多なら全経路送出という規則が共通宛先 GROUP で重なります。TCP の送り直しも相手別です |
+| F4-6 docs/functional-spec/multipath.md:28-30 | 経路通知と順序 docs/functional-spec/multipath.md:147-161 | 要。経路番号順の後に通知する対象と全経路の状態をどの相手について示すかを定めます |
+
+Table: 通信保護と記録に関する見直し
+
+| 要件と根拠 | 関連する節 | 見込みと理由 (推測) |
+|---|---|---|
+| F1-5、Q1-5、S1、C1 docs/functional-spec/security.md:28-32、docs/functional-spec/security.md:38-45 | 適用、保護範囲、改ざん、鍵指定 docs/functional-spec/security.md:47-92 | 要。固定の入力鍵と実際のセッション鍵を区別し、参加者識別の保護、送出値の一意性、送信者別のリプレイ検査を定めます |
+| F6-9、S2 docs/functional-spec/security.md:33-36、docs/functional-spec/security.md:44 | 相互認証、確立、認証前と失敗 docs/functional-spec/security.md:93-115、docs/functional-spec/security.md:126-133 | 要。相手名のいずれかとの一致と特定メンバーへの対応を区別し、未認証時の状態と失敗の影響を限定します |
+| F10 docs/functional-spec/security.md:37 | グループ鍵、範囲外、前提、選択 docs/functional-spec/security.md:116-125、docs/functional-spec/security.md:135-177 | 要。送信者ごとの配布先と共通鍵保有者による偽装の限界を明記します |
+| F25-28、30、33、36 docs/functional-spec/trace.md:51-56、docs/functional-spec/trace.md:59-62 | 記録の単位、項目、保護 docs/functional-spec/trace.md:241-301 | 確認。新種別、参加者、宛先ごとの送出結果、名簿照合失敗、経路複製を区別できるか確認します |
+| F39、42、44、46、50-51 docs/functional-spec/trace.md:65-72、docs/functional-spec/trace.md:77-78 | 使用率、停滞、役割表 docs/functional-spec/trace.md:304-367 | 要。旧双方向 3 種とサーバーの全ピア要求を置き換えます。RAW を片方向だけとする除外理由は使えません |
+| F52-61、C1 docs/functional-spec/trace.md:79-89 | 抑制の互換条件 docs/functional-spec/trace.md:368-447、範囲外 docs/functional-spec/trace.md:559-566 | 要。版 6 の明記と版 5 の除外、相手別の要求解除、切断時の積算、共通宛先の監視を見直します |
+| F71、78、C2、Q6-7 docs/functional-spec/trace.md:99、docs/functional-spec/trace.md:108-113 | 設定共有、終了、解析、前提 docs/functional-spec/trace.md:137-138、docs/functional-spec/trace.md:472-557、docs/functional-spec/trace.md:568-588 | 確認。役割別に設定できない例と全相手の終了記録を照合します。片方向性能の条件と記録形式の版は通信の版と分けます |
+
+###### 設計で判断が要る点
+
+- 名簿、自局の一意な識別、個別と全員の送信、個別切断について、どの機能に独立した要件を追加するか。既存の多対一の要件から残す目的は何か (AGENTS.md:33-47)。
+- 参加者単位とサービス単位の失敗、接続、切断をどう区別し、サービス管理、配送、死活監視、経路の各仕様に共通の通知順をどう示すか。
+- 共通宛先 GROUP における一対多と双方向の適用条件をどう分けるか。RAW の記録抑制、通常 UDP の受信報告、TCP の再接続にそれぞれどの条件を適用するか。
+
 ## BL-002 マルチキャストの N:N 相互配送
 
 ### 概要とリスク
@@ -144,6 +214,72 @@ Linux と Windows で A:12345 と B:12345 の双方から先に送信できる�
 - 証明書方式では、鍵を取得できるまで送信 API が `POTR_ERR_DISCONNECTED` を返します (`potr_service_send.c:507-519`)。「認証が未完了の宛先への送信要求の扱い」は、全員送信で一部の宛先だけ認証が済んでいる場合を含めて決めます。
 - 現行では、個別送信の拒否 (マルチキャストとブロードキャスト) に当たる検査がありません。N:1 以外は `peer_id` を読まずに送信します (`potr_service_send.c:729-730`)。
 
+#### 設計前の確認の結果: U-02 から U-04 の UDP の動作 (Linux)
+
+2026-12-19 に、一時ディレクトリの検証プログラム (OS のソケット API を直接使う C のプログラム) を WSL 2 (NAT 構成) で実行した結果です (codex による実行)。Windows の結果は、Windows 側のセッションでの実行の後に追記します。
+
+##### 測定の環境
+
+`uname -r` は `6.18.58.1-microsoft-standard-WSL2`、`wslinfo --networking-mode` は `nat` を返しました。`ip addr` では eth0 に BROADCAST と MULTICAST があり、IPv4 は 172.28.209.184/20、ブロードキャストは 172.28.223.255 でした。lo には 127.0.0.1/8 と 10.255.255.254/32 がありました。
+
+`ip route` の結果を示します。
+
+```text
+default via 172.28.208.1 dev eth0 proto kernel onlink
+172.28.208.0/20 dev eth0 proto kernel scope link src 172.28.209.184
+```
+
+`ip route get` では 239.255.47.1 と 255.255.255.255 の送信先インターフェイスはともに eth0 でした。検証プログラム を GCC 8.5.0 でビルドしました。UDP の出力 と TCP の出力 に各試行の結果を保存しました。
+
+UDP は条件ごとにソケットを作り直し、1 件送信しました。表の「両方」は A と B が受信し、「なし」は 1 秒以内にどちらも受信しなかったことを示します。ANY は 0.0.0.0、自局は 172.28.209.184 です。マルチキャストは A と B が eth0 で 239.255.47.1 に参加し、送信側も IP_MULTICAST_IF で eth0 を指定しました。
+
+##### U-02 ユニキャストは片方にだけ届く
+
+A、B の順で同じアドレスとポートに bind し、別の UDP ソケットから送信しました。各行のポートは表の宛先順です。両ソケットとも表に示す再利用オプションだけを有効にしました。
+
+Table: UDP の再利用設定と宛先別の受信ソケット
+
+| ポート | 設定 | bind | 自局宛て | 239.255.47.1 | 172.28.223.255 | 255.255.255.255 |
+|---|---|---|---|---|---|---|
+| 47000～47003 | SO_REUSEADDR | ANY | B | 両方 | 両方 | 両方 |
+| 47004～47007 | SO_REUSEADDR | 自局 | B | なし | なし | なし |
+| 47008～47011 | SO_REUSEPORT | ANY | A | 両方 | 両方 | 両方 |
+| 47012～47015 | SO_REUSEPORT | 自局 | A | なし | なし | なし |
+
+各条件のユニキャストは 1 件なので、常に同じ側が選ばれるとは判断できません。porter の `api_open_paths_udp.c` は固定ポートで SO_REUSEADDR の設定を試みます。今回の結果から、同じポートへの返信を両ソケットが受け取ることは前提にできません。ポート 0 の自動割り当ては検証対象外です。
+
+##### U-03 Linux では送信元 A の設定が両方への配送を決める
+
+A と B は SO_REUSEADDR を設定し、ANY の同一ポートに bind しました。A が送信元兼受信側、B が受信専用です。IP_MULTICAST_LOOP の既定値は両方とも 1 で、明示した値も getsockopt で確認しました。
+
+Table: A と B の IP_MULTICAST_LOOP の組み合わせ別の受信ソケット
+
+| ポート | A の設定 | B が既定 | B が 0 | B が 1 |
+|---|---|---|---|---|
+| 47020～47022 | 既定 | 両方 | 両方 | 両方 |
+| 47023～47025 | 0 | なし | なし | なし |
+| 47026～47028 | 1 | 両方 | 両方 | 両方 |
+
+##### U-04 受信ソケットが 1 つでも自局アドレスでは受信できない
+
+再利用オプションを設定せず、別のソケットから送信しました。送信側で SO_BROADCAST を有効にし、受信側の値は全試行で 0 と確認しました。
+
+Table: bind アドレスとブロードキャストの受信結果
+
+| ポート | bind | 172.28.223.255 | 255.255.255.255 |
+|---|---|---|---|
+| 47030～47031 | ANY | 受信 | 受信 |
+| 47032～47033 | 自局 | 未受信 | 未受信 |
+
+##### 資料との比較と未確認の範囲
+
+- [Linux socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html) は SO_REUSEADDR でも待ち受け中のアドレスを再利用できないと説明しています。U-05 と一致します。SO_REUSEPORT は同じ実効 UID の各ソケットが bind 前に設定し、UDP の受信を分散できます。U-02 では分散の割合を測定していません。
+- [Linux ip(7)](https://man7.org/linux/man-pages/man7/ip.7.html) は ANY がすべてのローカル インターフェイスを対象とし、ブロードキャストの送受信に SO_BROADCAST が必要と記載しています。**受信については実測と異なります。** U-02 と U-04 で受信側の値が 0 でも ANY で受信できました。socket (7) はこのオプションを送信の許可として説明しています。[Winsock sendto](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-sendto) も送信側に設定を求めています。Windows の bind 別の受信可否は実測が必要です。
+- Linux の [IP_MULTICAST_LOOP(2const)](https://man7.org/linux/man-pages/man2/IP_MULTICAST_LOOP.2const.html) は送信したパケットをローカル ソケットに戻す設定と説明しています。U-03 と一致します。[Microsoft IP Multicast](https://learn.microsoft.com/en-us/windows/win32/winsock/ip-multicast-2) と [IPPROTO_IP socket options](https://learn.microsoft.com/en-us/windows/win32/winsock/ipproto-ip-socket-options) によると、Winsock では受信側に作用し、既定は 1 です。Windows では A が 0、B が 1 なら B のみ、A が 1、B が 0 なら A のみが受信すると予想します。
+- [Microsoft の SO_REUSEADDR と SO_EXCLUSIVEADDRUSE](https://learn.microsoft.com/en-us/windows/win32/winsock/using-so-reuseaddr-and-so-exclusiveaddruse) によると、後続の SO_REUSEADDR で使用中のポートに bind できる場合があります。ユーザーや先行側の設定などが成否に影響し、共有後の配送先は一般に不定です。同じインターフェイスとポートで同じグループに参加するマルチキャストは両方に届く例外です。先行側は bind 前に SO_EXCLUSIVEADDRUSE を設定すると競合する bind を防げます。今回の U-05 は SO_REUSEADDR を対象とし、排他設定は資料のみの確認です。
+
+Linux の全条件を実行できました。送受信が同じ WSL 内で完結するため、NAT を越えた物理 LAN や Windows ホストとの配送は確認できません。自局 bind での未受信だけから NAT による遮断とは判断できません。Windows でのビルドと実測は別セッションで行います。
+
 ## BL-004 参加者の識別と接続・切断通知
 
 ### 概要とリスク
@@ -170,6 +306,83 @@ Linux と Windows で A:12345 と B:12345 の双方から先に送信できる�
 - 接続と切断の通知は、経路の論理接続状態の変化から作ります (`porter_type.h:418-436`)。通知はハンドルごとの通知スレッドから直列に呼ばれます (`prod/libsrc/porter/potr_notify.c:83`)。`potr_peer_disconnect()` は N:1 のサーバー用の公開 API で、GROUP での扱いを決めます (`prod/libsrc/porter/api/potr_peer_disconnect.c`)。
 - 未確認: N:1 のピアごとの死活監視と通知の詳細は読んでいません。`prod/libsrc/porter/thread/thread_recv_health.c` (466 行) と `docs/health-check.md` を読みます。
 - 未確認: 経路の優先グループとフェールバックが参加者ごとにどう動くかは読んでいません。ピアごとに選択状態を持つこと (`potr_context.h:220`) だけを確認しました。`protocol/path_group.c` を読みます。
+
+#### 設計前の確認の結果: U-09 相手ごとの死活監視と通知
+
+2026-12-19 に、porter のコミット `bd65e49` 時点のソースと文書を読んで確かめた結果です (codex による読解)。根拠のパスは `app/porter` からの相対パスです。「推測」と書いた箇所は事実ではありません。
+
+##### U-09 ピアの登録と接続通知は別の遷移です
+
+###### N:1 サーバーの状態と通知
+
+送信側の監視スレッドは peers_mutex の下で active なピアを巡回します。各ピアのセッション、次の送信通番、経路別受信状態を PING に載せ、宛先が判明した全経路でピアの送信系列を使います。受信スレッドが期限を判定します (prod/libsrc/porter/thread/potr_health_thread.c:788-866、prod/libsrc/porter/thread/potr_recv_thread.c:538-549)。DATA の送信系列も TCP と単一相手 UDP は ctx、N:1 サーバーは peer です (prod/libsrc/porter/thread/potr_send_thread.c:304、prod/libsrc/porter/thread/potr_send_thread.c:696、prod/libsrc/porter/thread/potr_send_thread.c:921)。
+
+Table: N:1 の 1 ピアの遷移
+
+| 遷移 | 契機と処理 | 根拠 |
+|---|---|---|
+| 未登録 → 登録済み、未接続 | 通常は初回 PING、証明書では相互認証成立。未知の DATA は登録しません。登録だけでは CONNECTED は出ません | prod/libsrc/porter/thread/potr_recv_thread.c:338-399、prod/libsrc/porter/security/certificate.c:396-413 |
+| 未接続 → 接続 | 最終受信時刻を全体と経路に記録し、自局の受信状態を NORMAL にします。同じ経路で相手側も NORMAL なら論理接続です。最初の 1 経路で health_alive が 0 から 1 に変わります | prod/libsrc/porter/thread/thread_recv_session.c:231-258、prod/libsrc/porter/potr_path_event.c:173-180、prod/libsrc/porter/potr_path_event.c:272-317 |
+| 相手側の状態が未定 → 接続 | 自局側が NORMAL で相手側が UNDEFINED の経路に有効 DATA が来ると相手側を NORMAL と推定します。明示された異常は上書きしません。未接続のままなら配送しません | prod/libsrc/porter/thread/thread_recv_session.c:290-309、prod/libsrc/porter/thread/thread_recv_slot.c:108-115、docs/health-check.md:147 |
+| 接続 → 接続または未接続 | 経路ごとの最終受信から期限以上で ABNORMAL とし、学習した宛先を消します。残存経路があれば経路通知だけ、最後の論理経路が失われれば DISCONNECTED も出ます | prod/libsrc/porter/thread/thread_recv_health.c:99-134、prod/libsrc/porter/thread/thread_recv_health.c:454-465、prod/libsrc/porter/potr_path_event.c:281-318 |
+| 期限超過 → 未登録 | 同じ走査でピア全体の最終受信も期限以上なら相手側状態を消し、全経路を切断して解放します。先に切断済みなら通知を重ねません | prod/libsrc/porter/thread/thread_recv_health.c:136-154、prod/libsrc/porter/potr_path_event.c:309-318 |
+| FIN → 未登録 | 保留対象なら最終データを待ち、確定時に全経路を切断しピアを解放します | prod/libsrc/porter/thread/thread_recv_fin.c:37-81 |
+| 状態を変える REJECT、通知容量超過 → 未接続 | 受信セッションを破棄します。遅いピアの強制切断は別で、拒否対象を記録して解放します | docs/health-check.md:149、prod/libsrc/porter/thread/thread_recv_health.c:234-260、prod/libsrc/porter/thread/potr_recv_thread.c:314-336 |
+
+変化した経路を番号順に並べ、全経路の最終状態と peer_id を付けて PATH_CONNECTED または PATH_DISCONNECTED を通知します。その後、論理経路が 0 本かどうかが変わった場合だけ同じ peer_id で CONNECTED または DISCONNECTED を通知します。ほかのピアの接続数は条件に入りません (prod/libsrc/porter/potr_path_event.c:281-319、prod/libsrc/porter/potr_path_event.c:348-357)。
+
+通常の期限走査は監視時間が無効または 0 の場合、非活動、health_alive が 0 のピアを対象にしません。従って一度も接続しないピアの回収はこの走査だけでは保証されません。証明書処理には別の期限判定があります (prod/libsrc/porter/thread/thread_recv_health.c:77-97、prod/libsrc/porter/security/certificate.c:551-562)。
+
+###### 種別による分岐
+
+- 片方向 UDP 6 種では送信役が最後の PING または有効 DATA 送信からの間隔を見て PING を送り、受信役は最初の有効 PING または DATA で接続します。初回 DATA も接続通知が先です。通常 UDP の受信報告は送信役が到達性を知る別の仕組みです (docs/health-check.md:119-128、docs/health-check.md:263-281、prod/libsrc/porter/thread/potr_health_thread.c:913-962)。
+- 双方向 UDP 1:1 と N:1 クライアントは単一のサービス状態を使い、N:1 サーバーだけがピアを巡回します。両端で PING を送り、接続中だけ送信できます。監視間隔が 0 では現行の双方向 UDP は接続しません (prod/libsrc/porter/thread/thread_recv_slot.c:57-59、prod/libsrc/porter/thread/thread_recv_slot.c:93-95、prod/libsrc/porter/thread/potr_recv_thread.c:765-805、docs/health-check.md:130-150、docs/health-check.md:171)。
+- 片方向 TCP も双方向 TCP も接続後の初期 PING 往復で論理接続し、定期 PING は間隔が正の場合です。全経路喪失または正常終了の FIN 処理で切断を通知します (docs/health-check.md:152-161、prod/libsrc/porter/thread/thread_recv_fin.c:88-113)。
+
+###### GROUP に流用できる処理 (推測)
+
+受信スロット、経路別時刻、状態の差分と通知順は参加者別に使えます。動的な登録と解放は名簿と分離します。例えば B が期限切れでも B の登録アドレスは残し、C の受信窓には触れません。RAW の欠番処理も送信者のスロットに限定します (prod/libsrc/porter/thread/thread_recv_window.c:478-492)。共通宛先の PING には、誰からの受信状態を誰に返すかという指定が必要です。
+
+###### 設計で判断が要る点
+
+- RAW GROUP の接続を片側の有効受信で通知するか、双方向の到達確認を待つか。監視無効時の配送条件をどうするか。
+- 個別切断、再起動、鍵の再確立でどの時点まで旧セッションの通知を許すか。未接続のままの状態をいつ回収するか。
+- 共通宛先でも相手別に経路通知を出すか。受信報告と PING のどちらで逆方向の状態を伝えるか。
+
+#### 設計前の確認の結果: U-14 経路の優先グループとフェールバック
+
+2026-12-19 に、porter のコミット `bd65e49` 時点のソースと文書を読んで確かめた結果です (codex による読解)。根拠のパスは `app/porter` からの相対パスです。「推測」と書いた箇所は事実ではありません。
+
+##### U-14 経路の選択状態はピア別に持てますが、入力の一部はサービス共通です
+
+###### 現行の選択と切り戻し
+
+ctx と peer の両方に path_group_state があり、callback_mutex で保護します。peer を渡すとピアの状態と論理到達性を使い、NULL ならサービスの状態を使います。経路数、グループ番号、開始時刻、監視間隔、期限、切り戻し時間は共通です。UDP はソケットに加えてピア指定時だけ宛先の有無を確認し、TCP は ctx の経路別接続を見ます。片方向通常 UDP はサービスの受信報告を集約します (prod/include_internal/porter/potr_context.h:220、prod/include_internal/porter/potr_context.h:685、prod/libsrc/porter/protocol/path_group_context.c:36-93)。
+
+Table: 経路の評価結果
+
+| 条件 | 動作 | 根拠 |
+|---|---|---|
+| 通常時 | 1 から 4 の小さい番号が優先です。欠番を飛ばし、双方向では 1 経路でも論理到達すれば、そのグループ内の利用可能な全経路を選びます | docs/config.md:958、prod/libsrc/porter/protocol/path_group.c:45-75、prod/libsrc/porter/protocol/path_group.c:176-187 |
+| RAW、監視間隔または期限が 0 | 利用可能な全経路へ送ります。RAW では設定ファイルの優先グループ指定自体を拒否します | docs/config.md:519、prod/libsrc/porter/protocol/path_group.c:77-87 |
+| 片方向 UDP の初回報告前 | 開始から期限までは利用可能な最上位、期限以後は全経路です | prod/libsrc/porter/protocol/path_group.c:77-97 |
+| 到達先なし | 双方向 UDP と TCP は disconnected を返し、片方向 UDP は全経路へ送ります。評価関数自体は切断通知を出しません | prod/libsrc/porter/protocol/path_group.c:35-38、prod/libsrc/porter/protocol/path_group.c:109-122 |
+| 選択先が不達 | 到達できる最上位へ直ちに変更します。TCP の確定済みグループ変更では送り直しも要求します | prod/libsrc/porter/protocol/path_group.c:124-133 |
+| 上位が回復 | 候補が変わると待ち時間を計り直します。待ち時間 0 は監視期限を使います。待機中は data_paths に現用と候補を含め、selected_paths は現用だけです。継続して到達すれば切り戻し、候補が消えれば取り消します | prod/libsrc/porter/protocol/path_group.c:134-172 |
+
+PING、ハンドシェイク、鍵配布、FIN、FIN_ACK は待機経路を含む全経路が対象です (docs/config.md:981)。送信側では通常の TCP と UDP が NULL、N:1 が peer を渡します。受信側の経路変化と再送にも peer を渡す処理があります (prod/libsrc/porter/thread/potr_send_thread.c:498、prod/libsrc/porter/thread/potr_send_thread.c:642、prod/libsrc/porter/thread/potr_send_thread.c:873、prod/libsrc/porter/thread/thread_recv_session.c:258、prod/libsrc/porter/thread/thread_recv_window.c:523)。
+
+###### 参加者別の選択への適用 (推測)
+
+- 通常ユニキャストは既存の評価器とピア別状態を流用できます。A から B は第 1、C は第 2 という選択を、全員送信でも宛先ごとに評価します。種別の直接比較と、経路番号から名簿上の宛先への対応を変更します。
+- RAW は名簿の宛先を使って未接続でも全経路を候補とします。N:1 の期限切れで宛先を消す処理をそのまま使うと、監視状態で送信先が失われます。
+- TCP は接続、送信ロック、送り直す履歴を相手と経路で引けるようにします。共通宛先では B と C の選択が異なる場合、送出経路の和集合を取るか、送信者単位で集約するかによって複製数と到達範囲が変わります。
+
+###### 設計で判断が要る点
+
+- 経路番号と優先度は全員で共有するか。参加者に存在しない経路と、一時的に不達の経路をどう区別するか。
+- 共通宛先で全員に届く単一グループがない場合、何を単位に切り替え、切り戻し、全経路送信を行うか。
+- 全員送信の対象確定後に一部の相手だけが不達になった場合、戻り値と個別通知にどう反映するか。
 
 ## BL-005 RAW GROUP の送受信と欠番検出
 
@@ -260,6 +473,60 @@ C が A の通番 2 だけを失った場合に A へ要求し、B の通番 2 �
 - 証明書方式は、方向別の鍵と相互認証の状態をコンテキストとピアの両方に持ちます (`prod/include_internal/porter/potr_context.h:216`、`680`)。一対多では、セッション全体で共用するグループ鍵を使います (`potr_context.h:562-563`、`prod/libsrc/porter/security/certificate.c:156`)。
 - 未確認: 証明書方式の鍵の範囲が N:N でどうなるかは読み切れていません。`security/certificate.c` (1,518 行) と `security/potr_auth.c` (1,663 行) は読んでいません。`certificate.c` には、旧双方向 3 種と `is_multi_peer` を参照する行が 14 行あります。両ファイルと `docs/security-review.md` を読み、鍵を共有する範囲とノンスの系列を表にします。
 
+#### 設計前の確認の結果: U-08 証明書方式の鍵の範囲とノンス
+
+2026-12-19 に、porter のコミット `bd65e49` 時点のソースと文書を読んで確かめた結果です (codex による読解)。根拠のパスは `app/porter` からの相対パスです。「推測」と書いた箇所は事実ではありません。
+
+##### U-08 鍵の共有範囲と送出通番の管理単位は異なります
+
+###### 現行の 10 種
+
+暗号化が有効な場合を示します。PSK はサービス設定の encrypt_key を両方向で直接使います。証明書方式では HANDSHAKE 自体を porter の GCM 処理から外します (prod/libsrc/porter/protocol/packet_seal.c:176-196)。DTLS 1.2 または TLS 1.3 の確立後、両端の識別情報 (秒、セッション ID、ナノ秒) をクライアント、サーバーの順に並べ、EXPORTER-porter-v2 で各方向 32 バイトを取り出します (prod/libsrc/porter/security/potr_auth.c:528-562、prod/libsrc/porter/security/potr_auth.c:1490-1494、prod/libsrc/porter/security/certificate.c:356、prod/libsrc/porter/security/certificate.c:1003-1036)。
+
+表の「端別」は各端の ctx の送信系列、「ピア別」はサーバー側で相手ごとに持つ送信系列です。「共通送信」は送信役の 1 系列と各受信役の戻りの独立系列です。系列は送信した場合にだけ進みます。鍵の種類と系列数は一致しません (prod/libsrc/porter/security/certificate.c:597-648、prod/libsrc/porter/security/certificate.c:1064-1081、prod/libsrc/porter/thread/potr_health_thread.c:811-851)。
+
+Table: 現行の通信種別ごとの鍵とノンス系列
+
+| 通信種別 | PSK の共有者 | 証明書方式の鍵 | ノンス系列 (両方式) |
+|---|---|---|---|
+| unicast_raw | 両端 | 相手別、方向別 | 端別 |
+| multicast_raw | 送信役と全受信役 | 送信役の共通鍵と個別鍵 | 共通送信 |
+| broadcast_raw | 送信役と全受信役 | 送信役の共通鍵と個別鍵 | 共通送信 |
+| unicast | 両端 | 相手別、方向別 | 端別 |
+| multicast | 送信役と全受信役 | 送信役の共通鍵と個別鍵 | 共通送信 |
+| broadcast | 送信役と全受信役 | 送信役の共通鍵と個別鍵 | 共通送信 |
+| unicast_bidir | 両端 | 相手別、方向別 | 端別 |
+| unicast_bidir_n1 | サーバーと全クライアント | クライアント別、方向別 | サーバーはピア別、各クライアントは端別 |
+| tcp | 両端 | 相手別、方向別 | 端別、経路間で共有 |
+| tcp_bidir | 両端 | 相手別、方向別 | 端別、経路間で共有 |
+
+一対多は RAW も基本種別に戻して判定します。送信役が乱数で作った鍵を認証後に相手別の KEY で渡します。送信役発の DATA、PING、REJECT、FIN、FLOW_CONTROL は共通鍵、逆向きの報告や NACK は個別鍵です。文書が例示する DATA と PING より適用範囲が広く、鍵を持つ受信役による送信者の偽装は防ぎません (prod/libsrc/porter/security/certificate.c:154-161、prod/libsrc/porter/security/certificate.c:299-306、prod/libsrc/porter/security/certificate.c:383-386、prod/libsrc/porter/security/certificate.c:625-648、prod/libsrc/porter/security/certificate.c:879-883、docs/security-review.md:62)。
+
+ノンスはネットワーク順の session_id 4 バイトと tx_counter 8 バイトです。カウンターは 0 から始まり、経路複製、再送、制御を含む封入ごとに原子的に進め、上限で停止します。DATA の通番、時刻、サービス、経路、相手 ID はノンスに入りません (prod/libsrc/porter/protocol/packet_seal.c:52、prod/libsrc/porter/protocol/packet_seal.c:91-108、prod/libsrc/porter/protocol/packet_seal.c:142-147、docs/security-review.md:24-25)。
+
+**重複条件。** 同じ鍵で ID とカウンターがともに一致した場合です。ID は乱数です (prod/libsrc/porter/api/potr_service_open.c:119、prod/libsrc/porter/potr_peer_table.c:426、prod/libsrc/porter/security/certificate.c:956-960)。文書の非重複の説明は単一の送信系列内で成り立ちます。PSK を再利用した両端、再起動前後、別サービス、一対多の戻り、N:1 のピア間に共通の採番器はありません。証明書の方向鍵が異なれば同じ数値でも同一鍵での重複には該当しません。共通鍵で各宛先が同じ ID から別々に採番を始める設計は重複します。実際の衝突を観測したものではありません。
+
+###### 認証と登録の順序
+
+- N:1 の通常パケットは認証、セッション検索、拒否判定、未知の PING に限ったピア作成と受信窓初期化、リプレイ検査、配送の順です。未知の DATA は破棄します。PSK の検証失敗はピアを消費しません。暗号無効時には鍵の所持確認はありません (prod/libsrc/porter/thread/potr_recv_thread.c:301-404、prod/libsrc/porter/thread/thread_recv_validate.c:50-78)。
+- 証明書の HANDSHAKE と KEY はこの分岐より先です。N:1 サーバーと片方向 UDP 送信役は未知の HANDSHAKE に対して receivers に仮の状態を確保します。max_peers または既定値までで、満杯なら非活動かつ再利用時期に達した枠を探します。KEY だけでは新設しません。認証前にもこの表の容量と認証処理用の資源を使います (prod/libsrc/porter/thread/potr_recv_thread.c:759-779、prod/libsrc/porter/security/certificate.c:217、prod/libsrc/porter/security/certificate.c:263-293、prod/libsrc/porter/security/certificate.c:1292-1354)。
+- N:1 の本ピアは established 後に作成し、送信系列と証明書状態を移します。従って初回 PING より先に存在し得ます。認証前の仮状態、認証済みのピア、論理接続は別です。単一相手の通常受信でも認証後にリプレイ検査と配送を行います (prod/libsrc/porter/security/certificate.c:378-413、prod/libsrc/porter/thread/potr_recv_thread.c:772-805、prod/libsrc/porter/thread/potr_recv_thread.c:921-945)。
+
+###### N:N への適用 (推測)
+
+LADR-010 は全種別の PSK をセッションごとに導出し、メンバー ID 追加と同じ機会に版を上げ、証明書を各 GROUP と同時に実装すると決めています (docs/prompts/current/261219-porter-service-reorganization-lightadr.md:188-190、docs/prompts/current/261219-porter-service-reorganization-lightadr.md:302-304)。
+
+- ユニキャストと TCP では、N 人全員が相互に送る場合、各局に送信 N−1 系列、受信 N−1 系列を持たせます。個別送信と全員送信は同じ宛先の系列を共有します。証明書は各組の方向鍵を使えます。PSK の導出では同一の自局セッションから複数の独立カウンターを作る場合にも宛先を区別する必要があります。
+- マルチキャストとブロードキャストでは各局に共通宛先への送信 1 系列、受信は送信者別に N−1 系列を持たせます。証明書の共通鍵は送信者ごとに生成、配布、更新し、戻りは相手別の方向鍵とします。PSK も共通送信について全受信者が同じ送信者の鍵を導出できる必要があります。現行の ctx の group_key 1 個では自局と全相手を区別できません (docs/prompts/current/261218-porter-service-reorganization-advisory.md:194-206、prod/libsrc/porter/security/certificate.c:305、prod/libsrc/porter/security/certificate.c:635)。
+- cplat 公開ヘッダーと porter の prod を HKDF、KDF、HMAC、derive_key などで検索した範囲に、PSK とセッション情報を受け取る汎用の鍵導出関数は見当たりません。cplat_passphrase_to_key は語句の SHA-256 変換で、既存の exporter は確立済み接続を要求します (../cplat/prod/include/cplat/crypto/crypto.h:90-144、docs/security-review.md:54、prod/libsrc/porter/security/potr_auth.c:542-551)。両 OS で使える HKDF の提供先を決める必要があります。
+
+###### 設計で判断が要る点
+
+- PSK の導出入力に版、サービス、送信元、宛先または共通宛先、再起動を識別する値をどう含めるか。鍵とカウンターをいつ同時に更新するか。
+- unicast_raw_group では MEMBER 同士のどちらが DTLS を開始するか。現行の役割判定 (prod/libsrc/porter/security/certificate.c:885-893) を置き換え、同時開始、再試行、複数経路の重複をどう扱うか。
+- 名簿上の ID とアドレスに証明書名または登録証明書をどう対応させるか。認証中の枠の上限、期限、再認証中の旧状態の扱いをどう定めるか。
+- RAW は未検出でも全員が対象ですが、証明書の鍵は必要です。1 人だけ鍵が未確立のときの全員送信の成否、待機、部分送信、個別切断後の鍵の寿命をどう定めるか。キュー不足時の全件拒否とは別の条件です (docs/prompts/current/261218-porter-service-reorganization-advisory.md:78-84、docs/prompts/current/261219-porter-service-reorganization-lightadr.md:244-246)。
+
 ## BL-008 TCP GROUP のフルメッシュ接続と全員送信・個別送信
 
 ### 確定仕様
@@ -308,6 +575,22 @@ A、B、C のメンバー ID を順に 1、2、3 とし、共通ポートを 123
 - 未確認: サービス終了と FIN の処理が、相手が複数の TCP でどう変わるかは読んでいません。`prod/libsrc/porter/api/potr_service_close.c` (569 行)、`thread/thread_recv_fin.c`、`docs/fin-ordering.md`、`docs/sequence-tcp.md` を読みます。
 - 片方向の `tcp` を、相手が 1 人の特別な場合として同じ構造に載せ替えるかどうかを、設計で決めます。載せ替えないと、TCP の処理が 2 系統になります。
 - 関連する単体テストは `potrConnectThreadTest`、`potrConnectedThreadsTest`、`threadConnectPrepareTest`、`apiOpenPathsTcpTest`、`potrServiceCloseTest` です。
+
+#### 設計前の確認の結果: U-05 TCP の待ち受けの SO_REUSEADDR (Linux)
+
+2026-12-19 に、一時ディレクトリの検証プログラム (OS のソケット API を直接使う C のプログラム) を WSL 2 (NAT 構成) で実行した結果です (codex による実行)。Windows の結果は、Windows 側のセッションでの実行の後に追記します。
+
+##### U-05 先行プロセスの待ち受け中は後続の bind が失敗
+
+同じユーザーの別プロセスで 0.0.0.0 の TCP 47040 を使用しました。先行プロセスの listen 成功を確認し、待ち受け中に後続の 2 プロセスを順に起動しました。
+
+Table: TCP の待ち受けと後続プロセスの bind 結果
+
+| 役割 | PID | SO_REUSEADDR | bind | listen |
+|---|---|---|---|---|
+| 先行 | 1317682 | 有効 | 成功 | 成功 |
+| 後続 1 | 1317683 | 既定 | 失敗 (98、EADDRINUSE) | 未実行 |
+| 後続 2 | 1317684 | 有効 | 失敗 (98、EADDRINUSE) | 未実行 |
 
 ## BL-009 旧双方向 UDP 2 種と TCP の移行
 

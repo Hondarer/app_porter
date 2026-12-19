@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-19 15:58:10 JST
+最終更新日時: 2026-12-19 16:06:48 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261218-porter-service-reorganization-advisory.md`、`261218-porter-service-reorganization-backlog.md`
@@ -34,8 +34,8 @@
     - ✅ 1.8. 回答検証、簡易 ADR 反映、WBS 見直し (版 4。Q-023 の補足を受けて [Q-052](261219-porter-service-reorganization-discussion.md#q-052-サイジングの案内を書く文書) を追加)
     - ✅ 1.9. ユーザー回答の受付と記録 (版 4。Q-027、Q-029 から Q-039、Q-044 の回答を受領)
     - ✅ 1.10. 回答検証、簡易 ADR 反映、WBS 見直し (版 5。LADR-009 から LADR-011 を作成し、LADR-005 を更新。Q-033 の回答を受けて設計前の確認を 1.11 から 1.13 に展開)
-    - 🔁️ 1.11. 設計前の確認のうち読解 (U-08 証明書方式、U-09 と U-14 相手ごとの死活監視と経路、U-13 機能仕様の見直し箇所) (codex に委譲。`--dangerously-bypass-approvals-and-sandbox` で起動) ← **CURRENT**
-    - 🔁️ 1.12. 設計前の確認のうち両 OS のソケットの動作 (U-02 から U-05) の検証プログラムと WSL での実行 (codex に委譲。`--dangerously-bypass-approvals-and-sandbox` で起動)。Windows での実行は Windows 側のセッションに依頼する
+    - ✅ 1.11. 設計前の確認のうち読解 (U-08 証明書方式、U-09 と U-14 相手ごとの死活監視と経路、U-13 機能仕様の見直し箇所) (codex に委譲。`--dangerously-bypass-approvals-and-sandbox` で起動)。結果は `261218-porter-service-reorganization-backlog.md` の BL-001、BL-004、BL-007 の「着手前の調査」に記録
+    - 🔁️ 1.12. 設計前の確認のうち両 OS のソケットの動作 (U-02 から U-05) の検証プログラムと WSL での実行 (codex に委譲。`--dangerously-bypass-approvals-and-sandbox` で起動)。WSL の結果は BL-003 と BL-008 の「着手前の調査」に記録。Windows での実行を Windows 側のセッションに依頼中 ← **CURRENT**
     - ⏸️ 1.13. 設計前の確認のうち試験記録の再実行 (U-01) (testfw の mock の後片付けの案件の cplat の mock の移行が終わってから。porter のビルドが cplat の mock に依存するため)
     - 🔁️ 1.14. ユーザー回答の受付と記録 (版 5。Q-019、Q-024、Q-028、Q-045 から Q-052)
     - ⏸️ 1.15. 確認の結果と回答の検証、簡易 ADR 反映、WBS 見直し (U-04 の結果を添えた Q-027 の再確認を含む)
@@ -161,6 +161,7 @@
 | 2026-12-19 12:41 | 版 2 の一部の回答の反映と版 3 の作成 | [Q-040](261219-porter-service-reorganization-discussion.md#q-040-cidr-を書いたメンバーの意味) (B) と [Q-041](261219-porter-service-reorganization-discussion.md#q-041-cidr-のメンバーの実際のアドレスの知り方) (A) の回答を反映し、LADR-005 と LADR-006 を更新しました。B では相手のアドレスが ID から計算で決まるため、[Q-042](261219-porter-service-reorganization-discussion.md#q-042-アドレスが分かる前の-cidr-のメンバーへの送信) と [Q-043](261219-porter-service-reorganization-discussion.md#q-043-アドレスが分かる前の相手への個別送信の戻り値) を取り下げました。B を実現する制約 (ID の書き方、経路の対応、状態の確保、全員送信と個別送信の対象) を、[Q-047](261219-porter-service-reorganization-discussion.md#q-047-範囲で書いたメンバーの-id-の書き方) から [Q-051](261219-porter-service-reorganization-discussion.md#q-051-まだ受信していない範囲のメンバーへの個別送信) として追加しました (版 3) |
 | 2026-12-19 15:04 | 版 3 の一部の回答の反映と版 4 の作成 | [Q-021](261219-porter-service-reorganization-discussion.md#q-021-片方向の種別に渡した-peer_id-の扱い)、[Q-022](261219-porter-service-reorganization-discussion.md#q-022-共通宛先の-group-で個別送信を拒否する戻り値)、[Q-023](261219-porter-service-reorganization-discussion.md#q-023-非ブロッキングの全員送信で空きが足りない場合)、[Q-025](261219-porter-service-reorganization-discussion.md#q-025-片方向-raw-ユニキャストの送信役への通知)、[Q-026](261219-porter-service-reorganization-discussion.md#q-026-group-での個別切断の-api) の回答を反映し、解決済みにしました。LADR-008 を作成しました。Q-023 の補足 (サイジングの文書での案内) から、案内を書く文書を確かめる [Q-052](261219-porter-service-reorganization-discussion.md#q-052-サイジングの案内を書く文書) を追加しました (版 4) |
 | 2026-12-19 15:58 | 版 4 の一部の回答の反映と版 5 の作成 | [Q-029](261219-porter-service-reorganization-discussion.md#q-029-片方向-tcp-の構造の載せ替え) から [Q-039](261219-porter-service-reorganization-discussion.md#q-039-受け入れ条件の出どころ) と [Q-044](261219-porter-service-reorganization-discussion.md#q-044-自局のメンバー-id-を自動で決める照合の規則) の回答を反映し、解決済みにしました。LADR-009 から LADR-011 を作成し、LADR-005 を更新しました。[Q-027](261219-porter-service-reorganization-discussion.md#q-027-ブロードキャスト-group-のソケット構成) は C (U-04 の結果を見てから決める) のため、未解決のまま確認の結果を待ちます。[Q-033](261219-porter-service-reorganization-discussion.md#q-033-設計の前に確かめる未確認点) の回答で決まった設計前の確認のうち、今できる読解 (U-08、U-09、U-13、U-14) と両 OS のソケットの動作 (U-02 から U-05) を codex に委譲しました。U-01 は cplat の mock の移行の後に行います |
+| 2026-12-19 16:06 | 設計前の確認の結果の受領 | codex の読解 (U-08、U-09、U-13、U-14) と、WSL でのソケットの動作の確認 (U-02 から U-05) の結果を、対策元の残課題一覧の各課題の「着手前の調査」に記録しました。U-04 は、WSL では特定のアドレスに bind したソケットがブロードキャストを受信しませんでした。読解で見つかった設計の判断点は、Windows の結果とあわせて追加の Q にします。Windows での検証プログラムの実行を Windows 側のセッションに依頼しました |
 
 ## 反映と検証の記録
 
