@@ -1,11 +1,11 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-20 05:10:00 JST
+最終更新日時: 2026-12-20 08:20:00 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261219-porter-test-layout-overview.md`、`261219-porter-test-layout-design.md`、`261219-porter-test-layout-discussion.md`、`261219-porter-test-layout-lightadr.md` (削除あり)
-下流文書: (この残課題一覧を対策する継続作業の生成物パスを追記。未作成・削除あり)
+下流文書: `../../../../cplat/docs/prompts/current/261220-cplat-test-placement-exceptions-overview.md` ほか同じ案件の文書 (未作成・削除あり)
 再開手順: 作業前に agree-before-implement スキル (`SKILL.md`) を読み込んでください (正規のスキル配置先に見つからない場合は、ワークスペースや環境内のパスから探索してください)。「整理状態」が「随時追記中」なら第 3 ゲート前に整理します。残課題を対策する場合は新規案件として開始し、このファイルは削除せず継続作業の進行に合わせて随時更新します。
 -->
 
@@ -21,8 +21,8 @@
 
 | 課題 ID | 題名 | 区分 | 優先度 / 影響度 | 状態 |
 | --- | --- | --- | --- | --- |
-| BL-001 | cplat の file_id.c を 3 つのテスト ディレクトリが TEST_SRCS に指定している | 作業中摘出 | 低 | 未着手 |
-| BL-002 | cplat の pinnedPromptTest が本番の .c を #include し、#define で関数を改名している | 作業中摘出 | 中 | 未着手 |
+| BL-001 | cplat の file_id.c を 3 つのテスト ディレクトリが TEST_SRCS に指定している | 作業中摘出 | 低 | 検討中 (継続案件 261220-cplat-test-placement-exceptions) |
+| BL-002 | cplat の pinnedPromptTest が本番の .c を #include し、#define で関数を改名している | 作業中摘出 | 中 | 検討中 (継続案件 261220-cplat-test-placement-exceptions) |
 
 ## BL-001 cplat の file_id.c を 3 つのテスト ディレクトリが TEST_SRCS に指定している
 
@@ -35,7 +35,7 @@
 
 - **摘出契機**: WBS 4.5 (cplat の T-01、T-02、T-05/T-06、T-08 の振り分け) の受入条件 AC-05 の走査で見つかりました。
 - **今回の見送り理由**: 最終仕様の振り分けの対象 (T-01 から T-19) に含まれず、3 つのディレクトリのどれを試験の場所にするかを、各テストの主な確認点から決める必要があるためです。
-- **継続作業での経緯と対処**: なし。
+- **継続作業での経緯と対処**: 2026-12-20 に、継続案件 `261220-cplat-test-placement-exceptions` (`app/cplat/docs/prompts/current/`) で検討を始めました。状態は検討中です。
 
 ### 影響範囲とリスク
 
@@ -57,7 +57,7 @@
 
 - **摘出契機**: WBS 4.6 (cplat の T-11、T-12 の振り分け) の受入条件の走査で、委譲先のエージェントが app/cplat/test 全体を調べて見つけました。
 - **今回の見送り理由**: 最終仕様の振り分けの対象 (T-01 から T-19) に含まれず、prompt の 3 本のソースの試験の場所と代わりの実装の形を、別に決める必要があるためです。
-- **継続作業での経緯と対処**: なし。
+- **継続作業での経緯と対処**: 2026-12-20 に、継続案件 `261220-cplat-test-placement-exceptions` (`app/cplat/docs/prompts/current/`) で検討を始めました。状態は検討中です。
 
 ### 影響範囲とリスク
 
