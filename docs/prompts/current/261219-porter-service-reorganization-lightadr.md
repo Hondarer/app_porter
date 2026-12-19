@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-19 12:27:53 JST
+最終更新日時: 2026-12-19 12:41:04 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261219-porter-service-reorganization-overview.md`、`261219-porter-service-reorganization-discussion.md` (削除あり)
@@ -20,8 +20,8 @@
 | [LADR-002](#ladr-002-案件の範囲とフェーズ) | 案件の範囲とフェーズ | 2026-12-19 | [Q-002](261219-porter-service-reorganization-discussion.md#q-002-この案件で実装まで進める範囲)、[Q-003](261219-porter-service-reorganization-discussion.md#q-003-後続の案件の分け方)、[Q-004](261219-porter-service-reorganization-discussion.md#q-004-フェーズの区切りの採否)、[Q-005](261219-porter-service-reorganization-discussion.md#q-005-判定関数への置き換えの先行)、[Q-006](261219-porter-service-reorganization-discussion.md#q-006-udp-と-tcp-の実装順) |
 | [LADR-003](#ladr-003-通信種別と役割の名前と番号) | 通信種別と役割の名前と番号 | 2026-12-19 | [Q-007](261219-porter-service-reorganization-discussion.md#q-007-未実装の通信種別の公開時期)、[Q-009](261219-porter-service-reorganization-discussion.md#q-009-役割の列挙子の名前)、[Q-010](261219-porter-service-reorganization-discussion.md#q-010-通信種別の列挙値の番号)、[Q-011](261219-porter-service-reorganization-discussion.md#q-011-旧設定名を読み込んだ場合の扱い) |
 | [LADR-004](#ladr-004-group-の設定の書式) | GROUP の設定の書式 | 2026-12-19 | [Q-012](261219-porter-service-reorganization-discussion.md#q-012-group-のポートの設定キー)、[Q-013](261219-porter-service-reorganization-discussion.md#q-013-メンバー定義の書式)、[Q-020](261219-porter-service-reorganization-discussion.md#q-020-マルチキャストとブロードキャストの-group-の参加者の列挙) |
-| [LADR-005](#ladr-005-自局のメンバー-id-の渡し方) | 自局のメンバー ID の渡し方 | 2026-12-19 | [Q-014](261219-porter-service-reorganization-discussion.md#q-014-自局のメンバー-id-を渡す-api-の形)、[Q-015](261219-porter-service-reorganization-discussion.md#q-015-メンバー-id-と-peer_id-の関係) |
-| [LADR-006](#ladr-006-送信者の識別) | 送信者の識別 | 2026-12-19 | [Q-016](261219-porter-service-reorganization-discussion.md#q-016-送信者の識別方法とパケット形式)、[Q-017](261219-porter-service-reorganization-discussion.md#q-017-自局から戻ったデータの除外方法)、[Q-018](261219-porter-service-reorganization-discussion.md#q-018-同一ホストの複数参加者の対応範囲) |
+| [LADR-005](#ladr-005-自局のメンバー-id-の渡し方) | 自局のメンバー ID の渡し方 | 2026-12-19 | [Q-040](261219-porter-service-reorganization-discussion.md#q-040-cidr-を書いたメンバーの意味)、[Q-014](261219-porter-service-reorganization-discussion.md#q-014-自局のメンバー-id-を渡す-api-の形)、[Q-015](261219-porter-service-reorganization-discussion.md#q-015-メンバー-id-と-peer_id-の関係) |
+| [LADR-006](#ladr-006-送信者の識別) | 送信者の識別 | 2026-12-19 | [Q-041](261219-porter-service-reorganization-discussion.md#q-041-cidr-のメンバーの実際のアドレスの知り方)、[Q-016](261219-porter-service-reorganization-discussion.md#q-016-送信者の識別方法とパケット形式)、[Q-017](261219-porter-service-reorganization-discussion.md#q-017-自局から戻ったデータの除外方法)、[Q-018](261219-porter-service-reorganization-discussion.md#q-018-同一ホストの複数参加者の対応範囲) |
 | [LADR-007](#ladr-007-資源の削減効果の合否基準) | 資源の削減効果の合否基準 | 2026-12-19 | [Q-008](261219-porter-service-reorganization-discussion.md#q-008-資源の削減効果の合否基準) |
 
 ## LADR-001 前提と互換性の方針
@@ -154,6 +154,7 @@ GROUP のポートとメンバーの書き方を決める必要がありまし�
 - `potr_service_open` と `potr_service_open_from_config` に `member_id` の引数を足します。
 - サービスの定義と環境から自局のメンバー ID が一意に決まる場合に、それを返す API を、定義を渡す形と設定ファイルを渡す形の 2 つ足します。利用側は、その結果を open 関数に渡せます。ID を明示して開く使い方も残します。
 - `peer_id` をメンバー ID と同じ値にします。
+- メンバーのアドレスに範囲 (CIDR) を書けます。範囲の中のアドレスごとに、別々のメンバー ID を計算で割り当てます。書き方と制約は Q-047 から Q-051 で確かめています。
 
 ### 経緯
 
@@ -161,6 +162,7 @@ GROUP のポートとメンバーの書き方を決める必要がありまし�
 | --- | --- | --- | --- | --- |
 | 2026-12-19 12:27 | [Q-014](261219-porter-service-reorganization-discussion.md#q-014-自局のメンバー-id-を渡す-api-の形) | A | 環境から一意に決まる場合はそれを返す API を追加し、開く API に渡せるようにする。明示と自動選択の両方を満たす | 引数の追加と、自動で決める API |
 | 2026-12-19 12:27 | [Q-015](261219-porter-service-reorganization-discussion.md#q-015-メンバー-id-と-peer_id-の関係) | A | なし | peer_id |
+| 2026-12-19 12:41 | [Q-040](261219-porter-service-reorganization-discussion.md#q-040-cidr-を書いたメンバーの意味) | B | B を想定している。大きな問題があり採用が困難なら教えてほしい | 範囲のアドレスごとに別々の ID |
 
 ## LADR-006 送信者の識別
 
@@ -179,6 +181,7 @@ GROUP で送信者を識別し、自局から戻ったデータを見分ける�
 
 - ヘッダーにメンバー ID を足し、プロトコルの版を上げます。
 - porter が受信時に送信者のメンバー ID を照合し、自局から戻ったデータを破棄します。
+- パケットに自局のアドレスを載せません。受信では、送信元のアドレスが、ヘッダーのメンバー ID から決まるアドレス (範囲で書いたメンバーは計算したアドレス) と一致するかを照合し、一致しなければ破棄します。
 - 同じホストに複数の参加者を置く構成は、参加者ごとに別のアドレスを使う場合だけ対応します。同じ GROUP への参加は、原則として 1 台につき 1 プロセスを想定します。
 
 ### 経緯
@@ -188,6 +191,7 @@ GROUP で送信者を識別し、自局から戻ったデータを見分ける�
 | 2026-12-19 12:27 | [Q-016](261219-porter-service-reorganization-discussion.md#q-016-送信者の識別方法とパケット形式) | A | なし | ヘッダー |
 | 2026-12-19 12:27 | [Q-017](261219-porter-service-reorganization-discussion.md#q-017-自局から戻ったデータの除外方法) | A | なし | 自局の破棄 |
 | 2026-12-19 12:27 | [Q-018](261219-porter-service-reorganization-discussion.md#q-018-同一ホストの複数参加者の対応範囲) | A | 原則 1 台 1 プロセス。試験用の構成も考えて A を容認 | 同一ホスト |
+| 2026-12-19 12:41 | [Q-041](261219-porter-service-reorganization-discussion.md#q-041-cidr-のメンバーの実際のアドレスの知り方) | A | なし | パケットにアドレスを載せず、送信元のアドレスを照合する |
 
 ## LADR-007 資源の削減効果の合否基準
 
