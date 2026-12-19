@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-20 06:20:00 JST
+最終更新日時: 2026-12-20 06:50:00 JST
 最終更新エージェント: claude code (Opus 5.5、セッション c-mod-main-wsl)
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-backlog.md` (対策元の残課題一覧 BL-001、BL-002)、`261219-porter-service-reorganization-overview.md` (同調する案件)
@@ -45,12 +45,12 @@
     - ⚠️ 4.3. string-catalog-sample: T-10、T-16、T-17 の振り分けと補足のテスト (BL-003。Linux で 9 ディレクトリ 42 件が成功し、AC-02 から AC-05 を確認済み。Windows のビルドとテストは成功。未確認: CI。確認方法: CI の結果を見る)
     - ⚠️ 4.4. struct-meta: T-18 の振り分けと `validateTest/` の新設 (BL-003。Linux で 3 ディレクトリ 12 件が成功し、AC-02 から AC-05 を確認済み。Windows のビルドとテストは成功。未確認: CI。確認方法: CI の結果を見る)
     - ⚠️ 4.5. cplat: T-01、T-02、T-05/T-06、T-08 の振り分け (BL-005。GPT-6.3-Astra が利用の上限で止まり、agy が引き継いで完了。Linux で 10 ディレクトリが成功し、AC-02 から AC-05 を確認済み。AC-05 の走査で、対象外の `crt/file_id.c` の重複が見つかり [BL-001](261219-porter-test-layout-backlog.md#bl-001-cplat-の-file_idc-を-3-つのテスト-ディレクトリが-test_srcs-に指定している) に記録。Windows のビルドとテストは成功。未確認: CI。確認方法: CI の結果を見る)
-    - ⚠️ 4.6. cplat: T-11 (hashtable) と T-12 (filter slot) の振り分け (BL-005。agy が振り分け、GPT-6.3-Astra が残作業を仕上げた。Linux で新設の 12 ディレクトリ 324 件 (既存 300 件と補足 24 件) が成功し、`.warn` なし。既存 300 件の results.md が一致。11 ソースの実行行の欠落 0。TEST_SRCS の重複と本番の .c の取り込みは対象の範囲で 0 件。範囲の外の pinnedPromptTest の本番の .c の取り込みを [BL-002](261219-porter-test-layout-backlog.md#bl-002-cplat-の-pinnedprompttest-が本番の-c-を-include-し-define-で関数を改名している) に記録。未確認: Windows のビルドとテスト、CI。確認方法: Windows 側のセッションに依頼し、CI の結果を見る)
-    - ⚠️ 4.7. testfw: `exportCheckTest/` と `testPortTest/` の移動、例外の明記 (BL-006) (GPT-6.3-Astra に 4.8 と一緒に委譲。`--dangerously-bypass-approvals-and-sandbox` で起動。`test/src/integration/` へ移し、Linux で 4 ディレクトリ 26 件が変更前と同じ件数とテスト名で成功、`.warn` なし。旧ディレクトリの参照は 0 件。`mockSystemdTest` と `mockInstanceTest` の `makepart.mk` に理由を書き、how-to-test.md の例外の説明に例として加えた。未確認: Windows、CI。確認方法: Windows 側のセッションに依頼し、CI の結果を見る)
-    - ⚠️ 4.8. 表記の指摘の 4 ファイルの修正 (BL-007) (GPT-6.3-Astra に 4.7 と一緒に委譲。13 件の指摘を 0 件にした。`pinnedPromptTest.cc` は 2 回目の読み取りと判定を Act_2 と Assert_2 に分けた。Linux で 4 ディレクトリ 206 件が成功し、エビデンスの差分はコメントと見出しだけ。未確認: Windows、CI。確認方法: 4.7 と同じ)
+    - ⚠️ 4.6. cplat: T-11 (hashtable) と T-12 (filter slot) の振り分け (BL-005。agy が振り分け、GPT-6.3-Astra が残作業を仕上げた。Linux で新設の 12 ディレクトリ 324 件 (既存 300 件と補足 24 件) が成功し、`.warn` なし。既存 300 件の results.md が一致。11 ソースの実行行の欠落 0。TEST_SRCS の重複と本番の .c の取り込みは対象の範囲で 0 件。範囲の外の pinnedPromptTest の本番の .c の取り込みを [BL-002](261219-porter-test-layout-backlog.md#bl-002-cplat-の-pinnedprompttest-が本番の-c-を-include-し-define-で関数を改名している) に記録。Windows は、filterDescribeTest のリンクと hashtableKeyTest の警告を直した後に 12 ディレクトリ 324 件が成功。未確認: CI。確認方法: CI の結果を見る)
+    - ⚠️ 4.7. testfw: `exportCheckTest/` と `testPortTest/` の移動、例外の明記 (BL-006) (GPT-6.3-Astra に 4.8 と一緒に委譲。`--dangerously-bypass-approvals-and-sandbox` で起動。`test/src/integration/` へ移し、Linux で 4 ディレクトリ 26 件が変更前と同じ件数とテスト名で成功、`.warn` なし。旧ディレクトリの参照は 0 件。`mockSystemdTest` と `mockInstanceTest` の `makepart.mk` に理由を書き、how-to-test.md の例外の説明に例として加えた。Windows のビルドとテストは成功。未確認: CI。確認方法: CI の結果を見る)
+    - ⚠️ 4.8. 表記の指摘の 4 ファイルの修正 (BL-007) (GPT-6.3-Astra に 4.7 と一緒に委譲。13 件の指摘を 0 件にした。`pinnedPromptTest.cc` は 2 回目の読み取りと判定を Act_2 と Assert_2 に分けた。Linux で 4 ディレクトリ 206 件が成功し、エビデンスの差分はコメントと見出しだけ。Windows のビルドとテストは成功。未確認: CI。確認方法: CI の結果を見る)
     - ✅ 4.9. `framework/testfw/docs/how-to-test.md` への原則の反映 (GPT-6.3-Astra に委譲。`--dangerously-bypass-approvals-and-sandbox` で起動。「主な確認点に基づいて単体テストの配置先を決める」と「複数のテスト ディレクトリで使う補助ソースと生成物を親で共有する」の 2 節を新設。範囲の外の 1 行の書き換えを戻し、生成の伝え方を実装に合わせて直した。text_style_jp.py の指摘なし)
-    - 🔁️ 4.10. 受入条件 AC-01 から AC-07 の確認 (Windows 側の確認を含む) (AC-02 から AC-04 は各項目で確認済み。AC-05 は全テスト ディレクトリの走査で、重複は BL-001 の `file_id.c` だけ。ほかに同じファイル名で見つかったものは、別の app の別のソースか、how-to-test.md の例外 (統合テストでの OS の mock の注入、mock ライブラリの試験の補助ソース) に当たる。AC-06 は 4.2、AC-07 は 4.8 で確認済み。残り: AC-01 の Windows (4.6 から 4.8)) ← **CURRENT**
-    - ⏸️ 4.11. CI (AC-08)
+    - ✅ 4.10. 受入条件 AC-01 から AC-07 の確認 (Windows 側の確認を含む) (AC-02 から AC-04 は各項目で確認済み。AC-05 は全テスト ディレクトリの走査で、重複は BL-001 の `file_id.c` だけ。ほかに同じファイル名で見つかったものは、別の app の別のソースか、how-to-test.md の例外 (統合テストでの OS の mock の注入、mock ライブラリの試験の補助ソース) に当たる。AC-06 は 4.2、AC-07 は 4.8 で確認済み。AC-01 は 4.1 から 4.8 のすべてのディレクトリが Linux と Windows で成功)
+    - 🔁️ 4.11. CI (AC-08) ← **CURRENT**
     - ⏸️ 4.12. 簡易 ADR の最終確認、backlog の整理、対策元の 261205 の backlog の最終状態の記録
 - ⏸️ 5. 成果物の承認の受付 (第 3 ゲート。全案件の完了時に一覧で提示)
 
@@ -120,6 +120,7 @@
 | 2026-12-20 06:00 | 4.9 の完了 | how-to-test.md に配置の原則の 2 節を足しました |
 | 2026-12-20 06:05 | 4.10 の着手 | 全テスト ディレクトリの `TEST_SRCS` を走査し、AC-05 を確かめました。規則の例外に当たらない重複は BL-001 の 1 件だけでした |
 | 2026-12-20 06:20 | 4.6 の Windows の結果と修正 | Windows 側のセッションの確認で、12 ディレクトリのうち 11 が成功しました (310 件)。filterDescribeTest は、どの .cc も `mock_cplat.h` を取り込まないため MSVC で mock_cplat の実体がリンクに入らず、未解決の外部参照で失敗しました。hashtableKeyTest は `strcpy` で C4996 の警告が出ました。`mock_cplat.h` の取り込みと `memcpy` への置き換えで直し、Linux で両ディレクトリが成功しました。ルート 06989d8c の CI では Windows の porter のジョブが成功し、4.1 の追加の修正を CI でも確かめました (Windows の cplat のテストのジョブは、ツールの導入の段の一過性の失敗で、後続の CI で確かめます) |
+| 2026-12-20 06:50 | 4.6 から 4.8 の Windows の確認、4.10 の完了 | Windows 側のセッションが、直した 2 ディレクトリと 4.7、4.8 の 9 ディレクトリを実行し、すべて成功しました (警告と内容のある `.warn` なし。sysStatTest と pinnedPromptTest の件数の差は、OS ごとの条件で分けたテストによる)。ユーザーの許可を得て、Windows の作業ツリーに残った前のテスト ディレクトリのビルドの出力 12 か所を削除しました。AC-01 から AC-07 を満たしたため 4.10 を完了にし、CI の確認 (4.11) を待ちます |
 
 ## 反映と検証の記録
 
@@ -134,6 +135,6 @@ Table: 反映と検証の記録
 | 4.5 | `app/cplat/test/src/libcplatTest/` の net/socketTest と新設の socketWatchTest (共有の socketTestSupport.h)、clock/localTimeTest と新設の clockLocalRulesTest (共有の localTimeTestSupport.h)、calendarTest の補足、runtime/symLoaderInitTest、symLoaderResolveTest、symLoaderDisposeTest、service/serviceLinuxTest と新設の serviceLinuxEventsTest (親の service/ に共有のヘッダー) | Linux: 10 ディレクトリが成功、`.warn` なし。results.md は一致 221 件、分割 6 件、Linux 未実行 (Windows 専用) 19 件、予期しない差異 0。12 ソースの実行行の欠落 0。対象の範囲で TEST_SRCS の重複なし | CI |
 | 4.1 の追加 | `app/porter/test/src/libporter/potrRecvThreadTest/potrRecvThreadTest.cc` の `n1_creates_peer_when_slow_peer_reject_expired` に、`thread_recv_slot_init_peer` の既定の動作を追加 | Windows の再実行で、mock の既定の動作 (何もしない) により初期化されないスロットを読み、アクセス違反で毎回失敗していた。Linux で 20 件成功 | CI |
 | 4.1 から 4.5 の Windows | 4.1 から 4.5 の 28 ディレクトリと `mock_porter` | Windows (cl、ルート 91a28c87 以降): porter 7 ディレクトリ 153 件、string-catalog-sample 9 ディレクトリ 42 件、struct-meta 3 ディレクトリ 12 件、cplat 8 ディレクトリ 130 件がすべて成功。警告と内容のある `.warn` なし。socketWatchTest のリンク、`startup_reports_winsock_buffer_exhaustion`、`windows_round_trips_known_utc` が成功し、symLoader の 3 ディレクトリで SEH は 0 件 | CI |
-| 4.6 | `app/cplat/test/src/libcplatTest/hashtable/` の新設の hashtableArenaTest、hashtableCreateTest、hashtableGrowTest、hashtableKeyTest、hashtableLayoutTest、hashtableModifyTest、hashtableQueryTest、hashtableValidateTest と共有の `support/hashtable_inject.c`。`string_catalog/` の新設の filterDescribeTest、filterSlotTest、filterSourceTest、filterTestTraceTest と共有の `filter_test_support/` (生成は親の makepart.mk で 1 回)。hashtableTest と stringCatalogFilterSlotTest は削除 | Linux: 324 件成功 (既存 300 件、補足 24 件)、`.warn` なし。既存 300 件の results.md が一致。11 ソースの実行行の欠落 0 (filter_test_trace.c は今回から計測)。TEST_SRCS の重複と本番の .c の取り込みは対象の範囲で 0 件 | Windows、CI |
-| 4.7 | `framework/testfw/test/src/integration/` (新設の makefile、移した exportCheckTest と testPortTest)、`mockSystemdTest/makepart.mk`、`mockInstanceTest/makepart.mk`、`docs/how-to-test.md` の例外の例 | Linux: 26 件成功 (移す前と同じ件数とテスト名)、`.warn` なし | Windows、CI |
-| 4.8 | `sysStatMakedirsTest.cc`、`porter-config-checkTest.cc`、`potrAuthTest.cc`、`pinnedPromptTest.cc` | Linux: text_style_jp.py の指摘 13 件が 0 件。206 件成功、`.warn` なし。エビデンスの差分はコメントと見出しだけ | Windows、CI |
+| 4.6 | `app/cplat/test/src/libcplatTest/hashtable/` の新設の hashtableArenaTest、hashtableCreateTest、hashtableGrowTest、hashtableKeyTest、hashtableLayoutTest、hashtableModifyTest、hashtableQueryTest、hashtableValidateTest と共有の `support/hashtable_inject.c`。`string_catalog/` の新設の filterDescribeTest、filterSlotTest、filterSourceTest、filterTestTraceTest と共有の `filter_test_support/` (生成は親の makepart.mk で 1 回)。hashtableTest と stringCatalogFilterSlotTest は削除 | Linux: 324 件成功 (既存 300 件、補足 24 件)、`.warn` なし。既存 300 件の results.md が一致。11 ソースの実行行の欠落 0 (filter_test_trace.c は今回から計測)。TEST_SRCS の重複と本番の .c の取り込みは対象の範囲で 0 件 | CI |
+| 4.7 | `framework/testfw/test/src/integration/` (新設の makefile、移した exportCheckTest と testPortTest)、`mockSystemdTest/makepart.mk`、`mockInstanceTest/makepart.mk`、`docs/how-to-test.md` の例外の例 | Linux: 26 件成功 (移す前と同じ件数とテスト名)、`.warn` なし | CI |
+| 4.8 | `sysStatMakedirsTest.cc`、`porter-config-checkTest.cc`、`potrAuthTest.cc`、`pinnedPromptTest.cc` | Linux: text_style_jp.py の指摘 13 件が 0 件。206 件成功、`.warn` なし。エビデンスの差分はコメントと見出しだけ | CI |
