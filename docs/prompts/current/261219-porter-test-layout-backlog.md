@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-20 02:05:42 JST
+最終更新日時: 2026-12-20 05:10:00 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261219-porter-test-layout-overview.md`、`261219-porter-test-layout-design.md`、`261219-porter-test-layout-discussion.md`、`261219-porter-test-layout-lightadr.md` (削除あり)
@@ -22,6 +22,7 @@
 | 課題 ID | 題名 | 区分 | 優先度 / 影響度 | 状態 |
 | --- | --- | --- | --- | --- |
 | BL-001 | cplat の file_id.c を 3 つのテスト ディレクトリが TEST_SRCS に指定している | 作業中摘出 | 低 | 未着手 |
+| BL-002 | cplat の pinnedPromptTest が本番の .c を #include し、#define で関数を改名している | 作業中摘出 | 中 | 未着手 |
 
 ## BL-001 cplat の file_id.c を 3 つのテスト ディレクトリが TEST_SRCS に指定している
 
@@ -44,3 +45,26 @@
 ### 推奨される対応策
 
 - 3 つのディレクトリのテストの主な確認点を調べ、`file_id.c` を試験するテストを `fileIdTest` に集めます。`fileTest` と `pathIdentityTest` では `file_id.c` を `ADD_SRCS` に移し、計測から外れる行は `fileIdTest` の補足のテストで補います。
+
+## BL-002 cplat の pinnedPromptTest が本番の .c を #include し、#define で関数を改名している
+
+### 概要と問題点
+
+- **現状の事象**: `app/cplat/test/src/libcplatTest/prompt/pinnedPromptTest/promptPlatformFake.c` が、`prod/libsrc/cplat/prompt/` の `prompt_platform.c`、`prompt_linux.c`、`prompt_windows.c` を `#include` し、その前に `#define prompt_platform_enter_raw dependency_enter_raw` などで関数を改名して取り込んでいます。
+- **本来あるべき姿**: テストのソースは本番の .c を取り込まず、依存先の状態はテストの中の代わりの実装 (mock の `ON_CALL(...).WillByDefault(Invoke(...))` など) で再現します。依存の実装が必要なら `ADD_SRCS` で取り込みます。
+
+### 経緯と見送り理由
+
+- **摘出契機**: WBS 4.6 (cplat の T-11、T-12 の振り分け) の受入条件の走査で、委譲先のエージェントが app/cplat/test 全体を調べて見つけました。
+- **今回の見送り理由**: 最終仕様の振り分けの対象 (T-01 から T-19) に含まれず、prompt の 3 本のソースの試験の場所と代わりの実装の形を、別に決める必要があるためです。
+- **継続作業での経緯と対処**: なし。
+
+### 影響範囲とリスク
+
+- 改名した本番のコードがテストの翻訳単位に入るため、本番のソースのカバレッジが、そのソースを `TEST_SRCS` に指定したディレクトリとは別の場所で計測されます。
+- 本番のソースの変更 (関数の追加や static の変更) で、改名の `#define` が合わなくなり、テストだけが壊れます。
+
+### 推奨される対応策
+
+- `prompt_platform.c`、`prompt_linux.c`、`prompt_windows.c` のテストの場所を決め、`pinnedPromptTest` では mock_cplat またはテストの中の代わりの実装で端末の操作を再現する形に改めます。
+- 改めた後、`app/cplat/test` 全体で本番の .c の `#include` が 0 件であることを走査で確かめます (`_IN_TEST_SRC` の条件で囲まれた `.inject.c` の取り込みは、testfw の差し込みの仕組みのため対象外)。

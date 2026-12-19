@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-20 03:26:00 JST
+最終更新日時: 2026-12-20 05:10:00 JST
 最終更新エージェント: claude code (Opus 5.5、セッション c-mod-main-wsl)
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-backlog.md` (対策元の残課題一覧 BL-001、BL-002)、`261219-porter-service-reorganization-overview.md` (同調する案件)
@@ -45,7 +45,7 @@
     - ⚠️ 4.3. string-catalog-sample: T-10、T-16、T-17 の振り分けと補足のテスト (BL-003。Linux で 9 ディレクトリ 42 件が成功し、AC-02 から AC-05 を確認済み。Windows のビルドとテストは成功。未確認: CI。確認方法: CI の結果を見る)
     - ⚠️ 4.4. struct-meta: T-18 の振り分けと `validateTest/` の新設 (BL-003。Linux で 3 ディレクトリ 12 件が成功し、AC-02 から AC-05 を確認済み。Windows のビルドとテストは成功。未確認: CI。確認方法: CI の結果を見る)
     - ⚠️ 4.5. cplat: T-01、T-02、T-05/T-06、T-08 の振り分け (BL-005。GPT-6.3-Astra が利用の上限で止まり、agy が引き継いで完了。Linux で 10 ディレクトリが成功し、AC-02 から AC-05 を確認済み。AC-05 の走査で、対象外の `crt/file_id.c` の重複が見つかり [BL-001](261219-porter-test-layout-backlog.md#bl-001-cplat-の-file_idc-を-3-つのテスト-ディレクトリが-test_srcs-に指定している) に記録。Windows のビルドとテストは成功。未確認: CI。確認方法: CI の結果を見る)
-    - 🔁️ 4.6. cplat: T-11 (hashtable) と T-12 (filter slot) の振り分け (BL-005。GPT-6.3-Astra が利用の上限のため agy に委譲) ← **CURRENT**
+    - ⚠️ 4.6. cplat: T-11 (hashtable) と T-12 (filter slot) の振り分け (BL-005。agy が振り分け、GPT-6.3-Astra が残作業を仕上げた。Linux で新設の 12 ディレクトリ 324 件 (既存 300 件と補足 24 件) が成功し、`.warn` なし。既存 300 件の results.md が一致。11 ソースの実行行の欠落 0。TEST_SRCS の重複と本番の .c の取り込みは対象の範囲で 0 件。範囲の外の pinnedPromptTest の本番の .c の取り込みを [BL-002](261219-porter-test-layout-backlog.md#bl-002-cplat-の-pinnedprompttest-が本番の-c-を-include-し-define-で関数を改名している) に記録。未確認: Windows のビルドとテスト、CI。確認方法: Windows 側のセッションに依頼し、CI の結果を見る)
     - ⏸️ 4.7. testfw: `exportCheckTest/` と `testPortTest/` の移動、例外の明記 (BL-006)
     - ⏸️ 4.8. 表記の指摘の 4 ファイルの修正 (BL-007)
     - ⏸️ 4.9. `framework/testfw/docs/how-to-test.md` への原則の反映
@@ -113,6 +113,8 @@
 | 2026-12-19 22:23 | 最終仕様の作成 | 合意版 4 から最終仕様を作成しました。受入条件は AC-01 から AC-08 です。第 2 ゲートの承認を依頼します |
 | 2026-12-19 22:45 | 第 2 ゲートの通過 | ユーザーが最終仕様を承認しました。委譲の順序は GPT-6.3-Astra (codex)、agy、kiro-cli、最後に Opus と Fable とし、Windows 側のセッションにも共有して進めます |
 | 2026-12-20 03:25 | 4.1 から 4.5 の Windows の確認 | Windows 側のセッションが、`mock_porter` の make と、28 ディレクトリの make と make test を直列に実行しました (02:05 から 03:24)。すべて終了コード 0 で失敗は 0 件、コンパイルの警告と内容のある `.warn` はありませんでした。4.1 の追加の修正をした `potrRecvThreadTest` も 20 件すべて成功しました。残る未確認は CI です |
+| 2026-12-20 04:30 | 4.6 の残作業の委譲 | agy の作業が終わりました。T-11 の 179 件と T-12 の 121 件は欠落なく 12 ディレクトリへ移りましたが、内容のある `.warn` 11 件、hashtable_validate.c、filter_slot.c、hashtable_modify.c、hashtable_query.c の実行行の欠落、テストのコメントの指摘 6 件が残りました。利用の上限が戻った GPT-6.3-Astra に残作業を委譲しました |
+| 2026-12-20 05:10 | 4.6 の Linux の完了 | GPT-6.3-Astra が残作業を終えました。内容のある `.warn` 11 件を未使用の補助の削除で直し、6 ソースの欠落 35 行を補足のテストで補い、テストのコメントの指摘 6 件を直しました。cplat 2fdc5a61 でコミットしました。範囲の外で見つかった pinnedPromptTest の本番の .c の取り込みを BL-002 に記録しました |
 
 ## 反映と検証の記録
 
@@ -127,3 +129,4 @@ Table: 反映と検証の記録
 | 4.5 | `app/cplat/test/src/libcplatTest/` の net/socketTest と新設の socketWatchTest (共有の socketTestSupport.h)、clock/localTimeTest と新設の clockLocalRulesTest (共有の localTimeTestSupport.h)、calendarTest の補足、runtime/symLoaderInitTest、symLoaderResolveTest、symLoaderDisposeTest、service/serviceLinuxTest と新設の serviceLinuxEventsTest (親の service/ に共有のヘッダー) | Linux: 10 ディレクトリが成功、`.warn` なし。results.md は一致 221 件、分割 6 件、Linux 未実行 (Windows 専用) 19 件、予期しない差異 0。12 ソースの実行行の欠落 0。対象の範囲で TEST_SRCS の重複なし | CI |
 | 4.1 の追加 | `app/porter/test/src/libporter/potrRecvThreadTest/potrRecvThreadTest.cc` の `n1_creates_peer_when_slow_peer_reject_expired` に、`thread_recv_slot_init_peer` の既定の動作を追加 | Windows の再実行で、mock の既定の動作 (何もしない) により初期化されないスロットを読み、アクセス違反で毎回失敗していた。Linux で 20 件成功 | CI |
 | 4.1 から 4.5 の Windows | 4.1 から 4.5 の 28 ディレクトリと `mock_porter` | Windows (cl、ルート 91a28c87 以降): porter 7 ディレクトリ 153 件、string-catalog-sample 9 ディレクトリ 42 件、struct-meta 3 ディレクトリ 12 件、cplat 8 ディレクトリ 130 件がすべて成功。警告と内容のある `.warn` なし。socketWatchTest のリンク、`startup_reports_winsock_buffer_exhaustion`、`windows_round_trips_known_utc` が成功し、symLoader の 3 ディレクトリで SEH は 0 件 | CI |
+| 4.6 | `app/cplat/test/src/libcplatTest/hashtable/` の新設の hashtableArenaTest、hashtableCreateTest、hashtableGrowTest、hashtableKeyTest、hashtableLayoutTest、hashtableModifyTest、hashtableQueryTest、hashtableValidateTest と共有の `support/hashtable_inject.c`。`string_catalog/` の新設の filterDescribeTest、filterSlotTest、filterSourceTest、filterTestTraceTest と共有の `filter_test_support/` (生成は親の makepart.mk で 1 回)。hashtableTest と stringCatalogFilterSlotTest は削除 | Linux: 324 件成功 (既存 300 件、補足 24 件)、`.warn` なし。既存 300 件の results.md が一致。11 ソースの実行行の欠落 0 (filter_test_trace.c は今回から計測)。TEST_SRCS の重複と本番の .c の取り込みは対象の範囲で 0 件 | Windows、CI |
