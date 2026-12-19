@@ -95,7 +95,7 @@
 | [Q-016](261219-porter-service-reorganization-discussion.md#q-016-送信者の識別方法とパケット形式) | 送信者の識別方法とパケット形式 | 解決済み | Q-001、Q-015、Q-017、Q-018、Q-020、Q-031 | [LADR-006](261219-porter-service-reorganization-lightadr.md#ladr-006-送信者の識別) |
 | [Q-017](261219-porter-service-reorganization-discussion.md#q-017-自局から戻ったデータの除外方法) | 自局から戻ったデータの除外方法 | 解決済み | Q-016、Q-018、Q-033 | [LADR-006](261219-porter-service-reorganization-lightadr.md#ladr-006-送信者の識別) |
 | [Q-018](261219-porter-service-reorganization-discussion.md#q-018-同一ホストの複数参加者の対応範囲) | 同一ホストの複数参加者の対応範囲 | 解決済み | Q-016、Q-027、Q-033、Q-038 | [LADR-006](261219-porter-service-reorganization-lightadr.md#ladr-006-送信者の識別) |
-| [Q-019](261219-porter-service-reorganization-discussion.md#q-019-udp-ユニキャスト-group-の動的な加入) | UDP ユニキャスト GROUP の動的な加入 | 未解決 | Q-013、Q-020、Q-035 | 未反映 |
+| [Q-019](261219-porter-service-reorganization-discussion.md#q-019-udp-ユニキャスト-group-の動的な加入) | UDP ユニキャスト GROUP の動的な加入 | 未解決 | Q-013、Q-020、Q-035、Q-040〜Q-045 | 未反映 |
 | [Q-020](261219-porter-service-reorganization-discussion.md#q-020-マルチキャストとブロードキャストの-group-の参加者の列挙) | マルチキャストとブロードキャストの GROUP の参加者の列挙 | 解決済み | Q-013、Q-015、Q-016、Q-019 | [LADR-004](261219-porter-service-reorganization-lightadr.md#ladr-004-group-の設定の書式) |
 | [Q-021](261219-porter-service-reorganization-discussion.md#q-021-片方向の種別に渡した-peer_id-の扱い) | 片方向の種別に渡した peer_id の扱い | 未回答 | Q-022 | 未反映 |
 | [Q-022](261219-porter-service-reorganization-discussion.md#q-022-共通宛先の-group-で個別送信を拒否する戻り値) | 共通宛先の GROUP で個別送信を拒否する戻り値 | 未回答 | Q-021 | 未反映 |
