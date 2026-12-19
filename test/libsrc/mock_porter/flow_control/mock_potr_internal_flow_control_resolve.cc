@@ -10,10 +10,10 @@ MOCK_WEAK_IMPL(int, potr_internal_flow_control_resolve, const potr_service_def *
                potr_internal_flow_control_config *config)
 {
     int mock_ret = 0;
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret =
-            _mock_porter->potr_internal_flow_control_resolve(service, global, role, effective_health_interval, config);
+            mock_call->potr_internal_flow_control_resolve(service, global, role, effective_health_interval, config);
     }
     return mock_ret;
 }

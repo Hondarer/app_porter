@@ -8,9 +8,9 @@
 MOCK_WEAK_IMPL(int, potr_internal_tcp_announce_ping_state_locked, potr_context *ctx, int path_idx)
 {
     int mock_ret = 0;
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        mock_ret = _mock_porter->potr_internal_tcp_announce_ping_state_locked(ctx, path_idx);
+        mock_ret = mock_call->potr_internal_tcp_announce_ping_state_locked(ctx, path_idx);
     }
     return mock_ret;
 }

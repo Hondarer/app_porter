@@ -7,8 +7,8 @@
 
 MOCK_WEAK_IMPL(void, potr_internal_flow_control_on_peer_freed, potr_context *ctx, potr_peer_id peer_id)
 {
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        _mock_porter->potr_internal_flow_control_on_peer_freed(ctx, peer_id);
+        mock_call->potr_internal_flow_control_on_peer_freed(ctx, peer_id);
     }
 }

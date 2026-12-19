@@ -8,9 +8,9 @@
 MOCK_WEAK_IMPL(size_t, potr_internal_packet_wire_size, const potr_packet *packet)
 {
     size_t mock_ret = 0;
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        mock_ret = _mock_porter->potr_internal_packet_wire_size(packet);
+        mock_ret = mock_call->potr_internal_packet_wire_size(packet);
     }
     return mock_ret;
 }

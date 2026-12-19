@@ -9,9 +9,9 @@ MOCK_WEAK_IMPL(thread_recv_fin_result, thread_recv_fin_on_packet, thread_recv_sl
                uint32_t *fin_target_seq_out)
 {
     thread_recv_fin_result mock_ret = THREAD_RECV_FIN_IGNORED;
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        mock_ret = _mock_porter->thread_recv_fin_on_packet(slot, pkt, fin_target_seq_out);
+        mock_ret = mock_call->thread_recv_fin_on_packet(slot, pkt, fin_target_seq_out);
     }
     return mock_ret;
 }

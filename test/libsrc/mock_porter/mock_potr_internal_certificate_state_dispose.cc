@@ -8,8 +8,8 @@
 
 MOCK_WEAK_IMPL(void, potr_internal_certificate_state_dispose, potr_internal_certificate_state *state)
 {
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        _mock_porter->potr_internal_certificate_state_dispose(state);
+        mock_call->potr_internal_certificate_state_dispose(state);
     }
 }

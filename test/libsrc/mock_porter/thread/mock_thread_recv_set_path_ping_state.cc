@@ -8,9 +8,9 @@
 MOCK_WEAK_IMPL(int, thread_recv_set_path_ping_state, cplat_atomic_u8 *state, potr_ping_state next_state)
 {
     int mock_ret = 0;
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        mock_ret = _mock_porter->thread_recv_set_path_ping_state(state, next_state);
+        mock_ret = mock_call->thread_recv_set_path_ping_state(state, next_state);
     }
     return mock_ret;
 }

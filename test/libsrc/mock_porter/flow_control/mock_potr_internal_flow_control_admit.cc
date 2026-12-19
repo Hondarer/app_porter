@@ -9,9 +9,9 @@ MOCK_WEAK_IMPL(int, potr_internal_flow_control_admit, potr_context *ctx, potr_pe
                const cplat_utc_time *session_ts, size_t size)
 {
     int mock_ret = 0;
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        mock_ret = _mock_porter->potr_internal_flow_control_admit(ctx, peer_id, session_id, session_ts, size);
+        mock_ret = mock_call->potr_internal_flow_control_admit(ctx, peer_id, session_id, session_ts, size);
     }
     return mock_ret;
 }

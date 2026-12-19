@@ -7,8 +7,8 @@
 
 MOCK_WEAK_IMPL(void, thread_recv_apply_remote_path_ping_state, uint8_t *dst, const uint8_t *src, size_t count)
 {
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        _mock_porter->thread_recv_apply_remote_path_ping_state(dst, src, count);
+        mock_call->thread_recv_apply_remote_path_ping_state(dst, src, count);
     }
 }

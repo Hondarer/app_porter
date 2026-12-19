@@ -7,8 +7,8 @@
 
 MOCK_WEAK_IMPL(void, thread_recv_fin_fire, thread_recv_slot *slot, uint32_t fin_target_seq)
 {
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        _mock_porter->thread_recv_fin_fire(slot, fin_target_seq);
+        mock_call->thread_recv_fin_fire(slot, fin_target_seq);
     }
 }

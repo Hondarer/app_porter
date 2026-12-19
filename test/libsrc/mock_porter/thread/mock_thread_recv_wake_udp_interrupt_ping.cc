@@ -7,8 +7,8 @@
 
 MOCK_WEAK_IMPL(void, thread_recv_wake_udp_interrupt_ping, potr_context *ctx, int state_changed)
 {
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        _mock_porter->thread_recv_wake_udp_interrupt_ping(ctx, state_changed);
+        mock_call->thread_recv_wake_udp_interrupt_ping(ctx, state_changed);
     }
 }

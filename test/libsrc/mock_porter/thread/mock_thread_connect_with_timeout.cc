@@ -9,9 +9,9 @@ MOCK_WEAK_IMPL(cplat_socket, thread_connect_with_timeout, potr_context *ctx, int
                cplat_socket_wait_cancel *cancel, cplat_socket_watch **watch_out)
 {
     cplat_socket mock_ret = CPLAT_INVALID_SOCKET;
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        mock_ret = _mock_porter->thread_connect_with_timeout(ctx, path_idx, cancel, watch_out);
+        mock_ret = mock_call->thread_connect_with_timeout(ctx, path_idx, cancel, watch_out);
     }
     return mock_ret;
 }

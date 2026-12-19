@@ -8,8 +8,8 @@
 
 MOCK_WEAK_IMPL(void, potr_internal_certificate_dispose, potr_context *ctx)
 {
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        _mock_porter->potr_internal_certificate_dispose(ctx);
+        mock_call->potr_internal_certificate_dispose(ctx);
     }
 }

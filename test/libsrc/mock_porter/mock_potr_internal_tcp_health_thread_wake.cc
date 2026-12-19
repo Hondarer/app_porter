@@ -7,8 +7,8 @@
 
 MOCK_WEAK_IMPL(void, potr_internal_tcp_health_thread_wake, potr_context *ctx, int path_idx)
 {
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        _mock_porter->potr_internal_tcp_health_thread_wake(ctx, path_idx);
+        mock_call->potr_internal_tcp_health_thread_wake(ctx, path_idx);
     }
 }

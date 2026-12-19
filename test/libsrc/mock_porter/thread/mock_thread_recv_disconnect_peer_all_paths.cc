@@ -7,8 +7,8 @@
 
 MOCK_WEAK_IMPL(void, thread_recv_disconnect_peer_all_paths, potr_context *ctx, potr_internal_peer_context *peer)
 {
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        _mock_porter->thread_recv_disconnect_peer_all_paths(ctx, peer);
+        mock_call->thread_recv_disconnect_peer_all_paths(ctx, peer);
     }
 }

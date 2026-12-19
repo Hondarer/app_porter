@@ -11,9 +11,9 @@ MOCK_WEAK_IMPL(int, api_service_open_validated, const potr_global_config *global
 {
     int mock_ret = POTR_OK;
 
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        mock_ret = _mock_porter->api_service_open_validated(global, service, role, callback, handle, trace_config_path);
+        mock_ret = mock_call->api_service_open_validated(global, service, role, callback, handle, trace_config_path);
     }
 
     return mock_ret;

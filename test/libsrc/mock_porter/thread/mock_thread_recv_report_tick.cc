@@ -10,9 +10,9 @@
 MOCK_WEAK_IMPL(int, thread_recv_report_tick, potr_context *ctx, cplat_monotonic_time now)
 {
     int mock_ret = POTR_OK;
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        mock_ret = _mock_porter->thread_recv_report_tick(ctx, now);
+        mock_ret = mock_call->thread_recv_report_tick(ctx, now);
     }
     return mock_ret;
 }

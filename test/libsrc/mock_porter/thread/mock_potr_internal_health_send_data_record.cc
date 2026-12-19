@@ -8,8 +8,8 @@
 MOCK_WEAK_IMPL(void, potr_internal_health_send_data_record, potr_context *ctx, int path_idx,
                cplat_monotonic_time sent_at)
 {
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        _mock_porter->potr_internal_health_send_data_record(ctx, path_idx, sent_at);
+        mock_call->potr_internal_health_send_data_record(ctx, path_idx, sent_at);
     }
 }

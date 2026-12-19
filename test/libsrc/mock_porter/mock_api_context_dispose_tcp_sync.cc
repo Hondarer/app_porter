@@ -7,8 +7,8 @@
 
 MOCK_WEAK_IMPL(void, api_context_dispose_tcp_sync, potr_context *ctx)
 {
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        _mock_porter->api_context_dispose_tcp_sync(ctx);
+        mock_call->api_context_dispose_tcp_sync(ctx);
     }
 }

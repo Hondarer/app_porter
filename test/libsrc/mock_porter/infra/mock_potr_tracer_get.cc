@@ -11,9 +11,9 @@ MOCK_WEAK_IMPL(cplat_tracer *, potr_tracer_get, void)
 {
     cplat_tracer *mock_ret = nullptr;
 
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        mock_ret = _mock_porter->potr_tracer_get();
+        mock_ret = mock_call->potr_tracer_get();
     }
 
     if (getTraceLevel() > TRACE_NONE)

@@ -7,8 +7,8 @@
 
 MOCK_WEAK_IMPL(void, thread_recv_fin_on_ack, potr_context *ctx, uint32_t ack_num)
 {
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        _mock_porter->thread_recv_fin_on_ack(ctx, ack_num);
+        mock_call->thread_recv_fin_on_ack(ctx, ack_num);
     }
 }

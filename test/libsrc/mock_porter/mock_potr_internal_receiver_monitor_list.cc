@@ -10,9 +10,9 @@ MOCK_WEAK_IMPL(size_t, potr_internal_receiver_monitor_list, potr_context *ctx, c
                potr_internal_packet_session_hdr *list, size_t capacity, int *changed)
 {
     size_t mock_ret = 0U;
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        mock_ret = _mock_porter->potr_internal_receiver_monitor_list(ctx, now, list, capacity, changed);
+        mock_ret = mock_call->potr_internal_receiver_monitor_list(ctx, now, list, capacity, changed);
     }
     return mock_ret;
 }

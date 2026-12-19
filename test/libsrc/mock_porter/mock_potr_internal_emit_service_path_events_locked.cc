@@ -8,8 +8,8 @@
 MOCK_WEAK_IMPL(void, potr_internal_emit_service_path_events_locked, potr_context *ctx,
                const potr_internal_prepared_path_events *prepared)
 {
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        _mock_porter->potr_internal_emit_service_path_events_locked(ctx, prepared);
+        mock_call->potr_internal_emit_service_path_events_locked(ctx, prepared);
     }
 }

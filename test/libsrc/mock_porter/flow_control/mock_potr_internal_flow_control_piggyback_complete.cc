@@ -8,8 +8,8 @@
 MOCK_WEAK_IMPL(void, potr_internal_flow_control_piggyback_complete, potr_context *ctx, potr_peer_id peer_id,
                uint32_t send_limit, int sent)
 {
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        _mock_porter->potr_internal_flow_control_piggyback_complete(ctx, peer_id, send_limit, sent);
+        mock_call->potr_internal_flow_control_piggyback_complete(ctx, peer_id, send_limit, sent);
     }
 }

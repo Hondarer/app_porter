@@ -7,8 +7,8 @@
 
 MOCK_WEAK_IMPL(void, thread_recv_slot_deliver_payload_elem, thread_recv_slot *slot, const potr_packet *elem)
 {
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        _mock_porter->thread_recv_slot_deliver_payload_elem(slot, elem);
+        mock_call->thread_recv_slot_deliver_payload_elem(slot, elem);
     }
 }

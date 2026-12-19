@@ -7,8 +7,8 @@
 
 MOCK_WEAK_IMPL(void, potr_internal_tcp_conn_request_close, potr_context *ctx, int path_idx, uint64_t generation)
 {
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        _mock_porter->potr_internal_tcp_conn_request_close(ctx, path_idx, generation);
+        mock_call->potr_internal_tcp_conn_request_close(ctx, path_idx, generation);
     }
 }

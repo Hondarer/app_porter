@@ -10,9 +10,9 @@ MOCK_WEAK_IMPL(int, potr_internal_packet_build_flow_control, potr_packet *packet
                uint32_t send_limit)
 {
     int mock_ret = 0;
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        mock_ret = _mock_porter->potr_internal_packet_build_flow_control(packet, shdr, payload, state, send_limit);
+        mock_ret = mock_call->potr_internal_packet_build_flow_control(packet, shdr, payload, state, send_limit);
     }
     return mock_ret;
 }

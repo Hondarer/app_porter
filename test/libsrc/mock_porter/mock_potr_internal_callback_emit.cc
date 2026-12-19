@@ -8,8 +8,8 @@
 MOCK_WEAK_IMPL(void, potr_internal_callback_emit, potr_context *ctx, potr_peer_id peer_id, potr_event event,
                const void *data, size_t size)
 {
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        _mock_porter->potr_internal_callback_emit(ctx, peer_id, event, data, size);
+        mock_call->potr_internal_callback_emit(ctx, peer_id, event, data, size);
     }
 }

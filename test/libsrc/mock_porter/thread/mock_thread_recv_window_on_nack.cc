@@ -7,8 +7,8 @@
 
 MOCK_WEAK_IMPL(void, thread_recv_window_on_nack, thread_recv_slot *slot, const potr_packet *pkt)
 {
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        _mock_porter->thread_recv_window_on_nack(slot, pkt);
+        mock_call->thread_recv_window_on_nack(slot, pkt);
     }
 }

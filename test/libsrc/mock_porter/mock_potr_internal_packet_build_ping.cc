@@ -9,10 +9,10 @@ MOCK_WEAK_IMPL(int, potr_internal_packet_build_ping, potr_packet *packet, const 
                uint32_t seq_num, const uint8_t *health_payload, uint16_t health_payload_size)
 {
     int mock_ret = 0;
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret =
-            _mock_porter->potr_internal_packet_build_ping(packet, shdr, seq_num, health_payload, health_payload_size);
+            mock_call->potr_internal_packet_build_ping(packet, shdr, seq_num, health_payload, health_payload_size);
     }
     return mock_ret;
 }

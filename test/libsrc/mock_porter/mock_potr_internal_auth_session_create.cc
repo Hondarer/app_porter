@@ -10,9 +10,9 @@ MOCK_WEAK_IMPL(int, potr_internal_auth_session_create, const potr_internal_auth_
                potr_internal_auth_session **session_out)
 {
     int mock_ret = 0;
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        mock_ret = _mock_porter->potr_internal_auth_session_create(credentials, role, max_record_size, session_out);
+        mock_ret = mock_call->potr_internal_auth_session_create(credentials, role, max_record_size, session_out);
     }
     return mock_ret;
 }

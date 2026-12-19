@@ -8,9 +8,9 @@
 MOCK_WEAK_IMPL(int, thread_recv_session_adopt, thread_recv_slot *slot, const potr_packet *pkt)
 {
     int mock_ret = 0;
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        mock_ret = _mock_porter->thread_recv_session_adopt(slot, pkt);
+        mock_ret = mock_call->thread_recv_session_adopt(slot, pkt);
     }
     return mock_ret;
 }

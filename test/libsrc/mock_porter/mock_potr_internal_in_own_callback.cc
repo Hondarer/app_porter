@@ -12,9 +12,9 @@ MOCK_WEAK_IMPL(int, potr_internal_in_own_callback, const potr_context *ctx)
 {
     int mock_ret = 0;
 
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        mock_ret = _mock_porter->potr_internal_in_own_callback(ctx);
+        mock_ret = mock_call->potr_internal_in_own_callback(ctx);
     }
 
     if (getTraceLevel() > TRACE_NONE)

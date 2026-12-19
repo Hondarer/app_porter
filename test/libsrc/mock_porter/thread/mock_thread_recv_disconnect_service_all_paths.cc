@@ -7,8 +7,8 @@
 
 MOCK_WEAK_IMPL(void, thread_recv_disconnect_service_all_paths, potr_context *ctx)
 {
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        _mock_porter->thread_recv_disconnect_service_all_paths(ctx);
+        mock_call->thread_recv_disconnect_service_all_paths(ctx);
     }
 }

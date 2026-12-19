@@ -10,9 +10,9 @@
 
 MOCK_WEAK_IMPL(void, potr_internal_peer_send_fin, potr_context *ctx, potr_internal_peer_context *peer)
 {
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        _mock_porter->potr_internal_peer_send_fin(ctx, peer);
+        mock_call->potr_internal_peer_send_fin(ctx, peer);
     }
 
     if (getTraceLevel() > TRACE_NONE)

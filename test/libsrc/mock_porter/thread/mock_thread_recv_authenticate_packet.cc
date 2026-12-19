@@ -9,9 +9,9 @@ MOCK_WEAK_IMPL(int, thread_recv_authenticate_packet, potr_context *ctx, potr_pac
                const char *log_prefix, int path_idx)
 {
     int mock_ret = 0;
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        mock_ret = _mock_porter->thread_recv_authenticate_packet(ctx, pkt, wire_hdr, log_prefix, path_idx);
+        mock_ret = mock_call->thread_recv_authenticate_packet(ctx, pkt, wire_hdr, log_prefix, path_idx);
     }
     return mock_ret;
 }

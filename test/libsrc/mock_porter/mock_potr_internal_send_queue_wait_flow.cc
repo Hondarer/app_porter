@@ -8,8 +8,8 @@
 MOCK_WEAK_IMPL(void, potr_internal_send_queue_wait_flow, potr_internal_send_queue *q, uint64_t *generation,
                cplat_timespan timeout)
 {
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        _mock_porter->potr_internal_send_queue_wait_flow(q, generation, timeout);
+        mock_call->potr_internal_send_queue_wait_flow(q, generation, timeout);
     }
 }

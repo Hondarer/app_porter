@@ -8,8 +8,8 @@
 MOCK_WEAK_IMPL(void, thread_recv_slot_init_peer, thread_recv_slot *slot, potr_context *ctx,
                potr_internal_peer_context *peer)
 {
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        _mock_porter->thread_recv_slot_init_peer(slot, ctx, peer);
+        mock_call->thread_recv_slot_init_peer(slot, ctx, peer);
     }
 }

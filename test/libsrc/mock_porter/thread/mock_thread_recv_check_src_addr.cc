@@ -8,9 +8,9 @@
 MOCK_WEAK_IMPL(int, thread_recv_check_src_addr, const potr_context *ctx, const cplat_ipv4_endpoint *sender)
 {
     int mock_ret = 0;
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        mock_ret = _mock_porter->thread_recv_check_src_addr(ctx, sender);
+        mock_ret = mock_call->thread_recv_check_src_addr(ctx, sender);
     }
     return mock_ret;
 }

@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-19 16:48:01 JST
+最終更新日時: 2026-12-19 17:16:16 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261218-porter-service-reorganization-advisory.md`、`261218-porter-service-reorganization-backlog.md`
@@ -15,7 +15,7 @@
 
 検討 ID: 261219-porter-service-reorganization
 
-検討用 Markdown の版: 7
+検討用 Markdown の版: 8
 
 状態: 検討中
 
@@ -41,8 +41,10 @@
     - ✅ 1.15. 回答検証、簡易 ADR 反映、WBS 見直し (版 6。Q-047 の補足による方針の転換を受けて Q-048 から Q-051 を取り下げ、[Q-053](261219-porter-service-reorganization-discussion.md#q-053-範囲で書いたメンバーの-id-とピアの区別の方法の転換) から [Q-058](261219-porter-service-reorganization-discussion.md#q-058-まだ受信していない端局と範囲への全員送信) を追加)
     - ✅ 1.16. ユーザー回答の受付と記録 (版 6。Q-053 と Q-054 の回答を受領)
     - ✅ 1.17. 回答検証、簡易 ADR 反映、WBS 見直し (版 7。Q-053 の A を受けて Q-019 と Q-047 を解決済みにし、Q-054 の補足を受けて [Q-060](261219-porter-service-reorganization-discussion.md#q-060-送信先を指定するための-peer_id-の引き方) と [Q-061](261219-porter-service-reorganization-discussion.md#q-061-まだ受信していない範囲の端局のアドレスを指定した場合) を追加)
-    - 🔁️ 1.18. ユーザー回答の受付と記録 (版 7。Q-024、Q-028、Q-052、Q-055 から Q-061) ← **CURRENT**
-    - ⏸️ 1.19. 確認の結果と回答の検証、簡易 ADR 反映、WBS 見直し (Q-059 の回答による Q-027 の解決を含む)
+    - ✅ 1.18. ユーザー回答の受付と記録 (版 7。回答の受領なし。対話で、ブロードキャストの GROUP の相手を匿名ととらえているとのご意見を受領)
+    - ✅ 1.19. 対話のご意見の検証と WBS 見直し (版 8。Q-053 の転換で Q-017 の照合が成り立たなくなる点を [Q-062](261219-porter-service-reorganization-discussion.md#q-062-範囲のメンバーに自局が含まれる場合の自局から戻ったデータの照合) で、匿名の扱いを [Q-063](261219-porter-service-reorganization-discussion.md#q-063-共通宛先の-group-で送信者を利用側に区別して見せるか) で確認)
+    - 🔁️ 1.20. ユーザー回答の受付と記録 (版 8。Q-024、Q-028、Q-052、Q-055 から Q-063) ← **CURRENT**
+    - ⏸️ 1.21. 確認の結果と回答の検証、簡易 ADR 反映、WBS 見直し (Q-059 の回答による Q-027 の解決を含む)
 - ⏸️ 2. 前提合意と残懸念の解消 (第 1 ゲート: 自動通過)
     - ⏸️ 2.1. 全論点の未解決事項・質問の解消確認
     - ⏸️ 2.2. 方針確定・簡易 ADR 一致確認・合意版記録
@@ -151,6 +153,8 @@
 | [Q-059](261219-porter-service-reorganization-discussion.md#q-059-ブロードキャスト-group-の経路ごとのソケットの構成) | ブロードキャスト GROUP の経路ごとのソケットの構成 | 未回答 | Q-012、Q-018、Q-027、Q-046 | 未反映 |
 | [Q-060](261219-porter-service-reorganization-discussion.md#q-060-送信先を指定するための-peer_id-の引き方) | 送信先を指定するための peer_id の引き方 | 未回答 | Q-054、Q-057、Q-061 | 未反映 |
 | [Q-061](261219-porter-service-reorganization-discussion.md#q-061-まだ受信していない範囲の端局のアドレスを指定した場合) | まだ受信していない範囲の端局のアドレスを指定した場合 | 未回答 | Q-053、Q-056、Q-058、Q-060 | 未反映 |
+| [Q-062](261219-porter-service-reorganization-discussion.md#q-062-範囲のメンバーに自局が含まれる場合の自局から戻ったデータの照合) | 範囲のメンバーに自局が含まれる場合の自局から戻ったデータの照合 | 未回答 | Q-017、Q-018、Q-053、Q-063 | 未反映 |
+| [Q-063](261219-porter-service-reorganization-discussion.md#q-063-共通宛先の-group-で送信者を利用側に区別して見せるか) | 共通宛先の GROUP で送信者を利用側に区別して見せるか | 未回答 | Q-020、Q-026、Q-046、Q-054、Q-062 | 未反映 |
 
 ## 対象成果物と合意版
 
@@ -180,6 +184,7 @@
 | 2026-12-19 16:33 | 方針の転換の確定と版 7 の作成 | [Q-053](261219-porter-service-reorganization-discussion.md#q-053-範囲で書いたメンバーの-id-とピアの区別の方法の転換) の A (範囲には ID を 1 つだけ割り当て、ピアは ID と端局のアドレスの組で区別する) を受けて、Q-040 の決定を置き換え、[Q-019](261219-porter-service-reorganization-discussion.md#q-019-udp-ユニキャスト-group-の動的な加入) と [Q-047](261219-porter-service-reorganization-discussion.md#q-047-範囲で書いたメンバーの-id-の書き方) を解決済みにしました。[Q-054](261219-porter-service-reorganization-discussion.md#q-054-端局の組で区別するピアの-peer_id) の A (porter が端局ごとに `peer_id` を割り当てる) で Q-015 の決定を置き換えました。Q-054 の補足 (アドレスから `peer_id` を引く API、固定のメンバーは送受信なしに一意) を受けて、[Q-060](261219-porter-service-reorganization-discussion.md#q-060-送信先を指定するための-peer_id-の引き方) と [Q-061](261219-porter-service-reorganization-discussion.md#q-061-まだ受信していない範囲の端局のアドレスを指定した場合) を追加しました。LADR-005 を書き直しました (版 7) |
 | 2026-12-19 16:44 | U-01 の着手 | testfw の mock の後片付けの案件の cplat の mock の移行が両 OS で終わったため、試験記録の再実行 (U-01) を codex に委譲しました (`--dangerously-bypass-approvals-and-sandbox` で起動)。porter の mock の移行 (同じ案件の 4.4) は、U-01 の後に始めます |
 | 2026-12-19 16:48 | U-01 の結果の受領 | codex が試験記録の手順を 5 回再実行しました。5 回とも A2 が通知されず、GDB で、B のセッションを採用した後に A2 を旧セッションとして破棄したことを確かめました (見立てと一致)。ただし、この破棄は通信記録に残りませんでした。結果を対策元の BL-002 に記録し、記録に残らない点を、この案件の残課題一覧 (`261219-porter-service-reorganization-backlog.md`) の BL-001 として作成しました |
+| 2026-12-19 17:16 | 対話のご意見の受領と版 8 の作成 | 対話で「範囲をブロードキャストの MEMBER に指定するのは不自然ではない。ブロードキャストの GROUP は同一セグメント内の同報で、相手は匿名のようにとらえている」とのご意見を受けました。範囲の指定は Q-046 の決定と一致します。範囲に自局が含まれると Q-017 の照合 (メンバー ID) で他局のデータも捨てる点を Q-062 で、利用側に送信者を見せるかを Q-063 で確かめます (版 8) |
 
 ## 反映と検証の記録
 

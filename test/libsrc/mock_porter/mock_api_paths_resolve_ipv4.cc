@@ -8,9 +8,9 @@
 MOCK_WEAK_IMPL(int, api_paths_resolve_ipv4, const char *host, uint32_t *address_out)
 {
     int mock_ret = 0;
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        mock_ret = _mock_porter->api_paths_resolve_ipv4(host, address_out);
+        mock_ret = mock_call->api_paths_resolve_ipv4(host, address_out);
     }
     return mock_ret;
 }

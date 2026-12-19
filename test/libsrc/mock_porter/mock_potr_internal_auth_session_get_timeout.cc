@@ -9,9 +9,9 @@ MOCK_WEAK_IMPL(int, potr_internal_auth_session_get_timeout, potr_internal_auth_s
                cplat_timespan *timeout_out)
 {
     int mock_ret = 0;
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        mock_ret = _mock_porter->potr_internal_auth_session_get_timeout(session, has_timeout_out, timeout_out);
+        mock_ret = mock_call->potr_internal_auth_session_get_timeout(session, has_timeout_out, timeout_out);
     }
     return mock_ret;
 }

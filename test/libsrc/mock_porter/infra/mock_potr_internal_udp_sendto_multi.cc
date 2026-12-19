@@ -10,9 +10,9 @@ MOCK_WEAK_IMPL(int, potr_internal_udp_sendto_multi, potr_context *ctx, int path_
                const cplat_socket_datagram *datagrams, size_t count, int *results_out)
 {
     int mock_ret = POTR_OK;
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        mock_ret = _mock_porter->potr_internal_udp_sendto_multi(ctx, path_idx, datagrams, count, results_out);
+        mock_ret = mock_call->potr_internal_udp_sendto_multi(ctx, path_idx, datagrams, count, results_out);
     }
     else if (results_out != nullptr)
     {

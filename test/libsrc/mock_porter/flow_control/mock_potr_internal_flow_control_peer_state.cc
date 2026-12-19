@@ -9,9 +9,9 @@ MOCK_WEAK_IMPL(int, potr_internal_flow_control_peer_state, potr_context *ctx, po
                cplat_monotonic_time now, int *deferred, uint32_t *allowance)
 {
     int mock_ret = 0;
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        mock_ret = _mock_porter->potr_internal_flow_control_peer_state(ctx, peer_id, now, deferred, allowance);
+        mock_ret = mock_call->potr_internal_flow_control_peer_state(ctx, peer_id, now, deferred, allowance);
     }
     return mock_ret;
 }

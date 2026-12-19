@@ -10,9 +10,9 @@ MOCK_WEAK_IMPL(int, potr_internal_receiver_flow_suppressed, potr_context *ctx, c
                uint32_t next_seq, size_t *tracked, potr_internal_optional_monotonic_time *until_out)
 {
     int mock_ret = 0;
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        mock_ret = _mock_porter->potr_internal_receiver_flow_suppressed(ctx, now, next_seq, tracked, until_out);
+        mock_ret = mock_call->potr_internal_receiver_flow_suppressed(ctx, now, next_seq, tracked, until_out);
     }
     return mock_ret;
 }

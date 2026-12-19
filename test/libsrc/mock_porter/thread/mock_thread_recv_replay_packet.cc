@@ -9,9 +9,9 @@ MOCK_WEAK_IMPL(int, thread_recv_replay_packet, potr_internal_replay_window *wind
                const uint8_t *wire_header)
 {
     int mock_ret = 0;
-    if (_mock_porter != nullptr)
+    if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        mock_ret = _mock_porter->thread_recv_replay_packet(window, packet, wire_header);
+        mock_ret = mock_call->thread_recv_replay_packet(window, packet, wire_header);
     }
     return mock_ret;
 }
