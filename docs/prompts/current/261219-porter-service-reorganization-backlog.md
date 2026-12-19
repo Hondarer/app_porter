@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-19 16:48:01 JST
+最終更新日時: 2026-12-19 21:01:40 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261219-porter-service-reorganization-overview.md`、`261219-porter-service-reorganization-discussion.md`、`261219-porter-service-reorganization-lightadr.md`、`261219-porter-service-reorganization-design.md` (未作成・削除あり)
@@ -22,6 +22,7 @@
 | 課題 ID | 題名 | 区分 | 優先度 / 影響度 | 状態 |
 | --- | --- | --- | --- | --- |
 | BL-001 | 旧セッションによる UDP の DATA の破棄が通信記録に残らない | 作業中摘出 | 中 | 未着手 |
+| BL-002 | セッションの更新で UDP の断片の結合の状態を消していない | 作業中摘出 | 中 | 未着手 |
 
 ## BL-001 旧セッションによる UDP の DATA の破棄が通信記録に残らない
 
@@ -33,3 +34,21 @@
 ### 経緯と見送り理由
 
 - **摘出の契機**: 設計前の確認 U-01 (マルチキャストの試験記録の再実行、2026-12-19 16:48) で、受信役 C が A2 を旧セッションとして破棄したことを GDB で確かめましたが、5 回とも A2 の受信の記録は `POTR_TRACE_RESULT_OK` で、`POTR_TRACE_DISCARD_SESSION` は 0 件でした。結果は対策元の残課題一覧 (`261218-porter-service-reorganization-backlog.md`) の BL-002 の「着手前の調査」に記録しています。
+
+## BL-002 セッションの更新で UDP の断片の結合の状態を消していない
+
+### 概要と問題点
+
+UDP の受信で相手のセッションの更新を採用するとき、窓、並べ替え、FIN、流量制御の状態は作り直しますが、断片の結合の状態 (`frag_buf_size`、`frag_count`) は消していません (`prod/libsrc/porter/thread/thread_recv_session.c:129-154`)。前のセッションで未完の断片が残っていると、新しいセッションの最初のデータが連結される場合があります。
+
+### 経緯と見送り理由
+
+2026-12-19 21:01 に、[Q-092](261219-porter-service-reorganization-discussion.md#q-092-peer_id-の値の上限に達した場合の扱い) の補足による値の洗い出し (GPT-6.3-Astra に委譲) で見つかりました。この案件のフェーズ 1 で受信の状態を作り直すため、そこで直す予定です。
+
+### 影響範囲とリスク
+
+フラグメントに分かれる大きさのメッセージを送る、すべての UDP の種別に影響します。前のセッションの断片と新しいセッションのデータが連結された、誤ったメッセージが配送されるおそれがあります。
+
+### 推奨される対応策
+
+セッションの更新で、断片の結合の状態を含む受信の状態をすべて作り直します。前のセッションの未完の断片を残した状態で更新するテストを加えます。
