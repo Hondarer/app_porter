@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-19 21:27:11 JST
+最終更新日時: 2026-12-19 21:37:32 JST
 最終更新エージェント: claude code (Opus 5.5、セッション c-mod-main-wsl)
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-backlog.md` (対策元の残課題一覧 BL-001、BL-002)、`261219-porter-service-reorganization-overview.md` (同調する案件)
@@ -15,7 +15,7 @@
 
 検討 ID: 261219-porter-test-layout
 
-検討用 Markdown の版: 2
+検討用 Markdown の版: 3
 
 状態: 検討中
 
@@ -28,8 +28,10 @@
     - ✅ 1.2. 課題・論点の抽出と確認項目 ([Q-001](261219-porter-test-layout-discussion.md#q-001-実施の時期) から [Q-005](261219-porter-test-layout-discussion.md#q-005-この案件で扱う残課題の範囲)) の作成
     - ✅ 1.3. ユーザー回答の受付と記録 (版 1。Q-001 から Q-005 の回答を受領)
     - ✅ 1.4. 回答検証、簡易 ADR (`lightadr.md`) 反映、WBS 見直し (版 2。LADR-001 から LADR-004。範囲が 261205 の BL-001 から BL-007 (BL-004 を除く) に広がる)
-    - 🔁️ 1.5. BL-003 (ルートの app)、BL-005 (cplat)、BL-006 (testfw) の各テストの試験対象の調査 (GPT-6.3-Astra に委譲。`--dangerously-bypass-approvals-and-sandbox` で起動) ← **CURRENT**
-    - ⏸️ 1.6. 調査の結果の検証と、移し先が決まらない点の確認項目の作成
+    - ✅ 1.5. BL-003 (ルートの app)、BL-005 (cplat)、BL-006 (testfw) の各テストの試験対象の調査 (GPT-6.3-Astra に委譲。`--dangerously-bypass-approvals-and-sandbox` で起動。結果は 261205 の残課題一覧の各項目の「着手前の調査」に転記)
+    - ✅ 1.6. 調査の結果の検証と、移し先が決まらない点の確認項目の作成 (版 3。Q-006 から Q-010)
+    - 🔁️ 1.7. ユーザー回答の受付と記録 (版 3。Q-006 から Q-010) ← **CURRENT**
+    - ⏸️ 1.8. 回答の検証、簡易 ADR 反映
 - ⏸️ 2. 前提合意と残懸念の解消 (第 1 ゲート: 自動通過)
     - ⏸️ 2.1. 全論点の未解決事項・質問の解消確認
     - ⏸️ 2.2. 方針確定・簡易 ADR 一致確認・合意版記録
@@ -42,7 +44,7 @@
 
 ## 対象と参照資料
 
-対象成果物: `app/porter/test/src/libporter/packetEmissionTest/` と移し先のテスト ディレクトリ、`app/porter/test/src/cmd/porterTestOutputTest/`、`porterTestOutputTracerTest/`、新設の `porter-testTest/`、`app/porter/test/libsrc/mock_porter/`、`app/string-catalog-sample/test/src/cmd/` の該当ディレクトリ、`app/cplat/test/src/libcplatTest/` の net、clock、sym_loader、service、hashtable、string_catalog、`framework/testfw/test/src/` の 4 ディレクトリと `framework/testfw/docs/how-to-test.md`、BL-007 の 4 ファイル
+対象成果物: `app/porter/test/src/libporter/packetEmissionTest/` と移し先のテスト ディレクトリ、`app/porter/test/src/cmd/porterTestOutputTest/`、`porterTestOutputTracerTest/`、新設の `porter-testTest/`、`app/porter/test/libsrc/mock_porter/`、`app/string-catalog-sample/test/src/cmd/` の該当ディレクトリ、`app/cplat/test/src/libcplatTest/` の net、clock、sym_loader、service、hashtable、string_catalog、`app/struct-meta/test/src/structMetaAccessTest/` (T-18)、`framework/testfw/test/src/` の 4 ディレクトリと `framework/testfw/docs/how-to-test.md`、BL-007 の 4 ファイル
 
 今回の対象範囲: 261205 の残課題 BL-001、BL-002、BL-003、BL-005、BL-006、BL-007 (LADR-004)
 
@@ -70,6 +72,11 @@
 | [Q-003](261219-porter-test-layout-discussion.md#q-003-分割で失われるソースをまたぐ確認の置き換え) | 分割で失われるソースをまたぐ確認の置き換え | 解決済み | Q-002 | LADR-002 |
 | [Q-004](261219-porter-test-layout-discussion.md#q-004-porter-testc-のテストで使う-porter-の関数の置き換え) | porter-test.c のテストで使う porter の関数の置き換え | 解決済み | なし | LADR-003 |
 | [Q-005](261219-porter-test-layout-discussion.md#q-005-この案件で扱う残課題の範囲) | この案件で扱う残課題の範囲 | 解決済み | なし | LADR-004 |
+| [Q-006](261219-porter-test-layout-discussion.md#q-006-複数のソースに固有の行がある場合の振り分け) | 複数のソースに固有の行がある場合の振り分け | 未回答 | BL-003、BL-005、BL-006 の調査 | 未反映 |
+| [Q-007](261219-porter-test-layout-discussion.md#q-007-複数の置き換えや内部の状態が要るテストの扱い) | 複数の置き換えや内部の状態が要るテストの扱い | 未回答 | BL-003、BL-005、BL-006 の調査 | 未反映 |
+| [Q-008](261219-porter-test-layout-discussion.md#q-008-試験されていないソースのテストの追加) | 試験されていないソースのテストの追加 | 未回答 | BL-003、BL-005、BL-006 の調査 | 未反映 |
+| [Q-009](261219-porter-test-layout-discussion.md#q-009-複数のテストで使う補助のソースと生成物の置き場所) | 複数のテストで使う補助のソースと生成物の置き場所 | 未回答 | BL-003、BL-005、BL-006 の調査 | 未反映 |
+| [Q-010](261219-porter-test-layout-discussion.md#q-010-testfw-の黒箱のテストの扱い) | testfw の黒箱のテストの扱い | 未回答 | BL-003、BL-005、BL-006 の調査 | 未反映 |
 
 ## 対象成果物と合意版
 
@@ -89,6 +96,7 @@
 | --- | --- | --- |
 | 2026-12-19 21:20 | 案件の開始 | ユーザーの依頼 (porter サービス再編成の進行に同調して直せる案件を選んで検討を始める) を受け、261205 の残課題 BL-001 (`packetEmissionTest/` の振り分け) と BL-002 (`porter-testTest/` の新設に要る `mock_porter` の mock) を選びました。全体管理文書と検討用 Markdown を作成し、Q-001 から Q-005 を提示しました |
 | 2026-12-19 21:27 | 回答の検証と範囲の拡大 | Q-001 から Q-004 は推奨の A、Q-005 は C (補足: 自走作業で消化できるようなら、案件の Backlog 全消化を優先したい。) を選択しました。範囲を 261205 の BL-001 から BL-007 (対策済みの BL-004 を除く) とし、LADR-001 から LADR-004 を作成しました。BL-003、BL-005、BL-006 の各テストの試験対象の調査を GPT-6.3-Astra に委譲しました (読み取りだけ。`--dangerously-bypass-approvals-and-sandbox` で起動) |
+| 2026-12-19 21:37 | 調査の結果の受領と版 3 の作成 | GPT-6.3-Astra の調査を受け取り、261205 の残課題一覧の BL-003、BL-005、BL-006 に「着手前の調査」として転記しました。規則で移し先が決まるテストは、そのまま進めます。決まらない点を、判断の種類ごとに Q-006 から Q-010 としてまとめました (複数のソースに固有の行がある場合、複数の置き換えが要る場合、試験されていないソースのテストの追加、補助のソースの置き場所、testfw の黒箱のテスト)。T-18 の対象が `app/struct-meta` だと分かり、対象成果物に加えました (版 3) |
 
 ## 反映と検証の記録
 
