@@ -6274,3 +6274,117 @@ A を選択しました。補足はありません。解放したセッション
 **Related**
 
 [Q-099](#q-099-解放したセッションの記録の対象と期限)、[Q-107](#q-107-期限切れで解放した範囲の端局の古いパケットの再送)
+
+### Q-112 cplat の鍵導出 (HKDF) の関数の形
+
+**Status**
+
+未回答
+
+**Question**
+
+cplat に追加する HKDF (RFC 5869、SHA-256) の公開関数を、どの形にしますか。
+
+**Context**
+
+- **経緯と背景**: 最終仕様は「cplat に RFC 5869 の HKDF (SHA-256) を追加し、`mock_cplat` に対応するモックを追加する」と定めていますが、関数の形 (名前、引数、分け方) は決めていません。WBS 4.1.1 の実装の前に決める必要があります。
+- **事実**: cplat の暗号の関数は `cplat/crypto/crypto.h` にあり、出力を先頭の引数に置き、成功で `CPLAT_OK`、失敗で負のコードを返します (`cplat_crypto_encrypt(uint8_t *dst, size_t *dst_size, ...)`、`cplat_passphrase_to_key(uint8_t *key_out, const uint8_t *passphrase, size_t passphrase_size)`)。鍵の導出の関数 (`cplat_passphrase_to_key`) が同じヘッダーにあるため、どの案でも `crypto.h` に追加します。RFC 5869 では、出力の長さの上限は 255 × 32 = 8,160 バイトで、salt は省略でき (省略時は 32 バイトの 0)、info は空でかまいません。porter が使うのは、PSK からセッション鍵を 1 回で導出する用途だけです。
+- **各案の具体例**:
+
+```c
+/* 案 A: 抽出と展開を 1 回で行う関数 1 つ */
+CPLAT_EXPORT int CPLAT_API cplat_hkdf_sha256(uint8_t *key_out, size_t key_size,
+                                             const uint8_t *input_key, size_t input_key_size,
+                                             const uint8_t *salt, size_t salt_size,   /* NULL と 0 で省略 */
+                                             const uint8_t *info, size_t info_size);
+/* key_size が 0 または 8,160 を超える場合、必須のポインターが NULL の場合は CPLAT_ERR_INVALID_ARGUMENT */
+
+/* 案 B: RFC の 2 段階 (抽出、展開) を別の関数にする */
+CPLAT_EXPORT int CPLAT_API cplat_hkdf_sha256_extract(uint8_t prk_out[32], const uint8_t *salt, size_t salt_size,
+                                                     const uint8_t *input_key, size_t input_key_size);
+CPLAT_EXPORT int CPLAT_API cplat_hkdf_sha256_expand(uint8_t *key_out, size_t key_size, const uint8_t prk[32],
+                                                    const uint8_t *info, size_t info_size);
+
+/* 案 C: 案 A と案 B の 3 関数をすべて公開する */
+```
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: (推奨) 抽出と展開を 1 回で行う関数 `cplat_hkdf_sha256` を 1 つ追加する。
+- [ ] B: 抽出と展開を別の関数にする。
+- [ ] C: 1 回で行う関数と、抽出、展開の関数の 3 つを追加する。
+- [ ] D: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: A  
+優先した基準: 安全性 (誤用しにくいこと) を優先し、次に既存の cplat の関数と同じ使い勝手を重視しました。  
+理由: 1 回で行う形は、中間の鍵 (PRK) を利用側が扱わないため、消し忘れや取り違えが起きません。OpenSSL の `EVP_PKEY_derive` の HKDF も、既定は抽出と展開を 1 回で行う形です。porter の用途は 1 回の導出だけで、案 B の分割が要る場面 (同じ PRK から多数の鍵を展開する用途) がありません。必要になったら、後から案 B の関数を足せます。  
+重要な制約: 案 A では、同じ入力から複数の鍵を導出するたびに抽出をやり直します (porter の導出はセッションの開始時だけのため、負荷は小さいです)。
+
+**Related**
+
+[Q-113](#q-113-cplat-の自局のインターフェイスのアドレスの列挙の関数の形)
+
+### Q-113 cplat の自局のインターフェイスのアドレスの列挙の関数の形
+
+**Status**
+
+未回答
+
+**Question**
+
+cplat に追加する、自局のインターフェイスの IPv4 アドレスを列挙する公開関数を、どの形にしますか。
+
+**Context**
+
+- **経緯と背景**: 最終仕様は「自動判定では、cplat の関数で自局のインターフェイスのアドレスを列挙する」と定め、OS の API (`getifaddrs`、`GetAdaptersAddresses`) に testfw のモックを用意するとしています。関数の形は決めていません。WBS 4.1.1 の実装の前に決める必要があります。
+- **事実**: porter が使うのは、名簿の固定アドレスとの一致と、範囲に含まれるかの判定だけで、アドレス (IPv4) だけが要ります。porter のテストは同じ局の中でループバックのアドレス (127.0.0.x) を使います。cplat の IPv4 のアドレスは、ネットワーク バイト オーダーの `uint32_t` で扱います (`cplat/net/endpoint.h` の `cplat_ipv4_endpoint`)。cplat には、利用側の配列に書き、件数を返す関数の前例があります (`cplat_sym_loader_count(..., size_t *count_out)`)。容量不足のコードは `CPLAT_ERR_BUFFER_TOO_SMALL` です。
+- **各案の具体例**:
+
+```c
+/* 案 A: 利用側の配列に書き、全件数を返す。メモリを確保しない */
+/* 対象は稼働中 (up) のインターフェイスの IPv4 アドレスで、ループバックを含む */
+CPLAT_EXPORT int CPLAT_API cplat_net_local_ipv4_addresses(uint32_t *addresses_out, size_t capacity,
+                                                          size_t *count_out);
+/* *count_out には全件数を返す。capacity が足りなければ書ける分だけ書いて CPLAT_ERR_BUFFER_TOO_SMALL */
+/* 件数だけ知りたい場合は addresses_out = NULL、capacity = 0 */
+
+/* 案 B: ライブラリが一覧を確保し、利用側が破棄する。名前、マスク、状態も返す */
+typedef struct cplat_net_interface_address
+{
+    char name[64];
+    uint32_t address;   /* ネットワーク バイト オーダー */
+    uint32_t netmask;
+    uint32_t flags;     /* up、loopback など */
+} cplat_net_interface_address;
+CPLAT_EXPORT int CPLAT_API cplat_net_interface_list_create(cplat_net_interface_address **list_out, size_t *count_out);
+CPLAT_EXPORT void CPLAT_API cplat_net_interface_list_dispose(cplat_net_interface_address *list);
+```
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: (推奨) 利用側の配列に、稼働中のインターフェイスの IPv4 アドレス (ループバックを含む) を書き、全件数を返す関数を 1 つ追加する。
+- [ ] B: ライブラリが確保する一覧で、名前、マスク、状態も返す関数と、破棄の関数を追加する。
+- [ ] C: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: A  
+優先した基準: 安全性 (破棄の漏れが起きないこと) を優先し、次に C の標準関数と同じ使い勝手 (`snprintf` のように、書ける分だけ書いて必要な量を返す形) を重視しました。  
+理由: 利用側の配列に書く形は、ライブラリがメモリを確保しないため、破棄の漏れや二重の破棄が起きません。porter が要るのはアドレスだけで、名前やマスクを使う予定がありません。増えたインターフェイスに備えて、件数だけを先に問い合わせられます。  
+重要な制約: 呼び出しの間にインターフェイスが増えると、2 回目の呼び出しでも容量が足りないことがあります (利用側は `CPLAT_ERR_BUFFER_TOO_SMALL` のときに問い合わせ直します)。名前やマスクが要る用途が出たら、別の関数を足します。
+
+**Related**
+
+[Q-112](#q-112-cplat-の鍵導出-hkdf-の関数の形)

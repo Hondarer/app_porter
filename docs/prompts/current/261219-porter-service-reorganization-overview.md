@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-19 22:45:57 JST
+最終更新日時: 2026-12-20 06:45:00 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261218-porter-service-reorganization-advisory.md`、`261218-porter-service-reorganization-backlog.md`
@@ -15,7 +15,7 @@
 
 検討 ID: 261219-porter-service-reorganization
 
-検討用 Markdown の版: 28
+検討用 Markdown の版: 29
 
 状態: 合意済み
 
@@ -96,10 +96,10 @@
     - ✅ 3.8. 3.7 の改訂部分の Fable による検証 (高 1、中 8、低 10。決定の趣旨から一意に直せる点と設計の案は design.md に反映。決定の要る 4 点は Q-108 から Q-111 へ)
     - ✅ 3.9. Q-108 から Q-111 の決定の反映 (design.md。AC-04、AC-11、AC-12 と反映先)
     - ✅ 3.10. 最終仕様の承認の受付 (第 2 ゲート。承認済み)
-- ⏸️ 4. 承認された最終仕様に従った作業の実施 (テスト配置の整理の porter の 2 項目の後に着手)
-    - ⏸️ 4.1. 対象成果物の作成・更新 (フェーズ 1 から 3)
-        - ⏸️ 4.1.1. cplat: 鍵導出 (HKDF)、自局のインターフェイスのアドレスの列挙、`mock_cplat` と testfw のモック
-        - ⏸️ 4.1.2. フェーズ 1: 種別と役割の直接比較を性質ごとの判定関数に置き換え (動作を変えない)
+- 🔁️ 4. 承認された最終仕様に従った作業の実施 (テスト配置の整理の porter の 2 項目の後に着手)
+    - 🔁️ 4.1. 対象成果物の作成・更新 (フェーズ 1 から 3)
+        - 🚫 4.1.1. cplat: 鍵導出 (HKDF)、自局のインターフェイスのアドレスの列挙、`mock_cplat` と testfw のモック (停止理由: 最終仕様が cplat の公開関数の形を定めていないため、[Q-112](261219-porter-service-reorganization-discussion.md#q-112-cplat-の鍵導出-hkdf-の関数の形) と [Q-113](261219-porter-service-reorganization-discussion.md#q-113-cplat-の自局のインターフェイスのアドレスの列挙の関数の形) の回答待ち。未着手)
+        - 🔁️ 4.1.2. フェーズ 1: 種別と役割の直接比較を性質ごとの判定関数に置き換え (動作を変えない) (GPT-6.3-Astra に委譲。`--dangerously-bypass-approvals-and-sandbox` で起動。フェーズ 1 は cplat の追加に依存しないため、4.1.1 より先に着手) ← **CURRENT**
         - ⏸️ 4.1.3. フェーズ 1 の porter 全体の回帰 (所要時間を示して確認を取る)
         - ⏸️ 4.1.4. フェーズ 2: 列挙値、役割、名簿、設定検証、公開 API の共通部分、ヘッダーのメンバー ID、プロトコル版、セッション鍵
         - ⏸️ 4.1.5. フェーズ 3: `unicast_raw_group` の送受信、通知、認証と暗号化
@@ -252,6 +252,8 @@
 | [Q-109](261219-porter-service-reorganization-discussion.md#q-109-個別切断した範囲の端局への個別送信の戻り値) | 個別切断した範囲の端局への個別送信の戻り値 | 解決済み | Q-104 | LADR-008 |
 | [Q-110](261219-porter-service-reorganization-discussion.md#q-110-渡した-bind-のアドレスが-open-の時点で自局にない場合) | 渡した bind のアドレスが open の時点で自局にない場合 | 解決済み | Q-090、Q-105 | LADR-012 |
 | [Q-111](261219-porter-service-reorganization-discussion.md#q-111-解放したセッションの記録の期限の後の再送) | 解放したセッションの記録の期限の後の再送 | 解決済み | Q-099、Q-107 | LADR-010 |
+| [Q-112](261219-porter-service-reorganization-discussion.md#q-112-cplat-の鍵導出-hkdf-の関数の形) | cplat の鍵導出 (HKDF) の関数の形 | 未回答 | Q-113 | (回答後) |
+| [Q-113](261219-porter-service-reorganization-discussion.md#q-113-cplat-の自局のインターフェイスのアドレスの列挙の関数の形) | cplat の自局のインターフェイスのアドレスの列挙の関数の形 | 未回答 | Q-112 | (回答後) |
 
 ## 対象成果物と合意版
 
@@ -310,6 +312,7 @@
 | 2026-12-19 22:27 | 改訂部分の検証の結果と追加の質問 | Fable の検証 (高 1、中 8、低 10) のうち、決定の趣旨から一意に直せる点 (期限切れの記録から作るピアの窓、個別切断した相手へのハンドシェイク、接続を通知する前のピア、記録の枠を捨てる順など) を最終仕様に反映しました。決定の要る 4 点を Q-108 から Q-111 として追加しました (版 27) |
 | 2026-12-19 22:39 | 回答の検証、第 1 ゲートの再通過、最終仕様の改訂 | Q-108 から Q-111 は、すべて推奨の A を選択しました (補足なし)。LADR-008、LADR-010、LADR-012 に反映して第 1 ゲートを再通過し (合意版 28)、最終仕様と受入条件 (AC-04、AC-11、AC-12) を改訂しました。第 2 ゲートの承認を依頼します |
 | 2026-12-19 22:45 | 第 2 ゲートの通過 | ユーザーが最終仕様を承認しました。委譲の順序は GPT-6.3-Astra (codex)、agy、kiro-cli、最後に Opus と Fable とし、Windows 側のセッションにも共有して進めます |
+| 2026-12-20 06:45 | 実装の着手と検討用 Markdown の版 29 | テスト配置の整理の porter の 2 項目 (4.1、4.2) が Linux と Windows で成功したため、実装に着手しました。cplat の追加 (4.1.1) は、公開関数の形を最終仕様が定めていないため停止し、[Q-112](261219-porter-service-reorganization-discussion.md#q-112-cplat-の鍵導出-hkdf-の関数の形) と [Q-113](261219-porter-service-reorganization-discussion.md#q-113-cplat-の自局のインターフェイスのアドレスの列挙の関数の形) を追加しました。cplat の追加に依存しないフェーズ 1 (4.1.2) を、ユーザーの指示 (Windows の作業と並行して WSL で porter のコードを書く) に従って先に GPT-6.3-Astra に委譲しました |
 
 ## 反映と検証の記録
 
