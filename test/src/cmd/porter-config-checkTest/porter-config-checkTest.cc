@@ -211,7 +211,7 @@ TEST(porter_config_checkTest, formatsIssuesServicesSummaryEscapingAndSecretMaski
     EXPECT_NE(std::string::npos, out.find(": error: syntax:"));
     // [確認_異常系] - ": 1 error(s)\n" を探した out.find() の戻り値が std::string::npos 以外であること。
     EXPECT_NE(std::string::npos, out.find(": 1 error(s)\n"));
-    // [確認_異常系] - ": service " を探した out.find() の戻り値が std::string::nposであること。
+    // [確認_異常系] - ": service " を探した out.find() の戻り値が std::string::npos であること。
     EXPECT_EQ(std::string::npos, out.find(": service "));
 
     // 2) 構文以外の全種別 + 制御文字/バックスラッシュ エスケープ + encrypt_key 非漏洩
@@ -267,7 +267,7 @@ TEST(porter_config_checkTest, formatsIssuesServicesSummaryEscapingAndSecretMaski
     EXPECT_NE(std::string::npos, pos20); // [確認_異常系] - pos20 が std::string::npos 以外であること。
     EXPECT_NE(std::string::npos, pos10); // [確認_異常系] - pos10 が std::string::npos 以外であること。
     EXPECT_LT(pos20, pos10);             // [確認_異常系] - ファイル記載順 (20 -> 10) でサービス行が出力されること。
-    // [確認_異常系] - secret を探した out.find() の戻り値が std::string::nposであること。
+    // [確認_異常系] - secret を探した out.find() の戻り値が std::string::npos であること。
     EXPECT_EQ(std::string::npos, out.find(secret));
     // [確認_異常系] - secret を探した err.find() の戻り値が std::string::npos であること。(encrypt_key の値が stdout と stderr に出ないことの確認)
     EXPECT_EQ(std::string::npos, err.find(secret));
@@ -278,7 +278,7 @@ TEST(porter_config_checkTest, formatsIssuesServicesSummaryEscapingAndSecretMaski
     EXPECT_EQ(2, rc_arr); // [確認_異常系] - ルート誤りの入力に対する run_cli() の戻り値が 2 であること。
     // [確認_異常系] - ": error: type: /: " を探した out.find() の戻り値が std::string::npos 以外であること。
     EXPECT_NE(std::string::npos, out.find(": error: type: /: "));
-    // [確認_異常系] - ": service " を探した out.find() の戻り値が std::string::nposであること。
+    // [確認_異常系] - ": service " を探した out.find() の戻り値が std::string::npos であること。
     EXPECT_EQ(std::string::npos, out.find(": service "));
 
     std::string bad_id_path = dir.writeFile("badid.jsonc", "{\"services\":{\"010\":{\"type\":\"unicast\"}}}");
@@ -286,13 +286,13 @@ TEST(porter_config_checkTest, formatsIssuesServicesSummaryEscapingAndSecretMaski
     EXPECT_EQ(2, rc_badid); // [確認_異常系] - service-id が不正な入力に対する run_cli() の戻り値が 2 であること。
     // [確認_異常系] - ": error: service-id: /services/010: " を探した out.find() の戻り値が std::string::npos 以外であること。
     EXPECT_NE(std::string::npos, out.find(": error: service-id: /services/010: "));
-    // [確認_異常系] - ": service 010:" を探した out.find() の戻り値が std::string::nposであること。
+    // [確認_異常系] - ": service 010:" を探した out.find() の戻り値が std::string::npos であること。
     EXPECT_EQ(std::string::npos, out.find(": service 010:"));
     // [確認_異常系] - ": 1 error(s)\n" を探した out.find() の戻り値が std::string::npos 以外であること。
     EXPECT_NE(std::string::npos, out.find(": 1 error(s)\n"));
 }
 
-// --role、--check-files (通常ファイル/不在/ディレクトリ/fopen失敗、未指定時非統計)、単一解析差し替え不変の確認
+// --role、--check-files (通常ファイル/不在/ディレクトリ/fopen 失敗、未指定時非統計)、単一解析差し替え不変の確認
 TEST(porter_config_checkTest, checksRolesAuthFilesAndSingleParseGuarantee)
 {
     // Arrange
@@ -386,7 +386,7 @@ TEST(porter_config_checkTest, checksRolesAuthFilesAndSingleParseGuarantee)
     int rc_cf = run_cli({"porter-config-check", "--check-files", cf_path}, &out, &err);
 
     // Assert_2
-    EXPECT_EQ(2, rc_cf); // [確認_異常系] - 不在・ディレクトリ・fopen失敗を検出し終了コード 2 になること。
+    EXPECT_EQ(2, rc_cf); // [確認_異常系] - 不在・ディレクトリ・fopen 失敗を検出し終了コード 2 になること。
     // [確認_異常系] - ": error: file: /services/500/ca_file: " を探した out.find() の戻り値が std::string::npos 以外であること。
     EXPECT_NE(std::string::npos, out.find(": error: file: /services/500/ca_file: "));
     // [確認_異常系] - ": error: file: /services/500/crl_file: " を探した out.find() の戻り値が std::string::npos 以外であること。
@@ -445,9 +445,9 @@ TEST(porter_config_checkTest, prioritizesExecutionFailuresOverConfigErrorExitCod
     EXPECT_EQ(1, rc_oom); // [確認_異常系] - サービス配列確保失敗で終了コード 1 になること。
     // [確認_異常系] - ": error: range: /global/window_size: " を探した out.find() の戻り値が std::string::npos 以外であること。
     EXPECT_NE(std::string::npos, out.find(": error: range: /global/window_size: "));
-    // [確認_異常系] - ": service " を探した out.find() の戻り値が std::string::nposであること。
+    // [確認_異常系] - ": service " を探した out.find() の戻り値が std::string::npos であること。
     EXPECT_EQ(std::string::npos, out.find(": service "));
-    // [確認_異常系] - ": 1 error(s)\n" を探した out.find() の戻り値が std::string::nposであること。
+    // [確認_異常系] - ": 1 error(s)\n" を探した out.find() の戻り値が std::string::npos であること。
     EXPECT_EQ(std::string::npos, out.find(": 1 error(s)\n"));
     // [確認_異常系] - "POTR_ERR_OUT_OF_MEMORY" を探した err.find() の戻り値が std::string::npos 以外であること。
     EXPECT_NE(std::string::npos, err.find("POTR_ERR_OUT_OF_MEMORY"));

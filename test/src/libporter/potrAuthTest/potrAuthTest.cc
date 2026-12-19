@@ -871,7 +871,7 @@ TEST(potrAuthTest, credentials_load_cert_chain_and_multiple_ca_certs)
     std::filesystem::remove(std::filesystem::u8path(multi_ca_file), ec);
 }
 
-// OpenSSL 確保失敗・複数エラーキュー・未分類内部エラーの分類とローカル参照・BIO 解放の確認
+// OpenSSL 確保失敗・複数エラー キュー・未分類内部エラーの分類とローカル参照・BIO 解放の確認
 TEST(potrAuthTest, credentials_classify_openssl_oom_and_queue_and_free_resources)
 {
     // Arrange
@@ -894,7 +894,7 @@ TEST(potrAuthTest, credentials_classify_openssl_oom_and_queue_and_free_resources
                     use_fake_queue = false;
                     delegate_real_ERR_clear_error(file, line, func);
                 });
-        // [状態] - ERR_get_error() から、use_fake_queue が false の場合は OpenSSL の処理へ委譲し、true の場合は fake_errors の先頭を取り出して返す (空の場合は 0 を返す)ように既定動作を設定する。
+        // [状態] - ERR_get_error() から、use_fake_queue が false の場合は OpenSSL の処理へ委譲し、true の場合は fake_errors の先頭を取り出して返す (空の場合は 0 を返す) ように既定動作を設定する。
         ON_CALL(mock_openssl, ERR_get_error(_, _, _))
             .WillByDefault(
                 [&](const char *file, const int line, const char *func) -> unsigned long
