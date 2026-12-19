@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-19 22:20:01 JST
+最終更新日時: 2026-12-19 22:26:00 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261219-porter-service-reorganization-overview.md`、`261219-porter-service-reorganization-discussion.md` (削除あり)
@@ -302,7 +302,7 @@ GROUP の導入で、`peer_id` の扱い、拒否の戻り値、全員送信の�
 - `unicast_group` と `tcp_group` の全員送信は、呼び出し時点で接続済みの相手だけを対象にします。
 - `unicast_raw_group` の全員送信で送る相手が 0 人なら `POTR_ERR_DISCONNECTED` を返します。
 - GROUP の種別では、`health_timeout` の `disabled` も設定の誤りとし、open で拒否します。
-- 切断とセッションの更新の時点で、その相手宛ての未送信のデータを捨てます (全員送信で積んだデータは、その相手の分だけ)。
+- 切断とセッションの更新の時点で、その相手宛ての未送信のデータを捨てます (全員送信で積んだデータは、その相手の分だけ。捨てる切断の範囲は下記)。
 - 個別切断した相手 (固定の相手も範囲の端局も) には、記録がある間、全員送信も PING も送りません。その相手への個別送信は `POTR_ERR_DISCONNECTED` です。相手が新しいセッションで来たら、通常どおり接続し、送信を再開します。
 - 未送信のデータを捨てるのは、セッションの更新、FIN、個別切断、範囲の端局の解放 (期限切れを含む) のときです。RAW の固定の相手の期限切れと、欠番と満杯による切断では捨てません (RAW でない種別の期限切れでは捨てます)。
 
