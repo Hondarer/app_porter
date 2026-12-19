@@ -4,6 +4,7 @@
 #endif
 #include <testfw.h>
 #include <mock_cplat.h>
+#include <mock_porter.h>
 #include <mock_stdio.h>
 #include <cplat/crt/stdio.h>
 #include <cplat/net/endpoint.h>
@@ -20,6 +21,59 @@
 #include <string>
 #include <vector>
 #include "porter-test.inject.h"
+
+namespace
+{
+void provideTracer(Mock_porter &mock_porter, Mock_cplat &mock_cplat)
+{
+    ON_CALL(mock_porter, potr_tracer_get()).WillByDefault(Return(reinterpret_cast<cplat_tracer *>(0x1000)));
+    // 疑似トレーサーを実関数へ渡さず、フックの解除は呼び出しだけを確認する。
+    ON_CALL(mock_cplat, cplat_tracer_remove_hook(_, _)).WillByDefault(Return());
+}
+
+void expectServiceType(Mock_porter &mock_porter, int64_t id, potr_type type, int calls)
+{
+    EXPECT_CALL(mock_porter, potr_service_get_type(_, id, _))
+        .Times(calls)
+        .WillRepeatedly(DoAll(SetArgPointee<2>(type), Return(POTR_OK)));
+}
+
+void expectTypeFailure(Mock_porter &mock_porter, int64_t id, int result)
+{
+    EXPECT_CALL(mock_porter, potr_service_get_type(_, id, _)).WillOnce(Return(result));
+    EXPECT_CALL(mock_porter, potr_service_open_from_config(_, _, _, _, _)).Times(0);
+}
+
+void expectOpen(Mock_porter &mock_porter, int64_t id, potr_role role, potr_context *handle)
+{
+    EXPECT_CALL(mock_porter, potr_service_open_from_config(_, id, role, _, _))
+        .WillOnce(DoAll(SetArgPointee<4>(handle), Return(POTR_OK)));
+}
+
+void expectClose(Mock_porter &mock_porter, potr_context *handle, int result, int calls = 1)
+{
+    EXPECT_CALL(mock_porter, potr_service_close(handle)).Times(calls).WillRepeatedly(Return(result));
+}
+
+void expectSenderOpen(Mock_porter &mock_porter, const cplat_ipv4_endpoint &listen_addr, cplat_socket &sender,
+                      potr_context *handle)
+{
+    EXPECT_CALL(mock_porter, potr_service_open_from_config(_, 3, POTR_ROLE_SENDER, _, _))
+        .WillOnce(
+            [&listen_addr, &sender, handle](const char *, int64_t, potr_role, potr_recv_fn, potr_context **out)
+            {
+                size_t sent = 0U;
+                if (cplat_socket_open(CPLAT_SOCKET_TCP, &sender, nullptr) != CPLAT_OK ||
+                    cplat_socket_connect(sender, &listen_addr, nullptr) != CPLAT_OK ||
+                    cplat_socket_send(sender, "x", 1U, &sent, nullptr) != CPLAT_OK || sent != 1U)
+                {
+                    return POTR_ERR_UNKNOWN;
+                }
+                *out = handle;
+                return POTR_OK;
+            });
+}
+} // namespace
 
 // バイナリの部分書き込みに失敗した一時ファイルを残さないことの確認
 TEST(porterTestOutputTest, removes_temporary_file_after_partial_write)
@@ -113,7 +167,17 @@ TEST(porterTestOutputTest, tcp_bidir_receiver_enables_can_send)
     int send_can_send = -1;
     // [状態] - TCP_BIDIR の RECEIVER と SENDER を開く条件を用意する。
 
+    NiceMock<Mock_porter> mock_porter;
+    auto *handle = reinterpret_cast<potr_context *>(0x4000);
+
     // Pre-Assert
+    // [Pre-Assert手順] - サービス 1 の種別として POTR_TYPE_TCP_BIDIR を返す。
+    expectServiceType(mock_porter, 1, POTR_TYPE_TCP_BIDIR, 2);
+    // [Pre-Assert手順] - サービス 1 を開くときにハンドルを渡し、POTR_OK を返す。
+    expectOpen(mock_porter, 1, POTR_ROLE_RECEIVER, handle);
+    expectOpen(mock_porter, 1, POTR_ROLE_SENDER, handle);
+    // [Pre-Assert手順] - サービスを閉じるときに POTR_OK を返す。
+    expectClose(mock_porter, handle, POTR_OK, 2);
 
     // Act
     int actual_recv_rc = test_do_open(POTR_ROLE_RECEIVER, config_path.c_str(), 1, &recv_is_bidir, &recv_can_send);
@@ -142,7 +206,16 @@ TEST(porterTestOutputTest, one_way_receiver_keeps_can_send_disabled)
     int actual_can_send = -1;
     // [状態] - 片方向 UNICAST の RECEIVER を開く条件を用意する。
 
+    NiceMock<Mock_porter> mock_porter;
+    auto *handle = reinterpret_cast<potr_context *>(0x4000);
+
     // Pre-Assert
+    // [Pre-Assert手順] - サービス 2 の種別として POTR_TYPE_UNICAST を返す。
+    expectServiceType(mock_porter, 2, POTR_TYPE_UNICAST, 1);
+    // [Pre-Assert手順] - サービス 2 を開くときにハンドルを渡し、POTR_OK を返す。
+    expectOpen(mock_porter, 2, POTR_ROLE_RECEIVER, handle);
+    // [Pre-Assert手順] - サービスを閉じるときに POTR_OK を返す。
+    expectClose(mock_porter, handle, POTR_OK);
 
     // Act
     int actual_rc = test_do_open(POTR_ROLE_RECEIVER, config_path.c_str(), 2, &actual_is_bidir, &actual_can_send);
@@ -170,7 +243,11 @@ TEST(porterTestOutputTest, do_open_rejects_invalid_config_from_get_type)
     int actual_can_send = -1;
     // [状態] - type が欠落したサービス 10 の設定ファイルを用意する。
 
+    NiceMock<Mock_porter> mock_porter;
+
     // Pre-Assert
+    // [Pre-Assert手順] - サービス 10 の種別取得で POTR_ERR_INVALID_CONFIG を返す。
+    expectTypeFailure(mock_porter, 10, POTR_ERR_INVALID_CONFIG);
     EXPECT_CALL(mock_cplat, cplat_pinned_prompt_printf(_, _, _))
         .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_pinned_prompt_printf() が任意の回数呼び出されること。
     // [Pre-Assert確認_異常系] - 設定誤りを案内する診断が CPLAT_PINNED_PROMPT_CHANNEL_STDERR へ 1 回出力されること。
@@ -204,7 +281,11 @@ TEST(porterTestOutputTest, do_open_reports_not_found_for_missing_service)
     int actual_can_send = -1;
     // [状態] - サービス 999 が存在しない設定ファイルを用意する。
 
+    NiceMock<Mock_porter> mock_porter;
+
     // Pre-Assert
+    // [Pre-Assert手順] - サービス 999 の種別取得で POTR_ERR_NOT_FOUND を返す。
+    expectTypeFailure(mock_porter, 999, POTR_ERR_NOT_FOUND);
     EXPECT_CALL(mock_cplat, cplat_pinned_prompt_printf(_, _, _))
         .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_pinned_prompt_printf() が任意の回数呼び出されること。
     // [Pre-Assert確認_異常系] - サービス未定義を案内する診断が CPLAT_PINNED_PROMPT_CHANNEL_STDERR へ 1 回出力されること。
@@ -304,6 +385,8 @@ TEST(porterTestOutputTest, ensure_tracer_started_diagnoses_set_hook_failure)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    provideTracer(mock_porter, mock_cplat);
     test_reset_tracer_started(); // [状態] - トレースの表示を開始していない状態を用意する。
 
     // Pre-Assert
@@ -333,6 +416,8 @@ TEST(porterTestOutputTest, ensure_tracer_started_removes_hook_when_start_fails)
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     cplat_tracer_hook_entry *fake_entry = reinterpret_cast<cplat_tracer_hook_entry *>(0x3000);
+    NiceMock<Mock_porter> mock_porter;
+    provideTracer(mock_porter, mock_cplat);
     test_reset_tracer_started(); // [状態] - トレースの表示を開始していない状態を用意する。
 
     // Pre-Assert
@@ -372,7 +457,11 @@ TEST(porterTestOutputTest, do_close_reports_close_failure)
     const std::string expected_result = "result=" + std::to_string(POTR_ERR_INVALID_HANDLE);
     // [状態] - potr_service_close() が POTR_ERR_INVALID_HANDLE を返す、開いていないハンドルを用意する。
 
+    NiceMock<Mock_porter> mock_porter;
+
     // Pre-Assert
+    // [Pre-Assert手順] - 開いていないハンドルに対して POTR_ERR_INVALID_HANDLE を返す。
+    expectClose(mock_porter, invalid_handle, POTR_ERR_INVALID_HANDLE);
     EXPECT_CALL(mock_cplat, cplat_pinned_prompt_printf(_, _, _))
         .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_pinned_prompt_printf() が任意の回数呼び出されること。
     // [Pre-Assert確認_異常系] - 標準エラー出力のチャネルへサービス ID と結果コードを含む警告を 1 回表示すること。
@@ -404,8 +493,6 @@ TEST(porterTestOutputTest, main_reports_close_failure_at_exit)
                                   .build();
     // [状態確認] - TCP_BIDIR サービス設定ファイルを生成できること。
     // [状態] - FIN_ACK の待機を 200 [ms] とし、定周期のヘルス チェックを無効にした TCP_BIDIR サービスの設定を用意する。
-    // 定周期のヘルス チェックが有効だと、接続の直後の終了要求でヘルス スレッドの起動が取り消されて接続が切れ、
-    // FIN_ACK を待たずに終了処理が成功することがある。無効にすると、最初のパケットの受信後は必ず FIN_ACK を待つ。
     ASSERT_FALSE(config_path.empty());
     cplat_socket listen_sock = CPLAT_INVALID_SOCKET;
     cplat_socket accepted_sock = CPLAT_INVALID_SOCKET;
@@ -461,7 +548,17 @@ TEST(porterTestOutputTest, main_reports_close_failure_at_exit)
                 return CPLAT_ERR_UNKNOWN;
             }));
 
+    NiceMock<Mock_porter> mock_porter;
+    auto *handle = reinterpret_cast<potr_context *>(0x4000);
+    cplat_socket sender = CPLAT_INVALID_SOCKET;
+
     // Pre-Assert
+    // [Pre-Assert手順] - サービス 3 の種別として POTR_TYPE_TCP_BIDIR を返す。
+    expectServiceType(mock_porter, 3, POTR_TYPE_TCP_BIDIR, 1);
+    // [Pre-Assert手順] - 送信者を開くときに待ち受け先へ接続し、1 バイト送信してハンドルを渡す。
+    expectSenderOpen(mock_porter, listen_addr, sender, handle);
+    // [Pre-Assert手順] - 終了時に POTR_ERR_TIMEOUT を返す。
+    expectClose(mock_porter, handle, POTR_ERR_TIMEOUT);
     EXPECT_CALL(mock_cplat, cplat_pinned_prompt_printf(_, _, _))
         .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_pinned_prompt_printf() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_pinned_prompt_printf(fake_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
@@ -477,6 +574,10 @@ TEST(porterTestOutputTest, main_reports_close_failure_at_exit)
     EXPECT_EQ(EXIT_SUCCESS, exit_code); // [確認_異常系] - 終了処理の失敗では終了コードを変えないこと。
 
     // Cleanup
+    if (sender != CPLAT_INVALID_SOCKET)
+    {
+        cplat_socket_close(sender);
+    }
     if (accepted_sock != CPLAT_INVALID_SOCKET)
     {
         cplat_socket_close(accepted_sock);

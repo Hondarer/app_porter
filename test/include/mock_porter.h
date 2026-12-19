@@ -225,12 +225,20 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_auth_session_handle_timeout")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_auth_session_export_keys")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_auth_session_failure_reason")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_service_open_from_config")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_service_get_type")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_service_send")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_service_close")
 #endif /* COMPILER_MSVC */
 
 /** 実関数へ委譲する公開関数を解決する porter の共有ライブラリ名。 */
 inline constexpr char kLibPorterName[] = "libporter" TESTFW_SHARED_LIBRARY_EXTENSION;
 
+extern int delegate_real_potr_service_open_from_config(const char *config_path, int64_t service_id, potr_role role,
+                                                       potr_recv_fn callback, potr_context **handle);
+extern int delegate_real_potr_service_get_type(const char *config_path, int64_t service_id, potr_type *type);
+extern int delegate_real_potr_service_send(potr_context *handle, potr_peer_id peer_id, const void *data, size_t size,
+                                           int flags);
 extern int delegate_real_potr_service_close(potr_context *handle);
 
 class Mock_porter
@@ -557,6 +565,12 @@ class Mock_porter
     MOCK_METHOD(const char *, potr_internal_auth_session_failure_reason, (const potr_internal_auth_session *session));
 
     // Public API mock methods
+    MOCK_METHOD(int, potr_service_open_from_config,
+                (const char *config_path, int64_t service_id, potr_role role, potr_recv_fn callback,
+                 potr_context **handle));
+    MOCK_METHOD(int, potr_service_get_type, (const char *config_path, int64_t service_id, potr_type *type));
+    MOCK_METHOD(int, potr_service_send,
+                (potr_context * handle, potr_peer_id peer_id, const void *data, size_t size, int flags));
     MOCK_METHOD(int, potr_service_close, (potr_context * handle));
 
     Mock_porter();

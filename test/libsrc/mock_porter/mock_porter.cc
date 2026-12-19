@@ -271,6 +271,12 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, potr_internal_auth_session_failure_reason(_)).WillByDefault(Return(""));
 
     // 公開関数は既定で実関数へ委譲する。
+    ON_CALL(*this, potr_service_open_from_config(_, _, _, _, _))
+        .WillByDefault(Invoke(delegate_real_potr_service_open_from_config));
+    ON_CALL(*this, potr_service_get_type(_, _, _))
+        .WillByDefault(Invoke(delegate_real_potr_service_get_type));
+    ON_CALL(*this, potr_service_send(_, _, _, _, _))
+        .WillByDefault(Invoke(delegate_real_potr_service_send));
     ON_CALL(*this, potr_service_close(_)).WillByDefault(Invoke(delegate_real_potr_service_close));
 
     TESTFW_REGISTER_MOCK_INSTANCE(_mock_porter);

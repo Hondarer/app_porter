@@ -64,11 +64,53 @@ TEST(porterTestOutputTracerTest, retries_start_after_tracer_get_returns_null)
     test_reset_tracer_screen();
 }
 
+namespace
+{
+void configurePrompt(Mock_cplat &mock, cplat_pinned_prompt *screen, size_t &limit)
+{
+    ON_CALL(mock, cplat_pinned_prompt_create(_))
+        .WillByDefault(
+            [screen, &limit](const cplat_pinned_prompt_options *options)
+            {
+                limit = options == nullptr ? 0U : options->input.input_max_size;
+                return screen;
+            });
+    ON_CALL(mock, cplat_pinned_prompt_dispose(_)).WillByDefault(Return());
+    ON_CALL(mock, cplat_shutdown_request_register(_, _)).WillByDefault(Return(CPLAT_OK));
+    ON_CALL(mock, cplat_pinned_prompt_printf(_, _, _)).WillByDefault(Return(0));
+}
+
+struct SendRecord
+{
+    size_t count = 0U;
+    size_t size = 0U;
+
+    void configure(Mock_porter &mock_porter)
+    {
+        ON_CALL(mock_porter, potr_service_get_type(_, _, _))
+            .WillByDefault(DoAll(SetArgPointee<2>(POTR_TYPE_UNICAST), Return(POTR_OK)));
+        ON_CALL(mock_porter, potr_service_open_from_config(_, _, _, _, _))
+            .WillByDefault(DoAll(SetArgPointee<4>(nullptr), Return(POTR_OK)));
+        ON_CALL(mock_porter, potr_service_close(_)).WillByDefault(Return(POTR_OK));
+        ON_CALL(mock_porter, potr_service_send(_, _, _, _, _))
+            .WillByDefault(
+                [this](potr_context *, potr_peer_id, const void *, size_t bytes, int)
+                {
+                    ++count;
+                    size = bytes;
+                    return POTR_OK;
+                });
+    }
+};
+} // namespace
+
 // send の本文だけで最大送信サイズを判定し、超過した本文を送信しないことの確認
 TEST(porterTestOutputTracerTest, send_checks_payload_size_after_parsing)
 {
     // Arrange
-    NiceMock<Mock_porter> porter;
+    SendRecord sent;
+    NiceMock<Mock_porter> mock_porter;
+    sent.configure(mock_porter);
     char config[] = "sender.json";
     char arg0[] = "porter-test";
     char arg1[] = "sender";
@@ -85,16 +127,7 @@ TEST(porterTestOutputTracerTest, send_checks_payload_size_after_parsing)
     size_t limit = 0U;
     auto *screen = reinterpret_cast<cplat_pinned_prompt *>(0x2000);
     NiceMock<Mock_cplat> mock;
-    ON_CALL(mock, cplat_pinned_prompt_create(_))
-        .WillByDefault(
-            [&](const cplat_pinned_prompt_options *options)
-            {
-                limit = options == nullptr ? 0U : options->input.input_max_size;
-                return screen;
-            });
-    ON_CALL(mock, cplat_pinned_prompt_dispose(_)).WillByDefault(Return());
-    ON_CALL(mock, cplat_shutdown_request_register(_, _)).WillByDefault(Return(CPLAT_OK));
-    ON_CALL(mock, cplat_pinned_prompt_printf(_, _, _)).WillByDefault(Return(0));
+    configurePrompt(mock, screen, limit);
     // [状態] - プロンプトに指定された上限で入力ファイルを 1 行ずつ読む。
     ON_CALL(mock, cplat_pinned_prompt_readline_fmt_at(_, _, _, _, _, _)).WillByDefault(
         [&](cplat_pinned_prompt *, cplat_line_buffer *line, const char *, int, const char *, va_list)
@@ -104,7 +137,7 @@ TEST(porterTestOutputTracerTest, send_checks_payload_size_after_parsing)
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 入力の終了時にサービスを閉じること。
-    EXPECT_CALL(porter, potr_service_close(_)).WillOnce(Return(POTR_OK));
+    EXPECT_CALL(mock_porter, potr_service_close(_)).Times(1);
     EXPECT_CALL(mock, cplat_pinned_prompt_printf(_, _, _)).Times(AnyNumber()); // [Pre-Assert確認_正常系] - 通常の表示を許可する。
     // [Pre-Assert確認_正常系] - 上限の本文の送信が完了すること。
     EXPECT_CALL(mock, cplat_pinned_prompt_printf(screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
@@ -117,8 +150,8 @@ TEST(porterTestOutputTracerTest, send_checks_payload_size_after_parsing)
     int result = __real_main(4, argv); // [手順] - 送信者として対話入力を処理する。
 
     // Assert
-    EXPECT_EQ(1U, test_send_count); // [確認_異常系] - 超過した本文は送信せず、送信は 1 回だけであること。
-    EXPECT_EQ(65535U, test_send_size); // [確認_正常系] - コマンドと空白を除いた本文を送信すること。
+    EXPECT_EQ(1U, sent.count); // [確認_異常系] - 超過した本文は送信せず、送信は 1 回だけであること。
+    EXPECT_EQ(65535U, sent.size); // [確認_正常系] - コマンドと空白を除いた本文を送信すること。
     EXPECT_EQ(65535U + 1024U, limit); // [確認_正常系] - 入力上限にコマンドの余裕を含めること。
     EXPECT_EQ(EXIT_SUCCESS, result); // [確認_正常系] - 入力終了で正常終了すること。
 
@@ -131,7 +164,9 @@ TEST(porterTestOutputTracerTest, send_checks_payload_size_after_parsing)
 TEST(porterTestOutputTracerTest, burst_accepts_only_count_and_bytes_within_range)
 {
     // Arrange
-    NiceMock<Mock_porter> porter;
+    SendRecord sent;
+    NiceMock<Mock_porter> mock_porter;
+    sent.configure(mock_porter);
     char config[] = "sender.json";
     char arg0[] = "porter-test";
     char arg1[] = "sender";
@@ -173,7 +208,7 @@ TEST(porterTestOutputTracerTest, burst_accepts_only_count_and_bytes_within_range
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 入力の終了時にサービスを閉じること。
     // [Pre-Assert手順] - potr_service_close() から POTR_OK を返す。
-    EXPECT_CALL(porter, potr_service_close(_)).WillOnce(Return(POTR_OK));
+    EXPECT_CALL(mock_porter, potr_service_close(_)).WillOnce(Return(POTR_OK));
     EXPECT_CALL(mock, cplat_pinned_prompt_printf(_, _, _))
         .Times(AnyNumber()); // [Pre-Assert確認_正常系] - 通常の表示を許可する。
     // [Pre-Assert確認_正常系] - 範囲の中の件数とバイト数の 4 個のコマンドで、送信の開始を表示すること。
@@ -193,8 +228,8 @@ TEST(porterTestOutputTracerTest, burst_accepts_only_count_and_bytes_within_range
 
     // Assert
     // [確認_正常系] - 送信の回数が、受け付けた 4 個のコマンドの件数の合計 (1 + 1000000 + 1 + 1) であること。
-    EXPECT_EQ(1000003U, test_send_count);
-    EXPECT_EQ(64U, test_send_size);   // [確認_正常系] - 最後に受け付けたコマンドのバイト数で送信すること。
+    EXPECT_EQ(1000003U, sent.count);
+    EXPECT_EQ(64U, sent.size);   // [確認_正常系] - 最後に受け付けたコマンドのバイト数で送信すること。
     EXPECT_EQ(EXIT_SUCCESS, result);  // [確認_正常系] - 入力終了で正常終了すること。
 
     // Cleanup
