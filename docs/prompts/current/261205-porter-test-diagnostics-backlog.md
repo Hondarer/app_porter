@@ -5,7 +5,7 @@
 最終更新エージェント: claude code (Opus 5.5、セッション c-mod-main-wsl)
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-overview.md` (全体管理文書)、`261205-porter-test-diagnostics-design.md` (最終仕様)、`261205-porter-test-diagnostics-discussion.md` (検討用 Markdown)、`261205-porter-test-diagnostics-lightadr.md` (簡易 ADR)。いずれも削除されている場合があります。
-下流文書: BL-001、BL-002 の継続作業: `261219-porter-test-layout-overview.md` (全体管理文書)、`261219-porter-test-layout-discussion.md` (検討用 Markdown)。 この残課題一覧を対策する継続作業が開始された場合は、その全体管理文書・検討用 Markdown・最終仕様・残課題一覧のパスを追記します。未作成の場合や、削除されている場合があります。 BL-004 の継続作業: `261209-porter-bidir-connect-race-overview.md` (全体管理文書)、`261209-porter-bidir-connect-race-discussion.md` (検討用 Markdown)、`261209-porter-bidir-connect-race-design.md` (最終仕様)。 推進計画 (261211-remaining-backlog-plan): `../../../../general/docs/prompts/current/261211-remaining-backlog-plan-overview.md` (全体管理文書)、`../../../../general/docs/prompts/current/261211-remaining-backlog-plan-design.md` (最終仕様)。
+下流文書: BL-001、BL-002、BL-003、BL-005、BL-006、BL-007 の継続作業: `261219-porter-test-layout-overview.md` (全体管理文書)、`261219-porter-test-layout-discussion.md` (検討用 Markdown)。 この残課題一覧を対策する継続作業が開始された場合は、その全体管理文書・検討用 Markdown・最終仕様・残課題一覧のパスを追記します。未作成の場合や、削除されている場合があります。 BL-004 の継続作業: `261209-porter-bidir-connect-race-overview.md` (全体管理文書)、`261209-porter-bidir-connect-race-discussion.md` (検討用 Markdown)、`261209-porter-bidir-connect-race-design.md` (最終仕様)。 推進計画 (261211-remaining-backlog-plan): `../../../../general/docs/prompts/current/261211-remaining-backlog-plan-overview.md` (全体管理文書)、`../../../../general/docs/prompts/current/261211-remaining-backlog-plan-design.md` (最終仕様)。
 再開手順: このファイルを開いたエージェントは、作業の前に agree-before-implement スキルを読み込んでください。「整理状態」が「随時追記中」であれば、案件の作業中です。気付いた事項を追記し、第 3 ゲートの前に文書を再構築して整理します。上流文書が存在する場合は、各課題の背景と見送りの判断を上流文書で確認します。存在しない場合は、この文書を単体の残課題一覧として扱います。
 -->
 
@@ -25,11 +25,11 @@
 | --- | --- | --- | --- | --- |
 | BL-001 | packetEmissionTest の再構成 (T-15) が振り分けの規則で決まらない | 作業中摘出 | 中 | 検討中 (継続案件 261219-porter-test-layout) |
 | BL-002 | porter-testTest の新設 (T-19) に必要な mock_porter の mock がない | 作業中摘出 | 中 | 検討中 (継続案件 261219-porter-test-layout) |
-| BL-003 | ルートの app の再構成 (T-10、T-16、T-17、T-18) が振り分けの規則で決まらない | 作業中摘出 | 中 | 未着手 |
-| BL-005 | cplat の再構成 (T-01、T-02、T-05、T-06、T-08、T-11、T-12) が振り分けの規則で決まらない | 作業中摘出 | 中 | 未着手 |
+| BL-003 | ルートの app の再構成 (T-10、T-16、T-17、T-18) が振り分けの規則で決まらない | 作業中摘出 | 中 | 検討中 (継続案件 261219-porter-test-layout) |
+| BL-005 | cplat の再構成 (T-01、T-02、T-05、T-06、T-08、T-11、T-12) が振り分けの規則で決まらない | 作業中摘出 | 中 | 検討中 (継続案件 261219-porter-test-layout) |
 | BL-004 | 双方向の通信種別で、自端が CONNECTED になっても相手側が DATA を受け付けず、最初の送信が破棄される (porter-bench の p7 の失敗) | 作業中摘出 | 高 | 対策済み (継続案件 `261209-porter-bidir-connect-race`) |
-| BL-006 | testfw の 4 つのテスト ディレクトリが AC-02 の規則の例外に列挙されていない | 作業中摘出 | 低 | 未着手 |
-| BL-007 | 改名したテストのファイルに、改名の前からある表記の指摘が残る | 作業中摘出 | 低 | 未着手 |
+| BL-006 | testfw の 4 つのテスト ディレクトリが AC-02 の規則の例外に列挙されていない | 作業中摘出 | 低 | 検討中 (継続案件 261219-porter-test-layout) |
+| BL-007 | 改名したテストのファイルに、改名の前からある表記の指摘が残る | 作業中摘出 | 低 | 検討中 (継続案件 261219-porter-test-layout) |
 
 ## BL-001 packetEmissionTest の再構成 (T-15) が振り分けの規則で決まらない
 
