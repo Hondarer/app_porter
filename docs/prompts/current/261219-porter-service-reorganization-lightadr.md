@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-19 15:04:15 JST
+最終更新日時: 2026-12-19 15:58:10 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261219-porter-service-reorganization-overview.md`、`261219-porter-service-reorganization-discussion.md` (削除あり)
@@ -20,10 +20,13 @@
 | [LADR-002](#ladr-002-案件の範囲とフェーズ) | 案件の範囲とフェーズ | 2026-12-19 | [Q-002](261219-porter-service-reorganization-discussion.md#q-002-この案件で実装まで進める範囲)、[Q-003](261219-porter-service-reorganization-discussion.md#q-003-後続の案件の分け方)、[Q-004](261219-porter-service-reorganization-discussion.md#q-004-フェーズの区切りの採否)、[Q-005](261219-porter-service-reorganization-discussion.md#q-005-判定関数への置き換えの先行)、[Q-006](261219-porter-service-reorganization-discussion.md#q-006-udp-と-tcp-の実装順) |
 | [LADR-003](#ladr-003-通信種別と役割の名前と番号) | 通信種別と役割の名前と番号 | 2026-12-19 | [Q-007](261219-porter-service-reorganization-discussion.md#q-007-未実装の通信種別の公開時期)、[Q-009](261219-porter-service-reorganization-discussion.md#q-009-役割の列挙子の名前)、[Q-010](261219-porter-service-reorganization-discussion.md#q-010-通信種別の列挙値の番号)、[Q-011](261219-porter-service-reorganization-discussion.md#q-011-旧設定名を読み込んだ場合の扱い) |
 | [LADR-004](#ladr-004-group-の設定の書式) | GROUP の設定の書式 | 2026-12-19 | [Q-012](261219-porter-service-reorganization-discussion.md#q-012-group-のポートの設定キー)、[Q-013](261219-porter-service-reorganization-discussion.md#q-013-メンバー定義の書式)、[Q-020](261219-porter-service-reorganization-discussion.md#q-020-マルチキャストとブロードキャストの-group-の参加者の列挙) |
-| [LADR-005](#ladr-005-自局のメンバー-id-の渡し方) | 自局のメンバー ID の渡し方 | 2026-12-19 | [Q-040](261219-porter-service-reorganization-discussion.md#q-040-cidr-を書いたメンバーの意味)、[Q-014](261219-porter-service-reorganization-discussion.md#q-014-自局のメンバー-id-を渡す-api-の形)、[Q-015](261219-porter-service-reorganization-discussion.md#q-015-メンバー-id-と-peer_id-の関係) |
+| [LADR-005](#ladr-005-自局のメンバー-id-の渡し方) | 自局のメンバー ID の渡し方 | 2026-12-19 | [Q-040](261219-porter-service-reorganization-discussion.md#q-040-cidr-を書いたメンバーの意味)、[Q-014](261219-porter-service-reorganization-discussion.md#q-014-自局のメンバー-id-を渡す-api-の形)、[Q-015](261219-porter-service-reorganization-discussion.md#q-015-メンバー-id-と-peer_id-の関係)、[Q-044](261219-porter-service-reorganization-discussion.md#q-044-自局のメンバー-id-を自動で決める照合の規則) |
 | [LADR-006](#ladr-006-送信者の識別) | 送信者の識別 | 2026-12-19 | [Q-041](261219-porter-service-reorganization-discussion.md#q-041-cidr-のメンバーの実際のアドレスの知り方)、[Q-016](261219-porter-service-reorganization-discussion.md#q-016-送信者の識別方法とパケット形式)、[Q-017](261219-porter-service-reorganization-discussion.md#q-017-自局から戻ったデータの除外方法)、[Q-018](261219-porter-service-reorganization-discussion.md#q-018-同一ホストの複数参加者の対応範囲) |
 | [LADR-007](#ladr-007-資源の削減効果の合否基準) | 資源の削減効果の合否基準 | 2026-12-19 | [Q-008](261219-porter-service-reorganization-discussion.md#q-008-資源の削減効果の合否基準) |
 | [LADR-008](#ladr-008-送信の検査と戻り値と通知) | 送信の検査と戻り値と通知 | 2026-12-19 | [Q-021](261219-porter-service-reorganization-discussion.md#q-021-片方向の種別に渡した-peer_id-の扱い)、[Q-022](261219-porter-service-reorganization-discussion.md#q-022-共通宛先の-group-で個別送信を拒否する戻り値)、[Q-023](261219-porter-service-reorganization-discussion.md#q-023-非ブロッキングの全員送信で空きが足りない場合)、[Q-025](261219-porter-service-reorganization-discussion.md#q-025-片方向-raw-ユニキャストの送信役への通知)、[Q-026](261219-porter-service-reorganization-discussion.md#q-026-group-での個別切断の-api) |
+| [LADR-009](#ladr-009-移行の進め方と文書) | 移行の進め方と文書 | 2026-12-19 | [Q-029](261219-porter-service-reorganization-discussion.md#q-029-片方向-tcp-の構造の載せ替え)、[Q-035](261219-porter-service-reorganization-discussion.md#q-035-旧種別の実装を削除する時期)、[Q-036](261219-porter-service-reorganization-discussion.md#q-036-旧双方向のシーケンス文書の扱い) |
+| [LADR-010](#ladr-010-認証と暗号化の方針) | 認証と暗号化の方針 | 2026-12-19 | [Q-030](261219-porter-service-reorganization-discussion.md#q-030-認証と暗号化の方針を決める時期)、[Q-031](261219-porter-service-reorganization-discussion.md#q-031-同じ鍵でのノンスの重複の避け方)、[Q-032](261219-porter-service-reorganization-discussion.md#q-032-証明書方式の-group-への対応時期) |
+| [LADR-011](#ladr-011-設計前の確認と検証の方法) | 設計前の確認と検証の方法 | 2026-12-19 | [Q-033](261219-porter-service-reorganization-discussion.md#q-033-設計の前に確かめる未確認点)、[Q-034](261219-porter-service-reorganization-discussion.md#q-034-os-の動作を確かめる手段)、[Q-037](261219-porter-service-reorganization-discussion.md#q-037-検証を行う環境と全体テストの時期)、[Q-038](261219-porter-service-reorganization-discussion.md#q-038-複数ホストの結合テストの範囲)、[Q-039](261219-porter-service-reorganization-discussion.md#q-039-受け入れ条件の出どころ) |
 
 ## LADR-001 前提と互換性の方針
 
@@ -155,6 +158,7 @@ GROUP のポートとメンバーの書き方を決める必要がありまし�
 - `potr_service_open` と `potr_service_open_from_config` に `member_id` の引数を足します。
 - サービスの定義と環境から自局のメンバー ID が一意に決まる場合に、それを返す API を、定義を渡す形と設定ファイルを渡す形の 2 つ足します。利用側は、その結果を open 関数に渡せます。ID を明示して開く使い方も残します。
 - `peer_id` をメンバー ID と同じ値にします。
+- 自動で決める API は、自局のインターフェイスのアドレスを一覧にし、いずれかの経路のアドレス (範囲を含む) が一致するメンバーがちょうど 1 つの場合に、その ID を返します。範囲で書いたメンバーでは、一致した自局のアドレスから ID を計算します。一致するメンバーが 0 個または 2 個以上なら失敗します。
 - メンバーのアドレスに範囲 (CIDR) を書けます。範囲の中のアドレスごとに、別々のメンバー ID を計算で割り当てます。書き方と制約は Q-047 から Q-051 で確かめています。
 
 ### 経緯
@@ -164,6 +168,7 @@ GROUP のポートとメンバーの書き方を決める必要がありまし�
 | 2026-12-19 12:27 | [Q-014](261219-porter-service-reorganization-discussion.md#q-014-自局のメンバー-id-を渡す-api-の形) | A | 環境から一意に決まる場合はそれを返す API を追加し、開く API に渡せるようにする。明示と自動選択の両方を満たす | 引数の追加と、自動で決める API |
 | 2026-12-19 12:27 | [Q-015](261219-porter-service-reorganization-discussion.md#q-015-メンバー-id-と-peer_id-の関係) | A | なし | peer_id |
 | 2026-12-19 12:41 | [Q-040](261219-porter-service-reorganization-discussion.md#q-040-cidr-を書いたメンバーの意味) | B | B を想定している。大きな問題があり採用が困難なら教えてほしい | 範囲のアドレスごとに別々の ID |
+| 2026-12-19 15:58 | [Q-044](261219-porter-service-reorganization-discussion.md#q-044-自局のメンバー-id-を自動で決める照合の規則) | B | 経路が複数あり、1 つの NIC の故障でアドレスが割り当たらないと、全経路の一致では定まらない。自局のアドレスと一致するメンバーは原則 1 つなので、その 1 つを返せばよい | 自動で決める照合の規則 |
 
 ## LADR-006 送信者の識別
 
@@ -249,3 +254,91 @@ GROUP の導入で、`peer_id` の扱い、拒否の戻り値、全員送信の�
 | 2026-12-19 15:04 | [Q-023](261219-porter-service-reorganization-discussion.md#q-023-非ブロッキングの全員送信で空きが足りない場合) | A | サイジングの設計の文書で、この問題が起きないように案内することとセットになる | 空きの不足とサイジングの案内 |
 | 2026-12-19 15:04 | [Q-025](261219-porter-service-reorganization-discussion.md#q-025-片方向-raw-ユニキャストの送信役への通知) | A | なし | 送信役への通知 |
 | 2026-12-19 15:04 | [Q-026](261219-porter-service-reorganization-discussion.md#q-026-group-での個別切断の-api) | A | なし | 個別切断の対象 |
+
+## LADR-009 移行の進め方と文書
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-19
+
+### 背景と課題
+
+旧種別から GROUP への移行で、片方向 TCP の構造、旧種別の削除の時期、旧双方向のシーケンス文書の扱いを決める必要がありました。
+
+### 得られた事実
+
+- この案件の範囲はフェーズ 1 から 3 (`unicast_raw_group` まで) です (LADR-002)。
+- 現行のシーケンスの文書は、データ (`docs/sequence-data.md`)、ヘルス チェック (`docs/sequence-health.md`)、TCP (`docs/sequence-tcp.md`)、双方向 (`docs/sequence-bidir.md`) に分かれています。
+
+### 決定
+
+- 片方向の `tcp` は、TCP GROUP と同じ構造 (相手が 1 人の特別な場合) に載せ替え、TCP の処理を 1 系統にします。TCP GROUP を扱う後続の案件で行います。
+- 旧 3 種の実装と分岐は、移行先の種別ができたフェーズの中で削除します。
+- `docs/sequence-bidir.md` は、GROUP のシーケンスの文書として書き直し、ファイル名も変えます。ほかの文書からのリンクは同じ変更で直します。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-19 15:58 | [Q-029](261219-porter-service-reorganization-discussion.md#q-029-片方向-tcp-の構造の載せ替え) | A | なし | 片方向 TCP の載せ替え |
+| 2026-12-19 15:58 | [Q-035](261219-porter-service-reorganization-discussion.md#q-035-旧種別の実装を削除する時期) | A | なし | 旧種別の削除の時期 |
+| 2026-12-19 15:58 | [Q-036](261219-porter-service-reorganization-discussion.md#q-036-旧双方向のシーケンス文書の扱い) | A | なし | シーケンス文書 |
+
+## LADR-010 認証と暗号化の方針
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-19
+
+### 背景と課題
+
+GROUP では複数の送信者が同じ設定を使うため、認証と暗号化の方針、同じ鍵でのノンスの重複の避け方、証明書方式への対応時期を決める必要がありました。
+
+### 得られた事実
+
+- 現行の 10 種は、すべて証明書方式を指定できます (`auth` の適用先が全種別、`prod/libsrc/porter/protocol/config_schema.c:157`)。
+- 証明書方式のソース (`security/certificate.c`、`security/potr_auth.c`) は、まだ読んでいません (U-08)。
+
+### 決定
+
+- 事前共有鍵方式と証明書方式の 2 つについて、全 GROUP の方針をこの案件の設計で決めます。
+- 事前共有鍵方式では、セッションごとに鍵を導出し、全種別に適用して、プロトコルの版を上げます。パケット形式の変更 (LADR-006) と版を上げる機会を 1 回にまとめます。
+- 証明書方式は、各 GROUP の種別を実装するフェーズで同時に対応します。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-19 15:58 | [Q-030](261219-porter-service-reorganization-discussion.md#q-030-認証と暗号化の方針を決める時期) | A | なし | 方針を決める範囲 |
+| 2026-12-19 15:58 | [Q-031](261219-porter-service-reorganization-discussion.md#q-031-同じ鍵でのノンスの重複の避け方) | A | なし | ノンスの重複の避け方 |
+| 2026-12-19 15:58 | [Q-032](261219-porter-service-reorganization-discussion.md#q-032-証明書方式の-group-への対応時期) | A | なし | 証明書方式の対応時期 |
+
+## LADR-011 設計前の確認と検証の方法
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-19
+
+### 背景と課題
+
+最終仕様を書く前に確かめる未確認点と、その確かめ方、各フェーズの検証の範囲、受入条件の出どころを決める必要がありました。
+
+### 得られた事実
+
+- アドバイザリの未確認点は U-01 から U-16 の 16 件です。
+- porter の全体テストの所要時間は、まだ測っていません。
+
+### 決定
+
+- 最終仕様を書く前に、U-01、U-02 から U-05、U-08、U-09、U-13、U-14 を確かめます。ほかの未確認点は、該当するフェーズの作業で確かめます。
+- U-02 から U-05 は、一時ディレクトリに置いた検証プログラムを WSL と Windows の両方で実行して確かめます。
+- 局所のテストを WSL、Windows、CI で各フェーズに行い、porter の全体テストはフェーズ 1 の完了時と案件の最後に行います。
+- 1 台の自動テストと、WSL と Windows の 2 台の間の手動の確認を、完了の条件にします。
+- 受入条件は、範囲に入る課題の受け入れ条件案を基にし、この検討の決定で読み替えて、最終仕様に一覧を書きます。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-19 15:58 | [Q-033](261219-porter-service-reorganization-discussion.md#q-033-設計の前に確かめる未確認点) | A、B、C、D、E | なし | 設計前に確かめる未確認点 |
+| 2026-12-19 15:58 | [Q-034](261219-porter-service-reorganization-discussion.md#q-034-os-の動作を確かめる手段) | A | なし | OS の動作の確かめ方 |
+| 2026-12-19 15:58 | [Q-037](261219-porter-service-reorganization-discussion.md#q-037-検証を行う環境と全体テストの時期) | A | なし | 検証の環境と全体テストの時期 |
+| 2026-12-19 15:58 | [Q-038](261219-porter-service-reorganization-discussion.md#q-038-複数ホストの結合テストの範囲) | A | なし | 結合テストの範囲 |
+| 2026-12-19 15:58 | [Q-039](261219-porter-service-reorganization-discussion.md#q-039-受け入れ条件の出どころ) | A | なし | 受入条件の出どころ |
