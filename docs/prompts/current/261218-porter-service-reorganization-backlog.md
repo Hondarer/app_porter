@@ -1,8 +1,8 @@
 <!--
 生成元: agree-before-implement スキルを参考に作成
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-18 08:47:52 JST
-最終更新エージェント: codex / セッション ID: 01a28608-95c3-7831-b929-7a1ca48175d1
+最終更新日時: 2026-12-19 09:39:37 JST
+最終更新エージェント: claude code (Fable サブエージェント)
 稼働 OS: Linux (WSL)
 上流文書: 261218-porter-service-reorganization-advisory.md
 下流文書: 継続案件は未作成 (未作成・削除の場合あり)
@@ -21,7 +21,7 @@
 
 サービスは片方向 7 種、双方向 7 種です。双方向では全員が MEMBER です。TCP GROUP は全参加者をフルメッシュで直接結びます。双方向 7 種はすべて `POTR_PEER_ALL` による全員送信を提供します。UDP ユニキャストと TCP では `peer_id` による個別送信もできます。旧 UNICAST_BIDIR と UNICAST_BIDIR_N1 は廃止し、用途を UDP の UNICAST_GROUP に統合します。
 
-以下は仕様を実現するための設計、実装、検証の課題です。番号は実施順を表しません。
+以下は仕様を実現するための設計、実装、検証の課題です。番号は実施順を表しません。実施順の案は [アドバイザリ](261218-porter-service-reorganization-advisory.md) の「フェーズ分けの案」に示します。各課題の「着手前の調査」には、2026-12-19 に porter のコミット `25ca0f8` のソースと照合した結果を記載します。根拠のパスは `app/porter` からの相対パスで、`パス:行` の形で示します。名称に出る `POTR_ROLE_MEMBER`、`POTR_TYPE_TCP_GROUP`、`_group` の付く通信種別は、現行のソースにない案です。
 
 Table: サービス再編成で仕様と検証方法を決める課題
 
@@ -62,6 +62,24 @@ TCP GROUP ではメンバー ID の値域、重複や自局の未登録を検出
 
 通常の UDP ユニキャストと TCP の両方で、自局 A に対して B、C が接続済み、D が未接続の状態で全員送信します。損失のない環境で B、C は各 1 件、A、D は 0 件の通知を受けます。D が送信処理中に接続しても今回のデータは届かず、次の全員送信から対象になります。全対向の切断時には `POTR_ERR_DISCONNECTED` を確認します。対象確定後に一部の送信を失敗させ、残りの相手への送信が続くことも確認します。
 
+### 着手前の調査
+
+フェーズ分けの案では、決定事項をフェーズ 0、実装をフェーズ 2 で扱います。
+
+- 自局のメンバー ID を渡す場所が、現行の公開 API にありません。`potr_service_open()` の引数は、グローバル設定、サービス定義、役割、コールバック、ハンドル、通信記録の設定のパスです。`potr_service_open_from_config()` の引数は、設定のパス、サービス ID、役割、コールバック、ハンドルです (`test/src/libporter/exportTest/exportTest.cc:17-22`)。引数を足すか、関数を足すか、`potr_service_def` にメンバーを足すかを決めます。
+- `potr_service_def` にメンバーの一覧を足すと、構造体の大きさが変わります。可変個の指定は、証明書の設定 (`pinned_certs` と個数) と同じ、ポインターと個数を渡して open の呼び出し中だけ参照する形が前例です (`prod/include/porter/porter_type.h:247-258`)。構造体は 8 バイト境界に合わせる明示のパディングを持つため、追加するメンバーも同じ方針で配置します。
+- 役割は `POTR_ROLE_SENDER` (1) と `POTR_ROLE_RECEIVER` (2) だけです (`prod/include/porter/porter_type.h:115-116`)。ほかの値は `potr_service_open()` が `POTR_ERR_INVALID_ARGUMENT` で拒否します (`prod/libsrc/porter/api/potr_service_open.c:528-533`)。設定の検証の役割は `POTR_CONFIG_ROLE_SENDER` (0x1)、`POTR_CONFIG_ROLE_RECEIVER` (0x2) とその論理和の `POTR_CONFIG_ROLE_ALL` です (`prod/include/porter/porter_type.h:468-472`)。役割から検証のビットへの変換は `prod/libsrc/porter/protocol/config_check.c:517-524` です。
+- 通信種別の範囲を 1〜10 と決め打ちしている箇所が 3 つあります (`prod/libsrc/porter/protocol/config_schema.c:374`、`prod/libsrc/porter/protocol/config_check.c:302-303`、`prod/libsrc/porter/api/potr_service_open.c:569`)。設定項目の適用先のマスクは `config_schema.c:18-45`、種別の名前の表は 411-420 行です。マスクは `1U << 種別値` の 32 ビット値なので、種別値が 31 以下なら型を変えずに済みます。
+- 設定ファイルに `port`、`members`、`addr1` のキーはありません。値の種類にオブジェクトがなく、入れ子は文字列の配列だけです (`prod/include_internal/porter/protocol/config_schema.h` の `POTR_CONFIG_VAL_*`)。ID をキーにしたオブジェクトの解析と、重複や自局の未登録の検査は、新しく作ります。解析は `protocol/config_decode.c` (1,910 行)、検査は `protocol/config_check.c` (1,508 行) です。
+- コールバックは、RECEIVER で必須、SENDER は `unicast_bidir` と `tcp_bidir` でだけ必須で、ほかの種別の SENDER に指定すると失敗します (`prod/libsrc/porter/api/potr_service_open.c:158-180`、`521-526`)。MEMBER では必須とする案が自然です。
+- 現行の `peer_id` は、ピアの登録時に 1 から順に割り当てます (`prod/libsrc/porter/potr_peer_table.c:446-481`)。相手の再起動で値が変わります。メンバー ID をそのまま `peer_id` にすれば、再起動の前後で同じ値になります。予約値は `POTR_PEER_NA` (0) と `POTR_PEER_ALL` (`UINT32_MAX`) なので (`prod/include/porter/porter_type.h:391-398`)、この案ではメンバー ID の値域が 1 から `UINT32_MAX - 1` になります。
+- 現行で `peer_id` を解釈するのは N:1 のサーバーだけで、ほかの種別は読まずに送信します (`prod/libsrc/porter/api/potr_service_send.c:729-730`)。「14 種の送信先と禁止操作の一覧」を作るとき、片方向 7 種で `POTR_PEER_NA` 以外を渡した場合の扱いも決めます。現行と変えると、既存の利用側に影響します。
+- 現行の全員送信の戻り値は、ブロッキング送信と非ブロッキング送信で成否の単位が違います。ブロッキング送信は、失敗しても残りのピアへの登録を続け、最初の失敗を返します (`prod/libsrc/porter/api/potr_service_send.c:680-690`)。非ブロッキング送信は、全ピア分の空きがなければ、どのピア宛も登録せずに `POTR_ERR_FULL` を返します (`potr_service_send.c:425-463`)。「一部の相手への送信が失敗しても、残りの相手への送信を続けます」を非ブロッキング送信にも適用するかを決めます。
+- 受け入れ条件案の「D が送信処理中に接続しても今回のデータは届かず」は、現行の実装と整合します。対象の ID の一覧を `peers_mutex` の下で先に集め、ロックを外してから登録するためです (`potr_service_send.c:637-661`)。
+- 公開 API を変えるときは、`exportTest.cc` の表、`docs/api.md` の戻り値表とスレッド セーフ表、`docs/functional-spec/` を同じ変更で見直します (`app/porter/AGENTS.md`)。
+
+未確認: リポジトリの外に porter の利用者がいるかは確認していません。このリポジトリの中で公開 API を使うのは `app/porter` の中だけでした。
+
 ## BL-002 マルチキャストの N:N 相互配送
 
 ### 概要とリスク
@@ -75,6 +93,19 @@ TCP GROUP ではメンバー ID の値域、重複や自局の未登録を検出
 ### 受け入れ条件案
 
 損失のない環境で別ホストの A、B、C が同じグループ、ポート、サービス ID で同時に各 1 件を送信します。相互の 6 通りを各 1 回、自局分を 0 回通知します。C が A1、B1、A2、B2 を受けても各送信者内の順序を保ちます。A の欠番や再起動で B から C への配送が途切れず、既存 1:N の送信元制限も維持できます。
+
+### 着手前の調査
+
+フェーズ分けの案では、RAW をフェーズ 4、通常をフェーズ 5 で扱います。
+
+- 概要の「別の送信者のセッションを採用した時点で先の送信者のデータを破棄するおそれ」は、ソースで裏付けが取れました。片方向の受信役の受信スロットはコンテキストに 1 つです (`prod/libsrc/porter/thread/thread_recv_slot.c:30`)。`thread_recv_session_adopt` は、開始時刻が大きいセッションを採用し、小さいセッションのパケットを破棄します (`prod/libsrc/porter/thread/thread_recv_session.c:36-157`)。転記元の試験記録の通知 (A1、B1、B2) は、この処理と整合します。
+- 未確認: 試験記録の A2 が実際にこの箇所で破棄されたかは、記録がありません。通信記録を有効にして再実行し、A2 の受信の記録に `POTR_TRACE_DISCARD_SESSION` が出ることを見れば確定できます。
+- 現行のマルチキャストは、送信役と受信役のどちらも `INADDR_ANY` に bind してグループに参加します。ポートは送信役が `src_port`、受信役が `dst_port` です。送信インターフェイスと TTL を設定するのは送信役だけです (`prod/libsrc/porter/api/api_open_paths_udp.c:647-684`、`698`、`706-722`)。MEMBER は、`dst_port` に bind し、グループに参加し、送信インターフェイスと TTL も設定する形になります。
+- 受信側に、送信元ごとの状態を持つ構造が現行にありません。N:1 のピア表 (`prod/include_internal/porter/potr_context.h:211-309`) は、ピアごとに送信ウィンドウと自セッションも持ちます。共通宛先に送る GROUP では、送信ウィンドウと自セッションは自局に 1 つで足りるため、ピア表をそのまま使うと、使わないメモリを参加者の数だけ確保します。受信の状態だけを送信元ごとに持つ形を検討します。
+- 送信元を見分ける手掛かりは、セッション (`session_id` と開始時刻) と送信元アドレスです。パケットのヘッダーにメンバー ID の項目はありません (`prod/include/porter/porter_type.h:341-360`)。マルチキャストとブロードキャストで参加者を設定に列挙しない場合、利用側に渡す識別子を何から作るかを BL-004 で決めます。
+- 自局の除外は、受信したパケットのセッションを自局のセッション (`potr_context.h:724-725`) と照合する方法が候補です。IP アドレスに依存しません。
+- 未確認: OS がマルチキャストを自ソケットへ折り返す既定の動作と、その設定の意味の OS による差は確かめていません。cplat に `IP_MULTICAST_LOOP` を設定する関数はありません (`app/cplat/prod/libsrc/cplat/net/socket_linux.c`、`socket_windows.c`)。両 OS の資料と実機で確かめます。
+- 受け入れ条件案の「既存 1:N の送信元制限も維持」の対象は、`thread_recv_check_src_addr` です (`prod/libsrc/porter/thread/thread_recv_validate.c:109-216`)。
 
 ## BL-003 UDP 共通ポートと配送先の選択
 
@@ -96,6 +127,21 @@ Linux と Windows で A:12345 と B:12345 の双方から先に送信できる�
 
 `broadcast_raw_group` と `broadcast_group` はそれぞれ、損失のない環境で同じブロードキャスト範囲の別ホスト A、B、C が各 1 件を送信します。各ホストで他の 2 者から各 1 件、全体で 6 件の DATA 通知を確認します。自局分は各ホスト 0 件とします。
 
+### 着手前の調査
+
+フェーズ分けの案では、ユニキャストをフェーズ 3、マルチキャストとブロードキャストをフェーズ 4 で扱います。
+
+- 別サービス宛のデータの分離は、現行ですでに成り立ちます。受信スレッドは、パケットのサービス ID が自サービスと違えば破棄します (`prod/libsrc/porter/thread/potr_recv_thread.c:742`)。
+- 現行の UDP ソケットの bind は、アドバイザリの「現行の UDP ソケットの bind と設定」の表のとおりです。`SO_REUSEADDR` は、bind するポートが 0 以外のときだけ有効にします (`prod/libsrc/porter/api/api_open_paths_udp.c:596-607`、`668-679`、`778-789`)。
+- 同一ホストの複数の参加者が同じアドレスと共通ポートに bind する構成は、問題が起こり得ます。ソースのコメントは、同じローカル ポートを複数のソケットが持つと、返信や PING が片方にしか届かなくなると説明しています (`api_open_paths_udp.c:596-602`)。同居を許す場合は、参加者ごとに別のアドレスを使う構成に限る案が候補です。1 台での結合テストも、参加者ごとに別のループバック アドレスを使う方法が候補です。
+- 未確認: 同じアドレスとポートに複数の UDP ソケットを bind したときの、各方式の配送先 (Linux と Windows) は確かめていません。両 OS で 2 つのソケットを bind し、ユニキャスト、マルチキャスト、ブロードキャストを 1 件ずつ送って確かめます。
+- ブロードキャストの現行の bind は、送信役が送信元アドレス (インターフェイスの選択のため)、受信役が `INADDR_ANY` です (`api_open_paths_udp.c:798-810`)。MEMBER は 1 つのソケットで両方を満たせません。受信用と送信用のソケットを分ける案と、`INADDR_ANY` に bind して別の手段で送信インターフェイスを選ぶ案を比較します。ソケットを分けると、ソケット数の削減の効果が減ります。
+- 未確認: 特定のアドレスに bind したソケットがブロードキャストを受信できるか (Linux と Windows) は確かめていません。実機で確かめます。
+- UDP の受信スレッドはサービスに 1 本で、全経路のソケットをまとめて待ちます (`potr_recv_thread.c:142`)。送信スレッドもサービスに 1 本です (`prod/libsrc/porter/thread/potr_send_thread.c:165`)。「送受信ソケットの共用」は、経路ごとに 1 つのソケットを送受信で共用する現行の構成を保てば満たせます。
+- `unicast_raw_group` の「受信前でも送信できる」は、現行の `unicast_raw` の送信役と同じです。片方向の UDP の送信 API に、接続状態の検査はありません (`prod/libsrc/porter/api/potr_service_send.c:524-548`)。一方、現行の N:1 のサーバーは、PING を受けてからピアを登録します (`potr_recv_thread.c:338-370`)。設定からピアを先に登録し、送信先のアドレスを設定から決める経路を新しく作ります。
+- 証明書方式では、鍵を取得できるまで送信 API が `POTR_ERR_DISCONNECTED` を返します (`potr_service_send.c:507-519`)。「認証が未完了の宛先への送信要求の扱い」は、全員送信で一部の宛先だけ認証が済んでいる場合を含めて決めます。
+- 現行では、個別送信の拒否 (マルチキャストとブロードキャスト) に当たる検査がありません。N:1 以外は `peer_id` を読まずに送信します (`potr_service_send.c:729-730`)。
+
 ## BL-004 参加者の識別と接続・切断通知
 
 ### 概要とリスク
@@ -109,6 +155,19 @@ Linux と Windows で A:12345 と B:12345 の双方から先に送信できる�
 ### 受け入れ条件案
 
 途中加入、経路の片系断と復旧、同一データの複製、古いセッションの遅延到着、上限超過を検証します。別経路からの複製で参加者数や通知件数が増えず、1 局の離脱が他局に波及しません。
+
+### 着手前の調査
+
+フェーズ分けの案では、決定事項をフェーズ 0、実装をフェーズ 3 から各フェーズで扱います。
+
+- 現行の N:1 のサーバーは、参加者をセッション (`session_id` と開始時刻) だけで識別します (`prod/libsrc/porter/potr_peer_table.c:197-218`)。同じ参加者が再起動すると、別のピアとして登録され、`peer_id` も変わります。古いピアは、タイムアウトか FIN で切断されるまで残ります。「同じ参加者の再起動」を新規参加と区別するには、セッションより上位の識別子 (メンバー ID) が要ります。
+- 経路の追加は、現行でも同じピアにまとめられます。ピアは経路ごとの送信先を配列で持ち (`prod/include_internal/porter/potr_context.h:303-308`)、別の経路から届いた同じセッションのパケットは同じピアに入ります。受け入れ条件案の「別経路からの複製で参加者数や通知件数が増えず」は、N:1 の現行の動作が前例です。
+- ピアの登録は、未知のセッションから PING が届いたときだけです。未知のセッションの DATA は破棄します (`prod/libsrc/porter/thread/potr_recv_thread.c:338-370`)。上限 (`max_peers`、省略時 1024、`potr_context.h:57`) を超えると登録しません (`potr_peer_table.c:245-261`)。
+- 未認証の送信元を登録しない順序は、現行でも守られています。`n1_handle_packet` は、認証の検証を通過してからピアを検索、登録します (`potr_recv_thread.c:300-312`)。遅いピアとして切断したセッションを一定期間受け入れない記録もあります (`potr_context.h:807-810`)。
+- パケットのヘッダーは 88 バイトの固定長で、メンバー ID の項目がありません (`prod/include/porter/porter_type.h:341-360`)。「参加者の識別情報とパケット形式」の選択肢は、ヘッダーに項目を足す案、PING のペイロードに足す案、送信元アドレスをメンバー定義と照合する案です。前の 2 つは `POTR_PROTOCOL_VERSION` (現行 5、`prod/include/porter/porter_const.h:109`) の更新と、`docs/protocol.md`、`docs/interop-test.md` の更新を伴います。送信元アドレスの照合は、同じアドレスを持つ参加者を区別できません。
+- 接続と切断の通知は、経路の論理接続状態の変化から作ります (`porter_type.h:418-436`)。通知はハンドルごとの通知スレッドから直列に呼ばれます (`prod/libsrc/porter/potr_notify.c:83`)。`potr_peer_disconnect()` は N:1 のサーバー用の公開 API で、GROUP での扱いを決めます (`prod/libsrc/porter/api/potr_peer_disconnect.c`)。
+- 未確認: N:1 のピアごとの死活監視と通知の詳細は読んでいません。`prod/libsrc/porter/thread/thread_recv_health.c` (466 行) と `docs/health-check.md` を読みます。
+- 未確認: 経路の優先グループとフェールバックが参加者ごとにどう動くかは読んでいません。ピアごとに選択状態を持つこと (`potr_context.h:220`) だけを確認しました。`protocol/path_group.c` を読みます。
 
 ## BL-005 RAW GROUP の送受信と欠番検出
 
@@ -134,6 +193,19 @@ Linux と Windows で A:12345 と B:12345 の双方から先に送信できる�
 
 `unicast_raw_group` で A から B、C、B、全員の順で送信し、損失がなければ B に 3 件、C に 2 件が届き、誤切断がありません。欠番、重複、順序逆転を注入し、再送要求が出ず、対象送信者だけに所定の通知が出ます。
 
+### 着手前の調査
+
+フェーズ分けの案では、フェーズ 3 で扱います。最初に実装する GROUP の候補です。
+
+- 「RAW でも並べ替えとセッション管理が必要」は、ソースで裏付けが取れました。RAW の受信は、受信ウィンドウが満杯になった場合と、欠番の待機期限を超えた場合を切断として扱い、次に届いたパケットからセッションを再開します (`prod/libsrc/porter/thread/thread_recv_window.c:77-90`、`392-404`、`478-492`)。RAW は NACK を送らず、REJECT も処理しません (`thread_recv_window.c:256-259`、`354-357`)。
+- この処理は受信スロットの単位で動きます。受信スロットは、コンテキストの状態とピアの状態のどちらも指せる構造です (`prod/libsrc/porter/thread/thread_recv_slot.h`、`thread_recv_slot.c:30`、`66`)。送信者ごとにスロットを分ければ、受け入れ条件案の「対象送信者だけに所定の通知」を既存の処理で満たせます。
+- 「他局宛の通番を欠番と誤認するおそれ」への対策は、現行の N:1 のサーバーの方式が使えます。ピアごとに自セッションと送信ウィンドウを持ち、宛先ごとに別の系列で採番します (`prod/libsrc/porter/potr_peer_table.c:289-307`、`422-440`)。
+- 現行の RAW の送信役は、受信したパケットを DATA の処理に渡しません。`sender_handle_packet` が先頭で終了します (`prod/libsrc/porter/thread/potr_recv_thread.c:431-434`)。RAW の種別を片方向と見なす判定 (`is_oneway_udp_type`、`prod/include_internal/porter/potr_context.h:97-102`) も、RAW の GROUP を足すときに見直します。この判定は 10 ファイルの 17 か所で使われています。
+- RAW の送信は、指定によらずブロッキング送信になります (`prod/libsrc/porter/api/potr_service_send.c:550-554`)。「既存 RAW のブロッキング送信」は、この動作を指します。全員送信では、宛先ごとの登録を順に行うため、1 人分の待ちが残りの宛先の登録を遅らせます。
+- フロー制御は、RAW では無効です (`prod/libsrc/porter/potr_flow_control.c:208`)。RAW の経路の優先グループは 1 だけを受け付けます (`prod/libsrc/porter/protocol/config_check.c:408`)。
+- 受け入れ条件案の「監視側で切断通知を確認」は、現行の `unicast_raw` では受信役だけが対象です。送信役はコールバックを登録できないためです (`prod/libsrc/porter/api/potr_service_open.c:158-168`)。`unicast_raw` の送信役にも通知するかを BL-001 で決めます。
+- 受け入れ条件案の「A から B、C、B、全員の順で送信し、B に 3 件、C に 2 件」は、宛先ごとの採番を前提にした件数です。照合の結果、件数に誤りはありません。
+
 ## BL-006 通常 UDP GROUP の再送とフロー制御
 
 ### 概要とリスク
@@ -148,6 +220,18 @@ Linux と Windows で A:12345 と B:12345 の双方から先に送信できる�
 
 C が A の通番 2 だけを失った場合に A へ要求し、B の通番 2 で補完しません。再送不能、複数局の同時欠番、受信遅延と回復を試し、通知先、重複配送、他局の送信継続を確認します。
 
+### 着手前の調査
+
+フェーズ分けの案では、フェーズ 5 で扱います。`unicast_group` を先に、`multicast_group` と `broadcast_group` を後に実装する案です。
+
+- `unicast_group` は、現行の N:1 のサーバーが原型になります。ピアごとに、送信ウィンドウ (再送用の履歴)、受信ウィンドウ、NACK の重複抑制、並べ替えの待機、フロー制御の状態を持ちます (`prod/include_internal/porter/potr_context.h:211-309`)。受け入れ条件案の「C が A の通番 2 だけを失った場合に A へ要求し、B の通番 2 で補完しません」は、ピアごとのウィンドウで満たせます。
+- `multicast_group` と `broadcast_group` には、原型がありません。現行の 1:N は、送信者が 1 人である前提です。送信側は送信ウィンドウを 1 つ持ち、受信者ごとの受信報告とリプレイの記録を `receivers` の表に持ちます (`potr_context.h:638`、`684`、`prod/include_internal/porter/protocol/receiver_report.h:20-40`)。受信側の NACK の返送先は、採用した 1 人の送信者です。N:N では、受信側が送信元ごとに欠番を追跡し、NACK を欠番の送信元に返す処理が新しく要ります。
+- NACK の重複抑制は、経路数の 2 倍のスロットを持つリングです (`potr_context.h:192`、`284-285`)。複数の受信者から同じ通番の NACK が集中する場合の抑制が、この大きさで足りるかを確認します。マルチキャストとブロードキャストの通常モードには、NACK を分散させる仕組みがあります (`docs/config.md` の「マルチキャスト/ブロードキャスト通常モードでの NACK 分散」)。
+- フロー制御は、種別ごとに別の仕組みを持ちます。片方向の 1:1、片方向の 1:N (監視対象の受信者と除外)、双方向の 1:1、N:1 (遅いピアの切断と受け入れ拒否) です。設定項目の適用先も種別ごとに分かれています (`prod/libsrc/porter/protocol/config_schema.c:39-45`)。`unicast_group` は N:1 の仕組み、`multicast_group` と `broadcast_group` は 1:N の仕組みを、全員が送信側と受信側を兼ねる形で使う案が出発点です。
+- 「遅い受信者による送信停滞」への現行の対策は、N:1 のサーバーにあります。送信スレッドは、止まっているピア宛のエントリを保留して、ほかのピア宛を先に送ります (`prod/libsrc/porter/thread/potr_send_thread.c:1248`、`1377`)。全体を妨げる遅いピアは切断し、一定期間は受け入れません (`potr_context.h:807-810`)。
+- 「接続確立前の送信可否」の現行の動作は、種別で違います。`unicast_bidir` は接続前の送信を `POTR_ERR_DISCONNECTED` で拒否します (`prod/libsrc/porter/api/potr_service_send.c:541-548`)。片方向の `unicast`、`multicast`、`broadcast` は拒否しません。
+- 未確認: フロー制御の処理 (`prod/libsrc/porter/potr_flow_control.c`、4,002 行) は、種別の分岐の位置 (30 か所) を数えただけで、処理は読んでいません。この課題に着手する前に、分岐ごとの動作を読み、GROUP の各種別がどの分岐を通るかを表にします。この課題の中で、最も不確かさが大きい部分です。
+
 ## BL-007 認証と暗号化の状態管理
 
 ### 概要とリスク
@@ -161,6 +245,18 @@ C が A の通番 2 だけを失った場合に A へ要求し、B の通番 2 �
 ### 受け入れ条件案
 
 同一鍵でノンスが重複しない根拠を示し、同時送信、再起動、再送で確認します。認証失敗で参加者枠を消費せず、別経路の複製や旧セッションの再送を新規データとして通知しません。
+
+### 着手前の調査
+
+フェーズ分けの案では、方針をフェーズ 0 で決め、実装は各フェーズで扱います。
+
+- ノンスは 12 バイトで、`session_id` の 4 バイトと `tx_counter` の 8 バイトです (`prod/libsrc/porter/protocol/packet_seal.c:27-37`、`144-145`)。セッションの開始時刻は含みません。`session_id` は、サービスを開くたびに乱数で決めます (`prod/libsrc/porter/api/potr_service_open.c:119`)。N:1 のサーバーは、ピアごとにも乱数で決めます (`prod/libsrc/porter/potr_peer_table.c:422-440`)。`tx_counter` はセッションごとに 0 から始まり、送出ごとに 1 増えます (`docs/security-review.md:25`)。
+- 1 つのセッションの中では、ノンスは重複しません。重複し得るのは、同じ鍵を使う 2 つのセッションの `session_id` が偶然一致した場合です。事前共有鍵方式では全参加者が同じ鍵を使うため、セッションの数を k とすると、一致する確率はおよそ `k × (k - 1) / 2^33` です。例えば 10 人が宛先ごとにセッションを持つと k は 90 で、確率は約 100 万分の 1 です。再起動のたびにセッションが増えます。この確率は定義からの試算です。受け入れ条件案の「同一鍵でノンスが重複しない根拠」を示すには、確率で許容するか、セッション ID の一致を起こさない構成 (メンバー ID をノンスか鍵の導出に含めるなど) にするかを決めます。後者はパケット形式か鍵の導出の変更を伴います。
+- 宛先ごとにセッションを分ける現行の N:1 の方式は、宛先ごとの採番でカウンターが重複しない点で、「送信先別の採番」の危険をすでに避けています。
+- リプレイの検査は、送信元のセッションごとの記録で行います (`prod/include_internal/porter/protocol/packet_seal.h:43-52`)。N:1 ではピアごと、片方向の送信役では `receivers` の表の要素ごとに持ちます。「冗長経路間の状態共有」は、同じセッションの記録を経路の間で共有する現行の構成が前例です。
+- 未認証の送信元が参加者枠を消費しない順序は、N:1 の現行の動作が前例です。認証の検証を通過してからピアを登録します (`prod/libsrc/porter/thread/potr_recv_thread.c:300-312`)。
+- 証明書方式は、方向別の鍵と相互認証の状態をコンテキストとピアの両方に持ちます (`prod/include_internal/porter/potr_context.h:216`、`680`)。一対多では、セッション全体で共用するグループ鍵を使います (`potr_context.h:562-563`、`prod/libsrc/porter/security/certificate.c:156`)。
+- 未確認: 証明書方式の鍵の範囲が N:N でどうなるかは読み切れていません。`security/certificate.c` (1,518 行) と `security/potr_auth.c` (1,663 行) は読んでいません。`certificate.c` には、旧双方向 3 種と `is_multi_peer` を参照する行が 14 行あります。両ファイルと `docs/security-review.md` を読み、鍵を共有する範囲とノンスの系列を表にします。
 
 ## BL-008 TCP GROUP のフルメッシュ接続と全員送信・個別送信
 
@@ -193,6 +289,24 @@ A、B、C のメンバー ID を順に 1、2、3 とし、共通ポートを 123
 6. C の受信を止めて A から C への送信が滞っても、A と B は双方向の送受信を完了できます。C の再接続後に旧接続の DATA と PING を受信処理に渡しても、誤通知や死活監視時刻の更新、接続状態の変化がありません。
 7. 受付や再試行と終了が競合しても、ソケットや処理スレッドが残りません。片方向 TCP の送受信制限も維持します。
 
+### 着手前の調査
+
+フェーズ分けの案では、フェーズ 6 で扱います。フェーズ 2 の後であれば、UDP のフェーズと独立に進められます。
+
+- 現行の TCP は、相手が 1 人である前提です。接続中のソケット、接続の世代、送信の排他、PING の最終受信時刻、先読みバッファー、スレッドの引数は、経路の数を要素数とする配列です (`prod/include_internal/porter/potr_context.h:818-917`)。受信ウィンドウ、断片の結合バッファー、相手セッション、FIN_ACK の待機状態、受け入れたセッションは、コンテキストに 1 組です (`potr_context.h:641`、`745-749`、`728-730`、`781-787`、`899-901`)。TCP にはピア表がありません。これらを参加者ごとに持つ構造への作り替えが、この課題の中心です。
+- 現行の待ち受けは、確定仕様の「待ち受けスレッドは接続後の処理を別スレッドに引き渡し」を満たしません。`receiver_accept_loop` は経路ごとに 1 本のスレッドで、接続を 1 本受け付けると、その接続の受信スレッドが終わるまで待ってから次の `accept` に進みます (`prod/libsrc/porter/thread/potr_connect_thread.c:755`、`1079-1085`)。
+- 現行の接続方向は役割で決まります。SENDER が接続を開始し (`sender_connect_loop`、`potr_connect_thread.c:495`)、RECEIVER が待ち受けます (`receiver_accept_loop`、690 行)。待ち受けソケットを作るのは RECEIVER だけです (`prod/libsrc/porter/api/api_open_paths_tcp.c:50-86`)。MEMBER は、待ち受けと、自局より ID が大きい相手の数だけの接続開始を、両方行います。
+- 新しいセッションを採用すると、他経路の接続に閉じる要求を出し、接続の状態を初期化します (`potr_connect_thread.c:997-1031`)。この処理を参加者の単位に限定しないと、別の参加者の接続で、先に接続した参加者の通信が切れます。
+- 受信時のセッション照合は、役割が RECEIVER の場合だけ行います (`prod/libsrc/porter/thread/potr_recv_thread.c:932-938`)。受け入れ条件 6 の「旧接続の DATA と PING を受信処理に渡しても状態が変化しない」は、接続の世代番号 (`potr_context.h:827-833`) と、この照合を参加者ごとに行うことで満たします。
+- 接続相手のメンバー ID を決める手掛かりは、現行では接続元のアドレスとポートの絞り込み (`prod/libsrc/porter/thread/thread_connect_prepare.c:307-320`) と、最初の 1 パケットの先読み (`potr_connect_thread.c:851-965`) です。送信元はエフェメラル ポートなので、ポートは使えません。アドレスの照合か、最初のパケットへのメンバー ID の追加かを、BL-004 と合わせて決めます。
+- 送信スレッドはサービスに 1 本で、TCP の書き込みを順に行います (`prod/libsrc/porter/thread/potr_send_thread.c:265`、`363`、`481`)。受け入れ条件 6 の「C への送信が滞っても A と B は送受信を完了」は、このままでは満たせません。参加者ごとに送信を分けるか、書き込みを待たない形にします。UDP の N:1 の保留の仕組み (`potr_send_thread.c:1248`、`1377`) が参考になります。
+- 現行のスレッドは、接続管理が経路ごとに 1 本、受信とヘルス チェックが接続中の経路ごとに各 1 本です (`potr_connect_thread.c:105`、`potr_recv_thread.c:219`、`prod/libsrc/porter/thread/potr_health_thread.c:244`)。この構成のまま相手を N - 1 人にすると、1 経路あたり `2 × (N - 1)` 本に、接続管理のスレッドが加わります。10 人なら各局で 18 本以上です。スレッドをまとめる設計を BL-010 と合わせて決めます。
+- 待ち受けの待ち行列の長さは `CPLAT_SOCKET_BACKLOG_DEFAULT` です (`api_open_paths_tcp.c:206`)。待ち受けソケットには `SO_REUSEADDR` を設定しています (`api_open_paths_tcp.c:192-193`)。
+- 未確認: Windows で、`SO_REUSEADDR` を設定した待ち受けソケットと同じポートに、別のプロセスが bind できるかは確かめていません。「同一ホストで共通ポートを使う際のアドレスと bind の制約」を決める前に、Windows で 2 つのプロセスから待ち受けを試します。
+- 未確認: サービス終了と FIN の処理が、相手が複数の TCP でどう変わるかは読んでいません。`prod/libsrc/porter/api/potr_service_close.c` (569 行)、`thread/thread_recv_fin.c`、`docs/fin-ordering.md`、`docs/sequence-tcp.md` を読みます。
+- 片方向の `tcp` を、相手が 1 人の特別な場合として同じ構造に載せ替えるかどうかを、設計で決めます。載せ替えないと、TCP の処理が 2 系統になります。
+- 関連する単体テストは `potrConnectThreadTest`、`potrConnectedThreadsTest`、`threadConnectPrepareTest`、`apiOpenPathsTcpTest`、`potrServiceCloseTest` です。
+
 ## BL-009 旧双方向 UDP 2 種と TCP の移行
 
 ### 概要とリスク
@@ -205,13 +319,28 @@ A、B、C のメンバー ID を順に 1、2、3 とし、共通ポートを 123
 
 TCP では SENDER と RECEIVER の両方を MEMBER に移し、両端が同じポートで待ち受け、ID の小さい側から自動接続する設定例を用意します。両端の待ち受けアドレスと通信許可の確認事項を示します。個別送信と全員送信のコード例を示します。旧設定名、列挙子、値 10 の扱いと、旧設定を読み込んだ場合の期待結果を決めます。
 
-UDP では 1:1 と N:1 の構成例を `unicast_group` に書き換えます。動的受け入れ、端末間の直接通信の制限、送信元フィルター、個別切断、送信元ポートの差を整理し、代替構成と制約を明示します。旧番号の予約と新規 11～16 の割り当ては候補です。設定の型マスク、列挙値の範囲判定、旧設定と新旧パケットの混在時の扱いを決めます。
+UDP では 1:1 と N:1 の構成例を `unicast_group` に書き換えます。動的受け入れ、端末間の直接通信の制限、送信元フィルター、個別切断、送信元ポートの差を整理し、代替構成と制約を明示します。旧番号の予約と新規の番号の割り当ては候補です。新設する双方向は 7 種なので、11～16 の 6 個で足りるのは `tcp_group` が値 10 を引き継ぐ場合だけです。値 10 を欠番にする場合は 11～17 を使います。設定の型マスク、列挙値の範囲判定、旧設定と新旧パケットの混在時の扱いを決めます。
 
 ### 受け入れ条件案
 
 TCP では旧設定と値 10 を直接指定した場合の動作をそれぞれ合意内容と照合します。移行例に沿って両端を再コンパイルし、接続、個別送信と全員送信、再接続後の返信を確認します。
 
 UDP では旧テストを移行し、1:1 の相互通信と N:1 の端末別返信、全端末配送、再接続を確認します。旧名称と旧数値が別のサービスとして誤動作せず、利用者が移行例に従い修正、再コンパイルできます。
+
+### 着手前の調査
+
+フェーズ分けの案では、UDP の 2 種をフェーズ 5、TCP をフェーズ 6 で扱います。旧種別の実装と分岐は、移行したテストで代替の動作を確認してから削除します。
+
+- 「現行 UDP N:1 は未知の端末を動的に受け入れ、接続元の自動選択ポートも扱えます」は、ソースで裏付けが取れました。N:1 のサーバーは、未知のセッションから PING が届くとピアを登録します (`prod/libsrc/porter/thread/potr_recv_thread.c:338-370`)。送信元の検査は、`src_port` の指定があればポートだけで絞り、なければすべて許可します (`prod/libsrc/porter/thread/thread_recv_validate.c:117-130`)。クライアント側の `unicast_bidir` は、`src_port` が 0 ならエフェメラル ポートで bind します (`prod/include/porter/porter_type.h:59-68` の説明)。
+- 旧 `unicast_bidir` の受信役は、`src_addr` を省略すると、最初の受信から送信役のアドレスとポートを学習します (`prod/libsrc/porter/api/api_open_paths_udp.c:263-300`、`prod/libsrc/porter/thread/thread_recv_session.c:314-351`)。全局が固定ポートと静的な名簿を使う GROUP では、この動作の代替がありません。動的な受け入れを `unicast_group` に残すかどうかが、移行できる範囲を決めます。
+- 旧 3 種の出現数です。ライブラリでは、`POTR_TYPE_UNICAST_BIDIR` が 20 ファイルの 54 か所、`POTR_TYPE_UNICAST_BIDIR_N1` が 14 ファイルの 29 か所、`POTR_TYPE_TCP_BIDIR` が 15 ファイルの 32 か所です。テストでは、順に 23 ファイルの 86 か所、23 ファイルの 48 か所、20 ファイルの 43 か所です。`is_multi_peer` はライブラリの 14 ファイルの 62 か所、テストの 14 ファイルの 55 か所です。コメントを含む出現数です。
+- 旧 3 種または `is_multi_peer` を参照するテストは、31 ディレクトリにあります。結合テストは `test/src/integration/porterSendRecvTest` (5 ファイル)、`certificateTest` (3 ファイル)、`configFileLoadTest` です。
+- 旧名称を含む正本の文書は 16 ファイルです。一覧はアドバイザリの「変更の勘所」に示します。`docs/sequence-bidir.md` は、旧 `unicast_bidir` のシーケンスを説明する文書で、書き直しか削除の対象です。
+- 旧名称を含むコマンドと設定は、`prod/src/cmd/porter-test/porter-test.c`、`prod/src/cmd/porter-bench/porter-bench.cc`、`prod/sample-config/porter-services.jsonc` です。`porter-test` は役割を `sender` と `receiver` の 2 値で受け取ります (`porter-test.c:25`、`516`、`648`)。
+- 「旧設定を読み込んだ場合の期待結果」の現行の入口は、種別の名前の表です (`prod/libsrc/porter/protocol/config_schema.c:411-420`)。表から名前を外すと、未知の値として `POTR_CONFIG_ISSUE_INVALID_VALUE` になります。移行の案内を出すなら、旧名称を表に残して専用の誤りにする案があります。
+- 「旧数値が別のサービスとして誤動作せず」を満たすには、7、8 を欠番として残し、範囲の比較 (BL-001 の調査に挙げた 3 か所) を個別の値の検査に変えます。値 10 を `tcp_group` が引き継ぐと、旧 `tcp_bidir` を値で直接指定した利用側が、再コンパイルなしで別の動作になります。再コンパイルが前提でも、役割の指定が SENDER と RECEIVER のままなら、役割の検査で失敗させられます。
+- 「新旧パケットの混在」は、パケットのヘッダーに通信種別の項目がないため (`porter_type.h:341-360`)、種別の違いを受信側で直接は検出できません。パケット形式を変える場合は、`POTR_PROTOCOL_VERSION` の照合で分離できます。
+- 未確認: 移行が必要なテスト ケースの件数は数えていません。旧 3 種の名称でテストのソースを検索し、テスト ケースの単位で一覧にします。
 
 ## BL-010 リソースの共用と回帰検証
 
@@ -226,3 +355,18 @@ UDP では旧テストを移行し、1:1 の相互通信と N:1 の端末別返�
 ### 受け入れ条件案
 
 Linux/GCC と Windows/MSVC で単体試験と複数ホストの結合試験を行います。UDP ユニキャストの旧 1:1 構成と GROUP を同じ参加者数、経路数、通信量で比較し、ホストごとの使用ポート数、ソケット数、スレッド数、ハンドル数、メモリ使用量を記録します。TCP GROUP では N 台の各組が全経路で接続したとき、1 経路あたりの接続数が各局 `N - 1` 本、全体 `N × (N - 1) / 2` 本になることを確認し、待ち受けソケットを別に数えます。4 台の相互通信を含め、測定時点と削減効果の合否基準を決めます。並行送信、加入と離脱の反復、初期化失敗、終了時の解放を確認します。片方向 7 種の回帰結果も残します。
+
+### 着手前の調査
+
+フェーズ分けの案では、分岐の整理をフェーズ 1、測定と全体の回帰をフェーズ 7 で扱います。
+
+- 現行の 1 ハンドルあたりのスレッドは、UDP の片方向の受信役が 2 本 (受信、通知)、UDP の送信役と旧双方向 2 種が 4 本 (受信、送信、ヘルス チェック、通知) です。TCP は、接続管理が経路ごとに 1 本、受信とヘルス チェックが接続中の経路ごとに各 1 本、送信と通知が各 1 本です。根拠は `prod/libsrc/porter/api/potr_service_open.c` の `start_threads_udp` (385 行) と `start_threads_tcp` (305 行)、各スレッドの生成箇所です。通信記録を有効にすると、記録用のスレッドが別に動きます (`prod/libsrc/porter/trace/trace_recorder.c:373`)。
+- 4 台、1 経路の例では、旧 `unicast_bidir` の 3 ハンドルで各ホストに 12 スレッド、3 ソケット、3 ポートが要ります。UDP ユニキャスト GROUP が現行の N:1 のサーバーと同じ構成なら、4 スレッド、1 ソケット、1 ポートです。この数はソースから数えた値です。
+- 「参加者ごとに大きな送受信領域を確保すると資源消費が増えます」は、現行の N:1 で裏付けが取れました。ピアを登録するたびに、送信ウィンドウ、受信ウィンドウ、断片の結合バッファーを確保します (`prod/libsrc/porter/potr_peer_table.c:299-326`)。ウィンドウ 1 つは `window_size × (potr_packet の大きさ + 1 + max_payload)` バイトです (`prod/libsrc/porter/protocol/window.c:69-71`)。既定値では、ピア 1 人あたり約 250 KB です。ピア表そのものは、サービスを開く時点で `max_peers` 個 (省略時 1024) の要素を確保します (`potr_peer_table.c:108`)。GROUP で参加者の数が設定から決まるなら、表の大きさを参加者の数に合わせられます。
+- TCP GROUP は、現行の構成のままだとスレッドが増えます。BL-008 の調査に示します。
+- 「終了中の参加者削除と並行送信の競合」に関わるロックの決まりです。`certificate_mutex` は `peers_mutex` の内側で取得します (`prod/include_internal/porter/potr_context.h:561`)。送信 API は、`peers_mutex` を保持したまま送信しません (`prod/libsrc/porter/api/potr_service_send.c:637-661`)。終了の処理は `prod/libsrc/porter/api/potr_service_close.c` (569 行) と `api/api_context_cleanup.c` です。
+- 通信種別と役割を直接比べる分岐が広く散らばっています。出現数は BL-009 の調査に示します。種別を足す前に、性質を返す判定関数に置き換える作業 (フェーズ 1) を勧めます。判定関数は現在 4 つで (`potr_context.h:62-102`)、テストから直接使われているのは 1 ファイルだけです。種別ごとの期待値を表にした単体テストを先に足します。
+- 同期が要る成果物です。公開ヘッダー (`prod/include/porter/`)、`docs/api.md`、`docs/config.md`、`docs/protocol.md`、`docs/functional-spec/`、`exportTest.cc`、`porter-test`、`porter-bench`、`prod/sample-config/porter-services.jsonc`、通信記録の書式 (`docs/functional-spec/trace.md`) です。`docs/doxybook2_public/` と `docs/doxybook2_internal/` は自動生成物で、手では直しません。
+- cplat に関数を足す場合 (マルチキャストの自己ループの設定など) は、`mock_cplat` にも足します。モックのヘッダーを変えたら、提供元の app で `make` を実行してから porter をテストします。
+- 未確認: スレッド数、ソケット数、メモリの実測値はありません。各種別でサービスを開き、OS の手段で数えます。ピア 1 人あたりのメモリは、`sizeof(potr_internal_peer_context)` と各確保量を単体テストで出力するか、ピア数を変えて使用量を測ります。
+- 未確認: `porter-bench` と性能測定の手順が旧双方向の種別にどう依存するかは読んでいません。`prod/src/cmd/porter-bench/porter-bench.cc` と `docs/performance-measurement.md` を読みます。
