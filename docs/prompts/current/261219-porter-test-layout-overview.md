@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-20 05:45:00 JST
+最終更新日時: 2026-12-20 06:00:00 JST
 最終更新エージェント: claude code (Opus 5.5、セッション c-mod-main-wsl)
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-backlog.md` (対策元の残課題一覧 BL-001、BL-002)、`261219-porter-service-reorganization-overview.md` (同調する案件)
@@ -48,7 +48,7 @@
     - ⚠️ 4.6. cplat: T-11 (hashtable) と T-12 (filter slot) の振り分け (BL-005。agy が振り分け、GPT-6.3-Astra が残作業を仕上げた。Linux で新設の 12 ディレクトリ 324 件 (既存 300 件と補足 24 件) が成功し、`.warn` なし。既存 300 件の results.md が一致。11 ソースの実行行の欠落 0。TEST_SRCS の重複と本番の .c の取り込みは対象の範囲で 0 件。範囲の外の pinnedPromptTest の本番の .c の取り込みを [BL-002](261219-porter-test-layout-backlog.md#bl-002-cplat-の-pinnedprompttest-が本番の-c-を-include-し-define-で関数を改名している) に記録。未確認: Windows のビルドとテスト、CI。確認方法: Windows 側のセッションに依頼し、CI の結果を見る)
     - ⚠️ 4.7. testfw: `exportCheckTest/` と `testPortTest/` の移動、例外の明記 (BL-006) (GPT-6.3-Astra に 4.8 と一緒に委譲。`--dangerously-bypass-approvals-and-sandbox` で起動。`test/src/integration/` へ移し、Linux で 4 ディレクトリ 26 件が変更前と同じ件数とテスト名で成功、`.warn` なし。旧ディレクトリの参照は 0 件。`mockSystemdTest` と `mockInstanceTest` の `makepart.mk` に理由を書き、how-to-test.md の例外の説明に例として加えた。未確認: Windows、CI。確認方法: Windows 側のセッションに依頼し、CI の結果を見る)
     - ⚠️ 4.8. 表記の指摘の 4 ファイルの修正 (BL-007) (GPT-6.3-Astra に 4.7 と一緒に委譲。13 件の指摘を 0 件にした。`pinnedPromptTest.cc` は 2 回目の読み取りと判定を Act_2 と Assert_2 に分けた。Linux で 4 ディレクトリ 206 件が成功し、エビデンスの差分はコメントと見出しだけ。未確認: Windows、CI。確認方法: 4.7 と同じ)
-    - ⏸️ 4.9. `framework/testfw/docs/how-to-test.md` への原則の反映
+    - ✅ 4.9. `framework/testfw/docs/how-to-test.md` への原則の反映 (GPT-6.3-Astra に委譲。`--dangerously-bypass-approvals-and-sandbox` で起動。「主な確認点に基づいて単体テストの配置先を決める」と「複数のテスト ディレクトリで使う補助ソースと生成物を親で共有する」の 2 節を新設。範囲の外の 1 行の書き換えを戻し、生成の伝え方を実装に合わせて直した。text_style_jp.py の指摘なし)
     - ⏸️ 4.10. 受入条件 AC-01 から AC-07 の確認 (Windows 側の確認を含む)
     - ⏸️ 4.11. CI (AC-08)
     - ⏸️ 4.12. 簡易 ADR の最終確認、backlog の整理、対策元の 261205 の backlog の最終状態の記録
@@ -117,6 +117,7 @@
 | 2026-12-20 05:10 | 4.6 の Linux の完了 | GPT-6.3-Astra が残作業を終えました。内容のある `.warn` 11 件を未使用の補助の削除で直し、6 ソースの欠落 35 行を補足のテストで補い、テストのコメントの指摘 6 件を直しました。cplat 2fdc5a61 でコミットしました。範囲の外で見つかった pinnedPromptTest の本番の .c の取り込みを BL-002 に記録しました |
 | 2026-12-20 05:20 | 4.6 の Windows への依頼と 4.7、4.8 の着手 | 4.6 の 12 ディレクトリの確認を Windows 側のセッションに依頼しました。testfw のテストの移動 (4.7) と表記の指摘の 4 ファイル (4.8) を、まとめて GPT-6.3-Astra に委譲しました |
 | 2026-12-20 05:45 | 4.7、4.8 の Linux の完了 | GPT-6.3-Astra が testfw のテストの移動と表記の修正を終えました。Linux で testfw の 4 ディレクトリ 26 件と、表記を直した 4 ディレクトリ 206 件が成功しました |
+| 2026-12-20 06:00 | 4.9 の完了 | how-to-test.md に配置の原則の 2 節を足しました |
 
 ## 反映と検証の記録
 
