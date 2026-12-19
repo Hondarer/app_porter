@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-20 06:00:00 JST
+最終更新日時: 2026-12-20 06:20:00 JST
 最終更新エージェント: claude code (Opus 5.5、セッション c-mod-main-wsl)
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-backlog.md` (対策元の残課題一覧 BL-001、BL-002)、`261219-porter-service-reorganization-overview.md` (同調する案件)
@@ -49,7 +49,7 @@
     - ⚠️ 4.7. testfw: `exportCheckTest/` と `testPortTest/` の移動、例外の明記 (BL-006) (GPT-6.3-Astra に 4.8 と一緒に委譲。`--dangerously-bypass-approvals-and-sandbox` で起動。`test/src/integration/` へ移し、Linux で 4 ディレクトリ 26 件が変更前と同じ件数とテスト名で成功、`.warn` なし。旧ディレクトリの参照は 0 件。`mockSystemdTest` と `mockInstanceTest` の `makepart.mk` に理由を書き、how-to-test.md の例外の説明に例として加えた。未確認: Windows、CI。確認方法: Windows 側のセッションに依頼し、CI の結果を見る)
     - ⚠️ 4.8. 表記の指摘の 4 ファイルの修正 (BL-007) (GPT-6.3-Astra に 4.7 と一緒に委譲。13 件の指摘を 0 件にした。`pinnedPromptTest.cc` は 2 回目の読み取りと判定を Act_2 と Assert_2 に分けた。Linux で 4 ディレクトリ 206 件が成功し、エビデンスの差分はコメントと見出しだけ。未確認: Windows、CI。確認方法: 4.7 と同じ)
     - ✅ 4.9. `framework/testfw/docs/how-to-test.md` への原則の反映 (GPT-6.3-Astra に委譲。`--dangerously-bypass-approvals-and-sandbox` で起動。「主な確認点に基づいて単体テストの配置先を決める」と「複数のテスト ディレクトリで使う補助ソースと生成物を親で共有する」の 2 節を新設。範囲の外の 1 行の書き換えを戻し、生成の伝え方を実装に合わせて直した。text_style_jp.py の指摘なし)
-    - ⏸️ 4.10. 受入条件 AC-01 から AC-07 の確認 (Windows 側の確認を含む)
+    - 🔁️ 4.10. 受入条件 AC-01 から AC-07 の確認 (Windows 側の確認を含む) (AC-02 から AC-04 は各項目で確認済み。AC-05 は全テスト ディレクトリの走査で、重複は BL-001 の `file_id.c` だけ。ほかに同じファイル名で見つかったものは、別の app の別のソースか、how-to-test.md の例外 (統合テストでの OS の mock の注入、mock ライブラリの試験の補助ソース) に当たる。AC-06 は 4.2、AC-07 は 4.8 で確認済み。残り: AC-01 の Windows (4.6 から 4.8)) ← **CURRENT**
     - ⏸️ 4.11. CI (AC-08)
     - ⏸️ 4.12. 簡易 ADR の最終確認、backlog の整理、対策元の 261205 の backlog の最終状態の記録
 - ⏸️ 5. 成果物の承認の受付 (第 3 ゲート。全案件の完了時に一覧で提示)
@@ -118,6 +118,8 @@
 | 2026-12-20 05:20 | 4.6 の Windows への依頼と 4.7、4.8 の着手 | 4.6 の 12 ディレクトリの確認を Windows 側のセッションに依頼しました。testfw のテストの移動 (4.7) と表記の指摘の 4 ファイル (4.8) を、まとめて GPT-6.3-Astra に委譲しました |
 | 2026-12-20 05:45 | 4.7、4.8 の Linux の完了 | GPT-6.3-Astra が testfw のテストの移動と表記の修正を終えました。Linux で testfw の 4 ディレクトリ 26 件と、表記を直した 4 ディレクトリ 206 件が成功しました |
 | 2026-12-20 06:00 | 4.9 の完了 | how-to-test.md に配置の原則の 2 節を足しました |
+| 2026-12-20 06:05 | 4.10 の着手 | 全テスト ディレクトリの `TEST_SRCS` を走査し、AC-05 を確かめました。規則の例外に当たらない重複は BL-001 の 1 件だけでした |
+| 2026-12-20 06:20 | 4.6 の Windows の結果と修正 | Windows 側のセッションの確認で、12 ディレクトリのうち 11 が成功しました (310 件)。filterDescribeTest は、どの .cc も `mock_cplat.h` を取り込まないため MSVC で mock_cplat の実体がリンクに入らず、未解決の外部参照で失敗しました。hashtableKeyTest は `strcpy` で C4996 の警告が出ました。`mock_cplat.h` の取り込みと `memcpy` への置き換えで直し、Linux で両ディレクトリが成功しました。ルート 06989d8c の CI では Windows の porter のジョブが成功し、4.1 の追加の修正を CI でも確かめました (Windows の cplat のテストのジョブは、ツールの導入の段の一過性の失敗で、後続の CI で確かめます) |
 
 ## 反映と検証の記録
 
