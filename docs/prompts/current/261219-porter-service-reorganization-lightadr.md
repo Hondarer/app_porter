@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-19 22:38:52 JST
+最終更新日時: 2026-12-20 07:50:00 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261219-porter-service-reorganization-overview.md`、`261219-porter-service-reorganization-discussion.md` (削除あり)
@@ -29,6 +29,7 @@
 | [LADR-011](#ladr-011-設計前の確認と検証の方法) | 設計前の確認と検証の方法 | 2026-12-19 | [Q-033](261219-porter-service-reorganization-discussion.md#q-033-設計の前に確かめる未確認点)、[Q-034](261219-porter-service-reorganization-discussion.md#q-034-os-の動作を確かめる手段)、[Q-037](261219-porter-service-reorganization-discussion.md#q-037-検証を行う環境と全体テストの時期)、[Q-038](261219-porter-service-reorganization-discussion.md#q-038-複数ホストの結合テストの範囲)、[Q-039](261219-porter-service-reorganization-discussion.md#q-039-受け入れ条件の出どころ) |
 | [LADR-012](#ladr-012-接続と受信の状態の資源の構成) | 接続と受信の状態の資源の構成 | 2026-12-19 | [Q-028](261219-porter-service-reorganization-discussion.md#q-028-tcp-group-の受け付けの並行化)、[Q-055](261219-porter-service-reorganization-discussion.md#q-055-受信の状態をオンデマンドで確保する対象)、[Q-056](261219-porter-service-reorganization-discussion.md#q-056-範囲のメンバーから受け入れる端局の数の上限)、[Q-027](261219-porter-service-reorganization-discussion.md#q-027-ブロードキャスト-group-のソケット構成)、[Q-059](261219-porter-service-reorganization-discussion.md#q-059-ブロードキャスト-group-の経路ごとのソケットの構成)、[Q-080](261219-porter-service-reorganization-discussion.md#q-080-tcp-group-の範囲のメンバーとの接続)、[Q-090](261219-porter-service-reorganization-discussion.md#q-090-自局のアドレスがない経路を開く場合)、[Q-105](261219-porter-service-reorganization-discussion.md#q-105-範囲に入る自局のアドレスが-1-つの経路に-2-つ以上ある場合)、[Q-110](261219-porter-service-reorganization-discussion.md#q-110-渡した-bind-のアドレスが-open-の時点で自局にない場合) |
 | [LADR-013](#ladr-013-経路の選択) | 経路の選択 | 2026-12-19 | [Q-072](261219-porter-service-reorganization-discussion.md#q-072-group-の経路の優先グループを評価する単位)、[Q-073](261219-porter-service-reorganization-discussion.md#q-073-共通宛先の-group-の送出経路の選び方) |
+| [LADR-014](#ladr-014-cplat-に足す関数の形) | cplat に足す関数の形 | 2026-12-20 | [Q-112](261219-porter-service-reorganization-discussion.md#q-112-cplat-の鍵導出-hkdf-の関数の形)、[Q-113](261219-porter-service-reorganization-discussion.md#q-113-cplat-の自局のインターフェイスのアドレスの列挙の関数の形) |
 
 ## LADR-001 前提と互換性の方針
 
@@ -522,3 +523,30 @@ GROUP では、相手ごとに使える経路が異なり得ます。現行の�
 | --- | --- | --- | --- | --- |
 | 2026-12-19 19:33 | [Q-072](261219-porter-service-reorganization-discussion.md#q-072-group-の経路の優先グループを評価する単位) | A | ネットワークの通信の成立には、自端～ネットワーク機器～相手端のすべてが条件因子になる。したがって、相手毎に評価しないと、実際には接続できるのに接続状態にならない端が発生しうる。よって A。 | 経路の優先グループの相手ごとの評価 |
 | 2026-12-19 19:33 | [Q-073](261219-porter-service-reorganization-discussion.md#q-073-共通宛先の-group-の送出経路の選び方) | A | Q-072 と同様に送達性を確保する。 | 共通宛先の GROUP の和集合の経路 |
+
+## LADR-014 cplat に足す関数の形
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-20
+
+### 背景と課題
+
+cplat に鍵導出 (HKDF) と自局のインターフェイスのアドレスの列挙を足すことは決まっていましたが (LADR-010、LADR-005)、公開する関数の名前、引数、分け方は決めていませんでした。cplat の実装 (WBS 4.1.1) の前に決める必要がありました。
+
+### 得られた事実
+
+- cplat の暗号の関数は `cplat/crypto/crypto.h` にあり、出力を先頭の引数に置き、成功で `CPLAT_OK`、失敗で負のコードを返します。鍵の導出の関数 `cplat_passphrase_to_key` も同じヘッダーにあります ([Q-112](261219-porter-service-reorganization-discussion.md#q-112-cplat-の鍵導出-hkdf-の関数の形) の Context)。
+- RFC 5869 の HKDF (SHA-256) の出力の長さの上限は 8,160 バイトで、salt は省略できます ([Q-112](261219-porter-service-reorganization-discussion.md#q-112-cplat-の鍵導出-hkdf-の関数の形) の Context)。
+- porter が列挙に求めるのは、名簿の固定アドレスとの一致と範囲の判定に使う IPv4 アドレスだけで、porter のテストはループバックのアドレスを使います ([Q-113](261219-porter-service-reorganization-discussion.md#q-113-cplat-の自局のインターフェイスのアドレスの列挙の関数の形) の Context)。
+
+### 決定
+
+- `cplat/crypto/crypto.h` に、抽出と展開を 1 回で行う `cplat_hkdf_sha256(key_out, key_size, input_key, input_key_size, salt, salt_size, info, info_size)` を 1 つ足します。出力の長さが 0 または 8,160 バイトを超える場合と、必須のポインターが NULL の場合は `CPLAT_ERR_INVALID_ARGUMENT` を返します。salt は NULL と 0 で省略できます。
+- 自局のインターフェイスの列挙は、稼働中のインターフェイスの IPv4 アドレス (ループバックを含む、ネットワーク バイト オーダー) を利用側の配列に書き、全件数を返す関数 1 つとします。容量が足りない場合は書ける分だけ書いて `CPLAT_ERR_BUFFER_TOO_SMALL` を返し、配列を NULL、容量を 0 にした件数だけの問い合わせを受け付けます。ライブラリはメモリを確保しません。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-20 07:47 | [Q-112](261219-porter-service-reorganization-discussion.md#q-112-cplat-の鍵導出-hkdf-の関数の形) | A | なし | 抽出と展開を 1 回で行う関数 1 つ |
+| 2026-12-20 07:47 | [Q-113](261219-porter-service-reorganization-discussion.md#q-113-cplat-の自局のインターフェイスのアドレスの列挙の関数の形) | A | なし | 利用側の配列に書き、全件数を返す関数 1 つ |

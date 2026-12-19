@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 最終仕様 (design)
-最終更新日時: 2026-12-19 22:39:16 JST
+最終更新日時: 2026-12-20 07:52:00 JST
 最終更新エージェント: claude code (下書き: codex)
 稼働 OS: Linux (WSL)
 上流文書: `261219-porter-service-reorganization-overview.md`、`261219-porter-service-reorganization-discussion.md`、`261219-porter-service-reorganization-lightadr.md` (削除されている場合があります)
@@ -302,6 +302,19 @@ Table: 種別ごとのメンバー ID、導出の宛先、カウンターの単�
 証明書方式の `unicast_group` は `unicast_raw_group` と同じ開始の規則を使います。`tcp_group` は、接続を始めた側が TLS を始めます。共通宛先の GROUP (マルチキャストとブロードキャスト) の鍵の配り方は、フェーズ 4 の案件で決めます。共通宛先では範囲の端局どうしも互いの送信を受け取りますが、互いのアドレスを知らないため、相手ごとの DTLS では鍵を配れません。鍵の配り方 (現行の一対多のグループ鍵の扱いを含む) は、フェーズ 4 で現行の証明書方式の実装を読んだうえで確かめます。
 
 **設計の案** として、開始側は相手が未起動なら実効 `health_interval` ごとに再試行します。仮の状態の期限には有限の `health_timeout` を使い、鍵が未確立の相手の結果は `POTR_ERR_DISCONNECTED` とします。
+
+## cplat に鍵導出とアドレスの列挙を足す
+
+cplat には、次の 2 つの公開関数を足します。どちらもメモリを確保せず、成功で `CPLAT_OK`、失敗で負のコードを返します。`mock_cplat` に、実関数へ既定で委譲する mock を足します。
+
+Table: cplat に足す関数
+
+| 関数 | 置き場所 | 契約 |
+|---|---|---|
+| `cplat_hkdf_sha256(key_out, key_size, input_key, input_key_size, salt, salt_size, info, info_size)` | `cplat/crypto/crypto.h` | RFC 5869 の抽出と展開を 1 回で行います。salt は NULL と 0 で省略でき、info は空でかまいません。出力の長さが 0 または 8,160 バイトを超える場合と、必須のポインターが NULL の場合は `CPLAT_ERR_INVALID_ARGUMENT` を返します |
+| 自局の IPv4 アドレスの列挙 (`addresses_out`、`capacity`、`count_out`) | `cplat/net/` | 稼働中のインターフェイスの IPv4 アドレス (ループバックを含む、ネットワーク バイト オーダー) を利用側の配列に書き、`count_out` に全件数を返します。容量が足りない場合は書ける分だけ書いて `CPLAT_ERR_BUFFER_TOO_SMALL` を返します。`addresses_out` を NULL、`capacity` を 0 にすると件数だけを返します |
+
+列挙の実装が使う OS の API (`getifaddrs`、`GetAdaptersAddresses`) には testfw の mock を足し、cplat の単体テストで失敗の経路を確かめます。
 
 ## 移行先を実装したフェーズで旧種別を削除する
 
