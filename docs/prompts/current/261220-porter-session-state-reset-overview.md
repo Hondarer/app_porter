@@ -1,8 +1,8 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-20 08:05:07 JST
-最終更新エージェント: codex
+最終更新日時: 2026-12-20 08:58:00 JST
+最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261219-porter-service-reorganization-backlog.md` (削除あり)
 下流文書: `261220-porter-session-state-reset-discussion.md`、`261220-porter-session-state-reset-lightadr.md`、`261220-porter-session-state-reset-design.md`、`261220-porter-session-state-reset-backlog.md` (未作成・削除あり)
@@ -17,7 +17,7 @@
 
 作成日: 2026-12-20
 
-検討用 Markdown の版: 1
+検討用 Markdown の版: 2
 
 状態: 検討中
 
@@ -25,13 +25,13 @@
 
 凡例: ⏸️ 未着手、🔁️ 実施中、🚫 ブロック中、⚠️ 要注意、✅ 完了。現在取り組んでいる末端項目の末尾に `← **CURRENT**` を付けます。
 
-- 🔁️ 1. 検討用 Markdown のための情報収集と質問の実施
+- ✅ 1. 検討用 Markdown のための情報収集と質問の実施
     - ✅ 1.1. BL-001 と BL-002 の本文、HEAD、作業ツリー、再編成の最終仕様の照合
     - ✅ 1.2. 版 1 の論点の抽出と確認項目 ([Q-001](261220-porter-session-state-reset-discussion.md#q-001-bl-001-の対策時期) から [Q-015](261220-porter-session-state-reset-discussion.md#q-015-流量制御による拒否の扱い)) の作成
-    - 🔁️ 1.3. 版 1 のユーザー回答の受付と記録 ← **CURRENT**
-    - ⏸️ 1.4. 回答の検証、簡易 ADR (`261220-porter-session-state-reset-lightadr.md`) への反映、作業 WBS の見直し
-- ⏸️ 2. 前提合意と残懸念の解消 (第 1 ゲート: 自動通過)
-    - ⏸️ 2.1. 全 6 観点の根拠と未解決事項・質問がないことの確認
+    - ✅ 1.3. 版 1 のユーザー回答の受付と記録
+    - ✅ 1.4. 回答の検証、簡易 ADR (`261220-porter-session-state-reset-lightadr.md`) への反映、作業 WBS の見直し
+- 🔁️ 2. 前提合意と残懸念の解消 (第 1 ゲート: 自動通過)
+    - 🔁️ 2.1. 全 6 観点の根拠と未解決事項・質問がないことの確認 ← **CURRENT**
     - ⏸️ 2.2. 回答と簡易 ADR の照合、更新対象、受入条件、検討用 Markdown の合意版の記録
 - ⏸️ 3. 最終仕様の作成と承認の受付 (第 2 ゲート)
     - ⏸️ 3.1. 最終仕様 (`261220-porter-session-state-reset-design.md`) の作成
@@ -106,21 +106,21 @@ Table: 版 1 の質問と関連する判断
 
 | Q-ID | 論点 | 状態 | 依存・関連 | 反映先の決定 |
 | --- | --- | --- | --- | --- |
-| [Q-001](261220-porter-session-state-reset-discussion.md#q-001-bl-001-の対策時期) | BL-001 の対策時期 | 未回答 | [Q-002](261220-porter-session-state-reset-discussion.md#q-002-bl-002-の対策時期)、[Q-003](261220-porter-session-state-reset-discussion.md#q-003-破棄理由を記録するパケット)、[Q-012](261220-porter-session-state-reset-discussion.md#q-012-破棄記録の受入条件) | 未反映 |
-| [Q-002](261220-porter-session-state-reset-discussion.md#q-002-bl-002-の対策時期) | BL-002 の対策時期 | 未回答 | [Q-001](261220-porter-session-state-reset-discussion.md#q-001-bl-001-の対策時期)、[Q-007](261220-porter-session-state-reset-discussion.md#q-007-受信状態を初期化する範囲)、[Q-013](261220-porter-session-state-reset-discussion.md#q-013-断片の混入を防ぐ受入条件) | 未反映 |
-| [Q-003](261220-porter-session-state-reset-discussion.md#q-003-破棄理由を記録するパケット) | 破棄理由を記録するパケット | 未回答 | [Q-001](261220-porter-session-state-reset-discussion.md#q-001-bl-001-の対策時期)、[Q-004](261220-porter-session-state-reset-discussion.md#q-004-旧セッションを示す記録値)、[Q-005](261220-porter-session-state-reset-discussion.md#q-005-受信記録の件数と時点)、[Q-006](261220-porter-session-state-reset-discussion.md#q-006-採用結果と記録処理の連携)、[Q-015](261220-porter-session-state-reset-discussion.md#q-015-流量制御による拒否の扱い) | 未反映 |
-| [Q-004](261220-porter-session-state-reset-discussion.md#q-004-旧セッションを示す記録値) | 旧セッションを示す記録値 | 未回答 | [Q-003](261220-porter-session-state-reset-discussion.md#q-003-破棄理由を記録するパケット)、[Q-005](261220-porter-session-state-reset-discussion.md#q-005-受信記録の件数と時点)、[Q-012](261220-porter-session-state-reset-discussion.md#q-012-破棄記録の受入条件) | 未反映 |
-| [Q-005](261220-porter-session-state-reset-discussion.md#q-005-受信記録の件数と時点) | 受信記録の件数と時点 | 未回答 | [Q-003](261220-porter-session-state-reset-discussion.md#q-003-破棄理由を記録するパケット)、[Q-004](261220-porter-session-state-reset-discussion.md#q-004-旧セッションを示す記録値)、[Q-006](261220-porter-session-state-reset-discussion.md#q-006-採用結果と記録処理の連携)、[Q-012](261220-porter-session-state-reset-discussion.md#q-012-破棄記録の受入条件) | 未反映 |
-| [Q-006](261220-porter-session-state-reset-discussion.md#q-006-採用結果と記録処理の連携) | 採用結果と記録処理の連携 | 未回答 | [Q-003](261220-porter-session-state-reset-discussion.md#q-003-破棄理由を記録するパケット)、[Q-005](261220-porter-session-state-reset-discussion.md#q-005-受信記録の件数と時点)、[Q-012](261220-porter-session-state-reset-discussion.md#q-012-破棄記録の受入条件)、[Q-015](261220-porter-session-state-reset-discussion.md#q-015-流量制御による拒否の扱い) | 未反映 |
-| [Q-007](261220-porter-session-state-reset-discussion.md#q-007-受信状態を初期化する範囲) | 受信状態を初期化する範囲 | 未回答 | [Q-002](261220-porter-session-state-reset-discussion.md#q-002-bl-002-の対策時期)、[Q-008](261220-porter-session-state-reset-discussion.md#q-008-未完の断片を破棄する条件)、[Q-009](261220-porter-session-state-reset-discussion.md#q-009-断片の初期化項目)、[Q-010](261220-porter-session-state-reset-discussion.md#q-010-初期化を適用する通信方式) | 未反映 |
-| [Q-008](261220-porter-session-state-reset-discussion.md#q-008-未完の断片を破棄する条件) | 未完の断片を破棄する条件 | 未回答 | [Q-007](261220-porter-session-state-reset-discussion.md#q-007-受信状態を初期化する範囲)、[Q-009](261220-porter-session-state-reset-discussion.md#q-009-断片の初期化項目)、[Q-011](261220-porter-session-state-reset-discussion.md#q-011-同一セッションの扱いの明文化)、[Q-013](261220-porter-session-state-reset-discussion.md#q-013-断片の混入を防ぐ受入条件) | 未反映 |
-| [Q-009](261220-porter-session-state-reset-discussion.md#q-009-断片の初期化項目) | 断片の初期化項目 | 未回答 | [Q-007](261220-porter-session-state-reset-discussion.md#q-007-受信状態を初期化する範囲)、[Q-008](261220-porter-session-state-reset-discussion.md#q-008-未完の断片を破棄する条件)、[Q-010](261220-porter-session-state-reset-discussion.md#q-010-初期化を適用する通信方式)、[Q-013](261220-porter-session-state-reset-discussion.md#q-013-断片の混入を防ぐ受入条件) | 未反映 |
-| [Q-010](261220-porter-session-state-reset-discussion.md#q-010-初期化を適用する通信方式) | 初期化を適用する通信方式 | 未回答 | [Q-007](261220-porter-session-state-reset-discussion.md#q-007-受信状態を初期化する範囲)、[Q-009](261220-porter-session-state-reset-discussion.md#q-009-断片の初期化項目)、[Q-013](261220-porter-session-state-reset-discussion.md#q-013-断片の混入を防ぐ受入条件) | 未反映 |
-| [Q-011](261220-porter-session-state-reset-discussion.md#q-011-同一セッションの扱いの明文化) | 同一セッションの扱いの明文化 | 未回答 | [Q-008](261220-porter-session-state-reset-discussion.md#q-008-未完の断片を破棄する条件)、[Q-013](261220-porter-session-state-reset-discussion.md#q-013-断片の混入を防ぐ受入条件) | 未反映 |
-| [Q-012](261220-porter-session-state-reset-discussion.md#q-012-破棄記録の受入条件) | 破棄記録の受入条件 | 未回答 | [Q-001](261220-porter-session-state-reset-discussion.md#q-001-bl-001-の対策時期)、[Q-004](261220-porter-session-state-reset-discussion.md#q-004-旧セッションを示す記録値)、[Q-005](261220-porter-session-state-reset-discussion.md#q-005-受信記録の件数と時点)、[Q-006](261220-porter-session-state-reset-discussion.md#q-006-採用結果と記録処理の連携)、[Q-013](261220-porter-session-state-reset-discussion.md#q-013-断片の混入を防ぐ受入条件)、[Q-014](261220-porter-session-state-reset-discussion.md#q-014-検証する環境の範囲)、[Q-015](261220-porter-session-state-reset-discussion.md#q-015-流量制御による拒否の扱い) | 未反映 |
-| [Q-013](261220-porter-session-state-reset-discussion.md#q-013-断片の混入を防ぐ受入条件) | 断片の混入を防ぐ受入条件 | 未回答 | [Q-002](261220-porter-session-state-reset-discussion.md#q-002-bl-002-の対策時期)、[Q-008](261220-porter-session-state-reset-discussion.md#q-008-未完の断片を破棄する条件)、[Q-009](261220-porter-session-state-reset-discussion.md#q-009-断片の初期化項目)、[Q-010](261220-porter-session-state-reset-discussion.md#q-010-初期化を適用する通信方式)、[Q-011](261220-porter-session-state-reset-discussion.md#q-011-同一セッションの扱いの明文化)、[Q-012](261220-porter-session-state-reset-discussion.md#q-012-破棄記録の受入条件)、[Q-014](261220-porter-session-state-reset-discussion.md#q-014-検証する環境の範囲) | 未反映 |
-| [Q-014](261220-porter-session-state-reset-discussion.md#q-014-検証する環境の範囲) | 検証する環境の範囲 | 未回答 | [Q-012](261220-porter-session-state-reset-discussion.md#q-012-破棄記録の受入条件)、[Q-013](261220-porter-session-state-reset-discussion.md#q-013-断片の混入を防ぐ受入条件) | 未反映 |
-| [Q-015](261220-porter-session-state-reset-discussion.md#q-015-流量制御による拒否の扱い) | 流量制御による拒否の扱い | 未回答 | [Q-003](261220-porter-session-state-reset-discussion.md#q-003-破棄理由を記録するパケット)、[Q-006](261220-porter-session-state-reset-discussion.md#q-006-採用結果と記録処理の連携)、[Q-012](261220-porter-session-state-reset-discussion.md#q-012-破棄記録の受入条件) | 未反映 |
+| [Q-001](261220-porter-session-state-reset-discussion.md#q-001-bl-001-の対策時期) | BL-001 の対策時期 | 解決済み | [Q-002](261220-porter-session-state-reset-discussion.md#q-002-bl-002-の対策時期)、[Q-003](261220-porter-session-state-reset-discussion.md#q-003-破棄理由を記録するパケット)、[Q-012](261220-porter-session-state-reset-discussion.md#q-012-破棄記録の受入条件) | LADR-001 |
+| [Q-002](261220-porter-session-state-reset-discussion.md#q-002-bl-002-の対策時期) | BL-002 の対策時期 | 解決済み | [Q-001](261220-porter-session-state-reset-discussion.md#q-001-bl-001-の対策時期)、[Q-007](261220-porter-session-state-reset-discussion.md#q-007-受信状態を初期化する範囲)、[Q-013](261220-porter-session-state-reset-discussion.md#q-013-断片の混入を防ぐ受入条件) | LADR-001 |
+| [Q-003](261220-porter-session-state-reset-discussion.md#q-003-破棄理由を記録するパケット) | 破棄理由を記録するパケット | 解決済み | [Q-001](261220-porter-session-state-reset-discussion.md#q-001-bl-001-の対策時期)、[Q-004](261220-porter-session-state-reset-discussion.md#q-004-旧セッションを示す記録値)、[Q-005](261220-porter-session-state-reset-discussion.md#q-005-受信記録の件数と時点)、[Q-006](261220-porter-session-state-reset-discussion.md#q-006-採用結果と記録処理の連携)、[Q-015](261220-porter-session-state-reset-discussion.md#q-015-流量制御による拒否の扱い) | LADR-002 |
+| [Q-004](261220-porter-session-state-reset-discussion.md#q-004-旧セッションを示す記録値) | 旧セッションを示す記録値 | 解決済み | [Q-003](261220-porter-session-state-reset-discussion.md#q-003-破棄理由を記録するパケット)、[Q-005](261220-porter-session-state-reset-discussion.md#q-005-受信記録の件数と時点)、[Q-012](261220-porter-session-state-reset-discussion.md#q-012-破棄記録の受入条件) | LADR-002 |
+| [Q-005](261220-porter-session-state-reset-discussion.md#q-005-受信記録の件数と時点) | 受信記録の件数と時点 | 解決済み | [Q-003](261220-porter-session-state-reset-discussion.md#q-003-破棄理由を記録するパケット)、[Q-004](261220-porter-session-state-reset-discussion.md#q-004-旧セッションを示す記録値)、[Q-006](261220-porter-session-state-reset-discussion.md#q-006-採用結果と記録処理の連携)、[Q-012](261220-porter-session-state-reset-discussion.md#q-012-破棄記録の受入条件) | LADR-002 |
+| [Q-006](261220-porter-session-state-reset-discussion.md#q-006-採用結果と記録処理の連携) | 採用結果と記録処理の連携 | 解決済み | [Q-003](261220-porter-session-state-reset-discussion.md#q-003-破棄理由を記録するパケット)、[Q-005](261220-porter-session-state-reset-discussion.md#q-005-受信記録の件数と時点)、[Q-012](261220-porter-session-state-reset-discussion.md#q-012-破棄記録の受入条件)、[Q-015](261220-porter-session-state-reset-discussion.md#q-015-流量制御による拒否の扱い) | LADR-002 |
+| [Q-007](261220-porter-session-state-reset-discussion.md#q-007-受信状態を初期化する範囲) | 受信状態を初期化する範囲 | 解決済み | [Q-002](261220-porter-session-state-reset-discussion.md#q-002-bl-002-の対策時期)、[Q-008](261220-porter-session-state-reset-discussion.md#q-008-未完の断片を破棄する条件)、[Q-009](261220-porter-session-state-reset-discussion.md#q-009-断片の初期化項目)、[Q-010](261220-porter-session-state-reset-discussion.md#q-010-初期化を適用する通信方式) | LADR-003 |
+| [Q-008](261220-porter-session-state-reset-discussion.md#q-008-未完の断片を破棄する条件) | 未完の断片を破棄する条件 | 解決済み | [Q-007](261220-porter-session-state-reset-discussion.md#q-007-受信状態を初期化する範囲)、[Q-009](261220-porter-session-state-reset-discussion.md#q-009-断片の初期化項目)、[Q-011](261220-porter-session-state-reset-discussion.md#q-011-同一セッションの扱いの明文化)、[Q-013](261220-porter-session-state-reset-discussion.md#q-013-断片の混入を防ぐ受入条件) | LADR-003 |
+| [Q-009](261220-porter-session-state-reset-discussion.md#q-009-断片の初期化項目) | 断片の初期化項目 | 解決済み | [Q-007](261220-porter-session-state-reset-discussion.md#q-007-受信状態を初期化する範囲)、[Q-008](261220-porter-session-state-reset-discussion.md#q-008-未完の断片を破棄する条件)、[Q-010](261220-porter-session-state-reset-discussion.md#q-010-初期化を適用する通信方式)、[Q-013](261220-porter-session-state-reset-discussion.md#q-013-断片の混入を防ぐ受入条件) | LADR-003 |
+| [Q-010](261220-porter-session-state-reset-discussion.md#q-010-初期化を適用する通信方式) | 初期化を適用する通信方式 | 解決済み | [Q-007](261220-porter-session-state-reset-discussion.md#q-007-受信状態を初期化する範囲)、[Q-009](261220-porter-session-state-reset-discussion.md#q-009-断片の初期化項目)、[Q-013](261220-porter-session-state-reset-discussion.md#q-013-断片の混入を防ぐ受入条件) | LADR-003 |
+| [Q-011](261220-porter-session-state-reset-discussion.md#q-011-同一セッションの扱いの明文化) | 同一セッションの扱いの明文化 | 解決済み | [Q-008](261220-porter-session-state-reset-discussion.md#q-008-未完の断片を破棄する条件)、[Q-013](261220-porter-session-state-reset-discussion.md#q-013-断片の混入を防ぐ受入条件) | LADR-004 |
+| [Q-012](261220-porter-session-state-reset-discussion.md#q-012-破棄記録の受入条件) | 破棄記録の受入条件 | 解決済み | [Q-001](261220-porter-session-state-reset-discussion.md#q-001-bl-001-の対策時期)、[Q-004](261220-porter-session-state-reset-discussion.md#q-004-旧セッションを示す記録値)、[Q-005](261220-porter-session-state-reset-discussion.md#q-005-受信記録の件数と時点)、[Q-006](261220-porter-session-state-reset-discussion.md#q-006-採用結果と記録処理の連携)、[Q-013](261220-porter-session-state-reset-discussion.md#q-013-断片の混入を防ぐ受入条件)、[Q-014](261220-porter-session-state-reset-discussion.md#q-014-検証する環境の範囲)、[Q-015](261220-porter-session-state-reset-discussion.md#q-015-流量制御による拒否の扱い) | LADR-002 |
+| [Q-013](261220-porter-session-state-reset-discussion.md#q-013-断片の混入を防ぐ受入条件) | 断片の混入を防ぐ受入条件 | 解決済み | [Q-002](261220-porter-session-state-reset-discussion.md#q-002-bl-002-の対策時期)、[Q-008](261220-porter-session-state-reset-discussion.md#q-008-未完の断片を破棄する条件)、[Q-009](261220-porter-session-state-reset-discussion.md#q-009-断片の初期化項目)、[Q-010](261220-porter-session-state-reset-discussion.md#q-010-初期化を適用する通信方式)、[Q-011](261220-porter-session-state-reset-discussion.md#q-011-同一セッションの扱いの明文化)、[Q-012](261220-porter-session-state-reset-discussion.md#q-012-破棄記録の受入条件)、[Q-014](261220-porter-session-state-reset-discussion.md#q-014-検証する環境の範囲) | LADR-003 |
+| [Q-014](261220-porter-session-state-reset-discussion.md#q-014-検証する環境の範囲) | 検証する環境の範囲 | 解決済み | [Q-012](261220-porter-session-state-reset-discussion.md#q-012-破棄記録の受入条件)、[Q-013](261220-porter-session-state-reset-discussion.md#q-013-断片の混入を防ぐ受入条件) | LADR-005 |
+| [Q-015](261220-porter-session-state-reset-discussion.md#q-015-流量制御による拒否の扱い) | 流量制御による拒否の扱い | 解決済み | [Q-003](261220-porter-session-state-reset-discussion.md#q-003-破棄理由を記録するパケット)、[Q-006](261220-porter-session-state-reset-discussion.md#q-006-採用結果と記録処理の連携)、[Q-012](261220-porter-session-state-reset-discussion.md#q-012-破棄記録の受入条件) | LADR-001 |
 
 ## 対象成果物と合意版
 
@@ -142,6 +142,7 @@ Table: 案件開始と質問の作成時刻
 | --- | --- | --- |
 | 2026-12-20 07:59 | 案件の開始 | 全体管理文書と検討用 Markdown を作成 |
 | 2026-12-20 08:03 | 検討用 Markdown の版 1 の作成 | BL-001 と BL-002 の確認項目 15 件を提示 |
+| 2026-12-20 08:55 | 版 1 の回答の記録 | 全 15 件が推奨の A で、補足はありません。決定は lightadr.md の LADR-001 から LADR-005 に記録しました |
 
 ## 反映と検証の記録
 
