@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキルを参考に作成
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-19 16:16:35 JST
+最終更新日時: 2026-12-19 16:48:01 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: 261218-porter-service-reorganization-advisory.md
@@ -178,6 +178,30 @@ Table: 通信保護と記録に関する見直し
 - 自局の除外は、受信したパケットのセッションを自局のセッション (`potr_context.h:724-725`) と照合する方法が候補です。IP アドレスに依存しません。
 - 未確認: OS がマルチキャストを自ソケットへ折り返す既定の動作と、その設定の意味の OS による差は確かめていません。cplat に `IP_MULTICAST_LOOP` を設定する関数はありません (`app/cplat/prod/libsrc/cplat/net/socket_linux.c`、`socket_windows.c`)。両 OS の資料と実機で確かめます。
 - 受け入れ条件案の「既存 1:N の送信元制限も維持」の対象は、`thread_recv_check_src_addr` です (`prod/libsrc/porter/thread/thread_recv_validate.c:109-216`)。
+
+#### 設計前の確認の結果: U-01 マルチキャストの試験記録の再実行
+
+2026-12-19 に、試験記録の手順 (`../past/261214-porter-udp-multicast-nn-advisory.md` の「既存ライブラリで送信役を交互に切り替えた結果」) を、一時ディレクトリの再現プログラムで 5 回実行した結果です (codex による実行)。porter のコミットは `46eec1e`、`prod/lib/libporter.so` の SHA-256 は `1f9773496c20` で始まり、現在のソースからビルドされたものです (過去の試験のライブラリとは異なります)。通信記録 (`verbosity: full`) と GDB を併用しました。
+
+- 5 回とも、4 件の送信はすべて `POTR_OK` で、C は A1、B1、A2、B2 をすべて受信しました。C の DATA の通知は A1、B1、B2 の 3 件で、A2 は通知されませんでした。
+- A2 の判定の直前に採用済みだったセッションは B (B1 のセッション) で、A の開始時刻は B より早く、`thread_recv_session_adopt` の旧セッションの条件 (`prod/libsrc/porter/thread/thread_recv_session.c:90-107`) に当たりました。GDB で、採用処理が 0 (採用しない) を返したことを確かめました。見立て (B のセッションを採用した後に、A のパケットを旧セッションとして破棄する) と一致します。
+- 見立てと違った点: A2 の受信の記録は `POTR_TRACE_RESULT_OK` で、`POTR_TRACE_DISCARD_SESSION` は記録されませんでした。採用処理が 0 を返した分岐 (`prod/libsrc/porter/thread/thread_recv_dispatch.c:136-139`) は、理由を記録せずに戻ります。この点は、継続案件の残課題一覧 (`261219-porter-service-reorganization-backlog.md`) の BL-001 に記録しました。
+
+第 1 回の抜粋 (送信と通知、C の B1 と A2 の受信の記録、GDB の A2 の判定) を示します。`current` は判定の直前の採用済みのセッション ID、`return=0` は採用しなかったことを表します。
+
+```text
+send A1 0
+C DATA A1 size=2
+send B1 0
+C DATA B1 size=2
+send A2 0
+send B2 0
+C DATA B2 size=2
+porter-trace-648781-20261219T074535Z-911718-0001.pcapng@204 dir=2 flags=0001 start=1797666335.435239478 session=3042798399 seq=0 result=0 body=0000000000024231
+porter-trace-648781-20261219T074535Z-911718-0001.pcapng@348 dir=2 flags=0001 start=1797666335.332240811 session=203265303 seq=1 result=0 body=0000000000024132
+slot=0x79464a1faa80 session=203265303 seq=1 current=3042798399
+return=0
+```
 
 ## BL-003 UDP 共通ポートと配送先の選択
 

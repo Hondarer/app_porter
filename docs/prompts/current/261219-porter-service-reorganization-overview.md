@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-19 16:44:17 JST
+最終更新日時: 2026-12-19 16:48:01 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261218-porter-service-reorganization-advisory.md`、`261218-porter-service-reorganization-backlog.md`
@@ -36,7 +36,7 @@
     - ✅ 1.10. 回答検証、簡易 ADR 反映、WBS 見直し (版 5。LADR-009 から LADR-011 を作成し、LADR-005 を更新。Q-033 の回答を受けて設計前の確認を 1.11 から 1.13 に展開)
     - ✅ 1.11. 設計前の確認のうち読解 (U-08 証明書方式、U-09 と U-14 相手ごとの死活監視と経路、U-13 機能仕様の見直し箇所) (codex に委譲。`--dangerously-bypass-approvals-and-sandbox` で起動)。結果は `261218-porter-service-reorganization-backlog.md` の BL-001、BL-004、BL-007 の「着手前の調査」に記録
     - ✅ 1.12. 設計前の確認のうち両 OS のソケットの動作 (U-02 から U-05) の検証プログラムと WSL での実行 (codex に委譲。`--dangerously-bypass-approvals-and-sandbox` で起動)。WSL と Windows の結果は BL-003 と BL-008 の「着手前の調査」に記録
-    - 🔁️ 1.13. 設計前の確認のうち試験記録の再実行 (U-01) (codex に委譲。`--dangerously-bypass-approvals-and-sandbox` で起動)
+    - ✅ 1.13. 設計前の確認のうち試験記録の再実行 (U-01) (codex に委譲。`--dangerously-bypass-approvals-and-sandbox` で起動)。結果は BL-002 の「着手前の調査」に記録
     - ✅ 1.14. ユーザー回答の受付と記録 (版 5。Q-045 から Q-047 の回答を受領)
     - ✅ 1.15. 回答検証、簡易 ADR 反映、WBS 見直し (版 6。Q-047 の補足による方針の転換を受けて Q-048 から Q-051 を取り下げ、[Q-053](261219-porter-service-reorganization-discussion.md#q-053-範囲で書いたメンバーの-id-とピアの区別の方法の転換) から [Q-058](261219-porter-service-reorganization-discussion.md#q-058-まだ受信していない端局と範囲への全員送信) を追加)
     - ✅ 1.16. ユーザー回答の受付と記録 (版 6。Q-053 と Q-054 の回答を受領)
@@ -179,6 +179,7 @@
 | 2026-12-19 16:16 | Windows のソケットの動作の確認の受領と Q-059 の追加 | Windows 側のセッションが、検証プログラム (U-02 から U-05) を Windows 11 で実行しました。結果を対策元の残課題一覧の BL-003 と BL-008 に記録しました。U-04 は、自局のアドレスに bind したソケットが、Windows ではブロードキャストを受信し、Linux (WSL) では受信しませんでした。この結果を添えて、Q-027 を再確認する [Q-059](261219-porter-service-reorganization-discussion.md#q-059-ブロードキャスト-group-の経路ごとのソケットの構成) を追加しました (版 6 に含む) |
 | 2026-12-19 16:33 | 方針の転換の確定と版 7 の作成 | [Q-053](261219-porter-service-reorganization-discussion.md#q-053-範囲で書いたメンバーの-id-とピアの区別の方法の転換) の A (範囲には ID を 1 つだけ割り当て、ピアは ID と端局のアドレスの組で区別する) を受けて、Q-040 の決定を置き換え、[Q-019](261219-porter-service-reorganization-discussion.md#q-019-udp-ユニキャスト-group-の動的な加入) と [Q-047](261219-porter-service-reorganization-discussion.md#q-047-範囲で書いたメンバーの-id-の書き方) を解決済みにしました。[Q-054](261219-porter-service-reorganization-discussion.md#q-054-端局の組で区別するピアの-peer_id) の A (porter が端局ごとに `peer_id` を割り当てる) で Q-015 の決定を置き換えました。Q-054 の補足 (アドレスから `peer_id` を引く API、固定のメンバーは送受信なしに一意) を受けて、[Q-060](261219-porter-service-reorganization-discussion.md#q-060-送信先を指定するための-peer_id-の引き方) と [Q-061](261219-porter-service-reorganization-discussion.md#q-061-まだ受信していない範囲の端局のアドレスを指定した場合) を追加しました。LADR-005 を書き直しました (版 7) |
 | 2026-12-19 16:44 | U-01 の着手 | testfw の mock の後片付けの案件の cplat の mock の移行が両 OS で終わったため、試験記録の再実行 (U-01) を codex に委譲しました (`--dangerously-bypass-approvals-and-sandbox` で起動)。porter の mock の移行 (同じ案件の 4.4) は、U-01 の後に始めます |
+| 2026-12-19 16:48 | U-01 の結果の受領 | codex が試験記録の手順を 5 回再実行しました。5 回とも A2 が通知されず、GDB で、B のセッションを採用した後に A2 を旧セッションとして破棄したことを確かめました (見立てと一致)。ただし、この破棄は通信記録に残りませんでした。結果を対策元の BL-002 に記録し、記録に残らない点を、この案件の残課題一覧 (`261219-porter-service-reorganization-backlog.md`) の BL-001 として作成しました |
 
 ## 反映と検証の記録
 
