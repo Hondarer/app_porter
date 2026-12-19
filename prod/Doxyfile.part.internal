@@ -103,3 +103,9 @@ DOT_GRAPH_MAX_NODES    = 200
 # This tag requires that the tag HAVE_DOT is set to YES.
 
 DOT_GRAPH_MAX_NODES    = 50
+
+#---------------------------------------------------------------------------
+# cplat の書式の検査の属性を空として読む設定 (宣言の末尾の属性を引数と読まないため)
+#---------------------------------------------------------------------------
+
+@INCLUDE               = ../../cplat/prod/Doxyfile.cplat-attributes
