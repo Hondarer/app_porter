@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-19 16:33:29 JST
+最終更新日時: 2026-12-19 17:27:19 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261219-porter-service-reorganization-overview.md`、`261219-porter-service-reorganization-discussion.md` (削除あり)
@@ -255,6 +255,7 @@ GROUP の導入で、`peer_id` の扱い、拒否の戻り値、全員送信の�
 - 非ブロッキングの全員送信で全員分の空きがなければ、だれにも送らずに `POTR_ERR_FULL` を返します。この状態が起きないように、サイジングの設計の文書で案内します。
 - 片方向の RAW ユニキャストの送信役には通知を出さず、コールバックを登録できないままにします。
 - 個別切断の API は、`unicast_group`、`unicast_raw_group`、`tcp_group` で使えるようにします。
+- マルチキャストとブロードキャストの GROUP でも、受信の通知に端局ごとの `peer_id` を付け、端局ごとに `POTR_EVENT_CONNECTED` と `POTR_EVENT_DISCONNECTED` を通知します。通知の規則は全種別で同じです。
 
 ### 経緯
 
@@ -265,6 +266,7 @@ GROUP の導入で、`peer_id` の扱い、拒否の戻り値、全員送信の�
 | 2026-12-19 15:04 | [Q-023](261219-porter-service-reorganization-discussion.md#q-023-非ブロッキングの全員送信で空きが足りない場合) | A | サイジングの設計の文書で、この問題が起きないように案内することとセットになる | 空きの不足とサイジングの案内 |
 | 2026-12-19 15:04 | [Q-025](261219-porter-service-reorganization-discussion.md#q-025-片方向-raw-ユニキャストの送信役への通知) | A | なし | 送信役への通知 |
 | 2026-12-19 15:04 | [Q-026](261219-porter-service-reorganization-discussion.md#q-026-group-での個別切断の-api) | A | なし | 個別切断の対象 |
+| 2026-12-19 17:27 | [Q-063](261219-porter-service-reorganization-discussion.md#q-063-共通宛先の-group-で送信者を利用側に区別して見せるか) | A | なし | 共通宛先の GROUP の送信者ごとの通知 |
 
 ## LADR-009 移行の進め方と文書
 
