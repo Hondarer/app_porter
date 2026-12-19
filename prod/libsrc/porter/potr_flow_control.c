@@ -306,7 +306,7 @@ int potr_internal_flow_control_resolve(const potr_service_def *service, const po
     }
 
     /* 一対多の送信側は、受信報告で受信者数を把握する。受信報告を送らない受信側の構成は受け付けない。 */
-    if ((service->type == POTR_TYPE_MULTICAST || service->type == POTR_TYPE_BROADCAST) && role == POTR_ROLE_RECEIVER &&
+    if (is_shared_destination_receiver(service->type, role) &&
         (effective_health_interval == NULL || effective_health_interval->control != POTR_TIME_CONTROL_VALUE ||
          cplat_timespan_is_zero(effective_health_interval->value)))
     {
@@ -397,8 +397,7 @@ int potr_internal_flow_control_start(potr_context *ctx)
                    ctx->service.service_id, buffer_size, fc->receive_buffer_width);
     }
 
-    fc->one_to_many_receiver = ctx->role == POTR_ROLE_RECEIVER &&
-                               (ctx->service.type == POTR_TYPE_MULTICAST || ctx->service.type == POTR_TYPE_BROADCAST);
+    fc->one_to_many_receiver = is_shared_destination_receiver(ctx->service.type, ctx->role);
     fc->service.peer_id = POTR_PEER_NA;
     ctx->flow_control = fc;
 
@@ -1233,7 +1232,7 @@ void potr_internal_flow_control_on_peer_packet(potr_context *ctx, struct potr_in
         return;
     }
 
-    if (ctx->service.type != POTR_TYPE_UNICAST_BIDIR && ctx->service.type != POTR_TYPE_UNICAST_BIDIR_N1)
+    if (!is_bidirectional_udp_type(ctx->service.type))
     {
         return;
     }
@@ -1415,7 +1414,7 @@ int potr_internal_flow_control_piggyback_limit(potr_context *ctx, potr_peer_id p
 
     /* 相乗りは unicast_bidir と unicast_bidir_n1 で送出上限を使う受信側だけが行う。対象外ではロックを取らない。 */
     if (ctx == NULL || ctx->flow_control == NULL ||
-        (ctx->service.type != POTR_TYPE_UNICAST_BIDIR && ctx->service.type != POTR_TYPE_UNICAST_BIDIR_N1) ||
+        !is_bidirectional_udp_type(ctx->service.type) ||
         is_unlimited_mode(ctx->flow_control))
     {
         return 0;
@@ -2340,8 +2339,7 @@ void potr_internal_flow_control_monitor_tick(potr_context *ctx, cplat_monotonic_
     int retry_due = 0;
     int periodic_due;
 
-    if (ctx == NULL || ctx->role != POTR_ROLE_SENDER ||
-        (ctx->service.type != POTR_TYPE_MULTICAST && ctx->service.type != POTR_TYPE_BROADCAST))
+    if (ctx == NULL || !is_shared_destination_sender(ctx->service.type, ctx->role))
     {
         return;
     }
@@ -2481,19 +2479,17 @@ static int query_receive_buffer_size(const potr_context *ctx, uint64_t *size)
  */
 static int is_unlimited_receiver(const potr_context *ctx)
 {
-    if (is_raw_type(ctx->service.type) || ctx->service.type == POTR_TYPE_MULTICAST ||
-        ctx->service.type == POTR_TYPE_BROADCAST)
+    if (is_raw_type(ctx->service.type) || type_uses_shared_destination(ctx->service.type))
     {
         return 0;
     }
 
-    if (ctx->service.type == POTR_TYPE_UNICAST || ctx->service.type == POTR_TYPE_TCP)
+    if (is_oneway_unicast_with_flow_control_type(ctx->service.type))
     {
         return ctx->role == POTR_ROLE_RECEIVER;
     }
 
-    return ctx->service.type == POTR_TYPE_UNICAST_BIDIR || ctx->service.type == POTR_TYPE_UNICAST_BIDIR_N1 ||
-           ctx->service.type == POTR_TYPE_TCP_BIDIR;
+    return is_bidirectional_type(ctx->service.type);
 }
 
 /* 資源が「上限なし」を知らせるだけの受信側かどうかを返す。capacity と receive_buffer_used は開始後は不変である。 */
@@ -2589,7 +2585,7 @@ static void refresh_reply(const potr_context *ctx, struct potr_internal_flow_con
 
     for (i = 0; i < ctx->n_path; i++)
     {
-        if (ctx->service.type == POTR_TYPE_UNICAST_BIDIR)
+        if (type_uses_mutual_ping(ctx->service.type))
         {
             fc->reply[i] = ctx->dest_addr[i];
             continue;
@@ -3210,7 +3206,7 @@ static potr_internal_optional_monotonic_time next_request_time(const potr_contex
         return potr_internal_optional_monotonic_time_none();
     }
 
-    if (ctx->service.type == POTR_TYPE_MULTICAST || ctx->service.type == POTR_TYPE_BROADCAST)
+    if (type_uses_shared_destination(ctx->service.type))
     {
         uint32_t random_value = 0U;
         int64_t interval_ns = 0;
@@ -3310,7 +3306,7 @@ static void judge_progress(potr_context *ctx, struct potr_internal_flow_control 
 /* 問い合わせおよび送信途絶後の許可を適用する UDP の通信種別 (unicast、unicast_bidir、unicast_bidir_n1) かを返す。 */
 static int uses_query_udp(potr_type type)
 {
-    return type == POTR_TYPE_UNICAST || type == POTR_TYPE_UNICAST_BIDIR || type == POTR_TYPE_UNICAST_BIDIR_N1;
+    return type == POTR_TYPE_UNICAST || is_bidirectional_udp_type(type);
 }
 
 /*
@@ -3731,7 +3727,7 @@ advance_query_timer(potr_context *ctx, struct potr_internal_peer_context *peer, 
 
     if (query_timer_due_typed(next_at, interval, ctx->flow_control_config.request_interval, now))
     {
-        if (ctx->service.type == POTR_TYPE_MULTICAST || ctx->service.type == POTR_TYPE_BROADCAST)
+        if (type_uses_shared_destination(ctx->service.type))
         {
             send_monitor_list_on_stall(ctx, now);
         }

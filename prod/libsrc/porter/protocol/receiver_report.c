@@ -574,7 +574,7 @@ int potr_internal_receiver_flow_suppressed(potr_context *ctx, cplat_monotonic_ti
         return 0;
     }
 
-    monitoring = (ctx->service.type == POTR_TYPE_MULTICAST || ctx->service.type == POTR_TYPE_BROADCAST);
+    monitoring = type_uses_shared_destination(ctx->service.type);
 
     cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
 
@@ -807,8 +807,7 @@ static int monotonic_elapsed_compare(cplat_monotonic_time now, cplat_monotonic_t
 /* multicast と broadcast の送信者かどうかを返す。監視対象を選ぶのは、この送信者だけである。 */
 static int is_monitoring_sender(const potr_context *ctx)
 {
-    return ctx->role == POTR_ROLE_SENDER &&
-           (ctx->service.type == POTR_TYPE_MULTICAST || ctx->service.type == POTR_TYPE_BROADCAST);
+    return is_shared_destination_sender(ctx->service.type, ctx->role);
 }
 
 /*
@@ -1041,7 +1040,7 @@ static void monitor_select_locked(potr_context *ctx, cplat_monotonic_time now)
 
 /*
  * multicast と broadcast の受信者 1 件について、保持中の送出上限を判定し、期限切れなら破棄する。
- * 同じ (now, next_seq) に対して冪等である。callback_mutex を保持して呼ぶ。
+ * 同じ (now, next_seq) に対してべき等である。callback_mutex を保持して呼ぶ。
  */
 static potr_internal_send_limit_state monitoring_judge_receiver_limit(const potr_context *ctx,
                                                                       potr_internal_receiver *receiver,

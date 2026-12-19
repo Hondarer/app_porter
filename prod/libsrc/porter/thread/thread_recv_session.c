@@ -263,7 +263,7 @@ void thread_recv_sync_path_state(thread_recv_slot *slot)
     {
         potr_internal_copy_tcp_path_states(ctx, next_states);
     }
-    else if (ctx->service.type == POTR_TYPE_UNICAST_BIDIR)
+    else if (type_uses_mutual_ping(ctx->service.type))
     {
         potr_internal_copy_bidir_udp_path_states(ctx, next_states);
     }
@@ -291,7 +291,7 @@ void thread_recv_infer_remote_path_state_from_data(thread_recv_slot *slot, int p
 {
     potr_context *ctx = slot->ctx;
 
-    if (slot->peer == NULL && ctx->service.type != POTR_TYPE_UNICAST_BIDIR)
+    if (slot->peer == NULL && !type_uses_mutual_ping(ctx->service.type))
     {
         return;
     }
@@ -335,7 +335,7 @@ void thread_recv_learn_sender_path(thread_recv_slot *slot, int path_idx, const c
     ctx->peer_port[path_idx] = sender->port;
     ctx->peer_address[path_idx] = sender->address;
 
-    if (ctx->service.type == POTR_TYPE_UNICAST_BIDIR)
+    if (type_uses_mutual_ping(ctx->service.type))
     {
         if (ctx->service.src_addr[0][0] == '\0' && slot->dest_addr[path_idx].address == 0)
         {
@@ -364,7 +364,7 @@ static void slot_clear_pending_fin(thread_recv_slot *slot)
 static void slot_forget_flow_control(thread_recv_slot *slot)
 {
     /* TCP は接続スレッドが接続単位で初期化する。初回 DATA より先に受けた通知も維持する。 */
-    if (slot->ctx->service.type == POTR_TYPE_TCP || slot->ctx->service.type == POTR_TYPE_TCP_BIDIR)
+    if (is_tcp_type(slot->ctx->service.type))
     {
         return;
     }
@@ -395,7 +395,7 @@ static void slot_forget_flow_control(thread_recv_slot *slot)
         return;
     }
 
-    if (slot->ctx->service.type == POTR_TYPE_MULTICAST || slot->ctx->service.type == POTR_TYPE_BROADCAST)
+    if (type_uses_shared_destination(slot->ctx->service.type))
     {
         return;
     }

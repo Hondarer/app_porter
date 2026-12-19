@@ -670,7 +670,7 @@ static int udp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
      * ロック順は send_window_mutex -> fc->mutex とする。相乗りしない通信種別ではロックを増やさない。
      * まとめて送る場合も、相乗りの値は 1 回だけ求めて先頭の外側パケットに載せる。
      */
-    if ((ctx->service.type == POTR_TYPE_UNICAST_BIDIR || ctx->service.type == POTR_TYPE_UNICAST_BIDIR_N1) &&
+    if (is_bidirectional_udp_type(ctx->service.type) &&
         ctx->flow_control != NULL)
     {
         uint32_t send_limit = 0U;
@@ -763,7 +763,7 @@ static int udp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
 
     cplat_local_lock_unlock(ctx->send_window_mutex);
 
-    if (!window_pending && (ctx->service.type == POTR_TYPE_UNICAST || ctx->service.type == POTR_TYPE_UNICAST_BIDIR))
+    if (!window_pending && type_tracks_single_udp_send_time(ctx->service.type))
     {
         /*
          * 経路で取得した最新時刻を再利用する。成功経路がない場合も時刻を取得する。
@@ -893,7 +893,7 @@ static void udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context
      * ロック順は peers_mutex -> peer->send_window_mutex -> fc->mutex とする。
      * まとめて送る場合も、相乗りの値は 1 回だけ求めて先頭の外側パケットに載せる。
      */
-    if (ctx->service.type == POTR_TYPE_UNICAST_BIDIR_N1 && ctx->flow_control != NULL)
+    if (type_uses_multiple_peers(ctx->service.type) && ctx->flow_control != NULL)
     {
         uint32_t send_limit = 0U;
 
@@ -1521,7 +1521,7 @@ static int flow_control_sender_idle(potr_context *ctx)
         return 1;
     }
 
-    if (ctx->service.type == POTR_TYPE_MULTICAST || ctx->service.type == POTR_TYPE_BROADCAST)
+    if (type_uses_shared_destination(ctx->service.type))
     {
         if (cplat_atomic_load_i32(&ctx->flow_request_pending, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
         {

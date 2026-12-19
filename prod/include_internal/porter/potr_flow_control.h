@@ -27,6 +27,7 @@
 #include <cplat/clock/timespan.h>
 #include <porter/porter_const.h>
 #include <porter/infra/time.h>
+#include <porter/potr_type_properties.h>
 #include <porter/porter_type.h>
 
 /**
@@ -503,8 +504,7 @@ static inline int potr_internal_flow_control_resolve_values(const potr_service_d
 
     memset(config, 0, sizeof(*config));
 
-    if (service->type == POTR_TYPE_UNICAST_RAW || service->type == POTR_TYPE_MULTICAST_RAW ||
-        service->type == POTR_TYPE_BROADCAST_RAW)
+    if (is_raw_type(service->type))
     {
         return POTR_OK;
     }
@@ -722,10 +722,10 @@ static inline int potr_internal_flow_control_resolve_values(const potr_service_d
     }
 
     if (recv_buf_pct <= POTR_PERCENT_MAX &&
-        !(service->type == POTR_TYPE_UNICAST_BIDIR || service->type == POTR_TYPE_UNICAST_BIDIR_N1 ||
+        !(is_bidirectional_udp_type(service->type) ||
           (role == POTR_ROLE_RECEIVER &&
            (service->type == POTR_TYPE_UNICAST ||
-            ((service->type == POTR_TYPE_MULTICAST || service->type == POTR_TYPE_BROADCAST) &&
+            (type_uses_shared_destination(service->type) &&
              effective_health_interval != NULL && effective_health_interval->control == POTR_TIME_CONTROL_VALUE &&
              !cplat_timespan_is_zero(effective_health_interval->value))))))
     {

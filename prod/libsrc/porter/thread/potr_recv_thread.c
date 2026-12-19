@@ -257,7 +257,7 @@ void potr_internal_tcp_recv_thread_stop(potr_context *ctx, int path_idx)
  */
 static int check_service_replay(potr_context *ctx, const potr_packet *packet, const uint8_t *wire_header)
 {
-    if (ctx->role == POTR_ROLE_SENDER && is_oneway_udp_type(ctx->service.type))
+    if (is_oneway_udp_sender(ctx->service.type, ctx->role))
     {
         if (is_raw_type(ctx->service.type))
         {
@@ -459,14 +459,14 @@ static int sender_handle_packet(thread_recv_slot *slot, const potr_packet *pkt)
         return 1;
     }
 
-    if (pkt->flags == POTR_FLAG_NACK && ctx->service.type == POTR_TYPE_UNICAST_BIDIR)
+    if (pkt->flags == POTR_FLAG_NACK && type_uses_mutual_ping(ctx->service.type))
     {
         potr_internal_flow_control_on_peer_packet(ctx, NULL, pkt);
     }
 
     thread_recv_window_on_nack(slot, pkt);
 
-    if (ctx->service.type != POTR_TYPE_UNICAST_BIDIR)
+    if (!type_uses_mutual_ping(ctx->service.type))
     {
         return 1;
     }
@@ -487,7 +487,7 @@ static void recv_thread_func(void *arg)
 
     thread_recv_slot_init_ctx(&svc_slot, ctx);
 
-    if ((ctx->role == POTR_ROLE_RECEIVER || ctx->service.type == POTR_TYPE_UNICAST_BIDIR) &&
+    if (type_receives_udp_data(ctx->service.type, ctx->role) &&
         ctx->health_timeout.control == POTR_TIME_CONTROL_VALUE && !cplat_timespan_is_zero(ctx->health_timeout.value))
     {
         if (timespan_divide_positive(ctx->health_timeout.value, POTR_RECV_POLL_HEALTH_TIMEOUT_DIVISOR,
@@ -504,7 +504,7 @@ static void recv_thread_func(void *arg)
     }
 
     /* reorder_timeout が有効な場合は poll 間隔を短縮してタイムアウト精度を確保する。 */
-    if ((ctx->role == POTR_ROLE_RECEIVER || ctx->service.type == POTR_TYPE_UNICAST_BIDIR) &&
+    if (type_receives_udp_data(ctx->service.type, ctx->role) &&
         ctx->global.reorder_timeout.control == POTR_TIME_CONTROL_VALUE &&
         !cplat_timespan_is_zero(ctx->global.reorder_timeout.value))
     {
@@ -544,7 +544,7 @@ static void recv_thread_func(void *arg)
                 wait_interval = timespan_min(wait_interval, until_slow);
             }
         }
-        else if (ctx->role == POTR_ROLE_RECEIVER || ctx->service.type == POTR_TYPE_UNICAST_BIDIR)
+        else if (type_receives_udp_data(ctx->service.type, ctx->role))
         {
             thread_recv_health_check_service(&svc_slot);
         }
@@ -591,8 +591,7 @@ static void recv_thread_func(void *arg)
          * multicast と broadcast の送信者は、監視対象が変わった時点と周期で、監視対象の一覧を受信者へ送出する。
          * 受信報告の処理で監視対象が変わった場合は、受信の処理を終えて次の周回に入ったこの時点で送出する。
          */
-        if (ctx->role == POTR_ROLE_SENDER &&
-            (ctx->service.type == POTR_TYPE_MULTICAST || ctx->service.type == POTR_TYPE_BROADCAST))
+        if (is_shared_destination_sender(ctx->service.type, ctx->role))
         {
             potr_internal_flow_control_monitor_tick(ctx, now);
 
@@ -645,7 +644,7 @@ static void recv_thread_func(void *arg)
 
                 if (!ctx->is_multi_peer && ctx->global.reorder_timeout.control == POTR_TIME_CONTROL_VALUE &&
                     !cplat_timespan_is_zero(ctx->global.reorder_timeout.value) &&
-                    (ctx->role == POTR_ROLE_RECEIVER || ctx->service.type == POTR_TYPE_UNICAST_BIDIR))
+                    type_receives_udp_data(ctx->service.type, ctx->role))
                 {
                     thread_recv_window_check_reorder_timeout(&svc_slot);
                 }

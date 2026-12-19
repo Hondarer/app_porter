@@ -130,7 +130,7 @@ int thread_recv_check_src_addr(const potr_context *ctx, const cplat_ipv4_endpoin
         return 1;
     }
 
-    if (ctx->role == POTR_ROLE_SENDER && is_oneway_udp_type(ctx->service.type) &&
+    if (is_oneway_udp_sender(ctx->service.type, ctx->role) &&
         (!is_raw_type(ctx->service.type) || ctx->service.auth == POTR_AUTH_CERT))
     {
         if (raw_base_type(ctx->service.type) != POTR_TYPE_UNICAST)
@@ -150,7 +150,7 @@ int thread_recv_check_src_addr(const potr_context *ctx, const cplat_ipv4_endpoin
     }
 
     /* 1:1 双方向では、役割に応じた相手アドレスを照合する。 */
-    if (ctx->service.type == POTR_TYPE_UNICAST_BIDIR)
+    if (type_uses_mutual_ping(ctx->service.type))
     {
         if (ctx->role == POTR_ROLE_SENDER)
         {

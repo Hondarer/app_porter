@@ -22,7 +22,7 @@ int thread_recv_report_interval(const potr_context *ctx, cplat_timespan *interva
 {
     cplat_timespan interval = ctx->health_interval.value;
 
-    if (ctx->service.type == POTR_TYPE_MULTICAST || ctx->service.type == POTR_TYPE_BROADCAST)
+    if (type_uses_shared_destination(ctx->service.type))
     {
         uint32_t random_value;
         int64_t interval_ns;
@@ -67,7 +67,7 @@ int thread_recv_report_tick(potr_context *ctx, cplat_monotonic_time now)
     int order = 0;
     int ret;
 
-    if (ctx->role != POTR_ROLE_RECEIVER || !is_oneway_udp_type(ctx->service.type) || is_raw_type(ctx->service.type) ||
+    if (!type_sends_receiver_reports(ctx->service.type, ctx->role) ||
         ctx->health_interval.control != POTR_TIME_CONTROL_VALUE || cplat_timespan_is_zero(ctx->health_interval.value))
     {
         return POTR_OK;

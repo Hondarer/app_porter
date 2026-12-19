@@ -52,7 +52,7 @@ void thread_recv_apply_remote_path_ping_state(uint8_t *dst, const uint8_t *src, 
 void thread_recv_wake_udp_interrupt_ping(potr_context *ctx, int state_changed)
 {
     if (state_changed != 0 &&
-        (ctx->service.type == POTR_TYPE_UNICAST_BIDIR || ctx->service.type == POTR_TYPE_UNICAST_BIDIR_N1))
+        is_bidirectional_udp_type(ctx->service.type))
     {
         potr_internal_health_thread_wake(ctx);
     }
@@ -303,7 +303,7 @@ static int dispatch_ping(thread_recv_slot *slot, const potr_packet *pkt, int pat
     thread_recv_sync_path_state(slot);
     thread_recv_window_scan_ping_gap(slot, pkt);
 
-    if (ctx->service.type == POTR_TYPE_UNICAST_BIDIR || ctx->service.type == POTR_TYPE_UNICAST_BIDIR_N1)
+    if (is_bidirectional_udp_type(ctx->service.type))
     {
         return ping_state_changed;
     }

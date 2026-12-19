@@ -27,6 +27,7 @@
 #include <cplat/sync/sync.h>
 
 #include <porter/porter_result.h>
+#include <porter/potr_type_properties.h>
 #include <porter/infra/potr_trace.h>
 #include <porter/infra/time.h>
 #include <porter/trace/trace_buffer.h>
@@ -335,9 +336,7 @@ int potr_internal_trace_recorder_create(const char *trace_path, int64_t service_
                                                                                : defaults.buffer_limit;
 
         /* RAW モードは、データと逆向きの通知を持たないため、記録による送出の抑制の対象にしない。 */
-        suppress_capable =
-            (type == POTR_TYPE_UNICAST_RAW || type == POTR_TYPE_MULTICAST_RAW || type == POTR_TYPE_BROADCAST_RAW) ? 0
-                                                                                                                  : 1;
+        suppress_capable = !is_raw_type(type);
         ret = potr_internal_trace_buffer_init(&recorder->buffer, buffer_limit, suppress_capable);
     }
 

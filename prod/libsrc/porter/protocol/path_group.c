@@ -6,6 +6,7 @@
  *******************************************************************************
  */
 #include <string.h>
+#include <porter/potr_context.h>
 #include <porter/protocol/path_group.h>
 
 static uint8_t group_paths(const potr_internal_path_group_input *input, uint8_t group);
@@ -32,10 +33,9 @@ void potr_internal_path_group_evaluate(const potr_internal_path_group_input *inp
     size_t i;
     cplat_timespan elapsed = {0};
     int elapsed_order = 0;
-    int tcp = input->type == POTR_TYPE_TCP || input->type == POTR_TYPE_TCP_BIDIR;
-    int bidir = tcp || input->type == POTR_TYPE_UNICAST_BIDIR || input->type == POTR_TYPE_UNICAST_BIDIR_N1;
-    int raw = input->type == POTR_TYPE_UNICAST_RAW || input->type == POTR_TYPE_MULTICAST_RAW ||
-              input->type == POTR_TYPE_BROADCAST_RAW;
+    int tcp = is_tcp_type(input->type);
+    int bidir = tcp || is_bidirectional_udp_type(input->type);
+    int raw = is_raw_type(input->type);
 
     before = &previous;
     *after = previous;

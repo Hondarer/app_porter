@@ -499,8 +499,7 @@ static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *dat
     }
 
     /* 片方向の受信専用サービスは送信キューを持たない。 */
-    if (ctx->role == POTR_ROLE_RECEIVER && ctx->service.type != POTR_TYPE_UNICAST_BIDIR &&
-        ctx->service.type != POTR_TYPE_UNICAST_BIDIR_N1 && ctx->service.type != POTR_TYPE_TCP_BIDIR)
+    if (!type_allows_data_send(ctx->service.type, ctx->role))
     {
         return POTR_ERR_UNSUPPORTED;
     }
@@ -539,7 +538,7 @@ static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *dat
     }
 
     /* UDP の 1:1 双方向では、PING 交換による接続確立前は POTR_ERR_DISCONNECTED を返す。 */
-    if (ctx->service.type == POTR_TYPE_UNICAST_BIDIR &&
+    if (type_uses_mutual_ping(ctx->service.type) &&
         cplat_atomic_load_i32(&ctx->health_alive, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "potr_service_send: service_id=%" PRId64 " UDP bidir not connected",

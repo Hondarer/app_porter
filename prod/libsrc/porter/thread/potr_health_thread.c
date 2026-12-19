@@ -880,7 +880,7 @@ static void health_thread_func(void *arg)
              * 双方向 PING (UNICAST_BIDIR) のみ自端のパス受信状態を設定する。
              * それ以外 (UNICAST/MULTICAST/BROADCAST/RAW 系) は PING を受信しないため UNDEFINED を設定する。
              */
-            if (ctx->service.type == POTR_TYPE_UNICAST_BIDIR)
+            if (type_uses_mutual_ping(ctx->service.type))
             {
                 copy_path_ping_state(health_states, ctx->path_ping_state, POTR_MAX_PATH);
             }

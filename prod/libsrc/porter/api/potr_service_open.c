@@ -157,8 +157,7 @@ static void ctx_cleanup(potr_context *ctx)
  */
 static int open_validate_callback(const potr_context *ctx, potr_role role, potr_recv_fn callback)
 {
-    if (role == POTR_ROLE_SENDER && callback != NULL && ctx->service.type != POTR_TYPE_UNICAST_BIDIR &&
-        ctx->service.type != POTR_TYPE_TCP_BIDIR)
+    if (role == POTR_ROLE_SENDER && callback != NULL && !is_bidirectional_pair_type(ctx->service.type))
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
                    "potr_service_open: service_id=%" PRId64 " SENDER role must not have callback"
@@ -167,8 +166,7 @@ static int open_validate_callback(const potr_context *ctx, potr_role role, potr_
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
-    if (role == POTR_ROLE_SENDER && callback == NULL &&
-        (ctx->service.type == POTR_TYPE_UNICAST_BIDIR || ctx->service.type == POTR_TYPE_TCP_BIDIR))
+    if (role == POTR_ROLE_SENDER && callback == NULL && is_bidirectional_pair_type(ctx->service.type))
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
                    "potr_service_open: service_id=%" PRId64 " bidirectional SENDER role requires callback"
@@ -271,8 +269,7 @@ static int alloc_context_buffers(potr_context *ctx)
      * 連結バッファーが POTR_SEND_BATCH_MAX_SIZE を超えないよう上限数を決め、
      * 2 個未満になる設定 (最大ペイロード長が大きい場合) では確保せず、まとめ送りを使わない。
      */
-    if (is_tcp_type(ctx->service.type) || ctx->role == POTR_ROLE_SENDER ||
-        ctx->service.type == POTR_TYPE_UNICAST_BIDIR || ctx->service.type == POTR_TYPE_UNICAST_BIDIR_N1)
+    if (is_tcp_type(ctx->service.type) || type_sends_udp_data(ctx->service.type, ctx->role))
     {
         size_t batch_cap = POTR_SEND_BATCH_MAX_SIZE / ctx->crypto_buf_size;
         if (batch_cap > POTR_SEND_BATCH_MAX_PACKETS)
@@ -347,7 +344,7 @@ static int start_threads_tcp(potr_context *ctx, potr_role role)
         return POTR_ERR_UNKNOWN;
     }
 
-    if (role == POTR_ROLE_SENDER || ctx->service.type == POTR_TYPE_TCP_BIDIR)
+    if (type_sends_tcp_data(ctx->service.type, role))
     {
         result = potr_internal_send_queue_init(&ctx->send_queue, (size_t)ctx->global.send_queue_depth,
                                                ctx->global.max_payload);
@@ -415,8 +412,7 @@ static int start_threads_udp(potr_context *ctx, potr_role role)
      * 非 TCP の受信者は、受信スレッドだけを起動する。
      * ただし UNICAST_BIDIR と UNICAST_BIDIR_N1 の RECEIVER は、下の全スレッド起動で処理する。
      */
-    if (role == POTR_ROLE_RECEIVER && ctx->service.type != POTR_TYPE_UNICAST_BIDIR &&
-        ctx->service.type != POTR_TYPE_UNICAST_BIDIR_N1)
+    if (role == POTR_ROLE_RECEIVER && !is_bidirectional_udp_type(ctx->service.type))
     {
         result = potr_internal_comm_recv_thread_start(ctx);
         if (result != POTR_OK)
@@ -429,8 +425,7 @@ static int start_threads_udp(potr_context *ctx, potr_role role)
      * 非 TCP の送信者、および UNICAST_BIDIR と UNICAST_BIDIR_N1 の受信者は、
      * 送信キュー、送信スレッド、ヘルス チェック スレッド、受信スレッドを起動する。
      */
-    if (role == POTR_ROLE_SENDER || ctx->service.type == POTR_TYPE_UNICAST_BIDIR ||
-        ctx->service.type == POTR_TYPE_UNICAST_BIDIR_N1)
+    if (type_sends_udp_data(ctx->service.type, role))
     {
         result = potr_internal_send_queue_init(&ctx->send_queue, (size_t)ctx->global.send_queue_depth,
                                                ctx->global.max_payload);

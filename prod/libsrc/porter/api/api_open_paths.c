@@ -64,7 +64,7 @@ int api_setup_dest_addr(potr_context *ctx, potr_role role)
 {
     int i;
 
-    if (role != POTR_ROLE_SENDER && ctx->service.type != POTR_TYPE_UNICAST_BIDIR)
+    if (!type_uses_udp_destination(ctx->service.type, role))
     {
         return POTR_OK;
     }

@@ -28,8 +28,6 @@
 int potr_internal_start_connected_threads(potr_context *ctx, int path_idx, uint64_t generation,
                                           const potr_internal_connected_threads_ops *ops)
 {
-    int is_bidir;
-    int is_sender;
     int started_send_thread = 0;
     int result;
 
@@ -38,11 +36,8 @@ int potr_internal_start_connected_threads(potr_context *ctx, int path_idx, uint6
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
-    is_bidir = (ctx->service.type == POTR_TYPE_TCP_BIDIR);
-    is_sender = (ctx->role == POTR_ROLE_SENDER);
-
     /* 送信スレッドは、SENDER または TCP_BIDIR の path 0 で、未起動の場合だけ起動する。 */
-    if ((is_sender || is_bidir) && path_idx == 0 &&
+    if (type_sends_tcp_data(ctx->service.type, ctx->role) && path_idx == 0 &&
         cplat_atomic_load_i32(&ctx->send_thread_running, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
     {
         result = ops->send_start(ctx);

@@ -1,0 +1,36 @@
+/**
+ *******************************************************************************
+ *  @file           potr_type_properties.h
+ *  @brief          フロー制御やコマンドからもコンテキストの定義なしで使える通信種別の判定を提供します。
+ *******************************************************************************
+ */
+#ifndef POTR_TYPE_PROPERTIES_H
+#define POTR_TYPE_PROPERTIES_H
+
+#include <porter/porter_type.h>
+
+/** RAW 系通信種別 (POTR_TYPE_*_RAW) か判定します。失敗モードのない述語のため共通結果コードの適用対象外。 */
+static inline int is_raw_type(potr_type t)
+{
+    return t == POTR_TYPE_UNICAST_RAW || t == POTR_TYPE_MULTICAST_RAW || t == POTR_TYPE_BROADCAST_RAW;
+}
+
+/** 双方向 UDP (1 対 1 または N 対 1) の通信種別か判定します。 */
+static inline int is_bidirectional_udp_type(potr_type t)
+{
+    return (t == POTR_TYPE_UNICAST_BIDIR) || (t == POTR_TYPE_UNICAST_BIDIR_N1);
+}
+
+/** 再送を行う UDP で複数の受信者に共通の宛先を使うか判定します。 */
+static inline int type_uses_shared_destination(potr_type t)
+{
+    return (t == POTR_TYPE_MULTICAST) || (t == POTR_TYPE_BROADCAST);
+}
+
+/** 送信者にも受信コールバックが必要な 1 対 1 の双方向通信種別か判定します。 */
+static inline int is_bidirectional_pair_type(potr_type t)
+{
+    return (t == POTR_TYPE_UNICAST_BIDIR) || (t == POTR_TYPE_TCP_BIDIR);
+}
+
+#endif /* POTR_TYPE_PROPERTIES_H */

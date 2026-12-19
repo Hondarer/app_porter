@@ -183,7 +183,7 @@ int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *p
      * 片方向の通信種別では、有効な DATA の受信も経路の生存を示す。
      * 双方向 UDP は PING 応答で経路を判定するため、ここでは更新しない。
      */
-    if (slot->peer == NULL && (pkt->flags & POTR_FLAG_DATA) != 0 && ctx->service.type != POTR_TYPE_UNICAST_BIDIR)
+    if (slot->peer == NULL && (pkt->flags & POTR_FLAG_DATA) != 0 && !type_uses_mutual_ping(ctx->service.type))
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "recv[service_id=%" PRId64 "]: DATA seq=%u updates health on path=%d",
                    ctx->service.service_id, (unsigned)pkt->seq_num, path_idx);
@@ -218,7 +218,7 @@ int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *p
 
     if (state_changed != 0)
     {
-        if (ctx->service.type == POTR_TYPE_UNICAST_BIDIR || ctx->service.type == POTR_TYPE_UNICAST_BIDIR_N1)
+        if (is_bidirectional_udp_type(ctx->service.type))
         {
             return 1;
         }
@@ -334,7 +334,7 @@ int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt,
     *slot->peer_session_known = 0;
 
     if (state_changed != 0 &&
-        (ctx->service.type == POTR_TYPE_UNICAST_BIDIR || ctx->service.type == POTR_TYPE_UNICAST_BIDIR_N1))
+        is_bidirectional_udp_type(ctx->service.type))
     {
         return 1;
     }
@@ -567,7 +567,7 @@ static void slot_send_nack(thread_recv_slot *slot, uint32_t nack_seq)
     }
 
     /* N:1 と POTR_TYPE_UNICAST_BIDIR は、slot->dest_addr に設定済みの送信先へ返送する。 */
-    if (slot->peer != NULL || ctx->service.type == POTR_TYPE_UNICAST_BIDIR)
+    if (slot->peer != NULL || type_uses_mutual_ping(ctx->service.type))
     {
         slot_send_packet(slot, &nack_pkt, 0);
         return;
@@ -660,7 +660,7 @@ static int reorder_gap_ready(thread_recv_slot *slot, uint32_t nack_num)
          * マルチキャストとブロードキャストでは、複数の受信者が同じ欠番をほぼ同時に検出しやすい。
          * 送信者への NACK 集中 (NACK implosion) を抑えるため、取得済みの現在時刻のナノ秒部をジッターとして加算する。
          */
-        if (ctx->service.type == POTR_TYPE_MULTICAST || ctx->service.type == POTR_TYPE_BROADCAST)
+        if (type_uses_shared_destination(ctx->service.type))
         {
             int64_t interval_ns = 0;
             cplat_timespan jitter = {0};

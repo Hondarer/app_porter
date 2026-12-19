@@ -377,7 +377,7 @@ void thread_recv_health_check_service(thread_recv_slot *slot)
              * UNICAST_BIDIR の RECEIVER で動的学習したアドレス・ポートだけをリセットする (再接続を許可)。
              * SENDER の宛先は設定 (dst_addr:dst_port) で固定のため保持する。
              */
-        if (ctx->service.type == POTR_TYPE_UNICAST_BIDIR && ctx->role == POTR_ROLE_RECEIVER)
+        if (type_learns_udp_destination(ctx->service.type, ctx->role))
         {
             if (ctx->service.src_addr[0][0] == '\0')
             {

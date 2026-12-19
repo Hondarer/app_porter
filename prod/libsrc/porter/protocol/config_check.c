@@ -421,7 +421,7 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
 
     if (type_ok != 0)
     {
-        if ((service->type == POTR_TYPE_MULTICAST || service->type == POTR_TYPE_MULTICAST_RAW) &&
+        if (raw_base_type(service->type) == POTR_TYPE_MULTICAST &&
             has_s_err(errors, POTR_CONFIG_SFIELD_MULTICAST_GROUP) == 0 && mcast_nul_ok != 0)
         {
             if (service->multicast_group[0] == '\0')
@@ -455,7 +455,7 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
             }
         }
 
-        if ((service->type == POTR_TYPE_BROADCAST || service->type == POTR_TYPE_BROADCAST_RAW) && is_json_config == 0 &&
+        if (raw_base_type(service->type) == POTR_TYPE_BROADCAST && is_json_config == 0 &&
             has_s_err(errors, POTR_CONFIG_SFIELD_BROADCAST_ADDR) == 0 && bcast_nul_ok != 0 &&
             service->broadcast_addr[0] != '\0')
         {
@@ -793,8 +793,7 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
         dst_occ[i] = (has_dst != 0 || has_dst_err(errors, i) != 0) ? 1 : 0;
     }
 
-    if (type == POTR_TYPE_UNICAST || type == POTR_TYPE_UNICAST_RAW || type == POTR_TYPE_MULTICAST ||
-        type == POTR_TYPE_MULTICAST_RAW || type == POTR_TYPE_BROADCAST || type == POTR_TYPE_BROADCAST_RAW)
+    if (is_oneway_udp_type(type))
     {
         while (consec < (size_t)POTR_MAX_PATH && src_occ[consec] != 0)
         {
@@ -826,7 +825,7 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
                 }
             }
 
-            if (type == POTR_TYPE_UNICAST || type == POTR_TYPE_UNICAST_RAW)
+            if (raw_base_type(type) == POTR_TYPE_UNICAST)
             {
                 if (i < consec && dst_occ[i] == 0)
                 {
@@ -854,7 +853,7 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
                     }
                 }
             }
-            else if (type == POTR_TYPE_MULTICAST || type == POTR_TYPE_MULTICAST_RAW)
+            else if (raw_base_type(type) == POTR_TYPE_MULTICAST)
             {
                 if (i >= consec && dst_occ[i] != 0 && has_dst_err(errors, i) == 0)
                 {
@@ -1489,7 +1488,7 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
                  has_g_err(errors, POTR_CONFIG_GFIELD_TCP_HEALTH_INTERVAL) ||
                  has_s_err(errors, POTR_CONFIG_SFIELD_HEALTH_INTERVAL);
     if (!cap_err && !health_err && (roles & POTR_CONFIG_ROLE_RECEIVER) != 0U &&
-        (service->type == POTR_TYPE_MULTICAST || service->type == POTR_TYPE_BROADCAST) && fc.capacity > 0U &&
+        type_uses_shared_destination(service->type) && fc.capacity > 0U &&
         (eff_health_interval->control != POTR_TIME_CONTROL_VALUE ||
          (eff_health_interval->value.tv_sec == 0 && eff_health_interval->value.tv_nsec == 0)))
     {

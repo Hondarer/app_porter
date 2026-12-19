@@ -89,6 +89,7 @@
 
 #include <cplat/console/console.h>
 #include <porter.h>
+#include <porter/potr_type_properties.h>
 #include <porter/porter_result.h>
 
 /** メッセージにコマンド、オプション、空白の余裕を加えた入力上限 [byte]。 */
@@ -1882,7 +1883,7 @@ static int do_open(porter_test_session *session, potr_role role, const char *con
         return -1;
     }
 
-    if (svc_type == POTR_TYPE_UNICAST_BIDIR || svc_type == POTR_TYPE_TCP_BIDIR)
+    if (is_bidirectional_pair_type(svc_type))
     {
         is_bidir = 1;
     }

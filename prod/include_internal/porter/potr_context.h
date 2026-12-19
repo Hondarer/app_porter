@@ -35,6 +35,7 @@
 #include <cplat/sync/atomic.h>
 #include <cplat/sync/sync.h>
 #include <porter/porter_type.h>
+#include <porter/potr_type_properties.h>
 #include <porter/infra/time.h>
 
 #include <porter/protocol/window.h>
@@ -62,12 +63,6 @@ static_assert(POTR_DEFAULT_MAX_PEERS <= (uint32_t)INT_MAX, "porter: POTR_DEFAULT
 static inline int is_tcp_type(potr_type t)
 {
     return t == POTR_TYPE_TCP || t == POTR_TYPE_TCP_BIDIR;
-}
-
-/** RAW 系通信種別 (POTR_TYPE_*_RAW) か判定します。失敗モードのない述語のため共通結果コードの適用対象外。 */
-static inline int is_raw_type(potr_type t)
-{
-    return t == POTR_TYPE_UNICAST_RAW || t == POTR_TYPE_MULTICAST_RAW || t == POTR_TYPE_BROADCAST_RAW;
 }
 
 /** RAW 系通信種別をベース通信種別に変換する (非 RAW 型はそのまま返す)。値をそのまま返す関数のため共通結果コードの適用対象外。 */
@@ -105,6 +100,96 @@ static inline int is_oneway_udp_type(potr_type t)
 static inline int type_uses_immediate_health_ping(potr_type t)
 {
     return !is_oneway_udp_type(t);
+}
+
+/** 片方向 TCP または再送を行う片方向 UDP ユニキャストの通信種別か判定します。 */
+static inline int is_oneway_unicast_with_flow_control_type(potr_type t)
+{
+    return (t == POTR_TYPE_UNICAST) || (t == POTR_TYPE_TCP);
+}
+
+/** UDP の 1 対 1 で相互の PING による接続確立を待つか判定します。 */
+static inline int type_uses_mutual_ping(potr_type t)
+{
+    return t == POTR_TYPE_UNICAST_BIDIR;
+}
+
+/** UDP で複数の相手に個別の送信ウィンドウを持つか判定します。 */
+static inline int type_uses_multiple_peers(potr_type t)
+{
+    return t == POTR_TYPE_UNICAST_BIDIR_N1;
+}
+
+/** 両方向に DATA を送信する通信種別か判定します。 */
+static inline int is_bidirectional_type(potr_type t)
+{
+    return is_bidirectional_udp_type(t) || (t == POTR_TYPE_TCP_BIDIR);
+}
+
+/** 単一の UDP ユニキャスト相手への DATA 送出時刻を記録するか判定します。 */
+static inline int type_tracks_single_udp_send_time(potr_type t)
+{
+    return (t == POTR_TYPE_UNICAST) || (t == POTR_TYPE_UNICAST_BIDIR);
+}
+
+/** 送信 API で DATA を送信できるか判定します。 */
+static inline int type_allows_data_send(potr_type t, potr_role role)
+{
+    return (role != POTR_ROLE_RECEIVER) || is_bidirectional_type(t);
+}
+
+/** UDP の送信スレッドを使う側か判定します。 */
+static inline int type_sends_udp_data(potr_type t, potr_role role)
+{
+    return (role == POTR_ROLE_SENDER) || is_bidirectional_udp_type(t);
+}
+
+/** TCP の送信スレッドを使う側か判定します。 */
+static inline int type_sends_tcp_data(potr_type t, potr_role role)
+{
+    return (role == POTR_ROLE_SENDER) || (t == POTR_TYPE_TCP_BIDIR);
+}
+
+/** UDP の受信スレッドでハンドル宛ての DATA を受信する側か判定します。 */
+static inline int type_receives_udp_data(potr_type t, potr_role role)
+{
+    return (role == POTR_ROLE_RECEIVER) || type_uses_mutual_ping(t);
+}
+
+/** UDP の送信先をハンドルに設定する側か判定します。 */
+static inline int type_uses_udp_destination(potr_type t, potr_role role)
+{
+    return (role == POTR_ROLE_SENDER) || type_uses_mutual_ping(t);
+}
+
+/** RAW を含む片方向 UDP の送信者か判定します。 */
+static inline int is_oneway_udp_sender(potr_type t, potr_role role)
+{
+    return (role == POTR_ROLE_SENDER) && is_oneway_udp_type(t);
+}
+
+/** 片方向 UDP で受信報告を送る側か判定します。 */
+static inline int type_sends_receiver_reports(potr_type t, potr_role role)
+{
+    return (role == POTR_ROLE_RECEIVER) && is_oneway_udp_type(t) && !is_raw_type(t);
+}
+
+/** UDP の相互接続で相手の宛先を動的に学習できる側か判定します。 */
+static inline int type_learns_udp_destination(potr_type t, potr_role role)
+{
+    return (role == POTR_ROLE_RECEIVER) && type_uses_mutual_ping(t);
+}
+
+/** 共通宛先で再送を行う UDP の送信者か判定します。 */
+static inline int is_shared_destination_sender(potr_type t, potr_role role)
+{
+    return (role == POTR_ROLE_SENDER) && type_uses_shared_destination(t);
+}
+
+/** 共通宛先で再送を行う UDP の受信者か判定します。 */
+static inline int is_shared_destination_receiver(potr_type t, potr_role role)
+{
+    return (role == POTR_ROLE_RECEIVER) && type_uses_shared_destination(t);
 }
 
 /**
@@ -363,7 +448,7 @@ static inline int potr_internal_monotonic_atomic_time_store(potr_internal_atomic
     return CPLAT_OK;
 }
 
-/** ロックフリー保管値から一貫した型付き単調増加時刻を読み取ります。 */
+/** ロック フリー保管値から一貫した型付き単調増加時刻を読み取ります。 */
 static inline int potr_internal_monotonic_atomic_time_load(const potr_internal_atomic_monotonic_time *source,
                                                            cplat_monotonic_time *value_out)
 {
@@ -464,7 +549,7 @@ potr_internal_atomic_optional_monotonic_time_store(potr_internal_atomic_optional
     return CPLAT_OK;
 }
 
-/** ロックフリー保管値から、一貫した有効状態付きの単調増加時刻を読み取ります。 */
+/** ロック フリー保管値から、一貫した有効状態付きの単調増加時刻を読み取ります。 */
 static inline int
 potr_internal_atomic_optional_monotonic_time_load(const potr_internal_atomic_optional_monotonic_time *source,
                                                   potr_internal_optional_monotonic_time *value_out)

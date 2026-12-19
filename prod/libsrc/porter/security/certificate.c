@@ -118,7 +118,7 @@ int potr_internal_certificate_initialize(potr_context *ctx, const potr_service_d
     }
 
     if (service->auth != POTR_AUTH_CERT ||
-        (ctx->role == POTR_ROLE_SENDER && is_oneway_udp_type(ctx->service.type) && service->src_port == 0U))
+        (is_oneway_udp_sender(ctx->service.type, ctx->role) && service->src_port == 0U))
     {
         return POTR_ERR_INVALID_CONFIG;
     }
@@ -214,7 +214,7 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
     wire_size = POTR_PACKET_HEADER_SIZE + (size_t)packet->payload_size;
 
     state = &ctx->certificate;
-    managed = ctx->is_multi_peer || (is_oneway_udp_type(ctx->service.type) && ctx->role == POTR_ROLE_SENDER);
+    managed = ctx->is_multi_peer || is_oneway_udp_sender(ctx->service.type, ctx->role);
 
     if ((packet->flags & (POTR_FLAG_HANDSHAKE | POTR_FLAG_KEY)) == 0U)
     {
@@ -608,7 +608,7 @@ int potr_internal_certificate_key(potr_context *ctx, const potr_internal_tx_sess
             }
         }
     }
-    else if (ctx->role == POTR_ROLE_SENDER && is_oneway_udp_type(ctx->service.type))
+    else if (is_oneway_udp_sender(ctx->service.type, ctx->role))
     {
         state = NULL;
 
@@ -879,7 +879,7 @@ static void dispose_flight(potr_internal_certificate_state *state)
 static int uses_group_key(const potr_context *ctx)
 {
     potr_type type = raw_base_type(ctx->service.type);
-    return type == POTR_TYPE_MULTICAST || type == POTR_TYPE_BROADCAST;
+    return type_uses_shared_destination(type);
 }
 
 static int is_client(const potr_context *ctx)

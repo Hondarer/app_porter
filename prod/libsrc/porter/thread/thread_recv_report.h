@@ -21,7 +21,7 @@ extern "C"
 
 /**
  * 受信ソケットの待機が「待たずに返った (ソケットが空でなかった)」と判定する所要時間の上限 [ns]。
- * Linux の poll() が既に読めるソケットに対して即座に戻る所要時間は数マイクロ秒以下であり、
+ * Linux の poll() がすでに読めるソケットに対して即座に戻る所要時間は数マイクロ秒以下であり、
  * 実際にパケットの到着を待った場合と区別するため 30 [us] とする。
  */
 #define POTR_RECV_POLL_IMMEDIATE_THRESHOLD_NS 30000LL
@@ -38,8 +38,7 @@ extern "C"
  */
     static inline int thread_recv_report_tracks_lag(const potr_context *ctx)
     {
-        return ctx->role == POTR_ROLE_RECEIVER &&
-               (ctx->service.type == POTR_TYPE_MULTICAST || ctx->service.type == POTR_TYPE_BROADCAST) &&
+        return is_shared_destination_receiver(ctx->service.type, ctx->role) &&
                ctx->health_interval.control == POTR_TIME_CONTROL_VALUE &&
                !cplat_timespan_is_zero(ctx->health_interval.value);
     }
