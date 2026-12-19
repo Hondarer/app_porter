@@ -639,6 +639,16 @@ TEST(potrRecvThreadTest, n1_creates_peer_when_slow_peer_reject_expired)
             Return(POTR_OK)); // [状態] - thread_recv_replay_packet() から POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_dispatch_packet(_, _, _, _))
         .WillByDefault(Return(0)); // [状態] - thread_recv_dispatch_packet() から 0 を返すように既定動作を設定する。
+    // [状態] - thread_recv_slot_init_peer() から、スロットを 0 で初期化し、コンテキスト、ピア、ピア ID を設定するように既定動作を設定する。
+    ON_CALL(mock_porter, thread_recv_slot_init_peer(_, _, _))
+        .WillByDefault(
+            [](thread_recv_slot *slot, potr_context *slot_ctx, potr_internal_peer_context *peer)
+            {
+                *slot = thread_recv_slot{};
+                slot->ctx = slot_ctx;
+                slot->peer = peer;
+                slot->peer_id = peer->peer_id;
+            });
     // Pre-Assert
     // [Pre-Assert確認_正常系] - PING を 1 回解析すること。
     // [Pre-Assert手順] - potr_internal_packet_parse() から、ping_pkt を設定して POTR_OK を返す。
