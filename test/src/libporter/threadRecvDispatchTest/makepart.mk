@@ -1,0 +1,16 @@
+TEST_SRCS := $(MYAPP_DIR)/prod/libsrc/porter/thread/thread_recv_dispatch.c
+INCDIR += $(MYAPP_DIR)/prod/libsrc/porter/thread
+LIBS += mock_porter mock_cplat mock_libc
+ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/protocol/packet.c
+ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/protocol/packet_seal.c
+ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/protocol/window.c
+ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/protocol/seqnum.c
+ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/thread/thread_recv_session.c
+ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/thread/thread_recv_report.c
+ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/thread/thread_recv_window.c
+ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/thread/potr_health_thread.c
+ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/potr_path_event.c
+ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/potr_notify.c
+ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/protocol/path_group.c
+ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/protocol/receiver_report.c
+ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/protocol/path_group_context.c

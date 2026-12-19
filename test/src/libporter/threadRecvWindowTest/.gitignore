@@ -1,9 +1,12 @@
 /packet.c
 /packet_seal.c
+/path_group.c
+/path_group_context.c
 /potr_notify.c
 /potr_path_event.c
 /potr_send_queue.c
 /potr_send_queue_abort.c
+/receiver_report.c
 /seqnum.c
 /thread_recv_health.c
 /thread_recv_session.c
