@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-20 01:02:05 JST
+最終更新日時: 2026-12-20 02:05:42 JST
 最終更新エージェント: claude code (Opus 5.5、セッション c-mod-main-wsl)
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-backlog.md` (対策元の残課題一覧 BL-001、BL-002)、`261219-porter-service-reorganization-overview.md` (同調する案件)
@@ -44,7 +44,7 @@
     - ⚠️ 4.2. porter: `mock_porter` の 3 関数と `cmd/porter-testTest/` の新設 (BL-002。Linux で 29 件と影響先 2 ディレクトリが成功し、AC-02 から AC-06 を確認済み。`potr_err_name` は porter-test.c の static 関数で公開 API ではないため、mock は不要。未確認: Windows のビルドとテスト、CI。確認方法: Windows 側のセッションに依頼し、CI の結果を見る)
     - ⚠️ 4.3. string-catalog-sample: T-10、T-16、T-17 の振り分けと補足のテスト (BL-003。Linux で 9 ディレクトリ 42 件が成功し、AC-02 から AC-05 を確認済み。未確認: Windows のビルドとテスト、CI。確認方法: Windows 側のセッションに依頼し、CI の結果を見る)
     - ⚠️ 4.4. struct-meta: T-18 の振り分けと `validateTest/` の新設 (BL-003。Linux で 3 ディレクトリ 12 件が成功し、AC-02 から AC-05 を確認済み。未確認: Windows のビルドとテスト、CI。確認方法: 4.3 と同じ)
-    - 🔁️ 4.5. cplat: T-01、T-02、T-05/T-06、T-08 の振り分け (BL-005。GPT-6.3-Astra に委譲) ← **CURRENT**
+    - ⚠️ 4.5. cplat: T-01、T-02、T-05/T-06、T-08 の振り分け (BL-005。GPT-6.3-Astra が利用の上限で止まり、agy が引き継いで完了。Linux で 10 ディレクトリが成功し、AC-02 から AC-05 を確認済み。AC-05 の走査で、対象外の `crt/file_id.c` の重複が見つかり [BL-001](261219-porter-test-layout-backlog.md#bl-001-cplat-の-file_idc-を-3-つのテスト-ディレクトリが-test_srcs-に指定している) に記録。未確認: Windows のビルドとテスト (Windows だけでビルドされる部分を含む)、CI。確認方法: Windows 側のセッションに依頼済み)
     - ⏸️ 4.6. cplat: T-11 (hashtable) と T-12 (filter slot) の振り分け (BL-005)
     - ⏸️ 4.7. testfw: `exportCheckTest/` と `testPortTest/` の移動、例外の明記 (BL-006)
     - ⏸️ 4.8. 表記の指摘の 4 ファイルの修正 (BL-007)
@@ -123,3 +123,5 @@ Table: 反映と検証の記録
 | 4.2 | `test/include/mock_porter.h`、`test/libsrc/mock_porter/` (`potr_service_open_from_config`、`potr_service_get_type`、`potr_service_send` の mock)、新設の `test/src/cmd/porter-testTest/` (porterTestOutputTest と porterTestOutputTracerTest を統合し、共有ライブラリ porter をリンクしない構成)。旧 2 ディレクトリは削除 | Linux: 29 件成功 (6 件を mock の期待値で書き換え)、影響先の potrServiceOpenFromConfigTest と potrServiceSendTest も成功、`.warn` なし。テスト一覧と results.md が一致。porter-test.c の実行行の欠落 0。TEST_SRCS の重複なし | Windows、CI |
 | 4.3 | `app/string-catalog-sample/test/src/cmd/` の sampleMessagesTest と、新設の sampleMetricsTest、sampleTraceTest、sampleFilterFileTest、sampleFilterWarningTest、sampleWorkerContextTest、sampleWorkerTraceTest、sampleFilterShareTest、sampleFilterShareRegionTest (Clock を統合)。共有のヘッダーは親の `cmd/`。sampleFilterTest と sampleFilterShareClockTest は削除 | Linux: 既存 38 件と補足 4 件が成功 (sampleWorkerTraceTest は着手時のカバレッジで外れる 2 行が見つかり、補足を 1 件追加)、`.warn` なし。results.md が一致。9 ソースの実行行の欠落 0。TEST_SRCS の重複なし | Windows、CI |
 | 4.4 | `app/struct-meta/test/src/` の新設の accessTest、pathTest、validateTest と、共有のヘッダー `test_descriptors.h`。structMetaAccessTest は削除 | Linux: 既存 10 件と補足 2 件が成功、`.warn` なし。results.md が一致。access.c、path.c、validate.c の実行行の欠落 0。TEST_SRCS の重複なし | Windows、CI |
+| 4.5 | `app/cplat/test/src/libcplatTest/` の net/socketTest と新設の socketWatchTest (共有の socketTestSupport.h)、clock/localTimeTest と新設の clockLocalRulesTest (共有の localTimeTestSupport.h)、calendarTest の補足、runtime/symLoaderInitTest、symLoaderResolveTest、symLoaderDisposeTest、service/serviceLinuxTest と新設の serviceLinuxEventsTest (親の service/ に共有のヘッダー) | Linux: 10 ディレクトリが成功、`.warn` なし。results.md は一致 221 件、分割 6 件、Linux 未実行 (Windows 専用) 19 件、予期しない差異 0。12 ソースの実行行の欠落 0。対象の範囲で TEST_SRCS の重複なし | Windows、CI |
+| 4.1 の追加 | `app/porter/test/src/libporter/potrRecvThreadTest/potrRecvThreadTest.cc` の `n1_creates_peer_when_slow_peer_reject_expired` に、`thread_recv_slot_init_peer` の既定の動作を追加 | Windows の再実行で、mock の既定の動作 (何もしない) により初期化されないスロットを読み、アクセス違反で毎回失敗していた。Linux で 20 件成功 | Windows、CI |
