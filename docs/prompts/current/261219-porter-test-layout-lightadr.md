@@ -40,14 +40,15 @@
 
 ### 決定
 
-- 振り分けと `mock_porter` の 4 関数の追加を、porter サービス再編成のフェーズ 1 の前に行います。
-- `mock_porter` の 4 関数は現行の引数で作り、再編成のフェーズ 2 で引数を直します。
+- 振り分けと `mock_porter` の公開 API の 3 関数の追加を、porter サービス再編成のフェーズ 1 の前に行います。
+- `mock_porter` の 3 関数は現行の引数で作り、再編成のフェーズ 2 で引数を直します。
 
 ### 経緯
 
 | 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
 | --- | --- | --- | --- | --- |
 | 2026-12-19 21:27 | [Q-001](261219-porter-test-layout-discussion.md#q-001-実施の時期) | A | なし | 再編成のフェーズ 1 の前に行う |
+| 2026-12-21 06:22 | [Q-011](261219-porter-test-layout-discussion.md#q-011-mock_porter-に加える関数の数の決定の改め) | A | なし (対話での回答) | `potr_err_name` は `porter-test.c` の static 関数で公開 API ではないため、mock は公開 API の 3 関数に改める |
 
 ## LADR-002 2 本のソースをまたぐテストの分割
 
@@ -90,13 +91,14 @@
 
 ### 決定
 
-- create-mock スキルで `mock_porter` に 4 つの関数の mock を加え、実際の porter に頼る 6 件を期待値で書き換えて `porter-testTest/` へまとめます。
+- create-mock スキルで `mock_porter` に porter の公開 API の 3 関数 (`potr_service_open_from_config`、`potr_service_get_type`、`potr_service_send`) の mock を加え、実際の porter に頼る 6 件を期待値で書き換えて `porter-testTest/` へまとめます。
 
 ### 経緯
 
 | 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
 | --- | --- | --- | --- | --- |
 | 2026-12-19 21:27 | [Q-004](261219-porter-test-layout-discussion.md#q-004-porter-testc-のテストで使う-porter-の関数の置き換え) | A | なし | mock_porter に mock を加える |
+| 2026-12-21 06:22 | [Q-011](261219-porter-test-layout-discussion.md#q-011-mock_porter-に加える関数の数の決定の改め) | A | なし (対話での回答) | `potr_err_name` は `porter-test.c` の static 関数で公開 API ではないため、mock は公開 API の 3 関数に改める |
 
 ## LADR-004 扱う残課題の範囲
 
