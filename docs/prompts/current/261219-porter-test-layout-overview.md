@@ -40,18 +40,18 @@
     - ✅ 3.2. 受入条件と整合性の確認 (LADR-001 から LADR-007 と照合。受入条件 8 件)
     - ✅ 3.3. 最終仕様の承認の受付 (第 2 ゲート。承認済み)
 - 🔁️ 4. 承認された最終仕様に従った作業の実施
-    - ⚠️ 4.1. porter: `packetEmissionTest/` の振り分け (BL-001。Linux で 6 ディレクトリ 124 件が成功し、AC-02 から AC-05 を確認済み。Windows のビルドとテストは成功。未確認: CI。確認方法: CI の結果を見る)
-    - ⚠️ 4.2. porter: `mock_porter` の 3 関数と `cmd/porter-testTest/` の新設 (BL-002。Linux で 29 件と影響先 2 ディレクトリが成功し、AC-02 から AC-06 を確認済み。`potr_err_name` は porter-test.c の static 関数で公開 API ではないため、mock は不要。Windows のビルドとテストは成功。未確認: CI。確認方法: CI の結果を見る)
-    - ⚠️ 4.3. string-catalog-sample: T-10、T-16、T-17 の振り分けと補足のテスト (BL-003。Linux で 9 ディレクトリ 42 件が成功し、AC-02 から AC-05 を確認済み。Windows のビルドとテストは成功。未確認: CI。確認方法: CI の結果を見る)
-    - ⚠️ 4.4. struct-meta: T-18 の振り分けと `validateTest/` の新設 (BL-003。Linux で 3 ディレクトリ 12 件が成功し、AC-02 から AC-05 を確認済み。Windows のビルドとテストは成功。未確認: CI。確認方法: CI の結果を見る)
-    - ⚠️ 4.5. cplat: T-01、T-02、T-05/T-06、T-08 の振り分け (BL-005。GPT-6.3-Astra が利用の上限で止まり、agy が引き継いで完了。Linux で 10 ディレクトリが成功し、AC-02 から AC-05 を確認済み。AC-05 の走査で、対象外の `crt/file_id.c` の重複が見つかり [BL-001](261219-porter-test-layout-backlog.md#bl-001-cplat-の-file_idc-を-3-つのテスト-ディレクトリが-test_srcs-に指定している) に記録。Windows のビルドとテストは成功。未確認: CI。確認方法: CI の結果を見る)
-    - ⚠️ 4.6. cplat: T-11 (hashtable) と T-12 (filter slot) の振り分け (BL-005。agy が振り分け、GPT-6.3-Astra が残作業を仕上げた。Linux で新設の 12 ディレクトリ 324 件 (既存 300 件と補足 24 件) が成功し、`.warn` なし。既存 300 件の results.md が一致。11 ソースの実行行の欠落 0。TEST_SRCS の重複と本番の .c の取り込みは対象の範囲で 0 件。範囲の外の pinnedPromptTest の本番の .c の取り込みを [BL-002](261219-porter-test-layout-backlog.md#bl-002-cplat-の-pinnedprompttest-が本番の-c-を-include-し-define-で関数を改名している) に記録。Windows は、filterDescribeTest のリンクと hashtableKeyTest の警告を直した後に 12 ディレクトリ 324 件が成功。未確認: CI。確認方法: CI の結果を見る)
-    - ⚠️ 4.7. testfw: `exportCheckTest/` と `testPortTest/` の移動、例外の明記 (BL-006) (GPT-6.3-Astra に 4.8 と一緒に委譲。`--dangerously-bypass-approvals-and-sandbox` で起動。`test/src/integration/` へ移し、Linux で 4 ディレクトリ 26 件が変更前と同じ件数とテスト名で成功、`.warn` なし。旧ディレクトリの参照は 0 件。`mockSystemdTest` と `mockInstanceTest` の `makepart.mk` に理由を書き、how-to-test.md の例外の説明に例として加えた。Windows のビルドとテストは成功。未確認: CI。確認方法: CI の結果を見る)
-    - ⚠️ 4.8. 表記の指摘の 4 ファイルの修正 (BL-007) (GPT-6.3-Astra に 4.7 と一緒に委譲。13 件の指摘を 0 件にした。`pinnedPromptTest.cc` は 2 回目の読み取りと判定を Act_2 と Assert_2 に分けた。Linux で 4 ディレクトリ 206 件が成功し、エビデンスの差分はコメントと見出しだけ。Windows のビルドとテストは成功。未確認: CI。確認方法: CI の結果を見る)
+    - ✅ 4.1. porter: `packetEmissionTest/` の振り分け (BL-001。Linux で 6 ディレクトリ 124 件が成功し、AC-02 から AC-05 を確認済み。Windows のビルドとテストは成功。CI (ルート 1cc689fb、実行 50630940194) で全ジョブ成功を確認。)
+    - ✅ 4.2. porter: `mock_porter` の 3 関数と `cmd/porter-testTest/` の新設 (BL-002。Linux で 29 件と影響先 2 ディレクトリが成功し、AC-02 から AC-06 を確認済み。`potr_err_name` は porter-test.c の static 関数で公開 API ではないため、mock は不要。Windows のビルドとテストは成功。CI (ルート 1cc689fb、実行 50630940194) で全ジョブ成功を確認。)
+    - ✅ 4.3. string-catalog-sample: T-10、T-16、T-17 の振り分けと補足のテスト (BL-003。Linux で 9 ディレクトリ 42 件が成功し、AC-02 から AC-05 を確認済み。Windows のビルドとテストは成功。CI (ルート 1cc689fb、実行 50630940194) で全ジョブ成功を確認。)
+    - ✅ 4.4. struct-meta: T-18 の振り分けと `validateTest/` の新設 (BL-003。Linux で 3 ディレクトリ 12 件が成功し、AC-02 から AC-05 を確認済み。Windows のビルドとテストは成功。CI (ルート 1cc689fb、実行 50630940194) で全ジョブ成功を確認。)
+    - ✅ 4.5. cplat: T-01、T-02、T-05/T-06、T-08 の振り分け (BL-005。GPT-6.3-Astra が利用の上限で止まり、agy が引き継いで完了。Linux で 10 ディレクトリが成功し、AC-02 から AC-05 を確認済み。AC-05 の走査で、対象外の `crt/file_id.c` の重複が見つかり [BL-001](261219-porter-test-layout-backlog.md#bl-001-cplat-の-file_idc-を-3-つのテスト-ディレクトリが-test_srcs-に指定している) に記録。Windows のビルドとテストは成功。CI (ルート 1cc689fb、実行 50630940194) で全ジョブ成功を確認。)
+    - ✅ 4.6. cplat: T-11 (hashtable) と T-12 (filter slot) の振り分け (BL-005。agy が振り分け、GPT-6.3-Astra が残作業を仕上げた。Linux で新設の 12 ディレクトリ 324 件 (既存 300 件と補足 24 件) が成功し、`.warn` なし。既存 300 件の results.md が一致。11 ソースの実行行の欠落 0。TEST_SRCS の重複と本番の .c の取り込みは対象の範囲で 0 件。範囲の外の pinnedPromptTest の本番の .c の取り込みを [BL-002](261219-porter-test-layout-backlog.md#bl-002-cplat-の-pinnedprompttest-が本番の-c-を-include-し-define-で関数を改名している) に記録。Windows は、filterDescribeTest のリンクと hashtableKeyTest の警告を直した後に 12 ディレクトリ 324 件が成功。CI (ルート 1cc689fb、実行 50630940194) で全ジョブ成功を確認。)
+    - ✅ 4.7. testfw: `exportCheckTest/` と `testPortTest/` の移動、例外の明記 (BL-006) (GPT-6.3-Astra に 4.8 と一緒に委譲。`--dangerously-bypass-approvals-and-sandbox` で起動。`test/src/integration/` へ移し、Linux で 4 ディレクトリ 26 件が変更前と同じ件数とテスト名で成功、`.warn` なし。旧ディレクトリの参照は 0 件。`mockSystemdTest` と `mockInstanceTest` の `makepart.mk` に理由を書き、how-to-test.md の例外の説明に例として加えた。Windows のビルドとテストは成功。CI (ルート 1cc689fb、実行 50630940194) で全ジョブ成功を確認。)
+    - ✅ 4.8. 表記の指摘の 4 ファイルの修正 (BL-007) (GPT-6.3-Astra に 4.7 と一緒に委譲。13 件の指摘を 0 件にした。`pinnedPromptTest.cc` は 2 回目の読み取りと判定を Act_2 と Assert_2 に分けた。Linux で 4 ディレクトリ 206 件が成功し、エビデンスの差分はコメントと見出しだけ。Windows のビルドとテストは成功。CI (ルート 1cc689fb、実行 50630940194) で全ジョブ成功を確認。)
     - ✅ 4.9. `framework/testfw/docs/how-to-test.md` への原則の反映 (GPT-6.3-Astra に委譲。`--dangerously-bypass-approvals-and-sandbox` で起動。「主な確認点に基づいて単体テストの配置先を決める」と「複数のテスト ディレクトリで使う補助ソースと生成物を親で共有する」の 2 節を新設。範囲の外の 1 行の書き換えを戻し、生成の伝え方を実装に合わせて直した。text_style_jp.py の指摘なし)
     - ✅ 4.10. 受入条件 AC-01 から AC-07 の確認 (Windows 側の確認を含む) (AC-02 から AC-04 は各項目で確認済み。AC-05 は全テスト ディレクトリの走査で、重複は BL-001 の `file_id.c` だけ。ほかに同じファイル名で見つかったものは、別の app の別のソースか、how-to-test.md の例外 (統合テストでの OS の mock の注入、mock ライブラリの試験の補助ソース) に当たる。AC-06 は 4.2、AC-07 は 4.8 で確認済み。AC-01 は 4.1 から 4.8 のすべてのディレクトリが Linux と Windows で成功)
-    - 🔁️ 4.11. CI (AC-08) ← **CURRENT**
-    - ⏸️ 4.12. 簡易 ADR の最終確認、backlog の整理、対策元の 261205 の backlog の最終状態の記録
+    - ✅ 4.11. CI (AC-08) (ルート 1cc689fb、実行 50630940194 が全ジョブ成功。注釈は Pages の成果物の大きさの警告 (既知) だけ)
+    - 🔁️ 4.12. 簡易 ADR の最終確認、backlog の整理、対策元の 261205 の backlog の最終状態の記録 ← **CURRENT**
 - ⏸️ 5. 成果物の承認の受付 (第 3 ゲート。全案件の完了時に一覧で提示)
 
 ## 対象と参照資料
@@ -121,6 +121,7 @@
 | 2026-12-20 06:05 | 4.10 の着手 | 全テスト ディレクトリの `TEST_SRCS` を走査し、AC-05 を確かめました。規則の例外に当たらない重複は BL-001 の 1 件だけでした |
 | 2026-12-20 06:20 | 4.6 の Windows の結果と修正 | Windows 側のセッションの確認で、12 ディレクトリのうち 11 が成功しました (310 件)。filterDescribeTest は、どの .cc も `mock_cplat.h` を取り込まないため MSVC で mock_cplat の実体がリンクに入らず、未解決の外部参照で失敗しました。hashtableKeyTest は `strcpy` で C4996 の警告が出ました。`mock_cplat.h` の取り込みと `memcpy` への置き換えで直し、Linux で両ディレクトリが成功しました。ルート 06989d8c の CI では Windows の porter のジョブが成功し、4.1 の追加の修正を CI でも確かめました (Windows の cplat のテストのジョブは、ツールの導入の段の一過性の失敗で、後続の CI で確かめます) |
 | 2026-12-20 06:50 | 4.6 から 4.8 の Windows の確認、4.10 の完了 | Windows 側のセッションが、直した 2 ディレクトリと 4.7、4.8 の 9 ディレクトリを実行し、すべて成功しました (警告と内容のある `.warn` なし。sysStatTest と pinnedPromptTest の件数の差は、OS ごとの条件で分けたテストによる)。ユーザーの許可を得て、Windows の作業ツリーに残った前のテスト ディレクトリのビルドの出力 12 か所を削除しました。AC-01 から AC-07 を満たしたため 4.10 を完了にし、CI の確認 (4.11) を待ちます |
+| 2026-12-21 03:20 | CI の確認 | この案件のコミット (ルート 06989d8c、91a28c87) を含むルート 1cc689fb の CI (実行 50630940194) が全ジョブ成功。CI を待っていた 8 項目を完了にした |
 
 ## 反映と検証の記録
 
