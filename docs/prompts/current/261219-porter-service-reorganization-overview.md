@@ -277,8 +277,8 @@
 | [Q-134](261219-porter-service-reorganization-discussion.md#q-134-送出番号の上位-4-バイトの位置) | 送出番号の上位 4 バイトの位置 | 未回答 | 最終仕様の改訂 (LADR-016) | — |
 | [Q-135](261219-porter-service-reorganization-discussion.md#q-135-事前共有鍵の導出の入力での世代の位置と幅) | 事前共有鍵の導出の入力での世代の位置と幅 | 未回答 | 最終仕様の改訂 (LADR-016) | — |
 | [Q-136](261219-porter-service-reorganization-discussion.md#q-136-証明書方式とグループ鍵での世代の鍵の導出の入力) | 証明書方式とグループ鍵での世代の鍵の導出の入力 | 未回答 | 最終仕様の改訂 (LADR-016) | — |
-| [Q-137](261219-porter-service-reorganization-discussion.md#q-137-GROUP-以外の種別での局の数) | GROUP 以外の種別での局の数 | 未回答 | 最終仕様の改訂 (LADR-016) | — |
-| [Q-138](261219-porter-service-reorganization-discussion.md#q-138-広い-CIDR-の範囲で下がる基準の扱い) | 広い CIDR の範囲で下がる基準の扱い | 未回答 | 最終仕様の改訂 (LADR-016) | — |
+| [Q-137](261219-porter-service-reorganization-discussion.md#q-137-group-以外の種別での局の数) | GROUP 以外の種別での局の数 | 未回答 | 最終仕様の改訂 (LADR-016) | — |
+| [Q-138](261219-porter-service-reorganization-discussion.md#q-138-広い-cidr-の範囲で下がる基準の扱い) | 広い CIDR の範囲で下がる基準の扱い | 未回答 | 最終仕様の改訂 (LADR-016) | — |
 | [Q-139](261219-porter-service-reorganization-discussion.md#q-139-事前共有鍵とグループ鍵で基準に達した後の送信) | 事前共有鍵とグループ鍵で基準に達した後の送信 | 未回答 | 最終仕様の改訂 (LADR-016) | — |
 | [Q-140](261219-porter-service-reorganization-discussion.md#q-140-完全な番号の-128-ビットの上限) | 完全な番号の 128 ビットの上限 | 未回答 | 最終仕様の改訂 (LADR-016) | — |
 | [Q-141](261219-porter-service-reorganization-discussion.md#q-141-一巡した後に初めて受信する局) | 一巡した後に初めて受信する局 | 未回答 | 最終仕様の改訂 (LADR-016) | — |
