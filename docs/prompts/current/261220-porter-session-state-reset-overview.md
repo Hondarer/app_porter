@@ -19,7 +19,7 @@
 
 検討用 Markdown の版: 2
 
-状態: 検討中
+状態: 作業中
 
 ## 作業 WBS と進捗管理
 
@@ -37,16 +37,16 @@
     - ✅ 3.1. 最終仕様 (`261220-porter-session-state-reset-design.md`) の作成
     - ✅ 3.2. 再編成との分担、受入条件、正本への反映計画の照合
     - ✅ 3.3. 最終仕様に従った作業への承認の受付 (第 2 ゲート)
-- ⏸️ 4. 承認された最終仕様に従った作業の実施
-    - ⏸️ 4.1. 並行作業後の `potr_recv_thread.c`、`thread_recv_dispatch.c`、`thread_recv_session.c` の差分と担当範囲の再確認
-    - ⏸️ 4.2. BL-001 の受信記録の修正 (`potr_recv_thread.c`、`thread_recv_dispatch.c`、`thread_recv_dispatch.h`、REJECT を含める場合は `thread_recv_window.c` と `thread_recv_window.h`)
-    - ⏸️ 4.3. 記録値や記録方法を変更する場合の定義と本文の扱いの照合 (`prod/include_internal/porter/trace/trace_point.h`、`prod/libsrc/porter/trace/trace_point.c`)
-    - ⏸️ 4.4. BL-002 の採用時の断片初期化と契約の更新 (`thread_recv_session.c`、`thread_recv_session.h`)、結合処理との照合 (`thread_recv_slot.c`、`thread_recv_slot.h`)
-    - ⏸️ 4.5. 振り分け関数の引数を変える場合のモックの同期 (`test/include/mock_porter.h`、`test/libsrc/mock_porter/mock_porter.cc`、`test/libsrc/mock_porter/thread/mock_thread_recv_dispatch_packet.cc`)
-    - ⏸️ 4.6. BL-001 の記録件数、破棄理由、本文と通知の確認の追加 (`potrRecvThreadTest/potrRecvThreadTest.cc`、`threadRecvDispatchTest/threadRecvDispatchTest.cc`、`tracePointTest/tracePointTest.cc`)
-    - ⏸️ 4.7. BL-002 の採用条件の単体テストの追加候補 (`threadRecvSessionTest/makefile`、`threadRecvSessionTest/makepart.mk`、`threadRecvSessionTest/threadRecvSessionTest.cc`)、配送と窓の回帰確認 (`threadRecvSlotTest/threadRecvSlotTest.cc`、`threadRecvWindowTest/threadRecvWindowRejectTest.cc`)
-    - ⏸️ 4.8. `docs/functional-spec/trace.md`、`session.md`、`message.md` の要件の見直し、合意した条件の `docs/protocol.md` と `thread_recv_session.h` への反映
-    - ⏸️ 4.9. 実行が許可された段階での上記ディレクトリの局所ビルド、試験、内容のある `.warn` の確認、変更文書の機械整形
+- 🔁️ 4. 承認された最終仕様に従った作業の実施
+    - ✅ 4.1. 並行作業後の `potr_recv_thread.c`、`thread_recv_dispatch.c`、`thread_recv_session.c` の差分と担当範囲の再確認
+    - ✅ 4.2. BL-001 の受信記録の修正 (`potr_recv_thread.c`、`thread_recv_dispatch.c`、`thread_recv_dispatch.h`、REJECT を含める場合は `thread_recv_window.c` と `thread_recv_window.h`)
+    - ✅ 4.3. 記録値や記録方法を変更する場合の定義と本文の扱いの照合 (`prod/include_internal/porter/trace/trace_point.h`、`prod/libsrc/porter/trace/trace_point.c`)
+    - ✅ 4.4. BL-002 の採用時の断片初期化と契約の更新 (`thread_recv_session.c`、`thread_recv_session.h`)、結合処理との照合 (`thread_recv_slot.c`、`thread_recv_slot.h`)
+    - ✅ 4.5. 振り分け関数の引数を変える場合のモックの同期 (`test/include/mock_porter.h`、`test/libsrc/mock_porter/mock_porter.cc`、`test/libsrc/mock_porter/thread/mock_thread_recv_dispatch_packet.cc`)
+    - ✅ 4.6. BL-001 の記録件数、破棄理由、本文と通知の確認の追加 (`potrRecvThreadTest/potrRecvThreadTest.cc`、`threadRecvDispatchTest/threadRecvDispatchTest.cc`、`tracePointTest/tracePointTest.cc`)
+    - ✅ 4.7. BL-002 の採用条件の単体テストの追加候補 (`threadRecvSessionTest/makefile`、`threadRecvSessionTest/makepart.mk`、`threadRecvSessionTest/threadRecvSessionTest.cc`)、配送と窓の回帰確認 (`threadRecvSlotTest/threadRecvSlotTest.cc`、`threadRecvWindowTest/threadRecvWindowRejectTest.cc`)
+    - ✅ 4.8. `docs/functional-spec/trace.md`、`session.md`、`message.md` の要件の見直し、合意した条件の `docs/protocol.md` と `thread_recv_session.h` への反映
+    - 🔁️ 4.9. 実行が許可された段階での上記ディレクトリの局所ビルド、試験、内容のある `.warn` の確認、変更文書の機械整形 (Linux: 7 ディレクトリ 245 件が成功し、内容のある .warn なし。codex の作業を Claude Code が引き継いで点検の指摘 6 項目を直した。porter 72e4e11 でコミット。Windows は c-mod-sub-win で確認中、CI はルート 9b421f77) ← **CURRENT**
     - ⏸️ 4.10. 記録と配送の結果の受入条件との照合、簡易 ADR (`261220-porter-session-state-reset-lightadr.md`) の最終確認
     - ⏸️ 4.11. 残課題の整理と必要時の `261220-porter-session-state-reset-backlog.md` の再構築、対策元の 2 件の状態との照合
 - ⏸️ 5. 成果物の承認の受付 (第 3 ゲート)
@@ -146,6 +146,7 @@ Table: 案件開始と質問の作成時刻
 | 2026-12-20 09:45 | 第 1 ゲートの自動通過 | 全 Q の解決と 6 観点の根拠を確認し、版 2 を合意版としました。最終仕様の作成に進みます |
 | 2026-12-20 09:45 | 最終仕様の作成 | codex が作成し、まとめ役が決定との一致を確かめ、決定と既存の規則から一意に決まる細部を補いました。第 2 ゲートの承認を依頼します |
 | 2026-12-20 09:51 | 第 2 ゲートの承認 | Tetsuo Honda が最終仕様を承認しました |
+| 2026-12-20 19:06 | 実装の記録 | 実装 (codex) と点検の指摘の手直し (Claude Code が引き継ぎ) を終え、porter 72e4e11 (ルート 87b7b643) でコミットした。4.1 から 4.8 を完了とし、4.9 の Windows の確認と CI を待つ |
 
 ## 反映と検証の記録
 
