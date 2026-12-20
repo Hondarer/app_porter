@@ -1,10 +1,10 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-20 06:50:00 JST
+最終更新日時: 2026-12-21 03:26:24 JST
 最終更新エージェント: claude code (Opus 5.5、セッション c-mod-main-wsl)
 稼働 OS: Linux (WSL)
-上流文書: `261205-porter-test-diagnostics-backlog.md` (対策元の残課題一覧 BL-001、BL-002)、`261219-porter-service-reorganization-overview.md` (同調する案件)
+上流文書: `261205-porter-test-diagnostics-backlog.md` (対策元の残課題一覧 BL-001、BL-002、BL-003、BL-005、BL-006、BL-007)、`261219-porter-service-reorganization-overview.md` (同調する案件)
 下流文書: `261219-porter-test-layout-discussion.md`、`261219-porter-test-layout-lightadr.md`、`261219-porter-test-layout-design.md`、`261219-porter-test-layout-backlog.md` (未作成、または削除されている場合があります)
 再開手順: 作業前に agree-before-implement スキル (`SKILL.md`) を読み込んでください (正規のスキル配置先に見つからない場合は、ワークスペースや環境内のパスから探索してください)。この文書と最新の検討用 Markdown、対象成果物の実態を照合し、作業 WBS の `← **CURRENT**` (並行待機時は `🔁️`) から再開します。
 -->
@@ -15,7 +15,7 @@
 
 検討 ID: 261219-porter-test-layout
 
-検討用 Markdown の版: 4
+検討用 Markdown の版: 5
 
 状態: 合意済み
 
@@ -39,7 +39,7 @@
     - ✅ 3.1. 最終仕様 (`261219-porter-test-layout-design.md`) の作成
     - ✅ 3.2. 受入条件と整合性の確認 (LADR-001 から LADR-007 と照合。受入条件 8 件)
     - ✅ 3.3. 最終仕様の承認の受付 (第 2 ゲート。承認済み)
-- 🔁️ 4. 承認された最終仕様に従った作業の実施
+- 🚫 4. 承認された最終仕様に従った作業の実施
     - ✅ 4.1. porter: `packetEmissionTest/` の振り分け (BL-001。Linux で 6 ディレクトリ 124 件が成功し、AC-02 から AC-05 を確認済み。Windows のビルドとテストは成功。CI (ルート 1cc689fb、実行 50630940194) で全ジョブ成功を確認。)
     - ✅ 4.2. porter: `mock_porter` の 3 関数と `cmd/porter-testTest/` の新設 (BL-002。Linux で 29 件と影響先 2 ディレクトリが成功し、AC-02 から AC-06 を確認済み。`potr_err_name` は porter-test.c の static 関数で公開 API ではないため、mock は不要。Windows のビルドとテストは成功。CI (ルート 1cc689fb、実行 50630940194) で全ジョブ成功を確認。)
     - ✅ 4.3. string-catalog-sample: T-10、T-16、T-17 の振り分けと補足のテスト (BL-003。Linux で 9 ディレクトリ 42 件が成功し、AC-02 から AC-05 を確認済み。Windows のビルドとテストは成功。CI (ルート 1cc689fb、実行 50630940194) で全ジョブ成功を確認。)
@@ -51,7 +51,7 @@
     - ✅ 4.9. `framework/testfw/docs/how-to-test.md` への原則の反映 (GPT-6.3-Astra に委譲。`--dangerously-bypass-approvals-and-sandbox` で起動。「主な確認点に基づいて単体テストの配置先を決める」と「複数のテスト ディレクトリで使う補助ソースと生成物を親で共有する」の 2 節を新設。範囲の外の 1 行の書き換えを戻し、生成の伝え方を実装に合わせて直した。text_style_jp.py の指摘なし)
     - ✅ 4.10. 受入条件 AC-01 から AC-07 の確認 (Windows 側の確認を含む) (AC-02 から AC-04 は各項目で確認済み。AC-05 は全テスト ディレクトリの走査で、重複は BL-001 の `file_id.c` だけ。ほかに同じファイル名で見つかったものは、別の app の別のソースか、how-to-test.md の例外 (統合テストでの OS の mock の注入、mock ライブラリの試験の補助ソース) に当たる。AC-06 は 4.2、AC-07 は 4.8 で確認済み。AC-01 は 4.1 から 4.8 のすべてのディレクトリが Linux と Windows で成功)
     - ✅ 4.11. CI (AC-08) (ルート 1cc689fb、実行 50630940194 が全ジョブ成功。注釈は Pages の成果物の大きさの警告 (既知) だけ)
-    - 🔁️ 4.12. 簡易 ADR の最終確認、backlog の整理、対策元の 261205 の backlog の最終状態の記録 ← **CURRENT**
+    - 🚫 4.12. 簡易 ADR の最終確認、backlog の整理、対策元の 261205 の backlog の最終状態の記録 (backlog の整理と対策元の記録は済み。簡易 ADR の「mock_porter の 4 関数」の決定を実装の 3 関数に合わせるかを [Q-011](261219-porter-test-layout-discussion.md#q-011-mock_porter-に加える関数の数の決定の改め) で確認中) ← **CURRENT**
 - ⏸️ 5. 成果物の承認の受付 (第 3 ゲート。全案件の完了時に一覧で提示)
 
 ## 対象と参照資料
@@ -89,6 +89,7 @@
 | [Q-008](261219-porter-test-layout-discussion.md#q-008-試験されていないソースのテストの追加) | 試験されていないソースのテストの追加 | 解決済み | BL-003、BL-005、BL-006 の調査 | LADR-005 |
 | [Q-009](261219-porter-test-layout-discussion.md#q-009-複数のテストで使う補助のソースと生成物の置き場所) | 複数のテストで使う補助のソースと生成物の置き場所 | 解決済み | BL-003、BL-005、BL-006 の調査 | LADR-006 |
 | [Q-010](261219-porter-test-layout-discussion.md#q-010-testfw-の黒箱のテストの扱い) | testfw の黒箱のテストの扱い | 解決済み | BL-003、BL-005、BL-006 の調査 | LADR-007 |
+| [Q-011](261219-porter-test-layout-discussion.md#q-011-mock_porter-に加える関数の数の決定の改め) | mock_porter に加える関数の数の決定の改め | 未回答 | Q-001、Q-004 | LADR-001、LADR-003 (回答後) |
 
 ## 対象成果物と合意版
 
@@ -96,7 +97,7 @@
 
 検討用 Markdown の合意版 (第 1 ゲート): 版 4
 
-最終仕様の合意版 (第 2 ゲート): 未承認
+最終仕様の合意版 (第 2 ゲート): 承認済み (2026-12-19 22:45)
 
 更新予定の成果物: 対象成果物の一覧のとおり (最終仕様の各章)
 
@@ -121,7 +122,8 @@
 | 2026-12-20 06:05 | 4.10 の着手 | 全テスト ディレクトリの `TEST_SRCS` を走査し、AC-05 を確かめました。規則の例外に当たらない重複は BL-001 の 1 件だけでした |
 | 2026-12-20 06:20 | 4.6 の Windows の結果と修正 | Windows 側のセッションの確認で、12 ディレクトリのうち 11 が成功しました (310 件)。filterDescribeTest は、どの .cc も `mock_cplat.h` を取り込まないため MSVC で mock_cplat の実体がリンクに入らず、未解決の外部参照で失敗しました。hashtableKeyTest は `strcpy` で C4996 の警告が出ました。`mock_cplat.h` の取り込みと `memcpy` への置き換えで直し、Linux で両ディレクトリが成功しました。ルート 06989d8c の CI では Windows の porter のジョブが成功し、4.1 の追加の修正を CI でも確かめました (Windows の cplat のテストのジョブは、ツールの導入の段の一過性の失敗で、後続の CI で確かめます) |
 | 2026-12-20 06:50 | 4.6 から 4.8 の Windows の確認、4.10 の完了 | Windows 側のセッションが、直した 2 ディレクトリと 4.7、4.8 の 9 ディレクトリを実行し、すべて成功しました (警告と内容のある `.warn` なし。sysStatTest と pinnedPromptTest の件数の差は、OS ごとの条件で分けたテストによる)。ユーザーの許可を得て、Windows の作業ツリーに残った前のテスト ディレクトリのビルドの出力 12 か所を削除しました。AC-01 から AC-07 を満たしたため 4.10 を完了にし、CI の確認 (4.11) を待ちます |
-| 2026-12-21 03:20 | CI の確認 | この案件のコミット (ルート 06989d8c、91a28c87) を含むルート 1cc689fb の CI (実行 50630940194) が全ジョブ成功。CI を待っていた 8 項目を完了にした |
+| 2026-12-21 03:20 | CI の確認 | この案件のコミット (ルート 06989d8c、91a28c87) を含むルート 1cc689fb の CI (実行 50630940194) が全ジョブ成功。CI を待っていた 8 項目を完了にしました |
+| 2026-12-21 03:26 | 4.12 の確認と Q-011 の追加 (検討用 Markdown の版 5) | 簡易 ADR の決定が Q の最終回答と一致することを確かめ、リンクと事実の誤りを直しました。残課題一覧を 2 件で整理済みにし、対策元の 6 件を対応済みにしました。LADR-001 と LADR-003 の「mock_porter の 4 関数」の決定が実装 (3 関数) と食い違うため、Q-011 で確認します |
 
 ## 反映と検証の記録
 
@@ -129,13 +131,19 @@ Table: 反映と検証の記録
 
 | WBS | 対応箇所 | 検証結果 | 未完了 |
 | --- | --- | --- | --- |
-| 4.1 | `test/src/libporter/` の potrRecvThreadTest、potrHealthThreadTest、potrSendThreadTest、threadRecvWindowTest、新設の potrTcpControlTest と threadRecvDispatchTest。packetEmissionTest は削除 | Linux: 124 件成功、`.warn` なし。分割していない 115 件の results.md が一致。対象 6 ソースの実行行の欠落 0。TEST_SRCS の重複なし。本番の .c の #include なし (1 回目の作業の #include と改名による取り込みを、テスト内の fake に作り直し) | CI |
-| 4.2 | `test/include/mock_porter.h`、`test/libsrc/mock_porter/` (`potr_service_open_from_config`、`potr_service_get_type`、`potr_service_send` の mock)、新設の `test/src/cmd/porter-testTest/` (porterTestOutputTest と porterTestOutputTracerTest を統合し、共有ライブラリ porter をリンクしない構成)。旧 2 ディレクトリは削除 | Linux: 29 件成功 (6 件を mock の期待値で書き換え)、影響先の potrServiceOpenFromConfigTest と potrServiceSendTest も成功、`.warn` なし。テスト一覧と results.md が一致。porter-test.c の実行行の欠落 0。TEST_SRCS の重複なし | CI |
-| 4.3 | `app/string-catalog-sample/test/src/cmd/` の sampleMessagesTest と、新設の sampleMetricsTest、sampleTraceTest、sampleFilterFileTest、sampleFilterWarningTest、sampleWorkerContextTest、sampleWorkerTraceTest、sampleFilterShareTest、sampleFilterShareRegionTest (Clock を統合)。共有のヘッダーは親の `cmd/`。sampleFilterTest と sampleFilterShareClockTest は削除 | Linux: 既存 38 件と補足 4 件が成功 (sampleWorkerTraceTest は着手時のカバレッジで外れる 2 行が見つかり、補足を 1 件追加)、`.warn` なし。results.md が一致。9 ソースの実行行の欠落 0。TEST_SRCS の重複なし | CI |
-| 4.4 | `app/struct-meta/test/src/` の新設の accessTest、pathTest、validateTest と、共有のヘッダー `test_descriptors.h`。structMetaAccessTest は削除 | Linux: 既存 10 件と補足 2 件が成功、`.warn` なし。results.md が一致。access.c、path.c、validate.c の実行行の欠落 0。TEST_SRCS の重複なし | CI |
-| 4.5 | `app/cplat/test/src/libcplatTest/` の net/socketTest と新設の socketWatchTest (共有の socketTestSupport.h)、clock/localTimeTest と新設の clockLocalRulesTest (共有の localTimeTestSupport.h)、calendarTest の補足、runtime/symLoaderInitTest、symLoaderResolveTest、symLoaderDisposeTest、service/serviceLinuxTest と新設の serviceLinuxEventsTest (親の service/ に共有のヘッダー) | Linux: 10 ディレクトリが成功、`.warn` なし。results.md は一致 221 件、分割 6 件、Linux 未実行 (Windows 専用) 19 件、予期しない差異 0。12 ソースの実行行の欠落 0。対象の範囲で TEST_SRCS の重複なし | CI |
-| 4.1 の追加 | `app/porter/test/src/libporter/potrRecvThreadTest/potrRecvThreadTest.cc` の `n1_creates_peer_when_slow_peer_reject_expired` に、`thread_recv_slot_init_peer` の既定の動作を追加 | Windows の再実行で、mock の既定の動作 (何もしない) により初期化されないスロットを読み、アクセス違反で毎回失敗していた。Linux で 20 件成功 | CI |
-| 4.1 から 4.5 の Windows | 4.1 から 4.5 の 28 ディレクトリと `mock_porter` | Windows (cl、ルート 91a28c87 以降): porter 7 ディレクトリ 153 件、string-catalog-sample 9 ディレクトリ 42 件、struct-meta 3 ディレクトリ 12 件、cplat 8 ディレクトリ 130 件がすべて成功。警告と内容のある `.warn` なし。socketWatchTest のリンク、`startup_reports_winsock_buffer_exhaustion`、`windows_round_trips_known_utc` が成功し、symLoader の 3 ディレクトリで SEH は 0 件 | CI |
-| 4.6 | `app/cplat/test/src/libcplatTest/hashtable/` の新設の hashtableArenaTest、hashtableCreateTest、hashtableGrowTest、hashtableKeyTest、hashtableLayoutTest、hashtableModifyTest、hashtableQueryTest、hashtableValidateTest と共有の `support/hashtable_inject.c`。`string_catalog/` の新設の filterDescribeTest、filterSlotTest、filterSourceTest、filterTestTraceTest と共有の `filter_test_support/` (生成は親の makepart.mk で 1 回)。hashtableTest と stringCatalogFilterSlotTest は削除 | Linux: 324 件成功 (既存 300 件、補足 24 件)、`.warn` なし。既存 300 件の results.md が一致。11 ソースの実行行の欠落 0 (filter_test_trace.c は今回から計測)。TEST_SRCS の重複と本番の .c の取り込みは対象の範囲で 0 件 | CI |
-| 4.7 | `framework/testfw/test/src/integration/` (新設の makefile、移した exportCheckTest と testPortTest)、`mockSystemdTest/makepart.mk`、`mockInstanceTest/makepart.mk`、`docs/how-to-test.md` の例外の例 | Linux: 26 件成功 (移す前と同じ件数とテスト名)、`.warn` なし | CI |
-| 4.8 | `sysStatMakedirsTest.cc`、`porter-config-checkTest.cc`、`potrAuthTest.cc`、`pinnedPromptTest.cc` | Linux: text_style_jp.py の指摘 13 件が 0 件。206 件成功、`.warn` なし。エビデンスの差分はコメントと見出しだけ | CI |
+| 4.1 | `test/src/libporter/` の potrRecvThreadTest、potrHealthThreadTest、potrSendThreadTest、threadRecvWindowTest、新設の potrTcpControlTest と threadRecvDispatchTest。packetEmissionTest は削除 | Linux: 124 件成功、`.warn` なし。分割していない 115 件の results.md が一致。対象 6 ソースの実行行の欠落 0。TEST_SRCS の重複なし。本番の .c の #include なし (1 回目の作業の #include と改名による取り込みを、テスト内の fake に作り直し) | なし |
+| 4.2 | `test/include/mock_porter.h`、`test/libsrc/mock_porter/` (`potr_service_open_from_config`、`potr_service_get_type`、`potr_service_send` の mock)、新設の `test/src/cmd/porter-testTest/` (porterTestOutputTest と porterTestOutputTracerTest を統合し、共有ライブラリ porter をリンクしない構成)。旧 2 ディレクトリは削除 | Linux: 29 件成功 (6 件を mock の期待値で書き換え)、影響先の potrServiceOpenFromConfigTest と potrServiceSendTest も成功、`.warn` なし。テスト一覧と results.md が一致。porter-test.c の実行行の欠落 0。TEST_SRCS の重複なし | なし |
+| 4.3 | `app/string-catalog-sample/test/src/cmd/` の sampleMessagesTest と、新設の sampleMetricsTest、sampleTraceTest、sampleFilterFileTest、sampleFilterWarningTest、sampleWorkerContextTest、sampleWorkerTraceTest、sampleFilterShareTest、sampleFilterShareRegionTest (Clock を統合)。共有のヘッダーは親の `cmd/`。sampleFilterTest と sampleFilterShareClockTest は削除 | Linux: 既存 38 件と補足 4 件が成功 (sampleWorkerTraceTest は着手時のカバレッジで外れる 2 行が見つかり、補足を 1 件追加)、`.warn` なし。results.md が一致。9 ソースの実行行の欠落 0。TEST_SRCS の重複なし | なし |
+| 4.4 | `app/struct-meta/test/src/` の新設の accessTest、pathTest、validateTest と、共有のヘッダー `test_descriptors.h`。structMetaAccessTest は削除 | Linux: 既存 10 件と補足 2 件が成功、`.warn` なし。results.md が一致。access.c、path.c、validate.c の実行行の欠落 0。TEST_SRCS の重複なし | なし |
+| 4.5 | `app/cplat/test/src/libcplatTest/` の net/socketTest と新設の socketWatchTest (共有の socketTestSupport.h)、clock/localTimeTest と新設の clockLocalRulesTest (共有の localTimeTestSupport.h)、calendarTest の補足、runtime/symLoaderInitTest、symLoaderResolveTest、symLoaderDisposeTest、service/serviceLinuxTest と新設の serviceLinuxEventsTest (親の service/ に共有のヘッダー) | Linux: 10 ディレクトリが成功、`.warn` なし。results.md は一致 221 件、分割 6 件、Linux 未実行 (Windows 専用) 19 件、予期しない差異 0。12 ソースの実行行の欠落 0。対象の範囲で TEST_SRCS の重複なし | なし |
+| 4.1 の追加 | `app/porter/test/src/libporter/potrRecvThreadTest/potrRecvThreadTest.cc` の `n1_creates_peer_when_slow_peer_reject_expired` に、`thread_recv_slot_init_peer` の既定の動作を追加 | Windows の再実行で、mock の既定の動作 (何もしない) により初期化されないスロットを読み、アクセス違反で毎回失敗していた。Linux で 20 件成功 | なし |
+| 4.1 から 4.5 の Windows | 4.1 から 4.5 の 28 ディレクトリと `mock_porter` | Windows (cl、ルート 91a28c87 以降): porter 7 ディレクトリ 153 件、string-catalog-sample 9 ディレクトリ 42 件、struct-meta 3 ディレクトリ 12 件、cplat 8 ディレクトリ 130 件がすべて成功。警告と内容のある `.warn` なし。socketWatchTest のリンク、`startup_reports_winsock_buffer_exhaustion`、`windows_round_trips_known_utc` が成功し、symLoader の 3 ディレクトリで SEH は 0 件 | なし |
+| 4.6 | `app/cplat/test/src/libcplatTest/hashtable/` の新設の hashtableArenaTest、hashtableCreateTest、hashtableGrowTest、hashtableKeyTest、hashtableLayoutTest、hashtableModifyTest、hashtableQueryTest、hashtableValidateTest と共有の `support/hashtable_inject.c`。`string_catalog/` の新設の filterDescribeTest、filterSlotTest、filterSourceTest、filterTestTraceTest と共有の `filter_test_support/` (生成は親の makepart.mk で 1 回)。hashtableTest と stringCatalogFilterSlotTest は削除 | Linux: 324 件成功 (既存 300 件、補足 24 件)、`.warn` なし。既存 300 件の results.md が一致。11 ソースの実行行の欠落 0 (filter_test_trace.c は今回から計測)。TEST_SRCS の重複と本番の .c の取り込みは対象の範囲で 0 件 | なし |
+| 4.7 | `framework/testfw/test/src/integration/` (新設の makefile、移した exportCheckTest と testPortTest)、`mockSystemdTest/makepart.mk`、`mockInstanceTest/makepart.mk`、`docs/how-to-test.md` の例外の例 | Linux: 26 件成功 (移す前と同じ件数とテスト名)、`.warn` なし | なし |
+| 4.8 | `sysStatMakedirsTest.cc`、`porter-config-checkTest.cc`、`potrAuthTest.cc`、`pinnedPromptTest.cc` | Linux: text_style_jp.py の指摘 13 件が 0 件。206 件成功、`.warn` なし。エビデンスの差分はコメントと見出しだけ | なし |
+| 4.6 (Windows の修正) | filterDescribeTest に `mock_cplat.h` を取り込み、hashtableKeyTest の `strcpy` を `memcpy` に置き換えた | Linux で両ディレクトリが成功した後、Windows で成功 | なし |
+| 4.6 から 4.8 (Windows) | 直した 2 ディレクトリと、4.7、4.8 の 9 ディレクトリ | すべて成功。警告と内容のある `.warn` なし。sysStatTest と pinnedPromptTest の件数の差は OS ごとの条件で分けたテストによる | なし |
+| 4.9 | `framework/testfw/docs/how-to-test.md` に 2 節を新設 | `text_style_jp.py` の指摘なし | なし |
+| 4.10 | AC-01 から AC-07 | AC-01 は全ディレクトリが両 OS で成功。AC-02 から AC-04、AC-06、AC-07 は各項目で確認。AC-05 は全テスト ディレクトリの走査で、規則の例外に当たらない重複は `file_id.c` だけ (範囲の外として backlog の BL-001 に記録) | なし |
+| 4.11 | AC-08 | ルート 1cc689fb の CI (実行 50630940194) の全ジョブが成功 | なし |
+| 4.12 | 簡易 ADR、backlog、対策元 | 簡易 ADR のリンクのアンカーと LADR-003 の事実を直した (決定は不変)。backlog は 2 件 (BL-001、BL-002) で整理済み。対策元の 6 件を対応済みにした | Q-011 の回答 |

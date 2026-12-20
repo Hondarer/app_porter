@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-19 22:22:17 JST
+最終更新日時: 2026-12-21 03:23:05 JST
 最終更新エージェント: claude code (Opus 5.5、セッション c-mod-main-wsl)
 稼働 OS: Linux (WSL)
 上流文書: `261219-porter-test-layout-overview.md`、`261219-porter-test-layout-discussion.md` (削除されている場合があります)
@@ -18,7 +18,7 @@
 | --- | --- | --- | --- |
 | [LADR-001](#ladr-001-実施の時期) | 実施の時期 | 2026-12-19 | [Q-001](261219-porter-test-layout-discussion.md#q-001-実施の時期) |
 | [LADR-002](#ladr-002-2-本のソースをまたぐテストの分割) | 2 本のソースをまたぐテストの分割 | 2026-12-19 | [Q-002](261219-porter-test-layout-discussion.md#q-002-2-本のソースの関数を同時に使うテストの扱い)、[Q-003](261219-porter-test-layout-discussion.md#q-003-分割で失われるソースをまたぐ確認の置き換え) |
-| [LADR-003](#ladr-003-porter-test.c-のテストの-mock) | porter-test.c のテストの mock | 2026-12-19 | [Q-004](261219-porter-test-layout-discussion.md#q-004-porter-testc-のテストで使う-porter-の関数の置き換え) |
+| [LADR-003](#ladr-003-porter-testc-のテストの-mock) | porter-test.c のテストの mock | 2026-12-19 | [Q-004](261219-porter-test-layout-discussion.md#q-004-porter-testc-のテストで使う-porter-の関数の置き換え) |
 | [LADR-004](#ladr-004-扱う残課題の範囲) | 扱う残課題の範囲 | 2026-12-19 | [Q-005](261219-porter-test-layout-discussion.md#q-005-この案件で扱う残課題の範囲) |
 | [LADR-005](#ladr-005-規則で決まらないテストの振り分けの原則) | 規則で決まらないテストの振り分けの原則 | 2026-12-19 | [Q-006](261219-porter-test-layout-discussion.md#q-006-複数のソースに固有の行がある場合の振り分け)、[Q-007](261219-porter-test-layout-discussion.md#q-007-複数の置き換えや内部の状態が要るテストの扱い)、[Q-008](261219-porter-test-layout-discussion.md#q-008-試験されていないソースのテストの追加) |
 | [LADR-006](#ladr-006-補助のソースと生成物の置き場所) | 補助のソースと生成物の置き場所 | 2026-12-19 | [Q-009](261219-porter-test-layout-discussion.md#q-009-複数のテストで使う補助のソースと生成物の置き場所) |
@@ -81,11 +81,12 @@
 
 ### 背景と課題
 
-`porter-test.c` のテストを `porter-testTest/` にまとめるには、porter の 4 関数を期待値で置き換える必要がありました。
+`porter-test.c` のテストを `porter-testTest/` にまとめるには、`porter-test.c` が呼ぶ 4 関数を期待値で置き換える必要がありました。
 
 ### 得られた事実
 
 - `mock_porter` には `potr_service_open_from_config`、`potr_service_get_type`、`potr_service_send`、`potr_err_name` の mock がありません (`test/libsrc/mock_porter/`)。
+- `potr_err_name` は `porter-test.c` の `static` 関数で、porter の公開 API ではありません (`prod/src/cmd/porter-test/porter-test.c` の 421 行と 1780 行。WBS 4.2 の作業で判明)。
 
 ### 決定
 

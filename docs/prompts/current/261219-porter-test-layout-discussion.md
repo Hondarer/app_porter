@@ -526,3 +526,49 @@ A を選択しました。補足はありません。補助の C ソースは親
 **Assessment**
 
 A を選択しました。補足はありません。`exportCheckTest` と `testPortTest` は `test/src/integration/` へ移し、実際のライブラリに対する検査と独自の main を保ちます。`mockSystemdTest` と `mockInstanceTest` は今の名前のまま、例外の理由を `makepart.mk` に書き、例外の一覧に加えます。反映先は LADR-007 です。
+
+### Q-011 mock_porter に加える関数の数の決定の改め
+
+**Status**
+
+未回答
+
+**Question**
+
+簡易 ADR の LADR-001 と LADR-003 の「`mock_porter` に 4 関数の mock を加える」という決定を、実装に合わせて「公開 API の 3 関数」に改めますか。
+
+**Context**
+
+- **経緯と背景**: Q-001 と Q-004 の時点では、`porter-test.c` が呼ぶ 4 関数 (`potr_service_open_from_config`、`potr_service_get_type`、`potr_service_send`、`potr_err_name`) を mock にする前提でした。作業 4.2 で、`potr_err_name` は `porter-test.c` の中の `static` 関数で、porter の公開 API ではないと分かりました。mock にする対象がないため、実装は 3 関数の mock だけを加え、`potr_err_name` は `porter-testTest/` の中で本物を使っています。
+- **影響**: いまは、決定 (4 関数) と実装 (3 関数) が食い違っています。この食い違いは全体管理文書の 4.2 の注記にだけ書かれていて、承認の記録はありません。
+- **各案の具体例**:
+
+```text
+案 A: LADR-001 と LADR-003 の決定を「公開 API の 3 関数」に改め、経緯にこの Q を記録する。
+      最終仕様の 2 か所 (「mock_porter の 4 関数」) も同じ表現に直す。実装は変えない。
+案 B: 決定は 4 関数のまま残し、実装との差を残課題一覧に記録する。
+      (potr_err_name を公開 API にして mock にする対応は、porter の公開面を広げるため別の案件になる)
+```
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: (推奨) 決定を「公開 API の 3 関数」に改める。
+- [ ] B: 決定は 4 関数のまま残し、差を残課題一覧に記録する。
+- [ ] C: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: A  
+優先した基準: 決定と実装を一致させ、事実に基づかない決定を残さないことを優先しました。  
+理由: 4 関数という数は、`potr_err_name` が公開 API だという誤った前提から出たものです。この関数は `porter-test.c` の内部の関数で、mock にしなくても `porter-testTest/` は期待値で書けています (29 件が両 OS と CI で成功)。  
+重要な制約: 実装は変えません。
+
+**Related**
+
+- [Q-001](#q-001-実施の時期)
+- [Q-004](#q-004-porter-testc-のテストで使う-porter-の関数の置き換え)

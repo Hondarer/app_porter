@@ -1,11 +1,11 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-19 22:45:57 JST
+最終更新日時: 2026-12-21 03:26:00 JST
 最終更新エージェント: claude code (Opus 5.5、セッション c-mod-main-wsl)
 稼働 OS: Linux (WSL)
 上流文書: `261205-porter-test-diagnostics-overview.md` (全体管理文書)、`261205-porter-test-diagnostics-design.md` (最終仕様)、`261205-porter-test-diagnostics-discussion.md` (検討用 Markdown)、`261205-porter-test-diagnostics-lightadr.md` (簡易 ADR)。いずれも削除されている場合があります。
-下流文書: BL-001、BL-002、BL-003、BL-005、BL-006、BL-007 の継続作業: `261219-porter-test-layout-overview.md` (全体管理文書)、`261219-porter-test-layout-design.md` (最終仕様)、`261219-porter-test-layout-discussion.md` (検討用 Markdown)。 この残課題一覧を対策する継続作業が開始された場合は、その全体管理文書・検討用 Markdown・最終仕様・残課題一覧のパスを追記します。未作成の場合や、削除されている場合があります。 BL-004 の継続作業: `261209-porter-bidir-connect-race-overview.md` (全体管理文書)、`261209-porter-bidir-connect-race-discussion.md` (検討用 Markdown)、`261209-porter-bidir-connect-race-design.md` (最終仕様)。 推進計画 (261211-remaining-backlog-plan): `../../../../general/docs/prompts/current/261211-remaining-backlog-plan-overview.md` (全体管理文書)、`../../../../general/docs/prompts/current/261211-remaining-backlog-plan-design.md` (最終仕様)。
+下流文書: BL-001、BL-002、BL-003、BL-005、BL-006、BL-007 の継続作業: `261219-porter-test-layout-overview.md` (全体管理文書)、`261219-porter-test-layout-design.md` (最終仕様)、`261219-porter-test-layout-discussion.md` (検討用 Markdown)、`261219-porter-test-layout-lightadr.md` (簡易 ADR)、`261219-porter-test-layout-backlog.md` (残課題一覧)。 この残課題一覧を対策する継続作業が開始された場合は、その全体管理文書・検討用 Markdown・最終仕様・残課題一覧のパスを追記します。未作成の場合や、削除されている場合があります。 BL-004 の継続作業: `261209-porter-bidir-connect-race-overview.md` (全体管理文書)、`261209-porter-bidir-connect-race-discussion.md` (検討用 Markdown)、`261209-porter-bidir-connect-race-design.md` (最終仕様)。 推進計画 (261211-remaining-backlog-plan): `../../../../general/docs/prompts/current/261211-remaining-backlog-plan-overview.md` (全体管理文書)、`../../../../general/docs/prompts/current/261211-remaining-backlog-plan-design.md` (最終仕様)。
 再開手順: このファイルを開いたエージェントは、作業の前に agree-before-implement スキルを読み込んでください。「整理状態」が「随時追記中」であれば、案件の作業中です。気付いた事項を追記し、第 3 ゲートの前に文書を再構築して整理します。上流文書が存在する場合は、各課題の背景と見送りの判断を上流文書で確認します。存在しない場合は、この文書を単体の残課題一覧として扱います。
 -->
 
@@ -23,13 +23,13 @@
 
 | 課題 ID | 題名 | 区分 | 優先度 / 影響度 | 状態 |
 | --- | --- | --- | --- | --- |
-| BL-001 | packetEmissionTest の再構成 (T-15) が振り分けの規則で決まらない | 作業中摘出 | 中 | 対応中 (継続案件 261219-porter-test-layout) |
-| BL-002 | porter-testTest の新設 (T-19) に必要な mock_porter の mock がない | 作業中摘出 | 中 | 対応中 (継続案件 261219-porter-test-layout) |
-| BL-003 | ルートの app の再構成 (T-10、T-16、T-17、T-18) が振り分けの規則で決まらない | 作業中摘出 | 中 | 対応中 (継続案件 261219-porter-test-layout) |
-| BL-005 | cplat の再構成 (T-01、T-02、T-05、T-06、T-08、T-11、T-12) が振り分けの規則で決まらない | 作業中摘出 | 中 | 対応中 (継続案件 261219-porter-test-layout) |
+| BL-001 | packetEmissionTest の再構成 (T-15) が振り分けの規則で決まらない | 作業中摘出 | 中 | 対応済み (継続案件 261219-porter-test-layout。第 3 ゲート待ち) |
+| BL-002 | porter-testTest の新設 (T-19) に必要な mock_porter の mock がない | 作業中摘出 | 中 | 対応済み (継続案件 261219-porter-test-layout。第 3 ゲート待ち) |
+| BL-003 | ルートの app の再構成 (T-10、T-16、T-17、T-18) が振り分けの規則で決まらない | 作業中摘出 | 中 | 対応済み (継続案件 261219-porter-test-layout。第 3 ゲート待ち) |
+| BL-005 | cplat の再構成 (T-01、T-02、T-05、T-06、T-08、T-11、T-12) が振り分けの規則で決まらない | 作業中摘出 | 中 | 対応済み (継続案件 261219-porter-test-layout。第 3 ゲート待ち) |
 | BL-004 | 双方向の通信種別で、自端が CONNECTED になっても相手側が DATA を受け付けず、最初の送信が破棄される (porter-bench の p7 の失敗) | 作業中摘出 | 高 | 対策済み (継続案件 `261209-porter-bidir-connect-race`) |
-| BL-006 | testfw の 4 つのテスト ディレクトリが AC-02 の規則の例外に列挙されていない | 作業中摘出 | 低 | 対応中 (継続案件 261219-porter-test-layout) |
-| BL-007 | 改名したテストのファイルに、改名の前からある表記の指摘が残る | 作業中摘出 | 低 | 対応中 (継続案件 261219-porter-test-layout) |
+| BL-006 | testfw の 4 つのテスト ディレクトリが AC-02 の規則の例外に列挙されていない | 作業中摘出 | 低 | 対応済み (継続案件 261219-porter-test-layout。第 3 ゲート待ち) |
+| BL-007 | 改名したテストのファイルに、改名の前からある表記の指摘が残る | 作業中摘出 | 低 | 対応済み (継続案件 261219-porter-test-layout。第 3 ゲート待ち) |
 
 ## BL-001 packetEmissionTest の再構成 (T-15) が振り分けの規則で決まらない
 
@@ -56,6 +56,10 @@
 
 - **恒久対応案**: `packetEmissionTest/` を廃止し、各テストを試験対象のソースのディレクトリへ移します。1 本のソースだけを試験する 4 件は、`potrRecvThreadTest/` (2 件)、`potrHealthThreadTest/` (1 件)、`potrSendThreadTest/` (1 件) へ移します。2 本のソースの関数を同時に使う 3 件は、ソースごとのテストに分割し、`potr_send_thread.c` の分を `potrSendThreadTest/` へ、`thread_recv_window.c` の分を `threadRecvWindowTest/` へ、`potr_tcp_control.c` の分を新設の `potrTcpControlTest/` へ置きます。`thread_recv_dispatch.c` を試験する 3 件は、同ソースを `TEST_SRCS` に指定する `threadRecvDispatchTest/` を新設して移します。各 `.inject.c` と `.inject.h` は移し先の 1 組へまとめます。分割で失われる、2 本のソースをまたぐ送出通番の連続の確認は、各ソースのテストで「共有の送信セッションの続きから採番すること」を確かめる形に置き換えます。
 
+### 継続作業での経緯と対処
+
+- 2026-12-21 (継続案件 261219-porter-test-layout): 2026-12-19 に着手しました (Q-001 から Q-003 で A を選択)。`packetEmissionTest/` を廃止し、potrRecvThreadTest、potrHealthThreadTest、potrSendThreadTest、threadRecvWindowTest と、新設の potrTcpControlTest、threadRecvDispatchTest の 6 ディレクトリへ振り分けました。Linux で 124 件が成功し、分割していない 115 件の結果が一致し、実行の欠落はありません。Windows とルート 1cc689fb の CI (実行 50630940194) でも成功しました。
+
 ## BL-002 porter-testTest の新設 (T-19) に必要な mock_porter の mock がない
 
 ### 概要と問題点
@@ -77,6 +81,10 @@
 ### 推奨される対応策
 
 - **恒久対応案**: create-mock スキルで `mock_porter` に 4 つの関数の mock を加え、6 件を期待値で書き換えて `porter-testTest/` へまとめます。
+
+### 継続作業での経緯と対処
+
+- 2026-12-21 (継続案件 261219-porter-test-layout): `mock_porter` に `potr_service_open_from_config`、`potr_service_get_type`、`potr_service_send` の 3 関数の mock を加えました。`potr_err_name` は `porter-test.c` の `static` 関数のため、mock は不要でした。`porter-testTest/` を新設し、旧 2 ディレクトリを削除して、6 件を mock の期待値で書き換えました。Linux で 29 件、Windows、CI で成功しました。
 
 ## BL-003 ルートの app の再構成 (T-10、T-16、T-17、T-18) が振り分けの規則で決まらない
 
@@ -142,6 +150,10 @@
 - 32–152 行の 6 件は `struct_meta_descriptor_find_field/find_attribute` (access/access.c:49,93) なので `accessTest`、198 行は `struct_meta_path_resolve_const/resolve` (access/path.c:29,65) なので `pathTest` です。
 - 180 行の `rejects_duplicate_descriptor_attributes` は 189 行で `struct_meta_descriptor_validate` (meta/validate.c:42) だけを呼びます。現状は `ADD_SRCS` で、専用ディレクトリがありません。221,280 行も検証とパス解決を両方確認します。
 - 案 A は T-18 の 2 先に `validateTest` を追加し、180 行だけを移します。幅の 2 件はアドレスや解決結果を確認する `pathTest` に残し、validate.c を依存にします。案 B は幅の 2 件も検証と解決に分割し、共通データを親ヘッダーへ移します。両側を計測できますが件数が増えます。
+
+### 継続作業での経緯と対処
+
+- 2026-12-21 (継続案件 261219-porter-test-layout): string-catalog-sample の T-10、T-16、T-17 を 9 ディレクトリへ振り分け、42 件が成功しました。struct-meta の T-18 を accessTest、pathTest、新設の validateTest へ振り分け、12 件が成功しました。どちらも Windows と CI で成功しました。
 
 ## BL-004 双方向の通信種別で、自端が CONNECTED になっても相手側が DATA を受け付けず、最初の送信が破棄される (porter-bench の p7 の失敗)
 
@@ -283,6 +295,10 @@
 - 案 A は各親の専用補助ディレクトリに C ソースを 1 部置き、各先の `ADD_SRCS` から参照します。共有ヘッダーは親へ移します。T-12 の 2 定義、catalog_settings.jsonc、生成規則も共有し、生成を一度に集約して gen の 2 本を各先の依存にします。親の自動走査と並列生成の競合を避ける構成が要ります。
 - 案 B は補助 C ソースを各先の直下に複製し、自動収集に任せます。定義と生成規則は共有し、出力だけ各先の gen に分けます。並列生成は独立しますが、複製の同期と生成回数が増えます。両案とも補助ソースは計測されません。
 
+### 継続作業での経緯と対処
+
+- 2026-12-21 (継続案件 261219-porter-test-layout): T-01、T-02、T-05/T-06、T-08 を 10 ディレクトリへ、T-11 と T-12 を新設の 12 ディレクトリへ振り分けました (324 件。既存 300 件と補足 24 件)。Windows で見つかった 2 点 (filterDescribeTest のリンクと、hashtableKeyTest の C4996) を直し、Windows と CI で成功しました。範囲の外で見つけた 2 件 (`file_id.c` の重複指定と、pinnedPromptTest の本番ソースの取り込み) は、`261219-porter-test-layout-backlog.md` の BL-001 と BL-002 に記録しました。
+
 ## BL-006 testfw の 4 つのテスト ディレクトリが AC-02 の規則の例外に列挙されていない
 
 ### 概要と問題点
@@ -326,6 +342,10 @@
 - `exportCheckTest:8,26` は人工の集合で `testing::expectExportNamesMatch` (libsrc/test_com/export_check.cc:174) を試します。ライブラリ全体の公開表照合ではありません。`testPortTest:109–481` は allocateTestPort(s)、build_candidates、allocate_from (同 testPort.cc:36,49,59,73)、範囲取得 (testPort_linux.cc:36,41、testPort_windows.cc:43) を試します。どちらも実装があり、空指定の例外には該当しません。
 - 案 A は両方を `test/src/integration/` へ移し、実ライブラリの検査と独自 main を維持します。計測は増えません。案 B は現名で export_check.cc と、testPort.cc および同語幹の OS 別 2 本をそれぞれ `TEST_SRCS` にします。単体計測が可能ですが test_com との二重定義、内部ヘッダー、子プロセス起動の確認が必要です。
 
+### 継続作業での経緯と対処
+
+- 2026-12-21 (継続案件 261219-porter-test-layout): `exportCheckTest` と `testPortTest` を `test/src/integration/` へ移しました。`mockSystemdTest` と `mockInstanceTest` は `makepart.mk` に例外の理由を書き、`how-to-test.md` の例外の例に加えました。26 件が成功し、Windows と CI でも成功しました。
+
 ## BL-007 改名したテストのファイルに、改名の前からある表記の指摘が残る
 
 ### 概要と問題点
@@ -351,3 +371,7 @@
 ### 推奨される対応策
 
 - **恒久対応案**: `text_style_jp.py --mode cpp --in-place` で直し、エビデンスの差分が表記だけであることを確かめてコミットします。
+
+### 継続作業での経緯と対処
+
+- 2026-12-21 (継続案件 261219-porter-test-layout): 4 ファイルの表記の指摘 13 件を 0 件にしました。206 件が成功し、エビデンスの差分はコメントと見出しだけです。Windows と CI で成功しました。
