@@ -46,8 +46,8 @@
     - ✅ 4.6. BL-001 の記録件数、破棄理由、本文と通知の確認の追加 (`potrRecvThreadTest/potrRecvThreadTest.cc`、`threadRecvDispatchTest/threadRecvDispatchTest.cc`、`tracePointTest/tracePointTest.cc`)
     - ✅ 4.7. BL-002 の採用条件の単体テストの追加候補 (`threadRecvSessionTest/makefile`、`threadRecvSessionTest/makepart.mk`、`threadRecvSessionTest/threadRecvSessionTest.cc`)、配送と窓の回帰確認 (`threadRecvSlotTest/threadRecvSlotTest.cc`、`threadRecvWindowTest/threadRecvWindowRejectTest.cc`)
     - ✅ 4.8. `docs/functional-spec/trace.md`、`session.md`、`message.md` の要件の見直し、合意した条件の `docs/protocol.md` と `thread_recv_session.h` への反映
-    - 🔁️ 4.9. 実行が許可された段階での上記ディレクトリの局所ビルド、試験、内容のある `.warn` の確認、変更文書の機械整形 (Linux: 7 ディレクトリ 245 件が成功し、内容のある .warn なし。codex の作業を Claude Code が引き継いで点検の指摘 6 項目を直した。porter 72e4e11 でコミット。Windows は c-mod-sub-win で確認中、CI はルート 9b421f77) ← **CURRENT**
-    - ⏸️ 4.10. 記録と配送の結果の受入条件との照合、簡易 ADR (`261220-porter-session-state-reset-lightadr.md`) の最終確認
+    - ⚠️ 4.9. 実行が許可された段階での上記ディレクトリの局所ビルド、試験、内容のある `.warn` の確認、変更文書の機械整形 (Linux: 7 ディレクトリ 245 件が成功し、内容のある .warn なし。codex の作業を Claude Code が引き継いで点検の指摘 6 項目を直した。porter 72e4e11 でコミット。Windows は 7 ディレクトリとも Linux と同じ件数で全件成功し、警告 0、C4244 なし。未確認: CI (ルート 9b421f77)。確認方法: CI の結果と警告のまとめを見る)
+    - 🔁️ 4.10. 記録と配送の結果の受入条件との照合、簡易 ADR (`261220-porter-session-state-reset-lightadr.md`) の最終確認 ← **CURRENT**
     - ⏸️ 4.11. 残課題の整理と必要時の `261220-porter-session-state-reset-backlog.md` の再構築、対策元の 2 件の状態との照合
 - ⏸️ 5. 成果物の承認の受付 (第 3 ゲート)
     - ⏸️ 5.1. 成果物、検証結果、解消した課題と残課題の提示
@@ -147,6 +147,7 @@ Table: 案件開始と質問の作成時刻
 | 2026-12-20 09:45 | 最終仕様の作成 | codex が作成し、まとめ役が決定との一致を確かめ、決定と既存の規則から一意に決まる細部を補いました。第 2 ゲートの承認を依頼します |
 | 2026-12-20 09:51 | 第 2 ゲートの承認 | Tetsuo Honda が最終仕様を承認しました |
 | 2026-12-20 19:06 | 実装の記録 | 実装 (codex) と点検の指摘の手直し (Claude Code が引き継ぎ) を終え、porter 72e4e11 (ルート 87b7b643) でコミットした。4.1 から 4.8 を完了とし、4.9 の Windows の確認と CI を待つ |
+| 2026-12-20 19:18 | Windows の確認の完了 | Windows の 7 ディレクトリで全件成功 (threadRecvSessionTest 2、threadRecvSlotTest 5、tracePointTest 10、threadRecvDispatchTest 8、threadRecvWindowTest 28、potrRecvThreadTest 24、potrFlowControlTest 168)。警告 0、make clean 後の git status は空。残りは CI |
 
 ## 反映と検証の記録
 
