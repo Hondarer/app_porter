@@ -158,34 +158,19 @@ prod/cbin/porter-test sender prod/sample-config/porter-services.jsonc 1001
 
 ## API 仕様書
 
-### Doxygen
-
 <!-- docsfw の仕上がりパスに対する相対リンク。この Markdown からの相対パスではないことに注意 -->
 
 生成前またはリンク先を参照できない場合は、[Doxygen の生成入口](../prod/README.md) と [doxyfw の生成手順](../../../framework/doxyfw/docs/makefile-usage.md) を参照してください。
 
-- [porter (public)](../../../doxygen/porter_public/index.html)
-    - [公開 API (porter)](../../../doxygen/porter_public/group__PORTER__PUBLIC__API.html)
-
-### 単一ファイル版
-
-- [porter (public)](doxybook2_public/README.md)
-    - [公開 API (porter)](doxybook2_public/Modules/group__PORTER__PUBLIC__API.md)
+- [porter (public) の Doxygen](../../../doxygen/porter_public/index.html)
+- [porter (public) の単一ファイル版](doxybook2_public/README.md)
 
 ## モジュール仕様書
 
-### Doxygen
-
 <!-- docsfw の仕上がりパスに対する相対リンク。この Markdown からの相対パスではないことに注意 -->
 
-- [porter (internal)](../../../doxygen/porter_internal/index.html)
-    - [ファイルの一覧](../../../doxygen/porter_internal/files.html)
-
-### 単一ファイル版
-
-- [porter (internal)](doxybook2_internal/README.md)
-    - [ファイルの一覧](doxybook2_internal/Files/README.md)
-    - [カテゴリの一覧](doxybook2_internal/Modules/README.md)
+- [porter (internal) の Doxygen](../../../doxygen/porter_internal/index.html)
+- [porter (internal) の単一ファイル版](doxybook2_internal/README.md)
 
 ## 文書一覧
 
