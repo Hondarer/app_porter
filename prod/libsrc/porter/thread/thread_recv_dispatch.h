@@ -23,21 +23,26 @@
 #include "thread_recv_slot.h"
 
 /**
- *  @brief          構成済みスロットへ FIN / NACK / REJECT / DATA / PING を振り分けます。
+ *  @brief          構成済みスロットへ FIN / NACK / REJECT / FLOW_CONTROL / DATA / PING を振り分けます。
  *  @param[in,out]  slot            構成済みの受信状態ビュー。NULL は許可しません。
  *  @param[in,out]  pkt             認証済みパケット。NULL は許可しません。
  *  @param[in]      path_idx        受信した経路番号。
  *  @param[in]      sender          受信した送信元アドレス。NULL は許可しません。
+ *  @param[in]      wire            受信したデータグラムの先頭。NULL は許可しません。所有権は移動しません。
+ *  @param[in]      wire_size       受信したデータグラムの長さ [byte]。
  *  @return         PING、REJECT、または受信通知キューの容量超過によって双方向 UDP の経路受信状態が変化した場合は 1、
  *                  それ以外は 0 を返します。
  *  @note           戻り値は状態変化の真偽値であり、共通結果コードと混用しません。
+ *                  この関数は、受信したデータグラムごとに受信記録を 1 件残します。
+ *                  セッションの採用を拒否した場合は POTR_TRACE_DISCARD_SESSION、
+ *                  それ以外は POTR_TRACE_RESULT_OK を記録します。呼び出し側では記録しないでください。
  *                  1:1 の FIN はセッション採用後に処理します。N:1 の FIN は採用せずに処理します。
  *                  NACK 再送は N:1 のみ行います。1:1 の NACK は呼び出し側の送信者処理が担当します。
  *                  戻り値 1 のときは、peers_mutex を解放してから thread_recv_wake_udp_interrupt_ping() を呼んでください。
  *                  所有権は移動しません。N:1 では peers_mutex 保護下で呼び出してください。
  */
 int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int path_idx,
-                                const cplat_ipv4_endpoint *sender);
+                                const cplat_ipv4_endpoint *sender, const uint8_t *wire, size_t wire_size);
 
 /**
  * @brief PING ペイロードの経路受信状態を取り込みます。

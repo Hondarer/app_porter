@@ -11,6 +11,10 @@
 #include <porter/porter_result.h>
 #include <porter/protocol/packet_seal.h>
 #include "thread_recv_dispatch.h"
+#include <cplat/compress/compress.h>
+#include <porter/potr_notify.h>
+#include <porter/potr_path_event.h>
+#include <string>
 #include <array>
 #include <cstring>
 #include <set>
@@ -27,6 +31,8 @@ TEST(threadRecvDispatchTest, piggyback_dispatch_accepts_only_adopted_session_dat
     potr_context ctx = {};
     thread_recv_slot slot = {};
     cplat_ipv4_endpoint sender = {};
+    uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
     potr_packet stale_pkt = {};
     potr_packet adopted_pkt = {};
     uint8_t payload[8] = {};
@@ -40,27 +46,7 @@ TEST(threadRecvDispatchTest, piggyback_dispatch_accepts_only_adopted_session_dat
     ctx.peer_session_ts.tv_nsec = 100;
     // [状態確認] - 採用中のセッション (ts=500.100, id=200) と受信ウィンドウを用意できること。
     ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.recv_window, 0U, 16U, 128U));
-    slot.ctx = &ctx;
-    slot.peer = nullptr;
-    slot.peer_id = POTR_PEER_NA;
-    slot.peer_session_known = &ctx.peer_session_known;
-    slot.peer_session_id = &ctx.peer_session_id;
-    slot.peer_session_ts = &ctx.peer_session_ts;
-    slot.recv_window = &ctx.recv_window;
-    slot.dest_addr = ctx.dest_addr;
-    slot.reorder_pending = &ctx.reorder_pending;
-    slot.reorder_nack_num = &ctx.reorder_nack_num;
-    slot.reorder_deadline = &ctx.reorder_deadline;
-    slot.pending_fin = &ctx.pending_fin;
-    slot.fin_target_seq = &ctx.fin_target_seq;
-    slot.frag_buf = ctx.frag_buf;
-    slot.frag_buf_size = &ctx.frag_buf_size;
-    slot.frag_count = &ctx.frag_count;
-    slot.frag_compressed = &ctx.frag_compressed;
-    slot.path_ping_state = ctx.path_ping_state;
-    slot.remote_path_ping_state = ctx.remote_path_ping_state;
-    slot.last_recv_at = &ctx.last_recv_at;
-    slot.path_last_recv_at = ctx.path_last_recv_at;
+    thread_recv_slot_init_ctx(&slot, &ctx);
     stale_pkt.flags = (uint16_t)(POTR_FLAG_DATA | POTR_FLAG_SEND_LIMIT);
     stale_pkt.session_tv_sec = 400;
     stale_pkt.session_tv_nsec = 0;
@@ -76,17 +62,27 @@ TEST(threadRecvDispatchTest, piggyback_dispatch_accepts_only_adopted_session_dat
     adopted_pkt.ack_num = 77U;
     // [状態] - 旧セッションの DATA (ack_num=999) と採用中セッションの DATA (ack_num=77) を用意する。
     // Pre-Assert
-    // [Pre-Assert確認_正常系] - 旧セッションの DATA では相乗り受理処理を呼び出さないこと。
+    InSequence order;
+    // [Pre-Assert確認_異常系] - potr_internal_trace_point_record_recv() が &ctx、0、wire、sizeof(wire)、&stale_pkt、&sender、POTR_TRACE_DISCARD_SESSION を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire), &stale_pkt, &sender,
+                                                                   POTR_TRACE_DISCARD_SESSION))
+        .Times(1);
+    // [Pre-Assert確認_正常系] - &ctx、nullptr、&stale_pkt を指定した potr_internal_flow_control_on_peer_packet() の呼び出しがないこと。
     EXPECT_CALL(mock_porter, potr_internal_flow_control_on_peer_packet(&ctx, nullptr, &stale_pkt)).Times(0);
-    // [Pre-Assert確認_正常系] - 採用中セッションの DATA だけで相乗り受理処理を呼び出すこと。
+    // [Pre-Assert確認_正常系] - potr_internal_trace_point_record_recv() が &ctx、0、wire、sizeof(wire)、&adopted_pkt、&sender、POTR_TRACE_RESULT_OK を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire), &adopted_pkt, &sender,
+                                                                   POTR_TRACE_RESULT_OK))
+        .Times(1);
+    // [Pre-Assert確認_正常系] - potr_internal_flow_control_on_peer_packet() が &ctx、nullptr、&adopted_pkt を指定して 1 回呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_flow_control_on_peer_packet(&ctx, nullptr, &adopted_pkt)).Times(1);
     // Act
-    int ret_stale = thread_recv_dispatch_packet(&slot, &stale_pkt, 0, &sender);
-    int ret_adopted = thread_recv_dispatch_packet(&slot, &adopted_pkt, 0, &sender);
+    int ret_stale = thread_recv_dispatch_packet(&slot, &stale_pkt, 0, &sender, wire, sizeof(wire));
+    int ret_adopted = thread_recv_dispatch_packet(&slot, &adopted_pkt, 0, &sender, wire, sizeof(wire));
     // [手順] - 旧セッションと採用中セッションの相乗り DATA を順に振り分ける。
     // Assert
-    EXPECT_EQ(0, ret_stale);   // [確認_正常系] - 旧セッションの DATA の振り分けが正常終了すること。
-    EXPECT_EQ(0, ret_adopted); // [確認_正常系] - 採用中セッションの DATA の振り分けが正常終了すること。
+    EXPECT_EQ(0, ret_stale); // [確認_正常系] - 旧 DATA の thread_recv_dispatch_packet() の戻り値が 0 であること。
+    EXPECT_EQ(0,
+              ret_adopted); // [確認_正常系] - 採用中の DATA の thread_recv_dispatch_packet() の戻り値が 0 であること。
     // Cleanup
     potr_internal_window_dispose(&ctx.recv_window);
 }
@@ -100,6 +96,8 @@ TEST(threadRecvDispatchTest, ping_adoption_triggers_initial_flow_control_notific
     potr_context ctx = {};
     thread_recv_slot slot = {};
     cplat_ipv4_endpoint sender = {};
+    uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
     potr_packet ping_pkt = {};
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx.role = POTR_ROLE_RECEIVER;
@@ -108,27 +106,7 @@ TEST(threadRecvDispatchTest, ping_adoption_triggers_initial_flow_control_notific
     ctx.peer_session_known = 0;
     // [状態確認] - 未採用状態 (peer_session_known=0) と受信ウィンドウを用意できること。
     ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.recv_window, 0U, 64U, 128U));
-    slot.ctx = &ctx;
-    slot.peer = nullptr;
-    slot.peer_id = POTR_PEER_NA;
-    slot.peer_session_known = &ctx.peer_session_known;
-    slot.peer_session_id = &ctx.peer_session_id;
-    slot.peer_session_ts = &ctx.peer_session_ts;
-    slot.recv_window = &ctx.recv_window;
-    slot.dest_addr = ctx.dest_addr;
-    slot.reorder_pending = &ctx.reorder_pending;
-    slot.reorder_nack_num = &ctx.reorder_nack_num;
-    slot.reorder_deadline = &ctx.reorder_deadline;
-    slot.pending_fin = &ctx.pending_fin;
-    slot.fin_target_seq = &ctx.fin_target_seq;
-    slot.frag_buf = ctx.frag_buf;
-    slot.frag_buf_size = &ctx.frag_buf_size;
-    slot.frag_count = &ctx.frag_count;
-    slot.frag_compressed = &ctx.frag_compressed;
-    slot.path_ping_state = ctx.path_ping_state;
-    slot.remote_path_ping_state = ctx.remote_path_ping_state;
-    slot.last_recv_at = &ctx.last_recv_at;
-    slot.path_last_recv_at = ctx.path_last_recv_at;
+    thread_recv_slot_init_ctx(&slot, &ctx);
     // [状態] - 未採用の相手 (ts=600.200, id=300) から DATA より先に届く PING パケットを用意する。
     ping_pkt.flags = POTR_FLAG_PING;
     ping_pkt.session_tv_sec = 600;
@@ -147,28 +125,37 @@ TEST(threadRecvDispatchTest, ping_adoption_triggers_initial_flow_control_notific
         .WillByDefault(
             Return(0)); // [状態] - potr_internal_flow_control_refused() から 0 を返すように既定動作を設定する。
     // Pre-Assert
-    EXPECT_CALL(mock_porter,
-                potr_internal_flow_control_on_received(&ctx, POTR_PEER_NA, 300U, &ctx.peer_session_ts, 0U, 0, 0U))
-        .Times(2); // [Pre-Assert確認_正常系] - 2 回の PING で data_packet=0 の送出上限通知処理を行うこと。
+    InSequence order;
+    for (int i = 0; i < 2; ++i)
+    {
+        // [Pre-Assert確認_正常系 回数=2] - potr_internal_trace_point_record_recv() が &ctx、0、wire、sizeof(wire)、&ping_pkt、&sender、POTR_TRACE_RESULT_OK を指定して 1 回呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire), &ping_pkt, &sender,
+                                                                       POTR_TRACE_RESULT_OK))
+            .Times(1);
+        // [Pre-Assert確認_正常系 回数=2] - potr_internal_flow_control_on_received() が &ctx、POTR_PEER_NA、300U、&ctx.peer_session_ts、0U、0、0U を指定して 1 回呼び出されること。
+        EXPECT_CALL(mock_porter,
+                    potr_internal_flow_control_on_received(&ctx, POTR_PEER_NA, 300U, &ctx.peer_session_ts, 0U, 0, 0U))
+            .Times(1);
+    }
     // Act
-    int actual_ret = thread_recv_dispatch_packet(&slot, &ping_pkt, 0, &sender);
+    int actual_ret = thread_recv_dispatch_packet(&slot, &ping_pkt, 0, &sender, wire, sizeof(wire));
     // [手順] - DATA より先に PING を受信ディスパッチへ渡す。
     // Assert
-    EXPECT_EQ(1, actual_ret);             // [確認_正常系] - PING で経路状態が変わったことを返す。
-    EXPECT_EQ(1, ctx.peer_session_known); // [確認_正常系] - 新しい相手のセッションが採用されること。
-    EXPECT_EQ(300U, ctx.peer_session_id); // [確認_正常系] - 採用したセッション識別子が 300 であること。
-    // [確認_正常系] - PING 受信で path_ping_state[0] が NORMAL になること。
+    EXPECT_EQ(1, actual_ret); // [確認_正常系] - 初回の thread_recv_dispatch_packet() の戻り値が 1 であること。
+    EXPECT_EQ(1, ctx.peer_session_known); // [確認_正常系] - ctx.peer_session_known が 1 であること。
+    EXPECT_EQ(300U, ctx.peer_session_id); // [確認_正常系] - ctx.peer_session_id が 300U であること。
+    // [確認_正常系] - path_ping_state[0] を読み取った cplat_atomic_load_u8() の戻り値が POTR_PING_STATE_NORMAL であること。
     EXPECT_EQ(POTR_PING_STATE_NORMAL, cplat_atomic_load_u8(&ctx.path_ping_state[0], CPLAT_MEMORY_ORDER_RELAXED));
     // Arrange_2
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(Return(
             CPLAT_ERR_UNKNOWN)); // [状態] - cplat_monotonic_time_now() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
     // Act_2
-    const int fatal_ret = thread_recv_dispatch_packet(&slot, &ping_pkt, 0, &sender);
+    const int fatal_ret = thread_recv_dispatch_packet(&slot, &ping_pkt, 0, &sender, wire, sizeof(wire));
     // [手順] - 単調時計の失敗を発生させて、致命的エラー後に同じ PING を振り分ける。
     // Assert_2
-    EXPECT_EQ(0, fatal_ret); // [確認_異常系] - 致命的な PING 処理失敗を真偽値の 0 として返す。
-    // [確認_異常系] - 致命的な失敗を ctx.fatal_error へ設定する。
+    EXPECT_EQ(0, fatal_ret); // [確認_異常系] - 時計取得失敗時の thread_recv_dispatch_packet() の戻り値が 0 であること。
+    // [確認_異常系] - ctx.fatal_error を読み取った cplat_atomic_load_i32() の戻り値が POTR_ERR_IO であること。
     EXPECT_EQ(POTR_ERR_IO, cplat_atomic_load_i32(&ctx.fatal_error, CPLAT_MEMORY_ORDER_RELAXED));
     // Cleanup
     potr_internal_window_dispose(&ctx.recv_window);
@@ -211,4 +198,432 @@ TEST(threadRecvDispatchTest, udp_interrupt_ping_wake_targets_both_bidirectional_
     SUCCEED();
     delegate_real_cplat_condvar_dispose(ctx.health_wakeup[0]);
     delegate_real_cplat_local_lock_dispose(ctx.health_mutex[0]);
+}
+
+// 旧 PING と旧 FIN はセッション破棄、採用判定前のサービス側の拒否は OK として記録する。
+TEST(threadRecvDispatchTest, stale_ping_and_fin_and_refused_data)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    ctx.service.type = POTR_TYPE_MULTICAST;
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+    ctx.peer_session_known = 1;
+    ctx.peer_session_id = 2U;
+    thread_recv_slot slot = {};
+    thread_recv_slot_init_ctx(&slot, &ctx);
+    cplat_ipv4_endpoint sender = {};
+    uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+    potr_packet ping = {};
+    ping.flags = POTR_FLAG_PING;
+    ping.session_id = 1U;
+    potr_packet fin = ping;
+    fin.flags = POTR_FLAG_FIN;
+    potr_packet data = ping;
+    data.flags = POTR_FLAG_DATA;
+    data.session_id = 3U;
+    // [状態] - 既知の ID は 2 とし、ID 3 の DATA を流量制御で事前に拒否する。
+    ON_CALL(mock_porter, potr_internal_flow_control_refused(&ctx, _, 3U, _)).WillByDefault(Return(1));
+
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - thread_recv_fin_on_packet() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, thread_recv_fin_on_packet(_, _, _)).Times(0);
+    InSequence order;
+    // [Pre-Assert確認_異常系] - potr_internal_trace_point_record_recv() が &ctx、0、wire、sizeof(wire)、&ping、&sender、POTR_TRACE_DISCARD_SESSION を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire), &ping, &sender,
+                                                                   POTR_TRACE_DISCARD_SESSION))
+        .Times(1);
+    // [Pre-Assert確認_異常系] - potr_internal_trace_point_record_recv() が &ctx、0、wire、sizeof(wire)、&fin、&sender、POTR_TRACE_DISCARD_SESSION を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire), &fin, &sender,
+                                                                   POTR_TRACE_DISCARD_SESSION))
+        .Times(1);
+    // [Pre-Assert確認_正常系] - potr_internal_trace_point_record_recv() が &ctx、0、wire、sizeof(wire)、&data、&sender、POTR_TRACE_RESULT_OK を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire), &data, &sender,
+                                                                   POTR_TRACE_RESULT_OK))
+        .Times(1);
+
+    // Act
+    // [手順] - 旧 PING、旧 FIN、事前に拒否する DATA を順に振り分ける。
+    const int ping_change = thread_recv_dispatch_packet(&slot, &ping, 0, &sender, wire, sizeof(wire));
+    const int fin_change = thread_recv_dispatch_packet(&slot, &fin, 0, &sender, wire, sizeof(wire));
+    const int data_change = thread_recv_dispatch_packet(&slot, &data, 0, &sender, wire, sizeof(wire));
+
+    // Assert
+    EXPECT_EQ(0, ping_change); // [確認_異常系] - 旧 PING の thread_recv_dispatch_packet() の戻り値が 0 であること。
+    EXPECT_EQ(0, fin_change);  // [確認_異常系] - 旧 FIN の thread_recv_dispatch_packet() の戻り値が 0 であること。
+    EXPECT_EQ(0,
+              data_change); // [確認_異常系] - 拒否した DATA の thread_recv_dispatch_packet() の戻り値が 0 であること。
+    EXPECT_EQ(2U, ctx.peer_session_id); // [確認_正常系] - ctx.peer_session_id が 2 であること。
+}
+
+// 双方向 1 対 1 の送信者で、受信スレッドから渡された各パケットを 1 回だけ記録することの確認
+TEST(threadRecvDispatchTest, bidirectional_sender_records_each_control_packet_once)
+{
+    // Arrange
+    // [状態] - 追跡中の相手から FIN、配信済み通番の REJECT、PING、FLOW_CONTROL を受信する。
+    const uint16_t inputs[] = {POTR_FLAG_FIN, POTR_FLAG_REJECT, POTR_FLAG_PING, POTR_FLAG_FLOW_CONTROL};
+    for (const auto flags : inputs)
+    {
+        SCOPED_TRACE(flags);
+        NiceMock<Mock_cplat> mock_cplat;
+        NiceMock<Mock_porter> mock_porter;
+        potr_context ctx = {};
+        ctx.role = POTR_ROLE_SENDER;
+        ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
+        ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+        ctx.peer_session_known = 1;
+        ctx.peer_session_id = 42U;
+        ctx.n_path = 1;
+        ctx.global.window_size = 8U;
+        ctx.global.max_payload = 128U;
+        // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.recv_window, 1U, 8U, 128U));
+        // [状態確認] - potr_internal_callback_mutex_init() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_internal_callback_mutex_init(&ctx));
+        thread_recv_slot slot = {};
+        thread_recv_slot_init_ctx(&slot, &ctx);
+        cplat_ipv4_endpoint sender = {};
+        uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+        potr_packet pkt = {};
+        pkt.flags = flags;
+        pkt.session_id = 42U;
+        pkt.seq_num = 1U;
+        pkt.ack_num = 0U;
+        int expected_change = 0;
+        if (flags == POTR_FLAG_PING)
+        {
+            expected_change = 1;
+        }
+
+        // Pre-Assert
+        InSequence order;
+        // [Pre-Assert確認_正常系 回数=4] - potr_internal_trace_point_record_recv() が &ctx、0、wire、sizeof(wire)、&pkt、&sender、POTR_TRACE_RESULT_OK を指定して 1 回呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire), &pkt, &sender,
+                                                                       POTR_TRACE_RESULT_OK))
+            .Times(1);
+        if (flags == POTR_FLAG_FIN)
+        {
+            // [Pre-Assert確認_正常系] - thread_recv_fin_on_packet() が &slot、&pkt を指定して 1 回呼び出されること。
+            EXPECT_CALL(mock_porter, thread_recv_fin_on_packet(&slot, &pkt, _)).Times(1);
+        }
+        else if (flags == POTR_FLAG_FLOW_CONTROL)
+        {
+            // [Pre-Assert確認_正常系] - potr_internal_flow_control_on_packet() が &ctx、nullptr、&pkt を指定して 1 回呼び出されること。
+            EXPECT_CALL(mock_porter, potr_internal_flow_control_on_packet(&ctx, nullptr, &pkt)).Times(1);
+        }
+
+        // Act
+        // [手順] - サービス用のスロットへパケットを振り分ける。
+        const int changed = thread_recv_dispatch_packet(&slot, &pkt, 0, &sender, wire, sizeof(wire));
+
+        // Assert
+        // [確認_正常系 回数=4] - thread_recv_dispatch_packet() の戻り値が expected_change と一致すること。
+        EXPECT_EQ(expected_change, changed);
+
+        // Cleanup
+        potr_internal_window_dispose(&ctx.recv_window);
+        potr_internal_callback_mutex_dispose(&ctx);
+    }
+}
+
+// サービス用とピア用の FIN は、切断処理に入る前に 1 回だけ記録する。
+TEST(threadRecvDispatchTest, accepted_fin_is_recorded_before_fin_handling)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+    ctx.peer_session_known = 1;
+    ctx.peer_session_id = 42U;
+    potr_internal_peer_context peer = {};
+    peer.peer_session_known = 1;
+    peer.peer_session_id = 42U;
+    thread_recv_slot service_slot = {};
+    thread_recv_slot peer_slot = {};
+    thread_recv_slot_init_ctx(&service_slot, &ctx);
+    thread_recv_slot_init_peer(&peer_slot, &ctx, &peer);
+    cplat_ipv4_endpoint sender = {};
+    uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+    potr_packet fin = {};
+    fin.flags = POTR_FLAG_FIN;
+    fin.session_id = 42U;
+    // [状態] - 追跡中のセッションと一致する FIN を用意する。
+
+    // Pre-Assert
+    InSequence order;
+    for (auto *slot : {&service_slot, &peer_slot})
+    {
+        // [Pre-Assert確認_正常系 回数=2] - potr_internal_trace_point_record_recv() が &ctx、0、wire、sizeof(wire)、&fin、&sender、POTR_TRACE_RESULT_OK を指定して 1 回呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire), &fin, &sender,
+                                                                       POTR_TRACE_RESULT_OK))
+            .Times(1);
+        // [Pre-Assert確認_正常系 回数=2] - thread_recv_fin_on_packet() が slot、&fin を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - thread_recv_fin_on_packet() から THREAD_RECV_FIN_PENDING を返す。
+        EXPECT_CALL(mock_porter, thread_recv_fin_on_packet(slot, &fin, _)).WillOnce(Return(THREAD_RECV_FIN_PENDING));
+    }
+
+    // Act
+    // [手順] - 1 対 1 のサービス用スロットと N 対 1 のピア用スロットで FIN を処理する。
+    const int service_change = thread_recv_dispatch_packet(&service_slot, &fin, 0, &sender, wire, sizeof(wire));
+    ctx.service.type = POTR_TYPE_UNICAST_BIDIR_N1;
+    const int peer_change = thread_recv_dispatch_packet(&peer_slot, &fin, 0, &sender, wire, sizeof(wire));
+
+    // Assert
+    EXPECT_EQ(0,
+              service_change); // [確認_正常系] - サービス用の thread_recv_dispatch_packet() の戻り値が 0 であること。
+    EXPECT_EQ(0, peer_change); // [確認_正常系] - ピア用の thread_recv_dispatch_packet() の戻り値が 0 であること。
+}
+
+// N 対 1 で受信バッファーを再送に使う前に、受信した NACK を記録することの確認
+TEST(threadRecvDispatchTest, peer_nack_is_recorded_before_retransmission)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    potr_internal_peer_context peer = {};
+    uint8_t wire[POTR_PACKET_HEADER_SIZE + 128U] = {};
+    uint8_t plain[128] = {};
+    ctx.service.type = POTR_TYPE_UNICAST_BIDIR_N1;
+    ctx.is_multi_peer = 1;
+    ctx.n_path = 1;
+    ctx.sock[0] = static_cast<cplat_socket>(7);
+    ctx.service.path_group[0] = 1;
+    ctx.global.max_payload = sizeof(plain);
+    ctx.recv_buf = wire;
+    ctx.recv_crypto_buf = plain;
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+    peer.peer_id = 1U;
+    peer.dest_addr[0].address = cplat_hton32(0x7F000001U);
+    peer.dest_addr[0].port = cplat_hton16(5000U);
+    peer.path_logical_alive[0] = 1;
+    potr_internal_tx_session_init(&peer.tx_session);
+    // [状態確認] - potr_internal_callback_mutex_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_callback_mutex_init(&ctx));
+    // [状態確認] - delegate_real_cplat_local_lock_create() の戻り値が CPLAT_OK であること。
+    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&peer.send_window_mutex));
+    // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&peer.send_window, 0U, 4U, 128U));
+    thread_recv_slot slot = {};
+    thread_recv_slot_init_peer(&slot, &ctx, &peer);
+    const cplat_ipv4_endpoint sender = peer.dest_addr[0];
+    potr_packet data = {};
+    potr_internal_packet_session_hdr identity = {};
+    const uint8_t payload[] = {0, 0, 0, 0, 0, 1, 'C'};
+    // [状態確認] - potr_internal_packet_build_packed() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_packet_build_packed(&data, &identity, 0U, payload, sizeof(payload)));
+    // [状態確認] - potr_internal_window_send_push() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_send_push(&peer.send_window, &data));
+    potr_packet nack = {};
+    nack.flags = POTR_FLAG_NACK;
+    // [状態] - ピアの送信ウィンドウに保持した通番 0 の DATA に対する NACK を用意する。
+
+    // Pre-Assert
+    InSequence order;
+    // [Pre-Assert確認_正常系] - potr_internal_trace_point_record_recv() が &ctx、0、wire、POTR_PACKET_HEADER_SIZE、&nack、&sender、POTR_TRACE_RESULT_OK を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, POTR_PACKET_HEADER_SIZE, &nack,
+                                                                   &sender, POTR_TRACE_RESULT_OK))
+        .Times(1);
+    // [Pre-Assert確認_正常系] - potr_internal_udp_sendto() が &ctx、0、wire、&peer.dest_addr[0] を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - potr_internal_udp_sendto() から POTR_OK を返す。
+    EXPECT_CALL(mock_porter, potr_internal_udp_sendto(&ctx, 0, wire, _, &peer.dest_addr[0], _))
+        .WillOnce(Return(POTR_OK));
+    // [Pre-Assert確認_正常系] - potr_internal_trace_point_record_send() が &ctx、0、wire、&peer.dest_addr[0]、POTR_OK、1 を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_send(&ctx, 0, _, wire, _, &peer.dest_addr[0], POTR_OK, 1))
+        .Times(1);
+
+    // Act
+    // [手順] - 通番 0 の再送要求をピア用スロットで処理する。
+    const int changed = thread_recv_dispatch_packet(&slot, &nack, 0, &sender, wire, POTR_PACKET_HEADER_SIZE);
+
+    // Assert
+    EXPECT_EQ(0, changed); // [確認_正常系] - thread_recv_dispatch_packet() の戻り値が 0 であること。
+
+    // Cleanup
+    potr_internal_window_dispose(&peer.send_window);
+    delegate_real_cplat_local_lock_dispose(peer.send_window_mutex);
+    potr_internal_callback_mutex_dispose(&ctx);
+}
+
+// セッション採用から通知キューを経て届く DATA までを、入力列ごとに独立して照合する。
+TEST(threadRecvDispatchTest, multicast_delivery_across_sessions)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    enum scenario : size_t
+    {
+        replace_single,
+        replace_split,
+        continue_split,
+        interrupt_split,
+        earlier_time,
+        smaller_id
+    };
+    struct sample
+    {
+        scenario mode;
+        const char *body;
+        std::vector<int> expected_results;
+    };
+    const int ok = POTR_TRACE_RESULT_OK;
+    const int discarded = POTR_TRACE_DISCARD_SESSION;
+    const sample cases[] = {
+        {replace_single, "C", {ok, ok}},       {replace_split, "CD", {ok, ok, ok}},
+        {continue_split, "CD", {ok, ok}},      {interrupt_split, "CD", {ok, discarded, ok}},
+        {earlier_time, "B1", {ok, discarded}}, {smaller_id, "B1", {ok, discarded}},
+    };
+    static std::vector<std::string> delivered;
+    // [状態] - 接続中のマルチキャストで断片の 4 通りを圧縮ありとなしで試し、B1 の後の旧 A2 も 2 通り試す。
+    for (const auto &input : cases)
+    {
+        const auto mode = input.mode;
+        const std::string expected = input.body;
+        const auto &expected_results = input.expected_results;
+        for (const bool compressed : {false, true})
+        {
+            const bool stale_after = mode == earlier_time || mode == smaller_id;
+            if (stale_after && compressed)
+            {
+                continue;
+            }
+            SCOPED_TRACE(mode);
+            SCOPED_TRACE(compressed);
+            delivered.clear();
+            potr_context ctx = {};
+            ctx.role = POTR_ROLE_RECEIVER;
+            ctx.service.type = POTR_TYPE_MULTICAST;
+            ctx.n_path = 1;
+            ctx.global.window_size = 8U;
+            ctx.global.max_payload = 128U;
+            ctx.global.max_message_size = 128U;
+            uint8_t fragments[128] = {};
+            uint8_t expanded[128] = {};
+            ctx.frag_buf = fragments;
+            ctx.recv_compress_buf = expanded;
+            ctx.compress_buf_size = sizeof(expanded);
+            ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+            ctx.callback = [](int64_t, potr_peer_id, potr_event event, const void *body, size_t body_size)
+            {
+                if (event == POTR_EVENT_DATA)
+                {
+                    delivered.emplace_back(static_cast<const char *>(body), body_size);
+                }
+            };
+            ctx.path_logical_alive[0] = 1;
+            cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
+            cplat_atomic_store_u8(&ctx.path_ping_state[0], POTR_PING_STATE_NORMAL, CPLAT_MEMORY_ORDER_RELEASE);
+            thread_recv_slot slot = {};
+            thread_recv_slot_init_ctx(&slot, &ctx);
+            cplat_ipv4_endpoint sender = {};
+            std::vector<uint8_t> payload(expected.begin(), expected.end());
+            if (compressed)
+            {
+                payload.resize(96U);
+                size_t compressed_size = payload.size();
+                // [状態確認] - cplat_compress() の戻り値が CPLAT_OK であること。
+                ASSERT_EQ(CPLAT_OK,
+                          cplat_compress(payload.data(), &compressed_size,
+                                         reinterpret_cast<const uint8_t *>(expected.data()), expected.size()));
+                payload.resize(compressed_size);
+            }
+            // [状態確認] - potr_internal_callback_mutex_init() の戻り値が POTR_OK であること。
+            ASSERT_EQ(POTR_OK, potr_internal_callback_mutex_init(&ctx));
+            // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+            ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.recv_window, 0U, 8U, 128U));
+            // [状態確認] - potr_internal_notify_start() の戻り値が POTR_OK であること。
+            ASSERT_EQ(POTR_OK, potr_internal_notify_start(&ctx));
+            std::vector<int> results;
+            int admissions = 0;
+            // [状態] - 記録結果を順に保存する。
+            ON_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _))
+                .WillByDefault(WithArg<6>([&](int result) { results.push_back(result); }));
+            // [状態] - 通知キューへの登録を許可して回数を数える。
+            ON_CALL(mock_porter, potr_internal_flow_control_admit(_, _, _, _, _))
+                .WillByDefault(
+                    [&](auto...)
+                    {
+                        ++admissions;
+                        return POTR_OK;
+                    });
+            auto dispatch = [&](uint32_t id, uint32_t seq, uint16_t flags, const uint8_t *body, size_t body_size)
+            {
+                uint8_t wire[POTR_PACKET_HEADER_SIZE + 128U] = {};
+                uint8_t *elem = wire + POTR_PACKET_HEADER_SIZE;
+                const uint16_t net_flags = cplat_hton16(flags);
+                const uint32_t net_length = cplat_hton32(static_cast<uint32_t>(body_size));
+                std::memcpy(elem, &net_flags, sizeof(net_flags));
+                std::memcpy(elem + POTR_ELEM_HDR_PLEN_OFF, &net_length, sizeof(net_length));
+                std::memcpy(elem + POTR_PAYLOAD_ELEM_HDR_SIZE, body, body_size);
+                potr_packet pkt = {};
+                pkt.flags = POTR_FLAG_DATA;
+                pkt.session_id = id;
+                pkt.session_tv_sec = 100;
+                if (mode == earlier_time && id == 1U)
+                {
+                    pkt.session_tv_sec = 99;
+                }
+                pkt.seq_num = seq;
+                pkt.payload = elem;
+                pkt.payload_size = static_cast<uint16_t>(POTR_PAYLOAD_ELEM_HDR_SIZE + body_size);
+                thread_recv_dispatch_packet(&slot, &pkt, 0, &sender, wire, POTR_PACKET_HEADER_SIZE + pkt.payload_size);
+            };
+
+            const uint8_t old[] = {'A', 'B'};
+            const uint8_t stale[] = {'A', '2'};
+            const uint16_t compression = static_cast<uint16_t>(compressed ? POTR_FLAG_COMPRESSED : 0U);
+            const uint16_t old_flags =
+                static_cast<uint16_t>(POTR_FLAG_MORE_FRAG | (compressed ? 0U : POTR_FLAG_COMPRESSED));
+            size_t offset = 0U;
+            uint32_t final_seq = 0U;
+            if (!stale_after && mode != replace_single)
+            {
+                offset = payload.size() / 2U;
+                final_seq = 1U;
+            }
+            const uint16_t final_flags = static_cast<uint16_t>(offset == 0U ? compression : 0U);
+
+            // Pre-Assert
+
+            // Act
+            if (mode == replace_single || mode == replace_split)
+            {
+                // [手順] - 更新前の未完の AB は、更新後と逆の圧縮フラグで受信する。
+                dispatch(1U, 0U, old_flags, old, sizeof(old));
+            }
+            if (offset != 0U)
+            {
+                // [手順] - CD の先頭断片を受信し、旧入力を挟む場合は A2 を続けて受信する。
+                dispatch(2U, 0U, static_cast<uint16_t>(POTR_FLAG_MORE_FRAG | compression), payload.data(), offset);
+                if (mode == interrupt_split)
+                {
+                    dispatch(1U, 1U, 0U, stale, sizeof(stale));
+                }
+            }
+            const int before_completion = admissions;
+            // [手順] - 単発の C、最終断片、または B1 を受信する。B1 の後には旧 A2 を入力する。
+            dispatch(2U, final_seq, final_flags, payload.data() + offset, payload.size() - offset);
+            if (stale_after)
+            {
+                dispatch(1U, 1U, 0U, stale, sizeof(stale));
+            }
+            potr_internal_notify_stop(&ctx); // [手順] - 登録済みの通知の配送を待つ。
+
+            // Assert
+            // [確認_正常系 回数=10] - before_completion が 0 であること。
+            EXPECT_EQ(0, before_completion);
+            EXPECT_EQ(1, admissions); // [確認_正常系 回数=10] - admissions が 1 であること。
+            // [確認_正常系 回数=10] - results が expected_results と一致すること。
+            EXPECT_EQ(expected_results, results);
+            // [確認_正常系 回数=10] - delivered が expected だけを含む配列と一致すること。
+            EXPECT_EQ(std::vector<std::string>{expected}, delivered);
+
+            // Cleanup
+            potr_internal_window_dispose(&ctx.recv_window);
+            potr_internal_callback_mutex_dispose(&ctx);
+        }
+    }
 }

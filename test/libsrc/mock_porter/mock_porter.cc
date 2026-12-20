@@ -198,7 +198,7 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, thread_recv_check_src_addr(_, _)).WillByDefault(Return(0));
     ON_CALL(*this, thread_recv_disconnect_peer_all_paths(_, _)).WillByDefault(Return());
     ON_CALL(*this, thread_recv_disconnect_service_all_paths(_)).WillByDefault(Return());
-    ON_CALL(*this, thread_recv_dispatch_packet(_, _, _, _)).WillByDefault(Return(0));
+    ON_CALL(*this, thread_recv_dispatch_packet(_, _, _, _, _, _)).WillByDefault(Return(0));
     ON_CALL(*this, thread_recv_fin_fire(_, _)).WillByDefault(Return());
     ON_CALL(*this, thread_recv_fin_on_ack(_, _)).WillByDefault(Return());
     ON_CALL(*this, thread_recv_fin_on_packet(_, _, _)).WillByDefault(Return(THREAD_RECV_FIN_IGNORED));

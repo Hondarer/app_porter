@@ -207,9 +207,10 @@ TEST_F(TracePointTest, Send_MarksRetransmitOnlyForData)
     memcpy(data_wire, wire, wire_size);
     data_wire_size = wire_size;
     data_plain = plain;
-    ASSERT_EQ(POTR_OK,
-              potr_internal_packet_build_nack(&plain, &shdr, 3U)); // [状態] - 通番 3 を要求する NACK を組み立てる。
-    seal(false);                                                   // [状態] - NACK を封緘する。
+    // [状態] - 通番 3 を要求する NACK を組み立てる。
+    // [状態確認] - potr_internal_packet_build_nack() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_packet_build_nack(&plain, &shdr, 3U));
+    seal(false); // [状態] - NACK を封緘する。
 
     // Pre-Assert
 
@@ -323,8 +324,12 @@ TEST_F(TracePointTest, Recv_AcceptedRecordCarriesIdentityAndOpenedBody)
     potr_packet parsed;
     seal_data(5U, true); // [状態] - 通番 5 の DATA を、暗号化して封緘する (受信した入力とする)。
     std::vector<uint8_t> cipher(wire + POTR_PACKET_HEADER_SIZE, wire + wire_size);
-    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&parsed, wire, wire_size));                  // [状態] - 解析する。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_open(&parsed, wire, key, opened, sizeof(opened))); // [状態] - 開封する。
+    // [状態] - 解析する。
+    // [状態確認] - potr_internal_packet_parse() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&parsed, wire, wire_size));
+    // [状態] - 開封する。
+    // [状態確認] - potr_internal_packet_open() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_packet_open(&parsed, wire, key, opened, sizeof(opened)));
 
     // Pre-Assert
 
@@ -367,7 +372,9 @@ TEST_F(TracePointTest, Recv_DiscardedRecordKeepsReasonWithoutBody)
     potr_packet parsed;
     capture.plaintext = 1; // [状態] - 平文で記録する指定がある状態にする。
     seal_data(9U, true);   // [状態] - 通番 9 の DATA を、暗号化して封緘する (受信した入力とする)。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&parsed, wire, wire_size)); // [状態] - 解析する (開封はしない)。
+    // [状態] - 解析する (開封はしない)。
+    // [状態確認] - potr_internal_packet_parse() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&parsed, wire, wire_size));
 
     // Pre-Assert
 
@@ -391,6 +398,41 @@ TEST_F(TracePointTest, Recv_DiscardedRecordKeepsReasonWithoutBody)
     // [確認_異常系] - 破棄した入力に、平文の印が付かないこと。
     EXPECT_EQ(0U, records[0].record.record_flags & POTR_TRACE_RECORD_FLAG_BODY_PLAINTEXT);
     EXPECT_EQ(9U, records[0].record.seq_num); // [確認_正常系] - 解析できた入力のパケット通番 (9) が残ること。
+}
+
+// 旧セッションの DATA は開封後も識別情報と破棄理由だけを残すことの確認
+TEST_F(TracePointTest, Recv_DiscardedSessionKeepsIdentityWithoutBody)
+{
+    // Arrange
+    cplat_ipv4_endpoint endpoint = endpoint_of(20U, 49002U);
+    uint8_t opened[256];
+    potr_packet parsed = {};
+    capture.plaintext = 1;
+    seal_data(9U, true); // [状態] - 本文を平文で記録する設定で、暗号化した DATA を用意する。
+    // [状態確認] - potr_internal_packet_parse() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&parsed, wire, wire_size));
+    // [状態確認] - potr_internal_packet_open() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_packet_open(&parsed, wire, key, opened, sizeof(opened)));
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 開封した DATA を旧セッションとして破棄した結果を記録する。
+    potr_internal_trace_point_recv(ctx, 0, wire, wire_size, &parsed, &endpoint, POTR_TRACE_DISCARD_SESSION);
+
+    // Assert
+    ASSERT_EQ(1U, records.size()); // [確認_異常系] - records.size() の戻り値が 1 であること。
+    const auto &record = records[0].record;
+    // [確認_異常系] - record.result が POTR_TRACE_DISCARD_SESSION であること。
+    EXPECT_EQ(POTR_TRACE_DISCARD_SESSION, record.result);
+    // [確認_異常系] - record.valid_fields & POTR_TRACE_RECORD_VALID_SESSION が 0 以外であること。
+    EXPECT_NE(0U, record.valid_fields & POTR_TRACE_RECORD_VALID_SESSION);
+    EXPECT_EQ(1700000000, record.session_utc_sec); // [確認_異常系] - record.session_utc_sec が 1700000000 であること。
+    EXPECT_EQ(123456789, record.session_utc_nsec); // [確認_異常系] - record.session_utc_nsec が 123456789 であること。
+    EXPECT_EQ(0x11223344U, record.session_id);     // [確認_異常系] - record.session_id が 0x11223344U であること。
+    EXPECT_EQ(POTR_TRACE_BODY_KIND_NONE,
+              record.body_kind);          // [確認_異常系] - record.body_kind が POTR_TRACE_BODY_KIND_NONE であること。
+    EXPECT_TRUE(records[0].body.empty()); // [確認_異常系] - records[0].body.empty() の戻り値が true であること。
 }
 
 // 解析できなかった入力では、読み取れない項目を有効にしないことを確認する。
@@ -429,12 +471,12 @@ TEST_F(TracePointTest, NotRecording_PassesNothingToRecorder)
     // Arrange
     cplat_ipv4_endpoint endpoint = endpoint_of(10U, 49001U);
     seal_data(1U, false); // [状態] - 通番 1 の DATA を封緘する。
-    // [状態] - potr_internal_trace_recorder_record() が呼ばれないことを期待する。
-    EXPECT_CALL(mock_porter, potr_internal_trace_recorder_record(_, _)).Times(0);
-    // [状態] - recorder があり、記録していない間の設定の取得が 2 回 (送信と受信) だけであることを期待する。
-    EXPECT_CALL(mock_porter, potr_internal_trace_recorder_get_capture(_, _)).Times(2);
 
     // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_trace_recorder_record() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, potr_internal_trace_recorder_record(_, _)).Times(0);
+    // [Pre-Assert確認_正常系] - potr_internal_trace_recorder_get_capture() が 2 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_trace_recorder_get_capture(_, _)).Times(2);
 
     // Act
     capture.recording = 0; // [手順] - recorder が記録を受け付けていない状態で、送信と受信の記録点を呼び出す。
@@ -446,7 +488,7 @@ TEST_F(TracePointTest, NotRecording_PassesNothingToRecorder)
     potr_internal_trace_point_recv(ctx, 0, wire, wire_size, nullptr, &endpoint, POTR_TRACE_DISCARD_MALFORMED);
 
     // Assert
-    EXPECT_TRUE(records.empty()); // [確認_正常系] - recorder へ 1 件も渡されないこと。
+    EXPECT_TRUE(records.empty()); // [確認_正常系] - records.empty() の戻り値が true であること。
 }
 
 // TCP の記録点が、接続の相手として保持したエンドポイントを使うことを確認する。

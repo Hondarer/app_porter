@@ -22,6 +22,7 @@
 #include <porter/potr_context.h>
 #include <porter/infra/potr_trace.h>
 #include <porter/thread/potr_health_thread.h>
+#include <porter/trace/trace_point.h>
 
 #include "thread_recv_dispatch.h"
 #include "thread_recv_fin.h"
@@ -29,7 +30,8 @@
 #include "thread_recv_session.h"
 #include "thread_recv_window.h"
 
-static int dispatch_fin(thread_recv_slot *slot, const potr_packet *pkt);
+static int dispatch_fin(thread_recv_slot *slot, const potr_packet *pkt, int path_idx, const cplat_ipv4_endpoint *sender,
+                        const uint8_t *wire, size_t wire_size);
 static int dispatch_ping(thread_recv_slot *slot, const potr_packet *pkt, int path_idx);
 
 /* Doxygen コメントは、宣言に記載 */
@@ -51,8 +53,7 @@ void thread_recv_apply_remote_path_ping_state(uint8_t *dst, const uint8_t *src, 
 
 void thread_recv_wake_udp_interrupt_ping(potr_context *ctx, int state_changed)
 {
-    if (state_changed != 0 &&
-        is_bidirectional_udp_type(ctx->service.type))
+    if (state_changed != 0 && is_bidirectional_udp_type(ctx->service.type))
     {
         potr_internal_health_thread_wake(ctx);
     }
@@ -61,18 +62,20 @@ void thread_recv_wake_udp_interrupt_ping(potr_context *ctx, int state_changed)
 /* Doxygen コメントは、宣言に記載 */
 
 int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int path_idx,
-                                const cplat_ipv4_endpoint *sender)
+                                const cplat_ipv4_endpoint *sender, const uint8_t *wire, size_t wire_size)
 {
     potr_context *ctx = slot->ctx;
     int state_changed = 0;
 
     if ((pkt->flags & POTR_FLAG_FIN) != 0)
     {
-        return dispatch_fin(slot, pkt);
+        return dispatch_fin(slot, pkt, path_idx, sender, wire, wire_size);
     }
 
     if ((pkt->flags & POTR_FLAG_NACK) != 0)
     {
+        potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
+
         if (slot->peer != NULL)
         {
             potr_internal_flow_control_on_peer_packet(ctx, slot->peer, pkt);
@@ -84,12 +87,14 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
 
     if ((pkt->flags & POTR_FLAG_REJECT) != 0)
     {
-        return thread_recv_window_on_reject(slot, pkt, path_idx, sender);
+        return thread_recv_window_on_reject(slot, pkt, path_idx, sender, wire, wire_size);
     }
 
     if ((pkt->flags & POTR_FLAG_FLOW_CONTROL) != 0)
     {
         cplat_utc_time pkt_session_ts;
+
+        potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
 
         /*
          * 追跡中の相手セッションからの要求と解除、および multicast と broadcast の送信者からの監視対象の一覧だけを反映する。
@@ -110,6 +115,8 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
 
     if ((pkt->flags & (POTR_FLAG_DATA | POTR_FLAG_PING)) == 0)
     {
+        potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
+
         return 0;
     }
 
@@ -124,6 +131,7 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
 
         if (potr_internal_flow_control_refused(ctx, slot->peer_id, pkt->session_id, &pkt_session_ts) != 0)
         {
+            potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
             return 0;
         }
     }
@@ -136,9 +144,12 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
 
         if (thread_recv_session_adopt(slot, pkt) == 0)
         {
+            potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender,
+                                           (int)POTR_TRACE_DISCARD_SESSION);
             return 0;
         }
 
+        potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
         adopted_new_session = (slot->peer == NULL && (was_known == 0 || *slot->peer_session_id != prev_session_id ||
                                                       slot->peer_session_ts->tv_sec != prev_session_ts.tv_sec ||
                                                       slot->peer_session_ts->tv_nsec != prev_session_ts.tv_nsec));
@@ -239,7 +250,8 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
  * FIN パケットを受信した際のセッション採用判定、pending 判定、切断発火を行う。
  * FIN による経路状態の変化では割り込み PING を要求しないため 0 を返す。
  */
-static int dispatch_fin(thread_recv_slot *slot, const potr_packet *pkt)
+static int dispatch_fin(thread_recv_slot *slot, const potr_packet *pkt, int path_idx, const cplat_ipv4_endpoint *sender,
+                        const uint8_t *wire, size_t wire_size)
 {
     potr_context *ctx = slot->ctx;
     uint32_t fin_target_seq = 0U;
@@ -249,10 +261,13 @@ static int dispatch_fin(thread_recv_slot *slot, const potr_packet *pkt)
     {
         if (thread_recv_session_adopt(slot, pkt) == 0)
         {
+            potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender,
+                                           (int)POTR_TRACE_DISCARD_SESSION);
             return 0;
         }
     }
 
+    potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
     POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
                "recv[service_id=%" PRId64 "]: peer=%u FIN received (fin_target_seq=%u recv_next=%u)",
                ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)pkt->ack_num,

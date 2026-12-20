@@ -257,3 +257,51 @@ TEST(threadRecvSlotTest, fragmented_compressed_message_one_over_max_message_size
     // Assert
     // [確認_異常系] - Pre-Assert の Times(0) を満たし DATA コールバックを呼ばないこと。
 }
+
+// 非圧縮の先頭断片では通知せず、最終断片の受信時に結合結果だけを通知することの確認
+TEST(threadRecvSlotTest, plain_fragments_deliver_once_on_completion)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    uint8_t buffer[8] = {};
+    ctx.frag_buf = buffer;
+    ctx.global.max_message_size = sizeof(buffer);
+    ctx.callback = dummy_callback;
+    cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
+    thread_recv_slot slot = {};
+    thread_recv_slot_init_ctx(&slot, &ctx);
+    uint8_t data[] = {'C', 'D'};
+    potr_packet first = {};
+    first.payload = data;
+    first.payload_size = 1U;
+    first.flags = POTR_FLAG_MORE_FRAG;
+    potr_packet last = {};
+    last.payload = data + 1;
+    last.payload_size = 1U;
+    // [状態] - 接続中のスロットに対して非圧縮の断片 C と D を用意する。
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_callback_emit() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, potr_internal_callback_emit(_, _, _, _, _)).Times(0);
+
+    // Act
+    thread_recv_slot_deliver_payload_elem(&slot, &first); // [手順] - 先頭断片 C を渡す。
+
+    // Assert
+    EXPECT_EQ(1U, ctx.frag_count); // [確認_正常系] - ctx.frag_count が 1 であること。
+
+    // Pre-Assert_2
+    // [Pre-Assert確認_正常系] - potr_internal_callback_emit() が &ctx、POTR_PEER_NA、POTR_EVENT_DATA、先頭 2 バイトが "CD" の本文、2U を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_callback_emit(
+                                 &ctx, POTR_PEER_NA, POTR_EVENT_DATA,
+                                 Truly([](const void *body) { return std::memcmp(body, "CD", 2U) == 0; }), 2U))
+        .Times(1);
+
+    // Act_2
+    thread_recv_slot_deliver_payload_elem(&slot, &last); // [手順] - 最終断片 D を渡す。
+
+    // Assert_2
+    EXPECT_EQ(0U, ctx.frag_count); // [確認_正常系] - ctx.frag_count が 0 であること。
+}

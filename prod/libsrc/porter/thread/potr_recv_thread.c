@@ -97,7 +97,7 @@ static_assert(RECV_TCP_POLL_INTERVAL_MS > 0U, "porter: RECV_TCP_POLL_INTERVAL_MS
 static int check_service_replay(potr_context *ctx, const potr_packet *packet, const uint8_t *wire_header);
 static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t *wire_hdr, size_t wire_size,
                              const cplat_ipv4_endpoint *sender_addr, int path_idx);
-static int sender_handle_packet(thread_recv_slot *slot, const potr_packet *pkt);
+static void sender_handle_packet(thread_recv_slot *slot, const potr_packet *pkt);
 static void recv_thread_func(void *arg);
 static int tcp_recv_on_wait_timeout(potr_context *ctx, thread_recv_slot *svc_slot, int path_idx, int use_recv_timeout,
                                     int use_flow_tick);
@@ -287,7 +287,7 @@ static int check_service_replay(potr_context *ctx, const potr_packet *packet, co
 /*
  * N:1 モード: 受信パケットをピアごとにディスパッチして処理する。
  * wire_hdr は認証検証用の受信 wire 先頭 (ヘッダー部)、wire_size は受信したデータグラムの長さ。
- * 受信検証の結果が決まった時点 (破棄する直前、またはピアの処理へ渡す直前) に、通信記録へ 1 件渡す。
+ * 受信検証の結果が決まった時点 (破棄する直前、または振り分け先での判定後) に、通信記録へ 1 件渡す。
  */
 static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t *wire_hdr, size_t wire_size,
                              const cplat_ipv4_endpoint *sender_addr, int path_idx)
@@ -385,8 +385,6 @@ static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t 
         return;
     }
 
-    /* 受信検証を通過した。ピアの処理が返送や再送を送出する前に記録する。 */
-    potr_internal_trace_point_recv(ctx, path_idx, wire_hdr, wire_size, pkt, sender_addr, (int)POTR_TRACE_RESULT_OK);
     thread_recv_slot_init_peer(&peer_slot, ctx, peer);
 
     if (is_new_peer)
@@ -401,7 +399,7 @@ static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t 
     }
 
     {
-        int state_changed = thread_recv_dispatch_packet(&peer_slot, pkt, path_idx, sender_addr);
+        int state_changed = thread_recv_dispatch_packet(&peer_slot, pkt, path_idx, sender_addr, wire_hdr, wire_size);
 
         if (peer_slot.peer != NULL && peer_slot.peer->active &&
             cplat_atomic_load_i32(&peer_slot.peer->tx_session.exhausted, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
@@ -419,18 +417,14 @@ static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t 
     }
 }
 
-/*
- * 送信者ロール: REPORT と NACK を処理する。
- * 戻り値 1: パケットを消費した (呼び出し元は次のパケットへ)。
- * 戻り値 0: UNICAST_BIDIR SENDER のため受信者処理へフォール スルーする。
- */
-static int sender_handle_packet(thread_recv_slot *slot, const potr_packet *pkt)
+/* 送信者側で処理を終える REPORT、流量制御、NACK を扱う。 */
+static void sender_handle_packet(thread_recv_slot *slot, const potr_packet *pkt)
 {
     potr_context *ctx = slot->ctx;
 
     if (is_raw_type(ctx->service.type))
     {
-        return 1;
+        return;
     }
 
     if (pkt->flags == POTR_FLAG_REPORT)
@@ -445,7 +439,7 @@ static int sender_handle_packet(thread_recv_slot *slot, const potr_packet *pkt)
 
         /* 活動中の受信者数が変わると、一対多の抑制の判定が変わりうるため、送信スレッドへ判定し直させる。 */
         potr_internal_send_queue_wake_flow(&ctx->send_queue);
-        return 1;
+        return;
     }
 
     /*
@@ -456,7 +450,7 @@ static int sender_handle_packet(thread_recv_slot *slot, const potr_packet *pkt)
     {
         cplat_atomic_store_i32(&ctx->flow_request_pending, 1, CPLAT_MEMORY_ORDER_RELEASE);
         potr_internal_send_queue_wake_flow(&ctx->send_queue);
-        return 1;
+        return;
     }
 
     if (pkt->flags == POTR_FLAG_NACK && type_uses_mutual_ping(ctx->service.type))
@@ -465,13 +459,6 @@ static int sender_handle_packet(thread_recv_slot *slot, const potr_packet *pkt)
     }
 
     thread_recv_window_on_nack(slot, pkt);
-
-    if (!type_uses_mutual_ping(ctx->service.type))
-    {
-        return 1;
-    }
-
-    return 0;
 }
 
 /* 受信スレッド本体 */
@@ -718,8 +705,9 @@ static void recv_thread_func(void *arg)
             }
 
             /*
-             * 以降は、受信検証の結果が決まった時点 (破棄する直前、または種別ごとの処理へ渡す直前) に、
-             * データグラム 1 個につき 1 件を通信記録へ渡す。
+             * データグラムごとに受信結果を 1 件記録する。検証で破棄する場合は破棄の直前に、
+             * 送信者側で処理を終える場合はその処理の前に記録する。
+             * サービス用と N:1 のピア用のスロットへ渡す場合は、振り分け先で記録する。
              */
             if (recv_len == 0U)
             {
@@ -782,26 +770,21 @@ static void recv_thread_func(void *arg)
                 continue;
             }
 
-            /* 受信検証を通過した。種別ごとの処理が返送や再送を送出する前に記録する。 */
-            potr_internal_trace_point_recv(ctx, i, buf, recv_len, &pkt, &sender_addr, (int)POTR_TRACE_RESULT_OK);
-
-            /* ── 送信者ロール: REPORT と NACK を処理 ── */
-            if (ctx->role == POTR_ROLE_SENDER)
+            /* 送信者側で処理を終える入力は、再送や返送の前に記録する。ほかは振り分け先で記録する。 */
+            if (ctx->role == POTR_ROLE_SENDER && (!type_uses_mutual_ping(ctx->service.type) ||
+                                                  pkt.flags == POTR_FLAG_REPORT || (pkt.flags & POTR_FLAG_NACK) != 0))
             {
-                if (sender_handle_packet(&svc_slot, &pkt))
-                {
-                    continue;
-                }
-
-                /* UNICAST_BIDIR SENDER: フォール スルーして受信者処理 (FIN/REJECT/DATA/PING) へ進む。 */
+                potr_internal_trace_point_recv(ctx, i, buf, recv_len, &pkt, &sender_addr, (int)POTR_TRACE_RESULT_OK);
+                sender_handle_packet(&svc_slot, &pkt);
+                continue;
             }
 
             /*
-             * ── 受信者ロール: FIN / REJECT / DATA / PING を処理 ──
+             * ── サービス用スロットで FIN / REJECT / FLOW_CONTROL / DATA / PING を処理 ──
              * 戻り値は双方向 UDP の経路状態が変わり、割り込み PING を検討するかどうかを表します。
              */
             {
-                int state_changed = thread_recv_dispatch_packet(&svc_slot, &pkt, i, &sender_addr);
+                int state_changed = thread_recv_dispatch_packet(&svc_slot, &pkt, i, &sender_addr, buf, recv_len);
 
                 thread_recv_wake_udp_interrupt_ping(ctx, state_changed);
             }

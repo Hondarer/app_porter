@@ -10,5 +10,6 @@
 /thread_recv_dispatch.c
 /thread_recv_report.c
 /thread_recv_session.c
+/thread_recv_slot.c
 /thread_recv_window.c
 /window.c

@@ -28,7 +28,7 @@
 
 #include "thread_recv_session.h"
 
-static void slot_clear_pending_fin(thread_recv_slot *slot);
+static void slot_clear_pending_data(thread_recv_slot *slot);
 static void slot_forget_flow_control(thread_recv_slot *slot);
 
 /* Doxygen コメントは、宣言に記載 */
@@ -63,7 +63,7 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
         session_ts_from_hdr(pkt->session_tv_sec, pkt->session_tv_nsec, slot->peer_session_ts);
         *slot->peer_session_known = 1;
         *slot->reorder_pending = 0;
-        slot_clear_pending_fin(slot);
+        slot_clear_pending_data(slot);
         slot_forget_flow_control(slot);
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
                    "recv[service_id=%" PRId64 "]: new session (first contact), new_id=%u seq=%u",
@@ -142,7 +142,7 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
     *slot->peer_session_id = pkt->session_id;
     *slot->peer_session_ts = pkt_session_ts;
     *slot->reorder_pending = 0;
-    slot_clear_pending_fin(slot);
+    slot_clear_pending_data(slot);
     slot_forget_flow_control(slot);
 
     /*
@@ -349,11 +349,18 @@ void thread_recv_learn_sender_path(thread_recv_slot *slot, int path_idx, const c
     }
 }
 
-/* スロットの pending FIN 状態と目標通番をクリアする。 */
-static void slot_clear_pending_fin(thread_recv_slot *slot)
+/* 保留中の FIN と、前の UDP セッションで結合中だった断片を破棄する。 */
+static void slot_clear_pending_data(thread_recv_slot *slot)
 {
     *slot->pending_fin = 0;
     *slot->fin_target_seq = 0;
+
+    if (!is_tcp_type(slot->ctx->service.type))
+    {
+        *slot->frag_buf_size = 0U;
+        *slot->frag_count = 0U;
+        *slot->frag_compressed = 0;
+    }
 }
 
 /*

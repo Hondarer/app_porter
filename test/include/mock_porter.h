@@ -377,7 +377,8 @@ class Mock_porter
     MOCK_METHOD(void, thread_recv_disconnect_peer_all_paths, (potr_context * ctx, potr_internal_peer_context *peer));
     MOCK_METHOD(void, thread_recv_disconnect_service_all_paths, (potr_context * ctx));
     MOCK_METHOD(int, thread_recv_dispatch_packet,
-                (thread_recv_slot * slot, potr_packet *pkt, int path_idx, const cplat_ipv4_endpoint *sender));
+                (thread_recv_slot * slot, potr_packet *pkt, int path_idx, const cplat_ipv4_endpoint *sender,
+                 const uint8_t *wire, size_t wire_size));
     MOCK_METHOD(void, thread_recv_fin_fire, (thread_recv_slot * slot, uint32_t fin_target_seq));
     MOCK_METHOD(void, thread_recv_fin_on_ack, (potr_context * ctx, uint32_t ack_num));
     MOCK_METHOD(thread_recv_fin_result, thread_recv_fin_on_packet,

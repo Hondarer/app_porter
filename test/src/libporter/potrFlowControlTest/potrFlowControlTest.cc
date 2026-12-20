@@ -3275,6 +3275,9 @@ TEST_F(potrFlowControlTest, expiry_rollback_preserves_new_session_unnotified_lim
     slot.reorder_pending = &ctx.reorder_pending;
     slot.pending_fin = &ctx.pending_fin;
     slot.fin_target_seq = &ctx.fin_target_seq;
+    slot.frag_buf_size = &ctx.frag_buf_size;
+    slot.frag_count = &ctx.frag_count;
+    slot.frag_compressed = &ctx.frag_compressed;
     slot.recv_window = &ctx.recv_window;
     potr_packet ping = {};
     ping.flags = POTR_FLAG_PING;

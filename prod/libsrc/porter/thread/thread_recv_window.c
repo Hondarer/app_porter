@@ -247,7 +247,7 @@ int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *p
 /* Doxygen コメントは、宣言に記載 */
 
 int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt, int path_idx,
-                                 const cplat_ipv4_endpoint *sender)
+                                 const cplat_ipv4_endpoint *sender, const uint8_t *wire, size_t wire_size)
 {
     potr_context *ctx = slot->ctx;
     uint32_t next_seq;
@@ -255,11 +255,13 @@ int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt,
     /* RAW は NACK を送らないため、REJECT を受ける状況がない。 */
     if (is_raw_type(ctx->service.type))
     {
+        potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
         return 0;
     }
 
     if (*slot->peer_session_known == 0)
     {
+        potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
                    "recv[service_id=%" PRId64 "]: peer=%u REJECT ignored seq=%u (session unknown)",
                    ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)pkt->ack_num);
@@ -268,8 +270,11 @@ int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt,
 
     if (thread_recv_session_adopt(slot, pkt) == 0)
     {
+        potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_DISCARD_SESSION);
         return 0;
     }
+
+    potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
 
     /*
      * 一対多では他の受信者向けの REJECT も届き、再送要求の反復で同じ REJECT が複数回届くこともある。
@@ -333,8 +338,7 @@ int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt,
     *slot->reorder_pending = 0;
     *slot->peer_session_known = 0;
 
-    if (state_changed != 0 &&
-        is_bidirectional_udp_type(ctx->service.type))
+    if (state_changed != 0 && is_bidirectional_udp_type(ctx->service.type))
     {
         return 1;
     }

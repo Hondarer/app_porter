@@ -163,6 +163,7 @@ TEST(potrRecvThreadTest, unicast_bidir_dispatch_change_wakes_health_thread)
     ctx.n_path = 1;
     ctx.sock[0] = (cplat_socket)1;
     ctx.recv_buf = recv_buf;
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
     cplat_thread_fn entry = nullptr;
     void *entry_arg = nullptr;
     int poll_calls = 0;
@@ -222,16 +223,21 @@ TEST(potrRecvThreadTest, unicast_bidir_dispatch_change_wakes_health_thread)
         .WillByDefault(Return(
             POTR_OK)); // [状態] - thread_recv_authenticate_packet() から POTR_OK を返すように既定動作を設定する。
     // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_trace_point_record_recv() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
     {
         InSequence sequence;
-        // [Pre-Assert確認_正常系] - 受信した PING を 1 回解析すること。
+        // [Pre-Assert確認_正常系] - potr_internal_packet_parse() が 1 回呼び出されること。
         // [Pre-Assert手順] - potr_internal_packet_parse() から、ping_pkt を設定して POTR_OK を返す。
         EXPECT_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
             .WillOnce(DoAll(SetArgPointee<0>(ping_pkt), Return(POTR_OK)));
+        // [Pre-Assert確認_正常系] - thread_recv_dispatch_packet() が PING、0、ポートが 0x3930U の送信元、recv_buf、POTR_PACKET_HEADER_SIZE を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - thread_recv_dispatch_packet() から 1 を返す。
-        // [Pre-Assert確認_正常系] - 経路状態の変化を返すこと。
-        EXPECT_CALL(mock_porter, thread_recv_dispatch_packet(_, _, 0, _)).WillOnce(Return(1));
-        // [Pre-Assert確認_正常系] - 変化を受けて割り込み PING の起床を 1 回要求すること。
+        EXPECT_CALL(mock_porter, thread_recv_dispatch_packet(_, Field(&potr_packet::flags, POTR_FLAG_PING), 0,
+                                                             Field(&cplat_ipv4_endpoint::port, 0x3930U), recv_buf,
+                                                             POTR_PACKET_HEADER_SIZE))
+            .WillOnce(Return(1));
+        // [Pre-Assert確認_正常系] - thread_recv_wake_udp_interrupt_ping() が &ctx、1 を指定して 1 回呼び出されること。
         EXPECT_CALL(mock_porter, thread_recv_wake_udp_interrupt_ping(&ctx, 1)).Times(1);
     }
     // Act
@@ -241,7 +247,7 @@ TEST(potrRecvThreadTest, unicast_bidir_dispatch_change_wakes_health_thread)
     entry(entry_arg);          // [手順] - PING を受信するスレッド本体を同期実行する。
 
     // Assert
-    EXPECT_EQ(2, poll_calls); // [確認_正常系] - 受信後に次の poll で停止したこと。
+    EXPECT_EQ(2, poll_calls); // [確認_正常系] - poll_calls が 2 であること。
 }
 
 TEST(potrRecvThreadTest, poll_timeout_calls_peer_monitor)
@@ -441,6 +447,7 @@ TEST(potrRecvThreadTest, n1_drops_ping_and_data_from_rejected_slow_peer_without_
     ctx.peers_mutex = lock;
     ctx.sock[0] = (cplat_socket)1;
     ctx.recv_buf = recv_buf;
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
     cplat_thread_fn entry = nullptr;
     void *entry_arg = nullptr;
     int poll_calls = 0;
@@ -478,7 +485,7 @@ TEST(potrRecvThreadTest, n1_drops_ping_and_data_from_rejected_slow_peer_without_
                 cplat_error *)
             {
                 poll_calls++;
-                if (poll_calls <= 2)
+                if (poll_calls <= 3)
                 {
                     ready[0] = 1U;
                     return CPLAT_OK;
@@ -518,24 +525,44 @@ TEST(potrRecvThreadTest, n1_drops_ping_and_data_from_rejected_slow_peer_without_
     // [状態] - potr_internal_flow_control_slow_peer_rejected_locked() から 1 を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_flow_control_slow_peer_rejected_locked(&ctx, 301U, _, _))
         .WillByDefault(Return(1));
+    data_pkt.session_id = 302U;
+    potr_packet refused_data = data_pkt;
+    refused_data.session_id = 301U;
+    // [状態] - セッション 301 は拒否期間中、302 は未登録とする。
+    ON_CALL(mock_porter, potr_internal_flow_control_slow_peer_rejected_locked(&ctx, 302U, _, _))
+        .WillByDefault(Return(0));
     // Pre-Assert
-    // [Pre-Assert確認_正常系] - 1 回目に PING、2 回目に DATA を解析すること。
-    // [Pre-Assert手順] - potr_internal_packet_parse() から 1 回目は ping_pkt、2 回目は data_pkt を設定して POTR_OK を返す。
+    // [Pre-Assert確認_正常系] - potr_internal_flow_control_slow_peer_rejected_locked() が &ctx、302U を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_slow_peer_rejected_locked(&ctx, 302U, _, _)).Times(1);
+    {
+        InSequence order;
+        // [Pre-Assert確認_異常系] - potr_internal_trace_point_record_recv() が &ctx、0、recv_buf、POTR_PACKET_HEADER_SIZE、POTR_TRACE_DISCARD_REFUSED を指定して 2 回呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, recv_buf, POTR_PACKET_HEADER_SIZE, _, _,
+                                                                       POTR_TRACE_DISCARD_REFUSED))
+            .Times(2);
+        // [Pre-Assert確認_異常系] - potr_internal_trace_point_record_recv() が &ctx、0、recv_buf、POTR_PACKET_HEADER_SIZE、POTR_TRACE_DISCARD_SESSION を指定して 1 回呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, recv_buf, POTR_PACKET_HEADER_SIZE, _, _,
+                                                                       POTR_TRACE_DISCARD_SESSION))
+            .Times(1);
+    }
+    // [Pre-Assert確認_正常系] - potr_internal_packet_parse() が 3 回呼び出されること。
+    // [Pre-Assert手順] - potr_internal_packet_parse() から 1 回目は ping_pkt、2 回目は refused_data、3 回目は data_pkt を設定して POTR_OK を返す。
     EXPECT_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
         .WillOnce(DoAll(SetArgPointee<0>(ping_pkt), Return(POTR_OK)))
+        .WillOnce(DoAll(SetArgPointee<0>(refused_data), Return(POTR_OK)))
         .WillOnce(DoAll(SetArgPointee<0>(data_pkt), Return(POTR_OK)));
-    // [Pre-Assert確認_正常系] - PING と DATA の両方で遅いピア拒否の照合が行われること。
+    // [Pre-Assert確認_正常系] - potr_internal_flow_control_slow_peer_rejected_locked() が &ctx、301U を指定して 2 回呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_flow_control_slow_peer_rejected_locked(&ctx, 301U, _, _)).Times(2);
-    // [Pre-Assert確認_正常系] - 拒否期間内は新しいピアを作成しないこと。
+    // [Pre-Assert確認_正常系] - potr_internal_peer_create() が呼び出されないこと。
     EXPECT_CALL(mock_porter, potr_internal_peer_create(_, _, _)).Times(0);
-    // [Pre-Assert確認_正常系] - 拒否期間内はパケットをディスパッチせず破棄すること。
-    EXPECT_CALL(mock_porter, thread_recv_dispatch_packet(_, _, _, _)).Times(0);
+    // [Pre-Assert確認_正常系] - thread_recv_dispatch_packet() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, thread_recv_dispatch_packet(_, _, _, _, _, _)).Times(0);
     // Act
     ASSERT_EQ(POTR_OK, potr_internal_comm_recv_thread_start(&ctx)); // [状態確認] - 受信スレッド開始準備が成功すること。
     ASSERT_NE(nullptr, entry);                                      // [状態確認] - スレッド本体を捕捉できたこと。
     entry(entry_arg); // [手順] - 受信ループを実行し、PING と DATA を処理する。
     // Assert
-    EXPECT_EQ(3, poll_calls); // [確認_正常系] - PING と DATA の 2 回の受信後に停止したこと。
+    EXPECT_EQ(4, poll_calls); // [確認_正常系] - poll_calls が 4 であること。
 }
 
 // N:1 モードで拒否期間を過ぎたセッションからの PING で新しいピアを作成することの確認
@@ -557,6 +584,7 @@ TEST(potrRecvThreadTest, n1_creates_peer_when_slow_peer_reject_expired)
     ctx.peers_mutex = lock;
     ctx.sock[0] = (cplat_socket)1;
     ctx.recv_buf = recv_buf;
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
     new_peer.peer_id = 5U;
     new_peer.active = 1;
     cplat_thread_fn entry = nullptr;
@@ -637,7 +665,7 @@ TEST(potrRecvThreadTest, n1_creates_peer_when_slow_peer_reject_expired)
     ON_CALL(mock_porter, thread_recv_replay_packet(_, _, _))
         .WillByDefault(
             Return(POTR_OK)); // [状態] - thread_recv_replay_packet() から POTR_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, thread_recv_dispatch_packet(_, _, _, _))
+    ON_CALL(mock_porter, thread_recv_dispatch_packet(_, _, _, _, _, _))
         .WillByDefault(Return(0)); // [状態] - thread_recv_dispatch_packet() から 0 を返すように既定動作を設定する。
     // [状態] - thread_recv_slot_init_peer() から、スロットを 0 で初期化し、コンテキスト、ピア、ピア ID を設定するように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_slot_init_peer(_, _, _))
@@ -650,21 +678,26 @@ TEST(potrRecvThreadTest, n1_creates_peer_when_slow_peer_reject_expired)
                 slot->peer_id = peer->peer_id;
             });
     // Pre-Assert
-    // [Pre-Assert確認_正常系] - PING を 1 回解析すること。
+    // [Pre-Assert確認_正常系] - potr_internal_trace_point_record_recv() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+    // [Pre-Assert確認_正常系] - potr_internal_packet_parse() が 1 回呼び出されること。
     // [Pre-Assert手順] - potr_internal_packet_parse() から、ping_pkt を設定して POTR_OK を返す。
     EXPECT_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
         .WillOnce(DoAll(SetArgPointee<0>(ping_pkt), Return(POTR_OK)));
+    // [Pre-Assert確認_正常系] - potr_internal_peer_create() が &ctx、0 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - potr_internal_peer_create() から &new_peer を返す。
-    // [Pre-Assert確認_正常系] - 拒否されていないため新しいピアを 1 回作成すること。
     EXPECT_CALL(mock_porter, potr_internal_peer_create(&ctx, _, 0)).WillOnce(Return(&new_peer));
     {
         InSequence sequence;
+        // [Pre-Assert確認_正常系] - thread_recv_dispatch_packet() が PING、0、ポートが 0x3930U の送信元、recv_buf、POTR_PACKET_HEADER_SIZE を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - thread_recv_dispatch_packet() から 1 を返す。
-        // [Pre-Assert確認_正常系] - 作成したピアへパケットをディスパッチし、経路状態の変化を返すこと。
-        EXPECT_CALL(mock_porter, thread_recv_dispatch_packet(_, _, 0, _)).WillOnce(Return(1));
-        // [Pre-Assert確認_正常系] - peers_mutex を 1 回解放すること。
+        EXPECT_CALL(mock_porter, thread_recv_dispatch_packet(_, Field(&potr_packet::flags, POTR_FLAG_PING), 0,
+                                                             Field(&cplat_ipv4_endpoint::port, 0x3930U), recv_buf,
+                                                             POTR_PACKET_HEADER_SIZE))
+            .WillOnce(Return(1));
+        // [Pre-Assert確認_正常系] - cplat_local_lock_unlock() が lock を指定して 1 回呼び出されること。
         EXPECT_CALL(mock_cplat, cplat_local_lock_unlock(lock)).Times(1);
-        // [Pre-Assert確認_正常系] - peers_mutex 解放後に割り込み PING の起床を要求すること。
+        // [Pre-Assert確認_正常系] - thread_recv_wake_udp_interrupt_ping() が &ctx、1 を指定して 1 回呼び出されること。
         EXPECT_CALL(mock_porter, thread_recv_wake_udp_interrupt_ping(&ctx, 1)).Times(1);
     }
     // Act
@@ -672,8 +705,8 @@ TEST(potrRecvThreadTest, n1_creates_peer_when_slow_peer_reject_expired)
     ASSERT_NE(nullptr, entry);                                      // [状態確認] - スレッド本体を捕捉できたこと。
     entry(entry_arg);                                               // [手順] - 受信ループを実行し、PING を処理する。
     // Assert
-    EXPECT_EQ(301U, new_peer.peer_session_id); // [確認_正常系] - 新しいピアにセッション識別子 301 が設定されること。
-    EXPECT_EQ(1, new_peer.peer_session_known); // [確認_正常系] - 新しいピアのセッション既知フラグが 1 になること。
+    EXPECT_EQ(301U, new_peer.peer_session_id); // [確認_正常系] - new_peer.peer_session_id が 301U であること。
+    EXPECT_EQ(1, new_peer.peer_session_known); // [確認_正常系] - new_peer.peer_session_known が 1 であること。
 }
 
 // UDP 受信で ready 後の WOULD_BLOCK と 0 byte データグラムを異常終了せず無視し、解除で抜けることの確認
@@ -754,4 +787,389 @@ TEST(potrRecvThreadTest, udp_ready_would_block_zero_byte_and_cancel)
 
     // Assert
     EXPECT_EQ(3, poll_calls); // [確認_正常系] - WOULD_BLOCK と 0 byte を通過し、3 回目の解除で終了すること。
+}
+
+// 双方向送信者で認証失敗、リプレイ、再送要求、受信側へ渡す DATA の記録順を確認する。
+TEST(potrRecvThreadTest, sender_records_validation_failures_and_nack_before_retransmission)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    uint8_t wire[POTR_PACKET_HEADER_SIZE + 64U] = {};
+    ctx.role = POTR_ROLE_SENDER;
+    ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
+    ctx.service.service_id = 10;
+    ctx.global.max_payload = 64U;
+    ctx.n_path = 1;
+    ctx.sock[0] = (cplat_socket)1;
+    ctx.recv_buf = wire;
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+    cplat_thread_fn entry = nullptr;
+    int received = 0;
+    // [状態] - 受信スレッドの入口を保存する。
+    ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
+        .WillByDefault(DoAll(SetArgPointee<0>(nullptr), SaveArg<1>(&entry), Return(CPLAT_OK)));
+    // [状態] - 4 件の受信後に停止する。
+    ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, _, _, _, _, _))
+        .WillByDefault(
+            [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
+                cplat_error *)
+            {
+                if (received == 4)
+                {
+                    cplat_atomic_store_i32(&ctx.running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
+                    return CPLAT_ERR_TIMEOUT;
+                }
+                ready[0] = 1U;
+                return CPLAT_OK;
+            });
+    // [状態] - 受信長を sizeof(wire) に設定し、CPLAT_OK を返す。
+    ON_CALL(mock_cplat, cplat_socket_recvfrom(_, _, _, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<4>(sizeof(wire)), Return(CPLAT_OK)));
+    // [状態] - 送信元の検査で 1 を返す。
+    ON_CALL(mock_porter, thread_recv_check_src_addr(_, _)).WillByDefault(Return(1));
+    // [状態] - 証明書の処理で POTR_ERR_NOT_FOUND を返す。
+    ON_CALL(mock_porter, potr_internal_certificate_receive(_, _, _, _, _)).WillByDefault(Return(POTR_ERR_NOT_FOUND));
+    // [状態] - サービスのスロットにコンテキストを設定する。
+    ON_CALL(mock_porter, thread_recv_slot_init_ctx(_, _))
+        .WillByDefault([](thread_recv_slot *slot, potr_context *context) { slot->ctx = context; });
+    // [状態] - 3 件目を NACK、ほかを DATA として解析する。
+    ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
+        .WillByDefault(
+            [&](potr_packet *pkt, const void *, size_t)
+            {
+                *pkt = {};
+                pkt->service_id = 10;
+                pkt->flags = POTR_FLAG_DATA;
+                if (++received == 3)
+                {
+                    pkt->flags = POTR_FLAG_NACK;
+                }
+                return POTR_OK;
+            });
+    // [状態] - 1 件目だけ認証に失敗する。
+    ON_CALL(mock_porter, thread_recv_authenticate_packet(_, _, _, _, _))
+        .WillByDefault(
+            [&](auto...)
+            {
+                if (received == 1)
+                {
+                    return POTR_ERR_UNKNOWN;
+                }
+                return POTR_OK;
+            });
+    // [状態] - 2 件目だけリプレイ検査に失敗する。
+    ON_CALL(mock_porter, thread_recv_replay_packet(_, _, _))
+        .WillByDefault(
+            [&](auto...)
+            {
+                if (received == 2)
+                {
+                    return POTR_ERR_UNKNOWN;
+                }
+                return POTR_OK;
+            });
+
+    // Pre-Assert
+    InSequence order;
+    // [Pre-Assert確認_異常系] - potr_internal_trace_point_record_recv() が &ctx、0、wire、sizeof(wire)、POTR_TRACE_DISCARD_AUTHENTICATION を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire), _, _,
+                                                                   POTR_TRACE_DISCARD_AUTHENTICATION))
+        .Times(1);
+    // [Pre-Assert確認_異常系] - potr_internal_trace_point_record_recv() が &ctx、0、wire、sizeof(wire)、POTR_TRACE_DISCARD_REPLAY を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter,
+                potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire), _, _, POTR_TRACE_DISCARD_REPLAY))
+        .Times(1);
+    // [Pre-Assert確認_正常系] - potr_internal_trace_point_record_recv() が &ctx、0、wire、sizeof(wire)、POTR_TRACE_RESULT_OK を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter,
+                potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire), _, _, POTR_TRACE_RESULT_OK))
+        .Times(1);
+    // [Pre-Assert確認_正常系] - thread_recv_window_on_nack() が NACK を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, thread_recv_window_on_nack(_, Field(&potr_packet::flags, POTR_FLAG_NACK))).Times(1);
+    // [Pre-Assert確認_正常系] - thread_recv_dispatch_packet() が DATA、0、wire、sizeof(wire) を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter,
+                thread_recv_dispatch_packet(_, Field(&potr_packet::flags, POTR_FLAG_DATA), 0, _, wire, sizeof(wire)))
+        .Times(1);
+
+    // Act
+    // [状態確認] - potr_internal_comm_recv_thread_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_comm_recv_thread_start(&ctx));
+    ASSERT_NE(nullptr, entry); // [状態確認] - entry が nullptr 以外であること。
+    entry(&ctx);               // [手順] - 受信スレッドを同期実行する。
+
+    // Assert
+    EXPECT_EQ(4, received); // [確認_正常系] - received が 4 であること。
+}
+
+// [サブ手順 名前=potrRecvThreadTest.PrepareDatagram]
+static void prepare_datagram(Mock_cplat &mock_cplat, Mock_porter &mock_porter, potr_context &ctx, uint8_t *wire,
+                             uint16_t flags, cplat_thread_fn &entry)
+{
+    // [状態] - 経路 0 で 1 件だけ受信し、通信記録を有効にする。
+    ctx.service.service_id = 10;
+    ctx.n_path = 1;
+    ctx.sock[0] = static_cast<cplat_socket>(1);
+    ctx.recv_buf = wire;
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+    potr_packet pkt = {};
+    pkt.service_id = ctx.service.service_id;
+    pkt.session_id = 42U;
+    pkt.flags = flags;
+    // [状態] - cplat_thread_create() から、entry にスレッド本体を保存して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
+        .WillByDefault(DoAll(SetArgPointee<0>(nullptr), SaveArg<1>(&entry), Return(CPLAT_OK)));
+    // [状態] - cplat_socket_watch_wait_readable_multi() から、経路 0 を受信可能にして CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, _, _, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<4>(static_cast<unsigned char>(1U)), Return(CPLAT_OK)));
+    // [状態] - cplat_socket_recvfrom() から、受信長を設定し、次の周回を止めて CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_recvfrom(_, _, _, _, _, _))
+        .WillByDefault(WithArg<4>(
+            [&ctx](size_t *recv_len)
+            {
+                *recv_len = POTR_PACKET_HEADER_SIZE;
+                cplat_atomic_store_i32(&ctx.running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
+                return CPLAT_OK;
+            }));
+    // [状態] - potr_internal_packet_parse() から、pkt を設定して POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_packet_parse(_, wire, POTR_PACKET_HEADER_SIZE))
+        .WillByDefault(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
+    // [状態] - thread_recv_check_src_addr() から 1 を返すように既定動作を設定する。
+    ON_CALL(mock_porter, thread_recv_check_src_addr(_, _)).WillByDefault(Return(1));
+    // [状態] - thread_recv_slot_init_ctx() でサービス用スロットに ctx を設定するように既定動作を設定する。
+    ON_CALL(mock_porter, thread_recv_slot_init_ctx(_, _))
+        .WillByDefault(
+            [](thread_recv_slot *slot, potr_context *context)
+            {
+                *slot = {};
+                slot->ctx = context;
+            });
+}
+// [サブ手順終了]
+
+// [サブ手順 名前=potrRecvThreadTest.ReceiveDatagram]
+static void receive_datagram(potr_context &ctx, cplat_thread_fn &entry)
+{
+    // [状態確認] - potr_internal_comm_recv_thread_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_comm_recv_thread_start(&ctx));
+    ASSERT_NE(nullptr, entry); // [状態確認] - entry が nullptr 以外であること。
+    entry(&ctx);               // [手順] - 受信スレッドを同期実行する。
+}
+// [サブ手順終了]
+
+// 片方向の送信者は制御パケットを処理する前に記録し、RAW では記録だけを行うことの確認
+TEST(potrRecvThreadTest, oneway_sender_records_before_handling)
+{
+    // Arrange
+    // [状態] - 片方向 UDP の 3 種と各 RAW で REPORT、FLOW_CONTROL、NACK を 1 件ずつ受信する。
+    const uint16_t inputs[] = {POTR_FLAG_REPORT, POTR_FLAG_FLOW_CONTROL, POTR_FLAG_NACK};
+    for (const auto type : {POTR_TYPE_MULTICAST, POTR_TYPE_BROADCAST, POTR_TYPE_UNICAST, POTR_TYPE_MULTICAST_RAW,
+                            POTR_TYPE_BROADCAST_RAW, POTR_TYPE_UNICAST_RAW})
+    {
+        for (const auto flags : inputs)
+        {
+            SCOPED_TRACE(Message() << "type " << type << ", flags " << flags);
+            NiceMock<Mock_cplat> mock_cplat;
+            NiceMock<Mock_porter> mock_porter;
+            potr_context ctx = {};
+            ctx.role = POTR_ROLE_SENDER;
+            ctx.service.type = type;
+            uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+            cplat_thread_fn entry = nullptr;
+            prepare_datagram(mock_cplat, mock_porter, ctx, wire, flags,
+                             entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareDatagram 回数=6*3]
+            // 受信者表の更新は実関数で行うため、REPORT と FLOW_CONTROL は形式の正しいペイロードを持たせる。
+            uint8_t payload[POTR_MAX_PATH] = {};
+            potr_packet pkt = {};
+            pkt.service_id = ctx.service.service_id;
+            pkt.session_id = 42U;
+            pkt.flags = flags;
+            if (flags == POTR_FLAG_REPORT)
+            {
+                pkt.payload = payload;
+                pkt.payload_size = static_cast<uint16_t>(POTR_MAX_PATH);
+            }
+            else if (flags == POTR_FLAG_FLOW_CONTROL)
+            {
+                payload[0] = static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_SUPPRESS);
+                pkt.payload = payload;
+                pkt.payload_size = static_cast<uint16_t>(POTR_FLOW_CONTROL_PAYLOAD_SIZE);
+            }
+            // [状態] - potr_internal_packet_parse() から、受信した種別に合うペイロードを持つ pkt を設定して POTR_OK を返すように既定動作を設定する。
+            ON_CALL(mock_porter, potr_internal_packet_parse(_, wire, POTR_PACKET_HEADER_SIZE))
+                .WillByDefault(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
+            int pending_at_record = -1;
+            const bool raw =
+                type == POTR_TYPE_MULTICAST_RAW || type == POTR_TYPE_BROADCAST_RAW || type == POTR_TYPE_UNICAST_RAW;
+            // 片方向 UNICAST は、リプレイ検査で新しい受信者を登録した時点 (記録の前) に抑制の判定を要求する。
+            // FLOW_CONTROL は、記録の後の処理で抑制の判定を要求する。
+            const int expected_pending_at_record =
+                (type == POTR_TYPE_UNICAST && flags != POTR_FLAG_FLOW_CONTROL) ? 1 : 0;
+            const int expected_pending = (!raw && flags == POTR_FLAG_FLOW_CONTROL) ? 1 : expected_pending_at_record;
+
+            // Pre-Assert
+            // [Pre-Assert確認_正常系 回数=6*3] - thread_recv_dispatch_packet() が呼び出されないこと。
+            EXPECT_CALL(mock_porter, thread_recv_dispatch_packet(_, _, _, _, _, _)).Times(0);
+            InSequence order;
+            if (!raw)
+            {
+                // [Pre-Assert確認_正常系 回数=3*3] - potr_internal_path_group_select() が &ctx、nullptr を指定して 1 回呼び出されること。
+                EXPECT_CALL(mock_porter, potr_internal_path_group_select(&ctx, nullptr, _)).Times(1);
+            }
+            // [Pre-Assert確認_正常系 回数=6*3] - potr_internal_trace_point_record_recv() が &ctx、0、wire、sizeof(wire)、flags と同じフラグのパケット、POTR_TRACE_RESULT_OK を指定して 1 回呼び出されること。
+            // [Pre-Assert手順] - potr_internal_trace_point_record_recv() で記録時の抑制要求フラグを pending_at_record に保存する。
+            EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire),
+                                                                           Field(&potr_packet::flags, flags), _,
+                                                                           POTR_TRACE_RESULT_OK))
+                .WillOnce(WithoutArgs(
+                    [&]
+                    {
+                        pending_at_record =
+                            cplat_atomic_load_i32(&ctx.flow_request_pending, CPLAT_MEMORY_ORDER_ACQUIRE);
+                    }));
+            if (raw)
+            {
+                // [Pre-Assert確認_正常系 回数=3*3] - potr_internal_send_queue_wake_flow() が呼び出されないこと。
+                EXPECT_CALL(mock_porter, potr_internal_send_queue_wake_flow(_)).Times(0);
+                // [Pre-Assert確認_正常系 回数=3*3] - thread_recv_window_on_nack() が呼び出されないこと。
+                EXPECT_CALL(mock_porter, thread_recv_window_on_nack(_, _)).Times(0);
+            }
+            else if (flags == POTR_FLAG_NACK)
+            {
+                // [Pre-Assert確認_正常系 回数=3] - thread_recv_window_on_nack() が NACK を指定して 1 回呼び出されること。
+                EXPECT_CALL(mock_porter, thread_recv_window_on_nack(_, Field(&potr_packet::flags, flags))).Times(1);
+            }
+            else
+            {
+                if (flags == POTR_FLAG_REPORT)
+                {
+                    // [Pre-Assert確認_正常系 回数=3] - 記録後に potr_internal_path_group_select() が &ctx、nullptr を指定して 1 回呼び出されること。
+                    EXPECT_CALL(mock_porter, potr_internal_path_group_select(&ctx, nullptr, _)).Times(1);
+                }
+                // [Pre-Assert確認_正常系 回数=3*2] - potr_internal_send_queue_wake_flow() が &ctx.send_queue を指定して 1 回呼び出されること。
+                EXPECT_CALL(mock_porter, potr_internal_send_queue_wake_flow(&ctx.send_queue)).Times(1);
+            }
+
+            // Act
+            receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram 回数=6*3]
+
+            // Assert
+            // [確認_正常系 回数=6*3] - pending_at_record が expected_pending_at_record と一致すること。
+            EXPECT_EQ(expected_pending_at_record, pending_at_record);
+            // [確認_正常系 回数=6*3] - 処理後の cplat_atomic_load_i32() の戻り値が expected_pending と一致すること。
+            EXPECT_EQ(expected_pending, cplat_atomic_load_i32(&ctx.flow_request_pending, CPLAT_MEMORY_ORDER_ACQUIRE));
+            // [確認_正常系 回数=6*3] - ctx.receivers が nullptr 以外かどうかが、RAW でないかどうかと一致すること。
+            EXPECT_EQ(!raw, ctx.receivers != nullptr);
+
+            // Cleanup
+            while (ctx.receivers != nullptr)
+            {
+                potr_internal_receiver *source = ctx.receivers;
+                ctx.receivers = source->next;
+                cplat_free(source);
+            }
+        }
+    }
+}
+
+// 双方向 1 対 1 の送信者は受信記録を振り分け先に任せることの確認
+TEST(potrRecvThreadTest, bidirectional_sender_delegates_recording)
+{
+    // Arrange
+    // [状態] - 双方向 1 対 1 の送信者に FIN、REJECT、PING、FLOW_CONTROL を 1 件ずつ渡す。
+    const uint16_t inputs[] = {POTR_FLAG_FIN, POTR_FLAG_REJECT, POTR_FLAG_PING, POTR_FLAG_FLOW_CONTROL};
+    for (const auto flags : inputs)
+    {
+        SCOPED_TRACE(flags);
+        NiceMock<Mock_cplat> mock_cplat;
+        NiceMock<Mock_porter> mock_porter;
+        potr_context ctx = {};
+        ctx.role = POTR_ROLE_SENDER;
+        ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
+        uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+        cplat_thread_fn entry = nullptr;
+        prepare_datagram(mock_cplat, mock_porter, ctx, wire, flags,
+                         entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareDatagram 回数=4]
+
+        // Pre-Assert
+        // [Pre-Assert確認_正常系 回数=4] - potr_internal_trace_point_record_recv() が呼び出されないこと。
+        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+        // [Pre-Assert確認_正常系 回数=4] - thread_recv_dispatch_packet() が flags と同じフラグのパケット、0、nullptr 以外の送信元、wire、sizeof(wire) を指定して 1 回呼び出されること。
+        EXPECT_CALL(mock_porter,
+                    thread_recv_dispatch_packet(_, Field(&potr_packet::flags, flags), 0, NotNull(), wire, sizeof(wire)))
+            .Times(1);
+
+        // Act
+        receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram 回数=4]
+
+        // Assert
+    }
+}
+
+// N 対 1 で振り分け前に破棄した PING の理由を 1 件だけ記録することの確認
+TEST(potrRecvThreadTest, n1_records_validation_failures_before_dispatch)
+{
+    // Arrange
+    // [状態] - 認証失敗、登録済みピアのリプレイ、未登録ピアの流量制御による拒否を個別に起こす。
+    for (const auto result : {POTR_TRACE_DISCARD_AUTHENTICATION, POTR_TRACE_DISCARD_REPLAY, POTR_TRACE_DISCARD_REFUSED})
+    {
+        SCOPED_TRACE(result);
+        NiceMock<Mock_cplat> mock_cplat;
+        NiceMock<Mock_porter> mock_porter;
+        potr_context ctx = {};
+        ctx.role = POTR_ROLE_RECEIVER;
+        ctx.service.type = POTR_TYPE_UNICAST_BIDIR_N1;
+        ctx.is_multi_peer = 1;
+        potr_internal_peer_context peer = {};
+        uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+        cplat_thread_fn entry = nullptr;
+        prepare_datagram(mock_cplat, mock_porter, ctx, wire, POTR_FLAG_PING,
+                         entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareDatagram 回数=3]
+        // [状態確認] - delegate_real_cplat_local_lock_create() の戻り値が CPLAT_OK であること。
+        ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.peers_mutex));
+
+        // Pre-Assert
+        // [Pre-Assert確認_異常系 回数=3] - potr_internal_peer_create() が呼び出されないこと。
+        EXPECT_CALL(mock_porter, potr_internal_peer_create(_, _, _)).Times(0);
+        // [Pre-Assert確認_異常系 回数=3] - thread_recv_dispatch_packet() が呼び出されないこと。
+        EXPECT_CALL(mock_porter, thread_recv_dispatch_packet(_, _, _, _, _, _)).Times(0);
+        InSequence order;
+        if (result == POTR_TRACE_DISCARD_AUTHENTICATION)
+        {
+            // [Pre-Assert確認_異常系] - thread_recv_authenticate_packet() が &ctx、wire、-1 を指定して 1 回呼び出されること。
+            // [Pre-Assert手順] - thread_recv_authenticate_packet() から POTR_ERR_UNKNOWN を返す。
+            EXPECT_CALL(mock_porter, thread_recv_authenticate_packet(&ctx, _, wire, _, -1))
+                .WillOnce(Return(POTR_ERR_UNKNOWN));
+        }
+        else if (result == POTR_TRACE_DISCARD_REPLAY)
+        {
+            // [Pre-Assert確認_異常系] - potr_internal_peer_find_by_session() が &ctx、42U を指定して 1 回呼び出されること。
+            // [Pre-Assert手順] - potr_internal_peer_find_by_session() から &peer を返す。
+            EXPECT_CALL(mock_porter, potr_internal_peer_find_by_session(&ctx, 42U, _)).WillOnce(Return(&peer));
+            // [Pre-Assert確認_異常系] - thread_recv_replay_packet() が &peer.replay_window、wire を指定して 1 回呼び出されること。
+            // [Pre-Assert手順] - thread_recv_replay_packet() から POTR_ERR_UNKNOWN を返す。
+            EXPECT_CALL(mock_porter, thread_recv_replay_packet(&peer.replay_window, _, wire))
+                .WillOnce(Return(POTR_ERR_UNKNOWN));
+        }
+        else
+        {
+            // [Pre-Assert確認_異常系] - potr_internal_flow_control_refused() が &ctx、POTR_PEER_NA、42U を指定して 1 回呼び出されること。
+            // [Pre-Assert手順] - potr_internal_flow_control_refused() から 1 を返す。
+            EXPECT_CALL(mock_porter, potr_internal_flow_control_refused(&ctx, POTR_PEER_NA, 42U, _))
+                .WillOnce(Return(1));
+        }
+        // [Pre-Assert確認_異常系 回数=3] - potr_internal_trace_point_record_recv() が &ctx、0、wire、sizeof(wire)、PING、result を指定して 1 回呼び出されること。
+        EXPECT_CALL(mock_porter,
+                    potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire),
+                                                          Field(&potr_packet::flags, POTR_FLAG_PING), _, result))
+            .Times(1);
+
+        // Act
+        receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram 回数=3]
+
+        // Assert
+
+        // Cleanup
+        delegate_real_cplat_local_lock_dispose(ctx.peers_mutex);
+    }
 }

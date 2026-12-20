@@ -212,6 +212,7 @@ class threadRecvWindowRejectTest : public Test
     potr_context ctx = {};
     thread_recv_slot slot = {};
     cplat_ipv4_endpoint sender = {};
+    uint8_t reject_wire[POTR_PACKET_HEADER_SIZE] = {};
     std::vector<uint8_t> frag_storage;
     std::vector<potr_event> events;
     static threadRecvWindowRejectTest *current_instance;
@@ -231,11 +232,18 @@ TEST_F(threadRecvWindowRejectTest, reject_at_next_seq_disconnects_and_discards_r
     const potr_packet reject_pkt = makeRejectPacket(100U, 42U, 1000, 500);
     // [状態] - next_seq と同じ通番 100 の REJECT パケットを用意する。
 
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+
     // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_trace_point_record_recv() が &ctx、0、reject_wire、sizeof(reject_wire)、&reject_pkt、&sender、POTR_TRACE_RESULT_OK を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, reject_wire, sizeof(reject_wire),
+                                                                   &reject_pkt, &sender, POTR_TRACE_RESULT_OK))
+        .Times(1);
 
     // Act
-    const int state_changed = thread_recv_window_on_reject(&slot, &reject_pkt, 0,
-                                                           &sender); // [手順] - next_seq と一致する REJECT を処理する。
+    // [手順] - next_seq と一致する REJECT を処理する。
+    const int state_changed =
+        thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender, reject_wire, sizeof(reject_wire));
     potr_internal_notify_stop(&ctx); // [手順] - 通知スレッドを停止して全イベントを回収する。
 
     // Assert
@@ -275,9 +283,10 @@ TEST_F(threadRecvWindowRejectTest, reject_beyond_window_disconnects_and_discards
     // Pre-Assert
 
     // Act
-    const int state_changed = thread_recv_window_on_reject(
-        &slot, &reject_pkt, 0, &sender); // [手順] - 受信ウィンドウより先の REJECT を処理する。
-    potr_internal_notify_stop(&ctx);     // [手順] - 通知スレッドを停止して全イベントを回収する。
+    // [手順] - 受信ウィンドウより先の REJECT を処理する。
+    const int state_changed =
+        thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender, reject_wire, sizeof(reject_wire));
+    potr_internal_notify_stop(&ctx); // [手順] - 通知スレッドを停止して全イベントを回収する。
 
     // Assert
     EXPECT_EQ(nullptr, ctx.notifications); // [確認_正常系] - potr_internal_notify_stop() で通知資源を回収すること。
@@ -315,8 +324,9 @@ TEST_F(threadRecvWindowRejectTest, reject_already_delivered_seq_is_ignored)
     // Pre-Assert
 
     // Act
+    // [手順] - 配信済み通番の REJECT を処理する。
     const int state_changed =
-        thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender); // [手順] - 配信済み通番の REJECT を処理する。
+        thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender, reject_wire, sizeof(reject_wire));
     potr_internal_notify_stop(&ctx); // [手順] - 通知スレッドを停止して全イベントを回収する。
 
     // Assert
@@ -350,8 +360,9 @@ TEST_F(threadRecvWindowRejectTest, reject_already_buffered_in_window_is_ignored)
     // Pre-Assert
 
     // Act
+    // [手順] - 保持済み通番の REJECT を処理する。
     const int state_changed =
-        thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender); // [手順] - 保持済み通番の REJECT を処理する。
+        thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender, reject_wire, sizeof(reject_wire));
     potr_internal_notify_stop(&ctx); // [手順] - 通知スレッドを停止して全イベントを回収する。
 
     // Assert
@@ -383,7 +394,8 @@ TEST_F(threadRecvWindowRejectTest, reject_without_path_state_change_returns_zero
     // Pre-Assert
 
     // Act
-    const int state_changed = thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender);
+    const int state_changed =
+        thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender, reject_wire, sizeof(reject_wire));
     potr_internal_notify_stop(&ctx);
 
     // Assert
@@ -409,8 +421,9 @@ TEST_F(threadRecvWindowRejectTest, reject_gap_with_pending_fin_fires_fin_and_ret
     EXPECT_CALL(mock_porter, thread_recv_fin_fire(&slot, 102U)).Times(1);
 
     // Act
+    // [手順] - 保留 FIN 中の欠番 REJECT を処理する。
     const int state_changed =
-        thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender); // [手順] - 保留 FIN 中の欠番 REJECT を処理する。
+        thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender, reject_wire, sizeof(reject_wire));
     potr_internal_notify_stop(&ctx); // [手順] - 通知スレッドを停止して全イベントを回収する。
 
     // Assert
@@ -433,7 +446,8 @@ TEST_F(threadRecvWindowRejectTest, n1_reject_returns_path_state_change)
     // Pre-Assert
 
     // Act
-    const int state_changed = thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender);
+    const int state_changed =
+        thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender, reject_wire, sizeof(reject_wire));
     potr_internal_notify_stop(&ctx);
 
     // Assert
@@ -444,6 +458,47 @@ TEST_F(threadRecvWindowRejectTest, n1_reject_returns_path_state_change)
 }
 // [サブ手順参照 名前=threadRecvWindowRejectTest.TearDown]
 
+// 旧セッションと未確立セッションで、同じ戻り値でも記録する結果が異なることの確認
+// [サブ手順参照 名前=threadRecvWindowRejectTest.SetUp]
+TEST_F(threadRecvWindowRejectTest, stale_and_unknown_reject_have_distinct_results)
+{
+    // Arrange
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+    const potr_packet reject_pkt = makeRejectPacket(100U, 41U, 1000, 500);
+    // [状態] - 開始時刻が一致し、ID が 1 小さい REJECT を用意する。
+
+    // Pre-Assert
+    InSequence order;
+    // [Pre-Assert確認_異常系] - potr_internal_trace_point_record_recv() が &ctx、0、reject_wire、sizeof(reject_wire)、&reject_pkt、&sender、POTR_TRACE_DISCARD_SESSION を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, reject_wire, sizeof(reject_wire),
+                                                                   &reject_pkt, &sender, POTR_TRACE_DISCARD_SESSION))
+        .Times(1);
+    // [Pre-Assert確認_正常系] - potr_internal_trace_point_record_recv() が &ctx、0、reject_wire、sizeof(reject_wire)、&reject_pkt、&sender、POTR_TRACE_RESULT_OK を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, reject_wire, sizeof(reject_wire),
+                                                                   &reject_pkt, &sender, POTR_TRACE_RESULT_OK))
+        .Times(1);
+
+    // Act
+    // [手順] - 既知の相手から旧 REJECT を受信する。
+    const int stale = thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender, reject_wire, sizeof(reject_wire));
+
+    // Assert
+    EXPECT_EQ(0, stale); // [確認_異常系] - 旧 REJECT の thread_recv_window_on_reject() の戻り値が 0 であること。
+    EXPECT_EQ(1, ctx.peer_session_known); // [確認_異常系] - ctx.peer_session_known が 1 であること。
+
+    // Arrange_2
+    ctx.peer_session_known = 0; // [状態] - 相手のセッションを未知に戻す。
+
+    // Act_2
+    // [手順] - 同じ REJECT を再び受信する。
+    const int unknown = thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender, reject_wire, sizeof(reject_wire));
+
+    // Assert_2
+    EXPECT_EQ(0, unknown); // [確認_正常系] - 未確立時の thread_recv_window_on_reject() の戻り値が 0 であること。
+    EXPECT_EQ(0, ctx.peer_session_known); // [確認_正常系] - ctx.peer_session_known が 0 であること。
+}
+// [サブ手順参照 名前=threadRecvWindowRejectTest.TearDown]
+
 // RAW の REJECT では割り込み PING の起床要求を返さないことの確認
 // [サブ手順参照 名前=threadRecvWindowRejectTest.SetUp]
 TEST_F(threadRecvWindowRejectTest, raw_reject_does_not_return_path_state_change)
@@ -451,16 +506,35 @@ TEST_F(threadRecvWindowRejectTest, raw_reject_does_not_return_path_state_change)
     // Arrange
     ctx.service.type = POTR_TYPE_UNICAST_RAW;
     const potr_packet reject_pkt = makeRejectPacket(100U, 42U, 1000, 500);
-    // [状態] - RAW 通信種別で REJECT を受信した条件を用意する。
+    const potr_packet stale_pkt = makeRejectPacket(100U, 41U, 1000, 500);
+    // [状態] - RAW で既知の ID とそれより小さい ID の REJECT を用意する。
+
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
 
     // Pre-Assert
+    InSequence order;
+    // [Pre-Assert確認_正常系] - potr_internal_trace_point_record_recv() が &ctx、0、reject_wire、sizeof(reject_wire)、&reject_pkt、&sender、POTR_TRACE_RESULT_OK を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, reject_wire, sizeof(reject_wire),
+                                                                   &reject_pkt, &sender, POTR_TRACE_RESULT_OK))
+        .Times(1);
+    // [Pre-Assert確認_正常系] - potr_internal_trace_point_record_recv() が &ctx、0、reject_wire、sizeof(reject_wire)、&stale_pkt、&sender、POTR_TRACE_RESULT_OK を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, reject_wire, sizeof(reject_wire),
+                                                                   &stale_pkt, &sender, POTR_TRACE_RESULT_OK))
+        .Times(1);
 
     // Act
-    const int state_changed = thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender);
+    // [手順] - 既知の ID と小さい ID の REJECT を順に処理する。
+    const int state_changed =
+        thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender, reject_wire, sizeof(reject_wire));
+    const int stale_changed =
+        thread_recv_window_on_reject(&slot, &stale_pkt, 0, &sender, reject_wire, sizeof(reject_wire));
 
     // Assert
-    EXPECT_EQ(0, state_changed); // [確認_正常系] - RAW では起床要求を返さない。
-    // [確認_正常系] - RAW の経路状態を変更しない。
+    EXPECT_EQ(0,
+              state_changed); // [確認_正常系] - 既知の ID の thread_recv_window_on_reject() の戻り値が 0 であること。
+    EXPECT_EQ(0,
+              stale_changed); // [確認_正常系] - 小さい ID の thread_recv_window_on_reject() の戻り値が 0 であること。
+    // [確認_正常系] - path_ping_state[0] を読み取った cplat_atomic_load_u8() の戻り値が POTR_PING_STATE_NORMAL であること。
     EXPECT_EQ(POTR_PING_STATE_NORMAL, cplat_atomic_load_u8(&ctx.path_ping_state[0], CPLAT_MEMORY_ORDER_RELAXED));
 }
 // [サブ手順参照 名前=threadRecvWindowRejectTest.TearDown]
@@ -494,8 +568,9 @@ TEST_F(threadRecvWindowRejectTest, reject_then_new_data_readopts_session_and_del
             });
 
     // Act
+    // [手順] - 欠番 REJECT を処理して状態を破棄する。
     const int reject_state_changed =
-        thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender); // [手順] - 欠番 REJECT を処理して状態を破棄する。
+        thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender, reject_wire, sizeof(reject_wire));
 
     // Assert
     EXPECT_EQ(0, ctx.peer_session_known); // [確認_正常系] - ctx.peer_session_known が 0 であること。
