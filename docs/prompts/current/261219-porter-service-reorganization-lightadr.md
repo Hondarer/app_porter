@@ -31,6 +31,7 @@
 | [LADR-013](#ladr-013-経路の選択) | 経路の選択 | 2026-12-19 | [Q-072](261219-porter-service-reorganization-discussion.md#q-072-group-の経路の優先グループを評価する単位)、[Q-073](261219-porter-service-reorganization-discussion.md#q-073-共通宛先の-group-の送出経路の選び方) |
 | [LADR-014](#ladr-014-cplat-に足す関数の形) | cplat に足す関数の形 | 2026-12-20 | [Q-112](261219-porter-service-reorganization-discussion.md#q-112-cplat-の鍵導出-hkdf-の関数の形)、[Q-113](261219-porter-service-reorganization-discussion.md#q-113-cplat-の自局のインターフェイスのアドレスの列挙の関数の形) |
 | [LADR-015](#ladr-015-フェーズ-2-の公開の名前と鍵導出の形式) | フェーズ 2 の公開の名前と鍵導出の形式 | 2026-12-20 | [Q-114](261219-porter-service-reorganization-discussion.md#q-114-フェーズ-2-で追加する公開の型とメンバーの名前)、[Q-115](261219-porter-service-reorganization-discussion.md#q-115-事前共有鍵からセッション鍵を導出する入力のバイト列)、[Q-116](261219-porter-service-reorganization-discussion.md#q-116-group-以外の種別で検索の-api-を呼んだときの戻り値) |
+| [LADR-016](#ladr-016-送信のカウンターの上限での透過的なセッションの継続) | 送信のカウンターの上限での透過的なセッションの継続 | 2026-12-20 | [Q-117](261219-porter-service-reorganization-discussion.md#q-117-送信のカウンターが上限に達したときの新しいセッション) |
 
 ## LADR-001 前提と互換性の方針
 
@@ -580,3 +581,29 @@ cplat に鍵導出 (HKDF) と自局のインターフェイスのアドレスの
 | 2026-12-20 22:22 | [Q-114](261219-porter-service-reorganization-discussion.md#q-114-フェーズ-2-で追加する公開の型とメンバーの名前) | A | なし | 実装した名前で確定 |
 | 2026-12-20 22:22 | [Q-115](261219-porter-service-reorganization-discussion.md#q-115-事前共有鍵からセッション鍵を導出する入力のバイト列) | A | なし | 実装した形式で確定し、protocol.md に記載 |
 | 2026-12-20 22:22 | [Q-116](261219-porter-service-reorganization-discussion.md#q-116-group-以外の種別で検索の-api-を呼んだときの戻り値) | A | なし | GROUP 以外では POTR_ERR_UNSUPPORTED |
+
+## LADR-016 送信のカウンターの上限での透過的なセッションの継続
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-20
+
+### 背景と課題
+
+最終仕様は、送信のカウンターが上限に達したら送信を止めて新しいセッションを始めると定めていました。現行の挙動 (送信を止めて `POTR_ERR_DISCONNECTED` を返し、利用側の開き直しで新しいセッションを始める) を保つか、porter の中で自動で更新するかが一意に決まっていませんでした。
+
+### 得られた事実
+
+- 現行は、カウンター (8 バイト) が上限に達すると送信を止めて `POTR_ERR_DISCONNECTED` を返し、N 対 1 のサーバーではその相手を切断します ([Q-117](261219-porter-service-reorganization-discussion.md#q-117-送信のカウンターが上限に達したときの新しいセッション) の Context)。
+- 1 秒に 100 万パケットを送り続けても、上限に達するまで約 58 万年かかります ([Q-117](261219-porter-service-reorganization-discussion.md#q-117-送信のカウンターが上限に達したときの新しいセッション) の Context)。
+- 自動で更新するには、排他、送信中のデータ、新しいセッションの値の大小、相手への通知、TCP、証明書方式の扱いを決める必要があります ([Q-117](261219-porter-service-reorganization-discussion.md#q-117-送信のカウンターが上限に達したときの新しいセッション) の Context)。
+
+### 決定
+
+- カウンターの上限への到達は利用側に見せず、porter の中で新しいセッションへ透過的に移ります。切断と接続の通知、送信の失敗、受信の状態の作り直しを、利用側に見える形で起こしません。
+- 移り方の詳細 (排他、送信中のデータ、新しいセッションの値、相手での区別、TCP、証明書方式) は、追加の Q で決めます。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-20 22:38 | [Q-117](261219-porter-service-reorganization-discussion.md#q-117-送信のカウンターが上限に達したときの新しいセッション) | B | 現実問題起きないとしても、ユーザーに切断を見せることは、許容すべきではないように思う。透過的にセッションを継続できるべき | porter の中で透過的に新しいセッションへ移る |
