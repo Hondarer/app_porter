@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-20 08:58:00 JST
+最終更新日時: 2026-12-20 09:46:00 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261219-porter-service-reorganization-backlog.md` (削除あり)
@@ -30,13 +30,13 @@
     - ✅ 1.2. 版 1 の論点の抽出と確認項目 ([Q-001](261220-porter-session-state-reset-discussion.md#q-001-bl-001-の対策時期) から [Q-015](261220-porter-session-state-reset-discussion.md#q-015-流量制御による拒否の扱い)) の作成
     - ✅ 1.3. 版 1 のユーザー回答の受付と記録
     - ✅ 1.4. 回答の検証、簡易 ADR (`261220-porter-session-state-reset-lightadr.md`) への反映、作業 WBS の見直し
-- 🔁️ 2. 前提合意と残懸念の解消 (第 1 ゲート: 自動通過)
-    - 🔁️ 2.1. 全 6 観点の根拠と未解決事項・質問がないことの確認 ← **CURRENT**
-    - ⏸️ 2.2. 回答と簡易 ADR の照合、更新対象、受入条件、検討用 Markdown の合意版の記録
-- ⏸️ 3. 最終仕様の作成と承認の受付 (第 2 ゲート)
-    - ⏸️ 3.1. 最終仕様 (`261220-porter-session-state-reset-design.md`) の作成
-    - ⏸️ 3.2. 再編成との分担、受入条件、正本への反映計画の照合
-    - ⏸️ 3.3. 最終仕様に従った作業への承認の受付 (第 2 ゲート)
+- ✅ 2. 前提合意と残懸念の解消 (第 1 ゲート: 自動通過)
+    - ✅ 2.1. 全 6 観点の根拠と未解決事項・質問がないことの確認
+    - ✅ 2.2. 回答と簡易 ADR の照合、更新対象、受入条件、検討用 Markdown の合意版の記録
+- 🔁️ 3. 最終仕様の作成と承認の受付 (第 2 ゲート)
+    - ✅ 3.1. 最終仕様 (`261220-porter-session-state-reset-design.md`) の作成
+    - ✅ 3.2. 再編成との分担、受入条件、正本への反映計画の照合
+    - 🔁️ 3.3. 最終仕様に従った作業への承認の受付 (第 2 ゲート) ← **CURRENT**
 - ⏸️ 4. 承認された最終仕様に従った作業の実施
     - ⏸️ 4.1. 並行作業後の `potr_recv_thread.c`、`thread_recv_dispatch.c`、`thread_recv_session.c` の差分と担当範囲の再確認
     - ⏸️ 4.2. BL-001 の受信記録の修正 (`potr_recv_thread.c`、`thread_recv_dispatch.c`、`thread_recv_dispatch.h`、REJECT を含める場合は `thread_recv_window.c` と `thread_recv_window.h`)
@@ -93,12 +93,12 @@ Table: 対策の前提と未解決の判断
 
 | 観点 | 状態 | 根拠・関連 Q |
 | --- | --- | --- |
-| 目的・利用者 | 確認済み | 障害調査者が破棄理由を追え、利用側が別の通信の断片を含むメッセージを受け取らないこと。POTR-TRACE-FUNC-028、POTR-SESSION-FUNC-002、POTR-MESSAGE-FUNC-006 |
-| 範囲・境界 | 未解決 | 再編成との分担、対象の種別、流量制御による拒否 [Q-001](261220-porter-session-state-reset-discussion.md#q-001-bl-001-の対策時期)、[Q-002](261220-porter-session-state-reset-discussion.md#q-002-bl-002-の対策時期)、[Q-003](261220-porter-session-state-reset-discussion.md#q-003-破棄理由を記録するパケット)、[Q-010](261220-porter-session-state-reset-discussion.md#q-010-初期化を適用する通信方式)、[Q-015](261220-porter-session-state-reset-discussion.md#q-015-流量制御による拒否の扱い) |
-| 入力・根拠 | 確認済み | 対策元の 2 件、再編成の最終仕様、HEAD と作業ツリーを照合。担当箇所の差分は着手時の照合結果に記載 |
-| 整合性・依存関係 | 未解決 | 記録値、記録順、採用結果の伝達、正本との整合 [Q-004](261220-porter-session-state-reset-discussion.md#q-004-旧セッションを示す記録値)、[Q-005](261220-porter-session-state-reset-discussion.md#q-005-受信記録の件数と時点)、[Q-006](261220-porter-session-state-reset-discussion.md#q-006-採用結果と記録処理の連携)、[Q-011](261220-porter-session-state-reset-discussion.md#q-011-同一セッションの扱いの明文化) |
-| 実現性・例外 | 未解決 | 初期化の範囲、未知からの採用、圧縮状態 [Q-007](261220-porter-session-state-reset-discussion.md#q-007-受信状態を初期化する範囲)、[Q-008](261220-porter-session-state-reset-discussion.md#q-008-未完の断片を破棄する条件)、[Q-009](261220-porter-session-state-reset-discussion.md#q-009-断片の初期化項目) |
-| 受入条件・検証 | 未解決 | 保存結果、配送内容、実行環境 [Q-012](261220-porter-session-state-reset-discussion.md#q-012-破棄記録の受入条件)、[Q-013](261220-porter-session-state-reset-discussion.md#q-013-断片の混入を防ぐ受入条件)、[Q-014](261220-porter-session-state-reset-discussion.md#q-014-検証する環境の範囲) |
+| 目的・利用者 | 確認済み | 障害調査者が破棄理由を追え、利用側が別の通信の断片を含むメッセージを受け取らないこと。POTR-TRACE-FUNC-028、POTR-SESSION-FUNC-002、POTR-MESSAGE-FUNC-006。版 2 の回答により確定 (lightadr.md) |
+| 範囲・境界 | 確認済み | 再編成との分担、対象の種別、流量制御による拒否 [Q-001](261220-porter-session-state-reset-discussion.md#q-001-bl-001-の対策時期)、[Q-002](261220-porter-session-state-reset-discussion.md#q-002-bl-002-の対策時期)、[Q-003](261220-porter-session-state-reset-discussion.md#q-003-破棄理由を記録するパケット)、[Q-010](261220-porter-session-state-reset-discussion.md#q-010-初期化を適用する通信方式)、[Q-015](261220-porter-session-state-reset-discussion.md#q-015-流量制御による拒否の扱い)。版 2 の回答により確定 (lightadr.md) |
+| 入力・根拠 | 確認済み | 対策元の 2 件、再編成の最終仕様、HEAD と作業ツリーを照合。担当箇所の差分は着手時の照合結果に記載。版 2 の回答により確定 (lightadr.md) |
+| 整合性・依存関係 | 確認済み | 記録値、記録順、採用結果の伝達、正本との整合 [Q-004](261220-porter-session-state-reset-discussion.md#q-004-旧セッションを示す記録値)、[Q-005](261220-porter-session-state-reset-discussion.md#q-005-受信記録の件数と時点)、[Q-006](261220-porter-session-state-reset-discussion.md#q-006-採用結果と記録処理の連携)、[Q-011](261220-porter-session-state-reset-discussion.md#q-011-同一セッションの扱いの明文化)。版 2 の回答により確定 (lightadr.md) |
+| 実現性・例外 | 確認済み | 初期化の範囲、未知からの採用、圧縮状態 [Q-007](261220-porter-session-state-reset-discussion.md#q-007-受信状態を初期化する範囲)、[Q-008](261220-porter-session-state-reset-discussion.md#q-008-未完の断片を破棄する条件)、[Q-009](261220-porter-session-state-reset-discussion.md#q-009-断片の初期化項目)。版 2 の回答により確定 (lightadr.md) |
+| 受入条件・検証 | 確認済み | 保存結果、配送内容、実行環境 [Q-012](261220-porter-session-state-reset-discussion.md#q-012-破棄記録の受入条件)、[Q-013](261220-porter-session-state-reset-discussion.md#q-013-断片の混入を防ぐ受入条件)、[Q-014](261220-porter-session-state-reset-discussion.md#q-014-検証する環境の範囲)。版 2 の回答により確定 (lightadr.md) |
 
 ## 質問一覧
 
@@ -126,7 +126,7 @@ Table: 版 1 の質問と関連する判断
 
 最終仕様の設計書: `261220-porter-session-state-reset-design.md`
 
-検討用 Markdown の合意版 (第 1 ゲート): 未確定
+検討用 Markdown の合意版 (第 1 ゲート): 版 2 (2026-12-20 09:45。全 Q が解決済みで、6 観点に根拠があり、lightadr.md の決定が各 Q の最終回答と一致することを確認)
 
 最終仕様の合意版 (第 2 ゲート): 未承認
 
@@ -143,6 +143,9 @@ Table: 案件開始と質問の作成時刻
 | 2026-12-20 07:59 | 案件の開始 | 全体管理文書と検討用 Markdown を作成 |
 | 2026-12-20 08:03 | 検討用 Markdown の版 1 の作成 | BL-001 と BL-002 の確認項目 15 件を提示 |
 | 2026-12-20 08:55 | 版 1 の回答の記録 | 全 15 件が推奨の A で、補足はありません。決定は lightadr.md の LADR-001 から LADR-005 に記録しました |
+| 2026-12-20 09:45 | 第 1 ゲートの自動通過 | 全 Q の解決と 6 観点の根拠を確認し、版 2 を合意版としました。最終仕様の作成に進みます |
+| 2026-12-20 09:45 | 最終仕様の作成 | codex が作成し、まとめ役が決定との一致を確かめ、決定と既存の規則から一意に決まる細部を補いました。第 2 ゲートの承認を依頼します |
+
 
 ## 反映と検証の記録
 
