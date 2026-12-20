@@ -31,7 +31,7 @@
 | [LADR-013](#ladr-013-経路の選択) | 経路の選択 | 2026-12-19 | [Q-072](261219-porter-service-reorganization-discussion.md#q-072-group-の経路の優先グループを評価する単位)、[Q-073](261219-porter-service-reorganization-discussion.md#q-073-共通宛先の-group-の送出経路の選び方) |
 | [LADR-014](#ladr-014-cplat-に足す関数の形) | cplat に足す関数の形 | 2026-12-20 | [Q-112](261219-porter-service-reorganization-discussion.md#q-112-cplat-の鍵導出-hkdf-の関数の形)、[Q-113](261219-porter-service-reorganization-discussion.md#q-113-cplat-の自局のインターフェイスのアドレスの列挙の関数の形) |
 | [LADR-015](#ladr-015-フェーズ-2-の公開の名前と鍵導出の形式) | フェーズ 2 の公開の名前と鍵導出の形式 | 2026-12-20 | [Q-114](261219-porter-service-reorganization-discussion.md#q-114-フェーズ-2-で追加する公開の型とメンバーの名前)、[Q-115](261219-porter-service-reorganization-discussion.md#q-115-事前共有鍵からセッション鍵を導出する入力のバイト列)、[Q-116](261219-porter-service-reorganization-discussion.md#q-116-group-以外の種別で検索の-api-を呼んだときの戻り値) |
-| [LADR-016](#ladr-016-送信のカウンターの上限での透過的なセッションの継続) | 送信のカウンターの上限での透過的なセッションの継続 | 2026-12-20 | [Q-117](261219-porter-service-reorganization-discussion.md#q-117-送信のカウンターが上限に達したときの新しいセッション) |
+| [LADR-016](#ladr-016-送信のカウンターの上限での鍵の世代の更新) | 送信のカウンターの上限での鍵の世代の更新 | 2026-12-20 | [Q-117](261219-porter-service-reorganization-discussion.md#q-117-送信のカウンターが上限に達したときの新しいセッション)、[Q-118](261219-porter-service-reorganization-discussion.md#q-118-送信のカウンターの上限で鍵を替える方式)、[Q-119](261219-porter-service-reorganization-discussion.md#q-119-送出番号と鍵の世代のワイヤーの形)、[Q-120](261219-porter-service-reorganization-discussion.md#q-120-鍵の世代を進める間隔)、[Q-121](261219-porter-service-reorganization-discussion.md#q-121-世代ごとの鍵の作り方)、[Q-122](261219-porter-service-reorganization-discussion.md#q-122-送出番号の最終の上限に達したときの扱い)、[Q-123](261219-porter-service-reorganization-discussion.md#q-123-認証に失敗したパケットの数の上限の扱い) |
 
 ## LADR-001 前提と互換性の方針
 
@@ -582,7 +582,7 @@ cplat に鍵導出 (HKDF) と自局のインターフェイスのアドレスの
 | 2026-12-20 22:22 | [Q-115](261219-porter-service-reorganization-discussion.md#q-115-事前共有鍵からセッション鍵を導出する入力のバイト列) | A | なし | 実装した形式で確定し、protocol.md に記載 |
 | 2026-12-20 22:22 | [Q-116](261219-porter-service-reorganization-discussion.md#q-116-group-以外の種別で検索の-api-を呼んだときの戻り値) | A | なし | GROUP 以外では POTR_ERR_UNSUPPORTED |
 
-## LADR-016 送信のカウンターの上限での透過的なセッションの継続
+## LADR-016 送信のカウンターの上限での鍵の世代の更新
 
 決定者: Tetsuo Honda  
 最終更新日: 2026-12-20
@@ -597,13 +597,24 @@ cplat に鍵導出 (HKDF) と自局のインターフェイスのアドレスの
 - 1 秒に 100 万パケットを送り続けても、上限に達するまで約 58 万年かかります ([Q-117](261219-porter-service-reorganization-discussion.md#q-117-送信のカウンターが上限に達したときの新しいセッション) の Context)。
 - 自動で更新するには、排他、送信中のデータ、新しいセッションの値の大小、相手への通知、TCP、証明書方式の扱いを決める必要があります ([Q-117](261219-porter-service-reorganization-discussion.md#q-117-送信のカウンターが上限に達したときの新しいセッション) の Context)。
 
+- AES-GCM の公表された使用量の余裕は、RFC 9001 の 6.6 節で 2^23 パケット、RFC 8446 の 5.5 節で 2^24.5 個のレコードです。現行は同じ鍵を 2^64 まで使います ([Q-118](261219-porter-service-reorganization-discussion.md#q-118-送信のカウンターの上限で鍵を替える方式) の Context)。
 ### 決定
 
-- カウンターの上限への到達は利用側に見せず、porter の中で新しいセッションへ透過的に移ります。切断と接続の通知、送信の失敗、受信の状態の作り直しを、利用側に見える形で起こしません。
-- 移り方の詳細 (排他、送信中のデータ、新しいセッションの値、相手での区別、TCP、証明書方式) は、追加の Q で決めます。
+- カウンターの上限への到達は利用側に見せません。セッションの識別 (開始時刻と識別子) を保ち、同じセッションの中で鍵の世代を進めます。`peer_id`、受信の窓、並べ替え、断片の結合、NACK の記録、再送攻撃の検出の窓、通番、TCP の接続を保ち、切断と接続の通知、FIN、受信の状態の作り直しを起こしません。
+- 送出番号は 1 つの単調な 96 ビットの整数とし、0 に戻しません。ヘッダーは 92 バイトから 96 バイトになります。世代は「送出番号 >> 23」で求めます。ノンスは `session_id` と送出番号の下位 8 バイトです。受信の窓と期限切れの記録は、送出番号の大小で比べます。
+- 世代は 2^23 パケットごとに進めます (固定のプロトコル定数)。
+- 世代ごとの鍵は、元の秘密 (事前共有鍵、証明書方式で取り出した向きごとの秘密、配ったグループ鍵) から、世代を入力に含めて HKDF で直接導出します。
+- 送出番号が 2^96 に達したら送信を止めます (折り返さない)。
+- 認証に失敗したパケットの数の上限 (AES-GCM の完全性の余裕) を、この案件で扱います。詳細は追加の Q で決めます。
 
 ### 経緯
 
 | 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
 | --- | --- | --- | --- | --- |
 | 2026-12-20 22:38 | [Q-117](261219-porter-service-reorganization-discussion.md#q-117-送信のカウンターが上限に達したときの新しいセッション) | B | 現実問題起きないとしても、ユーザーに切断を見せることは、許容すべきではないように思う。透過的にセッションを継続できるべき | porter の中で透過的に新しいセッションへ移る |
+| 2026-12-20 23:09 | [Q-118](261219-porter-service-reorganization-discussion.md#q-118-送信のカウンターの上限で鍵を替える方式) | A | なし | セッションを保ち、鍵だけを世代で替える (新しいセッションへ移る決定を改めた) |
+| 2026-12-20 23:09 | [Q-119](261219-porter-service-reorganization-discussion.md#q-119-送出番号と鍵の世代のワイヤーの形) | A | なし | 96 ビットの単調な送出番号、ヘッダー 96 バイト |
+| 2026-12-20 23:09 | [Q-120](261219-porter-service-reorganization-discussion.md#q-120-鍵の世代を進める間隔) | A | なし | 2^23 パケットごとに世代を進める |
+| 2026-12-20 23:09 | [Q-121](261219-porter-service-reorganization-discussion.md#q-121-世代ごとの鍵の作り方) | A | なし | 元の秘密から世代ごとに直接導出する |
+| 2026-12-20 23:09 | [Q-122](261219-porter-service-reorganization-discussion.md#q-122-送出番号の最終の上限に達したときの扱い) | A | なし | 2^96 で送信を止める |
+| 2026-12-20 23:09 | [Q-123](261219-porter-service-reorganization-discussion.md#q-123-認証に失敗したパケットの数の上限の扱い) | A | なし | 認証の失敗の数の上限をこの案件で扱う |
