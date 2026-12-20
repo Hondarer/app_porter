@@ -5,7 +5,7 @@
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261219-porter-service-reorganization-backlog.md` (削除あり)
-下流文書: `261220-porter-session-state-reset-discussion.md`、`261220-porter-session-state-reset-lightadr.md`、`261220-porter-session-state-reset-design.md`、`261220-porter-session-state-reset-backlog.md` (未作成・削除あり)
+下流文書: `261220-porter-session-state-reset-discussion.md`、`261220-porter-session-state-reset-lightadr.md`、`261220-porter-session-state-reset-design.md`、`261220-porter-session-state-reset-backlog.md` (削除されている場合あり)
 再開手順: 作業前に agree-before-implement スキル (`SKILL.md`) を読み込んでください (正規のスキル配置先に見つからない場合は、ワークスペースや環境内のパスから探索してください)。この文書と最新の検討用 Markdown、対象成果物の実態を照合し、作業 WBS の `← **CURRENT**` (並行待機時は `🔁️`) から再開します。
 -->
 
@@ -47,8 +47,9 @@
     - ✅ 4.7. BL-002 の採用条件の単体テストの追加候補 (`threadRecvSessionTest/makefile`、`threadRecvSessionTest/makepart.mk`、`threadRecvSessionTest/threadRecvSessionTest.cc`)、配送と窓の回帰確認 (`threadRecvSlotTest/threadRecvSlotTest.cc`、`threadRecvWindowTest/threadRecvWindowRejectTest.cc`)
     - ✅ 4.8. `docs/functional-spec/trace.md`、`session.md`、`message.md` の要件の見直し、合意した条件の `docs/protocol.md` と `thread_recv_session.h` への反映
     - ✅ 4.9. 実行が許可された段階での上記ディレクトリの局所ビルド、試験、内容のある `.warn` の確認、変更文書の機械整形 (Linux: 7 ディレクトリ 245 件が成功し、内容のある .warn なし。codex の作業を Claude Code が引き継いで点検の指摘 6 項目を直した。porter 72e4e11 でコミット。Windows は 7 ディレクトリとも Linux と同じ件数で全件成功し、警告 0、C4244 なし。確認方法: CI の結果と警告のまとめを見る) CI (ルート 9b421f77、実行 50610490851) は全ジョブ成功。注釈は Pages の成果物の大きさの警告 (既知) だけで、warnings-summary も成功。
-    - 🔁️ 4.10. 記録と配送の結果の受入条件との照合、簡易 ADR (`261220-porter-session-state-reset-lightadr.md`) の最終確認 ← **CURRENT**
-    - ⏸️ 4.11. 残課題の整理と必要時の `261220-porter-session-state-reset-backlog.md` の再構築、対策元の 2 件の状態との照合
+    - ⚠️ 4.10. 記録と配送の結果の受入条件との照合、簡易 ADR (`261220-porter-session-state-reset-lightadr.md`) の最終確認 (受入条件 1 から 3 は適合。簡易 ADR は決定の内容を変えずに説明文と行番号の基準を補った。未確認: 受入条件 4 と 5 は単体テストの組み合わせによる部分適合で、記録の保存と、認証と再送攻撃の検査を通した通しの試験がない。確認方法: 4.12 の試験)
+    - ✅ 4.11. 残課題の整理と必要時の `261220-porter-session-state-reset-backlog.md` の再構築、対策元の 2 件の状態との照合 (backlog を整理済みで作成。BL-001: 流量制御で拒否した DATA と PING の記録、BL-002: 追跡中でないセッションの FLOW_CONTROL の記録。対策元の BL-001 と BL-002 を対応済みにした)
+    - ⏸️ 4.12. 受入条件 4 と 5 の通しの試験の追加 (記録を有効にし、認証と再送攻撃の検査を通して B1 → 旧 A2 を入力し、保存した記録を開始時刻と ID で照合して通知と突き合わせる。porter の作業ツリーにある再編成のフェーズ 2 の未コミットの変更がコミットされてから行う。受信の形式が変わるため、いま作ると HEAD と異なる状態で確かめることになる)
 - ⏸️ 5. 成果物の承認の受付 (第 3 ゲート)
     - ⏸️ 5.1. 成果物、検証結果、解消した課題と残課題の提示
     - ⏸️ 5.2. 成果物の承認の受付と終了処理 (第 3 ゲート)
@@ -130,9 +131,9 @@ Table: 版 1 の質問と関連する判断
 
 最終仕様の合意版 (第 2 ゲート): 2026-12-20 09:45:33 JST 版 (Tetsuo Honda が 2026-12-20 09:51 に承認)
 
-更新予定の成果物: 未確定
+更新予定の成果物: 最終仕様の「作業の順序と受入条件」のとおり (app/porter の受信の採用処理、振り分け、受信記録、モック、テスト、docs/protocol.md)
 
-受入条件: 未確定。破棄理由と記録件数、旧 DATA の非通知、旧断片の混入防止、新しいメッセージの配送内容を候補とします。
+受入条件: 最終仕様の「作業の順序と受入条件」の 1 から 5
 
 ## 経緯
 
@@ -152,4 +153,9 @@ Table: 案件開始と質問の作成時刻
 
 ## 反映と検証の記録
 
-未着手。作業後の対応箇所、検証結果、未完了項目を記録します。
+| 日時 (JST) | 対象 | 結果 |
+| --- | --- | --- |
+| 2026-12-21 00:09 | 受入条件の照合 (4.10) | 1 から 3 は適合。Linux と Windows の 7 ディレクトリで 245 件が成功し、警告 0。CI (ルート 9b421f77) は全ジョブ成功。4 と 5 は部分適合 (記録関数をモックし、振り分け関数を直接呼ぶ単体テストの組み合わせ) |
+| 2026-12-21 00:09 | 簡易 ADR の最終確認 (4.10) | LADR-001 から LADR-005 は Q-001 から Q-015 の最終回答と一致。LADR-002 の「実際に旧セッションとして退けた全種別」は、Q-003 の問いと案 A の図のとおり採用判定が 0 の場合に限るため、FLOW_CONTROL の記録は範囲外で、backlog の BL-002 に分けた |
+| 2026-12-21 00:09 | 残課題の整理 (4.11) | backlog に 2 件 (BL-001、BL-002) |
+| 2026-12-21 00:09 | 4.10 と 4.11 の確認 | 受入条件 4 と 5 が部分適合のため、通しの試験を 4.12 として追加した。4.12 は、再編成のフェーズ 2 のコミットの後に行う |

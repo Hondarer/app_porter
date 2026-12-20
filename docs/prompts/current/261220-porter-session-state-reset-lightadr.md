@@ -1,14 +1,17 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-20 08:55:27 JST
-最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
+最終更新日時: 2026-12-21 00:10:00 JST
+最終更新エージェント: claude code のサブエージェント / セッション ID: session_01KJc53TUGH5Ji1XgS4Kgsn6
 稼働 OS: Linux (WSL)
 上流文書: `261220-porter-session-state-reset-overview.md`、`261220-porter-session-state-reset-discussion.md` (削除あり)
 再開手順: 作業前に agree-before-implement スキル (`SKILL.md`) を読み込んでください (正規のスキル配置先に見つからない場合は、ワークスペースや環境内のパスから探索してください)。上流の `overview.md` がある場合はそこから進行位置を確認し、なければ単体の決定事項の記録として扱います。
 -->
 
 # 261220 porter の UDP セッション更新 簡易 ADR
+
+この文書は、検討で得られた事実、ユーザーの選択とコメント、および現時点で有効な決定事項をまとめた簡易 ADR (Architectural Decision Record) です。  
+「得られた事実」の行番号は、検討時の `app/porter` の HEAD `85e74793fa2a065e23e846ca6dcb1b5efb77f139` を基準とする 2026-12-20 の作業ツリーのものです。
 
 ## 決定事項一覧
 
