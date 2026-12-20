@@ -15,7 +15,7 @@
 
 検討 ID: 261219-porter-service-reorganization
 
-検討用 Markdown の版: 36
+検討用 Markdown の版: 37
 
 状態: 合意済み
 
@@ -264,6 +264,7 @@
 | [Q-121](261219-porter-service-reorganization-discussion.md#q-121-世代ごとの鍵の作り方) | 世代ごとの鍵の作り方 | 解決済み | [Q-117](261219-porter-service-reorganization-discussion.md#q-117-送信のカウンターが上限に達したときの新しいセッション) | LADR-016 |
 | [Q-122](261219-porter-service-reorganization-discussion.md#q-122-送出番号の最終の上限に達したときの扱い) | 送出番号の最終の上限に達したときの扱い | 解決済み | [Q-117](261219-porter-service-reorganization-discussion.md#q-117-送信のカウンターが上限に達したときの新しいセッション) | LADR-016 |
 | [Q-123](261219-porter-service-reorganization-discussion.md#q-123-認証に失敗したパケットの数の上限の扱い) | 認証に失敗したパケットの数の上限の扱い | 解決済み | [Q-117](261219-porter-service-reorganization-discussion.md#q-117-送信のカウンターが上限に達したときの新しいセッション) | LADR-016 |
+| [Q-124](261219-porter-service-reorganization-discussion.md#q-124-送出番号の最終の上限での切断) | 送出番号の最終の上限での切断 | 未回答 | [Q-122](261219-porter-service-reorganization-discussion.md#q-122-送出番号の最終の上限に達したときの扱い) | — |
 
 ## 対象成果物と合意版
 
@@ -335,6 +336,7 @@
 | 2026-12-20 22:38 | Q-117 の回答の反映と検討用 Markdown の版 34 | Q-117 は B (透過的にセッションを継続する)。LADR-016 に記録した。移り方の詳細を追加の Q で決める。4.1.4 はその回答まで 🚫 のまま |
 | 2026-12-20 22:55 | 検討用 Markdown の版 35 | Q-117 の実現方式を、Claude のサブエージェントの下書きを Fable と GPT-6.3-Astra (codex) に独立に検討させて突き合わせ、Q-118 から Q-123 を追加した。AES-GCM の使用量の余裕 (2^23 パケット) により、鍵の更新は日常の処理になることが分かった。排他、送信中のデータ、TCP、受信役の制御パケット、窓と期限切れの記録の比較は、Q の回答の後に最終仕様の設計の案として示す |
 | 2026-12-20 23:09 | Q-118 から Q-123 の回答の反映と検討用 Markdown の版 36 | Q-118 から Q-122 は推奨の A、Q-123 は A (推奨は B。認証の失敗の数の上限をこの案件で扱う)。LADR-016 を改めた。Q-123 の詳細を追加の Q で決める |
+| 2026-12-20 23:14 | Q-124 の追加と検討用 Markdown の版 37 | Q-122 の「送信を止める」に対するユーザーの指摘 (送信が止まれば最終的に切断になるので、切断のほうがよい。TLS 1.3 も枯渇時は切断) を受け、切断の形を Q-124 で確認する |
 
 ## 反映と検証の記録
 
