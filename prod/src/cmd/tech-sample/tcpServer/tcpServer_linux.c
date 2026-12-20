@@ -178,14 +178,14 @@ void run_fork_server(int port)
         {
             /*
              * 子プロセス。
-             * cplat_exit() は親が登録したシャットダウン コールバックを
-             * fork で継承したまま実行してしまうため、生の exit() を使用する。
+             * 終了処理の状態は子プロセスへ引き継がず、exec しない fork() の子では cplat_exit() を呼んでも
+             * 親が登録した終了コールバックと内部の後始末は呼ばれない (app/cplat/docs/prerequisites.md)。
              * 子プロセスが使わない待ち受けソケットの複製を閉じる処理であり、失敗しても動作が変わらないため、
              * 戻り値は明示的に破棄する。
              */
             (void)cplat_close(server_fd, NULL);
             g_session_fn(client_fd);
-            exit(0);
+            cplat_exit(0);
         }
         else
         {
@@ -392,8 +392,8 @@ static int create_listen_socket(int port)
  */
 /*
  * 本関数は fork() した子プロセスからのみ呼び出される。
- * 子で cplat_exit() を使うと、親が登録したシャットダウン コールバックを
- * fork で継承したまま子側で実行してしまうため、生の exit() を使用する。
+ * 終了処理の状態は子プロセスへ引き継がず、exec しない fork() の子では cplat_exit() を呼んでも
+ * 親が登録した終了コールバックと内部の後始末は呼ばれない (app/cplat/docs/prerequisites.md)。
  */
 static void worker_loop(int server_fd, int worker_id, int conns_per_worker)
 {
@@ -442,7 +442,7 @@ static void worker_loop(int server_fd, int worker_id, int conns_per_worker)
         if (epoll_fd < 0)
         {
             perror("epoll_create1");
-            exit(1);
+            cplat_exit(1);
         }
 
         ev.events = EPOLLIN;
@@ -451,7 +451,7 @@ static void worker_loop(int server_fd, int worker_id, int conns_per_worker)
         if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, server_fd, &ev) < 0)
         {
             perror("epoll_ctl add server_fd");
-            exit(1);
+            cplat_exit(1);
         }
 
         /* epoll イベントを監視し、新規接続の受け付けおよび既存接続のデータ送受信を多重処理する。 */
@@ -560,7 +560,7 @@ static void worker_loop(int server_fd, int worker_id, int conns_per_worker)
     }
 
     (void)printf("[ワーカー %d] 終了\n", worker_id);
-    exit(0);
+    cplat_exit(0);
 }
 
 #elif defined(PLATFORM_WINDOWS) && defined(COMPILER_MSVC)
