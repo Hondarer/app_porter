@@ -30,6 +30,7 @@
 | [LADR-012](#ladr-012-接続と受信の状態の資源の構成) | 接続と受信の状態の資源の構成 | 2026-12-19 | [Q-028](261219-porter-service-reorganization-discussion.md#q-028-tcp-group-の受け付けの並行化)、[Q-055](261219-porter-service-reorganization-discussion.md#q-055-受信の状態をオンデマンドで確保する対象)、[Q-056](261219-porter-service-reorganization-discussion.md#q-056-範囲のメンバーから受け入れる端局の数の上限)、[Q-027](261219-porter-service-reorganization-discussion.md#q-027-ブロードキャスト-group-のソケット構成)、[Q-059](261219-porter-service-reorganization-discussion.md#q-059-ブロードキャスト-group-の経路ごとのソケットの構成)、[Q-080](261219-porter-service-reorganization-discussion.md#q-080-tcp-group-の範囲のメンバーとの接続)、[Q-090](261219-porter-service-reorganization-discussion.md#q-090-自局のアドレスがない経路を開く場合)、[Q-105](261219-porter-service-reorganization-discussion.md#q-105-範囲に入る自局のアドレスが-1-つの経路に-2-つ以上ある場合)、[Q-110](261219-porter-service-reorganization-discussion.md#q-110-渡した-bind-のアドレスが-open-の時点で自局にない場合) |
 | [LADR-013](#ladr-013-経路の選択) | 経路の選択 | 2026-12-19 | [Q-072](261219-porter-service-reorganization-discussion.md#q-072-group-の経路の優先グループを評価する単位)、[Q-073](261219-porter-service-reorganization-discussion.md#q-073-共通宛先の-group-の送出経路の選び方) |
 | [LADR-014](#ladr-014-cplat-に足す関数の形) | cplat に足す関数の形 | 2026-12-20 | [Q-112](261219-porter-service-reorganization-discussion.md#q-112-cplat-の鍵導出-hkdf-の関数の形)、[Q-113](261219-porter-service-reorganization-discussion.md#q-113-cplat-の自局のインターフェイスのアドレスの列挙の関数の形) |
+| [LADR-015](#ladr-015-フェーズ-2-の公開の名前と鍵導出の形式) | フェーズ 2 の公開の名前と鍵導出の形式 | 2026-12-20 | [Q-114](261219-porter-service-reorganization-discussion.md#q-114-フェーズ-2-で追加する公開の型とメンバーの名前)、[Q-115](261219-porter-service-reorganization-discussion.md#q-115-事前共有鍵からセッション鍵を導出する入力のバイト列)、[Q-116](261219-porter-service-reorganization-discussion.md#q-116-group-以外の種別で検索の-api-を呼んだときの戻り値) |
 
 ## LADR-001 前提と互換性の方針
 
@@ -550,3 +551,32 @@ cplat に鍵導出 (HKDF) と自局のインターフェイスのアドレスの
 | --- | --- | --- | --- | --- |
 | 2026-12-20 07:47 | [Q-112](261219-porter-service-reorganization-discussion.md#q-112-cplat-の鍵導出-hkdf-の関数の形) | A | なし | 抽出と展開を 1 回で行う関数 1 つ |
 | 2026-12-20 07:47 | [Q-113](261219-porter-service-reorganization-discussion.md#q-113-cplat-の自局のインターフェイスのアドレスの列挙の関数の形) | A | なし | 利用側の配列に書き、全件数を返す関数 1 つ |
+
+## LADR-015 フェーズ 2 の公開の名前と鍵導出の形式
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-20
+
+### 背景と課題
+
+フェーズ 2 の実装で、最終仕様が定めていない公開の型とメンバーの名前、HKDF の info の形式、GROUP 以外の種別での検索の API の戻り値が必要になりました。
+
+### 得られた事実
+
+- 最終仕様は、構造体の直接指定で `potr_service_def` に共通のポート、名簿の配列 (メンバー ID、経路ごとのアドレスまたは範囲、証明書名) と件数を持たせることを定めています ([Q-114](261219-porter-service-reorganization-discussion.md#q-114-フェーズ-2-で追加する公開の型とメンバーの名前) の Context)。
+- 最終仕様は、導出に含める情報 (プロトコル版、サービス ID、送信者のメンバー ID とセッション、宛先を表す値) を定め、直列化の形式は定めていません ([Q-115](261219-porter-service-reorganization-discussion.md#q-115-事前共有鍵からセッション鍵を導出する入力のバイト列) の Context)。
+- 最終仕様は、種別が対応しない操作に `POTR_ERR_UNSUPPORTED` を使います ([Q-116](261219-porter-service-reorganization-discussion.md#q-116-group-以外の種別で検索の-api-を呼んだときの戻り値) の Context)。
+
+### 決定
+
+- 公開の名前: `potr_member_def` (`member_id`、`addr[POTR_MAX_PATH]`、`cert_name`)、`potr_service_def` の `port`、`members`、`member_count`、`potr_peer_path_addr` (`path_index`、`address`)、`potr_peer_info` (`member_id`、`path_count`、`paths`)、`potr_service_open` と `potr_service_open_from_config` の `role` の直後の `member_id`、`bind_addrs`、`bind_addr_count` とします。
+- HKDF の info は、ラベル `"porter-psk-session-v6"` (21 バイト、終端 NUL を含まない)、プロトコル版 (4)、サービス ID (8)、送信者のメンバー ID (4)、セッションの開始時刻の秒 (8)、ナノ秒 (8)、セッションの識別子 (4)、宛先の種別 (1、1 は個別、2 は共通宛先)、宛先のメンバー ID (4、共通宛先では 0) の順の固定長 62 バイトとし、整数はネットワーク バイト オーダーとします。`docs/protocol.md` に記載します。
+- GROUP 以外の種別では、`potr_peer_find_by_member`、`potr_peer_find_by_address`、`potr_peer_get_info` は引数とハンドルの検証の後に `POTR_ERR_UNSUPPORTED` を返します。
+
+### 経緯
+
+| 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
+| --- | --- | --- | --- | --- |
+| 2026-12-20 22:22 | [Q-114](261219-porter-service-reorganization-discussion.md#q-114-フェーズ-2-で追加する公開の型とメンバーの名前) | A | なし | 実装した名前で確定 |
+| 2026-12-20 22:22 | [Q-115](261219-porter-service-reorganization-discussion.md#q-115-事前共有鍵からセッション鍵を導出する入力のバイト列) | A | なし | 実装した形式で確定し、protocol.md に記載 |
+| 2026-12-20 22:22 | [Q-116](261219-porter-service-reorganization-discussion.md#q-116-group-以外の種別で検索の-api-を呼んだときの戻り値) | A | なし | GROUP 以外では POTR_ERR_UNSUPPORTED |
