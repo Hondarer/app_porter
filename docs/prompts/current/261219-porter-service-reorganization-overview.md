@@ -15,7 +15,7 @@
 
 検討 ID: 261219-porter-service-reorganization
 
-検討用 Markdown の版: 30
+検討用 Markdown の版: 31
 
 状態: 合意済み
 
@@ -101,7 +101,7 @@
         - ⚠️ 4.1.1. cplat: 鍵導出 (HKDF)、自局のインターフェイスのアドレスの列挙、`mock_cplat` と testfw のモック (Q-112 と Q-113 の回答で関数の形が決まり、最終仕様の「cplat に鍵導出とアドレスの列挙を足す」の節に反映。GPT-6.3-Astra に委譲。`--dangerously-bypass-approvals-and-sandbox` で起動。make は 4.1.2 の作業者の終了を待ってから行う) (Linux で新設 3 と変更 1 のテスト ディレクトリが成功、.warn なし。ルート be9fe4ff。未確認: Windows と CI)
         - ⚠️ 4.1.2. フェーズ 1: 種別と役割の直接比較を性質ごとの判定関数に置き換え (動作を変えない) (GPT-6.3-Astra に委譲。`--dangerously-bypass-approvals-and-sandbox` で起動。判定関数 18 個を足し、23 ファイルの 74 か所を置き換えた。74 か所 × 10 種別 × 2 役割の 1,480 通りで置き換えの前後の真理値が一致。新設の potrContextTest (期待値 330 件) を含む Linux の 28 ディレクトリ 703 件が成功し、`.warn` なし。traceRecorderTest は、4.1.1 の作業者が書き換えた `mock_cplat.h` と古い `libmock_cplat.a` の不一致で失敗したため、変更前のヘッダーで確かめた。未確認: porter 全体の回帰 (4.1.3)、Windows、CI、traceRecorderTest の通常の環境での再実行。確認方法: 4.1.1 の cplat のビルドの後に 4.1.3 で行う)
         - ✅ 4.1.3. フェーズ 1 の porter 全体の回帰 (所要時間を示して確認を取る) (WSL: make は成功し、make test は 12:50 に終了。traceRecorderTest の 21 件だけが SIGSEGV で失敗し、ほかのディレクトリはすべて成功。原因は、そのディレクトリの traceRecorderTest.o が 08:06 に一時ディレクトリの古い mock_cplat.h の写しでコンパイルされたままで、依存ファイルがその写しを指していたため作り直されず、10:47 に作り直した libmock_cplat.a とリンクされた不一致 (Mock_cplat の破棄で落ちる)。mock_cplat の作り直しの後に、そのディレクトリを make clean から再実行して確かめる。Windows はルート 6df9ed37 で make と make test が成功し、68 ディレクトリで 1,179/1,179 件、警告と失敗は 0 件 (6,828 秒)。traceRecorderTest も 21/21 件で成功しており、WSL の失敗が古い .o によることを裏付けた。mockInterfacesTest も 2 回の修正の後に 1/1 件で成功。CI はルート 6df9ed37 で実行中) (2026-12-20 19:05 に WSL で traceRecorderTest を make clean から再実行し、21/21 件が成功。古い .o による失敗と確定)
-        - 🔁️ 4.1.4. フェーズ 2: 列挙値、役割、名簿、設定検証、公開 API の共通部分、ヘッダーのメンバー ID、プロトコル版、セッション鍵 (agy の gemini-helium-high に委譲。`--dangerously-skip-permissions` で起動)
+        - 🚫 4.1.4. フェーズ 2: 列挙値、役割、名簿、設定検証、公開 API の共通部分、ヘッダーのメンバー ID、プロトコル版、セッション鍵 (agy の実装は 17 ディレクトリの 427 件が成功、警告 0。停止理由: 最終仕様が定めていない名前と形式を [Q-114](261219-porter-service-reorganization-discussion.md#q-114-フェーズ-2-で追加する公開の型とメンバーの名前)、[Q-115](261219-porter-service-reorganization-discussion.md#q-115-事前共有鍵からセッション鍵を導出する入力のバイト列)、[Q-116](261219-porter-service-reorganization-discussion.md#q-116-group-以外の種別で検索の-api-を呼んだときの戻り値) で確認中。あわせて、送信のカウンターが上限に達したときに新しいセッションを始めず送信を止めている点が最終仕様と異なるため直す。文書 (api.md、protocol.md、config.md、機能仕様) の更新、porter 全体の回帰、Windows の確認は未実施)
         - ⏸️ 4.1.5. フェーズ 3: `unicast_raw_group` の送受信、通知、認証と暗号化
     - ⏸️ 4.2. 正本ドキュメント・コード コメントへの永続的知見の反映
     - ⏸️ 4.3. 局所テストおよび機械的検証の実施
@@ -254,6 +254,9 @@
 | [Q-111](261219-porter-service-reorganization-discussion.md#q-111-解放したセッションの記録の期限の後の再送) | 解放したセッションの記録の期限の後の再送 | 解決済み | Q-099、Q-107 | LADR-010 |
 | [Q-112](261219-porter-service-reorganization-discussion.md#q-112-cplat-の鍵導出-hkdf-の関数の形) | cplat の鍵導出 (HKDF) の関数の形 | 解決済み | Q-113 | LADR-014 |
 | [Q-113](261219-porter-service-reorganization-discussion.md#q-113-cplat-の自局のインターフェイスのアドレスの列挙の関数の形) | cplat の自局のインターフェイスのアドレスの列挙の関数の形 | 解決済み | Q-112 | LADR-014 |
+| [Q-114](261219-porter-service-reorganization-discussion.md#q-114-フェーズ-2-で追加する公開の型とメンバーの名前) | フェーズ 2 で追加する公開の型とメンバーの名前 | 未回答 | フェーズ 2 の実装 (4.1.4) | — |
+| [Q-115](261219-porter-service-reorganization-discussion.md#q-115-事前共有鍵からセッション鍵を導出する入力のバイト列) | 事前共有鍵からセッション鍵を導出する入力のバイト列 | 未回答 | フェーズ 2 の実装 (4.1.4) | — |
+| [Q-116](261219-porter-service-reorganization-discussion.md#q-116-group-以外の種別で検索の-api-を呼んだときの戻り値) | GROUP 以外の種別で検索の API を呼んだときの戻り値 | 未回答 | フェーズ 2 の実装 (4.1.4) | — |
 
 ## 対象成果物と合意版
 
@@ -319,6 +322,7 @@
 | 2026-12-20 11:00 | 4.1.1 のコミットと 4.1.3 の開始 | 4.1.1 をルート be9fe4ff でコミットしました。WSL で porter 全体の回帰を始め、Windows にも依頼しました |
 | 2026-12-20 19:05 | 4.1.3 の完了 | WSL で traceRecorderTest を make clean から再実行し、21/21 件が成功した。4.1.1 と 4.1.2 の残りは CI (ルート 9b421f77 に含まれる) だけ |
 | 2026-12-20 19:07 | 4.1.4 の開始 | フェーズ 2 の実装を agy に委譲した |
+| 2026-12-20 22:13 | フェーズ 2 の実装の受領と検討用 Markdown の版 31 | agy の実装 (未コミット) を受け取った。最終仕様が定めていない 3 点を Q-114 から Q-116 として追加し、回答を依頼した。カウンターの上限の扱いは最終仕様との相違のため直す |
 
 ## 反映と検証の記録
 

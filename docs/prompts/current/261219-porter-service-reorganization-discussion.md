@@ -6402,3 +6402,148 @@ A を選択しました。補足はありません。稼働中のインターフ
 **Related**
 
 [Q-112](#q-112-cplat-の鍵導出-hkdf-の関数の形)
+
+### Q-114 フェーズ 2 で追加する公開の型とメンバーの名前
+
+**Status**
+
+未回答
+
+**Question**
+
+フェーズ 2 で公開ヘッダーに追加する型とメンバーの名前を、実装した次の名前で確定しますか。
+
+**Context**
+
+- **経緯と背景**: 最終仕様は、構造体の直接指定で `potr_service_def` に共通のポート、名簿の配列 (メンバー ID、経路ごとのアドレスまたは範囲、証明書名) とその件数を持たせること、検索の API がメンバー ID と端局のアドレスを返すことを定めています。型とメンバーの名前は定めていません。フェーズ 2 の実装 (委譲先の agy) が、次の名前を選びました。
+- **事実**: 実装した名前は次のとおりです。`potr_service_open` と `potr_service_open_from_config` の引数の追加 (`role` の直後) を含みます。
+
+```c
+typedef struct potr_member_def {
+    uint32_t member_id;              /* 1 以上。0 は予約値 */
+    const char *addr[POTR_MAX_PATH]; /* 経路ごとの固定アドレスまたは CIDR。未使用は NULL */
+    const char *cert_name;           /* 証明書方式で期待する名前。省略は NULL */
+} potr_member_def;
+
+/* potr_service_def への追加 */
+uint16_t port;
+const potr_member_def *members;
+size_t member_count;
+
+typedef struct potr_peer_path_addr { size_t path_index; char address[POTR_ADDR_SIZE]; } potr_peer_path_addr;
+typedef struct potr_peer_info {
+    uint32_t member_id;
+    size_t path_count;
+    potr_peer_path_addr paths[POTR_MAX_PATH];
+} potr_peer_info;
+
+/* potr_service_open の追加の引数 (role の直後) */
+uint32_t member_id, const char *const *bind_addrs, size_t bind_addr_count
+```
+
+- **影響**: 公開 API の名前は、利用者のコードと文書に直接現れます。確定した後の変更は破壊的な変更になります。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: (推奨) 実装した名前で確定する。
+- [ ] B: 名前を変える (変える名前を補足に書く)。
+- [ ] C: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: A  
+優先した基準: 既存の公開 API の命名 (`potr_` の接頭辞、`_def` の定義の構造体、配列と件数の組) との一貫性を優先しました。  
+理由: 既存の `potr_service_def` や `potr_send_results` と同じ形で、略語を避けた名前になっています。  
+重要な制約: `addr` は既存の `potr_service_def` のアドレスのメンバーの名前に合わせた略記です。`address` に揃える場合は B を選び、補足に書いてください。
+
+### Q-115 事前共有鍵からセッション鍵を導出する入力のバイト列
+
+**Status**
+
+未回答
+
+**Question**
+
+HKDF の info (導出の入力) のバイト列の形式を、実装した形式で確定しますか。
+
+**Context**
+
+- **経緯と背景**: 最終仕様は、導出に含める情報 (プロトコル版とサービス ID、送信者のメンバー ID とセッション、宛先を表す値) を定めています。ラベル、並び順、各項目のバイト数、バイト順は定めていません。この形式はワイヤーの互換性に直結し、異なる実装の間で同じ値にならないと復号できません。
+- **事実**: 実装した形式は次のとおりです (計 62 バイト、整数はネットワーク バイト順)。
+
+```text
+ラベル "porter-psk-session-v6"  21 バイト (終端 NUL を含まない)
+プロトコル版                      4 バイト
+サービス ID                       8 バイト
+送信者のメンバー ID               4 バイト
+セッションの開始時刻 (秒)         8 バイト
+セッションの開始時刻 (ナノ秒)     8 バイト
+セッションの識別子 (乱数)         4 バイト
+宛先の種別                        1 バイト (1: 個別、2: 共通宛先)
+宛先のメンバー ID                 4 バイト (共通宛先では 0)
+```
+
+- **影響**: 確定した後に変える場合は、プロトコル版を上げる必要があります。
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: (推奨) 実装した形式で確定し、プロトコルの文書 (`docs/protocol.md`) に記載する。
+- [ ] B: 形式を変える (変える点を補足に書く)。
+- [ ] C: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: A  
+優先した基準: 曖昧さのない固定長の直列化と、最終仕様が定める入力をすべて含むことを優先しました。  
+理由: 固定長で区切りが不要なため、項目の境界の取り違えによる衝突が起きません。ラベルに版を含むので、将来の形式の変更と区別できます。宛先の種別を持つため、宛先のメンバー ID が 0 の個別の系列と、共通宛先の系列の鍵が分かれます。  
+重要な制約: 最終仕様の「共通の印」は、宛先の種別の 2 で表しています。
+
+### Q-116 GROUP 以外の種別で検索の API を呼んだときの戻り値
+
+**Status**
+
+未回答
+
+**Question**
+
+GROUP 以外の種別のサービスで、検索の API (`potr_peer_find_by_member`、`potr_peer_find_by_address`、`potr_peer_get_info`) を呼んだときに `POTR_ERR_UNSUPPORTED` を返しますか。
+
+**Context**
+
+- **経緯と背景**: 最終仕様は、検索の API の入出力と、GROUP での戻り値を定めています。GROUP 以外の種別 (片方向、移行の間の旧種別) で呼んだときの戻り値は定めていません。フェーズ 2 の実装は、引数とハンドルの検証の後に `POTR_ERR_UNSUPPORTED` を返します。
+- **事実**: 最終仕様は、種別が対応しない操作 (片方向の受信役からのデータ送信、マルチキャストへの `POTR_PEER_ALL` 以外の宛先) に `POTR_ERR_UNSUPPORTED` を使っています。旧種別 (`unicast_bidir_n1` など) にもピアと `peer_id` はありますが、メンバー ID はありません (0)。
+- **各案の具体例**:
+
+```text
+案 A: GROUP 以外では、3 つとも POTR_ERR_UNSUPPORTED
+案 B: potr_peer_find_by_address と potr_peer_get_info は、ピアを持つ旧種別でも使える (メンバー ID は 0 を返す)。
+      potr_peer_find_by_member だけ POTR_ERR_UNSUPPORTED
+```
+
+**Answer**
+
+選択方式: 単一選択
+
+- [ ] A: (推奨) GROUP 以外では、3 つとも `POTR_ERR_UNSUPPORTED` を返す。
+- [ ] B: ピアを持つ旧種別では、アドレスでの検索と情報の取得を使えるようにする。
+- [ ] C: その他
+- [ ] X: 意図不明 (詳細な質問内容に再生成すること)
+
+その他の回答 / 補足:
+
+**Recommendation**
+
+推奨: A  
+優先した基準: 再編成を終えた後の最終形 (旧種別は削除する) と、最終仕様の対応しない操作の扱いとの一貫性を優先しました。  
+理由: 旧種別は移行の間だけ残り、後のフェーズで削除します。旧種別のために検索を実装すると、削除するまでの間だけの経路と試験が増えます。  
+重要な制約: 旧種別の利用者が、移行の間にアドレスから `peer_id` を引く手段はありません (現行の API にもありません)。
