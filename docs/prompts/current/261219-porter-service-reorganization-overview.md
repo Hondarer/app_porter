@@ -15,7 +15,7 @@
 
 検討 ID: 261219-porter-service-reorganization
 
-検討用 Markdown の版: 42
+検討用 Markdown の版: 43
 
 状態: 合意済み
 
@@ -101,7 +101,7 @@
         - ⚠️ 4.1.1. cplat: 鍵導出 (HKDF)、自局のインターフェイスのアドレスの列挙、`mock_cplat` と testfw のモック (Q-112 と Q-113 の回答で関数の形が決まり、最終仕様の「cplat に鍵導出とアドレスの列挙を足す」の節に反映。GPT-6.3-Astra に委譲。`--dangerously-bypass-approvals-and-sandbox` で起動。make は 4.1.2 の作業者の終了を待ってから行う) (Linux で新設 3 と変更 1 のテスト ディレクトリが成功、.warn なし。ルート be9fe4ff。未確認: Windows と CI)
         - ⚠️ 4.1.2. フェーズ 1: 種別と役割の直接比較を性質ごとの判定関数に置き換え (動作を変えない) (GPT-6.3-Astra に委譲。`--dangerously-bypass-approvals-and-sandbox` で起動。判定関数 18 個を足し、23 ファイルの 74 か所を置き換えた。74 か所 × 10 種別 × 2 役割の 1,480 通りで置き換えの前後の真理値が一致。新設の potrContextTest (期待値 330 件) を含む Linux の 28 ディレクトリ 703 件が成功し、`.warn` なし。traceRecorderTest は、4.1.1 の作業者が書き換えた `mock_cplat.h` と古い `libmock_cplat.a` の不一致で失敗したため、変更前のヘッダーで確かめた。未確認: porter 全体の回帰 (4.1.3)、Windows、CI、traceRecorderTest の通常の環境での再実行。確認方法: 4.1.1 の cplat のビルドの後に 4.1.3 で行う)
         - ✅ 4.1.3. フェーズ 1 の porter 全体の回帰 (所要時間を示して確認を取る) (WSL: make は成功し、make test は 12:50 に終了。traceRecorderTest の 21 件だけが SIGSEGV で失敗し、ほかのディレクトリはすべて成功。原因は、そのディレクトリの traceRecorderTest.o が 08:06 に一時ディレクトリの古い mock_cplat.h の写しでコンパイルされたままで、依存ファイルがその写しを指していたため作り直されず、10:47 に作り直した libmock_cplat.a とリンクされた不一致 (Mock_cplat の破棄で落ちる)。mock_cplat の作り直しの後に、そのディレクトリを make clean から再実行して確かめる。Windows はルート 6df9ed37 で make と make test が成功し、68 ディレクトリで 1,179/1,179 件、警告と失敗は 0 件 (6,828 秒)。traceRecorderTest も 21/21 件で成功しており、WSL の失敗が古い .o によることを裏付けた。mockInterfacesTest も 2 回の修正の後に 1/1 件で成功。CI はルート 6df9ed37 で実行中) (2026-12-20 19:05 に WSL で traceRecorderTest を make clean から再実行し、21/21 件が成功。古い .o による失敗と確定)
-        - 🚫 4.1.4. フェーズ 2: 列挙値、役割、名簿、設定検証、公開 API の共通部分、ヘッダーのメンバー ID、プロトコル版、セッション鍵 (agy の実装は 17 ディレクトリの 427 件が成功、警告 0。Q-114 から Q-116 は A で解決。送信のカウンターの上限の扱いは、最終仕様から一意に決まらないため [Q-117](261219-porter-service-reorganization-discussion.md#q-117-送信のカウンターが上限に達したときの新しいセッション) で確認中。文書 (api.md、protocol.md、config.md、機能仕様) の更新、porter 全体の回帰、Windows の確認は未実施)
+        - 🚫 4.1.4. フェーズ 2: 列挙値、役割、名簿、設定検証、公開 API の共通部分、ヘッダーのメンバー ID、プロトコル版、セッション鍵 (agy の実装は 17 ディレクトリの 427 件が成功、警告 0。Q-114 から Q-116 は A で解決。送信のカウンターの上限の扱いは、最終仕様から一意に決まらないため [Q-117](261219-porter-service-reorganization-discussion.md#q-117-送信のカウンターが上限に達したときの新しいセッション) で確認中。文書 (api.md、protocol.md、config.md、機能仕様) の更新、porter 全体の回帰、Windows の確認は未実施) Q-117 から Q-133 はすべて解決した。最終仕様の改訂と、第 2 ゲートの再承認まで停止する。
         - ⏸️ 4.1.5. フェーズ 3: `unicast_raw_group` の送受信、通知、認証と暗号化
     - ⏸️ 4.2. 正本ドキュメント・コード コメントへの永続的知見の反映
     - ⏸️ 4.3. 局所テストおよび機械的検証の実施
@@ -274,6 +274,14 @@
 | [Q-131](261219-porter-service-reorganization-discussion.md#q-131-認証の失敗の数による元の秘密の更新) | 認証の失敗の数による元の秘密の更新 | 解決済み | [Q-123](261219-porter-service-reorganization-discussion.md#q-123-認証に失敗したパケットの数の上限の扱い) | LADR-016 |
 | [Q-132](261219-porter-service-reorganization-discussion.md#q-132-認証の失敗の数が基準を超えたときの処置) | 認証の失敗の数が基準を超えたときの処置 | 解決済み | [Q-123](261219-porter-service-reorganization-discussion.md#q-123-認証に失敗したパケットの数の上限の扱い) | LADR-016 |
 | [Q-133](261219-porter-service-reorganization-discussion.md#q-133-受信を止める場合の局の数による補正) | 受信を止める場合の局の数による補正 | 解決済み | [Q-129](261219-porter-service-reorganization-discussion.md#q-129-同じ秘密を複数の受信局が持つ場合の基準の補正)、[Q-132](261219-porter-service-reorganization-discussion.md#q-132-認証の失敗の数が基準を超えたときの処置) | LADR-016 |
+| [Q-134](261219-porter-service-reorganization-discussion.md#q-134-送出番号の上位-4-バイトの位置) | 送出番号の上位 4 バイトの位置 | 未回答 | 最終仕様の改訂 (LADR-016) | — |
+| [Q-135](261219-porter-service-reorganization-discussion.md#q-135-事前共有鍵の導出の入力での世代の位置と幅) | 事前共有鍵の導出の入力での世代の位置と幅 | 未回答 | 最終仕様の改訂 (LADR-016) | — |
+| [Q-136](261219-porter-service-reorganization-discussion.md#q-136-証明書方式とグループ鍵での世代の鍵の導出の入力) | 証明書方式とグループ鍵での世代の鍵の導出の入力 | 未回答 | 最終仕様の改訂 (LADR-016) | — |
+| [Q-137](261219-porter-service-reorganization-discussion.md#q-137-GROUP-以外の種別での局の数) | GROUP 以外の種別での局の数 | 未回答 | 最終仕様の改訂 (LADR-016) | — |
+| [Q-138](261219-porter-service-reorganization-discussion.md#q-138-広い-CIDR-の範囲で下がる基準の扱い) | 広い CIDR の範囲で下がる基準の扱い | 未回答 | 最終仕様の改訂 (LADR-016) | — |
+| [Q-139](261219-porter-service-reorganization-discussion.md#q-139-事前共有鍵とグループ鍵で基準に達した後の送信) | 事前共有鍵とグループ鍵で基準に達した後の送信 | 未回答 | 最終仕様の改訂 (LADR-016) | — |
+| [Q-140](261219-porter-service-reorganization-discussion.md#q-140-完全な番号の-128-ビットの上限) | 完全な番号の 128 ビットの上限 | 未回答 | 最終仕様の改訂 (LADR-016) | — |
+| [Q-141](261219-porter-service-reorganization-discussion.md#q-141-一巡した後に初めて受信する局) | 一巡した後に初めて受信する局 | 未回答 | 最終仕様の改訂 (LADR-016) | — |
 
 ## 対象成果物と合意版
 
@@ -351,6 +359,7 @@
 | 2026-12-20 23:33 | Q-124 の作り直しと検討用 Markdown の版 40 | ユーザーの指示 (2^96 でも切断したくない) を受け、Q-122 に履歴を追記し、LADR-016 を改めた。完全に未回答の Q-124 を、2^96 で透過的に継続する方式の Q に作り直した |
 | 2026-12-20 23:41 | Q-124 から Q-132 の回答の反映と検討用 Markdown の版 41 | Q-132 は B (推奨は A。補足: 攻撃を受けている場合は切断を許容して安全であるべき)。ほかは推奨のとおり。Q-129 は受信を続ける前提で選ばれたため未解決とし、Q-133 を追加した。LADR-016 を改めた |
 | 2026-12-20 23:43 | Q-133 の回答と検討用 Markdown の版 42 | 対話で Q-133 は A (推奨)。Q-129 を解決済みにし、LADR-016 を改めた。Q-117 から Q-133 がすべて解決し、最終仕様の改訂に進む |
+| 2026-12-20 23:55 | 最終仕様の改訂と Q-134 から Q-141 の追加 (検討用 Markdown の版 43) | Fable が LADR-016 に合わせて最終仕様を改訂し、残課題 BL-003 (グループの受信者の出入りでの鍵の配り直し) を追記した。回答から一意に決まらない 8 点を Q-134 から Q-141 にした。プロトコル版は、最終仕様の「版 5 からの更新は 1 回だけ」により 6 のままとした。第 2 ゲートの再承認は、回答の反映後に求める |
 
 ## 反映と検証の記録
 
