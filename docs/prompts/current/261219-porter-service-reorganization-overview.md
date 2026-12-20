@@ -15,7 +15,7 @@
 
 検討 ID: 261219-porter-service-reorganization
 
-検討用 Markdown の版: 40
+検討用 Markdown の版: 41
 
 状態: 合意済み
 
@@ -264,15 +264,16 @@
 | [Q-121](261219-porter-service-reorganization-discussion.md#q-121-世代ごとの鍵の作り方) | 世代ごとの鍵の作り方 | 解決済み | [Q-117](261219-porter-service-reorganization-discussion.md#q-117-送信のカウンターが上限に達したときの新しいセッション) | LADR-016 |
 | [Q-122](261219-porter-service-reorganization-discussion.md#q-122-送出番号の最終の上限に達したときの扱い) | 送出番号の最終の上限に達したときの扱い | 解決済み | [Q-117](261219-porter-service-reorganization-discussion.md#q-117-送信のカウンターが上限に達したときの新しいセッション) | LADR-016 |
 | [Q-123](261219-porter-service-reorganization-discussion.md#q-123-認証に失敗したパケットの数の上限の扱い) | 認証に失敗したパケットの数の上限の扱い | 解決済み | [Q-117](261219-porter-service-reorganization-discussion.md#q-117-送信のカウンターが上限に達したときの新しいセッション) | LADR-016 |
-| [Q-124](261219-porter-service-reorganization-discussion.md#q-124-送出番号の最終の上限での継続の方式) | 送出番号の最終の上限での継続の方式 | 未回答 | [Q-122](261219-porter-service-reorganization-discussion.md#q-122-送出番号の最終の上限に達したときの扱い) | — |
-| [Q-125](261219-porter-service-reorganization-discussion.md#q-125-認証の失敗として数える事象) | 認証の失敗として数える事象 | 未回答 | [Q-123](261219-porter-service-reorganization-discussion.md#q-123-認証に失敗したパケットの数の上限の扱い) | — |
-| [Q-126](261219-porter-service-reorganization-discussion.md#q-126-認証の失敗を数える単位) | 認証の失敗を数える単位 | 未回答 | [Q-123](261219-porter-service-reorganization-discussion.md#q-123-認証に失敗したパケットの数の上限の扱い) | — |
-| [Q-127](261219-porter-service-reorganization-discussion.md#q-127-鍵の世代が進んだときの失敗の数) | 鍵の世代が進んだときの失敗の数 | 未回答 | [Q-123](261219-porter-service-reorganization-discussion.md#q-123-認証に失敗したパケットの数の上限の扱い) | — |
-| [Q-128](261219-porter-service-reorganization-discussion.md#q-128-認証の失敗の数の基準の値) | 認証の失敗の数の基準の値 | 未回答 | [Q-123](261219-porter-service-reorganization-discussion.md#q-123-認証に失敗したパケットの数の上限の扱い) | — |
-| [Q-129](261219-porter-service-reorganization-discussion.md#q-129-同じ秘密を複数の受信局が持つ場合の基準の補正) | 同じ秘密を複数の受信局が持つ場合の基準の補正 | 未回答 | [Q-123](261219-porter-service-reorganization-discussion.md#q-123-認証に失敗したパケットの数の上限の扱い) | — |
-| [Q-130](261219-porter-service-reorganization-discussion.md#q-130-認証の失敗の数の警告) | 認証の失敗の数の警告 | 未回答 | [Q-123](261219-porter-service-reorganization-discussion.md#q-123-認証に失敗したパケットの数の上限の扱い) | — |
-| [Q-131](261219-porter-service-reorganization-discussion.md#q-131-認証の失敗の数による元の秘密の更新) | 認証の失敗の数による元の秘密の更新 | 未回答 | [Q-123](261219-porter-service-reorganization-discussion.md#q-123-認証に失敗したパケットの数の上限の扱い) | — |
-| [Q-132](261219-porter-service-reorganization-discussion.md#q-132-認証の失敗の数が基準を超えたときの処置) | 認証の失敗の数が基準を超えたときの処置 | 未回答 | [Q-123](261219-porter-service-reorganization-discussion.md#q-123-認証に失敗したパケットの数の上限の扱い) | — |
+| [Q-124](261219-porter-service-reorganization-discussion.md#q-124-送出番号の最終の上限での継続の方式) | 送出番号の最終の上限での継続の方式 | 解決済み | [Q-122](261219-porter-service-reorganization-discussion.md#q-122-送出番号の最終の上限に達したときの扱い) | LADR-016 |
+| [Q-125](261219-porter-service-reorganization-discussion.md#q-125-認証の失敗として数える事象) | 認証の失敗として数える事象 | 解決済み | [Q-123](261219-porter-service-reorganization-discussion.md#q-123-認証に失敗したパケットの数の上限の扱い) | LADR-016 |
+| [Q-126](261219-porter-service-reorganization-discussion.md#q-126-認証の失敗を数える単位) | 認証の失敗を数える単位 | 解決済み | [Q-123](261219-porter-service-reorganization-discussion.md#q-123-認証に失敗したパケットの数の上限の扱い) | LADR-016 |
+| [Q-127](261219-porter-service-reorganization-discussion.md#q-127-鍵の世代が進んだときの失敗の数) | 鍵の世代が進んだときの失敗の数 | 解決済み | [Q-123](261219-porter-service-reorganization-discussion.md#q-123-認証に失敗したパケットの数の上限の扱い) | LADR-016 |
+| [Q-128](261219-porter-service-reorganization-discussion.md#q-128-認証の失敗の数の基準の値) | 認証の失敗の数の基準の値 | 解決済み | [Q-123](261219-porter-service-reorganization-discussion.md#q-123-認証に失敗したパケットの数の上限の扱い) | LADR-016 |
+| [Q-129](261219-porter-service-reorganization-discussion.md#q-129-同じ秘密を複数の受信局が持つ場合の基準の補正) | 同じ秘密を複数の受信局が持つ場合の基準の補正 | 未解決 | [Q-123](261219-porter-service-reorganization-discussion.md#q-123-認証に失敗したパケットの数の上限の扱い) | LADR-016 |
+| [Q-130](261219-porter-service-reorganization-discussion.md#q-130-認証の失敗の数の警告) | 認証の失敗の数の警告 | 解決済み | [Q-123](261219-porter-service-reorganization-discussion.md#q-123-認証に失敗したパケットの数の上限の扱い) | LADR-016 |
+| [Q-131](261219-porter-service-reorganization-discussion.md#q-131-認証の失敗の数による元の秘密の更新) | 認証の失敗の数による元の秘密の更新 | 解決済み | [Q-123](261219-porter-service-reorganization-discussion.md#q-123-認証に失敗したパケットの数の上限の扱い) | LADR-016 |
+| [Q-132](261219-porter-service-reorganization-discussion.md#q-132-認証の失敗の数が基準を超えたときの処置) | 認証の失敗の数が基準を超えたときの処置 | 解決済み | [Q-123](261219-porter-service-reorganization-discussion.md#q-123-認証に失敗したパケットの数の上限の扱い) | LADR-016 |
+| [Q-133](261219-porter-service-reorganization-discussion.md#q-133-受信を止める場合の局の数による補正) | 受信を止める場合の局の数による補正 | 未回答 | [Q-129](261219-porter-service-reorganization-discussion.md#q-129-同じ秘密を複数の受信局が持つ場合の基準の補正)、[Q-132](261219-porter-service-reorganization-discussion.md#q-132-認証の失敗の数が基準を超えたときの処置) | — |
 
 ## 対象成果物と合意版
 
@@ -348,6 +349,7 @@
 | 2026-12-20 23:17 | Q-125 から Q-132 の追加と検討用 Markdown の版 38 | Q-123 の詳細を、Fable と GPT-6.3-Astra (codex) の独立した下書きを突き合わせて追加した。意見が分かれた Q-129 (複数の受信局での補正)、Q-131 (元の秘密の更新)、Q-132 (通知の時期) は、両者の推奨を Context に記載した |
 | 2026-12-20 23:22 | Q-128 から Q-132 の作り直しと検討用 Markdown の版 39 | ユーザーの指示 (出来れば万が一でも切りたくないので、継続できる方法で検討して Q を再提示) を受け、完全に未回答の Q-128 から Q-132 を同じ Q-ID のまま作り直した。基準を受信を止める上限ではなく警告の基準とし、Q-132 の推奨を受信の継続に改めた |
 | 2026-12-20 23:33 | Q-124 の作り直しと検討用 Markdown の版 40 | ユーザーの指示 (2^96 でも切断したくない) を受け、Q-122 に履歴を追記し、LADR-016 を改めた。完全に未回答の Q-124 を、2^96 で透過的に継続する方式の Q に作り直した |
+| 2026-12-20 23:41 | Q-124 から Q-132 の回答の反映と検討用 Markdown の版 41 | Q-132 は B (推奨は A。補足: 攻撃を受けている場合は切断を許容して安全であるべき)。ほかは推奨のとおり。Q-129 は受信を続ける前提で選ばれたため未解決とし、Q-133 を追加した。LADR-016 を改めた |
 
 ## 反映と検証の記録
 
