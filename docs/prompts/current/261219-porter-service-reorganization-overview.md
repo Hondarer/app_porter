@@ -372,6 +372,7 @@
 | 2026-12-21 13:18 | porter 全体の回帰の成功 | 3 回目の回帰 (11:48〜13:17) で、app/porter の make と make test がともに成功した (失敗 0 件、内容のある .warn なし)。certificateTest の .gitignore が新しいソースのリンクを含んでいなかったため作り直してコミットし、makefw の原因を残課題 BL-004 に記録した。Windows での確認は、CI の Windows のジョブの結果と、Windows 側のセッションの G1 の観察の後に頼む |
 | 2026-12-21 16:41 | CI の結果と Doxygen の警告の修正 | CI (実行 50722487550) は windows-script だけが失敗した (ツールの準備の Doxygen のダウンロードが止まった一過性の失敗。テストは未実行)。ほかのジョブは成功した。警告のまとめに docs-warns が 1 件あり、内部の api_service_open_validated() の Doxygen に member_id、bind_addrs、bind_addr_count の @param がなかったため加えた。この修正と資格の API の整理の案件をまとめて CI を起動し、windows-script もそこで確かめる |
 | 2026-12-21 23:00 | フェーズ 2 の完了 | CI (実行 50753398002) が成功し、docs-warns の警告は porter の分がないことを確かめた。4.1.4 を完了とし、フェーズ 3 (4.1.5) の準備に進む |
+| 2026-12-21 23:13 | フェーズ 3 の委譲 | フェーズ 3 (`unicast_raw_group` の送受信、通知、認証と暗号化) の実装を agy (`--dangerously-skip-permissions`) に委譲した。最終仕様の該当の節と受入条件を正本とし、Git の書き込みと porter 全体の make を禁じた |
 
 ## 反映と検証の記録
 
