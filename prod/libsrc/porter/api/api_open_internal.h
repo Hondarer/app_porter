@@ -20,6 +20,9 @@ extern "C"
      *  @param[in]      global      検証済みのグローバル設定。NULL は不可。
      *  @param[in]      service     検証済みのサービス定義。NULL は不可。
      *  @param[in]      role        開く役割 (POTR_ROLE_SENDER または POTR_ROLE_RECEIVER)。
+     *  @param[in]      member_id   自局のメンバー ID。片方向種別では 0 を指定します。
+     *  @param[in]      bind_addrs  経路ごとの bind する自局 IPv4 アドレスの配列。自動で決める場合は NULL を指定します。
+     *  @param[in]      bind_addr_count bind_addrs の要素数。bind_addrs が NULL の場合は 0 を指定します。
      *  @param[in]      callback    受信コールバック。
      *  @param[out]     handle      成功時にハンドルを格納するポインター。NULL は不可。
      *  @param[in]      trace_config_path 通信記録の専用ファイルのパス。NULL の場合は通信記録を利用しません。
