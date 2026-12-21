@@ -32,6 +32,7 @@
 | [LADR-014](#ladr-014-cplat-に足す関数の形) | cplat に足す関数の形 | 2026-12-20 | [Q-112](261219-porter-service-reorganization-discussion.md#q-112-cplat-の鍵導出-hkdf-の関数の形)、[Q-113](261219-porter-service-reorganization-discussion.md#q-113-cplat-の自局のインターフェイスのアドレスの列挙の関数の形) |
 | [LADR-015](#ladr-015-フェーズ-2-の公開の名前と鍵導出の形式) | フェーズ 2 の公開の名前と鍵導出の形式 | 2026-12-20 | [Q-114](261219-porter-service-reorganization-discussion.md#q-114-フェーズ-2-で追加する公開の型とメンバーの名前)、[Q-115](261219-porter-service-reorganization-discussion.md#q-115-事前共有鍵からセッション鍵を導出する入力のバイト列)、[Q-116](261219-porter-service-reorganization-discussion.md#q-116-group-以外の種別で検索の-api-を呼んだときの戻り値) |
 | [LADR-016](#ladr-016-送信のカウンターの上限での鍵の世代の更新) | 送信のカウンターの上限での鍵の世代の更新 | 2026-12-20 | [Q-117](261219-porter-service-reorganization-discussion.md#q-117-送信のカウンターが上限に達したときの新しいセッション)、[Q-118](261219-porter-service-reorganization-discussion.md#q-118-送信のカウンターの上限で鍵を替える方式)、[Q-119](261219-porter-service-reorganization-discussion.md#q-119-送出番号と鍵の世代のワイヤーの形)、[Q-120](261219-porter-service-reorganization-discussion.md#q-120-鍵の世代を進める間隔)、[Q-121](261219-porter-service-reorganization-discussion.md#q-121-世代ごとの鍵の作り方)、[Q-122](261219-porter-service-reorganization-discussion.md#q-122-送出番号の最終の上限に達したときの扱い)、[Q-123](261219-porter-service-reorganization-discussion.md#q-123-認証に失敗したパケットの数の上限の扱い) |
+| [LADR-017](#ladr-017-max_peers-の検査の数え方) | max_peers の検査の数え方 | 2026-12-22 | [Q-144](261219-porter-service-reorganization-discussion.md#q-144-自局が分からない設定ファイルの検証での-max_peers-の数え方) |
 
 ## LADR-001 前提と互換性の方針
 
@@ -641,3 +642,22 @@ cplat に鍵導出 (HKDF) と自局のインターフェイスのアドレスの
 | 2026-12-21 06:45 | [Q-140](261219-porter-service-reorganization-discussion.md#q-140-完全な番号の-128-ビットの上限) (対話) | A | なし | 2^128 で送信を止めて切断する |
 | 2026-12-21 06:45 | [Q-141](261219-porter-service-reorganization-discussion.md#q-141-一巡した後に初めて受信する局) (対話) | A | なし | 帰結として許容し文書に書く |
 | 2026-12-21 06:45 | [Q-142](261219-porter-service-reorganization-discussion.md#q-142-連続した送出番号と境界を両立するヘッダーの配置) (対話) | A | なし | member_id を 40、session_tv_nsec を 88 へ移し 96 バイトを保つ。Q-134 を解決 |
+
+## LADR-017 max_peers の検査の数え方
+
+### 背景と課題
+
+`max_peers` は相手の数の上限で、固定の相手だけで上限を超える設定は拒否します。フェーズ 3 の実装は自局も数え、正しい設定を拒否していました。設定ファイルだけの検証では、どの局で使うかが分かりません。
+
+### 得られた事実
+
+- 固定の局から見た固定の相手の数は「固定のメンバーの数 - 1」、範囲の端局から見た数は「固定のメンバーの数」です。
+
+### 決定
+
+- サービスを開くときは、自局を除いた固定の相手の数を `max_peers` と比べます。
+- 自局が分からない設定ファイルの検証では、範囲のメンバーがあれば固定のメンバーの数、なければ固定のメンバーの数 - 1 を `max_peers` と比べます。
+
+### 経緯
+
+- 2026-12-22 07:20: [Q-144](261219-porter-service-reorganization-discussion.md#q-144-自局が分からない設定ファイルの検証での-max_peers-の数え方) で、ユーザーが検討用 Markdown に A (推奨) を記入しました。補足はありません。
