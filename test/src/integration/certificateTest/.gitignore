@@ -7,6 +7,7 @@
 /config_check.c
 /config_decode.c
 /config_document.c
+/config_member.c
 /config_report.c
 /config_schema.c
 /config_time.c
@@ -23,6 +24,7 @@
 /potr_flow_control.c
 /potr_handle.c
 /potr_health_thread.c
+/potr_member_api.c
 /potr_notify.c
 /potr_path_event.c
 /potr_peer_disconnect.c

@@ -24,6 +24,7 @@
 | BL-001 | 旧セッションによる UDP の DATA の破棄が通信記録に残らない | 作業中摘出 | 中 | 対応中 (継続案件 261220-porter-session-state-reset) |
 | BL-002 | セッションの更新で UDP の断片の結合の状態を消していない | 作業中摘出 | 中 | 対応中 (継続案件 261220-porter-session-state-reset) |
 | BL-003 | 一対多のグループで受信者が加わる・離れるときにグループ鍵を配り直さない | 検討時見送り | 中 | 未着手 |
+| BL-004 | ワイルドカードで引き込むソースが増えても .gitignore を作り直さない | 作業中摘出 | 低 | 未着手 |
 
 ## BL-001 旧セッションによる UDP の DATA の破棄が通信記録に残らない
 
@@ -79,3 +80,25 @@ UDP の受信で相手のセッションの更新を採用するとき、窓、�
 
 - **恒久対応案**: フェーズ 4 の案件で、共通宛先の GROUP の鍵の配り方とあわせて設計します。配り直す契機 (離脱の検出、一定の期間、運用者の操作)、新旧のグループ鍵の切り替えの時点をそろえる方法 (元の秘密の版など)、配り直しの間の受信の扱いを決めます。配り直さない場合は、制約を `docs/security-review.md` に明記します。
 - **参考情報**: [Q-121](261219-porter-service-reorganization-discussion.md#q-121-世代ごとの鍵の作り方)、[Q-127](261219-porter-service-reorganization-discussion.md#q-127-鍵の世代が進んだときの失敗の数)、[Q-131](261219-porter-service-reorganization-discussion.md#q-131-認証の失敗の数による元の秘密の更新)、LADR-016、最終仕様の「同じセッションの中で鍵の世代を進める」
+
+## BL-004 ワイルドカードで引き込むソースが増えても .gitignore を作り直さない
+
+### 概要と問題点
+
+- **現状の事象**: makefw は、テスト ディレクトリへ引き込むソースの一覧から `.gitignore` を作り、`obj/.gitignore_stamp` で作り直しの要否を決めます。スタンプの依存は makefile と makepart.mk だけです。`ADD_SRCS` を `$(wildcard ...)` で指定したディレクトリでは、引き込み元にソースが増えても makefile は変わらないため、`.gitignore` が作り直されません。新しいソースのリンクが、git status に `??` として出ます。
+- **本来あるべき姿**: 引き込むソースの一覧が変われば、makefile が変わらなくても `.gitignore` が作り直されること。
+
+### 経緯と見送り理由
+
+- **摘出契機**: テスト中に発覚。フェーズ 2 で `prod/libsrc/porter/protocol/config_member.c` と `prod/libsrc/porter/api/potr_member_api.c` を加えた後、`test/src/integration/certificateTest` (`ADD_SRCS` が各ディレクトリの `*.c` のワイルドカード) で、2 つのリンクが無視されずに残りました。`obj/.gitignore_stamp` を消して make し直すと、`.gitignore` に 2 行が加わりました。
+- **今回の見送り理由**: スコープ外。原因は framework/makefw のスタンプの依存にあり、この案件の変更範囲 (app/porter) の外です。
+
+### 影響範囲とリスク
+
+- **影響対象**: `ADD_SRCS` や `TEST_SRCS` をワイルドカードで指定する、framework/makefw を使う全 app のテスト ディレクトリ。CI の新しい作業コピーでは起きません。
+- **放置した場合のリスク**: 生成物のリンクや複製を誤ってコミットするおそれがあります。
+
+### 推奨される対応策
+
+- **恒久対応案**: スタンプに引き込む一覧の内容 (`MAKEFW_IN_GITIGNORE` の値) を記録し、一覧が前回と違えば作り直す形にします。
+- **参考情報**: `framework/makefw/makefiles/makesrc_c_cpp.mk` と `makelibsrc_c_cpp.mk` の `.gitignore_stamp` の規則
