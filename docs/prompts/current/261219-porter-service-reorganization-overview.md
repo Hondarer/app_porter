@@ -15,7 +15,7 @@
 
 検討 ID: 261219-porter-service-reorganization
 
-検討用 Markdown の版: 44
+検討用 Markdown の版: 45
 
 状態: 合意済み
 
@@ -283,6 +283,8 @@
 | [Q-140](261219-porter-service-reorganization-discussion.md#q-140-完全な番号の-128-ビットの上限) | 完全な番号の 128 ビットの上限 | 解決済み | 最終仕様の改訂 (LADR-016) | — |
 | [Q-141](261219-porter-service-reorganization-discussion.md#q-141-一巡した後に初めて受信する局) | 一巡した後に初めて受信する局 | 解決済み | 最終仕様の改訂 (LADR-016) | — |
 | [Q-142](261219-porter-service-reorganization-discussion.md#q-142-連続した送出番号と境界を両立するヘッダーの配置) | 連続した送出番号と境界を両立するヘッダーの配置 | 解決済み | Q-134 の補足 | LADR-016 |
+| [Q-143](261219-porter-service-reorganization-discussion.md#q-143-個別切断した固定の相手と記録の期限の後に再び接続するか) | 個別切断した固定の相手と、記録の期限の後に再び接続するか | 未回答 | フェーズ 3 の実装 (4.1.5) | 未定 |
+| [Q-144](261219-porter-service-reorganization-discussion.md#q-144-自局が分からない設定ファイルの検証での-max_peers-の数え方) | 自局が分からない設定ファイルの検証での max_peers の数え方 | 未回答 | フェーズ 3 の実装 (4.1.5) | 未定 |
 
 ## 対象成果物と合意版
 
@@ -373,6 +375,7 @@
 | 2026-12-21 16:41 | CI の結果と Doxygen の警告の修正 | CI (実行 50722487550) は windows-script だけが失敗した (ツールの準備の Doxygen のダウンロードが止まった一過性の失敗。テストは未実行)。ほかのジョブは成功した。警告のまとめに docs-warns が 1 件あり、内部の api_service_open_validated() の Doxygen に member_id、bind_addrs、bind_addr_count の @param がなかったため加えた。この修正と資格の API の整理の案件をまとめて CI を起動し、windows-script もそこで確かめる |
 | 2026-12-21 23:00 | フェーズ 2 の完了 | CI (実行 50753398002) が成功し、docs-warns の警告は porter の分がないことを確かめた。4.1.4 を完了とし、フェーズ 3 (4.1.5) の準備に進む |
 | 2026-12-21 23:13 | フェーズ 3 の委譲 | フェーズ 3 (`unicast_raw_group` の送受信、通知、認証と暗号化) の実装を agy (`--dangerously-skip-permissions`) に委譲した。最終仕様の該当の節と受入条件を正本とし、Git の書き込みと porter 全体の make を禁じた |
+| 2026-12-22 07:04 | フェーズ 3 の実装の照合と検討用 Markdown の版 45 | agy の実装 (未コミット。24 ディレクトリの 482 件が成功と報告) を、Opus 5.6 xhigh が最終仕様と照合し、再現プログラムで高 7 件、中 7 件の不具合を確かめた (2 経路での二重の配信、欠番の後の不通、証明書方式の鍵の食い違いと接続の遅れ、期限の不適用、直接登録した証明書での名前の照合の省略、古いパケットの再送による受信の破損など)。二重の配信は、既存の `unicast_raw` にもある。ユーザーの指示で委譲の割り当てを Claude Code の Sonnet 5.6 と Opus 5.6 に変え、回答に依存しない修正を Opus 5.6 xhigh に委譲した。最終仕様から決まらない 2 点を Q-143 と Q-144 で確認する |
 
 ## 反映と検証の記録
 
