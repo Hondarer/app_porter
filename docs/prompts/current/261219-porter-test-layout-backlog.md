@@ -23,8 +23,8 @@
 
 | 課題 ID | 題名 | 区分 | 優先度 / 影響度 | 状態 |
 | --- | --- | --- | --- | --- |
-| BL-001 | cplat の file_id.c を 3 つのテスト ディレクトリが TEST_SRCS に指定している | 作業中摘出 | 低 | 対応中 (継続案件 261220-cplat-test-placement-exceptions) |
-| BL-002 | cplat の pinnedPromptTest が本番の .c を #include し、#define で関数を改名している | 作業中摘出 | 中 | 対応中 (継続案件 261220-cplat-test-placement-exceptions) |
+| BL-001 | cplat の file_id.c を 3 つのテスト ディレクトリが TEST_SRCS に指定している | 作業中摘出 | 低 | 対応済み (継続案件 261220-cplat-test-placement-exceptions) |
+| BL-002 | cplat の pinnedPromptTest が本番の .c を #include し、#define で関数を改名している | 作業中摘出 | 中 | 対応済み (継続案件 261220-cplat-test-placement-exceptions) |
 
 ## BL-001 cplat の file_id.c を 3 つのテスト ディレクトリが TEST_SRCS に指定している
 
@@ -41,6 +41,7 @@
     - 2026-12-20: 継続案件 `261220-cplat-test-placement-exceptions` (`app/cplat/docs/prompts/current/`) で検討を始めました。
     - 2026-12-20 11:47: 継続案件の最終仕様が承認され、実装に入りました (試験の場所は `fileIdTest`、`file_id.c` の内部関数は `mock_cplat` の mock で置き換える方針)。
     - 2026-12-21 時点: 継続案件の WBS 4.13 (計測の比較と受入条件の照合) で作業中です。状態は対応中です。
+    - 2026-12-21 11:03: 対応済みです。`file_id.c` を `TEST_SRCS` に指定するのは `fileIdTest` だけになり、`fileTest` と `pathIdentityTest` は `mock_cplat` の内部関数の mock で識別子の取得と比較を置き換えました。両 OS の局所テストと CI (実行 50685862346) が成功しました。
 
 ### 影響範囲とリスク
 
@@ -67,6 +68,7 @@
     - 2026-12-20: 継続案件 `261220-cplat-test-placement-exceptions` (`app/cplat/docs/prompts/current/`) で検討を始めました。
     - 2026-12-20 11:47: 継続案件の最終仕様が承認され、実装に入りました (端末の内部関数は `mock_cplat` の mock で置き換え、`promptPlatformTest`、`promptLinuxTest`、`promptWindowsTest` を設ける方針)。
     - 2026-12-21 時点: 継続案件の WBS 4.13 で、継続案件の走査で見つかった正規表現のテストの改名の取り込み (継続案件の LADR-009) の置き換えが Windows/MSVC で成り立つかを確認中です (継続案件の Q-020)。状態は対応中です。
+    - 2026-12-21 11:03: 対応済みです。`pinnedPromptTest` は本番の `.c` の `#include` と改名の `#define` をやめ、端末の内部関数を `mock_cplat` の mock で置き換えました。正規表現の 5 つの内部関数は `extern "C"` にし、Windows でも mock に差し替わることを CI (実行 50685862346) で確かめました。
 
 ### 影響範囲とリスク
 
