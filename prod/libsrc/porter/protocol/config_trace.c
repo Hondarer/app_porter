@@ -33,7 +33,7 @@
 #define TRACE_DEFAULT_BUFFER_LIMIT ((uint64_t)16777216U)
 
 /** head_bytes の最大値 (max_payload の最大値)。 */
-#define TRACE_HEAD_BYTES_MAX ((uint32_t)65419U)
+#define TRACE_HEAD_BYTES_MAX ((uint32_t)POTR_MAX_PAYLOAD)
 
 /** file_size_limit と buffer_limit の最小値 (1 MiB)。 */
 #define TRACE_SIZE_LIMIT_MIN ((uint64_t)1048576U)
@@ -542,7 +542,7 @@ static int validate_trace_service(const cJSON *svc_obj, int64_t service_id, cons
             {
                 *has_error = 1;
                 potr_internal_config_report_issue(reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, 1, service_id, key_path.ptr,
-                                                  err_msg, "1..65419", 0U, 0U);
+                                                  err_msg, "1..65411", 0U, 0U);
             }
         }
         else if (strcmp(key, "allow_body_types") == 0)
@@ -636,7 +636,7 @@ static int validate_trace_service(const cJSON *svc_obj, int64_t service_id, cons
     {
         *has_error = 1;
 
-        if (report_missing(reporter, service_id, service_path, "head_bytes", "1..65419") != POTR_OK)
+        if (report_missing(reporter, service_id, service_path, "head_bytes", "1..65411") != POTR_OK)
         {
             return POTR_ERR_OUT_OF_MEMORY;
         }

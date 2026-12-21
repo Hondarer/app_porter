@@ -26,13 +26,17 @@
 #include <cplat/net/byteorder.h>
 
 static_assert(POTR_PACKET_HEADER_SIZE == POTR_PACKET_HEADER_WIRE_SIZE, "porter: packet header wire size mismatch");
+static_assert(POTR_PACKET_HEADER_WIRE_SIZE == 96U, "porter: protocol v6 packet header must be 96 bytes");
 static_assert(offsetof(potr_packet, time_state) == 32U, "porter: time_state offset mismatch");
-static_assert(offsetof(potr_packet, session_tv_nsec) == 40U, "porter: session UTC nanoseconds offset mismatch");
+static_assert(offsetof(potr_packet, member_id) == 40U, "porter: member_id offset mismatch");
+static_assert(offsetof(potr_packet, tx_counter_high) == 44U, "porter: tx_counter_high offset mismatch");
 static_assert(offsetof(potr_packet, tx_counter) == 48U, "porter: tx_counter offset mismatch");
 static_assert(offsetof(potr_packet, tx_tv_sec) == 56U, "porter: tx UTC seconds offset mismatch");
 static_assert(offsetof(potr_packet, tx_tv_nsec) == 64U, "porter: tx UTC nanoseconds offset mismatch");
 static_assert(offsetof(potr_packet, elapsed_sec) == 72U, "porter: elapsed seconds offset mismatch");
 static_assert(offsetof(potr_packet, elapsed_nsec) == 80U, "porter: elapsed nanoseconds offset mismatch");
+static_assert(offsetof(potr_packet, session_tv_nsec) == 88U, "porter: session UTC nanoseconds offset mismatch");
+static_assert(offsetof(potr_packet, payload) == 96U, "porter: payload offset mismatch");
 static_assert(POTR_PACKET_PAYLOAD_SIZE_OFFSET == offsetof(potr_packet, payload_size),
               "porter: payload length offset mismatch");
 static_assert(POTR_PACKET_FLAGS_OFFSET == offsetof(potr_packet, flags), "porter: flags offset mismatch");
@@ -59,6 +63,10 @@ static_assert(PACKET_FIELD_MATCHES(time_state, POTR_PKT_OFF_TIME_STATE, POTR_PKT
               "porter: time_state layout mismatch");
 static_assert(PACKET_FIELD_MATCHES(protocol_version, POTR_PKT_OFF_PROTOCOL_VERSION, POTR_PKT_SIZE_PROTOCOL_VERSION),
               "porter: protocol_version layout mismatch");
+static_assert(PACKET_FIELD_MATCHES(member_id, POTR_PKT_OFF_MEMBER_ID, POTR_PKT_SIZE_MEMBER_ID),
+              "porter: member_id layout mismatch");
+static_assert(PACKET_FIELD_MATCHES(tx_counter_high, POTR_PKT_OFF_TX_COUNTER_HIGH, POTR_PKT_SIZE_TX_COUNTER_HIGH),
+              "porter: tx_counter_high layout mismatch");
 static_assert(PACKET_FIELD_MATCHES(tx_counter, POTR_PKT_OFF_TX_COUNTER, POTR_PKT_SIZE_TX_COUNTER),
               "porter: tx_counter layout mismatch");
 static_assert(PACKET_FIELD_MATCHES(tx_tv_sec, POTR_PKT_OFF_TX_UTC_SEC, POTR_PKT_SIZE_TX_UTC_SEC),
@@ -69,7 +77,9 @@ static_assert(PACKET_FIELD_MATCHES(elapsed_sec, POTR_PKT_OFF_ELAPSED_SEC, POTR_P
               "porter: elapsed_sec layout mismatch");
 static_assert(PACKET_FIELD_MATCHES(elapsed_nsec, POTR_PKT_OFF_ELAPSED_NSEC, POTR_PKT_SIZE_ELAPSED_NSEC),
               "porter: elapsed_nsec layout mismatch");
-static_assert(POTR_PKT_OFF_ELAPSED_NSEC + POTR_PKT_SIZE_ELAPSED_NSEC == POTR_PACKET_HEADER_WIRE_SIZE,
+static_assert(PACKET_FIELD_MATCHES(session_tv_nsec, POTR_PKT_OFF_SESSION_UTC_NSEC, POTR_PKT_SIZE_SESSION_UTC_NSEC),
+              "porter: session_tv_nsec layout mismatch");
+static_assert(POTR_PKT_OFF_SESSION_UTC_NSEC + POTR_PKT_SIZE_SESSION_UTC_NSEC == POTR_PACKET_HEADER_WIRE_SIZE,
               "porter: last header field must end at the header size");
 
 /* 外側パケットのフラグは 16 ビットの flags に収まり、各ビットが重ならないことを確かめる。 */
@@ -404,6 +414,7 @@ int potr_internal_packet_unpack_next(const potr_packet *container, size_t *offse
     elem_out->session_tv_sec = container->session_tv_sec;
     elem_out->session_tv_nsec = container->session_tv_nsec;
     elem_out->protocol_version = container->protocol_version;
+    elem_out->member_id = container->member_id;
     elem_out->ack_num = 0;
     elem_out->flags = cplat_ntoh16(flags_nbo);
     elem_out->payload_size = (uint16_t)payload_size;
@@ -457,8 +468,10 @@ int potr_internal_packet_parse(potr_packet *packet, const void *buf, size_t buf_
     packet->payload_size = cplat_ntoh16(tmp16);
     memcpy(&tmp32, b + POTR_PKT_OFF_PROTOCOL_VERSION, POTR_PKT_SIZE_PROTOCOL_VERSION);
     packet->protocol_version = cplat_ntoh32(tmp32);
-    memcpy(&tmp64, b + POTR_PKT_OFF_SESSION_UTC_NSEC, POTR_PKT_SIZE_SESSION_UTC_NSEC);
-    packet->session_tv_nsec = (int64_t)ntoh64(tmp64);
+    memcpy(&tmp32, b + POTR_PKT_OFF_MEMBER_ID, POTR_PKT_SIZE_MEMBER_ID);
+    packet->member_id = cplat_ntoh32(tmp32);
+    memcpy(&tmp32, b + POTR_PKT_OFF_TX_COUNTER_HIGH, POTR_PKT_SIZE_TX_COUNTER_HIGH);
+    packet->tx_counter_high = cplat_ntoh32(tmp32);
     memcpy(&tmp64, b + POTR_PKT_OFF_TX_COUNTER, POTR_PKT_SIZE_TX_COUNTER);
     packet->tx_counter = ntoh64(tmp64);
     memcpy(&tmp64, b + POTR_PKT_OFF_TX_UTC_SEC, POTR_PKT_SIZE_TX_UTC_SEC);
@@ -469,6 +482,8 @@ int potr_internal_packet_parse(potr_packet *packet, const void *buf, size_t buf_
     packet->elapsed_sec = (int64_t)ntoh64(tmp64);
     memcpy(&tmp64, b + POTR_PKT_OFF_ELAPSED_NSEC, POTR_PKT_SIZE_ELAPSED_NSEC);
     packet->elapsed_nsec = (int64_t)ntoh64(tmp64);
+    memcpy(&tmp64, b + POTR_PKT_OFF_SESSION_UTC_NSEC, POTR_PKT_SIZE_SESSION_UTC_NSEC);
+    packet->session_tv_nsec = (int64_t)ntoh64(tmp64);
 
     if (packet->protocol_version != POTR_PROTOCOL_VERSION || packet->payload_size > POTR_MAX_PAYLOAD ||
         packet->session_tv_nsec < 0 || packet->session_tv_nsec >= 1000000000LL ||
@@ -535,6 +550,7 @@ static void fill_session_hdr(potr_packet *packet, const potr_internal_packet_ses
     /* UTC ナノ秒は非負の 64 ビット値としてネットワーク バイト オーダーへ変換します。 */
     packet->session_tv_nsec = (int64_t)hton64((uint64_t)shdr->session_tv_nsec);
     packet->protocol_version = cplat_hton32(POTR_PROTOCOL_VERSION);
+    packet->member_id = cplat_hton32(shdr->member_id);
 }
 
 /* 値を、上位のバイトから順に size [byte] 書き込む (ネットワーク バイト オーダー)。 */

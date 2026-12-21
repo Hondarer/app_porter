@@ -1449,16 +1449,17 @@ static void p1_receiver_cb(int64_t service_id, potr_peer_id peer_id, potr_event 
             if (!ctx->closing.load(std::memory_order_acquire))
             {
                 ctx->unexpected_events.fetch_add(1ULL, std::memory_order_relaxed);
-                std::fprintf(stderr, "[%s] event=%s stage=recv service_id=%lld peer_id=%u\n", ctx->is_tcp ? "P5" : "P1",
+                std::fprintf(stderr, "[%s] event=%s stage=recv service_id=%lld peer_id=%llu\n", ctx->is_tcp ? "P5" : "P1",
                              potr_event_name(event), static_cast<long long>(service_id),
-                             static_cast<unsigned>(peer_id));
+                             static_cast<unsigned long long>(peer_id));
             }
         }
         else if (event == POTR_EVENT_ERROR)
         {
             ctx->unexpected_events.fetch_add(1ULL, std::memory_order_relaxed);
-            std::fprintf(stderr, "[%s] event=%s stage=recv service_id=%lld peer_id=%u\n", ctx->is_tcp ? "P5" : "P1",
-                         potr_event_name(event), static_cast<long long>(service_id), static_cast<unsigned>(peer_id));
+            std::fprintf(stderr, "[%s] event=%s stage=recv service_id=%lld peer_id=%llu\n", ctx->is_tcp ? "P5" : "P1",
+                         potr_event_name(event), static_cast<long long>(service_id),
+                         static_cast<unsigned long long>(peer_id));
         }
         return;
     }
@@ -1507,15 +1508,17 @@ static void p1_sender_cb(int64_t service_id, potr_peer_id peer_id, potr_event ev
         if (!ctx->closing.load(std::memory_order_acquire))
         {
             ctx->unexpected_events.fetch_add(1ULL, std::memory_order_relaxed);
-            std::fprintf(stderr, "[%s] event=POTR_EVENT_DISCONNECTED stage=sender_cb service_id=%lld peer_id=%u\n",
-                         ctx->is_tcp ? "P5" : "P1", static_cast<long long>(service_id), static_cast<unsigned>(peer_id));
+            std::fprintf(stderr, "[%s] event=POTR_EVENT_DISCONNECTED stage=sender_cb service_id=%lld peer_id=%llu\n",
+                         ctx->is_tcp ? "P5" : "P1", static_cast<long long>(service_id),
+                         static_cast<unsigned long long>(peer_id));
         }
     }
     else if (event == POTR_EVENT_ERROR)
     {
         ctx->unexpected_events.fetch_add(1ULL, std::memory_order_relaxed);
-        std::fprintf(stderr, "[%s] event=POTR_EVENT_ERROR stage=sender_cb service_id=%lld peer_id=%u\n",
-                     ctx->is_tcp ? "P5" : "P1", static_cast<long long>(service_id), static_cast<unsigned>(peer_id));
+        std::fprintf(stderr, "[%s] event=POTR_EVENT_ERROR stage=sender_cb service_id=%lld peer_id=%llu\n",
+                     ctx->is_tcp ? "P5" : "P1", static_cast<long long>(service_id),
+                     static_cast<unsigned long long>(peer_id));
     }
 }
 
@@ -1622,7 +1625,8 @@ static bool run_p1_or_p5(const Options &opt, std::vector<RunMetrics> *out_runs, 
         potr_context *receiver = nullptr;
         potr_context *sender = nullptr;
 
-        int rc = potr_service_open(&global, &def, POTR_ROLE_RECEIVER, p1_receiver_cb, &receiver, nullptr);
+        int rc =
+            potr_service_open(&global, &def, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, p1_receiver_cb, &receiver, nullptr);
         if (rc != POTR_OK)
         {
             std::fprintf(stderr, "[%s] run=%u stage=open_receiver err=%d (%s)\n", tag, r + 1U, rc, potr_err_name(rc));
@@ -1631,7 +1635,7 @@ static bool run_p1_or_p5(const Options &opt, std::vector<RunMetrics> *out_runs, 
         }
 
         const potr_recv_fn sender_cb = (is_tcp && tcp_bidir) ? p1_sender_cb : nullptr;
-        rc = potr_service_open(&global, &def, POTR_ROLE_SENDER, sender_cb, &sender, nullptr);
+        rc = potr_service_open(&global, &def, POTR_ROLE_SENDER, 0U, nullptr, 0U, sender_cb, &sender, nullptr);
         if (rc != POTR_OK)
         {
             std::fprintf(stderr, "[%s] run=%u stage=open_sender err=%d (%s)\n", tag, r + 1U, rc, potr_err_name(rc));
@@ -1690,7 +1694,8 @@ static bool run_p1_or_p5(const Options &opt, std::vector<RunMetrics> *out_runs, 
                         {
                             const uint64_t t0 = mono_now_ns();
                             write_u64_le(payload.data(), t0);
-                            const int sret = potr_service_send(sender, POTR_PEER_NA, payload.data(), bytes, send_flags);
+                            const int sret =
+                                potr_service_send(sender, POTR_PEER_NA, payload.data(), bytes, send_flags, nullptr);
                             const uint64_t t1 = mono_now_ns();
                             if (sret == POTR_OK)
                             {
@@ -1908,7 +1913,6 @@ struct P2ReplyItem
 {
     std::vector<uint8_t> data;
     potr_peer_id peer_id = 0U;
-    unsigned char pad[4] = {}; // 明示的アラインメントのためのパディング。
 };
 
 struct P2ClientState
@@ -2006,7 +2010,7 @@ static int p2_send_reply_retry(potr_context *srv, potr_peer_id peer_id, const vo
         {
             return POTR_ERR_CANCELED;
         }
-        const int rc = potr_service_send(srv, peer_id, data, size, 0);
+        const int rc = potr_service_send(srv, peer_id, data, size, 0, nullptr);
         if (rc == POTR_OK)
         {
             return POTR_OK;
@@ -2053,7 +2057,7 @@ static void p2_server_cb(int64_t /*service_id*/, potr_peer_id peer_id, potr_even
             if (!ctx->closing.load(std::memory_order_acquire))
             {
                 p2_abort(ctx, std::string("stage=server_cb event=") + potr_event_name(event) +
-                                  " peer_id=" + std::to_string(static_cast<unsigned>(peer_id)));
+                                  " peer_id=" + std::to_string(peer_id));
             }
         }
         return;
@@ -2070,7 +2074,7 @@ static void p2_server_cb(int64_t /*service_id*/, potr_peer_id peer_id, potr_even
             !ctx->aborted.load(std::memory_order_acquire))
         {
             ctx->server_send_errors.fetch_add(1ULL, std::memory_order_relaxed);
-            p2_abort(ctx, "stage=cb_reply peer_id=" + std::to_string(static_cast<unsigned>(peer_id)) +
+            p2_abort(ctx, "stage=cb_reply peer_id=" + std::to_string(peer_id) +
                               " err=" + std::to_string(rc) + " (" + potr_err_name(rc) + ")");
         }
     }
@@ -2204,7 +2208,8 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
 
         potr_service_def srv_def = make_service_def(1LL, POTR_TYPE_UNICAST_BIDIR_N1, port, 0U, "", "127.0.0.1");
         srv_def.max_peers = opt.clients;
-        int rc = potr_service_open(&global, &srv_def, POTR_ROLE_RECEIVER, p2_server_cb, &ctx.server, nullptr);
+        int rc = potr_service_open(&global, &srv_def, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, p2_server_cb, &ctx.server,
+                                   nullptr);
         if (rc != POTR_OK)
         {
             std::fprintf(stderr, "[P2] run=%u stage=open_server err=%d (%s)\n", r + 1U, rc, potr_err_name(rc));
@@ -2252,7 +2257,7 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                         {
                             ctx.server_send_errors.fetch_add(1ULL, std::memory_order_relaxed);
                             p2_abort(&ctx,
-                                     "stage=ext_reply peer_id=" + std::to_string(static_cast<unsigned>(item.peer_id)) +
+                                     "stage=ext_reply peer_id=" + std::to_string(item.peer_id) +
                                          " err=" + std::to_string(sret) + " (" + potr_err_name(sret) + ")");
                             break;
                         }
@@ -2264,7 +2269,8 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         for (uint32_t c = 0U; c < opt.clients; ++c)
         {
             potr_service_def cdef = make_service_def(1LL, POTR_TYPE_UNICAST_BIDIR, port, 0U, "127.0.0.1", "127.0.0.1");
-            rc = potr_service_open(&global, &cdef, POTR_ROLE_SENDER, p2_client_cb, &client_handles[c], nullptr);
+            rc = potr_service_open(&global, &cdef, POTR_ROLE_SENDER, 0U, nullptr, 0U, p2_client_cb, &client_handles[c],
+                                   nullptr);
             if (rc != POTR_OK)
             {
                 std::fprintf(stderr, "[P2] run=%u stage=open_client_%u err=%d (%s)\n", r + 1U, c, rc,
@@ -2365,7 +2371,7 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                             }
                             write_u64_le(payload.data(), mono_now_ns());
                             const int sret =
-                                potr_service_send(client_handles[c], POTR_PEER_NA, payload.data(), bytes, 0);
+                                potr_service_send(client_handles[c], POTR_PEER_NA, payload.data(), bytes, 0, nullptr);
                             if (sret == POTR_OK)
                             {
                                 return true;
@@ -2756,14 +2762,15 @@ static bool run_p3(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
 
         potr_context *receiver = nullptr;
         potr_context *sender = nullptr;
-        int rc = potr_service_open(&global, &def, POTR_ROLE_RECEIVER, p3_receiver_cb, &receiver, nullptr);
+        int rc =
+            potr_service_open(&global, &def, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, p3_receiver_cb, &receiver, nullptr);
         if (rc != POTR_OK)
         {
             std::fprintf(stderr, "[P3] run=%u stage=open_receiver err=%d (%s)\n", r + 1U, rc, potr_err_name(rc));
             s_p3_context = nullptr;
             return false;
         }
-        rc = potr_service_open(&global, &def, POTR_ROLE_SENDER, nullptr, &sender, nullptr);
+        rc = potr_service_open(&global, &def, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, &sender, nullptr);
         if (rc != POTR_OK)
         {
             std::fprintf(stderr, "[P3] run=%u stage=open_sender err=%d (%s)\n", r + 1U, rc, potr_err_name(rc));
@@ -2784,7 +2791,7 @@ static bool run_p3(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
             for (;;)
             {
                 write_u64_le(payload.data(), mono_now_ns());
-                const int sret = potr_service_send(sender, POTR_PEER_NA, payload.data(), bytes, 0);
+                const int sret = potr_service_send(sender, POTR_PEER_NA, payload.data(), bytes, 0, nullptr);
                 if (sret == POTR_OK)
                 {
                     return true;
@@ -3128,7 +3135,8 @@ static bool run_p4(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
             potr_context *receiver = nullptr;
             potr_context *sender = nullptr;
 
-            int rc = potr_service_open(&global, &def, POTR_ROLE_RECEIVER, p4_recv_cb, &receiver, nullptr);
+            int rc =
+                potr_service_open(&global, &def, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, p4_recv_cb, &receiver, nullptr);
             if (rc != POTR_OK)
             {
                 std::fprintf(stderr, "[P4] run=%u cycle=%u stage=open_receiver err=%d (%s)\n", r + 1U, c, rc,
@@ -3137,7 +3145,7 @@ static bool run_p4(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                 return false;
             }
             const potr_recv_fn scb = (is_tcp && tcp_bidir) ? p4_send_cb : nullptr;
-            rc = potr_service_open(&global, &def, POTR_ROLE_SENDER, scb, &sender, nullptr);
+            rc = potr_service_open(&global, &def, POTR_ROLE_SENDER, 0U, nullptr, 0U, scb, &sender, nullptr);
             if (rc != POTR_OK)
             {
                 std::fprintf(stderr, "[P4] run=%u cycle=%u stage=open_sender err=%d (%s)\n", r + 1U, c, rc,
@@ -3167,7 +3175,7 @@ static bool run_p4(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
             int retry = 0;
             for (;;)
             {
-                rc = potr_service_send(sender, POTR_PEER_NA, payload.data(), bytes, 0);
+                rc = potr_service_send(sender, POTR_PEER_NA, payload.data(), bytes, 0, nullptr);
                 if (rc == POTR_OK)
                 {
                     break;
@@ -3506,7 +3514,8 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         for (uint32_t idx = 0U; idx < receivers; ++idx)
         {
             const int rc =
-                potr_service_open(&global, &def, POTR_ROLE_RECEIVER, kP6Callbacks[idx], &recv_handles[idx], nullptr);
+                potr_service_open(&global, &def, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, kP6Callbacks[idx],
+                                  &recv_handles[idx], nullptr);
             if (rc != POTR_OK)
             {
                 std::fprintf(stderr, "[P6] run=%u stage=open_receiver_%u err=%d (%s)\n", r + 1U, idx, rc,
@@ -3516,7 +3525,8 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
             }
         }
 
-        const int open_s_rc = potr_service_open(&global, &def, POTR_ROLE_SENDER, nullptr, &sender, nullptr);
+        const int open_s_rc =
+            potr_service_open(&global, &def, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, &sender, nullptr);
         if (open_s_rc != POTR_OK)
         {
             std::fprintf(stderr, "[P6] run=%u stage=open_sender err=%d (%s)\n", r + 1U, open_s_rc,
@@ -3535,7 +3545,7 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         while (mono_now_ns() < probe_deadline_ns)
         {
             write_u64_le(payload.data(), mono_now_ns());
-            const int sret = potr_service_send(sender, POTR_PEER_NA, payload.data(), bytes, 0);
+            const int sret = potr_service_send(sender, POTR_PEER_NA, payload.data(), bytes, 0, nullptr);
             if (sret != POTR_OK && sret != POTR_ERR_FULL)
             {
                 std::fprintf(stderr, "[P6] run=%u stage=probe_send err=%d (%s)\n", r + 1U, sret, potr_err_name(sret));
@@ -3599,7 +3609,7 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
             for (;;)
             {
                 write_u64_le(payload.data(), mono_now_ns());
-                const int sret = potr_service_send(sender, POTR_PEER_NA, payload.data(), bytes, 0);
+                const int sret = potr_service_send(sender, POTR_PEER_NA, payload.data(), bytes, 0, nullptr);
                 if (sret == POTR_OK)
                 {
                     return true;
@@ -3813,7 +3823,7 @@ struct P7ClientState
     bool connected = false;
     bool registered = false;
     bool meas_last_received = false;
-    unsigned char pad[5] = {}; // 明示的アラインメントのためのパディング。
+    unsigned char pad[1] = {}; // 明示的アラインメントのためのパディング。
 };
 
 struct P7Context
@@ -4065,7 +4075,7 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         apply_global_config_overrides(&global, opt.config_overrides);
         potr_service_def def = make_service_def(kP7ServiceId, POTR_TYPE_UNICAST_BIDIR_N1, port, 0U, "", "127.0.0.1");
         def.max_peers = opt.clients;
-        int ret = potr_service_open(&global, &def, POTR_ROLE_RECEIVER, p7_server_cb, &server, nullptr);
+        int ret = potr_service_open(&global, &def, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, p7_server_cb, &server, nullptr);
         if (ret != POTR_OK)
         {
             std::fprintf(stderr, "[P7] stage=open_server err=%d (%s)\n", ret, potr_err_name(ret));
@@ -4080,7 +4090,8 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                 client_global.flow_control_capacity = opt.stalled_capacity;
             }
             def = make_service_def(kP7ServiceId, POTR_TYPE_UNICAST_BIDIR, port, 0U, "127.0.0.1", "127.0.0.1");
-            ret = potr_service_open(&client_global, &def, POTR_ROLE_SENDER, kP7Callbacks[idx], &handles[idx], nullptr);
+            ret = potr_service_open(&client_global, &def, POTR_ROLE_SENDER, 0U, nullptr, 0U, kP7Callbacks[idx],
+                                    &handles[idx], nullptr);
             if (ret != POTR_OK)
             {
                 std::fprintf(stderr, "[P7] stage=open_client_%u err=%d (%s)\n", idx, ret, potr_err_name(ret));
@@ -4100,7 +4111,7 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
             write_u32_le(payload.data() + kPayloadSenderIdOffset, idx);
             for (;;)
             {
-                ret = potr_service_send(handles[idx], POTR_PEER_NA, payload.data(), bytes, 0);
+                ret = potr_service_send(handles[idx], POTR_PEER_NA, payload.data(), bytes, 0, nullptr);
                 if (ret == POTR_OK)
                 {
                     break;
@@ -4219,7 +4230,7 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                         }
                         write_u64_le(payload.data(), mono_now_ns());
                         const int send_ret =
-                            potr_service_send(send_handle, POTR_PEER_ALL, payload.data(), bytes, send_flags);
+                            potr_service_send(send_handle, POTR_PEER_ALL, payload.data(), bytes, send_flags, nullptr);
                         if (send_ret == POTR_OK)
                         {
                             break;

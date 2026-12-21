@@ -30,13 +30,13 @@
 #include <porter/porter_result.h>
 #include <porter/porter_type.h>
 
-/** パケット ヘッダーの固定長 [byte]。payload の開始オフセット。POTR_PACKET_HEADER_WIRE_SIZE と一致します。 */
-#define POTR_PACKET_HEADER_SIZE ((size_t)offsetof(potr_packet, payload))
+/** パケット ヘッダーの固定長 [byte]。POTR_PACKET_HEADER_WIRE_SIZE (96 [byte]) と一致します。 */
+#define POTR_PACKET_HEADER_SIZE ((size_t)POTR_PACKET_HEADER_WIRE_SIZE)
 
 /** potr_packet のワイヤー フォーマットで payload_size が始まる位置 [byte]。 */
 #define POTR_PACKET_PAYLOAD_SIZE_OFFSET 30U
 
-/** 版 5 を確定するために先行して読むヘッダー長 [byte]。protocol_version の末尾までです。 */
+/** 版 6 を確定するために先行して読むヘッダー長 [byte]。protocol_version の末尾までです。 */
 #define POTR_PACKET_VERSION_PREFIX_SIZE 40U
 
 /** potr_packet のワイヤー フォーマットで flags が始まる位置 [byte]。 */
@@ -64,8 +64,10 @@
 #define POTR_PKT_SIZE_TIME_STATE       4U
 #define POTR_PKT_OFF_PROTOCOL_VERSION  36U
 #define POTR_PKT_SIZE_PROTOCOL_VERSION 4U
-#define POTR_PKT_OFF_SESSION_UTC_NSEC  40U
-#define POTR_PKT_SIZE_SESSION_UTC_NSEC 8U
+#define POTR_PKT_OFF_MEMBER_ID         40U
+#define POTR_PKT_SIZE_MEMBER_ID        4U
+#define POTR_PKT_OFF_TX_COUNTER_HIGH   44U
+#define POTR_PKT_SIZE_TX_COUNTER_HIGH  4U
 #define POTR_PKT_OFF_TX_COUNTER        48U
 #define POTR_PKT_SIZE_TX_COUNTER       8U
 #define POTR_PKT_OFF_TX_UTC_SEC        56U
@@ -76,6 +78,8 @@
 #define POTR_PKT_SIZE_ELAPSED_SEC      8U
 #define POTR_PKT_OFF_ELAPSED_NSEC      80U
 #define POTR_PKT_SIZE_ELAPSED_NSEC     8U
+#define POTR_PKT_OFF_SESSION_UTC_NSEC  88U
+#define POTR_PKT_SIZE_SESSION_UTC_NSEC 8U
 
 /*
  * パック コンテナー内のペイロード エレメントのヘッダーの各項目の幅と位置 [byte]。
@@ -153,7 +157,7 @@ typedef struct potr_internal_packet_session_hdr
     int64_t service_id;      /**< サービス識別子。 */
     int64_t session_tv_sec;  /**< セッション開始時刻 秒部。 */
     uint32_t session_id;     /**< セッション識別子 (乱数)。 */
-    uint32_t _pad;           /**< UTC ナノ秒を 8 バイト境界へ配置します。 */
+    uint32_t member_id;      /**< 送信者のメンバー ID (非 GROUP 種別では 0)。 */
     int64_t session_tv_nsec; /**< セッション開始 UTC ナノ秒部。 */
 } potr_internal_packet_session_hdr;
 

@@ -52,7 +52,7 @@ class TracePointTest : public Test
         shdr.service_id = 1031;
         shdr.session_tv_sec = 1700000000;
         shdr.session_id = 0x11223344U;
-        shdr._pad = 0U;
+        shdr.member_id = 0U;
         shdr.session_tv_nsec = 123456789;
 
         for (size_t i = 0U; i < sizeof(key); i++)

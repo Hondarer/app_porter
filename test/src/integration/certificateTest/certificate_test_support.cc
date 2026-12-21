@@ -57,7 +57,7 @@ bool send_until_delivered(potr_context *handle, unsigned target, std::chrono::mi
     auto deadline = std::chrono::steady_clock::now() + duration;
     while (std::chrono::steady_clock::now() < deadline)
     {
-        (void)potr_service_send(handle, POTR_PEER_NA, "cert", 4U, 0);
+        (void)potr_service_send(handle, POTR_PEER_NA, "cert", 4U, 0, nullptr);
         if (delivered.load() >= target)
         {
             return true;

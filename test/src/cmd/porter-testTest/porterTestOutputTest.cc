@@ -41,13 +41,13 @@ void expectServiceType(Mock_porter &mock_porter, int64_t id, potr_type type, int
 void expectTypeFailure(Mock_porter &mock_porter, int64_t id, int result)
 {
     EXPECT_CALL(mock_porter, potr_service_get_type(_, id, _)).WillOnce(Return(result));
-    EXPECT_CALL(mock_porter, potr_service_open_from_config(_, _, _, _, _)).Times(0);
+    EXPECT_CALL(mock_porter, potr_service_open_from_config(_, _, _, _, _, _, _, _)).Times(0);
 }
 
 void expectOpen(Mock_porter &mock_porter, int64_t id, potr_role role, potr_context *handle)
 {
-    EXPECT_CALL(mock_porter, potr_service_open_from_config(_, id, role, _, _))
-        .WillOnce(DoAll(SetArgPointee<4>(handle), Return(POTR_OK)));
+    EXPECT_CALL(mock_porter, potr_service_open_from_config(_, id, role, _, _, _, _, _))
+        .WillOnce(DoAll(SetArgPointee<7>(handle), Return(POTR_OK)));
 }
 
 void expectClose(Mock_porter &mock_porter, potr_context *handle, int result, int calls = 1)
@@ -58,9 +58,10 @@ void expectClose(Mock_porter &mock_porter, potr_context *handle, int result, int
 void expectSenderOpen(Mock_porter &mock_porter, const cplat_ipv4_endpoint &listen_addr, cplat_socket &sender,
                       potr_context *handle)
 {
-    EXPECT_CALL(mock_porter, potr_service_open_from_config(_, 3, POTR_ROLE_SENDER, _, _))
+    EXPECT_CALL(mock_porter, potr_service_open_from_config(_, 3, POTR_ROLE_SENDER, _, _, _, _, _))
         .WillOnce(
-            [&listen_addr, &sender, handle](const char *, int64_t, potr_role, potr_recv_fn, potr_context **out)
+            [&listen_addr, &sender, handle](const char *, int64_t, potr_role, uint32_t, const char *const *, size_t,
+                                            potr_recv_fn, potr_context **out)
             {
                 size_t sent = 0U;
                 if (cplat_socket_open(CPLAT_SOCKET_TCP, &sender, nullptr) != CPLAT_OK ||

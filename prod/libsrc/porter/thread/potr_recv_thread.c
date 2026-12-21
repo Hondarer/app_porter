@@ -302,6 +302,37 @@ static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t 
     {
         potr_internal_trace_point_recv(ctx, path_idx, wire_hdr, wire_size, pkt, sender_addr,
                                        (int)POTR_TRACE_DISCARD_AUTHENTICATION);
+
+        if (potr_internal_auth_failure_is_stopped(&ctx->auth_failures) != 0)
+        {
+            int i;
+
+            cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_DISCONNECTED, CPLAT_MEMORY_ORDER_RELEASE);
+            potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_DISCONNECTED);
+
+            for (i = 0; i < ctx->max_peers; i++)
+            {
+                if (ctx->peers[i].active)
+                {
+                    thread_recv_disconnect_peer_all_paths(ctx, &ctx->peers[i]);
+                    potr_internal_peer_free(ctx, &ctx->peers[i]);
+                }
+            }
+        }
+        else if (ctx->service.auth == POTR_AUTH_CERT)
+        {
+            cplat_utc_time pkt_ts;
+            potr_internal_peer_context *failed_peer;
+
+            session_ts_from_hdr(pkt->session_tv_sec, pkt->session_tv_nsec, &pkt_ts);
+            failed_peer = potr_internal_peer_find_by_session(ctx, pkt->session_id, &pkt_ts);
+            if (failed_peer != NULL && potr_internal_auth_failure_is_stopped(&failed_peer->certificate.auth_failures) != 0)
+            {
+                thread_recv_disconnect_peer_all_paths(ctx, failed_peer);
+                potr_internal_peer_free(ctx, failed_peer);
+            }
+        }
+
         cplat_local_lock_unlock(ctx->peers_mutex);
         return;
     }
@@ -744,9 +775,23 @@ static void recv_thread_func(void *arg)
             }
 
             /* HANDSHAKE と KEY は、証明書の処理が結果とともに記録する。 */
-            if (potr_internal_certificate_receive(ctx, &pkt, buf, &sender_addr, i) == POTR_OK)
             {
-                continue;
+                int cert_ret = potr_internal_certificate_receive(ctx, &pkt, buf, &sender_addr, i);
+
+                if (cert_ret == POTR_OK)
+                {
+                    continue;
+                }
+
+                if (cert_ret == POTR_ERR_DISCONNECTED)
+                {
+                    if (!ctx->is_multi_peer)
+                    {
+                        thread_recv_disconnect_service_all_paths(ctx);
+                    }
+
+                    continue;
+                }
             }
 
             /* ── N:1 モード: ピアごとにディスパッチ ── */
@@ -760,6 +805,22 @@ static void recv_thread_func(void *arg)
             {
                 potr_internal_trace_point_recv(ctx, i, buf, recv_len, &pkt, &sender_addr,
                                                (int)POTR_TRACE_DISCARD_AUTHENTICATION);
+
+                if (potr_internal_auth_failure_is_stopped(&ctx->auth_failures) != 0)
+                {
+                    cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_DISCONNECTED, CPLAT_MEMORY_ORDER_RELEASE);
+                    potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_DISCONNECTED);
+                    thread_recv_disconnect_service_all_paths(ctx);
+                }
+                else if (ctx->service.auth == POTR_AUTH_CERT && ctx->certificate_mutex != NULL &&
+                         potr_internal_auth_failure_is_stopped(&ctx->certificate.auth_failures) != 0)
+                {
+                    thread_recv_disconnect_service_all_paths(ctx);
+                    cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
+                    potr_internal_certificate_state_dispose(&ctx->certificate);
+                    cplat_local_lock_unlock(ctx->certificate_mutex);
+                }
+
                 continue;
             }
 
@@ -904,6 +965,25 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
     {
         potr_internal_trace_point_recv(ctx, path_idx, buf, wire_size, &pkt, NULL,
                                        (int)POTR_TRACE_DISCARD_AUTHENTICATION);
+
+        if (potr_internal_auth_failure_is_stopped(&ctx->auth_failures) != 0)
+        {
+            cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_DISCONNECTED, CPLAT_MEMORY_ORDER_RELEASE);
+            potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_DISCONNECTED);
+            thread_recv_disconnect_service_all_paths(ctx);
+            return POTR_ERR_PROTOCOL;
+        }
+
+        if (ctx->service.auth == POTR_AUTH_CERT && ctx->certificate_mutex != NULL &&
+            potr_internal_auth_failure_is_stopped(&ctx->certificate.auth_failures) != 0)
+        {
+            thread_recv_disconnect_service_all_paths(ctx);
+            cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
+            potr_internal_certificate_state_dispose(&ctx->certificate);
+            cplat_local_lock_unlock(ctx->certificate_mutex);
+            return POTR_ERR_PROTOCOL;
+        }
+
         return POTR_OK;
     }
 

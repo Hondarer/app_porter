@@ -82,6 +82,7 @@
 #define POTR_ERR_EOF          (-22) /**< TCP 接続の終端に達しました。 */
 #define POTR_ERR_IO           (-23) /**< ファイルまたはネットワークの I/O に失敗しました。 */
 #define POTR_ERR_PROTOCOL     (-24) /**< 受信データがプロトコル要件を満たしていません。 */
+#define POTR_ERR_PARTIAL      (-25) /**< 全員送信で一部の相手への送信に失敗しました。 */
 
 /* 制御: -40 〜 */
 #define POTR_ERR_CANCELED (-40) /**< シャットダウンにより処理または待機を中断しました。 */

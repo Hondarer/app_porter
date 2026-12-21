@@ -114,6 +114,7 @@ typedef enum
 {
     POTR_ROLE_SENDER = 1,   /**< 送信者。 */
     POTR_ROLE_RECEIVER = 2, /**< 受信者。 */
+    POTR_ROLE_MEMBER = 3,   /**< GROUP の参加者 (送受信)。 */
 } potr_role;
 static_assert(sizeof(potr_role) == sizeof(int), "potr_role must be int-sized");
 
@@ -151,6 +152,20 @@ typedef struct potr_time_setting
     potr_time_control control; /**< 時間幅の制御状態です。 */
     uint32_t _pad;             /**< 8 [byte] アラインメント用の明示パディングです。 */
 } potr_time_setting;
+
+/**
+ *  @brief          GROUP サービスの名簿の 1 メンバー定義です。
+ *
+ *  文字列のポインターは potr_service_open() や potr_member_id_resolve() の呼び出し中だけ参照します。
+ *  porter はこれらのポインターを保持しません。
+ */
+typedef struct potr_member_def
+{
+    uint32_t member_id;               /**< メンバー ID (1 以上、UINT32_MAX 以下)。0 は予約値です。 */
+    uint32_t _pad;                    /**< 8 [byte] アラインメント用の明示パディングです。 */
+    const char *addr[POTR_MAX_PATH];  /**< 経路ごとの固定 IPv4 アドレスまたは CIDR 範囲。未使用経路は NULL。 */
+    const char *cert_name;            /**< 証明書方式で期待する証明書名 (SAN の DNS 名または URI)。省略時は NULL。 */
+} potr_member_def;
 
 /**
  *  @brief          サービス定義。
@@ -244,6 +259,16 @@ typedef struct potr_service_def
     uint32_t
         udp_receive_buffer_size; /**< UDP ソケットを開くときに OS へ要求する受信バッファーの大きさ [byte]。0 = グローバル値を使用。POTR_FLOW_CONTROL_DISABLED = 要求しません。TCP 通信種別では無視します。 */
 
+    /** @name GROUP の共通ポートと名簿
+     * ポインター、配列とその文字列は potr_service_open() や potr_member_id_resolve() の呼び出し中だけ参照します。
+     * porter はこれらのポインターを保持しません。
+     * @{ */
+    uint16_t port;                  /**< GROUP の共通ポート番号 (1〜65535)。 */
+    uint16_t _pad_port[3];          /**< 8 [byte] アラインメント用の明示パディングです。 */
+    const potr_member_def *members; /**< 名簿の配列。 */
+    size_t member_count;            /**< 名簿のメンバー数。 */
+    /** @} */
+
     /** @name 証明書の設定
      * ポインター、配列とその文字列は potr_service_open() の呼び出し中だけ参照します。
      * porter はこれらのポインターを保持しません。証明書などは open 時に読み込みます。
@@ -329,13 +354,15 @@ typedef struct potr_global_config
     30: payload_size     (uint16_t, 2 [byte])
     32: time_state       (uint32_t, 4 [byte])
     36: protocol_version (uint32_t, 4 [byte])
-    40: session_tv_nsec  (int64_t, 8 [byte])
+    40: member_id        (uint32_t, 4 [byte])
+    44: tx_counter_high  (uint32_t, 4 [byte])
     48: tx_counter       (uint64_t, 8 [byte])
     56: tx_tv_sec        (int64_t, 8 [byte])
     64: tx_tv_nsec       (int64_t, 8 [byte])
     72: elapsed_sec      (int64_t, 8 [byte])
     80: elapsed_nsec     (int64_t, 8 [byte])
-    88: payload          (pointer)
+    88: session_tv_nsec  (int64_t, 8 [byte])
+    payload              (pointer)
     @endcode
  */
 typedef struct potr_packet
@@ -349,14 +376,16 @@ typedef struct potr_packet
     uint16_t payload_size;     /**< ペイロードの大きさ [byte] (NBO)。 */
     uint32_t time_state;       /**< 任意時刻フィールドの有効ビット (NBO)。 */
     uint32_t protocol_version; /**< プロトコル バージョン (NBO)。POTR_PROTOCOL_VERSION と照合します。 */
-    int64_t session_tv_nsec;   /**< セッション開始 UTC ナノ秒 (NBO)。0〜999999999。 */
-    uint64_t tx_counter;       /**< セッションごとの送出通番 (NBO)。 */
+    uint32_t member_id;        /**< 送信者のメンバー ID (NBO)。メンバー ID を持たない種別では 0。 */
+    uint32_t tx_counter_high;  /**< セッションごとの送出番号の上位 32 ビット (NBO)。下位 64 ビットと合わせて 96 ビットです。 */
+    uint64_t tx_counter;       /**< セッションごとの送出番号の下位 64 ビット (NBO)。 */
     int64_t tx_tv_sec;         /**< 送出 UTC 秒 (NBO)。time_state が有効を示す場合のみ使用します。 */
     int64_t tx_tv_nsec;        /**< 送出 UTC ナノ秒 (NBO)。time_state が有効を示す場合のみ使用します。 */
     int64_t elapsed_sec; /**< セッション開始からの経過時間の秒部 (NBO)。time_state が有効を示す場合のみ使用します。 */
     int64_t
         elapsed_nsec; /**< セッション開始からの経過時間のナノ秒部 (NBO)。time_state が有効を示す場合のみ使用します。 */
-    const uint8_t *payload; /**< ペイロード データへのポインター (読み取り専用)。 */
+    int64_t session_tv_nsec; /**< セッション開始 UTC ナノ秒 (NBO)。0〜999999999。 */
+    const uint8_t *payload;  /**< ペイロード データへのポインター (読み取り専用)。 */
 } potr_packet;
 
 /**
@@ -375,7 +404,39 @@ typedef struct potr_context potr_context;
  *  有効な N:1 ピア ID は常に `POTR_PEER_NA` および `POTR_PEER_ALL` 以外の値となります (ピア ID 生成ロジックにより保証)。\n
  *  予約値については @ref POTR_PEER を参照してください。
  */
-typedef uint32_t potr_peer_id;
+typedef uint64_t potr_peer_id;
+
+/** @brief 送信時の相手ごとの結果 1 件です。 */
+typedef struct potr_send_result
+{
+    potr_peer_id peer_id; /**< 送信先のピア識別子。 */
+    int result;           /**< 当該相手への送信結果コード (POTR_OK または POTR_ERR_*)。 */
+    int _pad;             /**< 8 [byte] アラインメント用の明示パディングです。 */
+} potr_send_result;
+
+/** @brief potr_service_send() で相手ごとの結果を受け取る構造体です。 */
+typedef struct potr_send_results
+{
+    potr_send_result *items; /**< 結果を格納する配列。capacity が 0 の場合は NULL を指定できます。 */
+    size_t capacity;         /**< items の要素数。 */
+    size_t total;            /**< 呼び出し完了時の全対象の件数。items には min(capacity, total) 件を格納します。 */
+} potr_send_results;
+
+/** @brief 相手ピアの経路ごとの判明したアドレス 1 件です。 */
+typedef struct potr_peer_path_addr
+{
+    size_t path_index;           /**< 経路番号 (0〜POTR_MAX_PATH - 1)。 */
+    char address[POTR_ADDR_SIZE]; /**< 判明した IPv4 アドレス文字列 (終端 NUL を含む)。 */
+} potr_peer_path_addr;
+
+/** @brief potr_peer_get_info() が返す相手ピアの情報です。 */
+typedef struct potr_peer_info
+{
+    uint32_t member_id;                        /**< 相手のメンバー ID。 */
+    uint32_t _pad;                             /**< 8 [byte] アラインメント用の明示パディングです。 */
+    size_t path_count;                         /**< paths に格納された有効な経路数。 */
+    potr_peer_path_addr paths[POTR_MAX_PATH]; /**< 経路番号と判明したアドレスの組。 */
+} potr_peer_info;
 
 /** @} */
 
@@ -393,7 +454,7 @@ typedef uint32_t potr_peer_id;
                                                 *   1:1 モードのコールバックで渡される (ピアの概念がない)。
                                                 *   `potr_service_send()` に N:1 モードで指定した場合はエラーを返します。 */
 #define POTR_PEER_ALL \
-    ((potr_peer_id)UINT32_MAX) /**< 全接続ピアへの一斉送信を指示する予約ピア ID。
+    ((potr_peer_id)UINT64_MAX) /**< 全接続ピアへの一斉送信を指示する予約ピア ID。
                                                 *   N:1 モードでは全アクティブ ピアへユニキャスト送信します。
                                                 *   1:1 モードでは唯一のピアへの送信として動作します。 */
 
@@ -468,8 +529,10 @@ typedef void (*potr_recv_fn)(int64_t service_id, potr_peer_id peer_id, potr_even
 #define POTR_CONFIG_ROLE_SENDER 0x1U
 /** @brief 検証で、受信側の役割に依存する条件を検査します。 */
 #define POTR_CONFIG_ROLE_RECEIVER 0x2U
+/** @brief 検証で、GROUP 参加者の役割に依存する条件を検査します。 */
+#define POTR_CONFIG_ROLE_MEMBER 0x4U
 /** @brief 検証で、すべての役割に依存する条件を検査します。 */
-#define POTR_CONFIG_ROLE_ALL (POTR_CONFIG_ROLE_SENDER | POTR_CONFIG_ROLE_RECEIVER)
+#define POTR_CONFIG_ROLE_ALL (POTR_CONFIG_ROLE_SENDER | POTR_CONFIG_ROLE_RECEIVER | POTR_CONFIG_ROLE_MEMBER)
 
 /**
  *  @brief          設定の誤りの種別です。

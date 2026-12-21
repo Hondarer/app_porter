@@ -60,7 +60,7 @@ TEST(certificatePacketTest, preserves_state_before_authentication)
     potr_packet packet{};
     cplat_ipv4_endpoint sender{};
     context.recv_window.next_seq = 81U;
-    context.replay_window.highest = 91U;
+    context.replay_window.highest = {0U, 91U};
     context.path_logical_alive[0] = 1;
 
     // Pre-Assert
@@ -86,7 +86,8 @@ TEST(certificatePacketTest, preserves_state_before_authentication)
     }
     EXPECT_EQ(POTR_ERR_PROTOCOL, plaintext_result); // [確認_異常系] - 証明書方式で平文を拒否すること。
     EXPECT_EQ(81U, context.recv_window.next_seq);   // [確認_異常系] - 受信ウィンドウを変更しないこと。
-    EXPECT_EQ(91U, context.replay_window.highest);  // [確認_異常系] - リプレイ窓を変更しないこと。
+    EXPECT_EQ(0U, context.replay_window.highest.hi); // [確認_異常系] - リプレイ窓の上位を変更しないこと。
+    EXPECT_EQ(91U, context.replay_window.highest.lo); // [確認_異常系] - リプレイ窓の下位を変更しないこと。
     EXPECT_EQ(1, context.path_logical_alive[0]);    // [確認_異常系] - 経路状態を変更しないこと。
     EXPECT_EQ(0, context.peer_session_known);       // [確認_異常系] - 相手セッションを採用しないこと。
     EXPECT_EQ(0, context.group_key_known);          // [確認_異常系] - KEY を採用しないこと。

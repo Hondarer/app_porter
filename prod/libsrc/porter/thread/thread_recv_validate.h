@@ -40,7 +40,7 @@ int thread_recv_authenticate_packet(potr_context *ctx, potr_packet *pkt, const u
  *  @brief          認証済みパケットをリプレイ窓で検査します。
  *  @param[in,out]  window 相手セッションの受信記録。NULL は許可しません。
  *  @param[in]      packet 認証済みの解析結果。NULL は許可しません。
- *  @param[in]      wire_header 受信ヘッダー 72 [byte]。NULL は許可しません。
+ *  @param[in]      wire_header 受信ヘッダー 96 [byte]。NULL は許可しません。
  *  @return         受理時は POTR_OK、リプレイまたは窓外のときは POTR_ERR_PROTOCOL です。
  *  @note           平文は検査・記録しません。所有権は移動しません。
  *                  TCP は tcp_recv_mutex、N:1 は peers_mutex、UDP は単一受信スレッドで排他します。

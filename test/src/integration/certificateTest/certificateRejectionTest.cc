@@ -48,11 +48,11 @@ TEST(certificateRejectionTest, rejects_untrusted_authority)
     service_handle sending;
     delivered.store(0U);
     // [状態確認] - 受信側のサービスが開くこと。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, receive_data,
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, receive_data,
                                          &receiving.value, nullptr));
     // [状態確認] - 信頼しない CA の証明書を持つサービスが開くこと。
     ASSERT_EQ(POTR_OK,
-              potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, receive_data, &sending.value, nullptr));
+              potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, 0U, nullptr, 0U, receive_data, &sending.value, nullptr));
 
     // Pre-Assert
     // Act

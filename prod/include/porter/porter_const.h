@@ -61,9 +61,9 @@
                                        *   POTR_FLAG_DATA と組み合わせる場合: [ヘッダー][暗号文: packed_size B][GCM 認証タグ: 16B]。\n
                                        *   POTR_FLAG_PING と組み合わせる場合: [ヘッダー][暗号文: POTR_MAX_PATH B][GCM 認証タグ: 16B]。\n
                                        *   その他 (NACK/REJECT/FIN/FIN_ACK): ペイロードなし (平文 0B) の GCM 認証タグのみ (16B)。\n
-                                       *   いずれの場合も 88 [byte] のヘッダー全体が AAD として認証されます。\n
+                                       *   いずれの場合も 96 [byte] のヘッダー全体が AAD として認証されます。\n
                                        *   Nonce (12B) = session_id (4B NBO) + tx_counter (8B NBO)。\n
-                                       *   経路ごとの複製、再送と制御パケットも送出ごとに tx_counter を採番します。 */
+                                       *   経路ごとの複製、再送と制御パケットも送出ごとに送出番号を採番します。 */
 #define POTR_FLAG_FIN_TARGET_VALID \
     0x0040U /**< FIN の ack_num が有効な受信完了目標 next_seq を表すことを示すフラグ。未設定時の FIN は no-data FIN として扱い、ack_num は無視します。 */
 #define POTR_FLAG_FIN_ACK \
@@ -106,7 +106,7 @@
  *  @ingroup        POTR_PROTOCOL
  *  @{
  */
-#define POTR_PROTOCOL_VERSION         5U          /**< 現行の porter ワイヤー プロトコル バージョン。 */
+#define POTR_PROTOCOL_VERSION         6U          /**< 現行の porter ワイヤー プロトコル バージョン。 */
 #define POTR_TIME_STATE_TX_UTC_VALID  0x00000001U /**< 送出 UTC 時刻が有効です。 */
 #define POTR_TIME_STATE_ELAPSED_VALID 0x00000002U /**< セッション開始からの経過時間が有効です。 */
 /** @} */
@@ -157,8 +157,16 @@
 #define POTR_CRYPTO_KEY_SIZE \
     32U /**< AES-256-GCM 鍵サイズ [byte]。設定ファイルの encrypt_key に 64 文字 hex で指定します。 */
 #define POTR_CRYPTO_NONCE_SIZE \
-    12U /**< AES-256-GCM ノンス サイズ [byte]。session_id (4B NBO) + tx_counter (8B NBO) で構成し、88 [byte] のヘッダー全体を AAD に使用します。 */
+    12U /**< AES-256-GCM ノンス サイズ [byte]。session_id (4B NBO) + tx_counter (8B NBO) で構成し、96 [byte] のヘッダー全体を AAD に使用します。 */
 #define POTR_CRYPTO_TAG_SIZE 16U /**< AES-256-GCM 認証タグ サイズ [byte]。暗号文の直後に付加します。 */
+#define POTR_KEY_GENERATION_SHIFT \
+    23U /**< 鍵の世代を求める右シフト量 (2^23 = 8,388,608 パケットごとに世代を進めます)。 */
+#define POTR_AUTH_FAIL_LIMIT_BASE \
+    (UINT64_C(1) << 52) /**< 認証失敗の停止基準の基本値 (2^52)。同じ元の秘密を共有する局数 (2 のべきへ切り上げ) で割ります。 */
+#define POTR_AUTH_FAIL_LIMIT_MIN \
+    (UINT64_C(1) << 36) /**< 局数で割った後の認証失敗の停止基準の下限 (2^36)。下回る設定はエラーです。 */
+#define POTR_AUTH_FAIL_MAX_STATIONS \
+    (UINT64_C(1) << 16) /**< 同じ元の秘密を持ちうる局数の上限 (2^16 = 65,536)。 */
 /** @} */
 
 /** @defgroup POTR_LIMIT 上限値・デフォルト値
@@ -172,7 +180,7 @@
 #define POTR_ADDR_SIZE 64U /**< アドレス文字列の最大長 (バイト、終端 NUL を含む)。 */
 #define POTR_UDP_MAX_DATAGRAM_PAYLOAD \
     65507U                               /**< IPv4 UDP データグラムの最大ペイロード長 [byte]。65535 - IP20 - UDP8。 */
-#define POTR_PACKET_HEADER_WIRE_SIZE 88U /**< 外側パケットのワイヤー ヘッダー長 [byte]。 */
+#define POTR_PACKET_HEADER_WIRE_SIZE 96U /**< 外側パケットのワイヤー ヘッダー長 [byte]。 */
 #define POTR_MAX_PAYLOAD \
     (POTR_UDP_MAX_DATAGRAM_PAYLOAD - \
      POTR_PACKET_HEADER_WIRE_SIZE) /**< ペイロードの最大長 [byte]。max_payload 設定値の検査上限。 */

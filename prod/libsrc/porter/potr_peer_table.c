@@ -44,7 +44,7 @@ static potr_peer_id allocate_peer_id(potr_context *ctx);
 void potr_internal_peer_send_fin(potr_context *ctx, potr_internal_peer_context *peer)
 {
     potr_packet fin_pkt;
-    potr_internal_packet_session_hdr shdr;
+    potr_internal_packet_session_hdr shdr = {0};
     uint32_t wire_target_seq = 0U;
     int has_data = 0;
     size_t wire_size;
@@ -348,8 +348,8 @@ potr_internal_peer_context *potr_internal_peer_create(potr_context *ctx, const c
     potr_internal_flow_control_peer_sync(ctx, peer);
 
     POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
-               "potr_internal_peer_create: service_id=%" PRId64 " peer_id=%u created (n_peers=%d)",
-               ctx->service.service_id, (unsigned)peer->peer_id, ctx->n_peers);
+               "potr_internal_peer_create: service_id=%" PRId64 " peer_id=%" PRIu64 " created (n_peers=%d)",
+               ctx->service.service_id, peer->peer_id, ctx->n_peers);
 
     return peer;
 }
@@ -364,8 +364,8 @@ void potr_internal_peer_path_clear(const potr_context *ctx, potr_internal_peer_c
     }
 
     POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
-               "potr_internal_peer_path_clear: service_id=%" PRId64 " peer=%u path %d cleared", ctx->service.service_id,
-               (unsigned)peer->peer_id, path_idx);
+               "potr_internal_peer_path_clear: service_id=%" PRId64 " peer=%" PRIu64 " path %d cleared",
+               ctx->service.service_id, peer->peer_id, path_idx);
 
     endpoint_clear(&peer->dest_addr[path_idx]);
     potr_internal_optional_monotonic_time_clear(&peer->path_last_recv_at[path_idx]);
@@ -385,8 +385,8 @@ void potr_internal_peer_free(potr_context *ctx, potr_internal_peer_context *peer
 
     freed_peer_id = peer->peer_id;
 
-    POTR_TRACE(CPLAT_TRACE_LEVEL_INFO, "potr_internal_peer_free: service_id=%" PRId64 " peer_id=%u freed",
-               ctx->service.service_id, (unsigned)freed_peer_id);
+    POTR_TRACE(CPLAT_TRACE_LEVEL_INFO, "potr_internal_peer_free: service_id=%" PRId64 " peer_id=%" PRIu64 " freed",
+               ctx->service.service_id, freed_peer_id);
 
     /* 抑制の要求または送出上限を保持しているピアの数と妨げの記録から外す。スロットの再利用時の初期化では数を戻さないためである。 */
     potr_internal_flow_control_peer_untrack(ctx, peer);

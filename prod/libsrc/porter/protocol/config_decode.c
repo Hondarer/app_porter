@@ -24,6 +24,7 @@
 #include <porter/porter_result.h>
 #include <porter/protocol/config_check.h>
 #include <porter/protocol/config_decode.h>
+#include <porter/protocol/config_member.h>
 #include <porter/protocol/config_schema.h>
 #include <porter/protocol/config_time.h>
 
@@ -311,6 +312,12 @@ void potr_internal_config_service_dispose(potr_internal_config_service *loaded)
     {
         cplat_free(loaded->peer_names);
         loaded->peer_names = NULL;
+    }
+
+    if (loaded->members != NULL)
+    {
+        cplat_free(loaded->members);
+        loaded->members = NULL;
     }
 
     if (loaded->document != NULL)
@@ -1860,6 +1867,163 @@ static int decode_service_object(const cJSON *svc_obj, const potr_global_config 
                 owned->peer_names = arr;
                 owned->definition.peer_names = arr;
                 owned->definition.peer_name_count = arr_count;
+            }
+
+            break;
+        }
+        case POTR_CONFIG_VAL_MEMBERS:
+        {
+            if (!cjson_app_cJSON_IsObject(child))
+            {
+                *has_err_out = 1;
+                mark_service_err(&errors, spec->id);
+
+                if (report_with_key(reporter, POTR_CONFIG_ISSUE_TYPE_MISMATCH, 1, service_id, service_path, key,
+                                    "expected object", spec->expected) != POTR_OK)
+                {
+                    return POTR_ERR_OUT_OF_MEMORY;
+                }
+
+                break;
+            }
+
+            {
+                const cJSON *mchild;
+                size_t count = 0U;
+                size_t idx = 0U;
+                potr_member_def *members = NULL;
+                int members_err = 0;
+
+                for (mchild = child->child; mchild != NULL; mchild = mchild->next)
+                {
+                    count++;
+                }
+
+                if (count == 0U)
+                {
+                    *has_err_out = 1;
+                    mark_service_err(&errors, spec->id);
+
+                    if (report_with_key(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, 1, service_id, service_path, key,
+                                        "members must not be empty", spec->expected) != POTR_OK)
+                    {
+                        return POTR_ERR_OUT_OF_MEMORY;
+                    }
+
+                    break;
+                }
+
+                members = (potr_member_def *)cplat_calloc(count, sizeof(potr_member_def));
+                if (members == NULL)
+                {
+                    return POTR_ERR_OUT_OF_MEMORY;
+                }
+
+                for (mchild = child->child; mchild != NULL; mchild = mchild->next)
+                {
+                    const char *mkey = (mchild->string != NULL) ? mchild->string : "";
+                    uint64_t mid = 0U;
+                    size_t klen = strlen(mkey);
+                    size_t ki;
+                    int valid_id = (klen > 0U && !(klen > 1U && mkey[0] == '0')) ? 1 : 0;
+                    const cJSON *field;
+                    size_t addr_count = 0U;
+
+                    for (ki = 0U; ki < klen && valid_id != 0; ki++)
+                    {
+                        if (mkey[ki] < '0' || mkey[ki] > '9')
+                        {
+                            valid_id = 0;
+                            break;
+                        }
+
+                        mid = mid * 10U + (uint64_t)(mkey[ki] - '0');
+                        if (mid > (uint64_t)UINT32_MAX)
+                        {
+                            valid_id = 0;
+                            break;
+                        }
+                    }
+
+                    if (valid_id == 0 || mid == 0U || !cjson_app_cJSON_IsObject(mchild) ||
+                        has_key_conflict(child, mchild) != 0)
+                    {
+                        members_err = 1;
+                        continue;
+                    }
+
+                    members[idx].member_id = (uint32_t)mid;
+
+                    for (field = mchild->child; field != NULL; field = field->next)
+                    {
+                        const char *fkey = (field->string != NULL) ? field->string : "";
+
+                        if (has_key_conflict(mchild, field) != 0)
+                        {
+                            members_err = 1;
+                            continue;
+                        }
+
+                        if (strncmp(fkey, "addr", 4U) == 0 && fkey[4] >= '1' && fkey[4] <= '8' && fkey[5] == '\0')
+                        {
+                            size_t pi = (size_t)(fkey[4] - '1');
+                            potr_internal_ipv4_range range;
+
+                            if (!cjson_app_cJSON_IsString(field) || field->valuestring == NULL ||
+                                potr_internal_ipv4_range_parse(field->valuestring, &range) != POTR_OK)
+                            {
+                                members_err = 1;
+                            }
+                            else
+                            {
+                                members[idx].addr[pi] = field->valuestring;
+                                addr_count++;
+                            }
+                        }
+                        else if (strcmp(fkey, "cert_name") == 0)
+                        {
+                            if (!cjson_app_cJSON_IsString(field) || field->valuestring == NULL ||
+                                field->valuestring[0] == '\0')
+                            {
+                                members_err = 1;
+                            }
+                            else
+                            {
+                                members[idx].cert_name = field->valuestring;
+                            }
+                        }
+                        else
+                        {
+                            members_err = 1;
+                        }
+                    }
+
+                    if (addr_count == 0U)
+                    {
+                        members_err = 1;
+                    }
+
+                    idx++;
+                }
+
+                if (members_err != 0 || idx != count)
+                {
+                    cplat_free(members);
+                    *has_err_out = 1;
+                    mark_service_err(&errors, spec->id);
+
+                    if (report_with_key(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, 1, service_id, service_path, key,
+                                        "invalid member entry in members", spec->expected) != POTR_OK)
+                    {
+                        return POTR_ERR_OUT_OF_MEMORY;
+                    }
+                }
+                else
+                {
+                    owned->members = members;
+                    owned->definition.members = members;
+                    owned->definition.member_count = count;
+                }
             }
 
             break;

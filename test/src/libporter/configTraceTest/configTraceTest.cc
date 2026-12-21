@@ -799,7 +799,7 @@ TEST_F(ConfigTraceValidate, VerbosityDisabled_ReportsInvalidValue)
     EXPECT_EQ(POTR_CONFIG_ISSUE_INVALID_VALUE, issues[0].kind);
 }
 
-// head_bytes の下限 1 と上限 65419 を受け付けることを確認する。
+// head_bytes の下限 1 と上限 65411 を受け付けることを確認する。
 TEST_F(ConfigTraceValidate, HeadBytesBoundaries_Valid)
 {
     // Arrange
@@ -808,10 +808,10 @@ TEST_F(ConfigTraceValidate, HeadBytesBoundaries_Valid)
     // Pre-Assert
 
     // Act
-    // [手順] - head_bytes を 1 と 65419 とした 2 サービスの内容を指定して validate_text() を呼び出す。
+    // [手順] - head_bytes を 1 と 65411 とした 2 サービスの内容を指定して validate_text() を呼び出す。
     int ret = validate_text("head_bytes_bounds",
                             R"({ "1": { "enabled": false, "head_bytes": 1 },
-                                 "2": { "enabled": false, "head_bytes": 65419 } })",
+                                 "2": { "enabled": false, "head_bytes": 65411 } })",
                             issues);
 
     // Assert

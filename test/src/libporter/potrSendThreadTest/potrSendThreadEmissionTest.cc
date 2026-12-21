@@ -166,7 +166,8 @@ TEST_F(potrSendThreadEmissionTest, udp_data_paths_are_sealed_independently)
             }); // [状態] - 各送出の実時刻を進める。
     potr_internal_tx_session_init(&ctx.tx_session);
     // [状態] - 共有の送信セッションで通番 1 までを使用済みにする。
-    cplat_atomic_store_u64(&ctx.tx_session.next_counter, 2U, CPLAT_MEMORY_ORDER_RELAXED);
+    ctx.tx_session.next_counter_hi = 0U;
+    ctx.tx_session.next_counter_lo = 2U;
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 各経路への送出に対応して暗号化を 2 回呼ぶこと。
     // [Pre-Assert手順] - nonce を収集し暗号化へ委譲する。
@@ -278,7 +279,8 @@ TEST_F(potrSendThreadEmissionTest, tcp_locks_cover_ping_and_data)
     ON_CALL(mock_porter, potr_internal_tcp_check_writable(_, _)).WillByDefault(Return(POTR_OK));
     potr_internal_tx_session_init(&ctx.tx_session);
     // [状態] - 共有の送信セッションで通番 3 までを使用済みにする。
-    cplat_atomic_store_u64(&ctx.tx_session.next_counter, 4U, CPLAT_MEMORY_ORDER_RELAXED);
+    ctx.tx_session.next_counter_hi = 0U;
+    ctx.tx_session.next_counter_lo = 4U;
     // Pre-Assert
     // [Pre-Assert確認_正常系] - PING、DATA をそれぞれ 2 経路で暗号化すること。
     // [Pre-Assert手順] - ロック保持を確認して暗号化へ委譲する。
@@ -368,7 +370,8 @@ TEST_F(potrSendThreadEmissionTest, selected_data_paths)
     ctx.started_at = cplat_monotonic_time{1, 0};
     potr_internal_tx_session_init(&ctx.tx_session);
     // [状態] - 共有の送信セッションで通番 0 までを使用済みにする。
-    cplat_atomic_store_u64(&ctx.tx_session.next_counter, 1U, CPLAT_MEMORY_ORDER_RELAXED);
+    ctx.tx_session.next_counter_hi = 0U;
+    ctx.tx_session.next_counter_lo = 1U;
     // Pre-Assert
     // [Pre-Assert確認_正常系] - DATA を 1 経路に 1 回送ること。
     // [Pre-Assert手順] - 種別ごとの送出経路を記録する。

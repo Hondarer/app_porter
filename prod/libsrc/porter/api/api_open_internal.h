@@ -29,7 +29,8 @@ extern "C"
      *  設定ファイル読み込み側 (段階 1..4 済み) と potr_service_open() (構造体検査後に呼び出し) が共用します。
      */
     extern int api_service_open_validated(const potr_global_config *global, const potr_service_def *service,
-                                          potr_role role, potr_recv_fn callback, potr_context **handle,
+                                          potr_role role, uint32_t member_id, const char *const *bind_addrs,
+                                          size_t bind_addr_count, potr_recv_fn callback, potr_context **handle,
                                           const char *trace_config_path);
 
 #ifdef __cplusplus

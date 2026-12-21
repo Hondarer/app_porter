@@ -37,7 +37,8 @@ extern "C"
         POTR_CONFIG_VAL_ENCRYPT_KEY = 8,
         POTR_CONFIG_VAL_FILE_STR = 9,
         POTR_CONFIG_VAL_STR_ARRAY = 10,
-        POTR_CONFIG_VAL_TIME = 11
+        POTR_CONFIG_VAL_TIME = 11,
+        POTR_CONFIG_VAL_MEMBERS = 12
     } potr_internal_config_value_kind;
 
     /** 認証方式の適用条件です。 */
@@ -121,6 +122,8 @@ extern "C"
         POTR_CONFIG_SFIELD_FC_MONITORED_RECEIVER_COUNT,
         POTR_CONFIG_SFIELD_FC_RECEIVE_BUFFER_PERCENT,
         POTR_CONFIG_SFIELD_UDP_RECEIVE_BUFFER_SIZE,
+        POTR_CONFIG_SFIELD_PORT,
+        POTR_CONFIG_SFIELD_MEMBERS,
         POTR_CONFIG_SFIELD_COUNT
     } potr_internal_config_service_field_id;
 

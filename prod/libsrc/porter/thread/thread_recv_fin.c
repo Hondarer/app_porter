@@ -170,7 +170,7 @@ static int fin_packet_has_target(const potr_packet *pkt)
 static int send_tcp_fin_ack(potr_context *ctx, uint32_t fin_target_seq)
 {
     potr_packet fin_ack_pkt;
-    potr_internal_packet_session_hdr shdr;
+    potr_internal_packet_session_hdr shdr = {0};
     int result;
 
     shdr.service_id = ctx->service.service_id;

@@ -42,6 +42,7 @@
 #define TYPE_1TON_EXCLUDED_MASK \
     (POTR_CONFIG_TYPE_BIT(POTR_TYPE_MULTICAST) | POTR_CONFIG_TYPE_BIT(POTR_TYPE_BROADCAST) | \
      POTR_CONFIG_TYPE_BIT(POTR_TYPE_UNICAST_BIDIR_N1))
+#define TYPE_GROUP_MASK      0U
 #define TYPE_FEEDBACK_MASK   (POTR_CONFIG_TYPE_BIT(POTR_TYPE_MULTICAST) | POTR_CONFIG_TYPE_BIT(POTR_TYPE_BROADCAST))
 #define TYPE_RCVBUF_PCT_MASK (TYPE_UDP_MASK & ~TYPE_RAW_MASK)
 
@@ -60,7 +61,7 @@ static const potr_internal_config_field_spec s_global_schema[] = {
      "2..256"},
     {POTR_CONFIG_GFIELD_MAX_PAYLOAD, 0U, "max_payload", POTR_CONFIG_VAL_U16, 64U, POTR_MAX_PAYLOAD,
      POTR_DEFAULT_MAX_PAYLOAD, 0, 0, TYPE_ALL, POTR_CONFIG_AUTH_ANY, offsetof(potr_global_config, max_payload),
-     "64..65419"},
+     "64..65411"},
     {POTR_CONFIG_GFIELD_MAX_MESSAGE_SIZE, 0U, "max_message_size", POTR_CONFIG_VAL_U32, 0U, POTR_CONFIG_U32_MAX,
      POTR_MAX_MESSAGE_SIZE, 0, 0, TYPE_ALL, POTR_CONFIG_AUTH_ANY, offsetof(potr_global_config, max_message_size),
      "0..4294967294"},
@@ -203,6 +204,10 @@ static const potr_internal_config_field_spec s_service_schema[] = {
     {POTR_CONFIG_SFIELD_UDP_RECEIVE_BUFFER_SIZE, 0U, "udp_receive_buffer_size", POTR_CONFIG_VAL_U32, 0U,
      POTR_CONFIG_U32_MAX, 0U, 1, 0, TYPE_UDP_MASK, POTR_CONFIG_AUTH_ANY,
      offsetof(potr_service_def, udp_receive_buffer_size), "-1 or 0..4294967294"},
+    {POTR_CONFIG_SFIELD_PORT, 0U, "port", POTR_CONFIG_VAL_U16, 1U, UINT16_MAX, 0U, 0, 0, TYPE_GROUP_MASK,
+     POTR_CONFIG_AUTH_ANY, offsetof(potr_service_def, port), "1..65535"},
+    {POTR_CONFIG_SFIELD_MEMBERS, 0U, "members", POTR_CONFIG_VAL_MEMBERS, 0U, 0U, 0U, 0, 0, TYPE_GROUP_MASK,
+     POTR_CONFIG_AUTH_ANY, 0U, "object keyed by member_id (1..4294967295)"},
 };
 
 static const potr_internal_config_time_policy s_time_policies[] = {

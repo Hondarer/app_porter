@@ -32,7 +32,8 @@
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_service_open_from_config(const char *config_path, int64_t service_id, potr_role role, potr_recv_fn callback,
+int potr_service_open_from_config(const char *config_path, int64_t service_id, potr_role role, uint32_t member_id,
+                                  const char *const *bind_addrs, size_t bind_addr_count, potr_recv_fn callback,
                                   potr_context **handle)
 {
     potr_global_config global;
@@ -56,7 +57,8 @@ int potr_service_open_from_config(const char *config_path, int64_t service_id, p
     POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "potr_service_open_from_config: service_id=%" PRId64 " config=%s", service_id,
                config_label);
 
-    if (config_path == NULL || handle == NULL || (role != POTR_ROLE_SENDER && role != POTR_ROLE_RECEIVER))
+    if (config_path == NULL || handle == NULL ||
+        (role != POTR_ROLE_SENDER && role != POTR_ROLE_RECEIVER && role != POTR_ROLE_MEMBER))
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
                    "potr_service_open_from_config: invalid argument"
@@ -65,7 +67,18 @@ int potr_service_open_from_config(const char *config_path, int64_t service_id, p
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
-    role_mask = (role == POTR_ROLE_SENDER) ? POTR_CONFIG_ROLE_SENDER : POTR_CONFIG_ROLE_RECEIVER;
+    if (role == POTR_ROLE_SENDER)
+    {
+        role_mask = POTR_CONFIG_ROLE_SENDER;
+    }
+    else if (role == POTR_ROLE_RECEIVER)
+    {
+        role_mask = POTR_CONFIG_ROLE_RECEIVER;
+    }
+    else
+    {
+        role_mask = POTR_CONFIG_ROLE_MEMBER;
+    }
     potr_internal_config_reporter_init(&reporter, config_path, NULL, NULL, 1);
 
     result = potr_internal_config_document_load(config_path, &reporter, &root);
@@ -139,7 +152,8 @@ int potr_service_open_from_config(const char *config_path, int64_t service_id, p
 
     if (result == POTR_OK)
     {
-        result = api_service_open_validated(&global, &owned.definition, role, callback, handle, trace_config_path);
+        result = api_service_open_validated(&global, &owned.definition, role, member_id, bind_addrs, bind_addr_count,
+                                            callback, handle, trace_config_path);
     }
     else
     {

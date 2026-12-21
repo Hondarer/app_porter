@@ -383,7 +383,8 @@ TEST_F(potrSendThreadUdpBatchTest, udp_encrypted_batch_seals_each_packet)
         plain.emplace_back(packet.payload, packet.payload + packet.payload_size);
     }
     ctx.send_window.next_seq = 0U;
-    cplat_atomic_store_u64(&ctx.tx_session.next_counter, 0U, CPLAT_MEMORY_ORDER_RELAXED);
+    ctx.tx_session.next_counter_hi = 0U;
+    ctx.tx_session.next_counter_lo = 0U;
     ctx.service.encrypt_enabled = 1; // [状態] - パケットを暗号化する。
     for (size_t i = 0U; i < sizeof(ctx.service.encrypt_key); ++i)
     {
@@ -402,11 +403,19 @@ TEST_F(potrSendThreadUdpBatchTest, udp_encrypted_batch_seals_each_packet)
     for (size_t i = 0U; i < 4U; ++i)
     {
         potr_packet packet = parseDatagram(multi_calls[0][i]);
+        uint8_t derived_key[POTR_CRYPTO_KEY_SIZE] = {};
+        const potr_internal_u128 full_counter = {packet.tx_counter_high, packet.tx_counter};
+        const potr_internal_u128 gen = potr_internal_u128_key_generation(full_counter);
         // [確認_正常系 回数=4] - i 番目のデータグラムを送出通番 i で個別に封緘すること。
         EXPECT_EQ(static_cast<uint64_t>(i), packet.tx_counter);
-        // [確認_正常系 回数=4] - i 番目のデータグラムを事前共有鍵で開封できること。
-        EXPECT_EQ(POTR_OK, potr_internal_packet_open(&packet, multi_calls[0][i].data(), ctx.service.encrypt_key,
-                                                     opened.data(), opened.size()));
+        // [状態確認 回数=4] - PSK セッション世代鍵を導出できること。
+        ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(ctx.service.encrypt_key, packet.service_id,
+                                                                packet.member_id, packet.session_tv_sec,
+                                                                packet.session_tv_nsec, packet.session_id,
+                                                                POTR_INTERNAL_PSK_DEST_UNICAST, 0U, gen, derived_key));
+        // [確認_正常系 回数=4] - i 番目のデータグラムを導出した世代鍵で開封できること。
+        EXPECT_EQ(POTR_OK, potr_internal_packet_open(&packet, multi_calls[0][i].data(), derived_key, opened.data(),
+                                                     opened.size()));
         // [確認_正常系 回数=4] - 開封した i 番目の外側パケットの通番が i であること。
         EXPECT_EQ(static_cast<uint32_t>(i), packet.seq_num);
         // [確認_正常系 回数=4] - 開封した i 番目のペイロードが元の外側パケットと一致すること。
@@ -485,7 +494,8 @@ TEST_F(potrSendThreadUdpBatchTest, udp_seal_failure_on_first_path_sends_nothing)
     // Arrange
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage]
     addMessage(5000U, 0x80U); // [状態] - 4 個の断片に分かれるメッセージを登録する。
-    cplat_atomic_store_u64(&ctx.tx_session.next_counter, UINT64_MAX - 2U, CPLAT_MEMORY_ORDER_RELAXED);
+    ctx.tx_session.next_counter_hi = UINT64_MAX;
+    ctx.tx_session.next_counter_lo = UINT64_MAX - 2U;
     // [状態] - 3 個目の封緘で送出通番が尽きるようにする。
 
     // Pre-Assert

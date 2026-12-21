@@ -493,20 +493,20 @@ UDP の送信側は、送出する DATA があるのに送出上限または初�
 受信側の構成で `flow_control_capacity` を指定していない場合も、`unicast`、`multicast`、`broadcast`、`unicast_bidir`、`unicast_bidir_n1` の受信側は、OS の受信バッファーに収まると見積もった DATA パケットの数 (受信バッファーの幅) を許可数として、送出上限を知らせます。  
 受信側は抑制の要求を送らず、送出上限の最初の通知と更新だけを送ります。  
 次の図は、OS へ 4 MiB の受信バッファーを要求したあと、Linux の `net.core.rmem_max` が既定 (212,992) のままの受信者の例です。  
-Linux は設定値を 2 倍にして保持するため、取得する大きさは 425,984 byte で、受信バッファーの幅は約 84 パケットです。
+Linux は設定値を 2 倍にして保持するため、取得する大きさは 425,984 byte で、受信バッファーの幅は 83 パケットです。
 
 ```mermaid
 sequenceDiagram
     participant S as 送信者
     participant R as 受信者
 
-    Note over R: サービスを開くときに<br>OS へ 4 MiB を要求し、SO_RCVBUF を取得する<br>受信バッファーの幅 (約 84) を求める
+    Note over R: サービスを開くときに<br>OS へ 4 MiB を要求し、SO_RCVBUF を取得する<br>受信バッファーの幅 (83) を求める
     S->>R: PING
     Note over R: 送信者を新しい通信として採用した
-    R->>S: FLOW_CONTROL (状態 = 解除、送出上限 = 次に受信する通番 + 約 84)
+    R->>S: FLOW_CONTROL (状態 = 解除、送出上限 = 次に受信する通番 + 83)
     loop 連続した送信
         S->>R: DATA
-        Note over R: 前回知らせた範囲の半分 (約 42 パケット) を受信した
+        Note over R: 前回知らせた範囲の半分 (42 パケット) を受信した
         R->>S: FLOW_CONTROL (状態 = 解除、送出上限の更新)
     end
     Note over S: 送出上限に達した場合は止まり<br>次の更新で送出を再開する

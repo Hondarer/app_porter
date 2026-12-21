@@ -47,7 +47,7 @@ TEST(certificateStopTest, tcp_stop_during_certificate_exchange_completes_quickly
     certificate_configuration receiver_cfg(POTR_TYPE_TCP, 0, "client", "server", port, ports[1]);
     potr_context *receiver = nullptr;
     // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver_cfg.definition, POTR_ROLE_RECEIVER, receive_data, &receiver,
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver_cfg.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, receive_data, &receiver,
                                          nullptr));
 
     /* 相手側ソケットを接続したまま証明書ハンドシェイクを送らずに停止させる。 */

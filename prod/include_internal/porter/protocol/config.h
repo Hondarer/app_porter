@@ -32,6 +32,7 @@ typedef struct potr_internal_config_service
     struct cJSON *document;      /**< 文字列を所有する JSON 文書。 */
     const char **pinned_certs;   /**< 所有する直接登録のパス配列。 */
     const char **peer_names;     /**< 所有する相手の名前の配列。 */
+    potr_member_def *members;    /**< 所有する GROUP 名簿の配列。 */
 } potr_internal_config_service;
 
 #ifdef __cplusplus

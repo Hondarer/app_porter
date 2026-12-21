@@ -23,12 +23,13 @@ typedef struct potr_internal_certificate_state
     cplat_utc_time local_timestamp;            /**< 導出文脈に使う自セッションの開始時刻。 */
     uint32_t local_identifier;                 /**< 導出文脈に使う自セッション識別子。 */
     int identity_padding;                      /**< 8 バイト境界のパディング。 */
-    uint8_t send_key[POTR_CRYPTO_KEY_SIZE];    /**< 自端から相手への鍵。 */
-    uint8_t receive_key[POTR_CRYPTO_KEY_SIZE]; /**< 相手から自端への鍵。 */
+    uint8_t send_key[POTR_CRYPTO_KEY_SIZE];    /**< 自端から相手への元の秘密 (世代鍵導出の入力鍵)。 */
+    uint8_t receive_key[POTR_CRYPTO_KEY_SIZE]; /**< 相手から自端への元の秘密 (世代鍵導出の入力鍵)。 */
     uint8_t peer_identity[POTR_IDENTITY_SIZE]; /**< 相手のセッション識別子の NBO 表現。 */
     cplat_ipv4_endpoint destination[POTR_MAX_PATH]; /**< ハンドシェイク専用の返送先。 */
     int retry_alignment_padding;                    /**< retry_at を 8 バイト境界に揃えるパディング。 */
     cplat_monotonic_time retry_at;                  /**< ハンドシェイクを開始した単調時刻。 */
+    potr_internal_auth_failure_state auth_failures; /**< 相手ごとの receive_key に対する認証失敗の計数。 */
     int established;                                /**< 鍵の導出が完了したか。 */
     int peer_known;                                 /**< 導出文脈の相手識別子を取得したか。 */
     int client;                                     /**< 自端がクライアントか。 */

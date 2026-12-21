@@ -23,6 +23,7 @@ typedef struct potr_internal_notice
     size_t bytes;
     potr_peer_id peer_id;
     potr_event event;
+    int _pad_event;
 } potr_internal_notice;
 
 struct potr_internal_notifications

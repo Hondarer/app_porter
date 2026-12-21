@@ -50,7 +50,7 @@
 #define CAPTURE_ALLOW_SHIFT 4
 #define CAPTURE_ALLOW_MASK  ((uint32_t)0xFU)
 
-/** 記録点が使う設定の、先頭から保存するバイト数の位置と幅 (最大 65,419 は 17 ビットに収まる)。 */
+/** 記録点が使う設定の、先頭から保存するバイト数の位置と幅 (最大 65,411 は 17 ビットに収まる)。 */
 #define CAPTURE_HEAD_BYTES_SHIFT 8
 #define CAPTURE_HEAD_BYTES_MASK  ((uint32_t)0x1FFFFU)
 

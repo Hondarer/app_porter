@@ -93,7 +93,7 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, api_context_dispose_resources(_)).WillByDefault(Return());
     ON_CALL(*this, api_context_dispose_tcp_sync(_)).WillByDefault(Return());
     ON_CALL(*this, api_open_paths_by_type(_, _)).WillByDefault(Return(0));
-    ON_CALL(*this, api_service_open_validated(_, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
+    ON_CALL(*this, api_service_open_validated(_, _, _, _, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
     ON_CALL(*this, api_setup_dest_addr(_, _)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_callback_emit(_, _, _, _, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_callback_mutex_dispose(_)).WillByDefault(Return());
@@ -271,12 +271,11 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, potr_internal_auth_session_failure_reason(_)).WillByDefault(Return(""));
 
     // 公開関数は既定で実関数へ委譲する。
-    ON_CALL(*this, potr_service_open_from_config(_, _, _, _, _))
+    ON_CALL(*this, potr_service_open_from_config(_, _, _, _, _, _, _, _))
         .WillByDefault(Invoke(delegate_real_potr_service_open_from_config));
     ON_CALL(*this, potr_service_get_type(_, _, _))
         .WillByDefault(Invoke(delegate_real_potr_service_get_type));
-    ON_CALL(*this, potr_service_send(_, _, _, _, _))
-        .WillByDefault(Invoke(delegate_real_potr_service_send));
+    ON_CALL(*this, potr_service_send(_, _, _, _, _, _)).WillByDefault(Invoke(delegate_real_potr_service_send));
     ON_CALL(*this, potr_service_close(_)).WillByDefault(Invoke(delegate_real_potr_service_close));
 
     TESTFW_REGISTER_MOCK_INSTANCE(_mock_porter);

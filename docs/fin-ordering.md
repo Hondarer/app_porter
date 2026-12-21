@@ -108,7 +108,7 @@ receiver:
 [session_id: 4B NBO][tx_counter: 8B NBO]
 ```
 
-FIN、FIN_ACK のいずれのパケットも送出ごとに `tx_counter` を採番し、88 バイトのヘッダー全体を AAD として保護します。
+FIN、FIN_ACK のいずれのパケットも送出ごとに `tx_counter` を採番し、96 バイトのヘッダー全体を AAD として保護します。
 
 ## シーケンス
 

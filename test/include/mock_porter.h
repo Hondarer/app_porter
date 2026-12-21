@@ -235,10 +235,12 @@ extern "C"
 inline constexpr char kLibPorterName[] = "libporter" TESTFW_SHARED_LIBRARY_EXTENSION;
 
 extern int delegate_real_potr_service_open_from_config(const char *config_path, int64_t service_id, potr_role role,
-                                                       potr_recv_fn callback, potr_context **handle);
+                                                       uint32_t member_id, const char *const *bind_addrs,
+                                                       size_t bind_addr_count, potr_recv_fn callback,
+                                                       potr_context **handle);
 extern int delegate_real_potr_service_get_type(const char *config_path, int64_t service_id, potr_type *type);
 extern int delegate_real_potr_service_send(potr_context *handle, potr_peer_id peer_id, const void *data, size_t size,
-                                           int flags);
+                                           int flags, potr_send_results *results);
 extern int delegate_real_potr_service_close(potr_context *handle);
 
 class Mock_porter
@@ -258,7 +260,8 @@ class Mock_porter
     MOCK_METHOD(int, api_open_paths_by_type, (potr_context * ctx, potr_role role));
     MOCK_METHOD(int, api_service_open_validated,
                 (const potr_global_config *global, const potr_service_def *service, potr_role role,
-                 potr_recv_fn callback, potr_context **handle, const char *trace_config_path));
+                 uint32_t member_id, const char *const *bind_addrs, size_t bind_addr_count, potr_recv_fn callback,
+                 potr_context **handle, const char *trace_config_path));
     MOCK_METHOD(int, api_setup_dest_addr, (potr_context * ctx, potr_role role));
     MOCK_METHOD(void, potr_internal_callback_emit,
                 (potr_context * ctx, potr_peer_id peer_id, potr_event event, const void *data, size_t size));
@@ -567,11 +570,13 @@ class Mock_porter
 
     // Public API mock methods
     MOCK_METHOD(int, potr_service_open_from_config,
-                (const char *config_path, int64_t service_id, potr_role role, potr_recv_fn callback,
+                (const char *config_path, int64_t service_id, potr_role role, uint32_t member_id,
+                 const char *const *bind_addrs, size_t bind_addr_count, potr_recv_fn callback,
                  potr_context **handle));
     MOCK_METHOD(int, potr_service_get_type, (const char *config_path, int64_t service_id, potr_type *type));
     MOCK_METHOD(int, potr_service_send,
-                (potr_context * handle, potr_peer_id peer_id, const void *data, size_t size, int flags));
+                (potr_context * handle, potr_peer_id peer_id, const void *data, size_t size, int flags,
+                 potr_send_results *results));
     MOCK_METHOD(int, potr_service_close, (potr_context * handle));
 
     Mock_porter();

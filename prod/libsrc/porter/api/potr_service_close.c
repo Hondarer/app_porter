@@ -110,7 +110,7 @@ int potr_service_close(potr_context *handle)
 static void send_fin(potr_context *ctx)
 {
     potr_packet fin_pkt;
-    potr_internal_packet_session_hdr shdr;
+    potr_internal_packet_session_hdr shdr = {0};
     uint32_t wire_target_seq = 0U;
     int has_data = 0;
     size_t wire_size;
@@ -185,7 +185,7 @@ static uint32_t get_fin_target_seq(potr_context *ctx, int *has_data)
 static int send_tcp_fin(potr_context *ctx, uint32_t fin_target_seq)
 {
     potr_packet fin_pkt;
-    potr_internal_packet_session_hdr shdr;
+    potr_internal_packet_session_hdr shdr = {0};
     int result;
 
     shdr.service_id = ctx->service.service_id;

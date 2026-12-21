@@ -33,4 +33,18 @@ static inline int is_bidirectional_pair_type(potr_type t)
     return (t == POTR_TYPE_UNICAST_BIDIR) || (t == POTR_TYPE_TCP_BIDIR);
 }
 
+/** GROUP 通信種別 (フェーズ 3 以降で追加される種別) か判定します。 */
+static inline int is_group_type(potr_type t)
+{
+    (void)t;
+    return 0;
+}
+
+/** 固定メンバーが 1 つ以上必須な GROUP 通信種別 (UDP ユニキャストと TCP の GROUP) か判定します。 */
+static inline int is_group_requiring_fixed_member(potr_type t)
+{
+    (void)t;
+    return 0;
+}
+
 #endif /* POTR_TYPE_PROPERTIES_H */

@@ -94,9 +94,8 @@ int potr_internal_path_group_select(potr_context *ctx, potr_internal_peer_contex
 
     if (result->changed)
     {
-        POTR_TRACE(CPLAT_TRACE_LEVEL_INFO, "path_group[service_id=%" PRId64 " peer=%u]: group %u -> %u",
-                   ctx->service.service_id, (unsigned)peer_id, (unsigned)result->previous_group,
-                   (unsigned)result->next_group);
+        POTR_TRACE(CPLAT_TRACE_LEVEL_INFO, "path_group[service_id=%" PRId64 " peer=%" PRIu64 "]: group %u -> %u",
+                   ctx->service.service_id, peer_id, (unsigned)result->previous_group, (unsigned)result->next_group);
     }
 
     cplat_local_lock_unlock(ctx->callback_mutex);

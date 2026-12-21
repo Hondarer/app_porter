@@ -43,7 +43,12 @@ extern "C"
      *  @brief          設定構造体から指定サービスを開きます。
      *  @param[in]      global      グローバル設定構造体へのポインター。NULL を渡してはなりません。
      *  @param[in]      service     サービス定義構造体へのポインター。NULL を渡してはなりません。
-     *  @param[in]      role        役割種別。POTR_ROLE_SENDER または POTR_ROLE_RECEIVER。
+     *  @param[in]      role        役割種別。POTR_ROLE_SENDER、POTR_ROLE_RECEIVER、または POTR_ROLE_MEMBER。
+     *  @param[in]      member_id   自局のメンバー ID。片方向種別および移行の間の旧種別では 0 を指定します。
+     *                              GROUP 種別では名簿に含まれる 1〜UINT32_MAX の値を指定します。
+     *  @param[in]      bind_addrs  経路ごとの bind する自局 IPv4 アドレスの配列。自動で決める場合は NULL を指定します。
+     *                              片方向種別では NULL のみを受け付けます。
+     *  @param[in]      bind_addr_count bind_addrs の要素数。bind_addrs が NULL の場合は 0 を指定します。
      *  @param[in]      callback    イベント発生時に呼び出されるコールバック関数 (potr_recv_fn)。
      *                              POTR_ROLE_RECEIVER の場合は必須。データ受信・接続検知・切断検知を受け取る。
      *                              POTR_ROLE_SENDER の場合は NULL を指定します。NULL 以外を指定すると POTR_ERR_INVALID_ARGUMENT を返します。\n
@@ -143,7 +148,7 @@ extern "C"
 
         potr_context * handle;
         if (potr_service_open(&global, &service,
-                            POTR_ROLE_RECEIVER, on_recv, &handle, NULL) == POTR_OK) {
+                            POTR_ROLE_RECEIVER, 0, NULL, 0, on_recv, &handle, NULL) == POTR_OK) {
             // 受信待機中 (受信スレッドが動作)
             potr_service_close(handle);
         }
@@ -192,8 +197,8 @@ extern "C"
 
         potr_context * handle;
         if (potr_service_open(&global, &service,
-                            POTR_ROLE_SENDER, NULL, &handle, NULL) == POTR_OK) {
-            potr_service_send(handle, POTR_PEER_NA, "hello", 5, 0);
+                            POTR_ROLE_SENDER, 0, NULL, 0, NULL, &handle, NULL) == POTR_OK) {
+            potr_service_send(handle, POTR_PEER_NA, "hello", 5, 0, NULL);
             potr_service_close(handle);
         }
         @endcode
@@ -202,14 +207,21 @@ extern "C"
      *  本関数はスレッド セーフです。
      */
     POTR_EXPORT extern int POTR_API potr_service_open(const potr_global_config *global, const potr_service_def *service,
-                                                      potr_role role, potr_recv_fn callback, potr_context **handle,
+                                                      potr_role role, uint32_t member_id,
+                                                      const char *const *bind_addrs, size_t bind_addr_count,
+                                                      potr_recv_fn callback, potr_context **handle,
                                                       const char *trace_config_path);
 
     /**
      *  @brief          設定ファイルから指定サービスを開きます。
      *  @param[in]      config_path 設定ファイルのパス (UTF-8)。NULL を渡してはなりません。
      *  @param[in]      service_id  開くサービスの ID。
-     *  @param[in]      role        役割種別。POTR_ROLE_SENDER または POTR_ROLE_RECEIVER。
+     *  @param[in]      role        役割種別。POTR_ROLE_SENDER、POTR_ROLE_RECEIVER、または POTR_ROLE_MEMBER。
+     *  @param[in]      member_id   自局のメンバー ID。片方向種別および移行の間の旧種別では 0 を指定します。
+     *                              GROUP 種別では名簿に含まれる 1〜UINT32_MAX の値を指定します。
+     *  @param[in]      bind_addrs  経路ごとの bind する自局 IPv4 アドレスの配列。自動で決める場合は NULL を指定します。
+     *                              片方向種別では NULL のみを受け付けます。
+     *  @param[in]      bind_addr_count bind_addrs の要素数。bind_addrs が NULL の場合は 0 を指定します。
      *  @param[in]      callback    イベント発生時に呼び出されるコールバック関数 (potr_recv_fn)。
      *                              POTR_ROLE_RECEIVER の場合は必須。データ受信・接続検知・切断検知を受け取る。
      *                              POTR_ROLE_SENDER の場合は NULL を指定します。NULL 以外を指定すると POTR_ERR_INVALID_ARGUMENT を返します。\n
@@ -263,7 +275,7 @@ extern "C"
 
         potr_context * handle;
         if (potr_service_open_from_config("porter-services.jsonc", 1001,
-                                      POTR_ROLE_RECEIVER, on_recv, &handle) == POTR_OK) {
+                                      POTR_ROLE_RECEIVER, 0, NULL, 0, on_recv, &handle) == POTR_OK) {
             // 受信待機中 (受信スレッドが動作)
             potr_service_close(handle);
         }
@@ -273,8 +285,8 @@ extern "C"
         @code{.c}
         potr_context * handle;
         if (potr_service_open_from_config("porter-services.jsonc", 1001,
-                                      POTR_ROLE_SENDER, NULL, &handle) == POTR_OK) {
-            potr_service_send(handle, POTR_PEER_NA, "hello", 5, 0);
+                                      POTR_ROLE_SENDER, 0, NULL, 0, NULL, &handle) == POTR_OK) {
+            potr_service_send(handle, POTR_PEER_NA, "hello", 5, 0, NULL);
             potr_service_close(handle);
         }
         @endcode
@@ -283,8 +295,9 @@ extern "C"
      *  本関数はスレッド セーフです。
      */
     POTR_EXPORT extern int POTR_API potr_service_open_from_config(const char *config_path, int64_t service_id,
-                                                                  potr_role role, potr_recv_fn callback,
-                                                                  potr_context **handle);
+                                                                  potr_role role, uint32_t member_id,
+                                                                  const char *const *bind_addrs, size_t bind_addr_count,
+                                                                  potr_recv_fn callback, potr_context **handle);
 
     /**
      *  @brief          メッセージを送信します。
@@ -298,6 +311,10 @@ extern "C"
      *  @param[in]      size        送信するメッセージのバイト数。1 以上、かつ global の max_message_size 以下。範囲外の場合は POTR_ERR_INVALID_ARGUMENT を返します。
      *  @param[in]      flags       送信オプション フラグ。以下のフラグを論理和で組み合わせて指定します。
      *                              0 を指定すると非圧縮・非ブロッキング送信になります。ただし RAW 系の通信種別は、指定によらず常にブロッキング送信です。
+     *  @param[in,out]  results     相手ごとの送信結果を受け取る構造体へのポインター。不要な場合は NULL を指定できます。
+     *                              呼び出し側が items と capacity を設定して渡し、porter が total に全対象件数を格納し、
+     *                              items の先頭から min(capacity, total) 件へ peer_id と結果の組を書き込みます。
+     *                              片方向および共通宛先への送信では total に 0 を格納します。
      *
      *  Table: 送信オプション フラグ
      *
@@ -375,7 +392,7 @@ extern "C"
      *  通信種別を問わず、送信可能なサービスでは同一ハンドルのコールバック内からも呼び出せます。
      */
     POTR_EXPORT extern int POTR_API potr_service_send(potr_context *handle, potr_peer_id peer_id, const void *data,
-                                                      size_t size, int flags);
+                                                      size_t size, int flags, potr_send_results *results);
 
     /**
      *  @brief          指定ピアを切断します (N:1 モード専用)。
@@ -521,7 +538,7 @@ extern "C"
             if (type == POTR_TYPE_UNICAST_BIDIR) {
                 // unicast_bidir: コールバックが必須
                 potr_service_open_from_config("porter-services.jsonc", 1031,
-                                            POTR_ROLE_SENDER, on_recv, &handle);
+                                            POTR_ROLE_SENDER, 0, NULL, 0, on_recv, &handle);
             }
         }
         @endcode
@@ -749,6 +766,90 @@ extern "C"
      *  本関数はスレッド セーフです (同じ配列を同時に解放しない場合)。
      */
     POTR_EXPORT extern void POTR_API potr_config_service_ids_free(int64_t *ids);
+
+    /**
+     *  @brief          サービス定義の名簿と自局インターフェイスのアドレスから自局のメンバー ID を判定します。
+     *  @param[in]      service       サービス定義構造体へのポインター。NULL を渡してはなりません。
+     *  @param[out]     member_id_out 判定したメンバー ID の格納先。NULL を渡してはなりません。
+     *  @retval         POTR_OK                   一意に自局のメンバー ID を特定しました。
+     *  @retval         POTR_ERR_INVALID_ARGUMENT service または member_id_out が NULL です。
+     *  @retval         POTR_ERR_INVALID_CONFIG   名簿が不正、または複数のメンバーに一致しました。
+     *  @retval         POTR_ERR_NOT_FOUND        自局のアドレスと一致するメンバーがありません。
+     *  @retval         POTR_ERR_IO               自局アドレスの列挙に失敗しました。
+     *
+     *  @par            スレッド セーフ
+     *  本関数はスレッド セーフです。
+     */
+    POTR_EXPORT extern int POTR_API potr_member_id_resolve(const potr_service_def *service, uint32_t *member_id_out);
+
+    /**
+     *  @brief          設定ファイルのサービス定義と自局インターフェイスのアドレスから自局のメンバー ID を判定します。
+     *  @param[in]      config_path   設定ファイルのパス (UTF-8)。NULL を渡してはなりません。
+     *  @param[in]      service_id    対象のサービス ID。
+     *  @param[out]     member_id_out 判定したメンバー ID の格納先。NULL を渡してはなりません。
+     *  @retval         POTR_OK                   一意に自局のメンバー ID を特定しました。
+     *  @retval         POTR_ERR_INVALID_ARGUMENT config_path または member_id_out が NULL です。
+     *  @retval         POTR_ERR_INVALID_CONFIG   設定または名簿が不正、または複数のメンバーに一致しました。
+     *  @retval         POTR_ERR_NOT_FOUND        指定サービスが存在しない、または一致するメンバーがありません。
+     *  @retval         POTR_ERR_OUT_OF_MEMORY    メモリを確保できません。
+     *  @retval         POTR_ERR_IO               設定ファイルの読み取り、または自局アドレスの列挙に失敗しました。
+     *
+     *  @par            スレッド セーフ
+     *  本関数はスレッド セーフです。
+     */
+    POTR_EXPORT extern int POTR_API potr_member_id_resolve_from_config(const char *config_path, int64_t service_id,
+                                                                       uint32_t *member_id_out);
+
+    /**
+     *  @brief          固定メンバーの ID から対応する peer_id を検索します。
+     *  @param[in]      handle      セッション ハンドル。
+     *  @param[in]      member_id   固定メンバーの ID (1〜UINT32_MAX)。
+     *  @param[out]     peer_id_out 検索結果の格納先。NULL を渡してはなりません。
+     *  @retval         POTR_OK                   peer_id を取得しました。
+     *  @retval         POTR_ERR_INVALID_HANDLE   ハンドルが未登録または終了済みです。
+     *  @retval         POTR_ERR_INVALID_ARGUMENT 引数が不正、または範囲メンバーの ID を指定しました。
+     *  @retval         POTR_ERR_NOT_FOUND        自局の ID を指定した、または対象が存在しません。
+     *  @retval         POTR_ERR_UNSUPPORTED      GROUP 以外の種別で呼び出しました。
+     *
+     *  @par            スレッド セーフ
+     *  本関数はスレッド セーフです。
+     */
+    POTR_EXPORT extern int POTR_API potr_peer_find_by_member(potr_context *handle, uint32_t member_id,
+                                                             potr_peer_id *peer_id_out);
+
+    /**
+     *  @brief          端局の IPv4 アドレスから対応する peer_id を検索します。
+     *  @param[in]      handle      セッション ハンドル。
+     *  @param[in]      address     検索する端局の IPv4 アドレス文字列。NULL を渡してはなりません。
+     *  @param[out]     peer_id_out 検索結果の格納先。NULL を渡してはなりません。
+     *  @retval         POTR_OK                   peer_id を取得しました。
+     *  @retval         POTR_ERR_INVALID_HANDLE   ハンドルが未登録または終了済みです。
+     *  @retval         POTR_ERR_INVALID_ARGUMENT 引数が不正、または複数のピアに一致しました。
+     *  @retval         POTR_ERR_NOT_FOUND        一致する認識済みピアが存在しません。
+     *  @retval         POTR_ERR_UNSUPPORTED      GROUP 以外の種別で呼び出しました。
+     *
+     *  @par            スレッド セーフ
+     *  本関数はスレッド セーフです。
+     */
+    POTR_EXPORT extern int POTR_API potr_peer_find_by_address(potr_context *handle, const char *address,
+                                                              potr_peer_id *peer_id_out);
+
+    /**
+     *  @brief          peer_id からメンバー ID と判明している経路別アドレスを取得します。
+     *  @param[in]      handle   セッション ハンドル。
+     *  @param[in]      peer_id  検索するピア識別子。
+     *  @param[out]     info_out 検索結果の格納先。NULL を渡してはなりません。
+     *  @retval         POTR_OK                   ピア情報を取得しました。
+     *  @retval         POTR_ERR_INVALID_HANDLE   ハンドルが未登録または終了済みです。
+     *  @retval         POTR_ERR_INVALID_ARGUMENT 引数が不正、または予約値を指定しました。
+     *  @retval         POTR_ERR_NOT_FOUND        対象のピアが存在しません。
+     *  @retval         POTR_ERR_UNSUPPORTED      GROUP 以外の種別で呼び出しました。
+     *
+     *  @par            スレッド セーフ
+     *  本関数はスレッド セーフです。
+     */
+    POTR_EXPORT extern int POTR_API potr_peer_get_info(potr_context *handle, potr_peer_id peer_id,
+                                                       potr_peer_info *info_out);
 
 #ifdef __cplusplus
 }

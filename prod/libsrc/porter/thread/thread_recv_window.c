@@ -502,6 +502,7 @@ void thread_recv_window_check_reorder_timeout(thread_recv_slot *slot)
 static void fill_own_session_hdr(const thread_recv_slot *slot, potr_internal_packet_session_hdr *shdr)
 {
     shdr->service_id = slot->ctx->service.service_id;
+    shdr->member_id = 0U;
     shdr->session_id = *slot->session_id;
     session_ts_to_hdr(slot->session_ts, &shdr->session_tv_sec, &shdr->session_tv_nsec);
 }
@@ -558,7 +559,7 @@ static void slot_send_nack(thread_recv_slot *slot, uint32_t nack_seq)
 {
     potr_context *ctx = slot->ctx;
     potr_packet nack_pkt;
-    potr_internal_packet_session_hdr shdr;
+    potr_internal_packet_session_hdr shdr = {0};
     uint8_t wire_buf[POTR_PACKET_HEADER_SIZE + POTR_CRYPTO_TAG_SIZE];
     size_t wire_size;
     int i;
@@ -624,7 +625,7 @@ static void slot_send_nack(thread_recv_slot *slot, uint32_t nack_seq)
 static void slot_send_reject(thread_recv_slot *slot, uint32_t seq_num)
 {
     potr_packet reject_pkt;
-    potr_internal_packet_session_hdr shdr;
+    potr_internal_packet_session_hdr shdr = {0};
 
     fill_own_session_hdr(slot, &shdr);
 

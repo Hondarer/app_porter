@@ -1484,7 +1484,7 @@ static void apply_send_command(potr_context *handle, int is_file, char *cursor)
     }
 
     /* send_flags と POTR_SEND_* は int に収まる。 */
-    send_ret = potr_service_send(handle, POTR_PEER_NA, send_data, send_len, (int)(send_flags | POTR_SEND_BLOCKING));
+    send_ret = potr_service_send(handle, POTR_PEER_NA, send_data, send_len, (int)(send_flags | POTR_SEND_BLOCKING), NULL);
     if (send_ret != POTR_OK)
     {
         if (send_ret == POTR_ERR_DISCONNECTED)
@@ -1638,7 +1638,7 @@ static void apply_burst_command(potr_context *handle, char *cursor)
 
         for (;;)
         {
-            send_ret = potr_service_send(handle, POTR_PEER_NA, buffer, bytes, send_flags);
+            send_ret = potr_service_send(handle, POTR_PEER_NA, buffer, bytes, send_flags, NULL);
             if (send_ret != POTR_ERR_FULL)
             {
                 break;
@@ -1904,7 +1904,7 @@ static int do_open(porter_test_session *session, potr_role role, const char *con
         }
     }
 
-    open_ret = potr_service_open_from_config(config_path, service_id, role, callback, &handle);
+    open_ret = potr_service_open_from_config(config_path, service_id, role, 0U, NULL, 0U, callback, &handle);
     if (open_ret != POTR_OK)
     {
         print_open_failure(service_id, open_ret);

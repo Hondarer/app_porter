@@ -21,6 +21,7 @@ struct CapturedEvent
 {
     potr_peer_id peer_id;
     potr_event event;
+    uint32_t _pad;
     size_t size;
     int path_states[POTR_MAX_PATH];
 };

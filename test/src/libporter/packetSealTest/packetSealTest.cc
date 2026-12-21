@@ -48,8 +48,9 @@ TEST(packetSealTest, plaintext_round_trip)
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_seal); // [確認_正常系] - 封緘が成功すること。
     EXPECT_EQ(POTR_OK, actual_ret_open); // [確認_正常系] - 開封が成功すること。
-    // [確認_正常系] - ヘッダー長が 88 [byte]であること。
+    // [確認_正常系] - ヘッダー長が 96 [byte]であること。
     EXPECT_EQ(POTR_PACKET_HEADER_SIZE + sizeof(payload), wire_size);
+    EXPECT_EQ(96U, POTR_PACKET_HEADER_SIZE); // [確認_正常系] - ヘッダー定数が 96 であること。
     EXPECT_EQ(0U, opened.tx_counter); // [確認_正常系] - 最初の送出通番が 0 であること。
     EXPECT_EQ(9U, opened.seq_num);    // [確認_正常系] - DATA 通番を保持すること。
     EXPECT_EQ(0, std::memcmp(payload, opened.payload, sizeof(payload))); // [確認_正常系] - 平文が一致すること。
@@ -114,7 +115,7 @@ TEST(packetSealTest, default_max_payload_fits_ipv4_udp_datagram)
     ASSERT_EQ(POTR_OK, potr_internal_packet_build_packed(&encrypted_packet, &identity, 10, encrypted_payload.data(),
                                                          encrypted_payload.size()));
     // Pre-Assert
-    // [Pre-Assert確認_正常系] - 88 [byte]の AAD を指定して暗号化が 1 回呼ばれること。
+    // [Pre-Assert確認_正常系] - 96 [byte]の AAD を指定して暗号化が 1 回呼ばれること。
     // [Pre-Assert手順] - cplat_crypto_encrypt() から製品 (prod) の処理へ委譲する。
     EXPECT_CALL(mock_cplat, cplat_crypto_encrypt(_, _, _, _, _, _, _, POTR_PACKET_HEADER_SIZE))
         .WillOnce(
@@ -134,15 +135,15 @@ TEST(packetSealTest, default_max_payload_fits_ipv4_udp_datagram)
     EXPECT_EQ(POTR_OK, plaintext_result); // [確認_正常系] - 平文パケットの封緘が成功すること。
     // [確認_正常系] - ヘッダーと既定最大ペイロードの合計長になること。
     EXPECT_EQ(POTR_PACKET_HEADER_SIZE + POTR_DEFAULT_MAX_PAYLOAD, plaintext_wire_len);
-    EXPECT_EQ(1488U, plaintext_wire_len); // [確認_正常系] - 平文パケットのワイヤー長が 1,488 [byte]であること。
-    // [確認_正常系] - IPv4 と UDP のヘッダーを加えた長さが 1,516 [byte]であること。
-    EXPECT_EQ(1516U, plaintext_wire_len + 28U);
+    EXPECT_EQ(1496U, plaintext_wire_len); // [確認_正常系] - 平文パケットのワイヤー長が 1,496 [byte]であること。
+    // [確認_正常系] - IPv4 と UDP のヘッダーを加えた長さが 1,524 [byte]であること。
+    EXPECT_EQ(1524U, plaintext_wire_len + 28U);
     EXPECT_EQ(POTR_OK, encrypted_result); // [確認_正常系] - 暗号化パケットの封緘が成功すること。
     EXPECT_EQ(POTR_PACKET_HEADER_SIZE + (POTR_DEFAULT_MAX_PAYLOAD - POTR_CRYPTO_TAG_SIZE) + POTR_CRYPTO_TAG_SIZE,
               encrypted_wire_len);        // [確認_正常系] - ヘッダー、暗号化平文、認証タグの合計長になること。
-    EXPECT_EQ(1488U, encrypted_wire_len); // [確認_正常系] - 暗号化パケットのワイヤー長が 1,488 [byte]であること。
-    // [確認_正常系] - IPv4 と UDP のヘッダーを加えた長さが 1,516 [byte]であること。
-    EXPECT_EQ(1516U, encrypted_wire_len + 28U);
+    EXPECT_EQ(1496U, encrypted_wire_len); // [確認_正常系] - 暗号化パケットのワイヤー長が 1,496 [byte]であること。
+    // [確認_正常系] - IPv4 と UDP のヘッダーを加えた長さが 1,524 [byte]であること。
+    EXPECT_EQ(1524U, encrypted_wire_len + 28U);
 }
 
 // PING、経路複製、再送、制御パケットのすべてで nonce を更新することの確認
@@ -374,15 +375,15 @@ TEST(packetSealTest, header_tampering_fails_authentication)
     uint8_t key[POTR_CRYPTO_KEY_SIZE] = {};
     uint8_t wire[128] = {};
     size_t wire_size = sizeof(wire);
-    const size_t offsets[] = {55, 63, 71, 79, 87};
-    int actual_ret[5] = {};
+    const size_t offsets[] = {43, 47, 55, 63, 71, 79, 87, 95};
+    int actual_ret[8] = {};
     packet.protocol_version = cplat_hton32(POTR_PROTOCOL_VERSION);
     potr_internal_tx_session_init(&session);
     // [状態確認] - 認証タグだけを持つパケットの準備が成功すること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_seal(&session, &packet, key, wire, &wire_size));
     // Pre-Assert
     // Act
-    for (size_t i = 0; i < 5; i++)
+    for (size_t i = 0; i < 8; i++)
     {
         std::array<uint8_t, 128> tampered = {};
         std::memcpy(tampered.data(), wire, wire_size);
@@ -392,22 +393,22 @@ TEST(packetSealTest, header_tampering_fails_authentication)
         // [状態確認] - 改ざん後のヘッダーを解析できること。
         ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&opened, tampered.data(), wire_size));
         actual_ret[i] = potr_internal_packet_open(&opened, tampered.data(), key, plaintext, sizeof(plaintext));
-        // [手順] - 通番、UTC、経過時間の各フィールドを書き換えて開封する。
+        // [手順] - member_id、tx_counter_high、tx_counter、UTC、経過時間、session_tv_nsec を書き換えて開封する。
     }
     // Assert
     for (int actual : actual_ret)
     {
-        EXPECT_EQ(POTR_ERR_PROTOCOL, actual); // [確認_異常系 回数=5] - 各ヘッダー改ざんが認証失敗になること。
+        EXPECT_EQ(POTR_ERR_PROTOCOL, actual); // [確認_異常系 回数=8] - 各ヘッダー改ざんが認証失敗になること。
     }
 }
 
-// 256 通番の窓が重複と窓外を拒否し、窓内の逆順を受理することの確認
+// 4096 通番の窓が重複と窓外を拒否し、窓内の逆順を受理することの確認
 TEST(packetSealTest, replay_window_handles_reordering_and_large_advances)
 {
     // Arrange
     potr_internal_replay_window window = {};
     potr_packet packet = {};
-    const uint64_t counters[] = {0, 0, 255, 1, 1, 256, 0, 1000, 744, 745, 999, 1000};
+    const uint64_t counters[] = {0, 0, 4095, 1, 1, 4096, 0, 5000, 904, 905, 4999, 5000};
     const int expected[] = {POTR_OK, POTR_ERR_PROTOCOL, POTR_OK, POTR_OK, POTR_ERR_PROTOCOL, POTR_OK, POTR_ERR_PROTOCOL,
                             POTR_OK, POTR_ERR_PROTOCOL, POTR_OK, POTR_OK, POTR_ERR_PROTOCOL};
     int actual_ret[12] = {};
@@ -419,13 +420,14 @@ TEST(packetSealTest, replay_window_handles_reordering_and_large_advances)
         packet.tx_counter = counters[i];
         actual_ret[i] = potr_internal_replay_window_accept(&window, &packet);
     }
-    // [手順] - 窓境界、順序逆転、256 個を超える進行と重複を順に検査する。
+    // [手順] - 窓境界、順序逆転、4096 個を超える進行と重複を順に検査する。
     // Assert
     for (size_t i = 0; i < 12; i++)
     {
         EXPECT_EQ(expected[i], actual_ret[i]); // [確認_正常系 回数=12] - 各通番の受理と破棄が期待どおりであること。
     }
-    EXPECT_EQ(1000U, window.highest); // [確認_正常系] - 最大通番を保持すること。
+    EXPECT_EQ(5000U, window.highest.lo); // [確認_正常系] - 最大通番を保持すること。
+    EXPECT_EQ(0U, window.highest.hi);    // [確認_正常系] - 最大通番の上位 64 ビットが 0 であること。
 }
 
 // 相手セッション変更で記録を初期化し、旧セッションを受理しないことの確認
@@ -529,10 +531,11 @@ TEST(packetSealTest, concurrent_sealing_does_not_duplicate_counters)
     }
     EXPECT_EQ(256U, unique.size()); // [確認_正常系] - 256 回の通番がすべて異なること。
     // [確認_正常系] - 送出回数だけ次の通番が進むこと。
-    EXPECT_EQ(256U, cplat_atomic_load_u64(&session.next_counter, CPLAT_MEMORY_ORDER_RELAXED));
+    EXPECT_EQ(0U, session.next_counter_hi);
+    EXPECT_EQ(256U, session.next_counter_lo);
 }
 
-// 上限に達した送出通番を消費せず、通知継続不能の経路で送信を禁止することの確認
+// 128 ビットの上限に達した送出番号を消費せず、通知継続不能の経路で送信を禁止することの確認 (AC-28)
 TEST(packetSealTest, counter_exhaustion_stops_session_without_wrapping)
 {
     // Arrange
@@ -543,8 +546,9 @@ TEST(packetSealTest, counter_exhaustion_stops_session_without_wrapping)
     uint8_t wire[128] = {};
     size_t wire_size = sizeof(wire);
     packet.protocol_version = cplat_hton32(POTR_PROTOCOL_VERSION);
-    cplat_atomic_store_u64(&ctx.tx_session.next_counter, UINT64_MAX - 1U, CPLAT_MEMORY_ORDER_RELAXED);
-    // [状態確認] - 最後の有効通番 UINT64_MAX-1 を採番できること。
+    ctx.tx_session.next_counter_hi = UINT64_MAX;
+    ctx.tx_session.next_counter_lo = UINT64_MAX - 1U;
+    // [状態確認] - 最後の有効な 128 ビット番号 (UINT128_MAX - 1) を採番できること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_seal(&ctx.tx_session, &packet, nullptr, wire, &wire_size));
     std::array<uint8_t, 128> before = {};
     std::memcpy(before.data(), wire, sizeof(wire));
@@ -559,17 +563,18 @@ TEST(packetSealTest, counter_exhaustion_stops_session_without_wrapping)
     EXPECT_CALL(mock_porter, potr_internal_send_queue_abort(&ctx.send_queue, POTR_ERR_DISCONNECTED)).Times(1);
     // Act
     int actual_ret = potr_internal_packet_seal_for_context(&ctx, &ctx.tx_session, &packet, wire, &wire_size);
-    // [手順] - UINT64_MAX に達したセッションを封緘する。
+    // [手順] - 128 ビット上限に達したセッションを封緘する。
     // Assert
     EXPECT_EQ(POTR_ERR_DISCONNECTED, actual_ret); // [確認_異常系] - 送出を禁止すること。
-    // [確認_異常系] - 通番を 0 に戻さないこと。
-    EXPECT_EQ(UINT64_MAX, cplat_atomic_load_u64(&ctx.tx_session.next_counter, CPLAT_MEMORY_ORDER_RELAXED));
+    // [確認_異常系] - 番号を 0 に戻さないこと。
+    EXPECT_EQ(UINT64_MAX, ctx.tx_session.next_counter_hi);
+    EXPECT_EQ(UINT64_MAX, ctx.tx_session.next_counter_lo);
     // [確認_異常系] - 以降のサービス送信を切断として拒否すること。
     EXPECT_EQ(POTR_ERR_DISCONNECTED, cplat_atomic_load_i32(&ctx.fatal_error, CPLAT_MEMORY_ORDER_RELAXED));
     EXPECT_EQ(0, std::memcmp(before.data(), wire, sizeof(wire))); // [確認_異常系] - 出力ワイヤーを変更しないこと。
 }
 
-// N:1 の通番枯渇が対象ピアの切断要求となり、別ピアの送信を止めないことの確認
+// N:1 の 128 ビット通番枯渇が対象ピアの切断要求となり、別ピアの送信を止めないことの確認
 TEST(packetSealTest, multi_peer_exhaustion_requests_only_peer_disconnect)
 {
     // Arrange
@@ -581,7 +586,8 @@ TEST(packetSealTest, multi_peer_exhaustion_requests_only_peer_disconnect)
     uint8_t wire[128] = {};
     size_t wire_size = sizeof(wire);
     ctx.is_multi_peer = 1;
-    cplat_atomic_store_u64(&peer.tx_session.next_counter, UINT64_MAX, CPLAT_MEMORY_ORDER_RELAXED);
+    peer.tx_session.next_counter_hi = UINT64_MAX;
+    peer.tx_session.next_counter_lo = UINT64_MAX;
     // Pre-Assert
     // [Pre-Assert確認_異常系] - サービス全体の送信待機を解除しないこと。
     EXPECT_CALL(mock_porter, potr_internal_send_queue_abort(_, _)).Times(0);
@@ -712,4 +718,419 @@ TEST(packetSealTest, encrypted_data_send_limit_protects_ack_num_and_flags)
     EXPECT_EQ(0, std::memcmp(payload, opened_ok.payload, sizeof(payload))); // [確認_正常系] - 平文が一致すること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret_bad_ack);   // [確認_異常系] - ack_num の改ざんで認証に失敗すること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret_bad_flags); // [確認_異常系] - flags の改ざんで認証に失敗すること。
+}
+
+// PSK セッション鍵導出が決定的で、サービス ID・メンバー ID・セッション・宛先種別の違いで別鍵を導出することの確認
+TEST(packetSealTest, psk_derive_session_key_separates_context_and_is_deterministic)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    uint8_t psk[POTR_CRYPTO_KEY_SIZE] = {};
+    uint8_t k_base[POTR_CRYPTO_KEY_SIZE] = {};
+    uint8_t k_same[POTR_CRYPTO_KEY_SIZE] = {};
+    uint8_t k_svc[POTR_CRYPTO_KEY_SIZE] = {};
+    uint8_t k_sender[POTR_CRYPTO_KEY_SIZE] = {};
+    uint8_t k_session[POTR_CRYPTO_KEY_SIZE] = {};
+    uint8_t k_shared[POTR_CRYPTO_KEY_SIZE] = {};
+    uint8_t k_dest[POTR_CRYPTO_KEY_SIZE] = {};
+    std::memset(psk, 0x42, sizeof(psk));
+
+    // Act
+    const potr_internal_u128 gen0 = {0U, 0U};
+    const potr_internal_u128 gen1 = {0U, 1U};
+    uint8_t k_gen1[POTR_CRYPTO_KEY_SIZE] = {};
+    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(psk, 1001, 1U, 10, 20, 30U,
+                                                            POTR_INTERNAL_PSK_DEST_UNICAST, 2U, gen0, k_base));
+    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(psk, 1001, 1U, 10, 20, 30U,
+                                                            POTR_INTERNAL_PSK_DEST_UNICAST, 2U, gen0, k_same));
+    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(psk, 1002, 1U, 10, 20, 30U,
+                                                            POTR_INTERNAL_PSK_DEST_UNICAST, 2U, gen0, k_svc));
+    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(psk, 1001, 9U, 10, 20, 30U,
+                                                            POTR_INTERNAL_PSK_DEST_UNICAST, 2U, gen0, k_sender));
+    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(psk, 1001, 1U, 10, 20, 31U,
+                                                            POTR_INTERNAL_PSK_DEST_UNICAST, 2U, gen0, k_session));
+    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(psk, 1001, 1U, 10, 20, 30U,
+                                                            POTR_INTERNAL_PSK_DEST_SHARED, 0U, gen0, k_shared));
+    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(psk, 1001, 1U, 10, 20, 30U,
+                                                            POTR_INTERNAL_PSK_DEST_UNICAST, 3U, gen0, k_dest));
+    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(psk, 1001, 1U, 10, 20, 30U,
+                                                            POTR_INTERNAL_PSK_DEST_UNICAST, 2U, gen1, k_gen1));
+
+    // Assert
+    EXPECT_EQ(0, std::memcmp(k_base, k_same, sizeof(k_base)));
+    EXPECT_NE(0, std::memcmp(k_base, k_svc, sizeof(k_base)));
+    EXPECT_NE(0, std::memcmp(k_base, k_sender, sizeof(k_base)));
+    EXPECT_NE(0, std::memcmp(k_base, k_session, sizeof(k_base)));
+    EXPECT_NE(0, std::memcmp(k_base, k_shared, sizeof(k_base)));
+    EXPECT_NE(0, std::memcmp(k_base, k_dest, sizeof(k_base)));
+    EXPECT_NE(0, std::memcmp(k_base, k_gen1, sizeof(k_base)));
+    EXPECT_NE(0, std::memcmp(k_base, psk, sizeof(k_base)));
+    EXPECT_EQ(POTR_INTERNAL_PSK_DEST_SHARED, potr_internal_psk_packet_dest(POTR_TYPE_MULTICAST, POTR_ROLE_SENDER, 1));
+    EXPECT_EQ(POTR_INTERNAL_PSK_DEST_SHARED, potr_internal_psk_packet_dest(POTR_TYPE_MULTICAST, POTR_ROLE_RECEIVER, 0));
+    EXPECT_EQ(POTR_INTERNAL_PSK_DEST_UNICAST, potr_internal_psk_packet_dest(POTR_TYPE_MULTICAST, POTR_ROLE_RECEIVER, 1));
+    EXPECT_EQ(POTR_INTERNAL_PSK_DEST_UNICAST, potr_internal_psk_packet_dest(POTR_TYPE_MULTICAST, POTR_ROLE_SENDER, 0));
+}
+
+// HKDF info の固定長バイト列 (PSK 78 B、CERT 79 B、GROUP 80 B) が最終仕様と一致することの確認 (AC-17 / AC-28)
+TEST(packetSealTest, hkdf_info_matches_exact_spec_bytes)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    uint8_t secret[POTR_CRYPTO_KEY_SIZE] = {};
+    uint8_t out[POTR_CRYPTO_KEY_SIZE] = {};
+    std::memset(secret, 0x33, sizeof(secret));
+    const potr_internal_u128 gen = {UINT64_C(0x00000123456789AB), UINT64_C(0xCDEF0123456789AB)};
+    std::vector<uint8_t> psk_info;
+    std::vector<uint8_t> cert_info;
+    std::vector<uint8_t> group_info;
+
+    // Pre-Assert
+    EXPECT_CALL(mock_cplat, cplat_hkdf_sha256(_, POTR_CRYPTO_KEY_SIZE, _, POTR_CRYPTO_KEY_SIZE, nullptr, 0U, _, _))
+        .Times(3)
+        .WillOnce(
+            [&](uint8_t *ko, size_t ks, const uint8_t *ik, size_t iks, const uint8_t *s, size_t ss, const uint8_t *info,
+                size_t is)
+            {
+                psk_info.assign(info, info + is);
+                return delegate_real_cplat_hkdf_sha256(ko, ks, ik, iks, s, ss, info, is);
+            })
+        .WillOnce(
+            [&](uint8_t *ko, size_t ks, const uint8_t *ik, size_t iks, const uint8_t *s, size_t ss, const uint8_t *info,
+                size_t is)
+            {
+                cert_info.assign(info, info + is);
+                return delegate_real_cplat_hkdf_sha256(ko, ks, ik, iks, s, ss, info, is);
+            })
+        .WillOnce(
+            [&](uint8_t *ko, size_t ks, const uint8_t *ik, size_t iks, const uint8_t *s, size_t ss, const uint8_t *info,
+                size_t is)
+            {
+                group_info.assign(info, info + is);
+                return delegate_real_cplat_hkdf_sha256(ko, ks, ik, iks, s, ss, info, is);
+            });
+
+    // Act
+    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(secret, 1001, 1U, 10, 20, 30U,
+                                                            POTR_INTERNAL_PSK_DEST_UNICAST, 2U, gen, out));
+    ASSERT_EQ(POTR_OK, potr_internal_cert_derive_session_key(secret, 1001, 1U, 10, 20, 30U,
+                                                             POTR_INTERNAL_PSK_DEST_UNICAST, 2U, gen, out));
+    ASSERT_EQ(POTR_OK, potr_internal_group_derive_session_key(secret, 1001, 1U, 10, 20, 30U,
+                                                              POTR_INTERNAL_PSK_DEST_SHARED, 2U, gen, out));
+
+    // Assert
+    const std::vector<uint8_t> expected_suffix_unicast = {
+        0x00, 0x00, 0x00, 0x06,                         // protocol_version = 6
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0xE9, // service_id = 1001
+        0x00, 0x00, 0x00, 0x01,                         // sender_member_id = 1
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0A, // session_tv_sec = 10
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x14, // session_tv_nsec = 20
+        0x00, 0x00, 0x00, 0x1E,                         // session_id = 30
+        0x01,                                           // dest_kind = 1 (unicast)
+        0x00, 0x00, 0x00, 0x02,                         // dest_member_id = 2
+        0x00, 0x00, 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, // key_generation high
+        0xCD, 0xEF, 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB  // key_generation low
+    };
+    const std::vector<uint8_t> expected_suffix_shared = {
+        0x00, 0x00, 0x00, 0x06,                         // protocol_version = 6
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0xE9, // service_id = 1001
+        0x00, 0x00, 0x00, 0x01,                         // sender_member_id = 1
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0A, // session_tv_sec = 10
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x14, // session_tv_nsec = 20
+        0x00, 0x00, 0x00, 0x1E,                         // session_id = 30
+        0x02,                                           // dest_kind = 2 (shared)
+        0x00, 0x00, 0x00, 0x00,                         // dest_member_id = 0 (forced for shared)
+        0x00, 0x00, 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, // key_generation high
+        0xCD, 0xEF, 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB  // key_generation low
+    };
+    ASSERT_EQ(57U, expected_suffix_unicast.size());
+    ASSERT_EQ(57U, expected_suffix_shared.size());
+
+    // PSK info: 78 bytes
+    std::vector<uint8_t> expected_psk(reinterpret_cast<const uint8_t *>("porter-psk-session-v6"),
+                                      reinterpret_cast<const uint8_t *>("porter-psk-session-v6") + 21U);
+    expected_psk.insert(expected_psk.end(), expected_suffix_unicast.begin(), expected_suffix_unicast.end());
+    EXPECT_EQ(expected_psk, psk_info); // [確認_正常系] - PSK info が仕様どおりの 78 バイトであること。
+
+    // CERT info: 79 bytes
+    std::vector<uint8_t> expected_cert(reinterpret_cast<const uint8_t *>("porter-cert-session-v6"),
+                                       reinterpret_cast<const uint8_t *>("porter-cert-session-v6") + 22U);
+    expected_cert.insert(expected_cert.end(), expected_suffix_unicast.begin(), expected_suffix_unicast.end());
+    EXPECT_EQ(expected_cert, cert_info); // [確認_正常系] - CERT info が仕様どおりの 79 バイトであること。
+
+    // GROUP info: 80 bytes
+    std::vector<uint8_t> expected_group(reinterpret_cast<const uint8_t *>("porter-group-session-v6"),
+                                        reinterpret_cast<const uint8_t *>("porter-group-session-v6") + 23U);
+    expected_group.insert(expected_group.end(), expected_suffix_shared.begin(), expected_suffix_shared.end());
+    EXPECT_EQ(expected_group, group_info); // [確認_正常系] - GROUP info が仕様どおりの 80 バイトであること。
+}
+
+// 2^23 世代境界と 2^96 折り返し境界をまたいで送受信でき、RFC 9000 A.3 復元と窓が動作することの確認 (AC-28)
+TEST(packetSealTest, generation_and_96bit_wrap_boundaries_round_trip_and_reorder)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    potr_internal_tx_session tx = {};
+    potr_internal_replay_window window = {};
+    potr_internal_seal_key_spec spec = {};
+    potr_internal_packet_session_hdr id = {1001, 100, 77U, 1U, 200};
+    potr_packet base_pkt = {};
+    uint8_t payload[] = {0xAA, 0xBB, 0xCC, 0xDD};
+    std::memset(spec.secret, 0x55, sizeof(spec.secret));
+    spec.kind = POTR_INTERNAL_SEAL_KEY_PSK;
+    spec.dest_kind = POTR_INTERNAL_PSK_DEST_UNICAST;
+    spec.service_id = 1001;
+    spec.sender_member_id = 1U;
+    spec.dest_member_id = 2U;
+    spec.session_tv_sec = 100;
+    spec.session_tv_nsec = 200;
+    spec.session_id = 77U;
+    potr_internal_tx_session_init(&tx);
+    ASSERT_EQ(POTR_OK, potr_internal_packet_build_packed(&base_pkt, &id, 1U, payload, sizeof(payload)));
+
+    // 1. 2^23 - 1 と 2^23 の境界 (鍵の世代 0 -> 1)
+    tx.next_counter_hi = 0U;
+    tx.next_counter_lo = (UINT64_C(1) << 23) - 1U;
+    uint8_t wire_before[128] = {};
+    uint8_t wire_after[128] = {};
+    size_t size_before = sizeof(wire_before);
+    size_t size_after = sizeof(wire_after);
+    ASSERT_EQ(POTR_OK, potr_internal_packet_seal_derived(&tx, &base_pkt, &spec, wire_before, &size_before));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_seal_derived(&tx, &base_pkt, &spec, wire_after, &size_after));
+
+    // 順序を逆転させて受信 (2^23 を先、2^23 - 1 を後)
+    potr_packet p_after = {};
+    potr_packet p_before = {};
+    uint8_t plain[32] = {};
+    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&p_after, wire_after, size_after));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&p_before, wire_before, size_before));
+    EXPECT_EQ(UINT64_C(1) << 23, p_after.tx_counter);       // [確認_正常系] - 境界後の番号が 2^23 であること。
+    EXPECT_EQ((UINT64_C(1) << 23) - 1U, p_before.tx_counter); // [確認_正常系] - 境界前の番号が 2^23 - 1 であること。
+
+    uint8_t rx_key[POTR_CRYPTO_KEY_SIZE] = {};
+    potr_internal_u128 exp = potr_internal_replay_window_expected(&window, &p_after);
+    potr_internal_u128 full_after = potr_internal_u128_reconstruct(exp, p_after.tx_counter_high, p_after.tx_counter);
+    EXPECT_EQ(1U, potr_internal_u128_key_generation(full_after).lo);
+    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(spec.secret, 1001, 1U, 100, 200, 77U,
+                                                            POTR_INTERNAL_PSK_DEST_UNICAST, 2U,
+                                                            potr_internal_u128_key_generation(full_after), rx_key));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_open(&p_after, wire_after, rx_key, plain, sizeof(plain)));
+    EXPECT_EQ(POTR_OK, potr_internal_replay_window_accept_full(&window, &p_after, full_after));
+
+    // 境界前のパケットも窓内で復元・復号・受理できること
+    exp = potr_internal_replay_window_expected(&window, &p_before);
+    potr_internal_u128 full_before = potr_internal_u128_reconstruct(exp, p_before.tx_counter_high, p_before.tx_counter);
+    EXPECT_EQ(0U, potr_internal_u128_key_generation(full_before).lo);
+    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(spec.secret, 1001, 1U, 100, 200, 77U,
+                                                            POTR_INTERNAL_PSK_DEST_UNICAST, 2U,
+                                                            potr_internal_u128_key_generation(full_before), rx_key));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_open(&p_before, wire_before, rx_key, plain, sizeof(plain)));
+    EXPECT_EQ(POTR_OK, potr_internal_replay_window_accept_full(&window, &p_before, full_before));
+
+    // 2. 2^96 - 1 と 2^96 の境界 (ヘッダーは 0 へ戻るが完全な番号と世代は増え続ける)
+    tx.next_counter_hi = UINT64_C(0xFFFFFFFF);
+    tx.next_counter_lo = UINT64_MAX;
+    uint8_t wire_pre_wrap[128] = {};
+    uint8_t wire_post_wrap[128] = {};
+    size_t sz_pre = sizeof(wire_pre_wrap);
+    size_t sz_post = sizeof(wire_post_wrap);
+    ASSERT_EQ(POTR_OK, potr_internal_packet_seal_derived(&tx, &base_pkt, &spec, wire_pre_wrap, &sz_pre));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_seal_derived(&tx, &base_pkt, &spec, wire_post_wrap, &sz_post));
+    EXPECT_EQ(UINT64_C(0x100000000), tx.next_counter_hi);
+    EXPECT_EQ(1U, tx.next_counter_lo);
+
+    potr_packet p_pre = {};
+    potr_packet p_post = {};
+    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&p_pre, wire_pre_wrap, sz_pre));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&p_post, wire_post_wrap, sz_post));
+    EXPECT_EQ(UINT32_MAX, p_pre.tx_counter_high);
+    EXPECT_EQ(UINT64_MAX, p_pre.tx_counter);
+    EXPECT_EQ(0U, p_post.tx_counter_high); // [確認_正常系] - 2^96 でヘッダー番号が 0 に戻ること。
+    EXPECT_EQ(0U, p_post.tx_counter);
+
+    // 受信側で 2^96 - 1 を受理した後、ヘッダー 0 のパケットを 2^96 として復元・復号・受理
+    potr_internal_u128 pre_full = {UINT64_C(0xFFFFFFFF), UINT64_MAX};
+    potr_internal_u128 post_full = {UINT64_C(0x100000000), 0U};
+    potr_internal_replay_window wrap_win = {};
+    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(spec.secret, 1001, 1U, 100, 200, 77U,
+                                                            POTR_INTERNAL_PSK_DEST_UNICAST, 2U,
+                                                            potr_internal_u128_key_generation(pre_full), rx_key));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_open(&p_pre, wire_pre_wrap, rx_key, plain, sizeof(plain)));
+    EXPECT_EQ(POTR_OK, potr_internal_replay_window_accept_full(&wrap_win, &p_pre, pre_full));
+
+    potr_internal_u128 expected = potr_internal_replay_window_expected(&wrap_win, &p_post);
+    potr_internal_u128 reconstructed = potr_internal_u128_reconstruct(expected, p_post.tx_counter_high, p_post.tx_counter);
+    EXPECT_EQ(post_full.hi, reconstructed.hi);
+    EXPECT_EQ(post_full.lo, reconstructed.lo);
+    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(spec.secret, 1001, 1U, 100, 200, 77U,
+                                                            POTR_INTERNAL_PSK_DEST_UNICAST, 2U,
+                                                            potr_internal_u128_key_generation(reconstructed), rx_key));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_open(&p_post, wire_post_wrap, rx_key, plain, sizeof(plain)));
+    EXPECT_EQ(POTR_OK, potr_internal_replay_window_accept_full(&wrap_win, &p_post, reconstructed));
+
+    // 一巡前に採取したパケット (0, 0) の再送は、別世代の鍵のため照合失敗かつ窓も変わらないこと
+    potr_packet replay_old = {};
+    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&replay_old, wire_before, size_before));
+    potr_internal_u128 replay_exp = potr_internal_replay_window_expected(&wrap_win, &replay_old);
+    potr_internal_u128 replay_full = potr_internal_u128_reconstruct(replay_exp, replay_old.tx_counter_high, replay_old.tx_counter);
+    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(spec.secret, 1001, 1U, 100, 200, 77U,
+                                                            POTR_INTERNAL_PSK_DEST_UNICAST, 2U,
+                                                            potr_internal_u128_key_generation(replay_full), rx_key));
+    int auth_failed = 0;
+    EXPECT_EQ(POTR_ERR_PROTOCOL, potr_internal_packet_open_ex(&replay_old, wire_before, rx_key, plain, sizeof(plain), &auth_failed));
+    EXPECT_EQ(1, auth_failed); // [確認_異常系] - 一巡前の再送が照合失敗として区別されること。
+    EXPECT_EQ(post_full.hi, wrap_win.highest.hi);
+    EXPECT_EQ(post_full.lo, wrap_win.highest.lo);
+
+    // 2^96 直後のパケットに対して、逆順で届いた 2^96 - 1 を復元できること
+    potr_internal_u128 back_reconstructed = potr_internal_u128_reconstruct(
+        potr_internal_u128_add(post_full, {0U, 1U}), UINT32_MAX, UINT64_MAX);
+    EXPECT_EQ(pre_full.hi, back_reconstructed.hi);
+    EXPECT_EQ(pre_full.lo, back_reconstructed.lo);
+
+    // 期限切れの記録から開始した窓は記録の番号以下を拒否し、より大きい番号を受け入れること
+    potr_internal_replay_window exp_win = {};
+    potr_internal_replay_window_init_from_expired(&exp_win, 77U, 100, 200, pre_full);
+    potr_packet eq_pkt = {};
+    eq_pkt.session_id = 77U;
+    eq_pkt.session_tv_sec = 100;
+    eq_pkt.session_tv_nsec = 200;
+    EXPECT_EQ(POTR_ERR_PROTOCOL, potr_internal_replay_window_accept_full(&exp_win, &eq_pkt, pre_full));
+    EXPECT_EQ(POTR_OK, potr_internal_replay_window_accept_full(&exp_win, &eq_pkt, post_full));
+}
+
+// 複数スレッドが 2^23 世代境界をまたいで同時封緘しても番号と鍵の世代が一致することの確認 (AC-28)
+TEST(packetSealTest, concurrent_sealing_across_generation_boundary_matches_keys)
+{
+    NiceMock<Mock_cplat> mock_cplat;
+    potr_internal_tx_session session = {};
+    potr_internal_seal_key_spec spec = {};
+    potr_internal_packet_session_hdr id = {1001, 10, 55U, 1U, 20};
+    potr_packet packet = {};
+    uint8_t payload = 0x42;
+    std::memset(spec.secret, 0x77, sizeof(spec.secret));
+    spec.kind = POTR_INTERNAL_SEAL_KEY_PSK;
+    spec.dest_kind = POTR_INTERNAL_PSK_DEST_UNICAST;
+    spec.service_id = 1001;
+    spec.sender_member_id = 1U;
+    spec.dest_member_id = 2U;
+    spec.session_tv_sec = 10;
+    spec.session_tv_nsec = 20;
+    spec.session_id = 55U;
+    potr_internal_tx_session_init(&session);
+    session.next_counter_hi = 0U;
+    session.next_counter_lo = (UINT64_C(1) << 23) - 32U;
+    ASSERT_EQ(POTR_OK, potr_internal_packet_build_packed(&packet, &id, 1U, &payload, 1U));
+
+    std::array<std::thread, 4> workers;
+    std::vector<std::vector<uint8_t>> wires[4];
+    int failures[4] = {};
+
+    for (size_t t = 0; t < 4; t++)
+    {
+        wires[t].resize(16);
+        workers[t] = std::thread(
+            [&, t]
+            {
+                for (size_t i = 0; i < 16; i++)
+                {
+                    wires[t][i].resize(128);
+                    size_t ws = wires[t][i].size();
+                    if (potr_internal_packet_seal_derived(&session, &packet, &spec, wires[t][i].data(), &ws) != POTR_OK)
+                    {
+                        failures[t]++;
+                    }
+                    else
+                    {
+                        wires[t][i].resize(ws);
+                    }
+                }
+            });
+    }
+    for (auto &w : workers)
+    {
+        w.join();
+    }
+
+    std::set<uint64_t> counters;
+    for (size_t t = 0; t < 4; t++)
+    {
+        EXPECT_EQ(0, failures[t]); // [確認_正常系 回数=4] - 全スレッドで封緘が成功すること。
+        for (size_t i = 0; i < 16; i++)
+        {
+            potr_packet parsed = {};
+            uint8_t key[POTR_CRYPTO_KEY_SIZE] = {};
+            uint8_t plain[8] = {};
+            ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&parsed, wires[t][i].data(), wires[t][i].size()));
+            counters.insert(parsed.tx_counter);
+            potr_internal_u128 full = {parsed.tx_counter_high, parsed.tx_counter};
+            ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(spec.secret, 1001, 1U, 10, 20, 55U,
+                                                                    POTR_INTERNAL_PSK_DEST_UNICAST, 2U,
+                                                                    potr_internal_u128_key_generation(full), key));
+            EXPECT_EQ(POTR_OK, potr_internal_packet_open(&parsed, wires[t][i].data(), key, plain, sizeof(plain)));
+        }
+    }
+    EXPECT_EQ(64U, counters.size()); // [確認_正常系] - 64 パケットすべてが異なる送出番号であること。
+}
+
+// 認証失敗の警告 (基準の 2^-16 倍から 2 倍ごと 16 件) と停止、リセット、非照合失敗の除外の確認 (AC-29)
+TEST(packetSealTest, auth_failure_warnings_threshold_stop_and_reset)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    potr_internal_auth_failure_state st = {};
+    const uint64_t threshold = UINT64_C(1) << 36;
+    potr_internal_auth_failure_init(&st, threshold);
+
+    // 警告の境界: threshold >> 16 (= 2^20) の直前は NONE、丁度は WARN、以降 2 倍ごとに WARN (計 16 回)
+    st.count = (UINT64_C(1) << 20) - 2U;
+    EXPECT_EQ(POTR_INTERNAL_AUTH_FAIL_NONE, potr_internal_auth_failure_record(&st, "psk", 1001));
+    EXPECT_EQ(POTR_INTERNAL_AUTH_FAIL_WARN, potr_internal_auth_failure_record(&st, "psk", 1001));
+    EXPECT_EQ(UINT64_C(1) << 21, st.next_warn);
+
+    // 最後の警告 (2^35) の直前と丁度
+    st.count = (UINT64_C(1) << 35) - 1U;
+    st.next_warn = UINT64_C(1) << 35;
+    EXPECT_EQ(POTR_INTERNAL_AUTH_FAIL_WARN, potr_internal_auth_failure_record(&st, "psk", 1001));
+    EXPECT_EQ(0U, st.next_warn);
+
+    // 停止基準の直前は NONE、丁度で STOPPED、以後は ALREADY_STOPPED
+    st.count = threshold - 2U;
+    EXPECT_EQ(POTR_INTERNAL_AUTH_FAIL_NONE, potr_internal_auth_failure_record(&st, "psk", 1001));
+    EXPECT_EQ(0, potr_internal_auth_failure_is_stopped(&st));
+    EXPECT_EQ(POTR_INTERNAL_AUTH_FAIL_STOPPED, potr_internal_auth_failure_record(&st, "psk", 1001));
+    EXPECT_EQ(1, potr_internal_auth_failure_is_stopped(&st));
+    EXPECT_EQ(POTR_INTERNAL_AUTH_FAIL_ALREADY_STOPPED, potr_internal_auth_failure_record(&st, "psk", 1001));
+
+    // 停止中は thread_recv_authenticate_packet が復号を試みず即座に拒否すること
+    potr_context ctx = {};
+    potr_packet pkt = {};
+    uint8_t wire[POTR_PACKET_HEADER_SIZE + POTR_CRYPTO_TAG_SIZE] = {};
+    uint8_t recv_buf[256] = {};
+    ctx.service.encrypt_enabled = 1;
+    ctx.recv_crypto_buf = recv_buf;
+    ctx.crypto_buf_size = sizeof(recv_buf);
+    potr_internal_auth_failure_init(&ctx.auth_failures, threshold);
+    ctx.auth_failures.count = threshold - 1U;
+    ctx.auth_failures.next_warn = 0U;
+    EXPECT_EQ(POTR_INTERNAL_AUTH_FAIL_STOPPED, potr_internal_auth_failure_record(&ctx.auth_failures, "psk", 1001));
+    EXPECT_CALL(mock_cplat, cplat_crypto_decrypt(_, _, _, _, _, _, _, _)).Times(0);
+    pkt.flags = POTR_FLAG_DATA | POTR_FLAG_ENCRYPTED;
+    pkt.payload_size = POTR_CRYPTO_TAG_SIZE;
+    pkt.payload = wire + POTR_PACKET_HEADER_SIZE;
+    EXPECT_EQ(POTR_ERR_PROTOCOL, thread_recv_authenticate_packet(&ctx, &pkt, wire, "test", -1));
+
+    // 形式不正 (平文、タグ長不足、鍵 NULL) では auth_failed_out が 0 のままで数えないこと
+    int auth_failed = 1;
+    potr_packet bad_pkt = {};
+    bad_pkt.flags = POTR_FLAG_DATA;
+    EXPECT_EQ(POTR_ERR_PROTOCOL,
+              potr_internal_packet_open_ex(&bad_pkt, wire, ctx.service.encrypt_key, recv_buf, sizeof(recv_buf),
+                                             &auth_failed));
+    EXPECT_EQ(0, auth_failed); // [確認_正常系] - 形式不正は照合失敗として数えないこと。
+
+    // リセットで 0 に戻り再び受け入れること
+    potr_internal_auth_failure_init(&st, threshold);
+    EXPECT_EQ(0, potr_internal_auth_failure_is_stopped(&st));
+    EXPECT_EQ(0U, st.count);
+    EXPECT_EQ(UINT64_C(1) << 20, st.next_warn);
 }

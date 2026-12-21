@@ -649,7 +649,7 @@ static int wait_oneway_udp_ping_due(potr_context *ctx, cplat_monotonic_time init
 static int tcp_write_ping_locked(potr_context *ctx, int path_idx, int force)
 {
     potr_packet ping_pkt;
-    potr_internal_packet_session_hdr shdr;
+    potr_internal_packet_session_hdr shdr = {0};
     uint8_t health_states[POTR_MAX_PATH];
     uint8_t wire_buf[POTR_PACKET_HEADER_SIZE + POTR_MAX_PATH + POTR_CRYPTO_TAG_SIZE];
     size_t wire_size;
@@ -742,7 +742,7 @@ static int tcp_send_ping_packet(potr_context *ctx, int path_idx)
 static void health_thread_func(void *arg)
 {
     potr_context *ctx = (potr_context *)arg;
-    potr_internal_packet_session_hdr shdr;
+    potr_internal_packet_session_hdr shdr = {0};
     int is_oneway_udp = is_oneway_udp_type(ctx->service.type);
     cplat_monotonic_time initial_ping_due;
     cplat_monotonic_time last_logged_data[POTR_MAX_PATH] = {{0}};
@@ -797,7 +797,7 @@ static void health_thread_func(void *arg)
                  i++)
             {
                 potr_packet ping_pkt;
-                potr_internal_packet_session_hdr peer_shdr;
+                potr_internal_packet_session_hdr peer_shdr = {0};
                 uint32_t seq;
                 size_t wire_size;
                 uint8_t health_states[POTR_MAX_PATH];
@@ -853,8 +853,8 @@ static void health_thread_func(void *arg)
                                                    peer_send_result, 0);
                 }
 
-                POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "health[service_id=%" PRId64 "]: PING peer=%u seq=%u",
-                           ctx->service.service_id, (unsigned)ctx->peers[i].peer_id, (unsigned)seq);
+                POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "health[service_id=%" PRId64 "]: PING peer=%" PRIu64 " seq=%u",
+                           ctx->service.service_id, ctx->peers[i].peer_id, (unsigned)seq);
 
                 if (cplat_atomic_load_i32(&ctx->peers[i].tx_session.exhausted, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
                 {

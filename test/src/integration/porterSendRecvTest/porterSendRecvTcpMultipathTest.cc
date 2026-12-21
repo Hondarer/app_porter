@@ -79,8 +79,31 @@ bytes packet(uint32_t seq, uint16_t flags, const bytes &payload, bool encrypted)
     put(out, 36, POTR_PROTOCOL_VERSION, 4);
     if (encrypted)
     {
+        static const uint8_t label[21] = {'p', 'o', 'r', 't', 'e', 'r', '-', 'p', 's', 'k', '-',
+                                          's', 'e', 's', 's', 'i', 'o', 'n', '-', 'v', '6'};
+        uint8_t info[78] = {};
         uint8_t nonce[POTR_CRYPTO_NONCE_SIZE] = {};
+        uint8_t psk[POTR_CRYPTO_KEY_SIZE] = {};
         uint8_t key[POTR_CRYPTO_KEY_SIZE] = {};
+        const uint64_t counter = next_counter - 1U;
+        const uint64_t generation = counter >> POTR_KEY_GENERATION_SHIFT;
+        memcpy(info + 0, label, sizeof(label));
+        info[21] = static_cast<uint8_t>((POTR_PROTOCOL_VERSION >> 24) & 0xFFU);
+        info[22] = static_cast<uint8_t>((POTR_PROTOCOL_VERSION >> 16) & 0xFFU);
+        info[23] = static_cast<uint8_t>((POTR_PROTOCOL_VERSION >> 8) & 0xFFU);
+        info[24] = static_cast<uint8_t>(POTR_PROTOCOL_VERSION & 0xFFU);
+        memcpy(info + 25, out.data() + 0, 8);
+        memcpy(info + 33, out.data() + 40, 4);
+        memcpy(info + 37, out.data() + 8, 8);
+        memcpy(info + 45, out.data() + 88, 8);
+        memcpy(info + 53, out.data() + 16, 4);
+        info[57] = 1U;
+        for (size_t i = 0; i < 8; ++i)
+        {
+            info[70 + 7 - i] = static_cast<uint8_t>((generation >> (i * 8)) & 0xFFU);
+        }
+        // [状態確認] - cplat_hkdf_sha256() の戻り値が CPLAT_OK であること。
+        EXPECT_EQ(CPLAT_OK, cplat_hkdf_sha256(key, sizeof(key), psk, sizeof(psk), nullptr, 0U, info, sizeof(info)));
         memcpy(nonce, out.data() + 16, 4);
         memcpy(nonce + 4, out.data() + 48, 8);
         bytes cipher(payload.size() + POTR_CRYPTO_TAG_SIZE);
@@ -118,7 +141,7 @@ void receive(int64_t, potr_peer_id, potr_event event, const void *data, size_t s
         {
             bytes reply(400, 'R');
             s_reply_result =
-                potr_service_send(s_reply_handle, POTR_PEER_NA, reply.data(), reply.size(), POTR_SEND_COMPRESS);
+                potr_service_send(s_reply_handle, POTR_PEER_NA, reply.data(), reply.size(), POTR_SEND_COMPRESS, nullptr);
             s_payload_stable = before == bytes(ptr, ptr + size);
         }
         if (s_hold_callback && s_received.size() == 1)
@@ -244,7 +267,7 @@ class porterSendRecvTcpMultipathTest : public Test
         strcpy(service.dst_addr[0], "127.0.0.1");
         strcpy(service.dst_addr[1], "127.0.0.2");
         // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
-        ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, receive, &handle, nullptr));
+        ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, receive, &handle, nullptr));
         for (int i = 0; i < 2; ++i)
         {
             cplat_ipv4_endpoint endpoint = {};

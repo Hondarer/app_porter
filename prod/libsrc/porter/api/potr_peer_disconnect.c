@@ -72,9 +72,9 @@ static int disconnect_impl(potr_context *handle, potr_peer_id peer_id)
     if (peer_id == POTR_PEER_NA || peer_id == POTR_PEER_ALL)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
-                   "potr_peer_disconnect: service_id=%" PRId64 " invalid peer_id=%u"
+                   "potr_peer_disconnect: service_id=%" PRId64 " invalid peer_id=%" PRIu64
                    " (POTR_PEER_NA or POTR_PEER_ALL not allowed)",
-                   service_id, (unsigned)peer_id);
+                   service_id, peer_id);
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
@@ -93,13 +93,15 @@ static int disconnect_impl(potr_context *handle, potr_peer_id peer_id)
         if (peer == NULL)
         {
             cplat_local_lock_unlock(ctx->peers_mutex);
-            POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "potr_peer_disconnect: service_id=%" PRId64 " peer_id=%u not found",
-                       ctx->service.service_id, (unsigned)peer_id);
+            POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
+                       "potr_peer_disconnect: service_id=%" PRId64 " peer_id=%" PRIu64 " not found",
+                       ctx->service.service_id, peer_id);
             return POTR_ERR_NOT_FOUND;
         }
 
-        POTR_TRACE(CPLAT_TRACE_LEVEL_INFO, "potr_peer_disconnect: service_id=%" PRId64 " peer_id=%u disconnecting",
-                   ctx->service.service_id, (unsigned)peer_id);
+        POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
+                   "potr_peer_disconnect: service_id=%" PRId64 " peer_id=%" PRIu64 " disconnecting",
+                   ctx->service.service_id, peer_id);
 
         /* FIN を送信する。 */
         potr_internal_peer_send_fin(ctx, peer);

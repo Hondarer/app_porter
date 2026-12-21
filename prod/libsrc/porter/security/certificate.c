@@ -203,6 +203,7 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
     size_t wire_size;
     int key_pending = 0;
     int key_result = (int)POTR_TRACE_DISCARD_AUTHENTICATION;
+    int key_disconnect_service = 0;
 
     if (ctx == NULL || packet == NULL || wire_header == NULL || sender == NULL || path_idx < 0 ||
         path_idx >= ctx->n_path)
@@ -295,16 +296,45 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
     if (packet->flags & POTR_FLAG_KEY)
     {
         uint8_t key[POTR_CRYPTO_KEY_SIZE];
+        uint8_t derived_key[POTR_CRYPTO_KEY_SIZE];
 
         if (ctx->role == POTR_ROLE_RECEIVER && uses_group_key(ctx) && state->established && packet->seq_num == 0U &&
             packet->ack_num == 0U && matches_identity(state, packet) &&
-            potr_internal_packet_open(packet, wire_header, state->receive_key, key, sizeof(key)) == POTR_OK &&
-            packet->payload_size == POTR_CRYPTO_KEY_SIZE &&
-            potr_internal_replay_window_accept(&ctx->replay_window, packet) == POTR_OK)
+            potr_internal_auth_failure_is_stopped(&state->auth_failures) == 0)
         {
-            memcpy(ctx->group_key, key, sizeof(key));
-            ctx->group_key_known = 1;
-            key_result = (int)POTR_TRACE_RESULT_OK;
+            potr_internal_u128 expected = potr_internal_replay_window_expected(&ctx->replay_window, packet);
+            potr_internal_u128 full_counter =
+                potr_internal_u128_reconstruct(expected, packet->tx_counter_high, packet->tx_counter);
+            potr_internal_u128 generation = potr_internal_u128_key_generation(full_counter);
+            int auth_failed = 0;
+
+            if (potr_internal_cert_derive_session_key(state->receive_key, packet->service_id, packet->member_id,
+                                                      packet->session_tv_sec, packet->session_tv_nsec,
+                                                      packet->session_id, POTR_INTERNAL_PSK_DEST_UNICAST, 0U,
+                                                      generation, derived_key) == POTR_OK)
+            {
+                if (potr_internal_packet_open_ex(packet, wire_header, derived_key, key, sizeof(key), &auth_failed) ==
+                        POTR_OK &&
+                    packet->payload_size == POTR_CRYPTO_KEY_SIZE &&
+                    potr_internal_replay_window_accept_full(&ctx->replay_window, packet, full_counter) == POTR_OK)
+                {
+                    memcpy(ctx->group_key, key, sizeof(key));
+                    ctx->group_key_known = 1;
+                    potr_internal_auth_failure_init(&ctx->auth_failures, POTR_AUTH_FAIL_LIMIT_BASE);
+                    key_result = (int)POTR_TRACE_RESULT_OK;
+                }
+                else if (auth_failed != 0)
+                {
+                    if (potr_internal_auth_failure_record(&state->auth_failures, "cert", ctx->service.service_id) ==
+                        POTR_INTERNAL_AUTH_FAIL_STOPPED)
+                    {
+                        potr_internal_certificate_state_dispose(state);
+                        key_disconnect_service = 1;
+                    }
+                }
+            }
+
+            cplat_secure_zero(derived_key, sizeof(derived_key));
         }
 
         cplat_secure_zero(key, sizeof(key));
@@ -424,6 +454,11 @@ out_unlock:
     if (key_pending != 0)
     {
         potr_internal_trace_point_recv(ctx, path_idx, wire_header, wire_size, packet, sender, key_result);
+    }
+
+    if (key_disconnect_service != 0)
+    {
+        return POTR_ERR_DISCONNECTED;
     }
 
     return POTR_OK;
@@ -1033,6 +1068,7 @@ static int advance_session(potr_internal_certificate_state *state, const uint8_t
             memcpy(state->receive_key, client_key, sizeof(client_key));
         }
 
+        potr_internal_auth_failure_init(&state->auth_failures, POTR_AUTH_FAIL_LIMIT_BASE);
         state->established = 1;
     }
     else
@@ -1054,14 +1090,17 @@ static int send_record(potr_context *ctx, potr_internal_certificate_state *state
                        uint16_t flags, cplat_socket_watch *stream_watch, int stream_path_idx,
                        cplat_socket_wait_cancel *cancel, const cplat_monotonic_time *deadline)
 {
-    potr_internal_packet_session_hdr header;
+    potr_internal_packet_session_hdr header = {0};
     potr_packet packet;
     uint8_t *wire;
-    const uint8_t *key = NULL;
+    potr_internal_seal_key_spec key_spec;
+    const potr_internal_seal_key_spec *spec_ptr = NULL;
     size_t capacity = POTR_PACKET_HEADER_SIZE + ctx->global.max_payload;
     int ret;
     int i;
     potr_internal_tx_session *transmit = &ctx->tx_session;
+
+    memset(&key_spec, 0, sizeof(key_spec));
 
     if (ctx->is_multi_peer)
     {
@@ -1090,7 +1129,16 @@ static int send_record(potr_context *ctx, potr_internal_certificate_state *state
 
     if (flags == POTR_FLAG_KEY)
     {
-        key = state->send_key;
+        key_spec.kind = POTR_INTERNAL_SEAL_KEY_CERT;
+        key_spec.dest_kind = POTR_INTERNAL_PSK_DEST_UNICAST;
+        memcpy(key_spec.secret, state->send_key, POTR_CRYPTO_KEY_SIZE);
+        key_spec.service_id = header.service_id;
+        key_spec.sender_member_id = header.member_id;
+        key_spec.dest_member_id = 0U;
+        key_spec.session_tv_sec = header.session_tv_sec;
+        key_spec.session_tv_nsec = header.session_tv_nsec;
+        key_spec.session_id = header.session_id;
+        spec_ptr = &key_spec;
     }
 
     wire = (uint8_t *)cplat_malloc(capacity);
@@ -1110,7 +1158,7 @@ static int send_record(potr_context *ctx, potr_internal_certificate_state *state
             continue;
         }
 
-        ret = potr_internal_packet_seal(transmit, &packet, key, wire, &wire_size);
+        ret = potr_internal_packet_seal_derived(transmit, &packet, spec_ptr, wire, &wire_size);
         if (ret != POTR_OK)
         {
             if (ret == POTR_ERR_DISCONNECTED)
@@ -1179,6 +1227,7 @@ static int send_record(potr_context *ctx, potr_internal_certificate_state *state
         potr_internal_trace_point_send(ctx, i, &packet, wire, wire_size, &state->destination[i], send_result, 0);
     }
 
+    cplat_secure_zero(&key_spec, sizeof(key_spec));
     cplat_secure_zero(wire, capacity);
     cplat_free(wire);
 

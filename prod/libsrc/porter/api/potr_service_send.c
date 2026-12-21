@@ -59,20 +59,32 @@ static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *
                         uint16_t base_flags, int record_blocking);
 static int send_to_peers_nonblocking(potr_context *ctx, const potr_peer_id *ids, int n_ids, const uint8_t *ptr,
                                      size_t size, uint16_t base_flags);
-static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *data, size_t size, int flags);
+static void record_send_result(potr_send_results *results, size_t index, potr_peer_id peer_id, int code);
+static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *data, size_t size, int flags,
+                     potr_send_results *results);
 static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size, int flags,
-                          uint16_t base_flags);
+                          uint16_t base_flags, potr_send_results *results);
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_service_send(potr_context *handle, potr_peer_id peer_id, const void *data, size_t size, int flags)
+int potr_service_send(potr_context *handle, potr_peer_id peer_id, const void *data, size_t size, int flags,
+                      potr_send_results *results)
 {
     potr_context *ctx = NULL;
     int ret;
 
+    if (results != NULL)
+    {
+        results->total = 0U;
+        if (results->capacity > 0U && results->items == NULL)
+        {
+            return POTR_ERR_INVALID_ARGUMENT;
+        }
+    }
+
     if (handle == NULL)
     {
-        return send_impl(NULL, peer_id, data, size, flags);
+        return send_impl(NULL, peer_id, data, size, flags, results);
     }
 
     ret = potr_internal_handle_acquire(handle, &ctx);
@@ -81,10 +93,22 @@ int potr_service_send(potr_context *handle, potr_peer_id peer_id, const void *da
         return ret;
     }
 
-    ret = send_impl(ctx, peer_id, data, size, flags);
+    ret = send_impl(ctx, peer_id, data, size, flags, results);
     potr_internal_handle_release(ctx);
 
     return ret;
+}
+
+static void record_send_result(potr_send_results *results, size_t index, potr_peer_id peer_id, int code)
+{
+    if (results == NULL || results->items == NULL || index >= results->capacity)
+    {
+        return;
+    }
+
+    results->items[index].peer_id = peer_id;
+    results->items[index].result = code;
+    results->items[index]._pad = 0;
 }
 
 /*
@@ -316,8 +340,8 @@ static int wait_peer_sendable(potr_context *ctx, potr_peer_id peer_id, int block
             if (blocking == 0)
             {
                 POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
-                           "potr_service_send: service_id=%" PRId64 " peer_id=%u suppressed by flow control",
-                           ctx->service.service_id, (unsigned)peer_id);
+                           "potr_service_send: service_id=%" PRId64 " peer_id=%" PRIu64 " suppressed by flow control",
+                           ctx->service.service_id, peer_id);
                 return POTR_ERR_FULL;
             }
         }
@@ -462,7 +486,8 @@ static int send_to_peers_nonblocking(potr_context *ctx, const potr_peer_id *ids,
     return result;
 }
 
-static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *data, size_t size, int flags)
+static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *data, size_t size, int flags,
+                     potr_send_results *results)
 {
     potr_context *ctx = (potr_context *)handle;
     const uint8_t *ptr = (const uint8_t *)data;
@@ -487,8 +512,9 @@ static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *dat
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
-    POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "potr_service_send: service_id=%" PRId64 " peer_id=%u len=%zu flags=0x%x",
-               ctx->service.service_id, (unsigned)peer_id, size, (unsigned)flags);
+    POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
+               "potr_service_send: service_id=%" PRId64 " peer_id=%" PRIu64 " len=%zu flags=0x%x",
+               ctx->service.service_id, peer_id, size, (unsigned)flags);
 
     if (cplat_atomic_load_i32(&ctx->close_requested, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
     {
@@ -498,10 +524,22 @@ static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *dat
         return POTR_ERR_CANCELED;
     }
 
+    if (potr_internal_auth_failure_is_stopped(&ctx->auth_failures) != 0)
+    {
+        return POTR_ERR_DISCONNECTED;
+    }
+
     /* 片方向の受信専用サービスは送信キューを持たない。 */
     if (!type_allows_data_send(ctx->service.type, ctx->role))
     {
         return POTR_ERR_UNSUPPORTED;
+    }
+
+    /* 片方向 7 種では POTR_PEER_NA と POTR_PEER_ALL だけを受け付ける。 */
+    if (!is_bidirectional_type(ctx->service.type) && !is_group_type(ctx->service.type) && peer_id != POTR_PEER_NA &&
+        peer_id != POTR_PEER_ALL)
+    {
+        return POTR_ERR_INVALID_ARGUMENT;
     }
 
     if (ctx->service.auth == POTR_AUTH_CERT && !ctx->is_multi_peer)
@@ -603,7 +641,7 @@ static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *dat
         }
     }
 
-    result = route_and_send(ctx, peer_id, ptr, size, flags, base_flags);
+    result = route_and_send(ctx, peer_id, ptr, size, flags, base_flags, results);
 
     if (compress_buf != NULL)
     {
@@ -616,7 +654,7 @@ static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *dat
 
 /* 宛先を決めて送信キューへ登録する。N:1 では peer_id でピアを選び、1:1 では peer_id を無視する。 */
 static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size, int flags,
-                          uint16_t base_flags)
+                          uint16_t base_flags, potr_send_results *results)
 {
     /* N:1 モードでは、peer_id に基づいてルーティングする。 */
     if (ctx->is_multi_peer)
@@ -638,6 +676,9 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
             potr_peer_id *ids;
             int n_ids = 0;
             int i;
+            int first_err = POTR_OK;
+            int succeeded = 0;
+            int failed = 0;
             int result = POTR_OK;
 
             ids = (potr_peer_id *)cplat_malloc((size_t)ctx->max_peers * sizeof(potr_peer_id));
@@ -661,6 +702,11 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
 
             cplat_local_lock_unlock(ctx->peers_mutex);
 
+            if (results != NULL)
+            {
+                results->total = (size_t)n_ids;
+            }
+
             if (n_ids == 0)
             {
                 cplat_free(ids);
@@ -673,6 +719,11 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
             if (((unsigned)flags & POTR_SEND_BLOCKING) == 0U)
             {
                 result = send_to_peers_nonblocking(ctx, ids, n_ids, ptr, size, base_flags);
+                for (i = 0; i < n_ids; i++)
+                {
+                    record_send_result(results, (size_t)i, ids[i], result);
+                }
+
                 cplat_free(ids);
                 return result;
             }
@@ -681,11 +732,33 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
             {
                 int send_result = send_to_peer(ctx, ids[i], ptr, size, flags, base_flags, 1);
 
-                /* 最初の失敗を結果に残し、残りのピアへの登録は続ける。 */
-                if (result == POTR_OK && send_result != POTR_OK)
+                record_send_result(results, (size_t)i, ids[i], send_result);
+
+                if (send_result == POTR_OK)
                 {
-                    result = send_result;
+                    succeeded++;
                 }
+                else
+                {
+                    failed++;
+                    if (first_err == POTR_OK)
+                    {
+                        first_err = send_result;
+                    }
+                }
+            }
+
+            if (failed == 0)
+            {
+                result = POTR_OK;
+            }
+            else if (succeeded > 0)
+            {
+                result = POTR_ERR_PARTIAL;
+            }
+            else
+            {
+                result = first_err;
             }
 
             cplat_free(ids);
@@ -695,6 +768,13 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
         {
             /* 指定ピアへ送信する。存在確認と接続確認だけを mutex で保護し、送信は mutex の外で行う。 */
             int peer_alive;
+            int send_result;
+
+            if (results != NULL)
+            {
+                results->total = 1U;
+            }
+
             cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
 
             {
@@ -703,8 +783,9 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
                 {
                     cplat_local_lock_unlock(ctx->peers_mutex);
                     POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
-                               "potr_service_send: service_id=%" PRId64 " peer_id=%u not found",
-                               ctx->service.service_id, (unsigned)peer_id);
+                               "potr_service_send: service_id=%" PRId64 " peer_id=%" PRIu64 " not found",
+                               ctx->service.service_id, peer_id);
+                    record_send_result(results, 0U, peer_id, POTR_ERR_NOT_FOUND);
                     return POTR_ERR_NOT_FOUND;
                 }
 
@@ -716,12 +797,15 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
             if (!peer_alive)
             {
                 POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
-                           "potr_service_send: service_id=%" PRId64 " peer_id=%u N:1 not connected",
-                           ctx->service.service_id, (unsigned)peer_id);
+                           "potr_service_send: service_id=%" PRId64 " peer_id=%" PRIu64 " N:1 not connected",
+                           ctx->service.service_id, peer_id);
+                record_send_result(results, 0U, peer_id, POTR_ERR_DISCONNECTED);
                 return POTR_ERR_DISCONNECTED;
             }
 
-            return send_to_peer(ctx, peer_id, ptr, size, flags, base_flags, 0);
+            send_result = send_to_peer(ctx, peer_id, ptr, size, flags, base_flags, 0);
+            record_send_result(results, 0U, peer_id, send_result);
+            return send_result;
         }
     }
 

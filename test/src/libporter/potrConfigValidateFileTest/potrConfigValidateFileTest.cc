@@ -136,7 +136,7 @@ TEST(potrConfigValidateFileTest, checksArgumentsAndAllowsNullOptions)
     NiceMock<Mock_cplat> mock_cplat;
     size_t count = 99U;
     potr_config_validate_options bad_roles = {};
-    bad_roles.roles = 0x4U;
+    bad_roles.roles = 0x8U;
     potr_config_validate_options bad_reserved = {};
     bad_reserved.reserved = 1U;
 

@@ -61,7 +61,7 @@ class packetTest : public Test
         write_u16_be(buf, 30, 0U);
         write_u32_be(buf, 32, 0U);
         write_u32_be(buf, 36, protocol_version);
-        write_i64_be(buf, 40, 5678);
+        write_i64_be(buf, 88, 5678);
     }
 };
 
@@ -163,9 +163,9 @@ TEST_F(packetTest, wire_layout_matches_protocol)
     // Act
     size_t header_size = POTR_PACKET_HEADER_SIZE; // [手順] - 外側ヘッダーの長さを取得する。
     // Assert
-    EXPECT_EQ(88U, header_size);          // [確認_正常系] - ヘッダー長が 88 であること。
-    EXPECT_EQ(5U, POTR_PROTOCOL_VERSION); // [確認_正常系] - プロトコル版が 5 であること。
-    EXPECT_EQ(65419U, POTR_MAX_PAYLOAD);  // [確認_正常系] - 最大ペイロードが 65419 であること。
+    EXPECT_EQ(96U, header_size);          // [確認_正常系] - ヘッダー長が 96 であること。
+    EXPECT_EQ(6U, POTR_PROTOCOL_VERSION); // [確認_正常系] - プロトコル版が 6 であること。
+    EXPECT_EQ(65411U, POTR_MAX_PAYLOAD);  // [確認_正常系] - 最大ペイロードが 65411 であること。
     EXPECT_EQ(8U, POTR_MAX_PATH);         // [確認_正常系] - 最大経路数が 8 であること。
 }
 
@@ -191,7 +191,9 @@ TEST_F(packetTest, builds_zero_transmission_fields)
     // Assert
     EXPECT_EQ(POTR_OK, built);           // [確認_正常系] - build の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, decoded);         // [確認_正常系] - parse の戻り値が POTR_OK であること。
-    EXPECT_EQ(0U, parsed.tx_counter);    // [確認_正常系] - 送出通番が 0 であること。
+    EXPECT_EQ(0U, parsed.member_id);       // [確認_正常系] - メンバー ID が 0 であること。
+    EXPECT_EQ(0U, parsed.tx_counter_high); // [確認_正常系] - 送出番号上位 32 ビットが 0 であること。
+    EXPECT_EQ(0U, parsed.tx_counter);      // [確認_正常系] - 送出通番が 0 であること。
     EXPECT_EQ(0, parsed.tx_tv_sec);      // [確認_正常系] - 送出秒部が 0 であること。
     EXPECT_EQ(0, parsed.tx_tv_nsec);     // [確認_正常系] - 送出ナノ秒部が 0 であること。
     EXPECT_EQ(0U, parsed.time_state);    // [確認_正常系] - 時刻情報の状態が未設定であること。
@@ -208,26 +210,32 @@ TEST_F(packetTest, parses_transmission_fields_with_valid_state)
     potr_packet parsed = {};
     build_wire_packet(wire, POTR_PROTOCOL_VERSION);
     write_u32_be(wire, 32, POTR_TIME_STATE_TX_UTC_VALID | POTR_TIME_STATE_ELAPSED_VALID);
+    write_u32_be(wire, 40, 0x01020304U);
+    write_u32_be(wire, 44, 0x05060708U);
     write_i64_be(wire, 48, INT64_C(0x123456789ABCDEF));
     write_i64_be(wire, 56, -123456789);
     write_i64_be(wire, 64, 987654321);
     write_i64_be(wire, 72, INT64_C(0x23456789ABCDEF0));
     write_i64_be(wire, 80, 123456789);
+    write_i64_be(wire, 88, 5678);
     // [状態] - 送出 UTC 時刻と有限の経過時間を NBO で設定する。
     // Pre-Assert
     // Act
     int actual_ret = potr_internal_packet_parse(&parsed, wire, sizeof(wire));
-    // [手順] - 88 バイトのヘッダーを解析する。
+    // [手順] - 96 バイトのヘッダーを解析する。
     // Assert
     ASSERT_EQ(POTR_OK, actual_ret);                            // [確認_正常系] - 有効な時刻状態と数値欄を受理すること。
-    EXPECT_EQ(UINT64_C(0x123456789ABCDEF), parsed.tx_counter); // [確認_正常系] - 送出通番が復元されること。
+    EXPECT_EQ(0x01020304U, parsed.member_id);                  // [確認_正常系] - メンバー ID が復元されること。
+    EXPECT_EQ(0x05060708U, parsed.tx_counter_high);            // [確認_正常系] - 送出番号上位 32 ビットが復元されること。
+    EXPECT_EQ(UINT64_C(0x123456789ABCDEF), parsed.tx_counter); // [確認_正常系] - 送出番号下位 64 ビットが復元されること。
     EXPECT_EQ(-123456789, parsed.tx_tv_sec);                   // [確認_正常系] - 符号付きの送出秒部が復元されること。
     EXPECT_EQ(987654321, parsed.tx_tv_nsec);                   // [確認_正常系] - 送出ナノ秒部が復元されること。
     // [確認_正常系] - 時刻状態が復元されること。
     EXPECT_EQ(POTR_TIME_STATE_TX_UTC_VALID | POTR_TIME_STATE_ELAPSED_VALID, parsed.time_state);
     EXPECT_EQ(INT64_C(0x23456789ABCDEF0), parsed.elapsed_sec); // [確認_正常系] - 経過秒が復元されること。
     EXPECT_EQ(123456789, parsed.elapsed_nsec);                 // [確認_正常系] - 経過ナノ秒が復元されること。
-    EXPECT_EQ(wire + 88, parsed.payload); // [確認_正常系] - ペイロード位置がオフセット 88 であること。
+    EXPECT_EQ(5678, parsed.session_tv_nsec);                   // [確認_正常系] - セッション開始時刻ナノ秒部が復元されること。
+    EXPECT_EQ(wire + 96, parsed.payload); // [確認_正常系] - ペイロード位置がオフセット 96 であること。
 }
 
 // parse が、フロー制御パケットを持たない版 2 のパケットを拒否することの確認

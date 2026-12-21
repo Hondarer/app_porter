@@ -23,6 +23,11 @@
 
 #include "thread_recv_validate.h"
 
+static int is_cert_group_key_packet(const potr_context *ctx, const potr_packet *pkt);
+static potr_internal_u128 expected_counter_for_packet(potr_context *ctx, const potr_packet *pkt);
+static potr_internal_certificate_state *find_cert_state_locked(potr_context *ctx, const potr_packet *pkt,
+                                                                 potr_internal_receiver **receiver_out);
+
 /* Doxygen コメントは、宣言に記載 */
 
 int thread_recv_authenticate_packet(potr_context *ctx, potr_packet *pkt, const uint8_t *wire_hdr,
@@ -32,7 +37,12 @@ int thread_recv_authenticate_packet(potr_context *ctx, potr_packet *pkt, const u
     uint8_t *plaintext = ctx->recv_crypto_buf;
     size_t capacity = ctx->crypto_buf_size;
     const uint8_t *key = NULL;
+    uint8_t base_secret[POTR_CRYPTO_KEY_SIZE] = {0};
     uint8_t derived_key[POTR_CRYPTO_KEY_SIZE] = {0};
+    int auth_failed = 0;
+    int uses_cert_peer_secret = 0;
+    int uses_group_secret = 0;
+    int uses_psk_secret = 0;
     int ret;
 
     if (pkt->flags & (POTR_FLAG_HANDSHAKE | POTR_FLAG_KEY))
@@ -42,12 +52,74 @@ int thread_recv_authenticate_packet(potr_context *ctx, potr_packet *pkt, const u
 
     if (ctx->service.auth == POTR_AUTH_CERT)
     {
+        potr_internal_u128 expected;
+        potr_internal_u128 full_counter;
+        potr_internal_u128 generation;
+
         if (!(pkt->flags & POTR_FLAG_ENCRYPTED))
         {
             return POTR_ERR_PROTOCOL;
         }
 
-        ret = potr_internal_certificate_key(ctx, NULL, pkt, 0, derived_key);
+        uses_group_secret = is_cert_group_key_packet(ctx, pkt);
+        uses_cert_peer_secret = !uses_group_secret;
+
+        if (uses_group_secret)
+        {
+            if (potr_internal_auth_failure_is_stopped(&ctx->auth_failures) != 0)
+            {
+                return POTR_ERR_PROTOCOL;
+            }
+        }
+        else if (ctx->certificate_mutex != NULL && ctx->callback_mutex != NULL)
+        {
+            potr_internal_certificate_state *state;
+            int stopped = 0;
+
+            cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
+            cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
+            state = find_cert_state_locked(ctx, pkt, NULL);
+            if (state != NULL)
+            {
+                stopped = potr_internal_auth_failure_is_stopped(&state->auth_failures);
+            }
+
+            cplat_local_lock_unlock(ctx->callback_mutex);
+            cplat_local_lock_unlock(ctx->certificate_mutex);
+
+            if (stopped != 0)
+            {
+                return POTR_ERR_PROTOCOL;
+            }
+        }
+
+        ret = potr_internal_certificate_key(ctx, NULL, pkt, 0, base_secret);
+        if (ret != POTR_OK)
+        {
+            cplat_secure_zero(base_secret, sizeof(base_secret));
+            return ret;
+        }
+
+        /* 認証の前にヘッダーの 96 ビット番号から完全な番号を復元し、その世代の鍵を導出する。 */
+        expected = expected_counter_for_packet(ctx, pkt);
+        full_counter = potr_internal_u128_reconstruct(expected, pkt->tx_counter_high, pkt->tx_counter);
+        generation = potr_internal_u128_key_generation(full_counter);
+
+        if (uses_group_secret)
+        {
+            ret = potr_internal_group_derive_session_key(base_secret, pkt->service_id, pkt->member_id,
+                                                         pkt->session_tv_sec, pkt->session_tv_nsec, pkt->session_id,
+                                                         POTR_INTERNAL_PSK_DEST_SHARED, 0U, generation, derived_key);
+        }
+        else
+        {
+            ret = potr_internal_cert_derive_session_key(base_secret, pkt->service_id, pkt->member_id,
+                                                        pkt->session_tv_sec, pkt->session_tv_nsec, pkt->session_id,
+                                                        POTR_INTERNAL_PSK_DEST_UNICAST, 0U, generation, derived_key);
+        }
+
+        cplat_secure_zero(base_secret, sizeof(base_secret));
+
         if (ret != POTR_OK)
         {
             cplat_secure_zero(derived_key, sizeof(derived_key));
@@ -58,7 +130,33 @@ int thread_recv_authenticate_packet(potr_context *ctx, potr_packet *pkt, const u
     }
     else if (ctx->service.encrypt_enabled || (pkt->flags & POTR_FLAG_ENCRYPTED))
     {
-        key = ctx->service.encrypt_key;
+        potr_internal_psk_dest_kind dest_kind = potr_internal_psk_packet_dest(ctx->service.type, ctx->role, 0);
+        potr_internal_u128 expected;
+        potr_internal_u128 full_counter;
+        potr_internal_u128 generation;
+
+        uses_psk_secret = 1;
+
+        if (potr_internal_auth_failure_is_stopped(&ctx->auth_failures) != 0)
+        {
+            return POTR_ERR_PROTOCOL;
+        }
+
+        /* 認証の前にヘッダーの 96 ビット番号から完全な番号を復元し、その世代の鍵を導出する。 */
+        expected = expected_counter_for_packet(ctx, pkt);
+        full_counter = potr_internal_u128_reconstruct(expected, pkt->tx_counter_high, pkt->tx_counter);
+        generation = potr_internal_u128_key_generation(full_counter);
+
+        ret = potr_internal_psk_derive_session_key(ctx->service.encrypt_key, pkt->service_id, pkt->member_id,
+                                                   pkt->session_tv_sec, pkt->session_tv_nsec, pkt->session_id,
+                                                   dest_kind, 0U, generation, derived_key);
+        if (ret != POTR_OK)
+        {
+            cplat_secure_zero(derived_key, sizeof(derived_key));
+            return ret;
+        }
+
+        key = derived_key;
     }
 
     if (!(pkt->flags & (POTR_FLAG_DATA | POTR_FLAG_PING | POTR_FLAG_REPORT | POTR_FLAG_FLOW_CONTROL)))
@@ -67,8 +165,43 @@ int thread_recv_authenticate_packet(potr_context *ctx, potr_packet *pkt, const u
         capacity = sizeof(dummy);
     }
 
-    ret = potr_internal_packet_open(pkt, wire_hdr, key, plaintext, capacity);
+    ret = potr_internal_packet_open_ex(pkt, wire_hdr, key, plaintext, capacity, &auth_failed);
     cplat_secure_zero(derived_key, sizeof(derived_key));
+
+    if (auth_failed != 0)
+    {
+        if (uses_psk_secret)
+        {
+            (void)potr_internal_auth_failure_record(&ctx->auth_failures, "psk", ctx->service.service_id);
+        }
+        else if (uses_group_secret)
+        {
+            (void)potr_internal_auth_failure_record(&ctx->auth_failures, "group", ctx->service.service_id);
+        }
+        else if (uses_cert_peer_secret && ctx->certificate_mutex != NULL && ctx->callback_mutex != NULL)
+        {
+            potr_internal_receiver *receiver = NULL;
+            potr_internal_certificate_state *state;
+
+            cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
+            cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
+            state = find_cert_state_locked(ctx, pkt, &receiver);
+            if (state != NULL)
+            {
+                potr_internal_auth_fail_action action =
+                    potr_internal_auth_failure_record(&state->auth_failures, "cert", ctx->service.service_id);
+
+                if (action == POTR_INTERNAL_AUTH_FAIL_STOPPED && receiver != NULL)
+                {
+                    /* 片方向 UDP 送信側の受信者管理表は切断通知を持たないため、この場で鍵状態を破棄する。 */
+                    potr_internal_certificate_state_dispose(state);
+                }
+            }
+
+            cplat_local_lock_unlock(ctx->callback_mutex);
+            cplat_local_lock_unlock(ctx->certificate_mutex);
+        }
+    }
 
     if (ret != POTR_OK)
     {
@@ -97,8 +230,8 @@ int thread_recv_replay_packet(potr_internal_replay_window *window, const potr_pa
     ret = potr_internal_replay_window_accept(window, packet);
     if (ret != POTR_OK)
     {
-        POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "replay: dropping session=%u counter=%" PRIu64,
-                   (unsigned)packet->session_id, packet->tx_counter);
+        POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "replay: dropping session=%u counter_hi=%u counter=%" PRIu64,
+                   (unsigned)packet->session_id, (unsigned)packet->tx_counter_high, packet->tx_counter);
     }
 
     return ret;
@@ -213,4 +346,126 @@ int thread_recv_check_src_addr(const potr_context *ctx, const cplat_ipv4_endpoin
     }
 
     return 0;
+}
+
+static int is_cert_group_key_packet(const potr_context *ctx, const potr_packet *pkt)
+{
+    return type_uses_shared_destination(raw_base_type(ctx->service.type)) && ctx->role == POTR_ROLE_RECEIVER &&
+           (pkt->flags &
+            (POTR_FLAG_DATA | POTR_FLAG_PING | POTR_FLAG_REJECT | POTR_FLAG_FIN | POTR_FLAG_FLOW_CONTROL)) != 0U;
+}
+
+static potr_internal_u128 expected_counter_for_packet(potr_context *ctx, const potr_packet *pkt)
+{
+    potr_internal_u128 zero = {0U, 0U};
+
+    if (ctx->is_multi_peer && ctx->peers != NULL)
+    {
+        int i;
+
+        for (i = 0; i < ctx->max_peers; i++)
+        {
+            potr_internal_peer_context *peer = &ctx->peers[i];
+            cplat_utc_time pkt_ts;
+
+            if (!peer->active)
+            {
+                continue;
+            }
+
+            session_ts_from_hdr(pkt->session_tv_sec, pkt->session_tv_nsec, &pkt_ts);
+
+            if (peer->peer_session_id == pkt->session_id && session_ts_compare(&peer->peer_session_ts, &pkt_ts) == 0)
+            {
+                return potr_internal_replay_window_expected(&peer->replay_window, pkt);
+            }
+        }
+
+        return zero;
+    }
+
+    if (is_oneway_udp_sender(ctx->service.type, ctx->role))
+    {
+        potr_internal_u128 expected = zero;
+        potr_internal_receiver *receiver;
+
+        if (ctx->callback_mutex == NULL)
+        {
+            return zero;
+        }
+
+        cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
+
+        for (receiver = ctx->receivers; receiver != NULL; receiver = receiver->next)
+        {
+            if (receiver->session_id == pkt->session_id && receiver->session_tv_sec == pkt->session_tv_sec &&
+                receiver->session_tv_nsec == pkt->session_tv_nsec)
+            {
+                expected = potr_internal_replay_window_expected(&receiver->replay_window, pkt);
+                break;
+            }
+        }
+
+        cplat_local_lock_unlock(ctx->callback_mutex);
+        return expected;
+    }
+
+    return potr_internal_replay_window_expected(&ctx->replay_window, pkt);
+}
+
+static potr_internal_certificate_state *find_cert_state_locked(potr_context *ctx, const potr_packet *pkt,
+                                                                 potr_internal_receiver **receiver_out)
+{
+    if (receiver_out != NULL)
+    {
+        *receiver_out = NULL;
+    }
+
+    if (ctx->is_multi_peer && ctx->peers != NULL)
+    {
+        int i;
+
+        for (i = 0; i < ctx->max_peers; i++)
+        {
+            potr_internal_peer_context *peer = &ctx->peers[i];
+            cplat_utc_time pkt_ts;
+
+            if (!peer->active)
+            {
+                continue;
+            }
+
+            session_ts_from_hdr(pkt->session_tv_sec, pkt->session_tv_nsec, &pkt_ts);
+
+            if (peer->peer_session_id == pkt->session_id && session_ts_compare(&peer->peer_session_ts, &pkt_ts) == 0)
+            {
+                return &peer->certificate;
+            }
+        }
+
+        return NULL;
+    }
+
+    if (is_oneway_udp_sender(ctx->service.type, ctx->role))
+    {
+        potr_internal_receiver *receiver;
+
+        for (receiver = ctx->receivers; receiver != NULL; receiver = receiver->next)
+        {
+            if (receiver->session_id == pkt->session_id && receiver->session_tv_sec == pkt->session_tv_sec &&
+                receiver->session_tv_nsec == pkt->session_tv_nsec)
+            {
+                if (receiver_out != NULL)
+                {
+                    *receiver_out = receiver;
+                }
+
+                return &receiver->certificate;
+            }
+        }
+
+        return NULL;
+    }
+
+    return &ctx->certificate;
 }

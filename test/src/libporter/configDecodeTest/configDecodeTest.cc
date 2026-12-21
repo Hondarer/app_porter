@@ -608,12 +608,12 @@ TEST(configDecodeTest, reportsIntegerStringsOutOfRangeAndInvalid)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
-    // [状態] - 整数の項目に、下限より 1 小さい値 (window_size は 2 以上)、上限より 1 大きい値 (max_payload は 65419 以下)、
+    // [状態] - 整数の項目に、下限より 1 小さい値 (window_size は 2 以上)、上限より 1 大きい値 (max_payload は 65411 以下)、
     //          uint32_t を超える値、数値の後に文字が続く値を、文字列で指定した設定を用意する。
     const std::string json = "{"
                              "\"global\":{"
                              "  \"window_size\": \"1\","
-                             "  \"max_payload\": \"65420\","
+                             "  \"max_payload\": \"65412\","
                              "  \"send_queue_depth\": \"4294967296\","
                              "  \"max_message_size\": \"12x\""
                              "}"
@@ -636,7 +636,7 @@ TEST(configDecodeTest, reportsIntegerStringsOutOfRangeAndInvalid)
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
     // [確認_異常系] - 下限より 1 小さい "1" が、"/global/window_size" の OUT_OF_RANGE として報告されること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/window_size"));
-    // [確認_異常系] - 上限より 1 大きい "65420" が、"/global/max_payload" の OUT_OF_RANGE として報告されること。
+    // [確認_異常系] - 上限より 1 大きい "65412" が、"/global/max_payload" の OUT_OF_RANGE として報告されること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/max_payload"));
     // [確認_異常系] - uint32_t を超える "4294967296" が、"/global/send_queue_depth" の OUT_OF_RANGE として報告されること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/send_queue_depth"));
@@ -784,10 +784,10 @@ TEST(configDecodeTest, validatesServiceKeysTypeMatrixAuthAndKeySecrecy)
     // [確認_正常系] - 誤りのある項目は除外し、有効な pinned_certs/0 のみが on_auth_file へ渡ること。
     EXPECT_EQ("/services/1003/pinned_certs/0", cap.auth_key_paths[0]);
 
-    // 2) 全 33 service 固定キーに対する型誤り・63 byte 長さ受理の確認
+    // 2) 全 35 service 固定キーに対する型誤り・63 byte 長さ受理の確認
     size_t scount = 0U;
     const potr_internal_config_field_spec *stab = potr_internal_config_schema_service_table(&scount);
-    ASSERT_EQ(33U, scount); // [確認_正常系] - scount が 33 であること。
+    ASSERT_EQ(35U, scount); // [確認_正常系] - scount が 35 であること。
     for (size_t i = 0U; i < scount; i++)
     {
         const potr_internal_config_field_spec *spec = &stab[i];

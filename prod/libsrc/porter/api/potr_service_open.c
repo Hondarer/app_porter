@@ -42,6 +42,7 @@
 #include <porter/infra/potr_trace.h>
 #include <porter/infra/potr_result.h>
 #include <porter/protocol/config_check.h>
+#include <porter/protocol/config_member.h>
 #include <porter/protocol/config_report.h>
 #include <porter/trace/trace_recorder.h>
 #include "api_open_internal.h"
@@ -81,30 +82,35 @@ static_assert(POTR_MAX_PATH <= 8U, "porter: POTR_MAX_PATH must fit in the uint8_
 
 static int generate_session(potr_context *ctx);
 static void ctx_cleanup(potr_context *ctx);
-static int open_validate_callback(const potr_context *ctx, potr_role role, potr_recv_fn callback);
+static int open_validate_callback(const potr_context *ctx, potr_role role, uint32_t member_id, potr_recv_fn callback);
 static void normalize_and_resolve_health(potr_context *ctx);
 static int alloc_context_buffers(potr_context *ctx);
 static int start_threads_tcp(potr_context *ctx, potr_role role);
 static int start_threads_udp(potr_context *ctx, potr_role role);
 static int validate_trace_config_path(const char *trace_config_path);
 static int open_service_impl(const potr_global_config *global, const potr_service_def *service, potr_role role,
+                             uint32_t member_id, const char *const *bind_addrs, size_t bind_addr_count,
                              potr_recv_fn callback, potr_context **handle, const char *trace_config_path,
                              int check_config);
 
 /* Doxygen コメントは、宣言に記載 */
 
 int api_service_open_validated(const potr_global_config *global, const potr_service_def *service, potr_role role,
+                               uint32_t member_id, const char *const *bind_addrs, size_t bind_addr_count,
                                potr_recv_fn callback, potr_context **handle, const char *trace_config_path)
 {
-    return open_service_impl(global, service, role, callback, handle, trace_config_path, 0);
+    return open_service_impl(global, service, role, member_id, bind_addrs, bind_addr_count, callback, handle,
+                             trace_config_path, 0);
 }
 
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_service_open(const potr_global_config *global, const potr_service_def *service, potr_role role,
-                      potr_recv_fn callback, potr_context **handle, const char *trace_config_path)
+                      uint32_t member_id, const char *const *bind_addrs, size_t bind_addr_count, potr_recv_fn callback,
+                      potr_context **handle, const char *trace_config_path)
 {
-    return open_service_impl(global, service, role, callback, handle, trace_config_path, 1);
+    return open_service_impl(global, service, role, member_id, bind_addrs, bind_addr_count, callback, handle,
+                             trace_config_path, 1);
 }
 
 /*
@@ -155,27 +161,19 @@ static void ctx_cleanup(potr_context *ctx)
  * callback と role・通信種別の整合性を検証する。ctx->service の確定後に呼び出す。
  * 整合するときは POTR_OK を返し、不正なときは POTR_ERR_INVALID_ARGUMENT を返す。
  */
-static int open_validate_callback(const potr_context *ctx, potr_role role, potr_recv_fn callback)
+static int open_validate_callback(const potr_context *ctx, potr_role role, uint32_t member_id, potr_recv_fn callback)
 {
-    if (role == POTR_ROLE_SENDER && callback != NULL && !is_bidirectional_pair_type(ctx->service.type))
+    int ret = potr_internal_validate_role_member_callback(ctx->service.type, role, member_id, callback);
+
+    if (ret != POTR_OK)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
-                   "potr_service_open: service_id=%" PRId64 " SENDER role must not have callback"
-                   " (type=%d)",
-                   ctx->service.service_id, (int)ctx->service.type);
-        return POTR_ERR_INVALID_ARGUMENT;
+                   "potr_service_open: service_id=%" PRId64 " invalid role/member_id/callback combination"
+                   " (type=%d role=%d member_id=%u)",
+                   ctx->service.service_id, (int)ctx->service.type, (int)role, (unsigned)member_id);
     }
 
-    if (role == POTR_ROLE_SENDER && callback == NULL && is_bidirectional_pair_type(ctx->service.type))
-    {
-        POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
-                   "potr_service_open: service_id=%" PRId64 " bidirectional SENDER role requires callback"
-                   " (type=%d)",
-                   ctx->service.service_id, (int)ctx->service.type);
-        return POTR_ERR_INVALID_ARGUMENT;
-    }
-
-    return POTR_OK;
+    return ret;
 }
 
 /*
@@ -482,6 +480,7 @@ static int validate_trace_config_path(const char *trace_config_path)
 }
 
 static int open_service_impl(const potr_global_config *global, const potr_service_def *service, potr_role role,
+                             uint32_t member_id, const char *const *bind_addrs, size_t bind_addr_count,
                              potr_recv_fn callback, potr_context **handle, const char *trace_config_path,
                              int check_config)
 {
@@ -513,14 +512,15 @@ static int open_service_impl(const potr_global_config *global, const potr_servic
      * POTR_TYPE_UNICAST_BIDIR と POTR_TYPE_TCP_BIDIR の SENDER は callback が必須であるため、
      * 通信種別が必要になる。
      */
-    if (role == POTR_ROLE_RECEIVER && callback == NULL)
+    if ((role == POTR_ROLE_RECEIVER || role == POTR_ROLE_MEMBER) && callback == NULL)
     {
-        POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "potr_service_open: service_id=%" PRId64 " RECEIVER role requires callback",
+        POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
+                   "potr_service_open: service_id=%" PRId64 " RECEIVER/MEMBER role requires callback",
                    service->service_id);
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
-    if (role != POTR_ROLE_SENDER && role != POTR_ROLE_RECEIVER)
+    if (role != POTR_ROLE_SENDER && role != POTR_ROLE_RECEIVER && role != POTR_ROLE_MEMBER)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "potr_service_open: service_id=%" PRId64 " unknown role=%d",
                    service->service_id, (int)role);
@@ -557,8 +557,12 @@ static int open_service_impl(const potr_global_config *global, const potr_servic
     memcpy(&ctx->service, service, sizeof(potr_service_def));
     ctx->role = role;
 
-    /* 型が確定した後に、SENDER と callback の整合性と設定値を検証する。 */
-    result = open_validate_callback(ctx, role, callback);
+    /* 型が確定した後に、role/member_id/callback/bind_addrs の整合性と設定値を検証する。 */
+    result = open_validate_callback(ctx, role, member_id, callback);
+    if (result == POTR_OK)
+    {
+        result = potr_internal_bind_addrs_validate(&ctx->service, member_id, bind_addrs, bind_addr_count);
+    }
     if (result == POTR_OK && check_config != 0)
     {
         if (ctx->service.type < POTR_TYPE_UNICAST_RAW || ctx->service.type > POTR_TYPE_TCP_BIDIR)
@@ -578,6 +582,30 @@ static int open_service_impl(const potr_global_config *global, const potr_servic
         normalize_and_resolve_health(ctx);
         result = potr_internal_flow_control_resolve(&ctx->service, &ctx->global, role, &ctx->health_interval,
                                                     &ctx->flow_control_config);
+    }
+
+    if (result == POTR_OK)
+    {
+        if (ctx->service.auth == POTR_AUTH_PSK && ctx->service.encrypt_enabled != 0)
+        {
+            uint64_t stations = 0U;
+            uint64_t threshold = 0U;
+
+            result = potr_internal_auth_failure_service_stations(&ctx->service, ctx->service.max_peers, &stations);
+            if (result == POTR_OK)
+            {
+                result = potr_internal_auth_failure_threshold(stations, &threshold);
+            }
+
+            if (result == POTR_OK)
+            {
+                potr_internal_auth_failure_init(&ctx->auth_failures, threshold);
+            }
+        }
+        else if (ctx->service.auth == POTR_AUTH_CERT && type_uses_shared_destination(raw_base_type(ctx->service.type)))
+        {
+            potr_internal_auth_failure_init(&ctx->auth_failures, POTR_AUTH_FAIL_LIMIT_BASE);
+        }
     }
 
     if (result != POTR_OK)
@@ -707,9 +735,13 @@ static int open_service_impl(const potr_global_config *global, const potr_servic
         {
             role_str = "SENDER";
         }
-        else
+        else if (role == POTR_ROLE_RECEIVER)
         {
             role_str = "RECEIVER";
+        }
+        else
+        {
+            role_str = "MEMBER";
         }
 
         if (ctx->service.encrypt_enabled)

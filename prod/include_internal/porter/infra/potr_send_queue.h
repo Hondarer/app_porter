@@ -55,6 +55,7 @@ typedef struct potr_internal_payload_elem
     potr_peer_id peer_id; /**< 送信先ピア識別子 (N:1 モード用。1:1 モードでは 0)。 */
     uint16_t flags;       /**< ペイロード エレメント フラグ (MORE_FRAG, COMPRESSED など)。 */
     uint16_t payload_size; /**< ペイロード長 [byte]。 */
+    uint32_t _pad_payload; /**< 8 [byte] アラインメント用の明示パディングです。 */
     uint8_t *payload;     /**< ペイロード データへのポインター (プール スロット内を指す)。 */
 } potr_internal_payload_elem;
 

@@ -189,7 +189,7 @@ int thread_recv_report_on_data_accepted(potr_context *ctx, cplat_monotonic_time 
 static int send_report(potr_context *ctx)
 {
     potr_packet packet;
-    potr_internal_packet_session_hdr shdr;
+    potr_internal_packet_session_hdr shdr = {0};
     uint8_t states[POTR_MAX_PATH];
     int ret;
     int i;

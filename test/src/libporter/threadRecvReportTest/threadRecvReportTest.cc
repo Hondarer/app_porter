@@ -191,13 +191,21 @@ TEST(threadRecvReportTest, encrypted_report_at_each_deadline_on_all_paths)
     {
         potr_packet packet = {};
         uint8_t plaintext[POTR_MAX_PATH] = {};
+        uint8_t derived_key[POTR_CRYPTO_KEY_SIZE] = {};
         // [確認_正常系 回数=4] - REPORT のワイヤーを解析できること。
         ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&packet, emitted[i].data(), emitted[i].size()));
         // [確認_正常系 回数=4] - REPORT を暗号化していること。
         EXPECT_EQ(POTR_FLAG_REPORT | POTR_FLAG_ENCRYPTED, packet.flags);
-        // [確認_正常系 回数=4] - REPORT のペイロードを開封できること。
-        ASSERT_EQ(POTR_OK, potr_internal_packet_open(&packet, emitted[i].data(), ctx.service.encrypt_key, plaintext,
-                                                     sizeof(plaintext)));
+        const potr_internal_u128 full_counter = {packet.tx_counter_high, packet.tx_counter};
+        const potr_internal_u128 gen = potr_internal_u128_key_generation(full_counter);
+        // [状態確認 回数=4] - PSK セッション世代鍵を導出できること。
+        ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(ctx.service.encrypt_key, packet.service_id,
+                                                                packet.member_id, packet.session_tv_sec,
+                                                                packet.session_tv_nsec, packet.session_id,
+                                                                POTR_INTERNAL_PSK_DEST_UNICAST, 0U, gen, derived_key));
+        // [確認_正常系 回数=4] - REPORT のペイロードを導出した世代鍵で開封できること。
+        ASSERT_EQ(POTR_OK,
+                  potr_internal_packet_open(&packet, emitted[i].data(), derived_key, plaintext, sizeof(plaintext)));
         EXPECT_EQ(123U, packet.session_id);           // [確認_正常系 回数=4] - 受信者自身のセッション識別子を使うこと。
         EXPECT_EQ(0U, packet.seq_num);                // [確認_正常系 回数=4] - 通番を 0 とすること。
         EXPECT_EQ(0U, packet.ack_num);                // [確認_正常系 回数=4] - 確認通番を 0 とすること。

@@ -45,10 +45,10 @@ class PotrServiceOpenFromConfigTest : public Test
                     opened_paths.push_back(path);
                     return delegate_real_cplat_fopen(real_config_path.c_str(), modes, detail);
                 });
-        ON_CALL(mock_porter, api_service_open_validated(_, _, _, _, _, _))
+        ON_CALL(mock_porter, api_service_open_validated(_, _, _, _, _, _, _, _, _))
             .WillByDefault(
-                [this](const potr_global_config *, const potr_service_def *service, potr_role, potr_recv_fn,
-                       potr_context **, const char *trace_config_path)
+                [this](const potr_global_config *, const potr_service_def *service, potr_role, uint32_t,
+                       const char *const *, size_t, potr_recv_fn, potr_context **, const char *trace_config_path)
                 {
                     open_calls++;
                     opened_service_id = service->service_id;
@@ -72,7 +72,8 @@ class PotrServiceOpenFromConfigTest : public Test
 
     int open(const std::string &config_path)
     {
-        return potr_service_open_from_config(config_path.c_str(), kServiceId, POTR_ROLE_SENDER, nullptr, &handle);
+        return potr_service_open_from_config(config_path.c_str(), kServiceId, POTR_ROLE_SENDER, 0U, nullptr, 0U,
+                                             nullptr, &handle);
     }
 
     /* 終端を含めない長さが len で、末尾が suffix のパスを作る。 */

@@ -55,7 +55,8 @@ TEST(potrTcpControlTest, tcp_locks_cover_fin_and_fin_ack)
             }); // [状態] - ロック解除を記録する。
     potr_internal_tx_session_init(&ctx.tx_session);
     // [状態] - 共有の送信セッションで通番 3 までを使用済みにする。
-    cplat_atomic_store_u64(&ctx.tx_session.next_counter, 4U, CPLAT_MEMORY_ORDER_RELAXED);
+    ctx.tx_session.next_counter_hi = 0U;
+    ctx.tx_session.next_counter_lo = 4U;
     // Pre-Assert
     // [Pre-Assert確認_正常系] - FIN、FIN_ACK をそれぞれ 2 経路で暗号化すること。
     // [Pre-Assert手順] - ロック保持を確認して暗号化へ委譲する。

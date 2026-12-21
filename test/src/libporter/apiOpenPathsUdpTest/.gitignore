@@ -1,5 +1,6 @@
 /api_open_paths_udp.c
 /config_check.c
+/config_member.c
 /config_report.c
 /config_schema.c
 /potr_result.c

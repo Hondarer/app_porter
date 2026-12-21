@@ -351,7 +351,7 @@ TEST(configFileLoadTest, parityWithOpenAndConcurrentValidateAndListIds)
     }
     potr_context *handle = nullptr;
     int ret_open = potr_service_open_from_config(
-        path.c_str(), 1002, POTR_ROLE_SENDER, nullptr,
+        path.c_str(), 1002, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr,
         &handle); // [手順] - サービス 1002 を指定して potr_service_open_from_config() を呼び出す。
     if (tracer != nullptr && hook != nullptr)
     {

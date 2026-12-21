@@ -111,6 +111,7 @@ typedef struct potr_internal_deferred_entry
     potr_peer_id peer_id;                      /**< 宛先のピア識別子。 */
     uint16_t flags;                            /**< ペイロード エレメント フラグ。 */
     uint16_t payload_size;                     /**< ペイロード長 [byte]。 */
+    uint32_t _pad_payload_size;                /**< 8 [byte] アラインメント用の明示パディングです。 */
 } potr_internal_deferred_entry;
 
 static int should_track_valid_data_send_time(const potr_context *ctx);
@@ -482,7 +483,7 @@ static int tcp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
                              const size_t *payload_lens, size_t n_packets)
 {
     potr_packet packets[POTR_SEND_BATCH_MAX_PACKETS];
-    potr_internal_packet_session_hdr shdr;
+    potr_internal_packet_session_hdr shdr = {0};
     potr_internal_path_group_result selection;
     uint32_t seq;
     size_t i;
@@ -621,7 +622,7 @@ static int udp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
                              const size_t *payload_lens, size_t n_packets)
 {
     potr_packet packets[POTR_SEND_BATCH_MAX_PACKETS];
-    potr_internal_packet_session_hdr shdr;
+    potr_internal_packet_session_hdr shdr = {0};
     potr_internal_path_group_result selection;
     uint32_t seq;
     size_t k;
@@ -857,7 +858,7 @@ static void udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context
                                    size_t payload_stride, const size_t *payload_lens, size_t n_packets)
 {
     potr_packet packets[POTR_SEND_BATCH_MAX_PACKETS];
-    potr_internal_packet_session_hdr shdr;
+    potr_internal_packet_session_hdr shdr = {0};
     uint32_t seq;
     size_t k;
     int window_pending = 1;
@@ -1082,8 +1083,8 @@ static void send_packed_peer_mode(potr_context *ctx, potr_internal_payload_elem 
     else
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
-                   "sender[service_id=%" PRId64 "]: peer=%u disconnected before flush, %d elem(s) dropped",
-                   ctx->service.service_id, (unsigned)target_peer_id, n_dequeued);
+                   "sender[service_id=%" PRId64 "]: peer=%" PRIu64 " disconnected before flush, %d elem(s) dropped",
+                   ctx->service.service_id, target_peer_id, n_dequeued);
     }
 
     cplat_local_lock_unlock(ctx->peers_mutex);
@@ -1273,8 +1274,9 @@ static int defer_entry_if_blocked(potr_context *ctx, const potr_internal_payload
     if (node == NULL)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
-                   "sender[service_id=%" PRId64 "]: peer=%u failed to hold suppressed entry (out of memory)",
-                   ctx->service.service_id, (unsigned)entry->peer_id);
+                   "sender[service_id=%" PRId64 "]: peer=%" PRIu64
+                   " failed to hold suppressed entry (out of memory)",
+                   ctx->service.service_id, entry->peer_id);
         potr_internal_send_queue_complete_failed(&ctx->send_queue, POTR_ERR_OUT_OF_MEMORY);
         return 1;
     }

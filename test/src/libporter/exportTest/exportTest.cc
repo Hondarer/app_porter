@@ -16,12 +16,14 @@
 #define POTR_EXPORT_FUNCTION_TABLE(EXPORT_ENTRY) \
     EXPORT_ENTRY(potr_service_open, \
                  int(POTR_API *)(const potr_global_config *global, const potr_service_def *service, potr_role role, \
+                                 uint32_t member_id, const char *const *bind_addrs, size_t bind_addr_count, \
                                  potr_recv_fn callback, potr_context **handle, const char *trace_config_path)) \
     EXPORT_ENTRY(potr_service_open_from_config, \
-                 int(POTR_API *)(const char *config_path, int64_t service_id, potr_role role, potr_recv_fn callback, \
+                 int(POTR_API *)(const char *config_path, int64_t service_id, potr_role role, uint32_t member_id, \
+                                 const char *const *bind_addrs, size_t bind_addr_count, potr_recv_fn callback, \
                                  potr_context **handle)) \
     EXPORT_ENTRY(potr_service_send, int(POTR_API *)(potr_context * handle, potr_peer_id peer_id, const void *data, \
-                                                    size_t size, int flags)) \
+                                                    size_t size, int flags, potr_send_results *results)) \
     EXPORT_ENTRY(potr_peer_disconnect, int(POTR_API *)(potr_context * handle, potr_peer_id peer_id)) \
     EXPORT_ENTRY(potr_service_close, int(POTR_API *)(potr_context * handle)) \
     EXPORT_ENTRY(potr_tracer_get, cplat_tracer *(POTR_API *)(void)) \
@@ -36,7 +38,16 @@
     EXPORT_ENTRY(potr_trace_config_path_free, void(POTR_API *)(char *trace_config_path)) \
     EXPORT_ENTRY(potr_trace_config_validate_file, \
                  int(POTR_API *)(const char *trace_config_path, const potr_config_validate_options *options, \
-                                 size_t *issue_count))
+                                 size_t *issue_count)) \
+    EXPORT_ENTRY(potr_member_id_resolve, int(POTR_API *)(const potr_service_def *service, uint32_t *member_id_out)) \
+    EXPORT_ENTRY(potr_member_id_resolve_from_config, \
+                 int(POTR_API *)(const char *config_path, int64_t service_id, uint32_t *member_id_out)) \
+    EXPORT_ENTRY(potr_peer_find_by_member, \
+                 int(POTR_API *)(potr_context * handle, uint32_t member_id, potr_peer_id *peer_id_out)) \
+    EXPORT_ENTRY(potr_peer_find_by_address, \
+                 int(POTR_API *)(potr_context * handle, const char *address, potr_peer_id *peer_id_out)) \
+    EXPORT_ENTRY(potr_peer_get_info, \
+                 int(POTR_API *)(potr_context * handle, potr_peer_id peer_id, potr_peer_info *info_out))
 
 // libporter が公開エクスポートすべき変数の一覧。
 // 現時点ではエントリなし (公開ヘッダーに dllexport 付きの変数エクスポートが存在しないため)。

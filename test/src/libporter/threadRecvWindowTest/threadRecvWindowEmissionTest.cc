@@ -79,7 +79,8 @@ TEST(threadRecvWindowEmissionTest, udp_ping_and_retransmissions_are_sealed_indep
             }); // [状態] - 各送出の実時刻を進める。
     potr_internal_tx_session_init(&ctx.tx_session);
     // [状態] - 共有の送信セッションで通番 1 までを使用済みにする。
-    cplat_atomic_store_u64(&ctx.tx_session.next_counter, 2U, CPLAT_MEMORY_ORDER_RELAXED);
+    ctx.tx_session.next_counter_hi = 0U;
+    ctx.tx_session.next_counter_lo = 2U;
     monotonic += 400; // DATA の送出後から時計を再開する。
     seconds += 2;
     // Pre-Assert
@@ -196,7 +197,8 @@ TEST(threadRecvWindowEmissionTest, selected_retransmission_and_all_control_paths
     ctx.started_at = cplat_monotonic_time{1, 0};
     potr_internal_tx_session_init(&ctx.tx_session);
     // [状態] - 共有の送信セッションで通番 0 までを使用済みにする。
-    cplat_atomic_store_u64(&ctx.tx_session.next_counter, 1U, CPLAT_MEMORY_ORDER_RELAXED);
+    ctx.tx_session.next_counter_hi = 0U;
+    ctx.tx_session.next_counter_lo = 1U;
     potr_packet ping = {};
     potr_packet fin = {};
     potr_internal_packet_session_hdr identity = {};

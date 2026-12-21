@@ -74,6 +74,7 @@ typedef struct flow_account
     uint64_t last_try_epoch;   /**< 順番の許可の走査で送出を試した世代番号。同一走査での再試行を防ぐ。 */
     cplat_utc_time session_ts; /**< 相手のセッション開始時刻。 */
     uint32_t session_id;       /**< 相手のセッション識別子。 */
+    uint32_t _pad_peer_id;     /**< 8 [byte] アラインメント用の明示パディングです。 */
     potr_peer_id peer_id;      /**< 相手のピア識別子 (N:1 モード以外では POTR_PEER_NA)。 */
     int requesting;            /**< 抑制を要求中か (1: 要求中, 0: 要求なし)。 */
     int refused;               /**< 容量超過で切断し、受信を再開しない状態か (1: 再開しない)。 */
@@ -486,9 +487,9 @@ int potr_internal_flow_control_admit(potr_context *ctx, potr_peer_id peer_id, ui
         if (account->refused == 0)
         {
             POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
-                       "flow_control[service_id=%" PRId64 "]: peer=%u capacity exceeded"
+                       "flow_control[service_id=%" PRId64 "]: peer=%" PRIu64 " capacity exceeded"
                        " (occupancy=%" PRIu64 " len=%zu capacity=%" PRIu64 "), disconnecting",
-                       ctx->service.service_id, (unsigned)peer_id, account->occupancy, size, fc->capacity);
+                       ctx->service.service_id, peer_id, account->occupancy, size, fc->capacity);
         }
 
         account->refused = 1;
@@ -516,8 +517,9 @@ int potr_internal_flow_control_admit(potr_context *ctx, potr_peer_id peer_id, ui
         {
             start_request(ctx, fc, account, now);
             POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
-                       "flow_control[service_id=%" PRId64 "]: peer=%u requested suppression (occupancy=%" PRIu64 ")",
-                       ctx->service.service_id, (unsigned)peer_id, account->occupancy);
+                       "flow_control[service_id=%" PRId64 "]: peer=%" PRIu64
+                       " requested suppression (occupancy=%" PRIu64 ")",
+                       ctx->service.service_id, peer_id, account->occupancy);
         }
     }
 
@@ -671,9 +673,10 @@ void potr_internal_flow_control_on_received(potr_context *ctx, potr_peer_id peer
                                   has_now != 0 ? potr_internal_optional_monotonic_time_some(now)
                                                : potr_internal_optional_monotonic_time_none());
                     POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
-                               "flow_control[service_id=%" PRId64 "]: peer=%u requested suppression at send limit"
+                               "flow_control[service_id=%" PRId64 "]: peer=%" PRIu64
+                               " requested suppression at send limit"
                                " (occupancy=%" PRIu64 ")",
-                               ctx->service.service_id, (unsigned)account->peer_id, account->occupancy);
+                               ctx->service.service_id, account->peer_id, account->occupancy);
                 }
 
                 (void)dispatch_turn_grants(ctx, fc, POTR_PEER_NA, now, has_now);
@@ -774,16 +777,16 @@ void potr_internal_flow_control_release(potr_context *ctx, potr_peer_id peer_id,
                 }
 
                 POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
-                           "flow_control[service_id=%" PRId64 "]: peer=%u resumed (occupancy=%" PRIu64 ")",
-                           ctx->service.service_id, (unsigned)peer_id, account->occupancy);
+                           "flow_control[service_id=%" PRId64 "]: peer=%" PRIu64 " resumed (occupancy=%" PRIu64 ")",
+                           ctx->service.service_id, peer_id, account->occupancy);
             }
 
             if (account->refused != 0)
             {
                 account->refused = 0;
                 POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
-                           "flow_control[service_id=%" PRId64 "]: peer=%u accepts reception again",
-                           ctx->service.service_id, (unsigned)peer_id);
+                           "flow_control[service_id=%" PRId64 "]: peer=%" PRIu64 " accepts reception again",
+                           ctx->service.service_id, peer_id);
             }
         }
 
@@ -1163,7 +1166,7 @@ void potr_internal_flow_control_on_packet(potr_context *ctx, struct potr_interna
 void potr_internal_flow_control_send_query(potr_context *ctx, struct potr_internal_peer_context *peer)
 {
     potr_packet packet;
-    potr_internal_packet_session_hdr shdr;
+    potr_internal_packet_session_hdr shdr = {0};
     uint8_t payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE];
     uint8_t wire[FLOW_CONTROL_WIRE_SIZE];
     potr_internal_tx_session *session;
@@ -2626,7 +2629,7 @@ static int send_state(potr_context *ctx, struct potr_internal_flow_control *fc, 
                       potr_flow_control_state state, uint32_t send_limit)
 {
     potr_packet packet;
-    potr_internal_packet_session_hdr shdr;
+    potr_internal_packet_session_hdr shdr = {0};
     uint8_t payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE];
     uint8_t wire[FLOW_CONTROL_WIRE_SIZE];
     potr_internal_tx_session *session = &ctx->tx_session;
@@ -3271,9 +3274,9 @@ static void judge_progress(potr_context *ctx, struct potr_internal_flow_control 
 
             start_request(ctx, fc, account, now);
             POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
-                       "flow_control[service_id=%" PRId64 "]: peer=%u requested suppression at send limit"
+                       "flow_control[service_id=%" PRId64 "]: peer=%" PRIu64 " requested suppression at send limit"
                        " (occupancy=%" PRIu64 ")",
-                       ctx->service.service_id, (unsigned)account->peer_id, account->occupancy);
+                       ctx->service.service_id, account->peer_id, account->occupancy);
         }
         else
         {
@@ -3350,7 +3353,7 @@ static void on_monitor_list(potr_context *ctx, const potr_packet *pkt)
 {
     struct potr_internal_flow_control *fc = ctx->flow_control;
     flow_account *account;
-    potr_internal_packet_session_hdr own;
+    potr_internal_packet_session_hdr own = {0};
     cplat_utc_time sender_ts;
     cplat_monotonic_time now;
     size_t count = 0U;
@@ -3585,7 +3588,7 @@ static cplat_monotonic_time later_monotonic_time(cplat_monotonic_time first, cpl
  */
 static void send_monitor_list(potr_context *ctx, const potr_internal_packet_session_hdr *list, size_t count)
 {
-    potr_internal_packet_session_hdr shdr;
+    potr_internal_packet_session_hdr shdr = {0};
     uint8_t payload[POTR_FLOW_CONTROL_MONITOR_PAYLOAD_MAX];
     potr_packet packet;
     int i;

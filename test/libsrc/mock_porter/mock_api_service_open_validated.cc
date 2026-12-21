@@ -7,13 +7,15 @@
 #include <porter/porter_result.h>
 
 MOCK_WEAK_IMPL(int, api_service_open_validated, const potr_global_config *global, const potr_service_def *service,
-               potr_role role, potr_recv_fn callback, potr_context **handle, const char *trace_config_path)
+               potr_role role, uint32_t member_id, const char *const *bind_addrs, size_t bind_addr_count,
+               potr_recv_fn callback, potr_context **handle, const char *trace_config_path)
 {
     int mock_ret = POTR_OK;
 
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        mock_ret = mock_call->api_service_open_validated(global, service, role, callback, handle, trace_config_path);
+        mock_ret = mock_call->api_service_open_validated(global, service, role, member_id, bind_addrs, bind_addr_count,
+                                                         callback, handle, trace_config_path);
     }
 
     return mock_ret;

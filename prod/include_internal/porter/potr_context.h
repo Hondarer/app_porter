@@ -297,6 +297,7 @@ typedef struct potr_internal_peer_context
 {
     potr_peer_id peer_id; /**< 外部公開用ピア識別子 (単調増加カウンターから付与)。 */
     int active;           /**< 1: 有効スロット, 0: 空き。 */
+    int _pad_active;      /**< 8 [byte] アラインメント用の明示パディングです。 */
 
     potr_internal_certificate_state certificate; /**< 方向別の鍵と相互認証。certificate_mutex で保護。 */
     potr_internal_tx_session tx_session;         /**< 自セッションの送出状態。 */
@@ -396,9 +397,10 @@ typedef struct potr_internal_peer_context
 /** 型付き時刻をロック外で読む N:1 送出可能キャッシュのスナップショット。 */
 typedef struct potr_internal_flow_peer_ready_entry
 {
-    cplat_atomic_u64 sequence;         /**< 64-bit seqlock 世代。奇数は書込み中、偶数は安定した値を示します。 */
-    cplat_atomic_u64 deadline_seconds; /**< 単調時刻の秒部。 */
-    cplat_atomic_u64 deadline_peer_nanoseconds; /**< 上位 32 bit はピア ID、下位 32 bit は単調時刻のナノ秒部。 */
+    cplat_atomic_u64 sequence;             /**< 64-bit seqlock 世代。奇数は書込み中、偶数は安定した値を示します。 */
+    cplat_atomic_u64 peer_id;              /**< ピア ID (64 ビット)。 */
+    cplat_atomic_u64 deadline_seconds;     /**< 単調時刻の秒部。 */
+    cplat_atomic_u64 deadline_nanoseconds; /**< 単調時刻のナノ秒部。無効時は POTR_FLOW_PEER_READY_NANOSECONDS_NONE。 */
 } potr_internal_flow_peer_ready_entry;
 
 /*
@@ -765,6 +767,7 @@ struct potr_context
     potr_internal_certificate_state certificate; /**< 方向別の鍵と相互認証。certificate_mutex で保護。 */
     potr_internal_tx_session tx_session;         /**< 自セッションの送出状態。 */
     potr_internal_replay_window replay_window;   /**< 相手セッションの認証済み受信記録。 */
+    potr_internal_auth_failure_state auth_failures; /**< PSK またはグループ鍵に対する認証失敗の計数。 */
 
     potr_internal_receiver *receivers; /**< max_peers を上限とする報告・リプレイ管理表。callback_mutex で保護。 */
     potr_internal_path_group_state path_group_state; /**< 選択状態。callback_mutex で保護。 */
@@ -893,14 +896,11 @@ struct potr_context
         [POTR_FLOW_SLOW_PEER_REJECT_MAX]; /**< 遅いピアとして切断したセッションの受け入れ拒否記録。peers_mutex で保護。 */
     uint64_t flow_slow_rejected_seq;      /**< 受け入れ拒否記録の連番。peers_mutex で保護。 */
     size_t flow_slow_rejected_count;      /**< 有効な受け入れ拒否記録の件数。peers_mutex で保護。 */
-    uint32_t next_peer_id;                /**< 次に発行するピア ID (単調増加、初期値 1)。 */
+    potr_peer_id next_peer_id;            /**< 次に発行するピア ID (単調増加、初期値 1)。 */
 
-    /*
-     * --- TCP 接続管理 (POTR_TYPE_TCP / POTR_TYPE_TCP_BIDIR のみ有効) ---
-     * tcp_active_paths は tcp_listen_sock (8 [byte] 境界) の前に置き、next_peer_id 直後の
-     * 暗黙パディングを埋める。この並びにより tcp_send_mutex 側の明示パディングは不要になった。
-     */
+    /* --- TCP 接続管理 (POTR_TYPE_TCP / POTR_TYPE_TCP_BIDIR のみ有効) --- */
     cplat_atomic_i32 tcp_active_paths; /**< アクティブ TCP path 数 (0 = 全切断)。アトミックに読み書きします。 */
+    int _pad_tcp_active_paths;         /**< tcp_listen_sock を 8 [byte] 境界に揃える明示パディングです。 */
     cplat_socket tcp_listen_sock[POTR_MAX_PATH];         /**< RECEIVER: listen ソケット (path ごと)。 */
     cplat_socket_watch *tcp_listen_watch[POTR_MAX_PATH]; /**< RECEIVER: listen ソケット登録 (path ごと)。 */
     cplat_socket_wait_cancel
@@ -1034,9 +1034,9 @@ static inline void potr_internal_flow_peer_ready_cache_store(potr_context *ctx, 
     writing_sequence = sequence + 1U;
     complete_sequence = sequence + 2U;
     cplat_atomic_store_u64(&entry->sequence, writing_sequence, CPLAT_MEMORY_ORDER_SEQ_CST);
+    cplat_atomic_store_u64(&entry->peer_id, (uint64_t)peer_id, CPLAT_MEMORY_ORDER_SEQ_CST);
     cplat_atomic_store_u64(&entry->deadline_seconds, (uint64_t)deadline.tv_sec, CPLAT_MEMORY_ORDER_SEQ_CST);
-    cplat_atomic_store_u64(&entry->deadline_peer_nanoseconds, ((uint64_t)peer_id << 32U) | (uint64_t)nanoseconds,
-                           CPLAT_MEMORY_ORDER_SEQ_CST);
+    cplat_atomic_store_u64(&entry->deadline_nanoseconds, (uint64_t)nanoseconds, CPLAT_MEMORY_ORDER_SEQ_CST);
     cplat_atomic_store_u64(&entry->sequence, complete_sequence, CPLAT_MEMORY_ORDER_SEQ_CST);
 }
 
@@ -1062,9 +1062,9 @@ static inline void potr_internal_flow_peer_ready_cache_invalidate(potr_context *
     writing_sequence = sequence + 1U;
     complete_sequence = sequence + 2U;
     cplat_atomic_store_u64(&entry->sequence, writing_sequence, CPLAT_MEMORY_ORDER_SEQ_CST);
+    cplat_atomic_store_u64(&entry->peer_id, (uint64_t)peer_id, CPLAT_MEMORY_ORDER_SEQ_CST);
     cplat_atomic_store_u64(&entry->deadline_seconds, 0U, CPLAT_MEMORY_ORDER_SEQ_CST);
-    cplat_atomic_store_u64(&entry->deadline_peer_nanoseconds,
-                           ((uint64_t)peer_id << 32U) | (uint64_t)POTR_FLOW_PEER_READY_NANOSECONDS_NONE,
+    cplat_atomic_store_u64(&entry->deadline_nanoseconds, (uint64_t)POTR_FLOW_PEER_READY_NANOSECONDS_NONE,
                            CPLAT_MEMORY_ORDER_SEQ_CST);
     cplat_atomic_store_u64(&entry->sequence, complete_sequence, CPLAT_MEMORY_ORDER_SEQ_CST);
 }
@@ -1082,10 +1082,9 @@ static inline int potr_internal_flow_peer_ready_cache_load(const potr_context *c
 
     entry = &ctx->flow_peer_ready[peer_id & (POTR_FLOW_PEER_READY_CACHE_COUNT - 1U)];
     uint64_t first = cplat_atomic_load_u64(&entry->sequence, CPLAT_MEMORY_ORDER_SEQ_CST);
-    uint32_t cached_peer_id;
+    uint64_t cached_peer_id;
     uint64_t seconds;
-    uint64_t peer_nanoseconds;
-    uint32_t nanoseconds;
+    uint64_t nanoseconds;
     uint64_t second;
 
     if ((first & 1U) != 0U)
@@ -1093,12 +1092,11 @@ static inline int potr_internal_flow_peer_ready_cache_load(const potr_context *c
         return 0;
     }
 
+    cached_peer_id = cplat_atomic_load_u64(&entry->peer_id, CPLAT_MEMORY_ORDER_SEQ_CST);
     seconds = cplat_atomic_load_u64(&entry->deadline_seconds, CPLAT_MEMORY_ORDER_SEQ_CST);
-    peer_nanoseconds = cplat_atomic_load_u64(&entry->deadline_peer_nanoseconds, CPLAT_MEMORY_ORDER_SEQ_CST);
+    nanoseconds = cplat_atomic_load_u64(&entry->deadline_nanoseconds, CPLAT_MEMORY_ORDER_SEQ_CST);
     second = cplat_atomic_load_u64(&entry->sequence, CPLAT_MEMORY_ORDER_SEQ_CST);
-    cached_peer_id = (uint32_t)(peer_nanoseconds >> 32U);
-    nanoseconds = (uint32_t)peer_nanoseconds;
-    if (first != second || cached_peer_id != peer_id || seconds > INT64_MAX || nanoseconds >= 1000000000U)
+    if (first != second || cached_peer_id != (uint64_t)peer_id || seconds > INT64_MAX || nanoseconds >= 1000000000U)
     {
         return 0;
     }

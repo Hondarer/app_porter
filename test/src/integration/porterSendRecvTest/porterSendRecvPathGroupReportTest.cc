@@ -121,9 +121,9 @@ TEST_F(porterSendRecvPathGroupReportTest, receiver_reports_select_reachable_grou
     ASSERT_EQ(CPLAT_OK, cplat_socket_bind(observer, &observer_address, nullptr));
     // [状態確認] - 2 経路の受信者を起動できること。
     ASSERT_EQ(POTR_OK,
-              potr_service_open(&global, &destination, POTR_ROLE_RECEIVER, report_test_receive, &receiver, nullptr));
+              potr_service_open(&global, &destination, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, report_test_receive, &receiver, nullptr));
     // [状態確認] - 2 グループの送信者を起動できること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &source, POTR_ROLE_SENDER, nullptr, &sender, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &source, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, &sender, nullptr));
     bool delivered = false;
     bool primary_received_data = false;
     int actual_ret = POTR_OK;
@@ -132,7 +132,7 @@ TEST_F(porterSendRecvPathGroupReportTest, receiver_reports_select_reachable_grou
     for (int attempt = 0; attempt < 100 && !delivered; attempt++)
     {
         const uint8_t marker = 1;
-        actual_ret = potr_service_send(sender, POTR_PEER_NA, &marker, 1, POTR_SEND_BLOCKING);
+        actual_ret = potr_service_send(sender, POTR_PEER_NA, &marker, 1, POTR_SEND_BLOCKING, nullptr);
         std::unique_lock<std::mutex> lock(report_test_mutex);
         delivered = report_test_condition.wait_for(lock, std::chrono::milliseconds(20),
                                                    [] { return !report_test_messages.empty(); });
@@ -141,7 +141,7 @@ TEST_F(porterSendRecvPathGroupReportTest, receiver_reports_select_reachable_grou
     /* DATA または PING の受信状態を載せた次の報告が送信者へ戻るまで待ちます。 */
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     const uint8_t confirmed_marker = 2;
-    actual_ret = potr_service_send(sender, POTR_PEER_NA, &confirmed_marker, 1, POTR_SEND_BLOCKING);
+    actual_ret = potr_service_send(sender, POTR_PEER_NA, &confirmed_marker, 1, POTR_SEND_BLOCKING, nullptr);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
     while (std::chrono::steady_clock::now() < deadline)
     {

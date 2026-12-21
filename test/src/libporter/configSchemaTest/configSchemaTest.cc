@@ -26,7 +26,7 @@
 
 using namespace testing;
 
-// global 既知キー表 (22 項目) と service 固定キー表 (33 項目) の検索網羅性の確認
+// global 既知キー表 (22 項目) と service 固定キー表 (35 項目) の検索網羅性の確認
 TEST(configSchemaTest, findsAllGlobalAndServiceSchemaEntries)
 {
     // Arrange
@@ -48,7 +48,7 @@ TEST(configSchemaTest, findsAllGlobalAndServiceSchemaEntries)
     ASSERT_NE(nullptr, gtab);                            // [確認_正常系] - global 表が非 NULL であること。
     ASSERT_EQ((size_t)POTR_CONFIG_GFIELD_COUNT, gcount); // [確認_正常系] - global が 22 項目であること。
     ASSERT_NE(nullptr, stab);                            // [確認_正常系] - service 表が非 NULL であること。
-    ASSERT_EQ((size_t)POTR_CONFIG_SFIELD_COUNT, scount); // [確認_正常系] - service が 33 項目であること。
+    ASSERT_EQ((size_t)POTR_CONFIG_SFIELD_COUNT, scount); // [確認_正常系] - service が 35 項目であること。
     for (size_t i = 0U; i < gcount; i++)
     {
         EXPECT_EQ(i, gtab[i].id); // [確認_正常系 回数=22] - gtab[i].id が i と一致すること。
@@ -57,8 +57,8 @@ TEST(configSchemaTest, findsAllGlobalAndServiceSchemaEntries)
     }
     for (size_t i = 0U; i < scount; i++)
     {
-        EXPECT_EQ(i, stab[i].id); // [確認_正常系 回数=33] - stab[i].id が i と一致すること。
-        // [確認_正常系 回数=33] - potr_internal_config_schema_find_service() の戻り値が &stab[i] と一致すること。
+        EXPECT_EQ(i, stab[i].id); // [確認_正常系 回数=35] - stab[i].id が i と一致すること。
+        // [確認_正常系 回数=35] - potr_internal_config_schema_find_service() の戻り値が &stab[i] と一致すること。
         EXPECT_EQ(&stab[i], potr_internal_config_schema_find_service(stab[i].name));
     }
     EXPECT_EQ(nullptr, g_unknown); // [確認_異常系] - global の未知キーは NULL であること。

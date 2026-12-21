@@ -17,6 +17,7 @@
 #include <porter/potr_context.h>
 #include <porter/potr_flow_control.h>
 #include <porter/protocol/config_check.h>
+#include <porter/protocol/config_member.h>
 #include <porter/protocol/config_schema.h>
 
 static int has_g_err(const potr_internal_config_field_errors *errors, unsigned int field_id);
@@ -331,6 +332,16 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
                 continue;
             }
 
+            if (spec->id == POTR_CONFIG_SFIELD_PORT && (!type_ok || !is_group_type(service->type)))
+            {
+                continue;
+            }
+
+            if (spec->id == POTR_CONFIG_SFIELD_DST_PORT && type_ok && is_group_type(service->type))
+            {
+                continue;
+            }
+
             if (spec->id == POTR_CONFIG_SFIELD_TTL)
             {
                 unsigned int eff_ttl = potr_internal_config_effective_ttl(service->ttl);
@@ -487,12 +498,113 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
 
     potr_internal_config_resolve_health(service, global, &eff_health_interval, NULL);
 
+    if (type_ok != 0 && is_group_type(service->type))
+    {
+        potr_time_setting eff_health_timeout = {0};
+
+        potr_internal_config_resolve_health(service, global, &eff_health_interval, &eff_health_timeout);
+
+        if (service->dst_port != 0U)
+        {
+            found_err = 1;
+
+            if (report_field_issue(reporter, POTR_CONFIG_ISSUE_NOT_APPLICABLE, has_service_id, service_id, base_path,
+                                   "dst_port", "dst_port is not allowed for GROUP service", NULL) != POTR_OK)
+            {
+                return POTR_ERR_OUT_OF_MEMORY;
+            }
+        }
+
+        if (service->src_port != 0U)
+        {
+            found_err = 1;
+
+            if (report_field_issue(reporter, POTR_CONFIG_ISSUE_NOT_APPLICABLE, has_service_id, service_id, base_path,
+                                   "src_port", "src_port is not allowed for GROUP service", NULL) != POTR_OK)
+            {
+                return POTR_ERR_OUT_OF_MEMORY;
+            }
+        }
+
+        if (eff_health_interval.control != POTR_TIME_CONTROL_VALUE ||
+            (eff_health_interval.value.tv_sec == 0 && eff_health_interval.value.tv_nsec == 0))
+        {
+            found_err = 1;
+
+            if (report_field_issue(reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id, base_path,
+                                   "health_interval", "GROUP service requires a positive effective health_interval",
+                                   "positive duration") != POTR_OK)
+            {
+                return POTR_ERR_OUT_OF_MEMORY;
+            }
+        }
+
+        if (eff_health_timeout.control != POTR_TIME_CONTROL_VALUE ||
+            (eff_health_timeout.value.tv_sec == 0 && eff_health_timeout.value.tv_nsec == 0))
+        {
+            found_err = 1;
+
+            if (report_field_issue(reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id, base_path,
+                                   "health_timeout", "GROUP service requires a positive effective health_timeout",
+                                   "positive duration") != POTR_OK)
+            {
+                return POTR_ERR_OUT_OF_MEMORY;
+            }
+        }
+
+        if (service->port == 0U)
+        {
+            found_err = 1;
+
+            if (report_field_issue(reporter, POTR_CONFIG_ISSUE_MISSING, has_service_id, service_id, base_path, "port",
+                                   "port is required for GROUP service", "1..65535") != POTR_OK)
+            {
+                return POTR_ERR_OUT_OF_MEMORY;
+            }
+        }
+
+        if (potr_internal_roster_validate(service, 0U, is_group_requiring_fixed_member(service->type),
+                                          service->max_peers) != POTR_OK)
+        {
+            found_err = 1;
+
+            if (report_field_issue(reporter, POTR_CONFIG_ISSUE_INVALID_VALUE, has_service_id, service_id, base_path,
+                                   "members", "invalid GROUP member roster",
+                                   "object keyed by member_id (1..4294967295)") != POTR_OK)
+            {
+                return POTR_ERR_OUT_OF_MEMORY;
+            }
+        }
+    }
+
     if (type_ok != 0 && !is_raw_type(service->type))
     {
         if (validate_flow_control_constraints(global, service, roles, &eff_health_interval, errors, base_path,
                                               has_service_id, service_id, reporter, &found_err) != POTR_OK)
         {
             return POTR_ERR_OUT_OF_MEMORY;
+        }
+    }
+
+    if (type_ok != 0 && (service->auth == POTR_AUTH_CERT || service->encrypt_enabled != 0) &&
+        !type_uses_shared_destination(service->type) &&
+        (service->auth != POTR_AUTH_CERT || is_group_type(service->type)))
+    {
+        uint64_t stations = 0U;
+        uint64_t threshold = 0U;
+
+        if (potr_internal_auth_failure_service_stations(service, service->max_peers, &stations) == POTR_OK &&
+            potr_internal_auth_failure_threshold(stations, &threshold) != POTR_OK)
+        {
+            found_err = 1;
+
+            if (report_field_issue(reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, has_service_id, service_id, base_path,
+                                   is_group_type(service->type) ? "members" : "max_peers",
+                                   "station count exceeds 65536, auth failure threshold would fall below 2^36",
+                                   "<= 65536 stations") != POTR_OK)
+            {
+                return POTR_ERR_OUT_OF_MEMORY;
+            }
         }
     }
 
@@ -521,6 +633,10 @@ int potr_internal_config_check_all(const potr_global_config *global, const potr_
     else if (role == POTR_ROLE_RECEIVER)
     {
         role_mask = POTR_CONFIG_ROLE_RECEIVER;
+    }
+    else if (role == POTR_ROLE_MEMBER)
+    {
+        role_mask = POTR_CONFIG_ROLE_MEMBER;
     }
     else
     {

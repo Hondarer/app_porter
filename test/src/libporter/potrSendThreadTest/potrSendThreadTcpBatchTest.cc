@@ -173,7 +173,8 @@ class potrSendThreadTcpBatchTest : public Test
         clearWrites();
         ctx.send_batch_cap = cap;
         ctx.send_window.next_seq = 0U;
-        cplat_atomic_store_u64(&ctx.tx_session.next_counter, 0U, CPLAT_MEMORY_ORDER_RELAXED);
+        ctx.tx_session.next_counter_hi = 0U;
+        ctx.tx_session.next_counter_lo = 0U;
         return joined;
     }
     // [サブ手順終了]
@@ -404,7 +405,8 @@ TEST_F(potrSendThreadTcpBatchTest, batch_seal_failure_writes_nothing)
     // Arrange
     // [サブ手順参照 名前=potrSendThreadTcpBatchTest.addMessage]
     addMessage(5000U, 0x78U); // [状態] - 4 個の断片に分かれるメッセージを登録する。
-    cplat_atomic_store_u64(&ctx.tx_session.next_counter, UINT64_MAX - 2U, CPLAT_MEMORY_ORDER_RELAXED);
+    ctx.tx_session.next_counter_hi = UINT64_MAX;
+    ctx.tx_session.next_counter_lo = UINT64_MAX - 2U;
     // [状態] - 3 個目の封緘で送出通番が尽きるようにする。
 
     // Pre-Assert
