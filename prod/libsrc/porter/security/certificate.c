@@ -760,8 +760,8 @@ int potr_internal_certificate_key(potr_context *ctx, const potr_internal_tx_sess
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_internal_certificate_key_for_peer(potr_context *ctx, const potr_internal_peer_context *peer, int sending,
-                                           uint8_t key[POTR_CRYPTO_KEY_SIZE])
+int potr_internal_certificate_key_for_peer(potr_context *ctx, const struct potr_internal_peer_context *peer,
+                                           int sending, uint8_t key[POTR_CRYPTO_KEY_SIZE])
 {
     int ret = POTR_ERR_DISCONNECTED;
 

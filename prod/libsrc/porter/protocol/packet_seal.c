@@ -372,7 +372,7 @@ int potr_internal_packet_seal_for_context_dest(potr_context *ctx, potr_internal_
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_internal_packet_seal_for_group_peer(potr_context *ctx, const potr_internal_peer_context *peer,
+int potr_internal_packet_seal_for_group_peer(potr_context *ctx, const struct potr_internal_peer_context *peer,
                                              const potr_packet *packet, uint8_t *wire, size_t *wire_size)
 {
     potr_internal_seal_key_spec key_spec;
