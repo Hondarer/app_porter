@@ -38,6 +38,7 @@
 | [LADR-020](#ladr-020-分割したメッセージの続きの印) | 分割したメッセージの続きの印 | 2026-12-22 | [Q-149](261219-porter-service-reorganization-discussion.md#q-149-分割したメッセージの末尾だけが届いたことを見分ける方法) |
 | [LADR-021](#ladr-021-送るパケットの大きさの決め方) | 送るパケットの大きさの決め方 | 2026-12-22 | [Q-150](261219-porter-service-reorganization-discussion.md#q-150-既定の最大ペイロード長を-mtu-に収まる値にするか)、[Q-151](261219-porter-service-reorganization-discussion.md#q-151-送るパケットの大きさを-os-の-mtu-に合わせて決めるか)、[Q-152](261219-porter-service-reorganization-discussion.md#q-152-mtu-より大きい-max_payload-を明示した場合の扱い)、[Q-153](261219-porter-service-reorganization-discussion.md#q-153-受け取れる大きさを相手へ知らせる場所)、[Q-154](261219-porter-service-reorganization-discussion.md#q-154-data-の送信中にも-ping-を出すか)、[Q-155](261219-porter-service-reorganization-discussion.md#q-155-相手の値が分からない構成で大きい-max_payload-を使うか)、[Q-156](261219-porter-service-reorganization-discussion.md#q-156-max_payload-を省略したときに自動で広げる上限)、[Q-160](261219-porter-service-reorganization-discussion.md#q-160-raw-の-group-で送る大きさを決める材料) |
 | [LADR-022](#ladr-022-raw-の-group-の位置付けと送信の条件) | RAW の GROUP の位置付けと送信の条件 | 2026-12-22 | [Q-058](261219-porter-service-reorganization-discussion.md#q-058-まだ受信していない端局と範囲への全員送信)、[Q-106](261219-porter-service-reorganization-discussion.md#q-106-未送信のデータを捨てる切断の範囲)、対話の指示、[Q-157](261219-porter-service-reorganization-discussion.md#q-157-証明書方式の-raw-の-group-で期限切れの後も送り続けるか) |
+| [LADR-023](#ladr-023-group-の本質と-14-種別の性格) | GROUP の本質と 14 種別の性格 | 2026-12-22 | [Q-081](261219-porter-service-reorganization-discussion.md#q-081-raw-でないユニキャスト-group-の全員送信の対象)、対話の指示 |
 
 ## LADR-001 前提と互換性の方針
 
@@ -308,7 +309,7 @@ GROUP の導入で、`peer_id` の扱い、拒否の戻り値、全員送信の�
 - `unicast_raw_group` では、相手から有効な PING または DATA を 1 回受信した時点で、その相手の `POTR_EVENT_CONNECTED` を通知します。
 - GROUP の種別では、`health_interval` の `disabled` を設定の誤りとし、open で拒否します。
 - マルチキャストとブロードキャストの GROUP でも、相手ごとに `peer_id` を付けて経路の通知 (`POTR_EVENT_PATH_CONNECTED` と `POTR_EVENT_PATH_DISCONNECTED`) を出します。
-- `unicast_group` と `tcp_group` の全員送信は、呼び出し時点で接続済みの相手だけを対象にします。
+- `unicast_group` の全員送信は、`unicast_raw_group` と同じ対象にします ([LADR-023](#ladr-023-group-の本質と-14-種別の性格))。`tcp_group` の全員送信は、呼び出し時点で接続済みの相手だけを対象にします。
 - `unicast_raw_group` の全員送信で送る相手が 0 人なら `POTR_ERR_DISCONNECTED` を返します。
 - GROUP の種別では、`health_timeout` の `disabled` も設定の誤りとし、open で拒否します。
 - 切断とセッションの更新の時点で、その相手宛ての未送信のデータを捨てます (全員送信で積んだデータは、その相手の分だけ。捨てる切断の範囲は下記)。
@@ -785,3 +786,26 @@ GROUP の個別切断 (`potr_peer_disconnect()`) は、相手が動き続ける�
 - 2026-12-22 20:07: ユーザーが対話で「unicast_raw_group は双方向として扱わない。RAW の送りっぱなしを保ち、LADR-022 の変更を取り消して Q-058 と Q-106 の動作に戻すこと。相手の大きさは、分かった時点から合わせる。」と指示しました。19:57 の変更を取り消しました。
 - 2026-12-22 20:09: ユーザーが対話で「RAW の GROUP の 3 種 (unicast_raw_group、multicast_raw_group、broadcast_raw_group) は、片方向の RAW の送りっぱなしを保ったまま、受信ポートを共用するためのもので、双方向として扱わない。」「GROUP の定義もこれに合わせて直すこと。相手の大きさは、分かった時点から合わせ、送信は待たせない。」と指示しました。対象を 3 種に広げ、最終仕様の GROUP の定義を改めました。
 - 2026-12-22 20:26: [Q-157](261219-porter-service-reorganization-discussion.md#q-157-証明書方式の-raw-の-group-で期限切れの後も送り続けるか) で、ユーザーが A (推奨) を記入しました。補足はありません。証明書方式の期限切れの例外 (Q-103、Q-108) をなくしました。
+
+## LADR-023 GROUP の本質と 14 種別の性格
+
+### 背景と課題
+
+最終仕様の GROUP の説明が、RAW の系統と RAW でない系統で食い違い、送受信のポートの削減が全 GROUP の共通の目的であることと、元の種別の性格を変えないことが読み取れませんでした。
+
+### 得られた事実
+
+- 片方向の `unicast` は、相手を待たずに送ります。`unicast_group` は、接続済みの相手だけに送る仕様でした (Q-081)。ほかの 6 組は、送り始める条件と再送の有無がそろっていました。
+
+### 決定
+
+- GROUP は、片方向の種別の性格 (RAW かどうか、送り始める条件、再送の有無) を変えずに、参加者が送受信のポートを 1 つに共用する構成です。
+- `unicast_group` は、`unicast` と同じく相手を待たずに送ります。固定の相手には接続の有無によらず送り、範囲の端局には認識した後に送ります。固定の相手の監視の期限切れでは、未送信のデータを捨てません。
+- 14 種別の目的と性格を、最終仕様と機能仕様に 1 つの表で示します。機能仕様には、公開している種別だけを記載します。
+- `unicast_group` で個別切断をどう扱うか ([LADR-018](#ladr-018-group-の個別切断の意味)) は、相手を待たずに送る動作に合うかを、フェーズ 5a の案件で確かめ直します。
+
+### 経緯
+
+- 2026-12-19 19:48: [Q-081](261219-porter-service-reorganization-discussion.md#q-081-raw-でないユニキャスト-group-の全員送信の対象) で A (接続済みの相手だけに送る) を選びました。
+- 2026-12-22: ユーザーが対話で「GROUP は、本質的にはポートの共用を行うものであり、RAW の性格と RAW なしの性格は維持しつつ送受信ポートの削減を実現できることが明確か。」と確認しました。
+- 2026-12-22 20:37: 定義と表の案に対し、ユーザーが対話で「定義と表の案を、最終仕様と機能仕様に反映してよい。食い違いは設計不良で、相手を待たずに送るべき。」と指示しました。Q-081 の回答を改めました。

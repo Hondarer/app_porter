@@ -15,7 +15,7 @@
 
 検討 ID: 261219-porter-service-reorganization
 
-検討用 Markdown の版: 57
+検討用 Markdown の版: 58
 
 状態: 合意済み
 
@@ -221,7 +221,7 @@
 | [Q-078](261219-porter-service-reorganization-discussion.md#q-078-鍵が未確立の相手を含む全員送信) | 鍵が未確立の相手を含む全員送信 | 解決済み | Q-058、Q-065、Q-067、Q-076 | LADR-010 |
 | [Q-079](261219-porter-service-reorganization-discussion.md#q-079-認証中の相手の状態の上限) | 認証中の相手の状態の上限 | 解決済み | Q-056、Q-077 | LADR-010 |
 | [Q-080](261219-porter-service-reorganization-discussion.md#q-080-tcp-group-の範囲のメンバーとの接続) | TCP GROUP の範囲のメンバーとの接続 | 解決済み | Q-028、Q-053、Q-058 | LADR-012 |
-| [Q-081](261219-porter-service-reorganization-discussion.md#q-081-raw-でないユニキャスト-group-の全員送信の対象) | RAW でないユニキャスト GROUP の全員送信の対象 | 解決済み | Q-024、Q-058、Q-069 | LADR-008 |
+| [Q-081](261219-porter-service-reorganization-discussion.md#q-081-raw-でないユニキャスト-group-の全員送信の対象) | RAW でないユニキャスト GROUP の全員送信の対象 | 解決済み | Q-024、Q-058、Q-069 | LADR-008、LADR-023 |
 | [Q-082](261219-porter-service-reorganization-discussion.md#q-082-同じ-id-の複数の端局へ送る系列のノンス) | 同じ ID の複数の端局へ送る系列のノンス | 解決済み | Q-031、Q-074 | LADR-010 |
 | [Q-083](261219-porter-service-reorganization-discussion.md#q-083-移行の間の通信種別の番号) | 移行の間の通信種別の番号 | 解決済み | Q-001、Q-010 | LADR-003 |
 | [Q-084](261219-porter-service-reorganization-discussion.md#q-084-範囲の端局との-dtls-を始める側) | 範囲の端局との DTLS を始める側 | 解決済み | Q-061、Q-076、Q-080 | LADR-010 |
@@ -411,6 +411,7 @@
 | 2026-12-22 20:09 | GROUP の定義の変更 | ユーザーの指示により、RAW の GROUP の 3 種は、片方向の RAW の送りっぱなしを保ったまま受信ポートを共用するもので、双方向として扱わないことにし、最終仕様の GROUP の定義と LADR-022 を改めた。正本の文書のうち `docs/functional-spec/transport.md` を直した。`docs/architecture.md` と公開ヘッダーのコメントは、TCP の停止の修正の後に、大きさの交換の実装とあわせて直す |
 | 2026-12-22 20:14 | 最終仕様のレビューと検討用 Markdown の版 56 | Opus 5.6 xhigh が、設計に関わらない立場で最終仕様の全体を見直し、14 点を指摘した。判定は「直してから実装」。続きの印の全種別への適用、大きさが小さくなったときの再送、TCP と鍵の確立の大きさ、`health_timeout` が間隔以下の設定の拒否など 11 点を最終仕様に反映した。両端の MTU が大きく途中だけ小さい場合は、Q-151 で示した限界のとおり注意を記載する。これまでの回答を変える 3 点を Q-157 から Q-159 で、RAW の GROUP で大きさを決める材料 (対話の指摘) を Q-160 で確認する |
 | 2026-12-22 20:26 | Q-157 から Q-160 の回答と検討用 Markdown の版 57 | 4 件とも A。Q-160 の補足により、全種別で `max_payload` を超えて広げないことにし、送る大きさの規則を「自局の上限で送り、相手のより小さい値を観測したら縮める」の 1 つにした (LADR-021)。`unicast_raw_group` の個別切断をなくし、最大の番号の記録は時間では忘れない (LADR-018)。証明書方式でも期限切れの後に送り続ける (LADR-022)。未回答の質問はなくなり、TCP の停止の修正の後に実装する |
+| 2026-12-22 20:37 | GROUP の定義の見直しと検討用 Markdown の版 58 | ユーザーの確認を受けて、GROUP を「片方向の種別の性格を変えずに、送受信のポートを 1 つに共用する構成」と定義し直し、14 種別の目的と性格の表を最終仕様と機能仕様に加えた。`unicast_group` は、`unicast` と同じく相手を待たずに送ることに改めた (Q-081 の変更、LADR-023) |
 
 ## 反映と検証の記録
 
