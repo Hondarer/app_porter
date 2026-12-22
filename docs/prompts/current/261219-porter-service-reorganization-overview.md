@@ -15,7 +15,7 @@
 
 検討 ID: 261219-porter-service-reorganization
 
-検討用 Markdown の版: 59
+検討用 Markdown の版: 60
 
 状態: 合意済み
 
@@ -302,8 +302,8 @@
 | [Q-159](261219-porter-service-reorganization-discussion.md#q-159-切断の記録を時間で忘れるか) | 切断の記録を時間で忘れるか | 解決済み | 最終仕様のレビュー | LADR-018 |
 | [Q-160](261219-porter-service-reorganization-discussion.md#q-160-raw-の-group-で送る大きさを決める材料) | RAW の GROUP で送る大きさを決める材料 | 解決済み | Q-151、対話の指摘 | LADR-021 |
 | [Q-161](261219-porter-service-reorganization-discussion.md#q-161-片方向の-raw-でも送信中に-ping-を出すか) | 片方向の RAW でも送信中に PING を出すか | 未回答 | 実装の計画 | 未定 |
-| [Q-162](261219-porter-service-reorganization-discussion.md#q-162-小さい受信者が去った後に送る大きさを戻すか) | 小さい受信者が去った後に送る大きさを戻すか | 未回答 | 実装の計画 | 未定 |
-| [Q-163](261219-porter-service-reorganization-discussion.md#q-163-証明書方式で鍵を確立できない小さい-max_payload-の扱い) | 証明書方式で鍵を確立できない小さい max_payload の扱い | 未回答 | 実装の計画 | 未定 |
+| [Q-162](261219-porter-service-reorganization-discussion.md#q-162-小さい受信者が去った後に送る大きさを戻すか) | 小さい受信者が去った後に送る大きさを戻すか | 解決済み | 実装の計画 | LADR-021 |
+| [Q-163](261219-porter-service-reorganization-discussion.md#q-163-証明書方式で鍵を確立できない小さい-max_payload-の扱い) | 証明書方式で鍵を確立できない小さい max_payload の扱い | 解決済み | 実装の計画 | LADR-021 |
 
 ## 対象成果物と合意版
 
@@ -417,6 +417,7 @@
 | 2026-12-22 20:37 | GROUP の定義の見直しと検討用 Markdown の版 58 | ユーザーの確認を受けて、GROUP を「片方向の種別の性格を変えずに、送受信のポートを 1 つに共用する構成」と定義し直し、14 種別の目的と性格の表を最終仕様と機能仕様に加えた。`unicast_group` は、`unicast` と同じく相手を待たずに送ることに改めた (Q-081 の変更、LADR-023) |
 | 2026-12-22 22:08 | cplat の MTU を返す関数の追加 | `cplat_net_local_ipv4_mtu()` と mock、テスト、文書を加えた (cplat 4f991642)。Linux で 32 件のテストが成功した。Windows での確認は、期限付きのロックの修正 (261222-cplat-windows-timed-lock) とまとめて行う |
 | 2026-12-22 23:06 | 実装の計画と検討用 Markdown の版 59 | Opus 5.6 xhigh が、最終仕様の変更を 11 のコミットに分ける実装の計画を作った。暗号化なしでの番号の扱い、FIN の後の鍵の確立の時期、大きすぎるパケットの記録先など、これまでの回答か現行の動作から決まる点は、最終仕様の文言を直した。決まらない 3 点を Q-161 から Q-163 で確認する |
+| 2026-12-23 03:21 | Q-162 と Q-163 の回答、Q-161 の見直しと検討用 Markdown の版 60 | Q-162 と Q-163 は A (LADR-021)。Q-161 は、出さない場合の問題を尋ねられて調べ直し、出さなくても問題がなく、出すと RAW の受信者がつながっているように見える欠点が分かったため、未回答のまま説明と推奨 (A から B) を直した |
 
 ## 反映と検証の記録
 
