@@ -39,6 +39,7 @@
 | [LADR-021](#ladr-021-送るパケットの大きさの決め方) | 送るパケットの大きさの決め方 | 2026-12-22 | [Q-150](261219-porter-service-reorganization-discussion.md#q-150-既定の最大ペイロード長を-mtu-に収まる値にするか)、[Q-151](261219-porter-service-reorganization-discussion.md#q-151-送るパケットの大きさを-os-の-mtu-に合わせて決めるか)、[Q-152](261219-porter-service-reorganization-discussion.md#q-152-mtu-より大きい-max_payload-を明示した場合の扱い)、[Q-153](261219-porter-service-reorganization-discussion.md#q-153-受け取れる大きさを相手へ知らせる場所)、[Q-154](261219-porter-service-reorganization-discussion.md#q-154-data-の送信中にも-ping-を出すか)、[Q-155](261219-porter-service-reorganization-discussion.md#q-155-相手の値が分からない構成で大きい-max_payload-を使うか)、[Q-156](261219-porter-service-reorganization-discussion.md#q-156-max_payload-を省略したときに自動で広げる上限)、[Q-160](261219-porter-service-reorganization-discussion.md#q-160-raw-の-group-で送る大きさを決める材料)、[Q-162](261219-porter-service-reorganization-discussion.md#q-162-小さい受信者が去った後に送る大きさを戻すか)、[Q-163](261219-porter-service-reorganization-discussion.md#q-163-証明書方式で鍵を確立できない小さい-max_payload-の扱い)、[Q-161](261219-porter-service-reorganization-discussion.md#q-161-片方向の-raw-でも送信中に-ping-を出すか) |
 | [LADR-022](#ladr-022-raw-の-group-の位置付けと送信の条件) | RAW の GROUP の位置付けと送信の条件 | 2026-12-22 | [Q-058](261219-porter-service-reorganization-discussion.md#q-058-まだ受信していない端局と範囲への全員送信)、[Q-106](261219-porter-service-reorganization-discussion.md#q-106-未送信のデータを捨てる切断の範囲)、対話の指示、[Q-157](261219-porter-service-reorganization-discussion.md#q-157-証明書方式の-raw-の-group-で期限切れの後も送り続けるか) |
 | [LADR-023](#ladr-023-group-の本質と-14-種別の性格) | GROUP の本質と 14 種別の性格 | 2026-12-22 | [Q-081](261219-porter-service-reorganization-discussion.md#q-081-raw-でないユニキャスト-group-の全員送信の対象)、対話の指示 |
+| [LADR-024](#ladr-024-raw-の追い越しへの待ち合わせ) | RAW の追い越しへの待ち合わせ | 2026-12-23 | [Q-161](261219-porter-service-reorganization-discussion.md#q-161-片方向の-raw-でも送信中に-ping-を出すか)、[Q-164](261219-porter-service-reorganization-discussion.md#q-164-raw-の追い越しへの待ち合わせを既定で有効にするか)、[Q-165](261219-porter-service-reorganization-discussion.md#q-165-待っても欠番が届かないときに待たせていたデータを渡すか) |
 
 ## LADR-001 前提と互換性の方針
 
@@ -813,3 +814,26 @@ GROUP の個別切断 (`potr_peer_disconnect()`) は、相手が動き続ける�
 - 2026-12-19 19:48: [Q-081](261219-porter-service-reorganization-discussion.md#q-081-raw-でないユニキャスト-group-の全員送信の対象) で A (接続済みの相手だけに送る) を選びました。
 - 2026-12-22: ユーザーが対話で「GROUP は、本質的にはポートの共用を行うものであり、RAW の性格と RAW なしの性格は維持しつつ送受信ポートの削減を実現できることが明確か。」と確認しました。
 - 2026-12-22 20:37: 定義と表の案に対し、ユーザーが対話で「定義と表の案を、最終仕様と機能仕様に反映してよい。食い違いは設計不良で、相手を待たずに送るべき。」と指示しました。Q-081 の回答を改めました。
+
+## LADR-024 RAW の追い越しへの待ち合わせ
+
+### 背景と課題
+
+RAW の種別は、既定ではパケットが 1 つ追い越されただけで切断を通知し、遅れて届いたパケットを捨てていました。送る大きさの調整 (LADR-021) で IP の断片による追い越しは減りますが、2 経路の複製の遅れなどは残ります。
+
+### 得られた事実
+
+- 既存の `reorder_timeout` は全種別で使えますが、既定は 0 (待たない) です。
+- 待っても欠番が届かないと、待つ間に届いた後続のデータもすべて捨てていました。
+- DATA、切断、接続の通知は、1 つの待ち行列に登録した順に、1 本の通知スレッドが利用側へ渡します。
+
+### 決定
+
+- `reorder_timeout` を省略した場合の値を、RAW の種別は 10 ミリ秒、再送する種別は 0 とします。
+- 待っても届かない欠番は飛ばし、待たせていたデータを捨てずに順に渡します。受信ウィンドウが満杯になった場合も同じです。
+- 欠落した位置では、切断と接続を必ず通知します。順序は、切断、接続、待たせていたデータです。離れた 2 か所以上で欠けた場合は、欠落ごとに通知します。
+
+### 経緯
+
+- 2026-12-23 03:41: [Q-161](261219-porter-service-reorganization-discussion.md#q-161-片方向の-raw-でも送信中に-ping-を出すか) への対話の補足で、ユーザーが「パケットの追い越しに対しては待ち合わせを導入して対応できるはず。MTU 調整で確率は減ったが、あったほうが良いのではないか。」と指摘しました。
+- 2026-12-23 03:41: [Q-164](261219-porter-service-reorganization-discussion.md#q-164-raw-の追い越しへの待ち合わせを既定で有効にするか) で、ユーザーが対話で A (推奨) を選びました。[Q-165](261219-porter-service-reorganization-discussion.md#q-165-待っても欠番が届かないときに待たせていたデータを渡すか) は、「情報の欠落部分で DISCONNECTED-CONNECTED をイベント通知することが条件 (データ イベントと接続切断イベントは順序が守られる認識)」という条件付きの A です。
