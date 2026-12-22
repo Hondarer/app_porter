@@ -47,14 +47,17 @@ int potr_internal_path_group_select(potr_context *ctx, potr_internal_peer_contex
     input.type = ctx->service.type;
     memcpy(input.group, ctx->service.path_group, sizeof(input.group));
 
-    /* TCP の fd は経路の送信 mutex の下で採取し、callback_mutex と入れ子にしません。 */
+    /*
+     * TCP の fd は、接続世代を保護する tcp_lifecycle_mutex の下で採取し、callback_mutex と入れ子にしません。
+     * tcp_send_mutex は、送信可能を待つ間も保持されるため、ここでは取得しません。
+     */
     for (i = 0; i < ctx->n_path; i++)
     {
         if (is_tcp_type(ctx->service.type))
         {
-            cplat_local_lock_lock(ctx->tcp_send_mutex[i], cplat_timespan_infinity());
+            cplat_local_lock_lock(ctx->tcp_lifecycle_mutex[i], cplat_timespan_infinity());
             input.available[i] = (uint8_t)(ctx->tcp_conn_fd[i] != CPLAT_INVALID_SOCKET);
-            cplat_local_lock_unlock(ctx->tcp_send_mutex[i]);
+            cplat_local_lock_unlock(ctx->tcp_lifecycle_mutex[i]);
         }
         else
         {

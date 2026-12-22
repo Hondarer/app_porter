@@ -76,3 +76,65 @@ TEST(pathGroupContextTest, n1_peers_select_independently)
     EXPECT_EQ(3U, peers[1].path_group_state.selected); // [確認_正常系] - 2 者目の選択状態を維持すること。
     EXPECT_EQ(0U, ctx.path_group_state.selected);      // [確認_正常系] - サービス共通の選択状態を使わないこと。
 }
+
+// TCP の経路の選択が、送信の待機中も保持される tcp_send_mutex を取得せずに、接続の有無を採取することの確認
+TEST(pathGroupContextTest, tcp_select_reads_connection_without_send_mutex)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    potr_internal_path_group_result result = {};
+    ctx.service.type = POTR_TYPE_TCP;
+    ctx.service.path_group[0] = 1;
+    ctx.service.path_group[1] = 1;
+    ctx.health_interval = potr_time_setting{cplat_timespan{0, 10000000}, POTR_TIME_CONTROL_VALUE, 0U};
+    ctx.health_timeout = potr_time_setting{cplat_timespan{0, 100000000}, POTR_TIME_CONTROL_VALUE, 0U};
+    ctx.n_path = 2;
+    ctx.tcp_conn_fd[0] = static_cast<cplat_socket>(7); // [状態] - 経路 0 を接続済みにする。
+    ctx.tcp_conn_fd[1] = CPLAT_INVALID_SOCKET;         // [状態] - 経路 1 を未接続にする。
+    ctx.path_logical_alive[0] = 1;
+    ctx.path_logical_alive[1] = 1;
+    for (int i = 0; i < 2; i++)
+    {
+        delegate_real_cplat_local_lock_create(&ctx.tcp_send_mutex[i]);
+        delegate_real_cplat_local_lock_create(&ctx.tcp_lifecycle_mutex[i]);
+    }
+    delegate_real_cplat_local_lock_create(&ctx.callback_mutex);
+    // [状態] - cplat_monotonic_time_now() から、出力引数に 1 秒 0 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [](cplat_monotonic_time *out)
+            {
+                *out = cplat_monotonic_time{1, 0};
+                return CPLAT_OK;
+            });
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - cplat_local_lock_lock() が ctx.callback_mutex を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.callback_mutex, _)).Times(1);
+    // [Pre-Assert確認_正常系] - cplat_local_lock_lock() が ctx.tcp_lifecycle_mutex[0] を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.tcp_lifecycle_mutex[0], _)).Times(1);
+    // [Pre-Assert確認_正常系] - cplat_local_lock_lock() が ctx.tcp_lifecycle_mutex[1] を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.tcp_lifecycle_mutex[1], _)).Times(1);
+    // [Pre-Assert確認_異常系] - ctx.tcp_send_mutex[0] を指定した cplat_local_lock_lock() の呼び出しがないこと。
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.tcp_send_mutex[0], _)).Times(0);
+    // [Pre-Assert確認_異常系] - ctx.tcp_send_mutex[1] を指定した cplat_local_lock_lock() の呼び出しがないこと。
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.tcp_send_mutex[1], _)).Times(0);
+
+    // Act
+    int actual_ret = potr_internal_path_group_select(&ctx, nullptr, &result); // [手順] - TCP の経路を選択する。
+
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - potr_internal_path_group_select() の戻り値が POTR_OK であること。
+    // [確認_正常系] - result.selected_paths が 1 であること。(接続済みの経路 0 だけを選択したことの確認)
+    EXPECT_EQ(1U, result.selected_paths);
+
+    // Cleanup
+    delegate_real_cplat_local_lock_dispose(ctx.callback_mutex);
+    for (int i = 0; i < 2; i++)
+    {
+        delegate_real_cplat_local_lock_dispose(ctx.tcp_lifecycle_mutex[i]);
+        delegate_real_cplat_local_lock_dispose(ctx.tcp_send_mutex[i]);
+    }
+}

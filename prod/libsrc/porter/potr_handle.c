@@ -339,7 +339,6 @@ int potr_internal_handle_begin_close(potr_context *handle, potr_context **ctx)
                     if (dl_rc != POTR_OK)
                     {
                         timed_out = 1;
-                        cplat_atomic_store_i32(&target->tcp_close_timed_out, 1, CPLAT_MEMORY_ORDER_RELEASE);
 
                         /* ハンドル管理ロックを離して送信キューを中断し、全世代へ閉じる要求を通知する。 */
                         cplat_local_lock_unlock(entry->mutex);

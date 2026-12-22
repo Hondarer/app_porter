@@ -31,6 +31,7 @@
 static_assert(POTR_UDP_SEND_TIMEOUT_MS > 0U, "porter: UDP send timeout must be positive");
 static_assert(POTR_TCP_SEND_WAIT_SLICE_MS > 0U, "porter: TCP send wait slice must be positive");
 
+static int tcp_close_deadline_remaining(const cplat_monotonic_time *deadline, cplat_timespan *remaining_out);
 static int udp_sendto_locked(potr_context *ctx, cplat_socket_watch *watch, const void *buf, size_t size,
                              const cplat_ipv4_endpoint *endpoint, cplat_error *detail_out);
 static int udp_wait_send_ready(potr_context *ctx, cplat_socket_watch *watch, int *has_deadline,
@@ -49,107 +50,69 @@ void potr_internal_tcp_close_deadline_publish(potr_context *ctx)
         return;
     }
 
-    if (ctx->tcp_state_mutex == NULL)
+    if (cplat_atomic_load_i32(&ctx->tcp_close_deadline_active, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
     {
         return;
     }
 
-    cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
-
-    if (cplat_atomic_load_i32(&ctx->tcp_close_deadline_active, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
+    if (ctx->global.tcp_close_timeout.control == POTR_TIME_CONTROL_VALUE)
     {
-        if (ctx->global.tcp_close_timeout.control == POTR_TIME_CONTROL_VALUE)
-        {
-            timeout = ctx->global.tcp_close_timeout.value;
-        }
-
-        if (cplat_monotonic_time_now(&now) != CPLAT_OK ||
-            cplat_monotonic_time_add_timespan(&now, &timeout, &deadline) != CPLAT_OK)
-        {
-            /* 単調時刻を取得できない場合でも期限超過扱いとして待機を打ち切る。 */
-            deadline = (cplat_monotonic_time){0, 0};
-        }
-
-        ctx->tcp_close_deadline_at = deadline;
-        cplat_atomic_store_i32(&ctx->tcp_close_deadline_active, 1, CPLAT_MEMORY_ORDER_RELEASE);
+        timeout = ctx->global.tcp_close_timeout.value;
     }
 
-    cplat_local_lock_unlock(ctx->tcp_state_mutex);
+    if (cplat_monotonic_time_now(&now) != CPLAT_OK ||
+        cplat_monotonic_time_add_timespan(&now, &timeout, &deadline) != CPLAT_OK)
+    {
+        /* 単調時刻を取得できない場合でも期限超過扱いとして待機を打ち切る。 */
+        deadline = (cplat_monotonic_time){0, 0};
+    }
+
+    /*
+     * 期限は、サービスを閉じるスレッドだけが 1 回書き、公開済みの印を RELEASE で設定した後は変更しない。
+     * 読み取り側は、印を ACQUIRE で確かめた後に、ロックを取得せずに読む。
+     */
+    ctx->tcp_close_deadline_at = deadline;
+    cplat_atomic_store_i32(&ctx->tcp_close_deadline_active, 1, CPLAT_MEMORY_ORDER_RELEASE);
 }
 
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_tcp_close_remaining(potr_context *ctx, int *has_deadline_out, cplat_timespan *remaining_out)
 {
-    cplat_monotonic_time deadline;
-    cplat_monotonic_time now;
-    int order = 0;
+    cplat_timespan remaining = cplat_timespan_infinity();
+    int has_deadline = 0;
+    int result = POTR_OK;
+
+    if (ctx == NULL)
+    {
+        result = POTR_ERR_INVALID_ARGUMENT;
+    }
+    else if (cplat_atomic_load_i32(&ctx->tcp_close_deadline_active, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
+    {
+        has_deadline = 1;
+        result = tcp_close_deadline_remaining(&ctx->tcp_close_deadline_at, &remaining);
+
+        if (result != POTR_OK)
+        {
+            /*
+             * 呼び出し元は、ここで打ち切りの結果を受け取ると、待機または書き込みをやめる。
+             * どのスレッドが打ち切っても閉じる処理の戻り値へ反映できるように、返す前に記録する。
+             */
+            cplat_atomic_store_i32(&ctx->tcp_close_timed_out, 1, CPLAT_MEMORY_ORDER_RELEASE);
+        }
+    }
 
     if (has_deadline_out != NULL)
     {
-        *has_deadline_out = 0;
+        *has_deadline_out = has_deadline;
     }
 
     if (remaining_out != NULL)
     {
-        *remaining_out = cplat_timespan_infinity();
+        *remaining_out = remaining;
     }
 
-    if (ctx == NULL)
-    {
-        return POTR_ERR_INVALID_ARGUMENT;
-    }
-
-    if (cplat_atomic_load_i32(&ctx->tcp_close_deadline_active, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
-    {
-        return POTR_OK;
-    }
-
-    if (has_deadline_out != NULL)
-    {
-        *has_deadline_out = 1;
-    }
-
-    if (ctx->tcp_state_mutex == NULL)
-    {
-        return POTR_ERR_INVALID_ARGUMENT;
-    }
-
-    cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
-    deadline = ctx->tcp_close_deadline_at;
-    cplat_local_lock_unlock(ctx->tcp_state_mutex);
-
-    if (cplat_monotonic_time_now(&now) != CPLAT_OK)
-    {
-        if (remaining_out != NULL)
-        {
-            *remaining_out = cplat_timespan_zero();
-        }
-
-        return POTR_ERR_IO;
-    }
-
-    if (cplat_monotonic_time_compare(&now, &deadline, &order) != CPLAT_OK)
-    {
-        return POTR_ERR_IO;
-    }
-
-    if (order >= 0)
-    {
-        if (remaining_out != NULL)
-        {
-            *remaining_out = cplat_timespan_zero();
-        }
-
-        return POTR_ERR_TIMEOUT;
-    }
-
-    if (remaining_out != NULL && cplat_monotonic_time_difference(&deadline, &now, remaining_out) != CPLAT_OK)
-    {
-        return POTR_ERR_IO;
-    }
-
-    return POTR_OK;
+    return result;
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -767,6 +730,36 @@ int potr_internal_tcp_frame_reader_step(potr_internal_tcp_frame_reader *reader, 
     if (reader->header_done != 0U && reader->received == reader->expected)
     {
         *complete_out = 1;
+    }
+
+    return POTR_OK;
+}
+
+/*
+ * 絶対期限までの残り時間を求める。期限内の場合だけ POTR_OK を返す。
+ * 期限の超過は POTR_ERR_TIMEOUT、期限を判定できない場合は POTR_ERR_IO を返し、どちらも残り時間を 0 とする。
+ */
+static int tcp_close_deadline_remaining(const cplat_monotonic_time *deadline, cplat_timespan *remaining_out)
+{
+    cplat_monotonic_time now;
+    int order = 0;
+
+    *remaining_out = cplat_timespan_zero();
+
+    if (cplat_monotonic_time_now(&now) != CPLAT_OK || cplat_monotonic_time_compare(&now, deadline, &order) != CPLAT_OK)
+    {
+        return POTR_ERR_IO;
+    }
+
+    if (order >= 0)
+    {
+        return POTR_ERR_TIMEOUT;
+    }
+
+    if (cplat_monotonic_time_difference(deadline, &now, remaining_out) != CPLAT_OK)
+    {
+        *remaining_out = cplat_timespan_zero();
+        return POTR_ERR_IO;
     }
 
     return POTR_OK;

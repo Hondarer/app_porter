@@ -563,7 +563,8 @@ Table: potr_context が保持する情報カテゴリ
 > | `recv_window_mutex` | recv_window 保護 (複数 recv スレッドが同一 recv_window に並行アクセスするための排他制御) |
 > | `connect_thread[POTR_MAX_PATH]` | connect / accept スレッド ハンドル (path ごと) |
 > | `health_mutex[POTR_MAX_PATH]` / `health_wakeup[POTR_MAX_PATH]` | health スレッドのスリープ制御 (path ごと) |
-> | `tcp_state_mutex` / `tcp_state_cv` | `tcp_active_paths` カウンター保護・connect スレッドへの切断通知用 |
+> | `tcp_lifecycle_mutex[POTR_MAX_PATH]` | 接続世代 (ソケット、登録、解除オブジェクト) の公開と閉じる要求の保護 (path ごと。短時間だけ保持) |
+> | `tcp_state_mutex` / `tcp_state_cv` | `tcp_active_paths` カウンター・経路状態・PING 受信時刻の保護、connect スレッドへの切断通知用 |
 > | `tcp_last_ping_recv_ms[POTR_MAX_PATH]` | PING 応答最終受信時刻 (ms, monotonic。path ごと。SENDER health スレッドが監視) |
 > | `buf_full_suppress_cnt[POTR_MAX_PATH]` | 送信バッファー満杯 WARNING ログの抑制カウンター (path ごと) |
 
@@ -575,6 +576,8 @@ Table: potr_context が保持する情報カテゴリ
 
 - **UDP**: `udp_watch[i]` とサービス共通の解除オブジェクト `recv_cancel` を使用し、送信は `udp_send_mutex[i]` の下で `potr_internal_udp_sendto()` (100 [ms] 絶対期限、延長なし、短い送信は `POTR_ERR_IO`) と、DATA のまとめ送りの `potr_internal_udp_sendto_multi()` (同じ期限の規則、一部だけ送れた場合の残りは 1 個ずつ 1 回ずつ試行) に統一します。
 - **TCP 接続世代**: 接続管理スレッドが経路 `i` の接続世代 (`tcp_conn_generation[i]`, `tcp_conn_watch[i]`, `tcp_conn_cancel[i]`) を所有します。停止要求は `potr_internal_tcp_conn_request_close()` により `tcp_lifecycle_mutex[i]` の下で閉じる状態を設定して `tcp_conn_cancel[i]` へ通知します (送信用ロック `tcp_send_mutex[i]` は取得しません)。解放 (`potr_internal_tcp_conn_release()`) は受信・ヘルス チェック終了後に `tcp_send_mutex[i]` -> `tcp_lifecycle_mutex[i]` の順で取得し、公開解除後に `watch_detach` -> `socket_close` -> `cancel_dispose` の順で行います。
+- **TCP のロックの取得順**: 複数のロックを重ねて取得する場合の順は、`potr_context.h` の `tcp_recv_mutex` の説明で定めます。`tcp_send_mutex[i]` は、相手が読まない間、送信可能を待って保持し続けるため、`tcp_state_mutex` を保持したまま取得しません。経路の選択は、`tcp_lifecycle_mutex[i]` の下で接続の有無を確かめます。
+- **TCP の閉じる期限**: 期限は、サービスを閉じるスレッドが 1 回だけ公開し、各スレッドは `potr_internal_tcp_close_remaining()` でロックを取得せずに確かめます。この関数は、期限で待機または書き込みを打ち切る場合に、打ち切りを `tcp_close_timed_out` へ記録します。DATA を送る役割の `potr_service_close()` は、相手の FIN_ACK を受けないまま打ち切りが記録された場合に、どのスレッドが打ち切ったかによらず `POTR_ERR_TIMEOUT` を返します。
 - **解除通知と Windows 構成**: 有効な解除オブジェクトへの `cplat_socket_wait_cancel_signal()` は常に `CPLAT_OK` を返し、OS の起床通知が失敗しても待機側の最大 50 [ms] ごとの内部確認で解除を検出します。Windows の `cplat_socket_watch` は登録ごとに 3 つの手動リセット イベントとロックを用い、内部スレッドを生成しません。
 - **送信待機と時刻記録**: `cplat_socket_watch_wait_writable()` が `CPLAT_OK` を返しても切断やエラーの場合があるため送信成功とせず、必ず再送信の結果で判定します。部分入出力時は処理済みバイト数を反映し、TCP の途中送信失敗後は対象世代へ閉じる要求を発行します。`last_ping_send_ms` と `last_valid_data_send_ms` は送信成功時のみ更新し、`flow_last_data_send_ms` (1:1 / N:1) は送出試行時刻として全経路失敗時も更新します (時計取得失敗時は前回値保持)。
 

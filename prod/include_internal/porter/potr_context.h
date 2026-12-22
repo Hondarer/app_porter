@@ -1002,9 +1002,12 @@ struct potr_context
         *tcp_lifecycle_mutex[POTR_MAX_PATH]; /**< TCP 接続世代の公開・閉じる要求を保護する短時間ロック (path ごと)。 */
     int tcp_conn_closing
         [POTR_MAX_PATH]; /**< 公開中の TCP 接続世代が閉じる途中か (1: 閉じる途中)。tcp_lifecycle_mutex で保護。 */
-    cplat_monotonic_time tcp_close_deadline_at; /**< TCP close の絶対期限。tcp_state_mutex で保護します。 */
-    cplat_atomic_i32 tcp_close_deadline_active; /**< TCP close の絶対期限が公開済みか (1: 公開済み, 0: 未公開)。 */
-    cplat_atomic_i32 tcp_close_timed_out;       /**< handle_begin_close 中に TCP close 期限を超過したか (1: 超過)。 */
+    cplat_monotonic_time
+        tcp_close_deadline_at; /**< TCP close の絶対期限。閉じるスレッドが公開前に 1 回だけ書き、公開後は変更しません。 */
+    cplat_atomic_i32
+        tcp_close_deadline_active; /**< TCP close の絶対期限が公開済みか (1: 公開済み, 0: 未公開)。1 を確かめた後は、期限をロックなしで読みます。 */
+    cplat_atomic_i32
+        tcp_close_timed_out; /**< TCP close の期限で、いずれかのスレッドが待機または書き込みを打ち切ったか (1: 打ち切った)。potr_internal_tcp_close_remaining() だけが設定します。 */
     cplat_atomic_i32 tcp_publish_stopped; /**< サービス終了開始後に新しい TCP 接続の公開を禁止するか (1: 禁止)。 */
     int _pad_tcp_lifecycle;               /**< パディング。 */
     cplat_local_lock *tcp_send_mutex
@@ -1016,10 +1019,26 @@ struct potr_context
     /*
      * TCP の解析・認証から配信・FIN 処理と受信状態初期化までを保護する。
      * ソケット読み取りとスレッド join 中は保持しない。
-     * session_establish_mutex の次に tcp_recv_mutex を取得する。tcp_recv_mutex の内側では
-     * recv_window_mutex、tcp_state_mutex、tcp_send_mutex、callback_mutex、send_window_mutex を取得できる。
-     * tcp_state_mutex と send_window_mutex の両方を取得する場合は、この順序とする。
-     * send_window_mutex と tcp_send_mutex の両方を取得する場合は、この順序とする。
+     *
+     * TCP の経路で複数のロックを重ねて取得する場合は、次の順とする。一部だけを取得する場合も、この順を守る。
+     *   1. session_establish_mutex
+     *   2. tcp_recv_mutex
+     *   3. recv_window_mutex、tcp_state_mutex (この 2 つは重ねて取得しない)
+     *   4. send_window_mutex
+     *   5. フロー制御の mutex (potr_internal_flow_control)
+     *   6. tcp_send_mutex[path] (2 つの path を重ねて取得しない)
+     *   7. certificate_mutex
+     *   8. callback_mutex
+     *   9. 末端のロック: tcp_lifecycle_mutex[path]、tcp_close_mutex、flow_limit_mutex、
+     *      送信キュー、通知、通信記録の mutex
+     * 末端のロックの内側では、ほかのロックを取得しない。
+     * health_mutex[path] は 3 の内側で取得でき、その内側では tcp_lifecycle_mutex[path] だけを取得できる。
+     * ハンドル管理の mutex は、ほかのロックを保持せずに取得し、その内側では末端のロックだけを取得できる。
+     *
+     * tcp_send_mutex[path] は、相手が読まない間、送信可能を待って保持し続ける。
+     * tcp_state_mutex を保持したまま tcp_send_mutex[path] を取得しない。閉じる処理は tcp_state_mutex を取得するため、
+     * 送信の待機が終わるまで進めなくなる。接続の有無は、tcp_lifecycle_mutex[path] の下で確かめる。
+     * 閉じる期限は、ロックを取得せずに potr_internal_tcp_close_remaining() で確かめる。
      */
     cplat_local_lock *tcp_recv_mutex;
 

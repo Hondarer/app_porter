@@ -71,18 +71,29 @@ extern "C"
      *  @param[in,out]  ctx セッション コンテキスト。NULL は無処理。
      *
      *  単調時刻に TCP close の設定時間幅を加えた絶対期限を一度だけ計算して公開します。\n
-     *  すでに公開済みの場合は上書きせず、各段階へ同じ期限を引き継ぎます。
+     *  すでに公開済みの場合は上書きせず、各段階へ同じ期限を引き継ぎます。\n
+     *  ロックを取得しません。
+     *
+     *  @pre            サービスを閉じるスレッドだけが呼び出します。
      */
     extern void potr_internal_tcp_close_deadline_publish(potr_context *ctx);
 
     /**
      *  @brief          TCP close の絶対期限までの残り時間を取得します。
-     *  @param[in]      ctx              セッション コンテキスト。NULL は不可。
+     *  @param[in,out]  ctx              セッション コンテキスト。NULL は不可。
      *  @param[out]     has_deadline_out 期限が公開済みなら 1、未公開なら 0。NULL 可。
      *  @param[out]     remaining_out 残り時間。未期限時は無期限、期限超過時は 0。NULL 可。
      *  @retval         POTR_OK          期限未公開、または期限内です。
      *  @retval         POTR_ERR_TIMEOUT 期限を超過しました。
-     *  @retval         POTR_ERR_IO      単調時刻の取得に失敗しました。
+     *  @retval         POTR_ERR_IO      単調時刻の取得に失敗し、期限を判定できません。
+     *  @retval         POTR_ERR_INVALID_ARGUMENT ctx が NULL です。
+     *
+     *  呼び出し元は、`POTR_OK` 以外を受け取った場合に、待機または書き込みを打ち切ります。\n
+     *  期限の公開後に `POTR_OK` 以外を返す場合は、打ち切りを `tcp_close_timed_out` へ記録します。
+     *  サービスを閉じる処理は、この記録で戻り値を `POTR_ERR_TIMEOUT` にします。
+     *
+     *  @par            スレッド セーフ
+     *  ロックを取得しないため、どのロックを保持していても、どのスレッドからも呼び出せます。
      */
     extern int potr_internal_tcp_close_remaining(potr_context *ctx, int *has_deadline_out,
                                                  cplat_timespan *remaining_out);

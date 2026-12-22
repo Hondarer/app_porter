@@ -51,7 +51,9 @@ static int send_tcp_fin(potr_context *ctx, uint32_t fin_target_seq);
 static void reset_tcp_close_wait(potr_context *ctx);
 static void begin_tcp_close_wait(potr_context *ctx, uint32_t fin_target_seq);
 static int resolve_tcp_close_after_peer_fin(const potr_context *ctx);
-static int wait_for_tcp_close_ack(potr_context *ctx, int has_data);
+static int wait_for_tcp_close_ack(potr_context *ctx, int has_data, int *confirmed);
+static int finish_tcp_send_after_peer_fin(const potr_context *ctx);
+static int finish_tcp_send(potr_context *ctx, int *confirmed);
 static void stop_tcp_health_threads(potr_context *ctx);
 static void signal_tcp_connect_prep_stop(potr_context *ctx);
 static int close_impl(potr_context *handle);
@@ -247,7 +249,11 @@ static int resolve_tcp_close_after_peer_fin(const potr_context *ctx)
     return POTR_OK;
 }
 
-static int wait_for_tcp_close_ack(potr_context *ctx, int has_data)
+/*
+ * FIN_ACK を待つ。相手から期待する FIN_ACK を受けた場合は、*confirmed に 1 を設定して POTR_OK を返す。
+ * それ以外は *confirmed を変えずに、待機を終えた理由に応じた結果コードを返す。
+ */
+static int wait_for_tcp_close_ack(potr_context *ctx, int has_data, int *confirmed)
 {
     int result = POTR_OK;
     int wait_result;
@@ -281,7 +287,11 @@ static int wait_for_tcp_close_ack(potr_context *ctx, int has_data)
         }
     }
 
-    if (ctx->tcp_close_waiting_ack && !ctx->tcp_close_ack_received)
+    if (ctx->tcp_close_ack_received)
+    {
+        *confirmed = 1;
+    }
+    else if (ctx->tcp_close_waiting_ack)
     {
         if (cplat_atomic_load_i32(&ctx->tcp_active_paths, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
         {
@@ -317,6 +327,105 @@ static int wait_for_tcp_close_ack(potr_context *ctx, int has_data)
     cplat_local_lock_unlock(ctx->tcp_close_mutex);
 
     return result;
+}
+
+/* 相手の FIN を受理済みのため、FIN を送らずに送信側の終了手順を終える。戻り値は resolve_tcp_close_after_peer_fin() と同じである。 */
+static int finish_tcp_send_after_peer_fin(const potr_context *ctx)
+{
+    int result = resolve_tcp_close_after_peer_fin(ctx);
+
+    if (result != POTR_OK)
+    {
+        POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                   "potr_service_close: service_id=%" PRId64 " TCP close after peer FIN with sent data",
+                   ctx->service.service_id);
+    }
+
+    return result;
+}
+
+/*
+ * TCP の送信側の終了手順 (送信キューの排出、FIN の送信、FIN_ACK の待機) を行う。
+ * 相手が FIN_ACK で全データの受信を確認した場合は、*confirmed に 1 を設定する。
+ * 期限に達して終えた場合の戻り値は、呼び出し元が tcp_close_timed_out で確定する。
+ */
+static int finish_tcp_send(potr_context *ctx, int *confirmed)
+{
+    cplat_monotonic_time deadline = ctx->tcp_close_deadline_at;
+    uint32_t fin_target_seq;
+    int has_data = 0;
+    int result;
+
+    stop_tcp_health_threads(ctx);
+
+    POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
+               "potr_service_close: service_id=%" PRId64 " flushing send queue and sending TCP FIN",
+               ctx->service.service_id);
+    result = potr_internal_send_queue_wait_drained_until(&ctx->send_queue, deadline);
+    if (result != POTR_OK)
+    {
+        /* 期限切れ: 送信キューを中断して未送信データを破棄し、全世代へ閉じる要求を通知する。 */
+        potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_TIMEOUT);
+        potr_internal_tcp_conn_request_close_all(ctx);
+        return result;
+    }
+
+    /* send_has_data は送信スレッドが send_window_mutex の下で更新するため、同じロックの下で読む。 */
+    fin_target_seq = get_fin_target_seq(ctx, &has_data);
+
+    if (cplat_atomic_load_i32(&ctx->tcp_peer_fin_received, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
+    {
+        /*
+         * 相手端の FIN を受理済みなら、FIN 送信と FIN_ACK 待機を行わず、
+         * 相手の FIN_ACK より後に DATA を書いたか (tcp_sent_after_peer_fin) で結果を確定する。
+         */
+        reset_tcp_close_wait(ctx);
+        return finish_tcp_send_after_peer_fin(ctx);
+    }
+
+    if (cplat_atomic_load_i32(&ctx->tcp_active_paths, CPLAT_MEMORY_ORDER_ACQUIRE) <= 0)
+    {
+        if (has_data)
+        {
+            POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                       "potr_service_close: service_id=%" PRId64 " TCP close without active path",
+                       ctx->service.service_id);
+            return POTR_ERR_DISCONNECTED;
+        }
+
+        reset_tcp_close_wait(ctx);
+        return POTR_OK;
+    }
+
+    begin_tcp_close_wait(ctx, fin_target_seq);
+    result = send_tcp_fin(ctx, fin_target_seq);
+    if (result != POTR_OK)
+    {
+        reset_tcp_close_wait(ctx);
+
+        if (cplat_atomic_load_i32(&ctx->tcp_peer_fin_received, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
+        {
+            return finish_tcp_send_after_peer_fin(ctx);
+        }
+
+        POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING, "potr_service_close: service_id=%" PRId64 " TCP FIN send failed (ret=%d)",
+                   ctx->service.service_id, result);
+        return result;
+    }
+
+    result = wait_for_tcp_close_ack(ctx, has_data, confirmed);
+    if (result != POTR_OK)
+    {
+        POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                   "potr_service_close: service_id=%" PRId64 " TCP FIN_ACK wait failed ret=%d", ctx->service.service_id,
+                   result);
+        return result;
+    }
+
+    POTR_TRACE(CPLAT_TRACE_LEVEL_INFO, "potr_service_close: service_id=%" PRId64 " TCP FIN_ACK completed",
+               ctx->service.service_id);
+
+    return POTR_OK;
 }
 
 static void stop_tcp_health_threads(potr_context *ctx)
@@ -379,118 +488,25 @@ static int close_impl(potr_context *handle)
         potr_internal_tcp_close_deadline_publish(ctx);
         signal_tcp_connect_prep_stop(ctx);
 
-        if (cplat_atomic_load_i32(&ctx->send_thread_running, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
+        if (type_sends_tcp_data(ctx->service.type, ctx->role))
         {
-            uint32_t fin_target_seq;
-            int has_data = 0;
+            int confirmed = 0;
 
-            stop_tcp_health_threads(ctx);
-
-            if (cplat_atomic_load_i32(&ctx->tcp_close_timed_out, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
+            /* 受付済みの API の回収で期限に達した場合は、送信キューを中断済みのため、送信の完了を待たない。 */
+            if (cplat_atomic_load_i32(&ctx->tcp_close_timed_out, CPLAT_MEMORY_ORDER_ACQUIRE) == 0 &&
+                cplat_atomic_load_i32(&ctx->send_thread_running, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
             {
-                /* 受付済み API 回収の段階で既に期限超過済み。キューは中断済み、全世代へ閉じる要求済み。 */
-                ret = POTR_ERR_TIMEOUT;
+                ret = finish_tcp_send(ctx, &confirmed);
             }
-            else
+
+            /*
+             * 相手の確認を得ないまま、いずれかのスレッドが期限で待機または書き込みを打ち切った場合は、
+             * 期限の超過を返す。打ち切りの後は、送信スレッドの終了、全経路の切断、送信済みデータの記録の初期化が
+             * どの順に進んだかによって ret が変わるため、ret では判定しない。
+             */
+            if (!confirmed && cplat_atomic_load_i32(&ctx->tcp_close_timed_out, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
             {
-                cplat_monotonic_time deadline;
-                int drain_ret;
-
-                cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
-                deadline = ctx->tcp_close_deadline_at;
-                cplat_local_lock_unlock(ctx->tcp_state_mutex);
-
-                POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
-                           "potr_service_close: service_id=%" PRId64 " flushing send queue and sending TCP FIN",
-                           ctx->service.service_id);
-                drain_ret = potr_internal_send_queue_wait_drained_until(&ctx->send_queue, deadline);
-                if (drain_ret != POTR_OK)
-                {
-                    /* 期限切れ: 送信キューを中断して未送信データを破棄し、全世代へ閉じる要求を通知する。 */
-                    potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_TIMEOUT);
-                    potr_internal_tcp_conn_request_close_all(ctx);
-                    ret = drain_ret;
-                }
-                else
-                {
-                    /* send_has_data は送信スレッドが send_window_mutex の下で更新するため、同じロックの下で読む。 */
-                    fin_target_seq = get_fin_target_seq(ctx, &has_data);
-
-                    if (cplat_atomic_load_i32(&ctx->tcp_peer_fin_received, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
-                    {
-                        /*
-                         * 相手端の FIN を受理済みなら、FIN 送信と FIN_ACK 待機を行わず、
-                         * 相手の FIN_ACK より後に DATA を書いたか (tcp_sent_after_peer_fin) で結果を確定する。
-                         */
-                        reset_tcp_close_wait(ctx);
-                        ret = resolve_tcp_close_after_peer_fin(ctx);
-                        if (ret != POTR_OK)
-                        {
-                            POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
-                                       "potr_service_close: service_id=%" PRId64
-                                       " TCP close after peer FIN with sent data",
-                                       ctx->service.service_id);
-                        }
-                    }
-                    else if (cplat_atomic_load_i32(&ctx->tcp_active_paths, CPLAT_MEMORY_ORDER_ACQUIRE) > 0)
-                    {
-                        int close_result;
-
-                        begin_tcp_close_wait(ctx, fin_target_seq);
-                        close_result = send_tcp_fin(ctx, fin_target_seq);
-                        if (close_result != POTR_OK)
-                        {
-                            reset_tcp_close_wait(ctx);
-
-                            if (cplat_atomic_load_i32(&ctx->tcp_peer_fin_received, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
-                            {
-                                ret = resolve_tcp_close_after_peer_fin(ctx);
-                                if (ret != POTR_OK)
-                                {
-                                    POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
-                                               "potr_service_close: service_id=%" PRId64
-                                               " TCP close after peer FIN with sent data",
-                                               ctx->service.service_id);
-                                }
-                            }
-                            else
-                            {
-                                POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
-                                           "potr_service_close: service_id=%" PRId64 " TCP FIN send failed (ret=%d)",
-                                           ctx->service.service_id, close_result);
-                                ret = close_result;
-                            }
-                        }
-                        else
-                        {
-                            close_result = wait_for_tcp_close_ack(ctx, has_data);
-                            if (close_result != POTR_OK)
-                            {
-                                POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
-                                           "potr_service_close: service_id=%" PRId64 " TCP FIN_ACK wait failed ret=%d",
-                                           ctx->service.service_id, close_result);
-                                ret = close_result;
-                            }
-                            else
-                            {
-                                POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
-                                           "potr_service_close: service_id=%" PRId64 " TCP FIN_ACK completed",
-                                           ctx->service.service_id);
-                            }
-                        }
-                    }
-                    else if (has_data)
-                    {
-                        POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
-                                   "potr_service_close: service_id=%" PRId64 " TCP close without active path",
-                                   ctx->service.service_id);
-                        ret = POTR_ERR_DISCONNECTED;
-                    }
-                    else
-                    {
-                        reset_tcp_close_wait(ctx);
-                    }
-                }
+                ret = POTR_ERR_TIMEOUT;
             }
         }
 

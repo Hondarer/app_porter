@@ -91,7 +91,6 @@ void init_tcp_ctx(potr_context *ctx, int *watch_tok, int *cancel_tok, uint64_t g
     ctx->tcp_conn_generation[0] = generation;
     delegate_real_cplat_local_lock_create(&ctx->tcp_send_mutex[0]);
     delegate_real_cplat_local_lock_create(&ctx->tcp_lifecycle_mutex[0]);
-    delegate_real_cplat_local_lock_create(&ctx->tcp_state_mutex);
 }
 
 void dispose_tcp_ctx(potr_context *ctx)
@@ -105,11 +104,6 @@ void dispose_tcp_ctx(potr_context *ctx)
     {
         delegate_real_cplat_local_lock_dispose(ctx->tcp_lifecycle_mutex[0]);
         ctx->tcp_lifecycle_mutex[0] = nullptr;
-    }
-    if (ctx->tcp_state_mutex != nullptr)
-    {
-        delegate_real_cplat_local_lock_dispose(ctx->tcp_state_mutex);
-        ctx->tcp_state_mutex = nullptr;
     }
 }
 } // namespace
@@ -772,7 +766,109 @@ TEST(potrSocketIoTest, tcp_send_all_observes_later_published_close_deadline)
     // [確認_異常系] - 後から公開された close 期限超過で POTR_ERR_TIMEOUT を返すこと。
     EXPECT_EQ(POTR_ERR_TIMEOUT, actual_ret);
     EXPECT_EQ(0U, sent); // [確認_異常系] - 未送信のまま打ち切ること。
+    // [確認_異常系] - ctx.tcp_close_timed_out を読んだ cplat_atomic_load_i32() の戻り値が 1 であること。(閉じる処理へ打ち切りを伝えることの確認)
+    EXPECT_EQ(1, cplat_atomic_load_i32(&ctx.tcp_close_timed_out, CPLAT_MEMORY_ORDER_ACQUIRE));
     dispose_tcp_ctx(&ctx);
+}
+
+// close 期限の公開と判定が、ロックを取得せずに、期限内は残り時間を返し、期限で打ち切りを記録することの確認
+TEST(potrSocketIoTest, tcp_close_deadline_is_judged_without_lock_and_records_timeout)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    int watch_tok = 0;
+    int cancel_tok = 0;
+    init_tcp_ctx(&ctx, &watch_tok, &cancel_tok, 5U);
+    ctx.global.tcp_close_timeout.control = POTR_TIME_CONTROL_VALUE;
+    ctx.global.tcp_close_timeout.value = SpanMs(50); // [状態] - close の時間幅を 50 [ms] にする。
+    cplat_monotonic_time now = MonotonicMs(2000U);
+    int has_deadline = -1;
+    cplat_timespan remaining = {-1, -1};
+    // [状態] - cplat_monotonic_time_now() から、出力引数に now を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [&](cplat_monotonic_time *out)
+            {
+                *out = now;
+                return CPLAT_OK;
+            });
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - cplat_local_lock_lock() が呼び出されないこと。(どのロックを保持していても期限を判定できることの確認)
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(_, _)).Times(0);
+
+    // Act
+    int actual_ret_unpublished =
+        potr_internal_tcp_close_remaining(&ctx, &has_deadline, &remaining); // [手順] - 期限の公開前に判定する。
+
+    // Assert
+    // [確認_正常系] - 期限の公開前の potr_internal_tcp_close_remaining() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_ret_unpublished);
+    EXPECT_EQ(0, has_deadline); // [確認_正常系] - has_deadline が 0 であること。
+    // [確認_正常系] - remaining を指定した cplat_timespan_is_infinity() の戻り値が true であること。
+    EXPECT_TRUE(cplat_timespan_is_infinity(remaining));
+
+    // Act_2
+    potr_internal_tcp_close_deadline_publish(&ctx); // [手順] - 期限を公開する。
+    AdvanceMs(&now, 20);                            // [手順] - 時刻を 20 [ms] 進める。
+    potr_internal_tcp_close_deadline_publish(&ctx); // [手順] - もう一度、期限を公開する。
+    int actual_ret_before =
+        potr_internal_tcp_close_remaining(&ctx, &has_deadline, &remaining); // [手順] - 期限の前に判定する。
+    int actual_timed_out_before = cplat_atomic_load_i32(&ctx.tcp_close_timed_out, CPLAT_MEMORY_ORDER_ACQUIRE);
+
+    // Assert_2
+    // [確認_正常系] - 期限の前の potr_internal_tcp_close_remaining() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_ret_before);
+    EXPECT_EQ(1, has_deadline); // [確認_正常系] - has_deadline が 1 であること。
+    // [確認_正常系] - ToMilliseconds() の戻り値が 30 であること。(2 回目の公開で期限を延長しないことの確認)
+    EXPECT_EQ(30, ToMilliseconds(remaining));
+    // [確認_正常系] - actual_timed_out_before が 0 であること。(期限の前に打ち切りを記録しないことの確認)
+    EXPECT_EQ(0, actual_timed_out_before);
+
+    // Act_3
+    AdvanceMs(&now, 30); // [手順] - 時刻を期限まで進める。
+    int actual_ret_after =
+        potr_internal_tcp_close_remaining(&ctx, &has_deadline, &remaining); // [手順] - 期限の到達後に判定する。
+    int actual_timed_out_after = cplat_atomic_load_i32(&ctx.tcp_close_timed_out, CPLAT_MEMORY_ORDER_ACQUIRE);
+
+    // Assert_3
+    // [確認_異常系] - 期限の到達後の potr_internal_tcp_close_remaining() の戻り値が POTR_ERR_TIMEOUT であること。
+    EXPECT_EQ(POTR_ERR_TIMEOUT, actual_ret_after);
+    EXPECT_EQ(0, ToMilliseconds(remaining)); // [確認_異常系] - ToMilliseconds() の戻り値が 0 であること。
+    // [確認_異常系] - actual_timed_out_after が 1 であること。(期限での打ち切りを記録したことの確認)
+    EXPECT_EQ(1, actual_timed_out_after);
+
+    // Cleanup
+    dispose_tcp_ctx(&ctx);
+}
+
+// 単調時刻を取得できない場合に、期限を判定できない失敗を返し、打ち切りを記録することの確認
+TEST(potrSocketIoTest, tcp_close_remaining_records_timeout_when_clock_fails)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    cplat_timespan remaining = {-1, -1};
+    cplat_atomic_store_i32(&ctx.tcp_close_deadline_active, 1,
+                           CPLAT_MEMORY_ORDER_RELAXED); // [状態] - 期限を公開済みにする。
+    // [状態] - cplat_monotonic_time_now() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
+
+    // Pre-Assert
+
+    // Act
+    int actual_ret =
+        potr_internal_tcp_close_remaining(&ctx, nullptr, &remaining); // [手順] - 時刻を取得できない状態で判定する。
+
+    // Assert
+    // [確認_異常系] - potr_internal_tcp_close_remaining() の戻り値が POTR_ERR_IO であること。
+    EXPECT_EQ(POTR_ERR_IO, actual_ret);
+    EXPECT_EQ(0, ToMilliseconds(remaining)); // [確認_異常系] - ToMilliseconds() の戻り値が 0 であること。
+    // [確認_異常系] - ctx.tcp_close_timed_out を読んだ cplat_atomic_load_i32() の戻り値が 1 であること。(打ち切りを記録したことの確認)
+    EXPECT_EQ(1, cplat_atomic_load_i32(&ctx.tcp_close_timed_out, CPLAT_MEMORY_ORDER_ACQUIRE));
 }
 
 // 送信用ロック保持中の送信待機に対して、閉じる要求が送信用ロックを取らず signal を出し、送信完了後にだけ release が進むことの確認

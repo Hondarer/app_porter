@@ -95,6 +95,7 @@ typedef struct flow_account
  *  ロック順は peers_mutex (または tcp_recv_mutex) -> send_window_mutex (または peer->send_window_mutex)
  *  -> fc->mutex -> (tcp_send_mutex または certificate_mutex -> callback_mutex) とする。
  *  fc->mutex の内側で peers_mutex および send_window_mutex を取得してはならない。
+ *  TCP の経路の全体の順は、potr_context.h の tcp_recv_mutex の説明を参照。
  */
 struct potr_internal_flow_control
 {
