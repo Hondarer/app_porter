@@ -15,7 +15,7 @@
 
 検討 ID: 261219-porter-service-reorganization
 
-検討用 Markdown の版: 56
+検討用 Markdown の版: 57
 
 状態: 合意済み
 
@@ -297,10 +297,10 @@
 | [Q-154](261219-porter-service-reorganization-discussion.md#q-154-data-の送信中にも-ping-を出すか) | DATA の送信中にも PING を出すか | 解決済み | Q-151 | LADR-021 |
 | [Q-155](261219-porter-service-reorganization-discussion.md#q-155-相手の値が分からない構成で大きい-max_payload-を使うか) | 相手の値が分からない構成で大きい max_payload を使うか | 解決済み | Q-151 | LADR-021 |
 | [Q-156](261219-porter-service-reorganization-discussion.md#q-156-max_payload-を省略したときに自動で広げる上限) | max_payload を省略したときに自動で広げる上限 | 解決済み | Q-151 | LADR-021 |
-| [Q-157](261219-porter-service-reorganization-discussion.md#q-157-証明書方式の-raw-の-group-で期限切れの後も送り続けるか) | 証明書方式の RAW の GROUP で期限切れの後も送り続けるか | 未回答 | 最終仕様のレビュー | 未定 |
-| [Q-158](261219-porter-service-reorganization-discussion.md#q-158-unicast_raw_group-の個別切断を残すか) | unicast_raw_group の個別切断を残すか | 未回答 | 最終仕様のレビュー | 未定 |
-| [Q-159](261219-porter-service-reorganization-discussion.md#q-159-切断の記録を時間で忘れるか) | 切断の記録を時間で忘れるか | 未回答 | 最終仕様のレビュー | 未定 |
-| [Q-160](261219-porter-service-reorganization-discussion.md#q-160-raw-の-group-で送る大きさを決める材料) | RAW の GROUP で送る大きさを決める材料 | 未回答 | Q-151、対話の指摘 | 未定 |
+| [Q-157](261219-porter-service-reorganization-discussion.md#q-157-証明書方式の-raw-の-group-で期限切れの後も送り続けるか) | 証明書方式の RAW の GROUP で期限切れの後も送り続けるか | 解決済み | 最終仕様のレビュー | LADR-022 |
+| [Q-158](261219-porter-service-reorganization-discussion.md#q-158-unicast_raw_group-の個別切断を残すか) | unicast_raw_group の個別切断を残すか | 解決済み | 最終仕様のレビュー | LADR-018 |
+| [Q-159](261219-porter-service-reorganization-discussion.md#q-159-切断の記録を時間で忘れるか) | 切断の記録を時間で忘れるか | 解決済み | 最終仕様のレビュー | LADR-018 |
+| [Q-160](261219-porter-service-reorganization-discussion.md#q-160-raw-の-group-で送る大きさを決める材料) | RAW の GROUP で送る大きさを決める材料 | 解決済み | Q-151、対話の指摘 | LADR-021 |
 
 ## 対象成果物と合意版
 
@@ -410,6 +410,7 @@
 | 2026-12-22 20:07 | `unicast_raw_group` の送信の条件の変更の取り消しと検討用 Markdown の版 55 | ユーザーの指示により、`unicast_raw_group` は双方向として扱わず、RAW の送りっぱなしを保つ。Q-058 と Q-106 の動作に戻し、LADR-022 を改めた。相手の大きさは、分かった時点から合わせる。レビューの担当にも前提の変更を伝えた |
 | 2026-12-22 20:09 | GROUP の定義の変更 | ユーザーの指示により、RAW の GROUP の 3 種は、片方向の RAW の送りっぱなしを保ったまま受信ポートを共用するもので、双方向として扱わないことにし、最終仕様の GROUP の定義と LADR-022 を改めた。正本の文書のうち `docs/functional-spec/transport.md` を直した。`docs/architecture.md` と公開ヘッダーのコメントは、TCP の停止の修正の後に、大きさの交換の実装とあわせて直す |
 | 2026-12-22 20:14 | 最終仕様のレビューと検討用 Markdown の版 56 | Opus 5.6 xhigh が、設計に関わらない立場で最終仕様の全体を見直し、14 点を指摘した。判定は「直してから実装」。続きの印の全種別への適用、大きさが小さくなったときの再送、TCP と鍵の確立の大きさ、`health_timeout` が間隔以下の設定の拒否など 11 点を最終仕様に反映した。両端の MTU が大きく途中だけ小さい場合は、Q-151 で示した限界のとおり注意を記載する。これまでの回答を変える 3 点を Q-157 から Q-159 で、RAW の GROUP で大きさを決める材料 (対話の指摘) を Q-160 で確認する |
+| 2026-12-22 20:26 | Q-157 から Q-160 の回答と検討用 Markdown の版 57 | 4 件とも A。Q-160 の補足により、全種別で `max_payload` を超えて広げないことにし、送る大きさの規則を「自局の上限で送り、相手のより小さい値を観測したら縮める」の 1 つにした (LADR-021)。`unicast_raw_group` の個別切断をなくし、最大の番号の記録は時間では忘れない (LADR-018)。証明書方式でも期限切れの後に送り続ける (LADR-022)。未回答の質問はなくなり、TCP の停止の修正の後に実装する |
 
 ## 反映と検証の記録
 
