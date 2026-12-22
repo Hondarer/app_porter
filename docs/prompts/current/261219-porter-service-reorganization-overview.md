@@ -15,7 +15,7 @@
 
 検討 ID: 261219-porter-service-reorganization
 
-検討用 Markdown の版: 58
+検討用 Markdown の版: 59
 
 状態: 合意済み
 
@@ -301,6 +301,9 @@
 | [Q-158](261219-porter-service-reorganization-discussion.md#q-158-unicast_raw_group-の個別切断を残すか) | unicast_raw_group の個別切断を残すか | 解決済み | 最終仕様のレビュー | LADR-018 |
 | [Q-159](261219-porter-service-reorganization-discussion.md#q-159-切断の記録を時間で忘れるか) | 切断の記録を時間で忘れるか | 解決済み | 最終仕様のレビュー | LADR-018 |
 | [Q-160](261219-porter-service-reorganization-discussion.md#q-160-raw-の-group-で送る大きさを決める材料) | RAW の GROUP で送る大きさを決める材料 | 解決済み | Q-151、対話の指摘 | LADR-021 |
+| [Q-161](261219-porter-service-reorganization-discussion.md#q-161-片方向の-raw-でも送信中に-ping-を出すか) | 片方向の RAW でも送信中に PING を出すか | 未回答 | 実装の計画 | 未定 |
+| [Q-162](261219-porter-service-reorganization-discussion.md#q-162-小さい受信者が去った後に送る大きさを戻すか) | 小さい受信者が去った後に送る大きさを戻すか | 未回答 | 実装の計画 | 未定 |
+| [Q-163](261219-porter-service-reorganization-discussion.md#q-163-証明書方式で鍵を確立できない小さい-max_payload-の扱い) | 証明書方式で鍵を確立できない小さい max_payload の扱い | 未回答 | 実装の計画 | 未定 |
 
 ## 対象成果物と合意版
 
@@ -413,6 +416,7 @@
 | 2026-12-22 20:26 | Q-157 から Q-160 の回答と検討用 Markdown の版 57 | 4 件とも A。Q-160 の補足により、全種別で `max_payload` を超えて広げないことにし、送る大きさの規則を「自局の上限で送り、相手のより小さい値を観測したら縮める」の 1 つにした (LADR-021)。`unicast_raw_group` の個別切断をなくし、最大の番号の記録は時間では忘れない (LADR-018)。証明書方式でも期限切れの後に送り続ける (LADR-022)。未回答の質問はなくなり、TCP の停止の修正の後に実装する |
 | 2026-12-22 20:37 | GROUP の定義の見直しと検討用 Markdown の版 58 | ユーザーの確認を受けて、GROUP を「片方向の種別の性格を変えずに、送受信のポートを 1 つに共用する構成」と定義し直し、14 種別の目的と性格の表を最終仕様と機能仕様に加えた。`unicast_group` は、`unicast` と同じく相手を待たずに送ることに改めた (Q-081 の変更、LADR-023) |
 | 2026-12-22 22:08 | cplat の MTU を返す関数の追加 | `cplat_net_local_ipv4_mtu()` と mock、テスト、文書を加えた (cplat 4f991642)。Linux で 32 件のテストが成功した。Windows での確認は、期限付きのロックの修正 (261222-cplat-windows-timed-lock) とまとめて行う |
+| 2026-12-22 23:06 | 実装の計画と検討用 Markdown の版 59 | Opus 5.6 xhigh が、最終仕様の変更を 11 のコミットに分ける実装の計画を作った。暗号化なしでの番号の扱い、FIN の後の鍵の確立の時期、大きすぎるパケットの記録先など、これまでの回答か現行の動作から決まる点は、最終仕様の文言を直した。決まらない 3 点を Q-161 から Q-163 で確認する |
 
 ## 反映と検証の記録
 
