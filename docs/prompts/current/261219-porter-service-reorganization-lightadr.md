@@ -36,6 +36,8 @@
 | [LADR-018](#ladr-018-group-の個別切断の意味) | GROUP の個別切断の意味 | 2026-12-22 | [Q-143](261219-porter-service-reorganization-discussion.md#q-143-個別切断した固定の相手と記録の期限の後に再び接続するか)、[Q-145](261219-porter-service-reorganization-discussion.md#q-145-group-の個別切断の後に再び接続するか)、[Q-146](261219-porter-service-reorganization-discussion.md#q-146-まだ一度も受信していない固定の相手を個別切断したときの戻り値)、[Q-147](261219-porter-service-reorganization-discussion.md#q-147-切断の記録の期限の後に古い-data-を再送される危険を防ぐか) |
 | [LADR-019](#ladr-019-ac-21-の-2-台間の確認の構成) | AC-21 の 2 台間の確認の構成 | 2026-12-22 | [Q-148](261219-porter-service-reorganization-discussion.md#q-148-ac-21-の-2-台間の確認で2-経路の場面をどの構成で判定するか) |
 | [LADR-020](#ladr-020-分割したメッセージの続きの印) | 分割したメッセージの続きの印 | 2026-12-22 | [Q-149](261219-porter-service-reorganization-discussion.md#q-149-分割したメッセージの末尾だけが届いたことを見分ける方法) |
+| [LADR-021](#ladr-021-送るパケットの大きさの決め方) | 送るパケットの大きさの決め方 | 2026-12-22 | [Q-150](261219-porter-service-reorganization-discussion.md#q-150-既定の最大ペイロード長を-mtu-に収まる値にするか)、[Q-151](261219-porter-service-reorganization-discussion.md#q-151-送るパケットの大きさを-os-の-mtu-に合わせて決めるか)、[Q-152](261219-porter-service-reorganization-discussion.md#q-152-mtu-より大きい-max_payload-を明示した場合の扱い)、[Q-153](261219-porter-service-reorganization-discussion.md#q-153-受け取れる大きさを相手へ知らせる場所)、[Q-154](261219-porter-service-reorganization-discussion.md#q-154-data-の送信中にも-ping-を出すか)、[Q-155](261219-porter-service-reorganization-discussion.md#q-155-相手の値が分からない構成で大きい-max_payload-を使うか)、[Q-156](261219-porter-service-reorganization-discussion.md#q-156-max_payload-を省略したときに自動で広げる上限) |
+| [LADR-022](#ladr-022-双方向の種別で送信を始める条件) | 双方向の種別で送信を始める条件 | 2026-12-22 | [Q-058](261219-porter-service-reorganization-discussion.md#q-058-まだ受信していない端局と範囲への全員送信)、[Q-106](261219-porter-service-reorganization-discussion.md#q-106-未送信のデータを捨てる切断の範囲)、対話の指示 |
 
 ## LADR-001 前提と互換性の方針
 
@@ -300,7 +302,7 @@ GROUP の導入で、`peer_id` の扱い、拒否の戻り値、全員送信の�
 - マルチキャストとブロードキャストの GROUP でも、受信の通知に端局ごとの `peer_id` を付け、端局ごとに `POTR_EVENT_CONNECTED` と `POTR_EVENT_DISCONNECTED` を通知します。通知の規則は全種別で同じです。
 
 - サイジング (送信のキュー、ウィンドウ、参加者の数の決め方) の案内は、新しい文書 `docs/sizing.md` に書き、`config.md` と `api.md` から参照します。この案件では `unicast_raw_group` までの内容を書きます。
-- `unicast_raw_group` の全員送信では、固定のメンバーには受信の状況にかかわらず常に送り、範囲の端局は認識済みのものだけに送ります。範囲の端局は、開いた直後から PING で自局を知らせます。
+- `unicast_raw_group` の全員送信では、固定のメンバーも範囲の端局も、接続済みの相手だけに送ります (LADR-022)。固定のメンバーと範囲の端局は、開いた直後から PING で自局を知らせます。
 - `potr_service_send` に、相手ごとの結果を受け取る、省略できる (NULL を渡せる) 出力の引数を足します。利用側が配列と要素数を渡し、porter は全員分の件数を返して、入る分だけ `peer_id` と結果のコードの組で埋めます。
 - ブロッキングの全員送信で一部の相手だけ失敗した場合は、一部の失敗を表す専用のコードを返し、全員が失敗した場合は最初の失敗のコードを返します。
 - `unicast_raw_group` では、相手から有効な PING または DATA を 1 回受信した時点で、その相手の `POTR_EVENT_CONNECTED` を通知します。
@@ -311,7 +313,7 @@ GROUP の導入で、`peer_id` の扱い、拒否の戻り値、全員送信の�
 - GROUP の種別では、`health_timeout` の `disabled` も設定の誤りとし、open で拒否します。
 - 切断とセッションの更新の時点で、その相手宛ての未送信のデータを捨てます (全員送信で積んだデータは、その相手の分だけ。捨てる切断の範囲は下記)。
 - 個別切断した相手 (固定の相手も範囲の端局も) には、記録がある間、全員送信も PING も送りません。個別送信の戻り値は下記 (Q-109) のとおりです。記録の期限の後か、相手が新しいセッションで来たら、通常どおり接続し、送信を再開します。
-- 未送信のデータを捨てるのは、セッションの更新、FIN、個別切断、範囲の端局の解放 (期限切れを含む) のときです。RAW の固定の相手の期限切れと、欠番と満杯による切断では捨てません (RAW でない種別の期限切れでは捨てます)。
+- 未送信のデータを捨てるのは、セッションの更新、FIN、個別切断、監視の期限切れ、範囲の端局の解放のときです (LADR-022)。欠番と満杯による切断では捨てません。
 - 証明書方式では、鍵を捨てる切断 (RAW の固定の相手の期限切れを含む) で、その相手宛ての未送信のデータも捨てます。ブロッキングの送信の結果は、その相手の分が `POTR_ERR_DISCONNECTED` です。RAW の固定の相手の期限切れで未送信のデータを捨てないのは、事前共有鍵方式に限ります。
 - 個別切断した相手への個別送信の戻り値は、固定の相手では `POTR_ERR_DISCONNECTED`、範囲の端局ではピアを解放済みのため `POTR_ERR_NOT_FOUND` です。解放したセッションの記録には `peer_id` を持たせません。
 
@@ -344,6 +346,7 @@ GROUP の導入で、`peer_id` の扱い、拒否の戻り値、全員送信の�
 | 2026-12-19 22:20 | [Q-106](261219-porter-service-reorganization-discussion.md#q-106-未送信のデータを捨てる切断の範囲) | A | なし | 未送信のデータを捨てる切断の範囲 |
 | 2026-12-19 22:38 | [Q-108](261219-porter-service-reorganization-discussion.md#q-108-証明書方式で鍵を捨てた後の残した未送信のデータ) | A | なし | 証明書方式では鍵を捨てる切断で未送信のデータも捨てる |
 | 2026-12-19 22:38 | [Q-109](261219-porter-service-reorganization-discussion.md#q-109-個別切断した範囲の端局への個別送信の戻り値) | A | なし | 個別切断した範囲の端局は POTR_ERR_NOT_FOUND |
+- 2026-12-22 20:01: LADR-022 の決定に合わせて、全員送信の対象と、未送信のデータを捨てる条件を改めました。
 
 ## LADR-009 移行の進め方と文書
 
@@ -729,3 +732,53 @@ GROUP の個別切断 (`potr_peer_disconnect()`) は、相手が動き続ける�
 ### 経緯
 
 - 2026-12-22 19:33: [Q-149](261219-porter-service-reorganization-discussion.md#q-149-分割したメッセージの末尾だけが届いたことを見分ける方法) で、ユーザーが検討用 Markdown に A (推奨) を記入しました。補足はありません。
+
+## LADR-021 送るパケットの大きさの決め方
+
+### 背景と課題
+
+既定の `max_payload` 1,400 では、パケットが 1,524 バイトになり、一般的な Ethernet の MTU 1,500 を超えて IP の断片になります。断片の追い越しにより、再送を行わない種別で連続したデータがほとんど届きませんでした。
+
+### 得られた事実
+
+- 自局の NIC の MTU は、Linux と Windows のどちらでも取得できます。相手の MTU と受信バッファーの大きさは、相手に知らせてもらわないと分かりません。
+- `unicast_raw`、`multicast_raw`、`broadcast_raw` は、受信側から送信側へ届くパケットがありません。
+- ヘッダーの `time_state` 32 ビットのうち、使っているのは 2 ビットだけです。
+
+### 決定
+
+- `max_payload` は送る大きさの上限です。既定の基準値は 1,376 バイトで、明示した場合も MTU に収まるように縮めます。
+- 各局は、「受け取れるペイロードの上限」(自局の全経路の MTU の最小値から求めた値と、受信バッファーの大きさの、小さいほう) を、全パケットのヘッダーに載せて相手に知らせます。送る大きさは、両端の値の小さいほうにします。
+- `max_payload` を省略したときは、両端の値に合わせて、8,876 バイト (MTU 9,000 相当) まで自動で大きくします。
+- 相手の値が分からない間は、1,376 バイトと自局の値の小さいほうで送ります。受信側が返信しない構成で `max_payload` を明示した場合は、自局の MTU に収まる範囲でその値を使います。
+- `unicast`、`multicast`、`broadcast` でも、DATA の送信中に `health_interval` ごとの PING を出します。
+
+### 経緯
+
+- 2026-12-22 19:29: [Q-150](261219-porter-service-reorganization-discussion.md#q-150-既定の最大ペイロード長を-mtu-に収まる値にするか) で、ユーザーが A (既定値を 1,376 にする) を記入し、対話で、OS から取得した全経路の MTU の最小値を採る案を示しました。
+- 2026-12-22 19:43: [Q-151](261219-porter-service-reorganization-discussion.md#q-151-送るパケットの大きさを-os-の-mtu-に合わせて決めるか) で、ユーザーが D を記入しました。両端の MTU の最小値を小さなパケットで交換し、両端の最小値に合わせ、省略したときは大きくもする、という補足です。[Q-152](261219-porter-service-reorganization-discussion.md#q-152-mtu-より大きい-max_payload-を明示した場合の扱い) は A です。
+- 2026-12-22 19:57: [Q-153](261219-porter-service-reorganization-discussion.md#q-153-受け取れる大きさを相手へ知らせる場所)、[Q-154](261219-porter-service-reorganization-discussion.md#q-154-data-の送信中にも-ping-を出すか)、[Q-155](261219-porter-service-reorganization-discussion.md#q-155-相手の値が分からない構成で大きい-max_payload-を使うか)、[Q-156](261219-porter-service-reorganization-discussion.md#q-156-max_payload-を省略したときに自動で広げる上限) で、ユーザーが A (推奨) を記入しました。補足はありません。
+
+## LADR-022 双方向の種別で送信を始める条件
+
+### 背景と課題
+
+`unicast_raw_group` は、片方向の RAW の規則に合わせて、固定の相手には接続の前でも送る仕様でした。既存の双方向の種別、RAW でない GROUP、証明書方式は、接続してから送ります。
+
+### 得られた事実
+
+- 大きさの交換は、相手から有効なパケットを受けた時点で済みます。これは、`unicast_raw_group` で接続を通知する時点と同じです。
+- 既存の双方向の UDP は、相手を認識したときに、次の周期を待たずに PING を返します。
+
+### 決定
+
+- 双方向の種別は、相手の受け取れる大きさが分かってから送信を始めます。`unicast_raw_group` の固定の相手にも、範囲の端局と同じく、受信して接続した後だけ送ります。接続していない固定の相手への個別送信は `POTR_ERR_DISCONNECTED` です。
+- 監視の期限切れの後は、認証の方式によらず、その相手へ送らず、未送信のデータを捨てます。欠番と満杯による切断は受信側だけの出来事のため、送信を止めず、データも捨てません。
+- 新しい相手を認識したときは、直ちに PING を 1 回返し、相手も早く送信を始められるようにします。
+- 片方向の種別は、これまでどおり相手を待たずに送ります。
+- 後続の `multicast_raw_group` と `broadcast_raw_group` で、宛先が共通の場合にどう当てはめるかは、フェーズ 4 の案件で決めます。
+
+### 経緯
+
+- 2026-12-19: [Q-058](261219-porter-service-reorganization-discussion.md#q-058-まだ受信していない端局と範囲への全員送信) で A (固定のメンバーには常に送る)、[Q-106](261219-porter-service-reorganization-discussion.md#q-106-未送信のデータを捨てる切断の範囲) で A (固定の相手の期限切れでは未送信のデータを捨てない) を選びました。
+- 2026-12-22 19:57: ユーザーが対話で「双方向の場合は、なにかしらの交換で双方の MTU がわかるまでは通信を開始しないことになるはず。」と指示しました。Q-058 と Q-106 の該当の部分を改めました。

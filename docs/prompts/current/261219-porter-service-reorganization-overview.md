@@ -15,7 +15,7 @@
 
 検討 ID: 261219-porter-service-reorganization
 
-検討用 Markdown の版: 53
+検討用 Markdown の版: 54
 
 状態: 合意済み
 
@@ -290,13 +290,13 @@
 | [Q-147](261219-porter-service-reorganization-discussion.md#q-147-切断の記録の期限の後に古い-data-を再送される危険を防ぐか) | 切断の記録の期限の後に、古い DATA を再送される危険を防ぐか | 解決済み | Q-111、Q-145 | LADR-018 |
 | [Q-148](261219-porter-service-reorganization-discussion.md#q-148-ac-21-の-2-台間の確認で2-経路の場面をどの構成で判定するか) | AC-21 の 2 台間の確認で、2 経路の場面をどの構成で判定するか | 解決済み | フェーズ 3 の受入 | LADR-019 |
 | [Q-149](261219-porter-service-reorganization-discussion.md#q-149-分割したメッセージの末尾だけが届いたことを見分ける方法) | 分割したメッセージの末尾だけが届いたことを見分ける方法 | 解決済み | フェーズ 3 の 2 台間の確認 | LADR-020 |
-| [Q-150](261219-porter-service-reorganization-discussion.md#q-150-既定の最大ペイロード長を-mtu-に収まる値にするか) | 既定の最大ペイロード長を MTU に収まる値にするか | 解決済み | 同上 | 未定 (Q-151) |
-| [Q-151](261219-porter-service-reorganization-discussion.md#q-151-送るパケットの大きさを-os-の-mtu-に合わせて決めるか) | 送るパケットの大きさを OS の MTU に合わせて決めるか | 未解決 | Q-150 の補足 | 未定 |
-| [Q-152](261219-porter-service-reorganization-discussion.md#q-152-mtu-より大きい-max_payload-を明示した場合の扱い) | MTU より大きい max_payload を明示した場合の扱い | 解決済み | Q-151 | 未定 |
-| [Q-153](261219-porter-service-reorganization-discussion.md#q-153-受け取れる大きさを相手へ知らせる場所) | 受け取れる大きさを相手へ知らせる場所 | 未回答 | Q-151 | 未定 |
-| [Q-154](261219-porter-service-reorganization-discussion.md#q-154-data-の送信中にも-ping-を出すか) | DATA の送信中にも PING を出すか | 未回答 | Q-151 | 未定 |
-| [Q-155](261219-porter-service-reorganization-discussion.md#q-155-相手の値が分からない構成で大きい-max_payload-を使うか) | 相手の値が分からない構成で大きい max_payload を使うか | 未回答 | Q-151 | 未定 |
-| [Q-156](261219-porter-service-reorganization-discussion.md#q-156-max_payload-を省略したときに自動で広げる上限) | max_payload を省略したときに自動で広げる上限 | 未回答 | Q-151 | 未定 |
+| [Q-150](261219-porter-service-reorganization-discussion.md#q-150-既定の最大ペイロード長を-mtu-に収まる値にするか) | 既定の最大ペイロード長を MTU に収まる値にするか | 解決済み | 同上 | LADR-021 |
+| [Q-151](261219-porter-service-reorganization-discussion.md#q-151-送るパケットの大きさを-os-の-mtu-に合わせて決めるか) | 送るパケットの大きさを OS の MTU に合わせて決めるか | 解決済み | Q-150 の補足 | LADR-021 |
+| [Q-152](261219-porter-service-reorganization-discussion.md#q-152-mtu-より大きい-max_payload-を明示した場合の扱い) | MTU より大きい max_payload を明示した場合の扱い | 解決済み | Q-151 | LADR-021 |
+| [Q-153](261219-porter-service-reorganization-discussion.md#q-153-受け取れる大きさを相手へ知らせる場所) | 受け取れる大きさを相手へ知らせる場所 | 解決済み | Q-151 | LADR-021 |
+| [Q-154](261219-porter-service-reorganization-discussion.md#q-154-data-の送信中にも-ping-を出すか) | DATA の送信中にも PING を出すか | 解決済み | Q-151 | LADR-021 |
+| [Q-155](261219-porter-service-reorganization-discussion.md#q-155-相手の値が分からない構成で大きい-max_payload-を使うか) | 相手の値が分からない構成で大きい max_payload を使うか | 解決済み | Q-151 | LADR-021 |
+| [Q-156](261219-porter-service-reorganization-discussion.md#q-156-max_payload-を省略したときに自動で広げる上限) | max_payload を省略したときに自動で広げる上限 | 解決済み | Q-151 | LADR-021 |
 
 ## 対象成果物と合意版
 
@@ -402,6 +402,7 @@
 | 2026-12-22 19:36 | WSL と物理ホストの間の確認 | 1 経路の 13 場面のうち 7 場面が合格し、`basic` の 6 場面は、検証機と同じ 5,000 バイトの送信だけが不合格だった。`max_payload` を 1,376 にすると、6 場面とも合格した。ユーザーの承認を得て加えたファイアウォールの一時的な許可は、確認の後に消した。Q-149 と MTU の対応を実装した後に、既定の設定でやり直す |
 | 2026-12-22 19:43 | Q-151 と Q-152 の回答と検討用 Markdown の版 52 | Q-151 は D。接続の交渉か PING で両端の MTU の最小値を交換し、両端の最小値に合わせる。`max_payload` を省略したときは大きくもする。Q-152 は A。Q-150 は既定値 1,376 で解決済みとした。交換の細部は、Opus 5.6 xhigh による調査の後に追加の質問で確かめる。修正後の `unicastRawGroupTest` は、規則のない物理ホストで 25 件が成功し、ファイアウォールの確認画面が出ないことも確かめた |
 | 2026-12-22 19:49 | 大きさの交換の調査と検討用 Markdown の版 53 | Opus 5.6 xhigh が、種別ごとの返信の経路、載せる場所、分割と再送、メモリを調べた。決まらない 4 点を Q-153 から Q-156 で確認する。あわせて、監視の一覧の 1 台分の大きさの文書の誤り (16 バイトではなく 20 バイト) と、暗号化した場合の一覧の上限の計算の誤り (認証タグを数えていない) が見つかり、大きさの交換の実装で直す |
+| 2026-12-22 20:00 | Q-153 から Q-156 の回答、送信の条件の変更と検討用 Markdown の版 54 | 4 件とも A (LADR-021)。あわせて、双方向の種別は大きさの交換が済むまで通信を始めないという対話の指示により、`unicast_raw_group` の固定の相手に接続の前でも送る仕様を改めた (LADR-022)。最終仕様に「送る大きさを両端で合わせる」の節と AC-30、AC-31 を加えた。ユーザーの指示 (最終仕様が全体のバランスから見て適切かをレビューして進める) に従い、独立したレビューの後に実装へ進む |
 
 ## 反映と検証の記録
 
