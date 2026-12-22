@@ -33,7 +33,9 @@
 | [LADR-015](#ladr-015-フェーズ-2-の公開の名前と鍵導出の形式) | フェーズ 2 の公開の名前と鍵導出の形式 | 2026-12-20 | [Q-114](261219-porter-service-reorganization-discussion.md#q-114-フェーズ-2-で追加する公開の型とメンバーの名前)、[Q-115](261219-porter-service-reorganization-discussion.md#q-115-事前共有鍵からセッション鍵を導出する入力のバイト列)、[Q-116](261219-porter-service-reorganization-discussion.md#q-116-group-以外の種別で検索の-api-を呼んだときの戻り値) |
 | [LADR-016](#ladr-016-送信のカウンターの上限での鍵の世代の更新) | 送信のカウンターの上限での鍵の世代の更新 | 2026-12-20 | [Q-117](261219-porter-service-reorganization-discussion.md#q-117-送信のカウンターが上限に達したときの新しいセッション)、[Q-118](261219-porter-service-reorganization-discussion.md#q-118-送信のカウンターの上限で鍵を替える方式)、[Q-119](261219-porter-service-reorganization-discussion.md#q-119-送出番号と鍵の世代のワイヤーの形)、[Q-120](261219-porter-service-reorganization-discussion.md#q-120-鍵の世代を進める間隔)、[Q-121](261219-porter-service-reorganization-discussion.md#q-121-世代ごとの鍵の作り方)、[Q-122](261219-porter-service-reorganization-discussion.md#q-122-送出番号の最終の上限に達したときの扱い)、[Q-123](261219-porter-service-reorganization-discussion.md#q-123-認証に失敗したパケットの数の上限の扱い) |
 | [LADR-017](#ladr-017-max_peers-の検査の数え方) | max_peers の検査の数え方 | 2026-12-22 | [Q-144](261219-porter-service-reorganization-discussion.md#q-144-自局が分からない設定ファイルの検証での-max_peers-の数え方) |
-| [LADR-018](#ladr-018-group-の個別切断の意味) | GROUP の個別切断の意味 | 2026-12-22 | [Q-143](261219-porter-service-reorganization-discussion.md#q-143-個別切断した固定の相手と記録の期限の後に再び接続するか)、[Q-145](261219-porter-service-reorganization-discussion.md#q-145-group-の個別切断の後に再び接続するか) |
+| [LADR-018](#ladr-018-group-の個別切断の意味) | GROUP の個別切断の意味 | 2026-12-22 | [Q-143](261219-porter-service-reorganization-discussion.md#q-143-個別切断した固定の相手と記録の期限の後に再び接続するか)、[Q-145](261219-porter-service-reorganization-discussion.md#q-145-group-の個別切断の後に再び接続するか)、[Q-146](261219-porter-service-reorganization-discussion.md#q-146-まだ一度も受信していない固定の相手を個別切断したときの戻り値)、[Q-147](261219-porter-service-reorganization-discussion.md#q-147-切断の記録の期限の後に古い-data-を再送される危険を防ぐか) |
+| [LADR-019](#ladr-019-ac-21-の-2-台間の確認の構成) | AC-21 の 2 台間の確認の構成 | 2026-12-22 | [Q-148](261219-porter-service-reorganization-discussion.md#q-148-ac-21-の-2-台間の確認で2-経路の場面をどの構成で判定するか) |
+| [LADR-020](#ladr-020-分割したメッセージの続きの印) | 分割したメッセージの続きの印 | 2026-12-22 | [Q-149](261219-porter-service-reorganization-discussion.md#q-149-分割したメッセージの末尾だけが届いたことを見分ける方法) |
 
 ## LADR-001 前提と互換性の方針
 
@@ -678,6 +680,8 @@ GROUP の個別切断 (`potr_peer_disconnect()`) は、相手が動き続ける�
 
 - GROUP の個別切断は、相手との接続をいったん切る操作です。切断したセッションの記録は FIN の記録と同じ扱いとし、期限を延ばしません。監視の期限の後は、認証の方式によらず、同じセッションの相手と再び接続します。
 - 記録がある間は、その相手へ何も送らず、証明書方式ではハンドシェイクも始めません。個別送信の戻り値は変えません。
+- まだ接続していない固定の相手と、すでに切断を通知した固定の相手を個別切断した場合は、`POTR_ERR_DISCONNECTED` を返し、状態を変えません。
+- 記録の期限の後も、もう 1 期限の間は、受け取った最大の完全な番号を残し、同じセッションからは、それより大きい番号のパケットだけを受け入れます。切断の前に採取された DATA の再送を防ぐためです。期限の 2 倍を過ぎた後の再送は、残る危険として文書に記載します。
 - 相手からの接続を拒み続ける「閉塞」と「閉塞解除」は、今回は作らず、追加すべき要件として残課題一覧の BL-006 に記録します。
 
 ### 経緯
@@ -685,3 +689,43 @@ GROUP の個別切断 (`potr_peer_disconnect()`) は、相手が動き続ける�
 - 2026-12-19: Q-099 などで、個別切断の記録だけ期限を延ばすことを選びました。
 - 2026-12-22 07:27: [Q-143](261219-porter-service-reorganization-discussion.md#q-143-個別切断した固定の相手と記録の期限の後に再び接続するか) で、既存の種別は切断の後も要求があれば再び接続する動作で一貫しているはず、という指摘がありました。
 - 2026-12-22 07:27: [Q-145](261219-porter-service-reorganization-discussion.md#q-145-group-の個別切断の後に再び接続するか) で、ユーザーが検討用 Markdown に A (推奨) を記入しました。補足は、「閉塞」と「閉塞解除」を追加すべき要件として残課題一覧に書き足すことでした。
+- 2026-12-22 19:33: [Q-146](261219-porter-service-reorganization-discussion.md#q-146-まだ一度も受信していない固定の相手を個別切断したときの戻り値) と [Q-147](261219-porter-service-reorganization-discussion.md#q-147-切断の記録の期限の後に古い-data-を再送される危険を防ぐか) で、ユーザーが検討用 Markdown に A (推奨) を記入しました。補足はありません。接続していない相手の戻り値と、記録の期限の後の再送の防止を加えました。
+
+## LADR-019 AC-21 の 2 台間の確認の構成
+
+### 背景と課題
+
+受入条件 AC-21 は、2 台間の手動確認を求めています。WSL と Windows の物理ホストの間にはサブネットが 1 つしかなく、2 経路の場面を実行できません。
+
+### 得られた事実
+
+- cmk-lab1 (Linux) と cmk-lab3 (Windows) の間には 2 つのサブネットがあり、2 経路を含む 16 場面を実行できます。
+
+### 決定
+
+- 1 経路の場面は WSL と Windows の物理ホスト、2 経路の場面は cmk-lab1 と cmk-lab3 の結果で判定します。
+
+### 経緯
+
+- 2026-12-22 19:33: [Q-148](261219-porter-service-reorganization-discussion.md#q-148-ac-21-の-2-台間の確認で2-経路の場面をどの構成で判定するか) で、ユーザーが検討用 Markdown に A (推奨) を記入しました。補足はありません。
+
+## LADR-020 分割したメッセージの続きの印
+
+### 背景と課題
+
+再送を行わない種別で、分割したメッセージの先頭が届かないと、残った末尾が正しいデータとして利用側に通知されます。機能仕様の `POTR-MESSAGE-FUNC-006` に反します。
+
+### 得られた事実
+
+- 要素のフラグには「続きがある」印だけがあり、最後の断片と、分割していないメッセージを区別できません。
+- プロトコルの版 6 は、まだ公開していません。
+
+### 決定
+
+- 2 つ目以降の断片に、前の断片の続きであることを示す印を、要素のフラグに加えます。プロトコルの版は 6 のままです。
+- 受信側は、先頭を受け取っていない状態で続きの印のある断片を受け取ったら、そのメッセージの終わりまで捨てます。
+- `unicast_raw`、`multicast_raw`、`broadcast_raw`、`unicast_raw_group` のすべてに当てはめます。
+
+### 経緯
+
+- 2026-12-22 19:33: [Q-149](261219-porter-service-reorganization-discussion.md#q-149-分割したメッセージの末尾だけが届いたことを見分ける方法) で、ユーザーが検討用 Markdown に A (推奨) を記入しました。補足はありません。
