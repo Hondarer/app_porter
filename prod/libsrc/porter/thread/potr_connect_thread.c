@@ -438,9 +438,9 @@ static void reset_all_paths_disconnected(potr_context *ctx)
 
 /*
  * 接続確立後に依存スレッドを起動する (path ごと)。
- * SENDER および TCP_BIDIR RECEIVER: path_idx==0 の初回のみ send スレッドを起動する。
+ * SENDER および TCP_BIDIR RECEIVER: 最初に接続した path が、全 path で共有する send スレッドを 1 回だけ起動する。
  * 各 path で recv スレッドと health スレッドを起動 (全ロール共通)。
- * 失敗時は起動済みスレッドをすべて停止して、失敗した処理の結果コードを返す。
+ * 失敗時は、この path の起動済みスレッドを停止して、失敗した処理の結果コードを返す。send スレッドは停止しない。
  */
 static int start_connected_threads(potr_context *ctx, int path_idx, uint64_t generation)
 {
@@ -449,7 +449,6 @@ static int start_connected_threads(potr_context *ctx, int path_idx, uint64_t gen
      * 共有送信スレッドと API が参照するキューを再接続時も維持する。
      */
     const potr_internal_connected_threads_ops ops = {potr_internal_send_thread_start,
-                                                     potr_internal_send_thread_stop,
                                                      potr_internal_tcp_recv_thread_start,
                                                      potr_internal_tcp_health_thread_start,
                                                      potr_internal_tcp_conn_request_close,

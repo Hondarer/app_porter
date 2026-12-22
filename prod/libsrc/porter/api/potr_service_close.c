@@ -508,6 +508,18 @@ static int close_impl(potr_context *handle)
             {
                 ret = POTR_ERR_TIMEOUT;
             }
+
+            /*
+             * 送信スレッドが動いていない場合と、異常で送信を中断した場合は、登録済みのデータが送られないまま残る。
+             * 閉じる処理の開始後は登録を受け付けないため、残っているデータがあれば、成功を返さない。
+             */
+            if (ret == POTR_OK && potr_internal_send_queue_has_unsent(&ctx->send_queue) != 0)
+            {
+                POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                           "potr_service_close: service_id=%" PRId64 " TCP close with unsent data",
+                           ctx->service.service_id);
+                ret = POTR_ERR_DISCONNECTED;
+            }
         }
 
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,

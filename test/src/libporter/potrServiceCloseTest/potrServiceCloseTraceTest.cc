@@ -33,6 +33,7 @@ class PotrServiceCloseTraceTest : public Test
     void SetUp() override
     {
         recorder = reinterpret_cast<potr_internal_trace_recorder *>(&recorder_token);
+        delegate_real_cplat_local_lock_create(&ctx.send_window_mutex);
 
         // 順序を追うために、閉じる操作が呼ぶ関数の呼び出しを order へ残す。
         ON_CALL(mock_cplat, cplat_free(&ctx)).WillByDefault([this](void *) { order.push_back("free"); });
@@ -94,6 +95,11 @@ class PotrServiceCloseTraceTest : public Test
                         order.push_back("record_fin");
                     }
                 });
+    }
+
+    void TearDown() override
+    {
+        delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
     }
 
     size_t index_of(const std::string &name)

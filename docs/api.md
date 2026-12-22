@@ -299,7 +299,8 @@ TCP でどの path にも書き込めなかった場合は `POTR_ERR_DISCONNECTE
 回収後の send、disconnect、close は `POTR_ERR_INVALID_HANDLE` を返し、その値を新しい接続へ再利用しません。  
 TCP の FIN 待機失敗で資源回収を完了した場合は、ハンドルは終了済みです。  
 TCP 通信種別では、close 開始時に `tcp_close_timeout` から 1 つの絶対期限を決定し、受付済み API の通信待機の回収、送信キューの排出、FIN の送信、および FIN_ACK の待機で同じ期限を共有します (段階の移行や再試行で期限を延長しません)。期限を超過した場合は、送信キューの中断と未送信データの破棄、通信待機の解除を行い、参照とスレッドをすべて回収してから `POTR_ERR_TIMEOUT` を返します。`tcp_close_timeout` が 0 の場合も、同じ期限で各待機を打ち切り、使用中の資源を回収前に解放しません。  
-TCP 通信種別で close 開始時に相手端の正常な FIN を受理済みの場合は FIN を送らず、相手 FIN 受理後に DATA を送信していなければ `POTR_OK`、送信していれば `POTR_ERR_DISCONNECTED` を返します。FIN_ACK 待機中に全パスが切断された場合もタイムアウトを待たずに復帰し、相手 FIN 受理済みなら受理後の DATA 送信の有無で、未受理なら現セッションの送信済みデータの有無で `POTR_OK` または `POTR_ERR_DISCONNECTED` を返します。
+TCP 通信種別で close 開始時に相手端の正常な FIN を受理済みの場合は FIN を送らず、相手 FIN 受理後に DATA を送信していなければ `POTR_OK`、送信していれば `POTR_ERR_DISCONNECTED` を返します。FIN_ACK 待機中に全パスが切断された場合もタイムアウトを待たずに復帰し、相手 FIN 受理済みなら受理後の DATA 送信の有無で、未受理なら現セッションの送信済みデータの有無で `POTR_OK` または `POTR_ERR_DISCONNECTED` を返します。  
+TCP 通信種別で、送信を続けられない異常が起き、登録済みのデータを送信できなかった場合、close は `POTR_ERR_DISCONNECTED` を返します。期限を超過した場合は `POTR_ERR_TIMEOUT` を優先します。
 
 通信記録を利用するサービスの close は、通信スレッド (送信、受信、ヘルス チェック、接続) の停止後に新しい記録の受付を終え、受付済みの記録の書き出しを待ちます。FIN と FIN_ACK も記録に残ります。
 

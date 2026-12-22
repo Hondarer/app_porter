@@ -38,6 +38,8 @@ class potrSendThreadTcpTest : public Test
         ctx.tcp_conn_fd[0] = conn_fd;        // [状態] - path 0 を接続済みとする。
         cplat_atomic_store_i32(&ctx.tcp_active_paths, 1, CPLAT_MEMORY_ORDER_RELAXED);
         delegate_real_cplat_local_lock_create(&ctx.tcp_send_mutex[0]);
+        // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+        delegate_real_cplat_local_lock_create(&ctx.send_window_mutex);
         elem.peer_id = POTR_PEER_NA;
         elem.flags = 0U;
         elem.payload_size = (uint16_t)sizeof(payload);
@@ -65,6 +67,7 @@ class potrSendThreadTcpTest : public Test
     void TearDown() override
     {
         delegate_real_cplat_local_lock_dispose(ctx.tcp_send_mutex[0]);
+        delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
     }
     // [サブ手順終了]
 

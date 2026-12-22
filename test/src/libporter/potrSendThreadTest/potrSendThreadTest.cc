@@ -6,6 +6,7 @@
 #include <mock_cplat.h>
 #include <mock_porter.h>
 #include <mock_string.h>
+#include <porter_test_owned_lock.h>
 #include <porter/porter_const.h>
 #include <porter/porter_result.h>
 #include <porter/protocol/packet.h>
@@ -294,6 +295,8 @@ TEST(potrSendThreadTest, suppressed_sender_waits_until_resume_before_sending)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+    porter_test_owned_lock window_lock(&ctx.send_window_mutex);
     std::vector<uint8_t> wire_buf(POTR_PACKET_HEADER_SIZE + 1400U);
     uint8_t payload[4] = {1U, 2U, 3U, 4U};
     potr_internal_payload_elem elem = {};
@@ -407,6 +410,8 @@ TEST(potrSendThreadTest, oneway_idle_sender_skips_flow_control_check)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+    porter_test_owned_lock window_lock(&ctx.send_window_mutex);
     std::vector<uint8_t> wire_buf(POTR_PACKET_HEADER_SIZE + 1400U);
     uint8_t payload[4] = {1U, 2U, 3U, 4U};
     potr_internal_payload_elem elem = {};
@@ -458,6 +463,8 @@ TEST(potrSendThreadTest, unicast_bidir_piggybacks_send_limit_on_data)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+    porter_test_owned_lock window_lock(&ctx.send_window_mutex);
     std::vector<uint8_t> wire_buf(POTR_PACKET_HEADER_SIZE + 1400U);
     std::vector<uint8_t> crypto_buf(POTR_PACKET_HEADER_SIZE + 1400U + POTR_CRYPTO_TAG_SIZE);
     uint8_t payload[4] = {1U, 2U, 3U, 4U};
@@ -612,6 +619,8 @@ TEST(potrSendThreadTest, oneway_unicast_does_not_piggyback_send_limit)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+    porter_test_owned_lock window_lock(&ctx.send_window_mutex);
     std::vector<uint8_t> wire_buf(POTR_PACKET_HEADER_SIZE + 1400U);
     std::vector<uint8_t> crypto_buf(POTR_PACKET_HEADER_SIZE + 1400U + POTR_CRYPTO_TAG_SIZE);
     uint8_t payload[4] = {1U, 2U, 3U, 4U};
@@ -680,6 +689,8 @@ TEST(potrSendThreadTest, oneway_unicast_updates_data_send_time_without_health_wa
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+    porter_test_owned_lock window_lock(&ctx.send_window_mutex);
     std::vector<uint8_t> wire_buf(POTR_PACKET_HEADER_SIZE + 1400U);
     std::vector<uint8_t> crypto_buf(POTR_PACKET_HEADER_SIZE + 1400U + POTR_CRYPTO_TAG_SIZE);
     uint8_t payload[4] = {1U, 2U, 3U, 4U};
@@ -762,6 +773,8 @@ TEST(potrSendThreadTest, failed_data_send_does_not_record_piggyback)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+    porter_test_owned_lock window_lock(&ctx.send_window_mutex);
     std::vector<uint8_t> wire_buf(POTR_PACKET_HEADER_SIZE + 1400U);
     std::vector<uint8_t> crypto_buf(POTR_PACKET_HEADER_SIZE + 1400U + POTR_CRYPTO_TAG_SIZE);
     uint8_t payload[4] = {1U, 2U, 3U, 4U};
@@ -835,6 +848,8 @@ TEST(potrSendThreadTest, all_path_send_failure_updates_flow_last_send_only_and_p
         NiceMock<Mock_cplat> mock_cplat;
         NiceMock<Mock_porter> mock_porter;
         potr_context ctx = {};
+        // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+        porter_test_owned_lock window_lock(&ctx.send_window_mutex);
         std::vector<uint8_t> wire_buf(POTR_PACKET_HEADER_SIZE + 1400U);
         std::vector<uint8_t> crypto_buf(POTR_PACKET_HEADER_SIZE + 1400U + POTR_CRYPTO_TAG_SIZE);
         uint8_t payload[4] = {1U, 2U, 3U, 4U};

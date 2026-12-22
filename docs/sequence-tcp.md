@@ -35,7 +35,7 @@ sequenceDiagram
     activate CT
     CT->>CT: connect(dst_addr, dst_port)<br>(接続確立まで connect_timeout 待機)
     create participant ST as 送信スレッド
-    CT->>ST: 送信スレッド起動
+    CT->>ST: 送信スレッド起動<br>(全 path で共有。最初に接続した path だけ)
     create participant RT as 受信スレッド
     CT->>RT: 受信スレッド起動
     create participant HT as ヘルス チェック スレッド

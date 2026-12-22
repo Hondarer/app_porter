@@ -5,6 +5,7 @@
 #include <testfw.h>
 #include <mock_cplat.h>
 #include <mock_porter.h>
+#include <porter_test_owned_lock.h>
 #include "thread_recv_session.h"
 #include <cstring>
 
@@ -42,6 +43,8 @@ TEST(threadRecvSessionTest, adoption_resets_only_new_udp_sessions)
     {
         SCOPED_TRACE(testing::Message() << "case " << (&input - cases) << ", type " << input.type);
         potr_context ctx = {};
+        // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+        porter_test_owned_lock window_lock(&ctx.send_window_mutex);
         ctx.service.type = input.type;
         ctx.peer_session_known = input.known;
         ctx.peer_session_ts = {10, 20};
@@ -110,6 +113,9 @@ TEST(threadRecvSessionTest, peer_readoption_is_local)
     potr_context ctx = {};
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR_N1;
     potr_internal_peer_context peers[2] = {};
+    // [状態] - ピアの生存中に常にある、送信ウィンドウの排他を作る。
+    porter_test_owned_lock first_window_lock(&peers[0].send_window_mutex);
+    porter_test_owned_lock second_window_lock(&peers[1].send_window_mutex);
     ctx.is_multi_peer = 1;
     ctx.peers = peers;
     ctx.max_peers = 2;

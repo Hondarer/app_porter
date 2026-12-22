@@ -159,6 +159,7 @@ Table: FIN 順序制御のエッジ ケースと解消パス
 | `unicast_raw_group` で、保留中の FIN が待つ DATA が届かない | 欠番を検出して待機中の場合は `reorder_timeout`、欠番を検出していない場合 (末尾の DATA の欠落など) は `health_timeout` の経過で、`thread_recv_fin_fire()` により FIN として終える。期限切れではなく FIN のセッションとして記録する |
 | `unicast_raw_group` で、受信ウィンドウの基点が決まる前に FIN が届いた | 待つ対象の DATA が分からないため、保留せずに FIN として終える |
 | TCP close wait 中に FIN_ACK 未着 | `tcp_close_timeout` 超過で強制 close、`potr_service_close()` は `POTR_ERR_TIMEOUT` |
+| TCP で送信を続けられない異常が起き、送信できなかったデータがある | 残ったデータを送らずに破棄し、`potr_service_close()` は `POTR_ERR_DISCONNECTED` |
 | `send_window.next_seq` が wrap して 0 | `FIN_TARGET_VALID` の有無で no-data FIN と区別するため問題なし |
 
 ## 対象通信種別

@@ -434,7 +434,8 @@ extern "C"
      *  @retval         POTR_OK                    サービスを閉じました。
      *  @retval         POTR_ERR_INVALID_ARGUMENT  handle が NULL です。
      *  @retval         POTR_ERR_DISCONNECTED      送信済みデータがある状態で相手 FIN 未受理のまま全 TCP パスが切断されているか、
-     *                                             相手端の正常な FIN 受理後に DATA を送信しました。
+     *                                             相手端の正常な FIN 受理後に DATA を送信したか、
+     *                                             TCP で送信を続けられない異常が起き、登録済みのデータを送信できませんでした。
      *  @retval         POTR_ERR_TIMEOUT           TCP close の絶対期限 (tcp_close_timeout) を超過しました。
      *  @retval         POTR_ERR_IO                TCP FIN の送信に失敗しました。
      *  @retval         POTR_ERR_UNSUPPORTED       同一サービスの受信コールバック内から呼び出しました。handle は有効なままです。
@@ -459,6 +460,8 @@ extern "C"
      *  未受理なら現セッションの送信済みデータがなければ POTR_OK・あれば POTR_ERR_DISCONNECTED)、
      *  いずれかの段階で期限を超過した場合は、送信キューの中断と未送信データの破棄、通信待機の解除を行い、
      *  参照とスレッドをすべて回収してから POTR_ERR_TIMEOUT を返します。\n
+     *  期限を超過する前に、送信を続けられない異常が起き、登録済みのデータを送信できなかった場合は、
+     *  POTR_ERR_DISCONNECTED を返します。\n
      *  tcp_close_timeout が 0 の場合も、同じ期限で各待機を打ち切り、使用中の資源を回収前に解放しません。\n
      *  いずれの場合も、相手側では POTR_EVENT_DISCONNECTED が発火します。\n
      *  通信記録を利用するサービスでは、通信スレッドの停止後に新しい記録の受付を終え、受付済みの記録の書き出しを

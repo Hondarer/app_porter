@@ -420,6 +420,12 @@ void potr_internal_send_queue_complete_failed(potr_internal_send_queue *q, int e
     /* 完了数に 1 を足した番号が、これから完了するエントリの番号である。 */
     q->failed_seq = q->completed_seq + 1U;
     q->failed_result = error;
+
+    if (q->failure != POTR_OK)
+    {
+        q->aborted_count++;
+    }
+
     complete_locked(q);
     cplat_local_lock_unlock(q->mutex);
 }
@@ -493,6 +499,24 @@ int potr_internal_send_queue_wait_drained_until(potr_internal_send_queue *q, cpl
     cplat_local_lock_unlock(q->mutex);
 
     return result;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_send_queue_has_unsent(potr_internal_send_queue *q)
+{
+    int has_unsent;
+
+    if (q == NULL || q->mutex == NULL)
+    {
+        return 0;
+    }
+
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
+    has_unsent = q->count > 0U || q->inflight > 0U || q->aborted_count > 0U;
+    cplat_local_lock_unlock(q->mutex);
+
+    return has_unsent;
 }
 
 /* Doxygen コメントは、宣言に記載 */

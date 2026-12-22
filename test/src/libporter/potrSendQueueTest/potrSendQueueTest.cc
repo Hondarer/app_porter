@@ -686,3 +686,76 @@ TEST_F(potrSendQueueTest, push_returns_failure_before_full)
     EXPECT_EQ(4U, q.count); // [確認_異常系] - キューの件数が 4 のままであること。
 }
 // [サブ手順参照 名前=potrSendQueueTest.TearDown]
+
+// 送信の完了していないエントリの有無が、登録、取り出し、完了のそれぞれの後に正しく返ることの確認
+// [サブ手順参照 名前=potrSendQueueTest.SetUp]
+TEST_F(potrSendQueueTest, has_unsent_covers_queued_and_inflight_entries)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    const uint8_t payload[4] = {0x01, 0x02, 0x03, 0x04};
+    potr_internal_payload_elem elem;
+    potr_internal_send_queue uninitialized; // [状態] - 未初期化 (全項目が 0) の送信キューを用意する。
+    memset(&uninitialized, 0, sizeof(uninitialized));
+
+    // Pre-Assert
+
+    // Act
+    int actual_uninitialized =
+        potr_internal_send_queue_has_unsent(&uninitialized);    // [手順] - 未初期化のキューについて調べる。
+    int actual_empty = potr_internal_send_queue_has_unsent(&q); // [手順] - 空のキューについて調べる。
+    int push_ret = potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload), nullptr);
+    int actual_queued = potr_internal_send_queue_has_unsent(&q); // [手順] - 1 件を登録した後に調べる。
+    int pop_ret = potr_internal_send_queue_try_pop(&q, &elem);
+    int actual_inflight = potr_internal_send_queue_has_unsent(&q); // [手順] - 1 件を取り出した後に調べる。
+    potr_internal_send_queue_complete(&q);
+    int actual_completed = potr_internal_send_queue_has_unsent(&q); // [手順] - 取り出した 1 件を完了した後に調べる。
+
+    // Assert
+    EXPECT_EQ(0, actual_uninitialized); // [確認_正常系] - 未初期化のキューでは 0 であること。
+    EXPECT_EQ(0, actual_empty);         // [確認_正常系] - 空のキューでは 0 であること。
+    EXPECT_EQ(POTR_OK, push_ret);  // [確認_正常系] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
+    EXPECT_EQ(1, actual_queued);   // [確認_正常系] - 登録の後は 1 であること。
+    EXPECT_EQ(POTR_OK, pop_ret);   // [確認_正常系] - potr_internal_send_queue_try_pop() の戻り値が POTR_OK であること。
+    EXPECT_EQ(1, actual_inflight); // [確認_正常系] - 取り出した後、完了する前は 1 であること。
+    EXPECT_EQ(0, actual_completed); // [確認_正常系] - 完了の後は 0 であること。
+}
+// [サブ手順参照 名前=potrSendQueueTest.TearDown]
+
+// 取り出した後に送信できなかったエントリを、送信の中断後の失敗だけ「送信されずに残った」と数えることの確認
+// [サブ手順参照 名前=potrSendQueueTest.SetUp]
+TEST_F(potrSendQueueTest, has_unsent_counts_only_failures_after_abort)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    const uint8_t payload[4] = {0x01, 0x02, 0x03, 0x04};
+    potr_internal_payload_elem elem;
+    for (int i = 0; i < 3; ++i)
+    {
+        // [状態] - 3 件を登録し、すべて取り出して送信中にする。
+        // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload), nullptr));
+        // [状態確認] - potr_internal_send_queue_try_pop() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&q, &elem));
+    }
+
+    // Pre-Assert
+
+    // Act
+    potr_internal_send_queue_complete_failed(&q,
+                                             POTR_ERR_DISCONNECTED); // [手順] - 中断の前に、1 件目を失敗で完了する。
+    uint64_t actual_before_abort = q.aborted_count;
+    q.failure = POTR_ERR_IO;               // [手順] - 待機中断理由 failure に POTR_ERR_IO を設定する。
+    potr_internal_send_queue_complete(&q); // [手順] - 2 件目を成功で完了する。
+    uint64_t actual_after_success = q.aborted_count;
+    potr_internal_send_queue_complete_failed(&q, POTR_ERR_IO);   // [手順] - 3 件目を失敗で完了する。
+    int actual_unsent = potr_internal_send_queue_has_unsent(&q); // [手順] - 残ったエントリの有無を調べる。
+
+    // Assert
+    EXPECT_EQ(0U, actual_before_abort);  // [確認_正常系] - 中断の前の失敗を数えないこと。
+    EXPECT_EQ(0U, actual_after_success); // [確認_正常系] - 中断の後でも、成功を数えないこと。
+    EXPECT_EQ(0U, q.count + q.inflight); // [確認_正常系] - キューと送信中のエントリがないこと。
+    // [確認_異常系] - potr_internal_send_queue_has_unsent() の戻り値が 1 であること。(中断の後の失敗を数えることの確認)
+    EXPECT_EQ(1, actual_unsent);
+}
+// [サブ手順参照 名前=potrSendQueueTest.TearDown]

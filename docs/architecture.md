@@ -239,12 +239,13 @@ Table: N:1 サーバー モードのスレッド構成と役割
 ### TCP / TCP_BIDIR のスレッド構成
 
 TCP では接続確立・再接続を担う **connect スレッド** (RECEIVER 側では **accept スレッド**) が追加されます。  
-接続確立後に send / recv / health スレッドを起動し、切断後は停止する「接続ライフサイクル管理」を担います。
+接続確立後に send / recv / health スレッドを起動し、切断後は recv / health スレッドを停止する「接続ライフサイクル管理」を担います。
 
 #### TCP SENDER のスレッド
 
 path 数 N (最大 `POTR_MAX_PATH = 8`) の例。各 path に独立した connect・recv・health スレッドが起動します。  
-送信スレッドは 1 本だけ起動し、全アクティブ path への送信を担います。
+送信スレッドは 1 本だけ起動し、全アクティブ path への送信を担います。  
+送信スレッドは、番号によらず、最初に接続した path の connect スレッドが起動します。全 path で共有するため、その path の切断や起動途中の失敗では停止せず、サービスを閉じるときに停止します。
 
 ```mermaid
 flowchart TD
@@ -358,10 +359,10 @@ Table: TCP および TCP_BIDIR のスレッド構成比較
 
 | 通信種別 | Role | connect スレッド | 送信スレッド | recv スレッド | health スレッド |
 |---|---|---|---|---|---|
-| TCP | SENDER | N 本 (connect/再接続) | 1 本 (接続後起動) | N 本 (接続後起動) | N 本 (接続後起動) |
+| TCP | SENDER | N 本 (connect/再接続) | 1 本 (最初の接続後に起動) | N 本 (接続後起動) | N 本 (接続後起動) |
 | TCP | RECEIVER | N 本 (accept ループ) | × | N 本 (接続後起動) | × |
-| TCP_BIDIR | SENDER | N 本 (connect/再接続) | 1 本 (接続後起動) | N 本 (接続後起動) | N 本 (接続後起動) |
-| TCP_BIDIR | RECEIVER | N 本 (accept ループ) | 1 本 (接続後起動) | N 本 (接続後起動) | N 本 (接続後起動) |
+| TCP_BIDIR | SENDER | N 本 (connect/再接続) | 1 本 (最初の接続後に起動) | N 本 (接続後起動) | N 本 (接続後起動) |
+| TCP_BIDIR | RECEIVER | N 本 (accept ループ) | 1 本 (最初の接続後に起動) | N 本 (接続後起動) | N 本 (接続後起動) |
 
 #### TCP 接続管理
 

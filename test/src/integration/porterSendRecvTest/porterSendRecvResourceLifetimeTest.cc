@@ -1,6 +1,7 @@
 #include <testfw.h>
 #include <porter.h>
 #include <porter_test_helper.h>
+#include <porter_test_tcp_pair.h>
 #include <porter_test_tcp_peer.h>
 #include <porter_test_trace.h>
 #include <cplat/crt/string.h>
@@ -42,6 +43,10 @@ struct resource_probe
     size_t fail_at = 0U;              /* 生成を失敗させる回 (1 始まり)。0 は失敗させない。 */
     size_t unexpected_disposals = 0U; /* 記録にない資源を破棄した回数 (二重の破棄を含む)。 */
     size_t threads_created = 0U;      /* 生成に成功したスレッドの数。 */
+    size_t thread_attempts = 0U;      /* watch_threads() の後に、スレッドの生成を求められた回数。 */
+    size_t thread_failures = 0U;      /* watch_threads() の後に、スレッドの生成を失敗させた回数。 */
+    size_t fail_threads_from = 0U;    /* スレッドの生成を失敗させ始める回 (1 始まり)。0 は失敗させない。 */
+    size_t fail_threads_count = 0U;   /* スレッドの生成を続けて失敗させる回数。 */
     ping_hold hold = ping_hold::off;
 };
 
@@ -57,6 +62,45 @@ bool count_creation()
     }
     s_probe.created++;
     return s_probe.created == s_probe.fail_at;
+}
+
+/* スレッドの生成の回数を数え直し、from 回目から count 回だけ失敗させる。from が 0 の場合は失敗させない。 */
+void watch_threads(size_t from, size_t count)
+{
+    std::lock_guard<std::mutex> lock(s_probe.mutex);
+    s_probe.thread_attempts = 0U;
+    s_probe.thread_failures = 0U;
+    s_probe.fail_threads_from = from;
+    s_probe.fail_threads_count = count;
+}
+
+size_t thread_attempts()
+{
+    std::lock_guard<std::mutex> lock(s_probe.mutex);
+    return s_probe.thread_attempts;
+}
+
+/* スレッドの生成の失敗が count 回に達するまで待つ。 */
+bool wait_for_thread_failures(size_t count)
+{
+    std::unique_lock<std::mutex> lock(s_probe.mutex);
+    return s_probe.changed.wait_for(lock, std::chrono::seconds(10),
+                                    [count] { return s_probe.thread_failures >= count; });
+}
+
+/* スレッドの生成を失敗させる回なら true を返す。 */
+bool count_thread_creation()
+{
+    std::lock_guard<std::mutex> lock(s_probe.mutex);
+    s_probe.thread_attempts++;
+    if (s_probe.fail_threads_from == 0U || s_probe.thread_attempts < s_probe.fail_threads_from ||
+        s_probe.thread_failures >= s_probe.fail_threads_count)
+    {
+        return false;
+    }
+    s_probe.thread_failures++;
+    s_probe.changed.notify_all();
+    return true;
 }
 
 void remember(const void *resource)
@@ -151,7 +195,7 @@ extern "C" int CPLAT_API cplat_thread_create(cplat_thread **thread, cplat_thread
 {
     static const auto real =
         next_function<int(CPLAT_API *)(cplat_thread **, cplat_thread_fn, void *)>("cplat_thread_create");
-    if (count_creation())
+    if (count_creation() || count_thread_creation())
     {
         return CPLAT_ERR_UNKNOWN;
     }
@@ -369,8 +413,8 @@ class porterSendRecvStartOrderTest : public TestWithParam<open_case>
 {
 };
 
-// 経路 1 が最初の PING を書いている間に、経路 0 の接続で送信スレッドが起動しても、送信と close が成功することの確認
-TEST_P(porterSendRecvStartOrderTest, ping_during_send_thread_start_keeps_locks_valid)
+// 経路 1 が最初の PING を書いている間に、経路 0 がつながってスレッドが起動しても、送信と close が成功することの確認
+TEST_P(porterSendRecvStartOrderTest, ping_during_other_path_start_keeps_locks_valid)
 {
     // Arrange
     const open_case param = GetParam();
@@ -441,5 +485,149 @@ INSTANTIATE_TEST_SUITE_P(, porterSendRecvStartOrderTest,
                          Values(open_case{"tcp", POTR_TYPE_TCP, POTR_ROLE_SENDER},
                                 open_case{"tcp_bidir", POTR_TYPE_TCP_BIDIR, POTR_ROLE_SENDER}),
                          [](const TestParamInfo<open_case> &param_info) { return std::string(param_info.param.name); });
+
+struct start_failure_case
+{
+    const char *name;
+    potr_type type;
+    int first_path; /* 先につなぐ経路の番号。 */
+};
+
+void PrintTo(const start_failure_case &, std::ostream *);
+void PrintTo(const start_failure_case &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", type: " << static_cast<int>(p.type) << ", first_path: " << p.first_path;
+}
+
+class porterSendRecvPathStartFailureTest : public TestWithParam<start_failure_case>
+{
+};
+
+// 1 つの経路だけをつなぎ、接続の後に作るスレッドのどれの生成に失敗しても、接続をやり直してデータを送れることの確認
+TEST_P(porterSendRecvPathStartFailureTest, connection_recovers_from_every_thread_failure)
+{
+    // Arrange
+    const start_failure_case param = GetParam();
+    std::vector<uint16_t> ports;
+    // [状態] - 中継役と受信役の待ち受けに使うポートを allocateTestPorts() で 2 個払い出す。
+    // [状態確認] - allocateTestPorts() の戻り値が true であること。
+    ASSERT_TRUE(allocateTestPorts(2U, ports));
+    // [状態] - プロセスで 1 回だけ作る資源を記録に含めないため、受信役と送信役を 1 回開いて閉じておく。
+    // [状態確認] - porter_test_tcp_pair の open() の戻り値が true であること。
+    ASSERT_TRUE(porter_test_tcp_pair(param.type, ports[0], ports[1]).open());
+    size_t threads_per_connection = 0U;
+    size_t recovered = 0U;
+    size_t succeeded_closes = 0U;
+    size_t unexpected_disposals = 0U;
+    size_t leaked = 0U;
+
+    // Pre-Assert
+
+    // Act
+    for (size_t fail_at = 0U; fail_at <= threads_per_connection; ++fail_at)
+    {
+        size_t remaining = 0U;
+        size_t unexpected = 0U;
+        const int64_t expected_connections = (fail_at == 0U) ? 1 : 2;
+
+        start_tracking(0U);
+        {
+            porter_test_tcp_pair pair(param.type, ports[0], ports[1]);
+            // [手順] - 0 回目は失敗させず、以後は接続の後の 1 個目、2 個目、… のスレッドの生成を失敗させて、経路をつなぐ。
+            const bool opened = pair.open();
+            watch_threads(fail_at, 1U);
+            const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+            bool connected = opened && pair.relay().start(param.first_path);
+            while (connected && pair.relay().accepted(param.first_path) < expected_connections)
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                connected = std::chrono::steady_clock::now() < limit;
+            }
+            // [手順] - 接続がやり直された後に、メッセージを送って閉じる。
+            if (connected && pair.wait_until_deliverable() && pair.exchange(20U))
+            {
+                recovered++;
+            }
+            if (pair.close_sender() == POTR_OK && pair.close_receiver() == POTR_OK)
+            {
+                succeeded_closes++;
+            }
+            if (fail_at == 0U)
+            {
+                threads_per_connection = thread_attempts();
+            }
+            watch_threads(0U, 0U);
+        }
+        stop_tracking(&remaining, &unexpected);
+        unexpected_disposals += unexpected;
+        leaked += (remaining > 4U) ? remaining - 4U : 0U;
+    }
+
+    // Assert
+    // [確認_正常系 回数=PARAM] - threads_per_connection が 4 以上であること。(接続の後のスレッドの生成を数えられたことの確認)
+    EXPECT_GE(threads_per_connection, 4U);
+    // [確認_正常系 回数=PARAM] - recovered が threads_per_connection + 1 と一致すること。(毎回、全メッセージが届いたことの確認)
+    EXPECT_EQ(threads_per_connection + 1U, recovered);
+    // [確認_正常系 回数=PARAM] - succeeded_closes が threads_per_connection + 1 と一致すること。(毎回、close が成功したことの確認)
+    EXPECT_EQ(threads_per_connection + 1U, succeeded_closes);
+    // [確認_正常系 回数=PARAM] - unexpected_disposals が 0 であること。(資源とスレッドを二重に回収していないことの確認)
+    EXPECT_EQ(0U, unexpected_disposals);
+    // [確認_正常系 回数=PARAM] - leaked が 0 であること。(2 つのハンドルを識別する排他と条件変数のほかに、回収していない資源がないことの確認)
+    EXPECT_EQ(0U, leaked);
+}
+
+// 先につながった経路で通信している間に、もう一方の経路の起動が失敗し続けても、全メッセージが順に届くことの確認
+TEST_P(porterSendRecvPathStartFailureTest, other_path_failure_does_not_stop_sending)
+{
+    // Arrange
+    const start_failure_case param = GetParam();
+    const int other_path = 1 - param.first_path;
+    std::vector<uint16_t> ports;
+    // [状態] - 中継役と受信役の待ち受けに使うポートを allocateTestPorts() で 2 個払い出す。
+    // [状態確認] - allocateTestPorts() の戻り値が true であること。
+    ASSERT_TRUE(allocateTestPorts(2U, ports));
+    porter_test_tcp_pair pair(param.type, ports[0], ports[1]);
+    // [状態] - 2 経路の受信役と送信役を開く。
+    // [状態確認] - pair.open() の戻り値が true であること。
+    ASSERT_TRUE(pair.open());
+
+    // Pre-Assert
+
+    // Act
+    const bool first_delivered = pair.relay().start(param.first_path) && pair.wait_until_deliverable() &&
+                                 pair.exchange(20U); // [手順] - 先の経路をつなぎ、メッセージを送る。
+    watch_threads(1U, SIZE_MAX);
+    const bool failed =
+        first_delivered && pair.relay().start(other_path) &&
+        wait_for_thread_failures(4U); // [手順] - スレッドの生成をすべて失敗させて、もう一方の経路を 4 回つなぐ。
+    const bool delivered_during_failure =
+        failed && pair.exchange(20U); // [手順] - 失敗が続いている間に、メッセージを送る。
+    watch_threads(0U, 0U);
+    const bool delivered_after_recovery =
+        delivered_during_failure &&
+        pair.exchange_until_carried(other_path); // [手順] - 失敗をやめ、もう一方の経路が DATA を運び始めるまで送る。
+    const int sender_close_ret = pair.close_sender();     // [手順] - 送信役を閉じる。
+    const int receiver_close_ret = pair.close_receiver(); // [手順] - 受信役を閉じる。
+
+    // Assert
+    EXPECT_TRUE(first_delivered); // [確認_正常系 回数=PARAM] - 先の経路だけで、全メッセージが順に届いていること。
+    EXPECT_TRUE(failed);          // [確認_正常系 回数=PARAM] - もう一方の経路の起動の失敗を、4 回起こせていること。
+    // [確認_正常系 回数=PARAM] - 失敗が続いている間も、全メッセージが順に届いていること。
+    EXPECT_TRUE(delivered_during_failure);
+    // [確認_正常系 回数=PARAM] - 失敗をやめた後に、もう一方の経路も DATA を運んでいること。
+    EXPECT_TRUE(delivered_after_recovery);
+    // [確認_正常系 回数=PARAM] - 送信役の potr_service_close() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, sender_close_ret);
+    // [確認_正常系 回数=PARAM] - 受信役の potr_service_close() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, receiver_close_ret);
+}
+
+INSTANTIATE_TEST_SUITE_P(, porterSendRecvPathStartFailureTest,
+                         Values(start_failure_case{"tcp_first", POTR_TYPE_TCP, 0},
+                                start_failure_case{"tcp_second", POTR_TYPE_TCP, 1},
+                                start_failure_case{"tcp_bidir_first", POTR_TYPE_TCP_BIDIR, 0},
+                                start_failure_case{"tcp_bidir_second", POTR_TYPE_TCP_BIDIR, 1}),
+                         [](const TestParamInfo<start_failure_case> &param_info)
+                         { return std::string(param_info.param.name); });
 
 #endif /* PLATFORM_LINUX */

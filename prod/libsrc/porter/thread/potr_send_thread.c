@@ -1770,6 +1770,7 @@ static void send_thread_func(void *arg)
                     {
                         cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
                         potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
+                        flush_result = POTR_ERR_IO;
                         goto complete_packed;
                     }
 
@@ -1785,6 +1786,7 @@ static void send_thread_func(void *arg)
                         {
                             cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
                             potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
+                            flush_result = POTR_ERR_IO;
                             goto complete_packed;
                         }
 

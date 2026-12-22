@@ -110,6 +110,8 @@ class potrFlowControlN1WidthTest : public Test
         sender_ts.tv_sec = 100;
         sender_ts.tv_nsec = 5;
         cplat_local_lock_create(&ctx.peers_mutex);
+        cplat_local_lock_create(
+            &ctx.send_window_mutex); // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
         // [状態] - N:1 サーバー、容量 0、受信バッファー割合 100%、再送周期 200 [ms]、有効期限 1000 [ms]、max_payload 1400 とする。
 
         ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -179,6 +181,12 @@ class potrFlowControlN1WidthTest : public Test
             cplat_local_lock_dispose(ctx.peers_mutex);
             ctx.peers_mutex = nullptr;
         }
+        cplat_local_lock_dispose(ctx.send_window_mutex);
+        ctx.send_window_mutex = nullptr;
+        for (auto &entry : peers)
+        {
+            cplat_local_lock_dispose(entry.second->send_window_mutex);
+        }
         peers.clear();
         session_to_peer.clear();
     }
@@ -197,6 +205,7 @@ class potrFlowControlN1WidthTest : public Test
         p->peer_session_ts = sender_ts;
         p->dest_addr[0].address = 0x0A00007FU + (uint32_t)peer_id;
         p->dest_addr[0].port = cplat_hton16((uint16_t)(7000U + peer_id));
+        cplat_local_lock_create(&p->send_window_mutex);
         potr_internal_peer_context *raw = p.get();
         session_to_peer[p->session_id] = peer_id;
         peers[peer_id] = std::move(p);
@@ -212,6 +221,7 @@ class potrFlowControlN1WidthTest : public Test
         if (it != peers.end())
         {
             session_to_peer.erase(it->second->session_id);
+            cplat_local_lock_dispose(it->second->send_window_mutex);
             peers.erase(it);
             ctx.n_peers = (int)peers.size();
         }

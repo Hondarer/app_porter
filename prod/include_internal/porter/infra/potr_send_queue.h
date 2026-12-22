@@ -87,6 +87,7 @@ typedef struct potr_internal_send_queue
     uint64_t pushed_seq;                 /**< 登録済みエントリ数。登録順の番号の最大値。mutex で保護します。 */
     uint64_t completed_seq;              /**< 完了済みエントリ数。mutex で保護します。 */
     uint64_t failed_seq;                 /**< 送信に失敗した最後のエントリの番号。0 は失敗なし。mutex で保護します。 */
+    uint64_t aborted_count; /**< 待機中断理由の設定後に、送信できずに完了したエントリ数。mutex で保護します。 */
     cplat_local_lock *mutex;             /**< 排他制御。 */
     cplat_local_lock *push_mutex;        /**< 1 メッセージ分の登録を直列化する。mutex より先に取得します。 */
     cplat_condvar *not_empty;            /**< count > 0 になったことを通知する条件変数。 */
@@ -275,6 +276,23 @@ extern "C"
      *  @retval         POTR_ERR_IO      単調時刻の取得に失敗しました。
      */
     extern int potr_internal_send_queue_wait_drained_until(potr_internal_send_queue *q, cplat_monotonic_time deadline);
+
+    /**
+     *  @brief          送信されずに残ったエントリがあるかを返します。
+     *
+     *  サービスを閉じる処理が、送信の停止または中断によって送れなかったデータの有無を判定するために使います。\n
+     *  次のどれかに当てはまるエントリを数えます。
+     *  - キューに残っている (count)
+     *  - 送信スレッドが取り出し、まだ完了していない (inflight)
+     *  - 送信スレッドが取り出した後、待機中断理由が設定され、送信できずに完了した (aborted_count)
+     *
+     *  待機中断理由が設定されていない間の送信の失敗 (全パスの切断中に取り出したデータの破棄など) は数えません。
+     *
+     *  @param[in,out]  q   送信キュー。
+     *  @return         該当するエントリがある場合は 1、ない場合と未初期化のキューの場合は 0。
+     *                  失敗モードのない述語のため共通結果コードの適用対象外。
+     */
+    extern int potr_internal_send_queue_has_unsent(potr_internal_send_queue *q);
 
     /**
      *  @brief          指定した番号までのエントリがすべて完了するまで待機します。

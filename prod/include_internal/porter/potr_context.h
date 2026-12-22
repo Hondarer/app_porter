@@ -924,7 +924,8 @@ struct potr_context
         send_wire_buf; /**< 送信 wire 組立バッファー (動的確保。POTR_PACKET_HEADER_SIZE + max_payload バイト)。送信スレッドのみ使用。 */
 
     /* 非同期送信 (POTR_ROLE_SENDER のみ使用) */
-    cplat_thread *send_thread; /**< 送信スレッド ハンドル。 */
+    cplat_thread *
+        send_thread; /**< 送信スレッド ハンドル。TCP では全 path で共有し、最初に接続した path が起動します。起動の要否の判定と起動は、tcp_state_mutex の下で行います。 */
     cplat_atomic_i32
         send_thread_running;   /**< 送信スレッド実行フラグ (1: 実行中, 0: 停止)。アトミックに読み書きします。 */
     uint32_t _pad_send_thread; /**< パディング (nack_dedup_buf を 8 [byte] 境界に揃える)。 */
@@ -1049,8 +1050,8 @@ struct potr_context
         [POTR_MAX_PATH]; /**< connect スレッド実行フラグ (1: 実行中, 0: 停止)。path ごと。アトミックに読み書きします。 */
 
     /* 切断通知 (recv/health スレッド → connect スレッドへの通知) */
-    cplat_local_lock
-        *tcp_state_mutex; /**< tcp_state_cv、tcp_active_paths、PING 受信時刻と経路状態を保護するミューテックス。 */
+    cplat_local_lock *
+        tcp_state_mutex; /**< tcp_state_cv、tcp_active_paths、PING 受信時刻、経路状態と、送信スレッドの起動を保護するミューテックス。 */
     cplat_condvar *tcp_state_cv;       /**< 切断通知・reconnect sleep の中断用条件変数。 */
     cplat_local_lock *tcp_close_mutex; /**< tcp_close_cv 保護用ミューテックス。 */
     cplat_condvar *tcp_close_cv;       /**< FIN_ACK 待機解除用条件変数。 */

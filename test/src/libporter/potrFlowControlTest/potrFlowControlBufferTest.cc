@@ -159,6 +159,8 @@ class potrFlowControlBufferTest : public Test
     void SetUp() override
     {
         memset(&ctx, 0, sizeof(ctx));
+        cplat_local_lock_create(
+            &ctx.send_window_mutex); // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
         ctx.service.type = POTR_TYPE_UNICAST;
         ctx.service.service_id = 1;
         ctx.service.src_port = 5000;
@@ -192,6 +194,8 @@ class potrFlowControlBufferTest : public Test
         // [状態] - 採用している送信者を、セッション識別子 1、開始時刻 100 秒 5 ナノ秒とする。
         peer10 = new potr_internal_peer_context();
         peer11 = new potr_internal_peer_context();
+        cplat_local_lock_create(&peer10->send_window_mutex); // [状態] - ピアの送信ウィンドウの排他を作る。
+        cplat_local_lock_create(&peer11->send_window_mutex);
         peer10->session_id = 0x1010U;
         peer11->session_id = 0x1111U;
         peer10->dest_addr[0].address = 0x0A00007FU;
@@ -258,6 +262,10 @@ class potrFlowControlBufferTest : public Test
             cplat_local_lock_dispose(ctx.peers_mutex);
             ctx.peers_mutex = nullptr;
         }
+        cplat_local_lock_dispose(ctx.send_window_mutex);
+        ctx.send_window_mutex = nullptr;
+        cplat_local_lock_dispose(peer10->send_window_mutex);
+        cplat_local_lock_dispose(peer11->send_window_mutex);
         delete peer10;
         delete peer11;
     }

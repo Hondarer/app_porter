@@ -6,9 +6,12 @@
 #include <mock_cplat.h>
 #include <mock_porter.h>
 #include <mock_string.h>
+#include <porter_test_owned_lock.h>
 #include <porter/porter_result.h>
 #include <algorithm>
 #include <cstring>
+#include <ostream>
+#include <string>
 #include <vector>
 
 #include "../../../include/porter_handle_test.h"
@@ -51,6 +54,8 @@ TEST(potrServiceCloseTest, udp_stop_precedes_shared_cleanup)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+    porter_test_owned_lock window_lock(&ctx.send_window_mutex);
     porter_handle_test owned_handle(&ctx); // [サブ手順参照 名前=porter_handle_test.constructor]
     ctx.service.type = POTR_TYPE_UNICAST;
     ctx.role = POTR_ROLE_SENDER;
@@ -757,3 +762,81 @@ TEST(potrServiceCloseTest, tcp_receiver_close_returns_ok_despite_recorded_timeou
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - potr_service_close() の戻り値が POTR_OK であること。
 }
+
+/* 送信キューにデータが残っているかと、送信スレッドの状態の組み合わせごとの、close の戻り値。 */
+struct unsent_close_case
+{
+    const char *name;
+    potr_type type;
+    potr_role role;
+    int send_thread_running;
+    int has_unsent;
+    int timed_out;
+    int expected_ret;
+};
+
+void PrintTo(const unsent_close_case &, std::ostream *);
+void PrintTo(const unsent_close_case &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", type: " << static_cast<int>(p.type) << ", role: " << static_cast<int>(p.role)
+        << ", send_thread_running: " << p.send_thread_running << ", has_unsent: " << p.has_unsent
+        << ", timed_out: " << p.timed_out << ", expected_ret: " << p.expected_ret;
+}
+
+class potrServiceCloseUnsentTest : public TestWithParam<unsent_close_case>
+{
+};
+
+// 送信キューに残ったデータの有無によって、TCP の close の戻り値が変わることの確認
+TEST_P(potrServiceCloseUnsentTest, tcp_close_reports_unsent_data)
+{
+    // Arrange
+    const unsent_close_case param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    porter_handle_test owned_handle(&ctx); // [サブ手順参照 名前=porter_handle_test.constructor 回数=PARAM]
+    ctx.service.type = param.type;         // [状態] - 通信種別を param.type にする。
+    ctx.role = param.role;                 // [状態] - 役割を param.role にする。
+    cplat_atomic_store_i32(&ctx.send_thread_running, param.send_thread_running,
+                           CPLAT_MEMORY_ORDER_RELAXED); // [状態] - 送信スレッドの実行フラグを設定する。
+    cplat_atomic_store_i32(&ctx.tcp_close_timed_out, param.timed_out,
+                           CPLAT_MEMORY_ORDER_RELAXED);            // [状態] - 期限による打ち切りの有無を設定する。
+    delegate_real_cplat_local_lock_create(&ctx.send_window_mutex); // [状態] - 送信ウィンドウの排他を用意する。
+    // [状態] - cplat_monotonic_time_now() から、出力引数に 1 秒 0 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [](cplat_monotonic_time *out)
+            {
+                *out = cplat_monotonic_time{1, 0};
+                return CPLAT_OK;
+            });
+    ON_CALL(mock_cplat, cplat_free(&ctx)).WillByDefault(Return()); // [状態] - スタック上の ctx は解放しない。
+    // [状態] - potr_internal_send_queue_has_unsent() から param.has_unsent を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_send_queue_has_unsent(&ctx.send_queue)).WillByDefault(Return(param.has_unsent));
+
+    // Pre-Assert
+
+    // Act
+    int actual_ret = potr_service_close(owned_handle.get()); // [手順] - TCP サービスを閉じる。
+
+    // Assert
+    // [確認_正常系 回数=PARAM] - potr_service_close() の戻り値が param.expected_ret であること。
+    EXPECT_EQ(param.expected_ret, actual_ret);
+
+    // Cleanup
+    delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    , potrServiceCloseUnsentTest,
+    Values(unsent_close_case{"stopped_without_unsent", POTR_TYPE_TCP, POTR_ROLE_SENDER, 0, 0, 0, POTR_OK},
+           unsent_close_case{"stopped_with_unsent", POTR_TYPE_TCP, POTR_ROLE_SENDER, 0, 1, 0, POTR_ERR_DISCONNECTED},
+           unsent_close_case{"bidir_sender_stopped_with_unsent", POTR_TYPE_TCP_BIDIR, POTR_ROLE_SENDER, 0, 1, 0,
+                             POTR_ERR_DISCONNECTED},
+           unsent_close_case{"bidir_receiver_stopped_with_unsent", POTR_TYPE_TCP_BIDIR, POTR_ROLE_RECEIVER, 0, 1, 0,
+                             POTR_ERR_DISCONNECTED},
+           unsent_close_case{"aborted_while_running", POTR_TYPE_TCP, POTR_ROLE_SENDER, 1, 1, 0, POTR_ERR_DISCONNECTED},
+           unsent_close_case{"running_without_unsent", POTR_TYPE_TCP, POTR_ROLE_SENDER, 1, 0, 0, POTR_OK},
+           unsent_close_case{"timed_out_with_unsent", POTR_TYPE_TCP, POTR_ROLE_SENDER, 0, 1, 1, POTR_ERR_TIMEOUT}),
+    [](const TestParamInfo<unsent_close_case> &param_info) { return std::string(param_info.param.name); });

@@ -583,6 +583,7 @@ TEST(potrHealthThreadTest, bidir_1to1_pending_wake_preserved_across_send_and_bef
     ctx.dest_addr[0].address = 0x0100007FU;
     ctx.dest_addr[0].port = 5000U;
     cplat_atomic_store_u8(&ctx.path_ping_state[0], POTR_PING_STATE_UNDEFINED, CPLAT_MEMORY_ORDER_RELEASE);
+    delegate_real_cplat_local_lock_create(&ctx.send_window_mutex);
     delegate_real_cplat_local_lock_create(&ctx.health_mutex[0]);
     delegate_real_cplat_condvar_create(&ctx.health_wakeup[0]);
 
@@ -652,6 +653,7 @@ TEST(potrHealthThreadTest, bidir_1to1_pending_wake_preserved_across_send_and_bef
     // Cleanup
     delegate_real_cplat_condvar_dispose(ctx.health_wakeup[0]);
     delegate_real_cplat_local_lock_dispose(ctx.health_mutex[0]);
+    delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
 }
 
 // N:1 双方向 UDP でも、経路状態読み取り後から待機開始前の起床要求を保持して即座に新しい状態を送ることの確認
@@ -678,6 +680,7 @@ TEST(potrHealthThreadTest, bidir_n1_pending_wake_preserved_across_send_and_befor
     set_health_interval(ctx, 60000);
     ctx.sock[0] = static_cast<cplat_socket>(10);
     delegate_real_cplat_local_lock_create(&ctx.peers_mutex);
+    delegate_real_cplat_local_lock_create(&peer.send_window_mutex);
     delegate_real_cplat_local_lock_create(&ctx.health_mutex[0]);
     delegate_real_cplat_condvar_create(&ctx.health_wakeup[0]);
 
@@ -738,6 +741,7 @@ TEST(potrHealthThreadTest, bidir_n1_pending_wake_preserved_across_send_and_befor
     delegate_real_cplat_condvar_dispose(ctx.health_wakeup[0]);
     delegate_real_cplat_local_lock_dispose(ctx.health_mutex[0]);
     delegate_real_cplat_local_lock_dispose(ctx.peers_mutex);
+    delegate_real_cplat_local_lock_dispose(peer.send_window_mutex);
 }
 
 // UDP PING 送信失敗時に last_ping_send_at を更新しないこと、見せかけの起床で期限を延長しないことの確認
@@ -755,6 +759,7 @@ TEST(potrHealthThreadTest, udp_ping_failure_preserves_last_ping_send_at_and_spur
     ctx.sock[0] = static_cast<cplat_socket>(10);
     ctx.health_send_state[0].last_ping_send_at = monotonic_ms(2000U);
     ctx.health_send_state[0].has_last_ping_send = 1;
+    delegate_real_cplat_local_lock_create(&ctx.send_window_mutex);
     delegate_real_cplat_local_lock_create(&ctx.health_mutex[0]);
     delegate_real_cplat_condvar_create(&ctx.health_wakeup[0]);
 
@@ -831,4 +836,5 @@ TEST(potrHealthThreadTest, udp_ping_failure_preserves_last_ping_send_at_and_spur
     // Cleanup
     delegate_real_cplat_condvar_dispose(ctx.health_wakeup[0]);
     delegate_real_cplat_local_lock_dispose(ctx.health_mutex[0]);
+    delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
 }

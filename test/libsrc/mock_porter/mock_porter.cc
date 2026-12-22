@@ -126,6 +126,7 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, potr_internal_send_queue_complete(_)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_send_queue_complete_failed(_, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_send_queue_dispose(_)).WillByDefault(Return());
+    ON_CALL(*this, potr_internal_send_queue_has_unsent(_)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_send_queue_init(_, _, _)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_send_queue_peek(_, _)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_send_queue_peek_timed(_, _, _)).WillByDefault(Return(0));

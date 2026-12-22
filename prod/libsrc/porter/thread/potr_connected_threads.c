@@ -23,12 +23,13 @@
 #include <porter/thread/potr_health_thread.h>
 #include <porter/thread/potr_connected_threads.h>
 
+static int start_shared_send_thread(potr_context *ctx, const potr_internal_connected_threads_ops *ops);
+
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_start_connected_threads(potr_context *ctx, int path_idx, uint64_t generation,
                                           const potr_internal_connected_threads_ops *ops)
 {
-    int started_send_thread = 0;
     int result;
 
     if (ctx == NULL || ops == NULL)
@@ -36,21 +37,19 @@ int potr_internal_start_connected_threads(potr_context *ctx, int path_idx, uint6
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
-    /* 送信スレッドは、SENDER または TCP_BIDIR の path 0 で、未起動の場合だけ起動する。 */
-    if (type_sends_tcp_data(ctx->service.type, ctx->role) && path_idx == 0 &&
-        cplat_atomic_load_i32(&ctx->send_thread_running, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
+    /* DATA を送る側 (SENDER または TCP_BIDIR) では、最初に接続した path が送信スレッドを起動する。 */
+    if (type_sends_tcp_data(ctx->service.type, ctx->role))
     {
-        result = ops->send_start(ctx);
+        result = start_shared_send_thread(ctx, ops);
         if (result != POTR_OK)
         {
-            POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "connect_thread[service_id=%" PRId64 "]: send_thread_start failed",
-                       ctx->service.service_id);
+            POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
+                       "connect_thread[service_id=%" PRId64 "]: send_thread_start failed (path=%d)",
+                       ctx->service.service_id, path_idx);
             ops->request_close(ctx, path_idx, generation);
             ops->release_conn(ctx, path_idx, generation);
             return result;
         }
-
-        started_send_thread = 1;
     }
 
     /*
@@ -59,7 +58,12 @@ int potr_internal_start_connected_threads(potr_context *ctx, int path_idx, uint6
      */
     ops->set_path_ping_state(ctx, path_idx, POTR_PING_STATE_UNDEFINED);
 
-    /* 受信スレッドを起動する。失敗時は閉じる要求を発行し、今回起動した送信スレッドを停止してから世代を解放する。 */
+    /*
+     * 以降の失敗では、この path の接続とスレッドだけを巻き戻す。
+     * 送信スレッドは、起動した直後からほかの path が使用するため、この呼び出しで起動した場合も停止しない。
+     */
+
+    /* 受信スレッドを起動する。失敗時は閉じる要求を発行してから世代を解放する。 */
     result = ops->recv_start(ctx, path_idx);
     if (result != POTR_OK)
     {
@@ -68,18 +72,12 @@ int potr_internal_start_connected_threads(potr_context *ctx, int path_idx, uint6
                    " (path=%d)",
                    ctx->service.service_id, path_idx);
         ops->request_close(ctx, path_idx, generation);
-
-        if (started_send_thread)
-        {
-            ops->send_stop(ctx);
-        }
-
         ops->release_conn(ctx, path_idx, generation);
 
         return result;
     }
 
-    /* 初回 PING (bootstrap PING) を送信する。失敗時は閉じる要求、受信 join、今回起動した送信停止の後に世代を解放する。 */
+    /* 初回 PING (bootstrap PING) を送信する。失敗時は閉じる要求、受信 join の後に世代を解放する。 */
     result = potr_internal_tcp_send_ping_now(ctx, path_idx);
     if (result != POTR_OK)
     {
@@ -89,18 +87,12 @@ int potr_internal_start_connected_threads(potr_context *ctx, int path_idx, uint6
                    ctx->service.service_id, path_idx);
         ops->request_close(ctx, path_idx, generation);
         ops->join_recv(ctx, path_idx);
-
-        if (started_send_thread)
-        {
-            ops->send_stop(ctx);
-        }
-
         ops->release_conn(ctx, path_idx, generation);
 
         return result;
     }
 
-    /* ヘルス スレッドを起動する。失敗時は閉じる要求、受信 join、今回起動した送信停止の後に世代を解放する。 */
+    /* ヘルス スレッドを起動する。失敗時は閉じる要求、受信 join の後に世代を解放する。 */
     result = ops->health_start(ctx, path_idx);
     if (result != POTR_OK)
     {
@@ -110,16 +102,33 @@ int potr_internal_start_connected_threads(potr_context *ctx, int path_idx, uint6
                    ctx->service.service_id, path_idx);
         ops->request_close(ctx, path_idx, generation);
         ops->join_recv(ctx, path_idx);
-
-        if (started_send_thread)
-        {
-            ops->send_stop(ctx);
-        }
-
         ops->release_conn(ctx, path_idx, generation);
 
         return result;
     }
 
     return POTR_OK;
+}
+
+/*
+ * 送信スレッドを、サービスで 1 回だけ起動する。起動済みの場合は POTR_OK を返す。
+ * 送信スレッドは全 path で共有し、各 path の接続管理スレッドが同時に呼び出す。このため、起動済みかどうかの確認と起動を
+ * tcp_state_mutex の下で一度に行う。起動に失敗した場合は、次に呼び出した path が改めて起動する。
+ * 起動済みかどうかは、ハンドルで判定する。異常で送信を中断したスレッドは終了して send_thread_running を 0 に戻すが、
+ * ハンドルは閉じる処理が終了待ちするまで残るためである。
+ */
+static int start_shared_send_thread(potr_context *ctx, const potr_internal_connected_threads_ops *ops)
+{
+    int result = POTR_OK;
+
+    cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
+
+    if (ctx->send_thread == NULL)
+    {
+        result = ops->send_start(ctx);
+    }
+
+    cplat_local_lock_unlock(ctx->tcp_state_mutex);
+
+    return result;
 }

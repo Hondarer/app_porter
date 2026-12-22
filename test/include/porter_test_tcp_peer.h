@@ -72,6 +72,26 @@ class porter_test_tcp_peer
         readers_.emplace_back(&porter_test_tcp_peer::read_loop, this, path);
     }
 
+    /* 経路 path を、送信側が接続を閉じるまで読み捨てる。start_reading() を始めた経路には使わない。 */
+    bool read_until_closed(int path)
+    {
+        bytes chunk(65536);
+        size_t received = 1U;
+
+        while (received > 0U)
+        {
+            if (cplat_socket_wait_readable(conn_[path], cplat_timespan{10, 0}, nullptr) != CPLAT_OK)
+            {
+                return false;
+            }
+            if (cplat_socket_recv(conn_[path], chunk.data(), chunk.size(), &received, nullptr) != CPLAT_OK)
+            {
+                return true; /* 送信側が未送信のデータを残して閉じた場合は、切断のエラーになる。 */
+            }
+        }
+        return true;
+    }
+
     /* 読むスレッドを終え、接続と待ち受けを閉じる。相手の書き込みの待機も解ける。 */
     void stop()
     {

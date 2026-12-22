@@ -6,6 +6,7 @@
 #include <mock_cplat.h>
 #include <mock_porter.h>
 #include <mock_string.h>
+#include <porter_test_owned_lock.h>
 #include <porter/porter_result.h>
 #include <porter/protocol/config_member.h>
 #include <algorithm>
@@ -975,6 +976,8 @@ TEST(potrRecvThreadTest, oneway_sender_records_before_handling)
             NiceMock<Mock_cplat> mock_cplat;
             NiceMock<Mock_porter> mock_porter;
             potr_context ctx = {};
+            // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+            porter_test_owned_lock window_lock(&ctx.send_window_mutex);
             ctx.role = POTR_ROLE_SENDER;
             ctx.service.type = type;
             uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};

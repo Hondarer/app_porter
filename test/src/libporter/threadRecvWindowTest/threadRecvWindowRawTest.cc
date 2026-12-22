@@ -20,6 +20,7 @@ extern "C"
 {
 #include <porter/potr_path_event.h>
 #include <porter/protocol/window.h>
+#include <porter_test_owned_lock.h>
 #include "thread_recv_window.h"
 }
 #include <cstdint>
@@ -571,6 +572,8 @@ TEST_P(threadRecvWindowRawOnewayTest, accepts_restarted_sender_from_first_seq)
     // [サブ手順参照 名前=threadRecvWindowRawTypeTest.UseParamType]
     // [状態確認] - UseParamType() で致命的な失敗が起きないこと。
     ASSERT_NO_FATAL_FAILURE(UseParamType());
+    // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+    porter_test_owned_lock window_lock(&ctx.send_window_mutex);
     ctx.peer_session_id = 10U; // [状態] - セッション 10 の、基点が 100 の受信状態にする。
     DataPacket old_data(kFirstSeq, "old");
     DataPacket new_first(0U, "new0");
@@ -603,6 +606,8 @@ TEST_P(threadRecvWindowRawOnewayTest, accepts_from_middle_of_unknown_session)
     // [サブ手順参照 名前=threadRecvWindowRawTypeTest.UseParamType]
     // [状態確認] - UseParamType() で致命的な失敗が起きないこと。
     ASSERT_NO_FATAL_FAILURE(UseParamType());
+    // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+    porter_test_owned_lock window_lock(&ctx.send_window_mutex);
     ctx.peer_session_known = 0;
     // [状態] - セッションが未知で、以前の受信による基点 5000 が残る受信状態にする。
     potr_internal_window_recv_reset(&ctx.recv_window, 5000U);

@@ -72,6 +72,8 @@ class potrSendThreadTcpBatchTest : public Test
         ctx.tcp_conn_fd[0] = conn_fd;                     // [状態] - path 0 を接続済みとする。
         cplat_atomic_store_i32(&ctx.tcp_active_paths, 1, CPLAT_MEMORY_ORDER_RELAXED);
         delegate_real_cplat_local_lock_create(&ctx.tcp_send_mutex[0]);
+        // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+        delegate_real_cplat_local_lock_create(&ctx.send_window_mutex);
         ON_CALL(mock_porter, potr_internal_window_send_push(&ctx.send_window, _))
             .WillByDefault(
                 [](potr_internal_window *window, const potr_packet *)
@@ -112,6 +114,7 @@ class potrSendThreadTcpBatchTest : public Test
     void TearDown() override
     {
         delegate_real_cplat_local_lock_dispose(ctx.tcp_send_mutex[0]);
+        delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
     }
     // [サブ手順終了]
 

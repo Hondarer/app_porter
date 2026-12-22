@@ -126,6 +126,7 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_complete")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_complete_failed")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_dispose")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_has_unsent")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_init")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_peek")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_peek_timed")
@@ -331,6 +332,7 @@ class Mock_porter
     MOCK_METHOD(void, potr_internal_send_queue_complete, (potr_internal_send_queue * q));
     MOCK_METHOD(void, potr_internal_send_queue_complete_failed, (potr_internal_send_queue * q, int error));
     MOCK_METHOD(void, potr_internal_send_queue_dispose, (potr_internal_send_queue * q));
+    MOCK_METHOD(int, potr_internal_send_queue_has_unsent, (potr_internal_send_queue * q));
     MOCK_METHOD(int, potr_internal_send_queue_init, (potr_internal_send_queue * q, size_t depth, uint16_t max_payload));
     MOCK_METHOD(int, potr_internal_send_queue_peek,
                 (potr_internal_send_queue * q, potr_internal_payload_elem *item_out));

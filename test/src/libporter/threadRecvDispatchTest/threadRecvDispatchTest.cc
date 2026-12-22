@@ -5,6 +5,7 @@
 #include <testfw.h>
 #include <mock_cplat.h>
 #include <mock_porter.h>
+#include <porter_test_owned_lock.h>
 #include <cplat/clock/monotonic_time.h>
 #include <cplat/clock/utc_time.h>
 #include <cplat/crt/stdlib.h>
@@ -94,6 +95,8 @@ TEST(threadRecvDispatchTest, ping_adoption_triggers_initial_flow_control_notific
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+    porter_test_owned_lock window_lock(&ctx.send_window_mutex);
     thread_recv_slot slot = {};
     cplat_ipv4_endpoint sender = {};
     uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};

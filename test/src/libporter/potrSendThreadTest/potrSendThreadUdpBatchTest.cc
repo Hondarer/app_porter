@@ -32,6 +32,8 @@ class potrSendThreadUdpBatchTest : public Test
     void SetUp() override
     {
         memset(&ctx, 0, sizeof(ctx));
+        // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+        delegate_real_cplat_local_lock_create(&ctx.send_window_mutex);
         wire_buf.assign(POTR_PACKET_HEADER_SIZE + 1400U, 0U);
         sealed_buf.assign(POTR_PACKET_HEADER_SIZE + 1400U + POTR_CRYPTO_TAG_SIZE, 0U);
         batch_plain_buf.assign(POTR_SEND_BATCH_MAX_PACKETS * 1400U, 0U);
@@ -142,6 +144,7 @@ class potrSendThreadUdpBatchTest : public Test
             }
             delegate_real_cplat_local_lock_dispose(ctx.peers_mutex);
         }
+        delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
     }
     // [サブ手順終了]
 
@@ -603,6 +606,46 @@ TEST_F(potrSendThreadUdpBatchTest, udp_single_packet_uses_single_packet_path)
     // [確認_正常系] - 待ちありで crypto_buf から送ること。
     EXPECT_EQ(static_cast<const void *>(ctx.crypto_buf), single_bufs[0]);
     EXPECT_EQ(2U, ctx.send_window.next_seq); // [確認_正常系] - 2 回の実行で 2 個の DATA の通番を消費すること。
+}
+// [サブ手順参照 名前=potrSendThreadUdpBatchTest.TearDown]
+
+// パッキングの待ちの時刻を取得できない場合に、取り出したメッセージを成功ではなく失敗として完了することの確認
+// [サブ手順参照 名前=potrSendThreadUdpBatchTest.SetUp]
+TEST_F(potrSendThreadUdpBatchTest, pack_wait_clock_failure_completes_entry_as_failed)
+{
+    // Arrange
+    int clock_calls = 0;
+    int failing_call = 1;
+    // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage]
+    addMessage(8U, 0x90U); // [状態] - 分割されないメッセージを 1 件登録する。
+    ctx.service.pack_wait = potr_time_setting{cplat_timespan{0, 10000000}, POTR_TIME_CONTROL_VALUE,
+                                              0U}; // [状態] - パッキングの待ちを 10 [ms] にする。
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [&](cplat_monotonic_time *out)
+            {
+                *out = cplat_monotonic_time{1, 0};
+                return (++clock_calls >= failing_call) ? CPLAT_ERR_UNKNOWN : CPLAT_OK;
+            }); // [状態] - 時刻の取得を、failing_call 回目から失敗させる。
+
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - 取り出したメッセージを、成功として完了しないこと。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(_)).Times(0);
+    // [Pre-Assert確認_異常系] - 取り出したメッセージを、2 回の実行のそれぞれで POTR_ERR_IO の失敗として完了すること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete_failed(&ctx.send_queue, POTR_ERR_IO)).Times(2);
+
+    // Act
+    // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
+    int deadline_ret = runQueue(); // [手順] - 待ちの期限を求める時刻の取得を失敗させて、送信スレッドを実行する。
+    cplat_atomic_store_i32(&ctx.fatal_error, POTR_OK, CPLAT_MEMORY_ORDER_RELAXED);
+    clock_calls = 0;
+    failing_call = 2;
+    // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
+    int remaining_ret = runQueue(); // [手順] - 残り時間を求める時刻の取得を失敗させて、送信スレッドを実行する。
+
+    // Assert
+    EXPECT_EQ(POTR_OK, deadline_ret);  // [確認_正常系] - 1 回目の送信スレッドの開始に成功すること。
+    EXPECT_EQ(POTR_OK, remaining_ret); // [確認_正常系] - 2 回目の送信スレッドの開始に成功すること。
 }
 // [サブ手順参照 名前=potrSendThreadUdpBatchTest.TearDown]
 

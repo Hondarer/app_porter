@@ -152,6 +152,8 @@ class potrFlowControlTest : public Test
     {
         memset(&ctx, 0, sizeof(ctx));
         cplat_local_lock_create(&ctx.flow_limit_mutex);
+        cplat_local_lock_create(
+            &ctx.send_window_mutex); // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
         ctx.service.type = POTR_TYPE_UNICAST;
         ctx.service.service_id = 1;
         ctx.service.src_port = 5000;
@@ -172,6 +174,8 @@ class potrFlowControlTest : public Test
         session_ts.tv_nsec = 5;
         peer10 = new potr_internal_peer_context();
         peer11 = new potr_internal_peer_context();
+        cplat_local_lock_create(&peer10->send_window_mutex); // [状態] - ピアの送信ウィンドウの排他を作る。
+        cplat_local_lock_create(&peer11->send_window_mutex);
         peer10->session_id = 0x1010U;
         peer11->session_id = 0x1111U;
         peer10->dest_addr[0].address = 0x0A00007FU;
@@ -238,6 +242,10 @@ class potrFlowControlTest : public Test
         }
         cplat_local_lock_dispose(ctx.flow_limit_mutex);
         ctx.flow_limit_mutex = nullptr;
+        cplat_local_lock_dispose(ctx.send_window_mutex);
+        ctx.send_window_mutex = nullptr;
+        cplat_local_lock_dispose(peer10->send_window_mutex);
+        cplat_local_lock_dispose(peer11->send_window_mutex);
         delete peer10;
         delete peer11;
     }
@@ -2986,8 +2994,6 @@ TEST_F(potrFlowControlTest, packet_recovery_rechecks_state_after_expiry_rollback
     // Arrange
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx.send_window.next_seq = 300U;
-    // [状態確認] - 通番の読み取りと復元の順序を制御するロックを生成できること。
-    ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&ctx.send_window_mutex));
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_NO_PEER, CPLAT_MEMORY_ORDER_SEQ_CST);
     potr_packet ping = {};
     ping.flags = POTR_FLAG_PING;
@@ -3013,8 +3019,6 @@ TEST_F(potrFlowControlTest, packet_recovery_rechecks_state_after_expiry_rollback
     // [確認_正常系] - 状態を確認する前に受信時刻を記録すること。
     EXPECT_EQ(flow_test_monotonic_to_ms(now_at),
               flow_test_monotonic_to_ms(flow_test_atomic_time_load(&ctx.flow_last_packet_at)));
-    cplat_local_lock_dispose(ctx.send_window_mutex);
-    ctx.send_window_mutex = nullptr;
 }
 // [サブ手順参照 名前=potrFlowControlTest.TearDown]
 
@@ -3172,6 +3176,8 @@ TEST_F(potrFlowControlTest, ready_peer_cache_invalidates_on_limit_defer_disconne
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 衝突、上限到達、保留、期限切れの 4 回でロックを取ること。
     EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.peers_mutex, _)).Times(4);
+    // [Pre-Assert確認_正常系] - 対象のピアがある上限到達、保留、期限切れの 3 回で、ピアの次通番をロックの下で読むこと。
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(peer10->send_window_mutex, _)).Times(3);
     // Act
     potr_internal_flow_control_peer_sync(&ctx, peer10);
     int collided = potr_internal_flow_control_peer_state(&ctx, 10U + POTR_FLOW_PEER_READY_CACHE_COUNT,
@@ -3288,6 +3294,8 @@ TEST_F(potrFlowControlTest, expiry_rollback_preserves_new_session_unnotified_lim
     // Pre-Assert
     // [Pre-Assert確認_正常系] - セッションの採用と取り消しが共通のロックを取得すること。
     EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.flow_limit_mutex, _)).Times(2);
+    // [Pre-Assert確認_正常系] - セッションの採用で、次通番を送信ウィンドウのロックの下で 1 回だけ読むこと。
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.send_window_mutex, _)).Times(1);
     // Act
     int exchanged = cplat_atomic_compare_exchange_u64(&ctx.flow_send_limit, &expected, POTR_FLOW_SEND_LIMIT_NO_PEER,
                                                       CPLAT_MEMORY_ORDER_SEQ_CST);
