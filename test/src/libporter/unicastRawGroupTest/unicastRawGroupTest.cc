@@ -17,6 +17,7 @@
     #define _HAS_STD_BYTE 0
 #endif /* PLATFORM_WINDOWS */
 #include <testfw.h>
+#include <mock_cplat.h>
 
 #include <cplat/clock/clock.h>
 #include <cplat/crypto/crypto.h>
@@ -58,16 +59,6 @@ uint16_t allocPort()
     return p;
 }
 
-std::string ipToText(uint32_t ip_nbo)
-{
-    char buf[CPLAT_IPV4_ADDR_TEXT_SIZE] = {};
-    if (cplat_ipv4_to_string(ip_nbo, buf, sizeof(buf), nullptr) != CPLAT_OK)
-    {
-        return {};
-    }
-    return buf;
-}
-
 std::string cidr24(const std::string &ip)
 {
     size_t pos = ip.rfind('.');
@@ -78,29 +69,41 @@ std::string cidr24(const std::string &ip)
     return ip.substr(0U, pos) + ".0/24";
 }
 
-std::vector<std::string> getLocalTestIps()
+/**
+ *  局に割り当てるアドレスを 4 個返します。\n
+ *  127.0.0.0/8 は、ネットワーク インターフェイスの構成によらず、Linux と Windows の両方で bind でき、互いに届きます。\n
+ *  cidr24() の範囲に 1 局だけが入るよう、それぞれを別の /24 に置きます。
+ */
+std::vector<std::string> getStationIps()
 {
-    size_t count = 0U;
-    std::vector<std::string> out;
-    if (cplat_net_local_ipv4_addresses(nullptr, 0U, &count) != CPLAT_OK || count == 0U)
+    return {"127.0.11.1", "127.0.12.1", "127.0.13.1", "127.0.14.1"};
+}
+
+/** cplat_net_local_ipv4_addresses() の代わりに、127.0.0.1 と getStationIps() のアドレスを返します。 */
+int fakeLocalIpv4Addresses(uint32_t *addresses_out, size_t capacity, size_t *count_out)
+{
+    std::vector<std::string> texts = getStationIps();
+    texts.insert(texts.begin(), "127.0.0.1");
+    *count_out = texts.size();
+    if (addresses_out == nullptr)
     {
-        return out;
+        return CPLAT_OK;
     }
-    std::vector<uint32_t> addrs(count);
-    size_t actual = 0U;
-    if (cplat_net_local_ipv4_addresses(addrs.data(), addrs.size(), &actual) != CPLAT_OK)
+
+    if (capacity < texts.size())
     {
-        return out;
+        return CPLAT_ERR_BUFFER_TOO_SMALL;
     }
-    for (size_t i = 0; i < actual; ++i)
+
+    for (size_t i = 0U; i < texts.size(); i++)
     {
-        std::string txt = ipToText(addrs[i]);
-        if (!txt.empty() && std::find(out.begin(), out.end(), txt) == out.end())
+        if (cplat_ipv4_parse(texts[i].c_str(), &addresses_out[i]) != CPLAT_OK)
         {
-            out.push_back(txt);
+            return CPLAT_ERR_INVALID_ARGUMENT;
         }
     }
-    return out;
+
+    return CPLAT_OK;
 }
 
 std::string certDataPath(const char *name)
@@ -556,11 +559,14 @@ int countDirEntries(const char *path)
 class unicastRawGroupTest : public Test
 {
   protected:
+    NiceMock<Mock_cplat> mock_cplat;
     EventLog logs[4];
 
     // [サブ手順 名前=unicastRawGroupTest.SetUp]
     void SetUp() override
     {
+        // [状態] - cplat_net_local_ipv4_addresses() から、127.0.0.1 と getStationIps() のアドレスを返すように既定動作を設定する。
+        ON_CALL(mock_cplat, cplat_net_local_ipv4_addresses(_, _, _)).WillByDefault(Invoke(fakeLocalIpv4Addresses));
         for (size_t i = 0; i < 4; ++i)
         {
             logs[i].clear();
@@ -586,11 +592,7 @@ class unicastRawGroupTest : public Test
 TEST_F(unicastRawGroupTest, ac05_bidirectionalSharedPortLoopback)
 {
     // Arrange
-    auto ips = getLocalTestIps(); // [状態] - ローカル IPv4 アドレスの一覧を取得する。
-    if (ips.size() < 2U)
-    {
-        GTEST_SKIP() << "ローカル IPv4 アドレスが 2 つ以上必要です";
-    }
+    auto ips = getStationIps(); // [状態] - 局に割り当てる、127.0.0.0/8 の 4 個のアドレスを用意する。
     uint16_t port = allocPort();
     potr_global_config g = makeGlobal(100, 800, 50);
     potr_member_def members[2] = {};
@@ -637,11 +639,7 @@ TEST_F(unicastRawGroupTest, ac05_bidirectionalSharedPortLoopback)
 TEST_F(unicastRawGroupTest, ac06_memberAndPeerLookups)
 {
     // Arrange
-    auto ips = getLocalTestIps(); // [状態] - ローカル IPv4 アドレスの一覧を取得する。
-    if (ips.size() < 2U)
-    {
-        GTEST_SKIP() << "ローカル IPv4 アドレスが 2 つ以上必要です";
-    }
+    auto ips = getStationIps(); // [状態] - 局に割り当てる、127.0.0.0/8 の 4 個のアドレスを用意する。
     std::string r_range = cidr24(ips[1]);
     uint16_t port = allocPort();
     potr_global_config g = makeGlobal(100, 800, 50);
@@ -649,10 +647,10 @@ TEST_F(unicastRawGroupTest, ac06_memberAndPeerLookups)
     members[0].member_id = 1U;
     members[0].addr[0] = ips[0].c_str();
     members[1].member_id = 2U;
-    members[1].addr[0] = "192.0.2.2";
+    members[1].addr[0] = ips[2].c_str();
     members[2].member_id = 3U;
     members[2].addr[0] = r_range.c_str();
-    // [状態] - member_id 1 を ips[0] の固定局、member_id 2 を 192.0.2.2 の固定局、member_id 3 を ips[1] の /24 範囲の範囲端局とするサービス定義を用意する。
+    // [状態] - member_id 1 を ips[0] の固定局、member_id 2 を開かない ips[2] の固定局、member_id 3 を ips[1] の /24 範囲の範囲端局とするサービス定義を用意する。
     potr_service_def s = makeBaseGroupService(port, members, 3U);
     potr_context *ha = nullptr;
     potr_context *hr = nullptr;
@@ -851,11 +849,7 @@ TEST_F(unicastRawGroupTest, ac07_rawPacketFilteringAndDedup)
 TEST_F(unicastRawGroupTest, ac08_ac09_ac13_allSendTargetsSequencingAndResults)
 {
     // Arrange
-    auto ips = getLocalTestIps(); // [状態] - ローカル IPv4 アドレスの一覧を取得する。
-    if (ips.size() < 3U)
-    {
-        GTEST_SKIP() << "ローカル IPv4 アドレスが 3 つ以上必要です";
-    }
+    auto ips = getStationIps(); // [状態] - 局に割り当てる、127.0.0.0/8 の 4 個のアドレスを用意する。
     uint16_t port = allocPort();
     potr_global_config g = makeGlobal(150, 1000, 80);
     potr_member_def members[4] = {};
@@ -1125,11 +1119,7 @@ TEST_F(unicastRawGroupTest, ac10_ac11_gapDisconnectFinExplicitAndExpiredReplay)
 TEST_F(unicastRawGroupTest, ac12_rangeRestartAltPathKeepsPeerId)
 {
     // Arrange
-    auto ips = getLocalTestIps(); // [状態] - ローカル IPv4 アドレスの一覧を取得する。
-    if (ips.size() < 2U)
-    {
-        GTEST_SKIP() << "ローカル IPv4 アドレスが 2 つ以上必要です";
-    }
+    auto ips = getStationIps(); // [状態] - 局に割り当てる、127.0.0.0/8 の 4 個のアドレスを用意する。
     uint16_t port = allocPort();
     potr_global_config g = makeGlobal(150, 1000, 60);
     potr_member_def members[2] = {};
@@ -1447,11 +1437,7 @@ TEST_F(unicastRawGroupTest, ac17_pskAuthReplayWindowAndExpiredReplay)
 TEST_F(unicastRawGroupTest, ac18_ac19_certModeInitiatorNamesAndPartialSend)
 {
     // Arrange
-    auto ips = getLocalTestIps(); // [状態] - ローカル IPv4 アドレスの一覧を取得する。
-    if (ips.size() < 2U)
-    {
-        GTEST_SKIP() << "ローカル IPv4 アドレスが 2 つ以上必要です";
-    }
+    auto ips = getStationIps(); // [状態] - 局に割り当てる、127.0.0.0/8 の 4 個のアドレスを用意する。
     uint16_t port = allocPort();
     std::string ca = certDataPath("ca.pem");
     std::string srv_cert = certDataPath("server.pem");
@@ -1469,7 +1455,7 @@ TEST_F(unicastRawGroupTest, ac18_ac19_certModeInitiatorNamesAndPartialSend)
     members[1].addr[0] = ips[1].c_str();
     members[1].cert_name = nullptr; // peer_names にフォールバック
     members[2].member_id = 3U;
-    members[2].addr[0] = "192.0.2.3";
+    members[2].addr[0] = ips[2].c_str();
     members[2].cert_name = "porter.test"; // 未起動の固定相手 (AC-19)
 
     // [状態] - 証明書認証で member_id 1 から 3 の固定局を定義し、peer_names に "urn:porter:peer" と "porter.test" を指定したサービス定義 s1 を用意する。
@@ -1545,11 +1531,6 @@ TEST_F(unicastRawGroupTest, ac18_ac19_certModeInitiatorNamesAndPartialSend)
 TEST_F(unicastRawGroupTest, ac04_bindAddrsValidationAndFallback)
 {
     // Arrange
-    auto ips = getLocalTestIps(); // [状態] - ローカル IPv4 アドレスの一覧を取得する。
-    if (ips.size() < 2U)
-    {
-        GTEST_SKIP() << "ローカル IPv4 アドレスが 2 つ以上必要です";
-    }
     uint16_t port = allocPort();
     potr_global_config g = makeGlobal(100, 800, 50);
     potr_member_def members[2] = {};
@@ -1610,11 +1591,7 @@ TEST_F(unicastRawGroupTest, ac04_bindAddrsValidationAndFallback)
 TEST_F(unicastRawGroupTest, ac18_certRangeInitiatorAndNameMismatch)
 {
     // Arrange
-    auto ips = getLocalTestIps(); // [状態] - ローカル IPv4 アドレスの一覧を取得する。
-    if (ips.size() < 2U)
-    {
-        GTEST_SKIP() << "ローカル IPv4 アドレスが 2 つ以上必要です";
-    }
+    auto ips = getStationIps(); // [状態] - 局に割り当てる、127.0.0.0/8 の 4 個のアドレスを用意する。
     std::string r_range = cidr24(ips[1]);
     uint16_t port = allocPort();
     std::string ca = certDataPath("ca.pem");
@@ -1719,20 +1696,15 @@ TEST_F(unicastRawGroupTest, ac18_certRangeInitiatorAndNameMismatch)
 TEST_F(unicastRawGroupTest, ac20_fourStationOnePathResourceCounts)
 {
     // Arrange
-    auto ips = getLocalTestIps(); // [状態] - ローカル IPv4 アドレスの一覧を取得する。
-    if (ips.size() < 2U)
-    {
-        GTEST_SKIP() << "ローカル IPv4 アドレスが 2 つ以上必要です";
-    }
-    const size_t open_count = (ips.size() >= 4U) ? 4U : ips.size();
+    auto ips = getStationIps(); // [状態] - 局に割り当てる、127.0.0.0/8 の 4 個のアドレスを用意する。
+    const size_t open_count = 4U;
     uint16_t port = allocPort();
     potr_global_config g = makeGlobal(150, 1000, 60);
     potr_member_def members[4] = {};
     for (size_t i = 0; i < 4U; ++i)
     {
         members[i].member_id = static_cast<uint32_t>(i + 1U);
-        // [状態] - member_id 1 から 4 の固定局に、ローカル アドレスを順に割り当てる。(足りない分は 192.0.2.4 とする)
-        members[i].addr[0] = (i < ips.size()) ? ips[i].c_str() : "192.0.2.4";
+        members[i].addr[0] = ips[i].c_str(); // [状態] - member_id 1 から 4 の固定局に、アドレスを順に割り当てる。
     }
     // [状態] - 固定局 4 件が 1 経路ずつ持つサービス定義を用意する。
     potr_service_def s = makeBaseGroupService(port, members, 4U, 4U);
@@ -1817,11 +1789,7 @@ TEST_F(unicastRawGroupTest, ac20_fourStationOnePathResourceCounts)
 TEST_F(unicastRawGroupTest, ac07_sameDataOverTwoPathsIsNotifiedOnce)
 {
     // Arrange
-    auto ips = getLocalTestIps(); // [状態] - ローカル IPv4 アドレスの一覧を取得する。
-    if (ips.size() < 2U)
-    {
-        GTEST_SKIP() << "ローカル IPv4 アドレスが 2 つ以上必要です";
-    }
+    auto ips = getStationIps(); // [状態] - 局に割り当てる、127.0.0.0/8 の 4 個のアドレスを用意する。
     uint16_t port = allocPort();
     potr_global_config g = makeGlobal(1000, 10000, 200);
     potr_member_def members[2] = {};
@@ -2204,11 +2172,7 @@ TEST_P(unicastRawGroupExplicitReturnTest, returnsWithSameSessionOnlyAfterTimeout
 {
     // Arrange
     const ExplicitReturnParam &param = GetParam();
-    auto ips = getLocalTestIps(); // [状態] - ローカル IPv4 アドレスの一覧を取得する。
-    if (ips.size() < 2U)
-    {
-        GTEST_SKIP() << "ローカル IPv4 アドレスが 2 つ以上必要です";
-    }
+    auto ips = getStationIps(); // [状態] - 局に割り当てる、127.0.0.0/8 の 4 個のアドレスを用意する。
     const int64_t timeout_ms = 1500;
     const char *peer_names[2] = {"urn:porter:peer", "porter.test"};
     std::string range = cidr24(ips[1]);
