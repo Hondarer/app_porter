@@ -34,7 +34,7 @@ Table: 移管した残課題
 
 | 課題 ID | 題名 | 摘出元 | 優先度 / 影響度 | 状態 |
 | --- | --- | --- | --- | --- |
-| BL-001 | Windows/WSL 相互接続試験のスクリプトの、Windows での実行の確認 | `../past/261123-porter-remaining-backlog-phase2-backlog.md` の BL-002 | 低 | 検討中 (継続案件 261220-lab-vm-verification) |
+| BL-001 | Windows/WSL 相互接続試験のスクリプトの、Windows での実行の確認 | `../past/261123-porter-remaining-backlog-phase2-backlog.md` の BL-002 | 低 | 完了 (継続案件 261220-lab-vm-verification) |
 | BL-002 | 小さいメッセージと圧縮送信で、元の条件での性能の再評価が済んでいない | 同 BL-003 | 中 | 未着手 |
 | BL-003 | Linux の 5,000 byte・待ち合わせ・1 スレッドの TCP 送信で処理件数が対策前より約 17% 低い | 同 BL-004 | 低 | 未着手 (保留) |
 | BL-004 | Windows の圧縮送信の処理件数が測定ごとに大きく変わる | 同 BL-005 | 低 | 未着手 |
@@ -61,7 +61,7 @@ Table: 移管した残課題
 
 - **転記元**: `../past/261123-porter-remaining-backlog-phase2-backlog.md` の BL-002 (2026-12-03 の棚卸しで転記)
 - **見送り理由**: 転記元の案件で、ユーザーが対策の範囲を UDP の一括送信だけにすると決めたため。
-- **継続作業での経緯と対処**: なし。 2026-12-11: 推進計画 (261211-remaining-backlog-plan) の案件 P17 に割り当てました (状態: 未着手)。 2026-12-20 17:01: 推進計画の順序を待たずに、継続案件 261220-lab-vm-verification (全体管理文書 `../../../../general/docs/prompts/current/261220-lab-vm-verification-overview.md`) で、4 台の検証機での確認として検討を開始しました (状態: 検討中)。
+- **継続作業での経緯と対処**: なし。 2026-12-11: 推進計画 (261211-remaining-backlog-plan) の案件 P17 に割り当てました (状態: 未着手)。 2026-12-20 17:01: 推進計画の順序を待たずに、継続案件 261220-lab-vm-verification (全体管理文書 `../../../../general/docs/prompts/current/261220-lab-vm-verification-overview.md`) で、4 台の検証機での確認として検討を開始しました (状態: 検討中)。 2026-12-22 12:41: Windows のホストで `interop_matrix.py` (`basic`、`windows-to-wsl`) を実行し、認証 2 種と通信種別 6 種の 12 組み合わせがすべて PASS でした (24 秒、終了コード 0)。結果は継続案件の全体管理文書の「反映と検証の記録」に記録しました。逆向きとフロー制御は、継続案件の残課題一覧の BL-005 に起票しました (状態: 完了)。
 
 ### 影響範囲とリスク
 
