@@ -57,8 +57,9 @@ int thread_recv_fin_pending_reached(const thread_recv_slot *slot, uint32_t *fin_
  * @param[in,out] slot 構成済みの受信状態ビュー。NULL は許可しません。
  * @param[in] fin_target_seq TCP の FIN_ACK に設定する目標通番。
  * @note 1:1 の TCP では FIN_ACK を送信した後に経路を切断します。
- *       N:1 ではピアを解放します。recv_window_mutex は保持しないでください。
- *       N:1 では peers_mutex 保護下で呼び出してください。
+ *       N:1 と GROUP の範囲の端局ではピアを解放します。recv_window_mutex は保持しないでください。
+ *       GROUP の固定の相手では、セッションを記録して受信状態を解放し、ピアは残します。
+ *       N:1 と GROUP では peers_mutex 保護下で呼び出してください。復帰後は、slot->peer が NULL になります。
  */
 void thread_recv_fin_fire(thread_recv_slot *slot, uint32_t fin_target_seq);
 

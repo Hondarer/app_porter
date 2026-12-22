@@ -61,6 +61,7 @@ extern "C"
      *  @param[in]      root         段階 1 で解析したルート JSON (所有権は loaded へ移動しません。呼び出し元で管理、または loaded->document へ移譲)。
      *  @param[in]      service_id   対象のサービス ID。
      *  @param[in]      roles        段階 4 で検査する役割ビット (POTR_CONFIG_ROLE_*。get_type は 0)。
+     *  @param[in]      self_member_id 自局のメンバー ID。0 は自局が分からないことを表します。
      *  @param[out]     global_out   成功時にグローバル設定を格納します。NULL 可。
      *  @param[out]     service_out  成功時にサービス定義を格納します。NULL 可。文字列は root 内を指すため document と寿命を共有します。
      *  @param[in,out]  reporter     誤り報告先。NULL 可。
@@ -69,7 +70,7 @@ extern "C"
      *                  引数不正時は POTR_ERR_INVALID_ARGUMENT、メモリ不足時は POTR_ERR_OUT_OF_MEMORY。
      */
     extern int potr_internal_config_decode_target_service(const struct cJSON *root, int64_t service_id, uint32_t roles,
-                                                          potr_global_config *global_out,
+                                                          uint32_t self_member_id, potr_global_config *global_out,
                                                           potr_internal_config_service *service_out,
                                                           potr_internal_config_reporter *reporter);
 

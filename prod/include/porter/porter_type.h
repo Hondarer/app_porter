@@ -84,6 +84,12 @@
  *    到達範囲は 1:1 だけで、1:N と N:1 は提供しません。\n
  *    相手が複数の場合は、相手ごとにサービスを定義します。
  *
+ *  - POTR_TYPE_UNICAST_RAW_GROUP\n
+ *    GROUP モードの UDP ユニキャスト RAW 通信 (再送なし、ベスト エフォート)。\n
+ *    全局が POTR_ROLE_MEMBER で共通の port と名簿 members を共有し、1 ハンドルで相互に送受信します。\n
+ *    固定の相手には受信状況にかかわらず送信し、範囲の端局には認識済みの相手だけに送信します。\n
+ *    PING と監視の期限 (health_interval / health_timeout) は正の時間幅が必須です。
+ *
  */
 typedef enum
 {
@@ -102,6 +108,8 @@ typedef enum
     POTR_TYPE_TCP = 9, /**< TCP ユニキャスト通信 (単方向: SENDER のみ potr_service_send 可)。 */
 
     POTR_TYPE_TCP_BIDIR = 10, /**< TCP 双方向通信 (両端が potr_service_send 可)。 */
+
+    POTR_TYPE_UNICAST_RAW_GROUP = 11, /**< GROUP 通信 RAW モード (UDP ユニキャスト)。 */
 } potr_type;
 static_assert(sizeof(potr_type) == sizeof(int), "potr_type must be int-sized");
 
@@ -164,7 +172,11 @@ typedef struct potr_member_def
     uint32_t member_id;               /**< メンバー ID (1 以上、UINT32_MAX 以下)。0 は予約値です。 */
     uint32_t _pad;                    /**< 8 [byte] アラインメント用の明示パディングです。 */
     const char *addr[POTR_MAX_PATH];  /**< 経路ごとの固定 IPv4 アドレスまたは CIDR 範囲。未使用経路は NULL。 */
-    const char *cert_name;            /**< 証明書方式で期待する証明書名 (SAN の DNS 名または URI)。省略時は NULL。 */
+    const char *cert_name;            /**< 証明書方式で期待する証明書名 (SAN の DNS 名または URI)。省略時は NULL。\n
+                                       *   指定した場合は、CA による検証に合格した証明書と pinned_certs に一致した
+                                       *   証明書のどちらでも名前を照合し、一致しなければ拒否します。\n
+                                       *   省略した場合は、CA による検証では peer_names で照合し、
+                                       *   pinned_certs に一致した証明書は名前を照合せずに受理します。 */
 } potr_member_def;
 
 /**
@@ -219,7 +231,9 @@ typedef struct potr_service_def
 
     /* N:1 モード設定 */
     uint32_t
-        max_peers; /**< N:1 の最大同時接続ピア数、および片方向 UDP 送信者の受信報告・リプレイ管理数の上限。0 または省略時: 1024。 */
+        max_peers; /**< N:1 の最大同時接続ピア数、および片方向 UDP 送信者の受信報告・リプレイ管理数の上限。0 または省略時: 1024。\n
+                    *   unicast_raw_group では、固定の相手と範囲の端局を合わせて、同時に区別できる相手の上限です。
+                    *   相手に自局は含みません。固定の相手だけで上限を超える設定は、設定エラーです。 */
     uint32_t _pad_health_align8; /**< health_interval を 8 [byte] 境界に揃える明示パディングです。 */
 
     /* サービス単位のヘルス チェック設定 */
@@ -399,9 +413,12 @@ typedef struct potr_context potr_context;
 /**
  *  @brief          ピア識別子。
  *
- *  N:1 通信モード (`POTR_TYPE_UNICAST_BIDIR` src 情報なし) で各接続ピアを識別する ID です。\n
- *  1:1 通信モードおよびその他の通信種別では常に **`POTR_PEER_NA`** を使用します。\n
- *  有効な N:1 ピア ID は常に `POTR_PEER_NA` および `POTR_PEER_ALL` 以外の値となります (ピア ID 生成ロジックにより保証)。\n
+ *  N:1 通信モード (`POTR_TYPE_UNICAST_BIDIR_N1`) および GROUP (`POTR_TYPE_UNICAST_RAW_GROUP`) で
+ *  各端局を識別する 64 ビットの符号なし整数です。\n
+ *  サービスごとに 1 から順に割り当て、解放した値は再利用しません (折り返し時は予約値と使用中の値を飛ばします)。
+ *  サービスを開き直すと 1 から割り当て直すため、利用側はハンドルと `peer_id` の組で相手を保持してください。\n
+ *  1:1 通信モードおよびその他の片方向通信種別では常に **`POTR_PEER_NA`** を使用します。\n
+ *  有効なピア ID は常に `POTR_PEER_NA` および `POTR_PEER_ALL` 以外の値となります (ピア ID 生成ロジックにより保証)。\n
  *  予約値については @ref POTR_PEER を参照してください。
  */
 typedef uint64_t potr_peer_id;
@@ -484,11 +501,12 @@ typedef struct potr_peer_info
  *  - type 1-6: 有効な `PING` または `DATA` をその path で受理済み\n
  *  - type 7-10: ローカル path が有効、かつ相手 `PING` ペイロード内で当該 path が
  *    `POTR_PING_STATE_NORMAL` \n
+ *  - type 11 (`POTR_TYPE_UNICAST_RAW_GROUP`): 対象ピアから有効な `PING` または `DATA` をその path で受理済み (往復確認は待ちません)\n
  *  未接続中に受信した `DATA` は破棄され、`POTR_EVENT_DATA` は発火しません。\n
  *  DISCONNECTED の発火条件:\n
- *  - ヘルス チェックのタイムアウトが有効な場合: タイムアウト / FIN 受信 / REJECT 受信\n
- *  - ヘルス チェックのタイムアウトが無効な場合: FIN 受信 / REJECT 受信\n
- *  REJECT 受信後は DISCONNECTED の直後に、次のパケット受信で CONNECTED が発火します。
+ *  - ヘルス チェックのタイムアウトが有効な場合: タイムアウト / FIN 受信 / 個別切断 / REJECT 受信 / 認証失敗の基準到達\n
+ *  - ヘルス チェックのタイムアウトが無効な場合: FIN 受信 / REJECT 受信 / 認証失敗の基準到達\n
+ *  REJECT 受信や RAW のギャップ検出による切断の後は、次の有効なパケット受信で CONNECTED が発火します。
  */
 typedef enum
 {

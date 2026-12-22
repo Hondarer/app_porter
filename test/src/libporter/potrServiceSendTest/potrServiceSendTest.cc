@@ -1516,3 +1516,46 @@ TEST_F(potrServiceSendTest, multi_peer_broadcast_reports_partial_and_capacity)
         EXPECT_EQ(POTR_ERR_DISCONNECTED, full_items[1].result);
     }
 }
+
+// GROUP で、送信の完了を待つ間に、相手の未送信の DATA を捨てたら、切断を返すことの確認
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, group_blocking_send_returns_disconnected_when_dropped_while_waiting)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    const char payload[] = "group"; // [状態] - 送信ペイロードを用意する。
+    potr_internal_payload_elem elem = {};
+    int actual_ret = POTR_ERR_UNKNOWN;
+    ctx.service.type = POTR_TYPE_UNICAST_RAW_GROUP;
+    ctx.is_multi_peer = 1;
+    peers[0].active = 1;
+    peers[0].is_fixed = 1;
+    peers[0].peer_id = 10U;
+    peers[0].send_drop_epoch = 4U; // [状態] - 破棄の世代が 4 の、固定の相手 (peer_id 10) を用意する。
+    // [状態] - &ctx、10U を指定した potr_internal_peer_find_by_id() から &peers[0] を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_peer_find_by_id(&ctx, 10U)).WillByDefault(Return(&peers[0]));
+
+    // Pre-Assert
+
+    // Act
+    std::thread sender(
+        [&]() { actual_ret = potr_service_send(handle, 10U, payload, strlen(payload), POTR_SEND_BLOCKING, nullptr); });
+    // [手順] - 別スレッドで、peer_id 10 を指定して potr_service_send() をブロッキングで呼び出す。
+    while (potr_internal_send_queue_try_pop(&ctx.send_queue, &elem) != POTR_OK)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1)); // [手順] - 登録された要素を取り出せるまで待つ。
+    }
+    cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
+    // [手順] - 送信の完了を待つ間に、相手の破棄の世代を進める (FIN または個別切断に当たる)。
+    peers[0].send_drop_epoch++;
+    cplat_local_lock_unlock(ctx.peers_mutex);
+    potr_internal_send_queue_complete(&ctx.send_queue); // [手順] - 取り出した要素を完了させ、送信の待機を終わらせる。
+    sender.join();
+
+    // Assert
+    EXPECT_EQ(4U, elem.peer_drop_epoch); // [確認_正常系] - elem.peer_drop_epoch が、登録したときの世代の 4 であること。
+    // [確認_異常系] - potr_service_send() の戻り値が POTR_ERR_DISCONNECTED であること。
+    EXPECT_EQ(POTR_ERR_DISCONNECTED, actual_ret);
+}
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]

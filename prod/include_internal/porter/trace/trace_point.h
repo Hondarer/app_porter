@@ -40,7 +40,7 @@ extern "C"
     /**
      *  @brief          受信した入力を破棄した理由です。記録の結果の項目に格納します。
      *
-     *  受信検証 (解析、サービス ID、送信元、認証と開封、リプレイ、セッションの採否) の結果を表します。\n
+     *  受信検証 (解析、サービス ID、送信元、認証と開封、リプレイ、セッションの採否、相手の受け入れ) の結果を表します。\n
      *  受信検証を通過した後の処理 (受信ウィンドウでの重複の除去など) は、対象にしません。
      */
     typedef enum potr_internal_trace_discard_reason
@@ -64,7 +64,13 @@ extern "C"
         POTR_TRACE_DISCARD_SESSION = POTR_TRACE_RESULT_RECV_DISCARD_BASE + 5,
 
         /** 受け入れを拒否している相手からの入力である。 */
-        POTR_TRACE_DISCARD_REFUSED = POTR_TRACE_RESULT_RECV_DISCARD_BASE + 6
+        POTR_TRACE_DISCARD_REFUSED = POTR_TRACE_RESULT_RECV_DISCARD_BASE + 6,
+
+        /** 新しい端局を受け入れると、同時に区別する相手の数の上限 (max_peers) を超える。 */
+        POTR_TRACE_DISCARD_PEER_LIMIT = POTR_TRACE_RESULT_RECV_DISCARD_BASE + 7,
+
+        /** 相手の受信状態などの資源を確保できない。 */
+        POTR_TRACE_DISCARD_RESOURCE = POTR_TRACE_RESULT_RECV_DISCARD_BASE + 8
     } potr_internal_trace_discard_reason;
 
     /**

@@ -325,11 +325,13 @@ extern "C"
      *
      *  @retval         POTR_ERR_INVALID_HANDLE ハンドルが未登録または終了済みです。
      *  @retval         POTR_OK                 メッセージを送信キューへ登録しました。
-     *  @retval         POTR_ERR_INVALID_ARGUMENT  引数または N:1 モードの peer_id が不正です。
+     *  @retval         POTR_ERR_INVALID_ARGUMENT  引数または peer_id が不正です。
      *  @retval         POTR_ERR_UNSUPPORTED    片方向の受信専用サービスへ送信を要求しました。
-     *  @retval         POTR_ERR_DISCONNECTED   送信先が論理 CONNECTED 前または切断中です。
+     *  @retval         POTR_ERR_DISCONNECTED   送信先が論理 CONNECTED 前または切断中です (認証失敗の基準到達で停止したサービスを含みます)。
+     *                                          GROUP の全員送信で対象が 0 人または全員が失敗 (最初の失敗コード) の場合も返します。
      *                                          ブロッキング送信では、TCP のどの path にも書き込めなかった場合も返します。
-     *  @retval         POTR_ERR_NOT_FOUND       N:1 モードで指定したピアが存在しません。
+     *  @retval         POTR_ERR_PARTIAL        GROUP の全員送信で一部の相手への送信に失敗しました (results に相手ごとの結果を格納)。
+     *  @retval         POTR_ERR_NOT_FOUND       N:1 モードまたは GROUP で指定したピアが存在しません (解放済みの範囲の端局を含みます)。
      *  @retval         POTR_ERR_FULL            POTR_SEND_BLOCKING を指定しない送信で、送信キューにメッセージの全フラグメントを
      *                                           登録できる空きがありません。N:1 モードでは、宛先のピアがフロー制御で
      *                                           抑制中の場合も返します。メッセージは 1 つも登録していません。
@@ -395,7 +397,7 @@ extern "C"
                                                       size_t size, int flags, potr_send_results *results);
 
     /**
-     *  @brief          指定ピアを切断します (N:1 モード専用)。
+     *  @brief          指定ピアを切断します (N:1 モードおよび GROUP モード専用)。
      *  @param[in]      handle      potr_service_open() で取得したセッション ハンドル。
      *  @param[in]      peer_id     切断するピアの識別子 (POTR_PEER_NA および POTR_PEER_ALL 以外)。
      *  @retval         POTR_ERR_OUT_OF_MEMORY 通知領域の確保失敗でサービスが停止しています。
@@ -404,11 +406,15 @@ extern "C"
      *  @retval         POTR_OK                    指定ピアを切断しました。
      *  @retval         POTR_ERR_INVALID_ARGUMENT  handle が NULL、または peer_id に POTR_PEER_NA / POTR_PEER_ALL を指定しました。
      *  @retval         POTR_ERR_NOT_FOUND         指定した peer_id のピアが存在しません。
-     *  @retval         POTR_ERR_UNSUPPORTED       N:1 モード以外のサービスで呼び出しました。
+     *  @retval         POTR_ERR_UNSUPPORTED       N:1 モードおよび GROUP モード以外のサービスで呼び出しました。
      *
-     *  指定したピアへ FIN パケットを送信し、ピアのリソースを解放します。\n
+     *  指定したピアへ FIN パケットを送信し、切断と同じ扱いにします。\n
+     *  `POTR_TYPE_UNICAST_RAW_GROUP` では、固定の相手は `peer_id` を残して記録し、範囲の端局は解放して記録を残します。
+     *  記録がある間 (実効 `health_timeout` の間) は、その相手への全員送信・PING・DTLS 開始を行わず、同じセッションのパケットを破棄します。\n
+     *  記録の期限の後は、相手が再起動していなくても、同じセッションのまま再び接続します。
+     *  相手からの接続を拒み続ける操作ではありません。固定の相手は同じ `peer_id`、範囲の端局は新しい `peer_id` で接続を通知します。\n
      *  切断完了後に POTR_EVENT_DISCONNECTED コールバックが発火します。\n
-     *  N:1 モード (unicast_bidir かつ src 情報省略) 専用です。\n
+     *  N:1 モード (`POTR_TYPE_UNICAST_BIDIR_N1`) および GROUP モード (`POTR_TYPE_UNICAST_RAW_GROUP`) 専用です。\n
      *  1:1 モードおよびその他の通信種別では POTR_ERR_UNSUPPORTED を返します。
      *
      *  @par            スレッド セーフ

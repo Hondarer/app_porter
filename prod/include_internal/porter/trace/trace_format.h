@@ -16,7 +16,7 @@
  *  | 1 | 1 | 記録の種類 (@ref potr_internal_trace_format_kind)。 |
  *  | 2 | 2 | 記録ヘッダーの長さ [byte]。観測データは、この長さの直後から始まります。 |
  *
- *  Table: パケットの記録の記録ヘッダー (版 1、104 バイト)
+ *  Table: パケットの記録の記録ヘッダー (版 1、112 バイト)
  *
  *  | 位置 | 長さ | 項目 |
  *  | ---: | ---: | --- |
@@ -41,7 +41,12 @@
  *  | 80 | 8 | セッション開始時刻のナノ秒部 |
  *  | 88 | 4 | セッション識別子 |
  *  | 92 | 4 | パケット通番 |
- *  | 96 | 8 | 送出通番 |
+ *  | 96 | 8 | 送出通番の下位 64 ビット |
+ *  | 104 | 4 | 送信者のメンバー ID |
+ *  | 108 | 4 | 送出通番の上位 32 ビット |
+ *
+ *  項目を加えるときは末尾に置き、版を変えずに記録ヘッダーの長さを増やします。\n
+ *  読み取り側は、記録ヘッダーの長さを確かめ、長さに含まれない項目がない記録 (104 バイトの記録など) も読めるようにします。
  *
  *  Table: 集計の記録の記録ヘッダー (版 1、64 バイト)
  *
@@ -92,7 +97,7 @@ extern "C"
 #define POTR_TRACE_FORMAT_BLOCK_TAIL_SIZE ((size_t)4U)
 
 /** パケットの記録の記録ヘッダーの長さ [byte]。 */
-#define POTR_TRACE_FORMAT_PACKET_HEADER_SIZE ((size_t)104U)
+#define POTR_TRACE_FORMAT_PACKET_HEADER_SIZE ((size_t)112U)
 
 /** 集計の記録の記録ヘッダーの長さ [byte]。 */
 #define POTR_TRACE_FORMAT_SUMMARY_HEADER_SIZE ((size_t)64U)

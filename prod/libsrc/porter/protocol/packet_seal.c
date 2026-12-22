@@ -281,6 +281,15 @@ int potr_internal_packet_seal(potr_internal_tx_session *session, const potr_pack
 int potr_internal_packet_seal_for_context(potr_context *ctx, potr_internal_tx_session *session,
                                           const potr_packet *packet, uint8_t *wire, size_t *wire_size)
 {
+    return potr_internal_packet_seal_for_context_dest(ctx, session, packet, 0U, wire, wire_size);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_packet_seal_for_context_dest(potr_context *ctx, potr_internal_tx_session *session,
+                                               const potr_packet *packet, uint32_t dest_member_id, uint8_t *wire,
+                                               size_t *wire_size)
+{
     potr_internal_seal_key_spec key_spec;
     const potr_internal_seal_key_spec *spec_ptr = NULL;
     int ret;
@@ -333,7 +342,7 @@ int potr_internal_packet_seal_for_context(potr_context *ctx, potr_internal_tx_se
     {
         key_spec.service_id = (int64_t)from_network_u64((uint64_t)packet->service_id);
         key_spec.sender_member_id = cplat_ntoh32(packet->member_id);
-        key_spec.dest_member_id = 0U;
+        key_spec.dest_member_id = dest_member_id;
         key_spec.session_tv_sec = (int64_t)from_network_u64((uint64_t)packet->session_tv_sec);
         key_spec.session_tv_nsec = (int64_t)from_network_u64((uint64_t)packet->session_tv_nsec);
         key_spec.session_id = cplat_ntoh32(packet->session_id);
@@ -356,6 +365,71 @@ int potr_internal_packet_seal_for_context(potr_context *ctx, potr_internal_tx_se
             cplat_atomic_store_i32(&ctx->fatal_error, ret, CPLAT_MEMORY_ORDER_RELEASE);
             potr_internal_send_queue_abort(&ctx->send_queue, ret);
         }
+    }
+
+    return ret;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_packet_seal_for_group_peer(potr_context *ctx, const potr_internal_peer_context *peer,
+                                             const potr_packet *packet, uint8_t *wire, size_t *wire_size)
+{
+    potr_internal_seal_key_spec key_spec;
+    const potr_internal_seal_key_spec *spec_ptr = NULL;
+    int ret;
+
+    if (ctx == NULL || peer == NULL || packet == NULL || wire == NULL || wire_size == NULL)
+    {
+        return POTR_ERR_INVALID_ARGUMENT;
+    }
+
+    memset(&key_spec, 0, sizeof(key_spec));
+
+    if (ctx->service.auth == POTR_AUTH_CERT)
+    {
+        uint16_t host_flags = cplat_ntoh16(packet->flags);
+
+        if (host_flags != POTR_FLAG_HANDSHAKE)
+        {
+            ret = potr_internal_certificate_key_for_peer(ctx, peer, 1, key_spec.secret);
+            if (ret != POTR_OK)
+            {
+                cplat_secure_zero(&key_spec, sizeof(key_spec));
+                return ret;
+            }
+
+            key_spec.kind = POTR_INTERNAL_SEAL_KEY_CERT;
+            key_spec.dest_kind = POTR_INTERNAL_PSK_DEST_UNICAST;
+            spec_ptr = &key_spec;
+        }
+    }
+    else if (ctx->service.encrypt_enabled)
+    {
+        memcpy(key_spec.secret, ctx->service.encrypt_key, POTR_CRYPTO_KEY_SIZE);
+        key_spec.kind = POTR_INTERNAL_SEAL_KEY_PSK;
+        key_spec.dest_kind = POTR_INTERNAL_PSK_DEST_UNICAST;
+        spec_ptr = &key_spec;
+    }
+
+    if (spec_ptr != NULL)
+    {
+        key_spec.service_id = (int64_t)from_network_u64((uint64_t)packet->service_id);
+        key_spec.sender_member_id = cplat_ntoh32(packet->member_id);
+        key_spec.dest_member_id = peer->member_id;
+        key_spec.session_tv_sec = (int64_t)from_network_u64((uint64_t)packet->session_tv_sec);
+        key_spec.session_tv_nsec = (int64_t)from_network_u64((uint64_t)packet->session_tv_nsec);
+        key_spec.session_id = cplat_ntoh32(packet->session_id);
+    }
+
+    ret = potr_internal_packet_seal_derived(&ctx->tx_session, packet, spec_ptr, wire, wire_size);
+    cplat_secure_zero(&key_spec, sizeof(key_spec));
+
+    if (ret == POTR_ERR_DISCONNECTED)
+    {
+        POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "packet seal: 128-bit transmit counter exhausted, closing session");
+        cplat_atomic_store_i32(&ctx->fatal_error, ret, CPLAT_MEMORY_ORDER_RELEASE);
+        potr_internal_send_queue_abort(&ctx->send_queue, ret);
     }
 
     return ret;

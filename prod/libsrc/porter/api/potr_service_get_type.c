@@ -59,7 +59,7 @@ int potr_service_get_type(const char *config_path, int64_t service_id, potr_type
         return result;
     }
 
-    result = potr_internal_config_decode_target_service(root, service_id, 0U, NULL, &owned, &reporter);
+    result = potr_internal_config_decode_target_service(root, service_id, 0U, 0U, NULL, &owned, &reporter);
     if (result != POTR_OK)
     {
         cjson_app_cJSON_Delete(root);

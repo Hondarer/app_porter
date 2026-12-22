@@ -189,6 +189,7 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, potr_internal_window_dispose(_)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_window_init(_, _, _, _)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_window_recv_pop(_, _)).WillByDefault(Return(0));
+    ON_CALL(*this, potr_internal_window_recv_reset(_, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_window_recv_push(_, _)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_window_send_get(_, _, _)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_window_send_push(_, _)).WillByDefault(Return(0));
@@ -277,6 +278,31 @@ Mock_porter::Mock_porter()
         .WillByDefault(Invoke(delegate_real_potr_service_get_type));
     ON_CALL(*this, potr_service_send(_, _, _, _, _, _)).WillByDefault(Invoke(delegate_real_potr_service_send));
     ON_CALL(*this, potr_service_close(_)).WillByDefault(Invoke(delegate_real_potr_service_close));
+
+    // GROUP (Phase 3)
+    ON_CALL(*this, potr_internal_certificate_key_for_peer(_, _, _, _)).WillByDefault(Return(POTR_ERR_DISCONNECTED));
+    ON_CALL(*this, potr_internal_packet_seal_for_group_peer(_, _, _, _, _)).WillByDefault(Return(POTR_OK));
+    ON_CALL(*this, potr_internal_send_queue_push_wait_epoch(_, _, _, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
+    ON_CALL(*this, potr_internal_peer_create_group_fixed(_, _)).WillByDefault(Return(nullptr));
+    ON_CALL(*this, potr_internal_peer_create_group_range(_, _, _, _, _)).WillByDefault(Return(nullptr));
+    ON_CALL(*this, potr_internal_peer_ensure_recv_state(_, _)).WillByDefault(Return(POTR_OK));
+    ON_CALL(*this, potr_internal_peer_rebase_recv_window(_, _)).WillByDefault(Return());
+    ON_CALL(*this, potr_internal_peer_release_recv_state(_)).WillByDefault(Return());
+    ON_CALL(*this, potr_internal_peer_find_group_fixed(_, _)).WillByDefault(Return(nullptr));
+    ON_CALL(*this, potr_internal_peer_find_group_by_session(_, _, _, _)).WillByDefault(Return(nullptr));
+    ON_CALL(*this, potr_internal_peer_find_group_range_by_learned_addr(_, _, _, _)).WillByDefault(Return(nullptr));
+    ON_CALL(*this, potr_internal_peer_group_explicit_disconnected(_, _)).WillByDefault(Return(0));
+    ON_CALL(*this, potr_internal_group_check_released_session(_, _, _, _, _, _, _)).WillByDefault(Return(0));
+    ON_CALL(*this, potr_internal_group_record_released_session(_, _, _, _, _, _, _)).WillByDefault(Return());
+    ON_CALL(*this, potr_internal_group_mark_fixed_released(_, _, _, _)).WillByDefault(Return());
+    ON_CALL(*this, potr_internal_group_send_fin_to_peer(_, _)).WillByDefault(Return());
+    ON_CALL(*this, potr_internal_group_released_deadline(_, _)).WillByDefault(Return(cplat_monotonic_time{0, 0}));
+    ON_CALL(*this, potr_internal_auth_session_set_expected_peer_name(_, _)).WillByDefault(Return(POTR_OK));
+    ON_CALL(*this, api_open_paths_unicast_raw_group(_)).WillByDefault(Return(POTR_OK));
+    ON_CALL(*this, api_group_retry_unbound_paths(_, _)).WillByDefault(Return(POTR_OK));
+    ON_CALL(*this, thread_recv_update_path_health(_, _)).WillByDefault(Return(0));
+    ON_CALL(*this, thread_recv_window_accept_outer(_, _, _)).WillByDefault(Return(0));
+    ON_CALL(*this, thread_recv_window_scan_ping_gap(_, _)).WillByDefault(Return());
 
     TESTFW_REGISTER_MOCK_INSTANCE(_mock_porter);
 }

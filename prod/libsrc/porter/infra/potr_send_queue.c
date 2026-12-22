@@ -21,8 +21,8 @@
 
 #include <porter/infra/potr_send_queue.h>
 
-static void push_locked(potr_internal_send_queue *q, potr_peer_id peer_id, uint16_t flags, const void *payload,
-                        uint16_t payload_size, uint64_t *ticket);
+static void push_locked(potr_internal_send_queue *q, potr_peer_id peer_id, uint64_t peer_drop_epoch, uint16_t flags,
+                        const void *payload, uint16_t payload_size, uint64_t *ticket);
 static void complete_locked(potr_internal_send_queue *q);
 
 /* Doxygen コメントは、宣言に記載 */
@@ -140,7 +140,7 @@ int potr_internal_send_queue_push(potr_internal_send_queue *q, potr_peer_id peer
         return POTR_ERR_FULL;
     }
 
-    push_locked(q, peer_id, flags, payload, payload_size, ticket);
+    push_locked(q, peer_id, 0U, flags, payload, payload_size, ticket);
     cplat_local_lock_unlock(q->mutex);
 
     return POTR_OK;
@@ -206,6 +206,15 @@ int potr_internal_send_queue_push_wait(potr_internal_send_queue *q, potr_peer_id
                                        const void *payload, uint16_t payload_size, cplat_atomic_i32 *running,
                                        uint64_t *ticket)
 {
+    return potr_internal_send_queue_push_wait_epoch(q, peer_id, 0U, flags, payload, payload_size, running, ticket);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_send_queue_push_wait_epoch(potr_internal_send_queue *q, potr_peer_id peer_id,
+                                             uint64_t peer_drop_epoch, uint16_t flags, const void *payload,
+                                             uint16_t payload_size, cplat_atomic_i32 *running, uint64_t *ticket)
+{
     cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
     /*
@@ -230,7 +239,7 @@ int potr_internal_send_queue_push_wait(potr_internal_send_queue *q, potr_peer_id
         return ret;
     }
 
-    push_locked(q, peer_id, flags, payload, payload_size, ticket);
+    push_locked(q, peer_id, peer_drop_epoch, flags, payload, payload_size, ticket);
     cplat_local_lock_unlock(q->mutex);
 
     return POTR_OK;
@@ -543,10 +552,11 @@ void potr_internal_send_queue_shutdown(potr_internal_send_queue *q)
 }
 
 /* 空きがあることを確認済みのキューへエントリを書き込む。呼び出し元は q->mutex を保持する。 */
-static void push_locked(potr_internal_send_queue *q, potr_peer_id peer_id, uint16_t flags, const void *payload,
-                        uint16_t payload_size, uint64_t *ticket)
+static void push_locked(potr_internal_send_queue *q, potr_peer_id peer_id, uint64_t peer_drop_epoch, uint16_t flags,
+                        const void *payload, uint16_t payload_size, uint64_t *ticket)
 {
     q->entries[q->tail].peer_id = peer_id;
+    q->entries[q->tail].peer_drop_epoch = peer_drop_epoch;
     q->entries[q->tail].flags = flags;
     q->entries[q->tail].payload_size = payload_size;
     memcpy(q->entries[q->tail].payload, payload, payload_size);

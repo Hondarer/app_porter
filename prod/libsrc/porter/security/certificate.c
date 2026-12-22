@@ -5,12 +5,14 @@
  *
  *******************************************************************************
  */
+#include <inttypes.h>
 #include <string.h>
 #include <cplat/crt/stdlib.h>
 #include <cplat/crypto/random.h>
 #include <cplat/runtime/memory_lock.h>
 #include <cplat/net/byteorder.h>
 #include <porter/potr_context.h>
+#include <porter/potr_path_event.h>
 #include <porter/potr_peer_table.h>
 #include <porter/protocol/packet.h>
 #include <porter/infra/potr_result.h>
@@ -18,6 +20,7 @@
 #include <porter/trace/trace_point.h>
 #include <porter/infra/potr_trace.h>
 #include <porter/security/certificate.h>
+#include <porter/thread/potr_health_thread.h>
 
 /** 鍵の導出に使う文脈 (自他のセッション識別子を並べたもの) の長さ [byte]。 */
 #define CERT_SESSION_BIND_CONTEXT_SIZE (POTR_IDENTITY_SIZE * 2U)
@@ -35,6 +38,17 @@ static_assert(CERT_SESSION_BIND_CONTEXT_SIZE == POTR_IDENTITY_SIZE + POTR_IDENTI
 #define DTLS_HS_OFF_MSG_TYPE         DTLS_RECORD_HDR_SIZE
 #define DTLS_CONTENT_TYPE_HANDSHAKE  22U
 #define DTLS_HS_CLIENT_HELLO         1U
+
+/*
+ * handshake の断片の位置 (3 [byte]) は、種別 (1 [byte])、長さ (3 [byte])、番号 (2 [byte]) の後に置く。
+ * ClientHello の乱数は、handshake のヘッダー (12 [byte]) と版 (2 [byte]) の後に置く。
+ * see: https://www.rfc-editor.org/rfc/rfc6347#section-4.2.2
+ */
+#define DTLS_HS_OFF_FRAGMENT_OFFSET (DTLS_RECORD_HDR_SIZE + 6U)
+#define DTLS_HS_OFF_CLIENT_RANDOM   (DTLS_RECORD_HDR_SIZE + 14U)
+
+/** GROUP の開始側が、再試行の時刻より前のこの時間は DTLS の再送を行わない [ms]。相手の応答が往復する時間より長くする。 */
+#define GROUP_RETRY_GUARD_MS 500U
 
 /** 直近の DTLS flight を構成する出力レコード。状態が所有します。 */
 struct potr_internal_certificate_flight
@@ -68,6 +82,36 @@ static void trace_output_failure(const char *operation, int ret);
 static potr_internal_receiver *find_receiver(potr_context *ctx, const potr_packet *packet, int create,
                                              cplat_monotonic_time now);
 static potr_internal_peer_context *find_peer(potr_context *ctx, const potr_packet *packet);
+static const potr_internal_group_member *group_find_member(const potr_context *ctx, uint32_t member_id);
+static int group_is_dtls_initiator(const potr_context *ctx, const potr_internal_group_member *other);
+static int group_compare_session_pair(uint32_t a_id, const cplat_utc_time *a_ts, uint32_t b_id,
+                                      const cplat_utc_time *b_ts);
+static int group_handshake_receive(potr_context *ctx, const potr_packet *packet, const cplat_ipv4_endpoint *sender,
+                                   int path_idx);
+static int parse_client_hello(const potr_packet *packet, const uint8_t **client_random_out);
+static int group_is_new_attempt(const potr_context *ctx, const potr_internal_certificate_state *state,
+                                const uint8_t *client_random, cplat_monotonic_time now);
+static void group_resend_flight(potr_context *ctx, potr_internal_certificate_state *state, int path_idx);
+static potr_internal_group_handshake_slot *group_find_slot(potr_context *ctx, const potr_packet *packet,
+                                                           const cplat_utc_time *pkt_ts, int initiator);
+static potr_internal_group_handshake_slot *group_acquire_slot(potr_context *ctx);
+static int group_start_session(potr_context *ctx, potr_internal_group_handshake_slot *slot,
+                               const potr_internal_group_member *member, int client, cplat_monotonic_time now);
+static potr_internal_peer_context *group_find_established_peer(const potr_context *ctx,
+                                                               const potr_internal_group_member *member,
+                                                               const potr_packet *packet, const cplat_utc_time *pkt_ts);
+static int group_is_known_client_hello(const potr_context *ctx, const potr_internal_group_member *member,
+                                       const potr_packet *packet, const cplat_utc_time *pkt_ts,
+                                       const uint8_t *client_random);
+static void group_retransmit_last_flight(potr_context *ctx, const potr_internal_group_member *member,
+                                         const potr_packet *packet, const cplat_utc_time *pkt_ts);
+static int group_adopt_certificate(potr_context *ctx, potr_internal_group_handshake_slot *slot,
+                                   const potr_internal_group_member *member, const potr_packet *packet,
+                                   const cplat_utc_time *pkt_ts, const cplat_ipv4_endpoint *sender, int path_idx,
+                                   cplat_monotonic_time now, int *trace_result);
+static void group_replace_peer_session(potr_context *ctx, potr_internal_peer_context *peer);
+static void group_certificate_tick(potr_context *ctx, cplat_monotonic_time now);
+static int group_drive_initiator(potr_context *ctx, const potr_internal_group_member *member, cplat_monotonic_time now);
 static int is_retransmission_due(potr_internal_certificate_state *state);
 static void retransmit_session(potr_context *ctx, potr_internal_certificate_state *state);
 static void tick_session(potr_context *ctx, potr_internal_certificate_state *state);
@@ -204,6 +248,7 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
     int key_pending = 0;
     int key_result = (int)POTR_TRACE_DISCARD_AUTHENTICATION;
     int key_disconnect_service = 0;
+    int group_result;
 
     if (ctx == NULL || packet == NULL || wire_header == NULL || sender == NULL || path_idx < 0 ||
         path_idx >= ctx->n_path)
@@ -228,6 +273,22 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
         /* 証明書による認証を使わないサービスへの HANDSHAKE と KEY、受け付けない組み合わせの種別は破棄する。 */
         potr_internal_trace_point_recv(ctx, path_idx, wire_header, wire_size, packet, sender,
                                        (int)POTR_TRACE_DISCARD_AUTHENTICATION);
+        return POTR_OK;
+    }
+
+    if (is_group_type(ctx->service.type))
+    {
+        if (packet->flags != POTR_FLAG_HANDSHAKE)
+        {
+            /* unicast_raw_group は相手ごとの鍵のみを使うため、KEY パケットを受け付けない。 */
+            potr_internal_trace_point_recv(ctx, path_idx, wire_header, wire_size, packet, sender,
+                                           (int)POTR_TRACE_DISCARD_AUTHENTICATION);
+            return POTR_OK;
+        }
+
+        /* 完了した時点で相手の数の上限に達している場合があるため、処理の結果が決まってから記録する。 */
+        group_result = group_handshake_receive(ctx, packet, sender, path_idx);
+        potr_internal_trace_point_recv(ctx, path_idx, wire_header, wire_size, packet, sender, group_result);
         return POTR_OK;
     }
 
@@ -482,6 +543,12 @@ void potr_internal_certificate_tick(potr_context *ctx, cplat_monotonic_time now)
         return;
     }
 
+    if (is_group_type(ctx->service.type))
+    {
+        group_certificate_tick(ctx, now);
+        return;
+    }
+
     state = &ctx->certificate;
 
     if (ctx->is_multi_peer)
@@ -686,6 +753,40 @@ int potr_internal_certificate_key(potr_context *ctx, const potr_internal_tx_sess
     }
 
     cplat_local_lock_unlock(ctx->callback_mutex);
+    cplat_local_lock_unlock(ctx->certificate_mutex);
+
+    return ret;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_certificate_key_for_peer(potr_context *ctx, const potr_internal_peer_context *peer, int sending,
+                                           uint8_t key[POTR_CRYPTO_KEY_SIZE])
+{
+    int ret = POTR_ERR_DISCONNECTED;
+
+    if (ctx == NULL || peer == NULL || key == NULL || ctx->service.auth != POTR_AUTH_CERT ||
+        ctx->certificate_mutex == NULL)
+    {
+        return POTR_ERR_INVALID_ARGUMENT;
+    }
+
+    cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
+
+    if (peer->certificate.established != 0)
+    {
+        if (sending != 0)
+        {
+            memcpy(key, peer->certificate.send_key, POTR_CRYPTO_KEY_SIZE);
+        }
+        else
+        {
+            memcpy(key, peer->certificate.receive_key, POTR_CRYPTO_KEY_SIZE);
+        }
+
+        ret = POTR_OK;
+    }
+
     cplat_local_lock_unlock(ctx->certificate_mutex);
 
     return ret;
@@ -988,7 +1089,7 @@ static int start_session(potr_context *ctx, potr_internal_certificate_state *sta
     state->local_identifier = ctx->session_id;
     state->local_timestamp = ctx->session_ts;
 
-    if (ctx->is_multi_peer)
+    if (ctx->is_multi_peer && !is_group_type(ctx->service.type))
     {
         if (cplat_random_bytes(&state->local_identifier, sizeof(state->local_identifier)) != CPLAT_OK ||
             cplat_utc_time_now(&state->local_timestamp) != CPLAT_OK)
@@ -1102,7 +1203,7 @@ static int send_record(potr_context *ctx, potr_internal_certificate_state *state
 
     memset(&key_spec, 0, sizeof(key_spec));
 
-    if (ctx->is_multi_peer)
+    if (ctx->is_multi_peer && !is_group_type(ctx->service.type))
     {
         transmit = &state->transmit;
 
@@ -1117,6 +1218,7 @@ static int send_record(potr_context *ctx, potr_internal_certificate_state *state
     }
 
     header.service_id = ctx->service.service_id;
+    header.member_id = ctx->self_member_id;
     header.session_id = state->local_identifier;
     session_ts_to_hdr(&state->local_timestamp, &header.session_tv_sec, &header.session_tv_nsec);
     ret = potr_internal_packet_build_ping(&packet, &header, 0U, record, (uint16_t)size);
@@ -1410,6 +1512,761 @@ static potr_internal_peer_context *find_peer(potr_context *ctx, const potr_packe
     session_ts_from_hdr(packet->session_tv_sec, packet->session_tv_nsec, &timestamp);
 
     return potr_internal_peer_find_by_session(ctx, packet->session_id, &timestamp);
+}
+
+static const potr_internal_group_member *group_find_member(const potr_context *ctx, uint32_t member_id)
+{
+    size_t m;
+
+    if (ctx == NULL || ctx->group_members == NULL || member_id == 0U)
+    {
+        return NULL;
+    }
+
+    for (m = 0U; m < ctx->group_member_count; m++)
+    {
+        if (ctx->group_members[m].member_id == member_id)
+        {
+            return &ctx->group_members[m];
+        }
+    }
+
+    return NULL;
+}
+
+static int group_is_dtls_initiator(const potr_context *ctx, const potr_internal_group_member *other)
+{
+    const potr_internal_group_member *self;
+
+    if (ctx == NULL || other == NULL || ctx->group_members == NULL || ctx->group_self_index < 0 ||
+        (size_t)ctx->group_self_index >= ctx->group_member_count)
+    {
+        return 0;
+    }
+
+    self = &ctx->group_members[ctx->group_self_index];
+
+    if (self->member_id == other->member_id)
+    {
+        return 0;
+    }
+
+    if (self->is_range != 0)
+    {
+        return other->is_range == 0;
+    }
+
+    if (other->is_range != 0)
+    {
+        return 0;
+    }
+
+    return self->member_id < other->member_id;
+}
+
+static int group_compare_session_pair(uint32_t a_id, const cplat_utc_time *a_ts, uint32_t b_id,
+                                      const cplat_utc_time *b_ts)
+{
+    int ts_cmp = session_ts_compare(a_ts, b_ts);
+
+    if (ts_cmp != 0)
+    {
+        return ts_cmp;
+    }
+
+    if (a_id < b_id)
+    {
+        return -1;
+    }
+
+    if (a_id > b_id)
+    {
+        return 1;
+    }
+
+    return 0;
+}
+
+/*
+ * GROUP の相手から届いたハンドシェイクを、認証前の仮の枠で進める。
+ * 完了したら、既存のピアへ鍵を引き継ぐか、範囲の端局のピアを作る。
+ * 完了するまで、ピア、受信ウィンドウ、経路の状態は変更しない。
+ * 通信記録に残す受信の結果 (POTR_TRACE_RESULT_OK、または破棄の理由) を返す。
+ */
+static int group_handshake_receive(potr_context *ctx, const potr_packet *packet, const cplat_ipv4_endpoint *sender,
+                                   int path_idx)
+{
+    const potr_internal_group_member *member;
+    potr_internal_group_handshake_slot *slot;
+    const uint8_t *client_random = NULL;
+    cplat_monotonic_time now = {0, 0};
+    cplat_utc_time pkt_ts;
+    int initiator;
+    int is_hello;
+    int ret;
+    int output_ret;
+    int new_path;
+    int produced = 0;
+    int adopted = 0;
+    int trace_result = (int)POTR_TRACE_RESULT_OK;
+
+    if (packet->payload_size == 0U || packet->payload == NULL || packet->seq_num != 0U || packet->ack_num != 0U)
+    {
+        return trace_result;
+    }
+
+    if (ctx->group_handshakes == NULL || cplat_monotonic_time_now(&now) != CPLAT_OK)
+    {
+        return trace_result;
+    }
+
+    member = group_find_member(ctx, packet->member_id);
+    if (member == NULL)
+    {
+        return trace_result;
+    }
+
+    initiator = group_is_dtls_initiator(ctx, member);
+    is_hello = parse_client_hello(packet, &client_random);
+    session_ts_from_hdr(packet->session_tv_sec, packet->session_tv_nsec, &pkt_ts);
+
+    cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
+    cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
+    cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
+
+    slot = group_find_slot(ctx, packet, &pkt_ts, initiator);
+    if (slot == NULL)
+    {
+        /*
+         * 仮の枠は、開始側では周期処理だけが、開始側でない局では ClientHello を受けたときだけが作る。
+         * 複数の経路では、完了した後にも同じ flight の複製が届くため、それを新しい試行として扱わない。
+         */
+        if (initiator != 0)
+        {
+            goto out_unlock;
+        }
+
+        if (is_hello == 0)
+        {
+            group_retransmit_last_flight(ctx, member, packet, &pkt_ts);
+            goto out_unlock;
+        }
+
+        if (group_is_known_client_hello(ctx, member, packet, &pkt_ts, client_random) != 0)
+        {
+            goto out_unlock;
+        }
+
+        slot = group_acquire_slot(ctx);
+        if (slot == NULL)
+        {
+            POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
+                       "group_cert: service_id=%" PRId64 " member_id=%u path=%d"
+                       " reason=handshake_slots_full (max_peers=%d)",
+                       ctx->service.service_id, (unsigned)packet->member_id, path_idx, ctx->max_peers);
+            trace_result = (int)POTR_TRACE_DISCARD_RESOURCE;
+            goto out_unlock;
+        }
+
+        slot->member_id = packet->member_id;
+        slot->peer_session_id = packet->session_id;
+        slot->peer_session_ts = pkt_ts;
+        slot->created_at = now;
+    }
+
+    if (initiator == 0 && slot->certificate.session != NULL && is_hello != 0)
+    {
+        /* 相手が新しい試行を始めたら、処理中の古い試行を捨てる。 */
+        if (group_is_new_attempt(ctx, &slot->certificate, client_random, now) != 0)
+        {
+            potr_internal_certificate_state_dispose(&slot->certificate);
+        }
+        else if (client_random != NULL && slot->certificate.flight != NULL)
+        {
+            /* 同じ試行の ClientHello の再送か、別の経路から届いた複製である。応答を、届いた経路へ送り直す。 */
+            slot->certificate.destination[path_idx] = *sender;
+            slot->origin[path_idx] = *sender;
+            group_resend_flight(ctx, &slot->certificate, path_idx);
+            goto out_unlock;
+        }
+    }
+
+    if (slot->certificate.session == NULL)
+    {
+        /* 開始側の試行は、周期処理だけが始める。 */
+        if (initiator != 0 ||
+            (slot->certificate.failed != 0 && !elapsed_reaches(&now, &slot->certificate.retry_at, retry_interval(ctx))))
+        {
+            goto out_unlock;
+        }
+
+        potr_internal_certificate_state_dispose(&slot->certificate);
+
+        if (group_start_session(ctx, slot, member, 0, now) != POTR_OK)
+        {
+            trace_result = (int)POTR_TRACE_DISCARD_RESOURCE;
+            goto out_unlock;
+        }
+    }
+
+    if (initiator == 0 && client_random != NULL)
+    {
+        memcpy(slot->certificate.client_random, client_random, POTR_INTERNAL_DTLS_RANDOM_SIZE);
+        slot->certificate.client_random_known = 1;
+    }
+
+    slot->peer_session_id = packet->session_id;
+    slot->peer_session_ts = pkt_ts;
+    identity_bytes(slot->certificate.peer_identity, packet->session_tv_sec, packet->session_id,
+                   packet->session_tv_nsec);
+    slot->certificate.peer_known = 1;
+    new_path = endpoint_is_unset(&slot->certificate.destination[path_idx]);
+    slot->certificate.destination[path_idx] = *sender;
+    slot->origin[path_idx] = *sender;
+
+    ret = advance_session(&slot->certificate, packet->payload, packet->payload_size);
+    output_ret = flush_output(ctx, &slot->certificate, NULL, 0, NULL, NULL, &produced);
+    trace_output_failure("group handshake output", output_ret);
+
+    if (ret == POTR_OK && new_path && !produced)
+    {
+        group_resend_flight(ctx, &slot->certificate, path_idx);
+    }
+
+    if (ret == POTR_OK && slot->certificate.established != 0)
+    {
+        adopted = group_adopt_certificate(ctx, slot, member, packet, &pkt_ts, sender, path_idx, now, &trace_result);
+
+        /* 引き継いだ場合の枠の状態は空であり、引き継がなかった場合だけ、確立した鍵を捨てる。 */
+        potr_internal_certificate_state_dispose(&slot->certificate);
+        slot->active = 0;
+    }
+
+out_unlock:
+    cplat_local_lock_unlock(ctx->callback_mutex);
+    cplat_local_lock_unlock(ctx->certificate_mutex);
+    cplat_local_lock_unlock(ctx->peers_mutex);
+
+    if (adopted != 0)
+    {
+        potr_internal_health_thread_wake(ctx);
+    }
+
+    return trace_result;
+}
+
+/*
+ * 平文の ClientHello なら 1、それ以外は 0 を返す。
+ * 乱数を含む先頭の断片であれば、client_random_out にその位置を返す。
+ */
+static int parse_client_hello(const potr_packet *packet, const uint8_t **client_random_out)
+{
+    if (packet->payload_size <= DTLS_RECORD_HDR_SIZE ||
+        packet->payload[DTLS_RECORD_OFF_CONTENT_TYPE] != DTLS_CONTENT_TYPE_HANDSHAKE ||
+        packet->payload[DTLS_RECORD_OFF_EPOCH] != 0U || packet->payload[DTLS_RECORD_OFF_EPOCH + 1U] != 0U ||
+        packet->payload[DTLS_HS_OFF_MSG_TYPE] != DTLS_HS_CLIENT_HELLO)
+    {
+        return 0;
+    }
+
+    if ((size_t)packet->payload_size >= DTLS_HS_OFF_CLIENT_RANDOM + POTR_INTERNAL_DTLS_RANDOM_SIZE)
+    {
+        const uint8_t *fragment_offset = packet->payload + DTLS_HS_OFF_FRAGMENT_OFFSET;
+
+        if (fragment_offset[0] == 0U && fragment_offset[1] == 0U && fragment_offset[2] == 0U)
+        {
+            *client_random_out = packet->payload + DTLS_HS_OFF_CLIENT_RANDOM;
+        }
+    }
+
+    return 1;
+}
+
+/*
+ * 開始側でない局の処理中の試行に対して、受けた ClientHello が相手の新しい試行なら 1、同じ試行の再送なら 0 を返す。
+ * 乱数で見分ける。乱数を含む断片をまだ受けていない場合だけ、経過時間で判定する。
+ */
+static int group_is_new_attempt(const potr_context *ctx, const potr_internal_certificate_state *state,
+                                const uint8_t *client_random, cplat_monotonic_time now)
+{
+    if (state->client_random_known == 0)
+    {
+        return elapsed_reaches(&now, &state->retry_at, retry_interval(ctx));
+    }
+
+    return client_random != NULL && memcmp(client_random, state->client_random, POTR_INTERNAL_DTLS_RANDOM_SIZE) != 0;
+}
+
+/* 直近の flight を、指定した経路だけへ送り直す。 */
+static void group_resend_flight(potr_context *ctx, potr_internal_certificate_state *state, int path_idx)
+{
+    cplat_ipv4_endpoint destination[POTR_MAX_PATH];
+    const struct potr_internal_certificate_flight *record;
+    int i;
+
+    memcpy(destination, state->destination, sizeof(destination));
+
+    for (i = 0; i < (int)POTR_MAX_PATH; i++)
+    {
+        if (i != path_idx)
+        {
+            endpoint_clear(&state->destination[i]);
+        }
+    }
+
+    /* 補助的な再送出であり、失敗しても相手の再送で再び応答するため、戻り値は明示的に破棄する。 */
+    for (record = state->flight; record != NULL; record = record->next)
+    {
+        (void)send_record(ctx, state, record->bytes, record->size, POTR_FLAG_HANDSHAKE, NULL, 0, NULL, NULL);
+    }
+
+    memcpy(state->destination, destination, sizeof(destination));
+}
+
+/*
+ * パケットに対応する使用中の仮の枠を返す。なければ NULL を返す。
+ * 開始側の枠は、最初の応答を受けるまで相手のセッションが分からないため、メンバー ID だけで対応づける。
+ */
+static potr_internal_group_handshake_slot *group_find_slot(potr_context *ctx, const potr_packet *packet,
+                                                           const cplat_utc_time *pkt_ts, int initiator)
+{
+    int i;
+
+    for (i = 0; i < ctx->max_peers; i++)
+    {
+        potr_internal_group_handshake_slot *cand = &ctx->group_handshakes[i];
+
+        if (!cand->active || cand->member_id != packet->member_id)
+        {
+            continue;
+        }
+
+        if (initiator != 0 && cand->certificate.peer_known == 0)
+        {
+            return cand;
+        }
+
+        if (cand->peer_session_id == packet->session_id && session_ts_compare(&cand->peer_session_ts, pkt_ts) == 0)
+        {
+            return cand;
+        }
+    }
+
+    return NULL;
+}
+
+/* 空いている仮の枠を初期化して返す。空きがなければ NULL を返す。 */
+static potr_internal_group_handshake_slot *group_acquire_slot(potr_context *ctx)
+{
+    int i;
+
+    for (i = 0; i < ctx->max_peers; i++)
+    {
+        potr_internal_group_handshake_slot *slot = &ctx->group_handshakes[i];
+
+        if (!slot->active)
+        {
+            memset(slot, 0, sizeof(*slot));
+            slot->active = 1;
+            return slot;
+        }
+    }
+
+    return NULL;
+}
+
+/*
+ * 仮の枠の認証セッションを始め、そのメンバーに期待する証明書名を設定する。
+ * 名前を設定できないまま続けると、サービスの peer_names による緩い照合になるため、失敗として扱う。
+ */
+static int group_start_session(potr_context *ctx, potr_internal_group_handshake_slot *slot,
+                               const potr_internal_group_member *member, int client, cplat_monotonic_time now)
+{
+    int ret;
+
+    slot->created_at = now;
+    ret = start_session(ctx, &slot->certificate, client, now);
+    if (ret != POTR_OK || member->cert_name == NULL || member->cert_name[0] == '\0')
+    {
+        return ret;
+    }
+
+    ret = potr_internal_auth_session_set_expected_peer_name(slot->certificate.session, member->cert_name);
+    if (ret != POTR_OK)
+    {
+        POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                   "group_cert: service_id=%" PRId64 " member_id=%u reason=expected_name_setup_failed result=%d",
+                   ctx->service.service_id, (unsigned)member->member_id, ret);
+        potr_internal_certificate_state_dispose(&slot->certificate);
+        slot->certificate.failed = 1;
+        slot->certificate.retry_at = now;
+    }
+
+    return ret;
+}
+
+/* パケットのセッションで鍵を確立済みのピアを返す。なければ NULL を返す。 */
+static potr_internal_peer_context *group_find_established_peer(const potr_context *ctx,
+                                                               const potr_internal_group_member *member,
+                                                               const potr_packet *packet, const cplat_utc_time *pkt_ts)
+{
+    potr_internal_peer_context *peer;
+
+    if (member->is_range == 0)
+    {
+        peer = potr_internal_peer_find_group_fixed(ctx, member->member_id);
+    }
+    else
+    {
+        peer = potr_internal_peer_find_group_by_session(ctx, member->member_id, packet->session_id, pkt_ts);
+    }
+
+    if (peer == NULL || peer->certificate.established == 0 || peer->peer_session_known == 0 ||
+        group_compare_session_pair(packet->session_id, pkt_ts, peer->peer_session_id, &peer->peer_session_ts) != 0)
+    {
+        return NULL;
+    }
+
+    return peer;
+}
+
+/* 確立済みのハンドシェイクを始めた ClientHello の複製なら 1、それ以外は 0 を返す。 */
+static int group_is_known_client_hello(const potr_context *ctx, const potr_internal_group_member *member,
+                                       const potr_packet *packet, const cplat_utc_time *pkt_ts,
+                                       const uint8_t *client_random)
+{
+    const potr_internal_peer_context *peer;
+
+    if (client_random == NULL)
+    {
+        return 0;
+    }
+
+    peer = group_find_established_peer(ctx, member, packet, pkt_ts);
+
+    return peer != NULL && peer->certificate.client_random_known != 0 &&
+           memcmp(client_random, peer->certificate.client_random, POTR_INTERNAL_DTLS_RANDOM_SIZE) == 0;
+}
+
+/*
+ * 開始側でない局が鍵を確立した後に、相手の最後の flight が再び届いた場合は、こちらの最後の flight を送り直す。
+ * 最後の flight が失われると、相手は確立を終えられず、同じ flight を再送し続けるためである。
+ * 鍵は導出済みのため、認証セッションが失敗しても、確立の状態と鍵は変更しない。
+ * see: https://www.rfc-editor.org/rfc/rfc6347#section-4.2.4
+ */
+static void group_retransmit_last_flight(potr_context *ctx, const potr_internal_group_member *member,
+                                         const potr_packet *packet, const cplat_utc_time *pkt_ts)
+{
+    potr_internal_peer_context *peer = group_find_established_peer(ctx, member, packet, pkt_ts);
+    potr_internal_auth_state auth_state = POTR_INTERNAL_AUTH_STATE_IN_PROGRESS;
+    potr_internal_certificate_state *state;
+    int ret;
+
+    if (peer == NULL || peer->certificate.session == NULL)
+    {
+        return;
+    }
+
+    state = &peer->certificate;
+    ret = potr_internal_auth_session_receive(state->session, packet->payload, packet->payload_size, &auth_state);
+    if (ret != POTR_OK || auth_state == POTR_INTERNAL_AUTH_STATE_FAILED)
+    {
+        potr_internal_auth_session_dispose(state->session);
+        state->session = NULL;
+        dispose_flight(state);
+        return;
+    }
+
+    ret = flush_output(ctx, state, NULL, 0, NULL, NULL, NULL);
+    trace_output_failure("group handshake retransmission", ret);
+}
+
+/*
+ * 完了したハンドシェイクの鍵を、ピアの寿命の規則に従ってピアへ引き継ぐ。引き継いだら 1、引き継がなければ 0 を返す。
+ * 同じセッションで確立済みの場合も、新しい鍵へ替える。相手だけが鍵を捨ててやり直した場合や、
+ * 相手へ最後の flight が届かなかった場合に、古い鍵を使い続けると、双方の鍵が食い違ったまま通信できなくなる。
+ * 新しいピアを作れなかった場合は、通信記録に残す破棄の理由を trace_result に設定する。
+ */
+static int group_adopt_certificate(potr_context *ctx, potr_internal_group_handshake_slot *slot,
+                                   const potr_internal_group_member *member, const potr_packet *packet,
+                                   const cplat_utc_time *pkt_ts, const cplat_ipv4_endpoint *sender, int path_idx,
+                                   cplat_monotonic_time now, int *trace_result)
+{
+    potr_internal_peer_context *peer;
+    int session_order = 1;
+
+    if (member->is_range == 0)
+    {
+        peer = potr_internal_peer_find_group_fixed(ctx, member->member_id);
+        if (peer == NULL)
+        {
+            return 0;
+        }
+    }
+    else
+    {
+        peer = potr_internal_peer_find_group_by_session(ctx, member->member_id, packet->session_id, pkt_ts);
+        if (peer == NULL)
+        {
+            peer = potr_internal_peer_find_group_range_by_learned_addr(ctx, member->member_id, path_idx, sender);
+        }
+
+        if (peer == NULL)
+        {
+            potr_internal_released_session_entry expired_entry;
+            int is_peer_limit = 0;
+
+            /* 記録による破棄は枠へ渡す前に検査済みであり、期限切れの記録の番号だけを使うため、戻り値は明示的に破棄する。 */
+            memset(&expired_entry, 0, sizeof(expired_entry));
+            (void)potr_internal_group_check_released_session(ctx, member->member_id, packet->session_id, pkt_ts, NULL,
+                                                             now, &expired_entry);
+
+            /* ピアの作成は、ほかの作成箇所と同じく callback_mutex を保持せずに行う。 */
+            cplat_local_lock_unlock(ctx->callback_mutex);
+            peer = potr_internal_peer_create_group_range(ctx, member->member_id, sender, path_idx, &is_peer_limit);
+            cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
+
+            if (peer == NULL)
+            {
+                *trace_result = (int)POTR_TRACE_DISCARD_RESOURCE;
+
+                if (is_peer_limit != 0)
+                {
+                    *trace_result = (int)POTR_TRACE_DISCARD_PEER_LIMIT;
+                }
+
+                return 0;
+            }
+
+            if (expired_entry.active != 0)
+            {
+                potr_internal_replay_window_init_from_expired(&peer->replay_window, packet->session_id,
+                                                              packet->session_tv_sec, packet->session_tv_nsec,
+                                                              expired_entry.max_counter);
+            }
+
+            peer->peer_session_id = packet->session_id;
+            peer->peer_session_ts = *pkt_ts;
+            peer->peer_session_known = 1;
+            peer->cert_pending_notify = 1;
+        }
+    }
+
+    if (peer->peer_session_known != 0)
+    {
+        session_order =
+            group_compare_session_pair(packet->session_id, pkt_ts, peer->peer_session_id, &peer->peer_session_ts);
+    }
+
+    if (session_order < 0)
+    {
+        return 0;
+    }
+
+    if (session_order > 0)
+    {
+        group_replace_peer_session(ctx, peer);
+        peer->peer_session_id = packet->session_id;
+        peer->peer_session_ts = *pkt_ts;
+        peer->peer_session_known = 1;
+    }
+
+    if (member->is_range != 0)
+    {
+        peer->dest_addr[path_idx] = *sender;
+        peer->learned_path[path_idx] = 1U;
+        peer->learned_addr[path_idx] = *sender;
+    }
+
+    potr_internal_certificate_state_dispose(&peer->certificate);
+    peer->certificate = slot->certificate;
+    memset(&slot->certificate, 0, sizeof(slot->certificate));
+
+    /* 完了の時点から監視の期限を数え、有効な受信がないまま期限を過ぎたら、鍵を捨ててやり直せるようにする。 */
+    potr_internal_optional_monotonic_time_set(&peer->last_recv_at, now);
+
+    return 1;
+}
+
+/* 相手の新しいセッションを受け入れる前に、前のセッションの切断を通知し、受信の状態と未送信の DATA を捨てる。 */
+static void group_replace_peer_session(potr_context *ctx, potr_internal_peer_context *peer)
+{
+    int next_states[POTR_MAX_PATH];
+    potr_internal_prepared_path_events prepared;
+
+    potr_internal_zero_path_states(next_states);
+    potr_internal_sync_peer_path_state_locked(peer, next_states, &prepared);
+    potr_internal_emit_peer_path_events_locked(ctx, peer, &prepared);
+    fill_path_ping_state(peer->path_ping_state, POTR_PING_STATE_UNDEFINED, POTR_MAX_PATH);
+    memset((void *)peer->remote_path_ping_state, 0, sizeof(peer->remote_path_ping_state));
+    peer->send_drop_epoch++;
+    peer->has_released_session = 0;
+    peer->released_is_explicit = 0;
+    peer->known_expire_active = 0;
+    potr_internal_peer_release_recv_state(peer);
+    memset(&peer->replay_window, 0, sizeof(peer->replay_window));
+}
+
+static void group_certificate_tick(potr_context *ctx, cplat_monotonic_time now)
+{
+    size_t m;
+    int i;
+    int is_starved = 0;
+
+    if (ctx->group_handshakes == NULL)
+    {
+        return;
+    }
+
+    cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
+    cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
+    cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
+
+    /*
+     * 期限切れの仮の枠を破棄する。
+     * 開始側でない枠は、時間による DTLS の再送を行わず、開始側の再送を受けたときに応答を送り直す。
+     * 時間で再送すると、古い試行の flight が、同じ頃に始まった開始側の新しい試行へ届いて失敗させる。
+     */
+    for (i = 0; i < ctx->max_peers; i++)
+    {
+        potr_internal_group_handshake_slot *slot = &ctx->group_handshakes[i];
+
+        if (!slot->active)
+        {
+            continue;
+        }
+
+        if (ctx->health_timeout.control == POTR_TIME_CONTROL_VALUE &&
+            !cplat_timespan_is_zero(ctx->health_timeout.value) &&
+            elapsed_reaches(&now, &slot->created_at, ctx->health_timeout.value))
+        {
+            potr_internal_certificate_state_dispose(&slot->certificate);
+            slot->active = 0;
+        }
+    }
+
+    /* 開始側のメンバーについて、未確立かつ個別切断中でなければハンドシェイクを開始または再試行する。 */
+    for (m = 0U; m < ctx->group_member_count; m++)
+    {
+        const potr_internal_group_member *member = &ctx->group_members[m];
+        const potr_internal_peer_context *fixed_peer;
+
+        if (!group_is_dtls_initiator(ctx, member))
+        {
+            continue;
+        }
+
+        fixed_peer = potr_internal_peer_find_group_fixed(ctx, member->member_id);
+        if (fixed_peer != NULL && (fixed_peer->certificate.established != 0 ||
+                                   potr_internal_peer_group_explicit_disconnected(fixed_peer, now) != 0))
+        {
+            continue;
+        }
+
+        if (group_drive_initiator(ctx, member, now) == 0)
+        {
+            is_starved = 1;
+
+            /* 周回ごとに同じ記録を繰り返さないよう、枠が足りなくなったときだけ残す。 */
+            if (ctx->group_handshake_full_logged == 0)
+            {
+                POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
+                           "group_cert: service_id=%" PRId64 " member_id=%u"
+                           " reason=handshake_slots_full_for_start (max_peers=%d)",
+                           ctx->service.service_id, (unsigned)member->member_id, ctx->max_peers);
+                ctx->group_handshake_full_logged = 1;
+            }
+        }
+    }
+
+    if (is_starved == 0)
+    {
+        ctx->group_handshake_full_logged = 0;
+    }
+
+    cplat_local_lock_unlock(ctx->callback_mutex);
+    cplat_local_lock_unlock(ctx->certificate_mutex);
+    cplat_local_lock_unlock(ctx->peers_mutex);
+}
+
+/*
+ * 開始側として、1 つのメンバーへのハンドシェイクを開始、再送、または再試行する。
+ * 仮の枠に空きがなく開始できない場合は 0、それ以外は 1 を返す。
+ */
+static int group_drive_initiator(potr_context *ctx, const potr_internal_group_member *member, cplat_monotonic_time now)
+{
+    potr_internal_group_handshake_slot *slot = NULL;
+    int output_ret;
+    int i;
+
+    for (i = 0; i < ctx->max_peers; i++)
+    {
+        if (ctx->group_handshakes[i].active && ctx->group_handshakes[i].member_id == member->member_id &&
+            ctx->group_handshakes[i].is_initiator != 0)
+        {
+            slot = &ctx->group_handshakes[i];
+            break;
+        }
+    }
+
+    if (slot != NULL)
+    {
+        int retransmission_due = is_retransmission_due(&slot->certificate);
+
+        if ((slot->certificate.failed == 0 && slot->certificate.retransmitted == 0 && retransmission_due == 0) ||
+            !elapsed_reaches(&now, &slot->certificate.retry_at, retry_interval(ctx)))
+        {
+            cplat_timespan guard = milliseconds_span(GROUP_RETRY_GUARD_MS);
+            cplat_monotonic_time guarded_now = now;
+
+            /*
+             * 再試行の直前には再送せず、再試行を待つ。直前に再送すると、相手が古い試行へ返した応答が、
+             * 新しい試行へ届いて失敗させる。加算の失敗は時刻の上限への到達だけであり、その場合は再送する。
+             */
+            if (retransmission_due != 0 &&
+                (cplat_monotonic_time_add_timespan(&now, &guard, &guarded_now) != CPLAT_OK ||
+                 !elapsed_reaches(&guarded_now, &slot->certificate.retry_at, retry_interval(ctx))))
+            {
+                retransmit_session(ctx, &slot->certificate);
+            }
+
+            return 1;
+        }
+
+        potr_internal_certificate_state_dispose(&slot->certificate);
+    }
+    else
+    {
+        slot = group_acquire_slot(ctx);
+        if (slot == NULL)
+        {
+            return 0;
+        }
+
+        slot->member_id = member->member_id;
+        slot->is_initiator = 1;
+    }
+
+    if (group_start_session(ctx, slot, member, 1, now) != POTR_OK)
+    {
+        return 1;
+    }
+
+    for (i = 0; i < (int)POTR_MAX_PATH; i++)
+    {
+        if (member->path_present[i] != 0U && ctx->sock[i] != CPLAT_INVALID_SOCKET)
+        {
+            slot->certificate.destination[i].address = cplat_hton32(member->path_range[i].network);
+            slot->certificate.destination[i].port = cplat_hton16(ctx->service.port);
+        }
+    }
+
+    /* 失敗は advance_session() が状態へ記録し、再試行の周期でやり直すため、戻り値は明示的に破棄する。 */
+    (void)advance_session(&slot->certificate, NULL, 0U);
+    output_ret = flush_output(ctx, &slot->certificate, NULL, 0, NULL, NULL, NULL);
+    trace_output_failure("group handshake output", output_ret);
+
+    return 1;
 }
 
 /* DTLS の再送期限が到来している (残り 0 秒) かを返します。 */

@@ -5,14 +5,18 @@
  *******************************************************************************
  */
 
+#include <string.h>
+
 #include <cJSON.h>
 
 #include <cplat/net/endpoint.h>
+#include <cplat/sync/sync.h>
 
 #include <porter/porter_result.h>
 #include <porter/porter_spec.h>
 #include <porter/potr_context.h>
 #include <porter/potr_handle.h>
+#include <porter/potr_peer_table.h>
 #include <porter/protocol/config.h>
 #include <porter/protocol/config_decode.h>
 #include <porter/protocol/config_document.h>
@@ -49,7 +53,7 @@ int potr_member_id_resolve_from_config(const char *config_path, int64_t service_
         return result;
     }
 
-    result = potr_internal_config_decode_target_service(root, service_id, POTR_CONFIG_ROLE_MEMBER, &global, &owned,
+    result = potr_internal_config_decode_target_service(root, service_id, POTR_CONFIG_ROLE_MEMBER, 0U, &global, &owned,
                                                         &reporter);
     if (result != POTR_OK)
     {
@@ -86,9 +90,50 @@ int potr_peer_find_by_member(potr_context *handle, uint32_t member_id, potr_peer
     {
         ret = POTR_ERR_UNSUPPORTED;
     }
-    else
+    else if (member_id == ctx->self_member_id)
     {
         ret = POTR_ERR_NOT_FOUND;
+    }
+    else
+    {
+        size_t m;
+        const potr_internal_group_member *member = NULL;
+
+        for (m = 0U; m < ctx->group_member_count; m++)
+        {
+            if (ctx->group_members[m].member_id == member_id)
+            {
+                member = &ctx->group_members[m];
+                break;
+            }
+        }
+
+        if (member == NULL)
+        {
+            ret = POTR_ERR_NOT_FOUND;
+        }
+        else if (member->is_range != 0)
+        {
+            ret = POTR_ERR_INVALID_ARGUMENT;
+        }
+        else
+        {
+            potr_internal_peer_context *peer;
+
+            cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
+            peer = potr_internal_peer_find_group_fixed(ctx, member_id);
+            if (peer != NULL)
+            {
+                *peer_id_out = peer->peer_id;
+                ret = POTR_OK;
+            }
+            else
+            {
+                ret = POTR_ERR_NOT_FOUND;
+            }
+
+            cplat_local_lock_unlock(ctx->peers_mutex);
+        }
     }
 
     potr_internal_handle_release(ctx);
@@ -126,7 +171,65 @@ int potr_peer_find_by_address(potr_context *handle, const char *address, potr_pe
     }
     else
     {
-        ret = POTR_ERR_NOT_FOUND;
+        int i;
+        size_t matches = 0U;
+        potr_peer_id matched_id = POTR_PEER_NA;
+
+        cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
+
+        for (i = 0; i < ctx->max_peers; i++)
+        {
+            int p;
+            int peer_matched = 0;
+            const potr_internal_peer_context *peer = &ctx->peers[i];
+
+            if (!peer->active)
+            {
+                continue;
+            }
+
+            /* 証明書方式で接続通知前のピアは検索で見つけない。 */
+            if (ctx->service.auth == POTR_AUTH_CERT && peer->cert_pending_notify != 0)
+            {
+                continue;
+            }
+
+            for (p = 0; p < (int)POTR_MAX_PATH; p++)
+            {
+                if (!endpoint_is_unset(&peer->dest_addr[p]) && peer->dest_addr[p].address == addr_nbo)
+                {
+                    peer_matched = 1;
+                    break;
+                }
+            }
+
+            if (peer_matched != 0)
+            {
+                matches++;
+                matched_id = peer->peer_id;
+
+                if (matches > 1U)
+                {
+                    break;
+                }
+            }
+        }
+
+        cplat_local_lock_unlock(ctx->peers_mutex);
+
+        if (matches == 0U)
+        {
+            ret = POTR_ERR_NOT_FOUND;
+        }
+        else if (matches > 1U)
+        {
+            ret = POTR_ERR_INVALID_ARGUMENT;
+        }
+        else
+        {
+            *peer_id_out = matched_id;
+            ret = POTR_OK;
+        }
     }
 
     potr_internal_handle_release(ctx);
@@ -158,7 +261,37 @@ int potr_peer_get_info(potr_context *handle, potr_peer_id peer_id, potr_peer_inf
     }
     else
     {
-        ret = POTR_ERR_NOT_FOUND;
+        potr_internal_peer_context *peer;
+
+        cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
+        peer = potr_internal_peer_find_by_id(ctx, peer_id);
+        if (peer == NULL)
+        {
+            ret = POTR_ERR_NOT_FOUND;
+        }
+        else
+        {
+            int p;
+
+            memset(info_out, 0, sizeof(*info_out));
+            info_out->member_id = peer->member_id;
+
+            for (p = 0; p < (int)POTR_MAX_PATH; p++)
+            {
+                if (!endpoint_is_unset(&peer->dest_addr[p]))
+                {
+                    size_t idx = info_out->path_count;
+                    info_out->paths[idx].path_index = (size_t)p;
+                    (void)cplat_ipv4_to_string(peer->dest_addr[p].address, info_out->paths[idx].address,
+                                               sizeof(info_out->paths[idx].address), NULL);
+                    info_out->path_count++;
+                }
+            }
+
+            ret = POTR_OK;
+        }
+
+        cplat_local_lock_unlock(ctx->peers_mutex);
     }
 
     potr_internal_handle_release(ctx);

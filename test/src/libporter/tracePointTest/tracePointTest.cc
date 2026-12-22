@@ -435,6 +435,44 @@ TEST_F(TracePointTest, Recv_DiscardedSessionKeepsIdentityWithoutBody)
     EXPECT_TRUE(records[0].body.empty()); // [確認_異常系] - records[0].body.empty() の戻り値が true であること。
 }
 
+// GROUP のパケットの送信と受信の記録に、送信者のメンバー ID と、送出通番の上位が残ることを確認する。
+// potr-req: id=POTR-TRACE-FUNC-027; uuid=b933c26b-5a5a-4aae-8d8e-a63e417c14d3
+TEST_F(TracePointTest, SendAndRecv_RecordSenderMemberId)
+{
+    // Arrange
+    cplat_ipv4_endpoint endpoint = endpoint_of(30U, 49003U); // [状態] - 相手を 192.0.2.30:49003 とする。
+    potr_packet parsed = {};
+    shdr.member_id = 7U;
+    seal_data(11U, false); // [状態] - 送信者のメンバー ID が 7 の DATA を封緘する。
+    const uint32_t counter_high = cplat_hton32(5U);
+    memcpy(wire + POTR_PKT_OFF_TX_COUNTER_HIGH, &counter_high, sizeof(counter_high));
+    // [状態] - ヘッダーの送出通番の上位を 5 にする。
+    // [状態確認] - potr_internal_packet_parse() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&parsed, wire, wire_size));
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 送出の成功として、送信の記録点を呼び出す。
+    potr_internal_trace_point_send(ctx, 0, &plain, wire, wire_size, &endpoint, POTR_OK, 0);
+    // [手順] - 接続できる相手の数の上限による破棄として、受信の記録点を呼び出す。
+    potr_internal_trace_point_recv(ctx, 0, wire, wire_size, &parsed, &endpoint, POTR_TRACE_DISCARD_PEER_LIMIT);
+
+    // Assert
+    ASSERT_EQ(2U, records.size()); // [確認_正常系] - records.size() の戻り値が 2 であること。
+    for (const captured_record &captured : records)
+    {
+        // [確認_正常系 回数=2] - captured.record.valid_fields の POTR_TRACE_RECORD_VALID_MEMBER のビットが立っていること。
+        EXPECT_NE(0U, captured.record.valid_fields & POTR_TRACE_RECORD_VALID_MEMBER);
+        // [確認_正常系 回数=2] - captured.record.member_id が 7 であること。
+        EXPECT_EQ(7U, captured.record.member_id);
+        // [確認_正常系 回数=2] - captured.record.tx_counter_high が 5 であること。
+        EXPECT_EQ(5U, captured.record.tx_counter_high);
+    }
+    // [確認_正常系] - records[1].record.result が POTR_TRACE_DISCARD_PEER_LIMIT であること。
+    EXPECT_EQ(static_cast<uint8_t>(POTR_TRACE_DISCARD_PEER_LIMIT), records[1].record.result);
+}
+
 // 解析できなかった入力では、読み取れない項目を有効にしないことを確認する。
 // potr-req: id=POTR-TRACE-FUNC-029; uuid=add6045f-b424-42af-81fd-64e4a723f549
 TEST_F(TracePointTest, Recv_UnparsedInputHasNoIdentity)

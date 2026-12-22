@@ -55,6 +55,7 @@ struct potr_internal_auth_session
     size_t max_record_size;
     potr_internal_auth_state state;
     int padding;
+    char *expected_peer_name; /**< セッション個別の期待証明書名 (所有コピー、省略時は NULL)。 */
 
     /** OpenSSL の失敗の理由を付けた失敗の理由。failure_reason が指す場合があります。 */
     char failure_text[POTR_AUTH_FAILURE_TEXT_SIZE];
@@ -130,7 +131,8 @@ static int load_cert_chain(SSL_CTX *context, const char *path);
 static int load_private_key(SSL_CTX *context, const char *path);
 static int load_ca_certificates(SSL_CTX *context, const char *path);
 static int load_revocations(SSL_CTX *context, const char *path);
-static int matches_peer_name(const potr_internal_auth_credentials *credentials, X509 *certificate);
+static int matches_peer_name(const potr_internal_auth_credentials *credentials,
+                             const potr_internal_auth_session *session, X509 *certificate);
 static const char *verification_reason(const int error);
 static int verify_certificate(X509_STORE_CTX *store, void *userdata);
 static int configure_context(potr_internal_auth_credentials *credentials, const potr_internal_auth_config *config);
@@ -345,8 +347,42 @@ void potr_internal_auth_session_dispose(potr_internal_auth_session *session)
     }
 
     SSL_free(session->connection);
+    cplat_free(session->expected_peer_name);
     cplat_secure_zero(session, sizeof(*session));
     cplat_free(session);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_auth_session_set_expected_peer_name(potr_internal_auth_session *session, const char *name)
+{
+    if (session == NULL)
+    {
+        return POTR_ERR_INVALID_ARGUMENT;
+    }
+
+    cplat_free(session->expected_peer_name);
+    session->expected_peer_name = NULL;
+
+    if (name == NULL || name[0] == '\0')
+    {
+        return POTR_OK;
+    }
+
+    {
+        size_t len = strlen(name);
+        char *copy = (char *)cplat_malloc(len + 1U);
+
+        if (copy == NULL)
+        {
+            return POTR_ERR_OUT_OF_MEMORY;
+        }
+
+        memcpy(copy, name, len + 1U);
+        session->expected_peer_name = copy;
+    }
+
+    return POTR_OK;
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -1347,7 +1383,8 @@ static int load_revocations(SSL_CTX *context, const char *path)
     return POTR_OK;
 }
 
-static int matches_peer_name(const potr_internal_auth_credentials *credentials, X509 *certificate)
+static int matches_peer_name(const potr_internal_auth_credentials *credentials,
+                             const potr_internal_auth_session *session, X509 *certificate)
 {
     GENERAL_NAMES *names = (GENERAL_NAMES *)X509_get_ext_d2i(certificate, NID_subject_alt_name, NULL, NULL);
     int matched = 0;
@@ -1379,14 +1416,27 @@ static int matches_peer_name(const potr_internal_auth_credentials *credentials, 
             int length = ASN1_STRING_length(value);
             const unsigned char *data = ASN1_STRING_get0_data(value);
 
-            for (size_t j = 0; j < credentials->peer_name_count; ++j)
+            if (session != NULL && session->expected_peer_name != NULL && session->expected_peer_name[0] != '\0')
             {
-                size_t expected_length = strlen(credentials->peer_names[j]);
+                size_t expected_length = strlen(session->expected_peer_name);
                 if (length > 0 && (size_t)length == expected_length &&
-                    memcmp(data, credentials->peer_names[j], expected_length) == 0)
+                    memcmp(data, session->expected_peer_name, expected_length) == 0)
                 {
                     matched = 1;
                     break;
+                }
+            }
+            else
+            {
+                for (size_t j = 0; j < credentials->peer_name_count; ++j)
+                {
+                    size_t expected_length = strlen(credentials->peer_names[j]);
+                    if (length > 0 && (size_t)length == expected_length &&
+                        memcmp(data, credentials->peer_names[j], expected_length) == 0)
+                    {
+                        matched = 1;
+                        break;
+                    }
                 }
             }
         }
@@ -1417,7 +1467,7 @@ static const char *verification_reason(const int error)
     }
 }
 
-/* 検証全体を差し替え、直接登録を CA 検証と独立した受理条件として扱う。
+/* 検証全体を差し替え、直接登録を CA 検証と独立した受理条件として扱う。期待する証明書名は、どちらの条件でも照合する。
  * 成功時も store のエラーを明示する。session の app data は他のモジュールには公開しない。
  * see: https://docs.openssl.org/3.5/man3/SSL_CTX_set_cert_verify_callback/
  * see: https://docs.openssl.org/3.5/man3/SSL_CTX_set_verify/ */
@@ -1428,6 +1478,7 @@ static int verify_certificate(X509_STORE_CTX *store, void *userdata)
     potr_internal_auth_session *session = (potr_internal_auth_session *)SSL_get_app_data(connection);
     X509 *certificate = X509_STORE_CTX_get0_cert(store);
     int error = X509_V_ERR_APPLICATION_VERIFICATION;
+    int is_pinned = 0;
 
     if (certificate == NULL)
     {
@@ -1449,16 +1500,31 @@ static int verify_certificate(X509_STORE_CTX *store, void *userdata)
              * see: https://docs.openssl.org/3.5/man3/X509_cmp/ */
             if (X509_cmp(certificate, credentials->pinned_certs[i]) == 0)
             {
-                X509_STORE_CTX_set_error(store, X509_V_OK);
-                return 1;
+                is_pinned = 1;
+                break;
             }
         }
 
-        if (credentials->has_ca)
+        /*
+         * 直接登録の一覧はサービスで 1 つであり、一致だけでは、登録済みのどの相手かを区別できない。
+         * セッションに期待する証明書名があれば、別の相手の証明書で名乗れないよう、直接登録でも名前を照合する。
+         */
+        if (is_pinned != 0)
+        {
+            if (session->expected_peer_name == NULL || matches_peer_name(credentials, session, certificate))
+            {
+                X509_STORE_CTX_set_error(store, X509_V_OK);
+                return 1;
+            }
+
+            error = X509_V_ERR_HOSTNAME_MISMATCH;
+            session->failure_reason = "peer name mismatch";
+        }
+        else if (credentials->has_ca)
         {
             if (X509_verify_cert(store) == 1)
             {
-                if (matches_peer_name(credentials, certificate))
+                if (matches_peer_name(credentials, session, certificate))
                 {
                     X509_STORE_CTX_set_error(store, X509_V_OK);
                     return 1;

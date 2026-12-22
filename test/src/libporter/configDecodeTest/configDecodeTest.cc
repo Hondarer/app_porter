@@ -368,7 +368,7 @@ TEST(configDecodeTest, decodesTimeControlsAndExactValues)
 
     // Act
     int ret =
-        potr_internal_config_decode_target_service(root, 1001, POTR_CONFIG_ROLE_ALL, &global, &service, &reporter);
+        potr_internal_config_decode_target_service(root, 1001, POTR_CONFIG_ROLE_ALL, 0U, &global, &service, &reporter);
     cjson_app_cJSON_Delete(root);
     // [手順] - "disabled"、"inherit"、"os-default" と ns/ms/s の値を持つ設定をデコードする。
 
@@ -466,7 +466,7 @@ TEST(configDecodeTest, acceptsTcpHealthTimeoutAboveIntMaxMilliseconds)
 
     // Act
     int ret =
-        potr_internal_config_decode_target_service(root, 1001, POTR_CONFIG_ROLE_ALL, &global, &service, &reporter);
+        potr_internal_config_decode_target_service(root, 1001, POTR_CONFIG_ROLE_ALL, 0U, &global, &service, &reporter);
     cjson_app_cJSON_Delete(root);
 
     // Assert
@@ -816,7 +816,7 @@ TEST(configDecodeTest, validatesServiceKeysTypeMatrixAuthAndKeySecrecy)
     decode_capture cap63;
     potr_internal_config_reporter rep63 = {};
     potr_internal_config_reporter_init(&rep63, "len63.jsonc", on_decode_issue, &cap63, 0);
-    int ret63 = potr_internal_config_decode_target_service(r63, 1, POTR_CONFIG_ROLE_ALL, &g63, &s63, &rep63);
+    int ret63 = potr_internal_config_decode_target_service(r63, 1, POTR_CONFIG_ROLE_ALL, 0U, &g63, &s63, &rep63);
     potr_internal_config_service_dispose(&s63);
     cjson_app_cJSON_Delete(r63);
     EXPECT_EQ(POTR_OK, ret63); // [確認_正常系] - 63 byte のアドレス文字列は境界値として受理されること。

@@ -66,14 +66,16 @@ extern "C"
     /**
      *  @brief          GROUP サービスの名簿を検証します。
      *  @param[in]      service              サービス定義。NULL は不可。
-     *  @param[in]      self_member_id       自局のメンバー ID (0 の場合は未指定として件数上限のみ検査)。
+     *  @param[in]      self_member_id       自局のメンバー ID。0 は自局が分からないことを表します。
      *  @param[in]      require_fixed_member 固定メンバーが 1 つ以上必須なら非 0。
      *  @param[in]      effective_max_peers  上限検証に使う実効 max_peers (0 の場合は POTR_DEFAULT_MAX_PEERS)。
      *  @retval         POTR_OK                   名簿は有効です。
      *  @retval         POTR_ERR_INVALID_ARGUMENT service が NULL です。
      *  @retval         POTR_ERR_INVALID_CONFIG   名簿の項目・重複・固定メンバー有無・上限に誤りがあります。
      *
-     *  同じ経路上で 2 メンバーのアドレスや範囲が重なってもエラーにはしません。
+     *  同じ経路上で 2 メンバーのアドレスや範囲が重なってもエラーにはしません。\n
+     *  上限の検査では、自局を除いた固定のメンバーの数を effective_max_peers と比べます。
+     *  自局が分からない場合は、範囲のメンバーがあれば固定のメンバーの数、なければ固定のメンバーの数 - 1 と比べます。
      */
     extern int potr_internal_roster_validate(const potr_service_def *service, uint32_t self_member_id,
                                              int require_fixed_member, uint32_t effective_max_peers);

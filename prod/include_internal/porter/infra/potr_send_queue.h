@@ -52,11 +52,12 @@
  */
 typedef struct potr_internal_payload_elem
 {
-    potr_peer_id peer_id; /**< 送信先ピア識別子 (N:1 モード用。1:1 モードでは 0)。 */
-    uint16_t flags;       /**< ペイロード エレメント フラグ (MORE_FRAG, COMPRESSED など)。 */
-    uint16_t payload_size; /**< ペイロード長 [byte]。 */
-    uint32_t _pad_payload; /**< 8 [byte] アラインメント用の明示パディングです。 */
-    uint8_t *payload;     /**< ペイロード データへのポインター (プール スロット内を指す)。 */
+    potr_peer_id peer_id;     /**< 送信先ピア識別子 (N:1 モード用。1:1 モードでは 0)。 */
+    uint64_t peer_drop_epoch; /**< GROUP モードで未送信データ破棄を検出する世代番号。非 GROUP では 0。 */
+    uint16_t flags;           /**< ペイロード エレメント フラグ (MORE_FRAG, COMPRESSED など)。 */
+    uint16_t payload_size;    /**< ペイロード長 [byte]。 */
+    uint32_t _pad_payload;    /**< 8 [byte] アラインメント用の明示パディングです。 */
+    uint8_t *payload;         /**< ペイロード データへのポインター (プール スロット内を指す)。 */
 } potr_internal_payload_elem;
 
 /**
@@ -168,6 +169,23 @@ extern "C"
     extern int potr_internal_send_queue_push_wait(potr_internal_send_queue *q, potr_peer_id peer_id, uint16_t flags,
                                                   const void *payload, uint16_t payload_size, cplat_atomic_i32 *running,
                                                   uint64_t *ticket);
+
+    /**
+     *  @brief          GROUP ピアの破棄世代番号付きでペイロード エレメントを追加します (空き待機あり)。
+     *  @param[in,out]  q               送信キュー。
+     *  @param[in]      peer_id         送信先ピア識別子。
+     *  @param[in]      peer_drop_epoch 登録時のピアの send_drop_epoch。
+     *  @param[in]      flags           ペイロード エレメント フラグ。
+     *  @param[in]      payload         送信ペイロード データへのポインター。
+     *  @param[in]      payload_size    送信ペイロード長 [byte]。
+     *  @param[in]      running         実行フラグへのポインター。
+     *  @param[out]     ticket          登録したエントリの番号の格納先。NULL 可。
+     *  @return         成功時は POTR_OK、running が 0 になった場合は POTR_ERR_CANCELED。
+     */
+    extern int potr_internal_send_queue_push_wait_epoch(potr_internal_send_queue *q, potr_peer_id peer_id,
+                                                        uint64_t peer_drop_epoch, uint16_t flags, const void *payload,
+                                                        uint16_t payload_size, cplat_atomic_i32 *running,
+                                                        uint64_t *ticket);
 
     /**
      *  @brief          先頭エントリを取り出して inflight に移行する (ブロッキング)。

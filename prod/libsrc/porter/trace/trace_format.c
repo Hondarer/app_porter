@@ -147,6 +147,8 @@ void potr_internal_trace_format_write_packet_prefix(uint8_t *out, const potr_int
     put_u32(header + 88, record->session_id);
     put_u32(header + 92, record->seq_num);
     put_u64(header + 96, record->tx_counter);
+    put_u32(header + 104, record->member_id);
+    put_u32(header + 108, record->tx_counter_high);
 }
 
 /* Doxygen コメントは、宣言に記載 */

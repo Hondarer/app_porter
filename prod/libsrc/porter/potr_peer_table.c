@@ -37,6 +37,7 @@
 #include <cplat/net/socket.h>
 
 static int peer_generate_session(potr_internal_peer_context *peer);
+static int init_group_peer_send_state(const potr_context *ctx, potr_internal_peer_context *peer);
 static potr_peer_id allocate_peer_id(potr_context *ctx);
 
 /* Doxygen コメントは、宣言に記載 */
@@ -126,6 +127,38 @@ int potr_internal_peer_table_init(potr_context *ctx)
     ctx->n_peers = 0;
     ctx->next_peer_id = 1U;
 
+    if (is_group_type(ctx->service.type))
+    {
+        ctx->group_released = (potr_internal_released_session_entry *)cplat_calloc(
+            (size_t)ctx->max_peers, sizeof(potr_internal_released_session_entry));
+        if (ctx->group_released == NULL)
+        {
+            cplat_local_lock_dispose(ctx->peers_mutex);
+            ctx->peers_mutex = NULL;
+            cplat_free(ctx->peers);
+            ctx->peers = NULL;
+            return POTR_ERR_OUT_OF_MEMORY;
+        }
+
+        ctx->group_released_count = 0U;
+
+        if (ctx->service.auth == POTR_AUTH_CERT)
+        {
+            ctx->group_handshakes = (potr_internal_group_handshake_slot *)cplat_calloc(
+                (size_t)ctx->max_peers, sizeof(potr_internal_group_handshake_slot));
+            if (ctx->group_handshakes == NULL)
+            {
+                cplat_free(ctx->group_released);
+                ctx->group_released = NULL;
+                cplat_local_lock_dispose(ctx->peers_mutex);
+                ctx->peers_mutex = NULL;
+                cplat_free(ctx->peers);
+                ctx->peers = NULL;
+                return POTR_ERR_OUT_OF_MEMORY;
+            }
+        }
+    }
+
     POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "potr_internal_peer_table_init: service_id=%" PRId64 " max_peers=%d",
                ctx->service.service_id, ctx->max_peers);
 
@@ -137,6 +170,28 @@ int potr_internal_peer_table_init(potr_context *ctx)
 void potr_internal_peer_table_dispose(potr_context *ctx)
 {
     int i;
+
+    if (ctx->group_handshakes != NULL)
+    {
+        for (i = 0; i < ctx->max_peers; i++)
+        {
+            if (ctx->group_handshakes[i].active)
+            {
+                potr_internal_certificate_state_dispose(&ctx->group_handshakes[i].certificate);
+                ctx->group_handshakes[i].active = 0;
+            }
+        }
+
+        cplat_free(ctx->group_handshakes);
+        ctx->group_handshakes = NULL;
+    }
+
+    if (ctx->group_released != NULL)
+    {
+        cplat_free(ctx->group_released);
+        ctx->group_released = NULL;
+        ctx->group_released_count = 0U;
+    }
 
     if (ctx->peers == NULL)
     {
@@ -178,12 +233,33 @@ void potr_internal_peer_table_dispose(potr_context *ctx)
 void potr_internal_peer_table_send_fin(potr_context *ctx)
 {
     int i;
+    int is_group = is_group_type(ctx->service.type);
+    cplat_monotonic_time now = {0, 0};
+
+    if (is_group)
+    {
+        (void)cplat_monotonic_time_now(&now);
+    }
 
     cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
 
     for (i = 0; i < ctx->max_peers; i++)
     {
-        if (ctx->peers[i].active)
+        if (!ctx->peers[i].active)
+        {
+            continue;
+        }
+
+        if (is_group)
+        {
+            if (potr_internal_peer_group_explicit_disconnected(&ctx->peers[i], now) != 0)
+            {
+                continue;
+            }
+
+            potr_internal_group_send_fin_to_peer(ctx, &ctx->peers[i]);
+        }
+        else
         {
             potr_internal_peer_send_fin(ctx, &ctx->peers[i]);
         }
@@ -413,6 +489,664 @@ void potr_internal_peer_free(potr_context *ctx, potr_internal_peer_context *peer
     potr_internal_flow_control_on_peer_freed(ctx, freed_peer_id);
 }
 
+/* Doxygen コメントは、宣言に記載 */
+
+potr_internal_peer_context *potr_internal_peer_create_group_fixed(potr_context *ctx,
+                                                                  const potr_internal_group_member *member)
+{
+    int i;
+    size_t p;
+    potr_internal_peer_context *peer = NULL;
+
+    if (ctx == NULL || member == NULL || ctx->n_peers >= ctx->max_peers)
+    {
+        return NULL;
+    }
+
+    for (i = 0; i < ctx->max_peers; i++)
+    {
+        if (!ctx->peers[i].active)
+        {
+            peer = &ctx->peers[i];
+            break;
+        }
+    }
+
+    if (peer == NULL)
+    {
+        CPLAT_ABORT("ピア表の件数と使用中のスロットが一致しません");
+    }
+
+    memset(peer, 0, sizeof(*peer));
+    peer->peer_id = allocate_peer_id(ctx);
+    peer->active = 1;
+    peer->member_id = member->member_id;
+    peer->is_fixed = 1;
+    peer->recv_allocated = 0;
+    peer->session_id = ctx->session_id;
+    peer->session_ts = ctx->session_ts;
+
+    if (init_group_peer_send_state(ctx, peer) != POTR_OK)
+    {
+        POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
+                   "group_peer_create: service_id=%" PRId64 " member_id=%u reason=send_state_alloc_failed",
+                   ctx->service.service_id, (unsigned)member->member_id);
+        peer->active = 0;
+        return NULL;
+    }
+
+    for (p = 0U; p < (size_t)POTR_MAX_PATH; p++)
+    {
+        if (member->path_present[p] != 0U)
+        {
+            peer->dest_addr[p].address = cplat_hton32(member->path_range[p].network);
+            peer->dest_addr[p].port = cplat_hton16(ctx->service.port);
+            peer->n_paths++;
+        }
+    }
+
+    ctx->n_peers++;
+
+    return peer;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+potr_internal_peer_context *potr_internal_peer_create_group_range(potr_context *ctx, uint32_t member_id,
+                                                                  const cplat_ipv4_endpoint *sender_addr, int path_idx,
+                                                                  int *full_out)
+{
+    int i;
+    potr_internal_peer_context *peer = NULL;
+
+    if (full_out != NULL)
+    {
+        *full_out = 0;
+    }
+
+    if (ctx == NULL || sender_addr == NULL || path_idx < 0 || path_idx >= (int)POTR_MAX_PATH)
+    {
+        return NULL;
+    }
+
+    if (ctx->n_peers >= ctx->max_peers)
+    {
+        char ip_str[CPLAT_IPV4_ADDR_TEXT_SIZE];
+
+        if (full_out != NULL)
+        {
+            *full_out = 1;
+        }
+
+        /* 失敗してもログの表示だけに影響するため、戻り値は明示的に破棄する。 */
+        (void)cplat_ipv4_to_string(sender_addr->address, ip_str, sizeof(ip_str), NULL);
+        POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
+                   "group_peer_create: service_id=%" PRId64 " member_id=%u path=%d src=%s:%u"
+                   " reason=max_peers_exceeded (max_peers=%d)",
+                   ctx->service.service_id, (unsigned)member_id, path_idx, ip_str,
+                   (unsigned)cplat_ntoh16(sender_addr->port), ctx->max_peers);
+        return NULL;
+    }
+
+    for (i = 0; i < ctx->max_peers; i++)
+    {
+        if (!ctx->peers[i].active)
+        {
+            peer = &ctx->peers[i];
+            break;
+        }
+    }
+
+    if (peer == NULL)
+    {
+        CPLAT_ABORT("ピア表の件数と使用中のスロットが一致しません");
+    }
+
+    memset(peer, 0, sizeof(*peer));
+    peer->peer_id = allocate_peer_id(ctx);
+    peer->active = 1;
+    peer->member_id = member_id;
+    peer->is_fixed = 0;
+    peer->recv_allocated = 0;
+    peer->session_id = ctx->session_id;
+    peer->session_ts = ctx->session_ts;
+
+    if (init_group_peer_send_state(ctx, peer) != POTR_OK)
+    {
+        char ip_str[CPLAT_IPV4_ADDR_TEXT_SIZE];
+
+        /* 失敗してもログの表示だけに影響するため、戻り値は明示的に破棄する。 */
+        (void)cplat_ipv4_to_string(sender_addr->address, ip_str, sizeof(ip_str), NULL);
+        POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
+                   "group_peer_create: service_id=%" PRId64 " member_id=%u path=%d src=%s:%u"
+                   " reason=send_state_alloc_failed",
+                   ctx->service.service_id, (unsigned)member_id, path_idx, ip_str,
+                   (unsigned)cplat_ntoh16(sender_addr->port));
+        peer->active = 0;
+        return NULL;
+    }
+
+    peer->dest_addr[path_idx] = *sender_addr;
+    peer->learned_path[path_idx] = 1U;
+    peer->learned_addr[path_idx] = *sender_addr;
+    peer->n_paths = 1;
+
+    ctx->n_peers++;
+
+    return peer;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_peer_ensure_recv_state(potr_context *ctx, potr_internal_peer_context *peer)
+{
+    if (ctx == NULL || peer == NULL)
+    {
+        return POTR_ERR_INVALID_ARGUMENT;
+    }
+
+    /* 確保済みの領域は、同じ大きさのため状態だけが初期化され、失敗しない。 */
+    if (potr_internal_window_init(&peer->recv_window, 0U, ctx->global.window_size, ctx->global.max_payload) != POTR_OK)
+    {
+        return POTR_ERR_OUT_OF_MEMORY;
+    }
+
+    if (peer->recv_allocated == 0)
+    {
+        peer->frag_buf = (uint8_t *)cplat_malloc(ctx->global.max_message_size);
+        if (peer->frag_buf == NULL)
+        {
+            potr_internal_window_dispose(&peer->recv_window);
+            return POTR_ERR_OUT_OF_MEMORY;
+        }
+
+        peer->recv_allocated = 1;
+    }
+
+    peer->frag_buf_size = 0U;
+    peer->frag_count = 0U;
+    peer->frag_compressed = 0;
+    peer->pending_fin = 0;
+    peer->fin_target_seq = 0U;
+    peer->reorder_pending = 0;
+    peer->recv_rebase = POTR_INTERNAL_RECV_REBASE_ANY;
+
+    return POTR_OK;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_peer_rebase_recv_window(potr_internal_peer_context *peer, uint32_t seq_num)
+{
+    if (peer == NULL || peer->recv_rebase == POTR_INTERNAL_RECV_REBASE_NONE)
+    {
+        return;
+    }
+
+    if (peer->recv_rebase == POTR_INTERNAL_RECV_REBASE_FORWARD && (int32_t)(seq_num - peer->recv_window.base_seq) < 0)
+    {
+        return;
+    }
+
+    potr_internal_window_recv_reset(&peer->recv_window, seq_num);
+    peer->recv_rebase = POTR_INTERNAL_RECV_REBASE_NONE;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_peer_release_recv_state(potr_internal_peer_context *peer)
+{
+    size_t p;
+
+    if (peer == NULL)
+    {
+        return;
+    }
+
+    potr_internal_window_dispose(&peer->recv_window);
+    cplat_free(peer->frag_buf);
+    peer->frag_buf = NULL;
+    peer->frag_buf_size = 0U;
+    peer->frag_count = 0U;
+    peer->frag_compressed = 0;
+    peer->pending_fin = 0;
+    peer->fin_target_seq = 0U;
+    peer->reorder_pending = 0;
+    peer->recv_rebase = POTR_INTERNAL_RECV_REBASE_NONE;
+    peer->recv_allocated = 0;
+
+    /* 監視の起点を残すと、解放した後の期限の判定が、すでに終えた切断をもう一度処理する。 */
+    potr_internal_optional_monotonic_time_clear(&peer->last_recv_at);
+
+    for (p = 0U; p < (size_t)POTR_MAX_PATH; p++)
+    {
+        potr_internal_optional_monotonic_time_clear(&peer->path_last_recv_at[p]);
+    }
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+potr_internal_peer_context *potr_internal_peer_find_group_fixed(const potr_context *ctx, uint32_t member_id)
+{
+    int i;
+
+    if (ctx == NULL || ctx->peers == NULL || member_id == 0U)
+    {
+        return NULL;
+    }
+
+    for (i = 0; i < ctx->max_peers; i++)
+    {
+        if (ctx->peers[i].active && ctx->peers[i].is_fixed != 0 && ctx->peers[i].member_id == member_id)
+        {
+            return (potr_internal_peer_context *)&ctx->peers[i];
+        }
+    }
+
+    return NULL;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+potr_internal_peer_context *potr_internal_peer_find_group_by_session(const potr_context *ctx, uint32_t member_id,
+                                                                     uint32_t session_id,
+                                                                     const cplat_utc_time *session_ts)
+{
+    int i;
+
+    if (ctx == NULL || ctx->peers == NULL || session_ts == NULL)
+    {
+        return NULL;
+    }
+
+    for (i = 0; i < ctx->max_peers; i++)
+    {
+        if (!ctx->peers[i].active || ctx->peers[i].peer_session_known == 0)
+        {
+            continue;
+        }
+
+        if (ctx->peers[i].member_id == member_id && ctx->peers[i].peer_session_id == session_id &&
+            session_ts_compare(&ctx->peers[i].peer_session_ts, session_ts) == 0)
+        {
+            return (potr_internal_peer_context *)&ctx->peers[i];
+        }
+    }
+
+    return NULL;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+potr_internal_peer_context *potr_internal_peer_find_group_range_by_learned_addr(const potr_context *ctx,
+                                                                                uint32_t member_id, int path_idx,
+                                                                                const cplat_ipv4_endpoint *sender_addr)
+{
+    int i;
+
+    if (ctx == NULL || ctx->peers == NULL || sender_addr == NULL || path_idx < 0 || path_idx >= (int)POTR_MAX_PATH)
+    {
+        return NULL;
+    }
+
+    for (i = 0; i < ctx->max_peers; i++)
+    {
+        int p;
+
+        if (!ctx->peers[i].active || ctx->peers[i].is_fixed != 0 || ctx->peers[i].member_id != member_id)
+        {
+            continue;
+        }
+
+        for (p = 0; p < (int)POTR_MAX_PATH; p++)
+        {
+            if (ctx->peers[i].learned_path[p] != 0U && ctx->peers[i].learned_addr[p].address == sender_addr->address)
+            {
+                return (potr_internal_peer_context *)&ctx->peers[i];
+            }
+        }
+    }
+
+    return NULL;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+cplat_monotonic_time potr_internal_group_released_deadline(const potr_context *ctx, cplat_monotonic_time now)
+{
+    cplat_monotonic_time deadline = now;
+
+    if (ctx != NULL && ctx->health_timeout.control == POTR_TIME_CONTROL_VALUE)
+    {
+        (void)cplat_monotonic_time_add_timespan(&now, &ctx->health_timeout.value, &deadline);
+    }
+
+    return deadline;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_peer_group_explicit_disconnected(const potr_internal_peer_context *peer, cplat_monotonic_time now)
+{
+    int order = 0;
+
+    if (peer == NULL || !peer->has_released_session || !peer->released_is_explicit)
+    {
+        return 0;
+    }
+
+    if (cplat_monotonic_time_compare(&now, &peer->released_expire_at, &order) == CPLAT_OK && order >= 0)
+    {
+        return 0;
+    }
+
+    return 1;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_group_check_released_session(potr_context *ctx, uint32_t member_id, uint32_t session_id,
+                                               const cplat_utc_time *session_ts, const potr_internal_u128 *full_counter,
+                                               cplat_monotonic_time now,
+                                               potr_internal_released_session_entry *expired_out)
+{
+    int i;
+    potr_internal_peer_context *fixed;
+
+    if (ctx == NULL || session_ts == NULL)
+    {
+        return POTR_ERR_INVALID_ARGUMENT;
+    }
+
+    if (expired_out != NULL)
+    {
+        memset(expired_out, 0, sizeof(*expired_out));
+    }
+
+    fixed = potr_internal_peer_find_group_fixed(ctx, member_id);
+    if (fixed != NULL)
+    {
+        int order = 0;
+
+        if (fixed->has_released_session != 0)
+        {
+            if (cplat_monotonic_time_compare(&now, &fixed->released_expire_at, &order) == CPLAT_OK && order >= 0)
+            {
+                fixed->has_released_session = 0;
+                fixed->released_is_explicit = 0;
+                fixed->known_expire_active = 0;
+                fixed->peer_session_known = 0;
+                memset(&fixed->replay_window, 0, sizeof(fixed->replay_window));
+            }
+            else if (fixed->released_session_id == session_id &&
+                     session_ts_compare(&fixed->released_session_ts, session_ts) == 0)
+            {
+                return POTR_ERR_PROTOCOL;
+            }
+        }
+        else if (fixed->known_expire_active != 0)
+        {
+            if (cplat_monotonic_time_compare(&now, &fixed->released_expire_at, &order) == CPLAT_OK && order >= 0)
+            {
+                fixed->known_expire_active = 0;
+                fixed->peer_session_known = 0;
+                memset(&fixed->replay_window, 0, sizeof(fixed->replay_window));
+            }
+        }
+
+        return POTR_OK;
+    }
+
+    if (ctx->group_released == NULL)
+    {
+        return POTR_OK;
+    }
+
+    for (i = 0; i < ctx->max_peers; i++)
+    {
+        potr_internal_released_session_entry *e = &ctx->group_released[i];
+        int order = 0;
+
+        if (!e->active)
+        {
+            continue;
+        }
+
+        if (cplat_monotonic_time_compare(&now, &e->expire_at, &order) == CPLAT_OK && order >= 0)
+        {
+            e->active = 0;
+
+            if (ctx->group_released_count > 0U)
+            {
+                ctx->group_released_count--;
+            }
+
+            continue;
+        }
+
+        if (e->member_id == member_id && e->session_id == session_id &&
+            session_ts_compare(&e->session_ts, session_ts) == 0)
+        {
+            if (e->kind == POTR_INTERNAL_RELEASED_CLOSED)
+            {
+                return POTR_ERR_PROTOCOL;
+            }
+
+            /* EXPIRED: full_counter が記録以下なら破棄、大きければ受け入れて記録を返す。 */
+            if (full_counter != NULL && potr_internal_u128_compare(*full_counter, e->max_counter) <= 0)
+            {
+                return POTR_ERR_PROTOCOL;
+            }
+
+            if (expired_out != NULL)
+            {
+                *expired_out = *e;
+            }
+
+            return POTR_OK;
+        }
+    }
+
+    return POTR_OK;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_group_record_released_session(potr_context *ctx, potr_internal_released_kind kind,
+                                                 uint32_t member_id, uint32_t session_id,
+                                                 const cplat_utc_time *session_ts, potr_internal_u128 max_counter,
+                                                 cplat_monotonic_time now)
+{
+    int i;
+    int free_idx = -1;
+    int evict_idx = -1;
+    cplat_monotonic_time expire_at;
+
+    if (ctx == NULL || ctx->group_released == NULL || session_ts == NULL || ctx->max_peers <= 0)
+    {
+        return;
+    }
+
+    expire_at = potr_internal_group_released_deadline(ctx, now);
+
+    for (i = 0; i < ctx->max_peers; i++)
+    {
+        potr_internal_released_session_entry *e = &ctx->group_released[i];
+        int order = 0;
+
+        if (!e->active)
+        {
+            if (free_idx < 0)
+            {
+                free_idx = i;
+            }
+
+            continue;
+        }
+
+        if (cplat_monotonic_time_compare(&now, &e->expire_at, &order) == CPLAT_OK && order >= 0)
+        {
+            e->active = 0;
+
+            if (ctx->group_released_count > 0U)
+            {
+                ctx->group_released_count--;
+            }
+
+            if (free_idx < 0)
+            {
+                free_idx = i;
+            }
+
+            continue;
+        }
+
+        if (e->member_id == member_id && e->session_id == session_id &&
+            session_ts_compare(&e->session_ts, session_ts) == 0)
+        {
+            if ((int)kind >= (int)e->kind)
+            {
+                e->kind = kind;
+                e->expire_at = expire_at;
+                e->created_at = now;
+            }
+
+            if (kind == POTR_INTERNAL_RELEASED_EXPIRED && potr_internal_u128_compare(max_counter, e->max_counter) > 0)
+            {
+                e->max_counter = max_counter;
+            }
+
+            return;
+        }
+    }
+
+    if (free_idx < 0)
+    {
+        /* 満杯なら、期限切れの記録、FIN と個別切断の記録の順に、同じ種別の中では最も古い記録を捨てる。 */
+        for (i = 0; i < ctx->max_peers; i++)
+        {
+            potr_internal_released_session_entry *e = &ctx->group_released[i];
+
+            if (evict_idx < 0)
+            {
+                evict_idx = i;
+                continue;
+            }
+
+            if ((int)e->kind < (int)ctx->group_released[evict_idx].kind)
+            {
+                evict_idx = i;
+            }
+            else if (e->kind == ctx->group_released[evict_idx].kind)
+            {
+                int order = 0;
+                if (cplat_monotonic_time_compare(&e->created_at, &ctx->group_released[evict_idx].created_at, &order) ==
+                        CPLAT_OK &&
+                    order < 0)
+                {
+                    evict_idx = i;
+                }
+            }
+        }
+
+        free_idx = evict_idx;
+    }
+    else
+    {
+        ctx->group_released_count++;
+    }
+
+    if (free_idx >= 0)
+    {
+        potr_internal_released_session_entry *dst = &ctx->group_released[free_idx];
+        memset(dst, 0, sizeof(*dst));
+        dst->active = 1;
+        dst->kind = kind;
+        dst->member_id = member_id;
+        dst->session_id = session_id;
+        dst->session_ts = *session_ts;
+        dst->max_counter = max_counter;
+        dst->created_at = now;
+        dst->expire_at = expire_at;
+    }
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_group_mark_fixed_released(potr_context *ctx, potr_internal_peer_context *peer, int is_explicit,
+                                             cplat_monotonic_time now)
+{
+    if (ctx == NULL || peer == NULL || peer->peer_session_known == 0)
+    {
+        return;
+    }
+
+    peer->has_released_session = 1;
+    peer->released_is_explicit = (is_explicit != 0);
+    peer->known_expire_active = 0;
+    peer->released_session_id = peer->peer_session_id;
+    peer->released_session_ts = peer->peer_session_ts;
+    peer->released_expire_at = potr_internal_group_released_deadline(ctx, now);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_group_send_fin_to_peer(potr_context *ctx, potr_internal_peer_context *peer)
+{
+    potr_packet fin_pkt;
+    potr_internal_packet_session_hdr shdr = {0};
+    uint32_t wire_target_seq = 0U;
+    int has_data = 0;
+    size_t wire_size;
+    int i;
+
+    if (ctx == NULL || peer == NULL)
+    {
+        return;
+    }
+
+    shdr.service_id = ctx->service.service_id;
+    shdr.member_id = ctx->self_member_id;
+    shdr.session_id = ctx->session_id;
+    session_ts_to_hdr(&ctx->session_ts, &shdr.session_tv_sec, &shdr.session_tv_nsec);
+
+    if (potr_internal_packet_build_fin(&fin_pkt, &shdr) != POTR_OK)
+    {
+        return;
+    }
+
+    cplat_local_lock_lock(peer->send_window_mutex, cplat_timespan_infinity());
+    wire_target_seq = peer->send_window.next_seq;
+    has_data = peer->send_has_data;
+    cplat_local_lock_unlock(peer->send_window_mutex);
+
+    if (has_data)
+    {
+        fin_pkt.flags |= cplat_hton16(POTR_FLAG_FIN_TARGET_VALID);
+        fin_pkt.ack_num = cplat_hton32(wire_target_seq);
+    }
+
+    for (i = 0; i < (int)POTR_MAX_PATH; i++)
+    {
+        uint8_t wire_buf[POTR_PACKET_HEADER_SIZE + POTR_CRYPTO_TAG_SIZE];
+        int send_result;
+
+        if (endpoint_is_unset(&peer->dest_addr[i]) || potr_internal_udp_path_is_open(ctx, i) == 0)
+        {
+            continue;
+        }
+
+        wire_size = sizeof(wire_buf);
+        if (potr_internal_packet_seal_for_group_peer(ctx, peer, &fin_pkt, wire_buf, &wire_size) != POTR_OK)
+        {
+            return;
+        }
+
+        send_result = potr_internal_udp_sendto(ctx, i, wire_buf, wire_size, &peer->dest_addr[i], NULL);
+        potr_internal_trace_point_send(ctx, i, &fin_pkt, wire_buf, wire_size, &peer->dest_addr[i], send_result, 0);
+    }
+}
+
 /*
  * ピアのセッション識別子と開始時刻を生成して peer に格納する。
  * 成功時は POTR_OK、乱数生成失敗時はエラー コードを返す。
@@ -434,6 +1168,26 @@ static int peer_generate_session(potr_internal_peer_context *peer)
     if (ret != CPLAT_OK)
     {
         return potr_internal_result_from_socket_result(ret, NULL);
+    }
+
+    return POTR_OK;
+}
+
+/*
+ * GROUP ピアの送信ウィンドウと、それを保護するロックを生成する。
+ * 成功時は POTR_OK、失敗時は生成済みの資源を戻して POTR_ERR_OUT_OF_MEMORY を返す。
+ */
+static int init_group_peer_send_state(const potr_context *ctx, potr_internal_peer_context *peer)
+{
+    if (potr_internal_window_init(&peer->send_window, 0U, ctx->global.window_size, ctx->global.max_payload) != POTR_OK)
+    {
+        return POTR_ERR_OUT_OF_MEMORY;
+    }
+
+    if (cplat_local_lock_create(&peer->send_window_mutex) != CPLAT_OK)
+    {
+        potr_internal_window_dispose(&peer->send_window);
+        return POTR_ERR_OUT_OF_MEMORY;
     }
 
     return POTR_OK;

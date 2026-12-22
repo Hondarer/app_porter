@@ -244,18 +244,38 @@ void thread_recv_sync_path_state(thread_recv_slot *slot)
 
     if (slot->peer != NULL)
     {
-        potr_internal_copy_bidir_n1_path_states(slot->peer, next_states);
+        if (is_group_type(ctx->service.type) && is_raw_type(ctx->service.type))
+        {
+            int k;
+
+            for (k = 0; k < (int)POTR_MAX_PATH; k++)
+            {
+                uint8_t state = cplat_atomic_load_u8(&slot->peer->path_ping_state[k], CPLAT_MEMORY_ORDER_RELAXED);
+
+                next_states[k] = (state == (uint8_t)POTR_PING_STATE_NORMAL);
+            }
+        }
+        else
+        {
+            potr_internal_copy_bidir_n1_path_states(slot->peer, next_states);
+        }
+
         cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
         potr_internal_sync_peer_path_state_locked(slot->peer, next_states, &prepared);
         potr_internal_emit_peer_path_events_locked(ctx, slot->peer, &prepared);
         cplat_local_lock_unlock(ctx->callback_mutex);
-        potr_internal_path_group_result selection;
 
-        /*
-         * 経路状態の変化をグループの状態へ反映する目的だけで呼び、失敗 (時計の取得の失敗) は次の送信の経路選択と
-         * 受信スレッドの周期処理が検出するため、戻り値は明示的に破棄する。
-         */
-        (void)potr_internal_path_group_select(ctx, slot->peer, &selection);
+        if (!is_raw_type(ctx->service.type))
+        {
+            potr_internal_path_group_result selection;
+
+            /*
+             * 経路状態の変化をグループの状態へ反映する目的だけで呼び、失敗 (時計の取得の失敗) は次の送信の経路選択と
+             * 受信スレッドの周期処理が検出するため、戻り値は明示的に破棄する。
+             */
+            (void)potr_internal_path_group_select(ctx, slot->peer, &selection);
+        }
+
         return;
     }
 

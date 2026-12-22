@@ -129,10 +129,16 @@ static int udp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
                              const size_t *payload_lens, size_t n_packets);
 static int udp_send_path(potr_context *ctx, potr_internal_tx_session *session, int path_idx, const potr_packet *packets,
                          size_t n_packets, const cplat_ipv4_endpoint *endpoint, int *results);
+static int udp_send_path_dest(potr_context *ctx, potr_internal_tx_session *session,
+                              const potr_internal_peer_context *group_peer, int path_idx, const potr_packet *packets,
+                              size_t n_packets, const cplat_ipv4_endpoint *endpoint, int *results);
+static int seal_udp_packet(potr_context *ctx, potr_internal_tx_session *session,
+                           const potr_internal_peer_context *group_peer, const potr_packet *packet, uint8_t *wire,
+                           size_t *wire_size);
 static void udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context *peer, const uint8_t *payload_base,
                                    size_t payload_stride, const size_t *payload_lens, size_t n_packets);
 static void send_packed_peer_mode(potr_context *ctx, potr_internal_payload_elem *first, uint32_t allowance);
-static void pack_queued_entries(potr_context *ctx, const potr_peer_id *peer_id, uint8_t *packed_buf,
+static void pack_queued_entries(potr_context *ctx, const potr_internal_payload_elem *peer_first, uint8_t *packed_buf,
                                 size_t *packed_size, int *n_dequeued);
 static int send_batch(potr_context *ctx, const potr_internal_payload_elem *first, int *n_dequeued, uint32_t allowance);
 static int peer_send_deferred(potr_context *ctx, potr_peer_id peer_id, int *blocked, uint32_t *allowance);
@@ -790,13 +796,20 @@ static int udp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
 static int udp_send_path(potr_context *ctx, potr_internal_tx_session *session, int path_idx, const potr_packet *packets,
                          size_t n_packets, const cplat_ipv4_endpoint *endpoint, int *results)
 {
+    return udp_send_path_dest(ctx, session, NULL, path_idx, packets, n_packets, endpoint, results);
+}
+
+static int udp_send_path_dest(potr_context *ctx, potr_internal_tx_session *session,
+                              const potr_internal_peer_context *group_peer, int path_idx, const potr_packet *packets,
+                              size_t n_packets, const cplat_ipv4_endpoint *endpoint, int *results)
+{
     cplat_socket_datagram datagrams[POTR_SEND_BATCH_MAX_PACKETS];
     size_t k;
 
     if (n_packets == 1U)
     {
         size_t wire_size = ctx->crypto_buf_size;
-        int result = potr_internal_packet_seal_for_context(ctx, session, &packets[0], ctx->crypto_buf, &wire_size);
+        int result = seal_udp_packet(ctx, session, group_peer, &packets[0], ctx->crypto_buf, &wire_size);
 
         if (result != POTR_OK)
         {
@@ -813,7 +826,7 @@ static int udp_send_path(potr_context *ctx, potr_internal_tx_session *session, i
     {
         uint8_t *wire = ctx->send_batch_wire_buf + k * ctx->crypto_buf_size;
         size_t wire_size = ctx->crypto_buf_size;
-        int result = potr_internal_packet_seal_for_context(ctx, session, &packets[k], wire, &wire_size);
+        int result = seal_udp_packet(ctx, session, group_peer, &packets[k], wire, &wire_size);
 
         if (result != POTR_OK)
         {
@@ -847,6 +860,19 @@ static int udp_send_path(potr_context *ctx, potr_internal_tx_session *session, i
     return POTR_OK;
 }
 
+/* 宛先が GROUP の相手なら相手ごとの鍵で、それ以外は session の鍵で封緘する。結果は封緘の関数の結果である。 */
+static int seal_udp_packet(potr_context *ctx, potr_internal_tx_session *session,
+                           const potr_internal_peer_context *group_peer, const potr_packet *packet, uint8_t *wire,
+                           size_t *wire_size)
+{
+    if (group_peer != NULL)
+    {
+        return potr_internal_packet_seal_for_group_peer(ctx, group_peer, packet, wire, wire_size);
+    }
+
+    return potr_internal_packet_seal_for_context(ctx, session, packet, wire, wire_size);
+}
+
 /*
  * N:1 モード専用: ピアの send_window を使って、詰め済みのペイロード n_packets 個から連番の外側パケットを構築し、
  * ピアの経路ごとに送る。i 番目のペイロードは payload_base + i * payload_stride から始まる payload_lens[i] [byte] である。
@@ -865,13 +891,29 @@ static void udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context
     int piggyback_pending = 0;
     potr_internal_path_group_result selection;
 
+    int is_group = is_group_type(ctx->service.type);
+    potr_internal_tx_session *tx_session = &peer->tx_session;
+    const potr_internal_peer_context *group_peer = NULL;
+
     shdr.service_id = ctx->service.service_id;
+    shdr.member_id = ctx->self_member_id;
     shdr.session_id = peer->session_id;
     session_ts_to_hdr(&peer->session_ts, &shdr.session_tv_sec, &shdr.session_tv_nsec);
 
     cplat_local_lock_lock(peer->send_window_mutex, cplat_timespan_infinity());
 
-    if (potr_internal_path_group_select(ctx, peer, &selection) != POTR_OK || selection.disconnected)
+    if (is_group)
+    {
+        /* GROUP は、送出番号を自局のセッションで 1 つにし、鍵は相手ごとに替える。 */
+        tx_session = &ctx->tx_session;
+        group_peer = peer;
+
+        /* RAW GROUP は相手の全経路 (自局で開いている経路) へ送る。 */
+        memset(&selection, 0, sizeof(selection));
+        selection.data_paths = UINT8_MAX;
+        selection.selected_paths = UINT8_MAX;
+    }
+    else if (potr_internal_path_group_select(ctx, peer, &selection) != POTR_OK || selection.disconnected)
     {
         cplat_local_lock_unlock(peer->send_window_mutex);
         return;
@@ -914,12 +956,14 @@ static void udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context
         {
             int results[POTR_SEND_BATCH_MAX_PACKETS];
 
-            if ((selection.data_paths & (uint8_t)(1U << i)) == 0U || endpoint_is_unset(&peer->dest_addr[i]))
+            if ((selection.data_paths & (uint8_t)(1U << i)) == 0U || endpoint_is_unset(&peer->dest_addr[i]) ||
+                potr_internal_udp_path_is_open(ctx, i) == 0)
             {
                 continue;
             }
 
-            if (udp_send_path(ctx, &peer->tx_session, i, packets, n_packets, &peer->dest_addr[i], results) != POTR_OK)
+            if (udp_send_path_dest(ctx, tx_session, group_peer, i, packets, n_packets, &peer->dest_addr[i], results) !=
+                POTR_OK)
             {
                 if (piggyback_pending != 0)
                 {
@@ -992,6 +1036,8 @@ static void send_packed_peer_mode(potr_context *ctx, potr_internal_payload_elem 
     size_t stride = 0U;
     size_t n_packets = 0U;
     int n_dequeued = 1;
+    int is_group = is_group_type(ctx->service.type);
+    uint64_t target_epoch = first->peer_drop_epoch;
     int peer_exists;
 
     /*
@@ -1000,7 +1046,11 @@ static void send_packed_peer_mode(potr_context *ctx, potr_internal_payload_elem 
      * 同じスロットのウィンドウと mutex は破棄または別ピアへ再利用されるためである。
      */
     cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
-    peer_exists = (potr_internal_peer_find_by_id(ctx, target_peer_id) != NULL);
+
+    {
+        potr_internal_peer_context *found = potr_internal_peer_find_by_id(ctx, target_peer_id);
+        peer_exists = (found != NULL && (!is_group || found->send_drop_epoch == target_epoch));
+    }
     cplat_local_lock_unlock(ctx->peers_mutex);
 
     if (!peer_exists)
@@ -1033,13 +1083,14 @@ static void send_packed_peer_mode(potr_context *ctx, potr_internal_payload_elem 
 
             if (!(cur.flags & POTR_FLAG_MORE_FRAG))
             {
-                pack_queued_entries(ctx, &target_peer_id, packed_buf, &packed_size, &n_dequeued);
+                pack_queued_entries(ctx, first, packed_buf, &packed_size, &n_dequeued);
             }
 
             payload_lens[n_packets++] = packed_size;
 
             if (n_packets >= batch_cap || potr_internal_send_queue_peek(&ctx->send_queue, &next) != POTR_OK ||
-                next.peer_id != target_peer_id || potr_internal_send_queue_try_pop(&ctx->send_queue, &cur) != POTR_OK)
+                next.peer_id != target_peer_id || (is_group && next.peer_drop_epoch != target_epoch) ||
+                potr_internal_send_queue_try_pop(&ctx->send_queue, &cur) != POTR_OK)
             {
                 break;
             }
@@ -1057,7 +1108,7 @@ static void send_packed_peer_mode(potr_context *ctx, potr_internal_payload_elem 
         /* 同一ピア宛の追加エントリを即時パッキングする (pack_wait なし)。 */
         if (!(first->flags & POTR_FLAG_MORE_FRAG))
         {
-            pack_queued_entries(ctx, &target_peer_id, packed_buf, &packed_size, &n_dequeued);
+            pack_queued_entries(ctx, first, packed_buf, &packed_size, &n_dequeued);
         }
 
         payload_lens[n_packets++] = packed_size;
@@ -1072,12 +1123,34 @@ static void send_packed_peer_mode(potr_context *ctx, potr_internal_payload_elem 
     peer = potr_internal_peer_find_by_id(ctx, target_peer_id);
     if (peer != NULL)
     {
-        udp_flush_packets_peer(ctx, peer, payload_base, stride, payload_lens, n_packets);
+        int can_send = 1;
 
-        if (cplat_atomic_load_i32(&peer->tx_session.exhausted, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
+        if (is_group)
         {
-            thread_recv_disconnect_peer_all_paths(ctx, peer);
-            potr_internal_peer_free(ctx, peer);
+            cplat_monotonic_time now = {0, 0};
+            (void)cplat_monotonic_time_now(&now);
+
+            if (peer->send_drop_epoch != target_epoch || potr_internal_peer_group_explicit_disconnected(peer, now) != 0)
+            {
+                can_send = 0;
+            }
+            else if (ctx->service.auth == POTR_AUTH_CERT)
+            {
+                cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
+                can_send = peer->certificate.established;
+                cplat_local_lock_unlock(ctx->certificate_mutex);
+            }
+        }
+
+        if (can_send != 0)
+        {
+            udp_flush_packets_peer(ctx, peer, payload_base, stride, payload_lens, n_packets);
+
+            if (!is_group && cplat_atomic_load_i32(&peer->tx_session.exhausted, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
+            {
+                thread_recv_disconnect_peer_all_paths(ctx, peer);
+                potr_internal_peer_free(ctx, peer);
+            }
         }
     }
     else
@@ -1102,9 +1175,10 @@ static void send_packed_peer_mode(potr_context *ctx, potr_internal_payload_elem 
 /*
  * パッキング待ちなしで、キューの先頭から続く単体エントリ (MORE_FRAG なし) を、外側パケットの上限まで
  * packed_buf へ詰める。暗号化時は認証タグの分を空けておく。詰めたエントリ数を *n_dequeued に加算する。
- * peer_id が NULL でない場合 (N:1 モード) は、そのピア宛てのエントリだけを詰める。
+ * peer_first が NULL でない場合 (N:1 と GROUP) は、peer_first と宛先のピアと破棄の世代が同じエントリだけを詰める。
+ * 破棄の世代が違うエントリを混ぜると、外側パケットごと捨てるときに、捨てる対象でない DATA も失うためである。
  */
-static void pack_queued_entries(potr_context *ctx, const potr_peer_id *peer_id, uint8_t *packed_buf,
+static void pack_queued_entries(potr_context *ctx, const potr_internal_payload_elem *peer_first, uint8_t *packed_buf,
                                 size_t *packed_size, int *n_dequeued)
 {
     potr_internal_payload_elem next;
@@ -1114,7 +1188,8 @@ static void pack_queued_entries(potr_context *ctx, const potr_peer_id *peer_id, 
         size_t elem_size;
         size_t crypto_tag_overhead;
 
-        if (peer_id != NULL && next.peer_id != *peer_id)
+        if (peer_first != NULL &&
+            (next.peer_id != peer_first->peer_id || next.peer_drop_epoch != peer_first->peer_drop_epoch))
         {
             break;
         }

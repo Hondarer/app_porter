@@ -13,6 +13,7 @@
 
 #include <inttypes.h>
 #include <string.h>
+#include <cplat/crt/stdlib.h>
 #include <porter/porter_result.h>
 #include <porter/porter_const.h>
 #include <porter/potr_peer_table.h>
@@ -26,6 +27,10 @@
 #include "api_open_paths_udp.h"
 #include "api_open_paths_common.h"
 
+static int enumerate_local_ipv4_addrs(uint32_t **addrs_out, size_t *count_out);
+static int local_addrs_contains(const uint32_t *addrs, size_t count, uint32_t target_nbo);
+static int open_group_path_socket(potr_context *ctx, int path_idx, const potr_internal_group_member *self,
+                                  const uint32_t *local_addrs, size_t local_count, int is_open, int *rcvbuf_logged);
 static void rollback_udp_paths(potr_context *ctx);
 static int attach_udp_watch(cplat_socket sock, cplat_socket_watch **watch_out);
 static void configure_udp_receive_buffer(const cplat_socket sock, const potr_context *ctx, int *logged);
@@ -474,6 +479,354 @@ int api_open_paths_unicast_bidir_n1(potr_context *ctx)
                " (max_peers=%d src_port_filter=%u) bind dst_port=%u n_path=%d",
                ctx->service.service_id, ctx->max_peers, (unsigned)ctx->service.src_port,
                (unsigned)ctx->service.dst_port, ctx->n_path);
+
+    return POTR_OK;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int api_open_paths_unicast_raw_group(potr_context *ctx)
+{
+    const potr_internal_group_member *self;
+    uint32_t *local_addrs = NULL;
+    size_t local_count = 0U;
+    size_t m;
+    int p;
+    int bound_count = 0;
+    int max_enabled = -1;
+    int rcvbuf_logged = 0;
+    int result;
+
+    if (ctx == NULL || ctx->group_members == NULL || ctx->group_self_index < 0 ||
+        (size_t)ctx->group_self_index >= ctx->group_member_count)
+    {
+        return POTR_ERR_INVALID_CONFIG;
+    }
+
+    ctx->is_multi_peer = 1;
+    self = &ctx->group_members[ctx->group_self_index];
+
+    if (ctx->service.port == 0U)
+    {
+        return POTR_ERR_INVALID_CONFIG;
+    }
+
+    result = enumerate_local_ipv4_addrs(&local_addrs, &local_count);
+    if (result != POTR_OK)
+    {
+        return result;
+    }
+
+    ctx->group_bind_retry_pending = 0;
+
+    for (p = 0; p < (int)POTR_MAX_PATH; p++)
+    {
+        if (self->path_present[p] == 0U)
+        {
+            continue;
+        }
+
+        ctx->group_path_enabled[p] = 1U;
+
+        if (p > max_enabled)
+        {
+            max_enabled = p;
+        }
+
+        result = open_group_path_socket(ctx, p, self, local_addrs, local_count, 1, &rcvbuf_logged);
+        if (result == POTR_OK)
+        {
+            bound_count++;
+        }
+        else if (result == POTR_ERR_NOT_FOUND)
+        {
+            ctx->group_bind_retry_pending = 1;
+        }
+        else
+        {
+            cplat_free(local_addrs);
+            ctx->n_path = max_enabled + 1;
+            rollback_udp_paths(ctx);
+            return result;
+        }
+    }
+
+    cplat_free(local_addrs);
+
+    if (bound_count == 0)
+    {
+        ctx->n_path = max_enabled + 1;
+        rollback_udp_paths(ctx);
+        POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
+                   "potr_service_open: service_id=%" PRId64 " UNICAST_RAW_GROUP member_id=%u has no bindable paths",
+                   ctx->service.service_id, (unsigned)ctx->self_member_id);
+        return POTR_ERR_IO;
+    }
+
+    ctx->n_path = max_enabled + 1;
+
+    if (ctx->group_bind_retry_pending != 0)
+    {
+        cplat_monotonic_time now;
+
+        if (cplat_monotonic_time_now(&now) == CPLAT_OK && ctx->health_interval.control == POTR_TIME_CONTROL_VALUE)
+        {
+            (void)cplat_monotonic_time_add_timespan(&now, &ctx->health_interval.value, &ctx->group_next_bind_retry_at);
+        }
+    }
+
+    ctx->max_peers = (int)ctx->service.max_peers;
+    if (ctx->max_peers <= 0)
+    {
+        ctx->max_peers = (int)POTR_DEFAULT_MAX_PEERS;
+    }
+
+    result = potr_internal_peer_table_init(ctx);
+    if (result != POTR_OK)
+    {
+        rollback_udp_paths(ctx);
+        return result;
+    }
+
+    cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
+
+    for (m = 0U; m < ctx->group_member_count; m++)
+    {
+        if (ctx->group_members[m].is_range != 0 || ctx->group_members[m].member_id == ctx->self_member_id)
+        {
+            continue;
+        }
+
+        if (potr_internal_peer_create_group_fixed(ctx, &ctx->group_members[m]) == NULL)
+        {
+            cplat_local_lock_unlock(ctx->peers_mutex);
+            potr_internal_peer_table_dispose(ctx);
+            rollback_udp_paths(ctx);
+            return POTR_ERR_OUT_OF_MEMORY;
+        }
+    }
+
+    cplat_local_lock_unlock(ctx->peers_mutex);
+
+    POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
+               "potr_service_open: service_id=%" PRId64 " UNICAST_RAW_GROUP member_id=%u"
+               " port=%u max_peers=%d bound_paths=%d retry_pending=%d",
+               ctx->service.service_id, (unsigned)ctx->self_member_id, (unsigned)ctx->service.port, ctx->max_peers,
+               bound_count, ctx->group_bind_retry_pending);
+
+    return POTR_OK;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int api_group_retry_unbound_paths(potr_context *ctx, cplat_monotonic_time now)
+{
+    const potr_internal_group_member *self;
+    uint32_t *local_addrs = NULL;
+    size_t local_count = 0U;
+    int order = 0;
+    int pending = 0;
+    int bound_any = 0;
+    int rcvbuf_logged = 1;
+    int p;
+
+    if (ctx == NULL || !is_group_type(ctx->service.type) || ctx->group_bind_retry_pending == 0 ||
+        ctx->group_members == NULL || ctx->group_self_index < 0)
+    {
+        return 0;
+    }
+
+    if (cplat_monotonic_time_compare(&now, &ctx->group_next_bind_retry_at, &order) != CPLAT_OK || order < 0)
+    {
+        return 0;
+    }
+
+    if (ctx->health_interval.control == POTR_TIME_CONTROL_VALUE)
+    {
+        (void)cplat_monotonic_time_add_timespan(&now, &ctx->health_interval.value, &ctx->group_next_bind_retry_at);
+    }
+
+    if (enumerate_local_ipv4_addrs(&local_addrs, &local_count) != POTR_OK)
+    {
+        return 0;
+    }
+
+    self = &ctx->group_members[ctx->group_self_index];
+
+    for (p = 0; p < ctx->n_path && p < (int)POTR_MAX_PATH; p++)
+    {
+        int rc;
+
+        if (ctx->group_path_enabled[p] == 0U || ctx->sock[p] != CPLAT_INVALID_SOCKET)
+        {
+            continue;
+        }
+
+        rc = open_group_path_socket(ctx, p, self, local_addrs, local_count, 0, &rcvbuf_logged);
+        if (rc == POTR_OK)
+        {
+            bound_any = 1;
+        }
+        else
+        {
+            pending = 1;
+        }
+    }
+
+    cplat_free(local_addrs);
+    ctx->group_bind_retry_pending = pending;
+
+    return bound_any;
+}
+
+static int enumerate_local_ipv4_addrs(uint32_t **addrs_out, size_t *count_out)
+{
+    size_t count = 0U;
+    uint32_t *addrs = NULL;
+    int rc;
+
+    *addrs_out = NULL;
+    *count_out = 0U;
+
+    rc = cplat_net_local_ipv4_addresses(NULL, 0U, &count);
+    if (rc != CPLAT_OK)
+    {
+        return POTR_ERR_IO;
+    }
+
+    if (count == 0U)
+    {
+        return POTR_OK;
+    }
+
+    for (;;)
+    {
+        size_t actual = 0U;
+
+        addrs = (uint32_t *)cplat_malloc(count * sizeof(uint32_t));
+        if (addrs == NULL)
+        {
+            return POTR_ERR_OUT_OF_MEMORY;
+        }
+
+        rc = cplat_net_local_ipv4_addresses(addrs, count, &actual);
+        if (rc == CPLAT_OK)
+        {
+            *addrs_out = addrs;
+            *count_out = actual;
+            return POTR_OK;
+        }
+
+        cplat_free(addrs);
+        addrs = NULL;
+
+        if (rc == CPLAT_ERR_BUFFER_TOO_SMALL && actual > count)
+        {
+            count = actual;
+            continue;
+        }
+
+        return POTR_ERR_IO;
+    }
+}
+
+static int local_addrs_contains(const uint32_t *addrs, size_t count, uint32_t target_nbo)
+{
+    size_t i;
+
+    for (i = 0U; i < count; i++)
+    {
+        if (addrs[i] == target_nbo)
+        {
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+static int open_group_path_socket(potr_context *ctx, int path_idx, const potr_internal_group_member *self,
+                                  const uint32_t *local_addrs, size_t local_count, int is_open, int *rcvbuf_logged)
+{
+    uint32_t bind_ip = 0U;
+    cplat_socket sock = CPLAT_INVALID_SOCKET;
+    cplat_socket_watch *watch = NULL;
+    int rc;
+
+    if (ctx->group_has_bind_addr[path_idx] != 0U)
+    {
+        if (!local_addrs_contains(local_addrs, local_count, ctx->group_bind_addr[path_idx]))
+        {
+            char ip_str[CPLAT_IPV4_ADDR_TEXT_SIZE];
+            (void)cplat_ipv4_to_string(ctx->group_bind_addr[path_idx], ip_str, sizeof(ip_str), NULL);
+            POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                       "group_bind: service_id=%" PRId64
+                       " member_id=%u path=%d addr=%s not assigned locally, will retry",
+                       ctx->service.service_id, (unsigned)ctx->self_member_id, path_idx, ip_str);
+            return POTR_ERR_NOT_FOUND;
+        }
+
+        bind_ip = ctx->group_bind_addr[path_idx];
+    }
+    else
+    {
+        size_t i;
+        size_t match_count = 0U;
+
+        for (i = 0U; i < local_count; i++)
+        {
+            if (potr_internal_ipv4_range_contains(&self->path_range[path_idx], local_addrs[i]) != 0)
+            {
+                match_count++;
+                bind_ip = local_addrs[i];
+            }
+        }
+
+        if (match_count == 0U)
+        {
+            POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                       "group_bind: service_id=%" PRId64
+                       " member_id=%u path=%d no local address matches roster, will retry",
+                       ctx->service.service_id, (unsigned)ctx->self_member_id, path_idx);
+            return POTR_ERR_NOT_FOUND;
+        }
+
+        if (match_count > 1U)
+        {
+            POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
+                       "group_bind: service_id=%" PRId64
+                       " member_id=%u path=%d multiple local addresses (%zu) match range",
+                       ctx->service.service_id, (unsigned)ctx->self_member_id, path_idx, match_count);
+
+            /* 開いた後の再試行では、アドレスが 1 つに決まるまで経路を開かずに試し続ける。 */
+            if (is_open)
+            {
+                return POTR_ERR_INVALID_CONFIG;
+            }
+
+            return POTR_ERR_NOT_FOUND;
+        }
+    }
+
+    rc = open_socket_unicast(ctx, bind_ip, ctx->service.port, rcvbuf_logged, &sock, &watch);
+    if (rc != POTR_OK)
+    {
+        return rc;
+    }
+
+    if (ctx->udp_send_mutex[path_idx] != NULL)
+    {
+        cplat_local_lock_lock(ctx->udp_send_mutex[path_idx], cplat_timespan_infinity());
+    }
+
+    ctx->sock[path_idx] = sock;
+    ctx->udp_watch[path_idx] = watch;
+    ctx->group_local_addr[path_idx] = bind_ip;
+
+    if (ctx->udp_send_mutex[path_idx] != NULL)
+    {
+        cplat_local_lock_unlock(ctx->udp_send_mutex[path_idx]);
+    }
 
     return POTR_OK;
 }

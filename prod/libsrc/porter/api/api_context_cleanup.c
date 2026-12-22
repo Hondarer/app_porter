@@ -181,6 +181,22 @@ void api_context_dispose_resources(potr_context *ctx)
     ctx->send_wire_buf = NULL;
     cplat_secure_zero(ctx->service.encrypt_key, sizeof(ctx->service.encrypt_key));
     potr_internal_certificate_dispose(ctx);
+
+    if (ctx->group_members != NULL)
+    {
+        size_t m;
+
+        for (m = 0U; m < ctx->group_member_count; m++)
+        {
+            cplat_free(ctx->group_members[m].cert_name);
+            ctx->group_members[m].cert_name = NULL;
+        }
+
+        cplat_free(ctx->group_members);
+        ctx->group_members = NULL;
+        ctx->group_member_count = 0U;
+    }
+
     potr_internal_callback_mutex_dispose(ctx);
 }
 

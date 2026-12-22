@@ -92,6 +92,8 @@ static int open_service_impl(const potr_global_config *global, const potr_servic
                              uint32_t member_id, const char *const *bind_addrs, size_t bind_addr_count,
                              potr_recv_fn callback, potr_context **handle, const char *trace_config_path,
                              int check_config);
+static int copy_group_roster_and_bind(potr_context *ctx, const potr_service_def *service, uint32_t member_id,
+                                      const char *const *bind_addrs, size_t bind_addr_count);
 
 /* Doxygen コメントは、宣言に記載 */
 
@@ -565,7 +567,8 @@ static int open_service_impl(const potr_global_config *global, const potr_servic
     }
     if (result == POTR_OK && check_config != 0)
     {
-        if (ctx->service.type < POTR_TYPE_UNICAST_RAW || ctx->service.type > POTR_TYPE_TCP_BIDIR)
+        if ((ctx->service.type < POTR_TYPE_UNICAST_RAW || ctx->service.type > POTR_TYPE_TCP_BIDIR) &&
+            !is_group_type(ctx->service.type))
         {
             result = POTR_ERR_UNSUPPORTED;
         }
@@ -573,8 +576,13 @@ static int open_service_impl(const potr_global_config *global, const potr_servic
         {
             potr_internal_config_reporter reporter;
             potr_internal_config_reporter_init(&reporter, "(direct)", NULL, NULL, 1);
-            result = potr_internal_config_check_all(&ctx->global, &ctx->service, role, &reporter);
+            result = potr_internal_config_check_all(&ctx->global, &ctx->service, role, member_id, &reporter);
         }
+    }
+
+    if (result == POTR_OK && is_group_type(ctx->service.type))
+    {
+        result = copy_group_roster_and_bind(ctx, service, member_id, bind_addrs, bind_addr_count);
     }
 
     if (result == POTR_OK)
@@ -615,6 +623,11 @@ static int open_service_impl(const potr_global_config *global, const potr_servic
     }
 
     result = potr_internal_certificate_initialize(ctx, service);
+
+    /* 借用ポインターは open 復帰後に無効になるため、ここでクリアする。 */
+    ctx->service.members = NULL;
+    ctx->service.member_count = 0U;
+
     if (result != POTR_OK)
     {
         ctx_cleanup(ctx);
@@ -655,6 +668,20 @@ static int open_service_impl(const potr_global_config *global, const potr_servic
                    ctx->service.service_id);
         ctx_cleanup(ctx);
         return POTR_ERR_UNKNOWN;
+    }
+
+    if (is_group_type(ctx->service.type) && ctx->peers != NULL)
+    {
+        int pi;
+
+        for (pi = 0; pi < ctx->max_peers; pi++)
+        {
+            if (ctx->peers[pi].active)
+            {
+                ctx->peers[pi].session_id = ctx->session_id;
+                ctx->peers[pi].session_ts = ctx->session_ts;
+            }
+        }
     }
 
     if (cplat_monotonic_time_now(&ctx->started_at) != CPLAT_OK)
@@ -759,6 +786,111 @@ static int open_service_impl(const potr_global_config *global, const potr_servic
     }
 
     *handle = public_handle;
+
+    return POTR_OK;
+}
+
+static int copy_group_roster_and_bind(potr_context *ctx, const potr_service_def *service, uint32_t member_id,
+                                      const char *const *bind_addrs, size_t bind_addr_count)
+{
+    uint32_t eff_max_peers = service->max_peers;
+    size_t i;
+    size_t p;
+    int ret;
+
+    if (eff_max_peers == 0U)
+    {
+        eff_max_peers = (uint32_t)POTR_DEFAULT_MAX_PEERS;
+    }
+
+    ret = potr_internal_roster_validate(service, member_id, is_group_requiring_fixed_member(service->type),
+                                        eff_max_peers);
+    if (ret != POTR_OK)
+    {
+        return ret;
+    }
+
+    if (potr_internal_roster_find_member(service, member_id) == NULL)
+    {
+        return POTR_ERR_INVALID_CONFIG;
+    }
+
+    ctx->group_members =
+        (potr_internal_group_member *)cplat_calloc(service->member_count, sizeof(potr_internal_group_member));
+    if (ctx->group_members == NULL)
+    {
+        return POTR_ERR_OUT_OF_MEMORY;
+    }
+
+    ctx->group_member_count = service->member_count;
+    ctx->group_self_index = -1;
+    ctx->self_member_id = member_id;
+
+    for (i = 0U; i < service->member_count; i++)
+    {
+        const potr_member_def *src = &service->members[i];
+        potr_internal_group_member *dst = &ctx->group_members[i];
+
+        dst->member_id = src->member_id;
+
+        if (src->member_id == member_id)
+        {
+            ctx->group_self_index = (int)i;
+        }
+
+        for (p = 0U; p < (size_t)POTR_MAX_PATH; p++)
+        {
+            if (src->addr[p] == NULL || src->addr[p][0] == '\0')
+            {
+                continue;
+            }
+
+            if (potr_internal_ipv4_range_parse(src->addr[p], &dst->path_range[p]) != POTR_OK)
+            {
+                return POTR_ERR_INVALID_CONFIG;
+            }
+
+            dst->path_present[p] = 1U;
+
+            if (dst->path_range[p].is_range != 0U)
+            {
+                dst->is_range = 1;
+            }
+        }
+
+        if (src->cert_name != NULL && src->cert_name[0] != '\0')
+        {
+            size_t len = strlen(src->cert_name);
+            dst->cert_name = (char *)cplat_malloc(len + 1U);
+            if (dst->cert_name == NULL)
+            {
+                return POTR_ERR_OUT_OF_MEMORY;
+            }
+
+            memcpy(dst->cert_name, src->cert_name, len + 1U);
+        }
+    }
+
+    if (bind_addrs != NULL)
+    {
+        for (i = 0U; i < bind_addr_count; i++)
+        {
+            uint32_t addr_nbo = 0U;
+
+            if (bind_addrs[i] == NULL || bind_addrs[i][0] == '\0')
+            {
+                continue;
+            }
+
+            if (cplat_ipv4_parse(bind_addrs[i], &addr_nbo) != CPLAT_OK)
+            {
+                return POTR_ERR_INVALID_ARGUMENT;
+            }
+
+            ctx->group_has_bind_addr[i] = 1U;
+            ctx->group_bind_addr[i] = addr_nbo;
+        }
+    }
 
     return POTR_OK;
 }

@@ -47,6 +47,7 @@ Table: porter 通信参加者の役割定義
 |---|---|
 | SENDER | `potr_service_send()` でデータを送出します。ヘルス チェック PING を送信します。 |
 | RECEIVER | 到着したパケットをコールバックで上位層へ渡します。NACK で再送を要求します。 |
+| MEMBER | GROUP (`unicast_raw_group`) の参加者です。共通の `port` と名簿 `members` を共有し、1 ハンドルで相互に送受信します。 |
 
 1:1 (ユニキャスト) 通信では送信者 1 : 受信者 1 の構成となります。  
 1:N (マルチキャスト・ブロードキャスト) 通信では送信者 1 : 受信者 N の構成となります。
@@ -782,7 +783,7 @@ Table: フロー制御を使わない場合に判定を省く条件
 証明書方式では、OS 差異のない OpenSSL を porter が直接呼び出して X.509 証明書の検証とハンドシェイクを行います。OpenSSL を呼び出す処理は porter 内部の 1 つのモジュールに集約し、内部ヘッダーには OpenSSL の型を出しません。
 
 - UDP の全通信種別では DTLS 1.2、TCP (`tcp`、`tcp_bidir`) では TLS 1.3 を使用し、OpenSSL のメモリ BIO を使って生成したバイト列を `POTR_FLAG_HANDSHAKE` パケットのペイロードとして送受信します。
-- 暗号の組は ECDHE と AES-256-GCM に限定して前方秘匿性を確保し、両端が互いの証明書を検証します (`ca_file` + `peer_names` + 任意 `crl_file`、または `pinned_certs`)。
+- 暗号の組は ECDHE と AES-256-GCM に限定して前方秘匿性を確保し、両端が互いの証明書を検証します (`ca_file` + `peer_names` + 任意 `crl_file`、または `pinned_certs`)。`unicast_raw_group` でメンバーに `cert_name` がある場合は、どちらの検証を満たしたときも証明書の名前を照合し、一致しなければ拒否します。
 - ハンドシェイク完了後、RFC 5705 (DTLS 1.2) / RFC 8446 7.5 節 (TLS 1.3) の鍵導出機能 (ラベル `EXPORTER-porter-v2`、文脈に両端のセッション識別子) で 64 バイトを導出し、方向ごとの 32 バイトの鍵に分割します。以後のデータ保護には cplat の AES-256-GCM API を使用します。
 - 一対多 (`multicast`、`broadcast`) では、受信者が送信者のユニキャスト アドレスとポートへハンドシェイクを行い、送信者はセッションごとに生成した 32 バイトのグループ鍵を受信者用の鍵で暗号化して `POTR_FLAG_KEY` で配布します。
 

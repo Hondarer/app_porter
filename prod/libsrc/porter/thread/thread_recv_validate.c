@@ -113,9 +113,9 @@ int thread_recv_authenticate_packet(potr_context *ctx, potr_packet *pkt, const u
         }
         else
         {
-            ret = potr_internal_cert_derive_session_key(base_secret, pkt->service_id, pkt->member_id,
-                                                        pkt->session_tv_sec, pkt->session_tv_nsec, pkt->session_id,
-                                                        POTR_INTERNAL_PSK_DEST_UNICAST, 0U, generation, derived_key);
+            ret = potr_internal_cert_derive_session_key(
+                base_secret, pkt->service_id, pkt->member_id, pkt->session_tv_sec, pkt->session_tv_nsec,
+                pkt->session_id, POTR_INTERNAL_PSK_DEST_UNICAST, ctx->self_member_id, generation, derived_key);
         }
 
         cplat_secure_zero(base_secret, sizeof(base_secret));
@@ -149,7 +149,7 @@ int thread_recv_authenticate_packet(potr_context *ctx, potr_packet *pkt, const u
 
         ret = potr_internal_psk_derive_session_key(ctx->service.encrypt_key, pkt->service_id, pkt->member_id,
                                                    pkt->session_tv_sec, pkt->session_tv_nsec, pkt->session_id,
-                                                   dest_kind, 0U, generation, derived_key);
+                                                   dest_kind, ctx->self_member_id, generation, derived_key);
         if (ret != POTR_OK)
         {
             cplat_secure_zero(derived_key, sizeof(derived_key));
@@ -249,6 +249,12 @@ int thread_recv_check_src_addr(const potr_context *ctx, const cplat_ipv4_endpoin
      */
     if (ctx->is_multi_peer)
     {
+        if (is_group_type(ctx->service.type))
+        {
+            /* GROUP の送信元照合は potr_recv_thread.c の roster 検査で行う。 */
+            return 1;
+        }
+
         if (ctx->service.src_port != 0)
         {
             /* sender->port はネットワーク バイト オーダーである。 */
@@ -375,7 +381,8 @@ static potr_internal_u128 expected_counter_for_packet(potr_context *ctx, const p
 
             session_ts_from_hdr(pkt->session_tv_sec, pkt->session_tv_nsec, &pkt_ts);
 
-            if (peer->peer_session_id == pkt->session_id && session_ts_compare(&peer->peer_session_ts, &pkt_ts) == 0)
+            if (peer->peer_session_id == pkt->session_id && session_ts_compare(&peer->peer_session_ts, &pkt_ts) == 0 &&
+                (!is_group_type(ctx->service.type) || peer->member_id == pkt->member_id))
             {
                 return potr_internal_replay_window_expected(&peer->replay_window, pkt);
             }
@@ -437,7 +444,8 @@ static potr_internal_certificate_state *find_cert_state_locked(potr_context *ctx
 
             session_ts_from_hdr(pkt->session_tv_sec, pkt->session_tv_nsec, &pkt_ts);
 
-            if (peer->peer_session_id == pkt->session_id && session_ts_compare(&peer->peer_session_ts, &pkt_ts) == 0)
+            if (peer->peer_session_id == pkt->session_id && session_ts_compare(&peer->peer_session_ts, &pkt_ts) == 0 &&
+                (!is_group_type(ctx->service.type) || peer->member_id == pkt->member_id))
             {
                 return &peer->certificate;
             }

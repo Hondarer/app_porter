@@ -253,8 +253,15 @@ static void fill_identity(const potr_packet *packet, uint16_t wire_flags, potr_i
     record->session_utc_nsec = packet->session_tv_nsec;
     record->seq_num = packet->seq_num;
     record->tx_counter = packet->tx_counter;
+    record->tx_counter_high = packet->tx_counter_high;
     record->valid_fields |= (uint16_t)(POTR_TRACE_RECORD_VALID_PACKET_FLAGS | POTR_TRACE_RECORD_VALID_SESSION |
                                        POTR_TRACE_RECORD_VALID_SEQ_NUM | POTR_TRACE_RECORD_VALID_TX_COUNTER);
+
+    if (packet->member_id != 0U)
+    {
+        record->member_id = packet->member_id;
+        record->valid_fields |= POTR_TRACE_RECORD_VALID_MEMBER;
+    }
 }
 
 /* Doxygen コメントは、宣言に記載 */

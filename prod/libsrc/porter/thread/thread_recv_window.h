@@ -27,9 +27,10 @@
  *  @return         双方向 UDP の経路受信状態が変化した場合は 1、それ以外は 0 を返します。
  *  @note           再送と順序整列の入口です。NACK 送出、RAW リセット、ウィンドウ取り出しを内部で完結します。
  *                  呼び出し側は同一スロットへの並行更新を避けてください。
- *                  N:1 では peers_mutex 保護下で呼び出してください。pending FIN の目標通番に到達すると
- *                  peer とその受信ウィンドウを解放するため、関数からの復帰後は slot の peer 固有メンバーを参照できません。
- *                  peer が解放された場合の戻り値は 0 です。
+ *                  RAW は、受信ウィンドウより前の通番を、複製または遅れて届いたパケットとして捨てます。
+ *                  N:1 と GROUP では peers_mutex 保護下で呼び出してください。pending FIN の目標通番に到達すると
+ *                  peer の受信ウィンドウを解放するため (N:1 と GROUP の範囲の端局では peer も解放します)、
+ *                  関数からの復帰後は slot の peer 固有メンバーを参照できません。この場合の戻り値は 0 です。
  */
 int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *pkt, int path_idx);
 
@@ -70,13 +71,18 @@ void thread_recv_window_on_nack(thread_recv_slot *slot, const potr_packet *pkt);
  *  @param[in]      pkt             受信した PING。NULL は許可しません。
  *  @note           ヘルス チェック状態の更新や経路イベント発行は呼び出し側が行います。
  *                  N:1 は先頭欠番だけを即時 NACK します。所有権は移動しません。
+ *                  GROUP では、RAW リセットで pending FIN の目標通番に到達すると FIN を発火するため、
+ *                  関数からの復帰後は slot の peer 固有メンバーを参照できません。
  */
 void thread_recv_window_scan_ping_gap(thread_recv_slot *slot, const potr_packet *pkt);
 
 /**
- *  @brief          poll タイムアウト時に、リオーダー待機の期限切れを処理します。
+ *  @brief          リオーダー待機の期限切れを処理します。
  *  @param[in,out]  slot            構成済みの受信状態ビュー。NULL は許可しません。
  *  @note           待機中でなければ何もしません。N:1 はリオーダー待機を開始しないため通常は到達しません。
+ *                  GROUP では peers_mutex 保護下で呼び出してください。切断を通知し、次の有効な受信の通番から
+ *                  受信を再開します。pending FIN があれば、欠番による切断ではなく FIN を発火します。
+ *                  発火した場合は、関数からの復帰後に slot の peer 固有メンバーを参照できません。
  *                  所有権は移動しません。
  */
 void thread_recv_window_check_reorder_timeout(thread_recv_slot *slot);

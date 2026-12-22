@@ -102,6 +102,14 @@ extern "C"
     void potr_internal_auth_session_dispose(potr_internal_auth_session *session);
 
     /**
+ *  @brief          セッション個別に期待する証明書名 (SAN の DNS 名または URI) を設定します。
+ *  @param[in,out]  session 対象の認証セッション。NULL は不可です。
+ *  @param[in]      name    期待する証明書名。NULL または空文字列の場合は解除します。
+ *  @return         POTR_OK、POTR_ERR_INVALID_ARGUMENT、または POTR_ERR_OUT_OF_MEMORY。
+ */
+    int potr_internal_auth_session_set_expected_peer_name(potr_internal_auth_session *session, const char *name);
+
+    /**
  *  @brief          受信バイト列を入力して相互認証を進めます。
  *  @param[in]      session 操作する session。NULL は不可です。同時操作は不可です。
  *  @param[in]      in 受信データ。in_size が 0 の場合は NULL を許可します。開始時は NULL を渡します。

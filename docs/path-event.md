@@ -25,7 +25,7 @@ Table: パスイベント通知時の potr_recv_fn 引数の意味
 
 | 引数 | 意味 |
 |---|---|
-| `peer_id` | N:1 モードでは対象 peer の ID。1:1 モードでは `POTR_PEER_NA` |
+| `peer_id` | N:1 モードおよび GROUP (`unicast_raw_group`) では対象 peer の ID。1:1 モードでは `POTR_PEER_NA` |
 | `data` | `const int[POTR_MAX_PATH]` の path 論理接続状態スナップショット |
 | `size` | 状態が変化した path index |
 
@@ -68,6 +68,12 @@ path logical の定義は通信種別で異なります。
 - service 全体が継続不能になった場合は、現在 1 の path をすべて 0 にします。
 
 片方向通信の受信側では「その path で有効な受信が継続していること」自体が path logical です。なお、片方向の送信者は受信報告から得た経路状態を優先グループの選択にのみ使用し、`POTR_EVENT_PATH_*` イベントとしては通知しません。
+
+### type 11 (UNICAST_RAW_GROUP)
+
+- その path で対象ピアからの有効な `PING` または `DATA` を受理すると 1 になります (往復確認は待ちません)。
+- その path の受信タイムアウト、FIN、個別切断、または RAW の欠番・受信ウィンドウ満杯による切断で 0 になります。
+- この判定は peer 単位で持ち、別のピアの通信や経路状態へ影響しません。
 
 ### type 7-8
 

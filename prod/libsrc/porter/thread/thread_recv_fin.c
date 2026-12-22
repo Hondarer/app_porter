@@ -18,8 +18,14 @@
 #include <porter/porter_result.h>
 #include <porter/protocol/packet.h>
 #include <porter/protocol/window.h>
+#include <porter/potr_context.h>
+#include <porter/potr_peer_table.h>
+#include <porter/infra/potr_send_queue.h>
 #include <porter/infra/potr_tcp_control.h>
 #include <porter/infra/potr_trace.h>
+#include <porter/security/certificate.h>
+#include <cplat/clock/monotonic_time.h>
+#include <cplat/sync/atomic.h>
 #include <cplat/sync/sync.h>
 
 #include "thread_recv_fin.h"
@@ -27,6 +33,7 @@
 
 static int recv_window_reached_fin_target(uint32_t next_seq, uint32_t fin_target_seq);
 static int fin_packet_has_target(const potr_packet *pkt);
+static void finish_group_peer(potr_context *ctx, potr_internal_peer_context *peer);
 static int send_tcp_fin_ack(potr_context *ctx, uint32_t fin_target_seq);
 
 /* Doxygen コメントは、宣言に記載 */
@@ -70,7 +77,7 @@ void thread_recv_fin_fire(thread_recv_slot *slot, uint32_t fin_target_seq)
 {
     potr_context *ctx = slot->ctx;
 
-    /* N:1 モードでは全経路切断後にピアを解放する。 */
+    /* N:1 と GROUP では、全経路の切断を通知した後にピアを後始末する。 */
     if (slot->peer != NULL)
     {
         potr_internal_peer_context *peer = slot->peer;
@@ -78,9 +85,17 @@ void thread_recv_fin_fire(thread_recv_slot *slot, uint32_t fin_target_seq)
         thread_recv_disconnect_peer_all_paths(ctx, slot->peer);
         *slot->pending_fin = 0;
         *slot->fin_target_seq = 0;
-        potr_internal_peer_free(ctx, peer);
 
-        /* 呼び出し元が解放済み peer を参照しないよう、slot に解放済みを記録する。 */
+        if (is_group_type(ctx->service.type))
+        {
+            finish_group_peer(ctx, peer);
+        }
+        else
+        {
+            potr_internal_peer_free(ctx, peer);
+        }
+
+        /* 呼び出し元が後始末を終えた peer を参照しないよう、slot に記録する。 */
         slot->peer = NULL;
         return;
     }
@@ -161,6 +176,45 @@ static int recv_window_reached_fin_target(uint32_t next_seq, uint32_t fin_target
 static int fin_packet_has_target(const potr_packet *pkt)
 {
     return (pkt->flags & POTR_FLAG_FIN_TARGET_VALID) != 0;
+}
+
+/*
+ * FIN を受けた GROUP の相手について、未送信の DATA を捨て、セッションを記録して受信の状態を解放する。
+ * 固定の相手はピアと peer_id を残し、範囲の端局はピアを解放する。
+ */
+static void finish_group_peer(potr_context *ctx, potr_internal_peer_context *peer)
+{
+    cplat_monotonic_time now;
+
+    if (cplat_monotonic_time_now(&now) != CPLAT_OK)
+    {
+        cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
+        potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
+        return;
+    }
+
+    fill_path_ping_state(peer->path_ping_state, POTR_PING_STATE_UNDEFINED, POTR_MAX_PATH);
+    memset((void *)peer->remote_path_ping_state, 0, sizeof(peer->remote_path_ping_state));
+    peer->send_drop_epoch++;
+
+    if (peer->is_fixed == 0)
+    {
+        potr_internal_group_record_released_session(ctx, POTR_INTERNAL_RELEASED_CLOSED, peer->member_id,
+                                                    peer->peer_session_id, &peer->peer_session_ts,
+                                                    peer->replay_window.highest, now);
+        potr_internal_peer_free(ctx, peer);
+        return;
+    }
+
+    potr_internal_group_mark_fixed_released(ctx, peer, 0, now);
+    potr_internal_peer_release_recv_state(peer);
+
+    if (ctx->service.auth == POTR_AUTH_CERT)
+    {
+        cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
+        potr_internal_certificate_state_dispose(&peer->certificate);
+        cplat_local_lock_unlock(ctx->certificate_mutex);
+    }
 }
 
 /*

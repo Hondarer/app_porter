@@ -45,6 +45,8 @@ int api_open_paths_by_type(potr_context *ctx, potr_role role)
         return api_open_paths_unicast_bidir(ctx, role);
     case POTR_TYPE_UNICAST_BIDIR_N1:
         return api_open_paths_unicast_bidir_n1(ctx);
+    case POTR_TYPE_UNICAST_RAW_GROUP:
+        return api_open_paths_unicast_raw_group(ctx);
     case POTR_TYPE_TCP:
     case POTR_TYPE_TCP_BIDIR:
         return api_open_paths_tcp(ctx, role);
@@ -141,7 +143,8 @@ int api_setup_dest_addr(potr_context *ctx, potr_role role)
 
     case POTR_TYPE_TCP:
     case POTR_TYPE_TCP_BIDIR:
-        /* TCP 接続ソケットは connect スレッドが管理するため、dest_addr の設定は不要である。 */
+    case POTR_TYPE_UNICAST_RAW_GROUP:
+        /* TCP は connect スレッド、GROUP はピア表が宛先を管理するため dest_addr の設定は不要である。 */
         break;
     case POTR_TYPE_UNICAST_RAW:
     case POTR_TYPE_MULTICAST_RAW:

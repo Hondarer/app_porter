@@ -156,6 +156,8 @@ Table: FIN 順序制御のエッジ ケースと解消パス
 | 欠番 DATA が後着 | `potr_internal_window_recv_push()` → `slot_drain_recv_window()` 末尾で `pending_fin` 解消 |
 | UDP で送信側が NACK に REJECT で応答 | `thread_recv_fin_fire()` で FIN を直ちに発火して解消 |
 | `reorder_timeout` タイムアウト | NACK を再送し、REJECT またはヘルス チェックで解消 |
+| `unicast_raw_group` で、保留中の FIN が待つ DATA が届かない | 欠番を検出して待機中の場合は `reorder_timeout`、欠番を検出していない場合 (末尾の DATA の欠落など) は `health_timeout` の経過で、`thread_recv_fin_fire()` により FIN として終える。期限切れではなく FIN のセッションとして記録する |
+| `unicast_raw_group` で、受信ウィンドウの基点が決まる前に FIN が届いた | 待つ対象の DATA が分からないため、保留せずに FIN として終える |
 | TCP close wait 中に FIN_ACK 未着 | `tcp_close_timeout` 超過で強制 close、`potr_service_close()` は `POTR_ERR_TIMEOUT` |
 | `send_window.next_seq` が wrap して 0 | `FIN_TARGET_VALID` の有無で no-data FIN と区別するため問題なし |
 
@@ -168,6 +170,7 @@ Table: 通信種別別の FIN および FIN_ACK 対応状況
 | unicast / multicast / broadcast / raw | ○ | × | 従来どおり FIN pending だけで順序保証 |
 | unicast_bidir 1:1 | ○ | × | UDP 系として動作 |
 | unicast_bidir_n1 | ○ | × | `potr_internal_peer_context` ごとに pending FIN を管理 |
+| unicast_raw_group (type 11) | ○ | × | 目標通番までの DATA が届いていなければ FIN を相手ごとに保留し、残りの DATA を配信してから切断する。欠番の待機期限または監視の期限を過ぎた場合は、残りを待たずに FIN として終える。固定の相手は `peer_id` を維持して記録し、範囲の端局は解放して `FIN` / `EXPLICIT` 記録を残す。個別切断した相手には記録がある間、送信・PING・DTLS 開始を行わない |
 | tcp (type 9) | ○ | ○ | `potr_service_close()` が FIN_ACK を待機 |
 | tcp_bidir (type 10) | ○ | ○ | 同上 |
 

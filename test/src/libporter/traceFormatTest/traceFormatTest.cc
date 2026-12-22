@@ -91,12 +91,12 @@ TEST_F(TraceFormatTest, PacketPrefix_HasVersionedRecordHeader)
     std::memset(out, 0xEE, sizeof(out));
     std::memset(&record, 0, sizeof(record));
     std::memset(&info, 0, sizeof(info));
-    // [状態] - 送信、経路 2、結果 1、再送の印、全項目が有効、本文 100 バイトの観測内容を用意する。
+    // [状態] - 送信、経路 2、結果 1、再送の印、全項目が有効、メンバー ID 7、本文 100 バイトの観測内容を用意する。
     record.direction = POTR_TRACE_DIRECTION_SEND;
     record.path_index = 2U;
     record.result = POTR_TRACE_RESULT_SEND_FAILED;
     record.record_flags = POTR_TRACE_RECORD_FLAG_RETRANSMIT;
-    record.valid_fields = 0x001FU;
+    record.valid_fields = 0x003FU;
     record.packet_flags = 0x1234U;
     record.peer_port = 5001U;
     record.peer_ipv4[0] = 192U;
@@ -109,6 +109,8 @@ TEST_F(TraceFormatTest, PacketPrefix_HasVersionedRecordHeader)
     record.session_utc_sec = 1700000000;
     record.session_utc_nsec = 123;
     record.tx_counter = 0x0102030405060708ULL;
+    record.tx_counter_high = 0x1A2B3C4DU;
+    record.member_id = 7U;
     record.body_size = 100U;
     // [状態] - サービス ID 1031、通信種別 3、UTC 2 秒 + 5 ナノ秒、単調時計 9 秒 + 7 ナノ秒、保存する本文 10 バイトを用意する。
     info.service_id = 1031;
@@ -129,23 +131,23 @@ TEST_F(TraceFormatTest, PacketPrefix_HasVersionedRecordHeader)
 
     // Assert
     const uint8_t *header = out + POTR_TRACE_FORMAT_BLOCK_HEAD_SIZE;
-    EXPECT_EQ(148U, block_size);    // [確認_正常系] - ブロックの長さが 28 + 104 + 10 + 詰め物 2 + 4 = 148 であること。
+    EXPECT_EQ(156U, block_size);    // [確認_正常系] - ブロックの長さが 28 + 112 + 10 + 詰め物 2 + 4 = 156 であること。
     EXPECT_EQ(6U, le32(out));       // [確認_正常系] - ブロック種別が Enhanced Packet Block (6) であること。
-    EXPECT_EQ(148U, le32(out + 4)); // [確認_正常系] - ブロックの先頭の長さが 148 であること。
+    EXPECT_EQ(156U, le32(out + 4)); // [確認_正常系] - ブロックの先頭の長さが 156 であること。
     EXPECT_EQ(0U, le32(out + 8));   // [確認_正常系] - インターフェイスの番号が 0 であること。
     // [確認_正常系] - 時刻が UTC のナノ秒 (2,000,000,005) で、上位と下位に分かれていること。
     EXPECT_EQ(2000000005ULL, (static_cast<uint64_t>(le32(out + 12)) << 32) | le32(out + 16));
-    EXPECT_EQ(114U, le32(out + 20));           // [確認_正常系] - 取り込んだ長さが 104 + 10 = 114 であること。
-    EXPECT_EQ(204U, le32(out + 24));           // [確認_正常系] - 元の長さが 104 + 100 = 204 であること。
+    EXPECT_EQ(122U, le32(out + 20));           // [確認_正常系] - 取り込んだ長さが 112 + 10 = 122 であること。
+    EXPECT_EQ(212U, le32(out + 24));           // [確認_正常系] - 元の長さが 112 + 100 = 212 であること。
     EXPECT_EQ(1U, header[0]);                  // [確認_正常系] - 記録ヘッダーの版が 1 であること。
     EXPECT_EQ(1U, header[1]);                  // [確認_正常系] - 記録の種類がパケット (1) であること。
-    EXPECT_EQ(104U, le16(header + 2));         // [確認_正常系] - 記録ヘッダーの長さが 104 であること。
+    EXPECT_EQ(112U, le16(header + 2));         // [確認_正常系] - 記録ヘッダーの長さが 112 であること。
     EXPECT_EQ(1U, header[4]);                  // [確認_正常系] - 方向が送信 (1) であること。
     EXPECT_EQ(3U, header[5]);                  // [確認_正常系] - 通信種別が 3 であること。
     EXPECT_EQ(2U, header[6]);                  // [確認_正常系] - 経路の番号が 2 であること。
     EXPECT_EQ(1U, header[7]);                  // [確認_正常系] - 結果が 1 であること。
     EXPECT_EQ(0x0001U, le16(header + 8));      // [確認_正常系] - 記録の印が再送 (0x0001) であること。
-    EXPECT_EQ(0x001FU, le16(header + 10));     // [確認_正常系] - 有効な項目が 0x001F であること。
+    EXPECT_EQ(0x003FU, le16(header + 10));     // [確認_正常系] - 有効な項目が 0x003F であること。
     EXPECT_EQ(0x1234U, le16(header + 12));     // [確認_正常系] - パケット ヘッダーのフラグが 0x1234 であること。
     EXPECT_EQ(5001U, le16(header + 14));       // [確認_正常系] - 相手のポートが 5001 であること。
     EXPECT_EQ(192U, header[16]);               // [確認_正常系] - 相手のアドレスの 1 バイト目が 192 であること。
@@ -163,6 +165,8 @@ TEST_F(TraceFormatTest, PacketPrefix_HasVersionedRecordHeader)
     EXPECT_EQ(0xA1B2C3D4U, le32(header + 88)); // [確認_正常系] - セッション識別子が 0xA1B2C3D4 であること。
     EXPECT_EQ(77U, le32(header + 92));         // [確認_正常系] - パケット通番が 77 であること。
     EXPECT_EQ(0x0102030405060708ULL, le64(header + 96)); // [確認_正常系] - 送出通番が 0x0102030405060708 であること。
+    EXPECT_EQ(7U, le32(header + 104));           // [確認_正常系] - 送信者のメンバー ID が 7 であること。
+    EXPECT_EQ(0x1A2B3C4DU, le32(header + 108));  // [確認_正常系] - 送出通番の上位が 0x1A2B3C4D であること。
 }
 
 // パケットの記録の末尾が、4 バイト境界までの詰め物と、先頭と同じブロックの長さであることを確認する。
@@ -187,15 +191,15 @@ TEST_F(TraceFormatTest, PacketSuffix_PadsToFourBytesAndRepeatsLength)
 
     // Assert
     EXPECT_EQ(4U, length0);          // [確認_正常系] - 本文 0 バイトでは、詰め物なしで 4 バイトであること。
-    EXPECT_EQ(136U, le32(out0));     // [確認_正常系] - 本文 0 バイトの末尾の長さが 28 + 104 + 4 = 136 であること。
+    EXPECT_EQ(144U, le32(out0));     // [確認_正常系] - 本文 0 バイトの末尾の長さが 28 + 112 + 4 = 144 であること。
     EXPECT_EQ(7U, length1);          // [確認_正常系] - 本文 1 バイトでは、詰め物 3 バイトを含む 7 バイトであること。
     EXPECT_EQ(0U, out1[0]);          // [確認_正常系] - 詰め物の 1 バイト目が 0 であること。
     EXPECT_EQ(0U, out1[2]);          // [確認_正常系] - 詰め物の 3 バイト目が 0 であること。
-    EXPECT_EQ(140U, le32(out1 + 3)); // [確認_正常系] - 本文 1 バイトの末尾の長さが 140 であること。
+    EXPECT_EQ(148U, le32(out1 + 3)); // [確認_正常系] - 本文 1 バイトの末尾の長さが 148 であること。
     EXPECT_EQ(4U, length4);          // [確認_正常系] - 本文 4 バイトでは、詰め物なしで 4 バイトであること。
-    EXPECT_EQ(140U, le32(out4));     // [確認_正常系] - 本文 4 バイトの末尾の長さが 140 であること。
-    // [確認_正常系] - potr_internal_trace_format_packet_block_size(1) が 140 であること。
-    EXPECT_EQ(140U, potr_internal_trace_format_packet_block_size(1U));
+    EXPECT_EQ(148U, le32(out4));     // [確認_正常系] - 本文 4 バイトの末尾の長さが 148 であること。
+    // [確認_正常系] - potr_internal_trace_format_packet_block_size(1) が 148 であること。
+    EXPECT_EQ(148U, potr_internal_trace_format_packet_block_size(1U));
 }
 
 // 集計の記録が、欠落した件数、捨てた件数、理由を持つ 1 個のブロックになることを確認する。

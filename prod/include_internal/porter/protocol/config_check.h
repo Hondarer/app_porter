@@ -83,6 +83,8 @@ extern "C"
      *  @param[in]      global         グローバル設定。NULL は不可。
      *  @param[in]      service        検査対象のサービス定義。NULL は不可。
      *  @param[in]      roles          検査する役割の論理和 (POTR_CONFIG_ROLE_*。0 は役割依存条件を省く)。
+     *  @param[in]      self_member_id 自局のメンバー ID。0 は自局が分からないことを表します。
+     *                                 GROUP の固定の相手の数を max_peers と比べるときに、自局を除くために使います。
      *  @param[in]      is_json_config JSONC 読み込み由来なら非 0、potr_service_open() からの直接渡しなら 0。
      *  @param[in]      has_ca_file    認証で ca_file が存在する場合に非 0 (is_json_config == 0 の場合は構造体から判定可)。
      *  @param[in]      errors         段階 3 の誤り記録。直接検証時は NULL。
@@ -94,22 +96,24 @@ extern "C"
      *                  引数不正時は POTR_ERR_INVALID_ARGUMENT、メモリ不足時は POTR_ERR_OUT_OF_MEMORY。
      */
     extern int potr_internal_config_check_service(const potr_global_config *global, const potr_service_def *service,
-                                                  uint32_t roles, int is_json_config, int has_ca_file,
-                                                  const potr_internal_config_field_errors *errors,
+                                                  uint32_t roles, uint32_t self_member_id, int is_json_config,
+                                                  int has_ca_file, const potr_internal_config_field_errors *errors,
                                                   const char *service_path, int has_service_id, int64_t service_id,
                                                   potr_internal_config_reporter *reporter);
 
     /**
      *  @brief          構造体の直接渡し (potr_service_open) 向けに global と service の両方を検査します。
-     *  @param[in]      global      グローバル設定。NULL は不可。
-     *  @param[in]      service     サービス定義。NULL は不可。
-     *  @param[in]      role        開く役割 (POTR_ROLE_SENDER または POTR_ROLE_RECEIVER)。
-     *  @param[in,out]  reporter    誤り報告先。NULL 可。
+     *  @param[in]      global         グローバル設定。NULL は不可。
+     *  @param[in]      service        サービス定義。NULL は不可。
+     *  @param[in]      role           開く役割 (POTR_ROLE_SENDER、POTR_ROLE_RECEIVER、または POTR_ROLE_MEMBER)。
+     *  @param[in]      self_member_id 自局のメンバー ID。GROUP 以外の種別では 0。
+     *  @param[in,out]  reporter       誤り報告先。NULL 可。
      *  @return         誤り 0 件なら POTR_OK、1 件以上なら POTR_ERR_INVALID_CONFIG、
      *                  引数不正時は POTR_ERR_INVALID_ARGUMENT、メモリ不足時は POTR_ERR_OUT_OF_MEMORY。
      */
     extern int potr_internal_config_check_all(const potr_global_config *global, const potr_service_def *service,
-                                              potr_role role, potr_internal_config_reporter *reporter);
+                                              potr_role role, uint32_t self_member_id,
+                                              potr_internal_config_reporter *reporter);
 
 #ifdef __cplusplus
 }

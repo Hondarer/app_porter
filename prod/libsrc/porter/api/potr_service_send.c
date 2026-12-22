@@ -39,6 +39,7 @@ static_assert((POTR_SEND_COMPRESS | POTR_SEND_BLOCKING) <= (unsigned)INT_MAX &&
                   (POTR_SEND_COMPRESS & POTR_SEND_BLOCKING) == 0U,
               "porter: send flags must fit in int and must not overlap");
 
+static void record_send_result(potr_send_results *results, size_t index, potr_peer_id peer_id, int code);
 static size_t elem_payload_capacity(const potr_context *ctx);
 static size_t message_entry_count(const potr_context *ctx, size_t size);
 static void note_queue_full_if_deferred(potr_context *ctx);
@@ -59,11 +60,12 @@ static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *
                         uint16_t base_flags, int record_blocking);
 static int send_to_peers_nonblocking(potr_context *ctx, const potr_peer_id *ids, int n_ids, const uint8_t *ptr,
                                      size_t size, uint16_t base_flags);
-static void record_send_result(potr_send_results *results, size_t index, potr_peer_id peer_id, int code);
 static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *data, size_t size, int flags,
                      potr_send_results *results);
 static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size, int flags,
                           uint16_t base_flags, potr_send_results *results);
+static int send_to_group_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size,
+                              uint16_t base_flags);
 
 /* Doxygen コメントは、宣言に記載 */
 
@@ -691,12 +693,50 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
 
             cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
 
-            for (i = 0; i < ctx->max_peers; i++)
+            if (is_group_type(ctx->service.type))
             {
-                if (ctx->peers[i].active &&
-                    cplat_atomic_load_i32(&ctx->peers[i].health_alive, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
+                cplat_monotonic_time now = {0, 0};
+                (void)cplat_monotonic_time_now(&now);
+
+                for (i = 0; i < ctx->max_peers; i++)
                 {
-                    ids[n_ids++] = ctx->peers[i].peer_id;
+                    const potr_internal_peer_context *p = &ctx->peers[i];
+
+                    if (!p->active)
+                    {
+                        continue;
+                    }
+
+                    if (p->is_fixed != 0)
+                    {
+                        if (potr_internal_peer_group_explicit_disconnected(p, now) != 0)
+                        {
+                            continue;
+                        }
+
+                        ids[n_ids++] = p->peer_id;
+                    }
+                    else
+                    {
+                        /* 範囲の端局は認識済みかつ接続通知済みの相手だけを含める。 */
+                        if (ctx->service.auth == POTR_AUTH_CERT && p->cert_pending_notify != 0)
+                        {
+                            continue;
+                        }
+
+                        ids[n_ids++] = p->peer_id;
+                    }
+                }
+            }
+            else
+            {
+                for (i = 0; i < ctx->max_peers; i++)
+                {
+                    if (ctx->peers[i].active &&
+                        cplat_atomic_load_i32(&ctx->peers[i].health_alive, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
+                    {
+                        ids[n_ids++] = ctx->peers[i].peer_id;
+                    }
                 }
             }
 
@@ -730,7 +770,16 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
 
             for (i = 0; i < n_ids; i++)
             {
-                int send_result = send_to_peer(ctx, ids[i], ptr, size, flags, base_flags, 1);
+                int send_result;
+
+                if (is_group_type(ctx->service.type))
+                {
+                    send_result = send_to_group_peer(ctx, ids[i], ptr, size, base_flags);
+                }
+                else
+                {
+                    send_result = send_to_peer(ctx, ids[i], ptr, size, flags, base_flags, 1);
+                }
 
                 record_send_result(results, (size_t)i, ids[i], send_result);
 
@@ -775,6 +824,13 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
                 results->total = 1U;
             }
 
+            if (is_group_type(ctx->service.type))
+            {
+                send_result = send_to_group_peer(ctx, peer_id, ptr, size, base_flags);
+                record_send_result(results, 0U, peer_id, send_result);
+                return send_result;
+            }
+
             cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
 
             {
@@ -811,4 +867,100 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
 
     /* 1:1 モードでは、peer_id を無視する。 */
     return send_to_peer(ctx, POTR_PEER_NA, ptr, size, flags, base_flags, 0);
+}
+
+static int send_to_group_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size,
+                              uint16_t base_flags)
+{
+    uint64_t epoch_before = 0U;
+    uint64_t last_ticket = 0U;
+    size_t remaining = size;
+    size_t capacity = elem_payload_capacity(ctx);
+    cplat_monotonic_time now = {0, 0};
+    int cert_ready = 1;
+    int explicit_disc = 0;
+    int result = POTR_OK;
+
+    (void)cplat_monotonic_time_now(&now);
+
+    cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
+
+    {
+        potr_internal_peer_context *peer = potr_internal_peer_find_by_id(ctx, peer_id);
+        if (peer == NULL)
+        {
+            cplat_local_lock_unlock(ctx->peers_mutex);
+            return POTR_ERR_NOT_FOUND;
+        }
+
+        explicit_disc = potr_internal_peer_group_explicit_disconnected(peer, now);
+        epoch_before = peer->send_drop_epoch;
+
+        if (ctx->service.auth == POTR_AUTH_CERT)
+        {
+            cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
+            cert_ready = peer->certificate.established;
+            cplat_local_lock_unlock(ctx->certificate_mutex);
+        }
+    }
+
+    cplat_local_lock_unlock(ctx->peers_mutex);
+
+    if (explicit_disc != 0 || cert_ready == 0)
+    {
+        return POTR_ERR_DISCONNECTED;
+    }
+
+    potr_internal_send_queue_lock_push(&ctx->send_queue);
+
+    while (remaining > 0U)
+    {
+        size_t chunk = remaining;
+        uint16_t elem_flags = base_flags;
+
+        if (chunk > capacity)
+        {
+            chunk = capacity;
+            elem_flags |= POTR_FLAG_MORE_FRAG;
+        }
+
+        result = potr_internal_send_queue_push_wait_epoch(&ctx->send_queue, peer_id, epoch_before, elem_flags, ptr,
+                                                          (uint16_t)chunk, &ctx->send_thread_running, &last_ticket);
+        if (result != POTR_OK)
+        {
+            break;
+        }
+
+        ptr += chunk;
+        remaining -= chunk;
+    }
+
+    potr_internal_send_queue_unlock_push(&ctx->send_queue);
+
+    if (result != POTR_OK)
+    {
+        return result;
+    }
+
+    potr_internal_send_queue_wait_ticket(&ctx->send_queue, last_ticket);
+
+    result = (int)cplat_atomic_load_i32(&ctx->fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE);
+    if (result != POTR_OK)
+    {
+        return result;
+    }
+
+    cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
+
+    {
+        potr_internal_peer_context *peer = potr_internal_peer_find_by_id(ctx, peer_id);
+        if (peer == NULL || peer->send_drop_epoch != epoch_before)
+        {
+            result = POTR_ERR_DISCONNECTED;
+        }
+    }
+
+    cplat_local_lock_unlock(ctx->peers_mutex);
+
+    return result;
 }

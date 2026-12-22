@@ -39,6 +39,7 @@
 #include <porter/infra/time.h>
 
 #include <porter/protocol/window.h>
+#include <porter/protocol/config_member.h>
 #include <porter/protocol/path_group.h>
 #include <porter/protocol/receiver_report.h>
 #include <porter/protocol/packet_seal.h>
@@ -83,6 +84,7 @@ static inline potr_type raw_base_type(potr_type t)
     case POTR_TYPE_UNICAST_BIDIR_N1:
     case POTR_TYPE_TCP:
     case POTR_TYPE_TCP_BIDIR:
+    case POTR_TYPE_UNICAST_RAW_GROUP:
     default:
         return t;
     }
@@ -135,13 +137,13 @@ static inline int type_tracks_single_udp_send_time(potr_type t)
 /** 送信 API で DATA を送信できるか判定します。 */
 static inline int type_allows_data_send(potr_type t, potr_role role)
 {
-    return (role != POTR_ROLE_RECEIVER) || is_bidirectional_type(t);
+    return (role != POTR_ROLE_RECEIVER) || is_bidirectional_type(t) || is_group_type(t);
 }
 
 /** UDP の送信スレッドを使う側か判定します。 */
 static inline int type_sends_udp_data(potr_type t, potr_role role)
 {
-    return (role == POTR_ROLE_SENDER) || is_bidirectional_udp_type(t);
+    return (role == POTR_ROLE_SENDER) || is_bidirectional_udp_type(t) || (is_group_type(t) && !is_tcp_type(t));
 }
 
 /** TCP の送信スレッドを使う側か判定します。 */
@@ -153,7 +155,7 @@ static inline int type_sends_tcp_data(potr_type t, potr_role role)
 /** UDP の受信スレッドでハンドル宛ての DATA を受信する側か判定します。 */
 static inline int type_receives_udp_data(potr_type t, potr_role role)
 {
-    return (role == POTR_ROLE_RECEIVER) || type_uses_mutual_ping(t);
+    return (role == POTR_ROLE_RECEIVER) || type_uses_mutual_ping(t) || (is_group_type(t) && !is_tcp_type(t));
 }
 
 /** UDP の送信先をハンドルに設定する側か判定します。 */
@@ -287,6 +289,14 @@ typedef struct potr_internal_nack_dedup_entry
     potr_internal_optional_monotonic_time processed_at; /**< 処理時刻。未設定は未使用スロット。 */
 } potr_internal_nack_dedup_entry;
 
+/** GROUP の受信ウィンドウの基点を、次の有効な PING/DATA で合わせ直す方法です。 */
+typedef enum potr_internal_recv_rebase
+{
+    POTR_INTERNAL_RECV_REBASE_NONE = 0,   /**< 合わせ直しません。現在の基点で受信を続けます。 */
+    POTR_INTERNAL_RECV_REBASE_ANY = 1,    /**< どの通番でも基点にします (受信の状態を確保した直後と作り直した直後)。 */
+    POTR_INTERNAL_RECV_REBASE_FORWARD = 2 /**< 現在の基点以降の通番だけを基点にします (欠番による切断の直後)。 */
+} potr_internal_recv_rebase;
+
 /**
  *  @brief  N:1 モードにおける個別ピアのコンテキスト。
  *
@@ -392,7 +402,67 @@ typedef struct potr_internal_peer_context
     uint32_t _pad_path_recv; /**< パディング (path_last_recv_at を 8 [byte] 境界に揃える)。 */
     potr_internal_optional_monotonic_time
         path_last_recv_at[POTR_MAX_PATH]; /**< パスごとの最終受信時刻。未設定は未受信。 */
+
+    /* GROUP 固有フィールド (is_group_type(ctx->service.type) のとき有効) */
+    uint32_t member_id;       /**< 相手のメンバー ID。 */
+    int is_fixed;             /**< 1: 固定メンバー (open 時に作成し常駐)、0: 範囲の端局 (認識時に作成し切断で解放)。 */
+    int recv_allocated;       /**< 1: 受信状態 (recv_window, frag_buf) を確保済み、0: 未確保。 */
+    int has_released_session; /**< 固定の相手用の解放済みセッション記録が有効か (1: 有効)。 */
+    int released_is_explicit; /**< 1: 個別切断 (記録がある間は自局から送信しない)、0: FIN。 */
+    int known_expire_active;  /**< 固定の相手で記録のない切断 (期限切れ) 後の既知セッション忘却タイマーが有効か。 */
+    uint32_t released_session_id;            /**< 固定の相手の解放済みセッション識別子。 */
+    int cert_pending_notify;                 /**< 証明書方式でハンドシェイク完了後、最初の有効な PING/DATA 受信前か。 */
+    potr_internal_recv_rebase recv_rebase;   /**< 次の有効な PING/DATA で受信ウィンドウの基点を合わせ直すか。 */
+    int _pad_recv_rebase;                    /**< released_session_ts を 8 [byte] 境界に揃える明示パディング。 */
+    cplat_utc_time released_session_ts;      /**< 固定の相手の解放済みセッション開始時刻。 */
+    cplat_monotonic_time released_expire_at; /**< 固定の相手の記録期限または忘却期限。 */
+    uint8_t learned_path[POTR_MAX_PATH];     /**< 範囲の端局で過去に学習した経路の印。 */
+    cplat_ipv4_endpoint learned_addr[POTR_MAX_PATH]; /**< 範囲の端局で過去に学習した送信元アドレス。 */
+    uint64_t send_drop_epoch;                        /**< 未送信データの破棄を検出する世代番号。peers_mutex で保護。 */
 } potr_internal_peer_context;
+
+/** GROUP 名簿の所有コピー 1 要素です。 */
+typedef struct potr_internal_group_member
+{
+    uint32_t member_id;                                 /**< メンバー ID。 */
+    int is_range;                                       /**< いずれかの経路が CIDR 指定なら 1。 */
+    uint8_t path_present[POTR_MAX_PATH];                /**< 経路が設定されているか (1: 有効)。 */
+    potr_internal_ipv4_range path_range[POTR_MAX_PATH]; /**< 経路ごとの解析済みアドレスまたは範囲。 */
+    char *cert_name;                                    /**< 所有する期待証明書名コピー。省略時は NULL。 */
+} potr_internal_group_member;
+
+/** 範囲の端局の解放済みセッション記録の種別です。 */
+typedef enum potr_internal_released_kind
+{
+    POTR_INTERNAL_RELEASED_EXPIRED = 1, /**< 期限切れ (受け取った最大の完全な番号を記録し、より大きい番号のみ受理)。 */
+    POTR_INTERNAL_RELEASED_CLOSED = 2   /**< FIN または個別切断 (期限内は同一セッションを破棄)。 */
+} potr_internal_released_kind;
+
+/** 範囲の端局の解放済みセッション記録 1 件です。 */
+typedef struct potr_internal_released_session_entry
+{
+    int active;                       /**< 1: 有効、0: 空き。 */
+    potr_internal_released_kind kind; /**< 記録の種別。 */
+    uint32_t member_id;               /**< メンバー ID。 */
+    uint32_t session_id;              /**< セッション識別子。 */
+    cplat_utc_time session_ts;        /**< セッション開始時刻。 */
+    potr_internal_u128 max_counter;   /**< EXPIRED 時: 認証を通過した最大の完全な送出番号。 */
+    cplat_monotonic_time created_at;  /**< 登録時刻 (同一種別の中で最古を追い出す基準)。 */
+    cplat_monotonic_time expire_at;   /**< 記録の有効期限。 */
+} potr_internal_released_session_entry;
+
+/** GROUP 証明書方式の認証前の仮の枠 1 件です。 */
+typedef struct potr_internal_group_handshake_slot
+{
+    int active;                                  /**< 1: 使用中、0: 空き。 */
+    uint32_t member_id;                          /**< 相手のメンバー ID。 */
+    uint32_t peer_session_id;                    /**< 相手のセッション識別子。 */
+    int is_initiator;                            /**< 自局が DTLS 開始側なら 1。 */
+    cplat_utc_time peer_session_ts;              /**< 相手のセッション開始時刻。 */
+    cplat_ipv4_endpoint origin[POTR_MAX_PATH];   /**< 受信経路ごとの送信元アドレス。 */
+    potr_internal_certificate_state certificate; /**< ハンドシェイク状態。 */
+    cplat_monotonic_time created_at;             /**< 枠を確保した時刻。 */
+} potr_internal_group_handshake_slot;
 
 /** 型付き時刻をロック外で読む N:1 送出可能キャッシュのスナップショット。 */
 typedef struct potr_internal_flow_peer_ready_entry
@@ -898,6 +968,22 @@ struct potr_context
     size_t flow_slow_rejected_count;      /**< 有効な受け入れ拒否記録の件数。peers_mutex で保護。 */
     potr_peer_id next_peer_id;            /**< 次に発行するピア ID (単調増加、初期値 1)。 */
 
+    /* GROUP 専用フィールド (is_group_type(ctx->service.type) のとき有効) */
+    uint32_t self_member_id;                       /**< 自局のメンバー ID (非 GROUP は 0)。 */
+    int group_self_index;                          /**< group_members における自局の添字 (-1 は未設定)。 */
+    potr_internal_group_member *group_members;     /**< 所有する名簿コピー配列。 */
+    size_t group_member_count;                     /**< group_members の件数。 */
+    uint8_t group_has_bind_addr[POTR_MAX_PATH];    /**< open で明示された bind アドレスの有無。 */
+    uint8_t group_path_enabled[POTR_MAX_PATH];     /**< 自局の名簿に定義された経路か。 */
+    uint32_t group_bind_addr[POTR_MAX_PATH];       /**< 明示された bind IPv4 アドレス (NBO)。 */
+    uint32_t group_local_addr[POTR_MAX_PATH];      /**< 現在 bind 済みの自局 IPv4 アドレス (NBO、0 は未 bind)。 */
+    int group_bind_retry_pending;                  /**< 未 bind の有効経路が存在するか (1: あり)。 */
+    int group_handshake_full_logged;               /**< 仮の枠の不足で開始を見送ったことを記録済みか (1: 記録済み)。 */
+    cplat_monotonic_time group_next_bind_retry_at; /**< 次の bind 再試行時刻。 */
+    potr_internal_released_session_entry *group_released; /**< 範囲の端局の解放済みセッション記録 (max_peers 枠)。 */
+    size_t group_released_count;                          /**< 有効な記録の件数。 */
+    potr_internal_group_handshake_slot *group_handshakes; /**< 証明書方式の仮の枠 (max_peers 枠)。 */
+
     /* --- TCP 接続管理 (POTR_TYPE_TCP / POTR_TYPE_TCP_BIDIR のみ有効) --- */
     cplat_atomic_i32 tcp_active_paths; /**< アクティブ TCP path 数 (0 = 全切断)。アトミックに読み書きします。 */
     int _pad_tcp_active_paths;         /**< tcp_listen_sock を 8 [byte] 境界に揃える明示パディングです。 */
@@ -1228,6 +1314,40 @@ static inline void potr_internal_flow_control_peer_clear_blocking(potr_context *
     peer->flow_stall_accum_decay_remainder = 0U;
     potr_internal_optional_monotonic_time_clear(&peer->flow_stall_last_at);
     peer->flow_last_stopping = 0;
+}
+
+/**
+ *  @brief          UDP の経路のソケットが開いているかを判定します。
+ *  @param[in]      ctx         対象のサービス。NULL は許可しません。
+ *  @param[in]      path_idx    経路番号。0 以上 POTR_MAX_PATH 未満。
+ *  @return         開いていれば 1、開いていなければ 0。
+ *  @note           GROUP は、開いた後に受信スレッドが bind を再試行してソケットを設定するため、
+ *                  その経路の udp_send_mutex を取得して読みます。
+ *                  ほかの通信種別は、スレッドの起動後にソケットを変更しないため、ロックを取得しません。
+ */
+static inline int potr_internal_udp_path_is_open(const potr_context *ctx, int path_idx)
+{
+    cplat_local_lock *mutex = NULL;
+    int is_open;
+
+    if (is_group_type(ctx->service.type))
+    {
+        mutex = ctx->udp_send_mutex[path_idx];
+    }
+
+    if (mutex != NULL)
+    {
+        cplat_local_lock_lock(mutex, cplat_timespan_infinity());
+    }
+
+    is_open = (ctx->sock[path_idx] != CPLAT_INVALID_SOCKET);
+
+    if (mutex != NULL)
+    {
+        cplat_local_lock_unlock(mutex);
+    }
+
+    return is_open;
 }
 
 /**

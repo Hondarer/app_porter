@@ -153,6 +153,157 @@ extern "C"
      */
     extern void potr_internal_peer_free(potr_context *ctx, potr_internal_peer_context *peer);
 
+    /**
+     *  @brief  GROUP の固定メンバー用ピアを開設時に作成します (受信状態は確保しません)。
+     *  @param[in,out]  ctx    セッション コンテキスト。
+     *  @param[in]      member 名簿の固定メンバー定義。
+     *  @return         成功時はピア コンテキストへのポインター、失敗時は NULL。
+     */
+    extern potr_internal_peer_context *potr_internal_peer_create_group_fixed(potr_context *ctx,
+                                                                             const potr_internal_group_member *member);
+
+    /**
+     *  @brief  GROUP の範囲の端局用ピアを認識時に作成します (受信状態は確保しません)。
+     *  @param[in,out]  ctx         セッション コンテキスト。
+     *  @param[in]      member_id   相手のメンバー ID。
+     *  @param[in]      sender_addr 送信元エンドポイント。
+     *  @param[in]      path_idx    受信経路番号。
+     *  @param[out]     full_out    上限超過時に 1 を設定します (NULL 可)。
+     *  @return         成功時はピア コンテキストへのポインター、失敗時は NULL。
+     */
+    extern potr_internal_peer_context *potr_internal_peer_create_group_range(potr_context *ctx, uint32_t member_id,
+                                                                             const cplat_ipv4_endpoint *sender_addr,
+                                                                             int path_idx, int *full_out);
+
+    /**
+     *  @brief  GROUP ピアの受信状態 (受信ウィンドウ、並べ替え、断片の結合) を確保し、初期状態に戻します。
+     *
+     *  受信ウィンドウの基点は決めず、次の有効な PING/DATA の通番で決める印 (POTR_INTERNAL_RECV_REBASE_ANY) を付けます。\n
+     *  確保のきっかけになったパケットが、後の再送攻撃の検出で破棄されることがあるためです。\n
+     *  確保済みの場合は、領域を使い回して初期状態に戻します。再送攻撃の検出の窓は変更しません。
+     *
+     *  @param[in,out]  ctx      セッション コンテキスト。
+     *  @param[in,out]  peer     対象ピア。
+     *  @return         成功時は POTR_OK、メモリ不足時は POTR_ERR_OUT_OF_MEMORY。
+     */
+    extern int potr_internal_peer_ensure_recv_state(potr_context *ctx, potr_internal_peer_context *peer);
+
+    /**
+     *  @brief  GROUP ピアの受信ウィンドウの基点を、合わせ直す印に従って決めます。
+     *
+     *  受信の検査をすべて通った PING/DATA について、受信ウィンドウへ渡す前に呼びます。\n
+     *  合わせ直す必要がない場合と、POTR_INTERNAL_RECV_REBASE_FORWARD で現在の基点より前の通番の場合は、何もしません。
+     *
+     *  @param[in,out]  peer     対象ピア。受信状態は確保済みであること。
+     *  @param[in]      seq_num  受信した PING/DATA の通番。
+     */
+    extern void potr_internal_peer_rebase_recv_window(potr_internal_peer_context *peer, uint32_t seq_num);
+
+    /**
+     *  @brief  GROUP ピアの受信状態と監視の起点を解放します (ピア、peer_id、再送攻撃の検出の窓は維持)。
+     *  @param[in,out]  peer 対象ピア。
+     */
+    extern void potr_internal_peer_release_recv_state(potr_internal_peer_context *peer);
+
+    /**
+     *  @brief  GROUP の固定メンバーをメンバー ID で検索します。
+     *  @param[in]  ctx       セッション コンテキスト。
+     *  @param[in]  member_id 固定メンバーの ID。
+     *  @return     見つかった場合はピア コンテキストへのポインター、なければ NULL。
+     */
+    extern potr_internal_peer_context *potr_internal_peer_find_group_fixed(const potr_context *ctx, uint32_t member_id);
+
+    /**
+     *  @brief  GROUP のピアを (member_id, session_id, session_ts) で検索します。
+     *  @param[in]  ctx        セッション コンテキスト。
+     *  @param[in]  member_id  メンバー ID。
+     *  @param[in]  session_id セッション識別子。
+     *  @param[in]  session_ts セッション開始時刻。
+     *  @return     見つかった場合はピア コンテキストへのポインター、なければ NULL。
+     */
+    extern potr_internal_peer_context *potr_internal_peer_find_group_by_session(const potr_context *ctx,
+                                                                                uint32_t member_id, uint32_t session_id,
+                                                                                const cplat_utc_time *session_ts);
+
+    /**
+     *  @brief  GROUP の未解放の範囲の端局を、メンバー ID と過去に学習した経路アドレスで検索します。
+     *  @param[in]  ctx         セッション コンテキスト。
+     *  @param[in]  member_id   メンバー ID。
+     *  @param[in]  path_idx    受信経路番号。
+     *  @param[in]  sender_addr 送信元エンドポイント。
+     *  @return     見つかった場合はピア コンテキストへのポインター、なければ NULL。
+     */
+    extern potr_internal_peer_context *
+    potr_internal_peer_find_group_range_by_learned_addr(const potr_context *ctx, uint32_t member_id, int path_idx,
+                                                        const cplat_ipv4_endpoint *sender_addr);
+
+    /**
+     *  @brief  GROUP の個別切断記録が有効かを判定します (peers_mutex 保持下で呼ぶ)。
+     *  @param[in]  peer 対象ピア。
+     *  @param[in]  now  現在単調時刻。
+     *  @return     有効なら 1、それ以外は 0。
+     */
+    extern int potr_internal_peer_group_explicit_disconnected(const potr_internal_peer_context *peer,
+                                                              cplat_monotonic_time now);
+
+    /**
+     *  @brief  GROUP の解放済みセッション記録を検査します (peers_mutex 保持下で呼ぶ)。
+     *  @param[in,out]  ctx           セッション コンテキスト。
+     *  @param[in]      member_id     送信者メンバー ID。
+     *  @param[in]      session_id    送信者セッション識別子。
+     *  @param[in]      session_ts    送信者セッション開始時刻。
+     *  @param[in]      full_counter  復元済み完全送出番号 (NULL 可、ハンドシェイク検査時はチェックしない)。
+     *  @param[in]      now           現在単調時刻。
+     *  @param[out]     expired_out   期限切れ記録に一致して受理可の場合に記録のコピーを返します (NULL 可)。
+     *  @return         破棄すべきなら POTR_ERR_PROTOCOL、受理可なら POTR_OK。
+     */
+    extern int potr_internal_group_check_released_session(potr_context *ctx, uint32_t member_id, uint32_t session_id,
+                                                          const cplat_utc_time *session_ts,
+                                                          const potr_internal_u128 *full_counter,
+                                                          cplat_monotonic_time now,
+                                                          potr_internal_released_session_entry *expired_out);
+
+    /**
+     *  @brief  GROUP の範囲の端局の解放済みセッション記録を登録します (peers_mutex 保持下で呼ぶ)。
+     *  @param[in,out]  ctx         セッション コンテキスト。
+     *  @param[in]      kind        記録の種別。
+     *  @param[in]      member_id   メンバー ID。
+     *  @param[in]      session_id  セッション識別子。
+     *  @param[in]      session_ts  セッション開始時刻。
+     *  @param[in]      max_counter 認証済み最大の完全送出番号。
+     *  @param[in]      now         現在単調時刻。
+     */
+    extern void potr_internal_group_record_released_session(potr_context *ctx, potr_internal_released_kind kind,
+                                                            uint32_t member_id, uint32_t session_id,
+                                                            const cplat_utc_time *session_ts,
+                                                            potr_internal_u128 max_counter, cplat_monotonic_time now);
+
+    /**
+     *  @brief  GROUP の固定の相手の解放済みセッション記録を設定します (peers_mutex 保持下で呼ぶ)。
+     *  @param[in,out]  ctx         セッション コンテキスト。
+     *  @param[in,out]  peer        固定の相手ピア。
+     *  @param[in]      is_explicit 1: 個別切断、0: FIN。
+     *  @param[in]      now         現在単調時刻。
+     */
+    extern void potr_internal_group_mark_fixed_released(potr_context *ctx, potr_internal_peer_context *peer,
+                                                        int is_explicit, cplat_monotonic_time now);
+
+    /**
+     *  @brief  GROUP モードで、指定ピアの全経路へ FIN を送信します (ctx のセッションと tx_session を使用)。
+     *  @param[in,out]  ctx  セッション コンテキスト。
+     *  @param[in]      peer 対象ピア。
+     */
+    extern void potr_internal_group_send_fin_to_peer(potr_context *ctx, potr_internal_peer_context *peer);
+
+    /**
+     *  @brief  GROUP モードで、現在有効な期限付き記録があればその期限を返します。
+     *  @param[in]  ctx セッション コンテキスト。
+     *  @param[in]  now 現在単調時刻。
+     *  @return     期限時刻 (health_timeout が有限でない場合は now)。
+     */
+    extern cplat_monotonic_time potr_internal_group_released_deadline(const potr_context *ctx,
+                                                                      cplat_monotonic_time now);
+
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */

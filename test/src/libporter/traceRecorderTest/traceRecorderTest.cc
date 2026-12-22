@@ -817,7 +817,7 @@ TEST_F(TraceRecorderTest, Rotation_BySizeLimitAndGenerations)
     // Act
     for (uint32_t i = 1U; i <= 40U; i++)
     {
-        record(i, 60000U); // [手順] - 本文 60000 バイト (1 件 60136 バイト) の記録を、通番 1 から 40 まで渡す。
+        record(i, 60000U); // [手順] - 本文 60000 バイト (1 件 60144 バイト) の記録を、通番 1 から 40 まで渡す。
     }
     close();
 
@@ -853,25 +853,25 @@ TEST_F(TraceRecorderTest, WriteBatch_SixtyFourKibBoundary)
     write_config(out_dir); // [状態] - 記録を有効にし、詳細度を全文とする専用ファイルを作成する。
     ASSERT_EQ(POTR_OK, create());
     close_gate();   // [状態] - パケットの記録の書き込みを止める。
-    record(1U, 4U); // [状態] - 通番 1 の記録 (140 バイト) を渡し、その書き込みが止まるまで待つ。
+    record(1U, 4U); // [状態] - 通番 1 の記録 (148 バイト) を渡し、その書き込みが止まるまで待つ。
     ASSERT_TRUE(wait_until([this] { return blocked_writes.load() == 1; }));
 
     // Pre-Assert
 
     // Act
-    record(2U, 32632U); // [手順] - 1 件 32768 バイトの記録を 2 件渡す (合計 65536 バイト。64 KiB と一致)。
-    record(3U, 32632U);
-    record(4U, 32632U); // [手順] - 32768 バイトと 32772 バイトの記録を渡す (合計 65540 バイト。64 KiB の直後)。
-    record(5U, 32636U);
-    record(6U, 65535U); // [手順] - 1 件で 65672 バイト (64 KiB を超える) の記録を渡す。
-    record(7U, 32632U); // [手順] - 32768 バイトと 32764 バイトの記録を渡す (合計 65532 バイト。64 KiB の直前)。
-    record(8U, 32628U);
+    record(2U, 32624U); // [手順] - 1 件 32768 バイトの記録を 2 件渡す (合計 65536 バイト。64 KiB と一致)。
+    record(3U, 32624U);
+    record(4U, 32624U); // [手順] - 32768 バイトと 32772 バイトの記録を渡す (合計 65540 バイト。64 KiB の直後)。
+    record(5U, 32628U);
+    record(6U, 65535U); // [手順] - 1 件で 65680 バイト (64 KiB を超える) の記録を渡す。
+    record(7U, 32624U); // [手順] - 32768 バイトと 32764 バイトの記録を渡す (合計 65532 バイト。64 KiB の直前)。
+    record(8U, 32620U);
     open_gate(); // [手順] - 書き込みを再開させる。
     close();
 
     // Assert
-    // [確認_正常系] - パケットの記録の書き込みが、140、65536 (2 件)、32768、32772、65672 (単独)、65532 (2 件) の順であること。
-    EXPECT_EQ((std::vector<size_t>{140U, 65536U, 32768U, 32772U, 65672U, 65532U}), write_lengths());
+    // [確認_正常系] - パケットの記録の書き込みが、148、65536 (2 件)、32768、32772、65680 (単独)、65532 (2 件) の順であること。
+    EXPECT_EQ((std::vector<size_t>{148U, 65536U, 32768U, 32772U, 65680U, 65532U}), write_lengths());
     // [確認_正常系] - 記録ファイルに、通番 1 から 8 が順に並んでいること。
     std::vector<entry> entries = read_only_file(out_dir);
     EXPECT_EQ((std::vector<uint32_t>{1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U}), packet_seqs(entries));
@@ -895,7 +895,7 @@ TEST_F(TraceRecorderTest, Suppression_StartsAtEightyPercentOfLimitFixedAtOpen)
     advance(1000);
     ASSERT_TRUE(wait_until([this] { return capture().verbosity == POTR_TRACE_VERBOSITY_HEAD_N; }));
     close_gate();   // [状態] - パケットの記録の書き込みを止める。
-    record(1U, 4U); // [状態] - 通番 1 の記録 (使用量 148) を渡し、その書き込みが止まるまで待つ。
+    record(1U, 4U); // [状態] - 通番 1 の記録 (使用量 156) を渡し、その書き込みが止まるまで待つ。
     ASSERT_TRUE(wait_until([this] { return blocked_writes.load() == 1; }));
 
     // Pre-Assert
@@ -903,10 +903,10 @@ TEST_F(TraceRecorderTest, Suppression_StartsAtEightyPercentOfLimitFixedAtOpen)
     // Act
     for (uint32_t i = 2U; i <= 14U; i++)
     {
-        record(i, 60000U); // [手順] - 本文 60000 バイト (使用量 60144) の記録を 13 件渡す (使用量 782020、74.6%)。
+        record(i, 60000U); // [手順] - 本文 60000 バイト (使用量 60152) の記録を 13 件渡す (使用量 782132、74.6%)。
     }
     int suppressing_before = potr_internal_trace_recorder_is_suppressing(recorder);
-    record(15U, 60000U); // [手順] - もう 1 件渡す (使用量 842164、80.3%)。
+    record(15U, 60000U); // [手順] - もう 1 件渡す (使用量 842284、80.3%)。
     int suppressing_at_threshold = potr_internal_trace_recorder_is_suppressing(recorder);
     open_gate(); // [手順] - 書き込みを再開させ、抑制が解除されるまで待つ。
     bool released = wait_until([this] { return potr_internal_trace_recorder_is_suppressing(recorder) == 0; });
@@ -939,7 +939,7 @@ TEST_F(TraceRecorderTest, RawMode_NoSuppressionAndDropsAreSummarized)
     // Act
     for (uint32_t i = 2U; i <= 21U; i++)
     {
-        // [手順] - 本文 60000 バイト (使用量 60144) の記録を 20 件渡す (17 件で 1022596 バイト。18 件目から空きに収まらない)。
+        // [手順] - 本文 60000 バイト (使用量 60152) の記録を 20 件渡す (17 件で 1022740 バイト。18 件目から空きに収まらない)。
         record(i, 60000U);
     }
     int suppressing = potr_internal_trace_recorder_is_suppressing(recorder);

@@ -226,7 +226,7 @@ int potr_internal_config_check_global(const potr_global_config *global, const po
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_config_check_service(const potr_global_config *global, const potr_service_def *service,
-                                       uint32_t roles, int is_json_config, int has_ca_file,
+                                       uint32_t roles, uint32_t self_member_id, int is_json_config, int has_ca_file,
                                        const potr_internal_config_field_errors *errors, const char *service_path,
                                        int has_service_id, int64_t service_id, potr_internal_config_reporter *reporter)
 {
@@ -300,8 +300,9 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
         }
     }
 
-    type_ok = (has_s_err(errors, POTR_CONFIG_SFIELD_TYPE) == 0 && service->type >= POTR_TYPE_UNICAST_RAW &&
-               service->type <= POTR_TYPE_TCP_BIDIR)
+    type_ok = (has_s_err(errors, POTR_CONFIG_SFIELD_TYPE) == 0 &&
+               ((service->type >= POTR_TYPE_UNICAST_RAW && service->type <= POTR_TYPE_TCP_BIDIR) ||
+                is_group_type(service->type)))
                   ? 1
                   : 0;
 
@@ -337,7 +338,8 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
                 continue;
             }
 
-            if (spec->id == POTR_CONFIG_SFIELD_DST_PORT && type_ok && is_group_type(service->type))
+            if ((spec->id == POTR_CONFIG_SFIELD_DST_PORT || spec->id == POTR_CONFIG_SFIELD_SRC_PORT) && type_ok &&
+                is_group_type(service->type))
             {
                 continue;
             }
@@ -504,7 +506,7 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
 
         potr_internal_config_resolve_health(service, global, &eff_health_interval, &eff_health_timeout);
 
-        if (service->dst_port != 0U)
+        if (is_json_config == 0 && service->dst_port != 0U)
         {
             found_err = 1;
 
@@ -515,7 +517,7 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
             }
         }
 
-        if (service->src_port != 0U)
+        if (is_json_config == 0 && service->src_port != 0U)
         {
             found_err = 1;
 
@@ -526,8 +528,9 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
             }
         }
 
-        if (eff_health_interval.control != POTR_TIME_CONTROL_VALUE ||
-            (eff_health_interval.value.tv_sec == 0 && eff_health_interval.value.tv_nsec == 0))
+        if (has_s_err(errors, POTR_CONFIG_SFIELD_HEALTH_INTERVAL) == 0 &&
+            (eff_health_interval.control != POTR_TIME_CONTROL_VALUE ||
+             (eff_health_interval.value.tv_sec == 0 && eff_health_interval.value.tv_nsec == 0)))
         {
             found_err = 1;
 
@@ -539,8 +542,9 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
             }
         }
 
-        if (eff_health_timeout.control != POTR_TIME_CONTROL_VALUE ||
-            (eff_health_timeout.value.tv_sec == 0 && eff_health_timeout.value.tv_nsec == 0))
+        if (has_s_err(errors, POTR_CONFIG_SFIELD_HEALTH_TIMEOUT) == 0 &&
+            (eff_health_timeout.control != POTR_TIME_CONTROL_VALUE ||
+             (eff_health_timeout.value.tv_sec == 0 && eff_health_timeout.value.tv_nsec == 0)))
         {
             found_err = 1;
 
@@ -552,7 +556,7 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
             }
         }
 
-        if (service->port == 0U)
+        if (has_s_err(errors, POTR_CONFIG_SFIELD_PORT) == 0 && service->port == 0U)
         {
             found_err = 1;
 
@@ -563,7 +567,8 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
             }
         }
 
-        if (potr_internal_roster_validate(service, 0U, is_group_requiring_fixed_member(service->type),
+        if (has_s_err(errors, POTR_CONFIG_SFIELD_MEMBERS) == 0 &&
+            potr_internal_roster_validate(service, self_member_id, is_group_requiring_fixed_member(service->type),
                                           service->max_peers) != POTR_OK)
         {
             found_err = 1;
@@ -586,9 +591,10 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
         }
     }
 
-    if (type_ok != 0 && (service->auth == POTR_AUTH_CERT || service->encrypt_enabled != 0) &&
-        !type_uses_shared_destination(service->type) &&
-        (service->auth != POTR_AUTH_CERT || is_group_type(service->type)))
+    if (type_ok != 0 && ((service->auth == POTR_AUTH_PSK && service->encrypt_enabled != 0 &&
+                          !type_uses_shared_destination(service->type)) ||
+                         (service->auth == POTR_AUTH_CERT && is_group_type(service->type) &&
+                          type_uses_shared_destination(service->type))))
     {
         uint64_t stations = 0U;
         uint64_t threshold = 0U;
@@ -614,7 +620,7 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_config_check_all(const potr_global_config *global, const potr_service_def *service, potr_role role,
-                                   potr_internal_config_reporter *reporter)
+                                   uint32_t self_member_id, potr_internal_config_reporter *reporter)
 {
     uint32_t role_mask = 0U;
     int ret_global;
@@ -654,8 +660,8 @@ int potr_internal_config_check_all(const potr_global_config *global, const potr_
         has_err = 1;
     }
 
-    ret_service = potr_internal_config_check_service(global, service, role_mask, 0, 0, NULL, "", 1, service->service_id,
-                                                     reporter);
+    ret_service = potr_internal_config_check_service(global, service, role_mask, self_member_id, 0, 0, NULL, "", 1,
+                                                     service->service_id, reporter);
     if (ret_service == POTR_ERR_OUT_OF_MEMORY)
     {
         return POTR_ERR_OUT_OF_MEMORY;

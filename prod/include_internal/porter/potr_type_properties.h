@@ -9,10 +9,11 @@
 
 #include <porter/porter_type.h>
 
-/** RAW 系通信種別 (POTR_TYPE_*_RAW) か判定します。失敗モードのない述語のため共通結果コードの適用対象外。 */
+/** RAW 系通信種別 (POTR_TYPE_*_RAW / POTR_TYPE_UNICAST_RAW_GROUP) か判定します。失敗モードのない述語のため共通結果コードの適用対象外。 */
 static inline int is_raw_type(potr_type t)
 {
-    return t == POTR_TYPE_UNICAST_RAW || t == POTR_TYPE_MULTICAST_RAW || t == POTR_TYPE_BROADCAST_RAW;
+    return t == POTR_TYPE_UNICAST_RAW || t == POTR_TYPE_MULTICAST_RAW || t == POTR_TYPE_BROADCAST_RAW ||
+           t == POTR_TYPE_UNICAST_RAW_GROUP;
 }
 
 /** 双方向 UDP (1 対 1 または N 対 1) の通信種別か判定します。 */
@@ -33,18 +34,16 @@ static inline int is_bidirectional_pair_type(potr_type t)
     return (t == POTR_TYPE_UNICAST_BIDIR) || (t == POTR_TYPE_TCP_BIDIR);
 }
 
-/** GROUP 通信種別 (フェーズ 3 以降で追加される種別) か判定します。 */
+/** GROUP 通信種別か判定します。 */
 static inline int is_group_type(potr_type t)
 {
-    (void)t;
-    return 0;
+    return t == POTR_TYPE_UNICAST_RAW_GROUP;
 }
 
 /** 固定メンバーが 1 つ以上必須な GROUP 通信種別 (UDP ユニキャストと TCP の GROUP) か判定します。 */
 static inline int is_group_requiring_fixed_member(potr_type t)
 {
-    (void)t;
-    return 0;
+    return t == POTR_TYPE_UNICAST_RAW_GROUP;
 }
 
 #endif /* POTR_TYPE_PROPERTIES_H */

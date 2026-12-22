@@ -57,7 +57,7 @@ static int elapsed_status(cplat_monotonic_time now, cplat_monotonic_time since, 
 
 /**
  *  @details
- *  N:1 の poll タイムアウト時にヘルス チェック タイムアウトを確認します。
+ *  N:1 と GROUP の受信スレッドの周回ごとに、ヘルス チェック タイムアウトを確認します。
  */
 void thread_recv_health_check_peers(potr_context *ctx)
 {
@@ -81,23 +81,74 @@ void thread_recv_health_check_peers(potr_context *ctx)
 
     cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
 
+    /* GROUP: 期限切れの解放済みセッション記録を整理する。 */
+    if (is_group_type(ctx->service.type) && ctx->group_released != NULL)
+    {
+        for (i = 0; i < ctx->max_peers; i++)
+        {
+            int order = 0;
+
+            if (ctx->group_released[i].active &&
+                cplat_monotonic_time_compare(&now, &ctx->group_released[i].expire_at, &order) == CPLAT_OK && order >= 0)
+            {
+                ctx->group_released[i].active = 0;
+
+                if (ctx->group_released_count > 0U)
+                {
+                    ctx->group_released_count--;
+                }
+            }
+        }
+    }
+
     for (i = 0; i < ctx->max_peers; i++)
     {
         cplat_timespan elapsed = {0};
         int path_state_changed = 0;
+        int is_group = is_group_type(ctx->service.type);
+        int was_alive;
 
         if (!ctx->peers[i].active)
         {
             continue;
         }
 
-        if (cplat_atomic_load_i32(&ctx->peers[i].health_alive, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
+        /* GROUP 固定の相手: 解放済み記録や期限切れ後の忘却タイマーを点検する。 */
+        if (is_group && ctx->peers[i].is_fixed != 0)
+        {
+            int order = 0;
+
+            if (ctx->peers[i].has_released_session != 0 &&
+                cplat_monotonic_time_compare(&now, &ctx->peers[i].released_expire_at, &order) == CPLAT_OK && order >= 0)
+            {
+                ctx->peers[i].has_released_session = 0;
+                ctx->peers[i].released_is_explicit = 0;
+                ctx->peers[i].known_expire_active = 0;
+                ctx->peers[i].peer_session_known = 0;
+                memset(&ctx->peers[i].replay_window, 0, sizeof(ctx->peers[i].replay_window));
+            }
+            else if (ctx->peers[i].known_expire_active != 0 &&
+                     cplat_monotonic_time_compare(&now, &ctx->peers[i].released_expire_at, &order) == CPLAT_OK &&
+                     order >= 0)
+            {
+                ctx->peers[i].known_expire_active = 0;
+                ctx->peers[i].peer_session_known = 0;
+                memset(&ctx->peers[i].replay_window, 0, sizeof(ctx->peers[i].replay_window));
+            }
+        }
+
+        /*
+         * GROUP は、欠番による切断の後やハンドシェイクの完了の後に、次の有効な受信がないまま期限を過ぎた相手も
+         * 解放するため、接続中でない相手についてもピア単位の期限を判定する。
+         */
+        was_alive = cplat_atomic_load_i32(&ctx->peers[i].health_alive, CPLAT_MEMORY_ORDER_ACQUIRE);
+        if (was_alive == 0 && !is_group)
         {
             continue;
         }
 
-        /* パス単位のタイムアウトを判定し、不通パスを dest_addr から削除する。 */
-        for (k = 0; k < (int)POTR_MAX_PATH; k++)
+        /* パス単位のタイムアウトを判定し、不通パスを処理する。接続中でない相手には、不通を判定する経路がない。 */
+        for (k = 0; was_alive != 0 && k < (int)POTR_MAX_PATH; k++)
         {
             cplat_timespan path_elapsed = {0};
 
@@ -121,7 +172,16 @@ void thread_recv_health_check_peers(potr_context *ctx)
                 thread_recv_set_path_ping_state(&ctx->peers[i].path_ping_state[k], POTR_PING_STATE_ABNORMAL);
             should_wake_health |= state_changed;
             path_state_changed |= state_changed;
-            potr_internal_peer_path_clear(ctx, &ctx->peers[i], k);
+
+            /* GROUP 固定の相手は名簿の宛先を保持するため clear しない。 */
+            if (!is_group || ctx->peers[i].is_fixed == 0)
+            {
+                potr_internal_peer_path_clear(ctx, &ctx->peers[i], k);
+            }
+            else
+            {
+                potr_internal_optional_monotonic_time_clear(&ctx->peers[i].path_last_recv_at[k]);
+            }
         }
 
         if (path_state_changed)
@@ -145,13 +205,72 @@ void thread_recv_health_check_peers(potr_context *ctx)
 
         potr_peer_id dead_id = ctx->peers[i].peer_id;
 
-        POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
-                   "recv[service_id=%" PRId64 "]: peer=%u DISCONNECTED (timeout %" PRId64 ".%09" PRId64 "s)",
-                   ctx->service.service_id, (unsigned)dead_id, elapsed.tv_sec, elapsed.tv_nsec);
+        if (is_group && ctx->peers[i].pending_fin != 0)
+        {
+            thread_recv_slot peer_slot;
+
+            /* 残りの DATA が届かないまま期限を過ぎたため、保留中の FIN を、期限切れではなく FIN として終える。 */
+            thread_recv_slot_init_peer(&peer_slot, ctx, &ctx->peers[i]);
+            thread_recv_fin_fire(&peer_slot, ctx->peers[i].fin_target_seq);
+            continue;
+        }
+
+        if (was_alive != 0)
+        {
+            POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                       "recv[service_id=%" PRId64 "]: peer=%u DISCONNECTED (timeout %" PRId64 ".%09" PRId64 "s)",
+                       ctx->service.service_id, (unsigned)dead_id, elapsed.tv_sec, elapsed.tv_nsec);
+        }
+        else
+        {
+            POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
+                       "recv[service_id=%" PRId64 "]: peer=%u expired without valid packets (timeout %" PRId64
+                       ".%09" PRId64 "s)",
+                       ctx->service.service_id, (unsigned)dead_id, elapsed.tv_sec, elapsed.tv_nsec);
+        }
 
         memset((void *)ctx->peers[i].remote_path_ping_state, 0, sizeof(ctx->peers[i].remote_path_ping_state));
         thread_recv_disconnect_peer_all_paths(ctx, &ctx->peers[i]);
-        potr_internal_peer_free(ctx, &ctx->peers[i]);
+
+        if (is_group)
+        {
+            fill_path_ping_state(ctx->peers[i].path_ping_state, POTR_PING_STATE_UNDEFINED, POTR_MAX_PATH);
+            potr_internal_optional_monotonic_time_clear(&ctx->peers[i].last_recv_at);
+
+            if (ctx->peers[i].is_fixed != 0)
+            {
+                /* 固定の相手: ピアと peer_id とリプレイ窓は残し、受信状態のみ解放する。 */
+                potr_internal_peer_release_recv_state(&ctx->peers[i]);
+                ctx->peers[i].known_expire_active = 1;
+                ctx->peers[i].released_expire_at = potr_internal_group_released_deadline(ctx, now);
+
+                if (ctx->service.auth == POTR_AUTH_CERT && ctx->certificate_mutex != NULL)
+                {
+                    /* 証明書方式では鍵と未送信データを捨てる。 */
+                    ctx->peers[i].send_drop_epoch++;
+                    cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
+                    potr_internal_certificate_state_dispose(&ctx->peers[i].certificate);
+                    cplat_local_lock_unlock(ctx->certificate_mutex);
+                }
+            }
+            else
+            {
+                ctx->peers[i].send_drop_epoch++;
+
+                if (ctx->peers[i].peer_session_known != 0)
+                {
+                    potr_internal_group_record_released_session(
+                        ctx, POTR_INTERNAL_RELEASED_EXPIRED, ctx->peers[i].member_id, ctx->peers[i].peer_session_id,
+                        &ctx->peers[i].peer_session_ts, ctx->peers[i].replay_window.highest, now);
+                }
+
+                potr_internal_peer_free(ctx, &ctx->peers[i]);
+            }
+        }
+        else
+        {
+            potr_internal_peer_free(ctx, &ctx->peers[i]);
+        }
     }
 
     cplat_local_lock_unlock(ctx->peers_mutex);

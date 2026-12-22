@@ -106,7 +106,8 @@ int potr_service_open_from_config(const char *config_path, int64_t service_id, p
         return result;
     }
 
-    result = potr_internal_config_decode_target_service(root, service_id, role_mask, &global, &owned, &reporter);
+    result =
+        potr_internal_config_decode_target_service(root, service_id, role_mask, member_id, &global, &owned, &reporter);
     if (result != POTR_OK)
     {
         cjson_app_cJSON_Delete(root);

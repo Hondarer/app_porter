@@ -682,3 +682,59 @@ TEST_F(potrSendThreadUdpBatchTest, n1_batch_is_limited_by_peer_allowance)
     EXPECT_EQ(8U, peers[0].send_window.next_seq); // [確認_正常系] - ピア 5 の通番を 8 個消費すること。
 }
 // [サブ手順参照 名前=potrSendThreadUdpBatchTest.TearDown]
+
+// GROUP で、登録後に相手宛ての未送信の DATA を捨てた場合に、捨てる前の DATA を送らず、後の DATA だけを送ることの確認
+// [サブ手順参照 名前=potrSendThreadUdpBatchTest.SetUp]
+TEST_F(potrSendThreadUdpBatchTest, group_drops_entries_registered_before_drop)
+{
+    // Arrange
+    setupN1(); // [サブ手順参照 名前=potrSendThreadUdpBatchTest.setupN1]
+    ctx.service.type = POTR_TYPE_UNICAST_RAW_GROUP; // [状態] - 通信種別を unicast_raw_group にする。
+    peers[0].send_drop_epoch = 3U;                  // [状態] - ピア 5 の破棄の世代を 3 にする。
+    addMessage(8U, 0xA0U, 5U); // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage]
+    addMessage(8U, 0xB0U, 5U); // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage]
+    entries[0].peer_drop_epoch = 2U; // [状態] - 1 件目を、世代 2 のときに登録した DATA にする。
+    entries[1].peer_drop_epoch = 3U; // [状態] - 2 件目を、世代 3 のときに登録した DATA にする。
+
+    // Pre-Assert
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue))
+        .Times(2); // [Pre-Assert確認_正常系] - potr_internal_send_queue_complete() が 2 回呼び出されること。
+
+    // Act
+    int actual_ret = runQueue(); // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
+
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret);     // [確認_正常系] - runQueue() の戻り値が POTR_OK であること。
+    ASSERT_EQ(1U, single_calls.size()); // [確認_正常系] - 送出したデータグラムが 1 個であること。
+    // [確認_正常系] - 送出したデータグラムの DATA の先頭が、2 件目の先頭の 0xB0 であること。
+    EXPECT_EQ(0xB0U, single_calls[0][POTR_PACKET_HEADER_SIZE + POTR_PAYLOAD_ELEM_HDR_SIZE]);
+}
+// [サブ手順参照 名前=potrSendThreadUdpBatchTest.TearDown]
+
+// GROUP で、破棄の世代が違う同じ相手宛ての DATA を、1 つの外側パケットにまとめないことの確認
+// [サブ手順参照 名前=potrSendThreadUdpBatchTest.SetUp]
+TEST_F(potrSendThreadUdpBatchTest, group_does_not_pack_entries_of_different_drop_epoch)
+{
+    // Arrange
+    setupN1(); // [サブ手順参照 名前=potrSendThreadUdpBatchTest.setupN1]
+    ctx.service.type = POTR_TYPE_UNICAST_RAW_GROUP; // [状態] - 通信種別を unicast_raw_group にする。
+    peers[0].send_drop_epoch = 3U;                  // [状態] - ピア 5 の破棄の世代を 3 にする。
+    addMessage(8U, 0xA0U, 5U); // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage]
+    addMessage(8U, 0xB0U, 5U); // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage]
+    entries[0].peer_drop_epoch = 3U; // [状態] - 1 件目を、世代 3 のときに登録した DATA にする。
+    entries[1].peer_drop_epoch = 4U; // [状態] - 2 件目を、破棄の直後の世代 4 で登録した DATA にする。
+
+    // Pre-Assert
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue))
+        .Times(2); // [Pre-Assert確認_正常系] - potr_internal_send_queue_complete() が 2 回呼び出されること。
+
+    // Act
+    int actual_ret = runQueue(); // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
+
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret);     // [確認_正常系] - runQueue() の戻り値が POTR_OK であること。
+    ASSERT_EQ(1U, single_calls.size()); // [確認_正常系] - 送出したデータグラムが 1 個であること。
+    // [確認_正常系] - 送出したデータグラムの長さが、ヘッダーと 1 件目の DATA だけの長さであること。
+    EXPECT_EQ(POTR_PACKET_HEADER_SIZE + POTR_PAYLOAD_ELEM_HDR_SIZE + 8U, single_calls[0].size());
+}
+// [サブ手順参照 名前=potrSendThreadUdpBatchTest.TearDown]

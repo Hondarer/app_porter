@@ -63,6 +63,8 @@ static int reorder_gap_ready(thread_recv_slot *slot, uint32_t nack_num);
 static int slot_gap_ready(thread_recv_slot *slot, uint32_t nack_num);
 static void raw_session_disconnect(thread_recv_slot *slot);
 static int slot_flow_overflow_disconnect(thread_recv_slot *slot);
+static int update_data_path_health(thread_recv_slot *slot, const potr_packet *pkt, int path_idx);
+static uint32_t recv_window_end_seq(const potr_internal_window *window);
 static int slot_drain_recv_window(thread_recv_slot *slot, int *state_changed);
 static int nack_is_duplicate(thread_recv_slot *slot, uint32_t ack_num);
 static void slot_retransmit_or_reject(thread_recv_slot *slot, uint32_t ack_num);
@@ -77,6 +79,18 @@ int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *p
     int is_raw = is_raw_type(ctx->service.type);
     int push_ret;
     int state_changed = 0;
+
+    /*
+     * RAW は、受信ウィンドウより前の通番を、別の経路から届いた複製または遅れて届いたパケットとして捨てる。
+     * 受信ウィンドウより先の通番と同じく扱って基点を戻すと、配信済みの DATA を再び通知し、切断も通知するためである。
+     * 送信者の再起動と受信者の途中加入では、セッションの採用時に基点を合わせ直すため、ここでは捨てない。
+     */
+    if (is_raw && (int32_t)(pkt->seq_num - slot->recv_window->base_seq) < 0)
+    {
+        /* 捨てるだけで後続の処理がないため、戻り値は明示的に破棄する。 */
+        (void)update_data_path_health(slot, pkt, path_idx);
+        return 0;
+    }
 
     /* 受信ウィンドウへ投入する。 */
     push_ret = potr_internal_window_recv_push(slot->recv_window, pkt);
@@ -179,23 +193,7 @@ int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *p
         slot_send_nack(slot, nack_num);
     }
 
-    /*
-     * 片方向の通信種別では、有効な DATA の受信も経路の生存を示す。
-     * 双方向 UDP は PING 応答で経路を判定するため、ここでは更新しない。
-     */
-    if (slot->peer == NULL && (pkt->flags & POTR_FLAG_DATA) != 0 && !type_uses_mutual_ping(ctx->service.type))
-    {
-        POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "recv[service_id=%" PRId64 "]: DATA seq=%u updates health on path=%d",
-                   ctx->service.service_id, (unsigned)pkt->seq_num, path_idx);
-
-        /*
-         * 結果は受信状態が変化したかどうかであり、直後の thread_recv_sync_path_state が変化の有無によらず状態を
-         * 反映するため、戻り値は明示的に破棄する。
-         */
-        (void)thread_recv_update_path_health(slot, path_idx);
-        thread_recv_sync_path_state(slot);
-    }
-    else if ((pkt->flags & POTR_FLAG_DATA) != 0)
+    if (update_data_path_health(slot, pkt, path_idx) == 0 && (pkt->flags & POTR_FLAG_DATA) != 0)
     {
         /*
          * 双方向 UDP では、相手が先に CONNECTED になって送った DATA を、配送の前に接続を確立して受け取る。
@@ -204,7 +202,7 @@ int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *p
         thread_recv_infer_remote_path_state_from_data(slot, path_idx);
     }
 
-    /* 整列済みのデータを配信する。N:1 で peer が解放された場合は slot を参照せずに戻る。 */
+    /* 整列済みのデータを配信する。保留中の FIN で peer の後始末が終わった場合は slot を参照せずに戻る。 */
     {
         int drain_state_changed = 0;
 
@@ -381,6 +379,33 @@ void thread_recv_window_scan_ping_gap(thread_recv_slot *slot, const potr_packet 
      */
     if (slot->peer != NULL)
     {
+        if (is_group_type(ctx->service.type) && is_raw_type(ctx->service.type))
+        {
+            /*
+             * 通番が next_seq 以前の PING は、待機中の欠番より前に送られ、遅れて届いたものであり、
+             * 欠番が埋まったことを示さないため、待機を取り消さない。欠番が埋まれば、DATA の受け付けが待機を解除する。
+             */
+            if ((int32_t)(pkt->seq_num - next_seq) <= 0)
+            {
+                return;
+            }
+
+            if (reorder_gap_ready(slot, next_seq) != 0)
+            {
+                uint32_t fin_target_seq = 0U;
+
+                raw_session_disconnect(slot);
+                potr_internal_window_recv_reset(slot->recv_window, pkt->seq_num);
+
+                if (thread_recv_fin_pending_reached(slot, &fin_target_seq) != 0)
+                {
+                    thread_recv_fin_fire(slot, fin_target_seq);
+                }
+            }
+
+            return;
+        }
+
         if (pkt->seq_num != next_seq &&
             potr_internal_seqnum_in_window(pkt->seq_num, next_seq + 1U, slot->recv_window->window_size) != 0)
         {
@@ -472,6 +497,29 @@ void thread_recv_window_check_reorder_timeout(thread_recv_slot *slot)
 
     if (reorder_gap_ready(slot, *slot->reorder_nack_num) == 0)
     {
+        return;
+    }
+
+    if (is_raw_type(ctx->service.type) && slot->peer != NULL)
+    {
+        potr_internal_peer_context *peer = slot->peer;
+
+        /* 保留中の FIN は、待っていた DATA が届かないと分かったため、欠番による切断ではなく FIN として終える。 */
+        if (*slot->pending_fin != 0)
+        {
+            thread_recv_fin_fire(slot, *slot->fin_target_seq);
+            return;
+        }
+
+        raw_session_disconnect(slot);
+
+        /*
+         * GROUP の相手は、既知のセッションと再送攻撃の検出の窓を残す。
+         * 基点は、待機中の DATA を含めて受け取りを終えた通番の次へ進める。次の有効な受信がそれより先の通番なら、
+         * その通番を基点にするため、すでに切断を通知した欠番を理由に再び切断しない。
+         */
+        potr_internal_window_recv_reset(slot->recv_window, recv_window_end_seq(slot->recv_window));
+        peer->recv_rebase = POTR_INTERNAL_RECV_REBASE_FORWARD;
         return;
     }
 
@@ -731,19 +779,34 @@ static int slot_gap_ready(thread_recv_slot *slot, uint32_t nack_num)
 
 /*
  * RAW の欠番や満杯によるセッション切断時に、経路の疎通状態を未定義へ戻して切断を通知する。
- * 切断前の未完了フラグメントや保留中の FIN がリセット後のデータと混ざらないよう、あわせて破棄する。
+ * 切断前の未完了フラグメントがリセット後のデータと混ざらないよう、あわせて破棄する。
  */
 static void raw_session_disconnect(thread_recv_slot *slot)
 {
     /* 結果は失敗ではなく経路の状態が変わったかを表し、この経路では割り込みの PING を送らないため、戻り値は明示的に破棄する。 */
     (void)thread_recv_set_all_path_ping_states(slot->path_ping_state, POTR_MAX_PATH, POTR_PING_STATE_UNDEFINED);
     memset(slot->remote_path_ping_state, 0, POTR_MAX_PATH);
-    thread_recv_disconnect_service_all_paths(slot->ctx);
-    *slot->pending_fin = 0;
-    *slot->fin_target_seq = 0;
+
+    if (slot->peer != NULL)
+    {
+        thread_recv_disconnect_peer_all_paths(slot->ctx, slot->peer);
+    }
+    else
+    {
+        thread_recv_disconnect_service_all_paths(slot->ctx);
+    }
+
+    /* GROUP は、FIN を受けた相手の後始末と記録を、受け取れる DATA を配信した後に行うため、保留中の FIN を残す。 */
+    if (slot->peer == NULL)
+    {
+        *slot->pending_fin = 0;
+        *slot->fin_target_seq = 0;
+    }
+
     *slot->frag_buf_size = 0;
     *slot->frag_count = 0U;
     *slot->frag_compressed = 0;
+    *slot->reorder_pending = 0;
 }
 
 /*
@@ -783,7 +846,63 @@ static int slot_flow_overflow_disconnect(thread_recv_slot *slot)
     return state_changed;
 }
 
-/* pending FIN の発火で peer が解放された場合は 0、それ以外は 1 を返す。状態変化は別に出力する。 */
+/*
+ * 有効な DATA の受信を経路の生存として扱う通信種別で、受信した経路の状態を更新する。
+ * 片方向の通信種別と RAW の GROUP が対象である。双方向 UDP は PING の応答で経路を判定するため、対象としない。
+ * 更新した場合は 1、対象でない場合は 0 を返す。
+ */
+static int update_data_path_health(thread_recv_slot *slot, const potr_packet *pkt, int path_idx)
+{
+    potr_context *ctx = slot->ctx;
+
+    if ((pkt->flags & POTR_FLAG_DATA) == 0)
+    {
+        return 0;
+    }
+
+    if (slot->peer != NULL)
+    {
+        if (!is_group_type(ctx->service.type) || !is_raw_type(ctx->service.type))
+        {
+            return 0;
+        }
+    }
+    else if (type_uses_mutual_ping(ctx->service.type))
+    {
+        return 0;
+    }
+
+    POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "recv[service_id=%" PRId64 "]: DATA seq=%u updates health on path=%d",
+               ctx->service.service_id, (unsigned)pkt->seq_num, path_idx);
+
+    /*
+     * 結果は受信状態が変化したかどうかであり、直後の thread_recv_sync_path_state が変化の有無によらず状態を
+     * 反映するため、戻り値は明示的に破棄する。
+     */
+    (void)thread_recv_update_path_health(slot, path_idx);
+    thread_recv_sync_path_state(slot);
+
+    return 1;
+}
+
+/* 受信ウィンドウに届いている最も先の通番の次を返す。届いた通番がなければ、次に受け取る通番を返す。 */
+static uint32_t recv_window_end_seq(const potr_internal_window *window)
+{
+    uint32_t end_seq = window->next_seq;
+    uint32_t offset;
+
+    for (offset = 0U; offset < (uint32_t)window->window_size; offset++)
+    {
+        if (potr_internal_window_recv_has_packet(window, window->next_seq + offset) != 0)
+        {
+            end_seq = window->next_seq + offset + 1U;
+        }
+    }
+
+    return end_seq;
+}
+
+/* pending FIN の発火で peer を終えた場合は 0、それ以外は 1 を返す。状態変化は別に出力する。 */
 static int slot_drain_recv_window(thread_recv_slot *slot, int *state_changed)
 {
     potr_context *ctx = slot->ctx;
@@ -848,11 +967,11 @@ static int slot_drain_recv_window(thread_recv_slot *slot, int *state_changed)
         /* 保留中の FIN は、目標通番までのデータをすべて配信し終えてから発火する。 */
         if (thread_recv_fin_pending_reached(slot, &fin_target_seq) != 0)
         {
-            int peer_will_be_freed = (slot->peer != NULL); /* 発火で peer が解放されるため先に判定を控える */
+            int has_peer = (slot->peer != NULL); /* 発火で peer の後始末が終わるため先に判定を控える */
 
             thread_recv_fin_fire(slot, fin_target_seq);
 
-            if (peer_will_be_freed != 0)
+            if (has_peer != 0)
             {
                 return 0;
             }

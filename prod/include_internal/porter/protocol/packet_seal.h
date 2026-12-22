@@ -271,6 +271,34 @@ extern "C"
                                               const potr_packet *packet, uint8_t *wire, size_t *wire_size);
 
     /**
+     *  @brief          宛先メンバー ID を指定して封緘し、通番枯渇時にはセッション停止を要求します。
+     *  @param[in,out]  ctx            サービス。NULL は許可しません。
+     *  @param[in,out]  session        自セッション。NULL は許可しません。
+     *  @param[in]      packet         平文の NBO パケット。NULL は許可しません。
+     *  @param[in]      dest_member_id 宛先メンバー ID (非 GROUP 種別は 0)。
+     *  @param[out]     wire           封緘先。NULL は許可しません。
+     *  @param[in,out]  wire_size      容量と成功時のワイヤー長。NULL は許可しません。
+     *  @return         potr_internal_packet_seal_derived() の結果を返します。
+     */
+    int potr_internal_packet_seal_for_context_dest(potr_context *ctx, potr_internal_tx_session *session,
+                                                   const potr_packet *packet, uint32_t dest_member_id, uint8_t *wire,
+                                                   size_t *wire_size);
+
+    struct potr_internal_peer_context;
+
+    /**
+     *  @brief          GROUP の宛先ピアを指定して封緘します (ctx->tx_session を使用)。
+     *  @param[in,out]  ctx       サービス。NULL は許可しません。
+     *  @param[in]      peer      宛先ピア (peers_mutex 保持下で有効)。NULL は許可しません。
+     *  @param[in]      packet    平文の NBO パケット。NULL は許可しません。
+     *  @param[out]     wire      封緘先。NULL は許可しません。
+     *  @param[in,out]  wire_size 容量と成功時のワイヤー長。NULL は許可しません。
+     *  @return         成功時は POTR_OK、証明書未確立時は POTR_ERR_DISCONNECTED。
+     */
+    int potr_internal_packet_seal_for_group_peer(potr_context *ctx, const struct potr_internal_peer_context *peer,
+                                                 const potr_packet *packet, uint8_t *wire, size_t *wire_size);
+
+    /**
      *  @brief          解析済みパケットをヘッダー全体の認証後に開封し、照合の不一致を区別します。
      *  @param[in,out]  packet          ホスト バイト オーダーのパケット。NULL は許可しません。
      *  @param[in]      wire_header     受信ヘッダー 96 [byte]。NULL は許可しません。

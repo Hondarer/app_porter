@@ -7,8 +7,11 @@
 #include <mock_porter.h>
 #include <mock_string.h>
 #include <porter/porter_result.h>
+#include <porter/protocol/config_member.h>
 #include <algorithm>
 #include <cstring>
+#include <ostream>
+#include <string>
 #include <vector>
 
 using namespace testing;
@@ -1171,5 +1174,269 @@ TEST(potrRecvThreadTest, n1_records_validation_failures_before_dispatch)
 
         // Cleanup
         delegate_real_cplat_local_lock_dispose(ctx.peers_mutex);
+    }
+}
+
+// [サブ手順 名前=potrRecvThreadTest.PrepareGroupDatagram]
+// 固定のメンバー 1 (自局) と 2 を持つ GROUP のサービスが、127.0.0.2 から member_id の DATA を 1 件受信する状態にする。
+static void prepare_group_datagram(Mock_cplat &mock_cplat, Mock_porter &mock_porter, potr_context &ctx,
+                                   potr_internal_group_member (&members)[2], uint8_t *wire, uint32_t member_id,
+                                   uint16_t flags, cplat_thread_fn &entry)
+{
+    prepare_datagram(mock_cplat, mock_porter, ctx, wire, flags,
+                     entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareDatagram]
+    ctx.service.type = POTR_TYPE_UNICAST_RAW_GROUP;
+    ctx.is_multi_peer = 1;
+    ctx.self_member_id = 1U;
+    ctx.session_id = 900U;
+    ctx.group_members = members;
+    ctx.group_member_count = 2U;
+    members[0].member_id = 1U;
+    members[0].path_present[0] = 1U;
+    // [状態確認] - メンバー 1 のアドレスの potr_internal_ipv4_range_parse() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_ipv4_range_parse("127.0.0.2", &members[0].path_range[0]));
+    members[1].member_id = 2U;
+    members[1].path_present[0] = 1U;
+    // [状態確認] - メンバー 2 のアドレスの potr_internal_ipv4_range_parse() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_ipv4_range_parse("127.0.0.2", &members[1].path_range[0]));
+    potr_packet pkt = {};
+    pkt.service_id = ctx.service.service_id;
+    pkt.session_id = 42U;
+    pkt.member_id = member_id;
+    pkt.flags = flags;
+    if ((flags & POTR_FLAG_ENCRYPTED) != 0U)
+    {
+        static const uint8_t kInvalidTag[POTR_CRYPTO_TAG_SIZE] = {};
+        pkt.payload = kInvalidTag;
+        // [状態] - 照合できない認証タグだけの本文にする。
+        pkt.payload_size = static_cast<uint16_t>(sizeof(kInvalidTag));
+    }
+
+    const uint16_t wire_flags = cplat_hton16(flags);
+    memcpy(wire + POTR_PACKET_FLAGS_OFFSET, &wire_flags, sizeof(wire_flags));
+    // [状態] - potr_internal_packet_parse() から、pkt を設定して POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_packet_parse(_, wire, POTR_PACKET_HEADER_SIZE))
+        .WillByDefault(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
+    // [状態] - cplat_socket_recvfrom() から、送信元 127.0.0.2 と受信長を設定し、次の周回を止めて CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_recvfrom(_, _, _, _, _, _))
+        .WillByDefault(
+            [&ctx](cplat_socket, void *, size_t, cplat_ipv4_endpoint *sender, size_t *recv_len, cplat_error *)
+            {
+                sender->address = cplat_hton32(0x7F000002U);
+                *recv_len = POTR_PACKET_HEADER_SIZE;
+                cplat_atomic_store_i32(&ctx.running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
+                return CPLAT_OK;
+            });
+    // [状態確認] - peers_mutex の delegate_real_cplat_local_lock_create() の戻り値が CPLAT_OK であること。
+    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.peers_mutex));
+    // [状態確認] - certificate_mutex の delegate_real_cplat_local_lock_create() の戻り値が CPLAT_OK であること。
+    ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.certificate_mutex));
+}
+// [サブ手順終了]
+
+namespace
+{
+
+/** 証明書方式で受信したパケットのセッションと、認証の失敗として数える件数の条件です。 */
+struct GroupAuthFailureParam
+{
+    const char *name;
+    uint32_t established_session_id;
+    uint32_t expected_failures;
+};
+
+void PrintTo(const GroupAuthFailureParam &, std::ostream *);
+void PrintTo(const GroupAuthFailureParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", established_session_id: " << p.established_session_id
+        << ", expected_failures: " << p.expected_failures;
+}
+
+} // namespace
+
+class potrRecvThreadGroupAuthTest : public TestWithParam<GroupAuthFailureParam>
+{
+};
+
+// 証明書方式で、鍵を確立したセッションと違うパケットは、認証の失敗として数えずに破棄することの確認
+TEST_P(potrRecvThreadGroupAuthTest, counts_only_failures_of_established_session)
+{
+    // Arrange
+    const GroupAuthFailureParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    potr_internal_group_member members[2] = {};
+    potr_internal_peer_context peer = {};
+    uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+    uint8_t opened[POTR_PACKET_HEADER_SIZE] = {};
+    cplat_thread_fn entry = nullptr;
+    prepare_group_datagram(mock_cplat, mock_porter, ctx, members, wire, 2U, POTR_FLAG_DATA | POTR_FLAG_ENCRYPTED,
+                           entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareGroupDatagram]
+    ctx.service.auth = POTR_AUTH_CERT;
+    ctx.recv_crypto_buf = opened;
+    ctx.crypto_buf_size = sizeof(opened);
+    peer.active = 1;
+    peer.is_fixed = 1;
+    peer.member_id = 2U;
+    peer.peer_session_known = 1;
+    peer.peer_session_id = param.established_session_id;
+    peer.certificate.established = 1;
+    // [状態] - 受信を止める基準を 100 回にする。
+    potr_internal_auth_failure_init(&peer.certificate.auth_failures, 100U);
+    // [状態] - param のセッションで鍵を確立済みのメンバー 2 と、セッション 42 の照合できない DATA を用意する。
+    // [状態] - potr_internal_peer_find_group_fixed() から &peer を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_peer_find_group_fixed(&ctx, 2U)).WillByDefault(Return(&peer));
+
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - potr_internal_trace_point_record_recv() が POTR_TRACE_DISCARD_AUTHENTICATION を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter,
+                potr_internal_trace_point_record_recv(&ctx, 0, wire, _, _, _, POTR_TRACE_DISCARD_AUTHENTICATION))
+        .Times(1);
+
+    // Act
+    receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram]
+
+    // Assert
+    // [確認_正常系] - peer.certificate.auth_failures.count が param.expected_failures であること。
+    EXPECT_EQ(param.expected_failures, peer.certificate.auth_failures.count);
+
+    // Cleanup
+    delegate_real_cplat_local_lock_dispose(ctx.peers_mutex);
+    delegate_real_cplat_local_lock_dispose(ctx.certificate_mutex);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Sessions, potrRecvThreadGroupAuthTest,
+    Values(GroupAuthFailureParam{"other_session", 41U, 0U}, GroupAuthFailureParam{"same_session", 42U, 1U}),
+    [](const TestParamInfo<GroupAuthFailureParam> &param_info) { return std::string(param_info.param.name); });
+
+// 自局の固定の ID を名乗る別のセッションのパケットでは、ピアを作らずに破棄することの確認
+TEST(potrRecvThreadTest, group_never_creates_peer_for_own_fixed_member_id)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    potr_internal_group_member members[2] = {};
+    uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+    uint8_t opened[POTR_PACKET_HEADER_SIZE] = {};
+    cplat_thread_fn entry = nullptr;
+    prepare_group_datagram(mock_cplat, mock_porter, ctx, members, wire, 1U, POTR_FLAG_DATA,
+                           entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareGroupDatagram]
+    ctx.recv_crypto_buf = opened;
+    ctx.crypto_buf_size = sizeof(opened);
+    // [状態] - 自局の ID 1 を名乗り、自局のセッション 900 と違うセッション 42 の DATA を用意する。
+
+    // Pre-Assert
+    EXPECT_CALL(mock_porter, potr_internal_peer_create_group_range(_, _, _, _, _))
+        .Times(0); // [Pre-Assert確認_異常系] - potr_internal_peer_create_group_range() が呼び出されないこと。
+    // [Pre-Assert確認_異常系] - potr_internal_trace_point_record_recv() が POTR_TRACE_DISCARD_SESSION を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, _, _, _, POTR_TRACE_DISCARD_SESSION))
+        .Times(1);
+
+    // Act
+    receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram]
+
+    // Assert
+
+    // Cleanup
+    delegate_real_cplat_local_lock_dispose(ctx.peers_mutex);
+    delegate_real_cplat_local_lock_dispose(ctx.certificate_mutex);
+}
+
+// 範囲の新しい端局の受信を、相手の数の上限で破棄した場合と資源の不足で破棄した場合に、違う理由を記録することの確認
+TEST(potrRecvThreadTest, group_records_peer_limit_and_resource_shortage_separately)
+{
+    // Arrange
+    // [状態] - 端局の枠の確保が、相手の数の上限 (1) と、資源の不足 (0) のそれぞれで失敗する場合を順に起こす。
+    for (const int is_peer_limit : {1, 0})
+    {
+        SCOPED_TRACE(is_peer_limit);
+        NiceMock<Mock_cplat> mock_cplat;
+        NiceMock<Mock_porter> mock_porter;
+        potr_context ctx = {};
+        potr_internal_group_member members[2] = {};
+        uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+        uint8_t opened[POTR_PACKET_HEADER_SIZE] = {};
+        cplat_thread_fn entry = nullptr;
+        prepare_group_datagram(mock_cplat, mock_porter, ctx, members, wire, 2U, POTR_FLAG_DATA,
+                               entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareGroupDatagram 回数=2]
+        ctx.recv_crypto_buf = opened;
+        ctx.crypto_buf_size = sizeof(opened);
+        members[1].is_range = 1; // [状態] - メンバー 2 を範囲のメンバーにする。
+        int expected_reason = POTR_TRACE_DISCARD_RESOURCE;
+        if (is_peer_limit != 0)
+        {
+            expected_reason = POTR_TRACE_DISCARD_PEER_LIMIT;
+        }
+
+        // Pre-Assert
+        // [Pre-Assert確認_異常系 回数=2] - potr_internal_peer_create_group_range() がメンバー ID 2 を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - potr_internal_peer_create_group_range() から、上限の出力に is_peer_limit を設定して nullptr を返す。
+        EXPECT_CALL(mock_porter, potr_internal_peer_create_group_range(&ctx, 2U, _, 0, _))
+            .WillOnce(DoAll(SetArgPointee<4>(is_peer_limit), Return(nullptr)));
+        // [Pre-Assert確認_異常系 回数=2] - potr_internal_trace_point_record_recv() が expected_reason を指定して 1 回呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, _, _, _, expected_reason))
+            .Times(1);
+
+        // Act
+        receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram 回数=2]
+
+        // Assert
+
+        // Cleanup
+        delegate_real_cplat_local_lock_dispose(ctx.peers_mutex);
+        delegate_real_cplat_local_lock_dispose(ctx.certificate_mutex);
+    }
+}
+
+// 自局が範囲の端局のとき、範囲のメンバーからのパケットでは、ピア、受信状態、仮の枠を使わずに破棄することの確認
+TEST(potrRecvThreadTest, group_range_station_ignores_other_range_stations)
+{
+    // Arrange
+    // [状態] - 自局と同じ範囲の ID 1 と、別の範囲の ID 2 のそれぞれから、DATA、PING、HANDSHAKE が届く場合を順に起こす。
+    for (const uint32_t sender_member_id : {1U, 2U})
+    {
+        for (const uint32_t flags : {POTR_FLAG_DATA, POTR_FLAG_PING, POTR_FLAG_HANDSHAKE})
+        {
+            SCOPED_TRACE(Message() << "member " << sender_member_id << ", flags " << flags);
+            NiceMock<Mock_cplat> mock_cplat;
+            NiceMock<Mock_porter> mock_porter;
+            potr_context ctx = {};
+            potr_internal_group_member members[2] = {};
+            uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+            uint8_t opened[POTR_PACKET_HEADER_SIZE] = {};
+            cplat_thread_fn entry = nullptr;
+            // [サブ手順参照 名前=potrRecvThreadTest.PrepareGroupDatagram 回数=2*3]
+            prepare_group_datagram(mock_cplat, mock_porter, ctx, members, wire, sender_member_id,
+                                   static_cast<uint16_t>(flags), entry);
+            ctx.recv_crypto_buf = opened;
+            ctx.crypto_buf_size = sizeof(opened);
+            ctx.group_self_index = 0;
+            members[0].is_range = 1;
+            members[1].is_range = 1; // [状態] - 自局のメンバー 1 と、メンバー 2 を、どちらも範囲のメンバーにする。
+
+            // Pre-Assert
+            // [Pre-Assert確認_異常系 回数=2*3] - potr_internal_peer_create_group_range() が呼び出されないこと。
+            EXPECT_CALL(mock_porter, potr_internal_peer_create_group_range(_, _, _, _, _)).Times(0);
+            // [Pre-Assert確認_異常系 回数=2*3] - potr_internal_peer_ensure_recv_state() が呼び出されないこと。
+            EXPECT_CALL(mock_porter, potr_internal_peer_ensure_recv_state(_, _)).Times(0);
+            // [Pre-Assert確認_異常系 回数=2*3] - potr_internal_certificate_receive() が呼び出されないこと。
+            EXPECT_CALL(mock_porter, potr_internal_certificate_receive(_, _, _, _, _)).Times(0);
+            // [Pre-Assert確認_異常系 回数=2*3] - potr_internal_trace_point_record_recv() が POTR_TRACE_DISCARD_SOURCE_MISMATCH を指定して 1 回呼び出されること。
+            EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, _, _, _,
+                                                                           POTR_TRACE_DISCARD_SOURCE_MISMATCH))
+                .Times(1);
+
+            // Act
+            receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram 回数=2*3]
+
+            // Assert
+
+            // Cleanup
+            delegate_real_cplat_local_lock_dispose(ctx.peers_mutex);
+            delegate_real_cplat_local_lock_dispose(ctx.certificate_mutex);
+        }
     }
 }

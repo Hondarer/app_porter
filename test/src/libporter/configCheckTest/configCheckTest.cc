@@ -115,7 +115,8 @@ TEST(configCheckTest, detectsMissingNulTerminatorInCharArrays)
     // Pre-Assert
 
     // Act
-    int ret = potr_internal_config_check_service(&g, &s, POTR_CONFIG_ROLE_ALL, 0, 0, nullptr, "", 1, 1001, &reporter);
+    int ret =
+        potr_internal_config_check_service(&g, &s, POTR_CONFIG_ROLE_ALL, 0U, 0, 0, nullptr, "", 1, 1001, &reporter);
     // [手順] - NUL 終端を欠く全固定長配列を持つサービス構造体を検証する。
 
     // Assert
@@ -161,7 +162,7 @@ TEST(configCheckTest, validatesAllFlowControlRangesConstraintsAndReportsAllError
     // Pre-Assert
 
     // Act
-    int ret = potr_internal_config_check_all(&g, &s, POTR_ROLE_RECEIVER, &reporter);
+    int ret = potr_internal_config_check_all(&g, &s, POTR_ROLE_RECEIVER, 0U, &reporter);
     // [手順] - global と service の複数の誤り (値域・DISABLED 不可・しきい値・周期/期限・余裕・1:N 受信間隔 0) を一括検証する。
 
     // Assert
@@ -231,7 +232,7 @@ TEST(configCheckTest, acceptsTimespansAboveIntMaxAndChecksScaledTcpTimeoutRange)
         // Pre-Assert
 
         // Act
-        int ret = potr_internal_config_check_all(&g, &s, POTR_ROLE_SENDER, &reporter);
+        int ret = potr_internal_config_check_all(&g, &s, POTR_ROLE_SENDER, 0U, &reporter);
         // [手順] - INT_MAX [ms] を 1 [ms] 超える時間幅を各設定へ指定して検証する。
 
         // Assert
@@ -250,7 +251,7 @@ TEST(configCheckTest, acceptsTimespansAboveIntMaxAndChecksScaledTcpTimeoutRange)
     potr_internal_config_reporter reporter = {};
     potr_internal_config_reporter_init(&reporter, "tcp-timeout", collect_issue, &issues, 0);
     // [確認_正常系] - tcp_health_timeout が INT_MAX [ms] を超えても、3 倍を timespan で表現できる範囲なら受理されること。
-    EXPECT_EQ(POTR_OK, potr_internal_config_check_all(&g, &s, POTR_ROLE_RECEIVER, &reporter));
+    EXPECT_EQ(POTR_OK, potr_internal_config_check_all(&g, &s, POTR_ROLE_RECEIVER, 0U, &reporter));
 
     g.tcp_health_timeout.control = POTR_TIME_CONTROL_VALUE;
     g.tcp_health_timeout.value.tv_sec = INT64_MAX / 3;
@@ -258,12 +259,12 @@ TEST(configCheckTest, acceptsTimespansAboveIntMaxAndChecksScaledTcpTimeoutRange)
     g.tcp_health_timeout._pad = 0U;
     issues.clear();
     // [確認_正常系] - 3 倍が有限 timespan の最大値以下になる境界値を受理すること。
-    EXPECT_EQ(POTR_OK, potr_internal_config_check_all(&g, &s, POTR_ROLE_RECEIVER, &reporter));
+    EXPECT_EQ(POTR_OK, potr_internal_config_check_all(&g, &s, POTR_ROLE_RECEIVER, 0U, &reporter));
 
     g.tcp_health_timeout.value.tv_nsec++;
     issues.clear();
     // [確認_異常系] - potr_internal_config_check_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_config_check_all(&g, &s, POTR_ROLE_RECEIVER, &reporter));
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_config_check_all(&g, &s, POTR_ROLE_RECEIVER, 0U, &reporter));
     // [確認_異常系] - 3 倍が有限 timespan の秒部上限を超える場合に拒否すること。
     EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/tcp_health_timeout"));
 }
@@ -282,14 +283,14 @@ TEST(configCheckTest, validatesTimeControlsAndRejectsZeroForSelectedFields)
     potr_internal_config_reporter reporter = {};
     potr_internal_config_reporter_init(&reporter, "time-controls", collect_issue, &issues, 0);
     // [確認_正常系] - service health interval/timeout の明示的 disabled が受理されること。
-    EXPECT_EQ(POTR_OK, potr_internal_config_check_all(&global, &service, POTR_ROLE_RECEIVER, &reporter));
+    EXPECT_EQ(POTR_OK, potr_internal_config_check_all(&global, &service, POTR_ROLE_RECEIVER, 0U, &reporter));
 
     set_time_ms(&global.udp_health_timeout, 0);
     set_time_ms(&service.health_timeout, 0);
     set_time_ms(&service.connect_timeout, 0);
     set_time_ms(&service.group_failback, 0);
     issues.clear();
-    int ret = potr_internal_config_check_all(&global, &service, POTR_ROLE_RECEIVER, &reporter);
+    int ret = potr_internal_config_check_all(&global, &service, POTR_ROLE_RECEIVER, 0U, &reporter);
     // [手順] - global/service health_timeout、connect_timeout、group_failback を VALUE の 0 にして検査する。
 
     // [確認_異常系] - potr_internal_config_check_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
@@ -327,8 +328,8 @@ TEST(configCheckTest, skipsDerivedConstraintsWhenPrerequisiteFieldHadStage3Error
 
     // Act
     int ret_g = potr_internal_config_check_global(&g, &errs, "/global", &reporter);
-    int ret_s = potr_internal_config_check_service(&g, &s, POTR_CONFIG_ROLE_ALL, 1, 0, &errs, "/services/1001", 1, 1001,
-                                                   &reporter);
+    int ret_s = potr_internal_config_check_service(&g, &s, POTR_CONFIG_ROLE_ALL, 0U, 1, 0, &errs, "/services/1001", 1,
+                                                   1001, &reporter);
     // [手順] - 段階 3 誤りビットを設定した状態で段階 4 検証を実行する。
 
     // Assert
@@ -352,7 +353,7 @@ TEST(configCheckTest, validatesAll8PathsRolesCertOneWaySrcPortAndRawPathGroup)
     std::vector<check_issue> gap_issues;
     potr_internal_config_reporter r_gap = {};
     potr_internal_config_reporter_init(&r_gap, "gap", collect_issue, &gap_issues, 0);
-    int ret_gap = potr_internal_config_check_service(&g, &s, POTR_CONFIG_ROLE_ALL, 0, 0, nullptr, "", 1, 1, &r_gap);
+    int ret_gap = potr_internal_config_check_service(&g, &s, POTR_CONFIG_ROLE_ALL, 0U, 0, 0, nullptr, "", 1, 1, &r_gap);
 
     // 2) unicast_bidir: 送信側 dst_addr1 必須、動的受信側で path2 以降拒否
     init_valid_unicast(&g, &s);
@@ -363,13 +364,13 @@ TEST(configCheckTest, validatesAll8PathsRolesCertOneWaySrcPortAndRawPathGroup)
     potr_internal_config_reporter r_bs = {};
     potr_internal_config_reporter_init(&r_bs, "bs", collect_issue, &bidir_send_issues, 0);
     int ret_bs_sender =
-        potr_internal_config_check_service(&g, &s, POTR_CONFIG_ROLE_SENDER, 0, 0, nullptr, "", 1, 2, &r_bs);
+        potr_internal_config_check_service(&g, &s, POTR_CONFIG_ROLE_SENDER, 0U, 0, 0, nullptr, "", 1, 2, &r_bs);
     std::vector<check_issue> bidir_recv_issues;
     potr_internal_config_reporter r_br = {};
     potr_internal_config_reporter_init(&r_br, "br", collect_issue, &bidir_recv_issues, 0);
     std::memcpy(s.dst_addr[1], "127.0.0.2", sizeof("127.0.0.2"));
     int ret_br_dyn_p2 =
-        potr_internal_config_check_service(&g, &s, POTR_CONFIG_ROLE_RECEIVER, 0, 0, nullptr, "", 1, 2, &r_br);
+        potr_internal_config_check_service(&g, &s, POTR_CONFIG_ROLE_RECEIVER, 0U, 0, 0, nullptr, "", 1, 2, &r_br);
 
     // 3) 証明書方式の片方向 UDP 送信側は src_port > 0 必須
     init_valid_unicast(&g, &s);
@@ -383,9 +384,9 @@ TEST(configCheckTest, validatesAll8PathsRolesCertOneWaySrcPortAndRawPathGroup)
     potr_internal_config_reporter r_cert = {};
     potr_internal_config_reporter_init(&r_cert, "cert", collect_issue, &cert_issues, 0);
     int ret_cert_sender =
-        potr_internal_config_check_service(&g, &s, POTR_CONFIG_ROLE_SENDER, 0, 0, nullptr, "", 1, 3, &r_cert);
+        potr_internal_config_check_service(&g, &s, POTR_CONFIG_ROLE_SENDER, 0U, 0, 0, nullptr, "", 1, 3, &r_cert);
     int ret_cert_recv =
-        potr_internal_config_check_service(&g, &s, POTR_CONFIG_ROLE_RECEIVER, 0, 0, nullptr, "", 1, 3, nullptr);
+        potr_internal_config_check_service(&g, &s, POTR_CONFIG_ROLE_RECEIVER, 0U, 0, 0, nullptr, "", 1, 3, nullptr);
 
     // 4) RAW path_group >= 2 -> NOT_APPLICABLE
     init_valid_unicast(&g, &s);
@@ -394,7 +395,8 @@ TEST(configCheckTest, validatesAll8PathsRolesCertOneWaySrcPortAndRawPathGroup)
     std::vector<check_issue> raw_issues;
     potr_internal_config_reporter r_raw = {};
     potr_internal_config_reporter_init(&r_raw, "raw", collect_issue, &raw_issues, 0);
-    int ret_raw = potr_internal_config_check_service(&g, &s, POTR_CONFIG_ROLE_SENDER, 0, 0, nullptr, "", 1, 4, &r_raw);
+    int ret_raw =
+        potr_internal_config_check_service(&g, &s, POTR_CONFIG_ROLE_SENDER, 0U, 0, 0, nullptr, "", 1, 4, &r_raw);
 
     // Assert
     // [確認_異常系] - 番号飛びのサービス構造体に対する potr_internal_config_check_service() の戻り値が POTR_ERR_INVALID_CONFIG であること。
@@ -437,19 +439,19 @@ TEST(configCheckTest, returnsInvalidArgumentForNullOrBadRole)
     // [確認_異常系] - global と reporter に nullptr を指定した potr_internal_config_check_global() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, potr_internal_config_check_global(nullptr, nullptr, "/global", nullptr));
     // [確認_異常系] - global に nullptr を指定した potr_internal_config_check_service() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
-              potr_internal_config_check_service(nullptr, &s, POTR_CONFIG_ROLE_ALL, 0, 0, nullptr, "", 0, 0, nullptr));
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, potr_internal_config_check_service(nullptr, &s, POTR_CONFIG_ROLE_ALL, 0U, 0, 0,
+                                                                            nullptr, "", 0, 0, nullptr));
     // [確認_異常系] - service に nullptr を指定した potr_internal_config_check_service() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
-              potr_internal_config_check_service(&g, nullptr, POTR_CONFIG_ROLE_ALL, 0, 0, nullptr, "", 0, 0, nullptr));
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, potr_internal_config_check_service(&g, nullptr, POTR_CONFIG_ROLE_ALL, 0U, 0, 0,
+                                                                            nullptr, "", 0, 0, nullptr));
     // [確認_異常系] - global に nullptr を指定した potr_internal_config_check_all() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, potr_internal_config_check_all(nullptr, &s, POTR_ROLE_SENDER, nullptr));
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, potr_internal_config_check_all(nullptr, &s, POTR_ROLE_SENDER, 0U, nullptr));
     // [確認_異常系] - service に nullptr を指定した potr_internal_config_check_all() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, potr_internal_config_check_all(&g, nullptr, POTR_ROLE_SENDER, nullptr));
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, potr_internal_config_check_all(&g, nullptr, POTR_ROLE_SENDER, 0U, nullptr));
     int invalid_role = 99;
     // [確認_異常系] - NULL 引数および未定義の役割で POTR_ERR_INVALID_ARGUMENT となること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
-              potr_internal_config_check_all(&g, &s, static_cast<potr_role>(invalid_role), nullptr));
+              potr_internal_config_check_all(&g, &s, static_cast<potr_role>(invalid_role), 0U, nullptr));
 }
 
 // CIDR 解析と包含判定および名簿の重なり許容・固定必須・上限検証の確認
@@ -657,17 +659,90 @@ TEST(configCheckTest, validatesAuthFailureStationCountAndThresholdLimit)
     std::vector<check_issue> issues;
     potr_internal_config_reporter reporter = {};
     potr_internal_config_reporter_init(&reporter, "(test)", collect_issue, &issues, 0);
-    EXPECT_EQ(POTR_OK, potr_internal_config_check_all(&global, &n1, POTR_ROLE_RECEIVER, &reporter));
+    EXPECT_EQ(POTR_OK, potr_internal_config_check_all(&global, &n1, POTR_ROLE_RECEIVER, 0U, &reporter));
     EXPECT_TRUE(issues.empty());
 
     issues.clear();
     n1.max_peers = 65536U;
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_config_check_all(&global, &n1, POTR_ROLE_RECEIVER, &reporter));
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_config_check_all(&global, &n1, POTR_ROLE_RECEIVER, 0U, &reporter));
     EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/max_peers"));
 
     // 平文 (encrypt_enabled=0) では認証失敗の計数がないためエラーにしない
     issues.clear();
     n1.encrypt_enabled = 0;
-    EXPECT_EQ(POTR_OK, potr_internal_config_check_all(&global, &n1, POTR_ROLE_RECEIVER, &reporter));
+    EXPECT_EQ(POTR_OK, potr_internal_config_check_all(&global, &n1, POTR_ROLE_RECEIVER, 0U, &reporter));
     EXPECT_TRUE(issues.empty());
 }
+
+namespace
+{
+
+/** max_peers と比べる固定の相手の数の、境界の条件です。 */
+struct FixedPeerLimitParam
+{
+    const char *name;
+    int has_range; /**< 範囲のメンバーを名簿に加えるなら 1。 */
+    uint32_t self_member_id;
+    uint32_t max_peers;
+    int expected_ret;
+};
+
+void PrintTo(const FixedPeerLimitParam &, std::ostream *);
+void PrintTo(const FixedPeerLimitParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", has_range: " << p.has_range << ", self_member_id: " << p.self_member_id
+        << ", max_peers: " << p.max_peers << ", expected_ret: " << p.expected_ret;
+}
+
+} // namespace
+
+class configCheckFixedPeerLimitTest : public TestWithParam<FixedPeerLimitParam>
+{
+};
+
+// 固定のメンバー 3 局の名簿で、自局を除いた固定の相手の数だけを max_peers と比べることの確認
+TEST_P(configCheckFixedPeerLimitTest, compares_only_fixed_peers_other_than_self)
+{
+    // Arrange
+    const FixedPeerLimitParam &param = GetParam();
+    potr_member_def members[4] = {};
+    members[0].member_id = 1U;
+    members[0].addr[0] = "192.0.2.1";
+    members[1].member_id = 2U;
+    members[1].addr[0] = "192.0.2.2";
+    members[2].member_id = 3U;
+    members[2].addr[0] = "192.0.2.3";
+    members[3].member_id = 4U;
+    members[3].addr[0] = "192.0.2.128/25";
+    potr_service_def service = {};
+    service.type = POTR_TYPE_UNICAST_RAW_GROUP;
+    service.members = members;
+    service.member_count = 3U;
+    if (param.has_range != 0)
+    {
+        service.member_count = 4U;
+    }
+    // [状態] - 固定のメンバー 1 から 3 を持ち、param.has_range が 1 なら範囲のメンバー 4 を加えた名簿を用意する。
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - param の自局の ID と max_peers を指定して potr_internal_roster_validate() を呼び出す。
+    int ret = potr_internal_roster_validate(&service, param.self_member_id, 1, param.max_peers);
+
+    // Assert
+    // [確認_正常系] - potr_internal_roster_validate() の戻り値が param.expected_ret であること。
+    EXPECT_EQ(param.expected_ret, ret);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Boundaries, configCheckFixedPeerLimitTest,
+    Values(FixedPeerLimitParam{"unknown_self_fixed_only_equal", 0, 0U, 2U, POTR_OK},
+           FixedPeerLimitParam{"unknown_self_fixed_only_over", 0, 0U, 1U, POTR_ERR_INVALID_CONFIG},
+           FixedPeerLimitParam{"unknown_self_with_range_equal", 1, 0U, 3U, POTR_OK},
+           FixedPeerLimitParam{"unknown_self_with_range_over", 1, 0U, 2U, POTR_ERR_INVALID_CONFIG},
+           FixedPeerLimitParam{"fixed_self_equal", 1, 1U, 2U, POTR_OK},
+           FixedPeerLimitParam{"fixed_self_over", 1, 1U, 1U, POTR_ERR_INVALID_CONFIG},
+           FixedPeerLimitParam{"range_self_equal", 1, 4U, 3U, POTR_OK},
+           FixedPeerLimitParam{"range_self_over", 1, 4U, 2U, POTR_ERR_INVALID_CONFIG}),
+    [](const TestParamInfo<FixedPeerLimitParam> &param_info) { return std::string(param_info.param.name); });

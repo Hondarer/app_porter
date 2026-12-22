@@ -14,6 +14,7 @@ porter は UDP/IP および TCP/IP に対応するクロスプラットフォー
 - [機能仕様](functional-spec/README.md)
 - [API ガイド](api.md)
 - [構成ファイル仕様](config.md)
+- [サイジングと設計パラメーター](sizing.md)
 - [アーキテクチャーと責務](architecture.md)
 - [通信シーケンス](sequence.md)
 - [実装の保守と未解決事項](maintenance.md)
@@ -29,7 +30,7 @@ Table: porter の主要機能一覧
 | 機能 | 詳細 |
 |---|---|
 | トランスポート | UDP/IPv4、TCP/IPv4 |
-| 通信モデル | UDP: ユニキャスト (`unicast` / `unicast_bidir` / `unicast_bidir_n1`)、マルチキャスト、ブロードキャスト<br>TCP: 1:1 接続型通信 (`tcp` / `tcp_bidir`) |
+| 通信モデル | UDP: ユニキャスト (`unicast` / `unicast_bidir` / `unicast_bidir_n1` / `unicast_raw_group`)、マルチキャスト、ブロードキャスト<br>TCP: 1:1 接続型通信 (`tcp` / `tcp_bidir`) |
 | 通信モード | **通常モード**: NACK ベース再送制御・スライディング ウィンドウ (最大 256 スロット) <br>**RAW モード** (`*_raw`): 再送なし・ベスト エフォート。ギャップ検出時に DISCONNECTED を発行 |
 | リオーダー吸収 | `reorder_timeout` でギャップ検出後の待機時間を設定。待機中に追い越しパケットが到着すれば NACK / DISCONNECT を発行しない (通常・RAW モード共通)。マルチキャスト/ブロードキャスト通常モードでは NACK 送出タイミングを 100%〜200% の範囲で自動ジッタ分散し NACK implosion を抑制 |
 | データ圧縮 | raw DEFLATE (両 OS 共通の app/zlib) |

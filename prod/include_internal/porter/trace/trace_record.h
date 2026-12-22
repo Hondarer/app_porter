@@ -59,10 +59,12 @@ extern "C"
 #define POTR_TRACE_RECORD_VALID_SESSION ((uint16_t)0x0002U)
 /** 有効な項目: パケット通番 (seq_num)。 */
 #define POTR_TRACE_RECORD_VALID_SEQ_NUM ((uint16_t)0x0004U)
-/** 有効な項目: 送出通番 (tx_counter)。 */
+/** 有効な項目: 送出通番 (tx_counter、tx_counter_high)。 */
 #define POTR_TRACE_RECORD_VALID_TX_COUNTER ((uint16_t)0x0008U)
 /** 有効な項目: 相手の IP アドレスとポート (peer_ipv4、peer_port)。 */
 #define POTR_TRACE_RECORD_VALID_PEER ((uint16_t)0x0010U)
+/** 有効な項目: 送信者のメンバー ID (member_id)。メンバー ID を持たない通信種別では立てません。 */
+#define POTR_TRACE_RECORD_VALID_MEMBER ((uint16_t)0x0020U)
 
     /**
      *  @brief          記録点が観測したパケット 1 件の内容です。
@@ -84,10 +86,12 @@ extern "C"
         uint32_t wire_size;       /**< UDP データグラムまたは TCP の porter フレームの長さ [byte]。 */
         uint32_t session_id;      /**< セッション識別子。ホスト バイト オーダー。 */
         uint32_t seq_num;         /**< パケット通番。ホスト バイト オーダー。 */
-        uint32_t pad;             /**< 明示的アラインメントです。0 を指定します。 */
+        uint32_t member_id;       /**< 送信者のメンバー ID。ホスト バイト オーダー。 */
         int64_t session_utc_sec;  /**< セッション開始時刻の秒部。 */
         int64_t session_utc_nsec; /**< セッション開始時刻のナノ秒部。 */
-        uint64_t tx_counter;      /**< 送出通番。 */
+        uint64_t tx_counter;      /**< 送出通番の下位 64 ビット。 */
+        uint32_t tx_counter_high; /**< 送出通番の上位 32 ビット。ホスト バイト オーダー。 */
+        uint32_t pad;             /**< 明示的アラインメントです。0 を指定します。 */
         const void *body;         /**< 本文の先頭。本文を渡さない場合は NULL。 */
         size_t body_size;         /**< 元の本文の長さ [byte]。 */
     } potr_internal_trace_record;

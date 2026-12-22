@@ -45,6 +45,7 @@ static int at_or_after(const cplat_monotonic_time *left, const cplat_monotonic_t
 static int add_timespan(const cplat_monotonic_time *time, cplat_timespan span, cplat_monotonic_time *result_out);
 static void signal_health_thread(potr_context *ctx, int path_idx);
 static int health_wait_next_send(potr_context *ctx, int path_idx, cplat_timespan interval);
+static int health_wait_group_ping_due(potr_context *ctx, cplat_monotonic_time *next_due, cplat_timespan interval);
 static int wait_oneway_udp_ping_due(potr_context *ctx, cplat_monotonic_time initial_ping_due,
                                     cplat_monotonic_time last_logged_data[POTR_MAX_PATH],
                                     int has_logged_data[POTR_MAX_PATH]);
@@ -530,6 +531,76 @@ static int health_wait_next_send(potr_context *ctx, int path_idx, cplat_timespan
 }
 
 /*
+ * GROUP の PING を一定の間隔 (最後の送信完了ではなく予定時刻基準) で待機する。
+ * 割り込み要求は予定の位相を崩さずに即時送信へ進める。
+ */
+static int health_wait_group_ping_due(potr_context *ctx, cplat_monotonic_time *next_due, cplat_timespan interval)
+{
+    cplat_local_lock_lock(ctx->health_mutex[0], cplat_timespan_infinity());
+
+    for (;;)
+    {
+        cplat_monotonic_time now;
+        cplat_timespan remaining;
+        int wait_result;
+
+        if (cplat_atomic_load_i32(&ctx->health_running[0], CPLAT_MEMORY_ORDER_ACQUIRE) == 0 ||
+            cplat_atomic_load_i32(&ctx->fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE) != POTR_OK)
+        {
+            cplat_local_lock_unlock(ctx->health_mutex[0]);
+            return 0;
+        }
+
+        if (ctx->health_send_pending[0] != 0)
+        {
+            ctx->health_send_pending[0] = 0;
+            cplat_local_lock_unlock(ctx->health_mutex[0]);
+            return 1;
+        }
+
+        if (cplat_monotonic_time_now(&now) != CPLAT_OK)
+        {
+            cplat_local_lock_unlock(ctx->health_mutex[0]);
+            cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
+            potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
+            return 0;
+        }
+
+        if (at_or_after(&now, next_due))
+        {
+            do
+            {
+                if (add_timespan(next_due, interval, next_due) != CPLAT_OK)
+                {
+                    cplat_local_lock_unlock(ctx->health_mutex[0]);
+                    cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
+                    potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
+                    return 0;
+                }
+            } while (at_or_after(&now, next_due));
+
+            cplat_local_lock_unlock(ctx->health_mutex[0]);
+            return 1;
+        }
+
+        if (cplat_monotonic_time_difference(next_due, &now, &remaining) != CPLAT_OK)
+        {
+            cplat_local_lock_unlock(ctx->health_mutex[0]);
+            cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
+            potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
+            return 0;
+        }
+
+        wait_result = cplat_condvar_wait(ctx->health_wakeup[0], ctx->health_mutex[0], remaining);
+        if (wait_result != CPLAT_OK && wait_result != CPLAT_ERR_TIMEOUT)
+        {
+            POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "health[service_id=%" PRId64 " path=0]: wait failed (result=%d)",
+                       ctx->service.service_id, wait_result);
+        }
+    }
+}
+
+/*
  * 次回 PING 送信時刻まで待機する。PING を送信すべきなら 1、health_running 停止なら 0 を返す。
  * 待機結果の判定 (真偽値) を返す述語のため共通結果コードの適用対象外である。
  */
@@ -744,7 +815,9 @@ static void health_thread_func(void *arg)
     potr_context *ctx = (potr_context *)arg;
     potr_internal_packet_session_hdr shdr = {0};
     int is_oneway_udp = is_oneway_udp_type(ctx->service.type);
+    int is_group = is_group_type(ctx->service.type);
     cplat_monotonic_time initial_ping_due;
+    cplat_monotonic_time group_next_ping_due;
     cplat_monotonic_time last_logged_data[POTR_MAX_PATH] = {{0}};
     int has_logged_data[POTR_MAX_PATH] = {0};
 
@@ -758,6 +831,7 @@ static void health_thread_func(void *arg)
     }
 
     shdr.service_id = ctx->service.service_id;
+    group_next_ping_due = initial_ping_due;
 
     /* 1:1 モード: session はコンテキストから取得する (N:1 は後述のループで各ピアから取得)。 */
     if (!ctx->is_multi_peer)
@@ -776,6 +850,13 @@ static void health_thread_func(void *arg)
                 break;
             }
         }
+        else if (is_group)
+        {
+            if (!health_wait_group_ping_due(ctx, &group_next_ping_due, ctx->health_interval.value))
+            {
+                break;
+            }
+        }
         else
         {
             if (!health_wait_next_send(ctx, 0, ctx->health_interval.value))
@@ -787,8 +868,14 @@ static void health_thread_func(void *arg)
         /* PING を送信する。 */
         if (ctx->is_multi_peer)
         {
-            /* N:1 モード: アクティブ全ピアへ PING を送信する。 */
+            /* N:1 / GROUP モード: アクティブ全ピアへ PING を送信する。 */
             int i;
+            cplat_monotonic_time now = {0, 0};
+
+            if (is_group)
+            {
+                (void)cplat_monotonic_time_now(&now);
+            }
 
             cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
 
@@ -808,15 +895,42 @@ static void health_thread_func(void *arg)
                     continue;
                 }
 
+                if (is_group && potr_internal_peer_group_explicit_disconnected(&ctx->peers[i], now) != 0)
+                {
+                    continue;
+                }
+
+                if (is_group && ctx->service.auth == POTR_AUTH_CERT)
+                {
+                    int cert_ready;
+
+                    cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
+                    cert_ready = ctx->peers[i].certificate.established;
+                    cplat_local_lock_unlock(ctx->certificate_mutex);
+
+                    if (cert_ready == 0)
+                    {
+                        continue;
+                    }
+                }
+
                 peer_shdr.service_id = ctx->service.service_id;
+                peer_shdr.member_id = ctx->self_member_id;
                 peer_shdr.session_id = ctx->peers[i].session_id;
                 session_ts_to_hdr(&ctx->peers[i].session_ts, &peer_shdr.session_tv_sec, &peer_shdr.session_tv_nsec);
 
                 cplat_local_lock_lock(ctx->peers[i].send_window_mutex, cplat_timespan_infinity());
                 seq = ctx->peers[i].send_window.next_seq;
 
-                /* N:1 (UNICAST_BIDIR_N1) は双方向 PING。ピアごとの自端パス受信状態をペイロードに設定する。 */
-                copy_path_ping_state(health_states, ctx->peers[i].path_ping_state, POTR_MAX_PATH);
+                if (is_group && is_raw_type(ctx->service.type))
+                {
+                    memset(health_states, POTR_PING_STATE_UNDEFINED, POTR_MAX_PATH);
+                }
+                else
+                {
+                    /* N:1 (UNICAST_BIDIR_N1) は双方向 PING。ピアごとの自端パス受信状態をペイロードに設定する。 */
+                    copy_path_ping_state(health_states, ctx->peers[i].path_ping_state, POTR_MAX_PATH);
+                }
 
                 /*
                  * パケットとヘッダーはどちらもローカル変数のアドレスで、NULL の場合だけ失敗する契約のため、
@@ -830,15 +944,27 @@ static void health_thread_func(void *arg)
                 {
                     uint8_t wire_buf[POTR_PACKET_HEADER_SIZE + POTR_MAX_PATH + POTR_CRYPTO_TAG_SIZE];
                     int peer_send_result;
+                    int seal_result;
 
-                    if (endpoint_is_unset(&ctx->peers[i].dest_addr[k]))
+                    if (endpoint_is_unset(&ctx->peers[i].dest_addr[k]) || potr_internal_udp_path_is_open(ctx, k) == 0)
                     {
                         continue;
                     }
 
                     wire_size = sizeof(wire_buf);
-                    if (potr_internal_packet_seal_for_context(ctx, &ctx->peers[i].tx_session, &ping_pkt, wire_buf,
-                                                              &wire_size) != POTR_OK)
+
+                    if (is_group)
+                    {
+                        seal_result = potr_internal_packet_seal_for_group_peer(ctx, &ctx->peers[i], &ping_pkt, wire_buf,
+                                                                               &wire_size);
+                    }
+                    else
+                    {
+                        seal_result = potr_internal_packet_seal_for_context(ctx, &ctx->peers[i].tx_session, &ping_pkt,
+                                                                            wire_buf, &wire_size);
+                    }
+
+                    if (seal_result != POTR_OK)
                     {
                         break;
                     }
@@ -856,7 +982,8 @@ static void health_thread_func(void *arg)
                 POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "health[service_id=%" PRId64 "]: PING peer=%" PRIu64 " seq=%u",
                            ctx->service.service_id, ctx->peers[i].peer_id, (unsigned)seq);
 
-                if (cplat_atomic_load_i32(&ctx->peers[i].tx_session.exhausted, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
+                if (!is_group &&
+                    cplat_atomic_load_i32(&ctx->peers[i].tx_session.exhausted, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
                 {
                     thread_recv_disconnect_peer_all_paths(ctx, &ctx->peers[i]);
                     potr_internal_peer_free(ctx, &ctx->peers[i]);

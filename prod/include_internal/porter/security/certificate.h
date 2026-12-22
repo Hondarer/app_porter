@@ -14,6 +14,9 @@
 #include <cplat/clock/monotonic_time.h>
 #include <cplat/net/endpoint.h>
 
+/** DTLS の ClientHello が持つ乱数の長さ [byte] です。 */
+#define POTR_INTERNAL_DTLS_RANDOM_SIZE 32U
+
 /** ハンドシェイク専用の状態。通信の経路状態と受信ウィンドウから独立しています。 */
 typedef struct potr_internal_certificate_state
 {
@@ -35,7 +38,8 @@ typedef struct potr_internal_certificate_state
     int client;                                     /**< 自端がクライアントか。 */
     int failed;                                     /**< 次の周期まで再試行を待つか。 */
     int retransmitted;                              /**< DTLS の再送期限を処理済みか。 */
-    int retransmit_padding;                         /**< 8 バイト境界のパディング。 */
+    int client_random_known;                        /**< client_random を取得したか。 */
+    uint8_t client_random[POTR_INTERNAL_DTLS_RANDOM_SIZE]; /**< GROUP の開始側でない局が受けた ClientHello の乱数。 */
 } potr_internal_certificate_state;
 
 #ifdef __cplusplus
@@ -97,6 +101,20 @@ extern "C"
  */
     int potr_internal_certificate_key(potr_context *ctx, const potr_internal_tx_session *session,
                                       const potr_packet *packet, int sending, uint8_t key[POTR_CRYPTO_KEY_SIZE]);
+
+    struct potr_internal_peer_context;
+
+    /**
+ *  @brief          GROUP ピアに対応する方向別の元の秘密をコピーします。
+ *  @param[in,out]  ctx     サービス。NULL は不可です。
+ *  @param[in]      peer    対象ピア。NULL は不可です。
+ *  @param[in]      sending 送信方向なら非 0。
+ *  @param[out]     key     呼び出し側が使用後に消去する鍵。NULL は不可です。
+ *  @return         確立済みなら POTR_OK、未確立なら POTR_ERR_DISCONNECTED、引数不正は POTR_ERR_INVALID_ARGUMENT。
+ *  @note           呼び出し側が peers_mutex を保持します。内部で certificate_mutex を取得します。
+ */
+    int potr_internal_certificate_key_for_peer(potr_context *ctx, const struct potr_internal_peer_context *peer,
+                                               int sending, uint8_t key[POTR_CRYPTO_KEY_SIZE]);
 
     /**
  *  @brief          TCP の最初の経路で TLS を完了させます。後続経路は確立済みの鍵を共用します。

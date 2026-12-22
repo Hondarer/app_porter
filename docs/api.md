@@ -10,10 +10,10 @@
 - 1:1 モードおよび `unicast` / `multicast` / `broadcast` では `peer_id` に `POTR_PEER_NA` を使用します。片方向の 7 種は `POTR_PEER_NA` と `POTR_PEER_ALL` だけを受け付け、それ以外は `POTR_ERR_INVALID_ARGUMENT` です
 - `unicast_bidir` の N:1 モードでは、受信コールバックで渡された `peer_id` を `potr_service_send()` に指定して返信できます。`POTR_PEER_NA` は `POTR_ERR_INVALID_ARGUMENT` です
 - `POTR_PEER_ALL` を指定すると、N:1 モードでは全接続ピア宛の一斉送信になります
-- `potr_peer_disconnect()` は `unicast_bidir` の N:1 モード専用 API です
-- 役割は `POTR_ROLE_SENDER` (1)、`POTR_ROLE_RECEIVER` (2)、`POTR_ROLE_MEMBER` (3、参加者) です。公開している通信種別で `POTR_ROLE_MEMBER`、または 0 以外の `member_id` を指定すると、`POTR_ERR_INVALID_ARGUMENT` になります
+- `potr_peer_disconnect()` は、`unicast_bidir` の N:1 モードと `unicast_raw_group` で使えます。`unicast_raw_group` では相手との接続をいったん切る操作で、相手が動作を続けていれば、切断したセッションの記録の期限 (実効 `health_timeout`) の後に再び接続します。特定の相手からの接続を拒み続ける API はありません
+- 役割は `POTR_ROLE_SENDER` (1)、`POTR_ROLE_RECEIVER` (2)、`POTR_ROLE_MEMBER` (3、参加者) です。GROUP (`unicast_raw_group`) では `POTR_ROLE_MEMBER` を指定します。GROUP 以外の種別で `POTR_ROLE_MEMBER`、または 0 以外の `member_id` を指定すると、`POTR_ERR_INVALID_ARGUMENT` になります
 - `potr_service_open()` と `potr_service_open_from_config()` は、`role` の直後に自局の `member_id`、経路ごとの `bind_addrs`、`bind_addr_count` を取ります
-- `potr_peer_find_by_member()`、`potr_peer_find_by_address()`、`potr_peer_get_info()` は、引数とハンドルの検証の後、GROUP 以外の種別では `POTR_ERR_UNSUPPORTED` を返します。公開している通信種別 (1 から 10) は GROUP ではありません
+- `potr_peer_find_by_member()`、`potr_peer_find_by_address()`、`potr_peer_get_info()` は、引数とハンドルの検証の後、GROUP 以外の種別では `POTR_ERR_UNSUPPORTED` を返します。公開している通信種別のうち、GROUP は `unicast_raw_group` (11) です
 - ワイヤー プロトコル版は 6、共通ヘッダー長は 96 バイト (`member_id` はオフセット 40、`tx_counter_high` は 44、`tx_counter` は 48、`session_tv_nsec` は 88)、`POTR_MAX_PAYLOAD` は 65,411 バイトです
 - 同じセッションの中で 2^23 パケットごとに鍵の世代を更新し、送出番号が 2^96 を超えても切断しません。128 ビットの上限に達した場合だけ送信を止めて切断します
 - 認証タグの照合失敗が基準 (2^52 ÷ 局数、2 のべきに切り上げ) に達すると、その秘密での受信 (事前共有鍵とグループ鍵では送信も) を止め、その秘密を使う相手を `POTR_EVENT_DISCONNECTED` で切断通知します。以後の送信は `POTR_ERR_DISCONNECTED` を返します
@@ -137,7 +137,7 @@ Table: 受信コールバック内から呼び出した場合の動作
 | --- | --- |
 | `potr_service_send()` | N:1 を含め、通常の送信動作に対応。ブロッキング指定も可 |
 | `potr_service_close()` | `POTR_ERR_UNSUPPORTED`。終了要求を設定しない |
-| `potr_peer_disconnect()` | N:1 で切断可能。切断通知は現在のコールバックの後に実行 |
+| `potr_peer_disconnect()` | N:1 と `unicast_raw_group` で切断可能。切断通知は現在のコールバックの後に実行 |
 
 ### サービスを開く API の使い分け
 
@@ -170,7 +170,7 @@ int potr_service_open_from_config(const char *config_path, int64_t service_id, p
 
 片方向の 7 種 (RAW 3 種、`unicast`、`multicast`、`broadcast`、`tcp`) と、移行の間の旧種別 (`unicast_bidir`、`unicast_bidir_n1`、`tcp_bidir`) では、`member_id` に 0 を渡し、`bind_addrs` は `NULL`、`bind_addr_count` は 0 にします。`POTR_ROLE_MEMBER`、0 以外の `member_id`、`NULL` でない `bind_addrs` は `POTR_ERR_INVALID_ARGUMENT` です。`bind_addrs` が `NULL` で `bind_addr_count` が 0 でない場合も同じです。
 
-GROUP の種別では、`POTR_ROLE_MEMBER`、名簿に含まれる 1 以上 `UINT32_MAX` 以下の `member_id`、通知先のコールバックが必須です。この組み合わせを外れると `POTR_ERR_INVALID_ARGUMENT` です。公開している通信種別の列挙には GROUP が含まれないため、現在開けるサービスでは参加者の役割は `POTR_ERR_INVALID_ARGUMENT` になります。GROUP の種別名を設定に書くと、未知の `type` として設定エラーになります。
+GROUP の種別では、`POTR_ROLE_MEMBER`、名簿に含まれる 1 以上 `UINT32_MAX` 以下の `member_id`、通知先のコールバックが必須です。この組み合わせを外れると `POTR_ERR_INVALID_ARGUMENT` です。公開している GROUP の種別は `unicast_raw_group` だけです。未実装の GROUP の種別名を設定に書くと、未知の `type` として設定エラーになります。
 
 GROUP の種別で `bind_addrs` を渡した場合、要素数は `POTR_MAX_PATH` (8) 以下です。配列の先頭が経路 1 (`addr1`) に対応します。各要素は、同じ経路の名簿の固定アドレスまたは CIDR 範囲に含まれる IPv4 アドレスです。範囲外、解釈できないアドレス、名簿にない経路への指定は `POTR_ERR_INVALID_ARGUMENT` です。空文字列の要素は、その経路を指定しないものとして扱います。`bind_addrs` を渡し、名簿に `member_id` がない場合は `POTR_ERR_INVALID_CONFIG` です。`bind_addrs` を渡さない場合に名簿にない `member_id` をどう返すかは、公開ヘッダーが結果コードを個別に定めていません。
 
@@ -205,7 +205,7 @@ Table: 名簿、相手の情報、送信結果の型
 
 | 型 | 内容 |
 |---|---|
-| `potr_member_def` | 名簿の 1 メンバー。`member_id` (1 以上 `UINT32_MAX` 以下。0 は予約)、`addr[POTR_MAX_PATH]` (経路ごとの固定 IPv4 または CIDR。未使用は `NULL`)、`cert_name` (証明書の SAN の DNS 名または URI。省略は `NULL`。空文字列は設定エラー) |
+| `potr_member_def` | 名簿の 1 メンバー。`member_id` (1 以上 `UINT32_MAX` 以下。0 は予約)、`addr[POTR_MAX_PATH]` (経路ごとの固定 IPv4 または CIDR。未使用は `NULL`)、`cert_name` (証明書の SAN の DNS 名または URI。指定すると、CA 検証と `pinned_certs` との一致のどちらを満たした場合も照合し、不一致なら拒否する。省略は `NULL` で、CA 検証では `peer_names` で照合し、`pinned_certs` に一致した場合は受理する。空文字列は設定エラー) |
 | `potr_peer_path_addr` | 判明した経路 1 件。`path_index` (0 から `POTR_MAX_PATH - 1`) と、終端 NUL を含む `address` |
 | `potr_peer_info` | `potr_peer_get_info()` の結果。`member_id`、有効な経路数 `path_count`、`paths[POTR_MAX_PATH]` |
 | `potr_send_result` | 相手 1 人の送信結果。`peer_id` と `result` (`POTR_OK` または `POTR_ERR_*`) |
@@ -229,7 +229,7 @@ Table: potr_member_id_resolve の戻り値一覧
 | `POTR_ERR_NOT_FOUND` | 一致するメンバーがない |
 | `POTR_ERR_IO` | 自局アドレスの列挙に失敗した |
 
-名簿が空、`member_id` が 0、ID の重複、経路のアドレスが 1 つもない、空文字列または解釈できないアドレス、空の `cert_name` は名簿が不正です。公開中の 10 種のサービス定義は名簿を持たないため、そのまま渡すと `POTR_ERR_INVALID_CONFIG` になります。
+名簿が空、`member_id` が 0、ID の重複、経路のアドレスが 1 つもない、空文字列または解釈できないアドレス、空の `cert_name` は名簿が不正です。GROUP 以外の 10 種のサービス定義は名簿を持たないため、そのまま渡すと `POTR_ERR_INVALID_CONFIG` になります。
 
 `potr_member_id_resolve_from_config()` は、設定ファイルの指定サービスを参加者の役割で読み、同じ判定をします。
 
@@ -246,16 +246,17 @@ Table: potr_member_id_resolve_from_config の戻り値一覧
 
 #### 相手の検索
 
-3 つの検索 API は、引数とハンドルの検証の後、GROUP 以外の種別では `POTR_ERR_UNSUPPORTED` を返します。公開している通信種別で開いたサービスは、この戻り値になります。ヘッダーが定める GROUP での成功、範囲のメンバー ID、自局の ID、複数一致、未認識の区別は、GROUP の種別を公開して開いたときに適用する契約です。
+3 つの検索 API は、引数とハンドルの検証の後、GROUP (`unicast_raw_group`) 以外の種別では `POTR_ERR_UNSUPPORTED` を返します。  
+サイジングや資源数の目安は [サイジングと設計パラメーター](sizing.md) を参照してください。
 
 `member_id` が 0、検索アドレスが空または IPv4 として解釈できない、`peer_id` が `POTR_PEER_NA` または `POTR_PEER_ALL`、出力先が `NULL`、ハンドルが `NULL` の場合は、種別の判定より前に `POTR_ERR_INVALID_ARGUMENT` です。未登録または終了済みのハンドルは `POTR_ERR_INVALID_HANDLE` です。
 
-Table: 相手の検索 API の引数と、GROUP での契約上の戻り値
+Table: 相手の検索 API の引数と、GROUP での戻り値
 
 | API | 入力 | GROUP での契約 |
 |---|---|---|
 | `potr_peer_find_by_member()` | 固定メンバーの ID | 成功で `peer_id`。範囲のメンバー ID は `POTR_ERR_INVALID_ARGUMENT`。自局の ID と不在は `POTR_ERR_NOT_FOUND` |
-| `potr_peer_find_by_address()` | 端局の IPv4 アドレス | 成功で `peer_id`。複数のピアに一致すると `POTR_ERR_INVALID_ARGUMENT`。認識済みのピアがないと `POTR_ERR_NOT_FOUND` |
+| `potr_peer_find_by_address()` | 端局の IPv4 アドレス | 成功で `peer_id`。複数のピアに一致すると `POTR_ERR_INVALID_ARGUMENT`。認識済みのピア (証明書方式で接続通知前の端局を除く) がないと `POTR_ERR_NOT_FOUND` |
 | `potr_peer_get_info()` | `peer_id` | 成功でメンバー ID と判明している経路のアドレス。予約値は `POTR_ERR_INVALID_ARGUMENT`。不在は `POTR_ERR_NOT_FOUND` |
 
 #### potr_service_def の証明書方式設定
@@ -273,7 +274,7 @@ Table: 証明書方式の設定を渡す `potr_service_def` のメンバー
 | `crl_file` | `const char *` | 失効リスト ファイル (PEM 形式)。省略時は `NULL` |
 | `pinned_certs` | `const char *const *` | 直接登録する相手の証明書ファイル (PEM 形式) のパス配列 |
 | `pinned_cert_count` | `size_t` | `pinned_certs` の要素数 |
-| `peer_names` | `const char *const *` | CA 検証で証明書の SAN (DNS 名または URI) と照合する相手名の配列 |
+| `peer_names` | `const char *const *` | CA 検証で証明書の SAN (DNS 名または URI) と照合する相手名の配列。GROUP で `cert_name` を指定したメンバーには、`cert_name` を使う |
 | `peer_name_count` | `size_t` | `peer_names` の要素数。`ca_file` 指定時は 1 以上が必須 |
 
 これらのポインターおよび配列内の文字列は `potr_service_open()` の呼び出し中だけ参照し、porter は保持しません (証明書、秘密鍵、CRL は open 時に 1 回だけ読み込みます)。

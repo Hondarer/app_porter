@@ -22,6 +22,7 @@
 
 #include <porter/porter_const.h>
 #include <porter/porter_result.h>
+#include <porter/potr_type_properties.h>
 #include <porter/protocol/config_check.h>
 #include <porter/protocol/config_decode.h>
 #include <porter/protocol/config_member.h>
@@ -69,8 +70,9 @@ static int decode_string_array_field(const cJSON *item, int64_t service_id, cons
                                      size_t *count_out, int is_pinned_certs, potr_config_file_fn on_auth_file,
                                      void *user_data, potr_internal_config_reporter *reporter, int *field_err_out);
 static int decode_service_object(const cJSON *svc_obj, const potr_global_config *global, int64_t service_id,
-                                 const char *service_path, uint32_t roles, potr_config_file_fn on_auth_file,
-                                 void *user_data, const potr_internal_config_field_errors *global_errors,
+                                 const char *service_path, uint32_t roles, uint32_t self_member_id,
+                                 potr_config_file_fn on_auth_file, void *user_data,
+                                 const potr_internal_config_field_errors *global_errors,
                                  potr_internal_config_service *owned, potr_internal_config_reporter *reporter,
                                  int *has_err_out);
 
@@ -160,7 +162,7 @@ int potr_internal_config_decode_validate_all(const struct cJSON *root, uint32_t 
             }
 
             memset(&owned, 0, sizeof(owned));
-            ret = decode_service_object(svc_child, &global, sid, svc_path.ptr, roles, on_auth_file, user_data,
+            ret = decode_service_object(svc_child, &global, sid, svc_path.ptr, roles, 0U, on_auth_file, user_data,
                                         &global_errors, &owned, reporter, &any_error);
             potr_internal_config_path_dispose(&svc_path);
             potr_internal_config_service_dispose(&owned);
@@ -178,7 +180,7 @@ int potr_internal_config_decode_validate_all(const struct cJSON *root, uint32_t 
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_config_decode_target_service(const struct cJSON *root, int64_t service_id, uint32_t roles,
-                                               potr_global_config *global_out,
+                                               uint32_t self_member_id, potr_global_config *global_out,
                                                potr_internal_config_service *service_out,
                                                potr_internal_config_reporter *reporter)
 {
@@ -259,8 +261,8 @@ int potr_internal_config_decode_target_service(const struct cJSON *root, int64_t
         }
 
         memset(&owned, 0, sizeof(owned));
-        ret = decode_service_object(target_node, &global, service_id, svc_path.ptr, roles, NULL, NULL, &global_errors,
-                                    &owned, reporter, &target_has_error);
+        ret = decode_service_object(target_node, &global, service_id, svc_path.ptr, roles, self_member_id, NULL, NULL,
+                                    &global_errors, &owned, reporter, &target_has_error);
         potr_internal_config_path_dispose(&svc_path);
 
         if (ret == POTR_ERR_OUT_OF_MEMORY)
@@ -1320,8 +1322,9 @@ static int decode_string_array_field(const cJSON *item, int64_t service_id, cons
 }
 
 static int decode_service_object(const cJSON *svc_obj, const potr_global_config *global, int64_t service_id,
-                                 const char *service_path, uint32_t roles, potr_config_file_fn on_auth_file,
-                                 void *user_data, const potr_internal_config_field_errors *global_errors,
+                                 const char *service_path, uint32_t roles, uint32_t self_member_id,
+                                 potr_config_file_fn on_auth_file, void *user_data,
+                                 const potr_internal_config_field_errors *global_errors,
                                  potr_internal_config_service *owned, potr_internal_config_reporter *reporter,
                                  int *has_err_out)
 {
@@ -1333,6 +1336,8 @@ static int decode_service_object(const cJSON *svc_obj, const potr_global_config 
     int has_ca_file_key = 0;
     int seen_type = 0;
     int seen_dst_port = 0;
+    int seen_port = 0;
+    int seen_members = 0;
     const cJSON *child;
     int ret;
 
@@ -1512,6 +1517,14 @@ static int decode_service_object(const cJSON *svc_obj, const potr_global_config 
         else if (spec->id == POTR_CONFIG_SFIELD_DST_PORT)
         {
             seen_dst_port = 1;
+        }
+        else if (spec->id == POTR_CONFIG_SFIELD_PORT)
+        {
+            seen_port = 1;
+        }
+        else if (spec->id == POTR_CONFIG_SFIELD_MEMBERS)
+        {
+            seen_members = 1;
         }
 
         if (has_valid_type != 0 && potr_internal_config_type_is_applicable(resolved_type, spec->applicable_types) == 0)
@@ -2046,7 +2059,33 @@ static int decode_service_object(const cJSON *svc_obj, const potr_global_config 
         }
     }
 
-    if (seen_dst_port == 0)
+    if (has_valid_type != 0 && is_group_type(resolved_type))
+    {
+        if (seen_port == 0)
+        {
+            *has_err_out = 1;
+            mark_service_err(&errors, POTR_CONFIG_SFIELD_PORT);
+
+            if (report_with_key(reporter, POTR_CONFIG_ISSUE_MISSING, 1, service_id, service_path, "port",
+                                "required key is missing", "1..65535") != POTR_OK)
+            {
+                return POTR_ERR_OUT_OF_MEMORY;
+            }
+        }
+
+        if (seen_members == 0)
+        {
+            *has_err_out = 1;
+            mark_service_err(&errors, POTR_CONFIG_SFIELD_MEMBERS);
+
+            if (report_with_key(reporter, POTR_CONFIG_ISSUE_MISSING, 1, service_id, service_path, "members",
+                                "required key is missing", "object keyed by member_id (1..4294967295)") != POTR_OK)
+            {
+                return POTR_ERR_OUT_OF_MEMORY;
+            }
+        }
+    }
+    else if (seen_dst_port == 0)
     {
         *has_err_out = 1;
         mark_service_err(&errors, POTR_CONFIG_SFIELD_DST_PORT);
@@ -2058,8 +2097,8 @@ static int decode_service_object(const cJSON *svc_obj, const potr_global_config 
         }
     }
 
-    ret = potr_internal_config_check_service(global, &owned->definition, roles, 1, has_ca_file_key, &errors,
-                                             service_path, 1, service_id, reporter);
+    ret = potr_internal_config_check_service(global, &owned->definition, roles, self_member_id, 1, has_ca_file_key,
+                                             &errors, service_path, 1, service_id, reporter);
     if (ret == POTR_ERR_OUT_OF_MEMORY)
     {
         return POTR_ERR_OUT_OF_MEMORY;

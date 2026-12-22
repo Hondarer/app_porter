@@ -177,6 +177,7 @@ int potr_internal_roster_validate(const potr_service_def *service, uint32_t self
     size_t j;
     size_t fixed_count = 0U;
     size_t remote_fixed_count = 0U;
+    int has_range_member = 0;
     uint32_t max_peers;
 
     if (service == NULL)
@@ -242,10 +243,15 @@ int potr_internal_roster_validate(const potr_service_def *service, uint32_t self
             return POTR_ERR_INVALID_CONFIG;
         }
 
-        if (is_range == 0)
+        if (is_range != 0)
+        {
+            has_range_member = 1;
+        }
+        else
         {
             fixed_count++;
-            if (self_member_id != 0U && m->member_id != self_member_id)
+
+            if (m->member_id != self_member_id)
             {
                 remote_fixed_count++;
             }
@@ -257,14 +263,18 @@ int potr_internal_roster_validate(const potr_service_def *service, uint32_t self
         return POTR_ERR_INVALID_CONFIG;
     }
 
-    if (self_member_id != 0U && remote_fixed_count > (size_t)max_peers)
+    /*
+     * max_peers は相手の数の上限であるため、自局を除いた固定の相手の数と比べる。
+     * 自局が分からない場合は、名簿を共有するどの局から見ても超えないことを確かめる。範囲のメンバーがあれば、
+     * その端局にとっては固定のメンバーがすべて相手になる。なければ、自局も固定のメンバーの 1 つである。
+     */
+    if (self_member_id == 0U && has_range_member == 0 && remote_fixed_count > 0U)
     {
-        return POTR_ERR_INVALID_CONFIG;
+        remote_fixed_count--;
     }
 
-    if (self_member_id == 0U && fixed_count > (size_t)max_peers)
+    if (remote_fixed_count > (size_t)max_peers)
     {
-        /* 自局が範囲メンバーである場合は固定メンバー全員が相手になり得る。 */
         return POTR_ERR_INVALID_CONFIG;
     }
 

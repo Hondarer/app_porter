@@ -75,4 +75,19 @@ int api_open_paths_unicast_bidir(potr_context *ctx, potr_role role);
  */
 int api_open_paths_unicast_bidir_n1(potr_context *ctx);
 
+/**
+ *  @brief          unicast_raw_group のソケット、ピア テーブル、固定相手ピアを準備します。
+ *  @param[in,out]  ctx 設定済みコンテキスト。NULL は許可しません。
+ *  @return         成功時 POTR_OK、失敗時 POTR_ERR_*。
+ */
+int api_open_paths_unicast_raw_group(potr_context *ctx);
+
+/**
+ *  @brief          unicast_raw_group で未 bind の有効経路の bind を再試行します。
+ *  @param[in,out]  ctx セッション コンテキスト。
+ *  @param[in]      now 現在の単調時刻。
+ *  @return         1 経路でも新たに bind できた場合は 1、それ以外は 0。
+ */
+int api_group_retry_unbound_paths(potr_context *ctx, cplat_monotonic_time now);
+
 #endif

@@ -459,30 +459,35 @@ Table: 全通信種別共通のサービス設定項目
 
 Table: 通信種別ごとに使えるサービスの項目
 
-| キー | unicast | unicast_raw | multicast | multicast_raw | broadcast | broadcast_raw | unicast_bidir | unicast_bidir_n1 | tcp | tcp_bidir |
-|---|---|---|---|---|---|---|---|---|---|---|
-| `src_addrN` | 可 | 可 | 可 | 可 | 可 | 可 | 可 | - | 可 | 可 |
-| `dst_addrN` | 可 | 可 | 可 | 可 | - | - | 可 | 可 | 可 | 可 |
-| `multicast_group`、`ttl` | - | - | 可 | 可 | - | - | - | - | - | - |
-| `broadcast_addr` | - | - | - | - | 可 | 可 | - | - | - | - |
-| `max_peers` | - | - | 可 | 可 | 可 | 可 | - | 可 | - | - |
-| `reconnect_interval`、`connect_timeout` | - | - | - | - | - | - | - | - | 可 | 可 |
-| `path_groupN`、`group_failback` | 可 | - | 可 | - | 可 | - | 可 | 可 | 可 | 可 |
-| `flow_control_capacity`、`flow_control_suppress_percent`、`flow_control_resume_percent`、`flow_control_request_interval`、`flow_control_request_lifetime` | 可 | - | 可 | - | 可 | - | 可 | 可 | 可 | 可 |
-| `flow_control_excluded_receiver_count`、`flow_control_excluded_receiver_percent`、`flow_control_grace` | - | - | 可 | - | 可 | - | - | 可 | - | - |
-| `flow_control_feedback_percent`、`flow_control_monitored_receiver_count` | - | - | 可 | - | 可 | - | - | - | - | - |
-| `flow_control_receive_buffer_percent` | 可 | - | 可 | - | 可 | - | 可 | 可 | - | - |
-| `udp_receive_buffer_size` | 可 | 可 | 可 | 可 | 可 | 可 | 可 | 可 | - | - |
+| キー | unicast | unicast_raw | multicast | multicast_raw | broadcast | broadcast_raw | unicast_bidir | unicast_bidir_n1 | tcp | tcp_bidir | unicast_raw_group |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `port`、`members` | - | - | - | - | - | - | - | - | - | - | 可 |
+| `src_addrN` | 可 | 可 | 可 | 可 | 可 | 可 | 可 | - | 可 | 可 | - |
+| `dst_addrN` | 可 | 可 | 可 | 可 | - | - | 可 | 可 | 可 | 可 | - |
+| `multicast_group`、`ttl` | - | - | 可 | 可 | - | - | - | - | - | - | - |
+| `broadcast_addr` | - | - | - | - | 可 | 可 | - | - | - | - | - |
+| `max_peers` | - | - | 可 | 可 | 可 | 可 | - | 可 | - | - | 可 |
+| `reconnect_interval`、`connect_timeout` | - | - | - | - | - | - | - | - | 可 | 可 | - |
+| `path_groupN`、`group_failback` | 可 | - | 可 | - | 可 | - | 可 | 可 | 可 | 可 | - |
+| `flow_control_capacity`、`flow_control_suppress_percent`、`flow_control_resume_percent`、`flow_control_request_interval`、`flow_control_request_lifetime` | 可 | - | 可 | - | 可 | - | 可 | 可 | 可 | 可 | - |
+| `flow_control_excluded_receiver_count`、`flow_control_excluded_receiver_percent`、`flow_control_grace` | - | - | 可 | - | 可 | - | - | 可 | - | - | - |
+| `flow_control_feedback_percent`、`flow_control_monitored_receiver_count` | - | - | 可 | - | 可 | - | - | - | - | - | - |
+| `flow_control_receive_buffer_percent` | 可 | - | 可 | - | 可 | - | 可 | 可 | - | - | - |
+| `udp_receive_buffer_size` | 可 | 可 | 可 | 可 | 可 | 可 | 可 | 可 | - | - | 可 |
 
 注記: RAW の 1 対 N 種別 (`multicast_raw`、`broadcast_raw`) の `max_peers` (値域: `1` 〜 `2,147,483,647`、省略時 `1,024`) は、`auth = "cert"` 選択時の受信者証明書管理の上限数として使用します (`receiver_report` 自体は RAW では使用しません)。
 
 ### 参加者全員が送受信する構成 (GROUP)
 
-公開している `type` の名前は、上の表の 10 種です。GROUP の種別名は設定が受け付けず、未知の `type` として値の誤り (`INVALID_VALUE`) になります。`port` と `members` は既知のキーで、適用先は GROUP だけです。上の 10 種に書くと、種別に合わない項目 (`NOT_APPLICABLE`) になります。次の契約は、GROUP の種別を設定が受け付けてサービスを開くときに適用します。設定ファイルと構造体の直接指定で、同じ矛盾を検出します。
+公開している `type` の名前は、上の表の 11 種です (GROUP として `unicast_raw_group` を公開しています)。未実装の GROUP 種別名 (`multicast_raw_group`、`broadcast_raw_group`、`unicast_group`、`multicast_group`、`broadcast_group`、`tcp_group`) は設定が受け付けず、未知の `type` として値の誤り (`INVALID_VALUE`) になります。`port` と `members` は既知のキーで、適用先は GROUP だけです。GROUP 以外の 10 種に書くと、種別に合わない項目 (`NOT_APPLICABLE`) になります。設定ファイルと構造体の直接指定で、同じ矛盾を検出します。
+
+`unicast_raw_group` の `max_peers` は、固定の相手と範囲の端局を合わせて、同時に区別できる相手の上限です。相手に自局は含みません。固定の相手だけで上限を超える設定は、設定エラーです。サービスを開くときは、自局を除いた固定のメンバーの数を `max_peers` と比べます。`potr_config_validate_file()` による検証では、どの局で使うかが分からないため、範囲のメンバーがあれば固定のメンバーの数、なければ固定のメンバーの数から 1 を引いた値を `max_peers` と比べます。例えば、固定のメンバーが 3 局で `max_peers` が 2 の設定は、範囲のメンバーがなければ受け入れ、範囲のメンバーがあれば拒否します。
+
+`unicast_raw_group` のサイジング (`max_peers`、再送攻撃の検出の窓の許容逆転時間、認証失敗の停止基準と名簿の範囲の関係) は、[サイジングと設計パラメーター](sizing.md) を参照してください。
 
 GROUP のサービスは、共通ポート `port` を 1 から 65535 で必須とします。UDP は送信元と宛先にこの番号を使い、TCP はこの番号で待ち受けます。`dst_port` または `src_port` が 0 でない場合は、種別に合わない項目 (`NOT_APPLICABLE`) です。`port` が 0 の場合は必須項目の不足 (`MISSING`) です。
 
-`members` は、メンバー ID をキーとするオブジェクトです。キーは 1 以上 4294967295 以下の、先頭に 0 を付けない十進数です。値はオブジェクトで、経路ごとの固定 IPv4 アドレスまたは CIDR を `addr1` から `addr8` に書きます。範囲全体に 1 つの ID を割り当てます。証明書方式で期待する証明書名 (SAN の DNS 名または URI) は、任意の `cert_name` です。省略したメンバーは、サービスの `peer_names` で照合します。マルチキャストとブロードキャストでも、共通宛先に加えて同じ書式の名簿が必要です。同じ経路上で 2 メンバーのアドレスや範囲が重なっても、そのことだけでは設定を拒否しません。
+`members` は、メンバー ID をキーとするオブジェクトです。キーは 1 以上 4294967295 以下の、先頭に 0 を付けない十進数です。値はオブジェクトで、経路ごとの固定 IPv4 アドレスまたは CIDR を `addr1` から `addr8` に書きます。範囲全体に 1 つの ID を割り当てます。証明書方式で期待する証明書名 (SAN の DNS 名または URI) は、任意の `cert_name` です。指定したメンバーは、`ca_file` による検証と `pinned_certs` との一致のどちらを満たした場合も、証明書の名前が `cert_name` と一致しなければ拒否します。省略したメンバーは、`ca_file` による検証ではサービスの `peer_names` で照合し、`pinned_certs` に一致した場合は名前を照合せずに受理します。このため、`pinned_certs` を使って `cert_name` を省略すると、登録済みの相手どうしは区別されません。登録済みの証明書を持つ相手は、どのメンバーとしても受理されます。メンバーと証明書を対応付けるには、`cert_name` を指定してください。マルチキャストとブロードキャストでも、共通宛先に加えて同じ書式の名簿が必要です。同じ経路上で 2 メンバーのアドレスや範囲が重なっても、そのことだけでは設定を拒否しません。
 
 ```json
 "port": 12345,
@@ -506,6 +511,14 @@ Table: GROUP の名簿が設定エラーになる条件
 | 同じ経路のアドレスや範囲が重なる | 設定エラーにしない |
 
 `health_interval` と `health_timeout` の実効値が正の時間幅でない場合の扱いは、「health_interval と health_timeout の関係」のとおりです。
+
+`unicast_raw_group` の運用上の補足:
+
+- **bind アドレスと再試行**: `potr_service_open()` / `potr_service_open_from_config()` に `bind_addrs` を渡さない場合、固定メンバーは名簿のアドレス、範囲メンバーはその範囲に含まれる自局 IPv4 アドレスへ bind します。範囲に含まれる自局アドレスが 2 つ以上ある場合 (HA 構成の実アドレスと仮想アドレスなど) は、`bind_addrs` を明示しないと open に失敗します。open 時点で自局にないアドレス (待機系の仮想アドレスなど) や NIC 欠落のある経路は、残りの経路だけで開き、通信記録へ残したうえで実効 `health_interval` ごとに bind を再試行します。
+- **アドレスの持ち替え**: 範囲のアドレスは論理的な端局を表します。未解放のピア (FIN・個別切断なし、監視期限内) で学んだアドレスからより新しいセッションが届いた場合は同じ `peer_id` を維持し、切断と接続を通知します。FIN 後や期限切れ後の切り替え、開始時刻が小さいセッションによる切り替えは新しい `peer_id` で通知します。
+- **個別切断**: `potr_peer_disconnect()` は、相手との接続をいったん切る操作です。切断したセッションの記録がある間 (実効 `health_timeout`) は、その相手へ何も送らず、同じセッションのパケットを破棄します。記録の期限の後は、認証の方式によらず、同じセッションの相手とも再び接続します。
+- **古いパケットの再送**: 解放したセッションの記録の期限の後と、枠が満杯で記録を捨てた後は、そのセッションの古いパケットの再送を防げません。詳細は [セキュリティ レビュー](security-review.md) を参照してください。
+- **時計が戻った場合**: セッションの新旧は `(開始時刻の秒, ナノ秒, 乱数 ID)` の辞書順で判定するため、時計が戻った直後に相手が再起動すると、前のセッションが監視期限で切れるまで旧セッションとして破棄され、期限後に回復します。
 
 ### 経路の指定と連続性
 
@@ -1020,7 +1033,7 @@ PING、ハンドシェイク、鍵配布、FIN、FIN_ACK は、待機グルー�
 ## 設定エラーの条件
 
 次のいずれかに該当する場合、`potr_service_open_from_config()`、`potr_service_get_type()`、`potr_config_validate_file()`、および `potr_service_open()` は設定エラーとして `POTR_ERR_INVALID_CONFIG` (ファイルを開けない場合や読み取りの `ferror()` が真の場合、名前解決・ソケット失敗時は `POTR_ERR_IO`) を返します。なお、`potr_service_open()` などの API の呼び出し方の誤り (NULL 引数、未定義の役割、役割とコールバックの組み合わせ、未定義フラグ等) は `POTR_ERR_INVALID_ARGUMENT` を返します。  
-表の GROUP の条件は、GROUP の種別を設定が受け付けたときに検出します。公開している 10 種では、`port` と `members` は種別に合わない項目です。
+表の GROUP の条件は、`unicast_raw_group` などの GROUP 種別に適用します。GROUP 以外の 10 種では、`port` と `members` は種別に合わない項目です。
 
 Table: 主な設定エラーの条件一覧
 
@@ -1033,7 +1046,7 @@ Table: 主な設定エラーの条件一覧
 | 型の不一致 (`TYPE_MISMATCH`) | 数値項目への真偽値・小数・非整数指数表記等、文字列項目への数値等、配列項目への非配列等 |
 | 値の誤り (`INVALID_VALUE`) | 未知の `type` / `auth`、解釈できない数値文字列、空文字列、不正な IPv4 表記、経路の番号飛び・対象外キー。GROUP の名簿が空、メンバー項目が不正、メンバー ID が 0 または重複、経路アドレスがない、空の `cert_name` |
 | 値域の誤り (`OUT_OF_RANGE`) | 型・項目・待機の時間の上下限外、`4294967295`、`src_addr` 等の 63 byte 超過、`src_addr9` 等の経路番号範囲外 |
-| 対象外項目 (`NOT_APPLICABLE`) | 通信種別または認証方式 (`auth`) と合わない項目 (`ca_file` なしの `crl_file` / `peer_names`、RAW の `path_groupN >= 2`)。公開中の 10 種への `port` / `members`。GROUP で 0 でない `dst_port` / `src_port` |
+| 対象外項目 (`NOT_APPLICABLE`) | 通信種別または認証方式 (`auth`) と合わない項目 (`ca_file` なしの `crl_file` / `peer_names`、RAW の `path_groupN >= 2`)。GROUP 以外の 10 種への `port` / `members`。GROUP で 0 でない `dst_port` / `src_port` |
 | 必須項目不足 (`MISSING`) | `type`、`dst_port`、経路ごとの必須アドレス、`multicast_group`、証明書方式の必須ファイル/`peer_names` の欠如。GROUP の `port` が 0 |
 | 制約・役割依存 (`CONSTRAINT`) | `max_message_size < max_payload`、フロー制御の実効しきい値・周期・容量余裕、容量を指定した `multicast`/`broadcast` 受信側で実効 `health_interval` が正値でないこと、静的/動的 `unicast_bidir`、証明書方式片方向送信者の `src_port == 0`。GROUP で実効 `health_interval` または `health_timeout` が正の時間幅でないこと |
 | 鍵導出失敗 (`KEY_DERIVATION`) | `encrypt_key` のパスフレーズからの鍵導出失敗 (鍵領域は消去し、値自体はトレースへ出しません) |
@@ -1332,6 +1345,62 @@ HANDSHAKE は、`plaintext` の指定によらず通信時の表現で記録し�
 
 トレース設定ファイルを変更できる利用者は、サービスの実行ユーザーと管理者に限るよう、配置先の権限を設定してください。  
 トレース設定の変更は、記録ファイルの出力先と本文の保存範囲を変えるためです。
+
+### 記録ファイルの形式
+
+記録ファイルは pcapng 形式です。記録 1 件を 1 個の Enhanced Packet Block とし、リンク種別は `LINKTYPE_USER0` です。  
+ブロックのパケット データは、記録ヘッダーと観測データ (保存した本文) で構成します。多バイトの項目は、相手の IPv4 アドレスを除き、リトル エンディアンです。
+
+Table: パケットの記録の記録ヘッダー (版 1、112 バイト)
+
+| オフセット | バイト数 | 項目 |
+|---|---|---|
+| 0 | 1 | 記録ヘッダーの版 |
+| 1 | 1 | 記録の種類 |
+| 2 | 2 | 記録ヘッダーの長さ。観測データは、この長さの直後から始まる |
+| 4 | 1 | 送受信の方向 |
+| 5 | 1 | 通信種別 |
+| 6 | 1 | 経路の番号 |
+| 7 | 1 | 結果 |
+| 8 | 2 | 記録の印 |
+| 10 | 2 | 有効な項目 |
+| 12 | 2 | パケット ヘッダーのフラグ (パケット種別) |
+| 14 | 2 | 相手のポート |
+| 16 | 4 | 相手の IPv4 アドレス (ネットワーク バイト順) |
+| 20 | 4 | データグラムまたはフレームの長さ |
+| 24 | 4 | 元の本文の長さ |
+| 28 | 4 | 保存した本文の長さ |
+| 32 | 8 | サービス ID |
+| 40 | 16 | 観測時刻 (UTC) の秒部とナノ秒部 (各 8 バイト) |
+| 56 | 16 | 観測時刻 (単調時計) の秒部とナノ秒部 (各 8 バイト) |
+| 72 | 16 | セッション開始時刻の秒部とナノ秒部 (各 8 バイト) |
+| 88 | 4 | セッション識別子 |
+| 92 | 4 | パケット通番 |
+| 96 | 8 | 送出番号の下位 64 ビット |
+| 104 | 4 | 送信者のメンバー ID |
+| 108 | 4 | 送出番号の上位 32 ビット |
+
+記録ヘッダーは自身の長さを持ちます。項目を追加する場合は、版を変えずに末尾へ追加し、長さを増やします。  
+読み取り側は長さを確かめ、長さに含まれない項目を「値がない」として扱います。これにより、メンバー ID と送出番号の上位 32 ビットを持たない 104 バイトの記録も、同じ版として読めます。  
+メンバー ID を持たない通信種別では、「有効な項目」のメンバー ID のビット (`0x0020`) を立てません。
+
+Table: 記録の結果の値
+
+| 値 | 内容 |
+|---|---|
+| 0 | 送信に成功した、または受信した入力を受け入れた |
+| 1 | 送信に失敗した |
+| 16 | ヘッダーを解析できない |
+| 17 | サービス ID が異なる |
+| 18 | 送信元のアドレスまたはポートが、受け入れる条件に合わない |
+| 19 | 認証または開封に失敗した |
+| 20 | 再送攻撃の検出で破棄した |
+| 21 | 採用していないセッションからの入力である |
+| 22 | 受け入れを拒否している相手からの入力である |
+| 23 | 相手の数の上限を超える (`PEER_LIMIT`)。新しい端局を受け入れると `max_peers` を超える |
+| 24 | 資源が不足している (`RESOURCE`)。受信の状態などを確保できない |
+
+16 以上は、受信した入力を破棄した理由です。受信検証を通過した後の破棄 (受信ウィンドウでの重複の除去など) は、破棄として記録しません。
 
 ### 記録ファイルの削除
 

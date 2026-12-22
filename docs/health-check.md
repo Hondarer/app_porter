@@ -24,6 +24,7 @@ Table: potr_type ごとの PING 送出とタイムアウト検出動作
 | UNICAST_BIDIR_N1 | 8 | サーバー (全ピア宛) + クライアント (サーバー宛) | 両端・ピア単位 (PING 受信タイムアウト) |
 | TCP | 9 | 両端 (tcp_health スレッド・パスごと) | 両端 (PING 受信タイムアウト) |
 | TCP_BIDIR | 10 | 両端 (tcp_health スレッド・パスごと) | 両端 (PING 受信タイムアウト) |
+| UNICAST_RAW_GROUP | 11 | 全局 (health スレッド・固定間隔、個別切断中は除く) | 全局・ピア単位 (有効な PING / DATA の受信タイムアウト) |
 
 ## 設定パラメーター
 
@@ -84,6 +85,7 @@ Table: 通信形態ごとの CONNECTED イベント発火条件
 | 通信形態 | CONNECTED の発火条件 |
 |---|---|
 | 片方向 (type 1-6) | いずれかの path logical が 0->1 になったとき |
+| `UNICAST_RAW_GROUP` (type 11) | 対象のピアで有効な PING または DATA を最初に 1 回受信し、いずれかの path logical が 0->1 になったとき (往復確認は待たない) |
 | 双方向 UDP (type 7, 8) | `path_ping_state[k] == NORMAL` かつ `remote_path_ping_state[k] == NORMAL` の path が 1 本以上になったとき (相手の PING を受信している経路に相手の有効な `DATA` が届き、`remote_path_ping_state[k]` が `UNDEFINED` の場合も `NORMAL` とみなす) |
 | TCP (type 9, 10) | `tcp_conn_fd[k]` 有効かつ `path_ping_state[k] == NORMAL` かつ `remote_path_ping_state[k] == NORMAL` の path が 1 本以上になったとき |
 
@@ -238,6 +240,13 @@ N:1 モードの判定は次のとおりです。
 
 1. ピアごとにパス タイムアウトを確認します。
 2. ピア全体がタイムアウトしたら `POTR_EVENT_DISCONNECTED` を発火し、`potr_internal_peer_free()` でピアを削除します。
+
+GROUP (`unicast_raw_group`) は N:1 モードと同じくピアごとに判定しますが、次の点が異なります。
+
+1. 接続中でないピアも、最後の有効な受信から `health_timeout` を過ぎた時点で解放します。欠番で切断した後に次の有効な受信がない相手と、証明書方式でハンドシェイクを終えて接続を通知する前の相手が該当します。証明書方式では、ハンドシェイクの完了の時点から数えます。
+2. 接続中でないピアの解放では、`POTR_EVENT_DISCONNECTED` を通知しません。欠番による切断はすでに通知しており、接続を通知する前の相手には対応する接続の通知がないためです。
+3. 範囲の端局は、ピアを削除し、`EXPIRED` の記録を残します。固定の相手は、ピアと `peer_id` を残し、受信の状態だけを解放します。証明書方式では鍵も捨て、ハンドシェイクからやり直します。
+4. FIN を保留している相手は、期限切れではなく FIN として終えます。詳細は [FIN 待ち合わせ仕様](fin-ordering.md) を参照してください。
 
 ## TCP 系ヘルス チェック
 
