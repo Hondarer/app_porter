@@ -15,7 +15,7 @@
 
 検討 ID: 261219-porter-service-reorganization
 
-検討用 Markdown の版: 60
+検討用 Markdown の版: 61
 
 状態: 合意済み
 
@@ -301,9 +301,11 @@
 | [Q-158](261219-porter-service-reorganization-discussion.md#q-158-unicast_raw_group-の個別切断を残すか) | unicast_raw_group の個別切断を残すか | 解決済み | 最終仕様のレビュー | LADR-018 |
 | [Q-159](261219-porter-service-reorganization-discussion.md#q-159-切断の記録を時間で忘れるか) | 切断の記録を時間で忘れるか | 解決済み | 最終仕様のレビュー | LADR-018 |
 | [Q-160](261219-porter-service-reorganization-discussion.md#q-160-raw-の-group-で送る大きさを決める材料) | RAW の GROUP で送る大きさを決める材料 | 解決済み | Q-151、対話の指摘 | LADR-021 |
-| [Q-161](261219-porter-service-reorganization-discussion.md#q-161-片方向の-raw-でも送信中に-ping-を出すか) | 片方向の RAW でも送信中に PING を出すか | 未回答 | 実装の計画 | 未定 |
+| [Q-161](261219-porter-service-reorganization-discussion.md#q-161-片方向の-raw-でも送信中に-ping-を出すか) | 片方向の RAW でも送信中に PING を出すか | 解決済み | 実装の計画 | LADR-021 |
 | [Q-162](261219-porter-service-reorganization-discussion.md#q-162-小さい受信者が去った後に送る大きさを戻すか) | 小さい受信者が去った後に送る大きさを戻すか | 解決済み | 実装の計画 | LADR-021 |
 | [Q-163](261219-porter-service-reorganization-discussion.md#q-163-証明書方式で鍵を確立できない小さい-max_payload-の扱い) | 証明書方式で鍵を確立できない小さい max_payload の扱い | 解決済み | 実装の計画 | LADR-021 |
+| [Q-164](261219-porter-service-reorganization-discussion.md#q-164-raw-の追い越しへの待ち合わせを既定で有効にするか) | RAW の追い越しへの待ち合わせを既定で有効にするか | 未回答 | Q-161 の補足 | 未定 |
+| [Q-165](261219-porter-service-reorganization-discussion.md#q-165-待っても欠番が届かないときに待たせていたデータを渡すか) | 待っても欠番が届かないときに待たせていたデータを渡すか | 未回答 | Q-161 の補足 | 未定 |
 
 ## 対象成果物と合意版
 
@@ -418,6 +420,7 @@
 | 2026-12-22 22:08 | cplat の MTU を返す関数の追加 | `cplat_net_local_ipv4_mtu()` と mock、テスト、文書を加えた (cplat 4f991642)。Linux で 32 件のテストが成功した。Windows での確認は、期限付きのロックの修正 (261222-cplat-windows-timed-lock) とまとめて行う |
 | 2026-12-22 23:06 | 実装の計画と検討用 Markdown の版 59 | Opus 5.6 xhigh が、最終仕様の変更を 11 のコミットに分ける実装の計画を作った。暗号化なしでの番号の扱い、FIN の後の鍵の確立の時期、大きすぎるパケットの記録先など、これまでの回答か現行の動作から決まる点は、最終仕様の文言を直した。決まらない 3 点を Q-161 から Q-163 で確認する |
 | 2026-12-23 03:21 | Q-162 と Q-163 の回答、Q-161 の見直しと検討用 Markdown の版 60 | Q-162 と Q-163 は A (LADR-021)。Q-161 は、出さない場合の問題を尋ねられて調べ直し、出さなくても問題がなく、出すと RAW の受信者がつながっているように見える欠点が分かったため、未回答のまま説明と推奨 (A から B) を直した |
+| 2026-12-23 03:32 | Q-161 の回答と検討用 Markdown の版 61 | B (LADR-021)。補足で、RAW にも追い越しへの待ち合わせがあったほうが良いという指摘があった。既存の `reorder_timeout` は既定が 0 で、待った後に欠番が届かないと後続のデータも捨てることが分かり、既定の値を Q-164、待たせていたデータの扱いを Q-165 で確認する |
 
 ## 反映と検証の記録
 
