@@ -347,16 +347,9 @@ static void reset_connection_state(potr_context *ctx)
     cplat_atomic_store_i32(&ctx->tcp_peer_fin_received, 0, CPLAT_MEMORY_ORDER_RELEASE);
     cplat_atomic_store_i32(&ctx->tcp_sent_after_peer_fin, 0, CPLAT_MEMORY_ORDER_RELEASE);
 
-    if (ctx->send_window_mutex != NULL)
-    {
-        cplat_local_lock_lock(ctx->send_window_mutex, cplat_timespan_infinity());
-        next_seq = ctx->send_window.next_seq;
-        cplat_local_lock_unlock(ctx->send_window_mutex);
-    }
-    else
-    {
-        next_seq = ctx->send_window.next_seq;
-    }
+    cplat_local_lock_lock(ctx->send_window_mutex, cplat_timespan_infinity());
+    next_seq = ctx->send_window.next_seq;
+    cplat_local_lock_unlock(ctx->send_window_mutex);
 
     /* 初回 DATA の採用では通知を取り消さないため、接続の公開前に未通知と要求なしへ戻す。 */
     cplat_local_lock_lock(ctx->flow_limit_mutex, cplat_timespan_infinity());
@@ -388,14 +381,7 @@ static void reset_all_paths_disconnected(potr_context *ctx)
         return;
     }
 
-    /*
-     * send_window_mutex は send_thread と送信状態を共有する場合だけ存在する。
-     * 未起動または起動失敗後は並行更新元がないため、NULL のままリセットできる。
-     */
-    if (ctx->send_window_mutex != NULL)
-    {
-        cplat_local_lock_lock(ctx->send_window_mutex, cplat_timespan_infinity());
-    }
+    cplat_local_lock_lock(ctx->send_window_mutex, cplat_timespan_infinity());
 
     if (ctx->service.auth == POTR_AUTH_CERT)
     {
@@ -420,10 +406,7 @@ static void reset_all_paths_disconnected(potr_context *ctx)
         memset(ctx->send_window.valid, 0, (size_t)ctx->send_window.window_size * sizeof(uint8_t));
     }
 
-    if (ctx->send_window_mutex != NULL)
-    {
-        cplat_local_lock_unlock(ctx->send_window_mutex);
-    }
+    cplat_local_lock_unlock(ctx->send_window_mutex);
 
     /* 送信ウィンドウのロックを解放してから、通知と状態のリセットを直列化する。 */
     cplat_local_lock_lock(ctx->flow_limit_mutex, cplat_timespan_infinity());

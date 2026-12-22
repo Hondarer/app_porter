@@ -95,61 +95,37 @@ TEST(potrHealthThreadTest, send_timestamp_helpers_leave_state_unchanged_when_loc
     EXPECT_EQ(0, state.has_last_valid_data_send); // [確認_異常系] - state.has_last_valid_data_send が 0 であること。
 }
 
-// UDP health の lock 生成失敗で生成済み資源を回収することの確認
-TEST(potrHealthThreadTest, udp_lock_failure_releases_sync)
+// UDP health の thread 生成失敗で稼働状態を戻し、サービスの所有する同期資源を残すことの確認
+TEST(potrHealthThreadTest, udp_thread_failure_keeps_service_sync)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     set_health_interval(ctx, 10);
-    ON_CALL(mock_cplat, cplat_local_lock_create(_))
-        .WillByDefault(Return(CPLAT_ERR_UNKNOWN)); // [状態] - 指定の生成処理を失敗させる。
-    // Act
-    int actual_ret = potr_internal_health_thread_start(&ctx); // [手順] - UDP health を開始する。
-    // Assert
-    EXPECT_EQ(POTR_ERR_UNKNOWN, actual_ret);  // [確認_異常系] - 生成失敗を UNKNOWN に変換すること。
-    EXPECT_EQ(nullptr, ctx.health_mutex[0]);  // [確認_異常系] - ロックを残さないこと。
-    EXPECT_EQ(nullptr, ctx.health_wakeup[0]); // [確認_異常系] - 条件変数を残さないこと。
-    EXPECT_EQ(nullptr, ctx.health_thread[0]); // [確認_異常系] - 未生成のスレッドを所有しないこと。
-}
-
-// UDP health の condvar 生成失敗で生成済み資源を回収することの確認
-TEST(potrHealthThreadTest, udp_condvar_failure_releases_sync)
-{
-    // Arrange
-    NiceMock<Mock_cplat> mock_cplat;
-    NiceMock<Mock_porter> mock_porter;
-    potr_context ctx = {};
-    set_health_interval(ctx, 10);
-    ON_CALL(mock_cplat, cplat_condvar_create(_))
-        .WillByDefault(Return(CPLAT_ERR_UNKNOWN)); // [状態] - 指定の生成処理を失敗させる。
-    // Act
-    int actual_ret = potr_internal_health_thread_start(&ctx); // [手順] - UDP health を開始する。
-    // Assert
-    EXPECT_EQ(POTR_ERR_UNKNOWN, actual_ret);  // [確認_異常系] - 生成失敗を UNKNOWN に変換すること。
-    EXPECT_EQ(nullptr, ctx.health_mutex[0]);  // [確認_異常系] - ロックを残さないこと。
-    EXPECT_EQ(nullptr, ctx.health_wakeup[0]); // [確認_異常系] - 条件変数を残さないこと。
-    EXPECT_EQ(nullptr, ctx.health_thread[0]); // [確認_異常系] - 未生成のスレッドを所有しないこと。
-}
-
-// UDP health の thread 生成失敗で生成済み資源を回収することの確認
-TEST(potrHealthThreadTest, udp_thread_failure_releases_sync)
-{
-    // Arrange
-    NiceMock<Mock_cplat> mock_cplat;
-    NiceMock<Mock_porter> mock_porter;
-    potr_context ctx = {};
-    set_health_interval(ctx, 10);
+    delegate_real_cplat_local_lock_create(&ctx.health_mutex[0]); // [状態] - サービスが生成済みのロックを設定する。
+    delegate_real_cplat_condvar_create(&ctx.health_wakeup[0]);   // [状態] - サービスが生成済みの条件変数を設定する。
+    auto *lock = ctx.health_mutex[0];
+    auto *wakeup = ctx.health_wakeup[0];
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(Return(CPLAT_ERR_UNKNOWN)); // [状態] - 指定の生成処理を失敗させる。
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - cplat_local_lock_dispose() が呼び出されないこと。
+    EXPECT_CALL(mock_cplat, cplat_local_lock_dispose(_)).Times(0);
+    // [Pre-Assert確認_異常系] - cplat_condvar_dispose() が呼び出されないこと。
+    EXPECT_CALL(mock_cplat, cplat_condvar_dispose(_)).Times(0);
     // Act
     int actual_ret = potr_internal_health_thread_start(&ctx); // [手順] - UDP health を開始する。
     // Assert
     EXPECT_EQ(POTR_ERR_UNKNOWN, actual_ret);  // [確認_異常系] - 生成失敗を UNKNOWN に変換すること。
-    EXPECT_EQ(nullptr, ctx.health_mutex[0]);  // [確認_異常系] - ロックを残さないこと。
-    EXPECT_EQ(nullptr, ctx.health_wakeup[0]); // [確認_異常系] - 条件変数を残さないこと。
+    EXPECT_EQ(lock, ctx.health_mutex[0]);     // [確認_異常系] - ctx.health_mutex[0] が lock と一致すること。
+    EXPECT_EQ(wakeup, ctx.health_wakeup[0]);  // [確認_異常系] - ctx.health_wakeup[0] が wakeup と一致すること。
     EXPECT_EQ(nullptr, ctx.health_thread[0]); // [確認_異常系] - 未生成のスレッドを所有しないこと。
+    // [確認_異常系] - 稼働状態を 0 に戻すこと。
+    EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.health_running[0], CPLAT_MEMORY_ORDER_RELAXED));
+    // Cleanup
+    delegate_real_cplat_condvar_dispose(ctx.health_wakeup[0]);
+    delegate_real_cplat_local_lock_dispose(ctx.health_mutex[0]);
 }
 
 // UDP health の終了待ち後にハンドルを無効化し、二重 join を防ぐことの確認
@@ -161,6 +137,8 @@ TEST(potrHealthThreadTest, udp_stop_joins_once)
     potr_context ctx = {};
     int token = 0;
     set_health_interval(ctx, 10);
+    delegate_real_cplat_local_lock_create(&ctx.health_mutex[0]); // [状態] - サービスが生成済みのロックを設定する。
+    delegate_real_cplat_condvar_create(&ctx.health_wakeup[0]);   // [状態] - サービスが生成済みの条件変数を設定する。
 
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(
@@ -180,6 +158,9 @@ TEST(potrHealthThreadTest, udp_stop_joins_once)
     potr_internal_health_thread_stop(&ctx); // [手順] - 二度目の停止を呼ぶ。
     // Assert
     EXPECT_EQ(nullptr, ctx.health_thread[0]); // [確認_正常系] - join 後のハンドルを NULL にすること。
+    // Cleanup
+    delegate_real_cplat_condvar_dispose(ctx.health_wakeup[0]);
+    delegate_real_cplat_local_lock_dispose(ctx.health_mutex[0]);
 }
 
 // TCP health の終了待ち後にハンドルを無効化し、二重 join を防ぐことの確認
@@ -527,6 +508,8 @@ TEST(potrHealthThreadTest, oneway_udp_wait_failure_traces_error)
     ctx.role = POTR_ROLE_SENDER;
     ctx.n_path = 1;
     set_health_interval(ctx, 1000);
+    delegate_real_cplat_local_lock_create(&ctx.health_mutex[0]); // [状態] - サービスが生成済みのロックを設定する。
+    delegate_real_cplat_condvar_create(&ctx.health_wakeup[0]);   // [状態] - サービスが生成済みの条件変数を設定する。
     cplat_thread_fn entry = nullptr;
     void *entry_arg = nullptr;
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
@@ -579,14 +562,8 @@ TEST(potrHealthThreadTest, oneway_udp_wait_failure_traces_error)
     ctx.health_thread[0] = reinterpret_cast<cplat_thread *>(
         &entry); // [状態] - 生成済みのスレッドとして停止できるようにハンドルを設定する。
     potr_internal_health_thread_stop(&ctx);
-    if (ctx.health_wakeup[0] != nullptr)
-    {
-        delegate_real_cplat_condvar_dispose(ctx.health_wakeup[0]);
-    }
-    if (ctx.health_mutex[0] != nullptr)
-    {
-        delegate_real_cplat_local_lock_dispose(ctx.health_mutex[0]);
-    }
+    delegate_real_cplat_condvar_dispose(ctx.health_wakeup[0]);
+    delegate_real_cplat_local_lock_dispose(ctx.health_mutex[0]);
 }
 
 // 1:1 双方向 UDP で、経路状態読み取り後から待機開始前に届いた起床要求を保持し、周期を待たず新しい状態を送ることの確認

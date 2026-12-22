@@ -812,17 +812,11 @@ static int is_monitoring_sender(const potr_context *ctx)
 
 /*
  * 次に割り当てる DATA の通番を読む。send_window は送信スレッドが更新するため、send_window_mutex の下で読む。
- * send_window_mutex は送信スレッドの起動時に生成し、生成前は並行して更新するスレッドがないため、NULL の場合はそのまま読む。
  * callback_mutex を保持せずに呼ぶ (send_window_mutex と callback_mutex を重ねて保持しない)。
  */
 static uint32_t read_send_next_seq(const potr_context *ctx)
 {
     uint32_t next_seq;
-
-    if (ctx->send_window_mutex == NULL)
-    {
-        return ctx->send_window.next_seq;
-    }
 
     cplat_local_lock_lock(ctx->send_window_mutex, cplat_timespan_infinity());
     next_seq = ctx->send_window.next_seq;

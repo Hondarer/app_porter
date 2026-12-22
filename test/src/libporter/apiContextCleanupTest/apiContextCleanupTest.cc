@@ -115,6 +115,33 @@ TEST(apiContextCleanupTest, partial_tcp_sync_disposal_is_repeatable)
     EXPECT_EQ(nullptr, ctx.health_wakeup[2]); // [確認_正常系] - 条件変数を未生成状態へ戻すこと。
 }
 
+// 送信ウィンドウのロックを、ウィンドウの破棄と合わせて一度だけ破棄し、未生成の状態へ戻すことの確認
+TEST(apiContextCleanupTest, disposes_send_window_lock_once)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    int lock_token = 0;
+    for (int i = 0; i < (int)POTR_MAX_PATH; i++)
+    {
+        ctx.sock[i] = CPLAT_INVALID_SOCKET;
+        ctx.tcp_conn_fd[i] = CPLAT_INVALID_SOCKET;
+        ctx.tcp_listen_sock[i] = CPLAT_INVALID_SOCKET;
+    }
+    // [状態] - 送信ウィンドウのロックだけを生成済みにする。
+    ctx.send_window_mutex = reinterpret_cast<cplat_local_lock *>(&lock_token);
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - cplat_local_lock_dispose() が ctx.send_window_mutex を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - cplat_local_lock_dispose() から、テスト用ハンドルを解放せずに戻る。
+    EXPECT_CALL(mock_cplat, cplat_local_lock_dispose(ctx.send_window_mutex)).WillOnce(Return());
+    // Act
+    api_context_dispose_resources(&ctx); // [手順] - 停止済みコンテキストの資源を解放する。
+    api_context_dispose_resources(&ctx); // [手順] - 再度解放を呼ぶ。
+    // Assert
+    EXPECT_EQ(nullptr, ctx.send_window_mutex); // [確認_正常系] - ctx.send_window_mutex が nullptr であること。
+}
+
 // 残存ソケットとピア資源を一度だけ回収し、解放済み状態へ戻すことの確認
 TEST(apiContextCleanupTest, closes_remaining_sockets_and_disposes_peer_table)
 {

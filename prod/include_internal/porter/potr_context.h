@@ -794,7 +794,7 @@ struct potr_context
     potr_time_setting health_interval;           /**< 通信種別とサービス上書きを解決した実効 PING 送信間隔。 */
     potr_internal_window send_window; /**< 送信バッファー (過去 N パケット保持。NACK 再送・REJECT 判定に使用)。 */
     cplat_local_lock *
-        send_window_mutex; /**< send_window 保護用ミューテックス (送信スレッド・ヘルス チェック スレッド・受信スレッドが競合するため)。 */
+        send_window_mutex; /**< send_window 保護用ミューテックス (送信スレッド・ヘルス チェック スレッド・受信スレッド・接続スレッドが競合するため)。全種別で、サービスを開く処理がスレッドの起動前に生成し、全スレッドの終了後に共通解放で破棄します。スレッドの生存中は、ポインターを変更しません。 */
     potr_internal_window recv_window; /**< 受信ウィンドウ (順序整列・欠番検出)。 */
     potr_time_setting health_timeout; /**< 通信種別とサービス上書きを解決した実効受信タイムアウト。 */
 

@@ -532,7 +532,7 @@ static int close_impl(potr_context *handle)
         potr_internal_health_thread_stop(ctx);
     }
 
-    /* 送信スレッドを停止する (送信者のみ)。 */
+    /* 送信キューを出し切ってから、相手へ終了を通知する (送信者のみ)。 */
     if (ctx->send_thread != NULL)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
@@ -550,29 +550,19 @@ static int close_impl(potr_context *handle)
             /* 1:1: 単一宛先へ FIN を送信する。 */
             send_fin(ctx);
         }
-
-        /*
-         * recv_thread は NACK 処理で send_window_mutex を参照する。
-         * send_thread_stop() が send_window_mutex を破棄する前に停止する必要がある。
-         */
-        if (ctx->recv_thread[0] != NULL)
-        {
-            POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "potr_service_close: service_id=%" PRId64 " stopping recv thread",
-                       ctx->service.service_id);
-
-            potr_internal_comm_recv_thread_stop(ctx);
-        }
-
-        potr_internal_send_thread_stop(ctx);
     }
 
-    /* 送信スレッド未起動の受信専用サービスではここで受信スレッドを停止する。 */
     if (ctx->recv_thread[0] != NULL)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "potr_service_close: service_id=%" PRId64 " stopping recv thread",
                    ctx->service.service_id);
 
         potr_internal_comm_recv_thread_stop(ctx);
+    }
+
+    if (ctx->send_thread != NULL)
+    {
+        potr_internal_send_thread_stop(ctx);
     }
 
     /*

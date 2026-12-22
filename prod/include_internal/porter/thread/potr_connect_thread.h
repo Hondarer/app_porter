@@ -39,7 +39,7 @@ extern "C"
      *  呼び出し前提:\n
      *  - SENDER: dst_addr_resolved[i] および dst_port が設定済みであること (n_path 分)。\n
      *  - RECEIVER: tcp_listen_sock[i] が listen 状態であること (n_path 分)。\n
-     *  - tcp_state_mutex / tcp_state_cv / tcp_send_mutex[] が初期化済みであること。
+     *  - send_window_mutex / tcp_state_mutex / tcp_state_cv / tcp_send_mutex[] が初期化済みであること。
      *
      *  @param[in,out]  ctx セッション コンテキスト。
      *  @retval         POTR_OK                    起動に成功しました。

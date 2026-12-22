@@ -197,9 +197,11 @@ static void normalize_and_resolve_health(potr_context *ctx)
 }
 
 /*
- * 送受信ウィンドウを初期化し、動的バッファーを確保する。
+ * 送受信ウィンドウと、送信ウィンドウを保護するロックを初期化し、動的バッファーを確保する。
+ * どのスレッドも起動する前に呼び出し、各スレッドは生成済みのロックだけを使う。
  * 失敗時に途中まで確保した資源は解放せず、呼び出し元が ctx_cleanup() で破棄する。
- * 成功時は POTR_OK を返す。失敗時はウィンドウ初期化の結果、または POTR_ERR_OUT_OF_MEMORY を返す。
+ * 成功時は POTR_OK を返す。失敗時はウィンドウ初期化の結果、ロックの生成の失敗を表す POTR_ERR_UNKNOWN、
+ * または POTR_ERR_OUT_OF_MEMORY を返す。
  */
 static int alloc_context_buffers(potr_context *ctx)
 {
@@ -209,6 +211,12 @@ static int alloc_context_buffers(potr_context *ctx)
     if (result != POTR_OK)
     {
         return result;
+    }
+
+    /* cplat の同期資源生成 API は詳細原因を提供しないため UNKNOWN へ変換する。 */
+    if (cplat_local_lock_create(&ctx->send_window_mutex) != CPLAT_OK)
+    {
+        return POTR_ERR_UNKNOWN;
     }
 
     result = potr_internal_window_init(&ctx->recv_window, 0, ctx->global.window_size, ctx->global.max_payload);

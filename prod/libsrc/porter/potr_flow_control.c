@@ -3538,17 +3538,11 @@ static cplat_timespan recheck_wait(cplat_monotonic_time now, potr_internal_optio
 
 /*
  * 次に割り当てる DATA の通番を読む。send_window は送信スレッドと接続スレッド (TCP の全経路の切断時の初期化) が
- * 更新するため、send_window_mutex の下で読む。send_window_mutex は送信スレッドの起動時に生成し、
- * 生成前は並行して更新するスレッドがないため、NULL の場合はそのまま読む。
+ * 更新するため、window_mutex に渡された send_window_mutex の下で読む。
  */
 static uint32_t read_next_seq(const potr_internal_window *window, cplat_local_lock *window_mutex)
 {
     uint32_t next_seq;
-
-    if (window_mutex == NULL)
-    {
-        return window->next_seq;
-    }
 
     cplat_local_lock_lock(window_mutex, cplat_timespan_infinity());
     next_seq = window->next_seq;

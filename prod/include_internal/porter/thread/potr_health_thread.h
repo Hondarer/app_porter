@@ -78,7 +78,8 @@ extern "C"
      *  @param[in,out]  ctx セッション コンテキスト。
      *  @retval         POTR_OK                    起動に成功したか、起動が不要です。
      *  @retval         POTR_ERR_INVALID_ARGUMENT  ctx が NULL です。
-     *  @retval         POTR_ERR_UNKNOWN           同期資源またはスレッドの生成に失敗しました。
+     *  @retval         POTR_ERR_UNKNOWN           スレッドの生成に失敗しました。
+     *  @pre            ctx の health_mutex[0] と health_wakeup[0] が生成済みであること。
      */
     extern int potr_internal_health_thread_start(potr_context *ctx);
 

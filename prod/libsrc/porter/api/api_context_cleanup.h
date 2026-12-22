@@ -26,7 +26,7 @@ extern "C"
      *  @param[in,out]  ctx  有効なコンテキスト。NULL は許可しません。
      *  @note           使用する全スレッドが未起動または終了待ち済みであることが必要です。
      *                  ソケットは INVALID、ポインターは NULL へ戻します。
-     *                  本体、送信キューと TCP 同期資源の所有権は呼び出し側に残ります。
+     *                  送信キュー、TCP 同期資源、send_window_mutex も破棄します。本体の所有権は呼び出し側に残ります。
      */
     void api_context_dispose_resources(potr_context *ctx);
 

@@ -89,76 +89,27 @@ int potr_internal_health_thread_start(potr_context *ctx)
                "health_thread[service_id=%" PRId64 "]: starting (interval=%" PRId64 ".%09" PRId64 "s)",
                ctx->service.service_id, ctx->health_interval.value.tv_sec, ctx->health_interval.value.tv_nsec);
 
+    cplat_local_lock_lock(ctx->health_mutex[0], cplat_timespan_infinity());
+
     /*
-     * 同期資源はサービスが事前に生成して所有する。
-     * 単体テスト等で直接呼ばれた場合のみ未生成分を補い、開始失敗時は自らが生成した分だけ回収する。
+     * 片方向 UDP 以外は開始時の即時 PING を保留要求として記録する。
+     * 片方向 UDP は開始直後の即時送信を行わない。
      */
+    ctx->health_send_pending[0] = type_uses_immediate_health_ping(ctx->service.type) ? 1 : 0;
+    cplat_atomic_store_i32(&ctx->health_running[0], 1, CPLAT_MEMORY_ORDER_RELEASE);
+    cplat_local_lock_unlock(ctx->health_mutex[0]);
+
+    if (cplat_thread_create(&ctx->health_thread[0], health_thread_func, ctx) != CPLAT_OK)
     {
-        int created_mutex = 0;
-        int created_wakeup = 0;
-
-        if (ctx->health_mutex[0] == NULL)
-        {
-            if (cplat_local_lock_create(&ctx->health_mutex[0]) != CPLAT_OK)
-            {
-                /* 同期資源生成 API は詳細原因を提供しない */
-                return POTR_ERR_UNKNOWN;
-            }
-
-            created_mutex = 1;
-        }
-
-        if (ctx->health_wakeup[0] == NULL)
-        {
-            if (cplat_condvar_create(&ctx->health_wakeup[0]) != CPLAT_OK)
-            {
-                if (created_mutex)
-                {
-                    cplat_local_lock_dispose(ctx->health_mutex[0]);
-                    ctx->health_mutex[0] = NULL;
-                }
-
-                return POTR_ERR_UNKNOWN;
-            }
-
-            created_wakeup = 1;
-        }
-
         cplat_local_lock_lock(ctx->health_mutex[0], cplat_timespan_infinity());
-
-        /*
-         * 片方向 UDP 以外は開始時の即時 PING を保留要求として記録する。
-         * 片方向 UDP は開始直後の即時送信を行わない。
-         */
-        ctx->health_send_pending[0] = type_uses_immediate_health_ping(ctx->service.type) ? 1 : 0;
-        cplat_atomic_store_i32(&ctx->health_running[0], 1, CPLAT_MEMORY_ORDER_RELEASE);
+        cplat_atomic_store_i32(&ctx->health_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
+        ctx->health_send_pending[0] = 0;
         cplat_local_lock_unlock(ctx->health_mutex[0]);
+        POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "health_thread[service_id=%" PRId64 "]: thread create failed",
+                   ctx->service.service_id);
 
-        if (cplat_thread_create(&ctx->health_thread[0], health_thread_func, ctx) != CPLAT_OK)
-        {
-            cplat_local_lock_lock(ctx->health_mutex[0], cplat_timespan_infinity());
-            cplat_atomic_store_i32(&ctx->health_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
-            ctx->health_send_pending[0] = 0;
-            cplat_local_lock_unlock(ctx->health_mutex[0]);
-
-            if (created_wakeup)
-            {
-                cplat_condvar_dispose(ctx->health_wakeup[0]);
-                ctx->health_wakeup[0] = NULL;
-            }
-
-            if (created_mutex)
-            {
-                cplat_local_lock_dispose(ctx->health_mutex[0]);
-                ctx->health_mutex[0] = NULL;
-            }
-
-            POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "health_thread[service_id=%" PRId64 "]: thread create failed",
-                       ctx->service.service_id);
-
-            /* cplat のスレッド生成失敗には、porter の分類へ変換できる詳細コードがない。 */
-            return POTR_ERR_UNKNOWN;
-        }
+        /* cplat のスレッド生成失敗には、porter の分類へ変換できる詳細コードがない。 */
+        return POTR_ERR_UNKNOWN;
     }
 
     return POTR_OK;

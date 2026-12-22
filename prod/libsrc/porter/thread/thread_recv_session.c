@@ -400,16 +400,9 @@ static void slot_forget_flow_control(thread_recv_slot *slot)
 
     if (slot->peer != NULL)
     {
-        if (slot->peer->send_window_mutex != NULL)
-        {
-            cplat_local_lock_lock(slot->peer->send_window_mutex, cplat_timespan_infinity());
-            next_seq = slot->peer->send_window.next_seq;
-            cplat_local_lock_unlock(slot->peer->send_window_mutex);
-        }
-        else
-        {
-            next_seq = slot->peer->send_window.next_seq;
-        }
+        cplat_local_lock_lock(slot->peer->send_window_mutex, cplat_timespan_infinity());
+        next_seq = slot->peer->send_window.next_seq;
+        cplat_local_lock_unlock(slot->peer->send_window_mutex);
 
         potr_internal_optional_monotonic_time_clear(&slot->peer->flow_first_limit_at);
         potr_internal_optional_monotonic_time_clear(&slot->peer->flow_request_expire_at);
@@ -427,16 +420,9 @@ static void slot_forget_flow_control(thread_recv_slot *slot)
         return;
     }
 
-    if (slot->ctx->send_window_mutex != NULL)
-    {
-        cplat_local_lock_lock(slot->ctx->send_window_mutex, cplat_timespan_infinity());
-        next_seq = slot->ctx->send_window.next_seq;
-        cplat_local_lock_unlock(slot->ctx->send_window_mutex);
-    }
-    else
-    {
-        next_seq = slot->ctx->send_window.next_seq;
-    }
+    cplat_local_lock_lock(slot->ctx->send_window_mutex, cplat_timespan_infinity());
+    next_seq = slot->ctx->send_window.next_seq;
+    cplat_local_lock_unlock(slot->ctx->send_window_mutex);
 
     cplat_local_lock_lock(slot->ctx->flow_limit_mutex, cplat_timespan_infinity());
     (void)potr_internal_atomic_optional_monotonic_time_store(&slot->ctx->flow_first_limit_at,
