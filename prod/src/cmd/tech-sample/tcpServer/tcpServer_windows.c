@@ -970,7 +970,13 @@ static void worker_loop(const char *pipe_name, int conns_per_worker)
             {
                 /* アクティブな接続がない場合は、パイプを確認する周期だけ待ってからパイプを再確認する。 */
                 cplat_timespan pipe_poll_interval = {0, (int64_t)TCPSERVER_WORKER_PIPE_POLL_MS * 1000000LL};
-                cplat_sleep(pipe_poll_interval);
+
+                if (cplat_sleep(pipe_poll_interval) != CPLAT_OK)
+                {
+                    /* 待てない場合も、待たずに確認を繰り返して CPU を占有し続けないよう、ほかのスレッドへ実行を譲る。 */
+                    cplat_thread_yield();
+                }
+
                 continue;
             }
 
