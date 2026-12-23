@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-24 05:49:16 JST
+最終更新日時: 2026-12-24 05:49:48 JST
 最終更新エージェント: claude code の Fable サブエージェント / セッション ID: session_01KJc53TUGH5Ji1XgS4Kgsn6
 稼働 OS: Linux (WSL)
 上流文書: `261219-porter-service-reorganization-overview.md`、`261219-porter-service-reorganization-discussion.md`、`261219-porter-service-reorganization-lightadr.md`、`261219-porter-service-reorganization-design.md` (未作成・削除あり)
@@ -272,10 +272,11 @@ Table: 条件ごとの切断の回数 (349d8a9、`multicast`、暗号化なし�
 
 ### 影響範囲とリスク
 
-- **影響対象**: 再送を行う UDP の通信種別。測定したのは `multicast` だけです。NACK の処理は共通のため、ほかの種別でも起きると見ています (未確認)。
+- **影響対象**: 再送を行う UDP の通信種別。測定したのは `multicast` だけです。NACK の処理は共通のため、ほかの種別でも起きると見ています (未確認)。`health_interval` も 1 秒だけで測りました。
 - **起きる条件**: 200 ミリ秒の間に送るパケットの数が `window_size` を超え (既定では 1 秒に約 320 パケット)、損失がある場合です。
 - **放置した場合のリスク**: 損失のある回線で、既定の設定のまま速く送ると、データの欠落と切断の通知が繰り返されます。
-- **当面の回避策**: `window_size` を 128 以上にします。測定では、1 秒に 1,333 パケットでも切断は 0 回で、全件が届きました。
+- **当面の回避策**: `window_size` を、受信バッファーの幅 (`docs/config.md` の計算) より大きくします。測定した構成 (幅 84) では、`window_size` 128 と 256 で切断は 0 回で、全件が届きました。DATA が外れる前に送出上限に達し、送信が止まるためと見ています (推測)。
+- **回避策の限界**: 幅が `window_size` を超える構成では、128 や 256 でも起きる可能性があります (未測定)。OS の受信バッファーを 4 MiB 確保できた場合の幅は 834 で、`window_size` の上限 256 を超えます。
 
 ### 推奨される対応策
 
