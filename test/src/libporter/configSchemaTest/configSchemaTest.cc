@@ -177,7 +177,7 @@ TEST(configSchemaTest, checksTypeConversionApplicabilityAndDefaults)
     EXPECT_EQ(0, potr_internal_config_type_is_applicable(static_cast<potr_type>(invalid_type), UINT32_MAX));
 
     EXPECT_EQ(64U, global.window_size);         // [確認_正常系] - global.window_size が 64U であること。
-    EXPECT_EQ(1400U, global.max_payload);       // [確認_正常系] - global.max_payload が 1400U であること。
+    EXPECT_EQ(1376U, global.max_payload);       // [確認_正常系] - global.max_payload が 1376U であること。
     EXPECT_EQ(65535U, global.max_message_size); // [確認_正常系] - global.max_message_size が 65535U であること。
     EXPECT_EQ(1024U, global.send_queue_depth);  // [確認_正常系] - global.send_queue_depth が 1024U であること。
     // [確認_正常系] - global.udp_receive_buffer_size が 4194304U であること。

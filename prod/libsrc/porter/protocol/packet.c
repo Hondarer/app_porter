@@ -28,6 +28,8 @@
 static_assert(POTR_PACKET_HEADER_SIZE == POTR_PACKET_HEADER_WIRE_SIZE, "porter: packet header wire size mismatch");
 static_assert(POTR_PACKET_HEADER_WIRE_SIZE == 96U, "porter: protocol v6 packet header must be 96 bytes");
 static_assert(POTR_INTERNAL_ETHERNET_PAYLOAD_MAX == 1376U, "porter: Ethernet payload maximum must be 1376 bytes");
+static_assert(POTR_DEFAULT_MAX_PAYLOAD == POTR_INTERNAL_ETHERNET_PAYLOAD_MAX,
+              "porter: default max_payload must be the Ethernet payload maximum");
 static_assert(offsetof(potr_packet, max_receive_payload) == 32U, "porter: max_receive_payload offset mismatch");
 static_assert(offsetof(potr_packet, time_state) == 34U, "porter: time_state offset mismatch");
 static_assert(offsetof(potr_packet, member_id) == 40U, "porter: member_id offset mismatch");

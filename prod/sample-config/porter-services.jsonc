@@ -3,7 +3,7 @@
   // すべてのサービスに共通する既定値。
   "global": {
     "window_size": 64,
-    "max_payload": 1400,
+    "max_payload": 1376,
     "udp_health_interval": "3s",
     "udp_health_timeout": "10s",
     "tcp_health_interval": "10s",

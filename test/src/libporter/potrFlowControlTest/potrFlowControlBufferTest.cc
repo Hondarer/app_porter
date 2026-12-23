@@ -352,18 +352,18 @@ TEST_F(potrFlowControlBufferTest, receive_buffer_width_examples)
     // Arrange
     // Pre-Assert
     // Act
-    uint64_t width_linux = flow_receive_buffer_width((uint64_t)kLinuxDefaultBuffer, 100U, 1400U);
-    // [手順] - 212992 [byte]、100%、max_payload 1400 で幅を求める。
-    uint64_t width_windows = flow_receive_buffer_width((uint64_t)kWindowsDefaultBuffer, 100U, 1400U);
-    // [手順] - 65536 [byte]、100%、max_payload 1400 で幅を求める。
-    uint64_t width_half = flow_receive_buffer_width((uint64_t)kLinuxDefaultBuffer, 50U, 1400U);
-    // [手順] - 212992 [byte]、50%、max_payload 1400 で幅を求める。
+    uint64_t width_linux = flow_receive_buffer_width((uint64_t)kLinuxDefaultBuffer, 100U, 1376U);
+    // [手順] - 212992 [byte]、100%、max_payload 1376 で幅を求める。
+    uint64_t width_windows = flow_receive_buffer_width((uint64_t)kWindowsDefaultBuffer, 100U, 1376U);
+    // [手順] - 65536 [byte]、100%、max_payload 1376 で幅を求める。
+    uint64_t width_half = flow_receive_buffer_width((uint64_t)kLinuxDefaultBuffer, 50U, 1376U);
+    // [手順] - 212992 [byte]、50%、max_payload 1376 で幅を求める。
     uint64_t width_small_payload = flow_receive_buffer_width((uint64_t)kLinuxDefaultBuffer, 100U, 100U);
     // [手順] - 212992 [byte]、100%、max_payload 100 で幅を求める。
     // Assert
-    EXPECT_EQ(41U, width_linux);         // [確認_正常系] - 212992 ÷ (2 × (96 + 1400 + 16) + 2048) = 41 であること。
-    EXPECT_EQ(12U, width_windows);       // [確認_正常系] - 65536 ÷ 5072 = 12 であること。
-    EXPECT_EQ(20U, width_half);          // [確認_正常系] - 106496 ÷ 5072 = 20 であること。
+    EXPECT_EQ(42U, width_linux);         // [確認_正常系] - 212992 ÷ (2 × (96 + 1376 + 16) + 2048) = 42 であること。
+    EXPECT_EQ(13U, width_windows);       // [確認_正常系] - 65536 ÷ 5024 = 13 であること。
+    EXPECT_EQ(21U, width_half);          // [確認_正常系] - 106496 ÷ 5024 = 21 であること。
     EXPECT_EQ(86U, width_small_payload); // [確認_正常系] - 212992 ÷ (2 × (96 + 100 + 16) + 2048) = 86 であること。
 }
 // [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]

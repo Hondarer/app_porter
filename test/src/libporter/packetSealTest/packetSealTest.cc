@@ -130,20 +130,20 @@ TEST(packetSealTest, default_max_payload_fits_ipv4_udp_datagram)
                                                      plaintext_wire.data(), &plaintext_wire_len);
     int encrypted_result = potr_internal_packet_seal(&encrypted_session, &encrypted_packet, key, encrypted_wire.data(),
                                                      &encrypted_wire_len);
-    // [手順] - 平文 1,400 [byte]と暗号化平文 1,384 [byte]を封緘する。
+    // [手順] - 平文 1,376 [byte]と暗号化平文 1,360 [byte]を封緘する。
     // Assert
     EXPECT_EQ(POTR_OK, plaintext_result); // [確認_正常系] - 平文パケットの封緘が成功すること。
     // [確認_正常系] - ヘッダーと既定最大ペイロードの合計長になること。
     EXPECT_EQ(POTR_PACKET_HEADER_SIZE + POTR_DEFAULT_MAX_PAYLOAD, plaintext_wire_len);
-    EXPECT_EQ(1496U, plaintext_wire_len); // [確認_正常系] - 平文パケットのワイヤー長が 1,496 [byte]であること。
-    // [確認_正常系] - IPv4 と UDP のヘッダーを加えた長さが 1,524 [byte]であること。
-    EXPECT_EQ(1524U, plaintext_wire_len + 28U);
+    EXPECT_EQ(1472U, plaintext_wire_len); // [確認_正常系] - 平文パケットのワイヤー長が 1,472 [byte]であること。
+    // [確認_正常系] - IPv4 と UDP のヘッダーを加えた長さが、Ethernet の MTU の 1,500 [byte]であること。
+    EXPECT_EQ(1500U, plaintext_wire_len + 28U);
     EXPECT_EQ(POTR_OK, encrypted_result); // [確認_正常系] - 暗号化パケットの封緘が成功すること。
     EXPECT_EQ(POTR_PACKET_HEADER_SIZE + (POTR_DEFAULT_MAX_PAYLOAD - POTR_CRYPTO_TAG_SIZE) + POTR_CRYPTO_TAG_SIZE,
               encrypted_wire_len);        // [確認_正常系] - ヘッダー、暗号化平文、認証タグの合計長になること。
-    EXPECT_EQ(1496U, encrypted_wire_len); // [確認_正常系] - 暗号化パケットのワイヤー長が 1,496 [byte]であること。
-    // [確認_正常系] - IPv4 と UDP のヘッダーを加えた長さが 1,524 [byte]であること。
-    EXPECT_EQ(1524U, encrypted_wire_len + 28U);
+    EXPECT_EQ(1472U, encrypted_wire_len); // [確認_正常系] - 暗号化パケットのワイヤー長が 1,472 [byte]であること。
+    // [確認_正常系] - IPv4 と UDP のヘッダーを加えた長さが、Ethernet の MTU の 1,500 [byte]であること。
+    EXPECT_EQ(1500U, encrypted_wire_len + 28U);
 }
 
 // PING、経路複製、再送、制御パケットのすべてで nonce を更新することの確認

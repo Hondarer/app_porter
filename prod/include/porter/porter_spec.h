@@ -109,7 +109,7 @@ extern "C"
 
         potr_global_config global = {0};
         global.window_size        = 16;
-        global.max_payload        = 1400;
+        global.max_payload        = 1376;
         global.udp_health_interval.value.tv_sec = 3;
         global.udp_health_interval.value.tv_nsec = 0;
         global.udp_health_interval.control = POTR_TIME_CONTROL_VALUE;
@@ -158,7 +158,7 @@ extern "C"
         @code{.c}
         potr_global_config global = {0};
         global.window_size        = 16;
-        global.max_payload        = 1400;
+        global.max_payload        = 1376;
         global.udp_health_interval.value.tv_sec = 3;
         global.udp_health_interval.value.tv_nsec = 0;
         global.udp_health_interval.control = POTR_TIME_CONTROL_VALUE;
