@@ -51,11 +51,12 @@ static void note_queue_full_if_deferred(potr_context *ctx);
 static cplat_timespan flow_recheck_timeout(void);
 
 static int push_message(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size, uint16_t base_flags,
-                        int wait, uint64_t *first_ticket, uint64_t *last_ticket);
-static int peer_is_suppressed(potr_context *ctx, potr_peer_id peer_id, int *deferred,
-                              potr_internal_optional_monotonic_time *now_out);
-static int wait_peer_sendable(potr_context *ctx, potr_peer_id peer_id, int blocking, int wait_deferred,
-                              int record_blocking);
+                        int wait);
+static int peer_is_suppressed(potr_context *ctx, potr_peer_id peer_id, potr_internal_optional_monotonic_time *now_out);
+static int wait_peer_sendable(potr_context *ctx, potr_peer_id peer_id, int blocking, int record_blocking);
+static void wait_deferred_sent(potr_context *ctx, potr_peer_id peer_id, const potr_internal_send_waiter *waiter,
+                               int record_blocking);
+static int finish_blocking_send(potr_context *ctx, potr_internal_send_waiter *waiter);
 static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size, int flags,
                         uint16_t base_flags, int record_blocking);
 static int send_to_peers_nonblocking(potr_context *ctx, const potr_peer_id *ids, int n_ids, const uint8_t *ptr,
@@ -113,14 +114,6 @@ static void record_send_result(potr_send_results *results, size_t index, potr_pe
     results->items[index]._pad = 0;
 }
 
-/*
- * 1 宛先へ 1 メッセージ分の断片を登録する (peers_mutex の取得は不要で、呼び出し元で検索済みである)。
- * 同一ハンドルへの並行送信で断片が他のメッセージと交互に並ばないよう、登録の間は push_mutex を保持する。
- * ブロッキング送信では、登録した最後の断片の番号まで送信済みになるのを待つ。
- * 送信スレッドは取り出した順に完了させるため、それ以前に登録された送信も送信済みになる。
- * 成功時は POTR_OK を返す。断片の登録に失敗したときは、その結果を返す。
- * ブロッキング送信で断片を送信できなかったときは、送信スレッドが記録した結果を返す。
- */
 /* 1 エレメントに格納できるデータ長 [byte] を返す。エレメント ヘッダーと認証タグの分を除く。 */
 static size_t elem_payload_capacity(const potr_context *ctx)
 {
@@ -177,14 +170,11 @@ static cplat_timespan flow_recheck_timeout(void)
  * 他の登録元が空きを減らさないため、確認後の登録は満杯で失敗しない。
  */
 static int push_message(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size, uint16_t base_flags,
-                        int wait, uint64_t *first_ticket, uint64_t *last_ticket)
+                        int wait)
 {
     size_t remaining = size;
     size_t capacity = elem_payload_capacity(ctx);
     int result = POTR_OK;
-
-    *first_ticket = 0U;
-    *last_ticket = 0U;
 
     while (remaining > 0)
     {
@@ -210,8 +200,7 @@ static int push_message(potr_context *ctx, potr_peer_id peer_id, const uint8_t *
 
                 for (;;)
                 {
-                    result = potr_internal_send_queue_push(&ctx->send_queue, peer_id, elem_flags, ptr, (uint16_t)chunk,
-                                                           last_ticket);
+                    result = potr_internal_send_queue_push(&ctx->send_queue, peer_id, elem_flags, ptr, (uint16_t)chunk);
                     if (result != POTR_ERR_FULL)
                     {
                         break;
@@ -236,23 +225,17 @@ static int push_message(potr_context *ctx, potr_peer_id peer_id, const uint8_t *
             else
             {
                 result = potr_internal_send_queue_push_wait(&ctx->send_queue, peer_id, elem_flags, ptr, (uint16_t)chunk,
-                                                            &ctx->send_thread_running, last_ticket);
+                                                            &ctx->send_thread_running);
             }
         }
         else
         {
-            result =
-                potr_internal_send_queue_push(&ctx->send_queue, peer_id, elem_flags, ptr, (uint16_t)chunk, last_ticket);
+            result = potr_internal_send_queue_push(&ctx->send_queue, peer_id, elem_flags, ptr, (uint16_t)chunk);
         }
 
         if (result != POTR_OK)
         {
             break;
-        }
-
-        if (*first_ticket == 0U)
-        {
-            *first_ticket = *last_ticket;
         }
 
         ptr += chunk;
@@ -264,16 +247,14 @@ static int push_message(potr_context *ctx, potr_peer_id peer_id, const uint8_t *
 
 /*
  * N:1 モードで、宛先のピアが抑制中 (有効な抑制の要求がある、または受けた送出上限に達している) かどうかを返す。
- * deferred には、送信スレッドが保留しているエントリ数を返す。
  * now_out には、判定に使った現在時刻を返す。
  * 時刻を取得できない場合は期限を判定できないため、now_out を未設定にし、抑制中でないものとして扱う。
  */
-static int peer_is_suppressed(potr_context *ctx, potr_peer_id peer_id, int *deferred,
-                              potr_internal_optional_monotonic_time *now_out)
+static int peer_is_suppressed(potr_context *ctx, potr_peer_id peer_id, potr_internal_optional_monotonic_time *now_out)
 {
     cplat_monotonic_time now;
+    int deferred; /* 送信スレッドが保留しているエントリ数。抑制の判定には使わない。 */
 
-    *deferred = 0;
     potr_internal_optional_monotonic_time_clear(now_out);
 
     if (cplat_monotonic_time_now(&now) != CPLAT_OK)
@@ -283,7 +264,7 @@ static int peer_is_suppressed(potr_context *ctx, potr_peer_id peer_id, int *defe
 
     potr_internal_optional_monotonic_time_set(now_out, now);
 
-    return potr_internal_flow_control_peer_state(ctx, peer_id, now, deferred, NULL);
+    return potr_internal_flow_control_peer_state(ctx, peer_id, now, &deferred, NULL);
 }
 
 /*
@@ -291,66 +272,39 @@ static int peer_is_suppressed(potr_context *ctx, potr_peer_id peer_id, int *defe
  * 待ち合わせを指定しない送信は、送信キューの空きの有無にかかわらず POTR_ERR_FULL を返す。
  * 保留が送信キューを占有して、ほかのピア宛の送信を止めないようにするためである。
  * 待ち合わせを指定した送信は、抑制の解除、ピアの切断、close の開始のいずれかまで待つ。
- * wait_deferred が非 0 の場合は、そのピア宛の保留エントリがなくなるまで待つ (送出の完了待ち)。
  * record_blocking が非 0 (全ピア宛 POTR_PEER_ALL) で、対象ピアが止める状態であるために拒否または待機する場合は、
  * そのピアに妨げが起きた時点を記録する。特定ピア宛 (record_blocking == 0) では記録しない。
- * 抑制の要求または送出上限を保持しているピアがない場合 (wait_deferred が 0) と、送信スレッドが保留している
- * エントリがない場合 (wait_deferred が非 0) は、時刻とロックを取得せずに戻る。
+ * 抑制の要求または送出上限を保持しているピアがない場合は、時刻とロックを取得せずに戻る。
  */
-static int wait_peer_sendable(potr_context *ctx, potr_peer_id peer_id, int blocking, int wait_deferred,
-                              int record_blocking)
+static int wait_peer_sendable(potr_context *ctx, potr_peer_id peer_id, int blocking, int record_blocking)
 {
     uint64_t generation = 0U;
 
-    if (wait_deferred != 0)
-    {
-        /* 送信スレッドは、完了待ちの番号を進める前に保留の総数へ加えるため、完了待ちの後に 0 なら保留はない。 */
-        if (cplat_atomic_load_i32(&ctx->flow_deferred_total, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
-        {
-            return POTR_OK;
-        }
-    }
-    else if (potr_internal_flow_control_peers_idle(ctx) != 0)
+    if (potr_internal_flow_control_peers_idle(ctx) != 0)
     {
         return POTR_OK;
     }
 
     for (;;)
     {
-        int deferred;
         potr_internal_optional_monotonic_time now;
-        int suppressed = peer_is_suppressed(ctx, peer_id, &deferred, &now);
 
-        if (wait_deferred != 0)
-        {
-            if (deferred == 0)
-            {
-                return POTR_OK;
-            }
-
-            if (record_blocking != 0 && suppressed != 0 && potr_internal_optional_monotonic_time_is_set(&now))
-            {
-                potr_internal_flow_control_peer_mark_blocking(ctx, peer_id, now.value);
-            }
-        }
-        else if (suppressed == 0)
+        if (peer_is_suppressed(ctx, peer_id, &now) == 0)
         {
             return POTR_OK;
         }
-        else
-        {
-            if (record_blocking != 0 && potr_internal_optional_monotonic_time_is_set(&now))
-            {
-                potr_internal_flow_control_peer_mark_blocking(ctx, peer_id, now.value);
-            }
 
-            if (blocking == 0)
-            {
-                POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
-                           "potr_service_send: service_id=%" PRId64 " peer_id=%" PRIu64 " suppressed by flow control",
-                           ctx->service.service_id, peer_id);
-                return POTR_ERR_FULL;
-            }
+        if (record_blocking != 0 && potr_internal_optional_monotonic_time_is_set(&now))
+        {
+            potr_internal_flow_control_peer_mark_blocking(ctx, peer_id, now.value);
+        }
+
+        if (blocking == 0)
+        {
+            POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
+                       "potr_service_send: service_id=%" PRId64 " peer_id=%" PRIu64 " suppressed by flow control",
+                       ctx->service.service_id, peer_id);
+            return POTR_ERR_FULL;
         }
 
         if (cplat_atomic_load_i32(&ctx->send_thread_running, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
@@ -372,16 +326,58 @@ static int wait_peer_sendable(potr_context *ctx, potr_peer_id peer_id, int block
 }
 
 /*
- * 1 つの宛先へメッセージを送信する。
+ * N:1 モードで、送信スレッドが保留した自身のエントリが、すべて送出または破棄されるまで待つ。
+ * 保留は、抑制の解除、ピアの切断、送信スレッドの終了のいずれかで終わり、送信スレッドが結果を受け皿へ記録する。
+ * record_blocking が非 0 の場合は、待つ間に、止める状態のピアによる妨げを記録する。
+ */
+static void wait_deferred_sent(potr_context *ctx, potr_peer_id peer_id, const potr_internal_send_waiter *waiter,
+                               int record_blocking)
+{
+    cplat_timespan timeout = cplat_timespan_zero();
+
+    while (potr_internal_send_queue_waiter_wait_deferred(&ctx->send_queue, waiter, timeout) != POTR_OK)
+    {
+        potr_internal_optional_monotonic_time now;
+
+        if (record_blocking != 0 && peer_is_suppressed(ctx, peer_id, &now) != 0 &&
+            potr_internal_optional_monotonic_time_is_set(&now))
+        {
+            potr_internal_flow_control_peer_mark_blocking(ctx, peer_id, now.value);
+        }
+
+        timeout = flow_recheck_timeout();
+    }
+}
+
+/*
+ * ブロッキング送信の受け皿の登録を外し、メッセージの結果を返す。
+ * サービスの継続を妨げる異常が起きていれば、その原因コードを優先する。
+ */
+static int finish_blocking_send(potr_context *ctx, potr_internal_send_waiter *waiter)
+{
+    int send_result = potr_internal_send_queue_waiter_end(&ctx->send_queue, waiter);
+    int fatal = (int)cplat_atomic_load_i32(&ctx->fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE);
+
+    if (fatal != POTR_OK)
+    {
+        return fatal;
+    }
+
+    return send_result;
+}
+
+/*
+ * 1 つの宛先へメッセージを送信する。N:1 の宛先のピアは、呼び出し元が存在と接続を確認済みである。
+ * 同一ハンドルへの並行送信で断片が他のメッセージと交互に並ばないよう、登録の間は登録用ロックを保持する。
  * 待ち合わせを指定しない送信は、全断片分の空きがなければ 1 つも登録せずに POTR_ERR_FULL を返す。
  * 待ち合わせを指定した送信は、空きを待って登録し、最後の断片の送出の完了まで待つ。
+ * 断片を送信できなかった場合は、送信スレッドが受け皿に記録した結果を返す。
  * record_blocking が非 0 の場合は、全ピア宛の送信として、止める状態のピアによる妨げを記録する。
  */
 static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size, int flags,
                         uint16_t base_flags, int record_blocking)
 {
-    uint64_t first_ticket = 0U;
-    uint64_t last_ticket = 0U;
+    potr_internal_send_waiter waiter;
     int result;
 
     /* flags はビット フラグであり、POTR_SEND_* 定数は int に収まる。 */
@@ -389,7 +385,7 @@ static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *
 
     if (ctx->is_multi_peer)
     {
-        result = wait_peer_sendable(ctx, peer_id, blocking, 0, record_blocking);
+        result = wait_peer_sendable(ctx, peer_id, blocking, record_blocking);
         if (result != POTR_OK)
         {
             return result;
@@ -397,6 +393,11 @@ static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *
     }
 
     potr_internal_send_queue_lock_push(&ctx->send_queue);
+
+    if (blocking != 0)
+    {
+        potr_internal_send_queue_waiter_begin(&ctx->send_queue, &waiter, message_entry_count(ctx, size));
+    }
 
     /*
      * 待ち合わせを指定しない送信は、全断片分の空きを先に確かめる。断片が 1 つの場合は、
@@ -413,13 +414,19 @@ static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *
 
     if (result == POTR_OK)
     {
-        result = push_message(ctx, peer_id, ptr, size, base_flags, blocking, &first_ticket, &last_ticket);
+        result = push_message(ctx, peer_id, ptr, size, base_flags, blocking);
     }
 
     potr_internal_send_queue_unlock_push(&ctx->send_queue);
 
     if (result != POTR_OK)
     {
+        if (blocking != 0)
+        {
+            /* 登録の失敗の理由を返すため、登録できた断片の送信の結果は明示的に破棄する。 */
+            (void)potr_internal_send_queue_waiter_end(&ctx->send_queue, &waiter);
+        }
+
         if (result == POTR_ERR_FULL)
         {
             note_queue_full_if_deferred(ctx);
@@ -430,22 +437,15 @@ static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *
 
     if (blocking != 0)
     {
-        potr_internal_send_queue_wait_ticket(&ctx->send_queue, last_ticket);
-        result = (int)cplat_atomic_load_i32(&ctx->fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE);
-        if (result != POTR_OK)
-        {
-            return result;
-        }
-
-        result = potr_internal_send_queue_ticket_result(&ctx->send_queue, first_ticket);
+        potr_internal_send_queue_waiter_wait(&ctx->send_queue, &waiter);
 
         /* 送信スレッドが保留したエントリは、完了待ちの番号だけが先に進む。送出されるまで待つ。 */
-        if (result == POTR_OK && ctx->is_multi_peer)
+        if (ctx->is_multi_peer)
         {
-            result = wait_peer_sendable(ctx, peer_id, blocking, 1, record_blocking);
+            wait_deferred_sent(ctx, peer_id, &waiter, record_blocking);
         }
 
-        return result;
+        return finish_blocking_send(ctx, &waiter);
     }
 
     return POTR_OK;
@@ -458,15 +458,13 @@ static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *
 static int send_to_peers_nonblocking(potr_context *ctx, const potr_peer_id *ids, int n_ids, const uint8_t *ptr,
                                      size_t size, uint16_t base_flags)
 {
-    uint64_t first_ticket;
-    uint64_t last_ticket;
     int result;
     int i;
 
     /* 抑制中のピアが 1 つでもあれば、どのピア宛も登録せず、そのピアに妨げを記録する。 */
     for (i = 0; i < n_ids; i++)
     {
-        result = wait_peer_sendable(ctx, ids[i], 0, 0, 1);
+        result = wait_peer_sendable(ctx, ids[i], 0, 1);
         if (result != POTR_OK)
         {
             return result;
@@ -480,7 +478,7 @@ static int send_to_peers_nonblocking(potr_context *ctx, const potr_peer_id *ids,
 
     for (i = 0; result == POTR_OK && i < n_ids; i++)
     {
-        result = push_message(ctx, ids[i], ptr, size, base_flags, 0, &first_ticket, &last_ticket);
+        result = push_message(ctx, ids[i], ptr, size, base_flags, 0);
     }
 
     potr_internal_send_queue_unlock_push(&ctx->send_queue);
@@ -859,11 +857,16 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
     return send_to_peer(ctx, POTR_PEER_NA, ptr, size, flags, base_flags, 0);
 }
 
+/*
+ * GROUP の 1 人の相手へメッセージを送信し、最後の断片の送出の完了まで待つ。
+ * 登録した時点の破棄の世代を断片に付ける。送出までに相手の未送信の DATA を捨てた場合は、送信スレッドが
+ * 世代の違いで破棄し、POTR_ERR_DISCONNECTED を記録する。
+ */
 static int send_to_group_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size,
                               uint16_t base_flags)
 {
+    potr_internal_send_waiter waiter;
     uint64_t epoch_before = 0U;
-    uint64_t last_ticket = 0U;
     size_t remaining = size;
     size_t capacity = elem_payload_capacity(ctx);
     int cert_ready = 1;
@@ -897,6 +900,7 @@ static int send_to_group_peer(potr_context *ctx, potr_peer_id peer_id, const uin
     }
 
     potr_internal_send_queue_lock_push(&ctx->send_queue);
+    potr_internal_send_queue_waiter_begin(&ctx->send_queue, &waiter, message_entry_count(ctx, size));
 
     while (remaining > 0U)
     {
@@ -915,7 +919,7 @@ static int send_to_group_peer(potr_context *ctx, potr_peer_id peer_id, const uin
         }
 
         result = potr_internal_send_queue_push_wait_epoch(&ctx->send_queue, peer_id, epoch_before, elem_flags, ptr,
-                                                          (uint16_t)chunk, &ctx->send_thread_running, &last_ticket);
+                                                          (uint16_t)chunk, &ctx->send_thread_running);
         if (result != POTR_OK)
         {
             break;
@@ -929,28 +933,12 @@ static int send_to_group_peer(potr_context *ctx, potr_peer_id peer_id, const uin
 
     if (result != POTR_OK)
     {
+        /* 登録の失敗の理由を返すため、登録できた断片の送信の結果は明示的に破棄する。 */
+        (void)potr_internal_send_queue_waiter_end(&ctx->send_queue, &waiter);
         return result;
     }
 
-    potr_internal_send_queue_wait_ticket(&ctx->send_queue, last_ticket);
+    potr_internal_send_queue_waiter_wait(&ctx->send_queue, &waiter);
 
-    result = (int)cplat_atomic_load_i32(&ctx->fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE);
-    if (result != POTR_OK)
-    {
-        return result;
-    }
-
-    cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
-
-    {
-        potr_internal_peer_context *peer = potr_internal_peer_find_by_id(ctx, peer_id);
-        if (peer == NULL || peer->send_drop_epoch != epoch_before)
-        {
-            result = POTR_ERR_DISCONNECTED;
-        }
-    }
-
-    cplat_local_lock_unlock(ctx->peers_mutex);
-
-    return result;
+    return finish_blocking_send(ctx, &waiter);
 }

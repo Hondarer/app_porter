@@ -147,8 +147,10 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_check_writable")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_frame_reader_reset")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_frame_reader_step")
-    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_wait_ticket")
-    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_ticket_result")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_waiter_begin")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_waiter_wait")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_waiter_wait_deferred")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_waiter_end")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_lock_push")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_unlock_push")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_thread_start")
@@ -370,8 +372,14 @@ class Mock_porter
     MOCK_METHOD(int, potr_internal_tcp_frame_reader_step,
                 (potr_internal_tcp_frame_reader * reader, cplat_socket fd, uint8_t *buf, size_t max_buf,
                  int *complete_out, cplat_error *detail_out));
-    MOCK_METHOD(void, potr_internal_send_queue_wait_ticket, (potr_internal_send_queue * q, uint64_t ticket));
-    MOCK_METHOD(int, potr_internal_send_queue_ticket_result, (potr_internal_send_queue * q, uint64_t first_ticket));
+    MOCK_METHOD(void, potr_internal_send_queue_waiter_begin,
+                (potr_internal_send_queue * q, potr_internal_send_waiter *waiter, size_t entries));
+    MOCK_METHOD(void, potr_internal_send_queue_waiter_wait,
+                (potr_internal_send_queue * q, const potr_internal_send_waiter *waiter));
+    MOCK_METHOD(int, potr_internal_send_queue_waiter_wait_deferred,
+                (potr_internal_send_queue * q, const potr_internal_send_waiter *waiter, cplat_timespan timeout));
+    MOCK_METHOD(int, potr_internal_send_queue_waiter_end,
+                (potr_internal_send_queue * q, potr_internal_send_waiter *waiter));
     MOCK_METHOD(void, potr_internal_send_queue_lock_push, (potr_internal_send_queue * q));
     MOCK_METHOD(void, potr_internal_send_queue_unlock_push, (potr_internal_send_queue * q));
     MOCK_METHOD(int, potr_internal_send_thread_start, (potr_context * ctx));
@@ -474,8 +482,9 @@ class Mock_porter
     MOCK_METHOD(void, potr_internal_send_queue_wait_flow,
                 (potr_internal_send_queue * q, uint64_t *generation, cplat_timespan timeout));
     MOCK_METHOD(void, potr_internal_send_queue_wake_flow, (potr_internal_send_queue * q));
-    MOCK_METHOD(void, potr_internal_send_queue_defer, (potr_internal_send_queue * q));
-    MOCK_METHOD(void, potr_internal_send_queue_complete_deferred, (potr_internal_send_queue * q));
+    MOCK_METHOD(uint64_t, potr_internal_send_queue_defer, (potr_internal_send_queue * q));
+    MOCK_METHOD(void, potr_internal_send_queue_complete_deferred,
+                (potr_internal_send_queue * q, uint64_t ticket, int result));
     MOCK_METHOD(int, potr_internal_receiver_flow_suppressed,
                 (potr_context * ctx, cplat_monotonic_time now, uint32_t next_seq, size_t *tracked,
                  potr_internal_optional_monotonic_time *until_out));
@@ -615,7 +624,7 @@ class Mock_porter
                  uint8_t *wire, size_t *wire_size));
     MOCK_METHOD(int, potr_internal_send_queue_push_wait_epoch,
                 (potr_internal_send_queue * q, potr_peer_id peer_id, uint64_t peer_drop_epoch, uint16_t flags,
-                 const void *payload, uint16_t payload_size, cplat_atomic_i32 *running, uint64_t *ticket));
+                 const void *payload, uint16_t payload_size, cplat_atomic_i32 *running));
     MOCK_METHOD(potr_internal_peer_context *, potr_internal_peer_create_group_fixed,
                 (potr_context * ctx, const potr_internal_group_member *member));
     MOCK_METHOD(potr_internal_peer_context *, potr_internal_peer_create_group_range,

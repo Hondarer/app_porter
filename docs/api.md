@@ -53,10 +53,10 @@ Table: potr_service_send の戻り値一覧
 |---|---|
 | `POTR_OK` | 送信キューへの追加成功 |
 | `POTR_ERR_INVALID_ARGUMENT` | ハンドル、データ、サイズ、`peer_id`、または `results` が不正。N:1 モードの `POTR_PEER_NA`、片方向で `POTR_PEER_NA` と `POTR_PEER_ALL` 以外の `peer_id`、`capacity` が 1 以上で `items` が `NULL` の `results` が該当 |
-| `POTR_ERR_DISCONNECTED` | 論理 CONNECTED 前または切断中。`unicast_bidir`、`unicast_bidir_n1` の未接続 peer、`POTR_PEER_ALL` で接続済み peer 0 件、`tcp` / `tcp_bidir` の CONNECTED 前または全 path 切断中が該当。ブロッキング送信では、`tcp` / `tcp_bidir` のどの path にも書き込めなかった場合も該当 |
+| `POTR_ERR_DISCONNECTED` | 論理 CONNECTED 前または切断中。`unicast_bidir`、`unicast_bidir_n1` の未接続 peer、`POTR_PEER_ALL` で接続済み peer 0 件、`tcp` / `tcp_bidir` の CONNECTED 前または全 path 切断中が該当。ブロッキング送信では、登録の後に、`tcp` / `tcp_bidir` のどの path にも書き込めなかった場合、`unicast_bidir_n1` と `unicast_raw_group` で宛先の peer へ送れる経路がない場合、送出の前に宛先の peer を切断した場合も該当 |
 | `POTR_ERR_NOT_FOUND` | N:1 モードで指定した peer が存在しない |
 | `POTR_ERR_FULL` | `POTR_SEND_BLOCKING` を指定しない送信で、送信キューにメッセージの全断片を登録できる空きがない。N:1 モードでは、宛先の peer がフロー制御で抑制中 (抑制の要求を受けている、または受けた送出上限に達している) の場合も該当 |
-| `POTR_ERR_OUT_OF_MEMORY` | `POTR_PEER_ALL` の送信先一覧・圧縮用の一時領域の確保失敗、または通知継続不能 |
+| `POTR_ERR_OUT_OF_MEMORY` | `POTR_PEER_ALL` の送信先一覧・圧縮・抑制中の peer 宛ての保留に使う一時領域の確保失敗、または通知継続不能 |
 | `POTR_ERR_INVALID_HANDLE` | ハンドルが未登録または終了済み |
 | `POTR_ERR_UNSUPPORTED` | 片方向の受信専用サービスに送信を要求した |
 | `POTR_ERR_CANCELED` | サービスの終了処理による送信中止 |
@@ -290,8 +290,20 @@ Table: 証明書方式の設定を渡す `potr_service_def` のメンバー
 `POTR_SEND_BLOCKING` を指定した送信は、自分が登録した最後の断片の送信が終わるまで待ちます。  
 送信スレッドは登録順に送信するため、復帰した時点で、それ以前に登録された送信も送信済みです。  
 自分の送信は、直前に登録された他の送信と同じ UDP パケットにまとめられる場合があります。  
-TCP でどの path にも書き込めなかった場合は `POTR_ERR_DISCONNECTED` を返し、書き込めなかった path は切断して再接続します。  
-送信できなかったメッセージを成功として返さないことを優先するため、復帰までに後続の送信が書き込みに失敗した場合も `POTR_ERR_DISCONNECTED` を返すことがあります。
+登録した後に自分のメッセージを送出できなかった場合は、その理由の結果コードを返します。複数の断片に分かれるメッセージでは、最初に送出できなかった断片の理由です。並行する他の送信の成否は、戻り値に影響しません。
+
+Table: 登録した後に送出できなかった場合の、ブロッキング送信の戻り値
+
+| 状況 | 戻り値 |
+|---|---|
+| TCP でどの path にも書き込めない (書き込めなかった path は切断して再接続する) | `POTR_ERR_DISCONNECTED` |
+| `unicast_bidir_n1` で、宛先の peer へ送れる経路グループがない | `POTR_ERR_DISCONNECTED` |
+| `unicast_raw_group` で、宛先の peer へ送る経路が 1 つも開いていない、または証明書方式の鍵が失われた | `POTR_ERR_DISCONNECTED` |
+| 送出の前に、宛先の peer を切断した、または宛先の peer 宛ての未送信のデータを捨てた | `POTR_ERR_DISCONNECTED` |
+| パケットを組み立てられない、または暗号化できない | その原因の結果コード |
+| フロー制御で抑制中の peer 宛ての断片を、保留する領域を確保できない | `POTR_ERR_OUT_OF_MEMORY` |
+
+UDP の `sendto()` そのものの失敗は、送出した後の欠落と同じく扱い、失敗として返しません。
 
 ### close と無効ハンドル
 

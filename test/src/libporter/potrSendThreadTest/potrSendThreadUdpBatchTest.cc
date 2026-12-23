@@ -16,6 +16,8 @@
 #include <thread>
 #include <cstring>
 #include <deque>
+#include <string>
+#include <utility>
 #include <vector>
 
 using namespace testing;
@@ -744,8 +746,10 @@ TEST_F(potrSendThreadUdpBatchTest, group_drops_entries_registered_before_drop)
     entries[1].peer_drop_epoch = 3U; // [状態] - 2 件目を、世代 3 のときに登録した DATA にする。
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue))
-        .Times(2); // [Pre-Assert確認_正常系] - potr_internal_send_queue_complete() が 2 回呼び出されること。
+    // [Pre-Assert確認_異常系] - 送らない 1 件を、POTR_ERR_DISCONNECTED の失敗として完了させること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete_failed(&ctx.send_queue, POTR_ERR_DISCONNECTED)).Times(1);
+    // [Pre-Assert確認_正常系] - 送った 1 件を、成功として完了させること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(1);
 
     // Act
     int actual_ret = runQueue(); // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
@@ -772,8 +776,10 @@ TEST_F(potrSendThreadUdpBatchTest, group_does_not_pack_entries_of_different_drop
     entries[1].peer_drop_epoch = 4U; // [状態] - 2 件目を、破棄の直後の世代 4 で登録した DATA にする。
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue))
-        .Times(2); // [Pre-Assert確認_正常系] - potr_internal_send_queue_complete() が 2 回呼び出されること。
+    // [Pre-Assert確認_異常系] - 送らない 1 件を、POTR_ERR_DISCONNECTED の失敗として完了させること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete_failed(&ctx.send_queue, POTR_ERR_DISCONNECTED)).Times(1);
+    // [Pre-Assert確認_正常系] - 送った 1 件を、成功として完了させること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(1);
 
     // Act
     int actual_ret = runQueue(); // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
@@ -855,8 +861,11 @@ TEST_F(potrSendThreadUdpBatchTest, n1_rest_of_message_is_not_sent_after_fragment
         .WillOnce(DoAll(SetArgPointee<2>(available), Return(POTR_OK)));
     // [Pre-Assert確認_正常系] - ピア 6 の potr_internal_path_group_select() が 1 回呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_path_group_select(&ctx, &peers[1], _)).Times(1);
-    // [Pre-Assert確認_正常系] - potr_internal_send_queue_complete() が 42 回呼び出されること。
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(42);
+    // [Pre-Assert確認_異常系] - potr_internal_send_queue_complete_failed() が、POTR_ERR_DISCONNECTED を指定して 24 回呼び出されること。(失敗した 16 個と、送信を試みない 8 個の断片)
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete_failed(&ctx.send_queue, POTR_ERR_DISCONNECTED))
+        .Times(24);
+    // [Pre-Assert確認_正常系] - potr_internal_send_queue_complete() が 18 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(18);
 
     // Act
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
@@ -883,6 +892,8 @@ TEST_F(potrSendThreadUdpBatchTest, n1_rest_of_message_is_not_sent_after_deferred
     cplat_atomic_i32 released;
     cplat_atomic_store_i32(&suppressed, 1, CPLAT_MEMORY_ORDER_RELAXED);
     cplat_atomic_store_i32(&released, 0, CPLAT_MEMORY_ORDER_RELAXED);
+    std::vector<std::pair<uint64_t, int>> released_results;
+    uint64_t next_ticket = 0U;
     setupN1(); // [サブ手順参照 名前=potrSendThreadUdpBatchTest.setupN1]
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage 回数=2]
     addMessage(3U * (1400U - POTR_PAYLOAD_ELEM_HDR_SIZE), 0x10U,
@@ -906,10 +917,17 @@ TEST_F(potrSendThreadUdpBatchTest, n1_rest_of_message_is_not_sent_after_deferred
                 }
                 return peekFront(out, POTR_ERR_TIMEOUT);
             });
-    // [状態] - 保留の解放の回数を、テストから検出できるようにする。
-    ON_CALL(mock_porter, potr_internal_send_queue_complete_deferred(&ctx.send_queue))
-        .WillByDefault([&](potr_internal_send_queue *)
-                       { (void)cplat_atomic_fetch_add_i32(&released, 1, CPLAT_MEMORY_ORDER_ACQ_REL); });
+    // [状態] - &ctx.send_queue を指定した potr_internal_send_queue_defer() から、1 ずつ増える番号を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_send_queue_defer(&ctx.send_queue))
+        .WillByDefault([&](potr_internal_send_queue *) { return ++next_ticket; });
+    // [状態] - 保留の完了の番号と結果を記録し、回数をテストから検出できるようにする。
+    ON_CALL(mock_porter, potr_internal_send_queue_complete_deferred(&ctx.send_queue, _, _))
+        .WillByDefault(
+            [&](potr_internal_send_queue *, uint64_t ticket, int result)
+            {
+                released_results.emplace_back(ticket, result);
+                (void)cplat_atomic_fetch_add_i32(&released, 1, CPLAT_MEMORY_ORDER_ACQ_REL);
+            });
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - cplat_malloc() が 4 回呼び出されること。
@@ -937,5 +955,131 @@ TEST_F(potrSendThreadUdpBatchTest, n1_rest_of_message_is_not_sent_after_deferred
     EXPECT_EQ(0x10U, single_calls[0][POTR_PACKET_HEADER_SIZE + POTR_PAYLOAD_ELEM_HDR_SIZE]);
     // [確認_正常系] - 2 個目のデータグラムの本文の先頭が、次のメッセージの先頭の 0xE0 であること。
     EXPECT_EQ(0xE0U, single_calls[1][POTR_PACKET_HEADER_SIZE + POTR_PAYLOAD_ELEM_HDR_SIZE]);
+    // [確認_異常系] - 送った断片と次のメッセージが成功、送らなかった最後の断片が、失った断片の理由の POTR_ERR_OUT_OF_MEMORY であること。
+    EXPECT_EQ((std::vector<std::pair<uint64_t, int>>{{1U, POTR_OK}, {2U, POTR_ERR_OUT_OF_MEMORY}, {3U, POTR_OK}}),
+              released_results);
 }
 // [サブ手順参照 名前=potrSendThreadUdpBatchTest.TearDown]
+
+namespace
+{
+
+/** 相手ごとに送る種別で、送れなかった理由を作る方法です。 */
+enum class PeerFailure
+{
+    NoActiveGroup, /**< N:1 で、送れる経路グループがない。 */
+    SelectError,   /**< N:1 で、経路グループの選択が POTR_ERR_IO を返す。 */
+    NoOpenPath,    /**< GROUP で、開いている経路がない。 */
+    SealError,     /**< GROUP の証明書方式で、鍵の取得が POTR_ERR_UNKNOWN を返す。 */
+    NoCertificate, /**< GROUP の証明書方式で、鍵を確立していない。 */
+    UnknownPeer,   /**< GROUP で、相手が解放済みである。 */
+    SendtoError    /**< GROUP で、UDP の送出が POTR_ERR_IO を返す。 */
+};
+
+/** 相手ごとに送る種別の送信の結果を確かめる組です。 */
+struct PeerResultParam
+{
+    const char *name;
+    PeerFailure failure;
+    int expected;
+};
+
+void PrintTo(const PeerResultParam &, std::ostream *);
+void PrintTo(const PeerResultParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", expected: " << p.expected;
+}
+
+} // namespace
+
+class potrSendThreadPeerResultTest : public potrSendThreadUdpBatchTest, public WithParamInterface<PeerResultParam>
+{
+};
+
+// 相手ごとに送る種別で、相手へ送れなかったエントリを、その理由の失敗として完了させることの確認 (AC-13)
+// UDP の送出そのものの失敗は、成功として扱う。
+// [サブ手順参照 名前=potrSendThreadUdpBatchTest.SetUp]
+TEST_P(potrSendThreadPeerResultTest, records_reason_of_unsent_entry)
+{
+    // Arrange
+    const PeerResultParam &param = GetParam();
+    std::vector<int> completed;
+    setupN1(); // [サブ手順参照 名前=potrSendThreadUdpBatchTest.setupN1]
+    delegate_real_cplat_local_lock_create(&ctx.certificate_mutex);
+    peers[0].certificate.established = 1;
+    if (param.failure != PeerFailure::NoActiveGroup && param.failure != PeerFailure::SelectError)
+    {
+        ctx.service.type = POTR_TYPE_UNICAST_RAW_GROUP;
+    } // [状態] - param.failure に合わせて、通信種別を unicast_bidir_n1 か unicast_raw_group にする。
+    if (param.failure == PeerFailure::NoActiveGroup)
+    {
+        potr_internal_path_group_result disconnected = {};
+        disconnected.disconnected = 1U;
+        // [状態] - potr_internal_path_group_select() から、送れる経路グループがないことを表す結果を返すように既定動作を設定する。
+        ON_CALL(mock_porter, potr_internal_path_group_select(&ctx, &peers[0], _))
+            .WillByDefault(DoAll(SetArgPointee<2>(disconnected), Return(POTR_OK)));
+    }
+    else if (param.failure == PeerFailure::SelectError)
+    {
+        // [状態] - potr_internal_path_group_select() から POTR_ERR_IO を返すように既定動作を設定する。
+        ON_CALL(mock_porter, potr_internal_path_group_select(&ctx, &peers[0], _)).WillByDefault(Return(POTR_ERR_IO));
+    }
+    else if (param.failure == PeerFailure::NoOpenPath)
+    {
+        ctx.sock[0] = CPLAT_INVALID_SOCKET; // [状態] - 経路 0 のソケットを開いていないものとする。
+    }
+    else if (param.failure == PeerFailure::SealError)
+    {
+        ctx.service.auth = POTR_AUTH_CERT;
+        // [状態] - 証明書方式とし、potr_internal_certificate_key_for_peer() から POTR_ERR_UNKNOWN を返すように既定動作を設定する。
+        ON_CALL(mock_porter, potr_internal_certificate_key_for_peer(_, _, _, _))
+            .WillByDefault(Return(POTR_ERR_UNKNOWN));
+    }
+    else if (param.failure == PeerFailure::NoCertificate)
+    {
+        ctx.service.auth = POTR_AUTH_CERT;
+        peers[0].certificate.established = 0; // [状態] - 証明書方式とし、鍵を確立していない状態にする。
+    }
+    else if (param.failure == PeerFailure::UnknownPeer)
+    {
+        // [状態] - ピア 5 が解放済みで、見つからないものとする。
+        ON_CALL(mock_porter, potr_internal_peer_find_by_id(&ctx, 5U)).WillByDefault(Return(nullptr));
+    }
+    else
+    {
+        // [状態] - potr_internal_udp_sendto() から POTR_ERR_IO を返すように既定動作を設定する。
+        ON_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _)).WillByDefault(Return(POTR_ERR_IO));
+    }
+    // [状態] - potr_internal_send_queue_complete() で、POTR_OK を completed へ残すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue))
+        .WillByDefault([&](potr_internal_send_queue *) { completed.push_back(POTR_OK); });
+    // [状態] - potr_internal_send_queue_complete_failed() で、渡された結果を completed へ残すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_send_queue_complete_failed(&ctx.send_queue, _))
+        .WillByDefault([&](potr_internal_send_queue *, int error) { completed.push_back(error); });
+    addMessage(8U, 0xA0U, 5U); // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage]
+
+    // Pre-Assert
+
+    // Act
+    int actual_ret = runQueue(); // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
+
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - runQueue() の戻り値が POTR_OK であること。
+    // [確認_正常系] - 登録した 1 件を、param.expected の結果で完了させること。
+    EXPECT_EQ((std::vector<int>{param.expected}), completed);
+
+    // Cleanup
+    delegate_real_cplat_local_lock_dispose(ctx.certificate_mutex);
+}
+// [サブ手順参照 名前=potrSendThreadUdpBatchTest.TearDown]
+
+INSTANTIATE_TEST_SUITE_P(
+    Results, potrSendThreadPeerResultTest,
+    Values(PeerResultParam{"n1_no_active_group", PeerFailure::NoActiveGroup, POTR_ERR_DISCONNECTED},
+           PeerResultParam{"n1_select_error", PeerFailure::SelectError, POTR_ERR_IO},
+           PeerResultParam{"group_no_open_path", PeerFailure::NoOpenPath, POTR_ERR_DISCONNECTED},
+           PeerResultParam{"group_seal_error", PeerFailure::SealError, POTR_ERR_UNKNOWN},
+           PeerResultParam{"group_no_certificate", PeerFailure::NoCertificate, POTR_ERR_DISCONNECTED},
+           PeerResultParam{"group_unknown_peer", PeerFailure::UnknownPeer, POTR_ERR_DISCONNECTED},
+           PeerResultParam{"group_sendto_error", PeerFailure::SendtoError, POTR_OK}),
+    [](const TestParamInfo<PeerResultParam> &param_info) { return std::string(param_info.param.name); });

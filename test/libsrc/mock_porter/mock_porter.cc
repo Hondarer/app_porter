@@ -170,8 +170,10 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, potr_internal_tcp_check_writable(_, _)).WillByDefault(Return(POTR_OK));
     ON_CALL(*this, potr_internal_tcp_frame_reader_reset(_)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_tcp_frame_reader_step(_, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
-    ON_CALL(*this, potr_internal_send_queue_wait_ticket(_, _)).WillByDefault(Return());
-    ON_CALL(*this, potr_internal_send_queue_ticket_result(_, _)).WillByDefault(Return(0));
+    ON_CALL(*this, potr_internal_send_queue_waiter_begin(_, _, _)).WillByDefault(Return());
+    ON_CALL(*this, potr_internal_send_queue_waiter_wait(_, _)).WillByDefault(Return());
+    ON_CALL(*this, potr_internal_send_queue_waiter_wait_deferred(_, _, _)).WillByDefault(Return(0));
+    ON_CALL(*this, potr_internal_send_queue_waiter_end(_, _)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_send_queue_lock_push(_)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_send_queue_unlock_push(_)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_send_thread_start(_)).WillByDefault(Return(0));
@@ -246,8 +248,8 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, potr_internal_send_queue_check_space(_, _)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_send_queue_wait_flow(_, _, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_send_queue_wake_flow(_)).WillByDefault(Return());
-    ON_CALL(*this, potr_internal_send_queue_defer(_)).WillByDefault(Return());
-    ON_CALL(*this, potr_internal_send_queue_complete_deferred(_)).WillByDefault(Return());
+    ON_CALL(*this, potr_internal_send_queue_defer(_)).WillByDefault(Return(0U));
+    ON_CALL(*this, potr_internal_send_queue_complete_deferred(_, _, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_receiver_flow_suppressed(_, _, _, _, _)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_receiver_monitor_list(_, _, _, _, _)).WillByDefault(Return(0U));
     ON_CALL(*this, thread_recv_slot_deliver_payload_elem(_, _)).WillByDefault(Return());
@@ -283,7 +285,7 @@ Mock_porter::Mock_porter()
     // GROUP (Phase 3)
     ON_CALL(*this, potr_internal_certificate_key_for_peer(_, _, _, _)).WillByDefault(Return(POTR_ERR_DISCONNECTED));
     ON_CALL(*this, potr_internal_packet_seal_for_group_peer(_, _, _, _, _)).WillByDefault(Return(POTR_OK));
-    ON_CALL(*this, potr_internal_send_queue_push_wait_epoch(_, _, _, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
+    ON_CALL(*this, potr_internal_send_queue_push_wait_epoch(_, _, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
     ON_CALL(*this, potr_internal_peer_create_group_fixed(_, _)).WillByDefault(Return(nullptr));
     ON_CALL(*this, potr_internal_peer_create_group_range(_, _, _, _, _)).WillByDefault(Return(nullptr));
     ON_CALL(*this, potr_internal_peer_ensure_recv_state(_, _)).WillByDefault(Return(POTR_OK));

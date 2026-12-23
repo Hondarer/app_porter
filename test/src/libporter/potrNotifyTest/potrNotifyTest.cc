@@ -116,9 +116,10 @@ TEST_F(potrNotifyTest, allocation_failure_uses_reserved_error_and_wakes_senders)
 {
     // Arrange
     unsigned char data = 31;
-    uint64_t ticket = 0U;
-    // [状態確認] - 未完了の送信チケットを発行できること。
-    ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&ctx.send_queue, 1U, 0U, &data, 1U, &ticket));
+    potr_internal_send_waiter send_waiter;
+    potr_internal_send_queue_waiter_begin(&ctx.send_queue, &send_waiter, 1U); // [状態] - 1 件分の受け皿を登録する。
+    // [状態確認] - 未完了のエントリを登録できること。
+    ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&ctx.send_queue, 1U, 0U, &data, 1U));
     potr_internal_notify_enqueue(&ctx, 1U, POTR_EVENT_DATA, &data, 1U);
     bool entered = wait_entered();
     std::atomic<bool> waiter_entered(false);
@@ -131,15 +132,15 @@ TEST_F(potrNotifyTest, allocation_failure_uses_reserved_error_and_wakes_senders)
             {
                 waiter_entered.store(true);
                 return delegate_real_cplat_condvar_wait(cv, mutex, timeout);
-            }); // [状態] - チケット待機へ入った時点を記録する。
+            }); // [状態] - 送信の完了の待機へ入った時点を記録する。
     // Pre-Assert
     // Act
     std::thread waiter(
         [&]
         {
-            potr_internal_send_queue_wait_ticket(&ctx.send_queue, ticket);
+            potr_internal_send_queue_waiter_wait(&ctx.send_queue, &send_waiter);
             waiter_done.store(true);
-        }); // [手順] - 未完了の送信チケットを待つ。
+        }); // [手順] - 未完了のエントリの完了を待つ。
     auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (!waiter_entered.load() && std::chrono::steady_clock::now() < deadline)
     {
@@ -152,10 +153,12 @@ TEST_F(potrNotifyTest, allocation_failure_uses_reserved_error_and_wakes_senders)
         // [手順] - 異常確定後も通知を試みる。
     }
     waiter.join(); // [手順] - 異常通知で送信待機が解除されるまで待つ。
+    // [手順] - 受け皿の登録を外す。中断した送信の結果は確かめないため、戻り値は明示的に破棄する。
+    (void)potr_internal_send_queue_waiter_end(&ctx.send_queue, &send_waiter);
     release();
     potr_internal_notify_stop(&ctx); // [手順] - 先行通知と異常通知を処理する。
     // Assert
-    EXPECT_TRUE(waiter_entered.load());    // [確認_正常系] - 送信チケットの待機中に確保を失敗させたこと。
+    EXPECT_TRUE(waiter_entered.load());    // [確認_正常系] - 送信の完了の待機中に確保を失敗させたこと。
     EXPECT_TRUE(waiter_done.load());       // [確認_異常系] - 異常理由によって送信待機が解除されること。
     EXPECT_TRUE(entered);                  // [確認_正常系] - 先行コールバックの実行を確認したこと。
     EXPECT_EQ(nullptr, ctx.notifications); // [確認_正常系] - 異常通知後に回収できること。

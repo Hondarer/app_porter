@@ -139,8 +139,8 @@ TEST(potrSendThreadTest, n1_peer_freed_before_flush_drops_entries)
     EXPECT_CALL(mock_porter, potr_internal_peer_find_by_id(&ctx, 5U)).WillOnce(Return(&peer)).WillOnce(Return(nullptr));
     // [Pre-Assert確認_正常系] - 解放済みピアへのパケットを構築しないこと。
     EXPECT_CALL(mock_porter, potr_internal_packet_build_packed(_, _, _, _, _)).Times(0);
-    // [Pre-Assert確認_正常系] - 取り出した 1 件分の完了を通知すること。
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(1);
+    // [Pre-Assert確認_異常系] - 取り出した 1 件を、POTR_ERR_DISCONNECTED の失敗として完了させること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete_failed(&ctx.send_queue, POTR_ERR_DISCONNECTED)).Times(1);
     // Act
     int actual_ret = potr_internal_send_thread_start(&ctx); // [手順] - send を開始する。
     potr_internal_send_thread_stop(&ctx);                   // [手順] - send を停止して終了を待つ。
@@ -189,11 +189,13 @@ TEST(potrSendThreadTest, n1_suppressed_peer_entry_is_deferred_without_sending)
     // [Pre-Assert確認_正常系] - 抑制中のピア宛のパケットを構築しないこと。
     EXPECT_CALL(mock_porter, potr_internal_packet_build_packed(_, _, _, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - 取り出した 1 件を保留として通知すること。
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_defer(&ctx.send_queue)).Times(1);
+    // [Pre-Assert手順] - potr_internal_send_queue_defer() から、保留したエントリの番号 7 を返す。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_defer(&ctx.send_queue)).WillOnce(Return(7U));
     // [Pre-Assert確認_正常系] - 送出していないエントリを完了として通知しないこと。
     EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(0);
-    // [Pre-Assert確認_正常系] - 終了時に残った保留の 1 件を、送出せずに解放して通知すること。
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete_deferred(&ctx.send_queue)).Times(1);
+    // [Pre-Assert確認_異常系] - 終了時に残った番号 7 の保留を、送出せずに POTR_ERR_CANCELED で完了させること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete_deferred(&ctx.send_queue, 7U, POTR_ERR_CANCELED))
+        .Times(1);
     // Act
     int actual_ret = potr_internal_send_thread_start(&ctx); // [手順] - send を開始する。
     while (peer.flow_deferred_entries == 0)
@@ -247,8 +249,8 @@ TEST(potrSendThreadTest, n1_deferred_entry_is_released_after_peer_resumes)
     ON_CALL(mock_porter, potr_internal_send_queue_peek_timed(_, _, _))
         .WillByDefault(Return(POTR_ERR_TIMEOUT)); // [状態] - 保留中の再確認では、追加のエントリはないものとする。
     // [状態] - 保留の解放の通知を、テストから検出できるようにする。
-    ON_CALL(mock_porter, potr_internal_send_queue_complete_deferred(&ctx.send_queue))
-        .WillByDefault(Invoke([&](potr_internal_send_queue *)
+    ON_CALL(mock_porter, potr_internal_send_queue_complete_deferred(&ctx.send_queue, _, _))
+        .WillByDefault(Invoke([&](potr_internal_send_queue *, uint64_t, int)
                               { cplat_atomic_store_i32(&released, 1, CPLAT_MEMORY_ORDER_RELEASE); }));
     // Pre-Assert
     // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
@@ -262,9 +264,11 @@ TEST(potrSendThreadTest, n1_deferred_entry_is_released_after_peer_resumes)
         .WillOnce(Return(&peer))
         .WillRepeatedly(Return(nullptr));
     // [Pre-Assert確認_正常系] - 取り出した 1 件を保留として通知すること。
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_defer(&ctx.send_queue)).Times(1);
-    // [Pre-Assert確認_正常系] - 抑制の解除後に、保留していた 1 件を解放して通知すること。
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete_deferred(&ctx.send_queue)).Times(1);
+    // [Pre-Assert手順] - potr_internal_send_queue_defer() から、保留したエントリの番号 7 を返す。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_defer(&ctx.send_queue)).WillOnce(Return(7U));
+    // [Pre-Assert確認_異常系] - 抑制の解除後に、切断済みのピア宛ての番号 7 の保留を、POTR_ERR_DISCONNECTED で完了させること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete_deferred(&ctx.send_queue, 7U, POTR_ERR_DISCONNECTED))
+        .Times(1);
     // Act
     int actual_ret = potr_internal_send_thread_start(&ctx); // [手順] - send を開始する。
     while (peer.flow_deferred_entries == 0)
@@ -390,8 +394,8 @@ TEST(potrSendThreadTest, n1_idle_peers_skip_flow_control_check)
     EXPECT_CALL(mock_porter, potr_internal_flow_control_peer_state(_, _, _, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - エントリを保留しないこと。
     EXPECT_CALL(mock_porter, potr_internal_send_queue_defer(_)).Times(0);
-    // [Pre-Assert確認_正常系] - 取り出した 1 件分の完了を、送出の処理で通知すること。
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(1);
+    // [Pre-Assert確認_異常系] - 取り出した 1 件を、送出の処理で POTR_ERR_DISCONNECTED の失敗として完了させること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete_failed(&ctx.send_queue, POTR_ERR_DISCONNECTED)).Times(1);
     // Act
     int actual_ret = potr_internal_send_thread_start(&ctx); // [手順] - send を開始する。
     potr_internal_send_thread_stop(&ctx);                   // [手順] - send を停止して終了を待つ。

@@ -22,8 +22,11 @@
 #include <porter/infra/potr_send_queue.h>
 
 static void push_locked(potr_internal_send_queue *q, potr_peer_id peer_id, uint64_t peer_drop_epoch, uint16_t flags,
-                        const void *payload, uint16_t payload_size, uint64_t *ticket);
+                        const void *payload, uint16_t payload_size);
 static void complete_locked(potr_internal_send_queue *q);
+static potr_internal_send_waiter *find_waiter_locked(const potr_internal_send_queue *q, uint64_t ticket);
+static void record_result_locked(potr_internal_send_queue *q, uint64_t ticket, int result);
+static int waiter_has_deferred_locked(const potr_internal_send_queue *q, const potr_internal_send_waiter *waiter);
 
 /* Doxygen コメントは、宣言に記載 */
 
@@ -122,7 +125,7 @@ void potr_internal_send_queue_dispose(potr_internal_send_queue *q)
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_send_queue_push(potr_internal_send_queue *q, potr_peer_id peer_id, uint16_t flags,
-                                  const void *payload, uint16_t payload_size, uint64_t *ticket)
+                                  const void *payload, uint16_t payload_size)
 {
     cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
@@ -140,7 +143,7 @@ int potr_internal_send_queue_push(potr_internal_send_queue *q, potr_peer_id peer
         return POTR_ERR_FULL;
     }
 
-    push_locked(q, peer_id, 0U, flags, payload, payload_size, ticket);
+    push_locked(q, peer_id, 0U, flags, payload, payload_size);
     cplat_local_lock_unlock(q->mutex);
 
     return POTR_OK;
@@ -203,17 +206,16 @@ int potr_internal_send_queue_check_space(potr_internal_send_queue *q, size_t ent
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_send_queue_push_wait(potr_internal_send_queue *q, potr_peer_id peer_id, uint16_t flags,
-                                       const void *payload, uint16_t payload_size, cplat_atomic_i32 *running,
-                                       uint64_t *ticket)
+                                       const void *payload, uint16_t payload_size, cplat_atomic_i32 *running)
 {
-    return potr_internal_send_queue_push_wait_epoch(q, peer_id, 0U, flags, payload, payload_size, running, ticket);
+    return potr_internal_send_queue_push_wait_epoch(q, peer_id, 0U, flags, payload, payload_size, running);
 }
 
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_send_queue_push_wait_epoch(potr_internal_send_queue *q, potr_peer_id peer_id,
                                              uint64_t peer_drop_epoch, uint16_t flags, const void *payload,
-                                             uint16_t payload_size, cplat_atomic_i32 *running, uint64_t *ticket)
+                                             uint16_t payload_size, cplat_atomic_i32 *running)
 {
     cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
@@ -239,7 +241,7 @@ int potr_internal_send_queue_push_wait_epoch(potr_internal_send_queue *q, potr_p
         return ret;
     }
 
-    push_locked(q, peer_id, peer_drop_epoch, flags, payload, payload_size, ticket);
+    push_locked(q, peer_id, peer_drop_epoch, flags, payload, payload_size);
     cplat_local_lock_unlock(q->mutex);
 
     return POTR_OK;
@@ -374,19 +376,41 @@ int potr_internal_send_queue_try_pop(potr_internal_send_queue *q, potr_internal_
 
 /* Doxygen コメントは、宣言に記載 */
 
-void potr_internal_send_queue_defer(potr_internal_send_queue *q)
+uint64_t potr_internal_send_queue_defer(potr_internal_send_queue *q)
 {
+    potr_internal_send_waiter *waiter;
+    uint64_t ticket;
+
     cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
     q->completed_seq++;
+    ticket = q->completed_seq;
+    waiter = find_waiter_locked(q, ticket);
+    if (waiter != NULL)
+    {
+        waiter->deferred_entries++;
+    }
+
     cplat_condvar_broadcast(q->progress);
     cplat_local_lock_unlock(q->mutex);
+
+    return ticket;
 }
 
 /* Doxygen コメントは、宣言に記載 */
 
-void potr_internal_send_queue_complete_deferred(potr_internal_send_queue *q)
+void potr_internal_send_queue_complete_deferred(potr_internal_send_queue *q, uint64_t ticket, int result)
 {
+    potr_internal_send_waiter *waiter;
+
     cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
+
+    waiter = find_waiter_locked(q, ticket);
+    if (waiter != NULL)
+    {
+        waiter->deferred_entries--;
+        record_result_locked(q, ticket, result);
+        cplat_condvar_broadcast(q->progress);
+    }
 
     if (q->inflight > 0U)
     {
@@ -418,8 +442,7 @@ void potr_internal_send_queue_complete_failed(potr_internal_send_queue *q, int e
     cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
     /* 完了数に 1 を足した番号が、これから完了するエントリの番号である。 */
-    q->failed_seq = q->completed_seq + 1U;
-    q->failed_result = error;
+    record_result_locked(q, q->completed_seq + 1U, error);
 
     if (q->failure != POTR_OK)
     {
@@ -521,11 +544,27 @@ int potr_internal_send_queue_has_unsent(potr_internal_send_queue *q)
 
 /* Doxygen コメントは、宣言に記載 */
 
-void potr_internal_send_queue_wait_ticket(potr_internal_send_queue *q, uint64_t ticket)
+void potr_internal_send_queue_waiter_begin(potr_internal_send_queue *q, potr_internal_send_waiter *waiter,
+                                           size_t entries)
+{
+    memset(waiter, 0, sizeof(*waiter));
+    waiter->result = POTR_OK;
+
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
+    waiter->first_ticket = q->pushed_seq + 1U;
+    waiter->last_ticket = q->pushed_seq + (uint64_t)entries;
+    waiter->next = q->waiters;
+    q->waiters = waiter;
+    cplat_local_lock_unlock(q->mutex);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_send_queue_waiter_wait(potr_internal_send_queue *q, const potr_internal_send_waiter *waiter)
 {
     cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
-    while (q->failure == POTR_OK && q->completed_seq < ticket)
+    while (q->failure == POTR_OK && q->completed_seq < waiter->last_ticket)
     {
         cplat_condvar_wait(q->progress, q->mutex, cplat_timespan_infinity());
     }
@@ -535,17 +574,48 @@ void potr_internal_send_queue_wait_ticket(potr_internal_send_queue *q, uint64_t 
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_internal_send_queue_ticket_result(potr_internal_send_queue *q, uint64_t first_ticket)
+int potr_internal_send_queue_waiter_wait_deferred(potr_internal_send_queue *q, const potr_internal_send_waiter *waiter,
+                                                  cplat_timespan timeout)
 {
     int result = POTR_OK;
 
     cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
-    if (q->failed_seq != 0U && q->failed_seq >= first_ticket)
+    if (waiter_has_deferred_locked(q, waiter) != 0)
     {
-        result = q->failed_result;
+        /* 待機の後に保留の有無を再検査するため、戻り値は明示的に破棄する。 */
+        (void)cplat_condvar_wait(q->progress, q->mutex, timeout);
+
+        if (waiter_has_deferred_locked(q, waiter) != 0)
+        {
+            result = POTR_ERR_TIMEOUT;
+        }
     }
 
+    cplat_local_lock_unlock(q->mutex);
+
+    return result;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_send_queue_waiter_end(potr_internal_send_queue *q, potr_internal_send_waiter *waiter)
+{
+    potr_internal_send_waiter **link;
+    int result;
+
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
+
+    for (link = &q->waiters; *link != NULL; link = &(*link)->next)
+    {
+        if (*link == waiter)
+        {
+            *link = waiter->next;
+            break;
+        }
+    }
+
+    result = waiter->result;
     cplat_local_lock_unlock(q->mutex);
 
     return result;
@@ -577,7 +647,7 @@ void potr_internal_send_queue_shutdown(potr_internal_send_queue *q)
 
 /* 空きがあることを確認済みのキューへエントリを書き込む。呼び出し元は q->mutex を保持する。 */
 static void push_locked(potr_internal_send_queue *q, potr_peer_id peer_id, uint64_t peer_drop_epoch, uint16_t flags,
-                        const void *payload, uint16_t payload_size, uint64_t *ticket)
+                        const void *payload, uint16_t payload_size)
 {
     q->entries[q->tail].peer_id = peer_id;
     q->entries[q->tail].peer_drop_epoch = peer_drop_epoch;
@@ -587,12 +657,6 @@ static void push_locked(potr_internal_send_queue *q, potr_peer_id peer_id, uint6
     q->tail = (q->tail + 1U) % q->depth;
     q->count++;
     q->pushed_seq++;
-
-    if (ticket != NULL)
-    {
-        *ticket = q->pushed_seq;
-    }
-
     cplat_condvar_signal(q->not_empty);
 }
 
@@ -618,4 +682,43 @@ static void complete_locked(potr_internal_send_queue *q)
      * push_wait で待機中のスレッドを起床させる。
      */
     cplat_condvar_signal(q->not_full);
+}
+
+/* 番号を範囲に含む登録中の受け皿を返す。なければ NULL を返す。範囲は重ならない。呼び出し元は q->mutex を保持する。 */
+static potr_internal_send_waiter *find_waiter_locked(const potr_internal_send_queue *q, uint64_t ticket)
+{
+    potr_internal_send_waiter *waiter;
+
+    for (waiter = q->waiters; waiter != NULL; waiter = waiter->next)
+    {
+        if (ticket >= waiter->first_ticket && ticket <= waiter->last_ticket)
+        {
+            return waiter;
+        }
+    }
+
+    return NULL;
+}
+
+/* 番号を範囲に含む受け皿に、最初の失敗だけを記録する。呼び出し元は q->mutex を保持する。 */
+static void record_result_locked(potr_internal_send_queue *q, uint64_t ticket, int result)
+{
+    potr_internal_send_waiter *waiter;
+
+    if (result == POTR_OK)
+    {
+        return;
+    }
+
+    waiter = find_waiter_locked(q, ticket);
+    if (waiter != NULL && waiter->result == POTR_OK)
+    {
+        waiter->result = result;
+    }
+}
+
+/* 受け皿の結果が、保留されたエントリの完了を待たなければ決まらないかを返す。呼び出し元は q->mutex を保持する。 */
+static int waiter_has_deferred_locked(const potr_internal_send_queue *q, const potr_internal_send_waiter *waiter)
+{
+    return q->failure == POTR_OK && waiter->result == POTR_OK && waiter->deferred_entries > 0U;
 }

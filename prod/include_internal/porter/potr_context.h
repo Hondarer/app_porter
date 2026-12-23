@@ -341,7 +341,7 @@ typedef struct potr_internal_peer_context
     cplat_local_lock *send_window_mutex; /**< send_window 保護 (送信・受信・ヘルス チェック スレッド競合)。 */
     potr_internal_window recv_window;    /**< 受信ウィンドウ (順序整列)。 */
     int send_has_data;                   /**< 現セッションで DATA を 1 件以上送信済みか (1: 送信済み, 0: 未送信)。 */
-    int send_drops_rest; /**< 1: 途中の断片を送れなかったメッセージの残りの断片を送らない。peers_mutex で保護。 */
+    int send_lost_result; /**< 途中の断片を送れなかったメッセージの残りを捨てている間は、その理由。peers_mutex で保護。 */
 
     /* フラグメント結合 (ピアごと独立) */
     uint8_t *frag_buf;   /**< フラグメント結合バッファー (動的確保)。 */

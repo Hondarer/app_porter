@@ -14,7 +14,9 @@
  *  断片が他のメッセージの断片と交互に並ばないようにします。\n
  *  登録したエントリには登録順の番号 (チケット) を付けます。送信スレッドは 1 本で、
  *  取り出した順に完了させるため、完了済み件数が番号以上になれば、その番号までの全エントリが送信済みです。\n
- *  ブロッキング送信は potr_internal_send_queue_wait_ticket() で、自分の最後の断片の番号まで待ちます。
+ *  ブロッキング送信は、登録の前に potr_internal_send_queue_waiter_begin() で待機を登録し、
+ *  potr_internal_send_queue_waiter_wait() で自分の最後の断片の番号まで待ち、
+ *  potr_internal_send_queue_waiter_end() で自分の断片の最初の失敗を受け取ります。
  *
  *  @copyright      Copyright (C) Tetsuo Honda. 2026. All rights reserved.
  *
@@ -61,6 +63,25 @@ typedef struct potr_internal_payload_elem
 } potr_internal_payload_elem;
 
 /**
+ *  @brief  ブロッキング送信が、自身のメッセージの送信結果を受け取るための受け皿。
+ *
+ *  送信 API の呼び出し元が自身のスタックに置き、potr_internal_send_queue_waiter_begin() から
+ *  potr_internal_send_queue_waiter_end() までの間だけ送信キューに登録します。\n
+ *  送信スレッドは、完了したエントリの番号を範囲に含む受け皿だけに結果を書きます。
+ *  並行する送信の失敗を、自身の失敗と取り違えないためです。\n
+ *  メンバーは、登録中は送信キューの mutex で保護します。
+ */
+typedef struct potr_internal_send_waiter
+{
+    struct potr_internal_send_waiter *next; /**< 次に登録した受け皿。 */
+    uint64_t first_ticket;                  /**< 自身のメッセージの最初のエントリの番号。 */
+    uint64_t last_ticket;                   /**< 自身のメッセージの最後のエントリの番号。 */
+    size_t deferred_entries;                /**< 自身のエントリのうち、送出を保留されている数。 */
+    int result;                             /**< 最初に失敗したエントリの結果コード。失敗がなければ POTR_OK。 */
+    int _pad;                               /**< 8 [byte] アラインメント用の明示パディングです。 */
+} potr_internal_send_waiter;
+
+/**
  *  @brief  非同期送信キュー。
  *
  *  リング バッファーとミューテックス・条件変数により、
@@ -71,14 +92,13 @@ typedef struct potr_internal_payload_elem
  *  - count + inflight <= depth が常に保証される (ペイロード プール スロット衝突を防止)\n
  *  - not_full 条件変数: count + inflight < depth になったことを通知 (push_wait が待機)\n
  *  - drained 条件変数: count == 0 かつ inflight == 0 を通知 (close の送信完了待ちが待機)\n
- *  - progress 条件変数: completed_seq の増加を通知 (ブロッキング送信が待機)
+ *  - progress 条件変数: completed_seq の増加と、保留したエントリの完了を通知 (ブロッキング送信が待機)
  */
 typedef struct potr_internal_send_queue
 {
     potr_internal_payload_elem *entries; /**< ペイロード エレメント バッファー (動的確保。depth 要素)。 */
     uint8_t *payload_pool;               /**< ペイロード プール (動的確保。depth × max_payload バイト)。 */
-    int failure;                         /**< 永続する待機中断理由。mutex で保護します。 */
-    int failed_result;                   /**< failed_seq のエントリの送信失敗の結果コード。mutex で保護します。 */
+    potr_internal_send_waiter *waiters;  /**< 登録中の受け皿の一覧。mutex で保護します。 */
     size_t depth;                        /**< キュー容量 (エントリ数)。 */
     size_t head;                         /**< 読み出し位置 (送信スレッドが使用)。 */
     size_t tail;                         /**< 書き込み位置 (potr_service_send 呼び出し元が使用)。 */
@@ -86,14 +106,15 @@ typedef struct potr_internal_send_queue
     size_t inflight;                     /**< sendto 実行中エントリ数。 */
     uint64_t pushed_seq;                 /**< 登録済みエントリ数。登録順の番号の最大値。mutex で保護します。 */
     uint64_t completed_seq;              /**< 完了済みエントリ数。mutex で保護します。 */
-    uint64_t failed_seq;                 /**< 送信に失敗した最後のエントリの番号。0 は失敗なし。mutex で保護します。 */
     uint64_t aborted_count; /**< 待機中断理由の設定後に、送信できずに完了したエントリ数。mutex で保護します。 */
+    int failure;            /**< 永続する待機中断理由。mutex で保護します。 */
+    int _pad_failure;       /**< 8 [byte] アラインメント用の明示パディングです。 */
     cplat_local_lock *mutex;             /**< 排他制御。 */
     cplat_local_lock *push_mutex;        /**< 1 メッセージ分の登録を直列化する。mutex より先に取得します。 */
     cplat_condvar *not_empty;            /**< count > 0 になったことを通知する条件変数。 */
     cplat_condvar *not_full;             /**< count + inflight < depth になったことを通知する条件変数。 */
     cplat_condvar *drained;              /**< count == 0 && inflight == 0 を通知する条件変数。 */
-    cplat_condvar *progress;             /**< completed_seq が増えたことを通知する条件変数。 */
+    cplat_condvar *progress;             /**< completed_seq の増加と、保留したエントリの完了を通知する条件変数。 */
     cplat_condvar *flow_changed;         /**< フロー制御の抑制の状態が変わった可能性を通知する条件変数。 */
     uint64_t flow_generation; /**< flow_changed の通知回数。待機前の通知の取りこぼしを防ぐ。mutex で保護します。 */
 } potr_internal_send_queue;
@@ -131,12 +152,11 @@ extern "C"
      *  @param[in]      flags       ペイロード エレメント フラグ。
      *  @param[in]      payload     送信ペイロード データへのポインター。
      *  @param[in]      payload_size 送信ペイロード長 [byte]。
-     *  @param[out]     ticket      登録したエントリの番号の格納先。NULL の場合は格納しません。
      *  @return         成功時は POTR_OK、満杯時は POTR_ERR_FULL、
      *                  待機中断理由が設定されている場合は (満杯かどうかによらず) その原因コードを返します。
      */
     extern int potr_internal_send_queue_push(potr_internal_send_queue *q, potr_peer_id peer_id, uint16_t flags,
-                                             const void *payload, uint16_t payload_size, uint64_t *ticket);
+                                             const void *payload, uint16_t payload_size);
 
     /**
      *  @brief          指定した数のエントリを登録できる空きがあるかを確認します。
@@ -164,12 +184,11 @@ extern "C"
      *  @param[in]      payload     送信ペイロード データへのポインター。
      *  @param[in]      payload_size 送信ペイロード長 [byte]。
      *  @param[in]      running     実行フラグへのポインター。取得順序で読み、0 になると待機を中断します。
-     *  @param[out]     ticket      登録したエントリの番号の格納先。NULL の場合は格納しません。
      *  @return         成功時は POTR_OK、running が 0 になった場合は POTR_ERR_CANCELED。
      */
     extern int potr_internal_send_queue_push_wait(potr_internal_send_queue *q, potr_peer_id peer_id, uint16_t flags,
-                                                  const void *payload, uint16_t payload_size, cplat_atomic_i32 *running,
-                                                  uint64_t *ticket);
+                                                  const void *payload, uint16_t payload_size,
+                                                  cplat_atomic_i32 *running);
 
     /**
      *  @brief          GROUP ピアの破棄世代番号付きでペイロード エレメントを追加します (空き待機あり)。
@@ -180,13 +199,11 @@ extern "C"
      *  @param[in]      payload         送信ペイロード データへのポインター。
      *  @param[in]      payload_size    送信ペイロード長 [byte]。
      *  @param[in]      running         実行フラグへのポインター。
-     *  @param[out]     ticket          登録したエントリの番号の格納先。NULL 可。
      *  @return         成功時は POTR_OK、running が 0 になった場合は POTR_ERR_CANCELED。
      */
     extern int potr_internal_send_queue_push_wait_epoch(potr_internal_send_queue *q, potr_peer_id peer_id,
                                                         uint64_t peer_drop_epoch, uint16_t flags, const void *payload,
-                                                        uint16_t payload_size, cplat_atomic_i32 *running,
-                                                        uint64_t *ticket);
+                                                        uint16_t payload_size, cplat_atomic_i32 *running);
 
     /**
      *  @brief          先頭エントリを取り出して inflight に移行する (ブロッキング)。
@@ -252,9 +269,8 @@ extern "C"
      *  @brief          送信できなかった inflight エントリを 1 つ完了としてマークします。
      *
      *  potr_internal_send_queue_complete() と同じく完了数を進め、待機中のスレッドを起床させます。\n
-     *  あわせて、完了したエントリの番号と @p error を送信失敗として記録します。\n
-     *  ブロッキング送信は potr_internal_send_queue_ticket_result() で記録を参照し、
-     *  送信できなかったメッセージを成功として返しません。
+     *  あわせて、完了したエントリの番号を範囲に含む受け皿があれば、@p error を送信の結果として記録します。\n
+     *  受け皿が結果を記録済みの場合は変更しません。メッセージの結果は、最初に失敗したエントリの結果です。
      *
      *  @param[in,out]  q       送信キュー。
      *  @param[in]      error   送信できなかった理由の結果コード。POTR_OK 以外を指定します。
@@ -295,28 +311,56 @@ extern "C"
     extern int potr_internal_send_queue_has_unsent(potr_internal_send_queue *q);
 
     /**
-     *  @brief          指定した番号までのエントリがすべて完了するまで待機します。
+     *  @brief          これから登録する 1 メッセージ分のエントリの送信結果を受け取る受け皿を登録します。
      *
-     *  completed_seq >= ticket になるまで待機します。送信スレッドの停止を理由に待機を中断しません。
+     *  呼び出し元は potr_internal_send_queue_lock_push() で登録用ロックを保持し、最初のエントリを登録する前に
+     *  呼び出してください。保持中は他の登録元が番号を進めないため、次の番号から @p entries 個分が
+     *  自身のメッセージの番号になります。\n
+     *  登録した受け皿は、登録の成否によらず、必ず potr_internal_send_queue_waiter_end() で外してください。
      *
      *  @param[in,out]  q       送信キュー。
-     *  @param[in]      ticket  待機する番号。potr_internal_send_queue_push_wait() が返した値を指定します。
+     *  @param[out]     waiter  登録する受け皿。登録を外すまで解放してはなりません。
+     *  @param[in]      entries メッセージのエントリ数 (断片数)。1 以上を指定します。
      */
-    extern void potr_internal_send_queue_wait_ticket(potr_internal_send_queue *q, uint64_t ticket);
+    extern void potr_internal_send_queue_waiter_begin(potr_internal_send_queue *q, potr_internal_send_waiter *waiter,
+                                                      size_t entries);
 
     /**
-     *  @brief          指定した番号以降に完了したエントリの送信失敗を取得します。
+     *  @brief          受け皿の範囲のエントリがすべて、完了または保留されるまで待機します。
      *
-     *  potr_internal_send_queue_wait_ticket() の復帰後に呼び出し、1 メッセージ分の断片の送信結果を判定します。\n
-     *  記録は最後の失敗だけを保持します。@p first_ticket 以降の失敗が 1 件でもあれば、その結果コードを返します。\n
-     *  判定の時点までに後続のメッセージが失敗した場合も失敗を返します。
-     *  失敗したエントリを成功と誤認しないことを優先するためです。
+     *  送信スレッドは取り出した順に番号を進めるため、それ以前に登録されたエントリも、完了または保留されています。\n
+     *  送信スレッドの停止を理由に待機を中断しません。待機中断理由が設定された場合は中断します。
      *
-     *  @param[in,out]  q               送信キュー。
-     *  @param[in]      first_ticket    判定するメッセージの最初の断片の番号。
-     *  @return         失敗がなければ POTR_OK、あれば記録した結果コードを返します。
+     *  @param[in,out]  q       送信キュー。
+     *  @param[in]      waiter  登録中の受け皿。
      */
-    extern int potr_internal_send_queue_ticket_result(potr_internal_send_queue *q, uint64_t first_ticket);
+    extern void potr_internal_send_queue_waiter_wait(potr_internal_send_queue *q,
+                                                     const potr_internal_send_waiter *waiter);
+
+    /**
+     *  @brief          受け皿の範囲の保留されたエントリが、すべて送出または破棄されるまで待機します。
+     *
+     *  受け皿が送信の失敗を記録した場合と、待機中断理由が設定された場合は、保留が残っていても待機を終えます。\n
+     *  保留の解除は相手の状態によるため、呼び出し元が状態を確認し直せるよう、1 回だけ待機します。
+     *  ほかのエントリの完了でも待機から戻ります。
+     *
+     *  @param[in,out]  q       送信キュー。
+     *  @param[in]      waiter  登録中の受け皿。potr_internal_send_queue_waiter_wait() の復帰後に指定します。
+     *  @param[in]      timeout 1 回の待機の上限。
+     *  @retval         POTR_OK          待機を終えました。
+     *  @retval         POTR_ERR_TIMEOUT 1 回の待機の後も、保留されたエントリが残っています。
+     */
+    extern int potr_internal_send_queue_waiter_wait_deferred(potr_internal_send_queue *q,
+                                                             const potr_internal_send_waiter *waiter,
+                                                             cplat_timespan timeout);
+
+    /**
+     *  @brief          受け皿の登録を外し、メッセージの送信結果を返します。
+     *  @param[in,out]  q       送信キュー。
+     *  @param[in,out]  waiter  登録中の受け皿。
+     *  @return         範囲のエントリに失敗の記録がなければ POTR_OK、あれば最初に失敗したエントリの結果コードを返します。
+     */
+    extern int potr_internal_send_queue_waiter_end(potr_internal_send_queue *q, potr_internal_send_waiter *waiter);
 
     /**
      *  @brief          1 メッセージ分の登録を開始し、他の登録元を待たせます。
@@ -355,19 +399,23 @@ extern "C"
      *  potr_internal_send_queue_complete_deferred() を呼び出してください。
      *
      *  @param[in,out]  q   送信キュー。
+     *  @return         保留したエントリの番号。potr_internal_send_queue_complete_deferred() に指定します。
      */
-    extern void potr_internal_send_queue_defer(potr_internal_send_queue *q);
+    extern uint64_t potr_internal_send_queue_defer(potr_internal_send_queue *q);
 
     /**
      *  @brief          保留していたエントリを 1 つ完了としてマークします。
      *
      *  inflight をデクリメントし、count == 0 かつ inflight == 0 なら drained を broadcast します。\n
      *  push_wait で待機中のスレッドを起床させるため not_full もシグナルします。\n
-     *  completed_seq は、potr_internal_send_queue_defer() で加算済みのため変更しません。
+     *  completed_seq は、potr_internal_send_queue_defer() で加算済みのため変更しません。\n
+     *  番号を範囲に含む受け皿があれば、送信の結果を記録し、progress を broadcast します。
      *
-     *  @param[in,out]  q   送信キュー。
+     *  @param[in,out]  q       送信キュー。
+     *  @param[in]      ticket  potr_internal_send_queue_defer() が返した番号。
+     *  @param[in]      result  送出した場合は POTR_OK、送出せずに破棄した場合はその理由の結果コード。
      */
-    extern void potr_internal_send_queue_complete_deferred(potr_internal_send_queue *q);
+    extern void potr_internal_send_queue_complete_deferred(potr_internal_send_queue *q, uint64_t ticket, int result);
 
     /**
      *  @brief          フロー制御の抑制の状態が変わるまで、送信スレッドを待機させます。

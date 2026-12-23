@@ -5,10 +5,11 @@
 #include <testfw.h>
 #include <mock_porter.h>
 
-MOCK_WEAK_IMPL(void, potr_internal_send_queue_wait_ticket, potr_internal_send_queue *q, uint64_t ticket)
+MOCK_WEAK_IMPL(void, potr_internal_send_queue_waiter_wait, potr_internal_send_queue *q,
+               const potr_internal_send_waiter *waiter)
 {
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        mock_call->potr_internal_send_queue_wait_ticket(q, ticket);
+        mock_call->potr_internal_send_queue_waiter_wait(q, waiter);
     }
 }

@@ -600,7 +600,7 @@ Table: プラットフォーム抽象化の型と定義
 | スレッド型 | `cplat_thread *` | `cplat_thread *` |
 | ミューテックス型 | `cplat_local_lock *` | `cplat_local_lock *` |
 | 条件変数型 | `cplat_condvar *` | `cplat_condvar *` |
-| 単調時間 (ヘルス チェック用) | cplat 経由 `clock_gettime(CLOCK_MONOTONIC, ...)` | cplat 経由 `QueryPerformanceCounter()` |
+| 単調時間 (ヘルス チェック用) | cplat 経由 `clock_gettime(CLOCK_MONOTONIC, ...)` | cplat 経由 `QueryUnbiasedInterruptTimePrecise()` |
 | カレンダー時刻 (セッション ID 用) | cplat 経由 `clock_gettime(CLOCK_REALTIME, ...)` | cplat 経由 `GetSystemTimePreciseAsFileTime()` |
 | 呼び出し規約 (`POTRAPI`) | (なし) | `__stdcall` |
 | 暗号化 (`crypto` モジュール) | OpenSSL EVP AES-256-GCM | Windows CNG (BCrypt) AES-256-GCM |
@@ -622,7 +622,7 @@ Table: プラットフォーム抽象化の型と定義
  |                    1 メッセージ分の断片は登録用ロックの下で連続して格納 (並行送信で交互に並ばない)
  |                    各エレメントに登録順の番号 (チケット) を付与
  |                    POTR_SEND_BLOCKING なし: 全断片分の空きがなければ 1 つも格納せず POTR_ERR_FULL
- |                    POTR_SEND_BLOCKING あり: 空きを待って格納 → 最後の断片の番号まで完了待ち
+ |                    POTR_SEND_BLOCKING あり: 空きを待って格納 → 最後の断片の完了を待ち、自身の断片の結果を返す
  ▼
 [送信スレッド] --- キューから pop
  |               相手が「止める状態」(抑制を要求している、または送出上限に達している) の間は、
