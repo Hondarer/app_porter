@@ -175,6 +175,7 @@ stateDiagram-v2
     疎通中 --> 未接続 : タイムアウト検知<br>(health_timeout 経過)<br>→ POTR_EVENT_DISCONNECTED 発火
     疎通中 --> 未接続 : FIN 受信<br>→ POTR_EVENT_DISCONNECTED 発火
     疎通中 --> 未接続 : REJECT 受信 (通常モード)<br>→ POTR_EVENT_DISCONNECTED 発火
+    疎通中 --> 未接続 : より新しいセッションを受信<br>(相手の再起動)<br>→ POTR_EVENT_DISCONNECTED 発火
     疎通中 --> 疎通中 : 届かない通番を飛ばす (RAW モード)<br>→ POTR_EVENT_DISCONNECTED と<br>POTR_EVENT_CONNECTED を続けて発火
 
     未接続 --> [*] : potr_service_close()<br>(DISCONNECTED 発火なし)
@@ -194,6 +195,56 @@ stateDiagram-v2
 ```
 
 Figure: 接続状態遷移 (受信者側 health_alive フラグ)
+
+## 相手の再起動
+
+相手が FIN を送らずに再起動し、監視の期限より前に新しいセッションで送り始めた場合のシーケンスです。UDP の 1 対 1 の通信種別に適用します。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant S1 as 送信者<br>(再起動の前)
+    participant S2 as 送信者<br>(再起動の後)
+    participant RRT as 受信スレッド
+    participant RAPP as アプリ<br>(受信側)
+
+    S1->>RRT: DATA[session=A, seq=10]
+    RRT->>RAPP: callback(POTR_EVENT_DATA, data[10])
+    Note over S1: 異常終了 (FIN を送らない)
+
+    S2->>RRT: DATA[session=B, seq=0]
+    RRT->>RRT: 既知のセッションより新しいと判定
+    Note over RRT: RAW モードでは、待たせていた DATA を<br>先にすべて配信する
+    RRT->>RAPP: callback(POTR_EVENT_DISCONNECTED)
+    RRT->>RRT: 受信ウィンドウを seq=0 で初期化
+    RRT->>RAPP: callback(POTR_EVENT_CONNECTED)
+    RRT->>RAPP: callback(POTR_EVENT_DATA, data[0])
+```
+
+Figure: 相手の再起動 (片方向の UDP)
+
+`unicast_bidir` では、双方向の到達を確かめ直してから接続を通知します。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant B as 相手<br>(再起動の後)
+    participant RT as 受信スレッド
+    participant HT as ヘルス チェック<br>スレッド
+    participant APP as アプリ
+
+    B->>RT: PING[session=B, 経路は UNDEFINED]
+    RT->>APP: callback(POTR_EVENT_DISCONNECTED)
+    Note over APP: potr_service_send() は<br>POTR_ERR_DISCONNECTED を返す
+    RT->>HT: 割り込みの PING を要求
+    HT->>B: PING[経路は NORMAL]
+    Note over B: 接続を通知
+    B->>RT: PING[session=B, 経路は NORMAL]
+    RT->>APP: callback(POTR_EVENT_CONNECTED)
+    Note over APP,B: 両方向の送信を再開できる
+```
+
+Figure: 相手の再起動 (`unicast_bidir`)
 
 ## 開始失敗の巻き戻しと停止後の共通解放
 

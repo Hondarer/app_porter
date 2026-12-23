@@ -514,6 +514,10 @@ typedef struct potr_peer_info
  *  DISCONNECTED の発火条件:\n
  *  - ヘルス チェックのタイムアウトが有効な場合: タイムアウト / FIN 受信 / 個別切断 (N:1) / REJECT 受信 / RAW の届かない通番 / 認証失敗の基準到達\n
  *  - ヘルス チェックのタイムアウトが無効な場合: FIN 受信 / REJECT 受信 / RAW の届かない通番 / 認証失敗の基準到達\n
+ *  type 1-7 で、相手が FIN を送らずに再起動し、より新しいセッションのパケットが届いた場合も、DISCONNECTED が発火します。\n
+ *  続いて、その種別の接続の条件を満たした時点で CONNECTED が発火し、新しいセッションの DATA を渡します。
+ *  type 7 (`POTR_TYPE_UNICAST_BIDIR`) は、双方向の到達を確かめ直すまで接続になりません。
+ *  すでに切断を通知している場合は、CONNECTED だけが発火します。\n
  *  REJECT 受信による切断の後は、次の有効なパケット受信で CONNECTED が発火します。\n
  *  RAW で届かない通番を飛ばした場合は、DISCONNECTED に続けて CONNECTED が発火し、届いているデータを渡します。
  */

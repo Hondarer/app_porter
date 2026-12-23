@@ -9,7 +9,7 @@
 #include "thread_recv_session.h"
 #include <cstring>
 
-// 初回、再接続、秒・ナノ秒・ID の大小、完全一致で採用結果と結合状態を照合する。
+// 初回、再接続、秒・ナノ秒・ID の大小、完全一致で、採用結果、結合状態、相手の再起動による切断を照合する。 (AC-32)
 TEST(threadRecvSessionTest, adoption_resets_only_new_udp_sessions)
 {
     // Arrange
@@ -56,6 +56,11 @@ TEST(threadRecvSessionTest, adoption_resets_only_new_udp_sessions)
         ctx.frag_buf_size = sizeof(fragment);
         ctx.frag_count = 1U;
         ctx.frag_compressed = 1;
+        ctx.path_logical_alive[0] = 1;
+        ctx.remote_path_ping_state[0] = POTR_PING_STATE_NORMAL;
+        cplat_atomic_store_u8(&ctx.path_ping_state[0], POTR_PING_STATE_NORMAL, CPLAT_MEMORY_ORDER_RELAXED);
+        // [状態] - 経路 0 で接続中の状態にする。
+        cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
         thread_recv_slot slot = {};
         thread_recv_slot_init_ctx(&slot, &ctx);
         potr_packet pkt = {};
@@ -73,6 +78,11 @@ TEST(threadRecvSessionTest, adoption_resets_only_new_udp_sessions)
             expected_count = 0U;
             expected_compressed = 0;
         }
+        /* 既知のセッションを、より新しいものに替える UDP の場合だけ、切断する。 */
+        const bool is_restart = (input.releases != 0) && (is_tcp_type(input.type) == 0);
+        const int expected_alive = is_restart ? 0 : 1;
+        const uint8_t expected_ping_state =
+            static_cast<uint8_t>(is_restart ? POTR_PING_STATE_UNDEFINED : POTR_PING_STATE_NORMAL);
         cplat_utc_time expected_ts = ctx.peer_session_ts;
         uint32_t expected_id = ctx.peer_session_id;
         if (input.accepted)
@@ -108,7 +118,112 @@ TEST(threadRecvSessionTest, adoption_resets_only_new_udp_sessions)
         EXPECT_EQ(expected_ts.tv_nsec, ctx.peer_session_ts.tv_nsec);
         // [確認_正常系 回数=10] - ctx.peer_session_id が expected_id と一致すること。
         EXPECT_EQ(expected_id, ctx.peer_session_id);
+        // [確認_正常系 回数=10] - ctx.health_alive が、相手の再起動では 0、それ以外では 1 であること。
+        EXPECT_EQ(expected_alive, cplat_atomic_load_i32(&ctx.health_alive, CPLAT_MEMORY_ORDER_ACQUIRE));
+        // [確認_正常系 回数=10] - 経路 0 の受信状態が、相手の再起動では不定、それ以外では正常であること。
+        EXPECT_EQ(expected_ping_state, cplat_atomic_load_u8(&ctx.path_ping_state[0], CPLAT_MEMORY_ORDER_RELAXED));
+        // [確認_正常系 回数=10] - 相手から通知された経路 0 の受信状態が、相手の再起動では不定、それ以外では正常であること。
+        EXPECT_EQ(expected_ping_state, ctx.remote_path_ping_state[0]);
     }
+}
+
+// 1 対 1 の双方向 UDP で、セッションを採用するたびに、動的に学習した宛先だけを忘れることの確認 (AC-32)
+TEST(threadRecvSessionTest, adoption_forgets_only_learned_destination)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    struct sample
+    {
+        const char *src_addr;
+        potr_role role;
+        int known;
+        uint16_t src_port;
+        uint16_t expected_port;
+        uint32_t expected_address;
+    };
+    // [状態] - 送信元の指定、役割、相手のセッションが既知かを変えた入力を用意する。
+    const sample cases[] = {
+        {"", POTR_ROLE_RECEIVER, 1, 0U, 0U, 0U},
+        {"", POTR_ROLE_RECEIVER, 0, 0U, 0U, 0U},
+        {"127.0.0.1", POTR_ROLE_RECEIVER, 1, 0U, 0U, 5U},
+        {"127.0.0.1", POTR_ROLE_RECEIVER, 1, 9U, 7U, 5U},
+        {"", POTR_ROLE_SENDER, 1, 0U, 7U, 5U},
+    };
+    for (const auto &input : cases)
+    {
+        SCOPED_TRACE(testing::Message() << "case " << (&input - cases));
+        potr_context ctx = {};
+        // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+        porter_test_owned_lock window_lock(&ctx.send_window_mutex);
+        ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
+        ctx.role = input.role;
+        ctx.n_path = 1;
+        std::memcpy(ctx.service.src_addr[0], input.src_addr, std::strlen(input.src_addr) + 1U);
+        ctx.service.src_port = input.src_port;
+        ctx.peer_session_known = input.known;
+        ctx.peer_session_id = 30U;
+        ctx.peer_port[0] = 7U;
+        ctx.dest_addr[0].address = 5U;
+        ctx.dest_addr[0].port = 7U;
+        thread_recv_slot slot = {};
+        thread_recv_slot_init_ctx(&slot, &ctx);
+        potr_packet ping = {};
+        ping.flags = POTR_FLAG_PING;
+        ping.session_id = 31U;
+
+        // Pre-Assert
+
+        // Act
+        int adopted = thread_recv_session_adopt(&slot, &ping); // [手順] - セッション 31 の PING で採用を判定する。
+
+        // Assert
+        EXPECT_EQ(1, adopted);           // [確認_正常系 回数=5] - thread_recv_session_adopt() の戻り値が 1 であること。
+        EXPECT_EQ(0U, ctx.peer_port[0]); // [確認_正常系 回数=5] - 学習した送信元のポートを忘れること。
+        // [確認_正常系 回数=5] - 宛先のアドレスが、動的に学習した場合だけ未設定へ戻ること。
+        EXPECT_EQ(input.expected_address, ctx.dest_addr[0].address);
+        // [確認_正常系 回数=5] - 宛先のポートが、動的に学習した場合だけ未設定へ戻ること。
+        EXPECT_EQ(input.expected_port, ctx.dest_addr[0].port);
+    }
+}
+
+// N 対 1 のピアでは、より新しいセッションを採用しても切断を通知しないことの確認 (AC-32)
+TEST(threadRecvSessionTest, peer_new_session_keeps_connection)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    potr_internal_peer_context peer = {};
+    // [状態] - ピアの生存中に常にある、送信ウィンドウの排他を作る。
+    porter_test_owned_lock window_lock(&peer.send_window_mutex);
+    ctx.service.type = POTR_TYPE_UNICAST_BIDIR_N1;
+    ctx.is_multi_peer = 1;
+    ctx.peers = &peer;
+    ctx.max_peers = 1;
+    peer.active = 1;
+    peer.peer_id = 1U;
+    peer.peer_session_id = 30U;
+    peer.peer_session_known = 1;
+    peer.path_logical_alive[0] = 1;
+    // [状態] - 経路 0 で接続中の、セッション 30 のピアを用意する。
+    cplat_atomic_store_i32(&peer.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
+    thread_recv_slot slot = {};
+    thread_recv_slot_init_peer(&slot, &ctx, &peer);
+    potr_packet ping = {};
+    ping.flags = POTR_FLAG_PING;
+    ping.session_id = 31U;
+
+    // Pre-Assert
+
+    // Act
+    int adopted = thread_recv_session_adopt(&slot, &ping); // [手順] - セッション 31 の PING で採用を判定する。
+
+    // Assert
+    EXPECT_EQ(1, adopted);                // [確認_正常系] - thread_recv_session_adopt() の戻り値が 1 であること。
+    EXPECT_EQ(31U, peer.peer_session_id); // [確認_正常系] - セッションが 31 に替わること。
+    // [確認_正常系] - peer.health_alive が 1 のままであること。
+    EXPECT_EQ(1, cplat_atomic_load_i32(&peer.health_alive, CPLAT_MEMORY_ORDER_ACQUIRE));
 }
 
 // N 対 1 の再採用で別のピアの未完の断片を保持することの確認

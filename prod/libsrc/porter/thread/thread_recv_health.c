@@ -461,27 +461,9 @@ void thread_recv_health_check_service(thread_recv_slot *slot)
         int state_changed = thread_recv_set_path_ping_state(&ctx->path_ping_state[i], POTR_PING_STATE_ABNORMAL);
         should_wake_health |= state_changed;
         path_state_changed |= state_changed;
-        ctx->peer_port[i] = 0;
-        potr_internal_optional_monotonic_time_clear(&ctx->path_last_recv_at[i]);
 
-        /*
-             * UNICAST_BIDIR の RECEIVER で動的学習したアドレス・ポートだけをリセットする (再接続を許可)。
-             * SENDER の宛先は設定 (dst_addr:dst_port) で固定のため保持する。
-             */
-        if (type_learns_udp_destination(ctx->service.type, ctx->role))
-        {
-            if (ctx->service.src_addr[0][0] == '\0')
-            {
-                /* 動的 1:1 RECEIVER では、学習した送信元 IP をリセットする。 */
-                ctx->dest_addr[i].address = 0;
-            }
-
-            if (ctx->service.src_port == 0)
-            {
-                /* エフェメラル ポートを動的に学習する場合は、ポートをリセットする。 */
-                ctx->dest_addr[i].port = 0;
-            }
-        }
+        /* 動的に学習した送信元を忘れ、再接続を許可する。 */
+        potr_internal_forget_sender_path(ctx, i);
     }
 
     if (path_state_changed)

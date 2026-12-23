@@ -126,7 +126,7 @@ Table: 片方向通信 (type 1-6) の接続状態別の実装
 |---|---|
 | CONNECTED 前 | `PING` は health スレッドが、`unicast`、`multicast`、`broadcast` では最後の PING から、RAW の 3 種では「最後の PING または有効 DATA 送信」から、`health_interval` 経過したときに送信します。open 直後の即時 PING はありません。`potr_service_send()` は通常どおり `DATA` を送信キューへ格納します。受信側は最初の有効な `PING` または `DATA` を受理した時点で `health_alive == 1` になり、`POTR_EVENT_CONNECTED` を発火します。 |
 | CONNECTED 後 | 受信側が `health_alive == 1` を維持して `DATA` を配送します。 |
-| CONNECTED 解除 | `health_timeout` 超過、`FIN` 受信、`REJECT` 受信で `health_alive == 0` に戻り、以後は再び CONNECTED 前と同じ扱いになります。RAW 系で届かない通番を飛ばした場合は、`POTR_EVENT_DISCONNECTED` に続けて `POTR_EVENT_CONNECTED` を発火し、`health_alive == 1` に戻ります。 |
+| CONNECTED 解除 | `health_timeout` 超過、`FIN` 受信、`REJECT` 受信、より新しいセッションの受信 (相手の再起動) で `health_alive == 0` に戻り、以後は再び CONNECTED 前と同じ扱いになります。RAW 系で届かない通番を飛ばした場合は、`POTR_EVENT_DISCONNECTED` に続けて `POTR_EVENT_CONNECTED` を発火し、`health_alive == 1` に戻ります。 |
 | potr_event 順序 | 初回の有効 `DATA` を受理した場合も、先に `POTR_EVENT_CONNECTED` を発火してから `POTR_EVENT_DATA` を配送します。 |
 
 ### type 7: UNICAST_BIDIR
@@ -137,7 +137,7 @@ Table: UNICAST_BIDIR (type 7) の接続状態別の実装
 |---|---|
 | CONNECTED 前 | `PING` は両端が送信します。`potr_service_send()` は `health_alive == 0` の間 `POTR_ERR_DISCONNECTED` を返します。受信側は `health_alive == 0` の間 `DATA` を配送しません。ただし、自分が相手の `PING` を受信している経路 (`path_ping_state[k] == POTR_PING_STATE_NORMAL`) に相手の有効な `DATA` が届き、相手がその経路を受信できていないと通知していなければ (`remote_path_ping_state[k] == POTR_PING_STATE_UNDEFINED`)、`thread_recv_window_accept_outer()` (`thread/thread_recv_window.c`) から呼ぶ `thread_recv_infer_remote_path_state_from_data()` (`thread/thread_recv_session.c`) が `remote_path_ping_state[k]` を `POTR_PING_STATE_NORMAL` とみなして `POTR_EVENT_CONNECTED` を通知し、その後で `DATA` を配送します。 |
 | CONNECTED 後 | `health_alive == 1` になり、`potr_service_send()` が成功します。受信側も `DATA` を配送します。 |
-| CONNECTED 解除 | `health_timeout` 超過、`FIN` 受信、状態を変える `REJECT`、通知キューの容量超過で `health_alive == 0` に戻り、以後は再び CONNECTED 前と同じ扱いになります。 |
+| CONNECTED 解除 | `health_timeout` 超過、`FIN` 受信、状態を変える `REJECT`、通知キューの容量超過、より新しいセッションの受信 (相手の再起動) で `health_alive == 0` に戻り、以後は再び CONNECTED 前と同じ扱いになります。相手の再起動では、新しいセッションの `DATA` が相手の `PING` より先に届いた場合に、その経路の `PING` も受信したものとみなします。相手が `DATA` を送れるのは、新しいセッションで自分の `PING` を受信した後だけであるためです。 |
 | potr_event 順序 | `POTR_EVENT_CONNECTED` 前に `POTR_EVENT_DATA` は発火しません。 |
 
 ### type 8: UNICAST_BIDIR_N1

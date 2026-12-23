@@ -896,3 +896,196 @@ INSTANTIATE_TEST_SUITE_P(Fragments, threadRecvDispatchGapFragmentTest,
                                 GapFragmentParam{"broadcast_raw_middle", POTR_TYPE_BROADCAST_RAW, 12U}),
                          [](const TestParamInfo<GapFragmentParam> &param_info)
                          { return std::string(param_info.param.name); });
+
+namespace
+{
+
+/** 相手が FIN を送らずに再起動する前後の、受信役の状況です。 */
+enum class RestartScenario
+{
+    Connected,    /**< 接続中に、1 個の欠番の後ろの DATA を待たせたまま、相手が再起動する。 */
+    Disconnected, /**< 切断を通知した後に、相手が再起動する。 */
+    DataFirst     /**< 接続中に相手が再起動し、新しいセッションの DATA が PING より先に届く。 */
+};
+
+/** 通信種別、状況、期待する通知の組です。 */
+struct RestartParam
+{
+    const char *name;
+    potr_type type;
+    RestartScenario scenario;
+    const char *expected;
+};
+
+void PrintTo(const RestartParam &, std::ostream *);
+void PrintTo(const RestartParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", type: " << static_cast<int>(p.type) << ", expected: \"" << p.expected << "\"";
+}
+
+/** 指定したセッションの DATA を組み立て、受信処理へ渡します。 */
+int dispatchSessionData(thread_recv_slot *slot, uint32_t session_id, uint32_t seq, const std::string &body)
+{
+    cplat_ipv4_endpoint sender = {};
+    uint8_t wire[POTR_PACKET_HEADER_SIZE + 64U] = {};
+    uint8_t *elem = wire + POTR_PACKET_HEADER_SIZE;
+    const uint32_t net_length = cplat_hton32(static_cast<uint32_t>(body.size()));
+    potr_packet pkt = {};
+
+    std::memcpy(elem + POTR_ELEM_HDR_PLEN_OFF, &net_length, sizeof(net_length));
+    std::memcpy(elem + POTR_PAYLOAD_ELEM_HDR_SIZE, body.data(), body.size());
+    pkt.session_id = session_id;
+    pkt.session_tv_sec = 100;
+    pkt.flags = POTR_FLAG_DATA;
+    pkt.seq_num = seq;
+    pkt.payload = elem;
+    pkt.payload_size = static_cast<uint16_t>(POTR_PAYLOAD_ELEM_HDR_SIZE + body.size());
+
+    return thread_recv_dispatch_packet(slot, &pkt, 0, &sender, wire, POTR_PACKET_HEADER_SIZE + pkt.payload_size);
+}
+
+/** 指定したセッションの PING を組み立て、受信処理へ渡します。state は、相手が知らせる経路 0 の受信状態です。 */
+int dispatchSessionPing(thread_recv_slot *slot, uint32_t session_id, uint32_t seq, potr_ping_state state)
+{
+    cplat_ipv4_endpoint sender = {};
+    uint8_t wire[POTR_PACKET_HEADER_SIZE + POTR_MAX_PATH] = {};
+    potr_packet pkt = {};
+
+    wire[POTR_PACKET_HEADER_SIZE] = static_cast<uint8_t>(state);
+    pkt.session_id = session_id;
+    pkt.session_tv_sec = 100;
+    pkt.flags = POTR_FLAG_PING;
+    pkt.seq_num = seq;
+    pkt.payload = wire + POTR_PACKET_HEADER_SIZE;
+    pkt.payload_size = static_cast<uint16_t>(POTR_MAX_PATH);
+
+    return thread_recv_dispatch_packet(slot, &pkt, 0, &sender, wire, sizeof(wire));
+}
+
+} // namespace
+
+class threadRecvDispatchRestartTest : public TestWithParam<RestartParam>
+{
+};
+
+// UDP の 1 対 1 の 7 種別で、相手が FIN を送らずに再起動したら、切断と接続を 1 回ずつ通知してから、新しいセッションのデータを通知することの確認 (AC-32)
+// potr-req: id=POTR-SESSION-FUNC-015; uuid=3d7b9845-64bf-4c14-8b65-f02690a45960
+TEST_P(threadRecvDispatchRestartTest, notifies_restart_before_new_session_data)
+{
+    // Arrange
+    const RestartParam &param = GetParam();
+    const bool is_bidir = (param.type == POTR_TYPE_UNICAST_BIDIR);
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    static std::string events;
+    potr_context ctx = {};
+    thread_recv_slot slot = {};
+    uint8_t fragments[64] = {};
+    int alive_before_ping = -1;
+    int wants_ping = 0;
+    events.clear();
+    ctx.role = POTR_ROLE_RECEIVER;
+    ctx.service.type = param.type;
+    ctx.n_path = 1;
+    ctx.global.window_size = 8U;
+    ctx.global.max_payload = 64U;
+    ctx.global.max_message_size = sizeof(fragments);
+    ctx.reorder_wait = cplat_timespan{1, 0};
+    ctx.frag_buf = fragments;
+    ctx.callback = [](int64_t, potr_peer_id, potr_event event, const void *body, size_t body_size)
+    {
+        if (event == POTR_EVENT_DATA)
+        {
+            events += std::string(static_cast<const char *>(body), body_size) + " ";
+        }
+        else if (event == POTR_EVENT_CONNECTED)
+        {
+            events += "C ";
+        }
+        else if (event == POTR_EVENT_DISCONNECTED)
+        {
+            events += "D ";
+        }
+    };
+    // [状態] - potr_internal_flow_control_admit() から POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_flow_control_admit(_, _, _, _, _)).WillByDefault(Return(POTR_OK));
+    thread_recv_slot_init_ctx(&slot, &ctx);
+    // [状態確認] - potr_internal_callback_mutex_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_callback_mutex_init(&ctx));
+    // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.recv_window, 0U, 8U, 64U));
+    // [状態確認] - potr_internal_notify_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_notify_start(&ctx));
+    if (is_bidir)
+    {
+        (void)dispatchSessionPing(&slot, 7U, 5U, POTR_PING_STATE_NORMAL);
+    }
+    (void)dispatchSessionData(&slot, 7U, 5U,
+                              "a"); // [状態] - セッション 7 で接続し、通番 5 の "a" を受け取った状態にする。
+    if (param.scenario == RestartScenario::Disconnected)
+    {
+        (void)thread_recv_set_all_path_ping_states(ctx.path_ping_state, POTR_MAX_PATH, POTR_PING_STATE_ABNORMAL);
+        thread_recv_disconnect_service_all_paths(&ctx); // [状態] - 切断を通知した状態にする。
+    }
+    else
+    {
+        (void)dispatchSessionData(&slot, 7U, 7U, "x"); // [状態] - 通番 6 が欠けたまま、通番 7 の "x" を待たせる。
+    }
+
+    // Pre-Assert
+
+    // Act
+    if (is_bidir && param.scenario != RestartScenario::DataFirst)
+    {
+        // [手順] - より新しいセッション 8 の、経路の受信状態が不定の PING を渡す。
+        wants_ping = dispatchSessionPing(&slot, 8U, 0U, POTR_PING_STATE_UNDEFINED);
+        alive_before_ping = cplat_atomic_load_i32(&ctx.health_alive, CPLAT_MEMORY_ORDER_ACQUIRE);
+        // [手順] - 双方向の到達を示す、経路の受信状態が正常の PING を渡す。
+        (void)dispatchSessionPing(&slot, 8U, 0U, POTR_PING_STATE_NORMAL);
+        (void)dispatchSessionData(&slot, 8U, 0U, "b"); // [手順] - セッション 8 の通番 0 の "b" を渡す。
+    }
+    else
+    {
+        wants_ping =
+            dispatchSessionData(&slot, 8U, 0U, "b"); // [手順] - より新しいセッション 8 の通番 0 の "b" を渡す。
+    }
+    (void)dispatchSessionData(&slot, 8U, 1U, "c"); // [手順] - セッション 8 の通番 1 の "c" を渡す。
+    (void)dispatchSessionData(&slot, 7U, 6U, "y"); // [手順] - 前のセッション 7 の、遅れて届いた通番 6 の "y" を渡す。
+    potr_internal_notify_stop(&ctx);               // [手順] - 登録済みの通知の配送を待つ。
+
+    // Assert
+    EXPECT_EQ(param.expected, events); // [確認_正常系] - 通知の列が param.expected と一致すること。
+    // [確認_正常系] - 割り込みの PING の要求が、双方向の種別だけで 1 であること。(到達の確認を早く終えるための要求)
+    EXPECT_EQ(is_bidir ? 1 : 0, wants_ping);
+    if (is_bidir && param.scenario != RestartScenario::DataFirst)
+    {
+        EXPECT_EQ(0, alive_before_ping); // [確認_正常系] - 双方向の到達を確かめるまで、接続にならないこと。
+    }
+
+    // Cleanup
+    potr_internal_window_dispose(&ctx.recv_window);
+    potr_internal_callback_mutex_dispose(&ctx);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Types, threadRecvDispatchRestartTest,
+    Values(
+        RestartParam{"unicast", POTR_TYPE_UNICAST, RestartScenario::Connected, "C a D C b c "},
+        RestartParam{"multicast", POTR_TYPE_MULTICAST, RestartScenario::Connected, "C a D C b c "},
+        RestartParam{"broadcast", POTR_TYPE_BROADCAST, RestartScenario::Connected, "C a D C b c "},
+        RestartParam{"unicast_raw", POTR_TYPE_UNICAST_RAW, RestartScenario::Connected, "C a D C x D C b c "},
+        RestartParam{"multicast_raw", POTR_TYPE_MULTICAST_RAW, RestartScenario::Connected, "C a D C x D C b c "},
+        RestartParam{"broadcast_raw", POTR_TYPE_BROADCAST_RAW, RestartScenario::Connected, "C a D C x D C b c "},
+        RestartParam{"unicast_bidir", POTR_TYPE_UNICAST_BIDIR, RestartScenario::Connected, "C a D C b c "},
+        RestartParam{"unicast_bidir_data_first", POTR_TYPE_UNICAST_BIDIR, RestartScenario::DataFirst, "C a D C b c "},
+        RestartParam{"unicast_disconnected", POTR_TYPE_UNICAST, RestartScenario::Disconnected, "C a D C b c "},
+        RestartParam{"multicast_disconnected", POTR_TYPE_MULTICAST, RestartScenario::Disconnected, "C a D C b c "},
+        RestartParam{"broadcast_disconnected", POTR_TYPE_BROADCAST, RestartScenario::Disconnected, "C a D C b c "},
+        RestartParam{"unicast_raw_disconnected", POTR_TYPE_UNICAST_RAW, RestartScenario::Disconnected, "C a D C b c "},
+        RestartParam{"multicast_raw_disconnected", POTR_TYPE_MULTICAST_RAW, RestartScenario::Disconnected,
+                     "C a D C b c "},
+        RestartParam{"broadcast_raw_disconnected", POTR_TYPE_BROADCAST_RAW, RestartScenario::Disconnected,
+                     "C a D C b c "},
+        RestartParam{"unicast_bidir_disconnected", POTR_TYPE_UNICAST_BIDIR, RestartScenario::Disconnected,
+                     "C a D C b c "}),
+    [](const TestParamInfo<RestartParam> &param_info) { return std::string(param_info.param.name); });

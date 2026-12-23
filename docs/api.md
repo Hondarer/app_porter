@@ -53,7 +53,7 @@ Table: potr_service_send の戻り値一覧
 |---|---|
 | `POTR_OK` | 送信キューへの追加成功 |
 | `POTR_ERR_INVALID_ARGUMENT` | ハンドル、データ、サイズ、`peer_id`、または `results` が不正。N:1 モードの `POTR_PEER_NA`、片方向で `POTR_PEER_NA` と `POTR_PEER_ALL` 以外の `peer_id`、`capacity` が 1 以上で `items` が `NULL` の `results` が該当 |
-| `POTR_ERR_DISCONNECTED` | 論理 CONNECTED 前または切断中。`unicast_bidir`、`unicast_bidir_n1` の未接続 peer、`POTR_PEER_ALL` で接続済み peer 0 件、`tcp` / `tcp_bidir` の CONNECTED 前または全 path 切断中が該当。ブロッキング送信では、登録の後に、`tcp` / `tcp_bidir` のどの path にも書き込めなかった場合、`unicast_bidir_n1` と `unicast_raw_group` で宛先の peer へ送れる経路がない場合、送出の前に宛先の peer を切断した場合も該当 |
+| `POTR_ERR_DISCONNECTED` | 論理 CONNECTED 前または切断中。`unicast_bidir`、`unicast_bidir_n1` の未接続 peer、`POTR_PEER_ALL` で接続済み peer 0 件、`tcp` / `tcp_bidir` の CONNECTED 前または全 path 切断中が該当。ブロッキング送信では、登録の後に、`tcp` / `tcp_bidir` のどの path にも書き込めなかった場合、`unicast_bidir`、`unicast_bidir_n1`、`unicast_raw_group` で宛先へ送れる経路がない場合、送出の前に宛先の peer を切断した場合も該当 |
 | `POTR_ERR_NOT_FOUND` | N:1 モードで指定した peer が存在しない |
 | `POTR_ERR_FULL` | `POTR_SEND_BLOCKING` を指定しない送信で、送信キューにメッセージの全断片を登録できる空きがない。N:1 モードでは、宛先の peer がフロー制御で抑制中 (抑制の要求を受けている、または受けた送出上限に達している) の場合も該当 |
 | `POTR_ERR_OUT_OF_MEMORY` | `POTR_PEER_ALL` の送信先一覧・圧縮・抑制中の peer 宛ての保留に使う一時領域の確保失敗、または通知継続不能 |
@@ -297,7 +297,7 @@ Table: 登録した後に送出できなかった場合の、ブロッキング�
 | 状況 | 戻り値 |
 |---|---|
 | TCP でどの path にも書き込めない (書き込めなかった path は切断して再接続する) | `POTR_ERR_DISCONNECTED` |
-| `unicast_bidir_n1` で、宛先の peer へ送れる経路グループがない | `POTR_ERR_DISCONNECTED` |
+| `unicast_bidir` と `unicast_bidir_n1` で、宛先へ送れる経路グループがない (`unicast_bidir` で、相手の再起動を通知してから再び接続するまでの間を含む) | `POTR_ERR_DISCONNECTED` |
 | `unicast_raw_group` で、宛先の peer へ送る経路が 1 つも開いていない、または証明書方式の鍵が失われた | `POTR_ERR_DISCONNECTED` |
 | 送出の前に、宛先の peer を切断した、または宛先の peer 宛ての未送信のデータを捨てた | `POTR_ERR_DISCONNECTED` |
 | パケットを組み立てられない、または暗号化できない | その原因の結果コード |

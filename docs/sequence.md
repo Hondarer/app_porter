@@ -9,6 +9,7 @@ API の契約は [API ガイド](api.md)、処理を担当する実装は [ア�
 - [サービス開始 (受信者)](sequence-lifecycle.md#サービス開始-受信者)
 - [サービス終了 (potr_service_close)](sequence-lifecycle.md#サービス終了-potr_service_close)
 - [補足: 接続状態の遷移](sequence-lifecycle.md#補足-接続状態の遷移)
+- [相手の再起動](sequence-lifecycle.md#相手の再起動)
 
 ## UDP のデータ転送と再送
 

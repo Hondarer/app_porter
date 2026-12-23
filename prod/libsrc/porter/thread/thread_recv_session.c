@@ -29,6 +29,8 @@
 #include "thread_recv_session.h"
 #include "thread_recv_window.h"
 
+static void slot_forget_sender_paths(thread_recv_slot *slot);
+static void slot_notify_restart(thread_recv_slot *slot);
 static void slot_clear_pending_data(thread_recv_slot *slot);
 static void slot_forget_flow_control(thread_recv_slot *slot);
 
@@ -66,6 +68,7 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
         potr_internal_recv_gap_clear(slot->recv_gap);
         slot_clear_pending_data(slot);
         slot_forget_flow_control(slot);
+        slot_forget_sender_paths(slot);
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
                    "recv[service_id=%" PRId64 "]: new session (first contact), new_id=%u seq=%u",
                    ctx->service.service_id, pkt->session_id, (unsigned)pkt->seq_num);
@@ -129,8 +132,9 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
         }
     }
 
-    /* 前のセッションで待たせていた受信済みのデータを、状態を替える前に渡し終える。 */
+    /* 前のセッションで待たせていた受信済みのデータと、相手の再起動による切断を、状態を替える前に通知し終える。 */
     thread_recv_window_release_held(slot);
+    slot_notify_restart(slot);
 
     /*
      * 新セッション採用: スロットを更新し、ウィンドウおよびリオーダー状態をリセットする。
@@ -148,6 +152,7 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
     potr_internal_recv_gap_clear(slot->recv_gap);
     slot_clear_pending_data(slot);
     slot_forget_flow_control(slot);
+    slot_forget_sender_paths(slot);
 
     /*
      * サービスまたはピアを作る時点で同じ window_size と max_payload で確保したウィンドウの状態をリセットするだけで
@@ -371,6 +376,44 @@ void thread_recv_learn_sender_path(thread_recv_slot *slot, int path_idx, const c
             slot->dest_addr[path_idx].port = sender->port;
         }
     }
+}
+
+/*
+ * UDP の 1:1 で、前のセッションから学習した送信元と受信の時刻を、全経路で忘れる。
+ * 相手の再起動では送信元のポートが変わりうるため、宛先を残すと、新しいセッションの相手へ PING が届かず、
+ * 接続を確かめられない。続く受信の処理が、受信した経路から学習し直す。
+ */
+static void slot_forget_sender_paths(thread_recv_slot *slot)
+{
+    int i;
+
+    if (slot->peer != NULL || is_tcp_type(slot->ctx->service.type))
+    {
+        return;
+    }
+
+    for (i = 0; i < slot->ctx->n_path; i++)
+    {
+        potr_internal_forget_sender_path(slot->ctx, i);
+    }
+}
+
+/*
+ * UDP の 1:1 で、より新しいセッションの採用 (相手の再起動) を切断として通知し、経路の受信状態を不定へ戻す。
+ * 接続は、続く有効な受信が、種別ごとの条件で通知する。すでに切断を通知している場合は、何も通知しない。
+ * TCP は接続が切れることで相手の再起動を通知し、N:1 はセッションごとに別のピアとするため、対象としない。
+ */
+static void slot_notify_restart(thread_recv_slot *slot)
+{
+    if (slot->peer != NULL || is_tcp_type(slot->ctx->service.type))
+    {
+        return;
+    }
+
+    /* 割り込みの PING は、続く受信の処理が経路の受信状態を更新した時点で要求するため、戻り値は明示的に破棄する。 */
+    (void)thread_recv_set_all_path_ping_states(slot->path_ping_state, POTR_MAX_PATH, POTR_PING_STATE_UNDEFINED);
+    memset(slot->remote_path_ping_state, 0, POTR_MAX_PATH);
+    thread_recv_disconnect_service_all_paths(slot->ctx);
 }
 
 /* 保留中の FIN と、前の UDP セッションで結合中だった断片を破棄する。 */

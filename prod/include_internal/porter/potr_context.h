@@ -1413,6 +1413,36 @@ static inline int potr_internal_flow_control_peers_idle(const potr_context *ctx)
 }
 
 /**
+ *  @brief          UDP の 1:1 で、経路の送信元として学習した情報と、最終受信時刻を忘れます。
+ *  @param[in,out]  ctx       セッション コンテキスト。NULL は許可しません。
+ *  @param[in]      path_idx  対象の経路番号 (0 〜 n_path-1)。
+ *  @note           UNICAST_BIDIR の RECEIVER では、PING と DATA の宛先のうち、動的に学習したアドレスとポートだけを
+ *                  未設定へ戻し、次の受信で学習し直せるようにします。
+ *                  SENDER の宛先と、設定で固定した送信元 (src_addr、src_port) は変えません。
+ *                  受信スレッドから呼びます。
+ */
+static inline void potr_internal_forget_sender_path(potr_context *ctx, int path_idx)
+{
+    ctx->peer_port[path_idx] = 0;
+    potr_internal_optional_monotonic_time_clear(&ctx->path_last_recv_at[path_idx]);
+
+    if (!type_learns_udp_destination(ctx->service.type, ctx->role))
+    {
+        return;
+    }
+
+    if (ctx->service.src_addr[0][0] == '\0')
+    {
+        ctx->dest_addr[path_idx].address = 0;
+    }
+
+    if (ctx->service.src_port == 0)
+    {
+        ctx->dest_addr[path_idx].port = 0;
+    }
+}
+
+/**
  *  @brief          送信ウィンドウに控えとして保持する、パケットごとのペイロードの最大長を返します。
  *  @param[in]      ctx     セッション コンテキスト。通信種別と全体設定を参照します。
  *  @return         再送する通信種別では max_payload、再送しない RAW の通信種別では 0 を返します。

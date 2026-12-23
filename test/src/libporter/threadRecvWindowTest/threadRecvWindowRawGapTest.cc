@@ -484,7 +484,7 @@ class threadRecvWindowRawGapOnewayTest : public threadRecvWindowRawGapTest, publ
 {
 };
 
-// 片方向の RAW の 3 種で、より新しいセッションを採用する前に、待たせていた DATA を渡し終えることの確認 (AC-10)
+// 片方向の RAW の 3 種で、より新しいセッションを採用する前に、待たせていた DATA を渡し終え、切断を通知することの確認 (AC-10、AC-32)
 // [サブ手順参照 名前=threadRecvWindowRawTest.SetUp]
 TEST_P(threadRecvWindowRawGapOnewayTest, held_data_is_delivered_before_new_session)
 {
@@ -500,8 +500,8 @@ TEST_P(threadRecvWindowRawGapOnewayTest, held_data_is_delivered_before_new_sessi
     std::string actual = run({data(12), data(13), fin(15), {Op::NewSession, 1, 0}, wait(50)}, false);
 
     // Assert
-    // [確認_正常系] - 途中と末尾の欠落の位置の通知と、待たせていた DATA の後に、新しいセッションの DATA を渡すこと。
-    EXPECT_EQ("D C 12 13 D C n1 |", actual);
+    // [確認_正常系] - 途中と末尾の欠落の位置の通知と、待たせていた DATA の後に、相手の再起動の切断と接続を通知し、新しいセッションの DATA を渡すこと。
+    EXPECT_EQ("D C 12 13 D C D C n1 |", actual);
     EXPECT_EQ(0, ctx.pending_fin); // [確認_正常系] - 前のセッションの FIN の保留が残らないこと。
 }
 // [サブ手順参照 名前=threadRecvWindowRawGapTest.TearDown]

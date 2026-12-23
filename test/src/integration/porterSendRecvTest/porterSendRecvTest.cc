@@ -1404,6 +1404,105 @@ TEST_F(porterSendRecvTest, bidir_echo)
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
 
+namespace
+{
+
+/** unicast_bidir の相手が終わる方法です。 */
+struct BidirRestartParam
+{
+    const char *name;
+    int sends_fin; /**< FIN を送って閉じるなら 1、送らずに強制終了するなら 0。 */
+    int _pad;      /**< 8 [byte] アラインメント用の明示パディングです。 */
+};
+
+void PrintTo(const BidirRestartParam &, ostream *);
+void PrintTo(const BidirRestartParam &p, ostream *os)
+{
+    *os << "name: \"" << p.name << "\", sends_fin: " << p.sends_fin;
+}
+
+} // namespace
+
+class porterSendRecvBidirRestartTest : public porterSendRecvTest, public WithParamInterface<BidirRestartParam>
+{
+};
+
+// unicast_bidir の相手が、別のポートで起動し直したら、監視の期限を待たずに切断と接続を 1 回ずつ通知し、両方向の送信が再開することの確認 (AC-32)
+// [サブ手順参照 名前=porterSendRecvTest.SetUp]
+TEST_P(porterSendRecvBidirRestartTest, notifies_restart_and_resumes_both_directions)
+{
+    // Arrange
+    PorterConfigBuilder cfg;
+    // [状態] - PING の間隔が 1 秒、監視の期限が 60 秒の unicast_bidir サービスを、払い出したポートで定義する。
+    string config_path =
+        cfg.setUdpHealthInterval("1s").setUdpHealthTimeout("60s").addUnicastBidirService(21, test_ports[0]).build();
+
+    // [状態] - RECIEVER を起動する。
+    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "21"}, makeOpts());
+    ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
+    // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態確認] - waitForChildOutput() の戻り値が成功であること。
+    ASSERT_TRUE(waitForChildOutput(recv_h_, "受信待機中", 5000));
+    send_h_ = startProcessAsync(send_path, {"sender", config_path, "21"}, makeOpts()); // [状態] - SENDER を起動する。
+    ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
+    // [状態] - RECIEVER が "接続確立" を出力するまで待機する。
+    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(tryWaitForOutput(recv_h_, "接続確立", 5000));
+    // [状態] - SENDER が "接続確立" を出力するまで待機する。
+    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(tryWaitForOutput(send_h_, "接続確立", 5000));
+
+    // Pre-Assert
+
+    // Act
+    if (GetParam().sends_fin != 0)
+    {
+        // [手順] - SENDER に "exit" を入力し、FIN を送って閉じさせる。
+        // [状態確認] - writeLineStdin() の戻り値が true であること。
+        ASSERT_TRUE(writeLineStdin(send_h_, "exit"));
+    }
+    else
+    {
+        killProcess(send_h_); // [手順] - FIN を送らせずに SENDER を強制終了する。
+    }
+    waitForExit(send_h_, 5000); // [手順] - SENDER が終了するまで待機する。
+    send_h_ = startProcessAsync(send_path, {"sender", config_path, "21"}, makeOpts()); // [手順] - SENDER を起動し直す。
+    ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
+    // [手順] - 起動し直した SENDER が "接続確立" を出力するまで待機する。
+    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(tryWaitForOutput(send_h_, "接続確立", 5000));
+    // [手順] - RECIEVER が 2 回目の "接続確立" を出力するまで、最長 5 秒待機する。
+    for (int i = 0; i < 100 && count_occurrences(getStdout(recv_h_), "接続確立") < 2U; i++)
+    {
+        sleep_ms(50);
+    }
+    // [手順] - 起動し直した SENDER から "to-receiver" を、RECIEVER から "to-sender" を送信する。
+    // [状態確認] - writeLineStdin() の戻り値が true であること。
+    ASSERT_TRUE(writeLineStdin(send_h_, "send to-receiver"));
+    // [状態確認] - writeLineStdin() の戻り値が true であること。
+    ASSERT_TRUE(writeLineStdin(recv_h_, "send to-sender"));
+    // [手順] - それぞれの相手が受信を出力するまで待機する。
+    bool actual_ret_to_receiver = tryWaitForOutput(recv_h_, "to-receiver", 5000);
+    bool actual_ret_to_sender = tryWaitForOutput(send_h_, "to-sender", 5000);
+    interruptProcess(recv_h_);  // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力する。
+    waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
+
+    // Assert
+    EXPECT_TRUE(actual_ret_to_receiver); // [確認_正常系] - RECIEVER が "to-receiver" を受信すること。
+    EXPECT_TRUE(actual_ret_to_sender);   // [確認_正常系] - SENDER が "to-sender" を受信すること。
+    string recv_out = getStdout(recv_h_);
+    // [確認_正常系] - RECIEVER の "切断検知" を数えた count_occurrences() の戻り値が 1 であること。(監視の期限より前に、1 回だけ通知することの確認)
+    EXPECT_EQ((size_t)1, count_occurrences(recv_out, "切断検知"));
+    // [確認_正常系] - RECIEVER の "接続確立" を数えた count_occurrences() の戻り値が 2 であること。
+    EXPECT_EQ((size_t)2, count_occurrences(recv_out, "接続確立"));
+}
+// [サブ手順参照 名前=porterSendRecvTest.TearDown]
+
+INSTANTIATE_TEST_SUITE_P(Endings, porterSendRecvBidirRestartTest,
+                         Values(BidirRestartParam{"killed", 0, 0}, BidirRestartParam{"closed", 1, 0}),
+                         [](const TestParamInfo<BidirRestartParam> &param_info)
+                         { return string(param_info.param.name); });
+
 // 暗号化有効時、平文の UDP DATA パケットが破棄され暗号化メッセージのみ配信されることの確認
 // [サブ手順参照 名前=porterSendRecvTest.SetUp]
 TEST_F(porterSendRecvTest, encrypted_unicast_drops_plain_udp_packet)

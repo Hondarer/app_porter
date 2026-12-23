@@ -202,8 +202,20 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
 
         {
             int peer_was_present = (slot->peer != NULL);
+            int restart_state_changed = 0;
+
+            if (adopted_new_session != 0 && was_known != 0 && ctx->service.type == POTR_TYPE_UNICAST_BIDIR)
+            {
+                /*
+                 * 再起動した相手が DATA を送れるのは、新しいセッションで自分の PING を受け取って接続した後だけである。
+                 * DATA が相手の PING より先に届いた場合も、この経路の往復の疎通を確かめられたため、
+                 * PING を受けた場合と同じ受信状態にする。PING を待つと、この DATA を接続の前のものとして捨ててしまう。
+                 */
+                restart_state_changed = thread_recv_update_path_health(slot, path_idx);
+            }
 
             state_changed = thread_recv_window_accept_outer(slot, pkt, path_idx);
+            state_changed |= restart_state_changed;
 
             if (peer_was_present != 0 && slot->peer == NULL)
             {
