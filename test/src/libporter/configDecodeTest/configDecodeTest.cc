@@ -447,6 +447,49 @@ TEST(configDecodeTest, rejectsZeroTimeoutAndGroupFailbackValues)
     EXPECT_TRUE(has_issue(service_cap, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/services/1001/group_failback"));
 }
 
+// 設定ファイルで、GROUP の監視の期限が間隔以下の設定を拒否することの確認 (AC-03)
+TEST(configDecodeTest, rejectsGroupHealthTimeoutNotLongerThanInterval)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    const std::string head = "{\"services\":{\"1001\":{\"type\":\"unicast_raw_group\",\"port\":5001,"
+                             "\"members\":{\"1\":{\"addr1\":\"127.0.1.1\"},\"2\":{\"addr1\":\"127.0.1.2\"}},"
+                             "\"health_interval\":\"3s\",\"health_timeout\":\"";
+    cJSON *equal_root = parse_jsonc(head + "3s\"}}}");
+    cJSON *longer_root = parse_jsonc(head + "3.001s\"}}}");
+    ASSERT_NE(nullptr, equal_root);  // [状態確認] - equal_root が nullptr 以外であること。
+    ASSERT_NE(nullptr, longer_root); // [状態確認] - longer_root が nullptr 以外であること。
+    decode_capture equal_cap;
+    decode_capture longer_cap;
+    potr_internal_config_reporter equal_reporter = {};
+    potr_internal_config_reporter longer_reporter = {};
+    potr_internal_config_reporter_init(&equal_reporter, "equal.jsonc", on_decode_issue, &equal_cap, 0);
+    potr_internal_config_reporter_init(&longer_reporter, "longer.jsonc", on_decode_issue, &longer_cap, 0);
+    // [状態] - 間隔 3s に対し、期限が 3s と 3.001s の unicast_raw_group の設定を用意する。
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 期限が 3s の設定で potr_internal_config_decode_validate_all() を呼び出す。
+    int equal_ret = potr_internal_config_decode_validate_all(equal_root, POTR_CONFIG_ROLE_ALL, nullptr, nullptr,
+                                                             &equal_cap, &equal_reporter);
+    // [手順] - 期限が 3.001s の設定で potr_internal_config_decode_validate_all() を呼び出す。
+    int longer_ret = potr_internal_config_decode_validate_all(longer_root, POTR_CONFIG_ROLE_ALL, nullptr, nullptr,
+                                                              &longer_cap, &longer_reporter);
+    cjson_app_cJSON_Delete(equal_root);
+    cjson_app_cJSON_Delete(longer_root);
+
+    // Assert
+    // [確認_異常系] - 期限が 3s の potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, equal_ret);
+    // [確認_異常系] - equal_cap、POTR_CONFIG_ISSUE_CONSTRAINT、"/services/1001/health_timeout" を指定した has_issue() の戻り値が true であること。
+    EXPECT_TRUE(has_issue(equal_cap, POTR_CONFIG_ISSUE_CONSTRAINT, "/services/1001/health_timeout"));
+    // [確認_正常系] - 期限が 3.001s の potr_internal_config_decode_validate_all() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, longer_ret);
+    // [確認_正常系] - longer_cap.issues.empty() の戻り値が true であること。
+    EXPECT_TRUE(longer_cap.issues.empty());
+}
+
 // TCP health timeout が INT_MAX [ms] を超えても JSON 設定から読み込めることの確認
 TEST(configDecodeTest, acceptsTcpHealthTimeoutAboveIntMaxMilliseconds)
 {

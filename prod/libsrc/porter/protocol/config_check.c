@@ -26,6 +26,9 @@ static int has_src_err(const potr_internal_config_field_errors *errors, size_t i
 static int has_dst_err(const potr_internal_config_field_errors *errors, size_t idx);
 static int has_pg_err(const potr_internal_config_field_errors *errors, size_t idx);
 static int has_explicit_pg(const potr_internal_config_field_errors *errors, size_t idx);
+static int group_health_timeout_too_short(potr_type type, const potr_time_setting *health_interval,
+                                          const potr_time_setting *health_timeout,
+                                          const potr_internal_config_field_errors *errors);
 static int report_field_issue(potr_internal_config_reporter *reporter, potr_config_issue_kind kind, int has_service_id,
                               int64_t service_id, const char *base_path, const char *field_name, const char *message,
                               const char *expected);
@@ -556,6 +559,19 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
             }
         }
 
+        if (group_health_timeout_too_short(service->type, &eff_health_interval, &eff_health_timeout, errors) != 0)
+        {
+            found_err = 1;
+
+            if (report_field_issue(reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id, base_path,
+                                   "health_timeout",
+                                   "effective health_timeout must exceed effective health_interval for GROUP service",
+                                   "health_interval < health_timeout") != POTR_OK)
+            {
+                return POTR_ERR_OUT_OF_MEMORY;
+            }
+        }
+
         if (has_s_err(errors, POTR_CONFIG_SFIELD_PORT) == 0 && service->port == 0U)
         {
             found_err = 1;
@@ -794,6 +810,45 @@ static int has_pg_err(const potr_internal_config_field_errors *errors, size_t id
 static int has_explicit_pg(const potr_internal_config_field_errors *errors, size_t idx)
 {
     return (errors != NULL && (errors->has_path_group_bitmask & ((uint8_t)1U << idx)) != 0U) ? 1 : 0;
+}
+
+/*
+ * GROUP の監視の期限が監視の間隔以下なら 1、それ以外は 0 を返す。
+ * 期限が間隔以下では、次の PING が届く前に期限が切れ、周期ごとに切断と接続を繰り返すためである。
+ * 正の時間幅でない値と、別の検査で誤りを報告済みの項目は比べない。
+ */
+static int group_health_timeout_too_short(potr_type type, const potr_time_setting *health_interval,
+                                          const potr_time_setting *health_timeout,
+                                          const potr_internal_config_field_errors *errors)
+{
+    unsigned int global_interval_field = (unsigned int)POTR_CONFIG_GFIELD_UDP_HEALTH_INTERVAL;
+    unsigned int global_timeout_field = (unsigned int)POTR_CONFIG_GFIELD_UDP_HEALTH_TIMEOUT;
+    int order = 0;
+
+    if (is_tcp_type(type))
+    {
+        global_interval_field = (unsigned int)POTR_CONFIG_GFIELD_TCP_HEALTH_INTERVAL;
+        global_timeout_field = (unsigned int)POTR_CONFIG_GFIELD_TCP_HEALTH_TIMEOUT;
+    }
+
+    if (has_s_err(errors, POTR_CONFIG_SFIELD_HEALTH_INTERVAL) || has_s_err(errors, POTR_CONFIG_SFIELD_HEALTH_TIMEOUT) ||
+        has_g_err(errors, global_interval_field) || has_g_err(errors, global_timeout_field))
+    {
+        return 0;
+    }
+
+    if (health_interval->control != POTR_TIME_CONTROL_VALUE || cplat_timespan_is_zero(health_interval->value) ||
+        health_timeout->control != POTR_TIME_CONTROL_VALUE || cplat_timespan_is_zero(health_timeout->value))
+    {
+        return 0;
+    }
+
+    if (cplat_timespan_compare(&health_timeout->value, &health_interval->value, &order) != CPLAT_OK)
+    {
+        return 0;
+    }
+
+    return (order <= 0) ? 1 : 0;
 }
 
 static int report_field_issue(potr_internal_config_reporter *reporter, potr_config_issue_kind kind, int has_service_id,

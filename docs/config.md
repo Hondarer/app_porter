@@ -428,7 +428,7 @@ Table: ヘルス チェック設定値とその効果
 | サービスの `health_interval = "disabled"` | そのサービスのヘルス チェック間隔を無効にし、グローバルの間隔を上書きします。参加者全員が送受信する構成では、実効値が正の時間幅でない場合は設定エラーです。 |
 | サービスの `health_timeout = "disabled"` | そのサービスのヘルス チェック タイムアウトを無効にし、グローバルのタイムアウトを上書きします。参加者全員が送受信する構成では、実効値が正の時間幅でない場合は設定エラーです。 |
 
-参加者全員が送受信する構成 (GROUP) では、`health_interval` と `health_timeout` の実効値の両方が正の時間幅であることが必要です。省略または `inherit` の場合は、UDP または TCP のグローバル設定を適用します。どちらかの実効値が `disabled`、または時間幅 0 の場合は、制約の設定エラー (`CONSTRAINT` / `POTR_ERR_INVALID_CONFIG`) です。片方向の通信種別では、無効化を指定できます。設定ファイルと構造体の直接指定で、同じ矛盾を検出します。公開している通信種別の名前に GROUP は含まれないため、この検査は GROUP の種別を設定が受け付けるようになってから適用されます。
+参加者全員が送受信する構成 (GROUP) では、`health_interval` と `health_timeout` の実効値の両方が正の時間幅であることと、`health_timeout` が `health_interval` より長いことが必要です。期限が間隔以下では、次の PING が届く前に期限が切れ、周期ごとに切断と接続を繰り返すためです。省略または `inherit` の場合は、UDP または TCP のグローバル設定を適用した実効値で検査します。どちらかの実効値が `disabled` または時間幅 0 の場合と、`health_timeout` が `health_interval` 以下の場合は、制約の設定エラー (`CONSTRAINT` / `POTR_ERR_INVALID_CONFIG`) です。片方向の通信種別では、無効化を指定でき、期限と間隔の大小は検査しません。設定ファイルと構造体の直接指定で、同じ矛盾を検出します。
 
 ## services の各サービス
 
@@ -448,7 +448,7 @@ Table: 全通信種別共通のサービス設定項目
 | `path_group1` 〜 `path_group8` | uint8 | 省略可 | 各経路の優先グループ番号 (1〜4、既定値 `1`)。番号が小さいほど優先度が高い。範囲外の値は設定エラー |
 | `group_failback` | 時間幅文字列 | 省略可 | `inherit` | 上位グループの回復を判定するまでの正の有限時間。`inherit` は実効 `health_timeout` と同じ値を使用します。`0s` は拒否します |
 | `health_interval` | 時間幅文字列 | 省略可 | `inherit` | グローバルの `udp_health_interval` または `tcp_health_interval` をサービス単位でオーバーライドします。正の有限値、`inherit`、`disabled` を指定できます。GROUP では実効値が正の時間幅であることが必要です |
-| `health_timeout`  | 時間幅文字列 | 省略可 | `inherit` | グローバルの `udp_health_timeout` または `tcp_health_timeout` をサービス単位でオーバーライドします。正の有限値、`inherit`、`disabled` を指定できます。`0s` は拒否します。GROUP では実効値が正の時間幅であることが必要です |
+| `health_timeout`  | 時間幅文字列 | 省略可 | `inherit` | グローバルの `udp_health_timeout` または `tcp_health_timeout` をサービス単位でオーバーライドします。正の有限値、`inherit`、`disabled` を指定できます。`0s` は拒否します。GROUP では実効値が正の時間幅で、`health_interval` の実効値より長いことが必要です |
 | `pack_wait` | 時間幅文字列 | 省略可 | `0s` | パッキング待機時間。`0s` で即時送信します |
 | `auth` | 文字列 | 省略可 | 認証・暗号方式。`"psk"` (既定値、事前共有鍵方式) または `"cert"` (証明書方式) |
 | `encrypt_key` | 文字列 | 省略可 | `auth = "psk"` 時の AES-256-GCM 事前共有鍵。以下の 2 形式を受け付けます:<br>**① hex 鍵**: 256 ビット (32 バイト) を 64 文字の 16 進数文字列 (`0-9`、`a-f`、`A-F`) で指定<br>**② パスフレーズ**: 64 文字のうち 1 文字でも 16 進数でない文字がある場合、および 64 文字以外の 1 文字以上の文字列はパスフレーズとして SHA-256 で 32 バイト鍵に変換します。省略時は暗号化なし、`auth = "cert"` では設定エラー |
@@ -510,7 +510,7 @@ Table: GROUP の名簿が設定エラーになる条件
 | メンバー ID が 0、ID が重複、経路のアドレスが 1 つもない、空の `cert_name` | 値の誤り (`INVALID_VALUE`)。名簿が不正 |
 | 同じ経路のアドレスや範囲が重なる | 設定エラーにしない |
 
-`health_interval` と `health_timeout` の実効値が正の時間幅でない場合の扱いは、「health_interval と health_timeout の関係」のとおりです。
+`health_interval` と `health_timeout` の実効値が正の時間幅でない場合と、`health_timeout` が `health_interval` 以下の場合の扱いは、「health_interval と health_timeout の関係」のとおりです。
 
 `unicast_raw_group` の運用上の補足:
 
@@ -1048,7 +1048,7 @@ Table: 主な設定エラーの条件一覧
 | 値域の誤り (`OUT_OF_RANGE`) | 型・項目・待機の時間の上下限外、`4294967295`、`src_addr` 等の 63 byte 超過、`src_addr9` 等の経路番号範囲外 |
 | 対象外項目 (`NOT_APPLICABLE`) | 通信種別または認証方式 (`auth`) と合わない項目 (`ca_file` なしの `crl_file` / `peer_names`、RAW の `path_groupN >= 2`)。GROUP 以外の 10 種への `port` / `members`。GROUP で 0 でない `dst_port` / `src_port` |
 | 必須項目不足 (`MISSING`) | `type`、`dst_port`、経路ごとの必須アドレス、`multicast_group`、証明書方式の必須ファイル/`peer_names` の欠如。GROUP の `port` が 0 |
-| 制約・役割依存 (`CONSTRAINT`) | `max_message_size < max_payload`、フロー制御の実効しきい値・周期・容量余裕、容量を指定した `multicast`/`broadcast` 受信側で実効 `health_interval` が正値でないこと、静的/動的 `unicast_bidir`、証明書方式片方向送信者の `src_port == 0`。GROUP で実効 `health_interval` または `health_timeout` が正の時間幅でないこと |
+| 制約・役割依存 (`CONSTRAINT`) | `max_message_size < max_payload`、フロー制御の実効しきい値・周期・容量余裕、容量を指定した `multicast`/`broadcast` 受信側で実効 `health_interval` が正値でないこと、静的/動的 `unicast_bidir`、証明書方式片方向送信者の `src_port == 0`。GROUP で実効 `health_interval` または `health_timeout` が正の時間幅でないこと、`health_timeout` が `health_interval` 以下であること |
 | 鍵導出失敗 (`KEY_DERIVATION`) | `encrypt_key` のパスフレーズからの鍵導出失敗 (鍵領域は消去し、値自体はトレースへ出しません) |
 | 認証ファイルの読み込み | ファイルを開けない・バッファリング設定失敗・`ferror()` が真の場合は `POTR_ERR_IO`、確保失敗またはエラー キュー内の `ERR_R_MALLOC_FAILURE` は `POTR_ERR_OUT_OF_MEMORY`、PEM 形式不正・空ファイル・暗号化秘密鍵・秘密鍵不一致は `POTR_ERR_INVALID_CONFIG`、未分類の OpenSSL 内部エラーは `POTR_ERR_UNKNOWN` |
 

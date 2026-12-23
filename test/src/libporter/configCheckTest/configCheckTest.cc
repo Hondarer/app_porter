@@ -746,3 +746,123 @@ INSTANTIATE_TEST_SUITE_P(
            FixedPeerLimitParam{"range_self_equal", 1, 4U, 3U, POTR_OK},
            FixedPeerLimitParam{"range_self_over", 1, 4U, 2U, POTR_ERR_INVALID_CONFIG}),
     [](const TestParamInfo<FixedPeerLimitParam> &param_info) { return std::string(param_info.param.name); });
+
+namespace
+{
+
+/** 監視の間隔と期限の大小の条件です。0 はグローバル設定を使うことを表します。 */
+struct HealthTimeoutOrderParam
+{
+    const char *name;
+    int64_t global_interval_ns;
+    int64_t global_timeout_ns;
+    int64_t service_interval_ns;
+    int64_t service_timeout_ns;
+    potr_type type;
+    int is_accepted; /**< 設定を受け付けるなら 1。 */
+};
+
+void PrintTo(const HealthTimeoutOrderParam &, std::ostream *);
+void PrintTo(const HealthTimeoutOrderParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", type: " << p.type << ", global_interval_ns: " << p.global_interval_ns
+        << ", global_timeout_ns: " << p.global_timeout_ns << ", service_interval_ns: " << p.service_interval_ns
+        << ", service_timeout_ns: " << p.service_timeout_ns << ", is_accepted: " << p.is_accepted;
+}
+
+void set_time_ns_or_inherit(potr_time_setting *setting, int64_t nanoseconds)
+{
+    setting->value.tv_sec = nanoseconds / INT64_C(1000000000);
+    setting->value.tv_nsec = nanoseconds % INT64_C(1000000000);
+    setting->control = POTR_TIME_CONTROL_VALUE;
+    setting->_pad = 0U;
+
+    if (nanoseconds == 0)
+    {
+        setting->control = POTR_TIME_CONTROL_INHERIT;
+    }
+}
+
+} // namespace
+
+class configCheckHealthTimeoutOrderTest : public TestWithParam<HealthTimeoutOrderParam>
+{
+};
+
+// 構造体の直接指定で、GROUP だけが監視の期限が間隔以下の設定を拒否することの確認 (AC-03)
+TEST_P(configCheckHealthTimeoutOrderTest, group_requires_timeout_longer_than_interval)
+{
+    // Arrange
+    const HealthTimeoutOrderParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    potr_global_config global = {};
+    potr_service_def service = {};
+    potr_member_def members[2] = {};
+    std::vector<check_issue> issues;
+    potr_internal_config_reporter reporter = {};
+    size_t expected_issue_count = 0U;
+    uint32_t self_member_id = 0U;
+    potr_role role = POTR_ROLE_SENDER;
+    int expected_ret = POTR_OK;
+
+    init_valid_unicast(&global, &service);
+    if (param.type == POTR_TYPE_UNICAST_RAW_GROUP)
+    {
+        potr_internal_config_service_init_defaults(&service, 1001);
+        service.type = POTR_TYPE_UNICAST_RAW_GROUP;
+        members[0].member_id = 1U;
+        members[0].addr[0] = "127.0.1.1";
+        members[1].member_id = 2U;
+        members[1].addr[0] = "127.0.1.2";
+        service.port = 5001U;
+        service.members = members;
+        service.member_count = 2U;
+        self_member_id = 1U;
+        role = POTR_ROLE_MEMBER;
+    }
+
+    set_time_ns_or_inherit(&global.udp_health_interval, param.global_interval_ns);
+    set_time_ns_or_inherit(&global.udp_health_timeout, param.global_timeout_ns);
+    set_time_ns_or_inherit(&service.health_interval, param.service_interval_ns);
+    set_time_ns_or_inherit(&service.health_timeout, param.service_timeout_ns);
+    potr_internal_config_reporter_init(&reporter, "(test)", collect_issue, &issues, 0);
+    // [状態] - param の種別のサービスに、param のグローバルとサービスの監視の間隔と期限を設定する。
+
+    if (param.is_accepted == 0)
+    {
+        expected_ret = POTR_ERR_INVALID_CONFIG;
+        expected_issue_count = 1U;
+    }
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - potr_internal_config_check_all() を呼び出す。
+    int ret = potr_internal_config_check_all(&global, &service, role, self_member_id, &reporter);
+
+    // Assert
+    // [確認_正常系] - potr_internal_config_check_all() の戻り値が expected_ret であること。
+    EXPECT_EQ(expected_ret, ret);
+    // [確認_正常系] - issues.size() の戻り値が expected_issue_count であること。
+    EXPECT_EQ(expected_issue_count, issues.size());
+    // [確認_正常系] - POTR_CONFIG_ISSUE_CONSTRAINT と "/health_timeout" を指定した has_issue_path() の戻り値が、param.is_accepted が 0 かどうかと一致すること。
+    EXPECT_EQ(param.is_accepted == 0, has_issue_path(issues, POTR_CONFIG_ISSUE_CONSTRAINT, "/health_timeout"));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Boundaries, configCheckHealthTimeoutOrderTest,
+    Values(HealthTimeoutOrderParam{"group_equal", INT64_C(3000000000), INT64_C(10000000000), INT64_C(3000000000),
+                                   INT64_C(3000000000), POTR_TYPE_UNICAST_RAW_GROUP, 0},
+           HealthTimeoutOrderParam{"group_shorter_by_1ns", INT64_C(3000000000), INT64_C(10000000000),
+                                   INT64_C(3000000000), INT64_C(2999999999), POTR_TYPE_UNICAST_RAW_GROUP, 0},
+           HealthTimeoutOrderParam{"group_longer_by_1ns", INT64_C(3000000000), INT64_C(10000000000),
+                                   INT64_C(3000000000), INT64_C(3000000001), POTR_TYPE_UNICAST_RAW_GROUP, 1},
+           HealthTimeoutOrderParam{"group_inherits_equal_global", INT64_C(3000000000), INT64_C(3000000000), 0, 0,
+                                   POTR_TYPE_UNICAST_RAW_GROUP, 0},
+           HealthTimeoutOrderParam{"group_service_interval_reaches_global_timeout", INT64_C(3000000000),
+                                   INT64_C(10000000000), INT64_C(10000000000), 0, POTR_TYPE_UNICAST_RAW_GROUP, 0},
+           HealthTimeoutOrderParam{"group_service_timeout_exceeds_global_interval", INT64_C(3000000000),
+                                   INT64_C(3000000000), 0, INT64_C(4000000000), POTR_TYPE_UNICAST_RAW_GROUP, 1},
+           HealthTimeoutOrderParam{"oneway_equal", INT64_C(3000000000), INT64_C(10000000000), INT64_C(3000000000),
+                                   INT64_C(3000000000), POTR_TYPE_UNICAST, 1}),
+    [](const TestParamInfo<HealthTimeoutOrderParam> &param_info) { return std::string(param_info.param.name); });
