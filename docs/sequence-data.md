@@ -77,7 +77,7 @@ Figure: 正常送受信 (ブロッキング)
 
 ## フラグメント化と結合
 
-送信データが `max_payload` を超える場合の分割・結合処理です。
+送信データが 1 パケットに収まらない場合の分割・結合処理です。
 
 ```mermaid
 sequenceDiagram
@@ -91,7 +91,7 @@ sequenceDiagram
     participant NQ as 通知キュー
     participant NT as 通知専用スレッド
 
-    SAPP->>Q: potr_service_send(handle, POTR_PEER_NA, data, size=max_payload×3, 0)<br>size が max_payload を超えるためフラグメント化
+    SAPP->>Q: potr_service_send(handle, POTR_PEER_NA, data, size=max_payload×3, 0)<br>1 パケットに収まらないためフラグメント化
 
     Q->>Q: フラグ MORE_FRAG のエレメント push (1/3)
     Q->>Q: フラグ MORE_FRAG, CONTINUATION のエレメント push (2/3)
@@ -116,6 +116,31 @@ sequenceDiagram
 ```
 
 Figure: フラグメント化と結合 (3 フラグメントの例)
+
+相手が 1 パケットで受け取れる大きさが自局の上限より小さい場合は、送信スレッドが、送信キューのエレメントを送る直前にさらに分けます。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Q as 送信キュー
+    participant ST as 送信スレッド
+    participant UDP as UDP
+    participant RRT as 受信スレッド<br>(相手)
+
+    RRT->>UDP: PING[max_receive_payload=1276]
+    UDP->>ST: 相手の値 1,276 を取り込む<br>(受信スレッドが記録)
+
+    Q->>ST: エレメント 1 (1,370 バイト、MORE_FRAG)
+    ST->>UDP: DATA[seq=10] 1,270 バイト (MORE_FRAG)
+    Q->>ST: エレメント 2 (1,370 バイト、MORE_FRAG, CONTINUATION)
+    ST->>UDP: DATA[seq=11] エレメント 1 の余り 100 バイト<br>+ エレメント 2 の先頭 1,164 バイト
+    Q->>ST: エレメント 3 (最終、CONTINUATION)
+    ST->>UDP: DATA[seq=12] エレメント 2 の余り 206 バイト<br>+ エレメント 3
+    UDP->>RRT: DATA[seq=10〜12] 受信
+    RRT->>RRT: 届いた順に結合
+```
+
+Figure: 相手に合わせて送る直前に分ける例 (自局の上限 1,376 バイト、相手の値 1,276 バイト、暗号化なし)
 
 先頭のフラグメントを受け取っていない状態で受け取った `CONTINUATION` のあるフラグメントは、破棄します。  
 途中から受信を始めた場合や、欠番と REJECT の後に、残った末尾だけを通知しないためです。詳細は [プロトコル](protocol.md#フラグメント化と結合) を参照してください。
@@ -312,6 +337,9 @@ sequenceDiagram
 ```
 
 Figure: REJECT による切断と復帰
+
+送信者は、要求された DATA が、受信者の受け取れる大きさを超える場合も、同じ手順で REJECT を返します。受信者の値を知る前に送った DATA が、大きすぎて届かなかった場合です。  
+送信者は NACK から受信者の値を知るため、復帰した後の DATA は、受信者が受け取れる大きさで届きます。
 
 ## RAW モード: 届かない通番を飛ばす (DATA)
 

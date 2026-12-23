@@ -660,7 +660,7 @@ int potr_internal_peer_ensure_recv_state(potr_context *ctx, potr_internal_peer_c
     }
 
     peer->frag_buf_size = 0U;
-    peer->frag_count = 0U;
+    peer->frag_packet_count = 0U;
     peer->frag_compressed = 0;
     peer->pending_fin = 0;
     peer->fin_target_seq = 0U;
@@ -698,7 +698,7 @@ void potr_internal_peer_release_recv_state(potr_internal_peer_context *peer)
     cplat_free(peer->frag_buf);
     peer->frag_buf = NULL;
     peer->frag_buf_size = 0U;
-    peer->frag_count = 0U;
+    peer->frag_packet_count = 0U;
     peer->frag_compressed = 0;
     peer->pending_fin = 0;
     peer->fin_target_seq = 0U;

@@ -57,7 +57,8 @@ typedef struct potr_internal_receiver
     int flow_last_stopping; /**< 前回の判定時点で止める状態だったか。除外中も活動中なら記録します。callback_mutex で保護。 */
     int flow_unexclude_pending;               /**< 除外を解く条件を満たし始めた時刻を記録中か (1: 記録中)。 */
     uint8_t flow_stall_accum_decay_remainder; /**< 1/9 [ns] 未満の積算端数 (0..8)。 */
-    uint8_t _pad[7];                          /**< パディング (構造体サイズを 8 [byte] の倍数に揃える)。 */
+    uint8_t _pad[3];                          /**< パディング (payload_limit を 4 [byte] 境界に揃える)。 */
+    uint32_t payload_limit; /**< この受信者が知らせた「自局の上限」[byte]。0 は不明。callback_mutex で保護。 */
 } potr_internal_receiver;
 
 /** 除外を解く条件 (受信報告の送出上限が次の通番より先にある状態) を維持する時間の倍率 (猶予時間の 10 倍)。 */

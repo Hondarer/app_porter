@@ -34,7 +34,7 @@ typedef struct thread_recv_slot
     potr_internal_peer_context *peer; /* N:1 のピア (1:1 モードでは NULL) */
     potr_peer_id peer_id;             /* コールバック用ピア識別子 (1:1 は POTR_PEER_NA) */
     int flow_overflow;           /* 通知キューの容量を超える DATA を破棄したか (1: 破棄した)。呼び出し元が切断する */
-    int _pad_flow_overflow;      /* 8 [byte] アラインメント用の明示パディングです。 */
+    int packet_has_fragment;     /* 処理中の DATA パケットを、結合中のメッセージのパケット数に数えたか (1: 数えた) */
     size_t packet_expanded_size; /* 処理中の DATA パケット 1 個の展開後の大きさの合計 [byte] */
     potr_internal_window *recv_window;
     potr_internal_window *send_window;   /* NACK 再送元 */
@@ -52,7 +52,7 @@ typedef struct thread_recv_slot
     uint32_t *fin_target_seq;
     uint8_t *frag_buf;
     size_t *frag_buf_size;
-    size_t *frag_count;
+    size_t *frag_packet_count;
     int *frag_compressed;
     cplat_atomic_i32 *health_alive;
     potr_internal_optional_monotonic_time *last_recv_at;
@@ -85,6 +85,7 @@ void thread_recv_slot_init_peer(thread_recv_slot *slot, potr_context *ctx, potr_
  * @param[in,out] slot 構成済みの受信状態ビュー。NULL は許可しません。
  * @param[in] elem 外側パケットから展開したエレメント。NULL は許可しません。
  * @note 呼び出し側は順序整列を済ませ、同じ受信状態と展開バッファーへの並行操作を避けます。
+ *       呼び出し側は、外側パケットごとに、最初のエレメントを渡す前に packet_expanded_size と packet_has_fragment を 0 にします。
  *       所有権は移動しません。コールバックのデータは呼び出し中だけ有効です。
  *       未接続、結合途中、展開失敗の場合は DATA を通知しません。
  *       通知キューの容量を超える場合は DATA を破棄して slot->flow_overflow を 1 にし、以後の DATA も破棄します。

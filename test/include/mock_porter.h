@@ -16,6 +16,7 @@ extern "C"
 #include <porter/infra/potr_tcp_control.h>
 #include <porter/protocol/packet.h>
 #include <porter/protocol/packet_seal.h>
+#include <porter/protocol/payload_limit.h>
 #include <porter/protocol/window.h>
 #include <porter/security/certificate.h>
 #include <porter/security/potr_auth.h>
@@ -84,6 +85,8 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_certificate_state_dispose")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_certificate_initialize")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_path_group_select")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_payload_limit_from_packet")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_payload_limit_observe")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_receiver_accept")
     #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_report_tick")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_peer_find_by_id")
@@ -548,6 +551,11 @@ class Mock_porter
 
     MOCK_METHOD(int, potr_internal_path_group_select,
                 (potr_context *, potr_internal_peer_context *, potr_internal_path_group_result *));
+    MOCK_METHOD(uint32_t, potr_internal_payload_limit_from_packet,
+                (const potr_internal_replay_window *window, const potr_packet *packet, const uint8_t *wire_header));
+    MOCK_METHOD(int, potr_internal_payload_limit_observe,
+                (cplat_atomic_u32 * limit, const potr_internal_replay_window *window, const potr_packet *packet,
+                 const uint8_t *wire_header));
     MOCK_METHOD(int, potr_internal_receiver_accept, (potr_context *, const potr_packet *, const uint8_t *));
     MOCK_METHOD(int, thread_recv_report_tick, (potr_context *, cplat_monotonic_time));
 

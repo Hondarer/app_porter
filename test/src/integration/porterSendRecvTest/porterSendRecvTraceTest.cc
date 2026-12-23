@@ -534,12 +534,18 @@ struct SmallReceiverParam
     const char *name;
     potr_type type;
     int is_bidir;
+    size_t expected_long_payload; /* 5,000 バイトのメッセージの、1 件目の DATA のペイロードの長さ [byte]。 */
+    size_t expected_long_packets; /* 5,000 バイトのメッセージの DATA の数の下限。 */
+    size_t expected_drop_payload; /* 1,000 バイトのメッセージの、1 件目の DATA のペイロードの長さ [byte]。 */
 };
 
 void PrintTo(const SmallReceiverParam &, std::ostream *);
 void PrintTo(const SmallReceiverParam &p, std::ostream *os)
 {
-    *os << "name: " << p.name << ", type: " << static_cast<int>(p.type);
+    *os << "name: " << p.name << ", type: " << static_cast<int>(p.type)
+        << ", expected_long_payload: " << p.expected_long_payload
+        << ", expected_long_packets: " << p.expected_long_packets
+        << ", expected_drop_payload: " << p.expected_drop_payload;
 }
 
 } // namespace
@@ -548,7 +554,7 @@ class porterSendRecvSmallReceiverTest : public porterSendRecvTraceTest, public W
 {
 };
 
-// max_payload が 512 の受信者が、max_payload が 1,376 の送信者のパケットをすべて受け取れることの確認
+// max_payload が 512 の受信者が、値を知る前の送信者の 1,376 バイトのパケットと、値を知った送信者の 512 バイトのパケットをすべて受け取れることの確認
 // potr-req: id=POTR-MESSAGE-FUNC-009; uuid=d9ac04ac-1bdb-4f15-8300-81daeeec9f5a
 TEST_P(porterSendRecvSmallReceiverTest, receiver_accepts_default_payload_of_peer)
 {
@@ -568,9 +574,12 @@ TEST_P(porterSendRecvSmallReceiverTest, receiver_accepts_default_payload_of_peer
     sender_global.max_payload = 1376;
     sender_global.max_message_size = 8192;
     sender_global.send_queue_depth = 16;
-    // [状態] - 双方向 UDP の接続の確認のため、PING を 100 [ms] ごとに送る設定にする。
-    sender_global.udp_health_interval = porter_test_time_setting_ms(100U);
-    sender_global.udp_health_timeout = porter_test_time_setting_ms(3000U);
+    if (param.is_bidir != 0)
+    {
+        // [状態] - 双方向の種別では、接続の確認のため、PING を 100 [ms] ごとに送る設定にする。
+        sender_global.udp_health_interval = porter_test_time_setting_ms(100U);
+        sender_global.udp_health_timeout = porter_test_time_setting_ms(3000U);
+    } // [状態] - 片方向の種別では PING を送らず、送信者が、受信者の値を知る前に DATA を送るようにする。
     potr_global_config receiver_global = sender_global;
     // [状態] - 送信者の max_payload を 1,376、受信者の max_payload を 512 にする。
     receiver_global.max_payload = 512;
@@ -597,7 +606,7 @@ TEST_P(porterSendRecvSmallReceiverTest, receiver_accepts_default_payload_of_peer
     // Pre-Assert
 
     // Act
-    // [手順] - 4 個のパケットに分かれる 5,000 バイトのメッセージを 1 回送る。
+    // [手順] - 5,000 バイトのメッセージを 1 回送る。
     int send_result =
         potr_service_send(sender, POTR_PEER_NA, message.data(), message.size(), POTR_SEND_BLOCKING, nullptr);
     bool delivered = wait_for([] { return s_receiver_data_count == 1; }); // [手順] - 受信側が受け取るまで待つ。
@@ -611,18 +620,21 @@ TEST_P(porterSendRecvSmallReceiverTest, receiver_accepts_default_payload_of_peer
     EXPECT_TRUE(delivered);                   // [確認_正常系] - 受信側がメッセージを受け取ること。
     EXPECT_EQ(message, s_receiver_last_data); // [確認_正常系] - 受信したデータが、送ったデータと一致すること。
     std::vector<packet_entry> received = select(read_packets(receiver_out), kRecv, POTR_FLAG_DATA);
-    EXPECT_EQ(4U, received.size()); // [確認_正常系] - 受信側の記録に、DATA の受信が 4 件あること。
-    EXPECT_TRUE(all_ok(received));  // [確認_正常系] - DATA の受信の結果が、すべて受け入れであること。
-    // [確認_正常系] - 1 件目の DATA のペイロードが 1,376 バイトであること。(受信者の max_payload を超えることの確認)
-    EXPECT_EQ(POTR_PACKET_HEADER_SIZE + 1376U, received.empty() ? 0U : received[0].wire_size);
+    // [確認_正常系] - 受信側の記録に、DATA の受信が param.expected_long_packets 件以上あること。
+    // (片方向の種別では、送る途中で送信者が受信者の値を知ると、残りが小さく分かれるため、件数が増える)
+    EXPECT_LE(param.expected_long_packets, received.size());
+    EXPECT_TRUE(all_ok(received)); // [確認_正常系] - DATA の受信の結果が、すべて受け入れであること。
+    // [確認_正常系] - 1 件目の DATA のペイロードが param.expected_long_payload であること。
+    // (値を知る前は受信者の max_payload を超え、知った後は受信者の max_payload と一致することの確認)
+    EXPECT_EQ(POTR_PACKET_HEADER_SIZE + param.expected_long_payload, received.empty() ? 0U : received[0].wire_size);
 }
 // [サブ手順参照 名前=porterSendRecvTraceTest.TearDown]
 
 INSTANTIATE_TEST_SUITE_P(Types, porterSendRecvSmallReceiverTest,
-                         Values(SmallReceiverParam{"unicast", POTR_TYPE_UNICAST, 0},
-                                SmallReceiverParam{"unicast_raw", POTR_TYPE_UNICAST_RAW, 0},
-                                SmallReceiverParam{"unicast_bidir", POTR_TYPE_UNICAST_BIDIR, 1},
-                                SmallReceiverParam{"tcp_bidir", POTR_TYPE_TCP_BIDIR, 1}),
+                         Values(SmallReceiverParam{"unicast", POTR_TYPE_UNICAST, 0, 1376U, 4U, 1006U},
+                                SmallReceiverParam{"unicast_raw", POTR_TYPE_UNICAST_RAW, 0, 1376U, 4U, 1006U},
+                                SmallReceiverParam{"unicast_bidir", POTR_TYPE_UNICAST_BIDIR, 1, 512U, 10U, 512U},
+                                SmallReceiverParam{"tcp_bidir", POTR_TYPE_TCP_BIDIR, 1, 512U, 10U, 512U}),
                          [](const TestParamInfo<SmallReceiverParam> &param_info)
                          { return std::string(param_info.param.name); });
 
@@ -694,7 +706,7 @@ TEST_F(porterSendRecvTraceTest, raw_packet_over_receive_capacity_is_recorded_as_
 }
 // [サブ手順参照 名前=porterSendRecvTraceTest.TearDown]
 
-// max_message_size が 512 の受信者へ、1 パケットで届いた 1,000 バイトのメッセージを渡さず、ちょうど 512 バイトを渡すことの確認
+// max_message_size が 512 の受信者へ、1 パケットで届いた場合も分かれて届いた場合も、1,000 バイトのメッセージを渡さず、ちょうど 512 バイトを渡すことの確認
 // potr-req: id=POTR-MESSAGE-FUNC-011; uuid=5ed98dfc-1856-4e98-9d96-fbe3efd90577
 TEST_P(porterSendRecvSmallReceiverTest, receiver_drops_single_packet_message_over_own_limit)
 {
@@ -711,9 +723,12 @@ TEST_P(porterSendRecvSmallReceiverTest, receiver_drops_single_packet_message_ove
     sender_global.max_payload = 1376;
     sender_global.max_message_size = 8192;
     sender_global.send_queue_depth = 16;
-    // [状態] - 双方向 UDP の接続の確認のため、PING を 100 [ms] ごとに送る設定にする。
-    sender_global.udp_health_interval = porter_test_time_setting_ms(100U);
-    sender_global.udp_health_timeout = porter_test_time_setting_ms(3000U);
+    if (param.is_bidir != 0)
+    {
+        // [状態] - 双方向の種別では、接続の確認のため、PING を 100 [ms] ごとに送る設定にする。
+        sender_global.udp_health_interval = porter_test_time_setting_ms(100U);
+        sender_global.udp_health_timeout = porter_test_time_setting_ms(3000U);
+    } // [状態] - 片方向の種別では PING を送らず、送信者が、受信者の値を知る前に DATA を送るようにする。
     potr_global_config receiver_global = sender_global;
     // [状態] - 受信者の max_payload と max_message_size を 512 にする。
     receiver_global.max_payload = 512;
@@ -741,7 +756,7 @@ TEST_P(porterSendRecvSmallReceiverTest, receiver_drops_single_packet_message_ove
     // Pre-Assert
 
     // Act
-    // [手順] - 1 パケットに収まる 1,000 バイトのメッセージを送る。
+    // [手順] - 受信者の上限を超える 1,000 バイトのメッセージを送る。
     // [状態確認] - potr_service_send() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK,
               potr_service_send(sender, POTR_PEER_NA, large.data(), large.size(), POTR_SEND_BLOCKING, nullptr));
@@ -760,8 +775,9 @@ TEST_P(porterSendRecvSmallReceiverTest, receiver_drops_single_packet_message_ove
     EXPECT_EQ(1, s_receiver_data_count);    // [確認_異常系] - 受け取ったメッセージが 1 件だけであること。
     EXPECT_EQ(limit, s_receiver_last_data); // [確認_正常系] - 受け取ったデータが、512 バイトのデータであること。
     std::vector<packet_entry> received = select(read_packets(receiver_out), kRecv, POTR_FLAG_DATA);
-    // [確認_正常系] - 受信側の記録に、DATA の受信が 2 件あること。(1,000 バイトが 1 パケットで届いたことの確認)
-    EXPECT_EQ(2U, received.size());
-    EXPECT_TRUE(all_ok(received)); // [確認_正常系] - DATA の受信の結果が、2 件とも受け入れであること。
+    // [確認_正常系] - 1 件目の DATA のペイロードが param.expected_drop_payload であること。
+    // (片方向の種別では 1,000 バイトが 1 パケットで、双方向の種別では分かれて届いたことの確認)
+    EXPECT_EQ(POTR_PACKET_HEADER_SIZE + param.expected_drop_payload, received.empty() ? 0U : received[0].wire_size);
+    EXPECT_TRUE(all_ok(received)); // [確認_正常系] - DATA の受信の結果が、すべて受け入れであること。
 }
 // [サブ手順参照 名前=porterSendRecvTraceTest.TearDown]

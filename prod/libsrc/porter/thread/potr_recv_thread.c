@@ -26,6 +26,7 @@
 #include <porter/porter_const.h>
 
 #include <porter/protocol/packet.h>
+#include <porter/protocol/payload_limit.h>
 #include <porter/protocol/window.h>
 #include <porter/potr_context.h>
 #include <porter/potr_peer_table.h>
@@ -889,6 +890,12 @@ static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8
         peer->learned_path[path_idx] = 1U;
         peer->learned_addr[path_idx] = *sender_addr;
     }
+
+    /*
+     * 相手が受け取れる大きさを取り込む。相手のセッションとの一致を確かめた後で、接続の通知より前である。
+     * 取り込んだ値は次の送出から使うため、値が変わったかどうかは使わず、戻り値は明示的に破棄する。
+     */
+    (void)potr_internal_payload_limit_observe(&peer->payload_limit, &peer->replay_window, pkt, wire_hdr);
 
     potr_internal_trace_point_recv(ctx, path_idx, wire_hdr, wire_size, pkt, sender_addr, (int)POTR_TRACE_RESULT_OK);
     thread_recv_slot_init_peer(&peer_slot, ctx, peer);
@@ -1883,6 +1890,12 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
         return POTR_OK;
     }
 
+    /*
+     * 相手が受け取れる大きさを取り込む。相手の PING で接続になる前に取り込むため、最初の DATA から相手に合わせられる。
+     * 取り込んだ値は次の送出から使うため、値が変わったかどうかは使わず、戻り値は明示的に破棄する。
+     */
+    (void)potr_internal_payload_limit_observe(&ctx->peer_payload_limit, &ctx->replay_window, &pkt, buf);
+
     /* 受信検証を通過した。種別ごとの処理が FIN_ACK などを送出する前に記録する。 */
     potr_internal_trace_point_recv(ctx, path_idx, buf, wire_size, &pkt, NULL, (int)POTR_TRACE_RESULT_OK);
 
@@ -2045,6 +2058,7 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
                     cplat_local_lock_unlock(ctx->recv_window_mutex);
 
                     svc_slot->packet_expanded_size = 0U;
+                    svc_slot->packet_has_fragment = 0;
 
                     while (potr_internal_packet_unpack_next(&out, &offset, &elem) == POTR_OK)
                     {

@@ -16,6 +16,7 @@
 /packet_seal.c
 /path_group.c
 /path_group_context.c
+/payload_limit.c
 /potr_auth.c
 /potr_config_list_service_ids.c
 /potr_config_validate_file.c

@@ -55,7 +55,7 @@ TEST(threadRecvSessionTest, adoption_resets_only_new_udp_sessions)
         uint8_t fragment[] = {'A', 'B'};
         ctx.frag_buf = fragment;
         ctx.frag_buf_size = sizeof(fragment);
-        ctx.frag_count = 1U;
+        ctx.frag_packet_count = 1U;
         ctx.frag_compressed = 1;
         ctx.path_logical_alive[0] = 1;
         ctx.remote_path_ping_state[0] = POTR_PING_STATE_NORMAL;
@@ -112,8 +112,8 @@ TEST(threadRecvSessionTest, adoption_resets_only_new_udp_sessions)
         EXPECT_EQ(input.accepted, adopted);
         // [確認_正常系 回数=10] - ctx.frag_buf_size が初期化時は 0、保持時は 2 であること。
         EXPECT_EQ(expected_size, ctx.frag_buf_size);
-        // [確認_正常系 回数=10] - ctx.frag_count が初期化時は 0、保持時は 1 であること。
-        EXPECT_EQ(expected_count, ctx.frag_count);
+        // [確認_正常系 回数=10] - ctx.frag_packet_count が初期化時は 0、保持時は 1 であること。
+        EXPECT_EQ(expected_count, ctx.frag_packet_count);
         // [確認_正常系 回数=10] - ctx.frag_compressed が初期化時は 0、保持時は 1 であること。
         EXPECT_EQ(expected_compressed, ctx.frag_compressed);
         EXPECT_EQ(fragment, ctx.frag_buf);    // [確認_正常系 回数=10] - ctx.frag_buf が fragment と一致すること。
@@ -257,7 +257,7 @@ TEST(threadRecvSessionTest, peer_readoption_is_local)
         peers[i].peer_session_known = (i != 0U);
         peers[i].frag_buf = fragments[i];
         peers[i].frag_buf_size = 2U;
-        peers[i].frag_count = 1U;
+        peers[i].frag_packet_count = 1U;
         peers[i].frag_compressed = 1;
     }
     thread_recv_slot slot = {};
@@ -275,10 +275,10 @@ TEST(threadRecvSessionTest, peer_readoption_is_local)
     // Assert
     EXPECT_EQ(1, adopted);                  // [確認_正常系] - thread_recv_session_adopt() の戻り値が 1 であること。
     EXPECT_EQ(0U, peers[0].frag_buf_size);  // [確認_正常系] - peers[0].frag_buf_size が 0 であること。
-    EXPECT_EQ(0U, peers[0].frag_count);     // [確認_正常系] - peers[0].frag_count が 0 であること。
+    EXPECT_EQ(0U, peers[0].frag_packet_count); // [確認_正常系] - peers[0].frag_packet_count が 0 であること。
     EXPECT_EQ(0, peers[0].frag_compressed); // [確認_正常系] - peers[0].frag_compressed が 0 であること。
     EXPECT_EQ(2U, peers[1].frag_buf_size);  // [確認_正常系] - peers[1].frag_buf_size が 2 であること。
-    EXPECT_EQ(1U, peers[1].frag_count);     // [確認_正常系] - peers[1].frag_count が 1 であること。
+    EXPECT_EQ(1U, peers[1].frag_packet_count); // [確認_正常系] - peers[1].frag_packet_count が 1 であること。
     EXPECT_EQ(1, peers[1].frag_compressed); // [確認_正常系] - peers[1].frag_compressed が 1 であること。
     // [確認_正常系] - 別のピアの断片を "XY" と比較した std::memcmp() の戻り値が 0 であること。
     EXPECT_EQ(0, std::memcmp(peers[1].frag_buf, "XY", 2U));

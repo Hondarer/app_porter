@@ -75,7 +75,7 @@ static int slot_drain_recv_window(thread_recv_slot *slot, int *state_changed);
 static void slot_deliver_run(thread_recv_slot *slot);
 static int slot_finish_reached_fin(thread_recv_slot *slot);
 static int nack_is_duplicate(thread_recv_slot *slot, uint32_t ack_num);
-static void slot_retransmit_or_reject(thread_recv_slot *slot, uint32_t ack_num);
+static void slot_retransmit_or_reject(thread_recv_slot *slot, const potr_packet *nack);
 
 /* Doxygen コメントは、宣言に記載 */
 
@@ -275,7 +275,7 @@ int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt,
 
     potr_internal_window_recv_reset(slot->recv_window, 0U);
     *slot->frag_buf_size = 0U;
-    *slot->frag_count = 0U;
+    *slot->frag_packet_count = 0U;
     *slot->frag_compressed = 0;
     potr_internal_recv_gap_clear(slot->recv_gap);
     *slot->peer_session_known = 0;
@@ -307,7 +307,7 @@ void thread_recv_window_on_nack(thread_recv_slot *slot, const potr_packet *pkt)
         return;
     }
 
-    slot_retransmit_or_reject(slot, pkt->ack_num);
+    slot_retransmit_or_reject(slot, pkt);
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -891,7 +891,7 @@ static void raw_skip_gap(thread_recv_slot *slot, uint32_t resume_seq)
 
     potr_internal_window_recv_skip(slot->recv_window, resume_seq);
     *slot->frag_buf_size = 0U;
-    *slot->frag_count = 0U;
+    *slot->frag_packet_count = 0U;
     *slot->frag_compressed = 0;
 
     /* 通知済みの欠番に続く欠番は、同じ場所の欠落であるため、再び通知しない。 */
@@ -1002,7 +1002,7 @@ static int slot_flow_overflow_disconnect(thread_recv_slot *slot)
     *slot->pending_fin = 0;
     *slot->fin_target_seq = 0U;
     *slot->frag_buf_size = 0U;
-    *slot->frag_count = 0U;
+    *slot->frag_packet_count = 0U;
     *slot->frag_compressed = 0;
     potr_internal_recv_gap_clear(slot->recv_gap);
     *slot->peer_session_known = 0;
@@ -1106,6 +1106,7 @@ static void slot_deliver_run(thread_recv_slot *slot)
             potr_packet elem;
 
             slot->packet_expanded_size = 0U;
+            slot->packet_has_fragment = 0;
 
             while (potr_internal_packet_unpack_next(&pop_pkt, &offset, &elem) == POTR_OK)
             {
@@ -1196,10 +1197,17 @@ static int nack_is_duplicate(thread_recv_slot *slot, uint32_t ack_num)
     return 0;
 }
 
-static void slot_retransmit_or_reject(thread_recv_slot *slot, uint32_t ack_num)
+/*
+ * NACK で要求された DATA を再送する。再送できない場合は REJECT を返し、受信側に、欠番を待たずに受信を再開させる。
+ * 控えを分けて送り直すことはできない。通番は外側パケットごとに付いており、1 つの通番を複数のパケットにできないためである。
+ */
+static void slot_retransmit_or_reject(thread_recv_slot *slot, const potr_packet *nack)
 {
     potr_context *ctx = slot->ctx;
+    const uint32_t ack_num = nack->ack_num;
     potr_packet resend_pkt;
+    size_t payload_size = 0U;
+    int is_too_large = 0;
     int get_result;
 
     /*
@@ -1211,13 +1219,23 @@ static void slot_retransmit_or_reject(thread_recv_slot *slot, uint32_t ack_num)
     get_result = potr_internal_window_send_get(slot->send_window, ack_num, &resend_pkt);
     if (get_result == POTR_OK)
     {
-        memcpy(ctx->recv_crypto_buf, resend_pkt.payload, cplat_ntoh16(resend_pkt.payload_size));
+        payload_size = (size_t)cplat_ntoh16(resend_pkt.payload_size);
+        memcpy(ctx->recv_crypto_buf, resend_pkt.payload, payload_size);
         resend_pkt.payload = ctx->recv_crypto_buf;
     }
 
     cplat_local_lock_unlock(slot->send_window_mutex);
 
-    if (get_result == POTR_OK)
+    if (get_result == POTR_OK && nack->max_receive_payload >= POTR_INTERNAL_PAYLOAD_MIN)
+    {
+        /*
+         * 要求した受信者が NACK で知らせた「自局の上限」を超える DATA は、再送しても届かない。
+         * NACK と再送を繰り返して受信が止まり続けないよう、REJECT を返す。
+         */
+        is_too_large = (payload_size > potr_internal_plaintext_limit(ctx, nack->max_receive_payload));
+    }
+
+    if (get_result == POTR_OK && is_too_large == 0)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "recv[service_id=%" PRId64 "]: peer=%u NACK seq=%u -> retransmit",
                    ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)ack_num);
@@ -1227,10 +1245,22 @@ static void slot_retransmit_or_reject(thread_recv_slot *slot, uint32_t ack_num)
     }
     else
     {
-        /* 送信ウィンドウから外れた通番は再送できないため、REJECT で受信側に再送不能を通知する。 */
-        POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
-                   "recv[service_id=%" PRId64 "]: peer=%u NACK seq=%u not in window -> REJECT", ctx->service.service_id,
-                   (unsigned)slot->peer_id, (unsigned)ack_num);
+        if (is_too_large != 0)
+        {
+            POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                       "recv[service_id=%" PRId64 "]: peer=%u NACK seq=%u payload=%zu exceeds payload limit %u of"
+                       " the requester -> REJECT",
+                       ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)ack_num, payload_size,
+                       (unsigned)nack->max_receive_payload);
+        }
+        else
+        {
+            /* 送信ウィンドウから外れた通番は再送できないため、REJECT で受信側に再送不能を通知する。 */
+            POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                       "recv[service_id=%" PRId64 "]: peer=%u NACK seq=%u not in window -> REJECT",
+                       ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)ack_num);
+        }
+
         slot_send_reject(slot, ack_num);
     }
 }

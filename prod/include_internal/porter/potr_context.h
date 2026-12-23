@@ -377,7 +377,7 @@ typedef struct potr_internal_peer_context
     /* フラグメント結合 (ピアごと独立) */
     uint8_t *frag_buf;   /**< フラグメント結合バッファー (動的確保)。 */
     size_t frag_buf_size; /**< 現在のデータ長。 */
-    size_t frag_count;   /**< 結合中のフラグメント数。 */
+    size_t frag_packet_count; /**< 結合中のフラグメントが届いたパケットの数。 */
     int frag_compressed; /**< 圧縮フラグ (非 0: 圧縮あり)。 */
 
     /* ヘルス チェック */
@@ -436,8 +436,9 @@ typedef struct potr_internal_peer_context
      */
     cplat_ipv4_endpoint dest_addr
         [POTR_MAX_PATH]; /**< 送信先エンドポイント (インデックス = ctx->sock[] のインデックス)。未使用スロットは endpoint_is_unset() が真。 */
-    int n_paths;             /**< アクティブ パス数。ループ境界には使わず管理カウンターとして使用します。 */
-    uint32_t _pad_path_recv; /**< パディング (path_last_recv_at を 8 [byte] 境界に揃える)。 */
+    int n_paths;         /**< アクティブ パス数。ループ境界には使わず管理カウンターとして使用します。 */
+    cplat_atomic_u32
+        payload_limit; /**< このピアが知らせた「自局の上限」[byte]。0 は不明。受信スレッドが書き、potr_internal_send_payload_limit() で読みます。 */
     potr_internal_optional_monotonic_time
         path_last_recv_at[POTR_MAX_PATH]; /**< パスごとの最終受信時刻。未設定は未受信。 */
 
@@ -920,8 +921,10 @@ struct potr_context
 
     uint32_t peer_address[POTR_MAX_PATH]; /**< 受信で観測した送信者アドレス (NBO)。UDP 受信スレッドが所有。 */
 
+    cplat_atomic_u32
+        peer_payload_limit; /**< 相手が知らせた「自局の上限」[byte]。片方向の送信者では、監視の期限の内にある受信者の最小値。0 は不明。N:1 と GROUP では使わず、ピアごとの値を使います。potr_internal_send_payload_limit() で読みます。 */
+
     /* ヘルス チェック: 最終受信時刻 (受信者が使用。CLOCK_MONOTONIC 基準) */
-    uint32_t _pad_last_recv;                            /**< パディング (last_recv_at を 8 [byte] 境界に揃える)。 */
     potr_internal_optional_monotonic_time last_recv_at; /**< 最終受信時刻。未設定は未受信。 */
 
     /* 受信者: パスごとの最終受信時刻 (パス単位の peer_port クリア用。CLOCK_MONOTONIC 基準) */
@@ -929,7 +932,7 @@ struct potr_context
         path_last_recv_at[POTR_MAX_PATH]; /**< パスごとの最終受信時刻。未設定は未受信。 */
 
     size_t frag_buf_size;     /**< フラグメント結合バッファーの現在のデータ長 [byte]。 */
-    size_t frag_count;        /**< 結合中のフラグメント数。 */
+    size_t frag_packet_count; /**< 結合中のフラグメントが届いたパケットの数。 */
     int frag_compressed;      /**< フラグメント受信中の圧縮フラグ (非 0: 圧縮あり)。 */
     uint32_t _pad_frag;       /**< パディング (frag_buf を 8 [byte] 境界に揃える)。 */
     uint8_t *frag_buf;        /**< フラグメント結合バッファー (動的確保。max_message_size バイト)。 */
@@ -1471,6 +1474,37 @@ static inline uint16_t potr_internal_payload_limit(const potr_context *ctx)
     }
 
     return ctx->global.max_payload;
+}
+
+/**
+ *  @brief          1 パケットで送るペイロードの最大長を返します。
+ *  @param[in]      ctx     セッション コンテキスト。
+ *  @param[in]      peer    N:1 と GROUP では宛先のピア。ほかの通信種別では NULL。
+ *  @return         自局の上限と、相手が知らせた「自局の上限」の、小さいほう [byte]。認証タグの長さを含みます。\n
+ *                  相手の値が分からない間は、自局の上限を返します。
+ *  @note           相手の値により、通信の途中で大きくも小さくもなります。同じ値を続けて使う処理では、1 回だけ読んでください。
+ *  @par            スレッド セーフ
+ *                  ctx は任意のスレッドから参照できます。ロックを取得しません。
+ *                  peer を指定する場合は、peer が解放されないよう、呼び出し元が peers_mutex を保持します。
+ */
+static inline uint16_t potr_internal_send_payload_limit(const potr_context *ctx, const potr_internal_peer_context *peer)
+{
+    const cplat_atomic_u32 *source = &ctx->peer_payload_limit;
+    uint16_t limit = potr_internal_payload_limit(ctx);
+    uint32_t peer_limit;
+
+    if (peer != NULL)
+    {
+        source = &peer->payload_limit;
+    }
+
+    peer_limit = cplat_atomic_load_u32(source, CPLAT_MEMORY_ORDER_ACQUIRE);
+    if (peer_limit != 0U && peer_limit < (uint32_t)limit)
+    {
+        limit = (uint16_t)peer_limit;
+    }
+
+    return limit;
 }
 
 /**

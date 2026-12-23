@@ -168,7 +168,7 @@ class threadRecvWindowRawTest : public Test
         slot.pending_fin = &ctx.pending_fin;
         slot.fin_target_seq = &ctx.fin_target_seq;
         slot.frag_buf_size = &ctx.frag_buf_size;
-        slot.frag_count = &ctx.frag_count;
+        slot.frag_packet_count = &ctx.frag_packet_count;
         slot.frag_compressed = &ctx.frag_compressed;
         slot.health_alive = &ctx.health_alive;
         slot.last_recv_at = &ctx.last_recv_at;
@@ -202,7 +202,7 @@ class threadRecvWindowRawTest : public Test
         slot.pending_fin = &peer.pending_fin;
         slot.fin_target_seq = &peer.fin_target_seq;
         slot.frag_buf_size = &peer.frag_buf_size;
-        slot.frag_count = &peer.frag_count;
+        slot.frag_packet_count = &peer.frag_packet_count;
         slot.frag_compressed = &peer.frag_compressed;
         slot.health_alive = &peer.health_alive;
         slot.last_recv_at = &peer.last_recv_at;

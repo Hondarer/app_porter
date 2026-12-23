@@ -21,6 +21,7 @@
 
 #include "thread_recv_slot.h"
 
+static void slot_count_fragment_packet(thread_recv_slot *slot);
 static void slot_report_message_too_large(thread_recv_slot *slot, size_t size);
 static void slot_emit_data(thread_recv_slot *slot, const uint8_t *data, size_t size);
 static void slot_recv_deliver(thread_recv_slot *slot, const uint8_t *payload, size_t payload_size, int compressed,
@@ -35,6 +36,7 @@ void thread_recv_slot_init_ctx(thread_recv_slot *slot, potr_context *ctx)
     slot->peer_id = POTR_PEER_NA;
     slot->flow_overflow = 0;
     slot->packet_expanded_size = 0U;
+    slot->packet_has_fragment = 0;
     slot->recv_window = &ctx->recv_window;
     slot->send_window = &ctx->send_window;
     slot->send_window_mutex = ctx->send_window_mutex;
@@ -51,7 +53,7 @@ void thread_recv_slot_init_ctx(thread_recv_slot *slot, potr_context *ctx)
     slot->fin_target_seq = &ctx->fin_target_seq;
     slot->frag_buf = ctx->frag_buf;
     slot->frag_buf_size = &ctx->frag_buf_size;
-    slot->frag_count = &ctx->frag_count;
+    slot->frag_packet_count = &ctx->frag_packet_count;
     slot->frag_compressed = &ctx->frag_compressed;
     slot->health_alive = &ctx->health_alive;
     slot->last_recv_at = &ctx->last_recv_at;
@@ -69,6 +71,7 @@ void thread_recv_slot_init_peer(thread_recv_slot *slot, potr_context *ctx, potr_
     slot->peer_id = peer->peer_id;
     slot->flow_overflow = 0;
     slot->packet_expanded_size = 0U;
+    slot->packet_has_fragment = 0;
     slot->recv_window = &peer->recv_window;
     slot->send_window = &peer->send_window;
     slot->send_window_mutex = peer->send_window_mutex;
@@ -85,7 +88,7 @@ void thread_recv_slot_init_peer(thread_recv_slot *slot, potr_context *ctx, potr_
     slot->fin_target_seq = &peer->fin_target_seq;
     slot->frag_buf = peer->frag_buf;
     slot->frag_buf_size = &peer->frag_buf_size;
-    slot->frag_count = &peer->frag_count;
+    slot->frag_packet_count = &peer->frag_packet_count;
     slot->frag_compressed = &peer->frag_compressed;
     slot->health_alive = &peer->health_alive;
     slot->last_recv_at = &peer->last_recv_at;
@@ -136,7 +139,7 @@ void thread_recv_slot_deliver_payload_elem(thread_recv_slot *slot, const potr_pa
     {
         /* 新しいメッセージの先頭を受け取った。送信側が残りを送らなかった前のメッセージは、完成しないため捨てる。 */
         *slot->frag_buf_size = 0U;
-        *slot->frag_count = 0U;
+        *slot->frag_packet_count = 0U;
         *slot->frag_compressed = 0;
     }
 
@@ -156,18 +159,18 @@ void thread_recv_slot_deliver_payload_elem(thread_recv_slot *slot, const potr_pa
                     *slot->frag_compressed = 0;
                 }
 
-                *slot->frag_count = 0U;
+                *slot->frag_packet_count = 0U;
             }
 
             memcpy(slot->frag_buf + *slot->frag_buf_size, elem->payload, elem->payload_size);
             *slot->frag_buf_size += elem->payload_size;
-            (*slot->frag_count)++;
+            slot_count_fragment_packet(slot);
         }
         else
         {
             slot_report_message_too_large(slot, *slot->frag_buf_size + elem->payload_size);
             *slot->frag_buf_size = 0;
-            *slot->frag_count = 0U;
+            *slot->frag_packet_count = 0U;
             *slot->frag_compressed = 0;
         }
     }
@@ -178,12 +181,12 @@ void thread_recv_slot_deliver_payload_elem(thread_recv_slot *slot, const potr_pa
         {
             memcpy(slot->frag_buf + *slot->frag_buf_size, elem->payload, elem->payload_size);
             *slot->frag_buf_size += elem->payload_size;
-            (*slot->frag_count)++;
+            slot_count_fragment_packet(slot);
 
             if (ctx->callback != NULL)
             {
                 slot_recv_deliver(slot, slot->frag_buf, *slot->frag_buf_size, *slot->frag_compressed,
-                                  *slot->frag_count);
+                                  *slot->frag_packet_count);
             }
         }
         else
@@ -192,7 +195,7 @@ void thread_recv_slot_deliver_payload_elem(thread_recv_slot *slot, const potr_pa
         }
 
         *slot->frag_buf_size = 0;
-        *slot->frag_count = 0U;
+        *slot->frag_packet_count = 0U;
         *slot->frag_compressed = 0;
     }
     else if ((elem->flags & POTR_FLAG_COMPRESSED) == 0U && elem->payload_size > ctx->global.max_message_size)
@@ -223,6 +226,20 @@ void thread_recv_slot_deliver_payload_elem(thread_recv_slot *slot, const potr_pa
             slot_recv_deliver(slot, elem->payload, (size_t)elem->payload_size, is_compressed, 1U);
         }
     }
+}
+
+/*
+ * 結合中のメッセージの断片が届いたパケットを数える。
+ * 1 つのパケットに同じメッセージの断片が複数ある場合も、1 個と数える。
+ */
+static void slot_count_fragment_packet(thread_recv_slot *slot)
+{
+    if (*slot->frag_packet_count == 0U || slot->packet_has_fragment == 0)
+    {
+        (*slot->frag_packet_count)++;
+    }
+
+    slot->packet_has_fragment = 1;
 }
 
 /*

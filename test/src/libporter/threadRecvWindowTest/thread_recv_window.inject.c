@@ -17,5 +17,9 @@ void test_slot_send_packet(thread_recv_slot *slot, const potr_packet *packet)
 }
 void test_slot_retransmit(thread_recv_slot *slot, uint32_t sequence)
 {
-    slot_retransmit_or_reject(slot, sequence);
+    potr_packet nack = {0};
+
+    nack.flags = POTR_FLAG_NACK;
+    nack.ack_num = sequence;
+    slot_retransmit_or_reject(slot, &nack);
 }

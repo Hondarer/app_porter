@@ -13,6 +13,7 @@
 #include <porter/potr_context.h>
 #include <porter/porter_result.h>
 #include <porter/protocol/packet.h>
+#include <porter/protocol/payload_limit.h>
 #include <porter/protocol/receiver_report.h>
 #include <porter/infra/potr_trace.h>
 
@@ -69,6 +70,8 @@ static int monotonic_add(cplat_monotonic_time start, cplat_timespan duration, cp
 static int monotonic_elapsed_compare(cplat_monotonic_time now, cplat_monotonic_time start, cplat_timespan duration,
                                      int *order_out);
 
+static int receiver_limits_payload(const potr_context *ctx, const potr_internal_receiver *receiver,
+                                   cplat_monotonic_time now);
 static int is_monitoring_sender(const potr_context *ctx);
 static uint32_t read_send_next_seq(const potr_context *ctx);
 static int receiver_counted_active(const potr_internal_receiver *receiver, cplat_monotonic_time now);
@@ -90,6 +93,7 @@ uint8_t potr_internal_receiver_groups_locked(potr_context *ctx, cplat_monotonic_
 {
     potr_internal_receiver *receiver;
     uint8_t groups = (uint8_t)((1U << POTR_MAX_PATH_GROUP) - 1U);
+    uint32_t payload_limit = 0U;
     int active = 0;
 
     if (ctx == NULL)
@@ -126,6 +130,12 @@ uint8_t potr_internal_receiver_groups_locked(potr_context *ctx, cplat_monotonic_
             }
         }
 
+        if (receiver_limits_payload(ctx, receiver, now) != 0 &&
+            (payload_limit == 0U || receiver->payload_limit < payload_limit))
+        {
+            payload_limit = receiver->payload_limit;
+        }
+
         if (!receiver->active)
         {
             continue;
@@ -144,6 +154,13 @@ uint8_t potr_internal_receiver_groups_locked(potr_context *ctx, cplat_monotonic_
         }
 
         groups &= receiver_groups;
+    }
+
+    /* 期限の内に値の分かる受信者がいない間は、最後の値を残す。値が変わらない場合は書き込まない。 */
+    if (payload_limit != 0U &&
+        payload_limit != cplat_atomic_load_u32(&ctx->peer_payload_limit, CPLAT_MEMORY_ORDER_RELAXED))
+    {
+        cplat_atomic_store_u32(&ctx->peer_payload_limit, payload_limit, CPLAT_MEMORY_ORDER_RELEASE);
     }
 
     if (!active)
@@ -178,6 +195,7 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
     uint32_t next_seq = 0U;
     potr_flow_control_state flow_state = POTR_FLOW_CONTROL_STATE_RESUME; /* フロー制御パケットの場合だけ参照する。 */
     uint32_t flow_send_limit = 0U;
+    uint32_t observed_limit;
     size_t count = 0U;
     size_t limit;
     size_t i;
@@ -330,6 +348,18 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
         uint32_t handle_base_seq = 0U;
 
         receiver->flow_last_packet_at = now;
+
+        observed_limit = potr_internal_payload_limit_from_packet(&receiver->replay_window, packet, wire_header);
+        if (observed_limit != 0U)
+        {
+            receiver->payload_limit = observed_limit;
+        }
+
+        /*
+         * 受信者の最小値を計算し直すために呼ぶ。期限切れの処理は、この関数の先頭で済んでいる。
+         * 期限切れになっていた受信者が戻った場合も反映するため、値が変わらなくても計算し直す。
+         */
+        (void)potr_internal_receiver_groups_locked(ctx, now);
 
         if (!monitoring && ctx->service.type == POTR_TYPE_UNICAST)
         {
@@ -802,6 +832,31 @@ static int monotonic_elapsed_compare(cplat_monotonic_time now, cplat_monotonic_t
     }
 
     return cplat_timespan_compare(&elapsed, &duration, order_out);
+}
+
+/*
+ * 送る大きさを合わせる受信者かを返す。
+ * 受信報告を送らない構成の受信者も数えるため、最後に何らかのパケットが届いた時刻で、監視の期限を判定する。
+ */
+static int receiver_limits_payload(const potr_context *ctx, const potr_internal_receiver *receiver,
+                                   cplat_monotonic_time now)
+{
+    int timeout_order = 0;
+
+    if (receiver->payload_limit == 0U)
+    {
+        return 0;
+    }
+
+    if (receiver->active || ctx->health_timeout.control != POTR_TIME_CONTROL_VALUE ||
+        cplat_timespan_is_zero(ctx->health_timeout.value))
+    {
+        return 1;
+    }
+
+    return monotonic_elapsed_compare(now, receiver->flow_last_packet_at, ctx->health_timeout.value, &timeout_order) !=
+               CPLAT_OK ||
+           timeout_order < 0;
 }
 
 /* multicast と broadcast の送信者かどうかを返す。監視対象を選ぶのは、この送信者だけである。 */

@@ -154,7 +154,7 @@ class potrSendThreadUdpBatchTest : public Test
     // size [byte] のメッセージを、送信 API と同じ規則で断片に分けて、peer_id 宛ての登録対象へ加える。
     void addMessage(size_t size, uint8_t seed, potr_peer_id peer_id = POTR_PEER_NA)
     {
-        const size_t max_chunk = 1400U - POTR_PAYLOAD_ELEM_HDR_SIZE;
+        const size_t max_chunk = 1400U - POTR_PAYLOAD_ELEM_HDR_SIZE - tag_reserve;
         size_t offset = 0U;
 
         messages.emplace_back(size);
@@ -236,6 +236,7 @@ class potrSendThreadUdpBatchTest : public Test
     potr_context ctx;
     potr_internal_peer_context peers[2];
     size_t n1_ready = 0U;
+    size_t tag_reserve = 0U; /* 断片の大きさから除く、認証タグの長さ [byte]。 */
     std::vector<uint8_t> wire_buf;
     std::vector<uint8_t> sealed_buf;
     std::vector<uint8_t> batch_plain_buf;
@@ -429,8 +430,11 @@ TEST_F(potrSendThreadUdpBatchTest, udp_encrypted_batch_seals_each_packet)
     // Arrange
     std::vector<std::vector<uint8_t>> plain;
     std::vector<uint8_t> opened(1400U, 0U);
+    tag_reserve = POTR_CRYPTO_TAG_SIZE;
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage]
-    addMessage(5000U, 0x60U); // [状態] - 4 個の断片に分かれるメッセージを登録する。
+    addMessage(5000U, 0x60U); // [状態] - 暗号化ありの大きさで、4 個の断片に分かれるメッセージを登録する。
+    // [状態] - 暗号化しない場合も同じ大きさのパケットになるよう、自局の上限を認証タグの長さだけ小さくする。
+    cplat_atomic_store_u32(&ctx.mtu_payload_limit, 1400U - POTR_CRYPTO_TAG_SIZE, CPLAT_MEMORY_ORDER_RELAXED);
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
     (void)runQueue();                  // [状態] - 暗号化しない場合のデータグラムを、元の外側パケットとして記録する。
     ASSERT_EQ(1U, multi_calls.size()); // [状態確認] - 暗号化しない場合も 1 回で送ること。
@@ -443,6 +447,8 @@ TEST_F(potrSendThreadUdpBatchTest, udp_encrypted_batch_seals_each_packet)
     ctx.tx_session.next_counter_hi = 0U;
     ctx.tx_session.next_counter_lo = 0U;
     ctx.service.encrypt_enabled = 1; // [状態] - パケットを暗号化する。
+    cplat_atomic_store_u32(&ctx.mtu_payload_limit, 0U,
+                           CPLAT_MEMORY_ORDER_RELAXED); // [状態] - 自局の上限を 1,400 に戻す。
     for (size_t i = 0U; i < sizeof(ctx.service.encrypt_key); ++i)
     {
         ctx.service.encrypt_key[i] = static_cast<uint8_t>(0xA0U + i);

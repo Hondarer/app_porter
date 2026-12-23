@@ -168,7 +168,7 @@ class threadRecvWindowRejectTest : public Test
         slot.fin_target_seq = &ctx.fin_target_seq;
         slot.frag_buf = ctx.frag_buf;
         slot.frag_buf_size = &ctx.frag_buf_size;
-        slot.frag_count = &ctx.frag_count;
+        slot.frag_packet_count = &ctx.frag_packet_count;
         slot.frag_compressed = &ctx.frag_compressed;
         slot.health_alive = &ctx.health_alive;
         slot.last_recv_at = &ctx.last_recv_at;

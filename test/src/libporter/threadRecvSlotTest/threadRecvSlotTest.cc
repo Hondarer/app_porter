@@ -198,13 +198,69 @@ TEST(threadRecvSlotTest, fragmented_compressed_message_at_max_message_size_deliv
             });
 
     // Act
-    thread_recv_slot_deliver_payload_elem(&slot, &frag1);
-    thread_recv_slot_deliver_payload_elem(&slot, &frag2);
-    // [手順] - 分割フラグメントを順次受信スロットへ渡す。
+    thread_recv_slot_deliver_payload_elem(&slot, &frag1); // [手順] - 1 個目のパケットとして、最初の断片を渡す。
+    slot.packet_expanded_size = 0U;
+    slot.packet_has_fragment = 0;
+    thread_recv_slot_deliver_payload_elem(&slot, &frag2); // [手順] - 2 個目のパケットとして、最後の断片を渡す。
 
     // Assert
     EXPECT_EQ(plain, actual_delivered); // [確認_正常系] - 展開結果が元データと一致すること。
     // [確認_正常系] - 2 フラグメント圧縮メッセージの 1 パケットあたりの展開後の大きさが記録されること。
+    EXPECT_EQ((kMaxMessageSize + 1U) / 2U, slot.packet_expanded_size);
+}
+
+// 1 つのパケットに同じメッセージの断片が 2 個ある場合に、1 パケットあたりの展開後の大きさを、パケットの数で求めることの確認
+TEST(threadRecvSlotTest, fragments_in_same_packet_are_counted_as_one_packet)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    constexpr size_t kMaxMessageSize = 256;
+    const std::vector<uint8_t> plain(kMaxMessageSize, 0x5AU);
+    std::vector<uint8_t> compressed(kMaxMessageSize + 64U);
+    size_t compressed_len = compressed.size();
+    // [状態確認] - cplat_compress() の戻り値が CPLAT_OK であること。
+    ASSERT_EQ(CPLAT_OK, cplat_compress(compressed.data(), &compressed_len, plain.data(), plain.size()));
+    ASSERT_GE(compressed_len, 3U); // [状態確認] - 3 個の断片に分けられる長さであること。
+    potr_context ctx = {};
+    std::vector<uint8_t> recv_compress_buf(kMaxMessageSize);
+    std::vector<uint8_t> frag_buf(kMaxMessageSize);
+    ctx.service.service_id = 1;
+    ctx.global.max_message_size = kMaxMessageSize;
+    ctx.compress_buf_size = kMaxMessageSize;
+    ctx.recv_compress_buf = recv_compress_buf.data();
+    ctx.frag_buf = frag_buf.data();
+    ctx.callback = dummy_callback;
+    cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
+    thread_recv_slot slot = {};
+    thread_recv_slot_init_ctx(&slot, &ctx);
+    potr_packet first = {};
+    first.flags = POTR_FLAG_COMPRESSED | POTR_FLAG_MORE_FRAG;
+    first.payload = compressed.data();
+    first.payload_size = 1U;
+    potr_packet middle = first;
+    middle.flags = POTR_FLAG_COMPRESSED | POTR_FLAG_MORE_FRAG | POTR_FLAG_CONTINUATION;
+    middle.payload = compressed.data() + 1U;
+    potr_packet last = middle;
+    last.flags = POTR_FLAG_COMPRESSED | POTR_FLAG_CONTINUATION;
+    last.payload = compressed.data() + 2U;
+    last.payload_size = static_cast<uint16_t>(compressed_len - 2U);
+    // [状態] - 圧縮したメッセージを 3 個に分けた断片を用意する。
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_callback_emit() が、展開後の長さを指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_callback_emit(&ctx, POTR_PEER_NA, POTR_EVENT_DATA, _, kMaxMessageSize))
+        .Times(1);
+
+    // Act
+    thread_recv_slot_deliver_payload_elem(&slot, &first);
+    thread_recv_slot_deliver_payload_elem(&slot, &middle); // [手順] - 1 個目のパケットとして、2 個の断片を渡す。
+    slot.packet_expanded_size = 0U;
+    slot.packet_has_fragment = 0;
+    thread_recv_slot_deliver_payload_elem(&slot, &last); // [手順] - 2 個目のパケットとして、最後の断片を渡す。
+
+    // Assert
+    // [確認_正常系] - 1 パケットあたりの大きさが、展開後の大きさを断片の数の 3 ではなく、パケットの数の 2 で割った値であること。
     EXPECT_EQ((kMaxMessageSize + 1U) / 2U, slot.packet_expanded_size);
 }
 
@@ -294,7 +350,7 @@ TEST(threadRecvSlotTest, plain_fragments_deliver_once_on_completion)
     thread_recv_slot_deliver_payload_elem(&slot, &first); // [手順] - 先頭断片 C を渡す。
 
     // Assert
-    EXPECT_EQ(1U, ctx.frag_count); // [確認_正常系] - ctx.frag_count が 1 であること。
+    EXPECT_EQ(1U, ctx.frag_packet_count); // [確認_正常系] - ctx.frag_packet_count が 1 であること。
 
     // Pre-Assert_2
     // [Pre-Assert確認_正常系] - potr_internal_callback_emit() が &ctx、POTR_PEER_NA、POTR_EVENT_DATA、先頭 2 バイトが "CD" の本文、2U を指定して 1 回呼び出されること。
@@ -307,7 +363,7 @@ TEST(threadRecvSlotTest, plain_fragments_deliver_once_on_completion)
     thread_recv_slot_deliver_payload_elem(&slot, &last); // [手順] - 最終断片 D を渡す。
 
     // Assert_2
-    EXPECT_EQ(0U, ctx.frag_count); // [確認_正常系] - ctx.frag_count が 0 であること。
+    EXPECT_EQ(0U, ctx.frag_packet_count); // [確認_正常系] - ctx.frag_packet_count が 0 であること。
 }
 
 namespace

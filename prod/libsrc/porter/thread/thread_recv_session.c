@@ -426,7 +426,7 @@ static void slot_clear_pending_data(thread_recv_slot *slot)
     if (!is_tcp_type(slot->ctx->service.type))
     {
         *slot->frag_buf_size = 0U;
-        *slot->frag_count = 0U;
+        *slot->frag_packet_count = 0U;
         *slot->frag_compressed = 0;
     }
 }

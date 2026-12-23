@@ -136,6 +136,31 @@ TEST_F(potrRecvThreadTcpDataTest, data_beyond_window_disconnects_stream)
 }
 // [サブ手順参照 名前=potrRecvThreadTcpDataTest.TearDown]
 
+// TCP で受けたパケットから、種別ごとの処理より前に相手の値を取り込むことの確認
+// [サブ手順参照 名前=potrRecvThreadTcpDataTest.SetUp]
+TEST_F(potrRecvThreadTcpDataTest, payload_limit_is_observed_before_handling)
+{
+    // Arrange
+    Sequence order;
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_payload_limit_observe() が、&ctx.peer_payload_limit、&ctx.replay_window を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_payload_limit_observe(&ctx.peer_payload_limit, &ctx.replay_window, _, _))
+        .InSequence(order);
+    // [Pre-Assert確認_正常系] - 取り込みの後に、thread_recv_session_adopt() が 1 回呼び出されること。
+    // [Pre-Assert手順] - 採用したことを示す 1 を返す。
+    EXPECT_CALL(mock_porter, thread_recv_session_adopt(_, _)).InSequence(order).WillOnce(Return(1));
+
+    // Act
+    // [サブ手順参照 名前=potrRecvThreadTcpDataTest.receiveData]
+    receiveData(100U + 64U); // [手順] - ウィンドウ先頭より 64 先の通番の DATA を受信する。
+
+    // Assert
+    // [確認_正常系] - 受信ループが終了し、実行フラグが 0 であること。
+    EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.running[0], CPLAT_MEMORY_ORDER_RELAXED));
+}
+// [サブ手順参照 名前=potrRecvThreadTcpDataTest.TearDown]
+
 // TCP で他の path から受信済みの DATA を受信した場合、重複として破棄して読み取りを続けることの確認
 // [サブ手順参照 名前=potrRecvThreadTcpDataTest.SetUp]
 TEST_F(potrRecvThreadTcpDataTest, duplicate_data_is_skipped_and_reading_continues)

@@ -19,6 +19,7 @@
 #include <porter/porter_const.h>
 #include <porter/porter_result.h>
 #include <porter/protocol/packet.h>
+#include <porter/protocol/payload_limit.h>
 #include <porter/potr_context.h>
 #include <porter/infra/potr_trace.h>
 #include <porter/thread/potr_health_thread.h>
@@ -33,6 +34,8 @@
 static int dispatch_fin(thread_recv_slot *slot, const potr_packet *pkt, int path_idx, const cplat_ipv4_endpoint *sender,
                         const uint8_t *wire, size_t wire_size);
 static int dispatch_ping(thread_recv_slot *slot, const potr_packet *pkt, int path_idx);
+static int is_adopted_session(const thread_recv_slot *slot, const potr_packet *pkt);
+static void observe_payload_limit(thread_recv_slot *slot, const potr_packet *pkt, const uint8_t *wire);
 
 /* Doxygen コメントは、宣言に記載 */
 
@@ -72,6 +75,12 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
         return dispatch_fin(slot, pkt, path_idx, sender, wire, wire_size);
     }
 
+    /* 再送の判定より前に、相手が受け取れる大きさを取り込む。DATA と PING は、セッションを採用した後に取り込む。 */
+    if ((pkt->flags & (POTR_FLAG_DATA | POTR_FLAG_PING)) == 0)
+    {
+        observe_payload_limit(slot, pkt, wire);
+    }
+
     if ((pkt->flags & POTR_FLAG_NACK) != 0)
     {
         potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
@@ -93,19 +102,13 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
 
     if ((pkt->flags & POTR_FLAG_FLOW_CONTROL) != 0)
     {
-        cplat_utc_time pkt_session_ts;
-
         potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
 
         /*
          * 追跡中の相手セッションからの要求と解除、および multicast と broadcast の送信者からの監視対象の一覧だけを反映する。
          * 古いセッションのパケットは破棄する。
          */
-        session_ts_from_hdr(pkt->session_tv_sec, pkt->session_tv_nsec, &pkt_session_ts);
-
-        if (*slot->peer_session_known != 0 && *slot->peer_session_id == pkt->session_id &&
-            slot->peer_session_ts->tv_sec == pkt_session_ts.tv_sec &&
-            slot->peer_session_ts->tv_nsec == pkt_session_ts.tv_nsec)
+        if (is_adopted_session(slot, pkt) != 0)
         {
             potr_internal_flow_control_on_peer_packet(ctx, slot->peer, pkt);
             potr_internal_flow_control_on_packet(ctx, slot->peer, pkt);
@@ -155,6 +158,7 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
                                                       slot->peer_session_ts->tv_sec != prev_session_ts.tv_sec ||
                                                       slot->peer_session_ts->tv_nsec != prev_session_ts.tv_nsec));
 
+        observe_payload_limit(slot, pkt, wire);
         potr_internal_flow_control_on_peer_packet(ctx, slot->peer, pkt);
         thread_recv_learn_sender_path(slot, path_idx, sender);
 
@@ -331,4 +335,37 @@ static int dispatch_ping(thread_recv_slot *slot, const potr_packet *pkt, int pat
     }
 
     return 0;
+}
+
+/* 追跡中の相手のセッションのパケットかを返す。 */
+static int is_adopted_session(const thread_recv_slot *slot, const potr_packet *pkt)
+{
+    cplat_utc_time pkt_session_ts;
+
+    session_ts_from_hdr(pkt->session_tv_sec, pkt->session_tv_nsec, &pkt_session_ts);
+
+    return *slot->peer_session_known != 0 && *slot->peer_session_id == pkt->session_id &&
+           slot->peer_session_ts->tv_sec == pkt_session_ts.tv_sec &&
+           slot->peer_session_ts->tv_nsec == pkt_session_ts.tv_nsec;
+}
+
+/* 追跡中の相手のセッションのパケットから、相手が 1 パケットで受け取れる大きさを取り込む。 */
+static void observe_payload_limit(thread_recv_slot *slot, const potr_packet *pkt, const uint8_t *wire)
+{
+    potr_context *ctx = slot->ctx;
+
+    if (is_adopted_session(slot, pkt) == 0)
+    {
+        return;
+    }
+
+    /* 取り込んだ値は次の送出から使うため、値が変わったかどうかは使わず、戻り値は明示的に破棄する。 */
+    if (slot->peer != NULL)
+    {
+        (void)potr_internal_payload_limit_observe(&slot->peer->payload_limit, &slot->peer->replay_window, pkt, wire);
+    }
+    else
+    {
+        (void)potr_internal_payload_limit_observe(&ctx->peer_payload_limit, &ctx->replay_window, pkt, wire);
+    }
 }

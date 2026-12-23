@@ -552,6 +552,123 @@ INSTANTIATE_TEST_SUITE_P(Services, threadRecvDispatchServiceNackTest,
                          [](const TestParamInfo<ServiceNackParam> &param_info)
                          { return std::string(param_info.param.name); });
 
+namespace
+{
+
+/** 相手の値を取り込むパケットの条件です。 */
+struct ObserveLimitParam
+{
+    const char *name;
+    potr_type type;
+    int use_peer;
+    uint32_t flags;
+    uint32_t session_id;
+    int64_t expected_observed;
+};
+
+void PrintTo(const ObserveLimitParam &, std::ostream *);
+void PrintTo(const ObserveLimitParam &p, std::ostream *os)
+{
+    *os << "name: " << p.name << ", type: " << static_cast<int>(p.type) << ", use_peer: " << p.use_peer
+        << ", flags: " << p.flags << ", session_id: " << p.session_id << ", expected_observed: " << p.expected_observed;
+}
+
+} // namespace
+
+class threadRecvDispatchObserveLimitTest : public TestWithParam<ObserveLimitParam>
+{
+};
+
+// 追跡中のセッションのパケットだけから、相手ごとの置き場所へ、再送の判定より前に相手の値を取り込むことの確認
+TEST_P(threadRecvDispatchObserveLimitTest, observes_limit_of_adopted_session_before_handling)
+{
+    // Arrange
+    const ObserveLimitParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    potr_internal_peer_context peer = {};
+    thread_recv_slot slot = {};
+    uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+    cplat_ipv4_endpoint sender = {};
+    ctx.service.type = param.type;
+    ctx.role = POTR_ROLE_RECEIVER;
+    ctx.n_path = 1;
+    // [状態確認] - potr_internal_callback_mutex_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_callback_mutex_init(&ctx));
+    // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+    porter_test_owned_lock window_lock(&ctx.send_window_mutex);
+    porter_test_owned_lock peer_window_lock(&peer.send_window_mutex);
+    peer.active = 1;
+    peer.peer_id = 5U;
+    peer.peer_session_id = 42U;
+    peer.peer_session_known = 1;
+    ctx.peer_session_id = 42U;
+    ctx.peer_session_known = 1; // [状態] - セッション 42 の相手を追跡中とする。
+    if (param.use_peer != 0)
+    {
+        thread_recv_slot_init_peer(&slot, &ctx, &peer);
+    }
+    else
+    {
+        thread_recv_slot_init_ctx(&slot, &ctx);
+    }
+    potr_packet pkt = {};
+    pkt.flags = static_cast<uint16_t>(param.flags);
+    pkt.session_id = param.session_id;
+    pkt.max_receive_payload = 1276U;
+    cplat_atomic_u32 *limit = &ctx.peer_payload_limit;
+    const potr_internal_replay_window *window = &ctx.replay_window;
+    if (param.use_peer != 0)
+    {
+        limit = &peer.payload_limit;
+        window = &peer.replay_window;
+    }
+    int64_t observed = 0;
+    int64_t observed_before_flow = -1;
+    // [状態] - セッション param.session_id、種別 param.flags で、値 1,276 を載せたパケットを用意する。
+    // [状態] - potr_internal_flow_control_on_peer_packet() から、呼ばれた時点の取り込みの回数を残して戻るように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_flow_control_on_peer_packet(_, _, _))
+        .WillByDefault([&](potr_context *, potr_internal_peer_context *, const potr_packet *)
+                       { observed_before_flow = observed; });
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_payload_limit_observe() が、相手ごとの置き場所、受信の記録、pkt、wire を指定して param.expected_observed 回呼び出されること。
+    // [Pre-Assert手順] - 呼び出しを数え、変わったことを示す 1 を返す。
+    EXPECT_CALL(mock_porter, potr_internal_payload_limit_observe(limit, window, &pkt, wire))
+        .Times(static_cast<int>(param.expected_observed))
+        .WillRepeatedly(
+            [&](cplat_atomic_u32 *, const potr_internal_replay_window *, const potr_packet *, const uint8_t *)
+            {
+                observed++;
+                return 1;
+            });
+
+    // Act
+    // [手順] - パケットを振り分ける。
+    (void)thread_recv_dispatch_packet(&slot, &pkt, 0, &sender, wire, sizeof(wire));
+
+    // Assert
+    // [確認_正常系] - フロー制御の処理を呼ぶ場合は、その前に取り込みを終えていること。
+    EXPECT_TRUE(observed_before_flow == -1 || observed_before_flow == param.expected_observed);
+
+    // Cleanup
+    potr_internal_callback_mutex_dispose(&ctx);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Packets, threadRecvDispatchObserveLimitTest,
+    Values(ObserveLimitParam{"bidir_nack", POTR_TYPE_UNICAST_BIDIR, 0, POTR_FLAG_NACK, 42U, 1},
+           ObserveLimitParam{"bidir_flow_control", POTR_TYPE_UNICAST_BIDIR, 0, POTR_FLAG_FLOW_CONTROL, 42U, 1},
+           ObserveLimitParam{"bidir_ping", POTR_TYPE_UNICAST_BIDIR, 0, POTR_FLAG_PING, 42U, 1},
+           ObserveLimitParam{"bidir_nack_of_other_session", POTR_TYPE_UNICAST_BIDIR, 0, POTR_FLAG_NACK, 41U, 0},
+           ObserveLimitParam{"bidir_flow_control_of_other_session", POTR_TYPE_UNICAST_BIDIR, 0, POTR_FLAG_FLOW_CONTROL,
+                             41U, 0},
+           ObserveLimitParam{"n1_nack", POTR_TYPE_UNICAST_BIDIR_N1, 1, POTR_FLAG_NACK, 42U, 1},
+           ObserveLimitParam{"n1_ping", POTR_TYPE_UNICAST_BIDIR_N1, 1, POTR_FLAG_PING, 42U, 1},
+           ObserveLimitParam{"oneway_receiver_ping", POTR_TYPE_MULTICAST, 0, POTR_FLAG_PING, 42U, 1}),
+    [](const TestParamInfo<ObserveLimitParam> &param_info) { return std::string(param_info.param.name); });
+
 // セッション採用から通知キューを経て届く DATA までを、入力列ごとに独立して照合する。
 TEST(threadRecvDispatchTest, multicast_delivery_across_sessions)
 {
