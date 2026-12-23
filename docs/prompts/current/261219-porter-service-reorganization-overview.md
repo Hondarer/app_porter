@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-24 07:57:16 JST
+最終更新日時: 2026-12-24 08:06:48 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261218-porter-service-reorganization-advisory.md`、`261218-porter-service-reorganization-backlog.md`
@@ -15,7 +15,7 @@
 
 検討 ID: 261219-porter-service-reorganization
 
-検討用 Markdown の版: 69
+検討用 Markdown の版: 70
 
 状態: 合意済み
 
@@ -103,9 +103,9 @@
         - ✅ 4.1.3. フェーズ 1 の porter 全体の回帰 (所要時間を示して確認を取る) (WSL: make は成功し、make test は 12:50 に終了。traceRecorderTest の 21 件だけが SIGSEGV で失敗し、ほかのディレクトリはすべて成功。原因は、そのディレクトリの traceRecorderTest.o が 08:06 に一時ディレクトリの古い mock_cplat.h の写しでコンパイルされたままで、依存ファイルがその写しを指していたため作り直されず、10:47 に作り直した libmock_cplat.a とリンクされた不一致 (Mock_cplat の破棄で落ちる)。mock_cplat の作り直しの後に、そのディレクトリを make clean から再実行して確かめる。Windows はルート 6df9ed37 で make と make test が成功し、68 ディレクトリで 1,179/1,179 件、警告と失敗は 0 件 (6,828 秒)。traceRecorderTest も 21/21 件で成功しており、WSL の失敗が古い .o によることを裏付けた。mockInterfacesTest も 2 回の修正の後に 1/1 件で成功。CI はルート 6df9ed37 で実行中) (2026-12-20 19:05 に WSL で traceRecorderTest を make clean から再実行し、21/21 件が成功。古い .o による失敗と確定)
         - ✅ 4.1.4. フェーズ 2: 列挙値、役割、名簿、設定検証、公開 API の共通部分、ヘッダーのメンバー ID、プロトコル版、セッション鍵 (agy の実装は 17 ディレクトリの 427 件が成功、警告 0。Q-114 から Q-116 は A で解決。送信のカウンターの上限の扱いは、最終仕様から一意に決まらないため [Q-117](261219-porter-service-reorganization-discussion.md#q-117-送信のカウンターが上限に達したときの新しいセッション) で確認中。文書 (api.md、protocol.md、config.md、機能仕様) の更新、porter 全体の回帰、Windows の確認は未実施) Q-117 から Q-142 はすべて解決し、最終仕様を改訂し、第 2 ゲートの再承認を受けた。実装を改訂後の仕様に合わせて直す。 改訂後の仕様に合わせた実装、文書 (config.md、protocol.md、sequence-data.md、fin-ordering.md、architecture.md、trace.md) の更新、porter 全体の回帰 (WSL、PASSED 899 行、内容のある .warn なし)、CI (実行 50753398002、Windows の porter のジョブを含む) が成功した。
         - 🔁️ 4.1.5. フェーズ 3: `unicast_raw_group` の送受信、通知、認証と暗号化
-    - ⏸️ 4.2. 正本ドキュメント・コード コメントへの永続的知見の反映
-    - ⏸️ 4.3. 局所テストおよび機械的検証の実施
-    - ⏸️ 4.4. 受入条件への適合確認
+    - 🔁️ 4.2. 正本ドキュメント・コード コメントへの永続的知見の反映
+    - 🔁️ 4.3. 局所テストおよび機械的検証の実施
+    - 🔁️ 4.4. 受入条件への適合確認
     - ⏸️ 4.5. 簡易 ADR (`lightadr.md`) の最終確認
     - ⏸️ 4.6. 残課題一覧 (`backlog.md`) の再構築と整理、対策元の `261218-porter-service-reorganization-backlog.md` の最終状態の記録
 - ⏸️ 5. 成果物の承認の受付 (第 3 ゲート)
@@ -311,6 +311,7 @@
 | [Q-168](261219-porter-service-reorganization-discussion.md#q-168-1-対-1-の種別で相手の再起動を利用側へ通知するか) | 1 対 1 の種別で相手の再起動を利用側へ通知するか | 解決済み | Q-165、Q-167 | LADR-025 |
 | [Q-169](261219-porter-service-reorganization-discussion.md#q-169-max_message_size-を超える-1-パケットのメッセージを受け取ったときの扱い) | max_message_size を超える 1 パケットのメッセージを受け取ったときの扱い | 解決済み | Q-160、Q-163 | LADR-021 |
 | [Q-170](261219-porter-service-reorganization-discussion.md#q-170-相手に合わせて縮めたときの余りの詰め方) | 相手に合わせて縮めたときの、余りの詰め方 | 解決済み | Q-153、Q-169 | LADR-021 |
+| [Q-171](261219-porter-service-reorganization-discussion.md#q-171-開けない経路を残す先) | 開けない経路を残す先 | 未回答 | なし | なし |
 
 ## 対象成果物と合意版
 
@@ -450,6 +451,7 @@
 | 2026-12-24 06:58 | Linux と Windows の検証機の間の確認 | cmk-lab1 と cmk-lab3 の間で、送る大きさと `unicast_raw_group` を確かめた。**GROUP** は、`max_payload` を省略した既定の設定で、2 経路の 3 場面を含む 16 場面がすべて合格した。IP の断片は 0 件で、12 月 22 日に欠落した 5,000 バイトのメッセージも全件届いた (AC-21 の 2 経路の場面)。個別切断は `POTR_ERR_UNSUPPORTED` を返して状態を変えない仕様に変わったため (AC-11)、判定の道具の基準を合わせてから判定した。**送る大きさ** は、MTU 1,400 の Linux と 1,500 の Windows、9,000 と 1,500 の組み合わせで合格した。**不具合が 1 件** 見つかった。Windows で、NIC の IPv4 の MTU を `Set-NetIPInterface` で小さくしても、自局の上限が下がらず、IP の断片になる (データは全件届いた)。`cplat_net_local_ipv4_mtu()` が、OS が IPv4 の分割に使う値ではなく、アダプター自身の MTU を返しているためである。まとめ役がソースで原因を確かめ、cplat の修正を始めた (cplat の先行の修正は、2026-12-23 にユーザーが承認済み)。WSL と物理ホストの間の確認は、ユーザーがファイアウォールの規則を加えたため、続けて行う |
 | 2026-12-24 07:22 | WSL と物理ホストの間の `unicast_raw_group` の確認 | porter 349d8a9 で、1 経路の 13 場面 (認証の 3 方式、固定の相手と範囲の端局、先に開く側の入れ替え、証明書の名前の不一致) がすべて合格した。`max_payload` を省略した既定の設定で、5,000 バイトのメッセージも全件届いた。cmk-lab1 と cmk-lab3 の間の 2 経路の 3 場面の合格と合わせて、AC-21 の 2 台間の手動確認を満たした |
 | 2026-12-24 07:57 | Windows の MTU の取得元の修正 | `cplat_net_local_ipv4_mtu()` が、Windows で IPv4 のインターフェイスに設定された MTU を返すようにした (cplat 5db0c78e。testfw 81203a4 に `GetIpInterfaceEntry` のモックを追加)。cmk-lab3 で、不合格だった場面をやり直し、すべて合格した。IPv4 の MTU を 1,400 にした場面の断片は 48,404 個から 0 個になり、使わない NIC の MTU を 1,200 にした場面では上限が 1,076 に下がった。単体テストは cmk-lab3 で 33 件、WSL で 28 件が成功し、修正前のソースでは加えた 8 件だけが失敗した。実際の VPN の NIC では確かめていない。最終仕様の関数の説明にも、返す値の意味を加えた |
+| 2026-12-24 08:06 | 受入条件と正本文書の照合と検討用 Markdown の版 70 | 実装とは別の担当が、受入条件の 32 件と、正本文書への反映、残課題を照合した。満たすものが 7 件、一部だけのものが 18 件、後続のフェーズのため対象外のものが 7 件で、根拠がまったくないものはない。一部だけのもののほとんどは、テストで入力していない組み合わせが残るもの。仕様と実装の食い違いは、開けない経路を通信記録ではなく診断出力に残している点の 1 件だった。正しい対応が一意に決まらないため、Q-171 で確認する。文書の古い記載 (プロトコルの版 5 など) と、テストの不足は、この案件で直す |
 
 ## 反映と検証の記録
 
