@@ -1291,12 +1291,12 @@ static void send_packed_peer_mode(potr_context *ctx, potr_internal_payload_elem 
 static void pack_queued_entries(potr_context *ctx, const potr_internal_payload_elem *peer_first, uint8_t *packed_buf,
                                 size_t *packed_size, int *n_dequeued)
 {
+    const size_t packed_limit = potr_internal_plaintext_limit(ctx, potr_internal_payload_limit(ctx));
     potr_internal_payload_elem next;
 
     while (potr_internal_send_queue_peek(&ctx->send_queue, &next) == POTR_OK)
     {
         size_t elem_size;
-        size_t crypto_tag_overhead;
 
         if (peer_first != NULL &&
             (next.peer_id != peer_first->peer_id || next.peer_drop_epoch != peer_first->peer_drop_epoch))
@@ -1311,16 +1311,7 @@ static void pack_queued_entries(potr_context *ctx, const potr_internal_payload_e
 
         elem_size = POTR_PAYLOAD_ELEM_HDR_SIZE + (size_t)next.payload_size;
 
-        if (ctx->service.encrypt_enabled)
-        {
-            crypto_tag_overhead = POTR_CRYPTO_TAG_SIZE;
-        }
-        else
-        {
-            crypto_tag_overhead = 0U;
-        }
-
-        if (*packed_size + elem_size > (size_t)ctx->global.max_payload - crypto_tag_overhead)
+        if (*packed_size + elem_size > packed_limit)
         {
             break;
         }
@@ -1956,7 +1947,6 @@ static void send_thread_func(void *arg)
                         }
 
                         size_t elem_size;
-                        size_t crypto_tag_overhead;
 
                         if (cplat_monotonic_time_compare(&now, &deadline, &deadline_order) != CPLAT_OK ||
                             deadline_order >= 0)
@@ -1977,16 +1967,8 @@ static void send_thread_func(void *arg)
 
                         elem_size = POTR_PAYLOAD_ELEM_HDR_SIZE + (size_t)next.payload_size;
 
-                        if (ctx->service.encrypt_enabled)
-                        {
-                            crypto_tag_overhead = POTR_CRYPTO_TAG_SIZE;
-                        }
-                        else
-                        {
-                            crypto_tag_overhead = 0U;
-                        }
-
-                        if (packed_size + elem_size > (size_t)ctx->global.max_payload - crypto_tag_overhead)
+                        if (packed_size + elem_size >
+                            potr_internal_plaintext_limit(ctx, potr_internal_payload_limit(ctx)))
                         {
                             break; /* 容量満杯: 即時送信してタイマー リセット */
                         }

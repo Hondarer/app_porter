@@ -880,3 +880,51 @@ TEST_F(certificateTest, tick_client_limits_handshake_to_length_every_peer_can_re
     EXPECT_EQ((std::vector<size_t>{256U, 1376U, 1376U}), output_limits);
 }
 // [サブ手順参照 名前=certificateTest.TearDown]
+
+// 鍵の確立の大きさを自局の上限以下にし、途中で上限が小さくなっても先に作った出力を取り出せることの確認
+// potr-req: id=POTR-SECURITY-FUNC-015; uuid=1fc75308-2448-42f8-b615-4c3e1e7ce748
+TEST_F(certificateTest, tick_client_uses_own_limit_and_keeps_output_capacity)
+{
+    // Arrange
+    // [サブ手順参照 名前=certificateTest.SetUp]
+    NiceMock<Mock_porter> mock_porter;
+    size_t output_capacity = 0U;
+    PrepareClient(mock_porter, 500U); // [サブ手順参照 名前=certificateTest.PrepareClient]
+    potr_internal_certificate_state_dispose(&ctx->certificate);
+    ctx->global.max_payload = 1376U;
+    ctx->certificate.retry_at = monotonic_ms(0U);
+    // [状態] - max_payload が 1,376、MTU から求めた上限が 1,276 のクライアントを用意する。
+    cplat_atomic_store_u32(&ctx->mtu_payload_limit, 1276U, CPLAT_MEMORY_ORDER_RELEASE);
+    // [状態] - potr_internal_auth_session_take_output() から、出力先の容量を残して出力なしを返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_take_output(_, _, _, _))
+        .WillByDefault(
+            [&](potr_internal_auth_session *, uint8_t *, size_t out_capacity, size_t *out_size)
+            {
+                output_capacity = out_capacity;
+                *out_size = 0U;
+                return POTR_OK;
+            });
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_auth_session_create() が出力上限 1276 を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - potr_internal_auth_session_create() から、自局の上限を 600 に下げた後、kNewSession を設定して POTR_OK を返す。
+    EXPECT_CALL(mock_porter, potr_internal_auth_session_create(_, _, 1276U, _))
+        .WillOnce(
+            [&](const potr_internal_auth_credentials *, potr_internal_auth_role, size_t,
+                potr_internal_auth_session **out)
+            {
+                cplat_atomic_store_u32(&ctx->mtu_payload_limit, 600U, CPLAT_MEMORY_ORDER_RELEASE);
+                *out = kNewSession;
+                return POTR_OK;
+            });
+
+    // Act
+    potr_internal_certificate_tick(
+        ctx,
+        monotonic_ms(100U)); // [手順] - 時刻 100 [ms] で potr_internal_certificate_tick() を呼び、鍵の確立を始める。
+
+    // Assert
+    // [確認_正常系] - 出力を取り出す領域の容量が、max_payload から決めた 1,376 のままであること。
+    EXPECT_EQ(1376U, output_capacity);
+}
+// [サブ手順参照 名前=certificateTest.TearDown]

@@ -83,6 +83,9 @@
 #define POTR_PKT_OFF_SESSION_UTC_NSEC     88U
 #define POTR_PKT_SIZE_SESSION_UTC_NSEC    8U
 
+/** 1 パケットのペイロードの最大長として扱う下限 [byte]。設定の max_payload の下限と同じ。 */
+#define POTR_INTERNAL_PAYLOAD_MIN 64U
+
 /** 一般的な Ethernet の MTU [byte]。 */
 #define POTR_INTERNAL_ETHERNET_MTU 1500U
 

@@ -13,6 +13,7 @@
 #include <porter/porter_result.h>
 #include <porter/potr_context.h>
 #include <porter/protocol/config_schema.h>
+#include <porter/protocol/packet.h>
 #include <cplat/base/macro.h>
 
 #define TYPE_ALL \
@@ -62,9 +63,9 @@ static const potr_internal_config_field_spec s_global_schema[] = {
     {POTR_CONFIG_GFIELD_WINDOW_SIZE, 0U, "window_size", POTR_CONFIG_VAL_U16, 2U, POTR_MAX_WINDOW_SIZE,
      POTR_DEFAULT_WINDOW_SIZE, 0, 0, TYPE_ALL, POTR_CONFIG_AUTH_ANY, offsetof(potr_global_config, window_size),
      "2..256"},
-    {POTR_CONFIG_GFIELD_MAX_PAYLOAD, 0U, "max_payload", POTR_CONFIG_VAL_U16, 64U, POTR_MAX_PAYLOAD,
-     POTR_DEFAULT_MAX_PAYLOAD, 0, 0, TYPE_ALL, POTR_CONFIG_AUTH_ANY, offsetof(potr_global_config, max_payload),
-     "64..65411"},
+    {POTR_CONFIG_GFIELD_MAX_PAYLOAD, 0U, "max_payload", POTR_CONFIG_VAL_U16, POTR_INTERNAL_PAYLOAD_MIN,
+     POTR_MAX_PAYLOAD, POTR_DEFAULT_MAX_PAYLOAD, 0, 0, TYPE_ALL, POTR_CONFIG_AUTH_ANY,
+     offsetof(potr_global_config, max_payload), "64..65411"},
     {POTR_CONFIG_GFIELD_MAX_MESSAGE_SIZE, 0U, "max_message_size", POTR_CONFIG_VAL_U32, 0U, POTR_CONFIG_U32_MAX,
      POTR_MAX_MESSAGE_SIZE, 0, 0, TYPE_ALL, POTR_CONFIG_AUTH_ANY, offsetof(potr_global_config, max_message_size),
      "0..4294967294"},

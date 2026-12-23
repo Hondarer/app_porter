@@ -29,6 +29,8 @@ void setup_default_udp_watch_and_ttl(testing::NiceMock<Mock_cplat> &mock_cplat)
             });
     ON_CALL(mock_cplat, cplat_socket_set_multicast_ttl(testing::_, testing::_, testing::_))
         .WillByDefault(testing::Return(CPLAT_OK));
+    ON_CALL(mock_cplat, cplat_net_local_ipv4_mtu(testing::_, testing::_))
+        .WillByDefault(testing::DoAll(testing::SetArgPointee<1>(1500U), testing::Return(CPLAT_OK)));
 }
 } // namespace
 

@@ -945,7 +945,9 @@ struct potr_context
     uint8_t *recv_compress_buf; /**< 受信展開用バッファー (動的確保、compress_buf_size バイト)。 */
     uint16_t
         recv_payload_capacity; /**< 1 パケットで受け取れるペイロードの最大長 [byte]。開くときに決め、受信用の領域の確保、読み取り、消去のすべてで使います。 */
-    uint16_t _pad_recv_capacity[3];   /**< パディング (recv_crypto_buf を 8 [byte] 境界に揃える)。 */
+    uint16_t _pad_recv_capacity; /**< パディング (mtu_payload_limit を 4 [byte] 境界に揃える)。 */
+    cplat_atomic_u32
+        mtu_payload_limit; /**< 自局の全経路の MTU に収まる、1 パケットのペイロードの最大長 [byte]。0 は MTU による制限なし。GROUP では、後から使い始めた経路の分を受信スレッドが反映します。potr_internal_payload_limit() で読みます。 */
     cplat_atomic_u64 oversized_count; /**< 受信バッファーに入らなかったパケットの件数。警告の間引きに使います。 */
     cplat_atomic_u64
         oversized_message_count; /**< max_message_size を超えて捨てたメッセージの件数。警告の間引きに使います。 */
@@ -1451,13 +1453,40 @@ static inline void potr_internal_forget_sender_path(potr_context *ctx, int path_
 
 /**
  *  @brief          自局の上限 (1 パケットで送るペイロードの最大長) を返します。
- *  @param[in]      ctx     セッション コンテキスト。全体設定を参照します。
- *  @return         自局の上限 [byte]。認証タグの長さを含みます。
+ *  @param[in]      ctx     セッション コンテキスト。
+ *  @return         max_payload と、自局の全経路の MTU に収まる長さの、小さいほう [byte]。認証タグの長さを含みます。
  *  @note           全パケットのヘッダーの max_receive_payload に載せ、相手に知らせる値です。
+ *                  GROUP では、後から使い始めた経路の MTU により、サービスを開いた後に小さくなることがあります。
+ *                  同じ値を続けて使う処理では、1 回だけ読んでください。
+ *  @par            スレッド セーフ
+ *                  任意のスレッドから呼べます。ロックを取得しません。
  */
 static inline uint16_t potr_internal_payload_limit(const potr_context *ctx)
 {
+    uint32_t mtu_limit = cplat_atomic_load_u32(&ctx->mtu_payload_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
+
+    if (mtu_limit != 0U && mtu_limit < (uint32_t)ctx->global.max_payload)
+    {
+        return (uint16_t)mtu_limit;
+    }
+
     return ctx->global.max_payload;
+}
+
+/**
+ *  @brief          1 パケットのペイロードのうち、平文に使える長さを返します。
+ *  @param[in]      ctx             セッション コンテキスト。暗号化の有無を参照します。
+ *  @param[in]      payload_limit   1 パケットのペイロードの最大長 [byte]。POTR_INTERNAL_PAYLOAD_MIN 以上。
+ *  @return         暗号化する場合は認証タグの長さを除いた値、しない場合は payload_limit [byte]。
+ */
+static inline size_t potr_internal_plaintext_limit(const potr_context *ctx, uint16_t payload_limit)
+{
+    if (ctx->service.encrypt_enabled)
+    {
+        return (size_t)payload_limit - POTR_CRYPTO_TAG_SIZE;
+    }
+
+    return (size_t)payload_limit;
 }
 
 /**

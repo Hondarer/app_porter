@@ -41,7 +41,7 @@ static_assert((POTR_SEND_COMPRESS | POTR_SEND_BLOCKING) <= (unsigned)INT_MAX &&
 
 static void record_send_result(potr_send_results *results, size_t index, potr_peer_id peer_id, int code);
 static size_t elem_payload_capacity(const potr_context *ctx);
-static size_t message_entry_count(const potr_context *ctx, size_t size);
+static size_t message_entry_count(size_t size, size_t capacity);
 static void note_queue_full_if_deferred(potr_context *ctx);
 
 /**
@@ -50,8 +50,8 @@ static void note_queue_full_if_deferred(potr_context *ctx);
  */
 static cplat_timespan flow_recheck_timeout(void);
 
-static int push_message(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size, uint16_t base_flags,
-                        int wait);
+static int push_message(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size, size_t capacity,
+                        uint16_t base_flags, int wait);
 static int peer_is_suppressed(potr_context *ctx, potr_peer_id peer_id, potr_internal_optional_monotonic_time *now_out);
 static int wait_peer_sendable(potr_context *ctx, potr_peer_id peer_id, int blocking, int record_blocking);
 static void wait_deferred_sent(potr_context *ctx, potr_peer_id peer_id, const potr_internal_send_waiter *waiter,
@@ -114,24 +114,21 @@ static void record_send_result(potr_send_results *results, size_t index, potr_pe
     results->items[index]._pad = 0;
 }
 
-/* 1 エレメントに格納できるデータ長 [byte] を返す。エレメント ヘッダーと認証タグの分を除く。 */
+/*
+ * 自局の上限で送る場合に、1 エレメントに格納できるデータ長 [byte] を返す。エレメント ヘッダーと認証タグの分を除く。
+ * 自局の上限は送信中に小さくなることがあるため、1 つのメッセージでは 1 回だけ呼び、断片の数の計算と分割に同じ値を使う。
+ */
 static size_t elem_payload_capacity(const potr_context *ctx)
 {
-    size_t capacity = (size_t)ctx->global.max_payload - POTR_PAYLOAD_ELEM_HDR_SIZE;
-
-    if (ctx->service.encrypt_enabled)
-    {
-        capacity -= POTR_CRYPTO_TAG_SIZE;
-    }
-
-    return capacity;
+    return potr_internal_plaintext_limit(ctx, potr_internal_payload_limit(ctx)) - POTR_PAYLOAD_ELEM_HDR_SIZE;
 }
 
-/* size [byte] のメッセージが占有する送信キューのエントリ数 (断片数) を返す。size は 1 以上である。 */
-static size_t message_entry_count(const potr_context *ctx, size_t size)
+/*
+ * size [byte] のメッセージが占有する送信キューのエントリ数 (断片数) を返す。
+ * size は 1 以上、capacity は elem_payload_capacity() の値である。
+ */
+static size_t message_entry_count(size_t size, size_t capacity)
 {
-    size_t capacity = elem_payload_capacity(ctx);
-
     return (size + capacity - 1U) / capacity;
 }
 
@@ -165,15 +162,14 @@ static cplat_timespan flow_recheck_timeout(void)
 }
 
 /*
- * 1 メッセージ分の断片を送信キューへ登録する。呼び出し元は登録用ロックを保持する。
+ * 1 メッセージ分を capacity [byte] ごとの断片に分けて、送信キューへ登録する。呼び出し元は登録用ロックを保持する。
  * wait が 0 の場合、呼び出し元は全断片分の空きを確認済みである。登録用ロックの保持中は
  * 他の登録元が空きを減らさないため、確認後の登録は満杯で失敗しない。
  */
-static int push_message(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size, uint16_t base_flags,
-                        int wait)
+static int push_message(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size, size_t capacity,
+                        uint16_t base_flags, int wait)
 {
     size_t remaining = size;
-    size_t capacity = elem_payload_capacity(ctx);
     int result = POTR_OK;
 
     while (remaining > 0)
@@ -378,6 +374,7 @@ static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *
                         uint16_t base_flags, int record_blocking)
 {
     potr_internal_send_waiter waiter;
+    size_t capacity = elem_payload_capacity(ctx);
     int result;
 
     /* flags はビット フラグであり、POTR_SEND_* 定数は int に収まる。 */
@@ -396,25 +393,25 @@ static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *
 
     if (blocking != 0)
     {
-        potr_internal_send_queue_waiter_begin(&ctx->send_queue, &waiter, message_entry_count(ctx, size));
+        potr_internal_send_queue_waiter_begin(&ctx->send_queue, &waiter, message_entry_count(size, capacity));
     }
 
     /*
      * 待ち合わせを指定しない送信は、全断片分の空きを先に確かめる。断片が 1 つの場合は、
      * potr_internal_send_queue_push() が空きの確認と登録を 1 回の排他で行うため、確認を省く。
      */
-    if (blocking != 0 || size <= elem_payload_capacity(ctx))
+    if (blocking != 0 || size <= capacity)
     {
         result = POTR_OK;
     }
     else
     {
-        result = potr_internal_send_queue_check_space(&ctx->send_queue, message_entry_count(ctx, size));
+        result = potr_internal_send_queue_check_space(&ctx->send_queue, message_entry_count(size, capacity));
     }
 
     if (result == POTR_OK)
     {
-        result = push_message(ctx, peer_id, ptr, size, base_flags, blocking);
+        result = push_message(ctx, peer_id, ptr, size, capacity, base_flags, blocking);
     }
 
     potr_internal_send_queue_unlock_push(&ctx->send_queue);
@@ -458,6 +455,7 @@ static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *
 static int send_to_peers_nonblocking(potr_context *ctx, const potr_peer_id *ids, int n_ids, const uint8_t *ptr,
                                      size_t size, uint16_t base_flags)
 {
+    size_t capacity = elem_payload_capacity(ctx);
     int result;
     int i;
 
@@ -474,11 +472,12 @@ static int send_to_peers_nonblocking(potr_context *ctx, const potr_peer_id *ids,
     potr_internal_send_queue_lock_push(&ctx->send_queue);
 
     /* n_ids は max_peers 以下の正の値であり、size_t に収まる。 */
-    result = potr_internal_send_queue_check_space(&ctx->send_queue, message_entry_count(ctx, size) * (size_t)n_ids);
+    result =
+        potr_internal_send_queue_check_space(&ctx->send_queue, message_entry_count(size, capacity) * (size_t)n_ids);
 
     for (i = 0; result == POTR_OK && i < n_ids; i++)
     {
-        result = push_message(ctx, ids[i], ptr, size, base_flags, 0);
+        result = push_message(ctx, ids[i], ptr, size, capacity, base_flags, 0);
     }
 
     potr_internal_send_queue_unlock_push(&ctx->send_queue);
@@ -900,7 +899,7 @@ static int send_to_group_peer(potr_context *ctx, potr_peer_id peer_id, const uin
     }
 
     potr_internal_send_queue_lock_push(&ctx->send_queue);
-    potr_internal_send_queue_waiter_begin(&ctx->send_queue, &waiter, message_entry_count(ctx, size));
+    potr_internal_send_queue_waiter_begin(&ctx->send_queue, &waiter, message_entry_count(size, capacity));
 
     while (remaining > 0U)
     {

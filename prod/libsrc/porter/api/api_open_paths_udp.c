@@ -20,6 +20,8 @@
 #include <porter/infra/potr_trace.h>
 #include <porter/infra/potr_result.h>
 #include <porter/protocol/config_check.h>
+#include <porter/protocol/packet.h>
+#include <porter/security/potr_auth.h>
 #include <cplat/net/byteorder.h>
 #include <cplat/net/endpoint.h>
 #include <cplat/net/socket.h>
@@ -27,6 +29,7 @@
 #include "api_open_paths_udp.h"
 #include "api_open_paths_common.h"
 
+static void apply_path_mtu(potr_context *ctx, int path_idx, uint32_t local_address);
 static int enumerate_local_ipv4_addrs(uint32_t **addrs_out, size_t *count_out);
 static int local_addrs_contains(const uint32_t *addrs, size_t count, uint32_t target_nbo);
 static int open_group_path_socket(potr_context *ctx, int path_idx, const potr_internal_group_member *self,
@@ -101,6 +104,7 @@ int api_open_paths_unicast(potr_context *ctx, const potr_role role)
             return result;
         }
 
+        apply_path_mtu(ctx, i, bind_addr);
         ctx->n_path++;
     }
 
@@ -173,6 +177,7 @@ int api_open_paths_multicast(potr_context *ctx, const potr_role role)
             return result;
         }
 
+        apply_path_mtu(ctx, i, join_if);
         ctx->n_path++;
     }
 
@@ -211,6 +216,8 @@ int api_open_paths_broadcast(potr_context *ctx, const potr_role role)
 
     for (i = 0; i < (int)POTR_MAX_PATH; i++)
     {
+        uint32_t local_address;
+
         if (ctx->service.src_addr[i][0] == '\0')
         {
             break;
@@ -231,6 +238,9 @@ int api_open_paths_broadcast(potr_context *ctx, const potr_role role)
             return result;
         }
 
+        /* 受信側の src_addr は送信者のアドレスで、自局のアドレスは設定にないため、稼働中の NIC のすべてを対象とする。 */
+        local_address = (role == POTR_ROLE_RECEIVER) ? CPLAT_IPV4_ADDR_ANY : ctx->src_addr_resolved[i];
+        apply_path_mtu(ctx, i, local_address);
         ctx->n_path++;
     }
 
@@ -296,6 +306,7 @@ int api_open_paths_unicast_bidir(potr_context *ctx, const potr_role role)
             return result;
         }
 
+        apply_path_mtu(ctx, 0, bind_addr);
         ctx->n_path = 1;
         POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
                    "potr_service_open: service_id=%" PRId64 " UNICAST_BIDIR 1:1 dynamic RECEIVER"
@@ -365,8 +376,9 @@ int api_open_paths_unicast_bidir(potr_context *ctx, const potr_role role)
             else
             {
                 /* RECEIVER: dst_addr:dst_port で bind する。 */
-                result = open_socket_unicast(ctx, ctx->dst_addr_resolved[i], ctx->service.dst_port, &rcvbuf_logged,
-                                             &ctx->sock[i], &ctx->udp_watch[i]);
+                bind_addr = ctx->dst_addr_resolved[i];
+                result = open_socket_unicast(ctx, bind_addr, ctx->service.dst_port, &rcvbuf_logged, &ctx->sock[i],
+                                             &ctx->udp_watch[i]);
             }
 
             if (result != POTR_OK)
@@ -375,6 +387,7 @@ int api_open_paths_unicast_bidir(potr_context *ctx, const potr_role role)
                 return result;
             }
 
+            apply_path_mtu(ctx, i, bind_addr);
             ctx->n_path++;
         }
 
@@ -426,6 +439,7 @@ int api_open_paths_unicast_bidir_n1(potr_context *ctx)
             return result;
         }
 
+        apply_path_mtu(ctx, 0, any_addr);
         ctx->n_path = 1;
     }
     else
@@ -456,6 +470,7 @@ int api_open_paths_unicast_bidir_n1(potr_context *ctx)
                 return result;
             }
 
+            apply_path_mtu(ctx, i, bind_addr);
             ctx->n_path = i + 1;
         }
     }
@@ -679,6 +694,79 @@ int api_group_retry_unbound_paths(potr_context *ctx, cplat_monotonic_time now)
     return bound_any;
 }
 
+/*
+ * 経路が使う自局の NIC の MTU から、1 パケットのペイロードの最大長を求め、全経路の最小値へ反映する。
+ * local_address には、経路が使う自局のアドレスを指定する。設定にない場合は CPLAT_IPV4_ADDR_ANY とし、
+ * 稼働中の NIC (ループバックを除く) の最小値を使う。
+ * MTU を取得できない経路と、上限のない経路 (UINT32_MAX。Windows のループバックなど) は計算に含めない。
+ * 使用中の MTU の変更は監視しない。
+ */
+static void apply_path_mtu(potr_context *ctx, int path_idx, uint32_t local_address)
+{
+    const uint32_t header_size = (uint32_t)(POTR_INTERNAL_IPV4_UDP_HEADER_SIZE + POTR_PACKET_HEADER_SIZE);
+    uint32_t mtu = 0U;
+    uint32_t limit = POTR_INTERNAL_PAYLOAD_MIN;
+    uint32_t current;
+    int query_result;
+
+    query_result = cplat_net_local_ipv4_mtu(local_address, &mtu);
+    if (query_result != CPLAT_OK)
+    {
+        char ip_str[CPLAT_IPV4_ADDR_TEXT_SIZE] = "";
+
+        /* 失敗してもログの表示だけに影響するため、戻り値は明示的に破棄する。 */
+        (void)cplat_ipv4_to_string(local_address, ip_str, sizeof(ip_str), NULL);
+        POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
+                   "mtu[service_id=%" PRId64 "]: path=%d addr=%s MTU is not available (rc=%d), not used for the"
+                   " payload limit",
+                   ctx->service.service_id, path_idx, ip_str, query_result);
+        return;
+    }
+
+    if (mtu == UINT32_MAX)
+    {
+        return;
+    }
+
+    if (mtu >= header_size + POTR_INTERNAL_PAYLOAD_MIN)
+    {
+        limit = mtu - header_size;
+    }
+    else
+    {
+        POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                   "mtu[service_id=%" PRId64 "]: path=%d mtu=%u is too small, using payload limit %u",
+                   ctx->service.service_id, path_idx, (unsigned)mtu, (unsigned)limit);
+    }
+
+    current = cplat_atomic_load_u32(&ctx->mtu_payload_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
+    if (current != 0U && current <= limit)
+    {
+        return;
+    }
+
+    cplat_atomic_store_u32(&ctx->mtu_payload_limit, limit, CPLAT_MEMORY_ORDER_RELEASE);
+
+    if (limit >= (uint32_t)ctx->global.max_payload)
+    {
+        return;
+    }
+
+    POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
+               "mtu[service_id=%" PRId64 "]: path=%d payload limit is %u (mtu=%u max_payload=%u)",
+               ctx->service.service_id, path_idx, (unsigned)limit, (unsigned)mtu, (unsigned)ctx->global.max_payload);
+
+    /* 設定の max_payload が小さい場合は、設定の検査で拒否している。 */
+    if (ctx->service.auth == POTR_AUTH_CERT && limit < POTR_INTERNAL_AUTH_DATAGRAM_SIZE_MIN)
+    {
+        POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                   "mtu[service_id=%" PRId64 "]: path=%d payload limit %u (mtu=%u) is below %u, certificate handshake"
+                   " cannot be completed",
+                   ctx->service.service_id, path_idx, (unsigned)limit, (unsigned)mtu,
+                   (unsigned)POTR_INTERNAL_AUTH_DATAGRAM_SIZE_MIN);
+    }
+}
+
 static int enumerate_local_ipv4_addrs(uint32_t **addrs_out, size_t *count_out)
 {
     size_t count = 0U;
@@ -827,6 +915,9 @@ static int open_group_path_socket(potr_context *ctx, int path_idx, const potr_in
     {
         cplat_local_lock_unlock(ctx->udp_send_mutex[path_idx]);
     }
+
+    /* 開くときと、後から使い始めるときの両方でここを通る。 */
+    apply_path_mtu(ctx, path_idx, bind_ip);
 
     return POTR_OK;
 }

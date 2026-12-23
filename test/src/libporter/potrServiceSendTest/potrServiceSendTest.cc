@@ -665,6 +665,53 @@ TEST_F(potrServiceSendTest, nonblocking_send_does_not_queue_part_of_fragmented_m
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
+// 自局の上限が max_payload より小さい場合に、断片の長さと必要な空きの数を、自局の上限で決めることの確認
+// potr-req: id=POTR-MESSAGE-FUNC-012; uuid=5d6763fb-df42-4e43-8ff3-bba3095805a1
+TEST_F(potrServiceSendTest, fragments_are_sized_by_own_limit)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrServiceSendTest.SetUp]
+    NiceMock<Mock_cplat> mock_log;
+    NiceMock<Mock_porter> mock_peer_table;
+    std::vector<uint8_t> message(3000, 0x5AU);
+    std::vector<int> actual_sizes;
+    ctx.role = POTR_ROLE_SENDER;
+    ctx.service.type = POTR_TYPE_UNICAST;
+    ctx.service.encrypt_enabled = 1;
+    // [状態] - 暗号化ありで、max_payload が 1,400、MTU から求めた上限が 500 の送信者を用意する。
+    cplat_atomic_store_u32(&ctx.mtu_payload_limit, 500U, CPLAT_MEMORY_ORDER_RELEASE);
+
+    // Pre-Assert
+
+    // Act
+    const int actual_ret =
+        potr_service_send(handle, POTR_PEER_NA, message.data(), message.size(), 0,
+                          nullptr); // [手順] - 3,000 バイトのメッセージを、待ち合わせを指定せずに送信する。
+    while (ctx.send_queue.count > 0U)
+    {
+        // [サブ手順参照 名前=potrServiceSendTest.popQueuedElem]
+        actual_sizes.push_back(popQueuedElem().payload_size); // [手順] - 登録された断片を、すべて取り出す。
+    }
+
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 送信の戻り値が POTR_OK であること。
+    // [確認_正常系] - 断片の長さが、500 からエレメントのヘッダーの 6 と認証タグの 16 を引いた 478 と、余りの 132 であること。
+    EXPECT_EQ((std::vector<int>{478, 478, 478, 478, 478, 478, 132}), actual_sizes);
+
+    // Act_2
+    std::vector<uint8_t> large(4096, 0x5AU);
+    const int actual_ret_2 = potr_service_send(
+        handle, POTR_PEER_NA, large.data(), large.size(), 0,
+        nullptr); // [手順] - 9 断片になる 4,096 バイトのメッセージを、容量 8 の送信キューへ、待ち合わせを指定せずに送信する。
+
+    // Assert_2
+    EXPECT_EQ(POTR_ERR_FULL,
+              actual_ret_2); // [確認_異常系] - 空きが断片の数に満たないため、戻り値が POTR_ERR_FULL であること。
+    // [確認_異常系] - 断片を 1 つも登録しないこと。
+    EXPECT_EQ(0U, ctx.send_queue.count);
+}
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
+
 // 待ち合わせを指定しない全 peer 宛の送信が、全 peer 分の空きがない場合にどの peer 宛も登録しないことの確認
 // [サブ手順参照 名前=potrServiceSendTest.SetUp]
 TEST_F(potrServiceSendTest, nonblocking_peer_all_queues_no_peer_when_space_is_short)

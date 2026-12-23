@@ -315,7 +315,7 @@ typedef struct potr_global_config
 {
     uint16_t window_size;              /**< スライディング ウィンドウ サイズ (パケット数)。 */
     uint16_t
-        max_payload; /**< 1 パケットで送るペイロードの最大長 [byte]。デフォルト: POTR_DEFAULT_MAX_PAYLOAD。受信できる長さは、この値と POTR_DEFAULT_MAX_PAYLOAD の大きいほうです。 */
+        max_payload; /**< 1 パケットで送るペイロードの最大長 [byte]。デフォルト: POTR_DEFAULT_MAX_PAYLOAD。UDP では、自局の NIC の MTU に収まらない場合、サービスを開くときに MTU に合わせて小さくします。受信できる長さは、この値と POTR_DEFAULT_MAX_PAYLOAD の大きいほうです。 */
     uint32_t _pad_align8;              /**< reorder_timeout を 8 [byte] 境界に揃える明示パディングです。 */
     potr_time_setting
         reorder_timeout; /**< 欠番を待つ時間です。過ぎると、再送する通信種別は NACK を送り、RAW の通信種別は欠番を飛ばします。VALUE は全通信種別でその値を使い、ゼロは待ちません。INHERIT は通信種別ごとの既定値 (RAW は POTR_DEFAULT_RAW_REORDER_TIMEOUT_MS、ほかは待たない) を使います。0 で初期化した構造体は VALUE のゼロです。 */

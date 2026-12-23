@@ -53,23 +53,21 @@
 #include <cplat/net/endpoint.h>
 #include <cplat/net/socket.h>
 
-/** max_payload の下限 [byte]。 */
-#define POTR_MIN_MAX_PAYLOAD 64U
-
 /** window_size の下限 (パケット数)。 */
 #define POTR_MIN_WINDOW_SIZE 2U
 
 /** send_queue_depth の下限 (エントリ数)。 */
 #define POTR_MIN_SEND_QUEUE_DEPTH 2U
 
-static_assert(POTR_MIN_MAX_PAYLOAD <= POTR_DEFAULT_MAX_PAYLOAD, "porter: POTR_MIN_MAX_PAYLOAD exceeds default");
+static_assert(POTR_INTERNAL_PAYLOAD_MIN <= POTR_DEFAULT_MAX_PAYLOAD,
+              "porter: POTR_INTERNAL_PAYLOAD_MIN exceeds default");
 static_assert(POTR_MIN_WINDOW_SIZE <= POTR_DEFAULT_WINDOW_SIZE, "porter: POTR_MIN_WINDOW_SIZE exceeds default");
 static_assert(POTR_MIN_SEND_QUEUE_DEPTH <= POTR_SEND_QUEUE_DEPTH, "porter: POTR_MIN_SEND_QUEUE_DEPTH exceeds default");
 
 /* 既定値が、検査する範囲に収まることを確かめる。 */
 static_assert(POTR_DEFAULT_WINDOW_SIZE >= POTR_MIN_WINDOW_SIZE && POTR_DEFAULT_WINDOW_SIZE <= POTR_MAX_WINDOW_SIZE,
               "porter: POTR_DEFAULT_WINDOW_SIZE out of range");
-static_assert(POTR_DEFAULT_MAX_PAYLOAD >= POTR_MIN_MAX_PAYLOAD && POTR_DEFAULT_MAX_PAYLOAD <= POTR_MAX_PAYLOAD,
+static_assert(POTR_DEFAULT_MAX_PAYLOAD >= POTR_INTERNAL_PAYLOAD_MIN && POTR_DEFAULT_MAX_PAYLOAD <= POTR_MAX_PAYLOAD,
               "porter: POTR_DEFAULT_MAX_PAYLOAD out of range");
 static_assert(POTR_DEFAULT_TTL <= UINT8_MAX, "porter: POTR_DEFAULT_TTL must fit in uint8_t");
 static_assert(POTR_DEFAULT_UDP_HEALTH_INTERVAL_MS < POTR_DEFAULT_UDP_HEALTH_TIMEOUT_MS,

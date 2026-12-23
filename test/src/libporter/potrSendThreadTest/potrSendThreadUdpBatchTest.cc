@@ -316,6 +316,54 @@ TEST_F(potrSendThreadUdpBatchTest, udp_messages_across_boundaries_sent_in_one_ca
 }
 // [サブ手順参照 名前=potrSendThreadUdpBatchTest.TearDown]
 
+// 複数のメッセージを、パッキング待ちの有無によらず、自局の上限まで詰めることの確認
+// potr-req: id=POTR-MESSAGE-FUNC-012; uuid=5d6763fb-df42-4e43-8ff3-bba3095805a1
+TEST_F(potrSendThreadUdpBatchTest, udp_messages_are_packed_up_to_own_limit)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrSendThreadUdpBatchTest.SetUp]
+    // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage 回数=3]
+    addMessage(44U, 0x20U);
+    addMessage(44U, 0x30U);
+    addMessage(44U, 0x40U); // [状態] - エレメントが 50 バイトになるメッセージを 3 件登録する。
+    // [状態] - max_payload が 1,400、MTU から求めた上限が 100 の送信者とする。
+    cplat_atomic_store_u32(&ctx.mtu_payload_limit, 100U, CPLAT_MEMORY_ORDER_RELEASE);
+    // [状態] - 待ち時間つきの参照でも、模擬キューの先頭を参照する。空の場合は時間切れとする。
+    ON_CALL(mock_porter, potr_internal_send_queue_peek_timed(&ctx.send_queue, _, _))
+        .WillByDefault([this](potr_internal_send_queue *, potr_internal_payload_elem *out, cplat_timespan)
+                       { return peekFront(out, POTR_ERR_TIMEOUT); });
+
+    // Pre-Assert
+
+    // Act
+    // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
+    const int actual_ret = runQueue();
+
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret);       // [確認_正常系] - 開始に成功すること。
+    ASSERT_EQ(1U, multi_calls.size());    // [確認_正常系] - 一括の送信を 1 回呼び出すこと。
+    ASSERT_EQ(2U, multi_calls[0].size()); // [確認_正常系] - 外側パケットが 2 個であること。
+    // [確認_正常系] - 1 個目に、上限ちょうどの 2 件を詰めること。
+    EXPECT_EQ(POTR_PACKET_HEADER_SIZE + 100U, multi_calls[0][0].size());
+    EXPECT_EQ(POTR_PACKET_HEADER_SIZE + 50U,
+              multi_calls[0][1].size()); // [確認_正常系] - 2 個目に、残りの 1 件を入れること。
+
+    // Act_2
+    ctx.service.pack_wait.control = POTR_TIME_CONTROL_VALUE;
+    ctx.service.pack_wait.value = cplat_timespan{1, 0}; // [状態] - パッキング待ちを 1 秒とする。
+    // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
+    const int actual_ret_2 = runQueue();
+
+    // Assert_2
+    EXPECT_EQ(POTR_OK, actual_ret_2);   // [確認_正常系] - 開始に成功すること。
+    ASSERT_EQ(2U, single_calls.size()); // [確認_正常系] - 外側パケット 2 個を、1 個ずつ送ること。
+    // [確認_正常系] - 1 個目に、上限ちょうどの 2 件を詰めること。
+    EXPECT_EQ(POTR_PACKET_HEADER_SIZE + 100U, single_calls[0].size());
+    EXPECT_EQ(POTR_PACKET_HEADER_SIZE + 50U,
+              single_calls[1].size()); // [確認_正常系] - 2 個目に、残りの 1 件を入れること。
+}
+// [サブ手順参照 名前=potrSendThreadUdpBatchTest.TearDown]
+
 // 上限 (16 個) を超える分は、次の一括の送信に分かれることの確認
 // [サブ手順参照 名前=potrSendThreadUdpBatchTest.SetUp]
 TEST_F(potrSendThreadUdpBatchTest, udp_packets_over_cap_split_into_next_call)
