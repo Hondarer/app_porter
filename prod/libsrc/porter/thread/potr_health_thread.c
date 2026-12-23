@@ -821,12 +821,6 @@ static void health_thread_func(void *arg)
         {
             /* N:1 / GROUP モード: アクティブ全ピアへ PING を送信する。 */
             int i;
-            cplat_monotonic_time now = {0, 0};
-
-            if (is_group)
-            {
-                (void)cplat_monotonic_time_now(&now);
-            }
 
             cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
 
@@ -842,11 +836,6 @@ static void health_thread_func(void *arg)
                 int k;
 
                 if (!ctx->peers[i].active)
-                {
-                    continue;
-                }
-
-                if (is_group && potr_internal_peer_group_explicit_disconnected(&ctx->peers[i], now) != 0)
                 {
                     continue;
                 }

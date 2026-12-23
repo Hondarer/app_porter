@@ -223,6 +223,51 @@ TEST_F(potrPeerDisconnectTest, peer_not_found)
 }
 // [サブ手順参照 名前=potrPeerDisconnectTest.TearDown]
 
+// unicast_raw_group の個別切断が POTR_ERR_UNSUPPORTED を返し、相手の状態を変えないことの確認 (AC-11)
+// [サブ手順参照 名前=potrPeerDisconnectTest.SetUp]
+TEST_F(potrPeerDisconnectTest, raw_group_is_unsupported_and_keeps_peer)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_log;
+    NiceMock<Mock_porter> mock_peer_table;
+    ctx.service.type = POTR_TYPE_UNICAST_RAW_GROUP;
+    ctx.is_multi_peer = 1; // [状態] - 通信種別を unicast_raw_group にする。
+    ctx.callback = mock_callback;
+    peer_ctx.active = 1;
+    peer_ctx.is_fixed = 1;
+    peer_ctx.peer_session_known = 1;
+    peer_ctx.send_drop_epoch = 3U;
+    cplat_atomic_store_i32(&peer_ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELAXED);
+    // [状態] - 接続中の固定の相手 (peer_id 1) を用意する。
+    ON_CALL(mock_peer_table, potr_internal_peer_find_by_id(&ctx, (potr_peer_id)1))
+        .WillByDefault(Return(
+            &peer_ctx)); // [状態] - &ctx、1 を指定した potr_internal_peer_find_by_id() から &peer_ctx を返すように既定動作を設定する。
+
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - potr_internal_group_send_fin_to_peer() が呼び出されないこと。
+    EXPECT_CALL(mock_peer_table, potr_internal_group_send_fin_to_peer(_, _)).Times(0);
+    // [Pre-Assert確認_異常系] - potr_internal_group_mark_fixed_released() が呼び出されないこと。
+    EXPECT_CALL(mock_peer_table, potr_internal_group_mark_fixed_released(_, _, _, _)).Times(0);
+    // [Pre-Assert確認_異常系] - potr_internal_peer_release_recv_state() が呼び出されないこと。
+    EXPECT_CALL(mock_peer_table, potr_internal_peer_release_recv_state(_)).Times(0);
+    // [Pre-Assert確認_異常系] - potr_internal_peer_free() が呼び出されないこと。
+    EXPECT_CALL(mock_peer_table, potr_internal_peer_free(_, _)).Times(0);
+
+    // Act
+    int actual_ret =
+        potr_peer_disconnect(handle, 1); // [手順] - 接続中の相手を指定して potr_peer_disconnect() を呼び出す。
+
+    // Assert
+    // [確認_異常系] - potr_peer_disconnect() の戻り値が POTR_ERR_UNSUPPORTED であること。
+    EXPECT_EQ(POTR_ERR_UNSUPPORTED, actual_ret);
+    // [確認_異常系] - peer_ctx.send_drop_epoch が 3 であること。(未送信のデータを捨てないことの確認)
+    EXPECT_EQ(3U, peer_ctx.send_drop_epoch);
+    // [確認_異常系] - peer_ctx.health_alive が 1 であること。
+    EXPECT_EQ(1, cplat_atomic_load_i32(&peer_ctx.health_alive, CPLAT_MEMORY_ORDER_RELAXED));
+    EXPECT_EQ(0U, s_cb.count); // [確認_異常系] - s_cb.count が 0 であること。(切断を通知しないことの確認)
+}
+// [サブ手順参照 名前=potrPeerDisconnectTest.TearDown]
+
 /* ---------- 正常系 ---------- */
 
 // ピアが存在し health_alive=1 の場合に切断処理とコールバック発火が行われることの確認

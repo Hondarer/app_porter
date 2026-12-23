@@ -36,20 +36,18 @@ cplat_monotonic_time monotonicMs(int64_t milliseconds)
     return cplat_monotonic_time{milliseconds / 1000, (milliseconds % 1000) * 1000000};
 }
 
-/** 期限切れの扱いが認証の方式によって変わる項目。 */
+/** 期限切れの扱いを確かめる認証の方式。 */
 struct AuthCase
 {
     const char *name;
-    uint64_t expected_epoch;
     potr_auth auth;
-    int expected_dispose_calls;
+    int _pad;
 };
 
 void PrintTo(const AuthCase &, std::ostream *);
 void PrintTo(const AuthCase &p, std::ostream *os)
 {
-    *os << "name: \"" << p.name << "\", auth: " << static_cast<int>(p.auth) << ", expected_epoch: " << p.expected_epoch
-        << ", expected_dispose_calls: " << p.expected_dispose_calls;
+    *os << "name: \"" << p.name << "\", auth: " << static_cast<int>(p.auth);
 }
 
 } // namespace
@@ -186,23 +184,24 @@ class threadRecvHealthGroupAuthTest : public threadRecvHealthGroupTest, public W
 {
 };
 
-// 固定の相手の期限切れで、事前共有鍵方式は未送信の DATA を残し、証明書方式は鍵と未送信の DATA を捨てることの確認
+// 固定の相手の期限切れで、認証の方式によらず、鍵と未送信の DATA を残すことの確認 (AC-12)
 // [サブ手順参照 名前=threadRecvHealthGroupTest.SetUp]
-TEST_P(threadRecvHealthGroupAuthTest, fixed_peer_timeout_keeps_unsent_data_only_for_psk)
+TEST_P(threadRecvHealthGroupAuthTest, fixed_peer_timeout_keeps_keys_and_unsent_data)
 {
     // Arrange
     const AuthCase &param = GetParam();
-    ctx.service.auth = param.auth; // [状態] - 認証の方式を param.auth にする。
-    peer.is_fixed = 1;             // [状態] - ピアを固定の相手にする。
-    peer.certificate.established = 1; // [状態] - 鍵を確立済みで、有効な受信がまだない状態にする。
+    ctx.service.auth = param.auth;    // [状態] - 認証の方式を param.auth にする。
+    peer.is_fixed = 1;                // [状態] - ピアを固定の相手にする。
+    peer.certificate.established = 1; // [状態] - 鍵を確立済みにする。
 
     // Pre-Assert
-    // [Pre-Assert確認_正常系] - potr_internal_peer_release_recv_state() がピアを指定して 1 回呼び出されること。
-    EXPECT_CALL(mock_porter, potr_internal_peer_release_recv_state(&peer))
+    // [Pre-Assert確認_正常系] - potr_internal_group_mark_fixed_released() がピアと期限切れの種別を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_group_mark_fixed_released(&ctx, &peer, POTR_INTERNAL_RELEASED_EXPIRED, _))
         .Times(1);
-    // [Pre-Assert確認_正常系] - potr_internal_certificate_state_dispose() がピアの鍵を指定して param.expected_dispose_calls 回呼び出されること。
-    EXPECT_CALL(mock_porter, potr_internal_certificate_state_dispose(&peer.certificate))
-        .Times(param.expected_dispose_calls);
+    // [Pre-Assert確認_正常系] - potr_internal_peer_release_recv_state() がピアを指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_peer_release_recv_state(&peer)).Times(1);
+    EXPECT_CALL(mock_porter, potr_internal_certificate_state_dispose(_))
+        .Times(0); // [Pre-Assert確認_正常系] - potr_internal_certificate_state_dispose() が呼び出されないこと。
     EXPECT_CALL(mock_porter, potr_internal_peer_free(_, _))
         .Times(0); // [Pre-Assert確認_正常系] - potr_internal_peer_free() が呼び出されないこと。
 
@@ -211,13 +210,39 @@ TEST_P(threadRecvHealthGroupAuthTest, fixed_peer_timeout_keeps_unsent_data_only_
     thread_recv_health_check_peers(&ctx); // [手順] - 期限に達した時点で、監視の期限を判定する。
 
     // Assert
-    // [確認_正常系] - peer.send_drop_epoch が param.expected_epoch であること。
-    EXPECT_EQ(param.expected_epoch, peer.send_drop_epoch);
-    // [確認_正常系] - peer.known_expire_active が 1 であること。(既知のセッションを忘れる期限を始めることの確認)
-    EXPECT_EQ(1, peer.known_expire_active);
+    // [確認_正常系] - peer.send_drop_epoch が 10 のままであること。(未送信の DATA を捨てないことの確認)
+    EXPECT_EQ(kDropEpoch, peer.send_drop_epoch);
+    EXPECT_EQ(1, peer.certificate.established); // [確認_正常系] - peer.certificate.established が 1 であること。
 }
 
 INSTANTIATE_TEST_SUITE_P(AuthModes, threadRecvHealthGroupAuthTest,
-                         Values(AuthCase{"psk", kDropEpoch, POTR_AUTH_PSK, 0},
-                                AuthCase{"cert", kDropEpoch + 1U, POTR_AUTH_CERT, 1}),
+                         Values(AuthCase{"psk", POTR_AUTH_PSK, 0}, AuthCase{"cert", POTR_AUTH_CERT, 0}),
                          [](const TestParamInfo<AuthCase> &param_info) { return std::string(param_info.param.name); });
+
+// 切断した相手のセッション、受け取った最大の番号、範囲の端局の記録を、時間では忘れないことの確認 (AC-11)
+// [サブ手順参照 名前=threadRecvHealthGroupTest.SetUp]
+TEST_F(threadRecvHealthGroupTest, released_state_is_not_forgotten_by_time)
+{
+    // Arrange
+    potr_internal_released_session_entry record = {};
+    record.active = 1;
+    record.kind = POTR_INTERNAL_RELEASED_CLOSED;
+    record.expire_at = monotonicMs(kOriginMs + kTimeoutMs);
+    ctx.group_released = &record; // [状態] - 6 秒に監視の期限が過ぎる、範囲の端局の FIN の記録を用意する。
+    peer.is_fixed = 1;
+    peer.released_kind = POTR_INTERNAL_RELEASED_EXPIRED;
+    peer.released_expire_at = monotonicMs(kOriginMs + kTimeoutMs);
+    potr_internal_optional_monotonic_time_clear(&peer.last_recv_at);
+    // [状態] - ピアを、期限切れで切断し、6 秒に監視の期限が過ぎる固定の相手にする。
+
+    // Pre-Assert
+
+    // Act
+    now = monotonicMs(kOriginMs + kTimeoutMs * 100);
+    thread_recv_health_check_peers(&ctx); // [手順] - 期限の 100 倍が過ぎた時点で、監視の期限を判定する。
+
+    // Assert
+    EXPECT_EQ(1, record.active);                   // [確認_正常系] - record.active が 1 であること。
+    EXPECT_EQ(1, peer.peer_session_known);         // [確認_正常系] - peer.peer_session_known が 1 であること。
+    EXPECT_EQ(77U, peer.replay_window.highest.lo); // [確認_正常系] - peer.replay_window.highest.lo が 77 であること。
+}

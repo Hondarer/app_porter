@@ -47,7 +47,7 @@ Table: porter 通信参加者の役割定義
 |---|---|
 | SENDER | `potr_service_send()` でデータを送出します。ヘルス チェック PING を送信します。 |
 | RECEIVER | 到着したパケットをコールバックで上位層へ渡します。NACK で再送を要求します。 |
-| MEMBER | GROUP (`unicast_raw_group`) の参加者です。共通の `port` と名簿 `members` を共有し、1 ハンドルで相互に送受信します。 |
+| MEMBER | GROUP (`unicast_raw_group`) の参加者です。GROUP は、片方向の種別の性格 (RAW かどうか、送り始める条件、再送の有無) を変えずに、参加者が送受信のポートを 1 つに共用する構成です。共通の `port` と名簿 `members` を共有し、各局は 1 ハンドルで送信と受信を行います。ある局から別の局への送信は、逆向きの送信と独立しています。 |
 
 1:1 (ユニキャスト) 通信では送信者 1 : 受信者 1 の構成となります。  
 1:N (マルチキャスト・ブロードキャスト) 通信では送信者 1 : 受信者 N の構成となります。
@@ -601,7 +601,7 @@ Table: プラットフォーム抽象化の型と定義
 | ミューテックス型 | `cplat_local_lock *` | `cplat_local_lock *` |
 | 条件変数型 | `cplat_condvar *` | `cplat_condvar *` |
 | 単調時間 (ヘルス チェック用) | cplat 経由 `clock_gettime(CLOCK_MONOTONIC, ...)` | cplat 経由 `QueryPerformanceCounter()` |
-| カレンダー時刻 (セッション ID 用) | cplat 経由 `clock_gettime(CLOCK_REALTIME, ...)` | cplat 経由 `GetSystemTimeAsFileTime()` |
+| カレンダー時刻 (セッション ID 用) | cplat 経由 `clock_gettime(CLOCK_REALTIME, ...)` | cplat 経由 `GetSystemTimePreciseAsFileTime()` |
 | 呼び出し規約 (`POTRAPI`) | (なし) | `__stdcall` |
 | 暗号化 (`crypto` モジュール) | OpenSSL EVP AES-256-GCM | Windows CNG (BCrypt) AES-256-GCM |
 

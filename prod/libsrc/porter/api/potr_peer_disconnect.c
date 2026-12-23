@@ -12,7 +12,6 @@
  */
 
 #include <cplat/base/platform.h>
-#include <cplat/clock/monotonic_time.h>
 #include <inttypes.h>
 #include <porter/porter_result.h>
 #include <porter/porter_const.h>
@@ -79,7 +78,8 @@ static int disconnect_impl(potr_context *handle, potr_peer_id peer_id)
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
-    if (!ctx->is_multi_peer)
+    /* RAW の GROUP は送りっぱなしの種別で、接続の概念がないため、切断もできない。 */
+    if (!ctx->is_multi_peer || is_group_type(ctx->service.type))
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "potr_peer_disconnect: service_id=%" PRId64 " not in N:1 mode",
                    ctx->service.service_id);
@@ -103,55 +103,6 @@ static int disconnect_impl(potr_context *handle, potr_peer_id peer_id)
         POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
                    "potr_peer_disconnect: service_id=%" PRId64 " peer_id=%" PRIu64 " disconnecting",
                    ctx->service.service_id, peer_id);
-
-        if (is_group_type(ctx->service.type))
-        {
-            cplat_monotonic_time now = {0, 0};
-            int next_states[POTR_MAX_PATH];
-            potr_internal_prepared_path_events prepared;
-
-            (void)cplat_monotonic_time_now(&now);
-
-            /* 未送信のデータを破棄するため世代番号を進める。 */
-            peer->send_drop_epoch++;
-            potr_internal_group_send_fin_to_peer(ctx, peer);
-
-            potr_internal_zero_path_states(next_states);
-            cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
-            potr_internal_sync_peer_path_state_locked(peer, next_states, &prepared);
-            potr_internal_emit_peer_path_events_locked(ctx, peer, &prepared);
-            cplat_local_lock_unlock(ctx->callback_mutex);
-
-            fill_path_ping_state(peer->path_ping_state, POTR_PING_STATE_UNDEFINED, POTR_MAX_PATH);
-            memset((void *)peer->remote_path_ping_state, 0, sizeof(peer->remote_path_ping_state));
-
-            if (peer->is_fixed != 0)
-            {
-                potr_internal_group_mark_fixed_released(ctx, peer, 1, now);
-                potr_internal_peer_release_recv_state(peer);
-
-                if (ctx->service.auth == POTR_AUTH_CERT && ctx->certificate_mutex != NULL)
-                {
-                    cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
-                    potr_internal_certificate_state_dispose(&peer->certificate);
-                    cplat_local_lock_unlock(ctx->certificate_mutex);
-                }
-            }
-            else
-            {
-                if (peer->peer_session_known != 0)
-                {
-                    potr_internal_group_record_released_session(ctx, POTR_INTERNAL_RELEASED_CLOSED, peer->member_id,
-                                                                peer->peer_session_id, &peer->peer_session_ts,
-                                                                peer->replay_window.highest, now);
-                }
-
-                potr_internal_peer_free(ctx, peer);
-            }
-
-            cplat_local_lock_unlock(ctx->peers_mutex);
-            return POTR_OK;
-        }
 
         /* FIN を送信する。 */
         potr_internal_peer_send_fin(ctx, peer);

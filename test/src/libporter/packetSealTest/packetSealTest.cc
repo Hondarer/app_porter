@@ -989,7 +989,7 @@ TEST(packetSealTest, generation_and_96bit_wrap_boundaries_round_trip_and_reorder
 
     // 期限切れの記録から開始した窓は記録の番号以下を拒否し、より大きい番号を受け入れること
     potr_internal_replay_window exp_win = {};
-    potr_internal_replay_window_init_from_expired(&exp_win, 77U, 100, 200, pre_full);
+    potr_internal_replay_window_init_from_released(&exp_win, 77U, 100, 200, pre_full);
     potr_packet eq_pkt = {};
     eq_pkt.session_id = 77U;
     eq_pkt.session_tv_sec = 100;

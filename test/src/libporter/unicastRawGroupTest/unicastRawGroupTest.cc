@@ -413,12 +413,13 @@ std::vector<uint8_t> buildPlainDataPayload(const std::string &msg, uint16_t elem
 // [サブ手順 名前=unicastRawGroupTest.buildPskPacket]
 /** 暗号化しないパケットを 1 個作ります。DATA 以外では msg に空文字列を渡します。 */
 std::vector<uint8_t> buildPlainPacket(uint32_t member_id, int64_t tv_sec, uint32_t session_id, uint32_t seq_num,
-                                      uint32_t ack_num, uint16_t flags, uint64_t tx_counter, const std::string &msg)
+                                      uint32_t ack_num, uint16_t flags, uint64_t tx_counter, const std::string &msg,
+                                      uint16_t elem_flags = 0U)
 {
     std::vector<uint8_t> body;
     if (!msg.empty())
     {
-        body = buildPlainDataPayload(msg);
+        body = buildPlainDataPayload(msg, elem_flags);
     }
     std::vector<uint8_t> pkt(POTR_PACKET_HEADER_WIRE_SIZE + body.size());
     writeHeader(pkt.data(), kServiceId, tv_sec, 0, session_id, seq_num, ack_num, flags,
@@ -936,32 +937,62 @@ TEST_F(unicastRawGroupTest, ac08_ac09_ac13_allSendTargetsSequencingAndResults)
     EXPECT_EQ(0U, logs[0].countEvent(POTR_EVENT_DATA));
 
     // Act_3
-    // 固定相手全員を個別切断すると、対象 0 人で POTR_ERR_DISCONNECTED
+    // 個別切断は使えず (AC-11)、B の停止を通知した後も B へ送り続ける (AC-08)
     // [手順] - b_id を指定して potr_peer_disconnect() を呼び出す。
-    // [確認_正常系] - b_id を指定した potr_peer_disconnect() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_peer_disconnect(ha, b_id));
-    // [手順] - c_id を指定して potr_peer_disconnect() を呼び出す。
-    // [確認_正常系] - c_id を指定した potr_peer_disconnect() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_peer_disconnect(ha, c_id));
+    int disconnect_ret = potr_peer_disconnect(ha, b_id);
+    // [手順] - hb を指定して potr_service_close() を呼び出し、A に B の切断が通知されるまで待機する。
+    // [状態確認] - hb を指定した potr_service_close() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_service_close(hb));
+    // [確認_正常系] - b_id の POTR_EVENT_DISCONNECTED を 1 件待つ logs[0].waitForEvent() の戻り値が true であること。
+    ASSERT_TRUE(logs[0].waitForEvent(POTR_EVENT_DISCONNECTED, 1U, 5000, b_id, true));
+    // [手順] - 停止した B へ "b3" を指定して potr_service_send() を呼び出す。
+    int stopped_ret = potr_service_send(ha, b_id, "b3", 2U, POTR_SEND_BLOCKING, nullptr);
+    // [手順] - 全員へ "all2" を指定して potr_service_send() を呼び出す。
+    int stopped_all_ret = potr_service_send(ha, POTR_PEER_ALL, "all2", 4U, POTR_SEND_BLOCKING, &all_res);
 
     // Assert_3
-    // [確認_異常系] - 切断済みの b_id を指定した potr_service_send() の戻り値が POTR_ERR_DISCONNECTED であること。
-    EXPECT_EQ(POTR_ERR_DISCONNECTED, potr_service_send(ha, b_id, "x", 1U, POTR_SEND_BLOCKING, nullptr));
-    // [確認_異常系] - 全員を指定した potr_service_send() の戻り値が POTR_ERR_DISCONNECTED であること。(固定相手全員を切断すると送信対象が 0 人になることの確認)
-    EXPECT_EQ(POTR_ERR_DISCONNECTED, potr_service_send(ha, POTR_PEER_ALL, "x", 1U, POTR_SEND_BLOCKING, nullptr));
+    // [確認_異常系] - potr_peer_disconnect() の戻り値が POTR_ERR_UNSUPPORTED であること。
+    EXPECT_EQ(POTR_ERR_UNSUPPORTED, disconnect_ret);
+    // [確認_正常系] - logs[0].countEvent() の b_id の POTR_EVENT_DISCONNECTED の件数が 1 であること。(個別切断の呼び出しで切断を通知しないことの確認)
+    EXPECT_EQ(1U, logs[0].countEvent(POTR_EVENT_DISCONNECTED, b_id, true));
+    EXPECT_EQ(POTR_OK,
+              stopped_ret); // [確認_正常系] - 停止した B を指定した potr_service_send() の戻り値が POTR_OK であること。
+    // [確認_正常系] - B の停止の後の全員送信の potr_service_send() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, stopped_all_ret);
+    EXPECT_EQ(
+        2U,
+        all_res.total); // [確認_正常系] - all_res.total が 2 であること。(切断の通知の後も B を対象に含めることの確認)
+    // [確認_正常系] - "all2" を待つ logs[2].waitForData() の戻り値が true であること。
+    EXPECT_TRUE(logs[2].waitForData("all2"));
 
+    // Act_4
+    // 固定の相手がなく、範囲の端局も未認識なら、対象 0 人で POTR_ERR_DISCONNECTED (AC-08)
+    potr_member_def alone_members[2] = {members[0], members[3]};
+    potr_service_def alone = makeBaseGroupService(allocPort(), alone_members, 2U);
+    potr_context *halone = nullptr;
+    // [手順] - 固定局が自局だけの名簿を指定して potr_service_open() を呼び出し、halone に保持する。
+    // [状態確認] - 固定局が自局だけの名簿を指定した potr_service_open() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &alone, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[3], &halone, nullptr));
+    // [手順] - halone から全員を指定して potr_service_send() を呼び出す。
+    int alone_ret = potr_service_send(halone, POTR_PEER_ALL, "x", 1U, POTR_SEND_BLOCKING, nullptr);
+
+    // Assert_4
+    // [確認_異常系] - 送信対象がない potr_service_send() の戻り値が POTR_ERR_DISCONNECTED であること。
+    EXPECT_EQ(POTR_ERR_DISCONNECTED, alone_ret);
+
+    // [確認_正常系] - halone を指定した potr_service_close() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, potr_service_close(halone));
     // [確認_正常系] - hc を指定した potr_service_close() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_service_close(hc));
-    // [確認_正常系] - hb を指定した potr_service_close() の戻り値が POTR_OK であること。
-    EXPECT_EQ(POTR_OK, potr_service_close(hb));
     // [確認_正常系] - ha を指定した potr_service_close() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_service_close(ha));
 }
 // [サブ手順参照 名前=unicastRawGroupTest.TearDown]
 
-// AC-10, AC-11: RAW 欠番切断後の peer_id 維持、FIN・個別切断・EXPIRED 記録の確認
+// AC-10, AC-11: RAW 欠番切断後の peer_id 維持、FIN と期限切れの記録、個別切断の拒否の確認
 // [サブ手順参照 名前=unicastRawGroupTest.SetUp]
-TEST_F(unicastRawGroupTest, ac10_ac11_gapDisconnectFinExplicitAndExpiredReplay)
+TEST_F(unicastRawGroupTest, ac10_ac11_gapDisconnectFinUnsupportedDisconnectAndExpiredReplay)
 {
     // Arrange
     uint16_t port = allocPort();
@@ -1062,25 +1093,25 @@ TEST_F(unicastRawGroupTest, ac10_ac11_gapDisconnectFinExplicitAndExpiredReplay)
     EXPECT_NE(pid1, pid2); // [確認_正常系] - pid2 が pid1 以外であること。(新セッションが別の peer_id になることの確認)
 
     // Act_4
-    // 個別切断 → 解放済み個別送信は POTR_ERR_NOT_FOUND、記録の期限の間は同じセッションを拒否 (AC-11)
-    // [手順] - pid2 を指定して potr_peer_disconnect() を呼び出す。
-    // [確認_正常系] - pid2 を指定した potr_peer_disconnect() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_peer_disconnect(ha, pid2));
+    // 解放済みの peer_id への個別送信は POTR_ERR_NOT_FOUND、個別切断は使えず状態も変わらない (AC-11)
+    // [手順] - 解放済みの pid1 を指定して potr_service_send() を呼び出す。
+    int released_ret = potr_service_send(ha, pid1, "x", 1U, POTR_SEND_BLOCKING, nullptr);
+    // [手順] - 接続中の pid2 を指定して potr_peer_disconnect() を呼び出す。
+    int disconnect_ret = potr_peer_disconnect(ha, pid2);
+    // [手順] - 同じセッション 11 のデータ "still_connected" を r から送信する。
+    sendData(11U, 1001, 1U, 2U, "still_connected"); // [サブ手順参照 名前=unicastRawGroupTest.RawUdpSender.sendTo]
 
     // Assert_4
-    // [確認_異常系] - 切断済みの pid2 を指定した potr_service_send() の戻り値が POTR_ERR_NOT_FOUND であること。(解放済みの peer_id へ送信できないことの確認)
-    EXPECT_EQ(POTR_ERR_NOT_FOUND, potr_service_send(ha, pid2, "x", 1U, POTR_SEND_BLOCKING, nullptr));
+    // [確認_異常系] - 解放済みの pid1 を指定した potr_service_send() の戻り値が POTR_ERR_NOT_FOUND であること。
+    EXPECT_EQ(POTR_ERR_NOT_FOUND, released_ret);
+    // [確認_異常系] - potr_peer_disconnect() の戻り値が POTR_ERR_UNSUPPORTED であること。
+    EXPECT_EQ(POTR_ERR_UNSUPPORTED, disconnect_ret);
+    // [確認_正常系] - "still_connected" を待つ logs[0].waitForData() の戻り値が true であること。
+    EXPECT_TRUE(logs[0].waitForData("still_connected"));
+    // [確認_正常系] - logs[0].countEvent() の pid2 の POTR_EVENT_DISCONNECTED の件数が 0 であること。
+    EXPECT_EQ(0U, logs[0].countEvent(POTR_EVENT_DISCONNECTED, pid2, true));
 
     // Act_5
-    // [手順] - 個別切断後に、同じセッション 11 のデータ "stale_explicit" を r から送信する。
-    sendData(11U, 1001, 0U, 2U, "stale_explicit"); // [サブ手順参照 名前=unicastRawGroupTest.RawUdpSender.sendTo]
-    std::this_thread::sleep_for(std::chrono::milliseconds(80)); // [手順] - 80 ミリ秒待機する。
-
-    // Assert_5
-    // [確認_異常系] - 個別切断後に 127.0.0.129 を指定した potr_peer_find_by_address() の戻り値が POTR_ERR_NOT_FOUND であること。(記録の期限の間は同じセッションが拒否されることの確認)
-    EXPECT_EQ(POTR_ERR_NOT_FOUND, potr_peer_find_by_address(ha, "127.0.0.129", &pid1_after));
-
-    // Act_6
     // EXPIRED 記録 (新セッションを放置して期限切れ)
     // [手順] - 新しいセッション 12 のデータ "exp_before" を r から送信する。
     sendData(12U, 1002, 0U, 10U, "exp_before"); // [サブ手順参照 名前=unicastRawGroupTest.RawUdpSender.sendTo]
@@ -1091,9 +1122,9 @@ TEST_F(unicastRawGroupTest, ac10_ac11_gapDisconnectFinExplicitAndExpiredReplay)
     // [手順] - 127.0.0.129 を指定して potr_peer_find_by_address() を呼び出し、pid3 に取得する。
     // [状態確認] - 127.0.0.129 を指定した potr_peer_find_by_address() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_peer_find_by_address(ha, "127.0.0.129", &pid3));
-    // [手順] - セッション 12 を放置して、pid3 に POTR_EVENT_DISCONNECTED が通知されるまで待機する。
-    // [確認_正常系] - pid3 の POTR_EVENT_DISCONNECTED を 1 件待つ logs[0].waitForEvent() の戻り値が true であること。(放置したセッションが期限切れで切断されることの確認)
-    ASSERT_TRUE(logs[0].waitForEvent(POTR_EVENT_DISCONNECTED, 1U, 1500, pid3, true));
+    // [手順] - セッション 12 を放置して、pid3 に 2 件目の POTR_EVENT_DISCONNECTED が通知されるまで待機する。
+    // [確認_正常系] - pid3 の POTR_EVENT_DISCONNECTED を 2 件待つ logs[0].waitForEvent() の戻り値が true であること。(セッション 11 から 12 への更新の 1 件に続いて、放置したセッションが期限切れで切断されることの確認)
+    ASSERT_TRUE(logs[0].waitForEvent(POTR_EVENT_DISCONNECTED, 2U, 1500, pid3, true));
     // 注意: 暗号化無効時は再送攻撃検出窓が働かないため、EXPIRED の厳密な counter<=max 検査は PSK 側で行う。
     // [手順] - 期限切れ後に、同じセッション 12 のデータ "exp_after" を r から送信する。
     sendData(12U, 1002, 0U, 11U, "exp_after"); // [サブ手順参照 名前=unicastRawGroupTest.RawUdpSender.sendTo]
@@ -1105,7 +1136,7 @@ TEST_F(unicastRawGroupTest, ac10_ac11_gapDisconnectFinExplicitAndExpiredReplay)
     // [確認_正常系] - 期限切れ後に 127.0.0.129 を指定した potr_peer_find_by_address() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_peer_find_by_address(ha, "127.0.0.129", &pid4));
 
-    // Assert_6
+    // Assert_5
     // [確認_正常系] - pid4 が pid3 以外であること。(期限切れ後の同一セッションが新しい peer_id になることの確認)
     EXPECT_NE(pid3, pid4);
 
@@ -2142,124 +2173,462 @@ TEST_F(unicastRawGroupTest, ac17_replayAfterTimeoutDoesNotMoveReceiveBase)
 namespace
 {
 
-/** 個別切断の後に戻る条件です。 */
-struct ExplicitReturnParam
+/** 3 個に分割したメッセージのうち、失わせる断片です。 */
+struct LostFragmentParam
 {
     const char *name;
-    potr_auth auth;
-    int uses_encryption;      /**< 暗号化するなら 1。 */
-    int is_range;             /**< ID が大きい局が範囲の端局なら 1。 */
-    int disconnects_from_low; /**< ID が小さい局から切断するなら 1。 */
+    uint32_t lost_index; /**< 失わせる断片の番号 (0 から 2)。 */
+    int _pad;
 };
 
-void PrintTo(const ExplicitReturnParam &, std::ostream *);
-void PrintTo(const ExplicitReturnParam &p, std::ostream *os)
+void PrintTo(const LostFragmentParam &, std::ostream *);
+void PrintTo(const LostFragmentParam &p, std::ostream *os)
 {
-    *os << "name: \"" << p.name << "\", auth: " << static_cast<int>(p.auth)
-        << ", uses_encryption: " << p.uses_encryption << ", is_range: " << p.is_range
-        << ", disconnects_from_low: " << p.disconnects_from_low;
+    *os << "name: \"" << p.name << "\", lost_index: " << p.lost_index;
 }
 
 } // namespace
 
-class unicastRawGroupExplicitReturnTest : public unicastRawGroupTest, public WithParamInterface<ExplicitReturnParam>
+class unicastRawGroupLostFragmentTest : public unicastRawGroupTest, public WithParamInterface<LostFragmentParam>
 {
 };
 
-// AC-11、AC-18: 個別切断した相手が、同じセッションのまま送り続けても監視の期限の間は戻らず、期限の後に戻ることの確認
+// AC-31: 分割したメッセージの 1 個の断片を失っても、断片だけを通知せず、後続のメッセージをすべて通知することの確認
 // [サブ手順参照 名前=unicastRawGroupTest.SetUp]
-TEST_P(unicastRawGroupExplicitReturnTest, returnsWithSameSessionOnlyAfterTimeout)
+TEST_P(unicastRawGroupLostFragmentTest, notifiesOnlyCompleteMessages)
 {
     // Arrange
-    const ExplicitReturnParam &param = GetParam();
-    auto ips = getStationIps(); // [状態] - 局に割り当てる、127.0.0.0/8 の 4 個のアドレスを用意する。
-    const int64_t timeout_ms = 1500;
+    const LostFragmentParam &param = GetParam();
+    uint16_t port = allocPort();
+    potr_global_config g = makeGlobal(1000, 10000, 40);
+    potr_member_def members[2] = {};
+    members[0].member_id = 1U;
+    members[0].addr[0] = "127.0.0.1";
+    members[1].member_id = 2U;
+    members[1].addr[0] = "127.0.0.2";
+    // [状態] - 固定局 2 件のサービス定義を用意する。
+    potr_service_def s = makeBaseGroupService(port, members, 2U);
+    potr_context *ha = nullptr;
+    // [状態] - member_id 1 のサービスを開き、ha に保持する。
+    // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    RawUdpSender b;
+    // [状態] - member_id 2 の送信側 b を用意する。
+    // [状態確認] - b.open() の戻り値が true であること。
+    ASSERT_TRUE(b.open("127.0.0.2", port));
+    const uint16_t message_flags[4] = {POTR_FLAG_MORE_FRAG, POTR_FLAG_MORE_FRAG | POTR_FLAG_CONTINUATION,
+                                       POTR_FLAG_CONTINUATION, 0U};
+    // [状態] - 通番とエレメント フラグを指定して DATA を送るラムダ sendData() を用意する。
+    auto sendData = [&](uint32_t seq, const std::string &msg, uint16_t elem_flags)
+    {
+        std::vector<uint8_t> pkt =
+            buildPlainPacket(2U, 1000, 10U, seq, 0U, POTR_FLAG_DATA, 1U + static_cast<uint64_t>(seq), msg, elem_flags);
+        b.sendTo("127.0.0.1", port, pkt.data(), pkt.size());
+    };
+
+    // Pre-Assert
+
+    // Act
+    const std::string messages[4] = {"frag0", "frag1", "frag2", "next"};
+    sendData(0U, "first", 0U); // [手順] - 分割しないメッセージ "first" (通番 0) を送信する。
+    for (uint32_t i = 0U; i < 4U; i++)
+    {
+        if (i == param.lost_index)
+        {
+            continue;
+        }
+
+        // [手順] - 3 個の断片 (通番 1 から 3) のうち param.lost_index の断片を除いたものと、分割しないメッセージ "next" (通番 4) を送信する。
+        sendData(1U + i, messages[i], message_flags[i]);
+        if (i == param.lost_index + 1U)
+        {
+            // [手順] - 失わせた断片の次を送信した後、欠番による切断が通知されるまで待機する。
+            // [確認_正常系] - POTR_EVENT_DISCONNECTED を 1 件待つ logs[0].waitForEvent() の戻り値が true であること。
+            ASSERT_TRUE(logs[0].waitForEvent(POTR_EVENT_DISCONNECTED, 1U, 5000));
+        }
+    }
+    sendData(5U, "whole", 0U); // [手順] - 分割しないメッセージ "whole" (通番 5) を送信する。
+    // [手順] - 2 個に分割したメッセージ "ABCD" (通番 6 と 7) を送信する。
+    sendData(6U, "AB", POTR_FLAG_MORE_FRAG);
+    sendData(7U, "CD", POTR_FLAG_CONTINUATION);
+
+    // Assert
+    // [確認_正常系] - "ABCD" を待つ logs[0].waitForData() の戻り値が true であること。
+    EXPECT_TRUE(logs[0].waitForData("ABCD"));
+    std::vector<std::string> payloads = logs[0].dataPayloads();
+    std::vector<std::string> expected = {"first", "whole", "ABCD"};
+    if (param.lost_index < 2U)
+    {
+        expected.insert(expected.begin() + 1, "next");
+    }
+    else
+    {
+        // "next" の受信で欠番が分かる場合は、"next" の通知の有無を問わない。
+        payloads.erase(std::remove(payloads.begin(), payloads.end(), "next"), payloads.end());
+    }
+    // [確認_正常系] - payloads が expected と一致すること。(断片だけの通知がなく、後続のメッセージをすべて通知したことの確認)
+    EXPECT_EQ(expected, payloads);
+
+    // [確認_正常系] - ha を指定した potr_service_close() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, potr_service_close(ha));
+}
+// [サブ手順参照 名前=unicastRawGroupTest.TearDown]
+
+INSTANTIATE_TEST_SUITE_P(Fragments, unicastRawGroupLostFragmentTest,
+                         Values(LostFragmentParam{"first", 0U, 0}, LostFragmentParam{"middle", 1U, 0},
+                                LostFragmentParam{"last", 2U, 0}),
+                         [](const TestParamInfo<LostFragmentParam> &param_info)
+                         { return std::string(param_info.param.name); });
+
+namespace
+{
+
+/** 切断した相手が、同じセッションのまま戻る条件です。 */
+struct ReturnAfterReleaseParam
+{
+    const char *name;
+    int uses_encryption; /**< 事前共有鍵方式で暗号化するなら 1。 */
+    int is_range;        /**< 相手が範囲の端局なら 1。 */
+    int uses_fin;        /**< FIN で切断するなら 1、監視の期限切れで切断するなら 0。 */
+    int _pad;
+};
+
+void PrintTo(const ReturnAfterReleaseParam &, std::ostream *);
+void PrintTo(const ReturnAfterReleaseParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", uses_encryption: " << p.uses_encryption << ", is_range: " << p.is_range
+        << ", uses_fin: " << p.uses_fin;
+}
+
+} // namespace
+
+class unicastRawGroupReturnAfterReleaseTest : public unicastRawGroupTest,
+                                              public WithParamInterface<ReturnAfterReleaseParam>
+{
+};
+
+// AC-11: 切断した相手を、受け取った最大の番号より大きいパケットだけで、FIN では監視の期限の後に、同じセッションのまま受け入れることの確認
+// [サブ手順参照 名前=unicastRawGroupTest.SetUp]
+TEST_P(unicastRawGroupReturnAfterReleaseTest, returnsOnlyWithLargerCounter)
+{
+    // Arrange
+    const ReturnAfterReleaseParam &param = GetParam();
+    const int64_t timeout_ms = 1000;
+    uint16_t port = allocPort();
+    potr_global_config g = makeGlobal(300, timeout_ms, 50);
+    potr_member_def members[2] = {};
+    members[0].member_id = 1U;
+    members[0].addr[0] = "127.0.0.1";
+    members[1].member_id = 2U;
+    members[1].addr[0] = "127.0.0.129";
+    if (param.is_range != 0)
+    {
+        members[1].addr[0] = "127.0.0.128/25";
+    }
+    potr_service_def s = makeBaseGroupService(port, members, 2U);
+    if (param.uses_encryption != 0)
+    {
+        s.auth = POTR_AUTH_PSK;
+        s.encrypt_enabled = 1;
+        std::memset(s.encrypt_key, 0x5A, sizeof(s.encrypt_key));
+    }
+    // [状態] - param の暗号化の有無で、固定局 1 と、固定局または範囲の端局の 2 を持ち、監視の期限が 1 秒のサービス定義を用意する。
+    potr_context *ha = nullptr;
+    // [状態] - member_id 1 のサービスを開き、ha に保持する。
+    // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    RawUdpSender r;
+    // [状態] - member_id 2 の送信側 r を用意する。
+    // [状態確認] - r.open() の戻り値が true であること。
+    ASSERT_TRUE(r.open("127.0.0.129", port));
+    // [状態] - セッション 41 の、番号とフラグを指定したパケットを作るラムダ makePacket() を用意する。
+    auto makePacket = [&](uint16_t flags, uint64_t counter, const std::string &msg)
+    {
+        std::vector<uint8_t> elem;
+        if (param.uses_encryption == 0)
+        {
+            return buildPlainPacket(2U, 4000, 41U, 0U, 0U, flags, counter, msg);
+        }
+        if (!msg.empty())
+        {
+            elem = buildPlainDataPayload(msg);
+        }
+        return buildPskPacket(s.encrypt_key, kServiceId, 4000, 0, 41U, 0U, 0U, flags, 2U, 1U, 0U, counter, elem.data(),
+                              elem.size());
+    };
+    // [状態] - 採取済みの番号 5 のデータ "captured" と、未達の番号 4 のデータ "unreceived" を用意する。
+    std::vector<uint8_t> captured = makePacket(POTR_FLAG_DATA, 5U, "captured");
+    std::vector<uint8_t> unreceived = makePacket(POTR_FLAG_DATA, 4U, "unreceived");
+    std::vector<uint8_t> fin = makePacket(POTR_FLAG_FIN, 6U, "");
+    std::vector<uint8_t> early = makePacket(POTR_FLAG_DATA, 7U, "early");
+    std::vector<uint8_t> resumed = makePacket(POTR_FLAG_DATA, 8U, "resumed");
+    std::vector<std::string> expected = {"captured", "resumed"};
+    potr_peer_id peer_before = POTR_PEER_NA;
+    potr_peer_id peer_after = POTR_PEER_NA;
+
+    // Pre-Assert
+
+    // Act
+    r.sendTo("127.0.0.1", port, captured.data(), captured.size()); // [手順] - "captured" を送信し、接続させる。
+    // [手順] - 接続と、切断が通知されるまで待機する。param.uses_fin が 1 なら、その前に FIN を送信する。
+    // [状態確認] - "captured" を待つ logs[0].waitForData() の戻り値が true であること。
+    ASSERT_TRUE(logs[0].waitForData("captured"));
+    // [状態確認] - POTR_EVENT_CONNECTED を探した logs[0].findLastPeer() の戻り値が true であること。
+    ASSERT_TRUE(logs[0].findLastPeer(POTR_EVENT_CONNECTED, peer_before));
+    if (param.uses_fin != 0)
+    {
+        r.sendTo("127.0.0.1", port, fin.data(), fin.size());
+    }
+    // [確認_正常系] - POTR_EVENT_DISCONNECTED を 1 件待つ logs[0].waitForEvent() の戻り値が true であること。
+    ASSERT_TRUE(logs[0].waitForEvent(POTR_EVENT_DISCONNECTED, 1U, 10000));
+    auto released_at = std::chrono::steady_clock::now();
+    if (param.uses_fin != 0)
+    {
+        // [手順] - param.uses_fin が 1 なら、監視の期限の間に、番号がより大きい "early" を送信する。
+        r.sendTo("127.0.0.1", port, early.data(), early.size());
+    }
+    if (param.uses_encryption != 0)
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            // [手順] - 監視の期限の間、期限の後、期限の 3 倍が過ぎた後に、最大の番号以下の 2 個を再送する。
+            r.sendTo("127.0.0.1", port, captured.data(), captured.size());
+            r.sendTo("127.0.0.1", port, unreceived.data(), unreceived.size());
+            std::this_thread::sleep_until(released_at + std::chrono::milliseconds(timeout_ms * (1 + 2 * i) + 200));
+        }
+        r.sendTo("127.0.0.1", port, captured.data(), captured.size());
+        r.sendTo("127.0.0.1", port, unreceived.data(), unreceived.size());
+    }
+    else
+    {
+        std::this_thread::sleep_until(released_at + std::chrono::milliseconds(timeout_ms + 200));
+        // 暗号化を無効にした構成では番号を認証できないため、期限の後は番号によらず受け入れる。
+        resumed = makePacket(POTR_FLAG_DATA, 3U, "resumed");
+    }
+    // [手順] - 期限の後に "resumed" を送信する。番号は、暗号化する場合は最大の番号より大きい 8、しない場合は小さい 3 とする。
+    r.sendTo("127.0.0.1", port, resumed.data(), resumed.size());
+
+    // Assert
+    // [確認_正常系] - "resumed" を待つ logs[0].waitForData() の戻り値が true であること。
+    EXPECT_TRUE(logs[0].waitForData("resumed"));
+    // [確認_正常系] - 通知されたデータの列が expected と一致すること。(期限の間のパケットと、最大の番号以下の再送を受け入れないことの確認)
+    EXPECT_EQ(expected, logs[0].dataPayloads());
+    // [確認_正常系] - POTR_EVENT_CONNECTED を探した logs[0].findLastPeer() の戻り値が true であること。
+    ASSERT_TRUE(logs[0].findLastPeer(POTR_EVENT_CONNECTED, peer_after));
+    // [確認_正常系] - peer_id が、範囲の端局では変わり、固定の相手では変わらないこと。
+    EXPECT_EQ(param.is_range != 0, peer_before != peer_after);
+
+    // [確認_正常系] - ha を指定した potr_service_close() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, potr_service_close(ha));
+}
+// [サブ手順参照 名前=unicastRawGroupTest.TearDown]
+
+INSTANTIATE_TEST_SUITE_P(AuthAndSides, unicastRawGroupReturnAfterReleaseTest,
+                         Values(ReturnAfterReleaseParam{"psk_fixed_fin", 1, 0, 1, 0},
+                                ReturnAfterReleaseParam{"psk_range_fin", 1, 1, 1, 0},
+                                ReturnAfterReleaseParam{"psk_fixed_expired", 1, 0, 0, 0},
+                                ReturnAfterReleaseParam{"psk_range_expired", 1, 1, 0, 0},
+                                ReturnAfterReleaseParam{"plain_fixed_fin", 0, 0, 1, 0},
+                                ReturnAfterReleaseParam{"plain_range_fin", 0, 1, 1, 0}),
+                         [](const TestParamInfo<ReturnAfterReleaseParam> &param_info)
+                         { return std::string(param_info.param.name); });
+
+// AC-11: 固定の相手の開始時刻の小さい新しいセッションを、切断から監視の期限が過ぎた後だけ受け入れることの確認
+// [サブ手順参照 名前=unicastRawGroupTest.SetUp]
+TEST_F(unicastRawGroupTest, ac11_olderSessionIsAcceptedOnlyAfterTimeout)
+{
+    // Arrange
+    const int64_t timeout_ms = 1000;
+    uint16_t port = allocPort();
+    potr_global_config g = makeGlobal(300, timeout_ms, 50);
+    potr_member_def members[2] = {};
+    members[0].member_id = 1U;
+    members[0].addr[0] = "127.0.0.1";
+    members[1].member_id = 2U;
+    members[1].addr[0] = "127.0.0.2";
+    // [状態] - 固定局 2 件で、監視の期限が 1 秒のサービス定義を用意する。
+    potr_service_def s = makeBaseGroupService(port, members, 2U);
+    potr_context *ha = nullptr;
+    // [状態] - member_id 1 のサービスを開き、ha に保持する。
+    // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    RawUdpSender b;
+    // [状態] - member_id 2 の送信側 b を用意する。
+    // [状態確認] - b.open() の戻り値が true であること。
+    ASSERT_TRUE(b.open("127.0.0.2", port));
+    std::vector<uint8_t> newer = buildPlainPacket(2U, 4000, 41U, 0U, 0U, POTR_FLAG_DATA, 1U, "newer");
+    std::vector<uint8_t> too_early = buildPlainPacket(2U, 3000, 40U, 0U, 0U, POTR_FLAG_DATA, 1U, "too_early");
+    std::vector<uint8_t> older = buildPlainPacket(2U, 3000, 40U, 1U, 0U, POTR_FLAG_DATA, 2U, "older");
+    potr_peer_id peer_before = POTR_PEER_NA;
+    potr_peer_id peer_after = POTR_PEER_NA;
+
+    // Pre-Assert
+
+    // Act
+    b.sendTo("127.0.0.1", port, newer.data(),
+             newer.size()); // [手順] - 開始時刻 4000 秒のセッションのデータを送信する。
+    // [手順] - 監視の期限切れによる切断が通知されるまで待機する。
+    // [確認_正常系] - POTR_EVENT_DISCONNECTED を 1 件待つ logs[0].waitForEvent() の戻り値が true であること。
+    ASSERT_TRUE(logs[0].waitForEvent(POTR_EVENT_DISCONNECTED, 1U, 10000));
+    auto released_at = std::chrono::steady_clock::now();
+    // [手順] - 切断の直後に、開始時刻 3000 秒のセッションのデータを送信する。
+    b.sendTo("127.0.0.1", port, too_early.data(), too_early.size());
+    // [手順] - 切断から監視の期限が過ぎるまで待機する。
+    std::this_thread::sleep_until(released_at + std::chrono::milliseconds(timeout_ms + 200));
+    b.sendTo("127.0.0.1", port, older.data(),
+             older.size()); // [手順] - 開始時刻 3000 秒のセッションのデータを送信する。
+
+    // Assert
+    // [確認_正常系] - "older" を待つ logs[0].waitForData() の戻り値が true であること。
+    EXPECT_TRUE(logs[0].waitForData("older"));
+    // [確認_正常系] - 通知されたデータの列が "newer"、"older" の 2 件であること。(期限の間は受け入れないことの確認)
+    EXPECT_EQ(std::vector<std::string>({"newer", "older"}), logs[0].dataPayloads());
+    // [確認_正常系] - POTR_EVENT_DISCONNECTED を探した logs[0].findFirstPeer() の戻り値が true であること。
+    ASSERT_TRUE(logs[0].findFirstPeer(POTR_EVENT_DISCONNECTED, peer_before));
+    // [確認_正常系] - POTR_EVENT_CONNECTED を探した logs[0].findLastPeer() の戻り値が true であること。
+    ASSERT_TRUE(logs[0].findLastPeer(POTR_EVENT_CONNECTED, peer_after));
+    EXPECT_EQ(peer_before, peer_after); // [確認_正常系] - peer_after が peer_before と一致すること。
+
+    // [確認_正常系] - ha を指定した potr_service_close() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, potr_service_close(ha));
+}
+// [サブ手順参照 名前=unicastRawGroupTest.TearDown]
+
+namespace
+{
+
+/** 証明書方式で、片方の向きだけの経路が切れる条件です。 */
+struct OneWayLossParam
+{
+    const char *name;
+    size_t silent; /**< 送ったパケットが届かなくなる局 (0: ID 1、1: ID 2)。 */
+    int restarts;  /**< 経路が切れている間に、その局を開き直すなら 1。 */
+    int _pad;
+};
+
+void PrintTo(const OneWayLossParam &, std::ostream *);
+void PrintTo(const OneWayLossParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", silent: " << p.silent << ", restarts: " << p.restarts;
+}
+
+} // namespace
+
+class unicastRawGroupCertOneWayLossTest : public unicastRawGroupTest, public WithParamInterface<OneWayLossParam>
+{
+};
+
+// AC-12、AC-18: 証明書方式で、相手からの受信が途絶えても、いまの鍵で送り続け、受信が戻った後に双方向で通信できることの確認
+// [サブ手順参照 名前=unicastRawGroupTest.SetUp]
+TEST_P(unicastRawGroupCertOneWayLossTest, keepsSendingAndRecovers)
+{
+    // Arrange
+    const OneWayLossParam &param = GetParam();
+    const size_t listener = 1U - param.silent; /* 受信が途絶える局 */
+    auto ips = getStationIps();                // [状態] - 局に割り当てる、127.0.0.0/8 の 4 個のアドレスを用意する。
     const char *peer_names[2] = {"urn:porter:peer", "porter.test"};
-    std::string range = cidr24(ips[1]);
     std::string ca = certDataPath("ca.pem");
     std::string low_cert = certDataPath("server.pem");
     std::string low_key = certDataPath("server-key.pem");
     std::string high_cert = certDataPath("client.pem");
     std::string high_key = certDataPath("client-key.pem");
-    potr_global_config g = makeGlobal(300, timeout_ms, 50);
+    potr_global_config g = makeGlobal(200, 1000, 50);
     potr_member_def members[2] = {};
     members[0].member_id = 1U;
     members[0].addr[0] = ips[0].c_str();
     members[1].member_id = 2U;
     members[1].addr[0] = ips[1].c_str();
-    if (param.is_range != 0)
-    {
-        members[1].addr[0] = range.c_str();
-    }
-    potr_service_def low = makeBaseGroupService(allocPort(), members, 2U);
-    if (param.uses_encryption != 0)
-    {
-        low.auth = param.auth;
-        low.encrypt_enabled = 1;
-        std::memset(low.encrypt_key, 0x5A, sizeof(low.encrypt_key));
-    }
-    potr_service_def high = low;
-    if (param.auth == POTR_AUTH_CERT)
-    {
-        low.encrypt_enabled = 0;
-        low.cert_file = low_cert.c_str();
-        low.key_file = low_key.c_str();
-        low.ca_file = ca.c_str();
-        low.peer_names = peer_names;
-        low.peer_name_count = 2U;
-        high = low;
-        high.cert_file = high_cert.c_str();
-        high.key_file = high_key.c_str();
-    }
-    // [状態] - param の認証の方式で、ID 1 の固定局と、固定局または範囲の端局の ID 2 を持つサービス定義を、監視の期限を 1.5 秒として用意する。
-    const char *bind_high[1] = {ips[1].c_str()};
-    const char *const *high_binds = nullptr;
-    size_t high_bind_count = 0U;
-    if (param.is_range != 0)
-    {
-        high_binds = bind_high;
-        high_bind_count = 1U;
-    }
+    potr_service_def defs[2] = {};
+    defs[0] = makeBaseGroupService(allocPort(), members, 2U);
+    defs[0].auth = POTR_AUTH_CERT;
+    defs[0].cert_file = low_cert.c_str();
+    defs[0].key_file = low_key.c_str();
+    defs[0].ca_file = ca.c_str();
+    defs[0].peer_names = peer_names;
+    defs[0].peer_name_count = 2U;
+    defs[1] = defs[0];
+    defs[1].cert_file = high_cert.c_str();
+    defs[1].key_file = high_key.c_str();
+    // [状態] - 固定局 1 と 2 を持ち、監視の期限が 1 秒の、証明書方式のサービス定義を用意する。
+    cplat_ipv4_endpoint listener_endpoint = {};
+    // [状態確認] - makeEndpoint() の戻り値が true であること。
+    ASSERT_TRUE(makeEndpoint(ips[listener].c_str(), defs[0].port, &listener_endpoint));
+    std::atomic<bool> is_cut{false};
+    // [状態] - is_cut が true の間、受信が途絶える局へのパケットを、送信の成功を返したまま捨てるようにする。
+    ON_CALL(mock_cplat, cplat_socket_watch_sendto(_, _, _, _, _, _))
+        .WillByDefault(
+            [&](cplat_socket_watch *watch, const void *buf, size_t size, const cplat_ipv4_endpoint *to, size_t *sent,
+                cplat_error *detail)
+            {
+                if (is_cut && to != nullptr && to->address == listener_endpoint.address)
+                {
+                    if (sent != nullptr)
+                    {
+                        *sent = size;
+                    }
+                    return CPLAT_OK;
+                }
+                return delegate_real_cplat_socket_watch_sendto(watch, buf, size, to, sent, detail);
+            });
     potr_context *handles[2] = {};
-    // [状態] - ID 2 のサービスを開き、handles[1] に保持する。
-    // [状態確認] - member_id 2 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &high, POTR_ROLE_MEMBER, 2U, high_binds, high_bind_count, kCallbacks[1],
-                                         &handles[1], nullptr));
-    // [状態] - ID 1 のサービスを開き、handles[0] に保持する。
-    // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &low, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &handles[0],
-                                         nullptr));
-    size_t actor = 1U;
-    if (param.disconnects_from_low != 0)
+    for (size_t i = 0U; i < 2U; i++)
     {
-        actor = 0U;
+        // [状態] - ID 1 と 2 のサービスを開き、handles に保持する。
+        // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_service_open(&g, &defs[i], POTR_ROLE_MEMBER, static_cast<uint32_t>(i + 1U), nullptr, 0U,
+                                             kCallbacks[i], &handles[i], nullptr));
     }
-    // [状態確認] - 切断する局で POTR_EVENT_CONNECTED を 1 件待つ waitForEvent() の戻り値が true であること。
-    ASSERT_TRUE(logs[actor].waitForEvent(POTR_EVENT_CONNECTED, 1U, 20000));
-    potr_peer_id peer_before = POTR_PEER_NA;
-    // [状態確認] - 接続した相手の peer_id を取得する findLastPeer() の戻り値が true であること。
-    ASSERT_TRUE(logs[actor].findLastPeer(POTR_EVENT_CONNECTED, peer_before));
+    for (size_t i = 0U; i < 2U; i++)
+    {
+        // [状態確認] - 双方で POTR_EVENT_CONNECTED を 1 件待つ waitForEvent() の戻り値が true であること。
+        ASSERT_TRUE(logs[i].waitForEvent(POTR_EVENT_CONNECTED, 1U, 20000));
+    }
 
     // Pre-Assert
 
     // Act
-    auto started = std::chrono::steady_clock::now();
-    // [手順] - 接続中の相手を指定して potr_peer_disconnect() を呼び出す。相手は再起動させず、PING を送り続けさせる。
-    int disconnect_ret = potr_peer_disconnect(handles[actor], peer_before);
-    // [手順] - 切断した局で 2 件目の POTR_EVENT_CONNECTED が通知されるまで待機する。
-    bool returned = logs[actor].waitForEvent(POTR_EVENT_CONNECTED, 2U, 30000);
-    auto elapsed = std::chrono::steady_clock::now() - started;
-    potr_peer_id peer_after = POTR_PEER_NA;
-    (void)logs[actor].findLastPeer(POTR_EVENT_CONNECTED, peer_after);
+    is_cut = true; // [手順] - param.silent の局から届くパケットだけが失われるようにする。
+    // [手順] - 受信が途絶えた局で、監視の期限切れによる切断が通知されるまで待機する。
+    // [確認_正常系] - POTR_EVENT_DISCONNECTED を 1 件待つ waitForEvent() の戻り値が true であること。
+    ASSERT_TRUE(logs[listener].waitForEvent(POTR_EVENT_DISCONNECTED, 1U, 20000));
+    // [手順] - 受信が途絶えた局から、全員へ "during_cut" を指定して potr_service_send() を呼び出す。
+    int during_ret =
+        potr_service_send(handles[listener], POTR_PEER_ALL, "during_cut", 10U, POTR_SEND_BLOCKING, nullptr);
+    bool during_received = logs[param.silent].waitForData("during_cut", 5000);
+    if (param.restarts != 0)
+    {
+        // [手順] - param.restarts が 1 なら、param.silent の局を閉じて開き直す。
+        // [状態確認] - param.silent の局の potr_service_close() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_service_close(handles[param.silent]));
+        // [状態確認] - param.silent の局の potr_service_open() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK,
+                  potr_service_open(&g, &defs[param.silent], POTR_ROLE_MEMBER, static_cast<uint32_t>(param.silent + 1U),
+                                    nullptr, 0U, kCallbacks[param.silent], &handles[param.silent], nullptr));
+    }
+    is_cut = false; // [手順] - 経路を戻す。
+    // [手順] - 受信が途絶えていた局で、2 件目の POTR_EVENT_CONNECTED が通知されるまで待機する。
+    // [確認_正常系] - POTR_EVENT_CONNECTED を 2 件待つ waitForEvent() の戻り値が true であること。
+    ASSERT_TRUE(logs[listener].waitForEvent(POTR_EVENT_CONNECTED, 2U, 20000));
+    // 鍵の替わる途中のデータは失われることがあるため、届くまで送り直す。
+    bool recovered[2] = {false, false};
+    for (int i = 0; i < 100 && (!recovered[0] || !recovered[1]); i++)
+    {
+        for (size_t from = 0U; from < 2U; from++)
+        {
+            // [手順] - 双方から "recovered" を、相手に届くまで (最長 20 秒) 繰り返して送信する。
+            (void)potr_service_send(handles[from], POTR_PEER_ALL, "recovered", 9U, POTR_SEND_BLOCKING, nullptr);
+        }
+        recovered[0] = recovered[0] || logs[0].waitForData("recovered", 100);
+        recovered[1] = recovered[1] || logs[1].waitForData("recovered", 100);
+    }
 
     // Assert
-    EXPECT_EQ(POTR_OK, disconnect_ret); // [確認_正常系] - potr_peer_disconnect() の戻り値が POTR_OK であること。
-    // [確認_正常系] - 2 件目の接続の通知を待つ waitForEvent() の戻り値が true であること。
-    EXPECT_TRUE(returned);
-    // [確認_正常系] - 切断から再び接続するまでの時間が、監視の期限の 1.5 秒以上であること。(期限の間は戻らないことの確認)
-    EXPECT_GE(elapsed, std::chrono::milliseconds(timeout_ms));
-    // [確認_正常系] - peer_id が、範囲の端局では変わり、固定の相手では変わらないこと。
-    EXPECT_EQ(param.is_range != 0, peer_before != peer_after);
+    EXPECT_EQ(POTR_OK,
+              during_ret); // [確認_正常系] - 受信が途絶えた間の potr_service_send() の戻り値が POTR_OK であること。
+    // [確認_正常系] - during_received が true であること。(受信が途絶えた間も、いまの鍵で送ったデータが届くことの確認)
+    EXPECT_TRUE(during_received);
+    EXPECT_TRUE(recovered[0]); // [確認_正常系] - recovered[0] が true であること。
+    EXPECT_TRUE(recovered[1]); // [確認_正常系] - recovered[1] が true であること。
 
     for (potr_context *handle : handles)
     {
@@ -2269,13 +2638,9 @@ TEST_P(unicastRawGroupExplicitReturnTest, returnsWithSameSessionOnlyAfterTimeout
 }
 // [サブ手順参照 名前=unicastRawGroupTest.TearDown]
 
-INSTANTIATE_TEST_SUITE_P(
-    AuthAndSides, unicastRawGroupExplicitReturnTest,
-    Values(ExplicitReturnParam{"plain_fixed", POTR_AUTH_PSK, 0, 0, 1},
-           ExplicitReturnParam{"plain_range", POTR_AUTH_PSK, 0, 1, 1},
-           ExplicitReturnParam{"psk_fixed", POTR_AUTH_PSK, 1, 0, 1},
-           ExplicitReturnParam{"psk_range", POTR_AUTH_PSK, 1, 1, 1},
-           ExplicitReturnParam{"cert_fixed_from_initiator", POTR_AUTH_CERT, 1, 0, 1},
-           ExplicitReturnParam{"cert_fixed_from_responder", POTR_AUTH_CERT, 1, 0, 0},
-           ExplicitReturnParam{"cert_range", POTR_AUTH_CERT, 1, 1, 1}),
-    [](const TestParamInfo<ExplicitReturnParam> &param_info) { return std::string(param_info.param.name); });
+INSTANTIATE_TEST_SUITE_P(Sides, unicastRawGroupCertOneWayLossTest,
+                         Values(OneWayLossParam{"from_responder", 1U, 0, 0},
+                                OneWayLossParam{"from_initiator", 0U, 0, 0},
+                                OneWayLossParam{"responder_restarts", 1U, 1, 0}),
+                         [](const TestParamInfo<OneWayLossParam> &param_info)
+                         { return std::string(param_info.param.name); });

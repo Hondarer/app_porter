@@ -1549,7 +1549,7 @@ TEST_F(potrServiceSendTest, group_blocking_send_returns_disconnected_when_droppe
         std::this_thread::sleep_for(std::chrono::milliseconds(1)); // [手順] - 登録された要素を取り出せるまで待つ。
     }
     cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
-    // [手順] - 送信の完了を待つ間に、相手の破棄の世代を進める (FIN または個別切断に当たる)。
+    // [手順] - 送信の完了を待つ間に、相手の破棄の世代を進める (FIN の受信に当たる)。
     peers[0].send_drop_epoch++;
     cplat_local_lock_unlock(ctx.peers_mutex);
     potr_internal_send_queue_complete(&ctx.send_queue); // [手順] - 取り出した要素を完了させ、送信の待機を終わらせる。

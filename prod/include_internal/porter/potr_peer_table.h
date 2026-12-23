@@ -29,6 +29,7 @@
 #include <porter/porter_type.h>
 
 #include <porter/potr_context.h>
+#include <porter/protocol/packet.h>
 
 #ifdef __cplusplus
 extern "C"
@@ -238,33 +239,31 @@ extern "C"
                                                         const cplat_ipv4_endpoint *sender_addr);
 
     /**
-     *  @brief  GROUP の個別切断記録が有効かを判定します (peers_mutex 保持下で呼ぶ)。
-     *  @param[in]  peer 対象ピア。
-     *  @param[in]  now  現在単調時刻。
-     *  @return     有効なら 1、それ以外は 0。
-     */
-    extern int potr_internal_peer_group_explicit_disconnected(const potr_internal_peer_context *peer,
-                                                              cplat_monotonic_time now);
-
-    /**
      *  @brief  GROUP の解放済みセッション記録を検査します (peers_mutex 保持下で呼ぶ)。
      *  @param[in,out]  ctx           セッション コンテキスト。
      *  @param[in]      member_id     送信者メンバー ID。
      *  @param[in]      session_id    送信者セッション識別子。
      *  @param[in]      session_ts    送信者セッション開始時刻。
-     *  @param[in]      full_counter  復元済み完全送出番号 (NULL 可、ハンドシェイク検査時はチェックしない)。
+     *  @param[in]      full_counter  復元済み完全送出番号。NULL の場合は番号を比べません (暗号化なし、ハンドシェイク)。
      *  @param[in]      now           現在単調時刻。
-     *  @param[out]     expired_out   期限切れ記録に一致して受理可の場合に記録のコピーを返します (NULL 可)。
+     *  @param[out]     entry_out     範囲の端局の記録に一致して受理可の場合に、記録のコピーを返します (NULL 可)。
      *  @return         破棄すべきなら POTR_ERR_PROTOCOL、受理可なら POTR_OK。
+     *
+     *  FIN で切断した相手の同じセッションは、監視の期限の間は受理しません。期限の後と、期限切れで切断した相手は、
+     *  @p full_counter が受け取った最大の番号より大きい場合だけ受理します。番号は時間では忘れません。\n
+     *  暗号化が無効な構成では番号を認証できないため、呼び出し元は @p full_counter に NULL を渡し、番号を比べません。
      */
     extern int potr_internal_group_check_released_session(potr_context *ctx, uint32_t member_id, uint32_t session_id,
                                                           const cplat_utc_time *session_ts,
                                                           const potr_internal_u128 *full_counter,
                                                           cplat_monotonic_time now,
-                                                          potr_internal_released_session_entry *expired_out);
+                                                          potr_internal_released_session_entry *entry_out);
 
     /**
      *  @brief  GROUP の範囲の端局の解放済みセッション記録を登録します (peers_mutex 保持下で呼ぶ)。
+     *
+     *  記録は時間では消えません。枠が足りない場合は、監視の期限の内にある FIN の記録以外を先に、古い順に捨てます。
+     *
      *  @param[in,out]  ctx         セッション コンテキスト。
      *  @param[in]      kind        記録の種別。
      *  @param[in]      member_id   メンバー ID。
@@ -279,14 +278,17 @@ extern "C"
                                                             potr_internal_u128 max_counter, cplat_monotonic_time now);
 
     /**
-     *  @brief  GROUP の固定の相手の解放済みセッション記録を設定します (peers_mutex 保持下で呼ぶ)。
+     *  @brief  GROUP の固定の相手を切断したことを記録します (peers_mutex 保持下で呼ぶ)。
+     *
+     *  相手のセッションと受け取った最大の番号を残し、その番号以下のパケットをすべて受信済みとして扱います。
+     *
      *  @param[in,out]  ctx         セッション コンテキスト。
      *  @param[in,out]  peer        固定の相手ピア。
-     *  @param[in]      is_explicit 1: 個別切断、0: FIN。
+     *  @param[in]      kind        切断の種別。
      *  @param[in]      now         現在単調時刻。
      */
     extern void potr_internal_group_mark_fixed_released(potr_context *ctx, potr_internal_peer_context *peer,
-                                                        int is_explicit, cplat_monotonic_time now);
+                                                        potr_internal_released_kind kind, cplat_monotonic_time now);
 
     /**
      *  @brief  GROUP モードで、指定ピアの全経路へ FIN を送信します (ctx のセッションと tx_session を使用)。
@@ -296,13 +298,77 @@ extern "C"
     extern void potr_internal_group_send_fin_to_peer(potr_context *ctx, potr_internal_peer_context *peer);
 
     /**
-     *  @brief  GROUP モードで、現在有効な期限付き記録があればその期限を返します。
+     *  @brief  GROUP モードで、相手を切断した時刻から監視の期限が過ぎる時刻を返します。
      *  @param[in]  ctx セッション コンテキスト。
      *  @param[in]  now 現在単調時刻。
      *  @return     期限時刻 (health_timeout が有限でない場合は now)。
      */
     extern cplat_monotonic_time potr_internal_group_released_deadline(const potr_context *ctx,
                                                                       cplat_monotonic_time now);
+
+    /**
+     *  @brief  2 つのセッションの新旧を、開始時刻、識別子の順に比べます。
+     *  @param[in]  a_id    比べるセッションの識別子。
+     *  @param[in]  a_ts    比べるセッションの開始時刻。
+     *  @param[in]  b_id    基準のセッションの識別子。
+     *  @param[in]  b_ts    基準のセッションの開始時刻。
+     *  @return     a が b より古ければ負、同じなら 0、新しければ正。
+     */
+    static inline int group_compare_session(uint32_t a_id, const cplat_utc_time *a_ts, uint32_t b_id,
+                                            const cplat_utc_time *b_ts)
+    {
+        int ts_cmp = session_ts_compare(a_ts, b_ts);
+
+        if (ts_cmp != 0)
+        {
+            return ts_cmp;
+        }
+
+        if (a_id < b_id)
+        {
+            return -1;
+        }
+
+        if (a_id > b_id)
+        {
+            return 1;
+        }
+
+        return 0;
+    }
+
+    /**
+     *  @brief  GROUP の相手から届いたセッションを、既知のセッションと比べます (peers_mutex 保持下で呼ぶ)。
+     *  @param[in]  peer        相手のピア。
+     *  @param[in]  session_id  届いたセッションの識別子。
+     *  @param[in]  session_ts  届いたセッションの開始時刻。
+     *  @param[in]  now         現在単調時刻。
+     *  @return     古いセッションとして破棄すべきなら負、既知のセッションと同じなら 0、新しいセッションなら正。
+     *
+     *  固定の相手の切断から監視の期限が過ぎた後は、開始時刻の新旧を比べず、別のセッションを新しいセッションとして扱います。
+     *  時計が戻った直後に再起動した相手を受け入れるためです。
+     */
+    static inline int group_compare_peer_session(const potr_internal_peer_context *peer, uint32_t session_id,
+                                                 const cplat_utc_time *session_ts, cplat_monotonic_time now)
+    {
+        int cmp;
+        int order = 0;
+
+        if (peer->peer_session_known == 0)
+        {
+            return 1;
+        }
+
+        cmp = group_compare_session(session_id, session_ts, peer->peer_session_id, &peer->peer_session_ts);
+
+        if (cmp < 0 && peer->released_kind != POTR_INTERNAL_RELEASED_NONE &&
+            cplat_monotonic_time_compare(&now, &peer->released_expire_at, &order) == CPLAT_OK && order >= 0)
+        {
+            return 1;
+        }
+
+        return cmp;
+    }
 
 #ifdef __cplusplus
 }

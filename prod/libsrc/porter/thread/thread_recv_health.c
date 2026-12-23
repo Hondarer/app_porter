@@ -81,26 +81,6 @@ void thread_recv_health_check_peers(potr_context *ctx)
 
     cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
 
-    /* GROUP: 期限切れの解放済みセッション記録を整理する。 */
-    if (is_group_type(ctx->service.type) && ctx->group_released != NULL)
-    {
-        for (i = 0; i < ctx->max_peers; i++)
-        {
-            int order = 0;
-
-            if (ctx->group_released[i].active &&
-                cplat_monotonic_time_compare(&now, &ctx->group_released[i].expire_at, &order) == CPLAT_OK && order >= 0)
-            {
-                ctx->group_released[i].active = 0;
-
-                if (ctx->group_released_count > 0U)
-                {
-                    ctx->group_released_count--;
-                }
-            }
-        }
-    }
-
     for (i = 0; i < ctx->max_peers; i++)
     {
         cplat_timespan elapsed = {0};
@@ -111,30 +91,6 @@ void thread_recv_health_check_peers(potr_context *ctx)
         if (!ctx->peers[i].active)
         {
             continue;
-        }
-
-        /* GROUP 固定の相手: 解放済み記録や期限切れ後の忘却タイマーを点検する。 */
-        if (is_group && ctx->peers[i].is_fixed != 0)
-        {
-            int order = 0;
-
-            if (ctx->peers[i].has_released_session != 0 &&
-                cplat_monotonic_time_compare(&now, &ctx->peers[i].released_expire_at, &order) == CPLAT_OK && order >= 0)
-            {
-                ctx->peers[i].has_released_session = 0;
-                ctx->peers[i].released_is_explicit = 0;
-                ctx->peers[i].known_expire_active = 0;
-                ctx->peers[i].peer_session_known = 0;
-                memset(&ctx->peers[i].replay_window, 0, sizeof(ctx->peers[i].replay_window));
-            }
-            else if (ctx->peers[i].known_expire_active != 0 &&
-                     cplat_monotonic_time_compare(&now, &ctx->peers[i].released_expire_at, &order) == CPLAT_OK &&
-                     order >= 0)
-            {
-                ctx->peers[i].known_expire_active = 0;
-                ctx->peers[i].peer_session_known = 0;
-                memset(&ctx->peers[i].replay_window, 0, sizeof(ctx->peers[i].replay_window));
-            }
         }
 
         /*
@@ -239,19 +195,13 @@ void thread_recv_health_check_peers(potr_context *ctx)
 
             if (ctx->peers[i].is_fixed != 0)
             {
-                /* 固定の相手: ピアと peer_id とリプレイ窓は残し、受信状態のみ解放する。 */
+                /*
+                 * 固定の相手は、ピア、peer_id、受け取った最大の番号を残し、受信状態だけを解放する。
+                 * RAW の GROUP は相手を待たずに送る種別のため、認証の方式によらず、証明書方式の鍵と未送信の DATA も
+                 * 残し、送信を続ける。証明書方式の開始側は、いまの鍵で送りながら、鍵の確立をやり直す。
+                 */
+                potr_internal_group_mark_fixed_released(ctx, &ctx->peers[i], POTR_INTERNAL_RELEASED_EXPIRED, now);
                 potr_internal_peer_release_recv_state(&ctx->peers[i]);
-                ctx->peers[i].known_expire_active = 1;
-                ctx->peers[i].released_expire_at = potr_internal_group_released_deadline(ctx, now);
-
-                if (ctx->service.auth == POTR_AUTH_CERT && ctx->certificate_mutex != NULL)
-                {
-                    /* 証明書方式では鍵と未送信データを捨てる。 */
-                    ctx->peers[i].send_drop_epoch++;
-                    cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
-                    potr_internal_certificate_state_dispose(&ctx->peers[i].certificate);
-                    cplat_local_lock_unlock(ctx->certificate_mutex);
-                }
             }
             else
             {

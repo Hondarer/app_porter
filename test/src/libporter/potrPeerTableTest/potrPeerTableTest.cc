@@ -7,8 +7,12 @@
 #include <mock_porter.h>
 #include <mock_string.h>
 #include <porter/porter_result.h>
+#include <porter/potr_peer_table.h>
+#include <porter/protocol/packet_seal.h>
 #include <algorithm>
 #include <cstring>
+#include <ostream>
+#include <string>
 #include <vector>
 
 using namespace testing;
@@ -167,87 +171,164 @@ TEST(potrPeerTableTest, forward_rebase_ignores_older_seq)
     EXPECT_EQ(POTR_INTERNAL_RECV_REBASE_NONE, peer.recv_rebase);
 }
 
-// 範囲の端局を解放した記録 (個別切断と FIN) が、同じセッションの受信で期限を延ばさず、期限の後に受け入れることの確認
-TEST(potrPeerTableTest, closed_record_of_range_peer_is_not_extended)
+namespace
+{
+
+/** 切断した相手の同じセッションを、時刻と番号を変えて検査する条件です。 */
+struct ReleasedCheckParam
+{
+    const char *name;
+    int64_t checked_at_sec;           /**< 100 秒の時点で切断した相手を検査する時刻 [秒]。 */
+    uint64_t counter;                 /**< 届いたパケットの完全な番号。0 は、番号を比べないことを表す。 */
+    potr_internal_released_kind kind; /**< 切断の種別。 */
+    int is_fixed;                     /**< 固定の相手なら 1、範囲の端局なら 0。 */
+    int expected_ret;
+    int _pad;
+};
+
+void PrintTo(const ReleasedCheckParam &, std::ostream *);
+void PrintTo(const ReleasedCheckParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", kind: " << static_cast<int>(p.kind) << ", is_fixed: " << p.is_fixed
+        << ", checked_at_sec: " << p.checked_at_sec << ", counter: " << p.counter
+        << ", expected_ret: " << p.expected_ret;
+}
+
+} // namespace
+
+class potrPeerTableReleasedCheckTest : public TestWithParam<ReleasedCheckParam>
+{
+};
+
+// 切断した相手の同じセッションについて、FIN では監視の期限の間は受け入れず、期限の後と期限切れでは、受け取った最大の番号より大きい番号だけを、時間によらず受け入れることの確認 (AC-11)
+TEST_P(potrPeerTableReleasedCheckTest, accepts_same_session_only_with_larger_counter)
 {
     // Arrange
+    const ReleasedCheckParam &param = GetParam();
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    potr_internal_peer_context peers[2] = {};
     potr_internal_released_session_entry released[2] = {};
     const cplat_utc_time session_ts = {2000, 0};
+    const cplat_monotonic_time released_at = {100, 0};
+    const potr_internal_u128 max_counter = {0U, 9U};
+    const potr_internal_u128 counter = {0U, param.counter};
+    const potr_internal_u128 *counter_ptr = &counter;
+    ctx.peers = peers;
+    ctx.max_peers = 2;
     ctx.group_released = released;
     ctx.health_timeout.control = POTR_TIME_CONTROL_VALUE;
     ctx.health_timeout.value = cplat_timespan{10, 0};
-    ctx.max_peers = 2;
-    potr_internal_peer_context peers[2] = {};
-    ctx.peers = peers;
-    // [状態] - 100 秒の時点で解放した、メンバー 3、セッション 42 の範囲の端局の記録を作る (監視の期限は 10 秒)。
-    potr_internal_group_record_released_session(&ctx, POTR_INTERNAL_RELEASED_CLOSED, 3U, 42U, &session_ts,
-                                                potr_internal_u128{0U, 9U}, cplat_monotonic_time{100, 0});
+    if (param.is_fixed != 0)
+    {
+        peers[0].active = 1;
+        peers[0].is_fixed = 1;
+        peers[0].member_id = 3U;
+        peers[0].peer_session_known = 1;
+        peers[0].peer_session_id = 42U;
+        peers[0].peer_session_ts = session_ts;
+        peers[0].replay_window.known = 1;
+        peers[0].replay_window.highest = max_counter;
+        potr_internal_group_mark_fixed_released(&ctx, &peers[0], param.kind, released_at);
+    }
+    else
+    {
+        potr_internal_group_record_released_session(&ctx, param.kind, 3U, 42U, &session_ts, max_counter, released_at);
+    }
+    // [状態] - 番号 9 まで受け取ったメンバー 3、セッション 42 の相手を、100 秒の時点で param.kind により切断する (監視の期限は 10 秒)。
+    if (param.counter == 0U)
+    {
+        counter_ptr = nullptr;
+    }
 
     // Pre-Assert
 
     // Act
-    int ret_early = potr_internal_group_check_released_session(
-        &ctx, 3U, 42U, &session_ts, nullptr, cplat_monotonic_time{105, 0}, nullptr); // [手順] - 105 秒に検査する。
-    // [手順] - 期限の直前に検査する。
-    int ret_last = potr_internal_group_check_released_session(
-        &ctx, 3U, 42U, &session_ts, nullptr, cplat_monotonic_time{109, 999999999}, nullptr);
-    // [手順] - 期限の 110 秒に検査する。
-    int ret_after = potr_internal_group_check_released_session(
-        &ctx, 3U, 42U, &session_ts, nullptr, cplat_monotonic_time{110, 0}, nullptr);
+    // [手順] - param.checked_at_sec の時点で、param.counter の番号を指定して同じセッションを検査する。
+    int actual_ret = potr_internal_group_check_released_session(&ctx, 3U, 42U, &session_ts, counter_ptr,
+                                                                cplat_monotonic_time{param.checked_at_sec, 0}, nullptr);
 
     // Assert
-    EXPECT_EQ(POTR_ERR_PROTOCOL, ret_early); // [確認_正常系] - 105 秒の戻り値が POTR_ERR_PROTOCOL であること。
-    EXPECT_EQ(POTR_ERR_PROTOCOL, ret_last);  // [確認_正常系] - 期限の直前の戻り値が POTR_ERR_PROTOCOL であること。
-    EXPECT_EQ(POTR_OK, ret_after);           // [確認_正常系] - 期限の 110 秒の戻り値が POTR_OK であること。
+    // [確認_正常系] - potr_internal_group_check_released_session() の戻り値が param.expected_ret であること。
+    EXPECT_EQ(param.expected_ret, actual_ret);
 }
 
-// 固定の相手の個別切断の記録が、同じセッションの受信で期限を延ばさず、期限の後に自局からの送信と受信を再開することの確認
-TEST(potrPeerTableTest, explicit_record_of_fixed_peer_is_not_extended)
+INSTANTIATE_TEST_SUITE_P(
+    Boundaries, potrPeerTableReleasedCheckTest,
+    Values(ReleasedCheckParam{"fixed_fin_larger_before_deadline", 109, 10U, POTR_INTERNAL_RELEASED_CLOSED, 1,
+                              POTR_ERR_PROTOCOL, 0},
+           ReleasedCheckParam{"fixed_fin_larger_at_deadline", 110, 10U, POTR_INTERNAL_RELEASED_CLOSED, 1, POTR_OK, 0},
+           ReleasedCheckParam{"fixed_fin_same_after_long_time", 100000, 9U, POTR_INTERNAL_RELEASED_CLOSED, 1,
+                              POTR_ERR_PROTOCOL, 0},
+           ReleasedCheckParam{"fixed_fin_without_counter_before_deadline", 109, 0U, POTR_INTERNAL_RELEASED_CLOSED, 1,
+                              POTR_ERR_PROTOCOL, 0},
+           ReleasedCheckParam{"fixed_fin_without_counter_at_deadline", 110, 0U, POTR_INTERNAL_RELEASED_CLOSED, 1,
+                              POTR_OK, 0},
+           ReleasedCheckParam{"fixed_expired_larger", 100, 10U, POTR_INTERNAL_RELEASED_EXPIRED, 1, POTR_OK, 0},
+           ReleasedCheckParam{"fixed_expired_same_after_long_time", 100000, 9U, POTR_INTERNAL_RELEASED_EXPIRED, 1,
+                              POTR_ERR_PROTOCOL, 0},
+           ReleasedCheckParam{"range_fin_larger_before_deadline", 109, 10U, POTR_INTERNAL_RELEASED_CLOSED, 0,
+                              POTR_ERR_PROTOCOL, 0},
+           ReleasedCheckParam{"range_fin_larger_at_deadline", 110, 10U, POTR_INTERNAL_RELEASED_CLOSED, 0, POTR_OK, 0},
+           ReleasedCheckParam{"range_fin_same_after_long_time", 100000, 9U, POTR_INTERNAL_RELEASED_CLOSED, 0,
+                              POTR_ERR_PROTOCOL, 0},
+           ReleasedCheckParam{"range_fin_without_counter_before_deadline", 109, 0U, POTR_INTERNAL_RELEASED_CLOSED, 0,
+                              POTR_ERR_PROTOCOL, 0},
+           ReleasedCheckParam{"range_fin_without_counter_at_deadline", 110, 0U, POTR_INTERNAL_RELEASED_CLOSED, 0,
+                              POTR_OK, 0},
+           ReleasedCheckParam{"range_expired_larger", 100, 10U, POTR_INTERNAL_RELEASED_EXPIRED, 0, POTR_OK, 0},
+           ReleasedCheckParam{"range_expired_same_after_long_time", 100000, 9U, POTR_INTERNAL_RELEASED_EXPIRED, 0,
+                              POTR_ERR_PROTOCOL, 0}),
+    [](const TestParamInfo<ReleasedCheckParam> &param_info) { return std::string(param_info.param.name); });
+
+// 固定の相手を切断した後は、切断の前に届かなかった番号も含めて、最大の番号以下のパケットを再送攻撃の検出の窓が破棄することの確認
+TEST(potrPeerTableTest, released_fixed_peer_rejects_unreceived_smaller_counter)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     potr_internal_peer_context peer = {};
-    const cplat_utc_time session_ts = {2000, 0};
+    potr_packet packet = {};
     ctx.peers = &peer;
     ctx.max_peers = 1;
-    ctx.health_timeout.control = POTR_TIME_CONTROL_VALUE;
-    ctx.health_timeout.value = cplat_timespan{10, 0};
     peer.active = 1;
     peer.is_fixed = 1;
     peer.member_id = 2U;
     peer.peer_session_known = 1;
     peer.peer_session_id = 42U;
-    peer.peer_session_ts = session_ts;
-    potr_internal_group_mark_fixed_released(&ctx, &peer, 1, cplat_monotonic_time{100, 0});
-    // [状態] - 100 秒の時点で個別切断した、メンバー 2、セッション 42 の固定の相手を用意する (監視の期限は 10 秒)。
+    peer.peer_session_ts = cplat_utc_time{2000, 0};
+    packet.session_id = 42U;
+    packet.session_tv_sec = 2000;
+    potr_internal_replay_window_prepare(&peer.replay_window, &packet);
+    // [状態確認] - 番号 5 を指定した potr_internal_replay_window_accept_full() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_replay_window_accept_full(&peer.replay_window, &packet, {0U, 5U}));
+    // [状態確認] - 番号 9 を指定した potr_internal_replay_window_accept_full() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_replay_window_accept_full(&peer.replay_window, &packet, {0U, 9U}));
+    // [状態] - 番号 5 と 9 を受け取り、6 から 8 が届いていない固定の相手を用意する。
 
     // Pre-Assert
 
     // Act
-    int ret_last = potr_internal_group_check_released_session(
-        &ctx, 2U, 42U, &session_ts, nullptr, cplat_monotonic_time{109, 0}, nullptr); // [手順] - 期限の前に検査する。
-    // [手順] - 期限の直前に、送信を止めている相手かを判定する。
-    int stopped_last = potr_internal_peer_group_explicit_disconnected(&peer, cplat_monotonic_time{109, 999999999});
-    // [手順] - 期限の 110 秒に、送信を止めている相手かを判定する。
-    int stopped_after = potr_internal_peer_group_explicit_disconnected(&peer, cplat_monotonic_time{110, 0});
-    // [手順] - 期限の 110 秒に検査する。
-    int ret_after = potr_internal_group_check_released_session(
-        &ctx, 2U, 42U, &session_ts, nullptr, cplat_monotonic_time{110, 0}, nullptr);
+    // [手順] - 期限切れの種別を指定して potr_internal_group_mark_fixed_released() を呼び出す。
+    potr_internal_group_mark_fixed_released(&ctx, &peer, POTR_INTERNAL_RELEASED_EXPIRED, cplat_monotonic_time{100, 0});
+    // [手順] - 届いていなかった番号 7 を指定して potr_internal_replay_window_accept_full() を呼び出す。
+    int smaller_ret = potr_internal_replay_window_accept_full(&peer.replay_window, &packet, {0U, 7U});
+    // [手順] - 番号 10 を指定して potr_internal_replay_window_accept_full() を呼び出す。
+    int larger_ret = potr_internal_replay_window_accept_full(&peer.replay_window, &packet, {0U, 10U});
 
     // Assert
-    EXPECT_EQ(POTR_ERR_PROTOCOL, ret_last); // [確認_正常系] - 期限の前の検査の戻り値が POTR_ERR_PROTOCOL であること。
-    EXPECT_EQ(1, stopped_last);             // [確認_正常系] - 期限の直前の判定が 1 (送信を止めている) であること。
-    EXPECT_EQ(0, stopped_after);            // [確認_正常系] - 期限の 110 秒の判定が 0 (送信を再開する) であること。
-    EXPECT_EQ(POTR_OK, ret_after);          // [確認_正常系] - 期限の 110 秒の検査の戻り値が POTR_OK であること。
+    // [確認_正常系] - peer.released_kind が POTR_INTERNAL_RELEASED_EXPIRED であること。
+    EXPECT_EQ(POTR_INTERNAL_RELEASED_EXPIRED, peer.released_kind);
+    // [確認_異常系] - 番号 7 の potr_internal_replay_window_accept_full() の戻り値が POTR_OK 以外であること。
+    EXPECT_NE(POTR_OK, smaller_ret);
+    // [確認_正常系] - 番号 10 の potr_internal_replay_window_accept_full() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, larger_ret);
 }
 
-// 記録の枠が満杯なら、期限切れの記録を先に捨て、次に FIN と個別切断の記録のうち最も古いものを捨てることの確認
-TEST(potrPeerTableTest, full_records_evict_expired_then_oldest_closed)
+// 同じセッションの相手を再び切断した場合に、記録を 1 件のまま更新し、最大の番号を小さくしないことの確認
+TEST(potrPeerTableTest, record_of_same_session_is_updated_in_place)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -256,9 +337,48 @@ TEST(potrPeerTableTest, full_records_evict_expired_then_oldest_closed)
     potr_internal_peer_context peers[2] = {};
     potr_internal_released_session_entry released[2] = {};
     const cplat_utc_time session_ts = {2000, 0};
-    const potr_internal_u128 counter = {0U, 9U};
     ctx.peers = peers;
     ctx.max_peers = 2;
+    ctx.group_released = released;
+    ctx.health_timeout.control = POTR_TIME_CONTROL_VALUE;
+    ctx.health_timeout.value = cplat_timespan{10, 0};
+    potr_internal_group_record_released_session(&ctx, POTR_INTERNAL_RELEASED_CLOSED, 3U, 42U, &session_ts, {0U, 9U},
+                                                cplat_monotonic_time{100, 0});
+    // [状態] - 100 秒の時点で、最大の番号が 9 の FIN の記録を作る。
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 200 秒の時点で、最大の番号が 8 の期限切れの記録を加える。
+    potr_internal_group_record_released_session(&ctx, POTR_INTERNAL_RELEASED_EXPIRED, 3U, 42U, &session_ts, {0U, 8U},
+                                                cplat_monotonic_time{200, 0});
+    uint64_t max_after_smaller = released[0].max_counter.lo;
+    // [手順] - 300 秒の時点で、最大の番号が 20 の期限切れの記録を加える。
+    potr_internal_group_record_released_session(&ctx, POTR_INTERNAL_RELEASED_EXPIRED, 3U, 42U, &session_ts, {0U, 20U},
+                                                cplat_monotonic_time{300, 0});
+
+    // Assert
+    EXPECT_EQ(9U, max_after_smaller);           // [確認_正常系] - max_after_smaller が 9 であること。
+    EXPECT_EQ(20U, released[0].max_counter.lo); // [確認_正常系] - released[0].max_counter.lo が 20 であること。
+    // [確認_正常系] - released[0].kind が POTR_INTERNAL_RELEASED_EXPIRED であること。
+    EXPECT_EQ(POTR_INTERNAL_RELEASED_EXPIRED, released[0].kind);
+    EXPECT_EQ(310, released[0].expire_at.tv_sec); // [確認_正常系] - released[0].expire_at.tv_sec が 310 であること。
+    EXPECT_EQ(0, released[1].active);             // [確認_正常系] - released[1].active が 0 であること。
+}
+
+// 記録の枠が満杯なら、監視の期限の内にある FIN の記録以外を先に、古い順に捨てることの確認 (AC-11)
+TEST(potrPeerTableTest, full_records_evict_oldest_except_fin_within_deadline)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    potr_internal_peer_context peers[3] = {};
+    potr_internal_released_session_entry released[3] = {};
+    const cplat_utc_time session_ts = {2000, 0};
+    const potr_internal_u128 counter = {0U, 9U};
+    ctx.peers = peers;
+    ctx.max_peers = 3;
     ctx.group_released = released;
     ctx.health_timeout.control = POTR_TIME_CONTROL_VALUE;
     ctx.health_timeout.value = cplat_timespan{100, 0};
@@ -266,23 +386,65 @@ TEST(potrPeerTableTest, full_records_evict_expired_then_oldest_closed)
                                                 cplat_monotonic_time{10, 0});
     potr_internal_group_record_released_session(&ctx, POTR_INTERNAL_RELEASED_EXPIRED, 3U, 2U, &session_ts, counter,
                                                 cplat_monotonic_time{11, 0});
-    // [状態] - 2 つの枠を、10 秒の切断の記録 (セッション 1) と、11 秒の期限切れの記録 (セッション 2) で満杯にする。
+    potr_internal_group_record_released_session(&ctx, POTR_INTERNAL_RELEASED_CLOSED, 3U, 3U, &session_ts, counter,
+                                                cplat_monotonic_time{12, 0});
+    // [状態] - 3 つの枠を、10 秒の FIN (セッション 1)、11 秒の期限切れ (セッション 2)、12 秒の FIN (セッション 3) で満杯にする。
 
     // Pre-Assert
 
     // Act
-    // [手順] - 切断の記録 (セッション 3) を加える。
-    potr_internal_group_record_released_session(&ctx, POTR_INTERNAL_RELEASED_CLOSED, 3U, 3U, &session_ts, counter,
-                                                cplat_monotonic_time{12, 0});
-    uint32_t first_ids[2] = {released[0].session_id, released[1].session_id};
-    // [手順] - 切断の記録 (セッション 4) を加える。
+    // [手順] - 13 秒の時点で、FIN の記録 (セッション 4) を加える。
     potr_internal_group_record_released_session(&ctx, POTR_INTERNAL_RELEASED_CLOSED, 3U, 4U, &session_ts, counter,
                                                 cplat_monotonic_time{13, 0});
+    uint32_t after_first[3] = {released[0].session_id, released[1].session_id, released[2].session_id};
+    // [手順] - すべての FIN の記録が期限の内にある 14 秒の時点で、期限切れの記録 (セッション 5) を加える。
+    potr_internal_group_record_released_session(&ctx, POTR_INTERNAL_RELEASED_EXPIRED, 3U, 5U, &session_ts, counter,
+                                                cplat_monotonic_time{14, 0});
+    uint32_t after_second[3] = {released[0].session_id, released[1].session_id, released[2].session_id};
+    // [手順] - セッション 3 の FIN の記録だけが期限を過ぎた 112 秒の時点で、FIN の記録 (セッション 6) を加える。
+    potr_internal_group_record_released_session(&ctx, POTR_INTERNAL_RELEASED_CLOSED, 3U, 6U, &session_ts, counter,
+                                                cplat_monotonic_time{112, 0});
+    uint32_t after_third[3] = {released[0].session_id, released[1].session_id, released[2].session_id};
 
     // Assert
-    // [確認_正常系] - 1 回目の後の記録が、セッション 1 と 3 であること。(期限切れの記録を先に捨てることの確認)
-    EXPECT_THAT(first_ids, ElementsAre(1U, 3U));
-    // [確認_正常系] - released[0] が、最も古い記録に替わるセッション 4 であること。
-    EXPECT_EQ(4U, released[0].session_id);
-    EXPECT_EQ(3U, released[1].session_id); // [確認_正常系] - released[1] がセッション 3 のままであること。
+    // [確認_正常系] - after_first が 1、4、3 であること。(期限の内にある FIN の記録より先に、期限切れの記録を捨てることの確認)
+    EXPECT_THAT(after_first, ElementsAre(1U, 4U, 3U));
+    // [確認_正常系] - after_second が 5、4、3 であること。(すべてが期限の内にある FIN の記録なら、最も古いものを捨てることの確認)
+    EXPECT_THAT(after_second, ElementsAre(5U, 4U, 3U));
+    // [確認_正常系] - after_third が 5、4、6 であること。(期限を過ぎた FIN の記録と期限切れの記録のうち、最も古いものを捨てることの確認)
+    EXPECT_THAT(after_third, ElementsAre(5U, 4U, 6U));
+}
+
+// セッションの新旧の比較を、切断から監視の期限が過ぎた時点でやめることの確認 (AC-11)
+TEST(potrPeerTableTest, older_session_is_new_after_released_deadline)
+{
+    // Arrange
+    potr_internal_peer_context peer = {};
+    const cplat_utc_time known_ts = {2000, 0};
+    const cplat_utc_time older_ts = {1000, 0};
+    peer.peer_session_known = 1;
+    peer.peer_session_id = 42U;
+    peer.peer_session_ts = known_ts;
+    peer.released_kind = POTR_INTERNAL_RELEASED_EXPIRED;
+    peer.released_expire_at = cplat_monotonic_time{110, 0};
+    // [状態] - 開始時刻が 2000 秒のセッション 42 で通信した後、期限切れで切断し、110 秒に監視の期限が過ぎる固定の相手を用意する。
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 期限の 1 ナノ秒前に、開始時刻が 1000 秒のセッションを比べる。
+    int before = group_compare_peer_session(&peer, 7U, &older_ts, cplat_monotonic_time{109, 999999999});
+    // [手順] - 期限の時点で、開始時刻が 1000 秒のセッションを比べる。
+    int after = group_compare_peer_session(&peer, 7U, &older_ts, cplat_monotonic_time{110, 0});
+    // [手順] - 期限の時点で、同じセッションを比べる。
+    int same = group_compare_peer_session(&peer, 42U, &known_ts, cplat_monotonic_time{110, 0});
+    peer.released_kind = POTR_INTERNAL_RELEASED_NONE;
+    // [手順] - 切断していない状態で、開始時刻が 1000 秒のセッションを比べる。
+    int connected = group_compare_peer_session(&peer, 7U, &older_ts, cplat_monotonic_time{110, 0});
+
+    // Assert
+    EXPECT_GT(0, before);    // [確認_正常系] - before が 0 より小さいこと。
+    EXPECT_LT(0, after);     // [確認_正常系] - after が 0 より大きいこと。
+    EXPECT_EQ(0, same);      // [確認_正常系] - same が 0 であること。
+    EXPECT_GT(0, connected); // [確認_正常系] - connected が 0 より小さいこと。
 }

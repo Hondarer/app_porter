@@ -84,8 +84,6 @@ static potr_internal_receiver *find_receiver(potr_context *ctx, const potr_packe
 static potr_internal_peer_context *find_peer(potr_context *ctx, const potr_packet *packet);
 static const potr_internal_group_member *group_find_member(const potr_context *ctx, uint32_t member_id);
 static int group_is_dtls_initiator(const potr_context *ctx, const potr_internal_group_member *other);
-static int group_compare_session_pair(uint32_t a_id, const cplat_utc_time *a_ts, uint32_t b_id,
-                                      const cplat_utc_time *b_ts);
 static int group_handshake_receive(potr_context *ctx, const potr_packet *packet, const cplat_ipv4_endpoint *sender,
                                    int path_idx);
 static int parse_client_hello(const potr_packet *packet, const uint8_t **client_random_out);
@@ -94,6 +92,7 @@ static int group_is_new_attempt(const potr_context *ctx, const potr_internal_cer
 static void group_resend_flight(potr_context *ctx, potr_internal_certificate_state *state, int path_idx);
 static potr_internal_group_handshake_slot *group_find_slot(potr_context *ctx, const potr_packet *packet,
                                                            const cplat_utc_time *pkt_ts, int initiator);
+static potr_internal_group_handshake_slot *group_find_initiator_slot(potr_context *ctx, uint32_t member_id);
 static potr_internal_group_handshake_slot *group_acquire_slot(potr_context *ctx);
 static int group_start_session(potr_context *ctx, potr_internal_group_handshake_slot *slot,
                                const potr_internal_group_member *member, int client, cplat_monotonic_time now);
@@ -1564,29 +1563,6 @@ static int group_is_dtls_initiator(const potr_context *ctx, const potr_internal_
     return self->member_id < other->member_id;
 }
 
-static int group_compare_session_pair(uint32_t a_id, const cplat_utc_time *a_ts, uint32_t b_id,
-                                      const cplat_utc_time *b_ts)
-{
-    int ts_cmp = session_ts_compare(a_ts, b_ts);
-
-    if (ts_cmp != 0)
-    {
-        return ts_cmp;
-    }
-
-    if (a_id < b_id)
-    {
-        return -1;
-    }
-
-    if (a_id > b_id)
-    {
-        return 1;
-    }
-
-    return 0;
-}
-
 /*
  * GROUP の相手から届いたハンドシェイクを、認証前の仮の枠で進める。
  * 完了したら、既存のピアへ鍵を引き継ぐか、範囲の端局のピアを作る。
@@ -1855,6 +1831,24 @@ static potr_internal_group_handshake_slot *group_find_slot(potr_context *ctx, co
     return NULL;
 }
 
+/* 自局が開始側として、メンバーへのハンドシェイクに使っている仮の枠を返す。なければ NULL を返す。 */
+static potr_internal_group_handshake_slot *group_find_initiator_slot(potr_context *ctx, uint32_t member_id)
+{
+    int i;
+
+    for (i = 0; i < ctx->max_peers; i++)
+    {
+        potr_internal_group_handshake_slot *slot = &ctx->group_handshakes[i];
+
+        if (slot->active && slot->is_initiator != 0 && slot->member_id == member_id)
+        {
+            return slot;
+        }
+    }
+
+    return NULL;
+}
+
 /* 空いている仮の枠を初期化して返す。空きがなければ NULL を返す。 */
 static potr_internal_group_handshake_slot *group_acquire_slot(potr_context *ctx)
 {
@@ -1922,7 +1916,7 @@ static potr_internal_peer_context *group_find_established_peer(const potr_contex
     }
 
     if (peer == NULL || peer->certificate.established == 0 || peer->peer_session_known == 0 ||
-        group_compare_session_pair(packet->session_id, pkt_ts, peer->peer_session_id, &peer->peer_session_ts) != 0)
+        group_compare_session(packet->session_id, pkt_ts, peer->peer_session_id, &peer->peer_session_ts) != 0)
     {
         return NULL;
     }
@@ -1993,7 +1987,7 @@ static int group_adopt_certificate(potr_context *ctx, potr_internal_group_handsh
                                    cplat_monotonic_time now, int *trace_result)
 {
     potr_internal_peer_context *peer;
-    int session_order = 1;
+    int session_order;
 
     if (member->is_range == 0)
     {
@@ -2013,13 +2007,13 @@ static int group_adopt_certificate(potr_context *ctx, potr_internal_group_handsh
 
         if (peer == NULL)
         {
-            potr_internal_released_session_entry expired_entry;
+            potr_internal_released_session_entry released_entry;
             int is_peer_limit = 0;
 
-            /* 記録による破棄は枠へ渡す前に検査済みであり、期限切れの記録の番号だけを使うため、戻り値は明示的に破棄する。 */
-            memset(&expired_entry, 0, sizeof(expired_entry));
+            /* 記録による破棄は枠へ渡す前に検査済みであり、記録の番号だけを使うため、戻り値は明示的に破棄する。 */
+            memset(&released_entry, 0, sizeof(released_entry));
             (void)potr_internal_group_check_released_session(ctx, member->member_id, packet->session_id, pkt_ts, NULL,
-                                                             now, &expired_entry);
+                                                             now, &released_entry);
 
             /* ピアの作成は、ほかの作成箇所と同じく callback_mutex を保持せずに行う。 */
             cplat_local_lock_unlock(ctx->callback_mutex);
@@ -2038,11 +2032,11 @@ static int group_adopt_certificate(potr_context *ctx, potr_internal_group_handsh
                 return 0;
             }
 
-            if (expired_entry.active != 0)
+            if (released_entry.active != 0)
             {
-                potr_internal_replay_window_init_from_expired(&peer->replay_window, packet->session_id,
-                                                              packet->session_tv_sec, packet->session_tv_nsec,
-                                                              expired_entry.max_counter);
+                potr_internal_replay_window_init_from_released(&peer->replay_window, packet->session_id,
+                                                               packet->session_tv_sec, packet->session_tv_nsec,
+                                                               released_entry.max_counter);
             }
 
             peer->peer_session_id = packet->session_id;
@@ -2052,12 +2046,7 @@ static int group_adopt_certificate(potr_context *ctx, potr_internal_group_handsh
         }
     }
 
-    if (peer->peer_session_known != 0)
-    {
-        session_order =
-            group_compare_session_pair(packet->session_id, pkt_ts, peer->peer_session_id, &peer->peer_session_ts);
-    }
-
+    session_order = group_compare_peer_session(peer, packet->session_id, pkt_ts, now);
     if (session_order < 0)
     {
         return 0;
@@ -2081,8 +2070,9 @@ static int group_adopt_certificate(potr_context *ctx, potr_internal_group_handsh
     potr_internal_certificate_state_dispose(&peer->certificate);
     peer->certificate = slot->certificate;
     memset(&slot->certificate, 0, sizeof(slot->certificate));
+    peer->released_kind = POTR_INTERNAL_RELEASED_NONE;
 
-    /* 完了の時点から監視の期限を数え、有効な受信がないまま期限を過ぎたら、鍵を捨ててやり直せるようにする。 */
+    /* 完了の時点から監視の期限を数え、有効な受信がないまま期限を過ぎたら、鍵の確立をやり直せるようにする。 */
     potr_internal_optional_monotonic_time_set(&peer->last_recv_at, now);
 
     return 1;
@@ -2100,9 +2090,7 @@ static void group_replace_peer_session(potr_context *ctx, potr_internal_peer_con
     fill_path_ping_state(peer->path_ping_state, POTR_PING_STATE_UNDEFINED, POTR_MAX_PATH);
     memset((void *)peer->remote_path_ping_state, 0, sizeof(peer->remote_path_ping_state));
     peer->send_drop_epoch++;
-    peer->has_released_session = 0;
-    peer->released_is_explicit = 0;
-    peer->known_expire_active = 0;
+    peer->released_kind = POTR_INTERNAL_RELEASED_NONE;
     potr_internal_peer_release_recv_state(peer);
     memset(&peer->replay_window, 0, sizeof(peer->replay_window));
 }
@@ -2145,7 +2133,12 @@ static void group_certificate_tick(potr_context *ctx, cplat_monotonic_time now)
         }
     }
 
-    /* 開始側のメンバーについて、未確立かつ個別切断中でなければハンドシェイクを開始または再試行する。 */
+    /*
+     * 開始側のメンバーについて、鍵が未確立ならハンドシェイクを開始または再試行する。
+     * 監視の期限が切れた相手は、開き直して鍵を失った場合があるため、いまの鍵を残したままやり直す。
+     * 始めたハンドシェイクは、受信が戻っても最後まで進める。途中でやめると、相手だけが新しい鍵に替わり、
+     * 双方の鍵が食い違うためである。
+     */
     for (m = 0U; m < ctx->group_member_count; m++)
     {
         const potr_internal_group_member *member = &ctx->group_members[m];
@@ -2157,8 +2150,9 @@ static void group_certificate_tick(potr_context *ctx, cplat_monotonic_time now)
         }
 
         fixed_peer = potr_internal_peer_find_group_fixed(ctx, member->member_id);
-        if (fixed_peer != NULL && (fixed_peer->certificate.established != 0 ||
-                                   potr_internal_peer_group_explicit_disconnected(fixed_peer, now) != 0))
+        if (fixed_peer != NULL && fixed_peer->certificate.established != 0 &&
+            fixed_peer->released_kind != POTR_INTERNAL_RELEASED_EXPIRED &&
+            group_find_initiator_slot(ctx, member->member_id) == NULL)
         {
             continue;
         }
@@ -2195,19 +2189,9 @@ static void group_certificate_tick(potr_context *ctx, cplat_monotonic_time now)
  */
 static int group_drive_initiator(potr_context *ctx, const potr_internal_group_member *member, cplat_monotonic_time now)
 {
-    potr_internal_group_handshake_slot *slot = NULL;
+    potr_internal_group_handshake_slot *slot = group_find_initiator_slot(ctx, member->member_id);
     int output_ret;
     int i;
-
-    for (i = 0; i < ctx->max_peers; i++)
-    {
-        if (ctx->group_handshakes[i].active && ctx->group_handshakes[i].member_id == member->member_id &&
-            ctx->group_handshakes[i].is_initiator != 0)
-        {
-            slot = &ctx->group_handshakes[i];
-            break;
-        }
-    }
 
     if (slot != NULL)
     {

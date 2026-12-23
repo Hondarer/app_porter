@@ -101,12 +101,10 @@ static const potr_internal_group_member *group_match_sender(const potr_context *
                                                             const cplat_ipv4_endpoint *sender_addr, int path_idx);
 static int group_is_self_packet(const potr_context *ctx, const potr_packet *pkt);
 static int group_is_range_pair(const potr_context *ctx, const potr_internal_group_member *member);
-static int group_peek_expired_record(const potr_context *ctx, uint32_t member_id, uint32_t session_id,
-                                     const cplat_utc_time *session_ts, cplat_monotonic_time now,
-                                     potr_internal_u128 *max_counter_out);
-static int group_compare_session(uint32_t a_id, const cplat_utc_time *a_ts, uint32_t b_id, const cplat_utc_time *b_ts);
+static int group_peek_released_record(const potr_context *ctx, uint32_t member_id, uint32_t session_id,
+                                      const cplat_utc_time *session_ts, potr_internal_u128 *max_counter_out);
 static int group_auth_packet(potr_context *ctx, potr_packet *pkt, const uint8_t *wire_hdr,
-                             potr_internal_peer_context *auth_peer, int has_expired, potr_internal_u128 expired_max,
+                             potr_internal_peer_context *auth_peer, int has_record, potr_internal_u128 record_max,
                              potr_internal_u128 *full_counter_out, int *auth_failed_out);
 static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t *wire_hdr, size_t wire_size,
                                 const potr_internal_group_member *member, const cplat_ipv4_endpoint *sender_addr,
@@ -377,12 +375,12 @@ static int group_is_range_pair(const potr_context *ctx, const potr_internal_grou
 }
 
 /*
- * 認証の前に、期限切れの記録の最大の完全な番号を、記録を変更せずに求める。
+ * 認証の前に、解放したセッションの記録に残した最大の完全な番号を、記録を変更せずに求める。
+ * 受け入れられるパケットの番号は記録より大きいため、記録の番号を完全な番号の復元の起点にする。
  * 記録があれば 1、なければ 0 を返す。
  */
-static int group_peek_expired_record(const potr_context *ctx, uint32_t member_id, uint32_t session_id,
-                                     const cplat_utc_time *session_ts, cplat_monotonic_time now,
-                                     potr_internal_u128 *max_counter_out)
+static int group_peek_released_record(const potr_context *ctx, uint32_t member_id, uint32_t session_id,
+                                      const cplat_utc_time *session_ts, potr_internal_u128 *max_counter_out)
 {
     int i;
 
@@ -394,47 +392,13 @@ static int group_peek_expired_record(const potr_context *ctx, uint32_t member_id
     for (i = 0; i < ctx->max_peers; i++)
     {
         const potr_internal_released_session_entry *e = &ctx->group_released[i];
-        int order = 0;
 
-        if (!e->active || e->kind != POTR_INTERNAL_RELEASED_EXPIRED)
-        {
-            continue;
-        }
-
-        if (cplat_monotonic_time_compare(&now, &e->expire_at, &order) == CPLAT_OK && order >= 0)
-        {
-            continue;
-        }
-
-        if (e->member_id == member_id && e->session_id == session_id &&
-            session_ts_compare(&e->session_ts, session_ts) == 0)
+        if (e->active != 0 && e->member_id == member_id &&
+            group_compare_session(e->session_id, &e->session_ts, session_id, session_ts) == 0)
         {
             *max_counter_out = e->max_counter;
             return 1;
         }
-    }
-
-    return 0;
-}
-
-/* セッションの新旧を、開始時刻、識別子の順に比べる。a が古ければ負、同じなら 0、新しければ正を返す。 */
-static int group_compare_session(uint32_t a_id, const cplat_utc_time *a_ts, uint32_t b_id, const cplat_utc_time *b_ts)
-{
-    int ts_cmp = session_ts_compare(a_ts, b_ts);
-
-    if (ts_cmp != 0)
-    {
-        return ts_cmp;
-    }
-
-    if (a_id < b_id)
-    {
-        return -1;
-    }
-
-    if (a_id > b_id)
-    {
-        return 1;
     }
 
     return 0;
@@ -445,7 +409,7 @@ static int group_compare_session(uint32_t a_id, const cplat_utc_time *a_ts, uint
  * 認証タグを照合して一致しなかった場合だけ、auth_failed_out に 1 を返す。
  */
 static int group_auth_packet(potr_context *ctx, potr_packet *pkt, const uint8_t *wire_hdr,
-                             potr_internal_peer_context *auth_peer, int has_expired, potr_internal_u128 expired_max,
+                             potr_internal_peer_context *auth_peer, int has_record, potr_internal_u128 record_max,
                              potr_internal_u128 *full_counter_out, int *auth_failed_out)
 {
     uint8_t dummy[1];
@@ -465,16 +429,16 @@ static int group_auth_packet(potr_context *ctx, potr_packet *pkt, const uint8_t 
     {
         expected = potr_internal_replay_window_expected(&auth_peer->replay_window, pkt);
     }
-    else if (has_expired != 0)
+    else if (has_record != 0)
     {
         const potr_internal_u128 one = {0U, 1U};
         const potr_internal_u128 u128_max = {UINT64_MAX, UINT64_MAX};
 
-        expected = expired_max;
+        expected = record_max;
 
-        if (potr_internal_u128_compare(expired_max, u128_max) != 0)
+        if (potr_internal_u128_compare(record_max, u128_max) != 0)
         {
-            expected = potr_internal_u128_add(expired_max, one);
+            expected = potr_internal_u128_add(record_max, one);
         }
     }
 
@@ -574,13 +538,13 @@ static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8
     cplat_utc_time pkt_ts;
     potr_internal_peer_context *peer = NULL;
     potr_internal_peer_context *auth_peer = NULL;
-    potr_internal_released_session_entry expired_entry;
-    potr_internal_u128 expired_max = {0U, 0U};
+    potr_internal_released_session_entry released_entry;
+    potr_internal_u128 record_max = {0U, 0U};
     potr_internal_u128 full_counter = {0U, 0U};
     const potr_internal_u128 *record_counter = NULL;
     uint16_t wire_flags = 0U;
     int is_encrypted;
-    int has_expired = 0;
+    int has_record = 0;
     int auth_failed = 0;
     int is_new_session = 0;
     int is_peer_limit = 0;
@@ -604,12 +568,12 @@ static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8
         auth_peer = potr_internal_peer_find_group_by_session(ctx, pkt->member_id, pkt->session_id, &pkt_ts);
         if (auth_peer == NULL)
         {
-            has_expired = group_peek_expired_record(ctx, pkt->member_id, pkt->session_id, &pkt_ts, now, &expired_max);
+            has_record = group_peek_released_record(ctx, pkt->member_id, pkt->session_id, &pkt_ts, &record_max);
         }
     }
 
     /* 認証を検証する。失敗した受信で枠を使わないよう、枠と受信の状態を確保する前に行う。 */
-    ret = group_auth_packet(ctx, pkt, wire_hdr, auth_peer, has_expired, expired_max, &full_counter, &auth_failed);
+    ret = group_auth_packet(ctx, pkt, wire_hdr, auth_peer, has_record, record_max, &full_counter, &auth_failed);
     if (ret != POTR_OK)
     {
         potr_internal_trace_point_recv(ctx, path_idx, wire_hdr, wire_size, pkt, sender_addr,
@@ -636,9 +600,8 @@ static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8
 
                     if (auth_peer->is_fixed != 0)
                     {
+                        potr_internal_group_mark_fixed_released(ctx, auth_peer, POTR_INTERNAL_RELEASED_EXPIRED, now);
                         potr_internal_peer_release_recv_state(auth_peer);
-                        auth_peer->known_expire_active = 1;
-                        auth_peer->released_expire_at = potr_internal_group_released_deadline(ctx, now);
                         cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
                         potr_internal_certificate_state_dispose(&auth_peer->certificate);
                         cplat_local_lock_unlock(ctx->certificate_mutex);
@@ -682,16 +645,21 @@ static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8
         return;
     }
 
-    /* 解放したセッションの記録に一致しないこと。暗号化が無効なら番号を認証できないため、番号は比べない。 */
+    /*
+     * 解放したセッションの記録に一致しないこと。暗号化が無効なら番号を認証できないため、番号は比べない。
+     * 偽の大きい番号により、正しい相手を受け入れられなくなるのを防ぐためである。
+     * 記録は時間では消えないため、同じセッションの接続中の範囲の端局については、受信のたびに記録を調べない。
+     */
     if (is_encrypted != 0)
     {
         record_counter = &full_counter;
     }
 
-    memset(&expired_entry, 0, sizeof(expired_entry));
+    memset(&released_entry, 0, sizeof(released_entry));
 
-    if (potr_internal_group_check_released_session(ctx, pkt->member_id, pkt->session_id, &pkt_ts, record_counter, now,
-                                                   &expired_entry) != POTR_OK)
+    if ((member->is_range == 0 || auth_peer == NULL) &&
+        potr_internal_group_check_released_session(ctx, pkt->member_id, pkt->session_id, &pkt_ts, record_counter, now,
+                                                   &released_entry) != POTR_OK)
     {
         potr_internal_trace_point_recv(ctx, path_idx, wire_hdr, wire_size, pkt, sender_addr,
                                        (int)POTR_TRACE_DISCARD_SESSION);
@@ -715,7 +683,7 @@ static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8
 
     if (peer != NULL && peer->peer_session_known != 0)
     {
-        int cmp = group_compare_session(pkt->session_id, &pkt_ts, peer->peer_session_id, &peer->peer_session_ts);
+        int cmp = group_compare_peer_session(peer, pkt->session_id, &pkt_ts, now);
 
         if (cmp < 0)
         {
@@ -762,10 +730,10 @@ static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8
             return;
         }
 
-        if (expired_entry.active != 0 && is_encrypted != 0)
+        if (released_entry.active != 0 && is_encrypted != 0)
         {
-            potr_internal_replay_window_init_from_expired(&peer->replay_window, pkt->session_id, pkt->session_tv_sec,
-                                                          pkt->session_tv_nsec, expired_entry.max_counter);
+            potr_internal_replay_window_init_from_released(&peer->replay_window, pkt->session_id, pkt->session_tv_sec,
+                                                           pkt->session_tv_nsec, released_entry.max_counter);
         }
 
         if (group_alloc_recv_state(ctx, peer, sender_addr, path_idx) != POTR_OK)
@@ -817,9 +785,7 @@ static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8
         fill_path_ping_state(peer->path_ping_state, POTR_PING_STATE_UNDEFINED, POTR_MAX_PATH);
         memset((void *)peer->remote_path_ping_state, 0, sizeof(peer->remote_path_ping_state));
         peer->send_drop_epoch++;
-        peer->has_released_session = 0;
-        peer->released_is_explicit = 0;
-        peer->known_expire_active = 0;
+        peer->released_kind = POTR_INTERNAL_RELEASED_NONE;
         peer->peer_session_id = pkt->session_id;
         peer->peer_session_ts = pkt_ts;
         peer->peer_session_known = 1;
@@ -832,7 +798,7 @@ static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8
     }
     else
     {
-        peer->known_expire_active = 0;
+        peer->released_kind = POTR_INTERNAL_RELEASED_NONE;
 
         if (peer->peer_session_known == 0)
         {
@@ -936,8 +902,7 @@ static void group_handle_handshake(potr_context *ctx, potr_packet *pkt, const ui
             }
         }
 
-        if (peer != NULL && peer->peer_session_known != 0 &&
-            group_compare_session(pkt->session_id, &pkt_ts, peer->peer_session_id, &peer->peer_session_ts) < 0)
+        if (peer != NULL && group_compare_peer_session(peer, pkt->session_id, &pkt_ts, now) < 0)
         {
             rejected = 1;
         }

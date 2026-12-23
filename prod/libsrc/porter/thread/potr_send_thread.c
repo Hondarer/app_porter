@@ -1209,10 +1209,7 @@ static void send_packed_peer_mode(potr_context *ctx, potr_internal_payload_elem 
 
         if (is_group)
         {
-            cplat_monotonic_time now = {0, 0};
-            (void)cplat_monotonic_time_now(&now);
-
-            if (peer->send_drop_epoch != target_epoch || potr_internal_peer_group_explicit_disconnected(peer, now) != 0)
+            if (peer->send_drop_epoch != target_epoch)
             {
                 can_send = 0;
             }

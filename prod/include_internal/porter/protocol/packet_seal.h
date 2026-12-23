@@ -333,16 +333,16 @@ extern "C"
     void potr_internal_replay_window_prepare(potr_internal_replay_window *window, const potr_packet *packet);
 
     /**
-     *  @brief          期限切れの記録の最大番号以下を受信済みとしてリプレイ窓を初期化します。
+     *  @brief          切断した相手から受け取った最大の番号以下を、すべて受信済みとしてリプレイ窓を初期化します。
      *  @param[out]     window          初期化先。NULL の場合は無処理で戻ります。
      *  @param[in]      session_id      セッション識別子。
      *  @param[in]      session_tv_sec  セッション開始 UTC 秒。
      *  @param[in]      session_tv_nsec セッション開始 UTC ナノ秒。
-     *  @param[in]      max_counter     記録されていた最大の完全な送出番号。
+     *  @param[in]      max_counter     受け取った最大の完全な送出番号。
      */
-    void potr_internal_replay_window_init_from_expired(potr_internal_replay_window *window, uint32_t session_id,
-                                                       int64_t session_tv_sec, int64_t session_tv_nsec,
-                                                       potr_internal_u128 max_counter);
+    void potr_internal_replay_window_init_from_released(potr_internal_replay_window *window, uint32_t session_id,
+                                                        int64_t session_tv_sec, int64_t session_tv_nsec,
+                                                        potr_internal_u128 max_counter);
 
     /**
      *  @brief          指定パケットに対する期待する完全な送出番号を返します (窓は更新しません)。

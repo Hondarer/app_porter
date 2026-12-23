@@ -30,7 +30,7 @@ API の契約は [API ガイド](api.md)、処理を担当する実装は [ア�
 ## GROUP および旧双方向 UDP 通信
 
 - [unicast_raw_group 送受信とピアの寿命 (事前共有鍵方式)](sequence-group.md#unicast_raw_group-送受信とピアの寿命-事前共有鍵方式)
-- [unicast_raw_group の切断、解放したセッションの記録、個別切断](sequence-group.md#unicast_raw_group-の切断、解放したセッションの記録、個別切断)
+- [unicast_raw_group の切断と再参加](sequence-group.md#unicast_raw_group-の切断と再参加)
 - [unicast_raw_group の証明書方式ハンドシェイク](sequence-group.md#unicast_raw_group-の証明書方式ハンドシェイク)
 - [unicast_bidir 1:1 双方向通信](sequence-group.md#unicast_bidir-11-双方向通信)
 - [unicast_bidir N:1 サーバーでの接続と送受信](sequence-group.md#unicast_bidir-n1-サーバーでの接続と送受信)

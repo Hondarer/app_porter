@@ -298,6 +298,17 @@ typedef enum potr_internal_recv_rebase
 } potr_internal_recv_rebase;
 
 /**
+ *  GROUP の相手を切断した種別です。\n
+ *  どちらの種別でも、受け取った最大の完全な番号を時間では忘れず、同じセッションのより大きい番号のパケットだけを受け入れます。
+ */
+typedef enum potr_internal_released_kind
+{
+    POTR_INTERNAL_RELEASED_NONE = 0,    /**< 切断していない。 */
+    POTR_INTERNAL_RELEASED_EXPIRED = 1, /**< 監視の期限切れ。同じセッションのより大きい番号をすぐに受け入れる。 */
+    POTR_INTERNAL_RELEASED_CLOSED = 2   /**< FIN の受信。監視の期限の間は、同じセッションを受け入れない。 */
+} potr_internal_released_kind;
+
+/**
  *  @brief  N:1 モードにおける個別ピアのコンテキスト。
  *
  *  is_multi_peer == 1 のとき有効。ピアごとに独立した送受信状態を保持します。\n
@@ -407,15 +418,11 @@ typedef struct potr_internal_peer_context
     uint32_t member_id;       /**< 相手のメンバー ID。 */
     int is_fixed;             /**< 1: 固定メンバー (open 時に作成し常駐)、0: 範囲の端局 (認識時に作成し切断で解放)。 */
     int recv_allocated;       /**< 1: 受信状態 (recv_window, frag_buf) を確保済み、0: 未確保。 */
-    int has_released_session; /**< 固定の相手用の解放済みセッション記録が有効か (1: 有効)。 */
-    int released_is_explicit; /**< 1: 個別切断 (記録がある間は自局から送信しない)、0: FIN。 */
-    int known_expire_active;  /**< 固定の相手で記録のない切断 (期限切れ) 後の既知セッション忘却タイマーが有効か。 */
-    uint32_t released_session_id;            /**< 固定の相手の解放済みセッション識別子。 */
-    int cert_pending_notify;                 /**< 証明書方式でハンドシェイク完了後、最初の有効な PING/DATA 受信前か。 */
+    potr_internal_released_kind
+        released_kind;       /**< 固定の相手を切断した種別。切断の後に有効なパケットを受け入れるまで保持。 */
+    int cert_pending_notify; /**< 証明書方式でハンドシェイク完了後、最初の有効な PING/DATA 受信前か。 */
     potr_internal_recv_rebase recv_rebase;   /**< 次の有効な PING/DATA で受信ウィンドウの基点を合わせ直すか。 */
-    int _pad_recv_rebase;                    /**< released_session_ts を 8 [byte] 境界に揃える明示パディング。 */
-    cplat_utc_time released_session_ts;      /**< 固定の相手の解放済みセッション開始時刻。 */
-    cplat_monotonic_time released_expire_at; /**< 固定の相手の記録期限または忘却期限。 */
+    cplat_monotonic_time released_expire_at; /**< 固定の相手の切断から監視の期限が過ぎる時刻。 */
     uint8_t learned_path[POTR_MAX_PATH];     /**< 範囲の端局で過去に学習した経路の印。 */
     cplat_ipv4_endpoint learned_addr[POTR_MAX_PATH]; /**< 範囲の端局で過去に学習した送信元アドレス。 */
     uint64_t send_drop_epoch;                        /**< 未送信データの破棄を検出する世代番号。peers_mutex で保護。 */
@@ -431,13 +438,6 @@ typedef struct potr_internal_group_member
     char *cert_name;                                    /**< 所有する期待証明書名コピー。省略時は NULL。 */
 } potr_internal_group_member;
 
-/** 範囲の端局の解放済みセッション記録の種別です。 */
-typedef enum potr_internal_released_kind
-{
-    POTR_INTERNAL_RELEASED_EXPIRED = 1, /**< 期限切れ (受け取った最大の完全な番号を記録し、より大きい番号のみ受理)。 */
-    POTR_INTERNAL_RELEASED_CLOSED = 2   /**< FIN または個別切断 (期限内は同一セッションを破棄)。 */
-} potr_internal_released_kind;
-
 /** 範囲の端局の解放済みセッション記録 1 件です。 */
 typedef struct potr_internal_released_session_entry
 {
@@ -446,9 +446,9 @@ typedef struct potr_internal_released_session_entry
     uint32_t member_id;               /**< メンバー ID。 */
     uint32_t session_id;              /**< セッション識別子。 */
     cplat_utc_time session_ts;        /**< セッション開始時刻。 */
-    potr_internal_u128 max_counter;   /**< EXPIRED 時: 認証を通過した最大の完全な送出番号。 */
-    cplat_monotonic_time created_at;  /**< 登録時刻 (同一種別の中で最古を追い出す基準)。 */
-    cplat_monotonic_time expire_at;   /**< 記録の有効期限。 */
+    potr_internal_u128 max_counter;   /**< 認証を通過した最大の完全な送出番号。時間では忘れない。 */
+    cplat_monotonic_time created_at;  /**< 登録時刻 (枠が足りないときに、古い順に捨てる基準)。 */
+    cplat_monotonic_time expire_at;   /**< 切断から監視の期限が過ぎる時刻。 */
 } potr_internal_released_session_entry;
 
 /** GROUP 証明書方式の認証前の仮の枠 1 件です。 */
@@ -982,7 +982,6 @@ struct potr_context
     int group_handshake_full_logged;               /**< 仮の枠の不足で開始を見送ったことを記録済みか (1: 記録済み)。 */
     cplat_monotonic_time group_next_bind_retry_at; /**< 次の bind 再試行時刻。 */
     potr_internal_released_session_entry *group_released; /**< 範囲の端局の解放済みセッション記録 (max_peers 枠)。 */
-    size_t group_released_count;                          /**< 有効な記録の件数。 */
     potr_internal_group_handshake_slot *group_handshakes; /**< 証明書方式の仮の枠 (max_peers 枠)。 */
 
     /* --- TCP 接続管理 (POTR_TYPE_TCP / POTR_TYPE_TCP_BIDIR のみ有効) --- */

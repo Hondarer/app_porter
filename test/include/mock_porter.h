@@ -65,7 +65,6 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_peer_find_group_fixed")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_peer_find_group_by_session")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_peer_find_group_range_by_learned_addr")
-    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_peer_group_explicit_disconnected")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_group_check_released_session")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_group_record_released_session")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_group_mark_fixed_released")
@@ -632,8 +631,6 @@ class Mock_porter
                 (const potr_context *ctx, uint32_t member_id, uint32_t session_id, const cplat_utc_time *session_ts));
     MOCK_METHOD(potr_internal_peer_context *, potr_internal_peer_find_group_range_by_learned_addr,
                 (const potr_context *ctx, uint32_t member_id, int path_idx, const cplat_ipv4_endpoint *sender_addr));
-    MOCK_METHOD(int, potr_internal_peer_group_explicit_disconnected,
-                (const potr_internal_peer_context *peer, cplat_monotonic_time now));
     MOCK_METHOD(int, potr_internal_group_check_released_session,
                 (potr_context * ctx, uint32_t member_id, uint32_t session_id, const cplat_utc_time *session_ts,
                  const potr_internal_u128 *full_counter, cplat_monotonic_time now,
@@ -642,7 +639,8 @@ class Mock_porter
                 (potr_context * ctx, potr_internal_released_kind kind, uint32_t member_id, uint32_t session_id,
                  const cplat_utc_time *session_ts, potr_internal_u128 max_counter, cplat_monotonic_time now));
     MOCK_METHOD(void, potr_internal_group_mark_fixed_released,
-                (potr_context * ctx, potr_internal_peer_context *peer, int is_explicit, cplat_monotonic_time now));
+                (potr_context * ctx, potr_internal_peer_context *peer, potr_internal_released_kind kind,
+                 cplat_monotonic_time now));
     MOCK_METHOD(void, potr_internal_group_send_fin_to_peer, (potr_context * ctx, potr_internal_peer_context *peer));
     MOCK_METHOD(cplat_monotonic_time, potr_internal_group_released_deadline,
                 (const potr_context *ctx, cplat_monotonic_time now));

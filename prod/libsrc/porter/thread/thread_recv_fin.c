@@ -206,7 +206,7 @@ static void finish_group_peer(potr_context *ctx, potr_internal_peer_context *pee
         return;
     }
 
-    potr_internal_group_mark_fixed_released(ctx, peer, 0, now);
+    potr_internal_group_mark_fixed_released(ctx, peer, POTR_INTERNAL_RELEASED_CLOSED, now);
     potr_internal_peer_release_recv_state(peer);
 
     if (ctx->service.auth == POTR_AUTH_CERT)

@@ -551,9 +551,9 @@ void potr_internal_replay_window_prepare(potr_internal_replay_window *window, co
 
 /* Doxygen コメントは、宣言に記載 */
 
-void potr_internal_replay_window_init_from_expired(potr_internal_replay_window *window, uint32_t session_id,
-                                                   int64_t session_tv_sec, int64_t session_tv_nsec,
-                                                   potr_internal_u128 max_counter)
+void potr_internal_replay_window_init_from_released(potr_internal_replay_window *window, uint32_t session_id,
+                                                    int64_t session_tv_sec, int64_t session_tv_nsec,
+                                                    potr_internal_u128 max_counter)
 {
     size_t i;
 

@@ -292,7 +292,6 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, potr_internal_peer_find_group_fixed(_, _)).WillByDefault(Return(nullptr));
     ON_CALL(*this, potr_internal_peer_find_group_by_session(_, _, _, _)).WillByDefault(Return(nullptr));
     ON_CALL(*this, potr_internal_peer_find_group_range_by_learned_addr(_, _, _, _)).WillByDefault(Return(nullptr));
-    ON_CALL(*this, potr_internal_peer_group_explicit_disconnected(_, _)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_group_check_released_session(_, _, _, _, _, _, _)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_group_record_released_session(_, _, _, _, _, _, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_group_mark_fixed_released(_, _, _, _)).WillByDefault(Return());

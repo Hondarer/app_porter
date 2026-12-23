@@ -171,7 +171,7 @@ Table: 通信種別別の FIN および FIN_ACK 対応状況
 | unicast / multicast / broadcast / raw | ○ | × | 従来どおり FIN pending だけで順序保証 |
 | unicast_bidir 1:1 | ○ | × | UDP 系として動作 |
 | unicast_bidir_n1 | ○ | × | `potr_internal_peer_context` ごとに pending FIN を管理 |
-| unicast_raw_group (type 11) | ○ | × | 目標通番までの DATA が届いていなければ FIN を相手ごとに保留し、残りの DATA を配信してから切断する。欠番の待機期限または監視の期限を過ぎた場合は、残りを待たずに FIN として終える。固定の相手は `peer_id` を維持して記録し、範囲の端局は解放して `FIN` / `EXPLICIT` 記録を残す。個別切断した相手には記録がある間、送信・PING・DTLS 開始を行わない |
+| unicast_raw_group (type 11) | ○ | × | 目標通番までの DATA が届いていなければ FIN を相手ごとに保留し、残りの DATA を配信してから切断する。欠番の待機期限または監視の期限を過ぎた場合は、残りを待たずに FIN として終える。固定の相手は `peer_id` を維持し、範囲の端局は解放して、どちらも `FIN` の記録を残す |
 | tcp (type 9) | ○ | ○ | `potr_service_close()` が FIN_ACK を待機 |
 | tcp_bidir (type 10) | ○ | ○ | 同上 |
 

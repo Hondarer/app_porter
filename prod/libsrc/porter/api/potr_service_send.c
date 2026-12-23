@@ -700,9 +700,6 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
 
             if (is_group_type(ctx->service.type))
             {
-                cplat_monotonic_time now = {0, 0};
-                (void)cplat_monotonic_time_now(&now);
-
                 for (i = 0; i < ctx->max_peers; i++)
                 {
                     const potr_internal_peer_context *p = &ctx->peers[i];
@@ -712,25 +709,13 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
                         continue;
                     }
 
-                    if (p->is_fixed != 0)
+                    /* 固定の相手は常に含め、範囲の端局は認識済みかつ接続通知済みの相手だけを含める。 */
+                    if (p->is_fixed == 0 && ctx->service.auth == POTR_AUTH_CERT && p->cert_pending_notify != 0)
                     {
-                        if (potr_internal_peer_group_explicit_disconnected(p, now) != 0)
-                        {
-                            continue;
-                        }
-
-                        ids[n_ids++] = p->peer_id;
+                        continue;
                     }
-                    else
-                    {
-                        /* 範囲の端局は認識済みかつ接続通知済みの相手だけを含める。 */
-                        if (ctx->service.auth == POTR_AUTH_CERT && p->cert_pending_notify != 0)
-                        {
-                            continue;
-                        }
 
-                        ids[n_ids++] = p->peer_id;
-                    }
+                    ids[n_ids++] = p->peer_id;
                 }
             }
             else
@@ -881,12 +866,8 @@ static int send_to_group_peer(potr_context *ctx, potr_peer_id peer_id, const uin
     uint64_t last_ticket = 0U;
     size_t remaining = size;
     size_t capacity = elem_payload_capacity(ctx);
-    cplat_monotonic_time now = {0, 0};
     int cert_ready = 1;
-    int explicit_disc = 0;
     int result = POTR_OK;
-
-    (void)cplat_monotonic_time_now(&now);
 
     cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
 
@@ -898,7 +879,6 @@ static int send_to_group_peer(potr_context *ctx, potr_peer_id peer_id, const uin
             return POTR_ERR_NOT_FOUND;
         }
 
-        explicit_disc = potr_internal_peer_group_explicit_disconnected(peer, now);
         epoch_before = peer->send_drop_epoch;
 
         if (ctx->service.auth == POTR_AUTH_CERT)
@@ -911,7 +891,7 @@ static int send_to_group_peer(potr_context *ctx, potr_peer_id peer_id, const uin
 
     cplat_local_lock_unlock(ctx->peers_mutex);
 
-    if (explicit_disc != 0 || cert_ready == 0)
+    if (cert_ready == 0)
     {
         return POTR_ERR_DISCONNECTED;
     }

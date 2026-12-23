@@ -571,28 +571,151 @@ TEST_F(certificateGroupTest, client_skips_retransmission_just_before_retry)
 }
 // [サブ手順参照 名前=certificateGroupTest.TearDown]
 
-// 個別切断の記録がある間は開始側からハンドシェイクを始めず、記録の期限の後に始めることの確認
+// 監視の期限が切れた相手へ、開始側が、いまの鍵を残したまま再試行し、完了した時点で新しい鍵に替えることの確認 (AC-12、AC-18)
 // [サブ手順参照 名前=certificateGroupTest.SetUp]
-TEST_F(certificateGroupTest, client_starts_handshake_after_explicit_record_expires)
+TEST_F(certificateGroupTest, client_retries_with_current_keys_after_timeout)
+{
+    // Arrange
+    UseClient();          // [サブ手順参照 名前=certificateGroupTest.UseClient]
+    EstablishPeer(0xAAU); // [サブ手順参照 名前=certificateGroupTest.EstablishPeer]
+    // [状態] - potr_internal_auth_session_get_timeout() から再送の期限の到来 (残り 0 [ms]) を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_get_timeout(_, _, _))
+        .WillByDefault(DoAll(SetArgPointee<1>(1), SetArgPointee<2>(cplat_timespan_zero()), Return(POTR_OK)));
+
+    // Pre-Assert
+
+    // Act
+    potr_internal_certificate_tick(ctx, monotonicMs(100U)); // [手順] - 接続中の時刻に周期処理を行う。
+    uintptr_t created_while_connected = created_count;
+    peers[0].released_kind = POTR_INTERNAL_RELEASED_EXPIRED;
+    // [手順] - 相手の監視の期限が切れた状態にして、周期処理を行う。
+    potr_internal_certificate_tick(ctx, monotonicMs(200U));
+    uintptr_t created_after_timeout = created_count;
+    // [手順] - 相手の応答がないまま、再試行の間隔が過ぎた時刻に周期処理を行う。
+    potr_internal_certificate_tick(ctx, monotonicMs(200U + kRetryIntervalMs));
+    uintptr_t created_after_retry = created_count;
+    uint8_t key_while_retrying = peers[0].certificate.receive_key[0];
+    int established_while_retrying = peers[0].certificate.established;
+    auth_state = POTR_INTERNAL_AUTH_STATE_ESTABLISHED;
+    // [手順] - 相手の最後の flight を受信し、ハンドシェイクを完了させる。
+    (void)receiveAt(300U + kRetryIntervalMs, finalFlight());
+
+    // Assert
+    EXPECT_EQ(0U, created_while_connected);   // [確認_正常系] - created_while_connected が 0 であること。
+    EXPECT_EQ(1U, created_after_timeout);     // [確認_正常系] - created_after_timeout が 1 であること。
+    EXPECT_EQ(2U, created_after_retry);       // [確認_正常系] - created_after_retry が 2 であること。
+    EXPECT_EQ(1, established_while_retrying); // [確認_正常系] - established_while_retrying が 1 であること。
+    // [確認_正常系] - key_while_retrying が 0x11 であること。(再試行の間は、いまの鍵を使い続けることの確認)
+    EXPECT_EQ(0x11U, key_while_retrying);
+    // [確認_正常系] - peers[0].certificate.receive_key[0] が 0x51 であること。(完了した時点で新しい鍵に替わることの確認)
+    EXPECT_EQ(0x51U, peers[0].certificate.receive_key[0]);
+    // [確認_正常系] - peers[0].send_drop_epoch が 5 のままであること。(未送信の DATA を捨てないことの確認)
+    EXPECT_EQ(5U, peers[0].send_drop_epoch);
+    // [確認_正常系] - peers[0].released_kind が POTR_INTERNAL_RELEASED_NONE であること。
+    EXPECT_EQ(POTR_INTERNAL_RELEASED_NONE, peers[0].released_kind);
+    EXPECT_EQ(0, activeSlots()); // [確認_正常系] - activeSlots() の戻り値が 0 であること。
+}
+// [サブ手順参照 名前=certificateGroupTest.TearDown]
+
+// 監視の期限切れの後に始めたハンドシェイクを、相手からの受信が戻っても途中でやめないことの確認
+// [サブ手順参照 名前=certificateGroupTest.SetUp]
+TEST_F(certificateGroupTest, client_continues_started_handshake_after_receive_resumes)
+{
+    // Arrange
+    UseClient();          // [サブ手順参照 名前=certificateGroupTest.UseClient]
+    EstablishPeer(0xAAU); // [サブ手順参照 名前=certificateGroupTest.EstablishPeer]
+    // [状態] - potr_internal_auth_session_get_timeout() から再送の期限の到来 (残り 0 [ms]) を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_get_timeout(_, _, _))
+        .WillByDefault(DoAll(SetArgPointee<1>(1), SetArgPointee<2>(cplat_timespan_zero()), Return(POTR_OK)));
+    peers[0].released_kind = POTR_INTERNAL_RELEASED_EXPIRED;
+    potr_internal_certificate_tick(ctx, monotonicMs(100U));
+    // [状態] - 監視の期限が切れた相手へのハンドシェイクを始めておく。
+
+    // Pre-Assert
+
+    // Act
+    peers[0].released_kind = POTR_INTERNAL_RELEASED_NONE;
+    // [手順] - いまの鍵による受信が戻った状態にして、再試行の間隔が過ぎた時刻に周期処理を行う。
+    potr_internal_certificate_tick(ctx, monotonicMs(100U + kRetryIntervalMs));
+    uintptr_t created_after_resume = created_count;
+    auth_state = POTR_INTERNAL_AUTH_STATE_ESTABLISHED;
+    // [手順] - 相手の最後の flight を受信し、ハンドシェイクを完了させる。
+    (void)receiveAt(200U + kRetryIntervalMs, finalFlight());
+    // [手順] - 完了の後に、周期処理を行う。
+    potr_internal_certificate_tick(ctx, monotonicMs(200U + 3U * kRetryIntervalMs));
+
+    // Assert
+    EXPECT_EQ(2U, created_after_resume); // [確認_正常系] - created_after_resume が 2 であること。
+    // [確認_正常系] - peers[0].certificate.receive_key[0] が 0x51 であること。
+    EXPECT_EQ(0x51U, peers[0].certificate.receive_key[0]);
+    // [確認_正常系] - created_count が 2 であること。(完了の後は、ハンドシェイクを始めないことの確認)
+    EXPECT_EQ(2U, created_count);
+}
+// [サブ手順参照 名前=certificateGroupTest.TearDown]
+
+// FIN を受けた相手へ、監視の期限を待たずにハンドシェイクを始めることの確認
+// [サブ手順参照 名前=certificateGroupTest.SetUp]
+TEST_F(certificateGroupTest, client_starts_handshake_without_waiting_after_fin)
 {
     // Arrange
     UseClient(); // [サブ手順参照 名前=certificateGroupTest.UseClient]
+    peers[0].peer_session_known = 1;
+    peers[0].peer_session_id = kPeerSessionId;
+    peers[0].released_kind = POTR_INTERNAL_RELEASED_CLOSED;
+    peers[0].released_expire_at = monotonicMs(10000U);
+    // [状態] - FIN を受けて鍵を捨て、10 秒に監視の期限が過ぎる相手を用意する。
 
     // Pre-Assert
-    // [Pre-Assert確認_正常系] - potr_internal_peer_group_explicit_disconnected() が 2 回呼び出されること。
-    // [Pre-Assert手順] - 1 回目は記録がある (1)、2 回目は記録がない (0) を返す。
-    EXPECT_CALL(mock_porter, potr_internal_peer_group_explicit_disconnected(&peers[0], _))
-        .WillOnce(Return(1))
-        .WillOnce(Return(0));
 
     // Act
-    potr_internal_certificate_tick(ctx, monotonicMs(100U)); // [手順] - 記録がある時刻に周期処理を行う。
-    uintptr_t created_while_recorded = created_count;
-    potr_internal_certificate_tick(ctx, monotonicMs(200U)); // [手順] - 記録の期限の後の時刻に周期処理を行う。
+    potr_internal_certificate_tick(ctx, monotonicMs(100U)); // [手順] - 監視の期限の内の時刻に周期処理を行う。
 
     // Assert
-    EXPECT_EQ(0U, created_while_recorded); // [確認_正常系] - 記録がある間の認証セッションの作成が 0 回であること。
-    EXPECT_EQ(1U, created_count);          // [確認_正常系] - 記録の期限の後の認証セッションの作成が 1 回であること。
+    EXPECT_EQ(1U, created_count); // [確認_正常系] - created_count が 1 であること。
+    EXPECT_EQ(1, activeSlots());  // [確認_正常系] - activeSlots() の戻り値が 1 であること。
+}
+// [サブ手順参照 名前=certificateGroupTest.TearDown]
+
+// FIN を受けて解放した範囲の端局が、同じセッションで鍵を確立し直した場合に、新しいピアが、記録した最大の番号以下を受信済みとして始めることの確認 (AC-18)
+// [サブ手順参照 名前=certificateGroupTest.SetUp]
+TEST_F(certificateGroupTest, server_starts_returned_range_peer_from_recorded_counter)
+{
+    // Arrange
+    UseServer(); // [サブ手順参照 名前=certificateGroupTest.UseServer]
+    potr_internal_released_session_entry record = {};
+    potr_packet packet = {};
+    members[0].is_range = 1; // [状態] - 相手のメンバー 1 を、範囲のメンバーにする。
+    record.active = 1;
+    record.kind = POTR_INTERNAL_RELEASED_CLOSED;
+    record.max_counter = potr_internal_u128{0U, 9U};
+    // [状態] - potr_internal_group_check_released_session() から、最大の番号が 9 の記録と POTR_OK を返すように既定動作を設定する。(監視の期限の後の状態)
+    ON_CALL(mock_porter,
+            potr_internal_group_check_released_session(ctx, kSmallMember, kPeerSessionId, _, nullptr, _, NotNull()))
+        .WillByDefault(DoAll(SetArgPointee<6>(record), Return(POTR_OK)));
+    // [状態] - potr_internal_peer_create_group_range() から、空のピア &peers[1] を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_peer_create_group_range(ctx, kSmallMember, _, 0, NotNull()))
+        .WillByDefault(Return(&peers[1]));
+
+    // Pre-Assert
+
+    // Act
+    (void)receiveAt(100U, clientHello(0xAAU)); // [手順] - 相手から ClientHello を受信する。
+    auth_state = POTR_INTERNAL_AUTH_STATE_ESTABLISHED;
+    (void)receiveAt(200U, finalFlight()); // [手順] - 最後の flight を受信し、ハンドシェイクを完了させる。
+    packet.session_id = kPeerSessionId;
+    packet.session_tv_sec = 2000;
+    // [手順] - 新しいピアの窓と番号 9 を指定して potr_internal_replay_window_accept_full() を呼び出す。
+    int recorded_ret = potr_internal_replay_window_accept_full(&peers[1].replay_window, &packet, {0U, 9U});
+    // [手順] - 新しいピアの窓と番号 10 を指定して potr_internal_replay_window_accept_full() を呼び出す。
+    int larger_ret = potr_internal_replay_window_accept_full(&peers[1].replay_window, &packet, {0U, 10U});
+
+    // Assert
+    EXPECT_EQ(1,
+              peers[1].certificate.established); // [確認_正常系] - peers[1].certificate.established が 1 であること。
+    // [確認_正常系] - 番号 9 の potr_internal_replay_window_accept_full() の戻り値が POTR_OK 以外であること。
+    EXPECT_NE(POTR_OK, recorded_ret);
+    // [確認_正常系] - 番号 10 の potr_internal_replay_window_accept_full() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, larger_ret);
 }
 // [サブ手順参照 名前=certificateGroupTest.TearDown]
 

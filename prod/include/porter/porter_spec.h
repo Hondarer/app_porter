@@ -397,7 +397,7 @@ extern "C"
                                                       size_t size, int flags, potr_send_results *results);
 
     /**
-     *  @brief          指定ピアを切断します (N:1 モードおよび GROUP モード専用)。
+     *  @brief          指定ピアを切断します (N:1 モード専用)。
      *  @param[in]      handle      potr_service_open() で取得したセッション ハンドル。
      *  @param[in]      peer_id     切断するピアの識別子 (POTR_PEER_NA および POTR_PEER_ALL 以外)。
      *  @retval         POTR_ERR_OUT_OF_MEMORY 通知領域の確保失敗でサービスが停止しています。
@@ -406,16 +406,14 @@ extern "C"
      *  @retval         POTR_OK                    指定ピアを切断しました。
      *  @retval         POTR_ERR_INVALID_ARGUMENT  handle が NULL、または peer_id に POTR_PEER_NA / POTR_PEER_ALL を指定しました。
      *  @retval         POTR_ERR_NOT_FOUND         指定した peer_id のピアが存在しません。
-     *  @retval         POTR_ERR_UNSUPPORTED       N:1 モードおよび GROUP モード以外のサービスで呼び出しました。
+     *  @retval         POTR_ERR_UNSUPPORTED       N:1 モード以外のサービスで呼び出しました。相手の状態は変わりません。
      *
      *  指定したピアへ FIN パケットを送信し、切断と同じ扱いにします。\n
-     *  `POTR_TYPE_UNICAST_RAW_GROUP` では、固定の相手は `peer_id` を残して記録し、範囲の端局は解放して記録を残します。
-     *  記録がある間 (実効 `health_timeout` の間) は、その相手への全員送信・PING・DTLS 開始を行わず、同じセッションのパケットを破棄します。\n
-     *  記録の期限の後は、相手が再起動していなくても、同じセッションのまま再び接続します。
-     *  相手からの接続を拒み続ける操作ではありません。固定の相手は同じ `peer_id`、範囲の端局は新しい `peer_id` で接続を通知します。\n
      *  切断完了後に POTR_EVENT_DISCONNECTED コールバックが発火します。\n
-     *  N:1 モード (`POTR_TYPE_UNICAST_BIDIR_N1`) および GROUP モード (`POTR_TYPE_UNICAST_RAW_GROUP`) 専用です。\n
+     *  相手からの接続を拒み続ける操作ではありません。相手が動作を続けていれば、次の PING で再び接続します。\n
+     *  N:1 モード (`POTR_TYPE_UNICAST_BIDIR_N1`) 専用です。\n
      *  1:1 モードおよびその他の通信種別では POTR_ERR_UNSUPPORTED を返します。
+     *  `POTR_TYPE_UNICAST_RAW_GROUP` も、相手を待たずに送り続ける種別で接続の概念がないため、対象外です。
      *
      *  @par            スレッド セーフ
      *  本関数は条件付きスレッド セーフです。\n

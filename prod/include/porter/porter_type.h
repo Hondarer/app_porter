@@ -85,10 +85,16 @@
  *    相手が複数の場合は、相手ごとにサービスを定義します。
  *
  *  - POTR_TYPE_UNICAST_RAW_GROUP\n
- *    GROUP モードの UDP ユニキャスト RAW 通信 (再送なし、ベスト エフォート)。\n
- *    全局が POTR_ROLE_MEMBER で共通の port と名簿 members を共有し、1 ハンドルで相互に送受信します。\n
- *    固定の相手には受信状況にかかわらず送信し、範囲の端局には認識済みの相手だけに送信します。\n
- *    PING と監視の期限 (health_interval / health_timeout) は正の時間幅が必須です。
+ *    GROUP の UDP ユニキャスト RAW 通信。\n
+ *    GROUP は、片方向の種別の性格 (RAW かどうか、送り始める条件、再送の有無) を変えずに、
+ *    参加者が送受信のポートを 1 つに共用する構成です。\n
+ *    この種別の性格は POTR_TYPE_UNICAST_RAW と同じで、相手を待たずに送り、再送しません。
+ *    ある局から別の局への送信は、逆向きの送信と独立しています。\n
+ *    全局が POTR_ROLE_MEMBER で共通の port と名簿 members を共有し、各局は 1 ハンドルで送信と受信を行います。\n
+ *    固定の相手には、起動、受信、接続の有無によらず送信し、範囲の端局には認識済みの相手だけに送信します。\n
+ *    接続と切断の通知は、その相手からの受信の状態だけを表し、送信の可否を表しません。\n
+ *    死活監視は無効にできません。health_interval と health_timeout は正の時間幅とし、
+ *    health_timeout を health_interval より長くします。
  *
  */
 typedef enum
@@ -109,7 +115,7 @@ typedef enum
 
     POTR_TYPE_TCP_BIDIR = 10, /**< TCP 双方向通信 (両端が potr_service_send 可)。 */
 
-    POTR_TYPE_UNICAST_RAW_GROUP = 11, /**< GROUP 通信 RAW モード (UDP ユニキャスト)。 */
+    POTR_TYPE_UNICAST_RAW_GROUP = 11, /**< 送受信のポートを共用する RAW モード (UDP ユニキャスト)。 */
 } potr_type;
 static_assert(sizeof(potr_type) == sizeof(int), "potr_type must be int-sized");
 
@@ -122,7 +128,7 @@ typedef enum
 {
     POTR_ROLE_SENDER = 1,   /**< 送信者。 */
     POTR_ROLE_RECEIVER = 2, /**< 受信者。 */
-    POTR_ROLE_MEMBER = 3,   /**< GROUP の参加者 (送受信)。 */
+    POTR_ROLE_MEMBER = 3,   /**< GROUP の参加者 (1 つのポートで送信と受信の両方を行う)。 */
 } potr_role;
 static_assert(sizeof(potr_role) == sizeof(int), "potr_role must be int-sized");
 
@@ -504,7 +510,7 @@ typedef struct potr_peer_info
  *  - type 11 (`POTR_TYPE_UNICAST_RAW_GROUP`): 対象ピアから有効な `PING` または `DATA` をその path で受理済み (往復確認は待ちません)\n
  *  未接続中に受信した `DATA` は破棄され、`POTR_EVENT_DATA` は発火しません。\n
  *  DISCONNECTED の発火条件:\n
- *  - ヘルス チェックのタイムアウトが有効な場合: タイムアウト / FIN 受信 / 個別切断 / REJECT 受信 / 認証失敗の基準到達\n
+ *  - ヘルス チェックのタイムアウトが有効な場合: タイムアウト / FIN 受信 / 個別切断 (N:1) / REJECT 受信 / 認証失敗の基準到達\n
  *  - ヘルス チェックのタイムアウトが無効な場合: FIN 受信 / REJECT 受信 / 認証失敗の基準到達\n
  *  REJECT 受信や RAW のギャップ検出による切断の後は、次の有効なパケット受信で CONNECTED が発火します。
  */

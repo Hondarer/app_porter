@@ -10,7 +10,8 @@
 - 1:1 モードおよび `unicast` / `multicast` / `broadcast` では `peer_id` に `POTR_PEER_NA` を使用します。片方向の 7 種は `POTR_PEER_NA` と `POTR_PEER_ALL` だけを受け付け、それ以外は `POTR_ERR_INVALID_ARGUMENT` です
 - `unicast_bidir` の N:1 モードでは、受信コールバックで渡された `peer_id` を `potr_service_send()` に指定して返信できます。`POTR_PEER_NA` は `POTR_ERR_INVALID_ARGUMENT` です
 - `POTR_PEER_ALL` を指定すると、N:1 モードでは全接続ピア宛の一斉送信になります
-- `potr_peer_disconnect()` は、`unicast_bidir` の N:1 モードと `unicast_raw_group` で使えます。`unicast_raw_group` では相手との接続をいったん切る操作で、相手が動作を続けていれば、切断したセッションの記録の期限 (実効 `health_timeout`) の後に再び接続します。特定の相手からの接続を拒み続ける API はありません
+- `potr_peer_disconnect()` は、`unicast_bidir` の N:1 モードだけで使えます。相手との接続をいったん切る操作で、特定の相手からの接続を拒み続ける API はありません。`unicast_raw_group` は相手を待たずに送り続ける種別で接続の概念がないため、`POTR_ERR_UNSUPPORTED` を返し、相手の状態は変わりません
+- `unicast_raw_group` の `POTR_EVENT_CONNECTED` / `POTR_EVENT_DISCONNECTED` は、その相手からの受信の状態だけを表し、送信の可否を表しません。切断の通知の後も、固定の相手への送信は続けられます。証明書方式で相手から FIN を受けた後だけは、鍵を確立し直すまで `POTR_ERR_DISCONNECTED` です
 - 役割は `POTR_ROLE_SENDER` (1)、`POTR_ROLE_RECEIVER` (2)、`POTR_ROLE_MEMBER` (3、参加者) です。GROUP (`unicast_raw_group`) では `POTR_ROLE_MEMBER` を指定します。GROUP 以外の種別で `POTR_ROLE_MEMBER`、または 0 以外の `member_id` を指定すると、`POTR_ERR_INVALID_ARGUMENT` になります
 - `potr_service_open()` と `potr_service_open_from_config()` は、`role` の直後に自局の `member_id`、経路ごとの `bind_addrs`、`bind_addr_count` を取ります
 - `potr_peer_find_by_member()`、`potr_peer_find_by_address()`、`potr_peer_get_info()` は、引数とハンドルの検証の後、GROUP 以外の種別では `POTR_ERR_UNSUPPORTED` を返します。公開している通信種別のうち、GROUP は `unicast_raw_group` (11) です
@@ -137,7 +138,7 @@ Table: 受信コールバック内から呼び出した場合の動作
 | --- | --- |
 | `potr_service_send()` | N:1 を含め、通常の送信動作に対応。ブロッキング指定も可 |
 | `potr_service_close()` | `POTR_ERR_UNSUPPORTED`。終了要求を設定しない |
-| `potr_peer_disconnect()` | N:1 と `unicast_raw_group` で切断可能。切断通知は現在のコールバックの後に実行 |
+| `potr_peer_disconnect()` | N:1 で切断可能。切断通知は現在のコールバックの後に実行 |
 
 ### サービスを開く API の使い分け
 

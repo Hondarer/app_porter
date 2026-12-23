@@ -36,6 +36,13 @@
 #include <cplat/net/endpoint.h>
 #include <cplat/net/socket.h>
 
+static int released_session_rejects(potr_internal_released_kind kind, cplat_monotonic_time expire_at,
+                                    potr_internal_u128 max_counter, const potr_internal_u128 *full_counter,
+                                    cplat_monotonic_time now);
+static int deadline_reached(cplat_monotonic_time now, cplat_monotonic_time deadline);
+static potr_internal_released_session_entry *find_released_entry(potr_context *ctx, uint32_t member_id,
+                                                                 uint32_t session_id, const cplat_utc_time *session_ts);
+static potr_internal_released_session_entry *select_released_entry(potr_context *ctx, cplat_monotonic_time now);
 static int peer_generate_session(potr_internal_peer_context *peer);
 static int init_group_peer_send_state(const potr_context *ctx, potr_internal_peer_context *peer);
 static potr_peer_id allocate_peer_id(potr_context *ctx);
@@ -140,8 +147,6 @@ int potr_internal_peer_table_init(potr_context *ctx)
             return POTR_ERR_OUT_OF_MEMORY;
         }
 
-        ctx->group_released_count = 0U;
-
         if (ctx->service.auth == POTR_AUTH_CERT)
         {
             ctx->group_handshakes = (potr_internal_group_handshake_slot *)cplat_calloc(
@@ -190,7 +195,6 @@ void potr_internal_peer_table_dispose(potr_context *ctx)
     {
         cplat_free(ctx->group_released);
         ctx->group_released = NULL;
-        ctx->group_released_count = 0U;
     }
 
     if (ctx->peers == NULL)
@@ -234,12 +238,6 @@ void potr_internal_peer_table_send_fin(potr_context *ctx)
 {
     int i;
     int is_group = is_group_type(ctx->service.type);
-    cplat_monotonic_time now = {0, 0};
-
-    if (is_group)
-    {
-        (void)cplat_monotonic_time_now(&now);
-    }
 
     cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
 
@@ -252,11 +250,6 @@ void potr_internal_peer_table_send_fin(potr_context *ctx)
 
         if (is_group)
         {
-            if (potr_internal_peer_group_explicit_disconnected(&ctx->peers[i], now) != 0)
-            {
-                continue;
-            }
-
             potr_internal_group_send_fin_to_peer(ctx, &ctx->peers[i]);
         }
         else
@@ -826,125 +819,53 @@ cplat_monotonic_time potr_internal_group_released_deadline(const potr_context *c
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_internal_peer_group_explicit_disconnected(const potr_internal_peer_context *peer, cplat_monotonic_time now)
-{
-    int order = 0;
-
-    if (peer == NULL || !peer->has_released_session || !peer->released_is_explicit)
-    {
-        return 0;
-    }
-
-    if (cplat_monotonic_time_compare(&now, &peer->released_expire_at, &order) == CPLAT_OK && order >= 0)
-    {
-        return 0;
-    }
-
-    return 1;
-}
-
-/* Doxygen コメントは、宣言に記載 */
-
 int potr_internal_group_check_released_session(potr_context *ctx, uint32_t member_id, uint32_t session_id,
                                                const cplat_utc_time *session_ts, const potr_internal_u128 *full_counter,
                                                cplat_monotonic_time now,
-                                               potr_internal_released_session_entry *expired_out)
+                                               potr_internal_released_session_entry *entry_out)
 {
-    int i;
-    potr_internal_peer_context *fixed;
+    const potr_internal_peer_context *fixed;
+    const potr_internal_released_session_entry *entry;
 
     if (ctx == NULL || session_ts == NULL)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
-    if (expired_out != NULL)
+    if (entry_out != NULL)
     {
-        memset(expired_out, 0, sizeof(*expired_out));
+        memset(entry_out, 0, sizeof(*entry_out));
     }
 
     fixed = potr_internal_peer_find_group_fixed(ctx, member_id);
     if (fixed != NULL)
     {
-        int order = 0;
-
-        if (fixed->has_released_session != 0)
+        /* 固定の相手の記録はピアに持ち、受け取った最大の番号は再送攻撃の検出の窓に残す。 */
+        if (fixed->released_kind != POTR_INTERNAL_RELEASED_NONE && fixed->peer_session_known != 0 &&
+            group_compare_session(session_id, session_ts, fixed->peer_session_id, &fixed->peer_session_ts) == 0 &&
+            released_session_rejects(fixed->released_kind, fixed->released_expire_at, fixed->replay_window.highest,
+                                     full_counter, now) != 0)
         {
-            if (cplat_monotonic_time_compare(&now, &fixed->released_expire_at, &order) == CPLAT_OK && order >= 0)
-            {
-                fixed->has_released_session = 0;
-                fixed->released_is_explicit = 0;
-                fixed->known_expire_active = 0;
-                fixed->peer_session_known = 0;
-                memset(&fixed->replay_window, 0, sizeof(fixed->replay_window));
-            }
-            else if (fixed->released_session_id == session_id &&
-                     session_ts_compare(&fixed->released_session_ts, session_ts) == 0)
-            {
-                return POTR_ERR_PROTOCOL;
-            }
-        }
-        else if (fixed->known_expire_active != 0)
-        {
-            if (cplat_monotonic_time_compare(&now, &fixed->released_expire_at, &order) == CPLAT_OK && order >= 0)
-            {
-                fixed->known_expire_active = 0;
-                fixed->peer_session_known = 0;
-                memset(&fixed->replay_window, 0, sizeof(fixed->replay_window));
-            }
+            return POTR_ERR_PROTOCOL;
         }
 
         return POTR_OK;
     }
 
-    if (ctx->group_released == NULL)
+    entry = find_released_entry(ctx, member_id, session_id, session_ts);
+    if (entry == NULL)
     {
         return POTR_OK;
     }
 
-    for (i = 0; i < ctx->max_peers; i++)
+    if (released_session_rejects(entry->kind, entry->expire_at, entry->max_counter, full_counter, now) != 0)
     {
-        potr_internal_released_session_entry *e = &ctx->group_released[i];
-        int order = 0;
+        return POTR_ERR_PROTOCOL;
+    }
 
-        if (!e->active)
-        {
-            continue;
-        }
-
-        if (cplat_monotonic_time_compare(&now, &e->expire_at, &order) == CPLAT_OK && order >= 0)
-        {
-            e->active = 0;
-
-            if (ctx->group_released_count > 0U)
-            {
-                ctx->group_released_count--;
-            }
-
-            continue;
-        }
-
-        if (e->member_id == member_id && e->session_id == session_id &&
-            session_ts_compare(&e->session_ts, session_ts) == 0)
-        {
-            if (e->kind == POTR_INTERNAL_RELEASED_CLOSED)
-            {
-                return POTR_ERR_PROTOCOL;
-            }
-
-            /* EXPIRED: full_counter が記録以下なら破棄、大きければ受け入れて記録を返す。 */
-            if (full_counter != NULL && potr_internal_u128_compare(*full_counter, e->max_counter) <= 0)
-            {
-                return POTR_ERR_PROTOCOL;
-            }
-
-            if (expired_out != NULL)
-            {
-                *expired_out = *e;
-            }
-
-            return POTR_OK;
-        }
+    if (entry_out != NULL)
+    {
+        *entry_out = *entry;
     }
 
     return POTR_OK;
@@ -957,136 +878,59 @@ void potr_internal_group_record_released_session(potr_context *ctx, potr_interna
                                                  const cplat_utc_time *session_ts, potr_internal_u128 max_counter,
                                                  cplat_monotonic_time now)
 {
-    int i;
-    int free_idx = -1;
-    int evict_idx = -1;
-    cplat_monotonic_time expire_at;
+    potr_internal_released_session_entry *entry;
+    potr_internal_u128 recorded_max = max_counter;
 
     if (ctx == NULL || ctx->group_released == NULL || session_ts == NULL || ctx->max_peers <= 0)
     {
         return;
     }
 
-    expire_at = potr_internal_group_released_deadline(ctx, now);
-
-    for (i = 0; i < ctx->max_peers; i++)
+    /* 同じセッションの相手を再び切断した場合は、同じ記録を更新する。受け取った最大の番号は小さくしない。 */
+    entry = find_released_entry(ctx, member_id, session_id, session_ts);
+    if (entry != NULL)
     {
-        potr_internal_released_session_entry *e = &ctx->group_released[i];
-        int order = 0;
-
-        if (!e->active)
+        if (potr_internal_u128_compare(entry->max_counter, max_counter) > 0)
         {
-            if (free_idx < 0)
-            {
-                free_idx = i;
-            }
-
-            continue;
+            recorded_max = entry->max_counter;
         }
-
-        if (cplat_monotonic_time_compare(&now, &e->expire_at, &order) == CPLAT_OK && order >= 0)
-        {
-            e->active = 0;
-
-            if (ctx->group_released_count > 0U)
-            {
-                ctx->group_released_count--;
-            }
-
-            if (free_idx < 0)
-            {
-                free_idx = i;
-            }
-
-            continue;
-        }
-
-        if (e->member_id == member_id && e->session_id == session_id &&
-            session_ts_compare(&e->session_ts, session_ts) == 0)
-        {
-            if ((int)kind >= (int)e->kind)
-            {
-                e->kind = kind;
-                e->expire_at = expire_at;
-                e->created_at = now;
-            }
-
-            if (kind == POTR_INTERNAL_RELEASED_EXPIRED && potr_internal_u128_compare(max_counter, e->max_counter) > 0)
-            {
-                e->max_counter = max_counter;
-            }
-
-            return;
-        }
-    }
-
-    if (free_idx < 0)
-    {
-        /* 満杯なら、期限切れの記録、FIN と個別切断の記録の順に、同じ種別の中では最も古い記録を捨てる。 */
-        for (i = 0; i < ctx->max_peers; i++)
-        {
-            potr_internal_released_session_entry *e = &ctx->group_released[i];
-
-            if (evict_idx < 0)
-            {
-                evict_idx = i;
-                continue;
-            }
-
-            if ((int)e->kind < (int)ctx->group_released[evict_idx].kind)
-            {
-                evict_idx = i;
-            }
-            else if (e->kind == ctx->group_released[evict_idx].kind)
-            {
-                int order = 0;
-                if (cplat_monotonic_time_compare(&e->created_at, &ctx->group_released[evict_idx].created_at, &order) ==
-                        CPLAT_OK &&
-                    order < 0)
-                {
-                    evict_idx = i;
-                }
-            }
-        }
-
-        free_idx = evict_idx;
     }
     else
     {
-        ctx->group_released_count++;
+        entry = select_released_entry(ctx, now);
     }
 
-    if (free_idx >= 0)
-    {
-        potr_internal_released_session_entry *dst = &ctx->group_released[free_idx];
-        memset(dst, 0, sizeof(*dst));
-        dst->active = 1;
-        dst->kind = kind;
-        dst->member_id = member_id;
-        dst->session_id = session_id;
-        dst->session_ts = *session_ts;
-        dst->max_counter = max_counter;
-        dst->created_at = now;
-        dst->expire_at = expire_at;
-    }
+    memset(entry, 0, sizeof(*entry));
+    entry->active = 1;
+    entry->kind = kind;
+    entry->member_id = member_id;
+    entry->session_id = session_id;
+    entry->session_ts = *session_ts;
+    entry->max_counter = recorded_max;
+    entry->created_at = now;
+    entry->expire_at = potr_internal_group_released_deadline(ctx, now);
 }
 
 /* Doxygen コメントは、宣言に記載 */
 
-void potr_internal_group_mark_fixed_released(potr_context *ctx, potr_internal_peer_context *peer, int is_explicit,
-                                             cplat_monotonic_time now)
+void potr_internal_group_mark_fixed_released(potr_context *ctx, potr_internal_peer_context *peer,
+                                             potr_internal_released_kind kind, cplat_monotonic_time now)
 {
     if (ctx == NULL || peer == NULL || peer->peer_session_known == 0)
     {
         return;
     }
 
-    peer->has_released_session = 1;
-    peer->released_is_explicit = (is_explicit != 0);
-    peer->known_expire_active = 0;
-    peer->released_session_id = peer->peer_session_id;
-    peer->released_session_ts = peer->peer_session_ts;
+    peer->released_kind = kind;
     peer->released_expire_at = potr_internal_group_released_deadline(ctx, now);
+
+    if (peer->replay_window.known != 0)
+    {
+        /* 切断の前に届かなかった番号も含めて、最大の番号以下のパケットを、切断の後は受け入れない。 */
+        potr_internal_replay_window_init_from_released(
+            &peer->replay_window, peer->replay_window.session_id, peer->replay_window.session_tv_sec,
+            peer->replay_window.session_tv_nsec, peer->replay_window.highest);
+    }
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -1145,6 +989,92 @@ void potr_internal_group_send_fin_to_peer(potr_context *ctx, potr_internal_peer_
         send_result = potr_internal_udp_sendto(ctx, i, wire_buf, wire_size, &peer->dest_addr[i], NULL);
         potr_internal_trace_point_send(ctx, i, &fin_pkt, wire_buf, wire_size, &peer->dest_addr[i], send_result, 0);
     }
+}
+
+/*
+ * 切断した相手の同じセッションから届いたパケットを破棄すべきなら 1、受理できるなら 0 を返す。
+ * FIN で切断した相手は、監視の期限の間は番号によらず破棄する。
+ * full_counter が NULL の場合 (暗号化なしとハンドシェイク) は、番号を比べない。
+ */
+static int released_session_rejects(potr_internal_released_kind kind, cplat_monotonic_time expire_at,
+                                    potr_internal_u128 max_counter, const potr_internal_u128 *full_counter,
+                                    cplat_monotonic_time now)
+{
+    if (kind == POTR_INTERNAL_RELEASED_CLOSED && deadline_reached(now, expire_at) == 0)
+    {
+        return 1;
+    }
+
+    return full_counter != NULL && potr_internal_u128_compare(*full_counter, max_counter) <= 0;
+}
+
+/* 単調時刻が期限に達していれば 1、達していないか比べられなければ 0 を返す。 */
+static int deadline_reached(cplat_monotonic_time now, cplat_monotonic_time deadline)
+{
+    int order = 0;
+
+    return cplat_monotonic_time_compare(&now, &deadline, &order) == CPLAT_OK && order >= 0;
+}
+
+/* 範囲の端局の記録のうち、メンバー ID とセッションが一致するものを返す。なければ NULL を返す。 */
+static potr_internal_released_session_entry *find_released_entry(potr_context *ctx, uint32_t member_id,
+                                                                 uint32_t session_id, const cplat_utc_time *session_ts)
+{
+    int i;
+
+    if (ctx->group_released == NULL)
+    {
+        return NULL;
+    }
+
+    for (i = 0; i < ctx->max_peers; i++)
+    {
+        potr_internal_released_session_entry *entry = &ctx->group_released[i];
+
+        if (entry->active != 0 && entry->member_id == member_id &&
+            group_compare_session(entry->session_id, &entry->session_ts, session_id, session_ts) == 0)
+        {
+            return entry;
+        }
+    }
+
+    return NULL;
+}
+
+/*
+ * 新しい記録に使う枠を返す。空きがなければ、捨てる記録の枠を返す。
+ * 監視の期限の内にある FIN の記録は、同じセッションの受け入れを止めている最中のため、ほかの記録を先に捨てる。
+ * どちらの組の中でも、最も古い記録を捨てる。
+ */
+static potr_internal_released_session_entry *select_released_entry(potr_context *ctx, cplat_monotonic_time now)
+{
+    potr_internal_released_session_entry *selected = NULL;
+    int selected_blocks = 0;
+    int i;
+
+    for (i = 0; i < ctx->max_peers; i++)
+    {
+        potr_internal_released_session_entry *entry = &ctx->group_released[i];
+        int blocks;
+        int order = 0;
+
+        if (entry->active == 0)
+        {
+            return entry;
+        }
+
+        blocks = (entry->kind == POTR_INTERNAL_RELEASED_CLOSED && deadline_reached(now, entry->expire_at) == 0);
+
+        if (selected == NULL || blocks < selected_blocks ||
+            (blocks == selected_blocks &&
+             cplat_monotonic_time_compare(&entry->created_at, &selected->created_at, &order) == CPLAT_OK && order < 0))
+        {
+            selected = entry;
+            selected_blocks = blocks;
+        }
+    }
+
+    return selected;
 }
 
 /*

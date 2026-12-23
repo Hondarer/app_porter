@@ -72,7 +72,7 @@ path logical の定義は通信種別で異なります。
 ### type 11 (UNICAST_RAW_GROUP)
 
 - その path で対象ピアからの有効な `PING` または `DATA` を受理すると 1 になります (往復確認は待ちません)。
-- その path の受信タイムアウト、FIN、個別切断、または RAW の欠番・受信ウィンドウ満杯による切断で 0 になります。
+- その path の受信タイムアウト、FIN、または RAW の欠番・受信ウィンドウ満杯による切断で 0 になります。
 - この判定は peer 単位で持ち、別のピアの通信や経路状態へ影響しません。
 
 ### type 7-8
@@ -133,7 +133,7 @@ bootstrap PING を含む往復確認が成立して初めて logical connected �
 - `FIN` 受信
 - `REJECT` 受信
 - RAW gap
-- `potr_peer_disconnect()`
+- `potr_peer_disconnect()` (N:1 のみ)
 - TCP 全断
 
 この場合は、現在 1 の path をすべて 0 に設定してから、
