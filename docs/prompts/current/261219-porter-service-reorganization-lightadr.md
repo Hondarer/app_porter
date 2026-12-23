@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-23 18:21:12 JST
+最終更新日時: 2026-12-23 20:22:57 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261219-porter-service-reorganization-overview.md`、`261219-porter-service-reorganization-discussion.md` (削除あり)
@@ -36,7 +36,7 @@
 | [LADR-018](#ladr-018-group-の個別切断の意味) | GROUP の個別切断の意味 | 2026-12-22 | [Q-143](261219-porter-service-reorganization-discussion.md#q-143-個別切断した固定の相手と記録の期限の後に再び接続するか)、[Q-145](261219-porter-service-reorganization-discussion.md#q-145-group-の個別切断の後に再び接続するか)、[Q-146](261219-porter-service-reorganization-discussion.md#q-146-まだ一度も受信していない固定の相手を個別切断したときの戻り値)、[Q-147](261219-porter-service-reorganization-discussion.md#q-147-切断の記録の期限の後に古い-data-を再送される危険を防ぐか)、[Q-158](261219-porter-service-reorganization-discussion.md#q-158-unicast_raw_group-の個別切断を残すか)、[Q-159](261219-porter-service-reorganization-discussion.md#q-159-切断の記録を時間で忘れるか) |
 | [LADR-019](#ladr-019-ac-21-の-2-台間の確認の構成) | AC-21 の 2 台間の確認の構成 | 2026-12-22 | [Q-148](261219-porter-service-reorganization-discussion.md#q-148-ac-21-の-2-台間の確認で2-経路の場面をどの構成で判定するか) |
 | [LADR-020](#ladr-020-分割したメッセージの続きの印) | 分割したメッセージの続きの印 | 2026-12-22 | [Q-149](261219-porter-service-reorganization-discussion.md#q-149-分割したメッセージの末尾だけが届いたことを見分ける方法) |
-| [LADR-021](#ladr-021-送るパケットの大きさの決め方) | 送るパケットの大きさの決め方 | 2026-12-23 | [Q-150](261219-porter-service-reorganization-discussion.md#q-150-既定の最大ペイロード長を-mtu-に収まる値にするか)、[Q-151](261219-porter-service-reorganization-discussion.md#q-151-送るパケットの大きさを-os-の-mtu-に合わせて決めるか)、[Q-152](261219-porter-service-reorganization-discussion.md#q-152-mtu-より大きい-max_payload-を明示した場合の扱い)、[Q-153](261219-porter-service-reorganization-discussion.md#q-153-受け取れる大きさを相手へ知らせる場所)、[Q-154](261219-porter-service-reorganization-discussion.md#q-154-data-の送信中にも-ping-を出すか)、[Q-155](261219-porter-service-reorganization-discussion.md#q-155-相手の値が分からない構成で大きい-max_payload-を使うか)、[Q-156](261219-porter-service-reorganization-discussion.md#q-156-max_payload-を省略したときに自動で広げる上限)、[Q-160](261219-porter-service-reorganization-discussion.md#q-160-raw-の-group-で送る大きさを決める材料)、[Q-162](261219-porter-service-reorganization-discussion.md#q-162-小さい受信者が去った後に送る大きさを戻すか)、[Q-163](261219-porter-service-reorganization-discussion.md#q-163-証明書方式で鍵を確立できない小さい-max_payload-の扱い)、[Q-161](261219-porter-service-reorganization-discussion.md#q-161-片方向の-raw-でも送信中に-ping-を出すか)、[Q-169](261219-porter-service-reorganization-discussion.md#q-169-max_message_size-を超える-1-パケットのメッセージを受け取ったときの扱い) |
+| [LADR-021](#ladr-021-送るパケットの大きさの決め方) | 送るパケットの大きさの決め方 | 2026-12-23 | [Q-150](261219-porter-service-reorganization-discussion.md#q-150-既定の最大ペイロード長を-mtu-に収まる値にするか)、[Q-151](261219-porter-service-reorganization-discussion.md#q-151-送るパケットの大きさを-os-の-mtu-に合わせて決めるか)、[Q-152](261219-porter-service-reorganization-discussion.md#q-152-mtu-より大きい-max_payload-を明示した場合の扱い)、[Q-153](261219-porter-service-reorganization-discussion.md#q-153-受け取れる大きさを相手へ知らせる場所)、[Q-154](261219-porter-service-reorganization-discussion.md#q-154-data-の送信中にも-ping-を出すか)、[Q-155](261219-porter-service-reorganization-discussion.md#q-155-相手の値が分からない構成で大きい-max_payload-を使うか)、[Q-156](261219-porter-service-reorganization-discussion.md#q-156-max_payload-を省略したときに自動で広げる上限)、[Q-160](261219-porter-service-reorganization-discussion.md#q-160-raw-の-group-で送る大きさを決める材料)、[Q-162](261219-porter-service-reorganization-discussion.md#q-162-小さい受信者が去った後に送る大きさを戻すか)、[Q-163](261219-porter-service-reorganization-discussion.md#q-163-証明書方式で鍵を確立できない小さい-max_payload-の扱い)、[Q-161](261219-porter-service-reorganization-discussion.md#q-161-片方向の-raw-でも送信中に-ping-を出すか)、[Q-169](261219-porter-service-reorganization-discussion.md#q-169-max_message_size-を超える-1-パケットのメッセージを受け取ったときの扱い)、[Q-170](261219-porter-service-reorganization-discussion.md#q-170-相手に合わせて縮めたときの余りの詰め方) |
 | [LADR-022](#ladr-022-raw-の-group-の位置付けと送信の条件) | RAW の GROUP の位置付けと送信の条件 | 2026-12-22 | [Q-058](261219-porter-service-reorganization-discussion.md#q-058-まだ受信していない端局と範囲への全員送信)、[Q-106](261219-porter-service-reorganization-discussion.md#q-106-未送信のデータを捨てる切断の範囲)、対話の指示、[Q-157](261219-porter-service-reorganization-discussion.md#q-157-証明書方式の-raw-の-group-で期限切れの後も送り続けるか) |
 | [LADR-023](#ladr-023-group-の本質と-14-種別の性格) | GROUP の本質と 14 種別の性格 | 2026-12-22 | [Q-081](261219-porter-service-reorganization-discussion.md#q-081-raw-でないユニキャスト-group-の全員送信の対象)、対話の指示 |
 | [LADR-024](#ladr-024-raw-の追い越しへの待ち合わせ) | RAW の追い越しへの待ち合わせ | 2026-12-23 | [Q-161](261219-porter-service-reorganization-discussion.md#q-161-片方向の-raw-でも送信中に-ping-を出すか)、[Q-164](261219-porter-service-reorganization-discussion.md#q-164-raw-の追い越しへの待ち合わせを既定で有効にするか)、[Q-165](261219-porter-service-reorganization-discussion.md#q-165-待っても欠番が届かないときに待たせていたデータを渡すか)、[Q-166](261219-porter-service-reorganization-discussion.md#q-166-最後のデータが届かないまま終了の知らせが届いたときに待つ長さ)、[Q-167](261219-porter-service-reorganization-discussion.md#q-167-最後のデータが失われたことを利用側へ知らせるか) |
@@ -754,7 +754,7 @@ GROUP の個別切断 (`potr_peer_disconnect()`) は、相手が動き続ける�
 - `max_payload` の既定値は 1,376 バイトです。MTU に収まらない値を明示した場合も、MTU に収まるように縮めます。
 - 各局は、自局の上限を全パケットのヘッダーに載せて相手に知らせます。片方向の RAW の 3 種は、受信側から届くパケットがないため、自局の上限だけで決まります。
 - TCP の自局の上限は、MTU によらず `max_payload` だけで決めます。両端の値が違う場合は、小さいほうに合わせます。
-- 相手に合わせた分割は、送信スレッドが送る直前に行います。相手のいまの値より大きいパケットの再送を求められたら、再送せずに REJECT を返します。鍵の確立のパケットは、常に 1,376 バイト以下で送ります。
+- 相手に合わせた分割は、送信スレッドが送る直前に行います。分けて出た余りは、同じメッセージの続きと同じパケットに詰めます。相手のいまの値より大きいパケットの再送を求められたら、再送せずに REJECT を返します。鍵の確立のパケットは、常に 1,376 バイト以下で送ります。
 - `unicast`、`multicast`、`broadcast` でも、DATA の送信中に `health_interval` ごとの PING を出します。片方向の RAW の 3 種は、これまでどおり、送信中は出しません。
 - `unicast`、`multicast`、`broadcast` では、監視の期限の内にある受信者の最小値を使い、小さい受信者がいなくなったら、自局の上限を超えない範囲で元に戻します。
 - 証明書方式の UDP で、鍵の確立に足りない `max_payload` (256 バイト未満) は設定エラーにします。
@@ -770,6 +770,7 @@ GROUP の個別切断 (`potr_peer_disconnect()`) は、相手が動き続ける�
 - 2026-12-23 03:21: [Q-162](261219-porter-service-reorganization-discussion.md#q-162-小さい受信者が去った後に送る大きさを戻すか) と [Q-163](261219-porter-service-reorganization-discussion.md#q-163-証明書方式で鍵を確立できない小さい-max_payload-の扱い) で、ユーザーが対話で A (推奨) を選びました。補足はありません。
 - 2026-12-23 03:32: [Q-161](261219-porter-service-reorganization-discussion.md#q-161-片方向の-raw-でも送信中に-ping-を出すか) で、ユーザーが対話で B (推奨) を選びました。補足の、追い越しへの待ち合わせは、[Q-164](261219-porter-service-reorganization-discussion.md#q-164-raw-の追い越しへの待ち合わせを既定で有効にするか) と [Q-165](261219-porter-service-reorganization-discussion.md#q-165-待っても欠番が届かないときに待たせていたデータを渡すか) で確かめます。
 - 2026-12-23 18:20: 受信側が 1,376 バイトまで受け取れるようになることで、`max_message_size` を超える 1 パケットのメッセージの扱いが必要になりました。[Q-169](261219-porter-service-reorganization-discussion.md#q-169-max_message_size-を超える-1-パケットのメッセージを受け取ったときの扱い) で、ユーザーが A (推奨) を選びました。補足は「推奨する最小値は 1,376 であることを併記するとよいだろう。」です。
+- 2026-12-23 20:22: 相手に合わせて分け直したときの、余りの扱いの定めがありませんでした。[Q-170](261219-porter-service-reorganization-discussion.md#q-170-相手に合わせて縮めたときの余りの詰め方) で、ユーザーが対話で A (推奨) を選びました。補足はありません。
 
 ## LADR-022 RAW の GROUP の位置付けと送信の条件
 
