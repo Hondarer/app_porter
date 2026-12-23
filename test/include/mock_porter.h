@@ -198,6 +198,7 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_flow_control_admit")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_flow_control_release")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_flow_control_on_received")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_flow_control_on_payload_limit")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_flow_control_tick")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_flow_control_on_peer_freed")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_flow_control_refused")
@@ -448,6 +449,8 @@ class Mock_porter
                  uint32_t next_seq, int data_packet, size_t expanded_size));
     MOCK_METHOD(void, potr_internal_flow_control_tick, (potr_context * ctx, cplat_monotonic_time now));
     MOCK_METHOD(void, potr_internal_flow_control_on_peer_freed, (potr_context * ctx, potr_peer_id peer_id));
+    MOCK_METHOD(void, potr_internal_flow_control_on_payload_limit,
+                (potr_context * ctx, const potr_internal_peer_context *peer));
     MOCK_METHOD(int, potr_internal_flow_control_refused,
                 (potr_context * ctx, potr_peer_id peer_id, uint32_t session_id, const cplat_utc_time *session_ts));
     MOCK_METHOD(void, potr_internal_flow_control_on_packet,

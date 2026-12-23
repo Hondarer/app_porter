@@ -1106,3 +1106,100 @@ TEST_F(potrFlowControlN1WidthTest, pending_piggyback_reserves_width_and_failure_
     EXPECT_EQ(6U, (16U - 13U) + (records[0].send_limit - 20U));
 }
 // [サブ手順参照 名前=potrFlowControlN1WidthTest.TearDown]
+
+// 共有する幅は接続中のピアの値の最大で求め、占有量による許可数はピアごとの値で求めることの確認
+// [サブ手順参照 名前=potrFlowControlN1WidthTest.SetUp]
+TEST_F(potrFlowControlN1WidthTest, width_uses_largest_peer_limit_and_occupancy_uses_each_peer)
+{
+    // Arrange
+    std::vector<potr_internal_peer_context> table(3U);
+    memset(table.data(), 0, table.size() * sizeof(table[0]));
+    for (size_t i = 0U; i < table.size(); i++)
+    {
+        const potr_peer_id id = static_cast<potr_peer_id>(i + 1U);
+
+        table[i].peer_id = id;
+        table[i].active = (i < 2U) ? 1 : 0;
+        table[i].session_id = 0x1000U + static_cast<uint32_t>(id);
+        table[i].dest_addr[0].address = 0x0A00007FU;
+        table[i].dest_addr[0].port = cplat_hton16(static_cast<uint16_t>(7000U + i));
+        cplat_local_lock_create(&table[i].send_window_mutex);
+        session_to_peer[table[i].session_id] = id;
+    }
+    cplat_atomic_store_u32(&table[0].payload_limit, 600U, CPLAT_MEMORY_ORDER_RELEASE);
+    // [状態] - 値が 600 のピア 1、値が分からないピア 2、接続していない領域 3 を用意する。
+    ctx.peers = table.data();
+    ctx.max_peers = static_cast<int>(table.size());
+    ctx.n_peers = 2;
+    // [状態] - potr_internal_peer_find_by_id() から、接続中のピアを返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, _))
+        .WillByDefault(
+            [&](const potr_context *, potr_peer_id id) -> potr_internal_peer_context *
+            {
+                for (potr_internal_peer_context &peer : table)
+                {
+                    if (peer.active != 0 && peer.peer_id == id)
+                    {
+                        return &peer;
+                    }
+                }
+                return nullptr;
+            });
+    // [状態] - 自局の上限が 1,400 の N:1 サーバーを start する。
+    // [状態確認] - start の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    const auto apply = [&](size_t index)
+    {
+        (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
+        potr_internal_flow_control_on_payload_limit(&ctx, &table[index]);
+        cplat_local_lock_unlock(ctx.peers_mutex);
+    };
+
+    // Pre-Assert
+
+    // Act
+    const uint32_t width_unknown = ctx.flow_receive_buffer_width;
+    cplat_atomic_store_u32(&table[1].payload_limit, 500U, CPLAT_MEMORY_ORDER_RELEASE);
+    apply(1U); // [手順] - ピア 2 の値を 500 にして反映する。
+    const uint32_t width_both_known = ctx.flow_receive_buffer_width;
+    table[2].active = 1;
+    cplat_atomic_store_u32(&table[2].payload_limit, 700U, CPLAT_MEMORY_ORDER_RELEASE);
+    apply(2U); // [手順] - 値が 700 のピア 3 が接続する。
+    const uint32_t width_larger_joined = ctx.flow_receive_buffer_width;
+    table[2].active = 0;
+    (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
+    potr_internal_flow_control_on_peer_freed(&ctx, 3U); // [手順] - ピア 3 を切断する。
+    cplat_local_lock_unlock(ctx.peers_mutex);
+    const uint32_t width_larger_left = ctx.flow_receive_buffer_width;
+    potr_internal_flow_control_stop(&ctx);
+    ctx.flow_control_config.capacity = 10000U;
+    ctx.flow_control_config.receive_buffer_percent = 0U;
+    // [手順] - 容量 10,000 (要求のしきい値 8,000) だけを使う構成で start し、両方のピアから受信する。
+    // [状態確認] - start の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    clear_records();
+    received(1U, 10U, 0);
+    received(2U, 10U, 0);
+
+    // Assert
+    // [確認_正常系] - 値が分からないピアがいる間は、自局の上限の 1,400 で求めた幅 41 であること。
+    EXPECT_EQ(41U, width_unknown);
+    EXPECT_EQ(61U, width_both_known);    // [確認_正常系] - 大きいほうの値 600 で求めた幅 61 になること。
+    EXPECT_EQ(58U, width_larger_joined); // [確認_正常系] - 接続したピアの値 700 で求めた幅 58 になること。
+    EXPECT_EQ(61U, width_larger_left);   // [確認_正常系] - 切断したピアを除いた幅 61 に戻ること。
+    ASSERT_EQ(2U, records.size());       // [確認_正常系] - 両方のピアへ、送出上限を 1 回ずつ知らせること。
+    // [確認_正常系] - ピア 1 の送出上限が、ピア 1 の値 600 による 10 + (8,000 ÷ 600 + 1) = 24 であること。
+    EXPECT_EQ(24U, records[0].send_limit);
+    // [確認_正常系] - ピア 2 の送出上限が、ピア 2 の値 500 による 10 + (8,000 ÷ 500 + 1) = 27 であること。
+    EXPECT_EQ(27U, records[1].send_limit);
+
+    // Cleanup
+    potr_internal_flow_control_stop(&ctx);
+    ctx.peers = nullptr;
+    ctx.max_peers = 0;
+    for (potr_internal_peer_context &peer : table)
+    {
+        cplat_local_lock_dispose(peer.send_window_mutex);
+    }
+}
+// [サブ手順参照 名前=potrFlowControlN1WidthTest.TearDown]

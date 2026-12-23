@@ -196,6 +196,7 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
     potr_flow_control_state flow_state = POTR_FLOW_CONTROL_STATE_RESUME; /* フロー制御パケットの場合だけ参照する。 */
     uint32_t flow_send_limit = 0U;
     uint32_t observed_limit;
+    uint16_t previous_limit;
     size_t count = 0U;
     size_t limit;
     size_t i;
@@ -349,6 +350,7 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
 
         receiver->flow_last_packet_at = now;
 
+        previous_limit = potr_internal_send_payload_limit(ctx, NULL);
         observed_limit = potr_internal_payload_limit_from_packet(&receiver->replay_window, packet, wire_header);
         if (observed_limit != 0U)
         {
@@ -360,6 +362,12 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
          * 期限切れになっていた受信者が戻った場合も反映するため、値が変わらなくても計算し直す。
          */
         (void)potr_internal_receiver_groups_locked(ctx, now);
+
+        /* 送る大きさが変わると、監視対象の一覧を 1 個のパケットに収められる数が変わるため、選び直す。 */
+        if (monitoring && potr_internal_send_payload_limit(ctx, NULL) != previous_limit)
+        {
+            monitor_select_locked(ctx, now);
+        }
 
         if (!monitoring && ctx->service.type == POTR_TYPE_UNICAST)
         {
@@ -963,6 +971,8 @@ static void monitor_select_locked(potr_context *ctx, cplat_monotonic_time now)
     uint64_t budget;
     uint64_t cost_sum = 0U;
     int budget_exceeded = 0;
+    const uint32_t packet_limit =
+        (uint32_t)potr_internal_plaintext_limit(ctx, potr_internal_send_payload_limit(ctx, NULL));
 
     if (!is_monitoring_sender(ctx))
     {
@@ -985,9 +995,9 @@ static void monitor_select_locked(potr_context *ctx, cplat_monotonic_time now)
 
     budget = (uint64_t)feedback_percent * POTR_FLOW_MONITOR_BUDGET_PER_PERCENT;
 
-    /* 候補から最大でも 1 パケット上限 (64 と max_payload 上限、候補数の最小値) までを優先順に抽出する。 */
+    /* 候補から最大でも 1 パケット上限 (64 と、1 個のパケットに収まる数、候補数の最小値) までを優先順に抽出する。 */
     max_limit = flow_monitor_count(candidate_count, POTR_FLOW_CONTROL_MONITORED_RECEIVER_MAX,
-                                   POTR_FLOW_CONTROL_MONITORED_RECEIVER_MAX, ctx->global.max_payload);
+                                   POTR_FLOW_CONTROL_MONITORED_RECEIVER_MAX, packet_limit);
 
     for (picked = 0U; picked < max_limit; picked++)
     {
@@ -1040,7 +1050,7 @@ static void monitor_select_locked(potr_context *ctx, cplat_monotonic_time now)
     }
 
     target = flow_monitor_count(candidate_count, budget_count, ctx->flow_control_config.monitored_receiver_count,
-                                ctx->global.max_payload);
+                                packet_limit);
     if (target > ordered_count)
     {
         target = ordered_count;

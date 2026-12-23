@@ -628,15 +628,16 @@ TEST_F(potrFlowControlTest, multi_peer_counts_occupancy_per_peer)
                                        202U); // [手順] - ピア 10 から 202 [byte] を release する (占有量 599)。
     // Assert
     EXPECT_EQ(1U, states_after_peer10); // [確認_正常系] - ピア 10 の admit() だけが要求を送出すること。
-    // [確認_正常系] - 送出先の検索がピア 10 だけであること。
-    EXPECT_EQ((std::vector<potr_peer_id>{10U}), find_after_peer10);
+    // [確認_正常系] - ピア 11 とピア 10 の記録を作るときの検索の後は、送出先の検索がピア 10 だけであること。
+    EXPECT_EQ((std::vector<potr_peer_id>{11U, 10U, 10U}), find_after_peer10);
     EXPECT_EQ(0x1010U, session_after_peer10); // [確認_正常系] - ピア 10 のセッション識別子で組み立てること。
     EXPECT_EQ(1U, states_after_peer11);       // [確認_正常系] - ピア 11 の admit() は要求を送出しないこと。
     // [確認_正常系] - tick の再送がピア 10 宛だけであること。
-    EXPECT_EQ((std::vector<potr_peer_id>{10U, 10U}), find_after_tick);
+    EXPECT_EQ((std::vector<potr_peer_id>{11U, 10U, 10U, 10U}), find_after_tick);
     // [確認_正常系] - 要求、再送、解除の順で送出すること。
     EXPECT_EQ((std::vector<uint8_t>{kSuppress, kSuppress, kResume}), states);
-    EXPECT_EQ((std::vector<potr_peer_id>{10U, 10U, 10U}), find_ids); // [確認_正常系] - 解除もピア 10 宛であること。
+    // [確認_正常系] - 解除もピア 10 宛であること。
+    EXPECT_EQ((std::vector<potr_peer_id>{11U, 10U, 10U, 10U, 10U}), find_ids);
     EXPECT_EQ(cplat_hton16(7010), last_dest.port); // [確認_正常系] - 送出先がピア 10 の dest_addr であること。
 }
 // [サブ手順参照 名前=potrFlowControlTest.TearDown]
@@ -1403,9 +1404,9 @@ TEST_F(potrFlowControlTest, multi_peer_tick_frees_account_of_released_peer)
     size_t find_after_first = find_ids.size();
     potr_internal_flow_control_tick(&ctx, flow_test_monotonic_from_ms(1200U)); // [手順] - もう一度 tick を呼ぶ。
     // Assert
-    // [確認_正常系] - 最初の tick でピア 12 を検索し、2 回目は検索しないこと。
-    EXPECT_EQ((std::vector<potr_peer_id>{12U, 12U}), find_ids);
-    EXPECT_EQ(2U, find_after_first); // [確認_正常系] - 最初の tick の時点で検索が 2 回であること。
+    // [確認_正常系] - 記録を作るとき、最初の通知、最初の tick でピア 12 を検索し、2 回目の tick では検索しないこと。
+    EXPECT_EQ((std::vector<potr_peer_id>{12U, 12U, 12U}), find_ids);
+    EXPECT_EQ(3U, find_after_first); // [確認_正常系] - 最初の tick の時点で検索が 3 回であること。
     EXPECT_TRUE(states.empty());     // [確認_正常系] - フロー制御パケットを組み立てないこと。
 }
 // [サブ手順参照 名前=potrFlowControlTest.TearDown]

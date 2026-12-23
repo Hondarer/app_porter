@@ -1892,9 +1892,11 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
 
     /*
      * 相手が受け取れる大きさを取り込む。相手の PING で接続になる前に取り込むため、最初の DATA から相手に合わせられる。
-     * 取り込んだ値は次の送出から使うため、値が変わったかどうかは使わず、戻り値は明示的に破棄する。
      */
-    (void)potr_internal_payload_limit_observe(&ctx->peer_payload_limit, &ctx->replay_window, &pkt, buf);
+    if (potr_internal_payload_limit_observe(&ctx->peer_payload_limit, &ctx->replay_window, &pkt, buf) != 0)
+    {
+        potr_internal_flow_control_on_payload_limit(ctx, NULL);
+    }
 
     /* 受信検証を通過した。種別ごとの処理が FIN_ACK などを送出する前に記録する。 */
     potr_internal_trace_point_recv(ctx, path_idx, buf, wire_size, &pkt, NULL, (int)POTR_TRACE_RESULT_OK);

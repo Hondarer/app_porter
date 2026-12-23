@@ -419,7 +419,7 @@ static inline cplat_timespan flow_stall_accum_update(cplat_timespan accum, cplat
 /**
  *  @brief          OS の受信バッファーの大きさから、受信バッファーの幅 (収まると見積もった DATA パケットの数) を求めます。
  *
- *  パケット長 = ヘッダー長 + max_payload + 認証タグ長 (暗号化の有無によらず加える)、
+ *  パケット長 = ヘッダー長 + 相手が送る 1 パケットのペイロードの最大長 + 認証タグ長 (暗号化の有無によらず加える)、
  *  1 パケットの見積もり = 2 × パケット長 + POTR_FLOW_RECEIVE_BUFFER_OVERHEAD、
  *  幅 = OS の受信バッファーの大きさ × percent ÷ 100 ÷ 1 パケットの見積もり (切り捨て) です。\n
  *  Linux は、受信したパケットを、データの長さではなく、管理情報を含む確保済みの領域の大きさで数えます。
@@ -430,13 +430,12 @@ static inline cplat_timespan flow_stall_accum_update(cplat_timespan accum, cplat
  *
  *  @param[in]      buffer_size OS の受信バッファーの大きさ [byte] (SO_RCVBUF で取得した値)。
  *  @param[in]      percent     幅の計算に使う割合 [%] (1〜100)。
- *  @param[in]      max_payload 受信側の実効 max_payload [byte]。
+ *  @param[in]      payload     相手が送る 1 パケットのペイロードの最大長 [byte]。
  *  @return         受信バッファーの幅 [パケット]。失敗モードのない計算のため共通結果コードの適用対象外。
  */
-static inline uint64_t flow_receive_buffer_width(uint64_t buffer_size, uint32_t percent, uint32_t max_payload)
+static inline uint64_t flow_receive_buffer_width(uint64_t buffer_size, uint32_t percent, uint32_t payload)
 {
-    uint64_t packet_size =
-        (uint64_t)POTR_PACKET_HEADER_WIRE_SIZE + (uint64_t)max_payload + (uint64_t)POTR_CRYPTO_TAG_SIZE;
+    uint64_t packet_size = (uint64_t)POTR_PACKET_HEADER_WIRE_SIZE + (uint64_t)payload + (uint64_t)POTR_CRYPTO_TAG_SIZE;
     uint64_t estimate = 2U * packet_size + (uint64_t)POTR_FLOW_RECEIVE_BUFFER_OVERHEAD;
 
     /* buffer_size は int の範囲 (SO_RCVBUF)、percent は 100 以下のため、乗算は 64 ビットで桁あふれしない。 */
@@ -784,7 +783,7 @@ extern "C"
      *                  容量が 0 で、OS の受信バッファーに基づく送出上限も使わない受信側 (multicast と broadcast の受信者、
      *                  RAW 系、片方向送信者を除く) は、状態が「上限なし」の通知と問い合わせへの応答を行うために資源を生成します。
      *                  それ以外の構成では何も生成せず、以後の各関数は何もしません。
-     *                  UDP では経路のソケットを開いた後、受信スレッドと通知スレッドの起動前に呼びます。
+     *                  UDP では、自局の上限が決まり、経路のソケットを開いた後、受信スレッドと通知スレッドの起動前に呼びます。
      *  @param[in,out]  ctx     実効設定 (flow_control_config) と global.max_payload を設定済みのコンテキスト。
      *  @return         成功時は POTR_OK、ctx が NULL の場合と、送出上限を使う構成で max_payload が 0 の場合は
      *                  POTR_ERR_INVALID_ARGUMENT、
@@ -843,8 +842,8 @@ extern "C"
      *  送出上限は「次に受信する通番 + 許可数」です。許可数は、「占有量による許可数」と「受信バッファーの幅」の
      *  小さいほうです。占有量による許可数は、占有量が「容量 × 要求のしきい値」を超えている場合は 0、
      *  それ以外は (「容量 × 要求のしきい値」 − 占有量) ÷ 1 パケットの大きさ (切り捨て) + 1 です。
-     *  1 パケットの大きさは、max_payload と「そのセッションで受信した DATA パケット 1 個の展開後の大きさの最大値」の
-     *  大きいほうを使います (セッションが変わると最大値は 0 に戻ります)。
+     *  1 パケットの大きさは、相手が送る 1 パケットのペイロードの最大長と「そのセッションで受信した DATA パケット 1 個の
+     *  展開後の大きさの最大値」の大きいほうを使います (セッションが変わると、展開後の大きさの最大値は 0 に戻ります)。
      *  容量が 0 の受信側は受信バッファーの幅だけを、OS の受信バッファーに基づく送出上限を使わない受信側は
      *  占有量による許可数だけを使います。受信バッファーの全体の幅は POTR_FLOW_RECEIVE_BUFFER_WIDTH_MIN 以上とします。
      *  N:1 モードでは、すべてのピアが 1 つのソケットを共有するため、全体の幅を送信中のピア (直近の
@@ -880,7 +879,8 @@ extern "C"
      *                                  1 個処理した直後の呼び出しでは非 0。PING の受理など、受信の位置を
      *                                  知らせるだけの呼び出しでは 0 とし、最初の送出だけを行います。
      *  @param[in]      expanded_size   data_packet が非 0 の場合に、その DATA パケット 1 個の展開後の大きさ [byte]
-     *                                  (非圧縮または中間フラグメントなどで max_payload 以下の場合は 0 でも可)。
+     *                                  (非圧縮または中間フラグメントなどで、相手が送る 1 パケットのペイロードの最大長
+     *                                  以下の場合は 0 でも可)。
      *                                  data_packet が 0 の場合は無視します。
      *
      *  @par            スレッド セーフ
@@ -924,6 +924,23 @@ extern "C"
      *  呼び出し元が peers_mutex を保持し、fc->mutex を保持していないこと (内部で fc->mutex を取得します)。
      */
     extern void potr_internal_flow_control_on_peer_freed(potr_context *ctx, potr_peer_id peer_id);
+
+    /**
+     *  @brief          相手が知らせた「自局の上限」の変化を、許可数の計算に反映します。
+     *
+     *  占有量による許可数で使う 1 パケットの大きさと、受信バッファーの幅を求め直します。
+     *  N:1 モードの幅は、接続中のピアの値のうち最大のもので求めます。\n
+     *  すでに知らせた送出上限は変えません。求め直した値は、次に知らせる送出上限から使います。
+     *
+     *  @param[in,out]  ctx     コンテキスト。NULL の場合と、フロー制御の資源がない場合は何もしません。
+     *  @param[in]      peer    N:1 モードでは、値が変わったピア。それ以外は NULL。
+     *
+     *  @par            スレッド セーフ
+     *  受信スレッド (TCP では tcp_recv_mutex を保持した受信スレッド) から呼びます。
+     *  N:1 モードでは、呼び出し元が peers_mutex を保持していること。
+     */
+    extern void potr_internal_flow_control_on_payload_limit(potr_context *ctx,
+                                                            const struct potr_internal_peer_context *peer);
 
     /**
      *  @brief          相手からの受信を再開しない状態かどうかを返します。

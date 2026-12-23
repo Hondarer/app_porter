@@ -63,6 +63,7 @@ typedef struct flow_account
     struct flow_account *next; /**< 次の相手 (N:1 モードのみ)。 */
     uint64_t occupancy;        /**< コールバックから復帰していない DATA のバイト数。 */
     uint64_t max_packet_size;  /**< 現在のセッションで受信した DATA パケット 1 個の展開後の大きさの最大値 [byte]。 */
+    uint64_t packet_payload; /**< 相手が送る 1 パケットのペイロードの最大長 [byte]。占有量による許可数の計算に使う。 */
     potr_internal_optional_monotonic_time
         next_request_at; /**< 抑制の要求を次に再送する時刻。requesting が 1 の間だけ有効。未設定はすぐ再送する。 */
     potr_internal_optional_monotonic_time last_data_at; /**< 相手から最後に DATA を受理した時刻。未設定は未受理。 */
@@ -105,7 +106,8 @@ struct potr_internal_flow_control
     uint64_t capacity;       /**< 容量 [byte]。 */
     uint64_t suppress_size;  /**< 抑制を要求するしきい値 [byte]。 */
     uint64_t resume_size;    /**< 解除するしきい値 [byte]。 */
-    uint64_t max_payload;    /**< 受信側の実効 max_payload [byte]。送出上限の許可数の計算に使う。 */
+    uint64_t receive_buffer_size;    /**< OS の受信バッファーの大きさ [byte]。 */
+    uint64_t receive_buffer_payload; /**< 受信バッファーの幅を求めた、1 パケットのペイロードの最大長 [byte]。 */
     uint64_t
         receive_buffer_width; /**< 受信バッファーの幅 [パケット] (N:1 モードのピア数による分割と下限の適用の前)。 */
     cplat_monotonic_time
@@ -132,6 +134,9 @@ static void remove_account(struct potr_internal_flow_control *fc, flow_account *
 static void refresh_reply(const potr_context *ctx, struct potr_internal_flow_control *fc);
 static int send_state(potr_context *ctx, struct potr_internal_flow_control *fc, const flow_account *account,
                       potr_flow_control_state state, uint32_t send_limit);
+static uint64_t received_packet_payload(const potr_context *ctx, potr_peer_id peer_id);
+static uint64_t largest_packet_payload(const potr_context *ctx);
+static void update_buffer_width(potr_context *ctx, struct potr_internal_flow_control *fc);
 static uint64_t total_buffer_width(const struct potr_internal_flow_control *fc);
 static uint64_t multi_peer_width(const struct potr_internal_flow_control *fc);
 static int is_turn_mode(const potr_context *ctx, const struct potr_internal_flow_control *fc);
@@ -376,31 +381,15 @@ int potr_internal_flow_control_start(potr_context *ctx)
     fc->capacity = ctx->flow_control_config.capacity;
     fc->suppress_size = fc->capacity * ctx->flow_control_config.suppress_percent / 100U;
     fc->resume_size = fc->capacity * ctx->flow_control_config.resume_percent / 100U;
-    fc->max_payload = ctx->global.max_payload;
     fc->receive_buffer_used = buffer_used;
+    fc->receive_buffer_size = buffer_size;
     ctx->flow_receive_buffer_width = 0U;
     ctx->flow_monitored = 0;
-
-    if (buffer_used != 0)
-    {
-        uint64_t effective_width;
-
-        fc->receive_buffer_width = flow_receive_buffer_width(
-            buffer_size, ctx->flow_control_config.receive_buffer_percent, (uint32_t)ctx->global.max_payload);
-        effective_width = fc->receive_buffer_width;
-        if (effective_width < (uint64_t)POTR_FLOW_RECEIVE_BUFFER_WIDTH_MIN)
-        {
-            effective_width = (uint64_t)POTR_FLOW_RECEIVE_BUFFER_WIDTH_MIN;
-        }
-
-        ctx->flow_receive_buffer_width = (uint32_t)effective_width;
-        POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
-                   "flow_control[service_id=%" PRId64 "]: OS receive buffer=%" PRIu64 " width=%" PRIu64 " packets",
-                   ctx->service.service_id, buffer_size, fc->receive_buffer_width);
-    }
+    update_buffer_width(ctx, fc);
 
     fc->one_to_many_receiver = is_shared_destination_receiver(ctx->service.type, ctx->role);
     fc->service.peer_id = POTR_PEER_NA;
+    fc->service.packet_payload = potr_internal_send_payload_limit(ctx, NULL);
     ctx->flow_control = fc;
 
     return POTR_OK;
@@ -565,7 +554,7 @@ void potr_internal_flow_control_on_received(potr_context *ctx, potr_peer_id peer
 
     /*
      * 圧縮した DATA パケットの展開後の大きさの最大値を、既存の fc->mutex の下でセッションごとに記録する。
-     * 占有量による許可数の計算で max_payload との大きいほうを使い、展開後の容量超過を防ぐ。
+     * 占有量による許可数の計算で、相手が送るペイロードの最大長との大きいほうを使い、展開後の容量超過を防ぐ。
      */
     if (data_packet != 0 && (uint64_t)expanded_size > account->max_packet_size)
     {
@@ -975,16 +964,51 @@ void potr_internal_flow_control_on_peer_freed(potr_context *ctx, potr_peer_id pe
         {
             remove_account(fc, account);
         }
-
-        if (was_grant != 0 && is_turn_mode(ctx, fc))
-        {
-            cplat_monotonic_time now = {0, 0};
-            int has_now = cplat_monotonic_time_now(&now) == CPLAT_OK;
-
-            (void)dispatch_turn_grants(ctx, fc, POTR_PEER_NA, now, has_now);
-        }
     }
 
+    /* 解放したピアを除いて幅を求め直してから、空いた枠を配る。 */
+    update_buffer_width(ctx, fc);
+
+    if (was_grant != 0 && is_turn_mode(ctx, fc))
+    {
+        cplat_monotonic_time now = {0, 0};
+        int has_now = cplat_monotonic_time_now(&now) == CPLAT_OK;
+
+        (void)dispatch_turn_grants(ctx, fc, POTR_PEER_NA, now, has_now);
+    }
+
+    cplat_local_lock_unlock(fc->mutex);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_flow_control_on_payload_limit(potr_context *ctx, const struct potr_internal_peer_context *peer)
+{
+    struct potr_internal_flow_control *fc;
+    flow_account *account;
+    potr_peer_id peer_id = POTR_PEER_NA;
+
+    if (ctx == NULL || ctx->flow_control == NULL)
+    {
+        return;
+    }
+
+    if (peer != NULL)
+    {
+        peer_id = peer->peer_id;
+    }
+
+    fc = ctx->flow_control;
+    cplat_local_lock_lock(fc->mutex, cplat_timespan_infinity());
+
+    /* まだ記録がない相手の値は、記録を作る時点で反映する。 */
+    account = find_account(ctx, fc, peer_id, 0);
+    if (account != NULL)
+    {
+        account->packet_payload = received_packet_payload(ctx, peer_id);
+    }
+
+    update_buffer_width(ctx, fc);
     cplat_local_lock_unlock(fc->mutex);
 }
 
@@ -2548,6 +2572,7 @@ static flow_account *find_account(const potr_context *ctx, struct potr_internal_
     if (account != NULL)
     {
         account->peer_id = peer_id;
+        account->packet_payload = received_packet_payload(ctx, peer_id);
         *link = account;
     }
 
@@ -2716,6 +2741,98 @@ static int send_state(potr_context *ctx, struct potr_internal_flow_control *fc, 
 }
 
 /*
+ * 相手が送る 1 パケットのペイロードの最大長 [byte] を返す。相手は、相手の「自局の上限」と、この局が知らせた
+ * 「自局の上限」の小さいほうで送る。相手の値が分からない間は、自局の上限を返す。
+ * N:1 モードでは、呼び出し元が peers_mutex を保持する。
+ */
+static uint64_t received_packet_payload(const potr_context *ctx, potr_peer_id peer_id)
+{
+    const potr_internal_peer_context *peer;
+
+    if (!ctx->is_multi_peer)
+    {
+        return (uint64_t)potr_internal_send_payload_limit(ctx, NULL);
+    }
+
+    peer = potr_internal_peer_find_by_id(ctx, peer_id);
+    if (peer == NULL)
+    {
+        return (uint64_t)potr_internal_payload_limit(ctx);
+    }
+
+    return (uint64_t)potr_internal_send_payload_limit(ctx, peer);
+}
+
+/*
+ * 1 つの受信バッファーに届くパケットの、ペイロードの最大長 [byte] を返す。
+ * N:1 モードでは、すべてのピアが 1 つのソケットを共有するため、接続中のピアの最大値とする。
+ * 小さいほうに合わせると、大きいパケットを送るピアの分で受信バッファーがあふれる。
+ * 接続中のピアがない場合は、自局の上限を返す。N:1 モードでは、呼び出し元が peers_mutex を保持する。
+ */
+static uint64_t largest_packet_payload(const potr_context *ctx)
+{
+    uint64_t largest = 0U;
+    int i;
+
+    if (!ctx->is_multi_peer)
+    {
+        return (uint64_t)potr_internal_send_payload_limit(ctx, NULL);
+    }
+
+    for (i = 0; ctx->peers != NULL && i < ctx->max_peers; i++)
+    {
+        if (ctx->peers[i].active)
+        {
+            uint64_t payload = (uint64_t)potr_internal_send_payload_limit(ctx, &ctx->peers[i]);
+
+            if (payload > largest)
+            {
+                largest = payload;
+            }
+        }
+    }
+
+    if (largest == 0U)
+    {
+        largest = (uint64_t)potr_internal_payload_limit(ctx);
+    }
+
+    return largest;
+}
+
+/*
+ * 届くパケットの大きさが変わった場合に、受信バッファーの幅を求め直す。
+ * すでに知らせた送出上限は変えない。求め直した幅は、次に知らせる送出上限から使う。
+ * fc->mutex を保持して呼ぶ (N:1 モードでは peers_mutex も)。サービスを開く処理からは、ロックなしで呼ぶ。
+ */
+static void update_buffer_width(potr_context *ctx, struct potr_internal_flow_control *fc)
+{
+    uint64_t payload;
+
+    if (fc->receive_buffer_used == 0)
+    {
+        return;
+    }
+
+    payload = largest_packet_payload(ctx);
+    if (payload == fc->receive_buffer_payload)
+    {
+        return;
+    }
+
+    fc->receive_buffer_payload = payload;
+    fc->receive_buffer_width = flow_receive_buffer_width(
+        fc->receive_buffer_size, ctx->flow_control_config.receive_buffer_percent, (uint32_t)payload);
+
+    /* 幅は SO_RCVBUF (int) を 1 パケットの見積もり (2,000 byte 以上) で割った値以下のため、uint32_t に収まる。 */
+    ctx->flow_receive_buffer_width = (uint32_t)total_buffer_width(fc);
+    POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
+               "flow_control[service_id=%" PRId64 "]: OS receive buffer=%" PRIu64 " payload=%" PRIu64 " width=%" PRIu64
+               " packets",
+               ctx->service.service_id, fc->receive_buffer_size, payload, fc->receive_buffer_width);
+}
+
+/*
  * OS の受信バッファーに基づく全体の幅を返す。
  * 下限 (POTR_FLOW_RECEIVE_BUFFER_WIDTH_MIN) は全体の幅に適用し、N:1 モードのピアごとの幅には適用しない。
  * これにより、順番の許可で同時に許可を持てるピア数 (全体の幅 ÷ POTR_FLOW_TURN_WIDTH) が常に 1 以上になる。
@@ -2837,8 +2954,8 @@ static uint32_t account_effective_remaining_grant(const potr_context *ctx, const
  * 占有量による許可数を返す。容量が 0 の受信側では UINT32_MAX を返す。
  * 占有量が要求のしきい値を超えている場合は 0、それ以外は
  * (要求のしきい値 − 占有量) ÷ 1 パケットの大きさ (切り捨て) + 1 とする。
- * 1 パケットの大きさは、max_payload と「そのセッションで受信した DATA パケット 1 個の展開後の大きさの最大値」の
- * 大きいほうとする。fc->mutex を保持して呼ぶ。
+ * 1 パケットの大きさは、相手が送る 1 パケットのペイロードの最大長と「そのセッションで受信した DATA パケット 1 個の
+ * 展開後の大きさの最大値」の大きいほうとする。fc->mutex を保持して呼ぶ。
  */
 static uint32_t occupancy_allowance(const struct potr_internal_flow_control *fc, const flow_account *account)
 {
@@ -2854,7 +2971,7 @@ static uint32_t occupancy_allowance(const struct potr_internal_flow_control *fc,
         return 0U;
     }
 
-    packet_size = fc->max_payload;
+    packet_size = account->packet_payload;
 
     if (account->max_packet_size > packet_size)
     {
@@ -3948,7 +4065,7 @@ static void slow_peer_reject_clear(potr_context *ctx, potr_internal_slow_peer_re
 /*
  * 占有量が 0 のときの、占有量による許可数 (容量から決まる最大の許可数) を返す。
  * 容量が 0 の受信側では UINT32_MAX を返す。
- * 1 パケットの大きさは、occupancy_allowance() と同じく max_payload と展開後の大きさの最大値の大きいほうを使う。
+ * 1 パケットの大きさは、occupancy_allowance() と同じ値を使う。
  * fc->mutex を保持して呼ぶ。
  */
 static uint32_t max_occupancy_allowance(const struct potr_internal_flow_control *fc, const flow_account *account)
@@ -3960,7 +4077,7 @@ static uint32_t max_occupancy_allowance(const struct potr_internal_flow_control 
         return UINT32_MAX;
     }
 
-    packet_size = fc->max_payload;
+    packet_size = account->packet_payload;
 
     if (account->max_packet_size > packet_size)
     {

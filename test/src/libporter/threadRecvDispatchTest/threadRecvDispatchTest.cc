@@ -564,13 +564,15 @@ struct ObserveLimitParam
     uint32_t flags;
     uint32_t session_id;
     int64_t expected_observed;
+    int64_t expected_applied;
 };
 
 void PrintTo(const ObserveLimitParam &, std::ostream *);
 void PrintTo(const ObserveLimitParam &p, std::ostream *os)
 {
     *os << "name: " << p.name << ", type: " << static_cast<int>(p.type) << ", use_peer: " << p.use_peer
-        << ", flags: " << p.flags << ", session_id: " << p.session_id << ", expected_observed: " << p.expected_observed;
+        << ", flags: " << p.flags << ", session_id: " << p.session_id << ", expected_observed: " << p.expected_observed
+        << ", expected_applied: " << p.expected_applied;
 }
 
 } // namespace
@@ -579,7 +581,7 @@ class threadRecvDispatchObserveLimitTest : public TestWithParam<ObserveLimitPara
 {
 };
 
-// 追跡中のセッションのパケットだけから、相手ごとの置き場所へ、再送の判定より前に相手の値を取り込むことの確認
+// 追跡中のセッションのパケットだけから、相手ごとの置き場所へ、再送の判定より前に相手の値を取り込み、変わった場合だけ許可数の計算に反映することの確認
 TEST_P(threadRecvDispatchObserveLimitTest, observes_limit_of_adopted_session_before_handling)
 {
     // Arrange
@@ -634,15 +636,18 @@ TEST_P(threadRecvDispatchObserveLimitTest, observes_limit_of_adopted_session_bef
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - potr_internal_payload_limit_observe() が、相手ごとの置き場所、受信の記録、pkt、wire を指定して param.expected_observed 回呼び出されること。
-    // [Pre-Assert手順] - 呼び出しを数え、変わったことを示す 1 を返す。
+    // [Pre-Assert手順] - 呼び出しを数え、param.expected_applied と同じ、値が変わったかどうかを返す。
     EXPECT_CALL(mock_porter, potr_internal_payload_limit_observe(limit, window, &pkt, wire))
         .Times(static_cast<int>(param.expected_observed))
         .WillRepeatedly(
             [&](cplat_atomic_u32 *, const potr_internal_replay_window *, const potr_packet *, const uint8_t *)
             {
                 observed++;
-                return 1;
+                return static_cast<int>(param.expected_applied);
             });
+    // [Pre-Assert確認_正常系] - potr_internal_flow_control_on_payload_limit() が、相手を指定して param.expected_applied 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_on_payload_limit(&ctx, slot.peer))
+        .Times(static_cast<int>(param.expected_applied));
 
     // Act
     // [手順] - パケットを振り分ける。
@@ -658,15 +663,16 @@ TEST_P(threadRecvDispatchObserveLimitTest, observes_limit_of_adopted_session_bef
 
 INSTANTIATE_TEST_SUITE_P(
     Packets, threadRecvDispatchObserveLimitTest,
-    Values(ObserveLimitParam{"bidir_nack", POTR_TYPE_UNICAST_BIDIR, 0, POTR_FLAG_NACK, 42U, 1},
-           ObserveLimitParam{"bidir_flow_control", POTR_TYPE_UNICAST_BIDIR, 0, POTR_FLAG_FLOW_CONTROL, 42U, 1},
-           ObserveLimitParam{"bidir_ping", POTR_TYPE_UNICAST_BIDIR, 0, POTR_FLAG_PING, 42U, 1},
-           ObserveLimitParam{"bidir_nack_of_other_session", POTR_TYPE_UNICAST_BIDIR, 0, POTR_FLAG_NACK, 41U, 0},
+    Values(ObserveLimitParam{"bidir_nack", POTR_TYPE_UNICAST_BIDIR, 0, POTR_FLAG_NACK, 42U, 1, 1},
+           ObserveLimitParam{"bidir_flow_control", POTR_TYPE_UNICAST_BIDIR, 0, POTR_FLAG_FLOW_CONTROL, 42U, 1, 1},
+           ObserveLimitParam{"bidir_ping", POTR_TYPE_UNICAST_BIDIR, 0, POTR_FLAG_PING, 42U, 1, 1},
+           ObserveLimitParam{"bidir_ping_without_change", POTR_TYPE_UNICAST_BIDIR, 0, POTR_FLAG_PING, 42U, 1, 0},
+           ObserveLimitParam{"bidir_nack_of_other_session", POTR_TYPE_UNICAST_BIDIR, 0, POTR_FLAG_NACK, 41U, 0, 0},
            ObserveLimitParam{"bidir_flow_control_of_other_session", POTR_TYPE_UNICAST_BIDIR, 0, POTR_FLAG_FLOW_CONTROL,
-                             41U, 0},
-           ObserveLimitParam{"n1_nack", POTR_TYPE_UNICAST_BIDIR_N1, 1, POTR_FLAG_NACK, 42U, 1},
-           ObserveLimitParam{"n1_ping", POTR_TYPE_UNICAST_BIDIR_N1, 1, POTR_FLAG_PING, 42U, 1},
-           ObserveLimitParam{"oneway_receiver_ping", POTR_TYPE_MULTICAST, 0, POTR_FLAG_PING, 42U, 1}),
+                             41U, 0, 0},
+           ObserveLimitParam{"n1_nack", POTR_TYPE_UNICAST_BIDIR_N1, 1, POTR_FLAG_NACK, 42U, 1, 1},
+           ObserveLimitParam{"n1_ping", POTR_TYPE_UNICAST_BIDIR_N1, 1, POTR_FLAG_PING, 42U, 1, 1},
+           ObserveLimitParam{"oneway_receiver_ping", POTR_TYPE_MULTICAST, 0, POTR_FLAG_PING, 42U, 1, 1}),
     [](const TestParamInfo<ObserveLimitParam> &param_info) { return std::string(param_info.param.name); });
 
 // セッション採用から通知キューを経て届く DATA までを、入力列ごとに独立して照合する。

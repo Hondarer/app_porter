@@ -78,6 +78,8 @@ class receiverReportPayloadLimitTest : public Test
         {
             packet.payload = states;
             packet.payload_size = POTR_MAX_PATH;
+            packet.seq_num = report_allowance;
+            packet.ack_num = (report_allowance != 0U) ? 100U + session : 0U;
         }
         return potr_internal_receiver_accept(&ctx, &packet, wire);
     }
@@ -92,6 +94,8 @@ class receiverReportPayloadLimitTest : public Test
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     int64_t now_sec = 100;
+    uint32_t report_allowance = 0U; /* 受信報告に載せる許可数の上限。0 は送出上限なし。 */
+    int _pad = 0;
 };
 
 // 受信者の値の最小値に合わせ、小さい受信者が期限切れになると大きくなり、戻ると再び小さくなることの確認
@@ -193,5 +197,46 @@ TEST_F(receiverReportPayloadLimitTest, keeps_receivers_without_timeout_and_ignor
     EXPECT_EQ(600U, kept_limit);    // [確認_正常系] - 期限を無効にした場合は、届かなくなった受信者の値を残すこと。
     EXPECT_EQ(POTR_OK, older_ret);  // [確認_正常系] - 追い越された受信報告も受理すること。
     EXPECT_EQ(1000U, newest_limit); // [確認_正常系] - 追い越されたパケットの値には戻らないこと。
+}
+// [サブ手順参照 名前=receiverReportPayloadLimitTest.TearDown]
+
+// 監視対象の一覧を、認証タグを含めて送る大きさに収まる数に抑え、値が変わったときに選び直すことの確認
+// [サブ手順参照 名前=receiverReportPayloadLimitTest.SetUp]
+TEST_F(receiverReportPayloadLimitTest, monitored_receivers_fit_in_one_packet)
+{
+    // Arrange
+    ctx.flow_control_config.monitored_receiver_count = 8U;
+    ctx.flow_control_config.request_lifetime = cplat_timespan{1, 0}; // [状態] - 監視する受信者の下限を 8 台とする。
+    const auto count_monitored = [this]()
+    {
+        size_t count = 0U;
+        for (const potr_internal_receiver *receiver = ctx.receivers; receiver != nullptr; receiver = receiver->next)
+        {
+            count += (receiver->flow_monitored != 0) ? 1U : 0U;
+        }
+        return count;
+    };
+    // [サブ手順参照 名前=receiverReportPayloadLimitTest.accept 回数=6]
+    for (uint32_t session = 1U; session <= 6U; session++)
+    {
+        report_allowance = 10U;
+        accept(session, 1376U); // [状態] - 値が 1,376 で、許可数の上限を知らせた受信者を 6 台登録する。
+    }
+    const size_t count_default = count_monitored();
+
+    // Pre-Assert
+
+    // Act
+    // [サブ手順参照 名前=receiverReportPayloadLimitTest.accept 回数=2]
+    accept(1U, 64U, POTR_FLAG_NACK); // [手順] - 監視対象の受信者 1 から、値 64 の NACK を受ける。
+    const size_t count_plain = count_monitored();
+    ctx.service.encrypt_enabled = 1;
+    accept(1U, 65U, POTR_FLAG_NACK); // [手順] - 暗号化ありにして、値 65 の NACK を受ける。
+    const size_t count_encrypted = count_monitored();
+
+    // Assert
+    EXPECT_EQ(6U, count_default);   // [確認_正常系] - 1,376 では、6 台すべてを監視すること。
+    EXPECT_EQ(3U, count_plain);     // [確認_正常系] - 64 では、(64 - 2) ÷ 20 の 3 台に選び直すこと。
+    EXPECT_EQ(2U, count_encrypted); // [確認_正常系] - 暗号化ありの 65 では、(65 - 16 - 2) ÷ 20 の 2 台に選び直すこと。
 }
 // [サブ手順参照 名前=receiverReportPayloadLimitTest.TearDown]

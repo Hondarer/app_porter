@@ -1665,3 +1665,77 @@ TEST_F(potrFlowControlBufferTest, broadcast_unnotified_monitor_retries_and_stops
     EXPECT_EQ(0U, flow_test_optional_to_ms(ctx.flow_monitor_retry_next_at));
 }
 // [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]
+
+// 相手の値が変わると、受信バッファーの幅と占有量による許可数を求め直し、次の更新から使うことの確認
+// [サブ手順参照 名前=potrFlowControlBufferTest.SetUp]
+TEST_F(potrFlowControlBufferTest, payload_limit_change_updates_width_and_occupancy_allowance)
+{
+    // Arrange
+    uint32_t limit = 0U;
+    uint32_t max_occupancy = 0U;
+    uint32_t max_occupancy_before = 0U;
+    ctx.role = POTR_ROLE_RECEIVER;
+    // [状態] - 自局の上限が 1,400 の unicast の受信者を、相手の値が分からない状態で start する。
+    // [状態確認] - start の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    const uint32_t width_unknown = ctx.flow_receive_buffer_width;
+    received(POTR_PEER_NA, 10U, 0); // [状態] - 次に受信する通番 10 で、最初の送出上限を知らせる。
+
+    // Pre-Assert
+
+    // Act
+    cplat_atomic_store_u32(&ctx.peer_payload_limit, 576U, CPLAT_MEMORY_ORDER_RELEASE);
+    potr_internal_flow_control_on_payload_limit(&ctx, nullptr); // [手順] - 相手の値を 576 にして反映する。
+    const uint32_t width_small = ctx.flow_receive_buffer_width;
+    const size_t notified_by_change = limits.size();
+    received(POTR_PEER_NA, 40U, 1); // [手順] - 次に受信する通番 40 まで受信を進める。
+    cplat_atomic_store_u32(&ctx.peer_payload_limit, 9000U, CPLAT_MEMORY_ORDER_RELEASE);
+    potr_internal_flow_control_on_payload_limit(
+        &ctx, nullptr); // [手順] - 相手の値を、自局の上限より大きい 9,000 にして反映する。
+    const uint32_t width_large = ctx.flow_receive_buffer_width;
+    potr_internal_flow_control_stop(&ctx);
+    ctx.flow_control_config.capacity = 10000U;
+    ctx.flow_control_config.receive_buffer_percent = 0U;
+    cplat_atomic_store_u32(&ctx.peer_payload_limit, 0U, CPLAT_MEMORY_ORDER_RELEASE);
+    // [手順] - 容量 10,000 (要求のしきい値 8,000) だけを使う構成で、相手の値が分からない状態で start する。
+    // [状態確認] - start の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    received(POTR_PEER_NA, 10U, 0);
+    (void)potr_internal_flow_control_report_limit(&ctx, &limit, &max_occupancy_before);
+    cplat_atomic_store_u32(&ctx.peer_payload_limit, 576U, CPLAT_MEMORY_ORDER_RELEASE);
+    potr_internal_flow_control_on_payload_limit(&ctx, nullptr); // [手順] - 相手の値を 576 にして反映する。
+    (void)potr_internal_flow_control_report_limit(&ctx, &limit, &max_occupancy);
+
+    // Assert
+    EXPECT_EQ(41U, width_unknown); // [確認_正常系] - 値が分からない間は、自局の上限の 1,400 で求めた幅 41 であること。
+    EXPECT_EQ(62U, width_small);   // [確認_正常系] - 576 で求め直した幅 62 になること。
+    EXPECT_EQ(1U, notified_by_change); // [確認_正常系] - 反映だけでは、送出上限を知らせ直さないこと。
+    ASSERT_LE(2U, limits.size());      // [確認_正常系] - 受信を進めると、送出上限を更新すること。
+    EXPECT_EQ(51U, limits[0]);         // [確認_正常系] - 最初の送出上限が、求め直す前の 10 + 41 であること。
+    EXPECT_EQ(102U, limits[1]);        // [確認_正常系] - 次の更新が、求め直した幅による 40 + 62 であること。
+    EXPECT_EQ(41U, width_large); // [確認_正常系] - 自局の上限より大きい値では、自局の上限で求めた幅 41 に戻ること。
+    EXPECT_EQ(
+        6U,
+        max_occupancy_before); // [確認_正常系] - 値が分からない間の許可数の上限が 8,000 ÷ 1,400 + 1 = 6 であること。
+    EXPECT_EQ(14U, max_occupancy); // [確認_正常系] - 576 では、許可数の上限が 8,000 ÷ 576 + 1 = 14 になること。
+}
+// [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]
+
+// 自局の NIC の MTU で上限が小さくなった受信側では、開いた時点から、その上限で幅を求めることの確認
+// [サブ手順参照 名前=potrFlowControlBufferTest.SetUp]
+TEST_F(potrFlowControlBufferTest, width_uses_own_limit_from_mtu)
+{
+    // Arrange
+    // [状態] - max_payload が 1,400、MTU から求めた上限が 576 の unicast の受信者とする。
+    cplat_atomic_store_u32(&ctx.mtu_payload_limit, 576U, CPLAT_MEMORY_ORDER_RELEASE);
+
+    // Pre-Assert
+
+    // Act
+    const int actual_ret = potr_internal_flow_control_start(&ctx); // [手順] - start する。
+
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret);                // [確認_正常系] - start の戻り値が POTR_OK であること。
+    EXPECT_EQ(62U, ctx.flow_receive_buffer_width); // [確認_正常系] - 576 で求めた幅 62 であること。
+}
+// [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]

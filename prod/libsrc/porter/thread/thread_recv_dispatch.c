@@ -349,23 +349,26 @@ static int is_adopted_session(const thread_recv_slot *slot, const potr_packet *p
            slot->peer_session_ts->tv_nsec == pkt_session_ts.tv_nsec;
 }
 
-/* 追跡中の相手のセッションのパケットから、相手が 1 パケットで受け取れる大きさを取り込む。 */
+/* 追跡中の相手のセッションのパケットから、相手が 1 パケットで受け取れる大きさを取り込み、変わった場合は許可数の計算に反映する。 */
 static void observe_payload_limit(thread_recv_slot *slot, const potr_packet *pkt, const uint8_t *wire)
 {
     potr_context *ctx = slot->ctx;
+    cplat_atomic_u32 *limit = &ctx->peer_payload_limit;
+    const potr_internal_replay_window *window = &ctx->replay_window;
 
     if (is_adopted_session(slot, pkt) == 0)
     {
         return;
     }
 
-    /* 取り込んだ値は次の送出から使うため、値が変わったかどうかは使わず、戻り値は明示的に破棄する。 */
     if (slot->peer != NULL)
     {
-        (void)potr_internal_payload_limit_observe(&slot->peer->payload_limit, &slot->peer->replay_window, pkt, wire);
+        limit = &slot->peer->payload_limit;
+        window = &slot->peer->replay_window;
     }
-    else
+
+    if (potr_internal_payload_limit_observe(limit, window, pkt, wire) != 0)
     {
-        (void)potr_internal_payload_limit_observe(&ctx->peer_payload_limit, &ctx->replay_window, pkt, wire);
+        potr_internal_flow_control_on_payload_limit(ctx, slot->peer);
     }
 }

@@ -113,26 +113,27 @@ static inline uint64_t flow_monitor_receiver_cost(uint32_t max_allowance)
  *
  *  監視する数は、予算 (flow_control_feedback_percent) から求めた数 (budget_count) と
  *  monitored_count (監視する数の下限) の大きいほうとします。
- *  ただし、「監視する数の上限」(POTR_FLOW_CONTROL_MONITORED_RECEIVER_MAX と「(max_payload − 2) ÷ 16」の小さいほう) と、
+ *  ただし、「監視する数の上限」(POTR_FLOW_CONTROL_MONITORED_RECEIVER_MAX と「(packet_limit − 2) ÷ 20」の小さいほう) と、
  *  候補の受信者数を超えません。
  *
  *  @param[in]      candidates          余裕と許可数の上限 (1 以上) の記録がある活動中の受信者数 (候補の数)。
  *  @param[in]      budget_count        予算 (flow_control_feedback_percent) の条件を満たす最大の数。
  *  @param[in]      monitored_count     監視する受信者の台数の下限。0 = 下限なし。
- *  @param[in]      max_payload         送信者の実効 max_payload [byte]。
+ *  @param[in]      packet_limit        1 個のパケットに収められる平文の最大長 [byte]。送る大きさから、暗号化ありでは認証タグの
+ *                                      長さを除いた値です。
  *  @return         監視する数。失敗モードのない計算のため結果コードの対象外です。
  */
 static inline size_t flow_monitor_count(size_t candidates, size_t budget_count, uint32_t monitored_count,
-                                        uint32_t max_payload)
+                                        uint32_t packet_limit)
 {
     size_t count = (budget_count > (size_t)monitored_count) ? budget_count : (size_t)monitored_count;
     size_t limit = (size_t)POTR_FLOW_CONTROL_MONITORED_RECEIVER_MAX;
 
-    /* 監視対象の一覧を 1 個のパケットで知らせるための上限。max_payload は検査済み (64 以上) で、2 を引いても負にならない。 */
-    if (max_payload >= POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE &&
-        (size_t)((max_payload - POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE) / POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE) < limit)
+    /* 監視対象の一覧を 1 個のパケットで知らせるための上限。送る大きさは 64 以上のため、2 を引いても負にならない。 */
+    if (packet_limit >= POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE &&
+        (size_t)((packet_limit - POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE) / POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE) < limit)
     {
-        limit = (size_t)((max_payload - POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE) / POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE);
+        limit = (size_t)((packet_limit - POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE) / POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE);
     }
 
     if (count > limit)

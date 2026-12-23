@@ -145,8 +145,12 @@ TEST_F(potrRecvThreadTcpDataTest, payload_limit_is_observed_before_handling)
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - potr_internal_payload_limit_observe() が、&ctx.peer_payload_limit、&ctx.replay_window を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - 値が変わったことを示す 1 を返す。
     EXPECT_CALL(mock_porter, potr_internal_payload_limit_observe(&ctx.peer_payload_limit, &ctx.replay_window, _, _))
-        .InSequence(order);
+        .InSequence(order)
+        .WillOnce(Return(1));
+    // [Pre-Assert確認_正常系] - potr_internal_flow_control_on_payload_limit() が、&ctx、nullptr を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_on_payload_limit(&ctx, nullptr)).InSequence(order);
     // [Pre-Assert確認_正常系] - 取り込みの後に、thread_recv_session_adopt() が 1 回呼び出されること。
     // [Pre-Assert手順] - 採用したことを示す 1 を返す。
     EXPECT_CALL(mock_porter, thread_recv_session_adopt(_, _)).InSequence(order).WillOnce(Return(1));
