@@ -50,7 +50,7 @@ extern "C"
      *                              片方向種別では NULL のみを受け付けます。
      *  @param[in]      bind_addr_count bind_addrs の要素数。bind_addrs が NULL の場合は 0 を指定します。
      *  @param[in]      callback    イベント発生時に呼び出されるコールバック関数 (potr_recv_fn)。
-     *                              POTR_ROLE_RECEIVER の場合は必須。データ受信・接続検知・切断検知を受け取る。
+     *                              POTR_ROLE_RECEIVER と POTR_ROLE_MEMBER の場合は必須。データ受信・接続検知・切断検知を受け取る。
      *                              POTR_ROLE_SENDER の場合は NULL を指定します。NULL 以外を指定すると POTR_ERR_INVALID_ARGUMENT を返します。\n
      *                              ただし POTR_TYPE_TCP_BIDIR および POTR_TYPE_UNICAST_BIDIR では
      *                              SENDER にもコールバックが必須。これらの種別では POTR_ROLE_SENDER でも
@@ -86,10 +86,13 @@ extern "C"
      *  | POTR_TYPE_MULTICAST   | 受信者   | INADDR_ANY        | dst_port      |
      *  | POTR_TYPE_BROADCAST   | 送信者   | src_addr          | src_port      |
      *  | POTR_TYPE_BROADCAST   | 受信者   | INADDR_ANY        | dst_port      |
+     *  | POTR_TYPE_UNICAST_RAW_GROUP | 参加者 | 自局のアドレス | port       |
      *
-     *  表にない通信種別 (RAW 系、POTR_TYPE_UNICAST_BIDIR、POTR_TYPE_UNICAST_BIDIR_N1、POTR_TYPE_TCP、POTR_TYPE_TCP_BIDIR) の bind は、@ref potr_type の説明と設定ファイルの項目の説明に従います。
+     *  POTR_TYPE_UNICAST_RAW_GROUP の自局のアドレスは、bind_addrs で渡したアドレスです。渡さない経路では、
+     *  名簿 (members) の自局の固定アドレス、または範囲に含まれる自局のインターフェイスのアドレスを使います。\n
+     *  表にない通信種別 (POTR_TYPE_UNICAST_RAW_GROUP を除く RAW 系、POTR_TYPE_UNICAST_BIDIR、POTR_TYPE_UNICAST_BIDIR_N1、POTR_TYPE_TCP、POTR_TYPE_TCP_BIDIR) の bind は、@ref potr_type の説明と設定ファイルの項目の説明に従います。
      *
-     *  POTR_ROLE_RECEIVER の場合、内部で受信スレッドを起動します。
+     *  POTR_ROLE_RECEIVER と POTR_ROLE_MEMBER の場合、内部で受信スレッドを起動します。
      *
      *  時間設定 (potr_time_setting) のメンバーは、ゼロ初期化では POTR_TIME_CONTROL_VALUE の 0 秒になり、
      *  既定値や上位設定の継承を意味しません。0 秒を受け付けない項目は、時間幅か制御状態を明示してください。
@@ -223,7 +226,7 @@ extern "C"
      *                              片方向種別では NULL のみを受け付けます。
      *  @param[in]      bind_addr_count bind_addrs の要素数。bind_addrs が NULL の場合は 0 を指定します。
      *  @param[in]      callback    イベント発生時に呼び出されるコールバック関数 (potr_recv_fn)。
-     *                              POTR_ROLE_RECEIVER の場合は必須。データ受信・接続検知・切断検知を受け取る。
+     *                              POTR_ROLE_RECEIVER と POTR_ROLE_MEMBER の場合は必須。データ受信・接続検知・切断検知を受け取る。
      *                              POTR_ROLE_SENDER の場合は NULL を指定します。NULL 以外を指定すると POTR_ERR_INVALID_ARGUMENT を返します。\n
      *                              ただし POTR_TYPE_TCP_BIDIR および POTR_TYPE_UNICAST_BIDIR では
      *                              SENDER にもコールバックが必須。これらの種別では POTR_ROLE_SENDER でも
@@ -255,10 +258,13 @@ extern "C"
      *  | POTR_TYPE_MULTICAST   | 受信者   | INADDR_ANY        | dst_port      |
      *  | POTR_TYPE_BROADCAST   | 送信者   | src_addr          | src_port      |
      *  | POTR_TYPE_BROADCAST   | 受信者   | INADDR_ANY        | dst_port      |
+     *  | POTR_TYPE_UNICAST_RAW_GROUP | 参加者 | 自局のアドレス | port       |
      *
-     *  表にない通信種別 (RAW 系、POTR_TYPE_UNICAST_BIDIR、POTR_TYPE_UNICAST_BIDIR_N1、POTR_TYPE_TCP、POTR_TYPE_TCP_BIDIR) の bind は、@ref potr_type の説明と設定ファイルの項目の説明に従います。
+     *  POTR_TYPE_UNICAST_RAW_GROUP の自局のアドレスは、bind_addrs で渡したアドレスです。渡さない経路では、
+     *  名簿 (members) の自局の固定アドレス、または範囲に含まれる自局のインターフェイスのアドレスを使います。\n
+     *  表にない通信種別 (POTR_TYPE_UNICAST_RAW_GROUP を除く RAW 系、POTR_TYPE_UNICAST_BIDIR、POTR_TYPE_UNICAST_BIDIR_N1、POTR_TYPE_TCP、POTR_TYPE_TCP_BIDIR) の bind は、@ref potr_type の説明と設定ファイルの項目の説明に従います。
      *
-     *  POTR_ROLE_RECEIVER の場合、内部で受信スレッドを起動します。
+     *  POTR_ROLE_RECEIVER と POTR_ROLE_MEMBER の場合、内部で受信スレッドを起動します。
      *
      *  @par            使用例 (受信者)
         @code{.c}
@@ -306,7 +312,10 @@ extern "C"
      *                              N:1 モード: 有効なピア ID (`POTR_PEER_NA` / `POTR_PEER_ALL` 以外) を指定します。\n
      *                              N:1 モード: POTR_PEER_ALL を指定すると全接続ピアへ一斉送信します。\n
      *                              N:1 モード: POTR_PEER_NA を指定すると POTR_ERR_INVALID_ARGUMENT を返します。\n
-     *                              1:1 モードおよびその他の通信種別: POTR_PEER_NA または POTR_PEER_ALL を指定します (通常は POTR_PEER_NA を使用)。
+     *                              GROUP: 有効なピア ID を指定すると、その相手へ送信します。固定の相手には、接続の有無によらず送信します。\n
+     *                              GROUP: POTR_PEER_ALL を指定すると、固定の相手の全員と、認識済みの範囲の端局へ送信します。\n
+     *                              GROUP: POTR_PEER_NA を指定すると POTR_ERR_INVALID_ARGUMENT を返します。\n
+     *                              そのほかの通信種別: POTR_PEER_NA または POTR_PEER_ALL を指定します (通常は POTR_PEER_NA を使用)。
      *  @param[in]      data        送信するメッセージへのポインター。NULL を渡してはなりません。
      *  @param[in]      size        送信するメッセージのバイト数。1 以上、かつ global の max_message_size 以下。範囲外の場合は POTR_ERR_INVALID_ARGUMENT を返します。
      *  @param[in]      flags       送信オプション フラグ。以下のフラグを論理和で組み合わせて指定します。
@@ -328,11 +337,15 @@ extern "C"
      *  @retval         POTR_ERR_INVALID_ARGUMENT  引数または peer_id が不正です。
      *  @retval         POTR_ERR_UNSUPPORTED    片方向の受信専用サービスへ送信を要求しました。
      *  @retval         POTR_ERR_DISCONNECTED   送信先が論理 CONNECTED 前または切断中です (認証失敗の基準到達で停止したサービスを含みます)。
-     *                                          GROUP の全員送信で対象が 0 人または全員が失敗 (最初の失敗コード) の場合も返します。
+     *                                          N:1 モードと GROUP の全員送信で、対象が 0 人の場合も返します。全員への送信に
+     *                                          失敗した場合は、最初の失敗のコードを返します。\n
+     *                                          GROUP の固定の相手には未接続でも送信するため、未接続だけを理由に返しません。
+     *                                          証明書方式の GROUP では、鍵が未確立の相手への送信で返します。
      *                                          ブロッキング送信では、登録の後に、TCP のどの path にも書き込めなかった場合、
      *                                          N:1 モードと GROUP で宛先のピアへ送れる経路がない場合、送出の前に宛先のピアを
      *                                          切断した場合も返します。
-     *  @retval         POTR_ERR_PARTIAL        GROUP の全員送信で一部の相手への送信に失敗しました (results に相手ごとの結果を格納)。
+     *  @retval         POTR_ERR_PARTIAL        GROUP の全員送信、または N:1 モードの POTR_SEND_BLOCKING を指定した全員送信で、
+     *                                          一部の相手への送信に失敗しました (results に相手ごとの結果を格納)。
      *  @retval         POTR_ERR_NOT_FOUND       N:1 モードまたは GROUP で指定したピアが存在しません (解放済みの範囲の端局を含みます)。
      *  @retval         POTR_ERR_FULL            POTR_SEND_BLOCKING を指定しない送信で、送信キューにメッセージの全フラグメントを
      *                                           登録できる空きがありません。N:1 モードでは、宛先のピアがフロー制御で
@@ -351,7 +364,8 @@ extern "C"
      *  | POTR_TYPE_UNICAST     | 接続相手の dst_port 宛にユニキャスト送信   |
      *  | POTR_TYPE_MULTICAST   | multicast_group:dst_port へ送信            |
      *  | POTR_TYPE_BROADCAST   | broadcast_addr:dst_port へ送信             |
-     *  | POTR_TYPE_UNICAST_BIDIR (N:1) | peer_id で指定したピアへ送信       |
+     *  | POTR_TYPE_UNICAST_BIDIR_N1 | peer_id で指定したピアへ送信          |
+     *  | POTR_TYPE_UNICAST_RAW_GROUP | peer_id で指定した相手の port 宛にユニキャスト送信 |
      *
      *  flags に `POTR_SEND_COMPRESS` を指定した場合、内部で圧縮処理を行ってから送信します。\n
      *  圧縮後のサイズが元のサイズ以上になった場合は、自動的に非圧縮で送信します。\n

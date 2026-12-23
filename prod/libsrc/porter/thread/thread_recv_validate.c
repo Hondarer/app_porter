@@ -100,7 +100,11 @@ int thread_recv_authenticate_packet(potr_context *ctx, potr_packet *pkt, const u
             return ret;
         }
 
-        /* 認証の前にヘッダーの 96 ビット番号から完全な番号を復元し、その世代の鍵を導出する。 */
+        /*
+         * 認証の前にヘッダーの 96 ビット番号から完全な番号を復元し、その世代の鍵を導出する。
+         * 照合に合格するまで番号は偽造できるため、最大の番号と窓はここでは更新しない。更新すると、大きい番号を
+         * 書いた偽のパケットで窓が先へ進み、正しい相手のパケットを破棄し続ける。
+         */
         expected = expected_counter_for_packet(ctx, pkt);
         full_counter = potr_internal_u128_reconstruct(expected, pkt->tx_counter_high, pkt->tx_counter);
         generation = potr_internal_u128_key_generation(full_counter);
@@ -142,7 +146,11 @@ int thread_recv_authenticate_packet(potr_context *ctx, potr_packet *pkt, const u
             return POTR_ERR_PROTOCOL;
         }
 
-        /* 認証の前にヘッダーの 96 ビット番号から完全な番号を復元し、その世代の鍵を導出する。 */
+        /*
+         * 認証の前にヘッダーの 96 ビット番号から完全な番号を復元し、その世代の鍵を導出する。
+         * 照合に合格するまで番号は偽造できるため、最大の番号と窓はここでは更新しない。更新すると、大きい番号を
+         * 書いた偽のパケットで窓が先へ進み、正しい相手のパケットを破棄し続ける。
+         */
         expected = expected_counter_for_packet(ctx, pkt);
         full_counter = potr_internal_u128_reconstruct(expected, pkt->tx_counter_high, pkt->tx_counter);
         generation = potr_internal_u128_key_generation(full_counter);

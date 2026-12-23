@@ -152,7 +152,7 @@ Table: porter 共通結果コード一覧
 呼び出し側の成否判定は、コード名との比較を正とします。
 
 ```c
-int ret = potr_service_send(ctx, peer_id, data, size, 0);
+int ret = potr_service_send(ctx, peer_id, data, size, 0, NULL);
 if (ret != POTR_OK)
 {
     return ret;

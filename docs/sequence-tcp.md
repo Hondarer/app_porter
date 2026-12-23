@@ -15,7 +15,8 @@ accept 後にフィルター・先読み・解析・認証などで拒否した�
 ## TCP サービス開始 (SENDER)
 
 `potr_service_open()` を TCP SENDER として呼び出したときの内部処理です。  
-`potr_service_open()` は即座に復帰し、接続確立は connect スレッドが非同期に行います。
+`potr_service_open()` は即座に復帰し、接続確立は connect スレッドが非同期に行います。  
+`callback` は、`tcp_bidir` では必須です。`tcp` の SENDER では `NULL` を渡します。
 
 ```mermaid
 sequenceDiagram
@@ -23,7 +24,7 @@ sequenceDiagram
     participant APP as アプリ
     participant OPEN as potr_service_open
 
-    APP->>+OPEN: potr_service_open(&global, &service, POTR_ROLE_SENDER, cb, &handle)
+    APP->>+OPEN: potr_service_open(&global, &service, POTR_ROLE_SENDER,<br>0, NULL, 0, callback, &handle, NULL)
     OPEN->>OPEN: 構成構造体の検証・セッション識別子生成
     OPEN->>OPEN: 送信キュー / ウィンドウ初期化
     OPEN->>OPEN: tcp_state_mutex / tcp_state_cv 初期化
@@ -56,7 +57,7 @@ sequenceDiagram
     participant APP as アプリ
     participant OPEN as potr_service_open
 
-    APP->>+OPEN: potr_service_open(&global, &service, POTR_ROLE_RECEIVER, callback, &handle)
+    APP->>+OPEN: potr_service_open(&global, &service, POTR_ROLE_RECEIVER,<br>0, NULL, 0, callback, &handle, NULL)
     OPEN->>OPEN: 構成構造体の検証
     OPEN->>OPEN: TCP listen ソケット作成<br>bind(dst_addr, dst_port) → listen()
 

@@ -46,7 +46,7 @@
  *    追い越されたパケットを短い時間 (@ref potr_global_config の reorder_timeout) だけ待ち、届かない通番は飛ばします。
  *    飛ばした位置で `POTR_EVENT_DISCONNECTED` と `POTR_EVENT_CONNECTED` を通知し、続けて、届いているデータを渡します。\n
  *    受信ウィンドウによる順序整列とセッション管理は有効。\n
- *    通番は AES ノンス用にインクリメントするが、再送制御には使用しない。\n
+ *    通番は、順序の整列と欠番の検出に使い、再送制御には使いません。\n
  *    potr_service_send は常にブロッキング送信。マルチパス対応。\n
  *    PING ヘルス チェックは health_interval / health_timeout の設定に従う。
  * 
@@ -200,11 +200,11 @@ typedef struct potr_service_def
 
     /* POTR_TYPE_UNICAST */
     uint16_t
-        dst_port; /**< 宛先ポート番号。サービスの識別子。受信者の bind ポート / 送信者の送信先ポート。(全通信種別で必須) */
+        dst_port; /**< 宛先ポート番号。受信者の bind ポート / 送信者の送信先ポート。GROUP を除く通信種別で必須です。GROUP では port を使い、0 以外を指定すると POTR_ERR_INVALID_CONFIG です。 */
 
     /* 送信元ポート */
     uint16_t
-        src_port; /**< 送信者の送信元 bind ポート番号。0 = OS 自動選定。証明書方式の片方向送信者では 0 以外が必須。(そのほかは全通信種別で省略可) */
+        src_port; /**< 送信者の送信元 bind ポート番号。0 = OS 自動選定。証明書方式の片方向 UDP の送信者では 0 以外が必須で、そのほかは省略できます。GROUP では port を使い、0 以外を指定すると POTR_ERR_INVALID_CONFIG です。 */
 
     /* POTR_TYPE_MULTICAST / POTR_TYPE_MULTICAST_RAW */
     uint8_t
@@ -216,10 +216,10 @@ typedef struct potr_service_def
     char
         broadcast_addr[POTR_ADDR_SIZE]; /**< ブロードキャスト宛先アドレス。省略時は 255.255.255.255。(broadcast のみ) */
 
-    /* マルチパス対応 (src_addr は全通信種別。dst_addr は unicast と、マルチキャスト受信側の参加 NIC) */
+    /* マルチパス対応 (src_addr は GROUP を除く通信種別。dst_addr は unicast と、マルチキャスト受信側の参加 NIC。GROUP は members の addr を使う) */
     char src_addr
         [POTR_MAX_PATH]
-        [POTR_ADDR_SIZE]; /**< 送信元アドレス [0]=src_addr1 〜 [7]=src_addr8。送信者は bind / 送信インターフェイス、受信者は送信元フィルター (全通信種別)。マルチキャストの送信者はグループ参加と IP_MULTICAST_IF、受信者は許可する送信元と NACK などの返送先。受信者は dst_addr を省略した経路の参加 NIC にも使う。 */
+        [POTR_ADDR_SIZE]; /**< 送信元アドレス [0]=src_addr1 〜 [7]=src_addr8。送信者は bind / 送信インターフェイス、受信者は送信元フィルター (GROUP を除く通信種別)。マルチキャストの送信者はグループ参加と IP_MULTICAST_IF、受信者は許可する送信元と NACK などの返送先。受信者は dst_addr を省略した経路の参加 NIC にも使う。 */
     char dst_addr
         [POTR_MAX_PATH]
         [POTR_ADDR_SIZE]; /**< 宛先アドレス [0]=dst_addr1 〜 [7]=dst_addr8。unicast の送信者は送信先、受信者は bind アドレス。マルチキャストの受信者はグループ参加 NIC で、省略時は同じ番号の src_addr を使う。マルチキャストの送信者は使わない。 */
@@ -253,7 +253,7 @@ typedef struct potr_service_def
     potr_time_setting reconnect_interval; /**< SENDER 自動再接続間隔です。DISABLED は自動再接続なしです。 */
     potr_time_setting connect_timeout;    /**< SENDER TCP 接続タイムアウトです。OS_DEFAULT は OS 既定動作です。 */
 
-    /* フロー制御 (0 = グローバル値を使用。RAW 系の通信種別では無視) */
+    /* フロー制御 (0 = グローバル値を使用。RAW 系の通信種別では値域だけを検査し、フロー制御には使わない) */
     uint32_t
         flow_control_capacity; /**< 通知キューの容量 [byte]。受信側が使用します。0 = グローバル値を使用。POTR_FLOW_CONTROL_DISABLED = このサービスではフロー制御を無効にします。 */
     uint32_t
@@ -480,12 +480,15 @@ typedef struct potr_peer_info
  */
 #define POTR_PEER_NA \
     ((potr_peer_id)0U) /**< ピア ID 未割当を示す予約値。
-                                                *   1:1 モードのコールバックで渡される (ピアの概念がない)。
-                                                *   `potr_service_send()` に N:1 モードで指定した場合はエラーを返します。 */
+                                                *   N:1 モードと GROUP を除く通信種別のコールバックで渡されます (ピアの概念がない)。
+                                                *   `potr_service_send()` に N:1 モードまたは GROUP で指定した場合は、
+                                                *   POTR_ERR_INVALID_ARGUMENT を返します。 */
 #define POTR_PEER_ALL \
     ((potr_peer_id)UINT64_MAX) /**< 全接続ピアへの一斉送信を指示する予約ピア ID。
-                                                *   N:1 モードでは全アクティブ ピアへユニキャスト送信します。
-                                                *   1:1 モードでは唯一のピアへの送信として動作します。 */
+                                                *   N:1 モードでは、接続中のすべてのピアへユニキャスト送信します。
+                                                *   GROUP では、固定の相手には接続の有無によらず、範囲の端局には認識済みの
+                                                *   相手だけに、ユニキャスト送信します。
+                                                *   そのほかの通信種別では、POTR_PEER_NA と同じ動作です。 */
 
 /** @} */
 
@@ -548,8 +551,9 @@ static_assert(sizeof(potr_event) == sizeof(int), "potr_event must be int-sized")
  *  通知領域の確保失敗時は通常操作を停止し、登録済み通知の後に POTR_EVENT_ERROR を一度通知します。
  *
  *  @param[in]      service_id  サービスの ID。
- *  @param[in]      peer_id     ピア識別子。N:1 モード時は接続ピアの ID (`POTR_PEER_NA` / `POTR_PEER_ALL` 以外)。\n
- *                              1:1 モード、その他の通信種別、および POTR_EVENT_ERROR では POTR_PEER_NA。
+ *  @param[in]      peer_id     ピア識別子。N:1 モードと GROUP では、通知の対象のピアの ID
+ *                              (`POTR_PEER_NA` / `POTR_PEER_ALL` 以外)。\n
+ *                              そのほかの通信種別、および POTR_EVENT_ERROR では POTR_PEER_NA。
  *  @param[in]      event       イベント種別 (potr_event)。
  *  @param[in]      data        `POTR_EVENT_DATA` 時は受信データ、`POTR_EVENT_PATH_*` 時は
  *                              path 論理接続状態配列 (`const int[POTR_MAX_PATH]`) を指します。

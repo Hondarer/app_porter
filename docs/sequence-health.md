@@ -15,7 +15,7 @@ TCP の受信状態が変化した場合は、定周期 health が稼働して�
 
 ## ヘルス チェック (正常疎通)
 
-ヘルス チェックが有効な場合の PING 送信です。片方向 type 1-6 は open 直後の即時 PING を行わず、経路ごとに「最後の `PING` または有効 `DATA` 送信」から `health_interval` 経過したときに PING を送信します (待機グループの経路にも DATA が流れない間に PING が送出されます)。双方向 UDP では定周期 PING と、`path_ping_state[]` 変化時の割り込み PING を送出します。双方向 UDP はこの PING 往復で `CONNECTED` するため、実効 `health_interval = 0` のままでは接続確立しません。
+ヘルス チェックが有効な場合の PING 送信です。片方向 type 1-6 は open 直後の即時 PING を行わず、経路ごとに、最後の `PING` の送信から `health_interval` 経過したときに PING を送信します。RAW の 3 種 (type 1-3) だけは有効な `DATA` の送信も基準に含め、DATA の送信中は PING を送信しません。双方向 UDP では定周期 PING と、`path_ping_state[]` 変化時の割り込み PING を送出します。双方向 UDP はこの PING 往復で `CONNECTED` するため、実効 `health_interval = 0` のままでは接続確立しません。
 
 ```mermaid
 sequenceDiagram

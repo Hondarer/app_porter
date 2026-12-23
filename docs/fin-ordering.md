@@ -197,5 +197,5 @@ Table: FIN 順序制御の実装ファイルと役割
 | `prod/libsrc/porter/thread/thread_recv_fin.c` | UDP/TCP 共通の pending FIN 判定、切断発火、TCP の `FIN_ACK` 送受信 |
 | `prod/libsrc/porter/thread/potr_recv_thread.c` | 受信ループからの FIN 判定と発火の呼び出し、必要なロックの保持 |
 | `prod/libsrc/porter/protocol/packet.c` | `potr_internal_packet_build_fin()` / `potr_internal_packet_build_fin_ack()` |
-| `prod/libsrc/porter/protocol/config_load_global.c` | `tcp_close_timeout` の読込 |
+| `prod/libsrc/porter/protocol/config_decode.c` | 設定ファイルの `tcp_close_timeout` の読み込み (項目の定義は `config_schema.c`) |
 | `prod/include_internal/porter/potr_context.h` | close wait 状態、`pending_fin` / `fin_target_seq` などの保持 |

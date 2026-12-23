@@ -12,7 +12,7 @@ sequenceDiagram
     participant APP as アプリ
     participant OPEN as potr_service_open
 
-    APP->>+OPEN: potr_service_open(&global, &service,<br>POTR_ROLE_SENDER, NULL, &handle)
+    APP->>+OPEN: potr_service_open(&global, &service,<br>POTR_ROLE_SENDER, 0, NULL, 0, NULL, &handle, NULL)
 
     OPEN->>OPEN: 構成構造体の検証
     OPEN->>OPEN: セッション識別子生成<br>(session_id + 現在時刻)
@@ -46,7 +46,7 @@ sequenceDiagram
     participant APP as アプリ
     participant OPEN as potr_service_open
 
-    APP->>+OPEN: potr_service_open(&global, &service,<br>POTR_ROLE_RECEIVER, callback, &handle)
+    APP->>+OPEN: potr_service_open(&global, &service,<br>POTR_ROLE_RECEIVER, 0, NULL, 0, callback, &handle, NULL)
 
     OPEN->>OPEN: 構成構造体の検証
     OPEN->>OPEN: UDP ソケット作成・bind<br>(dst_addr, dst_port)

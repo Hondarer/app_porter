@@ -69,7 +69,7 @@
 #define POTR_FLAG_FIN_ACK \
     0x0080U /**< FIN 処理完了応答パケットであることを示すフラグ。ack_num に完了した fin_target_seq を格納します。 */
 #define POTR_FLAG_REPORT \
-    0x0100U /**< 受信報告パケット。受信者自身のセッション識別子を使い、seq_num は送出上限の有無 (1 = ack_num に送出上限がある、0 = ない)、ack_num は送出上限 (seq_num が 0 の場合は 0)。ペイロードは POTR_MAX_PATH バイトの経路受信状態 (POTR_PING_STATE_*)。暗号化有効時は PING と同じ方式で保護します。 */
+    0x0100U /**< 受信報告パケット。受信者自身のセッション識別子を使い、seq_num は許可数の上限 (1 以上 = ack_num に送出上限がある、0 = ない)、ack_num は送出上限 (seq_num が 0 の場合は 0)。ペイロードは POTR_MAX_PATH バイトの経路受信状態 (POTR_PING_STATE_*)。暗号化有効時は PING と同じ方式で保護します。 */
 #define POTR_FLAG_HANDSHAKE \
     0x0200U /**< 相互認証と鍵確立のための TLS / DTLS ハンドシェイクのバイト列をペイロードに格納するパケット。封緘は鍵なしの平文です。 */
 #define POTR_FLAG_KEY \
@@ -236,7 +236,8 @@ static_assert(sizeof(potr_ping_state) == sizeof(int), "potr_ping_state must be i
  *  対象は UNICAST / MULTICAST / BROADCAST / UNICAST_BIDIR / UNICAST_BIDIR_N1 / TCP / TCP_BIDIR です。\n
  *  OS の受信バッファーに基づく送出上限は、UNICAST / MULTICAST / BROADCAST / UNICAST_BIDIR / UNICAST_BIDIR_N1 の
  *  受信側で、容量の設定によらず働きます。
- *  RAW 系の通信種別では、フロー制御の設定を無視します。
+ *  RAW 系の通信種別では、フロー制御を行いません。グローバル設定の値と、サービス定義の構造体に直接指定した値は使いません。
+ *  設定ファイルのサービスの項目にフロー制御の設定を書くと、設定エラーになります。
  */
 
 /**

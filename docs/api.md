@@ -9,7 +9,7 @@
 - `potr_service_send()` は `potr_service_send(handle, peer_id, data, size, flags, results)` の形です。`results` は相手ごとの結果を受け取る構造体で、不要な場合は `NULL` です
 - 1:1 モードおよび `unicast` / `multicast` / `broadcast` では `peer_id` に `POTR_PEER_NA` を使用します。片方向の 7 種は `POTR_PEER_NA` と `POTR_PEER_ALL` だけを受け付け、それ以外は `POTR_ERR_INVALID_ARGUMENT` です
 - `unicast_bidir` の N:1 モードでは、受信コールバックで渡された `peer_id` を `potr_service_send()` に指定して返信できます。`POTR_PEER_NA` は `POTR_ERR_INVALID_ARGUMENT` です
-- `POTR_PEER_ALL` を指定すると、N:1 モードでは全接続ピア宛の一斉送信になります
+- `POTR_PEER_ALL` を指定すると、N:1 モードでは全接続ピア宛の一斉送信になります。GROUP (`unicast_raw_group`) では、固定の相手の全員 (起動、受信、接続の有無によらない) と、認識済みの範囲の端局への送信になります
 - `potr_peer_disconnect()` は、`unicast_bidir` の N:1 モードだけで使えます。相手との接続をいったん切る操作で、特定の相手からの接続を拒み続ける API はありません。`unicast_raw_group` は相手を待たずに送り続ける種別で接続の概念がないため、`POTR_ERR_UNSUPPORTED` を返し、相手の状態は変わりません
 - `unicast_raw_group` の `POTR_EVENT_CONNECTED` / `POTR_EVENT_DISCONNECTED` は、その相手からの受信の状態だけを表し、送信の可否を表しません。切断の通知の後も、固定の相手への送信は続けられます。証明書方式で相手から FIN を受けた後だけは、鍵を確立し直すまで `POTR_ERR_DISCONNECTED` です
 - 役割は `POTR_ROLE_SENDER` (1)、`POTR_ROLE_RECEIVER` (2)、`POTR_ROLE_MEMBER` (3、参加者) です。GROUP (`unicast_raw_group`) では `POTR_ROLE_MEMBER` を指定します。GROUP 以外の種別で `POTR_ROLE_MEMBER`、または 0 以外の `member_id` を指定すると、`POTR_ERR_INVALID_ARGUMENT` になります
@@ -27,7 +27,7 @@ Table: PATH イベント時のコールバック引数の意味
 
 | 引数 | 意味 |
 |---|---|
-| `peer_id` | N:1 モードでは対象 peer の ID。1:1 モードでは `POTR_PEER_NA` |
+| `peer_id` | N:1 モードと GROUP (`unicast_raw_group`) では対象 peer の ID。そのほかの通信種別では `POTR_PEER_NA` |
 | `data` | `const int[POTR_MAX_PATH]` の path 論理接続状態スナップショット |
 | `size` | 状態が変化した path index |
 
@@ -52,27 +52,27 @@ Table: potr_service_send の戻り値一覧
 | 戻り値 | 意味 |
 |---|---|
 | `POTR_OK` | 送信キューへの追加成功 |
-| `POTR_ERR_INVALID_ARGUMENT` | ハンドル、データ、サイズ、`peer_id`、または `results` が不正。N:1 モードの `POTR_PEER_NA`、片方向で `POTR_PEER_NA` と `POTR_PEER_ALL` 以外の `peer_id`、`capacity` が 1 以上で `items` が `NULL` の `results` が該当 |
-| `POTR_ERR_DISCONNECTED` | 論理 CONNECTED 前または切断中。`unicast_bidir`、`unicast_bidir_n1` の未接続 peer、`POTR_PEER_ALL` で接続済み peer 0 件、`tcp` / `tcp_bidir` の CONNECTED 前または全 path 切断中が該当。ブロッキング送信では、登録の後に、`tcp` / `tcp_bidir` のどの path にも書き込めなかった場合、`unicast_bidir`、`unicast_bidir_n1`、`unicast_raw_group` で宛先へ送れる経路がない場合、送出の前に宛先の peer を切断した場合も該当 |
-| `POTR_ERR_NOT_FOUND` | N:1 モードで指定した peer が存在しない |
+| `POTR_ERR_INVALID_ARGUMENT` | ハンドル、データ、サイズ、`peer_id`、または `results` が不正。N:1 モードと GROUP の `POTR_PEER_NA`、片方向で `POTR_PEER_NA` と `POTR_PEER_ALL` 以外の `peer_id`、`capacity` が 1 以上で `items` が `NULL` の `results` が該当 |
+| `POTR_ERR_DISCONNECTED` | 論理 CONNECTED 前または切断中。`unicast_bidir`、`unicast_bidir_n1` の未接続 peer、N:1 モードの `POTR_PEER_ALL` で接続済み peer 0 件、GROUP の `POTR_PEER_ALL` で対象の相手 0 件、証明書方式の GROUP で鍵が未確立の相手、`tcp` / `tcp_bidir` の CONNECTED 前または全 path 切断中が該当。ブロッキング送信では、登録の後に、`tcp` / `tcp_bidir` のどの path にも書き込めなかった場合、`unicast_bidir`、`unicast_bidir_n1`、`unicast_raw_group` で宛先へ送れる経路がない場合、送出の前に宛先の peer を切断した場合も該当 |
+| `POTR_ERR_NOT_FOUND` | N:1 モードまたは GROUP で指定した peer が存在しない。GROUP では、割り当てていない `peer_id` と、解放した範囲の端局の `peer_id` が該当 |
 | `POTR_ERR_FULL` | `POTR_SEND_BLOCKING` を指定しない送信で、送信キューにメッセージの全断片を登録できる空きがない。N:1 モードでは、宛先の peer がフロー制御で抑制中 (抑制の要求を受けている、または受けた送出上限に達している) の場合も該当 |
 | `POTR_ERR_OUT_OF_MEMORY` | `POTR_PEER_ALL` の送信先一覧・圧縮・抑制中の peer 宛ての保留に使う一時領域の確保失敗、または通知継続不能 |
 | `POTR_ERR_INVALID_HANDLE` | ハンドルが未登録または終了済み |
 | `POTR_ERR_UNSUPPORTED` | 片方向の受信専用サービスに送信を要求した |
 | `POTR_ERR_CANCELED` | サービスの終了処理による送信中止 |
-| `POTR_ERR_PARTIAL` | 待ち合わせを指定した全員送信で、一部の相手への送信に成功し、一部の相手への送信に失敗した |
+| `POTR_ERR_PARTIAL` | N:1 モードの待ち合わせを指定した全員送信、または GROUP の全員送信で、一部の相手への送信に成功し、一部の相手への送信に失敗した |
 | `POTR_ERR_UNKNOWN` | 圧縮など分類不能な内部処理の失敗 |
 
 `POTR_ERR_FULL` を返した場合、そのメッセージは 1 つも登録されていません。  
 1 件のメッセージが複数の断片になる場合も、一部の断片だけが登録されることはありません。`POTR_PEER_ALL` の待ち合わせなしの送信は、全 peer の分を登録できなければ、どの peer 宛も登録しません。記録する相手ごとの結果は、全体の結果と同じコードです。  
-待ち合わせを指定した N:1 の `POTR_PEER_ALL` は、1 人の失敗の後も残りの相手へ送信を続けます。全員が成功した場合は `POTR_OK`、一部だけ成功した場合は `POTR_ERR_PARTIAL`、全員が失敗した場合は最初の失敗コードを返します。接続中の相手が 0 人の場合は `POTR_ERR_DISCONNECTED` です。RAW 系は、`flags` の指定によらず常に待ち合わせ送信です。
+待ち合わせを指定した N:1 の `POTR_PEER_ALL` と、GROUP の `POTR_PEER_ALL` は、1 人の失敗の後も残りの相手へ送信を続けます。全員が成功した場合は `POTR_OK`、一部だけ成功した場合は `POTR_ERR_PARTIAL`、全員が失敗した場合は最初の失敗コードを返します。対象の相手が 0 人の場合は `POTR_ERR_DISCONNECTED` です。RAW 系は、`flags` の指定によらず常に待ち合わせ送信です。
 
-`results` が `NULL` の場合、相手ごとの結果は格納しません。`NULL` でない場合、呼び出しの入口で `total` を 0 にします。片方向と、宛先が 1 つに定まる送信 (1:1) では `total` は 0 のままです。N:1 の個別送信では `total` は 1、N:1 の `POTR_PEER_ALL` では接続中の相手の数です。`items` へ書く件数は `capacity` と `total` の小さい方で、試した順に先頭から格納します。`capacity` が 0 のときは `items` を `NULL` にできます。  
+`results` が `NULL` の場合、相手ごとの結果は格納しません。`NULL` でない場合、呼び出しの入口で `total` を 0 にします。片方向と、宛先が 1 つに定まる送信 (1:1) では `total` は 0 のままです。N:1 と GROUP の個別送信では `total` は 1 です。`POTR_PEER_ALL` の `total` は、N:1 では接続中の相手の数、GROUP では固定の相手の数 (接続の有無によらず、自局を含まない) と認識済みの範囲の端局の数の合計です。証明書方式の GROUP では、接続を通知する前の範囲の端局を数えません。`items` へ書く件数は `capacity` と `total` の小さい方で、試した順に先頭から格納します。`capacity` が 0 のときは `items` を `NULL` にできます。  
 利用側は、間隔をおいて再試行するか、メッセージを破棄するかを決めます。断片の数が `send_queue_depth` を超えるメッセージは、`POTR_SEND_BLOCKING` を指定しない送信では常に `POTR_ERR_FULL` になります。  
 `POTR_SEND_BLOCKING` を指定した送信は、空きができるまで待って登録し、送出の完了まで待ちます。N:1 モードで宛先の peer がフロー制御で抑制中の場合は、抑制の解除 (送出上限の更新または破棄を含む) またはピアの切断まで待ちます。  
 OS の受信バッファーに基づく送出上限は、容量 (`flow_control_capacity`) を設定していない構成でも既定で働きます。このため、N:1 モードのサーバーが 1 つの peer へ連続して送信すると、容量を設定していない構成でも、その peer から受けた送出上限に達して、`POTR_SEND_BLOCKING` を指定しない送信が `POTR_ERR_FULL` を返すことがあります。
 
-`POTR_ERR_DISCONNECTED` は「送信先が論理的に CONNECTED していない」ことを示します。  
+`POTR_ERR_DISCONNECTED` は「送信先が論理的に CONNECTED していない」ことを示します。GROUP の固定の相手には未接続でも送信するため、未接続だけを理由に返しません。  
 双方向通信 (`unicast_bidir`、`unicast_bidir_n1`) と TCP (`tcp`、`tcp_bidir`) では、全グループ不達は全経路の切断と同じ論理切断として扱い、`potr_service_send()` は `POTR_ERR_DISCONNECTED` を返します。  
 片方向 (`unicast`、RAW モード) と一対多 (`multicast`、`broadcast`) では、全グループ不達の場合でも `potr_service_send()` は `POTR_ERR_DISCONNECTED` を返さず成功し、全グループの全経路へ送信します。一部の受信者の停止が他の受信者への送信を止めないようにするためです。
 

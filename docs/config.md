@@ -206,7 +206,7 @@ Table: 通信種別ごとの実効並べ替えタイムアウト
 通知キューの占有量に基づくフロー制御は、受信側の構成で `flow_control_capacity` を指定した場合に働きます。  
 これとは別に、`unicast`、`multicast`、`broadcast`、`unicast_bidir`、`unicast_bidir_n1` の受信側は、容量の指定によらず、OS の受信バッファーに基づく送出上限を送信側へ知らせます (既定で有効)。後述の「OS の受信バッファーに基づく送出上限」を参照してください。  
 送信側は、自身の設定によらず、受けた抑制の要求と送出上限に常に従います。  
-RAW モード (`unicast_raw` / `multicast_raw` / `broadcast_raw`) は、フロー制御の設定を無視します。
+RAW モード (`unicast_raw` / `multicast_raw` / `broadcast_raw` / `unicast_raw_group`) は、フロー制御を行いません。`global` に書いた値は使いません。サービスの項目に書くと、種別に合わない項目として設定エラーになります。構造体に直接指定したサービスの値は、値域だけを検査し、使いません。
 
 Table: フロー制御の設定を使う側
 
@@ -446,10 +446,10 @@ Table: 監視する数の例
 
 | 受信者の OS の受信バッファー | 許可数の上限 | 予算 5% に収まる数 | 監視する数 (既定の下限 4 台を適用) |
 |---|---|---|---|
-| 要求しない Linux (212,992 byte) | 41 | 1 | 4 (候補が 4 台未満の場合は、全員) |
-| 既定の要求後、`net.core.rmem_max` が既定の Linux (425,984 byte) | 83 | 2 | 4 (候補が 4 台未満の場合は、全員) |
-| 1 MiB | 206 | 5 | 5 |
-| 4 MiB | 826 | 20 | 20 |
+| 要求しない Linux (212,992 byte) | 42 | 1 | 4 (候補が 4 台未満の場合は、全員) |
+| 既定の要求後、`net.core.rmem_max` が既定の Linux (425,984 byte) | 84 | 2 | 4 (候補が 4 台未満の場合は、全員) |
+| 1 MiB | 208 | 5 | 5 |
+| 4 MiB | 834 | 20 | 20 |
 
 - `flow_control_monitored_receiver_count` は監視する数の下限です。既定値は 4 台です。受信者が 4 台以下の構成では、OS の受信バッファーの大きさによらず、全員を監視します。`0` は下限を指定しないことです。予算の条件を満たす数が、そのまま監視する数になります。
 - 予算だけで決めると、受信バッファーの幅が小さい場合に、監視する数が 1 台か 2 台になり、監視対象でない受信者が、あふれによる欠落から回復できずに、切断になることがあります。受信者が多い構成では、予算による数が下限を上回る場合に、予算による数になります。
@@ -465,6 +465,7 @@ Table: 通信モデル別のヘルス チェック動作
 | 通信モデル / 種別 | PING 送信 | タイムアウト監視 |
 |---|---|---|
 | 一方向 UDP (`unicast` / `multicast` / `broadcast` / `*_raw`) | SENDER は open 直後の即時 PING を送信せず、`health_interval` ごとに PING を送信します。RAW モードだけは、有効 `DATA` の送信中は PING を送信しません。RECEIVER は返信しません。 | RECEIVER が有効な `PING` / `DATA` の最終受信時刻を監視 |
+| GROUP (`unicast_raw_group`) | 各局が、サービスを開いた直後と、以後は `health_interval` ごとに、固定の相手と認識済みの範囲の端局へ送信します。`DATA` の送信中も送信します。受信した局は返信しません。 | 各局が、相手ごとに有効な `PING` / `DATA` の最終受信時刻を監視 |
 | 双方向 UDP (`unicast_bidir` / `unicast_bidir_n1`) | 各エンドポイント / 各ピアが周期送信し、要求には即応答します。 | 各エンドポイント / 各ピアが最終受信時刻を監視 |
 | TCP (`tcp`) | 接続直後に bootstrap PING を送信します。正の `health_interval` のときだけ SENDER が周期送信し、RECEIVER が応答します。 | 正の `health_interval` のときだけ SENDER は PING 応答待機、RECEIVER は PING 要求到着を監視 |
 | 双方向 TCP (`tcp_bidir`) | 接続直後に両端が bootstrap PING を送信します。正の `health_interval` のときだけ両端が周期送信し、要求には即応答します。 | 正の `health_interval` のときだけ両端が PING 応答待機と PING 要求到着を監視 |
@@ -490,17 +491,19 @@ Table: ヘルス チェック設定値とその効果
 
 `services` のキーには、十進文字列のサービス ID を指定します。
 
-### 全通信種別で共通のフィールド
+### 複数の通信種別で共通のフィールド
 
-Table: 全通信種別共通のサービス設定項目
+項目ごとに使える通信種別は、「通信種別と項目の対応」を参照してください。GROUP (`unicast_raw_group`) では、`dst_port`、`src_port`、`src_addrN`、`dst_addrN` の代わりに `port` と `members` を使います。
+
+Table: 複数の通信種別で共通のサービス設定項目
 
 | キー | 型 | 必須 | 説明 |
 |---|---|---|---|
-| `type` | 文字列 | 必須 | `unicast` / `multicast` / `broadcast` / `unicast_raw` / `multicast_raw` / `broadcast_raw` / `unicast_bidir` / `unicast_bidir_n1` / `tcp` / `tcp_bidir` |
-| `dst_port` | uint16 | 必須 | 宛先ポート番号。サービス ID とは独立して指定します。 |
+| `type` | 文字列 | 必須 | `unicast` / `multicast` / `broadcast` / `unicast_raw` / `multicast_raw` / `broadcast_raw` / `unicast_bidir` / `unicast_bidir_n1` / `tcp` / `tcp_bidir` / `unicast_raw_group` |
+| `dst_port` | uint16 | GROUP を除き必須 | 宛先ポート番号。サービス ID とは独立して指定します。GROUP では指定できません (`port` を使います)。 |
 | `src_addr1` 〜 `src_addr8` | 文字列 | 条件付き | 通常は送信元 bind アドレスまたは受信側の送信元 IP フィルター。マルチキャストでは、送信側のグループ参加 NIC と `IP_MULTICAST_IF`、受信側の許可する送信元と NACK などの返送先。受信側は `dst_addrN` を省略した経路の参加 NIC にも使う。`unicast_bidir` では SENDER・RECEIVER ともに省略可能 (各役割の省略時動作は後述) |
 | `dst_addr1` 〜 `dst_addr8` | 文字列 | 条件付き | unicast では送信先または受信側の bind アドレス。マルチキャストの受信側ではグループ参加に使う NIC。省略時は同じ番号の `src_addr` を使う。マルチキャストの送信側では使わない |
-| `src_port` | uint16 | 省略可 | 送信者の送信元 bind ポート (0 = OS が自動選定)。証明書方式 (`auth = "cert"`) の片方向通信 (`unicast` / `multicast` / `broadcast` と各 RAW モード) の送信者では 0 以外の指定が必須 |
+| `src_port` | uint16 | 省略可 | 送信者の送信元 bind ポート (0 = OS が自動選定)。GROUP では指定できません。証明書方式 (`auth = "cert"`) の片方向通信 (`unicast` / `multicast` / `broadcast` と各 RAW モード) の送信者では 0 以外の指定が必須 |
 | `path_group1` 〜 `path_group8` | uint8 | 省略可 | 各経路の優先グループ番号 (1〜4、既定値 `1`)。番号が小さいほど優先度が高い。範囲外の値は設定エラー |
 | `group_failback` | 時間幅文字列 | 省略可 | `inherit` | 上位グループの回復を判定するまでの正の有限時間。`inherit` は実効 `health_timeout` と同じ値を使用します。`0s` は拒否します |
 | `health_interval` | 時間幅文字列 | 省略可 | `inherit` | グローバルの `udp_health_interval` または `tcp_health_interval` をサービス単位でオーバーライドします。正の有限値、`inherit`、`disabled` を指定できます。GROUP では実効値が正の時間幅であることが必要です |
@@ -511,13 +514,14 @@ Table: 全通信種別共通のサービス設定項目
 
 ### 通信種別と項目の対応
 
-全種別で指定できる項目は、`type`、`dst_port`、`src_port`、`pack_wait`、`health_interval`、`health_timeout`、`auth`、`encrypt_key`、証明書の 6 項目です。それ以外の項目を `-` の通信種別へ記載すると設定エラー (`POTR_CONFIG_ISSUE_NOT_APPLICABLE` / `POTR_ERR_INVALID_CONFIG`) になります。
+全種別で指定できる項目は、`type`、`pack_wait`、`health_interval`、`health_timeout`、`auth`、`encrypt_key`、証明書の 6 項目です。それ以外の項目を `-` の通信種別へ記載すると設定エラー (`POTR_CONFIG_ISSUE_NOT_APPLICABLE` / `POTR_ERR_INVALID_CONFIG`) になります。
 
 Table: 通信種別ごとに使えるサービスの項目
 
 | キー | unicast | unicast_raw | multicast | multicast_raw | broadcast | broadcast_raw | unicast_bidir | unicast_bidir_n1 | tcp | tcp_bidir | unicast_raw_group |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | `port`、`members` | - | - | - | - | - | - | - | - | - | - | 可 |
+| `dst_port`、`src_port` | 可 | 可 | 可 | 可 | 可 | 可 | 可 | 可 | 可 | 可 | - |
 | `src_addrN` | 可 | 可 | 可 | 可 | 可 | 可 | 可 | - | 可 | 可 | - |
 | `dst_addrN` | 可 | 可 | 可 | 可 | - | - | 可 | 可 | 可 | 可 | - |
 | `multicast_group`、`ttl` | - | - | 可 | 可 | - | - | - | - | - | - | - |
@@ -541,7 +545,7 @@ Table: 通信種別ごとに使えるサービスの項目
 
 `unicast_raw_group` のサイジング (`max_peers`、再送攻撃の検出の窓の許容逆転時間、認証失敗の停止基準と名簿の範囲の関係) は、[サイジングと設計パラメーター](sizing.md) を参照してください。
 
-GROUP のサービスは、共通ポート `port` を 1 から 65535 で必須とします。UDP は送信元と宛先にこの番号を使い、TCP はこの番号で待ち受けます。`dst_port` または `src_port` が 0 でない場合は、種別に合わない項目 (`NOT_APPLICABLE`) です。`port` が 0 の場合は必須項目の不足 (`MISSING`) です。
+GROUP のサービスは、共通ポート `port` を 1 から 65535 で必須とします。UDP は送信元と宛先にこの番号を使い、TCP はこの番号で待ち受けます。設定ファイルに `dst_port` または `src_port` を書いた場合 (0 を含みます) と、構造体の直接指定で 0 以外を渡した場合は、種別に合わない項目 (`NOT_APPLICABLE`) です。`port` は、設定ファイルで省略した場合と、構造体の直接指定で 0 の場合に必須項目の不足 (`MISSING`)、設定ファイルに 0 を書いた場合に値域の誤り (`OUT_OF_RANGE`) です。
 
 `members` は、メンバー ID をキーとするオブジェクトです。キーは 1 以上 4294967295 以下の、先頭に 0 を付けない十進数です。値はオブジェクトで、経路ごとの固定 IPv4 アドレスまたは CIDR を `addr1` から `addr8` に書きます。範囲全体に 1 つの ID を割り当てます。証明書方式で期待する証明書名 (SAN の DNS 名または URI) は、任意の `cert_name` です。指定したメンバーは、`ca_file` による検証と `pinned_certs` との一致のどちらを満たした場合も、証明書の名前が `cert_name` と一致しなければ拒否します。省略したメンバーは、`ca_file` による検証ではサービスの `peer_names` で照合し、`pinned_certs` に一致した場合は名前を照合せずに受理します。このため、`pinned_certs` を使って `cert_name` を省略すると、登録済みの相手どうしは区別されません。登録済みの証明書を持つ相手は、どのメンバーとしても受理されます。メンバーと証明書を対応付けるには、`cert_name` を指定してください。マルチキャストとブロードキャストでも、共通宛先に加えて同じ書式の名簿が必要です。同じ経路上で 2 メンバーのアドレスや範囲が重なっても、そのことだけでは設定を拒否しません。
 
@@ -564,6 +568,9 @@ Table: GROUP の名簿が設定エラーになる条件
 | 名簿が空 | 値の誤り (`INVALID_VALUE`) |
 | キーが 1 以上の十進数でない、先頭に 0 がある、値がオブジェクトでない、未知のキー、アドレスが文字列でない、空文字列、解釈できないアドレス、`cert_name` が空または文字列でない | 値の誤り (`INVALID_VALUE`)。メンバー項目が不正 |
 | メンバー ID が 0、ID が重複、経路のアドレスが 1 つもない、空の `cert_name` | 値の誤り (`INVALID_VALUE`)。名簿が不正 |
+| 固定のメンバーが 1 つもない (範囲のメンバーだけの名簿) | 値の誤り (`INVALID_VALUE`)。名簿が不正。範囲の端局どうしは通信できないため |
+| 固定の相手の数が `max_peers` を超える (数え方は上記のとおり) | 値の誤り (`INVALID_VALUE`)。名簿が不正 |
+| `encrypt_key` を指定し、名簿から求めた局の数が 65,536 を超える | 値域の誤り (`OUT_OF_RANGE`)。局の数は、固定のメンバーの数と、範囲のメンバーに含まれるアドレスの数 (複数の経路に範囲を書いたメンバーは、経路ごとの数の最大値) の合計 |
 | 同じ経路のアドレスや範囲が重なる | 設定エラーにしない |
 
 `health_interval` と `health_timeout` の実効値が正の時間幅でない場合と、`health_timeout` が `health_interval` 以下の場合の扱いは、「health_interval と health_timeout の関係」のとおりです。
@@ -614,7 +621,7 @@ Table: 通常モードと RAW モードの機能比較
 | 再送制御 | NACK ベース再送あり | 再送なし |
 | ギャップ検出時 | NACK を返送して欠落パケットを待機 | `reorder_timeout` (省略時は 10 ミリ秒) だけ待ち、届かない通番を飛ばす。欠落の位置で `POTR_EVENT_DISCONNECTED` と `POTR_EVENT_CONNECTED` を発行し、届いているデータを渡す |
 | `potr_service_send` の動作 | `flags` 引数に従う (非ブロッキング / ブロッキング) | 常にブロッキング送信 (`POTR_SEND_BLOCKING` 相当) |
-| 通番 (`seq_num`) | 再送制御・ウィンドウ管理に使用 | AES ノンス生成用のみ (再送制御には使用しない) |
+| 通番 (`seq_num`) | 再送制御・ウィンドウ管理に使用 | 受信側の順序整列と欠番の検出に使用 (再送制御には使用しない) |
 | ヘルス チェック | `health_interval` / `health_timeout` に従う | 同左 (制限なし) |
 
 RAW モードでもスライディング ウィンドウによる **順序整列** と **セッション管理** は有効です。  
@@ -1111,13 +1118,51 @@ Table: 主な設定エラーの条件一覧
 | 重複キー (`DUPLICATE_KEY`) | 同一オブジェクト内の同名キー重複 (2 つ目以降を報告。重複サービス ID は本文を検査しません) |
 | サービス ID (`INVALID_SERVICE_ID`) | 正規の符号付き 64 ビット十進表記以外 (`"010"`、`"+1"`、`" 1"`、`"-0"`、範囲外) |
 | 型の不一致 (`TYPE_MISMATCH`) | 数値項目への真偽値・小数・非整数指数表記等、文字列項目への数値等、配列項目への非配列等 |
-| 値の誤り (`INVALID_VALUE`) | 未知の `type` / `auth`、解釈できない数値文字列、空文字列、不正な IPv4 表記、経路の番号飛び・対象外キー。GROUP の名簿が空、メンバー項目が不正、メンバー ID が 0 または重複、経路アドレスがない、空の `cert_name` |
-| 値域の誤り (`OUT_OF_RANGE`) | 型・項目・待機の時間の上下限外、`4294967295`、`src_addr` 等の 63 byte 超過、`src_addr9` 等の経路番号範囲外 |
-| 対象外項目 (`NOT_APPLICABLE`) | 通信種別または認証方式 (`auth`) と合わない項目 (`ca_file` なしの `crl_file` / `peer_names`、RAW の `path_groupN >= 2`)。GROUP 以外の 10 種への `port` / `members`。GROUP で 0 でない `dst_port` / `src_port` |
-| 必須項目不足 (`MISSING`) | `type`、`dst_port`、経路ごとの必須アドレス、`multicast_group`、証明書方式の必須ファイル/`peer_names` の欠如。GROUP の `port` が 0 |
+| 値の誤り (`INVALID_VALUE`) | 未知の `type` / `auth`、解釈できない数値文字列、空文字列、不正な IPv4 表記、経路の番号飛び・対象外キー。GROUP の名簿が空、メンバー項目が不正、メンバー ID が 0 または重複、経路アドレスがない、空の `cert_name`、固定のメンバーがない、固定の相手の数が `max_peers` を超える |
+| 値域の誤り (`OUT_OF_RANGE`) | 型・項目・待機の時間の上下限外、`4294967295`、`src_addr` 等の 63 byte 超過、`src_addr9` 等の経路番号範囲外、設定ファイルの `port` が 0。`encrypt_key` を指定した GROUP で局の数が 65,536 を超えること、`encrypt_key` を指定した `unicast_bidir_n1` で `max_peers` が 65,536 以上であること |
+| 対象外項目 (`NOT_APPLICABLE`) | 通信種別または認証方式 (`auth`) と合わない項目 (`ca_file` なしの `crl_file` / `peer_names`、RAW の `path_groupN >= 2`)。GROUP 以外の 10 種への `port` / `members`。GROUP の `dst_port` / `src_port` (構造体の直接指定では 0 以外)。RAW のサービスのフロー制御の項目 (設定ファイルだけ) |
+| 必須項目不足 (`MISSING`) | `type`、`dst_port`、経路ごとの必須アドレス、`multicast_group`、証明書方式の必須ファイル/`peer_names` の欠如。GROUP の `port` と `members` の欠如 (構造体の直接指定では `port` が 0) |
 | 制約・役割依存 (`CONSTRAINT`) | `max_message_size < max_payload`、フロー制御の実効しきい値・周期・容量余裕、容量を指定した `multicast`/`broadcast` 受信側で実効 `health_interval` が正値でないこと、静的/動的 `unicast_bidir`、証明書方式片方向送信者の `src_port == 0`、UDP の証明書方式で `max_payload < 256`。GROUP で実効 `health_interval` または `health_timeout` が正の時間幅でないこと、`health_timeout` が `health_interval` 以下であること |
 | 鍵導出失敗 (`KEY_DERIVATION`) | `encrypt_key` のパスフレーズからの鍵導出失敗 (鍵領域は消去し、値自体はトレースへ出しません) |
 | 認証ファイルの読み込み | ファイルを開けない・バッファリング設定失敗・`ferror()` が真の場合は `POTR_ERR_IO`、確保失敗またはエラー キュー内の `ERR_R_MALLOC_FAILURE` は `POTR_ERR_OUT_OF_MEMORY`、PEM 形式不正・空ファイル・暗号化秘密鍵・秘密鍵不一致は `POTR_ERR_INVALID_CONFIG`、未分類の OpenSSL 内部エラーは `POTR_ERR_UNKNOWN` |
+
+## v20261201.0.0 の設定からの移行
+
+v20261201.0.0 の設定ファイルは、次の表に該当する項目を直せば、そのまま使えます。通信種別の名前と、`encrypt_key` の書式は変わりません。  
+ただし、プロトコルの版が 5 から 6 に変わったため、v20261201.0.0 の porter とは通信できません。両者は互いのパケットを破棄します。**通信するすべての局を、同じ時期に更新してください**。
+
+Table: v20261201.0.0 の設定で確かめる項目
+
+| 項目 | 変わった内容 | 直し方 |
+|---|---|---|
+| `max_payload` を省略 | 既定値が 1,400 から 1,376 バイトに変わりました | 不要 |
+| `max_payload` に `1400` を指定 | ヘッダーが 88 から 96 バイトに増え、MTU が 1,500 バイトの経路に収まる上限は 1,376 バイトです。1,400 も受け付けます。UDP では、自局の NIC の MTU に合わせて、送る大きさを自動的に小さくします | 項目を削除するか、`1376` にする |
+| `max_payload` が 65,412 以上 | 上限が 65,419 から 65,411 バイトに変わり、設定エラーになります | 65,411 以下にする |
+| 証明書方式の UDP の通信種別で、`max_payload` が 256 未満 | 設定エラーになります ([証明書方式に必要な max_payload](#証明書方式に必要な-max_payload)) | 256 以上にする。特別な理由がなければ、項目を削除して既定値を使う |
+| RAW モードで `reorder_timeout` を省略 | 欠番を待つ時間が 0 から 10 ミリ秒に変わりました ([reorder_timeout の使い所](#reorder_timeout-の使い所)) | 待たない動作が必要な場合だけ `"0s"` を指定する |
+| `max_message_size` が、受信側で送信側より小さい | 受信側は、1 パケットで届いたメッセージも、自局の `max_message_size` を超えると破棄します | 受信側の値を、送信側が送る最大の長さ以上にする |
+| `encrypt_key` を指定した `unicast_bidir_n1` で、`max_peers` が 65,536 以上 | 設定エラーになります | 65,535 以下にする |
+
+更新した設定ファイルは、`porter-config-check` で確かめてください。
+
+構造体を直接渡す場合は、公開 API の引数と構造体が変わったため、呼び出しを直して再コンパイルしてください ([公開 API 仕様](api.md))。`reorder_timeout` を 0 で初期化した場合は `"0s"` の指定と同じです。設定ファイルの省略と同じ動作にするには、`POTR_TIME_CONTROL_INHERIT` を指定します。
+
+### unicast_raw の組を unicast_raw_group にまとめる場合
+
+`unicast_raw` を含む既存の通信種別は、引き続き使えます。`unicast_raw_group` への変更は必須ではありません。  
+複数の局が、向きごとに `unicast_raw` のサービスを定義して互いに送受信している場合は、1 つの `unicast_raw_group` にまとめられます。
+
+Table: unicast_raw の設定項目と unicast_raw_group の設定項目の対応
+
+| `unicast_raw` | `unicast_raw_group` |
+|---|---|
+| 向きと相手ごとのサービス | 1 つのサービス。すべての局で同じ定義を使う |
+| `dst_port`、`src_port` | `port`。すべての局で同じ番号を使い、送信元と宛先の両方に使う |
+| `src_addrN`、`dst_addrN` | `members` の各局の `addrN` |
+| `health_interval`、`health_timeout` の `disabled` | 指定できない。両方を正の時間幅とし、`health_timeout` を `health_interval` より長くする |
+| 役割 `POTR_ROLE_SENDER`、`POTR_ROLE_RECEIVER` | `POTR_ROLE_MEMBER`。自局のメンバー ID を渡し、受信コールバックを登録する |
+
+`unicast_bidir_n1` の `potr_peer_disconnect()` による個別の切断は、`unicast_raw_group` では使えません (`POTR_ERR_UNSUPPORTED`)。個別の切断、再送、フロー制御、経路の優先グループが必要なサービスでは、いまの通信種別を使い続けてください。
 
 ## 設定の確認 (porter-config-check)
 

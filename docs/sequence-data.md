@@ -18,7 +18,7 @@ sequenceDiagram
     participant NQ as 通知キュー
     participant NT as 通知専用スレッド
 
-    SAPP->>Q: potr_service_send(handle, POTR_PEER_NA, data, size, 0)<br>→ エレメントを push して即座に復帰
+    SAPP->>Q: potr_service_send(handle, POTR_PEER_NA, data, size, 0, NULL)<br>→ エレメントを push して即座に復帰
     Q-->>SAPP: POTR_OK
 
     Note over Q, ST: 非同期に処理
@@ -56,7 +56,7 @@ sequenceDiagram
     participant ST as 送信スレッド
     participant UDP as UDP
 
-    SAPP->>+Q: potr_service_send(handle, POTR_PEER_NA, data, size, POTR_SEND_BLOCKING)
+    SAPP->>+Q: potr_service_send(handle, POTR_PEER_NA, data, size, POTR_SEND_BLOCKING, NULL)
 
     Q->>Q: (1) 登録用ロックを取得し、全エレメントを push<br>最後のエレメントの番号 (チケット) を保持
     Note over Q: 1 メッセージの断片を連続して格納する
@@ -91,7 +91,7 @@ sequenceDiagram
     participant NQ as 通知キュー
     participant NT as 通知専用スレッド
 
-    SAPP->>Q: potr_service_send(handle, POTR_PEER_NA, data, size=max_payload×3, 0)<br>1 パケットに収まらないためフラグメント化
+    SAPP->>Q: potr_service_send(handle, POTR_PEER_NA, data, size=max_payload×3, 0, NULL)<br>1 パケットに収まらないためフラグメント化
 
     Q->>Q: フラグ MORE_FRAG のエレメント push (1/3)
     Q->>Q: フラグ MORE_FRAG, CONTINUATION のエレメント push (2/3)

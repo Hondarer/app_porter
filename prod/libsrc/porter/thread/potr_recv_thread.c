@@ -473,6 +473,9 @@ static int group_peek_released_record(const potr_context *ctx, uint32_t member_i
 
 /*
  * 受信したパケットの認証を検証し、復号する。ピア、窓、記録の状態は変更しない。
+ * ヘッダーの送出番号とそこから求めた世代は、認証タグの照合に合格するまで偽造できる値である。照合の前に
+ * 最大の番号や窓へ反映すると、大きい番号を書いた偽のパケット 1 個で窓が先へ進み、正しい相手のパケットを
+ * 古いものとして破棄し続ける。このため、番号は照合に使う鍵の導出だけに使い、受信の状態は照合の後で更新する。
  * 認証タグを照合して一致しなかった場合だけ、auth_failed_out に 1 を返す。
  */
 static int group_auth_packet(potr_context *ctx, potr_packet *pkt, const uint8_t *wire_hdr,

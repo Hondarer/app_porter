@@ -262,10 +262,10 @@ sequenceDiagram
     CA->>S: 割り込み PING (client session=C_A, payload=NORMAL)
     Note over S: すでに CONNECTED のため状態は変わらない<br>(この PING が DATA より先に届いた場合は、ここで CONNECTED を通知)
 
-    APP->>S: potr_service_send(handle, 1, reply, size, 0)
+    APP->>S: potr_service_send(handle, 1, reply, size, 0, NULL)
     S->>CA: DATA (server session=S_1, seq=0)
 
-    APP->>S: potr_service_send(handle, POTR_PEER_ALL, notice, size, 0)
+    APP->>S: potr_service_send(handle, POTR_PEER_ALL, notice, size, 0, NULL)
     S->>CA: DATA (peer_id=1 向け送信)
 ```
 

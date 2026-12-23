@@ -44,9 +44,9 @@ static void on_recv(int64_t service_id, potr_peer_id peer_id,
         const int *path_states = (const int *)data;
         int path_idx = (int)size;
 
-        printf("service=%" PRId64 " peer=%u path=%d %s states={%d,%d,%d,%d,%d,%d,%d,%d}\n",
+        printf("service=%" PRId64 " peer=%" PRIu64 " path=%d %s states={%d,%d,%d,%d,%d,%d,%d,%d}\n",
                service_id,
-               (unsigned)peer_id,
+               peer_id,
                path_idx,
                (event == POTR_EVENT_PATH_CONNECTED) ? "CONNECTED" : "DISCONNECTED",
                path_states[0], path_states[1], path_states[2], path_states[3],

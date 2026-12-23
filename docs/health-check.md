@@ -1,10 +1,10 @@
 # PING ヘルス チェック設計まとめ
 
-porter フレームワークにおける potr_type ごとの PING 送出ロジック、マルチパスごとの振る舞い、タイムアウト検出方式を整理します。PONG (PING 応答) は存在しません。片方向 type 1-6 は有効な `PING` / `DATA` 受信をヘルス チェック信号として扱い、送信側は `health_interval` ごとに PING を送信します。`unicast`、`multicast`、`broadcast` は DATA の送信中も送信し、RAW の 3 種は DATA の送信中は送信しません。双方向 type 7-10 は PING 応答ベースで path logical を判定し、service / peer の `CONNECTED` はその OR で決まります。
+porter フレームワークにおける potr_type ごとの PING 送出ロジック、マルチパスごとの振る舞い、タイムアウト検出方式を整理します。PONG (PING 応答) は存在しません。片方向 type 1-6 は有効な `PING` / `DATA` 受信をヘルス チェック信号として扱い、送信側は `health_interval` ごとに PING を送信します。`unicast`、`multicast`、`broadcast` は DATA の送信中も送信し、RAW の 3 種は DATA の送信中は送信しません。`unicast_raw_group` (type 11) では、各局が相手ごとに一定の周期で PING を送り、有効な `PING` / `DATA` の受信をヘルス チェック信号として扱います。双方向 type 7-10 は PING 応答ベースで path logical を判定し、service / peer の `CONNECTED` はその OR で決まります。
 
 ## 概要
 
-ヘルス チェックは PING パケット (`POTR_FLAG_PING`) の送出、双方向系における通信経路オープン時の割り込み送出、双方向系におけるパス受信状態変化時の割り込み送出、およびタイムアウト超過時の切断検出から成ります。非 TCP は 1 サービスにつき 1 本の health スレッドを使い、type 8 はその 1 本が全 peer を順に処理します。TCP は path ごとに 1 本の tcp_health スレッドを使います。potr_type によって送出側と検出側の担当が異なります。
+ヘルス チェックは PING パケット (`POTR_FLAG_PING`) の送出、双方向系における通信経路オープン時の割り込み送出、双方向系におけるパス受信状態変化時の割り込み送出、およびタイムアウト超過時の切断検出から成ります。非 TCP は 1 サービスにつき 1 本の health スレッドを使い、type 8 と type 11 はその 1 本が全 peer を順に処理します。TCP は path ごとに 1 本の tcp_health スレッドを使います。potr_type によって送出側と検出側の担当が異なります。
 
 ## potr_type ごとの振る舞い
 
@@ -59,14 +59,14 @@ Table: PING ペイロードにおけるパス受信状態の値と定義
 | `1` | `POTR_PING_STATE_NORMAL` | 正常 (ヘルス チェック信号を継続受信中) |
 | `2` | `POTR_PING_STATE_ABNORMAL` | 異常 (PING 途絶・タイムアウト) |
 
-片方向通信 (type 1-6) では送信側が返送用 PING を持たないため、送出される PING ペイロードは全バイト `UNDEFINED` のままです。一方、受信側ローカルの `path_ping_state[]` は有効な `PING` または `DATA` を受けると `NORMAL` に更新されます。双方向通信 (type 7-10) は実際の PING 受信状態を格納します。
+片方向通信 (type 1-6) と `UNICAST_RAW_GROUP` (type 11) では受信状態を相手へ返さないため、送出される PING ペイロードは全バイト `UNDEFINED` のままです。一方、受信側ローカルの `path_ping_state[]` は有効な `PING` または `DATA` を受けると `NORMAL` に更新されます。双方向通信 (type 7-10) は実際の PING 受信状態を格納します。
 
-受信側は PING 受信時にペイロードを `remote_path_ping_state[]` に保存します。これにより双方向通信の両端が相手の往復疎通状態を把握できます。
+受信側は PING 受信時にペイロードを `remote_path_ping_state[]` に保存します (type 11 は保存しません)。これにより双方向通信の両端が相手の往復疎通状態を把握できます。
 
 `path_ping_state[]` の更新タイミングは次のとおりです。
 
 - `thread_recv_update_path_health()` (`thread/thread_recv_session.c`): 片方向 type 1-6 では有効な PING / DATA 受信時、双方向 type 7 では PING 受信時に `POTR_PING_STATE_NORMAL` に設定します。
-- `thread_recv_update_path_health()` (`thread/thread_recv_session.c`): type 8 で PING 受信時に `POTR_PING_STATE_NORMAL` に設定します。
+- `thread_recv_update_path_health()` (`thread/thread_recv_session.c`): type 8 で PING 受信時、type 11 で有効な PING / DATA 受信時に、ピアごとの状態を `POTR_PING_STATE_NORMAL` に設定します。
 - `thread_recv_health_check_service()` / `thread_recv_health_check_peers()` (`thread/thread_recv_health.c`): パス タイムアウト時に `POTR_PING_STATE_ABNORMAL` に設定します。
 - TCP PING 受信時: `POTR_PING_STATE_NORMAL` に設定します。
 - TCP PING タイムアウト時: `POTR_PING_STATE_ABNORMAL` に設定します。
@@ -116,7 +116,7 @@ TCP はコネクション確立 (accept / connect 完了) だけでは CONNECTED
 
 - CONNECTED 前: `POTR_EVENT_DATA` は発火しません。
 - CONNECTED 後: `DATA` を配送できます。
-- CONNECTED の定義: 片方向 (type 1-6) はいずれかのパスで有効な `PING` または `DATA` を受信した時点、双方向 UDP (type 7-8) は `path_ping_state[k] == POTR_PING_STATE_NORMAL` の経路について、受信 `PING` ペイロード内の `remote_path_ping_state[k]` に `POTR_PING_STATE_NORMAL` を確認した時点、または同経路に相手の有効な `DATA` が届き `remote_path_ping_state[k]` が `POTR_PING_STATE_UNDEFINED` であり `POTR_PING_STATE_NORMAL` とみなした時点、TCP (type 9-10) は bootstrap PING に対する応答 `PING` のペイロード内に `POTR_PING_STATE_NORMAL` を確認した時点
+- CONNECTED の定義: 片方向 (type 1-6) と `UNICAST_RAW_GROUP` (type 11、ピア単位) はいずれかのパスで有効な `PING` または `DATA` を受信した時点、双方向 UDP (type 7-8) は `path_ping_state[k] == POTR_PING_STATE_NORMAL` の経路について、受信 `PING` ペイロード内の `remote_path_ping_state[k]` に `POTR_PING_STATE_NORMAL` を確認した時点、または同経路に相手の有効な `DATA` が届き `remote_path_ping_state[k]` が `POTR_PING_STATE_UNDEFINED` であり `POTR_PING_STATE_NORMAL` とみなした時点、TCP (type 9-10) は bootstrap PING に対する応答 `PING` のペイロード内に `POTR_PING_STATE_NORMAL` を確認した時点
 
 ### type 1-6: UNICAST_RAW / MULTICAST_RAW / BROADCAST_RAW / UNICAST / MULTICAST / BROADCAST
 
@@ -162,12 +162,23 @@ Table: TCP / TCP_BIDIR (type 9-10) の接続状態別の実装
 | CONNECTED 解除 | path ごとの PING タイムアウトや TCP 切断で `tcp_active_paths` が減少し、全 path が失われると connect スレッドが `health_alive == 0` に戻して `POTR_EVENT_DISCONNECTED` を発火します。加えて正常 close では、recv スレッドが protocol-level `FIN` を受信して最後の DATA 配送完了後に `FIN_ACK` を返信し、その直後に `POTR_EVENT_DISCONNECTED` を発火します。以後は再び CONNECTED 前と同じ扱いになり、再接続後に `PING` 交換で CONNECTED へ復帰します。 |
 | potr_event 順序 | `POTR_EVENT_CONNECTED` 前に `POTR_EVENT_DATA` は発火しません。 |
 
+### type 11: UNICAST_RAW_GROUP
+
+Table: UNICAST_RAW_GROUP (type 11) の接続状態別の実装
+
+| 状態 | 実装 |
+|---|---|
+| CONNECTED 前 | 各局は、サービスを開いた直後から、固定の相手と認識済みの範囲の端局へ `PING` を送信します。`potr_service_send()` は、固定の相手へは未接続でも送信します。まだ認識していない範囲の端局は、送信の対象にできません。証明書方式では、鍵を確立していない相手への `PING` を送信せず、`DATA` の送信は `POTR_ERR_DISCONNECTED` を返します。 |
+| CONNECTED 後 | 対象のピアの `peer->health_alive == 1` を維持し、そのピアからの `DATA` を配送します。送信の可否は変わりません。 |
+| CONNECTED 解除 | ピア単位で、`health_timeout` 超過、`FIN` 受信、より新しいセッションの受信 (相手の再起動)、認証の失敗の基準への到達で `peer->health_alive == 0` に戻ります。固定の相手への `PING` と `DATA` の送信は続けます。証明書方式で `FIN` を受けた後だけは、鍵を確立し直すまで送信できません。認証の失敗で受信を止めた場合も送信できません (事前共有鍵方式ではサービスを開き直すまで、証明書方式では鍵を確立し直すまで)。届かない通番を飛ばした場合は、`POTR_EVENT_DISCONNECTED` に続けて `POTR_EVENT_CONNECTED` を発火します。 |
+| potr_event 順序 | 初回の有効 `DATA` を受理した場合も、先に `POTR_EVENT_CONNECTED` を発火してから `POTR_EVENT_DATA` を配送します。 |
+
 ## potr_event 順序
 
 全通信種別で、未接続中の `DATA` は最終配送段の `health_alive` または `peer->health_alive` 判定で遮断されます。
 
 - type 1-7, 9-10: `thread_recv_slot_deliver_payload_elem()` (`thread/thread_recv_slot.c`) が `health_alive == 0` の間 `DATA` を破棄します。
-- type 8: `thread_recv_slot_deliver_payload_elem()` (`thread/thread_recv_slot.c`) が `peer->health_alive == 0` の間 `DATA` を破棄します。
+- type 8, 11: `thread_recv_slot_deliver_payload_elem()` (`thread/thread_recv_slot.c`) が `peer->health_alive == 0` の間 `DATA` を破棄します。
 - したがって、アプリ コールバックとして `POTR_EVENT_CONNECTED` 前に `POTR_EVENT_DATA` は発火しません。
 
 双方向 UDP (type 7, 8) では、通信種別とサービス上書きを解決した最終的な `health_interval = 0` の場合は CONNECTED が成立しないため、`POTR_EVENT_DATA` も発火しません。
@@ -204,11 +215,18 @@ N:1 モード (UNICAST_BIDIR_N1 のサーバー側) の処理は次のとおり�
 2. ピアごとに `potr_internal_packet_build_ping()` でパケットを構築します。
 3. ピアごとに全パスへ UDP 共通送信ヘルパー (`potr_internal_udp_sendto()` / `cplat_socket_watch_sendto()`) を実行します。
 
+GROUP (UNICAST_RAW_GROUP) の処理は次のとおりです。
+
+1. サービスを開いた直後に 1 回送信し、以後は `health_interval` ごとの予定の時刻に送信します (`health_wait_group_ping_due()`)。予定の時刻は送信の完了によらず一定の間隔で進めるため、`DATA` の送信の有無で周期は変わりません。経路のタイムアウトの検出時と、証明書方式のハンドシェイクの完了時は、予定の時刻を変えずに即時に送信します。
+2. ピア テーブルから、固定の相手 (切断を通知した後を含む) と認識済みの範囲の端局を巡回します。証明書方式で鍵を確立していない相手には送信しません。
+3. ピアごとに `potr_internal_packet_build_ping()` でパケットを構築します。ペイロードは全バイトが `UNDEFINED` です。
+4. 相手のアドレスが分かっていて、自局のソケットを開いている全パスへ、相手ごとの鍵で封緘して送信します。
+
 ### PING 受信時の処理 (受信スレッド)
 
 UNICAST_BIDIR_N1 (type 8) は `thread_recv_sync_path_state()` (`thread/thread_recv_session.c`) でそのピアを alive 状態にします。ギャップがある場合は NACK を優先送出します。
 
-片方向 UDP (type 1-6) は有効な `PING` または `DATA` を受信すると最終受信時刻を更新し、タイムアウト計測をリセットします。双方向 UDP (type 7, 8) は従来どおり PING 受信時のみ更新します。
+片方向 UDP (type 1-6) は有効な `PING` または `DATA` を受信すると最終受信時刻を更新し、タイムアウト計測をリセットします。`UNICAST_RAW_GROUP` (type 11) は、ピアごとに、有効な `PING` または `DATA` の受信で最終受信時刻を更新し、`PING` に返信しません。双方向 UDP (type 7, 8) は PING 受信時のみ更新します。
 
 RAW 系 (type 1, 2, 3, 11) のギャップ検出時は NACK を送信せず、`reorder_timeout` だけ待ち、届かない通番を飛ばして `POTR_EVENT_DISCONNECTED` と `POTR_EVENT_CONNECTED` を発火します。セッションは変えません。UNICAST / MULTICAST / BROADCAST (type 4, 5, 6) のギャップ検出時は NACK を送出して再送を要求します。MULTICAST / BROADCAST では複数受信者の NACK が集中しないよう、送出タイミングに `reorder_timeout` の 100〜200% のジッタを付加します。
 
@@ -222,7 +240,7 @@ Table: 受信スレッド (`recv_thread_func()`) の待機の上限を決める�
 
 | 条件 (`recv_thread_func()` 内の適用順) | 対象となる構成 | 待機の上限 [ms] |
 | --- | --- | --- |
-| 受信期限の監視 | 受信者、または `unicast_bidir` で `health_timeout > 0` の場合 | `max(health_timeout / 3, 100)` (`health_timeout < 300` のときは `100` が下限) |
+| 受信期限の監視 | 受信者、`unicast_raw_group` の各局、または `unicast_bidir` で `health_timeout > 0` の場合 | `max(health_timeout / 3, 100)` (`health_timeout < 300` のときは `100` が下限) |
 | (受信期限を監視しない場合) | `health_timeout == 0`、または `unicast_bidir` 以外の送信者 | `500` |
 | 欠番を待つ期限 | 欠番を待っている間だけ (`reorder_timeout` の実効値が 0 でない構成) | 上の値と「最も早い期限 − 現在時刻」の小さいほう |
 | 遅いピアの猶予時間の判定 | `unicast_bidir_n1` のサーバーで、ほかのピアへの送信を妨げている遅いピアが残っている場合 (`thread_recv_health_check_slow_peers()` が返す次の判定予定時刻が現在時刻より後の場合) | 上の値と「次の判定予定時刻 − 現在時刻」の小さいほう (判定間隔の上限は `POTR_INTERNAL_FLOW_RECHECK_MS` = 50) |
@@ -238,7 +256,7 @@ N:1 モードでほかのピアへの送信を妨げている遅いピアが記�
 
 タイムアウト判定は CLOCK_MONOTONIC を使用します。
 
-片方向 UDP (type 1-6) は「最後に有効な PING / DATA を受信した時刻」を、双方向 UDP / TCP (type 7-10) は「最後に PING を受信した時刻」をタイムアウトの根拠とします。RAW 系も非 RAW 系も同じ `last_recv_ts` / `path_last_recv_ts` を参照する点は共通です。
+片方向 UDP (type 1-6) と `UNICAST_RAW_GROUP` (type 11) は「最後に有効な PING / DATA を受信した時刻」を、双方向 UDP / TCP (type 7-10) は「最後に PING を受信した時刻」をタイムアウトの根拠とします。RAW 系も非 RAW 系も同じ `last_recv_ts` / `path_last_recv_ts` を参照する点は共通です。
 
 1:1 モードの判定は次のとおりです。
 

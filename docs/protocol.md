@@ -163,8 +163,8 @@ Table: パケット種別フラグごとの ack_num の意味
 UDP はデータグラム境界がパケット境界と一致しますが、TCP はバイト ストリームです。  
 受信側は次の 2 ステップでパケットを読み取ります。
 
-1. ソケットから先頭 40 バイトを読み、`protocol_version` を検査する。版が 5 以外なら、残りのヘッダーを待たずに拒否する。
-2. 版が一致した場合は残り 48 バイトを読み、固定ヘッダーを確定する。
+1. ソケットから先頭 40 バイトを読み、`protocol_version` を検査する。版が `POTR_PROTOCOL_VERSION` (6) 以外なら、残りのヘッダーを待たずに拒否する。
+2. 版が一致した場合は残り 56 バイトを読み、固定ヘッダーを確定する。
 3. 同じ単調期限を引き継いで、ヘッダーの `payload_size` バイトを読み取る。
 
 UDP と TCP で同一のヘッダー フォーマットを使用するため、将来の TCP↔UDP ブリッジ実装を容易にします。
@@ -797,6 +797,7 @@ Table: プラットフォームごとの圧縮ライブラリ実装
 
 ヘルス チェック送信は通信種別を問わず設定周期で実行されます。  
 `unicast` / `multicast` / `broadcast` ではヘルス チェックは **一方向** (送信者 → 受信者のみ) です。  
+`unicast_raw_group` では、すべての局が、相手ごとに一方向の PING を送ります (後述「unicast_raw_group の PING」参照)。  
 `unicast_bidir` / `unicast_bidir_n1` では、各エンドポイントまたは各ピアが独立して PING 送信・応答を行います (後述「双方向 UDP のヘルス チェック動作」参照)。UDP 双方向ではこの定周期 PING 送信自体が接続確立の前提であり、PING を送信しないと `CONNECTED` は成立しません。
 
 ### 送信者の動作
@@ -845,7 +846,7 @@ Table: PING ペイロードにおける各パス受信状態の値と意味
 | `1` | `POTR_PING_STATE_NORMAL` | 正常 (ヘルス チェック信号を継続受信中) |
 | `2` | `POTR_PING_STATE_ABNORMAL` | 異常 (PING 途絶) |
 
-片方向通信 (type 1-6) の送信側は返送用 PING を持たないため、送出する PING ペイロードは全パス `UNDEFINED` のままです。受信側ローカルの `path_ping_state[]` は有効な `PING` または `DATA` 受信で更新されます。双方向通信 (type 7-10) は実際の PING 受信状態を格納します。
+片方向通信 (type 1-6) と `unicast_raw_group` (type 11) では、受信状態を相手へ返さないため、送出する PING ペイロードは全パス `UNDEFINED` のままです。受信側ローカルの `path_ping_state[]` は有効な `PING` または `DATA` 受信で更新されます。双方向通信 (type 7-10) は実際の PING 受信状態を格納します。
 
 暗号化 (`POTR_FLAG_ENCRYPTED`) 時は末尾に GCM 認証タグ (`POTR_CRYPTO_TAG_SIZE` = 16 バイト) が付加され、`payload_size = POTR_MAX_PATH + POTR_CRYPTO_TAG_SIZE` になります。
 
@@ -853,14 +854,27 @@ Table: PING ペイロードにおける各パス受信状態の値と意味
 
 ### 一方向 PING パケットの性質
 
-以下の説明は `unicast` / `multicast` / `broadcast` / `*_raw` に適用されます。
+以下の説明は `unicast` / `multicast` / `broadcast` / `*_raw` / `unicast_raw_group` に適用されます。
 
-- `seq_num` には送信側の `next_seq` (次に送出する DATA に割り当てる通番) を格納します
+- `seq_num` には送信側の `next_seq` (次に送出する DATA に割り当てる通番) を格納します。`unicast_raw_group` では、宛先の相手ごとの `next_seq` です
 - PING はウィンドウに登録されません (NACK・再送の対象外)
 - ペイロードは `POTR_MAX_PATH` バイト (全バイト `POTR_PING_STATE_UNDEFINED`)
 - 受信者は PING を受け取っても返信しません
 - 通常モード: 受信者は `seq_num` を上限として受信ウィンドウをスキャンし、欠番を一括 NACK します
 - RAW モード: PING の `seq_num` が `recv_window.next_seq` より先にある場合は、間の通番を `reorder_timeout` だけ待ち、届かなければ飛ばします (「欠番を待ち、届かない通番を飛ばす (RAW モード)」を参照)
+
+### unicast_raw_group の PING
+
+`unicast_raw_group` のすべての局は、自局以外の固定の相手と、認識済みの範囲の端局へ、開いている各経路から PING を送ります。  
+サービスを開いた直後に最初の PING を送り、以後は一定の `health_interval` の周期で送ります。周期は最後の送信からではなく予定の時刻で数え、DATA の送信中も PING を送ります。
+
+- ペイロードは、全バイトが `POTR_PING_STATE_UNDEFINED` です。
+- 受信した局は、返信しません。`remote_path_ping_state[]` も更新しません。
+- 固定の相手には、切断を通知した後も PING を送り続けます。
+- 証明書方式では、鍵を確立していない相手へは PING を送りません。
+- 受信の状態が途絶した経路を検出した場合と、証明書方式で相手とのハンドシェイクが完了した場合は、周期を待たずに PING を送ります。
+
+受信した局は、有効な PING または DATA で、その相手の経路を接続中と判定します。往復の確認は待ちません。
 
 ### 双方向 UDP のヘルス チェック動作
 
@@ -896,6 +910,7 @@ Table: 通信モードごとのタイムアウト検知方法と選定理由
 | モード | タイムアウト検知方法 | 理由 |
 |---|---|---|
 | UDP unicast | RECEIVER: `last_recv_ts` 監視 | 片方向 type 1-6 は有効な `PING` / `DATA` 受信で更新 |
+| UDP unicast_raw_group | 各局が、相手ごとに `last_recv_ts` を監視 | 有効な `PING` / `DATA` 受信で更新 |
 | UDP unicast_bidir | 1:1 は両端、N:1 は各ピア単位で `last_recv_ts` を監視 | 相手停止で当該相手からの全パケットが途絶える → timeout 発火 |
 | TCP / TCP_bidir | SENDER: PING 応答タイムアウト監視 | OS 接続が生存したままアプリケーションがハングし得るため |
 
@@ -915,6 +930,7 @@ Table: 通信種別および役割ごとのタイムアウト監視内容
 | 通信種別 | 役割 | 監視内容 |
 |---|---|---|
 | UDP unicast 等 | RECEIVER | `last_recv_ts` が `udp_health_timeout` を超えたら DISCONNECTED |
+| UDP unicast_raw_group | MEMBER | 相手ごとの `last_recv_ts` が実効 `health_timeout` を超えたら、その相手の DISCONNECTED |
 | TCP / TCP_BIDIR | SENDER | `tcp_health_interval > 0` のとき、PING 応答 (`ack_num > 0`) が `tcp_health_timeout` 以内に返却されなければ DISCONNECTED (health スレッド) |
 | TCP / TCP_BIDIR | RECEIVER | `tcp_health_interval > 0` のとき、PING 要求 (`ack_num = 0`) が `tcp_health_timeout` 以内に到着しなければ DISCONNECTED (recv スレッド) |
 | TCP_BIDIR | SENDER | `tcp_health_interval > 0` のとき、PING 要求 (`ack_num = 0`) が `tcp_health_timeout` 以内に到着しなければ DISCONNECTED (recv スレッド) |
@@ -999,7 +1015,7 @@ KEY パケットが受信者に届かない場合、受信者はハンドシェ�
 
 フロー制御は、受信側の利用側コールバックの処理が追い付かないときに、受信側の要求で送信側が新しい DATA の送出を止める仕組みです。  
 受信側は、抑制の要求と解除に加えて、「この通番まで送ってよい」という送出上限を送信側へ知らせます。送信側は送出上限に達したら自分で止まるため、抑制の要求が届くまでの遅れや喪失があっても、占有量が要求のしきい値の付近で止まります。  
-対象は `unicast`、`multicast`、`broadcast`、`unicast_bidir`、`unicast_bidir_n1`、`tcp`、`tcp_bidir` です。RAW モードは対象外で、フロー制御の設定を無視し、フロー制御パケットを受信した場合は破棄します。  
+対象は `unicast`、`multicast`、`broadcast`、`unicast_bidir`、`unicast_bidir_n1`、`tcp`、`tcp_bidir` です。RAW モード (`unicast_raw_group` を含む) は対象外です。`global` の設定と、構造体に直接指定したサービスの値は使いません。設定ファイルのサービスにフロー制御の項目を書くと、設定エラーになります。フロー制御パケットを受信した場合は破棄します。  
 通知キューの占有量に基づく抑制の要求と解除は、容量 (`flow_control_capacity`) を設定した受信側だけが送ります。送出上限は、これに加えて、`unicast`、`multicast`、`broadcast`、`unicast_bidir`、`unicast_bidir_n1` の受信側が、容量の設定によらず OS の受信バッファーの大きさに基づいて送ります (「OS の受信バッファーに基づく送出上限」)。
 
 ### フロー制御パケット (POTR_FLAG_FLOW_CONTROL)
@@ -1158,7 +1174,7 @@ Table: 順番の許可の間の許可数
 - 未通知のピアが最初の通知を受ける前に送出する初期の幅 (4 パケット) と、有効期限の経過により未使用の許可を合計から外したピアの初期の幅は、未使用の許可の合計に数えません。順番の許可の間に、最初の通知で許可数 0 を受けたピアは、初期の幅の残りを使えなくなります。
 - 通常の配分と順番の許可が切り替わる時点、および通常の配分でピアごとの幅が小さくなった時点でも、すでに知らせた送出上限は戻しません。知らせた送出上限が次に受信する通番より先にあるピアの未使用の許可も合計に数え、合計が全体の幅以上の間は新しい許可を出しません。順番の許可から通常の配分へ戻った後は、周期処理で、許可数 0 のまま待っていた送信中のピアへ通常の配分の送出上限を知らせて再開させます。
 
-順番の許可になる送信中のピアの数は、全体の幅で決まります。全体の幅が 41 の場合は 11 以上、83 の場合は 21 以上、4 MiB の場合 (全体の幅 826) は 207 以上です。
+順番の許可になる送信中のピアの数は、全体の幅で決まります。全体の幅が 42 の場合は 11 以上、84 の場合は 22 以上、4 MiB の場合 (全体の幅 834) は 209 以上です。
 
 ### 監視対象 (1 対 N の通信種別)
 
@@ -1198,9 +1214,9 @@ Table: 監視する数の例
 
 | 受信者の OS の受信バッファー | 許可数の上限 | 予算 5% に収まる数 | 監視する数 (既定の下限 4 台を適用) |
 |---|---|---|---|
-| Linux の既定 (212,992 byte) | 41 | 1 | 4 (候補が 4 台未満の場合は、全員) |
-| 1 MiB | 206 | 5 | 5 |
-| 4 MiB | 826 | 20 | 20 |
+| Linux の既定 (212,992 byte) | 42 | 1 | 4 (候補が 4 台未満の場合は、全員) |
+| 1 MiB | 208 | 5 | 5 |
+| 4 MiB | 834 | 20 | 20 |
 
 #### 監視対象の一覧のパケット
 
@@ -1368,7 +1384,7 @@ Table: porter プロトコルの定数および上限値一覧
 
 | 定数 | 値 | 説明 |
 |---|---|---|
-| `POTR_PROTOCOL_VERSION` | 5 | 現行のワイヤー プロトコル バージョン |
+| `POTR_PROTOCOL_VERSION` | 6 | 現行のワイヤー プロトコル バージョン |
 | `POTR_PACKET_HEADER_WIRE_SIZE` | 96 バイト | 外側パケット ヘッダーの固定長 |
 | `POTR_DEFAULT_MAX_PAYLOAD` | 1,376 バイト | DATA パケットのペイロード上限の既定値 |
 | `POTR_MAX_PAYLOAD` | 65,411 バイト | `max_payload` 設定値の検査上限 (`POTR_UDP_MAX_DATAGRAM_PAYLOAD` 65,507 - `POTR_PACKET_HEADER_WIRE_SIZE` 96) |
@@ -1378,7 +1394,7 @@ Table: porter プロトコルの定数および上限値一覧
 | `POTR_MAX_PATH_GROUP` | 4 | 経路の優先グループ番号の最大値 (1〜4) |
 | `POTR_SEND_QUEUE_DEPTH` | 1,024 | 送信キューの最大エレメント数 |
 | `POTR_PAYLOAD_ELEM_HDR_SIZE` | 6 バイト | ペイロード エレメント ヘッダーの固定長 |
-| `POTR_NACK_DEDUP_MS` | 200 ms | NACK 重複抑制の時間窓 |
+| `POTR_NACK_DEDUP_NANOSECONDS` | 200,000,000 ns (200 ms) | NACK 重複抑制の時間窓 |
 | `POTR_DEFAULT_RECONNECT_INTERVAL_MS` | 5,000 ms | TCP SENDER 自動再接続間隔デフォルト |
 | `POTR_DEFAULT_CONNECT_TIMEOUT_MS` | 10,000 ms | TCP SENDER 接続タイムアウトの既定値 |
 | `POTR_DEFAULT_UDP_HEALTH_INTERVAL_MS` | 3,000 ms | UDP 既定のヘルス チェック送信間隔 |

@@ -105,7 +105,7 @@ flowchart TD
     ST -->|"sendto<br>(DATA / PING / 再送)"| SOCK
     SOCK -->|"recvfrom<br>(NACK / REJECT / FIN)"| RT
     RT -->|"再送要求・REJECT 通知"| ST
-    HT -->|"sendto (PING)<br>片方向は最後の PING / DATA 基準<br>双方向は一定間隔で送信"| SOCK
+    HT -->|"sendto (PING)<br>片方向は最後の PING 基準<br>(RAW の 3 種は最後の PING / DATA 基準)<br>双方向は一定間隔で送信"| SOCK
 ```
 
 Figure: 送信者のスレッド構成
@@ -128,15 +128,15 @@ Table: まとめ送りの方式
 | 通信種別 | 1 回の呼び出しで送るもの |
 |---|---|
 | `tcp`、`tcp_bidir` | 外側パケットを封緘して連結したバイト列を、1 回の書き込みで送ります。 |
-| UDP (RAW を含む 1 対 1 の通信種別と `unicast_bidir_n1`) | 外側パケットごとのデータグラムを、1 回の一括の送信 (`cplat_socket_watch_sendto_multi()`) で送ります。Linux は `sendmmsg()` を 1 回呼び、Windows は `sendto()` を先頭から順に繰り返します。 |
+| UDP のすべての通信種別 (RAW、一対多、`unicast_bidir_n1`、`unicast_raw_group` を含む) | 外側パケットごとのデータグラムを、1 回の一括の送信 (`cplat_socket_watch_sendto_multi()`) で送ります。Linux は `sendmmsg()` を 1 回呼び、Windows は `sendto()` を先頭から順に繰り返します。 |
 
 - 外側パケットの組み立ての規則は変えません。分割されたメッセージの断片は 1 件で 1 つの外側パケットにし、分割されていないエントリは、待ちなしで後続の単体エントリを同じ外側パケットへ詰めます。メッセージの境界はまたぎます。
 - 待ち時間は足さず、キューが空になった時点で集めた分を送ります。パッキングの待ち (`pack_wait`) を設定し、先頭が分割されていないメッセージの場合は、従来どおり待ち合わせて 1 個の外側パケットを送ります。
 - 1 回にまとめる数の上限は 16 個で、封緘後の外側パケットの最大長との積が 64 [KiB] を超える場合は数を下げます。2 個未満になる設定では、まとめ送りを使いません。
 - 1 回にまとめる数は、相手から受けた送出上限までに送出できる数を超えません。送出上限の判定はまとめ送りの前に 1 回だけ行うためです。
-- 複数の経路では、経路ごとに、同じ通番の外側パケット列を 1 回ずつ送ります。経路ごとに封緘するため、送出通番の割り当て順は、経路の数とまとめる数の積の範囲でずれます。この積は、受信側の重複検出の範囲 (直近 256 通番) より小さく保ちます。
-- `unicast_bidir_n1` のサーバーは、同じピア宛てに続く外側パケットだけをまとめます。別のピア宛てのエントリが来た時点で、集めた分を送ります。抑制中のピア宛てに保留したエントリは、1 個ずつ送ります。
-- UDP では、送れたかどうかによらず、まとめた外側パケットをすべて送信ウィンドウに登録します。送れなかった外側パケットは、受信側の再送の要求で送り直します。
+- 複数の経路では、経路ごとに、同じ通番の外側パケット列を 1 回ずつ送ります。経路ごとに封緘するため、送出通番の割り当て順は、経路の数とまとめる数の積の範囲でずれます。この積は、受信側の再送攻撃の検出の窓 (直近 4,096 個の送出番号) より小さく保ちます。
+- `unicast_bidir_n1` のサーバーと `unicast_raw_group` は、同じピア宛てに続く外側パケットだけをまとめます。別のピア宛てのエントリが来た時点で、集めた分を送ります。`unicast_bidir_n1` で抑制中のピア宛てに保留したエントリは、1 個ずつ送ります。
+- UDP では、送れたかどうかによらず、まとめた外側パケットをすべて送信ウィンドウに登録します。送れなかった外側パケットは、受信側の再送の要求で送り直します。RAW の通信種別では再送しないため、欠落になります。
 - UDP の一括の送信が一部だけを送って戻った場合は、残りを先頭から順に 1 個ずつの送信で 1 回ずつ試みます。一括の送信は、途中で失敗した理由を返さないためです。
 - `unicast_bidir` と `unicast_bidir_n1` の送出上限の相乗りは、まとめた外側パケットの先頭にだけ載せます。
 
@@ -540,7 +540,7 @@ Table: potr_context が保持する情報カテゴリ
 | カテゴリ | 保持する情報 |
 |---|---|
 | 設定 | サービス定義 (通信種別・アドレス・ポート・暗号化鍵)、グローバル設定 (ウィンドウ サイズ・ヘルス チェック間隔) |
-| ソケット | 最大 4 パス分の UDP ソケット (`cplat_socket` 型) |
+| ソケット | 最大 8 パス分 (`POTR_MAX_PATH`) の UDP ソケット (`cplat_socket` 型) |
 | スレッド | 受信・送信・ヘルス チェック スレッド ハンドル |
 | ウィンドウ | 送信ウィンドウ・受信ウィンドウ (各パケットのコピーを保持。RAW モードの送信ウィンドウは通番だけを管理し、コピーを保持しない) |
 | 送信キュー | ペイロード エレメントのリング バッファー (1024 要素) |
@@ -835,6 +835,7 @@ typedef enum {
     POTR_TYPE_UNICAST_BIDIR_N1 = 8, /* UDP 双方向 N:1 */
     POTR_TYPE_TCP             = 9,  /* TCP */
     POTR_TYPE_TCP_BIDIR       = 10, /* TCP 双方向 */
+    POTR_TYPE_UNICAST_RAW_GROUP = 11, /* 送受信のポートを共用する UDP 再送制御無し (GROUP) */
 } potr_type;
 ```
 
@@ -853,34 +854,34 @@ cplat_condvar    *health_wakeup;
 
 ### コールバック要件
 
-`POTR_TYPE_UNICAST_BIDIR` では両端ともコールバックが必須です。
+`POTR_TYPE_UNICAST_BIDIR` では両端ともコールバックが必須です。`member_id` は 0、`bind_addrs` は `NULL`、`bind_addr_count` は 0 です。
 
 ```c
 /* SENDER 側 (設定ファイル使用) */
-potr_service_open_from_config("porter-services.jsonc", 4020, POTR_ROLE_SENDER, on_recv, &handle);
+potr_service_open_from_config("porter-services.jsonc", 4020, POTR_ROLE_SENDER, 0, NULL, 0, on_recv, &handle);
 
 /* RECEIVER 側 (設定ファイル使用) */
-potr_service_open_from_config("porter-services.jsonc", 4020, POTR_ROLE_RECEIVER, on_recv, &handle);
+potr_service_open_from_config("porter-services.jsonc", 4020, POTR_ROLE_RECEIVER, 0, NULL, 0, on_recv, &handle);
 ```
 
 ## 通信種別の比較
 
 Table: 通信種別ごとの特性比較
 
-| 項目 | unicast | tcp | tcp_bidir | unicast_bidir |
-|---|---|---|---|---|
-| トランスポート | UDP | TCP | TCP | UDP |
-| データ方向 | 一方向 | 一方向 | 双方向 | 双方向 |
-| 接続確立 | なし | TCP 3way | TCP 3way | なし |
-| NACK / 再送 | ○ (RECEIVER → SENDER) | × | × | ○ (双方向) |
-| スライディング ウィンドウ | ○ | × | × | ○ (両端) |
-| PING 応答 | なし | ○ (`ack_num` で区別) | ○ (双方向、`ack_num`) | ○ (双方向、`ack_num`) |
-| ヘルス チェック タイムアウト | RECEIVER 監視 | SENDER 監視 | 両端監視 | 両端監視 |
-| 監視方法 | `last_recv_ts` | PING 応答タイムアウト | PING 応答タイムアウト | `last_recv_ts` |
-| src_port | 省略可 (SENDER)/ 必須 (RECEIVER) | 無視 | 無視 | 1:1 は省略可、N:1 では送信元ポート フィルターとして任意 |
-| 自動再接続 | なし | ○ (SENDER) | ○ (SENDER) | なし |
-| マルチパス | ○ (最大 8 経路) | ○ (最大 8 経路) | ○ (最大 8 経路) | ○ (最大 8 経路) |
-| コールバック | RECEIVER 必須 | RECEIVER 必須 (SENDER 任意) | 両端必須 | 両端必須 (N:1 は `peer_id` 付き) |
+| 項目 | unicast | tcp | tcp_bidir | unicast_bidir | unicast_raw_group |
+|---|---|---|---|---|---|
+| トランスポート | UDP | TCP | TCP | UDP | UDP |
+| データ方向 | 一方向 | 一方向 | 双方向 | 双方向 | 全局が送受信 (相手ごとに独立した一方向) |
+| 接続確立 | なし | TCP 3way | TCP 3way | なし | なし |
+| NACK / 再送 | ○ (RECEIVER → SENDER) | × | × | ○ (双方向) | × |
+| スライディング ウィンドウ | ○ | × | × | ○ (両端) | 受信の順序整列だけ (相手ごと) |
+| PING 応答 | なし | ○ (`ack_num` で区別) | ○ (双方向、`ack_num`) | ○ (双方向、`ack_num`) | なし |
+| ヘルス チェック タイムアウト | RECEIVER 監視 | SENDER 監視 | 両端監視 | 両端監視 | 全局が相手ごとに監視 |
+| 監視方法 | `last_recv_ts` | PING 応答タイムアウト | PING 応答タイムアウト | `last_recv_ts` | `last_recv_ts` (相手ごと) |
+| src_port | 省略可 (証明書方式の SENDER は必須) | 省略可 (SENDER の bind、RECEIVER の接続元の照合) | 省略可 (SENDER の bind、RECEIVER の接続元の照合) | 1:1 は省略可、N:1 では送信元ポート フィルターとして任意 | 指定不可 (`port` を使う) |
+| 自動再接続 | なし | ○ (SENDER) | ○ (SENDER) | なし | なし |
+| マルチパス | ○ (最大 8 経路) | ○ (最大 8 経路) | ○ (最大 8 経路) | ○ (最大 8 経路) | ○ (最大 8 経路。優先グループなし) |
+| コールバック | RECEIVER 必須 (SENDER は指定不可) | RECEIVER 必須 (SENDER は指定不可) | 両端必須 | 両端必須 (N:1 は `peer_id` 付き) | 全局必須 (`peer_id` 付き) |
 
 ---
 
