@@ -339,6 +339,11 @@ void potr_internal_health_send_data_record(potr_context *ctx, int path_idx, cpla
     cplat_local_lock_unlock(ctx->health_mutex[0]);
 }
 
+/*
+ * 経路の次の PING の期限を数え始める時刻を *latest_out に返す。まだ何も送っていない場合は 0、それ以外は 1 を返す。
+ * 有効 DATA の送信時刻は、DATA の送信中の PING を抑える片方向の RAW の 3 種だけで記録される。
+ * unicast、multicast、broadcast では、最後の PING の時刻だけで決まる。
+ */
 static int latest_health_signal(const potr_internal_health_send_state *state, cplat_monotonic_time *latest_out)
 {
     int order = 0;

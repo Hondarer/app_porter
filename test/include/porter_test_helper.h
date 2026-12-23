@@ -116,6 +116,12 @@ class PorterConfigBuilder
         return addService(id, "unicast", port, host, key, false, 0);
     }
 
+    PorterConfigBuilder &addUnicastRawService(int64_t id, int port, const std::string &host = "127.0.0.1",
+                                              const std::string &key = "")
+    {
+        return addService(id, "unicast_raw", port, host, key, false, 0);
+    }
+
     PorterConfigBuilder &addUnicastBidirService(int64_t id, int port, const std::string &host = "127.0.0.1",
                                                 const std::string &key = "")
     {

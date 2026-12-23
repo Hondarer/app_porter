@@ -1,6 +1,6 @@
 # PING ヘルス チェック設計まとめ
 
-porter フレームワークにおける potr_type ごとの PING 送出ロジック、マルチパスごとの振る舞い、タイムアウト検出方式を整理します。PONG (PING 応答) は存在しません。片方向 type 1-6 は有効な `PING` / `DATA` 受信をヘルス チェック信号として扱い、送信側は「最後の PING または有効 DATA 送信」から `health_interval` 経過時だけ PING を送信します。双方向 type 7-10 は PING 応答ベースで path logical を判定し、service / peer の `CONNECTED` はその OR で決まります。
+porter フレームワークにおける potr_type ごとの PING 送出ロジック、マルチパスごとの振る舞い、タイムアウト検出方式を整理します。PONG (PING 応答) は存在しません。片方向 type 1-6 は有効な `PING` / `DATA` 受信をヘルス チェック信号として扱い、送信側は `health_interval` ごとに PING を送信します。`unicast`、`multicast`、`broadcast` は DATA の送信中も送信し、RAW の 3 種は DATA の送信中は送信しません。双方向 type 7-10 は PING 応答ベースで path logical を判定し、service / peer の `CONNECTED` はその OR で決まります。
 
 ## 概要
 
@@ -124,7 +124,7 @@ Table: 片方向通信 (type 1-6) の接続状態別の実装
 
 | 状態 | 実装 |
 |---|---|
-| CONNECTED 前 | `PING` は health スレッドが「最後の PING または有効 DATA 送信」から `health_interval` 経過したときだけ送信します。open 直後の即時 PING はありません。`potr_service_send()` は通常どおり `DATA` を送信キューへ格納します。受信側は最初の有効な `PING` または `DATA` を受理した時点で `health_alive == 1` になり、`POTR_EVENT_CONNECTED` を発火します。 |
+| CONNECTED 前 | `PING` は health スレッドが、`unicast`、`multicast`、`broadcast` では最後の PING から、RAW の 3 種では「最後の PING または有効 DATA 送信」から、`health_interval` 経過したときに送信します。open 直後の即時 PING はありません。`potr_service_send()` は通常どおり `DATA` を送信キューへ格納します。受信側は最初の有効な `PING` または `DATA` を受理した時点で `health_alive == 1` になり、`POTR_EVENT_CONNECTED` を発火します。 |
 | CONNECTED 後 | 受信側が `health_alive == 1` を維持して `DATA` を配送します。 |
 | CONNECTED 解除 | `health_timeout` 超過、`FIN` 受信、`REJECT` 受信、RAW 系のギャップ検出で `health_alive == 0` に戻り、以後は再び CONNECTED 前と同じ扱いになります。 |
 | potr_event 順序 | 初回の有効 `DATA` を受理した場合も、先に `POTR_EVENT_CONNECTED` を発火してから `POTR_EVENT_DATA` を配送します。 |
@@ -176,17 +176,27 @@ Table: TCP / TCP_BIDIR (type 9-10) の接続状態別の実装
 
 ### PING 送出 (health スレッド)
 
-`potr_health_thread.c` の `health_thread_func()` が非 TCP 用の共有 health スレッドとして動作します。片方向 type 1-6 は open 直後の即時 PING を行わず、最初の PING も `health_interval` 経過後に送信します。有効 DATA がその前に送信された場合は、次回期限を「最後の DATA 送信時刻 + health_interval」へ後ろ倒しします。双方向 UDP (`UNICAST_BIDIR`, `UNICAST_BIDIR_N1`) では従来どおり `health_interval` 周期で送信し、`path_ping_state[]` が変化した場合にも条件変数 wakeup により即時送出されます。ここで `health_interval = 0` になると health スレッド自体が起動しないため、双方向 UDP の初回 CONNECTED に必要な PING 送信も始まりません。
+`potr_health_thread.c` の `health_thread_func()` が非 TCP 用の共有 health スレッドとして動作します。片方向 type 1-6 は open 直後の即時 PING を行わず、最初の PING も `health_interval` 経過後に送信します。DATA の送信中の扱いは、次の「DATA の送信中の PING」のとおりです。双方向 UDP (`UNICAST_BIDIR`, `UNICAST_BIDIR_N1`) では従来どおり `health_interval` 周期で送信し、`path_ping_state[]` が変化した場合にも条件変数 wakeup により即時送出されます。ここで `health_interval = 0` になると health スレッド自体が起動しないため、双方向 UDP の初回 CONNECTED に必要な PING 送信も始まりません。
 
 非 N:1 モード (UNICAST_RAW / MULTICAST_RAW / BROADCAST_RAW / UNICAST / MULTICAST / BROADCAST / UNICAST_BIDIR) の処理は次のとおりです。
 
-1. 片方向 type 1-6 は経路ごとに `max(last_ping_send_ms[path], last_valid_data_send_ms[path]) + health_interval`、双方向 type 7 は定周期 `health_interval` を送信期限として評価します。
+1. 送信期限を評価します。`unicast`、`multicast`、`broadcast` は経路ごとに「最後の PING の送信時刻 + `health_interval`」、RAW の 3 種は経路ごとに「最後の PING と最後の有効 DATA の送信時刻の新しいほう + `health_interval`」、双方向 type 7 は定周期 `health_interval` です。
 2. 送信ウィンドウから `next_seq` を取得します。
 3. `potr_internal_packet_build_ping()` で PING パケットを構築します。
 4. 送出対象の経路それぞれで UDP 共通送信ヘルパー (`potr_internal_udp_sendto()` / `cplat_socket_watch_sendto()`) を実行します (片方向では期限を迎えた経路、双方向では全経路)。
 5. 暗号化有効時は `POTR_FLAG_ENCRYPTED` を付与して GCM 認証タグを追加します。
 
-片方向 type 1-6 では、送信スレッドが各経路へ外側 DATA パケットを実送出した時点でその経路の最終 DATA 送信時刻を更新します (`potr_service_send()` の API 成功時ではありません)。待機グループの経路には DATA が流れないため、経路ごとに最終送信時刻を判定することで、待機グループの経路にも `health_interval` ごとに PING が送出されます。
+#### DATA の送信中の PING
+
+Table: 片方向の通信種別ごとの、DATA の送信中の PING
+
+| 通信種別 | DATA の送信中の PING | 理由 |
+|---|---|---|
+| `unicast`、`multicast`、`broadcast` | `health_interval` ごとに送る | 大きいパケットを受け取れない受信者も、小さい PING で送信者を知り、受信報告を返せるようにするため |
+| `unicast_raw`、`multicast_raw`、`broadcast_raw` | 送らない | 受信報告がなく、届いていない DATA があっても、受信者には接続中に見えるため |
+
+RAW の 3 種では、送信スレッドが各経路へ外側 DATA パケットを実送出した時点で、その経路の最終 DATA 送信時刻を更新します (`potr_service_send()` の API 成功時ではありません)。DATA が流れない経路では、経路ごとの判定により、`health_interval` ごとに PING が送出されます。  
+`unicast`、`multicast`、`broadcast` では、DATA の送信時刻を記録しません。`health_interval` を無効にした場合は、どの種別でも PING を送りません。
 
 N:1 モード (UNICAST_BIDIR_N1 のサーバー側) の処理は次のとおりです。
 

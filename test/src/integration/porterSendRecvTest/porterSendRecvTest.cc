@@ -1094,15 +1094,73 @@ TEST_F(porterSendRecvTest, health_timeout_clears_pending_fin_before_new_session)
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
 
-// 片方向 unicast で recent DATA により periodic PING が抑止され、最後の DATA 基準で再開することの確認
+// 片方向の unicast で、DATA の送信が続く間も、health_interval ごとに PING を送ることの確認
 // [サブ手順参照 名前=porterSendRecvTest.SetUp]
-TEST_F(porterSendRecvTest, unicast_recent_data_defers_ping_until_last_data_interval)
+TEST_F(porterSendRecvTest, unicast_sends_ping_while_data_continues)
 {
     // Arrange
     PorterConfigBuilder cfg;
-    // [状態] - PING 周期 500 ms の unicast サービスを払い出したポート で定義する。
+    // [状態] - PING 周期 1000 ms の unicast サービスを、払い出したポートで定義する。
     string config_path =
-        cfg.setUdpHealthInterval("500ms").setUdpHealthTimeout("1500ms").addUnicastService(14, test_ports[0]).build();
+        cfg.setUdpHealthInterval("1s").setUdpHealthTimeout("5s").addUnicastService(14, test_ports[0]).build();
+    const string ping_trace = "health[service_id=14]: PING seq=";
+    int sent = 0;
+
+    // [状態] - RECIEVER を起動する。
+    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "14"}, makeOpts());
+    ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
+    // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態確認] - waitForChildOutput() の戻り値が成功であること。
+    ASSERT_TRUE(waitForChildOutput(recv_h_, "受信待機中", 5000));
+
+    // [状態] - SENDER を VERBOSE トレース付きで起動する。
+    send_h_ = startProcessAsync(send_path, {"sender", "-l", "VERBOSE", config_path, "14"}, makeOpts());
+    ASSERT_NE(nullptr, send_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
+    // [状態] - SENDER がプロンプトを出力するまで待機する。
+    // [状態確認] - tryWaitForOutput() の戻り値が true であること。
+    ASSERT_TRUE(tryWaitForOutput(send_h_, "porter-test[sender:", 5000));
+
+    // Pre-Assert
+
+    // Act
+    while (sent < 50 && count_occurrences(getStderr(send_h_), ping_trace) < 2U)
+    {
+        // [状態確認] - writeLineStdin() の戻り値が true であること。
+        ASSERT_TRUE(writeLineStdin(send_h_, "send ping-while-data"));
+        sent++;
+        sleep_ms(100);
+    } // [手順] - PING を 2 回送るまで、PING 周期より短い 100 [ms] ごとに DATA を送る (最大 50 回)。
+    size_t pings = count_occurrences(getStderr(send_h_), ping_trace);
+
+    // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。
+    ASSERT_TRUE(writeLineStdin(send_h_, "exit")); // [状態確認] - writeLineStdin() の戻り値が true であること。
+    int actual_ret_send_exit = waitForExit(send_h_, 5000);
+
+    // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    interruptProcess(recv_h_);
+    waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
+
+    // Assert
+    // [確認_正常系] - DATA の送信が続く間に、PING を 2 回以上送ること。
+    EXPECT_GE(pings, 2U);
+    // [確認_正常系] - "suppress PING due to recent DATA" を探した getStderr(send_h_).find() の戻り値が string::npos であること。(PING を抑えないことの確認)
+    EXPECT_EQ(string::npos, getStderr(send_h_).find("suppress PING due to recent DATA"));
+    // [確認_正常系] - waitForExit() の戻り値が 0 であること。(SENDER の終了コードが 0 であることの確認)
+    EXPECT_EQ(0, actual_ret_send_exit);
+    // [確認_正常系] - "ping-while-data" を探した getStdout(recv_h_).find() の戻り値が string::npos 以外であること。(DATA が配信されていることの確認)
+    EXPECT_NE(string::npos, getStdout(recv_h_).find("ping-while-data"));
+}
+// [サブ手順参照 名前=porterSendRecvTest.TearDown]
+
+// 片方向の unicast_raw で recent DATA により periodic PING が抑止され、最後の DATA 基準で再開することの確認
+// [サブ手順参照 名前=porterSendRecvTest.SetUp]
+TEST_F(porterSendRecvTest, unicast_raw_recent_data_defers_ping_until_last_data_interval)
+{
+    // Arrange
+    PorterConfigBuilder cfg;
+    // [状態] - PING 周期 500 ms の unicast_raw サービスを、払い出したポートで定義する。
+    string config_path =
+        cfg.setUdpHealthInterval("500ms").setUdpHealthTimeout("1500ms").addUnicastRawService(14, test_ports[0]).build();
 
     // [状態] - RECIEVER を起動する。
     recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "14"}, makeOpts());

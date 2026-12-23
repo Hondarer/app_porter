@@ -404,9 +404,9 @@ TEST_F(potrServiceSendTest, unicast_sender_path_still_sends_without_connected_st
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
-// データ送信による health ping 抑止が type 1〜6 (片方向 UDP 系) だけに適用されることの確認
+// 片方向 UDP の判定が type 1〜6 だけで真になることの確認
 // [サブ手順参照 名前=potrServiceSendTest.SetUp]
-TEST_F(potrServiceSendTest, data_based_health_ping_suppression_applies_only_to_type_1_to_6)
+TEST_F(potrServiceSendTest, only_type_1_to_6_are_oneway_udp)
 {
     // Arrange
 

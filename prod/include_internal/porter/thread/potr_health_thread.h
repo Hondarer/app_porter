@@ -55,10 +55,11 @@ extern "C"
     extern void potr_internal_health_send_ping_record(potr_context *ctx, int path_idx, cplat_monotonic_time sent_at);
 
     /**
-     *  @brief          指定パスの最終有効 DATA 送信時刻を記録します。
+     *  @brief          指定パスの最終有効 DATA 送信時刻を記録し、次の PING の期限を後ろへ動かします。
      *  @param[in,out]  ctx      セッション コンテキスト。
      *  @param[in]      path_idx パス インデックス (`0` 以上 `POTR_MAX_PATH` 未満)。
      *  @param[in]      sent_at  有効 DATA を送信した単調時刻。
+     *  @note           DATA の送信中に PING を送らない、片方向の RAW の 3 種だけで呼び出します。
      *  @note           ctx、path_idx、health_mutex[0] が無効な場合、またはロック失敗時は何も記録しません。
      *  @pre            ctx の health_mutex[0] が生成済みであること。
      *  @par            スレッド セーフ

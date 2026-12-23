@@ -403,18 +403,18 @@ Table: 監視する数の例
 
 ### health_interval と health_timeout の関係
 
-グローバル設定の `udp_*` / `tcp_*` は、コードの組み込み既定値に次ぐ「サービス定義へ適用する既定値」です。最終的な動作は、通信種別に応じて選ばれたグローバル既定値に対し、`services` 内にあるサービスの `health_interval` / `health_timeout` を重ねた実効値で決まります。実効 `health_interval` が正の時間幅の場合、片方向 type 1-6 は「最後の PING または有効 DATA 送信」から本値経過時だけ PING を送信し、双方向 UDP は設定周期で PING を送信します。TCP は実効 `health_interval` にかかわらず接続直後に bootstrap PING を送信し、正の時間幅の場合だけ定周期 PING と timeout 監視を有効にします。
+グローバル設定の `udp_*` / `tcp_*` は、コードの組み込み既定値に次ぐ「サービス定義へ適用する既定値」です。最終的な動作は、通信種別に応じて選ばれたグローバル既定値に対し、`services` 内にあるサービスの `health_interval` / `health_timeout` を重ねた実効値で決まります。実効 `health_interval` が正の時間幅の場合、UDP の通信種別は設定周期で PING を送信します。`unicast`、`multicast`、`broadcast` は DATA の送信中も送信し、片方向の RAW (type 1-3) は「最後の PING または有効 DATA 送信」から本値経過時だけ送信します。TCP は実効 `health_interval` にかかわらず接続直後に bootstrap PING を送信し、正の時間幅の場合だけ定周期 PING と timeout 監視を有効にします。
 
 Table: 通信モデル別のヘルス チェック動作
 
 | 通信モデル / 種別 | PING 送信 | タイムアウト監視 |
 |---|---|---|
-| 一方向 UDP (`unicast` / `multicast` / `broadcast` / `*_raw`) | SENDER は open 直後の即時 PING を送信せず、最後の `PING` または有効 `DATA` 送信から `health_interval` 経過時にだけ PING を送信します。RECEIVER は返信しません。 | RECEIVER が有効な `PING` / `DATA` の最終受信時刻を監視 |
+| 一方向 UDP (`unicast` / `multicast` / `broadcast` / `*_raw`) | SENDER は open 直後の即時 PING を送信せず、`health_interval` ごとに PING を送信します。RAW モードだけは、有効 `DATA` の送信中は PING を送信しません。RECEIVER は返信しません。 | RECEIVER が有効な `PING` / `DATA` の最終受信時刻を監視 |
 | 双方向 UDP (`unicast_bidir` / `unicast_bidir_n1`) | 各エンドポイント / 各ピアが周期送信し、要求には即応答します。 | 各エンドポイント / 各ピアが最終受信時刻を監視 |
 | TCP (`tcp`) | 接続直後に bootstrap PING を送信します。正の `health_interval` のときだけ SENDER が周期送信し、RECEIVER が応答します。 | 正の `health_interval` のときだけ SENDER は PING 応答待機、RECEIVER は PING 要求到着を監視 |
 | 双方向 TCP (`tcp_bidir`) | 接続直後に両端が bootstrap PING を送信します。正の `health_interval` のときだけ両端が周期送信し、要求には即応答します。 | 正の `health_interval` のときだけ両端が PING 応答待機と PING 要求到着を監視 |
 
-一方向 UDP (type 1-6) の RECEIVER は、有効な `PING` または `DATA` を受信すると `health_alive` を立てて `POTR_EVENT_CONNECTED` を発火します。`health_interval` が `disabled` で PING 送信が無効でも、有効な `DATA` が到着すれば CONNECTED します。双方向 UDP は、PING の送受信で CONNECTED します。TCP は `health_interval` が `disabled` でも bootstrap PING の往復により CONNECTED できますが、定周期 PING と timeout 監視は無効になります。
+一方向 UDP (type 1-6) の RECEIVER は、有効な `PING` または `DATA` を受信すると `health_alive` を立てて `POTR_EVENT_CONNECTED` を発火します。`health_interval` が `disabled` で PING 送信が無効でも、有効な `DATA` が到着すれば CONNECTED します。ただし、大きいパケットを受け取れない受信者は、DATA の送信中の小さい PING で送信者を知ることもできません。双方向 UDP は、PING の送受信で CONNECTED します。TCP は `health_interval` が `disabled` でも bootstrap PING の往復により CONNECTED できますが、定周期 PING と timeout 監視は無効になります。
 
 双方向 UDP (`unicast_bidir` / `unicast_bidir_n1`) は、相手が返してきた PING ペイロードに `POTR_PING_STATE_NORMAL` が含まれて初めて `CONNECTED` します。したがって実効 `health_interval` が `disabled` の構成では、`health_timeout` の指定にかかわらず初回 `CONNECTED` に到達しません。
 

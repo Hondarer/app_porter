@@ -687,7 +687,8 @@ Table: プラットフォームごとの圧縮ライブラリ実装
 `health_interval > 0` のときヘルス チェック スレッドが有効になります。
 
 双方向通信では、ヘルス チェック スレッドが `health_interval` 周期で PING を送信します。データ送信の有無は PING の送信周期に影響しません。  
-片方向通信では、最後の PING または有効 DATA の送信から `health_interval` が経過したときに PING を送信します。待機グループには DATA が流れないため、この判定を経路ごとに行います。  
+`unicast`、`multicast`、`broadcast` では、経路ごとに、最後の PING の送信から `health_interval` が経過したときに PING を送信します。DATA の送信中も送信するのは、大きいパケットを受け取れない受信者も、小さい PING で送信者を知り、受信報告を返せるようにするためです。  
+片方向の RAW モードでは、経路ごとに、最後の PING または有効 DATA の送信から `health_interval` が経過したときに PING を送信します。DATA の送信中は PING を送信しません。受信報告がなく、届いていない DATA があっても、受信者には接続中に見えるためです。  
 双方向 UDP では、受信 PING ペイロードに相手側の `POTR_PING_STATE_NORMAL` が載るまで `CONNECTED` しないため、実効 `health_interval = 0` で PING 送信が停止すると初回 `CONNECTED` に到達しません。
 
 ### 一方向通信の受信者の動作

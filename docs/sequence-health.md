@@ -26,7 +26,7 @@ sequenceDiagram
 
     Note over HT: health_interval = 3000ms<br>片方向は初回も 3000ms 待機
 
-    HT->>HT: 経路ごとに最後の PING / DATA 送信から<br>3000ms 待機
+    HT->>HT: 経路ごとに最後の PING 送信から<br>3000ms 待機<br>(RAW は最後の PING / DATA 送信から)
     Note over HT: send_window.next_seq を読み取る<br>(ウィンドウには登録しない)
     HT->>UDP: PING[seq=N] 送信 (期限を迎えた経路)
 
@@ -36,9 +36,9 @@ sequenceDiagram
     RRT->>RRT: next_seq〜N-1 を全スキャン<br>欠番を一括 NACK する
     Note over RRT: 欠番なければ返信なし
 
-    HT->>HT: DATA が送信されたらその経路の期限を延長する<br>待機経路は 3000ms ごとに PING
+    HT->>HT: DATA の送信中も 3000ms ごとに PING<br>(RAW は DATA が送信されたらその経路の期限を延長する)
 
-    Note over HT, UDP: 片方向は経路ごとに recent DATA で PING を抑止する<br>双方向系は定周期 + 割り込み送信
+    Note over HT, UDP: RAW の片方向だけ、経路ごとに DATA の送信中の PING を送らない<br>双方向系は定周期 + 割り込み送信
 ```
 
 Figure: ヘルス チェック (正常疎通)

@@ -697,7 +697,8 @@ typedef struct potr_internal_path_thread_arg
 typedef struct potr_internal_health_send_state
 {
     cplat_monotonic_time last_ping_send_at;       /**< 最後に送出した PING の単調時刻。 */
-    cplat_monotonic_time last_valid_data_send_at; /**< 最後に送出した有効 DATA の単調時刻。 */
+    cplat_monotonic_time
+        last_valid_data_send_at; /**< 最後に送出した有効 DATA の単調時刻。片方向の RAW だけが記録します。 */
     int has_last_ping_send;                       /**< PING 送出時刻が設定済みか。 */
     int has_last_valid_data_send;                 /**< 有効 DATA 送出時刻が設定済みか。 */
 } potr_internal_health_send_state;

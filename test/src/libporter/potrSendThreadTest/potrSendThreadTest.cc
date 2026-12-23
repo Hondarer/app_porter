@@ -17,6 +17,7 @@
 #include <thread>
 #include <cstring>
 #include <deque>
+#include <string>
 #include <vector>
 
 using namespace testing;
@@ -684,12 +685,35 @@ TEST(potrSendThreadTest, oneway_unicast_does_not_piggyback_send_limit)
     EXPECT_EQ(0U, captured.ack_num);           // [確認_正常系] - ack_num が 0 であること。
 }
 
-/**
- * @brief 片方向 unicast の DATA 送出で、ヘルス スレッドを起こさずに最終 DATA 送信時刻を更新することの確認
- */
-TEST(potrSendThreadTest, oneway_unicast_updates_data_send_time_without_health_wake)
+namespace
+{
+
+/** 片方向 UDP の通信種別ごとに、DATA の送信時刻を記録するかの組です。 */
+struct DataSendTimeParam
+{
+    const char *name;
+    potr_type type;
+    int records;
+};
+
+void PrintTo(const DataSendTimeParam &, std::ostream *);
+void PrintTo(const DataSendTimeParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", type: " << static_cast<int>(p.type) << ", records: " << p.records;
+}
+
+} // namespace
+
+class potrSendThreadDataSendTimeTest : public TestWithParam<DataSendTimeParam>
+{
+};
+
+// 片方向 UDP の送信者が、DATA の送信中の PING を抑える RAW の 3 種だけ、DATA の送信時刻を記録することの確認
+// どの種別でも、DATA の送信でヘルス スレッドを起こさない。
+TEST_P(potrSendThreadDataSendTimeTest, only_raw_types_record_data_send_time)
 {
     // Arrange
+    const DataSendTimeParam &param = GetParam();
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
@@ -699,7 +723,7 @@ TEST(potrSendThreadTest, oneway_unicast_updates_data_send_time_without_health_wa
     std::vector<uint8_t> crypto_buf(POTR_PACKET_HEADER_SIZE + 1400U + POTR_CRYPTO_TAG_SIZE);
     uint8_t payload[4] = {1U, 2U, 3U, 4U};
     potr_internal_payload_elem elem = {};
-    ctx.service.type = POTR_TYPE_UNICAST;
+    ctx.service.type = param.type;
     ctx.role = POTR_ROLE_SENDER;
     ctx.n_path = 1;
     ctx.sock[0] = (cplat_socket)5;
@@ -708,10 +732,8 @@ TEST(potrSendThreadTest, oneway_unicast_updates_data_send_time_without_health_wa
     ctx.send_wire_buf = wire_buf.data();
     ctx.crypto_buf = crypto_buf.data();
     ctx.crypto_buf_size = crypto_buf.size();
-    ctx.health_send_state[0].last_valid_data_send_at = cplat_monotonic_time{1, 0};
-    ctx.health_send_state[0].has_last_valid_data_send = 1;
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_UNLIMITED, CPLAT_MEMORY_ORDER_RELAXED);
-    // [状態] - PING 間隔 100 ms の片方向 unicast 送信者で、最終 DATA 送信時刻を 1000 ms とする。
+    // [状態] - PING 間隔 100 ms の、param.type の送信者を用意する。
     elem.peer_id = POTR_PEER_NA;
     elem.payload_size = (uint16_t)sizeof(payload);
     elem.payload = payload;
@@ -725,13 +747,6 @@ TEST(potrSendThreadTest, oneway_unicast_updates_data_send_time_without_health_wa
                 *out = cplat_monotonic_time{1, 234000000};
                 return CPLAT_OK;
             });
-    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
-        .WillByDefault(
-            [](cplat_monotonic_time *out)
-            {
-                *out = cplat_monotonic_time{1, 234000000};
-                return CPLAT_OK;
-            }); // [状態] - 単調増加時計は 1234 ms を返す。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
@@ -746,15 +761,11 @@ TEST(potrSendThreadTest, oneway_unicast_updates_data_send_time_without_health_wa
     EXPECT_CALL(mock_porter, potr_internal_health_thread_wake(_)).Times(0);
     // [Pre-Assert確認_正常系] - 取り出した DATA エントリを成功として 1 回完了させること。
     EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(1);
-    // [Pre-Assert確認_正常系] - 送信成功後に typed 単調時刻を記録すること。
-    // [Pre-Assert手順] - potr_internal_health_send_data_record() から、渡された時刻を health_send_state に記録して戻る。
-    EXPECT_CALL(mock_porter, potr_internal_health_send_data_record(&ctx, 0, _))
-        .WillOnce(
-            [&](potr_context *c, int path_idx, cplat_monotonic_time sent_at)
-            {
-                c->health_send_state[path_idx].last_valid_data_send_at = sent_at;
-                c->health_send_state[path_idx].has_last_valid_data_send = 1;
-            });
+    // [Pre-Assert確認_正常系] - 送出した時刻 (1 秒 234 [ms]) の記録が、param.records 回であること。
+    EXPECT_CALL(mock_porter,
+                potr_internal_health_send_data_record(
+                    &ctx, 0, Truly([](cplat_monotonic_time at) { return at.tv_sec == 1 && at.tv_nsec == 234000000; })))
+        .Times(param.records);
 
     // Act
     int actual_ret = potr_internal_send_thread_start(&ctx); // [手順] - 送信スレッドを開始する。
@@ -762,13 +773,17 @@ TEST(potrSendThreadTest, oneway_unicast_updates_data_send_time_without_health_wa
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 開始に成功すること。
-    // [確認_正常系] - ctx.health_send_state[0].last_valid_data_send_at.tv_sec が 1 であること。
-    EXPECT_EQ(1, ctx.health_send_state[0].last_valid_data_send_at.tv_sec);
-    // [確認_正常系] - ctx.health_send_state[0].last_valid_data_send_at.tv_nsec が 234000000 であること。
-    EXPECT_EQ(234000000, ctx.health_send_state[0].last_valid_data_send_at.tv_nsec);
-    // [確認_正常系] - 最終 DATA 送信時刻を送出時の単調時刻に更新すること。
-    EXPECT_EQ(1, ctx.health_send_state[0].has_last_valid_data_send);
 }
+
+INSTANTIATE_TEST_SUITE_P(Types, potrSendThreadDataSendTimeTest,
+                         Values(DataSendTimeParam{"unicast", POTR_TYPE_UNICAST, 0},
+                                DataSendTimeParam{"multicast", POTR_TYPE_MULTICAST, 0},
+                                DataSendTimeParam{"broadcast", POTR_TYPE_BROADCAST, 0},
+                                DataSendTimeParam{"unicast_raw", POTR_TYPE_UNICAST_RAW, 1},
+                                DataSendTimeParam{"multicast_raw", POTR_TYPE_MULTICAST_RAW, 1},
+                                DataSendTimeParam{"broadcast_raw", POTR_TYPE_BROADCAST_RAW, 1}),
+                         [](const TestParamInfo<DataSendTimeParam> &param_info)
+                         { return std::string(param_info.param.name); });
 
 // DATA の送出失敗では相乗りの通知時刻を更新しないことの確認
 TEST(potrSendThreadTest, failed_data_send_does_not_record_piggyback)

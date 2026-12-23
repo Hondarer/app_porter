@@ -197,12 +197,16 @@ void potr_internal_send_thread_stop(potr_context *ctx)
 }
 
 /*
- * 有効データの送信時刻を記録するかを判定する。
- * 1:1 かつ片方向 UDP の場合は 1、それ以外は 0 を返す。
+ * 有効データの送信時刻を記録し、DATA の送信中の PING を抑えるかを判定する。
+ * 片方向の RAW の 3 種の場合は 1、それ以外は 0 を返す。
+ * unicast、multicast、broadcast では記録しない。大きいパケットを受け取れない受信者も、小さい PING で送信者を知り、
+ * 受信報告を返せるよう、DATA の送信中も health_interval ごとに PING を送るためである。
+ * RAW は受信報告がなく、届いていない DATA があっても受信者には接続中に見えるため、DATA の送信中は PING を送らない。
  */
 static int should_track_valid_data_send_time(const potr_context *ctx)
 {
-    return ctx != NULL && !ctx->is_multi_peer && is_oneway_udp_type(ctx->service.type);
+    return ctx != NULL && !ctx->is_multi_peer && is_oneway_udp_type(ctx->service.type) &&
+           is_raw_type(ctx->service.type);
 }
 
 /* ペイロード エレメントを packed_buf に追記する。 */
