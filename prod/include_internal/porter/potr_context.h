@@ -1386,4 +1386,20 @@ static inline int potr_internal_flow_control_peers_idle(const potr_context *ctx)
     return cplat_atomic_load_i32(&ctx->flow_tracked_peers, CPLAT_MEMORY_ORDER_ACQUIRE) == 0;
 }
 
+/**
+ *  @brief          送信ウィンドウに控えとして保持する、パケットごとのペイロードの最大長を返します。
+ *  @param[in]      ctx     セッション コンテキスト。通信種別と全体設定を参照します。
+ *  @return         再送する通信種別では max_payload、再送しない RAW の通信種別では 0 を返します。
+ *                  0 の場合、送信ウィンドウは通番だけを管理し、控えの領域を確保しません。
+ */
+static inline uint16_t potr_internal_send_history_payload(const potr_context *ctx)
+{
+    if (is_raw_type(ctx->service.type))
+    {
+        return 0U;
+    }
+
+    return ctx->global.max_payload;
+}
+
 #endif /* POTR_CONTEXT_H */

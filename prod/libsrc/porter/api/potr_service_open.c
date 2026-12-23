@@ -207,7 +207,8 @@ static int alloc_context_buffers(potr_context *ctx)
 {
     int result;
 
-    result = potr_internal_window_init(&ctx->send_window, 0, ctx->global.window_size, ctx->global.max_payload);
+    result = potr_internal_window_init(&ctx->send_window, 0, ctx->global.window_size,
+                                       potr_internal_send_history_payload(ctx));
     if (result != POTR_OK)
     {
         return result;

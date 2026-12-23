@@ -157,6 +157,53 @@ TEST_F(windowTest, sendPushEvictsOldestEntryWhenFull)
 }
 // [サブ手順参照 名前=windowTest.TearDown]
 
+// max_payload が 0 の送信ウィンドウが、バッファーを確保せず、通番だけを進めることの確認
+// [サブ手順参照 名前=windowTest.SetUp]
+TEST_F(windowTest, sendWindowWithoutHistoryOnlyAdvancesSequence)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    uint8_t payload[4] = {0xAA, 0xBB, 0xCC, 0xDD};
+    potr_packet out = {};
+    uint32_t seq = UINT32_MAX - 1U; // [状態] - 途中で一巡するよう、初期の通番を UINT32_MAX - 1 とする。
+    int push_failures = 0;
+    int found = 0;
+    int full = 0;
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - cplat_calloc() が呼び出されないこと。(領域を確保しないことの確認)
+    EXPECT_CALL(mock_cplat, cplat_calloc(_, _)).Times(0);
+
+    // Act
+    // [手順] - max_payload に 0 を指定して potr_internal_window_init() を呼び出す。
+    int init_ret = potr_internal_window_init(&win, seq, 4U, 0U);
+    for (uint32_t i = 0U; i < 10U; i++)
+    {
+        potr_packet pkt = make_send_packet(seq + i, payload, sizeof(payload));
+        push_failures += (potr_internal_window_send_push(&win, &pkt) != POTR_OK) ? 1 : 0;
+        full += potr_internal_window_send_full(&win);
+        found += (potr_internal_window_send_get(&win, seq + i, &out) != POTR_ERR_NOT_FOUND) ? 1 : 0;
+    } // [手順] - window_size より多い 10 件を登録し、そのたびに、満杯の判定と、登録した通番の取得を行う。
+    uint32_t next_seq = win.next_seq;
+    potr_packet received = make_recv_packet(next_seq, payload, sizeof(payload));
+    int recv_ret = potr_internal_window_recv_push(&win, &received); // [手順] - 受信ウィンドウとして登録を試みる。
+    int reinit_ret = potr_internal_window_init(&win, 5U, 4U, 0U);   // [手順] - 通番 5 で初期化し直す。
+
+    // Assert
+    EXPECT_EQ(POTR_OK, init_ret); // [確認_正常系] - potr_internal_window_init() の戻り値が POTR_OK であること。
+    EXPECT_EQ(0, push_failures);  // [確認_正常系] - 10 件の登録がすべて成功すること。
+    EXPECT_EQ(0, full);           // [確認_正常系] - 満杯と判定しないこと。
+    EXPECT_EQ(0, found);          // [確認_異常系] - 登録した通番の取得が、すべて POTR_ERR_NOT_FOUND であること。
+    EXPECT_EQ(8U, next_seq);      // [確認_正常系] - 次に割り当てる通番が、一巡をまたいで 10 進み、8 であること。
+    // [確認_異常系] - 受信ウィンドウとしての登録の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, recv_ret);
+    EXPECT_EQ(POTR_OK, reinit_ret);       // [確認_正常系] - 初期化し直しの戻り値が POTR_OK であること。
+    EXPECT_EQ(5U, win.next_seq);          // [確認_正常系] - win.next_seq が 5 であること。
+    EXPECT_EQ(nullptr, win.packets);      // [確認_正常系] - win.packets が NULL であること。
+    EXPECT_EQ(nullptr, win.payload_pool); // [確認_正常系] - win.payload_pool が NULL であること。
+}
+// [サブ手順参照 名前=windowTest.TearDown]
+
 // send_get がプール スロットへディープ コピーされたペイロードを返し、
 // ウィンドウ範囲外の通番に POTR_ERR_NOT_FOUND を返すことの確認
 // [サブ手順参照 名前=windowTest.SetUp]

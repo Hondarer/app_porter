@@ -112,6 +112,88 @@ TEST(potrPeerTableTest, peer_mutex_failure_rolls_back_windows)
     EXPECT_EQ(0, ctx.n_peers);  // [確認_異常系] - ピア数を増やさないこと。
 }
 
+namespace
+{
+
+/** ピアの送信ウィンドウの控えの大きさを確かめる組です。 */
+struct SendHistoryParam
+{
+    const char *name;
+    potr_type type;
+    int expected_payload;
+};
+
+void PrintTo(const SendHistoryParam &, std::ostream *);
+void PrintTo(const SendHistoryParam &p, std::ostream *os)
+{
+    *os << "name: "
+           " << p.name << "
+           ", type: "
+        << static_cast<int>(p.type) << ", expected_payload: " << p.expected_payload;
+}
+
+} // namespace
+
+class potrPeerTableSendHistoryTest : public TestWithParam<SendHistoryParam>
+{
+};
+
+// ピアの送信ウィンドウが、再送する種別では控えを持ち、RAW の GROUP では通番だけを管理することの確認
+TEST_P(potrPeerTableSendHistoryTest, only_retransmitting_type_keeps_history)
+{
+    // Arrange
+    const SendHistoryParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    potr_internal_peer_context peer = {};
+    potr_internal_group_member member = {};
+    cplat_ipv4_endpoint sender = {};
+    int actual_payload = -1;
+    ctx.peers = &peer;
+    ctx.max_peers = 1;
+    ctx.service.type = param.type;
+    ctx.global.window_size = 4U;
+    ctx.global.max_payload = 64U;
+    ctx.global.max_message_size = 64U;
+    member.member_id = 2U; // [状態] - 通信種別が param.type、max_payload が 64 のサービスと、固定の相手を用意する。
+    // [状態] - &peer.send_window を指定した potr_internal_window_init() から、max_payload を残して POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_window_init(&peer.send_window, _, _, _))
+        .WillByDefault(
+            [&](potr_internal_window *, uint32_t, uint16_t, uint16_t max_payload)
+            {
+                actual_payload = max_payload;
+                return POTR_OK;
+            });
+
+    // Pre-Assert
+
+    // Act
+    potr_internal_peer_context *created;
+    if (param.type == POTR_TYPE_UNICAST_RAW_GROUP)
+    {
+        created = potr_internal_peer_create_group_fixed(&ctx, &member);
+    }
+    else
+    {
+        created = potr_internal_peer_create(&ctx, &sender, 0);
+    } // [手順] - 通信種別に合った関数で、ピアを作る。
+
+    // Assert
+    EXPECT_EQ(&peer, created); // [確認_正常系] - ピアを作れること。
+    // [確認_正常系] - 送信ウィンドウの max_payload が param.expected_payload であること。
+    EXPECT_EQ(param.expected_payload, actual_payload);
+
+    // Cleanup
+    potr_internal_peer_free(&ctx, created);
+}
+
+INSTANTIATE_TEST_SUITE_P(Types, potrPeerTableSendHistoryTest,
+                         Values(SendHistoryParam{"unicast_bidir_n1", POTR_TYPE_UNICAST_BIDIR_N1, 64},
+                                SendHistoryParam{"unicast_raw_group", POTR_TYPE_UNICAST_RAW_GROUP, 0}),
+                         [](const TestParamInfo<SendHistoryParam> &param_info)
+                         { return std::string(param_info.param.name); });
+
 // 受信状態を確保した直後は、再送の検査を通った最初の受信の通番を、受信ウィンドウの基点にすることの確認
 TEST(potrPeerTableTest, first_accepted_packet_decides_recv_window_base)
 {

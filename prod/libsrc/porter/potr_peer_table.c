@@ -365,7 +365,8 @@ potr_internal_peer_context *potr_internal_peer_create(potr_context *ctx, const c
     }
 
     /* 送受信ウィンドウを初期化する。 */
-    if (potr_internal_window_init(&peer->send_window, 0, ctx->global.window_size, ctx->global.max_payload) != POTR_OK)
+    if (potr_internal_window_init(&peer->send_window, 0, ctx->global.window_size,
+                                  potr_internal_send_history_payload(ctx)) != POTR_OK)
     {
         peer->active = 0;
         POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "potr_internal_peer_create: service_id=%" PRId64 " send_window init failed",
@@ -1109,7 +1110,8 @@ static int peer_generate_session(potr_internal_peer_context *peer)
  */
 static int init_group_peer_send_state(const potr_context *ctx, potr_internal_peer_context *peer)
 {
-    if (potr_internal_window_init(&peer->send_window, 0U, ctx->global.window_size, ctx->global.max_payload) != POTR_OK)
+    if (potr_internal_window_init(&peer->send_window, 0U, ctx->global.window_size,
+                                  potr_internal_send_history_payload(ctx)) != POTR_OK)
     {
         return POTR_ERR_OUT_OF_MEMORY;
     }

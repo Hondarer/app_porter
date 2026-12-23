@@ -31,7 +31,9 @@
  *  @brief  スライディング ウィンドウ管理構造体。
  *
  *  パケット バッファ・有効フラグ・ペイロード プールは動的確保します。\n
- *  potr_internal_window_init() で確保し、potr_internal_window_dispose() で解放すること。
+ *  potr_internal_window_init() で確保し、potr_internal_window_dispose() で解放すること。\n
+ *  再送しない通信種別の送信ウィンドウは、max_payload を 0 とし、通番だけを管理します。
+ *  この場合、バッファーは確保せず、packets、valid、payload_pool は NULL です。
  */
 typedef struct potr_internal_window
 {
@@ -56,7 +58,8 @@ extern "C"
      *  @param[in,out]  win         初期化するウィンドウ構造体へのポインター。
      *  @param[in]      initial_seq 初期通番。
      *  @param[in]      window_size ウィンドウ サイズ (パケット数)。
-     *  @param[in]      max_payload エントリごとのペイロード最大長 [byte]。
+     *  @param[in]      max_payload エントリごとのペイロード最大長 [byte]。\n
+     *                              0 を指定すると、送信ウィンドウとして通番だけを管理し、バッファーを確保しません。
      *  @return         成功時は POTR_OK、win が NULL の場合は POTR_ERR_INVALID_ARGUMENT、
      *                  メモリ確保に失敗した場合は POTR_ERR_OUT_OF_MEMORY を返します。
      *
@@ -79,7 +82,8 @@ extern "C"
      *  @return         成功時は POTR_OK、引数が NULL の場合は POTR_ERR_INVALID_ARGUMENT を返します。
      *
      *  ACK なし設計のため、満杯の場合も失敗とせず、最古エントリを evict して循環利用します。\n
-     *  evict されたエントリへの NACK は REJECT で応答します。
+     *  evict されたエントリへの NACK は REJECT で応答します。\n
+     *  通番だけを管理するウィンドウでは、パケットを複製せず、通番だけを進めます。
      */
     extern int potr_internal_window_send_push(potr_internal_window *win, const potr_packet *packet);
 
@@ -98,6 +102,7 @@ extern "C"
      *  @param[out]     packet_out  取得したパケットを格納する構造体へのポインター。
      *  @return         成功時は POTR_OK、引数が NULL の場合は POTR_ERR_INVALID_ARGUMENT、
      *                  通番が範囲外またはエントリが存在しない場合は POTR_ERR_NOT_FOUND を返します。
+     *                  通番だけを管理するウィンドウでは、常に POTR_ERR_NOT_FOUND を返します。
      */
     extern int potr_internal_window_send_get(const potr_internal_window *win, uint32_t seq_num,
                                              potr_packet *packet_out);
@@ -106,8 +111,8 @@ extern "C"
      *  @brief          受信ウィンドウにパケットを格納します。
      *  @param[in,out]  win     受信ウィンドウ構造体へのポインター。
      *  @param[in]      packet  格納するパケットへのポインター。
-     *  @return         成功時は POTR_OK、引数が NULL の場合は POTR_ERR_INVALID_ARGUMENT、
-     *                  通番が受信ウィンドウ外の場合は POTR_ERR_OUT_OF_WINDOW を返します。
+     *  @return         成功時は POTR_OK、引数が NULL の場合とバッファーを持たないウィンドウの場合は
+     *                  POTR_ERR_INVALID_ARGUMENT、通番が受信ウィンドウ外の場合は POTR_ERR_OUT_OF_WINDOW を返します。
      *
      *  通番が受信ウィンドウ内であればバッファリングします。\n
      *  追い越し (順序外到着) にも対応します。

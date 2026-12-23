@@ -65,6 +65,17 @@ int potr_internal_window_init(potr_internal_window *win, uint32_t initial_seq, u
     win->packets = NULL;
     win->valid = NULL;
     win->payload_pool = NULL;
+    win->base_seq = initial_seq;
+    win->next_seq = initial_seq;
+    win->base_index = 0U;
+    win->window_size = window_size;
+    win->max_payload = max_payload;
+
+    if (max_payload == 0U)
+    {
+        /* 再送しない通信種別の送信ウィンドウは、パケットの控えを持たず、通番だけを管理する。 */
+        return POTR_OK;
+    }
 
     win->packets = (potr_packet *)cplat_calloc((size_t)window_size, sizeof(potr_packet));
     win->valid = (uint8_t *)cplat_calloc((size_t)window_size, sizeof(uint8_t));
@@ -89,12 +100,6 @@ int potr_internal_window_init(potr_internal_window *win, uint32_t initial_seq, u
         memset(&win->packets[i], 0, sizeof(potr_packet));
         win->packets[i].payload = win->payload_pool + (size_t)i * (size_t)max_payload;
     }
-
-    win->base_seq = initial_seq;
-    win->next_seq = initial_seq;
-    win->base_index = 0U;
-    win->window_size = window_size;
-    win->max_payload = max_payload;
 
     return POTR_OK;
 }
@@ -127,6 +132,14 @@ int potr_internal_window_send_push(potr_internal_window *win, const potr_packet 
     if (win == NULL || packet == NULL)
     {
         return POTR_ERR_INVALID_ARGUMENT;
+    }
+
+    if (win->packets == NULL)
+    {
+        /* 控えを持たないため、範囲の先頭も合わせて進め、保持するエントリがない状態を保つ。 */
+        win->next_seq++;
+        win->base_seq = win->next_seq;
+        return POTR_OK;
     }
 
     /*
@@ -208,7 +221,7 @@ int potr_internal_window_recv_push(potr_internal_window *win, const potr_packet 
 {
     uint16_t idx;
 
-    if (win == NULL || packet == NULL)
+    if (win == NULL || win->packets == NULL || packet == NULL)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
