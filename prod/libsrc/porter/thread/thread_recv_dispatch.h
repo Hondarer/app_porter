@@ -37,7 +37,8 @@
  *                  セッションの採用を拒否した場合は POTR_TRACE_DISCARD_SESSION、
  *                  それ以外は POTR_TRACE_RESULT_OK を記録します。呼び出し側では記録しないでください。
  *                  1:1 の FIN はセッション採用後に処理します。N:1 の FIN は採用せずに処理します。
- *                  NACK 再送は N:1 のみ行います。1:1 の NACK は呼び出し側の送信者処理が担当します。
+ *                  NACK による再送は、unicast_bidir と unicast_bidir_n1 で、役割によらず行います。
+ *                  片方向の送信者が受けた NACK は、呼び出し側の送信者の処理が担当します。
  *                  戻り値 1 のときは、peers_mutex を解放してから thread_recv_wake_udp_interrupt_ping() を呼んでください。
  *                  所有権は移動しません。N:1 では peers_mutex 保護下で呼び出してください。
  */

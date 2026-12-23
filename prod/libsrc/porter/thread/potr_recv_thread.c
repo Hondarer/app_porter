@@ -1269,7 +1269,7 @@ static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t 
     }
 }
 
-/* 送信者側で処理を終える REPORT、流量制御、NACK を扱う。 */
+/* 片方向の送信者が受ける REPORT、フロー制御、NACK を扱う。 */
 static void sender_handle_packet(thread_recv_slot *slot, const potr_packet *pkt)
 {
     potr_context *ctx = slot->ctx;
@@ -1298,16 +1298,11 @@ static void sender_handle_packet(thread_recv_slot *slot, const potr_packet *pkt)
      * 片方向 UDP の送信者は、check_service_replay() が受信者の管理表へ抑制の要求の期限を反映済みである。
      * 送信スレッドへ、抑制の判定をし直させる。
      */
-    if (pkt->flags == POTR_FLAG_FLOW_CONTROL && is_oneway_udp_type(ctx->service.type))
+    if (pkt->flags == POTR_FLAG_FLOW_CONTROL)
     {
         cplat_atomic_store_i32(&ctx->flow_request_pending, 1, CPLAT_MEMORY_ORDER_RELEASE);
         potr_internal_send_queue_wake_flow(&ctx->send_queue);
         return;
-    }
-
-    if (pkt->flags == POTR_FLAG_NACK && type_uses_mutual_ping(ctx->service.type))
-    {
-        potr_internal_flow_control_on_peer_packet(ctx, NULL, pkt);
     }
 
     thread_recv_window_on_nack(slot, pkt);
@@ -1710,9 +1705,8 @@ static void recv_thread_func(void *arg)
                 continue;
             }
 
-            /* 送信者側で処理を終える入力は、再送や返送の前に記録する。ほかは振り分け先で記録する。 */
-            if (ctx->role == POTR_ROLE_SENDER && (!type_uses_mutual_ping(ctx->service.type) ||
-                                                  pkt.flags == POTR_FLAG_REPORT || (pkt.flags & POTR_FLAG_NACK) != 0))
+            /* 片方向の送信者で処理を終える入力は、再送や返送の前に記録する。ほかは振り分け先で記録する。 */
+            if (is_oneway_udp_sender(ctx->service.type, ctx->role))
             {
                 potr_internal_trace_point_recv(ctx, i, buf, recv_len, &pkt, &sender_addr, (int)POTR_TRACE_RESULT_OK);
                 sender_handle_packet(&svc_slot, &pkt);
@@ -1720,7 +1714,7 @@ static void recv_thread_func(void *arg)
             }
 
             /*
-             * ── サービス用スロットで FIN / REJECT / FLOW_CONTROL / DATA / PING を処理 ──
+             * ── サービス用スロットで FIN / NACK / REJECT / FLOW_CONTROL / DATA / PING を処理 ──
              * 戻り値は双方向 UDP の経路状態が変わり、割り込み PING を検討するかどうかを表します。
              */
             {

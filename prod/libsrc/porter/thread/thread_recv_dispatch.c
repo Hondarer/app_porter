@@ -76,7 +76,8 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
     {
         potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
 
-        if (slot->peer != NULL)
+        /* unicast_bidir と unicast_bidir_n1 は両端が DATA を送るため、役割によらず再送の要求に応える。 */
+        if (is_bidirectional_udp_type(ctx->service.type))
         {
             potr_internal_flow_control_on_peer_packet(ctx, slot->peer, pkt);
             thread_recv_window_on_nack(slot, pkt);

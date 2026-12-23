@@ -807,8 +807,8 @@ TEST(potrRecvThreadTest, udp_ready_would_block_zero_byte_and_cancel)
     EXPECT_EQ(3, poll_calls); // [確認_正常系] - WOULD_BLOCK と 0 byte を通過し、3 回目の解除で終了すること。
 }
 
-// 双方向送信者で認証失敗、リプレイ、再送要求、受信側へ渡す DATA の記録順を確認する。
-TEST(potrRecvThreadTest, sender_records_validation_failures_and_nack_before_retransmission)
+// 双方向の送信者の役割で、認証の失敗とリプレイだけを記録し、再送要求と DATA を振り分けへ渡すことの確認
+TEST(potrRecvThreadTest, sender_records_validation_failures_and_dispatches_nack_and_data)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -900,12 +900,10 @@ TEST(potrRecvThreadTest, sender_records_validation_failures_and_nack_before_retr
     EXPECT_CALL(mock_porter,
                 potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire), _, _, POTR_TRACE_DISCARD_REPLAY))
         .Times(1);
-    // [Pre-Assert確認_正常系] - potr_internal_trace_point_record_recv() が &ctx、0、wire、sizeof(wire)、POTR_TRACE_RESULT_OK を指定して 1 回呼び出されること。
+    // [Pre-Assert確認_正常系] - thread_recv_dispatch_packet() が NACK、0、wire、sizeof(wire) を指定して 1 回呼び出されること。
     EXPECT_CALL(mock_porter,
-                potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire), _, _, POTR_TRACE_RESULT_OK))
+                thread_recv_dispatch_packet(_, Field(&potr_packet::flags, POTR_FLAG_NACK), 0, _, wire, sizeof(wire)))
         .Times(1);
-    // [Pre-Assert確認_正常系] - thread_recv_window_on_nack() が NACK を指定して 1 回呼び出されること。
-    EXPECT_CALL(mock_porter, thread_recv_window_on_nack(_, Field(&potr_packet::flags, POTR_FLAG_NACK))).Times(1);
     // [Pre-Assert確認_正常系] - thread_recv_dispatch_packet() が DATA、0、wire、sizeof(wire) を指定して 1 回呼び出されること。
     EXPECT_CALL(mock_porter,
                 thread_recv_dispatch_packet(_, Field(&potr_packet::flags, POTR_FLAG_DATA), 0, _, wire, sizeof(wire)))

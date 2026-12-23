@@ -19,6 +19,7 @@
 #include <string>
 #include <array>
 #include <cstring>
+#include <ostream>
 #include <set>
 #include <vector>
 
@@ -455,6 +456,101 @@ TEST(threadRecvDispatchTest, peer_nack_is_recorded_before_retransmission)
     delegate_real_cplat_local_lock_dispose(peer.send_window_mutex);
     potr_internal_callback_mutex_dispose(&ctx);
 }
+
+namespace
+{
+
+/** 1:1 のサービスで受けた再送の要求へ、応えるかどうかの組です。 */
+struct ServiceNackParam
+{
+    const char *name;
+    potr_type type;
+    potr_role role;
+    int64_t expected_retransmits;
+};
+
+void PrintTo(const ServiceNackParam &, std::ostream *);
+void PrintTo(const ServiceNackParam &p, std::ostream *os)
+{
+    *os << "name: " << p.name << ", type: " << static_cast<int>(p.type) << ", role: " << static_cast<int>(p.role)
+        << ", expected_retransmits: " << p.expected_retransmits;
+}
+
+} // namespace
+
+class threadRecvDispatchServiceNackTest : public TestWithParam<ServiceNackParam>
+{
+};
+
+// unicast_bidir では役割によらず再送の要求に応え、片方向の受信者では応えないことの確認
+TEST_P(threadRecvDispatchServiceNackTest, bidir_retransmits_in_either_role)
+{
+    // Arrange
+    const ServiceNackParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    uint8_t wire[POTR_PACKET_HEADER_SIZE + 128U] = {};
+    uint8_t plain[128] = {};
+    // [状態] - 通信種別が param.type、役割が param.role で、経路 0 が通じている 1:1 のサービスを用意する。
+    ctx.service.type = param.type;
+    ctx.role = param.role;
+    ctx.n_path = 1;
+    ctx.sock[0] = static_cast<cplat_socket>(7);
+    ctx.service.path_group[0] = 1;
+    ctx.path_logical_alive[0] = 1;
+    ctx.dest_addr[0].address = cplat_hton32(0x7F000001U);
+    ctx.dest_addr[0].port = cplat_hton16(5000U);
+    ctx.global.max_payload = sizeof(plain);
+    ctx.recv_payload_capacity = sizeof(plain);
+    ctx.recv_buf = wire;
+    ctx.recv_crypto_buf = plain;
+    potr_internal_tx_session_init(&ctx.tx_session);
+    // [状態確認] - potr_internal_callback_mutex_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_callback_mutex_init(&ctx));
+    // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+    porter_test_owned_lock window_lock(&ctx.send_window_mutex);
+    // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.send_window, 0U, 4U, 128U));
+    thread_recv_slot slot = {};
+    thread_recv_slot_init_ctx(&slot, &ctx);
+    const cplat_ipv4_endpoint sender = ctx.dest_addr[0];
+    potr_packet data = {};
+    potr_internal_packet_session_hdr identity = {};
+    const uint8_t payload[] = {0, 0, 0, 0, 0, 1, 'C'};
+    // [状態確認] - potr_internal_packet_build_packed() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_packet_build_packed(&data, &identity, 0U, payload, sizeof(payload)));
+    // [状態確認] - potr_internal_window_send_push() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_send_push(&ctx.send_window, &data));
+    potr_packet nack = {};
+    nack.flags = POTR_FLAG_NACK;
+    // [状態] - 送信ウィンドウに保持した通番 0 の DATA に対する NACK を用意する。
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_udp_sendto() が &ctx、0、wire、&ctx.dest_addr[0] を指定して param.expected_retransmits 回呼び出されること。
+    // [Pre-Assert手順] - potr_internal_udp_sendto() から POTR_OK を返す。
+    EXPECT_CALL(mock_porter, potr_internal_udp_sendto(&ctx, 0, wire, _, &ctx.dest_addr[0], _))
+        .Times(static_cast<int>(param.expected_retransmits))
+        .WillRepeatedly(Return(POTR_OK));
+
+    // Act
+    // [手順] - 通番 0 の再送要求を、サービス用のスロットで処理する。
+    const int changed = thread_recv_dispatch_packet(&slot, &nack, 0, &sender, wire, POTR_PACKET_HEADER_SIZE);
+
+    // Assert
+    EXPECT_EQ(0, changed); // [確認_正常系] - thread_recv_dispatch_packet() の戻り値が 0 であること。
+
+    // Cleanup
+    potr_internal_window_dispose(&ctx.send_window);
+    potr_internal_callback_mutex_dispose(&ctx);
+}
+
+INSTANTIATE_TEST_SUITE_P(Services, threadRecvDispatchServiceNackTest,
+                         Values(ServiceNackParam{"bidir_sender", POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_SENDER, 1},
+                                ServiceNackParam{"bidir_receiver", POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_RECEIVER, 1},
+                                ServiceNackParam{"oneway_receiver", POTR_TYPE_UNICAST, POTR_ROLE_RECEIVER, 0}),
+                         [](const TestParamInfo<ServiceNackParam> &param_info)
+                         { return std::string(param_info.param.name); });
 
 // セッション採用から通知キューを経て届く DATA までを、入力列ごとに独立して照合する。
 TEST(threadRecvDispatchTest, multicast_delivery_across_sessions)
