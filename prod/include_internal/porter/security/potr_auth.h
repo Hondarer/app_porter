@@ -13,6 +13,18 @@
 #include <porter/porter_const.h>
 #include <porter/porter_result.h>
 
+/**
+ *  @brief          DTLS で鍵を確立できる、1 データグラムの出力の上限の最小値 [byte]。
+ *
+ *  OpenSSL は、リンクの MTU の最小値 (DTLS_get_link_min_mtu() が返す値) から、BIO が答えるヘッダーの長さを引いた値を下限とします。
+ *  メモリ BIO はヘッダーの長さを 0 と答えるため、下限は、リンクの MTU の最小値と同じ値になります。\n
+ *  208 から 255 までの値は、SSL_set_mtu() が受け付けますが、最初のデータグラムを出力できません。
+ *
+ *  see: https://docs.openssl.org/3.5/man3/SSL_CTX_set_options/
+ *  see: https://github.com/openssl/openssl/blob/openssl-3.5/ssl/d1_lib.c
+ */
+#define POTR_INTERNAL_AUTH_DATAGRAM_SIZE_MIN 256U
+
 /** @brief 証明書、秘密鍵、信頼情報を所有する不透明型です。生成後は変更しません。 */
 typedef struct potr_internal_auth_credentials potr_internal_auth_credentials;
 
@@ -85,7 +97,8 @@ extern "C"
  *  @brief          認証情報を借用して session を生成します。
  *  @param[in]      credentials 認証情報。NULL は不可です。session の解放まで保持してください。
  *  @param[in]      role クライアントまたはサーバーです。
- *  @param[in]      max_record_size 出力上限 [byte]。1 以上、INT_MAX 以下です。DTLS では OpenSSL が受理する MTU が必要です。
+ *  @param[in]      max_record_size 出力上限 [byte]。1 以上、INT_MAX 以下です。DTLS で鍵を確立するには、
+ *                  POTR_INTERNAL_AUTH_DATAGRAM_SIZE_MIN 以上が必要です。
  *  @param[out]     session_out 所有権を返す先。NULL は不可です。失敗時は NULL を返します。
  *  @return         POTR_OK、POTR_ERR_INVALID_ARGUMENT、POTR_ERR_OUT_OF_MEMORY、POTR_ERR_UNKNOWN です。
  *  @par            スレッド セーフ

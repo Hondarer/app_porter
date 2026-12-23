@@ -796,6 +796,15 @@ Table: 証明書方式の設定を渡す `potr_service_def` のメンバー
 
 これらのポインターおよび配列内の文字列は `potr_service_open()` の呼び出し中だけ参照し、porter は保持しません。
 
+#### 証明書方式に必要な max_payload
+
+証明書方式を UDP の通信種別で使う場合は、`max_payload` を 256 バイト以上にする必要があります。256 バイト未満は、制約の設定エラー (`CONSTRAINT` / `POTR_ERR_INVALID_CONFIG`) です。OpenSSL が、DTLS の 1 個のデータグラムに 256 バイト以上を必要とするためです。  
+TCP の通信種別と、事前共有鍵方式には、この下限はありません。
+
+256 バイトは、鍵を確立できる最小値であり、推奨する値ではありません。証明書の鎖が長い場合も鍵を確立できますが、ハンドシェイクのパケットの数が増えます。例えば、3 枚の証明書 (合計で約 3,300 バイト) は、1,376 バイトでは 3 個、256 バイトでは約 15 個のパケットに分かれます。1 個でも欠落すると送り直すため、欠落のある経路では、確立に時間がかかります。
+
+ハンドシェイクのパケットのペイロードは、`max_payload` が 1,376 バイトより大きい場合も、1,376 バイト以下にします。両端の `max_payload` が異なっていても、鍵を確立できます。
+
 ### アドレスの指定形式と DNS 解決
 
 `src_addr1` 〜 `src_addr8`、`dst_addr1` 〜 `dst_addr8` には以下のいずれかを指定できます。
@@ -1072,7 +1081,7 @@ Table: 主な設定エラーの条件一覧
 | 値域の誤り (`OUT_OF_RANGE`) | 型・項目・待機の時間の上下限外、`4294967295`、`src_addr` 等の 63 byte 超過、`src_addr9` 等の経路番号範囲外 |
 | 対象外項目 (`NOT_APPLICABLE`) | 通信種別または認証方式 (`auth`) と合わない項目 (`ca_file` なしの `crl_file` / `peer_names`、RAW の `path_groupN >= 2`)。GROUP 以外の 10 種への `port` / `members`。GROUP で 0 でない `dst_port` / `src_port` |
 | 必須項目不足 (`MISSING`) | `type`、`dst_port`、経路ごとの必須アドレス、`multicast_group`、証明書方式の必須ファイル/`peer_names` の欠如。GROUP の `port` が 0 |
-| 制約・役割依存 (`CONSTRAINT`) | `max_message_size < max_payload`、フロー制御の実効しきい値・周期・容量余裕、容量を指定した `multicast`/`broadcast` 受信側で実効 `health_interval` が正値でないこと、静的/動的 `unicast_bidir`、証明書方式片方向送信者の `src_port == 0`。GROUP で実効 `health_interval` または `health_timeout` が正の時間幅でないこと、`health_timeout` が `health_interval` 以下であること |
+| 制約・役割依存 (`CONSTRAINT`) | `max_message_size < max_payload`、フロー制御の実効しきい値・周期・容量余裕、容量を指定した `multicast`/`broadcast` 受信側で実効 `health_interval` が正値でないこと、静的/動的 `unicast_bidir`、証明書方式片方向送信者の `src_port == 0`、UDP の証明書方式で `max_payload < 256`。GROUP で実効 `health_interval` または `health_timeout` が正の時間幅でないこと、`health_timeout` が `health_interval` 以下であること |
 | 鍵導出失敗 (`KEY_DERIVATION`) | `encrypt_key` のパスフレーズからの鍵導出失敗 (鍵領域は消去し、値自体はトレースへ出しません) |
 | 認証ファイルの読み込み | ファイルを開けない・バッファリング設定失敗・`ferror()` が真の場合は `POTR_ERR_IO`、確保失敗またはエラー キュー内の `ERR_R_MALLOC_FAILURE` は `POTR_ERR_OUT_OF_MEMORY`、PEM 形式不正・空ファイル・暗号化秘密鍵・秘密鍵不一致は `POTR_ERR_INVALID_CONFIG`、未分類の OpenSSL 内部エラーは `POTR_ERR_UNKNOWN` |
 

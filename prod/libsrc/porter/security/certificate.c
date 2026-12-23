@@ -70,6 +70,7 @@ static int is_client(const potr_context *ctx);
 static cplat_timespan retry_interval(const potr_context *ctx);
 static void identity_bytes(uint8_t out[POTR_IDENTITY_SIZE], int64_t seconds, uint32_t identifier, int64_t nanoseconds);
 static int matches_identity(const potr_internal_certificate_state *state, const potr_packet *packet);
+static size_t handshake_record_limit(const potr_context *ctx);
 static int start_session(potr_context *ctx, potr_internal_certificate_state *state, int client,
                          cplat_monotonic_time now);
 static int advance_session(potr_internal_certificate_state *state, const uint8_t *input, size_t size);
@@ -1073,6 +1074,22 @@ static int matches_identity(const potr_internal_certificate_state *state, const 
     return state->peer_known && memcmp(identity, state->peer_identity, sizeof(identity)) == 0;
 }
 
+/*
+ * 鍵の確立で 1 パケットに載せる長さの上限を返す。
+ * 相手の自局の上限を知る前に送るため、すべての局が受け取れる長さと、自局の上限の小さいほうにする。
+ */
+static size_t handshake_record_limit(const potr_context *ctx)
+{
+    size_t limit = potr_internal_payload_limit(ctx);
+
+    if (limit > POTR_INTERNAL_ETHERNET_PAYLOAD_MAX)
+    {
+        limit = POTR_INTERNAL_ETHERNET_PAYLOAD_MAX;
+    }
+
+    return limit;
+}
+
 static int start_session(potr_context *ctx, potr_internal_certificate_state *state, int client,
                          cplat_monotonic_time now)
 {
@@ -1102,7 +1119,7 @@ static int start_session(potr_context *ctx, potr_internal_certificate_state *sta
     }
 
     state->client = client;
-    ret = potr_internal_auth_session_create(ctx->credentials, role, ctx->global.max_payload, &state->session);
+    ret = potr_internal_auth_session_create(ctx->credentials, role, handshake_record_limit(ctx), &state->session);
     if (ret != POTR_OK)
     {
         state->failed = 1;
@@ -1342,6 +1359,7 @@ static int flush_output(potr_context *ctx, potr_internal_certificate_state *stat
                         int *produced)
 {
     uint8_t *record;
+    size_t record_limit;
     size_t size;
     int ret;
     int first_output = 1;
@@ -1357,7 +1375,8 @@ static int flush_output(potr_context *ctx, potr_internal_certificate_state *stat
         return POTR_ERR_DISCONNECTED;
     }
 
-    record = (uint8_t *)cplat_malloc(ctx->global.max_payload);
+    record_limit = handshake_record_limit(ctx);
+    record = (uint8_t *)cplat_malloc(record_limit);
     if (record == NULL)
     {
         return POTR_ERR_OUT_OF_MEMORY;
@@ -1365,7 +1384,7 @@ static int flush_output(potr_context *ctx, potr_internal_certificate_state *stat
 
     for (;;)
     {
-        ret = potr_internal_auth_session_take_output(state->session, record, ctx->global.max_payload, &size);
+        ret = potr_internal_auth_session_take_output(state->session, record, record_limit, &size);
         if (ret != POTR_OK || size == 0U)
         {
             break;
@@ -1416,7 +1435,7 @@ static int flush_output(potr_context *ctx, potr_internal_certificate_state *stat
         }
     }
 
-    cplat_secure_zero(record, ctx->global.max_payload);
+    cplat_secure_zero(record, record_limit);
     cplat_free(record);
 
     return ret;

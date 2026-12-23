@@ -58,7 +58,7 @@ cplat_monotonic_time monotonic_ms(uint32_t milliseconds)
 }
 
 /** テストの最大ペイロード長 [byte]。出力レコードの確保の大きさとして照合する。 */
-constexpr uint16_t kMaxPayload = 1400U;
+constexpr uint16_t kMaxPayload = 1376U;
 
 /** 認証セッションの代わりに渡す値。mock だけが受け取り、参照しない。 */
 potr_internal_auth_session *const kFakeSession = reinterpret_cast<potr_internal_auth_session *>(0x1000);
@@ -81,7 +81,7 @@ class certificateTest : public Test
         ctx->recv_payload_capacity = kMaxPayload;
         ctx->n_path = 1;
         ctx->sock[0] = CPLAT_INVALID_SOCKET;
-        // [状態] - 証明書方式、サービス ID 42、最大ペイロード長 1400、経路 1 本のコンテキストを用意する。
+        // [状態] - 証明書方式、サービス ID 42、最大ペイロード長 1376、経路 1 本のコンテキストを用意する。
         // [状態確認] - certificate_mutex を作成できること。
         ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&ctx->certificate_mutex));
         // [状態確認] - callback_mutex を作成できること。
@@ -828,5 +828,55 @@ TEST_F(certificateTest, connect_reports_only_handshake_over_receive_capacity)
     // Assert
     EXPECT_EQ(POTR_ERR_EOF, actual_exact); // [確認_正常系] - 受信容量ちょうどでは、ペイロードの読み取りまで進むこと。
     EXPECT_EQ(POTR_ERR_PROTOCOL, actual_over); // [確認_異常系] - 受信容量を超えると POTR_ERR_PROTOCOL を返すこと。
+}
+// [サブ手順参照 名前=certificateTest.TearDown]
+
+// 鍵の確立の 1 パケットの長さを、1,376 と自局の max_payload の小さいほうにすることの確認
+// [サブ手順参照 名前=certificateTest.SetUp]
+TEST_F(certificateTest, tick_client_limits_handshake_to_length_every_peer_can_receive)
+{
+    // Arrange
+    NiceMock<Mock_porter> mock_porter;
+    const uint16_t max_payloads[] = {256U, 1376U, 9000U};
+    std::vector<size_t> session_limits;
+    std::vector<size_t> output_limits;
+    PrepareClient(mock_porter, 500U); // [サブ手順参照 名前=certificateTest.PrepareClient]
+    // [状態] - potr_internal_auth_session_create() から、出力上限を session_limits へ残して新しい認証セッションを返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _))
+        .WillByDefault(
+            [&](const potr_internal_auth_credentials *, potr_internal_auth_role, size_t max_record_size,
+                potr_internal_auth_session **out)
+            {
+                session_limits.push_back(max_record_size);
+                *out = kNewSession;
+                return POTR_OK;
+            });
+    // [状態] - potr_internal_auth_session_take_output() から、出力先の容量を output_limits へ残して出力なしを返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_take_output(_, _, _, _))
+        .WillByDefault(
+            [&](potr_internal_auth_session *, uint8_t *, size_t out_capacity, size_t *out_size)
+            {
+                output_limits.push_back(out_capacity);
+                *out_size = 0U;
+                return POTR_OK;
+            });
+
+    // Pre-Assert
+
+    // Act
+    for (const uint16_t max_payload : max_payloads)
+    {
+        // [手順] - 自局の max_payload を 256、1,376、9,000 にして、それぞれで新しい鍵の確立を始める。
+        potr_internal_certificate_state_dispose(&ctx->certificate);
+        ctx->global.max_payload = max_payload;
+        ctx->certificate.retry_at = monotonic_ms(0U);
+        potr_internal_certificate_tick(ctx, monotonic_ms(100U));
+    }
+
+    // Assert
+    // [確認_正常系] - 認証セッションの出力上限が、順に 256、1,376、1,376 であること。
+    EXPECT_EQ((std::vector<size_t>{256U, 1376U, 1376U}), session_limits);
+    // [確認_正常系] - 出力を取り出す領域の容量が、順に 256、1,376、1,376 であること。
+    EXPECT_EQ((std::vector<size_t>{256U, 1376U, 1376U}), output_limits);
 }
 // [サブ手順参照 名前=certificateTest.TearDown]

@@ -28,6 +28,7 @@
 
 #include <climits>
 #include <cstring>
+#include <ostream>
 #include <string>
 #include <vector>
 
@@ -934,3 +935,94 @@ INSTANTIATE_TEST_SUITE_P(
            ReorderWaitParam{"unicast_bidir_n1_explicit", 1500000000, 1500000000, POTR_TIME_CONTROL_VALUE,
                             POTR_TYPE_UNICAST_BIDIR_N1}),
     [](const TestParamInfo<ReorderWaitParam> &param_info) { return std::string(param_info.param.name); });
+
+namespace
+{
+
+/** 認証方式と通信種別ごとに、max_payload を受け付けるかどうかの組です。 */
+struct CertPayloadParam
+{
+    std::string name;
+    potr_type type;
+    potr_auth auth;
+    uint16_t max_payload;
+    uint16_t field_error;
+    int expected_issue;
+};
+
+void PrintTo(const CertPayloadParam &, std::ostream *);
+void PrintTo(const CertPayloadParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", type: " << static_cast<int>(p.type) << ", auth: " << static_cast<int>(p.auth)
+        << ", max_payload: " << p.max_payload << ", expected_issue: " << p.expected_issue;
+}
+
+/** UDP の全種別の 255 と 256、TCP と事前共有鍵の 64 の組を作ります。 */
+std::vector<CertPayloadParam> cert_payload_cases()
+{
+    std::vector<CertPayloadParam> cases;
+
+    for (const potr_type type : {POTR_TYPE_UNICAST_RAW, POTR_TYPE_MULTICAST_RAW, POTR_TYPE_BROADCAST_RAW,
+                                 POTR_TYPE_UNICAST, POTR_TYPE_MULTICAST, POTR_TYPE_BROADCAST, POTR_TYPE_UNICAST_BIDIR,
+                                 POTR_TYPE_UNICAST_BIDIR_N1, POTR_TYPE_UNICAST_RAW_GROUP})
+    {
+        const std::string prefix = "udp_type" + std::to_string(static_cast<int>(type));
+
+        cases.push_back({prefix + "_255", type, POTR_AUTH_CERT, 255U, 0U, 1});
+        cases.push_back({prefix + "_256", type, POTR_AUTH_CERT, 256U, 0U, 0});
+    }
+    cases.push_back({"tcp_64", POTR_TYPE_TCP, POTR_AUTH_CERT, 64U, 0U, 0});
+    cases.push_back({"tcp_bidir_64", POTR_TYPE_TCP_BIDIR, POTR_AUTH_CERT, 64U, 0U, 0});
+    cases.push_back({"unicast_psk_64", POTR_TYPE_UNICAST, POTR_AUTH_PSK, 64U, 0U, 0});
+    cases.push_back({"unicast_reported_value", POTR_TYPE_UNICAST, POTR_AUTH_CERT, 0U, 1U, 0});
+    return cases;
+}
+
+} // namespace
+
+class configCheckCertPayloadTest : public TestWithParam<CertPayloadParam>
+{
+};
+
+// 証明書方式の UDP だけ、max_payload が 256 未満であることを制約の誤りとすることの確認
+// potr-req: id=POTR-CONFIG-FUNC-022; uuid=894bee13-4052-4673-bfa0-0c66bb680fb7
+TEST_P(configCheckCertPayloadTest, only_udp_with_certificate_requires_256)
+{
+    // Arrange
+    const CertPayloadParam param = GetParam();
+    potr_global_config g;
+    potr_service_def s;
+    potr_internal_config_field_errors errs = {};
+    std::vector<check_issue> issues;
+    potr_internal_config_reporter reporter = {};
+    init_valid_unicast(&g, &s);
+    s.type = param.type;
+    s.auth = param.auth;
+    g.max_payload = param.max_payload;
+    // [状態] - 通信種別が param.type、認証方式が param.auth、max_payload が param.max_payload の設定を用意する。
+    if (param.field_error != 0U)
+    {
+        // [状態] - param.field_error が真の場合は、max_payload の誤りを報告済みの状態にする。
+        errs.global_mask |= (1U << POTR_CONFIG_GFIELD_MAX_PAYLOAD);
+    }
+    potr_internal_config_reporter_init(&reporter, "json", collect_issue, &issues, 0);
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - サービスの定義を検査する。
+    int actual_ret = potr_internal_config_check_service(&g, &s, POTR_CONFIG_ROLE_ALL, 0U, 1, 0, &errs, "/services/1001",
+                                                        1, 1001, &reporter);
+
+    // Assert
+    // [確認_異常系] - 制約の誤りを、サービスの auth の場所で報告したかどうかが param.expected_issue と一致すること。
+    EXPECT_EQ(param.expected_issue != 0, has_issue_path(issues, POTR_CONFIG_ISSUE_CONSTRAINT, "/services/1001/auth"));
+    if (param.expected_issue != 0)
+    {
+        // [確認_異常系] - 誤りとする場合は、戻り値が POTR_ERR_INVALID_CONFIG であること。
+        EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret);
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(Payloads, configCheckCertPayloadTest, ValuesIn(cert_payload_cases()),
+                         [](const TestParamInfo<CertPayloadParam> &param_info) { return param_info.param.name; });

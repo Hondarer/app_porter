@@ -1218,3 +1218,106 @@ TEST(potrAuthTest, credentials_classify_openssl_oom_and_queue_and_free_resources
     std::error_code ec;
     std::filesystem::remove(std::filesystem::u8path(chain_file), ec);
 }
+
+/** DTLS の 1 データグラムの上限と、鍵を確立できるかどうかの組です。 */
+struct datagram_size_case
+{
+    const char *name;
+    size_t maximum;
+    int chain;
+    potr_internal_auth_state expected_client;
+};
+
+void PrintTo(const datagram_size_case &value, std::ostream *output);
+void PrintTo(const datagram_size_case &value, std::ostream *output)
+{
+    *output << "name: " << value.name << ", maximum: " << value.maximum << ", chain: " << value.chain;
+}
+
+class potrAuthDatagramSizeTest : public TestWithParam<datagram_size_case>
+{
+};
+
+// DTLS の 1 データグラムの上限が 256 の場合は鍵を確立でき、255 の場合は最初の出力から失敗することの確認
+TEST_P(potrAuthDatagramSizeTest, handshake_needs_256_bytes_for_any_chain_length)
+{
+    // Arrange
+    NiceMock<Mock_openssl> mock_openssl;
+    const datagram_size_case &param = GetParam();
+    auth_configuration client("client", 0, "server");
+    auth_configuration server("server", 0, "client");
+    const std::string client_chain = make_temp_test_path("porter-size-client", ".pem");
+    const std::string server_chain = make_temp_test_path("porter-size-server", ".pem");
+    const std::string authority = read_binary_file(data_path("ca.pem"));
+    const std::string client_certificate = read_binary_file(data_path("client.pem"));
+    const std::string server_certificate = read_binary_file(data_path("server.pem"));
+    auth_pair pair;
+    write_binary_file_utf8(client_chain, client_certificate + "\n" + authority + "\n" + server_certificate);
+    write_binary_file_utf8(server_chain, server_certificate + "\n" + authority + "\n" + client_certificate);
+    if (param.chain != 0)
+    {
+        // [状態] - param.chain が真の場合は、両端が 3 枚の証明書を送るようにする。
+        client.config.cert_file = client_chain.c_str();
+        server.config.cert_file = server_chain.c_str();
+    }
+    int open_ret = pair.open(client.config, server.config, POTR_INTERNAL_AUTH_TRANSPORT_DATAGRAM,
+                             param.maximum); // [サブ手順参照 名前=auth_pair.open]
+    ASSERT_EQ(POTR_OK, open_ret);            // [状態確認] - pair.open() の戻り値が POTR_OK であること。
+
+    // Pre-Assert
+
+    // Act
+    pair.exchange(); // [サブ手順参照 名前=auth_pair.exchange]
+
+    // Assert
+    // [確認_正常系] - クライアントの状態が param.expected_client であること。
+    EXPECT_EQ(param.expected_client, pair.report.client_state);
+    // [確認_正常系] - 鍵を確立できる場合だけ、データグラムを出力すること。
+    EXPECT_EQ(param.expected_client == POTR_INTERNAL_AUTH_STATE_ESTABLISHED, pair.report.delivered > 0U);
+    EXPECT_LE(pair.report.largest_output, param.maximum); // [確認_正常系] - 全出力の最大長が上限以下であること。
+
+    // Cleanup
+    std::error_code ec;
+    std::filesystem::remove(std::filesystem::u8path(client_chain), ec);
+    std::filesystem::remove(std::filesystem::u8path(server_chain), ec);
+}
+// [サブ手順参照 名前=auth_pair.cleanup]
+
+INSTANTIATE_TEST_SUITE_P(Sizes, potrAuthDatagramSizeTest,
+                         Values(datagram_size_case{"below_minimum", POTR_INTERNAL_AUTH_DATAGRAM_SIZE_MIN - 1U, 0,
+                                                   POTR_INTERNAL_AUTH_STATE_FAILED},
+                                datagram_size_case{"minimum", POTR_INTERNAL_AUTH_DATAGRAM_SIZE_MIN, 0,
+                                                   POTR_INTERNAL_AUTH_STATE_ESTABLISHED},
+                                datagram_size_case{"below_minimum_chain", POTR_INTERNAL_AUTH_DATAGRAM_SIZE_MIN - 1U, 1,
+                                                   POTR_INTERNAL_AUTH_STATE_FAILED},
+                                datagram_size_case{"minimum_chain", POTR_INTERNAL_AUTH_DATAGRAM_SIZE_MIN, 1,
+                                                   POTR_INTERNAL_AUTH_STATE_ESTABLISHED}),
+                         [](const TestParamInfo<datagram_size_case> &param_info)
+                         { return std::string(param_info.param.name); });
+
+// 1 データグラムの最小値の定数が、OpenSSL のリンクの MTU の最小値と一致することの確認
+TEST(potrAuthTest, datagram_size_minimum_matches_openssl)
+{
+    // Arrange
+    NiceMock<Mock_openssl> mock_openssl;
+    SSL_CTX *context = delegate_real_SSL_CTX_new(__FILE__, __LINE__, __func__,
+                                                 delegate_real_DTLS_method(__FILE__, __LINE__, __func__));
+    ASSERT_NE(nullptr, context); // [状態確認] - SSL_CTX_new() の戻り値が nullptr 以外であること。
+    SSL *connection = delegate_real_SSL_new(__FILE__, __LINE__, __func__, context);
+    ASSERT_NE(nullptr, connection); // [状態確認] - SSL_new() の戻り値が nullptr 以外であること。
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - DTLS_get_link_min_mtu() と同じ指定で、リンクの MTU の最小値を取得する。
+    long actual_minimum =
+        delegate_real_SSL_ctrl(__FILE__, __LINE__, __func__, connection, DTLS_CTRL_GET_LINK_MIN_MTU, 0, nullptr);
+
+    // Assert
+    // [確認_正常系] - 取得した値が POTR_INTERNAL_AUTH_DATAGRAM_SIZE_MIN と一致すること。
+    EXPECT_EQ(static_cast<long>(POTR_INTERNAL_AUTH_DATAGRAM_SIZE_MIN), actual_minimum);
+
+    // Cleanup
+    delegate_real_SSL_free(__FILE__, __LINE__, __func__, connection);
+    delegate_real_SSL_CTX_free(__FILE__, __LINE__, __func__, context);
+}

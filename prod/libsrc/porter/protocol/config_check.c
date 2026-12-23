@@ -19,6 +19,7 @@
 #include <porter/protocol/config_check.h>
 #include <porter/protocol/config_member.h>
 #include <porter/protocol/config_schema.h>
+#include <porter/security/potr_auth.h>
 
 static int has_g_err(const potr_internal_config_field_errors *errors, unsigned int field_id);
 static int has_s_err(const potr_internal_config_field_errors *errors, unsigned int field_id);
@@ -43,10 +44,11 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
                                      const int src_nul_ok[POTR_MAX_PATH], const int dst_nul_ok[POTR_MAX_PATH],
                                      const char *service_path, int has_service_id, int64_t service_id,
                                      potr_internal_config_reporter *reporter, int *found_err);
-static int validate_auth_combinations(const potr_service_def *service, uint32_t roles, int type_ok, int is_json_config,
-                                      int has_ca_file, const potr_internal_config_field_errors *errors,
-                                      const char *service_path, int has_service_id, int64_t service_id,
-                                      potr_internal_config_reporter *reporter, int *found_err);
+static int validate_auth_combinations(const potr_global_config *global, const potr_service_def *service, uint32_t roles,
+                                      int type_ok, int is_json_config, int has_ca_file,
+                                      const potr_internal_config_field_errors *errors, const char *service_path,
+                                      int has_service_id, int64_t service_id, potr_internal_config_reporter *reporter,
+                                      int *found_err);
 static int validate_flow_control_constraints(const potr_global_config *global, const potr_service_def *service,
                                              uint32_t roles, const potr_time_setting *eff_health_interval,
                                              const potr_internal_config_field_errors *errors, const char *service_path,
@@ -514,7 +516,7 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
         }
     }
 
-    if (validate_auth_combinations(service, roles, type_ok, is_json_config, has_ca_file, errors, base_path,
+    if (validate_auth_combinations(global, service, roles, type_ok, is_json_config, has_ca_file, errors, base_path,
                                    has_service_id, service_id, reporter, &found_err) != POTR_OK)
     {
         return POTR_ERR_OUT_OF_MEMORY;
@@ -1332,10 +1334,11 @@ static int validate_paths_and_groups(const potr_service_def *service, uint32_t r
     return POTR_OK;
 }
 
-static int validate_auth_combinations(const potr_service_def *service, uint32_t roles, int type_ok, int is_json_config,
-                                      int has_ca_file, const potr_internal_config_field_errors *errors,
-                                      const char *service_path, int has_service_id, int64_t service_id,
-                                      potr_internal_config_reporter *reporter, int *found_err)
+static int validate_auth_combinations(const potr_global_config *global, const potr_service_def *service, uint32_t roles,
+                                      int type_ok, int is_json_config, int has_ca_file,
+                                      const potr_internal_config_field_errors *errors, const char *service_path,
+                                      int has_service_id, int64_t service_id, potr_internal_config_reporter *reporter,
+                                      int *found_err)
 {
     int effective_has_ca;
 
@@ -1514,6 +1517,20 @@ static int validate_auth_combinations(const potr_service_def *service, uint32_t 
         if (report_field_issue(reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id, service_path,
                                "src_port", "one-way UDP sender with cert auth requires src_port >= 1",
                                "1..65535") != POTR_OK)
+        {
+            return POTR_ERR_OUT_OF_MEMORY;
+        }
+    }
+
+    /* 鍵の確立では、OpenSSL が 1 データグラムの出力に必要とする長さを、自局の max_payload が満たす必要がある。 */
+    if (type_ok != 0 && !is_tcp_type(service->type) && has_g_err(errors, POTR_CONFIG_GFIELD_MAX_PAYLOAD) == 0 &&
+        global->max_payload < POTR_INTERNAL_AUTH_DATAGRAM_SIZE_MIN)
+    {
+        *found_err = 1;
+
+        if (report_field_issue(reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id, service_path, "auth",
+                               "cert auth over UDP requires /global/max_payload >= 256",
+                               "/global/max_payload: 256..65411") != POTR_OK)
         {
             return POTR_ERR_OUT_OF_MEMORY;
         }
