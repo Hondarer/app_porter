@@ -1157,7 +1157,7 @@ TEST(packetSealTest, auth_failure_warnings_threshold_stop_and_reset)
     uint8_t recv_buf[256] = {};
     ctx.service.encrypt_enabled = 1;
     ctx.recv_crypto_buf = recv_buf;
-    ctx.crypto_buf_size = sizeof(recv_buf);
+    ctx.recv_payload_capacity = sizeof(recv_buf);
     potr_internal_auth_failure_init(&ctx.auth_failures, threshold);
     ctx.auth_failures.count = threshold - 1U;
     ctx.auth_failures.next_warn = 0U;

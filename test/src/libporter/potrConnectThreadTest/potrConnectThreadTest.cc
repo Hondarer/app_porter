@@ -15,6 +15,8 @@
 #include <porter/porter_result.h>
 #include <algorithm>
 #include <cstring>
+#include <ostream>
+#include <string>
 #include <vector>
 
 using namespace testing;
@@ -34,6 +36,7 @@ TEST(potrConnectThreadTest, lock_failure_1_rolls_back)
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.n_path = 2;
     ctx.global.max_payload = 64;
+    ctx.recv_payload_capacity = 64;
     for (int i = 0; i < (int)POTR_MAX_PATH; i++)
     {
         ctx.sock[i] = CPLAT_INVALID_SOCKET;
@@ -113,6 +116,7 @@ TEST(potrConnectThreadTest, buffer_failure_1_rolls_back)
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.n_path = 2;
     ctx.global.max_payload = 64;
+    ctx.recv_payload_capacity = 64;
     for (int i = 0; i < (int)POTR_MAX_PATH; i++)
     {
         ctx.sock[i] = CPLAT_INVALID_SOCKET;
@@ -194,6 +198,7 @@ TEST(potrConnectThreadTest, buffer_failure_2_rolls_back)
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.n_path = 2;
     ctx.global.max_payload = 64;
+    ctx.recv_payload_capacity = 64;
     for (int i = 0; i < (int)POTR_MAX_PATH; i++)
     {
         ctx.sock[i] = CPLAT_INVALID_SOCKET;
@@ -275,6 +280,7 @@ TEST(potrConnectThreadTest, thread_failure_1_rolls_back)
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.n_path = 2;
     ctx.global.max_payload = 64;
+    ctx.recv_payload_capacity = 64;
     for (int i = 0; i < (int)POTR_MAX_PATH; i++)
     {
         ctx.sock[i] = CPLAT_INVALID_SOCKET;
@@ -357,6 +363,7 @@ TEST(potrConnectThreadTest, thread_failure_2_rolls_back)
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.n_path = 2;
     ctx.global.max_payload = 64;
+    ctx.recv_payload_capacity = 64;
     for (int i = 0; i < (int)POTR_MAX_PATH; i++)
     {
         ctx.sock[i] = CPLAT_INVALID_SOCKET;
@@ -439,6 +446,7 @@ TEST(potrConnectThreadTest, stop_joins_finished_thread_and_disposes_preparation)
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.n_path = 2;
     ctx.global.max_payload = 64;
+    ctx.recv_payload_capacity = 64;
     for (int i = 0; i < (int)POTR_MAX_PATH; i++)
     {
         ctx.sock[i] = CPLAT_INVALID_SOCKET;
@@ -648,6 +656,7 @@ TEST(potrConnectThreadTest, receiver_sets_nodelay_before_first_packet)
     ctx.service.service_id = 11;
     ctx.n_path = 1;
     ctx.global.max_payload = 64;
+    ctx.recv_payload_capacity = 64;
     for (int i = 0; i < (int)POTR_MAX_PATH; i++)
     {
         ctx.sock[i] = CPLAT_INVALID_SOCKET;
@@ -1019,6 +1028,7 @@ TEST(potrConnectThreadTest, receiver_new_session_requests_close_on_other_path_an
     ctx.service.service_id = 15;
     ctx.n_path = 2;
     ctx.global.max_payload = 64;
+    ctx.recv_payload_capacity = 64;
     for (int i = 0; i < (int)POTR_MAX_PATH; i++)
     {
         ctx.sock[i] = CPLAT_INVALID_SOCKET;
@@ -1158,3 +1168,150 @@ TEST(potrConnectThreadTest, receiver_new_session_requests_close_on_other_path_an
     entry(entry_arg);
     potr_internal_connect_thread_stop(&ctx);
 }
+
+namespace
+{
+
+/** 最初のパケットの読み取りに失敗した位置と、大きすぎるパケットの報告の回数の組です。 */
+struct FirstPacketParam
+{
+    const char *name;
+    size_t read_size;
+    int after_certificate;
+    int expected_reports;
+};
+
+void PrintTo(const FirstPacketParam &, std::ostream *);
+void PrintTo(const FirstPacketParam &p, std::ostream *os)
+{
+    *os << "name: " << p.name << ", read_size: " << p.read_size << ", after_certificate: " << p.after_certificate
+        << ", expected_reports: " << p.expected_reports;
+}
+
+} // namespace
+
+class potrConnectThreadFirstPacketTest : public TestWithParam<FirstPacketParam>
+{
+};
+
+// 受け入れた接続の最初のパケットが受信容量を超える場合だけ、大きすぎるパケットとして報告して閉じることの確認
+TEST_P(potrConnectThreadFirstPacketTest, only_oversized_first_packet_is_reported)
+{
+    // Arrange
+    const FirstPacketParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    int listen_watch_tok = 0;
+    int conn_watch_tok = 0;
+    int connect_cancel_tok = 0;
+    cplat_socket_watch *conn_watch = reinterpret_cast<cplat_socket_watch *>(&conn_watch_tok);
+    cplat_thread_fn entry = nullptr;
+    void *entry_arg = nullptr;
+    int accepts = 0;
+    int reads = 0;
+    potr_packet handshake = {};
+    handshake.flags = POTR_FLAG_HANDSHAKE;
+    // [状態] - 受信容量が 64 の、証明書方式の TCP_BIDIR の待ち受け側を用意する。
+    ctx.role = POTR_ROLE_RECEIVER;
+    ctx.service.type = POTR_TYPE_TCP_BIDIR;
+    ctx.service.service_id = 11;
+    ctx.service.auth = POTR_AUTH_CERT;
+    ctx.n_path = 1;
+    ctx.recv_payload_capacity = 64;
+    for (int i = 0; i < (int)POTR_MAX_PATH; i++)
+    {
+        ctx.sock[i] = CPLAT_INVALID_SOCKET;
+        ctx.tcp_conn_fd[i] = CPLAT_INVALID_SOCKET;
+        ctx.tcp_listen_sock[i] = CPLAT_INVALID_SOCKET;
+    }
+    ctx.tcp_listen_sock[0] = static_cast<cplat_socket>(5);
+    ctx.tcp_listen_watch[0] = reinterpret_cast<cplat_socket_watch *>(&listen_watch_tok);
+    ctx.tcp_connect_cancel[0] = reinterpret_cast<cplat_socket_wait_cancel *>(&connect_cancel_tok);
+    // [状態] - cplat_thread_create() から、スレッド本体と引数を記録して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
+        .WillByDefault(DoAll(SetArgPointee<0>(nullptr), SaveArg<1>(&entry), SaveArg<2>(&entry_arg), Return(CPLAT_OK)));
+    // [状態] - cplat_socket_watch_wait_readable_multi() から、1 個目の接続だけを知らせ、その後は停止するように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, ctx.tcp_connect_cancel[0], _, _, _))
+        .WillByDefault(
+            [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
+                cplat_error *)
+            {
+                if (accepts == 0)
+                {
+                    ready[0] = 1U;
+                    return CPLAT_OK;
+                }
+                cplat_atomic_store_i32(&ctx.connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
+                return CPLAT_ERR_CANCELED;
+            });
+    // [状態] - cplat_socket_accept() から、接続のソケットに 7 を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_accept(_, _, _, _))
+        .WillByDefault(
+            [&](cplat_socket, cplat_ipv4_endpoint *, cplat_socket *out, cplat_error *)
+            {
+                accepts++;
+                *out = static_cast<cplat_socket>(7);
+                return CPLAT_OK;
+            });
+    // [状態] - cplat_socket_watch_attach() から、conn_watch を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_attach(_, _, _))
+        .WillByDefault(DoAll(SetArgPointee<1>(conn_watch), Return(CPLAT_OK)));
+    // [状態] - cplat_socket_wait_cancel_signal() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_wait_cancel_signal(_, _)).WillByDefault(Return(CPLAT_OK));
+    // [状態] - cplat_socket_close() が何もしないように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_close(_)).WillByDefault(Return());
+    // [状態] - cplat_socket_watch_detach() が何もしないように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_detach(_)).WillByDefault(Return());
+    // [状態] - thread_connect_peer_allowed() から 1 を返すように既定動作を設定する。
+    ON_CALL(mock_porter, thread_connect_peer_allowed(_, _, _)).WillByDefault(Return(1));
+    // [状態] - potr_internal_packet_parse() から、HANDSHAKE を設定して POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
+        .WillByDefault(DoAll(SetArgPointee<0>(handshake), Return(POTR_OK)));
+    // [状態] - potr_internal_certificate_connect() から POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_certificate_connect(_, _, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
+
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - 受信容量にヘッダーを加えた長さを指定して、最初のパケットを読み取ること。
+    // [Pre-Assert手順] - param.after_certificate が真の場合の 1 回目は POTR_OK を返す。それ以外は、読み取れた長さを param.read_size にして POTR_ERR_PROTOCOL を返す。
+    EXPECT_CALL(mock_porter, thread_connect_read_first_packet(static_cast<cplat_socket>(7), conn_watch, _, _,
+                                                              POTR_PACKET_HEADER_SIZE + 64U, _, _))
+        .Times((param.after_certificate != 0) ? 2 : 1)
+        .WillRepeatedly(
+            [&](cplat_socket, cplat_socket_watch *, cplat_socket_wait_cancel *, uint8_t *, size_t, size_t *len_out,
+                cplat_timespan)
+            {
+                reads++;
+                if (param.after_certificate != 0 && reads == 1)
+                {
+                    *len_out = POTR_PACKET_HEADER_SIZE;
+                    return POTR_OK;
+                }
+                *len_out = param.read_size;
+                return POTR_ERR_PROTOCOL;
+            });
+    // [Pre-Assert確認_異常系] - 大きすぎるパケットの報告を、param.expected_reports 回行うこと。
+    EXPECT_CALL(mock_porter, potr_internal_recv_report_oversized(&ctx, 0, NotNull(), nullptr))
+        .Times(param.expected_reports);
+
+    // Act
+    int actual_ret = potr_internal_connect_thread_start(&ctx); // [手順] - 受け入れ処理を準備する。
+    ASSERT_NE(nullptr, entry);                                 // [状態確認] - スレッド本体を捕捉できたこと。
+    entry(entry_arg);                                          // [手順] - 受け入れループを同期実行する。
+
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret);                      // [確認_正常系] - 受け入れ処理の準備に成功すること。
+    EXPECT_EQ(CPLAT_INVALID_SOCKET, ctx.tcp_conn_fd[0]); // [確認_異常系] - 接続を登録しないこと。
+
+    // Cleanup
+    potr_internal_connect_thread_stop(&ctx);
+}
+
+INSTANTIATE_TEST_SUITE_P(Lengths, potrConnectThreadFirstPacketTest,
+                         Values(FirstPacketParam{"oversized", POTR_PACKET_HEADER_SIZE, 0, 1},
+                                FirstPacketParam{"other_version", POTR_PACKET_VERSION_PREFIX_SIZE, 0, 0},
+                                FirstPacketParam{"oversized_after_certificate", POTR_PACKET_HEADER_SIZE, 1, 1},
+                                FirstPacketParam{"other_version_after_certificate", POTR_PACKET_VERSION_PREFIX_SIZE, 1,
+                                                 0}),
+                         [](const TestParamInfo<FirstPacketParam> &param_info)
+                         { return std::string(param_info.param.name); });

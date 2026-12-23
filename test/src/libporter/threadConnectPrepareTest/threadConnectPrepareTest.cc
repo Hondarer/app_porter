@@ -198,8 +198,8 @@ TEST(threadConnectPrepareTest, first_packet_single_deadline_across_header_and_pa
     EXPECT_EQ((std::vector<int64_t>{100000000, 60000000, 30000000}), wait_timeouts_ns);
 }
 
-// 先読みの期限超過、解除、EOF、ペイロード長超過の確認
-TEST(threadConnectPrepareTest, first_packet_timeout_cancel_eof_oversize)
+// 先読みの期限超過、解除、EOF、版の不一致の確認
+TEST(threadConnectPrepareTest, first_packet_timeout_cancel_eof_version_mismatch)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -258,10 +258,58 @@ TEST(threadConnectPrepareTest, first_packet_timeout_cancel_eof_oversize)
     // [確認_異常系] - 受信が EOF になる状態の thread_connect_read_first_packet() の戻り値が POTR_ERR_EOF であること。
     EXPECT_EQ(POTR_ERR_EOF, thread_connect_read_first_packet(static_cast<cplat_socket>(7), watch, cancel, buf,
                                                              sizeof(buf), &len, test_timespan(0, 100000000)));
-    // [確認_異常系] - ペイロード長が上限を超える状態の thread_connect_read_first_packet() の戻り値が POTR_ERR_PROTOCOL であること。
+    // [確認_異常系] - 版が異なる状態の thread_connect_read_first_packet() の戻り値が POTR_ERR_PROTOCOL であること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, thread_connect_read_first_packet(static_cast<cplat_socket>(7), watch, cancel, buf,
                                                                   sizeof(buf), &len, test_timespan(0, 100000000)));
-    EXPECT_EQ(999U, len); // [確認_異常系] - len が 999 であること。(失敗した先読みで受信長を変更しないことの確認)
+    // [確認_異常系] - len が、読み取れた長さの POTR_PACKET_VERSION_PREFIX_SIZE であること。
+    EXPECT_EQ(static_cast<size_t>(POTR_PACKET_VERSION_PREFIX_SIZE), len);
+}
+
+// 最初のパケットのペイロードがバッファーを超える場合、読み取った長さとしてヘッダーの長さを返すことの確認
+TEST(threadConnectPrepareTest, first_packet_reports_header_length_when_payload_exceeds_buffer)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    int watch_tok = 0;
+    int cancel_tok = 0;
+    cplat_socket_watch *watch = reinterpret_cast<cplat_socket_watch *>(&watch_tok);
+    cplat_socket_wait_cancel *cancel = reinterpret_cast<cplat_socket_wait_cancel *>(&cancel_tok);
+    uint8_t buf[POTR_PACKET_HEADER_SIZE + 4] = {};
+    size_t len = 999U;
+
+    // [状態] - cplat_monotonic_time_now() から、1 秒を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(DoAll(SetArgPointee<0>(cplat_monotonic_time{1, 0}), Return(CPLAT_OK)));
+    // [状態] - cplat_socket_watch_wait_readable_multi() から、ready[0] に 1 を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, cancel, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<4>(static_cast<unsigned char>(1U)), Return(CPLAT_OK)));
+    // [状態] - cplat_socket_recv() から、版が一致し、ペイロード長が 5 のヘッダーを、要求された長さだけ順に出力して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_recv(_, _, _, _, _))
+        .WillByDefault(
+            [&buf](cplat_socket, void *out, size_t want, size_t *recv_len, cplat_error *)
+            {
+                uint8_t header[POTR_PACKET_HEADER_SIZE] = {};
+                const size_t offset = static_cast<size_t>(static_cast<uint8_t *>(out) - buf);
+                const uint32_t version_nbo = cplat_hton32(POTR_PROTOCOL_VERSION);
+                header[POTR_PACKET_PAYLOAD_SIZE_OFFSET + 1U] = 5U;
+                std::memcpy(header + POTR_PKT_OFF_PROTOCOL_VERSION, &version_nbo, sizeof(version_nbo));
+                std::memcpy(out, header + offset, want);
+                *recv_len = want;
+                return CPLAT_OK;
+            });
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - ペイロードを 4 バイトまで受け取れるバッファーへ、最初のパケットを読み取る。
+    int actual_ret = thread_connect_read_first_packet(static_cast<cplat_socket>(7), watch, cancel, buf, sizeof(buf),
+                                                      &len, test_timespan(0, 100000000));
+
+    // Assert
+    EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret); // [確認_異常系] - 戻り値が POTR_ERR_PROTOCOL であること。
+    // [確認_異常系] - len が POTR_PACKET_HEADER_SIZE であること。(ヘッダーを読み終えて、ペイロード長で拒否したことの確認)
+    EXPECT_EQ(static_cast<size_t>(POTR_PACKET_HEADER_SIZE), len);
 }
 
 // OS 既定の接続期限が無期限として cplat_socket_watch_connect() へ渡されることの確認

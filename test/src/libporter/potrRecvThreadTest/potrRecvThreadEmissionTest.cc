@@ -56,10 +56,11 @@ static void use_receive_dependencies(Mock_porter &mock_porter, const uint8_t *ke
         }));
     ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _)).WillByDefault(Invoke(parse_ping));
     ON_CALL(mock_porter, thread_recv_authenticate_packet(_, _, _, _, _))
-        .WillByDefault(Invoke([key](potr_context *ctx, potr_packet *packet, const uint8_t *wire, const char *, int)
-        {
-            return potr_internal_packet_open(packet, wire, key, ctx->recv_crypto_buf, ctx->crypto_buf_size);
-        }));
+        .WillByDefault(Invoke(
+            [key](potr_context *ctx, potr_packet *packet, const uint8_t *wire, const char *, int)
+            {
+                return potr_internal_packet_open(packet, wire, key, ctx->recv_crypto_buf, ctx->recv_payload_capacity);
+            }));
     ON_CALL(mock_porter, thread_recv_replay_packet(_, _, _))
         .WillByDefault(Invoke([](potr_internal_replay_window *window, const potr_packet *packet, const uint8_t *)
         {
@@ -90,7 +91,7 @@ TEST(potrRecvThreadEmissionTest, replayed_tcp_ping_does_not_change_receive_state
     use_receive_dependencies(mock_porter, key);
     uint8_t plaintext[64] = {};
     ctx.recv_crypto_buf = plaintext;
-    ctx.crypto_buf_size = sizeof(plaintext);
+    ctx.recv_payload_capacity = sizeof(plaintext);
     uint8_t health[POTR_MAX_PATH] = {};
     uint8_t wire[128] = {};
     size_t wire_size = sizeof(wire);

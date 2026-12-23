@@ -24,6 +24,7 @@ TEST(potrRecvThreadTest, udp_create_failure)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    ctx.recv_payload_capacity = 64U;
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(Return(
             CPLAT_ERR_UNKNOWN)); // [状態] - cplat_thread_create() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
@@ -46,6 +47,7 @@ TEST(potrRecvThreadTest, udp_stop_joins_finished_thread_once)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    ctx.recv_payload_capacity = 64U;
     int token = 0;
     ctx.recv_thread[0] = reinterpret_cast<cplat_thread *>(&token);
     // Pre-Assert
@@ -66,6 +68,7 @@ TEST(potrRecvThreadTest, tcp_create_failure)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    ctx.recv_payload_capacity = 64U;
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(Return(
             CPLAT_ERR_UNKNOWN)); // [状態] - cplat_thread_create() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
@@ -88,6 +91,7 @@ TEST(potrRecvThreadTest, tcp_stop_joins_finished_thread_once)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    ctx.recv_payload_capacity = 64U;
     int token = 0;
     ctx.recv_thread[0] = reinterpret_cast<cplat_thread *>(&token);
     // Pre-Assert
@@ -107,6 +111,7 @@ TEST(potrRecvThreadTest, poll_timeout_calls_service_monitor)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    ctx.recv_payload_capacity = 64U;
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.n_path = 1;
     ctx.is_multi_peer = 0;
@@ -159,7 +164,8 @@ TEST(potrRecvThreadTest, unicast_bidir_dispatch_change_wakes_health_thread)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
-    uint8_t recv_buf[POTR_PACKET_HEADER_SIZE + 64U] = {};
+    ctx.recv_payload_capacity = 64U;
+    uint8_t recv_buf[POTR_PACKET_HEADER_SIZE + 64U + 1U] = {};
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx.service.service_id = 10;
@@ -260,6 +266,7 @@ TEST(potrRecvThreadTest, poll_timeout_calls_peer_monitor)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    ctx.recv_payload_capacity = 64U;
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.n_path = 1;
     ctx.is_multi_peer = 1;
@@ -312,6 +319,7 @@ TEST(potrRecvThreadTest, multicast_sender_loop_calls_monitor_tick)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    ctx.recv_payload_capacity = 64U;
     ctx.role = POTR_ROLE_SENDER;
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.n_path = 1;
@@ -390,6 +398,7 @@ TEST(potrRecvThreadTest, receiver_loop_does_not_call_monitor_tick)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    ctx.recv_payload_capacity = 64U;
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.n_path = 1;
@@ -440,7 +449,8 @@ TEST(potrRecvThreadTest, n1_drops_ping_and_data_from_rejected_slow_peer_without_
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
-    uint8_t recv_buf[POTR_PACKET_HEADER_SIZE + 64U] = {};
+    ctx.recv_payload_capacity = 64U;
+    uint8_t recv_buf[POTR_PACKET_HEADER_SIZE + 64U + 1U] = {};
     cplat_local_lock *lock = reinterpret_cast<cplat_local_lock *>(0x200);
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR_N1;
@@ -576,13 +586,14 @@ TEST(potrRecvThreadTest, n1_creates_peer_when_slow_peer_reject_expired)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    ctx.recv_payload_capacity = 64U;
     potr_internal_peer_context new_peer = {};
-    uint8_t recv_buf[POTR_PACKET_HEADER_SIZE + 64U] = {};
+    uint8_t recv_buf[POTR_PACKET_HEADER_SIZE + 64U + 1U] = {};
     cplat_local_lock *lock = reinterpret_cast<cplat_local_lock *>(0x200);
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR_N1;
     ctx.service.service_id = 10;
-    ctx.global.max_payload = 64U;
+    ctx.global.max_payload = 32U;
     ctx.n_path = 1;
     ctx.is_multi_peer = 1;
     ctx.peers_mutex = lock;
@@ -691,6 +702,8 @@ TEST(potrRecvThreadTest, n1_creates_peer_when_slow_peer_reject_expired)
     // [Pre-Assert確認_正常系] - potr_internal_peer_create() が &ctx、0 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - potr_internal_peer_create() から &new_peer を返す。
     EXPECT_CALL(mock_porter, potr_internal_peer_create(&ctx, _, 0)).WillOnce(Return(&new_peer));
+    // [Pre-Assert確認_正常系] - 新しいピアの受信ウィンドウを、max_payload の 32 ではなく、受信容量の 64 で初期化すること。
+    EXPECT_CALL(mock_porter, potr_internal_window_init(&new_peer.recv_window, _, _, 64U)).Times(1);
     {
         InSequence sequence;
         // [Pre-Assert確認_正常系] - thread_recv_dispatch_packet() が PING、0、ポートが 0x3930U の送信元、recv_buf、POTR_PACKET_HEADER_SIZE を指定して 1 回呼び出されること。
@@ -720,7 +733,8 @@ TEST(potrRecvThreadTest, udp_ready_would_block_zero_byte_and_cancel)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
-    uint8_t recv_buf[POTR_PACKET_HEADER_SIZE + 64U] = {};
+    ctx.recv_payload_capacity = 64U;
+    uint8_t recv_buf[POTR_PACKET_HEADER_SIZE + 64U + 1U] = {};
     int watch_tok = 0;
     int cancel_tok = 0;
     ctx.role = POTR_ROLE_RECEIVER;
@@ -800,6 +814,7 @@ TEST(potrRecvThreadTest, sender_records_validation_failures_and_nack_before_retr
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    ctx.recv_payload_capacity = 64U;
     uint8_t wire[POTR_PACKET_HEADER_SIZE + 64U] = {};
     ctx.role = POTR_ROLE_SENDER;
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
@@ -976,6 +991,7 @@ TEST(potrRecvThreadTest, oneway_sender_records_before_handling)
             NiceMock<Mock_cplat> mock_cplat;
             NiceMock<Mock_porter> mock_porter;
             potr_context ctx = {};
+            ctx.recv_payload_capacity = 64U;
             // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
             porter_test_owned_lock window_lock(&ctx.send_window_mutex);
             ctx.role = POTR_ROLE_SENDER;
@@ -1090,6 +1106,7 @@ TEST(potrRecvThreadTest, bidirectional_sender_delegates_recording)
         NiceMock<Mock_cplat> mock_cplat;
         NiceMock<Mock_porter> mock_porter;
         potr_context ctx = {};
+        ctx.recv_payload_capacity = 64U;
         ctx.role = POTR_ROLE_SENDER;
         ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
         uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
@@ -1123,6 +1140,7 @@ TEST(potrRecvThreadTest, n1_records_validation_failures_before_dispatch)
         NiceMock<Mock_cplat> mock_cplat;
         NiceMock<Mock_porter> mock_porter;
         potr_context ctx = {};
+        ctx.recv_payload_capacity = 64U;
         ctx.role = POTR_ROLE_RECEIVER;
         ctx.service.type = POTR_TYPE_UNICAST_BIDIR_N1;
         ctx.is_multi_peer = 1;
@@ -1269,6 +1287,7 @@ TEST_P(potrRecvThreadGroupAuthTest, counts_only_failures_of_established_session)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    ctx.recv_payload_capacity = 64U;
     potr_internal_group_member members[2] = {};
     potr_internal_peer_context peer = {};
     uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
@@ -1278,7 +1297,6 @@ TEST_P(potrRecvThreadGroupAuthTest, counts_only_failures_of_established_session)
                            entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareGroupDatagram]
     ctx.service.auth = POTR_AUTH_CERT;
     ctx.recv_crypto_buf = opened;
-    ctx.crypto_buf_size = sizeof(opened);
     peer.active = 1;
     peer.is_fixed = 1;
     peer.member_id = 2U;
@@ -1292,6 +1310,9 @@ TEST_P(potrRecvThreadGroupAuthTest, counts_only_failures_of_established_session)
     ON_CALL(mock_porter, potr_internal_peer_find_group_fixed(&ctx, 2U)).WillByDefault(Return(&peer));
 
     // Pre-Assert
+    // [Pre-Assert確認_異常系] - 鍵を確立したセッションの場合だけ、復号の出力先の容量に受信容量の 64 を指定して、1 回照合すること。
+    EXPECT_CALL(mock_cplat, cplat_crypto_decrypt(opened, Pointee(Eq(64U)), _, _, _, _, _, _))
+        .Times(static_cast<int>(param.expected_failures));
     // [Pre-Assert確認_異常系] - potr_internal_trace_point_record_recv() が POTR_TRACE_DISCARD_AUTHENTICATION を指定して 1 回呼び出されること。
     EXPECT_CALL(mock_porter,
                 potr_internal_trace_point_record_recv(&ctx, 0, wire, _, _, _, POTR_TRACE_DISCARD_AUTHENTICATION))
@@ -1321,6 +1342,7 @@ TEST(potrRecvThreadTest, group_never_creates_peer_for_own_fixed_member_id)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    ctx.recv_payload_capacity = 64U;
     potr_internal_group_member members[2] = {};
     uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
     uint8_t opened[POTR_PACKET_HEADER_SIZE] = {};
@@ -1328,7 +1350,6 @@ TEST(potrRecvThreadTest, group_never_creates_peer_for_own_fixed_member_id)
     prepare_group_datagram(mock_cplat, mock_porter, ctx, members, wire, 1U, POTR_FLAG_DATA,
                            entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareGroupDatagram]
     ctx.recv_crypto_buf = opened;
-    ctx.crypto_buf_size = sizeof(opened);
     // [状態] - 自局の ID 1 を名乗り、自局のセッション 900 と違うセッション 42 の DATA を用意する。
 
     // Pre-Assert
@@ -1359,6 +1380,7 @@ TEST(potrRecvThreadTest, group_records_peer_limit_and_resource_shortage_separate
         NiceMock<Mock_cplat> mock_cplat;
         NiceMock<Mock_porter> mock_porter;
         potr_context ctx = {};
+        ctx.recv_payload_capacity = 64U;
         potr_internal_group_member members[2] = {};
         uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
         uint8_t opened[POTR_PACKET_HEADER_SIZE] = {};
@@ -1366,7 +1388,6 @@ TEST(potrRecvThreadTest, group_records_peer_limit_and_resource_shortage_separate
         prepare_group_datagram(mock_cplat, mock_porter, ctx, members, wire, 2U, POTR_FLAG_DATA,
                                entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareGroupDatagram 回数=2]
         ctx.recv_crypto_buf = opened;
-        ctx.crypto_buf_size = sizeof(opened);
         members[1].is_range = 1; // [状態] - メンバー 2 を範囲のメンバーにする。
         int expected_reason = POTR_TRACE_DISCARD_RESOURCE;
         if (is_peer_limit != 0)
@@ -1407,6 +1428,7 @@ TEST(potrRecvThreadTest, group_range_station_ignores_other_range_stations)
             NiceMock<Mock_cplat> mock_cplat;
             NiceMock<Mock_porter> mock_porter;
             potr_context ctx = {};
+            ctx.recv_payload_capacity = 64U;
             potr_internal_group_member members[2] = {};
             uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
             uint8_t opened[POTR_PACKET_HEADER_SIZE] = {};
@@ -1415,7 +1437,6 @@ TEST(potrRecvThreadTest, group_range_station_ignores_other_range_stations)
             prepare_group_datagram(mock_cplat, mock_porter, ctx, members, wire, sender_member_id,
                                    static_cast<uint16_t>(flags), entry);
             ctx.recv_crypto_buf = opened;
-            ctx.crypto_buf_size = sizeof(opened);
             ctx.group_self_index = 0;
             members[0].is_range = 1;
             members[1].is_range = 1; // [状態] - 自局のメンバー 1 と、メンバー 2 を、どちらも範囲のメンバーにする。
@@ -1482,6 +1503,7 @@ TEST_P(potrRecvThreadGroupDisconnectTest, releases_held_data_before_disconnect)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    ctx.recv_payload_capacity = 64U;
     potr_internal_group_member members[2] = {};
     potr_internal_peer_context peer = {};
     uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
@@ -1496,7 +1518,6 @@ TEST_P(potrRecvThreadGroupDisconnectTest, releases_held_data_before_disconnect)
     prepare_group_datagram(mock_cplat, mock_porter, ctx, members, wire, 2U, flags,
                            entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareGroupDatagram]
     ctx.recv_crypto_buf = opened;
-    ctx.crypto_buf_size = sizeof(opened);
     ctx.peers = &peer;
     ctx.max_peers = 1;
     peer.active = 1;
@@ -1602,6 +1623,7 @@ TEST_P(potrRecvThreadServiceStopTest, releases_held_data_before_disconnect)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    ctx.recv_payload_capacity = 64U;
     uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
     cplat_thread_fn entry = nullptr;
     prepare_datagram(mock_cplat, mock_porter, ctx, wire, POTR_FLAG_DATA,

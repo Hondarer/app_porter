@@ -25,21 +25,22 @@ TEST(apiContextCleanupTest, clears_owned_buffers_and_key_before_free)
     ctx.global.max_message_size = 64;
     ctx.compress_buf_size = 64;
     ctx.crypto_buf_size = 64;
+    ctx.recv_payload_capacity = 80; // [状態] - 受信用の領域の大きさを、送信用の 64 と異なる 80 にする。
     ctx.is_multi_peer = 1;
     memset(ctx.service.encrypt_key, 0x5a, sizeof(ctx.service.encrypt_key));
     std::vector<void *> owned;
     ctx.frag_buf = (uint8_t *)malloc(64);
     ctx.crypto_buf = (uint8_t *)malloc(64);
-    ctx.recv_buf = (uint8_t *)malloc(POTR_PACKET_HEADER_SIZE + 64);
+    ctx.recv_buf = (uint8_t *)malloc(POTR_PACKET_HEADER_SIZE + 80 + 1);
     ctx.recv_compress_buf = (uint8_t *)malloc(64);
-    ctx.recv_crypto_buf = (uint8_t *)malloc(64);
+    ctx.recv_crypto_buf = (uint8_t *)malloc(80);
     owned = {ctx.frag_buf, ctx.crypto_buf, ctx.recv_buf, ctx.recv_compress_buf, ctx.recv_crypto_buf};
     for (int i = 0; i < (int)POTR_MAX_PATH; i++)
     {
         ctx.sock[i] = CPLAT_INVALID_SOCKET;
         ctx.tcp_conn_fd[i] = CPLAT_INVALID_SOCKET;
         ctx.tcp_listen_sock[i] = CPLAT_INVALID_SOCKET;
-        ctx.tcp_recv_buf[i] = (uint8_t *)malloc(POTR_PACKET_HEADER_SIZE + 64);
+        ctx.tcp_recv_buf[i] = (uint8_t *)malloc(POTR_PACKET_HEADER_SIZE + 80);
         owned.push_back(ctx.tcp_recv_buf[i]);
     }
     std::map<void *, size_t> sizes;
@@ -47,10 +48,11 @@ TEST(apiContextCleanupTest, clears_owned_buffers_and_key_before_free)
     {
         sizes[p] = 64;
     }
-    sizes[ctx.recv_buf] = POTR_PACKET_HEADER_SIZE + 64;
+    sizes[ctx.recv_buf] = POTR_PACKET_HEADER_SIZE + 80 + 1;
+    sizes[ctx.recv_crypto_buf] = 80;
     for (int i = 0; i < (int)POTR_MAX_PATH; i++)
     {
-        sizes[ctx.tcp_recv_buf[i]] = POTR_PACKET_HEADER_SIZE + 64;
+        sizes[ctx.tcp_recv_buf[i]] = POTR_PACKET_HEADER_SIZE + 80;
     }
     for (const auto &entry : sizes)
     {

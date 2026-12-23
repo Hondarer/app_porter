@@ -42,6 +42,7 @@ TEST(threadRecvDispatchTest, piggyback_dispatch_accepts_only_adopted_session_dat
     ctx.role = POTR_ROLE_SENDER;
     ctx.global.window_size = 16U;
     ctx.global.max_payload = 128U;
+    ctx.recv_payload_capacity = 128U;
     ctx.peer_session_known = 1;
     ctx.peer_session_id = 200U;
     ctx.peer_session_ts.tv_sec = 500;
@@ -107,6 +108,7 @@ TEST(threadRecvDispatchTest, ping_adoption_triggers_initial_flow_control_notific
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.global.window_size = 64U;
     ctx.global.max_payload = 128U;
+    ctx.recv_payload_capacity = 128U;
     ctx.peer_session_known = 0;
     // [状態確認] - 未採用状態 (peer_session_known=0) と受信ウィンドウを用意できること。
     ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.recv_window, 0U, 64U, 128U));
@@ -281,6 +283,7 @@ TEST(threadRecvDispatchTest, bidirectional_sender_records_each_control_packet_on
         ctx.n_path = 1;
         ctx.global.window_size = 8U;
         ctx.global.max_payload = 128U;
+        ctx.recv_payload_capacity = 128U;
         // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.recv_window, 1U, 8U, 128U));
         // [状態確認] - potr_internal_callback_mutex_init() の戻り値が POTR_OK であること。
@@ -397,6 +400,7 @@ TEST(threadRecvDispatchTest, peer_nack_is_recorded_before_retransmission)
     ctx.sock[0] = static_cast<cplat_socket>(7);
     ctx.service.path_group[0] = 1;
     ctx.global.max_payload = sizeof(plain);
+    ctx.recv_payload_capacity = sizeof(plain);
     ctx.recv_buf = wire;
     ctx.recv_crypto_buf = plain;
     ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
@@ -503,6 +507,7 @@ TEST(threadRecvDispatchTest, multicast_delivery_across_sessions)
             ctx.n_path = 1;
             ctx.global.window_size = 8U;
             ctx.global.max_payload = 128U;
+            ctx.recv_payload_capacity = 128U;
             ctx.global.max_message_size = 128U;
             uint8_t fragments[128] = {};
             uint8_t expanded[128] = {};
@@ -714,6 +719,7 @@ TEST_P(threadRecvDispatchFragmentRestTest, notifies_only_messages_received_from_
     ctx.n_path = 1;
     ctx.global.window_size = 8U;
     ctx.global.max_payload = 64U;
+    ctx.recv_payload_capacity = 64U;
     ctx.global.max_message_size = sizeof(fragments);
     ctx.frag_buf = fragments;
     ctx.callback = [](int64_t, potr_peer_id, potr_event event, const void *body, size_t body_size)
@@ -824,6 +830,7 @@ TEST_P(threadRecvDispatchGapFragmentTest, notifies_loss_before_following_message
     ctx.n_path = 1;
     ctx.global.window_size = 8U;
     ctx.global.max_payload = 64U;
+    ctx.recv_payload_capacity = 64U;
     ctx.global.max_message_size = sizeof(fragments);
     ctx.reorder_wait = cplat_timespan{0, 10000000};
     ctx.frag_buf = fragments;
@@ -989,6 +996,7 @@ TEST_P(threadRecvDispatchRestartTest, notifies_restart_before_new_session_data)
     ctx.n_path = 1;
     ctx.global.window_size = 8U;
     ctx.global.max_payload = 64U;
+    ctx.recv_payload_capacity = 64U;
     ctx.global.max_message_size = sizeof(fragments);
     ctx.reorder_wait = cplat_timespan{1, 0};
     ctx.frag_buf = fragments;

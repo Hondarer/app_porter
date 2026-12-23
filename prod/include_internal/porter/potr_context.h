@@ -943,11 +943,16 @@ struct potr_context
     size_t
         send_batch_cap; /**< まとめ送り (TCP と UDP) で 1 回にまとめる外側パケットの上限数。0 はまとめ送りを使いません。 */
     uint8_t *recv_compress_buf; /**< 受信展開用バッファー (動的確保、compress_buf_size バイト)。 */
-    uint8_t *recv_crypto_buf;   /**< 受信復号と UDP 再送平文の退避用バッファー (動的確保、crypto_buf_size バイト)。 */
+    uint16_t
+        recv_payload_capacity; /**< 1 パケットで受け取れるペイロードの最大長 [byte]。開くときに決め、受信用の領域の確保、読み取り、消去のすべてで使います。 */
+    uint16_t _pad_recv_capacity[3];   /**< パディング (recv_crypto_buf を 8 [byte] 境界に揃える)。 */
+    cplat_atomic_u64 oversized_count; /**< 受信バッファーに入らなかったパケットの件数。警告の間引きに使います。 */
+    uint8_t
+        *recv_crypto_buf; /**< 受信復号と UDP 再送平文の退避用バッファー (動的確保、recv_payload_capacity バイト)。 */
     uint8_t *tcp_recv_buf
-        [POTR_MAX_PATH]; /**< TCP 経路専用受信バッファー (動的確保、POTR_PACKET_HEADER_SIZE + max_payload バイト)。 */
+        [POTR_MAX_PATH]; /**< TCP 経路専用受信バッファー (動的確保、POTR_PACKET_HEADER_SIZE + recv_payload_capacity バイト)。 */
     uint8_t *
-        recv_buf; /**< 受信バッファー / 再送 wire 組立バッファー (動的確保。POTR_PACKET_HEADER_SIZE + max_payload バイト)。 */
+        recv_buf; /**< 受信バッファー / 再送 wire 組立バッファー (動的確保。POTR_PACKET_HEADER_SIZE + recv_payload_capacity + 1 バイト)。最後の 1 バイトは、入りきらないデータグラムの検出に使います。 */
     uint8_t *
         send_wire_buf; /**< 送信 wire 組立バッファー (動的確保。POTR_PACKET_HEADER_SIZE + max_payload バイト)。送信スレッドのみ使用。 */
 
@@ -1124,7 +1129,7 @@ struct potr_context
      * recv スレッドは起動直後に先読みパケットを処理し tcp_first_pkt_len[i] を 0 に戻す。
      */
     uint8_t *tcp_first_pkt_buf
-        [POTR_MAX_PATH]; /**< 先読みパケット バッファー (動的確保、POTR_PACKET_HEADER_SIZE + max_payload バイト)。 */
+        [POTR_MAX_PATH]; /**< 先読みパケット バッファー (動的確保、POTR_PACKET_HEADER_SIZE + recv_payload_capacity バイト)。 */
     size_t tcp_first_pkt_len[POTR_MAX_PATH]; /**< 先読みパケットのバイト数 (0: 先読みなし)。 */
 
     /* path 単位スレッドの引数 (スレッド起動前に書き込み、スレッド生存中は不変) */
@@ -1451,6 +1456,22 @@ static inline void potr_internal_forget_sender_path(potr_context *ctx, int path_
 static inline uint16_t potr_internal_payload_limit(const potr_context *ctx)
 {
     return ctx->global.max_payload;
+}
+
+/**
+ *  @brief          1 パケットで受け取れるようにするペイロードの最大長を返します。
+ *  @param[in]      max_payload 自局の max_payload [byte]。
+ *  @return         POTR_INTERNAL_ETHERNET_PAYLOAD_MAX と max_payload の大きいほう [byte]。
+ *  @note           max_payload を小さくした局も、相手が自局の上限を知る前に送るパケットを受け取れるようにするためです。
+ */
+static inline uint16_t potr_internal_recv_capacity_of(uint16_t max_payload)
+{
+    if (max_payload < POTR_INTERNAL_ETHERNET_PAYLOAD_MAX)
+    {
+        return (uint16_t)POTR_INTERNAL_ETHERNET_PAYLOAD_MAX;
+    }
+
+    return max_payload;
 }
 
 /**

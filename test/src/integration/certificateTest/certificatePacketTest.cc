@@ -216,7 +216,7 @@ TEST(certificatePacketTest, monitor_list_sealed_with_group_key_is_verified_and_w
         std::memcpy(receiver_ctx.certificate.peer_identity + POTR_IDENTITY_ID_OFF, &sid_be, sizeof(sid_be));
     }
     receiver_ctx.recv_crypto_buf = recv_crypto_buf.data();
-    receiver_ctx.crypto_buf_size = recv_crypto_buf.size();
+    receiver_ctx.recv_payload_capacity = static_cast<uint16_t>(recv_crypto_buf.size());
     receiver_ctx.global.max_payload = 100U;
     receiver_ctx.flow_control_config.capacity = 1000U;
     receiver_ctx.flow_control_config.suppress_percent = 80U;

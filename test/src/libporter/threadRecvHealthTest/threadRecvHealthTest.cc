@@ -184,6 +184,7 @@ TEST(threadRecvHealthTest, service_at_deadline)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    ctx.recv_payload_capacity = 1376U;
     thread_recv_slot slot = {};
     slot.ctx = &ctx;
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
@@ -227,8 +228,8 @@ TEST(threadRecvHealthTest, service_at_deadline)
         .Times(1); // [Pre-Assert確認_正常系] - 期限到達時だけパス状態を同期すること。
     EXPECT_CALL(mock_porter, thread_recv_disconnect_service_all_paths(&ctx))
         .Times(1); // [Pre-Assert確認_正常系] - サービス期限到達時だけ切断すること。
-    EXPECT_CALL(mock_porter, potr_internal_window_init(&ctx.recv_window, 0, _, _))
-        .Times(1); // [Pre-Assert確認_正常系] - 切断後に受信ウィンドウを初期化すること。
+    EXPECT_CALL(mock_porter, potr_internal_window_init(&ctx.recv_window, 0, _, 1376U))
+        .Times(1); // [Pre-Assert確認_正常系] - 切断後に受信ウィンドウを、受信容量の 1,376 のまま初期化すること。
     EXPECT_CALL(mock_porter, thread_recv_wake_udp_interrupt_ping(&ctx, 1))
         .Times(1); // [Pre-Assert確認_正常系] - 有効なサービスの監視末尾で必要な起床を行うこと。
     // Act

@@ -35,7 +35,7 @@ int thread_recv_authenticate_packet(potr_context *ctx, potr_packet *pkt, const u
 {
     uint8_t dummy[1];
     uint8_t *plaintext = ctx->recv_crypto_buf;
-    size_t capacity = ctx->crypto_buf_size;
+    size_t capacity = ctx->recv_payload_capacity;
     const uint8_t *key = NULL;
     uint8_t base_secret[POTR_CRYPTO_KEY_SIZE] = {0};
     uint8_t derived_key[POTR_CRYPTO_KEY_SIZE] = {0};

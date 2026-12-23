@@ -10,7 +10,9 @@
 #include <porter_test_helper.h>
 #include <porter_test_trace.h>
 #include <cplat/crt/string.h>
+#include <porter/protocol/packet.h>
 #include <porter/trace/trace_format.h>
+#include <porter/trace/trace_point.h>
 #include <porter/trace/trace_record.h>
 #include <algorithm>
 #include <chrono>
@@ -21,6 +23,7 @@
 #include <functional>
 #include <iterator>
 #include <mutex>
+#include <ostream>
 #include <string>
 #include <vector>
 
@@ -31,17 +34,21 @@ namespace
 std::mutex s_mutex;
 std::condition_variable s_cv;
 int s_receiver_data_count = 0;
+std::vector<uint8_t> s_receiver_last_data;
 bool s_receiver_connected = false;
 bool s_receiver_disconnected = false;
 bool s_sender_connected = false;
 
-void receiver_callback(int64_t, potr_peer_id, potr_event event, const void *, size_t)
+void receiver_callback(int64_t, potr_peer_id, potr_event event, const void *data, size_t len)
 {
     std::lock_guard<std::mutex> lock(s_mutex);
 
     if (event == POTR_EVENT_DATA)
     {
+        const uint8_t *bytes = static_cast<const uint8_t *>(data);
+
         s_receiver_data_count++;
+        s_receiver_last_data.assign(bytes, bytes + len);
     }
     else if (event == POTR_EVENT_CONNECTED)
     {
@@ -89,6 +96,7 @@ struct packet_entry
 {
     uint32_t seq_num;      /* パケット通番 */
     uint32_t saved;        /* 保存した本文の長さ */
+    uint32_t wire_size;    /* 通信時の長さ */
     uint16_t record_flags; /* 記録の印 */
     uint16_t packet_flags; /* パケット種別 */
     uint16_t peer_port;    /* 相手のポート */
@@ -120,7 +128,10 @@ class porterSendRecvTraceTest : public Test
         // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
         ASSERT_TRUE(porter_test_start_error_trace());
         // [状態] - 送信側と受信側の専用ファイルと、記録ファイルの出力先のディレクトリを、テストごとの作業ディレクトリに用意する。
-        root = std::filesystem::absolute(std::string("tmp_trace_") + info->name());
+        // 値パラメーター化テストの名前に含まれる区切りで、作業ディレクトリの階層が増えないようにする。
+        std::string test_name = info->name();
+        std::replace(test_name.begin(), test_name.end(), '/', '_');
+        root = std::filesystem::absolute("tmp_trace_" + test_name);
         std::filesystem::remove_all(root);
         std::filesystem::create_directories(root / "sender");
         std::filesystem::create_directories(root / "receiver");
@@ -131,6 +142,7 @@ class porterSendRecvTraceTest : public Test
 
         std::lock_guard<std::mutex> lock(s_mutex);
         s_receiver_data_count = 0;
+        s_receiver_last_data.clear();
         s_receiver_connected = false;
         s_receiver_disconnected = false;
         s_sender_connected = false;
@@ -211,6 +223,7 @@ class porterSendRecvTraceTest : public Test
                 e.record_flags = le16(header + 8);
                 e.packet_flags = le16(header + 12);
                 e.peer_port = le16(header + 14);
+                e.wire_size = le32(header + 20);
                 e.saved = le32(header + 28);
                 e.seq_num = le32(header + 92);
                 entries.push_back(e);
@@ -511,3 +524,172 @@ TEST_F(porterSendRecvTraceTest, service_without_trace_path_writes_no_file)
     // [確認_正常系] - 受信側の記録に、DATA の受信が 1 件あること。
     EXPECT_EQ(1U, select(read_packets(receiver_out), kRecv, POTR_FLAG_DATA).size());
 }
+
+namespace
+{
+
+/** 自局の max_payload が小さい受信者へ、既定の max_payload の送信者から送る組です。 */
+struct SmallReceiverParam
+{
+    const char *name;
+    potr_type type;
+    int is_bidir;
+};
+
+void PrintTo(const SmallReceiverParam &, std::ostream *);
+void PrintTo(const SmallReceiverParam &p, std::ostream *os)
+{
+    *os << "name: " << p.name << ", type: " << static_cast<int>(p.type);
+}
+
+} // namespace
+
+class porterSendRecvSmallReceiverTest : public porterSendRecvTraceTest, public WithParamInterface<SmallReceiverParam>
+{
+};
+
+// max_payload が 512 の受信者が、max_payload が 1,376 の送信者のパケットをすべて受け取れることの確認
+// potr-req: id=POTR-MESSAGE-FUNC-009; uuid=d9ac04ac-1bdb-4f15-8300-81daeeec9f5a
+TEST_P(porterSendRecvSmallReceiverTest, receiver_accepts_default_payload_of_peer)
+{
+    // Arrange
+    // [サブ手順参照 名前=porterSendRecvTraceTest.SetUp]
+    const SmallReceiverParam &param = GetParam();
+    potr_global_config sender_global = {};
+    porter_test_init_global_time_settings(sender_global);
+    potr_service_def service = {};
+    porter_test_init_service_time_settings(service);
+    std::vector<uint8_t> message(5000U);
+    for (size_t i = 0U; i < message.size(); i++)
+    {
+        message[i] = static_cast<uint8_t>((i * 7U) & 0xFFU);
+    }
+    sender_global.window_size = 16;
+    sender_global.max_payload = 1376;
+    sender_global.max_message_size = 8192;
+    sender_global.send_queue_depth = 16;
+    // [状態] - 双方向 UDP の接続の確認のため、PING を 100 [ms] ごとに送る設定にする。
+    sender_global.udp_health_interval = porter_test_time_setting_ms(100U);
+    sender_global.udp_health_timeout = porter_test_time_setting_ms(3000U);
+    potr_global_config receiver_global = sender_global;
+    // [状態] - 送信者の max_payload を 1,376、受信者の max_payload を 512 にする。
+    receiver_global.max_payload = 512;
+    service.service_id = 7304;
+    service.type = param.type;
+    service.src_port = (param.type == POTR_TYPE_TCP_BIDIR) ? static_cast<uint16_t>(0U) : ports[0];
+    service.dst_port = ports[1];
+    cplat_strcpy(service.src_addr[0], sizeof(service.src_addr[0]), "127.0.0.1");
+    cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
+    // [状態] - 受信側に、記録を有効にした専用ファイルを用意する。
+    write_trace_config(receiver_trace_path, service.service_id, receiver_out);
+    // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_service_open(&receiver_global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U,
+                                         receiver_callback, &receiver, receiver_trace_path.c_str()));
+    // [状態確認] - 送信側の potr_service_open() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_service_open(&sender_global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U,
+                                         (param.is_bidir != 0) ? sender_callback : nullptr, &sender, nullptr));
+    if (param.is_bidir != 0)
+    {
+        // [状態確認] - 双方向の種別では、送信側が接続の通知を受け取ること。
+        ASSERT_TRUE(wait_for([] { return s_sender_connected; }));
+    }
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 4 個のパケットに分かれる 5,000 バイトのメッセージを 1 回送る。
+    int send_result =
+        potr_service_send(sender, POTR_PEER_NA, message.data(), message.size(), POTR_SEND_BLOCKING, nullptr);
+    bool delivered = wait_for([] { return s_receiver_data_count == 1; }); // [手順] - 受信側が受け取るまで待つ。
+    (void)potr_service_close(sender);                                     // [手順] - 送信側のサービスを閉じる。
+    sender = nullptr;
+    (void)potr_service_close(receiver); // [手順] - 受信側のサービスを閉じる。
+    receiver = nullptr;
+
+    // Assert
+    EXPECT_EQ(POTR_OK, send_result);          // [確認_正常系] - potr_service_send() の戻り値が POTR_OK であること。
+    EXPECT_TRUE(delivered);                   // [確認_正常系] - 受信側がメッセージを受け取ること。
+    EXPECT_EQ(message, s_receiver_last_data); // [確認_正常系] - 受信したデータが、送ったデータと一致すること。
+    std::vector<packet_entry> received = select(read_packets(receiver_out), kRecv, POTR_FLAG_DATA);
+    EXPECT_EQ(4U, received.size()); // [確認_正常系] - 受信側の記録に、DATA の受信が 4 件あること。
+    EXPECT_TRUE(all_ok(received));  // [確認_正常系] - DATA の受信の結果が、すべて受け入れであること。
+    // [確認_正常系] - 1 件目の DATA のペイロードが 1,376 バイトであること。(受信者の max_payload を超えることの確認)
+    EXPECT_EQ(POTR_PACKET_HEADER_SIZE + 1376U, received.empty() ? 0U : received[0].wire_size);
+}
+// [サブ手順参照 名前=porterSendRecvTraceTest.TearDown]
+
+INSTANTIATE_TEST_SUITE_P(Types, porterSendRecvSmallReceiverTest,
+                         Values(SmallReceiverParam{"unicast", POTR_TYPE_UNICAST, 0},
+                                SmallReceiverParam{"unicast_raw", POTR_TYPE_UNICAST_RAW, 0},
+                                SmallReceiverParam{"unicast_bidir", POTR_TYPE_UNICAST_BIDIR, 1},
+                                SmallReceiverParam{"tcp_bidir", POTR_TYPE_TCP_BIDIR, 1}),
+                         [](const TestParamInfo<SmallReceiverParam> &param_info)
+                         { return std::string(param_info.param.name); });
+
+// 受信者が受け取れる長さを超えるパケットだけを、大きすぎるパケットとして記録して捨てることの確認
+// potr-req: id=POTR-MESSAGE-FUNC-010; uuid=f53b2a25-53f5-4a04-a6aa-efb6f588404d
+TEST_F(porterSendRecvTraceTest, raw_packet_over_receive_capacity_is_recorded_as_too_large)
+{
+    // Arrange
+    // [サブ手順参照 名前=porterSendRecvTraceTest.SetUp]
+    potr_global_config sender_global = {};
+    porter_test_init_global_time_settings(sender_global);
+    potr_service_def service = {};
+    porter_test_init_service_time_settings(service);
+    const std::vector<uint8_t> large(1376U - POTR_PAYLOAD_ELEM_HDR_SIZE + 1U, 0xA5U);
+    const std::vector<uint8_t> small(large.size() - 1U, 0x5AU);
+    sender_global.window_size = 16;
+    sender_global.max_payload = 3000;
+    sender_global.max_message_size = 8192;
+    sender_global.send_queue_depth = 16;
+    potr_global_config receiver_global = sender_global;
+    // [状態] - RAW の送信者の max_payload を 3,000、受信者の max_payload を 512 (受け取れる長さは 1,376) にする。
+    receiver_global.max_payload = 512;
+    service.service_id = 7305;
+    service.type = POTR_TYPE_UNICAST_RAW;
+    service.src_port = ports[0];
+    service.dst_port = ports[1];
+    cplat_strcpy(service.src_addr[0], sizeof(service.src_addr[0]), "127.0.0.1");
+    cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
+    // [状態] - 受信側に、記録を有効にした専用ファイルを用意する。
+    write_trace_config(receiver_trace_path, service.service_id, receiver_out);
+    // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_service_open(&receiver_global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U,
+                                         receiver_callback, &receiver, receiver_trace_path.c_str()));
+    // [状態確認] - 送信側の potr_service_open() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_service_open(&sender_global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, &sender,
+                                         nullptr));
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - ペイロードが 1,377 バイトになるメッセージを送る。
+    // [状態確認] - potr_service_send() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK,
+              potr_service_send(sender, POTR_PEER_NA, large.data(), large.size(), POTR_SEND_BLOCKING, nullptr));
+    // [手順] - ペイロードが 1,376 バイトになるメッセージを送る。
+    // [状態確認] - potr_service_send() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK,
+              potr_service_send(sender, POTR_PEER_NA, small.data(), small.size(), POTR_SEND_BLOCKING, nullptr));
+    bool delivered = wait_for([] { return s_receiver_data_count > 0; }); // [手順] - 受信側が受け取るまで待つ。
+    (void)potr_service_close(sender);                                    // [手順] - 送信側のサービスを閉じる。
+    sender = nullptr;
+    (void)potr_service_close(receiver); // [手順] - 受信側のサービスを閉じる。
+    receiver = nullptr;
+
+    // Assert
+    EXPECT_TRUE(delivered);              // [確認_正常系] - 受信側がメッセージを受け取ること。
+    EXPECT_EQ(1, s_receiver_data_count); // [確認_異常系] - 受け取ったメッセージが 1 件だけであること。
+    EXPECT_EQ(small,
+              s_receiver_last_data); // [確認_正常系] - 受け取ったデータが、受け取れる長さちょうどのデータであること。
+    std::vector<packet_entry> received = select(read_packets(receiver_out), kRecv, POTR_FLAG_DATA);
+    // [状態確認] - 受信側の記録に、DATA の受信が 2 件あること。
+    ASSERT_EQ(2U, received.size());
+    // [確認_異常系] - 1 件目の結果が POTR_TRACE_DISCARD_TOO_LARGE であること。
+    EXPECT_EQ(static_cast<int>(POTR_TRACE_DISCARD_TOO_LARGE), received[0].result);
+    // [確認_異常系] - 1 件目の長さが、ヘッダーが示す 1,377 バイトのペイロードを含む長さであること。
+    EXPECT_EQ(POTR_PACKET_HEADER_SIZE + 1377U, received[0].wire_size);
+    // [確認_正常系] - 2 件目の結果が POTR_TRACE_RESULT_OK であること。
+    EXPECT_EQ(static_cast<int>(POTR_TRACE_RESULT_OK), received[1].result);
+}
+// [サブ手順参照 名前=porterSendRecvTraceTest.TearDown]

@@ -70,7 +70,10 @@ extern "C"
         POTR_TRACE_DISCARD_PEER_LIMIT = POTR_TRACE_RESULT_RECV_DISCARD_BASE + 7,
 
         /** 相手の受信状態などの資源を確保できない。 */
-        POTR_TRACE_DISCARD_RESOURCE = POTR_TRACE_RESULT_RECV_DISCARD_BASE + 8
+        POTR_TRACE_DISCARD_RESOURCE = POTR_TRACE_RESULT_RECV_DISCARD_BASE + 8,
+
+        /** 受け取れる大きさを超えている (両端の max_payload の違い)。 */
+        POTR_TRACE_DISCARD_TOO_LARGE = POTR_TRACE_RESULT_RECV_DISCARD_BASE + 9
     } potr_internal_trace_discard_reason;
 
     /**

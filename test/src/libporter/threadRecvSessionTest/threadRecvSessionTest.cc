@@ -48,6 +48,7 @@ TEST(threadRecvSessionTest, adoption_resets_only_new_udp_sessions)
         // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
         porter_test_owned_lock window_lock(&ctx.send_window_mutex);
         ctx.service.type = input.type;
+        ctx.recv_payload_capacity = 1376U;
         ctx.peer_session_known = input.known;
         ctx.peer_session_ts = {10, 20};
         ctx.peer_session_id = 30U;
@@ -78,6 +79,8 @@ TEST(threadRecvSessionTest, adoption_resets_only_new_udp_sessions)
             expected_count = 0U;
             expected_compressed = 0;
         }
+        /* 相手のセッションが既知でない場合と、より新しいものに替える場合に、採用する。 */
+        const bool adopts_session = (input.accepted != 0) && (input.known == 0 || input.releases != 0);
         /* 既知のセッションを、より新しいものに替える UDP の場合だけ、切断する。 */
         const bool is_restart = (input.releases != 0) && (is_tcp_type(input.type) == 0);
         const int expected_alive = is_restart ? 0 : 1;
@@ -97,6 +100,9 @@ TEST(threadRecvSessionTest, adoption_resets_only_new_udp_sessions)
         EXPECT_CALL(mock_porter, thread_recv_window_release_held(&slot))
             .Times(static_cast<int>(input.releases))
             .WillRepeatedly([&](thread_recv_slot *) { EXPECT_EQ(30U, ctx.peer_session_id); });
+        // [Pre-Assert確認_正常系 回数=10] - 新しいセッションを採用する場合だけ、受信ウィンドウを、受信容量の 1,376 のまま初期化すること。
+        EXPECT_CALL(mock_porter, potr_internal_window_init(&ctx.recv_window, _, _, 1376U))
+            .Times(adopts_session ? 1 : 0);
 
         // Act
         const int adopted = thread_recv_session_adopt(&slot, &pkt); // [手順] - 未完の断片がある状態で採用を判定する。

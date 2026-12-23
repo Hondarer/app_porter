@@ -27,6 +27,7 @@
 #include <porter/protocol/receiver_report.h>
 #include <porter/security/certificate.h>
 #include <cstdlib>
+#include <cstring>
 #include <vector>
 
 using namespace testing;
@@ -77,6 +78,7 @@ class certificateTest : public Test
         ctx->service.auth = POTR_AUTH_CERT;
         ctx->service.service_id = 42;
         ctx->global.max_payload = kMaxPayload;
+        ctx->recv_payload_capacity = kMaxPayload;
         ctx->n_path = 1;
         ctx->sock[0] = CPLAT_INVALID_SOCKET;
         // [状態] - 証明書方式、サービス ID 42、最大ペイロード長 1400、経路 1 本のコンテキストを用意する。
@@ -752,5 +754,79 @@ TEST_F(certificateTest, tick_client_starts_first_attempt_without_session)
     EXPECT_EQ(kNewSession, ctx->certificate.session); // [確認_正常系] - 認証セッションを持つこと。
     // [確認_正常系] - 試行の開始時刻が 100 [ms] であること。
     EXPECT_TRUE(same_time(monotonic_ms(100U), ctx->certificate.retry_at));
+}
+// [サブ手順参照 名前=certificateTest.TearDown]
+
+// TCP の鍵の確立の途中で、受信容量を超えるパケットだけを、大きすぎるパケットとして報告することの確認
+// [サブ手順参照 名前=certificateTest.SetUp]
+TEST_F(certificateTest, connect_reports_only_handshake_over_receive_capacity)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    int watch_token = 0;
+    int cancel_token = 0;
+    cplat_socket_watch *watch = reinterpret_cast<cplat_socket_watch *>(&watch_token);
+    cplat_socket_wait_cancel *cancel = reinterpret_cast<cplat_socket_wait_cancel *>(&cancel_token);
+    const uint8_t payload[] = {22U, 1U, 2U, 3U};
+    potr_packet first = {};
+    uint16_t claimed = 0U;
+    int reads = 0;
+    first.service_id = 42;
+    first.flags = POTR_FLAG_HANDSHAKE;
+    first.payload = payload;
+    first.payload_size = static_cast<uint16_t>(sizeof(payload));
+    ctx->service.type = POTR_TYPE_TCP_BIDIR;
+    ctx->role = POTR_ROLE_RECEIVER;
+    ctx->is_multi_peer = 0;
+    // [状態] - TCP_BIDIR の待ち受け側が、最初の HANDSHAKE を受信済みで、続くパケットを読み取る条件を用意する。
+    // [状態] - potr_internal_auth_session_create() から認証セッションを返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<3>(kFakeSession), Return(POTR_OK)));
+    // [状態] - potr_internal_auth_session_receive() から認証の進行中を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_receive(_, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<3>(POTR_INTERNAL_AUTH_STATE_IN_PROGRESS), Return(POTR_OK)));
+    // [状態] - potr_internal_auth_session_take_output() から出力なし (0 byte) を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_take_output(_, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<3>(0U), Return(POTR_OK)));
+    // [状態] - cplat_socket_watch_wait_readable_multi() から、ready[0] に 1 を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, cancel, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<4>(static_cast<unsigned char>(1U)), Return(CPLAT_OK)));
+    // [状態] - cplat_socket_recv() から、1 回目はペイロード長が claimed のヘッダーを返し、2 回目は相手の切断として長さ 0 を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_recv(_, _, _, _, _))
+        .WillByDefault(
+            [&](cplat_socket, void *out, size_t want, size_t *received, cplat_error *)
+            {
+                reads++;
+                *received = 0U;
+                if (reads == 1)
+                {
+                    uint8_t *header = static_cast<uint8_t *>(out);
+
+                    std::memset(header, 0, want);
+                    header[POTR_PACKET_PAYLOAD_SIZE_OFFSET] = static_cast<uint8_t>(claimed >> 8);
+                    header[POTR_PACKET_PAYLOAD_SIZE_OFFSET + 1U] = static_cast<uint8_t>(claimed & 0xFFU);
+                    *received = want;
+                }
+                return CPLAT_OK;
+            });
+
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - 大きすぎるパケットの報告が 1 回だけ行われること。
+    EXPECT_CALL(mock_porter, potr_internal_recv_report_oversized(ctx, 0, NotNull(), nullptr)).Times(1);
+
+    // Act
+    claimed = kMaxPayload; // [手順] - 受信容量ちょうどのペイロード長を示すパケットを読み取る。
+    int actual_exact =
+        potr_internal_certificate_connect(ctx, static_cast<cplat_socket>(7), watch, cancel, 0, &first, nullptr);
+    reads = 0;
+    claimed = static_cast<uint16_t>(kMaxPayload +
+                                    1U); // [手順] - 受信容量を 1 バイト超えるペイロード長を示すパケットを読み取る。
+    int actual_over =
+        potr_internal_certificate_connect(ctx, static_cast<cplat_socket>(7), watch, cancel, 0, &first, nullptr);
+
+    // Assert
+    EXPECT_EQ(POTR_ERR_EOF, actual_exact); // [確認_正常系] - 受信容量ちょうどでは、ペイロードの読み取りまで進むこと。
+    EXPECT_EQ(POTR_ERR_PROTOCOL, actual_over); // [確認_異常系] - 受信容量を超えると POTR_ERR_PROTOCOL を返すこと。
 }
 // [サブ手順参照 名前=certificateTest.TearDown]

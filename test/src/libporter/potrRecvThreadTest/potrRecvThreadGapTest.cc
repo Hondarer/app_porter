@@ -55,6 +55,7 @@ class potrRecvThreadGapTest : public TestWithParam<GapLoopParam>
         peer.active = 1;
         gap = (param.is_multi_peer != 0) ? &peer.recv_gap : &ctx.recv_gap;
         ctx.reorder_wait = cplat_timespan{0, 10000000};
+        ctx.recv_payload_capacity = 64U;
         // [状態確認] - peers_mutex の delegate_real_cplat_local_lock_create() の戻り値が CPLAT_OK であること。
         ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.peers_mutex));
         // [状態] - 欠番を 10 ミリ秒だけ待つ、param の構成の受信者を用意する。監視の期限は無効とする。

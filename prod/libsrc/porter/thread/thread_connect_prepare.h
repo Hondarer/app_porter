@@ -32,10 +32,12 @@ typedef enum tcp_session_cmp
  *  @param[in]      cancel          待機の解除オブジェクト。NULL 可。
  *  @param[out]     buf             ヘッダー以上の容量を持つバッファー。NULL は許可しません。
  *  @param[in]      max_buf         バッファー容量。ヘッダー以上を指定します。
- *  @param[out]     len_out         成功時の受信長。NULL は許可しません。失敗時は変更しません。
+ *  @param[out]     len_out         成功時の受信長。NULL は許可しません。\n
+ *                                  POTR_ERR_PROTOCOL の場合は、読み取り済みの長さ [byte]。長さ超過では
+ *                                  POTR_PACKET_HEADER_SIZE、版の不一致ではそれより短い値です。ほかの失敗では 0 です。
  *  @param[in]      timeout         パケット全体の読み取り期限。ヘッダーと本文を通じて延長しません。
  *  @return         成功時 POTR_OK、待機期限は POTR_ERR_TIMEOUT、解除は POTR_ERR_CANCELED、
- *                  長さ超過は POTR_ERR_PROTOCOL。EOF・I/O 失敗はソケット結果変換に従います。
+ *                  長さ超過と版の不一致は POTR_ERR_PROTOCOL。EOF・I/O 失敗はソケット結果変換に従います。
  *  @par            スレッド セーフ
  *                  同じソケットとバッファーへの並行操作を避けて呼びます。
  */

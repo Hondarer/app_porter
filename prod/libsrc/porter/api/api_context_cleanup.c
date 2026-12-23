@@ -78,7 +78,7 @@ void api_context_dispose_resources(potr_context *ctx)
     dispose_secret_buffer(ctx->send_batch_wire_buf, ctx->send_batch_cap * ctx->crypto_buf_size);
     ctx->send_batch_wire_buf = NULL;
     ctx->send_batch_cap = 0U;
-    dispose_secret_buffer(ctx->recv_buf, POTR_PACKET_HEADER_SIZE + ctx->global.max_payload);
+    dispose_secret_buffer(ctx->recv_buf, POTR_PACKET_HEADER_SIZE + (size_t)ctx->recv_payload_capacity + 1U);
     ctx->recv_buf = NULL;
 
     while (ctx->receivers != NULL)
@@ -92,12 +92,12 @@ void api_context_dispose_resources(potr_context *ctx)
 
     dispose_secret_buffer(ctx->recv_compress_buf, ctx->compress_buf_size);
     ctx->recv_compress_buf = NULL;
-    dispose_secret_buffer(ctx->recv_crypto_buf, ctx->crypto_buf_size);
+    dispose_secret_buffer(ctx->recv_crypto_buf, ctx->recv_payload_capacity);
     ctx->recv_crypto_buf = NULL;
 
     for (i = 0; i < (int)POTR_MAX_PATH; i++)
     {
-        dispose_secret_buffer(ctx->tcp_recv_buf[i], POTR_PACKET_HEADER_SIZE + ctx->global.max_payload);
+        dispose_secret_buffer(ctx->tcp_recv_buf[i], POTR_PACKET_HEADER_SIZE + ctx->recv_payload_capacity);
         ctx->tcp_recv_buf[i] = NULL;
 
         if (ctx->tcp_listen_watch[i] != NULL)

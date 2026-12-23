@@ -126,10 +126,7 @@ struct SendHistoryParam
 void PrintTo(const SendHistoryParam &, std::ostream *);
 void PrintTo(const SendHistoryParam &p, std::ostream *os)
 {
-    *os << "name: "
-           " << p.name << "
-           ", type: "
-        << static_cast<int>(p.type) << ", expected_payload: " << p.expected_payload;
+    *os << "name: " << p.name << ", type: " << static_cast<int>(p.type) << ", expected_payload: " << p.expected_payload;
 }
 
 } // namespace
@@ -138,7 +135,7 @@ class potrPeerTableSendHistoryTest : public TestWithParam<SendHistoryParam>
 {
 };
 
-// ピアの送信ウィンドウが、再送する種別では控えを持ち、RAW の GROUP では通番だけを管理することの確認
+// ピアの送信ウィンドウが、再送する種別では控えを持ち、RAW の GROUP では通番だけを管理すること、受信ウィンドウが受信容量の長さを持つことの確認
 TEST_P(potrPeerTableSendHistoryTest, only_retransmitting_type_keeps_history)
 {
     // Arrange
@@ -150,13 +147,16 @@ TEST_P(potrPeerTableSendHistoryTest, only_retransmitting_type_keeps_history)
     potr_internal_group_member member = {};
     cplat_ipv4_endpoint sender = {};
     int actual_payload = -1;
+    int actual_recv_payload = -1;
     ctx.peers = &peer;
     ctx.max_peers = 1;
     ctx.service.type = param.type;
     ctx.global.window_size = 4U;
     ctx.global.max_payload = 64U;
+    ctx.recv_payload_capacity = 1376U;
     ctx.global.max_message_size = 64U;
-    member.member_id = 2U; // [状態] - 通信種別が param.type、max_payload が 64 のサービスと、固定の相手を用意する。
+    member.member_id =
+        2U; // [状態] - 通信種別が param.type、max_payload が 64、受信容量が 1,376 のサービスと、固定の相手を用意する。
     // [状態] - &peer.send_window を指定した potr_internal_window_init() から、max_payload を残して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_window_init(&peer.send_window, _, _, _))
         .WillByDefault(
@@ -165,6 +165,9 @@ TEST_P(potrPeerTableSendHistoryTest, only_retransmitting_type_keeps_history)
                 actual_payload = max_payload;
                 return POTR_OK;
             });
+    // [状態] - &peer.recv_window を指定した potr_internal_window_init() から、max_payload を残して POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_window_init(&peer.recv_window, _, _, _))
+        .WillByDefault(DoAll(SaveArg<3>(&actual_recv_payload), Return(POTR_OK)));
 
     // Pre-Assert
 
@@ -173,6 +176,8 @@ TEST_P(potrPeerTableSendHistoryTest, only_retransmitting_type_keeps_history)
     if (param.type == POTR_TYPE_UNICAST_RAW_GROUP)
     {
         created = potr_internal_peer_create_group_fixed(&ctx, &member);
+        // [状態確認] - 固定の相手の受信状態を確保する potr_internal_peer_ensure_recv_state() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_internal_peer_ensure_recv_state(&ctx, &peer));
     }
     else
     {
@@ -183,6 +188,8 @@ TEST_P(potrPeerTableSendHistoryTest, only_retransmitting_type_keeps_history)
     EXPECT_EQ(&peer, created); // [確認_正常系] - ピアを作れること。
     // [確認_正常系] - 送信ウィンドウの max_payload が param.expected_payload であること。
     EXPECT_EQ(param.expected_payload, actual_payload);
+    // [確認_正常系] - 受信ウィンドウの max_payload が、受信容量の 1,376 であること。
+    EXPECT_EQ(1376, actual_recv_payload);
 
     // Cleanup
     potr_internal_peer_free(&ctx, created);

@@ -374,7 +374,8 @@ potr_internal_peer_context *potr_internal_peer_create(potr_context *ctx, const c
         return NULL;
     }
 
-    if (potr_internal_window_init(&peer->recv_window, 0, ctx->global.window_size, ctx->global.max_payload) != POTR_OK)
+    if (potr_internal_window_init(&peer->recv_window, 0, ctx->global.window_size, ctx->recv_payload_capacity) !=
+        POTR_OK)
     {
         potr_internal_window_dispose(&peer->send_window);
         peer->active = 0;
@@ -640,7 +641,8 @@ int potr_internal_peer_ensure_recv_state(potr_context *ctx, potr_internal_peer_c
     }
 
     /* 確保済みの領域は、同じ大きさのため状態だけが初期化され、失敗しない。 */
-    if (potr_internal_window_init(&peer->recv_window, 0U, ctx->global.window_size, ctx->global.max_payload) != POTR_OK)
+    if (potr_internal_window_init(&peer->recv_window, 0U, ctx->global.window_size, ctx->recv_payload_capacity) !=
+        POTR_OK)
     {
         return POTR_ERR_OUT_OF_MEMORY;
     }

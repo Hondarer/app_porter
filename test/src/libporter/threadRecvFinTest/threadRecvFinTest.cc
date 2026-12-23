@@ -53,6 +53,7 @@ TEST_P(threadRecvFinTest, releases_held_data_before_disconnect)
     potr_internal_peer_context peer = {};
     thread_recv_slot slot = {};
     ctx.service.type = param.type;
+    ctx.recv_payload_capacity = 1376U;
     slot.ctx = &ctx;
     slot.recv_window = &ctx.recv_window;
     slot.recv_gap = &ctx.recv_gap;
@@ -79,8 +80,8 @@ TEST_P(threadRecvFinTest, releases_held_data_before_disconnect)
     {
         // [Pre-Assert確認_正常系] - 次に、thread_recv_disconnect_service_all_paths() が 1 回呼び出されること。
         EXPECT_CALL(mock_porter, thread_recv_disconnect_service_all_paths(&ctx)).Times(1);
-        // [Pre-Assert確認_正常系] - 最後に、受信ウィンドウの potr_internal_window_init() が 1 回呼び出されること。
-        EXPECT_CALL(mock_porter, potr_internal_window_init(&ctx.recv_window, 0U, _, _)).Times(1);
+        // [Pre-Assert確認_正常系] - 最後に、受信ウィンドウの potr_internal_window_init() が、受信容量の 1,376 を指定して 1 回呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_window_init(&ctx.recv_window, 0U, _, 1376U)).Times(1);
     }
     else
     {

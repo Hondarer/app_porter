@@ -83,6 +83,19 @@
 #define POTR_PKT_OFF_SESSION_UTC_NSEC     88U
 #define POTR_PKT_SIZE_SESSION_UTC_NSEC    8U
 
+/** 一般的な Ethernet の MTU [byte]。 */
+#define POTR_INTERNAL_ETHERNET_MTU 1500U
+
+/** IPv4 ヘッダー (オプションなし、20 [byte]) と UDP ヘッダー (8 [byte]) の合計の長さ [byte]。 */
+#define POTR_INTERNAL_IPV4_UDP_HEADER_SIZE 28U
+
+/**
+ * 一般的な Ethernet の MTU に 1 個の IP パケットとして収まる、ペイロードの最大長 [byte]。
+ * どの局も、この長さまでは、自局の max_payload によらず受け取れるようにします。
+ */
+#define POTR_INTERNAL_ETHERNET_PAYLOAD_MAX \
+    (POTR_INTERNAL_ETHERNET_MTU - POTR_INTERNAL_IPV4_UDP_HEADER_SIZE - POTR_PACKET_HEADER_WIRE_SIZE)
+
 /*
  * パック コンテナー内のペイロード エレメントのヘッダーの各項目の幅と位置 [byte]。
  * flags (POTR_ELEM_HDR_FLAGS_SIZE) の直後に payload_size (POTR_ELEM_HDR_PLEN_SIZE) を置く。

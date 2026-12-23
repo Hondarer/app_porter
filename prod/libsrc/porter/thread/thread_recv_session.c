@@ -74,11 +74,11 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
                    ctx->service.service_id, pkt->session_id, (unsigned)pkt->seq_num);
 
         /*
-         * サービスまたはピアを作る時点で同じ window_size と max_payload で確保したウィンドウの状態をリセットするだけで
+         * サービスまたはピアを作る時点で同じ window_size と recv_payload_capacity で確保したウィンドウの状態をリセットするだけで
          * 再確保が起きないため、戻り値は明示的に破棄する。
          */
         (void)potr_internal_window_init(slot->recv_window, pkt->seq_num, ctx->global.window_size,
-                                        ctx->global.max_payload);
+                                        ctx->recv_payload_capacity);
         return 1;
     }
 
@@ -155,10 +155,11 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
     slot_forget_sender_paths(slot);
 
     /*
-     * サービスまたはピアを作る時点で同じ window_size と max_payload で確保したウィンドウの状態をリセットするだけで
+     * サービスまたはピアを作る時点で同じ window_size と recv_payload_capacity で確保したウィンドウの状態をリセットするだけで
      * 再確保が起きないため、戻り値は明示的に破棄する。
      */
-    (void)potr_internal_window_init(slot->recv_window, pkt->seq_num, ctx->global.window_size, ctx->global.max_payload);
+    (void)potr_internal_window_init(slot->recv_window, pkt->seq_num, ctx->global.window_size,
+                                    ctx->recv_payload_capacity);
 
     return 1;
 }

@@ -100,6 +100,7 @@ class threadRecvWindowRawTest : public Test
         ctx.service.type = POTR_TYPE_UNICAST_RAW;
         ctx.global.window_size = kWindowSize;
         ctx.global.max_payload = 64U;
+        ctx.recv_payload_capacity = 64U;
         ctx.reorder_wait = cplat_timespan{0, kReorderTimeoutMs * 1000000};
         ctx.n_path = 2;
 

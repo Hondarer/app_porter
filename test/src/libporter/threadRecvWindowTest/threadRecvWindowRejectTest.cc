@@ -107,6 +107,7 @@ class threadRecvWindowRejectTest : public Test
         ctx.service.encrypt_enabled = 0;
         ctx.global.window_size = 8U;
         ctx.global.max_payload = 64U;
+        ctx.recv_payload_capacity = 64U;
         ctx.reorder_wait = cplat_timespan_zero();
         ctx.n_path = 1;
         for (size_t i = 0; i < POTR_MAX_PATH; ++i)

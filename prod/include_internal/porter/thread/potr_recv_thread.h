@@ -80,6 +80,23 @@ extern "C"
      */
     extern void potr_internal_recv_release_held(potr_context *ctx, potr_internal_peer_context *peer);
 
+    /**
+     *  @brief          受信バッファーに入りきらないパケットを破棄したことを、通信記録と診断出力に残します。
+     *  @param[in,out]  ctx       セッション コンテキスト。
+     *  @param[in]      path_idx  受信した経路番号。
+     *  @param[in]      wire      受信したパケットの先頭。POTR_PACKET_HEADER_SIZE [byte] 以上が有効であること。
+     *  @param[in]      sender    送信元。TCP と、送信元を取得できない場合は NULL。
+     *  @note           版とサービス ID が一致し、ヘッダーが示す長さが ctx->recv_payload_capacity を超える場合だけ、
+     *                  大きすぎるパケット (POTR_TRACE_DISCARD_TOO_LARGE) として記録し、警告の件数に数えます。
+     *                  それ以外は、解析できない、またはサービス ID が異なるパケットとして記録します。
+     *                  警告は、件数が 1、2、4、8 のように 2 のべき乗に達したときだけ出します。
+     *                  ヘッダーは認証の前の値であり、ほかの処理には使いません。
+     *  @par            スレッド セーフ
+     *                  異なる経路のスレッドから同時に呼べます。
+     */
+    extern void potr_internal_recv_report_oversized(potr_context *ctx, int path_idx, const uint8_t *wire,
+                                                    const cplat_ipv4_endpoint *sender);
+
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */

@@ -63,6 +63,7 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_peer_rebase_recv_window")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_peer_release_recv_state")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_recv_release_held")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_recv_report_oversized")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_peer_find_group_fixed")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_peer_find_group_by_session")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_peer_find_group_range_by_learned_addr")
@@ -640,6 +641,8 @@ class Mock_porter
                 (potr_internal_peer_context * peer, uint32_t seq_num));
     MOCK_METHOD(void, potr_internal_peer_release_recv_state, (potr_internal_peer_context * peer));
     MOCK_METHOD(void, potr_internal_recv_release_held, (potr_context * ctx, potr_internal_peer_context *peer));
+    MOCK_METHOD(void, potr_internal_recv_report_oversized,
+                (potr_context * ctx, int path_idx, const uint8_t *wire, const cplat_ipv4_endpoint *sender));
     MOCK_METHOD(potr_internal_peer_context *, potr_internal_peer_find_group_fixed,
                 (const potr_context *ctx, uint32_t member_id));
     MOCK_METHOD(potr_internal_peer_context *, potr_internal_peer_find_group_by_session,

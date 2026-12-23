@@ -149,10 +149,10 @@ void thread_recv_fin_fire(thread_recv_slot *slot, uint32_t fin_target_seq)
     cplat_local_lock_lock(ctx->recv_window_mutex, cplat_timespan_infinity());
 
     /*
-     * サービスを開く時点で同じ window_size と max_payload で確保したウィンドウの状態をリセットするだけで
+     * サービスを開く時点で同じ window_size と recv_payload_capacity で確保したウィンドウの状態をリセットするだけで
      * 再確保が起きないため、戻り値は明示的に破棄する。
      */
-    (void)potr_internal_window_init(&ctx->recv_window, 0, ctx->global.window_size, ctx->global.max_payload);
+    (void)potr_internal_window_init(&ctx->recv_window, 0, ctx->global.window_size, ctx->recv_payload_capacity);
     cplat_local_lock_unlock(ctx->recv_window_mutex);
 }
 

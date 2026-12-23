@@ -221,7 +221,9 @@ static int alloc_context_buffers(potr_context *ctx)
         return POTR_ERR_UNKNOWN;
     }
 
-    result = potr_internal_window_init(&ctx->recv_window, 0, ctx->global.window_size, ctx->global.max_payload);
+    ctx->recv_payload_capacity = potr_internal_recv_capacity_of(ctx->global.max_payload);
+
+    result = potr_internal_window_init(&ctx->recv_window, 0, ctx->global.window_size, ctx->recv_payload_capacity);
     if (result != POTR_OK)
     {
         return result;
@@ -236,7 +238,8 @@ static int alloc_context_buffers(potr_context *ctx)
     /* 受信データの展開先上限を max_message_size に一致させ、超過データは展開失敗として拒否する。 */
     ctx->compress_buf_size = (size_t)ctx->global.max_message_size;
 
-    ctx->recv_buf = (uint8_t *)cplat_malloc(POTR_PACKET_HEADER_SIZE + ctx->global.max_payload);
+    /* 入りきらないデータグラムを、切り詰められた長さから見分けるため、1 [byte] 多く確保する。 */
+    ctx->recv_buf = (uint8_t *)cplat_malloc(POTR_PACKET_HEADER_SIZE + (size_t)ctx->recv_payload_capacity + 1U);
     if (ctx->recv_buf == NULL)
     {
         return POTR_ERR_OUT_OF_MEMORY;
@@ -256,7 +259,7 @@ static int alloc_context_buffers(potr_context *ctx)
     }
 
     ctx->recv_compress_buf = cplat_malloc(ctx->compress_buf_size);
-    ctx->recv_crypto_buf = cplat_malloc(ctx->crypto_buf_size);
+    ctx->recv_crypto_buf = cplat_malloc(ctx->recv_payload_capacity);
     if (ctx->recv_compress_buf == NULL || ctx->recv_crypto_buf == NULL)
     {
         return POTR_ERR_OUT_OF_MEMORY;
@@ -266,7 +269,7 @@ static int alloc_context_buffers(potr_context *ctx)
     {
         for (int i = 0; i < ctx->n_path; i++)
         {
-            ctx->tcp_recv_buf[i] = cplat_malloc(POTR_PACKET_HEADER_SIZE + ctx->global.max_payload);
+            ctx->tcp_recv_buf[i] = cplat_malloc(POTR_PACKET_HEADER_SIZE + ctx->recv_payload_capacity);
             if (ctx->tcp_recv_buf[i] == NULL)
             {
                 return POTR_ERR_OUT_OF_MEMORY;

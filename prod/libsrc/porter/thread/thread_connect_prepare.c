@@ -60,6 +60,8 @@ int thread_connect_read_first_packet(const cplat_socket fd, cplat_socket_watch *
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
+    *len_out = 0U;
+
     if (has_deadline)
     {
         cplat_monotonic_time now;
@@ -122,6 +124,12 @@ int thread_connect_read_first_packet(const cplat_socket fd, cplat_socket_watch *
         step_result = potr_internal_tcp_frame_reader_step(&reader, fd, buf, max_buf, &complete, &detail);
         if (step_result != POTR_OK)
         {
+            if (step_result == POTR_ERR_PROTOCOL)
+            {
+                /* 版の不一致 (先頭の版まで) と長さ超過 (ヘッダー全体) を、呼び出し元が見分けられるようにする。 */
+                *len_out = reader.received;
+            }
+
             return step_result;
         }
 

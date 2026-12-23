@@ -108,7 +108,7 @@ static void write_i64_be(vector<uint8_t> &buf, size_t offset, int64_t value)
     memcpy(buf.data() + offset, &nbo, sizeof(nbo));
 }
 
-/* 版 5 の固定ヘッダー (88 バイト) を書く。time_state は 0 とし、送出 UTC と経過時間の欄は欠測として 0 にする。 */
+/* 版 6 の固定ヘッダー (96 バイト) を書く。max_receive_payload (未通知) と time_state は 0 とし、送出 UTC と経過時間の欄は欠測として 0 にする。 */
 static void write_packet_header(vector<uint8_t> &buf, int64_t service_id, uint32_t session_id, int64_t session_tv_sec,
                                 int32_t session_tv_nsec, uint32_t seq_num, uint32_t ack_num, uint16_t flags,
                                 uint16_t payload_size)

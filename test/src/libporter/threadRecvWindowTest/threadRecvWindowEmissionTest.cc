@@ -37,6 +37,7 @@ TEST(threadRecvWindowEmissionTest, udp_ping_and_retransmissions_are_sealed_indep
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx.service.encrypt_enabled = 1;
     ctx.global.max_payload = 128;
+    ctx.recv_payload_capacity = 128;
     ctx.n_path = 2;
     ctx.recv_buf = received;
     ctx.recv_crypto_buf = plaintext;
@@ -170,6 +171,7 @@ TEST(threadRecvWindowEmissionTest, selected_retransmission_and_all_control_paths
     ctx.health_interval = potr_time_setting{cplat_timespan{0, 10000000}, POTR_TIME_CONTROL_VALUE, 0U};
     ctx.health_timeout = potr_time_setting{cplat_timespan{0, 100000000}, POTR_TIME_CONTROL_VALUE, 0U};
     ctx.global.max_payload = 128;
+    ctx.recv_payload_capacity = 128;
     ctx.n_path = 2;
     ctx.sock[0] = static_cast<cplat_socket>(7);
     ctx.sock[1] = static_cast<cplat_socket>(8);

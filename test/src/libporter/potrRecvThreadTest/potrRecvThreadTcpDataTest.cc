@@ -7,8 +7,12 @@
 #include <mock_porter.h>
 #include <mock_string.h>
 #include <porter/porter_result.h>
+#include <porter/protocol/packet.h>
+#include <porter/trace/trace_point.h>
 #include <algorithm>
 #include <cstring>
+#include <ostream>
+#include <string>
 #include <vector>
 
 using namespace testing;
@@ -20,7 +24,8 @@ class potrRecvThreadTcpDataTest : public Test
     void SetUp() override
     {
         memset(&ctx, 0, sizeof(ctx));
-        recv_buf.assign(POTR_PACKET_HEADER_SIZE + 1400U, 0U);
+        ctx.recv_payload_capacity = 1400U;
+        recv_buf.assign(POTR_PACKET_HEADER_SIZE + (size_t)ctx.recv_payload_capacity, 0U);
         first_pkt_buf.assign(POTR_PACKET_HEADER_SIZE, 0U);
         ctx.role = POTR_ROLE_SENDER;            // [状態] - 受理セッションの照合を行わない送信側とする。
         ctx.service.type = POTR_TYPE_TCP_BIDIR; // [状態] - TCP_BIDIR とする。
@@ -351,3 +356,91 @@ TEST_F(potrRecvThreadTcpDataTest, tcp_mid_frame_timeout_and_cancel_do_not_delive
     EXPECT_EQ(3, wait_calls); // [確認_正常系] - 部分受信、監視タイムアウト、解除の順で処理されたこと。
 }
 // [サブ手順参照 名前=potrRecvThreadTcpDataTest.TearDown]
+
+namespace
+{
+
+/** TCP のフレームの読み取りをやめた位置と、記録と警告の組です。 */
+struct TcpProtocolErrorParam
+{
+    const char *name;
+    const char *expected_warning;
+    size_t received;
+    int64_t expected_records;
+};
+
+void PrintTo(const TcpProtocolErrorParam &, std::ostream *);
+void PrintTo(const TcpProtocolErrorParam &p, std::ostream *os)
+{
+    *os << "name: " << p.name << ", received: " << p.received << ", expected_records: " << p.expected_records;
+}
+
+} // namespace
+
+class potrRecvThreadTcpProtocolErrorTest : public potrRecvThreadTcpDataTest,
+                                           public WithParamInterface<TcpProtocolErrorParam>
+{
+};
+
+// TCP で受信容量を超えるフレームを受信した場合だけ、大きすぎるパケットとして記録してから切断することの確認
+// [サブ手順参照 名前=potrRecvThreadTcpDataTest.SetUp]
+TEST_P(potrRecvThreadTcpProtocolErrorTest, only_oversized_frame_is_recorded_before_disconnect)
+{
+    // Arrange
+    const TcpProtocolErrorParam &param = GetParam();
+    potr_packet pkt = {};
+    pkt.service_id = 11;
+    ctx.service.service_id = 11;
+    ctx.tcp_first_pkt_len[0] = 0U; // [状態] - 先読みしたパケットがない状態にする。
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+    // [状態] - potr_internal_packet_parse() から、サービス ID が一致するパケットを設定して POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
+        .WillByDefault(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
+
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - フレームの読み取りを、受信バッファーの大きさを指定して 1 回行うこと。
+    // [Pre-Assert手順] - 読み取った長さを param.received、ヘッダーが示すペイロード長を 1,401 にして POTR_ERR_PROTOCOL を返す。
+    EXPECT_CALL(mock_porter,
+                potr_internal_tcp_frame_reader_step(_, _, recv_buf.data(), POTR_PACKET_HEADER_SIZE + 1400U, _, _))
+        .WillOnce(
+            [&](potr_internal_tcp_frame_reader *reader, cplat_socket, uint8_t *buf, size_t, int *, cplat_error *)
+            {
+                buf[POTR_PACKET_PAYLOAD_SIZE_OFFSET] = static_cast<uint8_t>(1401U >> 8);
+                buf[POTR_PACKET_PAYLOAD_SIZE_OFFSET + 1U] = static_cast<uint8_t>(1401U & 0xFFU);
+                reader->received = param.received;
+                return POTR_ERR_PROTOCOL;
+            });
+    // [Pre-Assert確認_異常系] - POTR_TRACE_DISCARD_TOO_LARGE を指定した記録を、param.expected_records 回行うこと。
+    EXPECT_CALL(mock_porter,
+                potr_internal_trace_point_record_recv(&ctx, 0, recv_buf.data(), POTR_PACKET_HEADER_SIZE + 1401U, _,
+                                                      nullptr, static_cast<int>(POTR_TRACE_DISCARD_TOO_LARGE)))
+        .Times(static_cast<int>(param.expected_records));
+    // [Pre-Assert確認_異常系] - この接続の切断を 1 回要求すること。
+    EXPECT_CALL(mock_porter, potr_internal_tcp_conn_request_close(&ctx, 0, 1U)).Times(1);
+    // [Pre-Assert確認_異常系] - ほかの出力を、任意の回数行うこと。
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+    // [Pre-Assert確認_異常系] - param.expected_warning を含む WARNING を 1 回出力すること。
+    EXPECT_CALL(mock_cplat,
+                cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr(param.expected_warning)))
+        .Times(1);
+
+    // Act
+    // [手順] - 受信処理を準備する。
+    // [状態確認] - potr_internal_tcp_recv_thread_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_tcp_recv_thread_start(&ctx, 0));
+    ASSERT_NE(nullptr, entry); // [状態確認] - スレッド本体を捕捉できたこと。
+    entry(entry_arg);          // [手順] - 受信ループを同じスレッドで同期実行する。
+
+    // Assert
+    // [確認_異常系] - 受信ループが終了し、実行フラグが 0 であること。
+    EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.running[0], CPLAT_MEMORY_ORDER_RELAXED));
+}
+// [サブ手順参照 名前=potrRecvThreadTcpDataTest.TearDown]
+
+INSTANTIATE_TEST_SUITE_P(Positions, potrRecvThreadTcpProtocolErrorTest,
+                         Values(TcpProtocolErrorParam{"oversized", "oversized payload, disconnecting",
+                                                      POTR_PACKET_HEADER_SIZE, 1},
+                                TcpProtocolErrorParam{"other_version", "unsupported protocol version, disconnecting",
+                                                      POTR_PACKET_VERSION_PREFIX_SIZE, 0}),
+                         [](const TestParamInfo<TcpProtocolErrorParam> &param_info)
+                         { return std::string(param_info.param.name); });

@@ -87,7 +87,7 @@ int potr_internal_connect_thread_start(potr_context *ctx)
         for (i = 0; i < ctx->n_path; i++)
         {
             ctx->tcp_first_pkt_len[i] = 0;
-            ctx->tcp_first_pkt_buf[i] = (uint8_t *)cplat_malloc(POTR_PACKET_HEADER_SIZE + ctx->global.max_payload);
+            ctx->tcp_first_pkt_buf[i] = (uint8_t *)cplat_malloc(POTR_PACKET_HEADER_SIZE + ctx->recv_payload_capacity);
             if (ctx->tcp_first_pkt_buf[i] == NULL)
             {
                 dispose_connect_resources(ctx);
@@ -839,7 +839,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
 
             r = thread_connect_read_first_packet(
                 conn, watch, ctx->tcp_connect_cancel[path_idx], ctx->tcp_first_pkt_buf[path_idx],
-                POTR_PACKET_HEADER_SIZE + ctx->global.max_payload, &pkt_len, first_pkt_timeout);
+                POTR_PACKET_HEADER_SIZE + ctx->recv_payload_capacity, &pkt_len, first_pkt_timeout);
             if (r != POTR_OK)
             {
                 /* タイムアウトまたは解除/EOF/エラー */
@@ -847,6 +847,12 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
                            "connect_thread[service_id=%" PRId64 " path=%d]: "
                            "first packet read failed (r=%d), closing",
                            ctx->service.service_id, path_idx, r);
+
+                if (r == POTR_ERR_PROTOCOL && pkt_len == POTR_PACKET_HEADER_SIZE)
+                {
+                    potr_internal_recv_report_oversized(ctx, path_idx, ctx->tcp_first_pkt_buf[path_idx], NULL);
+                }
+
                 close_unpublished_tcp_conn(conn, watch);
 
                 if (r == POTR_ERR_CANCELED)
@@ -884,7 +890,12 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
                 {
                     first_rc = thread_connect_read_first_packet(
                         conn, watch, ctx->tcp_connect_cancel[path_idx], ctx->tcp_first_pkt_buf[path_idx],
-                        POTR_PACKET_HEADER_SIZE + ctx->global.max_payload, &pkt_len, first_pkt_timeout);
+                        POTR_PACKET_HEADER_SIZE + ctx->recv_payload_capacity, &pkt_len, first_pkt_timeout);
+
+                    if (first_rc == POTR_ERR_PROTOCOL && pkt_len == POTR_PACKET_HEADER_SIZE)
+                    {
+                        potr_internal_recv_report_oversized(ctx, path_idx, ctx->tcp_first_pkt_buf[path_idx], NULL);
+                    }
                 }
 
                 if (first_rc == POTR_OK &&
@@ -1146,7 +1157,7 @@ static void dispose_connect_resources(potr_context *ctx)
 
         if (ctx->tcp_first_pkt_buf[i] != NULL)
         {
-            cplat_secure_zero(ctx->tcp_first_pkt_buf[i], POTR_PACKET_HEADER_SIZE + ctx->global.max_payload);
+            cplat_secure_zero(ctx->tcp_first_pkt_buf[i], POTR_PACKET_HEADER_SIZE + ctx->recv_payload_capacity);
             cplat_free(ctx->tcp_first_pkt_buf[i]);
             ctx->tcp_first_pkt_buf[i] = NULL;
         }

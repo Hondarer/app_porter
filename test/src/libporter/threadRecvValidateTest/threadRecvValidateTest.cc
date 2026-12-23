@@ -19,7 +19,7 @@ TEST(threadRecvValidateTest, classifies_crypto_errors_without_publishing_plainte
     uint8_t plaintext[32] = {};
     uint8_t header[POTR_PACKET_HEADER_SIZE] = {};
     ctx.recv_crypto_buf = plaintext;
-    ctx.crypto_buf_size = sizeof(plaintext);
+    ctx.recv_payload_capacity = sizeof(plaintext);
     ctx.service.encrypt_enabled = 1;
     int actual[6] = {};
     potr_packet packets[6] = {};
@@ -67,6 +67,49 @@ TEST(threadRecvValidateTest, classifies_crypto_errors_without_publishing_plainte
     }
 }
 
+// 復号の出力先の容量に、送信用の領域の長さではなく、受信容量を渡すことの確認
+TEST(threadRecvValidateTest, decrypts_with_receive_capacity)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock;
+    potr_context ctx = {};
+    uint8_t ciphertext[POTR_CRYPTO_TAG_SIZE + 4U] = {};
+    uint8_t plaintext[32] = {};
+    uint8_t header[POTR_PACKET_HEADER_SIZE] = {};
+    potr_packet packet = {};
+    size_t actual_capacity = 0U;
+    // [状態] - 受信容量が 32、送信用の領域の長さが 8 のサービスで、暗号化した DATA を 1 件用意する。
+    ctx.recv_crypto_buf = plaintext;
+    ctx.recv_payload_capacity = sizeof(plaintext);
+    ctx.crypto_buf_size = 8U;
+    ctx.service.encrypt_enabled = 1;
+    packet.flags = static_cast<uint16_t>(POTR_FLAG_ENCRYPTED | POTR_FLAG_DATA);
+    packet.payload = ciphertext;
+    packet.payload_size = sizeof(ciphertext);
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - 復号が、recv_crypto_buf を出力先に指定して 1 回呼ばれること。
+    // [Pre-Assert手順] - 渡された出力先の容量を残し、平文の長さを 4 にして CPLAT_OK を返す。
+    EXPECT_CALL(mock, cplat_crypto_decrypt(plaintext, _, _, _, _, _, _, _))
+        .WillOnce(
+            [&](auto, size_t *dst_len, auto...)
+            {
+                actual_capacity = *dst_len;
+                *dst_len = 4U;
+                return CPLAT_OK;
+            });
+
+    // Act
+    // [手順] - 暗号化した DATA を検査する。
+    int actual_ret = thread_recv_authenticate_packet(&ctx, &packet, header, "test", -1);
+
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret);       // [確認_正常系] - 戻り値が POTR_OK であること。
+    EXPECT_EQ(32U, actual_capacity);      // [確認_正常系] - 復号の出力先の容量が、受信容量の 32 であること。
+    EXPECT_EQ(plaintext, packet.payload); // [確認_正常系] - ペイロードが復号の出力先を指すこと。
+    EXPECT_EQ(4U, packet.payload_size);   // [確認_正常系] - ペイロードの長さが平文の長さの 4 であること。
+}
+
 // ローカルの契約不整合を受信データの認証失敗と区別することの確認
 TEST(threadRecvValidateTest, classifies_local_argument_capacity_and_range_errors)
 {
@@ -77,7 +120,7 @@ TEST(threadRecvValidateTest, classifies_local_argument_capacity_and_range_errors
     uint8_t plaintext[32] = {};
     uint8_t header[POTR_PACKET_HEADER_SIZE] = {};
     ctx.recv_crypto_buf = plaintext;
-    ctx.crypto_buf_size = sizeof(plaintext);
+    ctx.recv_payload_capacity = sizeof(plaintext);
     const int failures[] = {CPLAT_ERR_INVALID_ARGUMENT, CPLAT_ERR_BUFFER_TOO_SMALL, CPLAT_ERR_OUT_OF_RANGE};
     int actual[6] = {}; // [状態] - DATA と制御パケットに対して各エラーを試す。
 

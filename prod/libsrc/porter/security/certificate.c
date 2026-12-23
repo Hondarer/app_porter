@@ -825,7 +825,7 @@ int potr_internal_certificate_connect(potr_context *ctx, cplat_socket socket, cp
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
-    wire = (uint8_t *)cplat_malloc(POTR_PACKET_HEADER_SIZE + ctx->global.max_payload);
+    wire = (uint8_t *)cplat_malloc(POTR_PACKET_HEADER_SIZE + ctx->recv_payload_capacity);
     if (wire == NULL)
     {
         return POTR_ERR_OUT_OF_MEMORY;
@@ -948,7 +948,7 @@ int potr_internal_certificate_connect(potr_context *ctx, cplat_socket socket, cp
     }
 out:
     cplat_local_lock_unlock(ctx->certificate_mutex);
-    cplat_secure_zero(wire, POTR_PACKET_HEADER_SIZE + ctx->global.max_payload);
+    cplat_secure_zero(wire, POTR_PACKET_HEADER_SIZE + ctx->recv_payload_capacity);
     cplat_free(wire);
 
     return ret;
@@ -2396,8 +2396,9 @@ static int read_stream_record(potr_context *ctx, cplat_socket socket, cplat_sock
 
     memcpy(&size, wire + POTR_PACKET_PAYLOAD_SIZE_OFFSET, sizeof(size));
     size = cplat_ntoh16(size);
-    if (size > ctx->global.max_payload)
+    if (size > ctx->recv_payload_capacity)
     {
+        potr_internal_recv_report_oversized(ctx, path_idx, wire, NULL);
         return POTR_ERR_PROTOCOL;
     }
 

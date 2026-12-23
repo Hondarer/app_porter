@@ -83,6 +83,7 @@ class threadRecvWindowConnectTest : public Test
         ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
         ctx.global.window_size = 8U;
         ctx.global.max_payload = 64U;
+        ctx.recv_payload_capacity = 64U;
         ctx.reorder_wait = cplat_timespan_zero();
         ctx.n_path = 1;
 

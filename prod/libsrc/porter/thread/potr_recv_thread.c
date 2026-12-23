@@ -152,7 +152,7 @@ static cplat_timespan timespan_min(cplat_timespan first, cplat_timespan second);
 
 int potr_internal_comm_recv_thread_start(potr_context *ctx)
 {
-    if (ctx == NULL)
+    if (ctx == NULL || ctx->recv_payload_capacity == 0U)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
@@ -208,7 +208,7 @@ void potr_internal_comm_recv_thread_stop(potr_context *ctx)
 
 int potr_internal_tcp_recv_thread_start(potr_context *ctx, int path_idx)
 {
-    if (ctx == NULL || path_idx < 0 || path_idx >= (int)POTR_MAX_PATH)
+    if (ctx == NULL || path_idx < 0 || path_idx >= (int)POTR_MAX_PATH || ctx->recv_payload_capacity == 0U)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
@@ -280,6 +280,61 @@ void potr_internal_recv_release_held(potr_context *ctx, potr_internal_peer_conte
 
     thread_recv_slot_init_peer(&peer_slot, ctx, peer);
     thread_recv_window_release_held(&peer_slot);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_recv_report_oversized(potr_context *ctx, int path_idx, const uint8_t *wire,
+                                         const cplat_ipv4_endpoint *sender)
+{
+    potr_packet pkt;
+    uint16_t payload_nbo;
+    size_t payload_size;
+    uint64_t count;
+    char ip_str[CPLAT_IPV4_ADDR_TEXT_SIZE] = "unknown";
+    unsigned int port = 0U;
+
+    memcpy(&payload_nbo, wire + POTR_PACKET_PAYLOAD_SIZE_OFFSET, sizeof(payload_nbo));
+    payload_size = cplat_ntoh16(payload_nbo);
+
+    /* ヘッダーが示す長さは収まるのに、データグラムが長い場合も、長さの不整合として扱う。 */
+    if (potr_internal_packet_parse(&pkt, wire, POTR_PACKET_HEADER_SIZE + payload_size) != POTR_OK ||
+        payload_size <= ctx->recv_payload_capacity)
+    {
+        potr_internal_trace_point_recv(ctx, path_idx, wire, POTR_PACKET_HEADER_SIZE + payload_size, NULL, sender,
+                                       (int)POTR_TRACE_DISCARD_MALFORMED);
+        return;
+    }
+
+    if (pkt.service_id != ctx->service.service_id)
+    {
+        potr_internal_trace_point_recv(ctx, path_idx, wire, POTR_PACKET_HEADER_SIZE + payload_size, &pkt, sender,
+                                       (int)POTR_TRACE_DISCARD_SERVICE_MISMATCH);
+        return;
+    }
+
+    potr_internal_trace_point_recv(ctx, path_idx, wire, POTR_PACKET_HEADER_SIZE + payload_size, &pkt, sender,
+                                   (int)POTR_TRACE_DISCARD_TOO_LARGE);
+
+    /* 続けて届いても出力があふれないよう、件数が 2 のべき乗に達したときだけ警告する。 */
+    count = cplat_atomic_fetch_add_u64(&ctx->oversized_count, 1U, CPLAT_MEMORY_ORDER_RELAXED) + 1U;
+    if ((count & (count - 1U)) != 0U)
+    {
+        return;
+    }
+
+    if (sender != NULL)
+    {
+        /* 失敗しても警告の表示だけに影響するため、戻り値は明示的に破棄する。 */
+        (void)cplat_ipv4_to_string(sender->address, ip_str, sizeof(ip_str), NULL);
+        port = cplat_ntoh16(sender->port);
+    }
+
+    POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+               "recv[service_id=%" PRId64 "]: path=%d packet too large, dropping (payload=%zu receivable=%u src=%s:%u"
+               " count=%" PRIu64 "); check max_payload on both ends",
+               ctx->service.service_id, path_idx, payload_size, (unsigned)ctx->recv_payload_capacity, ip_str, port,
+               count);
 }
 
 /*
@@ -425,7 +480,7 @@ static int group_auth_packet(potr_context *ctx, potr_packet *pkt, const uint8_t 
 {
     uint8_t dummy[1];
     uint8_t *plaintext = ctx->recv_crypto_buf;
-    size_t capacity = ctx->crypto_buf_size;
+    size_t capacity = ctx->recv_payload_capacity;
     uint8_t base_secret[POTR_CRYPTO_KEY_SIZE] = {0};
     uint8_t derived_key[POTR_CRYPTO_KEY_SIZE] = {0};
     const uint8_t *key = NULL;
@@ -1149,11 +1204,11 @@ static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t 
                 }
 
                 /*
-                 * potr_internal_peer_create が同じ window_size と max_payload で確保したウィンドウの状態を
+                 * potr_internal_peer_create が同じ window_size と recv_payload_capacity で確保したウィンドウの状態を
                  * リセットするだけで再確保が起きないため、戻り値は明示的に破棄する。
                  */
                 (void)potr_internal_window_init(&peer->recv_window, pkt->seq_num, ctx->global.window_size,
-                                                ctx->global.max_payload);
+                                                ctx->recv_payload_capacity);
                 is_new_peer = 1;
             }
         }
@@ -1262,7 +1317,8 @@ static void sender_handle_packet(thread_recv_slot *slot, const potr_packet *pkt)
 static void recv_thread_func(void *arg)
 {
     potr_context *ctx = (potr_context *)arg;
-    uint8_t *buf = ctx->recv_buf; /* POTR_PACKET_HEADER_SIZE + max_payload [byte] */
+    uint8_t *buf = ctx->recv_buf; /* max_datagram + 1 [byte] */
+    const size_t max_datagram = POTR_PACKET_HEADER_SIZE + (size_t)ctx->recv_payload_capacity;
     potr_packet pkt;
     cplat_timespan poll_interval;
     thread_recv_slot svc_slot; /* 1:1 モード用スロット (フィールド位置は不変のため 1 回だけ構成) */
@@ -1482,10 +1538,27 @@ static void recv_thread_func(void *arg)
 
             cplat_ipv4_endpoint sender_addr = {0};
 
-            recv_result = cplat_socket_recvfrom(ctx->sock[i], buf, POTR_PACKET_HEADER_SIZE + ctx->global.max_payload,
-                                                &sender_addr, &recv_len, NULL);
+            recv_result = cplat_socket_recvfrom(ctx->sock[i], buf, max_datagram + 1U, &sender_addr, &recv_len, NULL);
             if (recv_result == CPLAT_ERR_WOULD_BLOCK)
             {
+                continue;
+            }
+
+            /*
+             * 受信バッファーに入りきらないデータグラムは、Linux では切り詰めて受信し、残りは失われる。
+             * Windows では WSAEMSGSIZE で失敗し、バッファーには先頭が入る。このとき送信元は取得できない。
+             * see: https://man7.org/linux/man-pages/man7/udp.7.html
+             * see: https://learn.microsoft.com/en-us/windows/win32/api/winsock/nf-winsock-recvfrom
+             */
+            if (recv_result == CPLAT_ERR_BUFFER_TOO_SMALL)
+            {
+                potr_internal_recv_report_oversized(ctx, i, buf, NULL);
+                continue;
+            }
+
+            if (recv_result == CPLAT_OK && recv_len > max_datagram)
+            {
+                potr_internal_recv_report_oversized(ctx, i, buf, &sender_addr);
                 continue;
             }
 
@@ -2040,8 +2113,8 @@ static void tcp_recv_thread_func(void *arg)
     cplat_socket fd = rarg->fd;
     cplat_socket_watch *watch = rarg->watch;
     cplat_socket_wait_cancel *cancel = rarg->cancel;
-    uint8_t *buf = ctx->tcp_recv_buf[path_idx]; /* POTR_PACKET_HEADER_SIZE + max_payload [byte] */
-    size_t max_buf = POTR_PACKET_HEADER_SIZE + (size_t)ctx->global.max_payload;
+    uint8_t *buf = ctx->tcp_recv_buf[path_idx]; /* max_buf [byte] */
+    size_t max_buf = POTR_PACKET_HEADER_SIZE + (size_t)ctx->recv_payload_capacity;
     potr_internal_tcp_frame_reader reader;
     thread_recv_slot svc_slot; /* TCP は 1:1 モードのみ */
 
@@ -2159,10 +2232,17 @@ static void tcp_recv_thread_func(void *arg)
             r = potr_internal_tcp_frame_reader_step(&reader, fd, buf, max_buf, &complete, &detail);
             if (r != POTR_OK)
             {
-                if (r == POTR_ERR_PROTOCOL)
+                if (r == POTR_ERR_PROTOCOL && reader.received == POTR_PACKET_HEADER_SIZE)
                 {
+                    potr_internal_recv_report_oversized(ctx, path_idx, buf, NULL);
                     POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
                                "tcp_recv[service_id=%" PRId64 " path=%d]: oversized payload, disconnecting",
+                               ctx->service.service_id, path_idx);
+                }
+                else if (r == POTR_ERR_PROTOCOL)
+                {
+                    POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                               "tcp_recv[service_id=%" PRId64 " path=%d]: unsupported protocol version, disconnecting",
                                ctx->service.service_id, path_idx);
                 }
                 else if (r != POTR_ERR_EOF)
