@@ -12,6 +12,7 @@
 #include <porter/porter_result.h>
 #include <porter/protocol/packet_seal.h>
 #include "thread_recv_dispatch.h"
+#include "thread_recv_window.h"
 #include <cplat/compress/compress.h>
 #include <porter/potr_notify.h>
 #include <porter/potr_path_event.h>
@@ -781,3 +782,117 @@ INSTANTIATE_TEST_SUITE_P(
            FragmentRestParam{"multicast_reject", POTR_TYPE_MULTICAST, FragmentRestScenario::LostMiddle},
            FragmentRestParam{"broadcast_reject", POTR_TYPE_BROADCAST, FragmentRestScenario::LostMiddle}),
     [](const TestParamInfo<FragmentRestParam> &param_info) { return std::string(param_info.param.name); });
+
+namespace
+{
+
+/** 待たせている間に欠けたままの断片の組です。 */
+struct GapFragmentParam
+{
+    const char *name;
+    potr_type type;
+    uint32_t lost_seq; /**< 失わせる通番 (11 から 13 が、1 件のメッセージの 3 個の断片)。 */
+};
+
+void PrintTo(const GapFragmentParam &, std::ostream *);
+void PrintTo(const GapFragmentParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", type: " << static_cast<int>(p.type) << ", lost_seq: " << p.lost_seq;
+}
+
+} // namespace
+
+class threadRecvDispatchGapFragmentTest : public TestWithParam<GapFragmentParam>
+{
+};
+
+// 欠番を待つ RAW で、欠けた断片を含むメッセージだけを捨て、通知の待ち行列に、欠落の位置の切断と接続、後続のデータの順で登録することの確認 (AC-10、AC-31)
+TEST_P(threadRecvDispatchGapFragmentTest, notifies_loss_before_following_message)
+{
+    // Arrange
+    const GapFragmentParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    static std::string events;
+    potr_context ctx = {};
+    thread_recv_slot slot = {};
+    uint8_t fragments[64] = {};
+    cplat_monotonic_time now = {100, 0};
+    events.clear();
+    ctx.role = POTR_ROLE_RECEIVER;
+    ctx.service.type = param.type;
+    ctx.n_path = 1;
+    ctx.global.window_size = 8U;
+    ctx.global.max_payload = 64U;
+    ctx.global.max_message_size = sizeof(fragments);
+    ctx.reorder_wait = cplat_timespan{0, 10000000};
+    ctx.frag_buf = fragments;
+    ctx.callback = [](int64_t, potr_peer_id, potr_event event, const void *body, size_t body_size)
+    {
+        if (event == POTR_EVENT_DATA)
+        {
+            events += std::string(static_cast<const char *>(body), body_size) + " ";
+        }
+        else if (event == POTR_EVENT_CONNECTED)
+        {
+            events += "C ";
+        }
+        else if (event == POTR_EVENT_DISCONNECTED)
+        {
+            events += "D ";
+        }
+    };
+    // [状態] - potr_internal_flow_control_admit() から POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_flow_control_admit(_, _, _, _, _)).WillByDefault(Return(POTR_OK));
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [&](cplat_monotonic_time *out)
+            {
+                *out = now;
+                return CPLAT_OK;
+            }); // [状態] - cplat_monotonic_time_now() から、テストが進める時刻を返すように既定動作を設定する。
+    thread_recv_slot_init_ctx(&slot, &ctx);
+    // [状態確認] - potr_internal_callback_mutex_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_callback_mutex_init(&ctx));
+    // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.recv_window, 0U, 8U, 64U));
+    // [状態確認] - potr_internal_notify_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_notify_start(&ctx));
+    // [状態] - 欠番を 10 ミリ秒だけ待つ、param.type の受信役を、まだ何も受信していない状態で用意する。
+
+    // Pre-Assert
+
+    // Act
+    dispatchFromSender(&slot, 10U, 0U, "W"); // [手順] - 分割しないメッセージ W (通番 10) を渡す。
+    const uint16_t flags[3] = {POTR_FLAG_MORE_FRAG, POTR_FLAG_MORE_FRAG | POTR_FLAG_CONTINUATION,
+                               POTR_FLAG_CONTINUATION};
+    const char *bodies[3] = {"a", "b", "c"};
+    for (uint32_t i = 0U; i < 3U; i++)
+    {
+        if (11U + i != param.lost_seq)
+        {
+            dispatchFromSender(&slot, 11U + i, flags[i], bodies[i]);
+        }
+    } // [手順] - 3 個の断片 (通番 11 から 13) のうち、param.lost_seq を除いて渡す。
+    dispatchFromSender(&slot, 14U, 0U, "X"); // [手順] - 分割しないメッセージ X (通番 14) を渡す。
+    now.tv_nsec = 10000000;
+    thread_recv_window_check_reorder_timeout(&slot); // [手順] - 待つ期限の時刻に、期限を判定する。
+    potr_internal_notify_stop(&ctx);                 // [手順] - 登録済みの通知の配送を待つ。
+
+    // Assert
+    // [確認_正常系] - 接続、W、欠落の位置の切断と接続、X の順に通知されること。(欠けたメッセージの断片を通知しないことの確認)
+    EXPECT_EQ("C W D C X ", events);
+
+    // Cleanup
+    potr_internal_window_dispose(&ctx.recv_window);
+    potr_internal_callback_mutex_dispose(&ctx);
+}
+
+INSTANTIATE_TEST_SUITE_P(Fragments, threadRecvDispatchGapFragmentTest,
+                         Values(GapFragmentParam{"unicast_raw_first", POTR_TYPE_UNICAST_RAW, 11U},
+                                GapFragmentParam{"unicast_raw_middle", POTR_TYPE_UNICAST_RAW, 12U},
+                                GapFragmentParam{"unicast_raw_last", POTR_TYPE_UNICAST_RAW, 13U},
+                                GapFragmentParam{"multicast_raw_middle", POTR_TYPE_MULTICAST_RAW, 12U},
+                                GapFragmentParam{"broadcast_raw_middle", POTR_TYPE_BROADCAST_RAW, 12U}),
+                         [](const TestParamInfo<GapFragmentParam> &param_info)
+                         { return std::string(param_info.param.name); });

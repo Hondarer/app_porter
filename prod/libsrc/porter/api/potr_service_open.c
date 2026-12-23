@@ -83,7 +83,7 @@ static_assert(POTR_MAX_PATH <= 8U, "porter: POTR_MAX_PATH must fit in the uint8_
 static int generate_session(potr_context *ctx);
 static void ctx_cleanup(potr_context *ctx);
 static int open_validate_callback(const potr_context *ctx, potr_role role, uint32_t member_id, potr_recv_fn callback);
-static void normalize_and_resolve_health(potr_context *ctx);
+static void normalize_and_resolve_times(potr_context *ctx);
 static int alloc_context_buffers(potr_context *ctx);
 static int start_threads_tcp(potr_context *ctx, potr_role role);
 static int start_threads_udp(potr_context *ctx, potr_role role);
@@ -179,9 +179,9 @@ static int open_validate_callback(const potr_context *ctx, potr_role role, uint3
 }
 
 /*
- * path_group の未指定値 (0) を 1 へ正規化し、実効ヘルス チェック間隔・タイムアウトを解決する。
+ * path_group の未指定値 (0) を 1 へ正規化し、実効ヘルス チェック間隔・タイムアウトと、欠番を待つ時間を解決する。
  */
-static void normalize_and_resolve_health(potr_context *ctx)
+static void normalize_and_resolve_times(potr_context *ctx)
 {
     size_t path_idx;
 
@@ -194,6 +194,7 @@ static void normalize_and_resolve_health(potr_context *ctx)
     }
 
     potr_internal_config_resolve_health(&ctx->service, &ctx->global, &ctx->health_interval, &ctx->health_timeout);
+    ctx->reorder_wait = potr_internal_config_resolve_reorder_wait(ctx->service.type, &ctx->global.reorder_timeout);
 }
 
 /*
@@ -596,7 +597,7 @@ static int open_service_impl(const potr_global_config *global, const potr_servic
 
     if (result == POTR_OK)
     {
-        normalize_and_resolve_health(ctx);
+        normalize_and_resolve_times(ctx);
         result = potr_internal_flow_control_resolve(&ctx->service, &ctx->global, role, &ctx->health_interval,
                                                     &ctx->flow_control_config);
     }

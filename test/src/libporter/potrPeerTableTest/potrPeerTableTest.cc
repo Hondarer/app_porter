@@ -227,32 +227,6 @@ TEST(potrPeerTableTest, first_accepted_packet_decides_recv_window_base)
     potr_internal_peer_release_recv_state(&peer);
 }
 
-// 欠番による切断の後は、現在の基点より前の通番では基点を戻さないことの確認
-TEST(potrPeerTableTest, forward_rebase_ignores_older_seq)
-{
-    // Arrange
-    NiceMock<Mock_cplat> mock_cplat;
-    NiceMock<Mock_porter> mock_porter;
-    potr_internal_peer_context peer = {};
-    peer.recv_window.base_seq = 100U;
-    peer.recv_rebase = POTR_INTERNAL_RECV_REBASE_FORWARD; // [状態] - 基点 100 以降の通番を待つピアを用意する。
-
-    // Pre-Assert
-    // [Pre-Assert確認_正常系] - potr_internal_window_recv_reset() が通番 105 を指定して 1 回呼び出されること。
-    EXPECT_CALL(mock_porter, potr_internal_window_recv_reset(&peer.recv_window, 105U)).Times(1);
-
-    // Act
-    potr_internal_peer_rebase_recv_window(&peer, 99U); // [手順] - 基点より前の通番 99 で呼ぶ。
-    potr_internal_recv_rebase rebase_after_old = peer.recv_rebase;
-    potr_internal_peer_rebase_recv_window(&peer, 105U); // [手順] - 基点より先の通番 105 で呼ぶ。
-
-    // Assert
-    // [確認_正常系] - 古い通番の後の peer.recv_rebase が POTR_INTERNAL_RECV_REBASE_FORWARD のままであること。
-    EXPECT_EQ(POTR_INTERNAL_RECV_REBASE_FORWARD, rebase_after_old);
-    // [確認_正常系] - 先の通番の後の peer.recv_rebase が POTR_INTERNAL_RECV_REBASE_NONE であること。
-    EXPECT_EQ(POTR_INTERNAL_RECV_REBASE_NONE, peer.recv_rebase);
-}
-
 namespace
 {
 

@@ -149,10 +149,10 @@ Table: まとめ送りの方式
 
 - DATA パケットの受信・受信ウィンドウへの格納・フラグメント結合・通知キューへの登録
 - 欠番検出と NACK 送出 (reorder_timeout > 0 の場合は待機後に送出)
-- RAW モードのギャップ検出による `POTR_EVENT_DISCONNECTED` 発火 (reorder_timeout > 0 の場合は待機後に発火)
+- RAW モードで届かない通番を飛ばしたときの、`POTR_EVENT_DISCONNECTED` と `POTR_EVENT_CONNECTED` の発火
 - FIN / REJECT パケット受信による `POTR_EVENT_DISCONNECTED` 発火
 - ヘルス チェック タイムアウト監視による `POTR_EVENT_DISCONNECTED` 発火
-- リオーダー バッファー タイムアウト監視 (reorder_timeout > 0 の場合): 欠番待機中に期限超過したら NACK 送出または DISCONNECTED 発火
+- 欠番を待つ期限の監視 (`reorder_timeout` の実効値が 0 でない場合): 期限を過ぎたら、NACK を送出するか、RAW モードでは届かない通番を飛ばす
 
 ### unicast_bidir のスレッド構成
 
@@ -551,7 +551,7 @@ Table: potr_context が保持する情報カテゴリ
 | 圧縮バッファー | 圧縮・展開作業バッファー (約 65 KB) |
 | 暗号バッファー | 暗号化・復号作業バッファー (max_payload + 16 バイト) |
 | NACK 重複抑制 | 直近 NACK のリング バッファー (16 要素) |
-| リオーダー状態 | `reorder_pending` フラグ・待機通番・タイムアウト期限 (`reorder_timeout > 0` のときのみ使用) |
+| 欠番の待機の状態 | 待っている欠番の通番と期限、RAW モードで PING または FIN が示した送信済みの終わりと、飛ばした欠番の通知の状態 (`recv_gap`) |
 
 > **TCP 通信種別について**: `POTR_TYPE_TCP` / `POTR_TYPE_TCP_BIDIR` では以下の追加フィールドを保持します。
 >
@@ -647,13 +647,14 @@ Table: プラットフォーム抽象化の型と定義
  |         (平文・認証失敗パケットは即座に破棄)
  |         リプレイ対策: 送信元セッションごとの直近 4,096 個の完全な送出番号を照合 (既出・範囲外は破棄)
  |         セッション識別 → 旧セッションは破棄、新セッションはウィンドウリセット
+ |                          (RAW モードは、待たせていた DATA を渡してからリセット)
  |
 [種別振り分け]
  +- DATA      --→ 受信ウィンドウへ格納
  |                 【通常モード】欠番検出 → NACK 送出 → 再送待機
  |                               (reorder_timeout > 0 の場合: 待機タイマー開始 → 期限後に NACK)
- |                 【RAW モード】欠番検出 → DISCONNECTED 発火 → ウィンドウリセット
- |                               (reorder_timeout > 0 の場合: 待機タイマー開始 → 期限後に DISCONNECTED)
+ |                 【RAW モード】欠番検出 → 待機タイマー開始 (省略時 10 ms) → 期限後に欠番だけを飛ばす
+ |                               → DISCONNECTED と CONNECTED を発火 → 待たせていた DATA を取り出し
  |                 ↓ 連続した通番が揃った段階で順番に取り出し
  |                フラグメント結合・展開
  |                取り出した DATA パケットごとに、送出上限の更新と送り終えた相手への通知を判定 (フロー制御)
@@ -669,8 +670,8 @@ Table: プラットフォーム抽象化の型と定義
  +- PING      --→ 最終受信時刻を更新 (双方向は応答 PING 送出、片方向は返信なし)
  |                 【通常モード】seq_num を上限に欠番を一括 NACK
  |                               (reorder_timeout > 0 の場合: 各欠番にタイマー確認を適用)
- |                 【RAW モード】seq_num > next_seq の場合 DISCONNECTED 発火 → ウィンドウリセット
- |                               (reorder_timeout > 0 の場合: 待機タイマー開始 → 期限後に DISCONNECTED)
+ |                 【RAW モード】seq_num > next_seq の場合 待機タイマー開始 → 期限後に欠番を飛ばす
+ |                               → DISCONNECTED と CONNECTED を発火
  |
  +- REPORT    --→ 片方向・一対多の送信者が受信者ごとの経路状態を更新 (優先グループ判定に使用)
  |                 multicast / broadcast の送信者は、載っている送出上限から受信者の余裕を記録し、監視対象を選び直す

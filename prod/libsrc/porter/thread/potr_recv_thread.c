@@ -114,8 +114,9 @@ static void group_handle_handshake(potr_context *ctx, potr_packet *pkt, const ui
                                    int path_idx);
 static int group_alloc_recv_state(potr_context *ctx, potr_internal_peer_context *peer,
                                   const cplat_ipv4_endpoint *sender_addr, int path_idx);
-static void group_handle_fin(thread_recv_slot *slot, const potr_packet *pkt);
-static void group_check_reorder_timeouts(potr_context *ctx);
+static void group_handle_fin(thread_recv_slot *slot, const potr_packet *pkt, int path_idx);
+static void limit_wait_by_gap(const potr_internal_recv_gap *gap, cplat_timespan *wait_interval);
+static void check_reorder_timeouts(potr_context *ctx, thread_recv_slot *svc_slot, cplat_timespan *wait_interval);
 static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t *wire_hdr, size_t wire_size,
                              const cplat_ipv4_endpoint *sender_addr, int path_idx);
 static void sender_handle_packet(thread_recv_slot *slot, const potr_packet *pkt);
@@ -269,6 +270,16 @@ void potr_internal_tcp_recv_thread_stop(potr_context *ctx, int path_idx)
 
         ctx->recv_thread[path_idx] = NULL;
     }
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_recv_release_held(potr_context *ctx, potr_internal_peer_context *peer)
+{
+    thread_recv_slot peer_slot;
+
+    thread_recv_slot_init_peer(&peer_slot, ctx, peer);
+    thread_recv_window_release_held(&peer_slot);
 }
 
 /*
@@ -592,6 +603,7 @@ static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8
 
                 if (action == POTR_INTERNAL_AUTH_FAIL_STOPPED)
                 {
+                    potr_internal_recv_release_held(ctx, auth_peer);
                     thread_recv_disconnect_peer_all_paths(ctx, auth_peer);
                     fill_path_ping_state(auth_peer->path_ping_state, POTR_PING_STATE_UNDEFINED, POTR_MAX_PATH);
                     memset((void *)auth_peer->remote_path_ping_state, 0, sizeof(auth_peer->remote_path_ping_state));
@@ -633,6 +645,7 @@ static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8
                     {
                         if (ctx->peers[pi].active)
                         {
+                            potr_internal_recv_release_held(ctx, &ctx->peers[pi]);
                             thread_recv_disconnect_peer_all_paths(ctx, &ctx->peers[pi]);
                             ctx->peers[pi].send_drop_epoch++;
                         }
@@ -781,6 +794,7 @@ static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8
     /* セッションの更新 (より新しいセッションが届いた場合)。 */
     if (is_new_session != 0)
     {
+        potr_internal_recv_release_held(ctx, peer);
         thread_recv_disconnect_peer_all_paths(ctx, peer);
         fill_path_ping_state(peer->path_ping_state, POTR_PING_STATE_UNDEFINED, POTR_MAX_PATH);
         memset((void *)peer->remote_path_ping_state, 0, sizeof(peer->remote_path_ping_state));
@@ -826,7 +840,7 @@ static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8
 
     if ((pkt->flags & POTR_FLAG_FIN) != 0U)
     {
-        group_handle_fin(&peer_slot, pkt);
+        group_handle_fin(&peer_slot, pkt, path_idx);
         cplat_local_lock_unlock(ctx->peers_mutex);
         return;
     }
@@ -853,7 +867,7 @@ static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8
     }
     else
     {
-        thread_recv_window_scan_ping_gap(&peer_slot, pkt);
+        thread_recv_window_scan_ping_gap(&peer_slot, pkt, path_idx);
     }
 
     cplat_local_lock_unlock(ctx->peers_mutex);
@@ -946,10 +960,10 @@ static int group_alloc_recv_state(potr_context *ctx, potr_internal_peer_context 
 
 /*
  * GROUP の相手から届いた FIN を処理する。
- * 目標通番までの DATA が届いていなければ FIN を保留し、残りの DATA の到着か、欠番の待機期限、監視の期限を待つ。
+ * 目標通番までの DATA が届いていなければ FIN を保留し、残りの DATA の到着か、欠番の待機期限を待つ。
  * 受信ウィンドウの基点が決まっていない場合は、待つ対象の DATA が分からないため、保留せずに切断する。
  */
-static void group_handle_fin(thread_recv_slot *slot, const potr_packet *pkt)
+static void group_handle_fin(thread_recv_slot *slot, const potr_packet *pkt, int path_idx)
 {
     uint32_t fin_target_seq = pkt->ack_num;
 
@@ -959,6 +973,7 @@ static void group_handle_fin(thread_recv_slot *slot, const potr_packet *pkt)
         POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
                    "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " FIN pending (waiting for seq=%u)",
                    slot->ctx->service.service_id, slot->peer_id, (unsigned)fin_target_seq);
+        thread_recv_window_wait_fin_target(slot, path_idx);
         return;
     }
 
@@ -966,12 +981,50 @@ static void group_handle_fin(thread_recv_slot *slot, const potr_packet *pkt)
 }
 
 /*
- * GROUP の各相手について、欠番の待機期限を判定する。
- * 別の相手からの受信が続く間も期限を守るため、受信待ちの結果によらず周回ごとに呼ぶ。
+ * 欠番を待つ期限までの残りを、受信待ちの上限へ反映する。待っている欠番がなければ何もしない。
+ * 待つ間だけ短縮することで、欠番がない間に、待つ時間ごとの空の周回を起こさない。
  */
-static void group_check_reorder_timeouts(potr_context *ctx)
+static void limit_wait_by_gap(const potr_internal_recv_gap *gap, cplat_timespan *wait_interval)
+{
+    cplat_monotonic_time now;
+    cplat_timespan remaining;
+    int order = 0;
+
+    if (gap->pending == 0 || cplat_monotonic_time_now(&now) != CPLAT_OK ||
+        cplat_monotonic_time_compare(&gap->deadline, &now, &order) != CPLAT_OK)
+    {
+        return;
+    }
+
+    if (order <= 0)
+    {
+        *wait_interval = cplat_timespan_zero();
+    }
+    else if (cplat_monotonic_time_difference(&gap->deadline, &now, &remaining) == CPLAT_OK)
+    {
+        *wait_interval = timespan_min(*wait_interval, remaining);
+    }
+}
+
+/*
+ * 欠番を待つ期限を判定し、期限を過ぎた欠番を処理する。残った欠番の期限を、受信待ちの上限へ反映する。
+ * 受信が続く間も期限を守るため、受信待ちの結果によらず周回ごとに呼ぶ。待たない設定では何もしない。
+ */
+static void check_reorder_timeouts(potr_context *ctx, thread_recv_slot *svc_slot, cplat_timespan *wait_interval)
 {
     int i;
+
+    if (cplat_timespan_is_zero(ctx->reorder_wait))
+    {
+        return;
+    }
+
+    if (!ctx->is_multi_peer)
+    {
+        thread_recv_window_check_reorder_timeout(svc_slot);
+        limit_wait_by_gap(&ctx->recv_gap, wait_interval);
+        return;
+    }
 
     cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
 
@@ -979,13 +1032,19 @@ static void group_check_reorder_timeouts(potr_context *ctx)
     {
         thread_recv_slot peer_slot;
 
-        if (!ctx->peers[i].active || ctx->peers[i].recv_allocated == 0 || ctx->peers[i].reorder_pending == 0)
+        if (!ctx->peers[i].active || ctx->peers[i].recv_gap.pending == 0)
         {
             continue;
         }
 
         thread_recv_slot_init_peer(&peer_slot, ctx, &ctx->peers[i]);
         thread_recv_window_check_reorder_timeout(&peer_slot);
+
+        /* FIN を終えた相手は、欠番の待機が初期化されているか、使用中でない。 */
+        if (ctx->peers[i].active)
+        {
+            limit_wait_by_gap(&ctx->peers[i].recv_gap, wait_interval);
+        }
     }
 
     cplat_local_lock_unlock(ctx->peers_mutex);
@@ -1228,14 +1287,6 @@ static void recv_thread_func(void *arg)
         poll_interval = unmonitored_poll;
     }
 
-    /* reorder_timeout が有効な場合は poll 間隔を短縮してタイムアウト精度を確保する。 */
-    if (type_receives_udp_data(ctx->service.type, ctx->role) &&
-        ctx->global.reorder_timeout.control == POTR_TIME_CONTROL_VALUE &&
-        !cplat_timespan_is_zero(ctx->global.reorder_timeout.value))
-    {
-        poll_interval = timespan_min(poll_interval, ctx->global.reorder_timeout.value);
-    }
-
     while (cplat_atomic_load_i32(&ctx->running[0], CPLAT_MEMORY_ORDER_ACQUIRE) != 0 &&
            cplat_atomic_load_i32(&ctx->fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE) == POTR_OK)
     {
@@ -1254,6 +1305,15 @@ static void recv_thread_func(void *arg)
             break;
         }
 
+        /*
+         * 欠番を待つ期限は、監視の期限より先に判定する。両方の期限が過ぎている場合に、待たせていたデータを
+         * 渡してから、監視の期限切れを扱うためである。
+         */
+        if (type_receives_udp_data(ctx->service.type, ctx->role))
+        {
+            check_reorder_timeouts(ctx, &svc_slot, &wait_interval);
+        }
+
         if (ctx->is_multi_peer)
         {
             potr_internal_optional_monotonic_time slow_next;
@@ -1264,7 +1324,6 @@ static void recv_thread_func(void *arg)
             {
                 /* 新しく開いた経路は、この後の受信待ちから使い始めるため、戻り値は明示的に破棄する。 */
                 (void)api_group_retry_unbound_paths(ctx, now);
-                group_check_reorder_timeouts(ctx);
             }
 
             thread_recv_health_check_peers(ctx);
@@ -1372,13 +1431,6 @@ static void recv_thread_func(void *arg)
                 if (track_lag != 0)
                 {
                     thread_recv_report_reset_consecutive(ctx);
-                }
-
-                if (!ctx->is_multi_peer && ctx->global.reorder_timeout.control == POTR_TIME_CONTROL_VALUE &&
-                    !cplat_timespan_is_zero(ctx->global.reorder_timeout.value) &&
-                    type_receives_udp_data(ctx->service.type, ctx->role))
-                {
-                    thread_recv_window_check_reorder_timeout(&svc_slot);
                 }
 
                 continue;
@@ -1538,6 +1590,7 @@ static void recv_thread_func(void *arg)
                 {
                     if (!ctx->is_multi_peer)
                     {
+                        thread_recv_window_release_held(&svc_slot);
                         thread_recv_disconnect_service_all_paths(ctx);
                     }
 
@@ -1561,11 +1614,13 @@ static void recv_thread_func(void *arg)
                 {
                     cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_DISCONNECTED, CPLAT_MEMORY_ORDER_RELEASE);
                     potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_DISCONNECTED);
+                    thread_recv_window_release_held(&svc_slot);
                     thread_recv_disconnect_service_all_paths(ctx);
                 }
                 else if (ctx->service.auth == POTR_AUTH_CERT && ctx->certificate_mutex != NULL &&
                          potr_internal_auth_failure_is_stopped(&ctx->certificate.auth_failures) != 0)
                 {
+                    thread_recv_window_release_held(&svc_slot);
                     thread_recv_disconnect_service_all_paths(ctx);
                     cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
                     potr_internal_certificate_state_dispose(&ctx->certificate);

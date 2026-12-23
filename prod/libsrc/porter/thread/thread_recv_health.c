@@ -53,6 +53,16 @@
 static int elapsed_status(cplat_monotonic_time now, cplat_monotonic_time since, cplat_timespan timeout,
                           cplat_timespan *elapsed_out);
 
+/**
+ *  @brief          相手全体の受信期限が切れたかを判定します。
+ *  @param[in]      last_recv_at 最後の有効な受信の時刻。未設定の場合は、切れていないものとします。
+ *  @param[in]      now          現在の単調増加時刻。
+ *  @param[in]      timeout      タイムアウトの時間間隔。
+ *  @return         切れている場合は 1、それ以外は 0。
+ */
+static int is_receive_expired(const potr_internal_optional_monotonic_time *last_recv_at, cplat_monotonic_time now,
+                              cplat_timespan timeout);
+
 /* Doxygen コメントは、宣言に記載 */
 
 /**
@@ -93,8 +103,14 @@ void thread_recv_health_check_peers(potr_context *ctx)
             continue;
         }
 
+        if (is_group && is_receive_expired(&ctx->peers[i].last_recv_at, now, ctx->health_timeout.value))
+        {
+            /* 経路の期限切れを反映すると未接続になり、後から渡す DATA が捨てられるため、先に渡し終える。 */
+            potr_internal_recv_release_held(ctx, &ctx->peers[i]);
+        }
+
         /*
-         * GROUP は、欠番による切断の後やハンドシェイクの完了の後に、次の有効な受信がないまま期限を過ぎた相手も
+         * GROUP は、ハンドシェイクの完了の後に、次の有効な受信がないまま期限を過ぎた相手も
          * 解放するため、接続中でない相手についてもピア単位の期限を判定する。
          */
         was_alive = cplat_atomic_load_i32(&ctx->peers[i].health_alive, CPLAT_MEMORY_ORDER_ACQUIRE);
@@ -419,6 +435,12 @@ void thread_recv_health_check_service(thread_recv_slot *slot)
         return;
     }
 
+    if (is_receive_expired(&ctx->last_recv_at, now, ctx->health_timeout.value))
+    {
+        /* 経路の期限切れを反映すると未接続になり、後から渡す DATA が捨てられるため、先に渡し終える。 */
+        thread_recv_window_release_held(slot);
+    }
+
     alive_before = cplat_atomic_load_i32(&ctx->health_alive, CPLAT_MEMORY_ORDER_ACQUIRE);
 
     /* パスごとのタイムアウトを判定し、peer_port をクリアする。 */
@@ -498,7 +520,7 @@ void thread_recv_health_check_service(thread_recv_slot *slot)
             ctx->pending_fin = 0;
             ctx->fin_target_seq = 0;
             ctx->peer_session_known = 0;
-            ctx->reorder_pending = 0;
+            potr_internal_recv_gap_clear(&ctx->recv_gap);
             potr_internal_optional_monotonic_time_clear(&ctx->last_recv_at);
 
             /* 次の接続到来まで受信状態を不定に戻す。 */
@@ -532,4 +554,15 @@ static int elapsed_status(cplat_monotonic_time now, cplat_monotonic_time since, 
     }
 
     return order >= 0;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static int is_receive_expired(const potr_internal_optional_monotonic_time *last_recv_at, cplat_monotonic_time now,
+                              cplat_timespan timeout)
+{
+    cplat_timespan elapsed = {0};
+
+    return potr_internal_optional_monotonic_time_is_set(last_recv_at) &&
+           elapsed_status(now, last_recv_at->value, timeout, &elapsed) > 0;
 }

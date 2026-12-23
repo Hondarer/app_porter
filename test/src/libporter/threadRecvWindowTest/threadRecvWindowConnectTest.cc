@@ -83,8 +83,7 @@ class threadRecvWindowConnectTest : public Test
         ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
         ctx.global.window_size = 8U;
         ctx.global.max_payload = 64U;
-        ctx.global.reorder_timeout.control = POTR_TIME_CONTROL_VALUE;
-        ctx.global.reorder_timeout.value = cplat_timespan_zero();
+        ctx.reorder_wait = cplat_timespan_zero();
         ctx.n_path = 1;
 
         for (size_t i = 0; i < POTR_MAX_PATH; ++i)
@@ -131,9 +130,7 @@ class threadRecvWindowConnectTest : public Test
         slot.peer_session_id = &ctx.peer_session_id;
         slot.peer_session_ts = &ctx.peer_session_ts;
         slot.peer_session_known = &ctx.peer_session_known;
-        slot.reorder_pending = &ctx.reorder_pending;
-        slot.reorder_nack_num = &ctx.reorder_nack_num;
-        slot.reorder_deadline = &ctx.reorder_deadline;
+        slot.recv_gap = &ctx.recv_gap;
         slot.pending_fin = &ctx.pending_fin;
         slot.fin_target_seq = &ctx.fin_target_seq;
         slot.frag_buf = ctx.frag_buf;

@@ -175,7 +175,7 @@ stateDiagram-v2
     疎通中 --> 未接続 : タイムアウト検知<br>(health_timeout 経過)<br>→ POTR_EVENT_DISCONNECTED 発火
     疎通中 --> 未接続 : FIN 受信<br>→ POTR_EVENT_DISCONNECTED 発火
     疎通中 --> 未接続 : REJECT 受信 (通常モード)<br>→ POTR_EVENT_DISCONNECTED 発火
-    疎通中 --> 未接続 : ギャップ検出 (RAW モード)<br>→ POTR_EVENT_DISCONNECTED 発火
+    疎通中 --> 疎通中 : 届かない通番を飛ばす (RAW モード)<br>→ POTR_EVENT_DISCONNECTED と<br>POTR_EVENT_CONNECTED を続けて発火
 
     未接続 --> [*] : potr_service_close()<br>(DISCONNECTED 発火なし)
     疎通中 --> [*] : potr_service_close()<br>(DISCONNECTED 発火なし)
@@ -186,10 +186,10 @@ stateDiagram-v2
     end note
 
     note left of 疎通中
-        reorder_timeout > 0 の場合:
-        ギャップ検出直後は NACK (通常モード) または
-        DISCONNECTED (RAW モード) を保留。
-        タイムアウト後または欠番充足で解消。
+        欠番を待つ間 (reorder_timeout):
+        NACK (通常モード) または
+        通番を飛ばす処理 (RAW モード) を保留。
+        期限の経過または欠番の到着で解消。
     end note
 ```
 

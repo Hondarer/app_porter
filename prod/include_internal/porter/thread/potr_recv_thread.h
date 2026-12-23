@@ -70,6 +70,16 @@ extern "C"
      */
     extern void potr_internal_tcp_recv_thread_stop(potr_context *ctx, int path_idx);
 
+    /**
+     *  @brief          ピアの受信の状態を作り直す前に、RAW で待たせていた受信済みのデータをすべて渡します。
+     *  @param[in,out]  ctx     セッション コンテキスト。
+     *  @param[in,out]  peer    対象のピア。
+     *  @note           受信スレッドのうち、受信処理の内部ヘッダーを参照しない証明書の処理から使います。
+     *                  続く切断は、呼び出し側が通知します。
+     *  @pre            呼び出し元が peers_mutex を保持し、callback_mutex を保持していないこと。
+     */
+    extern void potr_internal_recv_release_held(potr_context *ctx, potr_internal_peer_context *peer);
+
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */

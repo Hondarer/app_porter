@@ -107,6 +107,25 @@ void potr_internal_config_resolve_health(const potr_service_def *service, const 
 
 /* Doxygen コメントは、宣言に記載 */
 
+cplat_timespan potr_internal_config_resolve_reorder_wait(potr_type type, const potr_time_setting *reorder_timeout)
+{
+    cplat_timespan wait = {0, 0};
+
+    if (reorder_timeout->control == POTR_TIME_CONTROL_VALUE)
+    {
+        return reorder_timeout->value;
+    }
+
+    if (is_raw_type(type))
+    {
+        wait.tv_nsec = (int64_t)POTR_DEFAULT_RAW_REORDER_TIMEOUT_MS * INT64_C(1000000);
+    }
+
+    return wait;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
 int potr_internal_config_check_global(const potr_global_config *global, const potr_internal_config_field_errors *errors,
                                       const char *global_path, potr_internal_config_reporter *reporter)
 {

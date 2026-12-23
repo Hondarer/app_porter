@@ -126,7 +126,7 @@ Table: 片方向通信 (type 1-6) の接続状態別の実装
 |---|---|
 | CONNECTED 前 | `PING` は health スレッドが、`unicast`、`multicast`、`broadcast` では最後の PING から、RAW の 3 種では「最後の PING または有効 DATA 送信」から、`health_interval` 経過したときに送信します。open 直後の即時 PING はありません。`potr_service_send()` は通常どおり `DATA` を送信キューへ格納します。受信側は最初の有効な `PING` または `DATA` を受理した時点で `health_alive == 1` になり、`POTR_EVENT_CONNECTED` を発火します。 |
 | CONNECTED 後 | 受信側が `health_alive == 1` を維持して `DATA` を配送します。 |
-| CONNECTED 解除 | `health_timeout` 超過、`FIN` 受信、`REJECT` 受信、RAW 系のギャップ検出で `health_alive == 0` に戻り、以後は再び CONNECTED 前と同じ扱いになります。 |
+| CONNECTED 解除 | `health_timeout` 超過、`FIN` 受信、`REJECT` 受信で `health_alive == 0` に戻り、以後は再び CONNECTED 前と同じ扱いになります。RAW 系で届かない通番を飛ばした場合は、`POTR_EVENT_DISCONNECTED` に続けて `POTR_EVENT_CONNECTED` を発火し、`health_alive == 1` に戻ります。 |
 | potr_event 順序 | 初回の有効 `DATA` を受理した場合も、先に `POTR_EVENT_CONNECTED` を発火してから `POTR_EVENT_DATA` を配送します。 |
 
 ### type 7: UNICAST_BIDIR
@@ -210,7 +210,7 @@ UNICAST_BIDIR_N1 (type 8) は `thread_recv_sync_path_state()` (`thread/thread_re
 
 片方向 UDP (type 1-6) は有効な `PING` または `DATA` を受信すると最終受信時刻を更新し、タイムアウト計測をリセットします。双方向 UDP (type 7, 8) は従来どおり PING 受信時のみ更新します。
 
-RAW 系 (type 1, 2, 3) のギャップ検出時は NACK を送信せず `POTR_EVENT_DISCONNECTED` を発火してセッションをリセットします。UNICAST / MULTICAST / BROADCAST (type 4, 5, 6) のギャップ検出時は NACK を送出して再送を要求します。MULTICAST / BROADCAST では複数受信者の NACK が集中しないよう、送出タイミングに `reorder_timeout` の 100〜200% のジッタを付加します。
+RAW 系 (type 1, 2, 3, 11) のギャップ検出時は NACK を送信せず、`reorder_timeout` だけ待ち、届かない通番を飛ばして `POTR_EVENT_DISCONNECTED` と `POTR_EVENT_CONNECTED` を発火します。セッションは変えません。UNICAST / MULTICAST / BROADCAST (type 4, 5, 6) のギャップ検出時は NACK を送出して再送を要求します。MULTICAST / BROADCAST では複数受信者の NACK が集中しないよう、送出タイミングに `reorder_timeout` の 100〜200% のジッタを付加します。
 
 ### タイムアウト検出 (受信スレッド)
 
@@ -224,7 +224,7 @@ Table: 受信スレッド (`recv_thread_func()`) の待機の上限を決める�
 | --- | --- | --- |
 | 受信期限の監視 | 受信者、または `unicast_bidir` で `health_timeout > 0` の場合 | `max(health_timeout / 3, 100)` (`health_timeout < 300` のときは `100` が下限) |
 | (受信期限を監視しない場合) | `health_timeout == 0`、または `unicast_bidir` 以外の送信者 | `500` |
-| 順序の入れ替えの待ち時間 | 受信者、または `unicast_bidir` で `reorder_timeout > 0` の場合 | 上の値と `reorder_timeout` の小さいほう |
+| 欠番を待つ期限 | 欠番を待っている間だけ (`reorder_timeout` の実効値が 0 でない構成) | 上の値と「最も早い期限 − 現在時刻」の小さいほう |
 | 遅いピアの猶予時間の判定 | `unicast_bidir_n1` のサーバーで、ほかのピアへの送信を妨げている遅いピアが残っている場合 (`thread_recv_health_check_slow_peers()` が返す次の判定予定時刻が現在時刻より後の場合) | 上の値と「次の判定予定時刻 − 現在時刻」の小さいほう (判定間隔の上限は `POTR_INTERNAL_FLOW_RECHECK_MS` = 50) |
 | 証明書の認証 | 証明書方式 (`POTR_AUTH_CERT`) で認証する場合 | 上の値と `100` の小さいほう |
 | 受信報告の送信の時刻 | 片方向通常モードの受信者で、受信報告を送る構成 (実効の `health_interval` が 0 でない) であり、次の受信報告の予定時刻 (`next_report_ms`) が現在時刻より後の場合 | 上の値と「次の報告予定時刻 − 現在時刻」の小さいほう |
@@ -253,8 +253,8 @@ N:1 モードの判定は次のとおりです。
 
 GROUP (`unicast_raw_group`) は N:1 モードと同じくピアごとに判定しますが、次の点が異なります。
 
-1. 接続中でないピアも、最後の有効な受信から `health_timeout` を過ぎた時点で解放します。欠番で切断した後に次の有効な受信がない相手と、証明書方式でハンドシェイクを終えて接続を通知する前の相手が該当します。証明書方式では、ハンドシェイクの完了の時点から数えます。
-2. 接続中でないピアの解放では、`POTR_EVENT_DISCONNECTED` を通知しません。欠番による切断はすでに通知しており、接続を通知する前の相手には対応する接続の通知がないためです。
+1. 接続中でないピアも、最後の有効な受信から `health_timeout` を過ぎた時点で解放します。証明書方式でハンドシェイクを終えて接続を通知する前の相手が該当し、ハンドシェイクの完了の時点から数えます。
+2. 接続中でないピアの解放では、`POTR_EVENT_DISCONNECTED` を通知しません。接続を通知する前の相手には、対応する接続の通知がないためです。
 3. 範囲の端局は、ピアを削除し、`EXPIRED` の記録を残します。固定の相手は、ピア、`peer_id`、受け取った最大の番号を残し、受信の状態だけを解放します。認証の方式によらず、証明書方式の鍵と未送信の DATA も残し、送信と PING を続けます。証明書方式の開始側は、いまの鍵で送りながら、`health_interval` ごとにハンドシェイクをやり直します。
 4. FIN を保留している相手は、期限切れではなく FIN として終えます。詳細は [FIN 待ち合わせ仕様](fin-ordering.md) を参照してください。
 

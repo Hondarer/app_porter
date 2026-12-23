@@ -170,7 +170,8 @@ Figure: NACK による再送
 
 ## リオーダー バッファー (reorder_timeout > 0) {#reorder-buffer}
 
-`reorder_timeout` を 0 より大きな値に設定すると、欠番検出後にただちに NACK や DISCONNECTED を発行せず、指定時間だけ待機します。待機中に欠落パケットが到着した場合は NACK/DISCONNECTED を発行せずに正常配信します。
+`reorder_timeout` の実効値が 0 でない場合は、欠番検出後にただちに NACK や DISCONNECTED を発行せず、その時間だけ待機します。待機中に欠落パケットが到着した場合は NACK/DISCONNECTED を発行せずに正常配信します。  
+省略した場合の実効値は、RAW モードが 10 ミリ秒、ほかの通信種別が 0 です。
 
 ### 通常モード: 待機中に到着した場合 (NACK なし)
 
@@ -202,7 +203,7 @@ sequenceDiagram
     Note over RRT: deadline 内は NACK を保留
 
     SUDP->>RUDP: DATA[seq=11] 到着 (追い越し解消)
-    RUDP->>RRT: DATA[seq=11] 受信<br>欠番が埋まった → reorder_pending クリア
+    RUDP->>RRT: DATA[seq=11] 受信<br>欠番が埋まった → 待機を解除
     RRT->>RRT: seq=11, 12 の順で取り出し
     RRT->>NQ: 通知内容を保持して登録
     NQ->>NT: 登録順に取り出す
@@ -243,10 +244,10 @@ sequenceDiagram
 
     RUDP->>RRT: DATA[seq=12] 受信
     RRT->>RRT: seq=11 の欠番を検出 (RAW)<br>タイマー開始 (reorder_timeout)
-    Note over RRT: deadline 内は DISCONNECTED を保留
+    Note over RRT: 期限までは seq=12 を保持して待つ
 
     SUDP->>RUDP: DATA[seq=11] 到着 (追い越し解消)
-    RUDP->>RRT: DATA[seq=11] 受信<br>欠番が埋まった → reorder_pending クリア
+    RUDP->>RRT: DATA[seq=11] 受信<br>欠番が埋まった → 待機を解除
     RRT->>RRT: seq=11, 12 の順で取り出し
     RRT->>NQ: 通知内容を保持して登録
     NQ->>NT: 登録順に取り出す
@@ -312,9 +313,9 @@ sequenceDiagram
 
 Figure: REJECT による切断と復帰
 
-## RAW モード: ギャップ検出による切断と復帰 (DATA)
+## RAW モード: 届かない通番を飛ばす (DATA)
 
-DATA パケットの追い越し (欠落) を検出した場合のシーケンスです。
+DATA パケットの通番が飛び、待っても欠番が届かない場合のシーケンスです。
 
 ```mermaid
 sequenceDiagram
@@ -338,33 +339,32 @@ sequenceDiagram
     RUDP->>RRT: DATA[seq=10] 受信 → 処理 OK
     RUDP->>RRT: DATA[seq=12] 受信
 
-    RRT->>RRT: seq=11 の欠番を検出<br>(RAW: NACK は送信しない)
+    RRT->>RRT: seq=11 の欠番を検出<br>(RAW: NACK は送信しない)<br>seq=12 を保持し、タイマー開始<br>(省略時は 10 ms。0 の場合は待たない)
 
-    alt reorder_timeout = 0 (即時・既定値)
-        RRT->>NQ: 通知内容を保持して登録
-        NQ->>NT: 登録順に取り出す
-        NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DISCONNECTED, NULL, 0)
-        RRT->>RRT: recv_window を seq=12 でリセット
-        RRT->>RRT: DATA[seq=12] をウィンドウから取り出し
-        RRT->>NQ: 通知内容を保持して登録
-        NQ->>NT: 登録順に取り出す
-        NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_CONNECTED, NULL, 0)
-        RRT->>NQ: 通知内容を保持して登録
-        NQ->>NT: 登録順に取り出す
-        NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DATA, data[seq=12], size)
-    else reorder_timeout > 0 (リオーダー待機)
-        RRT->>RRT: タイマー開始<br>(deadline = now + reorder_timeout)<br>→ 待機中に seq=11 が到着すれば DISCONNECTED 不要
-        Note over RRT: タイムアウト後に check_reorder_timeout で<br>DISCONNECTED 発火・ウィンドウリセット
-    end
+    Note over RRT: 期限まで待っても seq=11 が届かない
 
-    Note over RRT: seq=11 は配信されない<br>(欠落として確定)
+    RRT->>RRT: 基点を seq=12 へ進める<br>(セッションは変えない)
+    RRT->>NQ: 通知内容を保持して登録
+    NQ->>NT: 登録順に取り出す
+    NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DISCONNECTED, NULL, 0)
+    RRT->>NQ: 通知内容を保持して登録
+    NQ->>NT: 登録順に取り出す
+    NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_CONNECTED, NULL, 0)
+    RRT->>NQ: 通知内容を保持して登録
+    NQ->>NT: 登録順に取り出す
+    NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DATA, data[seq=12], size)
+
+    Note over RRT: 遅れて届いた seq=11 は捨てる
 ```
 
-Figure: RAW モード - DATA ギャップ検出
+Figure: RAW モード - 届かない通番を飛ばす (DATA)
 
-## RAW モード: ギャップ検出による切断と復帰 (PING)
+失うのは、届かなかった seq=11 のデータだけです。  
+続く通番にも欠番がある場合は、そこから改めて待ち、欠落ごとに切断と接続を通知します。
 
-PING の `seq_num` から欠落パケットを検出した場合のシーケンスです。
+## RAW モード: 末尾の欠落を通知する (PING)
+
+後続の DATA がなく、PING の `seq_num` から欠落が分かる場合のシーケンスです。
 
 ```mermaid
 sequenceDiagram
@@ -384,25 +384,22 @@ sequenceDiagram
     HT->>UDP: PING[seq=13]<br>(next_seq=13 を通知)
     UDP->>RRT: PING[seq=13] 受信
 
-    RRT->>RRT: pkt.seq_num(13) != next_seq(10)<br>→ ギャップあり (window内)
+    RRT->>RRT: PING の seq_num(13) が next_seq(10) より先<br>→ seq=10〜12 の欠番を検出し、タイマー開始<br>(省略時は 10 ms。0 の場合は待たない)
 
-    alt reorder_timeout = 0 (即時・既定値)
-        RRT->>NQ: 通知内容を保持して登録
-        NQ->>NT: 登録順に取り出す
-        NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DISCONNECTED, NULL, 0)
-        RRT->>RRT: recv_window を seq=13 でリセット
-        RRT->>NQ: 通知内容を保持して登録
-        NQ->>NT: 登録順に取り出す
-        NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_CONNECTED, NULL, 0)
-    else reorder_timeout > 0 (リオーダー待機)
-        RRT->>RRT: タイマー開始 (next_seq=10 の欠番に対して)<br>→ 待機中に seq=10〜12 が到着すれば DISCONNECTED 不要
-        Note over RRT: タイムアウト後に check_reorder_timeout で<br>DISCONNECTED 発火・ウィンドウリセット
-    end
+    Note over RRT: 期限まで待っても seq=10〜12 が届かない
 
-    Note over RRT: seq=10〜12 は配信されない<br>next_seq = 13 に更新
+    RRT->>RRT: 基点を seq=13 へ進める<br>(セッションは変えない)
+    RRT->>NQ: 通知内容を保持して登録
+    NQ->>NT: 登録順に取り出す
+    NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_DISCONNECTED, NULL, 0)
+    RRT->>NQ: 通知内容を保持して登録
+    NQ->>NT: 登録順に取り出す
+    NT->>RAPP: callback(service_id, POTR_PEER_NA, POTR_EVENT_CONNECTED, NULL, 0)
+
+    Note over RRT: 続けて欠けた seq=10〜12 は<br>1 か所の欠落として 1 回だけ通知する
 ```
 
-Figure: RAW モード - PING ギャップ検出
+Figure: RAW モード - 末尾の欠落を通知する (PING)
 
 ## フロー制御による抑制と解除
 

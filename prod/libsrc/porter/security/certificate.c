@@ -21,6 +21,7 @@
 #include <porter/infra/potr_trace.h>
 #include <porter/security/certificate.h>
 #include <porter/thread/potr_health_thread.h>
+#include <porter/thread/potr_recv_thread.h>
 
 /** 鍵の導出に使う文脈 (自他のセッション識別子を並べたもの) の長さ [byte]。 */
 #define CERT_SESSION_BIND_CONTEXT_SIZE (POTR_IDENTITY_SIZE * 2U)
@@ -2054,6 +2055,14 @@ static int group_adopt_certificate(potr_context *ctx, potr_internal_group_handsh
 
     if (session_order > 0)
     {
+        /*
+         * 前のセッションで待たせていたデータを、受信の状態を作り直す前に渡し終える。
+         * 渡す処理は通知ごとに callback_mutex を取るため、その間だけ解放する。ピアは peers_mutex が保護する。
+         */
+        cplat_local_lock_unlock(ctx->callback_mutex);
+        potr_internal_recv_release_held(ctx, peer);
+        cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
+
         group_replace_peer_session(ctx, peer);
         peer->peer_session_id = packet->session_id;
         peer->peer_session_ts = *pkt_ts;

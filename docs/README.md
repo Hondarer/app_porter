@@ -31,8 +31,8 @@ Table: porter の主要機能一覧
 |---|---|
 | トランスポート | UDP/IPv4、TCP/IPv4 |
 | 通信モデル | UDP: ユニキャスト (`unicast` / `unicast_bidir` / `unicast_bidir_n1` / `unicast_raw_group`)、マルチキャスト、ブロードキャスト<br>TCP: 1:1 接続型通信 (`tcp` / `tcp_bidir`) |
-| 通信モード | **通常モード**: NACK ベース再送制御・スライディング ウィンドウ (最大 256 スロット) <br>**RAW モード** (`*_raw`): 再送なし・ベスト エフォート。ギャップ検出時に DISCONNECTED を発行 |
-| リオーダー吸収 | `reorder_timeout` でギャップ検出後の待機時間を設定。待機中に追い越しパケットが到着すれば NACK / DISCONNECT を発行しない (通常・RAW モード共通)。マルチキャスト/ブロードキャスト通常モードでは NACK 送出タイミングを 100%〜200% の範囲で自動ジッタ分散し NACK implosion を抑制 |
+| 通信モード | **通常モード**: NACK ベース再送制御・スライディング ウィンドウ (最大 256 スロット) <br>**RAW モード** (`*_raw`): 再送なし・ベスト エフォート。届かない通番だけを飛ばし、欠落の位置で DISCONNECTED と CONNECTED を発行 |
+| リオーダー吸収 | `reorder_timeout` でギャップ検出後の待機時間を設定 (省略時は RAW モードが 10 ミリ秒、ほかは 0)。待機中に追い越しパケットが到着すれば NACK / DISCONNECTED を発行しない (通常・RAW モード共通)。マルチキャスト/ブロードキャスト通常モードでは NACK 送出タイミングを 100%〜200% の範囲で自動ジッタ分散し NACK implosion を抑制 |
 | データ圧縮 | raw DEFLATE (両 OS 共通の app/zlib) |
 | フラグメント化 | 最大 65,535 バイトのメッセージを自動分割・結合 |
 | ヘルス チェック | 片方向 type 1-6 は `health_interval` ごとに PING を送信し (RAW の 3 種は DATA の送信中は送信しません)、有効な PING / DATA 受信で疎通を維持します。双方向 UDP (`unicast_bidir` / `unicast_bidir_n1`) は定周期 PING の送受信で接続を確立するため、実効 `health_interval` が 0 のままでは `CONNECTED` 状態へ遷移しません。各パスの PING 受信状態変化時には割り込み PING も送信します。 |
@@ -95,7 +95,7 @@ static void on_event(int64_t service_id, potr_peer_id peer_id,
         /* 片方向は最初の有効 PING / DATA、双方向は PING ハンドシェイク成立 */
         break;
     case POTR_EVENT_DISCONNECTED:
-        /* タイムアウト / FIN / REJECT 受信 / RAW モードのギャップ検出 */
+        /* タイムアウト / FIN / REJECT 受信 / RAW モードの届かない通番 (続けて CONNECTED を通知) */
         break;
     case POTR_EVENT_DATA:
         /* データ受信: data[0..size-1] に内容 */
@@ -110,7 +110,7 @@ static void on_event(int64_t service_id, potr_peer_id peer_id,
 int main(void) {
     potr_context *handle = NULL;
     if (potr_service_open_from_config("porter-services.jsonc", 1001,
-                                     POTR_ROLE_RECEIVER, on_event, &handle) != POTR_OK) {
+                                     POTR_ROLE_RECEIVER, 0U, NULL, 0U, on_event, &handle) != POTR_OK) {
         return 1;
     }
     /* 実際のアプリケーションでは、ここで終了要求を待機します。 */
@@ -130,11 +130,11 @@ int main(void) {
     const char *msg = "Hello, porter!";
     int ret;
     if (potr_service_open_from_config("porter-services.jsonc", 1001,
-                                     POTR_ROLE_SENDER, NULL, &handle) != POTR_OK) {
+                                     POTR_ROLE_SENDER, 0U, NULL, 0U, NULL, &handle) != POTR_OK) {
         return 1;
     }
 
-    ret = potr_service_send(handle, POTR_PEER_NA, msg, strlen(msg), POTR_SEND_BLOCKING);
+    ret = potr_service_send(handle, POTR_PEER_NA, msg, strlen(msg), POTR_SEND_BLOCKING, NULL);
 
     potr_service_close(handle);
     if (ret != POTR_OK) {

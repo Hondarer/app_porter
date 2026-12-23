@@ -43,8 +43,9 @@
  *
  *  - POTR_TYPE_UNICAST_RAW, POTR_TYPE_MULTICAST_RAW, POTR_TYPE_BROADCAST_RAW\n
  *    RAW モード (再送なし、ベスト エフォート)。\n
+ *    追い越されたパケットを短い時間 (@ref potr_global_config の reorder_timeout) だけ待ち、届かない通番は飛ばします。
+ *    飛ばした位置で `POTR_EVENT_DISCONNECTED` と `POTR_EVENT_CONNECTED` を通知し、続けて、届いているデータを渡します。\n
  *    受信ウィンドウによる順序整列とセッション管理は有効。\n
- *    ギャップ検出時は NACK の代わりに POTR_EVENT_DISCONNECTED を発行します。\n
  *    通番は AES ノンス用にインクリメントするが、再送制御には使用しない。\n
  *    potr_service_send は常にブロッキング送信。マルチパス対応。\n
  *    PING ヘルス チェックは health_interval / health_timeout の設定に従う。
@@ -315,7 +316,8 @@ typedef struct potr_global_config
     uint16_t window_size;              /**< スライディング ウィンドウ サイズ (パケット数)。 */
     uint16_t max_payload;              /**< 最大ペイロード長 [byte]。 */
     uint32_t _pad_align8;              /**< reorder_timeout を 8 [byte] 境界に揃える明示パディングです。 */
-    potr_time_setting reorder_timeout; /**< 欠番検出後の NACK / 切断遅延です。VALUE のゼロは即時です。 */
+    potr_time_setting
+        reorder_timeout; /**< 欠番を待つ時間です。過ぎると、再送する通信種別は NACK を送り、RAW の通信種別は欠番を飛ばします。VALUE は全通信種別でその値を使い、ゼロは待ちません。INHERIT は通信種別ごとの既定値 (RAW は POTR_DEFAULT_RAW_REORDER_TIMEOUT_MS、ほかは待たない) を使います。0 で初期化した構造体は VALUE のゼロです。 */
     uint32_t
         max_message_size; /**< 1 回の potr_service_send で送信できる最大メッセージ長 [byte]。デフォルト: POTR_MAX_MESSAGE_SIZE。 */
     uint32_t send_queue_depth; /**< 非同期送信キューの最大エントリ数。デフォルト: POTR_SEND_QUEUE_DEPTH。 */
@@ -510,9 +512,10 @@ typedef struct potr_peer_info
  *  - type 11 (`POTR_TYPE_UNICAST_RAW_GROUP`): 対象ピアから有効な `PING` または `DATA` をその path で受理済み (往復確認は待ちません)\n
  *  未接続中に受信した `DATA` は破棄され、`POTR_EVENT_DATA` は発火しません。\n
  *  DISCONNECTED の発火条件:\n
- *  - ヘルス チェックのタイムアウトが有効な場合: タイムアウト / FIN 受信 / 個別切断 (N:1) / REJECT 受信 / 認証失敗の基準到達\n
- *  - ヘルス チェックのタイムアウトが無効な場合: FIN 受信 / REJECT 受信 / 認証失敗の基準到達\n
- *  REJECT 受信や RAW のギャップ検出による切断の後は、次の有効なパケット受信で CONNECTED が発火します。
+ *  - ヘルス チェックのタイムアウトが有効な場合: タイムアウト / FIN 受信 / 個別切断 (N:1) / REJECT 受信 / RAW の届かない通番 / 認証失敗の基準到達\n
+ *  - ヘルス チェックのタイムアウトが無効な場合: FIN 受信 / REJECT 受信 / RAW の届かない通番 / 認証失敗の基準到達\n
+ *  REJECT 受信による切断の後は、次の有効なパケット受信で CONNECTED が発火します。\n
+ *  RAW で届かない通番を飛ばした場合は、DISCONNECTED に続けて CONNECTED が発火し、届いているデータを渡します。
  */
 typedef enum
 {

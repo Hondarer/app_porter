@@ -62,6 +62,7 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_peer_ensure_recv_state")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_peer_rebase_recv_window")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_peer_release_recv_state")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_recv_release_held")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_peer_find_group_fixed")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_peer_find_group_by_session")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_peer_find_group_range_by_learned_addr")
@@ -225,7 +226,9 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_sync_path_state")
     #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_wake_udp_interrupt_ping")
     #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_window_check_reorder_timeout")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_window_release_held")
     #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_window_on_nack")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_window_wait_fin_target")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_trace_socket_failure_at")
     #pragma comment(linker, "/INCLUDE:_mock_impl_api_open_paths_unicast")
     #pragma comment(linker, "/INCLUDE:_mock_impl_api_open_paths_multicast")
@@ -498,7 +501,9 @@ class Mock_porter
     MOCK_METHOD(void, thread_recv_sync_path_state, (thread_recv_slot * slot));
     MOCK_METHOD(void, thread_recv_wake_udp_interrupt_ping, (potr_context * ctx, int state_changed));
     MOCK_METHOD(void, thread_recv_window_check_reorder_timeout, (thread_recv_slot * slot));
+    MOCK_METHOD(void, thread_recv_window_release_held, (thread_recv_slot * slot));
     MOCK_METHOD(void, thread_recv_window_on_nack, (thread_recv_slot * slot, const potr_packet *pkt));
+    MOCK_METHOD(void, thread_recv_window_wait_fin_target, (thread_recv_slot * slot, int path_idx));
 
     MOCK_METHOD(void, potr_internal_trace_socket_failure_at,
                 (const char *, int, cplat_trace_level, const cplat_error *, const char *));
@@ -634,6 +639,7 @@ class Mock_porter
     MOCK_METHOD(void, potr_internal_peer_rebase_recv_window,
                 (potr_internal_peer_context * peer, uint32_t seq_num));
     MOCK_METHOD(void, potr_internal_peer_release_recv_state, (potr_internal_peer_context * peer));
+    MOCK_METHOD(void, potr_internal_recv_release_held, (potr_context * ctx, potr_internal_peer_context *peer));
     MOCK_METHOD(potr_internal_peer_context *, potr_internal_peer_find_group_fixed,
                 (const potr_context *ctx, uint32_t member_id));
     MOCK_METHOD(potr_internal_peer_context *, potr_internal_peer_find_group_by_session,
@@ -660,7 +666,8 @@ class Mock_porter
     MOCK_METHOD(int, thread_recv_update_path_health, (thread_recv_slot * slot, int path_idx));
     MOCK_METHOD(int, thread_recv_window_accept_outer,
                 (thread_recv_slot * slot, const potr_packet *pkt, int path_idx));
-    MOCK_METHOD(void, thread_recv_window_scan_ping_gap, (thread_recv_slot * slot, const potr_packet *pkt));
+    MOCK_METHOD(void, thread_recv_window_scan_ping_gap,
+                (thread_recv_slot * slot, const potr_packet *pkt, int path_idx));
 
     Mock_porter();
     virtual ~Mock_porter();

@@ -82,7 +82,17 @@ FIN.flags に FIN_TARGET_VALID があり recv_window.next_seq != FIN.ack_num
   → 後着 DATA で next_seq が追い付くのを待つ
 ```
 
-`pending_fin` 中は既存の NACK / REJECT / reorder timeout の仕組みがそのまま働きます。
+`pending_fin` 中は、通常モードでは、既存の NACK / REJECT / reorder timeout の仕組みがそのまま働きます。
+
+RAW モードでは再送がないため、`FIN.ack_num` を送信済みの終わりとみなし、その手前までの DATA を、途中の欠番と同じく `reorder_timeout` の時間だけ待ちます。監視 (`health_timeout`) を無効にしていても待ち終えます。  
+届かなければ、欠落の位置の切断と接続を通知してから、FIN による切断を通知します。
+
+```text
+最後の 11 番が失われたまま、FIN (ack_num = 12) が届いた場合に、利用側へ届く順
+
+DATA 10 -> DISCONNECTED -> CONNECTED -> DISCONNECTED
+           (欠落の位置)                 (相手の終了)
+```
 
 ### TCP: DISCONNECTED の直前に FIN_ACK を返信
 
@@ -155,8 +165,10 @@ Table: FIN 順序制御のエッジ ケースと解消パス
 |---|---|
 | 欠番 DATA が後着 | `potr_internal_window_recv_push()` → `slot_drain_recv_window()` 末尾で `pending_fin` 解消 |
 | UDP で送信側が NACK に REJECT で応答 | `thread_recv_fin_fire()` で FIN を直ちに発火して解消 |
-| `reorder_timeout` タイムアウト | NACK を再送し、REJECT またはヘルス チェックで解消 |
-| `unicast_raw_group` で、保留中の FIN が待つ DATA が届かない | 欠番を検出して待機中の場合は `reorder_timeout`、欠番を検出していない場合 (末尾の DATA の欠落など) は `health_timeout` の経過で、`thread_recv_fin_fire()` により FIN として終える。期限切れではなく FIN のセッションとして記録する |
+| 通常モードの `reorder_timeout` タイムアウト | NACK を再送し、REJECT またはヘルス チェックで解消 |
+| RAW モードで、保留中の FIN が待つ DATA が届かない | 途中の欠番も末尾の欠落も、`reorder_timeout` の経過で飛ばす。届いている DATA を、欠落の位置の切断と接続の通知を挟んですべて配信してから、FIN による切断を通知する |
+| RAW モードで、保留中の FIN の待機が終わる前に監視の期限が切れた | 届いている DATA と欠落の位置を同じ形で通知してから、1 回だけ切断を通知する。`unicast_raw_group` では、期限切れではなく FIN のセッションとして記録する |
+| RAW モードの 1 対 1 で、何も受け取っていないセッションから FIN だけが届いた | `reorder_timeout` だけ DATA を待ち、届かなければ、欠落を通知せずに受信の状態を初期化する。失った DATA の位置が決まらないため |
 | `unicast_raw_group` で、受信ウィンドウの基点が決まる前に FIN が届いた | 待つ対象の DATA が分からないため、保留せずに FIN として終える |
 | TCP close wait 中に FIN_ACK 未着 | `tcp_close_timeout` 超過で強制 close、`potr_service_close()` は `POTR_ERR_TIMEOUT` |
 | TCP で送信を続けられない異常が起き、送信できなかったデータがある | 残ったデータを送らずに破棄し、`potr_service_close()` は `POTR_ERR_DISCONNECTED` |
@@ -168,10 +180,10 @@ Table: 通信種別別の FIN および FIN_ACK 対応状況
 
 | 通信種別 | FIN 送受信 | FIN_ACK | 備考 |
 |---|---|---|---|
-| unicast / multicast / broadcast / raw | ○ | × | 従来どおり FIN pending だけで順序保証 |
+| unicast / multicast / broadcast / raw | ○ | × | FIN pending で順序保証。RAW は、末尾の欠落も `reorder_timeout` だけ待ち、届いている DATA と欠落の位置を通知してから切断する |
 | unicast_bidir 1:1 | ○ | × | UDP 系として動作 |
 | unicast_bidir_n1 | ○ | × | `potr_internal_peer_context` ごとに pending FIN を管理 |
-| unicast_raw_group (type 11) | ○ | × | 目標通番までの DATA が届いていなければ FIN を相手ごとに保留し、残りの DATA を配信してから切断する。欠番の待機期限または監視の期限を過ぎた場合は、残りを待たずに FIN として終える。固定の相手は `peer_id` を維持し、範囲の端局は解放して、どちらも `FIN` の記録を残す |
+| unicast_raw_group (type 11) | ○ | × | 目標通番までの DATA が届いていなければ FIN を相手ごとに保留し、残りの DATA を配信してから切断する。`reorder_timeout` を過ぎた場合は、届いている DATA と欠落の位置を通知し、残りを待たずに FIN として終える。固定の相手は `peer_id` を維持し、範囲の端局は解放して、どちらも `FIN` の記録を残す |
 | tcp (type 9) | ○ | ○ | `potr_service_close()` が FIN_ACK を待機 |
 | tcp_bidir (type 10) | ○ | ○ | 同上 |
 

@@ -25,19 +25,21 @@ TEST(threadRecvSessionTest, adoption_resets_only_new_udp_sessions)
         int reset;
         potr_type type;
         int flags;
+        /* 待たせていたデータを渡し終える処理の回数。既知のセッションを、より新しいものに替えるときだけ 1。 */
+        int64_t releases;
     };
     // [状態] - 追跡中の組を (10, 20, 30) とし、上位の項目と下位の項目で大小が逆になる入力を含める。
     const sample cases[] = {
-        {9, 21, 31, 0, 1, 1, POTR_TYPE_UNICAST, POTR_FLAG_DATA},
-        {10, 20, 30, 0, 1, 1, POTR_TYPE_MULTICAST, POTR_FLAG_PING},
-        {11, 19, 29, 1, 1, 1, POTR_TYPE_BROADCAST, POTR_FLAG_DATA},
-        {10, 21, 29, 1, 1, 1, POTR_TYPE_UNICAST_RAW, POTR_FLAG_PING},
-        {10, 20, 31, 1, 1, 1, POTR_TYPE_MULTICAST_RAW, POTR_FLAG_DATA},
-        {10, 20, 30, 1, 1, 0, POTR_TYPE_BROADCAST_RAW, POTR_FLAG_DATA},
-        {9, 21, 31, 1, 0, 0, POTR_TYPE_MULTICAST, POTR_FLAG_DATA},
-        {10, 19, 31, 1, 0, 0, POTR_TYPE_UNICAST_BIDIR, POTR_FLAG_PING},
-        {10, 20, 29, 1, 0, 0, POTR_TYPE_MULTICAST, POTR_FLAG_DATA},
-        {11, 19, 29, 1, 1, 0, POTR_TYPE_TCP_BIDIR, POTR_FLAG_DATA},
+        {9, 21, 31, 0, 1, 1, POTR_TYPE_UNICAST, POTR_FLAG_DATA, 0},
+        {10, 20, 30, 0, 1, 1, POTR_TYPE_MULTICAST, POTR_FLAG_PING, 0},
+        {11, 19, 29, 1, 1, 1, POTR_TYPE_BROADCAST, POTR_FLAG_DATA, 1},
+        {10, 21, 29, 1, 1, 1, POTR_TYPE_UNICAST_RAW, POTR_FLAG_PING, 1},
+        {10, 20, 31, 1, 1, 1, POTR_TYPE_MULTICAST_RAW, POTR_FLAG_DATA, 1},
+        {10, 20, 30, 1, 1, 0, POTR_TYPE_BROADCAST_RAW, POTR_FLAG_DATA, 0},
+        {9, 21, 31, 1, 0, 0, POTR_TYPE_MULTICAST, POTR_FLAG_DATA, 0},
+        {10, 19, 31, 1, 0, 0, POTR_TYPE_UNICAST_BIDIR, POTR_FLAG_PING, 0},
+        {10, 20, 29, 1, 0, 0, POTR_TYPE_MULTICAST, POTR_FLAG_DATA, 0},
+        {11, 19, 29, 1, 1, 0, POTR_TYPE_TCP_BIDIR, POTR_FLAG_DATA, 1},
     };
     for (const auto &input : cases)
     {
@@ -80,6 +82,11 @@ TEST(threadRecvSessionTest, adoption_resets_only_new_udp_sessions)
         }
 
         // Pre-Assert
+        // [Pre-Assert確認_正常系 回数=10] - 前のセッションの識別子が残る間に、thread_recv_window_release_held() が input.releases 回呼び出されること。
+        // [Pre-Assert手順] - 呼び出された時点の ctx.peer_session_id が 30 であることを確かめる。
+        EXPECT_CALL(mock_porter, thread_recv_window_release_held(&slot))
+            .Times(static_cast<int>(input.releases))
+            .WillRepeatedly([&](thread_recv_slot *) { EXPECT_EQ(30U, ctx.peer_session_id); });
 
         // Act
         const int adopted = thread_recv_session_adopt(&slot, &pkt); // [手順] - 未完の断片がある状態で採用を判定する。

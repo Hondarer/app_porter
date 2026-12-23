@@ -166,6 +166,9 @@ TEST_F(threadRecvHealthGroupTest, pending_fin_is_fired_on_timeout)
     cplat_atomic_store_i32(&peer.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE); // [状態] - ピアを接続中にする。
 
     // Pre-Assert
+    InSequence sequence;
+    // [Pre-Assert確認_正常系] - FIN の発火より前に、potr_internal_recv_release_held() が 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_recv_release_held(&ctx, &peer)).Times(1);
     EXPECT_CALL(mock_porter, thread_recv_fin_fire(_, 55U))
         .Times(1); // [Pre-Assert確認_正常系] - thread_recv_fin_fire() が目標通番 55 を指定して 1 回呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_group_record_released_session(_, _, _, _, _, _, _))
@@ -183,6 +186,40 @@ TEST_F(threadRecvHealthGroupTest, pending_fin_is_fired_on_timeout)
 class threadRecvHealthGroupAuthTest : public threadRecvHealthGroupTest, public WithParamInterface<AuthCase>
 {
 };
+
+// 相手の期限切れで、待たせていた DATA を渡し終えてから、切断を通知し、受信の状態を解放することの確認 (AC-10)
+// [サブ手順参照 名前=threadRecvHealthGroupTest.SetUp]
+TEST_P(threadRecvHealthGroupAuthTest, held_data_is_released_before_disconnect)
+{
+    // Arrange
+    ctx.service.auth = GetParam().auth; // [状態] - 認証の方式を param.auth にする。
+    peer.is_fixed = 1;                  // [状態] - 固定の相手とする。
+    cplat_atomic_store_i32(&peer.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE); // [状態] - ピアを接続中にする。
+    peer.dest_addr[0].address = 1U;
+    potr_internal_optional_monotonic_time_set(&peer.path_last_recv_at[0], monotonicMs(kOriginMs));
+    // [状態] - 経路 0 の最後の受信も、監視の起点と同じ時刻とする。
+    // [状態] - thread_recv_set_path_ping_state() から、状態が変わったことを表す 1 を返すように既定動作を設定する。
+    ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
+
+    // Pre-Assert
+    InSequence sequence;
+    // [Pre-Assert確認_正常系] - 最初に、待たせていた DATA を 1 回だけ渡し終えること。
+    EXPECT_CALL(mock_porter, potr_internal_recv_release_held(&ctx, &peer)).Times(1);
+    // [Pre-Assert確認_正常系] - 次に、経路の期限切れを 1 回だけ反映すること。
+    EXPECT_CALL(mock_porter, thread_recv_sync_path_state(_)).Times(1);
+    // [Pre-Assert確認_正常系] - 次に、全経路の切断を 1 回だけ通知すること。
+    EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(&ctx, &peer)).Times(1);
+    // [Pre-Assert確認_正常系] - 最後に、受信の状態を 1 回だけ解放すること。
+    EXPECT_CALL(mock_porter, potr_internal_peer_release_recv_state(&peer)).Times(1);
+
+    // Act
+    now = monotonicMs(kOriginMs + kTimeoutMs - 1);
+    thread_recv_health_check_peers(&ctx); // [手順] - 期限の 1 ミリ秒前に、監視の期限を判定する。
+    now = monotonicMs(kOriginMs + kTimeoutMs);
+    thread_recv_health_check_peers(&ctx); // [手順] - 期限に達した時点で、監視の期限を判定する。
+
+    // Assert
+}
 
 // 固定の相手の期限切れで、認証の方式によらず、鍵と未送信の DATA を残すことの確認 (AC-12)
 // [サブ手順参照 名前=threadRecvHealthGroupTest.SetUp]

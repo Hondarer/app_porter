@@ -1443,3 +1443,216 @@ TEST(potrRecvThreadTest, group_range_station_ignores_other_range_stations)
         }
     }
 }
+
+namespace
+{
+
+/** GROUP の受信の状態を作り直す、または切断する契機です。 */
+enum class GroupDisconnect
+{
+    NewSession,  /**< より新しいセッションの DATA を受信する。 */
+    CertStopped, /**< 証明書方式で、相手ごとの認証の失敗が基準に達する。 */
+    PskStopped   /**< 事前共有鍵方式で、サービス全体の認証の失敗が基準に達する。 */
+};
+
+struct GroupDisconnectParam
+{
+    const char *name;
+    GroupDisconnect kind;
+    int _pad; /**< 8 [byte] アラインメント用の明示パディング。 */
+};
+
+void PrintTo(const GroupDisconnectParam &, std::ostream *);
+void PrintTo(const GroupDisconnectParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\"";
+}
+
+} // namespace
+
+class potrRecvThreadGroupDisconnectTest : public TestWithParam<GroupDisconnectParam>
+{
+};
+
+// GROUP で、相手の受信の状態を作り直す、または切断する前に、待たせていた DATA を渡し終えることの確認 (AC-10)
+TEST_P(potrRecvThreadGroupDisconnectTest, releases_held_data_before_disconnect)
+{
+    // Arrange
+    const GroupDisconnectParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    potr_internal_group_member members[2] = {};
+    potr_internal_peer_context peer = {};
+    uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+    uint8_t opened[POTR_PACKET_HEADER_SIZE] = {};
+    cplat_thread_fn entry = nullptr;
+    uint32_t session_at_release = 0U;
+    uint16_t flags = POTR_FLAG_DATA;
+    if (param.kind != GroupDisconnect::NewSession)
+    {
+        flags = POTR_FLAG_DATA | POTR_FLAG_ENCRYPTED;
+    }
+    prepare_group_datagram(mock_cplat, mock_porter, ctx, members, wire, 2U, flags,
+                           entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareGroupDatagram]
+    ctx.recv_crypto_buf = opened;
+    ctx.crypto_buf_size = sizeof(opened);
+    ctx.peers = &peer;
+    ctx.max_peers = 1;
+    peer.active = 1;
+    peer.is_fixed = 1;
+    peer.member_id = 2U;
+    peer.recv_allocated = 1;
+    peer.peer_session_known = 1;
+    peer.peer_session_id = 42U;
+    if (param.kind == GroupDisconnect::NewSession)
+    {
+        peer.peer_session_id = 41U; // [状態] - 届く DATA のセッション 42 より古い、セッション 41 の相手とする。
+    }
+    else if (param.kind == GroupDisconnect::CertStopped)
+    {
+        ctx.service.auth = POTR_AUTH_CERT;
+        peer.certificate.established = 1;
+        // [状態] - 証明書方式とし、相手ごとの認証の失敗の基準を 1 回にする。
+        potr_internal_auth_failure_init(&peer.certificate.auth_failures, 1U);
+    }
+    else
+    {
+        ctx.service.auth = POTR_AUTH_PSK;
+        ctx.service.encrypt_enabled = 1;
+        // [状態] - 事前共有鍵方式とし、サービス全体の認証の失敗の基準を 1 回にする。
+        potr_internal_auth_failure_init(&ctx.auth_failures, 1U);
+    }
+    // [状態] - potr_internal_peer_find_group_fixed() から &peer を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_peer_find_group_fixed(&ctx, 2U)).WillByDefault(Return(&peer));
+    // [状態] - thread_recv_slot_init_peer() から、対象の相手を指すビューを返すように既定動作を設定する。
+    ON_CALL(mock_porter, thread_recv_slot_init_peer(_, _, _))
+        .WillByDefault(
+            [](thread_recv_slot *slot, potr_context *context, potr_internal_peer_context *target)
+            {
+                *slot = {};
+                slot->ctx = context;
+                slot->peer = target;
+            });
+
+    // Pre-Assert
+    InSequence sequence;
+    // [Pre-Assert確認_正常系] - 切断の通知より前に、相手の thread_recv_window_release_held() が 1 回呼び出されること。
+    // [Pre-Assert手順] - thread_recv_window_release_held() から、その時点の相手のセッションを残して戻る。
+    EXPECT_CALL(mock_porter, thread_recv_window_release_held(Field(&thread_recv_slot::peer, &peer)))
+        .WillOnce([&](thread_recv_slot *) { session_at_release = peer.peer_session_id; });
+    // [Pre-Assert確認_正常系] - thread_recv_disconnect_peer_all_paths() が、その後に 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(&ctx, &peer)).Times(1);
+    const uint32_t session_before = peer.peer_session_id;
+
+    // Act
+    receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram]
+
+    // Assert
+    // [確認_正常系] - 渡し終える時点のセッションが、更新する前のセッションであること。
+    EXPECT_EQ(session_before, session_at_release);
+
+    // Cleanup
+    delegate_real_cplat_local_lock_dispose(ctx.peers_mutex);
+    delegate_real_cplat_local_lock_dispose(ctx.certificate_mutex);
+}
+
+INSTANTIATE_TEST_SUITE_P(Kinds, potrRecvThreadGroupDisconnectTest,
+                         Values(GroupDisconnectParam{"new_session", GroupDisconnect::NewSession, 0},
+                                GroupDisconnectParam{"cert_stopped", GroupDisconnect::CertStopped, 0},
+                                GroupDisconnectParam{"psk_stopped", GroupDisconnect::PskStopped, 0}),
+                         [](const TestParamInfo<GroupDisconnectParam> &param_info)
+                         { return std::string(param_info.param.name); });
+
+namespace
+{
+
+/** 1 対 1 の受信者が、認証の失敗で切断する契機です。 */
+enum class ServiceStop
+{
+    Psk,    /**< 事前共有鍵方式で、サービス全体の認証の失敗が基準に達する。 */
+    Cert,   /**< 証明書方式で、相手の認証の失敗が基準に達する。 */
+    KeyFail /**< 鍵のパケットの処理が、切断を求める。 */
+};
+
+struct ServiceStopParam
+{
+    const char *name;
+    ServiceStop kind;
+    int _pad; /**< 8 [byte] アラインメント用の明示パディング。 */
+};
+
+void PrintTo(const ServiceStopParam &, std::ostream *);
+void PrintTo(const ServiceStopParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\"";
+}
+
+} // namespace
+
+class potrRecvThreadServiceStopTest : public TestWithParam<ServiceStopParam>
+{
+};
+
+// 1 対 1 の RAW で、認証の失敗で切断する前に、待たせていた DATA を渡し終えることの確認 (AC-10)
+TEST_P(potrRecvThreadServiceStopTest, releases_held_data_before_disconnect)
+{
+    // Arrange
+    const ServiceStopParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+    cplat_thread_fn entry = nullptr;
+    prepare_datagram(mock_cplat, mock_porter, ctx, wire, POTR_FLAG_DATA,
+                     entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareDatagram]
+    ctx.service.type = POTR_TYPE_UNICAST_RAW;
+    ctx.role = POTR_ROLE_RECEIVER;
+    ctx.certificate_mutex = reinterpret_cast<cplat_local_lock *>(0x200);
+    // [状態] - certificate_mutex の取得は、何もせずに成功するように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(ctx.certificate_mutex, _)).WillByDefault(Return(CPLAT_OK));
+    // [状態] - certificate_mutex の解放は、何もしないように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(ctx.certificate_mutex)).WillByDefault(Return());
+    if (param.kind == ServiceStop::KeyFail)
+    {
+        // [状態] - potr_internal_certificate_receive() から POTR_ERR_DISCONNECTED を返すように既定動作を設定する。
+        ON_CALL(mock_porter, potr_internal_certificate_receive(_, _, _, _, _))
+            .WillByDefault(Return(POTR_ERR_DISCONNECTED));
+    }
+    else
+    {
+        potr_internal_auth_failure_state *failures = &ctx.auth_failures;
+        // [状態] - potr_internal_certificate_receive() から POTR_ERR_PROTOCOL を返すように既定動作を設定する。
+        ON_CALL(mock_porter, potr_internal_certificate_receive(_, _, _, _, _)).WillByDefault(Return(POTR_ERR_PROTOCOL));
+        // [状態] - thread_recv_authenticate_packet() から POTR_ERR_PROTOCOL を返すように既定動作を設定する。
+        ON_CALL(mock_porter, thread_recv_authenticate_packet(_, _, _, _, _)).WillByDefault(Return(POTR_ERR_PROTOCOL));
+        if (param.kind == ServiceStop::Cert)
+        {
+            ctx.service.auth = POTR_AUTH_CERT;
+            failures = &ctx.certificate.auth_failures;
+        }
+        potr_internal_auth_failure_init(failures, 1U);
+        // [状態] - 認証を失敗させ、失敗の件数が基準に達した状態にする。
+        // [状態確認] - potr_internal_auth_failure_record() の戻り値が POTR_INTERNAL_AUTH_FAIL_STOPPED であること。
+        ASSERT_EQ(POTR_INTERNAL_AUTH_FAIL_STOPPED, potr_internal_auth_failure_record(failures, "test", 10));
+    }
+
+    // Pre-Assert
+    InSequence sequence;
+    // [Pre-Assert確認_正常系] - 切断の通知より前に、thread_recv_window_release_held() が 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, thread_recv_window_release_held(Field(&thread_recv_slot::ctx, &ctx))).Times(1);
+    // [Pre-Assert確認_正常系] - thread_recv_disconnect_service_all_paths() が、その後に 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, thread_recv_disconnect_service_all_paths(&ctx)).Times(1);
+
+    // Act
+    receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram]
+
+    // Assert
+}
+
+INSTANTIATE_TEST_SUITE_P(Kinds, potrRecvThreadServiceStopTest,
+                         Values(ServiceStopParam{"psk", ServiceStop::Psk, 0},
+                                ServiceStopParam{"cert", ServiceStop::Cert, 0},
+                                ServiceStopParam{"key_failure", ServiceStop::KeyFail, 0}),
+                         [](const TestParamInfo<ServiceStopParam> &param_info)
+                         { return std::string(param_info.param.name); });

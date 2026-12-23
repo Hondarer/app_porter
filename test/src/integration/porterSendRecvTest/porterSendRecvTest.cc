@@ -1152,6 +1152,91 @@ TEST_F(porterSendRecvTest, unicast_sends_ping_while_data_continues)
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
 
+namespace
+{
+
+/** 欠落の通知を確かめる、監視の設定です。 */
+struct RawGapParam
+{
+    const char *name;
+    const char *health_timeout; /**< udp_health_timeout の指定。 */
+};
+
+void PrintTo(const RawGapParam &, ostream *);
+void PrintTo(const RawGapParam &p, ostream *os)
+{
+    *os << "name: \"" << p.name << "\", health_timeout: \"" << p.health_timeout << "\"";
+}
+
+} // namespace
+
+class porterSendRecvRawGapTest : public porterSendRecvTest, public WithParamInterface<RawGapParam>
+{
+};
+
+// unicast_raw で、reorder_timeout を省略した受信者が、監視の有無によらず、届かない通番だけを飛ばして、
+// 途中と末尾の欠落の位置で切断と接続を表示し、最後に相手の終了の切断を表示することの確認 (AC-10)
+// [サブ手順参照 名前=porterSendRecvTest.SetUp]
+TEST_P(porterSendRecvRawGapTest, unicast_raw_skips_only_missing_data)
+{
+    // Arrange
+    PorterConfigBuilder cfg;
+    // [状態] - 監視の設定を param.health_timeout とした unicast_raw サービスを、払い出したポートで定義する。reorder_timeout は省略する。
+    string config_path =
+        cfg.setUdpHealthTimeout(GetParam().health_timeout).addUnicastRawService(15, test_ports[0]).build();
+    const uint32_t seqs[] = {0U, 2U, 3U, 5U};
+    const char *payloads[] = {"raw-data-0", "raw-data-2", "raw-data-3", "raw-data-5"};
+    const vector<string> expected = {"接続確立", "raw-data-0", "切断検知",   "接続確立", "raw-data-2", "raw-data-3",
+                                     "切断検知", "接続確立",   "raw-data-5", "切断検知", "接続確立",   "切断検知"};
+
+    // [状態] - RECIEVER を起動する。
+    recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "ERROR", config_path, "15"}, makeOpts());
+    ASSERT_NE(nullptr, recv_h_); // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
+    // [状態] - RECIEVER が "受信待機中" を出力するまで待機する。
+    // [状態確認] - waitForChildOutput() の戻り値が成功であること。
+    ASSERT_TRUE(waitForChildOutput(recv_h_, "受信待機中", 5000));
+
+    // Pre-Assert
+
+    // Act
+    for (size_t i = 0U; i < 4U; i++)
+    {
+        // [手順] - 通番 1 と 4 を失わせて、通番 0、2、3、5 の DATA を送信する。
+        // [状態確認] - send_udp_packet() の戻り値が 0 であること。
+        ASSERT_EQ(0,
+                  send_udp_packet(make_plain_data_packet(15, 0x1501U, 5000, 0, seqs[i], payloads[i]), test_ports[0]));
+    }
+    // [手順] - 通番 6 の DATA も失わせて、通番 6 まで送ったことを示す FIN (目標は 7) を送信する。
+    // [状態確認] - send_udp_packet() の戻り値が 0 であること。
+    ASSERT_EQ(0, send_udp_packet(make_plain_fin_packet(15, 0x1501U, 5000, 0, 7U, true), test_ports[0]));
+    // [手順] - RECIEVER が "切断検知" を 4 回出力するまで、最長 5 秒待機する。
+    for (int i = 0; i < 100 && count_occurrences(getStdout(recv_h_), "切断検知") < 4U; i++)
+    {
+        sleep_ms(50);
+    }
+    // [手順] - RECIEVER に SIGINT (Ctrl + C) を入力するため、RECIEVER のハンドルを指定して interruptProcess() を呼び出す。
+    interruptProcess(recv_h_);
+    waitForExit(recv_h_, 3000); // [手順] - RECIEVER が終了するまで待機する。
+
+    // Assert
+    string recv_out = getStdout(recv_h_);
+    size_t pos = 0U;
+    for (const string &token : expected)
+    {
+        pos = recv_out.find(token, pos);
+        // [確認_正常系 回数=12] - 接続、切断、DATA の表示が、expected の順に並ぶこと。(欠落の位置で通知し、届いた DATA を失わないことの確認)
+        ASSERT_NE(string::npos, pos) << token;
+        pos += token.size();
+    }
+    // [確認_正常系] - "切断検知" を数えた count_occurrences() の戻り値が 4 であること。(離れた 3 か所の欠落と、相手の終了で 1 回ずつ通知することの確認)
+    EXPECT_EQ((size_t)4, count_occurrences(recv_out, "切断検知"));
+}
+// [サブ手順参照 名前=porterSendRecvTest.TearDown]
+
+INSTANTIATE_TEST_SUITE_P(Monitoring, porterSendRecvRawGapTest,
+                         Values(RawGapParam{"monitored", "30s"}, RawGapParam{"unmonitored", "disabled"}),
+                         [](const TestParamInfo<RawGapParam> &param_info) { return string(param_info.param.name); });
+
 // 片方向の unicast_raw で recent DATA により periodic PING が抑止され、最後の DATA 基準で再開することの確認
 // [サブ手順参照 名前=porterSendRecvTest.SetUp]
 TEST_F(porterSendRecvTest, unicast_raw_recent_data_defers_ping_until_last_data_interval)

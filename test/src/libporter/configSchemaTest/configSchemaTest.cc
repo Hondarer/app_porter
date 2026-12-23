@@ -205,6 +205,8 @@ TEST(configSchemaTest, checksTypeConversionApplicabilityAndDefaults)
     EXPECT_EQ(POTR_TIME_CONTROL_VALUE, global.tcp_health_timeout.control);
     // [確認_正常系] - global.tcp_health_timeout.value.tv_sec が 31 であること。
     EXPECT_EQ(31, global.tcp_health_timeout.value.tv_sec);
+    // [確認_正常系] - global.reorder_timeout.control が POTR_TIME_CONTROL_INHERIT であること。(省略時は種別ごとの既定値を使うことの確認)
+    EXPECT_EQ(POTR_TIME_CONTROL_INHERIT, global.reorder_timeout.control);
     // [確認_正常系] - service.health_interval.control が POTR_TIME_CONTROL_INHERIT であること。
     EXPECT_EQ(POTR_TIME_CONTROL_INHERIT, service.health_interval.control);
     // [確認_正常系] - service.health_timeout.control が POTR_TIME_CONTROL_INHERIT であること。

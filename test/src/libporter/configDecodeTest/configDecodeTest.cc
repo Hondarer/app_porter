@@ -29,6 +29,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <ostream>
 #include <string>
 #include <vector>
 
@@ -323,6 +324,79 @@ TEST(configDecodeTest, rejectsInvalidTimespanConfigLiteralsWithoutChangingOutput
     // [確認_異常系] - 不正値の変換後も value.tv_nsec が 41 のままであること。(出力を変更しないことの確認)
     EXPECT_EQ(41, value.tv_nsec);
 }
+
+namespace
+{
+
+/** 設定ファイルの reorder_timeout の書き方と、構造体へ保存される内容の組です。 */
+struct ReorderTimeoutTextParam
+{
+    const char *name;
+    const char *member; /**< global に書く要素。省略は空。 */
+    int64_t expected_ns;
+    potr_time_control expected_control;
+    int expected_ret;
+};
+
+void PrintTo(const ReorderTimeoutTextParam &, std::ostream *);
+void PrintTo(const ReorderTimeoutTextParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", expected_control: " << static_cast<int>(p.expected_control)
+        << ", expected_ret: " << p.expected_ret;
+}
+
+} // namespace
+
+class configDecodeReorderTimeoutTest : public TestWithParam<ReorderTimeoutTextParam>
+{
+};
+
+// 設定ファイルの reorder_timeout が、省略と "inherit" では種別ごとの既定値を表し、"0s" と値では指定した時間になることの確認 (AC-10)
+TEST_P(configDecodeReorderTimeoutTest, distinguishes_omission_from_zero)
+{
+    // Arrange
+    const ReorderTimeoutTextParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    const std::string json = std::string("{\"global\":{") + param.member +
+                             "},\"services\":{\"1001\":{\"type\":\"unicast_raw\",\"src_addr1\":\"127.0.0.1\","
+                             "\"dst_addr1\":\"127.0.0.1\",\"dst_port\":5001}}}";
+    cJSON *root = parse_jsonc(json);
+    ASSERT_NE(nullptr, root); // [状態確認] - root が nullptr 以外であること。
+    potr_global_config global = {};
+    potr_internal_config_service service = {};
+    decode_capture cap;
+    potr_internal_config_reporter reporter = {};
+    potr_internal_config_reporter_init(&reporter, "reorder.jsonc", on_decode_issue, &cap, 0);
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - reorder_timeout を param.member の書き方で指定した設定をデコードする。
+    int ret =
+        potr_internal_config_decode_target_service(root, 1001, POTR_CONFIG_ROLE_ALL, 0U, &global, &service, &reporter);
+    cjson_app_cJSON_Delete(root);
+
+    // Assert
+    EXPECT_EQ(param.expected_ret, ret); // [確認_正常系] - 戻り値が param.expected_ret であること。
+    if (param.expected_ret == POTR_OK)
+    {
+        // [確認_正常系] - global.reorder_timeout.control が param.expected_control であること。
+        EXPECT_EQ(param.expected_control, global.reorder_timeout.control);
+        // [確認_正常系] - global.reorder_timeout.value が param.expected_ns ナノ秒であること。
+        EXPECT_EQ(param.expected_ns,
+                  global.reorder_timeout.value.tv_sec * 1000000000 + global.reorder_timeout.value.tv_nsec);
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Texts, configDecodeReorderTimeoutTest,
+    Values(ReorderTimeoutTextParam{"omitted", "", 0, POTR_TIME_CONTROL_INHERIT, POTR_OK},
+           ReorderTimeoutTextParam{"inherit", "\"reorder_timeout\":\"inherit\"", 0, POTR_TIME_CONTROL_INHERIT, POTR_OK},
+           ReorderTimeoutTextParam{"zero", "\"reorder_timeout\":\"0s\"", 0, POTR_TIME_CONTROL_VALUE, POTR_OK},
+           ReorderTimeoutTextParam{"value", "\"reorder_timeout\":\"25ms\"", 25000000, POTR_TIME_CONTROL_VALUE, POTR_OK},
+           ReorderTimeoutTextParam{"disabled", "\"reorder_timeout\":\"disabled\"", 0, POTR_TIME_CONTROL_VALUE,
+                                   POTR_ERR_INVALID_CONFIG}),
+    [](const TestParamInfo<ReorderTimeoutTextParam> &param_info) { return std::string(param_info.param.name); });
 
 // global と service の時間設定制御文字列と正確な時間幅が構造体へ保存されることの確認
 TEST(configDecodeTest, decodesTimeControlsAndExactValues)

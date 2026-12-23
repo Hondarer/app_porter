@@ -625,7 +625,7 @@ TEST(configCheckTest, validatesAuthFailureStationCountAndThresholdLimit)
     EXPECT_EQ(UINT64_C(1) << 36, threshold);
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_auth_failure_threshold(65537U, &threshold));
 
-    // 種別ごとの局数計算: unicast=2, multicast=1(補正なし), unicast_bidir_n1=max_peers+1
+    // 種別ごとの局数計算: unicast=2, multicast=1 (補正なし), unicast_bidir_n1=max_peers+1
     potr_service_def s = {};
     s.type = POTR_TYPE_UNICAST;
     EXPECT_EQ(POTR_OK, potr_internal_auth_failure_service_stations(&s, 0U, &stations));
@@ -866,3 +866,71 @@ INSTANTIATE_TEST_SUITE_P(
            HealthTimeoutOrderParam{"oneway_equal", INT64_C(3000000000), INT64_C(10000000000), INT64_C(3000000000),
                                    INT64_C(3000000000), POTR_TYPE_UNICAST, 1}),
     [](const TestParamInfo<HealthTimeoutOrderParam> &param_info) { return std::string(param_info.param.name); });
+
+namespace
+{
+
+/** reorder_timeout の指定と通信種別から決まる、欠番を待つ時間の組です。 */
+struct ReorderWaitParam
+{
+    const char *name;
+    int64_t expected_ns;
+    int64_t setting_ns;
+    potr_time_control control;
+    potr_type type;
+};
+
+void PrintTo(const ReorderWaitParam &, std::ostream *);
+void PrintTo(const ReorderWaitParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", type: " << static_cast<int>(p.type)
+        << ", control: " << static_cast<int>(p.control) << ", setting_ns: " << p.setting_ns
+        << ", expected_ns: " << p.expected_ns;
+}
+
+} // namespace
+
+class configCheckReorderWaitTest : public TestWithParam<ReorderWaitParam>
+{
+};
+
+// 欠番を待つ時間が、省略時は RAW だけ 10 ミリ秒で、値を指定した場合はどの種別でもその値になることの確認 (AC-10)
+TEST_P(configCheckReorderWaitTest, only_raw_waits_by_default)
+{
+    // Arrange
+    const ReorderWaitParam &param = GetParam();
+    potr_time_setting setting = {};
+    setting.control = param.control;
+    setting.value = cplat_timespan{param.setting_ns / 1000000000, param.setting_ns % 1000000000};
+    // [状態] - reorder_timeout を、param の制御と値にする。
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - potr_internal_config_resolve_reorder_wait() を呼び出す。
+    cplat_timespan actual = potr_internal_config_resolve_reorder_wait(param.type, &setting);
+
+    // Assert
+    // [確認_正常系] - 戻り値が param.expected_ns ナノ秒であること。
+    EXPECT_EQ(param.expected_ns, actual.tv_sec * 1000000000 + actual.tv_nsec);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Types, configCheckReorderWaitTest,
+    Values(ReorderWaitParam{"unicast_raw_omitted", 10000000, 0, POTR_TIME_CONTROL_INHERIT, POTR_TYPE_UNICAST_RAW},
+           ReorderWaitParam{"multicast_raw_omitted", 10000000, 0, POTR_TIME_CONTROL_INHERIT, POTR_TYPE_MULTICAST_RAW},
+           ReorderWaitParam{"broadcast_raw_omitted", 10000000, 0, POTR_TIME_CONTROL_INHERIT, POTR_TYPE_BROADCAST_RAW},
+           ReorderWaitParam{"unicast_raw_group_omitted", 10000000, 0, POTR_TIME_CONTROL_INHERIT,
+                            POTR_TYPE_UNICAST_RAW_GROUP},
+           ReorderWaitParam{"unicast_omitted", 0, 0, POTR_TIME_CONTROL_INHERIT, POTR_TYPE_UNICAST},
+           ReorderWaitParam{"multicast_omitted", 0, 0, POTR_TIME_CONTROL_INHERIT, POTR_TYPE_MULTICAST},
+           ReorderWaitParam{"broadcast_omitted", 0, 0, POTR_TIME_CONTROL_INHERIT, POTR_TYPE_BROADCAST},
+           ReorderWaitParam{"unicast_bidir_omitted", 0, 0, POTR_TIME_CONTROL_INHERIT, POTR_TYPE_UNICAST_BIDIR},
+           ReorderWaitParam{"unicast_bidir_n1_omitted", 0, 0, POTR_TIME_CONTROL_INHERIT, POTR_TYPE_UNICAST_BIDIR_N1},
+           ReorderWaitParam{"unicast_raw_zero", 0, 0, POTR_TIME_CONTROL_VALUE, POTR_TYPE_UNICAST_RAW},
+           ReorderWaitParam{"unicast_raw_group_zero", 0, 0, POTR_TIME_CONTROL_VALUE, POTR_TYPE_UNICAST_RAW_GROUP},
+           ReorderWaitParam{"unicast_raw_explicit", 25000000, 25000000, POTR_TIME_CONTROL_VALUE, POTR_TYPE_UNICAST_RAW},
+           ReorderWaitParam{"unicast_explicit", 25000000, 25000000, POTR_TIME_CONTROL_VALUE, POTR_TYPE_UNICAST},
+           ReorderWaitParam{"unicast_bidir_n1_explicit", 1500000000, 1500000000, POTR_TIME_CONTROL_VALUE,
+                            POTR_TYPE_UNICAST_BIDIR_N1}),
+    [](const TestParamInfo<ReorderWaitParam> &param_info) { return std::string(param_info.param.name); });

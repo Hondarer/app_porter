@@ -310,6 +310,37 @@ struct EventLog
         return false;
     }
 
+    /**
+     *  切断、接続、データの列を、空白で区切って返します。D は切断、C は接続、それ以外はデータの内容です。
+     *  filter_peer が真の場合は、pid の通知だけを対象とします。
+     */
+    std::string sequence(potr_peer_id pid = POTR_PEER_NA, bool filter_peer = false)
+    {
+        std::lock_guard<std::mutex> lk(mu);
+        std::string out;
+        for (const auto &e : events)
+        {
+            std::string token = e.payload;
+            if (e.event == POTR_EVENT_DISCONNECTED)
+            {
+                token = "D";
+            }
+            else if (e.event == POTR_EVENT_CONNECTED)
+            {
+                token = "C";
+            }
+            else if (e.event != POTR_EVENT_DATA)
+            {
+                continue;
+            }
+            if (!filter_peer || e.peer_id == pid)
+            {
+                out += (out.empty() ? "" : " ") + token;
+            }
+        }
+        return out;
+    }
+
     std::vector<std::string> dataPayloads()
     {
         std::lock_guard<std::mutex> lk(mu);
@@ -1034,7 +1065,7 @@ TEST_F(unicastRawGroupTest, ac10_ac11_gapDisconnectFinUnsupportedDisconnectAndEx
     // Pre-Assert
 
     // Act
-    // 初回 DATA で接続 + ギャップ注入 → DISCONNECTED だが peer_id は不変 (AC-10)
+    // 初回 DATA で接続 + 欠番の注入 → 切断と接続の後に "m2" を渡し、peer_id は不変 (AC-10)
     // [手順] - セッション 10、seq 0 のデータ "m0" を r から送信する。
     sendData(10U, 1000, 0U, 1U, "m0"); // [サブ手順参照 名前=unicastRawGroupTest.RawUdpSender.sendTo]
     // [手順] - ha が "m0" を受信するまで待機する。
@@ -1049,17 +1080,20 @@ TEST_F(unicastRawGroupTest, ac10_ac11_gapDisconnectFinUnsupportedDisconnectAndEx
     // [手順] - pid1 に POTR_EVENT_DISCONNECTED が通知されるまで待機する。
     // [確認_正常系] - pid1 の POTR_EVENT_DISCONNECTED を 1 件待つ logs[0].waitForEvent() の戻り値が true であること。(欠番で切断が通知されることの確認)
     ASSERT_TRUE(logs[0].waitForEvent(POTR_EVENT_DISCONNECTED, 1U, 1000, pid1, true));
-    // [手順] - 送信者が続ける次の seq 3 のデータ "m3" を r から送信する。(再開)
+    // [手順] - 送信者が続ける次の seq 3 のデータ "m3" を r から送信する。
     sendData(10U, 1000, 3U, 3U, "m3"); // [サブ手順参照 名前=unicastRawGroupTest.RawUdpSender.sendTo]
     // [手順] - ha が "m3" を受信するまで待機する。
-    // [確認_正常系] - "m3" を待つ logs[0].waitForData() の戻り値が true であること。(切断後に再開したデータが通知されることの確認)
+    // [確認_正常系] - "m3" を待つ logs[0].waitForData() の戻り値が true であること。
     ASSERT_TRUE(logs[0].waitForData("m3"));
+    const std::string gap_sequence = logs[0].sequence(pid1, true); // [手順] - pid1 の通知の列を取得する。
     potr_peer_id pid1_after = POTR_PEER_NA;
     // [手順] - 127.0.0.129 を指定して potr_peer_find_by_address() を呼び出し、pid1_after に取得する。
     // [確認_正常系] - 再開後に 127.0.0.129 を指定した potr_peer_find_by_address() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_peer_find_by_address(ha, "127.0.0.129", &pid1_after));
 
     // Assert
+    // [確認_正常系] - pid1 の通知の列が、欠落の位置の切断と接続の後に、待たせていた "m2" を渡した形であること。
+    EXPECT_EQ("C m0 D C m2 m3", gap_sequence);
     // [確認_正常系] - pid1_after が pid1 と一致すること。(RAW 欠番切断後も範囲端局の peer_id が不変であることの確認)
     EXPECT_EQ(pid1, pid1_after);
 
@@ -1941,7 +1975,7 @@ TEST_F(unicastRawGroupTest, ac07_rangeStationIgnoresOtherRangeStations)
 }
 // [サブ手順参照 名前=unicastRawGroupTest.TearDown]
 
-// AC-10: 別の相手からの受信が続く間も、欠番の待機期限を過ぎた相手だけを切断することの確認
+// AC-10: 別の相手からの受信が続く間も、欠番の待機期限を守り、その相手だけに欠落を通知することの確認
 // [サブ手順参照 名前=unicastRawGroupTest.SetUp]
 TEST_F(unicastRawGroupTest, ac10_gapTimeoutIsKeptWhileOtherPeerSends)
 {
@@ -1998,15 +2032,323 @@ TEST_F(unicastRawGroupTest, ac10_gapTimeoutIsKeptWhileOtherPeerSends)
     // Assert
     // [確認_正常系] - c の送信が続く間に b の切断が通知されたことを示す b_disconnected が true であること。
     EXPECT_TRUE(b_disconnected);
-    // [確認_正常系] - c の POTR_EVENT_DISCONNECTED の件数が 0 であること。(該当する送信者だけを切断することの確認)
+    // [確認_正常系] - c の POTR_EVENT_DISCONNECTED の件数が 0 であること。(該当する送信者だけに通知することの確認)
     EXPECT_EQ(0U, logs[0].countEvent(POTR_EVENT_DISCONNECTED, c_id, true));
+    // [確認_正常系] - "b2" を待つ logs[0].waitForData() の戻り値が true であること。
+    EXPECT_TRUE(logs[0].waitForData("b2"));
+    // [確認_正常系] - b の通知の列が、欠落の位置の切断と接続の後に、待たせていた "b2" を渡した形であること。
+    EXPECT_EQ("C b0 D C b2", logs[0].sequence(b_id, true));
 
     // [確認_正常系] - ha を指定した potr_service_close() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_service_close(ha));
 }
 // [サブ手順参照 名前=unicastRawGroupTest.TearDown]
 
-// AC-11: 欠番による切断の後に受信がない範囲の端局を監視の期限で解放し、別の端局が枠を使えることの確認
+namespace
+{
+
+/** reorder_timeout の指定の組です。 */
+struct GapWaitParam
+{
+    const char *name;
+    int64_t reorder_timeout_ms; /**< 待つ時間 [ms]。負の値は省略を表す。 */
+};
+
+void PrintTo(const GapWaitParam &, std::ostream *);
+void PrintTo(const GapWaitParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", reorder_timeout_ms: " << p.reorder_timeout_ms;
+}
+
+} // namespace
+
+class unicastRawGroupGapWaitTest : public unicastRawGroupTest, public WithParamInterface<GapWaitParam>
+{
+};
+
+// AC-10: 離れた 2 か所の欠番、続けて 2 個の欠番、受信ウィンドウの満杯で、欠落の位置だけを通知し、届いたデータをすべて渡すことの確認
+// [サブ手順参照 名前=unicastRawGroupTest.SetUp]
+TEST_P(unicastRawGroupGapWaitTest, notifiesEachLossAndDeliversReceivedData)
+{
+    // Arrange
+    const GapWaitParam &param = GetParam();
+    uint16_t port = allocPort();
+    potr_global_config g = makeGlobal(1000, 20000, 0);
+    if (param.reorder_timeout_ms < 0)
+    {
+        g.reorder_timeout = makeInherit();
+    }
+    else
+    {
+        g.reorder_timeout = makeMs(param.reorder_timeout_ms);
+    } // [状態] - reorder_timeout を、param の指定 (省略、0、明示) にする。
+    potr_member_def members[2] = {};
+    members[0].member_id = 1U;
+    members[0].addr[0] = "127.0.0.1";
+    members[1].member_id = 2U;
+    members[1].addr[0] = "127.0.0.128/25";
+    // [状態] - 相手を範囲の端局とする、受信ウィンドウが 16 個のサービス定義を用意する。
+    potr_service_def s = makeBaseGroupService(port, members, 2U);
+    potr_context *ha = nullptr;
+    // [状態] - member_id 1 のサービスを開き、ha に保持する。
+    // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    RawUdpSender b;
+    // [状態] - 範囲の端局の送信側 b を用意する。
+    // [状態確認] - b.open() の戻り値が true であること。
+    ASSERT_TRUE(b.open("127.0.0.129", port));
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 通番 1、4、7、8 と、10 から 39 を失わせ、残りの通番 0 から 41 のデータを、番号を内容として順に送信する。
+    for (uint32_t seq : {0U, 2U, 3U, 5U, 6U, 9U, 40U, 41U})
+    {
+        const std::string text = std::to_string(seq);
+        std::vector<uint8_t> pkt =
+            buildPlainPacket(2U, 1000, 10U, seq, 0U, POTR_FLAG_DATA, 1U + static_cast<uint64_t>(seq), text);
+        b.sendTo("127.0.0.1", port, pkt.data(), pkt.size());
+    }
+
+    // Assert
+    // [確認_正常系] - 最後の "41" を待つ logs[0].waitForData() の戻り値が true であること。
+    EXPECT_TRUE(logs[0].waitForData("41", 10000));
+    potr_peer_id connected_first = POTR_PEER_NA;
+    potr_peer_id connected_last = POTR_PEER_NA;
+    // [確認_正常系] - POTR_EVENT_CONNECTED を探した logs[0].findFirstPeer() の戻り値が true であること。
+    EXPECT_TRUE(logs[0].findFirstPeer(POTR_EVENT_CONNECTED, connected_first));
+    // [確認_正常系] - POTR_EVENT_CONNECTED を探した logs[0].findLastPeer() の戻り値が true であること。
+    EXPECT_TRUE(logs[0].findLastPeer(POTR_EVENT_CONNECTED, connected_last));
+    // [確認_正常系] - 通知の列が、4 か所の欠落の位置で 1 回ずつ切断と接続を通知し、届いたデータをすべて渡した形であること。
+    EXPECT_EQ("C 0 D C 2 3 D C 5 6 D C 9 D C 40 41", logs[0].sequence());
+    EXPECT_EQ(connected_first, connected_last); // [確認_正常系] - 範囲の端局の peer_id が、最後まで変わらないこと。
+
+    // [確認_正常系] - ha を指定した potr_service_close() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, potr_service_close(ha));
+}
+// [サブ手順参照 名前=unicastRawGroupTest.TearDown]
+
+INSTANTIATE_TEST_SUITE_P(Settings, unicastRawGroupGapWaitTest,
+                         Values(GapWaitParam{"omitted", -1}, GapWaitParam{"zero", 0}, GapWaitParam{"explicit", 100}),
+                         [](const TestParamInfo<GapWaitParam> &param_info)
+                         { return std::string(param_info.param.name); });
+
+// AC-10: 2 経路の片方だけで失ったデータを、もう片方の経路の複製で補い、切断を通知しないことの確認
+// [サブ手順参照 名前=unicastRawGroupTest.SetUp]
+TEST_F(unicastRawGroupTest, ac10_lossOnOnePathIsFilledByOtherPath)
+{
+    // Arrange
+    auto ips = getStationIps(); // [状態] - 局に割り当てる、127.0.0.0/8 の 4 個のアドレスを用意する。
+    uint16_t port = allocPort();
+    potr_global_config g = makeGlobal(1000, 20000, 2000);
+    potr_member_def members[2] = {};
+    members[0].member_id = 1U;
+    members[0].addr[0] = ips[0].c_str();
+    members[0].addr[1] = ips[1].c_str();
+    members[1].member_id = 2U;
+    members[1].addr[0] = ips[2].c_str();
+    members[1].addr[1] = ips[3].c_str();
+    // [状態] - 2 経路の固定局 2 件で、欠番を待つ時間が 2 秒のサービス定義を用意する。
+    potr_service_def s = makeBaseGroupService(port, members, 2U);
+    potr_context *ha = nullptr;
+    // [状態] - member_id 1 のサービスを開き、ha に保持する。
+    // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    RawUdpSender paths[2];
+    // [状態] - member_id 2 の、経路 0 と経路 1 の送信側を用意する。
+    // [状態確認] - 経路 0 の送信側の open() の戻り値が true であること。
+    ASSERT_TRUE(paths[0].open(ips[2].c_str(), port));
+    // [状態確認] - 経路 1 の送信側の open() の戻り値が true であること。
+    ASSERT_TRUE(paths[1].open(ips[3].c_str(), port));
+    uint64_t counter = 0U;
+    // [状態] - 経路と通番を指定してデータを送るラムダ sendData() を用意する。送出番号は経路ごとの複製でも変える。
+    auto sendData = [&](size_t path, uint32_t seq)
+    {
+        counter++;
+        std::vector<uint8_t> pkt =
+            buildPlainPacket(2U, 1000, 10U, seq, 0U, POTR_FLAG_DATA, counter, std::to_string(seq));
+        paths[path].sendTo(ips[path].c_str(), port, pkt.data(), pkt.size());
+    };
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 経路 0 では通番 2 を、経路 1 では通番 4 を失わせて、経路 0、経路 1 の順に通番 0 から 5 を送信する。
+    for (size_t path = 0U; path < 2U; path++)
+    {
+        for (uint32_t seq = 0U; seq < 6U; seq++)
+        {
+            if (seq != ((path == 0U) ? 2U : 4U))
+            {
+                sendData(path, seq);
+            }
+        }
+    }
+
+    // Assert
+    // [確認_正常系] - 最後の "5" を待つ logs[0].waitForData() の戻り値が true であること。
+    EXPECT_TRUE(logs[0].waitForData("5"));
+    // [確認_正常系] - 通知の列が、切断を含まず、データを失わず、順序どおりであること。
+    EXPECT_EQ("C 0 1 2 3 4 5", logs[0].sequence());
+
+    // [確認_正常系] - ha を指定した potr_service_close() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, potr_service_close(ha));
+}
+// [サブ手順参照 名前=unicastRawGroupTest.TearDown]
+
+namespace
+{
+
+/** 欠番を待つ間に、受信の状態を作り直す契機の組です。 */
+struct HeldDataParam
+{
+    const char *name;
+    int is_range;         /**< 相手が範囲の端局なら 1。 */
+    int uses_new_session; /**< より新しいセッションで作り直すなら 1、監視の期限切れなら 0。 */
+    const char *expected; /**< 期待する通知の列。 */
+};
+
+void PrintTo(const HeldDataParam &, std::ostream *);
+void PrintTo(const HeldDataParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", expected: \"" << p.expected << "\"";
+}
+
+} // namespace
+
+class unicastRawGroupHeldDataTest : public unicastRawGroupTest, public WithParamInterface<HeldDataParam>
+{
+};
+
+// AC-10: 欠番を待つ間に、監視の期限切れか新しいセッションの受信で受信の状態を作り直しても、受け取ったデータを失わないことの確認
+// [サブ手順参照 名前=unicastRawGroupTest.SetUp]
+TEST_P(unicastRawGroupHeldDataTest, heldDataIsDeliveredBeforeStateIsRebuilt)
+{
+    // Arrange
+    const HeldDataParam &param = GetParam();
+    uint16_t port = allocPort();
+    potr_global_config g = makeGlobal(200, 1000, 20000);
+    const char *peer_ip = (param.is_range != 0) ? "127.0.0.129" : "127.0.0.2";
+    potr_member_def members[2] = {};
+    members[0].member_id = 1U;
+    members[0].addr[0] = "127.0.0.1";
+    members[1].member_id = 2U;
+    members[1].addr[0] = (param.is_range != 0) ? "127.0.0.128/25" : "127.0.0.2";
+    // [状態] - 監視の期限が 1 秒、欠番を待つ時間が 20 秒の、param の相手を持つサービス定義を用意する。
+    potr_service_def s = makeBaseGroupService(port, members, 2U);
+    potr_context *ha = nullptr;
+    // [状態] - member_id 1 のサービスを開き、ha に保持する。
+    // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    RawUdpSender b;
+    // [状態] - member_id 2 の送信側 b を用意する。
+    // [状態確認] - b.open() の戻り値が true であること。
+    ASSERT_TRUE(b.open(peer_ip, port));
+
+    // Pre-Assert
+
+    // Act
+    for (uint32_t seq : {0U, 2U, 4U})
+    {
+        std::vector<uint8_t> pkt = buildPlainPacket(2U, 1000, 10U, seq, 0U, POTR_FLAG_DATA,
+                                                    1U + static_cast<uint64_t>(seq), "m" + std::to_string(seq));
+        b.sendTo("127.0.0.1", port, pkt.data(), pkt.size());
+    } // [手順] - 通番 1 と 3 を失わせて、"m0"、"m2"、"m4" を送信する。
+    if (param.uses_new_session != 0)
+    {
+        std::vector<uint8_t> pkt = buildPlainPacket(2U, 2000, 11U, 0U, 0U, POTR_FLAG_DATA, 1U, "n0");
+        b.sendTo("127.0.0.1", port, pkt.data(), pkt.size()); // [手順] - より新しいセッションの "n0" を送信する。
+        // [確認_正常系] - "n0" を待つ logs[0].waitForData() の戻り値が true であること。
+        ASSERT_TRUE(logs[0].waitForData("n0"));
+    }
+    else
+    {
+        // [手順] - 監視の期限切れの切断まで (欠落の 2 件に続く 3 件目の切断を) 待つ。
+        // [確認_正常系] - POTR_EVENT_DISCONNECTED を 3 件待つ logs[0].waitForEvent() の戻り値が true であること。
+        ASSERT_TRUE(logs[0].waitForEvent(POTR_EVENT_DISCONNECTED, 3U, 10000));
+    }
+
+    // Assert
+    // [確認_正常系] - 通知の列が param.expected と一致すること。
+    EXPECT_EQ(param.expected, logs[0].sequence());
+    potr_peer_id first = POTR_PEER_NA;
+    // [確認_正常系] - POTR_EVENT_CONNECTED を探した logs[0].findFirstPeer() の戻り値が true であること。
+    EXPECT_TRUE(logs[0].findFirstPeer(POTR_EVENT_CONNECTED, first));
+    // [確認_正常系] - すべての通知が、同じ peer_id であること。
+    EXPECT_EQ(param.expected, logs[0].sequence(first, true));
+
+    // [確認_正常系] - ha を指定した potr_service_close() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, potr_service_close(ha));
+}
+// [サブ手順参照 名前=unicastRawGroupTest.TearDown]
+
+INSTANTIATE_TEST_SUITE_P(Triggers, unicastRawGroupHeldDataTest,
+                         Values(HeldDataParam{"fixed_expired", 0, 0, "C m0 D C m2 D C m4 D"},
+                                HeldDataParam{"range_expired", 1, 0, "C m0 D C m2 D C m4 D"},
+                                HeldDataParam{"fixed_new_session", 0, 1, "C m0 D C m2 D C m4 D C n0"},
+                                HeldDataParam{"range_new_session", 1, 1, "C m0 D C m2 D C m4 D C n0"}),
+                         [](const TestParamInfo<HeldDataParam> &param_info)
+                         { return std::string(param_info.param.name); });
+
+// AC-10、AC-17: 飛ばした欠番や待たせているデータの再送と、飛ばした後に遅れて届いた本物を、どれも通知しないことの確認
+// [サブ手順参照 名前=unicastRawGroupTest.SetUp]
+TEST_F(unicastRawGroupTest, ac10_ac17_replayedAndLatePacketsAreDroppedAroundGap)
+{
+    // Arrange
+    uint16_t port = allocPort();
+    potr_global_config g = makeGlobal(1000, 20000, 200);
+    potr_member_def members[2] = {};
+    members[0].member_id = 1U;
+    members[0].addr[0] = "127.0.0.1";
+    members[1].member_id = 2U;
+    members[1].addr[0] = "127.0.0.2";
+    potr_service_def s = makeBaseGroupService(port, members, 2U);
+    s.auth = POTR_AUTH_PSK;
+    s.encrypt_enabled = 1;
+    std::memset(s.encrypt_key, 0x5A, sizeof(s.encrypt_key));
+    // [状態] - 固定局 2 件で、欠番を待つ時間が 200 ミリ秒の、事前共有鍵方式のサービス定義を用意する。
+    potr_context *ha = nullptr;
+    // [状態] - member_id 1 のサービスを開き、ha に保持する。
+    // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    RawUdpSender b;
+    // [状態] - member_id 2 の送信側 b を用意する。
+    // [状態確認] - b.open() の戻り値が true であること。
+    ASSERT_TRUE(b.open("127.0.0.2", port));
+    std::vector<std::vector<uint8_t>> packets;
+    for (uint32_t seq = 0U; seq < 4U; seq++)
+    {
+        std::vector<uint8_t> elem = buildPlainDataPayload("m" + std::to_string(seq));
+        packets.push_back(buildPskPacket(s.encrypt_key, kServiceId, 4000, 0, 41U, seq, 0U, POTR_FLAG_DATA, 2U, 1U, 0U,
+                                         1U + static_cast<uint64_t>(seq), elem.data(), elem.size()));
+    } // [状態] - 通番 0 から 3 の、封緘済みのデータ "m0" から "m3" を用意する。
+    auto send = [&](size_t index) { b.sendTo("127.0.0.1", port, packets[index].data(), packets[index].size()); };
+
+    // Pre-Assert
+
+    // Act
+    send(0U);
+    send(2U); // [手順] - "m1" を失わせて、"m0" と "m2" を送信する。
+    send(2U); // [手順] - 待たせている "m2" のパケットを、そのまま再送する。
+    // [手順] - 待たせていた "m2" が通知されるまで待機する。
+    // [確認_正常系] - "m2" を待つ logs[0].waitForData() の戻り値が true であること。
+    ASSERT_TRUE(logs[0].waitForData("m2"));
+    send(1U); // [手順] - 飛ばした後に、届かなかった "m1" の本物を送信する。
+    send(1U); // [手順] - 同じ "m1" を、そのまま再送する。
+    send(3U); // [手順] - 続きの "m3" を送信する。
+
+    // Assert
+    // [確認_正常系] - "m3" を待つ logs[0].waitForData() の戻り値が true であること。
+    EXPECT_TRUE(logs[0].waitForData("m3"));
+    // [確認_正常系] - 通知の列が、欠落の位置の切断と接続を 1 回だけ含み、再送と遅れたデータを含まないこと。
+    EXPECT_EQ("C m0 D C m2 m3", logs[0].sequence());
+
+    // [確認_正常系] - ha を指定した potr_service_close() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, potr_service_close(ha));
+}
+// [サブ手順参照 名前=unicastRawGroupTest.TearDown]
+
+// AC-11: 欠番を飛ばした後に受信がない範囲の端局を監視の期限で解放し、別の端局が枠を使えることの確認
 // [サブ手順参照 名前=unicastRawGroupTest.SetUp]
 TEST_F(unicastRawGroupTest, ac11_silentRangePeerAfterGapIsReleased)
 {
@@ -2059,8 +2401,8 @@ TEST_F(unicastRawGroupTest, ac11_silentRangePeerAfterGapIsReleased)
     EXPECT_EQ(POTR_ERR_NOT_FOUND, find_ret); // [確認_正常系] - find_ret が POTR_ERR_NOT_FOUND であること。
     // [確認_正常系] - "from r2" を待つ logs[0].waitForData() の戻り値が true であること。(空いた枠を別の端局が使えることの確認)
     EXPECT_TRUE(logs[0].waitForData("from r2"));
-    // [確認_正常系] - POTR_EVENT_DISCONNECTED の件数が 1 であること。(期限による解放で切断を重ねて通知しないことの確認)
-    EXPECT_EQ(1U, logs[0].countEvent(POTR_EVENT_DISCONNECTED));
+    // [確認_正常系] - 通知の列が、欠落の位置の切断と接続、待たせていた "m2"、期限切れの切断、r2 の接続の順であること。
+    EXPECT_EQ("C m0 D C m2 D C from r2", logs[0].sequence());
 
     // [確認_正常系] - ha を指定した potr_service_close() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_service_close(ha));
@@ -2107,6 +2449,54 @@ TEST_F(unicastRawGroupTest, ac11_finWaitsForReorderedLastData)
     EXPECT_TRUE(logs[0].waitForEvent(POTR_EVENT_DISCONNECTED, 1U, 5000));
     // [確認_正常系] - 切断の通知の時点で通知済みのデータが "first"、"last" の 2 件であること。
     EXPECT_EQ(std::vector<std::string>({"first", "last"}), logs[0].dataPayloads());
+
+    // [確認_正常系] - ha を指定した potr_service_close() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, potr_service_close(ha));
+}
+// [サブ手順参照 名前=unicastRawGroupTest.TearDown]
+
+// AC-10: 最後のデータが届かないまま FIN が届いたら、監視の期限を待たず、末尾の欠落を通知してから切断することの確認
+// [サブ手順参照 名前=unicastRawGroupTest.SetUp]
+TEST_F(unicastRawGroupTest, ac10_finAfterLostLastDataNotifiesLossThenDisconnect)
+{
+    // Arrange
+    uint16_t port = allocPort();
+    potr_global_config g = makeGlobal(1000, 60000, 50);
+    potr_member_def members[2] = {};
+    members[0].member_id = 1U;
+    members[0].addr[0] = "127.0.0.1";
+    members[1].member_id = 2U;
+    members[1].addr[0] = "127.0.0.128/25";
+    // [状態] - 監視の期限が 60 秒、欠番を待つ時間が 50 ミリ秒の、範囲の端局を持つサービス定義を用意する。
+    potr_service_def s = makeBaseGroupService(port, members, 2U);
+    potr_context *ha = nullptr;
+    // [状態] - member_id 1 のサービスを開き、ha に保持する。
+    // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    RawUdpSender r;
+    // [状態] - member_id 2 の端局 r を用意する。
+    // [状態確認] - r.open() の戻り値が true であること。
+    ASSERT_TRUE(r.open("127.0.0.129", port));
+
+    // Pre-Assert
+
+    // Act
+    for (uint32_t seq : {0U, 2U})
+    {
+        std::vector<uint8_t> pkt = buildPlainPacket(2U, 1000, 10U, seq, 0U, POTR_FLAG_DATA,
+                                                    1U + static_cast<uint64_t>(seq), "m" + std::to_string(seq));
+        r.sendTo("127.0.0.1", port, pkt.data(), pkt.size());
+    } // [手順] - 通番 1 を失わせて、"m0" と "m2" を送信する。
+    std::vector<uint8_t> fin =
+        buildPlainPacket(2U, 1000, 10U, 0U, 4U, POTR_FLAG_FIN | POTR_FLAG_FIN_TARGET_VALID, 5U, "");
+    // [手順] - 最後の通番 3 も失わせて、目標通番 4 の FIN を送信する。
+    r.sendTo("127.0.0.1", port, fin.data(), fin.size());
+
+    // Assert
+    // [確認_正常系] - POTR_EVENT_DISCONNECTED を 3 件待つ logs[0].waitForEvent() の戻り値が true であること。(監視の期限より前に終えることの確認)
+    EXPECT_TRUE(logs[0].waitForEvent(POTR_EVENT_DISCONNECTED, 3U, 10000));
+    // [確認_正常系] - 通知の列が、2 か所の欠落の切断と接続の後に、相手の終了の切断を通知した形であること。
+    EXPECT_EQ("C m0 D C m2 D C D", logs[0].sequence());
 
     // [確認_正常系] - ha を指定した potr_service_close() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_service_close(ha));
@@ -2255,19 +2645,8 @@ TEST_P(unicastRawGroupLostFragmentTest, notifiesOnlyCompleteMessages)
     // Assert
     // [確認_正常系] - "ABCD" を待つ logs[0].waitForData() の戻り値が true であること。
     EXPECT_TRUE(logs[0].waitForData("ABCD"));
-    std::vector<std::string> payloads = logs[0].dataPayloads();
-    std::vector<std::string> expected = {"first", "whole", "ABCD"};
-    if (param.lost_index < 2U)
-    {
-        expected.insert(expected.begin() + 1, "next");
-    }
-    else
-    {
-        // "next" の受信で欠番が分かる場合は、"next" の通知の有無を問わない。
-        payloads.erase(std::remove(payloads.begin(), payloads.end(), "next"), payloads.end());
-    }
-    // [確認_正常系] - payloads が expected と一致すること。(断片だけの通知がなく、後続のメッセージをすべて通知したことの確認)
-    EXPECT_EQ(expected, payloads);
+    // [確認_正常系] - 通知の列が、欠落の位置の切断と接続の後に、後続のメッセージをすべて渡した形であること。(断片だけの通知がないことの確認)
+    EXPECT_EQ("C first D C next whole ABCD", logs[0].sequence());
 
     // [確認_正常系] - ha を指定した potr_service_close() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_service_close(ha));

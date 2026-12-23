@@ -13,16 +13,13 @@ TEST(threadRecvWindowTest, arithmetic_failure_clears_pending_and_handles_gap_imm
     // Arrange
     NiceMock<Mock_cplat> mock;
     potr_context ctx = {};
-    ctx.global.reorder_timeout.control = POTR_TIME_CONTROL_VALUE;
-    ctx.global.reorder_timeout.value = cplat_timespan{0, 100000000};
+    ctx.reorder_wait = cplat_timespan{0, 100000000};
     thread_recv_slot slot = {};
     slot.ctx = &ctx;
-    int pending = 1;
-    uint32_t nack = 10;
-    cplat_monotonic_time deadline = {42, 43};
-    slot.reorder_pending = &pending;
-    slot.reorder_nack_num = &nack;
-    slot.reorder_deadline = &deadline; // [状態] - 別の欠番の待機状態を用意する。
+    ctx.recv_gap.pending = 1;
+    ctx.recv_gap.nack_num = 10U;
+    ctx.recv_gap.deadline = cplat_monotonic_time{42, 43};
+    slot.recv_gap = &ctx.recv_gap; // [状態] - 別の欠番の待機状態を用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - cplat_monotonic_time_now() が 1 回呼び出されること。
@@ -37,12 +34,8 @@ TEST(threadRecvWindowTest, arithmetic_failure_clears_pending_and_handles_gap_imm
     int actual = test_reorder_gap_ready(&slot, 11); // [手順] - 欠番が変わった際の期限計算失敗を処理する。
 
     // Assert
-    EXPECT_EQ(1, actual);  // [確認_異常系] - 即時処理を指示すること。
-    EXPECT_EQ(0, pending); // [確認_異常系] - 待機を解除すること。
-    // [確認_異常系] - deadline.tv_sec が 42 であること。(既存の期限を変更しないことの確認)
-    EXPECT_EQ(42, deadline.tv_sec);
-    // [確認_異常系] - deadline.tv_nsec が 43 であること。(既存の期限を変更しないことの確認)
-    EXPECT_EQ(43, deadline.tv_nsec);
+    EXPECT_EQ(1, actual);               // [確認_異常系] - 即時処理を指示すること。
+    EXPECT_EQ(0, ctx.recv_gap.pending); // [確認_異常系] - 待機を解除すること。
 }
 
 // NACK 重複抑制リング バッファーが POTR_NACK_DEDUP_SLOTS 件の ack_num を保持することの確認

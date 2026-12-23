@@ -20,14 +20,16 @@
 #include "thread_recv_slot.h"
 
 /**
- *  @brief          外側パケットを受信ウィンドウへ投入し、欠番なら再送要求し、整列済みデータを配信します。
+ *  @brief          外側パケットを受信ウィンドウへ投入し、欠番を処理し、整列済みデータを配信します。
  *  @param[in,out]  slot            構成済みの受信状態ビュー。NULL は許可しません。
  *  @param[in]      pkt             投入する DATA または PING の外側パケット。NULL は許可しません。
- *  @param[in]      path_idx        受信した経路番号。片方向 DATA のヘルス チェック状態の更新に使います。
+ *  @param[in]      path_idx        受信した経路番号。片方向 DATA のヘルス チェック状態の更新と、RAW の到着経路の印に使います。
  *  @return         双方向 UDP の経路受信状態が変化した場合は 1、それ以外は 0 を返します。
- *  @note           再送と順序整列の入口です。NACK 送出、RAW リセット、ウィンドウ取り出しを内部で完結します。
+ *  @note           再送と順序整列の入口です。NACK 送出、RAW の欠番を飛ばす処理、ウィンドウ取り出しを内部で完結します。
  *                  呼び出し側は同一スロットへの並行更新を避けてください。
  *                  RAW は、受信ウィンドウより前の通番を、複製または遅れて届いたパケットとして捨てます。
+ *                  RAW の欠番は、待つ時間 (ctx->reorder_wait) を過ぎるか、受信ウィンドウに入らないパケットが届くと、
+ *                  その欠番だけを飛ばします。欠落の位置で切断と接続を通知し、続けて、待たせていたデータを渡します。
  *                  N:1 と GROUP では peers_mutex 保護下で呼び出してください。pending FIN の目標通番に到達すると
  *                  peer の受信ウィンドウを解放するため (N:1 と GROUP の範囲の端局では peer も解放します)、
  *                  関数からの復帰後は slot の peer 固有メンバーを参照できません。この場合の戻り値は 0 です。
@@ -66,25 +68,56 @@ int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt,
 void thread_recv_window_on_nack(thread_recv_slot *slot, const potr_packet *pkt);
 
 /**
- *  @brief          PING が示す前方通番までの欠番を走査し、NACK または RAW リセットを行います。
+ *  @brief          PING が示す前方通番までの欠番を走査し、NACK、または RAW の欠番を飛ばす処理を行います。
  *  @param[in,out]  slot            構成済みの受信状態ビュー。NULL は許可しません。
  *  @param[in]      pkt             受信した PING。NULL は許可しません。
- *  @note           ヘルス チェック状態の更新や経路イベント発行は呼び出し側が行います。
- *                  N:1 は先頭欠番だけを即時 NACK します。所有権は移動しません。
- *                  GROUP では、RAW リセットで pending FIN の目標通番に到達すると FIN を発火するため、
+ *  @param[in]      path_idx        受信した経路番号。RAW で、欠番の後に接続を通知する経路に使います。
+ *  @note           ヘルス チェック状態の更新や経路イベント発行は、呼び出し側が本関数より先に行います。
+ *                  N:1 は先頭欠番だけを NACK します。所有権は移動しません。
+ *                  GROUP では、欠番を飛ばして pending FIN の目標通番に到達すると FIN を発火するため、
  *                  関数からの復帰後は slot の peer 固有メンバーを参照できません。
  */
-void thread_recv_window_scan_ping_gap(thread_recv_slot *slot, const potr_packet *pkt);
+void thread_recv_window_scan_ping_gap(thread_recv_slot *slot, const potr_packet *pkt, int path_idx);
 
 /**
- *  @brief          リオーダー待機の期限切れを処理します。
+ *  @brief          欠番を待つ期限の経過を処理します。
  *  @param[in,out]  slot            構成済みの受信状態ビュー。NULL は許可しません。
- *  @note           待機中でなければ何もしません。N:1 はリオーダー待機を開始しないため通常は到達しません。
- *                  GROUP では peers_mutex 保護下で呼び出してください。切断を通知し、次の有効な受信の通番から
- *                  受信を再開します。pending FIN があれば、欠番による切断ではなく FIN を発火します。
- *                  発火した場合は、関数からの復帰後に slot の peer 固有メンバーを参照できません。
+ *  @note           待機中でない場合と、期限の前では何もしません。
+ *                  再送する通信種別では NACK を送ります。RAW では、欠番を飛ばして切断と接続を通知し、
+ *                  待たせていたデータを渡します。次の欠番があれば、改めて待つ期限を設定します。
+ *                  N:1 と GROUP では peers_mutex 保護下で呼び出してください。
+ *                  RAW で pending FIN の目標通番に到達すると FIN を発火するため、
+ *                  関数からの復帰後は slot の peer 固有メンバーを参照できません。
  *                  所有権は移動しません。
  */
 void thread_recv_window_check_reorder_timeout(thread_recv_slot *slot);
+
+/**
+ *  @brief          RAW で、保留した FIN の目標までに届いていないデータを、欠番と同じ時間だけ待ち始めます。
+ *  @param[in,out]  slot            FIN を保留した受信状態ビュー。NULL は許可しません。
+ *  @param[in]      path_idx        FIN を受信した経路番号。末尾の欠落の後に、接続を通知する経路に使います。
+ *  @note           RAW 以外と、FIN を保留していない場合は何もしません。
+ *                  待つ時間 (ctx->reorder_wait) を過ぎると、末尾の欠落も切断と接続で通知してから、FIN を発火します。
+ *                  監視を無効にしていても働きます。待つ時間が 0 の場合は、この呼び出しの中で発火します。
+ *                  接続を通知する前の相手では、失ったデータの位置が決まらないため、欠落は通知しません。
+ *                  N:1 と GROUP では peers_mutex 保護下で呼び出してください。FIN を発火した場合は、
+ *                  関数からの復帰後に slot の peer 固有メンバーを参照できません。
+ *                  所有権は移動しません。
+ */
+void thread_recv_window_wait_fin_target(thread_recv_slot *slot, int path_idx);
+
+/**
+ *  @brief          受信の状態を作り直す前に、待たせていた受信済みのデータを、欠番を待たずにすべて渡します。
+ *  @param[in,out]  slot            構成済みの受信状態ビュー。NULL は許可しません。
+ *  @note           RAW だけで働きます。再送する通信種別では、欠番を除いて渡すことがないため、何もしません。
+ *                  欠番ごとに、切断と接続を通知してから続くデータを渡します。失うデータを、届かなかったパケットの分だけに
+ *                  するためです。PING または FIN で分かっている末尾の欠落も、切断と接続で通知します。
+ *                  続く切断 (監視の期限切れ、FIN、新しいセッションなど) は、呼び出し側が通知します。
+ *                  pending FIN は発火しません。復帰後の欠番の待機と通知の状態は、初期状態です。
+ *                  渡すデータは、接続中の DATA として通知します。経路の期限切れを反映する前に呼び出してください。
+ *                  N:1 と GROUP では peers_mutex 保護下で、callback_mutex を保持せずに呼び出してください。
+ *                  所有権は移動しません。
+ */
+void thread_recv_window_release_held(thread_recv_slot *slot);
 
 #endif

@@ -2563,7 +2563,7 @@ TEST_F(potrFlowControlTest, tcp_first_reverse_data_keeps_unlimited_notification)
     slot.peer_session_id = &ctx.peer_session_id;
     slot.peer_session_ts = &ctx.peer_session_ts;
     slot.peer_session_known = &ctx.peer_session_known;
-    slot.reorder_pending = &ctx.reorder_pending;
+    slot.recv_gap = &ctx.recv_gap;
     slot.pending_fin = &ctx.pending_fin;
     slot.fin_target_seq = &ctx.fin_target_seq;
     slot.recv_window = &ctx.recv_window;
@@ -3278,7 +3278,7 @@ TEST_F(potrFlowControlTest, expiry_rollback_preserves_new_session_unnotified_lim
     slot.peer_session_id = &ctx.peer_session_id;
     slot.peer_session_ts = &ctx.peer_session_ts;
     slot.peer_session_known = &ctx.peer_session_known;
-    slot.reorder_pending = &ctx.reorder_pending;
+    slot.recv_gap = &ctx.recv_gap;
     slot.pending_fin = &ctx.pending_fin;
     slot.fin_target_seq = &ctx.fin_target_seq;
     slot.frag_buf_size = &ctx.frag_buf_size;

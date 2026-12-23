@@ -258,6 +258,7 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, thread_recv_sync_path_state(_)).WillByDefault(Return());
     ON_CALL(*this, thread_recv_wake_udp_interrupt_ping(_, _)).WillByDefault(Return());
     ON_CALL(*this, thread_recv_window_check_reorder_timeout(_)).WillByDefault(Return());
+    ON_CALL(*this, thread_recv_window_release_held(_)).WillByDefault(Return());
     ON_CALL(*this, thread_recv_window_on_nack(_, _)).WillByDefault(Return());
 
     ON_CALL(*this, potr_internal_trace_socket_failure_at(_, _, _, _, _)).WillByDefault(Return());
@@ -291,6 +292,7 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, potr_internal_peer_ensure_recv_state(_, _)).WillByDefault(Return(POTR_OK));
     ON_CALL(*this, potr_internal_peer_rebase_recv_window(_, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_peer_release_recv_state(_)).WillByDefault(Return());
+    ON_CALL(*this, potr_internal_recv_release_held(_, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_peer_find_group_fixed(_, _)).WillByDefault(Return(nullptr));
     ON_CALL(*this, potr_internal_peer_find_group_by_session(_, _, _, _)).WillByDefault(Return(nullptr));
     ON_CALL(*this, potr_internal_peer_find_group_range_by_learned_addr(_, _, _, _)).WillByDefault(Return(nullptr));
@@ -304,7 +306,7 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, api_group_retry_unbound_paths(_, _)).WillByDefault(Return(POTR_OK));
     ON_CALL(*this, thread_recv_update_path_health(_, _)).WillByDefault(Return(0));
     ON_CALL(*this, thread_recv_window_accept_outer(_, _, _)).WillByDefault(Return(0));
-    ON_CALL(*this, thread_recv_window_scan_ping_gap(_, _)).WillByDefault(Return());
+    ON_CALL(*this, thread_recv_window_scan_ping_gap(_, _, _)).WillByDefault(Return());
 
     TESTFW_REGISTER_MOCK_INSTANCE(_mock_porter);
 }

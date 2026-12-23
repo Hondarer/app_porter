@@ -343,6 +343,83 @@ TEST_F(certificateGroupTest, server_replaces_keys_when_same_session_completes_ag
 }
 // [サブ手順参照 名前=certificateGroupTest.TearDown]
 
+// 新しいセッションの鍵を採用する前に、callback_mutex を保持せずに、待たせていた DATA を渡し終えることの確認 (AC-10)
+// [サブ手順参照 名前=certificateGroupTest.SetUp]
+TEST_F(certificateGroupTest, held_data_is_released_before_session_is_replaced)
+{
+    // Arrange
+    UseServer();          // [サブ手順参照 名前=certificateGroupTest.UseServer]
+    EstablishPeer(0xAAU); // [サブ手順参照 名前=certificateGroupTest.EstablishPeer]
+    int callback_mutex_depth = 0;
+    int depth_at_release = -1;
+    uint32_t session_at_release = 0U;
+    // [状態] - callback_mutex の取得と解放から、保持の深さを数えて成功するように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(ctx->callback_mutex, _))
+        .WillByDefault(
+            [&](cplat_local_lock *, cplat_timespan)
+            {
+                callback_mutex_depth++;
+                return CPLAT_OK;
+            });
+    // [状態] - callback_mutex の解放で、保持の深さを 1 減らすように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(ctx->callback_mutex))
+        .WillByDefault([&](cplat_local_lock *) { callback_mutex_depth--; });
+
+    // Pre-Assert
+    InSequence sequence;
+    // [Pre-Assert確認_正常系] - 受信の状態の解放より前に、potr_internal_recv_release_held() が 1 回呼び出されること。
+    // [Pre-Assert手順] - potr_internal_recv_release_held() から、callback_mutex の保持の深さとセッションを残して戻る。
+    EXPECT_CALL(mock_porter, potr_internal_recv_release_held(_, &peers[0]))
+        .WillOnce(
+            [&](potr_context *, potr_internal_peer_context *peer)
+            {
+                depth_at_release = callback_mutex_depth;
+                session_at_release = peer->peer_session_id;
+            });
+    // [Pre-Assert確認_正常系] - potr_internal_peer_release_recv_state() が、その後に 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_peer_release_recv_state(&peers[0])).Times(1);
+
+    // Act
+    // [手順] - 識別子が大きい新しいセッション 0x56 の ClientHello と最後の flight を受信し、ハンドシェイクを完了させる。
+    (void)receiveAt(100U, clientHello(0xBBU), 0, kPeerSessionId + 1U);
+    auth_state = POTR_INTERNAL_AUTH_STATE_ESTABLISHED;
+    (void)receiveAt(200U, finalFlight(), 0, kPeerSessionId + 1U);
+
+    // Assert
+    // [確認_正常系] - 渡し終える時点で、callback_mutex を保持していないこと。(二重に取得しないことの確認)
+    EXPECT_EQ(0, depth_at_release);
+    EXPECT_EQ(kPeerSessionId,
+              session_at_release);      // [確認_正常系] - 渡し終える時点のセッションが、前の 0x55 であること。
+    EXPECT_EQ(0, callback_mutex_depth); // [確認_正常系] - 処理の後に、callback_mutex の取得と解放が釣り合うこと。
+}
+// [サブ手順参照 名前=certificateGroupTest.TearDown]
+
+// 同じセッションで鍵を確立し直した場合は、受信の状態を作り直さず、待たせていた DATA も渡さないことの確認
+// [サブ手順参照 名前=certificateGroupTest.SetUp]
+TEST_F(certificateGroupTest, held_data_is_kept_when_same_session_rekeys)
+{
+    // Arrange
+    UseServer();          // [サブ手順参照 名前=certificateGroupTest.UseServer]
+    EstablishPeer(0xAAU); // [サブ手順参照 名前=certificateGroupTest.EstablishPeer]
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_recv_release_held() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, potr_internal_recv_release_held(_, _)).Times(0);
+    // [Pre-Assert確認_正常系] - potr_internal_peer_release_recv_state() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, potr_internal_peer_release_recv_state(_)).Times(0);
+
+    // Act
+    // [手順] - 同じセッションの、別の乱数の ClientHello と最後の flight を受信し、ハンドシェイクを完了させる。
+    (void)receiveAt(5000U, clientHello(0xBBU));
+    auth_state = POTR_INTERNAL_AUTH_STATE_ESTABLISHED;
+    (void)receiveAt(5100U, finalFlight());
+
+    // Assert
+    // [確認_正常系] - 受信の鍵が、新しい鍵の 0xC1 であること。
+    EXPECT_EQ(0xC1U, peers[0].certificate.receive_key[0]);
+}
+// [サブ手順参照 名前=certificateGroupTest.TearDown]
+
 // 再起動した相手のハンドシェイクが完了した時点で、前のセッションを終えて新しいセッションへ替えることの確認
 // [サブ手順参照 名前=certificateGroupTest.SetUp]
 TEST_F(certificateGroupTest, server_replaces_session_when_newer_session_completes)

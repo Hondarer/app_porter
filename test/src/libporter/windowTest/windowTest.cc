@@ -612,3 +612,129 @@ TEST_F(windowTest, recvResetClearsSlotsAndSetsNewBase)
     EXPECT_EQ(POTR_ERR_EMPTY, actual_ret_pop);
 }
 // [サブ手順参照 名前=windowTest.TearDown]
+
+// 最も古い保持中の通番と、続けて取り出せるパケットの到着経路の印の和を返すことの確認
+// [サブ手順参照 名前=windowTest.SetUp]
+TEST_F(windowTest, recvReportsFirstHeldAndRunPathsAcrossSequenceWrap)
+{
+    // Arrange
+    uint8_t payload[1] = {0x99};
+    const uint32_t base = UINT32_MAX - 1U;
+    uint32_t held_seq = 0U;
+    // [状態] - 途中で一巡するよう、基点を UINT32_MAX - 1 とする。
+    // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&win, base, 8U, 16U));
+
+    // Pre-Assert
+
+    // Act
+    int empty_ret = potr_internal_window_recv_first_held(&win, &held_seq); // [手順] - 何も持たない状態で調べる。
+    uint8_t empty_paths = potr_internal_window_recv_run_paths(&win);
+    for (uint32_t offset : {2U, 3U, 5U})
+    {
+        potr_packet pkt = make_recv_packet(base + offset, payload, sizeof(payload));
+        // [状態確認] - potr_internal_window_recv_push() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_internal_window_recv_push(&win, &pkt));
+        potr_internal_window_recv_mark_path(&win, base + offset, static_cast<int>(offset));
+    } // [手順] - 基点から 2、3、5 番目の通番を格納し、経路 2、3、5 の印を付ける。
+    potr_internal_window_recv_mark_path(&win, base + 2U,
+                                        0); // [手順] - 2 番目の通番の複製が、経路 0 から届いたものとする。
+    potr_internal_window_recv_mark_path(&win, base + 4U, 1); // [手順] - 保持していない通番に、印を付けようとする。
+    potr_internal_window_recv_mark_path(&win, base + 2U, (int)POTR_MAX_PATH); // [手順] - 範囲外の経路番号を指定する。
+    int held_ret = potr_internal_window_recv_first_held(&win, &held_seq);
+    uint8_t gap_paths = potr_internal_window_recv_run_paths(&win);
+    potr_internal_window_recv_skip(&win, base + 2U); // [手順] - 欠番を飛ばし、基点を 2 番目の通番へ進める。
+    uint8_t run_paths = potr_internal_window_recv_run_paths(&win);
+
+    // Assert
+    EXPECT_EQ(0,
+              empty_ret); // [確認_正常系] - 何も持たない場合の potr_internal_window_recv_first_held() が 0 であること。
+    EXPECT_EQ(0U, empty_paths); // [確認_正常系] - 何も持たない場合の印の和が 0 であること。
+    EXPECT_EQ(1,
+              held_ret); // [確認_正常系] - 保持している場合の potr_internal_window_recv_first_held() が 1 であること。
+    EXPECT_EQ(base + 2U, held_seq); // [確認_正常系] - 最も古い通番が、基点から 2 番目であること。
+    EXPECT_EQ(0U, gap_paths);       // [確認_正常系] - 次に期待する通番が欠けている間は、印の和が 0 であること。
+    // [確認_正常系] - 飛ばした後の印の和が、続けて取り出せる 2 番目と 3 番目の経路 0、2、3 だけであること。
+    EXPECT_EQ((1U << 0) | (1U << 2) | (1U << 3), run_paths);
+}
+// [サブ手順参照 名前=windowTest.TearDown]
+
+// 同じ格納場所を使う 1 周前のパケットの到着経路の印が、新しいパケットに残らないことの確認
+// [サブ手順参照 名前=windowTest.SetUp]
+TEST_F(windowTest, recvForgetsPathsOfPreviousPacketInSameSlot)
+{
+    // Arrange
+    uint8_t payload[1] = {0x99};
+    potr_packet out;
+    // [状態] - 通番 2 が通番 0 と同じ格納場所を使うよう、受信ウィンドウの大きさを 2 とする。
+    // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&win, 0U, 2U, 16U));
+
+    // Pre-Assert
+
+    // Act
+    for (uint32_t seq = 0U; seq < 2U; seq++)
+    {
+        potr_packet pkt = make_recv_packet(seq, payload, sizeof(payload));
+        // [状態確認] - potr_internal_window_recv_push() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_internal_window_recv_push(&win, &pkt));
+        potr_internal_window_recv_mark_path(&win, seq, 1);
+        // [状態確認] - potr_internal_window_recv_pop() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_internal_window_recv_pop(&win, &out));
+    } // [手順] - 通番 0 と 1 を経路 1 から受け取り、取り出す。
+    potr_packet next = make_recv_packet(2U, payload, sizeof(payload));
+    int actual_ret_push = potr_internal_window_recv_push(&win, &next);
+    potr_internal_window_recv_mark_path(&win, 2U, 0); // [手順] - 通番 2 を経路 0 から受け取る。
+    uint8_t actual_paths = potr_internal_window_recv_run_paths(&win);
+
+    // Assert
+    EXPECT_EQ(POTR_OK,
+              actual_ret_push); // [確認_正常系] - potr_internal_window_recv_push() の戻り値が POTR_OK であること。
+    EXPECT_EQ(1U << 0, actual_paths); // [確認_正常系] - 印の和が、通番 2 を受け取った経路 0 だけであること。
+}
+// [サブ手順参照 名前=windowTest.TearDown]
+
+// 基点を進める処理が、先に保持しているパケットを残し、手前のパケットと印を捨てることの確認
+// [サブ手順参照 名前=windowTest.SetUp]
+TEST_F(windowTest, recvSkipKeepsLaterPackets)
+{
+    // Arrange
+    uint8_t payload[1] = {0x99};
+    potr_packet out = {};
+    // [状態] - 基点を 100、大きさを 4 とする。
+    // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&win, 100U, 4U, 16U));
+    for (uint32_t seq : {101U, 103U})
+    {
+        potr_packet pkt = make_recv_packet(seq, payload, sizeof(payload));
+        // [状態] - 通番 101 と 103 を、経路 1 の印を付けて格納しておく。
+        // [状態確認] - potr_internal_window_recv_push() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_internal_window_recv_push(&win, &pkt));
+        potr_internal_window_recv_mark_path(&win, seq, 1);
+    }
+
+    // Pre-Assert
+
+    // Act
+    potr_internal_window_recv_skip(&win, 99U); // [手順] - 基点より前の 99 を指定する。
+    uint32_t next_after_back = win.next_seq;
+    potr_internal_window_recv_skip(&win, 103U);              // [手順] - 保持している 103 まで進める。
+    int pop_ret = potr_internal_window_recv_pop(&win, &out); // [手順] - 103 を取り出す。
+    // [手順] - 飛ばした 101 と同じ位置になる通番 105 を格納する。
+    potr_packet reused = make_recv_packet(105U, payload, sizeof(payload));
+    int push_ret = potr_internal_window_recv_push(&win, &reused);
+    int skipped_has = potr_internal_window_recv_has_packet(&win, 104U);
+    potr_internal_window_recv_skip(&win, 1000U); // [手順] - 大きさより先の 1000 まで進める。
+
+    // Assert
+    EXPECT_EQ(100U, next_after_back); // [確認_正常系] - 基点より前の指定では、next_seq が 100 のままであること。
+    EXPECT_EQ(POTR_OK, pop_ret);      // [確認_正常系] - 103 を取り出せること。
+    EXPECT_EQ(103U, out.seq_num);     // [確認_正常系] - 取り出した通番が 103 であること。
+    EXPECT_EQ(POTR_OK, push_ret);     // [確認_正常系] - 進めた後の範囲の通番を格納できること。
+    EXPECT_EQ(0, skipped_has);        // [確認_正常系] - 届いていない 104 を、届いたと判定しないこと。
+    EXPECT_EQ(1000U, win.next_seq);   // [確認_正常系] - 大きさより先へ進めた後の next_seq が 1000 であること。
+    EXPECT_EQ(1000U, win.base_seq);   // [確認_正常系] - 大きさより先へ進めた後の base_seq が 1000 であること。
+    // [確認_正常系] - 大きさより先へ進めた後は、保持しているパケットがないこと。
+    EXPECT_EQ(POTR_ERR_EMPTY, potr_internal_window_recv_pop(&win, &out));
+}
+// [サブ手順参照 名前=windowTest.TearDown]

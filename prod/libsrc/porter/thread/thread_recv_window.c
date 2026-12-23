@@ -60,12 +60,20 @@ static void slot_send_packet(thread_recv_slot *slot, const potr_packet *packet, 
 static void slot_send_nack(thread_recv_slot *slot, uint32_t nack_seq);
 static void slot_send_reject(thread_recv_slot *slot, uint32_t seq_num);
 static int reorder_gap_ready(thread_recv_slot *slot, uint32_t nack_num);
-static int slot_gap_ready(thread_recv_slot *slot, uint32_t nack_num);
-static void raw_session_disconnect(thread_recv_slot *slot);
+static void warn_window_utilization(const thread_recv_slot *slot, uint32_t seq_num);
+static void raw_accept_outer(thread_recv_slot *slot, const potr_packet *pkt, int path_idx);
+static int raw_make_room(thread_recv_slot *slot, uint32_t seq_num);
+static int raw_resolve_gaps(thread_recv_slot *slot);
+static void raw_deliver_held(thread_recv_slot *slot);
+static void raw_skip_tail(thread_recv_slot *slot);
+static void raw_skip_gap(thread_recv_slot *slot, uint32_t resume_seq);
+static void raw_notify_loss(thread_recv_slot *slot, uint8_t arrival_paths);
+static void raw_note_sent_end(thread_recv_slot *slot, uint32_t sent_end_seq, int path_idx);
 static int slot_flow_overflow_disconnect(thread_recv_slot *slot);
 static int update_data_path_health(thread_recv_slot *slot, const potr_packet *pkt, int path_idx);
-static uint32_t recv_window_end_seq(const potr_internal_window *window);
 static int slot_drain_recv_window(thread_recv_slot *slot, int *state_changed);
+static void slot_deliver_run(thread_recv_slot *slot);
+static int slot_finish_reached_fin(thread_recv_slot *slot);
 static int nack_is_duplicate(thread_recv_slot *slot, uint32_t ack_num);
 static void slot_retransmit_or_reject(thread_recv_slot *slot, uint32_t ack_num);
 
@@ -75,20 +83,12 @@ int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *p
 {
     potr_context *ctx = slot->ctx;
     uint32_t nack_num;
-    uint32_t stretch;
-    int is_raw = is_raw_type(ctx->service.type);
     int push_ret;
     int state_changed = 0;
 
-    /*
-     * RAW は、受信ウィンドウより前の通番を、別の経路から届いた複製または遅れて届いたパケットとして捨てる。
-     * 受信ウィンドウより先の通番と同じく扱って基点を戻すと、配信済みの DATA を再び通知し、切断も通知するためである。
-     * 送信者の再起動と受信者の途中加入では、セッションの採用時に基点を合わせ直すため、ここでは捨てない。
-     */
-    if (is_raw && (int32_t)(pkt->seq_num - slot->recv_window->base_seq) < 0)
+    if (is_raw_type(ctx->service.type))
     {
-        /* 捨てるだけで後続の処理がないため、戻り値は明示的に破棄する。 */
-        (void)update_data_path_health(slot, pkt, path_idx);
+        raw_accept_outer(slot, pkt, path_idx);
         return 0;
     }
 
@@ -96,97 +96,41 @@ int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *p
     push_ret = potr_internal_window_recv_push(slot->recv_window, pkt);
     if (push_ret != POTR_OK)
     {
+        POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
+                   "recv[service_id=%" PRId64 "]: peer=%u seq=%u out of recv_window, dropping"
+                   " (base_seq=%u window_size=%u)",
+                   ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)pkt->seq_num,
+                   (unsigned)slot->recv_window->base_seq, (unsigned)slot->recv_window->window_size);
+
         /*
-         * RAW は再送を行わないため、ウィンドウが満杯になった時点でセッション切断として扱う。
-         * 到着した通番を基点に受信ウィンドウをリセットし、このパケットを再投入する。
+         * 受信ウィンドウより先の通番が届いた時点で、next_seq から先が欠落している。
+         * パケットを捨てたままにせず next_seq の NACK を送り、送信側に再送または REJECT 判定を促す。
          */
-        if (is_raw)
+        if (push_ret == POTR_ERR_OUT_OF_WINDOW &&
+            (int32_t)(pkt->seq_num - slot->recv_window->base_seq) >= (int32_t)slot->recv_window->window_size)
         {
-            POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
-                       "recv[service_id=%" PRId64 "]: RAW recv_window full, resetting to seq=%u",
-                       ctx->service.service_id, (unsigned)pkt->seq_num);
-            raw_session_disconnect(slot);
-            potr_internal_window_recv_reset(slot->recv_window, pkt->seq_num);
+            uint32_t next_seq = slot->recv_window->next_seq;
 
-            /* リセット直後の再投入は常に成功するはずであり、失敗時は不具合としてログに記録して戻る。 */
-            if (potr_internal_window_recv_push(slot->recv_window, pkt) != POTR_OK)
+            if (reorder_gap_ready(slot, next_seq) != 0)
             {
-                POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
-                           "recv[service_id=%" PRId64 "]: RAW window re-push failed seq=%u (bug)",
-                           ctx->service.service_id, (unsigned)pkt->seq_num);
-                return 0;
+                POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
+                           "recv[service_id=%" PRId64 "]: peer=%u NACK seq=%u (out of window)", ctx->service.service_id,
+                           (unsigned)slot->peer_id, (unsigned)next_seq);
+                slot_send_nack(slot, next_seq);
             }
         }
-        else
-        {
-            POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
-                       "recv[service_id=%" PRId64 "]: peer=%u seq=%u out of recv_window, dropping"
-                       " (base_seq=%u window_size=%u)",
-                       ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)pkt->seq_num,
-                       (unsigned)slot->recv_window->base_seq, (unsigned)slot->recv_window->window_size);
 
-            /*
-             * 受信ウィンドウより先の通番が届いた時点で、next_seq から先が欠落している。
-             * パケットを捨てたままにせず next_seq の NACK を送り、送信側に再送または REJECT 判定を促す。
-             */
-            if (push_ret == POTR_ERR_OUT_OF_WINDOW &&
-                (int32_t)(pkt->seq_num - slot->recv_window->base_seq) >= (int32_t)slot->recv_window->window_size)
-            {
-                uint32_t next_seq = slot->recv_window->next_seq;
-
-                if (slot_gap_ready(slot, next_seq) != 0)
-                {
-                    POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
-                               "recv[service_id=%" PRId64 "]: peer=%u NACK seq=%u (out of window)",
-                               ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)next_seq);
-                    slot_send_nack(slot, next_seq);
-                }
-            }
-
-            return 0;
-        }
+        return 0;
     }
 
-    /*
-     * 使用率が 80 [%] 以上なら警告する。
-     * stretch は base_seq から到着した通番までの幅であり、浮動小数点演算を避けて、
-     * 分母と分子をそれぞれ掛けて比較する。
-     */
-    stretch = (uint32_t)(pkt->seq_num - slot->recv_window->base_seq) + 1U;
-    if (stretch * NACK_STRETCH_WARN_DEN >= (uint32_t)slot->recv_window->window_size * NACK_STRETCH_WARN_NUM)
-    {
-        POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
-                   "recv[service_id=%" PRId64 "]: peer=%u recv_window utilization high (%u/%u >= 80%%)"
-                   " seq=%u base_seq=%u",
-                   ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)stretch,
-                   (unsigned)slot->recv_window->window_size, (unsigned)pkt->seq_num,
-                   (unsigned)slot->recv_window->base_seq);
-    }
+    warn_window_utilization(slot, pkt->seq_num);
 
-    /*
-     * 欠番の有無を判定し、欠番が解消していればリオーダー待機を解除する。
-     * RAW は NACK を送らず、待機期限を超えた欠番を切断として扱い、到着した通番でウィンドウをリセットする。
-     */
+    /* 欠番の有無を判定し、欠番が解消していれば待機を解除する。待機期限を超えた欠番は再送を要求する。 */
     if (potr_internal_window_recv_needs_nack(slot->recv_window, &nack_num) == 0)
     {
-        *slot->reorder_pending = 0;
+        slot->recv_gap->pending = 0;
     }
-    else if (is_raw)
-    {
-        if (reorder_gap_ready(slot, nack_num) != 0)
-        {
-            raw_session_disconnect(slot);
-            potr_internal_window_recv_reset(slot->recv_window, pkt->seq_num);
-
-            if (potr_internal_window_recv_push(slot->recv_window, pkt) != POTR_OK)
-            {
-                POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "recv[service_id=%" PRId64 "]: RAW gap re-push failed seq=%u (bug)",
-                           ctx->service.service_id, (unsigned)pkt->seq_num);
-                return 0;
-            }
-        }
-    }
-    else if (slot_gap_ready(slot, nack_num) != 0)
+    else if (reorder_gap_ready(slot, nack_num) != 0)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "recv[service_id=%" PRId64 "]: peer=%u NACK seq=%u",
                    ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)nack_num);
@@ -230,9 +174,9 @@ int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *p
      */
     if (potr_internal_window_recv_needs_nack(slot->recv_window, &nack_num) == 0)
     {
-        *slot->reorder_pending = 0;
+        slot->recv_gap->pending = 0;
     }
-    else if (!is_raw && slot_gap_ready(slot, nack_num) != 0)
+    else if (reorder_gap_ready(slot, nack_num) != 0)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "recv[service_id=%" PRId64 "]: peer=%u NACK seq=%u (post-drain)",
                    ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)nack_num);
@@ -333,7 +277,7 @@ int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt,
     *slot->frag_buf_size = 0U;
     *slot->frag_count = 0U;
     *slot->frag_compressed = 0;
-    *slot->reorder_pending = 0;
+    potr_internal_recv_gap_clear(slot->recv_gap);
     *slot->peer_session_known = 0;
 
     if (state_changed != 0 && is_bidirectional_udp_type(ctx->service.type))
@@ -368,7 +312,7 @@ void thread_recv_window_on_nack(thread_recv_slot *slot, const potr_packet *pkt)
 
 /* Doxygen コメントは、宣言に記載 */
 
-void thread_recv_window_scan_ping_gap(thread_recv_slot *slot, const potr_packet *pkt)
+void thread_recv_window_scan_ping_gap(thread_recv_slot *slot, const potr_packet *pkt, int path_idx)
 {
     potr_context *ctx = slot->ctx;
     uint32_t next_seq = slot->recv_window->next_seq;
@@ -377,61 +321,32 @@ void thread_recv_window_scan_ping_gap(thread_recv_slot *slot, const potr_packet 
      * PING の seq_num は、送信側が次に割り当てる DATA の通番を示す。
      * 受信側の next_seq がそれより前にあれば、その間の DATA が届いていない。
      */
-    if (slot->peer != NULL)
+    if (is_raw_type(ctx->service.type))
     {
-        if (is_group_type(ctx->service.type) && is_raw_type(ctx->service.type))
+        /*
+         * 通番が next_seq 以前の PING は、待機中の欠番より前に送られ、遅れて届いたものであり、
+         * 欠番が埋まったことを示さないため、待機を取り消さない。
+         */
+        if ((int32_t)(pkt->seq_num - next_seq) > 0)
         {
-            /*
-             * 通番が next_seq 以前の PING は、待機中の欠番より前に送られ、遅れて届いたものであり、
-             * 欠番が埋まったことを示さないため、待機を取り消さない。欠番が埋まれば、DATA の受け付けが待機を解除する。
-             */
-            if ((int32_t)(pkt->seq_num - next_seq) <= 0)
-            {
-                return;
-            }
+            raw_note_sent_end(slot, pkt->seq_num, path_idx);
 
-            if (reorder_gap_ready(slot, next_seq) != 0)
-            {
-                uint32_t fin_target_seq = 0U;
-
-                raw_session_disconnect(slot);
-                potr_internal_window_recv_reset(slot->recv_window, pkt->seq_num);
-
-                if (thread_recv_fin_pending_reached(slot, &fin_target_seq) != 0)
-                {
-                    thread_recv_fin_fire(slot, fin_target_seq);
-                }
-            }
-
-            return;
-        }
-
-        if (pkt->seq_num != next_seq &&
-            potr_internal_seqnum_in_window(pkt->seq_num, next_seq + 1U, slot->recv_window->window_size) != 0)
-        {
-            if (slot_gap_ready(slot, next_seq) != 0)
-            {
-                slot_send_nack(slot, next_seq);
-            }
+            /* この後に slot を参照する処理がないため、戻り値は明示的に破棄する。 */
+            (void)raw_resolve_gaps(slot);
         }
 
         return;
     }
 
-    if (is_raw_type(ctx->service.type))
+    if (slot->peer != NULL)
     {
         if (pkt->seq_num != next_seq &&
             potr_internal_seqnum_in_window(pkt->seq_num, next_seq + 1U, slot->recv_window->window_size) != 0)
         {
             if (reorder_gap_ready(slot, next_seq) != 0)
             {
-                raw_session_disconnect(slot);
-                potr_internal_window_recv_reset(slot->recv_window, pkt->seq_num);
+                slot_send_nack(slot, next_seq);
             }
-        }
-        else
-        {
-            *slot->reorder_pending = 0;
         }
 
         return;
@@ -444,7 +359,7 @@ void thread_recv_window_scan_ping_gap(thread_recv_slot *slot, const potr_packet 
      */
     if (pkt->seq_num == next_seq)
     {
-        *slot->reorder_pending = 0;
+        slot->recv_gap->pending = 0;
         return;
     }
 
@@ -479,7 +394,7 @@ void thread_recv_window_scan_ping_gap(thread_recv_slot *slot, const potr_packet 
         /* 打ち切らずに最後まで走査した場合は、待機中の欠番が残っていない。 */
         if (scan_seq == pkt->seq_num)
         {
-            *slot->reorder_pending = 0;
+            slot->recv_gap->pending = 0;
         }
     }
 }
@@ -488,63 +403,72 @@ void thread_recv_window_scan_ping_gap(thread_recv_slot *slot, const potr_packet 
 
 void thread_recv_window_check_reorder_timeout(thread_recv_slot *slot)
 {
-    potr_context *ctx = slot->ctx;
+    uint32_t nack_num = slot->recv_gap->nack_num;
 
-    if (*slot->reorder_pending == 0)
+    if (slot->recv_gap->pending == 0)
     {
         return;
     }
 
-    if (reorder_gap_ready(slot, *slot->reorder_nack_num) == 0)
+    if (is_raw_type(slot->ctx->service.type))
+    {
+        /* この後に slot を参照する処理がないため、戻り値は明示的に破棄する。 */
+        (void)raw_resolve_gaps(slot);
+        return;
+    }
+
+    if (reorder_gap_ready(slot, nack_num) == 0)
     {
         return;
     }
 
-    if (is_raw_type(ctx->service.type) && slot->peer != NULL)
-    {
-        potr_internal_peer_context *peer = slot->peer;
+    POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "recv[service_id=%" PRId64 "]: peer=%u NACK seq=%u (reorder timeout)",
+               slot->ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)nack_num);
+    slot_send_nack(slot, nack_num);
+}
 
-        /* 保留中の FIN は、待っていた DATA が届かないと分かったため、欠番による切断ではなく FIN として終える。 */
-        if (*slot->pending_fin != 0)
+/* Doxygen コメントは、宣言に記載 */
+
+void thread_recv_window_wait_fin_target(thread_recv_slot *slot, int path_idx)
+{
+    if (!is_raw_type(slot->ctx->service.type) || *slot->pending_fin == 0)
+    {
+        return;
+    }
+
+    raw_note_sent_end(slot, *slot->fin_target_seq, path_idx);
+
+    /* この後に slot を参照する処理がないため、戻り値は明示的に破棄する。 */
+    (void)raw_resolve_gaps(slot);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void thread_recv_window_release_held(thread_recv_slot *slot)
+{
+    uint32_t held_seq = 0U;
+
+    if (!is_raw_type(slot->ctx->service.type))
+    {
+        return;
+    }
+
+    while (potr_internal_window_recv_first_held(slot->recv_window, &held_seq) != 0)
+    {
+        if (held_seq != slot->recv_window->next_seq)
         {
-            thread_recv_fin_fire(slot, *slot->fin_target_seq);
-            return;
+            raw_skip_gap(slot, held_seq);
         }
 
-        raw_session_disconnect(slot);
-
-        /*
-         * GROUP の相手は、既知のセッションと再送攻撃の検出の窓を残す。
-         * 基点は、待機中の DATA を含めて受け取りを終えた通番の次へ進める。次の有効な受信がそれより先の通番なら、
-         * その通番を基点にするため、すでに切断を通知した欠番を理由に再び切断しない。
-         */
-        potr_internal_window_recv_reset(slot->recv_window, recv_window_end_seq(slot->recv_window));
-        peer->recv_rebase = POTR_INTERNAL_RECV_REBASE_FORWARD;
-        return;
+        raw_deliver_held(slot);
     }
 
-    /*
-     * RAW は待機期限を超えた欠番を切断として扱う。タイムアウト時点では新しい基点通番にする受信パケットがないため、
-     * peer_session_known を 0 (未知) に戻し、次に到着したパケットからセッションを再開する。
-     */
-    if (is_raw_type(ctx->service.type))
+    if (slot->recv_gap->has_sent_end != 0 && (int32_t)(slot->recv_gap->sent_end_seq - slot->recv_window->next_seq) > 0)
     {
-        raw_session_disconnect(slot);
-        *slot->peer_session_known = 0;
-        potr_internal_optional_monotonic_time_clear(slot->last_recv_at);
+        raw_skip_tail(slot);
+    }
 
-        /*
-         * サービスまたはピアを作る時点で同じ window_size と max_payload で確保したウィンドウの状態をリセットするだけで
-         * 再確保が起きないため、戻り値は明示的に破棄する。
-         */
-        (void)potr_internal_window_init(slot->recv_window, 0, ctx->global.window_size, ctx->global.max_payload);
-    }
-    else
-    {
-        POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "recv[service_id=%" PRId64 "]: NACK seq=%u (reorder timeout)",
-                   ctx->service.service_id, (unsigned)*slot->reorder_nack_num);
-        slot_send_nack(slot, *slot->reorder_nack_num);
-    }
+    potr_internal_recv_gap_clear(slot->recv_gap);
 }
 
 static void fill_own_session_hdr(const thread_recv_slot *slot, potr_internal_packet_session_hdr *shdr)
@@ -685,33 +609,43 @@ static void slot_send_reject(thread_recv_slot *slot, uint32_t seq_num)
     slot_send_packet(slot, &reject_pkt, 0);
 }
 
+/*
+ * 欠番の処理 (NACK の送信、または RAW で飛ばす処理) に進んでよいかを返す。進んでよい場合は 1、待つ間は 0 を返す。
+ * 初めて見つけた欠番では、待つ期限を決めて 0 を返す。待たない設定では常に 1 を返す。
+ */
 static int reorder_gap_ready(thread_recv_slot *slot, uint32_t nack_num)
 {
     potr_context *ctx = slot->ctx;
+    potr_internal_recv_gap *gap = slot->recv_gap;
     cplat_monotonic_time now;
-    cplat_timespan wait = ctx->global.reorder_timeout.value;
+    cplat_timespan wait = ctx->reorder_wait;
+    int order = 0;
 
-    if (ctx->global.reorder_timeout.control != POTR_TIME_CONTROL_VALUE || cplat_timespan_is_zero(wait))
+    if (cplat_timespan_is_zero(wait))
     {
+        gap->pending = 0;
         return 1; /* 待機しない設定では、欠番を検出した時点で処理する */
+    }
+
+    if (cplat_monotonic_time_now(&now) != CPLAT_OK)
+    {
+        cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
+        potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
+        return 0;
     }
 
     /*
      * 欠番の初回検出時、または待機中と異なる欠番に変わった時点では、待機期限を設定して 0 (待機継続) を返す。
-     * 期限前に欠番が埋まれば、呼び出し側が reorder_pending を解除する。
+     * 期限前に欠番が埋まれば、呼び出し側が待機を解除する。
      */
-    if (!*slot->reorder_pending || *slot->reorder_nack_num != nack_num)
+    if (gap->pending == 0 || gap->nack_num != nack_num)
     {
-        if (cplat_monotonic_time_now(&now) != CPLAT_OK)
-        {
-            cplat_atomic_store_i32(&slot->ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
-            potr_internal_send_queue_abort(&slot->ctx->send_queue, POTR_ERR_IO);
-            return 0;
-        }
+        gap->pending = 0;
 
         /*
          * マルチキャストとブロードキャストでは、複数の受信者が同じ欠番をほぼ同時に検出しやすい。
          * 送信者への NACK 集中 (NACK implosion) を抑えるため、取得済みの現在時刻のナノ秒部をジッターとして加算する。
+         * RAW の multicast_raw と broadcast_raw は、NACK を送らないため対象に含まれない。
          */
         if (type_uses_shared_destination(ctx->service.type))
         {
@@ -723,7 +657,6 @@ static int reorder_gap_ready(thread_recv_slot *slot, uint32_t nack_num)
                 cplat_timespan_from_nanoseconds(now.tv_nsec % interval_ns, &jitter) != CPLAT_OK ||
                 cplat_timespan_add(&wait, &jitter, &adjusted) != CPLAT_OK)
             {
-                *slot->reorder_pending = 0;
                 POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "recv: cannot calculate reorder jitter");
                 return 1;
             }
@@ -731,59 +664,256 @@ static int reorder_gap_ready(thread_recv_slot *slot, uint32_t nack_num)
             wait = adjusted;
         }
 
-        if (cplat_monotonic_time_add_timespan(&now, &wait, slot->reorder_deadline) != CPLAT_OK)
+        if (cplat_monotonic_time_add_timespan(&now, &wait, &gap->deadline) != CPLAT_OK)
         {
-            *slot->reorder_pending = 0;
             POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "recv: cannot calculate reorder deadline");
             return 1;
         }
 
-        *slot->reorder_pending = 1;
-        *slot->reorder_nack_num = nack_num;
+        gap->pending = 1;
+        gap->nack_num = nack_num;
         return 0;
     }
 
-    if (cplat_monotonic_time_now(&now) != CPLAT_OK)
+    if (cplat_monotonic_time_compare(&now, &gap->deadline, &order) != CPLAT_OK || order < 0)
     {
-        cplat_atomic_store_i32(&slot->ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
-        potr_internal_send_queue_abort(&slot->ctx->send_queue, POTR_ERR_IO);
         return 0;
     }
 
-    {
-        int order = 0;
-        if (cplat_monotonic_time_compare(&now, slot->reorder_deadline, &order) != CPLAT_OK || order < 0)
-        {
-            return 0;
-        }
-    }
-
-    *slot->reorder_pending = 0;
+    gap->pending = 0;
 
     return 1;
 }
 
 /*
- * N:1 は現状リオーダー待機を持たないため常に 1 (即時処理) を返す。
- * 真偽値を返す述語のため共通結果コードの適用対象外とする。
+ * 受信ウィンドウの使用率が 80 [%] 以上なら警告する。
+ * stretch は base_seq から到着した通番までの幅であり、浮動小数点演算を避けて、
+ * 分母と分子をそれぞれ掛けて比較する。
  */
-static int slot_gap_ready(thread_recv_slot *slot, uint32_t nack_num)
+static void warn_window_utilization(const thread_recv_slot *slot, uint32_t seq_num)
 {
-    if (slot->peer != NULL)
-    {
-        return 1;
-    }
+    uint32_t stretch = (uint32_t)(seq_num - slot->recv_window->base_seq) + 1U;
 
-    return reorder_gap_ready(slot, nack_num);
+    if (stretch * NACK_STRETCH_WARN_DEN >= (uint32_t)slot->recv_window->window_size * NACK_STRETCH_WARN_NUM)
+    {
+        POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                   "recv[service_id=%" PRId64 "]: peer=%u recv_window utilization high (%u/%u >= 80%%)"
+                   " seq=%u base_seq=%u",
+                   slot->ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)stretch,
+                   (unsigned)slot->recv_window->window_size, (unsigned)seq_num, (unsigned)slot->recv_window->base_seq);
+    }
 }
 
 /*
- * RAW の欠番や満杯によるセッション切断時に、経路の疎通状態を未定義へ戻して切断を通知する。
- * 切断前の未完了フラグメントがリセット後のデータと混ざらないよう、あわせて破棄する。
+ * RAW の DATA を受け付け、渡せるデータを順に渡す。
+ * 再送しないため、欠番は待つ時間だけ待ち、届かなければその欠番だけを飛ばす。
  */
-static void raw_session_disconnect(thread_recv_slot *slot)
+static void raw_accept_outer(thread_recv_slot *slot, const potr_packet *pkt, int path_idx)
 {
-    /* 結果は失敗ではなく経路の状態が変わったかを表し、この経路では割り込みの PING を送らないため、戻り値は明示的に破棄する。 */
+    /*
+     * 受信ウィンドウより前の通番は、別の経路から届いた複製か、飛ばした後に遅れて届いたパケットとして捨てる。
+     * 基点を戻すと、渡し終えた DATA を再び通知するためである。
+     * 送信者の再起動と受信者の途中加入では、セッションの採用時に基点を合わせ直すため、ここでは捨てない。
+     */
+    if ((int32_t)(pkt->seq_num - slot->recv_window->base_seq) < 0)
+    {
+        /* 捨てるだけで後続の処理がないため、戻り値は明示的に破棄する。 */
+        (void)update_data_path_health(slot, pkt, path_idx);
+        return;
+    }
+
+    if (raw_make_room(slot, pkt->seq_num) == 0)
+    {
+        return;
+    }
+
+    if (potr_internal_window_recv_push(slot->recv_window, pkt) != POTR_OK)
+    {
+        POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "recv[service_id=%" PRId64 "]: RAW push failed seq=%u (bug)",
+                   slot->ctx->service.service_id, (unsigned)pkt->seq_num);
+        return;
+    }
+
+    potr_internal_window_recv_mark_path(slot->recv_window, pkt->seq_num, path_idx);
+    warn_window_utilization(slot, pkt->seq_num);
+
+    /* RAW はすべて有効な DATA の受信を経路の生存として扱う種別のため、戻り値は明示的に破棄する。 */
+    (void)update_data_path_health(slot, pkt, path_idx);
+
+    /* この後に slot を参照する処理がないため、戻り値は明示的に破棄する。 */
+    (void)raw_resolve_gaps(slot);
+}
+
+/*
+ * RAW で、seq_num が受信ウィンドウに入るまで、待つ期限によらず、古い欠番から順に飛ばす。
+ * 保留中の FIN の発火で peer を終えた場合は 0、それ以外は 1 を返す。
+ */
+static int raw_make_room(thread_recv_slot *slot, uint32_t seq_num)
+{
+    potr_internal_window *window = slot->recv_window;
+
+    while ((uint32_t)(seq_num - window->next_seq) >= (uint32_t)window->window_size)
+    {
+        uint32_t limit_seq = seq_num - (uint32_t)window->window_size + 1U;
+        uint32_t held_seq = 0U;
+
+        if (potr_internal_window_recv_first_held(window, &held_seq) != 0 && (int32_t)(held_seq - limit_seq) <= 0)
+        {
+            raw_skip_gap(slot, held_seq);
+            raw_deliver_held(slot);
+
+            if (slot_finish_reached_fin(slot) == 0)
+            {
+                return 0;
+            }
+        }
+        else
+        {
+            raw_skip_gap(slot, limit_seq);
+
+            /* 続く通番も同じ欠落であるため、待つ期限を延ばさない。延ばすと、受信が続く間、期限が来なくなる。 */
+            slot->recv_gap->nack_num = limit_seq;
+        }
+    }
+
+    return 1;
+}
+
+/*
+ * RAW で、渡せるデータを順に渡し、待つ期限を過ぎた欠番を飛ばす。残った欠番には、待つ期限を設定する。
+ * 欠番は、先の通番の DATA が届いているか、PING または保留中の FIN が示した送信済みの終わりが先にある場合に見つかる。
+ * 保留中の FIN の発火で peer を終えた場合は 0、それ以外は 1 を返す。
+ */
+static int raw_resolve_gaps(thread_recv_slot *slot)
+{
+    potr_internal_recv_gap *gap = slot->recv_gap;
+
+    for (;;)
+    {
+        uint32_t next_seq;
+        uint32_t held_seq = 0U;
+
+        raw_deliver_held(slot);
+
+        if (slot_finish_reached_fin(slot) == 0)
+        {
+            return 0;
+        }
+
+        next_seq = slot->recv_window->next_seq;
+
+        if (gap->has_sent_end != 0 && (int32_t)(gap->sent_end_seq - next_seq) <= 0)
+        {
+            /* 追い付いた終わりを残すと、通番の一巡で、先の通番と取り違える。 */
+            gap->has_sent_end = 0;
+        }
+
+        if (potr_internal_window_recv_first_held(slot->recv_window, &held_seq) != 0)
+        {
+            if (reorder_gap_ready(slot, next_seq) == 0)
+            {
+                return 1;
+            }
+
+            raw_skip_gap(slot, held_seq);
+        }
+        else if (gap->has_sent_end != 0)
+        {
+            if (reorder_gap_ready(slot, next_seq) == 0)
+            {
+                return 1;
+            }
+
+            raw_skip_tail(slot);
+        }
+        else if (*slot->pending_fin != 0)
+        {
+            int has_peer = (slot->peer != NULL); /* 発火で peer の後始末が終わるため先に判定を控える */
+
+            /* 目標が基点より前にある (基点が仮の値の場合など)。待つデータがないため、FIN を終える。 */
+            thread_recv_fin_fire(slot, *slot->fin_target_seq);
+
+            return has_peer == 0;
+        }
+        else
+        {
+            gap->pending = 0;
+            return 1;
+        }
+    }
+}
+
+/* RAW で、先頭から続く受信済みのデータを渡す。飛ばした欠番を通知していなければ、渡す直前に切断と接続を通知する。 */
+static void raw_deliver_held(thread_recv_slot *slot)
+{
+    if (potr_internal_window_recv_has_packet(slot->recv_window, slot->recv_window->next_seq) == 0)
+    {
+        return;
+    }
+
+    if (slot->recv_gap->notice == POTR_INTERNAL_GAP_NOTICE_PENDING)
+    {
+        /* 取り出すと経路の印を失うため、渡す前に求める。 */
+        raw_notify_loss(slot, potr_internal_window_recv_run_paths(slot->recv_window));
+    }
+
+    slot_deliver_run(slot);
+    slot->recv_gap->notice = POTR_INTERNAL_GAP_NOTICE_NONE;
+    slot->recv_gap->pending = 0;
+}
+
+/* RAW で、送信済みの終わりまでの末尾の欠落を飛ばす。続けて渡すデータがないため、その場で切断と接続を通知する。 */
+static void raw_skip_tail(thread_recv_slot *slot)
+{
+    raw_skip_gap(slot, slot->recv_gap->sent_end_seq);
+
+    if (slot->recv_gap->notice == POTR_INTERNAL_GAP_NOTICE_PENDING)
+    {
+        raw_notify_loss(slot, slot->recv_gap->sent_end_paths);
+    }
+}
+
+/*
+ * RAW で、届かない欠番を飛ばして基点を進める。欠番の前後の断片が混ざらないよう、結合中の断片を破棄する。
+ * 接続を通知する前の相手 (新しいセッションから FIN だけが届いた場合) では、受信ウィンドウの基点が仮の値で、
+ * 失ったデータの位置が決まらないため、欠落として記録も通知もしない。
+ */
+static void raw_skip_gap(thread_recv_slot *slot, uint32_t resume_seq)
+{
+    int is_connected = (cplat_atomic_load_i32(slot->health_alive, CPLAT_MEMORY_ORDER_ACQUIRE) != 0);
+
+    if (is_connected)
+    {
+        POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING, "recv[service_id=%" PRId64 "]: peer=%u RAW gap skipped seq=%u..%u",
+                   slot->ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)slot->recv_window->next_seq,
+                   (unsigned)(resume_seq - 1U));
+    }
+
+    potr_internal_window_recv_skip(slot->recv_window, resume_seq);
+    *slot->frag_buf_size = 0U;
+    *slot->frag_count = 0U;
+    *slot->frag_compressed = 0;
+
+    /* 通知済みの欠番に続く欠番は、同じ場所の欠落であるため、再び通知しない。 */
+    if (is_connected && slot->recv_gap->notice == POTR_INTERNAL_GAP_NOTICE_NONE)
+    {
+        slot->recv_gap->notice = POTR_INTERNAL_GAP_NOTICE_PENDING;
+    }
+}
+
+/*
+ * RAW で飛ばした欠番の位置を、全経路の切断と、続くデータを受け取った経路の接続で通知する。
+ * arrival_paths は、続くデータ、または欠番を示した PING か FIN を受け取った経路の印である。
+ * 待つ間に監視の期限が切れた経路は、最終受信時刻と宛先を消去済みで、接続に戻すと切断を判定できなくなるため除く。
+ * 残る経路がない場合は、最終受信時刻がある経路を接続する。
+ */
+static void raw_notify_loss(thread_recv_slot *slot, uint8_t arrival_paths)
+{
+    uint8_t alive_paths = 0U;
+    uint8_t connected_paths;
+    int k;
+
+    /* 結果は失敗ではなく経路の状態が変わったかを表し、RAW では割り込みの PING を送らないため、戻り値は明示的に破棄する。 */
     (void)thread_recv_set_all_path_ping_states(slot->path_ping_state, POTR_MAX_PATH, POTR_PING_STATE_UNDEFINED);
     memset(slot->remote_path_ping_state, 0, POTR_MAX_PATH);
 
@@ -796,17 +926,52 @@ static void raw_session_disconnect(thread_recv_slot *slot)
         thread_recv_disconnect_service_all_paths(slot->ctx);
     }
 
-    /* GROUP は、FIN を受けた相手の後始末と記録を、受け取れる DATA を配信した後に行うため、保留中の FIN を残す。 */
-    if (slot->peer == NULL)
+    for (k = 0; k < (int)POTR_MAX_PATH; k++)
     {
-        *slot->pending_fin = 0;
-        *slot->fin_target_seq = 0;
+        if (potr_internal_optional_monotonic_time_is_set(&slot->path_last_recv_at[k]))
+        {
+            alive_paths |= (uint8_t)(1U << k);
+        }
     }
 
-    *slot->frag_buf_size = 0;
-    *slot->frag_count = 0U;
-    *slot->frag_compressed = 0;
-    *slot->reorder_pending = 0;
+    connected_paths = arrival_paths & alive_paths;
+    if (connected_paths == 0U)
+    {
+        connected_paths = alive_paths;
+    }
+
+    for (k = 0; k < (int)POTR_MAX_PATH; k++)
+    {
+        if ((connected_paths & (uint8_t)(1U << k)) != 0U)
+        {
+            /* 直後の thread_recv_sync_path_state() が変化の有無によらず状態を反映するため、戻り値は明示的に破棄する。 */
+            (void)thread_recv_set_path_ping_state(&slot->path_ping_state[k], POTR_PING_STATE_NORMAL);
+        }
+    }
+
+    thread_recv_sync_path_state(slot);
+    slot->recv_gap->notice = POTR_INTERNAL_GAP_NOTICE_NOTIFIED;
+}
+
+/*
+ * RAW で、PING または FIN が示した送信済みの終わりを記録する。
+ * 同じ終わりを示すパケットが別の経路から届いた場合は、経路の印を足す。
+ */
+static void raw_note_sent_end(thread_recv_slot *slot, uint32_t sent_end_seq, int path_idx)
+{
+    potr_internal_recv_gap *gap = slot->recv_gap;
+    uint8_t path_bit = (uint8_t)(1U << path_idx);
+
+    if (gap->has_sent_end == 0 || (int32_t)(sent_end_seq - gap->sent_end_seq) > 0)
+    {
+        gap->has_sent_end = 1;
+        gap->sent_end_seq = sent_end_seq;
+        gap->sent_end_paths = path_bit;
+    }
+    else if (sent_end_seq == gap->sent_end_seq)
+    {
+        gap->sent_end_paths |= path_bit;
+    }
 }
 
 /*
@@ -839,7 +1004,7 @@ static int slot_flow_overflow_disconnect(thread_recv_slot *slot)
     *slot->frag_buf_size = 0U;
     *slot->frag_count = 0U;
     *slot->frag_compressed = 0;
-    *slot->reorder_pending = 0;
+    potr_internal_recv_gap_clear(slot->recv_gap);
     *slot->peer_session_known = 0;
     slot->flow_overflow = 0;
 
@@ -885,32 +1050,34 @@ static int update_data_path_health(thread_recv_slot *slot, const potr_packet *pk
     return 1;
 }
 
-/* 受信ウィンドウに届いている最も先の通番の次を返す。届いた通番がなければ、次に受け取る通番を返す。 */
-static uint32_t recv_window_end_seq(const potr_internal_window *window)
+/*
+ * 整列済みのデータを配信し、保留中の FIN の目標通番に達していれば FIN を発火する。
+ * pending FIN の発火で peer を終えた場合は 0、それ以外は 1 を返す。状態変化は別に出力する。
+ */
+static int slot_drain_recv_window(thread_recv_slot *slot, int *state_changed)
 {
-    uint32_t end_seq = window->next_seq;
-    uint32_t offset;
+    *state_changed = 0;
+    slot_deliver_run(slot);
 
-    for (offset = 0U; offset < (uint32_t)window->window_size; offset++)
+    if (slot->flow_overflow != 0)
     {
-        if (potr_internal_window_recv_has_packet(window, window->next_seq + offset) != 0)
-        {
-            end_seq = window->next_seq + offset + 1U;
-        }
+        /* 通知キューの容量を超えた場合は、残りの受信済みパケットを配信せずに切断する。 */
+        *state_changed = slot_flow_overflow_disconnect(slot);
+        return 1;
     }
 
-    return end_seq;
+    return slot_finish_reached_fin(slot);
 }
 
-/* pending FIN の発火で peer を終えた場合は 0、それ以外は 1 を返す。状態変化は別に出力する。 */
-static int slot_drain_recv_window(thread_recv_slot *slot, int *state_changed)
+/*
+ * 先頭から通番が連続する受信済みパケットを順に取り出して配信する。
+ * 未着の通番に達するか、通知キューの容量を超えた時点 (slot->flow_overflow が 1) で停止する。
+ */
+static void slot_deliver_run(thread_recv_slot *slot)
 {
     potr_context *ctx = slot->ctx;
     potr_packet pop_pkt;
 
-    *state_changed = 0;
-
-    /* 先頭から通番が連続する受信済みパケットを順に取り出す。未着の通番に達した時点で停止する。 */
     while (potr_internal_window_recv_pop(slot->recv_window, &pop_pkt) == POTR_OK)
     {
         const char *pkt_type_str;
@@ -946,11 +1113,9 @@ static int slot_drain_recv_window(thread_recv_slot *slot, int *state_changed)
             }
         }
 
-        /* 通知キューの容量を超えた場合は、残りの受信済みパケットを配信せずに切断する。 */
         if (slot->flow_overflow != 0)
         {
-            *state_changed = slot_flow_overflow_disconnect(slot);
-            return 1;
+            break;
         }
 
         /*
@@ -960,25 +1125,25 @@ static int slot_drain_recv_window(thread_recv_slot *slot, int *state_changed)
         potr_internal_flow_control_on_received(ctx, slot->peer_id, *slot->peer_session_id, slot->peer_session_ts,
                                                pop_pkt.seq_num + 1U, 1, slot->packet_expanded_size);
     }
+}
 
+/*
+ * 保留中の FIN の目標通番までのデータをすべて配信し終えていれば、FIN を発火する。
+ * 発火で peer を終えた場合は 0、それ以外は 1 を返す。
+ */
+static int slot_finish_reached_fin(thread_recv_slot *slot)
+{
+    uint32_t fin_target_seq = 0U;
+    int has_peer = (slot->peer != NULL); /* 発火で peer の後始末が終わるため先に判定を控える */
+
+    if (thread_recv_fin_pending_reached(slot, &fin_target_seq) == 0)
     {
-        uint32_t fin_target_seq = 0U;
-
-        /* 保留中の FIN は、目標通番までのデータをすべて配信し終えてから発火する。 */
-        if (thread_recv_fin_pending_reached(slot, &fin_target_seq) != 0)
-        {
-            int has_peer = (slot->peer != NULL); /* 発火で peer の後始末が終わるため先に判定を控える */
-
-            thread_recv_fin_fire(slot, fin_target_seq);
-
-            if (has_peer != 0)
-            {
-                return 0;
-            }
-        }
+        return 1;
     }
 
-    return 1;
+    thread_recv_fin_fire(slot, fin_target_seq);
+
+    return has_peer == 0;
 }
 
 static int nack_is_duplicate(thread_recv_slot *slot, uint32_t ack_num)

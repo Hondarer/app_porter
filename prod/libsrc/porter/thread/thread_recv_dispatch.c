@@ -278,6 +278,7 @@ static int dispatch_fin(thread_recv_slot *slot, const potr_packet *pkt, int path
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_INFO, "recv[service_id=%" PRId64 "]: peer=%u FIN pending (waiting for seq=%u)",
                    ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)pkt->ack_num);
+        thread_recv_window_wait_fin_target(slot, path_idx);
         return 0;
     }
 
@@ -308,15 +309,8 @@ static int dispatch_ping(thread_recv_slot *slot, const potr_packet *pkt, int pat
         thread_recv_apply_remote_path_ping_state(slot->remote_path_ping_state, pkt->payload, POTR_MAX_PATH);
     }
 
-    if (is_raw_type(ctx->service.type))
-    {
-        thread_recv_window_scan_ping_gap(slot, pkt);
-        thread_recv_sync_path_state(slot);
-        return 0;
-    }
-
     thread_recv_sync_path_state(slot);
-    thread_recv_window_scan_ping_gap(slot, pkt);
+    thread_recv_window_scan_ping_gap(slot, pkt, path_idx);
 
     if (is_bidirectional_udp_type(ctx->service.type))
     {

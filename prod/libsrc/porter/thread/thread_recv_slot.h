@@ -47,9 +47,7 @@ typedef struct thread_recv_slot
     uint32_t *peer_session_id;
     cplat_utc_time *peer_session_ts;
     int *peer_session_known;
-    int *reorder_pending;
-    uint32_t *reorder_nack_num;
-    cplat_monotonic_time *reorder_deadline;
+    potr_internal_recv_gap *recv_gap; /* 受信ウィンドウの欠番の待機と通知の状態 */
     int *pending_fin;
     uint32_t *fin_target_seq;
     uint8_t *frag_buf;

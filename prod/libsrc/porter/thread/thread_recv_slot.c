@@ -45,9 +45,7 @@ void thread_recv_slot_init_ctx(thread_recv_slot *slot, potr_context *ctx)
     slot->peer_session_id = &ctx->peer_session_id;
     slot->peer_session_ts = &ctx->peer_session_ts;
     slot->peer_session_known = &ctx->peer_session_known;
-    slot->reorder_pending = &ctx->reorder_pending;
-    slot->reorder_nack_num = &ctx->reorder_nack_num;
-    slot->reorder_deadline = &ctx->reorder_deadline;
+    slot->recv_gap = &ctx->recv_gap;
     slot->pending_fin = &ctx->pending_fin;
     slot->fin_target_seq = &ctx->fin_target_seq;
     slot->frag_buf = ctx->frag_buf;
@@ -81,9 +79,7 @@ void thread_recv_slot_init_peer(thread_recv_slot *slot, potr_context *ctx, potr_
     slot->peer_session_id = &peer->peer_session_id;
     slot->peer_session_ts = &peer->peer_session_ts;
     slot->peer_session_known = &peer->peer_session_known;
-    slot->reorder_pending = &peer->reorder_pending;
-    slot->reorder_nack_num = &peer->reorder_nack_num;
-    slot->reorder_deadline = &peer->reorder_deadline;
+    slot->recv_gap = &peer->recv_gap;
     slot->pending_fin = &peer->pending_fin;
     slot->fin_target_seq = &peer->fin_target_seq;
     slot->frag_buf = peer->frag_buf;

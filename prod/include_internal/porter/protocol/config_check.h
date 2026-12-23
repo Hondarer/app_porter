@@ -41,6 +41,19 @@ extern "C"
     extern unsigned int potr_internal_config_effective_ttl(uint8_t configured_ttl);
 
     /**
+     *  @brief          欠番を待つ時間を、通信種別に合わせて解決します。
+     *  @param[in]      type            通信種別。
+     *  @param[in]      reorder_timeout 全体設定の reorder_timeout。INHERIT は種別ごとの既定値を使います。
+     *  @return         欠番を待つ時間。0 は待たないことを表します。
+     *
+     *  既定値は、再送しない RAW の通信種別が POTR_DEFAULT_RAW_REORDER_TIMEOUT_MS、それ以外が 0 です。\n
+     *  再送する通信種別は、追い越されてもデータを失わず、待たないほうが早く再送を求められるためです。\n
+     *  値を指定した場合は、どの通信種別でもその値を返します。
+     */
+    extern cplat_timespan potr_internal_config_resolve_reorder_wait(potr_type type,
+                                                                    const potr_time_setting *reorder_timeout);
+
+    /**
      *  @brief          通信種別とサービス単位の上書きを考慮した実効ヘルス チェック間隔とタイムアウトを求めます。
      *  @param[in]      service         サービス定義。NULL は不可。
      *  @param[in]      global          グローバル設定。NULL は不可。

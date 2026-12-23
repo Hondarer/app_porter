@@ -662,7 +662,7 @@ int potr_internal_peer_ensure_recv_state(potr_context *ctx, potr_internal_peer_c
     peer->frag_compressed = 0;
     peer->pending_fin = 0;
     peer->fin_target_seq = 0U;
-    peer->reorder_pending = 0;
+    potr_internal_recv_gap_clear(&peer->recv_gap);
     peer->recv_rebase = POTR_INTERNAL_RECV_REBASE_ANY;
 
     return POTR_OK;
@@ -673,11 +673,6 @@ int potr_internal_peer_ensure_recv_state(potr_context *ctx, potr_internal_peer_c
 void potr_internal_peer_rebase_recv_window(potr_internal_peer_context *peer, uint32_t seq_num)
 {
     if (peer == NULL || peer->recv_rebase == POTR_INTERNAL_RECV_REBASE_NONE)
-    {
-        return;
-    }
-
-    if (peer->recv_rebase == POTR_INTERNAL_RECV_REBASE_FORWARD && (int32_t)(seq_num - peer->recv_window.base_seq) < 0)
     {
         return;
     }
@@ -705,7 +700,7 @@ void potr_internal_peer_release_recv_state(potr_internal_peer_context *peer)
     peer->frag_compressed = 0;
     peer->pending_fin = 0;
     peer->fin_target_seq = 0U;
-    peer->reorder_pending = 0;
+    potr_internal_recv_gap_clear(&peer->recv_gap);
     peer->recv_rebase = POTR_INTERNAL_RECV_REBASE_NONE;
     peer->recv_allocated = 0;
 

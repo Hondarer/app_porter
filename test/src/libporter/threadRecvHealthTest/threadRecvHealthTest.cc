@@ -69,7 +69,7 @@ TEST(threadRecvHealthTest, service_disabled)
     ctx.pending_fin = 1;
     ctx.fin_target_seq = 7;
     ctx.peer_session_known = 1;
-    ctx.reorder_pending = 1;
+    ctx.recv_gap.pending = 1;
     ctx.remote_path_ping_state[0] = 1;
     cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -108,7 +108,7 @@ TEST(threadRecvHealthTest, service_disabled)
     EXPECT_EQ(1, ctx.pending_fin);               // [確認_正常系] - サービス切断時だけ FIN を解除すること。
     EXPECT_EQ(7u, ctx.fin_target_seq);           // [確認_正常系] - サービス切断時だけ FIN 対象番号を初期化すること。
     EXPECT_EQ(1, ctx.peer_session_known);        // [確認_正常系] - サービス切断時だけセッションを解除すること。
-    EXPECT_EQ(1, ctx.reorder_pending);           // [確認_正常系] - サービス切断時だけリオーダー状態を解除すること。
+    EXPECT_EQ(1, ctx.recv_gap.pending);          // [確認_正常系] - サービス切断時だけ欠番の待機を解除すること。
     EXPECT_EQ(1, ctx.remote_path_ping_state[0]); // [確認_正常系] - サービス切断時だけ相手の受信状態を消去すること。
 }
 
@@ -133,7 +133,7 @@ TEST(threadRecvHealthTest, service_before)
     ctx.pending_fin = 1;
     ctx.fin_target_seq = 7;
     ctx.peer_session_known = 1;
-    ctx.reorder_pending = 1;
+    ctx.recv_gap.pending = 1;
     ctx.remote_path_ping_state[0] = 1;
     cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -155,6 +155,8 @@ TEST(threadRecvHealthTest, service_before)
     InSequence sequence;
     EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .Times(1); // [Pre-Assert確認_正常系] - 監視有効時だけ時刻を取得すること。
+    EXPECT_CALL(mock_porter, thread_recv_window_release_held(&slot))
+        .Times(0); // [Pre-Assert確認_正常系] - 期限の前は、待たせていたデータを渡さないこと。
     EXPECT_CALL(mock_porter, thread_recv_sync_path_state(&slot))
         .Times(0); // [Pre-Assert確認_正常系] - 期限到達時だけパス状態を同期すること。
     EXPECT_CALL(mock_porter, thread_recv_disconnect_service_all_paths(&ctx))
@@ -172,7 +174,7 @@ TEST(threadRecvHealthTest, service_before)
     EXPECT_EQ(1, ctx.pending_fin);               // [確認_正常系] - サービス切断時だけ FIN を解除すること。
     EXPECT_EQ(7u, ctx.fin_target_seq);           // [確認_正常系] - サービス切断時だけ FIN 対象番号を初期化すること。
     EXPECT_EQ(1, ctx.peer_session_known);        // [確認_正常系] - サービス切断時だけセッションを解除すること。
-    EXPECT_EQ(1, ctx.reorder_pending);           // [確認_正常系] - サービス切断時だけリオーダー状態を解除すること。
+    EXPECT_EQ(1, ctx.recv_gap.pending);          // [確認_正常系] - サービス切断時だけ欠番の待機を解除すること。
     EXPECT_EQ(1, ctx.remote_path_ping_state[0]); // [確認_正常系] - サービス切断時だけ相手の受信状態を消去すること。
 }
 
@@ -197,7 +199,7 @@ TEST(threadRecvHealthTest, service_at_deadline)
     ctx.pending_fin = 1;
     ctx.fin_target_seq = 7;
     ctx.peer_session_known = 1;
-    ctx.reorder_pending = 1;
+    ctx.recv_gap.pending = 1;
     ctx.remote_path_ping_state[0] = 1;
     cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -219,6 +221,8 @@ TEST(threadRecvHealthTest, service_at_deadline)
     InSequence sequence;
     EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .Times(1); // [Pre-Assert確認_正常系] - 監視有効時だけ時刻を取得すること。
+    EXPECT_CALL(mock_porter, thread_recv_window_release_held(&slot))
+        .Times(1); // [Pre-Assert確認_正常系] - 経路の状態を同期する前に、待たせていたデータを渡し終えること。
     EXPECT_CALL(mock_porter, thread_recv_sync_path_state(&slot))
         .Times(1); // [Pre-Assert確認_正常系] - 期限到達時だけパス状態を同期すること。
     EXPECT_CALL(mock_porter, thread_recv_disconnect_service_all_paths(&ctx))
@@ -236,7 +240,7 @@ TEST(threadRecvHealthTest, service_at_deadline)
     EXPECT_EQ(0, ctx.pending_fin);               // [確認_正常系] - サービス切断時だけ FIN を解除すること。
     EXPECT_EQ(0u, ctx.fin_target_seq);           // [確認_正常系] - サービス切断時だけ FIN 対象番号を初期化すること。
     EXPECT_EQ(0, ctx.peer_session_known);        // [確認_正常系] - サービス切断時だけセッションを解除すること。
-    EXPECT_EQ(0, ctx.reorder_pending);           // [確認_正常系] - サービス切断時だけリオーダー状態を解除すること。
+    EXPECT_EQ(0, ctx.recv_gap.pending);          // [確認_正常系] - サービス切断時だけ欠番の待機を解除すること。
     EXPECT_EQ(0, ctx.remote_path_ping_state[0]); // [確認_正常系] - サービス切断時だけ相手の受信状態を消去すること。
 }
 
@@ -261,7 +265,7 @@ TEST(threadRecvHealthTest, service_after_deadline)
     ctx.pending_fin = 1;
     ctx.fin_target_seq = 7;
     ctx.peer_session_known = 1;
-    ctx.reorder_pending = 1;
+    ctx.recv_gap.pending = 1;
     ctx.remote_path_ping_state[0] = 1;
     cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -283,6 +287,8 @@ TEST(threadRecvHealthTest, service_after_deadline)
     InSequence sequence;
     EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .Times(1); // [Pre-Assert確認_正常系] - 監視有効時だけ時刻を取得すること。
+    EXPECT_CALL(mock_porter, thread_recv_window_release_held(&slot))
+        .Times(1); // [Pre-Assert確認_正常系] - 経路の状態を同期する前に、待たせていたデータを渡し終えること。
     EXPECT_CALL(mock_porter, thread_recv_sync_path_state(&slot))
         .Times(1); // [Pre-Assert確認_正常系] - 期限到達時だけパス状態を同期すること。
     EXPECT_CALL(mock_porter, thread_recv_disconnect_service_all_paths(&ctx))
@@ -300,7 +306,7 @@ TEST(threadRecvHealthTest, service_after_deadline)
     EXPECT_EQ(0, ctx.pending_fin);               // [確認_正常系] - サービス切断時だけ FIN を解除すること。
     EXPECT_EQ(0u, ctx.fin_target_seq);           // [確認_正常系] - サービス切断時だけ FIN 対象番号を初期化すること。
     EXPECT_EQ(0, ctx.peer_session_known);        // [確認_正常系] - サービス切断時だけセッションを解除すること。
-    EXPECT_EQ(0, ctx.reorder_pending);           // [確認_正常系] - サービス切断時だけリオーダー状態を解除すること。
+    EXPECT_EQ(0, ctx.recv_gap.pending);          // [確認_正常系] - サービス切断時だけ欠番の待機を解除すること。
     EXPECT_EQ(0, ctx.remote_path_ping_state[0]); // [確認_正常系] - サービス切断時だけ相手の受信状態を消去すること。
 }
 
@@ -366,7 +372,7 @@ TEST(threadRecvHealthTest, service_inactive_service)
     ctx.pending_fin = 1;
     ctx.fin_target_seq = 7;
     ctx.peer_session_known = 1;
-    ctx.reorder_pending = 1;
+    ctx.recv_gap.pending = 1;
     ctx.remote_path_ping_state[0] = 1;
     cplat_atomic_store_i32(&ctx.health_alive, 0, CPLAT_MEMORY_ORDER_RELEASE);
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -405,7 +411,7 @@ TEST(threadRecvHealthTest, service_inactive_service)
     EXPECT_EQ(1, ctx.pending_fin);               // [確認_正常系] - サービス切断時だけ FIN を解除すること。
     EXPECT_EQ(7u, ctx.fin_target_seq);           // [確認_正常系] - サービス切断時だけ FIN 対象番号を初期化すること。
     EXPECT_EQ(1, ctx.peer_session_known);        // [確認_正常系] - サービス切断時だけセッションを解除すること。
-    EXPECT_EQ(1, ctx.reorder_pending);           // [確認_正常系] - サービス切断時だけリオーダー状態を解除すること。
+    EXPECT_EQ(1, ctx.recv_gap.pending);          // [確認_正常系] - サービス切断時だけ欠番の待機を解除すること。
     EXPECT_EQ(1, ctx.remote_path_ping_state[0]); // [確認_正常系] - サービス切断時だけ相手の受信状態を消去すること。
 }
 
@@ -1505,7 +1511,7 @@ TEST(threadRecvHealthTest, service_full_disconnect_runs_once_when_sync_drops_hea
     ctx.pending_fin = 1;
     ctx.fin_target_seq = 9;
     ctx.peer_session_known = 1;
-    ctx.reorder_pending = 1;
+    ctx.recv_gap.pending = 1;
     ctx.remote_path_ping_state[0] = POTR_PING_STATE_NORMAL;
     cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -1563,7 +1569,7 @@ TEST(threadRecvHealthTest, service_full_disconnect_runs_once_when_sync_drops_hea
     EXPECT_EQ(0, ctx.pending_fin);        // [確認_正常系] - pending_fin が 0 へ初期化されること。
     EXPECT_EQ(0U, ctx.fin_target_seq);    // [確認_正常系] - fin_target_seq が 0 へ初期化されること。
     EXPECT_EQ(0, ctx.peer_session_known); // [確認_正常系] - peer_session_known が 0 へ初期化されること。
-    EXPECT_EQ(0, ctx.reorder_pending);    // [確認_正常系] - reorder_pending が 0 へ初期化されること。
+    EXPECT_EQ(0, ctx.recv_gap.pending);   // [確認_正常系] - recv_gap.pending が 0 へ初期化されること。
     // [確認_正常系] - last_recv_at がクリアされること。
     EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(&ctx.last_recv_at));
     EXPECT_EQ(0U, ctx.remote_path_ping_state[0]); // [確認_正常系] - remote_path_ping_state が消去されること。

@@ -107,8 +107,7 @@ class threadRecvWindowRejectTest : public Test
         ctx.service.encrypt_enabled = 0;
         ctx.global.window_size = 8U;
         ctx.global.max_payload = 64U;
-        ctx.global.reorder_timeout.control = POTR_TIME_CONTROL_VALUE;
-        ctx.global.reorder_timeout.value = cplat_timespan_zero();
+        ctx.reorder_wait = cplat_timespan_zero();
         ctx.n_path = 1;
         for (size_t i = 0; i < POTR_MAX_PATH; ++i)
         {
@@ -146,8 +145,8 @@ class threadRecvWindowRejectTest : public Test
         ctx.frag_buf = frag_storage.data();
         ctx.frag_buf_size = 16U;
         ctx.frag_compressed = 1;
-        ctx.reorder_pending = 1;
-        ctx.reorder_nack_num = 100U;
+        ctx.recv_gap.pending = 1;
+        ctx.recv_gap.nack_num = 100U;
 
         slot.ctx = &ctx;
         slot.peer = nullptr;
@@ -163,9 +162,7 @@ class threadRecvWindowRejectTest : public Test
         slot.peer_session_id = &ctx.peer_session_id;
         slot.peer_session_ts = &ctx.peer_session_ts;
         slot.peer_session_known = &ctx.peer_session_known;
-        slot.reorder_pending = &ctx.reorder_pending;
-        slot.reorder_nack_num = &ctx.reorder_nack_num;
-        slot.reorder_deadline = &ctx.reorder_deadline;
+        slot.recv_gap = &ctx.recv_gap;
         slot.pending_fin = &ctx.pending_fin;
         slot.fin_target_seq = &ctx.fin_target_seq;
         slot.frag_buf = ctx.frag_buf;
@@ -258,7 +255,7 @@ TEST_F(threadRecvWindowRejectTest, reject_at_next_seq_disconnects_and_discards_r
     EXPECT_EQ(0, potr_internal_window_recv_has_packet(&ctx.recv_window, 101U));
     EXPECT_EQ(0U, ctx.frag_buf_size);  // [確認_正常系] - ctx.frag_buf_size が 0U であること。
     EXPECT_EQ(0, ctx.frag_compressed); // [確認_正常系] - ctx.frag_compressed が 0 であること。
-    EXPECT_EQ(0, ctx.reorder_pending); // [確認_正常系] - ctx.reorder_pending が 0 であること。
+    EXPECT_EQ(0, ctx.recv_gap.pending); // [確認_正常系] - ctx.recv_gap.pending が 0 であること。
     // [確認_正常系] - ctx.last_recv_at.value.tv_sec が 12345 であること。(維持の確認)
     EXPECT_EQ(12345, ctx.last_recv_at.value.tv_sec);
     // [確認_正常系] - ctx.last_recv_at.value.tv_nsec が 67890 であること。(維持の確認)
@@ -300,7 +297,7 @@ TEST_F(threadRecvWindowRejectTest, reject_beyond_window_disconnects_and_discards
     EXPECT_EQ(0, potr_internal_window_recv_has_packet(&ctx.recv_window, 101U));
     EXPECT_EQ(0U, ctx.frag_buf_size);  // [確認_正常系] - ctx.frag_buf_size が 0U であること。
     EXPECT_EQ(0, ctx.frag_compressed); // [確認_正常系] - ctx.frag_compressed が 0 であること。
-    EXPECT_EQ(0, ctx.reorder_pending); // [確認_正常系] - ctx.reorder_pending が 0 であること。
+    EXPECT_EQ(0, ctx.recv_gap.pending); // [確認_正常系] - ctx.recv_gap.pending が 0 であること。
     // [確認_正常系] - ctx.last_recv_at.value.tv_sec が 12345 であること。(維持の確認)
     EXPECT_EQ(12345, ctx.last_recv_at.value.tv_sec);
     // [確認_正常系] - ctx.last_recv_at.value.tv_nsec が 67890 であること。(維持の確認)
@@ -341,12 +338,12 @@ TEST_F(threadRecvWindowRejectTest, reject_already_delivered_seq_is_ignored)
     EXPECT_NE(0, potr_internal_window_recv_has_packet(&ctx.recv_window, 101U));
     EXPECT_EQ(16U, ctx.frag_buf_size); // [確認_正常系] - ctx.frag_buf_size が 16U であること。
     EXPECT_EQ(1, ctx.frag_compressed); // [確認_正常系] - ctx.frag_compressed が 1 であること。
-    EXPECT_EQ(1, ctx.reorder_pending); // [確認_正常系] - ctx.reorder_pending が 1 であること。
+    EXPECT_EQ(1, ctx.recv_gap.pending); // [確認_正常系] - ctx.recv_gap.pending が 1 であること。
     EXPECT_TRUE(events.empty());       // [確認_正常系] - events.empty() の戻り値が true であること。(切断未発火の確認)
 }
 // [サブ手順参照 名前=threadRecvWindowRejectTest.TearDown]
 
-// 受信ウィンドウ内で既に保持済みの通番に対する遅着 REJECT を無視し、切断も状態破棄も行わないことの確認
+// 受信ウィンドウ内ですでに保持済みの通番に対する遅着 REJECT を無視し、切断も状態破棄も行わないことの確認
 // [サブ手順参照 名前=threadRecvWindowRejectTest.SetUp]
 TEST_F(threadRecvWindowRejectTest, reject_already_buffered_in_window_is_ignored)
 {
@@ -377,19 +374,19 @@ TEST_F(threadRecvWindowRejectTest, reject_already_buffered_in_window_is_ignored)
     EXPECT_NE(0, potr_internal_window_recv_has_packet(&ctx.recv_window, 101U));
     EXPECT_EQ(16U, ctx.frag_buf_size); // [確認_正常系] - ctx.frag_buf_size が 16U であること。
     EXPECT_EQ(1, ctx.frag_compressed); // [確認_正常系] - ctx.frag_compressed が 1 であること。
-    EXPECT_EQ(1, ctx.reorder_pending); // [確認_正常系] - ctx.reorder_pending が 1 であること。
+    EXPECT_EQ(1, ctx.recv_gap.pending); // [確認_正常系] - ctx.recv_gap.pending が 1 であること。
     EXPECT_TRUE(events.empty());       // [確認_正常系] - events.empty() の戻り値が true であること。(切断未発火の確認)
 }
 // [サブ手順参照 名前=threadRecvWindowRejectTest.TearDown]
 
-// 有効な REJECT でも経路状態が既に UNDEFINED なら起床要求を返さないことの確認
+// 有効な REJECT でも経路状態がすでに UNDEFINED なら起床要求を返さないことの確認
 // [サブ手順参照 名前=threadRecvWindowRejectTest.SetUp]
 TEST_F(threadRecvWindowRejectTest, reject_without_path_state_change_returns_zero)
 {
     // Arrange
     cplat_atomic_store_u8(&ctx.path_ping_state[0], POTR_PING_STATE_UNDEFINED, CPLAT_MEMORY_ORDER_RELAXED);
     const potr_packet reject_pkt = makeRejectPacket(100U, 42U, 1000, 500);
-    // [状態] - 経路状態を既に UNDEFINED にし、有効な欠番 REJECT を用意する。
+    // [状態] - 経路状態をすでに UNDEFINED にし、有効な欠番 REJECT を用意する。
 
     // Pre-Assert
 

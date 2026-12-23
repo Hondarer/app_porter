@@ -193,7 +193,7 @@ extern "C"
      *  @brief  GROUP ピアの受信ウィンドウの基点を、合わせ直す印に従って決めます。
      *
      *  受信の検査をすべて通った PING/DATA について、受信ウィンドウへ渡す前に呼びます。\n
-     *  合わせ直す必要がない場合と、POTR_INTERNAL_RECV_REBASE_FORWARD で現在の基点より前の通番の場合は、何もしません。
+     *  合わせ直す必要がない場合は、何もしません。
      *
      *  @param[in,out]  peer     対象ピア。受信状態は確保済みであること。
      *  @param[in]      seq_num  受信した PING/DATA の通番。

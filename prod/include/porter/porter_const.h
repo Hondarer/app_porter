@@ -139,6 +139,8 @@
     31000U /**< TCP 通信種別に適用する既定ヘルス チェック タイムアウト [ms]。無効は POTR_TIME_CONTROL_DISABLED で指定します。 */
 #define POTR_DEFAULT_TCP_CLOSE_TIMEOUT_MS \
     5000U /**< TCP 通信種別に適用する close 完了待機タイムアウト [ms]。時間幅 0 は各待機を即座に打ち切ります。 */
+#define POTR_DEFAULT_RAW_REORDER_TIMEOUT_MS \
+    10U /**< RAW の通信種別で reorder_timeout を省略した場合に、欠番を待つ時間 [ms]。ほかの通信種別は待ちません。 */
 #define POTR_TCP_FIRST_PKT_TIMEOUT_SCALE \
     3U /**< TCP 先読みパケット タイムアウトの係数。tcp_health_timeout にこの値を乗じて先読みタイムアウトを算出します。 */
 #define POTR_DEFAULT_TCP_FIRST_PKT_TIMEOUT_MS \

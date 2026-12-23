@@ -30,6 +30,7 @@
 
 #include "thread_recv_fin.h"
 #include "thread_recv_session.h"
+#include "thread_recv_window.h"
 
 static int recv_window_reached_fin_target(uint32_t next_seq, uint32_t fin_target_seq);
 static int fin_packet_has_target(const potr_packet *pkt);
@@ -76,6 +77,9 @@ int thread_recv_fin_pending_reached(const thread_recv_slot *slot, uint32_t *fin_
 void thread_recv_fin_fire(thread_recv_slot *slot, uint32_t fin_target_seq)
 {
     potr_context *ctx = slot->ctx;
+
+    /* 受信の状態を作り直す前に、RAW で待たせていた受信済みのデータを渡し終える。 */
+    thread_recv_window_release_held(slot);
 
     /* N:1 と GROUP では、全経路の切断を通知した後にピアを後始末する。 */
     if (slot->peer != NULL)
@@ -140,7 +144,7 @@ void thread_recv_fin_fire(thread_recv_slot *slot, uint32_t fin_target_seq)
     *slot->pending_fin = 0;
     *slot->fin_target_seq = 0;
     ctx->peer_session_known = 0;
-    ctx->reorder_pending = 0;
+    potr_internal_recv_gap_clear(&ctx->recv_gap);
     potr_internal_optional_monotonic_time_clear(slot->last_recv_at);
     cplat_local_lock_lock(ctx->recv_window_mutex, cplat_timespan_infinity());
 

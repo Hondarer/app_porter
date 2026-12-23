@@ -262,15 +262,15 @@ TEST(threadRecvWindowEmissionTest, matching_ping_clears_pending_gap)
     thread_recv_slot slot = {};
     potr_packet ping = {};
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
-    ctx.reorder_pending = 1;
+    ctx.recv_gap.pending = 1;
     slot.ctx = &ctx;
     slot.recv_window = &ctx.recv_window;
-    slot.reorder_pending = &ctx.reorder_pending;
+    slot.recv_gap = &ctx.recv_gap;
     ping.flags = POTR_FLAG_PING;
     ping.seq_num = ctx.recv_window.next_seq;
     // Act
-    thread_recv_window_scan_ping_gap(&slot, &ping);
+    thread_recv_window_scan_ping_gap(&slot, &ping, 0);
     // [手順] - 次の受信通番と同じ通番の PING で欠番を調べる。
     // Assert
-    EXPECT_EQ(0, ctx.reorder_pending); // [確認_正常系] - 欠番待ちを解除すること。
+    EXPECT_EQ(0, ctx.recv_gap.pending); // [確認_正常系] - 欠番待ちを解除すること。
 }

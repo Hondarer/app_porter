@@ -30,15 +30,16 @@
 /**
  *  @brief  スライディング ウィンドウ管理構造体。
  *
- *  パケット バッファ・有効フラグ・ペイロード プールは動的確保します。\n
+ *  パケット バッファ・有効フラグ・到着経路の印・ペイロード プールは動的確保します。\n
  *  potr_internal_window_init() で確保し、potr_internal_window_dispose() で解放すること。\n
  *  再送しない通信種別の送信ウィンドウは、max_payload を 0 とし、通番だけを管理します。
- *  この場合、バッファーは確保せず、packets、valid、payload_pool は NULL です。
+ *  この場合、バッファーは確保せず、packets、valid、path_bits、payload_pool は NULL です。
  */
 typedef struct potr_internal_window
 {
     potr_packet *packets;  /**< パケット バッファー (動的確保。window_size 要素)。 */
     uint8_t *valid;        /**< バッファー有効フラグ配列 (動的確保。window_size バイト)。 */
+    uint8_t *path_bits;    /**< 受信側: 通番ごとの到着した経路の印 (動的確保。window_size バイト)。 */
     uint8_t *payload_pool; /**< ペイロード プール (動的確保。window_size × max_payload バイト)。 */
     uint32_t base_seq;     /**< ウィンドウ先頭の通番。 */
     uint32_t next_seq;     /**< 送信側: 次に割り当てる通番。受信側: 次に期待する通番。 */
@@ -115,9 +116,46 @@ extern "C"
      *                  POTR_ERR_INVALID_ARGUMENT、通番が受信ウィンドウ外の場合は POTR_ERR_OUT_OF_WINDOW を返します。
      *
      *  通番が受信ウィンドウ内であればバッファリングします。\n
-     *  追い越し (順序外到着) にも対応します。
+     *  追い越し (順序外到着) にも対応します。\n
+     *  到着した経路の印は付けません。必要な場合は potr_internal_window_recv_mark_path() を続けて呼び出します。
      */
     extern int potr_internal_window_recv_push(potr_internal_window *win, const potr_packet *packet);
+
+    /**
+     *  @brief          受信ウィンドウに保持しているパケットへ、到着した経路の印を付けます。
+     *  @param[in,out]  win         受信ウィンドウ構造体へのポインター。
+     *  @param[in]      seq_num     印を付ける通番。
+     *  @param[in]      path_idx    到着した経路番号 (`0` 以上 `POTR_MAX_PATH` 未満)。
+     *
+     *  同じ通番の複製が別の経路から届いた場合は、印を足します。\n
+     *  保持していない通番と、範囲外の経路番号では何もしません。
+     */
+    extern void potr_internal_window_recv_mark_path(potr_internal_window *win, uint32_t seq_num, int path_idx);
+
+    /**
+     *  @brief          受信ウィンドウに保持しているパケットのうち、最も古い通番を返します。
+     *  @param[in]      win         受信ウィンドウ構造体へのポインター。
+     *  @param[out]     seq_num_out 最も古い通番の格納先。
+     *  @return         保持しているパケットがあれば 1、なければ 0 を返します。
+     *                  失敗モードのない述語のため、共通結果コード (POTR_RESULT) の適用対象外です。
+     */
+    extern int potr_internal_window_recv_first_held(const potr_internal_window *win, uint32_t *seq_num_out);
+
+    /**
+     *  @brief          次に期待する通番から続けて取り出せるパケットの、到着した経路の印の和を返します。
+     *  @param[in]      win         受信ウィンドウ構造体へのポインター。
+     *  @return         経路番号のビットを立てた印の和。取り出せるパケットがない場合は 0 を返します。
+     */
+    extern uint8_t potr_internal_window_recv_run_paths(const potr_internal_window *win);
+
+    /**
+     *  @brief          受信ウィンドウの基点を先の通番へ進め、手前の通番を受け取らないものとします。
+     *  @param[in,out]  win         受信ウィンドウ構造体へのポインター。
+     *  @param[in]      new_base_seq 進めた後の基点の通番 (次に期待する通番)。現在の基点より前の場合は何もしません。
+     *
+     *  new_base_seq 以降に保持しているパケットは残し、手前に保持しているパケットは破棄します。
+     */
+    extern void potr_internal_window_recv_skip(potr_internal_window *win, uint32_t new_base_seq);
 
     /**
      *  @brief          受信ウィンドウから順序整列済みパケットを取り出します。
@@ -154,7 +192,7 @@ extern "C"
      *
      *  全スロットを無効化し、base_seq / next_seq を new_base_seq に設定します。\n
      *  バッファーの再確保は行いません。\n
-     *  RAW モードでギャップを検出してセッションをリセットする際に使用します。
+     *  受信の状態を作り直す際に使用します。
      */
     extern void potr_internal_window_recv_reset(potr_internal_window *win, uint32_t new_base_seq);
 

@@ -53,18 +53,14 @@ int potr_internal_window_init(potr_internal_window *win, uint32_t initial_seq, u
     if (win->packets != NULL && win->window_size == window_size && win->max_payload == max_payload)
     {
         memset(win->valid, 0, window_size);
+        memset(win->path_bits, 0, window_size);
         win->base_seq = initial_seq;
         win->next_seq = initial_seq;
         win->base_index = 0U;
         return POTR_OK;
     }
 
-    cplat_free(win->packets);
-    cplat_free(win->valid);
-    cplat_free(win->payload_pool);
-    win->packets = NULL;
-    win->valid = NULL;
-    win->payload_pool = NULL;
+    potr_internal_window_dispose(win);
     win->base_seq = initial_seq;
     win->next_seq = initial_seq;
     win->base_index = 0U;
@@ -79,20 +75,17 @@ int potr_internal_window_init(potr_internal_window *win, uint32_t initial_seq, u
 
     win->packets = (potr_packet *)cplat_calloc((size_t)window_size, sizeof(potr_packet));
     win->valid = (uint8_t *)cplat_calloc((size_t)window_size, sizeof(uint8_t));
+    win->path_bits = (uint8_t *)cplat_calloc((size_t)window_size, sizeof(uint8_t));
     win->payload_pool = (uint8_t *)cplat_calloc((size_t)window_size, (size_t)max_payload);
 
-    if (win->packets == NULL || win->valid == NULL || win->payload_pool == NULL)
+    if (win->packets == NULL || win->valid == NULL || win->path_bits == NULL || win->payload_pool == NULL)
     {
-        cplat_free(win->packets);
-        cplat_free(win->valid);
-        cplat_free(win->payload_pool);
-        win->packets = NULL;
-        win->valid = NULL;
-        win->payload_pool = NULL;
+        potr_internal_window_dispose(win);
         return POTR_ERR_OUT_OF_MEMORY;
     }
 
     memset(win->valid, 0, (size_t)window_size);
+    memset(win->path_bits, 0, (size_t)window_size);
 
     /* 各エントリの payload ポインターをプール スロットへ設定する。 */
     for (i = 0; i < window_size; i++)
@@ -115,9 +108,11 @@ void potr_internal_window_dispose(potr_internal_window *win)
 
     cplat_free(win->packets);
     cplat_free(win->valid);
+    cplat_free(win->path_bits);
     cplat_free(win->payload_pool);
     win->packets = NULL;
     win->valid = NULL;
+    win->path_bits = NULL;
     win->payload_pool = NULL;
 }
 
@@ -244,9 +239,88 @@ int potr_internal_window_recv_push(potr_internal_window *win, const potr_packet 
         win->packets[idx].payload = slot;
         memcpy(slot, packet->payload, (size_t)packet->payload_size);
         win->valid[idx] = 1;
+        win->path_bits[idx] = 0U;
     }
 
     return POTR_OK;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_window_recv_mark_path(potr_internal_window *win, uint32_t seq_num, int path_idx)
+{
+    if (path_idx < 0 || path_idx >= (int)POTR_MAX_PATH || potr_internal_window_recv_has_packet(win, seq_num) == 0)
+    {
+        return;
+    }
+
+    win->path_bits[win_index(win, seq_num)] |= (uint8_t)(1U << path_idx);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_window_recv_first_held(const potr_internal_window *win, uint32_t *seq_num_out)
+{
+    uint16_t i;
+
+    if (win == NULL || seq_num_out == NULL)
+    {
+        return 0;
+    }
+
+    for (i = 0U; i < win->window_size; i++)
+    {
+        if (potr_internal_window_recv_has_packet(win, win->next_seq + i) != 0)
+        {
+            *seq_num_out = win->next_seq + i;
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+uint8_t potr_internal_window_recv_run_paths(const potr_internal_window *win)
+{
+    uint8_t paths = 0U;
+    uint16_t i;
+
+    if (win == NULL)
+    {
+        return 0U;
+    }
+
+    for (i = 0U; i < win->window_size && potr_internal_window_recv_has_packet(win, win->next_seq + i) != 0; i++)
+    {
+        paths |= win->path_bits[win_index(win, win->next_seq + i)];
+    }
+
+    return paths;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_window_recv_skip(potr_internal_window *win, uint32_t new_base_seq)
+{
+    if (win == NULL || win->valid == NULL || (int32_t)(new_base_seq - win->next_seq) <= 0)
+    {
+        return;
+    }
+
+    if ((uint32_t)(new_base_seq - win->next_seq) >= (uint32_t)win->window_size)
+    {
+        potr_internal_window_recv_reset(win, new_base_seq);
+        return;
+    }
+
+    while (win->next_seq != new_base_seq)
+    {
+        win->valid[win_index(win, win->next_seq)] = 0;
+        win_advance_base(win);
+        win->next_seq++;
+    }
 }
 
 /* Doxygen コメントは、宣言に記載 */

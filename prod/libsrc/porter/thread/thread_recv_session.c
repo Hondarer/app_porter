@@ -27,6 +27,7 @@
 #include <cplat/sync/sync.h>
 
 #include "thread_recv_session.h"
+#include "thread_recv_window.h"
 
 static void slot_clear_pending_data(thread_recv_slot *slot);
 static void slot_forget_flow_control(thread_recv_slot *slot);
@@ -62,7 +63,7 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
         *slot->peer_session_id = pkt->session_id;
         session_ts_from_hdr(pkt->session_tv_sec, pkt->session_tv_nsec, slot->peer_session_ts);
         *slot->peer_session_known = 1;
-        *slot->reorder_pending = 0;
+        potr_internal_recv_gap_clear(slot->recv_gap);
         slot_clear_pending_data(slot);
         slot_forget_flow_control(slot);
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
@@ -128,6 +129,9 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
         }
     }
 
+    /* 前のセッションで待たせていた受信済みのデータを、状態を替える前に渡し終える。 */
+    thread_recv_window_release_held(slot);
+
     /*
      * 新セッション採用: スロットを更新し、ウィンドウおよびリオーダー状態をリセットする。
      * 最初に受信したパケットの seq_num で初期化することで、送信者が先行して
@@ -141,7 +145,7 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
 
     *slot->peer_session_id = pkt->session_id;
     *slot->peer_session_ts = pkt_session_ts;
-    *slot->reorder_pending = 0;
+    potr_internal_recv_gap_clear(slot->recv_gap);
     slot_clear_pending_data(slot);
     slot_forget_flow_control(slot);
 

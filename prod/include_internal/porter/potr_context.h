@@ -27,6 +27,7 @@
 #include <limits.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include <cplat/base/platform.h>
 #include <cplat/clock/monotonic_time.h>
@@ -289,13 +290,43 @@ typedef struct potr_internal_nack_dedup_entry
     potr_internal_optional_monotonic_time processed_at; /**< 処理時刻。未設定は未使用スロット。 */
 } potr_internal_nack_dedup_entry;
 
-/** GROUP の受信ウィンドウの基点を、次の有効な PING/DATA で合わせ直す方法です。 */
+/** GROUP の受信ウィンドウの基点を、次の有効な PING/DATA で合わせ直すかです。 */
 typedef enum potr_internal_recv_rebase
 {
-    POTR_INTERNAL_RECV_REBASE_NONE = 0,   /**< 合わせ直しません。現在の基点で受信を続けます。 */
-    POTR_INTERNAL_RECV_REBASE_ANY = 1,    /**< どの通番でも基点にします (受信の状態を確保した直後と作り直した直後)。 */
-    POTR_INTERNAL_RECV_REBASE_FORWARD = 2 /**< 現在の基点以降の通番だけを基点にします (欠番による切断の直後)。 */
+    POTR_INTERNAL_RECV_REBASE_NONE = 0, /**< 合わせ直しません。現在の基点で受信を続けます。 */
+    POTR_INTERNAL_RECV_REBASE_ANY = 1   /**< 次の通番を基点にします (受信の状態を確保した直後と作り直した直後)。 */
 } potr_internal_recv_rebase;
+
+/** RAW の受信で飛ばした欠番を、切断と接続で利用側へ通知したかです。 */
+typedef enum potr_internal_gap_notice
+{
+    POTR_INTERNAL_GAP_NOTICE_NONE = 0, /**< 最後に渡した DATA の後に、飛ばした欠番がありません。 */
+    POTR_INTERNAL_GAP_NOTICE_PENDING =
+        1, /**< 飛ばした欠番があり、まだ通知していません。次の DATA の直前に通知します。 */
+    POTR_INTERNAL_GAP_NOTICE_NOTIFIED = 2 /**< 飛ばした欠番を通知済みです。次の DATA を渡すまで、再び通知しません。 */
+} potr_internal_gap_notice;
+
+/**
+ *  受信ウィンドウの欠番の待機と、RAW で飛ばした欠番の通知の状態です。受信スレッドだけが読み書きします。
+ *  受信の状態を作り直すときは、potr_internal_recv_gap_clear() で初期化します。
+ */
+typedef struct potr_internal_recv_gap
+{
+    cplat_monotonic_time deadline;   /**< 欠番を待つ期限。pending が 1 の間だけ有効。 */
+    int pending;                     /**< 欠番を待っているか (1: 待機中、0: 待機なし)。 */
+    uint32_t nack_num;               /**< 待っている欠番の通番。 */
+    int has_sent_end;                /**< RAW で、PING または保留中の FIN から、送信済みの終わりを知っているか。 */
+    uint32_t sent_end_seq;           /**< 送信済みの終わり (送信側が次に割り当てる通番)。 */
+    potr_internal_gap_notice notice; /**< RAW で飛ばした欠番の通知の状態。 */
+    uint8_t sent_end_paths;          /**< sent_end_seq を示した PING または FIN を受けた経路の印。 */
+    uint8_t _pad[3];                 /**< 4 [byte] アラインメント用の明示パディングです。 */
+} potr_internal_recv_gap;
+
+/** 欠番の待機と通知の状態を、待機なし・未検出へ初期化します。 */
+static inline void potr_internal_recv_gap_clear(potr_internal_recv_gap *gap)
+{
+    memset(gap, 0, sizeof(*gap));
+}
 
 /**
  *  GROUP の相手を切断した種別です。\n
@@ -390,13 +421,9 @@ typedef struct potr_internal_peer_context
     /* NACK 重複抑制 */
     potr_internal_nack_dedup_entry nack_dedup_buf[POTR_NACK_DEDUP_SLOTS]; /**< NACK 重複抑制バッファー。 */
     uint8_t nack_dedup_next;                                              /**< 次に書き込むスロット。 */
-    uint8_t _pad_reorder[3]; /**< パディング (reorder_pending を 4 [byte] 境界に揃える)。 */
+    uint8_t _pad_recv_gap[7]; /**< パディング (recv_gap を 8 [byte] 境界に揃える)。 */
 
-    /* リオーダー バッファー タイムアウト管理 */
-    int reorder_pending;                   /**< リオーダー待機中 (1: 待機中, 0: 待機なし)。 */
-    uint32_t reorder_nack_num;             /**< 待機中の欠番通番。 */
-    uint32_t _pad_reorder_dl;              /**< パディング (reorder_deadline を 8 [byte] 境界に揃える)。 */
-    cplat_monotonic_time reorder_deadline; /**< タイムアウト期限。 */
+    potr_internal_recv_gap recv_gap; /**< 受信ウィンドウの欠番の待機と通知の状態。 */
 
     /* pending FIN 管理 (FIN を先受信したが受信ウィンドウが未追い付きの場合) */
     int pending_fin;         /**< FIN 受信ペンディング中 (1: 待機中, 0: なし)。 */
@@ -946,10 +973,8 @@ struct potr_context
     cplat_atomic_i32
         tcp_sent_after_peer_fin; /**< 1:1 TCP で相手 FIN 受理後に DATA を送信したか。アトミックに読み書きします。 */
 
-    /* 受信者: リオーダー バッファー タイムアウト管理 (reorder_timeout_ms > 0 のときのみ使用) */
-    int reorder_pending;                   /**< リオーダー待機中か (1: 待機中、0: 待機なし)。 */
-    uint32_t reorder_nack_num;             /**< 待機中の欠番通番。 */
-    cplat_monotonic_time reorder_deadline; /**< タイムアウト期限。 */
+    cplat_timespan reorder_wait; /**< 欠番を待つ時間。reorder_timeout を通信種別に合わせて解決した値。0 は待たない。 */
+    potr_internal_recv_gap recv_gap; /**< 受信者: 受信ウィンドウの欠番の待機と通知の状態。 */
 
     /* pending FIN 管理 (FIN を先受信したが受信ウィンドウが未追い付きの場合) */
     int pending_fin;         /**< FIN 受信ペンディング中 (1: 待機中, 0: なし)。 */
