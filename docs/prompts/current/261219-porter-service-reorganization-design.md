@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 最終仕様 (design)
-最終更新日時: 2026-12-23 12:10:05 JST
+最終更新日時: 2026-12-23 15:13:07 JST
 最終更新エージェント: claude code の Fable サブエージェント (下書き: codex)
 稼働 OS: Linux (WSL)
 上流文書: `261219-porter-service-reorganization-overview.md`、`261219-porter-service-reorganization-discussion.md`、`261219-porter-service-reorganization-lightadr.md` (削除されている場合があります)
@@ -346,7 +346,7 @@ Table: 相手が複数の場合の大きさ
 | `multicast_raw_group`、`broadcast_raw_group` (フェーズ 4) | 自局の上限と、観測した相手の値の最小値 |
 | `unicast_raw`、`multicast_raw`、`broadcast_raw` | 自局の上限 (受信側から届くパケットがないため、縮める場面がありません) |
 
-鍵の確立のパケットは、観測した値で縮められないため、常に 1,376 バイトと自局の上限の小さいほうで送ります。証明書方式の UDP で、`max_payload` が鍵の確立に必要な大きさ (およそ 208 バイト。実装のときに確かめます) より小さい場合は、設定エラーにします。自局の MTU が原因で足りない場合は、エラーにせず、診断出力に記録します。
+鍵の確立のパケットは、観測した値で縮められないため、常に 1,376 バイトと自局の上限の小さいほうで送ります。証明書方式の UDP で、`max_payload` が鍵の確立に必要な大きさ (256 バイト) より小さい場合は、設定エラーにします。この値は、使用する OpenSSL が DTLS のパケットを送れる最小の大きさで、証明書の鎖の長さでは変わりません。自局の MTU が原因で足りない場合は、エラーにせず、診断出力に記録します。
 
 ### 分割する場所と、大きさが変わったときの扱い
 
