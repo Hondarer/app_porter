@@ -120,6 +120,29 @@ void thread_recv_slot_deliver_payload_elem(thread_recv_slot *slot, const potr_pa
         return;
     }
 
+    if ((elem->flags & POTR_FLAG_CONTINUATION) != 0U)
+    {
+        /*
+         * 先頭を受け取っていないメッセージの続きは捨てる。途中から受信を始めた場合や、欠番と切断の後に、
+         * 残った末尾を 1 件のメッセージとして通知しないためである。
+         * 2 つ目以降のすべての断片にこの印が付くため、「メッセージの終わりまで捨てる」状態を別に持つ必要はない。
+         */
+        if (*slot->frag_buf_size == 0U)
+        {
+            POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
+                       "recv[service_id=%" PRId64 "]: drop fragment without its first fragment (size=%u)",
+                       ctx->service.service_id, (unsigned)elem->payload_size);
+            return;
+        }
+    }
+    else if (*slot->frag_buf_size > 0U)
+    {
+        /* 新しいメッセージの先頭を受け取った。送信側が残りを送らなかった前のメッセージは、完成しないため捨てる。 */
+        *slot->frag_buf_size = 0U;
+        *slot->frag_count = 0U;
+        *slot->frag_compressed = 0;
+    }
+
     if (elem->flags & POTR_FLAG_MORE_FRAG)
     {
         /* 中間フラグメントをバッファーに追記する。 */

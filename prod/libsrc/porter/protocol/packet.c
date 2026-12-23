@@ -93,8 +93,9 @@ static_assert(POTR_PKT_OFF_SESSION_UTC_NSEC + POTR_PKT_SIZE_SESSION_UTC_NSEC == 
      POTR_FLAG_FLOW_CONTROL)
 static_assert(PACKET_OUTER_FLAGS_ALL <= UINT16_MAX && PACKET_OUTER_FLAGS_ALL == PACKET_OUTER_FLAGS_SUM,
               "porter: outer packet flags must fit in uint16_t and must not overlap");
-static_assert((POTR_FLAG_MORE_FRAG | POTR_FLAG_COMPRESSED) <= UINT16_MAX &&
-                  (POTR_FLAG_MORE_FRAG & POTR_FLAG_COMPRESSED) == 0U,
+#define PACKET_ELEM_FLAGS_ALL (POTR_FLAG_MORE_FRAG | POTR_FLAG_COMPRESSED | POTR_FLAG_CONTINUATION)
+#define PACKET_ELEM_FLAGS_SUM (POTR_FLAG_MORE_FRAG + POTR_FLAG_COMPRESSED + POTR_FLAG_CONTINUATION)
+static_assert(PACKET_ELEM_FLAGS_ALL <= UINT16_MAX && PACKET_ELEM_FLAGS_ALL == PACKET_ELEM_FLAGS_SUM,
               "porter: payload element flags must fit in uint16_t and must not overlap");
 
 /* 大きさの上限が、ワイヤー形式の 16 ビットの長さとペイロード エレメントのヘッダーに収まることを確かめる。 */

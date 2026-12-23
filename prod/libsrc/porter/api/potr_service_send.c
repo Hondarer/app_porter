@@ -197,6 +197,11 @@ static int push_message(potr_context *ctx, potr_peer_id peer_id, const uint8_t *
             elem_flags |= POTR_FLAG_MORE_FRAG;
         }
 
+        if (remaining != size)
+        {
+            elem_flags |= POTR_FLAG_CONTINUATION;
+        }
+
         if (wait != 0)
         {
             if (ctx->is_multi_peer)
@@ -922,6 +927,11 @@ static int send_to_group_peer(potr_context *ctx, potr_peer_id peer_id, const uin
         {
             chunk = capacity;
             elem_flags |= POTR_FLAG_MORE_FRAG;
+        }
+
+        if (remaining != size)
+        {
+            elem_flags |= POTR_FLAG_CONTINUATION;
         }
 
         result = potr_internal_send_queue_push_wait_epoch(&ctx->send_queue, peer_id, epoch_before, elem_flags, ptr,

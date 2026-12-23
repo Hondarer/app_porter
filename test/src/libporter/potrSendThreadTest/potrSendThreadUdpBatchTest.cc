@@ -167,6 +167,10 @@ class potrSendThreadUdpBatchTest : public Test
             const size_t chunk = (std::min)(max_chunk, size - offset);
             entry.peer_id = peer_id;
             entry.flags = (offset + chunk < size) ? POTR_FLAG_MORE_FRAG : 0U;
+            if (offset != 0U)
+            {
+                entry.flags |= POTR_FLAG_CONTINUATION;
+            }
             entry.payload_size = static_cast<uint16_t>(chunk);
             entry.payload = data.data() + offset;
             entries.push_back(entry);
@@ -779,5 +783,159 @@ TEST_F(potrSendThreadUdpBatchTest, group_does_not_pack_entries_of_different_drop
     ASSERT_EQ(1U, single_calls.size()); // [確認_正常系] - 送出したデータグラムが 1 個であること。
     // [確認_正常系] - 送出したデータグラムの長さが、ヘッダーと 1 件目の DATA だけの長さであること。
     EXPECT_EQ(POTR_PACKET_HEADER_SIZE + POTR_PAYLOAD_ELEM_HDR_SIZE + 8U, single_calls[0].size());
+}
+// [サブ手順参照 名前=potrSendThreadUdpBatchTest.TearDown]
+
+// 途中の断片を送れなかった場合に、同じメッセージの残りの断片を送らず、次のメッセージから送信を再開することの確認
+// [サブ手順参照 名前=potrSendThreadUdpBatchTest.SetUp]
+TEST_F(potrSendThreadUdpBatchTest, udp_rest_of_message_is_not_sent_after_fragment_failure)
+{
+    // Arrange
+    potr_internal_path_group_result available = {};
+    potr_internal_path_group_result disconnected = {};
+    available.data_paths = 1U;
+    available.selected_paths = 1U;
+    disconnected.disconnected = 1U;
+    ctx.service.type = POTR_TYPE_UNICAST_BIDIR; // [状態] - 通信種別を unicast_bidir にする。
+    // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage 回数=2]
+    addMessage(40U * (1400U - POTR_PAYLOAD_ELEM_HDR_SIZE),
+               0x10U);     // [状態] - 40 個の断片に分かれるメッセージを登録する。
+    addMessage(8U, 0xE0U); // [状態] - 分割されないメッセージを登録する。
+
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - potr_internal_path_group_select() が 3 回呼び出されること。(失敗の後の 8 個の断片では送信を試みないことの確認)
+    // [Pre-Assert手順] - 2 回目だけ、送れる経路がないことを表す結果を返す。
+    EXPECT_CALL(mock_porter, potr_internal_path_group_select(&ctx, nullptr, _))
+        .WillOnce(DoAll(SetArgPointee<2>(available), Return(POTR_OK)))
+        .WillOnce(DoAll(SetArgPointee<2>(disconnected), Return(POTR_OK)))
+        .WillOnce(DoAll(SetArgPointee<2>(available), Return(POTR_OK)));
+    // [Pre-Assert確認_異常系] - potr_internal_send_queue_complete_failed() が、POTR_ERR_DISCONNECTED を指定して 24 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete_failed(&ctx.send_queue, POTR_ERR_DISCONNECTED))
+        .Times(24);
+    // [Pre-Assert確認_正常系] - potr_internal_send_queue_complete() が 17 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(17);
+
+    // Act
+    // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
+    int actual_ret = runQueue();
+
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret);        // [確認_正常系] - runQueue() の戻り値が POTR_OK であること。
+    ASSERT_EQ(1U, multi_calls.size());     // [確認_正常系] - multi_calls.size() の戻り値が 1 であること。
+    EXPECT_EQ(16U, multi_calls[0].size()); // [確認_正常系] - multi_calls[0].size() の戻り値が 16 であること。
+    ASSERT_EQ(1U, single_calls.size());    // [確認_正常系] - single_calls.size() の戻り値が 1 であること。
+    // [確認_正常系] - 最後に送ったデータグラムの本文の先頭が、次のメッセージの先頭の 0xE0 であること。
+    EXPECT_EQ(0xE0U, single_calls[0][POTR_PACKET_HEADER_SIZE + POTR_PAYLOAD_ELEM_HDR_SIZE]);
+}
+// [サブ手順参照 名前=potrSendThreadUdpBatchTest.TearDown]
+
+// N:1 で、あるピア宛ての途中の断片を送れなかった場合に、そのピア宛ての残りの断片だけを送らないことの確認
+// [サブ手順参照 名前=potrSendThreadUdpBatchTest.SetUp]
+TEST_F(potrSendThreadUdpBatchTest, n1_rest_of_message_is_not_sent_after_fragment_failure)
+{
+    // Arrange
+    potr_internal_path_group_result available = {};
+    potr_internal_path_group_result disconnected = {};
+    available.data_paths = 1U;
+    available.selected_paths = 1U;
+    disconnected.disconnected = 1U;
+    setupN1(); // [サブ手順参照 名前=potrSendThreadUdpBatchTest.setupN1]
+    // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage 回数=3]
+    addMessage(40U * (1400U - POTR_PAYLOAD_ELEM_HDR_SIZE), 0x10U,
+               5U);            // [状態] - ピア 5 宛てに、40 個の断片に分かれるメッセージを登録する。
+    addMessage(8U, 0xD0U, 6U); // [状態] - ピア 6 宛てに、分割されないメッセージを登録する。
+    addMessage(8U, 0xE0U, 5U); // [状態] - ピア 5 宛てに、分割されないメッセージを登録する。
+
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - ピア 5 の potr_internal_path_group_select() が 3 回呼び出されること。(失敗の後の 8 個の断片では送信を試みないことの確認)
+    // [Pre-Assert手順] - 2 回目だけ、送れる経路がないことを表す結果を返す。
+    EXPECT_CALL(mock_porter, potr_internal_path_group_select(&ctx, &peers[0], _))
+        .WillOnce(DoAll(SetArgPointee<2>(available), Return(POTR_OK)))
+        .WillOnce(DoAll(SetArgPointee<2>(disconnected), Return(POTR_OK)))
+        .WillOnce(DoAll(SetArgPointee<2>(available), Return(POTR_OK)));
+    // [Pre-Assert確認_正常系] - ピア 6 の potr_internal_path_group_select() が 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_path_group_select(&ctx, &peers[1], _)).Times(1);
+    // [Pre-Assert確認_正常系] - potr_internal_send_queue_complete() が 42 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(42);
+
+    // Act
+    // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
+    int actual_ret = runQueue();
+
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret);                // [確認_正常系] - runQueue() の戻り値が POTR_OK であること。
+    EXPECT_EQ(17U, peers[0].send_window.next_seq); // [確認_正常系] - peers[0].send_window.next_seq が 17 であること。
+    EXPECT_EQ(1U, peers[1].send_window.next_seq);  // [確認_正常系] - peers[1].send_window.next_seq が 1 であること。
+    ASSERT_EQ(2U, single_calls.size());            // [確認_正常系] - single_calls.size() の戻り値が 2 であること。
+    // [確認_正常系] - 1 個目のデータグラムの本文の先頭が、ピア 6 宛ての 0xD0 であること。
+    EXPECT_EQ(0xD0U, single_calls[0][POTR_PACKET_HEADER_SIZE + POTR_PAYLOAD_ELEM_HDR_SIZE]);
+    // [確認_正常系] - 2 個目のデータグラムの本文の先頭が、ピア 5 宛ての次のメッセージの 0xE0 であること。
+    EXPECT_EQ(0xE0U, single_calls[1][POTR_PACKET_HEADER_SIZE + POTR_PAYLOAD_ELEM_HDR_SIZE]);
+}
+// [サブ手順参照 名前=potrSendThreadUdpBatchTest.TearDown]
+
+// N:1 で、抑制中のピア宛ての途中の断片を保留できずに失った場合に、抑制の解除後、失った断片より前だけを送ることの確認
+// [サブ手順参照 名前=potrSendThreadUdpBatchTest.SetUp]
+TEST_F(potrSendThreadUdpBatchTest, n1_rest_of_message_is_not_sent_after_deferred_fragment_is_lost)
+{
+    // Arrange
+    cplat_atomic_i32 suppressed;
+    cplat_atomic_i32 released;
+    cplat_atomic_store_i32(&suppressed, 1, CPLAT_MEMORY_ORDER_RELAXED);
+    cplat_atomic_store_i32(&released, 0, CPLAT_MEMORY_ORDER_RELAXED);
+    setupN1(); // [サブ手順参照 名前=potrSendThreadUdpBatchTest.setupN1]
+    // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage 回数=2]
+    addMessage(3U * (1400U - POTR_PAYLOAD_ELEM_HDR_SIZE), 0x10U,
+               5U);            // [状態] - ピア 5 宛てに、3 個の断片に分かれるメッセージを登録する。
+    addMessage(8U, 0xE0U, 5U); // [状態] - ピア 5 宛てに、分割されないメッセージを登録する。
+    queue.assign(entries.begin(), entries.end());
+    cplat_atomic_store_i32(&ctx.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
+    // [状態] - 抑制の要求または送出上限を保持しているピアが 1 つあるものとする。
+    // [状態] - ピア 5 の抑制の状態を、テストから切り替えられるようにする (最初は抑制中)。
+    ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 5U, _, _, _))
+        .WillByDefault([&](potr_context *, potr_peer_id, cplat_monotonic_time, int *, uint32_t *)
+                       { return (int)cplat_atomic_load_i32(&suppressed, CPLAT_MEMORY_ORDER_ACQUIRE); });
+    // [状態] - 保留中の再確認では、模擬キューの先頭を参照する。空なら、ピア 5 の抑制を解いて時間切れを返す。
+    ON_CALL(mock_porter, potr_internal_send_queue_peek_timed(&ctx.send_queue, _, _))
+        .WillByDefault(
+            [&](potr_internal_send_queue *, potr_internal_payload_elem *out, cplat_timespan)
+            {
+                if (queue.empty())
+                {
+                    cplat_atomic_store_i32(&suppressed, 0, CPLAT_MEMORY_ORDER_RELEASE);
+                }
+                return peekFront(out, POTR_ERR_TIMEOUT);
+            });
+    // [状態] - 保留の解放の回数を、テストから検出できるようにする。
+    ON_CALL(mock_porter, potr_internal_send_queue_complete_deferred(&ctx.send_queue))
+        .WillByDefault([&](potr_internal_send_queue *)
+                       { (void)cplat_atomic_fetch_add_i32(&released, 1, CPLAT_MEMORY_ORDER_ACQ_REL); });
+
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - cplat_malloc() が 4 回呼び出されること。
+    // [Pre-Assert手順] - 2 個目の断片の保留だけ、領域の確保を失敗させる。
+    EXPECT_CALL(mock_cplat, cplat_malloc(_))
+        .WillOnce([](size_t size) { return delegate_real_cplat_malloc(size); })
+        .WillOnce(Return(nullptr))
+        .WillRepeatedly([](size_t size) { return delegate_real_cplat_malloc(size); });
+    // [Pre-Assert確認_異常系] - potr_internal_send_queue_complete_failed() が、POTR_ERR_OUT_OF_MEMORY を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete_failed(&ctx.send_queue, POTR_ERR_OUT_OF_MEMORY))
+        .Times(1);
+
+    // Act
+    int actual_ret = potr_internal_send_thread_start(&ctx); // [手順] - 送信スレッドを開始する。
+    while (cplat_atomic_load_i32(&released, CPLAT_MEMORY_ORDER_ACQUIRE) < 3)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    } // [手順] - 保留した 3 件が解放されるまで待つ。
+    potr_internal_send_thread_stop(&ctx); // [手順] - 送信スレッドを停止して終了を待つ。
+
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - potr_internal_send_thread_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(2U, single_calls.size()); // [確認_異常系] - single_calls.size() の戻り値が 2 であること。
+    // [確認_正常系] - 1 個目のデータグラムの本文の先頭が、1 個目の断片の先頭の 0x10 であること。
+    EXPECT_EQ(0x10U, single_calls[0][POTR_PACKET_HEADER_SIZE + POTR_PAYLOAD_ELEM_HDR_SIZE]);
+    // [確認_正常系] - 2 個目のデータグラムの本文の先頭が、次のメッセージの先頭の 0xE0 であること。
+    EXPECT_EQ(0xE0U, single_calls[1][POTR_PACKET_HEADER_SIZE + POTR_PAYLOAD_ELEM_HDR_SIZE]);
 }
 // [サブ手順参照 名前=potrSendThreadUdpBatchTest.TearDown]

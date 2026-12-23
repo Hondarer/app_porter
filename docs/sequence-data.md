@@ -94,20 +94,20 @@ sequenceDiagram
     SAPP->>Q: potr_service_send(handle, POTR_PEER_NA, data, size=max_payload×3, 0)<br>size が max_payload を超えるためフラグメント化
 
     Q->>Q: フラグ MORE_FRAG のエレメント push (1/3)
-    Q->>Q: フラグ MORE_FRAG のエレメント push (2/3)
-    Q->>Q: フラグなし (最終) のエレメント push (3/3)
+    Q->>Q: フラグ MORE_FRAG, CONTINUATION のエレメント push (2/3)
+    Q->>Q: フラグ CONTINUATION (最終) のエレメント push (3/3)
 
     ST->>UDP: DATA[seq=10, MORE_FRAG] (フラグメント 1)
-    ST->>UDP: DATA[seq=11, MORE_FRAG] (フラグメント 2)
-    ST->>UDP: DATA[seq=12] (フラグメント 3、最終)
+    ST->>UDP: DATA[seq=11, MORE_FRAG, CONTINUATION] (フラグメント 2)
+    ST->>UDP: DATA[seq=12, CONTINUATION] (フラグメント 3、最終)
 
     UDP->>RRT: DATA[seq=10, MORE_FRAG] 受信
     RRT->>RRT: frag_buf に蓄積<br>(MORE_FRAG: 続きを待つ)
 
-    UDP->>RRT: DATA[seq=11, MORE_FRAG] 受信
+    UDP->>RRT: DATA[seq=11, MORE_FRAG, CONTINUATION] 受信
     RRT->>RRT: frag_buf に追加
 
-    UDP->>RRT: DATA[seq=12] 受信
+    UDP->>RRT: DATA[seq=12, CONTINUATION] 受信
     RRT->>RRT: frag_buf に追加<br>フラグメント結合完了
 
     RRT->>NQ: 通知内容を保持して登録
@@ -116,6 +116,9 @@ sequenceDiagram
 ```
 
 Figure: フラグメント化と結合 (3 フラグメントの例)
+
+先頭のフラグメントを受け取っていない状態で受け取った `CONTINUATION` のあるフラグメントは、破棄します。  
+途中から受信を始めた場合や、欠番と REJECT の後に、残った末尾だけを通知しないためです。詳細は [プロトコル](protocol.md#フラグメント化と結合) を参照してください。
 
 ## NACK による再送
 

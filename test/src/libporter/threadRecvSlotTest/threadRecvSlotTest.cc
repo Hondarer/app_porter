@@ -19,6 +19,8 @@
 #include "thread_recv_slot.h"
 #include <cstdint>
 #include <cstring>
+#include <string>
+#include <utility>
 #include <vector>
 
 using namespace testing;
@@ -175,7 +177,7 @@ TEST(threadRecvSlotTest, fragmented_compressed_message_at_max_message_size_deliv
     frag1.payload_size = static_cast<uint16_t>(split);
 
     potr_packet frag2 = {};
-    frag2.flags = 0;
+    frag2.flags = POTR_FLAG_CONTINUATION;
     frag2.payload = compressed.data() + split;
     frag2.payload_size = static_cast<uint16_t>(compressed_len - split);
 
@@ -240,7 +242,7 @@ TEST(threadRecvSlotTest, fragmented_compressed_message_one_over_max_message_size
     frag1.payload_size = static_cast<uint16_t>(split);
 
     potr_packet frag2 = {};
-    frag2.flags = 0;
+    frag2.flags = POTR_FLAG_CONTINUATION;
     frag2.payload = compressed.data() + split;
     frag2.payload_size = static_cast<uint16_t>(compressed_len - split);
     // [状態] - max_message_size + 1 の圧縮データを 2 フラグメントへ分割した受信入力を用意する。
@@ -280,6 +282,7 @@ TEST(threadRecvSlotTest, plain_fragments_deliver_once_on_completion)
     potr_packet last = {};
     last.payload = data + 1;
     last.payload_size = 1U;
+    last.flags = POTR_FLAG_CONTINUATION;
     // [状態] - 接続中のスロットに対して非圧縮の断片 C と D を用意する。
 
     // Pre-Assert
@@ -305,3 +308,100 @@ TEST(threadRecvSlotTest, plain_fragments_deliver_once_on_completion)
     // Assert_2
     EXPECT_EQ(0U, ctx.frag_count); // [確認_正常系] - ctx.frag_count が 0 であること。
 }
+
+namespace
+{
+
+/** 受信スロットへ渡すエレメント 1 個の、フラグと本文の組です。 */
+using ElementInput = std::pair<uint16_t, std::string>;
+
+/** 分割したメッセージの一部が届かない場合に、受信スロットへ渡すエレメントと、通知されるメッセージの組です。 */
+struct FragmentLossParam
+{
+    const char *name;
+    std::vector<ElementInput> inputs;
+    std::vector<std::string> expected; /**< 通知されるメッセージ。 */
+};
+
+void PrintTo(const FragmentLossParam &, std::ostream *);
+void PrintTo(const FragmentLossParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", inputs:";
+    for (const ElementInput &input : p.inputs)
+    {
+        *os << " " << input.first << "/" << input.second;
+    }
+    *os << ", expected:";
+    for (const std::string &message : p.expected)
+    {
+        *os << " " << message;
+    }
+}
+
+constexpr uint16_t kFirst = POTR_FLAG_MORE_FRAG;                           /**< 先頭の断片。 */
+constexpr uint16_t kMiddle = POTR_FLAG_MORE_FRAG | POTR_FLAG_CONTINUATION; /**< 途中の断片。 */
+constexpr uint16_t kLast = POTR_FLAG_CONTINUATION;                         /**< 最後の断片。 */
+
+} // namespace
+
+class threadRecvSlotFragmentLossTest : public TestWithParam<FragmentLossParam>
+{
+};
+
+// 分割したメッセージの一部が届かない場合に、断片だけを通知せず、後続のメッセージをすべて通知することの確認 (AC-31)
+TEST_P(threadRecvSlotFragmentLossTest, notifies_only_complete_messages)
+{
+    // Arrange
+    const FragmentLossParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    uint8_t buffer[8] = {};
+    ctx.frag_buf = buffer;
+    ctx.global.max_message_size = sizeof(buffer);
+    ctx.callback = dummy_callback;
+    cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
+    thread_recv_slot slot = {};
+    thread_recv_slot_init_ctx(&slot, &ctx);
+    std::vector<std::string> delivered;
+    // [状態] - 接続中のスロットを用意し、メッセージの大きさの上限を 8 バイトとする。
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_callback_emit() が &ctx、POTR_PEER_NA、POTR_EVENT_DATA を指定して param.expected.size() 回呼び出されること。
+    // [Pre-Assert手順] - 渡された本文を delivered へ加える。
+    EXPECT_CALL(mock_porter, potr_internal_callback_emit(&ctx, POTR_PEER_NA, POTR_EVENT_DATA, _, _))
+        .Times(static_cast<int>(param.expected.size()))
+        .WillRepeatedly([&](potr_context *, potr_peer_id, potr_event, const void *body, size_t size)
+                        { delivered.emplace_back(static_cast<const char *>(body), size); });
+
+    // Act
+    for (const ElementInput &input : param.inputs)
+    {
+        potr_packet elem = {};
+        std::vector<uint8_t> body(input.second.begin(), input.second.end());
+        elem.flags = input.first;
+        elem.payload = body.data();
+        elem.payload_size = static_cast<uint16_t>(body.size());
+        // [手順] - param.inputs の順に、エレメントを thread_recv_slot_deliver_payload_elem() へ渡す。
+        thread_recv_slot_deliver_payload_elem(&slot, &elem);
+    }
+
+    // Assert
+    // [確認_正常系] - delivered が param.expected と一致すること。
+    EXPECT_EQ(param.expected, delivered);
+    EXPECT_EQ(0U, ctx.frag_buf_size); // [確認_正常系] - ctx.frag_buf_size が 0 であること。
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Fragments, threadRecvSlotFragmentLossTest,
+    Values(FragmentLossParam{"first_lost_then_single", {{kMiddle, "b"}, {kLast, "c"}, {0U, "X"}}, {"X"}},
+           FragmentLossParam{
+               "first_lost_then_fragmented", {{kLast, "b"}, {kFirst, "D"}, {kMiddle, "E"}, {kLast, "F"}}, {"DEF"}},
+           FragmentLossParam{"last_not_sent_then_single", {{kFirst, "a"}, {kMiddle, "b"}, {0U, "X"}}, {"X"}},
+           FragmentLossParam{"last_not_sent_then_fragmented", {{kFirst, "a"}, {kFirst, "D"}, {kLast, "E"}}, {"DE"}},
+           FragmentLossParam{"over_max_message_size_then_single",
+                             {{kFirst, "aaaaaaa"}, {kMiddle, "bb"}, {kLast, "c"}, {0U, "X"}},
+                             {"X"}},
+           FragmentLossParam{"only_last_received", {{kLast, "c"}}, {}},
+           FragmentLossParam{"no_loss", {{0U, "X"}, {kFirst, "D"}, {kMiddle, "E"}, {kLast, "F"}}, {"X", "DEF"}}),
+    [](const TestParamInfo<FragmentLossParam> &param_info) { return std::string(param_info.param.name); });

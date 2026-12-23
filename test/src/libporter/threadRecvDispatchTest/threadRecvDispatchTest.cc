@@ -587,7 +587,7 @@ TEST(threadRecvDispatchTest, multicast_delivery_across_sessions)
                 offset = payload.size() / 2U;
                 final_seq = 1U;
             }
-            const uint16_t final_flags = static_cast<uint16_t>(offset == 0U ? compression : 0U);
+            const uint16_t final_flags = static_cast<uint16_t>(offset == 0U ? compression : POTR_FLAG_CONTINUATION);
 
             // Pre-Assert
 
@@ -630,3 +630,154 @@ TEST(threadRecvDispatchTest, multicast_delivery_across_sessions)
         }
     }
 }
+
+namespace
+{
+
+/** 受信役が、分割したメッセージの途中から受信を続ける状況です。 */
+enum class FragmentRestScenario
+{
+    JoinMiddle, /**< 分割したメッセージの送信中に、途中の断片から受信を始める。 */
+    LostMiddle  /**< 途中の断片を失い、RAW では欠番による切断、RAW 以外では REJECT の後に受信を再開する。 */
+};
+
+/** 通信種別と状況の組です。 */
+struct FragmentRestParam
+{
+    const char *name;
+    potr_type type;
+    FragmentRestScenario scenario;
+};
+
+void PrintTo(const FragmentRestParam &, std::ostream *);
+void PrintTo(const FragmentRestParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", type: " << p.type << ", scenario: " << static_cast<int>(p.scenario);
+}
+
+/** 送信役のセッションから届く DATA または REJECT のパケットを組み立て、受信処理へ渡します。 */
+void dispatchFromSender(thread_recv_slot *slot, uint32_t seq, uint16_t elem_flags, const char *body)
+{
+    cplat_ipv4_endpoint sender = {};
+    uint8_t wire[POTR_PACKET_HEADER_SIZE + 64U] = {};
+    uint8_t *elem = wire + POTR_PACKET_HEADER_SIZE;
+    potr_packet pkt = {};
+    pkt.session_id = 7U;
+    pkt.session_tv_sec = 100;
+
+    if (body == nullptr)
+    {
+        pkt.flags = POTR_FLAG_REJECT;
+        pkt.ack_num = seq;
+    }
+    else
+    {
+        const size_t body_size = std::strlen(body);
+        const uint16_t net_flags = cplat_hton16(elem_flags);
+        const uint32_t net_length = cplat_hton32(static_cast<uint32_t>(body_size));
+        std::memcpy(elem, &net_flags, sizeof(net_flags));
+        std::memcpy(elem + POTR_ELEM_HDR_PLEN_OFF, &net_length, sizeof(net_length));
+        std::memcpy(elem + POTR_PAYLOAD_ELEM_HDR_SIZE, body, body_size);
+        pkt.flags = POTR_FLAG_DATA;
+        pkt.seq_num = seq;
+        pkt.payload = elem;
+        pkt.payload_size = static_cast<uint16_t>(POTR_PAYLOAD_ELEM_HDR_SIZE + body_size);
+    }
+
+    (void)thread_recv_dispatch_packet(slot, &pkt, 0, &sender, wire, POTR_PACKET_HEADER_SIZE + pkt.payload_size);
+}
+
+} // namespace
+
+class threadRecvDispatchFragmentRestTest : public TestWithParam<FragmentRestParam>
+{
+};
+
+// 途中加入、欠番による切断、REJECT の後に残った断片を通知せず、後続のメッセージをすべて通知することの確認 (AC-31)
+TEST_P(threadRecvDispatchFragmentRestTest, notifies_only_messages_received_from_their_first_fragment)
+{
+    // Arrange
+    const FragmentRestParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    const uint16_t first = POTR_FLAG_MORE_FRAG;
+    const uint16_t middle = POTR_FLAG_MORE_FRAG | POTR_FLAG_CONTINUATION;
+    const uint16_t last = POTR_FLAG_CONTINUATION;
+    static std::vector<std::string> delivered;
+    potr_context ctx = {};
+    thread_recv_slot slot = {};
+    uint8_t fragments[64] = {};
+    delivered.clear();
+    ctx.role = POTR_ROLE_RECEIVER;
+    ctx.service.type = param.type;
+    ctx.n_path = 1;
+    ctx.global.window_size = 8U;
+    ctx.global.max_payload = 64U;
+    ctx.global.max_message_size = sizeof(fragments);
+    ctx.frag_buf = fragments;
+    ctx.callback = [](int64_t, potr_peer_id, potr_event event, const void *body, size_t body_size)
+    {
+        if (event == POTR_EVENT_DATA)
+        {
+            delivered.emplace_back(static_cast<const char *>(body), body_size);
+        }
+    };
+    ON_CALL(mock_porter, potr_internal_flow_control_admit(_, _, _, _, _))
+        .WillByDefault(Return(
+            POTR_OK)); // [状態] - potr_internal_flow_control_admit() から POTR_OK を返すように既定動作を設定する。
+    thread_recv_slot_init_ctx(&slot, &ctx);
+    // [状態確認] - potr_internal_callback_mutex_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_callback_mutex_init(&ctx));
+    // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.recv_window, 0U, 8U, 64U));
+    // [状態確認] - potr_internal_notify_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_notify_start(&ctx));
+    // [状態] - param.type の受信役を、まだ何も受信していない状態で用意する。
+
+    // Pre-Assert
+
+    // Act
+    if (param.scenario == FragmentRestScenario::LostMiddle)
+    {
+        dispatchFromSender(&slot, 10U, first, "a");  // [手順] - 先頭の断片 (通番 10) を渡す。
+        dispatchFromSender(&slot, 12U, middle, "c"); // [手順] - 通番 11 を飛ばして、途中の断片 (通番 12) を渡す。
+        if (is_raw_type(param.type) == 0)
+        {
+            dispatchFromSender(&slot, 11U, 0U, nullptr); // [手順] - 通番 11 を再送できないことを表す REJECT を渡す。
+        }
+    }
+    else
+    {
+        dispatchFromSender(&slot, 12U, middle, "c"); // [手順] - 途中の断片 (通番 12) から受信を始める。
+    }
+    dispatchFromSender(&slot, 13U, last, "d"); // [手順] - 最後の断片 (通番 13) を渡す。
+    // [手順] - 分割しないメッセージ X と、2 個に分割したメッセージ YZ を渡す。
+    dispatchFromSender(&slot, 14U, 0U, "X");
+    dispatchFromSender(&slot, 15U, first, "Y");
+    dispatchFromSender(&slot, 16U, last, "Z");
+    potr_internal_notify_stop(&ctx); // [手順] - 登録済みの通知の配送を待つ。
+
+    // Assert
+    // [確認_正常系] - delivered が X と YZ だけを含む配列と一致すること。
+    EXPECT_EQ((std::vector<std::string>{"X", "YZ"}), delivered);
+
+    // Cleanup
+    potr_internal_window_dispose(&ctx.recv_window);
+    potr_internal_callback_mutex_dispose(&ctx);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Types, threadRecvDispatchFragmentRestTest,
+    Values(FragmentRestParam{"unicast_raw_join", POTR_TYPE_UNICAST_RAW, FragmentRestScenario::JoinMiddle},
+           FragmentRestParam{"multicast_raw_join", POTR_TYPE_MULTICAST_RAW, FragmentRestScenario::JoinMiddle},
+           FragmentRestParam{"broadcast_raw_join", POTR_TYPE_BROADCAST_RAW, FragmentRestScenario::JoinMiddle},
+           FragmentRestParam{"unicast_join", POTR_TYPE_UNICAST, FragmentRestScenario::JoinMiddle},
+           FragmentRestParam{"multicast_join", POTR_TYPE_MULTICAST, FragmentRestScenario::JoinMiddle},
+           FragmentRestParam{"broadcast_join", POTR_TYPE_BROADCAST, FragmentRestScenario::JoinMiddle},
+           FragmentRestParam{"unicast_raw_gap", POTR_TYPE_UNICAST_RAW, FragmentRestScenario::LostMiddle},
+           FragmentRestParam{"multicast_raw_gap", POTR_TYPE_MULTICAST_RAW, FragmentRestScenario::LostMiddle},
+           FragmentRestParam{"broadcast_raw_gap", POTR_TYPE_BROADCAST_RAW, FragmentRestScenario::LostMiddle},
+           FragmentRestParam{"unicast_reject", POTR_TYPE_UNICAST, FragmentRestScenario::LostMiddle},
+           FragmentRestParam{"multicast_reject", POTR_TYPE_MULTICAST, FragmentRestScenario::LostMiddle},
+           FragmentRestParam{"broadcast_reject", POTR_TYPE_BROADCAST, FragmentRestScenario::LostMiddle}),
+    [](const TestParamInfo<FragmentRestParam> &param_info) { return std::string(param_info.param.name); });

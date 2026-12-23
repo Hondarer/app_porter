@@ -418,6 +418,10 @@ TEST_F(porterSendRecvTcpMultipathTest, encrypted_compressed_fragments)
         {
             flags |= POTR_FLAG_MORE_FRAG;
         }
+        if (offset != 0U)
+        {
+            flags |= POTR_FLAG_CONTINUATION;
+        }
         // [サブ手順参照 名前=porterSendRecvTcpMultipathTest.send_packet]
         send_packet(static_cast<int>(seq % 2), data_packet(seq,
                                                            bytes(compressed.begin() + static_cast<ptrdiff_t>(offset),

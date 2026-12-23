@@ -111,7 +111,7 @@ typedef struct potr_internal_deferred_entry
     potr_peer_id peer_id;                      /**< 宛先のピア識別子。 */
     uint16_t flags;                            /**< ペイロード エレメント フラグ。 */
     uint16_t payload_size;                     /**< ペイロード長 [byte]。 */
-    uint32_t _pad_payload_size;                /**< 8 [byte] アラインメント用の明示パディングです。 */
+    int is_rest_lost;                          /**< 1: 同じピア宛てのこの直後の断片を失った。残りの断片を送らない。 */
 } potr_internal_deferred_entry;
 
 static int should_track_valid_data_send_time(const potr_context *ctx);
@@ -135,12 +135,15 @@ static int udp_send_path_dest(potr_context *ctx, potr_internal_tx_session *sessi
 static int seal_udp_packet(potr_context *ctx, potr_internal_tx_session *session,
                            const potr_internal_peer_context *group_peer, const potr_packet *packet, uint8_t *wire,
                            size_t *wire_size);
-static void udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context *peer, const uint8_t *payload_base,
-                                   size_t payload_stride, const size_t *payload_lens, size_t n_packets);
+static int udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context *peer, const uint8_t *payload_base,
+                                  size_t payload_stride, const size_t *payload_lens, size_t n_packets);
+static int peer_skips_rest(potr_internal_peer_context *peer, uint16_t flags);
+static void note_lost_fragment(potr_context *ctx, const potr_internal_payload_elem *entry);
 static void send_packed_peer_mode(potr_context *ctx, potr_internal_payload_elem *first, uint32_t allowance);
 static void pack_queued_entries(potr_context *ctx, const potr_internal_payload_elem *peer_first, uint8_t *packed_buf,
                                 size_t *packed_size, int *n_dequeued);
-static int send_batch(potr_context *ctx, const potr_internal_payload_elem *first, int *n_dequeued, uint32_t allowance);
+static int send_batch(potr_context *ctx, const potr_internal_payload_elem *first, int *n_dequeued, uint32_t allowance,
+                      int *ends_in_message);
 static int peer_send_deferred(potr_context *ctx, potr_peer_id peer_id, int *blocked, uint32_t *allowance);
 static int defer_entry_if_blocked(potr_context *ctx, const potr_internal_payload_elem *entry, uint32_t *allowance);
 static void send_deferred_entry(potr_context *ctx, potr_internal_deferred_entry *node);
@@ -867,14 +870,17 @@ static int seal_udp_packet(potr_context *ctx, potr_internal_tx_session *session,
  * 経路ごとの封緘と送信、封緘の失敗、送信ウィンドウへの登録、相乗りの規則は udp_flush_packets() と同じである。
  * 呼び出し元は peers_mutex を保持し、peer が解放されないことを保証する。
  * n_packets は 1 以上とし、2 以上の場合は send_batch_cap 以下とする。
+ * 成功時は POTR_OK を返す。送れる経路がない場合と、パケットを構築または封緘できない場合はエラー コードを返す。
+ * UDP の送出の失敗は、udp_flush_packets() と同じく成功として扱う。
  */
-static void udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context *peer, const uint8_t *payload_base,
-                                   size_t payload_stride, const size_t *payload_lens, size_t n_packets)
+static int udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context *peer, const uint8_t *payload_base,
+                                  size_t payload_stride, const size_t *payload_lens, size_t n_packets)
 {
     potr_packet packets[POTR_SEND_BATCH_MAX_PACKETS];
     potr_internal_packet_session_hdr shdr = {0};
     uint32_t seq;
     size_t k;
+    int result;
     int window_pending = 1;
     int piggyback_pending = 0;
     potr_internal_path_group_result selection;
@@ -901,21 +907,31 @@ static void udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context
         selection.data_paths = UINT8_MAX;
         selection.selected_paths = UINT8_MAX;
     }
-    else if (potr_internal_path_group_select(ctx, peer, &selection) != POTR_OK || selection.disconnected)
+    else
     {
-        cplat_local_lock_unlock(peer->send_window_mutex);
-        return;
+        result = potr_internal_path_group_select(ctx, peer, &selection);
+        if (result == POTR_OK && selection.disconnected)
+        {
+            result = POTR_ERR_DISCONNECTED;
+        }
+
+        if (result != POTR_OK)
+        {
+            cplat_local_lock_unlock(peer->send_window_mutex);
+            return result;
+        }
     }
 
     seq = peer->send_window.next_seq;
 
     for (k = 0U; k < n_packets; k++)
     {
-        if (potr_internal_packet_build_packed(&packets[k], &shdr, seq + (uint32_t)k, payload_base + k * payload_stride,
-                                              payload_lens[k]) != POTR_OK)
+        result = potr_internal_packet_build_packed(&packets[k], &shdr, seq + (uint32_t)k,
+                                                   payload_base + k * payload_stride, payload_lens[k]);
+        if (result != POTR_OK)
         {
             cplat_local_lock_unlock(peer->send_window_mutex);
-            return;
+            return result;
         }
     }
 
@@ -950,8 +966,9 @@ static void udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context
                 continue;
             }
 
-            if (udp_send_path_dest(ctx, tx_session, group_peer, i, packets, n_packets, &peer->dest_addr[i], results) !=
-                POTR_OK)
+            result =
+                udp_send_path_dest(ctx, tx_session, group_peer, i, packets, n_packets, &peer->dest_addr[i], results);
+            if (result != POTR_OK)
             {
                 if (piggyback_pending != 0)
                 {
@@ -964,7 +981,7 @@ static void udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context
                     cplat_local_lock_unlock(peer->send_window_mutex);
                 }
 
-                return;
+                return result;
             }
 
             if (results[0] == POTR_OK && piggyback_pending != 0)
@@ -1005,7 +1022,74 @@ static void udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context
     if (window_pending)
     {
         cplat_local_lock_unlock(peer->send_window_mutex);
+        return POTR_ERR_DISCONNECTED;
     }
+
+    return POTR_OK;
+}
+
+/*
+ * N:1 モード専用: 分割したメッセージの途中の断片を送れなかったピアへ、同じメッセージの残りの断片を送らないかを返す。
+ * 途中の断片は通番を消費せずに失われることがあり、残りを送ると、受信側が欠けたメッセージを完全なものとして受け取る。
+ * flags は、これから送る断片のペイロード エレメント フラグである。メッセージの終わりか、次のメッセージの先頭で状態を戻す。
+ * 呼び出し元は peers_mutex を保持する。
+ */
+static int peer_skips_rest(potr_internal_peer_context *peer, uint16_t flags)
+{
+    int skips;
+
+    if (peer->send_drops_rest == 0)
+    {
+        return 0;
+    }
+
+    skips = ((flags & POTR_FLAG_CONTINUATION) != 0U);
+
+    if (skips == 0 || (flags & POTR_FLAG_MORE_FRAG) == 0U)
+    {
+        peer->send_drops_rest = 0;
+    }
+
+    return skips;
+}
+
+/*
+ * N:1 モード専用: 取り出した断片を保留できずに失ったことを記録し、同じメッセージの残りの断片を送らないようにする。
+ * 同じピア宛ての保留エントリがある場合は、そのすべてを送った後から効くよう、最後の保留エントリに記録する。
+ */
+static void note_lost_fragment(potr_context *ctx, const potr_internal_payload_elem *entry)
+{
+    potr_internal_deferred_entry *node;
+    potr_internal_deferred_entry *last = NULL;
+    potr_internal_peer_context *peer;
+
+    if ((entry->flags & POTR_FLAG_MORE_FRAG) == 0U)
+    {
+        return;
+    }
+
+    for (node = ctx->flow_deferred_head; node != NULL; node = node->next)
+    {
+        if (node->peer_id == entry->peer_id)
+        {
+            last = node;
+        }
+    }
+
+    if (last != NULL)
+    {
+        last->is_rest_lost = 1;
+        return;
+    }
+
+    cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
+    peer = potr_internal_peer_find_by_id(ctx, entry->peer_id);
+    if (peer != NULL)
+    {
+        peer->send_drops_rest = 1;
+    }
+
+    cplat_local_lock_unlock(ctx->peers_mutex);
 }
 
 /*
@@ -1026,7 +1110,9 @@ static void send_packed_peer_mode(potr_context *ctx, potr_internal_payload_elem 
     int n_dequeued = 1;
     int is_group = is_group_type(ctx->service.type);
     uint64_t target_epoch = first->peer_drop_epoch;
+    uint16_t last_flags = first->flags;
     int peer_exists;
+    int skips_rest = 0;
 
     /*
      * 宛先の存在だけを先に判定する。ここで得たピアのポインターは、ロック解放後に使わない。
@@ -1038,12 +1124,18 @@ static void send_packed_peer_mode(potr_context *ctx, potr_internal_payload_elem 
     {
         potr_internal_peer_context *found = potr_internal_peer_find_by_id(ctx, target_peer_id);
         peer_exists = (found != NULL && (!is_group || found->send_drop_epoch == target_epoch));
+
+        if (peer_exists)
+        {
+            skips_rest = peer_skips_rest(found, first->flags);
+        }
     }
+
     cplat_local_lock_unlock(ctx->peers_mutex);
 
-    if (!peer_exists)
+    if (!peer_exists || skips_rest != 0)
     {
-        /* 切断済みピア宛エントリ: 破棄 */
+        /* 切断済みピア宛てのエントリと、途中の断片を送れなかったメッセージの残りの断片: 破棄 */
         potr_internal_send_queue_complete(&ctx->send_queue);
         return;
     }
@@ -1068,6 +1160,7 @@ static void send_packed_peer_mode(potr_context *ctx, potr_internal_payload_elem 
             potr_internal_payload_elem next;
 
             append_payload_elem(packed_buf, &packed_size, &cur);
+            last_flags = cur.flags;
 
             if (!(cur.flags & POTR_FLAG_MORE_FRAG))
             {
@@ -1112,6 +1205,7 @@ static void send_packed_peer_mode(potr_context *ctx, potr_internal_payload_elem 
     if (peer != NULL)
     {
         int can_send = 1;
+        int flush_result = POTR_ERR_DISCONNECTED;
 
         if (is_group)
         {
@@ -1132,8 +1226,16 @@ static void send_packed_peer_mode(potr_context *ctx, potr_internal_payload_elem 
 
         if (can_send != 0)
         {
-            udp_flush_packets_peer(ctx, peer, payload_base, stride, payload_lens, n_packets);
+            flush_result = udp_flush_packets_peer(ctx, peer, payload_base, stride, payload_lens, n_packets);
+        }
 
+        if (flush_result != POTR_OK && (last_flags & POTR_FLAG_MORE_FRAG) != 0U)
+        {
+            peer->send_drops_rest = 1;
+        }
+
+        if (can_send != 0)
+        {
             if (!is_group && cplat_atomic_load_i32(&peer->tx_session.exhausted, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
             {
                 thread_recv_disconnect_peer_all_paths(ctx, peer);
@@ -1231,8 +1333,10 @@ static void pack_queued_entries(potr_context *ctx, const potr_internal_payload_e
  * 外側パケットの数は、相手から受けた送出上限までに送出できる数 (allowance) を超えない。
  * 送出上限は送出の前に 1 回だけ判定するため、まとめ送りで送出上限を超えて送り続けないようにするためである。
  * *n_dequeued には取り出したエントリ数を加算する。戻り値は tcp_flush_packets() または udp_flush_packets() の結果である。
+ * *ends_in_message には、最後に取り出したエントリが、分割されたメッセージの途中の断片なら 1、それ以外は 0 を格納する。
  */
-static int send_batch(potr_context *ctx, const potr_internal_payload_elem *first, int *n_dequeued, uint32_t allowance)
+static int send_batch(potr_context *ctx, const potr_internal_payload_elem *first, int *n_dequeued, uint32_t allowance,
+                      int *ends_in_message)
 {
     size_t payload_lens[POTR_SEND_BATCH_MAX_PACKETS];
     size_t stride = (size_t)ctx->global.max_payload;
@@ -1266,6 +1370,8 @@ static int send_batch(potr_context *ctx, const potr_internal_payload_elem *first
 
         (*n_dequeued)++;
     }
+
+    *ends_in_message = ((cur.flags & POTR_FLAG_MORE_FRAG) != 0U);
 
     if (is_tcp_type(ctx->service.type))
     {
@@ -1340,6 +1446,7 @@ static int defer_entry_if_blocked(potr_context *ctx, const potr_internal_payload
                    "sender[service_id=%" PRId64 "]: peer=%" PRIu64
                    " failed to hold suppressed entry (out of memory)",
                    ctx->service.service_id, entry->peer_id);
+        note_lost_fragment(ctx, entry);
         potr_internal_send_queue_complete_failed(&ctx->send_queue, POTR_ERR_OUT_OF_MEMORY);
         return 1;
     }
@@ -1348,6 +1455,7 @@ static int defer_entry_if_blocked(potr_context *ctx, const potr_internal_payload
     node->peer_id = entry->peer_id;
     node->flags = entry->flags;
     node->payload_size = entry->payload_size;
+    node->is_rest_lost = 0;
     memcpy(node + 1, entry->payload, entry->payload_size);
 
     if (ctx->flow_deferred_tail != NULL)
@@ -1420,7 +1528,17 @@ static void send_deferred_entry(potr_context *ctx, potr_internal_deferred_entry 
             }
         }
 
-        udp_flush_packets_peer(ctx, peer, packed_buf, 0U, &packed_size, 1U);
+        if (peer_skips_rest(peer, node->flags) == 0 &&
+            udp_flush_packets_peer(ctx, peer, packed_buf, 0U, &packed_size, 1U) != POTR_OK &&
+            (node->flags & POTR_FLAG_MORE_FRAG) != 0U)
+        {
+            peer->send_drops_rest = 1;
+        }
+
+        if (node->is_rest_lost != 0)
+        {
+            peer->send_drops_rest = 1;
+        }
 
         if (cplat_atomic_load_i32(&peer->tx_session.exhausted, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
         {
@@ -1697,6 +1815,7 @@ static void send_thread_func(void *arg)
     potr_context *ctx = (potr_context *)arg;
     potr_internal_payload_elem first;
     uint32_t allowance = UINT32_MAX;
+    int lost_result = POTR_OK; /* 途中の断片を送れなかったメッセージの残りを捨てている間は、その失敗の結果 */
 
     while (cplat_atomic_load_i32(&ctx->fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE) == POTR_OK)
     {
@@ -1729,6 +1848,27 @@ static void send_thread_func(void *arg)
             break;
         }
 
+        /*
+         * 分割したメッセージの途中の断片を送れなかった場合は、残りの断片も送らない。
+         * 途中の断片は通番を消費せずに失われることがあり、残りを送ると、受信側が欠けたメッセージを
+         * 完全なものとして受け取るためである。
+         */
+        if (lost_result != POTR_OK)
+        {
+            int skip_result = lost_result;
+
+            if ((first.flags & POTR_FLAG_MORE_FRAG) == 0U || (first.flags & POTR_FLAG_CONTINUATION) == 0U)
+            {
+                lost_result = POTR_OK;
+            }
+
+            if ((first.flags & POTR_FLAG_CONTINUATION) != 0U)
+            {
+                potr_internal_send_queue_complete_failed(&ctx->send_queue, skip_result);
+                continue;
+            }
+        }
+
         /* 相手が「止める状態」の間は、新しい DATA を送出せずに待つ。 */
         allowance = wait_flow_resume(ctx);
 
@@ -1739,6 +1879,7 @@ static void send_thread_func(void *arg)
             size_t packed_size = 0;
             int n_dequeued = 1;
             int flush_result = POTR_OK;
+            int ends_in_message = ((first.flags & POTR_FLAG_MORE_FRAG) != 0U);
 
             /*
              * 1:1 はまとめ送りで送る (TCP と UDP)。パッキング待ちが設定され、先頭が分割されていないメッセージの場合は、
@@ -1749,7 +1890,7 @@ static void send_thread_func(void *arg)
                  ctx->service.pack_wait.control != POTR_TIME_CONTROL_VALUE ||
                  cplat_timespan_is_zero(ctx->service.pack_wait.value)))
             {
-                flush_result = send_batch(ctx, &first, &n_dequeued, allowance);
+                flush_result = send_batch(ctx, &first, &n_dequeued, allowance, &ends_in_message);
                 goto complete_packed;
             }
 
@@ -1846,6 +1987,11 @@ static void send_thread_func(void *arg)
             flush_result = flush_packed(ctx, packed_size);
 
         complete_packed:
+            if (flush_result != POTR_OK && ends_in_message != 0)
+            {
+                lost_result = flush_result;
+            }
+
             /* デキューした全エントリ分の inflight を減算する。送信できなかった場合は失敗を記録する。 */
             {
                 int i;

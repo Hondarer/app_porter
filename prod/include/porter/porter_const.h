@@ -96,6 +96,8 @@
     0x0001U /**< 後続フラグメントが存在することを示すペイロード エレメント フラグ。メッセージが複数ペイロード エレメントに分割された場合、最終フラグメント以外に設定します。 */
 #define POTR_FLAG_COMPRESSED \
     0x0002U /**< ペイロードが圧縮されていることを示すペイロード エレメント フラグ。圧縮はメッセージ単位で行い、全フラグメントのペイロード エレメントに設定します。先頭 8 [byte] が元サイズ (NBO)、続くデータが raw DEFLATE。 */
+#define POTR_FLAG_CONTINUATION \
+    0x0004U /**< 前のフラグメントの続きであることを示すペイロード エレメント フラグ。メッセージが複数ペイロード エレメントに分割された場合、2 つ目以降のフラグメントに設定します。受信側は、先頭のフラグメントを受け取っていない状態で受け取った続きのフラグメントを破棄します。 */
 /** @} */
 
 /** @defgroup POTR_PROTOCOL プロトコル定数
@@ -193,7 +195,7 @@
 #define POTR_SEND_QUEUE_DEPTH \
     1024U /**< 非同期送信キューの最大エントリ数のデフォルト値。設定ファイルの send_queue_depth で変更可能。メッセージがフラグメント化される場合、1 メッセージが複数エントリを占有します。 */
 #define POTR_PAYLOAD_ELEM_HDR_SIZE \
-    6U /**< パック コンテナー内ペイロード エレメントのヘッダー サイズ [byte]。flags (2): POTR_FLAG_MORE_FRAG / POTR_FLAG_COMPRESSED を格納 + payload_size (4): uint32_t (NBO)。通番は外側パケットで管理するためペイロード エレメントには含まない。 */
+    6U /**< パック コンテナー内ペイロード エレメントのヘッダー サイズ [byte]。flags (2): POTR_FLAG_MORE_FRAG / POTR_FLAG_COMPRESSED / POTR_FLAG_CONTINUATION を格納 + payload_size (4): uint32_t (NBO)。通番は外側パケットで管理するためペイロード エレメントには含まない。 */
 #define POTR_MAX_PATH       8U /**< マルチパスの最大パス数。 */
 #define POTR_MAX_PATH_GROUP 4U /**< 経路の優先グループ番号の最大値。番号が小さいほど優先度が高い。 */
 /** @} */

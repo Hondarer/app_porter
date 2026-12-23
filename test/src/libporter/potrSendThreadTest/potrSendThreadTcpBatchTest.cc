@@ -137,6 +137,10 @@ class potrSendThreadTcpBatchTest : public Test
             const size_t chunk = (std::min)(max_chunk, size - offset);
             entry.peer_id = POTR_PEER_NA;
             entry.flags = (offset + chunk < size) ? POTR_FLAG_MORE_FRAG : 0U;
+            if (offset != 0U)
+            {
+                entry.flags |= POTR_FLAG_CONTINUATION;
+            }
             entry.payload_size = static_cast<uint16_t>(chunk);
             entry.payload = data.data() + offset;
             entries.push_back(entry);

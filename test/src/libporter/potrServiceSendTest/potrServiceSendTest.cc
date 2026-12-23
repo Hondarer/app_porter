@@ -24,7 +24,9 @@
 
 #include <atomic>
 #include <chrono>
+#include <string>
 #include <thread>
+#include <vector>
 
 using namespace testing;
 
@@ -1559,3 +1561,98 @@ TEST_F(potrServiceSendTest, group_blocking_send_returns_disconnected_when_droppe
     EXPECT_EQ(POTR_ERR_DISCONNECTED, actual_ret);
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
+
+namespace
+{
+
+/** 分割したメッセージの断片のフラグを確かめる通信種別です。 */
+struct FragmentFlagsParam
+{
+    const char *name;
+    potr_type type;
+    int is_multi_peer;
+};
+
+void PrintTo(const FragmentFlagsParam &, std::ostream *);
+void PrintTo(const FragmentFlagsParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", type: " << p.type << ", is_multi_peer: " << p.is_multi_peer;
+}
+
+} // namespace
+
+class potrServiceSendFragmentFlagsTest : public potrServiceSendTest, public WithParamInterface<FragmentFlagsParam>
+{
+};
+
+// 分割したメッセージの 2 つ目以降の断片にだけ、続きの印を付けることの確認 (AC-31)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_P(potrServiceSendFragmentFlagsTest, marks_second_and_later_fragments_as_continuation)
+{
+    // Arrange
+    const FragmentFlagsParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    const std::string message(3000U, 'm'); // [状態] - 3 個の断片に分かれる 3000 バイトのメッセージを用意する。
+    const std::vector<uint16_t> expected_flags = {POTR_FLAG_MORE_FRAG, POTR_FLAG_MORE_FRAG | POTR_FLAG_CONTINUATION,
+                                                  POTR_FLAG_CONTINUATION, 0U};
+    std::vector<uint16_t> flags;
+    potr_peer_id target = POTR_PEER_NA;
+    int fragmented_ret = POTR_ERR_UNKNOWN;
+    int single_ret = POTR_ERR_UNKNOWN;
+    ctx.service.type = param.type;
+    ctx.is_multi_peer = param.is_multi_peer; // [状態] - 通信種別を param.type にする。
+    if (param.is_multi_peer != 0)
+    {
+        target = 10U;
+        peers[0].active = 1;
+        peers[0].is_fixed = 1;
+        peers[0].peer_id = 10U;
+        cplat_atomic_store_i32(&peers[0].health_alive, 1, CPLAT_MEMORY_ORDER_RELAXED);
+    } // [状態] - 相手ごとに送る種別では、接続済みの peer 10 を用意する。
+    // [状態] - &ctx、10U を指定した potr_internal_peer_find_by_id() から &peers[0] を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_peer_find_by_id(&ctx, 10U)).WillByDefault(Return(&peers[0]));
+
+    // Pre-Assert
+
+    // Act
+    std::thread sender(
+        [&]()
+        {
+            fragmented_ret =
+                potr_service_send(handle, target, message.data(), message.size(), POTR_SEND_BLOCKING, nullptr);
+            single_ret = potr_service_send(handle, target, "s", 1U, POTR_SEND_BLOCKING, nullptr);
+        });
+    // [手順] - 別スレッドで、分割されるメッセージと分割されないメッセージを順に送る。
+    while (flags.size() < expected_flags.size())
+    {
+        potr_internal_payload_elem elem = {};
+        if (potr_internal_send_queue_try_pop(&ctx.send_queue, &elem) == POTR_OK)
+        {
+            flags.push_back(elem.flags);
+            potr_internal_send_queue_complete(&ctx.send_queue);
+        }
+        else
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    } // [手順] - 登録された 4 個の要素を取り出し、フラグを残して完了させる。
+    sender.join();
+
+    // Assert
+    // [確認_正常系] - 分割されるメッセージの potr_service_send() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, fragmented_ret);
+    // [確認_正常系] - 分割されないメッセージの potr_service_send() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, single_ret);
+    // [確認_正常系] - flags が expected_flags と一致すること。(続きの印が、分割したメッセージの 2 つ目以降だけに付くことの確認)
+    EXPECT_EQ(expected_flags, flags);
+}
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
+
+INSTANTIATE_TEST_SUITE_P(Types, potrServiceSendFragmentFlagsTest,
+                         Values(FragmentFlagsParam{"unicast_raw", POTR_TYPE_UNICAST_RAW, 0},
+                                FragmentFlagsParam{"unicast", POTR_TYPE_UNICAST, 0},
+                                FragmentFlagsParam{"unicast_bidir_n1", POTR_TYPE_UNICAST_BIDIR_N1, 1},
+                                FragmentFlagsParam{"unicast_raw_group", POTR_TYPE_UNICAST_RAW_GROUP, 1}),
+                         [](const TestParamInfo<FragmentFlagsParam> &param_info)
+                         { return std::string(param_info.param.name); });
