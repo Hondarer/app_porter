@@ -266,6 +266,7 @@ extern "C"
      *                  一対多の DATA、PING、REJECT、FIN、FLOW_CONTROL にはグループ鍵を使います。HANDSHAKE は平文です。
      *                  1:1 は通知継続不能として送信を停止します。N:1 の自セッションは exhausted を設定し、
      *                  呼び出し側が peers_mutex の下で処理完了後に論理切断して解放します。
+     *                  ヘッダーの max_receive_payload には、packet の値によらず、ctx の自局の上限を載せます。
      */
     int potr_internal_packet_seal_for_context(potr_context *ctx, potr_internal_tx_session *session,
                                               const potr_packet *packet, uint8_t *wire, size_t *wire_size);

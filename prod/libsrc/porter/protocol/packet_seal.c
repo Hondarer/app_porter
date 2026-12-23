@@ -69,8 +69,9 @@ static int derive_session_key_with_label(const uint8_t *label, size_t label_len,
                                          uint8_t key_out[POTR_CRYPTO_KEY_SIZE]);
 static int derive_from_spec(const potr_internal_seal_key_spec *spec, potr_internal_u128 key_generation,
                             uint8_t key_out[POTR_CRYPTO_KEY_SIZE]);
-static int seal_internal(potr_internal_tx_session *session, const potr_packet *packet, const uint8_t *direct_key,
-                         const potr_internal_seal_key_spec *key_spec, uint8_t *wire, size_t *wire_size);
+static int seal_internal(const potr_context *ctx, potr_internal_tx_session *session, const potr_packet *packet,
+                         const uint8_t *direct_key, const potr_internal_seal_key_spec *key_spec, uint8_t *wire,
+                         size_t *wire_size);
 static uint64_t to_network_u64(uint64_t value);
 static uint64_t from_network_u64(uint64_t value);
 static void put_be32(uint8_t *dst, uint32_t value);
@@ -265,7 +266,7 @@ int potr_internal_group_derive_session_key(const uint8_t group_key[POTR_CRYPTO_K
 int potr_internal_packet_seal_derived(potr_internal_tx_session *session, const potr_packet *packet,
                                       const potr_internal_seal_key_spec *key_spec, uint8_t *wire, size_t *wire_size)
 {
-    return seal_internal(session, packet, NULL, key_spec, wire, wire_size);
+    return seal_internal(NULL, session, packet, NULL, key_spec, wire, wire_size);
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -273,7 +274,7 @@ int potr_internal_packet_seal_derived(potr_internal_tx_session *session, const p
 int potr_internal_packet_seal(potr_internal_tx_session *session, const potr_packet *packet, const uint8_t *key,
                               uint8_t *wire, size_t *wire_size)
 {
-    return seal_internal(session, packet, key, NULL, wire, wire_size);
+    return seal_internal(NULL, session, packet, key, NULL, wire, wire_size);
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -349,7 +350,7 @@ int potr_internal_packet_seal_for_context_dest(potr_context *ctx, potr_internal_
     }
 
     /* 世代の境界で番号と鍵が食い違わないよう、必ず番号を先に確保してから世代鍵を導出して封緘する。 */
-    ret = potr_internal_packet_seal_derived(session, packet, spec_ptr, wire, wire_size);
+    ret = seal_internal(ctx, session, packet, NULL, spec_ptr, wire, wire_size);
     cplat_secure_zero(&key_spec, sizeof(key_spec));
 
     if (ret == POTR_ERR_DISCONNECTED)
@@ -422,7 +423,7 @@ int potr_internal_packet_seal_for_group_peer(potr_context *ctx, const struct pot
         key_spec.session_id = cplat_ntoh32(packet->session_id);
     }
 
-    ret = potr_internal_packet_seal_derived(&ctx->tx_session, packet, spec_ptr, wire, wire_size);
+    ret = seal_internal(ctx, &ctx->tx_session, packet, NULL, spec_ptr, wire, wire_size);
     cplat_secure_zero(&key_spec, sizeof(key_spec));
 
     if (ret == POTR_ERR_DISCONNECTED)
@@ -917,8 +918,13 @@ static int derive_from_spec(const potr_internal_seal_key_spec *spec, potr_intern
     }
 }
 
-static int seal_internal(potr_internal_tx_session *session, const potr_packet *packet, const uint8_t *direct_key,
-                         const potr_internal_seal_key_spec *key_spec, uint8_t *wire, size_t *wire_size)
+/*
+ * 番号を確保し、送出時刻と自局の上限を載せて封緘する。
+ * ctx を指定した場合は、その自局の上限をヘッダーへ載せる。NULL の場合は、packet の値をそのまま載せる。
+ */
+static int seal_internal(const potr_context *ctx, potr_internal_tx_session *session, const potr_packet *packet,
+                         const uint8_t *direct_key, const potr_internal_seal_key_spec *key_spec, uint8_t *wire,
+                         size_t *wire_size)
 {
     potr_packet header;
     cplat_utc_time now;
@@ -930,6 +936,7 @@ static int seal_internal(potr_internal_tx_session *session, const potr_packet *p
     int use_spec = (direct_key == NULL && key_spec != NULL && key_spec->kind != POTR_INTERNAL_SEAL_KEY_NONE);
     int encrypted = (direct_key != NULL || use_spec);
     uint8_t nonce[POTR_CRYPTO_NONCE_SIZE];
+    unsigned int time_state = 0U;
     size_t payload_size;
     size_t output_len;
     int ret;
@@ -977,7 +984,6 @@ static int seal_internal(potr_internal_tx_session *session, const potr_packet *p
     header = *packet;
     header.tx_counter_high = cplat_hton32((uint32_t)(counter.hi & UINT64_C(0xFFFFFFFF)));
     header.tx_counter = to_network_u64(counter.lo);
-    header.time_state = 0U;
     header.tx_tv_sec = 0;
     header.tx_tv_nsec = 0;
     header.elapsed_sec = 0;
@@ -987,7 +993,7 @@ static int seal_internal(potr_internal_tx_session *session, const potr_packet *p
     {
         header.tx_tv_sec = (int64_t)to_network_u64((uint64_t)now.tv_sec);
         header.tx_tv_nsec = (int64_t)to_network_u64((uint64_t)now.tv_nsec);
-        header.time_state |= POTR_TIME_STATE_TX_UTC_VALID;
+        time_state |= POTR_TIME_STATE_TX_UTC_VALID;
     }
 
     if (cplat_monotonic_time_now(&monotonic_now) == CPLAT_OK && session->start_mono_valid &&
@@ -996,10 +1002,17 @@ static int seal_internal(potr_internal_tx_session *session, const potr_packet *p
     {
         header.elapsed_sec = (int64_t)to_network_u64((uint64_t)elapsed.tv_sec);
         header.elapsed_nsec = (int64_t)to_network_u64((uint64_t)elapsed.tv_nsec);
-        header.time_state |= POTR_TIME_STATE_ELAPSED_VALID;
+        time_state |= POTR_TIME_STATE_ELAPSED_VALID;
     }
 
-    header.time_state = cplat_hton32(header.time_state);
+    header.time_state = cplat_hton16((uint16_t)time_state);
+
+    if (ctx != NULL)
+    {
+        /* 再送でも送出ごとに載せ直し、送信ウィンドウの控えには値を持たせない。 */
+        header.max_receive_payload = cplat_hton16(potr_internal_payload_limit(ctx));
+    }
+
     header.flags &= (uint16_t)~cplat_hton16(POTR_FLAG_ENCRYPTED);
 
     if (encrypted)
@@ -1074,6 +1087,7 @@ static void encode_header(const potr_packet *header, uint8_t *wire)
     memcpy(wire + POTR_PKT_OFF_ACK_NUM, &header->ack_num, POTR_PKT_SIZE_ACK_NUM);
     memcpy(wire + POTR_PKT_OFF_FLAGS, &header->flags, POTR_PKT_SIZE_FLAGS);
     memcpy(wire + POTR_PKT_OFF_PAYLOAD_SIZE, &header->payload_size, POTR_PKT_SIZE_PAYLOAD_SIZE);
+    memcpy(wire + POTR_PKT_OFF_MAX_RECEIVE_PAYLOAD, &header->max_receive_payload, POTR_PKT_SIZE_MAX_RECEIVE_PAYLOAD);
     memcpy(wire + POTR_PKT_OFF_TIME_STATE, &header->time_state, POTR_PKT_SIZE_TIME_STATE);
     memcpy(wire + POTR_PKT_OFF_PROTOCOL_VERSION, &header->protocol_version, POTR_PKT_SIZE_PROTOCOL_VERSION);
     memcpy(wire + POTR_PKT_OFF_MEMBER_ID, &header->member_id, POTR_PKT_SIZE_MEMBER_ID);

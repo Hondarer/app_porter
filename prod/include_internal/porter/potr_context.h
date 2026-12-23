@@ -1443,6 +1443,17 @@ static inline void potr_internal_forget_sender_path(potr_context *ctx, int path_
 }
 
 /**
+ *  @brief          自局の上限 (1 パケットで送るペイロードの最大長) を返します。
+ *  @param[in]      ctx     セッション コンテキスト。全体設定を参照します。
+ *  @return         自局の上限 [byte]。認証タグの長さを含みます。
+ *  @note           全パケットのヘッダーの max_receive_payload に載せ、相手に知らせる値です。
+ */
+static inline uint16_t potr_internal_payload_limit(const potr_context *ctx)
+{
+    return ctx->global.max_payload;
+}
+
+/**
  *  @brief          送信ウィンドウに控えとして保持する、パケットごとのペイロードの最大長を返します。
  *  @param[in]      ctx     セッション コンテキスト。通信種別と全体設定を参照します。
  *  @return         再送する通信種別では max_payload、再送しない RAW の通信種別では 0 を返します。

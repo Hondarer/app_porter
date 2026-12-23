@@ -365,7 +365,7 @@ TEST(packetSealTest, malformed_monotonic_times_use_sentinel)
     }
 }
 
-// 通番と時刻と予約領域の書き換えを認証で検出することの確認
+// 通番、時刻、自局の上限の書き換えを認証で検出することの確認
 TEST(packetSealTest, header_tampering_fails_authentication)
 {
     // Arrange
@@ -375,15 +375,15 @@ TEST(packetSealTest, header_tampering_fails_authentication)
     uint8_t key[POTR_CRYPTO_KEY_SIZE] = {};
     uint8_t wire[128] = {};
     size_t wire_size = sizeof(wire);
-    const size_t offsets[] = {43, 47, 55, 63, 71, 79, 87, 95};
-    int actual_ret[8] = {};
+    const size_t offsets[] = {33, 43, 47, 55, 63, 71, 79, 87, 95};
+    int actual_ret[9] = {};
     packet.protocol_version = cplat_hton32(POTR_PROTOCOL_VERSION);
     potr_internal_tx_session_init(&session);
     // [状態確認] - 認証タグだけを持つパケットの準備が成功すること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_seal(&session, &packet, key, wire, &wire_size));
     // Pre-Assert
     // Act
-    for (size_t i = 0; i < 8; i++)
+    for (size_t i = 0; i < 9; i++)
     {
         std::array<uint8_t, 128> tampered = {};
         std::memcpy(tampered.data(), wire, wire_size);
@@ -393,12 +393,12 @@ TEST(packetSealTest, header_tampering_fails_authentication)
         // [状態確認] - 改ざん後のヘッダーを解析できること。
         ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&opened, tampered.data(), wire_size));
         actual_ret[i] = potr_internal_packet_open(&opened, tampered.data(), key, plaintext, sizeof(plaintext));
-        // [手順] - member_id、tx_counter_high、tx_counter、UTC、経過時間、session_tv_nsec を書き換えて開封する。
+        // [手順] - max_receive_payload、member_id、tx_counter_high、tx_counter、UTC、経過時間、session_tv_nsec を書き換えて開封する。
     }
     // Assert
     for (int actual : actual_ret)
     {
-        EXPECT_EQ(POTR_ERR_PROTOCOL, actual); // [確認_異常系 回数=8] - 各ヘッダー改ざんが認証失敗になること。
+        EXPECT_EQ(POTR_ERR_PROTOCOL, actual); // [確認_異常系 回数=9] - 各ヘッダー改ざんが認証失敗になること。
     }
 }
 
@@ -572,6 +572,55 @@ TEST(packetSealTest, counter_exhaustion_stops_session_without_wrapping)
     // [確認_異常系] - 以降のサービス送信を切断として拒否すること。
     EXPECT_EQ(POTR_ERR_DISCONNECTED, cplat_atomic_load_i32(&ctx.fatal_error, CPLAT_MEMORY_ORDER_RELAXED));
     EXPECT_EQ(0, std::memcmp(before.data(), wire, sizeof(wire))); // [確認_異常系] - 出力ワイヤーを変更しないこと。
+}
+
+// サービスの封緘が、宛先の種類によらず、そのたびの自局の上限をヘッダーへ載せることの確認 (AC-30)
+TEST(packetSealTest, seals_current_payload_limit_for_every_destination)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    potr_internal_peer_context peer = {};
+    potr_packet packet = {};
+    ctx.service.type = POTR_TYPE_UNICAST_RAW_GROUP;
+    ctx.service.encrypt_enabled = 1;
+    ctx.global.max_payload = 1376U;
+    peer.member_id = 2U;
+    packet.protocol_version = cplat_hton32(POTR_PROTOCOL_VERSION);
+    packet.max_receive_payload = cplat_hton16(99U);
+    potr_internal_tx_session_init(&ctx.tx_session);
+    // [状態] - 自局の上限が 1376 で、控えのパケットに別の値 99 が残っているサービスを用意する。
+    const auto limit_of = [](const std::array<uint8_t, 128> &wire)
+    { return static_cast<unsigned int>((wire[32] << 8) | wire[33]); };
+
+    // Pre-Assert
+
+    // Act
+    std::array<uint8_t, 128> service_wire = {};
+    std::array<uint8_t, 128> peer_wire = {};
+    std::array<uint8_t, 128> resent_wire = {};
+    size_t service_size = service_wire.size();
+    size_t peer_size = peer_wire.size();
+    size_t resent_size = resent_wire.size();
+    // [手順] - サービスの宛先と、GROUP の相手宛てに封緘する。
+    int service_ret =
+        potr_internal_packet_seal_for_context(&ctx, &ctx.tx_session, &packet, service_wire.data(), &service_size);
+    int peer_ret = potr_internal_packet_seal_for_group_peer(&ctx, &peer, &packet, peer_wire.data(), &peer_size);
+    ctx.global.max_payload = 700U; // [手順] - 自局の上限を 700 に変える。
+    // [手順] - 同じパケットを、再送と同じく封緘し直す。
+    int resent_ret =
+        potr_internal_packet_seal_for_context(&ctx, &ctx.tx_session, &packet, resent_wire.data(), &resent_size);
+
+    // Assert
+    EXPECT_EQ(POTR_OK, service_ret); // [確認_正常系] - サービスの宛先への封緘の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, peer_ret);    // [確認_正常系] - GROUP の相手宛ての封緘の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, resent_ret);  // [確認_正常系] - 封緘し直しの戻り値が POTR_OK であること。
+    // [確認_正常系] - サービスの宛先のヘッダーが 1376 であること。
+    EXPECT_EQ(1376U, limit_of(service_wire));
+    EXPECT_EQ(1376U, limit_of(peer_wire)); // [確認_正常系] - GROUP の相手宛てのヘッダーが 1376 であること。
+    // [確認_正常系] - 封緘し直したヘッダーが、変えた後の 700 であること。
+    EXPECT_EQ(700U, limit_of(resent_wire));
 }
 
 // N:1 の 128 ビット通番枯渇が対象ピアの切断要求となり、別ピアの送信を止めないことの確認

@@ -1228,6 +1228,7 @@ static int send_record(potr_context *ctx, potr_internal_certificate_state *state
     }
 
     packet.flags = cplat_hton16(flags);
+    packet.max_receive_payload = cplat_hton16(potr_internal_payload_limit(ctx));
 
     if (flags == POTR_FLAG_KEY)
     {

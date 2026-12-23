@@ -238,6 +238,58 @@ TEST_F(packetTest, parses_transmission_fields_with_valid_state)
     EXPECT_EQ(wire + 96, parsed.payload); // [確認_正常系] - ペイロード位置がオフセット 96 であること。
 }
 
+// parse が、送信者の「自局の上限」を 0 と 64 未満を含むどの値でも受け付け、隣の time_state と取り違えないことの確認 (AC-30)
+TEST_F(packetTest, parses_max_receive_payload_beside_time_state)
+{
+    // Arrange
+    const uint16_t values[] = {0U, 63U, 64U, 1376U, UINT16_MAX}; // [状態] - 上限の値を 5 通り用意する。
+    uint8_t wire[POTR_PACKET_HEADER_WIRE_SIZE];
+
+    // Pre-Assert
+
+    // Act
+    for (uint16_t value : values)
+    {
+        potr_packet parsed = {};
+        build_wire_packet(wire, POTR_PROTOCOL_VERSION);
+        write_u16_be(wire, 32, value);
+        write_u16_be(wire, 34, POTR_TIME_STATE_ELAPSED_VALID);
+        int actual_ret =
+            potr_internal_packet_parse(&parsed, wire, sizeof(wire)); // [手順] - 値を載せたヘッダーを解析する。
+
+        // Assert
+        EXPECT_EQ(POTR_OK,
+                  actual_ret); // [確認_正常系 回数=5] - potr_internal_packet_parse() の戻り値が POTR_OK であること。
+        EXPECT_EQ(value, parsed.max_receive_payload); // [確認_正常系 回数=5] - 上限の値が復元されること。
+        // [確認_正常系 回数=5] - time_state が、上限の値の影響を受けずに復元されること。
+        EXPECT_EQ(POTR_TIME_STATE_ELAPSED_VALID, parsed.time_state);
+    }
+}
+
+// parse が、time_state の定義されていないビットを拒否することの確認
+TEST_F(packetTest, rejects_undefined_time_state_bits)
+{
+    // Arrange
+    const uint16_t values[] = {0x0004U, 0x0100U, 0x8000U}; // [状態] - 定義されていないビットを 3 通り用意する。
+    uint8_t wire[POTR_PACKET_HEADER_WIRE_SIZE];
+
+    // Pre-Assert
+
+    // Act
+    for (uint16_t value : values)
+    {
+        potr_packet parsed = {};
+        build_wire_packet(wire, POTR_PROTOCOL_VERSION);
+        write_u16_be(wire, 34, value);
+        int actual_ret =
+            potr_internal_packet_parse(&parsed, wire, sizeof(wire)); // [手順] - ビットを立てたヘッダーを解析する。
+
+        // Assert
+        // [確認_異常系 回数=3] - potr_internal_packet_parse() の戻り値が POTR_ERR_PROTOCOL であること。
+        EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret);
+    }
+}
+
 // parse が、フロー制御パケットを持たない版 2 のパケットを拒否することの確認
 TEST_F(packetTest, rejects_protocol_version_two)
 {

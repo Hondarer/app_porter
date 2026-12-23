@@ -109,8 +109,8 @@
  *  @{
  */
 #define POTR_PROTOCOL_VERSION         6U          /**< 現行の porter ワイヤー プロトコル バージョン。 */
-#define POTR_TIME_STATE_TX_UTC_VALID  0x00000001U /**< 送出 UTC 時刻が有効です。 */
-#define POTR_TIME_STATE_ELAPSED_VALID 0x00000002U /**< セッション開始からの経過時間が有効です。 */
+#define POTR_TIME_STATE_TX_UTC_VALID  0x0001U     /**< 送出 UTC 時刻が有効です。 */
+#define POTR_TIME_STATE_ELAPSED_VALID 0x0002U     /**< セッション開始からの経過時間が有効です。 */
 /** @} */
 
 /** @defgroup POTR_DEFAULT デフォルト値

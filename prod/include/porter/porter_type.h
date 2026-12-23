@@ -374,7 +374,8 @@ typedef struct potr_global_config
     24: ack_num          (uint32_t, 4 [byte])
     28: flags            (uint16_t, 2 [byte])
     30: payload_size     (uint16_t, 2 [byte])
-    32: time_state       (uint32_t, 4 [byte])
+    32: max_receive_payload (uint16_t, 2 [byte])
+    34: time_state       (uint16_t, 2 [byte])
     36: protocol_version (uint32_t, 4 [byte])
     40: member_id        (uint32_t, 4 [byte])
     44: tx_counter_high  (uint32_t, 4 [byte])
@@ -396,7 +397,9 @@ typedef struct potr_packet
     uint32_t ack_num;          /**< 再送要求番号 / 再送不能通番 (NBO)。 */
     uint16_t flags;            /**< パケット種別フラグ (POTR_FLAG_*) (NBO)。 */
     uint16_t payload_size;     /**< ペイロードの大きさ [byte] (NBO)。 */
-    uint32_t time_state;       /**< 任意時刻フィールドの有効ビット (NBO)。 */
+    uint16_t
+        max_receive_payload; /**< 送信者の「自局の上限」(送信者が 1 パケットで送るペイロードの最大長) [byte] (NBO)。0 は不明。 */
+    uint16_t time_state;       /**< 任意時刻フィールドの有効ビット (NBO)。 */
     uint32_t protocol_version; /**< プロトコル バージョン (NBO)。POTR_PROTOCOL_VERSION と照合します。 */
     uint32_t member_id;        /**< 送信者のメンバー ID (NBO)。メンバー ID を持たない種別では 0。 */
     uint32_t tx_counter_high;  /**< セッションごとの送出番号の上位 32 ビット (NBO)。下位 64 ビットと合わせて 96 ビットです。 */

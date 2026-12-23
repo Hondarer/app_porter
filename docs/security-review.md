@@ -23,7 +23,7 @@ porter は、`AES-256-GCM` による **ペイロードの機密性**、**96 バ�
 ### 暗号化範囲と AAD
 
 - `DATA`、`PING`、`REPORT`、`KEY`、`FLOW_CONTROL` パケットのペイロードを `AES-256-GCM` で暗号化し、16 バイトの GCM 認証タグを付加します。`NACK` / `REJECT` / `FIN` / `FIN_ACK` はペイロードなしの 16 バイトの GCM 認証タグのみを付与します。
-- いずれのパケットも、96 バイトのヘッダー全体 (`member_id`、`tx_counter_high`、`tx_counter`、`time_state`、UTC 時刻および経過時間フィールドを含む) を追加認証データ (AAD) として認証し、ヘッダー改ざんを検知します。
+- いずれのパケットも、96 バイトのヘッダー全体 (`member_id`、`tx_counter_high`、`tx_counter`、`max_receive_payload`、`time_state`、UTC 時刻および経過時間フィールドを含む) を追加認証データ (AAD) として認証し、ヘッダー改ざんを検知します。
 - 暗号化が有効な受信側は `POTR_FLAG_ENCRYPTED` を必須とし、平文パケットおよび GCM タグ検証に失敗したパケットを即座に破棄します。
 
 ### ノンス構成、鍵の世代、リプレイ対策

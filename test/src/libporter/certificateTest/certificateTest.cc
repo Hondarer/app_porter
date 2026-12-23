@@ -19,6 +19,7 @@
 
 #include <mock_cplat.h>
 #include <mock_porter.h>
+#include <cplat/net/byteorder.h>
 #include <porter/porter_const.h>
 #include <porter/porter_result.h>
 #include <porter/potr_context.h>
@@ -26,6 +27,7 @@
 #include <porter/protocol/receiver_report.h>
 #include <porter/security/certificate.h>
 #include <cstdlib>
+#include <vector>
 
 using namespace testing;
 
@@ -668,6 +670,57 @@ TEST_F(certificateTest, tick_client_waits_retry_interval_after_failure)
     // Assert
     EXPECT_EQ(nullptr, ctx->certificate.session); // [確認_正常系] - 認証セッションを持たないままであること。
     EXPECT_NE(0, ctx->certificate.failed);        // [確認_正常系] - 失敗の状態のままであること。
+}
+// [サブ手順参照 名前=certificateTest.TearDown]
+
+// 鍵の確立のパケットのヘッダーに、自局の上限を載せることの確認 (AC-30)
+// [サブ手順参照 名前=certificateTest.SetUp]
+TEST_F(certificateTest, tick_client_puts_payload_limit_in_handshake_header)
+{
+    // Arrange
+    NiceMock<Mock_porter> mock_porter;
+    PrepareClient(mock_porter, 500U); // [サブ手順参照 名前=certificateTest.PrepareClient]
+    ctx->certificate.retry_at = monotonic_ms(0U);
+    ctx->sock[0] = (cplat_socket)5;
+    ctx->peer_address[0] = 1U;
+    ctx->peer_port[0] = 9000U; // [状態] - HANDSHAKE を送れる経路を 1 本用意する。
+    std::vector<uint8_t> sent;
+    // [状態] - potr_internal_packet_build_ping() から、渡された本文を持つパケットを設定して POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_packet_build_ping(_, _, _, _, _))
+        .WillByDefault(
+            [](potr_packet *packet, const potr_internal_packet_session_hdr *, uint32_t, const uint8_t *body,
+               uint16_t body_size)
+            {
+                *packet = {};
+                packet->payload = body;
+                packet->payload_size = cplat_hton16(body_size);
+                return POTR_OK;
+            });
+    // [状態] - potr_internal_udp_sendto() から、送出したパケットを sent へ残して POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _))
+        .WillByDefault(
+            [&](potr_context *, int, const void *wire, size_t size, const cplat_ipv4_endpoint *, cplat_error *)
+            {
+                const uint8_t *bytes = static_cast<const uint8_t *>(wire);
+                sent.assign(bytes, bytes + size);
+                return POTR_OK;
+            });
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_auth_session_take_output() が 2 回呼び出されること。
+    // [Pre-Assert手順] - 1 回目は 10 バイトの出力、2 回目は出力なしを返す。
+    EXPECT_CALL(mock_porter, potr_internal_auth_session_take_output(kNewSession, _, _, _))
+        .WillOnce(DoAll(SetArgPointee<3>(10U), Return(POTR_OK)))
+        .WillOnce(DoAll(SetArgPointee<3>(0U), Return(POTR_OK)));
+
+    // Act
+    potr_internal_certificate_tick(
+        ctx, monotonic_ms(100U)); // [手順] - 時刻 100 [ms] で potr_internal_certificate_tick() を呼ぶ。
+
+    // Assert
+    ASSERT_EQ(POTR_PACKET_HEADER_SIZE + 10U, sent.size()); // [確認_正常系] - HANDSHAKE を 1 個送出すること。
+    // [確認_正常系] - ヘッダーの max_receive_payload が、最大ペイロード長と一致すること。
+    EXPECT_EQ(kMaxPayload, (sent[32] << 8) | sent[33]);
 }
 // [サブ手順参照 名前=certificateTest.TearDown]
 

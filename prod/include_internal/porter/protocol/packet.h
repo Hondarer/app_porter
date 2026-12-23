@@ -46,40 +46,42 @@
  * 外側パケットのワイヤー ヘッダーの各項目の位置 (POTR_PKT_OFF_*) と幅 (POTR_PKT_SIZE_*) [byte]。
  * 並びと幅は potr_packet のメンバーと一致させる (packet.c の static_assert で確かめる)。
  */
-#define POTR_PKT_OFF_SERVICE_ID        0U
-#define POTR_PKT_SIZE_SERVICE_ID       8U
-#define POTR_PKT_OFF_SESSION_UTC_SEC   8U
-#define POTR_PKT_SIZE_SESSION_UTC_SEC  8U
-#define POTR_PKT_OFF_SESSION_ID        16U
-#define POTR_PKT_SIZE_SESSION_ID       4U
-#define POTR_PKT_OFF_SEQ_NUM           20U
-#define POTR_PKT_SIZE_SEQ_NUM          4U
-#define POTR_PKT_OFF_ACK_NUM           24U
-#define POTR_PKT_SIZE_ACK_NUM          4U
-#define POTR_PKT_OFF_FLAGS             POTR_PACKET_FLAGS_OFFSET
-#define POTR_PKT_SIZE_FLAGS            2U
-#define POTR_PKT_OFF_PAYLOAD_SIZE      POTR_PACKET_PAYLOAD_SIZE_OFFSET
-#define POTR_PKT_SIZE_PAYLOAD_SIZE     2U
-#define POTR_PKT_OFF_TIME_STATE        32U
-#define POTR_PKT_SIZE_TIME_STATE       4U
-#define POTR_PKT_OFF_PROTOCOL_VERSION  36U
-#define POTR_PKT_SIZE_PROTOCOL_VERSION 4U
-#define POTR_PKT_OFF_MEMBER_ID         40U
-#define POTR_PKT_SIZE_MEMBER_ID        4U
-#define POTR_PKT_OFF_TX_COUNTER_HIGH   44U
-#define POTR_PKT_SIZE_TX_COUNTER_HIGH  4U
-#define POTR_PKT_OFF_TX_COUNTER        48U
-#define POTR_PKT_SIZE_TX_COUNTER       8U
-#define POTR_PKT_OFF_TX_UTC_SEC        56U
-#define POTR_PKT_SIZE_TX_UTC_SEC       8U
-#define POTR_PKT_OFF_TX_UTC_NSEC       64U
-#define POTR_PKT_SIZE_TX_UTC_NSEC      8U
-#define POTR_PKT_OFF_ELAPSED_SEC       72U
-#define POTR_PKT_SIZE_ELAPSED_SEC      8U
-#define POTR_PKT_OFF_ELAPSED_NSEC      80U
-#define POTR_PKT_SIZE_ELAPSED_NSEC     8U
-#define POTR_PKT_OFF_SESSION_UTC_NSEC  88U
-#define POTR_PKT_SIZE_SESSION_UTC_NSEC 8U
+#define POTR_PKT_OFF_SERVICE_ID           0U
+#define POTR_PKT_SIZE_SERVICE_ID          8U
+#define POTR_PKT_OFF_SESSION_UTC_SEC      8U
+#define POTR_PKT_SIZE_SESSION_UTC_SEC     8U
+#define POTR_PKT_OFF_SESSION_ID           16U
+#define POTR_PKT_SIZE_SESSION_ID          4U
+#define POTR_PKT_OFF_SEQ_NUM              20U
+#define POTR_PKT_SIZE_SEQ_NUM             4U
+#define POTR_PKT_OFF_ACK_NUM              24U
+#define POTR_PKT_SIZE_ACK_NUM             4U
+#define POTR_PKT_OFF_FLAGS                POTR_PACKET_FLAGS_OFFSET
+#define POTR_PKT_SIZE_FLAGS               2U
+#define POTR_PKT_OFF_PAYLOAD_SIZE         POTR_PACKET_PAYLOAD_SIZE_OFFSET
+#define POTR_PKT_SIZE_PAYLOAD_SIZE        2U
+#define POTR_PKT_OFF_MAX_RECEIVE_PAYLOAD  32U
+#define POTR_PKT_SIZE_MAX_RECEIVE_PAYLOAD 2U
+#define POTR_PKT_OFF_TIME_STATE           34U
+#define POTR_PKT_SIZE_TIME_STATE          2U
+#define POTR_PKT_OFF_PROTOCOL_VERSION     36U
+#define POTR_PKT_SIZE_PROTOCOL_VERSION    4U
+#define POTR_PKT_OFF_MEMBER_ID            40U
+#define POTR_PKT_SIZE_MEMBER_ID           4U
+#define POTR_PKT_OFF_TX_COUNTER_HIGH      44U
+#define POTR_PKT_SIZE_TX_COUNTER_HIGH     4U
+#define POTR_PKT_OFF_TX_COUNTER           48U
+#define POTR_PKT_SIZE_TX_COUNTER          8U
+#define POTR_PKT_OFF_TX_UTC_SEC           56U
+#define POTR_PKT_SIZE_TX_UTC_SEC          8U
+#define POTR_PKT_OFF_TX_UTC_NSEC          64U
+#define POTR_PKT_SIZE_TX_UTC_NSEC         8U
+#define POTR_PKT_OFF_ELAPSED_SEC          72U
+#define POTR_PKT_SIZE_ELAPSED_SEC         8U
+#define POTR_PKT_OFF_ELAPSED_NSEC         80U
+#define POTR_PKT_SIZE_ELAPSED_NSEC        8U
+#define POTR_PKT_OFF_SESSION_UTC_NSEC     88U
+#define POTR_PKT_SIZE_SESSION_UTC_NSEC    8U
 
 /*
  * パック コンテナー内のペイロード エレメントのヘッダーの各項目の幅と位置 [byte]。

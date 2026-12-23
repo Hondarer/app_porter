@@ -21,7 +21,8 @@ UDP データグラム 1 個が外側パケット 1 個に対応します。
 24      ack_num                    4 byte
 28      flags                      2 byte
 30      payload_size               2 byte
-32      time_state                 4 byte
+32      max_receive_payload        2 byte
+34      time_state                 2 byte
 36      protocol_version           4 byte
 40      member_id                  4 byte
 44      tx_counter_high            4 byte
@@ -47,7 +48,8 @@ Table: 外側パケット (potr_packet) ヘッダーのフィールド構成
 | 24 | `ack_num` | uint32 | NACK・REJECT 時: 対象通番。その他の利用法は各パケット種別を参照 |
 | 28 | `flags` | uint16 | パケット種別フラグ (下記参照) |
 | 30 | `payload_size` | uint16 | ペイロード長 (バイト)。暗号化時はタグ長を含む |
-| 32 | `time_state` | uint32 | bit 0 は送出 UTC、bit 1 は経過時間が有効。他の bit は 0 |
+| 32 | `max_receive_payload` | uint16 | 送信者の「自局の上限」(1 パケットで送るペイロードの最大長、バイト)。0 は不明 |
+| 34 | `time_state` | uint16 | bit 0 は送出 UTC、bit 1 は経過時間が有効。他の bit は 0 |
 | 36 | `protocol_version` | uint32 | ワイヤー プロトコル バージョン。現行値は `POTR_PROTOCOL_VERSION` (= 6) |
 | 40 | `member_id` | uint32 | 送信者のメンバー ID (非 GROUP 種別は 0) |
 | 44 | `tx_counter_high` | uint32 | 送出番号の上位 32 ビット (下位 64 ビットと合わせて 96 ビット) |
@@ -58,7 +60,8 @@ Table: 外側パケット (potr_packet) ヘッダーのフィールド構成
 | 80 | `elapsed_nsec` | int64 | 経過ナノ秒部 |
 | 88 | `session_tv_nsec` | int64 | セッション開始 UTC ナノ秒部 |
 
-受信側は `protocol_version` が `POTR_PROTOCOL_VERSION` (6) と一致しないパケットを破棄します。TCP では先頭 40 バイトを読み取って版を検査し、一致した場合だけ残りのヘッダー (56 バイト) とペイロードを読み取ります。数値はネットワーク バイト順で個別に直列化し、ホスト構造体のメモリを直接送信しません。送出 UTC と経過時間は `time_state` で有効状態を区別し、欠測欄は 0 にします。
+受信側は `protocol_version` が `POTR_PROTOCOL_VERSION` (6) と一致しないパケットを破棄します。TCP では先頭 40 バイトを読み取って版を検査し、一致した場合だけ残りのヘッダー (56 バイト) とペイロードを読み取ります。数値はネットワーク バイト順で個別に直列化し、ホスト構造体のメモリを直接送信しません。送出 UTC と経過時間は `time_state` で有効状態を区別し、欠測欄は 0 にします。  
+`max_receive_payload` には、再送と鍵の確立のパケットを含むすべてのパケットで、送出する時点の自局の上限を載せます。
 
 ### MTU とペイロード上限
 

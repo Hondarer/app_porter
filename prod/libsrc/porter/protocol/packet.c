@@ -27,7 +27,8 @@
 
 static_assert(POTR_PACKET_HEADER_SIZE == POTR_PACKET_HEADER_WIRE_SIZE, "porter: packet header wire size mismatch");
 static_assert(POTR_PACKET_HEADER_WIRE_SIZE == 96U, "porter: protocol v6 packet header must be 96 bytes");
-static_assert(offsetof(potr_packet, time_state) == 32U, "porter: time_state offset mismatch");
+static_assert(offsetof(potr_packet, max_receive_payload) == 32U, "porter: max_receive_payload offset mismatch");
+static_assert(offsetof(potr_packet, time_state) == 34U, "porter: time_state offset mismatch");
 static_assert(offsetof(potr_packet, member_id) == 40U, "porter: member_id offset mismatch");
 static_assert(offsetof(potr_packet, tx_counter_high) == 44U, "porter: tx_counter_high offset mismatch");
 static_assert(offsetof(potr_packet, tx_counter) == 48U, "porter: tx_counter offset mismatch");
@@ -59,6 +60,9 @@ static_assert(PACKET_FIELD_MATCHES(ack_num, POTR_PKT_OFF_ACK_NUM, POTR_PKT_SIZE_
 static_assert(PACKET_FIELD_MATCHES(flags, POTR_PKT_OFF_FLAGS, POTR_PKT_SIZE_FLAGS), "porter: flags layout mismatch");
 static_assert(PACKET_FIELD_MATCHES(payload_size, POTR_PKT_OFF_PAYLOAD_SIZE, POTR_PKT_SIZE_PAYLOAD_SIZE),
               "porter: payload_size layout mismatch");
+static_assert(PACKET_FIELD_MATCHES(max_receive_payload, POTR_PKT_OFF_MAX_RECEIVE_PAYLOAD,
+                                   POTR_PKT_SIZE_MAX_RECEIVE_PAYLOAD),
+              "porter: max_receive_payload layout mismatch");
 static_assert(PACKET_FIELD_MATCHES(time_state, POTR_PKT_OFF_TIME_STATE, POTR_PKT_SIZE_TIME_STATE),
               "porter: time_state layout mismatch");
 static_assert(PACKET_FIELD_MATCHES(protocol_version, POTR_PKT_OFF_PROTOCOL_VERSION, POTR_PKT_SIZE_PROTOCOL_VERSION),
@@ -457,8 +461,10 @@ int potr_internal_packet_parse(potr_packet *packet, const void *buf, size_t buf_
     packet->session_tv_sec = (int64_t)ntoh64(tmp64);
     memcpy(&tmp32, b + POTR_PKT_OFF_SESSION_ID, POTR_PKT_SIZE_SESSION_ID);
     packet->session_id = cplat_ntoh32(tmp32);
-    memcpy(&tmp32, b + POTR_PKT_OFF_TIME_STATE, POTR_PKT_SIZE_TIME_STATE);
-    packet->time_state = cplat_ntoh32(tmp32);
+    memcpy(&tmp16, b + POTR_PKT_OFF_MAX_RECEIVE_PAYLOAD, POTR_PKT_SIZE_MAX_RECEIVE_PAYLOAD);
+    packet->max_receive_payload = cplat_ntoh16(tmp16);
+    memcpy(&tmp16, b + POTR_PKT_OFF_TIME_STATE, POTR_PKT_SIZE_TIME_STATE);
+    packet->time_state = cplat_ntoh16(tmp16);
     memcpy(&tmp32, b + POTR_PKT_OFF_SEQ_NUM, POTR_PKT_SIZE_SEQ_NUM);
     packet->seq_num = cplat_ntoh32(tmp32);
     memcpy(&tmp32, b + POTR_PKT_OFF_ACK_NUM, POTR_PKT_SIZE_ACK_NUM);

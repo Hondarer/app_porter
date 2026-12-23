@@ -35,7 +35,7 @@ Table: 向きの値
 
 ## 前提
 
-- Windows と WSL の両方で、porter と依存ライブラリ (cplat、cjson、zlib、openssl) をビルド済みであること。
+- Windows と WSL の両方で、porter と依存ライブラリ (cplat、cjson、zlib、openssl) を、同じリビジョンのソースからビルド済みであること。プロトコルの版が同じでも、開発中のヘッダーの変更を片側だけが含むと、相手のパケットを解析できずに破棄する場合があります。
 - リポジトリが Windows 側と WSL 側のそれぞれに存在し、どちらも `app/porter/prod/cbin/` に `porter-test.exe` (Windows) と `porter-test` (WSL) があること。
 - スクリプトは Windows 上の Python (3.9 以降) で実行すること。WSL の Python では実行できません。`wsl.exe` を呼び出すためです。
 - Windows と WSL が、互いのアドレスで通信できること。Windows ファイアウォールが、`porter-test.exe` の受信と、WSL からの UDP と TCP を許可していること。
