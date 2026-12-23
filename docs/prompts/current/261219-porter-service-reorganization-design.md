@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 最終仕様 (design)
-最終更新日時: 2026-12-23 20:22:57 JST
+最終更新日時: 2026-12-24 07:57:16 JST
 最終更新エージェント: claude code の Fable サブエージェント (下書き: codex)
 稼働 OS: Linux (WSL)
 上流文書: `261219-porter-service-reorganization-overview.md`、`261219-porter-service-reorganization-discussion.md`、`261219-porter-service-reorganization-lightadr.md` (削除されている場合があります)
@@ -582,7 +582,7 @@ Table: cplat に足す関数
 | 関数 | 置き場所 | 契約 |
 |---|---|---|
 | `cplat_hkdf_sha256(key_out, key_size, input_key, input_key_size, salt, salt_size, info, info_size)` | `cplat/crypto/crypto.h` | RFC 5869 の抽出と展開を 1 回で行います。salt は NULL と 0 で省略でき、info は空でかまいません。出力の長さが 0 または 8,160 バイトを超える場合と、必須のポインターが NULL の場合は `CPLAT_ERR_INVALID_ARGUMENT` を返します |
-| 自局の IPv4 アドレスの MTU (`address`、`mtu_out`) | `cplat/net/` | 指定したアドレスを持つ NIC の MTU を返します。任意のアドレス (0.0.0.0) を渡すと、稼働中の NIC (ループバックを除く) の最小値を返します。上限がない場合は `UINT32_MAX` です。該当する NIC がなければ `CPLAT_ERR_NOT_FOUND` を返します |
+| 自局の IPv4 アドレスの MTU (`address`、`mtu_out`) | `cplat/net/` | 指定したアドレスを持つ NIC の MTU を返します。MTU は、OS が IPv4 のパケットを分割する大きさです (Windows では、アダプター自身の MTU ではなく、IPv4 のインターフェイスに設定された MTU)。任意のアドレス (0.0.0.0) を渡すと、稼働中の NIC (ループバックを除く) の最小値を返します。上限がない場合は `UINT32_MAX` です。該当する NIC がなければ `CPLAT_ERR_NOT_FOUND` を返します |
 | 自局の IPv4 アドレスの列挙 (`addresses_out`、`capacity`、`count_out`) | `cplat/net/` | 稼働中のインターフェイスの IPv4 アドレス (ループバックを含む、ネットワーク バイト オーダー) を利用側の配列に書き、`count_out` に全件数を返します。容量が足りない場合は書ける分だけ書いて `CPLAT_ERR_BUFFER_TOO_SMALL` を返します。`addresses_out` を NULL、`capacity` を 0 にすると件数だけを返します |
 
 列挙の実装が使う OS の API (`getifaddrs`、`GetAdaptersAddresses`) には testfw の mock を足し、cplat の単体テストで失敗の経路を確かめます。

@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-24 07:22:30 JST
+最終更新日時: 2026-12-24 07:57:16 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261218-porter-service-reorganization-advisory.md`、`261218-porter-service-reorganization-backlog.md`
@@ -449,6 +449,7 @@
 | 2026-12-24 06:09 | 変更の前後の性能の測定 | cmk-lab3 (Windows) で、porter a7b0b56 (3 回目まで) と 98e24c9 (4 回目まで) を、同じ cplat と `max_payload` 1,376 で交互に 6 組ずつ測った。処理件数の比 (後 ÷ 前、組ごとの比の中央値) は、`porter-bench` の条件 P1 の normal が 0.985、blocking が 0.995、P5 の normal が 1.003、blocking が 0.992、分割が起きる 65,535 バイト (P1 の normal) が 1.000 だった。どの条件も値の幅が重なり、はっきりした低下はない。P1 の normal では CPU 時間の比が 1.041 だが、変更の影響かばらつきかは、この測定では区別できない。まとめ役が、生の値から処理件数と CPU 時間を計算し直して一致を確かめた。cmk-lab1 と cmk-lab3 の間の確認を始めた |
 | 2026-12-24 06:58 | Linux と Windows の検証機の間の確認 | cmk-lab1 と cmk-lab3 の間で、送る大きさと `unicast_raw_group` を確かめた。**GROUP** は、`max_payload` を省略した既定の設定で、2 経路の 3 場面を含む 16 場面がすべて合格した。IP の断片は 0 件で、12 月 22 日に欠落した 5,000 バイトのメッセージも全件届いた (AC-21 の 2 経路の場面)。個別切断は `POTR_ERR_UNSUPPORTED` を返して状態を変えない仕様に変わったため (AC-11)、判定の道具の基準を合わせてから判定した。**送る大きさ** は、MTU 1,400 の Linux と 1,500 の Windows、9,000 と 1,500 の組み合わせで合格した。**不具合が 1 件** 見つかった。Windows で、NIC の IPv4 の MTU を `Set-NetIPInterface` で小さくしても、自局の上限が下がらず、IP の断片になる (データは全件届いた)。`cplat_net_local_ipv4_mtu()` が、OS が IPv4 の分割に使う値ではなく、アダプター自身の MTU を返しているためである。まとめ役がソースで原因を確かめ、cplat の修正を始めた (cplat の先行の修正は、2026-12-23 にユーザーが承認済み)。WSL と物理ホストの間の確認は、ユーザーがファイアウォールの規則を加えたため、続けて行う |
 | 2026-12-24 07:22 | WSL と物理ホストの間の `unicast_raw_group` の確認 | porter 349d8a9 で、1 経路の 13 場面 (認証の 3 方式、固定の相手と範囲の端局、先に開く側の入れ替え、証明書の名前の不一致) がすべて合格した。`max_payload` を省略した既定の設定で、5,000 バイトのメッセージも全件届いた。cmk-lab1 と cmk-lab3 の間の 2 経路の 3 場面の合格と合わせて、AC-21 の 2 台間の手動確認を満たした |
+| 2026-12-24 07:57 | Windows の MTU の取得元の修正 | `cplat_net_local_ipv4_mtu()` が、Windows で IPv4 のインターフェイスに設定された MTU を返すようにした (cplat 5db0c78e。testfw 81203a4 に `GetIpInterfaceEntry` のモックを追加)。cmk-lab3 で、不合格だった場面をやり直し、すべて合格した。IPv4 の MTU を 1,400 にした場面の断片は 48,404 個から 0 個になり、使わない NIC の MTU を 1,200 にした場面では上限が 1,076 に下がった。単体テストは cmk-lab3 で 33 件、WSL で 28 件が成功し、修正前のソースでは加えた 8 件だけが失敗した。実際の VPN の NIC では確かめていない。最終仕様の関数の説明にも、返す値の意味を加えた |
 
 ## 反映と検証の記録
 
