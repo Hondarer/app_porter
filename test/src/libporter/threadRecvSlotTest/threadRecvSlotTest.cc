@@ -19,6 +19,7 @@
 #include "thread_recv_slot.h"
 #include <cstdint>
 #include <cstring>
+#include <ostream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -405,3 +406,127 @@ INSTANTIATE_TEST_SUITE_P(
            FragmentLossParam{"only_last_received", {{kLast, "c"}}, {}},
            FragmentLossParam{"no_loss", {{0U, "X"}, {kFirst, "D"}, {kMiddle, "E"}, {kLast, "F"}}, {"X", "DEF"}}),
     [](const TestParamInfo<FragmentLossParam> &param_info) { return std::string(param_info.param.name); });
+
+namespace
+{
+
+/** 圧縮していないメッセージの長さと、利用側へ渡すかどうかの組です。 */
+struct MessageLimitParam
+{
+    const char *name;
+    std::vector<uint16_t> element_sizes;
+    int64_t expected_deliveries;
+};
+
+void PrintTo(const MessageLimitParam &, std::ostream *);
+void PrintTo(const MessageLimitParam &p, std::ostream *os)
+{
+    *os << "name: " << p.name << ", elements: " << p.element_sizes.size()
+        << ", expected_deliveries: " << p.expected_deliveries;
+}
+
+} // namespace
+
+class threadRecvSlotMessageLimitTest : public TestWithParam<MessageLimitParam>
+{
+};
+
+// 圧縮していないメッセージが max_message_size を超える場合だけ、1 パケットでも分割でも捨てて警告することの確認
+// potr-req: id=POTR-MESSAGE-FUNC-011; uuid=5ed98dfc-1856-4e98-9d96-fbe3efd90577
+TEST_P(threadRecvSlotMessageLimitTest, message_over_limit_is_dropped_with_warning)
+{
+    // Arrange
+    const MessageLimitParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    constexpr size_t kMaxMessageSize = 512U;
+    const std::vector<uint8_t> input(1000U, 0x43U);
+    std::vector<uint8_t> frag_buf(kMaxMessageSize);
+    potr_context ctx = {};
+    thread_recv_slot slot = {};
+    // [状態] - max_message_size が 512 で、接続中の受信スロットを用意する。
+    ctx.service.service_id = 1;
+    ctx.global.max_message_size = kMaxMessageSize;
+    ctx.frag_buf = frag_buf.data();
+    ctx.callback = dummy_callback;
+    cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
+    thread_recv_slot_init_ctx(&slot, &ctx);
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - 上限ちょうどの 512 バイトのデータを、param.expected_deliveries 回通知すること。
+    EXPECT_CALL(mock_porter, potr_internal_callback_emit(&ctx, POTR_PEER_NA, POTR_EVENT_DATA, _, kMaxMessageSize))
+        .Times(static_cast<int>(param.expected_deliveries));
+    // [Pre-Assert確認_異常系] - ほかの出力を、任意の回数行うこと。
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+    // [Pre-Assert確認_異常系] - 通知しない場合は、"message too large" を含む WARNING を 1 回出力すること。
+    EXPECT_CALL(mock_cplat,
+                cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr("message too large")))
+        .Times(static_cast<int>(1 - param.expected_deliveries));
+
+    // Act
+    for (size_t i = 0U; i < param.element_sizes.size(); i++)
+    {
+        potr_packet elem = {};
+
+        elem.payload = input.data();
+        elem.payload_size = param.element_sizes[i];
+        elem.flags = static_cast<uint16_t>(((i > 0U) ? POTR_FLAG_CONTINUATION : 0U) |
+                                           ((i + 1U < param.element_sizes.size()) ? POTR_FLAG_MORE_FRAG : 0U));
+        thread_recv_slot_deliver_payload_elem(&slot, &elem); // [手順] - メッセージの断片を、先頭から順に渡す。
+    }
+
+    // Assert
+    EXPECT_EQ(0U, ctx.frag_buf_size); // [確認_正常系] - 結合の途中の断片が残らないこと。
+}
+
+INSTANTIATE_TEST_SUITE_P(Messages, threadRecvSlotMessageLimitTest,
+                         Values(MessageLimitParam{"single_512", {512U}, 1}, MessageLimitParam{"single_513", {513U}, 0},
+                                MessageLimitParam{"single_1000", {1000U}, 0},
+                                MessageLimitParam{"fragments_512", {500U, 12U}, 1},
+                                MessageLimitParam{"last_fragment_over", {500U, 13U}, 0},
+                                MessageLimitParam{"middle_fragment_over", {500U, 500U, 500U}, 0}),
+                         [](const TestParamInfo<MessageLimitParam> &param_info)
+                         { return std::string(param_info.param.name); });
+
+// 上限を超えるメッセージの警告を、件数が 1、2、4 のように 2 倍になるたびにだけ出すことの確認
+TEST(threadRecvSlotTest, too_large_message_warning_is_written_each_time_count_doubles)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    const std::vector<uint8_t> input(1000U, 0x43U);
+    potr_context ctx = {};
+    thread_recv_slot slot = {};
+    potr_packet elem = {};
+    // [状態] - max_message_size が 512 で、接続中の受信スロットを用意する。
+    ctx.service.service_id = 1;
+    ctx.global.max_message_size = 512U;
+    ctx.callback = dummy_callback;
+    cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
+    thread_recv_slot_init_ctx(&slot, &ctx);
+    elem.payload = input.data();
+    elem.payload_size = 1000U;
+
+    // Pre-Assert
+    InSequence order;
+    // [Pre-Assert確認_異常系] - 1 件目で、受信した長さ、上限、件数を含む WARNING を 1 回出力すること。
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
+                                                   HasSubstr("(received=1000 max_message_size=512 count=1)")))
+        .Times(1);
+    // [Pre-Assert確認_異常系] - 2 件目で WARNING を 1 回出力すること。
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr("count=2)")))
+        .Times(1);
+    // [Pre-Assert確認_異常系] - 4 件目で WARNING を 1 回出力すること。(3 件目と 5 件目では出力しないことの確認)
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr("count=4)")))
+        .Times(1);
+
+    // Act
+    for (int i = 0; i < 5; i++)
+    {
+        thread_recv_slot_deliver_payload_elem(&slot, &elem); // [手順] - 1,000 バイトのメッセージを 5 件渡す。
+    }
+
+    // Assert
+    // [確認_異常系] - 件数が 5 であること。
+    EXPECT_EQ(5U, cplat_atomic_load_u64(&ctx.oversized_message_count, CPLAT_MEMORY_ORDER_RELAXED));
+}

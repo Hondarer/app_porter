@@ -320,7 +320,7 @@ typedef struct potr_global_config
     potr_time_setting
         reorder_timeout; /**< 欠番を待つ時間です。過ぎると、再送する通信種別は NACK を送り、RAW の通信種別は欠番を飛ばします。VALUE は全通信種別でその値を使い、ゼロは待ちません。INHERIT は通信種別ごとの既定値 (RAW は POTR_DEFAULT_RAW_REORDER_TIMEOUT_MS、ほかは待たない) を使います。0 で初期化した構造体は VALUE のゼロです。 */
     uint32_t
-        max_message_size; /**< 1 回の potr_service_send で送信できる最大メッセージ長 [byte]。デフォルト: POTR_MAX_MESSAGE_SIZE。 */
+        max_message_size; /**< 1 件のメッセージの最大長 [byte]。1 回の potr_service_send で送信できる長さと、受信して利用側へ渡す長さの両方の上限です。受信側では、この値を超えるメッセージを、1 パケットで届いた場合も渡さずに破棄します。推奨する最小値は 1376 (POTR_DEFAULT_MAX_PAYLOAD) で、それ以上であれば、既定の設定の相手から 1 パケットで届くメッセージを破棄しません。デフォルト: POTR_MAX_MESSAGE_SIZE。 */
     uint32_t send_queue_depth; /**< 非同期送信キューの最大エントリ数。デフォルト: POTR_SEND_QUEUE_DEPTH。 */
     potr_time_setting
         udp_health_interval; /**< UDP 通信種別の既定 PING 送信間隔です。DISABLED は周期送信を無効にします。 */

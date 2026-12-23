@@ -947,6 +947,8 @@ struct potr_context
         recv_payload_capacity; /**< 1 パケットで受け取れるペイロードの最大長 [byte]。開くときに決め、受信用の領域の確保、読み取り、消去のすべてで使います。 */
     uint16_t _pad_recv_capacity[3];   /**< パディング (recv_crypto_buf を 8 [byte] 境界に揃える)。 */
     cplat_atomic_u64 oversized_count; /**< 受信バッファーに入らなかったパケットの件数。警告の間引きに使います。 */
+    cplat_atomic_u64
+        oversized_message_count; /**< max_message_size を超えて捨てたメッセージの件数。警告の間引きに使います。 */
     uint8_t
         *recv_crypto_buf; /**< 受信復号と UDP 再送平文の退避用バッファー (動的確保、recv_payload_capacity バイト)。 */
     uint8_t *tcp_recv_buf

@@ -693,3 +693,75 @@ TEST_F(porterSendRecvTraceTest, raw_packet_over_receive_capacity_is_recorded_as_
     EXPECT_EQ(static_cast<int>(POTR_TRACE_RESULT_OK), received[1].result);
 }
 // [サブ手順参照 名前=porterSendRecvTraceTest.TearDown]
+
+// max_message_size が 512 の受信者へ、1 パケットで届いた 1,000 バイトのメッセージを渡さず、ちょうど 512 バイトを渡すことの確認
+// potr-req: id=POTR-MESSAGE-FUNC-011; uuid=5ed98dfc-1856-4e98-9d96-fbe3efd90577
+TEST_P(porterSendRecvSmallReceiverTest, receiver_drops_single_packet_message_over_own_limit)
+{
+    // Arrange
+    // [サブ手順参照 名前=porterSendRecvTraceTest.SetUp]
+    const SmallReceiverParam &param = GetParam();
+    potr_global_config sender_global = {};
+    porter_test_init_global_time_settings(sender_global);
+    potr_service_def service = {};
+    porter_test_init_service_time_settings(service);
+    const std::vector<uint8_t> large(1000U, 0xA5U);
+    const std::vector<uint8_t> limit(512U, 0x5AU);
+    sender_global.window_size = 16;
+    sender_global.max_payload = 1376;
+    sender_global.max_message_size = 8192;
+    sender_global.send_queue_depth = 16;
+    // [状態] - 双方向 UDP の接続の確認のため、PING を 100 [ms] ごとに送る設定にする。
+    sender_global.udp_health_interval = porter_test_time_setting_ms(100U);
+    sender_global.udp_health_timeout = porter_test_time_setting_ms(3000U);
+    potr_global_config receiver_global = sender_global;
+    // [状態] - 受信者の max_payload と max_message_size を 512 にする。
+    receiver_global.max_payload = 512;
+    receiver_global.max_message_size = 512;
+    service.service_id = 7306;
+    service.type = param.type;
+    service.src_port = (param.type == POTR_TYPE_TCP_BIDIR) ? static_cast<uint16_t>(0U) : ports[0];
+    service.dst_port = ports[1];
+    cplat_strcpy(service.src_addr[0], sizeof(service.src_addr[0]), "127.0.0.1");
+    cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
+    // [状態] - 受信側に、記録を有効にした専用ファイルを用意する。
+    write_trace_config(receiver_trace_path, service.service_id, receiver_out);
+    // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_service_open(&receiver_global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U,
+                                         receiver_callback, &receiver, receiver_trace_path.c_str()));
+    // [状態確認] - 送信側の potr_service_open() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_service_open(&sender_global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U,
+                                         (param.is_bidir != 0) ? sender_callback : nullptr, &sender, nullptr));
+    if (param.is_bidir != 0)
+    {
+        // [状態確認] - 双方向の種別では、送信側が接続の通知を受け取ること。
+        ASSERT_TRUE(wait_for([] { return s_sender_connected; }));
+    }
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 1 パケットに収まる 1,000 バイトのメッセージを送る。
+    // [状態確認] - potr_service_send() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK,
+              potr_service_send(sender, POTR_PEER_NA, large.data(), large.size(), POTR_SEND_BLOCKING, nullptr));
+    // [手順] - 受信者の上限ちょうどの 512 バイトのメッセージを送る。
+    // [状態確認] - potr_service_send() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK,
+              potr_service_send(sender, POTR_PEER_NA, limit.data(), limit.size(), POTR_SEND_BLOCKING, nullptr));
+    bool delivered = wait_for([] { return s_receiver_data_count > 0; }); // [手順] - 受信側が受け取るまで待つ。
+    (void)potr_service_close(sender);                                    // [手順] - 送信側のサービスを閉じる。
+    sender = nullptr;
+    (void)potr_service_close(receiver); // [手順] - 受信側のサービスを閉じる。
+    receiver = nullptr;
+
+    // Assert
+    EXPECT_TRUE(delivered);                 // [確認_正常系] - 受信側がメッセージを受け取ること。
+    EXPECT_EQ(1, s_receiver_data_count);    // [確認_異常系] - 受け取ったメッセージが 1 件だけであること。
+    EXPECT_EQ(limit, s_receiver_last_data); // [確認_正常系] - 受け取ったデータが、512 バイトのデータであること。
+    std::vector<packet_entry> received = select(read_packets(receiver_out), kRecv, POTR_FLAG_DATA);
+    // [確認_正常系] - 受信側の記録に、DATA の受信が 2 件あること。(1,000 バイトが 1 パケットで届いたことの確認)
+    EXPECT_EQ(2U, received.size());
+    EXPECT_TRUE(all_ok(received)); // [確認_正常系] - DATA の受信の結果が、2 件とも受け入れであること。
+}
+// [サブ手順参照 名前=porterSendRecvTraceTest.TearDown]

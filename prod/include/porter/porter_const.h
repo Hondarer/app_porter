@@ -193,7 +193,7 @@
 #define POTR_MAX_SERVICES \
     64U /**< potr_config_list_service_ids() の初期バッファー容量。サービス数がこれを超えた場合は拡張します。 */
 #define POTR_MAX_MESSAGE_SIZE \
-    65535U /**< 1 回の potr_service_send で送信できる最大メッセージ長 [byte] のデフォルト値。設定ファイルの max_message_size で変更可能。フラグメント化により max_payload を超えるメッセージも送受信できます。 */
+    65535U /**< 1 回の potr_service_send で送信できる長さと、受信して利用側へ渡す長さの上限 [byte] のデフォルト値。設定ファイルの max_message_size で変更可能。推奨する最小値は 1376 (POTR_DEFAULT_MAX_PAYLOAD) です。フラグメント化により max_payload を超えるメッセージも送受信できます。 */
 #define POTR_SEND_QUEUE_DEPTH \
     1024U /**< 非同期送信キューの最大エントリ数のデフォルト値。設定ファイルの send_queue_depth で変更可能。メッセージがフラグメント化される場合、1 メッセージが複数エントリを占有します。 */
 #define POTR_PAYLOAD_ELEM_HDR_SIZE \

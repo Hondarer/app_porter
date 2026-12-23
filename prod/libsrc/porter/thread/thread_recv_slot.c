@@ -21,6 +21,7 @@
 
 #include "thread_recv_slot.h"
 
+static void slot_report_message_too_large(thread_recv_slot *slot, size_t size);
 static void slot_emit_data(thread_recv_slot *slot, const uint8_t *data, size_t size);
 static void slot_recv_deliver(thread_recv_slot *slot, const uint8_t *payload, size_t payload_size, int compressed,
                               size_t packet_count);
@@ -164,6 +165,7 @@ void thread_recv_slot_deliver_payload_elem(thread_recv_slot *slot, const potr_pa
         }
         else
         {
+            slot_report_message_too_large(slot, *slot->frag_buf_size + elem->payload_size);
             *slot->frag_buf_size = 0;
             *slot->frag_count = 0U;
             *slot->frag_compressed = 0;
@@ -184,10 +186,23 @@ void thread_recv_slot_deliver_payload_elem(thread_recv_slot *slot, const potr_pa
                                   *slot->frag_count);
             }
         }
+        else
+        {
+            slot_report_message_too_large(slot, *slot->frag_buf_size + elem->payload_size);
+        }
 
         *slot->frag_buf_size = 0;
         *slot->frag_count = 0U;
         *slot->frag_compressed = 0;
+    }
+    else if ((elem->flags & POTR_FLAG_COMPRESSED) == 0U && elem->payload_size > ctx->global.max_message_size)
+    {
+        /*
+         * 1 パケットで届いたメッセージも、分割したメッセージと同じ上限で捨てる。
+         * 利用側が max_message_size の大きさの領域へ写す場合に、領域の外へ書き込ませないためである。
+         * 圧縮したメッセージの上限は、展開後の大きさで検査する。
+         */
+        slot_report_message_too_large(slot, elem->payload_size);
     }
     else
     {
@@ -210,7 +225,26 @@ void thread_recv_slot_deliver_payload_elem(thread_recv_slot *slot, const potr_pa
     }
 }
 
-/* 受信データを必要に応じて展開し、コールバックへ渡す。 */
+/*
+ * max_message_size を超えたメッセージを捨てたことを、診断出力に残す。size は、超えたと分かった時点の長さである。
+ * 続けて届いても出力があふれないよう、件数が 2 のべき乗に達したときだけ警告する。
+ */
+static void slot_report_message_too_large(thread_recv_slot *slot, size_t size)
+{
+    potr_context *ctx = slot->ctx;
+    uint64_t count = cplat_atomic_fetch_add_u64(&ctx->oversized_message_count, 1U, CPLAT_MEMORY_ORDER_RELAXED) + 1U;
+
+    if ((count & (count - 1U)) != 0U)
+    {
+        return;
+    }
+
+    POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+               "recv[service_id=%" PRId64 "]: peer_id=%u message too large, dropping (received=%zu max_message_size=%u"
+               " count=%" PRIu64 "); check max_message_size of the receiver",
+               ctx->service.service_id, (unsigned)slot->peer_id, size, (unsigned)ctx->global.max_message_size, count);
+}
+
 /*
  * DATA を通知キューへ登録する。通知キューの容量を超える場合は登録せず、slot->flow_overflow を 1 にする。
  */
@@ -228,6 +262,7 @@ static void slot_emit_data(thread_recv_slot *slot, const uint8_t *data, size_t s
     potr_internal_callback_emit(ctx, slot->peer_id, POTR_EVENT_DATA, data, size);
 }
 
+/* 受信データを必要に応じて展開し、コールバックへ渡す。 */
 static void slot_recv_deliver(thread_recv_slot *slot, const uint8_t *payload, size_t payload_size, int compressed,
                               size_t packet_count)
 {
