@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-20 07:50:00 JST
+最終更新日時: 2026-12-23 12:10:05 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261219-porter-service-reorganization-overview.md`、`261219-porter-service-reorganization-discussion.md` (削除あり)
@@ -39,7 +39,8 @@
 | [LADR-021](#ladr-021-送るパケットの大きさの決め方) | 送るパケットの大きさの決め方 | 2026-12-22 | [Q-150](261219-porter-service-reorganization-discussion.md#q-150-既定の最大ペイロード長を-mtu-に収まる値にするか)、[Q-151](261219-porter-service-reorganization-discussion.md#q-151-送るパケットの大きさを-os-の-mtu-に合わせて決めるか)、[Q-152](261219-porter-service-reorganization-discussion.md#q-152-mtu-より大きい-max_payload-を明示した場合の扱い)、[Q-153](261219-porter-service-reorganization-discussion.md#q-153-受け取れる大きさを相手へ知らせる場所)、[Q-154](261219-porter-service-reorganization-discussion.md#q-154-data-の送信中にも-ping-を出すか)、[Q-155](261219-porter-service-reorganization-discussion.md#q-155-相手の値が分からない構成で大きい-max_payload-を使うか)、[Q-156](261219-porter-service-reorganization-discussion.md#q-156-max_payload-を省略したときに自動で広げる上限)、[Q-160](261219-porter-service-reorganization-discussion.md#q-160-raw-の-group-で送る大きさを決める材料)、[Q-162](261219-porter-service-reorganization-discussion.md#q-162-小さい受信者が去った後に送る大きさを戻すか)、[Q-163](261219-porter-service-reorganization-discussion.md#q-163-証明書方式で鍵を確立できない小さい-max_payload-の扱い)、[Q-161](261219-porter-service-reorganization-discussion.md#q-161-片方向の-raw-でも送信中に-ping-を出すか) |
 | [LADR-022](#ladr-022-raw-の-group-の位置付けと送信の条件) | RAW の GROUP の位置付けと送信の条件 | 2026-12-22 | [Q-058](261219-porter-service-reorganization-discussion.md#q-058-まだ受信していない端局と範囲への全員送信)、[Q-106](261219-porter-service-reorganization-discussion.md#q-106-未送信のデータを捨てる切断の範囲)、対話の指示、[Q-157](261219-porter-service-reorganization-discussion.md#q-157-証明書方式の-raw-の-group-で期限切れの後も送り続けるか) |
 | [LADR-023](#ladr-023-group-の本質と-14-種別の性格) | GROUP の本質と 14 種別の性格 | 2026-12-22 | [Q-081](261219-porter-service-reorganization-discussion.md#q-081-raw-でないユニキャスト-group-の全員送信の対象)、対話の指示 |
-| [LADR-024](#ladr-024-raw-の追い越しへの待ち合わせ) | RAW の追い越しへの待ち合わせ | 2026-12-23 | [Q-161](261219-porter-service-reorganization-discussion.md#q-161-片方向の-raw-でも送信中に-ping-を出すか)、[Q-164](261219-porter-service-reorganization-discussion.md#q-164-raw-の追い越しへの待ち合わせを既定で有効にするか)、[Q-165](261219-porter-service-reorganization-discussion.md#q-165-待っても欠番が届かないときに待たせていたデータを渡すか) |
+| [LADR-024](#ladr-024-raw-の追い越しへの待ち合わせ) | RAW の追い越しへの待ち合わせ | 2026-12-23 | [Q-161](261219-porter-service-reorganization-discussion.md#q-161-片方向の-raw-でも送信中に-ping-を出すか)、[Q-164](261219-porter-service-reorganization-discussion.md#q-164-raw-の追い越しへの待ち合わせを既定で有効にするか)、[Q-165](261219-porter-service-reorganization-discussion.md#q-165-待っても欠番が届かないときに待たせていたデータを渡すか)、[Q-166](261219-porter-service-reorganization-discussion.md#q-166-最後のデータが届かないまま終了の知らせが届いたときに待つ長さ)、[Q-167](261219-porter-service-reorganization-discussion.md#q-167-最後のデータが失われたことを利用側へ知らせるか) |
+| [LADR-025](#ladr-025-1-対-1-の種別での相手の再起動の通知) | 1 対 1 の種別での相手の再起動の通知 | 2026-12-23 | [Q-168](261219-porter-service-reorganization-discussion.md#q-168-1-対-1-の種別で相手の再起動を利用側へ通知するか) |
 
 ## LADR-001 前提と互換性の方針
 
@@ -832,8 +833,30 @@ RAW の種別は、既定ではパケットが 1 つ追い越されただけで�
 - `reorder_timeout` を省略した場合の値を、RAW の種別は 10 ミリ秒、再送する種別は 0 とします。
 - 待っても届かない欠番は飛ばし、待たせていたデータを捨てずに順に渡します。受信ウィンドウが満杯になった場合も同じです。
 - 欠落した位置では、切断と接続を必ず通知します。順序は、切断、接続、待たせていたデータです。離れた 2 か所以上で欠けた場合は、欠落ごとに通知します。
+- 最後のデータが届かないまま相手の終了の知らせ (FIN) が届いた場合も、`reorder_timeout` の時間だけ待ちます。届かなければ、欠落の切断と接続を通知してから、終了の切断を通知します。
 
 ### 経緯
 
 - 2026-12-23 03:41: [Q-161](261219-porter-service-reorganization-discussion.md#q-161-片方向の-raw-でも送信中に-ping-を出すか) への対話の補足で、ユーザーが「パケットの追い越しに対しては待ち合わせを導入して対応できるはず。MTU 調整で確率は減ったが、あったほうが良いのではないか。」と指摘しました。
 - 2026-12-23 03:41: [Q-164](261219-porter-service-reorganization-discussion.md#q-164-raw-の追い越しへの待ち合わせを既定で有効にするか) で、ユーザーが対話で A (推奨) を選びました。[Q-165](261219-porter-service-reorganization-discussion.md#q-165-待っても欠番が届かないときに待たせていたデータを渡すか) は、「情報の欠落部分で DISCONNECTED-CONNECTED をイベント通知することが条件 (データ イベントと接続切断イベントは順序が守られる認識)」という条件付きの A です。
+- 2026-12-23 12:09: 実装の設計で、最後のデータが欠けた場合の扱いが決まっていないことが分かりました。[Q-166](261219-porter-service-reorganization-discussion.md#q-166-最後のデータが届かないまま終了の知らせが届いたときに待つ長さ) (待つ長さ) と [Q-167](261219-porter-service-reorganization-discussion.md#q-167-最後のデータが失われたことを利用側へ知らせるか) (欠落の通知) で、ユーザーが検討用 Markdown で、どちらも A (推奨) を選びました。補足はありません。
+
+## LADR-025 1 対 1 の種別での相手の再起動の通知
+
+### 背景と課題
+
+相手が終了の知らせ (FIN) を送らずに再起動し、監視の期限より前に新しいセッションで送り始めたときの通知が、`unicast_raw_group` と 1 対 1 の種別で異なっていました。
+
+### 得られた事実
+
+- `unicast_raw_group` は切断と接続を通知します。UDP の 1 対 1 の 7 種別 (`unicast`、`multicast`、`broadcast`、`unicast_raw`、`multicast_raw`、`broadcast_raw`、`unicast_bidir`) は何も通知せず、文書にも記載がありませんでした。
+- TCP は、相手の再起動で接続が切れます。
+
+### 決定
+
+- UDP の 1 対 1 の 7 種別すべてで、相手の新しいセッションを受け入れたときに、切断と接続を通知します。
+- TCP と、N 対 1 のサーバーの動作は変えません。
+
+### 経緯
+
+- 2026-12-23 12:09: [Q-168](261219-porter-service-reorganization-discussion.md#q-168-1-対-1-の種別で相手の再起動を利用側へ通知するか) で、ユーザーが検討用 Markdown で A (推奨) を選びました。補足はありません。
