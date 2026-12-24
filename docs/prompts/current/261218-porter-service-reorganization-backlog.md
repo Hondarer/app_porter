@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキルを参考に作成
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-19 16:48:01 JST
+最終更新日時: 2026-12-24 21:56:34 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: 261218-porter-service-reorganization-advisory.md
@@ -25,20 +25,37 @@
 
 継続作業での経緯と対処: 2026-12-19 に、継続案件 [261219-porter-service-reorganization-overview.md](261219-porter-service-reorganization-overview.md) で検討を開始しました。BL-001 から BL-010 の状態を「検討中」にしました。各課題をどのフェーズで扱うかは、継続案件の Q&A で決めます。
 
+2026-12-24 に、継続案件のフェーズ 1 から 3 の実装と検証が終わりました。各課題の結果は次のとおりです。残りは、継続案件の残課題一覧 (`261219-porter-service-reorganization-backlog.md`) に転記しました。
+
+Table: 継続案件での結果と転記先
+
+| 課題 ID | 今回の結果 | 転記先 |
+|---|---|---|
+| BL-001 | 役割、名簿、メンバー ID、送信先の指定、公開 API の共通部分を実装しました | なし |
+| BL-002 | 方針だけを決めました | BL-011、BL-013 |
+| BL-003 | 共通のポートと、自局のアドレスの判定を実装しました。ブロードキャストのソケットの構成は残ります | BL-011 |
+| BL-004 | 参加者の識別、検索、接続と切断の通知を実装しました | なし |
+| BL-005 | `unicast_raw_group` を実装し、欠番の検出を RAW の 4 種でそろえました | BL-011 |
+| BL-006 | 方針だけを決めました | BL-012、BL-013 |
+| BL-007 | 事前共有鍵方式の鍵の導出、鍵の世代、`unicast_raw_group` の証明書方式を実装しました。共通の宛先の鍵の配り方は残ります | BL-003、BL-011 |
+| BL-008 | 方針だけを決めました | BL-014 |
+| BL-009 | 移行の方針だけを決めました | BL-012、BL-014 |
+| BL-010 | 全体の回帰と、`unicast_raw_group` の資源の数を確かめました。旧種別との比較は残ります | BL-015 |
+
 Table: サービス再編成で仕様と検証方法を決める課題
 
 | 課題 ID | 題名 | 区分 | 優先度 / 影響度 | 状態 |
 |---|---|---|---|---|
-| BL-001 | サービス定義と公開 API の統一 | 事前検討で抽出 | 未定 | 検討中 (継続案件 261219-porter-service-reorganization) |
-| BL-002 | マルチキャストの N:N 相互配送 | 過去 backlog からの転記 | 未定 | 検討中 (継続案件 261219-porter-service-reorganization) |
-| BL-003 | UDP 共通ポートと配送先の選択 | 事前検討で抽出 | 未定 | 検討中 (継続案件 261219-porter-service-reorganization) |
-| BL-004 | 参加者の識別と接続・切断通知 | 事前検討で抽出 | 未定 | 検討中 (継続案件 261219-porter-service-reorganization) |
-| BL-005 | RAW GROUP の送受信と欠番検出 | 事前検討で抽出 | 未定 | 検討中 (継続案件 261219-porter-service-reorganization) |
-| BL-006 | 通常 UDP GROUP の再送とフロー制御 | 事前検討で抽出 | 未定 | 検討中 (継続案件 261219-porter-service-reorganization) |
-| BL-007 | 認証と暗号化の状態管理 | 事前検討で抽出 | 未定 | 検討中 (継続案件 261219-porter-service-reorganization) |
-| BL-008 | TCP GROUP のフルメッシュ接続と全員送信・個別送信 | 事前検討で抽出 | 未定 | 検討中 (継続案件 261219-porter-service-reorganization) |
-| BL-009 | 旧双方向 UDP 2 種と TCP の移行 | 事前検討で抽出 | 未定 | 検討中 (継続案件 261219-porter-service-reorganization) |
-| BL-010 | リソースの共用と回帰検証 | 事前検討で抽出 | 未定 | 検討中 (継続案件 261219-porter-service-reorganization) |
+| BL-001 | サービス定義と公開 API の統一 | 事前検討で抽出 | 未定 | 対応済み (261219-porter-service-reorganization) |
+| BL-002 | マルチキャストの N:N 相互配送 | 過去 backlog からの転記 | 未定 | 次フェーズへ転記 (261219-porter-service-reorganization) |
+| BL-003 | UDP 共通ポートと配送先の選択 | 事前検討で抽出 | 未定 | 対応済み (261219-porter-service-reorganization) |
+| BL-004 | 参加者の識別と接続・切断通知 | 事前検討で抽出 | 未定 | 対応済み (261219-porter-service-reorganization) |
+| BL-005 | RAW GROUP の送受信と欠番検出 | 事前検討で抽出 | 未定 | 次フェーズへ転記 (261219-porter-service-reorganization) |
+| BL-006 | 通常 UDP GROUP の再送とフロー制御 | 事前検討で抽出 | 未定 | 次フェーズへ転記 (261219-porter-service-reorganization) |
+| BL-007 | 認証と暗号化の状態管理 | 事前検討で抽出 | 未定 | 次フェーズへ転記 (261219-porter-service-reorganization) |
+| BL-008 | TCP GROUP のフルメッシュ接続と全員送信・個別送信 | 事前検討で抽出 | 未定 | 次フェーズへ転記 (261219-porter-service-reorganization) |
+| BL-009 | 旧双方向 UDP 2 種と TCP の移行 | 事前検討で抽出 | 未定 | 次フェーズへ転記 (261219-porter-service-reorganization) |
+| BL-010 | リソースの共用と回帰検証 | 事前検討で抽出 | 未定 | 次フェーズへ転記 (261219-porter-service-reorganization) |
 
 ## BL-001 サービス定義と公開 API の統一
 
