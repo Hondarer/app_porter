@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-24 22:57:44 JST
+最終更新日時: 2026-12-25 00:07:34 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -71,7 +71,7 @@
     - ✅ 4.2. 構成ファイルの仕様 (`docs/config.md`、`prod/sample-config/porter-services.jsonc`) と構成の解析 (`prod/libsrc/porter/protocol/config_*.c`) の更新 (kiro-cli (opus) が作成した仮の実装を、前提合意版 26 に合わせて直す)
     - ✅ 4.2d. cplat の絶対パスの判定 (`cplat_path_is_absolute()`。`crt/path.h`、実装、mock_cplat、テスト、exportTest、api-cheatsheet、機能仕様。kiro-cli (opus) に依頼)
     - ✅ 4.2a. トレース専用ファイルの定期確認と対象サービスの設定を変更する CLI の実装 (prod/src/cmd/ 配下) (CLI は 4.2c の所有者と権限の引き継ぎを使うため 4.2c の後に行う。定期確認はトレースのスレッドの上で動くため 4.3 と合わせて行う) (CLI `porter-trace-config` は、[Q-139](261212-porter-packet-trace-discussion.md#q-139-cli-が専用ファイルのパスの導出と検査に使う手段) で決めた porter の公開 API (専用ファイルのパスの導出と検査) を加えてから作る) (公開 API `potr_trace_config_path_derive()`、`potr_trace_config_path_free()`、`potr_trace_config_validate_file()` と CLI `porter-trace-config` は完了。porter 4b94bea、97b6b44、de49ebf。Linux、Windows 側のセッション、CI 49409019718 で確認済み。残りの定期確認は 4.3 と合わせて行う) (定期確認は 4.3 とともに実装し、Linux の単体テストが成功。 Windows は CI 49798069966 (root 65ae7aae) で成功)
-    - 🔁️ 4.2b. プロトコルの版 6 (`docs/protocol.md`、`prod/include/porter/porter_const.h`、フロー制御の実装、`docs/interop-test.md`。理由の 1 バイト、破棄する組み合わせ、受信側と送信側の規則、RAW モードの扱い)
+    - ⚠️ 4.2b. プロトコルの版 6 (`docs/protocol.md`、`prod/include/porter/porter_const.h`、フロー制御の実装、`docs/interop-test.md`。理由の 1 バイト、破棄する組み合わせ、受信側と送信側の規則、RAW モードの扱い) (Linux で成功。未確認: Windows。確認方法: この版を含む CI の結果を見る)
     - ✅ 4.2c. cplat の 3 つの部品 (`CPLAT_FILE_OPEN_OWNER_ONLY`、所有者と権限の引き継ぎ、スレッドによるライブラリへの参照の保持) と、mock_cplat、testfw の mock、exportTest、api-cheatsheet、機能仕様の同期。P04 の cplat の段階 (段階 4 から 6) の後に行う (段階 4 から 6 は完了。API は `CPLAT_FILE_OPEN_OWNER_ONLY`、`cplat_file_copy_security()`、`cplat_thread_create_holding_module()` とし、kiro-cli (opus) に依頼) (app/cplat f0e47e79、framework/testfw の mock を含む。Linux の fileTest、syncTest、exportTest が成功。Windows の確認は成功 (app/cplat 7d049f59)。CI 49277157358 は成功。Doxygen の参照名を直した (app/cplat 5562193c)。修正を含む CI 49335773536 も成功し、注釈と警告はない)
     - ✅ 4.3. 記録の保持とファイル出力の実装 (4.2a の残りの定期確認を含む。実装と Linux の単体テストは完了 (porter 94171d5)。版 31 の質問はすべて推奨の A で、実装の変更は不要。版 32 の改訂部分は承認済み。CI 49710175544 で失敗したテストの 3 件を直し、 Windows は CI 49798069966 (root 65ae7aae) で成功)
     - ✅ 4.4. 送受信の記録点の組み込み (4.5 とともに Fable に委譲) (`prod/libsrc/porter/infra/potr_socket_io.c`、`prod/libsrc/porter/protocol/packet_seal.c`、受信スレッドなど)。再送の印は封緘の関数の中では付けられないため、呼び出し元 (`thread/thread_recv_window.c` の NACK による再送、`thread/potr_send_thread.c` の TCP の送り直し) から渡す。`slot_send_packet()` は NACK と REJECT の送出にも使うため、DATA の再送だけに印を付ける。Windows は CI 49798069966 (root 65ae7aae) で成功
@@ -733,6 +733,7 @@ Table: 案件の進行記録
 | 2026-12-24 19:19 | 版 36 の改訂部分の承認と残りの実装の依頼 | ユーザーが「[通信記録] 最終仕様の改訂部分の承認をします。」と回答し、最終仕様の改訂部分が承認された。受信側の規則、自分の送出の抑制、結合テスト、形式の仕様と解析の道具、性能の測定の準備を、Opus 5.6 xhigh に依頼した |
 | 2026-12-24 21:18 | 受け取らなかった入力の記録の値の修正と検討用 Markdown の版 37 | Q-149 の 3 つの分岐を直した (979f44a)。拒否している相手の DATA と PING は 22、採用していないセッションのフロー制御は 21、形式が不正なフロー制御は 16 で記録する。12 ディレクトリの 561 件が成功し、判定を外す 5 通りの確認で、対応する試験がすべて失敗した。S2 の確認で残っていた 1 通りも、試験が失敗することを担当が確かめた。同じ種類の分岐と、終了の理由の 2 点が、最終仕様から決まらないため、Q-150 と Q-151 で確認する。`261220-porter-session-state-reset` の残課題 BL-001 と BL-002 は対応済みになった |
 | 2026-12-24 22:57 | 専用ファイルのパスの長さの上限の修正 | 最終仕様の「OS が扱えない長さ」に合わせ、上限を `PLATFORM_LONG_PATH_UTF8_SIZE` にした (ba16359)。Windows では 260 文字だった上限が、長いパスの上限になる。Linux では値が同じで、動作は変わらない。4 ディレクトリの 142 件が、受信側の処理などの次の段階の変更と合わせた状態で成功した。この修正だけの状態では動かしていない。Windows では、CI と、検証機での 260 文字を超える場所の専用ファイルの確認が残る |
+| 2026-12-25 00:07 | 受信側の要求と、自分の送出の抑制 | 記録の使用率が高い間、受信側は理由付きの抑制を相手へ要求し、送信側は自分の新しい DATA の送出と送信要求の受付を止める (3ebb690)。相手への要求と解除は受信スレッドだけが送り、トレースのスレッドからは送らない。記録で止まっている間も、1 対 N の受信者の判定を毎回行う。送出上限を使わない `multicast` と `broadcast` の受信者だけは、記録の間だけ要求用の資源を持つ。Linux の 17 ディレクトリの 1,005 件が成功し、内容のある `.warn` はない。処理を外す 30 通りの確認では、すべてで対応するテストが通らなくなった (担当の報告)。製品の差分は自分で読み、最終仕様のとおりであることを確かめた。Windows は次の CI で確かめる |
 
 ## 反映と検証の記録
 
