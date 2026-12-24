@@ -27,6 +27,9 @@ static void complete_locked(potr_internal_send_queue *q);
 static potr_internal_send_waiter *find_waiter_locked(const potr_internal_send_queue *q, uint64_t ticket);
 static void record_result_locked(potr_internal_send_queue *q, uint64_t ticket, int result);
 static int waiter_has_deferred_locked(const potr_internal_send_queue *q, const potr_internal_send_waiter *waiter);
+static int is_drained_locked(const potr_internal_send_queue *q);
+static const potr_internal_payload_elem *packable_entry_locked(const potr_internal_send_queue *q, size_t index,
+                                                               const potr_internal_payload_elem *first, int match_peer);
 
 /* Doxygen コメントは、宣言に記載 */
 
@@ -254,7 +257,7 @@ int potr_internal_send_queue_pop(potr_internal_send_queue *q, potr_internal_payl
 {
     cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
-    while (q->failure == POTR_OK && q->count == 0)
+    while (q->failure == POTR_OK && q->resend_requested == 0 && q->count == 0)
     {
         if (cplat_atomic_load_i32(running, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
         {
@@ -270,6 +273,13 @@ int potr_internal_send_queue_pop(potr_internal_send_queue *q, potr_internal_payl
         int ret = q->failure;
         cplat_local_lock_unlock(q->mutex);
         return ret;
+    }
+
+    /* 再送を新しい DATA より先に送るため、エントリがあっても取り出さない。 */
+    if (q->resend_requested != 0)
+    {
+        cplat_local_lock_unlock(q->mutex);
+        return POTR_ERR_TIMEOUT;
     }
 
     *item_out = q->entries[q->head];
@@ -319,7 +329,7 @@ int potr_internal_send_queue_peek_timed(potr_internal_send_queue *q, potr_intern
 {
     cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
-    if (q->count == 0)
+    if (q->count == 0 && q->resend_requested == 0)
     {
         /* 待機の後に q->count を再検査し、空ならタイムアウトとして扱うため、戻り値は明示的に破棄する。 */
         (void)cplat_condvar_wait(q->not_empty, q->mutex, timeout);
@@ -417,7 +427,7 @@ void potr_internal_send_queue_complete_deferred(potr_internal_send_queue *q, uin
         q->inflight--;
     }
 
-    if (q->count == 0U && q->inflight == 0U)
+    if (is_drained_locked(q) != 0)
     {
         cplat_condvar_broadcast(q->drained);
     }
@@ -459,7 +469,7 @@ void potr_internal_send_queue_wait_drained(potr_internal_send_queue *q)
 {
     cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
-    while (q->failure == POTR_OK && (q->count > 0U || q->inflight > 0U))
+    while (q->failure == POTR_OK && is_drained_locked(q) == 0)
     {
         cplat_condvar_wait(q->drained, q->mutex, cplat_timespan_infinity());
     }
@@ -480,7 +490,7 @@ int potr_internal_send_queue_wait_drained_until(potr_internal_send_queue *q, cpl
 
     cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
-    while (q->failure == POTR_OK && (q->count > 0U || q->inflight > 0U))
+    while (q->failure == POTR_OK && is_drained_locked(q) == 0)
     {
         cplat_monotonic_time now;
         cplat_timespan remaining;
@@ -514,7 +524,7 @@ int potr_internal_send_queue_wait_drained_until(potr_internal_send_queue *q, cpl
         (void)cplat_condvar_wait(q->drained, q->mutex, remaining);
     }
 
-    if (result == POTR_OK && q->failure == POTR_ERR_TIMEOUT && (q->count > 0U || q->inflight > 0U))
+    if (result == POTR_OK && q->failure == POTR_ERR_TIMEOUT && is_drained_locked(q) == 0)
     {
         result = POTR_ERR_TIMEOUT;
     }
@@ -645,6 +655,135 @@ void potr_internal_send_queue_shutdown(potr_internal_send_queue *q)
     cplat_local_lock_unlock(q->mutex);
 }
 
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_send_queue_request_resend(potr_internal_send_queue *q)
+{
+    if (q->mutex == NULL)
+    {
+        return;
+    }
+
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
+    q->resend_requested = 1;
+
+    /* 送信スレッドが待つ条件変数は状況によって異なるため、両方へ通知する。 */
+    cplat_condvar_signal(q->not_empty);
+    q->flow_generation++;
+    cplat_condvar_broadcast(q->flow_changed);
+    cplat_local_lock_unlock(q->mutex);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_send_queue_take_resend(potr_internal_send_queue *q)
+{
+    int taken;
+
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
+    taken = q->resend_requested;
+
+    if (taken != 0)
+    {
+        q->resend_requested = 0;
+        q->resend_active = 1;
+    }
+
+    cplat_local_lock_unlock(q->mutex);
+
+    return taken;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_send_queue_finish_resend(potr_internal_send_queue *q)
+{
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
+    q->resend_active = 0;
+
+    if (is_drained_locked(q) != 0)
+    {
+        cplat_condvar_broadcast(q->drained);
+    }
+
+    cplat_local_lock_unlock(q->mutex);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_send_queue_get_failure(potr_internal_send_queue *q)
+{
+    int failure;
+
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
+    failure = q->failure;
+    cplat_local_lock_unlock(q->mutex);
+
+    return failure;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+size_t potr_internal_send_queue_measure_packet(potr_internal_send_queue *q, const potr_internal_payload_elem *first,
+                                               size_t offset, int match_peer, size_t packed_limit)
+{
+    size_t index = 0U; /* 次に詰めるエントリの、先頭からの位置 */
+    size_t remaining = (size_t)first->payload_size - offset;
+    size_t packed_size = 0U;
+    uint16_t flags = first->flags;
+    const potr_internal_payload_elem *next;
+
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
+
+    /* 送信スレッドの assemble_packet() と同じく、同じメッセージの続きを、上限まで分けて詰める。 */
+    for (;;)
+    {
+        const size_t room = packed_limit - packed_size - POTR_PAYLOAD_ELEM_HDR_SIZE;
+
+        if (remaining > room)
+        {
+            cplat_local_lock_unlock(q->mutex);
+            return packed_limit;
+        }
+
+        packed_size += POTR_PAYLOAD_ELEM_HDR_SIZE + remaining;
+
+        if ((flags & POTR_FLAG_MORE_FRAG) == 0U || packed_size + POTR_PAYLOAD_ELEM_HDR_SIZE >= packed_limit)
+        {
+            break;
+        }
+
+        next = packable_entry_locked(q, index, first, match_peer);
+        if (next == NULL || (next->flags & POTR_FLAG_CONTINUATION) == 0U)
+        {
+            break;
+        }
+
+        remaining = (size_t)next->payload_size;
+        flags = next->flags;
+        index++;
+    }
+
+    /* 送信スレッドの pack_queued_entries() と同じく、続きのないエントリを、そのまま収まる分だけ詰める。 */
+    while ((flags & POTR_FLAG_MORE_FRAG) == 0U)
+    {
+        next = packable_entry_locked(q, index, first, match_peer);
+
+        if (next == NULL || (next->flags & POTR_FLAG_MORE_FRAG) != 0U ||
+            packed_size + POTR_PAYLOAD_ELEM_HDR_SIZE + (size_t)next->payload_size > packed_limit)
+        {
+            break;
+        }
+
+        packed_size += POTR_PAYLOAD_ELEM_HDR_SIZE + (size_t)next->payload_size;
+        index++;
+    }
+
+    cplat_local_lock_unlock(q->mutex);
+
+    return packed_size;
+}
+
 /* 空きがあることを確認済みのキューへエントリを書き込む。呼び出し元は q->mutex を保持する。 */
 static void push_locked(potr_internal_send_queue *q, potr_peer_id peer_id, uint64_t peer_drop_epoch, uint16_t flags,
                         const void *payload, uint16_t payload_size)
@@ -672,7 +811,7 @@ static void complete_locked(potr_internal_send_queue *q)
     q->completed_seq++;
     cplat_condvar_broadcast(q->progress);
 
-    if (q->count == 0U && q->inflight == 0U)
+    if (is_drained_locked(q) != 0)
     {
         cplat_condvar_broadcast(q->drained);
     }
@@ -721,4 +860,36 @@ static void record_result_locked(potr_internal_send_queue *q, uint64_t ticket, i
 static int waiter_has_deferred_locked(const potr_internal_send_queue *q, const potr_internal_send_waiter *waiter)
 {
     return q->failure == POTR_OK && waiter->result == POTR_OK && waiter->deferred_entries > 0U;
+}
+
+/*
+ * 送信するものが残っていないかを返す。呼び出し元は q->mutex を保持する。
+ * 再送の要求は、受け取る前と処理中の両方を残っているものとし、処理の途中で送り終えたと判定しないようにする。
+ */
+static int is_drained_locked(const potr_internal_send_queue *q)
+{
+    return q->count == 0U && q->inflight == 0U && q->resend_requested == 0 && q->resend_active == 0;
+}
+
+/*
+ * 先頭から index 番目のエントリを返す。エントリがない場合と、match_peer が 1 で first と宛先が違う場合は NULL を返す。
+ * 呼び出し元は q->mutex を保持する。
+ */
+static const potr_internal_payload_elem *packable_entry_locked(const potr_internal_send_queue *q, size_t index,
+                                                               const potr_internal_payload_elem *first, int match_peer)
+{
+    const potr_internal_payload_elem *entry;
+
+    if (index >= q->count)
+    {
+        return NULL;
+    }
+
+    entry = &q->entries[(q->head + index) % q->depth];
+    if (match_peer != 0 && (entry->peer_id != first->peer_id || entry->peer_drop_epoch != first->peer_drop_epoch))
+    {
+        return NULL;
+    }
+
+    return entry;
 }

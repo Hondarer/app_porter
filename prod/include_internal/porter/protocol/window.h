@@ -21,11 +21,18 @@
 #ifndef POTR_PROTOCOL_WINDOW_H
 #define POTR_PROTOCOL_WINDOW_H
 
+#include <assert.h>
 #include <stdint.h>
 
 #include <porter/porter_result.h>
 #include <porter/porter_const.h>
 #include <porter/porter_type.h>
+
+/** 再送を待つパケットの印を持つ配列の要素数。1 要素で 64 個のパケットを表します。 */
+#define POTR_INTERNAL_WINDOW_RESEND_WORDS (POTR_MAX_WINDOW_SIZE / 64U)
+
+static_assert(POTR_INTERNAL_WINDOW_RESEND_WORDS * 64U == POTR_MAX_WINDOW_SIZE,
+              "porter: POTR_MAX_WINDOW_SIZE must be a multiple of 64");
 
 /**
  *  @brief  スライディング ウィンドウ管理構造体。
@@ -47,6 +54,8 @@ typedef struct potr_internal_window
     uint16_t max_payload;  /**< エントリごとのペイロード最大長 [byte]。 */
     uint16_t base_index;   /**< base_seq に対応する循環バッファー位置。 */
     uint16_t _pad;         /**< パディング (構造体サイズを 8 [byte] 境界に揃える)。 */
+    uint64_t resend_bits
+        [POTR_INTERNAL_WINDOW_RESEND_WORDS]; /**< 送信側: 再送を待つパケットの印。循環バッファーの位置ごとに 1 ビットです。 */
 } potr_internal_window;
 
 #ifdef __cplusplus
@@ -58,11 +67,11 @@ extern "C"
      *  @brief          ウィンドウを初期化します。
      *  @param[in,out]  win         初期化するウィンドウ構造体へのポインター。
      *  @param[in]      initial_seq 初期通番。
-     *  @param[in]      window_size ウィンドウ サイズ (パケット数)。
+     *  @param[in]      window_size ウィンドウ サイズ (パケット数)。POTR_MAX_WINDOW_SIZE 以下を指定します。
      *  @param[in]      max_payload エントリごとのペイロード最大長 [byte]。\n
      *                              0 を指定すると、送信ウィンドウとして通番だけを管理し、バッファーを確保しません。
-     *  @return         成功時は POTR_OK、win が NULL の場合は POTR_ERR_INVALID_ARGUMENT、
-     *                  メモリ確保に失敗した場合は POTR_ERR_OUT_OF_MEMORY を返します。
+     *  @return         成功時は POTR_OK、win が NULL の場合と window_size が最大値を超える場合は
+     *                  POTR_ERR_INVALID_ARGUMENT、メモリ確保に失敗した場合は POTR_ERR_OUT_OF_MEMORY を返します。
      *
      *  サイズが既存と同一の場合は状態をリセットするのみで再確保は行いません。\n
      *  異なるサイズの場合は既存バッファーを解放して再確保します。
@@ -83,7 +92,7 @@ extern "C"
      *  @return         成功時は POTR_OK、引数が NULL の場合は POTR_ERR_INVALID_ARGUMENT を返します。
      *
      *  ACK なし設計のため、満杯の場合も失敗とせず、最古エントリを evict して循環利用します。\n
-     *  evict されたエントリへの NACK は REJECT で応答します。\n
+     *  evict されたエントリへの NACK は REJECT で応答します。evict されたエントリの、再送を待つ印も消します。\n
      *  通番だけを管理するウィンドウでは、パケットを複製せず、通番だけを進めます。
      */
     extern int potr_internal_window_send_push(potr_internal_window *win, const potr_packet *packet);
@@ -107,6 +116,38 @@ extern "C"
      */
     extern int potr_internal_window_send_get(const potr_internal_window *win, uint32_t seq_num,
                                              potr_packet *packet_out);
+
+    /**
+     *  @brief          送信ウィンドウに保持しているパケットへ、再送を待つ印を付けます。
+     *  @param[in,out]  win         送信ウィンドウ構造体へのポインター。
+     *  @param[in]      seq_num     印を付ける通番。
+     *  @return         成功時は POTR_OK、win が NULL の場合は POTR_ERR_INVALID_ARGUMENT、
+     *                  通番が範囲外またはエントリが存在しない場合は POTR_ERR_NOT_FOUND を返します。
+     *                  通番だけを管理するウィンドウでは、常に POTR_ERR_NOT_FOUND を返します。
+     *
+     *  印は、受信スレッドが再送する通番を送信スレッドへ渡すために使います。\n
+     *  印が付いているパケットへもう一度付けても、変わりません。このため、印の数は window_size を超えません。\n
+     *  印は、potr_internal_window_send_clear_resend() と、パケットがウィンドウから外れたとき、
+     *  およびウィンドウの初期化と解放で消えます。
+     */
+    extern int potr_internal_window_send_mark_resend(potr_internal_window *win, uint32_t seq_num);
+
+    /**
+     *  @brief          再送を待つ印が付いているパケットのうち、最も古い通番を返します。
+     *  @param[in]      win         送信ウィンドウ構造体へのポインター。
+     *  @param[out]     seq_num_out 最も古い通番の格納先。印がない場合は変更しません。
+     *  @return         印が付いているパケットがあれば 1、なければ 0 を返します。
+     *                  失敗モードのない述語のため、共通結果コード (POTR_RESULT) の適用対象外です。
+     *                  引数が NULL の場合も 0 を返します。
+     */
+    extern int potr_internal_window_send_first_resend(const potr_internal_window *win, uint32_t *seq_num_out);
+
+    /**
+     *  @brief          再送を待つ印を消します。
+     *  @param[in,out]  win         送信ウィンドウ構造体へのポインター。
+     *  @param[in]      seq_num     印を消す通番。範囲外の場合と、印がない場合は何もしません。
+     */
+    extern void potr_internal_window_send_clear_resend(potr_internal_window *win, uint32_t seq_num);
 
     /**
      *  @brief          受信ウィンドウにパケットを格納します。

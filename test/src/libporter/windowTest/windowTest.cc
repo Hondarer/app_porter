@@ -19,6 +19,8 @@
 
 #include <string.h>
 
+#include <vector>
+
 using namespace testing;
 
 class windowTest : public Test
@@ -736,5 +738,260 @@ TEST_F(windowTest, recvSkipKeepsLaterPackets)
     EXPECT_EQ(1000U, win.base_seq);   // [確認_正常系] - 大きさより先へ進めた後の base_seq が 1000 であること。
     // [確認_正常系] - 大きさより先へ進めた後は、保持しているパケットがないこと。
     EXPECT_EQ(POTR_ERR_EMPTY, potr_internal_window_recv_pop(&win, &out));
+}
+// [サブ手順参照 名前=windowTest.TearDown]
+
+// 再送を待つ印を、付けた順によらず古い通番から取り出し、重ねて付けても 1 つであることの確認
+// [サブ手順参照 名前=windowTest.SetUp]
+TEST_F(windowTest, resendMarksAreTakenFromOldest)
+{
+    // Arrange
+    uint8_t payload[1] = {0x11};
+    const uint32_t base = UINT32_MAX - 1U; // [状態] - 途中で一巡するよう、初期の通番を UINT32_MAX - 1 とする。
+    std::vector<int> mark_rets;
+    std::vector<uint32_t> taken;
+    uint32_t seq = 77U;
+    uint32_t untouched = 77U;
+    // [状態] - window_size を 4 とする。
+    // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&win, base, 4U, 16U));
+    for (uint32_t i = 0U; i < 6U; i++)
+    {
+        potr_packet pkt = make_send_packet(base + i, payload, sizeof(payload));
+        // [状態] - 6 個のパケットを登録し、base + 2 から base + 5 までを保持した状態にする。
+        // [状態確認] - potr_internal_window_send_push() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_internal_window_send_push(&win, &pkt));
+    }
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 印がない状態で potr_internal_window_send_first_resend() を呼び出す。
+    const int none_ret = potr_internal_window_send_first_resend(&win, &untouched);
+    for (const uint32_t offset : {5U, 2U, 4U, 5U})
+    {
+        // [手順] - base + 5、base + 2、base + 4、base + 5 の順に potr_internal_window_send_mark_resend() を呼び出す。
+        mark_rets.push_back(potr_internal_window_send_mark_resend(&win, base + offset));
+    }
+    while (taken.size() < 10U && potr_internal_window_send_first_resend(&win, &seq) != 0)
+    {
+        taken.push_back(seq - base);
+        potr_internal_window_send_clear_resend(&win, seq); // [手順] - 印がなくなるまで、最も古い通番を調べて印を消す。
+    }
+
+    // Assert
+    EXPECT_EQ(0, none_ret);    // [確認_正常系] - 印がない場合の戻り値が 0 であること。
+    EXPECT_EQ(77U, untouched); // [確認_正常系] - untouched が 77 であること。(印がない場合に出力先を変えないことの確認)
+    EXPECT_THAT(mark_rets, Each(POTR_OK)); // [確認_正常系] - mark_rets の 4 件が、すべて POTR_OK であること。
+    // [確認_正常系] - taken が 2、4、5 であること。(古い順で、重ねて付けた 5 が 1 回だけであることの確認)
+    EXPECT_THAT(taken, ElementsAre(2U, 4U, 5U));
+}
+// [サブ手順参照 名前=windowTest.TearDown]
+
+// 保持していない通番と不正な引数では、再送を待つ印を付けないことの確認
+// [サブ手順参照 名前=windowTest.SetUp]
+TEST_F(windowTest, resendMarkRejectsMissingPacket)
+{
+    // Arrange
+    uint8_t payload[1] = {0x22};
+    potr_internal_window no_history;
+    uint32_t seq = 77U;
+    memset(&no_history, 0, sizeof(no_history));
+    // [状態] - window_size を 4 とする。
+    // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&win, 0U, 4U, 16U));
+    // [状態] - 控えを持たない送信ウィンドウを用意する。
+    // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&no_history, 0U, 4U, 0U));
+    for (uint32_t i = 0U; i < 6U; i++)
+    {
+        potr_packet pkt = make_send_packet(i, payload, sizeof(payload));
+        // [状態] - 6 個のパケットを両方に登録し、通番 0 と 1 が外れた状態にする。
+        // [状態確認] - potr_internal_window_send_push() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_internal_window_send_push(&win, &pkt));
+        // [状態確認] - 控えを持たないウィンドウへの登録の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_internal_window_send_push(&no_history, &pkt));
+    }
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 外れた通番 1 と、まだ送っていない通番 6 を指定して potr_internal_window_send_mark_resend() を呼び出す。
+    const int evicted_ret = potr_internal_window_send_mark_resend(&win, 1U);
+    const int future_ret = potr_internal_window_send_mark_resend(&win, 6U);
+    // [手順] - 控えを持たないウィンドウと、nullptr を指定して potr_internal_window_send_mark_resend() を呼び出す。
+    const int no_history_ret = potr_internal_window_send_mark_resend(&no_history, 5U);
+    const int null_ret = potr_internal_window_send_mark_resend(nullptr, 5U);
+    potr_internal_window_send_clear_resend(&win, 1U);    // [手順] - 外れた通番の印を消す。
+    potr_internal_window_send_clear_resend(nullptr, 1U); // [手順] - nullptr を指定して印を消す。
+    // [手順] - それぞれの引数に nullptr を指定して potr_internal_window_send_first_resend() を呼び出す。
+    const int first_null_win_ret = potr_internal_window_send_first_resend(nullptr, &seq);
+    const int first_null_out_ret = potr_internal_window_send_first_resend(&win, nullptr);
+    const int first_ret = potr_internal_window_send_first_resend(&win, &seq);
+
+    // Assert
+    EXPECT_EQ(POTR_ERR_NOT_FOUND, evicted_ret); // [確認_異常系] - 外れた通番の戻り値が POTR_ERR_NOT_FOUND であること。
+    EXPECT_EQ(POTR_ERR_NOT_FOUND, future_ret); // [確認_異常系] - 送る前の通番の戻り値が POTR_ERR_NOT_FOUND であること。
+    // [確認_異常系] - 控えを持たないウィンドウの戻り値が POTR_ERR_NOT_FOUND であること。
+    EXPECT_EQ(POTR_ERR_NOT_FOUND, no_history_ret);
+    // [確認_異常系] - win が nullptr の場合の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, null_ret);
+    EXPECT_EQ(0, first_null_win_ret); // [確認_異常系] - win が nullptr の場合の戻り値が 0 であること。
+    EXPECT_EQ(0, first_null_out_ret); // [確認_異常系] - seq_num_out が nullptr の場合の戻り値が 0 であること。
+    EXPECT_EQ(0, first_ret);          // [確認_異常系] - first_ret が 0 であること。(印が 1 つもないことの確認)
+
+    // Cleanup
+    potr_internal_window_dispose(&no_history);
+}
+// [サブ手順参照 名前=windowTest.TearDown]
+
+// ウィンドウから外れたパケットの印が消え、同じ位置を使う新しいパケットに引き継がれないことの確認
+// [サブ手順参照 名前=windowTest.SetUp]
+TEST_F(windowTest, resendMarkIsRemovedOnEviction)
+{
+    // Arrange
+    uint8_t payload[1] = {0x33};
+    uint32_t seq = 77U;
+    // [状態] - window_size を 4 とする。
+    // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&win, 0U, 4U, 16U));
+    for (uint32_t i = 0U; i < 4U; i++)
+    {
+        potr_packet pkt = make_send_packet(i, payload, sizeof(payload));
+        // [状態] - 4 個のパケットを登録する。
+        // [状態確認] - potr_internal_window_send_push() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_internal_window_send_push(&win, &pkt));
+    }
+    // [状態] - 最も古い通番 0 と、通番 1 に印を付ける。
+    // [状態確認] - 通番 0 の potr_internal_window_send_mark_resend() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_send_mark_resend(&win, 0U));
+    // [状態確認] - 通番 1 の potr_internal_window_send_mark_resend() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_send_mark_resend(&win, 1U));
+
+    // Pre-Assert
+
+    // Act
+    potr_packet pkt = make_send_packet(4U, payload, sizeof(payload));
+    const int push_ret = potr_internal_window_send_push(&win, &pkt); // [手順] - 5 個目を登録し、通番 0 を外す。
+    const int first_ret = potr_internal_window_send_first_resend(&win, &seq);
+    const uint32_t first_seq = seq;
+    potr_internal_window_send_clear_resend(&win, 1U); // [手順] - 通番 1 の印を消す。
+    // [手順] - 通番 0 と同じ位置を使う通番 4 だけが残りうる状態で potr_internal_window_send_first_resend() を呼び出す。
+    const int second_ret = potr_internal_window_send_first_resend(&win, &seq);
+
+    // Assert
+    EXPECT_EQ(POTR_OK, push_ret); // [確認_正常系] - potr_internal_window_send_push() の戻り値が POTR_OK であること。
+    EXPECT_EQ(1, first_ret);      // [確認_正常系] - 1 回目の戻り値が 1 であること。
+    EXPECT_EQ(1U, first_seq);     // [確認_正常系] - first_seq が 1 であること。(通番 0 の印が消えたことの確認)
+    EXPECT_EQ(0, second_ret);     // [確認_正常系] - second_ret が 0 であること。(通番 4 に印が移っていないことの確認)
+}
+// [サブ手順参照 名前=windowTest.TearDown]
+
+// パケットを取り出せない状態になった通番の印も消せることの確認 (呼び出し元が、同じ通番を繰り返し扱わないため)
+TEST_F(windowTest, resendMarkOfUnavailablePacketIsCleared)
+{
+    // Arrange
+    // [サブ手順参照 名前=windowTest.SetUp]
+    uint8_t payload[1] = {0x44};
+    uint32_t seq = 77U;
+    potr_packet pkt = make_send_packet(0U, payload, sizeof(payload));
+    // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&win, 0U, 4U, 16U));
+    // [状態確認] - potr_internal_window_send_push() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_send_push(&win, &pkt));
+    // [状態確認] - potr_internal_window_send_mark_resend() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_send_mark_resend(&win, 0U));
+    win.valid[0] = 0U; // [状態] - 通番 0 に印を付けた後に、そのパケットを取り出せない状態にする。
+
+    // Pre-Assert
+
+    // Act
+    potr_internal_window_send_clear_resend(&win, 0U); // [手順] - 通番 0 の印を消す。
+    const int actual_ret = potr_internal_window_send_first_resend(&win, &seq);
+
+    // Assert
+    EXPECT_EQ(0, actual_ret); // [確認_正常系] - actual_ret が 0 であること。
+}
+// [サブ手順参照 名前=windowTest.TearDown]
+
+// 初期化のやり直しと解放で、再送を待つ印が消えることの確認
+// [サブ手順参照 名前=windowTest.SetUp]
+TEST_F(windowTest, resendMarksAreClearedByInitAndDispose)
+{
+    // Arrange
+    uint8_t payload[1] = {0x44};
+    std::vector<int> found;
+    uint32_t seq = 77U;
+    int failures = 0;
+
+    // Pre-Assert
+
+    // Act
+    for (int round = 0; round < 3; round++)
+    {
+        // [手順] - 1 回目は確保、2 回目は同じ大きさでのやり直し、3 回目は解放の後の確保として初期化する。
+        failures += (potr_internal_window_init(&win, 0U, 4U, 16U) != POTR_OK) ? 1 : 0;
+        for (uint32_t i = 0U; i < 4U; i++)
+        {
+            potr_packet pkt = make_send_packet(i, payload, sizeof(payload));
+            failures += (potr_internal_window_send_push(&win, &pkt) != POTR_OK) ? 1 : 0;
+        }
+        found.push_back(potr_internal_window_send_first_resend(&win, &seq)); // [手順] - 登録し直した後の印を調べる。
+        failures +=
+            (potr_internal_window_send_mark_resend(&win, 2U) != POTR_OK) ? 1 : 0; // [手順] - 通番 2 に印を付ける。
+        if (round == 1)
+        {
+            potr_internal_window_dispose(&win); // [手順] - 2 回目の後だけ解放する。
+        }
+    }
+
+    // Assert
+    EXPECT_EQ(0, failures);      // [確認_正常系] - 初期化、登録、印を付ける操作がすべて成功すること。
+    EXPECT_THAT(found, Each(0)); // [確認_正常系] - found の 3 件が、すべて 0 であること。(前の印が残らないことの確認)
+}
+// [サブ手順参照 名前=windowTest.TearDown]
+
+// 最大の大きさのウィンドウで、すべてのパケットに印を付けられ、最大を超える大きさは受け付けないことの確認
+// [サブ手順参照 名前=windowTest.SetUp]
+TEST_F(windowTest, resendMarksCoverMaximumWindow)
+{
+    // Arrange
+    uint8_t payload[1] = {0x55};
+    std::vector<uint32_t> taken;
+    std::vector<uint32_t> expected;
+    uint32_t seq = 0U;
+    int failures = 0;
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - window_size に POTR_MAX_WINDOW_SIZE + 1 を指定して potr_internal_window_init() を呼び出す。
+    const int over_ret = potr_internal_window_init(&win, 0U, POTR_MAX_WINDOW_SIZE + 1U, 16U);
+    // [手順] - window_size に POTR_MAX_WINDOW_SIZE を指定して potr_internal_window_init() を呼び出す。
+    const int init_ret = potr_internal_window_init(&win, 0U, POTR_MAX_WINDOW_SIZE, 16U);
+    for (uint32_t i = 0U; i < POTR_MAX_WINDOW_SIZE + 100U; i++)
+    {
+        potr_packet pkt = make_send_packet(i, payload, sizeof(payload));
+        // [手順] - 位置が途中から始まるよう、window_size より 100 個多く登録する。
+        failures += (potr_internal_window_send_push(&win, &pkt) != POTR_OK) ? 1 : 0;
+    }
+    for (uint32_t i = 100U; i < POTR_MAX_WINDOW_SIZE + 100U; i++)
+    {
+        expected.push_back(i);
+        // [手順] - 保持しているすべての通番に印を付ける。
+        failures += (potr_internal_window_send_mark_resend(&win, i) != POTR_OK) ? 1 : 0;
+    }
+    while (taken.size() <= POTR_MAX_WINDOW_SIZE && potr_internal_window_send_first_resend(&win, &seq) != 0)
+    {
+        taken.push_back(seq);
+        potr_internal_window_send_clear_resend(&win, seq); // [手順] - 印がなくなるまで、最も古い通番を調べて印を消す。
+    }
+
+    // Assert
+    // [確認_異常系] - 最大を超える大きさの戻り値が POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, over_ret);
+    EXPECT_EQ(POTR_OK, init_ret); // [確認_正常系] - 最大の大きさの戻り値が POTR_OK であること。
+    EXPECT_EQ(0, failures);       // [確認_正常系] - 登録と印を付ける操作がすべて成功すること。
+    EXPECT_EQ(expected, taken);   // [確認_正常系] - taken が expected と一致すること。
 }
 // [サブ手順参照 名前=windowTest.TearDown]

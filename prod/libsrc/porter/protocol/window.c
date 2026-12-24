@@ -23,6 +23,9 @@
 #include <porter/protocol/window.h>
 #include <cplat/net/byteorder.h>
 
+/** 再送を待つ印の配列の、1 要素のビット数。 */
+#define RESEND_BITS_PER_WORD 64U
+
 /**
  *  @brief          通番に対応するウィンドウ内インデックスを計算します。
  *  @param[in]      win     ウィンドウ構造体へのポインター。
@@ -36,6 +39,8 @@
 static uint16_t win_index(const potr_internal_window *win, uint32_t seq);
 
 static void win_advance_base(potr_internal_window *win);
+static int send_find(const potr_internal_window *win, uint32_t seq_num, uint16_t *idx_out);
+static uint64_t resend_mask(uint16_t idx);
 
 /* Doxygen コメントは、宣言に記載 */
 
@@ -44,7 +49,8 @@ int potr_internal_window_init(potr_internal_window *win, uint32_t initial_seq, u
 {
     uint16_t i;
 
-    if (win == NULL)
+    /* 再送を待つ印の配列は固定長のため、最大値を超える大きさは受け付けない。 */
+    if (win == NULL || window_size > POTR_MAX_WINDOW_SIZE)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
@@ -54,6 +60,7 @@ int potr_internal_window_init(potr_internal_window *win, uint32_t initial_seq, u
     {
         memset(win->valid, 0, window_size);
         memset(win->path_bits, 0, window_size);
+        memset(win->resend_bits, 0, sizeof(win->resend_bits));
         win->base_seq = initial_seq;
         win->next_seq = initial_seq;
         win->base_index = 0U;
@@ -114,6 +121,7 @@ void potr_internal_window_dispose(potr_internal_window *win)
     win->valid = NULL;
     win->path_bits = NULL;
     win->payload_pool = NULL;
+    memset(win->resend_bits, 0, sizeof(win->resend_bits));
 }
 
 /* ---------- 送信側 ---------- */
@@ -145,6 +153,7 @@ int potr_internal_window_send_push(potr_internal_window *win, const potr_packet 
     {
         idx = win_index(win, win->base_seq);
         win->valid[idx] = 0;
+        win->resend_bits[idx / RESEND_BITS_PER_WORD] &= ~resend_mask(idx);
         win_advance_base(win);
     }
 
@@ -191,14 +200,7 @@ int potr_internal_window_send_get(const potr_internal_window *win, uint32_t seq_
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
-    /* 通番がウィンドウ範囲外である場合は未検出とする。 */
-    if (!potr_internal_seqnum_in_window(seq_num, win->base_seq, (uint16_t)(win->next_seq - win->base_seq)))
-    {
-        return POTR_ERR_NOT_FOUND;
-    }
-
-    idx = win_index(win, seq_num);
-    if (!win->valid[idx])
+    if (send_find(win, seq_num, &idx) == 0)
     {
         return POTR_ERR_NOT_FOUND;
     }
@@ -206,6 +208,82 @@ int potr_internal_window_send_get(const potr_internal_window *win, uint32_t seq_
     *packet_out = win->packets[idx];
 
     return POTR_OK;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_window_send_mark_resend(potr_internal_window *win, uint32_t seq_num)
+{
+    uint16_t idx;
+
+    if (win == NULL)
+    {
+        return POTR_ERR_INVALID_ARGUMENT;
+    }
+
+    if (send_find(win, seq_num, &idx) == 0)
+    {
+        return POTR_ERR_NOT_FOUND;
+    }
+
+    win->resend_bits[idx / RESEND_BITS_PER_WORD] |= resend_mask(idx);
+
+    return POTR_OK;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_window_send_first_resend(const potr_internal_window *win, uint32_t *seq_num_out)
+{
+    uint64_t any = 0U;
+    uint32_t seq;
+    size_t i;
+
+    if (win == NULL || seq_num_out == NULL)
+    {
+        return 0;
+    }
+
+    /* 送信スレッドは新しい DATA を登録するたびに確かめるため、印がない場合を先に判定する。 */
+    for (i = 0U; i < POTR_INTERNAL_WINDOW_RESEND_WORDS; i++)
+    {
+        any |= win->resend_bits[i];
+    }
+
+    if (any == 0U)
+    {
+        return 0;
+    }
+
+    for (seq = win->base_seq; seq != win->next_seq; seq++)
+    {
+        const uint16_t idx = win_index(win, seq);
+
+        if ((win->resend_bits[idx / RESEND_BITS_PER_WORD] & resend_mask(idx)) != 0U)
+        {
+            *seq_num_out = seq;
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_window_send_clear_resend(potr_internal_window *win, uint32_t seq_num)
+{
+    uint16_t idx;
+
+    if (win == NULL ||
+        !potr_internal_seqnum_in_window(seq_num, win->base_seq, (uint16_t)(win->next_seq - win->base_seq)))
+    {
+        return;
+    }
+
+    /* パケットを取り出せない場合も印を消し、呼び出し元が同じ通番を繰り返し扱わないようにする。 */
+    idx = win_index(win, seq_num);
+    win->resend_bits[idx / RESEND_BITS_PER_WORD] &= ~resend_mask(idx);
 }
 
 /* ---------- 受信側 ---------- */
@@ -425,4 +503,34 @@ static void win_advance_base(potr_internal_window *win)
 {
     win->base_seq++;
     win->base_index = (uint16_t)(((uint32_t)win->base_index + 1U) % (uint32_t)win->window_size);
+}
+
+/*
+ * 送信ウィンドウに保持しているパケットの、循環バッファー上の位置を求める。
+ * 保持している場合は 1、範囲外または保持していない場合は 0 を返す。
+ */
+static int send_find(const potr_internal_window *win, uint32_t seq_num, uint16_t *idx_out)
+{
+    uint16_t idx;
+
+    if (!potr_internal_seqnum_in_window(seq_num, win->base_seq, (uint16_t)(win->next_seq - win->base_seq)))
+    {
+        return 0;
+    }
+
+    idx = win_index(win, seq_num);
+    if (!win->valid[idx])
+    {
+        return 0;
+    }
+
+    *idx_out = idx;
+
+    return 1;
+}
+
+/* 循環バッファー上の位置に対応する、再送を待つ印のビットを返す。配列の要素は idx / RESEND_BITS_PER_WORD である。 */
+static uint64_t resend_mask(uint16_t idx)
+{
+    return UINT64_C(1) << (idx % RESEND_BITS_PER_WORD);
 }

@@ -16,7 +16,9 @@
  *  取り出した順に完了させるため、完了済み件数が番号以上になれば、その番号までの全エントリが送信済みです。\n
  *  ブロッキング送信は、登録の前に potr_internal_send_queue_waiter_begin() で待機を登録し、
  *  potr_internal_send_queue_waiter_wait() で自分の最後の断片の番号まで待ち、
- *  potr_internal_send_queue_waiter_end() で自分の断片の最初の失敗を受け取ります。
+ *  potr_internal_send_queue_waiter_end() で自分の断片の最初の失敗を受け取ります。\n
+ *  再送は、送信キューに登録しません。受信スレッドは、再送する通番を送信ウィンドウに記録し、
+ *  potr_internal_send_queue_request_resend() で送信スレッドを起こします。
  *
  *  @copyright      Copyright (C) Tetsuo Honda. 2026. All rights reserved.
  *
@@ -91,7 +93,8 @@ typedef struct potr_internal_send_waiter
  *  - inflight: 送信スレッドが sendto 実行中のエントリ数\n
  *  - count + inflight <= depth が常に保証される (ペイロード プール スロット衝突を防止)\n
  *  - not_full 条件変数: count + inflight < depth になったことを通知 (push_wait が待機)\n
- *  - drained 条件変数: count == 0 かつ inflight == 0 を通知 (close の送信完了待ちが待機)\n
+ *  - drained 条件変数: count == 0 かつ inflight == 0 で、再送の要求も残っていないことを通知
+ *    (close の送信完了待ちが待機)\n
  *  - progress 条件変数: completed_seq の増加と、保留したエントリの完了を通知 (ブロッキング送信が待機)
  */
 typedef struct potr_internal_send_queue
@@ -108,15 +111,17 @@ typedef struct potr_internal_send_queue
     uint64_t completed_seq;              /**< 完了済みエントリ数。mutex で保護します。 */
     uint64_t aborted_count; /**< 待機中断理由の設定後に、送信できずに完了したエントリ数。mutex で保護します。 */
     int failure;            /**< 永続する待機中断理由。mutex で保護します。 */
-    int _pad_failure;       /**< 8 [byte] アラインメント用の明示パディングです。 */
-    cplat_local_lock *mutex;             /**< 排他制御。 */
-    cplat_local_lock *push_mutex;        /**< 1 メッセージ分の登録を直列化する。mutex より先に取得します。 */
-    cplat_condvar *not_empty;            /**< count > 0 になったことを通知する条件変数。 */
-    cplat_condvar *not_full;             /**< count + inflight < depth になったことを通知する条件変数。 */
-    cplat_condvar *drained;              /**< count == 0 && inflight == 0 を通知する条件変数。 */
-    cplat_condvar *progress;             /**< completed_seq の増加と、保留したエントリの完了を通知する条件変数。 */
-    cplat_condvar *flow_changed;         /**< フロー制御の抑制の状態が変わった可能性を通知する条件変数。 */
-    uint64_t flow_generation; /**< flow_changed の通知回数。待機前の通知の取りこぼしを防ぐ。mutex で保護します。 */
+    int resend_requested; /**< 送信スレッドがまだ受け取っていない、再送の要求があるか (1: ある)。mutex で保護します。 */
+    int resend_active; /**< 送信スレッドが、受け取った再送の要求を処理しているか (1: している)。mutex で保護します。 */
+    int _pad_resend;   /**< 8 [byte] アラインメント用の明示パディングです。 */
+    cplat_local_lock *mutex;      /**< 排他制御。 */
+    cplat_local_lock *push_mutex; /**< 1 メッセージ分の登録を直列化する。mutex より先に取得します。 */
+    cplat_condvar *not_empty;     /**< count > 0 になったことと、再送の要求を通知する条件変数。 */
+    cplat_condvar *not_full;      /**< count + inflight < depth になったことを通知する条件変数。 */
+    cplat_condvar *drained;       /**< 送信するものが残っていないことを通知する条件変数。 */
+    cplat_condvar *progress;      /**< completed_seq の増加と、保留したエントリの完了を通知する条件変数。 */
+    cplat_condvar *flow_changed;  /**< フロー制御の抑制の状態が変わった可能性と、再送の要求を通知する条件変数。 */
+    uint64_t flow_generation;     /**< flow_changed の通知回数。待機前の通知の取りこぼしを防ぐ。mutex で保護します。 */
 } potr_internal_send_queue;
 
 #ifdef __cplusplus
@@ -208,12 +213,15 @@ extern "C"
     /**
      *  @brief          先頭エントリを取り出して inflight に移行する (ブロッキング)。
      *
-     *  キューが空の場合は not_empty 条件変数を待機します。
+     *  キューが空の場合は not_empty 条件変数を待機します。\n
+     *  再送の要求がある間は、エントリがあっても取り出さず、待機もしません。再送を新しい DATA より先に送るためです。
      *
      *  @param[in,out]  q        送信キュー。
      *  @param[out]     item_out 取り出したエントリの書き戻し先。
      *  @param[in]      running  実行フラグへのポインター。取得順序で読み、0 になると待機を中断します。
-     *  @return         成功時は POTR_OK、running が 0 になった場合は POTR_ERR_CANCELED。
+     *  @return         成功時は POTR_OK、再送の要求がある場合は POTR_ERR_TIMEOUT、
+     *                  running が 0 になった場合は POTR_ERR_CANCELED、
+     *                  待機中断理由が設定されている場合はその原因コードを返します。
      */
     extern int potr_internal_send_queue_pop(potr_internal_send_queue *q, potr_internal_payload_elem *item_out,
                                             cplat_atomic_i32 *running);
@@ -232,12 +240,13 @@ extern "C"
     /**
      *  @brief          先頭エントリを参照する (タイムアウトあり)。
      *
-     *  キューが空の場合は timeout まで待機します。
+     *  キューが空の場合は timeout まで待機します。再送の要求がある場合は、待機しません。
      *
      *  @param[in,out]  q           送信キュー。
      *  @param[out]     item_out    先頭エントリの書き戻し先。
      *  @param[in]      timeout  待機タイムアウト。
-     *  @return         成功時は POTR_OK、timeout 以内にエントリが到着しなかった場合は POTR_ERR_TIMEOUT。
+     *  @return         成功時は POTR_OK、timeout 以内にエントリが到着しなかった場合と、
+     *                  エントリが到着する前に再送を要求された場合は POTR_ERR_TIMEOUT。
      */
     extern int potr_internal_send_queue_peek_timed(potr_internal_send_queue *q, potr_internal_payload_elem *item_out,
                                                    cplat_timespan timeout);
@@ -256,7 +265,7 @@ extern "C"
     /**
      *  @brief          inflight エントリを 1 つ完了としてマークします。
      *
-     *  inflight をデクリメントし、count == 0 かつ inflight == 0 なら drained を broadcast します。\n
+     *  inflight をデクリメントし、送信するものが残っていなければ drained を broadcast します。\n
      *  completed_seq をインクリメントし、progress を broadcast します。\n
      *  push_wait で待機中のスレッドを起床させるため not_full もシグナルします。\n
      *  送信スレッドは、取り出した順に本関数を呼び出してください。
@@ -278,13 +287,13 @@ extern "C"
     extern void potr_internal_send_queue_complete_failed(potr_internal_send_queue *q, int error);
 
     /**
-     *  @brief          count と inflight が共に 0 になるまで待機します。
+     *  @brief          count と inflight が共に 0 になり、再送の要求も残っていない状態になるまで待機します。
      *  @param[in,out]  q   送信キュー。
      */
     extern void potr_internal_send_queue_wait_drained(potr_internal_send_queue *q);
 
     /**
-     *  @brief          指定した単調時刻の絶対期限まで、count と inflight が共に 0 になるのを待機します。
+     *  @brief          指定した単調時刻の絶対期限まで、potr_internal_send_queue_wait_drained() と同じ状態を待機します。
      *  @param[in,out]  q           送信キュー。
      *  @param[in]      deadline 絶対期限 (単調時刻)。
      *  @retval         POTR_OK          排出が完了しました。
@@ -406,7 +415,7 @@ extern "C"
     /**
      *  @brief          保留していたエントリを 1 つ完了としてマークします。
      *
-     *  inflight をデクリメントし、count == 0 かつ inflight == 0 なら drained を broadcast します。\n
+     *  inflight をデクリメントし、送信するものが残っていなければ drained を broadcast します。\n
      *  push_wait で待機中のスレッドを起床させるため not_full もシグナルします。\n
      *  completed_seq は、potr_internal_send_queue_defer() で加算済みのため変更しません。\n
      *  番号を範囲に含む受け皿があれば、送信の結果を記録し、progress を broadcast します。
@@ -436,6 +445,75 @@ extern "C"
      *  @param[in,out]  q   送信キュー。
      */
     extern void potr_internal_send_queue_wake_flow(potr_internal_send_queue *q);
+
+    /**
+     *  @brief          再送する通番があることを、送信スレッドへ知らせます。
+     *
+     *  通番は、呼び出す前に送信ウィンドウへ記録してください
+     *  (potr_internal_window_send_mark_resend())。\n
+     *  送信スレッドが、エントリの到着、詰め合わせ、フロー制御のどれを待っている場合も、待機を解除します。\n
+     *  要求は件数ではなく有無だけを保持します。送信スレッドが受け取る前に何度呼んでも、1 回と同じです。
+     *
+     *  @param[in,out]  q   送信キュー。
+     */
+    extern void potr_internal_send_queue_request_resend(potr_internal_send_queue *q);
+
+    /**
+     *  @brief          再送の要求を受け取ります。
+     *
+     *  1 を返した場合は、すべての送信ウィンドウの印を調べ、記録された通番を送った後に、
+     *  potr_internal_send_queue_finish_resend() を呼び出してください。\n
+     *  要求は、印を調べる前に取り下げます。調べている間の新しい要求は、次の呼び出しで受け取れます。
+     *
+     *  @param[in,out]  q   送信キュー。送信スレッドだけが呼び出します。
+     *  @return         要求があった場合は 1、なかった場合は 0。
+     *                  失敗モードのない述語のため共通結果コードの適用対象外。
+     */
+    extern int potr_internal_send_queue_take_resend(potr_internal_send_queue *q);
+
+    /**
+     *  @brief          受け取った再送の要求の処理を終えたことを記録します。
+     *
+     *  送信するものが残っていなければ、drained を broadcast します。
+     *
+     *  @param[in,out]  q   送信キュー。送信スレッドだけが呼び出します。
+     */
+    extern void potr_internal_send_queue_finish_resend(potr_internal_send_queue *q);
+
+    /**
+     *  @brief          待機中断理由を返します。
+     *
+     *  potr_internal_send_queue_wait_flow() は、待機中断理由が設定されると、待機せずに戻ります。\n
+     *  待機を繰り返す呼び出し元は、本関数で理由を確かめ、設定されていれば繰り返しをやめてください。
+     *
+     *  @param[in,out]  q   送信キュー。
+     *  @return         設定されている場合はその原因コード、設定されていない場合は POTR_OK。
+     */
+    extern int potr_internal_send_queue_get_failure(potr_internal_send_queue *q);
+
+    /**
+     *  @brief          次に送る外側パケットの、平文の長さを求めます。エントリは取り出しません。
+     *
+     *  送信の速さの制限で、パケットを組み立てる前に、必要な量を知るために使います。\n
+     *  取り出し済みの 1 件の続きに、キューにある後続のエントリを詰めた長さです。
+     *  詰める規則は、送信スレッドの組み立て (potr_send_thread.c) と同じです。
+     *
+     *  - 1 件が収まらない場合は、上限までの長さです。
+     *  - 分割したメッセージの途中の断片の後には、同じメッセージの続きを、上限まで分けて詰めます。
+     *  - メッセージの最後の断片の後には、分割していないメッセージと、分割したメッセージの最後の断片を、
+     *    そのまま収まる分だけ詰めます。
+     *
+     *  @param[in,out]  q               送信キュー。送信スレッドだけが呼び出します。
+     *  @param[in]      first           取り出し済みの 1 件。
+     *  @param[in]      offset          first の中で、次に送る位置 [byte]。先頭から送る場合は 0。
+     *  @param[in]      match_peer      1 の場合は、宛先のピアと破棄の世代が first と同じエントリだけを詰めます。
+     *  @param[in]      packed_limit    外側パケット 1 個に入れられる平文の長さ [byte]。
+     *                                  エレメントのヘッダーと、データ 1 バイト以上が入る長さを指定します。
+     *  @return         平文の長さ [byte]。エレメントのヘッダーを含みます。
+     */
+    extern size_t potr_internal_send_queue_measure_packet(potr_internal_send_queue *q,
+                                                          const potr_internal_payload_elem *first, size_t offset,
+                                                          int match_peer, size_t packed_limit);
 
     /** @brief 異常で全待機を解除します。@param[in,out] q キュー。@param[in] error 原因コード。 */
     void potr_internal_send_queue_abort(potr_internal_send_queue *q, int error);

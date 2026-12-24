@@ -76,10 +76,10 @@ class potrSendLimiterTest : public Test
 };
 
 // 始めた直後は、集中許容量まで待たずに送れることの確認
-// [サブ手順参照 名前=potrSendLimiterTest.SetUp]
 TEST_F(potrSendLimiterTest, starts_full)
 {
     // Arrange
+    // [サブ手順参照 名前=potrSendLimiterTest.SetUp]
     size_t available_full = 0U;
     size_t available_empty = 1U;
     cplat_timespan wait_full = {1, 1};
@@ -112,10 +112,10 @@ TEST_F(potrSendLimiterTest, starts_full)
 }
 
 // 受け付けない値では始めず、資源を残さないことの確認
-// [サブ手順参照 名前=potrSendLimiterTest.SetUp]
 TEST_F(potrSendLimiterTest, init_rejects_invalid_values)
 {
     // Arrange
+    // [サブ手順参照 名前=potrSendLimiterTest.SetUp]
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - cplat_local_lock_create() が呼び出されないこと。
@@ -146,10 +146,10 @@ TEST_F(potrSendLimiterTest, init_rejects_invalid_values)
 }
 
 // 時計とロックを用意できない場合に、理由を区別して返し、資源を残さないことの確認
-// [サブ手順参照 名前=potrSendLimiterTest.SetUp]
 TEST_F(potrSendLimiterTest, init_reports_resource_failure)
 {
     // Arrange
+    // [サブ手順参照 名前=potrSendLimiterTest.SetUp]
     clock_result_ = CPLAT_ERR_UNKNOWN; // [状態] - 時計の取得を失敗させる。
 
     // Pre-Assert
@@ -173,10 +173,10 @@ TEST_F(potrSendLimiterTest, init_reports_resource_failure)
 }
 
 // 不正な引数と、集中許容量を超える長さでは、出力先を変えずに失敗を返すことの確認
-// [サブ手順参照 名前=potrSendLimiterTest.SetUp]
 TEST_F(potrSendLimiterTest, check_rejects_invalid_arguments)
 {
     // Arrange
+    // [サブ手順参照 名前=potrSendLimiterTest.SetUp]
     size_t available = 77U;
     cplat_timespan wait = {5, 6};
     // [状態] - 集中許容量を 1,472 バイトとする。
@@ -239,10 +239,10 @@ class potrSendLimiterWaitTest : public potrSendLimiterTest, public WithParamInte
 };
 
 // 残量が 0 のときに返す時間が、必要な量がたまる最短の時間であることの確認
-// [サブ手順参照 名前=potrSendLimiterTest.SetUp 回数=PARAM]
 TEST_P(potrSendLimiterWaitTest, wait_is_the_shortest_time)
 {
     // Arrange
+    // [サブ手順参照 名前=potrSendLimiterTest.SetUp 回数=PARAM]
     const WaitParam &param = GetParam();
     size_t available = 0U;
     cplat_timespan first = {0, 0};
@@ -295,10 +295,10 @@ INSTANTIATE_TEST_SUITE_P(Rates, potrSendLimiterWaitTest,
                          [](const TestParamInfo<WaitParam> &param_info) { return std::string(param_info.param.name); });
 
 // 1 ビットに満たない分を捨てずに、次の計算へ繰り越すことの確認
-// [サブ手順参照 名前=potrSendLimiterTest.SetUp]
 TEST_F(potrSendLimiterTest, carries_fraction_over)
 {
     // Arrange
+    // [サブ手順参照 名前=potrSendLimiterTest.SetUp]
     size_t available_before = 1U;
     size_t available_after = 0U;
     cplat_timespan wait_before = {0, 0};
@@ -335,10 +335,10 @@ TEST_F(potrSendLimiterTest, carries_fraction_over)
 }
 
 // 長い休止の後も、集中許容量を超えて増えず、計算があふれないことの確認
-// [サブ手順参照 名前=potrSendLimiterTest.SetUp]
 TEST_F(potrSendLimiterTest, long_pause_stops_at_burst_size)
 {
     // Arrange
+    // [サブ手順参照 名前=potrSendLimiterTest.SetUp]
     const uint64_t rate = UINT64_C(1) << 39;
     /* 2 件目は、速度との積が 2^64 になり、uint64_t では 0 に戻る秒数 (約 388 日) である。 */
     const int64_t pauses[] = {3600, INT64_C(1) << 25, INT64_C(4000000000000000000)};
@@ -376,10 +376,10 @@ TEST_F(potrSendLimiterTest, long_pause_stops_at_burst_size)
 }
 
 // 休止の後に差し引いた分が、休止の時間で埋め合わされないことの確認
-// [サブ手順参照 名前=potrSendLimiterTest.SetUp]
 TEST_F(potrSendLimiterTest, consume_after_pause_is_not_refunded)
 {
     // Arrange
+    // [サブ手順参照 名前=potrSendLimiterTest.SetUp]
     size_t available = 0U;
     cplat_timespan wait = {0, 0};
     // [状態] - 速度を 8,000 bit/s、集中許容量を 1,472 バイトとし、満杯のままにする。
@@ -405,10 +405,10 @@ TEST_F(potrSendLimiterTest, consume_after_pause_is_not_refunded)
 }
 
 // 残量を超えて差し引いた分を、後の待ちで埋め合わせることの確認
-// [サブ手順参照 名前=potrSendLimiterTest.SetUp]
 TEST_F(potrSendLimiterTest, negative_balance_extends_wait)
 {
     // Arrange
+    // [サブ手順参照 名前=potrSendLimiterTest.SetUp]
     size_t available_negative = 1U;
     size_t available_recovered = 0U;
     cplat_timespan wait_negative = {0, 0};
@@ -442,10 +442,10 @@ TEST_F(potrSendLimiterTest, negative_balance_extends_wait)
 }
 
 // 残量の計算の範囲を超えて差し引いても、値が一巡しないことの確認
-// [サブ手順参照 名前=potrSendLimiterTest.SetUp]
 TEST_F(potrSendLimiterTest, huge_consumption_does_not_wrap)
 {
     // Arrange
+    // [サブ手順参照 名前=potrSendLimiterTest.SetUp]
     size_t available = 1U;
     cplat_timespan wait = {0, 0};
     // [状態] - 最大の速度を使う。
@@ -471,10 +471,10 @@ TEST_F(potrSendLimiterTest, huge_consumption_does_not_wrap)
 }
 
 // 時計を取得できない場合に、残量を増やさず、差し引きだけを行うことの確認
-// [サブ手順参照 名前=potrSendLimiterTest.SetUp]
 TEST_F(potrSendLimiterTest, clock_failure_is_reported)
 {
     // Arrange
+    // [サブ手順参照 名前=potrSendLimiterTest.SetUp]
     size_t available = 77U;
     size_t available_after = 0U;
     cplat_timespan wait = {5, 6};
@@ -511,10 +511,10 @@ TEST_F(potrSendLimiterTest, clock_failure_is_reported)
 }
 
 // 時刻が前回より前の場合に、残量を増やさず、後で同じ時間を 2 回数えないことの確認
-// [サブ手順参照 名前=potrSendLimiterTest.SetUp]
 TEST_F(potrSendLimiterTest, earlier_time_does_not_refill)
 {
     // Arrange
+    // [サブ手順参照 名前=potrSendLimiterTest.SetUp]
     size_t available_earlier = 1U;
     size_t available_later = 0U;
     cplat_timespan wait = {0, 0};
@@ -567,10 +567,10 @@ class potrSendLimiterBoundTest : public potrSendLimiterTest, public WithParamInt
 };
 
 // 休止、待ち、待たない送信が混ざっても、任意の区間で送った量が「速度 × 時間 + 集中許容量」以下であることの確認
-// [サブ手順参照 名前=potrSendLimiterTest.SetUp 回数=PARAM]
 TEST_P(potrSendLimiterBoundTest, any_interval_stays_within_limit)
 {
     // Arrange
+    // [サブ手順参照 名前=potrSendLimiterTest.SetUp 回数=PARAM]
     const BoundParam &param = GetParam();
     std::mt19937 engine(param.seed); // [状態] - 種を param.seed とする乱数の列を用意する。
     std::vector<SentRecord> sent;
@@ -656,10 +656,10 @@ INSTANTIATE_TEST_SUITE_P(Rates, potrSendLimiterBoundTest,
                          { return std::string(param_info.param.name); });
 
 // 複数のスレッドから同時に差し引いても、すべての分を数えることの確認
-// [サブ手順参照 名前=potrSendLimiterTest.SetUp]
 TEST_F(potrSendLimiterTest, concurrent_consumption_is_counted)
 {
     // Arrange
+    // [サブ手順参照 名前=potrSendLimiterTest.SetUp]
     std::vector<std::thread> threads;
     size_t available = 1U;
     cplat_timespan wait = {0, 0};
