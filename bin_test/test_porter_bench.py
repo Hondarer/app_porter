@@ -291,6 +291,34 @@ class RunnerTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             runner.build_matrix("unknown")
 
+    def test_trace_matrix_fixes_every_condition(self) -> None:
+        conditions = dict(runner.build_matrix("trace"))
+        self.assertEqual(["trace-p1", "trace-p5-oneway"], list(conditions))
+        fixed = (
+            "--bytes", "64", "--flags", "normal", "--threads", "1", "--inflight", "16", "--warmup", "1000",
+            "--runs", "10", "--config", "max_payload=1376",
+        )
+        self.assertEqual(("--cond", "p1", *fixed), conditions["trace-p1"])
+        self.assertEqual(("--cond", "p5", "--tcp-type", "oneway", *fixed), conditions["trace-p5-oneway"])
+
+    def test_parse_executable_arguments(self) -> None:
+        names = ("base", "watch")
+        self.assertEqual({}, runner.parse_executable_arguments([], names))
+        self.assertEqual(
+            {"watch": ("--trace-file", "/tmp/a=b.jsonc"), "base": ("--no-header",)},
+            runner.parse_executable_arguments(
+                ["watch=--trace-file", "base=--no-header", "watch=/tmp/a=b.jsonc"], names
+            ),
+        )
+        for text in ("watch", "watch=", "=--x", "other=--x"):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                runner.parse_executable_arguments([text], names)
+
+    def test_build_length_arguments(self) -> None:
+        self.assertEqual((), runner.build_length_arguments(None, None))
+        self.assertEqual(("--count", "5"), runner.build_length_arguments(5, None))
+        self.assertEqual(("--count", "5", "--runs", "2"), runner.build_length_arguments(5, 2))
+
     @unittest.skipUnless(os.name == "posix", "[Linux] LD_LIBRARY_PATH は Linux 限定")
     def test_build_environment_prepends_executable_directory(self) -> None:
         with tempfile.TemporaryDirectory() as root_text:
@@ -365,6 +393,27 @@ class RunnerTest(unittest.TestCase):
         self.assertIn("\tbase\tp1-b64-normal-t1\texit=0\t", log[0])
         self.assertIn("\ttarget\tp1-b64-normal-t1\texit=0\t", log[1])
 
+    @unittest.skipUnless(os.name == "posix", "[Linux] 代用の実行ファイルはシェル スクリプトのため Linux 限定")
+    def test_length_and_executable_arguments_follow_condition(self) -> None:
+        with tempfile.TemporaryDirectory() as root_text:
+            root = Path(root_text)
+            path = root / "fake"
+            path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            path.chmod(path.stat().st_mode | stat.S_IXUSR)
+            argv = [
+                "--exe", f"off={path}", "--exe", f"watch={path}", "--out-dir", str(root / "out"), "--matrix", "trace",
+                "--count", "100", "--runs", "3", "--exe-arg", "watch=--trace-file", "--exe-arg", "watch=/t.jsonc",
+            ]
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(0, runner.main(argv))
+            log = (root / "out" / "run-log.txt").read_text(encoding="utf-8").splitlines()
+        common_tail = "max_payload=1376 --count 100 --runs 3"
+        self.assertEqual(["off", "watch", "off", "watch"], [line.split("\t")[1] for line in log])
+        self.assertIn("--cond p1 --bytes 64", log[0])
+        self.assertIn(f"{common_tail} --label off", log[0])
+        self.assertIn(f"{common_tail} --trace-file /t.jsonc --label watch", log[1])
+        self.assertIn("--cond p5 --tcp-type oneway", log[2])
+
     def test_main_rejects_bad_arguments(self) -> None:
         with tempfile.TemporaryDirectory() as root_text:
             root = Path(root_text)
@@ -376,6 +425,9 @@ class RunnerTest(unittest.TestCase):
                 ["--exe", f"a={existing}", "--exe", f"b={root / 'none'}", "--out-dir", str(root / "o")],
                 ["--exe", f"a={existing}", "--exe", "bad", "--out-dir", str(root / "o")],
                 ["--exe", f"a={existing}", "--exe", f"b={existing}", "--out-dir", str(root / "o"), "--port", "0"],
+                ["--exe", f"a={existing}", "--exe", f"b={existing}", "--out-dir", str(root / "o"), "--count", "0"],
+                ["--exe", f"a={existing}", "--exe", f"b={existing}", "--out-dir", str(root / "o"), "--runs", "0"],
+                ["--exe", f"a={existing}", "--exe", f"b={existing}", "--out-dir", str(root / "o"), "--exe-arg", "c=x"],
             ]
             for argv in cases:
                 with contextlib.redirect_stderr(io.StringIO()):
