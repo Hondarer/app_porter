@@ -37,7 +37,8 @@ extern "C"
      *  @brief          API の参照を取得します。
      *  @param[in]      handle 公開ハンドル。
      *  @param[out]     ctx 通信コンテキスト。
-     *  @return         POTR_OK、POTR_ERR_INVALID_ARGUMENT、POTR_ERR_INVALID_HANDLE、POTR_ERR_CANCELED または POTR_ERR_OUT_OF_MEMORY。
+     *  @return         POTR_OK、POTR_ERR_INVALID_ARGUMENT、POTR_ERR_INVALID_HANDLE、POTR_ERR_CANCELED。\n
+     *                  サービスを継続できない場合は、その原因のコード (ctx->fatal_error の値)。
      */
     int potr_internal_handle_acquire(potr_context *handle, potr_context **ctx);
 

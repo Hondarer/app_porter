@@ -102,28 +102,36 @@ TEST(potrHandleTest, closed_value_is_not_reused)
     potr_internal_handle_discard(&first);
 }
 
-// 通知継続不能時に通常操作を拒否し、close だけを受け付けることの確認
-TEST(potrHandleTest, fatal_error_rejects_normal_operation_but_allows_close)
+class potrHandleFatalErrorTest : public testing::TestWithParam<int>
+{
+};
+
+// サービスを継続できない場合に、通常操作をその原因で拒否し、close だけを受け付けることの確認
+TEST_P(potrHandleFatalErrorTest, rejects_normal_operation_but_allows_close)
 {
     // Arrange
     potr_context ctx = {};
     ASSERT_EQ(POTR_OK, potr_internal_handle_prepare(&ctx)); // [状態確認] - ハンドルを準備できること。
     potr_context *handle = potr_internal_handle_public(&ctx);
     potr_context *resolved = nullptr;
-    cplat_atomic_store_i32(&ctx.fatal_error, POTR_ERR_OUT_OF_MEMORY, CPLAT_MEMORY_ORDER_RELEASE);
+    cplat_atomic_store_i32(&ctx.fatal_error, GetParam(), CPLAT_MEMORY_ORDER_RELEASE);
     // Pre-Assert
     // Act
     int actual_ret_normal = potr_internal_handle_acquire(handle, &resolved);
+    potr_context *resolved_normal = resolved;
     int actual_ret_close = potr_internal_handle_begin_close(handle, &resolved);
-    // [手順] - 異常状態で通常操作と close を要求する。
+    // [手順] - 継続できない状態で、通常操作と close を要求する。
     // Assert
-    // [確認_異常系] - 通常操作を通知継続不能の原因で拒否すること。
-    EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, actual_ret_normal);
-    EXPECT_EQ(POTR_OK, actual_ret_close); // [確認_正常系] - close による資源回収を受け付けること。
+    EXPECT_EQ(GetParam(), actual_ret_normal); // [確認_異常系] - 通常操作を、継続できない原因で拒否すること。
+    EXPECT_EQ(nullptr, resolved_normal);      // [確認_異常系] - 通常操作で通信コンテキストを取得できないこと。
+    EXPECT_EQ(POTR_OK, actual_ret_close);     // [確認_正常系] - close による資源回収を受け付けること。
     // Cleanup
     potr_internal_handle_end_close(&ctx);
     potr_internal_handle_discard(&ctx);
 }
+
+INSTANTIATE_TEST_SUITE_P(causes, potrHandleFatalErrorTest,
+                         testing::Values(POTR_ERR_OUT_OF_MEMORY, POTR_ERR_IO, POTR_ERR_DISCONNECTED));
 
 // TCP で受付済み API が参照を保持したまま close 期限を超過した場合に、キュー中断と全経路の閉じる要求を発行してから参照回収を待つことの確認
 TEST(potrHandleTest, tcp_close_deadline_timeout_aborts_queue_and_requests_close_all)

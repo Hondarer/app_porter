@@ -214,7 +214,7 @@ void potr_internal_handle_discard(potr_context *ctx)
 int potr_internal_handle_acquire(potr_context *handle, potr_context **ctx)
 {
     struct potr_internal_handle *entry;
-    int ret = POTR_OK;
+    int ret = POTR_ERR_INVALID_HANDLE;
 
     if (ctx == NULL || handle == NULL)
     {
@@ -229,19 +229,18 @@ int potr_internal_handle_acquire(potr_context *handle, potr_context **ctx)
 
     cplat_local_lock_lock(entry->mutex, cplat_timespan_infinity());
 
-    if (entry->ctx == NULL)
+    if (entry->ctx != NULL)
     {
-        ret = POTR_ERR_INVALID_HANDLE;
+        /* 継続できない原因を、利用側が区別できるように、そのまま返す。 */
+        ret = (int)cplat_atomic_load_i32(&entry->ctx->fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE);
+
+        if (ret == POTR_OK && entry->state != HANDLE_STATE_OPEN)
+        {
+            ret = POTR_ERR_CANCELED;
+        }
     }
-    else if (cplat_atomic_load_i32(&entry->ctx->fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE) != POTR_OK)
-    {
-        ret = POTR_ERR_OUT_OF_MEMORY;
-    }
-    else if (entry->state != HANDLE_STATE_OPEN)
-    {
-        ret = POTR_ERR_CANCELED;
-    }
-    else
+
+    if (ret == POTR_OK)
     {
         ++entry->refs;
         *ctx = entry->ctx;

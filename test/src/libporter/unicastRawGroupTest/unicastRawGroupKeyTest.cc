@@ -491,9 +491,9 @@ TEST_F(unicastRawGroupKeyTest, psk_failures_stop_whole_service_until_reopened)
     EXPECT_TRUE(stopped); // [確認_異常系] - stopped が true であること。
     // [確認_異常系] - "authentication failures reached threshold" を含む log.count() の戻り値が 1 であること。
     EXPECT_EQ(1U, log.count("authentication failures reached threshold"));
-    // [確認_異常系] - stopped_ret が POTR_OK 以外であること。(受信を止めた後は、送信も受け付けないことの確認)
-    EXPECT_NE(POTR_OK, stopped_ret);
-    EXPECT_EQ(POTR_OK, close_ret);   // [確認_正常系] - close_ret が POTR_OK であること。
+    // [確認_異常系] - stopped_ret が POTR_ERR_DISCONNECTED であること。(受信を止めた後は、送信も受け付けないことの確認)
+    EXPECT_EQ(POTR_ERR_DISCONNECTED, stopped_ret);
+    EXPECT_EQ(POTR_OK, close_ret); // [確認_正常系] - close_ret が POTR_OK であること。
     // [確認_異常系] - 閉じるまでに通知されたデータが、"b0"、"c0"、"b1" だけであること。(停止の後の正しいパケットも受信しないことの確認)
     EXPECT_EQ(std::vector<std::string>({"b0", "c0", "b1"}), logs[0].dataPayloads());
     EXPECT_TRUE(resumed); // [確認_正常系] - resumed が true であること。
