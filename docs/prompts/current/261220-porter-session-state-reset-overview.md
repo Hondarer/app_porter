@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-24 18:01:00 JST
+最終更新日時: 2026-12-24 23:04:10 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261219-porter-service-reorganization-backlog.md` (削除あり)
@@ -37,7 +37,7 @@
     - ✅ 3.1. 最終仕様 (`261220-porter-session-state-reset-design.md`) の作成
     - ✅ 3.2. 再編成との分担、受入条件、正本への反映計画の照合
     - ✅ 3.3. 最終仕様に従った作業への承認の受付 (第 2 ゲート)
-- 🔁️ 4. 承認された最終仕様に従った作業の実施
+- ✅ 4. 承認された最終仕様に従った作業の実施
     - ✅ 4.1. 並行作業後の `potr_recv_thread.c`、`thread_recv_dispatch.c`、`thread_recv_session.c` の差分と担当範囲の再確認
     - ✅ 4.2. BL-001 の受信記録の修正 (`potr_recv_thread.c`、`thread_recv_dispatch.c`、`thread_recv_dispatch.h`、REJECT を含める場合は `thread_recv_window.c` と `thread_recv_window.h`)
     - ✅ 4.3. 記録値や記録方法を変更する場合の定義と本文の扱いの照合 (`prod/include_internal/porter/trace/trace_point.h`、`prod/libsrc/porter/trace/trace_point.c`)
@@ -47,11 +47,11 @@
     - ✅ 4.7. BL-002 の採用条件の単体テストの追加候補 (`threadRecvSessionTest/makefile`、`threadRecvSessionTest/makepart.mk`、`threadRecvSessionTest/threadRecvSessionTest.cc`)、配送と窓の回帰確認 (`threadRecvSlotTest/threadRecvSlotTest.cc`、`threadRecvWindowTest/threadRecvWindowRejectTest.cc`)
     - ✅ 4.8. `docs/functional-spec/trace.md`、`session.md`、`message.md` の要件の見直し、合意した条件の `docs/protocol.md` と `thread_recv_session.h` への反映
     - ✅ 4.9. 実行が許可された段階での上記ディレクトリの局所ビルド、試験、内容のある `.warn` の確認、変更文書の機械整形 (Linux: 7 ディレクトリ 245 件が成功し、内容のある .warn なし。codex の作業を Claude Code が引き継いで点検の指摘 6 項目を直した。porter 72e4e11 でコミット。Windows は 7 ディレクトリとも Linux と同じ件数で全件成功し、警告 0、C4244 なし。確認方法: CI の結果と警告のまとめを見る) CI (ルート 9b421f77、実行 50610490851) は全ジョブ成功。注釈は Pages の成果物の大きさの警告 (既知) だけで、warnings-summary も成功。
-    - ⚠️ 4.10. 記録と配送の結果の受入条件との照合、簡易 ADR (`261220-porter-session-state-reset-lightadr.md`) の最終確認 (受入条件 1 から 3 は適合。簡易 ADR は決定の内容を変えずに説明文と行番号の基準を補った。未確認: 受入条件 4 と 5 は単体テストの組み合わせによる部分適合で、記録の保存と、認証と再送攻撃の検査を通した通しの試験がない。確認方法: 4.12 の試験)
+    - ✅ 4.10. 記録と配送の結果の受入条件との照合、簡易 ADR (`261220-porter-session-state-reset-lightadr.md`) の最終確認 (受入条件 1 から 3 は適合。簡易 ADR は決定の内容を変えずに説明文と行番号の基準を補った。未確認: 受入条件 4 と 5 は単体テストの組み合わせによる部分適合で、記録の保存と、認証と再送攻撃の検査を通した通しの試験がない。確認方法: 4.12 の試験) (4.12 の試験の Linux と Windows での成功により、受入条件 4 と 5 も適合)
     - ✅ 4.11. 残課題の整理と必要時の `261220-porter-session-state-reset-backlog.md` の再構築、対策元の 2 件の状態との照合 (backlog を整理済みで作成。BL-001: 流量制御で拒否した DATA と PING の記録、BL-002: 追跡中でないセッションの FLOW_CONTROL の記録。対策元の BL-001 と BL-002 を対応済みにした)
-    - ⚠️ 4.12. 受入条件 4 と 5 の通しの試験の追加 (記録を有効にし、認証と再送攻撃の検査を通して B1 → 旧 A2 を入力し、保存した記録を開始時刻と ID で照合して通知と突き合わせる。porter の作業ツリーにある再編成のフェーズ 2 の未コミットの変更がコミットされてから行う。受信の形式が変わるため、いま作ると HEAD と異なる状態で確かめることになる) (porter ea606d7。Linux で成功。未確認: Windows。確認方法: この版を含む CI の結果を見る)
-- ⏸️ 5. 成果物の承認の受付 (第 3 ゲート)
-    - ⏸️ 5.1. 成果物、検証結果、解消した課題と残課題の提示
+    - ✅ 4.12. 受入条件 4 と 5 の通しの試験の追加 (記録を有効にし、認証と再送攻撃の検査を通して B1 → 旧 A2 を入力し、保存した記録を開始時刻と ID で照合して通知と突き合わせる。porter の作業ツリーにある再編成のフェーズ 2 の未コミットの変更がコミットされてから行う。受信の形式が変わるため、いま作ると HEAD と異なる状態で確かめることになる) (porter ea606d7。Linux と Windows で成功。CI 51551058416)
+- 🔁️ 5. 成果物の承認の受付 (第 3 ゲート)
+    - 🔁️ 5.1. 成果物、検証結果、解消した課題と残課題の提示
     - ⏸️ 5.2. 成果物の承認の受付と終了処理 (第 3 ゲート)
 
 ## 対象と参照資料
@@ -154,6 +154,7 @@ Table: 案件開始と質問の作成時刻
 | 2026-12-24 13:48 | 4.12 の条件の確認 | 実際に動かすと、暗号化を有効にした場合、旧い `A2` は採用判定より前の再送攻撃の検査で破棄され、理由は `POTR_TRACE_DISCARD_REPLAY` になった。暗号化なしでは、受入条件のとおり `POTR_TRACE_DISCARD_SESSION` になる。どちらも `A2` の通知は 0 件だった。最終仕様の「リプレイ検査による破棄には `POTR_TRACE_DISCARD_REPLAY` を維持する」と、Q-012 の「採用前の検査での破棄は区別する」から、暗号化の有無で期待値を分けることに決まるため、受入条件 5 に補足を加え、4 通りの試験を作ることにした。製品の動作は変えない |
 | 2026-12-24 13:59 | 4.12 の試験の追加 | 暗号化の有無と、開始時刻が前の場合、同時刻で ID が小さい場合の組み合わせの 4 件を、`certificateTest` に加えた (ea606d7)。実際のソケットで送り、保存した記録ファイルを読み出して、通知と突き合わせる。Linux の 2 ディレクトリの 201 件が成功し、加えた 4 件は 20 回の繰り返しでも失敗がなかった。採用判定での破棄、理由の記録、本文を残さない処理、再送攻撃の検査での新旧の比較を外すと、対応する試験が失敗することを担当が確かめた。Windows は CI で確かめる |
 | 2026-12-24 18:01 | 4.12 の試験のコメントの位置の修正 | `check_functional_spec.py` が、4.12 で加えた試験の要件コメントの位置の誤りを 1 件報告したため、位置を直した (8e40f40)。このとき `make test` を動かさずに push し、エビデンスの生成が失敗して `certificateTest` の全件が失敗する状態にした。ほかの担当の指摘で分かり、サブ手順の参照を試験の本体の先頭へ移した (16e8e9c)。`certificateTest` の 79 件が `make test` で成功し、`check_functional_spec.py` と `check_test_comments.py` の指摘もない。誤りを含む CI 51549811690 は止め、新しい版で起動し直した |
+| 2026-12-24 23:04 | Windows での通しの試験の成功と受入条件の判定 | CI 51551058416 (ルート e316d5bc) の全ジョブが成功した。警告の成果物は 0 件、注釈は既知の 1 件だけ。4.12 の 4 通りの試験を含む `certificateTest` の 79 件が、Windows と Oracle Linux 8、9、10 で成功した。受入条件をすべて満たした。成果物の承認は、ユーザーの方針により、全案件の完了時にまとめて求める |
 
 ## 反映と検証の記録
 
