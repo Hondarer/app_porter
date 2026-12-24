@@ -99,7 +99,7 @@ Table: 設定検証・開始系 API の主な戻り値一覧
 | `POTR_ERR_OUT_OF_MEMORY` | メモリまたは内部バッファーの確保失敗 | 7 関数すべて |
 | `POTR_ERR_UNKNOWN` | スレッド生成など分類不能な内部処理の失敗 | `potr_service_open()`、`potr_service_open_from_config()`、`potr_config_validate_file()` |
 
-`potr_config_validate_file()` と `potr_trace_config_validate_file()` は、トレースへ出力せず `potr_config_validate_options::on_issue` コールバックへ誤りを渡します。`potr_config_service_ids_free()` は `potr_config_list_service_ids()` が返した配列を解放します (`libporter` 内で確保するため、必ず専用関数で解放してください)。`potr_trace_config_path_free()` は `potr_trace_config_path_derive()` が返したパスを解放します。
+`potr_config_validate_file()` と `potr_trace_config_validate_file()` は、トレースへ出力せず `potr_config_validate_options::on_issue` コールバックへ誤りを渡します。`potr_config_validate_file()` は、`on_service` コールバックへ、サービスごとの内容 (`potr_config_service_info`) を渡します。内容は、サービス ID と、送信の速さの制限で使われる値です。`potr_config_service_ids_free()` は `potr_config_list_service_ids()` が返した配列を解放します (`libporter` 内で確保するため、必ず専用関数で解放してください)。`potr_trace_config_path_free()` は `potr_trace_config_path_derive()` が返したパスを解放します。
 
 ## スレッド セーフ
 
@@ -309,9 +309,12 @@ Table: 登録した後に送出できなかった場合の、ブロッキング�
 
 UDP の `sendto()` そのものの失敗は、送出した後の欠落と同じく扱い、失敗として返しません。
 
+[送信の速さの制限](config.md#送信の速さの制限) により送出を遅らせた場合も、戻り値と待ち方は変わりません。送信キューが満杯になれば、非ブロッキングの送信は `POTR_ERR_FULL` を返し、ブロッキングの送信は空きを待ちます。
+
 ### close と無効ハンドル
 
 正常 close は受付済み操作、送信キュー、登録済み通知の完了を待って資源を回収します。  
+[送信の速さの制限](config.md#送信の速さの制限) を設定した UDP のサービスでは、送信キューの残りの送出も上限を守るため、残りの量に応じて close が戻るまでの時間が延びます。  
 進行中に別スレッドが同じハンドルを close すると `POTR_ERR_CANCELED` を返します。  
 回収後の send、disconnect、close は `POTR_ERR_INVALID_HANDLE` を返し、その値を新しい接続へ再利用しません。  
 TCP の FIN 待機失敗で資源回収を完了した場合は、ハンドルは終了済みです。  

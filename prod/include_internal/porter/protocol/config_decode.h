@@ -44,7 +44,7 @@ extern "C"
      *  @brief          設定ファイル全体を検証します (validate_file 用、global と全サービスを対象)。
      *  @param[in]      root         段階 1 で解析したルート JSON。NULL は不可。
      *  @param[in]      roles        段階 4 で検査する役割ビット (POTR_CONFIG_ROLE_*)。
-     *  @param[in]      on_service   ルート構造が正常な場合に各サービス ID を通知するコールバック。NULL 可。
+     *  @param[in]      on_service   ルート構造が正常な場合に、各サービスの内容を、本文の検査の前に通知するコールバック。NULL 可。
      *  @param[in]      on_auth_file 証明書方式の有効なファイル パスを通知するコールバック。NULL 可。
      *  @param[in]      user_data    コールバックへ渡す利用者データ。
      *  @param[in,out]  reporter     誤り報告先。NULL 可。

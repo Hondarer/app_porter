@@ -51,7 +51,7 @@ porter は JSONC 形式のテキスト ファイルでサービスを定義し�
 - **サービス ID の表記**: `services` のキーは正規の十進表記の符号付き 64 ビット整数 (`"0"` または任意の `-` に続く `[1-9][0-9]*`、`INT64_MIN` .. `INT64_MAX`) でなければなりません。`"010"`、`"+1"`、`" 1"`、`"-0"` などは `POTR_CONFIG_ISSUE_INVALID_SERVICE_ID` です。
 - **重複キー**: `root`、`global`、`services`、各サービス オブジェクト内で同じ名前 (byte 単位・大文字小文字区別) のキーが 2 つ以上ある場合、2 つ目以降を重複キー誤り (`POTR_CONFIG_ISSUE_DUPLICATE_KEY`) とし、重複キーの値は検査しません。重複したサービス ID がある場合はどのサービスも開けず、重複 ID のサービス本文は検査しません。
 - **公開の検証・列挙 API**:
-    - `potr_config_validate_file()` は設定ファイル全体 (ルート、`global`、全サービス) を検証し、見つけた誤りを `potr_config_issue` としてコールバックへ渡します (トレース出力なし)。ルート構造に誤りがなければ、本文検査前に `on_service` で各サービス ID をファイル順で通知します。また、証明書方式の有効なファイル パスを `on_auth_file` で通知します。構文・読み取り・メモリ不足を除き、独立した項目とサービスのすべての誤りを報告します。
+    - `potr_config_validate_file()` は設定ファイル全体 (ルート、`global`、全サービス) を検証し、見つけた誤りを `potr_config_issue` としてコールバックへ渡します (トレース出力なし)。ルート構造に誤りがなければ、本文検査前に `on_service` で各サービスの内容 (`potr_config_service_info`) をファイル順で通知します。内容は、サービス ID と、送信の速さの制限で使われる値です。また、証明書方式の有効なファイル パスを `on_auth_file` で通知します。構文・読み取り・メモリ不足を除き、独立した項目とサービスのすべての誤りを報告します。
     - `potr_config_list_service_ids()` と `potr_config_service_ids_free()` は、ルートの構造とサービス ID の正規性を検証した上で、定義された ID をファイル順で返します。
 
 Table: 設定操作ごとの検査範囲
@@ -94,6 +94,8 @@ Table: global オブジェクトの設定項目一覧
 | `flow_control_monitored_receiver_count` | uint32 | 0〜64 (0 は下限なし) | 4 | 監視対象として選ぶ受信者数の下限。`global` では `-1` 指定不可 |
 | `flow_control_receive_buffer_percent` | uint32 | `-1`、0〜100 (0 は既定値) | 100 | OS 受信バッファーに基づく送出上限の割合 (%)。`-1` で無効化 |
 | `udp_receive_buffer_size` | uint32 | `-1`、0〜4,294,967,294 (0 は既定値) | 4,194,304 | UDP ソケットへ要求する受信バッファーの大きさ (バイト)。`-1` で要求しない |
+| `send_rate_limit` | uint64 | 0〜1,000,000,000,000 (0 は制限しない) | 0 | 送信の速度の上限 (ビット毎秒)。`global` では `-1` 指定不可。RAW モードでは使わない |
+| `send_burst_size` | uint32 | 0〜4,294,967,294 (0 は未指定) | 0 | 一度に送れる量の上限 (バイト)。速度を制限する場合は必要 |
 
 ### window_size の影響
 
@@ -222,7 +224,7 @@ Table: フロー制御の設定を使う側
 
 - `global` の整数値は、そのまま使います。`flow_control_capacity` の `0` は「無効」、`flow_control_monitored_receiver_count` の `0` は「下限を指定しない」です。時間幅は文字列で指定し、正値を使います。
 - サービス側の整数項目は、`0` と省略で「`global` の値を使用」します。時間幅のサービス項目は、省略または `inherit` で「`global` の値を使用」します。
-- サービス側で「無効」にする場合は、`-1` を指定します。`-1` を指定できるのは、サービス側の `flow_control_capacity`、`flow_control_monitored_receiver_count` と、`global` とサービス側の `flow_control_excluded_receiver_count`、`flow_control_excluded_receiver_percent`、`flow_control_receive_buffer_percent`、`udp_receive_buffer_size` だけです。その他の項目は、負号付きの値を受け付けません。
+- サービス側で「無効」にする場合は、`-1` を指定します。`-1` を指定できるのは、サービス側の `flow_control_capacity`、`flow_control_monitored_receiver_count` と、`global` とサービス側の `flow_control_excluded_receiver_count`、`flow_control_excluded_receiver_percent`、`flow_control_receive_buffer_percent`、`udp_receive_buffer_size` です。このほかに、[送信の速さの制限](#送信の速さの制限) の `send_rate_limit` を、サービス側で外す場合に `-1` を指定できます。その他の項目は、負号付きの値を受け付けません。
 - `flow_control_excluded_receiver_count`、`flow_control_excluded_receiver_percent`、`flow_control_receive_buffer_percent`、`udp_receive_buffer_size` は既定で有効で、`0` が「既定値を使用」(サービス側では「`global` の値を使用」) を表すため、`global` でも `-1` で無効 (要求しない) にできます。
 - `flow_control_excluded_receiver_count` と `flow_control_excluded_receiver_percent` の両方が無効の場合は、どの受信者も除外しません (送信側は、止める状態の受信者に合わせて止まり続けます)。
 - `flow_control_monitored_receiver_count` の「無効」(サービス側の `-1`、`global` の `0`) は、監視する数の下限を設けないことを表します。
@@ -458,6 +460,122 @@ Table: 監視する数の例
 - 監視対象の外の健全な受信者が合図を送る間もなく遅れた場合 (OS が受信スレッドを止めた場合など) は、OS の受信バッファーがあふれ、再送で回復します。あふれを確実に防ぐ受信者を増やすには、OS の受信バッファーを大きくするか、`flow_control_monitored_receiver_count` または `flow_control_feedback_percent` を大きくします。
 - 受信者が再起動すると、古いセッションの項目が `health_timeout` の間、活動中の受信者として残ります。古い項目が監視対象に選ばれている場合、その間、監視対象の 1 台分が働きません。
 
+### 送信の速さの制限
+
+`send_rate_limit` と `send_burst_size` で、サービスごとに、送信する量の上限を設定できます。ほかの通信と共有する回線で、porter の通信がほかの通信を圧迫しないようにするためです。既定では制限しません。
+
+DATA として送る量は、任意の t 秒間に、次の量以下になります。
+
+```text
+send_rate_limit ÷ 8 × t + send_burst_size  [バイト]
+```
+
+- **`send_rate_limit`**: 平均の速度の上限です (ビット毎秒)。
+- **`send_burst_size`**: しばらく送らなかった後などに、続けて送れる量の上限です (バイト)。サービスを開いた直後も、この量まで待たずに送れます。
+
+```jsonc
+{
+  "global": {
+    // すべてのサービスを、それぞれ 100 Mbps までに抑える
+    "send_rate_limit": 100000000,
+    "send_burst_size": 250000
+  },
+  "services": {
+    "1001": {
+      "type": "unicast",
+      "src_addr1": "192.168.1.20",
+      "dst_addr1": "192.168.1.10",
+      "dst_port": 5001
+    },
+    "1002": {
+      "type": "unicast",
+      "src_addr1": "192.168.1.20",
+      "dst_addr1": "192.168.1.10",
+      "dst_port": 5002,
+      // このサービスだけ 10 Mbps までに抑える
+      "send_rate_limit": 10000000,
+      "send_burst_size": 25000
+    },
+    "1003": {
+      "type": "tcp",
+      "src_addr1": "192.168.1.20",
+      "dst_addr1": "192.168.1.10",
+      "dst_port": 5003,
+      // このサービスは制限しない
+      "send_rate_limit": -1
+    }
+  }
+}
+```
+
+#### 使われる値と設定エラー
+
+項目ごとに、サービスの値を `global` の値より優先します。
+
+Table: 送信の速さの制限の値の意味
+
+| 項目 | `global` | サービス |
+|---|---|---|
+| `send_rate_limit` の `0`、省略 | 制限しない | `global` の値を使用 |
+| `send_rate_limit` の `-1` | 設定エラー | このサービスでは制限しない |
+| `send_burst_size` の `0`、省略 | 指定なし | `global` の値を使用 |
+| `send_burst_size` の `-1` | 設定エラー | 設定エラー |
+
+速度を制限する場合は、`send_burst_size` に「(96 + `max_payload`) × 経路の数」以上の値が必要です。1 つのパケットを、設定したすべての経路へ続けて送れる量です。96 は、共通のヘッダーの長さです。`max_payload` は暗号化の認証タグを含む長さのため、暗号化の有無では変わりません。
+
+Table: `max_payload` が既定値 (1,376) の場合の `send_burst_size` の下限
+
+| 経路の数 | 下限 [バイト] |
+|---|---|
+| 1 | 1,472 |
+| 2 | 2,944 |
+| 8 | 11,776 |
+
+優先グループを使う場合も、設定したすべての経路の数で計算します。
+
+RAW モード (`unicast_raw_group` を含む) には適用しません。`global` の値は使わず、サービスの項目に書くと設定エラーになります。構造体で直接指定する場合も、0 以外は設定エラーです。  
+構造体で `-1` に当たる値を指定するには、`POTR_SEND_RATE_UNLIMITED` を使います。
+
+使われる値は、`porter-config-check` で確かめられます。
+
+#### send_burst_size の決め方
+
+次の値以上を目安にしてください。
+
+```text
+send_rate_limit ÷ 8 × 0.02  [バイト]    (例: 100 Mbps では 250,000)
+```
+
+小さすぎると、設定した速度に届きません。送信スレッドは、送れる量がたまるまで OS の機能で待ちます。Windows の待ちは、一般に最大で約 15.6 ミリ秒の刻みに従うため、その間にたまる量を保持できなければ、余った分は使われません。例えば、100 Mbps に 125,000 バイトを組み合わせると、Windows では約 64 Mbps で頭打ちになります。
+
+大きすぎると、しばらく送らなかった後に、短い時間に多くのパケットが出ます。途中の機器のバッファーがあふれる場合は、下限を下回らない範囲で小さくしてください。
+
+#### 数える量
+
+- 数えるのは、porter が OS に渡す長さです。UDP では、共通のヘッダー、ペイロード、認証タグを含むデータグラムの長さです。TCP では、書き込んだバイト数です。IP と UDP、TCP のヘッダーは含みません。
+- 複数の経路へ同じパケットを送る場合は、経路ごとに数えます。再送も数えます。
+- `unicast_bidir_n1` のサーバーは、すべてのピアへの送信の合計を、1 つの上限で抑えます。
+- PING、NACK、FIN などの制御パケットは、上限に達していても待たせずに送ります。待たせると、相手が切断と判定したり、終了の処理が進まなくなったりするためです。送った分は数え、後に続く DATA を待たせて埋め合わせます。このため、制御パケットの分だけ、一時的に上の式を超えることがあります。
+- NACK に応える再送は、新しい DATA より先に、上限の範囲で送ります。
+
+#### 上限に達したときの動作
+
+- 送信スレッドが、送れる量がたまるまで送出を遅らせます。`potr_service_send()` の戻り値は変わりません。送信キューが満杯になれば、非ブロッキングの送信は `POTR_ERR_FULL` を返し、ブロッキングの送信は空きを待ちます。
+- UDP のサービスを閉じるときも、上限を守って、残りをすべて送ってから終了します。例えば、1 Mbps で、最大長のパケット 1,024 個分が残っていると、`potr_service_close()` が戻るまで約 12 秒かかります。TCP では、`tcp_close_timeout` を過ぎると、残りを破棄して終了します。
+- `unicast_bidir_n1` のサーバーは、止まっている相手がほかの相手への送信を妨げると、その相手を切断します。上限のために送信を待っている DATA がある間は、送信キューが満杯でも、妨げとは数えません。
+- フロー制御と、[未出力の記録の量による抑制](#未出力の記録の量による抑制) とは、独立に働きます。新しい DATA は、そのすべてが送出を認めたときに送ります。
+- 待ち始めたことと待った時間は、VERBOSE の診断出力に残ります。
+
+上限は、ほかの通信のための帯域を予約するものではありません。また、経路の混雑に応じて速度を変えることもありません。
+
+#### window_size との関係
+
+再送する DATA は、送信ウィンドウに残っている間だけ送り直せます。送信側は、一度再送した通番の NACK を、200 ミリ秒の間は無視します。再送も失われた場合は、この間に新しい DATA が `window_size` 個を超えて送られると、次の再送ができずに切断になります。
+
+上限を設定すると、200 ミリ秒の間に送る量は「`send_rate_limit` ÷ 8 × 0.2 + `send_burst_size`」以下になります。この量が「`window_size` × パケットの長さ × 経路の数」より小さければ、1 回の 200 ミリ秒の間には、送信ウィンドウから外れません。損失のある回線では、この条件を満たすように `window_size` を決めてください。
+
+例えば、1 経路で 1,472 バイトのパケットだけを送り、`send_burst_size` を上の目安にした場合、`window_size` が 64 では約 3.4 Mbps まで、256 では約 13.7 Mbps までが、この条件を満たします。短いメッセージを少しずつ送る場合は、パケットが短くなるため、この速度は下がります。
+
 ### health_interval と health_timeout の関係
 
 グローバル設定の `udp_*` / `tcp_*` は、コードの組み込み既定値に次ぐ「サービス定義へ適用する既定値」です。最終的な動作は、通信種別に応じて選ばれたグローバル既定値に対し、`services` 内にあるサービスの `health_interval` / `health_timeout` を重ねた実効値で決まります。実効 `health_interval` が正の時間幅の場合、UDP の通信種別は設定周期で PING を送信します。`unicast`、`multicast`、`broadcast` は DATA の送信中も送信し、片方向の RAW (type 1-3) は「最後の PING または有効 DATA 送信」から本値経過時だけ送信します。TCP は実効 `health_interval` にかかわらず接続直後に bootstrap PING を送信し、正の時間幅の場合だけ定周期 PING と timeout 監視を有効にします。
@@ -511,6 +629,8 @@ Table: 複数の通信種別で共通のサービス設定項目
 | `health_interval` | 時間幅文字列 | 省略可 | `inherit` | グローバルの `udp_health_interval` または `tcp_health_interval` をサービス単位でオーバーライドします。正の有限値、`inherit`、`disabled` を指定できます。GROUP では実効値が正の時間幅であることが必要です |
 | `health_timeout`  | 時間幅文字列 | 省略可 | `inherit` | グローバルの `udp_health_timeout` または `tcp_health_timeout` をサービス単位でオーバーライドします。正の有限値、`inherit`、`disabled` を指定できます。`0s` は拒否します。GROUP では実効値が正の時間幅で、`health_interval` の実効値より長いことが必要です |
 | `pack_wait` | 時間幅文字列 | 省略可 | `0s` | パッキング待機時間。`0s` で即時送信します |
+| `send_rate_limit` | uint64 | 省略可 | 送信の速度の上限 (ビット毎秒)。`-1`、0〜1,000,000,000,000。0 と省略は `global` の値を使用し、`-1` は制限しません ([送信の速さの制限](#送信の速さの制限)) |
+| `send_burst_size` | uint32 | 省略可 | 一度に送れる量の上限 (バイト)。0〜4,294,967,294。0 と省略は `global` の値を使用します |
 | `auth` | 文字列 | 省略可 | 認証・暗号方式。`"psk"` (既定値、事前共有鍵方式) または `"cert"` (証明書方式) |
 | `encrypt_key` | 文字列 | 省略可 | `auth = "psk"` 時の AES-256-GCM 事前共有鍵。以下の 2 形式を受け付けます:<br>**① hex 鍵**: 256 ビット (32 バイト) を 64 文字の 16 進数文字列 (`0-9`、`a-f`、`A-F`) で指定<br>**② パスフレーズ**: 64 文字のうち 1 文字でも 16 進数でない文字がある場合、および 64 文字以外の 1 文字以上の文字列はパスフレーズとして SHA-256 で 32 バイト鍵に変換します。省略時は暗号化なし、`auth = "cert"` では設定エラー |
 
@@ -536,6 +656,7 @@ Table: 通信種別ごとに使えるサービスの項目
 | `flow_control_feedback_percent`、`flow_control_monitored_receiver_count` | - | - | 可 | - | 可 | - | - | - | - | - | - |
 | `flow_control_receive_buffer_percent` | 可 | - | 可 | - | 可 | - | 可 | 可 | - | - | - |
 | `udp_receive_buffer_size` | 可 | 可 | 可 | 可 | 可 | 可 | 可 | 可 | - | - | 可 |
+| `send_rate_limit`、`send_burst_size` | 可 | - | 可 | - | 可 | - | 可 | 可 | 可 | 可 | - |
 
 注記: RAW の 1 対 N 種別 (`multicast_raw`、`broadcast_raw`) の `max_peers` (値域: `1` 〜 `2,147,483,647`、省略時 `1,024`) は、`auth = "cert"` 選択時の受信者証明書管理の上限数として使用します (`receiver_report` 自体は RAW では使用しません)。
 
@@ -627,7 +748,7 @@ Table: 通常モードと RAW モードの機能比較
 | ヘルス チェック | `health_interval` / `health_timeout` に従う | 同左 (制限なし) |
 
 RAW モードでもスライディング ウィンドウによる **順序整列** と **セッション管理** は有効です。  
-RAW モードでは優先グループ (`path_group1` 〜 `path_group8`) とフロー制御の項目は種別に合わない項目として設定エラー (`POTR_ERR_INVALID_CONFIG`) になります (構造体を直接渡す場合の `path_group[i]` が `0` または `1` のときは既定値として許容し、`2` 以上は設定エラーになります)。
+RAW モードでは優先グループ (`path_group1` 〜 `path_group8`)、フロー制御、送信の速さの制限の項目は種別に合わない項目として設定エラー (`POTR_ERR_INVALID_CONFIG`) になります (構造体を直接渡す場合の `path_group[i]` が `0` または `1` のときは既定値として許容し、`2` 以上は設定エラーになります)。
 
 ### unicast_bidir 専用フィールド
 
@@ -1122,9 +1243,9 @@ Table: 主な設定エラーの条件一覧
 | 型の不一致 (`TYPE_MISMATCH`) | 数値項目への真偽値・小数・非整数指数表記等、文字列項目への数値等、配列項目への非配列等 |
 | 値の誤り (`INVALID_VALUE`) | 未知の `type` / `auth`、解釈できない数値文字列、空文字列、不正な IPv4 表記、経路の番号飛び・対象外キー。GROUP の名簿が空、メンバー項目が不正、メンバー ID が 0 または重複、経路アドレスがない、空の `cert_name`、固定のメンバーがない、固定の相手の数が `max_peers` を超える |
 | 値域の誤り (`OUT_OF_RANGE`) | 型・項目・待機の時間の上下限外、`4294967295`、`src_addr` 等の 63 byte 超過、`src_addr9` 等の経路番号範囲外、設定ファイルの `port` が 0。`encrypt_key` を指定した GROUP で局の数が 65,536 を超えること、`encrypt_key` を指定した `unicast_bidir_n1` で `max_peers` が 65,536 以上であること |
-| 対象外項目 (`NOT_APPLICABLE`) | 通信種別または認証方式 (`auth`) と合わない項目 (`ca_file` なしの `crl_file` / `peer_names`、RAW の `path_groupN >= 2`)。GROUP 以外の 10 種への `port` / `members`。GROUP の `dst_port` / `src_port` (構造体の直接指定では 0 以外)。RAW のサービスのフロー制御の項目 (設定ファイルだけ) |
-| 必須項目不足 (`MISSING`) | `type`、`dst_port`、経路ごとの必須アドレス、`multicast_group`、証明書方式の必須ファイル/`peer_names` の欠如。GROUP の `port` と `members` の欠如 (構造体の直接指定では `port` が 0) |
-| 制約・役割依存 (`CONSTRAINT`) | `max_message_size < max_payload`、フロー制御の実効しきい値・周期・容量余裕、容量を指定した `multicast`/`broadcast` 受信側で実効 `health_interval` が正値でないこと、静的/動的 `unicast_bidir`、証明書方式片方向送信者の `src_port == 0`、UDP の証明書方式で `max_payload < 256`。GROUP で実効 `health_interval` または `health_timeout` が正の時間幅でないこと、`health_timeout` が `health_interval` 以下であること |
+| 対象外項目 (`NOT_APPLICABLE`) | 通信種別または認証方式 (`auth`) と合わない項目 (`ca_file` なしの `crl_file` / `peer_names`、RAW の `path_groupN >= 2`)。GROUP 以外の 10 種への `port` / `members`。GROUP の `dst_port` / `src_port` (構造体の直接指定では 0 以外)。RAW のサービスのフロー制御の項目 (設定ファイルだけ)。RAW のサービスの `send_rate_limit` / `send_burst_size` (構造体の直接指定では 0 以外) |
+| 必須項目不足 (`MISSING`) | `type`、`dst_port`、経路ごとの必須アドレス、`multicast_group`、証明書方式の必須ファイル/`peer_names` の欠如。GROUP の `port` と `members` の欠如 (構造体の直接指定では `port` が 0)。送信の速度を制限するのに、`send_burst_size` をサービスにも `global` にも指定していないこと |
+| 制約・役割依存 (`CONSTRAINT`) | `max_message_size < max_payload`、フロー制御の実効しきい値・周期・容量余裕、容量を指定した `multicast`/`broadcast` 受信側で実効 `health_interval` が正値でないこと、静的/動的 `unicast_bidir`、証明書方式片方向送信者の `src_port == 0`、UDP の証明書方式で `max_payload < 256`。送信の速度を制限する場合に、使われる `send_burst_size` が「(96 + `max_payload`) × 経路の数」より小さいこと。GROUP で実効 `health_interval` または `health_timeout` が正の時間幅でないこと、`health_timeout` が `health_interval` 以下であること |
 | 鍵導出失敗 (`KEY_DERIVATION`) | `encrypt_key` のパスフレーズからの鍵導出失敗 (鍵領域は消去し、値自体はトレースへ出しません) |
 | 認証ファイルの読み込み | ファイルを開けない・バッファリング設定失敗・`ferror()` が真の場合は `POTR_ERR_IO`、確保失敗またはエラー キュー内の `ERR_R_MALLOC_FAILURE` は `POTR_ERR_OUT_OF_MEMORY`、PEM 形式不正・空ファイル・暗号化秘密鍵・秘密鍵不一致は `POTR_ERR_INVALID_CONFIG`、未分類の OpenSSL 内部エラーは `POTR_ERR_UNKNOWN` |
 
@@ -1147,7 +1268,7 @@ Table: v20261201.0.0 の設定で確かめる項目
 
 更新した設定ファイルは、`porter-config-check` で確かめてください。
 
-構造体を直接渡す場合は、公開 API の引数と構造体が変わったため、呼び出しを直して再コンパイルしてください ([公開 API 仕様](api.md))。`reorder_timeout` を 0 で初期化した場合は `"0s"` の指定と同じです。設定ファイルの省略と同じ動作にするには、`POTR_TIME_CONTROL_INHERIT` を指定します。
+構造体を直接渡す場合は、公開 API の引数と構造体が変わったため、呼び出しを直して再コンパイルしてください ([公開 API 仕様](api.md))。`potr_config_validate_file()` に `on_service` を指定している場合は、コールバックの 1 番目の引数を `const potr_config_service_info *` に変えてください。サービス ID は、そのメンバーの `service_id` です。`reorder_timeout` を 0 で初期化した場合は `"0s"` の指定と同じです。設定ファイルの省略と同じ動作にするには、`POTR_TIME_CONTROL_INHERIT` を指定します。
 
 ### unicast_raw の組を unicast_raw_group にまとめる場合
 
@@ -1194,10 +1315,13 @@ Table: `porter-config-check` の引数とオプション
 <config_path>:<line>:<column>: error: syntax: <message>
 <config_path>: error: <kind>: <key_path>: <message> [expected: <expected>]
 <config_path>: service <ID>: OK
+<config_path>: service <ID>: OK (send_rate_limit=<R>, send_burst_size=<B>)
 <config_path>: service <ID>: <N> error(s)
 <config_path>: OK (<S> service(s))
 <config_path>: <N> error(s)
 ```
+
+送信の速度を制限するサービスでは、`global` とサービスの値を合わせた、使われる値を `<R>` (ビット毎秒) と `<B>` (バイト) に出力します。制限しないサービスでは出力しません。
 
 `<kind>` には、`unknown-key`、`duplicate-key`、`service-id`、`type`、`value`、`range`、`not-applicable`、`missing`、`constraint`、`key-derivation`、`file` (`--check-files` の誤り) のいずれかが入ります。  
 `<key_path>` が空 (ルートの誤り) の場合は `/` を出力し、期待する範囲がない場合は `[expected: ...]` を省きます。`<config_path>`、`<key_path>`、および認証ファイルのパスに含まれる制御文字 (0x00 〜 0x1F、0x7F) と `\` は、`\xHH` (`\` は `\\`) で出力します。ルートの構造に誤りがある場合はサービスごとの行を出しません。

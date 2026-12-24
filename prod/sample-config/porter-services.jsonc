@@ -26,6 +26,10 @@
     // 監視する数の下限 (台数)。説明は docs/config.md の「multicast と broadcast の監視対象」を参照。
     // "flow_control_feedback_percent": 5,
     // "flow_control_monitored_receiver_count": 4,
+    // 送信の速さの制限: サービスごとの、送信の速度の上限 (ビット毎秒) と、一度に送れる量の上限 (バイト)。省略で制限しない。
+    // 一度に送れる量は、速度 / 8 * 0.02 以上を目安にする。説明は docs/config.md の「送信の速さの制限」を参照。
+    // "send_rate_limit": 100000000,
+    // "send_burst_size": 250000,
   },
   "services": {
     // 一方向ユニキャスト: ループバックで動作確認。

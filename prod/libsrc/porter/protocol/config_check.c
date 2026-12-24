@@ -12,6 +12,7 @@
 #include <cplat/net/byteorder.h>
 #include <cplat/net/endpoint.h>
 
+#include <porter/infra/potr_send_limiter.h>
 #include <porter/porter_const.h>
 #include <porter/porter_result.h>
 #include <porter/potr_context.h>
@@ -54,6 +55,10 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
                                              const potr_internal_config_field_errors *errors, const char *service_path,
                                              int has_service_id, int64_t service_id,
                                              potr_internal_config_reporter *reporter, int *found_err);
+static int validate_send_rate(const potr_global_config *global, const potr_service_def *service,
+                              const potr_internal_config_field_errors *errors, const char *service_path,
+                              int has_service_id, int64_t service_id, potr_internal_config_reporter *reporter,
+                              int *found_err);
 
 /* Doxygen コメントは、宣言に記載 */
 
@@ -105,6 +110,100 @@ void potr_internal_config_resolve_health(const potr_service_def *service, const 
     {
         *timeout_out = timeout;
     }
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+potr_internal_send_rate_state potr_internal_config_resolve_send_rate(const potr_service_def *service,
+                                                                     const potr_global_config *global,
+                                                                     const potr_internal_config_field_errors *errors,
+                                                                     potr_internal_send_rate_config *config_out)
+{
+    uint64_t rate = global->send_rate_limit;
+    uint32_t burst_size = global->send_burst_size;
+    uint32_t minimum;
+    uint32_t n_paths = 0U;
+    int rate_err = has_g_err(errors, POTR_CONFIG_GFIELD_SEND_RATE_LIMIT);
+    int burst_err = has_g_err(errors, POTR_CONFIG_GFIELD_SEND_BURST_SIZE);
+    size_t i;
+
+    memset(config_out, 0, sizeof(*config_out));
+
+    if (has_s_err(errors, POTR_CONFIG_SFIELD_TYPE) != 0)
+    {
+        return POTR_INTERNAL_SEND_RATE_STATE_UNDETERMINED;
+    }
+
+    if (is_raw_type(service->type))
+    {
+        return POTR_INTERNAL_SEND_RATE_STATE_NONE;
+    }
+
+    /* サービスの値を使う項目では、global の誤りは影響しない。 */
+    if (service->send_rate_limit != 0U)
+    {
+        rate = service->send_rate_limit;
+        rate_err = 0;
+    }
+
+    if (service->send_burst_size != 0U)
+    {
+        burst_size = service->send_burst_size;
+        burst_err = 0;
+    }
+
+    /* サービスの項目に誤りがある場合、定義の値は 0 のままで、global の値を使う指定と区別できないため、先に判定する。 */
+    if (rate_err != 0 || has_s_err(errors, POTR_CONFIG_SFIELD_SEND_RATE_LIMIT) != 0)
+    {
+        return POTR_INTERNAL_SEND_RATE_STATE_UNDETERMINED;
+    }
+
+    if (rate == 0U || rate == POTR_SEND_RATE_UNLIMITED)
+    {
+        return POTR_INTERNAL_SEND_RATE_STATE_NONE;
+    }
+
+    if (rate > POTR_INTERNAL_SEND_RATE_MAX || burst_err != 0 ||
+        has_s_err(errors, POTR_CONFIG_SFIELD_SEND_BURST_SIZE) != 0)
+    {
+        return POTR_INTERNAL_SEND_RATE_STATE_UNDETERMINED;
+    }
+
+    if (burst_size == 0U)
+    {
+        return POTR_INTERNAL_SEND_RATE_STATE_BURST_MISSING;
+    }
+
+    for (i = 0U; i < (size_t)POTR_MAX_PATH; i++)
+    {
+        if (service->src_addr[i][0] != '\0' || service->dst_addr[i][0] != '\0')
+        {
+            n_paths++;
+        }
+    }
+
+    if (n_paths == 0U)
+    {
+        n_paths = 1U;
+    }
+
+    /*
+     * 1 つのパケットを、設定したすべての経路へ続けて送れる量を下限とする。
+     * 優先グループで経路を絞っていても、到達を確かめる前と切り戻しの間は、複数のグループへ同時に送るためである。
+     * max_payload は認証タグを含む長さのため、暗号化の有無で変わらない。
+     */
+    minimum = (POTR_PACKET_HEADER_WIRE_SIZE + (uint32_t)global->max_payload) * n_paths;
+    config_out->minimum_burst_size = minimum;
+
+    if (has_g_err(errors, POTR_CONFIG_GFIELD_MAX_PAYLOAD) == 0 && burst_size < minimum)
+    {
+        return POTR_INTERNAL_SEND_RATE_STATE_BURST_TOO_SMALL;
+    }
+
+    config_out->rate = rate;
+    config_out->burst_size = burst_size;
+
+    return POTR_INTERNAL_SEND_RATE_STATE_ENABLED;
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -173,6 +272,22 @@ int potr_internal_config_check_global(const potr_global_config *global, const po
             else if (spec->id == POTR_CONFIG_GFIELD_TCP_HEALTH_TIMEOUT)
             {
                 tcp_health_timeout_valid = 1;
+            }
+
+            continue;
+        }
+
+        if (spec->kind == POTR_CONFIG_VAL_SEND_RATE)
+        {
+            if (global->send_rate_limit > POTR_INTERNAL_SEND_RATE_MAX)
+            {
+                found_err = 1;
+
+                if (report_field_issue(reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, 0, 0, base_path, spec->name,
+                                       "value is out of range", spec->expected) != POTR_OK)
+                {
+                    return POTR_ERR_OUT_OF_MEMORY;
+                }
             }
 
             continue;
@@ -352,8 +467,43 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
             uint32_t val;
 
             if (spec->kind != POTR_CONFIG_VAL_U8 && spec->kind != POTR_CONFIG_VAL_U16 &&
-                spec->kind != POTR_CONFIG_VAL_U32 && spec->kind != POTR_CONFIG_VAL_TIME)
+                spec->kind != POTR_CONFIG_VAL_U32 && spec->kind != POTR_CONFIG_VAL_TIME &&
+                spec->kind != POTR_CONFIG_VAL_SEND_RATE)
             {
+                continue;
+            }
+
+            /* 書いた値が効かないまま動くと、制限されていると誤解するため、RAW では 0 以外を受け付けない。 */
+            if (type_ok != 0 && is_raw_type(service->type) &&
+                ((spec->id == POTR_CONFIG_SFIELD_SEND_RATE_LIMIT && service->send_rate_limit != 0U) ||
+                 (spec->id == POTR_CONFIG_SFIELD_SEND_BURST_SIZE && service->send_burst_size != 0U)))
+            {
+                found_err = 1;
+
+                if (report_field_issue(reporter, POTR_CONFIG_ISSUE_NOT_APPLICABLE, has_service_id, service_id,
+                                       base_path, spec->name, "key is not applicable to RAW service type",
+                                       NULL) != POTR_OK)
+                {
+                    return POTR_ERR_OUT_OF_MEMORY;
+                }
+
+                continue;
+            }
+
+            if (spec->kind == POTR_CONFIG_VAL_SEND_RATE)
+            {
+                if (service->send_rate_limit > POTR_INTERNAL_SEND_RATE_MAX &&
+                    service->send_rate_limit != POTR_SEND_RATE_UNLIMITED)
+                {
+                    found_err = 1;
+
+                    if (report_field_issue(reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, has_service_id, service_id,
+                                           base_path, spec->name, "value is out of range", spec->expected) != POTR_OK)
+                    {
+                        return POTR_ERR_OUT_OF_MEMORY;
+                    }
+                }
+
                 continue;
             }
 
@@ -623,6 +773,12 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
     {
         if (validate_flow_control_constraints(global, service, roles, &eff_health_interval, errors, base_path,
                                               has_service_id, service_id, reporter, &found_err) != POTR_OK)
+        {
+            return POTR_ERR_OUT_OF_MEMORY;
+        }
+
+        if (validate_send_rate(global, service, errors, base_path, has_service_id, service_id, reporter, &found_err) !=
+            POTR_OK)
         {
             return POTR_ERR_OUT_OF_MEMORY;
         }
@@ -1714,6 +1870,39 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
         {
             return POTR_ERR_OUT_OF_MEMORY;
         }
+    }
+
+    return POTR_OK;
+}
+
+/* 送信の速さの制限で使う値を求め、集中許容量の指定がない場合と、下限より小さい場合を誤りとして報告する。 */
+static int validate_send_rate(const potr_global_config *global, const potr_service_def *service,
+                              const potr_internal_config_field_errors *errors, const char *service_path,
+                              int has_service_id, int64_t service_id, potr_internal_config_reporter *reporter,
+                              int *found_err)
+{
+    potr_internal_send_rate_config limit;
+    potr_internal_send_rate_state state = potr_internal_config_resolve_send_rate(service, global, errors, &limit);
+    char expected[48];
+
+    if (state == POTR_INTERNAL_SEND_RATE_STATE_BURST_MISSING)
+    {
+        *found_err = 1;
+
+        return report_field_issue(reporter, POTR_CONFIG_ISSUE_MISSING, has_service_id, service_id, service_path,
+                                  "send_burst_size", "send_burst_size is required when send_rate_limit is effective",
+                                  "1..4294967294");
+    }
+
+    if (state == POTR_INTERNAL_SEND_RATE_STATE_BURST_TOO_SMALL)
+    {
+        /* 下限は最大 10 桁であり、48 byte バッファーに必ず収まるため、戻り値は明示的に破棄する。 */
+        (void)snprintf(expected, sizeof(expected), "%" PRIu32 "..4294967294", limit.minimum_burst_size);
+        *found_err = 1;
+
+        return report_field_issue(
+            reporter, POTR_CONFIG_ISSUE_CONSTRAINT, has_service_id, service_id, service_path, "send_burst_size",
+            "effective send_burst_size must hold one packet of the maximum size for every path", expected);
     }
 
     return POTR_OK;

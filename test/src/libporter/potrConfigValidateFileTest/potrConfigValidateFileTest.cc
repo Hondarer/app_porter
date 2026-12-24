@@ -64,10 +64,10 @@ void on_issue_rec(const potr_config_issue *issue, void *user_data)
     rec->issues.push_back(it);
 }
 
-void on_service_rec(int64_t service_id, void *user_data)
+void on_service_rec(const potr_config_service_info *service, void *user_data)
 {
     auto *rec = static_cast<recorded_validation *>(user_data);
-    rec->services.push_back(service_id);
+    rec->services.push_back(service->service_id);
 }
 
 void on_auth_rec(const potr_config_file_ref *ref, void *user_data)

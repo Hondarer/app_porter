@@ -20,6 +20,7 @@
 #include <cplat/net/endpoint.h>
 #include <cplat/runtime/memory_lock.h>
 
+#include <porter/infra/potr_send_limiter.h>
 #include <porter/porter_const.h>
 #include <porter/porter_result.h>
 #include <porter/potr_type_properties.h>
@@ -38,7 +39,12 @@ static int report_with_key(potr_internal_config_reporter *reporter, potr_config_
                            const char *expected);
 static void mark_global_err(potr_internal_config_field_errors *errors, unsigned int field_id);
 static void mark_service_err(potr_internal_config_field_errors *errors, unsigned int field_id);
+static int parse_integer_item(const cJSON *item, uint64_t min_val, uint64_t max_val, int allow_minus_one,
+                              uint64_t *val_out, int *minus_one_out, potr_config_issue_kind *err_kind_out,
+                              const char **err_msg_out);
 static int parse_u32_field_item(const cJSON *item, const potr_internal_config_field_spec *spec, uint32_t *val_out,
+                                potr_config_issue_kind *err_kind_out, const char **err_msg_out);
+static int parse_send_rate_item(const cJSON *item, const potr_internal_config_field_spec *spec, uint64_t *val_out,
                                 potr_config_issue_kind *err_kind_out, const char **err_msg_out);
 static void store_numeric_field(void *base, const potr_internal_config_field_spec *spec, uint32_t val);
 static int parse_time_setting_item(const cJSON *item, const potr_internal_config_field_spec *spec, int is_service,
@@ -69,6 +75,9 @@ static int decode_string_array_field(const cJSON *item, int64_t service_id, cons
                                      const char *key_name, const char *expected, const char ***arr_out,
                                      size_t *count_out, int is_pinned_certs, potr_config_file_fn on_auth_file,
                                      void *user_data, potr_internal_config_reporter *reporter, int *field_err_out);
+static void collect_service_info(const cJSON *svc_obj, const potr_global_config *global,
+                                 const potr_internal_config_field_errors *global_errors,
+                                 potr_config_service_info *info);
 static int decode_service_object(const cJSON *svc_obj, const potr_global_config *global, int64_t service_id,
                                  const char *service_path, uint32_t roles, uint32_t self_member_id,
                                  potr_config_file_fn on_auth_file, void *user_data,
@@ -153,7 +162,11 @@ int potr_internal_config_decode_validate_all(const struct cJSON *root, uint32_t 
 
             if (root_has_error == 0 && on_service != NULL)
             {
-                on_service(sid, user_data);
+                potr_config_service_info info = {0};
+
+                info.service_id = sid;
+                collect_service_info(svc_child, &global, &global_errors, &info);
+                on_service(&info, user_data);
             }
 
             if (potr_internal_config_path_push(&svc_path, "/services", id_key) != POTR_OK)
@@ -491,9 +504,17 @@ static void mark_service_err(potr_internal_config_field_errors *errors, unsigned
     }
 }
 
-static int parse_u32_field_item(const cJSON *item, const potr_internal_config_field_spec *spec, uint32_t *val_out,
-                                potr_config_issue_kind *err_kind_out, const char **err_msg_out)
+/*
+ * 整数の項目を読み取る。JSON の数値と、数字の文字列を受け付ける。読み取れた場合は 1、誤りがある場合は 0 を返す。
+ * allow_minus_one が 1 で値が -1 の場合は、1 を返し、val_out を変えずに minus_one_out を 1 とする。
+ * max_val は INT64_MAX 以下とする。
+ */
+static int parse_integer_item(const cJSON *item, uint64_t min_val, uint64_t max_val, int allow_minus_one,
+                              uint64_t *val_out, int *minus_one_out, potr_config_issue_kind *err_kind_out,
+                              const char **err_msg_out)
 {
+    *minus_one_out = 0;
+
     if (cjson_app_cJSON_IsNumber(item))
     {
         int64_t i64 = 0;
@@ -501,20 +522,20 @@ static int parse_u32_field_item(const cJSON *item, const potr_internal_config_fi
 
         if (cjson_app_cJSON_GetInt64Value(item, &i64))
         {
-            if (spec->allow_minus_one != 0 && i64 == -1)
+            if (allow_minus_one != 0 && i64 == -1)
             {
-                *val_out = POTR_FLOW_CONTROL_DISABLED;
+                *minus_one_out = 1;
                 return 1;
             }
 
-            if (i64 < (int64_t)spec->min_val || i64 > (int64_t)spec->max_val)
+            if (i64 < (int64_t)min_val || i64 > (int64_t)max_val)
             {
                 *err_kind_out = POTR_CONFIG_ISSUE_OUT_OF_RANGE;
                 *err_msg_out = "value is out of range";
                 return 0;
             }
 
-            *val_out = (uint32_t)i64;
+            *val_out = (uint64_t)i64;
             return 1;
         }
 
@@ -535,7 +556,7 @@ static int parse_u32_field_item(const cJSON *item, const potr_internal_config_fi
     {
         const char *text = item->valuestring;
         const char *trimmed = text;
-        uint32_t u32 = 0U;
+        uint64_t parsed = 0U;
         int parse_ret;
 
         while (*trimmed != '\0' && isspace((unsigned char)*trimmed) != 0)
@@ -554,9 +575,9 @@ static int parse_u32_field_item(const cJSON *item, const potr_internal_config_fi
         {
             int64_t s64 = 0;
 
-            if (spec->allow_minus_one != 0 && strcmp(trimmed, "-1") == 0)
+            if (allow_minus_one != 0 && strcmp(trimmed, "-1") == 0)
             {
-                *val_out = POTR_FLOW_CONTROL_DISABLED;
+                *minus_one_out = 1;
                 return 1;
             }
 
@@ -581,7 +602,7 @@ static int parse_u32_field_item(const cJSON *item, const potr_internal_config_fi
         }
 
         /* 項目の定義の下限と上限で変換する。失敗時は格納先を変更しないため、局所の変数へ変換する。 */
-        parse_ret = cplat_parse_uint32_range(&u32, text, 10, spec->min_val, spec->max_val);
+        parse_ret = cplat_parse_uint64_range(&parsed, text, 10, min_val, max_val);
         if (parse_ret == CPLAT_ERR_INVALID_INTEGER)
         {
             *err_kind_out = POTR_CONFIG_ISSUE_INVALID_VALUE;
@@ -596,7 +617,7 @@ static int parse_u32_field_item(const cJSON *item, const potr_internal_config_fi
             return 0;
         }
 
-        *val_out = u32;
+        *val_out = parsed;
         return 1;
     }
 
@@ -604,6 +625,40 @@ static int parse_u32_field_item(const cJSON *item, const potr_internal_config_fi
     *err_msg_out = "expected integer or numeric string";
 
     return 0;
+}
+
+static int parse_u32_field_item(const cJSON *item, const potr_internal_config_field_spec *spec, uint32_t *val_out,
+                                potr_config_issue_kind *err_kind_out, const char **err_msg_out)
+{
+    uint64_t value = 0U;
+    int is_minus_one = 0;
+
+    if (parse_integer_item(item, spec->min_val, spec->max_val, spec->allow_minus_one, &value, &is_minus_one,
+                           err_kind_out, err_msg_out) == 0)
+    {
+        return 0;
+    }
+
+    *val_out = (is_minus_one != 0) ? POTR_FLOW_CONTROL_DISABLED : (uint32_t)value;
+
+    return 1;
+}
+
+static int parse_send_rate_item(const cJSON *item, const potr_internal_config_field_spec *spec, uint64_t *val_out,
+                                potr_config_issue_kind *err_kind_out, const char **err_msg_out)
+{
+    uint64_t value = 0U;
+    int is_minus_one = 0;
+
+    if (parse_integer_item(item, 0U, POTR_INTERNAL_SEND_RATE_MAX, spec->allow_minus_one, &value, &is_minus_one,
+                           err_kind_out, err_msg_out) == 0)
+    {
+        return 0;
+    }
+
+    *val_out = (is_minus_one != 0) ? POTR_SEND_RATE_UNLIMITED : value;
+
+    return 1;
 }
 
 static void store_numeric_field(void *base, const potr_internal_config_field_spec *spec, uint32_t val)
@@ -1088,6 +1143,25 @@ static int decode_global_object(const cJSON *global_obj, potr_global_config *glo
 
             store_time_setting(global, spec, &parsed_time);
         }
+        else if (spec->kind == POTR_CONFIG_VAL_SEND_RATE)
+        {
+            uint64_t parsed_rate = 0U;
+
+            if (parse_send_rate_item(child, spec, &parsed_rate, &err_kind, &err_msg) == 0)
+            {
+                *has_err_out = 1;
+                mark_global_err(errors, spec->id);
+
+                if (report_with_key(reporter, err_kind, 0, 0, "/global", key, err_msg, spec->expected) != POTR_OK)
+                {
+                    return POTR_ERR_OUT_OF_MEMORY;
+                }
+
+                continue;
+            }
+
+            memcpy((uint8_t *)global + spec->offset, &parsed_rate, sizeof(parsed_rate));
+        }
         else
         {
             if (parse_u32_field_item(child, spec, &parsed_u32, &err_kind, &err_msg) == 0)
@@ -1319,6 +1393,81 @@ static int decode_string_array_field(const cJSON *item, int64_t service_id, cons
     *count_out = count;
 
     return POTR_OK;
+}
+
+/*
+ * サービス 1 件の本文から、送信の速さの制限で使われる値を求めて info に格納する。制限しない場合と、値が決まらない場合は変更しない。
+ * サービスの内容の通知は、本文の検査より前に行う契約 (potr_config_validate_file()) のため、必要な項目だけを先に読み取る。
+ * 誤りの報告、鍵の導出、メモリの確保は、この後の decode_service_object() だけで行う。
+ */
+static void collect_service_info(const cJSON *svc_obj, const potr_global_config *global,
+                                 const potr_internal_config_field_errors *global_errors, potr_config_service_info *info)
+{
+    potr_service_def service;
+    potr_internal_config_field_errors errors = *global_errors;
+    potr_internal_send_rate_config limit;
+    int has_valid_type = 0;
+    int has_valid_auth = 0;
+    int has_ca_file_key = 0;
+    potr_auth auth = POTR_AUTH_PSK;
+    const cJSON *child;
+
+    memset(&service, 0, sizeof(service));
+    prescan_service_context(svc_obj, &has_valid_type, &service.type, &has_valid_auth, &auth, &has_ca_file_key);
+
+    if (has_valid_type == 0)
+    {
+        return;
+    }
+
+    for (child = svc_obj->child; child != NULL; child = child->next)
+    {
+        const char *key = (child->string != NULL) ? child->string : "";
+        const potr_internal_config_field_spec *spec;
+        potr_internal_config_path_key_kind path_kind = POTR_CONFIG_PATH_SRC_ADDR;
+        size_t path_idx = 0U;
+        potr_config_issue_kind unused_kind = POTR_CONFIG_ISSUE_INVALID_VALUE;
+        const char *unused_msg = NULL;
+
+        if (is_duplicate_sibling(svc_obj, child) != 0)
+        {
+            continue;
+        }
+
+        if (potr_internal_config_schema_parse_path_key(key, &path_kind, &path_idx) == POTR_OK)
+        {
+            /* 経路の数を数えるためだけに使うため、送信元と宛先を区別しない。アドレスの誤りは、この後の検査で報告する。 */
+            if (path_kind != POTR_CONFIG_PATH_GROUP && cjson_app_cJSON_IsString(child) && child->valuestring != NULL &&
+                child->valuestring[0] != '\0' &&
+                potr_internal_config_path_key_is_applicable(path_kind, service.type) != 0)
+            {
+                service.src_addr[path_idx][0] = child->valuestring[0];
+            }
+
+            continue;
+        }
+
+        spec = potr_internal_config_schema_find_service(key);
+        if (spec == NULL)
+        {
+            continue;
+        }
+
+        if ((spec->id == POTR_CONFIG_SFIELD_SEND_RATE_LIMIT &&
+             parse_send_rate_item(child, spec, &service.send_rate_limit, &unused_kind, &unused_msg) == 0) ||
+            (spec->id == POTR_CONFIG_SFIELD_SEND_BURST_SIZE &&
+             parse_u32_field_item(child, spec, &service.send_burst_size, &unused_kind, &unused_msg) == 0))
+        {
+            mark_service_err(&errors, spec->id);
+        }
+    }
+
+    if (potr_internal_config_resolve_send_rate(&service, global, &errors, &limit) ==
+        POTR_INTERNAL_SEND_RATE_STATE_ENABLED)
+    {
+        info->send_rate_limit = limit.rate;
+        info->send_burst_size = limit.burst_size;
+    }
 }
 
 static int decode_service_object(const cJSON *svc_obj, const potr_global_config *global, int64_t service_id,
@@ -1579,6 +1728,30 @@ static int decode_service_object(const cJSON *svc_obj, const potr_global_config 
             else
             {
                 store_numeric_field(&owned->definition, spec, parsed_u32);
+            }
+
+            break;
+        }
+        case POTR_CONFIG_VAL_SEND_RATE:
+        {
+            uint64_t parsed_rate = 0U;
+            potr_config_issue_kind err_kind = POTR_CONFIG_ISSUE_INVALID_VALUE;
+            const char *err_msg = NULL;
+
+            if (parse_send_rate_item(child, spec, &parsed_rate, &err_kind, &err_msg) == 0)
+            {
+                *has_err_out = 1;
+                mark_service_err(&errors, spec->id);
+
+                if (report_with_key(reporter, err_kind, 1, service_id, service_path, key, err_msg, spec->expected) !=
+                    POTR_OK)
+                {
+                    return POTR_ERR_OUT_OF_MEMORY;
+                }
+            }
+            else
+            {
+                memcpy((uint8_t *)&owned->definition + spec->offset, &parsed_rate, sizeof(parsed_rate));
             }
 
             break;

@@ -1382,3 +1382,197 @@ TEST_P(configCheckCertPayloadTest, only_udp_with_certificate_requires_256)
 
 INSTANTIATE_TEST_SUITE_P(Payloads, configCheckCertPayloadTest, ValuesIn(cert_payload_cases()),
                          [](const TestParamInfo<CertPayloadParam> &param_info) { return param_info.param.name; });
+
+namespace
+{
+
+/** 構造体で直接指定した送信の速さの制限と、期待する結果です。 */
+struct SendRateStructParam
+{
+    const char *name;
+    potr_type type;
+    uint32_t global_burst;
+    uint64_t global_rate;
+    uint64_t service_rate;
+    uint32_t service_burst;
+    potr_internal_send_rate_state expected_state;
+    potr_config_issue_kind kind;
+    int pad;
+    const char *key_path; /* 誤りを期待しない場合は nullptr */
+};
+
+void PrintTo(const SendRateStructParam &, std::ostream *);
+void PrintTo(const SendRateStructParam &p, std::ostream *os)
+{
+    *os << "name: " << p.name << ", type: " << static_cast<int>(p.type) << ", global: " << p.global_rate << "/"
+        << p.global_burst << ", service: " << p.service_rate << "/" << p.service_burst
+        << ", state: " << static_cast<int>(p.expected_state)
+        << ", issue: " << ((p.key_path != nullptr) ? p.key_path : "(none)");
+}
+
+} // namespace
+
+class configCheckSendRateTest : public TestWithParam<SendRateStructParam>
+{
+};
+
+// 構造体で直接指定した送信の速さの制限を、設定ファイルと同じ条件で判定し、検査することの確認
+// potr-req: id=POTR-CONFIG-FUNC-023; uuid=5c0d8c6d-0916-4b19-86bf-c98dafb8a2cd
+TEST_P(configCheckSendRateTest, struct_values_are_resolved_and_checked)
+{
+    // Arrange
+    const SendRateStructParam &param = GetParam();
+    const int is_group = (param.type == POTR_TYPE_UNICAST_RAW_GROUP) ? 1 : 0;
+    potr_global_config g;
+    potr_service_def s;
+    potr_member_def members[2] = {};
+    potr_internal_send_rate_config actual = {1U, 1U, 1U};
+    std::vector<check_issue> issues;
+    potr_internal_config_reporter reporter = {};
+    init_valid_unicast(&g, &s);
+    s.type = param.type;
+    if (is_group != 0)
+    {
+        std::memset(s.src_addr[0], 0, sizeof(s.src_addr[0]));
+        std::memset(s.dst_addr[0], 0, sizeof(s.dst_addr[0]));
+        s.dst_port = 0U;
+        s.port = 5001U;
+        members[0].member_id = 1U;
+        members[0].addr[0] = "127.0.0.1";
+        members[1].member_id = 2U;
+        members[1].addr[0] = "127.0.0.2";
+        s.members = members;
+        s.member_count = 2U;
+    }
+    g.send_rate_limit = param.global_rate;
+    g.send_burst_size = param.global_burst;
+    s.send_rate_limit = param.service_rate;
+    s.send_burst_size = param.service_burst;
+    // [状態] - 通信種別が param.type で、送信の速さの制限が param の各値の構造体を用意する。
+    potr_internal_config_reporter_init(&reporter, "struct", collect_issue, &issues, 0);
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - errors に nullptr を指定して potr_internal_config_resolve_send_rate() を呼び出す。
+    const potr_internal_send_rate_state actual_state = potr_internal_config_resolve_send_rate(&s, &g, nullptr, &actual);
+    // [手順] - global とサービスを指定して potr_internal_config_check_all() を呼び出す。
+    const int actual_ret = potr_internal_config_check_all(&g, &s, (is_group != 0) ? POTR_ROLE_MEMBER : POTR_ROLE_SENDER,
+                                                          (is_group != 0) ? 1U : 0U, &reporter);
+
+    // Assert
+    EXPECT_EQ(param.expected_state,
+              actual_state); // [確認_正常系] - actual_state が param.expected_state と一致すること。
+    if (param.expected_state == POTR_INTERNAL_SEND_RATE_STATE_ENABLED)
+    {
+        // [確認_正常系] - actual.rate が、サービス、global の順に選んだ値と一致すること。
+        EXPECT_EQ((param.service_rate != 0U) ? param.service_rate : param.global_rate, actual.rate);
+        // [確認_正常系] - actual.burst_size が、サービス、global の順に選んだ値と一致すること。
+        EXPECT_EQ((param.service_burst != 0U) ? param.service_burst : param.global_burst, actual.burst_size);
+        EXPECT_EQ(1472U, actual.minimum_burst_size); // [確認_正常系] - actual.minimum_burst_size が 1472 であること。
+    }
+    else
+    {
+        EXPECT_EQ(0U, actual.rate);       // [確認_正常系] - actual.rate が 0 であること。
+        EXPECT_EQ(0U, actual.burst_size); // [確認_正常系] - actual.burst_size が 0 であること。
+    }
+    // [確認_正常系] - 誤りを期待しない場合だけ、potr_internal_config_check_all() の戻り値が POTR_OK であること。
+    EXPECT_EQ((param.key_path == nullptr) ? POTR_OK : POTR_ERR_INVALID_CONFIG, actual_ret);
+    if (param.key_path != nullptr)
+    {
+        // [確認_異常系] - param.kind と param.key_path を指定した has_issue_path() の戻り値が true であること。
+        EXPECT_TRUE(has_issue_path(issues, param.kind, param.key_path));
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Values, configCheckSendRateTest,
+    Values(SendRateStructParam{"zero_is_unlimited", POTR_TYPE_UNICAST, 0U, 0U, 0U, 0U,
+                               POTR_INTERNAL_SEND_RATE_STATE_NONE, POTR_CONFIG_ISSUE_SYNTAX, 0, nullptr},
+           SendRateStructParam{"global_values", POTR_TYPE_UNICAST, 3000U, 64000U, 0U, 0U,
+                               POTR_INTERNAL_SEND_RATE_STATE_ENABLED, POTR_CONFIG_ISSUE_SYNTAX, 0, nullptr},
+           SendRateStructParam{"service_values", POTR_TYPE_UNICAST, 3000U, 64000U, 1000000U, 5000U,
+                               POTR_INTERNAL_SEND_RATE_STATE_ENABLED, POTR_CONFIG_ISSUE_SYNTAX, 0, nullptr},
+           SendRateStructParam{"service_removes_limit", POTR_TYPE_UNICAST, 3000U, 64000U, POTR_SEND_RATE_UNLIMITED, 0U,
+                               POTR_INTERNAL_SEND_RATE_STATE_NONE, POTR_CONFIG_ISSUE_SYNTAX, 0, nullptr},
+           SendRateStructParam{"service_rate_over_maximum", POTR_TYPE_UNICAST, 3000U, 64000U, 1000000000001U, 0U,
+                               POTR_INTERNAL_SEND_RATE_STATE_UNDETERMINED, POTR_CONFIG_ISSUE_OUT_OF_RANGE, 0,
+                               "/send_rate_limit"},
+           SendRateStructParam{"global_does_not_accept_unlimited", POTR_TYPE_UNICAST, 3000U, POTR_SEND_RATE_UNLIMITED,
+                               0U, 0U, POTR_INTERNAL_SEND_RATE_STATE_NONE, POTR_CONFIG_ISSUE_OUT_OF_RANGE, 0,
+                               "/global/send_rate_limit"},
+           SendRateStructParam{"burst_over_maximum", POTR_TYPE_UNICAST, 0U, 0U, 0U, UINT32_MAX,
+                               POTR_INTERNAL_SEND_RATE_STATE_NONE, POTR_CONFIG_ISSUE_OUT_OF_RANGE, 0,
+                               "/send_burst_size"},
+           SendRateStructParam{"burst_missing", POTR_TYPE_UNICAST, 0U, 64000U, 0U, 0U,
+                               POTR_INTERNAL_SEND_RATE_STATE_BURST_MISSING, POTR_CONFIG_ISSUE_MISSING, 0,
+                               "/send_burst_size"},
+           SendRateStructParam{"burst_too_small", POTR_TYPE_UNICAST, 1471U, 64000U, 0U, 0U,
+                               POTR_INTERNAL_SEND_RATE_STATE_BURST_TOO_SMALL, POTR_CONFIG_ISSUE_CONSTRAINT, 0,
+                               "/send_burst_size"},
+           SendRateStructParam{"raw_ignores_global", POTR_TYPE_UNICAST_RAW, 0U, 64000U, 0U, 0U,
+                               POTR_INTERNAL_SEND_RATE_STATE_NONE, POTR_CONFIG_ISSUE_SYNTAX, 0, nullptr},
+           SendRateStructParam{"raw_rejects_rate", POTR_TYPE_UNICAST_RAW, 0U, 0U, POTR_SEND_RATE_UNLIMITED, 0U,
+                               POTR_INTERNAL_SEND_RATE_STATE_NONE, POTR_CONFIG_ISSUE_NOT_APPLICABLE, 0,
+                               "/send_rate_limit"},
+           SendRateStructParam{"raw_group_rejects_burst", POTR_TYPE_UNICAST_RAW_GROUP, 0U, 0U, 0U, 3000U,
+                               POTR_INTERNAL_SEND_RATE_STATE_NONE, POTR_CONFIG_ISSUE_NOT_APPLICABLE, 0,
+                               "/send_burst_size"}),
+    [](const TestParamInfo<SendRateStructParam> &param_info) { return std::string(param_info.param.name); });
+
+// 使う値に誤りがある場合は、送信の速さの制限を判定せず、ほかの誤りを重ねて報告しないことの確認
+TEST(configCheckTest, sendRateIsUndeterminedWhenUsedValueHasError)
+{
+    // Arrange
+    struct Case
+    {
+        uint64_t service_rate;
+        uint32_t global_error;
+        uint32_t service_burst;
+        uint64_t service_error;
+        potr_internal_send_rate_state expected;
+        int pad;
+    };
+    const uint32_t g_rate = 1U << POTR_CONFIG_GFIELD_SEND_RATE_LIMIT;
+    const uint32_t g_burst = 1U << POTR_CONFIG_GFIELD_SEND_BURST_SIZE;
+    const uint32_t g_payload = 1U << POTR_CONFIG_GFIELD_MAX_PAYLOAD;
+    const uint64_t s_type = UINT64_C(1) << POTR_CONFIG_SFIELD_TYPE;
+    const uint64_t s_rate = UINT64_C(1) << POTR_CONFIG_SFIELD_SEND_RATE_LIMIT;
+    const uint64_t s_burst = UINT64_C(1) << POTR_CONFIG_SFIELD_SEND_BURST_SIZE;
+    // [状態] - 誤りを記録した項目と、サービスの値の組を 9 つ用意する。global は 64,000 bit/s、100 バイトとする。
+    const std::vector<Case> cases = {{0U, g_rate, 0U, 0U, POTR_INTERNAL_SEND_RATE_STATE_UNDETERMINED, 0},
+                                     {1000U, g_rate, 0U, 0U, POTR_INTERNAL_SEND_RATE_STATE_BURST_TOO_SMALL, 0},
+                                     {0U, g_burst, 0U, 0U, POTR_INTERNAL_SEND_RATE_STATE_UNDETERMINED, 0},
+                                     {0U, g_burst, 1472U, 0U, POTR_INTERNAL_SEND_RATE_STATE_ENABLED, 0},
+                                     {POTR_SEND_RATE_UNLIMITED, g_burst, 0U, 0U, POTR_INTERNAL_SEND_RATE_STATE_NONE, 0},
+                                     {0U, g_payload, 0U, 0U, POTR_INTERNAL_SEND_RATE_STATE_ENABLED, 0},
+                                     {0U, 0U, 1472U, s_type, POTR_INTERNAL_SEND_RATE_STATE_UNDETERMINED, 0},
+                                     {0U, 0U, 1472U, s_rate, POTR_INTERNAL_SEND_RATE_STATE_UNDETERMINED, 0},
+                                     {0U, 0U, 0U, s_burst, POTR_INTERNAL_SEND_RATE_STATE_UNDETERMINED, 0}};
+    std::vector<potr_internal_send_rate_state> actual;
+    std::vector<potr_internal_send_rate_state> expected;
+
+    // Pre-Assert
+
+    // Act
+    for (const Case &item : cases)
+    {
+        potr_global_config g;
+        potr_service_def s;
+        potr_internal_config_field_errors errors = {};
+        potr_internal_send_rate_config config = {};
+        init_valid_unicast(&g, &s);
+        g.send_rate_limit = 64000U;
+        g.send_burst_size = 100U;
+        s.send_rate_limit = item.service_rate;
+        s.send_burst_size = item.service_burst;
+        errors.global_mask = item.global_error;
+        errors.service_mask = item.service_error;
+        // [手順] - 組ごとに potr_internal_config_resolve_send_rate() を呼び出す。
+        actual.push_back(potr_internal_config_resolve_send_rate(&s, &g, &errors, &config));
+        expected.push_back(item.expected);
+    }
+
+    // Assert
+    EXPECT_EQ(expected, actual); // [確認_異常系] - actual が expected と一致すること。
+}

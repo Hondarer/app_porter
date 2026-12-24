@@ -124,6 +124,10 @@ static const potr_internal_config_field_spec s_global_schema[] = {
     {POTR_CONFIG_GFIELD_UDP_RECEIVE_BUFFER_SIZE, 0U, "udp_receive_buffer_size", POTR_CONFIG_VAL_U32, 0U,
      POTR_CONFIG_U32_MAX, POTR_DEFAULT_UDP_RECEIVE_BUFFER_SIZE, 1, 0, TYPE_ALL, POTR_CONFIG_AUTH_ANY,
      offsetof(potr_global_config, udp_receive_buffer_size), "-1 or 0..4294967294"},
+    {POTR_CONFIG_GFIELD_SEND_RATE_LIMIT, 0U, "send_rate_limit", POTR_CONFIG_VAL_SEND_RATE, 0U, 0U, 0U, 0, 0, TYPE_ALL,
+     POTR_CONFIG_AUTH_ANY, offsetof(potr_global_config, send_rate_limit), "0..1000000000000"},
+    {POTR_CONFIG_GFIELD_SEND_BURST_SIZE, 0U, "send_burst_size", POTR_CONFIG_VAL_U32, 0U, POTR_CONFIG_U32_MAX, 0U, 0, 0,
+     TYPE_ALL, POTR_CONFIG_AUTH_ANY, offsetof(potr_global_config, send_burst_size), "0..4294967294"},
 };
 
 static const potr_internal_config_field_spec s_service_schema[] = {
@@ -212,6 +216,10 @@ static const potr_internal_config_field_spec s_service_schema[] = {
      POTR_CONFIG_AUTH_ANY, offsetof(potr_service_def, port), "1..65535"},
     {POTR_CONFIG_SFIELD_MEMBERS, 0U, "members", POTR_CONFIG_VAL_MEMBERS, 0U, 0U, 0U, 0, 0, TYPE_GROUP_MASK,
      POTR_CONFIG_AUTH_ANY, 0U, "object keyed by member_id (1..4294967295)"},
+    {POTR_CONFIG_SFIELD_SEND_RATE_LIMIT, 0U, "send_rate_limit", POTR_CONFIG_VAL_SEND_RATE, 0U, 0U, 0U, 1, 0,
+     TYPE_NON_RAW_MASK, POTR_CONFIG_AUTH_ANY, offsetof(potr_service_def, send_rate_limit), "-1 or 0..1000000000000"},
+    {POTR_CONFIG_SFIELD_SEND_BURST_SIZE, 0U, "send_burst_size", POTR_CONFIG_VAL_U32, 0U, POTR_CONFIG_U32_MAX, 0U, 0, 0,
+     TYPE_NON_RAW_MASK, POTR_CONFIG_AUTH_ANY, offsetof(potr_service_def, send_burst_size), "0..4294967294"},
 };
 
 static const potr_internal_config_time_policy s_time_policies[] = {

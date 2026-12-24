@@ -280,6 +280,13 @@ typedef struct potr_service_def
     uint32_t
         udp_receive_buffer_size; /**< UDP ソケットを開くときに OS へ要求する受信バッファーの大きさ [byte]。0 = グローバル値を使用。POTR_FLOW_CONTROL_DISABLED = 要求しません。TCP 通信種別では無視します。 */
 
+    /* 送信の速さの制限 (0 = グローバル値を使用。RAW 系の通信種別では 0 だけを指定できます) */
+    uint64_t
+        send_rate_limit; /**< 送信の速度の上限 [bit/s]。0 = グローバル値を使用。POTR_SEND_RATE_UNLIMITED = このサービスでは制限しません。 */
+    uint32_t
+        send_burst_size; /**< 一度に送れる量の上限 (集中許容量) [byte]。0 = グローバル値を使用。速度を制限する場合は、使われる値が「(96 + max_payload) × 経路の数」以上であることが必要です。 */
+    uint32_t _pad_send_burst_align8; /**< 8 [byte] アラインメント用の明示パディングです。 */
+
     /** @name GROUP の共通ポートと名簿
      * ポインター、配列とその文字列は potr_service_open() や potr_member_id_resolve() の呼び出し中だけ参照します。
      * porter はこれらのポインターを保持しません。
@@ -355,6 +362,11 @@ typedef struct potr_global_config
         flow_control_receive_buffer_percent; /**< OS の受信バッファーの大きさのうち、受信バッファーの幅の計算に使う割合 [%]。1〜100。受信側が使用します。0 = デフォルト (POTR_DEFAULT_FLOW_CONTROL_RECEIVE_BUFFER_PERCENT) を使用。POTR_FLOW_CONTROL_DISABLED = OS の受信バッファーに基づく送出上限を使いません。設定ファイル キー: flow_control_receive_buffer_percent。 */
     uint32_t
         udp_receive_buffer_size; /**< UDP ソケットを開くときに OS へ要求する受信バッファーの大きさ [byte]。0 = デフォルト (POTR_DEFAULT_UDP_RECEIVE_BUFFER_SIZE) を使用。POTR_FLOW_CONTROL_DISABLED = 要求しません。TCP 通信種別では無視します。設定ファイル キー: udp_receive_buffer_size。 */
+    uint64_t
+        send_rate_limit; /**< 送信の速度の上限 [bit/s]。0〜1,000,000,000,000。0 = 制限しない (デフォルト)。ソケットへ渡す長さを、サービスごとに全経路と全相手の合計で数えます。RAW 系の通信種別では使いません。設定ファイル キー: send_rate_limit。 */
+    uint32_t
+        send_burst_size; /**< 一度に送れる量の上限 (集中許容量) [byte]。0 = 指定なし (デフォルト)。任意の t 秒間に DATA として送る量は「send_rate_limit / 8 × t + send_burst_size」以下になります。設定ファイル キー: send_burst_size。 */
+    uint32_t _pad_send_burst_align8; /**< 8 [byte] アラインメント用の明示パディングです。 */
 } potr_global_config;
 
 /**
@@ -624,11 +636,31 @@ typedef struct potr_config_file_ref
     const char *path;     /**< 設定ファイルに書かれたままのファイルのパス (UTF-8)。 */
 } potr_config_file_ref;
 
+/**
+ *  @brief          サービス 1 件の内容です。
+ *
+ *  ポインターは、コールバックの呼び出しの間だけ有効です。
+ *  呼び出しの後も使う場合は、利用側で複写してください。
+ *
+ *  send_rate_limit と send_burst_size は、global とサービスの値を合わせた、実際に使われる値です。\n
+ *  次の場合は、どちらも 0 です。
+ *
+ *  - 送信の速度を制限しない場合。RAW 系の通信種別を含みます。
+ *  - 2 項目のどちらかに誤りがあり、使われる値が決まらない場合。
+ */
+typedef struct potr_config_service_info
+{
+    int64_t service_id;       /**< サービスの ID。 */
+    uint64_t send_rate_limit; /**< 使われる送信の速度の上限 [bit/s]。0 = 制限しない。 */
+    uint32_t send_burst_size; /**< 使われる集中許容量 [byte]。制限しない場合は 0。 */
+    uint32_t pad;             /**< 明示的アラインメントです。0 を格納します。 */
+} potr_config_service_info;
+
 /** @brief 設定の誤り 1 件を受け取るコールバックです。 */
 typedef void (*potr_config_issue_fn)(const potr_config_issue *issue, void *user_data);
 
-/** @brief 同じ解析結果のサービス ID を受け取るコールバックです。 */
-typedef void (*potr_config_service_fn)(int64_t service_id, void *user_data);
+/** @brief 同じ解析結果のサービス 1 件の内容を受け取るコールバックです。 */
+typedef void (*potr_config_service_fn)(const potr_config_service_info *service, void *user_data);
 
 /** @brief 認証のファイルのパス 1 件を受け取るコールバックです。 */
 typedef void (*potr_config_file_fn)(const potr_config_file_ref *file, void *user_data);
@@ -644,7 +676,7 @@ typedef struct potr_config_validate_options
     uint32_t reserved;                 /**< 予約。0 を指定します。 */
     potr_config_issue_fn on_issue;     /**< 誤りを受け取るコールバック。NULL 可。 */
     potr_config_file_fn on_auth_file;  /**< 認証のファイルのパスを受け取るコールバック。NULL 可。 */
-    potr_config_service_fn on_service; /**< 同じ解析結果のサービス ID を受け取るコールバック。NULL 可。 */
+    potr_config_service_fn on_service; /**< 同じ解析結果のサービスの内容を受け取るコールバック。NULL 可。 */
     void *user_data;                   /**< 3 つのコールバックへ渡す値。 */
 } potr_config_validate_options;
 

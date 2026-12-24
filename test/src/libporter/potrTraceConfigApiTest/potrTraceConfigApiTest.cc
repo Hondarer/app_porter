@@ -53,7 +53,7 @@ void on_issue_rec(const potr_config_issue *issue, void *user_data)
     rec->issues.push_back({issue->service_id, issue->key_path, issue->has_service_id, 0});
 }
 
-void on_service_rec(int64_t, void *user_data)
+void on_service_rec(const potr_config_service_info *, void *user_data)
 {
     static_cast<recorder *>(user_data)->service_calls++;
 }

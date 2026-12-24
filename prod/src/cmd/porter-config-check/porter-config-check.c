@@ -76,8 +76,8 @@
 /** 記録したサービスごとの集計です。 */
 typedef struct config_service_entry
 {
-    int64_t id;         /**< サービスの ID。 */
-    size_t issue_count; /**< そのサービスに属する誤りの件数。 */
+    potr_config_service_info info; /**< サービスの内容。 */
+    size_t issue_count;            /**< そのサービスに属する誤りの件数。 */
 } config_service_entry;
 
 /** コールバック間で共有する実行状態です。 */
@@ -132,11 +132,11 @@ static void write_escaped(FILE *fp, const char *text, int *failed);
 static void increment_service_issue(config_check_state *state, int64_t service_id);
 
 /**
- *  @brief          同じ解析結果のサービス ID を順番に記録します。
- *  @param[in]      service_id  サービスの ID。
+ *  @brief          同じ解析結果のサービスの内容を順番に記録します。
+ *  @param[in]      service     サービスの内容。
  *  @param[in,out]  user_data   @ref config_check_state へのポインター。
  */
-static void on_service_cb(int64_t service_id, void *user_data);
+static void on_service_cb(const potr_config_service_info *service, void *user_data);
 
 /**
  *  @brief          設定検証が検出した誤り 1 件を標準出力へ出力します。
@@ -500,7 +500,7 @@ static void increment_service_issue(config_check_state *state, int64_t service_i
 
     for (i = 0U; i < state->service_count; i++)
     {
-        if (state->services[i].id == service_id)
+        if (state->services[i].info.service_id == service_id)
         {
             state->services[i].issue_count++;
             return;
@@ -510,11 +510,11 @@ static void increment_service_issue(config_check_state *state, int64_t service_i
 
 /* Doxygen コメントは、宣言に記載 */
 
-static void on_service_cb(int64_t service_id, void *user_data)
+static void on_service_cb(const potr_config_service_info *service, void *user_data)
 {
     config_check_state *state = (config_check_state *)user_data;
 
-    if (state == NULL || state->record_oom != 0)
+    if (state == NULL || service == NULL || state->record_oom != 0)
     {
         return;
     }
@@ -555,7 +555,7 @@ static void on_service_cb(int64_t service_id, void *user_data)
         state->service_capacity = new_cap;
     }
 
-    state->services[state->service_count].id = service_id;
+    state->services[state->service_count].info = *service;
     state->services[state->service_count].issue_count = 0U;
     state->service_count++;
 }
@@ -725,14 +725,28 @@ static void print_summary(config_check_state *state)
 
         if (state->services[i].issue_count == 0U)
         {
-            if (fprintf(stdout, ": service %" PRId64 ": OK\n", state->services[i].id) < 0)
+            const potr_config_service_info *info = &state->services[i].info;
+            int written;
+
+            if (info->send_rate_limit == 0U)
+            {
+                written = fprintf(stdout, ": service %" PRId64 ": OK\n", info->service_id);
+            }
+            else
+            {
+                written = fprintf(
+                    stdout, ": service %" PRId64 ": OK (send_rate_limit=%" PRIu64 ", send_burst_size=%" PRIu32 ")\n",
+                    info->service_id, info->send_rate_limit, info->send_burst_size);
+            }
+
+            if (written < 0)
             {
                 state->stdout_failed = 1;
             }
         }
         else
         {
-            if (fprintf(stdout, ": service %" PRId64 ": %zu error(s)\n", state->services[i].id,
+            if (fprintf(stdout, ": service %" PRId64 ": %zu error(s)\n", state->services[i].info.service_id,
                         state->services[i].issue_count) < 0)
             {
                 state->stdout_failed = 1;

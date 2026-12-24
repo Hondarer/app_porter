@@ -429,14 +429,14 @@ TEST(porter_config_checkTest, prioritizesExecutionFailuresOverConfigErrorExitCod
     EXPECT_NE(std::string::npos, err.find("標準出力へ書き込めませんでした"));
 
     // Pre-Assert_2
-    // 2) on_service 内のサービス記録配列確保 (16 * sizeof(config_service_entry)) を失敗させると
+    // 2) on_service 内のサービス記録配列確保 (16 件分。1 件は 32 バイト) を失敗させると
     // すでに標準出力へ出た global 誤りは残し、サービス行と要約を出さずに 1 を返す
     Mock::VerifyAndClearExpectations(&mock_stdio);
     // [Pre-Assert確認_正常系] - cplat_malloc() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_malloc(_)).Times(AnyNumber());
-    // [Pre-Assert確認_異常系] - 16U * 16U を指定して cplat_malloc() が 1 回呼び出されること。
+    // [Pre-Assert確認_異常系] - 16U * 32U を指定して cplat_malloc() が 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_malloc() から nullptr を返す。
-    EXPECT_CALL(mock_cplat, cplat_malloc(16U * 16U)).WillOnce(Return(nullptr));
+    EXPECT_CALL(mock_cplat, cplat_malloc(16U * 32U)).WillOnce(Return(nullptr));
 
     // Act_2
     int rc_oom = run_cli({"porter-config-check", bad_path}, &out, &err);
@@ -476,4 +476,51 @@ TEST(porter_config_checkTest, returnsExecutionFailureWhenArgparserInitFails)
     // [確認_異常系] - 標準エラー出力に準備の失敗の診断が出ること。
     EXPECT_NE(std::string::npos, err.find("引数の解析の準備に失敗しました。"));
     EXPECT_TRUE(out.empty()); // [確認_異常系] - 標準出力に何も出さないこと。
+}
+
+// 上限を設定したサービスの行だけに、使われる速度と集中許容量を表示し、誤りがある場合は表示しないことの確認
+// potr-req: id=POTR-CONFIG-FUNC-012; uuid=376296ba-35d3-4490-b63f-5b43c564ef49
+TEST(porter_config_checkTest, showsEffectiveSendRateOfEachService)
+{
+    // Arrange
+    TempDirGuard dir("send_rate");
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_stdio> mock_stdio;
+    std::string out;
+    std::string err;
+    const std::string common = "\"dst_port\":5001,\"src_addr1\":\"127.0.0.1\",\"dst_addr1\":\"127.0.0.1\"";
+    // [状態] - global に上限を書き、上限を使う、外す、適用しない種別、集中許容量が小さすぎる、の 4 件のサービスを用意する。
+    const std::string path = dir.writeFile(
+        "rate.jsonc", "{\"global\":{\"send_rate_limit\":100000000,\"send_burst_size\":250000},\"services\":{"
+                      "\"1001\":{\"type\":\"unicast\"," +
+                          common +
+                          "},"
+                          "\"1002\":{\"type\":\"unicast\",\"send_rate_limit\":-1," +
+                          common +
+                          "},"
+                          "\"1003\":{\"type\":\"unicast_raw\"," +
+                          common +
+                          "},"
+                          "\"1004\":{\"type\":\"tcp\",\"send_burst_size\":1471," +
+                          common + "}}}");
+    const std::string prefix = replace_backslashes(path);
+
+    // Pre-Assert
+
+    // Act
+    const int actual_ret = run_cli({"porter-config-check", path}, &out, &err); // [手順] - 用意した設定を検証する。
+
+    // Assert
+    EXPECT_EQ(2, actual_ret); // [確認_異常系] - 1004 の誤りにより、終了コードが 2 であること。
+    // [確認_異常系] - 1004 の誤りの行を探した out.find() の戻り値が std::string::npos 以外であること。
+    EXPECT_NE(std::string::npos, out.find(prefix + ": error: constraint: /services/1004/send_burst_size: "));
+    // [確認_正常系] - 上限を使うサービスの行を探した out.find() の戻り値が std::string::npos 以外であること。
+    EXPECT_NE(std::string::npos,
+              out.find(prefix + ": service 1001: OK (send_rate_limit=100000000, send_burst_size=250000)\n"));
+    // [確認_正常系] - 上限を外したサービスの行を探した out.find() の戻り値が std::string::npos 以外であること。
+    EXPECT_NE(std::string::npos, out.find(prefix + ": service 1002: OK\n"));
+    // [確認_正常系] - 適用しない種別のサービスの行を探した out.find() の戻り値が std::string::npos 以外であること。
+    EXPECT_NE(std::string::npos, out.find(prefix + ": service 1003: OK\n"));
+    // [確認_異常系] - 誤りのあるサービスの行を探した out.find() の戻り値が std::string::npos 以外であること。
+    EXPECT_NE(std::string::npos, out.find(prefix + ": service 1004: 1 error(s)\n"));
 }

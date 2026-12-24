@@ -38,7 +38,8 @@ extern "C"
         POTR_CONFIG_VAL_FILE_STR = 9,
         POTR_CONFIG_VAL_STR_ARRAY = 10,
         POTR_CONFIG_VAL_TIME = 11,
-        POTR_CONFIG_VAL_MEMBERS = 12
+        POTR_CONFIG_VAL_MEMBERS = 12,
+        POTR_CONFIG_VAL_SEND_RATE = 13 /**< 送信の速度 (64 ビット)。値域は 0〜POTR_INTERNAL_SEND_RATE_MAX です。 */
     } potr_internal_config_value_kind;
 
     /** 認証方式の適用条件です。 */
@@ -58,7 +59,7 @@ extern "C"
         POTR_CONFIG_PATH_GROUP = 3
     } potr_internal_config_path_key_kind;
 
-    /** global オブジェクトの既知キー識別子です (0..21)。 */
+    /** global オブジェクトの既知キー識別子です (0..23)。 */
     typedef enum potr_internal_config_global_field_id
     {
         POTR_CONFIG_GFIELD_WINDOW_SIZE = 0,
@@ -83,10 +84,12 @@ extern "C"
         POTR_CONFIG_GFIELD_FC_MONITORED_RECEIVER_COUNT,
         POTR_CONFIG_GFIELD_FC_RECEIVE_BUFFER_PERCENT,
         POTR_CONFIG_GFIELD_UDP_RECEIVE_BUFFER_SIZE,
+        POTR_CONFIG_GFIELD_SEND_RATE_LIMIT,
+        POTR_CONFIG_GFIELD_SEND_BURST_SIZE,
         POTR_CONFIG_GFIELD_COUNT
     } potr_internal_config_global_field_id;
 
-    /** services 配下の固定キー識別子です (0..32)。 */
+    /** services 配下の固定キー識別子です (0..36)。 */
     typedef enum potr_internal_config_service_field_id
     {
         POTR_CONFIG_SFIELD_TYPE = 0,
@@ -124,20 +127,22 @@ extern "C"
         POTR_CONFIG_SFIELD_UDP_RECEIVE_BUFFER_SIZE,
         POTR_CONFIG_SFIELD_PORT,
         POTR_CONFIG_SFIELD_MEMBERS,
+        POTR_CONFIG_SFIELD_SEND_RATE_LIMIT,
+        POTR_CONFIG_SFIELD_SEND_BURST_SIZE,
         POTR_CONFIG_SFIELD_COUNT
     } potr_internal_config_service_field_id;
 
     /** スキーマ 1 項目分の仕様です。 */
     typedef struct potr_internal_config_field_spec
     {
-        unsigned int id;                        /**< 項目識別子 (GFIELD_* または SFIELD_*)。 */
-        unsigned int pad;                       /**< 明示的アラインメントです。0 を指定します。 */
-        const char *name;                       /**< JSON キー名。 */
-        potr_internal_config_value_kind kind;   /**< 型の種別。 */
-        uint32_t min_val;                       /**< 数値項目の下限。 */
-        uint32_t max_val;                       /**< 数値項目の上限。 */
-        uint32_t default_val;                   /**< 既定値 (構造体初期値)。 */
-        int allow_minus_one;                    /**< JSON の -1 (POTR_FLOW_CONTROL_DISABLED) を許すか。 */
+        unsigned int id;                      /**< 項目識別子 (GFIELD_* または SFIELD_*)。 */
+        unsigned int pad;                     /**< 明示的アラインメントです。0 を指定します。 */
+        const char *name;                     /**< JSON キー名。 */
+        potr_internal_config_value_kind kind; /**< 型の種別。 */
+        uint32_t min_val;                     /**< 32 ビット以下の数値項目の下限。 */
+        uint32_t max_val;                     /**< 32 ビット以下の数値項目の上限。 */
+        uint32_t default_val;                 /**< 既定値 (構造体初期値)。 */
+        int allow_minus_one; /**< JSON の -1 (POTR_FLOW_CONTROL_DISABLED または POTR_SEND_RATE_UNLIMITED) を許すか。 */
         int zero_is_default_in_struct;          /**< 直接構造体で 0 を既定値扱いするか (ttl、max_peers)。 */
         uint32_t applicable_types;              /**< 使える通信種別のビット集合。 */
         potr_internal_config_auth_req auth_req; /**< 認証方式の適用条件。 */

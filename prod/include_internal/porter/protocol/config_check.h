@@ -63,6 +63,42 @@ extern "C"
     extern void potr_internal_config_resolve_health(const potr_service_def *service, const potr_global_config *global,
                                                     potr_time_setting *interval_out, potr_time_setting *timeout_out);
 
+    /** 送信の速さの制限の 2 項目を、global とサービスの値を合わせて判定した結果です。 */
+    typedef enum potr_internal_send_rate_state
+    {
+        POTR_INTERNAL_SEND_RATE_STATE_NONE = 0,          /**< 制限しない。RAW の通信種別を含みます。 */
+        POTR_INTERNAL_SEND_RATE_STATE_ENABLED = 1,       /**< 制限する。 */
+        POTR_INTERNAL_SEND_RATE_STATE_UNDETERMINED = 2,  /**< 使う値に誤りがあるため、判定できない。 */
+        POTR_INTERNAL_SEND_RATE_STATE_BURST_MISSING = 3, /**< 速度を制限するのに、集中許容量の指定がない。 */
+        POTR_INTERNAL_SEND_RATE_STATE_BURST_TOO_SMALL =
+            4 /**< 集中許容量が、1 パケットの最大長を全経路へ送る量より小さい。 */
+    } potr_internal_send_rate_state;
+
+    /** 送信の速さの制限で使う値です。 */
+    typedef struct potr_internal_send_rate_config
+    {
+        uint64_t rate;               /**< 速度 [bit/s]。制限しない場合と、判定できない場合は 0 です。 */
+        uint32_t burst_size;         /**< 集中許容量 [byte]。制限しない場合と、判定できない場合は 0 です。 */
+        uint32_t minimum_burst_size; /**< 集中許容量の下限 [byte]。制限する場合と、小さすぎる場合だけ格納します。 */
+    } potr_internal_send_rate_config;
+
+    /**
+     *  @brief          送信の速さの制限で使う値を、global とサービスの値から求めます。
+     *  @param[in]      service     サービス定義。NULL は不可。
+     *  @param[in]      global      グローバル設定。NULL は不可。
+     *  @param[in]      errors      段階 3 の誤り記録。構造体の直接指定では NULL を指定します。
+     *  @param[out]     config_out  求めた値。NULL は不可。
+     *  @return         判定の結果。
+     *
+     *  集中許容量の下限は「(共通ヘッダー長 + max_payload) × 経路の数」です。\n
+     *  経路の数は、src_addr または dst_addr を指定した経路の数です。どちらも指定しない構成では 1 とします。\n
+     *  max_payload に誤りがある場合は、下限と比べません。
+     */
+    extern potr_internal_send_rate_state
+    potr_internal_config_resolve_send_rate(const potr_service_def *service, const potr_global_config *global,
+                                           const potr_internal_config_field_errors *errors,
+                                           potr_internal_send_rate_config *config_out);
+
     /**
      *  @brief          設定項目の時間幅と制御状態を検証します。
      *  @param[in]      spec 項目仕様。NULL は不可。

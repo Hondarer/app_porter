@@ -47,10 +47,10 @@ struct validate_capture
     std::vector<std::string> auth_paths;
 };
 
-void capture_service(int64_t service_id, void *user_data)
+void capture_service(const potr_config_service_info *service, void *user_data)
 {
     validate_capture *cap = static_cast<validate_capture *>(user_data);
-    cap->services.push_back(service_id);
+    cap->services.push_back(service->service_id);
 }
 
 void capture_issue(const potr_config_issue *issue, void *user_data)

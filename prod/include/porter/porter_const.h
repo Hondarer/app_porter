@@ -22,6 +22,7 @@
 #define PORTER_CONST_H
 
 #include <assert.h>
+#include <stdint.h>
 
 /** @defgroup POTR_SEND_FLAG 送信オプション フラグ (potr_service_send の flags 引数)
  *  @ingroup        PORTER_PUBLIC_API
@@ -228,6 +229,19 @@ typedef enum potr_ping_state
 } potr_ping_state;
 static_assert(sizeof(potr_ping_state) == sizeof(int), "potr_ping_state must be int-sized");
 
+/** @} */
+
+/** @defgroup POTR_SEND_RATE 送信の速さの制限
+ *  @ingroup        PORTER_PUBLIC_API
+ *  サービスごとに、送信の速度と一度に送れる量の上限を設定する機能の定数です。
+ */
+
+/**
+ *  @ingroup        POTR_SEND_RATE
+ *  @{
+ */
+#define POTR_SEND_RATE_UNLIMITED \
+    UINT64_MAX /**< 「制限しない」を表す専用の値。サービス定義の send_rate_limit に指定でき、グローバル設定の上限を、そのサービスだけ外します。グローバル設定には指定できません (0 が「制限しない」です)。設定ファイルでは -1 と記載します。 */
 /** @} */
 
 /** @defgroup POTR_FLOW_CONTROL フロー制御

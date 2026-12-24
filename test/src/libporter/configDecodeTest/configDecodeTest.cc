@@ -51,6 +51,7 @@ struct decode_capture
 {
     std::vector<decode_issue> issues;
     std::vector<int64_t> services;
+    std::vector<potr_config_service_info> infos;
     std::vector<std::string> auth_key_paths;
     std::vector<std::string> auth_paths;
 };
@@ -68,10 +69,11 @@ void on_decode_issue(const potr_config_issue *issue, void *user_data)
     cap->issues.push_back(item);
 }
 
-void on_decode_service(int64_t service_id, void *user_data)
+void on_decode_service(const potr_config_service_info *service, void *user_data)
 {
     auto *cap = static_cast<decode_capture *>(user_data);
-    cap->services.push_back(service_id);
+    cap->services.push_back(service->service_id);
+    cap->infos.push_back(*service);
 }
 
 void on_decode_auth(const potr_config_file_ref *ref, void *user_data)
@@ -688,7 +690,7 @@ TEST(configDecodeTest, acceptsTcpHealthTimeoutAboveIntMaxMilliseconds)
     potr_internal_config_service_dispose(&service);
 }
 
-// すべての global 22 キーに対して型不一致・不正文字列・値域外・"-1"・重複・未知キーを検査することの確認
+// すべての global 24 キーに対して型不一致・不正文字列・値域外・"-1"・重複・未知キーを検査することの確認
 TEST(configDecodeTest, validatesAllGlobalKeysAndTimeStringEdgeCases)
 {
     // Arrange
@@ -696,9 +698,9 @@ TEST(configDecodeTest, validatesAllGlobalKeysAndTimeStringEdgeCases)
     size_t gcount = 0U;
     const potr_internal_config_field_spec *gtab = potr_internal_config_schema_global_table(&gcount);
     ASSERT_NE(nullptr, gtab); // [状態確認] - gtab が nullptr 以外であること。
-    ASSERT_EQ(22U, gcount);   // [状態確認] - gcount が 22 であること。
+    ASSERT_EQ(24U, gcount);   // [状態確認] - gcount が 24 であること。
 
-    // 1) 全 22 global キーに対して、無効文字列・型不一致・4294967295 (許容/拒否) を順に確認
+    // 1) 全 24 global キーに対して、無効文字列・型不一致・値域外の値を順に確認
     for (size_t i = 0U; i < gcount; i++)
     {
         const potr_internal_config_field_spec *spec = &gtab[i];
@@ -712,9 +714,9 @@ TEST(configDecodeTest, validatesAllGlobalKeysAndTimeStringEdgeCases)
         int ret_bool = potr_internal_config_decode_validate_all(root_bool, POTR_CONFIG_ROLE_ALL, nullptr, nullptr,
                                                                 &cap_bool, &r_bool);
         cjson_app_cJSON_Delete(root_bool);
-        // [確認_異常系 回数=22] - 真偽値を指定した potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+        // [確認_異常系 回数=24] - 真偽値を指定した potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
         EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_bool);
-        // [確認_異常系 回数=22] - 真偽値で TYPE_MISMATCH が返ること。
+        // [確認_異常系 回数=24] - 真偽値で TYPE_MISMATCH が返ること。
         EXPECT_TRUE(has_issue(cap_bool, POTR_CONFIG_ISSUE_TYPE_MISMATCH, key_path));
 
         cJSON *root_str = parse_jsonc(js + "\"-0\"}}");
@@ -724,21 +726,23 @@ TEST(configDecodeTest, validatesAllGlobalKeysAndTimeStringEdgeCases)
         int ret_str = potr_internal_config_decode_validate_all(root_str, POTR_CONFIG_ROLE_ALL, nullptr, nullptr,
                                                                &cap_str, &r_str);
         cjson_app_cJSON_Delete(root_str);
-        // [確認_異常系 回数=22] - "-0" を指定した potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+        // [確認_異常系 回数=24] - "-0" を指定した potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
         EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_str);
-        // [確認_異常系 回数=22] - 文字列 "-0" が INVALID_VALUE として拒否されること。
+        // [確認_異常系 回数=24] - 文字列 "-0" が INVALID_VALUE として拒否されること。
         EXPECT_TRUE(has_issue(cap_str, POTR_CONFIG_ISSUE_INVALID_VALUE, key_path));
 
-        cJSON *root_dis = parse_jsonc(js + "4294967295}}");
+        // 送信の速度だけは 64 ビットのため、上限を 1 超える値を使う。ほかの項目は、専用値の表現である 4294967295 を使う。
+        const std::string over = (spec->kind == POTR_CONFIG_VAL_SEND_RATE) ? "1000000000001" : "4294967295";
+        cJSON *root_dis = parse_jsonc(js + over + "}}");
         decode_capture cap_dis;
         potr_internal_config_reporter r_dis = {};
         potr_internal_config_reporter_init(&r_dis, "g.jsonc", on_decode_issue, &cap_dis, 0);
         int ret_dis = potr_internal_config_decode_validate_all(root_dis, POTR_CONFIG_ROLE_ALL, nullptr, nullptr,
                                                                &cap_dis, &r_dis);
         cjson_app_cJSON_Delete(root_dis);
-        // [確認_異常系 回数=22] - 4294967295 を指定した potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+        // [確認_異常系 回数=24] - over を指定した potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
         EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_dis);
-        // [確認_異常系 回数=22] - 時間項目は数値型として拒否し、整数項目は専用値表現 4294967295 を範囲外として拒否すること。
+        // [確認_異常系 回数=24] - 時間項目は数値型として拒否し、整数項目は over を範囲外として拒否すること。
         EXPECT_TRUE(has_issue(cap_dis,
                               spec->kind == POTR_CONFIG_VAL_TIME ? POTR_CONFIG_ISSUE_TYPE_MISMATCH
                                                                  : POTR_CONFIG_ISSUE_OUT_OF_RANGE,
@@ -991,25 +995,26 @@ TEST(configDecodeTest, validatesServiceKeysTypeMatrixAuthAndKeySecrecy)
     // [確認_正常系] - 誤りのある項目は除外し、有効な pinned_certs/0 のみが on_auth_file へ渡ること。
     EXPECT_EQ("/services/1003/pinned_certs/0", cap.auth_key_paths[0]);
 
-    // 2) 全 35 service 固定キーに対する型誤り・63 byte 長さ受理の確認
+    // 2) 全 37 service 固定キーに対する型誤り・63 byte 長さ受理の確認
     size_t scount = 0U;
     const potr_internal_config_field_spec *stab = potr_internal_config_schema_service_table(&scount);
-    ASSERT_EQ(35U, scount); // [確認_正常系] - scount が 35 であること。
+    ASSERT_EQ(37U, scount); // [確認_正常系] - scount が 37 であること。
     for (size_t i = 0U; i < scount; i++)
     {
         const potr_internal_config_field_spec *spec = &stab[i];
         if (spec->kind == POTR_CONFIG_VAL_U8 || spec->kind == POTR_CONFIG_VAL_U16 ||
-            spec->kind == POTR_CONFIG_VAL_U32 || spec->kind == POTR_CONFIG_VAL_TIME)
+            spec->kind == POTR_CONFIG_VAL_U32 || spec->kind == POTR_CONFIG_VAL_TIME ||
+            spec->kind == POTR_CONFIG_VAL_SEND_RATE)
         {
             std::string js = std::string("{\"services\":{\"1\":{\"") + spec->name + "\":true}}}";
             cJSON *r_type = parse_jsonc(js);
             decode_capture cap_t;
             potr_internal_config_reporter rep_t = {};
             potr_internal_config_reporter_init(&rep_t, "s.jsonc", on_decode_issue, &cap_t, 0);
-            // [確認_異常系 回数=22] - service の固定キーに真偽値を指定した potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+            // [確認_異常系 回数=25] - service の固定キーに真偽値を指定した potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
             EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_config_decode_validate_all(
                                                    r_type, POTR_CONFIG_ROLE_ALL, nullptr, nullptr, &cap_t, &rep_t));
-            // [確認_異常系 回数=22] - cap_t、POTR_CONFIG_ISSUE_TYPE_MISMATCH、std::string("/services/1/") と spec->name の連結 を指定した has_issue() の戻り値が true であること。
+            // [確認_異常系 回数=25] - cap_t、POTR_CONFIG_ISSUE_TYPE_MISMATCH、std::string("/services/1/") と spec->name の連結 を指定した has_issue() の戻り値が true であること。
             EXPECT_TRUE(has_issue(cap_t, POTR_CONFIG_ISSUE_TYPE_MISMATCH, std::string("/services/1/") + spec->name));
             cjson_app_cJSON_Delete(r_type);
         }
@@ -1027,4 +1032,287 @@ TEST(configDecodeTest, validatesServiceKeysTypeMatrixAuthAndKeySecrecy)
     potr_internal_config_service_dispose(&s63);
     cjson_app_cJSON_Delete(r63);
     EXPECT_EQ(POTR_OK, ret63); // [確認_正常系] - 63 byte のアドレス文字列は境界値として受理されること。
+}
+
+namespace
+{
+
+/** 送信の速さの制限の 2 項目を含む設定と、期待する結果です。 */
+struct SendRateParam
+{
+    const char *name;
+    potr_type type;
+    int n_paths;
+    const char *global_items;
+    const char *service_items;
+    potr_config_issue_kind kind;
+    int pad;
+    const char *key_path; /* 誤りを期待しない場合は nullptr */
+    const char *expected_range;
+    uint64_t rate;
+    uint32_t burst_size;
+    uint32_t pad2;
+};
+
+void PrintTo(const SendRateParam &, std::ostream *);
+void PrintTo(const SendRateParam &p, std::ostream *os)
+{
+    *os << "name: " << p.name << ", type: " << static_cast<int>(p.type) << ", paths: " << p.n_paths
+        << ", global: " << p.global_items << ", service: " << p.service_items
+        << ", issue: " << ((p.key_path != nullptr) ? p.key_path : "(none)") << ", rate: " << p.rate
+        << ", burst: " << p.burst_size;
+}
+
+/** サービス 1 件の設定ファイルを組み立てます。service_items は、先頭に "," を付けて渡します。 */
+std::string send_rate_json(const SendRateParam &param)
+{
+    std::string service;
+
+    switch (param.type)
+    {
+    case POTR_TYPE_UNICAST_RAW:
+        service = "\"type\":\"unicast_raw\",\"dst_port\":5001";
+        break;
+    case POTR_TYPE_MULTICAST_RAW:
+        service = "\"type\":\"multicast_raw\",\"dst_port\":5001,\"multicast_group\":\"239.0.0.1\"";
+        break;
+    case POTR_TYPE_BROADCAST_RAW:
+        service = "\"type\":\"broadcast_raw\",\"dst_port\":5001";
+        break;
+    case POTR_TYPE_UNICAST_RAW_GROUP:
+        service = "\"type\":\"unicast_raw_group\",\"port\":5001,\"members\":{\"1\":{\"addr1\":\"127.0.0.1\"},"
+                  "\"2\":{\"addr1\":\"127.0.0.2\"}}";
+        break;
+    case POTR_TYPE_UNICAST_BIDIR_N1:
+        service = "\"type\":\"unicast_bidir_n1\",\"dst_port\":5001";
+        break;
+    case POTR_TYPE_TCP:
+        service = "\"type\":\"tcp\",\"dst_port\":5001";
+        break;
+    case POTR_TYPE_MULTICAST:
+    case POTR_TYPE_BROADCAST:
+    case POTR_TYPE_UNICAST:
+    case POTR_TYPE_UNICAST_BIDIR:
+    case POTR_TYPE_TCP_BIDIR:
+    default:
+        service = "\"type\":\"unicast\",\"dst_port\":5001";
+        break;
+    }
+
+    for (int i = 1; i <= param.n_paths; i++)
+    {
+        const std::string number = std::to_string(i);
+        const std::string address = "\":\"127.0.0." + number + "\"";
+
+        if (param.type != POTR_TYPE_UNICAST_BIDIR_N1 && param.type != POTR_TYPE_UNICAST_RAW_GROUP)
+        {
+            service += ",\"src_addr" + number + address;
+        }
+        if (param.type != POTR_TYPE_BROADCAST_RAW && param.type != POTR_TYPE_UNICAST_RAW_GROUP)
+        {
+            service += ",\"dst_addr" + number + address;
+        }
+    }
+
+    return std::string("{\"global\":{") + param.global_items + "},\"services\":{\"1001\":{" + service +
+           param.service_items + "}}}";
+}
+
+} // namespace
+
+class configDecodeSendRateTest : public TestWithParam<SendRateParam>
+{
+};
+
+// 送信の速さの制限の 2 項目を、global とサービスの値を合わせて検査し、使われる値をサービスの内容として通知することの確認
+// potr-req: id=POTR-CONFIG-FUNC-010; uuid=55040fb2-42be-4138-a99d-77956c89f197
+// potr-req: id=POTR-CONFIG-FUNC-023; uuid=5c0d8c6d-0916-4b19-86bf-c98dafb8a2cd
+TEST_P(configDecodeSendRateTest, checks_and_notifies_effective_values)
+{
+    // Arrange
+    const SendRateParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    decode_capture cap;
+    potr_internal_config_reporter reporter = {};
+    potr_internal_config_reporter_init(&reporter, "rate.jsonc", on_decode_issue, &cap, 0);
+    // [状態] - param.global_items と param.service_items を書いた設定を用意する。
+    cJSON *root = parse_jsonc(send_rate_json(param));
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - サービスの通知を受け取るコールバックを指定して potr_internal_config_decode_validate_all() を呼び出す。
+    const int actual_ret = potr_internal_config_decode_validate_all(root, POTR_CONFIG_ROLE_ALL, on_decode_service,
+                                                                    nullptr, &cap, &reporter);
+
+    // Assert
+    EXPECT_EQ((param.key_path == nullptr) ? POTR_OK : POTR_ERR_INVALID_CONFIG,
+              actual_ret); // [確認_正常系] - 誤りを期待しない場合だけ POTR_OK を返すこと。
+    // [確認_正常系] - 報告した誤りの数が、誤りを期待しない場合は 0、期待する場合は 1 であること。
+    ASSERT_EQ((param.key_path == nullptr) ? 0U : 1U, cap.issues.size());
+    if (param.key_path != nullptr)
+    {
+        // [確認_異常系] - cap.issues[0].kind が param.kind と一致すること。
+        EXPECT_EQ(param.kind, cap.issues[0].kind);
+        // [確認_異常系] - cap.issues[0].key_path が param.key_path と一致すること。
+        EXPECT_EQ(param.key_path, cap.issues[0].key_path);
+        // [確認_異常系] - cap.issues[0].expected が param.expected_range と一致すること。
+        EXPECT_EQ(param.expected_range, cap.issues[0].expected);
+    }
+    ASSERT_EQ(1U, cap.infos.size());          // [確認_正常系] - cap.infos.size() の戻り値が 1 であること。
+    EXPECT_EQ(1001, cap.infos[0].service_id); // [確認_正常系] - cap.infos[0].service_id が 1001 であること。
+    // [確認_正常系] - cap.infos[0].send_rate_limit が param.rate と一致すること。
+    EXPECT_EQ(param.rate, cap.infos[0].send_rate_limit);
+    // [確認_正常系] - cap.infos[0].send_burst_size が param.burst_size と一致すること。
+    EXPECT_EQ(param.burst_size, cap.infos[0].send_burst_size);
+
+    // Cleanup
+    cjson_app_cJSON_Delete(root);
+}
+
+namespace
+{
+
+/** 誤りを期待しない組を作ります。 */
+SendRateParam send_rate_ok(const char *name, potr_type type, int n_paths, const char *global_items,
+                           const char *service_items, uint64_t rate, uint32_t burst_size)
+{
+    return SendRateParam{name, type,    n_paths, global_items, service_items, POTR_CONFIG_ISSUE_SYNTAX,
+                         0,    nullptr, "",      rate,         burst_size,    0U};
+}
+
+/** 誤りを 1 件期待する組を作ります。使われる値は、どちらも 0 を期待します。 */
+SendRateParam send_rate_ng(const char *name, potr_type type, int n_paths, const char *global_items,
+                           const char *service_items, potr_config_issue_kind kind, const char *key_path,
+                           const char *expected_range)
+{
+    return SendRateParam{name, type, n_paths, global_items, service_items, kind, 0, key_path, expected_range,
+                         0U,   0U,   0U};
+}
+
+#define RATE_G             "\"send_rate_limit\":100000000"
+#define BURST_G            "\"send_burst_size\":250000"
+#define SERVICE_RATE_PATH  "/services/1001/send_rate_limit"
+#define SERVICE_BURST_PATH "/services/1001/send_burst_size"
+#define GLOBAL_RATE_RANGE  "0..1000000000000"
+#define SERVICE_RATE_RANGE "-1 or 0..1000000000000"
+#define BURST_RANGE        "0..4294967294"
+
+} // namespace
+
+INSTANTIATE_TEST_SUITE_P(
+    Effective, configDecodeSendRateTest,
+    Values(send_rate_ok("omitted", POTR_TYPE_UNICAST, 1, "", "", 0U, 0U),
+           send_rate_ok("global_values", POTR_TYPE_UNICAST, 1, RATE_G "," BURST_G, "", 100000000U, 250000U),
+           send_rate_ok("zero_inherits_global", POTR_TYPE_UNICAST, 1, RATE_G "," BURST_G,
+                        ",\"send_rate_limit\":0,\"send_burst_size\":0", 100000000U, 250000U),
+           send_rate_ok("service_overrides_both", POTR_TYPE_TCP, 1, RATE_G "," BURST_G,
+                        ",\"send_rate_limit\":64000,\"send_burst_size\":3000", 64000U, 3000U),
+           send_rate_ok("service_overrides_rate_only", POTR_TYPE_UNICAST, 1, RATE_G "," BURST_G,
+                        ",\"send_rate_limit\":64000", 64000U, 250000U),
+           send_rate_ok("service_overrides_burst_only", POTR_TYPE_UNICAST, 1, RATE_G "," BURST_G,
+                        ",\"send_burst_size\":3000", 100000000U, 3000U),
+           send_rate_ok("service_minus_one_removes_limit", POTR_TYPE_UNICAST, 1, RATE_G "," BURST_G,
+                        ",\"send_rate_limit\":-1", 0U, 0U),
+           send_rate_ok("numeric_strings", POTR_TYPE_UNICAST, 1, "",
+                        ",\"send_rate_limit\":\"100000000\",\"send_burst_size\":\"3000\"", 100000000U, 3000U),
+           send_rate_ok("minus_one_string", POTR_TYPE_UNICAST, 1, RATE_G "," BURST_G, ",\"send_rate_limit\":\"-1\"", 0U,
+                        0U),
+           send_rate_ok("maximum_values", POTR_TYPE_UNICAST, 1, "",
+                        ",\"send_rate_limit\":1000000000000,\"send_burst_size\":4294967294", 1000000000000U,
+                        4294967294U),
+           send_rate_ok("burst_without_rate_is_ignored", POTR_TYPE_UNICAST, 1, "", ",\"send_burst_size\":1", 0U, 0U),
+           send_rate_ok("minimum_burst_of_one_path", POTR_TYPE_UNICAST, 1, RATE_G, ",\"send_burst_size\":1472",
+                        100000000U, 1472U),
+           send_rate_ok("minimum_burst_is_same_with_encryption", POTR_TYPE_UNICAST, 1, RATE_G,
+                        ",\"send_burst_size\":1472,\"encrypt_key\":\"passphrase\"", 100000000U, 1472U),
+           send_rate_ok("minimum_burst_of_two_paths", POTR_TYPE_UNICAST, 2, RATE_G, ",\"send_burst_size\":2944",
+                        100000000U, 2944U),
+           send_rate_ok("minimum_burst_of_eight_server_paths", POTR_TYPE_UNICAST_BIDIR_N1, 8, RATE_G,
+                        ",\"send_burst_size\":11776", 100000000U, 11776U),
+           send_rate_ok("minimum_burst_without_address", POTR_TYPE_UNICAST_BIDIR_N1, 0, RATE_G,
+                        ",\"send_burst_size\":1472", 100000000U, 1472U),
+           send_rate_ok("minimum_burst_follows_max_payload", POTR_TYPE_UNICAST, 1, RATE_G ",\"max_payload\":1000",
+                        ",\"send_burst_size\":1096", 100000000U, 1096U),
+           send_rate_ok("raw_ignores_global", POTR_TYPE_UNICAST_RAW, 1, RATE_G, "", 0U, 0U),
+           send_rate_ok("raw_group_ignores_global", POTR_TYPE_UNICAST_RAW_GROUP, 1, RATE_G, "", 0U, 0U)),
+    [](const TestParamInfo<SendRateParam> &param_info) { return std::string(param_info.param.name); });
+
+INSTANTIATE_TEST_SUITE_P(
+    Invalid, configDecodeSendRateTest,
+    Values(send_rate_ng("global_rate_minus_one", POTR_TYPE_UNICAST, 1, "\"send_rate_limit\":-1," BURST_G, "",
+                        POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/send_rate_limit", GLOBAL_RATE_RANGE),
+           send_rate_ng("global_rate_over_maximum", POTR_TYPE_UNICAST, 1, "\"send_rate_limit\":1000000000001," BURST_G,
+                        "", POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/send_rate_limit", GLOBAL_RATE_RANGE),
+           send_rate_ng("global_burst_minus_one", POTR_TYPE_UNICAST, 1, RATE_G ",\"send_burst_size\":-1", "",
+                        POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/send_burst_size", BURST_RANGE),
+           send_rate_ng("service_rate_minus_two", POTR_TYPE_UNICAST, 1, RATE_G "," BURST_G, ",\"send_rate_limit\":-2",
+                        POTR_CONFIG_ISSUE_OUT_OF_RANGE, SERVICE_RATE_PATH, SERVICE_RATE_RANGE),
+           send_rate_ng("service_rate_over_maximum", POTR_TYPE_UNICAST, 1, RATE_G "," BURST_G,
+                        ",\"send_rate_limit\":1000000000001", POTR_CONFIG_ISSUE_OUT_OF_RANGE, SERVICE_RATE_PATH,
+                        SERVICE_RATE_RANGE),
+           send_rate_ng("service_rate_is_dedicated_value", POTR_TYPE_UNICAST, 1, RATE_G "," BURST_G,
+                        ",\"send_rate_limit\":18446744073709551615", POTR_CONFIG_ISSUE_OUT_OF_RANGE, SERVICE_RATE_PATH,
+                        SERVICE_RATE_RANGE),
+           send_rate_ng("service_rate_string_over_64_bits", POTR_TYPE_UNICAST, 1, RATE_G "," BURST_G,
+                        ",\"send_rate_limit\":\"99999999999999999999\"", POTR_CONFIG_ISSUE_OUT_OF_RANGE,
+                        SERVICE_RATE_PATH, SERVICE_RATE_RANGE),
+           send_rate_ng("service_rate_fraction", POTR_TYPE_UNICAST, 1, RATE_G "," BURST_G, ",\"send_rate_limit\":1.5",
+                        POTR_CONFIG_ISSUE_TYPE_MISMATCH, SERVICE_RATE_PATH, SERVICE_RATE_RANGE),
+           send_rate_ng("service_rate_with_unit", POTR_TYPE_UNICAST, 1, RATE_G "," BURST_G,
+                        ",\"send_rate_limit\":\"100M\"", POTR_CONFIG_ISSUE_INVALID_VALUE, SERVICE_RATE_PATH,
+                        SERVICE_RATE_RANGE),
+           send_rate_ng("service_burst_minus_one", POTR_TYPE_UNICAST, 1, RATE_G "," BURST_G, ",\"send_burst_size\":-1",
+                        POTR_CONFIG_ISSUE_OUT_OF_RANGE, SERVICE_BURST_PATH, BURST_RANGE),
+           send_rate_ng("burst_is_missing", POTR_TYPE_UNICAST, 1, RATE_G, "", POTR_CONFIG_ISSUE_MISSING,
+                        SERVICE_BURST_PATH, "1..4294967294"),
+           send_rate_ng("burst_below_one_path", POTR_TYPE_UNICAST, 1, RATE_G, ",\"send_burst_size\":1471",
+                        POTR_CONFIG_ISSUE_CONSTRAINT, SERVICE_BURST_PATH, "1472..4294967294"),
+           send_rate_ng("burst_below_one_path_without_address", POTR_TYPE_UNICAST_BIDIR_N1, 0, RATE_G,
+                        ",\"send_burst_size\":1471", POTR_CONFIG_ISSUE_CONSTRAINT, SERVICE_BURST_PATH,
+                        "1472..4294967294"),
+           send_rate_ng("burst_below_two_paths", POTR_TYPE_UNICAST, 2, RATE_G, ",\"send_burst_size\":2943",
+                        POTR_CONFIG_ISSUE_CONSTRAINT, SERVICE_BURST_PATH, "2944..4294967294"),
+           send_rate_ng("raw_rejects_service_rate", POTR_TYPE_UNICAST_RAW, 1, "", ",\"send_rate_limit\":0",
+                        POTR_CONFIG_ISSUE_NOT_APPLICABLE, SERVICE_RATE_PATH, ""),
+           send_rate_ng("multicast_raw_rejects_service_burst", POTR_TYPE_MULTICAST_RAW, 1, "",
+                        ",\"send_burst_size\":3000", POTR_CONFIG_ISSUE_NOT_APPLICABLE, SERVICE_BURST_PATH, ""),
+           send_rate_ng("broadcast_raw_rejects_service_rate", POTR_TYPE_BROADCAST_RAW, 1, "", ",\"send_rate_limit\":-1",
+                        POTR_CONFIG_ISSUE_NOT_APPLICABLE, SERVICE_RATE_PATH, ""),
+           send_rate_ng("raw_group_rejects_service_burst", POTR_TYPE_UNICAST_RAW_GROUP, 1, "",
+                        ",\"send_burst_size\":3000", POTR_CONFIG_ISSUE_NOT_APPLICABLE, SERVICE_BURST_PATH, ""),
+           SendRateParam{"duplicate_key_uses_first_value", POTR_TYPE_UNICAST, 1, RATE_G,
+                         ",\"send_burst_size\":3000,\"send_burst_size\":4000", POTR_CONFIG_ISSUE_DUPLICATE_KEY, 0,
+                         SERVICE_BURST_PATH, "", 100000000U, 3000U, 0U}),
+    [](const TestParamInfo<SendRateParam> &param_info) { return std::string(param_info.param.name); });
+
+// 通信種別が決まらないサービスでは、送信の速さの制限で使われる値を 0 として通知することの確認
+// potr-req: id=POTR-CONFIG-FUNC-010; uuid=55040fb2-42be-4138-a99d-77956c89f197
+TEST(configDecodeTest, unknownServiceTypeNotifiesNoSendRate)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    decode_capture cap;
+    potr_internal_config_reporter reporter = {};
+    potr_internal_config_reporter_init(&reporter, "type.jsonc", on_decode_issue, &cap, 0);
+    // [状態] - global に 2 項目を書き、サービスの type に未知の名前を書いた設定を用意する。
+    cJSON *root = parse_jsonc("{\"global\":{" RATE_G "," BURST_G "},"
+                              "\"services\":{\"1001\":{\"type\":\"unknown\",\"dst_port\":5001}}}");
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - サービスの通知を受け取るコールバックを指定して potr_internal_config_decode_validate_all() を呼び出す。
+    const int actual_ret = potr_internal_config_decode_validate_all(root, POTR_CONFIG_ROLE_ALL, on_decode_service,
+                                                                    nullptr, &cap, &reporter);
+
+    // Assert
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret); // [確認_異常系] - 戻り値が POTR_ERR_INVALID_CONFIG であること。
+    ASSERT_EQ(1U, cap.infos.size());                // [確認_正常系] - cap.infos.size() の戻り値が 1 であること。
+    EXPECT_EQ(1001, cap.infos[0].service_id);       // [確認_正常系] - cap.infos[0].service_id が 1001 であること。
+    EXPECT_EQ(0U, cap.infos[0].send_rate_limit);    // [確認_正常系] - cap.infos[0].send_rate_limit が 0 であること。
+    EXPECT_EQ(0U, cap.infos[0].send_burst_size);    // [確認_正常系] - cap.infos[0].send_burst_size が 0 であること。
+
+    // Cleanup
+    cjson_app_cJSON_Delete(root);
 }
