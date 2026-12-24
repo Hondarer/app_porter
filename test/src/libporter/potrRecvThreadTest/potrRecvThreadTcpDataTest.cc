@@ -187,20 +187,22 @@ TEST_F(potrRecvThreadTcpDataTest, duplicate_data_is_skipped_and_reading_continue
 }
 // [サブ手順参照 名前=potrRecvThreadTcpDataTest.TearDown]
 
-// TCP で受けたフロー制御パケットを、形式が正しい場合も不正な場合も、受け入れとして 1 件だけ記録し、フロー制御の処理へ渡すことの確認
+// TCP で受けたフロー制御パケットを、形式が正しい場合は受け入れ、不正な場合は解析できない入力として、1 件だけ記録することの確認
 // [サブ手順参照 名前=potrRecvThreadTcpDataTest.SetUp]
 TEST_F(potrRecvThreadTcpDataTest, flow_control_is_recorded_once_and_passed_to_handler)
 {
     // Arrange
     const uint8_t reasons[2] = {static_cast<uint8_t>(POTR_FLOW_CONTROL_REASON_CAPACITY), 0U};
+    const int expected_results[2] = {static_cast<int>(POTR_TRACE_RESULT_OK),
+                                     static_cast<int>(POTR_TRACE_DISCARD_MALFORMED)};
     ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
     // [状態] - 通信記録を有効にし、理由が容量の抑制の要求 (正しい形式) と、理由のない抑制の要求 (不正な形式) を用意する。
-    for (const uint8_t reason : reasons)
+    for (size_t i = 0U; i < 2U; i++)
     {
-        SCOPED_TRACE(static_cast<unsigned>(reason));
+        SCOPED_TRACE(i);
         uint8_t payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_SUPPRESS)};
         potr_packet pkt = {};
-        payload[POTR_FLOW_CTRL_OFF_REASONS] = reason;
+        payload[POTR_FLOW_CTRL_OFF_REASONS] = reasons[i];
         pkt.flags = POTR_FLAG_FLOW_CONTROL;
         pkt.payload = payload;
         pkt.payload_size = static_cast<uint16_t>(POTR_FLOW_CONTROL_PAYLOAD_SIZE);
@@ -211,10 +213,10 @@ TEST_F(potrRecvThreadTcpDataTest, flow_control_is_recorded_once_and_passed_to_ha
         // [Pre-Assert手順] - フロー制御パケットを返す。
         EXPECT_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
             .WillOnce(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
-        // [Pre-Assert確認_正常系 回数=2] - potr_internal_trace_point_record_recv() が、POTR_TRACE_RESULT_OK を指定して 1 回呼び出されること。
-        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(
-                                     &ctx, 0, _, _, Field(&potr_packet::flags, POTR_FLAG_FLOW_CONTROL), _,
-                                     static_cast<int>(POTR_TRACE_RESULT_OK)))
+        // [Pre-Assert確認_正常系 回数=2] - potr_internal_trace_point_record_recv() が、条件ごとの expected_results[i] を指定して 1 回呼び出されること。
+        EXPECT_CALL(mock_porter,
+                    potr_internal_trace_point_record_recv(
+                        &ctx, 0, _, _, Field(&potr_packet::flags, POTR_FLAG_FLOW_CONTROL), _, expected_results[i]))
             .Times(1);
         // [Pre-Assert確認_正常系 回数=2] - 形式の検査を行う potr_internal_flow_control_on_packet() が 1 回呼び出されること。
         EXPECT_CALL(mock_porter, potr_internal_flow_control_on_packet(&ctx, nullptr, _)).Times(1);

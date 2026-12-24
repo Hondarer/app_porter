@@ -207,7 +207,8 @@ TEST(threadRecvDispatchTest, udp_interrupt_ping_wake_targets_both_bidirectional_
     delegate_real_cplat_local_lock_dispose(ctx.health_mutex[0]);
 }
 
-// 旧 PING と旧 FIN はセッション破棄、採用判定前のサービス側の拒否は OK として記録する。
+// 旧 PING と旧 FIN はセッション破棄、受け入れを拒否している相手の DATA と PING は拒否として記録し、解除の後は採用判定に進むことの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
 TEST(threadRecvDispatchTest, stale_ping_and_fin_and_refused_data)
 {
     // Arrange
@@ -230,8 +231,12 @@ TEST(threadRecvDispatchTest, stale_ping_and_fin_and_refused_data)
     potr_packet data = ping;
     data.flags = POTR_FLAG_DATA;
     data.session_id = 3U;
-    // [状態] - 既知の ID は 2 とし、ID 3 の DATA を流量制御で事前に拒否する。
-    ON_CALL(mock_porter, potr_internal_flow_control_refused(&ctx, _, 3U, _)).WillByDefault(Return(1));
+    potr_packet refused_ping = data;
+    refused_ping.flags = POTR_FLAG_PING;
+    int refused = 1;
+    // [状態] - 既知の ID は 2 とし、ID 3 の DATA と PING を、refused が 1 の間は流量制御で事前に拒否する。
+    ON_CALL(mock_porter, potr_internal_flow_control_refused(&ctx, _, 3U, _))
+        .WillByDefault([&refused](auto...) { return refused; });
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - thread_recv_fin_on_packet() が呼び出されないこと。
@@ -245,23 +250,121 @@ TEST(threadRecvDispatchTest, stale_ping_and_fin_and_refused_data)
     EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire), &fin, &sender,
                                                                    POTR_TRACE_DISCARD_SESSION))
         .Times(1);
-    // [Pre-Assert確認_正常系] - potr_internal_trace_point_record_recv() が &ctx、0、wire、sizeof(wire)、&data、&sender、POTR_TRACE_RESULT_OK を指定して 1 回呼び出されること。
+    // [Pre-Assert確認_異常系] - potr_internal_trace_point_record_recv() が &ctx、0、wire、sizeof(wire)、&data、&sender、POTR_TRACE_DISCARD_REFUSED を指定して 1 回呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire), &data, &sender,
+                                                                   POTR_TRACE_DISCARD_REFUSED))
+        .Times(1);
+    // [Pre-Assert確認_異常系] - potr_internal_trace_point_record_recv() が &ctx、0、wire、sizeof(wire)、&refused_ping、&sender、POTR_TRACE_DISCARD_REFUSED を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire), &refused_ping, &sender,
+                                                                   POTR_TRACE_DISCARD_REFUSED))
+        .Times(1);
+    // [Pre-Assert確認_正常系] - 拒否の解除の後に、potr_internal_trace_point_record_recv() が &ctx、0、wire、sizeof(wire)、&refused_ping、&sender、POTR_TRACE_RESULT_OK を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire), &refused_ping, &sender,
                                                                    POTR_TRACE_RESULT_OK))
         .Times(1);
 
     // Act
-    // [手順] - 旧 PING、旧 FIN、事前に拒否する DATA を順に振り分ける。
+    // [手順] - 旧 PING、旧 FIN、事前に拒否する DATA と PING を順に振り分ける。
     const int ping_change = thread_recv_dispatch_packet(&slot, &ping, 0, &sender, wire, sizeof(wire));
     const int fin_change = thread_recv_dispatch_packet(&slot, &fin, 0, &sender, wire, sizeof(wire));
     const int data_change = thread_recv_dispatch_packet(&slot, &data, 0, &sender, wire, sizeof(wire));
+    const int refused_ping_change = thread_recv_dispatch_packet(&slot, &refused_ping, 0, &sender, wire, sizeof(wire));
+    const uint32_t session_while_refused = ctx.peer_session_id;
+    refused = 0;
+    // [手順] - 拒否を解除し、同じ PING を振り分ける。
+    (void)thread_recv_dispatch_packet(&slot, &refused_ping, 0, &sender, wire, sizeof(wire));
 
     // Assert
     EXPECT_EQ(0, ping_change); // [確認_異常系] - 旧 PING の thread_recv_dispatch_packet() の戻り値が 0 であること。
     EXPECT_EQ(0, fin_change);  // [確認_異常系] - 旧 FIN の thread_recv_dispatch_packet() の戻り値が 0 であること。
     EXPECT_EQ(0,
               data_change); // [確認_異常系] - 拒否した DATA の thread_recv_dispatch_packet() の戻り値が 0 であること。
-    EXPECT_EQ(2U, ctx.peer_session_id); // [確認_正常系] - ctx.peer_session_id が 2 であること。
+    // [確認_異常系] - 拒否した PING の thread_recv_dispatch_packet() の戻り値が 0 であること。
+    EXPECT_EQ(0, refused_ping_change);
+    // [確認_正常系] - 拒否している間は、セッションが 2 のまま替わらないこと。
+    EXPECT_EQ(2U, session_while_refused);
+    EXPECT_EQ(3U, ctx.peer_session_id); // [確認_正常系] - 解除の後は、セッション 3 を採用すること。
+}
+
+namespace
+{
+/** フロー制御パケットを受けたときに、記録する結果と、処理へ渡すかどうかの条件です。 */
+struct FlowControlRecordCase
+{
+    const char *name;
+    int64_t tv_sec;
+    int32_t tv_nsec;
+    uint32_t session_id;
+    int known;           // 相手のセッションを追跡中か
+    int expected_result; // 記録する結果
+    int expected_calls;  // フロー制御の処理を呼び出す回数
+    uint8_t reasons;
+    uint8_t padding[3]; // 構造体の末尾を 8 バイト境界にそろえるためのパディング
+};
+} // namespace
+
+// フロー制御パケットを、形式、セッションの順に調べて、当てはまった理由を 1 件だけ記録し、追跡中のセッションだけを処理へ渡すことの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST(threadRecvDispatchTest, flow_control_records_format_and_session_result)
+{
+    // Arrange
+    // [状態] - 追跡中のセッションを (500 秒 100 ナノ秒、識別子 200) とし、一致する場合、一致しない場合、未知の場合と、形式が不正な場合の 7 条件を用意する。
+    const uint8_t valid = static_cast<uint8_t>(POTR_FLOW_CONTROL_REASON_CAPACITY);
+    const FlowControlRecordCase cases[] = {
+        {"adopted", 500, 100, 200U, 1, POTR_TRACE_RESULT_OK, 1, valid, {}},
+        {"different_id", 500, 100, 201U, 1, POTR_TRACE_DISCARD_SESSION, 0, valid, {}},
+        {"different_sec", 499, 100, 200U, 1, POTR_TRACE_DISCARD_SESSION, 0, valid, {}},
+        {"different_nsec", 500, 101, 200U, 1, POTR_TRACE_DISCARD_SESSION, 0, valid, {}},
+        {"unknown_session", 500, 100, 200U, 0, POTR_TRACE_DISCARD_SESSION, 0, valid, {}},
+        {"malformed", 500, 100, 200U, 1, POTR_TRACE_DISCARD_MALFORMED, 1, 0U, {}},
+        {"malformed_of_different_session", 500, 100, 201U, 1, POTR_TRACE_DISCARD_MALFORMED, 0, 0U, {}},
+    };
+    for (const auto &item : cases)
+    {
+        SCOPED_TRACE(item.name);
+        NiceMock<Mock_cplat> mock_cplat;
+        NiceMock<Mock_porter> mock_porter;
+        potr_context ctx = {};
+        ctx.role = POTR_ROLE_SENDER;
+        ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
+        ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+        ctx.peer_session_known = item.known;
+        ctx.peer_session_id = 200U;
+        ctx.peer_session_ts.tv_sec = 500;
+        ctx.peer_session_ts.tv_nsec = 100;
+        thread_recv_slot slot = {};
+        thread_recv_slot_init_ctx(&slot, &ctx);
+        cplat_ipv4_endpoint sender = {};
+        uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+        uint8_t payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_SUPPRESS)};
+        potr_packet pkt = {};
+        payload[POTR_FLOW_CTRL_OFF_REASONS] = item.reasons;
+        pkt.flags = POTR_FLAG_FLOW_CONTROL;
+        pkt.session_tv_sec = item.tv_sec;
+        pkt.session_tv_nsec = item.tv_nsec;
+        pkt.session_id = item.session_id;
+        pkt.payload = payload;
+        pkt.payload_size = static_cast<uint16_t>(POTR_FLOW_CONTROL_PAYLOAD_SIZE);
+
+        // Pre-Assert
+        // [Pre-Assert確認_正常系 回数=7] - potr_internal_trace_point_record_recv() が、条件ごとの expected_result を指定して 1 回だけ呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire), &pkt, &sender,
+                                                                       item.expected_result))
+            .Times(1);
+        // [Pre-Assert確認_正常系 回数=7] - potr_internal_flow_control_on_peer_packet() が expected_calls 回呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_flow_control_on_peer_packet(&ctx, nullptr, &pkt))
+            .Times(item.expected_calls);
+        // [Pre-Assert確認_正常系 回数=7] - potr_internal_flow_control_on_packet() が expected_calls 回呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_flow_control_on_packet(&ctx, nullptr, &pkt)).Times(item.expected_calls);
+
+        // Act
+        // [手順] - サービス用のスロットへパケットを振り分ける。
+        const int changed = thread_recv_dispatch_packet(&slot, &pkt, 0, &sender, wire, sizeof(wire));
+
+        // Assert
+        // [確認_正常系 回数=7] - thread_recv_dispatch_packet() の戻り値が 0 であること。
+        EXPECT_EQ(0, changed);
+    }
 }
 
 // 双方向 1 対 1 の送信者で、受信スレッドから渡された各パケットを 1 回だけ記録することの確認
@@ -298,6 +401,16 @@ TEST(threadRecvDispatchTest, bidirectional_sender_records_each_control_packet_on
         pkt.session_id = 42U;
         pkt.seq_num = 1U;
         pkt.ack_num = 0U;
+        const uint8_t suppress_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {
+            static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_SUPPRESS), 0U, 0U, 0U, 0U,
+            static_cast<uint8_t>(POTR_FLOW_CONTROL_REASON_CAPACITY)};
+        if (flags == POTR_FLAG_FLOW_CONTROL)
+        {
+            // フロー制御パケットは、形式の正しい抑制の要求とする (通番は 0)。
+            pkt.seq_num = 0U;
+            pkt.payload = suppress_payload;
+            pkt.payload_size = static_cast<uint16_t>(POTR_FLOW_CONTROL_PAYLOAD_SIZE);
+        }
         int expected_change = 0;
         if (flags == POTR_FLAG_PING)
         {

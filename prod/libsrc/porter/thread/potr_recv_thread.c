@@ -1526,6 +1526,7 @@ static void recv_thread_func(void *arg)
         {
             size_t recv_len = 0;
             int recv_result;
+            int replay_result;
 
             if (cplat_atomic_load_i32(&ctx->running[0], CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
             {
@@ -1709,18 +1710,24 @@ static void recv_thread_func(void *arg)
                 continue;
             }
 
-            if (check_service_replay(ctx, &pkt, buf) != POTR_OK)
+            replay_result = check_service_replay(ctx, &pkt, buf);
+
+            /*
+             * 片方向 UDP の送信者は、フロー制御パケットの形式を、受信者の管理表へ反映する処理の中で検査する。
+             * 形式が不正なパケットを、リプレイの検査での破棄と区別して記録する。
+             */
+            if (is_oneway_udp_sender(ctx->service.type, ctx->role) && (pkt.flags & POTR_FLAG_FLOW_CONTROL) != 0U &&
+                !flow_control_is_well_formed(&pkt))
             {
-                int trace_result = (int)POTR_TRACE_DISCARD_REPLAY;
+                potr_internal_trace_point_recv(ctx, i, buf, recv_len, &pkt, &sender_addr,
+                                               (int)POTR_TRACE_DISCARD_MALFORMED);
+                continue;
+            }
 
-                /* 片方向 UDP の送信者は、形式が不正なフロー制御パケットも、受信者の管理表へ反映する処理の中で破棄する。 */
-                if (is_oneway_udp_sender(ctx->service.type, ctx->role) && (pkt.flags & POTR_FLAG_FLOW_CONTROL) != 0U &&
-                    !flow_control_is_well_formed(&pkt))
-                {
-                    trace_result = potr_internal_trace_malformed_flow_control_result(ctx);
-                }
-
-                potr_internal_trace_point_recv(ctx, i, buf, recv_len, &pkt, &sender_addr, trace_result);
+            if (replay_result != POTR_OK)
+            {
+                potr_internal_trace_point_recv(ctx, i, buf, recv_len, &pkt, &sender_addr,
+                                               (int)POTR_TRACE_DISCARD_REPLAY);
                 continue;
             }
 
@@ -1913,7 +1920,7 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
 
     if ((pkt.flags & POTR_FLAG_FLOW_CONTROL) != 0U && !flow_control_is_well_formed(&pkt))
     {
-        trace_result = potr_internal_trace_malformed_flow_control_result(ctx);
+        trace_result = (int)POTR_TRACE_DISCARD_MALFORMED;
     }
 
     /* 受信検証を通過した。種別ごとの処理が FIN_ACK などを送出する前に記録する。 */

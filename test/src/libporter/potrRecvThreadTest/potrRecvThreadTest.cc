@@ -1104,15 +1104,19 @@ struct MalformedFlowControlCase
 };
 } // namespace
 
-// 形式が不正なフロー制御パケットを破棄する場合に、通信種別ごとに決めた結果を 1 件だけ記録し、処理へ渡さないことの確認
+// 形式が不正なフロー制御パケットを、片方向の送信者は解析できない入力として、リプレイの検査で破棄した場合はその理由で、1 件だけ記録することの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
 TEST(potrRecvThreadTest, malformed_flow_control_is_recorded_once_and_discarded)
 {
     // Arrange
-    // [状態] - 片方向 UDP の 3 種の送信者と、リプレイの検査で破棄する双方向 1 対 1 の送信者で、理由のない抑制の要求を 1 件ずつ受信する。
+    // [状態] - 片方向 UDP の 3 種と RAW の 3 種の送信者、およびリプレイの検査で破棄する双方向 1 対 1 の送信者で、理由のない抑制の要求を 1 件ずつ受信する。
     const MalformedFlowControlCase cases[] = {
-        {POTR_TYPE_UNICAST, POTR_OK, POTR_TRACE_DISCARD_REPLAY},
-        {POTR_TYPE_MULTICAST, POTR_OK, POTR_TRACE_DISCARD_REPLAY},
-        {POTR_TYPE_BROADCAST, POTR_OK, POTR_TRACE_DISCARD_REPLAY},
+        {POTR_TYPE_UNICAST, POTR_OK, POTR_TRACE_DISCARD_MALFORMED},
+        {POTR_TYPE_MULTICAST, POTR_OK, POTR_TRACE_DISCARD_MALFORMED},
+        {POTR_TYPE_BROADCAST, POTR_OK, POTR_TRACE_DISCARD_MALFORMED},
+        {POTR_TYPE_UNICAST_RAW, POTR_OK, POTR_TRACE_DISCARD_MALFORMED},
+        {POTR_TYPE_MULTICAST_RAW, POTR_OK, POTR_TRACE_DISCARD_MALFORMED},
+        {POTR_TYPE_BROADCAST_RAW, POTR_OK, POTR_TRACE_DISCARD_MALFORMED},
         {POTR_TYPE_UNICAST_BIDIR, POTR_ERR_PROTOCOL, POTR_TRACE_DISCARD_REPLAY},
     };
     for (const auto &item : cases)
@@ -1129,7 +1133,7 @@ TEST(potrRecvThreadTest, malformed_flow_control_is_recorded_once_and_discarded)
         uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
         cplat_thread_fn entry = nullptr;
         prepare_datagram(mock_cplat, mock_porter, ctx, wire, POTR_FLAG_FLOW_CONTROL,
-                         entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareDatagram 回数=4]
+                         entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareDatagram 回数=7]
         uint8_t payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_SUPPRESS)};
         potr_packet pkt = {};
         pkt.service_id = ctx.service.service_id;
@@ -1144,21 +1148,21 @@ TEST(potrRecvThreadTest, malformed_flow_control_is_recorded_once_and_discarded)
         ON_CALL(mock_porter, thread_recv_replay_packet(_, _, _)).WillByDefault(Return(item.replay_result));
 
         // Pre-Assert
-        // [Pre-Assert確認_異常系 回数=4] - thread_recv_dispatch_packet() が呼び出されないこと。
+        // [Pre-Assert確認_異常系 回数=7] - thread_recv_dispatch_packet() が呼び出されないこと。
         EXPECT_CALL(mock_porter, thread_recv_dispatch_packet(_, _, _, _, _, _)).Times(0);
-        // [Pre-Assert確認_異常系 回数=4] - potr_internal_send_queue_wake_flow() が呼び出されないこと。
+        // [Pre-Assert確認_異常系 回数=7] - potr_internal_send_queue_wake_flow() が呼び出されないこと。
         EXPECT_CALL(mock_porter, potr_internal_send_queue_wake_flow(_)).Times(0);
-        // [Pre-Assert確認_異常系 回数=4] - potr_internal_trace_point_record_recv() が、条件ごとの expected_result を指定して 1 回呼び出されること。
+        // [Pre-Assert確認_異常系 回数=7] - potr_internal_trace_point_record_recv() が、条件ごとの expected_result を指定して 1 回呼び出されること。
         EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(
                                      &ctx, 0, wire, sizeof(wire), Field(&potr_packet::flags, POTR_FLAG_FLOW_CONTROL), _,
                                      item.expected_result))
             .Times(1);
 
         // Act
-        receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram 回数=4]
+        receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram 回数=7]
 
         // Assert
-        EXPECT_EQ(nullptr, ctx.receivers); // [確認_異常系 回数=4] - 受信者を登録しないこと。
+        EXPECT_EQ(nullptr, ctx.receivers); // [確認_異常系 回数=7] - 受信者を登録しないこと。
     }
 }
 

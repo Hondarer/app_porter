@@ -102,20 +102,30 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
 
     if ((pkt->flags & POTR_FLAG_FLOW_CONTROL) != 0)
     {
-        int trace_result = (int)POTR_TRACE_RESULT_OK;
+        int adopted = is_adopted_session(slot, pkt);
+        int trace_result;
 
+        /* 受信検証と同じ順 (解析、セッションの採否) に調べ、最初に当てはまった理由を 1 件だけ記録する。 */
         if (!flow_control_is_well_formed(pkt))
         {
-            trace_result = potr_internal_trace_malformed_flow_control_result(ctx);
+            trace_result = (int)POTR_TRACE_DISCARD_MALFORMED;
+        }
+        else if (adopted == 0)
+        {
+            trace_result = (int)POTR_TRACE_DISCARD_SESSION;
+        }
+        else
+        {
+            trace_result = (int)POTR_TRACE_RESULT_OK;
         }
 
         potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, trace_result);
 
         /*
          * 追跡中の相手セッションからの要求と解除、および multicast と broadcast の送信者からの監視対象の一覧だけを反映する。
-         * 古いセッションのパケットは破棄する。
+         * 古いセッションのパケットは破棄する。形式が不正なパケットは、フロー制御の処理が破棄する。
          */
-        if (is_adopted_session(slot, pkt) != 0)
+        if (adopted != 0)
         {
             potr_internal_flow_control_on_peer_packet(ctx, slot->peer, pkt);
             potr_internal_flow_control_on_packet(ctx, slot->peer, pkt);
@@ -142,7 +152,8 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
 
         if (potr_internal_flow_control_refused(ctx, slot->peer_id, pkt->session_id, &pkt_session_ts) != 0)
         {
-            potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
+            potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender,
+                                           (int)POTR_TRACE_DISCARD_REFUSED);
             return 0;
         }
     }
