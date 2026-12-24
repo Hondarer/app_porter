@@ -76,6 +76,7 @@ Table: porter-bench の引数
 | `--mcast-group <ip>` | p6 のマルチキャスト グループ アドレス。 | `239.0.0.1` |
 | `--mcast-if <ip>` | p6 のマルチキャスト送受信インターフェイス。 | `127.0.0.1` |
 | `--run-timeout-s <S>` | p2、p6、p7 の 1 回あたりの打ち切り時間 [s]。 | `60` |
+| `--trace-file <path>` | すべてのサービスを開くときに渡す、通信記録のトレース設定ファイルのパス。測定に使うサービス ID の項目を、ファイルに書いておきます。 | 渡さない |
 | `--config <key>=<value>` | `potr_global_config` の設定項目を名前で上書きします (複数回指定可)。p1 から p7 のすべての条件に適用します。時間幅は `1ns`、`500us`、`250ms`、`1.5s` など、ナノ秒まで正確に表せる文字列で指定します。ヘルス間隔とタイムアウトには `disabled` も指定できます。`flow_control_receive_buffer_percent` には無効を表す `-1` も指定できます。 | なし |
 | `--out <path>` | CSV の出力先。 | 標準出力 |
 | `--no-header` | CSV のヘッダー行を出力しません。 | 出力する |
@@ -178,6 +179,7 @@ Table: CSV の列
 無効を表す `-1` は `-1` として記録します。  
 例えば `--config window_size=64 --config flow_control_capacity=1048576` は、`;cfg.window_size=64;cfg.flow_control_capacity=1048576` になります。  
 上書きを指定しなければ `cfg.` の項目は付けません。  
+`--trace-file` を指定した場合は、`cfg.` の項目の前に `trace=1` を追加します。パスは記録しません。  
 p6 の `cb_sleep_ms` は、遅い受信者が 1 個以上いる場合だけ記録します。  
 p3 の `cb_sleep_ms` は常に記録します。
 
@@ -263,7 +265,10 @@ Table: porter_bench_ab.py の引数
 |---|---|---|
 | `--exe <版の名前>=<パス>` | 版の名前と実行ファイルのパス。2 回以上指定します。先頭が基準の版です。 | - |
 | `--out-dir <dir>` | 結果の出力ディレクトリ。`<版の名前>/<条件名>.csv` に結果を出力します。標準出力は `.out`、標準エラー出力は `.err` に保存します。 | - |
-| `--matrix <basic\|tcp\|full>` | 測定する条件の行列。 | `basic` |
+| `--exe-arg <版の名前>=<引数>` | この版だけに加える porter-bench の引数。引数 1 個につき 1 回指定します。値を取る引数は、名前と値で 2 回指定します。 | なし |
+| `--matrix <basic\|tcp\|full\|trace>` | 測定する条件の行列。 | `basic` |
+| `--count <N>` | 1 回の実行で測る件数。すべての条件に適用します。 | 条件ごとの値 |
+| `--runs <R>` | 1 回の起動で繰り返す回数。すべての条件に適用します。 | 条件ごとの値 |
 | `--port <P>` | ループバックの基準ポート番号。 | `29000` |
 | `--timeout <s>` | 1 回の実行の制限時間 [s]。 | `900` |
 
@@ -274,10 +279,39 @@ Table: 測定する条件の行列
 | `basic` | p1 から p5 を、既定の引数で 1 条件ずつ (5 条件)。 |
 | `tcp` | TCP の送信方式を、p4 (TCP) を 1 条件、p5 (片方向) をペイロード長 {64, 5000} と送信フラグ 4 種とスレッド数 {1, 4} の組み合わせで 16 条件、p5 (双方向) を 1 条件の、合わせて 18 条件。 |
 | `full` | `basic` と `tcp` を、重複を除いて結合 (22 条件)。 |
+| `trace` | 通信記録の影響の判定用。p1 と p5 (片方向) を、`--bytes 64 --flags normal --threads 1 --inflight 16 --warmup 1000 --runs 10 --config max_payload=1376` に固定した 2 条件。 |
+
+`--count`、`--runs`、`--exe-arg` は、行列の引数より後に渡すため、行列の値を上書きします。
 
 実行の記録は `<出力ディレクトリ>/run-log.txt` に追記します。  
 1 回でも失敗または時間切れがあると、終了コードは 1 です。失敗した条件は、`.err` を確認してください。  
 同じ出力ディレクトリへ再実行すると、同名のファイルを上書きします。以前の結果を残す場合は、別のディレクトリへ移してください。
+
+### 通信記録の影響を測る
+
+通信記録を使わない場合と、記録を無効にしたトレース設定ファイルを監視する場合の、通信の速さへの影響を測る手順です。  
+porter-bench が開くサービスの ID は、すべて 1 です。トレース設定ファイルに、サービス 1 の項目を書きます。
+
+```jsonc
+{
+  "1": { "enabled": false }
+}
+```
+
+`trace` の行列を使い、同じ実行ファイルに 2 つの版の名前を付け、片方だけに `--trace-file` を渡します。`--trace-file` を知らない変更前の版も、同時に比べられます。
+
+```bash
+python3 app/porter/bin/porter_bench_ab.py \
+    --exe base=$HOME/porter-bench/base/porter-bench \
+    --exe target=$HOME/porter-bench/target/porter-bench \
+    --exe watch=$HOME/porter-bench/target/porter-bench \
+    --exe-arg watch=--trace-file --exe-arg watch=$HOME/porter-bench/disabled.trace.jsonc \
+    --out-dir $HOME/porter-bench/results --matrix trace --count 100000
+```
+
+- `--count` は、1 回の測定が 3 秒以上になる値にします。
+- 集計には `porter_bench_summarize_variants.py` を使います。`porter_bench_summarize.py` は `params` が同じ結果どうしを並べるため、`trace=1` が付いた結果を、付いていない結果と比べません。
+- 記録を有効にして測る場合は、`file_size_limit` と `generations` を、すべての記録が残る大きさにします。保存した件数と欠落の件数は、[`porter_trace.py summary`](trace-file-format.md#python-のスクリプト) で確かめます。
 
 ### 集計のスクリプト
 

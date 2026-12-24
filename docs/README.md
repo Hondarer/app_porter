@@ -18,6 +18,7 @@ porter は UDP/IP および TCP/IP に対応するクロスプラットフォー
 - [アーキテクチャーと責務](architecture.md)
 - [通信シーケンス](sequence.md)
 - [実装の保守と未解決事項](maintenance.md)
+- [通信記録のファイル形式と解析の手順](trace-file-format.md)
 - [Windows と WSL の相互接続試験](interop-test.md)
 - [porter の性能測定](performance-measurement.md)
 - [porter コーディング規範](coding-guideline.md)

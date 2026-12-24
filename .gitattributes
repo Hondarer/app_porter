@@ -46,3 +46,6 @@
 *.bz2 binary
 *.xz binary
 *.rar binary
+
+# Packet captures
+*.pcapng binary
