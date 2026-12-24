@@ -69,6 +69,7 @@
 
 #include <porter/potr_context.h>
 #include <porter/potr_peer_table.h>
+#include <porter/infra/potr_send_limiter.h>
 #include <porter/infra/potr_send_queue.h>
 #include <porter/thread/potr_send_thread.h>
 #include <porter/thread/potr_health_thread.h>
@@ -143,6 +144,26 @@ typedef struct potr_internal_send_cursor
 /** udp_flush_packets() の戻り値。渡された再送が残っているため、何も送らず、登録もしなかったことを表します。結果コードは 0 以下です。 */
 #define FLUSH_RESEND_FIRST 1
 
+/** udp_flush_packets() の戻り値。1 個も送れない残量のため、何も送らず、登録もしなかったことを表します。 */
+#define FLUSH_BUDGET_SHORT 2
+
+/** wait_peer_sendable() の戻り値。宛先のピアが抑制中のため、エントリを保留したことを表します。 */
+#define PEER_ENTRY_DEFERRED 3
+
+/** wait_send_budget() の戻り値。残量が足りずに待ったため、最初から確かめ直すことを表します。待つのをやめた理由の結果コードと区別します。 */
+#define SEND_BUDGET_WAITED 4
+
+/** 送信の速さを制限しない場合に使う、1 つの経路へ送ってよい量です。 */
+#define SEND_BUDGET_UNLIMITED SIZE_MAX
+
+/** 渡された再送を 1 個送ろうとした結果です。 */
+typedef enum resend_result
+{
+    RESEND_RESULT_NONE,        /**< 渡された再送がない。 */
+    RESEND_RESULT_SENT,        /**< 1 個送った。 */
+    RESEND_RESULT_BUDGET_SHORT /**< 残量が足りないため、送っていない。 */
+} resend_result;
+
 static int should_track_valid_data_send_time(const potr_context *ctx);
 static void append_payload_elem(uint8_t *packed_buf, size_t *packed_size, const potr_internal_payload_elem *entry);
 static potr_internal_payload_elem rest_of_entry(const potr_internal_payload_elem *entry, size_t offset);
@@ -161,7 +182,7 @@ static int tcp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
 static int flush_packets(potr_context *ctx, const uint8_t *payload_base, size_t payload_stride,
                          const size_t *payload_lens, size_t n_packets);
 static int udp_flush_packets(potr_context *ctx, const uint8_t *payload_base, size_t payload_stride,
-                             const size_t *payload_lens, size_t n_packets);
+                             const size_t *payload_lens, size_t *n_packets, size_t *needed);
 static int udp_send_path(potr_context *ctx, potr_internal_tx_session *session, int path_idx, const potr_packet *packets,
                          size_t n_packets, const cplat_ipv4_endpoint *endpoint, int *results);
 static int udp_send_path_dest(potr_context *ctx, potr_internal_tx_session *session,
@@ -170,41 +191,72 @@ static int udp_send_path_dest(potr_context *ctx, potr_internal_tx_session *sessi
 static int seal_udp_packet(potr_context *ctx, potr_internal_tx_session *session,
                            const potr_internal_peer_context *group_peer, const potr_packet *packet, uint8_t *wire,
                            size_t *wire_size);
-static int udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context *peer, const uint8_t *payload_base,
-                                  size_t payload_stride, const size_t *payload_lens, size_t n_packets);
+static int udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context *peer, uint8_t data_paths,
+                                  const uint8_t *payload_base, size_t payload_stride, const size_t *payload_lens,
+                                  size_t n_packets);
 static int take_lost_message_result(potr_internal_peer_context *peer, uint16_t flags);
 static void note_lost_fragment(potr_context *ctx, const potr_internal_payload_elem *entry, int result);
 static void complete_entries(potr_context *ctx, int n_entries, int result);
-static void send_packed_peer_mode(potr_context *ctx, const potr_internal_payload_elem *first, uint32_t allowance);
-static void send_peer_batch(potr_context *ctx, potr_internal_send_cursor *cursor, uint32_t allowance);
+static void send_packed_peer_mode(potr_context *ctx, const potr_internal_payload_elem *first);
+static void send_peer_batch(potr_context *ctx, potr_internal_send_cursor *cursor, uint32_t allowance, size_t budget);
+static int flush_peer_batch(potr_context *ctx, const potr_internal_send_cursor *cursor,
+                            const potr_internal_payload_elem *target, const uint8_t *payload_base, size_t stride,
+                            const size_t *payload_lens, size_t *n_packets, size_t *needed);
+static int select_peer_batch(potr_context *ctx, potr_internal_peer_context *peer, const size_t *payload_lens,
+                             size_t *n_packets, uint8_t *data_paths, size_t *needed);
 static size_t assemble_batch(potr_context *ctx, const potr_internal_payload_elem *peer_first, size_t packed_limit,
-                             uint32_t allowance, potr_internal_send_cursor *cursor, int *n_entries,
+                             uint32_t allowance, size_t budget, potr_internal_send_cursor *cursor, int *n_entries,
                              const uint8_t **payload_base_out, size_t *stride_out, size_t *payload_lens);
+static int next_packet_exceeds_budget(potr_context *ctx, const potr_internal_payload_elem *peer_first,
+                                      size_t packed_limit, const potr_internal_send_cursor *cursor, size_t used,
+                                      size_t budget);
 static size_t assemble_packet(potr_context *ctx, const potr_internal_payload_elem *peer_first, uint8_t *packed_buf,
                               size_t packed_limit, potr_internal_send_cursor *cursor, int *n_entries);
 static int take_next_entry(potr_context *ctx, const potr_internal_payload_elem *peer_first, int same_message,
                            potr_internal_send_cursor *cursor, int *n_entries);
 static void pack_queued_entries(potr_context *ctx, const potr_internal_payload_elem *peer_first, uint8_t *packed_buf,
                                 size_t packed_limit, size_t *packed_size, int *n_entries);
-static int send_batch(potr_context *ctx, potr_internal_send_cursor *cursor, int *n_entries, uint32_t allowance);
+static int send_batch(potr_context *ctx, potr_internal_send_cursor *cursor, int *n_entries, uint32_t allowance,
+                      size_t budget);
 static int waits_for_packing(const potr_context *ctx, const potr_internal_send_cursor *cursor);
 static int send_after_pack_wait(potr_context *ctx, potr_internal_send_cursor *cursor, int *n_entries);
 static int peer_send_deferred(potr_context *ctx, potr_peer_id peer_id, int *blocked, uint32_t *allowance);
 static int defer_entry_if_blocked(potr_context *ctx, const potr_internal_payload_elem *entry, uint32_t *allowance);
 static potr_internal_deferred_entry *next_deferred_of_peer(const potr_internal_deferred_entry *node);
 static void release_deferred_count(potr_internal_peer_context *peer);
-static void send_deferred_packet(potr_context *ctx, potr_internal_deferred_entry *node);
+static size_t measure_deferred_packet(const potr_internal_deferred_entry *node, size_t packed_limit);
+static int send_deferred_packet(potr_context *ctx, potr_internal_deferred_entry *node, size_t *needed);
 static void flush_deferred_entries(potr_context *ctx, int drop_all);
 static int pop_peer_mode(potr_context *ctx, potr_internal_payload_elem *first);
 static int is_pop_interrupted(potr_context *ctx, int pop_result);
 static int send_requested_resends(potr_context *ctx);
 static int send_resends(potr_context *ctx);
-static int resend_oldest_of_peers(potr_context *ctx, int *peer_idx);
-static int resend_oldest(potr_context *ctx, potr_internal_peer_context *peer);
+static resend_result resend_oldest_of_peers(potr_context *ctx, int *peer_idx, size_t *needed);
+static resend_result resend_oldest(potr_context *ctx, potr_internal_peer_context *peer, size_t *needed);
+static resend_result resend_marked(potr_context *ctx, potr_internal_peer_context *peer,
+                                   const potr_internal_window *window, uint32_t seq, size_t *needed);
 static int build_reject(const potr_context *ctx, const potr_internal_peer_context *peer, uint32_t seq,
                         potr_packet *packet);
-static void send_to_selected_paths(potr_context *ctx, potr_internal_peer_context *peer, const potr_packet *packet,
-                                   int retransmit);
+static uint8_t select_resend_paths(potr_context *ctx, potr_internal_peer_context *peer);
+static void send_to_paths(potr_context *ctx, potr_internal_peer_context *peer, uint8_t paths, const potr_packet *packet,
+                          int retransmit);
+static int wait_sendable(potr_context *ctx, const potr_internal_send_cursor *cursor, uint32_t *allowance,
+                         size_t *budget);
+static int wait_assembled_sendable(potr_context *ctx, size_t needed, uint64_t *generation);
+static int wait_peer_sendable(potr_context *ctx, const potr_internal_payload_elem *entry, uint32_t *allowance,
+                              size_t *budget);
+static size_t measure_peer_packet(potr_context *ctx, const potr_internal_payload_elem *entry, size_t *n_paths);
+static int wait_send_budget(potr_context *ctx, size_t size, uint64_t *generation, size_t *available);
+static uint64_t current_wake_generation(potr_context *ctx);
+static int check_send_budget(potr_context *ctx, size_t size, size_t *available, cplat_timespan *wait);
+static int limit_packets_to_budget(potr_context *ctx, const size_t *payload_lens, size_t n_paths, size_t *n_packets,
+                                   size_t *needed);
+static size_t count_packets_in_budget(const potr_context *ctx, const size_t *payload_lens, size_t n_packets,
+                                      size_t n_paths, size_t available);
+static size_t packet_wire_size(const potr_context *ctx, size_t packed_size);
+static size_t count_data_paths(potr_context *ctx);
+static int select_peer_paths(potr_context *ctx, potr_internal_peer_context *peer, uint8_t *data_paths);
+static size_t count_paths(uint8_t paths, int n_paths);
 static potr_internal_peer_context *lock_peer_for_data(potr_context *ctx, potr_peer_id peer_id);
 static void wait_trace_resume(potr_context *ctx);
 static cplat_timespan trace_recheck_wait(void);
@@ -737,29 +789,47 @@ static int tcp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
 
 /*
  * 1:1 と片方向で、詰め済みのペイロード n_packets 個から外側パケットを構築して送信する。
- * 引数と戻り値は、tcp_flush_packets() と udp_flush_packets() と同じである。ただし、FLUSH_RESEND_FIRST は返さず、
- * 渡された再送を先に送ってから、ペイロードを送る。
+ * 引数と戻り値は、tcp_flush_packets() と同じである。
+ * UDP では、渡された再送を先に送ってから、ペイロードを送る。
+ * 送信の速さを制限する場合は、残量の範囲で送れる数ずつに分けて送り、足りなければ待つ。残量は組み立てる前にも確かめているが、
+ * その後に送る経路が増えて、足りなくなることがあるためである。
  */
 static int flush_packets(potr_context *ctx, const uint8_t *payload_base, size_t payload_stride,
                          const size_t *payload_lens, size_t n_packets)
 {
-    int result;
+    uint64_t generation = 0U;
+    size_t first = 0U; /* 次に送るペイロードの番号 */
+    int result = POTR_OK;
 
     if (is_tcp_type(ctx->service.type))
     {
         return tcp_flush_packets(ctx, payload_base, payload_stride, payload_lens, n_packets);
     }
 
-    result = udp_flush_packets(ctx, payload_base, payload_stride, payload_lens, n_packets);
-
-    while (result == FLUSH_RESEND_FIRST)
+    if (potr_internal_send_limiter_is_enabled(&ctx->send_limiter) != 0)
     {
-        result = send_resends(ctx);
+        generation = current_wake_generation(ctx);
+    }
 
+    /* 組み立てたペイロードは、再送では使わない領域にあるため、再送や待ちの後にそのまま送れる。 */
+    while (result == POTR_OK && first < n_packets)
+    {
+        size_t count = n_packets - first;
+        size_t needed = 0U;
+
+        result = udp_flush_packets(ctx, payload_base + first * payload_stride, payload_stride, payload_lens + first,
+                                   &count, &needed);
         if (result == POTR_OK)
         {
-            /* 組み立てたペイロードは、再送では使わない領域にあるため、再送の後にそのまま送れる。 */
-            result = udp_flush_packets(ctx, payload_base, payload_stride, payload_lens, n_packets);
+            first += count;
+        }
+        else if (result == FLUSH_RESEND_FIRST)
+        {
+            result = send_resends(ctx);
+        }
+        else if (result == FLUSH_BUDGET_SHORT)
+        {
+            result = wait_assembled_sendable(ctx, needed, &generation);
         }
     }
 
@@ -776,19 +846,22 @@ static int flush_packets(potr_context *ctx, const uint8_t *payload_base, size_t 
  * UDP の送出の失敗は再送で回復するため、送れたかどうかによらず登録する。
  * unicast_bidir と unicast_bidir_n1 で送出上限を相乗りさせる場合は、先頭の外側パケットにだけ載せ、
  * 先頭の外側パケットをどれかの経路で送れた場合に限り記録済みにする。
- * n_packets は 1 以上とし、2 以上の場合は send_batch_cap 以下とする。
+ * *n_packets は 1 以上とし、2 以上の場合は send_batch_cap 以下とする。
+ * 送信の速さを制限する場合は、残量の範囲で送れる数だけを先頭から送り、送った数を *n_packets に格納する。
+ * 1 個も送れない場合は、何も送らず、登録もせずに FLUSH_BUDGET_SHORT を返し、1 個目に必要な残量を *needed に格納する。
  * 渡された再送が残っている場合は、何も送らず、登録もせずに FLUSH_RESEND_FIRST を返す。
  * 登録すると、求められた DATA が、再送する前に送信ウィンドウから外れることがあるためである。
  * 成功時は POTR_OK を返す。経路を選択できない場合、パケットを構築または封緘できない場合と、
  * 単調時刻を取得できない場合はエラー コードを返す。
  */
 static int udp_flush_packets(potr_context *ctx, const uint8_t *payload_base, size_t payload_stride,
-                             const size_t *payload_lens, size_t n_packets)
+                             const size_t *payload_lens, size_t *n_packets, size_t *needed)
 {
     potr_packet packets[POTR_SEND_BATCH_MAX_PACKETS];
     potr_internal_packet_session_hdr shdr = {0};
     potr_internal_path_group_result selection;
     uint32_t resend_seq = 0U;
+    size_t count = *n_packets;
     uint32_t seq;
     size_t k;
     int i;
@@ -824,9 +897,18 @@ static int udp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
         return POTR_ERR_DISCONNECTED;
     }
 
+    result = limit_packets_to_budget(ctx, payload_lens, count_paths(selection.data_paths, ctx->n_path), &count, needed);
+    if (result != POTR_OK)
+    {
+        cplat_local_lock_unlock(ctx->send_window_mutex);
+        return result;
+    }
+
+    *n_packets = count;
+
     seq = ctx->send_window.next_seq;
 
-    for (k = 0U; k < n_packets; k++)
+    for (k = 0U; k < count; k++)
     {
         result = potr_internal_packet_build_packed(&packets[k], &shdr, seq + (uint32_t)k,
                                                    payload_base + k * payload_stride, payload_lens[k]);
@@ -864,7 +946,7 @@ static int udp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
             continue;
         }
 
-        result = udp_send_path(ctx, &ctx->tx_session, i, packets, n_packets, &ctx->dest_addr[i], results);
+        result = udp_send_path(ctx, &ctx->tx_session, i, packets, count, &ctx->dest_addr[i], results);
         if (result != POTR_OK)
         {
             if (piggyback_pending != 0)
@@ -882,7 +964,7 @@ static int udp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
              * 封緘に成功した平文を保持する。封緘と送出の間にはウィンドウ操作を挟まない。
              * 満杯でも最古のエントリを追い出して格納し、NULL の場合だけ失敗する契約のため、戻り値は明示的に破棄する。
              */
-            for (k = 0U; k < n_packets; k++)
+            for (k = 0U; k < count; k++)
             {
                 (void)potr_internal_window_send_push(&ctx->send_window, &packets[k]);
             }
@@ -891,7 +973,7 @@ static int udp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
             window_pending = 0;
         }
 
-        for (k = 0U; k < n_packets; k++)
+        for (k = 0U; k < count; k++)
         {
             if (results[k] == POTR_OK)
             {
@@ -1040,14 +1122,16 @@ static int seal_udp_packet(potr_context *ctx, potr_internal_tx_session *session,
 /*
  * N:1 モード専用: ピアの send_window を使って、詰め済みのペイロード n_packets 個から連番の外側パケットを構築し、
  * ピアの経路ごとに送る。i 番目のペイロードは payload_base + i * payload_stride から始まる payload_lens[i] [byte] である。
+ * data_paths は、select_peer_paths() で選んだ、送る経路である。
  * 経路ごとの封緘と送信、封緘の失敗、送信ウィンドウへの登録、相乗りの規則は udp_flush_packets() と同じである。
  * 呼び出し元は peers_mutex を保持し、peer が解放されないことを保証する。
  * n_packets は 1 以上とし、2 以上の場合は send_batch_cap 以下とする。
  * 成功時は POTR_OK を返す。送れる経路がない場合と、パケットを構築または封緘できない場合はエラー コードを返す。
  * UDP の送出の失敗は、udp_flush_packets() と同じく成功として扱う。
  */
-static int udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context *peer, const uint8_t *payload_base,
-                                  size_t payload_stride, const size_t *payload_lens, size_t n_packets)
+static int udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context *peer, uint8_t data_paths,
+                                  const uint8_t *payload_base, size_t payload_stride, const size_t *payload_lens,
+                                  size_t n_packets)
 {
     potr_packet packets[POTR_SEND_BATCH_MAX_PACKETS];
     potr_internal_packet_session_hdr shdr = {0};
@@ -1056,9 +1140,6 @@ static int udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context 
     int result;
     int window_pending = 1;
     int piggyback_pending = 0;
-    potr_internal_path_group_result selection;
-
-    int is_group = is_group_type(ctx->service.type);
     potr_internal_tx_session *tx_session = &peer->tx_session;
     const potr_internal_peer_context *group_peer = NULL;
 
@@ -1069,30 +1150,11 @@ static int udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context 
 
     cplat_local_lock_lock(peer->send_window_mutex, cplat_timespan_infinity());
 
-    if (is_group)
+    if (is_group_type(ctx->service.type))
     {
         /* GROUP は、送出番号を自局のセッションで 1 つにし、鍵は相手ごとに替える。 */
         tx_session = &ctx->tx_session;
         group_peer = peer;
-
-        /* RAW GROUP は相手の全経路 (自局で開いている経路) へ送る。 */
-        memset(&selection, 0, sizeof(selection));
-        selection.data_paths = UINT8_MAX;
-        selection.selected_paths = UINT8_MAX;
-    }
-    else
-    {
-        result = potr_internal_path_group_select(ctx, peer, &selection);
-        if (result == POTR_OK && selection.disconnected)
-        {
-            result = POTR_ERR_DISCONNECTED;
-        }
-
-        if (result != POTR_OK)
-        {
-            cplat_local_lock_unlock(peer->send_window_mutex);
-            return result;
-        }
     }
 
     seq = peer->send_window.next_seq;
@@ -1133,8 +1195,7 @@ static int udp_flush_packets_peer(potr_context *ctx, potr_internal_peer_context 
         {
             int results[POTR_SEND_BATCH_MAX_PACKETS];
 
-            if ((selection.data_paths & (uint8_t)(1U << i)) == 0U || endpoint_is_unset(&peer->dest_addr[i]) ||
-                potr_internal_udp_path_is_open(ctx, i) == 0)
+            if ((data_paths & (uint8_t)(1U << i)) == 0U)
             {
                 continue;
             }
@@ -1291,36 +1352,40 @@ static void complete_entries(potr_context *ctx, int n_entries, int result)
 
 /*
  * N:1 と GROUP: 取り出した 1 件を起点に、同じピア宛てに続くエントリをまとめて送る。
- * 1 件の途中でまとめ送りの上限に達した場合は、抑制と、送出上限までに送出できる数を確かめ直してから、続きを送る。
- * 途中で抑制に入った場合は、残りのデータだけを保留する。
+ * 1 件の途中でまとめ送りの上限に達した場合も、抑制、送出上限までに送出できる数、残量を確かめ直してから、続きを送る。
+ * 抑制中の場合は、残りのデータだけを保留する。続けられない場合は、残りのデータを失敗として記録する。
  */
-static void send_packed_peer_mode(potr_context *ctx, const potr_internal_payload_elem *first, uint32_t allowance)
+static void send_packed_peer_mode(potr_context *ctx, const potr_internal_payload_elem *first)
 {
     potr_internal_send_cursor cursor = {0};
 
     cursor.entry = *first;
     cursor.pending = 1;
 
-    for (;;)
+    while (cursor.pending != 0)
     {
-        potr_internal_payload_elem rest;
-
-        send_peer_batch(ctx, &cursor, allowance);
-
-        if (cursor.pending == 0)
-        {
-            return;
-        }
-
         /*
          * 送り始めた時点でこのピア宛ての保留エントリはなく、保留するのはこのスレッドだけである。
          * そのため、残りを保留するとこのピア宛ての先頭になり、送出の順序は変わらない。
          */
-        rest = rest_of_entry(&cursor.entry, cursor.offset);
-        if (defer_entry_if_blocked(ctx, &rest, &allowance) != 0)
+        const potr_internal_payload_elem rest = rest_of_entry(&cursor.entry, cursor.offset);
+        uint32_t allowance = UINT32_MAX;
+        size_t budget = SEND_BUDGET_UNLIMITED;
+        int result = wait_peer_sendable(ctx, &rest, &allowance, &budget);
+
+        if (result == PEER_ENTRY_DEFERRED)
         {
             return;
         }
+
+        if (result != POTR_OK)
+        {
+            note_lost_fragment(ctx, &rest, result);
+            complete_entries(ctx, 1, result);
+            return;
+        }
+
+        send_peer_batch(ctx, &cursor, allowance, budget);
     }
 }
 
@@ -1328,17 +1393,20 @@ static void send_packed_peer_mode(potr_context *ctx, const potr_internal_payload
  * N:1 と GROUP: cursor の位置から始めて、同じピア宛てに続くエントリを外側パケットに組み立て、1 回のまとめ送りで送る。
  * 別のピア宛てのエントリが来た時点、キューが空になった時点、上限に達した時点で、集めた分を送る。
  * まとめる数は、そのピアの送出上限までに送出できる数 (allowance) を超えない。
+ * budget は、送信の速さの制限で、1 つの経路へ送ってよい長さの合計である。
+ * 残量は組み立てる前に確かめているが、その後に送る経路が増えて足りなくなった場合は、残量を待って、残りを送る。
  * 送り終えたエントリは結果を記録する。1 件の途中で上限に達した場合は、cursor->pending を 1 のまま返す。
  */
-static void send_peer_batch(potr_context *ctx, potr_internal_send_cursor *cursor, uint32_t allowance)
+static void send_peer_batch(potr_context *ctx, potr_internal_send_cursor *cursor, uint32_t allowance, size_t budget)
 {
     const potr_internal_payload_elem target = cursor->entry;
-    potr_internal_peer_context *peer = NULL;
     size_t payload_lens[POTR_SEND_BATCH_MAX_PACKETS];
     const uint8_t *payload_base = NULL;
     size_t packed_limit = 0U;
     size_t stride = 0U;
     size_t n_packets;
+    size_t first = 0U; /* 次に送るペイロードの番号 */
+    uint64_t generation = 0U;
     int n_entries = 1;
     int is_group = is_group_type(ctx->service.type);
     int result = POTR_ERR_DISCONNECTED;
@@ -1376,8 +1444,60 @@ static void send_peer_batch(potr_context *ctx, potr_internal_send_cursor *cursor
         return;
     }
 
-    n_packets =
-        assemble_batch(ctx, &target, packed_limit, allowance, cursor, &n_entries, &payload_base, &stride, payload_lens);
+    n_packets = assemble_batch(ctx, &target, packed_limit, allowance, budget, cursor, &n_entries, &payload_base,
+                               &stride, payload_lens);
+
+    if (potr_internal_send_limiter_is_enabled(&ctx->send_limiter) != 0)
+    {
+        generation = current_wake_generation(ctx);
+    }
+
+    while (result == POTR_OK && first < n_packets)
+    {
+        size_t count = n_packets - first;
+        size_t needed = 0U;
+
+        result = flush_peer_batch(ctx, cursor, &target, payload_base + first * stride, stride, payload_lens + first,
+                                  &count, &needed);
+        if (result == POTR_OK)
+        {
+            first += count;
+        }
+        else if (result == FLUSH_BUDGET_SHORT)
+        {
+            size_t available = 0U;
+
+            result = wait_send_budget(ctx, needed, &generation, &available);
+            if (result == SEND_BUDGET_WAITED)
+            {
+                (void)send_requested_resends(ctx);
+                result = POTR_OK;
+            }
+        }
+    }
+
+    if (result != POTR_OK)
+    {
+        /* 途中まで送った 1 件も、残りを送らずに失敗とする。 */
+        cursor->pending = 0;
+    }
+
+    /* 途中の 1 件は、残りを送り終えてから 1 回だけ記録する。 */
+    complete_entries(ctx, n_entries - cursor->pending, result);
+}
+
+/*
+ * N:1 と GROUP: 組み立て終えたペイロードを、target の宛先のピアへ送る。ペイロードの並びは udp_flush_packets_peer() と同じである。
+ * 送る数と戻り値、*n_packets と *needed は select_peer_batch() と、それ以外の戻り値は udp_flush_packets_peer() と同じである。
+ * cursor は、送れなかったメッセージの残りの断片を送らないようにするために参照する。
+ */
+static int flush_peer_batch(potr_context *ctx, const potr_internal_send_cursor *cursor,
+                            const potr_internal_payload_elem *target, const uint8_t *payload_base, size_t stride,
+                            const size_t *payload_lens, size_t *n_packets, size_t *needed)
+{
+    const int is_group = is_group_type(ctx->service.type);
+    potr_internal_peer_context *peer;
+    int result;
 
     /*
      * ピアを ID で再検索し、sendto の完了まで peers_mutex を保持する。
@@ -1385,14 +1505,14 @@ static void send_peer_batch(potr_context *ctx, potr_internal_send_cursor *cursor
      * peers_mutex -> peer->send_window_mutex とする。
      */
     result = POTR_ERR_DISCONNECTED;
-    peer = lock_peer_for_data(ctx, target.peer_id);
+    peer = lock_peer_for_data(ctx, target->peer_id);
     if (peer != NULL)
     {
         int can_send = 1;
 
         if (is_group)
         {
-            if (peer->send_drop_epoch != target.peer_drop_epoch)
+            if (peer->send_drop_epoch != target->peer_drop_epoch)
             {
                 can_send = 0;
             }
@@ -1406,10 +1526,16 @@ static void send_peer_batch(potr_context *ctx, potr_internal_send_cursor *cursor
 
         if (can_send != 0)
         {
-            result = udp_flush_packets_peer(ctx, peer, payload_base, stride, payload_lens, n_packets);
+            uint8_t data_paths = 0U;
+
+            result = select_peer_batch(ctx, peer, payload_lens, n_packets, &data_paths, needed);
+            if (result == POTR_OK)
+            {
+                result = udp_flush_packets_peer(ctx, peer, data_paths, payload_base, stride, payload_lens, *n_packets);
+            }
         }
 
-        if (result != POTR_OK && (cursor->entry.flags & POTR_FLAG_MORE_FRAG) != 0U)
+        if (result != POTR_OK && result != FLUSH_BUDGET_SHORT && (cursor->entry.flags & POTR_FLAG_MORE_FRAG) != 0U)
         {
             peer->send_lost_result = result;
         }
@@ -1426,20 +1552,34 @@ static void send_peer_batch(potr_context *ctx, potr_internal_send_cursor *cursor
     else
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
-                   "sender[service_id=%" PRId64 "]: peer=%" PRIu64 " disconnected before flush, %d elem(s) dropped",
-                   ctx->service.service_id, target.peer_id, n_entries);
+                   "sender[service_id=%" PRId64 "]: peer=%" PRIu64 " disconnected before flush, %zu packet(s) dropped",
+                   ctx->service.service_id, target->peer_id, *n_packets);
     }
 
     cplat_local_lock_unlock(ctx->peers_mutex);
 
-    if (result != POTR_OK)
+    return result;
+}
+
+/*
+ * N:1 と GROUP: ピアへ新規の DATA を送る経路を選び、送信の速さの制限で、先頭から何個のペイロードを送れるかを求める。
+ * *n_packets には、組み立てたペイロードの数を渡し、送れる数を受け取る。送信の速さを制限しない場合は変えない。
+ * 成功時は POTR_OK を返す。1 個も送れない場合は FLUSH_BUDGET_SHORT を返し、1 個目に必要な残量を *needed に格納する。
+ * 送れる経路がない場合と、残量を確かめられない場合は、その理由の結果コードを返す。
+ * 呼び出し元は peers_mutex を保持し、同じロックの下で udp_flush_packets_peer() を呼び出す。
+ */
+static int select_peer_batch(potr_context *ctx, potr_internal_peer_context *peer, const size_t *payload_lens,
+                             size_t *n_packets, uint8_t *data_paths, size_t *needed)
+{
+    int result = select_peer_paths(ctx, peer, data_paths);
+
+    if (result == POTR_OK)
     {
-        /* 途中まで送った 1 件も、残りを送らずに失敗とする。 */
-        cursor->pending = 0;
+        result =
+            limit_packets_to_budget(ctx, payload_lens, count_paths(*data_paths, (int)POTR_MAX_PATH), n_packets, needed);
     }
 
-    /* 途中の 1 件は、残りを送り終えてから 1 回だけ記録する。 */
-    complete_entries(ctx, n_entries - cursor->pending, result);
+    return result;
 }
 
 /*
@@ -1452,18 +1592,21 @@ static void send_peer_batch(potr_context *ctx, potr_internal_send_cursor *cursor
  * 残りの断片は、次の周回で同じ規則により送る。
  * 外側パケットの数は、相手から受けた送出上限までに送出できる数 (allowance) を超えない。
  * 送出上限はまとめ送りのたびに 1 回だけ判定するため、まとめ送りで送出上限を超えて送り続けないようにするためである。
- * 1 件の途中で上限に達した場合は、cursor に次の位置を残し、cursor->pending を 1 とする。
+ * budget は、送信の速さの制限で、1 つの経路へ送ってよい長さの合計であり、これを超えない範囲で組み立てる。
+ * 呼び出し元は、1 個目の外側パケットの長さ以上であることを確かめる。制限しない場合は SEND_BUDGET_UNLIMITED とする。
+ * 1 件の途中または先頭で上限に達した場合は、cursor に次の位置を残し、cursor->pending を 1 とする。
  * *n_entries には、新しく取り出したエントリ数を加算する。
  * peer_first は、N:1 と GROUP の場合に、宛先のピアと破棄の世代を定めるエントリを指定する。1:1 では NULL とする。
  */
 static size_t assemble_batch(potr_context *ctx, const potr_internal_payload_elem *peer_first, size_t packed_limit,
-                             uint32_t allowance, potr_internal_send_cursor *cursor, int *n_entries,
+                             uint32_t allowance, size_t budget, potr_internal_send_cursor *cursor, int *n_entries,
                              const uint8_t **payload_base_out, size_t *stride_out, size_t *payload_lens)
 {
     uint8_t *payload_base = ctx->send_wire_buf + POTR_PACKET_HEADER_SIZE;
     size_t stride = 0U;
     size_t batch_cap = 1U;
     size_t n_packets = 0U;
+    size_t used = 0U; /* 組み立てた外側パケットの、送る長さの合計 */
 
     if (ctx->send_batch_cap >= POTR_SEND_BATCH_MIN_PACKETS)
     {
@@ -1479,12 +1622,22 @@ static size_t assemble_batch(potr_context *ctx, const potr_internal_payload_elem
 
     for (;;)
     {
+        size_t limit = packed_limit;
+
+        /* 残量を確かめた後に登録されたメッセージまで詰めて、確かめた長さを超えないようにする。 */
+        if (budget != SEND_BUDGET_UNLIMITED && packed_limit > budget - used - packet_wire_size(ctx, 0U))
+        {
+            limit = budget - used - packet_wire_size(ctx, 0U);
+        }
+
         payload_lens[n_packets] =
-            assemble_packet(ctx, peer_first, payload_base + n_packets * stride, packed_limit, cursor, n_entries);
+            assemble_packet(ctx, peer_first, payload_base + n_packets * stride, limit, cursor, n_entries);
+        used += packet_wire_size(ctx, payload_lens[n_packets]);
         n_packets++;
 
         if (n_packets >= batch_cap ||
-            (cursor->pending == 0 && take_next_entry(ctx, peer_first, 0, cursor, n_entries) == 0))
+            (cursor->pending == 0 && take_next_entry(ctx, peer_first, 0, cursor, n_entries) == 0) ||
+            next_packet_exceeds_budget(ctx, peer_first, packed_limit, cursor, used, budget) != 0)
         {
             break;
         }
@@ -1494,6 +1647,24 @@ static size_t assemble_batch(potr_context *ctx, const potr_internal_payload_elem
     *stride_out = stride;
 
     return n_packets;
+}
+
+/*
+ * cursor の位置から次の外側パケットを組み立てると、1 つの経路へ送ってよい長さ (budget) を超えるかを返す。
+ * used は、すでに組み立てた外側パケットの、送る長さの合計である。
+ */
+static int next_packet_exceeds_budget(potr_context *ctx, const potr_internal_payload_elem *peer_first,
+                                      size_t packed_limit, const potr_internal_send_cursor *cursor, size_t used,
+                                      size_t budget)
+{
+    if (budget == SEND_BUDGET_UNLIMITED)
+    {
+        return 0;
+    }
+
+    return packet_wire_size(ctx,
+                            potr_internal_send_queue_measure_packet(&ctx->send_queue, &cursor->entry, cursor->offset,
+                                                                    peer_first != NULL, packed_limit)) > budget - used;
 }
 
 /*
@@ -1619,14 +1790,15 @@ static void pack_queued_entries(potr_context *ctx, const potr_internal_payload_e
  * データグラムごとに送信を呼び出すと、呼び出しごとのカーネルの処理が処理件数を下げるためである。
  * *n_entries には新しく取り出したエントリ数を加算する。戻り値は flush_packets() の結果である。
  */
-static int send_batch(potr_context *ctx, potr_internal_send_cursor *cursor, int *n_entries, uint32_t allowance)
+static int send_batch(potr_context *ctx, potr_internal_send_cursor *cursor, int *n_entries, uint32_t allowance,
+                      size_t budget)
 {
     const size_t packed_limit = potr_internal_plaintext_limit(ctx, potr_internal_send_payload_limit(ctx, NULL));
     size_t payload_lens[POTR_SEND_BATCH_MAX_PACKETS];
     const uint8_t *payload_base = NULL;
     size_t stride = 0U;
-    size_t n_packets =
-        assemble_batch(ctx, NULL, packed_limit, allowance, cursor, n_entries, &payload_base, &stride, payload_lens);
+    size_t n_packets = assemble_batch(ctx, NULL, packed_limit, allowance, budget, cursor, n_entries, &payload_base,
+                                      &stride, payload_lens);
 
     return flush_packets(ctx, payload_base, stride, payload_lens, n_packets);
 }
@@ -1877,12 +2049,50 @@ static void release_deferred_count(potr_internal_peer_context *peer)
 }
 
 /*
+ * node から始めて、send_deferred_packet() が外側パケット 1 個に詰める平文の長さを返す。
+ * 保留エントリの一覧は送信スレッドだけが変えるため、送るまで結果は変わらない。
+ */
+static size_t measure_deferred_packet(const potr_internal_deferred_entry *node, size_t packed_limit)
+{
+    const potr_internal_deferred_entry *each = node;
+    size_t packed_size = 0U;
+
+    while (each != NULL)
+    {
+        const size_t remaining = (size_t)each->payload_size - each->offset;
+
+        if (remaining > packed_limit - packed_size - POTR_PAYLOAD_ELEM_HDR_SIZE)
+        {
+            return packed_limit;
+        }
+
+        packed_size += POTR_PAYLOAD_ELEM_HDR_SIZE + remaining;
+
+        if ((each->flags & POTR_FLAG_MORE_FRAG) == 0U || each->rest_lost_result != POTR_OK ||
+            has_room_for_piece(packed_size, packed_limit) == 0)
+        {
+            break;
+        }
+
+        each = next_deferred_of_peer(each);
+        if (each != NULL && (each->flags & POTR_FLAG_CONTINUATION) == 0U)
+        {
+            break;
+        }
+    }
+
+    return packed_size;
+}
+
+/*
  * 保留していたエントリを、外側パケット 1 個分だけ送出する。宛先のピアが切断済みの場合は破棄する。
  * 送る大きさに収まらない場合は分け、次の位置を node->offset に残す。呼び出し元は、抑制を確かめ直してから続きを送る。
  * 余りには、同じメッセージの続きを、同じピア宛ての後続の保留エントリから詰める。
  * 送り終えたエントリと、送れなかったエントリは、結果を 1 回だけ記録して finished を 1 にする。
+ * 送信の速さの制限で残量が足りない場合は、何も変えずに FLUSH_BUDGET_SHORT を返し、必要な残量を *needed に格納する。
+ * それ以外の場合は、送れたかどうかによらず POTR_OK を返す。
  */
-static void send_deferred_packet(potr_context *ctx, potr_internal_deferred_entry *node)
+static int send_deferred_packet(potr_context *ctx, potr_internal_deferred_entry *node, size_t *needed)
 {
     potr_internal_deferred_entry *last = node; /* 最後に詰めたエントリ */
     potr_internal_deferred_entry *each;
@@ -1895,6 +2105,18 @@ static void send_deferred_packet(potr_context *ctx, potr_internal_deferred_entry
     peer = lock_peer_for_data(ctx, node->peer_id);
     if (peer != NULL)
     {
+        const size_t packed_limit = potr_internal_plaintext_limit(ctx, potr_internal_send_payload_limit(ctx, peer));
+        const size_t measured_size = measure_deferred_packet(node, packed_limit);
+        size_t n_packets = 1U;
+        uint8_t data_paths = 0U;
+        const int select_result = select_peer_batch(ctx, peer, &measured_size, &n_packets, &data_paths, needed);
+
+        if (select_result == FLUSH_BUDGET_SHORT)
+        {
+            cplat_local_lock_unlock(ctx->peers_mutex);
+            return FLUSH_BUDGET_SHORT;
+        }
+
         result = POTR_OK;
 
         /* 1 件の途中では、同じ 1 件の前の部分を送れているため、確かめない。 */
@@ -1911,7 +2133,6 @@ static void send_deferred_packet(potr_context *ctx, potr_internal_deferred_entry
         }
         else
         {
-            const size_t packed_limit = potr_internal_plaintext_limit(ctx, potr_internal_send_payload_limit(ctx, peer));
             potr_internal_deferred_entry *next = node;
 
             while (next != NULL)
@@ -1945,7 +2166,12 @@ static void send_deferred_packet(potr_context *ctx, potr_internal_deferred_entry
                 }
             }
 
-            result = udp_flush_packets_peer(ctx, peer, packed_buf, 0U, &packed_size, 1U);
+            result = select_result;
+
+            if (result == POTR_OK)
+            {
+                result = udp_flush_packets_peer(ctx, peer, data_paths, packed_buf, 0U, &packed_size, 1U);
+            }
 
             if (result != POTR_OK)
             {
@@ -1989,6 +2215,8 @@ static void send_deferred_packet(potr_context *ctx, potr_internal_deferred_entry
             potr_internal_send_queue_complete_deferred(&ctx->send_queue, each->ticket, result);
         }
     }
+
+    return POTR_OK;
 }
 
 /*
@@ -2002,6 +2230,12 @@ static void flush_deferred_entries(potr_context *ctx, int drop_all)
     size_t n_skipped = 0U;
     potr_internal_deferred_entry *prev = NULL;
     potr_internal_deferred_entry *node = ctx->flow_deferred_head;
+    uint64_t generation = 0U;
+
+    if (node != NULL && drop_all == 0 && potr_internal_send_limiter_is_enabled(&ctx->send_limiter) != 0)
+    {
+        generation = current_wake_generation(ctx);
+    }
 
     while (node != NULL)
     {
@@ -2060,11 +2294,25 @@ static void flush_deferred_entries(potr_context *ctx, int drop_all)
 
         if (drop_all == 0 && node->finished == 0)
         {
-            send_deferred_packet(ctx, node);
+            size_t needed = 0U;
+
+            if (send_deferred_packet(ctx, node, &needed) == FLUSH_BUDGET_SHORT)
+            {
+                size_t available = 0U;
+                const int wait_result = wait_send_budget(ctx, needed, &generation, &available);
+
+                if (wait_result != POTR_OK && wait_result != SEND_BUDGET_WAITED)
+                {
+                    /* 続けられない場合は、送信スレッドの終了時に破棄する。 */
+                    return;
+                }
+
+                (void)send_requested_resends(ctx);
+            }
 
             if (node->finished == 0)
             {
-                /* 1 件の途中では、一覧の同じ場所に残したまま、抑制を確かめ直して続きを送る。 */
+                /* 1 件の途中と、残量を待った場合は、一覧の同じ場所に残したまま、抑制を確かめ直して続きを送る。 */
                 continue;
             }
         }
@@ -2174,50 +2422,71 @@ static int send_requested_resends(potr_context *ctx)
 /*
  * 受信スレッドが送信ウィンドウに印を付けて渡した再送を、送信セッションごとに、古い通番から順にすべて送る。
  * 要求を受け取ってから印を調べるため、調べている間に渡された再送も見落とさない。要求が残る場合は、もう一度調べるだけである。
- * 再送は、フロー制御と通信記録による抑制の対象外である。
- * 成功時は POTR_OK、サービスの継続を妨げる異常が起きている場合はその結果コードを返す。
+ * 再送は、フロー制御と通信記録による抑制の対象外である。送信の速さを制限する場合は、新規の DATA と同じ残量を待って送る。
+ * 成功時は POTR_OK、再送を続けられない場合は、その理由の結果コードを返す。
  */
 static int send_resends(potr_context *ctx)
 {
+    uint64_t generation = 0U;
     int peer_idx = 0;
-    int resent = 1;
-    int fatal = (int)cplat_atomic_load_i32(&ctx->fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE);
+    resend_result state = RESEND_RESULT_SENT;
+    int result = (int)cplat_atomic_load_i32(&ctx->fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE);
+
+    if (potr_internal_send_limiter_is_enabled(&ctx->send_limiter) != 0)
+    {
+        generation = current_wake_generation(ctx);
+    }
 
     /* 要求の有無によらず印を調べるため、戻り値は明示的に破棄する。 */
     (void)potr_internal_send_queue_take_resend(&ctx->send_queue);
 
-    while (fatal == POTR_OK && resent != 0)
+    while (result == POTR_OK && state != RESEND_RESULT_NONE)
     {
-        resent = ctx->is_multi_peer ? resend_oldest_of_peers(ctx, &peer_idx) : resend_oldest(ctx, NULL);
-        fatal = (int)cplat_atomic_load_i32(&ctx->fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE);
+        size_t needed = 0U;
+
+        state =
+            ctx->is_multi_peer ? resend_oldest_of_peers(ctx, &peer_idx, &needed) : resend_oldest(ctx, NULL, &needed);
+        result = (int)cplat_atomic_load_i32(&ctx->fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE);
+
+        if (result == POTR_OK && state == RESEND_RESULT_BUDGET_SHORT)
+        {
+            size_t available = 0U;
+
+            /* 待つ間に、より古い通番の再送が渡されることと、相手が切断されることがあるため、待つたびに選び直す。 */
+            result = wait_send_budget(ctx, needed, &generation, &available);
+            if (result == SEND_BUDGET_WAITED)
+            {
+                result = POTR_OK;
+            }
+        }
     }
 
     potr_internal_send_queue_finish_resend(&ctx->send_queue);
 
-    return fatal;
+    return result;
 }
 
 /*
  * N:1 モード専用: ピアの表の *peer_idx 番目から順に、渡された再送を持つピアを探し、1 個だけ再送する。
- * 再送した場合は 1、最後のピアまで再送がない場合は 0 を返す。*peer_idx には、次に調べる位置を残す。
+ * 戻り値と *needed は resend_oldest() と同じである。*peer_idx には、次に調べる位置を残す。
  * 1 個ごとに peers_mutex を放し、再送が多い場合も受信スレッドを長く待たせない。
  */
-static int resend_oldest_of_peers(potr_context *ctx, int *peer_idx)
+static resend_result resend_oldest_of_peers(potr_context *ctx, int *peer_idx, size_t *needed)
 {
-    int resent = 0;
+    resend_result state = RESEND_RESULT_NONE;
 
     cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
 
-    while (resent == 0 && *peer_idx < ctx->max_peers)
+    while (state == RESEND_RESULT_NONE && *peer_idx < ctx->max_peers)
     {
         potr_internal_peer_context *peer = &ctx->peers[*peer_idx];
 
         if (peer->active != 0)
         {
-            resent = resend_oldest(ctx, peer);
+            state = resend_oldest(ctx, peer, needed);
         }
 
-        if (resent == 0)
+        if (state == RESEND_RESULT_NONE)
         {
             (*peer_idx)++;
         }
@@ -2230,65 +2499,97 @@ static int resend_oldest_of_peers(potr_context *ctx, int *peer_idx)
 
     cplat_local_lock_unlock(ctx->peers_mutex);
 
-    return resent;
+    return state;
 }
 
 /*
  * 送信ウィンドウに印を付けて渡された再送のうち、最も古い通番の DATA を 1 個だけ送り、印を消す。
- * 送った場合は 1、渡された再送がない場合と、時刻を取得できない場合は 0 を返す。
+ * 時刻を取得できない場合は、サービスを異常終了とし、RESEND_RESULT_NONE を返す。
+ * 残量が足りない場合は、送らずに印を残し、*needed に必要な残量を格納する。
  * 新規の DATA と同じく send_window_mutex を保持したまま封緘して送るため、平文を複写しない。
  * 同じ通番の NACK を重複と判定する時間は、実際に送った時刻から数える。渡された時刻から数えると、送るまでに待った分だけ
  * 判定する時間が短くなり、相手に届く前に送られた次の NACK で、同じ DATA をもう一度送るためである。
  * peer には、N:1 では宛先のピア、1:1 と片方向では NULL を指定する。N:1 では、呼び出し元が peers_mutex を保持する。
  */
-static int resend_oldest(potr_context *ctx, potr_internal_peer_context *peer)
+static resend_result resend_oldest(potr_context *ctx, potr_internal_peer_context *peer, size_t *needed)
 {
     potr_internal_window *window = (peer != NULL) ? &peer->send_window : &ctx->send_window;
     cplat_local_lock *window_mutex = (peer != NULL) ? peer->send_window_mutex : ctx->send_window_mutex;
+    resend_result state = RESEND_RESULT_NONE;
     cplat_monotonic_time now;
-    potr_packet packet;
     uint32_t seq = 0U;
-    int is_data;
 
     cplat_local_lock_lock(window_mutex, cplat_timespan_infinity());
 
-    if (potr_internal_window_send_first_resend(window, &seq) == 0)
+    if (potr_internal_window_send_first_resend(window, &seq) != 0)
     {
-        cplat_local_lock_unlock(window_mutex);
-        return 0;
-    }
+        if (cplat_monotonic_time_now(&now) != CPLAT_OK)
+        {
+            cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
+            potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
+        }
+        else
+        {
+            state = resend_marked(ctx, peer, window, seq, needed);
+        }
 
-    if (cplat_monotonic_time_now(&now) != CPLAT_OK)
-    {
-        cplat_local_lock_unlock(window_mutex);
-        cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
-        potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
-        return 0;
-    }
-
-    /* 印は、DATA が送信ウィンドウから外れるときに消える。取り出せない場合に備え、再送できないことを相手へ伝える。 */
-    is_data = (potr_internal_window_send_get(window, seq, &packet) == POTR_OK);
-
-    if (is_data != 0 || build_reject(ctx, peer, seq, &packet) == POTR_OK)
-    {
-        /* NACK に応えて送り直す DATA には、通信記録に再送の印を付ける。 */
-        send_to_selected_paths(ctx, peer, &packet, is_data);
-    }
-
-    potr_internal_window_send_clear_resend(window, seq);
-
-    if (peer != NULL)
-    {
-        potr_internal_nack_dedup_record(peer->nack_dedup_buf, &peer->nack_dedup_next, seq, now);
-    }
-    else
-    {
-        potr_internal_nack_dedup_record(ctx->nack_dedup_buf, &ctx->nack_dedup_next, seq, now);
+        if (state == RESEND_RESULT_SENT)
+        {
+            potr_internal_window_send_clear_resend(window, seq);
+            potr_internal_nack_dedup_record((peer != NULL) ? peer->nack_dedup_buf : ctx->nack_dedup_buf,
+                                            (peer != NULL) ? &peer->nack_dedup_next : &ctx->nack_dedup_next, seq, now);
+        }
     }
 
     cplat_local_lock_unlock(window_mutex);
 
-    return 1;
+    return state;
+}
+
+/*
+ * 通番 seq の DATA を、選択中のグループの経路へ送る。DATA を取り出せない場合は、再送できないことを REJECT で伝える。
+ * 印は、DATA が送信ウィンドウから外れるときに消えるため、取り出せない場合は起きないが、相手を待たせ続けないように備える。
+ * 引数と戻り値は resend_oldest() と同じである。印は変えない。呼び出し元は、宛先の send_window_mutex を保持する。
+ */
+static resend_result resend_marked(potr_context *ctx, potr_internal_peer_context *peer,
+                                   const potr_internal_window *window, uint32_t seq, size_t *needed)
+{
+    const uint8_t paths = select_resend_paths(ctx, peer);
+    potr_packet packet;
+
+    if (potr_internal_window_send_get(window, seq, &packet) != POTR_OK)
+    {
+        if (build_reject(ctx, peer, seq, &packet) == POTR_OK)
+        {
+            send_to_paths(ctx, peer, paths, &packet, 0);
+        }
+
+        return RESEND_RESULT_SENT;
+    }
+
+    if (potr_internal_send_limiter_is_enabled(&ctx->send_limiter) != 0)
+    {
+        cplat_timespan wait = {0, 0};
+        size_t available = 0U;
+
+        *needed =
+            packet_wire_size(ctx, (size_t)cplat_ntoh16(packet.payload_size)) * count_paths(paths, (int)POTR_MAX_PATH);
+
+        if (check_send_budget(ctx, *needed, &available, &wait) != POTR_OK)
+        {
+            return RESEND_RESULT_NONE;
+        }
+
+        if (!cplat_timespan_is_zero(wait))
+        {
+            return RESEND_RESULT_BUDGET_SHORT;
+        }
+    }
+
+    /* NACK に応えて送り直す DATA には、通信記録に再送の印を付ける。 */
+    send_to_paths(ctx, peer, paths, &packet, 1);
+
+    return RESEND_RESULT_SENT;
 }
 
 /* seq の DATA を再送できないことを伝える REJECT を構築する。peer は resend_oldest() と、戻り値は構築の関数と同じである。 */
@@ -2305,32 +2606,49 @@ static int build_reject(const potr_context *ctx, const potr_internal_peer_contex
     return potr_internal_packet_build_reject(packet, &shdr, seq);
 }
 
-/*
- * UDP で、パケット 1 個を経路ごとに封緘し、選択中のグループの経路へ送る。
- * retransmit は、再送する DATA の場合に 1 を渡し、通信記録の再送の印に使う。
- * 送出の失敗は、相手の再要求で回復するため、呼び出し元へ返さない。
- * 呼び出し元は、宛先の send_window_mutex を保持する。peer は resend_oldest() と同じである。
- */
-static void send_to_selected_paths(potr_context *ctx, potr_internal_peer_context *peer, const potr_packet *packet,
-                                   int retransmit)
+/* 再送と REJECT を送る経路を、選択中のグループから、送れる経路だけに絞って返す。経路を選べない場合は 0 を返す。 */
+static uint8_t select_resend_paths(potr_context *ctx, potr_internal_peer_context *peer)
 {
-    potr_internal_tx_session *session = (peer != NULL) ? &peer->tx_session : &ctx->tx_session;
-    const cplat_ipv4_endpoint *dest_addr = (peer != NULL) ? peer->dest_addr : ctx->dest_addr;
     const int n_paths = (peer != NULL) ? (int)POTR_MAX_PATH : ctx->n_path;
     potr_internal_path_group_result selection;
+    uint8_t paths = 0U;
     int i;
 
     if (potr_internal_path_group_select(ctx, peer, &selection) != POTR_OK)
     {
-        return;
+        return 0U;
     }
 
     for (i = 0; i < n_paths; i++)
     {
+        if (peer == NULL || !endpoint_is_unset(&peer->dest_addr[i]))
+        {
+            paths |= (uint8_t)(selection.selected_paths & (1U << i));
+        }
+    }
+
+    return paths;
+}
+
+/*
+ * UDP で、パケット 1 個を経路ごとに封緘し、paths のビットが立っている経路へ送る。
+ * retransmit は、再送する DATA の場合に 1 を渡し、通信記録の再送の印に使う。
+ * 送出の失敗は、相手の再要求で回復するため、呼び出し元へ返さない。
+ * 呼び出し元は、宛先の send_window_mutex を保持する。peer は resend_oldest() と同じである。
+ */
+static void send_to_paths(potr_context *ctx, potr_internal_peer_context *peer, uint8_t paths, const potr_packet *packet,
+                          int retransmit)
+{
+    potr_internal_tx_session *session = (peer != NULL) ? &peer->tx_session : &ctx->tx_session;
+    const cplat_ipv4_endpoint *dest_addr = (peer != NULL) ? peer->dest_addr : ctx->dest_addr;
+    int i;
+
+    for (i = 0; i < (int)POTR_MAX_PATH; i++)
+    {
         size_t wire_size = ctx->crypto_buf_size;
         int send_result;
 
-        if ((selection.selected_paths & (uint8_t)(1U << i)) == 0U || (peer != NULL && endpoint_is_unset(&dest_addr[i])))
+        if ((paths & (uint8_t)(1U << i)) == 0U)
         {
             continue;
         }
@@ -2344,6 +2662,355 @@ static void send_to_selected_paths(potr_context *ctx, potr_internal_peer_context
         potr_internal_trace_point_send(ctx, i, packet, ctx->crypto_buf, wire_size, &dest_addr[i], send_result,
                                        retransmit);
     }
+}
+
+/*
+ * 1:1 と片方向で、次の外側パケットを送ってよくなるまで待つ。渡された再送は、待つ間も先に送る。
+ * 相手のフロー制御、通信記録による抑制、送信の速さの制限は独立に働くため、すべてが送出を認めるまで繰り返す。
+ * 残量は、送出を止める判定がないことを確かめた後だけに待つ。一対多で、残量を待った時間を、受信者が送出を止めた時間に
+ * 数えないためである。待つ間に、相手の状態、経路、送信キューの内容が変わるため、待つたびに最初から確かめ直す。
+ * 必要な残量は、後続のメッセージを詰めた後の長さで求める。先頭の 1 件だけで求めると、上限に達している間、メッセージごとに
+ * 小さいパケットに分かれ、送ってよい量のうちヘッダーの占める割合が増えるためである。
+ * 成功時は POTR_OK を返し、*allowance に、相手の送出上限に達するまでに送出できる DATA のパケット数を、
+ * *budget に、1 つの経路へ送ってよい長さを格納する。続けられない場合は、その理由の結果コードを返す。
+ */
+static int wait_sendable(potr_context *ctx, const potr_internal_send_cursor *cursor, uint32_t *allowance,
+                         size_t *budget)
+{
+    uint64_t generation;
+    int result = SEND_BUDGET_WAITED;
+
+    *budget = SEND_BUDGET_UNLIMITED;
+
+    if (potr_internal_send_limiter_is_enabled(&ctx->send_limiter) == 0 || is_tcp_type(ctx->service.type))
+    {
+        *allowance = wait_flow_resume(ctx);
+        return POTR_OK;
+    }
+
+    generation = current_wake_generation(ctx);
+
+    while (result == SEND_BUDGET_WAITED)
+    {
+        const size_t packed_limit = potr_internal_plaintext_limit(ctx, potr_internal_send_payload_limit(ctx, NULL));
+        size_t available = 0U;
+        size_t packed_size;
+        size_t n_paths;
+
+        (void)send_requested_resends(ctx);
+        *allowance = wait_flow_resume(ctx);
+        packed_size =
+            potr_internal_send_queue_measure_packet(&ctx->send_queue, &cursor->entry, cursor->offset, 0, packed_limit);
+        n_paths = count_data_paths(ctx);
+        result = wait_send_budget(ctx, packet_wire_size(ctx, packed_size) * n_paths, &generation, &available);
+
+        /* 送れる経路がない場合は、組み立てた後に送信の失敗として扱うため、長さを制限しない。 */
+        *budget = (n_paths != 0U) ? available / n_paths : SEND_BUDGET_UNLIMITED;
+    }
+
+    return result;
+}
+
+/*
+ * 1:1 と片方向で、組み立て終えたペイロードを送る残量が足りない場合に、needed [byte] を送れるようになるまでの間を 1 回待つ。
+ * 待った後は、相手のフロー制御と通信記録による抑制も確かめ直す。呼び出し元は、残量をもう一度確かめる。
+ * 成功時は POTR_OK、続けられない場合は、その理由の結果コードを返す。
+ */
+static int wait_assembled_sendable(potr_context *ctx, size_t needed, uint64_t *generation)
+{
+    size_t available = 0U;
+    int result = wait_send_budget(ctx, needed, generation, &available);
+
+    if (result == SEND_BUDGET_WAITED)
+    {
+        /* 送る数は、組み立てる前に相手の送出上限の範囲に収めているため、戻り値は明示的に破棄する。 */
+        (void)wait_flow_resume(ctx);
+        result = POTR_OK;
+    }
+
+    return result;
+}
+
+/*
+ * N:1 と GROUP: entry の宛先のピアへ、次の外側パケットを送ってよくなるまで待つ。
+ * 宛先が抑制中の場合は、待たずに entry を保留して PEER_ENTRY_DEFERRED を返し、ほかのピア宛てを先に送れるようにする。
+ * 残量は、外側パケットを組み立てる前に待つ。組み立てた後に待つと、待つ間に宛先が抑制された場合に保留できず、
+ * ほかのピア宛ての送出も止まるためである。待つたびに、渡された再送を送り、宛先の状態を最初から確かめ直す。
+ * 成功時は POTR_OK を返す。*allowance、*budget、それ以外の戻り値は wait_sendable() と同じである。
+ */
+static int wait_peer_sendable(potr_context *ctx, const potr_internal_payload_elem *entry, uint32_t *allowance,
+                              size_t *budget)
+{
+    uint64_t generation;
+    int result = SEND_BUDGET_WAITED;
+
+    *budget = SEND_BUDGET_UNLIMITED;
+
+    if (potr_internal_send_limiter_is_enabled(&ctx->send_limiter) == 0)
+    {
+        return (defer_entry_if_blocked(ctx, entry, allowance) != 0) ? PEER_ENTRY_DEFERRED : POTR_OK;
+    }
+
+    generation = current_wake_generation(ctx);
+
+    while (result == SEND_BUDGET_WAITED)
+    {
+        size_t available = 0U;
+        size_t n_paths = 0U;
+        size_t packet_size;
+
+        (void)send_requested_resends(ctx);
+        wait_trace_resume(ctx);
+
+        if (defer_entry_if_blocked(ctx, entry, allowance) != 0)
+        {
+            return PEER_ENTRY_DEFERRED;
+        }
+
+        packet_size = measure_peer_packet(ctx, entry, &n_paths);
+        result = wait_send_budget(ctx, packet_size * n_paths, &generation, &available);
+
+        /* 宛先が切断済みの場合は、組み立てた後に送信の失敗として扱うため、長さを制限しない。 */
+        *budget = (n_paths != 0U) ? available / n_paths : SEND_BUDGET_UNLIMITED;
+    }
+
+    return result;
+}
+
+/*
+ * N:1 と GROUP: entry の宛先のピアへ次に送る外側パケットの、ソケットへ渡す長さを返す。*n_paths には、送る経路の数を格納する。
+ * 宛先が切断済みの場合と、送れる経路がない場合は、*n_paths に 0 を格納する。
+ */
+static size_t measure_peer_packet(potr_context *ctx, const potr_internal_payload_elem *entry, size_t *n_paths)
+{
+    size_t packed_limit = 0U;
+    uint8_t data_paths = 0U;
+    potr_internal_peer_context *peer;
+
+    *n_paths = 0U;
+    cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
+    peer = potr_internal_peer_find_by_id(ctx, entry->peer_id);
+
+    if (peer != NULL && select_peer_paths(ctx, peer, &data_paths) == POTR_OK)
+    {
+        packed_limit = potr_internal_plaintext_limit(ctx, potr_internal_send_payload_limit(ctx, peer));
+        *n_paths = count_paths(data_paths, (int)POTR_MAX_PATH);
+    }
+
+    cplat_local_lock_unlock(ctx->peers_mutex);
+
+    if (*n_paths == 0U)
+    {
+        return 0U;
+    }
+
+    return packet_wire_size(ctx, potr_internal_send_queue_measure_packet(&ctx->send_queue, entry, 0U, 1, packed_limit));
+}
+
+/*
+ * 送信の速さの制限で、size [byte] を送ってよいかを確かめ、足りなければ 1 回だけ待つ。
+ * いま送ってよい場合は POTR_OK を返し、*available に、送ってよい長さを格納する。
+ * 待った場合は SEND_BUDGET_WAITED を返す。送信キューの待機スレッドを起こす通知 (再送の要求、相手の切断、フロー制御の変化、
+ * 送信キューの中断) でも待ちが終わるため、呼び出し元は、状態を確かめ直してから、もう一度呼び出す。
+ * 待てない場合は、送信キューの中断の理由、停止を求められていれば POTR_ERR_CANCELED、時刻を取得できなければ POTR_ERR_IO を返す。
+ * *generation には、前回の待ちまでに見た通知の番号を渡す。最初は、状態を確かめる前の current_wake_generation() の値とする。
+ * 呼び出し元は、送信ウィンドウとピアのロックを保持しない。
+ */
+static int wait_send_budget(potr_context *ctx, size_t size, uint64_t *generation, size_t *available)
+{
+    cplat_monotonic_time started = {0, 0};
+    cplat_monotonic_time ended = {0, 0};
+    cplat_timespan waited = {0, 0};
+    cplat_timespan wait = {0, 0};
+    int result = check_send_budget(ctx, size, available, &wait);
+
+    if (result != POTR_OK || cplat_timespan_is_zero(wait))
+    {
+        return result;
+    }
+
+    result = potr_internal_send_queue_get_failure(&ctx->send_queue);
+    if (result != POTR_OK)
+    {
+        return result;
+    }
+
+    if (cplat_atomic_load_i32(&ctx->send_thread_running, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
+    {
+        return POTR_ERR_CANCELED;
+    }
+
+    POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
+               "sender[service_id=%" PRId64 "]: send rate limit reached, waiting to send %zu bytes",
+               ctx->service.service_id, size);
+
+    /* 時刻は、待った時間を診断出力に残すためだけに使う。取得できない場合は 0 と出力するため、戻り値は明示的に破棄する。 */
+    (void)cplat_monotonic_time_now(&started);
+    potr_internal_send_queue_wait_flow(&ctx->send_queue, generation, wait);
+    (void)cplat_monotonic_time_now(&ended);
+    (void)cplat_monotonic_time_difference(&ended, &started, &waited);
+
+    POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
+               "sender[service_id=%" PRId64 "]: waited %" PRId64 ".%09" PRId64 " s for send rate limit",
+               ctx->service.service_id, waited.tv_sec, waited.tv_nsec);
+
+    return SEND_BUDGET_WAITED;
+}
+
+/*
+ * 送信キューの待機スレッドを起こす通知の、いまの番号を返す。
+ * 再送の要求などの状態を確かめる前に取得しておくと、確かめてから待つまでの間の通知でも、待たずに戻れる。
+ */
+static uint64_t current_wake_generation(potr_context *ctx)
+{
+    uint64_t generation = 0U;
+
+    potr_internal_send_queue_wait_flow(&ctx->send_queue, &generation, cplat_timespan_zero());
+
+    return generation;
+}
+
+/*
+ * 送信の速さの制限で、size [byte] を送ってよいかを確かめる。引数と *available、*wait は potr_internal_send_limiter_check() と
+ * 同じである。確かめられない場合は、送ってよい量を求められなくなるため、サービスを異常終了とし、POTR_ERR_IO を返す。
+ */
+static int check_send_budget(potr_context *ctx, size_t size, size_t *available, cplat_timespan *wait)
+{
+    if (potr_internal_send_limiter_check(&ctx->send_limiter, size, available, wait) == POTR_OK)
+    {
+        return POTR_OK;
+    }
+
+    cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
+    potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
+
+    return POTR_ERR_IO;
+}
+
+/*
+ * 送信の速さの制限で、payload_lens の先頭から何個のパケットを、n_paths 個の経路のそれぞれへ送ってよいかを求める。
+ * *n_packets には、送りたい数を渡し、送ってよい数を受け取る。送信の速さを制限しない場合は変えない。
+ * 成功時は POTR_OK を返す。1 個も送れない場合は FLUSH_BUDGET_SHORT を返し、1 個目に必要な残量を *needed に格納する。
+ * 残量を確かめられない場合は、その結果コードを返す。
+ */
+static int limit_packets_to_budget(potr_context *ctx, const size_t *payload_lens, size_t n_paths, size_t *n_packets,
+                                   size_t *needed)
+{
+    cplat_timespan wait = {0, 0};
+    size_t available = 0U;
+    int result;
+
+    if (potr_internal_send_limiter_is_enabled(&ctx->send_limiter) == 0)
+    {
+        return POTR_OK;
+    }
+
+    *needed = packet_wire_size(ctx, payload_lens[0]) * n_paths;
+    result = check_send_budget(ctx, *needed, &available, &wait);
+
+    if (result == POTR_OK && !cplat_timespan_is_zero(wait))
+    {
+        result = FLUSH_BUDGET_SHORT;
+    }
+
+    *n_packets = count_packets_in_budget(ctx, payload_lens, *n_packets, n_paths, available);
+
+    return result;
+}
+
+/* n_paths 個の経路へ送る場合に、available [byte] の残量で、先頭から何個のペイロードを送れるかを返す。 */
+static size_t count_packets_in_budget(const potr_context *ctx, const size_t *payload_lens, size_t n_packets,
+                                      size_t n_paths, size_t available)
+{
+    size_t count = 0U;
+
+    while (count < n_packets)
+    {
+        const size_t size = packet_wire_size(ctx, payload_lens[count]) * n_paths;
+
+        if (size > available)
+        {
+            break;
+        }
+
+        available -= size;
+        count++;
+    }
+
+    return count;
+}
+
+/* packed_size [byte] の平文を持つ外側パケットの、ソケットへ渡す長さを返す。共通ヘッダーと認証タグを含む。 */
+static size_t packet_wire_size(const potr_context *ctx, size_t packed_size)
+{
+    const uint16_t limit = potr_internal_payload_limit(ctx);
+
+    return POTR_PACKET_HEADER_WIRE_SIZE + packed_size + ((size_t)limit - potr_internal_plaintext_limit(ctx, limit));
+}
+
+/* 1:1 と片方向で、新規の DATA を送る経路の数を返す。経路を選べない場合と、送れる経路がない場合は 0 を返す。 */
+static size_t count_data_paths(potr_context *ctx)
+{
+    potr_internal_path_group_result selection;
+
+    if (potr_internal_path_group_select(ctx, NULL, &selection) != POTR_OK || selection.disconnected != 0U)
+    {
+        return 0U;
+    }
+
+    return count_paths(selection.data_paths, ctx->n_path);
+}
+
+/*
+ * N:1 と GROUP: ピアへ新規の DATA を送る経路を選び、宛先が分かっていて、自局で開いている経路だけを *data_paths に格納する。
+ * 成功時は POTR_OK、送れる経路がない場合は POTR_ERR_DISCONNECTED、経路を選べない場合はその結果コードを返す。
+ * 呼び出し元は peers_mutex を保持する。
+ */
+static int select_peer_paths(potr_context *ctx, potr_internal_peer_context *peer, uint8_t *data_paths)
+{
+    potr_internal_path_group_result selection = {0};
+    int i;
+
+    *data_paths = 0U;
+
+    if (is_group_type(ctx->service.type))
+    {
+        /* RAW GROUP は相手の全経路 (自局で開いている経路) へ送る。 */
+        selection.data_paths = UINT8_MAX;
+    }
+    else
+    {
+        const int result = potr_internal_path_group_select(ctx, peer, &selection);
+
+        if (result != POTR_OK)
+        {
+            return result;
+        }
+    }
+
+    for (i = 0; i < (int)POTR_MAX_PATH && selection.disconnected == 0U; i++)
+    {
+        if (!endpoint_is_unset(&peer->dest_addr[i]) && potr_internal_udp_path_is_open(ctx, i) != 0)
+        {
+            *data_paths |= (uint8_t)(selection.data_paths & (1U << i));
+        }
+    }
+
+    return (*data_paths != 0U) ? POTR_OK : POTR_ERR_DISCONNECTED;
+}
+
+/* 経路 0 から n_paths - 1 までのうち、paths のビットが立っている経路の数を返す。 */
+static size_t count_paths(uint8_t paths, int n_paths)
+{
+    size_t count = 0U;
+    int i;
+
+    for (i = 0; i < n_paths; i++)
+    {
+        count += ((uint32_t)paths >> i) & 1U;
+    }
+
+    return count;
 }
 
 /*
@@ -2570,6 +3237,7 @@ static void send_thread_func(void *arg)
     potr_context *ctx = (potr_context *)arg;
     potr_internal_send_cursor cursor = {0};
     uint32_t allowance = UINT32_MAX;
+    size_t budget = SEND_BUDGET_UNLIMITED;
     int lost_result = POTR_OK; /* 途中の断片を送れなかったメッセージの残りを捨てている間は、その失敗の結果 */
 
     while (cplat_atomic_load_i32(&ctx->fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE) == POTR_OK)
@@ -2597,11 +3265,7 @@ static void send_thread_func(void *arg)
             /* 空の送信キューで待っていた間に記録による抑制が始まった場合は、取り出したエントリを持ったまま待つ。 */
             wait_trace_resume(ctx);
 
-            if (defer_entry_if_blocked(ctx, &first, &allowance) == 0)
-            {
-                send_packed_peer_mode(ctx, &first, allowance);
-            }
-
+            send_packed_peer_mode(ctx, &first);
             continue;
         }
 
@@ -2648,16 +3312,22 @@ static void send_thread_func(void *arg)
             cursor.pending = 1;
         }
 
-        /* 相手が「止める状態」の間は、新しい DATA を送出せずに待つ。1 件の途中でも、まとめ送りのたびに確かめる。 */
-        allowance = wait_flow_resume(ctx);
+        /*
+         * 相手が「止める状態」の間と、送信の速さの制限の残量が足りない間は、新しい DATA を送出せずに待つ。
+         * 1 件の途中でも、まとめ送りのたびに確かめる。
+         */
+        flush_result = wait_sendable(ctx, &cursor, &allowance, &budget);
 
-        if (waits_for_packing(ctx, &cursor) != 0)
+        if (flush_result == POTR_OK)
         {
-            flush_result = send_after_pack_wait(ctx, &cursor, &n_entries);
-        }
-        else
-        {
-            flush_result = send_batch(ctx, &cursor, &n_entries, allowance);
+            if (waits_for_packing(ctx, &cursor) != 0)
+            {
+                flush_result = send_after_pack_wait(ctx, &cursor, &n_entries);
+            }
+            else
+            {
+                flush_result = send_batch(ctx, &cursor, &n_entries, allowance, budget);
+            }
         }
 
         if (flush_result != POTR_OK)

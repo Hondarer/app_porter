@@ -322,6 +322,18 @@ extern "C"
     extern int potr_internal_send_queue_has_unsent(potr_internal_send_queue *q);
 
     /**
+     *  @brief          登録済みで、まだ送り終えていないエントリの数を返します。
+     *  @param[in,out]  q   送信キュー。
+     *  @return         キューに残っている数 (count) と、送信スレッドが取り出し、まだ完了していない数 (inflight) の和。
+     *                  キューの容量のうち、使われている数に当たります。送信スレッドが保留しているエントリも含みます。
+     *                  失敗モードのない取得のため共通結果コードの適用対象外。
+     *
+     *  @par            スレッド セーフ
+     *  本関数はスレッド セーフです。
+     */
+    extern size_t potr_internal_send_queue_count_unsent(potr_internal_send_queue *q);
+
+    /**
      *  @brief          これから登録する 1 メッセージ分のエントリの送信結果を受け取る受け皿を登録します。
      *
      *  呼び出し元は potr_internal_send_queue_lock_push() で登録用ロックを保持し、最初のエントリを登録する前に

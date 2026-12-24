@@ -78,6 +78,8 @@ TEST(apiContextCleanupTest, clears_owned_buffers_and_key_before_free)
     EXPECT_CALL(mock_porter, potr_internal_window_dispose(&ctx.send_window)).Times(1);
     // [Pre-Assert確認_正常系] - N:1 でもコンテキストの受信ウィンドウを 1 回破棄すること。
     EXPECT_CALL(mock_porter, potr_internal_window_dispose(&ctx.recv_window)).Times(1);
+    // [Pre-Assert確認_正常系] - 送信の速さの制限の残量を 1 回破棄すること。
+    EXPECT_CALL(mock_porter, potr_internal_send_limiter_dispose(&ctx.send_limiter)).Times(1);
     // Act
     api_context_dispose_resources(&ctx); // [手順] - 停止済みコンテキストの資源を解放する。
     // Assert

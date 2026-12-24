@@ -23,6 +23,7 @@
 #include <string.h>
 
 #include <atomic>
+#include <ostream>
 #include <chrono>
 #include <string>
 #include <thread>
@@ -1719,6 +1720,92 @@ TEST_F(potrServiceSendTest, n1_queue_full_detects_deferred_after_wait_started)
     EXPECT_EQ(POTR_ERR_CANCELED, actual_ret); // [確認_正常系] - 終了要求で待機を解除できること。
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
+
+namespace
+{
+
+/** 送信キューが満杯になった原因と、妨げを記録するかどうかの組です。 */
+struct QueueFullParam
+{
+    const char *name;
+    int is_limited; /* 送信の速さを制限するか */
+    int n_deferred; /* 8 枠のうち、止まっているピア宛てに保留しているエントリの数 */
+    int64_t expected_notes;
+};
+
+void PrintTo(const QueueFullParam &, std::ostream *);
+void PrintTo(const QueueFullParam &p, std::ostream *os)
+{
+    *os << "name: " << p.name << ", is_limited: " << p.is_limited << ", n_deferred: " << p.n_deferred
+        << ", expected_notes: " << p.expected_notes;
+}
+
+} // namespace
+
+class potrServiceSendQueueFullTest : public potrServiceSendTest, public WithParamInterface<QueueFullParam>
+{
+};
+
+// 送信の速さを制限する場合は、送れるエントリが残っている間、送信キューの満杯を、止まっているピアの妨げと数えないことの確認
+// potr-req: id=POTR-DELIVERY-FUNC-029; uuid=1a04327b-6e31-4d63-92d7-1c2b1c73edca
+TEST_P(potrServiceSendQueueFullTest, full_queue_is_noted_only_when_caused_by_peer)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrServiceSendTest.SetUp 回数=PARAM]
+    const QueueFullParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    const char payload[] = "full";
+    int limiter_token = 0;
+    potr_internal_payload_elem elem = {};
+    ctx.service.type = POTR_TYPE_UNICAST_BIDIR_N1;
+    ctx.is_multi_peer = 1;
+    peers[0].active = 1;
+    peers[0].peer_id = 10U;
+    cplat_atomic_store_i32(&peers[0].health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
+    if (param.is_limited != 0)
+    {
+        ctx.send_limiter.mutex = reinterpret_cast<cplat_local_lock *>(&limiter_token);
+    } // [状態] - 送信の速さを制限するかどうかを、param.is_limited とする。
+    // [状態] - 10U を指定した potr_internal_peer_find_by_id() から &peers[0] を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U)).WillByDefault(Return(&peers[0]));
+    for (size_t i = 0U; i < ctx.send_queue.depth; i++)
+    {
+        // [状態確認] - 8 枠すべての登録に成功すること。
+        ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&ctx.send_queue, 20U, 0U, payload, (uint16_t)strlen(payload)));
+    }
+    for (int i = 0; i < param.n_deferred; i++)
+    {
+        // [状態確認] - 保留へ移すエントリを取り出せること。
+        ASSERT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&ctx.send_queue, &elem));
+        (void)potr_internal_send_queue_defer(&ctx.send_queue);
+    }
+    cplat_atomic_store_i32(&ctx.flow_deferred_total, param.n_deferred, CPLAT_MEMORY_ORDER_RELEASE);
+    // [状態] - 送信キューの 8 枠を満杯にし、そのうち param.n_deferred 件を保留へ移す。
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_flow_control_note_queue_full() が、&ctx を指定して param.expected_notes 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_note_queue_full(&ctx, _))
+        .Times(static_cast<int>(param.expected_notes));
+
+    // Act
+    // [手順] - 止まっていないピア 10 宛てに、待ち合わせを指定せずに potr_service_send() を呼び出す。
+    const int actual_ret = potr_service_send(handle, 10U, payload, strlen(payload), 0, nullptr);
+
+    // Assert
+    EXPECT_EQ(POTR_ERR_FULL, actual_ret); // [確認_正常系] - actual_ret が POTR_ERR_FULL であること。
+
+    // Cleanup
+    ctx.send_limiter.mutex = nullptr;
+}
+
+INSTANTIATE_TEST_SUITE_P(Causes, potrServiceSendQueueFullTest,
+                         Values(QueueFullParam{"limited_with_sendable_entries", 1, 7, 0},
+                                QueueFullParam{"limited_with_deferred_entries_only", 1, 8, 1},
+                                QueueFullParam{"unlimited_with_sendable_entries", 0, 1, 1},
+                                QueueFullParam{"limited_without_deferred_entries", 1, 0, 0}),
+                         [](const TestParamInfo<QueueFullParam> &param_info)
+                         { return std::string(param_info.param.name); });
 
 // 片方向種別で POTR_PEER_NA と POTR_PEER_ALL 以外の peer_id を拒否し、results->total を 0 にすることの確認
 TEST_F(potrServiceSendTest, oneway_rejects_specific_peer_id_and_sets_total_zero)

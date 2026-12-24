@@ -114,4 +114,17 @@ extern "C"
 }
 #endif /* __cplusplus */
 
+/**
+ *  @brief          残量を持つか (送信の速さを制限するか) を返します。
+ *  @param[in]      limiter     残量の状態。初期化していない場合と、破棄した後は、ゼロで初期化した状態とします。
+ *  @return         持つ場合は 1、持たない場合は 0。失敗モードのない述語のため、共通結果コードの適用対象外です。
+ *
+ *  サービスの残量は、スレッドの起動前に作り、すべてのスレッドの終了後に破棄します。
+ *  その間は結果が変わらないため、ロックを取得しません。
+ */
+static inline int potr_internal_send_limiter_is_enabled(const potr_internal_send_limiter *limiter)
+{
+    return limiter->mutex != NULL;
+}
+
 #endif /* POTR_SEND_LIMITER_H */

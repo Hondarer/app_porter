@@ -137,12 +137,21 @@ static size_t message_entry_count(size_t size, size_t capacity)
 /*
  * N:1 モードで、保留エントリがある状態で送信キューが満杯になった時刻を記録する。
  * 記録だけを行い、ピアの切断や全ピアの走査は行わない。
+ * 送信の速さを制限する場合は、保留エントリだけで満杯になったときに限り記録する。送れるエントリが残っていれば、満杯になった
+ * 原因は、止まっているピアではなく送信の速さの制限であり、記録すると、原因でないピアを切断することになるためである。
  */
 static void note_queue_full_if_deferred(potr_context *ctx)
 {
+    const int32_t deferred = cplat_atomic_load_i32(&ctx->flow_deferred_total, CPLAT_MEMORY_ORDER_ACQUIRE);
     cplat_monotonic_time now;
 
-    if (!ctx->is_multi_peer || cplat_atomic_load_i32(&ctx->flow_deferred_total, CPLAT_MEMORY_ORDER_ACQUIRE) <= 0)
+    if (!ctx->is_multi_peer || deferred <= 0)
+    {
+        return;
+    }
+
+    if (potr_internal_send_limiter_is_enabled(&ctx->send_limiter) != 0 &&
+        potr_internal_send_queue_count_unsent(&ctx->send_queue) > (size_t)deferred)
     {
         return;
     }

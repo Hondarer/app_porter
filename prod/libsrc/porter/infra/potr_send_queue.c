@@ -554,6 +554,19 @@ int potr_internal_send_queue_has_unsent(potr_internal_send_queue *q)
 
 /* Doxygen コメントは、宣言に記載 */
 
+size_t potr_internal_send_queue_count_unsent(potr_internal_send_queue *q)
+{
+    size_t unsent;
+
+    cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
+    unsent = q->count + q->inflight;
+    cplat_local_lock_unlock(q->mutex);
+
+    return unsent;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
 void potr_internal_send_queue_waiter_begin(potr_internal_send_queue *q, potr_internal_send_waiter *waiter,
                                            size_t entries)
 {

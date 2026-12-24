@@ -880,6 +880,40 @@ TEST_F(potrSendQueueTest, push_returns_failure_before_full)
 }
 // [サブ手順参照 名前=potrSendQueueTest.TearDown]
 
+// 送り終えていないエントリの数が、取り出したエントリと保留したエントリも含むことの確認
+TEST_F(potrSendQueueTest, count_unsent_includes_inflight_and_deferred_entries)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrSendQueueTest.SetUp]
+    NiceMock<Mock_cplat> mock_cplat;
+    const uint8_t payload[4] = {0x01, 0x02, 0x03, 0x04};
+    potr_internal_payload_elem elem;
+    for (int i = 0; i < 3; i++)
+    {
+        // [状態確認] - 3 件の登録に成功すること。
+        ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload)));
+    }
+
+    // Pre-Assert
+
+    // Act
+    const size_t actual_queued = potr_internal_send_queue_count_unsent(&q); // [手順] - 3 件を登録した後に調べる。
+    ASSERT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&q, &elem));        // [状態確認] - 1 件目を取り出せること。
+    (void)potr_internal_send_queue_defer(&q);
+    ASSERT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&q, &elem)); // [状態確認] - 2 件目を取り出せること。
+    const size_t actual_taken =
+        potr_internal_send_queue_count_unsent(&q); // [手順] - 1 件を保留し、1 件を取り出した後に調べる。
+    potr_internal_send_queue_complete(&q);
+    const size_t actual_completed =
+        potr_internal_send_queue_count_unsent(&q); // [手順] - 取り出した 1 件を完了した後に調べる。
+
+    // Assert
+    EXPECT_EQ(3U, actual_queued);    // [確認_正常系] - actual_queued が 3 であること。
+    EXPECT_EQ(3U, actual_taken);     // [確認_正常系] - actual_taken が 3 のままであること。
+    EXPECT_EQ(2U, actual_completed); // [確認_正常系] - actual_completed が 2 であること。
+}
+// [サブ手順参照 名前=potrSendQueueTest.TearDown]
+
 // 送信の完了していないエントリの有無が、登録、取り出し、完了のそれぞれの後に正しく返ることの確認
 // [サブ手順参照 名前=potrSendQueueTest.SetUp]
 TEST_F(potrSendQueueTest, has_unsent_covers_queued_and_inflight_entries)

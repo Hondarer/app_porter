@@ -132,6 +132,7 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, potr_internal_send_queue_complete_failed(_, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_send_queue_dispose(_)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_send_queue_has_unsent(_)).WillByDefault(Return(0));
+    ON_CALL(*this, potr_internal_send_queue_count_unsent(_)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_send_queue_init(_, _, _)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_send_queue_peek(_, _)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_send_queue_peek_timed(_, _, _)).WillByDefault(Return(0));
@@ -171,6 +172,18 @@ Mock_porter::Mock_porter()
                 return POTR_OK;
             });
     ON_CALL(*this, potr_internal_tcp_send_all_locked(_, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
+    ON_CALL(*this, potr_internal_send_limiter_init(_, _, _)).WillByDefault(Return(0));
+    ON_CALL(*this, potr_internal_send_limiter_dispose(_)).WillByDefault(Return());
+    // 送信の速さの制限: 既定では、待たずに送ってよいものとする。
+    ON_CALL(*this, potr_internal_send_limiter_check(_, _, _, _))
+        .WillByDefault(
+            [](potr_internal_send_limiter *, size_t, size_t *available_out, cplat_timespan *wait_out)
+            {
+                *available_out = SIZE_MAX;
+                *wait_out = cplat_timespan{0, 0};
+                return POTR_OK;
+            });
+    ON_CALL(*this, potr_internal_send_limiter_consume(_, _)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_tcp_send_all(_, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
     ON_CALL(*this, potr_internal_tcp_check_writable(_, _)).WillByDefault(Return(POTR_OK));
     ON_CALL(*this, potr_internal_tcp_frame_reader_reset(_)).WillByDefault(Return());
@@ -265,6 +278,7 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, potr_internal_send_queue_take_resend(_)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_send_queue_finish_resend(_)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_send_queue_get_failure(_)).WillByDefault(Return(0));
+    ON_CALL(*this, potr_internal_send_queue_measure_packet(_, _, _, _, _)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_send_queue_defer(_)).WillByDefault(Return(0U));
     ON_CALL(*this, potr_internal_send_queue_complete_deferred(_, _, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_receiver_flow_suppressed(_, _, _, _, _)).WillByDefault(Return(0));

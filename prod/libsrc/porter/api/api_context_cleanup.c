@@ -62,6 +62,7 @@ void api_context_dispose_resources(potr_context *ctx)
 
     potr_internal_window_dispose(&ctx->send_window);
     dispose_lock(&ctx->send_window_mutex);
+    potr_internal_send_limiter_dispose(&ctx->send_limiter);
     potr_internal_window_dispose(&ctx->recv_window);
 
     if (ctx->peers != NULL)

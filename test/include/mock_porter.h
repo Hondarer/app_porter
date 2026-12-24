@@ -11,6 +11,7 @@ extern "C"
 #include <porter/potr_path_event.h>
 #include <porter/potr_peer_table.h>
 #include <porter/infra/potr_result.h>
+#include <porter/infra/potr_send_limiter.h>
 #include <porter/infra/potr_send_queue.h>
 #include <porter/infra/potr_socket_io.h>
 #include <porter/infra/potr_tcp_control.h>
@@ -135,6 +136,7 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_complete_failed")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_dispose")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_has_unsent")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_count_unsent")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_init")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_peek")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_peek_timed")
@@ -152,6 +154,10 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_udp_sendto")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_udp_sendto_multi")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_send_all_locked")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_limiter_init")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_limiter_dispose")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_limiter_check")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_limiter_consume")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_send_all")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_check_writable")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_frame_reader_reset")
@@ -237,6 +243,7 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_take_resend")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_finish_resend")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_get_failure")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_measure_packet")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_defer")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_complete_deferred")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_receiver_flow_suppressed")
@@ -358,6 +365,7 @@ class Mock_porter
     MOCK_METHOD(void, potr_internal_send_queue_complete_failed, (potr_internal_send_queue * q, int error));
     MOCK_METHOD(void, potr_internal_send_queue_dispose, (potr_internal_send_queue * q));
     MOCK_METHOD(int, potr_internal_send_queue_has_unsent, (potr_internal_send_queue * q));
+    MOCK_METHOD(size_t, potr_internal_send_queue_count_unsent, (potr_internal_send_queue * q));
     MOCK_METHOD(int, potr_internal_send_queue_init, (potr_internal_send_queue * q, size_t depth, uint16_t max_payload));
     MOCK_METHOD(int, potr_internal_send_queue_peek,
                 (potr_internal_send_queue * q, potr_internal_payload_elem *item_out));
@@ -388,6 +396,12 @@ class Mock_porter
     MOCK_METHOD(int, potr_internal_tcp_send_all_locked,
                 (potr_context * ctx, int path_idx, const void *buf, size_t size, size_t *sent_out,
                  cplat_error *detail_out));
+    MOCK_METHOD(int, potr_internal_send_limiter_init,
+                (potr_internal_send_limiter * limiter, uint64_t rate, uint32_t burst_size));
+    MOCK_METHOD(void, potr_internal_send_limiter_dispose, (potr_internal_send_limiter * limiter));
+    MOCK_METHOD(int, potr_internal_send_limiter_check,
+                (potr_internal_send_limiter * limiter, size_t size, size_t *available_out, cplat_timespan *wait_out));
+    MOCK_METHOD(int, potr_internal_send_limiter_consume, (potr_internal_send_limiter * limiter, size_t size));
     MOCK_METHOD(int, potr_internal_tcp_send_all,
                 (potr_context * ctx, int path_idx, const void *buf, size_t size, size_t *sent_out,
                  cplat_error *detail_out));
@@ -521,6 +535,9 @@ class Mock_porter
     MOCK_METHOD(int, potr_internal_send_queue_take_resend, (potr_internal_send_queue * q));
     MOCK_METHOD(void, potr_internal_send_queue_finish_resend, (potr_internal_send_queue * q));
     MOCK_METHOD(int, potr_internal_send_queue_get_failure, (potr_internal_send_queue * q));
+    MOCK_METHOD(size_t, potr_internal_send_queue_measure_packet,
+                (potr_internal_send_queue * q, const potr_internal_payload_elem *first, size_t offset, int match_peer,
+                 size_t packed_limit));
     MOCK_METHOD(uint64_t, potr_internal_send_queue_defer, (potr_internal_send_queue * q));
     MOCK_METHOD(void, potr_internal_send_queue_complete_deferred,
                 (potr_internal_send_queue * q, uint64_t ticket, int result));

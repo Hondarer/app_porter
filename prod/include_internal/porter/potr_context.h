@@ -49,6 +49,7 @@
 #include <cplat/net/byteorder.h>
 #include <cplat/net/endpoint.h>
 #include <cplat/net/socket.h>
+#include <porter/infra/potr_send_limiter.h>
 #include <porter/infra/potr_send_queue.h>
 #include <porter/security/certificate.h>
 #include <porter/potr_flow_control.h>
@@ -1016,6 +1017,8 @@ struct potr_context
     uint32_t fin_target_seq; /**< FIN の ack_num に埋め込まれた受信完了目標 next_seq。 */
 
     potr_internal_send_queue send_queue; /**< 非同期送信キュー。 */
+    potr_internal_send_limiter
+        send_limiter; /**< 送信の速さの制限で使う残量。制限しないサービスと、DATA を送らない役割では作りません。 */
 
     /* N:1 マルチ ピア モード専用フィールド (is_multi_peer == 1 のときのみ有効) */
     int is_multi_peer;                 /**< 1: N:1 モード (src_addr/src_port 省略), 0: 1:1 モード。 */
@@ -1091,7 +1094,7 @@ struct potr_context
      *   7. certificate_mutex
      *   8. callback_mutex
      *   9. 末端のロック: tcp_lifecycle_mutex[path]、tcp_close_mutex、flow_limit_mutex、
-     *      送信キュー、通知、通信記録の mutex
+     *      送信キュー、送信の速さの制限の残量、通知、通信記録の mutex
      * 末端のロックの内側では、ほかのロックを取得しない。
      * health_mutex[path] は 3 の内側で取得でき、その内側では tcp_lifecycle_mutex[path] だけを取得できる。
      * ハンドル管理の mutex は、ほかのロックを保持せずに取得し、その内側では末端のロックだけを取得できる。

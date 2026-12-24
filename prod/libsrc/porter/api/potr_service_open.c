@@ -37,6 +37,7 @@
 #include <porter/thread/potr_recv_thread.h>
 #include <porter/thread/potr_health_thread.h>
 #include <porter/thread/potr_connect_thread.h>
+#include <porter/infra/potr_send_limiter.h>
 #include <porter/infra/potr_send_queue.h>
 #include <porter/thread/potr_send_thread.h>
 #include <porter/infra/potr_trace.h>
@@ -85,6 +86,7 @@ static void normalize_and_resolve_times(potr_context *ctx);
 static int alloc_context_buffers(potr_context *ctx);
 static int start_threads_tcp(potr_context *ctx, potr_role role);
 static int start_threads_udp(potr_context *ctx, potr_role role);
+static int init_send_limiter(potr_context *ctx);
 static int validate_trace_config_path(const char *trace_config_path);
 static int open_service_impl(const potr_global_config *global, const potr_service_def *service, potr_role role,
                              uint32_t member_id, const char *const *bind_addrs, size_t bind_addr_count,
@@ -363,6 +365,12 @@ static int start_threads_tcp(potr_context *ctx, potr_role role)
         {
             return result;
         }
+
+        result = init_send_limiter(ctx);
+        if (result != POTR_OK)
+        {
+            return result;
+        }
     }
 
     result = potr_internal_handle_prepare(ctx);
@@ -445,6 +453,12 @@ static int start_threads_udp(potr_context *ctx, potr_role role)
             return result;
         }
 
+        result = init_send_limiter(ctx);
+        if (result != POTR_OK)
+        {
+            return result;
+        }
+
         result = potr_internal_send_thread_start(ctx);
         if (result != POTR_OK)
         {
@@ -468,6 +482,24 @@ static int start_threads_udp(potr_context *ctx, potr_role role)
     }
 
     return POTR_OK;
+}
+
+/*
+ * 送信の速さを制限するサービスに限り、残量を満杯にして作る。制限しないサービスでは何もせずに POTR_OK を返す。
+ * 送信の速さは、DATA を待たせて制限するため、DATA を送らない役割では呼び出さない。
+ * 失敗した場合は、残量の初期化の結果を返す。破棄は、すべてのスレッドの終了後に共通解放で行う。
+ */
+static int init_send_limiter(potr_context *ctx)
+{
+    potr_internal_send_rate_config config;
+
+    if (potr_internal_config_resolve_send_rate(&ctx->service, &ctx->global, NULL, &config) !=
+        POTR_INTERNAL_SEND_RATE_STATE_ENABLED)
+    {
+        return POTR_OK;
+    }
+
+    return potr_internal_send_limiter_init(&ctx->send_limiter, config.rate, config.burst_size);
 }
 
 /*

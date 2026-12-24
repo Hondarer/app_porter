@@ -25,6 +25,8 @@
 #include <porter/porter_const.h>
 #include <porter/porter_result.h>
 #include <porter/infra/potr_result.h>
+#include <porter/infra/potr_send_limiter.h>
+#include <porter/infra/potr_send_queue.h>
 #include <porter/infra/potr_socket_io.h>
 #include <porter/protocol/packet.h>
 
@@ -36,6 +38,7 @@ static int udp_sendto_locked(potr_context *ctx, cplat_socket_watch *watch, const
                              const cplat_ipv4_endpoint *endpoint, cplat_error *detail_out);
 static int udp_wait_send_ready(potr_context *ctx, cplat_socket_watch *watch, int *has_deadline,
                                cplat_monotonic_time *deadline, cplat_error *detail);
+static void count_sent_size(potr_context *ctx, size_t size);
 
 /* Doxygen コメントは、宣言に記載 */
 
@@ -266,6 +269,11 @@ int potr_internal_udp_sendto(potr_context *ctx, int path_idx, const void *buf, s
         cplat_local_lock_unlock(ctx->udp_send_mutex[path_idx]);
     }
 
+    if (result == POTR_OK)
+    {
+        count_sent_size(ctx, size);
+    }
+
     return result;
 }
 
@@ -277,6 +285,7 @@ int potr_internal_udp_sendto_multi(potr_context *ctx, int path_idx, const cplat_
     cplat_socket_watch *watch;
     int has_deadline = 0;
     cplat_monotonic_time deadline = {0, 0};
+    size_t sent_size = 0U;
     size_t next = 0U;
     size_t i;
 
@@ -373,6 +382,16 @@ int potr_internal_udp_sendto_multi(potr_context *ctx, int path_idx, const cplat_
     {
         cplat_local_lock_unlock(ctx->udp_send_mutex[path_idx]);
     }
+
+    for (i = 0U; i < count; i++)
+    {
+        if (results_out[i] == POTR_OK)
+        {
+            sent_size += datagrams[i].size;
+        }
+    }
+
+    count_sent_size(ctx, sent_size);
 
     return POTR_OK;
 }
@@ -533,6 +552,9 @@ int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const voi
     {
         *sent_out = total_sent;
     }
+
+    /* 途中で失敗した場合も、書き込めた分は回線へ出るため、差し引く。 */
+    count_sent_size(ctx, total_sent);
 
     return result;
 }
@@ -880,4 +902,23 @@ static int udp_wait_send_ready(potr_context *ctx, cplat_socket_watch *watch, int
     }
 
     return potr_internal_result_from_socket_result(wait_rc, detail);
+}
+
+/*
+ * ソケットへ渡せた長さを、送信の速さの制限の残量から差し引く。制限しないサービスでは何もしない。
+ * パケットの種類によらず、送ったすべての経路がここを通るため、呼び出し元は差し引く処理を持たない。
+ * 時刻を取得できない場合は、送ってよい量を求められなくなるため、サービスを異常終了とする。
+ */
+static void count_sent_size(potr_context *ctx, size_t size)
+{
+    if (size == 0U || potr_internal_send_limiter_is_enabled(&ctx->send_limiter) == 0)
+    {
+        return;
+    }
+
+    if (potr_internal_send_limiter_consume(&ctx->send_limiter, size) != POTR_OK)
+    {
+        cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
+        potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
+    }
 }

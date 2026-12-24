@@ -1,7 +1,7 @@
 /**
  *******************************************************************************
  *  @file           potrSendThreadQueueFixture.h
- *  @brief          送信キューと送信ウィンドウの実物を使って、送信スレッドを動かす fixture です。
+ *  @brief          送信キュー、送信ウィンドウ、送信の速さの制限の実物を使って、送信スレッドを動かす fixture です。
  *  @author         Tetsuo Honda
  *  @date           2026/12/25
  *  @version        1.0.0
@@ -28,6 +28,7 @@
 #include <mock_porter.h>
 
 #include <cplat/net/byteorder.h>
+#include <porter/infra/potr_send_limiter.h>
 #include <porter/infra/potr_send_queue.h>
 #include <porter/porter_const.h>
 #include <porter/porter_result.h>
@@ -101,6 +102,7 @@ class potrSendThreadQueueFixture : public testing::Test
 
     void TearDown() override
     {
+        potr_internal_send_limiter_dispose(&ctx_.send_limiter);
         potr_internal_send_queue_dispose(&ctx_.send_queue);
         potr_internal_window_dispose(&ctx_.send_window);
         for (potr_internal_peer_context &peer : peers_)
@@ -146,6 +148,12 @@ class potrSendThreadQueueFixture : public testing::Test
                 EXPECT_EQ(POTR_OK, potr_internal_window_init(&peer.send_window, 0U, window_size, kMaxPayload));
             }
         }
+    }
+
+    /* 送信の速さを制限する。毎秒 8 Mbit は、1 マイクロ秒に 1 バイトである。 */
+    void use_rate(uint64_t rate, uint32_t burst_size)
+    {
+        EXPECT_EQ(POTR_OK, potr_internal_send_limiter_init(&ctx_.send_limiter, rate, burst_size));
     }
 
     /* 送り終えた DATA を、送信ウィンドウに count 個用意する。peer が NULL の場合は、1:1 の送信ウィンドウに置く。 */
@@ -211,6 +219,30 @@ class potrSendThreadQueueFixture : public testing::Test
         entry(&ctx_);
     }
     // [サブ手順終了]
+
+    /* 渡したパケットの時刻を、マイクロ秒で、渡した順に返す。 */
+    std::vector<int64_t> sent_times_us() const
+    {
+        std::vector<int64_t> times;
+
+        for (const SentPacket &packet : sent_)
+        {
+            times.push_back(packet.at_ns / 1000);
+        }
+        return times;
+    }
+
+    /* 渡したパケットの長さを、渡した順に返す。 */
+    std::vector<size_t> sent_sizes() const
+    {
+        std::vector<size_t> sizes;
+
+        for (const SentPacket &packet : sent_)
+        {
+            sizes.push_back(packet.size);
+        }
+        return sizes;
+    }
 
     /* 渡したパケットのうち、DATA の通番を、渡した順に返す。 */
     std::vector<uint32_t> sent_seqs() const
@@ -353,6 +385,12 @@ class potrSendThreadQueueFixture : public testing::Test
         sent.counter = packet.tx_counter;
         sent.peer_id = peer_of(path_idx, endpoint);
         sent_.push_back(sent);
+
+        /* 製品では、ソケットへ渡す関数が差し引く。 */
+        if (potr_internal_send_limiter_is_enabled(&ctx_.send_limiter) != 0)
+        {
+            (void)potr_internal_send_limiter_consume(&ctx_.send_limiter, size);
+        }
     }
 
     potr_peer_id peer_of(int path_idx, const cplat_ipv4_endpoint *endpoint) const
