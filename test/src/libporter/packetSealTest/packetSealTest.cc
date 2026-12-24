@@ -17,6 +17,7 @@
 #include <cstring>
 #include <iterator>
 #include <set>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -1182,4 +1183,122 @@ TEST(packetSealTest, auth_failure_warnings_threshold_stop_and_reset)
     EXPECT_EQ(0, potr_internal_auth_failure_is_stopped(&st));
     EXPECT_EQ(0U, st.count);
     EXPECT_EQ(UINT64_C(1) << 20, st.next_warn);
+}
+
+// 認証の失敗の数が、基準の 2^-16 倍から 2 倍になるたびに警告を 1 件ずつ、基準でエラーを 1 件だけ出力することの確認 (AC-29)
+TEST(packetSealTest, auth_failure_log_is_written_each_time_count_doubles)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    constexpr unsigned int kThresholdBits = 44U; /* 局の数が 130 (256 に切り上げ) の名簿の基準 */
+    constexpr unsigned int kFirstWarnBits = kThresholdBits - 16U;
+    const uint64_t threshold = UINT64_C(1) << kThresholdBits;
+    potr_internal_auth_failure_state state = {};
+    std::vector<potr_internal_auth_fail_action> before;
+    std::vector<potr_internal_auth_fail_action> reached;
+    std::vector<uint64_t> next_warn;
+    std::vector<uint64_t> expected_next_warn;
+    potr_internal_auth_failure_init(&state, threshold); // [状態] - 基準が 2^44 の計数を、0 から始める。
+
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - 2^28 から 2^43 までの件数と基準を含む WARNING と、最後の ERROR のほかに、出力しないこと。
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(0);
+    {
+        InSequence order;
+        for (unsigned int bits = kFirstWarnBits; bits < kThresholdBits; bits++)
+        {
+            const std::string text = "auth[service_id=1001 secret=psk]: authentication failures reached " +
+                                     std::to_string(UINT64_C(1) << bits) + " (threshold=" + std::to_string(threshold) +
+                                     ")";
+            // [Pre-Assert確認_異常系 回数=16] - 件数が 2 倍になるたびに、件数と基準を含む WARNING を 1 回出力すること。
+            EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr(text)))
+                .Times(1);
+        }
+        // [Pre-Assert確認_異常系] - 基準に達した時点で、受信を止めることを示す ERROR を 1 回出力すること。
+        EXPECT_CALL(mock_cplat,
+                    cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_ERROR, nullptr,
+                                           HasSubstr("authentication failures reached threshold " +
+                                                     std::to_string(threshold) + ", stopping receive")))
+            .Times(1);
+    }
+
+    // Act
+    for (unsigned int bits = kFirstWarnBits; bits <= kThresholdBits; bits++)
+    {
+        state.count = (UINT64_C(1) << bits) - 2U;
+        // [手順] - 件数を 2 のべきの 2 件前に置き、potr_internal_auth_failure_record() を 2 回呼び出す。
+        before.push_back(potr_internal_auth_failure_record(&state, "psk", 1001));
+        reached.push_back(potr_internal_auth_failure_record(&state, "psk", 1001));
+        next_warn.push_back(state.next_warn);
+        expected_next_warn.push_back((bits + 1U < kThresholdBits) ? (UINT64_C(1) << (bits + 1U)) : 0U);
+    }
+
+    // Assert
+    std::vector<potr_internal_auth_fail_action> expected_reached(16U, POTR_INTERNAL_AUTH_FAIL_WARN);
+    expected_reached.push_back(POTR_INTERNAL_AUTH_FAIL_STOPPED);
+    // [確認_正常系] - before の 17 件が、すべて POTR_INTERNAL_AUTH_FAIL_NONE であること。(2 のべきの直前では記録しないことの確認)
+    EXPECT_EQ(std::vector<potr_internal_auth_fail_action>(17U, POTR_INTERNAL_AUTH_FAIL_NONE), before);
+    // [確認_異常系] - reached が、16 件の POTR_INTERNAL_AUTH_FAIL_WARN と 1 件の POTR_INTERNAL_AUTH_FAIL_STOPPED であること。
+    EXPECT_EQ(expected_reached, reached);
+    EXPECT_EQ(expected_next_warn, next_warn); // [確認_正常系] - next_warn が expected_next_warn と一致すること。
+}
+
+// 照合の失敗を、ヘッダーの世代、一巡、セッション、メンバー ID によらず 1 つの計数へ合算し、照合しないパケットを数えないことの確認 (AC-29)
+TEST(packetSealTest, auth_failures_of_every_generation_are_counted_together)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    potr_context ctx = {};
+    uint8_t recv_buf[64] = {};
+    std::array<uint8_t, POTR_PACKET_HEADER_SIZE + POTR_CRYPTO_TAG_SIZE> wire = {};
+    const potr_internal_u128 counters[] = {{0U, 0U},
+                                           {0U, (UINT64_C(1) << 23) - 1U},
+                                           {0U, UINT64_C(1) << 23},
+                                           {0U, UINT64_MAX},
+                                           {UINT32_MAX, UINT64_MAX}};
+    std::vector<int> results;
+    ctx.service.type = POTR_TYPE_UNICAST;
+    ctx.service.encrypt_enabled = 1;
+    ctx.role = POTR_ROLE_RECEIVER;
+    ctx.recv_crypto_buf = recv_buf;
+    ctx.recv_payload_capacity = sizeof(recv_buf);
+    // [状態] - 事前共有鍵で暗号化する片方向の受信役を用意し、停止の基準を 11 件にする。
+    potr_internal_auth_failure_init(&ctx.auth_failures, 11U);
+    const auto receive = [&](uint16_t flags, const potr_internal_u128 &counter, uint32_t identity)
+    {
+        potr_packet packet = {};
+        packet.flags = flags;
+        packet.session_id = identity;
+        packet.member_id = identity;
+        packet.tx_counter_high = static_cast<uint32_t>(counter.hi);
+        packet.tx_counter = counter.lo;
+        packet.payload = wire.data() + POTR_PACKET_HEADER_SIZE;
+        packet.payload_size = POTR_CRYPTO_TAG_SIZE;
+        return thread_recv_authenticate_packet(&ctx, &packet, wire.data(), "test", -1);
+    }; // [状態] - 認証タグが一致しないパケットを、番号と送信者の識別を指定して渡すラムダ receive() を用意する。
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - cplat_hkdf_sha256() が、11 個のパケットで 1 回ずつ、合計 11 回呼び出されること。(世代が離れていても、鍵の導出が 1 回であることの確認)
+    EXPECT_CALL(mock_cplat, cplat_hkdf_sha256(_, _, _, _, _, _, _, _)).Times(11);
+
+    // Act
+    for (const uint32_t identity : {1U, 2U})
+    {
+        for (const potr_internal_u128 &counter : counters)
+        {
+            // [手順] - 識別が違う 2 つの送信者を名乗り、世代と一巡の境界の番号を持つパケットを渡す。
+            results.push_back(receive(POTR_FLAG_DATA | POTR_FLAG_ENCRYPTED, counter, identity));
+        }
+    }
+    const uint64_t counted = ctx.auth_failures.count;
+    // [手順] - 暗号化していない形式のパケットを渡す。
+    const int malformed_ret = receive(POTR_FLAG_DATA, counters[0], 1U);
+
+    // Assert
+    // [確認_異常系] - results の 10 件が、すべて POTR_ERR_PROTOCOL であること。
+    EXPECT_EQ(std::vector<int>(10U, POTR_ERR_PROTOCOL), results);
+    EXPECT_EQ(10U, counted); // [確認_正常系] - counted が 10 であること。(世代と送信者によらず合算することの確認)
+    EXPECT_EQ(POTR_ERR_PROTOCOL, malformed_ret); // [確認_異常系] - malformed_ret が POTR_ERR_PROTOCOL であること。
+    // [確認_正常系] - ctx.auth_failures.count が 10 のままであること。(照合しなかったパケットを数えないことの確認)
+    EXPECT_EQ(10U, ctx.auth_failures.count);
 }

@@ -23,6 +23,8 @@
 #include <porter/protocol/config_schema.h>
 
 #include <cstddef>
+#include <utility>
+#include <vector>
 
 using namespace testing;
 
@@ -214,4 +216,52 @@ TEST(configSchemaTest, checksTypeConversionApplicabilityAndDefaults)
     // [確認_正常系] - service.group_failback.control が POTR_TIME_CONTROL_INHERIT であること。
     EXPECT_EQ(POTR_TIME_CONTROL_INHERIT, service.group_failback.control);
     EXPECT_EQ(POTR_AUTH_PSK, service.auth); // [確認_正常系] - service.auth が POTR_AUTH_PSK であること。
+}
+
+// 設定名のうち、実装済みの 11 種別だけを列挙値へ変換し、未実装の GROUP と綴りの違う名前を拒否することの確認 (AC-02)
+TEST(configSchemaTest, accepts_only_implemented_type_names)
+{
+    // Arrange
+    const std::vector<std::pair<const char *, potr_type>> implemented = {
+        {"unicast_raw", POTR_TYPE_UNICAST_RAW},
+        {"multicast_raw", POTR_TYPE_MULTICAST_RAW},
+        {"broadcast_raw", POTR_TYPE_BROADCAST_RAW},
+        {"unicast", POTR_TYPE_UNICAST},
+        {"multicast", POTR_TYPE_MULTICAST},
+        {"broadcast", POTR_TYPE_BROADCAST},
+        {"unicast_bidir", POTR_TYPE_UNICAST_BIDIR},
+        {"unicast_bidir_n1", POTR_TYPE_UNICAST_BIDIR_N1},
+        {"tcp", POTR_TYPE_TCP},
+        {"tcp_bidir", POTR_TYPE_TCP_BIDIR},
+        {"unicast_raw_group", POTR_TYPE_UNICAST_RAW_GROUP}}; // [状態] - 実装済みの 11 種別の設定名と列挙値を用意する。
+    // [状態] - 後続のフェーズで実装する GROUP の 6 種の設定名と、大文字の設定名を用意する。
+    const std::vector<const char *> rejected = {"multicast_raw_group", "broadcast_raw_group", "unicast_group",
+                                                "multicast_group",     "broadcast_group",     "tcp_group",
+                                                "UNICAST_RAW_GROUP"};
+    std::vector<potr_type> expected;
+    std::vector<potr_type> converted;
+    std::vector<potr_type> unknown;
+
+    // Pre-Assert
+
+    // Act
+    for (const auto &entry : implemented)
+    {
+        expected.push_back(entry.second);
+        // [手順] - 実装済みの設定名を指定して potr_internal_config_type_from_string() を呼び出す。
+        converted.push_back(potr_internal_config_type_from_string(entry.first));
+    }
+    for (const char *name : rejected)
+    {
+        // [手順] - 未実装の設定名と大文字の設定名を指定して potr_internal_config_type_from_string() を呼び出す。
+        unknown.push_back(potr_internal_config_type_from_string(name));
+    }
+
+    // Assert
+    // [確認_正常系] - converted が expected と一致すること。(公開した列挙値へ変換することの確認)
+    EXPECT_EQ(expected, converted);
+    // [確認_正常系] - POTR_TYPE_UNICAST_RAW_GROUP が 11 であること。
+    EXPECT_EQ(11, static_cast<int>(POTR_TYPE_UNICAST_RAW_GROUP));
+    // [確認_異常系] - unknown のすべての要素が 0 であること。(未知の設定名として扱うことの確認)
+    EXPECT_EQ(std::vector<potr_type>(rejected.size(), static_cast<potr_type>(0)), unknown);
 }

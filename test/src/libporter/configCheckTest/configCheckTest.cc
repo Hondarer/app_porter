@@ -607,6 +607,362 @@ TEST(configCheckTest, validatesRoleMemberCallbackAndBindAddrsForNonGroup)
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, potr_internal_bind_addrs_validate(&s, 0U, bind_addrs, 1U));
 }
 
+namespace
+{
+
+/** 種別ごとの、送信役のコールバックの扱いです。 */
+struct SenderCallbackParam
+{
+    const char *name;
+    potr_type type;
+    int is_bidirectional_pair; /**< 送信役もコールバックを必要とする旧種別なら 1、片方向か N 対 1 なら 0。 */
+};
+
+void PrintTo(const SenderCallbackParam &, std::ostream *);
+void PrintTo(const SenderCallbackParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", type: " << static_cast<int>(p.type)
+        << ", is_bidirectional_pair: " << p.is_bidirectional_pair;
+}
+
+void ignore_event(int64_t, potr_peer_id, potr_event, const void *, size_t) {}
+
+} // namespace
+
+class configCheckSenderCallbackTest : public TestWithParam<SenderCallbackParam>
+{
+};
+
+// 片方向 7 種では送信役のコールバックの登録だけを拒否し、受信役ではコールバックの省略だけを拒否することの確認 (AC-02、AC-15)
+TEST_P(configCheckSenderCallbackTest, sender_callback_is_accepted_only_for_bidirectional_pairs)
+{
+    // Arrange
+    const SenderCallbackParam &param = GetParam();
+    int expected_with = POTR_ERR_INVALID_ARGUMENT;
+    int expected_without = POTR_OK;
+    if (param.is_bidirectional_pair != 0)
+    {
+        expected_with = POTR_OK;
+        expected_without = POTR_ERR_INVALID_ARGUMENT;
+    } // [状態] - 送信役で期待する戻り値を、param.is_bidirectional_pair から決める。
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 送信役と受信役のそれぞれで、コールバックの有無を変えて potr_internal_validate_role_member_callback() を呼び出す。
+    const int sender_with =
+        potr_internal_validate_role_member_callback(param.type, POTR_ROLE_SENDER, 0U, ignore_event);
+    const int sender_without = potr_internal_validate_role_member_callback(param.type, POTR_ROLE_SENDER, 0U, nullptr);
+    const int receiver_with =
+        potr_internal_validate_role_member_callback(param.type, POTR_ROLE_RECEIVER, 0U, ignore_event);
+    const int receiver_without =
+        potr_internal_validate_role_member_callback(param.type, POTR_ROLE_RECEIVER, 0U, nullptr);
+
+    // Assert
+    EXPECT_EQ(expected_with, sender_with);       // [確認_異常系 回数=PARAM] - sender_with が expected_with であること。
+    EXPECT_EQ(expected_without, sender_without); // [確認_正常系 回数=PARAM] - sender_without が expected_without であること。
+    EXPECT_EQ(POTR_OK, receiver_with);           // [確認_正常系 回数=PARAM] - receiver_with が POTR_OK であること。
+    // [確認_異常系 回数=PARAM] - receiver_without が POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, receiver_without);
+}
+
+INSTANTIATE_TEST_SUITE_P(Types, configCheckSenderCallbackTest,
+                         Values(SenderCallbackParam{"unicast_raw", POTR_TYPE_UNICAST_RAW, 0},
+                                SenderCallbackParam{"multicast_raw", POTR_TYPE_MULTICAST_RAW, 0},
+                                SenderCallbackParam{"broadcast_raw", POTR_TYPE_BROADCAST_RAW, 0},
+                                SenderCallbackParam{"unicast", POTR_TYPE_UNICAST, 0},
+                                SenderCallbackParam{"multicast", POTR_TYPE_MULTICAST, 0},
+                                SenderCallbackParam{"broadcast", POTR_TYPE_BROADCAST, 0},
+                                SenderCallbackParam{"tcp", POTR_TYPE_TCP, 0},
+                                SenderCallbackParam{"unicast_bidir", POTR_TYPE_UNICAST_BIDIR, 1},
+                                SenderCallbackParam{"tcp_bidir", POTR_TYPE_TCP_BIDIR, 1}),
+                         [](const TestParamInfo<SenderCallbackParam> &param_info)
+                         { return std::string(param_info.param.name); });
+
+namespace
+{
+
+/** GROUP で指定する役割、メンバー ID、コールバックの組と、期待する戻り値です。 */
+struct GroupRoleParam
+{
+    const char *name;
+    potr_recv_fn callback;
+    potr_role role;
+    uint32_t member_id;
+    int expected_ret;
+    int _pad;
+};
+
+void PrintTo(const GroupRoleParam &, std::ostream *);
+void PrintTo(const GroupRoleParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", role: " << static_cast<int>(p.role) << ", member_id: " << p.member_id
+        << ", has_callback: " << (p.callback != nullptr) << ", expected_ret: " << p.expected_ret;
+}
+
+} // namespace
+
+class configCheckGroupRoleTest : public TestWithParam<GroupRoleParam>
+{
+};
+
+// GROUP では、メンバーの役割、0 以外のメンバー ID、コールバックがそろった場合だけ受け付けることの確認 (AC-03)
+TEST_P(configCheckGroupRoleTest, requires_member_role_id_and_callback)
+{
+    // Arrange
+    const GroupRoleParam &param = GetParam();
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - param の役割、メンバー ID、コールバックを指定して potr_internal_validate_role_member_callback() を呼び出す。
+    const int ret = potr_internal_validate_role_member_callback(POTR_TYPE_UNICAST_RAW_GROUP, param.role,
+                                                                param.member_id, param.callback);
+
+    // Assert
+    // [確認_正常系 回数=PARAM] - potr_internal_validate_role_member_callback() の戻り値が param.expected_ret であること。
+    EXPECT_EQ(param.expected_ret, ret);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Roles, configCheckGroupRoleTest,
+    Values(GroupRoleParam{"member", ignore_event, POTR_ROLE_MEMBER, 1U, POTR_OK, 0},
+           GroupRoleParam{"largest_member_id", ignore_event, POTR_ROLE_MEMBER, UINT32_MAX, POTR_OK, 0},
+           GroupRoleParam{"sender", ignore_event, POTR_ROLE_SENDER, 1U, POTR_ERR_INVALID_ARGUMENT, 0},
+           GroupRoleParam{"receiver", ignore_event, POTR_ROLE_RECEIVER, 1U, POTR_ERR_INVALID_ARGUMENT, 0},
+           GroupRoleParam{"no_member_id", ignore_event, POTR_ROLE_MEMBER, 0U, POTR_ERR_INVALID_ARGUMENT, 0},
+           GroupRoleParam{"no_callback", nullptr, POTR_ROLE_MEMBER, 1U, POTR_ERR_INVALID_ARGUMENT, 0}),
+    [](const TestParamInfo<GroupRoleParam> &param_info) { return std::string(param_info.param.name); });
+
+namespace
+{
+
+/** 構造体の直接指定で、GROUP の定義の 1 項目だけを変えた条件です。 */
+struct GroupDefinitionParam
+{
+    const char *name;
+    const char *key_path; /**< 誤りを報告する項目。受け付ける設定では空文字列。 */
+    potr_config_issue_kind kind;
+    int type; /**< 通信種別の値。 */
+    uint16_t port;
+    uint16_t dst_port;
+    uint16_t src_port;
+    uint16_t _pad;
+    potr_time_control interval; /**< サービスの監視の間隔の指定。 */
+    potr_time_control timeout;  /**< サービスの監視の期限の指定。 */
+    potr_time_control global_interval;
+    potr_time_control global_timeout;
+};
+
+void PrintTo(const GroupDefinitionParam &, std::ostream *);
+void PrintTo(const GroupDefinitionParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", type: " << p.type << ", port: " << p.port << ", dst_port: " << p.dst_port
+        << ", src_port: " << p.src_port << ", interval: " << static_cast<int>(p.interval)
+        << ", timeout: " << static_cast<int>(p.timeout) << ", global_interval: " << static_cast<int>(p.global_interval)
+        << ", global_timeout: " << static_cast<int>(p.global_timeout) << ", key_path: \"" << p.key_path << "\"";
+}
+
+} // namespace
+
+class configCheckGroupDefinitionTest : public TestWithParam<GroupDefinitionParam>
+{
+};
+
+// 構造体の直接指定で、GROUP の旧ポート項目、ポートの欠落、無効な監視の間隔と期限、未実装の種別の値を拒否することの確認 (AC-02、AC-03)
+TEST_P(configCheckGroupDefinitionTest, rejects_group_definition_errors)
+{
+    // Arrange
+    const GroupDefinitionParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    potr_global_config global = {};
+    potr_service_def service = {};
+    potr_member_def members[2] = {};
+    std::vector<check_issue> issues;
+    potr_internal_config_reporter reporter = {};
+    const std::string key_path = param.key_path;
+    int expected_ret = POTR_OK;
+
+    potr_internal_config_global_init_defaults(&global);
+    potr_internal_config_service_init_defaults(&service, 1001);
+    members[0].member_id = 1U;
+    members[0].addr[0] = "127.0.1.1";
+    members[1].member_id = 2U;
+    members[1].addr[0] = "127.0.1.2";
+    service.type = static_cast<potr_type>(param.type);
+    service.port = param.port;
+    service.dst_port = param.dst_port;
+    service.src_port = param.src_port;
+    service.members = members;
+    service.member_count = 2U;
+    set_time_ms(&global.udp_health_interval, 3000, param.global_interval);
+    set_time_ms(&global.udp_health_timeout, 10000, param.global_timeout);
+    set_time_ms(&service.health_interval, 3000, param.interval);
+    set_time_ms(&service.health_timeout, 10000, param.timeout);
+    potr_internal_config_reporter_init(&reporter, "(test)", collect_issue, &issues, 0);
+    // [状態] - 固定局 2 件の GROUP のサービスに、param の種別、ポート、監視の間隔と期限の指定を設定する。
+    if (!key_path.empty())
+    {
+        expected_ret = POTR_ERR_INVALID_CONFIG;
+    }
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - メンバーの役割と自局の ID 1 を指定して potr_internal_config_check_all() を呼び出す。
+    const int ret = potr_internal_config_check_all(&global, &service, POTR_ROLE_MEMBER, 1U, &reporter);
+
+    // Assert
+    // [確認_正常系 回数=PARAM] - potr_internal_config_check_all() の戻り値が expected_ret であること。
+    EXPECT_EQ(expected_ret, ret);
+    // [確認_正常系 回数=PARAM] - issues.empty() の戻り値が、key_path.empty() の戻り値と一致すること。
+    EXPECT_EQ(key_path.empty(), issues.empty());
+    // [確認_正常系 回数=PARAM] - param.kind と key_path を指定した has_issue_path() の戻り値が、受け付ける設定では false、拒否する設定では true であること。
+    EXPECT_EQ(!key_path.empty(), has_issue_path(issues, param.kind, key_path));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Definitions, configCheckGroupDefinitionTest,
+    Values(GroupDefinitionParam{"accepted", "", POTR_CONFIG_ISSUE_SYNTAX, 11, 5001U, 0U, 0U, 0U,
+                                POTR_TIME_CONTROL_INHERIT, POTR_TIME_CONTROL_INHERIT, POTR_TIME_CONTROL_VALUE,
+                                POTR_TIME_CONTROL_VALUE},
+           GroupDefinitionParam{"dst_port", "/dst_port", POTR_CONFIG_ISSUE_NOT_APPLICABLE, 11, 5001U, 5001U, 0U, 0U,
+                                POTR_TIME_CONTROL_INHERIT, POTR_TIME_CONTROL_INHERIT, POTR_TIME_CONTROL_VALUE,
+                                POTR_TIME_CONTROL_VALUE},
+           GroupDefinitionParam{"src_port", "/src_port", POTR_CONFIG_ISSUE_NOT_APPLICABLE, 11, 5001U, 0U, 5001U, 0U,
+                                POTR_TIME_CONTROL_INHERIT, POTR_TIME_CONTROL_INHERIT, POTR_TIME_CONTROL_VALUE,
+                                POTR_TIME_CONTROL_VALUE},
+           GroupDefinitionParam{"zero_port", "/port", POTR_CONFIG_ISSUE_MISSING, 11, 0U, 0U, 0U, 0U,
+                                POTR_TIME_CONTROL_INHERIT, POTR_TIME_CONTROL_INHERIT, POTR_TIME_CONTROL_VALUE,
+                                POTR_TIME_CONTROL_VALUE},
+           GroupDefinitionParam{"service_interval_disabled", "/health_interval", POTR_CONFIG_ISSUE_CONSTRAINT, 11,
+                                5001U, 0U, 0U, 0U, POTR_TIME_CONTROL_DISABLED, POTR_TIME_CONTROL_INHERIT,
+                                POTR_TIME_CONTROL_VALUE, POTR_TIME_CONTROL_VALUE},
+           GroupDefinitionParam{"service_timeout_disabled", "/health_timeout", POTR_CONFIG_ISSUE_CONSTRAINT, 11, 5001U,
+                                0U, 0U, 0U, POTR_TIME_CONTROL_INHERIT, POTR_TIME_CONTROL_DISABLED,
+                                POTR_TIME_CONTROL_VALUE, POTR_TIME_CONTROL_VALUE},
+           GroupDefinitionParam{"inherited_interval_disabled", "/health_interval", POTR_CONFIG_ISSUE_CONSTRAINT, 11,
+                                5001U, 0U, 0U, 0U, POTR_TIME_CONTROL_INHERIT, POTR_TIME_CONTROL_INHERIT,
+                                POTR_TIME_CONTROL_DISABLED, POTR_TIME_CONTROL_VALUE},
+           GroupDefinitionParam{"inherited_timeout_disabled", "/health_timeout", POTR_CONFIG_ISSUE_CONSTRAINT, 11,
+                                5001U, 0U, 0U, 0U, POTR_TIME_CONTROL_INHERIT, POTR_TIME_CONTROL_INHERIT,
+                                POTR_TIME_CONTROL_VALUE, POTR_TIME_CONTROL_DISABLED},
+           GroupDefinitionParam{"unimplemented_type_12", "/type", POTR_CONFIG_ISSUE_INVALID_VALUE, 12, 5001U, 0U, 0U,
+                                0U, POTR_TIME_CONTROL_INHERIT, POTR_TIME_CONTROL_INHERIT, POTR_TIME_CONTROL_VALUE,
+                                POTR_TIME_CONTROL_VALUE},
+           GroupDefinitionParam{"unimplemented_type_17", "/type", POTR_CONFIG_ISSUE_INVALID_VALUE, 17, 5001U, 0U, 0U,
+                                0U, POTR_TIME_CONTROL_INHERIT, POTR_TIME_CONTROL_INHERIT, POTR_TIME_CONTROL_VALUE,
+                                POTR_TIME_CONTROL_VALUE}),
+    [](const TestParamInfo<GroupDefinitionParam> &param_info) { return std::string(param_info.param.name); });
+
+namespace
+{
+
+/** 名簿と、認証の失敗の基準を決める局の数の組です。 */
+struct RosterStationParam
+{
+    const char *name;
+    std::vector<std::vector<const char *>> members; /**< メンバーごとの、経路 1 からのアドレス。nullptr は経路なし。 */
+    uint64_t expected_stations;
+    uint64_t expected_threshold; /**< 局の数を 2 のべきに切り上げて 2^52 を割った値。0 は設定エラー。 */
+};
+
+void PrintTo(const RosterStationParam &, std::ostream *);
+void PrintTo(const RosterStationParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", members: " << p.members.size() << ", expected_stations: " << p.expected_stations
+        << ", expected_threshold: " << p.expected_threshold;
+}
+
+} // namespace
+
+class configCheckRosterStationTest : public TestWithParam<RosterStationParam>
+{
+};
+
+// GROUP の名簿の固定のメンバーの数と、範囲に含まれるアドレスの数の合計から、認証の失敗の基準を求めることの確認 (AC-29)
+TEST_P(configCheckRosterStationTest, counts_fixed_members_and_range_addresses)
+{
+    // Arrange
+    const RosterStationParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    potr_global_config global = {};
+    potr_service_def service = {};
+    std::vector<potr_member_def> members(param.members.size());
+    std::vector<check_issue> issues;
+    potr_internal_config_reporter reporter = {};
+    uint64_t stations = 0U;
+    uint64_t threshold = 0U;
+    int expected_ret = POTR_OK;
+
+    potr_internal_config_global_init_defaults(&global);
+    potr_internal_config_service_init_defaults(&service, 1001);
+    for (size_t i = 0U; i < members.size(); i++)
+    {
+        members[i].member_id = static_cast<uint32_t>(i + 1U);
+        for (size_t path = 0U; path < param.members[i].size(); path++)
+        {
+            members[i].addr[path] = param.members[i][path];
+        }
+    }
+    service.type = POTR_TYPE_UNICAST_RAW_GROUP;
+    service.port = 5001U;
+    service.members = members.data();
+    service.member_count = members.size();
+    service.encrypt_enabled = 1; // [状態] - param の名簿を持ち、事前共有鍵で暗号化する GROUP のサービスを用意する。
+    potr_internal_config_reporter_init(&reporter, "(test)", collect_issue, &issues, 0);
+    if (param.expected_threshold == 0U)
+    {
+        expected_ret = POTR_ERR_INVALID_CONFIG;
+    }
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - potr_internal_auth_failure_service_stations() を呼び出す。
+    const int stations_ret = potr_internal_auth_failure_service_stations(&service, service.max_peers, &stations);
+    // [手順] - 求めた局の数を指定して potr_internal_auth_failure_threshold() を呼び出す。
+    const int threshold_ret = potr_internal_auth_failure_threshold(stations, &threshold);
+    // [手順] - 自局の ID 1 を指定して potr_internal_config_check_all() を呼び出す。
+    const int check_ret = potr_internal_config_check_all(&global, &service, POTR_ROLE_MEMBER, 1U, &reporter);
+
+    // Assert
+    EXPECT_EQ(POTR_OK, stations_ret); // [確認_正常系 回数=PARAM] - stations_ret が POTR_OK であること。
+    EXPECT_EQ(param.expected_stations, stations); // [確認_正常系 回数=PARAM] - stations が param.expected_stations と一致すること。
+    EXPECT_EQ(expected_ret, threshold_ret);         // [確認_正常系 回数=PARAM] - threshold_ret が expected_ret であること。
+    // [確認_正常系 回数=PARAM] - threshold が param.expected_threshold と一致すること。
+    EXPECT_EQ(param.expected_threshold, threshold);
+    EXPECT_EQ(expected_ret, check_ret); // [確認_正常系 回数=PARAM] - check_ret が expected_ret であること。
+    // [確認_正常系 回数=PARAM] - POTR_CONFIG_ISSUE_OUT_OF_RANGE と "/members" を指定した has_issue_path() の戻り値が、拒否する設定だけで true であること。
+    EXPECT_EQ(param.expected_threshold == 0U, has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/members"));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Rosters, configCheckRosterStationTest,
+    Values(RosterStationParam{"one_fixed", {{"192.0.2.1"}}, 1U, UINT64_C(1) << 52},
+           RosterStationParam{"two_fixed", {{"192.0.2.1"}, {"192.0.2.2"}}, 2U, UINT64_C(1) << 51},
+           RosterStationParam{"three_fixed", {{"192.0.2.1"}, {"192.0.2.2"}, {"192.0.2.3"}}, 3U, UINT64_C(1) << 50},
+           RosterStationParam{"design_example_1001",
+                              {{"192.0.2.1", "198.51.100.1"},
+                               {"192.0.2.2", "198.51.100.2"},
+                               {"192.0.2.128/25", "198.51.100.128/25"}},
+                              130U,
+                              UINT64_C(1) << 44},
+           RosterStationParam{"larger_path_is_counted",
+                              {{"192.0.2.1", "198.51.100.1"}, {"192.0.2.128/28", "198.51.100.128/26"}},
+                              65U,
+                              UINT64_C(1) << 45},
+           RosterStationParam{"single_address_range", {{"192.0.2.1"}, {"192.0.2.9/32"}}, 2U, UINT64_C(1) << 51},
+           RosterStationParam{"largest_accepted",
+                              {{"192.0.2.1"}, {"192.0.2.2"}, {"10.0.0.0/17"}, {"10.0.128.0/18"}, {"10.0.192.0/19"},
+                               {"10.0.224.0/20"}, {"10.0.240.0/21"}, {"10.0.248.0/22"}, {"10.0.252.0/23"},
+                               {"10.0.254.0/24"}, {"10.0.255.0/25"}, {"10.0.255.128/26"}, {"10.0.255.192/27"},
+                               {"10.0.255.224/28"}, {"10.0.255.240/29"}, {"10.0.255.248/30"}, {"10.0.255.252/31"}},
+                              65536U,
+                              UINT64_C(1) << 36},
+           RosterStationParam{"one_over_limit", {{"192.0.2.1"}, {"10.0.0.0/16"}}, 65537U, 0U}),
+    [](const TestParamInfo<RosterStationParam> &param_info) { return std::string(param_info.param.name); });
+
 // 認証失敗の停止基準を算出する局数上限 (2^16 = 65,536) と基準下限 (2^36) の境界確認 (AC-29)
 TEST(configCheckTest, validatesAuthFailureStationCountAndThresholdLimit)
 {

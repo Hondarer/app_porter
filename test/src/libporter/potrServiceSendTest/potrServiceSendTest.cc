@@ -1542,6 +1542,96 @@ TEST_F(potrServiceSendTest, oneway_rejects_specific_peer_id_and_sets_total_zero)
     EXPECT_EQ(0U, results.total);
 }
 
+namespace
+{
+
+/** 宛先を指定できない片方向の通信種別です。 */
+struct OnewayDestinationParam
+{
+    const char *name;
+    potr_type type;
+    int _pad;
+};
+
+void PrintTo(const OnewayDestinationParam &, std::ostream *);
+void PrintTo(const OnewayDestinationParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", type: " << static_cast<int>(p.type);
+}
+
+} // namespace
+
+class potrServiceSendOnewayDestinationTest : public potrServiceSendTest,
+                                             public WithParamInterface<OnewayDestinationParam>
+{
+};
+
+// 片方向 7 種の送信役が、宛先の指定を POTR_PEER_NA と POTR_PEER_ALL だけ受け付け、受信役からの送信を拒否することの確認 (AC-02、AC-15)
+// [サブ手順参照 名前=potrServiceSendTest.SetUp 回数=PARAM]
+TEST_P(potrServiceSendOnewayDestinationTest, accepts_only_na_and_all)
+{
+    // Arrange
+    const OnewayDestinationParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    const potr_peer_id destinations[] = {POTR_PEER_NA, POTR_PEER_ALL, 1U, UINT64_MAX - 1U};
+    std::vector<int> actual;
+    std::atomic<int> stop{0};
+    ctx.service.type = param.type;
+    ctx.role = POTR_ROLE_SENDER;
+    cplat_atomic_store_i32(&ctx.tcp_active_paths, 1, CPLAT_MEMORY_ORDER_RELAXED);
+    cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELAXED);
+    // [状態] - param.type の送信役を、送信できる状態にする。
+    std::thread drain(
+        [&]
+        {
+            potr_internal_payload_elem elem = {};
+            while (stop.load() == 0)
+            {
+                if (potr_internal_send_queue_try_pop(&ctx.send_queue, &elem) == POTR_OK)
+                {
+                    potr_internal_send_queue_complete(&ctx.send_queue);
+                }
+                else
+                {
+                    std::this_thread::yield();
+                }
+            }
+        }); // [状態] - 送信キューに登録された要素を、成功で完了させ続けるスレッドを動かす。
+
+    // Pre-Assert
+
+    // Act
+    for (const potr_peer_id destination : destinations)
+    {
+        // [手順] - POTR_PEER_NA、POTR_PEER_ALL、1、UINT64_MAX - 1 を順に指定して potr_service_send() を呼び出す。
+        actual.push_back(potr_service_send(handle, destination, "x", 1U, POTR_SEND_BLOCKING, nullptr));
+    }
+    stop.store(1);
+    drain.join();
+    ctx.role = POTR_ROLE_RECEIVER;
+    // [手順] - 受信役に替えて、POTR_PEER_NA を指定して potr_service_send() を呼び出す。
+    const int receiver_ret = potr_service_send(handle, POTR_PEER_NA, "x", 1U, POTR_SEND_BLOCKING, nullptr);
+
+    // Assert
+    // [確認_正常系 回数=PARAM] - POTR_PEER_NA と POTR_PEER_ALL では POTR_OK、個別の値では POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(std::vector<int>({POTR_OK, POTR_OK, POTR_ERR_INVALID_ARGUMENT, POTR_ERR_INVALID_ARGUMENT}), actual);
+    EXPECT_EQ(POTR_ERR_UNSUPPORTED,
+              receiver_ret); // [確認_異常系 回数=PARAM] - receiver_ret が POTR_ERR_UNSUPPORTED であること。
+}
+// [サブ手順参照 名前=potrServiceSendTest.TearDown 回数=PARAM]
+
+INSTANTIATE_TEST_SUITE_P(Types, potrServiceSendOnewayDestinationTest,
+                         Values(OnewayDestinationParam{"unicast_raw", POTR_TYPE_UNICAST_RAW, 0},
+                                OnewayDestinationParam{"multicast_raw", POTR_TYPE_MULTICAST_RAW, 0},
+                                OnewayDestinationParam{"broadcast_raw", POTR_TYPE_BROADCAST_RAW, 0},
+                                OnewayDestinationParam{"unicast", POTR_TYPE_UNICAST, 0},
+                                OnewayDestinationParam{"multicast", POTR_TYPE_MULTICAST, 0},
+                                OnewayDestinationParam{"broadcast", POTR_TYPE_BROADCAST, 0},
+                                OnewayDestinationParam{"tcp", POTR_TYPE_TCP, 0}),
+                         [](const TestParamInfo<OnewayDestinationParam> &param_info)
+                         { return std::string(param_info.param.name); });
+
 // N:1 全員送信で一部失敗時に POTR_ERR_PARTIAL、全件数と容量までの結果を返すことの確認
 TEST_F(potrServiceSendTest, multi_peer_broadcast_reports_partial_and_capacity)
 {

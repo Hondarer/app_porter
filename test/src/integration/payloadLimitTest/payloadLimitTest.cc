@@ -365,7 +365,8 @@ class payloadLimitFixture : public Test
             service.type = (index == 0U) ? POTR_TYPE_UNICAST_BIDIR_N1 : POTR_TYPE_UNICAST_BIDIR;
             service.src_port = (index == 0U) ? static_cast<uint16_t>(0U) : ports[index];
         }
-        if (type == POTR_TYPE_UNICAST_BIDIR || type == POTR_TYPE_UNICAST)
+        // 証明書方式の一対多では、受信者が鍵の確立を始める先を、送信者のポートで決める。
+        if (type == POTR_TYPE_UNICAST_BIDIR || type == POTR_TYPE_UNICAST || (use_certificate != 0 && is_oneway(type)))
         {
             service.src_port = ports[1];
         }
@@ -1009,7 +1010,14 @@ INSTANTIATE_TEST_SUITE_P(Stations, payloadLimitCertificateTest,
                                 CertificateCase{"unicast_bidir_minimum", POTR_TYPE_UNICAST_BIDIR, 380U, 380U},
                                 CertificateCase{"unicast_1500_1400", POTR_TYPE_UNICAST, 1500U, 1400U},
                                 CertificateCase{"unicast_bidir_n1_1500_1400", POTR_TYPE_UNICAST_BIDIR_N1, 1500U,
-                                                1400U}),
+                                                1400U},
+                                CertificateCase{"unicast_raw_group_1500_1400", POTR_TYPE_UNICAST_RAW_GROUP, 1500U,
+                                                1400U},
+                                CertificateCase{"unicast_raw_group_1400_9000", POTR_TYPE_UNICAST_RAW_GROUP, 1400U,
+                                                9000U},
+                                CertificateCase{"multicast_1500_1400", POTR_TYPE_MULTICAST, 1500U, 1400U},
+                                CertificateCase{"multicast_1400_9000", POTR_TYPE_MULTICAST, 1400U, 9000U},
+                                CertificateCase{"broadcast_1500_1400", POTR_TYPE_BROADCAST, 1500U, 1400U}),
                          [](const TestParamInfo<CertificateCase> &param_info)
                          { return std::string(param_info.param.name); });
 

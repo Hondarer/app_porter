@@ -564,6 +564,96 @@ TEST(configDecodeTest, rejectsGroupHealthTimeoutNotLongerThanInterval)
     EXPECT_TRUE(longer_cap.issues.empty());
 }
 
+namespace
+{
+
+/** GROUP のサービスの設定項目と、報告される誤りの組です。 */
+struct GroupKeysParam
+{
+    const char *name;
+    const char *type;
+    const char *keys;     /**< members のほかに、サービスのオブジェクトへ書く項目。 */
+    const char *key_path; /**< 誤りを報告する項目。受け付ける設定では空文字列。 */
+    potr_config_issue_kind kind;
+    int _pad;
+};
+
+void PrintTo(const GroupKeysParam &, std::ostream *);
+void PrintTo(const GroupKeysParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", type: \"" << p.type << "\", keys: \"" << p.keys << "\", key_path: \""
+        << p.key_path << "\", kind: " << static_cast<int>(p.kind);
+}
+
+} // namespace
+
+class configDecodeGroupKeysTest : public TestWithParam<GroupKeysParam>
+{
+};
+
+// 設定ファイルで、GROUP の旧ポート項目、共通のポートの欠落、無効な監視の間隔と期限、未実装の GROUP 名を拒否することの確認 (AC-02、AC-03)
+TEST_P(configDecodeGroupKeysTest, reports_group_specific_errors)
+{
+    // Arrange
+    const GroupKeysParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    const std::string text = std::string("{\"services\":{\"1001\":{\"type\":\"") + param.type + "\"," + param.keys +
+                             "\"members\":{\"1\":{\"addr1\":\"127.0.1.1\"},\"2\":{\"addr1\":\"127.0.1.2\"}}}}}";
+    cJSON *root = parse_jsonc(text); // [状態] - param の種別と項目を持つサービス 1001 の設定を用意する。
+    ASSERT_NE(nullptr, root);        // [状態確認] - root が nullptr 以外であること。
+    decode_capture cap;
+    potr_internal_config_reporter reporter = {};
+    potr_internal_config_reporter_init(&reporter, "group.jsonc", on_decode_issue, &cap, 0);
+    const std::string key_path = param.key_path;
+    int expected_ret = POTR_OK;
+    if (!key_path.empty())
+    {
+        expected_ret = POTR_ERR_INVALID_CONFIG;
+    }
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 全役割を指定して potr_internal_config_decode_validate_all() を呼び出す。
+    int ret =
+        potr_internal_config_decode_validate_all(root, POTR_CONFIG_ROLE_ALL, nullptr, nullptr, &cap, &reporter);
+    cjson_app_cJSON_Delete(root);
+
+    // Assert
+    // [確認_正常系 回数=PARAM] - potr_internal_config_decode_validate_all() の戻り値が expected_ret であること。
+    EXPECT_EQ(expected_ret, ret);
+    // [確認_正常系 回数=PARAM] - cap.issues.empty() の戻り値が、key_path.empty() の戻り値と一致すること。
+    EXPECT_EQ(key_path.empty(), cap.issues.empty());
+    // [確認_正常系 回数=PARAM] - param.kind と、サービス 1001 の key_path を指定した has_issue() の戻り値が、受け付ける設定では false、拒否する設定では true であること。
+    EXPECT_EQ(!key_path.empty(), has_issue(cap, param.kind, "/services/1001" + key_path));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Keys, configDecodeGroupKeysTest,
+    Values(GroupKeysParam{"accepted", "unicast_raw_group", "\"port\":5001,", "", POTR_CONFIG_ISSUE_SYNTAX, 0},
+           GroupKeysParam{"dst_port", "unicast_raw_group", "\"port\":5001,\"dst_port\":5001,", "/dst_port",
+                          POTR_CONFIG_ISSUE_NOT_APPLICABLE, 0},
+           GroupKeysParam{"src_port", "unicast_raw_group", "\"port\":5001,\"src_port\":5001,", "/src_port",
+                          POTR_CONFIG_ISSUE_NOT_APPLICABLE, 0},
+           GroupKeysParam{"no_port", "unicast_raw_group", "", "/port", POTR_CONFIG_ISSUE_MISSING, 0},
+           GroupKeysParam{"zero_port", "unicast_raw_group", "\"port\":0,", "/port", POTR_CONFIG_ISSUE_OUT_OF_RANGE, 0},
+           GroupKeysParam{"disabled_interval", "unicast_raw_group", "\"port\":5001,\"health_interval\":\"disabled\",",
+                          "/health_interval", POTR_CONFIG_ISSUE_CONSTRAINT, 0},
+           GroupKeysParam{"disabled_timeout", "unicast_raw_group", "\"port\":5001,\"health_timeout\":\"disabled\",",
+                          "/health_timeout", POTR_CONFIG_ISSUE_CONSTRAINT, 0},
+           GroupKeysParam{"multicast_raw_group", "multicast_raw_group", "\"port\":5001,", "/type",
+                          POTR_CONFIG_ISSUE_INVALID_VALUE, 0},
+           GroupKeysParam{"broadcast_raw_group", "broadcast_raw_group", "\"port\":5001,", "/type",
+                          POTR_CONFIG_ISSUE_INVALID_VALUE, 0},
+           GroupKeysParam{"unicast_group", "unicast_group", "\"port\":5001,", "/type", POTR_CONFIG_ISSUE_INVALID_VALUE,
+                          0},
+           GroupKeysParam{"multicast_group", "multicast_group", "\"port\":5001,", "/type",
+                          POTR_CONFIG_ISSUE_INVALID_VALUE, 0},
+           GroupKeysParam{"broadcast_group", "broadcast_group", "\"port\":5001,", "/type",
+                          POTR_CONFIG_ISSUE_INVALID_VALUE, 0},
+           GroupKeysParam{"tcp_group", "tcp_group", "\"port\":5001,", "/type", POTR_CONFIG_ISSUE_INVALID_VALUE, 0}),
+    [](const TestParamInfo<GroupKeysParam> &param_info) { return std::string(param_info.param.name); });
+
 // TCP health timeout が INT_MAX [ms] を超えても JSON 設定から読み込めることの確認
 TEST(configDecodeTest, acceptsTcpHealthTimeoutAboveIntMaxMilliseconds)
 {

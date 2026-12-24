@@ -1118,8 +1118,12 @@ INSTANTIATE_TEST_SUITE_P(Fragments, threadRecvDispatchGapFragmentTest,
                          Values(GapFragmentParam{"unicast_raw_first", POTR_TYPE_UNICAST_RAW, 11U},
                                 GapFragmentParam{"unicast_raw_middle", POTR_TYPE_UNICAST_RAW, 12U},
                                 GapFragmentParam{"unicast_raw_last", POTR_TYPE_UNICAST_RAW, 13U},
+                                GapFragmentParam{"multicast_raw_first", POTR_TYPE_MULTICAST_RAW, 11U},
                                 GapFragmentParam{"multicast_raw_middle", POTR_TYPE_MULTICAST_RAW, 12U},
-                                GapFragmentParam{"broadcast_raw_middle", POTR_TYPE_BROADCAST_RAW, 12U}),
+                                GapFragmentParam{"multicast_raw_last", POTR_TYPE_MULTICAST_RAW, 13U},
+                                GapFragmentParam{"broadcast_raw_first", POTR_TYPE_BROADCAST_RAW, 11U},
+                                GapFragmentParam{"broadcast_raw_middle", POTR_TYPE_BROADCAST_RAW, 12U},
+                                GapFragmentParam{"broadcast_raw_last", POTR_TYPE_BROADCAST_RAW, 13U}),
                          [](const TestParamInfo<GapFragmentParam> &param_info)
                          { return std::string(param_info.param.name); });
 

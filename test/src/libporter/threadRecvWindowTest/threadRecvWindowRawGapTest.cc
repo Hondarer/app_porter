@@ -610,6 +610,44 @@ TEST_F(threadRecvWindowRawGapTest, retransmitting_type_does_not_release_held_dat
 }
 // [サブ手順参照 名前=threadRecvWindowRawGapTest.TearDown]
 
+// RAW の 4 種で、返送できる経路があっても、欠番、末尾の欠落、受信ウィンドウの満杯で NACK を送らないことの確認 (AC-10)
+// [サブ手順参照 名前=threadRecvWindowRawTest.SetUp 回数=PARAM]
+TEST_P(threadRecvWindowRawGapTypeTest, never_sends_nack)
+{
+    // Arrange
+    const GapType &param = GetParam();
+    std::vector<uint8_t> wire(POTR_PACKET_HEADER_SIZE + POTR_MAX_PAYLOAD);
+    // [サブ手順参照 名前=threadRecvWindowRawGapTest.startFromTen 回数=PARAM]
+    // [状態確認] - startFromTen() で致命的な失敗が起きないこと。
+    ASSERT_NO_FATAL_FAILURE(startFromTen(param, 1000U, 1));
+    slot.session_id = &ctx.session_id;
+    slot.session_ts = &ctx.session_ts;
+    ctx.n_path = 1;
+    ctx.sock[0] = (cplat_socket)5;
+    ctx.src_addr_resolved[0] = 1U;
+    ctx.peer_port[0] = 9000U;
+    ctx.dest_addr[0].address = 1U;
+    ctx.dest_addr[0].port = 9000U;
+    peer.dest_addr[0] = ctx.dest_addr[0];
+    ctx.recv_buf = wire.data();
+    slot.dest_addr = peer.dest_addr; // [状態] - 再送する通信種別なら NACK を返せる経路を 1 本用意する。
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系 回数=PARAM] - potr_internal_udp_sendto() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _)).Times(0);
+
+    // Act
+    // [手順] - 11 番の欠番、PING で分かる 13 番の欠落、受信ウィンドウに収まらない 100 番、FIN で分かる 101 番の欠落を、待つ期限を挟んで入力する。
+    // [サブ手順参照 名前=threadRecvWindowRawGapTest.run 回数=PARAM]
+    const std::string actual =
+        run({data(12), wait(50), ping(14), wait(50), data(15), data(100), wait(50), fin(102), wait(50)}, false);
+
+    // Assert
+    // [確認_正常系 回数=PARAM] - 通知の順が、11 番、13 番と 14 番、16 番から 99 番、101 番の 4 か所の欠落で、切断と接続を 1 回ずつ通知した形であること。(欠番を認識したうえで NACK を送っていないことの確認)
+    EXPECT_EQ("| D C 12 | D C 15 | D C 100 | D C F", actual);
+}
+// [サブ手順参照 名前=threadRecvWindowRawGapTest.TearDown 回数=PARAM]
+
 /** 再送する通信種別の、欠番を待つ時間の扱いです。 */
 struct NackWaitParam
 {

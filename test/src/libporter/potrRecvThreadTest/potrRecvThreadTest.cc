@@ -1367,6 +1367,52 @@ TEST(potrRecvThreadTest, group_never_creates_peer_for_own_fixed_member_id)
     delegate_real_cplat_local_lock_dispose(ctx.certificate_mutex);
 }
 
+// メンバー ID、セッションの開始時刻、識別子がすべて自局と一致するパケットを、相手を探さずに破棄することの確認 (AC-07)
+TEST(potrRecvThreadTest, group_discards_packet_returned_from_own_station)
+{
+    // Arrange
+    // [状態] - 自局が固定の局 (0) と範囲の端局 (1) のそれぞれで、自局の送ったパケットが戻る場合を順に起こす。
+    for (const int is_range : {0, 1})
+    {
+        SCOPED_TRACE(is_range);
+        NiceMock<Mock_cplat> mock_cplat;
+        NiceMock<Mock_porter> mock_porter;
+        potr_context ctx = {};
+        ctx.recv_payload_capacity = 64U;
+        potr_internal_group_member members[2] = {};
+        uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+        uint8_t opened[POTR_PACKET_HEADER_SIZE] = {};
+        cplat_thread_fn entry = nullptr;
+        prepare_group_datagram(mock_cplat, mock_porter, ctx, members, wire, 1U, POTR_FLAG_DATA,
+                               entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareGroupDatagram 回数=2]
+        ctx.recv_crypto_buf = opened;
+        ctx.session_id = 42U; // [状態] - 自局の ID 1 とセッション 42 が、届く DATA と一致するようにする。
+        ctx.group_self_index = 0;
+        members[0].is_range = is_range;
+
+        // Pre-Assert
+        // [Pre-Assert確認_異常系 回数=2] - potr_internal_peer_find_group_fixed() が呼び出されないこと。
+        EXPECT_CALL(mock_porter, potr_internal_peer_find_group_fixed(_, _)).Times(0);
+        // [Pre-Assert確認_異常系 回数=2] - potr_internal_peer_find_group_by_session() が呼び出されないこと。
+        EXPECT_CALL(mock_porter, potr_internal_peer_find_group_by_session(_, _, _, _)).Times(0);
+        // [Pre-Assert確認_異常系 回数=2] - potr_internal_peer_create_group_range() が呼び出されないこと。
+        EXPECT_CALL(mock_porter, potr_internal_peer_create_group_range(_, _, _, _, _)).Times(0);
+        // [Pre-Assert確認_異常系 回数=2] - potr_internal_trace_point_record_recv() が POTR_TRACE_DISCARD_SESSION を指定して 1 回呼び出されること。
+        EXPECT_CALL(mock_porter,
+                    potr_internal_trace_point_record_recv(&ctx, 0, wire, _, _, _, POTR_TRACE_DISCARD_SESSION))
+            .Times(1);
+
+        // Act
+        receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram 回数=2]
+
+        // Assert
+
+        // Cleanup
+        delegate_real_cplat_local_lock_dispose(ctx.peers_mutex);
+        delegate_real_cplat_local_lock_dispose(ctx.certificate_mutex);
+    }
+}
+
 // 範囲の新しい端局の受信を、相手の数の上限で破棄した場合と資源の不足で破棄した場合に、違う理由を記録することの確認
 TEST(potrRecvThreadTest, group_records_peer_limit_and_resource_shortage_separately)
 {
@@ -1493,7 +1539,7 @@ class potrRecvThreadGroupDisconnectTest : public TestWithParam<GroupDisconnectPa
 {
 };
 
-// GROUP で、相手の受信の状態を作り直す、または切断する前に、待たせていた DATA を渡し終えることの確認 (AC-10)
+// GROUP で、相手の受信の状態を作り直す、または切断する前に、待たせていた DATA を渡し終え、相手宛ての未送信の DATA を捨てる世代へ進めることの確認 (AC-10、AC-12)
 TEST_P(potrRecvThreadGroupDisconnectTest, releases_held_data_before_disconnect)
 {
     // Arrange
@@ -1563,6 +1609,7 @@ TEST_P(potrRecvThreadGroupDisconnectTest, releases_held_data_before_disconnect)
     // [Pre-Assert確認_正常系] - thread_recv_disconnect_peer_all_paths() が、その後に 1 回呼び出されること。
     EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(&ctx, &peer)).Times(1);
     const uint32_t session_before = peer.peer_session_id;
+    peer.send_drop_epoch = 4U;
 
     // Act
     receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram]
@@ -1570,6 +1617,8 @@ TEST_P(potrRecvThreadGroupDisconnectTest, releases_held_data_before_disconnect)
     // Assert
     // [確認_正常系] - 渡し終える時点のセッションが、更新する前のセッションであること。
     EXPECT_EQ(session_before, session_at_release);
+    // [確認_正常系 回数=PARAM] - peer.send_drop_epoch が 4 から 1 進んで 5 であること。(それまでに登録した未送信の DATA を捨てることの確認)
+    EXPECT_EQ(5U, peer.send_drop_epoch);
 
     // Cleanup
     delegate_real_cplat_local_lock_dispose(ctx.peers_mutex);
