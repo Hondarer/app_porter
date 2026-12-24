@@ -50,6 +50,10 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_trace_recorder_create")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_trace_recorder_get_capture")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_trace_recorder_record")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_trace_recorder_is_suppressing")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_trace_recorder_is_recording")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_trace_recorder_poll")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_trace_recorder_take_request_resource")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_trace_recorder_begin_close")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_trace_recorder_close")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_trace_point_record_send")
@@ -195,6 +199,9 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_flow_control_resolve")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_flow_control_start")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_flow_control_stop")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_flow_control_trace_resource_ops")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_flow_control_sync_trace_resource")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_flow_control_sync_trace")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_flow_control_admit")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_flow_control_release")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_flow_control_on_received")
@@ -440,6 +447,10 @@ class Mock_porter
                  const potr_time_setting *effective_health_interval, potr_internal_flow_control_config *config));
     MOCK_METHOD(int, potr_internal_flow_control_start, (potr_context * ctx));
     MOCK_METHOD(void, potr_internal_flow_control_stop, (potr_context * ctx));
+    MOCK_METHOD(const potr_internal_trace_request_resource_ops *, potr_internal_flow_control_trace_resource_ops,
+                (const potr_context *ctx));
+    MOCK_METHOD(void, potr_internal_flow_control_sync_trace_resource, (potr_context * ctx, cplat_monotonic_time now));
+    MOCK_METHOD(void, potr_internal_flow_control_sync_trace, (potr_context * ctx));
     MOCK_METHOD(int, potr_internal_flow_control_admit,
                 (potr_context * ctx, potr_peer_id peer_id, uint32_t session_id, const cplat_utc_time *session_ts,
                  size_t size));
@@ -585,11 +596,16 @@ class Mock_porter
     // 通信記録
     MOCK_METHOD(int, potr_internal_trace_recorder_create,
                 (const char *trace_path, int64_t service_id, potr_type type,
+                 const potr_internal_trace_request_resource_ops *resource_ops,
                  potr_internal_trace_recorder **recorder_out));
     MOCK_METHOD(int, potr_internal_trace_recorder_get_capture,
                 (const potr_internal_trace_recorder *recorder, potr_internal_trace_capture *capture_out));
     MOCK_METHOD(void, potr_internal_trace_recorder_record,
                 (potr_internal_trace_recorder * recorder, const potr_internal_trace_record *record));
+    MOCK_METHOD(int, potr_internal_trace_recorder_is_suppressing, (const potr_internal_trace_recorder *recorder));
+    MOCK_METHOD(int, potr_internal_trace_recorder_is_recording, (const potr_internal_trace_recorder *recorder));
+    MOCK_METHOD(void, potr_internal_trace_recorder_poll, (potr_internal_trace_recorder * recorder));
+    MOCK_METHOD(void *, potr_internal_trace_recorder_take_request_resource, (potr_internal_trace_recorder * recorder));
     MOCK_METHOD(void, potr_internal_trace_recorder_begin_close, (potr_internal_trace_recorder * recorder));
     MOCK_METHOD(void, potr_internal_trace_recorder_close, (potr_internal_trace_recorder * recorder));
     MOCK_METHOD(void, potr_internal_trace_point_record_send,

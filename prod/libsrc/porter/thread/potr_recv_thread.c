@@ -34,6 +34,7 @@
 #include <porter/thread/potr_recv_thread.h>
 #include <porter/infra/potr_socket_io.h>
 #include <porter/trace/trace_point.h>
+#include <porter/trace/trace_recorder.h>
 #include <porter/infra/potr_trace.h>
 #include <cplat/net/byteorder.h>
 #include <cplat/net/endpoint.h>
@@ -127,6 +128,17 @@ static int tcp_recv_on_wait_timeout(potr_context *ctx, thread_recv_slot *svc_slo
 static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, const uint8_t *buf,
                              uint16_t wire_payload_size, int path_idx, int replay_checked);
 static void tcp_recv_thread_func(void *arg);
+
+/**
+ *  @brief          記録による抑制の間だけ、受信を待つ時間の上限を短くします。
+ *  @param[in]      ctx   セッション コンテキスト。
+ *  @param[in]      wait  ほかの周期処理から決めた待ち時間。
+ *  @return         待ち時間。失敗モードのない値関数のため共通結果コードの適用対象外。
+ *
+ *  抑制の終わりを相手へ伝える遅れと、書き出しの停滞を検出する遅れを、POTR_INTERNAL_FLOW_LIMIT_RECHECK_MS [ms] 以内に
+ *  抑えるためです。
+ */
+static cplat_timespan limit_wait_while_trace_suppressing(const potr_context *ctx, cplat_timespan wait);
 
 /**
  *  @brief          正の時間間隔を整数で割ります。
@@ -1462,6 +1474,11 @@ static void recv_thread_func(void *arg)
             }
         }
 
+        /* 抑制中に限り、記録の書き出しの停滞を確かめる。停滞していれば抑制が解け、この後の処理が相手へ解除を伝える。 */
+        potr_internal_trace_recorder_poll(ctx->trace_recorder);
+        potr_internal_flow_control_sync_trace_resource(ctx, now);
+        wait_interval = limit_wait_while_trace_suppressing(ctx, wait_interval);
+
         /* 抑制の要求を再送周期ごとに再送するため、フロー制御が有効な受信側は待ち時間の上限を再送周期にする。 */
         if (ctx->flow_control != NULL)
         {
@@ -1781,6 +1798,8 @@ static int tcp_recv_on_wait_timeout(potr_context *ctx, thread_recv_slot *svc_slo
         potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
         return 1;
     }
+
+    potr_internal_trace_recorder_poll(ctx->trace_recorder);
 
     if (use_flow_tick != 0)
     {
@@ -2236,7 +2255,8 @@ static void tcp_recv_thread_func(void *arg)
             int complete = 0;
 
             cplat_error_clear(&detail);
-            wait_rc = cplat_socket_watch_wait_readable_multi(&watch, 1U, cancel, wait_interval, &ready, &detail);
+            wait_rc = cplat_socket_watch_wait_readable_multi(
+                &watch, 1U, cancel, limit_wait_while_trace_suppressing(ctx, wait_interval), &ready, &detail);
             if (wait_rc == CPLAT_ERR_CANCELED)
             {
                 break; /* 解除通知: 部分フレームを配信せず終了する */
@@ -2305,6 +2325,13 @@ static void tcp_recv_thread_func(void *arg)
         if (cplat_atomic_load_i32(&ctx->running[path_idx], CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
         {
             r = tcp_handle_packet(ctx, &svc_slot, buf, wire_payload_size, path_idx, replay_checked);
+
+            /* 周期処理は受信の待ちの時間切れでだけ動く。データが続く間も、記録による要求と解除を遅らせずに伝える。 */
+            if (r == POTR_OK && use_flow_tick != 0)
+            {
+                potr_internal_trace_recorder_poll(ctx->trace_recorder);
+                potr_internal_flow_control_sync_trace(ctx);
+            }
         }
         else
         {
@@ -2327,6 +2354,20 @@ static void tcp_recv_thread_func(void *arg)
                path_idx);
 
     return;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static cplat_timespan limit_wait_while_trace_suppressing(const potr_context *ctx, cplat_timespan wait)
+{
+    const cplat_timespan limit = {0, (int64_t)POTR_INTERNAL_FLOW_LIMIT_RECHECK_MS * 1000000LL};
+
+    if (potr_internal_trace_recorder_is_suppressing(ctx->trace_recorder) == 0)
+    {
+        return wait;
+    }
+
+    return timespan_min(wait, limit);
 }
 
 /* Doxygen コメントは、宣言に記載 */

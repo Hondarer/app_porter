@@ -46,6 +46,7 @@ static void release_if_low_locked(potr_internal_trace_buffer *buffer);
  */
 static int usage_at_least(const potr_internal_trace_buffer *buffer, unsigned int percent);
 
+static void set_mode(potr_internal_trace_buffer *buffer, potr_internal_trace_buffer_mode mode);
 static void set_suppressing(potr_internal_trace_buffer *buffer, int suppressing);
 static void ring_write(potr_internal_trace_buffer *buffer, size_t position, const void *data, size_t size);
 static void ring_read(const potr_internal_trace_buffer *buffer, size_t position, void *out, size_t size);
@@ -70,7 +71,7 @@ int potr_internal_trace_buffer_init(potr_internal_trace_buffer *buffer, uint64_t
     }
 
     buffer->capacity = (size_t)capacity;
-    buffer->mode = (int)POTR_TRACE_BUFFER_MODE_OFF;
+    set_mode(buffer, POTR_TRACE_BUFFER_MODE_OFF);
     buffer->suppress_capable = (suppress_capable != 0) ? 1 : 0;
     cplat_atomic_store_i32(&buffer->suppressing, 0, CPLAT_MEMORY_ORDER_RELEASE);
 
@@ -118,7 +119,7 @@ int potr_internal_trace_buffer_start(potr_internal_trace_buffer *buffer)
     }
     else
     {
-        buffer->mode = (int)POTR_TRACE_BUFFER_MODE_ACCEPTING;
+        set_mode(buffer, POTR_TRACE_BUFFER_MODE_ACCEPTING);
     }
 
     cplat_local_lock_unlock(buffer->lock);
@@ -131,7 +132,7 @@ int potr_internal_trace_buffer_start(potr_internal_trace_buffer *buffer)
 void potr_internal_trace_buffer_stop(potr_internal_trace_buffer *buffer)
 {
     cplat_local_lock_lock(buffer->lock, cplat_timespan_infinity());
-    buffer->mode = (int)POTR_TRACE_BUFFER_MODE_OFF;
+    set_mode(buffer, POTR_TRACE_BUFFER_MODE_OFF);
     set_suppressing(buffer, 0);
     cplat_local_lock_unlock(buffer->lock);
 }
@@ -390,6 +391,13 @@ int potr_internal_trace_buffer_is_suppressing(const potr_internal_trace_buffer *
 
 /* Doxygen コメントは、宣言に記載 */
 
+int potr_internal_trace_buffer_is_accepting(const potr_internal_trace_buffer *buffer)
+{
+    return (int)cplat_atomic_load_i32(&buffer->accepting, CPLAT_MEMORY_ORDER_ACQUIRE);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
 static int detect_stall_locked(potr_internal_trace_buffer *buffer, const cplat_monotonic_time *now)
 {
     int64_t elapsed;
@@ -407,7 +415,7 @@ static int detect_stall_locked(potr_internal_trace_buffer *buffer, const cplat_m
     }
 
     /* 受付済みの記録は保持し、新しい記録の受付だけを止める。以後の記録は欠落として数える。 */
-    buffer->mode = (int)POTR_TRACE_BUFFER_MODE_HALTED;
+    set_mode(buffer, POTR_TRACE_BUFFER_MODE_HALTED);
     set_suppressing(buffer, 0);
 
     return 1;
@@ -445,6 +453,14 @@ static void release_if_low_locked(potr_internal_trace_buffer *buffer)
 static int usage_at_least(const potr_internal_trace_buffer *buffer, unsigned int percent)
 {
     return ((uint64_t)buffer->used * 100U >= (uint64_t)buffer->capacity * percent) ? 1 : 0;
+}
+
+/* 受付の状態を変える。ロックなしで読み取る値も合わせる。ロックを保持して呼ぶ (初期化の間を除く)。 */
+static void set_mode(potr_internal_trace_buffer *buffer, potr_internal_trace_buffer_mode mode)
+{
+    buffer->mode = (int)mode;
+    cplat_atomic_store_i32(&buffer->accepting, (int32_t)(mode == POTR_TRACE_BUFFER_MODE_ACCEPTING),
+                           CPLAT_MEMORY_ORDER_RELEASE);
 }
 
 static void set_suppressing(potr_internal_trace_buffer *buffer, int suppressing)

@@ -93,8 +93,9 @@ TEST_F(potrServiceSendTest, close_requested_returns_canceled)
     // Pre-Assert
 
     // Act
-    int actual_ret = potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload),
-                                       0, nullptr); // [手順] - 終了処理中のサービスを指定して potr_service_send() を呼び出す。
+    int actual_ret =
+        potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), 0,
+                          nullptr); // [手順] - 終了処理中のサービスを指定して potr_service_send() を呼び出す。
 
     // Assert
     // [確認_異常系] - 終了処理中の potr_service_send() の戻り値が POTR_ERR_CANCELED であること。
@@ -119,8 +120,8 @@ TEST_F(potrServiceSendTest, n1_peer_na_returns_invalid_argument)
 
     // Act
     int actual_ret =
-        potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload),
-                          0, nullptr); // [手順] - peer_id に POTR_PEER_NA を指定して potr_service_send() を呼び出す。
+        potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), 0,
+                          nullptr); // [手順] - peer_id に POTR_PEER_NA を指定して potr_service_send() を呼び出す。
 
     // Assert
     // [確認_異常系] - POTR_PEER_NA を指定した potr_service_send() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
@@ -153,8 +154,9 @@ TEST_F(potrServiceSendTest, n1_call_from_own_callback_is_accepted)
     // Pre-Assert
 
     // Act
-    int actual_ret = potr_service_send(handle, 10U, payload, strlen(payload),
-                                       0, nullptr); // [手順] - 接続済みの peer 10 を指定して potr_service_send() を呼び出す。
+    int actual_ret =
+        potr_service_send(handle, 10U, payload, strlen(payload), 0,
+                          nullptr); // [手順] - 接続済みの peer 10 を指定して potr_service_send() を呼び出す。
 
     // Assert
     // [確認_正常系] - コールバック内からの potr_service_send() の戻り値が POTR_OK であること。
@@ -180,8 +182,8 @@ TEST_F(potrServiceSendTest, non_n1_call_from_own_callback_is_accepted)
 
     // Act
     int actual_ret =
-        potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload),
-                          0, nullptr); // [手順] - 片方向 unicast のサービスを指定して potr_service_send() を呼び出す。
+        potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), 0,
+                          nullptr); // [手順] - 片方向 unicast のサービスを指定して potr_service_send() を呼び出す。
 
     // Assert
     // [確認_正常系] - N:1 以外のコールバック内からの potr_service_send() の戻り値が POTR_OK であること。
@@ -204,8 +206,8 @@ TEST_F(potrServiceSendTest, n1_unknown_peer_returns_not_found)
     // Pre-Assert
 
     // Act
-    int actual_ret = potr_service_send(handle, 123U, payload, strlen(payload),
-                                       0, nullptr); // [手順] - 未登録のピア ID を指定して potr_service_send() を呼び出す。
+    int actual_ret = potr_service_send(handle, 123U, payload, strlen(payload), 0,
+                                       nullptr); // [手順] - 未登録のピア ID を指定して potr_service_send() を呼び出す。
 
     // Assert
     // [確認_異常系] - 未登録の peer を指定した potr_service_send() の戻り値が POTR_ERR_NOT_FOUND であること。
@@ -234,8 +236,8 @@ TEST_F(potrServiceSendTest, tcp_requires_logical_connected_even_with_active_path
 
     // Act
     int actual_ret =
-        potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload),
-                          0, nullptr); // [手順] - 論理接続が未成立のサービスを指定して potr_service_send() を呼び出す。
+        potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), 0,
+                          nullptr); // [手順] - 論理接続が未成立のサービスを指定して potr_service_send() を呼び出す。
 
     // Assert
     // [確認_異常系] - 論理接続前の TCP に対する potr_service_send() の戻り値が POTR_ERR_DISCONNECTED であること。
@@ -266,8 +268,8 @@ TEST_F(potrServiceSendTest, peer_all_returns_disconnected_when_no_connected_peer
 
     // Act
     int actual_ret =
-        potr_service_send(handle, POTR_PEER_ALL, payload, strlen(payload),
-                          0, nullptr); // [手順] - peer_id に POTR_PEER_ALL を指定して potr_service_send() を呼び出す。
+        potr_service_send(handle, POTR_PEER_ALL, payload, strlen(payload), 0,
+                          nullptr); // [手順] - peer_id に POTR_PEER_ALL を指定して potr_service_send() を呼び出す。
 
     // Assert
     // [確認_異常系] - 接続済み peer がない場合の potr_service_send() の戻り値が POTR_ERR_DISCONNECTED であること。
@@ -301,8 +303,8 @@ TEST_F(potrServiceSendTest, peer_all_sends_only_to_connected_peers)
 
     // Act
     int actual_ret =
-        potr_service_send(handle, POTR_PEER_ALL, payload, strlen(payload),
-                          0, nullptr); // [手順] - peer_id に POTR_PEER_ALL を指定して potr_service_send() を呼び出す。
+        potr_service_send(handle, POTR_PEER_ALL, payload, strlen(payload), 0,
+                          nullptr); // [手順] - peer_id に POTR_PEER_ALL を指定して potr_service_send() を呼び出す。
 
     // Assert
     // [確認_正常系] - 接続済み peer がある場合の potr_service_send() の戻り値が POTR_OK であること。
@@ -382,8 +384,8 @@ TEST_F(potrServiceSendTest, unicast_sender_path_still_sends_without_connected_st
 
     // Act
     int actual_ret =
-        potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload),
-                          0, nullptr); // [手順] - 片方向 unicast のサービスを指定して potr_service_send() を呼び出す。
+        potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), 0,
+                          nullptr); // [手順] - 片方向 unicast のサービスを指定して potr_service_send() を呼び出す。
 
     // Assert
     // [確認_正常系] - 接続状態がない片方向 unicast に対する potr_service_send() の戻り値が POTR_OK であること。
@@ -608,8 +610,8 @@ TEST_F(potrServiceSendTest, nonblocking_send_returns_full_when_queue_has_no_spac
 
     // Act
     int actual_ret = potr_service_send(
-        handle, POTR_PEER_NA, payload, strlen(payload),
-        0, nullptr); // [手順] - 送信キューが満杯の状態で、待ち合わせを指定せずに potr_service_send() を呼び出す。
+        handle, POTR_PEER_NA, payload, strlen(payload), 0,
+        nullptr); // [手順] - 送信キューが満杯の状態で、待ち合わせを指定せずに potr_service_send() を呼び出す。
 
     // Assert
     // [確認_異常系] - 満杯時の potr_service_send() の戻り値が POTR_ERR_FULL であること。
@@ -639,9 +641,9 @@ TEST_F(potrServiceSendTest, nonblocking_send_does_not_queue_part_of_fragmented_m
     // Pre-Assert
 
     // Act
-    int actual_ret =
-        potr_service_send(handle, POTR_PEER_NA, large.data(), large.size(),
-                          0, nullptr); // [手順] - 空きが 2 の状態で、3 断片になるメッセージを待ち合わせを指定せずに送信する。
+    int actual_ret = potr_service_send(
+        handle, POTR_PEER_NA, large.data(), large.size(), 0,
+        nullptr); // [手順] - 空きが 2 の状態で、3 断片になるメッセージを待ち合わせを指定せずに送信する。
 
     // Assert
     // [確認_異常系] - 空きが断片数に満たない場合の戻り値が POTR_ERR_FULL であること。
@@ -655,8 +657,8 @@ TEST_F(potrServiceSendTest, nonblocking_send_does_not_queue_part_of_fragmented_m
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&ctx.send_queue, &elem));
     potr_internal_send_queue_complete(&ctx.send_queue); // [手順] - 1 件を取り出して完了させ、空きを 3 にする。
     int actual_ret_2 =
-        potr_service_send(handle, POTR_PEER_NA, large.data(), large.size(),
-                          0, nullptr); // [手順] - 空きが 3 の状態で、同じメッセージを待ち合わせを指定せずに送信する。
+        potr_service_send(handle, POTR_PEER_NA, large.data(), large.size(), 0,
+                          nullptr); // [手順] - 空きが 3 の状態で、同じメッセージを待ち合わせを指定せずに送信する。
 
     // Assert_2
     EXPECT_EQ(POTR_OK, actual_ret_2); // [確認_正常系] - 全断片分の空きがある場合の戻り値が POTR_OK であること。
@@ -747,8 +749,8 @@ TEST_F(potrServiceSendTest, nonblocking_peer_all_queues_no_peer_when_space_is_sh
 
     // Act_2
     int actual_ret = potr_service_send(
-        handle, POTR_PEER_ALL, payload, strlen(payload),
-        0, nullptr); // [手順] - 空きが 1 の状態で、2 つの peer 宛になる POTR_PEER_ALL の送信を待ち合わせを指定せずに呼び出す。
+        handle, POTR_PEER_ALL, payload, strlen(payload), 0,
+        nullptr); // [手順] - 空きが 1 の状態で、2 つの peer 宛になる POTR_PEER_ALL の送信を待ち合わせを指定せずに呼び出す。
 
     // Assert
     // [確認_異常系] - 全 peer 分の空きがない場合の戻り値が POTR_ERR_FULL であること。
@@ -801,6 +803,208 @@ TEST_F(potrServiceSendTest, blocking_send_waits_for_space_when_queue_is_full)
 }
 // [サブ手順参照 名前=potrServiceSendTest.TearDown]
 
+// 記録による抑制の間、待ち合わせを指定しない送信が、送信キューに空きがあっても容量不足を返し、解除の後は受け付けることの確認
+// potr-req: id=POTR-TRACE-FUNC-044; uuid=583c7d8e-2e5a-4a6a-831a-0d4380f49011
+TEST_F(potrServiceSendTest, nonblocking_send_returns_full_while_trace_is_suppressing)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrServiceSendTest.SetUp]
+    NiceMock<Mock_cplat> mock_log;
+    NiceMock<Mock_porter> mock_porter;
+    const char payload[] = "trace-suppressed"; // [状態] - 送信ペイロードを "trace-suppressed" とする。
+    int suppressing = 1;
+    ctx.role = POTR_ROLE_SENDER;
+    ctx.service.type = POTR_TYPE_UNICAST;
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+    peers[0].active = 1;
+    peers[0].peer_id = 10;
+    cplat_atomic_store_i32(&peers[0].health_alive, 1, CPLAT_MEMORY_ORDER_RELAXED);
+    // [状態] - 通信記録を使うサービスと、接続済みの peer 10 を用意する。
+    // [状態] - peer 10 を検索できるようにする。
+    ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U)).WillByDefault(Return(&peers[0]));
+    ON_CALL(mock_porter, potr_internal_trace_recorder_is_suppressing(ctx.trace_recorder))
+        .WillByDefault([&suppressing](const potr_internal_trace_recorder *)
+                       { return suppressing; }); // [状態] - 記録による抑制の状態を suppressing で制御する。
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - 自局の記録による抑制を、ピアによる妨げとして記録しないこと。
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_peer_mark_blocking(_, _, _)).Times(0);
+    // [Pre-Assert確認_正常系] - 自局の記録による抑制を、保留による送信キューの満杯として記録しないこと。
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_note_queue_full(_, _)).Times(0);
+
+    // Act
+    int ret_unicast = potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), 0,
+                                        nullptr); // [手順] - 抑制中に、unicast のサービスで送信する。
+    ctx.service.type = POTR_TYPE_UNICAST_BIDIR_N1;
+    ctx.is_multi_peer = 1;
+    int ret_peer = potr_service_send(handle, 10U, payload, strlen(payload), 0,
+                                     nullptr); // [手順] - 抑制中に、N:1 のサービスで peer 10 へ送信する。
+    int ret_all = potr_service_send(handle, POTR_PEER_ALL, payload, strlen(payload), 0,
+                                    nullptr); // [手順] - 抑制中に、N:1 のサービスで全 peer へ送信する。
+    size_t count_while_suppressing = ctx.send_queue.count;
+    suppressing = 0; // [手順] - 抑制を解除する。
+    int ret_after = potr_service_send(handle, 10U, payload, strlen(payload), 0,
+                                      nullptr); // [手順] - 解除の後に、N:1 のサービスで peer 10 へ送信する。
+
+    // Assert
+    EXPECT_EQ(POTR_ERR_FULL, ret_unicast);  // [確認_異常系] - unicast の送信の戻り値が POTR_ERR_FULL であること。
+    EXPECT_EQ(POTR_ERR_FULL, ret_peer);     // [確認_異常系] - peer 10 への送信の戻り値が POTR_ERR_FULL であること。
+    EXPECT_EQ(POTR_ERR_FULL, ret_all);      // [確認_異常系] - 全 peer への送信の戻り値が POTR_ERR_FULL であること。
+    EXPECT_EQ(0U, count_while_suppressing); // [確認_異常系] - 抑制中は、送信キューへ 1 件も登録しないこと。
+    EXPECT_EQ(POTR_OK, ret_after);          // [確認_正常系] - 解除の後の送信の戻り値が POTR_OK であること。
+    EXPECT_EQ(1U, ctx.send_queue.count);    // [確認_正常系] - 解除の後の 1 件が登録されること。
+}
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
+
+// 記録による抑制の間、待ち合わせを指定した送信が、解除まで待ってから登録することの確認
+// potr-req: id=POTR-TRACE-FUNC-044; uuid=583c7d8e-2e5a-4a6a-831a-0d4380f49011
+TEST_F(potrServiceSendTest, blocking_send_waits_until_trace_suppression_is_released)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrServiceSendTest.SetUp]
+    NiceMock<Mock_cplat> mock_log;
+    NiceMock<Mock_porter> mock_porter;
+    const char payload[] = "trace-wait"; // [状態] - 送信ペイロードを "trace-wait" とする。
+    potr_internal_payload_elem elem = {};
+    int actual_ret = POTR_ERR_UNKNOWN;
+    std::atomic<int> suppressing(1);
+    std::atomic<int> polls(0);
+    std::atomic<int> queued_while_suppressing(0);
+    ctx.role = POTR_ROLE_SENDER;
+    ctx.service.type = POTR_TYPE_UNICAST;
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx); // [状態] - 通信記録を使う。
+    ON_CALL(mock_porter, potr_internal_trace_recorder_is_suppressing(ctx.trace_recorder))
+        .WillByDefault([&suppressing](const potr_internal_trace_recorder *)
+                       { return suppressing.load(); }); // [状態] - 記録による抑制の状態を suppressing で制御する。
+    // [状態] - potr_internal_trace_recorder_poll() から、送信キューへ登録済みかを記録し、3 回目で抑制を解除して戻るように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_trace_recorder_poll(ctx.trace_recorder))
+        .WillByDefault(
+            [&](potr_internal_trace_recorder *)
+            {
+                if (ctx.send_queue.count != 0U)
+                {
+                    queued_while_suppressing = 1;
+                }
+                if (++polls == 3)
+                {
+                    suppressing = 0;
+                }
+            });
+
+    // Pre-Assert
+
+    // Act
+    std::thread sender(
+        [&]()
+        {
+            actual_ret = potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), POTR_SEND_BLOCKING, nullptr);
+        }); // [手順] - 別スレッドで POTR_SEND_BLOCKING を指定して potr_service_send() を呼び出す。
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    int pop_ret = potr_internal_send_queue_try_pop(&ctx.send_queue, &elem);
+    while (pop_ret != POTR_OK && std::chrono::steady_clock::now() < deadline)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        pop_ret = potr_internal_send_queue_try_pop(&ctx.send_queue, &elem);
+    } // [手順] - 送信スレッドの代わりに、抑制の解除後に登録された 1 件を取り出す (最長 10 秒)。
+    if (pop_ret == POTR_OK)
+    {
+        potr_internal_send_queue_complete(&ctx.send_queue); // [手順] - 取り出した 1 件を完了させる。
+    }
+    sender.join();
+
+    // Assert
+    EXPECT_EQ(POTR_OK, pop_ret);    // [確認_正常系] - 抑制の解除の後に、送信キューへ登録されること。
+    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 抑制の解除を待った送信の戻り値が POTR_OK であること。
+    // [確認_正常系] - 待つ間、確かめ直すたびに書き出しの停滞を確かめること (3 回目で解除)。
+    EXPECT_EQ(3, polls.load());
+    // [確認_正常系] - 抑制中に、送信キューへ登録しないこと。
+    EXPECT_EQ(0, queued_while_suppressing.load());
+    EXPECT_EQ(0U, ctx.send_queue.count); // [確認_正常系] - 登録した 1 件が完了していること。
+}
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
+
+// 記録による抑制を待つ送信が、送信スレッドの終了と、サービスの継続を妨げる異常で中断することの確認
+TEST_F(potrServiceSendTest, blocking_send_is_interrupted_while_trace_is_suppressing)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrServiceSendTest.SetUp]
+    NiceMock<Mock_cplat> mock_log;
+    NiceMock<Mock_porter> mock_porter;
+    const char payload[] = "trace-interrupted"; // [状態] - 送信ペイロードを "trace-interrupted" とする。
+    int stop_requested = 1;
+    ctx.role = POTR_ROLE_SENDER;
+    ctx.service.type = POTR_TYPE_UNICAST;
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+    // [状態] - 記録による抑制中とする。
+    ON_CALL(mock_porter, potr_internal_trace_recorder_is_suppressing(ctx.trace_recorder)).WillByDefault(Return(1));
+    // [状態] - potr_internal_trace_recorder_poll() から、stop_requested が 1 なら送信スレッドの終了を、0 なら異常を設定して戻るように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_trace_recorder_poll(ctx.trace_recorder))
+        .WillByDefault(
+            [&](potr_internal_trace_recorder *)
+            {
+                if (stop_requested != 0)
+                {
+                    cplat_atomic_store_i32(&ctx.send_thread_running, 0, CPLAT_MEMORY_ORDER_RELEASE);
+                }
+                else
+                {
+                    cplat_atomic_store_i32(&ctx.fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
+                }
+            });
+
+    // Pre-Assert
+
+    // Act
+    int ret_stopped = potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), POTR_SEND_BLOCKING,
+                                        nullptr); // [手順] - 待つ間に送信スレッドが終了する送信を行う。
+    stop_requested = 0;
+    cplat_atomic_store_i32(&ctx.send_thread_running, 1, CPLAT_MEMORY_ORDER_RELEASE);
+    int ret_fatal = potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), POTR_SEND_BLOCKING,
+                                      nullptr); // [手順] - 待つ間にサービスの継続を妨げる異常が起きる送信を行う。
+
+    // Assert
+    EXPECT_EQ(POTR_ERR_CANCELED, ret_stopped); // [確認_異常系] - 送信スレッドの終了で POTR_ERR_CANCELED を返すこと。
+    EXPECT_EQ(POTR_ERR_IO, ret_fatal);         // [確認_異常系] - 異常で、その原因コードを返すこと。
+    EXPECT_EQ(0U, ctx.send_queue.count);       // [確認_異常系] - どちらの送信も、送信キューへ登録しないこと。
+}
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
+
+// 送信 API だけが動いている場合にも、書き出しの停滞を検出して抑制が解け、送信を受け付けることの確認
+// potr-req: id=POTR-TRACE-QUAL-002; uuid=2dcaf726-de2b-4d39-b02d-60269cd4d98c
+TEST_F(potrServiceSendTest, send_detects_trace_stall_and_is_accepted)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrServiceSendTest.SetUp]
+    NiceMock<Mock_cplat> mock_log;
+    NiceMock<Mock_porter> mock_porter;
+    const char payload[] = "trace-stall"; // [状態] - 送信ペイロードを "trace-stall" とする。
+    int suppressing = 1;
+    ctx.role = POTR_ROLE_SENDER;
+    ctx.service.type = POTR_TYPE_UNICAST;
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+    ON_CALL(mock_porter, potr_internal_trace_recorder_is_suppressing(ctx.trace_recorder))
+        .WillByDefault([&suppressing](const potr_internal_trace_recorder *)
+                       { return suppressing; }); // [状態] - 記録による抑制の状態を suppressing で制御する。
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - 停滞の確認が 1 回呼び出されること (抑制していない 2 回目の送信では呼び出さない)。
+    // [Pre-Assert手順] - 停滞を検出したものとして、抑制を解除する。
+    EXPECT_CALL(mock_porter, potr_internal_trace_recorder_poll(ctx.trace_recorder))
+        .WillOnce([&suppressing](potr_internal_trace_recorder *) { suppressing = 0; });
+
+    // Act
+    int ret_first = potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), 0,
+                                      nullptr); // [手順] - 抑制中に、待ち合わせを指定せずに送信する。
+    int ret_second = potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), 0,
+                                       nullptr); // [手順] - 続けて、もう 1 回送信する。
+
+    // Assert
+    EXPECT_EQ(POTR_OK, ret_first);       // [確認_正常系] - 停滞を検出した送信の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, ret_second);      // [確認_正常系] - 抑制が解けた後の送信の戻り値が POTR_OK であること。
+    EXPECT_EQ(2U, ctx.send_queue.count); // [確認_正常系] - 2 件とも登録されること。
+}
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
+
 // 待ち合わせを指定しない送信が、宛先のピアがフロー制御で抑制中の場合に、空きがあっても容量不足を返すことの確認
 // [サブ手順参照 名前=potrServiceSendTest.SetUp]
 TEST_F(potrServiceSendTest, n1_nonblocking_send_returns_full_when_peer_is_suppressed)
@@ -827,8 +1031,9 @@ TEST_F(potrServiceSendTest, n1_nonblocking_send_returns_full_when_peer_is_suppre
     EXPECT_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 10U, _, _, _)).Times(1).WillOnce(Return(1));
 
     // Act
-    int actual_ret = potr_service_send(handle, 10U, payload, strlen(payload),
-                                       0, nullptr); // [手順] - 抑制中の peer 10 を指定して、待ち合わせを指定せずに送信する。
+    int actual_ret =
+        potr_service_send(handle, 10U, payload, strlen(payload), 0,
+                          nullptr); // [手順] - 抑制中の peer 10 を指定して、待ち合わせを指定せずに送信する。
 
     // Assert
     // [確認_異常系] - 抑制中の peer 宛の potr_service_send() の戻り値が POTR_ERR_FULL であること。
@@ -868,8 +1073,8 @@ TEST_F(potrServiceSendTest, n1_nonblocking_peer_all_queues_no_peer_when_one_peer
 
     // Act
     int actual_ret = potr_service_send(
-        handle, POTR_PEER_ALL, payload, strlen(payload),
-        0, nullptr); // [手順] - 待ち合わせを指定せずに POTR_PEER_ALL を指定して potr_service_send() を呼び出す。
+        handle, POTR_PEER_ALL, payload, strlen(payload), 0,
+        nullptr); // [手順] - 待ち合わせを指定せずに POTR_PEER_ALL を指定して potr_service_send() を呼び出す。
 
     // Assert
     // [確認_異常系] - 一部の peer が抑制中の POTR_PEER_ALL の戻り値が POTR_ERR_FULL であること。
@@ -1173,8 +1378,8 @@ TEST_F(potrServiceSendTest, n1_send_skips_peer_state_when_no_peer_is_tracked)
     EXPECT_CALL(mock_porter, potr_internal_flow_control_peer_state(_, _, _, _, _)).Times(0);
 
     // Act
-    int actual_ret = potr_service_send(handle, 10U, payload, strlen(payload),
-                                       0, nullptr); // [手順] - peer 10 を指定して、待ち合わせを指定せずに送信する。
+    int actual_ret = potr_service_send(handle, 10U, payload, strlen(payload), 0,
+                                       nullptr); // [手順] - peer 10 を指定して、待ち合わせを指定せずに送信する。
     std::thread sender(
         [&]()
         {
@@ -1335,7 +1540,8 @@ TEST_F(potrServiceSendTest, n1_peer_all_blocking_marks_blocking_and_proceeds_aft
     std::thread sender(
         [&]()
         {
-            actual_ret = potr_service_send(handle, POTR_PEER_ALL, payload, strlen(payload), POTR_SEND_BLOCKING, nullptr);
+            actual_ret =
+                potr_service_send(handle, POTR_PEER_ALL, payload, strlen(payload), POTR_SEND_BLOCKING, nullptr);
         }); // [手順] - 別スレッドで POTR_PEER_ALL のブロッキング送信を開始する。
     // ピア 10 の登録分を先に完了させる。
     while (potr_internal_send_queue_try_pop(&ctx.send_queue, &elem) != POTR_OK)
@@ -1485,8 +1691,8 @@ TEST_F(potrServiceSendTest, n1_queue_full_detects_deferred_after_wait_started)
     // [状態] - 保留が 0 の状態で送信キューの 8 枠を満杯にする。
     // Pre-Assert
     // Act
-    std::thread sender([&]()
-                       { actual_ret = potr_service_send(handle, 10U, payload, strlen(payload), POTR_SEND_BLOCKING, nullptr); });
+    std::thread sender(
+        [&]() { actual_ret = potr_service_send(handle, 10U, payload, strlen(payload), POTR_SEND_BLOCKING, nullptr); });
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
     while (waits.load() == 0 && std::chrono::steady_clock::now() < deadline)
     {
@@ -1530,7 +1736,8 @@ TEST_F(potrServiceSendTest, oneway_rejects_specific_peer_id_and_sets_total_zero)
     EXPECT_EQ(0U, results.total);
 
     potr_send_results bad_results = {nullptr, 1U, 5U};
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), 0, &bad_results));
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
+              potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), 0, &bad_results));
     EXPECT_EQ(0U, bad_results.total);
 
     results.total = 77U;
@@ -1655,7 +1862,10 @@ TEST_F(potrServiceSendTest, multi_peer_broadcast_reports_partial_and_capacity)
     {
         int ret = POTR_ERR_UNKNOWN;
         std::thread sender(
-            [&]() { ret = potr_service_send(handle, POTR_PEER_ALL, payload, strlen(payload), POTR_SEND_BLOCKING, &results); });
+            [&]()
+            {
+                ret = potr_service_send(handle, POTR_PEER_ALL, payload, strlen(payload), POTR_SEND_BLOCKING, &results);
+            });
         potr_internal_payload_elem elem = {};
         while (potr_internal_send_queue_try_pop(&ctx.send_queue, &elem) != POTR_OK)
         {
@@ -1682,7 +1892,10 @@ TEST_F(potrServiceSendTest, multi_peer_broadcast_reports_partial_and_capacity)
         int ret = POTR_ERR_UNKNOWN;
         std::thread sender(
             [&]()
-            { ret = potr_service_send(handle, POTR_PEER_ALL, payload, strlen(payload), POTR_SEND_BLOCKING, &full_results); });
+            {
+                ret = potr_service_send(handle, POTR_PEER_ALL, payload, strlen(payload), POTR_SEND_BLOCKING,
+                                        &full_results);
+            });
         potr_internal_payload_elem elem = {};
         while (potr_internal_send_queue_try_pop(&ctx.send_queue, &elem) != POTR_OK)
         {

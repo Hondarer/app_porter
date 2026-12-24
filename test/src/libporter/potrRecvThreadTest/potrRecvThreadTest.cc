@@ -312,6 +312,84 @@ TEST(potrRecvThreadTest, poll_timeout_calls_peer_monitor)
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 開始準備に成功すること。
 }
 
+// UDP の受信ループが、周回ごとに停滞の確認、資源の反映、相手への要求の順で処理し、記録による抑制の間だけ待ち時間を 10 [ms] に抑えることの確認
+// potr-req: id=POTR-TRACE-QUAL-002; uuid=2dcaf726-de2b-4d39-b02d-60269cd4d98c
+TEST(potrRecvThreadTest, udp_loop_polls_trace_before_tick_and_limits_wait_while_suppressing)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    ctx.recv_payload_capacity = 64U;
+    ctx.role = POTR_ROLE_RECEIVER;
+    ctx.service.type = POTR_TYPE_MULTICAST;
+    ctx.n_path = 1;
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+    ctx.flow_control = reinterpret_cast<struct potr_internal_flow_control *>(&ctx);
+    ctx.flow_control_config.request_interval = cplat_timespan{0, 200000000};
+    cplat_thread_fn entry = nullptr;
+    void *entry_arg = nullptr;
+    int suppressing = 0;
+    std::vector<int64_t> waits;
+    std::vector<std::string> order;
+    // [状態] - 通信記録を使う multicast の受信者で、要求の再送周期を 200 [ms] とする。
+    // [状態] - cplat_thread_create() から、スレッド本体と引数を捕捉し、スレッド ハンドルに nullptr を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
+        .WillByDefault(
+            [&](cplat_thread **out, cplat_thread_fn fn, void *arg)
+            {
+                *out = nullptr;
+                entry = fn;
+                entry_arg = arg;
+                return CPLAT_OK;
+            });
+    // [状態] - thread_recv_slot_init_ctx() から、受信スロットを初期化して ctx を設定して戻るように既定動作を設定する。
+    ON_CALL(mock_porter, thread_recv_slot_init_ctx(_, _))
+        .WillByDefault(
+            [](thread_recv_slot *slot, potr_context *context)
+            {
+                *slot = thread_recv_slot{};
+                slot->ctx = context;
+            });
+    // [状態] - cplat_socket_watch_wait_readable_multi() から、待ち時間を記録し、1 回目の後に抑制を始め、2 回目で受信ループを停止して CPLAT_ERR_TIMEOUT を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, _, _, _, _, _))
+        .WillByDefault(
+            [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan timeout,
+                unsigned char *, cplat_error *)
+            {
+                waits.push_back(timeout.tv_sec * INT64_C(1000) + timeout.tv_nsec / INT64_C(1000000));
+                if (waits.size() == 2U)
+                {
+                    cplat_atomic_store_i32(&ctx.running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
+                }
+                suppressing = 1;
+                return CPLAT_ERR_TIMEOUT;
+            });
+    ON_CALL(mock_porter, potr_internal_trace_recorder_is_suppressing(ctx.trace_recorder))
+        .WillByDefault([&suppressing](const potr_internal_trace_recorder *)
+                       { return suppressing; }); // [状態] - 記録による抑制の状態を suppressing で制御する。
+    // [状態] - 停滞の確認、資源の反映、相手への要求の呼び出しの順を記録する。
+    ON_CALL(mock_porter, potr_internal_trace_recorder_poll(ctx.trace_recorder))
+        .WillByDefault([&order](potr_internal_trace_recorder *) { order.push_back("poll"); });
+    // [状態] - potr_internal_flow_control_sync_trace_resource() の呼び出しを、"resource" として記録する。
+    ON_CALL(mock_porter, potr_internal_flow_control_sync_trace_resource(&ctx, _))
+        .WillByDefault([&order](potr_context *, cplat_monotonic_time) { order.push_back("resource"); });
+    // [状態] - potr_internal_flow_control_tick() の呼び出しを、"tick" として記録する。
+    ON_CALL(mock_porter, potr_internal_flow_control_tick(&ctx, _))
+        .WillByDefault([&order](potr_context *, cplat_monotonic_time) { order.push_back("tick"); });
+    // Pre-Assert
+    // Act
+    // [状態確認] - 受信スレッドの開始準備に成功すること。
+    ASSERT_EQ(POTR_OK, potr_internal_comm_recv_thread_start(&ctx));
+    ASSERT_NE(nullptr, entry); // [状態確認] - スレッド本体を捕捉できたこと。
+    entry(entry_arg);          // [手順] - 受信ループを 2 周、同じスレッドで同期実行する。
+    // Assert
+    // [確認_正常系] - 待ち時間が、抑制していない間は 200 [ms]、抑制している間は 10 [ms] であること。
+    EXPECT_EQ((std::vector<int64_t>{200, 10}), waits);
+    // [確認_正常系] - どの周回でも、停滞の確認、資源の反映、相手への要求の順であること。
+    EXPECT_EQ((std::vector<std::string>{"poll", "resource", "tick", "poll", "resource", "tick"}), order);
+}
+
 // multicast の送信者の受信ループが、周回ごとに監視対象の一覧の送出を判定し、次の送出の時刻までに待機を抑えることの確認
 TEST(potrRecvThreadTest, multicast_sender_loop_calls_monitor_tick)
 {

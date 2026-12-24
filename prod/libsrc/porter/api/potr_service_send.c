@@ -33,6 +33,7 @@
 #include <cplat/runtime/memory_lock.h>
 #include <cplat/net/byteorder.h>
 #include <porter/infra/potr_trace.h>
+#include <porter/trace/trace_recorder.h>
 
 /* 送信フラグは int の flags 引数に論理和で渡すため、int に収まり、互いに重ならないことを確かめる。 */
 static_assert((POTR_SEND_COMPRESS | POTR_SEND_BLOCKING) <= (unsigned)INT_MAX &&
@@ -53,6 +54,7 @@ static cplat_timespan flow_recheck_timeout(void);
 static int push_message(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size, size_t capacity,
                         uint16_t base_flags, int wait);
 static int peer_is_suppressed(potr_context *ctx, potr_peer_id peer_id, potr_internal_optional_monotonic_time *now_out);
+static int wait_trace_sendable(potr_context *ctx, int blocking);
 static int wait_peer_sendable(potr_context *ctx, potr_peer_id peer_id, int blocking, int record_blocking);
 static void wait_deferred_sent(potr_context *ctx, potr_peer_id peer_id, const potr_internal_send_waiter *waiter,
                                int record_blocking);
@@ -264,6 +266,46 @@ static int peer_is_suppressed(potr_context *ctx, potr_peer_id peer_id, potr_inte
 }
 
 /*
+ * 記録による抑制の間の送信要求を、送信キューが満杯の場合と同じ結果で扱う。
+ * 待ち合わせを指定しない送信は、送信キューの空きの有無にかかわらず POTR_ERR_FULL を返す。
+ * 待ち合わせを指定した送信は、抑制の解除、close の開始、サービスの継続を妨げる異常のいずれかまで待つ。
+ * 書き出しの停滞もここで確かめるため、送信 API だけが動いている場合も抑制が解ける。
+ * 記録を使わないサービスと、抑制していない間は、時刻もロックも取得せずに戻る。
+ */
+static int wait_trace_sendable(potr_context *ctx, int blocking)
+{
+    uint64_t generation = 0U;
+
+    while (potr_internal_trace_recorder_holds_send(ctx->trace_recorder) != 0)
+    {
+        int fatal;
+
+        if (blocking == 0)
+        {
+            POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
+                       "potr_service_send: service_id=%" PRId64 " suppressed by unwritten trace records",
+                       ctx->service.service_id);
+            return POTR_ERR_FULL;
+        }
+
+        if (cplat_atomic_load_i32(&ctx->send_thread_running, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
+        {
+            return POTR_ERR_CANCELED;
+        }
+
+        fatal = (int)cplat_atomic_load_i32(&ctx->fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE);
+        if (fatal != POTR_OK)
+        {
+            return fatal;
+        }
+
+        potr_internal_send_queue_wait_flow(&ctx->send_queue, &generation, flow_recheck_timeout());
+    }
+
+    return POTR_OK;
+}
+
+/*
  * N:1 モードで、抑制中のピア宛の送信要求を扱う。
  * 待ち合わせを指定しない送信は、送信キューの空きの有無にかかわらず POTR_ERR_FULL を返す。
  * 保留が送信キューを占有して、ほかのピア宛の送信を止めないようにするためである。
@@ -380,6 +422,12 @@ static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *
     /* flags はビット フラグであり、POTR_SEND_* 定数は int に収まる。 */
     int blocking = (((unsigned)flags & POTR_SEND_BLOCKING) != 0U);
 
+    result = wait_trace_sendable(ctx, blocking);
+    if (result != POTR_OK)
+    {
+        return result;
+    }
+
     if (ctx->is_multi_peer)
     {
         result = wait_peer_sendable(ctx, peer_id, blocking, record_blocking);
@@ -458,6 +506,12 @@ static int send_to_peers_nonblocking(potr_context *ctx, const potr_peer_id *ids,
     size_t capacity = elem_payload_capacity(ctx);
     int result;
     int i;
+
+    result = wait_trace_sendable(ctx, 0);
+    if (result != POTR_OK)
+    {
+        return result;
+    }
 
     /* 抑制中のピアが 1 つでもあれば、どのピア宛も登録せず、そのピアに妨げを記録する。 */
     for (i = 0; i < n_ids; i++)

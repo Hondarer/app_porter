@@ -495,6 +495,7 @@ static inline uint64_t flow_receive_buffer_width(uint64_t buffer_size, uint32_t 
 }
 
 struct potr_internal_peer_context;
+struct potr_internal_trace_request_resource_ops;
 
 /**
  *  @brief  サービス定義とグローバル設定を重ねた、フロー制御の実効設定。
@@ -850,6 +851,49 @@ extern "C"
      *  @param[in,out]  ctx     コンテキスト。
      */
     extern void potr_internal_flow_control_stop(potr_context *ctx);
+
+    /**
+     *  @brief          通信記録を理由とする要求のためだけに使う資源の、確保と解放の処理を返します。
+     *  @param[in]      ctx コンテキスト。NULL 可。
+     *  @return         資源が必要な受信側では処理の組、不要な場合は NULL。
+     *                  失敗モードのない取得のため共通結果コードの適用対象外。
+     *
+     *  必要なのは、multicast と broadcast の受信者のうち、送出上限を使わず、potr_internal_flow_control_start() が
+     *  資源を生成しなかったものだけです。potr_internal_flow_control_start() の後に呼び出してください。\n
+     *  返した組は、通信記録の recorder を作るときに渡します。
+     *  トレースのスレッドが、記録を始める前に資源を確保し、受信スレッドが
+     *  potr_internal_flow_control_sync_trace_resource() で受け取ります。
+     */
+    extern const struct potr_internal_trace_request_resource_ops *
+    potr_internal_flow_control_trace_resource_ops(const potr_context *ctx);
+
+    /**
+     *  @brief          通信記録のためだけの資源を、記録の開始と停止に合わせて付け外しします。
+     *  @param[in,out]  ctx コンテキスト。NULL 可。
+     *  @param[in]      now 現在の単調時刻。
+     *
+     *  記録を始めた後は、recorder が確保した資源を受け取ります。
+     *  記録が止まった後は、要求中であれば解除を送出してから、資源を解放します。\n
+     *  この資源は、multicast と broadcast の受信スレッドだけが参照します。
+     *  通知スレッドの potr_internal_flow_control_release() は、設定の容量が 0 の場合に資源を参照せずに戻ります。
+     *
+     *  @par            スレッド セーフ
+     *  UDP の受信スレッドだけから呼び出してください。
+     */
+    extern void potr_internal_flow_control_sync_trace_resource(potr_context *ctx, cplat_monotonic_time now);
+
+    /**
+     *  @brief          通信記録による抑制の開始と終わりを、相手への要求へ反映します (TCP)。
+     *  @param[in,out]  ctx コンテキスト。NULL 可。
+     *
+     *  potr_internal_flow_control_tick() も同じ反映を行います。TCP の周期処理は、受信を待って時間切れになった時点でだけ動くため、
+     *  データが続く間も要求が遅れないよう、フレームを 1 個処理するたびに呼び出します。\n
+     *  通信記録を使わないサービスと、抑制の状態が変わっていない場合は、何も送出しません。
+     *
+     *  @par            スレッド セーフ
+     *  本関数はスレッド セーフです。
+     */
+    extern void potr_internal_flow_control_sync_trace(potr_context *ctx);
 
     /**
      *  @brief          通知キューへ登録する DATA を占有量へ加算します。

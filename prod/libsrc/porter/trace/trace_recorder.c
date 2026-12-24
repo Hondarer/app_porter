@@ -105,7 +105,12 @@ struct potr_internal_trace_recorder
     int wake_pending;                    /**< 起こす要求が届いていれば 0 以外。 */
     int thread_finished;                 /**< トレースのスレッドが処理を終えていれば 0 以外。 */
     uint8_t service_type;                /**< 通信種別。 */
-    uint8_t pad[7];                      /**< 明示的アラインメントです。0 を指定します。 */
+    uint8_t pad[3];                      /**< 明示的アラインメントです。0 を指定します。 */
+    cplat_atomic_i32 request_resource_ready; /**< request_resource に、受け取られていない資源があれば 1。 */
+
+    /** 相手への要求に使う資源の確保と解放の処理。用意しない場合は NULL。作成の後は変わらない。 */
+    const potr_internal_trace_request_resource_ops *resource_ops;
+    void *request_resource; /**< 受信スレッドが受け取っていない資源 (所有)。lock で守る。 */
 
     /* 以下は、作成の後はトレースのスレッドだけが読み書きする。 */
     uint8_t *batch;                  /**< 1 回の書き込みにまとめる領域 (所有)。 */
@@ -151,6 +156,20 @@ static void apply_monitor_result(potr_internal_trace_recorder *recorder,
  *  @param[in]      config    適用する記録設定。
  */
 static void start_recording(potr_internal_trace_recorder *recorder, const potr_trace_service_config *config);
+
+/**
+ *  @brief          記録を始める前に、相手への要求に使う資源を確保します。
+ *  @param[in,out]  recorder  recorder。
+ *  @return         確保できた場合、すでに用意してある場合、用意しない構成の場合は POTR_OK。
+ *                  確保できない場合は POTR_ERR_OUT_OF_MEMORY。
+ */
+static int prepare_request_resource(potr_internal_trace_recorder *recorder);
+
+/**
+ *  @brief          受信スレッドが受け取っていない、相手への要求に使う資源を解放します。
+ *  @param[in,out]  recorder  recorder。
+ */
+static void discard_request_resource(potr_internal_trace_recorder *recorder);
 
 /**
  *  @brief          記録中に読み取った設定を反映します。
@@ -290,6 +309,7 @@ static void add_milliseconds(cplat_monotonic_time *time, int milliseconds);
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_trace_recorder_create(const char *trace_path, int64_t service_id, potr_type type,
+                                        const potr_internal_trace_request_resource_ops *resource_ops,
                                         potr_internal_trace_recorder **recorder_out)
 {
     potr_internal_trace_recorder *recorder;
@@ -319,6 +339,7 @@ int potr_internal_trace_recorder_create(const char *trace_path, int64_t service_
 
     recorder->service_id = service_id;
     recorder->service_type = (uint8_t)type;
+    recorder->resource_ops = resource_ops;
     now_monotonic(&now);
     now_utc(&opened_at);
 
@@ -496,6 +517,39 @@ void potr_internal_trace_recorder_poll(potr_internal_trace_recorder *recorder)
     {
         log_stall(recorder);
     }
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_trace_recorder_is_recording(const potr_internal_trace_recorder *recorder)
+{
+    if (recorder == NULL)
+    {
+        return 0;
+    }
+
+    return potr_internal_trace_buffer_is_accepting(&recorder->buffer);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void *potr_internal_trace_recorder_take_request_resource(potr_internal_trace_recorder *recorder)
+{
+    void *resource;
+
+    /* 受信スレッドの周期処理から呼ばれるため、資源がない間はロックを取得せずに戻る。 */
+    if (recorder == NULL || cplat_atomic_load_i32(&recorder->request_resource_ready, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
+    {
+        return NULL;
+    }
+
+    cplat_local_lock_lock(recorder->lock, cplat_timespan_infinity());
+    resource = recorder->request_resource;
+    recorder->request_resource = NULL;
+    cplat_atomic_store_i32(&recorder->request_resource_ready, 0, CPLAT_MEMORY_ORDER_RELEASE);
+    cplat_local_lock_unlock(recorder->lock);
+
+    return resource;
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -735,6 +789,21 @@ static void start_recording(potr_internal_trace_recorder *recorder, const potr_t
         return;
     }
 
+    if (prepare_request_resource(recorder) != POTR_OK)
+    {
+        recorder->stopped_abnormally = 1;
+
+        if (can_log(recorder) != 0)
+        {
+            POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
+                       "trace[service_id=%" PRId64 "]: recording is not started; cannot allocate the resource to"
+                       " request suppression from the sender",
+                       recorder->service_id);
+        }
+
+        return;
+    }
+
     cplat_error_clear(&detail);
     output_dir = cplat_strdup(config->output_dir);
     ret = (output_dir != NULL) ? potr_internal_trace_buffer_start(&recorder->buffer) : POTR_ERR_OUT_OF_MEMORY;
@@ -781,6 +850,7 @@ static void start_recording(potr_internal_trace_recorder *recorder, const potr_t
     if (ret != POTR_OK)
     {
         potr_internal_trace_buffer_stop(&recorder->buffer);
+        discard_request_resource(recorder);
 
         /* 作成できたファイルが残っている場合は閉じる。記録を始めないため、閉じる処理の失敗は扱わない。 */
         (void)potr_internal_trace_file_close(&recorder->file, NULL);
@@ -817,6 +887,45 @@ static void start_recording(potr_internal_trace_recorder *recorder, const potr_t
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_INFO, "trace[service_id=%" PRId64 "]: recording started (output_dir=%s)",
                    recorder->service_id, config->output_dir);
+    }
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static int prepare_request_resource(potr_internal_trace_recorder *recorder)
+{
+    void *resource;
+
+    /* 前の記録のときに用意した資源が受け取られていない場合は、その資源を使う。 */
+    if (recorder->resource_ops == NULL ||
+        cplat_atomic_load_i32(&recorder->request_resource_ready, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
+    {
+        return POTR_OK;
+    }
+
+    resource = recorder->resource_ops->create();
+    if (resource == NULL)
+    {
+        return POTR_ERR_OUT_OF_MEMORY;
+    }
+
+    cplat_local_lock_lock(recorder->lock, cplat_timespan_infinity());
+    recorder->request_resource = resource;
+    cplat_atomic_store_i32(&recorder->request_resource_ready, 1, CPLAT_MEMORY_ORDER_RELEASE);
+    cplat_local_lock_unlock(recorder->lock);
+
+    return POTR_OK;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static void discard_request_resource(potr_internal_trace_recorder *recorder)
+{
+    void *resource = potr_internal_trace_recorder_take_request_resource(recorder);
+
+    if (resource != NULL)
+    {
+        recorder->resource_ops->destroy(resource);
     }
 }
 
@@ -881,6 +990,7 @@ static void request_stop(potr_internal_trace_recorder *recorder, int reason)
 {
     cplat_atomic_store_i32(&recorder->capture, 0, CPLAT_MEMORY_ORDER_RELEASE);
     potr_internal_trace_buffer_stop(&recorder->buffer);
+    discard_request_resource(recorder);
     recorder->recording = 0;
     recorder->stop_reason = reason;
 }
@@ -1088,6 +1198,7 @@ static void complete_stop(potr_internal_trace_recorder *recorder)
     cplat_atomic_store_i32(&recorder->capture, 0, CPLAT_MEMORY_ORDER_RELEASE);
     potr_internal_trace_buffer_stop(&recorder->buffer);
     dropped = potr_internal_trace_buffer_take_dropped(&recorder->buffer);
+    discard_request_resource(recorder);
     recorder->stop_reason = 0;
     recorder->recording = 0;
 
@@ -1173,6 +1284,7 @@ static void fail_output(potr_internal_trace_recorder *recorder, const char *oper
     potr_internal_trace_buffer_stop(&recorder->buffer);
     discarded = potr_internal_trace_buffer_discard_all(&recorder->buffer);
     dropped = potr_internal_trace_buffer_take_dropped(&recorder->buffer);
+    discard_request_resource(recorder);
     recorder->recording = 0;
     recorder->stop_reason = 0;
     recorder->stopped_abnormally = 1;
@@ -1381,6 +1493,7 @@ static void guardian_thread(void *arg)
 
 static void destroy_recorder(potr_internal_trace_recorder *recorder)
 {
+    discard_request_resource(recorder);
     potr_internal_trace_file_dispose(&recorder->file);
     potr_internal_trace_monitor_dispose(&recorder->monitor);
     potr_internal_trace_buffer_dispose(&recorder->buffer);

@@ -70,6 +70,7 @@
 #include <porter/protocol/window.h>
 #include <porter/infra/potr_socket_io.h>
 #include <porter/trace/trace_point.h>
+#include <porter/trace/trace_recorder.h>
 #include <porter/infra/potr_trace.h>
 #include <cplat/crt/stdlib.h>
 #include <cplat/runtime/memory_lock.h>
@@ -185,6 +186,8 @@ static void release_deferred_count(potr_internal_peer_context *peer);
 static void send_deferred_packet(potr_context *ctx, potr_internal_deferred_entry *node);
 static void flush_deferred_entries(potr_context *ctx, int drop_all);
 static int pop_peer_mode(potr_context *ctx, potr_internal_payload_elem *first);
+static void wait_trace_resume(potr_context *ctx);
+static cplat_timespan trace_recheck_wait(void);
 static int flow_control_sender_idle(potr_context *ctx);
 static uint32_t wait_flow_resume(potr_context *ctx);
 static void send_thread_func(void *arg);
@@ -1953,6 +1956,12 @@ static void flush_deferred_entries(potr_context *ctx, int drop_all)
         int skip = 0;
         size_t i;
 
+        /* 走査の途中で記録による抑制が始まった場合は、残りを次の走査へ回す。 */
+        if (drop_all == 0 && potr_internal_trace_recorder_is_suppressing(ctx->trace_recorder) != 0)
+        {
+            return;
+        }
+
         /* 前のエントリと同じ外側パケットで送り終えたエントリは、取り除くだけでよい。 */
         if (drop_all == 0 && node->finished == 0)
         {
@@ -2037,6 +2046,7 @@ static void flush_deferred_entries(potr_context *ctx, int drop_all)
 
 /*
  * N:1 モード専用: 保留中のエントリを先に送出してから、送信キューの次のエントリを取り出す。
+ * 記録による抑制の間は、どのピア宛も送出しないため、取り出さずに待つ。
  * 保留中のエントリが残っている間は、抑制の解除を確認し直すため、時間を区切って待つ。
  * 取り出した場合は POTR_OK、時間切れの場合は POTR_ERR_TIMEOUT、終了要求と異常の場合はその原因コードを返す。
  */
@@ -2045,6 +2055,7 @@ static int pop_peer_mode(potr_context *ctx, potr_internal_payload_elem *first)
     int result;
     cplat_timespan timeout;
 
+    wait_trace_resume(ctx);
     flush_deferred_entries(ctx, 0);
 
     if (ctx->flow_deferred_head == NULL)
@@ -2076,6 +2087,35 @@ static int pop_peer_mode(potr_context *ctx, potr_internal_payload_elem *first)
     }
 
     return POTR_OK;
+}
+
+/*
+ * N:1 モード専用: 記録による抑制の間、どのピア宛の DATA も送出せずに待つ。
+ * 送信スレッドの終了と、サービスの継続を妨げる異常では、待たずに戻る。
+ * 抑制は、トレースのスレッドの書き出しが進んだ時点か、書き出しの停滞を検出した時点で解ける。
+ * どちらも送信キューの待機スレッドを起こさないため、POTR_INTERNAL_FLOW_LIMIT_RECHECK_MS [ms] ごとに確かめ直す。
+ * ピアごとの遅れの積算と切断の判定は受信スレッドが行うため、待つ間も続く。
+ */
+static void wait_trace_resume(potr_context *ctx)
+{
+    uint64_t generation = 0U;
+
+    while (potr_internal_trace_recorder_holds_send(ctx->trace_recorder) != 0 &&
+           cplat_atomic_load_i32(&ctx->send_thread_running, CPLAT_MEMORY_ORDER_ACQUIRE) != 0 &&
+           cplat_atomic_load_i32(&ctx->fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE) == POTR_OK)
+    {
+        potr_internal_send_queue_wait_flow(&ctx->send_queue, &generation, trace_recheck_wait());
+    }
+}
+
+/* 記録による抑制の解除を確かめ直す間隔を返す。 */
+static cplat_timespan trace_recheck_wait(void)
+{
+    cplat_timespan wait = {0, 0};
+
+    (void)cplat_timespan_from_milliseconds((int64_t)POTR_INTERNAL_FLOW_LIMIT_RECHECK_MS, &wait);
+
+    return wait;
 }
 
 /*
@@ -2145,7 +2185,11 @@ static int flow_control_sender_idle(potr_context *ctx)
 }
 
 /*
- * 相手が「止める状態」(有効な抑制の要求がある、または送出上限に達している) の間、新しい DATA の送出を待つ。
+ * 相手が「止める状態」(有効な抑制の要求がある、または送出上限に達している) の間と、自局の記録による抑制の間、
+ * 新しい DATA の送出を待つ。
+ * 記録による抑制で待つ間も、相手の判定 (potr_internal_flow_control_suppressed()) を毎回行う。
+ * multicast と broadcast の送信者は、前回の判定からの経過時間を、前回の判定で送出を止めていた受信者へ加算する。
+ * 判定を飛ばすと、自局の記録のために止めた時間が受信者の責任になり、受信者を誤って除外するためである。
  * 取り出し済みの先頭エントリは、解除、要求の期限の経過、送出上限の更新または破棄、close の開始のいずれかの後に送出する。
  * 再送、PING、FIN などはほかのスレッドが送出するため、抑制中も継続する。
  * 戻り値は、送出上限に達するまでに送出できる DATA のパケット数である (上限がない場合は UINT32_MAX)。
@@ -2156,8 +2200,8 @@ static uint32_t wait_flow_resume(potr_context *ctx)
     uint32_t allowance = UINT32_MAX;
     int announced = 0;
 
-    /* フロー制御パケットを受けていない間は、時刻とロックを取得せずに送出する。 */
-    if (flow_control_sender_idle(ctx) != 0)
+    /* フロー制御パケットを受けておらず、記録による抑制もしていない間は、時刻とロックを取得せずに送出する。 */
+    if (flow_control_sender_idle(ctx) != 0 && potr_internal_trace_recorder_is_suppressing(ctx->trace_recorder) == 0)
     {
         return UINT32_MAX;
     }
@@ -2166,6 +2210,8 @@ static uint32_t wait_flow_resume(potr_context *ctx)
     {
         cplat_monotonic_time now;
         cplat_timespan wait = {0, 0};
+        int peer_suppressed;
+        int trace_suppressed;
 
         allowance = UINT32_MAX;
 
@@ -2175,7 +2221,10 @@ static uint32_t wait_flow_resume(potr_context *ctx)
             break;
         }
 
-        if (potr_internal_flow_control_suppressed(ctx, now, &wait, &allowance) == 0 ||
+        peer_suppressed = potr_internal_flow_control_suppressed(ctx, now, &wait, &allowance);
+        trace_suppressed = potr_internal_trace_recorder_holds_send(ctx->trace_recorder);
+
+        if ((peer_suppressed == 0 && trace_suppressed == 0) ||
             cplat_atomic_load_i32(&ctx->send_thread_running, CPLAT_MEMORY_ORDER_ACQUIRE) == 0 ||
             cplat_atomic_load_i32(&ctx->fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE) != POTR_OK)
         {
@@ -2187,6 +2236,18 @@ static uint32_t wait_flow_resume(potr_context *ctx)
             POTR_TRACE(CPLAT_TRACE_LEVEL_INFO, "sender[service_id=%" PRId64 "]: flow control suppressed DATA",
                        ctx->service.service_id);
             announced = 1;
+        }
+
+        if (trace_suppressed != 0)
+        {
+            cplat_timespan trace_wait = trace_recheck_wait();
+            int order = 0;
+
+            /* 書き出しが進んで抑制が解けた後の再開を遅らせないため、相手の判定による待ち時間より短い方で待つ。 */
+            if (peer_suppressed == 0 || (cplat_timespan_compare(&trace_wait, &wait, &order) == CPLAT_OK && order < 0))
+            {
+                wait = trace_wait;
+            }
         }
 
         potr_internal_send_queue_wait_flow(&ctx->send_queue, &generation, wait);
@@ -2228,6 +2289,9 @@ static void send_thread_func(void *arg)
             {
                 break;
             }
+
+            /* 空の送信キューで待っていた間に記録による抑制が始まった場合は、取り出したエントリを持ったまま待つ。 */
+            wait_trace_resume(ctx);
 
             if (defer_entry_if_blocked(ctx, &first, &allowance) == 0)
             {

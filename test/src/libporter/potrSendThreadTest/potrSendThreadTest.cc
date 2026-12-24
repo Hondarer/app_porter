@@ -13,6 +13,7 @@
 #include <porter/protocol/packet_seal.h>
 #include <cplat/net/byteorder.h>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <thread>
 #include <cstring>
@@ -356,6 +357,337 @@ TEST(potrSendThreadTest, suppressed_sender_waits_until_resume_before_sending)
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret);      // [確認_正常系] - 開始に成功すること。
     EXPECT_EQ(nullptr, ctx.send_thread); // [確認_正常系] - 送信スレッドが終了していること。
+}
+
+// 自局の記録による抑制の間、DATA を送出せずに待ち、待つ間も相手の判定を毎回行い、確かめ直しを 10 [ms] 以内に抑えることの確認
+// potr-req: id=POTR-TRACE-FUNC-039; uuid=f48c5688-db77-4528-8493-f82bdf623cb2
+TEST(potrSendThreadTest, trace_suppression_holds_data_and_keeps_judging_receivers)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+    porter_test_owned_lock window_lock(&ctx.send_window_mutex);
+    std::vector<uint8_t> wire_buf(POTR_PACKET_HEADER_SIZE + 1400U);
+    uint8_t payload[4] = {1U, 2U, 3U, 4U};
+    potr_internal_payload_elem elem = {};
+    int waits = 0;
+    std::atomic<int> suppressing(1);
+    std::atomic<int> completed(0);
+    std::vector<std::string> order;         // 送信スレッドだけが追加し、終了を待ってから参照する。
+    ctx.service.type = POTR_TYPE_MULTICAST; // [状態] - multicast の送信者とする。
+    ctx.role = POTR_ROLE_SENDER;
+    ctx.global.max_payload = 1400U;      // [状態] - 最大ペイロード長を設定する。
+    ctx.send_wire_buf = wire_buf.data(); // [状態] - 送信 wire 組立バッファーを設定する。
+    elem.peer_id = POTR_PEER_NA;
+    elem.payload_size = (uint16_t)sizeof(payload);
+    elem.payload = payload;
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+    cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_UNLIMITED, CPLAT_MEMORY_ORDER_RELAXED);
+    // [状態] - 相手からの要求も送出上限もなく、相手の判定を省ける状態で、通信記録を使う。
+    ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _))
+        .WillByDefault(Return(POTR_ERR_EMPTY)); // [状態] - 追加のエントリはないものとする。
+    ON_CALL(mock_porter, potr_internal_trace_recorder_is_suppressing(ctx.trace_recorder))
+        .WillByDefault([&suppressing](const potr_internal_trace_recorder *)
+                       { return suppressing.load(); }); // [状態] - 記録による抑制の状態を suppressing で制御する。
+    ON_CALL(mock_porter, potr_internal_trace_recorder_poll(ctx.trace_recorder))
+        .WillByDefault([&order](potr_internal_trace_recorder *)
+                       { order.push_back("poll"); }); // [状態] - 停滞の確認の順を記録する。
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
+    // [Pre-Assert手順] - 1 回目はエントリを返し、以降は停止を返す。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
+        .WillOnce(DoAll(SetArgPointee<1>(elem), Return(POTR_OK)))
+        .WillRepeatedly(Return(POTR_ERR_CANCELED));
+    // [Pre-Assert確認_正常系] - 相手の判定が、待つたびと再開の時点の計 4 回呼び出されること。
+    // [Pre-Assert手順] - 1 回目は抑制なし、2 回目は待機時間 50 [ms] の抑制、3 回目は待機時間 1 [ms] の抑制、4 回目は抑制なしを返す。
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_suppressed(&ctx, _, _, _))
+        .WillOnce(
+            [&order](potr_context *, cplat_monotonic_time, cplat_timespan *, uint32_t *)
+            {
+                order.push_back("judge");
+                return 0;
+            })
+        .WillOnce(
+            [&order](potr_context *, cplat_monotonic_time, cplat_timespan *wait, uint32_t *)
+            {
+                order.push_back("judge");
+                *wait = cplat_timespan{0, 50000000};
+                return 1;
+            })
+        .WillOnce(
+            [&order](potr_context *, cplat_monotonic_time, cplat_timespan *wait, uint32_t *)
+            {
+                order.push_back("judge");
+                *wait = cplat_timespan{0, 1000000};
+                return 1;
+            })
+        .WillOnce(
+            [&order](potr_context *, cplat_monotonic_time, cplat_timespan *, uint32_t *)
+            {
+                order.push_back("judge");
+                return 0;
+            });
+    // [Pre-Assert確認_正常系] - 状態の変化の待ちが 3 回呼び出されること。
+    // [Pre-Assert手順] - 待ち時間を記録し、3 回目の後に記録による抑制を解除する。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_wait_flow(&ctx.send_queue, _, _))
+        .Times(3)
+        .WillRepeatedly(
+            [&](potr_internal_send_queue *, uint64_t *, cplat_timespan timeout)
+            {
+                order.push_back("wait " + std::to_string(timeout.tv_nsec / 1000000));
+                if (++waits == 3)
+                {
+                    suppressing = 0;
+                }
+            });
+    // [Pre-Assert確認_正常系] - 取り出した 1 件の完了を 1 回通知すること。
+    // [Pre-Assert手順] - potr_internal_send_queue_complete() から、completed を 1 にして戻る。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue))
+        .WillOnce(
+            [&](potr_internal_send_queue *)
+            {
+                order.push_back("sent");
+                completed = 1;
+            });
+    // Act
+    int actual_ret = potr_internal_send_thread_start(&ctx); // [手順] - send を開始する。
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (completed.load() == 0 && std::chrono::steady_clock::now() < deadline)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    } // [手順] - 送信スレッドが、取り出した 1 件を完了させるまで待つ (最長 10 秒)。
+    potr_internal_send_thread_stop(&ctx); // [手順] - send を停止して終了を待つ。
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 開始に成功すること。
+    // [確認_正常系] - 毎回、相手の判定の後に停滞を確かめ、待ち時間が 10 [ms]、10 [ms]、1 [ms] であり、解除の後に送出すること。
+    EXPECT_EQ((std::vector<std::string>{"judge", "poll", "wait 10", "judge", "poll", "wait 10", "judge", "poll",
+                                        "wait 1", "judge", "sent"}),
+              order);
+}
+
+// 送信スレッドが書き出しの停滞を検出した場合に、待たずに DATA を送出することの確認
+// potr-req: id=POTR-TRACE-QUAL-002; uuid=2dcaf726-de2b-4d39-b02d-60269cd4d98c
+TEST(potrSendThreadTest, trace_stall_detected_by_sender_releases_data)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+    porter_test_owned_lock window_lock(&ctx.send_window_mutex);
+    std::vector<uint8_t> wire_buf(POTR_PACKET_HEADER_SIZE + 1400U);
+    uint8_t payload[4] = {1U, 2U, 3U, 4U};
+    potr_internal_payload_elem elem = {};
+    std::atomic<int> suppressing(1);
+    std::atomic<int> completed(0);
+    ctx.service.type = POTR_TYPE_UNICAST; // [状態] - 片方向 unicast の送信者とする。
+    ctx.role = POTR_ROLE_SENDER;
+    ctx.global.max_payload = 1400U;      // [状態] - 最大ペイロード長を設定する。
+    ctx.send_wire_buf = wire_buf.data(); // [状態] - 送信 wire 組立バッファーを設定する。
+    elem.peer_id = POTR_PEER_NA;
+    elem.payload_size = (uint16_t)sizeof(payload);
+    elem.payload = payload;
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx); // [状態] - 通信記録を使う。
+    ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _))
+        .WillByDefault(Return(POTR_ERR_EMPTY)); // [状態] - 追加のエントリはないものとする。
+    ON_CALL(mock_porter, potr_internal_trace_recorder_is_suppressing(ctx.trace_recorder))
+        .WillByDefault([&suppressing](const potr_internal_trace_recorder *)
+                       { return suppressing.load(); }); // [状態] - 記録による抑制の状態を suppressing で制御する。
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
+    // [Pre-Assert手順] - 1 回目はエントリを返し、以降は停止を返す。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
+        .WillOnce(DoAll(SetArgPointee<1>(elem), Return(POTR_OK)))
+        .WillRepeatedly(Return(POTR_ERR_CANCELED));
+    // [Pre-Assert確認_正常系] - 停滞の確認が 1 回呼び出されること。
+    // [Pre-Assert手順] - 停滞を検出したものとして、抑制を解除する。
+    EXPECT_CALL(mock_porter, potr_internal_trace_recorder_poll(ctx.trace_recorder))
+        .WillOnce([&suppressing](potr_internal_trace_recorder *) { suppressing = 0; });
+    // [Pre-Assert確認_正常系] - 状態の変化を待たないこと。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_wait_flow(_, _, _)).Times(0);
+    // [Pre-Assert確認_正常系] - 取り出した 1 件の完了を 1 回通知すること。
+    // [Pre-Assert手順] - potr_internal_send_queue_complete() から、completed を 1 にして戻る。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue))
+        .WillOnce([&completed](potr_internal_send_queue *) { completed = 1; });
+    // Act
+    int actual_ret = potr_internal_send_thread_start(&ctx); // [手順] - send を開始する。
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (completed.load() == 0 && std::chrono::steady_clock::now() < deadline)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    } // [手順] - 送信スレッドが、取り出した 1 件を完了させるまで待つ (最長 10 秒)。
+    potr_internal_send_thread_stop(&ctx); // [手順] - send を停止して終了を待つ。
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 開始に成功すること。
+}
+
+// N:1 で、自局の記録による抑制の間は送信キューから取り出さず、取り出しを待つ間に抑制が始まった場合も解除まで送出しないことの確認
+// potr-req: id=POTR-TRACE-FUNC-039; uuid=f48c5688-db77-4528-8493-f82bdf623cb2
+TEST(potrSendThreadTest, n1_trace_suppression_holds_every_peer)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    potr_internal_peer_context peer = {};
+    std::vector<uint8_t> wire_buf(POTR_PACKET_HEADER_SIZE + 1400U);
+    uint8_t payload[4] = {1U, 2U, 3U, 4U};
+    potr_internal_payload_elem elem = {};
+    std::atomic<int> suppressing(1);
+    int waits = 0;
+    std::vector<std::string> order;      // 送信スレッドだけが追加し、終了を待ってから参照する。
+    ctx.is_multi_peer = 1;               // [状態] - N:1 モードとする。
+    ctx.global.max_payload = 1400U;      // [状態] - 最大ペイロード長を設定する。
+    ctx.send_wire_buf = wire_buf.data(); // [状態] - 送信 wire 組立バッファーを設定する。
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx); // [状態] - 通信記録を使う。
+    delegate_real_cplat_local_lock_create(&ctx.peers_mutex);
+    peer.active = 1;
+    peer.peer_id = 5U;
+    elem.peer_id = 5U;
+    elem.payload_size = (uint16_t)sizeof(payload);
+    elem.payload = payload;
+    ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _))
+        .WillByDefault(Return(POTR_ERR_EMPTY)); // [状態] - 追加のエントリはないものとする。
+    ON_CALL(mock_porter, potr_internal_trace_recorder_is_suppressing(ctx.trace_recorder))
+        .WillByDefault([&suppressing](const potr_internal_trace_recorder *)
+                       { return suppressing.load(); }); // [状態] - 記録による抑制の状態を suppressing で制御する。
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - 状態の変化の待ちが、取り出しの前に 2 回、取り出しの後に 1 回呼び出されること。
+    // [Pre-Assert手順] - 待ち時間を記録し、2 回目と 3 回目の後に記録による抑制を解除する。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_wait_flow(&ctx.send_queue, _, _))
+        .Times(3)
+        .WillRepeatedly(
+            [&](potr_internal_send_queue *, uint64_t *, cplat_timespan timeout)
+            {
+                order.push_back("wait " + std::to_string(timeout.tv_nsec / 1000000));
+                if (++waits >= 2)
+                {
+                    suppressing = 0;
+                }
+            });
+    // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
+    // [Pre-Assert手順] - 1 回目は、待つ間に記録による抑制が始まったものとしてピア 5 宛のエントリを返し、以降は停止を返す。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
+        .WillOnce(
+            [&](potr_internal_send_queue *, potr_internal_payload_elem *out, cplat_atomic_i32 *)
+            {
+                order.push_back("pop");
+                *out = elem;
+                suppressing = 1;
+                return POTR_OK;
+            })
+        .WillRepeatedly(Return(POTR_ERR_CANCELED));
+    // [Pre-Assert確認_正常系] - 送出の処理の存在確認と再検索で、ピアを 2 回検索すること。
+    // [Pre-Assert手順] - 存在確認ではピアを返し、再検索では解放済みとして NULL を返す。
+    EXPECT_CALL(mock_porter, potr_internal_peer_find_by_id(&ctx, 5U))
+        .WillOnce(
+            [&](const potr_context *, potr_peer_id)
+            {
+                order.push_back("send");
+                return &peer;
+            })
+        .WillOnce(Return(nullptr));
+    // [Pre-Assert確認_正常系] - 自局の記録による抑制では、エントリを保留しないこと。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_defer(_)).Times(0);
+    // [Pre-Assert確認_異常系] - 取り出した 1 件を、送出の処理で POTR_ERR_DISCONNECTED の失敗として完了させること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete_failed(&ctx.send_queue, POTR_ERR_DISCONNECTED)).Times(1);
+    // Act
+    int actual_ret = potr_internal_send_thread_start(&ctx); // [手順] - send を開始する。
+    // [状態確認] - 送信スレッドの終了を待つ cplat_thread_join() の戻り値が CPLAT_OK であること。
+    ASSERT_EQ(CPLAT_OK, cplat_thread_join(ctx.send_thread, cplat_timespan_infinity()));
+    ctx.send_thread = nullptr;
+    // [手順] - 停止を返した送信スレッドの終了を待つ。
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 開始に成功すること。
+    // [確認_正常系] - 解除まで取り出さず、取り出した後に始まった抑制でも、解除まで送出の処理へ進まないこと。
+    EXPECT_EQ((std::vector<std::string>{"wait 10", "wait 10", "pop", "wait 10", "send"}), order);
+    // Cleanup
+    delegate_real_cplat_local_lock_dispose(ctx.peers_mutex);
+}
+
+// 自局の記録による抑制が続いていても、1 対 1 と N:1 の送信スレッドが、停止の要求で終了することの確認
+TEST(potrSendThreadTest, stop_ends_sender_while_trace_is_suppressing)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context single = {};
+    potr_context multi = {};
+    // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+    porter_test_owned_lock window_lock(&single.send_window_mutex);
+    std::vector<uint8_t> wire_buf(POTR_PACKET_HEADER_SIZE + 1400U);
+    uint8_t payload[4] = {1U, 2U, 3U, 4U};
+    potr_internal_payload_elem elem = {};
+    std::atomic<int> single_waits(0);
+    std::atomic<int> multi_waits(0);
+    single.service.type = POTR_TYPE_UNICAST;
+    single.role = POTR_ROLE_SENDER;
+    single.global.max_payload = 1400U;
+    single.send_wire_buf = wire_buf.data();
+    single.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&single);
+    multi.is_multi_peer = 1;
+    multi.global.max_payload = 1400U;
+    multi.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&multi);
+    // [状態] - 通信記録を使う、片方向 unicast の送信者と N:1 のサーバーを用意する。
+    elem.peer_id = POTR_PEER_NA;
+    elem.payload_size = (uint16_t)sizeof(payload);
+    elem.payload = payload;
+    ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _))
+        .WillByDefault(Return(POTR_ERR_EMPTY)); // [状態] - 追加のエントリはないものとする。
+    ON_CALL(mock_porter, potr_internal_trace_recorder_is_suppressing(_))
+        .WillByDefault(Return(1)); // [状態] - 記録による抑制が続くものとする。
+    // [状態] - 状態の変化の待ちから、回数を数えて 1 [ms] 後に戻るように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_send_queue_wait_flow(&single.send_queue, _, _))
+        .WillByDefault(
+            [&single_waits](potr_internal_send_queue *, uint64_t *, cplat_timespan)
+            {
+                single_waits++;
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            });
+    // [状態] - N:1 のサーバーの状態の変化の待ちも、同じように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_send_queue_wait_flow(&multi.send_queue, _, _))
+        .WillByDefault(
+            [&multi_waits](potr_internal_send_queue *, uint64_t *, cplat_timespan)
+            {
+                multi_waits++;
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            });
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - 片方向 unicast の potr_internal_send_queue_pop() が 1 回以上呼び出されること。
+    // [Pre-Assert手順] - 1 回目はエントリを返し、以降は停止を返す。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_pop(&single.send_queue, _, _))
+        .WillOnce(DoAll(SetArgPointee<1>(elem), Return(POTR_OK)))
+        .WillRepeatedly(Return(POTR_ERR_CANCELED));
+    // [Pre-Assert確認_正常系] - N:1 の potr_internal_send_queue_pop() が、停止を要求した後にだけ呼び出されること。
+    // [Pre-Assert手順] - 停止を返す。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_pop(&multi.send_queue, _, _))
+        .WillRepeatedly(
+            [&multi](potr_internal_send_queue *, potr_internal_payload_elem *, cplat_atomic_i32 *)
+            {
+                EXPECT_EQ(0, cplat_atomic_load_i32(&multi.send_thread_running, CPLAT_MEMORY_ORDER_ACQUIRE));
+                return POTR_ERR_CANCELED;
+            });
+    // Act
+    int ret_single = potr_internal_send_thread_start(&single);
+    int ret_multi = potr_internal_send_thread_start(&multi); // [手順] - 2 つのサービスの send を開始する。
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while ((single_waits.load() < 2 || multi_waits.load() < 2) && std::chrono::steady_clock::now() < deadline)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    } // [手順] - どちらの送信スレッドも、抑制の解除を 2 回以上待つまで待つ (最長 10 秒)。
+    const int single_waits_before_stop = single_waits.load();
+    const int multi_waits_before_stop = multi_waits.load();
+    potr_internal_send_thread_stop(&single);
+    potr_internal_send_thread_stop(&multi); // [手順] - 2 つのサービスの send を停止して終了を待つ。
+    // Assert
+    EXPECT_EQ(POTR_OK, ret_single);         // [確認_正常系] - 片方向 unicast の開始に成功すること。
+    EXPECT_EQ(POTR_OK, ret_multi);          // [確認_正常系] - N:1 の開始に成功すること。
+    EXPECT_GE(single_waits_before_stop, 2); // [確認_正常系] - 片方向 unicast が、停止の前に抑制の解除を待っていること。
+    EXPECT_GE(multi_waits_before_stop, 2);  // [確認_正常系] - N:1 が、停止の前に抑制の解除を待っていること。
+    EXPECT_EQ(nullptr, single.send_thread); // [確認_正常系] - 片方向 unicast の送信スレッドが終了していること。
+    EXPECT_EQ(nullptr, multi.send_thread);  // [確認_正常系] - N:1 の送信スレッドが終了していること。
 }
 
 // N:1 で、抑制の要求または送出上限を保持しているピアがなく保留もない場合に、ピアの抑制の判定を行わずに送出へ進むことの確認

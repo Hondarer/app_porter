@@ -55,7 +55,7 @@ Table: potr_service_send の戻り値一覧
 | `POTR_ERR_INVALID_ARGUMENT` | ハンドル、データ、サイズ、`peer_id`、または `results` が不正。N:1 モードと GROUP の `POTR_PEER_NA`、片方向で `POTR_PEER_NA` と `POTR_PEER_ALL` 以外の `peer_id`、`capacity` が 1 以上で `items` が `NULL` の `results` が該当 |
 | `POTR_ERR_DISCONNECTED` | 論理 CONNECTED 前または切断中。`unicast_bidir`、`unicast_bidir_n1` の未接続 peer、N:1 モードの `POTR_PEER_ALL` で接続済み peer 0 件、GROUP の `POTR_PEER_ALL` で対象の相手 0 件、証明書方式の GROUP で鍵が未確立の相手、`tcp` / `tcp_bidir` の CONNECTED 前または全 path 切断中が該当。ブロッキング送信では、登録の後に、`tcp` / `tcp_bidir` のどの path にも書き込めなかった場合、`unicast_bidir`、`unicast_bidir_n1`、`unicast_raw_group` で宛先へ送れる経路がない場合、送出の前に宛先の peer を切断した場合も該当。認証の失敗の数が基準に達して受信を止めたサービスも、以後の呼び出しでこの値を返す |
 | `POTR_ERR_NOT_FOUND` | N:1 モードまたは GROUP で指定した peer が存在しない。GROUP では、割り当てていない `peer_id` と、解放した範囲の端局の `peer_id` が該当 |
-| `POTR_ERR_FULL` | `POTR_SEND_BLOCKING` を指定しない送信で、送信キューにメッセージの全断片を登録できる空きがない。N:1 モードでは、宛先の peer がフロー制御で抑制中 (抑制の要求を受けている、または受けた送出上限に達している) の場合も該当 |
+| `POTR_ERR_FULL` | `POTR_SEND_BLOCKING` を指定しない送信で、送信キューにメッセージの全断片を登録できる空きがない。N:1 モードでは、宛先の peer がフロー制御で抑制中 (抑制の要求を受けている、または受けた送出上限に達している) の場合も該当。通信記録を使うサービスでは、自局の未出力の記録の量に基づく抑制中の場合も該当 |
 | `POTR_ERR_OUT_OF_MEMORY` | `POTR_PEER_ALL` の送信先一覧・圧縮・抑制中の peer 宛ての保留に使う一時領域の確保失敗、または通知領域の確保失敗によるサービスの継続不能 |
 | `POTR_ERR_INVALID_HANDLE` | ハンドルが未登録または終了済み |
 | `POTR_ERR_UNSUPPORTED` | 片方向の受信専用サービスに送信を要求した |
@@ -73,6 +73,7 @@ Table: potr_service_send の戻り値一覧
 `results` が `NULL` の場合、相手ごとの結果は格納しません。`NULL` でない場合、呼び出しの入口で `total` を 0 にします。片方向と、宛先が 1 つに定まる送信 (1:1) では `total` は 0 のままです。N:1 と GROUP の個別送信では `total` は 1 です。`POTR_PEER_ALL` の `total` は、N:1 では接続中の相手の数、GROUP では固定の相手の数 (接続の有無によらず、自局を含まない) と認識済みの範囲の端局の数の合計です。証明書方式の GROUP では、接続を通知する前の範囲の端局を数えません。`items` へ書く件数は `capacity` と `total` の小さい方で、試した順に先頭から格納します。`capacity` が 0 のときは `items` を `NULL` にできます。  
 利用側は、間隔をおいて再試行するか、メッセージを破棄するかを決めます。断片の数が `send_queue_depth` を超えるメッセージは、`POTR_SEND_BLOCKING` を指定しない送信では常に `POTR_ERR_FULL` になります。  
 `POTR_SEND_BLOCKING` を指定した送信は、空きができるまで待って登録し、送出の完了まで待ちます。N:1 モードで宛先の peer がフロー制御で抑制中の場合は、抑制の解除 (送出上限の更新または破棄を含む) またはピアの切断まで待ちます。  
+通信記録を使うサービスは、未出力の記録の量が抑制を始める使用率に達すると、解除する使用率に下がるまで送信を抑制します。抑制中は、送信キューの空きの有無にかかわらず、`POTR_SEND_BLOCKING` を指定しない送信は `POTR_ERR_FULL` を返し、指定した送信は解除まで待ちます。記録の書き出しが 1 秒間進まない場合は、記録を止めて抑制を解除するため、書き出し先の障害で送信が止まり続けることはありません。RAW モードは、この抑制の対象外です。使用率の値は [設定ファイル仕様](config.md#未出力の記録の量による抑制) を参照してください。  
 OS の受信バッファーに基づく送出上限は、容量 (`flow_control_capacity`) を設定していない構成でも既定で働きます。このため、N:1 モードのサーバーが 1 つの peer へ連続して送信すると、容量を設定していない構成でも、その peer から受けた送出上限に達して、`POTR_SEND_BLOCKING` を指定しない送信が `POTR_ERR_FULL` を返すことがあります。
 
 `POTR_ERR_DISCONNECTED` は「送信先が論理的に CONNECTED していない」ことを示します。GROUP の固定の相手には未接続でも送信するため、未接続だけを理由に返しません。  

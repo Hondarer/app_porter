@@ -708,25 +708,6 @@ static int open_service_impl(const potr_global_config *global, const potr_servic
         return result;
     }
 
-    /*
-     * 通信スレッドの起動前に recorder を作り、最初の送受信から記録できるようにする。
-     * 専用ファイルがない場合、解析できない場合、記録ファイルを作成できない場合も、recorder の作成は成功する。
-     * 失敗するのは、メモリやスレッドなどの資源を確保できない場合だけで、ほかの資源の確保の失敗と同じく開く処理を失敗させる。
-     */
-    if (trace_config_path != NULL)
-    {
-        result = potr_internal_trace_recorder_create(trace_config_path, ctx->service.service_id, ctx->service.type,
-                                                     &ctx->trace_recorder);
-        if (result != POTR_OK)
-        {
-            POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
-                       "potr_service_open: service_id=%" PRId64 " trace recorder creation failed (result=%d)",
-                       ctx->service.service_id, result);
-            ctx_cleanup(ctx);
-            return result;
-        }
-    }
-
     if (!is_tcp_type(ctx->service.type))
     {
         result = potr_internal_handle_prepare(ctx);
@@ -742,6 +723,28 @@ static int open_service_impl(const potr_global_config *global, const potr_servic
 
         if (result != POTR_OK)
         {
+            ctx_cleanup(ctx);
+            return result;
+        }
+    }
+
+    /*
+     * 通信スレッドの起動前に recorder を作り、最初の送受信から記録できるようにする。
+     * 専用ファイルがない場合、解析できない場合、記録ファイルを作成できない場合も、recorder の作成は成功する。
+     * 失敗するのは、メモリやスレッドなどの資源を確保できない場合だけで、ほかの資源の確保の失敗と同じく開く処理を失敗させる。
+     * 相手への要求に使う資源を記録に合わせて用意するかは、フロー制御の資源を生成したかで決まるため、その後に作る。
+     * TCP のフロー制御の資源は、スレッドの起動の中で必ず生成するため、記録に合わせて用意しない。
+     */
+    if (trace_config_path != NULL)
+    {
+        result = potr_internal_trace_recorder_create(trace_config_path, ctx->service.service_id, ctx->service.type,
+                                                     potr_internal_flow_control_trace_resource_ops(ctx),
+                                                     &ctx->trace_recorder);
+        if (result != POTR_OK)
+        {
+            POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
+                       "potr_service_open: service_id=%" PRId64 " trace recorder creation failed (result=%d)",
+                       ctx->service.service_id, result);
             ctx_cleanup(ctx);
             return result;
         }

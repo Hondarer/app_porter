@@ -19,6 +19,7 @@
 #include <porter/potr_context.h>
 #include <porter/infra/potr_socket_io.h>
 #include <porter/trace/trace_point.h>
+#include <porter/trace/trace_recorder.h>
 #include <porter/potr_flow_control.h>
 #include <porter/potr_peer_table.h>
 #include <porter/infra/potr_trace.h>
@@ -65,7 +66,7 @@ typedef struct flow_account
     uint64_t max_packet_size;  /**< 現在のセッションで受信した DATA パケット 1 個の展開後の大きさの最大値 [byte]。 */
     uint64_t packet_payload; /**< 相手が送る 1 パケットのペイロードの最大長 [byte]。占有量による許可数の計算に使う。 */
     potr_internal_optional_monotonic_time
-        next_request_at; /**< 抑制の要求を次に再送する時刻。requesting が 1 の間だけ有効。未設定はすぐ再送する。 */
+        next_request_at; /**< 抑制の要求を次に再送する時刻。要求中の間だけ有効。未設定はすぐ再送する。 */
     potr_internal_optional_monotonic_time last_data_at; /**< 相手から最後に DATA を受理した時刻。未設定は未受理。 */
     potr_internal_optional_monotonic_time
         last_limit_advance_at; /**< 送出上限を進める通知の送出に最後に成功した時刻。未設定は未記録。 */
@@ -77,7 +78,7 @@ typedef struct flow_account
     uint32_t session_id;       /**< 相手のセッション識別子。 */
     uint32_t _pad_peer_id;     /**< 8 [byte] アラインメント用の明示パディングです。 */
     potr_peer_id peer_id;      /**< 相手のピア識別子 (N:1 モード以外では POTR_PEER_NA)。 */
-    int requesting;            /**< 抑制を要求中か (1: 要求中, 0: 要求なし)。 */
+    int capacity_requesting;   /**< 容量を理由に抑制を要求中か (1: 要求中, 0: 要求なし)。 */
     int refused;               /**< 容量超過で切断し、受信を再開しない状態か (1: 再開しない)。 */
     uint32_t next_seq;         /**< 次に受信する通番。has_next_seq が 1 の間だけ有効。 */
     uint32_t
@@ -89,6 +90,8 @@ typedef struct flow_account
     uint32_t reserved_limit; /**< 送出準備中の DATA に相乗りする送出上限。reserved が 1 の間だけ有効。 */
     int reserved;            /**< 相乗りする上限を送出結果が確定するまで合計に予約しているか。 */
     int sending_active;      /**< N:1 モードの送信中のピア数 (active_sender_count) に数えているか (1: 送信中)。 */
+    int resume_pending;      /**< 通信記録による要求を取り消した処理の中で、解除をまだ送出していないか (1: 未送出)。 */
+    uint32_t _pad_resume_pending; /**< 8 [byte] アラインメント用の明示パディングです。 */
 } flow_account;
 
 /**
@@ -119,7 +122,9 @@ struct potr_internal_flow_control
     int one_to_many_receiver;   /**< multicast と broadcast の受信者か (1: 監視対象である間だけ送出上限を知らせる)。 */
     int monitored;              /**< multicast と broadcast の受信者で、監視対象に指定されているか (1: 監視対象)。 */
     uint32_t active_sender_count; /**< N:1 モードで、直近の要求再送間隔の間に DATA または問い合わせを受けたピアの数。 */
-    uint32_t _pad;                /**< パディング (構造体サイズを 8 [byte] の倍数に揃える)。 */
+    int trace_requesting;         /**< 通信記録を理由に、すべての相手へ抑制を要求中か (1: 要求中)。 */
+    int trace_only; /**< 通信記録による要求と解除のためだけに作った資源か (1: 記録を有効にした時点で作った資源)。 */
+    uint32_t _pad;  /**< パディング (構造体サイズを 8 [byte] の倍数に揃える)。 */
     cplat_ipv4_endpoint reply[POTR_MAX_PATH]; /**< UDP の返送先 (N:1 モード以外)。受信スレッドが更新する。 */
 };
 
@@ -127,13 +132,19 @@ static int get_receive_buffer_size(cplat_socket receive_socket, uint64_t *size);
 static int query_receive_buffer_size(const potr_context *ctx, uint64_t *size);
 static int is_unlimited_receiver(const potr_context *ctx);
 static int is_unlimited_mode(const struct potr_internal_flow_control *fc);
+static struct potr_internal_flow_control *create_resource(void);
+static void free_resource(struct potr_internal_flow_control *fc);
+static void *create_trace_resource(void);
+static void destroy_trace_resource(void *resource);
+static uint8_t request_reasons(const struct potr_internal_flow_control *fc, const flow_account *account);
+static int is_requesting(const struct potr_internal_flow_control *fc, const flow_account *account);
 static void clear_sending_active(struct potr_internal_flow_control *fc, flow_account *account);
 static flow_account *find_account(const potr_context *ctx, struct potr_internal_flow_control *fc, potr_peer_id peer_id,
                                   int create);
 static void remove_account(struct potr_internal_flow_control *fc, flow_account *target);
 static void refresh_reply(const potr_context *ctx, struct potr_internal_flow_control *fc);
 static int send_state(potr_context *ctx, struct potr_internal_flow_control *fc, const flow_account *account,
-                      potr_flow_control_state state, uint32_t send_limit);
+                      potr_flow_control_state state, uint32_t send_limit, uint8_t reasons);
 static uint64_t received_packet_payload(const potr_context *ctx, potr_peer_id peer_id);
 static uint64_t largest_packet_payload(const potr_context *ctx);
 static void update_buffer_width(potr_context *ctx, struct potr_internal_flow_control *fc);
@@ -152,15 +163,19 @@ static uint32_t buffer_allowance(const potr_context *ctx, const struct potr_inte
 static uint32_t send_allowance(const potr_context *ctx, const struct potr_internal_flow_control *fc,
                                const flow_account *account);
 static void record_notified(struct potr_internal_flow_control *fc, flow_account *account, uint32_t send_limit);
-static potr_flow_control_state current_state(const flow_account *account);
+static potr_flow_control_state current_state(const struct potr_internal_flow_control *fc, const flow_account *account);
 static int mark_sending_active(struct potr_internal_flow_control *fc, flow_account *account, cplat_monotonic_time now);
 static uint32_t turn_grant_allowance(const struct potr_internal_flow_control *fc, const flow_account *account);
 static int dispatch_turn_grants(potr_context *ctx, struct potr_internal_flow_control *fc, potr_peer_id target_peer_id,
                                 cplat_monotonic_time now, int has_now);
 static int may_notify_limit(const struct potr_internal_flow_control *fc);
 static int below_resume(const struct potr_internal_flow_control *fc, const flow_account *account);
+static int has_send_limit(const struct potr_internal_flow_control *fc, const flow_account *account);
 static void notify_state(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account,
                          potr_flow_control_state state);
+static void notify_without_limit(potr_context *ctx, struct potr_internal_flow_control *fc, const flow_account *account,
+                                 potr_flow_control_state state, uint8_t reasons);
+static void notify_current(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account);
 static void notify_unlimited(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account);
 static void adopt_session(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account,
                           uint32_t session_id, const cplat_utc_time *session_ts);
@@ -168,6 +183,15 @@ static potr_internal_optional_monotonic_time next_request_time(const potr_contex
                                                                potr_internal_optional_monotonic_time now);
 static void start_request(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account,
                           potr_internal_optional_monotonic_time now);
+static void send_request(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account,
+                         potr_internal_optional_monotonic_time now);
+static void sync_trace_request_locked(potr_context *ctx, struct potr_internal_flow_control *fc,
+                                      cplat_monotonic_time now);
+static void request_trace_suppression(potr_context *ctx, struct potr_internal_flow_control *fc,
+                                      cplat_monotonic_time now);
+static void release_trace_suppression(potr_context *ctx, struct potr_internal_flow_control *fc,
+                                      cplat_monotonic_time now);
+static void resume_after_trace(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account);
 static void judge_progress(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account);
 static int uses_query_udp(potr_type type);
 static void tick_account(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account,
@@ -405,7 +429,6 @@ int potr_internal_flow_control_start(potr_context *ctx)
 void potr_internal_flow_control_stop(potr_context *ctx)
 {
     struct potr_internal_flow_control *fc;
-    flow_account *account;
 
     if (ctx == NULL || ctx->flow_control == NULL)
     {
@@ -416,17 +439,101 @@ void potr_internal_flow_control_stop(potr_context *ctx)
     ctx->flow_control = NULL;
     ctx->flow_receive_buffer_width = 0U;
     ctx->flow_monitored = 0;
-    account = fc->accounts;
+    free_resource(fc);
+}
 
-    while (account != NULL)
+/* Doxygen コメントは、宣言に記載 */
+
+const potr_internal_trace_request_resource_ops *potr_internal_flow_control_trace_resource_ops(const potr_context *ctx)
+{
+    static const potr_internal_trace_request_resource_ops trace_resource_ops = {create_trace_resource,
+                                                                                destroy_trace_resource};
+
+    if (ctx == NULL || ctx->flow_control != NULL || !is_shared_destination_receiver(ctx->service.type, ctx->role))
     {
-        flow_account *next = account->next;
-        cplat_free(account);
-        account = next;
+        return NULL;
     }
 
-    cplat_local_lock_dispose(fc->mutex);
-    cplat_free(fc);
+    return &trace_resource_ops;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_flow_control_sync_trace_resource(potr_context *ctx, cplat_monotonic_time now)
+{
+    struct potr_internal_flow_control *fc;
+
+    if (ctx == NULL || ctx->trace_recorder == NULL || !is_shared_destination_receiver(ctx->service.type, ctx->role))
+    {
+        return;
+    }
+
+    fc = ctx->flow_control;
+
+    if (fc == NULL)
+    {
+        /* 資源は、受付を始める前に用意される。受付を始めていない間に受け取ると、次の判定で解放することになる。 */
+        if (potr_internal_trace_recorder_is_recording(ctx->trace_recorder) == 0)
+        {
+            return;
+        }
+
+        fc = (struct potr_internal_flow_control *)potr_internal_trace_recorder_take_request_resource(
+            ctx->trace_recorder);
+        if (fc == NULL)
+        {
+            return;
+        }
+
+        fc->trace_only = 1;
+        fc->one_to_many_receiver = 1;
+        fc->service.peer_id = POTR_PEER_NA;
+        fc->service.packet_payload = potr_internal_send_payload_limit(ctx, NULL);
+        ctx->flow_control = fc;
+        return;
+    }
+
+    if (fc->trace_only == 0 || potr_internal_trace_recorder_is_recording(ctx->trace_recorder) != 0)
+    {
+        return;
+    }
+
+    /* 記録が止まった。要求中であれば解除を送出してから、資源を解放する。この資源を参照するのは受信スレッドだけである。 */
+    cplat_local_lock_lock(fc->mutex, cplat_timespan_infinity());
+    refresh_reply(ctx, fc);
+
+    if (fc->trace_requesting != 0)
+    {
+        release_trace_suppression(ctx, fc, now);
+    }
+
+    cplat_local_lock_unlock(fc->mutex);
+    potr_internal_flow_control_stop(ctx);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_flow_control_sync_trace(potr_context *ctx)
+{
+    struct potr_internal_flow_control *fc;
+    cplat_monotonic_time now = {0, 0};
+
+    if (ctx == NULL || ctx->trace_recorder == NULL || ctx->flow_control == NULL || ctx->is_multi_peer)
+    {
+        return;
+    }
+
+    /* 時刻を取得できない場合は、次の周期処理で反映する。 */
+    if (cplat_monotonic_time_now(&now) != CPLAT_OK)
+    {
+        return;
+    }
+
+    fc = ctx->flow_control;
+    cplat_local_lock_lock(fc->mutex, cplat_timespan_infinity());
+    refresh_reply(ctx, fc);
+    sync_trace_request_locked(ctx, fc, now);
+    cplat_local_lock_unlock(fc->mutex);
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -492,14 +599,14 @@ int potr_internal_flow_control_admit(potr_context *ctx, potr_peer_id peer_id, ui
 
         if (is_oneway_udp_type(ctx->service.type))
         {
-            if (account->requesting == 0)
+            if (account->capacity_requesting == 0)
             {
                 start_request(ctx, fc, account, now);
             }
         }
         else
         {
-            account->requesting = 0;
+            account->capacity_requesting = 0;
         }
 
         result = POTR_ERR_FULL;
@@ -508,7 +615,7 @@ int potr_internal_flow_control_admit(potr_context *ctx, potr_peer_id peer_id, ui
     {
         account->occupancy += (uint64_t)size;
 
-        if (account->requesting == 0 && account->occupancy > fc->suppress_size)
+        if (account->capacity_requesting == 0 && account->occupancy > fc->suppress_size)
         {
             start_request(ctx, fc, account, now);
             POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
@@ -566,13 +673,16 @@ void potr_internal_flow_control_on_received(potr_context *ctx, potr_peer_id peer
         account->max_packet_size = (uint64_t)expanded_size;
     }
 
-    /* 送出上限を使わない受信側は、最初に送出できる時点で「上限なし」を 1 回だけ送出する。 */
+    /*
+     * 送出上限を使わない受信側は、最初に送出できる時点で「上限なし」を 1 回だけ送出する。
+     * multicast と broadcast の受信者 (通信記録による要求のためだけに資源を持つ場合) は、「上限なし」を送出しない。
+     */
     if (is_unlimited_mode(fc))
     {
         account->next_seq = next_seq;
         account->has_next_seq = 1;
 
-        if (account->notified == 0)
+        if (account->notified == 0 && fc->one_to_many_receiver == 0)
         {
             notify_unlimited(ctx, fc, account);
         }
@@ -650,9 +760,9 @@ void potr_internal_flow_control_on_received(potr_context *ctx, potr_peer_id peer
 
         if (account->notified == 0)
         {
-            notify_state(ctx, fc, account, current_state(account));
+            notify_current(ctx, fc, account);
         }
-        else if (data_packet != 0 && account->requesting == 0)
+        else if (data_packet != 0 && !is_requesting(fc, account))
         {
             uint32_t remaining = account_remaining_grant(account);
             int exhausted = prev_remaining > 0U && remaining == 0U;
@@ -690,10 +800,10 @@ void potr_internal_flow_control_on_received(potr_context *ctx, potr_peer_id peer
          */
         if (may_notify_limit(fc))
         {
-            notify_state(ctx, fc, account, current_state(account));
+            notify_current(ctx, fc, account);
         }
     }
-    else if (data_packet != 0 && account->requesting == 0)
+    else if (data_packet != 0 && !is_requesting(fc, account))
     {
         if (idle_gap != 0)
         {
@@ -715,18 +825,17 @@ void potr_internal_flow_control_release(potr_context *ctx, potr_peer_id peer_id,
     struct potr_internal_flow_control *fc;
     flow_account *account;
 
-    if (ctx == NULL || ctx->flow_control == NULL)
+    /*
+     * 容量が 0 の受信側は占有量を数えないため、減算と解除の判定を行わない。
+     * 通信記録による要求のためだけに作る資源は、受信スレッドが記録の開始と停止に合わせて付け外しする。
+     * 通知スレッドがその資源を参照しないよう、開始後は不変の設定値で先に判定する。
+     */
+    if (ctx == NULL || ctx->flow_control_config.capacity == 0U || ctx->flow_control == NULL)
     {
         return;
     }
 
     fc = ctx->flow_control;
-
-    /* 容量が 0 の受信側は占有量を数えないため、減算と解除の判定を行わない。容量は開始後は不変である。 */
-    if (fc->capacity == 0U)
-    {
-        return;
-    }
 
     /* N:1 モードでは、ピアの宛先を参照して送出するため、peers_mutex、fc->mutex の順に取得する。 */
     if (ctx->is_multi_peer)
@@ -750,12 +859,28 @@ void potr_internal_flow_control_release(potr_context *ctx, potr_peer_id peer_id,
 
         if (account->occupancy < fc->resume_size)
         {
-            if (account->requesting != 0)
+            if (account->capacity_requesting != 0)
             {
-                /* 解除は、下回ったことを検出した時点で、新しい送出上限を載せて即時に 1 回送出する。 */
-                account->requesting = 0;
+                account->capacity_requesting = 0;
 
-                if (is_turn_mode(ctx, fc))
+                /*
+                 * 解除は、下回ったことを検出した時点で、新しい送出上限を載せて即時に 1 回送出する。
+                 * 通信記録による要求が残っている場合は、解除ではなく、残る理由だけの要求を送出する。
+                 */
+                if (is_requesting(fc, account))
+                {
+                    cplat_monotonic_time now_value;
+                    potr_internal_optional_monotonic_time now = potr_internal_optional_monotonic_time_none();
+
+                    /* 時刻は要求の再送の予定にだけ使い、失敗時は未設定にして次の周期処理で再送する。 */
+                    if (cplat_monotonic_time_now(&now_value) == CPLAT_OK)
+                    {
+                        potr_internal_optional_monotonic_time_set(&now, now_value);
+                    }
+
+                    send_request(ctx, fc, account, now);
+                }
+                else if (is_turn_mode(ctx, fc))
                 {
                     cplat_monotonic_time now = {0, 0};
                     int has_now = cplat_monotonic_time_now(&now) == CPLAT_OK;
@@ -772,13 +897,22 @@ void potr_internal_flow_control_release(potr_context *ctx, potr_peer_id peer_id,
                 }
 
                 POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
-                           "flow_control[service_id=%" PRId64 "]: peer=%" PRIu64 " resumed (occupancy=%" PRIu64 ")",
-                           ctx->service.service_id, peer_id, account->occupancy);
+                           "flow_control[service_id=%" PRId64 "]: peer=%" PRIu64 " resumed (occupancy=%" PRIu64
+                           " remaining_reasons=0x%02x)",
+                           ctx->service.service_id, peer_id, account->occupancy,
+                           (unsigned)request_reasons(fc, account));
             }
 
             if (account->refused != 0)
             {
                 account->refused = 0;
+
+                /* 受信を再開しない間は、通信記録による要求を送っていない。次の周期処理で、待たずに要求する。 */
+                if (fc->trace_requesting != 0)
+                {
+                    potr_internal_optional_monotonic_time_clear(&account->next_request_at);
+                }
+
                 POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
                            "flow_control[service_id=%" PRId64 "]: peer=%" PRIu64 " accepts reception again",
                            ctx->service.service_id, peer_id);
@@ -825,6 +959,8 @@ void potr_internal_flow_control_tick(potr_context *ctx, cplat_monotonic_time now
     }
 
     cplat_local_lock_lock(fc->mutex, cplat_timespan_infinity());
+    refresh_reply(ctx, fc);
+    sync_trace_request_locked(ctx, fc, now);
 
     if (ctx->is_multi_peer)
     {
@@ -898,7 +1034,7 @@ void potr_internal_flow_control_tick(potr_context *ctx, cplat_monotonic_time now
                 for (account = fc->accounts; account != NULL; account = account->next)
                 {
                     if (account->sending_active != 0 && account->notified != 0 && account->has_next_seq != 0 &&
-                        account->refused == 0 && account->requesting == 0 && !account_has_grant(account) &&
+                        account->refused == 0 && !is_requesting(fc, account) && !account_has_grant(account) &&
                         below_resume(fc, account))
                     {
                         notify_state(ctx, fc, account, POTR_FLOW_CONTROL_STATE_RESUME);
@@ -909,8 +1045,6 @@ void potr_internal_flow_control_tick(potr_context *ctx, cplat_monotonic_time now
     }
     else
     {
-        refresh_reply(ctx, fc);
-
         /*
          * multicast と broadcast の受信者は、監視対象の一覧を有効期限の間受け取らなかった場合、監視対象でなくなったものとして扱う。
          * 送信者の停止と一覧の喪失が続いた場合に、送出上限を送り続けないためである。
@@ -2563,6 +2697,84 @@ static int is_unlimited_mode(const struct potr_internal_flow_control *fc)
     return fc->capacity == 0U && fc->receive_buffer_used == 0;
 }
 
+/* 受信側の資源を確保する。すべての項目を 0 とし、排他だけを作る。確保できない場合は NULL を返す。 */
+static struct potr_internal_flow_control *create_resource(void)
+{
+    struct potr_internal_flow_control *fc =
+        (struct potr_internal_flow_control *)cplat_calloc(1U, sizeof(struct potr_internal_flow_control));
+
+    if (fc != NULL && cplat_local_lock_create(&fc->mutex) != CPLAT_OK)
+    {
+        cplat_free(fc);
+        fc = NULL;
+    }
+
+    return fc;
+}
+
+/* 受信側の資源と、相手の記録をすべて解放する。 */
+static void free_resource(struct potr_internal_flow_control *fc)
+{
+    flow_account *account = fc->accounts;
+
+    while (account != NULL)
+    {
+        flow_account *next = account->next;
+
+        cplat_free(account);
+        account = next;
+    }
+
+    cplat_local_lock_dispose(fc->mutex);
+    cplat_free(fc);
+}
+
+/*
+ * 通信記録による要求のためだけに使う資源を確保する。トレースのスレッドが、記録を始める前に呼ぶ。
+ * セッション コンテキストを参照しない。項目は、資源を受け取った受信スレッドが設定する。
+ */
+static void *create_trace_resource(void)
+{
+    return create_resource();
+}
+
+/* 受信スレッドが受け取らなかった資源を解放する。トレースのスレッドが、記録を止めるときに呼ぶ。 */
+static void destroy_trace_resource(void *resource)
+{
+    if (resource != NULL)
+    {
+        free_resource((struct potr_internal_flow_control *)resource);
+    }
+}
+
+/*
+ * 相手への抑制の要求の理由 (POTR_FLOW_CONTROL_REASON_*) を返す。要求中でない場合は 0 を返す。
+ * 通信記録を理由とする要求は、すべての相手へ送る。ただし、容量の超過で切断し、要求をやめた相手は除く。
+ * fc->mutex を保持して呼ぶ。
+ */
+static uint8_t request_reasons(const struct potr_internal_flow_control *fc, const flow_account *account)
+{
+    uint8_t reasons = 0U;
+
+    if (account->capacity_requesting != 0)
+    {
+        reasons = (uint8_t)(reasons | POTR_FLOW_CONTROL_REASON_CAPACITY);
+    }
+
+    if (fc->trace_requesting != 0 && (account->refused == 0 || account->capacity_requesting != 0))
+    {
+        reasons = (uint8_t)(reasons | POTR_FLOW_CONTROL_REASON_TRACE);
+    }
+
+    return reasons;
+}
+
+/* 抑制を要求中か (理由が 1 つでもあるか) を返す。fc->mutex を保持して呼ぶ。 */
+static int is_requesting(const struct potr_internal_flow_control *fc, const flow_account *account)
+{
+    return request_reasons(fc, account) != 0U;
+}
+
 /* 送信中のピア数から外す。fc->mutex を保持して呼ぶ。 */
 static void clear_sending_active(struct potr_internal_flow_control *fc, flow_account *account)
 {
@@ -2682,14 +2894,14 @@ static void refresh_reply(const potr_context *ctx, struct potr_internal_flow_con
 }
 
 /*
- * フロー制御パケット (状態と送出上限) を相手へ送出する。fc->mutex を保持して呼ぶ。
+ * フロー制御パケット (状態、送出上限、理由) を相手へ送出する。fc->mutex を保持して呼ぶ。
  * N:1 モードでは、呼び出し元が peers_mutex も保持していること。
  * いずれかの経路へ送出できた場合は 1、どの経路へも送出できなかった場合は 0 を返す。
  * 送出の失敗は呼び出し元が記録だけに使う。要求は再送周期ごとに再送し、送出上限は次の契機で送出し直し、
  * 解除は送信側の要求の有効期限で補うためである。
  */
 static int send_state(potr_context *ctx, struct potr_internal_flow_control *fc, const flow_account *account,
-                      potr_flow_control_state state, uint32_t send_limit)
+                      potr_flow_control_state state, uint32_t send_limit, uint8_t reasons)
 {
     potr_packet packet;
     potr_internal_packet_session_hdr shdr = {0};
@@ -2697,7 +2909,6 @@ static int send_state(potr_context *ctx, struct potr_internal_flow_control *fc, 
     uint8_t wire[FLOW_CONTROL_WIRE_SIZE];
     potr_internal_tx_session *session = &ctx->tx_session;
     const cplat_ipv4_endpoint *dest = fc->reply;
-    uint8_t reasons = 0U;
     int sent_any = 0;
     int i;
 
@@ -2719,12 +2930,6 @@ static int send_state(potr_context *ctx, struct potr_internal_flow_control *fc, 
         session_ts_to_hdr(&peer->session_ts, &shdr.session_tv_sec, &shdr.session_tv_nsec);
         session = &peer->tx_session;
         dest = peer->dest_addr;
-    }
-
-    /* 抑制を要求する理由は、通知キューの占有量 (容量) だけである。解除と上限なしは、理由を持たない。 */
-    if (state == POTR_FLOW_CONTROL_STATE_SUPPRESS)
-    {
-        reasons = (uint8_t)POTR_FLOW_CONTROL_REASON_CAPACITY;
     }
 
     if (potr_internal_packet_build_flow_control(&packet, &shdr, payload, state, send_limit, reasons) != POTR_OK)
@@ -3122,10 +3327,10 @@ static void record_notified(struct potr_internal_flow_control *fc, flow_account 
     }
 }
 
-/* 現在の状態の値を返す。要求中なら抑制の要求、それ以外は解除とする。 */
-static potr_flow_control_state current_state(const flow_account *account)
+/* 現在の状態の値を返す。要求中なら抑制の要求、それ以外は解除とする。fc->mutex を保持して呼ぶ。 */
+static potr_flow_control_state current_state(const struct potr_internal_flow_control *fc, const flow_account *account)
 {
-    if (account->requesting != 0)
+    if (is_requesting(fc, account))
     {
         return POTR_FLOW_CONTROL_STATE_SUPPRESS;
     }
@@ -3221,7 +3426,7 @@ static int dispatch_turn_grants(potr_context *ctx, struct potr_internal_flow_con
             remaining = account_effective_remaining_grant(ctx, account, now, has_now);
 
             if (account->sending_active == 0 || account->has_next_seq == 0 || account->refused != 0 ||
-                account->requesting != 0 || remaining > (uint32_t)POTR_FLOW_TURN_REFILL_CANDIDATE_REMAINING ||
+                is_requesting(fc, account) || remaining > (uint32_t)POTR_FLOW_TURN_REFILL_CANDIDATE_REMAINING ||
                 account->last_try_epoch == fc->grant_try_epoch || turn_grant_allowance(fc, account) <= remaining)
             {
                 continue;
@@ -3256,9 +3461,11 @@ static int dispatch_turn_grants(potr_context *ctx, struct potr_internal_flow_con
             continue;
         }
 
-        if (send_state(ctx, fc, best, current_state(best), send_limit) != 0)
+        /* 許可を渡すのは要求中でないピアだけのため、状態は解除、理由はなしになる。 */
+        if (send_state(ctx, fc, best, POTR_FLOW_CONTROL_STATE_RESUME, send_limit, 0U) != 0)
         {
             record_notified(fc, best, send_limit);
+            best->resume_pending = 0;
             used += (uint64_t)grant;
 
             if (target_peer_id != POTR_PEER_NA && best->peer_id == target_peer_id)
@@ -3300,7 +3507,20 @@ static int below_resume(const struct potr_internal_flow_control *fc, const flow_
 }
 
 /*
+ * 通信記録による要求と解除に、送出上限を載せられるかを返す。
+ * 送出上限を使わない受信側と、次に受信する通番がまだ分からない相手では、載せる送出上限がない。
+ * fc->mutex を保持して呼ぶ。
+ */
+static int has_send_limit(const struct potr_internal_flow_control *fc, const flow_account *account)
+{
+    return !is_unlimited_mode(fc) && account->has_next_seq != 0;
+}
+
+/*
  * 状態と送出上限 (次に受信する通番 + 許可数) を送出する。fc->mutex を保持して呼ぶ (N:1 モードでは peers_mutex も)。
+ * 抑制の要求には、その時点の理由を載せる。通信記録の理由は、送出上限の計算に関与しない。
+ * 理由が通信記録だけで、載せる送出上限がない場合は、送出上限を運ばない要求を送出する。
+ * 容量の理由がある場合は、次に受信する通番が分からなくても送出上限を載せる (容量を使う受信側は必ず送出上限を使うため)。
  * 送出できた場合は、知らせた範囲を記録する。送出できなかった場合は記録を変えず、次の契機で送出し直す。
  * multicast と broadcast の受信者で監視対象でない間は、抑制の要求と解除にも送出上限を載せるが、
  * 送信者はその送出上限を使わないため、知らせたものとして記録しない。
@@ -3308,12 +3528,58 @@ static int below_resume(const struct potr_internal_flow_control *fc, const flow_
 static void notify_state(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account,
                          potr_flow_control_state state)
 {
-    uint32_t send_limit = account->next_seq + send_allowance(ctx, fc, account);
+    uint8_t reasons = 0U;
+    uint32_t send_limit;
 
-    if (send_state(ctx, fc, account, state, send_limit) != 0 && may_notify_limit(fc))
+    if (state == POTR_FLOW_CONTROL_STATE_SUPPRESS)
+    {
+        reasons = request_reasons(fc, account);
+
+        if (flow_request_is_trace_only(reasons) && !has_send_limit(fc, account))
+        {
+            notify_without_limit(ctx, fc, account, state, reasons);
+            return;
+        }
+    }
+
+    send_limit = account->next_seq + send_allowance(ctx, fc, account);
+
+    if (send_state(ctx, fc, account, state, send_limit, reasons) != 0 && may_notify_limit(fc))
     {
         record_notified(fc, account, send_limit);
     }
+}
+
+/*
+ * 送出上限を運ばない要求または解除を送出する。送出上限の欄は 0 とし、知らせた範囲を記録しない。
+ * 送出の失敗は、要求の再送と、送信側の要求の有効期限で補うため、結果は使わない。
+ * fc->mutex を保持して呼ぶ (N:1 モードでは peers_mutex も)。
+ */
+static void notify_without_limit(potr_context *ctx, struct potr_internal_flow_control *fc, const flow_account *account,
+                                 potr_flow_control_state state, uint8_t reasons)
+{
+    (void)send_state(ctx, fc, account, state, 0U, (uint8_t)(reasons | POTR_FLOW_CONTROL_REASON_NO_SEND_LIMIT));
+}
+
+/*
+ * 相手を採用した後の最初の通知として、その時点の状態と送出上限を送出する。
+ * 通信記録による要求を始めた後に採用した相手では、この送出を最初の要求とし、再送の予定を設定する。
+ * fc->mutex を保持して呼ぶ (N:1 モードでは peers_mutex も)。
+ */
+static void notify_current(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account)
+{
+    if (is_requesting(fc, account) && !potr_internal_optional_monotonic_time_is_set(&account->next_request_at))
+    {
+        cplat_monotonic_time now;
+
+        /* 時刻を取得できない場合は未設定のままとし、次の周期処理で再送する。 */
+        if (cplat_monotonic_time_now(&now) == CPLAT_OK)
+        {
+            account->next_request_at = next_request_time(ctx, potr_internal_optional_monotonic_time_some(now));
+        }
+    }
+
+    notify_state(ctx, fc, account, current_state(fc, account));
 }
 
 /*
@@ -3323,7 +3589,7 @@ static void notify_state(potr_context *ctx, struct potr_internal_flow_control *f
  */
 static void notify_unlimited(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account)
 {
-    if (send_state(ctx, fc, account, POTR_FLOW_CONTROL_STATE_UNLIMITED, 0U) != 0)
+    if (send_state(ctx, fc, account, POTR_FLOW_CONTROL_STATE_UNLIMITED, 0U, 0U) != 0)
     {
         account->notified = 1;
         account->notified_base = account->next_seq;
@@ -3353,6 +3619,12 @@ static void adopt_session(potr_context *ctx, struct potr_internal_flow_control *
         account->max_packet_size = 0U;
         fc->monitored = 0;
         ctx->flow_monitored = 0;
+
+        /* 新しいセッションの相手は、通信記録による要求をまだ受けていない。次の周期処理で、待たずに要求する。 */
+        if (fc->trace_requesting != 0)
+        {
+            potr_internal_optional_monotonic_time_clear(&account->next_request_at);
+        }
     }
 
     account->session_id = session_id;
@@ -3398,13 +3670,155 @@ static potr_internal_optional_monotonic_time next_request_time(const potr_contex
     return potr_internal_optional_monotonic_time_some(next);
 }
 
-/* 要求なしから要求中へ遷移し、抑制の要求を送出する。fc->mutex を保持して呼ぶ (N:1 モードでは peers_mutex も)。 */
+/* 容量を理由とする要求を始め、抑制の要求を送出する。fc->mutex を保持して呼ぶ (N:1 モードでは peers_mutex も)。 */
 static void start_request(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account,
                           potr_internal_optional_monotonic_time now)
 {
-    account->requesting = 1;
+    account->capacity_requesting = 1;
+    send_request(ctx, fc, account, now);
+}
+
+/*
+ * その時点の理由の組で抑制の要求を送出し、次の再送を予定する。再送の周期は、理由によらず 1 系統とする。
+ * fc->mutex を保持して呼ぶ (N:1 モードでは peers_mutex も)。
+ */
+static void send_request(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account,
+                         potr_internal_optional_monotonic_time now)
+{
     account->next_request_at = next_request_time(ctx, now);
     notify_state(ctx, fc, account, POTR_FLOW_CONTROL_STATE_SUPPRESS);
+}
+
+/*
+ * 通信記録による抑制の開始と終わりを、すべての相手への要求へ反映する。変化がない場合は何もしない。
+ * トレースのスレッドは、相手へ送出しない。送出が詰まると、記録の書き出しも止まるためである。
+ * 受信スレッドから、fc->mutex を保持して呼ぶ (N:1 モードでは peers_mutex も)。
+ */
+static void sync_trace_request_locked(potr_context *ctx, struct potr_internal_flow_control *fc,
+                                      cplat_monotonic_time now)
+{
+    int suppressing = potr_internal_trace_recorder_is_suppressing(ctx->trace_recorder);
+
+    if (suppressing != 0 && fc->trace_requesting == 0)
+    {
+        request_trace_suppression(ctx, fc, now);
+    }
+    else if (suppressing == 0 && fc->trace_requesting != 0)
+    {
+        release_trace_suppression(ctx, fc, now);
+    }
+    else
+    {
+        /* 抑制の状態は変わっていない。要求の再送は、周期処理が行う。 */
+    }
+}
+
+/* 通信記録を理由とする要求を始め、すべての相手へ送出する。fc->mutex を保持して呼ぶ (N:1 モードでは peers_mutex も)。 */
+static void request_trace_suppression(potr_context *ctx, struct potr_internal_flow_control *fc,
+                                      cplat_monotonic_time now)
+{
+    flow_account *account;
+
+    fc->trace_requesting = 1;
+    POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
+               "flow_control[service_id=%" PRId64 "]: requested suppression because of unwritten trace records",
+               ctx->service.service_id);
+
+    if (!ctx->is_multi_peer)
+    {
+        if (is_requesting(fc, &fc->service))
+        {
+            send_request(ctx, fc, &fc->service, potr_internal_optional_monotonic_time_some(now));
+        }
+
+        return;
+    }
+
+    for (account = fc->accounts; account != NULL; account = account->next)
+    {
+        if (is_requesting(fc, account))
+        {
+            send_request(ctx, fc, account, potr_internal_optional_monotonic_time_some(now));
+        }
+    }
+}
+
+/*
+ * 通信記録を理由とする要求を取り消す。容量の理由が残る相手へは容量だけの要求を、ほかの相手へは解除を送出する。
+ * 順番の許可では、要求中のピアに許可を出していないため、解除の時点で許可を配り直す。
+ * fc->mutex を保持して呼ぶ (N:1 モードでは peers_mutex も)。
+ */
+static void release_trace_suppression(potr_context *ctx, struct potr_internal_flow_control *fc,
+                                      cplat_monotonic_time now)
+{
+    flow_account *account;
+
+    POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
+               "flow_control[service_id=%" PRId64 "]: resumed from suppression because of unwritten trace records",
+               ctx->service.service_id);
+
+    if (!ctx->is_multi_peer)
+    {
+        fc->service.resume_pending = is_requesting(fc, &fc->service);
+        fc->trace_requesting = 0;
+
+        if (is_requesting(fc, &fc->service))
+        {
+            send_request(ctx, fc, &fc->service, potr_internal_optional_monotonic_time_some(now));
+            fc->service.resume_pending = 0;
+        }
+
+        resume_after_trace(ctx, fc, &fc->service);
+        return;
+    }
+
+    for (account = fc->accounts; account != NULL; account = account->next)
+    {
+        account->resume_pending = is_requesting(fc, account);
+    }
+
+    fc->trace_requesting = 0;
+
+    for (account = fc->accounts; account != NULL; account = account->next)
+    {
+        if (account->resume_pending != 0 && is_requesting(fc, account))
+        {
+            send_request(ctx, fc, account, potr_internal_optional_monotonic_time_some(now));
+            account->resume_pending = 0;
+        }
+    }
+
+    /* 許可を渡せたピアには、許可を載せた解除を送出済みになる。 */
+    (void)dispatch_turn_grants(ctx, fc, POTR_PEER_NA, now, 1);
+
+    for (account = fc->accounts; account != NULL; account = account->next)
+    {
+        resume_after_trace(ctx, fc, account);
+    }
+}
+
+/*
+ * 通信記録による要求を取り消した相手へ、解除をまだ送出していなければ送出する。
+ * 載せる送出上限がない場合は、送出上限を運ばない解除とする。
+ * fc->mutex を保持して呼ぶ (N:1 モードでは peers_mutex も)。
+ */
+static void resume_after_trace(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account)
+{
+    if (account->resume_pending == 0)
+    {
+        return;
+    }
+
+    account->resume_pending = 0;
+
+    if (has_send_limit(fc, account))
+    {
+        notify_state(ctx, fc, account, POTR_FLOW_CONTROL_STATE_RESUME);
+    }
+    else
+    {
+        notify_without_limit(ctx, fc, account, POTR_FLOW_CONTROL_STATE_RESUME, 0U);
+    }
 }
 
 /*
@@ -3483,12 +3897,12 @@ static void tick_account(potr_context *ctx, struct potr_internal_flow_control *f
                          cplat_monotonic_time now)
 {
     int order = 0;
-    if (account->requesting != 0 &&
+
+    if (is_requesting(fc, account) &&
         (!potr_internal_optional_monotonic_time_is_set(&account->next_request_at) ||
          (cplat_monotonic_time_compare(&now, &account->next_request_at.value, &order) == CPLAT_OK && order >= 0)))
     {
-        account->next_request_at = next_request_time(ctx, potr_internal_optional_monotonic_time_some(now));
-        notify_state(ctx, fc, account, POTR_FLOW_CONTROL_STATE_SUPPRESS);
+        send_request(ctx, fc, account, potr_internal_optional_monotonic_time_some(now));
         return;
     }
 
@@ -3500,7 +3914,7 @@ static void tick_account(potr_context *ctx, struct potr_internal_flow_control *f
         }
         else
         {
-            notify_state(ctx, fc, account, current_state(account));
+            notify_state(ctx, fc, account, current_state(fc, account));
         }
     }
 }
@@ -3522,8 +3936,12 @@ static void on_monitor_list(potr_context *ctx, const potr_packet *pkt)
     size_t i;
     int included = 0;
 
-    /* その他の通信種別と、送信者が受信した一覧は破棄する。フロー制御パケットを送出しない受信者も使わない。 */
-    if (fc == NULL || fc->one_to_many_receiver == 0 || flow_control_monitor_decode(pkt, &count) != POTR_OK)
+    /*
+     * その他の通信種別と、送信者が受信した一覧は破棄する。送出上限を使わない受信者は、監視対象として知らせる
+     * 送出上限がないため、一覧を使わない (通信記録による要求のためだけに資源を持つ場合を含む)。
+     */
+    if (fc == NULL || fc->one_to_many_receiver == 0 || is_unlimited_mode(fc) ||
+        flow_control_monitor_decode(pkt, &count) != POTR_OK)
     {
         return;
     }
@@ -3585,7 +4003,7 @@ static void on_monitor_list(potr_context *ctx, const potr_packet *pkt)
          */
         if (account->has_next_seq != 0 && account->refused == 0)
         {
-            notify_state(ctx, fc, account, current_state(account));
+            notify_state(ctx, fc, account, current_state(fc, account));
         }
     }
     else if (fc->monitored != 0)
@@ -3672,7 +4090,7 @@ static void on_query(potr_context *ctx, struct potr_internal_peer_context *peer,
 
             if (granted_self == 0)
             {
-                notify_state(ctx, fc, account, current_state(account));
+                notify_state(ctx, fc, account, current_state(fc, account));
             }
         }
     }

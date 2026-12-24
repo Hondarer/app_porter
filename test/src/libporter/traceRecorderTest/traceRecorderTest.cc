@@ -81,11 +81,38 @@ struct logged
     int64_t level;
 };
 
+/* 相手への要求に使う資源の代わりです。確保と解放の回数を数えます。 */
+std::atomic<int64_t> resource_created{0};
+std::atomic<int64_t> resource_destroyed{0};
+std::atomic<int64_t> resource_fail{0};
+
+void *create_fake_resource(void)
+{
+    if (resource_fail.load() != 0)
+    {
+        return nullptr;
+    }
+
+    resource_created++;
+    return new int64_t(0);
+}
+
+void destroy_fake_resource(void *resource)
+{
+    resource_destroyed++;
+    delete static_cast<int64_t *>(resource);
+}
+
+const potr_internal_trace_request_resource_ops kFakeResourceOps = {create_fake_resource, destroy_fake_resource};
+
 class TraceRecorderTest : public Test
 {
   protected:
     void SetUp() override
     {
+        resource_created.store(0);
+        resource_destroyed.store(0);
+        resource_fail.store(0);
         const TestInfo *info = UnitTest::GetInstance()->current_test_info();
         root = std::filesystem::absolute(std::string("tmp_tr_") + info->name());
         std::filesystem::remove_all(root);
@@ -237,7 +264,7 @@ class TraceRecorderTest : public Test
 
     int create(potr_type type = POTR_TYPE_UNICAST)
     {
-        return potr_internal_trace_recorder_create(trace_path.c_str(), kServiceId, type, &recorder);
+        return potr_internal_trace_recorder_create(trace_path.c_str(), kServiceId, type, resource_ops, &recorder);
     }
 
     void close()
@@ -432,6 +459,7 @@ class TraceRecorderTest : public Test
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_internal_trace_recorder *recorder = nullptr;
+    const potr_internal_trace_request_resource_ops *resource_ops = nullptr;
     std::filesystem::path root;
     std::string trace_path;
     std::string out_dir;
@@ -475,16 +503,19 @@ TEST_F(TraceRecorderTest, InvalidArgumentAndNullRecorder)
 
     // Act
     // [手順] - trace_path に nullptr を指定して potr_internal_trace_recorder_create() を呼び出す。
-    int ret_null = potr_internal_trace_recorder_create(nullptr, kServiceId, POTR_TYPE_UNICAST, &out);
+    int ret_null = potr_internal_trace_recorder_create(nullptr, kServiceId, POTR_TYPE_UNICAST, nullptr, &out);
     potr_internal_trace_recorder *out_after_null = out;
     // [手順] - trace_path に空文字列を指定して potr_internal_trace_recorder_create() を呼び出す。
-    int ret_empty = potr_internal_trace_recorder_create("", kServiceId, POTR_TYPE_UNICAST, &out);
+    int ret_empty = potr_internal_trace_recorder_create("", kServiceId, POTR_TYPE_UNICAST, nullptr, &out);
     // [手順] - recorder_out に nullptr を指定して potr_internal_trace_recorder_create() を呼び出す。
-    int ret_null_out = potr_internal_trace_recorder_create(trace_path.c_str(), kServiceId, POTR_TYPE_UNICAST, nullptr);
+    int ret_null_out =
+        potr_internal_trace_recorder_create(trace_path.c_str(), kServiceId, POTR_TYPE_UNICAST, nullptr, nullptr);
     // [手順] - recorder に nullptr を指定して、記録、取得、確認、起床、閉じる操作の開始、閉じる操作の各関数を呼び出す。
     potr_internal_trace_recorder_record(nullptr, &rec);
     int capture_ret = potr_internal_trace_recorder_get_capture(nullptr, &value);
     int suppressing = potr_internal_trace_recorder_is_suppressing(nullptr);
+    int accepting = potr_internal_trace_recorder_is_recording(nullptr);
+    void *resource = potr_internal_trace_recorder_take_request_resource(nullptr);
     potr_internal_trace_recorder_poll(nullptr);
     potr_internal_trace_recorder_wake(nullptr);
     potr_internal_trace_recorder_begin_close(nullptr);
@@ -501,6 +532,8 @@ TEST_F(TraceRecorderTest, InvalidArgumentAndNullRecorder)
     EXPECT_EQ(0, capture_ret);     // [確認_正常系] - recorder が nullptr の場合に、設定の取得が 0 を返すこと。
     EXPECT_EQ(0, value.recording); // [確認_正常系] - recorder が nullptr の場合に、recording が 0 であること。
     EXPECT_EQ(0, suppressing);     // [確認_正常系] - recorder が nullptr の場合に、抑制の状態が 0 であること。
+    EXPECT_EQ(0, accepting);       // [確認_正常系] - recorder が nullptr の場合に、受付の状態が 0 であること。
+    EXPECT_EQ(nullptr, resource);  // [確認_正常系] - recorder が nullptr の場合に、受け取る資源がないこと。
 }
 
 // 専用ファイルがない場合に、記録せず、記録ファイルを作成せず、診断出力にも残さないことを確認する。
@@ -671,6 +704,87 @@ TEST_F(TraceRecorderTest, FileCreationFailure_DoesNotStartRecording)
     EXPECT_EQ(0U, files_in(out_dir).size()); // [確認_異常系] - 保存先に記録ファイルがないこと。
     // [確認_異常系] - 記録を始めない理由を ERROR で診断出力に残していること。
     EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_ERROR, "recording is not started; cannot create a trace file"));
+}
+
+// 相手への要求に使う資源を確保できない場合に、記録を始めず、理由を診断出力に残すことを確認する。
+// potr-req: id=POTR-TRACE-FUNC-051; uuid=4c230d77-e677-48e1-83a3-6865a0122668
+TEST_F(TraceRecorderTest, RequestResource_AllocationFailureDoesNotStartRecording)
+{
+    // Arrange
+    write_config(out_dir); // [状態] - 記録を有効にする専用ファイルを作成する。
+    resource_ops = &kFakeResourceOps;
+    resource_fail.store(1); // [状態] - 相手への要求に使う資源の確保を失敗させる。
+
+    // Pre-Assert
+
+    // Act
+    int ret = create(); // [手順] - potr_internal_trace_recorder_create() を呼び出す。
+    bool recording_now = recording();
+    int accepting = potr_internal_trace_recorder_is_recording(recorder);
+    void *resource = potr_internal_trace_recorder_take_request_resource(recorder);
+    record(1U, 10U); // [手順] - 記録を 1 件渡す。
+    close();
+
+    // Assert
+    EXPECT_EQ(POTR_OK, ret);      // [確認_正常系] - 戻り値が POTR_OK であること (サービスを開くことは成功させる)。
+    EXPECT_FALSE(recording_now);  // [確認_異常系] - 記録を受け付けていないこと。
+    EXPECT_EQ(0, accepting);      // [確認_異常系] - 受付の状態が 0 であること。
+    EXPECT_EQ(nullptr, resource); // [確認_異常系] - 受け取る資源がないこと。
+    EXPECT_EQ(0U, files_in(out_dir).size()); // [確認_異常系] - 保存先に記録ファイルがないこと。
+    // [確認_異常系] - 記録を始めない理由を ERROR で診断出力に残していること。
+    EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_ERROR, "recording is not started; cannot allocate the resource"));
+}
+
+// 相手への要求に使う資源を、記録を始めるたびに用意して 1 回だけ渡し、受け取られなかった資源は記録を止めるときに解放することを確認する。
+// potr-req: id=POTR-TRACE-FUNC-050; uuid=0bbe8429-bcee-4fdd-a9db-a3a9bdf32b7d
+TEST_F(TraceRecorderTest, RequestResource_OfferedPerRecordingAndReleasedWhenUntaken)
+{
+    // Arrange
+    write_config(out_dir); // [状態] - 記録を有効にする専用ファイルを作成する。
+    resource_ops = &kFakeResourceOps;
+    // [状態] - 資源を用意する構成で recorder を作成し、記録を始める。
+    // [状態確認] - potr_internal_trace_recorder_create() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, create());
+
+    // Pre-Assert
+    ASSERT_EQ(1, resource_created.load()); // [Pre-Assert確認_正常系] - 記録を始める前に、資源を 1 個確保していること。
+
+    // Act
+    void *first = potr_internal_trace_recorder_take_request_resource(recorder);
+    void *second = potr_internal_trace_recorder_take_request_resource(recorder); // [手順] - 資源を 2 回受け取る。
+    write_config(out_dir, "", false); // [手順] - 記録を無効にし、受付が止まるまで待つ。
+    advance(1000);
+    bool stopped = wait_until([this] { return count_logs(CPLAT_TRACE_LEVEL_INFO, "recording stopped") == 1; });
+    int64_t destroyed_after_taken = resource_destroyed.load();
+    write_config(out_dir); // [手順] - 記録を有効に戻し、受付が始まるまで待つ。
+    advance(1000);
+    bool restarted = wait_until([this] { return recording(); });
+    int64_t created_after_restart = resource_created.load();
+    write_config(out_dir, "", false); // [手順] - 資源を受け取らないまま、記録を無効にする。
+    advance(1000);
+    bool stopped_again = wait_until([this] { return count_logs(CPLAT_TRACE_LEVEL_INFO, "recording stopped") == 2; });
+    int64_t destroyed_after_untaken = resource_destroyed.load();
+    void *after_stop = potr_internal_trace_recorder_take_request_resource(recorder);
+    write_config(out_dir); // [手順] - 記録を有効に戻し、資源を受け取らないまま recorder を閉じる。
+    advance(1000);
+    bool started_last = wait_until([this] { return recording(); });
+    close();
+
+    // Assert
+    ASSERT_NE(nullptr, first);             // [確認_正常系] - 用意した資源を受け取れること。
+    EXPECT_EQ(nullptr, second);            // [確認_正常系] - 受け取った後は、資源がないこと。
+    EXPECT_TRUE(stopped);                  // [確認_正常系] - 記録が止まること。
+    EXPECT_EQ(0, destroyed_after_taken);   // [確認_正常系] - 受け取られた資源を、recorder が解放しないこと。
+    EXPECT_TRUE(restarted);                // [確認_正常系] - 記録が再び始まること。
+    EXPECT_EQ(2, created_after_restart);   // [確認_正常系] - 再び始めるときに、新しい資源を用意すること。
+    EXPECT_TRUE(stopped_again);            // [確認_正常系] - 記録が再び止まること。
+    EXPECT_EQ(1, destroyed_after_untaken); // [確認_正常系] - 受け取られなかった資源を、記録を止めるときに解放すること。
+    EXPECT_EQ(nullptr, after_stop);        // [確認_正常系] - 記録が止まった後は、資源がないこと。
+    EXPECT_TRUE(started_last);             // [確認_正常系] - 3 回目の記録が始まること。
+    EXPECT_EQ(3, resource_created.load()); // [確認_正常系] - 3 回目の記録でも資源を用意すること。
+    EXPECT_EQ(2, resource_destroyed.load()); // [確認_正常系] - 受け取られなかった資源を、閉じるときに解放すること。
+    // Cleanup
+    destroy_fake_resource(first);
 }
 
 // 専用ファイルを、サービスを開くときに読み、以後は単調時計で 1 秒ごとに確かめることを確認する。
@@ -1039,10 +1153,12 @@ TEST_F(TraceRecorderTest, Stall_HaltsAcceptanceThenFlushesAfterWriteReturns)
     frozen_ns.fetch_add(999 * kNanosecondsPerMillisecond); // [手順] - 単調時計を 999 [ms] 進める。
     potr_internal_trace_recorder_poll(recorder);           // [手順] - potr_internal_trace_recorder_poll() を呼び出す。
     int suppressing_at_999 = potr_internal_trace_recorder_is_suppressing(recorder);
+    int accepting_at_999 = potr_internal_trace_recorder_is_recording(recorder);
     int warnings_at_999 = count_logs(CPLAT_TRACE_LEVEL_WARNING, "no progress");
     frozen_ns.fetch_add(1 * kNanosecondsPerMillisecond); // [手順] - 単調時計をさらに 1 [ms] 進める。
     potr_internal_trace_recorder_poll(recorder);         // [手順] - potr_internal_trace_recorder_poll() を呼び出す。
     int suppressing_at_1000 = potr_internal_trace_recorder_is_suppressing(recorder);
+    int accepting_at_1000 = potr_internal_trace_recorder_is_recording(recorder);
     int warnings_at_1000 = count_logs(CPLAT_TRACE_LEVEL_WARNING, "no progress");
     record(16U, 10U); // [手順] - 受付を止めた後に、記録を 2 件渡す。
     record(17U, 10U);
@@ -1056,6 +1172,8 @@ TEST_F(TraceRecorderTest, Stall_HaltsAcceptanceThenFlushesAfterWriteReturns)
 
     // Assert
     EXPECT_EQ(1, suppressing_at_999);    // [確認_正常系] - 999 [ms] では、抑制を続けていること。
+    EXPECT_EQ(1, accepting_at_999);      // [確認_正常系] - 999 [ms] では、記録を受け付けていること。
+    EXPECT_EQ(0, accepting_at_1000);     // [確認_正常系] - 1000 [ms] で、記録の受付が止まること。
     EXPECT_EQ(0, warnings_at_999);       // [確認_正常系] - 999 [ms] では、停滞を診断出力に残していないこと。
     EXPECT_EQ(0, suppressing_at_1000);   // [確認_正常系] - 1000 [ms] で、抑制を解除すること (書き込みは止まったまま)。
     EXPECT_EQ(1, warnings_at_1000);      // [確認_正常系] - 1000 [ms] で、停滞を WARNING で診断出力に残すこと。

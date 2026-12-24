@@ -236,6 +236,74 @@ TEST_F(potrRecvThreadTcpDataTest, flow_control_is_recorded_once_and_passed_to_ha
 }
 // [サブ手順参照 名前=potrRecvThreadTcpDataTest.TearDown]
 
+// TCP で、フレームを 1 個処理するたびに記録による抑制の変化を相手への要求へ反映し、抑制中は待ち時間を 10 [ms] に抑え、時間切れでも停滞を確かめることの確認
+// potr-req: id=POTR-TRACE-QUAL-002; uuid=2dcaf726-de2b-4d39-b02d-60269cd4d98c
+TEST_F(potrRecvThreadTcpDataTest, trace_request_is_synced_after_each_frame)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrRecvThreadTcpDataTest.SetUp]
+    const uint8_t payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {
+        static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_RESUME), 0U, 0U, 0U, 1U, 0U};
+    potr_packet pkt = {};
+    std::vector<int64_t> waits;
+    std::vector<std::string> order;
+    pkt.flags = POTR_FLAG_FLOW_CONTROL;
+    pkt.payload = payload;
+    pkt.payload_size = static_cast<uint16_t>(POTR_FLOW_CONTROL_PAYLOAD_SIZE);
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+    ctx.flow_control = reinterpret_cast<struct potr_internal_flow_control *>(&ctx);
+    ctx.flow_control_config.request_interval = cplat_timespan{0, 200000000};
+    // [状態] - 通信記録とフロー制御を使う受信側で、解除のパケットを先読み済みとする。
+    // [状態] - potr_internal_packet_parse() から、pkt を設定して POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
+        .WillByDefault(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
+    // [状態] - 記録による抑制中とする。
+    ON_CALL(mock_porter, potr_internal_trace_recorder_is_suppressing(ctx.trace_recorder)).WillByDefault(Return(1));
+    // [状態] - cplat_socket_watch_wait_readable_multi() から、待ち時間を記録し、1 回目は CPLAT_ERR_TIMEOUT、2 回目は ready[0] に 1 を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, _, _, _, _))
+        .WillByDefault(
+            [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan timeout,
+                unsigned char *ready, cplat_error *)
+            {
+                waits.push_back(timeout.tv_sec * INT64_C(1000) + timeout.tv_nsec / INT64_C(1000000));
+                order.push_back("wait");
+                ready[0] = 1U;
+                if (waits.size() == 1U)
+                {
+                    return CPLAT_ERR_TIMEOUT;
+                }
+                return CPLAT_OK;
+            });
+    // [状態] - パケットの処理、停滞の確認、相手への要求の呼び出しの順を記録する。
+    ON_CALL(mock_porter, potr_internal_flow_control_on_packet(&ctx, _, _))
+        .WillByDefault([&order](potr_context *, potr_internal_peer_context *, const potr_packet *)
+                       { order.push_back("packet"); });
+    // [状態] - potr_internal_trace_recorder_poll() の呼び出しを、"poll" として記録する。
+    ON_CALL(mock_porter, potr_internal_trace_recorder_poll(ctx.trace_recorder))
+        .WillByDefault([&order](potr_internal_trace_recorder *) { order.push_back("poll"); });
+    // [状態] - potr_internal_flow_control_sync_trace() の呼び出しを、"sync" として記録する。
+    ON_CALL(mock_porter, potr_internal_flow_control_sync_trace(&ctx))
+        .WillByDefault([&order](potr_context *) { order.push_back("sync"); });
+    // [状態] - potr_internal_flow_control_tick() の呼び出しを、"tick" として記録する。
+    ON_CALL(mock_porter, potr_internal_flow_control_tick(&ctx, _))
+        .WillByDefault([&order](potr_context *, cplat_monotonic_time) { order.push_back("tick"); });
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 受信処理を準備する。
+    // [状態確認] - potr_internal_tcp_recv_thread_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_tcp_recv_thread_start(&ctx, 0));
+    ASSERT_NE(nullptr, entry); // [状態確認] - スレッド本体を捕捉できたこと。
+    entry(entry_arg);          // [手順] - 受信ループを同じスレッドで同期実行する。
+
+    // Assert
+    // [確認_正常系] - パケットを処理した直後と、待ちの時間切れの両方で、停滞を確かめてから相手への要求へ反映すること。
+    EXPECT_EQ((std::vector<std::string>{"packet", "poll", "sync", "wait", "poll", "tick", "wait"}), order);
+    EXPECT_EQ((std::vector<int64_t>{10, 10}), waits); // [確認_正常系] - 抑制中の待ち時間が 10 [ms] であること。
+}
+// [サブ手順参照 名前=potrRecvThreadTcpDataTest.TearDown]
+
 // 1:1 TCP で即時 FIN を受理して FIN_ACK を送信した後、受信ループを終了することの確認
 // [サブ手順参照 名前=potrRecvThreadTcpDataTest.SetUp]
 TEST_F(potrRecvThreadTcpDataTest, fin_fire_stops_tcp_recv_loop)

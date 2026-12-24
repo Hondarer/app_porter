@@ -20,6 +20,7 @@
 #include <porter/potr_context.h>
 #include <porter/potr_flow_control.h>
 #include <porter/protocol/packet.h>
+#include <porter/trace/trace_recorder.h>
 #include <cplat/net/byteorder.h>
 #include <cstring>
 #include <cstdlib>
@@ -71,7 +72,8 @@ struct SentRecord
     potr_peer_id peer_id;
     uint32_t send_limit;
     uint8_t state;
-    uint8_t _pad[3];
+    uint8_t reasons;
+    uint8_t _pad[2];
 };
 } // namespace
 
@@ -141,7 +143,7 @@ class potrFlowControlN1WidthTest : public Test
         ON_CALL(mock_porter, potr_internal_packet_build_flow_control(_, _, _, _, _, _))
             .WillByDefault(
                 [this](potr_packet *packet, const potr_internal_packet_session_hdr *shdr, uint8_t *payload,
-                       uint8_t state, uint32_t send_limit, uint8_t)
+                       uint8_t state, uint32_t send_limit, uint8_t reasons)
                 {
                     potr_peer_id target = POTR_PEER_NA;
                     auto it = session_to_peer.find(shdr->session_id);
@@ -149,7 +151,7 @@ class potrFlowControlN1WidthTest : public Test
                     {
                         target = it->second;
                     }
-                    records.push_back(SentRecord{target, send_limit, state, {0U, 0U, 0U}});
+                    records.push_back(SentRecord{target, send_limit, state, reasons, {0U, 0U}});
                     memset(payload, 0, POTR_FLOW_CONTROL_PAYLOAD_SIZE);
                     payload[0] = state;
                     memset(packet, 0, POTR_PACKET_HEADER_SIZE);
@@ -232,8 +234,8 @@ class potrFlowControlN1WidthTest : public Test
     void received(potr_peer_id peer_id, uint32_t next_seq, int data_packet = 1)
     {
         (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
-        potr_internal_flow_control_on_received(&ctx, peer_id, kPeerSessionBase + (uint32_t)peer_id, &sender_ts, next_seq,
-                                               data_packet, 0U);
+        potr_internal_flow_control_on_received(&ctx, peer_id, kPeerSessionBase + (uint32_t)peer_id, &sender_ts,
+                                               next_seq, data_packet, 0U);
         cplat_local_lock_unlock(ctx.peers_mutex);
     }
 
@@ -1201,5 +1203,126 @@ TEST_F(potrFlowControlN1WidthTest, width_uses_largest_peer_limit_and_occupancy_u
     {
         cplat_local_lock_dispose(peer.send_window_mutex);
     }
+}
+// [サブ手順参照 名前=potrFlowControlN1WidthTest.TearDown]
+
+// 記録を理由とする要求を全ピアへ送り、要求中のピアには順番の許可を出さず、解けた時点で許可を配り直して全ピアへ 1 回ずつ解除を送ることの確認
+// potr-req: id=POTR-TRACE-FUNC-054; uuid=b943c656-4fa5-4233-b3a3-76960beb38f1
+TEST_F(potrFlowControlN1WidthTest, trace_request_reaches_every_peer_and_grants_restart_on_release)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrFlowControlN1WidthTest.SetUp]
+    int suppressing = 0;
+    buffer_size = kPacketEstimateSize * 8U; // 全体の幅 8 -> 同時枠数 = 8 ÷ 4 = 2
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&suppressing);
+    ON_CALL(mock_porter, potr_internal_trace_recorder_is_suppressing(ctx.trace_recorder))
+        .WillByDefault([&suppressing](const potr_internal_trace_recorder *)
+                       { return suppressing; }); // [状態] - 記録による抑制の状態を suppressing で制御する。
+    for (potr_peer_id id = 1U; id <= 4U; id++)
+    {
+        add_peer(id);
+    }
+    // [状態確認] - start の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    received(1U, 10U, 1);
+    received(2U, 20U, 1);
+    received(3U, 30U, 1);
+    received(4U, 40U, 1);
+    clear_records();
+    // [状態] - 順番の許可で、ピア 1 が送出上限 18、ピア 2 が 24 の許可を持ち、ピア 3 と 4 が許可を待つ状態にする。
+    // Pre-Assert
+    // Act
+    suppressing = 1;
+    now_at = flow_test_monotonic_from_ms(1010U);
+    potr_internal_flow_control_tick(&ctx, now_at);
+    std::vector<SentRecord> requests = records; // [手順] - 記録による抑制が始まった後に、周期処理を行う。
+    clear_records();
+    received(1U, 18U, 1);
+    size_t count_while_requesting = records.size(); // [手順] - 要求中に、ピア 1 が許可を使い終える。
+    clear_records();
+    suppressing = 0;
+    now_at = flow_test_monotonic_from_ms(1020U);
+    potr_internal_flow_control_tick(&ctx, now_at); // [手順] - 記録による抑制が解けた後に、周期処理を行う。
+    // Assert
+    const uint32_t request_limits[4] = {18U, 24U, 30U, 40U};
+    const potr_peer_id resume_peers[4] = {3U, 1U, 2U, 4U};
+    const uint32_t resume_limits[4] = {34U, 18U, 24U, 40U};
+    ASSERT_EQ(4U, requests.size()); // [確認_正常系] - 全 4 ピアへ要求を 1 回ずつ送ること。
+    for (size_t i = 0U; i < 4U; i++)
+    {
+        SCOPED_TRACE(i);
+        EXPECT_EQ((potr_peer_id)(i + 1U), requests[i].peer_id); // [確認_正常系] - 管理表の順に送ること。(確認 4 回)
+        EXPECT_EQ(kSuppress, requests[i].state);                // [確認_正常系] - 抑制の要求であること。(確認 4 回)
+        // [確認_正常系] - 理由が通信記録だけであること。(確認 4 回)
+        EXPECT_EQ((uint8_t)POTR_FLOW_CONTROL_REASON_TRACE, requests[i].reasons);
+        // [確認_正常系] - 許可の残りから求めた送出上限を載せること。(確認 4 回)
+        EXPECT_EQ(request_limits[i], requests[i].send_limit);
+    }
+    // [確認_正常系] - 要求中は、許可の枠が空いても、待っているピアへ許可を出さないこと。
+    EXPECT_EQ(0U, count_while_requesting);
+    ASSERT_EQ(4U, records.size()); // [確認_正常系] - 全 4 ピアへ解除を 1 回ずつ送ること。
+    for (size_t i = 0U; i < 4U; i++)
+    {
+        SCOPED_TRACE(i);
+        // [確認_正常系] - 許可を受け取るピア 3 を先に、残りを管理表の順に送ること。(確認 4 回)
+        EXPECT_EQ(resume_peers[i], records[i].peer_id);
+        EXPECT_EQ(kResume, records[i].state); // [確認_正常系] - 解除であること。(確認 4 回)
+        EXPECT_EQ(0U, records[i].reasons);    // [確認_正常系] - 理由がないこと。(確認 4 回)
+        // [確認_正常系] - ピア 3 は空いた枠の許可 (30 + 4)、残りは変わらない送出上限を載せること。(確認 4 回)
+        EXPECT_EQ(resume_limits[i], records[i].send_limit);
+    }
+}
+// [サブ手順参照 名前=potrFlowControlN1WidthTest.TearDown]
+
+// 記録を理由とする要求中に、順番の許可から通常の配分へ戻っても、待っていたピアへ解除を送らず、抑制が解けた時点で解除を送ることの確認
+// potr-req: id=POTR-TRACE-FUNC-054; uuid=b943c656-4fa5-4233-b3a3-76960beb38f1
+TEST_F(potrFlowControlN1WidthTest, return_to_normal_does_not_resume_peer_while_trace_requesting)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrFlowControlN1WidthTest.SetUp]
+    int suppressing = 0;
+    buffer_size = kPacketEstimateSize * 8U; // 全体の幅 8 -> 同時枠数 2
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&suppressing);
+    ON_CALL(mock_porter, potr_internal_trace_recorder_is_suppressing(ctx.trace_recorder))
+        .WillByDefault([&suppressing](const potr_internal_trace_recorder *)
+                       { return suppressing; }); // [状態] - 記録による抑制の状態を suppressing で制御する。
+    for (potr_peer_id id = 1U; id <= 4U; id++)
+    {
+        add_peer(id);
+    }
+    // [状態確認] - start の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    received(1U, 10U, 1);
+    received(2U, 20U, 1);
+    received(3U, 30U, 1);
+    received(4U, 40U, 1);
+    suppressing = 1;
+    now_at = flow_test_monotonic_from_ms(1010U);
+    potr_internal_flow_control_tick(&ctx, now_at);
+    now_at = flow_test_monotonic_from_ms(1150U);
+    received(3U, 30U, 1);
+    clear_records();
+    // [状態] - 順番の許可でピア 3 が許可を待ち、時刻 1010 に全ピアへ要求し、時刻 1150 にピア 3 だけから DATA を受けた状態にする。
+    // Pre-Assert
+    // Act
+    now_at = flow_test_monotonic_from_ms(1205U);
+    potr_internal_flow_control_tick(
+        &ctx, now_at); // [手順] - ピア 3 以外が送信中でなくなり、要求の再送 (1210) より前の時刻に、周期処理を行う。
+    size_t count_while_requesting = records.size();
+    clear_records();
+    suppressing = 0;
+    now_at = flow_test_monotonic_from_ms(1220U);
+    potr_internal_flow_control_tick(&ctx, now_at); // [手順] - 記録による抑制が解けた後に、周期処理を行う。
+    // Assert
+    // [確認_正常系] - 要求中は、待っていたピア 3 へ、通常の配分の送出上限を載せた解除を送らないこと。
+    EXPECT_EQ(0U, count_while_requesting);
+    ASSERT_EQ(4U, records.size()); // [確認_正常系] - 抑制が解けた後に、全 4 ピアへ 1 回ずつ送ること。
+    for (const SentRecord &record : records)
+    {
+        SCOPED_TRACE(record.peer_id);
+        EXPECT_EQ(kResume, record.state); // [確認_正常系] - 解除であること。(確認 4 回)
+    }
+    EXPECT_EQ(3U, records[2].peer_id);     // [確認_正常系] - 3 番目がピア 3 であること。
+    EXPECT_EQ(38U, records[2].send_limit); // [確認_正常系] - ピア 3 へ、通常の配分の送出上限 (30 + 8) を知らせること。
 }
 // [サブ手順参照 名前=potrFlowControlN1WidthTest.TearDown]

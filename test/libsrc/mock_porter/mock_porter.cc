@@ -53,9 +53,10 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, potr_internal_certificate_connect(_, _, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
 
     // 通信記録: 既定では recorder を作らず (NULL を返し)、記録を受け付けない。
-    ON_CALL(*this, potr_internal_trace_recorder_create(_, _, _, _))
+    ON_CALL(*this, potr_internal_trace_recorder_create(_, _, _, _, _))
         .WillByDefault(
-            [](const char *, int64_t, potr_type, potr_internal_trace_recorder **recorder_out)
+            [](const char *, int64_t, potr_type, const potr_internal_trace_request_resource_ops *,
+               potr_internal_trace_recorder **recorder_out)
             {
                 if (recorder_out != nullptr)
                 {
@@ -76,6 +77,10 @@ Mock_porter::Mock_porter()
                 return 0;
             });
     ON_CALL(*this, potr_internal_trace_recorder_record(_, _)).WillByDefault(Return());
+    ON_CALL(*this, potr_internal_trace_recorder_is_suppressing(_)).WillByDefault(Return(0));
+    ON_CALL(*this, potr_internal_trace_recorder_is_recording(_)).WillByDefault(Return(0));
+    ON_CALL(*this, potr_internal_trace_recorder_poll(_)).WillByDefault(Return());
+    ON_CALL(*this, potr_internal_trace_recorder_take_request_resource(_)).WillByDefault(Return(nullptr));
     ON_CALL(*this, potr_internal_trace_recorder_begin_close(_)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_trace_recorder_close(_)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_trace_point_record_send(_, _, _, _, _, _, _, _)).WillByDefault(Return());
@@ -213,6 +218,9 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, potr_internal_flow_control_resolve(_, _, _, _, _)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_flow_control_start(_)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_flow_control_stop(_)).WillByDefault(Return());
+    ON_CALL(*this, potr_internal_flow_control_trace_resource_ops(_)).WillByDefault(Return(nullptr));
+    ON_CALL(*this, potr_internal_flow_control_sync_trace_resource(_, _)).WillByDefault(Return());
+    ON_CALL(*this, potr_internal_flow_control_sync_trace(_)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_flow_control_admit(_, _, _, _, _)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_flow_control_release(_, _, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_flow_control_on_received(_, _, _, _, _, _, _)).WillByDefault(Return());

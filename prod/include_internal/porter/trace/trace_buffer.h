@@ -87,7 +87,7 @@ extern "C"
         int suppress_capable;             /**< 送出の抑制の対象の通信種別であれば 0 以外。 */
         int closing;                      /**< サービスを閉じる操作の開始後は 0 以外。抑制を始めません。 */
         cplat_atomic_i32 suppressing;     /**< 送出を抑制している間は 1。ロックなしで読み取れます。 */
-        uint32_t pad;                     /**< 明示的アラインメントです。0 を指定します。 */
+        cplat_atomic_i32 accepting;       /**< 記録を受け付けている間は 1。ロックなしで読み取れます。 */
     } potr_internal_trace_buffer;
 
     /**
@@ -234,6 +234,16 @@ extern "C"
      *  本関数はスレッド セーフです。ロックを取得しません。
      */
     extern int potr_internal_trace_buffer_is_suppressing(const potr_internal_trace_buffer *buffer);
+
+    /**
+     *  @brief          記録を受け付けているかを返します。
+     *  @param[in]      buffer  保持領域。NULL は不可です。
+     *  @return         受け付けている間は 1。受付を終えた後と、停滞で受付を止めた後は 0。
+     *
+     *  @par            スレッド セーフ
+     *  本関数はスレッド セーフです。ロックを取得しません。
+     */
+    extern int potr_internal_trace_buffer_is_accepting(const potr_internal_trace_buffer *buffer);
 
 #ifdef __cplusplus
 }
