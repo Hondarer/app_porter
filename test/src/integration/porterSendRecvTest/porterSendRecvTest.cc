@@ -1,4 +1,6 @@
 #include <cplat/base/platform.h>
+#include <cplat/crt/path.h>
+#include <cplat/crt/stdio.h>
 #include <porter/porter_result.h>
 #include <porter/porter_const.h>
 #include <porter/porter_type.h>
@@ -7,6 +9,7 @@
 #include <testfw.h>
 
 #include <cstddef>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -30,35 +33,19 @@ class TempBinaryFile
 
     string create(const vector<uint8_t> &content)
     {
-#if defined(PLATFORM_LINUX)
-        char tmpl[] = "/tmp/porter_test_bin_XXXXXX";
-        int fd = mkstemp(tmpl);
-        if (fd == -1)
-        {
-            return "";
-        }
-        ssize_t w = write(fd, content.data(), content.size());
-        close(fd);
-        if (w < 0 || (size_t)w != content.size())
-        {
-            return "";
-        }
-        path_ = tmpl;
-#elif defined(PLATFORM_WINDOWS)
-        char tmp_dir[PLATFORM_PATH_SIZE] = {};
-        GetTempPathA(sizeof(tmp_dir), tmp_dir);
-        char tmp_file[PLATFORM_PATH_SIZE] = {};
-        GetTempFileNameA(tmp_dir, "ptb", 0, tmp_file);
-        path_ = tmp_file;
-        FILE *fp = nullptr;
-        fopen_s(&fp, path_.c_str(), "wb");
+        std::vector<char> path(PLATFORM_LONG_PATH_UTF8_SIZE, '\0');
+        FILE *fp = cplat_fopen_temp("ptb", "wb", path.data(), path.size(), nullptr);
         if (fp == nullptr)
         {
             return "";
         }
-        fwrite(content.data(), 1, content.size(), fp);
-        fclose(fp);
-#endif /* PLATFORM_ */
+        path_ = path.data();
+        const size_t written = cplat_fwrite(content.data(), 1U, content.size(), fp, nullptr);
+        const int closed = cplat_fclose(fp, nullptr);
+        if (written != content.size() || closed != 0)
+        {
+            return "";
+        }
         return path_;
     }
 
@@ -66,11 +53,7 @@ class TempBinaryFile
     {
         if (!path_.empty())
         {
-#if defined(PLATFORM_LINUX)
-            unlink(path_.c_str());
-#elif defined(PLATFORM_WINDOWS)
-            DeleteFileA(path_.c_str());
-#endif /* PLATFORM_ */
+            (void)cplat_remove(path_.c_str(), nullptr); // 後始末のため、戻り値は明示的に破棄する。
         }
     }
 
@@ -2122,6 +2105,10 @@ TEST_F(porterSendRecvTest, send_binary_file_and_recv_saves)
     EXPECT_NE(string::npos, recv_out.find("バイナリ データを保存しました"));
     // [確認_正常系] - "受信 (16 バイト)" を探した recv_out.find() の戻り値が string::npos 以外であること。
     EXPECT_NE(string::npos, recv_out.find("受信 (16 バイト)"));
+
+    // Cleanup
+    // RECIEVER が保存したファイルを、表示されたパスで削除する。後始末のため、戻り値は明示的に破棄する。
+    (void)cplat_remove(restOfLine(recv_out, "バイナリ データを保存しました: ").c_str(), nullptr);
 }
 // [サブ手順参照 名前=porterSendRecvTest.TearDown]
 

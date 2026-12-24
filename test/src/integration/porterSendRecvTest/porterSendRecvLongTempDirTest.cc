@@ -50,26 +50,6 @@ std::vector<uint8_t> read_file(const std::string &path)
     return content;
 }
 
-/* text の中で、最初の marker の後から行末までを返す。marker がない場合は空を返す。 */
-std::string rest_of_line(const std::string &text, const std::string &marker)
-{
-    const size_t found = text.find(marker);
-
-    if (found == std::string::npos)
-    {
-        return "";
-    }
-
-    const size_t begin = found + marker.size();
-    const size_t end = text.find_first_of("\r\n", begin);
-
-    if (end == std::string::npos)
-    {
-        return text.substr(begin);
-    }
-    return text.substr(begin, end - begin);
-}
-
 class porterSendRecvLongTempDirTest : public Test
 {
   protected:
@@ -217,7 +197,7 @@ TEST_F(porterSendRecvLongTempDirTest, receiver_saves_binary_under_long_temp_dir)
     int actual_exit = waitForExit(sender, 5000); // [手順] - SENDER が終了するまで待機する。
     interruptProcess(receiver);                  // [手順] - RECEIVER を中断する。
     waitForExit(receiver, 5000);                 // [手順] - RECEIVER が終了するまで待機する。
-    std::string saved_path = rest_of_line(getStdout(receiver), kSavedText);
+    std::string saved_path = restOfLine(getStdout(receiver), kSavedText);
     std::vector<uint8_t> saved_content = read_file(saved_path); // [手順] - 表示されたパスのファイルを読む。
     int removed = cplat_remove(saved_path.c_str(), nullptr);    // [手順] - 表示されたパスのファイルを削除する。
 
@@ -262,7 +242,7 @@ TEST_F(porterSendRecvLongTempDirTest, receiver_reports_cause_when_temp_dir_is_mi
     waitForExit(sender, 5000);      // [手順] - SENDER が終了するまで待機する。
     interruptProcess(receiver);     // [手順] - RECEIVER を中断する。
     waitForExit(receiver, 5000);    // [手順] - RECEIVER が終了するまで待機する。
-    std::string cause = rest_of_line(getStderr(receiver), kSaveFailedText);
+    std::string cause = restOfLine(getStderr(receiver), kSaveFailedText);
 
     // Assert
     EXPECT_TRUE(actual_command); // [確認_正常系] - 送信コマンドの writeLineStdin() の戻り値が true であること。

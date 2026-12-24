@@ -391,8 +391,8 @@ TEST(porterTestOutputTest, one_way_receiver_keeps_can_send_disabled)
 TEST(porterTestOutputTest, do_open_rejects_invalid_config_from_get_type)
 {
     // Arrange
-    char path[PLATFORM_PATH_SIZE] = {};
-    FILE *fp = cplat_fopen_temp("pto_cfg", "wb", path, sizeof(path), nullptr);
+    std::vector<char> path(PLATFORM_LONG_PATH_UTF8_SIZE, '\0');
+    FILE *fp = cplat_fopen_temp("pto_cfg", "wb", path.data(), path.size(), nullptr);
     ASSERT_NE(nullptr, fp); // [状態確認] - 一時設定ファイルを作成できること。
     const char *bad_json = "{\"services\":{\"10\":{\"dst_port\":5001}}}\n";
     // [状態確認] - fwrite() の戻り値が strlen(bad_json) と一致すること。
@@ -419,14 +419,14 @@ TEST(porterTestOutputTest, do_open_rejects_invalid_config_from_get_type)
         .WillOnce(Return(CPLAT_OK));
 
     // Act
-    int actual_rc = test_do_open(POTR_ROLE_RECEIVER, path, 10, &actual_is_bidir, &actual_can_send);
+    int actual_rc = test_do_open(POTR_ROLE_RECEIVER, path.data(), 10, &actual_is_bidir, &actual_can_send);
     // [手順] - type 欠落サービス 10 で do_open() を実行する。
 
     // Assert
     EXPECT_EQ(-1, actual_rc); // [確認_異常系] - do_open() が失敗 (-1) すること。
 
     // Cleanup
-    remove(path);
+    (void)cplat_remove(path.data(), nullptr); // 後始末のため、戻り値は明示的に破棄する。
 }
 
 // 存在しないサービス ID で do_open() が POTR_ERR_NOT_FOUND の文面を標準エラー出力へ出すことの確認

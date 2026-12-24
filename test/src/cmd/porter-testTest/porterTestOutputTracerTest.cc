@@ -6,9 +6,12 @@
 #include <mock_cplat.h>
 #include <mock_porter.h>
 #include <mock_stdio.h>
+#include <cplat/crt/path.h>
+#include <cplat/crt/stdio.h>
 #include <porter/porter_result.h>
 #include <wrapmain.h>
 #include <string>
+#include <vector>
 #include "porter-test.inject.h"
 
 using namespace testing;
@@ -116,8 +119,8 @@ TEST(porterTestOutputTracerTest, send_checks_payload_size_after_parsing)
     char arg1[] = "sender";
     char arg3[] = "2";
     char *argv[] = {arg0, arg1, config, arg3};
-    char path[PLATFORM_PATH_SIZE] = {};
-    FILE *input = cplat_fopen_temp("pto", "w+b", path, sizeof(path), nullptr);
+    std::vector<char> path(PLATFORM_LONG_PATH_UTF8_SIZE, '\0');
+    FILE *input = cplat_fopen_temp("pto", "w+b", path.data(), path.size(), nullptr);
     ASSERT_NE(nullptr, input); // [状態確認] - 入力用ファイルを開けること。
     const std::string commands = "send --compress " + std::string(65535U, 'a') + "  \n" +
                                  "send " + std::string(65536U, 'b') + "\n";
@@ -157,7 +160,7 @@ TEST(porterTestOutputTracerTest, send_checks_payload_size_after_parsing)
 
     // Cleanup
     fclose(input);
-    remove(path);
+    (void)cplat_remove(path.data(), nullptr); // 後始末のため、戻り値は明示的に破棄する。
 }
 
 // burst の件数とバイト数を範囲付きで変換し、範囲の外の値と数値として解釈できない値を送信せずにエラーにすることの確認
@@ -172,8 +175,8 @@ TEST(porterTestOutputTracerTest, burst_accepts_only_count_and_bytes_within_range
     char arg1[] = "sender";
     char arg3[] = "2";
     char *argv[] = {arg0, arg1, config, arg3};
-    char path[PLATFORM_PATH_SIZE] = {};
-    FILE *input = cplat_fopen_temp("ptb", "w+b", path, sizeof(path), nullptr);
+    std::vector<char> path(PLATFORM_LONG_PATH_UTF8_SIZE, '\0');
+    FILE *input = cplat_fopen_temp("ptb", "w+b", path.data(), path.size(), nullptr);
     ASSERT_NE(nullptr, input); // [状態確認] - 入力用ファイルを開けること。
     // [状態] - 件数が下限より小さい値、下限、上限、上限より大きい値、負の数、数値の後に文字が続く値の順に指定する。
     // [状態] - 続けて、バイト数が上限、上限より大きい値、下限より小さい値のコマンドと、区切りに \v と \f を使うコマンドを指定する。
@@ -234,5 +237,5 @@ TEST(porterTestOutputTracerTest, burst_accepts_only_count_and_bytes_within_range
 
     // Cleanup
     fclose(input);
-    remove(path);
+    (void)cplat_remove(path.data(), nullptr); // 後始末のため、戻り値は明示的に破棄する。
 }

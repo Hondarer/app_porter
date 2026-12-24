@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <testfw.h>
 
+#include <cstddef>
 #include <string>
 
 /**
@@ -30,6 +31,32 @@ inline ::testing::AssertionResult waitForChildOutput(AsyncProcessHandle &handle,
                                          << "--- 標準出力 ---\n"
                                          << getStdout(handle) << "\n--- 標準エラー ---\n"
                                          << getStderr(handle);
+}
+
+/**
+ * 子プロセスの出力から、marker の後に続く行の残りを取り出す。
+ *
+ * @param[in] text    子プロセスの出力。
+ * @param[in] marker  探す文字列。
+ * @return  最初の marker の後から行末まで (改行を含まない)。marker がない場合は空文字列。
+ */
+inline std::string restOfLine(const std::string &text, const std::string &marker)
+{
+    const size_t found = text.find(marker);
+
+    if (found == std::string::npos)
+    {
+        return "";
+    }
+
+    const size_t begin = found + marker.size();
+    const size_t end = text.find_first_of("\r\n", begin);
+
+    if (end == std::string::npos)
+    {
+        return text.substr(begin);
+    }
+    return text.substr(begin, end - begin);
 }
 
 #endif /* PORTER_CHILD_PROCESS_TEST_H */
