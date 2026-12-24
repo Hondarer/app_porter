@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-23 20:22:57 JST
+最終更新日時: 2026-12-24 10:09:14 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261219-porter-service-reorganization-overview.md`、`261219-porter-service-reorganization-discussion.md` (削除あり)
@@ -41,6 +41,7 @@
 | [LADR-023](#ladr-023-group-の本質と-14-種別の性格) | GROUP の本質と 14 種別の性格 | 2026-12-22 | [Q-081](261219-porter-service-reorganization-discussion.md#q-081-raw-でないユニキャスト-group-の全員送信の対象)、対話の指示 |
 | [LADR-024](#ladr-024-raw-の追い越しへの待ち合わせ) | RAW の追い越しへの待ち合わせ | 2026-12-23 | [Q-161](261219-porter-service-reorganization-discussion.md#q-161-片方向の-raw-でも送信中に-ping-を出すか)、[Q-164](261219-porter-service-reorganization-discussion.md#q-164-raw-の追い越しへの待ち合わせを既定で有効にするか)、[Q-165](261219-porter-service-reorganization-discussion.md#q-165-待っても欠番が届かないときに待たせていたデータを渡すか)、[Q-166](261219-porter-service-reorganization-discussion.md#q-166-最後のデータが届かないまま終了の知らせが届いたときに待つ長さ)、[Q-167](261219-porter-service-reorganization-discussion.md#q-167-最後のデータが失われたことを利用側へ知らせるか) |
 | [LADR-025](#ladr-025-1-対-1-の種別での相手の再起動の通知) | 1 対 1 の種別での相手の再起動の通知 | 2026-12-23 | [Q-168](261219-porter-service-reorganization-discussion.md#q-168-1-対-1-の種別で相手の再起動を利用側へ通知するか) |
+| [LADR-026](#ladr-026-開けない経路を残す先) | 開けない経路を残す先 | 2026-12-24 | [Q-171](261219-porter-service-reorganization-discussion.md#q-171-開けない経路を残す先) |
 
 ## LADR-001 前提と互換性の方針
 
@@ -863,3 +864,22 @@ RAW の種別は、既定ではパケットが 1 つ追い越されただけで�
 ### 経緯
 
 - 2026-12-23 12:09: [Q-168](261219-porter-service-reorganization-discussion.md#q-168-1-対-1-の種別で相手の再起動を利用側へ通知するか) で、ユーザーが検討用 Markdown で A (推奨) を選びました。補足はありません。
+
+## LADR-026 開けない経路を残す先
+
+### 背景と課題
+
+`unicast_raw_group` で、自局のアドレスがないために開けない経路を、最終仕様は通信記録に残すとしていましたが、実装は診断出力に残していました。受入条件の照合で見つかりました。
+
+### 得られた事実
+
+- 通信記録の形式にあるのは、パケットの記録と集計の記録だけです。専用の設定ファイルがある場合だけ動きます。
+- 診断出力は、通信記録の設定がなくても出ます。
+
+### 決定
+
+- 開けない経路は、診断出力に残します。通信記録には残しません。開くときに自局のアドレスがない場合と、開いた後の再試行で候補のアドレスが 2 つ以上見つかった場合の両方に適用します。
+
+### 経緯
+
+- 2026-12-24 10:09: [Q-171](261219-porter-service-reorganization-discussion.md#q-171-開けない経路を残す先) で、ユーザーが対話で A (推奨) を選びました。補足は「通信できていないので通信記録には残せないと思っている」です。
