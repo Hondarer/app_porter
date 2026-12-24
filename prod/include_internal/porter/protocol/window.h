@@ -127,10 +127,20 @@ extern "C"
      *
      *  印は、受信スレッドが再送する通番を送信スレッドへ渡すために使います。\n
      *  印が付いているパケットへもう一度付けても、変わりません。このため、印の数は window_size を超えません。\n
-     *  印は、potr_internal_window_send_clear_resend() と、パケットがウィンドウから外れたとき、
-     *  およびウィンドウの初期化と解放で消えます。
+     *  印は、potr_internal_window_send_clear_resend() と potr_internal_window_send_clear_all_resends()、
+     *  パケットがウィンドウから外れたとき、およびウィンドウの初期化と解放で消えます。
      */
     extern int potr_internal_window_send_mark_resend(potr_internal_window *win, uint32_t seq_num);
+
+    /**
+     *  @brief          再送を待つ印が付いているかを返します。
+     *  @param[in]      win         送信ウィンドウ構造体へのポインター。
+     *  @param[in]      seq_num     調べる通番。
+     *  @return         印が付いている場合は 1、付いていない場合と通番が範囲外の場合は 0 を返します。
+     *                  失敗モードのない述語のため、共通結果コード (POTR_RESULT) の適用対象外です。
+     *                  win が NULL の場合も 0 を返します。
+     */
+    extern int potr_internal_window_send_is_resend_marked(const potr_internal_window *win, uint32_t seq_num);
 
     /**
      *  @brief          再送を待つ印が付いているパケットのうち、最も古い通番を返します。
@@ -148,6 +158,12 @@ extern "C"
      *  @param[in]      seq_num     印を消す通番。範囲外の場合と、印がない場合は何もしません。
      */
     extern void potr_internal_window_send_clear_resend(potr_internal_window *win, uint32_t seq_num);
+
+    /**
+     *  @brief          再送を待つ印を、すべて消します。
+     *  @param[in,out]  win         送信ウィンドウ構造体へのポインター。NULL の場合は何もしません。
+     */
+    extern void potr_internal_window_send_clear_all_resends(potr_internal_window *win);
 
     /**
      *  @brief          受信ウィンドウにパケットを格納します。

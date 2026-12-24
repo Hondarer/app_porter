@@ -200,6 +200,11 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, potr_internal_window_recv_reset(_, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_window_recv_push(_, _)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_window_send_get(_, _, _)).WillByDefault(Return(0));
+    ON_CALL(*this, potr_internal_window_send_mark_resend(_, _)).WillByDefault(Return(0));
+    ON_CALL(*this, potr_internal_window_send_is_resend_marked(_, _)).WillByDefault(Return(0));
+    ON_CALL(*this, potr_internal_window_send_first_resend(_, _)).WillByDefault(Return(0));
+    ON_CALL(*this, potr_internal_window_send_clear_resend(_, _)).WillByDefault(Return());
+    ON_CALL(*this, potr_internal_window_send_clear_all_resends(_)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_window_send_push(_, _)).WillByDefault(Return(0));
     ON_CALL(*this, thread_recv_apply_remote_path_ping_state(_, _, _)).WillByDefault(Return());
     ON_CALL(*this, thread_recv_authenticate_packet(_, _, _, _, _)).WillByDefault(Return(0));
@@ -256,6 +261,10 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, potr_internal_send_queue_check_space(_, _)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_send_queue_wait_flow(_, _, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_send_queue_wake_flow(_)).WillByDefault(Return());
+    ON_CALL(*this, potr_internal_send_queue_request_resend(_)).WillByDefault(Return());
+    ON_CALL(*this, potr_internal_send_queue_take_resend(_)).WillByDefault(Return(0));
+    ON_CALL(*this, potr_internal_send_queue_finish_resend(_)).WillByDefault(Return());
+    ON_CALL(*this, potr_internal_send_queue_get_failure(_)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_send_queue_defer(_)).WillByDefault(Return(0U));
     ON_CALL(*this, potr_internal_send_queue_complete_deferred(_, _, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_receiver_flow_suppressed(_, _, _, _, _)).WillByDefault(Return(0));

@@ -58,10 +58,12 @@ int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt,
                                  const cplat_ipv4_endpoint *sender, const uint8_t *wire, size_t wire_size);
 
 /**
- *  @brief          受信した NACK に対してデータ再送または REJECT を返します。
+ *  @brief          受信した NACK に応えて、送信スレッドへ再送を渡すか、REJECT を返します。
  *  @param[in,out]  slot            構成済みの受信状態ビュー。NULL は許可しません。
  *  @param[in]      pkt             受信した NACK。NULL は許可しません。
- *  @note           NACK 以外では何もしません。短時間の同一通番は重複として破棄します。
+ *  @note           NACK 以外では何もしません。渡した再送をまだ送っていない通番と、再送または REJECT から
+ *                  短時間の同一通番は、重複として破棄します。
+ *                  再送は送信スレッドが行うため、本関数は送出を待ちません。
  *                  send_window_mutex を取得します。所有権は移動しません。
  *                  N:1 では peers_mutex 保護下で呼び出してください。
  */

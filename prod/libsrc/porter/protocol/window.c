@@ -233,6 +233,20 @@ int potr_internal_window_send_mark_resend(potr_internal_window *win, uint32_t se
 
 /* Doxygen コメントは、宣言に記載 */
 
+int potr_internal_window_send_is_resend_marked(const potr_internal_window *win, uint32_t seq_num)
+{
+    uint16_t idx;
+
+    if (win == NULL || send_find(win, seq_num, &idx) == 0)
+    {
+        return 0;
+    }
+
+    return (win->resend_bits[idx / RESEND_BITS_PER_WORD] & resend_mask(idx)) != 0U;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
 int potr_internal_window_send_first_resend(const potr_internal_window *win, uint32_t *seq_num_out)
 {
     uint64_t any = 0U;
@@ -284,6 +298,16 @@ void potr_internal_window_send_clear_resend(potr_internal_window *win, uint32_t 
     /* パケットを取り出せない場合も印を消し、呼び出し元が同じ通番を繰り返し扱わないようにする。 */
     idx = win_index(win, seq_num);
     win->resend_bits[idx / RESEND_BITS_PER_WORD] &= ~resend_mask(idx);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_window_send_clear_all_resends(potr_internal_window *win)
+{
+    if (win != NULL)
+    {
+        memset(win->resend_bits, 0, sizeof(win->resend_bits));
+    }
 }
 
 /* ---------- 受信側 ---------- */

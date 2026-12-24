@@ -18,6 +18,13 @@
  *  通番は本スレッドが外側パケットを構築する際に付与します。\n
  *  送信ウィンドウ (ctx->send_window) への登録も本スレッドが行います。
  *
+ *  @par            NACK に応える再送
+ *  受信スレッドは、NACK を受けると、送信ウィンドウの DATA に印を付けて再送を渡します。
+ *  本スレッドは、渡された再送を、新規の DATA より先に、古い通番から送ります。\n
+ *  フロー制御や通信記録による抑制と、パッキングの待ち合わせで待つ間も、渡された再送は送ります。\n
+ *  渡された再送が残っている間は、新規の DATA を送信ウィンドウに登録しません。
+ *  求められた DATA が、再送する前に送信ウィンドウから外れるのを防ぐためです。
+ *
  *  @par            パッキング機能
  *  POTR_MAX_PAYLOAD - POTR_PAYLOAD_ELEM_HDR_SIZE 以下のフラグメントが
  *  複数キューに滞留している場合、送信スレッドが 1 つの外側パケットに
@@ -133,6 +140,9 @@ typedef struct potr_internal_send_cursor
     int _pad;                         /**< パディング (構造体サイズを 8 [byte] の倍数に揃える)。 */
 } potr_internal_send_cursor;
 
+/** udp_flush_packets() の戻り値。渡された再送が残っているため、何も送らず、登録もしなかったことを表します。結果コードは 0 以下です。 */
+#define FLUSH_RESEND_FIRST 1
+
 static int should_track_valid_data_send_time(const potr_context *ctx);
 static void append_payload_elem(uint8_t *packed_buf, size_t *packed_size, const potr_internal_payload_elem *entry);
 static potr_internal_payload_elem rest_of_entry(const potr_internal_payload_elem *entry, size_t offset);
@@ -186,6 +196,16 @@ static void release_deferred_count(potr_internal_peer_context *peer);
 static void send_deferred_packet(potr_context *ctx, potr_internal_deferred_entry *node);
 static void flush_deferred_entries(potr_context *ctx, int drop_all);
 static int pop_peer_mode(potr_context *ctx, potr_internal_payload_elem *first);
+static int is_pop_interrupted(potr_context *ctx, int pop_result);
+static int send_requested_resends(potr_context *ctx);
+static int send_resends(potr_context *ctx);
+static int resend_oldest_of_peers(potr_context *ctx, int *peer_idx);
+static int resend_oldest(potr_context *ctx, potr_internal_peer_context *peer);
+static int build_reject(const potr_context *ctx, const potr_internal_peer_context *peer, uint32_t seq,
+                        potr_packet *packet);
+static void send_to_selected_paths(potr_context *ctx, potr_internal_peer_context *peer, const potr_packet *packet,
+                                   int retransmit);
+static potr_internal_peer_context *lock_peer_for_data(potr_context *ctx, potr_peer_id peer_id);
 static void wait_trace_resume(potr_context *ctx);
 static cplat_timespan trace_recheck_wait(void);
 static int flow_control_sender_idle(potr_context *ctx);
@@ -717,17 +737,33 @@ static int tcp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
 
 /*
  * 1:1 と片方向で、詰め済みのペイロード n_packets 個から外側パケットを構築して送信する。
- * 引数と戻り値は、tcp_flush_packets() と udp_flush_packets() と同じである。
+ * 引数と戻り値は、tcp_flush_packets() と udp_flush_packets() と同じである。ただし、FLUSH_RESEND_FIRST は返さず、
+ * 渡された再送を先に送ってから、ペイロードを送る。
  */
 static int flush_packets(potr_context *ctx, const uint8_t *payload_base, size_t payload_stride,
                          const size_t *payload_lens, size_t n_packets)
 {
+    int result;
+
     if (is_tcp_type(ctx->service.type))
     {
         return tcp_flush_packets(ctx, payload_base, payload_stride, payload_lens, n_packets);
     }
 
-    return udp_flush_packets(ctx, payload_base, payload_stride, payload_lens, n_packets);
+    result = udp_flush_packets(ctx, payload_base, payload_stride, payload_lens, n_packets);
+
+    while (result == FLUSH_RESEND_FIRST)
+    {
+        result = send_resends(ctx);
+
+        if (result == POTR_OK)
+        {
+            /* 組み立てたペイロードは、再送では使わない領域にあるため、再送の後にそのまま送れる。 */
+            result = udp_flush_packets(ctx, payload_base, payload_stride, payload_lens, n_packets);
+        }
+    }
+
+    return result;
 }
 
 /*
@@ -741,6 +777,8 @@ static int flush_packets(potr_context *ctx, const uint8_t *payload_base, size_t 
  * unicast_bidir と unicast_bidir_n1 で送出上限を相乗りさせる場合は、先頭の外側パケットにだけ載せ、
  * 先頭の外側パケットをどれかの経路で送れた場合に限り記録済みにする。
  * n_packets は 1 以上とし、2 以上の場合は send_batch_cap 以下とする。
+ * 渡された再送が残っている場合は、何も送らず、登録もせずに FLUSH_RESEND_FIRST を返す。
+ * 登録すると、求められた DATA が、再送する前に送信ウィンドウから外れることがあるためである。
  * 成功時は POTR_OK を返す。経路を選択できない場合、パケットを構築または封緘できない場合と、
  * 単調時刻を取得できない場合はエラー コードを返す。
  */
@@ -750,6 +788,7 @@ static int udp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
     potr_packet packets[POTR_SEND_BATCH_MAX_PACKETS];
     potr_internal_packet_session_hdr shdr = {0};
     potr_internal_path_group_result selection;
+    uint32_t resend_seq = 0U;
     uint32_t seq;
     size_t k;
     int i;
@@ -765,6 +804,12 @@ static int udp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
 
     /* send_window へのアクセスを排他制御する (送信スレッド・ヘルス チェック スレッド・受信スレッドが競合)。 */
     cplat_local_lock_lock(ctx->send_window_mutex, cplat_timespan_infinity());
+
+    if (potr_internal_window_send_first_resend(&ctx->send_window, &resend_seq) != 0)
+    {
+        cplat_local_lock_unlock(ctx->send_window_mutex);
+        return FLUSH_RESEND_FIRST;
+    }
 
     result = potr_internal_path_group_select(ctx, NULL, &selection);
     if (result != POTR_OK || selection.disconnected)
@@ -1340,8 +1385,7 @@ static void send_peer_batch(potr_context *ctx, potr_internal_send_cursor *cursor
      * peers_mutex -> peer->send_window_mutex とする。
      */
     result = POTR_ERR_DISCONNECTED;
-    cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
-    peer = potr_internal_peer_find_by_id(ctx, target.peer_id);
+    peer = lock_peer_for_data(ctx, target.peer_id);
     if (peer != NULL)
     {
         int can_send = 1;
@@ -1647,9 +1691,19 @@ static int send_after_pack_wait(potr_context *ctx, potr_internal_send_cursor *cu
             break; /* タイムアウト */
         }
 
-        if (cplat_monotonic_time_difference(&deadline, &now, &remaining) != CPLAT_OK ||
-            potr_internal_send_queue_peek_timed(&ctx->send_queue, &next, remaining) != POTR_OK)
+        if (cplat_monotonic_time_difference(&deadline, &now, &remaining) != CPLAT_OK)
         {
+            break;
+        }
+
+        if (potr_internal_send_queue_peek_timed(&ctx->send_queue, &next, remaining) != POTR_OK)
+        {
+            /* 再送の要求で待ちが終わった場合は、再送してから、期限まで待ち合わせを続ける。 */
+            if (send_requested_resends(ctx) != 0)
+            {
+                continue;
+            }
+
             break; /* タイムアウト (エントリなし) */
         }
 
@@ -1838,8 +1892,7 @@ static void send_deferred_packet(potr_context *ctx, potr_internal_deferred_entry
     int result = POTR_ERR_DISCONNECTED;
     int rest_lost_result = POTR_OK;
 
-    cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
-    peer = potr_internal_peer_find_by_id(ctx, node->peer_id);
+    peer = lock_peer_for_data(ctx, node->peer_id);
     if (peer != NULL)
     {
         result = POTR_OK;
@@ -2048,7 +2101,8 @@ static void flush_deferred_entries(potr_context *ctx, int drop_all)
  * N:1 モード専用: 保留中のエントリを先に送出してから、送信キューの次のエントリを取り出す。
  * 記録による抑制の間は、どのピア宛も送出しないため、取り出さずに待つ。
  * 保留中のエントリが残っている間は、抑制の解除を確認し直すため、時間を区切って待つ。
- * 取り出した場合は POTR_OK、時間切れの場合は POTR_ERR_TIMEOUT、終了要求と異常の場合はその原因コードを返す。
+ * 取り出した場合は POTR_OK、時間切れの場合と再送を渡された場合は POTR_ERR_TIMEOUT、
+ * 終了要求と異常の場合はその原因コードを返す。
  */
 static int pop_peer_mode(potr_context *ctx, potr_internal_payload_elem *first)
 {
@@ -2063,6 +2117,8 @@ static int pop_peer_mode(potr_context *ctx, potr_internal_payload_elem *first)
         return potr_internal_send_queue_pop(&ctx->send_queue, first, &ctx->send_thread_running);
     }
 
+    /* 送信キューにエントリがある間は、次の確認が再送の要求で終わらないため、ここで調べる。 */
+    (void)send_requested_resends(ctx);
     (void)cplat_timespan_from_milliseconds((int64_t)POTR_INTERNAL_FLOW_LIMIT_RECHECK_MS, &timeout);
     result = potr_internal_send_queue_peek_timed(&ctx->send_queue, first, timeout);
     if (result == POTR_ERR_TIMEOUT)
@@ -2090,11 +2146,252 @@ static int pop_peer_mode(potr_context *ctx, potr_internal_payload_elem *first)
 }
 
 /*
+ * 取り出しの待ちが、再送の要求または時間切れで終わり、送出を続けるかを返す。
+ * 送信キューが中断された理由も POTR_ERR_TIMEOUT である場合があり (TCP を閉じる期限など)、戻り値だけでは区別できない。
+ */
+static int is_pop_interrupted(potr_context *ctx, int pop_result)
+{
+    return pop_result == POTR_ERR_TIMEOUT && potr_internal_send_queue_get_failure(&ctx->send_queue) == POTR_OK;
+}
+
+/*
+ * 受信スレッドが再送を渡していれば、渡された再送をすべて送る。渡されていた場合は 1、渡されていない場合は 0 を返す。
+ * 送信キューのロックを取るため、待つ前と、待ちが再送の要求で終わりうる箇所でだけ呼び出す。
+ */
+static int send_requested_resends(potr_context *ctx)
+{
+    if (potr_internal_send_queue_take_resend(&ctx->send_queue) == 0)
+    {
+        return 0;
+    }
+
+    /* 失敗は、サービスの継続を妨げる異常として記録済みであり、送信スレッドの各ループが確かめるため、戻り値は明示的に破棄する。 */
+    (void)send_resends(ctx);
+
+    return 1;
+}
+
+/*
+ * 受信スレッドが送信ウィンドウに印を付けて渡した再送を、送信セッションごとに、古い通番から順にすべて送る。
+ * 要求を受け取ってから印を調べるため、調べている間に渡された再送も見落とさない。要求が残る場合は、もう一度調べるだけである。
+ * 再送は、フロー制御と通信記録による抑制の対象外である。
+ * 成功時は POTR_OK、サービスの継続を妨げる異常が起きている場合はその結果コードを返す。
+ */
+static int send_resends(potr_context *ctx)
+{
+    int peer_idx = 0;
+    int resent = 1;
+    int fatal = (int)cplat_atomic_load_i32(&ctx->fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE);
+
+    /* 要求の有無によらず印を調べるため、戻り値は明示的に破棄する。 */
+    (void)potr_internal_send_queue_take_resend(&ctx->send_queue);
+
+    while (fatal == POTR_OK && resent != 0)
+    {
+        resent = ctx->is_multi_peer ? resend_oldest_of_peers(ctx, &peer_idx) : resend_oldest(ctx, NULL);
+        fatal = (int)cplat_atomic_load_i32(&ctx->fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE);
+    }
+
+    potr_internal_send_queue_finish_resend(&ctx->send_queue);
+
+    return fatal;
+}
+
+/*
+ * N:1 モード専用: ピアの表の *peer_idx 番目から順に、渡された再送を持つピアを探し、1 個だけ再送する。
+ * 再送した場合は 1、最後のピアまで再送がない場合は 0 を返す。*peer_idx には、次に調べる位置を残す。
+ * 1 個ごとに peers_mutex を放し、再送が多い場合も受信スレッドを長く待たせない。
+ */
+static int resend_oldest_of_peers(potr_context *ctx, int *peer_idx)
+{
+    int resent = 0;
+
+    cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
+
+    while (resent == 0 && *peer_idx < ctx->max_peers)
+    {
+        potr_internal_peer_context *peer = &ctx->peers[*peer_idx];
+
+        if (peer->active != 0)
+        {
+            resent = resend_oldest(ctx, peer);
+        }
+
+        if (resent == 0)
+        {
+            (*peer_idx)++;
+        }
+        else if (cplat_atomic_load_i32(&peer->tx_session.exhausted, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
+        {
+            thread_recv_disconnect_peer_all_paths(ctx, peer);
+            potr_internal_peer_free(ctx, peer);
+        }
+    }
+
+    cplat_local_lock_unlock(ctx->peers_mutex);
+
+    return resent;
+}
+
+/*
+ * 送信ウィンドウに印を付けて渡された再送のうち、最も古い通番の DATA を 1 個だけ送り、印を消す。
+ * 送った場合は 1、渡された再送がない場合と、時刻を取得できない場合は 0 を返す。
+ * 新規の DATA と同じく send_window_mutex を保持したまま封緘して送るため、平文を複写しない。
+ * 同じ通番の NACK を重複と判定する時間は、実際に送った時刻から数える。渡された時刻から数えると、送るまでに待った分だけ
+ * 判定する時間が短くなり、相手に届く前に送られた次の NACK で、同じ DATA をもう一度送るためである。
+ * peer には、N:1 では宛先のピア、1:1 と片方向では NULL を指定する。N:1 では、呼び出し元が peers_mutex を保持する。
+ */
+static int resend_oldest(potr_context *ctx, potr_internal_peer_context *peer)
+{
+    potr_internal_window *window = (peer != NULL) ? &peer->send_window : &ctx->send_window;
+    cplat_local_lock *window_mutex = (peer != NULL) ? peer->send_window_mutex : ctx->send_window_mutex;
+    cplat_monotonic_time now;
+    potr_packet packet;
+    uint32_t seq = 0U;
+    int is_data;
+
+    cplat_local_lock_lock(window_mutex, cplat_timespan_infinity());
+
+    if (potr_internal_window_send_first_resend(window, &seq) == 0)
+    {
+        cplat_local_lock_unlock(window_mutex);
+        return 0;
+    }
+
+    if (cplat_monotonic_time_now(&now) != CPLAT_OK)
+    {
+        cplat_local_lock_unlock(window_mutex);
+        cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
+        potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
+        return 0;
+    }
+
+    /* 印は、DATA が送信ウィンドウから外れるときに消える。取り出せない場合に備え、再送できないことを相手へ伝える。 */
+    is_data = (potr_internal_window_send_get(window, seq, &packet) == POTR_OK);
+
+    if (is_data != 0 || build_reject(ctx, peer, seq, &packet) == POTR_OK)
+    {
+        /* NACK に応えて送り直す DATA には、通信記録に再送の印を付ける。 */
+        send_to_selected_paths(ctx, peer, &packet, is_data);
+    }
+
+    potr_internal_window_send_clear_resend(window, seq);
+
+    if (peer != NULL)
+    {
+        potr_internal_nack_dedup_record(peer->nack_dedup_buf, &peer->nack_dedup_next, seq, now);
+    }
+    else
+    {
+        potr_internal_nack_dedup_record(ctx->nack_dedup_buf, &ctx->nack_dedup_next, seq, now);
+    }
+
+    cplat_local_lock_unlock(window_mutex);
+
+    return 1;
+}
+
+/* seq の DATA を再送できないことを伝える REJECT を構築する。peer は resend_oldest() と、戻り値は構築の関数と同じである。 */
+static int build_reject(const potr_context *ctx, const potr_internal_peer_context *peer, uint32_t seq,
+                        potr_packet *packet)
+{
+    potr_internal_packet_session_hdr shdr = {0};
+    const cplat_utc_time *session_ts = (peer != NULL) ? &peer->session_ts : &ctx->session_ts;
+
+    shdr.service_id = ctx->service.service_id;
+    shdr.session_id = (peer != NULL) ? peer->session_id : ctx->session_id;
+    session_ts_to_hdr(session_ts, &shdr.session_tv_sec, &shdr.session_tv_nsec);
+
+    return potr_internal_packet_build_reject(packet, &shdr, seq);
+}
+
+/*
+ * UDP で、パケット 1 個を経路ごとに封緘し、選択中のグループの経路へ送る。
+ * retransmit は、再送する DATA の場合に 1 を渡し、通信記録の再送の印に使う。
+ * 送出の失敗は、相手の再要求で回復するため、呼び出し元へ返さない。
+ * 呼び出し元は、宛先の send_window_mutex を保持する。peer は resend_oldest() と同じである。
+ */
+static void send_to_selected_paths(potr_context *ctx, potr_internal_peer_context *peer, const potr_packet *packet,
+                                   int retransmit)
+{
+    potr_internal_tx_session *session = (peer != NULL) ? &peer->tx_session : &ctx->tx_session;
+    const cplat_ipv4_endpoint *dest_addr = (peer != NULL) ? peer->dest_addr : ctx->dest_addr;
+    const int n_paths = (peer != NULL) ? (int)POTR_MAX_PATH : ctx->n_path;
+    potr_internal_path_group_result selection;
+    int i;
+
+    if (potr_internal_path_group_select(ctx, peer, &selection) != POTR_OK)
+    {
+        return;
+    }
+
+    for (i = 0; i < n_paths; i++)
+    {
+        size_t wire_size = ctx->crypto_buf_size;
+        int send_result;
+
+        if ((selection.selected_paths & (uint8_t)(1U << i)) == 0U || (peer != NULL && endpoint_is_unset(&dest_addr[i])))
+        {
+            continue;
+        }
+
+        if (potr_internal_packet_seal_for_context(ctx, session, packet, ctx->crypto_buf, &wire_size) != POTR_OK)
+        {
+            return;
+        }
+
+        send_result = potr_internal_udp_sendto(ctx, i, ctx->crypto_buf, wire_size, &dest_addr[i], NULL);
+        potr_internal_trace_point_send(ctx, i, packet, ctx->crypto_buf, wire_size, &dest_addr[i], send_result,
+                                       retransmit);
+    }
+}
+
+/*
+ * N:1 と GROUP: peers_mutex を取り、新規の DATA を送る宛先のピアを返す。宛先が切断済みの場合は NULL を返す。
+ * どちらの場合も、peers_mutex を保持したまま戻る。
+ * 宛先のピアに渡された再送が残っている間は、それを先に送る。新規の DATA を登録すると、求められた DATA が、再送する前に
+ * 送信ウィンドウから外れることがあるためである。NACK は peers_mutex の下で処理されるため、本関数から戻った後に
+ * peers_mutex を保持している間は、新しい再送は渡されない。
+ */
+static potr_internal_peer_context *lock_peer_for_data(potr_context *ctx, potr_peer_id peer_id)
+{
+    for (;;)
+    {
+        potr_internal_peer_context *peer;
+        uint32_t resend_seq = 0U;
+        int has_resend = 0;
+
+        cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
+        peer = potr_internal_peer_find_by_id(ctx, peer_id);
+        if (peer != NULL)
+        {
+            cplat_local_lock_lock(peer->send_window_mutex, cplat_timespan_infinity());
+            has_resend = potr_internal_window_send_first_resend(&peer->send_window, &resend_seq);
+            cplat_local_lock_unlock(peer->send_window_mutex);
+        }
+
+        if (has_resend == 0)
+        {
+            return peer;
+        }
+
+        /* 再送する間に相手が解放されることがあるため、ロックを放し、再送の後にピアを探し直す。 */
+        cplat_local_lock_unlock(ctx->peers_mutex);
+
+        if (send_resends(ctx) != POTR_OK)
+        {
+            cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
+            return NULL;
+        }
+    }
+}
+
+/*
  * N:1 モード専用: 記録による抑制の間、どのピア宛の DATA も送出せずに待つ。
  * 送信スレッドの終了と、サービスの継続を妨げる異常では、待たずに戻る。
  * 抑制は、トレースのスレッドの書き出しが進んだ時点か、書き出しの停滞を検出した時点で解ける。
  * どちらも送信キューの待機スレッドを起こさないため、POTR_INTERNAL_FLOW_LIMIT_RECHECK_MS [ms] ごとに確かめ直す。
- * ピアごとの遅れの積算と切断の判定は受信スレッドが行うため、待つ間も続く。
+ * ピアごとの遅れの積算と切断の判定は受信スレッドが行うため、待つ間も続く。渡された再送は、待つ間も送る。
  */
 static void wait_trace_resume(potr_context *ctx)
 {
@@ -2104,7 +2401,10 @@ static void wait_trace_resume(potr_context *ctx)
            cplat_atomic_load_i32(&ctx->send_thread_running, CPLAT_MEMORY_ORDER_ACQUIRE) != 0 &&
            cplat_atomic_load_i32(&ctx->fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE) == POTR_OK)
     {
-        potr_internal_send_queue_wait_flow(&ctx->send_queue, &generation, trace_recheck_wait());
+        if (send_requested_resends(ctx) == 0)
+        {
+            potr_internal_send_queue_wait_flow(&ctx->send_queue, &generation, trace_recheck_wait());
+        }
     }
 }
 
@@ -2191,7 +2491,7 @@ static int flow_control_sender_idle(potr_context *ctx)
  * multicast と broadcast の送信者は、前回の判定からの経過時間を、前回の判定で送出を止めていた受信者へ加算する。
  * 判定を飛ばすと、自局の記録のために止めた時間が受信者の責任になり、受信者を誤って除外するためである。
  * 取り出し済みの先頭エントリは、解除、要求の期限の経過、送出上限の更新または破棄、close の開始のいずれかの後に送出する。
- * 再送、PING、FIN などはほかのスレッドが送出するため、抑制中も継続する。
+ * 渡された再送は、待つ間も送る。PING、FIN などはほかのスレッドが送出するため、抑制中も継続する。
  * 戻り値は、送出上限に達するまでに送出できる DATA のパケット数である (上限がない場合は UINT32_MAX)。
  */
 static uint32_t wait_flow_resume(potr_context *ctx)
@@ -2250,7 +2550,10 @@ static uint32_t wait_flow_resume(potr_context *ctx)
             }
         }
 
-        potr_internal_send_queue_wait_flow(&ctx->send_queue, &generation, wait);
+        if (send_requested_resends(ctx) == 0)
+        {
+            potr_internal_send_queue_wait_flow(&ctx->send_queue, &generation, wait);
+        }
     }
 
     if (announced != 0)
@@ -2280,8 +2583,9 @@ static void send_thread_func(void *arg)
             potr_internal_payload_elem first;
             int pop_result = pop_peer_mode(ctx, &first);
 
-            if (pop_result == POTR_ERR_TIMEOUT)
+            if (is_pop_interrupted(ctx, pop_result) != 0)
             {
+                (void)send_requested_resends(ctx);
                 continue;
             }
 
@@ -2304,8 +2608,16 @@ static void send_thread_func(void *arg)
         /* 前のまとめ送りが 1 件の途中で終わった場合は、新しいエントリを取り出さずに続きを送る。 */
         if (cursor.pending == 0)
         {
-            /* キューからエントリを取り出す (ブロッキング)。 */
-            if (potr_internal_send_queue_pop(&ctx->send_queue, &cursor.entry, &ctx->send_thread_running) != POTR_OK)
+            /* キューからエントリを取り出す (ブロッキング)。再送を渡された場合は、取り出さずに POTR_ERR_TIMEOUT で戻る。 */
+            int pop_result = potr_internal_send_queue_pop(&ctx->send_queue, &cursor.entry, &ctx->send_thread_running);
+
+            if (is_pop_interrupted(ctx, pop_result) != 0)
+            {
+                (void)send_requested_resends(ctx);
+                continue;
+            }
+
+            if (pop_result != POTR_OK)
             {
                 break;
             }

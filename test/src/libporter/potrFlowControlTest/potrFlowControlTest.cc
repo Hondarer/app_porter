@@ -3322,6 +3322,8 @@ TEST_F(potrFlowControlTest, expiry_rollback_preserves_new_session_unnotified_lim
     slot.frag_packet_count = &ctx.frag_packet_count;
     slot.frag_compressed = &ctx.frag_compressed;
     slot.recv_window = &ctx.recv_window;
+    slot.send_window = &ctx.send_window;
+    slot.send_window_mutex = ctx.send_window_mutex;
     potr_packet ping = {};
     ping.flags = POTR_FLAG_PING;
     ping.session_id = 42U;
@@ -3331,8 +3333,8 @@ TEST_F(potrFlowControlTest, expiry_rollback_preserves_new_session_unnotified_lim
     // Pre-Assert
     // [Pre-Assert確認_正常系] - セッションの採用と取り消しが共通のロックを取得すること。
     EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.flow_limit_mutex, _)).Times(2);
-    // [Pre-Assert確認_正常系] - セッションの採用で、次通番を送信ウィンドウのロックの下で 1 回だけ読むこと。
-    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.send_window_mutex, _)).Times(1);
+    // [Pre-Assert確認_正常系] - セッションの採用で、送信ウィンドウのロックを 2 回取得すること。(渡した再送の取り消しと、次通番の読み取り)
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.send_window_mutex, _)).Times(2);
     // Act
     int exchanged = cplat_atomic_compare_exchange_u64(&ctx.flow_send_limit, &expected, POTR_FLOW_SEND_LIMIT_NO_PEER,
                                                       CPLAT_MEMORY_ORDER_SEQ_CST);

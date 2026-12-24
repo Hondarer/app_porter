@@ -114,8 +114,8 @@ Table: 送信者 (SENDER) のスレッド構成と役割
 
 | スレッド | 役割 |
 |---|---|
-| 送信スレッド | 送信キューからエレメントを取り出し、DATA パケットを構築して全パスへ送信します。キューに同時にある複数の DATA パケットは、パスごとに 1 回の一括の送信で送ります (「送信スレッドのまとめ送り」参照)。 |
-| 受信スレッド | NACK / REJECT / FIN / FIN_ACK などの制御パケットを処理し、再送・close 完了通知・DISCONNECTED 発火を行います。 |
+| 送信スレッド | 送信キューからエレメントを取り出し、DATA パケットを構築して全パスへ送信します。キューに同時にある複数の DATA パケットは、パスごとに 1 回の一括の送信で送ります (「送信スレッドのまとめ送り」参照)。受信スレッドが渡した再送は、新しい DATA より先に送ります。 |
+| 受信スレッド | NACK / REJECT / FIN / FIN_ACK などの制御パケットを処理し、送信スレッドへの再送の受け渡し・close 完了通知・DISCONNECTED 発火を行います。 |
 | ヘルス チェック スレッド | 非 TCP は 1 サービス 1 本。一定間隔で PING を送信します。RAW の片方向 (type 1-3) だけは、最後の有効 DATA 送信時刻も監視し、DATA の送信中は PING を送信しません。 |
 
 ### 送信スレッドのまとめ送り
@@ -436,7 +436,7 @@ Table: porter コンポーネントの責務と境界条件一覧
 | `thread/thread_recv_slot.c` | 1:1／N:1 の受信状態参照、フラグメント結合、展開、DATA 配信 | 順序整列済みのエレメントを受け取り、データの所有権は移動しない |
 | `thread/thread_recv_session.c` | セッション triplet の採用判定、経路切断、PING 受信状態の更新、送信元学習 | 旧セッションでは受信状態を変更しない |
 | `thread/thread_recv_fin.c` | pending FIN の判定、`FIN_ACK` 送受信、FIN による切断 | 判定と発火を分離し、`recv_window_mutex` 保持中は発火しない |
-| `thread/thread_recv_window.c` | ウィンドウ投入、NACK 再送要求、REJECT、リオーダー | ループへ個別の状態操作を公開せず、再送と順序整列を入口関数へ集約する |
+| `thread/thread_recv_window.c` | ウィンドウ投入、NACK の送出、NACK への応答 (再送の受け渡し、REJECT)、リオーダー | ループへ個別の状態操作を公開せず、NACK への応答と順序整列を入口関数へ集約する |
 | `thread/thread_recv_dispatch.c` | 構成済みスロットへの FIN / REJECT / DATA / PING 振り分け | ピア検索と mutex は呼び出し側が担当する |
 | `trace/trace_point.c` | 観測したパケットの識別情報と本文を、1 件の記録に詰める | 記録していない間は何もしない。検証に失敗した入力では、読み取れない項目を有効にしない |
 | `trace/trace_recorder.c` | トレースのスレッドの実行、記録の開始と停止、停滞の検出、サービスを閉じるときの打ち切り | 通信の結果とイベントを変えず、失敗は診断出力だけに残す |
@@ -561,7 +561,7 @@ flowchart TD
     trace_recorder --> trace_buffer
     trace_recorder --> trace_monitor
     trace_recorder --> trace_file
-    thread_recv_window -->|"NACK / REJECT / 再送"| net
+    thread_recv_window -->|"NACK / REJECT"| net
 ```
 
 Figure: porter コンポーネント構成
@@ -733,7 +733,7 @@ Table: プラットフォーム抽象化の型と定義
  |                target 到達後に POTR_EVENT_DISCONNECTED 発火 (TCP は FIN_ACK 返送)
  |
  +- NACK      --→ 送信ウィンドウから該当パケットを検索
- |                 存在すれば選択中グループの経路へ再送 / 存在しなければ REJECT 送出
+ |                 存在すれば送信スレッドへ再送を渡す / 存在しなければ REJECT 送出
  |
  +- REJECT    --→ POTR_EVENT_DISCONNECTED 発火 (受信者側)
 ```

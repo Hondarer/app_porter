@@ -153,9 +153,10 @@ Figure: 相手に合わせて送る直前に分ける例 (自局の上限 1,376 
 sequenceDiagram
     autonumber
     participant ST as 送信スレッド
+    participant SRT as 受信スレッド<br>(送信側)
     participant SUDP as UDP<br>(送信側)
     participant RUDP as UDP<br>(受信側)
-    participant RRT as 受信スレッド
+    participant RRT as 受信スレッド<br>(受信側)
 
     ST->>SUDP: DATA[seq=10] 送信
     ST->>SUDP: DATA[seq=11] 送信
@@ -178,12 +179,11 @@ sequenceDiagram
         RRT->>SUDP: NACK[ack_num=11] 送信 (タイムアウト後)
     end
 
-    Note over ST: NACK 受信スレッドが受け取る
+    SUDP->>SRT: NACK[ack_num=11] 受信
+    SRT->>SRT: 送信ウィンドウから seq=11 を検索し、<br>再送を待つ印を付ける
+    SRT->>ST: 再送を渡す (待たずに受信へ戻る)
 
-    SUDP->>ST: NACK[ack_num=11] 受信
-    ST->>ST: 送信ウィンドウから seq=11 を検索
-
-    ST->>SUDP: DATA[seq=11] 再送 (選択中グループのパス)
+    ST->>SUDP: DATA[seq=11] 再送 (選択中グループのパス)<br>新しい DATA より先に送る
 
     SUDP->>RUDP: DATA[seq=11] 到着
 

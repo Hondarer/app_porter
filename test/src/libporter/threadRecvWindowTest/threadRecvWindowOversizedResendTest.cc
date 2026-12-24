@@ -29,14 +29,14 @@ struct OversizedResendParam
     int encrypt_enabled;
     uint32_t payload_size;
     uint32_t requester_limit;
-    uint32_t expected_flags;
+    int expected_resend; /* 送信スレッドへ再送を渡す場合は 1、REJECT を返す場合は 0 */
 };
 
 void PrintTo(const OversizedResendParam &, std::ostream *);
 void PrintTo(const OversizedResendParam &p, std::ostream *os)
 {
     *os << "name: " << p.name << ", encrypt_enabled: " << p.encrypt_enabled << ", payload_size: " << p.payload_size
-        << ", requester_limit: " << p.requester_limit << ", expected_flags: " << p.expected_flags;
+        << ", requester_limit: " << p.requester_limit << ", expected_resend: " << p.expected_resend;
 }
 
 } // namespace
@@ -55,7 +55,6 @@ TEST_P(threadRecvWindowOversizedResendTest, rejects_data_over_requester_limit)
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     std::vector<uint8_t> wire(POTR_PACKET_HEADER_SIZE + 1400U + 1U);
-    std::vector<uint8_t> plain(1400U);
     std::vector<uint8_t> payload(param.payload_size, 0x5AU);
     std::vector<uint32_t> sent_flags;
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
@@ -64,7 +63,6 @@ TEST_P(threadRecvWindowOversizedResendTest, rejects_data_over_requester_limit)
     ctx.recv_payload_capacity = 1400U;
     ctx.n_path = 1;
     ctx.recv_buf = wire.data();
-    ctx.recv_crypto_buf = plain.data();
     potr_internal_tx_session_init(&ctx.tx_session);
     // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
     porter_test_owned_lock window_lock(&ctx.send_window_mutex);
@@ -92,10 +90,11 @@ TEST_P(threadRecvWindowOversizedResendTest, rejects_data_over_requester_limit)
     // [状態] - 自局の上限に param.requester_limit を載せた、通番 0 の NACK を用意する。
 
     // Pre-Assert
-    // [Pre-Assert確認_正常系] - potr_internal_udp_sendto() が 1 回呼び出されること。
+    // [Pre-Assert確認_正常系] - potr_internal_udp_sendto() が、param.expected_resend が 0 の場合だけ 1 回呼び出されること。
     // [Pre-Assert手順] - 送出したパケットの種別を残し、POTR_OK を返す。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(&ctx, 0, _, _, _, _))
-        .WillOnce(
+        .Times((param.expected_resend != 0) ? 0 : 1)
+        .WillRepeatedly(
             [&](potr_context *, int, const void *bytes, size_t size, const cplat_ipv4_endpoint *, cplat_error *)
             {
                 potr_packet sent = {};
@@ -108,20 +107,23 @@ TEST_P(threadRecvWindowOversizedResendTest, rejects_data_over_requester_limit)
     thread_recv_window_on_nack(&slot, &nack); // [手順] - NACK を処理する。
 
     // Assert
-    // [確認_正常系] - 送出したパケットの種別が param.expected_flags であること。
-    EXPECT_EQ((std::vector<uint32_t>{param.expected_flags}), sent_flags);
+    // [確認_正常系] - 送出したパケットが、param.expected_resend が 1 の場合はなく、0 の場合は REJECT の 1 個であること。
+    EXPECT_EQ((param.expected_resend != 0) ? std::vector<uint32_t>{} : std::vector<uint32_t>{POTR_FLAG_REJECT},
+              sent_flags);
+    // [確認_正常系] - 通番 0 の再送を待つ印が、param.expected_resend と一致すること。
+    EXPECT_EQ(param.expected_resend, potr_internal_window_send_is_resend_marked(&ctx.send_window, 0U));
 
     // Cleanup
     potr_internal_window_dispose(&ctx.send_window);
 }
 
 INSTANTIATE_TEST_SUITE_P(Sizes, threadRecvWindowOversizedResendTest,
-                         Values(OversizedResendParam{"plain_exact", 0, 1276U, 1276U, POTR_FLAG_DATA},
-                                OversizedResendParam{"plain_one_over", 0, 1277U, 1276U, POTR_FLAG_REJECT},
-                                OversizedResendParam{"encrypted_exact", 1, 1260U, 1276U, POTR_FLAG_DATA},
-                                OversizedResendParam{"encrypted_one_over", 1, 1261U, 1276U, POTR_FLAG_REJECT},
-                                OversizedResendParam{"minimum_limit", 0, 65U, 64U, POTR_FLAG_REJECT},
-                                OversizedResendParam{"invalid_limit_is_ignored", 0, 1376U, 63U, POTR_FLAG_DATA},
-                                OversizedResendParam{"unknown_limit_is_ignored", 0, 1376U, 0U, POTR_FLAG_DATA}),
+                         Values(OversizedResendParam{"plain_exact", 0, 1276U, 1276U, 1},
+                                OversizedResendParam{"plain_one_over", 0, 1277U, 1276U, 0},
+                                OversizedResendParam{"encrypted_exact", 1, 1260U, 1276U, 1},
+                                OversizedResendParam{"encrypted_one_over", 1, 1261U, 1276U, 0},
+                                OversizedResendParam{"minimum_limit", 0, 65U, 64U, 0},
+                                OversizedResendParam{"invalid_limit_is_ignored", 0, 1376U, 63U, 1},
+                                OversizedResendParam{"unknown_limit_is_ignored", 0, 1376U, 0U, 1}),
                          [](const TestParamInfo<OversizedResendParam> &param_info)
                          { return std::string(param_info.param.name); });

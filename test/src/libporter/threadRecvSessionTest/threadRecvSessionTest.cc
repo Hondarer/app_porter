@@ -8,6 +8,8 @@
 #include <porter_test_owned_lock.h>
 #include "thread_recv_session.h"
 #include <cstring>
+#include <ostream>
+#include <string>
 
 // 初回、再接続、秒・ナノ秒・ID の大小、完全一致で、採用結果、結合状態、相手の再起動による切断を照合する。 (AC-32)
 TEST(threadRecvSessionTest, adoption_resets_only_new_udp_sessions)
@@ -341,3 +343,75 @@ TEST(threadRecvSessionTest, peer_readoption_is_local)
     // [確認_正常系] - 別のピアの断片を "XY" と比較した std::memcmp() の戻り値が 0 であること。
     EXPECT_EQ(0, std::memcmp(peers[1].frag_buf, "XY", 2U));
 }
+
+namespace
+{
+
+/** 受けたパケットのセッションと、渡した再送を取り消すかどうかの組です。 */
+struct ForgetResendParam
+{
+    const char *name;
+    potr_type type;
+    int known;           /* 相手のセッションが既知か */
+    int64_t session_sec; /* 受けたパケットのセッションの開始時刻 (既知のセッションは 10) */
+    int64_t expected_clears;
+};
+
+void PrintTo(const ForgetResendParam &, std::ostream *);
+void PrintTo(const ForgetResendParam &p, std::ostream *os)
+{
+    *os << "name: " << p.name << ", type: " << static_cast<int>(p.type) << ", known: " << p.known
+        << ", session_sec: " << p.session_sec << ", expected_clears: " << p.expected_clears;
+}
+
+} // namespace
+
+class threadRecvSessionForgetResendTest : public TestWithParam<ForgetResendParam>
+{
+};
+
+// 双方向の UDP で相手のセッションが替わった場合だけ、前のセッションの相手のために渡した再送を取り消すことの確認
+// potr-req: id=POTR-DELIVERY-FUNC-003; uuid=a7112d86-f721-45e9-aa27-adf0b87b6e7a
+TEST_P(threadRecvSessionForgetResendTest, handed_resends_are_canceled_for_new_session)
+{
+    // Arrange
+    const ForgetResendParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    thread_recv_slot slot = {};
+    potr_packet pkt = {};
+    // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+    porter_test_owned_lock window_lock(&ctx.send_window_mutex);
+    ctx.service.type = param.type;
+    ctx.peer_session_known = param.known;
+    ctx.peer_session_ts = {10, 0};
+    ctx.peer_session_id = 30U; // [状態] - 既知のセッションを (10, 0, 30) とし、既知かどうかを param.known とする。
+    thread_recv_slot_init_ctx(&slot, &ctx);
+    pkt.flags = POTR_FLAG_PING;
+    pkt.session_tv_sec = param.session_sec;
+    pkt.session_id = 30U; // [状態] - 開始時刻が param.session_sec のセッションの PING を用意する。
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_window_send_clear_all_resends() が、&ctx.send_window を指定して param.expected_clears 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_window_send_clear_all_resends(&ctx.send_window))
+        .Times(static_cast<int>(param.expected_clears));
+
+    // Act
+    // [手順] - thread_recv_session_adopt() を呼び出す。
+    const int actual_ret = thread_recv_session_adopt(&slot, &pkt);
+
+    // Assert
+    // [確認_正常系] - actual_ret が、古いセッションの場合は 0、それ以外は 1 であること。
+    EXPECT_EQ((param.session_sec < 10) ? 0 : 1, actual_ret);
+}
+
+INSTANTIATE_TEST_SUITE_P(Sessions, threadRecvSessionForgetResendTest,
+                         Values(ForgetResendParam{"bidir_new_session", POTR_TYPE_UNICAST_BIDIR, 1, 11, 1},
+                                ForgetResendParam{"bidir_first_contact", POTR_TYPE_UNICAST_BIDIR, 0, 10, 1},
+                                ForgetResendParam{"n1_client_new_session", POTR_TYPE_UNICAST_BIDIR_N1, 1, 11, 1},
+                                ForgetResendParam{"bidir_same_session", POTR_TYPE_UNICAST_BIDIR, 1, 10, 0},
+                                ForgetResendParam{"bidir_old_session", POTR_TYPE_UNICAST_BIDIR, 1, 9, 0},
+                                ForgetResendParam{"oneway_new_session", POTR_TYPE_UNICAST, 1, 11, 0}),
+                         [](const TestParamInfo<ForgetResendParam> &param_info)
+                         { return std::string(param_info.param.name); });

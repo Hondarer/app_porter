@@ -290,6 +290,24 @@ typedef struct potr_internal_nack_dedup_entry
     potr_internal_optional_monotonic_time processed_at; /**< 処理時刻。未設定は未使用スロット。 */
 } potr_internal_nack_dedup_entry;
 
+/**
+ *  @brief          再送または REJECT した通番と時刻を、NACK 重複抑制バッファーへ記録します。
+ *  @param[in,out]  entries      NACK 重複抑制バッファー (POTR_NACK_DEDUP_SLOTS 要素)。
+ *  @param[in,out]  next         次に書き込むスロット。
+ *  @param[in]      ack_num      再送または REJECT した ack_num。
+ *  @param[in]      processed_at 再送または REJECT した時刻。
+ *
+ *  最も古いスロットから順に上書きします。\n
+ *  再送は送信スレッド、REJECT は受信スレッドが記録するため、呼び出し元は send_window_mutex を保持してください。
+ */
+static inline void potr_internal_nack_dedup_record(potr_internal_nack_dedup_entry *entries, uint8_t *next,
+                                                   uint32_t ack_num, cplat_monotonic_time processed_at)
+{
+    entries[*next].ack_num = ack_num;
+    potr_internal_optional_monotonic_time_set(&entries[*next].processed_at, processed_at);
+    *next = (uint8_t)((*next + 1U) % POTR_NACK_DEDUP_SLOTS);
+}
+
 /** GROUP の受信ウィンドウの基点を、次の有効な PING/DATA で合わせ直すかです。 */
 typedef enum potr_internal_recv_rebase
 {
@@ -422,8 +440,9 @@ typedef struct potr_internal_peer_context
     uint8_t _pad_flow_stall_accum[6]; /**< パディング。 */
 
     /* NACK 重複抑制 */
-    potr_internal_nack_dedup_entry nack_dedup_buf[POTR_NACK_DEDUP_SLOTS]; /**< NACK 重複抑制バッファー。 */
-    uint8_t nack_dedup_next;                                              /**< 次に書き込むスロット。 */
+    potr_internal_nack_dedup_entry
+        nack_dedup_buf[POTR_NACK_DEDUP_SLOTS]; /**< NACK 重複抑制バッファー。send_window_mutex で保護。 */
+    uint8_t nack_dedup_next;                   /**< 次に書き込むスロット。send_window_mutex で保護。 */
     uint8_t _pad_recv_gap[7]; /**< パディング (recv_gap を 8 [byte] 境界に揃える)。 */
 
     potr_internal_recv_gap recv_gap; /**< 受信ウィンドウの欠番の待機と通知の状態。 */
@@ -958,12 +977,11 @@ struct potr_context
     cplat_atomic_u64 oversized_count; /**< 受信バッファーに入らなかったパケットの件数。警告の間引きに使います。 */
     cplat_atomic_u64
         oversized_message_count; /**< max_message_size を超えて捨てたメッセージの件数。警告の間引きに使います。 */
-    uint8_t
-        *recv_crypto_buf; /**< 受信復号と UDP 再送平文の退避用バッファー (動的確保、recv_payload_capacity バイト)。 */
+    uint8_t *recv_crypto_buf;    /**< 受信復号用バッファー (動的確保、recv_payload_capacity バイト)。 */
     uint8_t *tcp_recv_buf
         [POTR_MAX_PATH]; /**< TCP 経路専用受信バッファー (動的確保、POTR_PACKET_HEADER_SIZE + recv_payload_capacity バイト)。 */
     uint8_t *
-        recv_buf; /**< 受信バッファー / 再送 wire 組立バッファー (動的確保。POTR_PACKET_HEADER_SIZE + recv_payload_capacity + 1 バイト)。最後の 1 バイトは、入りきらないデータグラムの検出に使います。 */
+        recv_buf; /**< 受信バッファー / NACK と REJECT の wire 組立バッファー (動的確保。POTR_PACKET_HEADER_SIZE + recv_payload_capacity + 1 バイト)。最後の 1 バイトは、入りきらないデータグラムの検出に使います。 */
     uint8_t *
         send_wire_buf; /**< 送信 wire 組立バッファー (動的確保。POTR_PACKET_HEADER_SIZE + max_payload バイト)。送信スレッドのみ使用。 */
 
@@ -975,8 +993,9 @@ struct potr_context
     uint32_t _pad_send_thread; /**< パディング (nack_dedup_buf を 8 [byte] 境界に揃える)。 */
 
     /* 送信者: NACK 重複抑制リング バッファー */
-    potr_internal_nack_dedup_entry nack_dedup_buf[POTR_NACK_DEDUP_SLOTS]; /**< NACK 重複抑制エントリ配列。 */
-    uint8_t nack_dedup_next;                                              /**< 次に書き込むスロット インデックス。 */
+    potr_internal_nack_dedup_entry
+        nack_dedup_buf[POTR_NACK_DEDUP_SLOTS]; /**< NACK 重複抑制エントリ配列。send_window_mutex で保護。 */
+    uint8_t nack_dedup_next;                   /**< 次に書き込むスロット インデックス。send_window_mutex で保護。 */
     uint8_t _pad_nack_dedup[7]; /**< パディング (reorder フィールドを 4 [byte] 境界に揃える)。 */
     int send_has_data;          /**< 現セッションで DATA を 1 件以上送信済みか (1: 送信済み, 0: 未送信)。 */
     cplat_atomic_i32

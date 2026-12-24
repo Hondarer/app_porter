@@ -181,6 +181,11 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_window_recv_reset")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_window_recv_push")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_window_send_get")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_window_send_mark_resend")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_window_send_is_resend_marked")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_window_send_first_resend")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_window_send_clear_resend")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_window_send_clear_all_resends")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_window_send_push")
     #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_apply_remote_path_ping_state")
     #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_authenticate_packet")
@@ -228,6 +233,10 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_check_space")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_wait_flow")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_wake_flow")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_request_resend")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_take_resend")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_finish_resend")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_get_failure")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_defer")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_complete_deferred")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_receiver_flow_suppressed")
@@ -421,6 +430,11 @@ class Mock_porter
     MOCK_METHOD(int, potr_internal_window_recv_push, (potr_internal_window * win, const potr_packet *packet));
     MOCK_METHOD(int, potr_internal_window_send_get,
                 (const potr_internal_window *win, uint32_t seq_num, potr_packet *packet_out));
+    MOCK_METHOD(int, potr_internal_window_send_mark_resend, (potr_internal_window * win, uint32_t seq_num));
+    MOCK_METHOD(int, potr_internal_window_send_is_resend_marked, (const potr_internal_window *win, uint32_t seq_num));
+    MOCK_METHOD(int, potr_internal_window_send_first_resend, (const potr_internal_window *win, uint32_t *seq_num_out));
+    MOCK_METHOD(void, potr_internal_window_send_clear_resend, (potr_internal_window * win, uint32_t seq_num));
+    MOCK_METHOD(void, potr_internal_window_send_clear_all_resends, (potr_internal_window * win));
     MOCK_METHOD(int, potr_internal_window_send_push, (potr_internal_window * win, const potr_packet *packet));
     MOCK_METHOD(void, thread_recv_apply_remote_path_ping_state, (uint8_t *dst, const uint8_t *src, size_t count));
     MOCK_METHOD(int, thread_recv_authenticate_packet,
@@ -503,6 +517,10 @@ class Mock_porter
     MOCK_METHOD(void, potr_internal_send_queue_wait_flow,
                 (potr_internal_send_queue * q, uint64_t *generation, cplat_timespan timeout));
     MOCK_METHOD(void, potr_internal_send_queue_wake_flow, (potr_internal_send_queue * q));
+    MOCK_METHOD(void, potr_internal_send_queue_request_resend, (potr_internal_send_queue * q));
+    MOCK_METHOD(int, potr_internal_send_queue_take_resend, (potr_internal_send_queue * q));
+    MOCK_METHOD(void, potr_internal_send_queue_finish_resend, (potr_internal_send_queue * q));
+    MOCK_METHOD(int, potr_internal_send_queue_get_failure, (potr_internal_send_queue * q));
     MOCK_METHOD(uint64_t, potr_internal_send_queue_defer, (potr_internal_send_queue * q));
     MOCK_METHOD(void, potr_internal_send_queue_complete_deferred,
                 (potr_internal_send_queue * q, uint64_t ticket, int result));

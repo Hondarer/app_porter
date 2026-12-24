@@ -33,6 +33,7 @@ static void slot_forget_sender_paths(thread_recv_slot *slot);
 static void slot_notify_restart(thread_recv_slot *slot);
 static void slot_clear_pending_data(thread_recv_slot *slot);
 static void slot_forget_flow_control(thread_recv_slot *slot);
+static void slot_forget_resends(thread_recv_slot *slot);
 
 /* Doxygen コメントは、宣言に記載 */
 
@@ -68,6 +69,7 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
         potr_internal_recv_gap_clear(slot->recv_gap);
         slot_clear_pending_data(slot);
         slot_forget_flow_control(slot);
+        slot_forget_resends(slot);
         slot_forget_sender_paths(slot);
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
                    "recv[service_id=%" PRId64 "]: new session (first contact), new_id=%u seq=%u",
@@ -152,6 +154,7 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
     potr_internal_recv_gap_clear(slot->recv_gap);
     slot_clear_pending_data(slot);
     slot_forget_flow_control(slot);
+    slot_forget_resends(slot);
     slot_forget_sender_paths(slot);
 
     /*
@@ -479,4 +482,21 @@ static void slot_forget_flow_control(thread_recv_slot *slot)
     cplat_atomic_store_u64(&slot->ctx->flow_send_limit, POTR_FLOW_SEND_LIMIT_UNNOTIFIED | (uint64_t)next_seq,
                            CPLAT_MEMORY_ORDER_RELEASE);
     cplat_local_lock_unlock(slot->ctx->flow_limit_mutex);
+}
+
+/*
+ * 前のセッションの相手に求められ、送信スレッドへ渡したまま送っていない再送を取り消す。
+ * 新しいセッションの相手は、最初に受けたパケットの通番から受信を始めるため、前のセッションの相手のための再送が届くと、
+ * 古い通番から始めることになるためである。
+ */
+static void slot_forget_resends(thread_recv_slot *slot)
+{
+    if (!is_bidirectional_udp_type(slot->ctx->service.type))
+    {
+        return;
+    }
+
+    cplat_local_lock_lock(slot->send_window_mutex, cplat_timespan_infinity());
+    potr_internal_window_send_clear_all_resends(slot->send_window);
+    cplat_local_lock_unlock(slot->send_window_mutex);
 }

@@ -498,8 +498,8 @@ TEST(threadRecvDispatchTest, accepted_fin_is_recorded_before_fin_handling)
     EXPECT_EQ(0, peer_change); // [確認_正常系] - ピア用の thread_recv_dispatch_packet() の戻り値が 0 であること。
 }
 
-// N 対 1 で受信バッファーを再送に使う前に、受信した NACK を記録することの確認
-TEST(threadRecvDispatchTest, peer_nack_is_recorded_before_retransmission)
+// N 対 1 で受信バッファーを REJECT の封緘に使う前に、受信した NACK を記録することの確認
+TEST(threadRecvDispatchTest, peer_nack_is_recorded_before_reject)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -507,16 +507,14 @@ TEST(threadRecvDispatchTest, peer_nack_is_recorded_before_retransmission)
     potr_context ctx = {};
     potr_internal_peer_context peer = {};
     uint8_t wire[POTR_PACKET_HEADER_SIZE + 128U] = {};
-    uint8_t plain[128] = {};
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR_N1;
     ctx.is_multi_peer = 1;
     ctx.n_path = 1;
     ctx.sock[0] = static_cast<cplat_socket>(7);
     ctx.service.path_group[0] = 1;
-    ctx.global.max_payload = sizeof(plain);
-    ctx.recv_payload_capacity = sizeof(plain);
+    ctx.global.max_payload = 128U;
+    ctx.recv_payload_capacity = 128U;
     ctx.recv_buf = wire;
-    ctx.recv_crypto_buf = plain;
     ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
     peer.peer_id = 1U;
     peer.dest_addr[0].address = cplat_hton32(0x7F000001U);
@@ -532,16 +530,9 @@ TEST(threadRecvDispatchTest, peer_nack_is_recorded_before_retransmission)
     thread_recv_slot slot = {};
     thread_recv_slot_init_peer(&slot, &ctx, &peer);
     const cplat_ipv4_endpoint sender = peer.dest_addr[0];
-    potr_packet data = {};
-    potr_internal_packet_session_hdr identity = {};
-    const uint8_t payload[] = {0, 0, 0, 0, 0, 1, 'C'};
-    // [状態確認] - potr_internal_packet_build_packed() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_build_packed(&data, &identity, 0U, payload, sizeof(payload)));
-    // [状態確認] - potr_internal_window_send_push() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_window_send_push(&peer.send_window, &data));
     potr_packet nack = {};
     nack.flags = POTR_FLAG_NACK;
-    // [状態] - ピアの送信ウィンドウに保持した通番 0 の DATA に対する NACK を用意する。
+    // [状態] - ピアの送信ウィンドウにない通番 0 の DATA に対する NACK を用意する。
 
     // Pre-Assert
     InSequence order;
@@ -553,8 +544,8 @@ TEST(threadRecvDispatchTest, peer_nack_is_recorded_before_retransmission)
     // [Pre-Assert手順] - potr_internal_udp_sendto() から POTR_OK を返す。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(&ctx, 0, wire, _, &peer.dest_addr[0], _))
         .WillOnce(Return(POTR_OK));
-    // [Pre-Assert確認_正常系] - potr_internal_trace_point_record_send() が &ctx、0、wire、&peer.dest_addr[0]、POTR_OK、1 を指定して 1 回呼び出されること。
-    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_send(&ctx, 0, _, wire, _, &peer.dest_addr[0], POTR_OK, 1))
+    // [Pre-Assert確認_正常系] - potr_internal_trace_point_record_send() が &ctx、0、wire、&peer.dest_addr[0]、POTR_OK、0 を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_send(&ctx, 0, _, wire, _, &peer.dest_addr[0], POTR_OK, 0))
         .Times(1);
 
     // Act
@@ -579,14 +570,14 @@ struct ServiceNackParam
     const char *name;
     potr_type type;
     potr_role role;
-    int64_t expected_retransmits;
+    int64_t expected_requests;
 };
 
 void PrintTo(const ServiceNackParam &, std::ostream *);
 void PrintTo(const ServiceNackParam &p, std::ostream *os)
 {
     *os << "name: " << p.name << ", type: " << static_cast<int>(p.type) << ", role: " << static_cast<int>(p.role)
-        << ", expected_retransmits: " << p.expected_retransmits;
+        << ", expected_requests: " << p.expected_requests;
 }
 
 } // namespace
@@ -595,8 +586,8 @@ class threadRecvDispatchServiceNackTest : public TestWithParam<ServiceNackParam>
 {
 };
 
-// unicast_bidir では役割によらず再送の要求に応え、片方向の受信者では応えないことの確認
-TEST_P(threadRecvDispatchServiceNackTest, bidir_retransmits_in_either_role)
+// unicast_bidir では役割によらず、再送を送信スレッドへ渡し、片方向の受信者では渡さないことの確認
+TEST_P(threadRecvDispatchServiceNackTest, bidir_requests_resend_in_either_role)
 {
     // Arrange
     const ServiceNackParam &param = GetParam();
@@ -604,7 +595,6 @@ TEST_P(threadRecvDispatchServiceNackTest, bidir_retransmits_in_either_role)
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     uint8_t wire[POTR_PACKET_HEADER_SIZE + 128U] = {};
-    uint8_t plain[128] = {};
     // [状態] - 通信種別が param.type、役割が param.role で、経路 0 が通じている 1:1 のサービスを用意する。
     ctx.service.type = param.type;
     ctx.role = param.role;
@@ -614,10 +604,9 @@ TEST_P(threadRecvDispatchServiceNackTest, bidir_retransmits_in_either_role)
     ctx.path_logical_alive[0] = 1;
     ctx.dest_addr[0].address = cplat_hton32(0x7F000001U);
     ctx.dest_addr[0].port = cplat_hton16(5000U);
-    ctx.global.max_payload = sizeof(plain);
-    ctx.recv_payload_capacity = sizeof(plain);
+    ctx.global.max_payload = 128U;
+    ctx.recv_payload_capacity = 128U;
     ctx.recv_buf = wire;
-    ctx.recv_crypto_buf = plain;
     potr_internal_tx_session_init(&ctx.tx_session);
     // [状態確認] - potr_internal_callback_mutex_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_callback_mutex_init(&ctx));
@@ -640,11 +629,11 @@ TEST_P(threadRecvDispatchServiceNackTest, bidir_retransmits_in_either_role)
     // [状態] - 送信ウィンドウに保持した通番 0 の DATA に対する NACK を用意する。
 
     // Pre-Assert
-    // [Pre-Assert確認_正常系] - potr_internal_udp_sendto() が &ctx、0、wire、&ctx.dest_addr[0] を指定して param.expected_retransmits 回呼び出されること。
-    // [Pre-Assert手順] - potr_internal_udp_sendto() から POTR_OK を返す。
-    EXPECT_CALL(mock_porter, potr_internal_udp_sendto(&ctx, 0, wire, _, &ctx.dest_addr[0], _))
-        .Times(static_cast<int>(param.expected_retransmits))
-        .WillRepeatedly(Return(POTR_OK));
+    // [Pre-Assert確認_正常系] - potr_internal_send_queue_request_resend() が &ctx.send_queue を指定して param.expected_requests 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_request_resend(&ctx.send_queue))
+        .Times(static_cast<int>(param.expected_requests));
+    // [Pre-Assert確認_正常系] - potr_internal_udp_sendto() が呼び出されないこと。(受信スレッドが再送しないことの確認)
+    EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _)).Times(0);
 
     // Act
     // [手順] - 通番 0 の再送要求を、サービス用のスロットで処理する。
