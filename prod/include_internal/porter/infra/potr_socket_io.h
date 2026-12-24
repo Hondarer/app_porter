@@ -237,6 +237,19 @@ extern "C"
     extern int potr_internal_tcp_check_writable(potr_context *ctx, int path_idx);
 
     /**
+     *  @brief          ソケットへ渡せた長さを、送信の速さの制限の残量から差し引きます。
+     *
+     *  制限しないサービスでは何もしません。\n
+     *  本ヘッダーの送信の関数は、本関数を内部で呼び出します。`ctx` の経路を公開する前の TCP の接続へ直接書き込む処理だけが、
+     *  書き込みの後に呼び出してください。\n
+     *  単調時刻を取得できない場合は、送ってよい量を求められなくなるため、サービスを異常終了とします。
+     *
+     *  @param[in,out]  ctx  セッション コンテキスト。
+     *  @param[in]      size 渡せた長さ [byte]。パケットの種類を問いません。
+     */
+    extern void potr_internal_count_sent_size(potr_context *ctx, size_t size);
+
+    /**
      *  @brief          TCP フレーム読み取り状態を初期化します。
      *  @param[out]     reader 初期化する読み取り状態。NULL は無処理。
      */

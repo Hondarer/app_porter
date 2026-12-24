@@ -186,6 +186,7 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, potr_internal_send_limiter_consume(_, _)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_tcp_send_all(_, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
     ON_CALL(*this, potr_internal_tcp_check_writable(_, _)).WillByDefault(Return(POTR_OK));
+    ON_CALL(*this, potr_internal_count_sent_size(_, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_tcp_frame_reader_reset(_)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_tcp_frame_reader_step(_, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
     ON_CALL(*this, potr_internal_send_queue_waiter_begin(_, _, _)).WillByDefault(Return());

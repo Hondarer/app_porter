@@ -83,8 +83,8 @@ sequenceDiagram
 
     SAPP->>+CLOSE: potr_service_close(handle)
 
-    CLOSE->>HT: 停止シグナル
-    CLOSE->>CLOSE: 送信キュー drain 完了待機
+    CLOSE->>CLOSE: 送信キューと、渡された再送の drain 完了待機<br>(その間も PING を続ける)
+    CLOSE->>HT: 停止シグナル、終了待機
 
     CLOSE->>UDP: FIN パケット送信<br>(全パス, DATA送信済みなら FIN_TARGET_VALID + ack_num=send_window.next_seq)
 

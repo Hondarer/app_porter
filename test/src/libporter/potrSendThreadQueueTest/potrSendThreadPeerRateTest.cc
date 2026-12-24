@@ -169,6 +169,34 @@ TEST_F(potrSendThreadPeerRateTest, disconnected_peer_does_not_consume_budget)
     EXPECT_EQ(0U, ctx_.send_queue.inflight); // [確認_異常系] - ピア 11 宛ての失敗も記録すること。
 }
 
+// 残量が負の間に、宛先が切断済みのエントリと再送を、残量が戻るのを待たずに終えることの確認
+// potr-req: id=POTR-DELIVERY-FUNC-010; uuid=9c2e3912-5eb9-4657-989f-b3d5717f0f7d
+TEST_F(potrSendThreadPeerRateTest, disconnected_peer_ends_wait_while_budget_is_negative)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrSendThreadPeerRateTest.SetUp]
+    (void)potr_internal_send_limiter_consume(
+        &ctx_.send_limiter, 5000U);  // [状態] - 5,000 バイトの制御パケットを送り、残量が負の状態にする。
+    push_message(kFullMessage, 11U); // [状態] - ピア 11 あてのメッセージを、1 件登録する。
+    at(100 * kUs,
+       [this]()
+       {
+           peers_[0].active = 0;
+           potr_internal_send_queue_wake_flow(&ctx_.send_queue);
+       }); // [状態] - ピア 11 が、100 マイクロ秒の時点で切断される。
+
+    // Pre-Assert
+
+    // Act
+    // [サブ手順参照 名前=potrSendThreadQueueFixture.runSendThread]
+    runSendThread(); // [手順] - 送信スレッドを、送るものがなくなるまで動かす。
+
+    // Assert
+    EXPECT_TRUE(sent_.empty());              // [確認_異常系] - sent_.empty() の戻り値が true であること。
+    EXPECT_EQ(100 * kUs, now_ns_);           // [確認_異常系] - 切断された時点で待つのをやめること。
+    EXPECT_EQ(0U, ctx_.send_queue.inflight); // [確認_異常系] - ctx_.send_queue.inflight が 0 であること。
+}
+
 // 残量を確かめた後に送る経路が増えた場合に、全経路の分の残量がたまるまで待ってから送ることの確認
 // potr-req: id=POTR-TRANSPORT-FUNC-014; uuid=d14e945e-ae24-462d-bfa2-1656ef743425
 TEST_F(potrSendThreadPeerRateTest, path_added_after_check_waits_for_all_paths)

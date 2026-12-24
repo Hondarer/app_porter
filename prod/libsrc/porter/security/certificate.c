@@ -1328,6 +1328,8 @@ static int send_record(potr_context *ctx, potr_internal_certificate_state *state
 
             cplat_error_clear(&detail);
             send_rc = cplat_socket_watch_send_all(stream_watch, wire, wire_size, cancel, remaining, &sent, &detail);
+            potr_internal_count_sent_size(ctx, sent);
+
             if (send_rc != CPLAT_OK)
             {
                 /* 一部送信済み (sent > 0) の場合も接続は途中で切れているため、呼び出し元が接続を解放する。 */

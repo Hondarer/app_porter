@@ -160,6 +160,7 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_limiter_consume")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_send_all")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_check_writable")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_count_sent_size")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_frame_reader_reset")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_frame_reader_step")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_waiter_begin")
@@ -406,6 +407,7 @@ class Mock_porter
                 (potr_context * ctx, int path_idx, const void *buf, size_t size, size_t *sent_out,
                  cplat_error *detail_out));
     MOCK_METHOD(int, potr_internal_tcp_check_writable, (potr_context * ctx, int path_idx));
+    MOCK_METHOD(void, potr_internal_count_sent_size, (potr_context * ctx, size_t size));
     MOCK_METHOD(void, potr_internal_tcp_frame_reader_reset, (potr_internal_tcp_frame_reader * reader));
     MOCK_METHOD(int, potr_internal_tcp_frame_reader_step,
                 (potr_internal_tcp_frame_reader * reader, cplat_socket fd, uint8_t *buf, size_t max_buf,

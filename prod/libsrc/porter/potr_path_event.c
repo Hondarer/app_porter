@@ -18,6 +18,7 @@
 
 #include <cplat/runtime/process.h>
 #include <cplat/sync/sync.h>
+#include <porter/infra/potr_send_queue.h>
 #include <porter/potr_path_event.h>
 #include <porter/potr_notify.h>
 
@@ -253,6 +254,9 @@ void potr_internal_sync_service_path_state_locked(potr_context *ctx, const int *
         else
         {
             prepared->session_event = POTR_EVENT_DISCONNECTED;
+
+            /* 送信の速さの制限の残量を待っている送信スレッドに、送る相手がいなくなったことを確かめ直させる。 */
+            potr_internal_send_queue_wake_flow(&ctx->send_queue);
         }
     }
 }

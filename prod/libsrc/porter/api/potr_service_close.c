@@ -535,7 +535,19 @@ static int close_impl(potr_context *handle)
         return ret;
     }
 
-    /* 非 TCP: ヘルス チェック スレッドを停止する (送信者のみ。同期資源は共通解放まで維持する)。 */
+    /*
+     * 非 TCP: 送信キューを出し切る (送信者のみ)。出し切るまで、ヘルス チェック スレッドを動かし続ける。
+     * 双方向の UDP の相手は、DATA の受信を生存の確認に使わない。先に PING を止めると、送信の速さの制限などで出し切るまでに
+     * 時間がかかる場合に、相手が切断と判定し、残りのデータが失われるためである。
+     */
+    if (ctx->send_thread != NULL)
+    {
+        POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "potr_service_close: service_id=%" PRId64 " flushing send queue",
+                   ctx->service.service_id);
+        potr_internal_send_queue_wait_drained(&ctx->send_queue);
+    }
+
+    /* FIN の後に PING が届かないよう、FIN の前にヘルス チェック スレッドを停止する (同期資源は共通解放まで維持する)。 */
     if (ctx->health_thread[0] != NULL)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "potr_service_close: service_id=%" PRId64 " stopping health thread",
@@ -544,13 +556,11 @@ static int close_impl(potr_context *handle)
         potr_internal_health_thread_stop(ctx);
     }
 
-    /* 送信キューを出し切ってから、相手へ終了を通知する (送信者のみ)。 */
+    /* 相手へ終了を通知する (送信者のみ)。 */
     if (ctx->send_thread != NULL)
     {
-        POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
-                   "potr_service_close: service_id=%" PRId64 " flushing send queue and sending FIN",
+        POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "potr_service_close: service_id=%" PRId64 " sending FIN",
                    ctx->service.service_id);
-        potr_internal_send_queue_wait_drained(&ctx->send_queue);
 
         if (ctx->is_multi_peer)
         {

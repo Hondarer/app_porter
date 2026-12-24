@@ -255,3 +255,32 @@ TEST_F(potrPathEventTest, service_disconnect_repeated_zero_sync_does_not_emit_du
     // [確認_正常系] - 2 件目の通知が POTR_EVENT_DISCONNECTED であること。
     EXPECT_EQ(POTR_EVENT_DISCONNECTED, s_events[1].event);
 }
+
+// サービス全体が切断になったときだけ、送信の速さの制限の残量を待っている送信スレッドを起こすことの確認
+// potr-req: id=POTR-DELIVERY-FUNC-010; uuid=9c2e3912-5eb9-4657-989f-b3d5717f0f7d
+TEST_F(potrPathEventTest, service_disconnect_wakes_send_thread)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrPathEventTest.SetUp]
+    NiceMock<Mock_porter> mock_porter;
+    potr_internal_prepared_path_events prepared = {};
+    int woken = 0;
+    int next_states[POTR_MAX_PATH] = {1, 1}; // [状態] - 2 経路を接続した状態から始める。
+    // [状態] - potr_internal_send_queue_wake_flow() の呼び出しの回数を woken に数えるように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_send_queue_wake_flow(&ctx.send_queue))
+        .WillByDefault([&woken](potr_internal_send_queue *) { woken++; });
+
+    // Pre-Assert
+
+    // Act
+    potr_internal_sync_service_path_state_locked(&ctx, next_states, &prepared); // [手順] - 2 経路を接続する。
+    next_states[0] = 0;
+    potr_internal_sync_service_path_state_locked(&ctx, next_states, &prepared); // [手順] - 経路 0 だけを切断する。
+    const int woken_by_path = woken;
+    next_states[1] = 0;
+    potr_internal_sync_service_path_state_locked(&ctx, next_states, &prepared); // [手順] - 経路 1 も切断する。
+
+    // Assert
+    EXPECT_EQ(0, woken_by_path); // [確認_正常系] - 一部の経路の切断では、起こさないこと。
+    EXPECT_EQ(1, woken);         // [確認_正常系] - すべての経路が切断されたときに、1 回だけ起こすこと。
+}

@@ -511,3 +511,30 @@ TEST(potrPeerTableTest, older_session_is_new_after_released_deadline)
     EXPECT_EQ(0, same);      // [確認_正常系] - same が 0 であること。
     EXPECT_GT(0, connected); // [確認_正常系] - connected が 0 より小さいこと。
 }
+
+// ピアを解放したときに、送信の速さの制限の残量を待っている送信スレッドを起こすことの確認
+// potr-req: id=POTR-DELIVERY-FUNC-010; uuid=9c2e3912-5eb9-4657-989f-b3d5717f0f7d
+TEST(potrPeerTableTest, freed_peer_wakes_send_thread)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    potr_internal_peer_context peer = {};
+    int active_when_woken = -1;
+    ctx.is_multi_peer = 1;
+    ctx.n_peers = 1;
+    peer.active = 1;
+    peer.peer_id = 7U; // [状態] - 使用中のピアを 1 つ持つ、多対一のサービスを用意する。
+    // [状態] - potr_internal_send_queue_wake_flow() から、呼び出された時点の peer.active を残すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_send_queue_wake_flow(&ctx.send_queue))
+        .WillByDefault([&](potr_internal_send_queue *) { active_when_woken = peer.active; });
+
+    // Pre-Assert
+
+    // Act
+    potr_internal_peer_free(&ctx, &peer); // [手順] - ピアを解放する。
+
+    // Assert
+    EXPECT_EQ(0, active_when_woken); // [確認_正常系] - 使用中でなくなった後に起こすこと。
+}

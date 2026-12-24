@@ -28,6 +28,7 @@
 #include <porter/protocol/packet_seal.h>
 #include <porter/protocol/window.h>
 #include <porter/infra/potr_result.h>
+#include <porter/infra/potr_send_queue.h>
 #include <porter/infra/potr_socket_io.h>
 #include <porter/trace/trace_point.h>
 #include <porter/infra/potr_trace.h>
@@ -482,6 +483,9 @@ void potr_internal_peer_free(potr_context *ctx, potr_internal_peer_context *peer
 
     /* 送信中のピア数と順番の許可の枠から外す。peers_mutex は呼び出し元が保持済み。 */
     potr_internal_flow_control_on_peer_freed(ctx, freed_peer_id);
+
+    /* 送信の速さの制限の残量を待っている送信スレッドに、宛先のピアがいなくなったことを確かめ直させる。 */
+    potr_internal_send_queue_wake_flow(&ctx->send_queue);
 }
 
 /* Doxygen コメントは、宣言に記載 */

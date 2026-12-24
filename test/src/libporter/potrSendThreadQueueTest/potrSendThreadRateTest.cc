@@ -60,7 +60,7 @@ class potrSendThreadRateTypeTest : public potrSendThreadRateTest, public WithPar
 {
 };
 
-// 1 対 1 と片方向の UDP で、開いた直後は集中許容量まで待たずに送り、その後は、任意の区間で上限の式を守って最短の時刻に送ることの確認
+// N:1 と GROUP を除く通信種別で、開いた直後は集中許容量まで待たずに送り、その後は、任意の区間で上限の式を守って最短の時刻に送ることの確認
 // potr-req: id=POTR-TRANSPORT-FUNC-014; uuid=d14e945e-ae24-462d-bfa2-1656ef743425
 // potr-req: id=POTR-TRANSPORT-FUNC-015; uuid=d0eba4a7-a32a-4079-83f3-9530649b3ca3
 TEST_P(potrSendThreadRateTypeTest, data_is_sent_within_limit)
@@ -107,7 +107,9 @@ INSTANTIATE_TEST_SUITE_P(Types, potrSendThreadRateTypeTest,
                                 RateTypeParam{"multicast", POTR_TYPE_MULTICAST, 1, 3U, 3U},
                                 RateTypeParam{"broadcast", POTR_TYPE_BROADCAST, 1, 3U, 3U},
                                 RateTypeParam{"unicast_bidir", POTR_TYPE_UNICAST_BIDIR, 1, 3U, 3U},
-                                RateTypeParam{"two_paths", POTR_TYPE_UNICAST, 2, 2U, 1U}),
+                                RateTypeParam{"two_paths", POTR_TYPE_UNICAST, 2, 2U, 1U},
+                                RateTypeParam{"tcp", POTR_TYPE_TCP, 1, 3U, 3U},
+                                RateTypeParam{"tcp_two_paths", POTR_TYPE_TCP, 2, 2U, 1U}),
                          [](const TestParamInfo<RateTypeParam> &param_info)
                          { return std::string(param_info.param.name); });
 
@@ -330,6 +332,50 @@ TEST_F(potrSendThreadRateTest, flow_control_is_rechecked_after_wait)
     // Assert
     // [確認_正常系] - 2 個目の DATA を、再開した 2,000 マイクロ秒の時点で送ること。
     EXPECT_EQ((std::vector<int64_t>{0, 2000}), sent_times_us());
+}
+
+// 残量が負の間に相手が切断された場合に、残量が戻るのを待たずに、メッセージと再送の処理を終えることの確認
+// potr-req: id=POTR-DELIVERY-FUNC-010; uuid=9c2e3912-5eb9-4657-989f-b3d5717f0f7d
+TEST_F(potrSendThreadRateTest, disconnected_peer_ends_wait_while_budget_is_negative)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp]
+    int is_disconnected = 0;
+    hold_sent(1U);
+    use_rate(kRate, kFullPacket); // [状態] - 集中許容量を、1 パケットの最大長とする。
+    (void)potr_internal_send_limiter_consume(
+        &ctx_.send_limiter, 5000U); // [状態] - 5,000 バイトの制御パケットを送り、残量が負の状態にする。
+    push_message(kFullMessage);     // [状態] - 296 バイトのパケットになるメッセージを、1 件登録する。
+    // [状態] - 相手が切断された後は、送れる経路がない選択を返すように既定動作を設定する。
+    ON_CALL(mock_porter_, potr_internal_path_group_select(_, _, _))
+        .WillByDefault(
+            [&is_disconnected](potr_context *, potr_internal_peer_context *, potr_internal_path_group_result *selection)
+            {
+                *selection = {};
+                selection->disconnected = static_cast<uint8_t>(is_disconnected);
+                selection->data_paths = static_cast<uint8_t>(1 - is_disconnected);
+                selection->selected_paths = selection->data_paths;
+                return POTR_OK;
+            });
+    // [状態] - 100 マイクロ秒の時点で、通番 0 の再送が渡され、相手が切断される。
+    at(100 * kUs,
+       [this, &is_disconnected]()
+       {
+           is_disconnected = 1;
+           request_resend(0U);
+           potr_internal_send_queue_wake_flow(&ctx_.send_queue);
+       });
+
+    // Pre-Assert
+
+    // Act
+    // [サブ手順参照 名前=potrSendThreadQueueFixture.runSendThread]
+    runSendThread(); // [手順] - 送信スレッドを、送るものがなくなるまで動かす。
+
+    // Assert
+    EXPECT_TRUE(sent_.empty());              // [確認_異常系] - sent_.empty() の戻り値が true であること。
+    EXPECT_EQ(100 * kUs, now_ns_);           // [確認_異常系] - 切断された時点で待つのをやめること。
+    EXPECT_EQ(0U, ctx_.send_queue.inflight); // [確認_異常系] - ctx_.send_queue.inflight が 0 であること。
 }
 
 // 残量を待つ間に送信キューが中断された場合に、待つのをやめ、送れなかったメッセージを失敗として記録することの確認

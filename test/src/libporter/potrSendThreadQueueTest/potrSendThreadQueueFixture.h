@@ -38,6 +38,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <map>
 #include <string>
@@ -56,13 +57,15 @@ struct SentPacket
     int retransmit;       /**< 通信記録へ渡した、再送の印。 */
 };
 
-/** 送信キューと送信ウィンドウの実物を使う、UDP のサービスを用意します。 */
+/** 送信キューと送信ウィンドウの実物を使うサービスを用意します。 */
 class potrSendThreadQueueFixture : public testing::Test
 {
   protected:
     static constexpr uint16_t kMaxPayload = 200U;
     static constexpr size_t kDepth = 64U;
     static constexpr size_t kMaxPeers = 3U;
+    static constexpr int kMaxTcpPaths = 2;
+    static constexpr cplat_socket kTcpFd = 101;
     static constexpr int64_t kMs = 1000000;
 
     // [サブ手順 名前=potrSendThreadQueueFixture.SetUp]
@@ -113,12 +116,20 @@ class potrSendThreadQueueFixture : public testing::Test
                 delegate_real_cplat_local_lock_dispose(peer.send_window_mutex);
             }
         }
+        for (int i = 0; i < kMaxTcpPaths; i++)
+        {
+            if (ctx_.tcp_send_mutex[i] != nullptr)
+            {
+                delegate_real_cplat_local_lock_dispose(ctx_.tcp_lifecycle_mutex[i]);
+                delegate_real_cplat_local_lock_dispose(ctx_.tcp_send_mutex[i]);
+            }
+        }
         delegate_real_cplat_local_lock_dispose(ctx_.callback_mutex);
         delegate_real_cplat_local_lock_dispose(ctx_.peers_mutex);
         delegate_real_cplat_local_lock_dispose(ctx_.send_window_mutex);
     }
 
-    /* 通信種別を変える。N:1 では、ピア 11、12、13 を接続中にする。 */
+    /* 通信種別を変える。N:1 では、ピア 11、12、13 を接続中にする。TCP では、2 経路を接続中にする。 */
     void use_type(potr_type type)
     {
         ctx_.service.type = type;
@@ -132,6 +143,15 @@ class potrSendThreadQueueFixture : public testing::Test
             potr_internal_tx_session_init(&peers_[i].tx_session);
             delegate_real_cplat_local_lock_create(&peers_[i].send_window_mutex);
         }
+        for (int i = 0; type == POTR_TYPE_TCP && i < kMaxTcpPaths; i++)
+        {
+            ctx_.tcp_conn_fd[i] = kTcpFd + i;
+            ctx_.tcp_conn_generation[i] = 1U + static_cast<uint64_t>(i);
+            delegate_real_cplat_local_lock_create(&ctx_.tcp_send_mutex[i]);
+            delegate_real_cplat_local_lock_create(&ctx_.tcp_lifecycle_mutex[i]);
+        }
+        cplat_atomic_store_i32(&ctx_.tcp_active_paths, (type == POTR_TYPE_TCP) ? kMaxTcpPaths : 0,
+                               CPLAT_MEMORY_ORDER_RELAXED);
         use_window(8U);
     }
 
@@ -264,6 +284,7 @@ class potrSendThreadQueueFixture : public testing::Test
     potr_context ctx_ = {};
     potr_internal_peer_context peers_[kMaxPeers] = {};
     int64_t now_ns_ = 0;                                   /* 仮の時刻 [ns] */
+    int64_t oversleep_ns_ = 0;                             /* 期限のある待ちが、期限を過ぎて戻る時間 [ns] */
     int clock_result_ = CPLAT_OK;                          /* 時刻の取得の結果 */
     int pad_ = 0;                                          /* 明示的パディング */
     std::vector<SentPacket> sent_;                         /* ソケットへ渡したパケット */
@@ -308,7 +329,8 @@ class potrSendThreadQueueFixture : public testing::Test
                         cplat_atomic_store_i32(&ctx_.send_thread_running, 0, CPLAT_MEMORY_ORDER_RELEASE);
                         return CPLAT_OK;
                     }
-                    now_ns_ = deadline;
+                    /* 時間 0 の待ちは、待たずに状態だけを確かめるために使われる。 */
+                    now_ns_ = deadline + ((deadline > now_ns_) ? oversleep_ns_ : 0);
                     return CPLAT_ERR_TIMEOUT;
                 });
     }
@@ -336,6 +358,25 @@ class potrSendThreadQueueFixture : public testing::Test
                         record(path_idx, datagrams[i].buf, datagrams[i].size, datagrams[i].endpoint);
                         results[i] = POTR_OK;
                     }
+                    return POTR_OK;
+                });
+        ON_CALL(mock_porter_, potr_internal_tcp_send_all_locked(testing::_, testing::_, testing::_, testing::_,
+                                                                testing::_, testing::_))
+            .WillByDefault(
+                [this](potr_context *, int path_idx, const void *wire, size_t size, size_t *sent, cplat_error *)
+                {
+                    const uint8_t *frame = static_cast<const uint8_t *>(wire);
+                    size_t count = 0U;
+                    for (size_t offset = 0U; offset < size; count++)
+                    {
+                        potr_packet header = {};
+                        std::memcpy(&header, frame + offset, POTR_PACKET_HEADER_SIZE);
+                        const size_t length = POTR_PACKET_HEADER_SIZE + cplat_ntoh16(header.payload_size);
+                        record(path_idx, frame + offset, length, nullptr);
+                        offset += length;
+                    }
+                    batches_.push_back(count);
+                    *sent = size;
                     return POTR_OK;
                 });
         /* 一括の送信では、すべてを渡した後にまとめて記録するため、通番で照合する。 */

@@ -831,6 +831,82 @@ TEST_F(certificateTest, connect_reports_only_handshake_over_receive_capacity)
 }
 // [サブ手順参照 名前=certificateTest.TearDown]
 
+// TCP の鍵の確立でソケットへ渡せた長さを、一部だけ渡して失敗した場合も、送信の速さの制限の残量から差し引くことの確認
+// potr-req: id=POTR-TRANSPORT-FUNC-014; uuid=d14e945e-ae24-462d-bfa2-1656ef743425
+TEST_F(certificateTest, connect_counts_sent_handshake_size)
+{
+    // Arrange
+    // [サブ手順参照 名前=certificateTest.SetUp]
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    int watch_token = 0;
+    int cancel_token = 0;
+    cplat_socket_watch *watch = reinterpret_cast<cplat_socket_watch *>(&watch_token);
+    cplat_socket_wait_cancel *cancel = reinterpret_cast<cplat_socket_wait_cancel *>(&cancel_token);
+    const uint8_t payload[] = {22U, 1U, 2U, 3U};
+    potr_packet first = {};
+    int outputs = 0;
+    int send_result = CPLAT_OK;
+    std::vector<size_t> passed; /* ソケットへ渡そうとした長さ */
+    std::vector<size_t> counted;
+    first.service_id = 42;
+    first.flags = POTR_FLAG_HANDSHAKE;
+    first.payload = payload;
+    first.payload_size = static_cast<uint16_t>(sizeof(payload));
+    ctx->service.type = POTR_TYPE_TCP_BIDIR;
+    ctx->role = POTR_ROLE_RECEIVER;
+    // [状態] - TCP_BIDIR の待ち受け側が、最初の HANDSHAKE を受信済みの条件を用意する。
+    // [状態] - potr_internal_auth_session_create() から認証セッションを返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<3>(kFakeSession), Return(POTR_OK)));
+    // [状態] - potr_internal_auth_session_receive() から認証の進行中を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_receive(_, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<3>(POTR_INTERNAL_AUTH_STATE_IN_PROGRESS), Return(POTR_OK)));
+    // [状態] - potr_internal_auth_session_take_output() から、1 回だけ 4 バイトの出力を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_take_output(_, _, _, _))
+        .WillByDefault(
+            [&outputs](potr_internal_auth_session *, uint8_t *out, size_t, size_t *out_size)
+            {
+                *out_size = (outputs++ == 0) ? 4U : 0U;
+                std::memset(out, 0, *out_size);
+                return POTR_OK;
+            });
+    // [状態] - cplat_socket_watch_send_all() から、成功ではすべて、失敗では 10 バイトを渡したものとして、send_result を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_send_all(watch, _, _, cancel, _, _, _))
+        .WillByDefault(
+            [&send_result, &passed](cplat_socket_watch *, const void *, size_t size, cplat_socket_wait_cancel *,
+                                    cplat_timespan, size_t *sent, cplat_error *)
+            {
+                passed.push_back(size);
+                *sent = (send_result == CPLAT_OK) ? size : 10U;
+                return send_result;
+            });
+    // [状態] - CPLAT_ERR_TIMEOUT を指定した potr_internal_result_from_socket_result() から POTR_ERR_TIMEOUT を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_result_from_socket_result(CPLAT_ERR_TIMEOUT, _))
+        .WillByDefault(Return(POTR_ERR_TIMEOUT));
+    // [状態] - potr_internal_count_sent_size() に渡された長さを counted へ残すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_count_sent_size(ctx, _))
+        .WillByDefault([&counted](potr_context *, size_t size) { counted.push_back(size); });
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 4 バイトの出力をすべて渡せる接続で、鍵の確立を進める。続くパケットの読み取りは失敗する。
+    (void)potr_internal_certificate_connect(ctx, static_cast<cplat_socket>(7), watch, cancel, 0, &first, nullptr);
+    outputs = 0;
+    send_result = CPLAT_ERR_TIMEOUT;
+    // [手順] - 10 バイトだけを渡して期限に達する接続で、鍵の確立を進める。
+    const int timeout_ret =
+        potr_internal_certificate_connect(ctx, static_cast<cplat_socket>(7), watch, cancel, 0, &first, nullptr);
+
+    // Assert
+    ASSERT_EQ(2U, passed.size()); // [状態確認] - ソケットへ 2 回渡していること。
+    // [確認_正常系] - counted が、すべて渡せた 1 回目の長さと、2 回目に渡せた 10 であること。
+    EXPECT_EQ((std::vector<size_t>{passed[0], 10U}), counted);
+    EXPECT_LE(POTR_PACKET_HEADER_SIZE, passed[0]); // [確認_正常系] - 1 回目の長さが、ヘッダーの長さ以上であること。
+    EXPECT_EQ(POTR_ERR_TIMEOUT, timeout_ret);      // [確認_異常系] - timeout_ret が POTR_ERR_TIMEOUT であること。
+}
+
 // 鍵の確立の 1 パケットの長さを、1,376 と自局の max_payload の小さいほうにすることの確認
 // [サブ手順参照 名前=certificateTest.SetUp]
 TEST_F(certificateTest, tick_client_limits_handshake_to_length_every_peer_can_receive)
