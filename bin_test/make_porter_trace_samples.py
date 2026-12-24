@@ -13,6 +13,7 @@ data/<OS>-sender.pcapng と data/<OS>-receiver.pcapng を作る。暗号化は�
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -36,9 +37,11 @@ class PorterTest:
 
     def __init__(self, executable: str, directory: Path) -> None:
         self.lines: list[str] = []
+        # 受信したデータを porter-test が保存する一時ファイルも、作業ディレクトリと一緒に削除されるようにする。
+        environment = dict(os.environ, TMP=str(directory), TEMP=str(directory), TMPDIR=str(directory))
         self.process = subprocess.Popen(
             [executable], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, encoding="utf-8", cwd=directory,
+            text=True, encoding="utf-8", cwd=directory, env=environment,
         )  # fmt: skip
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
