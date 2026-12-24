@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-24 13:43:20 JST
+最終更新日時: 2026-12-24 13:48:01 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261219-porter-service-reorganization-backlog.md` (削除あり)
@@ -151,6 +151,7 @@ Table: 案件開始と質問の作成時刻
 | 2026-12-20 19:18 | Windows の確認の完了 | Windows の 7 ディレクトリで全件成功 (threadRecvSessionTest 2、threadRecvSlotTest 5、tracePointTest 10、threadRecvDispatchTest 8、threadRecvWindowTest 28、potrRecvThreadTest 24、potrFlowControlTest 168)。警告 0、make clean 後の git status は空。残りは CI |
 | 2026-12-21 00:00 | CI の確認 | ルート 9b421f77 の CI が全ジョブ成功。️ 4.9. を完了にした |
 | 2026-12-24 13:43 | 4.12 の着手 | 再編成のフェーズ 1 から 3 がコミットされたため、受入条件 4 と 5 の通しの試験を Opus 5.6 medium に委譲した。再編成の後の仕様でも同じ結果になるかを、先に確かめてから試験を加える |
+| 2026-12-24 13:48 | 4.12 の条件の確認 | 実際に動かすと、暗号化を有効にした場合、旧い `A2` は採用判定より前の再送攻撃の検査で破棄され、理由は `POTR_TRACE_DISCARD_REPLAY` になった。暗号化なしでは、受入条件のとおり `POTR_TRACE_DISCARD_SESSION` になる。どちらも `A2` の通知は 0 件だった。最終仕様の「リプレイ検査による破棄には `POTR_TRACE_DISCARD_REPLAY` を維持する」と、Q-012 の「採用前の検査での破棄は区別する」から、暗号化の有無で期待値を分けることに決まるため、受入条件 5 に補足を加え、4 通りの試験を作ることにした。製品の動作は変えない |
 
 ## 反映と検証の記録
 
