@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-25 00:48:00 JST
+最終更新日時: 2026-12-25 03:37:48 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -76,7 +76,7 @@
     - ✅ 4.3. 記録の保持とファイル出力の実装 (4.2a の残りの定期確認を含む。実装と Linux の単体テストは完了 (porter 94171d5)。版 31 の質問はすべて推奨の A で、実装の変更は不要。版 32 の改訂部分は承認済み。CI 49710175544 で失敗したテストの 3 件を直し、 Windows は CI 49798069966 (root 65ae7aae) で成功)
     - ✅ 4.4. 送受信の記録点の組み込み (4.5 とともに Fable に委譲) (`prod/libsrc/porter/infra/potr_socket_io.c`、`prod/libsrc/porter/protocol/packet_seal.c`、受信スレッドなど)。再送の印は封緘の関数の中では付けられないため、呼び出し元 (`thread/thread_recv_window.c` の NACK による再送、`thread/potr_send_thread.c` の TCP の送り直し) から渡す。`slot_send_packet()` は NACK と REJECT の送出にも使うため、DATA の再送だけに印を付ける。Windows は CI 49798069966 (root 65ae7aae) で成功
     - ✅ 4.5. potr_service_open() の 6 引数化、prod/ と test/ の呼び出し元の移行と再ビルド、prod/include/、test/src/libporter/exportTest/exportTest.cc、docs/api.md の同期 ([Q-039](261212-porter-packet-trace-discussion.md#q-039-引数の省略と既存コードの互換性)) (4.4 とともに Fable に委譲)。Windows は CI 49798069966 (root 65ae7aae) で成功
-    - ⚠️ 4.6. pcapng の形式仕様、解析手段、再送と記録欠落の集計ツールの作成 ([Q-019](261212-porter-packet-trace-discussion.md#q-019-分析用の付属物) で決定) (Linux で成功。未確認: Windows と Linux の記録の一致、Wireshark の画面での表示。確認方法: cmk-lab3 でサンプルを作って比べ、画面はユーザーに確かめてもらう)
+    - ⚠️ 4.6. pcapng の形式仕様、解析手段、再送と記録欠落の集計ツールの作成 ([Q-019](261212-porter-packet-trace-discussion.md#q-019-分析用の付属物) で決定) (両 OS で成功。未確認: Wireshark の画面での表示。確認方法: ユーザーに画面を確かめてもらう)
     - ✅ 4.6a. CI のコンテナーの定義 (`/home/user/oracle-linux-container`) への `tshark` の追加 (取りやめ。[Q-145](261212-porter-packet-trace-discussion.md#q-145-tshark-を使うテストを動かす-ci-の-os) の回答により、CI に `tshark` を導入しない)
     - 🔁️ 4.7. 単体テストの追加 (`test/` 配下、付属のスクリプトは `bin_test/`)
     - 🔁️ 4.8. 正本ドキュメントおよびコード コメントへの永続的知見の反映 (`docs/architecture.md` など)
@@ -736,6 +736,7 @@ Table: 案件の進行記録
 | 2026-12-25 00:07 | 受信側の要求と、自分の送出の抑制 | 記録の使用率が高い間、受信側は理由付きの抑制を相手へ要求し、送信側は自分の新しい DATA の送出と送信要求の受付を止める (3ebb690)。相手への要求と解除は受信スレッドだけが送り、トレースのスレッドからは送らない。記録で止まっている間も、1 対 N の受信者の判定を毎回行う。送出上限を使わない `multicast` と `broadcast` の受信者だけは、記録の間だけ要求用の資源を持つ。Linux の 17 ディレクトリの 1,005 件が成功し、内容のある `.warn` はない。処理を外す 30 通りの確認では、すべてで対応するテストが通らなくなった (担当の報告)。製品の差分は自分で読み、最終仕様のとおりであることを確かめた。Windows は次の CI で確かめる |
 | 2026-12-25 00:42 | 結合テストと残っていた記録のテスト | 抑制と停滞の結合テスト `porterTraceSuppressTest` (27 件) と、260 文字を超える場所の専用ファイル、送信の途中の失敗、平文を残さないことなどのテストを加えた (b046547)。製品は変えていない。13 ディレクトリの 693 件が成功し、内容のある `.warn` はない。トレースのスレッドから解除を送る版を複製で作ると、スレッドが重ならないことの確認が 6 つの構成のすべてで失敗し、検出できることを担当が確かめた。Windows は CI と cmk-lab3 で確かめる |
 | 2026-12-25 00:48 | 記録を読む道具、記録の形式の文書、測定の引数 | 記録の表示、集計、メッセージの組み立てを行う `porter_trace.py`、Wireshark の解析器 `porter_trace.lua`、記録の形式の正本 `docs/trace-file-format.md` を加えた (fad19bc)。`porter-bench` に `--trace-file` を、`porter_bench_ab.py` に版ごとの引数と `trace` の行列を加えた (5ed6a9b、文書は 1fd30e1)。`bin_test` の 137 件が成功することを自分でも確かめた。担当の確認では、`tshark` 4.4.2 と Python の道具の表示が 17 ファイルで一致した。未確認: Windows と Linux の記録の一致 (`POTR-TRACE-COMP-003`)、Windows での動作、Wireshark の画面での表示、性能の測定 |
+| 2026-12-25 03:37 | cmk-lab3 での確認と、見つかった不具合 | porter 8790578 と cplat a16d4ae3 で確かめた。15 ディレクトリの 785 件のうち 784 件が成功した。338 文字の場所にある専用ファイルでの記録と、`porter-trace-config` による停止、再開、20 回の連続した置き換えは、20 項目すべてが合格した。Windows で作った記録は、Linux の記録と、時刻などを除いて一致した (`POTR-TRACE-COMP-003`)。サンプルをリポジトリに加え (90ab622)、`tshark` と Python の道具の表示の一致も確かめた。サンプルの作成で一時ファイルが 1 個残る点を直した (8dcf672)。失敗した 1 件は、専用ファイルの検査と置き換えが重なるテスト (`config_is_replaced_while_being_validated`) で、10 回の置き換えのうち 1、2 回が失敗し、再試行も起きた。原因は cplat の `cplat_rename()` で、使っている `MoveFileExW` は、置き換え先が開かれていると、削除の共有があっても失敗する。最終仕様の「置き換えを妨げない開き方」を満たすため、`cplat_rename()` を、開かれているファイルも置き換えられる方法に直す (cplat の先行実装の承認の範囲) |
 
 ## 反映と検証の記録
 
