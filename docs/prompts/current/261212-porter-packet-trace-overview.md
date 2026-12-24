@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-25 04:37:43 JST
+最終更新日時: 2026-12-25 04:57:11 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -738,6 +738,7 @@ Table: 案件の進行記録
 | 2026-12-25 00:48 | 記録を読む道具、記録の形式の文書、測定の引数 | 記録の表示、集計、メッセージの組み立てを行う `porter_trace.py`、Wireshark の解析器 `porter_trace.lua`、記録の形式の正本 `docs/trace-file-format.md` を加えた (fad19bc)。`porter-bench` に `--trace-file` を、`porter_bench_ab.py` に版ごとの引数と `trace` の行列を加えた (5ed6a9b、文書は 1fd30e1)。`bin_test` の 137 件が成功することを自分でも確かめた。担当の確認では、`tshark` 4.4.2 と Python の道具の表示が 17 ファイルで一致した。未確認: Windows と Linux の記録の一致 (`POTR-TRACE-COMP-003`)、Windows での動作、Wireshark の画面での表示、性能の測定 |
 | 2026-12-25 03:37 | cmk-lab3 での確認と、見つかった不具合 | porter 8790578 と cplat a16d4ae3 で確かめた。15 ディレクトリの 785 件のうち 784 件が成功した。338 文字の場所にある専用ファイルでの記録と、`porter-trace-config` による停止、再開、20 回の連続した置き換えは、20 項目すべてが合格した。Windows で作った記録は、Linux の記録と、時刻などを除いて一致した (`POTR-TRACE-COMP-003`)。サンプルをリポジトリに加え (90ab622)、`tshark` と Python の道具の表示の一致も確かめた。サンプルの作成で一時ファイルが 1 個残る点を直した (8dcf672)。失敗した 1 件は、専用ファイルの検査と置き換えが重なるテスト (`config_is_replaced_while_being_validated`) で、10 回の置き換えのうち 1、2 回が失敗し、再試行も起きた。原因は cplat の `cplat_rename()` で、使っている `MoveFileExW` は、置き換え先が開かれていると、削除の共有があっても失敗する。最終仕様の「置き換えを妨げない開き方」を満たすため、`cplat_rename()` を、開かれているファイルも置き換えられる方法に直す (cplat の先行実装の承認の範囲) |
 | 2026-12-25 04:37 | 抑制の Windows での確認 | CI 51611405989 (ルート 3fe492a9、porter 798b2f8、cplat a16d4ae3) が成功した。porter は Linux 3 種で各 2,332 件、Windows で 2,190 件、cplat は Linux で各 3,233 件、Windows で 3,195 件で、失敗は 0 件。警告のまとめはなく、注釈は既知の 1 件 (文書の発行物の大きさ) だけだった。理由付きの要求、受信側の要求、自分の送出の抑制が、Windows のテストでも成功した |
+| 2026-12-25 04:57 | 専用ファイルの置き換えの失敗の修正 | cplat の `cplat_rename()` を、開いている側が削除の共有を許していれば、開かれているファイルも置き換えられる方法に直した (cplat d653cfd4、testfw 7f1ada9)。FAT32、exFAT、一部のネットワーク共有は OS が対応していないため、従来の方法で行い、開かれている間の置き換えは失敗する。あわせて、NTFS では、ディレクトリの改名の結果が Linux と同じになった (空のディレクトリは置き換え、既存のファイルへの改名は失敗)。失敗していた `config_is_replaced_while_being_validated` は cmk-lab3 で 20 回続けて成功し、再試行も起きなかった。`stdioTest` は Linux の 76 件と cmk-lab3 の 90 件、`porterSendRecvTest` は 85 件が成功した。担当が、処理を外す 23 通りの確認のすべてで、テストが失敗することを確かめた。CI (51656942890) で、両 OS の全体を確かめる |
 
 ## 反映と検証の記録
 
