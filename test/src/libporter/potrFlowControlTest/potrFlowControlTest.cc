@@ -123,9 +123,23 @@ namespace
 {
 const uint8_t kSuppress = (uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS;
 const uint8_t kResume = (uint8_t)POTR_FLOW_CONTROL_STATE_RESUME;
-// 送出上限 0x0000012C (300) を載せた、抑制の要求と解除のペイロード
-const uint8_t kSuppressPayload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {kSuppress, 0x00U, 0x00U, 0x01U, 0x2CU};
-const uint8_t kResumePayload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {kResume, 0x00U, 0x00U, 0x01U, 0x2CU};
+const uint8_t kCapacity = (uint8_t)POTR_FLOW_CONTROL_REASON_CAPACITY;
+const uint8_t kTrace = (uint8_t)POTR_FLOW_CONTROL_REASON_TRACE;
+const uint8_t kNoSendLimit = (uint8_t)POTR_FLOW_CONTROL_REASON_NO_SEND_LIMIT;
+const uint8_t kTraceWithoutLimit = (uint8_t)(POTR_FLOW_CONTROL_REASON_TRACE | POTR_FLOW_CONTROL_REASON_NO_SEND_LIMIT);
+// 送出上限 0x0000012C (300) を載せた、抑制の要求 (理由は容量) と解除のペイロード
+const uint8_t kSuppressPayload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {kSuppress, 0x00U, 0x00U, 0x01U, 0x2CU, kCapacity};
+const uint8_t kResumePayload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {kResume, 0x00U, 0x00U, 0x01U, 0x2CU, 0x00U};
+
+// 送信側が保持している、相手の要求と送出上限の状態
+struct request_state
+{
+    uint64_t expire_ms;   // 要求の期限 [ms]。要求なしは 0
+    uint64_t send_limit;  // 送出上限の状態と値
+    uint64_t received_ms; // 送出上限を受けた時刻 [ms]
+    uint32_t reasons;     // 要求の理由
+    uint32_t padding;     // 構造体の末尾を 8 バイト境界にそろえるためのパディング
+};
 } // namespace
 
 class potrFlowControlTest : public Test
@@ -137,6 +151,7 @@ class potrFlowControlTest : public Test
     cplat_monotonic_time now_at = flow_test_monotonic_from_ms(1000U);
     std::vector<uint8_t> states;        // フロー制御パケットの組み立てで渡された状態の履歴
     std::vector<uint32_t> limits;       // フロー制御パケットの組み立てで渡された送出上限の履歴
+    std::vector<uint8_t> sent_reasons;  // フロー制御パケットの組み立てで渡された理由の履歴
     std::vector<potr_peer_id> find_ids; // potr_internal_peer_find_by_id() に渡されたピア識別子の履歴
     int sendto_count = 0;               // potr_internal_udp_sendto() の呼び出し回数
     int sendto_result = POTR_OK;        // potr_internal_udp_sendto() が返す値
@@ -198,13 +213,14 @@ class potrFlowControlTest : public Test
                     last_dest = *dest;
                     return sendto_result;
                 }); // [状態] - 送出回数と宛先を記録して sendto_result (既定は成功) を返す。
-        ON_CALL(mock_porter, potr_internal_packet_build_flow_control(_, _, _, _, _))
+        ON_CALL(mock_porter, potr_internal_packet_build_flow_control(_, _, _, _, _, _))
             .WillByDefault(
                 [this](potr_packet *packet, const potr_internal_packet_session_hdr *shdr, uint8_t *payload,
-                       uint8_t state, uint32_t send_limit)
+                       uint8_t state, uint32_t send_limit, uint8_t reasons)
                 {
                     states.push_back(state);
                     limits.push_back(send_limit);
+                    sent_reasons.push_back(reasons);
                     last_session_id = shdr->session_id;
                     memset(payload, 0, POTR_FLOW_CONTROL_PAYLOAD_SIZE);
                     payload[0] = state;
@@ -212,7 +228,7 @@ class potrFlowControlTest : public Test
                     packet->payload = payload;
                     packet->payload_size = cplat_hton16((uint16_t)POTR_FLOW_CONTROL_PAYLOAD_SIZE);
                     return POTR_OK;
-                }); // [状態] - 状態と送出上限を記録し、封緘できる最小のパケットを組み立てて POTR_OK を返す。
+                }); // [状態] - 状態、送出上限、理由を記録し、封緘できる最小のパケットを組み立てて POTR_OK を返す。
         ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, _))
             .WillByDefault(
                 [this](const potr_context *, potr_peer_id id) -> potr_internal_peer_context *
@@ -315,11 +331,31 @@ class potrFlowControlTest : public Test
         }
     }
 
+    // 相手の要求と送出上限の状態を読み取る。peer が nullptr なら 1:1、それ以外はそのピアの状態を返す。
+    request_state load_request_state(const potr_internal_peer_context *peer)
+    {
+        request_state state = {};
+        if (peer != nullptr)
+        {
+            state.expire_ms = flow_test_optional_to_ms(peer->flow_request_expire_at);
+            state.send_limit = peer->flow_send_limit;
+            state.received_ms = flow_test_monotonic_to_ms(peer->flow_limit_received_at);
+            state.reasons = peer->flow_request_reasons;
+            return state;
+        }
+        state.expire_ms = flow_test_optional_to_ms(flow_test_atomic_optional_time_load(&ctx.flow_request_expire_at));
+        state.send_limit = cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
+        state.received_ms = flow_test_monotonic_to_ms(flow_test_atomic_time_load(&ctx.flow_limit_received_at));
+        state.reasons = (uint32_t)cplat_atomic_load_i32(&ctx.flow_request_reasons, CPLAT_MEMORY_ORDER_ACQUIRE);
+        return state;
+    }
+
     // 送出の記録を消す。
     void clear_records()
     {
         states.clear();
         limits.clear();
+        sent_reasons.clear();
         sendto_count = 0;
     }
 
@@ -750,7 +786,7 @@ TEST_F(potrFlowControlTest, on_packet_ignores_malformed_packets)
     const uint8_t undefined_three[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {3U, 0U, 0U, 0U, 1U};
     potr_packet cases[7];
     cases[0] = make_packet(kSuppressPayload, 1U); // ペイロード長が 1 (送出上限なし)
-    cases[1] = make_packet(kSuppressPayload, 6U); // ペイロード長が 6
+    cases[1] = make_packet(kSuppressPayload, 5U); // ペイロード長が 5 (理由なし)
     cases[2] = make_packet(undefined_zero);       // 状態が 0
     cases[3] = make_packet(undefined_three); // 状態が 3 (監視対象の一覧。multicast と broadcast の受信者以外は破棄する)
     cases[4] = make_packet(kSuppressPayload);
@@ -1791,10 +1827,10 @@ TEST_F(potrFlowControlTest, peer_sync_and_untrack_keep_count_consistent)
 TEST_F(potrFlowControlTest, initial_width_blocks_at_four_and_unblocks_on_limit_or_unlimited)
 {
     // Arrange
-    const uint8_t unlimited_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {(uint8_t)POTR_FLOW_CONTROL_STATE_UNLIMITED, 0U,
-                                                                       0U, 0U, 0U};
+    const uint8_t unlimited_payload[POTR_FLOW_CONTROL_UNLIMITED_PAYLOAD_SIZE] = {
+        (uint8_t)POTR_FLOW_CONTROL_STATE_UNLIMITED, 0U, 0U, 0U, 0U};
     potr_packet resume = make_packet(kResumePayload);
-    potr_packet unlimited = make_packet(unlimited_payload);
+    potr_packet unlimited = make_packet(unlimited_payload, (uint16_t)POTR_FLOW_CONTROL_UNLIMITED_PAYLOAD_SIZE);
     cplat_timespan wait_span = flow_test_timespan_from_ms(-1);
     ctx.service.type = POTR_TYPE_TCP;
     ctx.role = POTR_ROLE_SENDER;
@@ -2568,11 +2604,11 @@ TEST_F(potrFlowControlTest, tcp_first_reverse_data_keeps_unlimited_notification)
     slot.pending_fin = &ctx.pending_fin;
     slot.fin_target_seq = &ctx.fin_target_seq;
     slot.recv_window = &ctx.recv_window;
-    const uint8_t unlimited_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {POTR_FLOW_CONTROL_STATE_UNLIMITED};
+    const uint8_t unlimited_payload[POTR_FLOW_CONTROL_UNLIMITED_PAYLOAD_SIZE] = {POTR_FLOW_CONTROL_STATE_UNLIMITED};
     potr_packet notification = {};
     notification.flags = POTR_FLAG_FLOW_CONTROL;
     notification.payload = unlimited_payload;
-    notification.payload_size = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
+    notification.payload_size = POTR_FLOW_CONTROL_UNLIMITED_PAYLOAD_SIZE;
     potr_packet data = {};
     data.flags = POTR_FLAG_DATA;
     data.session_id = 42U;
@@ -3009,7 +3045,7 @@ TEST_F(potrFlowControlTest, packet_recovery_rechecks_state_after_expiry_rollback
             }); // [状態] - 受信側が相手なしを見た後、通番を読む時点で期限切れ側が上限 300 を復元する。
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 復元済みなら問い合わせを重ねないこと。
-    EXPECT_CALL(mock_porter, potr_internal_packet_build_flow_control(_, _, _, _, _)).Times(0);
+    EXPECT_CALL(mock_porter, potr_internal_packet_build_flow_control(_, _, _, _, _, _)).Times(0);
     // Act
     potr_internal_flow_control_on_peer_packet(&ctx, nullptr, &ping);
     // [手順] - PING の時刻更新と、相手なしからの復帰処理を実行する。
@@ -3230,7 +3266,7 @@ TEST_F(potrFlowControlTest, never_sent_data_clamps_from_first_limit_without_exte
     now_at = flow_test_monotonic_from_ms(1000U);
     potr_internal_flow_control_on_packet(&ctx, nullptr, &notification);
     potr_internal_flow_control_on_packet(&ctx, peer10, &notification);
-    const uint8_t advanced_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {kResume, 0U, 0U, 1U, 0x90U};
+    const uint8_t advanced_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {kResume, 0U, 0U, 1U, 0x90U, 0U};
     notification.payload = advanced_payload;
     now_at = flow_test_monotonic_from_ms(1900U);
     potr_internal_flow_control_on_packet(&ctx, nullptr, &notification);
@@ -3466,5 +3502,331 @@ TEST_F(potrFlowControlTest, flow_peer_ready_cache_invalidate_makes_entry_miss)
     EXPECT_EQ(0, potr_internal_flow_peer_ready_cache_contains(&ctx, 10U, now));
     // [確認_正常系] - 別のピア 11 の判定が 1 のままであること。
     EXPECT_EQ(1, potr_internal_flow_peer_ready_cache_contains(&ctx, 11U, now));
+}
+// [サブ手順参照 名前=potrFlowControlTest.TearDown]
+
+// 送出上限を運ばない印が立っている要求と解除で、要求だけを反映し、保持している送出上限と受けた時刻を変えないことの確認
+// [サブ手順参照 名前=potrFlowControlTest.SetUp]
+TEST_F(potrFlowControlTest, on_packet_without_send_limit_keeps_held_limit)
+{
+    // Arrange
+    const uint8_t trace_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {kSuppress, 0U, 0U, 0U, 0U, kTraceWithoutLimit};
+    const uint8_t resume_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {kResume, 0U, 0U, 0U, 0U, kNoSendLimit};
+    potr_packet suppress = make_packet(kSuppressPayload);
+    potr_packet trace = make_packet(trace_payload);
+    potr_packet resume = make_packet(resume_payload);
+    request_state actual_suppress[2] = {};
+    request_state actual_resume[2] = {};
+    potr_internal_peer_context *targets[2] = {nullptr, peer10};
+    // [状態] - 1:1 とピア 10 の 2 条件で、送出上限 300 の要求と、送出上限を運ばない要求 (理由は通信記録) と解除を用意する。
+    // Pre-Assert
+    // Act
+    for (size_t i = 0U; i < 2U; i++)
+    {
+        now_at = flow_test_monotonic_from_ms(5000U);
+        potr_internal_flow_control_on_packet(&ctx, targets[i], &suppress);
+        now_at = flow_test_monotonic_from_ms(5100U);
+        potr_internal_flow_control_on_packet(&ctx, targets[i], &trace);
+        actual_suppress[i] = load_request_state(targets[i]);
+        now_at = flow_test_monotonic_from_ms(5200U);
+        potr_internal_flow_control_on_packet(&ctx, targets[i], &resume);
+        actual_resume[i] = load_request_state(targets[i]);
+    }
+    // [手順] - 時刻 5000 に送出上限 300 の要求、5100 に送出上限を運ばない要求、5200 に送出上限を運ばない解除を受ける。
+    // Assert
+    for (size_t i = 0U; i < 2U; i++)
+    {
+        EXPECT_EQ(6100U,
+                  actual_suppress[i].expire_ms); // [確認_正常系] - 要求の期限が 5100 + 1000 であること。(確認 2 回)
+        // [確認_正常系] - 最後に受けた理由の組を保持すること。(確認 2 回)
+        EXPECT_EQ(kTraceWithoutLimit, actual_suppress[i].reasons);
+        // [確認_正常系] - 要求の後も送出上限 300 が変わらないこと。(確認 2 回)
+        EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 300U, actual_suppress[i].send_limit);
+        // [確認_正常系] - 送出上限を受けた時刻が 5000 のままであること。(確認 2 回)
+        EXPECT_EQ(5000U, actual_suppress[i].received_ms);
+        EXPECT_EQ(0U, actual_resume[i].expire_ms); // [確認_正常系] - 解除で要求なしへ戻ること。(確認 2 回)
+        // [確認_正常系] - 解除で理由の組が 0 へ戻ること。(確認 2 回)
+        EXPECT_EQ(0U, actual_resume[i].reasons);
+        // [確認_正常系] - 解除の後も送出上限 300 が変わらないこと。(確認 2 回)
+        EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 300U, actual_resume[i].send_limit);
+        // [確認_正常系] - 解除の後も送出上限を受けた時刻が 5000 のままであること。(確認 2 回)
+        EXPECT_EQ(5000U, actual_resume[i].received_ms);
+    }
+}
+// [サブ手順参照 名前=potrFlowControlTest.TearDown]
+
+// 理由と送出上限の組み合わせが意味を持たないパケットを破棄し、要求、理由の組、送出上限を変えないことの確認
+// potr-req: id=POTR-TRACE-FUNC-053; uuid=14f3f632-2d03-4a88-be1e-d2765e089c92
+TEST_F(potrFlowControlTest, on_packet_discards_invalid_reasons)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrFlowControlTest.SetUp]
+    const uint8_t payloads[9][POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {
+        {kSuppress, 0U, 0U, 0U, 9U, 0U},                 // 理由のない要求
+        {kSuppress, 0U, 0U, 0U, 0U, kNoSendLimit},       // 送出上限を運ばない印だけの要求
+        {kSuppress, 0U, 0U, 0U, 0U, 0x81U},              // 容量と、送出上限を運ばない印の両方がある要求
+        {kSuppress, 0U, 0U, 0U, 0U, 0x83U},              // 容量、通信記録、送出上限を運ばない印がある要求
+        {kSuppress, 0U, 0U, 0U, 9U, kTraceWithoutLimit}, // 送出上限を運ばない印があるのに、送出上限の欄が 0 でない要求
+        {kSuppress, 0U, 0U, 0U, 9U, 0x05U},              // 定義していないビットがある要求
+        {kResume, 0U, 0U, 0U, 9U, kCapacity},            // 容量の理由が残っている解除
+        {kResume, 0U, 0U, 0U, 9U, kTrace},               // 通信記録の理由が残っている解除
+        {kResume, 0U, 0U, 0U, 9U, kNoSendLimit},         // 送出上限を運ばない印があるのに、送出上限の欄が 0 でない解除
+    };
+    potr_packet suppress = make_packet(kSuppressPayload);
+    potr_packet cases[10];
+    request_state actual[2][10] = {};
+    potr_internal_peer_context *targets[2] = {nullptr, peer10};
+    for (size_t i = 0U; i < 9U; i++)
+    {
+        cases[i] = make_packet(payloads[i]);
+    }
+    cases[9] = make_packet(kSuppressPayload, 5U); // 理由の 1 バイトがない要求
+    now_at = flow_test_monotonic_from_ms(5000U);
+    potr_internal_flow_control_on_packet(&ctx, nullptr, &suppress);
+    potr_internal_flow_control_on_packet(&ctx, peer10, &suppress);
+    now_at = flow_test_monotonic_from_ms(5100U);
+    // [状態] - 1:1 とピア 10 が、時刻 5000 に要求 (理由は容量、送出上限 300) を受けた状態にし、破棄する 10 種類のパケットを用意する。
+    // Pre-Assert
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_wake_flow(_))
+        .Times(0); // [Pre-Assert確認_異常系] - potr_internal_send_queue_wake_flow() が呼び出されないこと。
+    // Act
+    for (size_t t = 0U; t < 2U; t++)
+    {
+        for (size_t i = 0U; i < 10U; i++)
+        {
+            potr_internal_flow_control_on_packet(&ctx, targets[t], &cases[i]);
+            actual[t][i] = load_request_state(targets[t]);
+        }
+    }
+    // [手順] - 時刻 5100 に、10 種類のパケットを 1:1 とピア 10 へ順に渡し、そのたびに状態を記録する。
+    // Assert
+    for (size_t t = 0U; t < 2U; t++)
+    {
+        for (size_t i = 0U; i < 10U; i++)
+        {
+            SCOPED_TRACE(testing::Message() << "target=" << t << " case=" << i);
+            // [確認_異常系] - 要求の期限が変わらないこと。(確認 20 回)
+            EXPECT_EQ(6000U, actual[t][i].expire_ms);
+            EXPECT_EQ(kCapacity, actual[t][i].reasons); // [確認_異常系] - 理由の組が変わらないこと。(確認 20 回)
+            // [確認_異常系] - 送出上限が変わらないこと。(確認 20 回)
+            EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 300U, actual[t][i].send_limit);
+            // [確認_異常系] - 送出上限を受けた時刻が変わらないこと。(確認 20 回)
+            EXPECT_EQ(5000U, actual[t][i].received_ms);
+        }
+    }
+}
+// [サブ手順参照 名前=potrFlowControlTest.TearDown]
+
+// 「上限なし」が送出上限だけを更新し、有効な要求と理由の組を取り消さず、要求による抑制が続くことの確認
+// potr-req: id=POTR-TRACE-FUNC-059; uuid=2a1265db-304f-4a76-8d37-10b32e4b73bd
+TEST_F(potrFlowControlTest, on_packet_unlimited_keeps_valid_request)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrFlowControlTest.SetUp]
+    const uint8_t unlimited_payload[POTR_FLOW_CONTROL_UNLIMITED_PAYLOAD_SIZE] = {
+        (uint8_t)POTR_FLOW_CONTROL_STATE_UNLIMITED, 0U, 0U, 0U, 0U};
+    potr_packet suppress = make_packet(kSuppressPayload);
+    potr_packet unlimited = make_packet(unlimited_payload, (uint16_t)POTR_FLOW_CONTROL_UNLIMITED_PAYLOAD_SIZE);
+    request_state actual[2] = {};
+    potr_internal_peer_context *targets[2] = {nullptr, peer10};
+    cplat_timespan wait_span = flow_test_timespan_from_ms(-1);
+    int deferred = -1;
+    enable_multi_peer();
+    peer10->peer_id = 10U;
+    cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
+    cplat_atomic_store_i32(&peer10->health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
+    now_at = flow_test_monotonic_from_ms(5000U);
+    // [状態] - 1:1 とピア 10 の相手が生存中で、時刻 5000 に要求 (理由は容量、送出上限 300) を受ける状態にする。
+    // Pre-Assert
+    // Act
+    for (size_t i = 0U; i < 2U; i++)
+    {
+        potr_internal_flow_control_on_packet(&ctx, targets[i], &suppress);
+        potr_internal_flow_control_on_packet(&ctx, targets[i], &unlimited);
+        actual[i] = load_request_state(targets[i]);
+    }
+    // [手順] - 要求に続けて「上限なし」を受ける。
+    int peer_suppressed =
+        potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(5500U), &deferred, nullptr);
+    int peer_after_expiry =
+        potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(6000U), &deferred, nullptr);
+    ctx.is_multi_peer = 0;
+    ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
+    int suppressed =
+        potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(5500U), &wait_span, &allowance);
+    int after_expiry =
+        potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(6000U), &wait_span, &allowance);
+    // [手順] - ピア 10 と 1:1 のそれぞれで、要求の期限の前 (5500) と期限 (6000) に判定する。
+    // Assert
+    for (size_t i = 0U; i < 2U; i++)
+    {
+        EXPECT_EQ(6000U, actual[i].expire_ms);   // [確認_正常系] - 要求の期限が変わらないこと。(確認 2 回)
+        EXPECT_EQ(kCapacity, actual[i].reasons); // [確認_正常系] - 理由の組が変わらないこと。(確認 2 回)
+        // [確認_正常系] - 送出上限が「上限なし (通知済み)」になること。(確認 2 回)
+        EXPECT_EQ(POTR_FLOW_SEND_LIMIT_UNLIMITED, actual[i].send_limit);
+    }
+    EXPECT_EQ(1, peer_suppressed);   // [確認_正常系] - ピア 10 で、要求の期限の前は抑制が続くこと。
+    EXPECT_EQ(0, peer_after_expiry); // [確認_正常系] - ピア 10 で、要求の期限が経過すると抑制しないこと。
+    EXPECT_EQ(1, suppressed);        // [確認_正常系] - 1:1 で、要求の期限の前は抑制が続くこと。
+    EXPECT_EQ(0, after_expiry);      // [確認_正常系] - 1:1 で、要求の期限が経過すると抑制しないこと。
+}
+// [サブ手順参照 名前=potrFlowControlTest.TearDown]
+
+// 期限の経過と切断の判定で要求を取り消すとき、理由の組も 0 へ戻すことの確認
+// potr-req: id=POTR-TRACE-FUNC-061; uuid=4407788d-17e5-46ef-a665-e0c329509b3a
+TEST_F(potrFlowControlTest, request_expiry_and_dead_peer_clear_reasons)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrFlowControlTest.SetUp]
+    const uint8_t trace_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {kSuppress, 0U, 0U, 1U, 0x2CU, kTrace};
+    potr_packet trace = make_packet(trace_payload);
+    cplat_timespan wait_span = flow_test_timespan_from_ms(-1);
+    int deferred = -1;
+    request_state before[2] = {};
+    request_state peer_actual[2] = {};
+    request_state ctx_actual[2] = {};
+    const cplat_monotonic_time judge_times[2] = {flow_test_monotonic_from_ms(6000U),
+                                                 flow_test_monotonic_from_ms(5500U)};
+    const int alive[2] = {1, 0};
+    ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
+    peer10->peer_id = 10U;
+    now_at = flow_test_monotonic_from_ms(5000U);
+    // [状態] - 要求 (理由は通信記録) を受けた後の、期限の経過 (相手は生存中) と切断の判定 (期限の前) の 2 条件を用意する。
+    // Pre-Assert
+    // Act
+    for (size_t i = 0U; i < 2U; i++)
+    {
+        cplat_atomic_store_i32(&ctx.health_alive, alive[i], CPLAT_MEMORY_ORDER_RELEASE);
+        potr_internal_flow_control_on_packet(&ctx, nullptr, &trace);
+        before[i] = load_request_state(nullptr);
+        (void)potr_internal_flow_control_suppressed(&ctx, judge_times[i], &wait_span, &allowance);
+        ctx_actual[i] = load_request_state(nullptr);
+    }
+    // [手順] - 1:1 で、要求を受けた後に抑制の判定を行う。
+    enable_multi_peer();
+    for (size_t i = 0U; i < 2U; i++)
+    {
+        cplat_atomic_store_i32(&peer10->health_alive, alive[i], CPLAT_MEMORY_ORDER_RELEASE);
+        potr_internal_flow_control_on_packet(&ctx, peer10, &trace);
+        (void)potr_internal_flow_control_peer_state(&ctx, 10U, judge_times[i], &deferred, nullptr);
+        peer_actual[i] = load_request_state(peer10);
+    }
+    // [手順] - N:1 のピア 10 で、要求を受けた後に抑制の判定を行う。
+    // Assert
+    for (size_t i = 0U; i < 2U; i++)
+    {
+        EXPECT_EQ(kTrace, before[i].reasons);    // [確認_正常系] - 判定の前は理由の組を保持すること。(確認 2 回)
+        EXPECT_EQ(0U, ctx_actual[i].expire_ms);  // [確認_正常系] - 1:1 で要求なしへ戻ること。(確認 2 回)
+        EXPECT_EQ(0U, ctx_actual[i].reasons);    // [確認_正常系] - 1:1 で理由の組が 0 へ戻ること。(確認 2 回)
+        EXPECT_EQ(0U, peer_actual[i].expire_ms); // [確認_正常系] - ピア 10 で要求なしへ戻ること。(確認 2 回)
+        EXPECT_EQ(0U, peer_actual[i].reasons);   // [確認_正常系] - ピア 10 で理由の組が 0 へ戻ること。(確認 2 回)
+    }
+}
+// [サブ手順参照 名前=potrFlowControlTest.TearDown]
+
+// 期限が経過した要求を取り消す直前に、受信スレッドが新しい要求を反映した場合に、新しい要求と理由の組を取り消さないことの確認
+// [サブ手順参照 名前=potrFlowControlTest.SetUp]
+TEST_F(potrFlowControlTest, request_expiry_rechecks_deadline_after_lock)
+{
+    // Arrange
+    cplat_timespan wait_span = flow_test_timespan_from_ms(-1);
+    ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
+    ctx.role = POTR_ROLE_SENDER;
+    cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
+    cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_UNLIMITED, CPLAT_MEMORY_ORDER_RELEASE);
+    cplat_atomic_store_i32(&ctx.flow_request_reasons, kCapacity, CPLAT_MEMORY_ORDER_RELEASE);
+    flow_test_atomic_optional_time_store(
+        &ctx.flow_request_expire_at, potr_internal_optional_monotonic_time_some(flow_test_monotonic_from_ms(1000U)));
+    // [状態] - 1:1 の送信者で、期限 1000 の要求 (理由は容量) を保持する状態にする。
+    // [状態] - cplat_local_lock_lock() から、期限 3000 の新しい要求 (理由は通信記録) を反映して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(ctx.flow_limit_mutex, _))
+        .WillByDefault(
+            [&](cplat_local_lock *, cplat_timespan)
+            {
+                flow_test_atomic_optional_time_store(
+                    &ctx.flow_request_expire_at,
+                    potr_internal_optional_monotonic_time_some(flow_test_monotonic_from_ms(3000U)));
+                cplat_atomic_store_i32(&ctx.flow_request_reasons, kTrace, CPLAT_MEMORY_ORDER_RELEASE);
+                return CPLAT_OK;
+            });
+    // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(ctx.flow_limit_mutex)).WillByDefault(Return());
+    // Pre-Assert
+    // Act
+    int suppressed =
+        potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(2000U), &wait_span, &allowance);
+    request_state actual = load_request_state(nullptr);
+    // [手順] - 期限を読んだ後、排他の取得までの間に新しい要求が反映される順で、時刻 2000 に判定する。
+    // Assert
+    EXPECT_EQ(1, suppressed);           // [確認_正常系] - 新しい要求によって抑制が続くこと。
+    EXPECT_EQ(3000U, actual.expire_ms); // [確認_正常系] - 新しい要求の期限を取り消さないこと。
+    EXPECT_EQ(kTrace, actual.reasons);  // [確認_正常系] - 新しい要求の理由の組を取り消さないこと。
+}
+// [サブ手順参照 名前=potrFlowControlTest.TearDown]
+
+// 「相手なし」のときに、送出上限を運ばない要求を受けると未通知へ戻して問い合わせを送出し、破棄する要求では戻さないことの確認
+// [サブ手順参照 名前=potrFlowControlTest.SetUp]
+TEST_F(potrFlowControlTest, no_peer_recovers_on_request_without_send_limit)
+{
+    // Arrange
+    const uint8_t trace_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {kSuppress, 0U, 0U, 0U, 0U, kTraceWithoutLimit};
+    const uint8_t invalid_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {kSuppress, 0U, 0U, 0U, 0U, 0x83U};
+    potr_packet trace = make_packet(trace_payload);
+    potr_packet invalid = make_packet(invalid_payload);
+    potr_internal_peer_context *targets[2] = {nullptr, peer10};
+    request_state after_invalid[2] = {};
+    request_state after_trace[2] = {};
+    int sent_after_invalid[2] = {};
+    int sent_after_trace[2] = {};
+    trace.flags = POTR_FLAG_FLOW_CONTROL;
+    invalid.flags = POTR_FLAG_FLOW_CONTROL;
+    ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
+    ctx.role = POTR_ROLE_SENDER;
+    ctx.send_window.next_seq = 30U;
+    peer10->send_window.next_seq = 30U;
+    cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
+    cplat_atomic_store_i32(&peer10->health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
+    cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_NO_PEER, CPLAT_MEMORY_ORDER_RELEASE);
+    peer10->flow_send_limit = POTR_FLOW_SEND_LIMIT_NO_PEER;
+    now_at = flow_test_monotonic_from_ms(3000U);
+    // [状態] - 1:1 とピア 10 が「相手なし」で、次の通番が 30 の状態にする。
+    // Pre-Assert
+    // Act
+    for (size_t i = 0U; i < 2U; i++)
+    {
+        if (targets[i] != nullptr)
+        {
+            enable_multi_peer();
+            (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
+        }
+        clear_records();
+        potr_internal_flow_control_on_peer_packet(&ctx, targets[i], &invalid);
+        potr_internal_flow_control_on_packet(&ctx, targets[i], &invalid);
+        after_invalid[i] = load_request_state(targets[i]);
+        sent_after_invalid[i] = sendto_count;
+        potr_internal_flow_control_on_peer_packet(&ctx, targets[i], &trace);
+        potr_internal_flow_control_on_packet(&ctx, targets[i], &trace);
+        after_trace[i] = load_request_state(targets[i]);
+        sent_after_trace[i] = sendto_count;
+        if (targets[i] != nullptr)
+        {
+            cplat_local_lock_unlock(ctx.peers_mutex);
+        }
+    }
+    // [手順] - 破棄する要求 (理由 0x83) と、送出上限を運ばない要求 (理由 0x82) を、受信スレッドと同じ順で反映する。
+    // Assert
+    for (size_t i = 0U; i < 2U; i++)
+    {
+        // [確認_異常系] - 破棄する要求では「相手なし」のままであること。(確認 2 回)
+        EXPECT_EQ(POTR_FLOW_SEND_LIMIT_NO_PEER, after_invalid[i].send_limit);
+        EXPECT_EQ(0, sent_after_invalid[i]); // [確認_異常系] - 破棄する要求では問い合わせを送出しないこと。(確認 2 回)
+        // [確認_正常系] - 次の通番 30 を基準とする未通知へ戻ること。(確認 2 回)
+        EXPECT_EQ(POTR_FLOW_SEND_LIMIT_UNNOTIFIED | 30U, after_trace[i].send_limit);
+        EXPECT_EQ(1, sent_after_trace[i]); // [確認_正常系] - 問い合わせを 1 回送出すること。(確認 2 回)
+        // [確認_正常系] - 要求の期限が 3000 + 1000 であること。(確認 2 回)
+        EXPECT_EQ(4000U, after_trace[i].expire_ms);
+        // [確認_正常系] - 理由の組を保持すること。(確認 2 回)
+        EXPECT_EQ(kTraceWithoutLimit, after_trace[i].reasons);
+    }
 }
 // [サブ手順参照 名前=potrFlowControlTest.TearDown]

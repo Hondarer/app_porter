@@ -218,10 +218,10 @@ class potrFlowControlBufferTest : public Test
                     destinations.push_back(*dest);
                     return POTR_OK;
                 }); // [状態] - 送出回数と宛先を記録して成功を返す。
-        ON_CALL(mock_porter, potr_internal_packet_build_flow_control(_, _, _, _, _))
+        ON_CALL(mock_porter, potr_internal_packet_build_flow_control(_, _, _, _, _, _))
             .WillByDefault(
                 [this](potr_packet *packet, const potr_internal_packet_session_hdr *, uint8_t *payload, uint8_t state,
-                       uint32_t send_limit)
+                       uint32_t send_limit, uint8_t)
                 {
                     states.push_back(state);
                     limits.push_back(send_limit);
@@ -1079,38 +1079,42 @@ TEST_F(potrFlowControlBufferTest, query_responds_resume_and_ignores_other_sessio
 }
 // [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]
 
-// 送信側が「上限なし」を受けると保持していた送出上限と抑制の要求を解除することの確認
+// 送信側が「上限なし」を受けると、保持していた送出上限だけを解除し、解除の後は抑制しないことの確認
 // [サブ手順参照 名前=potrFlowControlBufferTest.SetUp]
 TEST_F(potrFlowControlBufferTest, sender_clears_limit_on_unlimited)
 {
     // Arrange
-    uint8_t suppress_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {kSuppress, 0U, 0U, 0U, 10U};
-    uint8_t unlimited_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {kUnlimited, 0U, 0U, 0U, 0U};
-    potr_packet suppress_pkt = {};
+    uint8_t resume_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {kResume, 0U, 0U, 0U, 10U, 0U};
+    uint8_t unlimited_payload[POTR_FLOW_CONTROL_UNLIMITED_PAYLOAD_SIZE] = {kUnlimited, 0U, 0U, 0U, 0U};
+    potr_packet resume_pkt = {};
     potr_packet unlimited_pkt = {};
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
+    ctx.send_window.next_seq = 10U;
     cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
-    suppress_pkt.flags = POTR_FLAG_FLOW_CONTROL;
-    suppress_pkt.payload = suppress_payload;
-    suppress_pkt.payload_size = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
+    resume_pkt.flags = POTR_FLAG_FLOW_CONTROL;
+    resume_pkt.payload = resume_payload;
+    resume_pkt.payload_size = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
     unlimited_pkt.flags = POTR_FLAG_FLOW_CONTROL;
     unlimited_pkt.payload = unlimited_payload;
-    unlimited_pkt.payload_size = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
-    potr_internal_flow_control_on_packet(&ctx, nullptr, &suppress_pkt);
-    // [状態] - 抑制の要求と送出上限 10 を保持した状態にする。
+    unlimited_pkt.payload_size = POTR_FLOW_CONTROL_UNLIMITED_PAYLOAD_SIZE;
+    potr_internal_flow_control_on_packet(&ctx, nullptr, &resume_pkt);
+    // [状態] - 解除で送出上限 10 を保持し、次の通番 10 で送出上限に達した状態にする。
     // Pre-Assert
     // Act
-    potr_internal_flow_control_on_packet(&ctx, nullptr, &unlimited_pkt); // [手順] - 状態「上限なし」を受ける。
     cplat_timespan wait_span = flow_test_timespan_from_ms(0);
     uint32_t allowance = 0U;
+    int suppressed_before = potr_internal_flow_control_suppressed(&ctx, now_at, &wait_span, &allowance);
+    // [手順] - 「上限なし」を受ける前に、抑制の判定を行う。
+    potr_internal_flow_control_on_packet(&ctx, nullptr, &unlimited_pkt); // [手順] - 状態「上限なし」を受ける。
     int suppressed = potr_internal_flow_control_suppressed(&ctx, now_at, &wait_span, &allowance);
-    // [手順] - 抑制の判定を行う。
+    // [手順] - 「上限なし」を受けた後に、抑制の判定を行う。
     // Assert
     // [確認_正常系] - 送出上限の状態が「上限なし (通知済み)」になること。
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_UNLIMITED, cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE));
-    // [確認_正常系] - 抑制の要求の期限が未設定 (0) に戻ること。
+    // [確認_正常系] - 抑制の要求がないまま変わらないこと。
     EXPECT_EQ(0U, flow_test_optional_to_ms(flow_test_atomic_optional_time_load(&ctx.flow_request_expire_at)));
-    EXPECT_EQ(0, suppressed);         // [確認_正常系] - 抑制されないこと。
+    EXPECT_EQ(1, suppressed_before);  // [確認_正常系] - 「上限なし」を受ける前は、送出上限によって抑制すること。
+    EXPECT_EQ(0, suppressed);         // [確認_正常系] - 「上限なし」を受けた後は、抑制しないこと。
     EXPECT_EQ(UINT32_MAX, allowance); // [確認_正常系] - 送出可能数が UINT32_MAX であること。
 }
 // [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]

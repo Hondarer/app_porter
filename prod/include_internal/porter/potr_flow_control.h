@@ -287,6 +287,58 @@ static_assert(POTR_FLOW_SLOW_PEER_REJECT_MAX >= POTR_FLOW_SLOW_PEER_BATCH_MAX &&
                   POTR_FLOW_SLOW_PEER_REJECT_MAX <= 1024U,
               "porter: POTR_FLOW_SLOW_PEER_REJECT_MAX out of range");
 
+/**
+ *  前回の積算の判定の時点での、相手 (受信者またはピア) の状態。
+ *  判定から次の判定までの区間を、積算へどう反映するかと、「全体が遅い間」の判定の数に含めるかを決めます。
+ */
+typedef enum potr_internal_flow_stall_kind
+{
+    POTR_FLOW_STALL_NONE = 0,    /**< 止める状態ではない。積算を減算し、数に含めない。 */
+    POTR_FLOW_STALL_COUNTED = 1, /**< 止める状態である。積算へ加算し、数に含める。 */
+    POTR_FLOW_STALL_HELD =
+        2 /**< 有効な要求の理由が通信記録だけで、止める状態である。積算を変えず (加算も減算もしない)、数に含めない。 */
+} potr_internal_flow_stall_kind;
+
+/**
+ *  @brief          抑制の要求の理由が、通信記録だけかを返します。
+ *  @param[in]      reasons     最後に受けた要求の理由 (POTR_FLOW_CONTROL_REASON_*)。
+ *  @return         通信記録の理由があり、容量の理由がない場合は 1、それ以外は 0。
+ *                  失敗モードのない述語のため共通結果コードの適用対象外。
+ *
+ *  通信記録だけを理由とする要求は、受信が追い付いていないことを意味しません。
+ *  要求に従って新しい DATA の送出を止めますが、相手の除外と切断の根拠にはしません。
+ */
+static inline int flow_request_is_trace_only(uint8_t reasons)
+{
+    return (reasons & POTR_FLOW_CONTROL_REASON_TRACE) != 0U && (reasons & POTR_FLOW_CONTROL_REASON_CAPACITY) == 0U;
+}
+
+/**
+ *  @brief          相手の現在の状態を、積算の判定で使う区分へ分けます。
+ *  @param[in]      stopping        止める状態 (有効な要求がある、または送出上限に達している) の場合は非 0。
+ *  @param[in]      request_valid   有効な (期限内の) 要求がある場合は非 0。
+ *  @param[in]      reasons         最後に受けた要求の理由 (POTR_FLOW_CONTROL_REASON_*)。
+ *  @return         区分。失敗モードのない分類のため共通結果コードの適用対象外。
+ *
+ *  有効な要求の理由が通信記録だけの間は、送出上限に達していても POTR_FLOW_STALL_HELD とします。
+ *  要求中の相手は送出上限の更新を単独では送らないため、要求の再送までの間、送出上限への到達が通信記録のために続くことが
+ *  あるためです。
+ */
+static inline potr_internal_flow_stall_kind flow_stall_classify(int stopping, int request_valid, uint8_t reasons)
+{
+    if (stopping == 0)
+    {
+        return POTR_FLOW_STALL_NONE;
+    }
+
+    if (request_valid != 0 && flow_request_is_trace_only(reasons))
+    {
+        return POTR_FLOW_STALL_HELD;
+    }
+
+    return POTR_FLOW_STALL_COUNTED;
+}
+
 /** N:1 モードで遅いピアとして切断したセッションの受け入れ拒否記録の 1 エントリ。 */
 typedef struct potr_internal_slow_peer_reject_entry
 {
@@ -976,10 +1028,11 @@ extern "C"
      *  状態が問い合わせ (POTR_FLOW_CONTROL_STATE_QUERY) のパケットは、採用している相手のセッションからのものだけを受理し、
      *  その時点の状態 (抑制の要求中は抑制の要求、そうでなければ解除、送出上限を使わないなら上限なし) と送出上限を
      *  フロー制御パケットで 1 回送出します。\n
-     *  状態が上限なし (POTR_FLOW_CONTROL_STATE_UNLIMITED) のパケットでは、抑制の要求と送出上限を解除し、
-     *  送信スレッドへ通知します。\n
-     *  抑制の要求と解除では、抑制の要求では期限を「現在時刻 + 有効期限」へ更新し、
-     *  解除では要求なしへ戻します。状態の値によらず、その相手の送出上限を上書きし、受けた時刻を記録します。
+     *  状態が上限なし (POTR_FLOW_CONTROL_STATE_UNLIMITED) のパケットでは、送出上限だけを解除し、
+     *  送信スレッドへ通知します。有効な抑制の要求は取り消しません。\n
+     *  抑制の要求では、期限を「現在時刻 + 有効期限」へ更新して理由を保持し、解除では要求なしと理由なしへ戻します。
+     *  どちらも、その相手の送出上限を上書きし、受けた時刻を記録します。ただし、送出上限を運ばない印
+     *  (POTR_FLOW_CONTROL_REASON_NO_SEND_LIMIT) が立っている場合は、送出上限も受けた時刻も変えません。
      *  N:1 モードでは、要求または送出上限を保持しているピアの数 (potr_context::flow_tracked_peers) へ反映します。
      *  そのうえで、送信スレッドへ通知します。\n
      *  形式が不正なパケットと、現在時刻を取得できない場合は無視します。\n
@@ -1014,7 +1067,8 @@ extern "C"
      *  最後にパケットを受けた時刻を更新します。状態が「相手なし」(POTR_FLOW_SEND_LIMIT_NO_PEER) の場合は、
      *  その時点で次に割り当てる通番を基準とする「未通知」へ戻し、問い合わせを 1 回送出します
      *  (ただし、受けたパケット自体が問い合わせ以外のフロー制御パケット、または送出上限を相乗りした DATA パケットの場合は、
-     *  問い合わせを重ねません)。\n
+     *  問い合わせを重ねません。送出上限を運ばない印が立っているフロー制御パケットは、送出上限を知らせないため、
+     *  ほかのパケットと同じく未通知へ戻します)。\n
      *  受けたパケットが POTR_FLAG_DATA と POTR_FLAG_SEND_LIMIT の両方を持つ DATA パケットの場合は、
      *  ack_num に載っている送出上限が保持している値より先へ進んでいる場合 (または「未通知」「相手なし」の場合) だけ
      *  送出上限を更新し、受けた時刻を記録して送信スレッドへ通知します。「上限なし」の場合は更新しません。
@@ -1209,6 +1263,8 @@ extern "C"
      *  妨げが記録されているピア、または保留エントリがある状態でキュー満杯が記録されたピアについて、
      *  止める状態 (potr_internal_flow_control_peer_state() と同じ判定) である時間を積算します。
      *  止める状態でない間は経過時間 ÷ 9 を減算し、積算が 0 に戻った時点で妨げの記録を消します。\n
+     *  有効な要求の理由が通信記録だけのピアは、送出上限に達していても積算を据え置き (加算も減算もしない)、
+     *  次に述べるピアの数に含めず、切断対象にもしません (flow_stall_classify())。\n
      *  同時に止める状態にあるピアの数が flow_excluded_limit() (接続中のピア数に対する上限) を
      *  超えている間は切断対象にせず、積算を猶予時間で上限丸めします。\n
      *  上限以下であれば、積算が猶予時間に達している妨げ中のピアを out_peers へ格納します。\n

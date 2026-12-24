@@ -138,10 +138,10 @@ class potrFlowControlN1WidthTest : public Test
                     return sendto_result;
                 }); // [状態] - ソケット送出の戻り値を制御し、送出回数を数える。
 
-        ON_CALL(mock_porter, potr_internal_packet_build_flow_control(_, _, _, _, _))
+        ON_CALL(mock_porter, potr_internal_packet_build_flow_control(_, _, _, _, _, _))
             .WillByDefault(
                 [this](potr_packet *packet, const potr_internal_packet_session_hdr *shdr, uint8_t *payload,
-                       uint8_t state, uint32_t send_limit)
+                       uint8_t state, uint32_t send_limit, uint8_t)
                 {
                     potr_peer_id target = POTR_PEER_NA;
                     auto it = session_to_peer.find(shdr->session_id);

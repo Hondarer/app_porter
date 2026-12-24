@@ -26,7 +26,7 @@
 #include <porter/protocol/packet_seal.h>
 #include <porter/protocol/receiver_report.h>
 
-/** フロー制御パケットのワイヤー長の上限 [byte] (ヘッダー、状態と送出上限、認証タグ)。 */
+/** フロー制御パケットのワイヤー長の上限 [byte] (ヘッダー、状態、送出上限、理由、認証タグ)。 */
 #define FLOW_CONTROL_WIRE_SIZE (POTR_PACKET_HEADER_SIZE + POTR_FLOW_CONTROL_PAYLOAD_SIZE + POTR_CRYPTO_TAG_SIZE)
 
 static_assert(FLOW_CONTROL_WIRE_SIZE <= POTR_PACKET_HEADER_SIZE + POTR_MAX_PAYLOAD + POTR_CRYPTO_TAG_SIZE,
@@ -175,6 +175,7 @@ static void tick_account(potr_context *ctx, struct potr_internal_flow_control *f
 static void on_monitor_list(potr_context *ctx, const potr_packet *pkt);
 static void on_query(potr_context *ctx, struct potr_internal_peer_context *peer, const potr_packet *pkt);
 static cplat_timespan recheck_wait(cplat_monotonic_time now, potr_internal_optional_monotonic_time until);
+static int is_request_without_limit(const potr_packet *pkt);
 static uint32_t read_next_seq(const potr_internal_window *window, cplat_local_lock *window_mutex);
 static potr_internal_optional_monotonic_time earlier_monotonic_time(potr_internal_optional_monotonic_time current,
                                                                     potr_internal_optional_monotonic_time candidate);
@@ -189,8 +190,12 @@ static int finish_limit_expiry(potr_context *ctx, uint64_t send_limit, cplat_mon
                                cplat_monotonic_time last_packet_at);
 static int expire_limit_if_unchanged(potr_context *ctx, uint64_t send_limit, cplat_monotonic_time received_at,
                                      cplat_monotonic_time last_packet_at);
+static int refresh_request(potr_context *ctx, cplat_monotonic_time now,
+                           potr_internal_optional_monotonic_time *expire_at_out);
 static int peer_state_locked(potr_context *ctx, potr_internal_peer_context *peer, cplat_monotonic_time now,
                              int allow_query, uint32_t *allowance_out);
+static potr_internal_flow_stall_kind peer_stall_locked(potr_context *ctx, potr_internal_peer_context *peer,
+                                                       cplat_monotonic_time now);
 static cplat_timespan slow_peer_reject_duration(const potr_context *ctx);
 static int slow_peer_reject_expired(const potr_internal_slow_peer_reject_entry *entry, cplat_monotonic_time now,
                                     cplat_timespan duration);
@@ -1071,6 +1076,8 @@ void potr_internal_flow_control_on_packet(potr_context *ctx, struct potr_interna
 {
     potr_flow_control_state state;
     uint32_t send_limit = 0U;
+    uint8_t reasons = 0U;
+    uint8_t request_reasons = 0U;
     cplat_monotonic_time now;
     cplat_monotonic_time request_deadline;
     potr_internal_optional_monotonic_time expire_at = potr_internal_optional_monotonic_time_none();
@@ -1091,7 +1098,7 @@ void potr_internal_flow_control_on_packet(potr_context *ctx, struct potr_interna
         return;
     }
 
-    if (flow_control_payload_decode(pkt, &state, &send_limit) != POTR_OK)
+    if (flow_control_payload_decode(pkt, &state, &send_limit, &reasons) != POTR_OK)
     {
         return;
     }
@@ -1111,11 +1118,14 @@ void potr_internal_flow_control_on_packet(potr_context *ctx, struct potr_interna
         return;
     }
 
+    /*
+     * 上限なしは、送出上限だけに作用する。上限なしは問い合わせへの応答としても届くため、有効な抑制の要求を取り消すと、
+     * 要求の再送までの間、抑制が外れる。要求は、解除、期限の経過、相手のセッションの変更、切断の判定、TCP の再接続で取り消す。
+     */
     if (state == POTR_FLOW_CONTROL_STATE_UNLIMITED)
     {
         if (peer != NULL)
         {
-            potr_internal_optional_monotonic_time_clear(&peer->flow_request_expire_at);
             peer->flow_limit_received_at = now;
             peer->flow_send_limit = POTR_FLOW_SEND_LIMIT_UNLIMITED;
             potr_internal_optional_monotonic_time_clear(&peer->flow_limit_stalled_at);
@@ -1126,7 +1136,6 @@ void potr_internal_flow_control_on_packet(potr_context *ctx, struct potr_interna
         else
         {
             cplat_local_lock_lock(ctx->flow_limit_mutex, cplat_timespan_infinity());
-            (void)potr_internal_atomic_optional_monotonic_time_store(&ctx->flow_request_expire_at, expire_at);
             (void)potr_internal_monotonic_atomic_time_store(&ctx->flow_limit_received_at, now);
             cplat_atomic_store_u64(&ctx->flow_send_limit, POTR_FLOW_SEND_LIMIT_UNLIMITED, CPLAT_MEMORY_ORDER_RELEASE);
             cplat_local_lock_unlock(ctx->flow_limit_mutex);
@@ -1145,41 +1154,54 @@ void potr_internal_flow_control_on_packet(potr_context *ctx, struct potr_interna
         }
 
         potr_internal_optional_monotonic_time_set(&expire_at, request_deadline);
+        request_reasons = reasons;
     }
 
-    /* 送出上限は、状態の値によらず上書きする。通番で表すため、重複して届いても判定は変わらない。 */
+    /*
+     * 送出上限は、抑制の要求と解除のどちらでも上書きする。通番で表すため、重複して届いても判定は変わらない。
+     * 送出上限を運ばない印が立っている場合は、要求だけを反映し、保持している送出上限を変えない。
+     */
     if (peer != NULL)
     {
-        uint64_t old_state = peer->flow_send_limit & POTR_FLOW_SEND_LIMIT_STATE_MASK;
+        potr_internal_flow_control_peer_request_set(peer, expire_at, request_reasons);
 
-        if (old_state == POTR_FLOW_SEND_LIMIT_UNNOTIFIED || old_state == POTR_FLOW_SEND_LIMIT_NO_PEER)
+        if ((reasons & POTR_FLOW_CONTROL_REASON_NO_SEND_LIMIT) == 0U)
         {
-            potr_internal_optional_monotonic_time_set(&peer->flow_first_limit_at, now);
+            uint64_t old_state = peer->flow_send_limit & POTR_FLOW_SEND_LIMIT_STATE_MASK;
+
+            if (old_state == POTR_FLOW_SEND_LIMIT_UNNOTIFIED || old_state == POTR_FLOW_SEND_LIMIT_NO_PEER)
+            {
+                potr_internal_optional_monotonic_time_set(&peer->flow_first_limit_at, now);
+            }
+
+            peer->flow_limit_received_at = now;
+            peer->flow_send_limit = POTR_FLOW_SEND_LIMIT_HELD | (uint64_t)send_limit;
         }
 
-        peer->flow_request_expire_at = expire_at;
-        peer->flow_limit_received_at = now;
-        peer->flow_send_limit = POTR_FLOW_SEND_LIMIT_HELD | (uint64_t)send_limit;
         potr_internal_flow_control_peer_sync(ctx, peer);
     }
     else
     {
         cplat_local_lock_lock(ctx->flow_limit_mutex, cplat_timespan_infinity());
-        (void)potr_internal_atomic_optional_monotonic_time_store(&ctx->flow_request_expire_at, expire_at);
+        potr_internal_flow_control_request_set_locked(ctx, expire_at, request_reasons);
 
-        uint64_t old_state =
-            cplat_atomic_load_u64(&ctx->flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE) & POTR_FLOW_SEND_LIMIT_STATE_MASK;
-
-        if (old_state == POTR_FLOW_SEND_LIMIT_UNNOTIFIED || old_state == POTR_FLOW_SEND_LIMIT_NO_PEER)
+        if ((reasons & POTR_FLOW_CONTROL_REASON_NO_SEND_LIMIT) == 0U)
         {
-            (void)potr_internal_atomic_optional_monotonic_time_store(&ctx->flow_first_limit_at,
-                                                                     potr_internal_optional_monotonic_time_some(now));
+            uint64_t old_state = cplat_atomic_load_u64(&ctx->flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE) &
+                                 POTR_FLOW_SEND_LIMIT_STATE_MASK;
+
+            if (old_state == POTR_FLOW_SEND_LIMIT_UNNOTIFIED || old_state == POTR_FLOW_SEND_LIMIT_NO_PEER)
+            {
+                (void)potr_internal_atomic_optional_monotonic_time_store(
+                    &ctx->flow_first_limit_at, potr_internal_optional_monotonic_time_some(now));
+            }
+
+            /* 受けた時刻を先に書く。送出上限を読んだ送信スレッドが、対応する時刻を必ず読めるようにするためである。 */
+            (void)potr_internal_monotonic_atomic_time_store(&ctx->flow_limit_received_at, now);
+            cplat_atomic_store_u64(&ctx->flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD | (uint64_t)send_limit,
+                                   CPLAT_MEMORY_ORDER_RELEASE);
         }
 
-        /* 受けた時刻を先に書く。送出上限を読んだ送信スレッドが、対応する時刻を必ず読めるようにするためである。 */
-        (void)potr_internal_monotonic_atomic_time_store(&ctx->flow_limit_received_at, now);
-        cplat_atomic_store_u64(&ctx->flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD | (uint64_t)send_limit,
-                               CPLAT_MEMORY_ORDER_RELEASE);
         cplat_local_lock_unlock(ctx->flow_limit_mutex);
     }
 
@@ -1220,7 +1242,8 @@ void potr_internal_flow_control_send_query(potr_context *ctx, struct potr_intern
         dest = ctx->dest_addr;
     }
 
-    if (potr_internal_packet_build_flow_control(&packet, &shdr, payload, POTR_FLOW_CONTROL_STATE_QUERY, 0U) != POTR_OK)
+    if (potr_internal_packet_build_flow_control(&packet, &shdr, payload, POTR_FLOW_CONTROL_STATE_QUERY, 0U, 0U) !=
+        POTR_OK)
     {
         return;
     }
@@ -1270,9 +1293,12 @@ void potr_internal_flow_control_on_peer_packet(potr_context *ctx, struct potr_in
         return;
     }
 
-    /* 問い合わせ以外のフロー制御パケットは、直後の on_packet() が送出上限を更新するため問い合わせを重ねない。 */
+    /*
+     * 問い合わせ以外のフロー制御パケットは、直後の on_packet() が送出上限を更新するため問い合わせを重ねない。
+     * 送出上限を運ばないものは、送出上限を更新しないため、ほかの種別のパケットと同じく扱う。
+     */
     if ((pkt->flags & POTR_FLAG_FLOW_CONTROL) != 0U && pkt->payload != NULL && pkt->payload_size >= 1U &&
-        pkt->payload[0] != POTR_FLOW_CONTROL_STATE_QUERY)
+        pkt->payload[0] != POTR_FLOW_CONTROL_STATE_QUERY && !is_request_without_limit(pkt))
     {
         is_limit_notification = 1;
     }
@@ -1683,6 +1709,12 @@ int potr_internal_flow_control_suppressed(potr_context *ctx, cplat_monotonic_tim
         (void)potr_internal_monotonic_atomic_time_load(&ctx->flow_limit_received_at, &received_at);
         request_valid = potr_internal_optional_monotonic_time_is_set(&expire_at) &&
                         cplat_monotonic_time_compare(&expire_at.value, &now, &order) == CPLAT_OK && order > 0;
+
+        if (potr_internal_optional_monotonic_time_is_set(&expire_at) && request_valid == 0)
+        {
+            request_valid = refresh_request(ctx, now, &expire_at);
+        }
+
         potr_internal_optional_monotonic_time_set(&activity_at, received_at);
 
         if (udp_query)
@@ -1766,8 +1798,7 @@ int potr_internal_flow_control_suppressed(potr_context *ctx, cplat_monotonic_tim
         if (cplat_atomic_load_i32(&ctx->health_alive, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
         {
             cplat_local_lock_lock(ctx->flow_limit_mutex, cplat_timespan_infinity());
-            (void)potr_internal_atomic_optional_monotonic_time_store(&ctx->flow_request_expire_at,
-                                                                     potr_internal_optional_monotonic_time_none());
+            potr_internal_flow_control_request_set_locked(ctx, potr_internal_optional_monotonic_time_none(), 0U);
             cplat_atomic_store_u64(&ctx->flow_send_limit, POTR_FLOW_SEND_LIMIT_NO_PEER, CPLAT_MEMORY_ORDER_RELEASE);
             cplat_local_lock_unlock(ctx->flow_limit_mutex);
             potr_internal_optional_monotonic_time_clear(&ctx->flow_limit_stalled_at);
@@ -1873,9 +1904,12 @@ void potr_internal_flow_control_peer_mark_blocking(potr_context *ctx, potr_peer_
             {
                 potr_internal_peer_context *other = &ctx->peers[i];
 
-                other->flow_last_stopping =
-                    other->active && cplat_atomic_load_i32(&other->health_alive, CPLAT_MEMORY_ORDER_ACQUIRE) != 0 &&
-                    peer_state_locked(ctx, other, now, 0, NULL);
+                other->flow_last_stall = POTR_FLOW_STALL_NONE;
+
+                if (other->active && cplat_atomic_load_i32(&other->health_alive, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
+                {
+                    other->flow_last_stall = peer_stall_locked(ctx, other, now);
+                }
             }
         }
 
@@ -1974,12 +2008,12 @@ size_t potr_internal_flow_control_collect_slow_peers_locked(potr_context *ctx, c
 
         connected_count++;
 
-        if (peer->flow_last_stopping)
+        if (peer->flow_last_stall == POTR_FLOW_STALL_COUNTED)
         {
             previous_stopping_count++;
         }
 
-        if (peer_state_locked(ctx, peer, now, 0, NULL))
+        if (peer_stall_locked(ctx, peer, now) == POTR_FLOW_STALL_COUNTED)
         {
             stopping_count++;
         }
@@ -1991,16 +2025,16 @@ size_t potr_internal_flow_control_collect_slow_peers_locked(potr_context *ctx, c
     for (i = 0; i < ctx->max_peers; i++)
     {
         potr_internal_peer_context *peer = &ctx->peers[i];
-        int stopping;
+        potr_internal_flow_stall_kind stall;
 
         if (!peer->active || cplat_atomic_load_i32(&peer->health_alive, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
         {
             continue;
         }
 
-        stopping = peer_state_locked(ctx, peer, now, 0, NULL);
+        stall = peer_stall_locked(ctx, peer, now);
         if (potr_internal_optional_monotonic_time_is_set(&full_at) && peer->flow_deferred_entries > 0 &&
-            stopping != 0 && peer->flow_blocking == 0)
+            stall != POTR_FLOW_STALL_NONE && peer->flow_blocking == 0)
         {
             cplat_monotonic_time since = full_at.value;
 
@@ -2018,7 +2052,7 @@ size_t potr_internal_flow_control_collect_slow_peers_locked(potr_context *ctx, c
             peer->flow_stall_accum = zero_span;
             peer->flow_stall_accum_decay_remainder = 0U;
             potr_internal_optional_monotonic_time_set(&peer->flow_stall_last_at, since);
-            peer->flow_last_stopping = stopping;
+            peer->flow_last_stall = stall;
             (void)cplat_atomic_fetch_add_i32(&ctx->flow_blocking_peers, 1, CPLAT_MEMORY_ORDER_RELEASE);
         }
 
@@ -2034,27 +2068,29 @@ size_t potr_internal_flow_control_collect_slow_peers_locked(potr_context *ctx, c
                 }
             }
 
-            if (previous_stopping_count <= limit)
+            /* 通信記録だけを理由とする要求で止まっていた区間は、加算も減算もしない。 */
+            if (previous_stopping_count <= limit && peer->flow_last_stall != POTR_FLOW_STALL_HELD)
             {
-                peer->flow_stall_accum = flow_stall_accum_update(
-                    peer->flow_stall_accum, elapsed, peer->flow_last_stopping, &peer->flow_stall_accum_decay_remainder);
+                peer->flow_stall_accum = flow_stall_accum_update(peer->flow_stall_accum, elapsed,
+                                                                 peer->flow_last_stall == POTR_FLOW_STALL_COUNTED,
+                                                                 &peer->flow_stall_accum_decay_remainder);
             }
 
             potr_internal_optional_monotonic_time_set(&peer->flow_stall_last_at, now);
 
-            if (stopping == 0 && cplat_timespan_is_zero(peer->flow_stall_accum))
+            if (stall == POTR_FLOW_STALL_NONE && cplat_timespan_is_zero(peer->flow_stall_accum))
             {
                 potr_internal_flow_control_peer_clear_blocking(ctx, peer);
             }
         }
 
-        peer->flow_last_stopping = stopping;
+        peer->flow_last_stall = stall;
     }
 
     for (i = 0; i < ctx->max_peers; i++)
     {
         potr_internal_peer_context *peer = &ctx->peers[i];
-        int stopping;
+        int counted;
 
         if (!peer->active || peer->flow_blocking == 0 ||
             cplat_atomic_load_i32(&peer->health_alive, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
@@ -2078,8 +2114,9 @@ size_t potr_internal_flow_control_collect_slow_peers_locked(potr_context *ctx, c
             continue;
         }
 
-        stopping = peer_state_locked(ctx, peer, now, 0, NULL);
-        if (stopping != 0 && cplat_timespan_compare(&peer->flow_stall_accum, &grace, &compare) == CPLAT_OK &&
+        /* 通信記録だけを理由とする要求で止まっているピアは、積算が猶予時間に達していても切断しない。 */
+        counted = peer_stall_locked(ctx, peer, now) == POTR_FLOW_STALL_COUNTED;
+        if (counted != 0 && cplat_timespan_compare(&peer->flow_stall_accum, &grace, &compare) == CPLAT_OK &&
             compare >= 0)
         {
             if (out_peers != NULL && count < max_out)
@@ -2097,7 +2134,7 @@ size_t potr_internal_flow_control_collect_slow_peers_locked(potr_context *ctx, c
             continue;
         }
 
-        if (stopping != 0)
+        if (counted != 0)
         {
             if (cplat_timespan_subtract(&grace, &peer->flow_stall_accum, &remaining) != CPLAT_OK ||
                 cplat_monotonic_time_add_timespan(&now, &remaining, &recheck_at) != CPLAT_OK)
@@ -2660,6 +2697,7 @@ static int send_state(potr_context *ctx, struct potr_internal_flow_control *fc, 
     uint8_t wire[FLOW_CONTROL_WIRE_SIZE];
     potr_internal_tx_session *session = &ctx->tx_session;
     const cplat_ipv4_endpoint *dest = fc->reply;
+    uint8_t reasons = 0U;
     int sent_any = 0;
     int i;
 
@@ -2683,7 +2721,13 @@ static int send_state(potr_context *ctx, struct potr_internal_flow_control *fc, 
         dest = peer->dest_addr;
     }
 
-    if (potr_internal_packet_build_flow_control(&packet, &shdr, payload, state, send_limit) != POTR_OK)
+    /* 抑制を要求する理由は、通知キューの占有量 (容量) だけである。解除と上限なしは、理由を持たない。 */
+    if (state == POTR_FLOW_CONTROL_STATE_SUPPRESS)
+    {
+        reasons = (uint8_t)POTR_FLOW_CONTROL_REASON_CAPACITY;
+    }
+
+    if (potr_internal_packet_build_flow_control(&packet, &shdr, payload, state, send_limit, reasons) != POTR_OK)
     {
         return 0;
     }
@@ -3654,6 +3698,20 @@ static cplat_timespan recheck_wait(cplat_monotonic_time now, potr_internal_optio
 }
 
 /*
+ * 送出上限を運ばない印が立っている抑制の要求または解除かを返す。形式が不正なパケットは 0 とする。
+ * on_packet() が破棄するパケットで、送出上限の状態を変えないためである。
+ */
+static int is_request_without_limit(const potr_packet *pkt)
+{
+    potr_flow_control_state state;
+    uint32_t send_limit = 0U;
+    uint8_t reasons = 0U;
+
+    return flow_control_payload_decode(pkt, &state, &send_limit, &reasons) == POTR_OK &&
+           (reasons & POTR_FLOW_CONTROL_REASON_NO_SEND_LIMIT) != 0U;
+}
+
+/*
  * 次に割り当てる DATA の通番を読む。send_window は送信スレッドと接続スレッド (TCP の全経路の切断時の初期化) が
  * 更新するため、window_mutex に渡された send_window_mutex の下で読む。
  */
@@ -3919,6 +3977,36 @@ static int expire_limit_if_unchanged(potr_context *ctx, uint64_t send_limit, cpl
 }
 
 /*
+ * 期限が経過した抑制の要求を、要求なし (期限は未設定、理由は 0) へ戻す (双方向 UDP の 1:1 と TCP)。
+ * 呼び出し元が期限を読んだ後に、受信スレッドが要求を受けていた場合は戻さない。
+ * 読み直した期限を expire_at_out に格納し、有効な要求が残っている場合は 1、残っていない場合は 0 を返す。
+ */
+static int refresh_request(potr_context *ctx, cplat_monotonic_time now,
+                           potr_internal_optional_monotonic_time *expire_at_out)
+{
+    int order = 0;
+    int valid = 0;
+
+    cplat_local_lock_lock(ctx->flow_limit_mutex, cplat_timespan_infinity());
+    (void)potr_internal_atomic_optional_monotonic_time_load(&ctx->flow_request_expire_at, expire_at_out);
+
+    if (potr_internal_optional_monotonic_time_is_set(expire_at_out))
+    {
+        valid = cplat_monotonic_time_compare(&expire_at_out->value, &now, &order) == CPLAT_OK && order > 0;
+
+        if (valid == 0)
+        {
+            potr_internal_optional_monotonic_time_clear(expire_at_out);
+            potr_internal_flow_control_request_set_locked(ctx, *expire_at_out, 0U);
+        }
+    }
+
+    cplat_local_lock_unlock(ctx->flow_limit_mutex);
+
+    return valid;
+}
+
+/*
  * N:1 モードのピア 1 件について、「止める状態」(有効な抑制の要求がある、または送出上限に達している) かを判定する。
  * 呼び出し元が peers_mutex を保持していること。
  * allow_query が非 0 の場合 (送信要求や送信スレッドからの呼び出し) は、送出上限に達している間に問い合わせを進める。
@@ -3977,13 +4065,13 @@ static int peer_state_locked(potr_context *ctx, potr_internal_peer_context *peer
     }
 
     /*
-     * 期限が経過した抑制の要求は、要求なし (未設定) へ戻す。判定は期限との比較だけで行うため結果は変わらず、
+     * 期限が経過した抑制の要求は、要求なし (期限は未設定、理由は 0) へ戻す。判定は期限との比較だけで行うため結果は変わらず、
      * 要求と送出上限をどちらも持たないピアを、ピアの数 (flow_tracked_peers) から外せるようにするためである。
      */
     if (potr_internal_optional_monotonic_time_is_set(&peer->flow_request_expire_at) &&
         cplat_monotonic_time_compare(&peer->flow_request_expire_at.value, &now, &order) == CPLAT_OK && order <= 0)
     {
-        potr_internal_optional_monotonic_time_clear(&peer->flow_request_expire_at);
+        potr_internal_flow_control_peer_request_set(peer, potr_internal_optional_monotonic_time_none(), 0U);
     }
 
     if (potr_internal_optional_monotonic_time_is_set(&peer->flow_request_expire_at) ||
@@ -3992,7 +4080,7 @@ static int peer_state_locked(potr_context *ctx, potr_internal_peer_context *peer
         /* 相手を切断と判定した場合は、その相手の要求と送出上限を取り消す。 */
         if (cplat_atomic_load_i32(&peer->health_alive, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
         {
-            potr_internal_optional_monotonic_time_clear(&peer->flow_request_expire_at);
+            potr_internal_flow_control_peer_request_set(peer, potr_internal_optional_monotonic_time_none(), 0U);
             peer->flow_send_limit = POTR_FLOW_SEND_LIMIT_NO_PEER;
             potr_internal_optional_monotonic_time_clear(&peer->flow_limit_stalled_at);
             potr_internal_optional_monotonic_time_clear(&peer->flow_query_next_at);
@@ -4018,6 +4106,17 @@ static int peer_state_locked(potr_context *ctx, potr_internal_peer_context *peer
     }
 
     return suppressed;
+}
+
+/* ピアの現在の状態を、積算の判定で使う区分へ分ける。peers_mutex を保持して呼ぶ。 */
+static potr_internal_flow_stall_kind peer_stall_locked(potr_context *ctx, potr_internal_peer_context *peer,
+                                                       cplat_monotonic_time now)
+{
+    int stopping = peer_state_locked(ctx, peer, now, 0, NULL);
+
+    /* 期限が経過した要求は peer_state_locked() が要求なしへ戻すため、期限が設定されていれば有効である。 */
+    return flow_stall_classify(stopping, potr_internal_optional_monotonic_time_is_set(&peer->flow_request_expire_at),
+                               peer->flow_request_reasons);
 }
 
 /* 遅いピアとして切断したセッションを受け入れない期間を返す。 */

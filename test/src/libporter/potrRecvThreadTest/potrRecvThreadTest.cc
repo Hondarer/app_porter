@@ -1011,7 +1011,8 @@ TEST(potrRecvThreadTest, oneway_sender_records_before_handling)
             }
             else if (flags == POTR_FLAG_FLOW_CONTROL)
             {
-                payload[0] = static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_SUPPRESS);
+                payload[POTR_FLOW_CTRL_OFF_STATE] = static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_SUPPRESS);
+                payload[POTR_FLOW_CTRL_OFF_REASONS] = static_cast<uint8_t>(POTR_FLOW_CONTROL_REASON_CAPACITY);
                 pkt.payload = payload;
                 pkt.payload_size = static_cast<uint16_t>(POTR_FLOW_CONTROL_PAYLOAD_SIZE);
             }
@@ -1089,6 +1090,75 @@ TEST(potrRecvThreadTest, oneway_sender_records_before_handling)
                 cplat_free(source);
             }
         }
+    }
+}
+
+namespace
+{
+/** 破棄するフロー制御パケットを受けたときに記録する結果の条件です。 */
+struct MalformedFlowControlCase
+{
+    potr_type type;
+    int replay_result;   // リプレイの検査の戻り値 (片方向 UDP の送信者では使わない)
+    int expected_result; // 記録する結果
+};
+} // namespace
+
+// 形式が不正なフロー制御パケットを破棄する場合に、通信種別ごとに決めた結果を 1 件だけ記録し、処理へ渡さないことの確認
+TEST(potrRecvThreadTest, malformed_flow_control_is_recorded_once_and_discarded)
+{
+    // Arrange
+    // [状態] - 片方向 UDP の 3 種の送信者と、リプレイの検査で破棄する双方向 1 対 1 の送信者で、理由のない抑制の要求を 1 件ずつ受信する。
+    const MalformedFlowControlCase cases[] = {
+        {POTR_TYPE_UNICAST, POTR_OK, POTR_TRACE_DISCARD_REPLAY},
+        {POTR_TYPE_MULTICAST, POTR_OK, POTR_TRACE_DISCARD_REPLAY},
+        {POTR_TYPE_BROADCAST, POTR_OK, POTR_TRACE_DISCARD_REPLAY},
+        {POTR_TYPE_UNICAST_BIDIR, POTR_ERR_PROTOCOL, POTR_TRACE_DISCARD_REPLAY},
+    };
+    for (const auto &item : cases)
+    {
+        SCOPED_TRACE(Message() << "type " << item.type);
+        NiceMock<Mock_cplat> mock_cplat;
+        NiceMock<Mock_porter> mock_porter;
+        potr_context ctx = {};
+        ctx.recv_payload_capacity = 64U;
+        // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+        porter_test_owned_lock window_lock(&ctx.send_window_mutex);
+        ctx.role = POTR_ROLE_SENDER;
+        ctx.service.type = item.type;
+        uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+        cplat_thread_fn entry = nullptr;
+        prepare_datagram(mock_cplat, mock_porter, ctx, wire, POTR_FLAG_FLOW_CONTROL,
+                         entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareDatagram 回数=4]
+        uint8_t payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_SUPPRESS)};
+        potr_packet pkt = {};
+        pkt.service_id = ctx.service.service_id;
+        pkt.session_id = 42U;
+        pkt.flags = POTR_FLAG_FLOW_CONTROL;
+        pkt.payload = payload;
+        pkt.payload_size = static_cast<uint16_t>(POTR_FLOW_CONTROL_PAYLOAD_SIZE);
+        // [状態] - potr_internal_packet_parse() から、理由が 0 の抑制の要求を設定して POTR_OK を返すように既定動作を設定する。
+        ON_CALL(mock_porter, potr_internal_packet_parse(_, wire, POTR_PACKET_HEADER_SIZE))
+            .WillByDefault(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
+        // [状態] - thread_recv_replay_packet() から、条件ごとの replay_result を返すように既定動作を設定する。
+        ON_CALL(mock_porter, thread_recv_replay_packet(_, _, _)).WillByDefault(Return(item.replay_result));
+
+        // Pre-Assert
+        // [Pre-Assert確認_異常系 回数=4] - thread_recv_dispatch_packet() が呼び出されないこと。
+        EXPECT_CALL(mock_porter, thread_recv_dispatch_packet(_, _, _, _, _, _)).Times(0);
+        // [Pre-Assert確認_異常系 回数=4] - potr_internal_send_queue_wake_flow() が呼び出されないこと。
+        EXPECT_CALL(mock_porter, potr_internal_send_queue_wake_flow(_)).Times(0);
+        // [Pre-Assert確認_異常系 回数=4] - potr_internal_trace_point_record_recv() が、条件ごとの expected_result を指定して 1 回呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(
+                                     &ctx, 0, wire, sizeof(wire), Field(&potr_packet::flags, POTR_FLAG_FLOW_CONTROL), _,
+                                     item.expected_result))
+            .Times(1);
+
+        // Act
+        receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram 回数=4]
+
+        // Assert
+        EXPECT_EQ(nullptr, ctx.receivers); // [確認_異常系 回数=4] - 受信者を登録しないこと。
     }
 }
 

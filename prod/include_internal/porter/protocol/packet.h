@@ -126,10 +126,18 @@ static_assert(POTR_IDENTITY_UTC_NSEC_OFF == 8U && POTR_IDENTITY_ID_OFF == 16U &&
               "porter: session identity layout mismatch");
 
 /**
- * フロー制御パケット (抑制の要求、解除、上限なし) のペイロード長 [byte]。
- * 先頭 1 [byte] が状態 (POTR_FLOW_CONTROL_STATE_*)、続く 4 [byte] が送出上限 (uint32、ネットワーク バイト オーダー)。
+ * フロー制御パケット (抑制の要求、解除) のペイロード長 [byte]。
+ * 先頭 1 [byte] が状態 (POTR_FLOW_CONTROL_STATE_*)、続く 4 [byte] が送出上限 (uint32、ネットワーク バイト オーダー)、
+ * 最後の 1 [byte] が理由 (POTR_FLOW_CONTROL_REASON_*)。
+ * 監視対象の一覧を除くフロー制御パケットのうちで最も長いため、ペイロードの格納先の大きさにも使う。
  */
-#define POTR_FLOW_CONTROL_PAYLOAD_SIZE 5U
+#define POTR_FLOW_CONTROL_PAYLOAD_SIZE 6U
+
+/**
+ * フロー制御パケット (上限なし: POTR_FLOW_CONTROL_STATE_UNLIMITED) のペイロード長 [byte]。
+ * 先頭 1 [byte] が状態、続く 4 [byte] が 0。理由は持たない。
+ */
+#define POTR_FLOW_CONTROL_UNLIMITED_PAYLOAD_SIZE 5U
 
 /**
  * フロー制御パケット (問い合わせ: POTR_FLOW_CONTROL_STATE_QUERY) のペイロード長 [byte]。
@@ -143,8 +151,21 @@ static_assert(POTR_IDENTITY_UTC_NSEC_OFF == 8U && POTR_IDENTITY_ID_OFF == 16U &&
 /** フロー制御パケットのペイロードで、送出上限 (4 [byte]) が始まる位置 [byte]。問い合わせのペイロードには、送出上限がない。 */
 #define POTR_FLOW_CTRL_OFF_LIMIT 1U
 
-static_assert(POTR_FLOW_CTRL_OFF_LIMIT == POTR_FLOW_CONTROL_PAYLOAD_SIZE - 4U,
-              "porter: flow control send limit must occupy the last 4 bytes");
+/** フロー制御パケットのペイロードで、理由 (1 [byte]) が始まる位置 [byte]。抑制の要求と解除だけが持つ。 */
+#define POTR_FLOW_CTRL_OFF_REASONS 5U
+
+/** 送信側が解釈する理由のビットの全体。ほかのビットを立てたパケットは破棄する。 */
+#define POTR_FLOW_CONTROL_REASON_MASK \
+    (POTR_FLOW_CONTROL_REASON_CAPACITY | POTR_FLOW_CONTROL_REASON_TRACE | POTR_FLOW_CONTROL_REASON_NO_SEND_LIMIT)
+
+static_assert(POTR_FLOW_CTRL_OFF_LIMIT == POTR_FLOW_CONTROL_UNLIMITED_PAYLOAD_SIZE - 4U &&
+                  POTR_FLOW_CTRL_OFF_REASONS == POTR_FLOW_CTRL_OFF_LIMIT + 4U &&
+                  POTR_FLOW_CTRL_OFF_REASONS == POTR_FLOW_CONTROL_PAYLOAD_SIZE - 1U,
+              "porter: flow control reasons must follow the 4-byte send limit");
+static_assert(POTR_FLOW_CONTROL_REASON_MASK == POTR_FLOW_CONTROL_REASON_CAPACITY + POTR_FLOW_CONTROL_REASON_TRACE +
+                                                   POTR_FLOW_CONTROL_REASON_NO_SEND_LIMIT &&
+                  POTR_FLOW_CONTROL_REASON_MASK <= UINT8_MAX,
+              "porter: flow control reason bits must fit in 1 byte and must not overlap");
 static_assert(POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE == POTR_FLOW_CTRL_OFF_STATE + 1U,
               "porter: flow control query payload must hold the state only");
 
@@ -153,7 +174,7 @@ static_assert(POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE == POTR_FLOW_CTRL_OFF_STATE +
 
 /**
  * 監視対象の一覧のペイロードで、受信者 1 台分のセッション識別子の長さ [byte]。
- * セッション識別子の並び (UTC 秒 8 [byte]、session_id 4 [byte]、UTC ナノ秒 8 [byte]、ネットワーク バイト オーダー)。
+ * セッション識別子の並び (UTC 秒 8 [byte]、UTC ナノ秒 8 [byte]、session_id 4 [byte]、ネットワーク バイト オーダー)。
  */
 #define POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE 20U
 
@@ -221,19 +242,62 @@ static inline int session_ts_compare(const cplat_utc_time *left, const cplat_utc
 }
 
 /**
- *  @brief          開封済みのフロー制御パケットから、状態と送出上限を取り出します。
+ *  @brief          抑制の要求と解除の、理由と送出上限の組み合わせが意味を持つかを返します。
+ *  @param[in]      state       状態 (POTR_FLOW_CONTROL_STATE_SUPPRESS または POTR_FLOW_CONTROL_STATE_RESUME)。
+ *  @param[in]      send_limit  送出上限の欄の値。
+ *  @param[in]      reasons     理由のビット (POTR_FLOW_CONTROL_REASON_*)。
+ *  @return         意味を持つ場合は 1、持たない場合は 0。失敗モードのない述語のため共通結果コードの適用対象外。
+ *
+ *  次の組み合わせは意味を持ちません。組み立てる側は作らず、受けた側はパケットを破棄します。
+ *  - 定義していないビットが立っている。
+ *  - 抑制の要求に、抑制の理由 (容量、通信記録) が 1 つもない。
+ *  - 抑制の要求で、容量と「送出上限を運ばない」印の両方が立っている。容量を使う受信側は、必ず送出上限を使うためである。
+ *  - 解除に、抑制の理由が残っている。
+ *  - 「送出上限を運ばない」印が立っているのに、送出上限の欄が 0 でない。
+ */
+static inline int flow_control_reasons_valid(potr_flow_control_state state, uint32_t send_limit, uint8_t reasons)
+{
+    const int has_capacity = (reasons & POTR_FLOW_CONTROL_REASON_CAPACITY) != 0U;
+    const int has_trace = (reasons & POTR_FLOW_CONTROL_REASON_TRACE) != 0U;
+    const int has_no_send_limit = (reasons & POTR_FLOW_CONTROL_REASON_NO_SEND_LIMIT) != 0U;
+
+    if (((uint32_t)reasons & ~(uint32_t)POTR_FLOW_CONTROL_REASON_MASK) != 0U)
+    {
+        return 0;
+    }
+
+    if (has_no_send_limit && send_limit != 0U)
+    {
+        return 0;
+    }
+
+    if (state == POTR_FLOW_CONTROL_STATE_RESUME)
+    {
+        return !has_capacity && !has_trace;
+    }
+
+    return (has_capacity || has_trace) && !(has_capacity && has_no_send_limit);
+}
+
+/**
+ *  @brief          開封済みのフロー制御パケットから、状態、送出上限、理由を取り出します。
  *  @param[in]      packet      開封済みのフロー制御パケット (payload_size はホスト バイト オーダー)。NULL は許可しません。
  *  @param[out]     state       状態 (POTR_FLOW_CONTROL_STATE_*) の格納先。NULL は許可しません。
- *  @param[out]     send_limit  送出上限の格納先。状態が問い合わせまたは上限なしの場合は 0 を格納します。NULL は許可しません。
+ *  @param[out]     send_limit  送出上限の格納先。状態が問い合わせまたは上限なしの場合と、理由に
+ *                              POTR_FLOW_CONTROL_REASON_NO_SEND_LIMIT が立っている場合は 0 を格納します。
+ *                              NULL は許可しません。
+ *  @param[out]     reasons     理由のビット (POTR_FLOW_CONTROL_REASON_*) の格納先。状態が抑制の要求と解除以外の場合は
+ *                              0 を格納します。NULL は許可しません。
  *  @return         形式が正しい場合は POTR_OK、ペイロード長が状態に合わない場合 (問い合わせは 1 [byte]、
- *                  抑制の要求・解除・上限なしは 5 [byte])、状態が不正な場合 (監視対象の一覧を含む)、
- *                  上限なしで送出上限の欄が 0 でない場合、seq_num または ack_num が 0 でない場合は
+ *                  上限なしは 5 [byte]、抑制の要求と解除は 6 [byte])、状態が不正な場合 (監視対象の一覧を含む)、
+ *                  上限なしで送出上限の欄が 0 でない場合、理由と送出上限の組み合わせが意味を持たない場合
+ *                  (flow_control_reasons_valid())、seq_num または ack_num が 0 でない場合は
  *                  POTR_ERR_PROTOCOL を返します。失敗時の出力は不定です。
  *
  *  送出上限はネットワーク バイト オーダーの 4 [byte] を、バイトの並びから組み立てます。
  */
 static inline int flow_control_payload_decode(const potr_packet *packet, potr_flow_control_state *state,
-                                              uint32_t *send_limit)
+                                              uint32_t *send_limit, uint8_t *reasons)
 {
     uint8_t raw_state;
     uint32_t limit;
@@ -254,27 +318,49 @@ static inline int flow_control_payload_decode(const potr_packet *packet, potr_fl
 
         *state = POTR_FLOW_CONTROL_STATE_QUERY;
         *send_limit = 0U;
+        *reasons = 0U;
         return POTR_OK;
     }
 
-    if (packet->payload_size != POTR_FLOW_CONTROL_PAYLOAD_SIZE)
+    if (raw_state == POTR_FLOW_CONTROL_STATE_SUPPRESS || raw_state == POTR_FLOW_CONTROL_STATE_RESUME)
+    {
+        if (packet->payload_size != POTR_FLOW_CONTROL_PAYLOAD_SIZE)
+        {
+            return POTR_ERR_PROTOCOL;
+        }
+    }
+    else if (raw_state != POTR_FLOW_CONTROL_STATE_UNLIMITED ||
+             packet->payload_size != POTR_FLOW_CONTROL_UNLIMITED_PAYLOAD_SIZE)
     {
         return POTR_ERR_PROTOCOL;
     }
-
-    if (raw_state != POTR_FLOW_CONTROL_STATE_SUPPRESS && raw_state != POTR_FLOW_CONTROL_STATE_RESUME &&
-        raw_state != POTR_FLOW_CONTROL_STATE_UNLIMITED)
+    else
     {
-        return POTR_ERR_PROTOCOL;
+        /* 上限なしで、ペイロード長が合っている。 */
     }
 
     limit = ((uint32_t)packet->payload[POTR_FLOW_CTRL_OFF_LIMIT] << 24) |
             ((uint32_t)packet->payload[POTR_FLOW_CTRL_OFF_LIMIT + 1U] << 16) |
             ((uint32_t)packet->payload[POTR_FLOW_CTRL_OFF_LIMIT + 2U] << 8) |
             (uint32_t)packet->payload[POTR_FLOW_CTRL_OFF_LIMIT + 3U];
-    if (raw_state == POTR_FLOW_CONTROL_STATE_UNLIMITED && limit != 0U)
+
+    if (raw_state == POTR_FLOW_CONTROL_STATE_UNLIMITED)
     {
-        return POTR_ERR_PROTOCOL;
+        if (limit != 0U)
+        {
+            return POTR_ERR_PROTOCOL;
+        }
+
+        *reasons = 0U;
+    }
+    else
+    {
+        *reasons = packet->payload[POTR_FLOW_CTRL_OFF_REASONS];
+
+        if (!flow_control_reasons_valid((potr_flow_control_state)raw_state, limit, *reasons))
+        {
+            return POTR_ERR_PROTOCOL;
+        }
     }
 
     *state = (potr_flow_control_state)raw_state;
@@ -289,7 +375,7 @@ static inline int flow_control_payload_decode(const potr_packet *packet, potr_fl
  *  @param[out]     count   台数の格納先。NULL は許可しません。
  *  @return         形式が正しい場合は POTR_OK、状態が POTR_FLOW_CONTROL_STATE_MONITOR でない場合、
  *                  台数が 1 から POTR_FLOW_CONTROL_MONITORED_RECEIVER_MAX の範囲にない場合、
- *                  ペイロード長が「2 + 16 × 台数」でない場合、seq_num または ack_num が 0 でない場合は
+ *                  ペイロード長が「2 + 20 × 台数」でない場合、seq_num または ack_num が 0 でない場合は
  *                  POTR_ERR_PROTOCOL を返します。失敗時の出力は不定です。
  */
 static inline int flow_control_monitor_decode(const potr_packet *packet, size_t *count)
@@ -309,6 +395,25 @@ static inline int flow_control_monitor_decode(const potr_packet *packet, size_t 
     }
 
     return POTR_OK;
+}
+
+/**
+ *  @brief          開封済みのフロー制御パケットの形式が正しいかを返します。
+ *  @param[in]      packet  開封済みのフロー制御パケット (payload_size はホスト バイト オーダー)。NULL は許可しません。
+ *  @return         状態、ペイロード長、理由と送出上限の組み合わせがどれも正しい場合は 1、それ以外は 0。
+ *                  失敗モードのない述語のため共通結果コードの適用対象外。
+ *
+ *  受けた側の通信種別と役割で、その状態を使うかどうかは調べません。
+ */
+static inline int flow_control_is_well_formed(const potr_packet *packet)
+{
+    potr_flow_control_state state;
+    uint32_t send_limit = 0U;
+    uint8_t reasons = 0U;
+    size_t count = 0U;
+
+    return flow_control_payload_decode(packet, &state, &send_limit, &reasons) == POTR_OK ||
+           flow_control_monitor_decode(packet, &count) == POTR_OK;
 }
 
 /**
@@ -373,17 +478,22 @@ extern "C"
      *  @param[in]      state       状態 (POTR_FLOW_CONTROL_STATE_SUPPRESS、POTR_FLOW_CONTROL_STATE_RESUME、
      *                              POTR_FLOW_CONTROL_STATE_QUERY、または POTR_FLOW_CONTROL_STATE_UNLIMITED)。
      *  @param[in]      send_limit  送出上限 (送信側が送出してよい DATA の通番の上限。この通番以上を送出しない)。
+     *                              状態が問い合わせまたは上限なしの場合と、理由に
+     *                              POTR_FLOW_CONTROL_REASON_NO_SEND_LIMIT を立てる場合は 0 を指定すること。
+     *  @param[in]      reasons     理由のビット (POTR_FLOW_CONTROL_REASON_*)。
      *                              状態が問い合わせまたは上限なしの場合は 0 を指定すること。
-     *  @return         成功時は POTR_OK、引数または状態の値が不正な場合、問い合わせまたは上限なしで send_limit が
-     *                  0 でない場合は POTR_ERR_INVALID_ARGUMENT を返します。
+     *  @return         成功時は POTR_OK、引数または状態の値が不正な場合、問い合わせまたは上限なしで send_limit または
+     *                  reasons が 0 でない場合、理由と送出上限の組み合わせが意味を持たない場合
+     *                  (flow_control_reasons_valid()) は POTR_ERR_INVALID_ARGUMENT を返します。
      *
      *  通番を消費せず、ウィンドウに登録しません (NACK・再送の対象外)。seq_num と ack_num は常に 0 です。\n
      *  状態が問い合わせの場合、ペイロードは状態 1 [byte] のみです。それ以外の場合、ペイロードは先頭 1 [byte] が状態、
-     *  続く 4 [byte] がネットワーク バイト オーダーの送出上限です。
+     *  続く 4 [byte] がネットワーク バイト オーダーの送出上限です。抑制の要求と解除では、その後に理由 1 [byte] が続きます。
      */
     extern int potr_internal_packet_build_flow_control(potr_packet *packet,
                                                        const potr_internal_packet_session_hdr *shdr, uint8_t *payload,
-                                                       potr_flow_control_state state, uint32_t send_limit);
+                                                       potr_flow_control_state state, uint32_t send_limit,
+                                                       uint8_t reasons);
 
     /**
      *  @brief          監視対象の一覧のフロー制御パケットを構築します。
@@ -396,7 +506,7 @@ extern "C"
      *  @return         成功時は POTR_OK、引数が NULL の場合と台数が範囲にない場合は POTR_ERR_INVALID_ARGUMENT を返します。
      *
      *  ペイロードは、先頭 1 [byte] が状態 (POTR_FLOW_CONTROL_STATE_MONITOR)、次の 1 [byte] が台数、
-     *  続いて台数分の受信者のセッション識別子 (1 台 16 [byte]、ヘッダーと同じ並びのネットワーク バイト オーダー) です。\n
+     *  続いて台数分の受信者のセッション識別子 (1 台 20 [byte]、ヘッダーと同じ並びのネットワーク バイト オーダー) です。\n
      *  通番を消費せず、ウィンドウに登録しません (NACK・再送の対象外)。seq_num と ack_num は常に 0 です。
      */
     extern int potr_internal_packet_build_flow_control_list(potr_packet *packet,

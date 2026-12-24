@@ -75,7 +75,7 @@
 #define POTR_FLAG_KEY \
     0x0400U /**< 一対多通信のグループ鍵を配布するパケット。受信者の証明書を検証した後、受信者用の鍵でグループ鍵を暗号化して送ります。 */
 #define POTR_FLAG_FLOW_CONTROL \
-    0x0800U /**< フロー制御パケット。送出する側自身のセッション識別子を使い、seq_num と ack_num は 0。状態が抑制の要求 (1)、解除 (2)、上限なし (5) の場合、ペイロードは 5 [byte] で、1 [byte] の状態 (POTR_FLOW_CONTROL_STATE_*) と 4 [byte] の送出上限 (ネットワーク バイト オーダー。上限なしの場合は 0)。状態が問い合わせ (4) の場合、ペイロードは 1 [byte] の状態のみ。状態が監視対象の一覧 (3) の場合は、multicast と broadcast の送信者が自身のセッション識別子で送り、ペイロードは 1 [byte] の状態、1 [byte] の台数、台数分の 16 [byte] の受信者のセッション識別子。暗号化有効時は、同じ向きの受信報告または PING と同じ方式で保護します。 */
+    0x0800U /**< フロー制御パケット。送出する側自身のセッション識別子を使い、seq_num と ack_num は 0。状態が抑制の要求 (1) と解除 (2) の場合、ペイロードは 6 [byte] で、1 [byte] の状態 (POTR_FLOW_CONTROL_STATE_*)、4 [byte] の送出上限 (ネットワーク バイト オーダー)、1 [byte] の理由 (POTR_FLOW_CONTROL_REASON_*)。状態が上限なし (5) の場合、ペイロードは 5 [byte] で、1 [byte] の状態と 4 [byte] の 0。状態が問い合わせ (4) の場合、ペイロードは 1 [byte] の状態のみ。状態が監視対象の一覧 (3) の場合は、multicast と broadcast の送信者が自身のセッション識別子で送り、ペイロードは 1 [byte] の状態、1 [byte] の台数、台数分の 20 [byte] の受信者のセッション識別子。暗号化有効時は、同じ向きの受信報告または PING と同じ方式で保護します。 */
 #define POTR_FLAG_SEND_LIMIT \
     0x1000U /**< DATA パケットの ack_num に送出上限を載せていることを示すフラグ。unicast_bidir と unicast_bidir_n1 で送出上限を使う側が設定します。未設定時の DATA の ack_num は 0 で、受信時は無視します。 */
 
@@ -262,6 +262,15 @@ typedef enum potr_flow_control_state
         5 /**< フロー制御パケットの状態: 上限なし。送出上限を使わない受信側が送信側へ知らせます。 */
 } potr_flow_control_state;
 static_assert(sizeof(potr_flow_control_state) == sizeof(int), "potr_flow_control_state must be int-sized");
+
+/*
+ * 抑制の要求 (POTR_FLOW_CONTROL_STATE_SUPPRESS) と解除 (POTR_FLOW_CONTROL_STATE_RESUME) に付ける理由のビット。
+ * ここにないビットを立てたパケットは破棄する。理由を増やす場合は、POTR_PROTOCOL_VERSION を上げる。
+ */
+#define POTR_FLOW_CONTROL_REASON_CAPACITY 0x01U /**< 抑制の理由: 容量。通知キューの占有量に基づく抑制です。 */
+#define POTR_FLOW_CONTROL_REASON_TRACE    0x02U /**< 抑制の理由: 通信記録。未出力の記録の量に基づく抑制です。 */
+#define POTR_FLOW_CONTROL_REASON_NO_SEND_LIMIT \
+    0x80U /**< 送出上限を運ばないことを示す印。送出上限の欄は 0 です。送信側は、保持している送出上限を変えません。 */
 
 #define POTR_FLOW_CONTROL_MONITORED_RECEIVER_MAX \
     64U /**< multicast と broadcast の送信者が監視する受信者の台数の上限。flow_control_monitored_receiver_count の検査上限です。 */

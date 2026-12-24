@@ -414,9 +414,12 @@ typedef struct potr_internal_peer_context
     int flow_deferred_entries;  /**< 送信スレッドが保留している、このピア宛のエントリ数。peers_mutex で保護。 */
     int flow_tracked;  /**< potr_context::flow_tracked_peers に数えているか (1: 数えている)。peers_mutex で保護。 */
     int flow_blocking; /**< ほかのピアへの送信を妨げている記録があるか (1: 記録中)。peers_mutex で保護。 */
-    int flow_last_stopping;                   /**< N:1 の前回積算判定時点で止める状態だったか。peers_mutex で保護。 */
+    potr_internal_flow_stall_kind
+        flow_last_stall; /**< N:1 の前回積算判定時点の状態 (止める状態か、積算を据え置くか)。peers_mutex で保護。 */
     uint8_t flow_stall_accum_decay_remainder; /**< 1/9 [ns] 未満の積算端数 (0..8)。peers_mutex で保護。 */
-    uint8_t _pad_flow_stall_accum[7];         /**< パディング。 */
+    uint8_t
+        flow_request_reasons; /**< このピアから最後に受けた抑制の要求の理由 (POTR_FLOW_CONTROL_REASON_*)。要求なしでは 0。peers_mutex で保護。 */
+    uint8_t _pad_flow_stall_accum[6]; /**< パディング。 */
 
     /* NACK 重複抑制 */
     potr_internal_nack_dedup_entry nack_dedup_buf[POTR_NACK_DEDUP_SLOTS]; /**< NACK 重複抑制バッファー。 */
@@ -788,7 +791,8 @@ struct potr_context
         flow_blocking_peers; /**< 送信側: N:1 モードで、ほかのピアへの送信を妨げている記録があるピアの数。peers_mutex の下で増減し、アトミックに読み取ります。 */
     cplat_atomic_i32
         flow_deferred_total; /**< 送信側: N:1 モードで、送信スレッドが保留しているエントリの総数。送信スレッドだけが増減し、アトミックに読み取ります。 */
-    uint32_t _pad_flow_peer_ready; /**< パディング (flow_peer_ready を 8 [byte] 境界に揃える)。 */
+    cplat_atomic_i32
+        flow_request_reasons; /**< 送信側: 相手から最後に受けた抑制の要求の理由 (POTR_FLOW_CONTROL_REASON_*)。要求なしでは 0。双方向 UDP (1:1) と TCP で使用。flow_limit_mutex の下で flow_request_expire_at と一緒に更新し、アトミックに読み取ります。 */
     potr_internal_flow_peer_ready_entry
         flow_peer_ready[POTR_FLOW_PEER_READY_CACHE_COUNT]; /**< 型付き期限のロック外判定用キャッシュ。 */
     int flow_receiver_limit_stalled; /**< 送信側: 片方向 UDP (unicast、multicast、broadcast) の受信者管理表で送出上限または初期の幅に達しているか (1: 達している)。送信スレッドだけが使用。 */
@@ -1267,6 +1271,47 @@ static inline int potr_internal_flow_peer_ready_cache_contains(potr_context *ctx
 }
 
 /**
+ *  @brief          双方向 UDP (1:1) と TCP で、相手から受けた抑制の要求の期限と理由を書き換えます。
+ *
+ *  要求の期限と理由を、必ず一組で変えるための関数です。要求を取り消す場合は、期限を未設定、理由を 0 とします。
+ *
+ *  @param[in,out]  ctx         コンテキスト。
+ *  @param[in]      expire_at   要求の期限。取り消す場合は未設定。
+ *  @param[in]      reasons     要求の理由 (POTR_FLOW_CONTROL_REASON_*)。取り消す場合は 0。
+ *
+ *  @par            スレッド セーフ
+ *  呼び出し元が flow_limit_mutex を保持していること。失敗モードのない更新のため共通結果コードの適用対象外。
+ */
+static inline void potr_internal_flow_control_request_set_locked(potr_context *ctx,
+                                                                 potr_internal_optional_monotonic_time expire_at,
+                                                                 uint8_t reasons)
+{
+    cplat_atomic_store_i32(&ctx->flow_request_reasons, (int32_t)reasons, CPLAT_MEMORY_ORDER_RELEASE);
+    (void)potr_internal_atomic_optional_monotonic_time_store(&ctx->flow_request_expire_at, expire_at);
+}
+
+/**
+ *  @brief          N:1 モードで、ピアから受けた抑制の要求の期限と理由を書き換えます。
+ *
+ *  要求の期限と理由を、必ず一組で変えるための関数です。要求を取り消す場合は、期限を未設定、理由を 0 とします。\n
+ *  呼び出した後に、potr_internal_flow_control_peer_sync() を呼び出してください。
+ *
+ *  @param[in,out]  peer        ピア。
+ *  @param[in]      expire_at   要求の期限。取り消す場合は未設定。
+ *  @param[in]      reasons     要求の理由 (POTR_FLOW_CONTROL_REASON_*)。取り消す場合は 0。
+ *
+ *  @par            スレッド セーフ
+ *  呼び出し元が peers_mutex を保持していること。失敗モードのない更新のため共通結果コードの適用対象外。
+ */
+static inline void potr_internal_flow_control_peer_request_set(potr_internal_peer_context *peer,
+                                                               potr_internal_optional_monotonic_time expire_at,
+                                                               uint8_t reasons)
+{
+    peer->flow_request_expire_at = expire_at;
+    peer->flow_request_reasons = reasons;
+}
+
+/**
  *  @brief          N:1 モードのピアを、抑制の要求または送出上限を保持しているピアの数へ反映します。
  *
  *  抑制の要求 (flow_request_expire_at) と送出上限 (flow_send_limit) のどちらかが有効なピアを、
@@ -1370,7 +1415,7 @@ static inline void potr_internal_flow_control_peer_clear_blocking(potr_context *
     peer->flow_stall_accum = zero_span;
     peer->flow_stall_accum_decay_remainder = 0U;
     potr_internal_optional_monotonic_time_clear(&peer->flow_stall_last_at);
-    peer->flow_last_stopping = 0;
+    peer->flow_last_stall = POTR_FLOW_STALL_NONE;
 }
 
 /**

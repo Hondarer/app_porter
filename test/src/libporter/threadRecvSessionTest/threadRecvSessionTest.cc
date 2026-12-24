@@ -232,6 +232,64 @@ TEST(threadRecvSessionTest, peer_new_session_keeps_connection)
     EXPECT_EQ(1, cplat_atomic_load_i32(&peer.health_alive, CPLAT_MEMORY_ORDER_ACQUIRE));
 }
 
+// N 対 1 のピアでは、より新しいセッションを採用すると、前のセッションから受けた抑制の要求と理由の組、および送出上限を取り消すことの確認
+// potr-req: id=POTR-TRACE-FUNC-061; uuid=4407788d-17e5-46ef-a665-e0c329509b3a
+TEST(threadRecvSessionTest, peer_new_session_clears_flow_control_request)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    potr_internal_peer_context peer = {};
+    // [状態] - ピアの生存中に常にある、送信ウィンドウの排他を作る。
+    porter_test_owned_lock window_lock(&peer.send_window_mutex);
+    ctx.service.type = POTR_TYPE_UNICAST_BIDIR_N1;
+    ctx.is_multi_peer = 1;
+    ctx.peers = &peer;
+    ctx.max_peers = 1;
+    peer.active = 1;
+    peer.peer_id = 1U;
+    peer.peer_session_id = 30U;
+    peer.peer_session_known = 1;
+    peer.send_window.next_seq = 7U;
+    peer.flow_send_limit = POTR_FLOW_SEND_LIMIT_HELD | 9U;
+    potr_internal_flow_control_peer_request_set(&peer,
+                                                potr_internal_optional_monotonic_time_some(cplat_monotonic_time{9, 0}),
+                                                (uint8_t)POTR_FLOW_CONTROL_REASON_TRACE);
+    potr_internal_flow_control_peer_sync(&ctx, &peer);
+    // [状態] - セッション 30 のピアから、期限 9 秒の抑制の要求 (理由は通信記録) と送出上限 9 を受けた状態にする。
+    thread_recv_slot slot = {};
+    thread_recv_slot_init_peer(&slot, &ctx, &peer);
+    potr_packet same_ping = {};
+    potr_packet new_ping = {};
+    same_ping.flags = POTR_FLAG_PING;
+    same_ping.session_id = 30U;
+    new_ping.flags = POTR_FLAG_PING;
+    new_ping.session_id = 31U;
+
+    // Pre-Assert
+
+    // Act
+    int adopted_same = thread_recv_session_adopt(&slot, &same_ping);
+    uint8_t reasons_same = peer.flow_request_reasons;
+    int request_same = potr_internal_optional_monotonic_time_is_set(&peer.flow_request_expire_at);
+    // [手順] - 同じセッション 30 の PING で採用を判定する。
+    int adopted_new = thread_recv_session_adopt(&slot, &new_ping);
+    // [手順] - 新しいセッション 31 の PING で採用を判定する。
+
+    // Assert
+    EXPECT_EQ(1, adopted_same); // [確認_正常系] - 同じセッションを受理すること。
+    // [確認_正常系] - 同じセッションでは、理由の組を保つこと。
+    EXPECT_EQ((uint8_t)POTR_FLOW_CONTROL_REASON_TRACE, reasons_same);
+    EXPECT_NE(0, request_same); // [確認_正常系] - 同じセッションでは、抑制の要求を保つこと。
+    EXPECT_EQ(1, adopted_new);  // [確認_正常系] - 新しいセッションを採用すること。
+    // [確認_正常系] - 新しいセッションの採用で、抑制の要求を取り消すこと。
+    EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(&peer.flow_request_expire_at));
+    EXPECT_EQ(0U, peer.flow_request_reasons); // [確認_正常系] - 理由の組も 0 へ戻すこと。
+    // [確認_正常系] - 送出上限が、次の通番 7 を基準とする未通知へ戻ること。
+    EXPECT_EQ(POTR_FLOW_SEND_LIMIT_UNNOTIFIED | 7U, peer.flow_send_limit);
+}
+
 // N 対 1 の再採用で別のピアの未完の断片を保持することの確認
 TEST(threadRecvSessionTest, peer_readoption_is_local)
 {

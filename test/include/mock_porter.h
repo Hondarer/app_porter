@@ -481,7 +481,7 @@ class Mock_porter
                 (potr_context * ctx, uint32_t session_id, const cplat_utc_time *session_ts, cplat_monotonic_time now));
     MOCK_METHOD(int, potr_internal_packet_build_flow_control,
                 (potr_packet * packet, const potr_internal_packet_session_hdr *shdr, uint8_t *payload,
-                 potr_flow_control_state state, uint32_t send_limit));
+                 potr_flow_control_state state, uint32_t send_limit, uint8_t reasons));
     MOCK_METHOD(int, potr_internal_packet_build_flow_control_list,
                 (potr_packet * packet, const potr_internal_packet_session_hdr *shdr, uint8_t *payload,
                  const potr_internal_packet_session_hdr *receivers, size_t count));

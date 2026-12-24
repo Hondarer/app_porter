@@ -102,7 +102,14 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
 
     if ((pkt->flags & POTR_FLAG_FLOW_CONTROL) != 0)
     {
-        potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
+        int trace_result = (int)POTR_TRACE_RESULT_OK;
+
+        if (!flow_control_is_well_formed(pkt))
+        {
+            trace_result = potr_internal_trace_malformed_flow_control_result(ctx);
+        }
+
+        potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, trace_result);
 
         /*
          * 追跡中の相手セッションからの要求と解除、および multicast と broadcast の送信者からの監視対象の一覧だけを反映する。

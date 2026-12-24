@@ -592,8 +592,9 @@ TEST(receiverReportTest, flow_control_suppress_records_expiry_and_resume_clears)
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     potr_packet packet = {};
-    uint8_t payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {(uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS, 0U, 0U, 0x01U, 0x00U};
-    uint8_t &state = payload[0]; // 先頭 1 バイトが状態、続く 4 バイトが送出上限 (256)
+    uint8_t payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {(uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS, 0U, 0U, 0x01U, 0x00U,
+                                                       (uint8_t)POTR_FLOW_CONTROL_REASON_CAPACITY};
+    uint8_t &state = payload[0]; // 先頭 1 バイトが状態、続く 4 バイトが送出上限 (256)、最後の 1 バイトが理由
     uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
     uint64_t now_ms = 1000;
     ctx.service.type = POTR_TYPE_UNICAST;
@@ -633,6 +634,7 @@ TEST(receiverReportTest, flow_control_suppress_records_expiry_and_resume_clears)
     expire_after_suppress = ctx.receivers->flow_request_expires_at;
     state = POTR_FLOW_CONTROL_STATE_RESUME;
     payload[3] = 0x02U; // [状態] - 解除に載せる送出上限を 512 にする。
+    payload[POTR_FLOW_CTRL_OFF_REASONS] = 0U; // [状態] - 解除の理由を 0 にする。
     now_ms = 1100;
     // Act_2
     int actual_ret_resume = potr_internal_receiver_accept(&ctx, &packet, wire);
@@ -659,8 +661,9 @@ TEST(receiverReportTest, malformed_flow_control_is_rejected)
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     potr_packet packet = {};
-    uint8_t payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {(uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS, 0U, 0U, 0x01U, 0x00U};
-    uint8_t &state = payload[0]; // 先頭 1 バイトが状態、続く 4 バイトが送出上限 (256)
+    uint8_t payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {(uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS, 0U, 0U, 0x01U, 0x00U,
+                                                       (uint8_t)POTR_FLOW_CONTROL_REASON_CAPACITY};
+    uint8_t &state = payload[0]; // 先頭 1 バイトが状態、続く 4 バイトが送出上限 (256)、最後の 1 バイトが理由
     uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
     uint64_t now_ms = 1000;
     ctx.service.type = POTR_TYPE_UNICAST;
@@ -685,7 +688,7 @@ TEST(receiverReportTest, malformed_flow_control_is_rejected)
     // Act
     packet.payload_size = 1;
     int actual_ret_length = potr_internal_receiver_accept(&ctx, &packet, wire);
-    packet.payload_size = 6;
+    packet.payload_size = 7;
     int actual_ret_length_long = potr_internal_receiver_accept(&ctx, &packet, wire);
     packet.payload_size = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
     state = 0;
@@ -703,9 +706,9 @@ TEST(receiverReportTest, malformed_flow_control_is_rejected)
     int actual_ret_null_payload = potr_internal_receiver_accept(&ctx, &packet, wire);
     // [手順] - ペイロード長 (短い、長い)、状態 0、未定義の状態、通番、確認応答番号、ペイロードの不正を順に検査する。
     // Assert
-    // [確認_異常系] - ペイロード長が 1 (5 未満) のパケットを破棄すること。
+    // [確認_異常系] - ペイロード長が 1 (6 未満) のパケットを破棄すること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret_length);
-    // [確認_異常系] - ペイロード長が 6 (5 超) のパケットを破棄すること。
+    // [確認_異常系] - ペイロード長が 7 (6 超) のパケットを破棄すること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret_length_long);
     EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret_state_zero); // [確認_異常系] - 状態 0 を破棄すること。
     // [確認_異常系] - 送信者が受けた状態 3 (監視対象の一覧) を破棄すること。
@@ -1265,19 +1268,44 @@ int AcceptReport(potr_context *ctx, uint32_t session_id, uint32_t seq_num, uint3
     return potr_internal_receiver_accept(ctx, &packet, wire);
 }
 
-// フロー制御パケット (状態と送出上限) を 1 件受理させる。
-int AcceptFlowControl(potr_context *ctx, uint32_t session_id, uint8_t state, uint32_t send_limit)
+// フロー制御パケット (状態、送出上限、理由) を 1 件受理させる。
+int AcceptFlowControlWithReasons(potr_context *ctx, uint32_t session_id, uint8_t state, uint32_t send_limit,
+                                 uint8_t reasons)
 {
-    uint8_t payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {state, (uint8_t)(send_limit >> 24), (uint8_t)(send_limit >> 16),
-                                                       (uint8_t)(send_limit >> 8), (uint8_t)send_limit};
+    uint8_t payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {state,
+                                                       (uint8_t)(send_limit >> 24),
+                                                       (uint8_t)(send_limit >> 16),
+                                                       (uint8_t)(send_limit >> 8),
+                                                       (uint8_t)send_limit,
+                                                       reasons};
     uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
     potr_packet packet = {};
 
     packet.flags = POTR_FLAG_FLOW_CONTROL;
     packet.payload = payload;
     packet.payload_size = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
+
+    // 「上限なし」は理由の欄を持たない。
+    if (state == (uint8_t)POTR_FLOW_CONTROL_STATE_UNLIMITED)
+    {
+        packet.payload_size = POTR_FLOW_CONTROL_UNLIMITED_PAYLOAD_SIZE;
+    }
+
     packet.session_id = session_id;
     return potr_internal_receiver_accept(ctx, &packet, wire);
+}
+
+// 抑制の理由が容量だけの受信者の、フロー制御パケット (状態と送出上限) を 1 件受理させる。
+int AcceptFlowControl(potr_context *ctx, uint32_t session_id, uint8_t state, uint32_t send_limit)
+{
+    uint8_t reasons = 0U;
+
+    if (state == (uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS)
+    {
+        reasons = (uint8_t)POTR_FLOW_CONTROL_REASON_CAPACITY;
+    }
+
+    return AcceptFlowControlWithReasons(ctx, session_id, state, send_limit, reasons);
 }
 
 // セッション識別子が一致する受信者を返す。
@@ -1738,7 +1766,8 @@ TEST(receiverReportTest, suppress_without_report_becomes_candidate)
     FreeReceivers(&ctx);
 }
 
-// 片方向 UDP の送信者が、問い合わせを破棄し、「上限なし」で送出上限を解除することの確認
+// 片方向 UDP の送信者が、問い合わせを破棄し、「上限なし」で送出上限だけを解除して有効な要求を取り消さないことの確認
+// potr-req: id=POTR-TRACE-FUNC-059; uuid=2a1265db-304f-4a76-8d37-10b32e4b73bd
 TEST(receiverReportTest, flow_control_query_rejected_and_unlimited_clears_limit)
 {
     // Arrange
@@ -1784,8 +1813,10 @@ TEST(receiverReportTest, flow_control_query_rejected_and_unlimited_clears_limit)
     ASSERT_NE(nullptr, ctx.receivers); // [確認_正常系] - 受信者 1 の記録があること。
     // [確認_正常系] - 状態が「上限なし (通知済み)」になること。
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_UNLIMITED, ctx.receivers->flow_send_limit);
-    // [確認_正常系] - 抑制の要求の期限が未設定に戻ること。
-    EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(&ctx.receivers->flow_request_expires_at));
+    // [確認_正常系] - 抑制の要求の期限が 2000 のまま変わらないこと。
+    EXPECT_TRUE(SameTime(MonoMs(2000U), ctx.receivers->flow_request_expires_at));
+    // [確認_正常系] - 要求の理由の組が変わらないこと。
+    EXPECT_EQ((uint8_t)POTR_FLOW_CONTROL_REASON_CAPACITY, ctx.receivers->flow_request_reasons);
     // Cleanup
     FreeReceivers(&ctx);
 }
@@ -3710,6 +3741,487 @@ TEST(receiverReportTest, unicast_never_sent_clamps_from_first_report)
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 100U, before);
     // [確認_正常系] - ctx.receivers->flow_send_limit が POTR_FLOW_SEND_LIMIT_HELD | 14U であること。(最初の報告から期限に達した時点で残り 4 に縮めることの確認)
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 14U, ctx.receivers->flow_send_limit);
+    // Cleanup
+    FreeReceivers(&ctx);
+}
+
+namespace
+{
+const uint8_t kSuppressState = (uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS;
+const uint8_t kResumeState = (uint8_t)POTR_FLOW_CONTROL_STATE_RESUME;
+const uint8_t kReasonCapacity = (uint8_t)POTR_FLOW_CONTROL_REASON_CAPACITY;
+const uint8_t kReasonTrace = (uint8_t)POTR_FLOW_CONTROL_REASON_TRACE;
+const uint8_t kReasonNoSendLimit = (uint8_t)POTR_FLOW_CONTROL_REASON_NO_SEND_LIMIT;
+const uint8_t kReasonBoth = (uint8_t)(POTR_FLOW_CONTROL_REASON_CAPACITY | POTR_FLOW_CONTROL_REASON_TRACE);
+const uint8_t kReasonTraceWithoutLimit =
+    (uint8_t)(POTR_FLOW_CONTROL_REASON_TRACE | POTR_FLOW_CONTROL_REASON_NO_SEND_LIMIT);
+} // namespace
+
+// 送出上限を運ばない要求で保持中の送出上限を変えず、送出上限を保持していない受信者は未通知とし、相手なしからの復帰では問い合わせを送出することの確認
+TEST(receiverReportTest, request_without_send_limit_keeps_limit_or_restarts_unnotified)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    uint64_t now_ms = 1000U;
+    ctx.service.type = POTR_TYPE_UNICAST;
+    ctx.role = POTR_ROLE_SENDER;
+    ctx.flow_control_config.request_lifetime = SpanMs(500U);
+    ctx.send_window.next_seq = 10U;
+    cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_UNNOTIFIED | 10U, CPLAT_MEMORY_ORDER_RELAXED);
+    // [状態] - 片方向 unicast の送信者で、受信者は未登録、次の通番 10 を基準とする未通知の状態にする。
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [&](cplat_monotonic_time *out)
+            {
+                *out = MonoMs(now_ms);
+                return CPLAT_OK;
+            }); // [状態] - 受理の時刻を制御する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
+        .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - 相手なしからの復帰で、問い合わせを 1 回だけ送出すること。
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_send_query(&ctx, nullptr)).Times(1);
+    // Act
+    int ret_first = AcceptFlowControlWithReasons(&ctx, 1U, kSuppressState, 0U, kReasonTraceWithoutLimit);
+    potr_internal_receiver *receiver = ctx.receivers;
+    ASSERT_NE(nullptr, receiver); // [状態確認] - 受信者 1 が登録されること。
+    uint64_t limit_first = receiver->flow_send_limit;
+    uint8_t reasons_first = receiver->flow_request_reasons;
+    // [手順] - 新しい受信者の最初のパケットとして、時刻 1000 に送出上限を運ばない要求を受理する。
+    now_ms = 1100U;
+    int ret_resume = AcceptFlowControlWithReasons(&ctx, 1U, kResumeState, 14U, 0U);
+    now_ms = 1200U;
+    int ret_second = AcceptFlowControlWithReasons(&ctx, 1U, kSuppressState, 0U, kReasonTraceWithoutLimit);
+    uint64_t limit_second = receiver->flow_send_limit;
+    cplat_monotonic_time received_second = receiver->flow_limit_received_at;
+    potr_internal_optional_monotonic_time expires_second = receiver->flow_request_expires_at;
+    // [手順] - 時刻 1100 に送出上限 14 の解除、1200 に送出上限を運ばない要求を受理する。
+    receiver->flow_send_limit = POTR_FLOW_SEND_LIMIT_NO_PEER;
+    ctx.send_window.next_seq = 40U;
+    now_ms = 5000U;
+    int ret_recovered = AcceptFlowControlWithReasons(&ctx, 1U, kSuppressState, 0U, kReasonTraceWithoutLimit);
+    // [手順] - 相手なしになった受信者から、次の通番が 40 の時点で、送出上限を運ばない要求を受理する。
+    // Assert
+    EXPECT_EQ(POTR_OK, ret_first); // [確認_正常系] - 送出上限を運ばない要求を受理すること。
+    // [確認_正常系] - 次の通番 10 を基準とする未通知から始まること。
+    EXPECT_EQ(POTR_FLOW_SEND_LIMIT_UNNOTIFIED | 10U, limit_first);
+    EXPECT_EQ(kReasonTraceWithoutLimit, reasons_first); // [確認_正常系] - 理由の組を保持すること。
+    EXPECT_EQ(POTR_OK, ret_resume);                     // [確認_正常系] - 解除を受理すること。
+    EXPECT_EQ(POTR_OK, ret_second);                     // [確認_正常系] - 2 回目の要求を受理すること。
+    // [確認_正常系] - 保持中の送出上限 14 が変わらないこと。
+    EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 14U, limit_second);
+    // [確認_正常系] - 送出上限を受けた時刻が 1100 のままであること。
+    EXPECT_TRUE(SameTime(MonoMs(1100U), received_second));
+    // [確認_正常系] - 要求の期限が 1200 + 500 であること。
+    EXPECT_TRUE(SameTime(MonoMs(1700U), expires_second));
+    EXPECT_EQ(POTR_OK, ret_recovered); // [確認_正常系] - 相手なしになった受信者の要求を受理すること。
+    // [確認_正常系] - 次の通番 40 を基準とする未通知へ戻ること。
+    EXPECT_EQ(POTR_FLOW_SEND_LIMIT_UNNOTIFIED | 40U, receiver->flow_send_limit);
+    // Cleanup
+    FreeReceivers(&ctx);
+}
+
+// 理由と送出上限の組み合わせが意味を持たないパケットを POTR_ERR_PROTOCOL で破棄し、要求、理由の組、送出上限を変えないことの確認
+// potr-req: id=POTR-TRACE-FUNC-053; uuid=14f3f632-2d03-4a88-be1e-d2765e089c92
+TEST(receiverReportTest, invalid_reasons_are_rejected_without_changing_state)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    struct Case
+    {
+        uint32_t send_limit;
+        uint8_t state;
+        uint8_t reasons;
+        uint8_t padding[2]; // 構造体の末尾を 4 バイト境界にそろえるためのパディング
+    };
+    const Case cases[] = {
+        {9U, kSuppressState, 0U, {}},                       // 理由のない要求
+        {0U, kSuppressState, kReasonNoSendLimit, {}},       // 送出上限を運ばない印だけの要求
+        {0U, kSuppressState, 0x81U, {}},                    // 容量と、送出上限を運ばない印の両方がある要求
+        {9U, kSuppressState, kReasonTraceWithoutLimit, {}}, // 送出上限を運ばない印と、0 でない送出上限がある要求
+        {9U, kSuppressState, 0x41U, {}},                    // 定義していないビットがある要求
+        {9U, kResumeState, kReasonTrace, {}},               // 理由が残っている解除
+        {9U, kResumeState, kReasonNoSendLimit, {}},         // 送出上限を運ばない印と、0 でない送出上限がある解除
+    };
+    const size_t case_count = sizeof(cases) / sizeof(cases[0]);
+    potr_context ctx = {};
+    uint64_t now_ms = 1000U;
+    int actual_rets[sizeof(cases) / sizeof(cases[0])] = {};
+    ctx.service.type = POTR_TYPE_UNICAST;
+    ctx.role = POTR_ROLE_SENDER;
+    ctx.flow_control_config.request_lifetime = SpanMs(500U);
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [&](cplat_monotonic_time *out)
+            {
+                *out = MonoMs(now_ms);
+                return CPLAT_OK;
+            }); // [状態] - 受理の時刻を制御する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
+        .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
+    // [状態確認] - 時刻 1000 に、受信者 1 の要求 (理由は容量、送出上限 50) を受理すること。
+    ASSERT_EQ(POTR_OK, AcceptFlowControlWithReasons(&ctx, 1U, kSuppressState, 50U, kReasonCapacity));
+    now_ms = 1100U;
+    // Pre-Assert
+    // Act
+    for (size_t i = 0U; i < case_count; i++)
+    {
+        actual_rets[i] = AcceptFlowControlWithReasons(&ctx, 1U, cases[i].state, cases[i].send_limit, cases[i].reasons);
+    }
+    // [手順] - 時刻 1100 に、同じ受信者から、組み合わせが意味を持たない 7 種類のパケットを受ける。
+    // Assert
+    for (size_t i = 0U; i < case_count; i++)
+    {
+        // [確認_異常系] - POTR_ERR_PROTOCOL で破棄すること。(確認 7 回)
+        EXPECT_EQ(POTR_ERR_PROTOCOL, actual_rets[i]);
+    }
+    ASSERT_NE(nullptr, ctx.receivers); // [確認_異常系] - 受信者 1 の記録があること。
+    // [確認_異常系] - 要求の期限が 1500 のままであること。
+    EXPECT_TRUE(SameTime(MonoMs(1500U), ctx.receivers->flow_request_expires_at));
+    EXPECT_EQ(kReasonCapacity, ctx.receivers->flow_request_reasons); // [確認_異常系] - 理由の組が変わらないこと。
+    // [確認_異常系] - 送出上限が変わらないこと。
+    EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 50U, ctx.receivers->flow_send_limit);
+    // [確認_異常系] - 送出上限を受けた時刻が変わらないこと。
+    EXPECT_TRUE(SameTime(MonoMs(1000U), ctx.receivers->flow_limit_received_at));
+    // Cleanup
+    FreeReceivers(&ctx);
+}
+
+// 解除と期限の経過で要求を取り消すとき、理由の組も 0 へ戻すことの確認
+// potr-req: id=POTR-TRACE-FUNC-061; uuid=4407788d-17e5-46ef-a665-e0c329509b3a
+TEST(receiverReportTest, request_cancellation_clears_reasons)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    const potr_type types[2] = {POTR_TYPE_UNICAST, POTR_TYPE_MULTICAST};
+    uint64_t now_ms = 1000U;
+    uint8_t reasons_held[2] = {};
+    uint8_t reasons_resumed[2] = {};
+    uint8_t reasons_expired[2] = {};
+    int is_set_expired[2] = {};
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [&](cplat_monotonic_time *out)
+            {
+                *out = MonoMs(now_ms);
+                return CPLAT_OK;
+            }); // [状態] - 受理の時刻を制御する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
+        .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
+    // [状態] - 片方向 unicast と multicast の 2 種別の送信者を用意する。
+    // Pre-Assert
+    // Act
+    for (size_t i = 0U; i < 2U; i++)
+    {
+        potr_context ctx = {};
+        size_t tracked = 0U;
+        potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
+        SetupExclusionSender(&ctx, 1U, 10U, 200U, 1U);
+        ctx.service.type = types[i];
+        now_ms = 1000U;
+        (void)AcceptFlowControlWithReasons(&ctx, 1U, kSuppressState, 50U, kReasonBoth);
+        potr_internal_receiver *receiver = FindReceiver(&ctx, 1U);
+        ASSERT_NE(nullptr, receiver); // [状態確認] - 受信者 1 が登録されること。
+        reasons_held[i] = receiver->flow_request_reasons;
+        (void)AcceptFlowControlWithReasons(&ctx, 1U, kResumeState, 50U, 0U);
+        reasons_resumed[i] = receiver->flow_request_reasons;
+        // [手順] - 時刻 1000 に、容量と通信記録を理由とする要求と、解除を受理する。
+        (void)AcceptFlowControlWithReasons(&ctx, 1U, kSuppressState, 50U, kReasonTrace);
+        (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1300U), 0U, &tracked, &until_ms);
+        reasons_expired[i] = receiver->flow_request_reasons;
+        is_set_expired[i] = potr_internal_optional_monotonic_time_is_set(&receiver->flow_request_expires_at);
+        // [手順] - 時刻 1000 に通信記録だけを理由とする要求を受理し、有効期限 300 [ms] が経過した時刻 1300 に判定する。
+        FreeReceivers(&ctx);
+    }
+    // Assert
+    for (size_t i = 0U; i < 2U; i++)
+    {
+        EXPECT_EQ(kReasonBoth, reasons_held[i]); // [確認_正常系] - 受理した理由の組を保持すること。(確認 2 回)
+        EXPECT_EQ(0U, reasons_resumed[i]);       // [確認_正常系] - 解除で理由の組が 0 へ戻ること。(確認 2 回)
+        EXPECT_EQ(0U, reasons_expired[i]);       // [確認_正常系] - 期限の経過で理由の組が 0 へ戻ること。(確認 2 回)
+        EXPECT_EQ(0, is_set_expired[i]);         // [確認_正常系] - 期限の経過で要求なしへ戻ること。(確認 2 回)
+    }
+}
+
+// 理由が通信記録だけの要求では、受信者の余裕を記録せず、監視対象を選び直さないことの確認
+// potr-req: id=POTR-TRACE-FUNC-060; uuid=4246a191-07f6-4edd-8949-b0da932366d1
+TEST(receiverReportTest, trace_only_request_keeps_margin_and_monitored_receivers)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    struct Case
+    {
+        uint32_t send_limit;
+        int32_t margin;
+        int32_t monitored;
+        uint8_t reasons;
+        uint8_t padding[3]; // 構造体の末尾を 4 バイト境界にそろえるためのパディング
+    };
+    const Case cases[3] = {
+        {105U, 80, 0, kReasonTrace, {}},           // 通信記録だけ (送出上限を運ぶ)
+        {0U, 80, 0, kReasonTraceWithoutLimit, {}}, // 通信記録だけ (送出上限を運ばない)
+        {105U, 0, 1, kReasonBoth, {}},             // 容量と通信記録
+    };
+    uint64_t now_ms = 1000U;
+    int actual_ret[3] = {};
+    int32_t actual_margin[3] = {};
+    int actual_monitored_requester[3] = {};
+    int actual_monitored_other[3] = {};
+    int actual_request_set[3] = {};
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [&](cplat_monotonic_time *out)
+            {
+                *out = MonoMs(now_ms);
+                return CPLAT_OK;
+            }); // [状態] - 受理の時刻を制御する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
+        .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
+    // [状態] - multicast の送信者 (監視対象は 1 台) で、受信者 2 が送ってくる要求の理由が異なる 3 条件を用意する。
+    // Pre-Assert
+    // Act
+    for (size_t i = 0U; i < 3U; i++)
+    {
+        potr_context ctx = {};
+        SetupMonitoringSender(&ctx, 1U);
+        ctx.send_window.next_seq = 100U;
+        (void)AcceptReport(&ctx, 1U, 1U, 150U);
+        (void)AcceptReport(&ctx, 2U, 1U, 180U);
+        // [手順] - 受信者 1 から余裕 50、受信者 2 から余裕 80 の受信報告を受理し、受信者 1 を監視対象にする。
+        actual_ret[i] = AcceptFlowControlWithReasons(&ctx, 2U, kSuppressState, cases[i].send_limit, cases[i].reasons);
+        // [手順] - 監視対象でない受信者 2 から、抑制の要求を受理する。
+        potr_internal_receiver *requester = FindReceiver(&ctx, 2U);
+        potr_internal_receiver *other = FindReceiver(&ctx, 1U);
+        ASSERT_NE(nullptr, requester); // [状態確認] - 受信者 2 の記録があること。
+        ASSERT_NE(nullptr, other);     // [状態確認] - 受信者 1 の記録があること。
+        actual_margin[i] = (int32_t)requester->flow_margin;
+        actual_monitored_requester[i] = requester->flow_monitored;
+        actual_monitored_other[i] = other->flow_monitored;
+        actual_request_set[i] = potr_internal_optional_monotonic_time_is_set(&requester->flow_request_expires_at);
+        FreeReceivers(&ctx);
+    }
+    // Assert
+    for (size_t i = 0U; i < 3U; i++)
+    {
+        EXPECT_EQ(POTR_OK, actual_ret[i]); // [確認_正常系] - 要求を受理すること。(確認 3 回)
+        // [確認_正常系] - 要求の期限を保持すること。(確認 3 回)
+        EXPECT_NE(0, actual_request_set[i]);
+        // [確認_正常系] - 余裕が、通信記録だけなら 80 のまま、容量を含むなら 0 であること。(確認 3 回)
+        EXPECT_EQ(cases[i].margin, actual_margin[i]);
+        // [確認_正常系] - 受信者 2 は、理由に容量を含む場合だけ監視対象になること。(確認 3 回)
+        EXPECT_EQ(cases[i].monitored, actual_monitored_requester[i]);
+        // [確認_正常系] - 受信者 1 は、受信者 2 の理由が通信記録だけなら監視対象のままであること。(確認 3 回)
+        EXPECT_EQ(1 - cases[i].monitored, actual_monitored_other[i]);
+    }
+}
+
+// 理由が通信記録だけの要求で止まっている間は、送出上限に達していても積算を据え置いて除外せず、理由に容量が加わると積算を再開することの確認
+// potr-req: id=POTR-TRACE-FUNC-057; uuid=9b22636c-f5eb-410f-b8c6-f6c10b2610b6
+TEST(receiverReportTest, trace_only_request_holds_accumulation_and_never_excludes)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    const int limit_reached[2] = {0, 1};
+    int suppressed_held[2] = {};
+    int suppressed_at_grace[2] = {};
+    int suppressed_capacity[2] = {};
+    int excluded_held[2] = {};
+    int excluded_at_grace[2] = {};
+    int excluded_capacity[2] = {};
+    cplat_timespan accum_before[2] = {};
+    cplat_timespan accum_held[2] = {};
+    cplat_timespan accum_resumed[2] = {};
+    potr_internal_optional_monotonic_time until_held[2] = {};
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
+        .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
+    // [状態] - 活動中 3 台のうち 1 台が要求中で、その受信者が送出上限に達していない場合と達している場合の 2 条件を用意する。
+    // Pre-Assert
+    // Act
+    for (size_t i = 0U; i < 2U; i++)
+    {
+        potr_context ctx = {};
+        size_t tracked = 0U;
+        potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
+        SetupExclusionSender(&ctx, 1U, 10U, 200U, 1U);
+        ctx.health_timeout = DisabledTime();
+        ctx.flow_control_config.request_lifetime = SpanMs(100000U);
+        potr_internal_receiver *slow = AddReceiver(&ctx, 1, 1000U, 100000U);
+        AddReceiver(&ctx, 1, 1000U, 0U);
+        AddReceiver(&ctx, 1, 1000U, 0U);
+        if (limit_reached[i] != 0)
+        {
+            HoldSendLimit(slow, 0U, 1000U);
+        }
+        slow->flow_request_reasons = kReasonCapacity;
+        (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1000U), 0U, &tracked, &until_ms);
+        (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1100U), 0U, &tracked, &until_ms);
+        slow->flow_request_reasons = kReasonTrace;
+        (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1100U), 0U, &tracked, &until_ms);
+        accum_before[i] = slow->flow_stall_accum;
+        until_held[i] = until_ms;
+        // [手順] - 容量の要求で 100 [ms] 積算した後、理由を通信記録だけに変える。
+        suppressed_held[i] = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(2100U), 0U, &tracked, &until_ms);
+        accum_held[i] = slow->flow_stall_accum;
+        excluded_held[i] = slow->flow_excluded;
+        // [手順] - 通信記録だけの要求を 1000 [ms] (猶予時間 200 [ms] の 5 倍) 続ける。
+        slow->flow_request_reasons = kReasonBoth;
+        (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(2100U), 0U, &tracked, &until_ms);
+        (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(2199U), 0U, &tracked, &until_ms);
+        accum_resumed[i] = slow->flow_stall_accum;
+        // [手順] - 理由に容量を加えて 99 [ms] 続ける。
+        slow->flow_request_reasons = kReasonTrace;
+        suppressed_at_grace[i] = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(2200U), 0U, &tracked, &until_ms);
+        excluded_at_grace[i] = slow->flow_excluded;
+        // [手順] - 積算が猶予時間に達した時点で、理由を通信記録だけに戻す。
+        slow->flow_request_reasons = kReasonCapacity;
+        suppressed_capacity[i] = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(2200U), 0U, &tracked, &until_ms);
+        excluded_capacity[i] = slow->flow_excluded;
+        // [手順] - 同じ時刻に、理由を容量だけに変える。
+        FreeReceivers(&ctx);
+    }
+    // Assert
+    for (size_t i = 0U; i < 2U; i++)
+    {
+        // [確認_正常系] - 容量の要求の間に 100 [ms] 積算すること。(確認 2 回)
+        EXPECT_TRUE(SameSpan(SpanMs(100U), accum_before[i]));
+        // [確認_正常系] - 通信記録だけの要求の間は、積算による早い起床を指定しないこと。(確認 2 回)
+        EXPECT_TRUE(SameTime(MonoMs(100000U), until_held[i]));
+        EXPECT_EQ(1, suppressed_held[i]); // [確認_正常系] - 通信記録だけの要求でも送出を止めること。(確認 2 回)
+        // [確認_正常系] - 通信記録だけの要求の間は、積算を加算も減算もしないこと。(確認 2 回)
+        EXPECT_TRUE(SameSpan(SpanMs(100U), accum_held[i]));
+        EXPECT_EQ(0, excluded_held[i]); // [確認_正常系] - 通信記録だけの要求の間は除外しないこと。(確認 2 回)
+        // [確認_正常系] - 理由に容量が加わると、積算を再開すること。(確認 2 回)
+        EXPECT_TRUE(SameSpan(SpanMs(199U), accum_resumed[i]));
+        // [確認_正常系] - 積算が猶予時間に達していても、理由が通信記録だけなら除外しないこと。(確認 2 回)
+        EXPECT_EQ(0, excluded_at_grace[i]);
+        EXPECT_EQ(1, suppressed_at_grace[i]); // [確認_正常系] - 除外しない間は送出を止めること。(確認 2 回)
+        EXPECT_EQ(1, excluded_capacity[i]);   // [確認_正常系] - 理由が容量になると除外すること。(確認 2 回)
+        EXPECT_EQ(0, suppressed_capacity[i]); // [確認_正常系] - 除外によって送出を再開すること。(確認 2 回)
+    }
+}
+
+// 理由が通信記録だけの要求で止まっている受信者を、除外中の受信者も含めて「全体が遅い間」の判定の数に含めないことの確認
+// potr-req: id=POTR-TRACE-FUNC-057; uuid=9b22636c-f5eb-410f-b8c6-f6c10b2610b6
+TEST(receiverReportTest, trace_only_receivers_are_not_counted_as_all_slow)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    const uint8_t excluded_reasons[2] = {kReasonTrace, kReasonBoth};
+    cplat_timespan accum_with_excluded[2] = {};
+    potr_context ctx = {};
+    size_t tracked = 0U;
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
+    SetupExclusionSender(&ctx, 1U, 10U, 200U, 1U);
+    ctx.health_timeout = DisabledTime();
+    ctx.flow_control_config.request_lifetime = SpanMs(100000U);
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
+        .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
+    potr_internal_receiver *slow = AddReceiver(&ctx, 1, 1000U, 100000U);
+    potr_internal_receiver *tracing = AddReceiver(&ctx, 1, 1000U, 100000U);
+    potr_internal_receiver *tracing_at_limit = AddReceiver(&ctx, 1, 1000U, 100000U);
+    AddReceiver(&ctx, 1, 1000U, 0U);
+    slow->flow_request_reasons = kReasonCapacity;
+    tracing->flow_request_reasons = kReasonTrace;
+    tracing_at_limit->flow_request_reasons = kReasonTraceWithoutLimit;
+    HoldSendLimit(tracing_at_limit, 0U, 1000U);
+    // [状態] - 活動中 4 台 (除外上限 1) で、1 台は容量、2 台は通信記録だけを理由に止まり、そのうち 1 台は送出上限にも達している状態にする。
+    // Pre-Assert
+    // Act
+    (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1000U), 0U, &tracked, &until_ms);
+    potr_internal_optional_monotonic_time until_first = until_ms;
+    (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1199U), 0U, &tracked, &until_ms);
+    int excluded_before = slow->flow_excluded;
+    int suppressed_at_grace = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1200U), 0U, &tracked, &until_ms);
+    int excluded_at_grace = slow->flow_excluded;
+    int excluded_tracing = tracing->flow_excluded + tracing_at_limit->flow_excluded;
+    // [手順] - 猶予時間 200 [ms] の直前と、ちょうどの時刻に判定する。
+    FreeReceivers(&ctx);
+    for (size_t i = 0U; i < 2U; i++)
+    {
+        ctx = {};
+        SetupExclusionSender(&ctx, 1U, 10U, 200U, 1U);
+        ctx.health_timeout = DisabledTime();
+        potr_internal_receiver *excluded = AddReceiver(&ctx, 1, 1000U, 100000U);
+        potr_internal_receiver *counted = AddReceiver(&ctx, 1, 1000U, 100000U);
+        AddReceiver(&ctx, 1, 1000U, 0U);
+        excluded->flow_excluded = 1;
+        excluded->flow_request_reasons = excluded_reasons[i];
+        counted->flow_request_reasons = kReasonCapacity;
+        (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1000U), 0U, &tracked, &until_ms);
+        (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1100U), 0U, &tracked, &until_ms);
+        accum_with_excluded[i] = counted->flow_stall_accum;
+        FreeReceivers(&ctx);
+    }
+    // [手順] - 除外中の受信者の要求の理由が、通信記録だけの場合と容量を含む場合のそれぞれで、別の 1 台を容量の要求で 100 [ms] 止める。
+    // Assert
+    // [確認_正常系] - 容量で止まっている受信者の積算が猶予時間に達する時刻 1200 を、次の判定の時刻に含めること。
+    EXPECT_TRUE(SameTime(MonoMs(1200U), until_first));
+    EXPECT_EQ(0, excluded_before);     // [確認_正常系] - 猶予時間未満では除外しないこと。
+    EXPECT_EQ(1, excluded_at_grace);   // [確認_正常系] - 猶予時間に達した時点で、容量の受信者を除外すること。
+    EXPECT_EQ(0, excluded_tracing);    // [確認_正常系] - 通信記録だけの受信者は除外しないこと。
+    EXPECT_EQ(1, suppressed_at_grace); // [確認_正常系] - 通信記録だけの受信者の要求によって、送出を止め続けること。
+    // [確認_正常系] - 除外中の受信者の理由が通信記録だけなら、全体が遅いと判定せず 100 [ms] 積算すること。
+    EXPECT_TRUE(SameSpan(SpanMs(100U), accum_with_excluded[0]));
+    // [確認_正常系] - 除外中の受信者の理由に容量を含むなら、従来どおり全体が遅いと判定して積算しないこと。
+    EXPECT_TRUE(SameSpan(cplat_timespan_zero(), accum_with_excluded[1]));
+}
+
+// 理由に容量を含む要求では、通信記録の理由が加わっていても、従来と同じ時間で除外することの確認
+// potr-req: id=POTR-TRACE-FUNC-058; uuid=04acb995-fe4b-4be0-9b9d-afc181294cff
+TEST(receiverReportTest, request_including_capacity_accumulates_and_excludes)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    size_t tracked = 0U;
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
+    SetupExclusionSender(&ctx, 1U, 10U, 200U, 1U);
+    ctx.health_timeout = DisabledTime();
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
+        .WillByDefault(
+            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
+        .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
+    potr_internal_receiver *slow = AddReceiver(&ctx, 1, 1000U, 100000U);
+    AddReceiver(&ctx, 1, 1000U, 0U);
+    slow->flow_request_reasons = kReasonBoth;
+    // [状態] - 活動中 2 台のうち 1 台が、容量と通信記録の両方を理由に止まっている状態にする。
+    // Pre-Assert
+    // Act
+    (void)potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1000U), 0U, &tracked, &until_ms);
+    int before_grace = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1199U), 0U, &tracked, &until_ms);
+    int at_grace = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1200U), 0U, &tracked, &until_ms);
+    // [手順] - 猶予時間 200 [ms] の直前と、ちょうどの時刻に判定する。
+    // Assert
+    EXPECT_EQ(1, before_grace);        // [確認_正常系] - 猶予時間未満では送出を止めること。
+    EXPECT_EQ(0, at_grace);            // [確認_正常系] - 猶予時間に達した時点で送出を再開すること。
+    EXPECT_EQ(1, slow->flow_excluded); // [確認_正常系] - 容量を含む理由の受信者を除外すること。
     // Cleanup
     FreeReceivers(&ctx);
 }

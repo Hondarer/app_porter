@@ -529,6 +529,48 @@ TEST_F(TracePointTest, NotRecording_PassesNothingToRecorder)
     EXPECT_TRUE(records.empty()); // [確認_正常系] - records.empty() の戻り値が true であること。
 }
 
+// 形式が不正なフロー制御パケットを破棄したときに記録する結果が、通信種別と役割から決まることを確認する。
+TEST_F(TracePointTest, MalformedFlowControl_ResultDependsOnTypeAndRole)
+{
+    // Arrange
+    struct Case
+    {
+        potr_type type;
+        potr_role role;
+        int expected;
+    };
+    const Case cases[] = {
+        {POTR_TYPE_UNICAST, POTR_ROLE_SENDER, POTR_TRACE_DISCARD_REPLAY},
+        {POTR_TYPE_MULTICAST, POTR_ROLE_SENDER, POTR_TRACE_DISCARD_REPLAY},
+        {POTR_TYPE_BROADCAST, POTR_ROLE_SENDER, POTR_TRACE_DISCARD_REPLAY},
+        {POTR_TYPE_MULTICAST, POTR_ROLE_RECEIVER, POTR_TRACE_RESULT_OK},
+        {POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_SENDER, POTR_TRACE_RESULT_OK},
+        {POTR_TYPE_UNICAST_BIDIR_N1, POTR_ROLE_RECEIVER, POTR_TRACE_RESULT_OK},
+        {POTR_TYPE_TCP, POTR_ROLE_SENDER, POTR_TRACE_RESULT_OK},
+    };
+    const size_t case_count = sizeof(cases) / sizeof(cases[0]);
+    int actual[sizeof(cases) / sizeof(cases[0])] = {};
+    // [状態] - 片方向 UDP の 3 種の送信者と、ほかの種別と役割の 4 通りを用意する。
+
+    // Pre-Assert
+
+    // Act
+    for (size_t i = 0U; i < case_count; i++)
+    {
+        ctx->service.type = cases[i].type;
+        ctx->role = cases[i].role;
+        actual[i] = potr_internal_trace_malformed_flow_control_result(ctx);
+    }
+    // [手順] - 7 通りの種別と役割で、記録する結果を取得する (ループ 7 回)。
+
+    // Assert
+    for (size_t i = 0U; i < case_count; i++)
+    {
+        SCOPED_TRACE(i);
+        EXPECT_EQ(cases[i].expected, actual[i]); // [確認_正常系] - 条件ごとの期待値と一致すること。(確認 7 回)
+    }
+}
+
 // TCP の記録点が、接続の相手として保持したエンドポイントを使うことを確認する。
 // potr-req: id=POTR-TRACE-FUNC-026; uuid=7ebf92dc-07a9-42f9-8ce0-4be1b6c0854c
 TEST_F(TracePointTest, TcpPeer_UsesEndpointStoredForPath)

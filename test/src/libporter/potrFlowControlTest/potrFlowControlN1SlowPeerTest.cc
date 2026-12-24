@@ -123,6 +123,8 @@ static cplat_monotonic_time flow_test_monotonic_subtract_ms(cplat_monotonic_time
 namespace
 {
 const int kMaxPeers = 8;
+const uint8_t kCapacity = (uint8_t)POTR_FLOW_CONTROL_REASON_CAPACITY;
+const uint8_t kTrace = (uint8_t)POTR_FLOW_CONTROL_REASON_TRACE;
 } // namespace
 
 class potrFlowControlN1SlowPeerTest : public Test
@@ -223,6 +225,26 @@ class potrFlowControlN1SlowPeerTest : public Test
         }
         potr_internal_flow_control_peer_sync(&ctx, p);
         cplat_local_lock_unlock(ctx.peers_mutex);
+    }
+
+    // ピアから、理由の組 reasons の抑制の要求を now に受けた状態にする。要求の期限は now の 5000 [ms] 後とする。
+    void request_with_reasons(potr_internal_peer_context *p, int reasons)
+    {
+        set_peer_stopping(p, true);
+        p->flow_request_reasons = (uint8_t)reasons;
+    }
+
+    // ピアを切断した場合と同じく、妨げの記録と数を戻してスロットを空ける。
+    void release_peer(potr_internal_peer_context *p)
+    {
+        (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
+        potr_internal_flow_control_peer_clear_blocking(&ctx, p);
+        potr_internal_flow_control_peer_untrack(&ctx, p);
+        cplat_local_lock_unlock(ctx.peers_mutex);
+        cplat_local_lock_dispose(p->send_window_mutex);
+        p->send_window_mutex = nullptr;
+        p->active = 0;
+        ctx.n_peers--;
     }
 
     size_t collect_slow(std::vector<potr_peer_id> &out_peers, std::vector<cplat_timespan> &out_accum,
@@ -794,5 +816,150 @@ TEST_F(potrFlowControlN1SlowPeerTest, slow_peer_reject_retains_excluded_limit_3)
     {
         EXPECT_EQ(1, retained[i]); // [確認_正常系 回数=3] - 新しい記録を保持すること。
     }
+}
+// [サブ手順参照 名前=potrFlowControlN1SlowPeerTest.TearDown]
+
+// 理由が通信記録だけの要求で止まっている間は、送出上限に達していても積算を据え置いて切断せず、理由に容量が加わると積算を再開することの確認
+// potr-req: id=POTR-TRACE-FUNC-057; uuid=9b22636c-f5eb-410f-b8c6-f6c10b2610b6
+TEST_F(potrFlowControlN1SlowPeerTest, trace_only_request_holds_accum_and_never_disconnects)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrFlowControlN1SlowPeerTest.SetUp]
+    const int limit_reached[2] = {0, 1};
+    size_t count_held[2] = {};
+    size_t count_at_grace_held[2] = {};
+    size_t count_released[2] = {};
+    int blocking_held[2] = {};
+    cplat_timespan accum_before[2] = {};
+    cplat_timespan accum_held[2] = {};
+    cplat_timespan accum_resumed[2] = {};
+    std::vector<potr_peer_id> slow_peers;
+    std::vector<cplat_timespan> slow_accum;
+    potr_internal_optional_monotonic_time next_check = potr_internal_optional_monotonic_time_none();
+    add_peer(1, 20U);
+    // [状態] - 接続中 2 ピアで、ピア 10 が送出上限に達していない場合と達している場合の 2 条件を用意する。
+    // Pre-Assert
+    // Act
+    for (size_t i = 0U; i < 2U; i++)
+    {
+        const uint64_t base_ms = 1000U + i * 100000U;
+        now = flow_test_monotonic_from_ms(base_ms);
+        potr_internal_peer_context *p1 = add_peer(0, 10U);
+        if (limit_reached[i] != 0)
+        {
+            p1->flow_send_limit = POTR_FLOW_SEND_LIMIT_HELD | 5U;
+            p1->flow_limit_received_at = now;
+            p1->send_window.next_seq = 5U;
+        }
+        request_with_reasons(p1, kCapacity);
+        potr_internal_flow_control_peer_mark_blocking(&ctx, 10U, now);
+        now = flow_test_monotonic_from_ms(base_ms + 100U);
+        (void)collect_slow(slow_peers, slow_accum, &next_check);
+        request_with_reasons(p1, kTrace);
+        (void)collect_slow(slow_peers, slow_accum, &next_check);
+        accum_before[i] = p1->flow_stall_accum;
+        // [手順] - 容量の要求で 100 [ms] 積算した後、理由を通信記録だけに変える。
+        now = flow_test_monotonic_from_ms(base_ms + 1100U);
+        request_with_reasons(p1, kTrace);
+        count_held[i] = collect_slow(slow_peers, slow_accum, &next_check);
+        accum_held[i] = p1->flow_stall_accum;
+        blocking_held[i] = p1->flow_blocking;
+        // [手順] - 通信記録だけの要求を 1000 [ms] (猶予時間 200 [ms] の 5 倍) 続ける。
+        request_with_reasons(p1, kCapacity | kTrace);
+        (void)collect_slow(slow_peers, slow_accum, &next_check);
+        now = flow_test_monotonic_from_ms(base_ms + 1199U);
+        (void)collect_slow(slow_peers, slow_accum, &next_check);
+        accum_resumed[i] = p1->flow_stall_accum;
+        // [手順] - 理由に容量を加えて 99 [ms] 続ける。
+        now = flow_test_monotonic_from_ms(base_ms + 1200U);
+        request_with_reasons(p1, kTrace);
+        count_at_grace_held[i] = collect_slow(slow_peers, slow_accum, &next_check);
+        // [手順] - 積算が猶予時間に達した時点で、理由を通信記録だけに戻す。
+        request_with_reasons(p1, kCapacity);
+        count_released[i] = collect_slow(slow_peers, slow_accum, &next_check);
+        // [手順] - 同じ時刻に、理由を容量だけに変える。
+        release_peer(p1);
+    }
+    // Assert
+    for (size_t i = 0U; i < 2U; i++)
+    {
+        // [確認_正常系] - 容量の要求の間に 100 [ms] 積算すること。(確認 2 回)
+        EXPECT_EQ(100U, flow_test_timespan_to_ms(accum_before[i]));
+        EXPECT_EQ(0U, count_held[i]); // [確認_正常系] - 通信記録だけの要求の間は切断対象にならないこと。(確認 2 回)
+        // [確認_正常系] - 通信記録だけの要求の間は、積算を加算も減算もしないこと。(確認 2 回)
+        EXPECT_EQ(100U, flow_test_timespan_to_ms(accum_held[i]));
+        EXPECT_EQ(1, blocking_held[i]); // [確認_正常系] - 妨げの記録を保つこと。(確認 2 回)
+        // [確認_正常系] - 理由に容量が加わると、積算を再開すること。(確認 2 回)
+        EXPECT_EQ(199U, flow_test_timespan_to_ms(accum_resumed[i]));
+        // [確認_正常系] - 積算が猶予時間に達していても、理由が通信記録だけなら切断対象にならないこと。(確認 2 回)
+        EXPECT_EQ(0U, count_at_grace_held[i]);
+        EXPECT_EQ(1U, count_released[i]); // [確認_正常系] - 理由が容量になると切断対象になること。(確認 2 回)
+    }
+}
+// [サブ手順参照 名前=potrFlowControlN1SlowPeerTest.TearDown]
+
+// 理由が通信記録だけの要求で止まっているピアを「全体が遅い間」の判定の数に含めず、ほかの遅いピアを猶予時間で切断対象にすることの確認
+// potr-req: id=POTR-TRACE-FUNC-057; uuid=9b22636c-f5eb-410f-b8c6-f6c10b2610b6
+TEST_F(potrFlowControlN1SlowPeerTest, trace_only_peers_are_not_counted_as_all_slow)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrFlowControlN1SlowPeerTest.SetUp]
+    potr_internal_peer_context *p1 = add_peer(0, 10U);
+    potr_internal_peer_context *p2 = add_peer(1, 20U);
+    potr_internal_peer_context *p3 = add_peer(2, 30U);
+    add_peer(3, 40U);
+    std::vector<potr_peer_id> slow_peers;
+    std::vector<cplat_timespan> slow_accum;
+    potr_internal_optional_monotonic_time next_check = potr_internal_optional_monotonic_time_none();
+    p3->flow_send_limit = POTR_FLOW_SEND_LIMIT_HELD | 5U;
+    p3->flow_limit_received_at = now;
+    p3->send_window.next_seq = 5U;
+    request_with_reasons(p1, kCapacity);
+    request_with_reasons(p2, kTrace);
+    request_with_reasons(p3, kTrace);
+    potr_internal_flow_control_peer_mark_blocking(&ctx, 10U, now);
+    // [状態] - 接続中 4 ピア (除外上限 1) で、ピア 10 は容量、ピア 20 と 30 は通信記録だけを理由に止まり、ピア 30 は送出上限にも達している状態にする。
+    // Pre-Assert
+    // Act
+    now = flow_test_monotonic_from_ms(1199U);
+    size_t count_before = collect_slow(slow_peers, slow_accum, &next_check);
+    uint64_t next_before = flow_test_optional_to_ms(next_check);
+    // [手順] - 199 [ms] 経過後 (猶予時間 200 [ms] 未満) に収集を呼ぶ。
+    now = flow_test_monotonic_from_ms(1200U);
+    size_t count_at_grace = collect_slow(slow_peers, slow_accum, &next_check);
+    // [手順] - 200 [ms] 経過後 (猶予時間ちょうど) に収集を呼ぶ。
+    // Assert
+    EXPECT_EQ(0U, count_before);   // [確認_正常系] - 猶予時間未満では切断対象が 0 件であること。
+    EXPECT_EQ(1200U, next_before); // [確認_正常系] - 次回確認時刻が猶予時間到達時刻 1200 であること。
+    ASSERT_EQ(1U, count_at_grace); // [確認_正常系] - 猶予時間に達した時点で切断対象が 1 件になること。
+    EXPECT_EQ(10U, slow_peers[0]); // [確認_正常系] - 切断対象がピア 10 であること。
+}
+// [サブ手順参照 名前=potrFlowControlN1SlowPeerTest.TearDown]
+
+// 理由に容量を含む要求では、通信記録の理由が加わっていても、従来と同じ時間で切断対象になることの確認
+// potr-req: id=POTR-TRACE-FUNC-058; uuid=04acb995-fe4b-4be0-9b9d-afc181294cff
+TEST_F(potrFlowControlN1SlowPeerTest, request_including_capacity_accumulates_and_disconnects)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrFlowControlN1SlowPeerTest.SetUp]
+    potr_internal_peer_context *p1 = add_peer(0, 10U);
+    add_peer(1, 20U);
+    std::vector<potr_peer_id> slow_peers;
+    std::vector<cplat_timespan> slow_accum;
+    potr_internal_optional_monotonic_time next_check = potr_internal_optional_monotonic_time_none();
+    request_with_reasons(p1, kCapacity | kTrace);
+    potr_internal_flow_control_peer_mark_blocking(&ctx, 10U, now);
+    // [状態] - 接続中 2 ピアのうちピア 10 が、容量と通信記録の両方を理由に止まり、時刻 1000 で妨げを記録する。
+    // Pre-Assert
+    // Act
+    now = flow_test_monotonic_from_ms(1199U);
+    size_t count_before = collect_slow(slow_peers, slow_accum, &next_check);
+    now = flow_test_monotonic_from_ms(1200U);
+    size_t count_at_grace = collect_slow(slow_peers, slow_accum, &next_check);
+    // [手順] - 猶予時間 200 [ms] の直前と、ちょうどの時刻に収集を呼ぶ。
+    // Assert
+    EXPECT_EQ(0U, count_before);   // [確認_正常系] - 猶予時間未満では切断対象が 0 件であること。
+    ASSERT_EQ(1U, count_at_grace); // [確認_正常系] - 猶予時間に達した時点で切断対象が 1 件になること。
+    EXPECT_EQ(10U, slow_peers[0]); // [確認_正常系] - 切断対象がピア 10 であること。
 }
 // [サブ手順参照 名前=potrFlowControlN1SlowPeerTest.TearDown]

@@ -111,7 +111,8 @@ static_assert(POTR_MAX_PAYLOAD <= UINT16_MAX && POTR_MAX_WINDOW_SIZE <= UINT16_M
 static_assert(POTR_PAYLOAD_ELEM_HDR_SIZE == 6U, "porter: payload element header must be 6 bytes");
 
 /* フロー制御パケットのペイロードの形式を確かめる。 */
-static_assert(POTR_FLOW_CONTROL_PAYLOAD_SIZE == 5U, "porter: flow control payload must be 5 bytes");
+static_assert(POTR_FLOW_CONTROL_PAYLOAD_SIZE == 6U && POTR_FLOW_CONTROL_UNLIMITED_PAYLOAD_SIZE == 5U,
+              "porter: flow control payload must be 6 bytes, or 5 bytes without reasons");
 static_assert(POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE == 2U, "porter: monitor list header must be 2 bytes");
 static_assert(POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE == POTR_IDENTITY_SIZE,
               "porter: monitor list entry must hold a session identity");
@@ -175,7 +176,8 @@ int potr_internal_packet_build_nack(potr_packet *packet, const potr_internal_pac
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_packet_build_flow_control(potr_packet *packet, const potr_internal_packet_session_hdr *shdr,
-                                            uint8_t *payload, potr_flow_control_state state, uint32_t send_limit)
+                                            uint8_t *payload, potr_flow_control_state state, uint32_t send_limit,
+                                            uint8_t reasons)
 {
     uint16_t payload_size;
 
@@ -184,35 +186,48 @@ int potr_internal_packet_build_flow_control(potr_packet *packet, const potr_inte
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
-    if (state == POTR_FLOW_CONTROL_STATE_QUERY)
+    if (state == POTR_FLOW_CONTROL_STATE_QUERY || state == POTR_FLOW_CONTROL_STATE_UNLIMITED)
     {
-        if (send_limit != 0U)
+        if (send_limit != 0U || reasons != 0U)
         {
             return POTR_ERR_INVALID_ARGUMENT;
         }
-
-        payload[0] = (uint8_t)state;
-        payload_size = (uint16_t)POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE;
     }
-    else if (state == POTR_FLOW_CONTROL_STATE_SUPPRESS || state == POTR_FLOW_CONTROL_STATE_RESUME ||
-             state == POTR_FLOW_CONTROL_STATE_UNLIMITED)
+    else if (state == POTR_FLOW_CONTROL_STATE_SUPPRESS || state == POTR_FLOW_CONTROL_STATE_RESUME)
     {
-        if (state == POTR_FLOW_CONTROL_STATE_UNLIMITED && send_limit != 0U)
+        if (!flow_control_reasons_valid(state, send_limit, reasons))
         {
             return POTR_ERR_INVALID_ARGUMENT;
         }
-
-        /* 送出上限はネットワーク バイト オーダーで格納する。解析側の flow_control_payload_decode() と対称にする。 */
-        payload[0] = (uint8_t)state;
-        payload[1] = (uint8_t)(send_limit >> 24);
-        payload[2] = (uint8_t)(send_limit >> 16);
-        payload[3] = (uint8_t)(send_limit >> 8);
-        payload[4] = (uint8_t)send_limit;
-        payload_size = (uint16_t)POTR_FLOW_CONTROL_PAYLOAD_SIZE;
     }
     else
     {
         return POTR_ERR_INVALID_ARGUMENT;
+    }
+
+    payload[POTR_FLOW_CTRL_OFF_STATE] = (uint8_t)state;
+
+    if (state == POTR_FLOW_CONTROL_STATE_QUERY)
+    {
+        payload_size = (uint16_t)POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE;
+    }
+    else
+    {
+        /* 送出上限はネットワーク バイト オーダーで格納する。解析側の flow_control_payload_decode() と対称にする。 */
+        payload[POTR_FLOW_CTRL_OFF_LIMIT] = (uint8_t)(send_limit >> 24);
+        payload[POTR_FLOW_CTRL_OFF_LIMIT + 1U] = (uint8_t)(send_limit >> 16);
+        payload[POTR_FLOW_CTRL_OFF_LIMIT + 2U] = (uint8_t)(send_limit >> 8);
+        payload[POTR_FLOW_CTRL_OFF_LIMIT + 3U] = (uint8_t)send_limit;
+
+        if (state == POTR_FLOW_CONTROL_STATE_UNLIMITED)
+        {
+            payload_size = (uint16_t)POTR_FLOW_CONTROL_UNLIMITED_PAYLOAD_SIZE;
+        }
+        else
+        {
+            payload[POTR_FLOW_CTRL_OFF_REASONS] = reasons;
+            payload_size = (uint16_t)POTR_FLOW_CONTROL_PAYLOAD_SIZE;
+        }
     }
 
     memset(packet, 0, POTR_PACKET_HEADER_SIZE);

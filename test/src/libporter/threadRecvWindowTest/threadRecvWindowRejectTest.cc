@@ -729,23 +729,26 @@ TEST_F(threadRecvWindowRejectTest, drained_data_packets_report_next_seq_to_flow_
 // [サブ手順参照 名前=threadRecvWindowRejectTest.TearDown]
 
 // 新しいセッションを採用した場合に、その相手から受けていた抑制の要求と送出上限を取り消すことの確認
-// [サブ手順参照 名前=threadRecvWindowRejectTest.SetUp]
+// potr-req: id=POTR-TRACE-FUNC-061; uuid=4407788d-17e5-46ef-a665-e0c329509b3a
 TEST_F(threadRecvWindowRejectTest, new_session_adoption_clears_flow_control_state)
 {
     // Arrange
+    // [サブ手順参照 名前=threadRecvWindowRejectTest.SetUp]
     const PackedDataFixture same_session = makePackedDataPacket(100U, 42U, 1000, 500, "same");
     const PackedDataFixture new_session = makePackedDataPacket(200U, 43U, 1000, 500, "new");
     // [状態確認] - potr_internal_atomic_optional_monotonic_time_store() の戻り値が CPLAT_OK であること。
     ASSERT_EQ(CPLAT_OK, potr_internal_atomic_optional_monotonic_time_store(
                             &ctx.flow_request_expire_at,
                             potr_internal_optional_monotonic_time_some(cplat_monotonic_time{9, 999000000})));
+    cplat_atomic_store_i32(&ctx.flow_request_reasons, POTR_FLOW_CONTROL_REASON_TRACE, CPLAT_MEMORY_ORDER_RELEASE);
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD | 5U, CPLAT_MEMORY_ORDER_RELEASE);
-    // [状態] - 相手から抑制の要求 (期限 9.999 秒) と送出上限 5 を受けている状態にする。
+    // [状態] - 相手から抑制の要求 (期限 9.999 秒、理由は通信記録) と送出上限 5 を受けている状態にする。
     // Pre-Assert
     // Act
     const int adopted_same = thread_recv_session_adopt(&slot, &same_session.packet);
     // [手順] - 同じセッション (識別子 42) のパケットで呼び出す。
     uint64_t limit_after_same = cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
+    int32_t reasons_after_same = cplat_atomic_load_i32(&ctx.flow_request_reasons, CPLAT_MEMORY_ORDER_ACQUIRE);
     const int adopted_new = thread_recv_session_adopt(&slot, &new_session.packet);
     // [手順] - 開始時刻が同じで識別子が大きい新しいセッション (識別子 43) のパケットで呼び出す。
     potr_internal_optional_monotonic_time expire_at_after_new{};
@@ -756,11 +759,15 @@ TEST_F(threadRecvWindowRejectTest, new_session_adoption_clears_flow_control_stat
     EXPECT_EQ(1, adopted_same); // [確認_正常系] - 同じセッションを受理すること。
     // [確認_正常系] - 同じセッションでは送出上限を保つこと。
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 5U, limit_after_same);
+    // [確認_正常系] - 同じセッションでは要求の理由の組を保つこと。
+    EXPECT_EQ((int32_t)POTR_FLOW_CONTROL_REASON_TRACE, reasons_after_same);
     EXPECT_EQ(1, adopted_new); // [確認_正常系] - 新しいセッションを採用すること。
     // [確認_正常系] - 新しいセッションの採用で送出上限を取り消すこと。
     EXPECT_EQ(0U, cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE));
     // [確認_正常系] - 新しいセッションの採用で抑制の要求を取り消すこと。
     EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(&expire_at_after_new));
+    // [確認_正常系] - 新しいセッションの採用で、要求の理由の組も 0 へ戻すこと。
+    EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.flow_request_reasons, CPLAT_MEMORY_ORDER_ACQUIRE));
 }
 // [サブ手順参照 名前=threadRecvWindowRejectTest.TearDown]
 

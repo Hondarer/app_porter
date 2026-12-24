@@ -74,11 +74,16 @@ static int receiver_limits_payload(const potr_context *ctx, const potr_internal_
                                    cplat_monotonic_time now);
 static int is_monitoring_sender(const potr_context *ctx);
 static uint32_t read_send_next_seq(const potr_context *ctx);
+static int receiver_refresh_request(potr_internal_receiver *receiver, cplat_monotonic_time now);
+static potr_internal_flow_stall_kind receiver_stall_kind(const potr_internal_receiver *receiver,
+                                                         cplat_monotonic_time now, int limit_reached);
 static int receiver_counted_active(const potr_internal_receiver *receiver, cplat_monotonic_time now);
 static int is_monitor_candidate(const potr_internal_receiver *receiver, cplat_monotonic_time now);
 static int receiver_monitor_precedes(const potr_internal_receiver *a, size_t a_index, const potr_internal_receiver *b,
                                      size_t b_index);
 static void monitor_select_locked(potr_context *ctx, cplat_monotonic_time now);
+static potr_internal_flow_stall_kind excluded_receiver_stall_kind(const potr_internal_receiver *receiver,
+                                                                  cplat_monotonic_time now, uint32_t next_seq);
 static potr_internal_send_limit_state monitoring_judge_receiver_limit(const potr_context *ctx,
                                                                       potr_internal_receiver *receiver,
                                                                       cplat_monotonic_time now, uint32_t next_seq,
@@ -195,6 +200,7 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
     uint32_t next_seq = 0U;
     potr_flow_control_state flow_state = POTR_FLOW_CONTROL_STATE_RESUME; /* フロー制御パケットの場合だけ参照する。 */
     uint32_t flow_send_limit = 0U;
+    uint8_t flow_reasons = 0U;
     uint32_t observed_limit;
     uint16_t previous_limit;
     size_t count = 0U;
@@ -220,7 +226,7 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
     }
 
     /* ペイロードの形式が不正なフロー制御パケットと、受信側向けの問い合わせは破棄する。 */
-    if (flow && (flow_control_payload_decode(packet, &flow_state, &flow_send_limit) != POTR_OK ||
+    if (flow && (flow_control_payload_decode(packet, &flow_state, &flow_send_limit, &flow_reasons) != POTR_OK ||
                  flow_state == POTR_FLOW_CONTROL_STATE_QUERY))
     {
         return POTR_ERR_PROTOCOL;
@@ -345,7 +351,7 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
     {
         int handle_was_no_peer = 0;
         int handle_was_unnotified = 0;
-        int report_applied_limit = 0;
+        int limit_applied = 0; /* 受信報告またはフロー制御パケットで、送出上限の状態を設定した場合は 1 */
         uint32_t handle_base_seq = 0U;
 
         receiver->flow_last_packet_at = now;
@@ -467,7 +473,7 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
                     receiver->flow_limit_received_at = now;
                     potr_internal_optional_monotonic_time_clear(&receiver->flow_limit_stalled_at);
                     cplat_atomic_store_i32(&ctx->flow_request_pending, 1, CPLAT_MEMORY_ORDER_RELEASE);
-                    report_applied_limit = 1;
+                    limit_applied = 1;
                 }
                 else if (recv_state == POTR_FLOW_SEND_LIMIT_HELD)
                 {
@@ -488,13 +494,18 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
 
             if (flow_state == POTR_FLOW_CONTROL_STATE_UNLIMITED)
             {
-                potr_internal_optional_monotonic_time_clear(&receiver->flow_request_expires_at);
+                /* 上限なしは送出上限だけに作用する。有効な抑制の要求は取り消さない。 */
                 receiver->flow_send_limit = monitoring ? 0U : POTR_FLOW_SEND_LIMIT_UNLIMITED;
                 potr_internal_optional_monotonic_time_clear(&receiver->flow_limit_stalled_at);
                 receiver->flow_limit_received_at = now;
+                limit_applied = 1;
             }
             else
             {
+                /* 要求の期限と理由は、必ず一組で変える。解除では、どちらも要求なしへ戻す。 */
+                potr_internal_optional_monotonic_time_clear(&receiver->flow_request_expires_at);
+                receiver->flow_request_reasons = 0U;
+
                 if (flow_state == POTR_FLOW_CONTROL_STATE_SUPPRESS)
                 {
                     cplat_monotonic_time expires_at;
@@ -502,22 +513,16 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
                     if (monotonic_add(now, ctx->flow_control_config.request_lifetime, &expires_at) == CPLAT_OK)
                     {
                         potr_internal_optional_monotonic_time_set(&receiver->flow_request_expires_at, expires_at);
+                        receiver->flow_request_reasons = flow_reasons;
                     }
-                    else
-                    {
-                        potr_internal_optional_monotonic_time_clear(&receiver->flow_request_expires_at);
-                    }
-                }
-                else
-                {
-                    potr_internal_optional_monotonic_time_clear(&receiver->flow_request_expires_at);
                 }
 
                 /*
-                 * 送出上限は、状態の値によらず上書きする。通番で表すため、重複して届いても判定は変わらない。
+                 * 送出上限は、抑制の要求と解除のどちらでも上書きする。通番で表すため、重複して届いても判定は変わらない。
+                 * 送出上限を運ばない印が立っている場合は、保持している送出上限を変えない。
                  * multicast と broadcast では、監視対象の受信者の送出上限だけを保持する。
                  */
-                if (!monitoring || was_monitored)
+                if ((flow_reasons & POTR_FLOW_CONTROL_REASON_NO_SEND_LIMIT) == 0U && (!monitoring || was_monitored))
                 {
                     uint64_t old_state = receiver->flow_send_limit & POTR_FLOW_SEND_LIMIT_STATE_MASK;
 
@@ -529,13 +534,15 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
 
                     receiver->flow_send_limit = POTR_FLOW_SEND_LIMIT_HELD | (uint64_t)flow_send_limit;
                     receiver->flow_limit_received_at = now;
+                    limit_applied = 1;
                 }
 
                 /*
                  * 監視対象でない受信者 (除外中を除く) から抑制の要求を受けた場合は、受信報告を待たずに候補にするため、
                  * 余裕を 0 として記録する。次の受信報告で上書きする。
+                 * 理由が通信記録だけの要求は、受信が追い付いていないことを意味しない。余裕を記録せず、選び直しもしない。
                  */
-                if (monitoring)
+                if (monitoring && !flow_request_is_trace_only(flow_reasons))
                 {
                     if (!receiver->flow_excluded && !was_monitored && flow_state == POTR_FLOW_CONTROL_STATE_SUPPRESS)
                     {
@@ -558,7 +565,7 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
             monitor_select_locked(ctx, now);
         }
 
-        if (!monitoring && !flow && !report_applied_limit && ctx->service.type == POTR_TYPE_UNICAST)
+        if (!monitoring && !limit_applied && ctx->service.type == POTR_TYPE_UNICAST)
         {
             uint64_t recv_state = receiver->flow_send_limit & POTR_FLOW_SEND_LIMIT_STATE_MASK;
 
@@ -637,7 +644,7 @@ int potr_internal_receiver_flow_suppressed(potr_context *ctx, cplat_monotonic_ti
         cplat_monotonic_time limit_until = {0, 0};
         uint32_t allowance = 0U;
         int request_order = 0;
-        int valid = optional_monotonic_is_after(receiver->flow_request_expires_at, now);
+        int valid = receiver_refresh_request(receiver, now);
         potr_internal_send_limit_state limit_state;
         int stopping;
         potr_internal_optional_monotonic_time activity_at =
@@ -889,6 +896,35 @@ static uint32_t read_send_next_seq(const potr_context *ctx)
 }
 
 /*
+ * 期限が経過した抑制の要求を、要求なし (期限は未設定、理由は 0) へ戻す。
+ * 有効な要求がある場合は 1、ない場合は 0 を返す。callback_mutex を保持して呼ぶ。
+ */
+static int receiver_refresh_request(potr_internal_receiver *receiver, cplat_monotonic_time now)
+{
+    if (optional_monotonic_is_after(receiver->flow_request_expires_at, now))
+    {
+        return 1;
+    }
+
+    potr_internal_optional_monotonic_time_clear(&receiver->flow_request_expires_at);
+    receiver->flow_request_reasons = 0U;
+
+    return 0;
+}
+
+/*
+ * 受信者の現在の状態を、積算の判定で使う区分へ分ける。limit_reached には、送出上限に達しているかを渡す。
+ * callback_mutex を保持して呼ぶ。
+ */
+static potr_internal_flow_stall_kind receiver_stall_kind(const potr_internal_receiver *receiver,
+                                                         cplat_monotonic_time now, int limit_reached)
+{
+    int request_valid = optional_monotonic_is_after(receiver->flow_request_expires_at, now);
+
+    return flow_stall_classify(request_valid || limit_reached, request_valid, receiver->flow_request_reasons);
+}
+
+/*
  * フロー制御の判定で活動中として数える受信者かどうかを返す。受信報告によって活動中と判定している受信者と、
  * 有効な抑制の要求を送ってきている受信者である。callback_mutex を保持して呼ぶ。
  */
@@ -1098,6 +1134,23 @@ static void monitor_select_locked(potr_context *ctx, cplat_monotonic_time now)
 }
 
 /*
+ * 除外している受信者の現在の状態を、積算の判定で使う区分へ分ける。活動中でない場合は、止める状態として扱わない。
+ * 送出上限は、受信報告に載った値で判定する。callback_mutex を保持して呼ぶ。
+ */
+static potr_internal_flow_stall_kind excluded_receiver_stall_kind(const potr_internal_receiver *receiver,
+                                                                  cplat_monotonic_time now, uint32_t next_seq)
+{
+    if (!receiver->active)
+    {
+        return POTR_FLOW_STALL_NONE;
+    }
+
+    return receiver_stall_kind(receiver, now,
+                               receiver->flow_report_limit_known &&
+                                   (int32_t)(receiver->flow_report_send_limit - next_seq) <= 0);
+}
+
+/*
  * multicast と broadcast の受信者 1 件について、保持中の送出上限を判定し、期限切れなら破棄する。
  * 同じ (now, next_seq) に対してべき等である。callback_mutex を保持して呼ぶ。
  */
@@ -1199,34 +1252,33 @@ static int monitoring_flow_suppressed_locked(potr_context *ctx, cplat_monotonic_
     for (receiver = ctx->receivers; receiver != NULL; receiver = receiver->next)
     {
         cplat_monotonic_time limit_until = {0, 0};
-        int stopping;
-        int request_valid = optional_monotonic_is_after(receiver->flow_request_expires_at, now);
+        potr_internal_flow_stall_kind stall;
+
+        /* 期限が経過した要求をここで取り消す。以後の走査は期限だけで判定するため、結果は使わない。 */
+        (void)receiver_refresh_request(receiver, now);
 
         if (receiver->active)
         {
             active_count++;
         }
 
-        if (receiver->flow_last_stopping)
+        if (receiver->flow_last_stall == POTR_FLOW_STALL_COUNTED)
         {
             previous_stopping_count++;
         }
 
         if (receiver->flow_excluded)
         {
-            stopping =
-                receiver->active && (request_valid || (receiver->flow_report_limit_known &&
-                                                       (int32_t)(receiver->flow_report_send_limit - next_seq) <= 0));
+            stall = excluded_receiver_stall_kind(receiver, now, next_seq);
         }
         else
         {
-            potr_internal_send_limit_state limit_state =
-                monitoring_judge_receiver_limit(ctx, receiver, now, next_seq, &limit_until);
-
-            stopping = request_valid || limit_state == POTR_SEND_LIMIT_REACHED;
+            stall = receiver_stall_kind(receiver, now,
+                                        monitoring_judge_receiver_limit(ctx, receiver, now, next_seq, &limit_until) ==
+                                            POTR_SEND_LIMIT_REACHED);
         }
 
-        if (stopping)
+        if (stall == POTR_FLOW_STALL_COUNTED)
         {
             current_stopping_count++;
         }
@@ -1298,11 +1350,13 @@ static int monitoring_flow_suppressed_locked(potr_context *ctx, cplat_monotonic_
             continue;
         }
 
-        if (!previous_all_slow)
+        /* 通信記録だけを理由とする要求で止まっていた区間は、加算も減算もしない。 */
+        if (!previous_all_slow && receiver->flow_last_stall != POTR_FLOW_STALL_HELD)
         {
-            receiver->flow_stall_accum = flow_stall_accum_update(receiver->flow_stall_accum, elapsed,
-                                                                 prev_stalled && receiver->flow_last_stopping,
-                                                                 &receiver->flow_stall_accum_decay_remainder);
+            receiver->flow_stall_accum =
+                flow_stall_accum_update(receiver->flow_stall_accum, elapsed,
+                                        prev_stalled && receiver->flow_last_stall == POTR_FLOW_STALL_COUNTED,
+                                        &receiver->flow_stall_accum_decay_remainder);
         }
     }
 
@@ -1321,8 +1375,6 @@ static int monitoring_flow_suppressed_locked(potr_context *ctx, cplat_monotonic_
         for (receiver = ctx->receivers; receiver != NULL; receiver = receiver->next)
         {
             cplat_monotonic_time limit_until = {0, 0};
-            potr_internal_send_limit_state limit_state;
-            int stopping;
 
             if (receiver->flow_excluded ||
                 cplat_timespan_compare(&receiver->flow_stall_accum, &grace, &grace_compare) != CPLAT_OK ||
@@ -1331,10 +1383,10 @@ static int monitoring_flow_suppressed_locked(potr_context *ctx, cplat_monotonic_
                 continue;
             }
 
-            limit_state = monitoring_judge_receiver_limit(ctx, receiver, now, next_seq, &limit_until);
-            stopping = optional_monotonic_is_after(receiver->flow_request_expires_at, now) ||
-                       limit_state == POTR_SEND_LIMIT_REACHED;
-            if (!stopping)
+            /* 止める状態でない受信者と、通信記録だけを理由とする要求で止まっている受信者は、除外しない。 */
+            if (receiver_stall_kind(receiver, now,
+                                    monitoring_judge_receiver_limit(ctx, receiver, now, next_seq, &limit_until) ==
+                                        POTR_SEND_LIMIT_REACHED) != POTR_FLOW_STALL_COUNTED)
             {
                 continue;
             }
@@ -1397,10 +1449,7 @@ static int monitoring_flow_suppressed_locked(potr_context *ctx, cplat_monotonic_
 
         if (receiver->flow_excluded)
         {
-            receiver->flow_last_stopping =
-                receiver->active &&
-                (optional_monotonic_is_after(receiver->flow_request_expires_at, now) ||
-                 (receiver->flow_report_limit_known && (int32_t)(receiver->flow_report_send_limit - next_seq) <= 0));
+            receiver->flow_last_stall = excluded_receiver_stall_kind(receiver, now, next_seq);
 
             /* 除外中の受信者は、除外を解く条件を判定し続けるため tracked に数える。 */
             tracked_count++;
@@ -1418,7 +1467,7 @@ static int monitoring_flow_suppressed_locked(potr_context *ctx, cplat_monotonic_
         limit_state = monitoring_judge_receiver_limit(ctx, receiver, now, next_seq, &limit_until);
         valid = optional_monotonic_is_after(receiver->flow_request_expires_at, now);
         stopping = valid || limit_state == POTR_SEND_LIMIT_REACHED;
-        receiver->flow_last_stopping = stopping;
+        receiver->flow_last_stall = receiver_stall_kind(receiver, now, limit_state == POTR_SEND_LIMIT_REACHED);
 
         if (limit_state == POTR_SEND_LIMIT_REACHED)
         {
@@ -1446,7 +1495,8 @@ static int monitoring_flow_suppressed_locked(potr_context *ctx, cplat_monotonic_
             }
 
             /* まだ除外できる余地がある場合は、積算が猶予時間に達しうる時刻より後まで待たないようにする。 */
-            if (!current_all_slow && excluded_count < excluded_limit)
+            if (!current_all_slow && excluded_count < excluded_limit &&
+                receiver->flow_last_stall == POTR_FLOW_STALL_COUNTED)
             {
                 cplat_timespan remaining = {0, 0};
                 cplat_monotonic_time exclude_at;

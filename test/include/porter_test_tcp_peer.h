@@ -61,7 +61,7 @@ class porter_test_tcp_peer
     /* 送出上限を使わない受信側として、「上限なし」の通知を経路 path へ書く。通知がない間、送信側は初期の幅で送信を止める。 */
     bool send_unlimited(int path)
     {
-        bytes payload(POTR_FLOW_CONTROL_PAYLOAD_SIZE, 0);
+        bytes payload(POTR_FLOW_CONTROL_UNLIMITED_PAYLOAD_SIZE, 0);
         payload[POTR_FLOW_CTRL_OFF_STATE] = POTR_FLOW_CONTROL_STATE_UNLIMITED;
         return send_frame(path, POTR_FLAG_FLOW_CONTROL, nullptr, payload);
     }

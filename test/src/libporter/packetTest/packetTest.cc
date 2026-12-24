@@ -18,6 +18,7 @@
 #endif /* PLATFORM_ */
 
 #include <string.h>
+#include <vector>
 
 using namespace testing;
 
@@ -305,31 +306,31 @@ TEST_F(packetTest, rejects_protocol_version_two)
     EXPECT_EQ(POTR_ERR_PROTOCOL, version_ret); // [確認_異常系] - 版 2 のパケットを拒否すること。
 }
 
-// フロー制御パケットの構築で、種別、状態と送出上限のペイロード、通番が設定されることの確認
+// フロー制御パケットの構築で、種別、状態、送出上限、理由のペイロード、通番が設定されることの確認
 TEST_F(packetTest, build_flow_control_sets_flag_state_and_send_limit)
 {
     // Arrange
     potr_packet packet;
     potr_internal_packet_session_hdr session = {};
     uint8_t payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE];
-    const uint8_t expected_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {(uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS, 0x12U,
-                                                                      0x34U, 0x56U, 0x78U};
+    const uint8_t expected_payload[6] = {(uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS, 0x12U, 0x34U, 0x56U, 0x78U, 0x03U};
     session.service_id = 42;
     session.session_id = 7U;
     memset(&packet, 0xFF, sizeof(packet));  // [状態] - 出力領域を非ゼロにする。
     memset(payload, 0xEE, sizeof(payload)); // [状態] - ペイロードの格納先を非ゼロにする。
     // Pre-Assert
     // Act
-    int actual_ret = potr_internal_packet_build_flow_control(&packet, &session, payload,
-                                                             POTR_FLOW_CONTROL_STATE_SUPPRESS, 0x12345678U);
-    // [手順] - 状態を「抑制の要求」、送出上限を 0x12345678 として potr_internal_packet_build_flow_control() を呼び出す。
+    int actual_ret = potr_internal_packet_build_flow_control(
+        &packet, &session, payload, POTR_FLOW_CONTROL_STATE_SUPPRESS, 0x12345678U,
+        (uint8_t)(POTR_FLOW_CONTROL_REASON_CAPACITY | POTR_FLOW_CONTROL_REASON_TRACE));
+    // [手順] - 状態を「抑制の要求」、送出上限を 0x12345678、理由を容量と通信記録として potr_internal_packet_build_flow_control() を呼び出す。
     // Assert
     ASSERT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 戻り値が POTR_OK であること。
     // [確認_正常系] - flags が POTR_FLAG_FLOW_CONTROL であること。
     EXPECT_EQ(htons(POTR_FLAG_FLOW_CONTROL), packet.flags);
-    EXPECT_EQ(htons(5U), packet.payload_size); // [確認_正常系] - ペイロード長が 5 バイトであること。
+    EXPECT_EQ(htons(6U), packet.payload_size); // [確認_正常系] - ペイロード長が 6 バイトであること。
     EXPECT_EQ(payload, packet.payload);       // [確認_正常系] - ペイロードが格納先を指すこと。
-    // [確認_正常系] - ペイロードが状態 1 バイトと、ネットワーク バイト オーダーの送出上限 4 バイトであること。
+    // [確認_正常系] - ペイロードが、状態 1 バイト、ネットワーク バイト オーダーの送出上限 4 バイト、理由 1 バイトの順であること。
     EXPECT_EQ(0, memcmp(expected_payload, payload, sizeof(payload)));
     EXPECT_EQ(0U, packet.seq_num); // [確認_正常系] - seq_num が 0 であること。
     EXPECT_EQ(0U, packet.ack_num); // [確認_正常系] - ack_num が 0 であること。
@@ -348,13 +349,13 @@ TEST_F(packetTest, build_flow_control_rejects_undefined_state)
     // Pre-Assert
     // Act
     int undefined_zero_ret = potr_internal_packet_build_flow_control(&packet, &session, payload,
-                                                                     static_cast<potr_flow_control_state>(0), 0U);
+                                                                     static_cast<potr_flow_control_state>(0), 0U, 0U);
     int undefined_three_ret = potr_internal_packet_build_flow_control(&packet, &session, payload,
-                                                                      static_cast<potr_flow_control_state>(3), 0U);
+                                                                      static_cast<potr_flow_control_state>(3), 0U, 0U);
     int null_ret =
-        potr_internal_packet_build_flow_control(&packet, &session, nullptr, POTR_FLOW_CONTROL_STATE_RESUME, 0U);
+        potr_internal_packet_build_flow_control(&packet, &session, nullptr, POTR_FLOW_CONTROL_STATE_RESUME, 0U, 0U);
     int resume_ret = potr_internal_packet_build_flow_control(&packet, &session, payload, POTR_FLOW_CONTROL_STATE_RESUME,
-                                                             0xFFFFFFFFU);
+                                                             0xFFFFFFFFU, 0U);
     // [手順] - 状態が 0、3、格納先が NULL、「解除」(送出上限 0xFFFFFFFF) の場合でそれぞれ構築する。
     // Assert
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, undefined_zero_ret); // [確認_異常系] - 状態 0 を拒否すること。
@@ -366,7 +367,7 @@ TEST_F(packetTest, build_flow_control_rejects_undefined_state)
     EXPECT_EQ(0xFFU, payload[4]); // [確認_正常系] - 送出上限の最下位バイトが格納されること。
 }
 
-// 開封済みのフロー制御パケットから状態と送出上限を取り出し、構築と往復で一致することの確認
+// 開封済みのフロー制御パケットから状態、送出上限、理由を取り出し、構築と往復で一致することの確認
 TEST_F(packetTest, flow_control_payload_decode_round_trip)
 {
     // Arrange
@@ -376,60 +377,178 @@ TEST_F(packetTest, flow_control_payload_decode_round_trip)
     uint8_t payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE];
     potr_flow_control_state state = {};
     uint32_t send_limit = 0U;
-    // [状態] - 状態「解除」、送出上限 0xFFFFFFFE (通番の循環の直前) でパケットを構築する。
+    uint8_t reasons = 0xFFU;
+    // [状態] - 状態「解除」、送出上限 0xFFFFFFFE (通番の循環の直前)、理由 0 でパケットを構築する。
     // [状態確認] - 構築の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_build_flow_control(&built, &session, payload,
-                                                               POTR_FLOW_CONTROL_STATE_RESUME, 0xFFFFFFFEU));
+                                                               POTR_FLOW_CONTROL_STATE_RESUME, 0xFFFFFFFEU, 0U));
     memset(&received, 0, sizeof(received));
     received.payload = built.payload;
     // [状態] - 開封後と同じく、ペイロード長をホスト バイト オーダーにする。
     received.payload_size = ntohs(built.payload_size);
     // Pre-Assert
     // Act
-    int actual_ret = flow_control_payload_decode(&received, &state, &send_limit); // [手順] - 状態と送出上限を取り出す。
+    // [手順] - 状態、送出上限、理由を取り出す。
+    int actual_ret = flow_control_payload_decode(&received, &state, &send_limit, &reasons);
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret);                   // [確認_正常系] - 戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_FLOW_CONTROL_STATE_RESUME, state); // [確認_正常系] - 状態が「解除」であること。
     EXPECT_EQ(0xFFFFFFFEU, send_limit);               // [確認_正常系] - 送出上限が構築した値と一致すること。
+    EXPECT_EQ(0U, reasons);                           // [確認_正常系] - 理由が 0 であること。
 }
 
-// 長さが 5 バイトでないペイロード、不正な状態、0 でない通番、NULL のペイロードを破棄することの確認
+// 長さが 6 バイトでない抑制の要求、不正な状態、0 でない通番、NULL のペイロードを破棄することの確認
 TEST_F(packetTest, flow_control_payload_decode_rejects_malformed)
 {
     // Arrange
-    const uint8_t valid[6] = {(uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS, 0U, 0U, 0U, 1U, 0U};
-    const uint8_t state_zero[5] = {0U, 0U, 0U, 0U, 1U};
-    const uint8_t state_three[5] = {3U, 0U, 0U, 0U, 1U};
-    potr_packet cases[7];
-    int actual_rets[7] = {};
+    const uint8_t valid[7] = {(uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS,  0U, 0U, 0U, 1U,
+                              (uint8_t)POTR_FLOW_CONTROL_REASON_CAPACITY, 0U};
+    const uint8_t state_zero[6] = {0U, 0U, 0U, 0U, 1U, (uint8_t)POTR_FLOW_CONTROL_REASON_CAPACITY};
+    const uint8_t state_three[6] = {3U, 0U, 0U, 0U, 1U, (uint8_t)POTR_FLOW_CONTROL_REASON_CAPACITY};
+    potr_packet cases[8];
+    int actual_rets[8] = {};
     potr_flow_control_state state = {};
     uint32_t send_limit = 0U;
-    for (size_t i = 0; i < 7; i++)
+    uint8_t reasons = 0U;
+    for (size_t i = 0; i < 8; i++)
     {
         memset(&cases[i], 0, sizeof(cases[i]));
         cases[i].payload = valid;
-        cases[i].payload_size = 5U;
+        cases[i].payload_size = 6U;
     }
-    cases[0].payload_size = 1U;     // 版 3 の以前の長さ (1 バイト)
-    cases[1].payload_size = 6U;     // 長すぎる
+    cases[0].payload_size = 1U;     // 状態だけ
+    cases[1].payload_size = 7U;     // 長すぎる
     cases[2].payload = state_zero;  // 状態が 0
     cases[3].payload = state_three; // 状態が 3
     cases[4].seq_num = 1U;          // seq_num が 0 でない
     cases[5].ack_num = 1U;          // ack_num が 0 でない
     cases[6].payload = nullptr;     // ペイロードが NULL
-    // [状態] - 7 種類の不正なパケットを用意する (ループ 7 回)。
+    cases[7].payload_size = 5U;     // 版 5 の形式 (理由の 1 バイトがない)
+    // [状態] - 8 種類の不正なパケットを用意する (ループ 8 回)。
     // Pre-Assert
     // Act
-    for (size_t i = 0; i < 7; i++)
+    for (size_t i = 0; i < 8; i++)
     {
-        actual_rets[i] = flow_control_payload_decode(&cases[i], &state, &send_limit);
+        actual_rets[i] = flow_control_payload_decode(&cases[i], &state, &send_limit, &reasons);
     }
-    // [手順] - 7 種類のパケットで状態と送出上限を取り出し、戻り値を記録する。
+    // [手順] - 8 種類のパケットで状態、送出上限、理由を取り出し、戻り値を記録する。
     // Assert
-    for (size_t i = 0; i < 7; i++)
+    for (size_t i = 0; i < 8; i++)
     {
-        // [確認_異常系] - 戻り値が POTR_ERR_PROTOCOL であること。(確認 7 回)
+        // [確認_異常系] - 戻り値が POTR_ERR_PROTOCOL であること。(確認 8 回)
         EXPECT_EQ(POTR_ERR_PROTOCOL, actual_rets[i]);
+    }
+}
+
+// 抑制の要求と解除のそれぞれで、理由の 1 バイトの 256 通りのうち、意味を持つ組み合わせだけを組み立て、取り出すことの確認
+// potr-req: id=POTR-TRACE-FUNC-053; uuid=14f3f632-2d03-4a88-be1e-d2765e089c92
+TEST_F(packetTest, flow_control_reasons_accept_only_meaningful_combinations)
+{
+    // Arrange
+    potr_internal_packet_session_hdr session = {};
+    const potr_flow_control_state states[2] = {POTR_FLOW_CONTROL_STATE_SUPPRESS, POTR_FLOW_CONTROL_STATE_RESUME};
+    const uint32_t limits[2] = {0U, 1U};
+    std::vector<uint32_t> accepted_build;
+    std::vector<uint32_t> accepted_decode;
+    // 受理する組み合わせ。値は「状態 × 0x1000 + 送出上限 × 0x100 + 理由」とする。
+    const std::vector<uint32_t> expected = {
+        0x1001U, 0x1002U, 0x1003U, 0x1082U, // 抑制の要求、送出上限の欄が 0
+        0x1101U, 0x1102U, 0x1103U,          // 抑制の要求、送出上限の欄が 1
+        0x2000U, 0x2080U,                   // 解除、送出上限の欄が 0
+        0x2100U,                            // 解除、送出上限の欄が 1
+    };
+    // [状態] - 状態 2 通り、送出上限の欄 2 通り、理由 256 通りの、1024 通りの組み合わせを用意する。
+    // Pre-Assert
+    // Act
+    for (const potr_flow_control_state state : states)
+    {
+        for (const uint32_t limit : limits)
+        {
+            for (uint32_t reasons = 0U; reasons <= 0xFFU; reasons++)
+            {
+                const uint32_t key = (static_cast<uint32_t>(state) * 0x1000U) + (limit * 0x100U) + reasons;
+                uint8_t payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {};
+                uint8_t received_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {
+                    static_cast<uint8_t>(state),  0U, 0U, 0U, static_cast<uint8_t>(limit),
+                    static_cast<uint8_t>(reasons)};
+                potr_packet built = {};
+                potr_packet received = {};
+                potr_flow_control_state decoded_state = {};
+                uint32_t decoded_limit = 0xFFFFFFFFU;
+                uint8_t decoded_reasons = 0U;
+                if (potr_internal_packet_build_flow_control(&built, &session, payload, state, limit,
+                                                            static_cast<uint8_t>(reasons)) == POTR_OK)
+                {
+                    accepted_build.push_back(key);
+                }
+                received.payload = received_payload;
+                received.payload_size = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
+                if (flow_control_payload_decode(&received, &decoded_state, &decoded_limit, &decoded_reasons) ==
+                        POTR_OK &&
+                    decoded_state == state && decoded_limit == limit && decoded_reasons == reasons)
+                {
+                    accepted_decode.push_back(key);
+                }
+            }
+        }
+    }
+    // [手順] - 組み合わせごとに、組み立てと取り出しを行い、成功した組み合わせを記録する (ループ 1024 回)。
+    // Assert
+    EXPECT_EQ(expected, accepted_build); // [確認_正常系] - 組み立てに成功するのが、意味を持つ 10 通りだけであること。
+    // [確認_正常系] - 取り出しに成功するのが同じ 10 通りだけで、取り出した値が元の値と一致すること。
+    EXPECT_EQ(expected, accepted_decode);
+}
+
+// フロー制御パケットの形式の検査が、5 種の状態の正しい形式を受理し、理由、長さ、状態の不正を拒否することの確認
+TEST_F(packetTest, flow_control_is_well_formed_covers_every_state)
+{
+    // Arrange
+    const uint8_t suppress[6] = {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_SUPPRESS), 0U, 0U, 0U, 1U,
+                                 static_cast<uint8_t>(POTR_FLOW_CONTROL_REASON_CAPACITY)};
+    const uint8_t no_reason[6] = {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_SUPPRESS), 0U, 0U, 0U, 1U, 0U};
+    const uint8_t resume[6] = {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_RESUME), 0U, 0U, 0U, 1U, 0U};
+    const uint8_t query[1] = {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_QUERY)};
+    const uint8_t unlimited[5] = {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_UNLIMITED), 0U, 0U, 0U, 0U};
+    const uint8_t undefined[6] = {6U, 0U, 0U, 0U, 1U, 0U};
+    uint8_t monitor[POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE + POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE] = {
+        static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_MONITOR), 1U};
+    struct Case
+    {
+        const uint8_t *payload;
+        size_t size;
+        int expected;
+        int padding; // 構造体の末尾を 8 バイト境界にそろえるためのパディング
+    };
+    const Case cases[] = {
+        {suppress, sizeof(suppress), 1, 0},    // 抑制の要求
+        {resume, sizeof(resume), 1, 0},        // 解除
+        {monitor, sizeof(monitor), 1, 0},      // 監視対象の一覧
+        {query, sizeof(query), 1, 0},          // 問い合わせ
+        {unlimited, sizeof(unlimited), 1, 0},  // 上限なし
+        {no_reason, sizeof(no_reason), 0, 0},  // 理由のない要求
+        {suppress, 5U, 0, 0},                  // 理由の 1 バイトがない要求
+        {monitor, sizeof(monitor) - 1U, 0, 0}, // 長さが台数に合わない監視対象の一覧
+        {undefined, sizeof(undefined), 0, 0},  // 定義していない状態
+        {nullptr, 0U, 0, 0},                   // ペイロードがない
+    };
+    const size_t case_count = sizeof(cases) / sizeof(cases[0]);
+    int actual[sizeof(cases) / sizeof(cases[0])] = {};
+    // [状態] - 正しい形式の 5 種類と、不正な形式の 5 種類のパケットを用意する。
+    // Pre-Assert
+    // Act
+    for (size_t i = 0U; i < case_count; i++)
+    {
+        potr_packet packet = {};
+        packet.payload = cases[i].payload;
+        packet.payload_size = static_cast<uint16_t>(cases[i].size);
+        actual[i] = flow_control_is_well_formed(&packet);
+    }
+    // [手順] - 10 種類のパケットの形式を検査する (ループ 10 回)。
+    // Assert
+    for (size_t i = 0U; i < case_count; i++)
+    {
+        SCOPED_TRACE(i);
+        EXPECT_EQ(cases[i].expected, actual[i]); // [確認_正常系] - 条件ごとの期待値と一致すること。(確認 10 回)
     }
 }
 
@@ -675,9 +794,12 @@ TEST_F(packetTest, flow_control_query_build_and_decode)
     potr_packet received;
     potr_internal_packet_session_hdr session = {};
     uint8_t payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE];
-    uint8_t bad_len_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {(uint8_t)POTR_FLOW_CONTROL_STATE_QUERY, 0U, 0U, 0U, 0U};
+    uint8_t bad_len_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {
+        (uint8_t)POTR_FLOW_CONTROL_STATE_QUERY, 0U, 0U, 0U, 0U, 0U};
     potr_flow_control_state state = {};
     uint32_t send_limit = 99U;
+    uint8_t reasons = 0xFFU;
+    uint8_t bad_reasons = 0U;
     potr_flow_control_state bad_state = {};
     uint32_t bad_limit = 0U;
     session.service_id = 42;
@@ -688,21 +810,24 @@ TEST_F(packetTest, flow_control_query_build_and_decode)
     // Pre-Assert
     // Act
     int build_ok =
-        potr_internal_packet_build_flow_control(&built, &session, payload, POTR_FLOW_CONTROL_STATE_QUERY, 0U);
+        potr_internal_packet_build_flow_control(&built, &session, payload, POTR_FLOW_CONTROL_STATE_QUERY, 0U, 0U);
     // [手順] - 状態「問い合わせ」、送出上限 0 で構築する。
     int build_nonzero =
-        potr_internal_packet_build_flow_control(&built, &session, payload, POTR_FLOW_CONTROL_STATE_QUERY, 1U);
+        potr_internal_packet_build_flow_control(&built, &session, payload, POTR_FLOW_CONTROL_STATE_QUERY, 1U, 0U);
     // [手順] - 状態「問い合わせ」、送出上限 1 で構築する。
+    int build_reasons = potr_internal_packet_build_flow_control(
+        &built, &session, payload, POTR_FLOW_CONTROL_STATE_QUERY, 0U, (uint8_t)POTR_FLOW_CONTROL_REASON_CAPACITY);
+    // [手順] - 状態「問い合わせ」に、理由を付けて構築する。
     memset(&received, 0, sizeof(received));
     received.payload = built.payload;
     received.payload_size = ntohs(built.payload_size);
-    int decode_ok = flow_control_payload_decode(&received, &state, &send_limit);
+    int decode_ok = flow_control_payload_decode(&received, &state, &send_limit, &reasons);
     // [手順] - 構築したパケットを解析する。
     potr_packet bad_len = {};
     bad_len.payload = bad_len_payload;
     bad_len.payload_size = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
-    int decode_bad_len = flow_control_payload_decode(&bad_len, &bad_state, &bad_limit);
-    // [手順] - 問い合わせのペイロード長が 5 バイトのパケットを解析する。
+    int decode_bad_len = flow_control_payload_decode(&bad_len, &bad_state, &bad_limit, &bad_reasons);
+    // [手順] - 問い合わせのペイロード長が 6 バイトのパケットを解析する。
     // Assert
     ASSERT_EQ(POTR_OK, build_ok); // [確認_正常系] - 状態「問い合わせ」の構築が POTR_OK であること。
     // [確認_正常系] - flags が POTR_FLAG_FLOW_CONTROL であること。
@@ -712,9 +837,11 @@ TEST_F(packetTest, flow_control_query_build_and_decode)
     EXPECT_EQ((uint8_t)POTR_FLOW_CONTROL_STATE_QUERY, payload[0]);
     // [確認_異常系] - 問い合わせで送出上限が 0 でない構築を拒否すること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, build_nonzero);
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, build_reasons); // [確認_異常系] - 問い合わせで理由を付けた構築を拒否すること。
     EXPECT_EQ(POTR_OK, decode_ok);                   // [確認_正常系] - 解析が POTR_OK であること。
     EXPECT_EQ(POTR_FLOW_CONTROL_STATE_QUERY, state); // [確認_正常系] - 状態が 4 であること。
     EXPECT_EQ(0U, send_limit);                       // [確認_正常系] - 送出上限が 0 であること。
+    EXPECT_EQ(0U, reasons);                          // [確認_正常系] - 理由が 0 であること。
     // [確認_異常系] - ペイロード長が 1 バイトでない問い合わせを拒否すること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, decode_bad_len);
 }
@@ -727,13 +854,14 @@ TEST_F(packetTest, flow_control_unlimited_build_and_decode)
     potr_packet received;
     potr_internal_packet_session_hdr session = {};
     uint8_t payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE];
-    const uint8_t expected_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {(uint8_t)POTR_FLOW_CONTROL_STATE_UNLIMITED, 0U,
-                                                                      0U, 0U, 0U};
-    const uint8_t nonzero_limit_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {(uint8_t)POTR_FLOW_CONTROL_STATE_UNLIMITED,
-                                                                           0U, 0U, 0U, 1U};
-    const uint8_t undefined_six_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {6U, 0U, 0U, 0U, 0U};
+    const uint8_t expected_payload[5] = {(uint8_t)POTR_FLOW_CONTROL_STATE_UNLIMITED, 0U, 0U, 0U, 0U};
+    const uint8_t with_reasons_payload[6] = {(uint8_t)POTR_FLOW_CONTROL_STATE_UNLIMITED, 0U, 0U, 0U, 0U, 0U};
+    const uint8_t nonzero_limit_payload[5] = {(uint8_t)POTR_FLOW_CONTROL_STATE_UNLIMITED, 0U, 0U, 0U, 1U};
+    const uint8_t undefined_six_payload[6] = {6U, 0U, 0U, 0U, 0U, 0U};
     potr_flow_control_state state = {};
     uint32_t send_limit = 99U;
+    uint8_t reasons = 0xFFU;
+    uint8_t bad_reasons = 0U;
     potr_flow_control_state bad_state = {};
     uint32_t bad_limit = 0U;
     session.service_id = 42;
@@ -744,33 +872,38 @@ TEST_F(packetTest, flow_control_unlimited_build_and_decode)
     // Pre-Assert
     // Act
     int build_ok =
-        potr_internal_packet_build_flow_control(&built, &session, payload, POTR_FLOW_CONTROL_STATE_UNLIMITED, 0U);
+        potr_internal_packet_build_flow_control(&built, &session, payload, POTR_FLOW_CONTROL_STATE_UNLIMITED, 0U, 0U);
     // [手順] - 状態「上限なし」、送出上限 0 で構築する。
     int build_nonzero =
-        potr_internal_packet_build_flow_control(&built, &session, payload, POTR_FLOW_CONTROL_STATE_UNLIMITED, 1U);
+        potr_internal_packet_build_flow_control(&built, &session, payload, POTR_FLOW_CONTROL_STATE_UNLIMITED, 1U, 0U);
     // [手順] - 状態「上限なし」、送出上限 1 で構築する。
-    int build_six =
-        potr_internal_packet_build_flow_control(&built, &session, payload, static_cast<potr_flow_control_state>(6), 0U);
+    int build_six = potr_internal_packet_build_flow_control(&built, &session, payload,
+                                                            static_cast<potr_flow_control_state>(6), 0U, 0U);
     // [手順] - 未定義の状態 6 で構築する。
     memset(&received, 0, sizeof(received));
     received.payload = built.payload;
     received.payload_size = ntohs(built.payload_size);
-    int decode_ok = flow_control_payload_decode(&received, &state, &send_limit);
+    int decode_ok = flow_control_payload_decode(&received, &state, &send_limit, &reasons);
     // [手順] - 構築したパケットを解析する。
     potr_packet nonzero_pkt = {};
     nonzero_pkt.payload = nonzero_limit_payload;
-    nonzero_pkt.payload_size = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
-    int decode_nonzero = flow_control_payload_decode(&nonzero_pkt, &bad_state, &bad_limit);
+    nonzero_pkt.payload_size = 5U;
+    int decode_nonzero = flow_control_payload_decode(&nonzero_pkt, &bad_state, &bad_limit, &bad_reasons);
     // [手順] - 送出上限の欄が 0 でない「上限なし」パケットを解析する。
     potr_packet short_pkt = {};
     short_pkt.payload = expected_payload;
     short_pkt.payload_size = 1U;
-    int decode_short = flow_control_payload_decode(&short_pkt, &bad_state, &bad_limit);
+    int decode_short = flow_control_payload_decode(&short_pkt, &bad_state, &bad_limit, &bad_reasons);
     // [手順] - ペイロード長が 1 バイトの「上限なし」パケットを解析する。
+    potr_packet with_reasons_pkt = {};
+    with_reasons_pkt.payload = with_reasons_payload;
+    with_reasons_pkt.payload_size = 6U;
+    int decode_with_reasons = flow_control_payload_decode(&with_reasons_pkt, &bad_state, &bad_limit, &bad_reasons);
+    // [手順] - 理由の 1 バイトを加えた 6 バイトの「上限なし」パケットを解析する。
     potr_packet six_pkt = {};
     six_pkt.payload = undefined_six_payload;
-    six_pkt.payload_size = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
-    int decode_six = flow_control_payload_decode(&six_pkt, &bad_state, &bad_limit);
+    six_pkt.payload_size = 6U;
+    int decode_six = flow_control_payload_decode(&six_pkt, &bad_state, &bad_limit, &bad_reasons);
     // [手順] - 未定義の状態 6 のパケットを解析する。
     // Assert
     ASSERT_EQ(POTR_OK, build_ok); // [確認_正常系] - 状態「上限なし」の構築が POTR_OK であること。
@@ -778,7 +911,7 @@ TEST_F(packetTest, flow_control_unlimited_build_and_decode)
     EXPECT_EQ(htons(POTR_FLAG_FLOW_CONTROL), built.flags);
     EXPECT_EQ(htons(5U), built.payload_size); // [確認_正常系] - ペイロード長が 5 バイトであること。
     // [確認_正常系] - ペイロードが状態 5 と送出上限 0 の 5 バイトであること。
-    EXPECT_EQ(0, memcmp(expected_payload, payload, sizeof(payload)));
+    EXPECT_EQ(0, memcmp(expected_payload, payload, sizeof(expected_payload)));
     // [確認_異常系] - 上限なしで送出上限が 0 でない構築を拒否すること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, build_nonzero);
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, build_six);     // [確認_異常系] - 未定義の状態 6 の構築を拒否すること。
@@ -786,6 +919,8 @@ TEST_F(packetTest, flow_control_unlimited_build_and_decode)
     EXPECT_EQ(POTR_FLOW_CONTROL_STATE_UNLIMITED, state); // [確認_正常系] - 状態が 5 であること。
     EXPECT_EQ(0U, send_limit);                           // [確認_正常系] - 送出上限が 0 であること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, decode_nonzero);        // [確認_異常系] - 送出上限が 0 でない上限なしを拒否すること。
-    EXPECT_EQ(POTR_ERR_PROTOCOL, decode_short); // [確認_異常系] - ペイロード長が 5 バイトでない上限なしを拒否すること。
+    EXPECT_EQ(0U, reasons);                              // [確認_正常系] - 理由が 0 であること。
+    EXPECT_EQ(POTR_ERR_PROTOCOL, decode_short); // [確認_異常系] - ペイロード長が 1 バイトの上限なしを拒否すること。
+    EXPECT_EQ(POTR_ERR_PROTOCOL, decode_with_reasons); // [確認_異常系] - 理由の欄がある上限なしを拒否すること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, decode_six);   // [確認_異常系] - 未定義の状態 6 を拒否すること。
 }

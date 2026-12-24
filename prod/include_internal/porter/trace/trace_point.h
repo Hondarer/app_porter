@@ -182,6 +182,28 @@ static inline void potr_internal_trace_point_recv(potr_context *ctx, int path_id
 }
 
 /**
+ *  @brief          形式が不正なフロー制御パケットを破棄したときに、通信記録へ残す結果を返します。
+ *
+ *  フロー制御パケットを破棄する箇所は、通信種別と役割で異なります。記録する値は、この関数だけで決めます。\n
+ *  片方向 UDP の送信者は、受信者の管理表へ反映する処理 (リプレイの検査を兼ねる) の中で破棄するため、
+ *  リプレイの検査での破棄と同じ値になります。ほかの種別と役割は、受信検証を通過した後に反映せずに破棄するため、
+ *  受け入れとして記録します。
+ *
+ *  @param[in]      ctx     セッション コンテキスト。
+ *  @return         記録する結果 (POTR_TRACE_RESULT_OK、または @ref potr_internal_trace_discard_reason の値)。
+ *                  失敗モードのない値関数のため共通結果コードの適用対象外。
+ */
+static inline int potr_internal_trace_malformed_flow_control_result(const potr_context *ctx)
+{
+    if (is_oneway_udp_sender(ctx->service.type, ctx->role))
+    {
+        return (int)POTR_TRACE_DISCARD_REPLAY;
+    }
+
+    return (int)POTR_TRACE_RESULT_OK;
+}
+
+/**
  *  @brief          TCP の経路の接続の相手を、記録点が読める形で保持します。
  *
  *  接続管理スレッドが、接続を確立した時点 (送受信とヘルス チェックのスレッドを起動する前) に呼びます。

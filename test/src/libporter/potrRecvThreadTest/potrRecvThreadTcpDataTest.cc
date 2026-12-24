@@ -187,6 +187,53 @@ TEST_F(potrRecvThreadTcpDataTest, duplicate_data_is_skipped_and_reading_continue
 }
 // [サブ手順参照 名前=potrRecvThreadTcpDataTest.TearDown]
 
+// TCP で受けたフロー制御パケットを、形式が正しい場合も不正な場合も、受け入れとして 1 件だけ記録し、フロー制御の処理へ渡すことの確認
+// [サブ手順参照 名前=potrRecvThreadTcpDataTest.SetUp]
+TEST_F(potrRecvThreadTcpDataTest, flow_control_is_recorded_once_and_passed_to_handler)
+{
+    // Arrange
+    const uint8_t reasons[2] = {static_cast<uint8_t>(POTR_FLOW_CONTROL_REASON_CAPACITY), 0U};
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+    // [状態] - 通信記録を有効にし、理由が容量の抑制の要求 (正しい形式) と、理由のない抑制の要求 (不正な形式) を用意する。
+    for (const uint8_t reason : reasons)
+    {
+        SCOPED_TRACE(static_cast<unsigned>(reason));
+        uint8_t payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_SUPPRESS)};
+        potr_packet pkt = {};
+        payload[POTR_FLOW_CTRL_OFF_REASONS] = reason;
+        pkt.flags = POTR_FLAG_FLOW_CONTROL;
+        pkt.payload = payload;
+        pkt.payload_size = static_cast<uint16_t>(POTR_FLOW_CONTROL_PAYLOAD_SIZE);
+        ctx.tcp_first_pkt_len[0] = first_pkt_buf.size();
+
+        // Pre-Assert
+        // [Pre-Assert確認_正常系 回数=2] - 先読みしたパケットを 1 回解析すること。
+        // [Pre-Assert手順] - フロー制御パケットを返す。
+        EXPECT_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
+            .WillOnce(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
+        // [Pre-Assert確認_正常系 回数=2] - potr_internal_trace_point_record_recv() が、POTR_TRACE_RESULT_OK を指定して 1 回呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(
+                                     &ctx, 0, _, _, Field(&potr_packet::flags, POTR_FLAG_FLOW_CONTROL), _,
+                                     static_cast<int>(POTR_TRACE_RESULT_OK)))
+            .Times(1);
+        // [Pre-Assert確認_正常系 回数=2] - 形式の検査を行う potr_internal_flow_control_on_packet() が 1 回呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_flow_control_on_packet(&ctx, nullptr, _)).Times(1);
+
+        // Act
+        // [手順] - 受信処理を準備する。
+        // [状態確認] - potr_internal_tcp_recv_thread_start() の戻り値が POTR_OK であること。(確認 2 回)
+        ASSERT_EQ(POTR_OK, potr_internal_tcp_recv_thread_start(&ctx, 0));
+        ASSERT_NE(nullptr, entry); // [状態確認] - スレッド本体を捕捉できたこと。(確認 2 回)
+        entry(entry_arg);          // [手順] - 受信ループを同じスレッドで同期実行する。
+
+        // Assert
+        // [確認_正常系] - 次の読み取りの EOF で受信ループが終了し、実行フラグが 0 であること。(確認 2 回)
+        EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.running[0], CPLAT_MEMORY_ORDER_RELAXED));
+        Mock::VerifyAndClearExpectations(&mock_porter);
+    }
+}
+// [サブ手順参照 名前=potrRecvThreadTcpDataTest.TearDown]
+
 // 1:1 TCP で即時 FIN を受理して FIN_ACK を送信した後、受信ループを終了することの確認
 // [サブ手順参照 名前=potrRecvThreadTcpDataTest.SetUp]
 TEST_F(potrRecvThreadTcpDataTest, fin_fire_stops_tcp_recv_loop)

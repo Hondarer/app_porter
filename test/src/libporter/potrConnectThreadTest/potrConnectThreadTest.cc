@@ -775,12 +775,15 @@ TEST(potrConnectThreadTest, tcp_reconnect_resets_flow_control_to_unnotified)
     ASSERT_EQ(CPLAT_OK, potr_internal_atomic_optional_monotonic_time_store(
                             &ctx.flow_request_expire_at,
                             potr_internal_optional_monotonic_time_some(cplat_monotonic_time{9, 999000000})));
+    cplat_atomic_store_i32(&ctx.flow_request_reasons, POTR_FLOW_CONTROL_REASON_TRACE, CPLAT_MEMORY_ORDER_RELEASE);
     cplat_thread_fn entry = nullptr;
     void *entry_arg = nullptr;
     int connect_count = 0;
     uint64_t limit_at_first_connect = 0U;
     potr_internal_optional_monotonic_time expire_at_first_connect{};
     uint64_t limit_at_reconnect = 0U;
+    int32_t reasons_at_first_connect = -1;
+    int32_t reasons_at_reconnect = -1;
     potr_internal_optional_monotonic_time expire_at_reconnect{};
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(
@@ -847,22 +850,27 @@ TEST(potrConnectThreadTest, tcp_reconnect_resets_flow_control_to_unnotified)
                     limit_at_first_connect = cplat_atomic_load_u64(&c->flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
                     EXPECT_EQ(CPLAT_OK, potr_internal_atomic_optional_monotonic_time_load(&c->flow_request_expire_at,
                                                                                           &expire_at_first_connect));
+                    reasons_at_first_connect =
+                        cplat_atomic_load_i32(&c->flow_request_reasons, CPLAT_MEMORY_ORDER_ACQUIRE);
                     /* 1 回目の接続中に「上限なし」と抑制要求を受けた状態を模擬する。 */
                     cplat_atomic_store_u64(&c->flow_send_limit, POTR_FLOW_SEND_LIMIT_UNLIMITED,
                                            CPLAT_MEMORY_ORDER_RELEASE);
                     EXPECT_EQ(CPLAT_OK, potr_internal_atomic_optional_monotonic_time_store(
                                             &c->flow_request_expire_at, potr_internal_optional_monotonic_time_some(
                                                                             cplat_monotonic_time{8, 888000000})));
+                    cplat_atomic_store_i32(&c->flow_request_reasons, POTR_FLOW_CONTROL_REASON_CAPACITY,
+                                           CPLAT_MEMORY_ORDER_RELEASE);
                 }
                 else if (connect_count == 2)
                 {
                     limit_at_reconnect = cplat_atomic_load_u64(&c->flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
                     EXPECT_EQ(CPLAT_OK, potr_internal_atomic_optional_monotonic_time_load(&c->flow_request_expire_at,
                                                                                           &expire_at_reconnect));
+                    reasons_at_reconnect = cplat_atomic_load_i32(&c->flow_request_reasons, CPLAT_MEMORY_ORDER_ACQUIRE);
                     cplat_atomic_store_i32(&c->connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 }
                 return POTR_OK;
-            }); // [状態] - potr_internal_start_connected_threads() から、1 回目は送出上限と抑制要求の期限を記録して「上限なし」と期限 8.888 秒の抑制要求を設定し、2 回目は送出上限と期限を記録して connect_thread_running[0] を 0 にし、POTR_OK を返すように既定動作を設定する。
+            }); // [状態] - potr_internal_start_connected_threads() から、1 回目は送出上限と抑制要求の期限と理由を記録して「上限なし」と期限 8.888 秒の抑制要求 (理由は容量) を設定し、2 回目は送出上限、期限、理由を記録して connect_thread_running[0] を 0 にし、POTR_OK を返すように既定動作を設定する。
     // [状態] - cplat_condvar_wait() から CPLAT_ERR_TIMEOUT を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_condvar_wait(_, _, _)).WillByDefault(Return(CPLAT_ERR_TIMEOUT));
     // Pre-Assert
@@ -876,14 +884,19 @@ TEST(potrConnectThreadTest, tcp_reconnect_resets_flow_control_to_unnotified)
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_UNNOTIFIED, limit_at_first_connect);
     // [確認_正常系] - 初回接続の公開前に抑制要求なしへ初期化されること。
     EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(&expire_at_first_connect));
+    // [確認_正常系] - 初回接続の公開前に、要求の理由の組も 0 へ初期化されること。
+    EXPECT_EQ(0, reasons_at_first_connect);
     // [確認_正常系] - 切断後の再接続では未通知から始まること。
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_UNNOTIFIED, limit_at_reconnect);
     // [確認_正常系] - 切断後の再接続では抑制要求なしから始まること。
     EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(&expire_at_reconnect));
+    // [確認_正常系] - 切断後の再接続では、要求の理由の組も 0 から始まること。
+    EXPECT_EQ(0, reasons_at_reconnect);
     potr_internal_connect_thread_stop(&ctx);
 }
 
 // TCP 再接続時に、保持していた送出上限と抑制要求を破棄して未通知 (初期の幅) と要求なしへ戻すことの確認
+// potr-req: id=POTR-TRACE-FUNC-061; uuid=4407788d-17e5-46ef-a665-e0c329509b3a
 TEST(potrConnectThreadTest, tcp_reconnect_discards_held_send_limit_and_suppression)
 {
     // Arrange
@@ -909,12 +922,15 @@ TEST(potrConnectThreadTest, tcp_reconnect_discards_held_send_limit_and_suppressi
     ASSERT_EQ(CPLAT_OK, potr_internal_atomic_optional_monotonic_time_store(
                             &ctx.flow_request_expire_at,
                             potr_internal_optional_monotonic_time_some(cplat_monotonic_time{9, 999000000})));
+    cplat_atomic_store_i32(&ctx.flow_request_reasons, POTR_FLOW_CONTROL_REASON_TRACE, CPLAT_MEMORY_ORDER_RELEASE);
     cplat_thread_fn entry = nullptr;
     void *entry_arg = nullptr;
     int connect_count = 0;
     uint64_t limit_at_first_connect = 0U;
     potr_internal_optional_monotonic_time expire_at_first_connect{};
     uint64_t limit_at_reconnect = 0U;
+    int32_t reasons_at_first_connect = -1;
+    int32_t reasons_at_reconnect = -1;
     potr_internal_optional_monotonic_time expire_at_reconnect{};
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(
@@ -981,21 +997,26 @@ TEST(potrConnectThreadTest, tcp_reconnect_discards_held_send_limit_and_suppressi
                     limit_at_first_connect = cplat_atomic_load_u64(&c->flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
                     EXPECT_EQ(CPLAT_OK, potr_internal_atomic_optional_monotonic_time_load(&c->flow_request_expire_at,
                                                                                           &expire_at_first_connect));
+                    reasons_at_first_connect =
+                        cplat_atomic_load_i32(&c->flow_request_reasons, CPLAT_MEMORY_ORDER_ACQUIRE);
                     /* 1 回目の接続中に送出上限 (120) と抑制要求を保持した状態を模擬する。 */
                     cplat_atomic_store_u64(&c->flow_send_limit, kHeldSendLimit, CPLAT_MEMORY_ORDER_RELEASE);
                     EXPECT_EQ(CPLAT_OK, potr_internal_atomic_optional_monotonic_time_store(
                                             &c->flow_request_expire_at, potr_internal_optional_monotonic_time_some(
                                                                             cplat_monotonic_time{8, 888000000})));
+                    cplat_atomic_store_i32(&c->flow_request_reasons, POTR_FLOW_CONTROL_REASON_CAPACITY,
+                                           CPLAT_MEMORY_ORDER_RELEASE);
                 }
                 else if (connect_count == 2)
                 {
                     limit_at_reconnect = cplat_atomic_load_u64(&c->flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
                     EXPECT_EQ(CPLAT_OK, potr_internal_atomic_optional_monotonic_time_load(&c->flow_request_expire_at,
                                                                                           &expire_at_reconnect));
+                    reasons_at_reconnect = cplat_atomic_load_i32(&c->flow_request_reasons, CPLAT_MEMORY_ORDER_ACQUIRE);
                     cplat_atomic_store_i32(&c->connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 }
                 return POTR_OK;
-            }); // [状態] - potr_internal_start_connected_threads() から、1 回目は送出上限と抑制要求の期限を記録して送出上限 kHeldSendLimit と期限 8.888 秒の抑制要求を設定し、2 回目は送出上限と期限を記録して connect_thread_running[0] を 0 にし、POTR_OK を返すように既定動作を設定する。
+            }); // [状態] - potr_internal_start_connected_threads() から、1 回目は送出上限と抑制要求の期限と理由を記録して送出上限 kHeldSendLimit と期限 8.888 秒の抑制要求 (理由は容量) を設定し、2 回目は送出上限、期限、理由を記録して connect_thread_running[0] を 0 にし、POTR_OK を返すように既定動作を設定する。
     // [状態] - cplat_condvar_wait() から CPLAT_ERR_TIMEOUT を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_condvar_wait(_, _, _)).WillByDefault(Return(CPLAT_ERR_TIMEOUT));
     // Pre-Assert
@@ -1009,10 +1030,14 @@ TEST(potrConnectThreadTest, tcp_reconnect_discards_held_send_limit_and_suppressi
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_UNNOTIFIED, limit_at_first_connect);
     // [確認_正常系] - 初回接続の公開前に抑制要求なしへ初期化されること。
     EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(&expire_at_first_connect));
+    // [確認_正常系] - 初回接続の公開前に、要求の理由の組も 0 へ初期化されること。
+    EXPECT_EQ(0, reasons_at_first_connect);
     // [確認_正常系] - 再接続時に保持していた送出上限が破棄され、未通知 (初期の幅) へ戻ること。
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_UNNOTIFIED, limit_at_reconnect);
     // [確認_正常系] - 再接続時に保持していた抑制要求が破棄されること。
     EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(&expire_at_reconnect));
+    // [確認_正常系] - 切断後の再接続では、要求の理由の組も 0 から始まること。
+    EXPECT_EQ(0, reasons_at_reconnect);
     potr_internal_connect_thread_stop(&ctx);
 }
 

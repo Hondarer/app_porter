@@ -1711,8 +1711,16 @@ static void recv_thread_func(void *arg)
 
             if (check_service_replay(ctx, &pkt, buf) != POTR_OK)
             {
-                potr_internal_trace_point_recv(ctx, i, buf, recv_len, &pkt, &sender_addr,
-                                               (int)POTR_TRACE_DISCARD_REPLAY);
+                int trace_result = (int)POTR_TRACE_DISCARD_REPLAY;
+
+                /* 片方向 UDP の送信者は、形式が不正なフロー制御パケットも、受信者の管理表へ反映する処理の中で破棄する。 */
+                if (is_oneway_udp_sender(ctx->service.type, ctx->role) && (pkt.flags & POTR_FLAG_FLOW_CONTROL) != 0U &&
+                    !flow_control_is_well_formed(&pkt))
+                {
+                    trace_result = potr_internal_trace_malformed_flow_control_result(ctx);
+                }
+
+                potr_internal_trace_point_recv(ctx, i, buf, recv_len, &pkt, &sender_addr, trace_result);
                 continue;
             }
 
@@ -1821,6 +1829,7 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
 {
     potr_packet pkt;
     size_t wire_size = POTR_PACKET_HEADER_SIZE + (size_t)wire_payload_size;
+    int trace_result = (int)POTR_TRACE_RESULT_OK;
 
     /*
      * パケットを解析する。
@@ -1902,8 +1911,13 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
         potr_internal_flow_control_on_payload_limit(ctx, NULL);
     }
 
+    if ((pkt.flags & POTR_FLAG_FLOW_CONTROL) != 0U && !flow_control_is_well_formed(&pkt))
+    {
+        trace_result = potr_internal_trace_malformed_flow_control_result(ctx);
+    }
+
     /* 受信検証を通過した。種別ごとの処理が FIN_ACK などを送出する前に記録する。 */
-    potr_internal_trace_point_recv(ctx, path_idx, buf, wire_size, &pkt, NULL, (int)POTR_TRACE_RESULT_OK);
+    potr_internal_trace_point_recv(ctx, path_idx, buf, wire_size, &pkt, NULL, trace_result);
 
     /* パケット種別に応じた処理を行う。 */
     if (pkt.flags & POTR_FLAG_FLOW_CONTROL)
