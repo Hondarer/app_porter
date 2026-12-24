@@ -76,12 +76,12 @@
     - ✅ 4.3. 記録の保持とファイル出力の実装 (4.2a の残りの定期確認を含む。実装と Linux の単体テストは完了 (porter 94171d5)。版 31 の質問はすべて推奨の A で、実装の変更は不要。版 32 の改訂部分は承認済み。CI 49710175544 で失敗したテストの 3 件を直し、 Windows は CI 49798069966 (root 65ae7aae) で成功)
     - ✅ 4.4. 送受信の記録点の組み込み (4.5 とともに Fable に委譲) (`prod/libsrc/porter/infra/potr_socket_io.c`、`prod/libsrc/porter/protocol/packet_seal.c`、受信スレッドなど)。再送の印は封緘の関数の中では付けられないため、呼び出し元 (`thread/thread_recv_window.c` の NACK による再送、`thread/potr_send_thread.c` の TCP の送り直し) から渡す。`slot_send_packet()` は NACK と REJECT の送出にも使うため、DATA の再送だけに印を付ける。Windows は CI 49798069966 (root 65ae7aae) で成功
     - ✅ 4.5. potr_service_open() の 6 引数化、prod/ と test/ の呼び出し元の移行と再ビルド、prod/include/、test/src/libporter/exportTest/exportTest.cc、docs/api.md の同期 ([Q-039](261212-porter-packet-trace-discussion.md#q-039-引数の省略と既存コードの互換性)) (4.4 とともに Fable に委譲)。Windows は CI 49798069966 (root 65ae7aae) で成功
-    - 🔁️ 4.6. pcapng の形式仕様、解析手段、再送と記録欠落の集計ツールの作成 ([Q-019](261212-porter-packet-trace-discussion.md#q-019-分析用の付属物) で決定)
+    - ⚠️ 4.6. pcapng の形式仕様、解析手段、再送と記録欠落の集計ツールの作成 ([Q-019](261212-porter-packet-trace-discussion.md#q-019-分析用の付属物) で決定) (Linux で成功。未確認: Windows と Linux の記録の一致、Wireshark の画面での表示。確認方法: cmk-lab3 でサンプルを作って比べ、画面はユーザーに確かめてもらう)
     - ✅ 4.6a. CI のコンテナーの定義 (`/home/user/oracle-linux-container`) への `tshark` の追加 (取りやめ。[Q-145](261212-porter-packet-trace-discussion.md#q-145-tshark-を使うテストを動かす-ci-の-os) の回答により、CI に `tshark` を導入しない)
     - 🔁️ 4.7. 単体テストの追加 (`test/` 配下、付属のスクリプトは `bin_test/`)
     - 🔁️ 4.8. 正本ドキュメントおよびコード コメントへの永続的知見の反映 (`docs/architecture.md` など)
     - 🔁️ 4.9. 局所テスト (`make`、`make test`、`.warn` の確認) と、機能仕様の検査 (`python3 app/general/bin/check_functional_spec.py`)、`text_style_jp.py` の実施
-    - ⏸️ 4.10. 性能の測定 (porter-bench への専用ファイルのパスの引数の追加、`porter_bench_ab.py` の版ごとの引数と件数・回数の指定、`bin_test/test_porter_bench.py`、`docs/performance-measurement.md` を含む) (`porter-bench`、`bin/porter_bench_ab.py`) と受入条件 ([Q-021](261212-porter-packet-trace-discussion.md#q-021-性能の受入条件)) への適合確認
+    - 🔁️ 4.10. 性能の測定 (porter-bench への専用ファイルのパスの引数の追加、`porter_bench_ab.py` の版ごとの引数と件数・回数の指定、`bin_test/test_porter_bench.py`、`docs/performance-measurement.md` を含む) (`porter-bench`、`bin/porter_bench_ab.py`) と受入条件 ([Q-021](261212-porter-packet-trace-discussion.md#q-021-性能の受入条件)) への適合確認 (引数の追加は済み。測定は、ほかの作業が動いていない時に行う)
     - ⏸️ 4.11. 簡易 ADR (`261212-porter-packet-trace-lightadr.md`) の最終確認
     - ⏸️ 4.12. 残課題一覧 (`261212-porter-packet-trace-backlog.md`) の再構築と整理
 - ⏸️ 5. 成果物の承認の受付 (第 3 ゲート)
