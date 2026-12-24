@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-25 07:00:24 JST
+最終更新日時: 2026-12-25 07:45:11 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -741,6 +741,7 @@ Table: 案件の進行記録
 | 2026-12-25 04:57 | 専用ファイルの置き換えの失敗の修正 | cplat の `cplat_rename()` を、開いている側が削除の共有を許していれば、開かれているファイルも置き換えられる方法に直した (cplat d653cfd4、testfw 7f1ada9)。FAT32、exFAT、一部のネットワーク共有は OS が対応していないため、従来の方法で行い、開かれている間の置き換えは失敗する。あわせて、NTFS では、ディレクトリの改名の結果が Linux と同じになった (空のディレクトリは置き換え、既存のファイルへの改名は失敗)。失敗していた `config_is_replaced_while_being_validated` は cmk-lab3 で 20 回続けて成功し、再試行も起きなかった。`stdioTest` は Linux の 76 件と cmk-lab3 の 90 件、`porterSendRecvTest` は 85 件が成功した。担当が、処理を外す 23 通りの確認のすべてで、テストが失敗することを確かめた。CI (51656942890) で、両 OS の全体を確かめる |
 | 2026-12-25 06:56 | Q-150 と Q-151 の回答の確認と検討用 Markdown の版 38 | どちらも A で、補足はなかった (2026-12-25 06:55:23 JST 保存)。Q-149 と、停滞の扱いの決定 (LADR-006) と矛盾しないことを確かめて解決済みとし、LADR-017 と LADR-006 に加えた。未回答の質問はない。最終仕様に、停滞の後の終了の理由と、記録の値の検証の 2 点を加え、改訂部分の承認を依頼する。承認までは、リポジトリの外の複製で実装を確かめる |
 | 2026-12-25 07:00 | 版 38 の改訂部分の承認 | ユーザーが「[通信記録] 最終仕様の改訂部分を承認します。」と回答し、受け取らなかった入力の記録の値と、停滞の後の終了の理由の改訂が承認された。複製での実装と確認を続け、終わったら作業ツリーに反映する |
+| 2026-12-25 07:45 | 結合テストと道具の Windows での確認 | CI 51637676914 (ルート 2abeb9e9、porter ee9923f) では、Linux の 3 種で porter の各 2,449 件が成功した。Windows の porter は、ログの集計で 1 件が失敗し、2 件が Windows では実行しない指定、ほかはすべて成功した。失敗は `config_is_replaced_while_being_validated` だけで、`cplat_rename()` の修正 (cplat d653cfd4) の前の版だったためである。警告のまとめはなく、注釈はこの失敗を示す 1 件だけだった。`porterTraceSuppressTest` は、Windows でも成功した。修正の後の版は、CI 51665401823 で確かめる |
 
 ## 反映と検証の記録
 
