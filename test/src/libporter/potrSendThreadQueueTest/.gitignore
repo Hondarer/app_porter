@@ -1,6 +1,7 @@
 /packet.c
 /packet_seal.c
 /path_group.c
+/potr_send_limiter.c
 /potr_send_queue.c
 /potr_send_queue_abort.c
 /potr_send_thread.c

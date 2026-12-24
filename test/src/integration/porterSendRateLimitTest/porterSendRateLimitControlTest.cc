@@ -12,11 +12,13 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <iostream>
 #include <map>
 #include <mutex>
 #include <ostream>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -35,6 +37,10 @@ constexpr uint32_t kMessageCount = 40U;
 /* 毎秒 80 ビットは、毎秒 10 バイトである。制御パケットを数個送るだけで、残量が負になり、そのまま戻らない。 */
 constexpr uint64_t kRate = 80U;
 constexpr uint32_t kBurstSize = 96U + 512U;
+/* PING の長さ。ヘッダー 96 バイトと、8 経路分の受信状態である。暗号化では、認証タグの 16 バイトが加わる。 */
+constexpr size_t kPlainPingSize = 104U;
+constexpr size_t kEncryptedPingSize = 120U;
+constexpr uint32_t kPingIntervalMs = 50U;
 
 std::mutex s_mutex;
 std::condition_variable s_changed;
@@ -42,6 +48,7 @@ station_tracker s_stations;           /* ソケットを持つ局。上限を設
 std::map<uint32_t, int64_t> s_counts; /* 残量が負の間に、上限を設定した局が送った、種別ごとの数 */
 Clock::time_point s_opened;           /* 上限を設定した局を開く前の時刻 */
 uint64_t s_sent_size = 0U;            /* 上限を設定した局が渡した量 */
+std::set<size_t> s_ping_sizes;        /* 上限を設定した局が送った PING の長さ */
 uint64_t s_received = 0U;             /* 上限を設定した局が受け取ったメッセージの数 */
 int64_t s_connected = 0;              /* 両方の局の、接続の通知の数 */
 int64_t s_disconnected[2] = {0, 0};   /* 局ごとの、切断の通知の数 */
@@ -94,6 +101,10 @@ void note_sent(const void *wire, size_t size)
             s_counts[kind] += ((flags & kind) != 0U) ? 1 : 0;
         }
         s_changed.notify_all();
+    }
+    if ((flags & POTR_FLAG_PING) != 0U)
+    {
+        s_ping_sizes.insert(size);
     }
     s_sent_size += size;
 }
@@ -154,13 +165,15 @@ struct ControlParam
     const char *name;
     potr_type type;
     int closing_station;
+    size_t ping_size; /* PING の長さ。docs/config.md の、PING の量を求める式に使う値 */
     std::vector<uint32_t> expected_kinds;
 };
 
 void PrintTo(const ControlParam &, std::ostream *);
 void PrintTo(const ControlParam &p, std::ostream *os)
 {
-    *os << "name: " << p.name << ", type: " << static_cast<int>(p.type) << ", closing_station: " << p.closing_station;
+    *os << "name: " << p.name << ", type: " << static_cast<int>(p.type) << ", closing_station: " << p.closing_station
+        << ", ping_size: " << p.ping_size;
 }
 
 } // namespace
@@ -185,6 +198,7 @@ TEST_P(porterSendRateLimitControlTest, control_packets_are_sent_while_budget_is_
     {
         std::lock_guard<std::mutex> lock(s_mutex);
         s_counts.clear();
+        s_ping_sizes.clear();
         s_sent_size = 0U;
         s_received = 0U;
         s_connected = 0;
@@ -213,9 +227,9 @@ TEST_P(porterSendRateLimitControlTest, control_packets_are_sent_while_budget_is_
     global.send_queue_depth = 64;
     global.flow_control_capacity = 20000;
     // [状態] - PING を 50 [ms] ごとに送り、500 [ms] の間届かなければ切断と判定するものとする。
-    global.udp_health_interval = porter_test_time_setting_ms(50U);
+    global.udp_health_interval = porter_test_time_setting_ms(kPingIntervalMs);
     global.udp_health_timeout = porter_test_time_setting_ms(500U);
-    global.tcp_health_interval = porter_test_time_setting_ms(50U);
+    global.tcp_health_interval = porter_test_time_setting_ms(kPingIntervalMs);
     global.tcp_health_timeout = porter_test_time_setting_ms(500U);
     global.tcp_close_timeout = porter_test_time_setting_ms(2000U);
     for (potr_service_def &service : services)
@@ -225,6 +239,9 @@ TEST_P(porterSendRateLimitControlTest, control_packets_are_sent_while_budget_is_
         service.type = (param.type == POTR_TYPE_TCP_BIDIR) ? POTR_TYPE_TCP_BIDIR : POTR_TYPE_UNICAST_BIDIR;
         service.dst_port = ports[1];
         cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
+        // [状態] - param.ping_size が、認証タグを含む 120 の場合は、事前共有鍵で暗号化する。
+        service.encrypt_enabled = (param.ping_size == kEncryptedPingSize) ? 1 : 0;
+        std::memset(service.encrypt_key, 0x5A, sizeof(service.encrypt_key));
         if (param.type == POTR_TYPE_UNICAST_BIDIR)
         {
             service.src_port = ports[0];
@@ -262,12 +279,20 @@ TEST_P(porterSendRateLimitControlTest, control_packets_are_sent_while_budget_is_
                                              POTR_SEND_BLOCKING, nullptr));
     }
     const bool received = wait_for([] { return s_received == kMessageCount; });
+    const Clock::time_point idle_started = Clock::now();
+    int64_t pings = 0;
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        pings = -s_counts[static_cast<uint32_t>(POTR_FLAG_PING)];
+    }
     std::this_thread::sleep_for(std::chrono::milliseconds(1500)); // [手順] - 切断の判定の 3 倍の時間、接続を保つ。
     int64_t disconnected_before_close = 0;
     {
         std::lock_guard<std::mutex> lock(s_mutex);
+        pings += s_counts[static_cast<uint32_t>(POTR_FLAG_PING)];
         disconnected_before_close = s_disconnected[0] + s_disconnected[1];
     }
+    const auto idle_ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - idle_started).count();
     const int other = kSender + kReceiver - param.closing_station;
     const Clock::time_point closing = Clock::now();
     const int close_ret = handles.close(param.closing_station); // [手順] - 片方の局を閉じる。
@@ -276,6 +301,8 @@ TEST_P(porterSendRateLimitControlTest, control_packets_are_sent_while_budget_is_
 
     // Assert
     EXPECT_TRUE(received);                   // [確認_正常系] - 失われた 1 件も再送され、40 件がすべて届くこと。
+    // [確認_正常系] - 接続を保つ間の PING の数が、経過時間を PING の間隔で割った数と、端数の 2 個の和以下であること。
+    EXPECT_GE(idle_ms / static_cast<int64_t>(kPingIntervalMs) + 2, pings);
     EXPECT_EQ(0, disconnected_before_close); // [確認_正常系] - 閉じるまで、どちらの局も切断を通知しないこと。
     EXPECT_EQ(POTR_OK, close_ret);           // [確認_正常系] - close_ret が POTR_OK であること。
     EXPECT_TRUE(notified);                   // [確認_正常系] - もう一方の局が、切断の通知を受け取ること。
@@ -286,6 +313,8 @@ TEST_P(porterSendRateLimitControlTest, control_packets_are_sent_while_budget_is_
         {
             EXPECT_LT(0, s_counts[kind]) << "flag " << kind; // [確認_正常系] - 残量が負の間に、その種別を送ること。
         }
+        // [確認_正常系] - PING の長さが、param.ping_size だけであること。
+        EXPECT_EQ((std::set<size_t>{param.ping_size}), s_ping_sizes);
         EXPECT_EQ(0, s_counts[static_cast<uint32_t>(POTR_FLAG_DATA)]); // [確認_正常系] - DATA は送っていないこと。
         std::cout << "sent while negative: PING " << s_counts[static_cast<uint32_t>(POTR_FLAG_PING)] << ", NACK "
                   << s_counts[static_cast<uint32_t>(POTR_FLAG_NACK)] << ", FLOW_CONTROL "
@@ -303,18 +332,27 @@ INSTANTIATE_TEST_SUITE_P(Closers, porterSendRateLimitControlTest,
                          Values(ControlParam{"unicast_bidir_closed_by_limited",
                                              POTR_TYPE_UNICAST_BIDIR,
                                              kReceiver,
+                                             kPlainPingSize,
+                                             {POTR_FLAG_PING, POTR_FLAG_NACK, POTR_FLAG_FLOW_CONTROL, POTR_FLAG_FIN}},
+                                ControlParam{"unicast_bidir_encrypted",
+                                             POTR_TYPE_UNICAST_BIDIR,
+                                             kReceiver,
+                                             kEncryptedPingSize,
                                              {POTR_FLAG_PING, POTR_FLAG_NACK, POTR_FLAG_FLOW_CONTROL, POTR_FLAG_FIN}},
                                 ControlParam{"unicast_bidir_n1_closed_by_limited",
                                              POTR_TYPE_UNICAST_BIDIR_N1,
                                              kReceiver,
+                                             kPlainPingSize,
                                              {POTR_FLAG_PING, POTR_FLAG_NACK, POTR_FLAG_FLOW_CONTROL, POTR_FLAG_FIN}},
                                 ControlParam{"tcp_bidir_closed_by_limited",
                                              POTR_TYPE_TCP_BIDIR,
                                              kReceiver,
+                                             kPlainPingSize,
                                              {POTR_FLAG_PING, POTR_FLAG_FLOW_CONTROL, POTR_FLAG_FIN}},
                                 ControlParam{"tcp_bidir_closed_by_peer",
                                              POTR_TYPE_TCP_BIDIR,
                                              kSender,
+                                             kPlainPingSize,
                                              {POTR_FLAG_PING, POTR_FLAG_FLOW_CONTROL, POTR_FLAG_FIN_ACK}}),
                          [](const TestParamInfo<ControlParam> &param_info)
                          { return std::string(param_info.param.name); });

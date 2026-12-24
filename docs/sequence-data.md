@@ -193,6 +193,41 @@ sequenceDiagram
 
 Figure: NACK による再送
 
+## 送信の速さの制限による待ち
+
+`send_rate_limit` を設定したサービスで、送れる量 (残量) が足りない場合のシーケンスです。待つ間に再送が渡された例です。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Q as 送信キュー
+    participant ST as 送信スレッド
+    participant LIM as 残量
+    participant RT as 受信スレッド<br>(送信側)
+    participant HT as ヘルス チェック<br>スレッド
+    participant UDP as UDP
+
+    Q->>ST: pop
+    ST->>LIM: 後続を詰めた長さ × 経路の数を送れるか確かめる
+    LIM-->>ST: 不足 (たまるまでの時間)
+    Note over ST: ロックを保持せずに待つ
+
+    HT->>UDP: PING (待たずに送る)
+    HT->>LIM: 渡せた長さを差し引く (負になることがある)
+
+    RT->>ST: NACK の再送を渡して起こす
+    ST->>LIM: 再送を送れるか確かめ、足りなければ待つ
+    ST->>UDP: DATA 再送 (新しい DATA より先)
+    ST->>LIM: 渡せた長さを差し引く
+
+    ST->>LIM: 新しい DATA を送れるか確かめ、足りなければ待つ
+    ST->>ST: 残量に収まる分を組み立て、送信ウィンドウに登録し、封緘
+    ST->>UDP: DATA
+    ST->>LIM: 渡せた長さを差し引く
+```
+
+Figure: 送信の速さの制限による待ち
+
 ## リオーダー バッファー (reorder_timeout > 0) {#reorder-buffer}
 
 `reorder_timeout` の実効値が 0 でない場合は、欠番検出後にただちに NACK や DISCONNECTED を発行せず、その時間だけ待機します。待機中に欠落パケットが到着した場合は NACK/DISCONNECTED を発行せずに正常配信します。  
