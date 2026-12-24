@@ -126,8 +126,8 @@ int potr_internal_trace_config_derive_path(const char *config_path, char **trace
     /* .trace.jsonc を付加 (12 文字 + NUL)。 */
     trace_len = base_len + sizeof(POTR_TRACE_CONFIG_EXTENSION); /* sizeof はヌル文字を含む */
 
-    /* パスが長すぎる場合は失敗 (OS のパス上限は呼び出し元で確認)。 */
-    if (trace_len > (size_t)PLATFORM_PATH_SIZE)
+    /* 終端のヌル文字を含めて PLATFORM_LONG_PATH_UTF8_SIZE に収まらない長さは、OS が扱えないため失敗とする。 */
+    if (trace_len > (size_t)PLATFORM_LONG_PATH_UTF8_SIZE)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }

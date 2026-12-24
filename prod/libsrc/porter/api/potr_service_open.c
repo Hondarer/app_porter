@@ -483,8 +483,8 @@ static int validate_trace_config_path(const char *trace_config_path)
         return POTR_OK;
     }
 
-    /* 終端のヌル文字を含めて PLATFORM_PATH_SIZE に収まる長さだけを受け付ける。 */
-    if (trace_config_path[0] == '\0' || strlen(trace_config_path) >= (size_t)PLATFORM_PATH_SIZE)
+    /* 終端のヌル文字を含めて PLATFORM_LONG_PATH_UTF8_SIZE に収まる長さだけを受け付ける。 */
+    if (trace_config_path[0] == '\0' || strlen(trace_config_path) >= (size_t)PLATFORM_LONG_PATH_UTF8_SIZE)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
