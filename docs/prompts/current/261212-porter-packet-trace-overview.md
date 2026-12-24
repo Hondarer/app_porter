@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-25 03:37:48 JST
+最終更新日時: 2026-12-25 04:37:43 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -71,7 +71,7 @@
     - ✅ 4.2. 構成ファイルの仕様 (`docs/config.md`、`prod/sample-config/porter-services.jsonc`) と構成の解析 (`prod/libsrc/porter/protocol/config_*.c`) の更新 (kiro-cli (opus) が作成した仮の実装を、前提合意版 26 に合わせて直す)
     - ✅ 4.2d. cplat の絶対パスの判定 (`cplat_path_is_absolute()`。`crt/path.h`、実装、mock_cplat、テスト、exportTest、api-cheatsheet、機能仕様。kiro-cli (opus) に依頼)
     - ✅ 4.2a. トレース専用ファイルの定期確認と対象サービスの設定を変更する CLI の実装 (prod/src/cmd/ 配下) (CLI は 4.2c の所有者と権限の引き継ぎを使うため 4.2c の後に行う。定期確認はトレースのスレッドの上で動くため 4.3 と合わせて行う) (CLI `porter-trace-config` は、[Q-139](261212-porter-packet-trace-discussion.md#q-139-cli-が専用ファイルのパスの導出と検査に使う手段) で決めた porter の公開 API (専用ファイルのパスの導出と検査) を加えてから作る) (公開 API `potr_trace_config_path_derive()`、`potr_trace_config_path_free()`、`potr_trace_config_validate_file()` と CLI `porter-trace-config` は完了。porter 4b94bea、97b6b44、de49ebf。Linux、Windows 側のセッション、CI 49409019718 で確認済み。残りの定期確認は 4.3 と合わせて行う) (定期確認は 4.3 とともに実装し、Linux の単体テストが成功。 Windows は CI 49798069966 (root 65ae7aae) で成功)
-    - ⚠️ 4.2b. プロトコルの版 6 (`docs/protocol.md`、`prod/include/porter/porter_const.h`、フロー制御の実装、`docs/interop-test.md`。理由の 1 バイト、破棄する組み合わせ、受信側と送信側の規則、RAW モードの扱い) (Linux で成功。未確認: Windows。確認方法: この版を含む CI の結果を見る)
+    - ✅ 4.2b. プロトコルの版 6 (`docs/protocol.md`、`prod/include/porter/porter_const.h`、フロー制御の実装、`docs/interop-test.md`。理由の 1 バイト、破棄する組み合わせ、受信側と送信側の規則、RAW モードの扱い) (両 OS で成功)
     - ✅ 4.2c. cplat の 3 つの部品 (`CPLAT_FILE_OPEN_OWNER_ONLY`、所有者と権限の引き継ぎ、スレッドによるライブラリへの参照の保持) と、mock_cplat、testfw の mock、exportTest、api-cheatsheet、機能仕様の同期。P04 の cplat の段階 (段階 4 から 6) の後に行う (段階 4 から 6 は完了。API は `CPLAT_FILE_OPEN_OWNER_ONLY`、`cplat_file_copy_security()`、`cplat_thread_create_holding_module()` とし、kiro-cli (opus) に依頼) (app/cplat f0e47e79、framework/testfw の mock を含む。Linux の fileTest、syncTest、exportTest が成功。Windows の確認は成功 (app/cplat 7d049f59)。CI 49277157358 は成功。Doxygen の参照名を直した (app/cplat 5562193c)。修正を含む CI 49335773536 も成功し、注釈と警告はない)
     - ✅ 4.3. 記録の保持とファイル出力の実装 (4.2a の残りの定期確認を含む。実装と Linux の単体テストは完了 (porter 94171d5)。版 31 の質問はすべて推奨の A で、実装の変更は不要。版 32 の改訂部分は承認済み。CI 49710175544 で失敗したテストの 3 件を直し、 Windows は CI 49798069966 (root 65ae7aae) で成功)
     - ✅ 4.4. 送受信の記録点の組み込み (4.5 とともに Fable に委譲) (`prod/libsrc/porter/infra/potr_socket_io.c`、`prod/libsrc/porter/protocol/packet_seal.c`、受信スレッドなど)。再送の印は封緘の関数の中では付けられないため、呼び出し元 (`thread/thread_recv_window.c` の NACK による再送、`thread/potr_send_thread.c` の TCP の送り直し) から渡す。`slot_send_packet()` は NACK と REJECT の送出にも使うため、DATA の再送だけに印を付ける。Windows は CI 49798069966 (root 65ae7aae) で成功
@@ -737,6 +737,7 @@ Table: 案件の進行記録
 | 2026-12-25 00:42 | 結合テストと残っていた記録のテスト | 抑制と停滞の結合テスト `porterTraceSuppressTest` (27 件) と、260 文字を超える場所の専用ファイル、送信の途中の失敗、平文を残さないことなどのテストを加えた (b046547)。製品は変えていない。13 ディレクトリの 693 件が成功し、内容のある `.warn` はない。トレースのスレッドから解除を送る版を複製で作ると、スレッドが重ならないことの確認が 6 つの構成のすべてで失敗し、検出できることを担当が確かめた。Windows は CI と cmk-lab3 で確かめる |
 | 2026-12-25 00:48 | 記録を読む道具、記録の形式の文書、測定の引数 | 記録の表示、集計、メッセージの組み立てを行う `porter_trace.py`、Wireshark の解析器 `porter_trace.lua`、記録の形式の正本 `docs/trace-file-format.md` を加えた (fad19bc)。`porter-bench` に `--trace-file` を、`porter_bench_ab.py` に版ごとの引数と `trace` の行列を加えた (5ed6a9b、文書は 1fd30e1)。`bin_test` の 137 件が成功することを自分でも確かめた。担当の確認では、`tshark` 4.4.2 と Python の道具の表示が 17 ファイルで一致した。未確認: Windows と Linux の記録の一致 (`POTR-TRACE-COMP-003`)、Windows での動作、Wireshark の画面での表示、性能の測定 |
 | 2026-12-25 03:37 | cmk-lab3 での確認と、見つかった不具合 | porter 8790578 と cplat a16d4ae3 で確かめた。15 ディレクトリの 785 件のうち 784 件が成功した。338 文字の場所にある専用ファイルでの記録と、`porter-trace-config` による停止、再開、20 回の連続した置き換えは、20 項目すべてが合格した。Windows で作った記録は、Linux の記録と、時刻などを除いて一致した (`POTR-TRACE-COMP-003`)。サンプルをリポジトリに加え (90ab622)、`tshark` と Python の道具の表示の一致も確かめた。サンプルの作成で一時ファイルが 1 個残る点を直した (8dcf672)。失敗した 1 件は、専用ファイルの検査と置き換えが重なるテスト (`config_is_replaced_while_being_validated`) で、10 回の置き換えのうち 1、2 回が失敗し、再試行も起きた。原因は cplat の `cplat_rename()` で、使っている `MoveFileExW` は、置き換え先が開かれていると、削除の共有があっても失敗する。最終仕様の「置き換えを妨げない開き方」を満たすため、`cplat_rename()` を、開かれているファイルも置き換えられる方法に直す (cplat の先行実装の承認の範囲) |
+| 2026-12-25 04:37 | 抑制の Windows での確認 | CI 51611405989 (ルート 3fe492a9、porter 798b2f8、cplat a16d4ae3) が成功した。porter は Linux 3 種で各 2,332 件、Windows で 2,190 件、cplat は Linux で各 3,233 件、Windows で 3,195 件で、失敗は 0 件。警告のまとめはなく、注釈は既知の 1 件 (文書の発行物の大きさ) だけだった。理由付きの要求、受信側の要求、自分の送出の抑制が、Windows のテストでも成功した |
 
 ## 反映と検証の記録
 
