@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-24 14:14:38 JST
+最終更新日時: 2026-12-24 19:08:41 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -14,7 +14,7 @@
 
 検討 ID: 261212-porter-packet-trace
 
-検討用 Markdown の版: 35
+検討用 Markdown の版: 36
 
 状態: 実施中 (前提合意版 26 の最終仕様を承認済み。4.2c は完了。前提合意版 28 の改訂部分を承認済み。前提合意版 30 の改訂部分を承認済み。作業 WBS の 4.2a の公開 API と CLI は完了し、定期確認は 4.3 と合わせて行う)。前提合意版 32 の改訂部分を承認済み
 
@@ -77,7 +77,7 @@
     - ✅ 4.4. 送受信の記録点の組み込み (4.5 とともに Fable に委譲) (`prod/libsrc/porter/infra/potr_socket_io.c`、`prod/libsrc/porter/protocol/packet_seal.c`、受信スレッドなど)。再送の印は封緘の関数の中では付けられないため、呼び出し元 (`thread/thread_recv_window.c` の NACK による再送、`thread/potr_send_thread.c` の TCP の送り直し) から渡す。`slot_send_packet()` は NACK と REJECT の送出にも使うため、DATA の再送だけに印を付ける。Windows は CI 49798069966 (root 65ae7aae) で成功
     - ✅ 4.5. potr_service_open() の 6 引数化、prod/ と test/ の呼び出し元の移行と再ビルド、prod/include/、test/src/libporter/exportTest/exportTest.cc、docs/api.md の同期 ([Q-039](261212-porter-packet-trace-discussion.md#q-039-引数の省略と既存コードの互換性)) (4.4 とともに Fable に委譲)。Windows は CI 49798069966 (root 65ae7aae) で成功
     - ⏸️ 4.6. pcapng の形式仕様、解析手段、再送と記録欠落の集計ツールの作成 ([Q-019](261212-porter-packet-trace-discussion.md#q-019-分析用の付属物) で決定)
-    - ⏸️ 4.6a. CI のコンテナーの定義 (`/home/user/oracle-linux-container`) への `tshark` の追加
+    - ✅ 4.6a. CI のコンテナーの定義 (`/home/user/oracle-linux-container`) への `tshark` の追加 (取りやめ。[Q-145](261212-porter-packet-trace-discussion.md#q-145-tshark-を使うテストを動かす-ci-の-os) の回答により、CI に `tshark` を導入しない)
     - ⏸️ 4.7. 単体テストの追加 (`test/` 配下、付属のスクリプトは `bin_test/`)
     - ⏸️ 4.8. 正本ドキュメントおよびコード コメントへの永続的知見の反映 (`docs/architecture.md` など)
     - ⏸️ 4.9. 局所テスト (`make`、`make test`、`.warn` の確認) と、機能仕様の検査 (`python3 app/general/bin/check_functional_spec.py`)、`text_style_jp.py` の実施
@@ -280,11 +280,11 @@ Table: 版 10 の質問
 | [Q-142](261212-porter-packet-trace-discussion.md#q-142-容量上限を引き下げた場合に満たす上限) | 容量上限を引き下げた場合に満たす上限 | 解決済み | Q-143 | LADR-007 |
 | [Q-143](261212-porter-packet-trace-discussion.md#q-143-世代の削除に失敗した場合) | 世代の削除に失敗した場合 | 解決済み | Q-142 | LADR-007 |
 | [Q-144](261212-porter-packet-trace-discussion.md#q-144-通信記録の準備で資源を確保できない場合の開く処理) | 通信記録の準備で資源を確保できない場合の開く処理 | 解決済み | Q-039 | LADR-014 |
-| [Q-145](261212-porter-packet-trace-discussion.md#q-145-tshark-を使うテストを動かす-ci-の-os) | tshark を使うテストを動かす CI の OS | 未回答 | なし | 未反映 |
-| [Q-146](261212-porter-packet-trace-discussion.md#q-146-必要な道具がない場合のテストのスキップの扱い) | 必要な道具がない場合のテストのスキップの扱い | 未回答 | なし | 未反映 |
-| [Q-147](261212-porter-packet-trace-discussion.md#q-147-性能の比較に使う変更前の版) | 性能の比較に使う変更前の版 | 未回答 | なし | 未反映 |
-| [Q-148](261212-porter-packet-trace-discussion.md#q-148-待っている-2-つの案件の着手の時期) | 待っている 2 つの案件の着手の時期 | 未回答 | なし | 未反映 |
-| [Q-149](261212-porter-packet-trace-discussion.md#q-149-記録の値が実際の扱いと合わない分岐の修正) | 記録の値が実際の扱いと合わない分岐の修正 | 未回答 | なし | 未反映 |
+| [Q-145](261212-porter-packet-trace-discussion.md#q-145-tshark-を使うテストを動かす-ci-の-os) | tshark を使うテストを動かす CI の OS | 解決済み | なし | LADR-009 |
+| [Q-146](261212-porter-packet-trace-discussion.md#q-146-必要な道具がない場合のテストのスキップの扱い) | 必要な道具がない場合のテストのスキップの扱い | 解決済み | なし | LADR-009 |
+| [Q-147](261212-porter-packet-trace-discussion.md#q-147-性能の比較に使う変更前の版) | 性能の比較に使う変更前の版 | 解決済み | なし | LADR-010 |
+| [Q-148](261212-porter-packet-trace-discussion.md#q-148-待っている-2-つの案件の着手の時期) | 待っている 2 つの案件の着手の時期 | 解決済み | なし | `261216-porter-send-rate-limit` の LADR-010 |
+| [Q-149](261212-porter-packet-trace-discussion.md#q-149-記録の値が実際の扱いと合わない分岐の修正) | 記録の値が実際の扱いと合わない分岐の修正 | 解決済み | なし | LADR-017 |
 
 ## 対象成果物と合意版
 
@@ -726,6 +726,7 @@ Table: 案件の進行記録
 | 2026-12-16 16:47 | Windows でのテストの失敗と修正 | CI 49710175544 の Windows で、porter のテストの 3 件が失敗しました (ほかの app と cplat は成功)。traceFileTest の 2 件は、期待するパスを `std::filesystem::path` で組み立てたため区切り文字が `\` になり、実装 (`cplat_path_join()`、区切り文字 `/`) と一致しなかったものです。traceMonitorTest の 1 件は、書き換えの前後でファイルの大きさが同じで、Windows では書き換えの時刻も同じになり、変更を検出できなかったものです。どちらもテストを直しました。あわせて、Doxygen の警告 (`trace_point.h` の `@ref` の直後の句点) を直しました。Linux での確認の後にコミットし、CI で確かめます |
 | 2026-12-17 02:19 | 4.2a、4.3 から 4.5 の完了 | テストの修正を含む CI 49798069966 (root 65ae7aae) が、Windows を含めてすべて成功しました。注釈は GitHub Pages の大きさの警告 (既知) だけで、警告のまとめのアーティファクトはありません |
 | 2026-12-24 14:14 | 残りの作業の計画と検討用 Markdown の版 35 | 再編成の後のソースと最終仕様の違いを調べ、残りの作業の計画を作った。4.2b (理由の 1 バイト、破棄する組み合わせなど) は、版の番号を除いて未実装だった。版 6 は、まだリリースしていないため、版 6 のまま入れる。4.2b が `main` に入るまで、porter をリリースしない。実装を S1 から S5 に分け、付属の道具、性能の測定、最終仕様の改訂を続ける。最終仕様から決まらない 5 点を、Q-145 から Q-149 で確認する。回答に依存しない S1 の一部と S2 の実装を始めた |
+| 2026-12-24 19:08 | Q-145 から Q-149 の回答の確認と検討用 Markdown の版 36 | Q-145 は C、Q-146 は C (その他)、Q-147 から Q-149 は A。`tshark` を使うテストは、CI と `make bin-test` の対象にせず、必要なときに手元で実行する。LADR-009 と LADR-010 を改め、LADR-017 を加えた。最終仕様に、回答と、再編成の後の実装に合わせた訂正と、計画で決めた細目を反映した。改訂部分の承認を求める。Q-148 により、送信の速さの制限と、Windows の長いパスの porter の分を、この案件の完了を待たずに進める |
 
 ## 反映と検証の記録
 

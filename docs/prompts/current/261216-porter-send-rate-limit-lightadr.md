@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-16 12:38:59 JST
+最終更新日時: 2026-12-24 19:08:41 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: 261216-porter-send-rate-limit-overview.md、261216-porter-send-rate-limit-discussion.md (削除あり)
@@ -25,7 +25,7 @@
 | [LADR-007](#ladr-007-raw-モード以外の通信種別に適用する) | RAW モード以外の通信種別に適用する | 2026-12-16 | [Q-007](261216-porter-send-rate-limit-discussion.md#q-007-対象の通信種別) |
 | [LADR-008](#ladr-008-global-とサービスの両方に置き未指定なら制限しない) | global とサービスの両方に置き未指定なら制限しない | 2026-12-16 | [Q-008](261216-porter-send-rate-limit-discussion.md#q-008-設定の置き場所と既定値) |
 | [LADR-009](#ladr-009-送信スレッドで送出を遅らせ戻り値は従来どおりとする) | 送信スレッドで送出を遅らせ戻り値は従来どおりとする | 2026-12-16 | [Q-009](261216-porter-send-rate-limit-discussion.md#q-009-上限を超えたときの呼び出し元への見え方) |
-| [LADR-010](#ladr-010-実装は通信記録の案件の完了後に着手する) | 実装は通信記録の案件の完了後に着手する | 2026-12-16 | [Q-010](261216-porter-send-rate-limit-discussion.md#q-010-着手の時期) |
+| [LADR-010](#ladr-010-実装は通信記録の案件の完了後に着手する) | 実装は通信記録の案件の完了後に着手する | 2026-12-24 | [Q-010](261216-porter-send-rate-limit-discussion.md#q-010-着手の時期)、[Q-148](261212-porter-packet-trace-discussion.md#q-148-待っている-2-つの案件の着手の時期) |
 | [LADR-011](#ladr-011-raw-モードのサービスに書いた設定は設定エラーとする) | RAW モードのサービスに書いた設定は設定エラーとする | 2026-12-16 | [Q-011](261216-porter-send-rate-limit-discussion.md#q-011-raw-モードのサービスに書いた設定の扱い) |
 | [LADR-012](#ladr-012-集中許容量が最大パケット長より小さければ設定エラーとする) | 集中許容量が最大パケット長より小さければ設定エラーとする | 2026-12-16 | [Q-012](261216-porter-send-rate-limit-discussion.md#q-012-集中許容量が最大パケット長より小さい場合) |
 | [LADR-013](#ladr-013-サービスの--1-で制限を外し-0-は-global-の値を使う) | サービスの -1 で制限を外し 0 は global の値を使う | 2026-12-16 | [Q-013](261216-porter-send-rate-limit-discussion.md#q-013-速度に-0-を書いた場合)、[Q-020](261216-porter-send-rate-limit-discussion.md#q-020-速度の-0-と既存の-0-と--1-の規則の食い違い) |
@@ -246,7 +246,7 @@ UDP の通常モード (unicast、multicast、broadcast、unicast_bidir、unicas
 ## LADR-010 実装は通信記録の案件の完了後に着手する
 
 決定者: Tetsuo Honda  
-最終更新日: 2026-12-16
+最終更新日: 2026-12-24
 
 ### 背景と課題
 
@@ -258,13 +258,14 @@ UDP の通常モード (unicast、multicast、broadcast、unicast_bidir、unicas
 
 ### 決定
 
-検討と最終仕様の作成は今から進め、実装は通信記録の案件の完了後に着手します。
+通信記録の案件の完了を待たず、変更するファイルが重ならない時点から着手します。文書と設定の部分は、通信記録の案件がフロー制御パケットに理由の 1 バイトを加えた後に、送信の処理は、通信記録の案件の抑制の実装と結合テストの後に着手します。
 
 ### 経緯
 
 | 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
 | --- | --- | --- | --- | --- |
 | 2026-12-16 12:19 | [Q-010](261216-porter-send-rate-limit-discussion.md#q-010-着手の時期) | A (推奨) | なし | 決定を新設 |
+| 2026-12-24 19:07 | [Q-148](261212-porter-packet-trace-discussion.md#q-148-待っている-2-つの案件の着手の時期) (通信記録の案件) | A (推奨) | なし | 完了を待つ決定を、ファイルが重ならない時点から始める決定に改めた |
 
 ## LADR-011 RAW モードのサービスに書いた設定は設定エラーとする
 
