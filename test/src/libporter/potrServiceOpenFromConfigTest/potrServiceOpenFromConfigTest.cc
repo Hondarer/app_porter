@@ -38,12 +38,12 @@ class PotrServiceOpenFromConfigTest : public Test
         real_config_path = builder.build();
         ASSERT_FALSE(real_config_path.empty());
 
-        ON_CALL(mock_cplat, cplat_fopen(_, _, _))
+        ON_CALL(mock_cplat, cplat_file_open(_, _, _, _))
             .WillByDefault(
-                [this](const char *path, const char *modes, cplat_error *detail) -> FILE *
+                [this](cplat_file *file, const char *path, int flags, cplat_error *detail_out) -> int
                 {
                     opened_paths.push_back(path);
-                    return delegate_real_cplat_fopen(real_config_path.c_str(), modes, detail);
+                    return delegate_real_cplat_file_open(file, real_config_path.c_str(), flags, detail_out);
                 });
         ON_CALL(mock_porter, api_service_open_validated(_, _, _, _, _, _, _, _, _))
             .WillByDefault(

@@ -406,7 +406,7 @@ TEST_F(porterSendRecvTraceTest, service_without_trace_path_writes_no_file)
     // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, receiver_callback, &receiver,
                                          receiver_trace_path.c_str()));
-    // [状態確認] - 第 6 引数に nullptr を指定した送信側の potr_service_open() の戻り値が POTR_OK であること。
+    // [状態確認] - 最後の引数に nullptr を指定した送信側の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, &sender, nullptr));
 
     // Pre-Assert

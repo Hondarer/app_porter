@@ -111,9 +111,9 @@ class TempJsoncFile
 void setup_stream(NiceMock<Mock_cplat> &mock_cplat, const TempJsoncFile &file, const char *path)
 {
     std::string real_path = file.path();
-    ON_CALL(mock_cplat, cplat_fopen(StrEq(path), StrEq("rb"), nullptr))
-        .WillByDefault(Invoke([real_path](const char *, const char *mode, cplat_error *err) -> FILE *
-                              { return delegate_real_cplat_fopen(real_path.c_str(), mode, err); }));
+    ON_CALL(mock_cplat, cplat_file_open(_, StrEq(path), CPLAT_FILE_OPEN_READ, _))
+        .WillByDefault(Invoke([real_path](cplat_file *opened, const char *, int flags, cplat_error *detail_out) -> int
+                              { return delegate_real_cplat_file_open(opened, real_path.c_str(), flags, detail_out); }));
 }
 
 bool has_issue(const recorded_validation &rec, potr_config_issue_kind kind, const std::string &path)
@@ -202,14 +202,15 @@ TEST(potrConfigValidateFileTest, abortsOnSyntaxIoAndMidValidationOom)
     opts.user_data = &rec_io;
 
     // Pre-Assert_2
-    // [Pre-Assert確認_異常系] - cplat_fopen() が "nofile.jsonc" と等しい文字列、"rb" と等しい文字列、nullptr を指定して 1 回呼び出されること。
-    // [Pre-Assert手順] - cplat_fopen() から nullptr を返す。
-    EXPECT_CALL(mock_cplat, cplat_fopen(StrEq("nofile.jsonc"), StrEq("rb"), nullptr)).WillOnce(Return(nullptr));
+    // [Pre-Assert確認_異常系] - cplat_file_open() が、"nofile.jsonc" と等しい文字列と CPLAT_FILE_OPEN_READ を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - cplat_file_open() から CPLAT_ERR_NOT_FOUND を返す。
+    EXPECT_CALL(mock_cplat, cplat_file_open(_, StrEq("nofile.jsonc"), CPLAT_FILE_OPEN_READ, _))
+        .WillOnce(Return(CPLAT_ERR_NOT_FOUND));
 
     // Act_2
     int ret_io = potr_config_validate_file("nofile.jsonc", &opts, &count);
     size_t io_count = count;
-    // [状態確認] - cplat_fopen() の呼び出し期待を検証してクリアする Mock::VerifyAndClearExpectations() の戻り値が true であること。
+    // [状態確認] - cplat_file_open() の呼び出し期待を検証してクリアする Mock::VerifyAndClearExpectations() の戻り値が true であること。
     ASSERT_TRUE(Mock::VerifyAndClearExpectations(&mock_cplat));
 
     // 3) global 報告後のパス構築での OOM (途中のメモリ不足)

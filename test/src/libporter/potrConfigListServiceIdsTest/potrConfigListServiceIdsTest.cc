@@ -68,9 +68,9 @@ class TempJsoncFile
 void setup_stream(NiceMock<Mock_cplat> &mock_cplat, const TempJsoncFile &file, const char *path)
 {
     std::string real_path = file.path();
-    ON_CALL(mock_cplat, cplat_fopen(StrEq(path), StrEq("rb"), nullptr))
-        .WillByDefault(Invoke([real_path](const char *, const char *mode, cplat_error *err) -> FILE *
-                              { return delegate_real_cplat_fopen(real_path.c_str(), mode, err); }));
+    ON_CALL(mock_cplat, cplat_file_open(_, StrEq(path), CPLAT_FILE_OPEN_READ, _))
+        .WillByDefault(Invoke([real_path](cplat_file *opened, const char *, int flags, cplat_error *detail_out) -> int
+                              { return delegate_real_cplat_file_open(opened, real_path.c_str(), flags, detail_out); }));
 }
 } // namespace
 
@@ -125,9 +125,10 @@ TEST(potrConfigListServiceIdsTest, returnsIoErrorWhenFileCannotBeOpened)
     size_t count = 5U;
 
     // Pre-Assert
-    // [Pre-Assert確認_異常系] - cplat_fopen() がバイナリ モード "rb" で呼ばれること。
-    // [Pre-Assert手順] - nullptr を返す。
-    EXPECT_CALL(mock_cplat, cplat_fopen(StrEq("missing.jsonc"), StrEq("rb"), nullptr)).WillOnce(Return(nullptr));
+    // [Pre-Assert確認_異常系] - cplat_file_open() が、指定したパスと CPLAT_FILE_OPEN_READ で 1 回呼ばれること。
+    // [Pre-Assert手順] - CPLAT_ERR_NOT_FOUND を返す。
+    EXPECT_CALL(mock_cplat, cplat_file_open(_, StrEq("missing.jsonc"), CPLAT_FILE_OPEN_READ, _))
+        .WillOnce(Return(CPLAT_ERR_NOT_FOUND));
 
     // Act
     int actual_ret = potr_config_list_service_ids("missing.jsonc", &ids, &count);
@@ -158,8 +159,8 @@ TEST(potrConfigListServiceIdsTest, listsOnlyServiceSectionsAndExpandsBeyondDefau
     // [状態] - 70 個の service 定義を含む JSONC を用意する。
 
     // Pre-Assert
-    // [Pre-Assert確認_正常系] - cplat_fopen() が "rb" で 1 回呼ばれること。
-    EXPECT_CALL(mock_cplat, cplat_fopen(StrEq("config.jsonc"), StrEq("rb"), nullptr)).Times(1);
+    // [Pre-Assert確認_正常系] - cplat_file_open() が CPLAT_FILE_OPEN_READ で 1 回呼ばれること。
+    EXPECT_CALL(mock_cplat, cplat_file_open(_, StrEq("config.jsonc"), CPLAT_FILE_OPEN_READ, _)).Times(1);
 
     // Act
     int actual_ret = potr_config_list_service_ids("config.jsonc", &ids, &count);

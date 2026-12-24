@@ -11,7 +11,7 @@
     "enabled": false,
     // 詳細度。metadata (メタデータのみ)、head_n (先頭 N バイト)、full (全文)。省略時は metadata。
     "verbosity": "metadata",
-    // 先頭から保存するバイト数 (1 〜 65419)。verbosity が head_n のときは必須。
+    // 先頭から保存するバイト数 (1 〜 65411)。verbosity が head_n のときは必須。
     // "head_bytes": 64,
     // 本文の保存を許可するパケット種別。"PING"、"REPORT"、"FLOW_CONTROL"、"HANDSHAKE" の配列。省略時は空。
     // DATA とその再送は詳細度に従って常に対象。KEY、種別不明、検証失敗の場合は詳細度にかかわらず本文を残しません。

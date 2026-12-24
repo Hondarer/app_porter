@@ -6,20 +6,19 @@
  */
 
 #include <stdint.h>
-#include <stdio.h>
 #include <string.h>
 
 #include <cJSON.h>
 #include <cJSON_JSONC.h>
 
-#include <cplat/crt/stdio.h>
+#include <cplat/crt/file.h>
 #include <cplat/crt/stdlib.h>
 #include <cplat/runtime/memory_lock.h>
 
 #include <porter/porter_result.h>
 #include <porter/protocol/config_document.h>
 
-/** 1 回の fread() で読むチャンク サイズと初期読み取りバッファー容量 [byte]。 */
+/** 1 回の cplat_file_read() で読むチャンク サイズと初期読み取りバッファー容量 [byte]。 */
 #define CONFIG_DOCUMENT_CHUNK_SIZE 4096U
 
 /** 文字列内の "\u0000" 検出で使う字句解析状態。 */
@@ -40,7 +39,7 @@ static int check_no_nul_or_u0000(const char *buf, size_t used, potr_internal_con
 int potr_internal_config_document_load(const char *config_path, potr_internal_config_reporter *reporter,
                                        struct cJSON **root_out)
 {
-    FILE *fp = NULL;
+    cplat_file file;
     char chunk[CONFIG_DOCUMENT_CHUNK_SIZE];
     char *buf = NULL;
     size_t cap = CONFIG_DOCUMENT_CHUNK_SIZE;
@@ -58,110 +57,89 @@ int potr_internal_config_document_load(const char *config_path, potr_internal_co
     }
 
     /*
-     * Windows のテキスト モードで 0x1A が終端扱いされることを避けるため、バイナリ モードで開く。
-     * see: https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/fopen-wfopen
+     * cplat_file_open() は、Windows でも削除の共有を許可して開くため、読んでいる間のほかのプロセスによる置き換えを妨げない。
+     * 内容はバイト列のまま読み、鍵やパスフレーズの断片を残す中間のバッファーも使わない。
      */
-    fp = cplat_fopen(config_path, "rb", NULL);
-    if (fp == NULL)
-    {
-        return POTR_ERR_IO;
-    }
+    cplat_file_init(&file);
 
-    /* 鍵やパスフレーズの断片が stdio バッファーへ残留するのを防ぐため、バッファリングを無効にする。 */
-    if (setvbuf(fp, NULL, _IONBF, 0U) != 0)
+    if (cplat_file_open(&file, config_path, CPLAT_FILE_OPEN_READ, NULL) != CPLAT_OK)
     {
-        /* 読み取り専用ストリームであり、setvbuf 失敗で破棄するため fclose の戻り値は明示的に破棄する */
-        (void)fclose(fp);
         return POTR_ERR_IO;
     }
 
     buf = (char *)cplat_malloc(cap);
     if (buf == NULL)
     {
-        /* メモリ不足で中断する読み取り専用ストリームのため、fclose の戻り値は明示的に破棄する */
-        (void)fclose(fp);
-        return POTR_ERR_OUT_OF_MEMORY;
+        ret = POTR_ERR_OUT_OF_MEMORY;
+        goto cleanup;
     }
 
     for (;;)
     {
-        size_t n = fread(chunk, 1U, sizeof(chunk), fp);
+        size_t n = 0U;
 
-        if (n > 0U)
+        if (cplat_file_read(&file, chunk, sizeof(chunk), &n, NULL) != CPLAT_OK)
         {
-            if (used > (SIZE_MAX - 1U) - n)
+            ret = POTR_ERR_IO;
+            goto cleanup;
+        }
+
+        /* 終端では 0 が返る。終端より前でも、指定した長さより短く読まれることがある。 */
+        if (n == 0U)
+        {
+            break;
+        }
+
+        if (used > (SIZE_MAX - 1U) - n)
+        {
+            ret = POTR_ERR_OUT_OF_MEMORY;
+            goto cleanup;
+        }
+
+        while (used + n + 1U > cap)
+        {
+            size_t next_cap;
+            char *next_buf;
+
+            if (cap > SIZE_MAX / 2U)
+            {
+                next_cap = used + n + 1U;
+            }
+            else
+            {
+                next_cap = cap * 2U;
+            }
+
+            /* 旧バッファーを解放前に容量全体へゼロ埋めするため、cplat_realloc() は使用しない。 */
+            next_buf = (char *)cplat_malloc(next_cap);
+            if (next_buf == NULL)
             {
                 ret = POTR_ERR_OUT_OF_MEMORY;
                 goto cleanup;
             }
 
-            while (used + n + 1U > cap)
+            if (used > 0U)
             {
-                size_t next_cap;
-                char *next_buf;
-
-                if (cap > SIZE_MAX / 2U)
-                {
-                    next_cap = used + n + 1U;
-                }
-                else
-                {
-                    next_cap = cap * 2U;
-                }
-
-                /* 旧バッファーを解放前に容量全体へゼロ埋めするため、cplat_realloc() は使用しない。 */
-                next_buf = (char *)cplat_malloc(next_cap);
-                if (next_buf == NULL)
-                {
-                    ret = POTR_ERR_OUT_OF_MEMORY;
-                    goto cleanup;
-                }
-
-                if (used > 0U)
-                {
-                    memcpy(next_buf, buf, used);
-                }
-
-                cplat_secure_zero(buf, cap);
-                cplat_free(buf);
-                buf = next_buf;
-                cap = next_cap;
+                memcpy(next_buf, buf, used);
             }
 
-            memcpy(buf + used, chunk, n);
-            used += n;
+            cplat_secure_zero(buf, cap);
+            cplat_free(buf);
+            buf = next_buf;
+            cap = next_cap;
         }
 
-        if (n < sizeof(chunk))
-        {
-            /*
-             * 短縮読み取りが正常な EOF か入出力エラーかを ferror() で区別する。
-             * see: https://en.cppreference.com/w/c/io/ferror
-             */
-            if (ferror(fp) != 0)
-            {
-                ret = POTR_ERR_IO;
-                goto cleanup;
-            }
-
-            break;
-        }
+        memcpy(buf + used, chunk, n);
+        used += n;
     }
-
-    /* 読み取り完了後の入力専用ストリームであり、エラーは ferror() で確認済みのため戻り値は明示的に破棄する */
-    (void)fclose(fp);
-    fp = NULL;
 
     buf[used] = '\0';
 
     ret = potr_internal_config_document_parse(buf, used, reporter, root_out);
 
 cleanup:
-    if (fp != NULL)
-    {
-        /* 異常終了時の読み取り専用ストリーム解放のため、fclose の戻り値は明示的に破棄する */
-        (void)fclose(fp);
-    }
+    /* 読み取り専用で開いたファイルであり、閉じる処理の失敗で結果を変えないため、戻り値は明示的に破棄する。 */
+    (void)cplat_file_close(&file, NULL);
     cplat_secure_zero(chunk, sizeof(chunk));
 
     if (buf != NULL)

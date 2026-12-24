@@ -1,8 +1,7 @@
 #ifndef PORTER_CONFIG_TEST_HELPER_H
 #define PORTER_CONFIG_TEST_HELPER_H
 
-#include <cstdint>
-#include <cstdio>
+#include <cstddef>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -31,61 +30,33 @@ class ConfigLineStream
 
     explicit ConfigLineStream(std::string raw_bytes) : data_(std::move(raw_bytes)) {}
 
-    static FILE *handle()
-    {
-        return reinterpret_cast<FILE *>(static_cast<uintptr_t>(0x1));
-    }
-
     void setChunkLimit(size_t max_size)
     {
         chunk_limit_ = max_size;
     }
 
-    size_t readBytes(void *buf, size_t size, size_t nmemb, FILE *stream)
+    /* 続きを最大 size バイト読む。setChunkLimit() で上限を設けた場合は、それより短く読む。終端では 0 を返す。 */
+    size_t readBytes(void *buf, size_t size)
     {
-        size_t max_elements;
-        size_t remaining;
-        size_t avail_elements;
-        size_t copy_elements;
-        size_t copy_size;
+        size_t length = data_.size() - offset_;
 
-        if (buf == nullptr || size == 0U || nmemb == 0U || stream != handle())
+        if (length > size)
         {
-            return 0U;
+            length = size;
         }
 
-        if (offset_ >= data_.size())
+        if (chunk_limit_ > 0U && length > chunk_limit_)
         {
-            return 0U;
+            length = chunk_limit_;
         }
 
-        remaining = data_.size() - offset_;
-        max_elements = nmemb;
-        if (chunk_limit_ > 0U && chunk_limit_ / size < max_elements)
+        if (length > 0U)
         {
-            max_elements = chunk_limit_ / size;
-            if (max_elements == 0U)
-            {
-                max_elements = 1U;
-            }
+            memcpy(buf, data_.data() + offset_, length);
+            offset_ += length;
         }
 
-        avail_elements = remaining / size;
-        copy_elements = (avail_elements < max_elements) ? avail_elements : max_elements;
-        copy_size = copy_elements * size;
-        if (copy_size == 0U && size == 1U && remaining > 0U)
-        {
-            copy_elements = 1U;
-            copy_size = 1U;
-        }
-
-        if (copy_size > 0U)
-        {
-            memcpy(buf, data_.data() + offset_, copy_size);
-            offset_ += copy_size;
-        }
-
-        return copy_elements;
+        return length;
     }
 
   private:
