@@ -1987,3 +1987,170 @@ TEST(apiOpenPathsUdpTest, group_retry_binds_after_address_appears)
     EXPECT_EQ(cplat_hton32(0xC0000202U), ctx.group_local_addr[1]);
     EXPECT_EQ(0, ctx.group_bind_retry_pending); // [確認_正常系] - 開けていない経路がない 0 であること。
 }
+
+// AC-04: GROUP で、自局にアドレスがない経路を診断出力の警告に残し、残りの経路で開くことの確認
+TEST(apiOpenPathsUdpTest, group_open_warns_absent_paths_and_uses_remaining_path)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    setup_default_udp_watch_and_ttl(mock_cplat);
+    // [状態] - cplat_net_local_ipv4_addresses() から、192.0.2.1 だけを返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_net_local_ipv4_addresses(_, _, _))
+        .WillByDefault(
+            [](uint32_t *addrs, size_t capacity, size_t *count)
+            {
+                *count = 1U;
+                if (addrs != nullptr && capacity > 0U)
+                {
+                    addrs[0] = cplat_hton32(0xC0000201U);
+                }
+                return CPLAT_OK;
+            });
+    // [状態] - cplat_socket_open() から、出力にソケット番号 9 を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_open(_, _, _))
+        .WillByDefault(DoAll(SetArgPointee<1>(static_cast<cplat_socket>(9)), Return(CPLAT_OK)));
+    // [状態] - cplat_socket_watch_detach() が、何もしないように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_detach(_)).WillByDefault(Return());
+    // [状態] - cplat_socket_close() が、何もしないように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_close(_)).WillByDefault(Return());
+    const char *const roster[4] = {"192.0.2.1", "198.51.100.0/24", "192.0.2.3", "203.0.113.0/24"};
+    potr_internal_group_member self = {};
+    self.member_id = 1U;
+    potr_context ctx = {};
+    for (size_t i = 0U; i < 4U; i++)
+    {
+        self.path_present[i] = 1U;
+        // [状態確認] - roster[i] を指定した potr_internal_ipv4_range_parse() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_internal_ipv4_range_parse(roster[i], &self.path_range[i]));
+        ctx.sock[i] = CPLAT_INVALID_SOCKET;
+    }
+    ctx.service.service_id = 1001;
+    ctx.service.type = POTR_TYPE_UNICAST_RAW_GROUP;
+    ctx.service.port = 5000U;
+    ctx.self_member_id = 1U;
+    ctx.group_members = &self;
+    ctx.group_member_count = 1U;
+    ctx.group_has_bind_addr[1] = 1U;
+    ctx.group_bind_addr[1] = cplat_hton32(0xC633640AU);
+    ctx.health_interval.control = POTR_TIME_CONTROL_VALUE;
+    ctx.health_interval.value = cplat_timespan{3, 0};
+    // [状態] - 4 経路のうち、経路 0 だけが自局にあるサービスを用意する。経路 1 は bind するアドレス 198.51.100.10 を渡し、経路 2 は固定のアドレス、経路 3 は範囲で、どちらも bind するアドレスを渡さない。
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - cplat_socket_bind() がソケット番号 9 を指定して 1 回だけ呼び出されること。
+    // [Pre-Assert手順] - cplat_socket_bind() から CPLAT_OK を返す。
+    EXPECT_CALL(mock_cplat, cplat_socket_bind(static_cast<cplat_socket>(9), _, _)).WillOnce(Return(CPLAT_OK));
+    // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+    // [Pre-Assert確認_正常系] - 経路 1 の渡したアドレスが自局にないことが、WARNING で 1 回記録されること。
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
+                                                   HasSubstr("service_id=1001 member_id=1 path=1 addr=198.51.100.10"
+                                                             " not assigned locally, will retry")))
+        .Times(1);
+    // [Pre-Assert確認_正常系] - 経路 2 の固定のアドレスが自局にないことが、WARNING で 1 回記録されること。
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
+                                                   HasSubstr("service_id=1001 member_id=1 path=2 no local address"
+                                                             " matches roster, will retry")))
+        .Times(1);
+    // [Pre-Assert確認_正常系] - 経路 3 の範囲に入るアドレスが自局にないことが、WARNING で 1 回記録されること。
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
+                                                   HasSubstr("service_id=1001 member_id=1 path=3 no local address"
+                                                             " matches roster, will retry")))
+        .Times(1);
+
+    // Act
+    int actual_ret = api_open_paths_unicast_raw_group(&ctx); // [手順] - 4 経路の GROUP を開く。
+
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 残りの経路で開き、戻り値が POTR_OK であること。
+    EXPECT_EQ(static_cast<cplat_socket>(9), ctx.sock[0]); // [確認_正常系] - ctx.sock[0] がソケット番号 9 であること。
+    // [確認_正常系] - ctx.group_local_addr[0] が 192.0.2.1 であること。
+    EXPECT_EQ(cplat_hton32(0xC0000201U), ctx.group_local_addr[0]);
+    EXPECT_EQ(CPLAT_INVALID_SOCKET, ctx.sock[1]); // [確認_正常系] - 経路 1 を開いていないこと。
+    EXPECT_EQ(CPLAT_INVALID_SOCKET, ctx.sock[2]); // [確認_正常系] - 経路 2 を開いていないこと。
+    EXPECT_EQ(CPLAT_INVALID_SOCKET, ctx.sock[3]); // [確認_正常系] - 経路 3 を開いていないこと。
+    EXPECT_EQ(1, ctx.group_bind_retry_pending);   // [確認_正常系] - 開けていない経路が残る 1 であること。
+}
+
+// AC-04: GROUP で、サービスを開いた後の試行で候補のアドレスが 2 つ以上ある間は、診断出力に残して経路を開かないことの確認
+TEST(apiOpenPathsUdpTest, group_retry_logs_and_waits_while_multiple_addresses_match)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    setup_default_udp_watch_and_ttl(mock_cplat);
+    // [状態] - 自局のアドレスを 192.0.2.2 と 192.0.2.3 にする。
+    std::vector<uint32_t> local_addrs = {cplat_hton32(0xC0000202U), cplat_hton32(0xC0000203U)};
+    // [状態] - cplat_net_local_ipv4_addresses() から、local_addrs の内容を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_net_local_ipv4_addresses(_, _, _))
+        .WillByDefault(
+            [&](uint32_t *addrs, size_t capacity, size_t *count)
+            {
+                *count = local_addrs.size();
+                if (addrs != nullptr)
+                {
+                    std::copy_n(local_addrs.begin(), (std::min)(capacity, local_addrs.size()), addrs);
+                }
+                return CPLAT_OK;
+            });
+    // [状態] - cplat_socket_open() から、出力にソケット番号 9 を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_open(_, _, _))
+        .WillByDefault(DoAll(SetArgPointee<1>(static_cast<cplat_socket>(9)), Return(CPLAT_OK)));
+    potr_internal_group_member self = {};
+    self.member_id = 1U;
+    self.path_present[0] = 1U;
+    self.path_present[1] = 1U;
+    // [状態確認] - "198.51.100.1" を指定した potr_internal_ipv4_range_parse() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_ipv4_range_parse("198.51.100.1", &self.path_range[0]));
+    // [状態確認] - "192.0.2.0/24" を指定した potr_internal_ipv4_range_parse() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_ipv4_range_parse("192.0.2.0/24", &self.path_range[1]));
+    potr_context ctx = {};
+    ctx.service.service_id = 1001;
+    ctx.service.type = POTR_TYPE_UNICAST_RAW_GROUP;
+    ctx.service.port = 5000U;
+    ctx.self_member_id = 1U;
+    ctx.group_members = &self;
+    ctx.group_member_count = 1U;
+    ctx.group_path_enabled[0] = 1U;
+    ctx.group_path_enabled[1] = 1U;
+    ctx.n_path = 2;
+    ctx.sock[0] = static_cast<cplat_socket>(8);
+    ctx.sock[1] = CPLAT_INVALID_SOCKET;
+    ctx.group_bind_retry_pending = 1;
+    ctx.health_interval.control = POTR_TIME_CONTROL_VALUE;
+    ctx.health_interval.value = cplat_timespan{3, 0};
+    ctx.group_next_bind_retry_at = cplat_monotonic_time{10, 0};
+    // [状態] - 経路 0 は開いていて、経路 1 (192.0.2.0/24) は開けていない、試行の間隔が 3 秒のサービスを用意する。
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - cplat_socket_bind() がソケット番号 9 を指定して 1 回だけ呼び出されること。
+    // [Pre-Assert手順] - cplat_socket_bind() から CPLAT_OK を返す。
+    EXPECT_CALL(mock_cplat, cplat_socket_bind(static_cast<cplat_socket>(9), _, _)).WillOnce(Return(CPLAT_OK));
+    // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+    // [Pre-Assert確認_異常系] - 経路 1 の候補のアドレスが 2 つあることが、ERROR で 1 回記録されること。
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_ERROR, nullptr,
+                                                   HasSubstr("service_id=1001 member_id=1 path=1 multiple local"
+                                                             " addresses (2) match range")))
+        .Times(1);
+
+    // Act
+    // [手順] - 候補のアドレスが 2 つある 10 秒に試行する。
+    int multiple_ret = api_group_retry_unbound_paths(&ctx, cplat_monotonic_time{10, 0});
+    cplat_socket multiple_sock = ctx.sock[1];
+    int multiple_pending = ctx.group_bind_retry_pending;
+    local_addrs.pop_back(); // [手順] - 自局のアドレスから 192.0.2.3 を外す。
+    // [手順] - 候補のアドレスが 1 つになった 13 秒に試行する。
+    int single_ret = api_group_retry_unbound_paths(&ctx, cplat_monotonic_time{13, 0});
+
+    // Assert
+    EXPECT_EQ(0, multiple_ret); // [確認_異常系] - 候補が 2 つある間の戻り値が 0 であること。
+    // [確認_異常系] - 候補が 2 つある間の ctx.sock[1] が CPLAT_INVALID_SOCKET であること。
+    EXPECT_EQ(CPLAT_INVALID_SOCKET, multiple_sock);
+    EXPECT_EQ(1, multiple_pending); // [確認_異常系] - 候補が 2 つある間は、開けていない経路が残る 1 であること。
+    EXPECT_EQ(1, single_ret);       // [確認_正常系] - 候補が 1 つになった後の戻り値が 1 であること。
+    EXPECT_EQ(static_cast<cplat_socket>(9), ctx.sock[1]); // [確認_正常系] - ctx.sock[1] がソケット番号 9 であること。
+    // [確認_正常系] - ctx.group_local_addr[1] が 192.0.2.2 であること。
+    EXPECT_EQ(cplat_hton32(0xC0000202U), ctx.group_local_addr[1]);
+}

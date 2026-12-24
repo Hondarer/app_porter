@@ -277,7 +277,28 @@ TEST_F(unicastRawGroupTest, ac07_rawPacketFilteringAndDedup)
 TEST_F(unicastRawGroupTest, ac08_ac09_ac13_allSendTargetsSequencingAndResults)
 {
     // Arrange
+    SendRecorder sent;
+    sent.install(mock_cplat);   // [状態] - 局の送出を記録するようにする。
     auto ips = getStationIps(); // [状態] - 局に割り当てる、127.0.0.0/8 の 4 個のアドレスを用意する。
+    cplat_ipv4_endpoint b_endpoint = {};
+    cplat_ipv4_endpoint c_endpoint = {};
+    // [状態確認] - ips[1] を指定した makeEndpoint() の戻り値が true であること。
+    ASSERT_TRUE(makeEndpoint(ips[1].c_str(), 0U, &b_endpoint));
+    // [状態確認] - ips[2] を指定した makeEndpoint() の戻り値が true であること。
+    ASSERT_TRUE(makeEndpoint(ips[2].c_str(), 0U, &c_endpoint));
+    // [状態] - A が text を載せて送出した DATA の宛先のアドレスを、送出の順に返すラムダ destinationsOf() を用意する。
+    auto destinationsOf = [&sent](const std::string &text)
+    {
+        std::vector<uint32_t> out;
+        for (const SentPacket &packet : sent.from(1U, POTR_FLAG_DATA))
+        {
+            if (std::search(packet.wire.begin(), packet.wire.end(), text.begin(), text.end()) != packet.wire.end())
+            {
+                out.push_back(packet.destination);
+            }
+        }
+        return out;
+    };
     uint16_t port = allocPort();
     potr_global_config g = makeGlobal(150, 1000, 80);
     potr_member_def members[4] = {};
@@ -322,6 +343,8 @@ TEST_F(unicastRawGroupTest, ac08_ac09_ac13_allSendTargetsSequencingAndResults)
     // [確認_正常系] - short_res.total が 2 であること。(結果配列が足りなくても、固定相手 2 名分が total に計上されることの確認)
     EXPECT_EQ(2U, short_res.total);
     EXPECT_EQ(POTR_OK, short_items[0].result); // [確認_正常系] - short_items[0].result が POTR_OK であること。
+    // [確認_正常系] - "init" の DATA の送出が、B と C の宛先へ 1 個ずつであること。(起動前の固定相手へも実際に送出し、ほかへは送出しないことの確認)
+    EXPECT_THAT(destinationsOf("init"), UnorderedElementsAre(b_endpoint.address, c_endpoint.address));
 
     // Act_2
     // B と C を起動し、B, C, B, ALL の順で送信 (AC-09)
@@ -391,6 +414,8 @@ TEST_F(unicastRawGroupTest, ac08_ac09_ac13_allSendTargetsSequencingAndResults)
         all_res.total); // [確認_正常系] - all_res.total が 2 であること。(切断の通知の後も B を対象に含めることの確認)
     // [確認_正常系] - "all2" を待つ logs[2].waitForData() の戻り値が true であること。
     EXPECT_TRUE(logs[2].waitForData("all2"));
+    // [確認_正常系] - "all2" の DATA の送出が、B と C の宛先へ 1 個ずつであること。(停止した B の宛先へも実際に送出し続けることの確認)
+    EXPECT_THAT(destinationsOf("all2"), UnorderedElementsAre(b_endpoint.address, c_endpoint.address));
 
     // Act_4
     // 固定の相手がなく、範囲の端局も未認識なら、対象 0 人で POTR_ERR_DISCONNECTED (AC-08)
