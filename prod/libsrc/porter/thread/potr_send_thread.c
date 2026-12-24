@@ -82,8 +82,8 @@
  * まとめ送りでは、経路ごとにパケット列を続けて封緘する。
  * 経路が複数の場合、送出通番 (tx_counter) の割り当て順は、パケットごとに経路を巡る順と異なり、
  * 1 回のまとめ送りの中で POTR_SEND_BATCH_MAX_PACKETS と経路数の積より小さい範囲でずれる。
- * 受信側の重複検出は直近 256 通番の範囲で順不同の到着を受け入れ、DATA の順序は通番 (seq_num) で整列するため、
- * ずれの最大値をこの範囲内に保つ。
+ * 受信側は、再送攻撃の検出の窓 (直近 4,096 個の送出番号) の範囲で順不同の到着を受け入れ、
+ * DATA の順序は通番 (seq_num) で整列するため、ずれの最大値をこの範囲内に保つ。
  */
 static_assert(POTR_SEND_BATCH_MAX_PACKETS * POTR_MAX_PATH <
                   CPLAT_SIZEOF_MEMBER(potr_internal_replay_window, bitmap) * CHAR_BIT,
@@ -794,8 +794,7 @@ static int udp_flush_packets(potr_context *ctx, const uint8_t *payload_base, siz
      * ロック順は send_window_mutex -> fc->mutex とする。相乗りしない通信種別ではロックを増やさない。
      * まとめて送る場合も、相乗りの値は 1 回だけ求めて先頭の外側パケットに載せる。
      */
-    if (is_bidirectional_udp_type(ctx->service.type) &&
-        ctx->flow_control != NULL)
+    if (is_bidirectional_udp_type(ctx->service.type) && ctx->flow_control != NULL)
     {
         uint32_t send_limit = 0U;
 
@@ -920,7 +919,7 @@ static int udp_send_path_dest(potr_context *ctx, potr_internal_tx_session *sessi
                               const potr_internal_peer_context *group_peer, int path_idx, const potr_packet *packets,
                               size_t n_packets, const cplat_ipv4_endpoint *endpoint, int *results)
 {
-    cplat_socket_datagram datagrams[POTR_SEND_BATCH_MAX_PACKETS];
+    cplat_socket_datagram datagrams[POTR_SEND_BATCH_MAX_PACKETS] = {0};
     size_t k;
 
     if (n_packets == 1U)
@@ -1737,8 +1736,7 @@ static int defer_entry_if_blocked(potr_context *ctx, const potr_internal_payload
     if (node == NULL)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
-                   "sender[service_id=%" PRId64 "]: peer=%" PRIu64
-                   " failed to hold suppressed entry (out of memory)",
+                   "sender[service_id=%" PRId64 "]: peer=%" PRIu64 " failed to hold suppressed entry (out of memory)",
                    ctx->service.service_id, entry->peer_id);
         note_lost_fragment(ctx, entry, POTR_ERR_OUT_OF_MEMORY);
         potr_internal_send_queue_complete_failed(&ctx->send_queue, POTR_ERR_OUT_OF_MEMORY);

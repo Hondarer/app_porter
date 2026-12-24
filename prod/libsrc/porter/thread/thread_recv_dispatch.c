@@ -174,9 +174,8 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
                 pkt_kind_str = "DATA";
             }
 
-            POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "recv[service_id=%" PRId64 "]: peer=%u %s seq=%u path=%d",
-                       ctx->service.service_id, (unsigned)slot->peer_id, pkt_kind_str, (unsigned)pkt->seq_num,
-                       path_idx);
+            POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " %s seq=%u path=%d",
+                       ctx->service.service_id, slot->peer_id, pkt_kind_str, (unsigned)pkt->seq_num, path_idx);
         }
 
         if ((pkt->flags & POTR_FLAG_PING) != 0)
@@ -286,15 +285,15 @@ static int dispatch_fin(thread_recv_slot *slot, const potr_packet *pkt, int path
 
     potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
     POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
-               "recv[service_id=%" PRId64 "]: peer=%u FIN received (fin_target_seq=%u recv_next=%u)",
-               ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)pkt->ack_num,
-               (unsigned)slot->recv_window->next_seq);
+               "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " FIN received (fin_target_seq=%u recv_next=%u)",
+               ctx->service.service_id, slot->peer_id, (unsigned)pkt->ack_num, (unsigned)slot->recv_window->next_seq);
 
     fin_action = thread_recv_fin_on_packet(slot, pkt, &fin_target_seq);
     if (fin_action == THREAD_RECV_FIN_PENDING)
     {
-        POTR_TRACE(CPLAT_TRACE_LEVEL_INFO, "recv[service_id=%" PRId64 "]: peer=%u FIN pending (waiting for seq=%u)",
-                   ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)pkt->ack_num);
+        POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
+                   "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " FIN pending (waiting for seq=%u)",
+                   ctx->service.service_id, slot->peer_id, (unsigned)pkt->ack_num);
         thread_recv_window_wait_fin_target(slot, path_idx);
         return 0;
     }

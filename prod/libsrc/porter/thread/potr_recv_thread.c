@@ -1157,7 +1157,8 @@ static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t 
 
             session_ts_from_hdr(pkt->session_tv_sec, pkt->session_tv_nsec, &pkt_ts);
             failed_peer = potr_internal_peer_find_by_session(ctx, pkt->session_id, &pkt_ts);
-            if (failed_peer != NULL && potr_internal_auth_failure_is_stopped(&failed_peer->certificate.auth_failures) != 0)
+            if (failed_peer != NULL &&
+                potr_internal_auth_failure_is_stopped(&failed_peer->certificate.auth_failures) != 0)
             {
                 thread_recv_disconnect_peer_all_paths(ctx, failed_peer);
                 potr_internal_peer_free(ctx, failed_peer);
@@ -1251,13 +1252,13 @@ static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t 
 
     if (is_new_peer)
     {
-        POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
-                   "recv[service_id=%" PRId64 "]: new peer=%u from %u.%u.%u.%u:%u (CONNECTED pending PING+NORMAL)",
-                   ctx->service.service_id, (unsigned)peer->peer_id,
-                   (unsigned)((cplat_ntoh32(sender_addr->address) >> 24) & 0xFF),
-                   (unsigned)((cplat_ntoh32(sender_addr->address) >> 16) & 0xFF),
-                   (unsigned)((cplat_ntoh32(sender_addr->address) >> 8) & 0xFF),
-                   (unsigned)(cplat_ntoh32(sender_addr->address) & 0xFF), (unsigned)cplat_ntoh16(sender_addr->port));
+        POTR_TRACE(
+            CPLAT_TRACE_LEVEL_INFO,
+            "recv[service_id=%" PRId64 "]: new peer=%" PRIu64 " from %u.%u.%u.%u:%u (CONNECTED pending PING+NORMAL)",
+            ctx->service.service_id, peer->peer_id, (unsigned)((cplat_ntoh32(sender_addr->address) >> 24) & 0xFF),
+            (unsigned)((cplat_ntoh32(sender_addr->address) >> 16) & 0xFF),
+            (unsigned)((cplat_ntoh32(sender_addr->address) >> 8) & 0xFF),
+            (unsigned)(cplat_ntoh32(sender_addr->address) & 0xFF), (unsigned)cplat_ntoh16(sender_addr->port));
     }
 
     {

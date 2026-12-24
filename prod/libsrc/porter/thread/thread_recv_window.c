@@ -97,9 +97,9 @@ int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *p
     if (push_ret != POTR_OK)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
-                   "recv[service_id=%" PRId64 "]: peer=%u seq=%u out of recv_window, dropping"
+                   "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " seq=%u out of recv_window, dropping"
                    " (base_seq=%u window_size=%u)",
-                   ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)pkt->seq_num,
+                   ctx->service.service_id, slot->peer_id, (unsigned)pkt->seq_num,
                    (unsigned)slot->recv_window->base_seq, (unsigned)slot->recv_window->window_size);
 
         /*
@@ -114,8 +114,8 @@ int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *p
             if (reorder_gap_ready(slot, next_seq) != 0)
             {
                 POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
-                           "recv[service_id=%" PRId64 "]: peer=%u NACK seq=%u (out of window)", ctx->service.service_id,
-                           (unsigned)slot->peer_id, (unsigned)next_seq);
+                           "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " NACK seq=%u (out of window)",
+                           ctx->service.service_id, slot->peer_id, (unsigned)next_seq);
                 slot_send_nack(slot, next_seq);
             }
         }
@@ -132,8 +132,8 @@ int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *p
     }
     else if (reorder_gap_ready(slot, nack_num) != 0)
     {
-        POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "recv[service_id=%" PRId64 "]: peer=%u NACK seq=%u",
-                   ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)nack_num);
+        POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " NACK seq=%u",
+                   ctx->service.service_id, slot->peer_id, (unsigned)nack_num);
         slot_send_nack(slot, nack_num);
     }
 
@@ -178,8 +178,8 @@ int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *p
     }
     else if (reorder_gap_ready(slot, nack_num) != 0)
     {
-        POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "recv[service_id=%" PRId64 "]: peer=%u NACK seq=%u (post-drain)",
-                   ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)nack_num);
+        POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " NACK seq=%u (post-drain)",
+                   ctx->service.service_id, slot->peer_id, (unsigned)nack_num);
         slot_send_nack(slot, nack_num);
     }
 
@@ -205,8 +205,8 @@ int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt,
     {
         potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
-                   "recv[service_id=%" PRId64 "]: peer=%u REJECT ignored seq=%u (session unknown)",
-                   ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)pkt->ack_num);
+                   "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " REJECT ignored seq=%u (session unknown)",
+                   ctx->service.service_id, slot->peer_id, (unsigned)pkt->ack_num);
         return 0;
     }
 
@@ -227,8 +227,8 @@ int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt,
         potr_internal_window_recv_has_packet(slot->recv_window, pkt->ack_num) != 0)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
-                   "recv[service_id=%" PRId64 "]: peer=%u REJECT ignored seq=%u (next_seq=%u)", ctx->service.service_id,
-                   (unsigned)slot->peer_id, (unsigned)pkt->ack_num, (unsigned)next_seq);
+                   "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " REJECT ignored seq=%u (next_seq=%u)",
+                   ctx->service.service_id, slot->peer_id, (unsigned)pkt->ack_num, (unsigned)next_seq);
         return 0;
     }
 
@@ -237,8 +237,8 @@ int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt,
     if (slot->peer != NULL)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
-                   "recv[service_id=%" PRId64 "]: peer=%u REJECT received seq=%u (packet unrecoverable)",
-                   ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)pkt->ack_num);
+                   "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " REJECT received seq=%u (packet unrecoverable)",
+                   ctx->service.service_id, slot->peer_id, (unsigned)pkt->ack_num);
     }
     else
     {
@@ -422,8 +422,9 @@ void thread_recv_window_check_reorder_timeout(thread_recv_slot *slot)
         return;
     }
 
-    POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "recv[service_id=%" PRId64 "]: peer=%u NACK seq=%u (reorder timeout)",
-               slot->ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)nack_num);
+    POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
+               "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " NACK seq=%u (reorder timeout)",
+               slot->ctx->service.service_id, slot->peer_id, (unsigned)nack_num);
     slot_send_nack(slot, nack_num);
 }
 
@@ -697,9 +698,9 @@ static void warn_window_utilization(const thread_recv_slot *slot, uint32_t seq_n
     if (stretch * NACK_STRETCH_WARN_DEN >= (uint32_t)slot->recv_window->window_size * NACK_STRETCH_WARN_NUM)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
-                   "recv[service_id=%" PRId64 "]: peer=%u recv_window utilization high (%u/%u >= 80%%)"
+                   "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " recv_window utilization high (%u/%u >= 80%%)"
                    " seq=%u base_seq=%u",
-                   slot->ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)stretch,
+                   slot->ctx->service.service_id, slot->peer_id, (unsigned)stretch,
                    (unsigned)slot->recv_window->window_size, (unsigned)seq_num, (unsigned)slot->recv_window->base_seq);
     }
 }
@@ -884,8 +885,9 @@ static void raw_skip_gap(thread_recv_slot *slot, uint32_t resume_seq)
 
     if (is_connected)
     {
-        POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING, "recv[service_id=%" PRId64 "]: peer=%u RAW gap skipped seq=%u..%u",
-                   slot->ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)slot->recv_window->next_seq,
+        POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                   "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " RAW gap skipped seq=%u..%u",
+                   slot->ctx->service.service_id, slot->peer_id, (unsigned)slot->recv_window->next_seq,
                    (unsigned)(resume_seq - 1U));
     }
 
@@ -1237,8 +1239,9 @@ static void slot_retransmit_or_reject(thread_recv_slot *slot, const potr_packet 
 
     if (get_result == POTR_OK && is_too_large == 0)
     {
-        POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "recv[service_id=%" PRId64 "]: peer=%u NACK seq=%u -> retransmit",
-                   ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)ack_num);
+        POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
+                   "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " NACK seq=%u -> retransmit", ctx->service.service_id,
+                   slot->peer_id, (unsigned)ack_num);
 
         /* NACK に応えて DATA を送り直すため、通信記録には再送の印を付ける。 */
         slot_send_packet(slot, &resend_pkt, 1);
@@ -1248,17 +1251,18 @@ static void slot_retransmit_or_reject(thread_recv_slot *slot, const potr_packet 
         if (is_too_large != 0)
         {
             POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
-                       "recv[service_id=%" PRId64 "]: peer=%u NACK seq=%u payload=%zu exceeds payload limit %u of"
+                       "recv[service_id=%" PRId64 "]: peer=%" PRIu64
+                       " NACK seq=%u payload=%zu exceeds payload limit %u of"
                        " the requester -> REJECT",
-                       ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)ack_num, payload_size,
+                       ctx->service.service_id, slot->peer_id, (unsigned)ack_num, payload_size,
                        (unsigned)nack->max_receive_payload);
         }
         else
         {
             /* 送信ウィンドウから外れた通番は再送できないため、REJECT で受信側に再送不能を通知する。 */
             POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
-                       "recv[service_id=%" PRId64 "]: peer=%u NACK seq=%u not in window -> REJECT",
-                       ctx->service.service_id, (unsigned)slot->peer_id, (unsigned)ack_num);
+                       "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " NACK seq=%u not in window -> REJECT",
+                       ctx->service.service_id, slot->peer_id, (unsigned)ack_num);
         }
 
         slot_send_reject(slot, ack_num);

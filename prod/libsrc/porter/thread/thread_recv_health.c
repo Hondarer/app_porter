@@ -190,15 +190,16 @@ void thread_recv_health_check_peers(potr_context *ctx)
         if (was_alive != 0)
         {
             POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
-                       "recv[service_id=%" PRId64 "]: peer=%u DISCONNECTED (timeout %" PRId64 ".%09" PRId64 "s)",
-                       ctx->service.service_id, (unsigned)dead_id, elapsed.tv_sec, elapsed.tv_nsec);
+                       "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " DISCONNECTED (timeout %" PRId64 ".%09" PRId64
+                       "s)",
+                       ctx->service.service_id, dead_id, elapsed.tv_sec, elapsed.tv_nsec);
         }
         else
         {
             POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
-                       "recv[service_id=%" PRId64 "]: peer=%u expired without valid packets (timeout %" PRId64
+                       "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " expired without valid packets (timeout %" PRId64
                        ".%09" PRId64 "s)",
-                       ctx->service.service_id, (unsigned)dead_id, elapsed.tv_sec, elapsed.tv_nsec);
+                       ctx->service.service_id, dead_id, elapsed.tv_sec, elapsed.tv_nsec);
         }
 
         memset((void *)ctx->peers[i].remote_path_ping_state, 0, sizeof(ctx->peers[i].remote_path_ping_state));
@@ -329,10 +330,10 @@ potr_internal_optional_monotonic_time thread_recv_health_check_slow_peers(potr_c
         }
 
         POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
-                   "recv[service_id=%" PRId64 "]: disconnecting slow peer=%u (accum=%" PRId64 ".%09" PRId64
+                   "recv[service_id=%" PRId64 "]: disconnecting slow peer=%" PRIu64 " (accum=%" PRId64 ".%09" PRId64
                    "s grace=%" PRId64 ".%09" PRId64 "s reject=%" PRId64 ".%09" PRId64 "s)",
-                   ctx->service.service_id, (unsigned)slow_peers[i], slow_accum[i].tv_sec, slow_accum[i].tv_nsec,
-                   grace.tv_sec, grace.tv_nsec, reject.tv_sec, reject.tv_nsec);
+                   ctx->service.service_id, slow_peers[i], slow_accum[i].tv_sec, slow_accum[i].tv_nsec, grace.tv_sec,
+                   grace.tv_nsec, reject.tv_sec, reject.tv_nsec);
 
         memset((void *)peer->remote_path_ping_state, 0, sizeof(peer->remote_path_ping_state));
         thread_recv_disconnect_peer_all_paths(ctx, peer);

@@ -334,8 +334,8 @@ void thread_recv_infer_remote_path_state_from_data(thread_recv_slot *slot, int p
 
     slot->remote_path_ping_state[path_idx] = POTR_PING_STATE_NORMAL;
     POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
-               "recv[service_id=%" PRId64 "]: peer=%u DATA on path=%d infers remote path state NORMAL",
-               ctx->service.service_id, (unsigned)slot->peer_id, path_idx);
+               "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " DATA on path=%d infers remote path state NORMAL",
+               ctx->service.service_id, slot->peer_id, path_idx);
     thread_recv_sync_path_state(slot);
 }
 
@@ -355,8 +355,8 @@ void thread_recv_learn_sender_path(thread_recv_slot *slot, int path_idx, const c
         {
             slot->dest_addr[path_idx] = *sender;
             slot->peer->n_paths++;
-            POTR_TRACE(CPLAT_TRACE_LEVEL_INFO, "n1_update_path_recv: peer=%u path %d learned",
-                       (unsigned)slot->peer->peer_id, path_idx);
+            POTR_TRACE(CPLAT_TRACE_LEVEL_INFO, "n1_update_path_recv: peer=%" PRIu64 " path %d learned",
+                       slot->peer->peer_id, path_idx);
         }
 
         return;

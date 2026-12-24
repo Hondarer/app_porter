@@ -257,9 +257,10 @@ static void slot_report_message_too_large(thread_recv_slot *slot, size_t size)
     }
 
     POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
-               "recv[service_id=%" PRId64 "]: peer_id=%u message too large, dropping (received=%zu max_message_size=%u"
+               "recv[service_id=%" PRId64 "]: peer_id=%" PRIu64
+               " message too large, dropping (received=%zu max_message_size=%u"
                " count=%" PRIu64 "); check max_message_size of the receiver",
-               ctx->service.service_id, (unsigned)slot->peer_id, size, (unsigned)ctx->global.max_message_size, count);
+               ctx->service.service_id, slot->peer_id, size, (unsigned)ctx->global.max_message_size, count);
 }
 
 /*
