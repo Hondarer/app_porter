@@ -218,12 +218,12 @@ class certificateStaleSessionTraceTest : public testing::TestWithParam<stale_ses
 // - 事前共有鍵: 認証の後、採用判定より前に行う再送攻撃の検査が、記録済みのセッションより古い入力を破棄するため、
 //   POTR_TRACE_DISCARD_REPLAY になる。認証を通らない場合は POTR_TRACE_DISCARD_AUTHENTICATION になるため、
 //   この理由は、認証を通ったことも表す。
-// [サブ手順参照 名前=certificateStaleSessionTraceTest.SetUp 回数=PARAM]
 // potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
 // potr-req: id=POTR-SESSION-FUNC-003; uuid=c8987458-bd12-499d-a649-f7ce89b64f17
 TEST_P(certificateStaleSessionTraceTest, older_session_data_is_recorded_with_reason_and_not_delivered)
 {
     // Arrange
+    // [サブ手順参照 名前=certificateStaleSessionTraceTest.SetUp 回数=PARAM]
     testing::NiceMock<Mock_openssl> mock_openssl;
     const stale_session_case &param = GetParam();
     const std::string config_path = (root / "receiver.trace.jsonc").string();
