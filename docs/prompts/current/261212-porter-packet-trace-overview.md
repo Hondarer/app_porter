@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-24 19:16:52 JST
+最終更新日時: 2026-12-24 19:19:03 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -76,11 +76,11 @@
     - ✅ 4.3. 記録の保持とファイル出力の実装 (4.2a の残りの定期確認を含む。実装と Linux の単体テストは完了 (porter 94171d5)。版 31 の質問はすべて推奨の A で、実装の変更は不要。版 32 の改訂部分は承認済み。CI 49710175544 で失敗したテストの 3 件を直し、 Windows は CI 49798069966 (root 65ae7aae) で成功)
     - ✅ 4.4. 送受信の記録点の組み込み (4.5 とともに Fable に委譲) (`prod/libsrc/porter/infra/potr_socket_io.c`、`prod/libsrc/porter/protocol/packet_seal.c`、受信スレッドなど)。再送の印は封緘の関数の中では付けられないため、呼び出し元 (`thread/thread_recv_window.c` の NACK による再送、`thread/potr_send_thread.c` の TCP の送り直し) から渡す。`slot_send_packet()` は NACK と REJECT の送出にも使うため、DATA の再送だけに印を付ける。Windows は CI 49798069966 (root 65ae7aae) で成功
     - ✅ 4.5. potr_service_open() の 6 引数化、prod/ と test/ の呼び出し元の移行と再ビルド、prod/include/、test/src/libporter/exportTest/exportTest.cc、docs/api.md の同期 ([Q-039](261212-porter-packet-trace-discussion.md#q-039-引数の省略と既存コードの互換性)) (4.4 とともに Fable に委譲)。Windows は CI 49798069966 (root 65ae7aae) で成功
-    - ⏸️ 4.6. pcapng の形式仕様、解析手段、再送と記録欠落の集計ツールの作成 ([Q-019](261212-porter-packet-trace-discussion.md#q-019-分析用の付属物) で決定)
+    - 🔁️ 4.6. pcapng の形式仕様、解析手段、再送と記録欠落の集計ツールの作成 ([Q-019](261212-porter-packet-trace-discussion.md#q-019-分析用の付属物) で決定)
     - ✅ 4.6a. CI のコンテナーの定義 (`/home/user/oracle-linux-container`) への `tshark` の追加 (取りやめ。[Q-145](261212-porter-packet-trace-discussion.md#q-145-tshark-を使うテストを動かす-ci-の-os) の回答により、CI に `tshark` を導入しない)
-    - ⏸️ 4.7. 単体テストの追加 (`test/` 配下、付属のスクリプトは `bin_test/`)
-    - ⏸️ 4.8. 正本ドキュメントおよびコード コメントへの永続的知見の反映 (`docs/architecture.md` など)
-    - ⏸️ 4.9. 局所テスト (`make`、`make test`、`.warn` の確認) と、機能仕様の検査 (`python3 app/general/bin/check_functional_spec.py`)、`text_style_jp.py` の実施
+    - 🔁️ 4.7. 単体テストの追加 (`test/` 配下、付属のスクリプトは `bin_test/`)
+    - 🔁️ 4.8. 正本ドキュメントおよびコード コメントへの永続的知見の反映 (`docs/architecture.md` など)
+    - 🔁️ 4.9. 局所テスト (`make`、`make test`、`.warn` の確認) と、機能仕様の検査 (`python3 app/general/bin/check_functional_spec.py`)、`text_style_jp.py` の実施
     - ⏸️ 4.10. 性能の測定 (porter-bench への専用ファイルのパスの引数の追加、`porter_bench_ab.py` の版ごとの引数と件数・回数の指定、`bin_test/test_porter_bench.py`、`docs/performance-measurement.md` を含む) (`porter-bench`、`bin/porter_bench_ab.py`) と受入条件 ([Q-021](261212-porter-packet-trace-discussion.md#q-021-性能の受入条件)) への適合確認
     - ⏸️ 4.11. 簡易 ADR (`261212-porter-packet-trace-lightadr.md`) の最終確認
     - ⏸️ 4.12. 残課題一覧 (`261212-porter-packet-trace-backlog.md`) の再構築と整理
@@ -728,6 +728,7 @@ Table: 案件の進行記録
 | 2026-12-24 14:14 | 残りの作業の計画と検討用 Markdown の版 35 | 再編成の後のソースと最終仕様の違いを調べ、残りの作業の計画を作った。4.2b (理由の 1 バイト、破棄する組み合わせなど) は、版の番号を除いて未実装だった。版 6 は、まだリリースしていないため、版 6 のまま入れる。4.2b が `main` に入るまで、porter をリリースしない。実装を S1 から S5 に分け、付属の道具、性能の測定、最終仕様の改訂を続ける。最終仕様から決まらない 5 点を、Q-145 から Q-149 で確認する。回答に依存しない S1 の一部と S2 の実装を始めた |
 | 2026-12-24 19:08 | Q-145 から Q-149 の回答の確認と検討用 Markdown の版 36 | Q-145 は C、Q-146 は C (その他)、Q-147 から Q-149 は A。`tshark` を使うテストは、CI と `make bin-test` の対象にせず、必要なときに手元で実行する。LADR-009 と LADR-010 を改め、LADR-017 を加えた。最終仕様に、回答と、再編成の後の実装に合わせた訂正と、計画で決めた細目を反映した。改訂部分の承認を求める。Q-148 により、送信の速さの制限と、Windows の長いパスの porter の分を、この案件の完了を待たずに進める |
 | 2026-12-24 19:16 | 4.2b の理由の 1 バイトと送信側の規則 | 設定の検査での専用ファイルの開き方と、文書の単位などの食い違いを直した (6ae3642)。フロー制御パケットの抑制の要求と解除に理由の 1 バイトを加え、通信記録だけの要求では、送出を止めても、相手の切断と除外の根拠にしないようにした (ea97508)。受信側が載せる理由は、まだ容量だけである。Linux の 28 ディレクトリの 1,383 件が成功し、内容のある `.warn` はない。製品の差分は自分で読み、容量だけの場合の判定が変わらないことを確かめた。処理を外す確認は、23 通りのうち 22 通りでテストが失敗することを担当が確かめ、残る 1 通りは実行中である。Windows は次の CI で確かめる。活動中の受信者の数え方は変えていない (有効な要求がある受信者を、理由によらず数える) |
+| 2026-12-24 19:19 | 版 36 の改訂部分の承認と残りの実装の依頼 | ユーザーが「[通信記録] 最終仕様の改訂部分の承認をします。」と回答し、最終仕様の改訂部分が承認された。受信側の規則、自分の送出の抑制、結合テスト、形式の仕様と解析の道具、性能の測定の準備を、Opus 5.6 xhigh に依頼した |
 
 ## 反映と検証の記録
 
