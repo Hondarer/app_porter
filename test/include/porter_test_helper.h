@@ -4,17 +4,12 @@
 #include <cplat/base/platform.h>
 #include <cplat/crt/path.h>
 #include <cplat/crt/stdio.h>
-#include <cplat/crt/unistd.h>
 #include <porter/porter_const.h>
 #include <porter/porter_type.h>
 #include <cstdint>
 #include <cstdio>
 #include <string>
 #include <vector>
-
-#if defined(PLATFORM_LINUX)
-    #include <unistd.h>
-#endif /* PLATFORM_LINUX */
 
 /**
  * ミリ秒の値と制御状態から、テスト用の時間設定を作る。
@@ -146,30 +141,22 @@ class PorterConfigBuilder
      */
     std::string build()
     {
+        FILE *f = nullptr;
+
         if (tmp_path_.empty())
         {
-#if defined(PLATFORM_LINUX)
-            char tmpl[] = "/tmp" PLATFORM_PATH_SEP "porter_test_XXXXXX.json";
-            int fd = mkstemps(tmpl, 5); /* ".json" = 5 文字 */
-            if (fd == -1)
+            std::vector<char> path(PLATFORM_LONG_PATH_UTF8_SIZE, '\0');
+            f = cplat_fopen_temp("ptr", "w", path.data(), path.size(), nullptr);
+            if (f != nullptr)
             {
-                return "";
+                tmp_path_ = path.data();
             }
-            cplat_close(fd, nullptr);
-            tmp_path_ = tmpl;
-#elif defined(PLATFORM_WINDOWS)
-            char tmp_dir[PLATFORM_PATH_SIZE] = {};
-            GetTempPathA(sizeof(tmp_dir), tmp_dir);
-            char tmp_file[PLATFORM_PATH_SIZE] = {};
-            GetTempFileNameA(tmp_dir, "ptr", 0, tmp_file);
-            /* .json 拡張子に変更 */
-            tmp_path_ = std::string(tmp_file) + ".json";
-            /* GetTempFileName が作成した元ファイルを削除して .json で作り直す */
-            DeleteFileA(tmp_file);
-#endif /* PLATFORM_ */
+        }
+        else
+        {
+            f = cplat_fopen(tmp_path_.c_str(), "w", nullptr);
         }
 
-        FILE *f = cplat_fopen(tmp_path_.c_str(), "w", nullptr);
         if (f == nullptr)
         {
             return "";
@@ -195,11 +182,7 @@ class PorterConfigBuilder
     {
         if (!tmp_path_.empty())
         {
-#if defined(PLATFORM_LINUX)
-            unlink(tmp_path_.c_str());
-#elif defined(PLATFORM_WINDOWS)
-            DeleteFileA(tmp_path_.c_str());
-#endif /* PLATFORM_ */
+            (void)cplat_remove(tmp_path_.c_str(), nullptr); // 後始末のため、戻り値は明示的に破棄する。
         }
     }
 

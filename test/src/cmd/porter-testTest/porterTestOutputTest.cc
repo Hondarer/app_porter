@@ -6,6 +6,9 @@
 #include <mock_cplat.h>
 #include <mock_porter.h>
 #include <mock_stdio.h>
+#include <cplat/base/error.h>
+#include <cplat/base/error_message.h>
+#include <cplat/crt/path.h>
 #include <cplat/crt/stdio.h>
 #include <cplat/net/endpoint.h>
 #include <cplat/net/byteorder.h>
@@ -14,7 +17,9 @@
 #include <porter/porter_spec.h>
 #include <porter/porter_result.h>
 #include <porter_test_helper.h>
+#include <porter_test_long_temp_dir.h>
 #include <wrapmain.h>
+#include <cerrno>
 #include <climits>
 #include <cstdlib>
 #include <cstring>
@@ -74,36 +79,75 @@ void expectSenderOpen(Mock_porter &mock_porter, const cplat_ipv4_endpoint &liste
                 return POTR_OK;
             });
 }
+
+// errno の値に対応する、cplat のエラー メッセージを返す。
+std::string errnoMessage(int errno_value)
+{
+    char text[256] = {};
+    cplat_error error;
+
+    cplat_error_capture_errno(&error, errno_value);
+    (void)cplat_error_message(text, sizeof(text), &error); // 失敗時は空文字列を返すため、戻り値は明示的に破棄する。
+    return text;
+}
+
+// 実際の cplat_fopen_temp() へ委譲し、作成したファイルのパスを控えるように期待を設定する。
+void expectTempFile(Mock_cplat &mock, std::string &path)
+{
+    EXPECT_CALL(mock, cplat_fopen_temp(_, _, _, PLATFORM_LONG_PATH_UTF8_SIZE, NotNull()))
+        .WillOnce(Invoke(
+            [&path](const char *prefix, const char *modes, char *out, size_t capacity, cplat_error *detail)
+            {
+                FILE *stream = delegate_real_cplat_fopen_temp(prefix, modes, out, capacity, detail);
+                path = out;
+                return stream;
+            }));
+}
 } // namespace
 
-// バイナリの部分書き込みに失敗した一時ファイルを残さないことの確認
+// バイナリの部分書き込みに失敗した場合に、長いディレクトリの一時ファイルを削除し、書き込みの失敗の原因を出力することの確認
 TEST(porterTestOutputTest, removes_temporary_file_after_partial_write)
 {
     // Arrange
-    char path[PLATFORM_PATH_SIZE] = {};
-    FILE *stream = cplat_fopen_temp("pto", "wb", path, sizeof(path), nullptr);
-    ASSERT_NE(nullptr, stream); // [状態確認] - 一時ファイルを作成できること。
+    PorterLongTempDir work; // [状態] - 一時ディレクトリの配下に、パスが 300 文字を超えるディレクトリを作成する。
+    ASSERT_FALSE(work.dir().empty()); // [状態確認] - work.dir().empty() の戻り値が false であること。
+    const std::string path = work.dir() + PLATFORM_PATH_SEP + "partial.bin";
+    FILE *stream = cplat_fopen(path.c_str(), "wb", nullptr); // [状態] - 長いパスのファイルを作成する。
+    ASSERT_NE(nullptr, stream); // [状態確認] - cplat_fopen() の戻り値が nullptr 以外であること。
+    const std::string message = "バイナリ データの保存に失敗しました: " + errnoMessage(ENOSPC) + "\n";
     NiceMock<Mock_cplat> mock;
-    NiceMock<Mock_stdio> stdio_mock;
     const uint8_t data[] = {0, 255, 1}; // [状態] - テキストとして扱わないバイナリを用意する。
 
     // Pre-Assert
-    // [Pre-Assert確認_正常系] - 保存用一時ファイルを 1 回開くこと。
+    // [Pre-Assert確認_正常系] - 長いパスの容量の領域と詳細エラーの格納先を渡して、保存用一時ファイルを 1 回開くこと。
     // [Pre-Assert手順] - 作成済みのストリームとパスを返す。
-    EXPECT_CALL(mock, cplat_fopen_temp(_, _, _, _, _))
+    EXPECT_CALL(mock, cplat_fopen_temp(_, _, _, PLATFORM_LONG_PATH_UTF8_SIZE, NotNull()))
         .WillOnce(Invoke(
             [&](const char *, const char *, char *out, size_t capacity, cplat_error *)
             {
-                cplat_strcpy(out, capacity, path);
+                cplat_strcpy(out, capacity, path.c_str());
                 return stream;
             }));
     // [Pre-Assert確認_異常系] - 保存用の書き込みを 1 回試すこと。
-    // [Pre-Assert手順] - 1 バイトだけ書いた結果を返す。
-    EXPECT_CALL(stdio_mock, fwrite(_, _, _, _, 1, sizeof(data), stream)).WillOnce(Return(1));
+    // [Pre-Assert手順] - 詳細エラーに ENOSPC を設定し、1 バイトだけ書いた結果を返す。
+    EXPECT_CALL(mock, cplat_fwrite(_, 1, sizeof(data), stream, NotNull()))
+        .WillOnce(Invoke(
+            [](const void *, size_t, size_t, FILE *, cplat_error *detail) -> size_t
+            {
+                cplat_error_capture_errno(detail, ENOSPC);
+                return 1U;
+            }));
+    // [Pre-Assert確認_異常系] - 一時ファイルのパスを渡して、cplat_remove() が 1 回呼び出されること。
+    // [Pre-Assert手順] - 実際の cplat_remove() へ委譲する。
+    EXPECT_CALL(mock, cplat_remove(StrEq(path), _)).WillOnce(Invoke(delegate_real_cplat_remove));
+    // [Pre-Assert確認_異常系] - 書き込みの失敗の原因を含む表示が、標準エラー出力へ 1 回出力されること。
+    // [Pre-Assert手順] - CPLAT_OK を返す。
+    EXPECT_CALL(mock, cplat_pinned_prompt_printf(_, CPLAT_PINNED_PROMPT_CHANNEL_STDERR, HasSubstr(message)))
+        .WillOnce(Return(CPLAT_OK));
 
     // Act
     test_binary_receive(data, sizeof(data)); // [手順] - 保存失敗時の受信処理を実行する。
-    FILE *remaining = cplat_fopen(path, "rb", nullptr);
+    FILE *remaining = cplat_fopen(path.c_str(), "rb", nullptr);
 
     // Assert
     EXPECT_EQ(nullptr, remaining); // [確認_異常系] - 失敗した一時ファイルが削除されていること。
@@ -112,45 +156,160 @@ TEST(porterTestOutputTest, removes_temporary_file_after_partial_write)
     if (remaining != nullptr)
     {
         fclose(remaining);
-        remove(path);
+        (void)delegate_real_cplat_remove(path.c_str(), nullptr); // 後始末のため、戻り値は明示的に破棄する。
     }
 }
 
-// 作成失敗で返されたパスを削除に使用しないことの確認
-TEST(porterTestOutputTest, does_not_remove_path_when_creation_fails)
+// 書き込んだ後に閉じる処理が失敗した場合に、一時ファイルを削除し、閉じる処理の失敗の原因を出力することの確認
+TEST(porterTestOutputTest, removes_temporary_file_after_close_failure)
 {
     // Arrange
-    char path[PLATFORM_PATH_SIZE] = {};
-    FILE *stream = cplat_fopen_temp("pto", "wb", path, sizeof(path), nullptr);
-    ASSERT_NE(nullptr, stream); // [状態確認] - 保護対象の既存ファイルを用意できること。
-    fclose(stream);
+    const std::string message = "バイナリ データの保存に失敗しました: " + errnoMessage(EIO) + "\n";
+    std::string path;
     NiceMock<Mock_cplat> mock;
-    const uint8_t data[] = {0, 255, 1}; // [状態] - バイナリ データを用意する。
+    const uint8_t data[] = {0, 255, 1}; // [状態] - テキストとして扱わないバイナリを用意する。
 
     // Pre-Assert
-    // [Pre-Assert確認_異常系] - ファイル作成を 1 回試すこと。
-    // [Pre-Assert手順] - パスは書き込むが、ファイル作成は失敗させる。
-    EXPECT_CALL(mock, cplat_fopen_temp(_, _, _, _, _))
+    // [Pre-Assert確認_正常系] - 長いパスの容量の領域と詳細エラーの格納先を渡して、保存用一時ファイルを 1 回開くこと。
+    // [Pre-Assert手順] - 実際の cplat_fopen_temp() へ委譲する。
+    expectTempFile(mock, path);
+    // [Pre-Assert確認_異常系] - 詳細エラーの格納先を渡して、ストリームを 1 回閉じること。
+    // [Pre-Assert手順] - ストリームを閉じたうえで、詳細エラーに EIO を設定し、EOF を返す。
+    EXPECT_CALL(mock, cplat_fclose(_, NotNull()))
         .WillOnce(Invoke(
-            [&](const char *, const char *, char *out, size_t capacity, cplat_error *) -> FILE *
+            [](FILE *stream, cplat_error *detail)
             {
-                cplat_strcpy(out, capacity, path);
-                return nullptr;
+                (void)delegate_real_cplat_fclose(stream, nullptr); // 失敗を返すため、戻り値は明示的に破棄する。
+                cplat_error_capture_errno(detail, EIO);
+                return EOF;
             }));
+    // [Pre-Assert確認_異常系] - 閉じる処理の失敗の原因を含む表示が、標準エラー出力へ 1 回出力されること。
+    // [Pre-Assert手順] - CPLAT_OK を返す。
+    EXPECT_CALL(mock, cplat_pinned_prompt_printf(_, CPLAT_PINNED_PROMPT_CHANNEL_STDERR, HasSubstr(message)))
+        .WillOnce(Return(CPLAT_OK));
 
     // Act
-    test_binary_receive(data, sizeof(data)); // [手順] - 作成失敗を処理する。
-    FILE *remaining = cplat_fopen(path, "rb", nullptr);
+    test_binary_receive(data, sizeof(data)); // [手順] - 閉じる処理が失敗する受信処理を実行する。
+    FILE *remaining = cplat_fopen(path.c_str(), "rb", nullptr);
 
     // Assert
-    EXPECT_NE(nullptr, remaining); // [確認_異常系] - 所有していないファイルを削除しないこと。
+    EXPECT_NE("", path);           // [確認_正常系] - 一時ファイルのパスを受け取っていたこと。
+    EXPECT_EQ(nullptr, remaining); // [確認_異常系] - 失敗した一時ファイルが削除されていること。
 
     // Cleanup
     if (remaining != nullptr)
     {
         fclose(remaining);
+        (void)delegate_real_cplat_remove(path.c_str(), nullptr); // 後始末のため、戻り値は明示的に破棄する。
     }
-    remove(path);
+}
+
+// 一時ファイルを削除できない場合に、残ったファイルのパスと、保存の失敗の原因を出力することの確認
+TEST(porterTestOutputTest, reports_path_when_temporary_file_cannot_be_removed)
+{
+    // Arrange
+    const std::string message = "バイナリ データの保存に失敗しました: " + errnoMessage(ENOSPC) + "\n";
+    std::string path;
+    std::vector<std::string> errors;
+    NiceMock<Mock_cplat> mock;
+    const uint8_t data[] = {0, 255, 1}; // [状態] - テキストとして扱わないバイナリを用意する。
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - 長いパスの容量の領域と詳細エラーの格納先を渡して、保存用一時ファイルを 1 回開くこと。
+    // [Pre-Assert手順] - 実際の cplat_fopen_temp() へ委譲する。
+    expectTempFile(mock, path);
+    // [Pre-Assert確認_異常系] - 保存用の書き込みを 1 回試すこと。
+    // [Pre-Assert手順] - 詳細エラーに ENOSPC を設定し、0 を返す。
+    EXPECT_CALL(mock, cplat_fwrite(_, _, _, _, _))
+        .WillOnce(Invoke(
+            [](const void *, size_t, size_t, FILE *, cplat_error *detail) -> size_t
+            {
+                cplat_error_capture_errno(detail, ENOSPC);
+                return 0U;
+            }));
+    // [Pre-Assert確認_異常系] - cplat_remove() が 1 回呼び出されること。
+    // [Pre-Assert手順] - -1 を返す。
+    EXPECT_CALL(mock, cplat_remove(_, _)).WillOnce(Return(-1));
+    // [Pre-Assert確認_異常系] - 標準エラー出力への表示が 2 回行われること。
+    // [Pre-Assert手順] - 表示する文字列を控え、CPLAT_OK を返す。
+    EXPECT_CALL(mock, cplat_pinned_prompt_printf(_, CPLAT_PINNED_PROMPT_CHANNEL_STDERR, _))
+        .Times(2)
+        .WillRepeatedly(Invoke(
+            [&errors](cplat_pinned_prompt *, cplat_pinned_prompt_channel, const char *text)
+            {
+                errors.push_back(text);
+                return CPLAT_OK;
+            }));
+
+    // Act
+    test_binary_receive(data, sizeof(data)); // [手順] - 書き込みと削除が失敗する受信処理を実行する。
+
+    // Assert
+    // [確認_異常系] - 削除できなかったファイルのパスの表示と、保存の失敗の原因の表示が、この順で出力されること。
+    EXPECT_THAT(errors, ElementsAre("一時ファイルを削除できませんでした: " + path + "\n", HasSubstr(message)));
+
+    // Cleanup
+    (void)delegate_real_cplat_remove(path.c_str(), nullptr); // 後始末のため、戻り値は明示的に破棄する。
+}
+
+// 作成に失敗した場合に、領域に書かれたパスを削除に使用せず、作成の失敗の原因を出力することの確認
+TEST(porterTestOutputTest, does_not_remove_path_when_creation_fails)
+{
+    // Arrange
+    const std::string message = "バイナリ データの保存に失敗しました: " + errnoMessage(EACCES) + "\n";
+    NiceMock<Mock_cplat> mock;
+    const uint8_t data[] = {0, 255, 1}; // [状態] - バイナリ データを用意する。
+
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - 詳細エラーの格納先を渡して、ファイル作成を 1 回試すこと。
+    // [Pre-Assert手順] - パスは書き込むが、詳細エラーに EACCES を設定して、ファイル作成は失敗させる。
+    EXPECT_CALL(mock, cplat_fopen_temp(_, _, _, _, NotNull()))
+        .WillOnce(Invoke(
+            [](const char *, const char *, char *out, size_t capacity, cplat_error *detail) -> FILE *
+            {
+                cplat_strcpy(out, capacity, "porter-test-not-owned");
+                cplat_error_capture_errno(detail, EACCES);
+                return nullptr;
+            }));
+    EXPECT_CALL(mock, cplat_remove(_, _)).Times(0); // [Pre-Assert確認_異常系] - cplat_remove() が呼び出されないこと。
+    // [Pre-Assert確認_異常系] - 作成の失敗の原因を含む表示が、標準エラー出力へ 1 回出力されること。
+    // [Pre-Assert手順] - CPLAT_OK を返す。
+    EXPECT_CALL(mock, cplat_pinned_prompt_printf(_, CPLAT_PINNED_PROMPT_CHANNEL_STDERR, HasSubstr(message)))
+        .WillOnce(Return(CPLAT_OK));
+
+    // Act
+    test_binary_receive(data, sizeof(data)); // [手順] - 作成失敗を処理する。
+
+    // Assert
+    // [確認_異常系] - Pre-Assert の通り、所有していないファイルを削除せず、原因を出力すること。
+}
+
+// 保存先のパスの領域を確保できない場合に、一時ファイルを作成せず、原因を出力することの確認
+TEST(porterTestOutputTest, reports_out_of_memory_without_creating_temporary_file)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock;
+    // [状態] - cplat_malloc() から nullptr を返すように既定動作を設定する。
+    ON_CALL(mock, cplat_malloc(_)).WillByDefault(Return(nullptr));
+    // [状態] - cplat_malloc_caller() から nullptr を返すように既定動作を設定する。
+    ON_CALL(mock, cplat_malloc_caller(_, _, _, _)).WillByDefault(Return(nullptr));
+    const uint8_t data[] = {0, 255, 1}; // [状態] - バイナリ データを用意する。
+
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - cplat_fopen_temp() が呼び出されないこと。
+    EXPECT_CALL(mock, cplat_fopen_temp(_, _, _, _, _)).Times(0);
+    // [Pre-Assert確認_異常系] - メモリ確保の失敗を示す表示が、標準エラー出力へ 1 回出力されること。
+    // [Pre-Assert手順] - CPLAT_OK を返す。
+    EXPECT_CALL(mock, cplat_pinned_prompt_printf(
+                          _, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                          HasSubstr("バイナリ データの保存に失敗しました: メモリ確保に失敗しました。\n")))
+        .WillOnce(Return(CPLAT_OK));
+
+    // Act
+    test_binary_receive(data, sizeof(data)); // [手順] - 領域を確保できない受信処理を実行する。
+
+    // Assert
+    // [確認_異常系] - Pre-Assert の通り、一時ファイルを作成せず、原因を出力すること。
 }
 
 // TCP 双方向サービスの RECEIVER で送信可能状態 (can_send) が有効になり、SENDER 判定も維持することの確認

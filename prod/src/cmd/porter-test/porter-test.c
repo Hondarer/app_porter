@@ -15,6 +15,7 @@
  *  サービス種別が unicast_bidir または tcp_bidir の場合は双方向モードで動作します。\n
  *  双方向モードでは相手から受信したメッセージと接続状態を表示します。\n
  *  受信データがバイナリと判定された場合は一時ファイルに保存してパスを表示します。\n
+ *  保存できなかった場合は、原因を標準エラー出力へ表示します。\n
  *  \n
  *  フロー制御の確認のため、受信コールバックを遅らせる指定 (--recv-delay-ms) と、
  *  通し番号つきのメッセージを連続して送信する対話コマンド burst を備えます。\n
@@ -66,6 +67,8 @@
  */
 
 #include <cplat/argparser/argparser.h>
+#include <cplat/base/error.h>
+#include <cplat/base/error_message.h>
 #include <cplat/base/macro.h>
 #include <cplat/base/result.h>
 #include <cplat/crt/stdlib.h>
@@ -137,6 +140,8 @@
 #define PATH_STATE_ENTRY_MAX_LEN 12U
 /** 経路の状態の一覧を格納する配列の大きさ [byte] (終端 NUL を含む)。 */
 #define PATH_STATES_SIZE (POTR_MAX_PATH * PATH_STATE_ENTRY_MAX_LEN + 1U)
+/** 受信データの保存に失敗した原因の文字列を格納する配列の大きさ [byte] (終端 NUL を含む)。 */
+#define SAVE_ERROR_TEXT_SIZE 256U
 /** ログ レベル名を大文字へ変換して格納するバッファーの大きさ [byte]。 */
 #define TRACE_LEVEL_NAME_SIZE 16U
 /** 値を囲む引用符の文字数 (先頭と末尾の 2 文字)。 */
@@ -305,6 +310,17 @@ static void on_burst_message(const void *data);
  *  共有する状態を持ちません。dest をほかのスレッドが同時に使わない限り、スレッド セーフです。
  */
 static int format_path_states(char *dest, size_t dest_size, const int *states);
+
+/**
+ *  @brief          受信したバイナリ データを一時ファイルに保存し、結果を表示します。
+ *  @param[in]      service_id  サービスの ID。
+ *  @param[in]      data        受信データ。
+ *  @param[in]      size        受信データ長 [byte]。
+ *
+ *  保存に成功した場合は、保存先のパスを標準出力へ表示します。\n
+ *  失敗した場合は、作成した一時ファイルを削除し、原因を標準エラー出力へ表示します。呼び出し元へは通知しません。
+ */
+static void save_received_binary(int64_t service_id, const void *data, size_t size);
 
 /**
  *  @brief          受信コールバック関数。
@@ -960,6 +976,77 @@ static int format_path_states(char *dest, size_t dest_size, const int *states)
 
 /* Doxygen コメントは、宣言に記載 */
 
+static void save_received_binary(int64_t service_id, const void *data, size_t size)
+{
+    char *path;
+    FILE *fp;
+    cplat_error error;
+    int saved = 0;
+
+    /*
+     * 保存の結果の表示は利用者が画面で確認する表示であり、診断も出力先がほかにないため、
+     * この関数の cplat_pinned_prompt_printf の戻り値は明示的に破棄する。
+     */
+
+    /* Windows では長いパスの領域が 98304 バイトになるため、受信スレッドのスタックには置かず、ヒープに確保する。 */
+    path = (char *)cplat_malloc(PLATFORM_LONG_PATH_UTF8_SIZE);
+    if (path == NULL)
+    {
+        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                         "[サービス %" PRId64
+                                         "] 受信 (%zu バイト): バイナリ データの保存に失敗しました: "
+                                         "メモリ確保に失敗しました。\n",
+                                         service_id, size);
+        return;
+    }
+
+    fp = cplat_fopen_temp("ptr", "wb", path, PLATFORM_LONG_PATH_UTF8_SIZE, &error);
+    if (fp != NULL)
+    {
+        if (cplat_fwrite(data, 1U, size, fp, &error) != size)
+        {
+            /* 保存の失敗はすでに決まっており、error には書き込みの失敗の原因を残すため、戻り値は明示的に破棄する。 */
+            (void)cplat_fclose(fp, NULL);
+        }
+        else if (cplat_fclose(fp, &error) == 0)
+        {
+            saved = 1;
+        }
+
+        if (!saved && cplat_remove(path, NULL) != 0)
+        {
+            (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                             "一時ファイルを削除できませんでした: %s\n", path);
+        }
+    }
+
+    if (saved)
+    {
+        (void)cplat_pinned_prompt_printf(
+            s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
+            "[サービス %" PRId64 "] 受信 (%zu バイト): バイナリ データを保存しました: %s\n", service_id, size, path);
+    }
+    else
+    {
+        char error_text[SAVE_ERROR_TEXT_SIZE];
+        const char *cause = error_text;
+
+        if (cplat_error_message(error_text, sizeof(error_text), &error) != CPLAT_OK)
+        {
+            cause = cplat_result_to_string(error.result);
+        }
+
+        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                         "[サービス %" PRId64
+                                         "] 受信 (%zu バイト): バイナリ データの保存に失敗しました: %s\n",
+                                         service_id, size, cause);
+    }
+
+    cplat_free(path);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
 static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, const void *data, size_t size)
 {
     char buf[PAYLOAD_TEXT_SIZE];
@@ -1061,44 +1148,7 @@ static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, 
         }
         else
         {
-            char tmp_path[PLATFORM_PATH_SIZE] = {0};
-            FILE *fp = cplat_fopen_temp("ptr", "wb", tmp_path, sizeof(tmp_path), NULL);
-
-            const int created = fp != NULL;
-            int saved = 0;
-
-            if (fp != NULL)
-            {
-                saved = fwrite(data, 1, size, fp) == size;
-
-                if (fclose(fp) != 0)
-                {
-                    saved = 0;
-                }
-
-                fp = NULL;
-            }
-
-            if (saved)
-            {
-                (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
-                                                 "[サービス %" PRId64
-                                                 "] 受信 (%zu バイト): バイナリ データを保存しました: %s\n",
-                                                 service_id, size, tmp_path);
-            }
-            else
-            {
-                if (created && tmp_path[0] != '\0' && remove(tmp_path) != 0)
-                {
-                    (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
-                                                     "一時ファイルを削除できませんでした: %s\n", tmp_path);
-                }
-
-                (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
-                                                 "[サービス %" PRId64
-                                                 "] 受信 (%zu バイト): バイナリ データの保存に失敗しました。\n",
-                                                 service_id, size);
-            }
+            save_received_binary(service_id, data, size);
         }
 
         break;
