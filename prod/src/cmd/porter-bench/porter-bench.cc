@@ -937,13 +937,16 @@ static const GlobalConfigField kGlobalConfigFields[] = {
      sizeof(potr_global_config::flow_control_receive_buffer_percent), GLOBAL_CONFIG_FIELD_ALLOW_MINUS_ONE, 0U},
     {"udp_receive_buffer_size", offsetof(potr_global_config, udp_receive_buffer_size),
      sizeof(potr_global_config::udp_receive_buffer_size), GLOBAL_CONFIG_FIELD_ALLOW_MINUS_ONE, 0U},
+    {"send_rate_limit", offsetof(potr_global_config, send_rate_limit), sizeof(potr_global_config::send_rate_limit), 0U,
+     0U},
+    {"send_burst_size", offsetof(potr_global_config, send_burst_size), sizeof(potr_global_config::send_burst_size), 0U,
+     0U},
 };
 
 struct GlobalConfigOverride
 {
     const GlobalConfigField *field = nullptr;
-    uint32_t value = 0U;
-    uint32_t _pad = 0U;
+    uint64_t value = 0U;
     potr_time_setting time_value{};
     std::string time_text;
 };
@@ -1171,7 +1174,7 @@ static bool parse_config_override(const char *arg, GlobalConfigOverride *overrid
         return true;
     }
 
-    uint32_t parsed = 0U;
+    uint64_t parsed = 0U;
     if ((field->flags & GLOBAL_CONFIG_FIELD_ALLOW_MINUS_ONE) != 0U && std::strcmp(val_str, "-1") == 0)
     {
         parsed = POTR_FLOW_CONTROL_DISABLED;
@@ -1191,13 +1194,21 @@ static bool parse_config_override(const char *arg, GlobalConfigOverride *overrid
             std::fprintf(stderr, "Invalid --config value for %s: %s\n", key.c_str(), val_str);
             return false;
         }
-        const unsigned long long max_val = (field->size == sizeof(uint16_t)) ? UINT16_MAX : UINT32_MAX;
+        unsigned long long max_val = UINT32_MAX;
+        if (field->size == sizeof(uint16_t))
+        {
+            max_val = UINT16_MAX;
+        }
+        else if (field->size == sizeof(uint64_t))
+        {
+            max_val = UINT64_MAX;
+        }
         if (raw > max_val)
         {
             std::fprintf(stderr, "Out-of-range --config value for %s: %s\n", key.c_str(), val_str);
             return false;
         }
-        parsed = static_cast<uint32_t>(raw);
+        parsed = raw;
     }
 
     override_out->field = field;
@@ -1224,8 +1235,12 @@ static void apply_global_config_overrides(potr_global_config *global,
         }
         else if (ov.field->size == sizeof(uint32_t))
         {
-            const uint32_t v32 = ov.value;
+            const uint32_t v32 = static_cast<uint32_t>(ov.value);
             std::memcpy(base + ov.field->offset, &v32, sizeof(v32));
+        }
+        else if (ov.field->size == sizeof(uint64_t))
+        {
+            std::memcpy(base + ov.field->offset, &ov.value, sizeof(ov.value));
         }
     }
 }

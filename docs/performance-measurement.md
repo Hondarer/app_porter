@@ -77,7 +77,7 @@ Table: porter-bench の引数
 | `--mcast-if <ip>` | p6 のマルチキャスト送受信インターフェイス。 | `127.0.0.1` |
 | `--run-timeout-s <S>` | p2、p6、p7 の 1 回あたりの打ち切り時間 [s]。 | `60` |
 | `--trace-file <path>` | すべてのサービスを開くときに渡す、通信記録のトレース設定ファイルのパス。測定に使うサービス ID の項目を、ファイルに書いておきます。 | 渡さない |
-| `--config <key>=<value>` | `potr_global_config` の設定項目を名前で上書きします (複数回指定可)。p1 から p7 のすべての条件に適用します。時間幅は `1ns`、`500us`、`250ms`、`1.5s` など、ナノ秒まで正確に表せる文字列で指定します。ヘルス間隔とタイムアウトには `disabled` も指定できます。`flow_control_receive_buffer_percent` には無効を表す `-1` も指定できます。 | なし |
+| `--config <key>=<value>` | `potr_global_config` の設定項目を名前で上書きします (複数回指定可)。p1 から p7 のすべての条件に適用します。時間幅は `1ns`、`500us`、`250ms`、`1.5s` など、ナノ秒まで正確に表せる文字列で指定します。ヘルス間隔とタイムアウトには `disabled` も指定できます。`flow_control_receive_buffer_percent` には無効を表す `-1` も指定できます。`send_rate_limit` と `send_burst_size` は、組で指定します (「送信の速さの制限を測る」参照)。 | なし |
 | `--out <path>` | CSV の出力先。 | 標準出力 |
 | `--no-header` | CSV のヘッダー行を出力しません。 | 出力する |
 | `--trace-level <none\|error\|warning\|info\|debug>` | porter のトレースを標準エラー出力へ出すレベル。 | `warning` |
@@ -312,6 +312,29 @@ python3 app/porter/bin/porter_bench_ab.py \
 - `--count` は、1 回の測定が 3 秒以上になる値にします。
 - 集計には `porter_bench_summarize_variants.py` を使います。`porter_bench_summarize.py` は `params` が同じ結果どうしを並べるため、`trace=1` が付いた結果を、付いていない結果と比べません。
 - 記録を有効にして測る場合は、`file_size_limit` と `generations` を、すべての記録が残る大きさにします。保存した件数と欠落の件数は、[`porter_trace.py summary`](trace-file-format.md#python-のスクリプト) で確かめます。
+
+### 送信の速さの制限を測る
+
+[送信の速さの制限](config.md#送信の速さの制限) を設定した場合に、設定した速度を超えないことと、設定した速度の近くまで届くことを測る手順です。  
+p1 (UDP) と p5 (TCP) で、`send_rate_limit` と `send_burst_size` を `--config` で指定します。次の例は、10 Mbps です。
+
+```bash
+app/porter/prod/cbin/porter-bench --cond p1 --bytes 1000 --inflight 512 --count 11340 --runs 5 \
+    --config max_payload=1376 --config send_rate_limit=10000000 --config send_burst_size=25000 \
+    --trace-level none --out rate-p1-10m.csv
+```
+
+速度は、CSV の `throughput_msg_s` から、次の式で求めます。
+
+```text
+throughput_msg_s × (96 + 6 + --bytes の値) × 8  [ビット毎秒]
+```
+
+- 96 は共通のヘッダー、6 はメッセージごとの見出しの長さです。1 つのパケットに 1 件だけが入る場合の式です。このため `--bytes` には、2 件分が `max_payload` に収まらない値を指定します。
+- `--inflight` は、`send_burst_size` に入る件数より大きくします。小さいと、たまった送れる量を使い切る前に受信の通知を待つことになり、上限まで届かないことがあります。
+- `--warmup` は、`send_burst_size` に入る件数より大きくします (この例では 22 件で、既定の 1,000 件で足ります)。小さいと、たまっていた分が測定の中で続けて出て、設定した速度より速く見えます。
+- `--count` は、1 回の測定が 10 秒程度になる値にします。測定の中で出る量は、最大で「`send_rate_limit` ÷ 8 × 測定の秒数 + `send_burst_size`」です。短い測定では、`send_burst_size` の分の割合が大きくなります。
+- `send_burst_size` は、[send_burst_size の決め方](config.md#send_burst_size-の決め方) の目安以上にします。
 
 ### 集計のスクリプト
 
