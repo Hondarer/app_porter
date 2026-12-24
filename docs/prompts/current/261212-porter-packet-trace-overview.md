@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-17 02:19:15 JST
+最終更新日時: 2026-12-24 14:14:38 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -14,7 +14,7 @@
 
 検討 ID: 261212-porter-packet-trace
 
-検討用 Markdown の版: 34
+検討用 Markdown の版: 35
 
 状態: 実施中 (前提合意版 26 の最終仕様を承認済み。4.2c は完了。前提合意版 28 の改訂部分を承認済み。前提合意版 30 の改訂部分を承認済み。作業 WBS の 4.2a の公開 API と CLI は完了し、定期確認は 4.3 と合わせて行う)。前提合意版 32 の改訂部分を承認済み
 
@@ -71,7 +71,7 @@
     - ✅ 4.2. 構成ファイルの仕様 (`docs/config.md`、`prod/sample-config/porter-services.jsonc`) と構成の解析 (`prod/libsrc/porter/protocol/config_*.c`) の更新 (kiro-cli (opus) が作成した仮の実装を、前提合意版 26 に合わせて直す)
     - ✅ 4.2d. cplat の絶対パスの判定 (`cplat_path_is_absolute()`。`crt/path.h`、実装、mock_cplat、テスト、exportTest、api-cheatsheet、機能仕様。kiro-cli (opus) に依頼)
     - ✅ 4.2a. トレース専用ファイルの定期確認と対象サービスの設定を変更する CLI の実装 (prod/src/cmd/ 配下) (CLI は 4.2c の所有者と権限の引き継ぎを使うため 4.2c の後に行う。定期確認はトレースのスレッドの上で動くため 4.3 と合わせて行う) (CLI `porter-trace-config` は、[Q-139](261212-porter-packet-trace-discussion.md#q-139-cli-が専用ファイルのパスの導出と検査に使う手段) で決めた porter の公開 API (専用ファイルのパスの導出と検査) を加えてから作る) (公開 API `potr_trace_config_path_derive()`、`potr_trace_config_path_free()`、`potr_trace_config_validate_file()` と CLI `porter-trace-config` は完了。porter 4b94bea、97b6b44、de49ebf。Linux、Windows 側のセッション、CI 49409019718 で確認済み。残りの定期確認は 4.3 と合わせて行う) (定期確認は 4.3 とともに実装し、Linux の単体テストが成功。 Windows は CI 49798069966 (root 65ae7aae) で成功)
-    - ⏸️ 4.2b. プロトコルの版 6 (`docs/protocol.md`、`prod/include/porter/porter_const.h`、フロー制御の実装、`docs/interop-test.md`。理由の 1 バイト、破棄する組み合わせ、受信側と送信側の規則、RAW モードの扱い)
+    - 🔁️ 4.2b. プロトコルの版 6 (`docs/protocol.md`、`prod/include/porter/porter_const.h`、フロー制御の実装、`docs/interop-test.md`。理由の 1 バイト、破棄する組み合わせ、受信側と送信側の規則、RAW モードの扱い)
     - ✅ 4.2c. cplat の 3 つの部品 (`CPLAT_FILE_OPEN_OWNER_ONLY`、所有者と権限の引き継ぎ、スレッドによるライブラリへの参照の保持) と、mock_cplat、testfw の mock、exportTest、api-cheatsheet、機能仕様の同期。P04 の cplat の段階 (段階 4 から 6) の後に行う (段階 4 から 6 は完了。API は `CPLAT_FILE_OPEN_OWNER_ONLY`、`cplat_file_copy_security()`、`cplat_thread_create_holding_module()` とし、kiro-cli (opus) に依頼) (app/cplat f0e47e79、framework/testfw の mock を含む。Linux の fileTest、syncTest、exportTest が成功。Windows の確認は成功 (app/cplat 7d049f59)。CI 49277157358 は成功。Doxygen の参照名を直した (app/cplat 5562193c)。修正を含む CI 49335773536 も成功し、注釈と警告はない)
     - ✅ 4.3. 記録の保持とファイル出力の実装 (4.2a の残りの定期確認を含む。実装と Linux の単体テストは完了 (porter 94171d5)。版 31 の質問はすべて推奨の A で、実装の変更は不要。版 32 の改訂部分は承認済み。CI 49710175544 で失敗したテストの 3 件を直し、 Windows は CI 49798069966 (root 65ae7aae) で成功)
     - ✅ 4.4. 送受信の記録点の組み込み (4.5 とともに Fable に委譲) (`prod/libsrc/porter/infra/potr_socket_io.c`、`prod/libsrc/porter/protocol/packet_seal.c`、受信スレッドなど)。再送の印は封緘の関数の中では付けられないため、呼び出し元 (`thread/thread_recv_window.c` の NACK による再送、`thread/potr_send_thread.c` の TCP の送り直し) から渡す。`slot_send_packet()` は NACK と REJECT の送出にも使うため、DATA の再送だけに印を付ける。Windows は CI 49798069966 (root 65ae7aae) で成功
@@ -280,6 +280,11 @@ Table: 版 10 の質問
 | [Q-142](261212-porter-packet-trace-discussion.md#q-142-容量上限を引き下げた場合に満たす上限) | 容量上限を引き下げた場合に満たす上限 | 解決済み | Q-143 | LADR-007 |
 | [Q-143](261212-porter-packet-trace-discussion.md#q-143-世代の削除に失敗した場合) | 世代の削除に失敗した場合 | 解決済み | Q-142 | LADR-007 |
 | [Q-144](261212-porter-packet-trace-discussion.md#q-144-通信記録の準備で資源を確保できない場合の開く処理) | 通信記録の準備で資源を確保できない場合の開く処理 | 解決済み | Q-039 | LADR-014 |
+| [Q-145](261212-porter-packet-trace-discussion.md#q-145-tshark-を使うテストを動かす-ci-の-os) | tshark を使うテストを動かす CI の OS | 未回答 | なし | 未反映 |
+| [Q-146](261212-porter-packet-trace-discussion.md#q-146-必要な道具がない場合のテストのスキップの扱い) | 必要な道具がない場合のテストのスキップの扱い | 未回答 | なし | 未反映 |
+| [Q-147](261212-porter-packet-trace-discussion.md#q-147-性能の比較に使う変更前の版) | 性能の比較に使う変更前の版 | 未回答 | なし | 未反映 |
+| [Q-148](261212-porter-packet-trace-discussion.md#q-148-待っている-2-つの案件の着手の時期) | 待っている 2 つの案件の着手の時期 | 未回答 | なし | 未反映 |
+| [Q-149](261212-porter-packet-trace-discussion.md#q-149-記録の値が実際の扱いと合わない分岐の修正) | 記録の値が実際の扱いと合わない分岐の修正 | 未回答 | なし | 未反映 |
 
 ## 対象成果物と合意版
 
@@ -720,6 +725,7 @@ Table: 案件の進行記録
 | 2026-12-16 12:28 | Windows でのビルドの失敗と修正 | CI 49665609908 (4.3 の確認) の Windows で、traceRecorderTest.cc の `std::unique_lock<std::mutex> lock(mutex);` が MSVC の C2660 (wait の引数の数) になりました。ロックのメンバー名を state_mutex に改め、波かっこで初期化する形に直しました (porter のテストだけの変更)。Linux の traceRecorderTest は成功。同じ誤りを含む CI 49689065166 を取り消し、修正を含む CI 49710175544 で 4.3、4.4、4.5 を確かめます |
 | 2026-12-16 16:47 | Windows でのテストの失敗と修正 | CI 49710175544 の Windows で、porter のテストの 3 件が失敗しました (ほかの app と cplat は成功)。traceFileTest の 2 件は、期待するパスを `std::filesystem::path` で組み立てたため区切り文字が `\` になり、実装 (`cplat_path_join()`、区切り文字 `/`) と一致しなかったものです。traceMonitorTest の 1 件は、書き換えの前後でファイルの大きさが同じで、Windows では書き換えの時刻も同じになり、変更を検出できなかったものです。どちらもテストを直しました。あわせて、Doxygen の警告 (`trace_point.h` の `@ref` の直後の句点) を直しました。Linux での確認の後にコミットし、CI で確かめます |
 | 2026-12-17 02:19 | 4.2a、4.3 から 4.5 の完了 | テストの修正を含む CI 49798069966 (root 65ae7aae) が、Windows を含めてすべて成功しました。注釈は GitHub Pages の大きさの警告 (既知) だけで、警告のまとめのアーティファクトはありません |
+| 2026-12-24 14:14 | 残りの作業の計画と検討用 Markdown の版 35 | 再編成の後のソースと最終仕様の違いを調べ、残りの作業の計画を作った。4.2b (理由の 1 バイト、破棄する組み合わせなど) は、版の番号を除いて未実装だった。版 6 は、まだリリースしていないため、版 6 のまま入れる。4.2b が `main` に入るまで、porter をリリースしない。実装を S1 から S5 に分け、付属の道具、性能の測定、最終仕様の改訂を続ける。最終仕様から決まらない 5 点を、Q-145 から Q-149 で確認する。回答に依存しない S1 の一部と S2 の実装を始めた |
 
 ## 反映と検証の記録
 
