@@ -9,9 +9,9 @@
 #include <porter.h>
 #include <porter_test_helper.h>
 #include <porter_test_trace.h>
+#include <porter_test_trace_file.h>
 #include <cplat/crt/string.h>
 #include <porter/protocol/packet.h>
-#include <porter/trace/trace_format.h>
 #include <porter/trace/trace_point.h>
 #include <porter/trace/trace_record.h>
 #include <algorithm>
@@ -19,9 +19,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <functional>
-#include <iterator>
 #include <mutex>
 #include <ostream>
 #include <string>
@@ -80,29 +78,7 @@ bool wait_for(const std::function<bool()> &condition, int seconds = 10)
     return s_cv.wait_for(lock, std::chrono::seconds(seconds), condition);
 }
 
-uint16_t le16(const uint8_t *p)
-{
-    return static_cast<uint16_t>(p[0] | (p[1] << 8));
-}
-
-uint32_t le32(const uint8_t *p)
-{
-    return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) | (static_cast<uint32_t>(p[2]) << 16) |
-           (static_cast<uint32_t>(p[3]) << 24);
-}
-
-/* 記録ファイルから読み取った、パケットの記録 1 件です。 */
-struct packet_entry
-{
-    uint32_t seq_num;      /* パケット通番 */
-    uint32_t saved;        /* 保存した本文の長さ */
-    uint32_t wire_size;    /* 通信時の長さ */
-    uint16_t record_flags; /* 記録の印 */
-    uint16_t packet_flags; /* パケット種別 */
-    uint16_t peer_port;    /* 相手のポート */
-    uint8_t direction;     /* 送受信の方向 */
-    uint8_t result;        /* 結果 */
-};
+using packet_entry = porter_test_trace_packet;
 
 class porterSendRecvTraceTest : public Test
 {
@@ -165,76 +141,6 @@ class porterSendRecvTraceTest : public Test
         std::filesystem::remove_all(root);
     }
     // [サブ手順終了]
-
-    /* サービス service_id の記録を、詳細度を全文として有効にする専用ファイルを書く。 */
-    static void write_trace_config(const std::string &path, int64_t service_id, const std::string &output_dir)
-    {
-        std::ofstream out(path, std::ios::binary | std::ios::trunc);
-        out << "{ \"" << service_id << "\": { \"enabled\": true, \"output_dir\": \"" << output_dir
-            << "\", \"verbosity\": \"full\" } }\n";
-    }
-
-    /* dir にある 1 個の記録ファイルを読み、パケットの記録を順に返す。形式が壊れている場合はテストを失敗させる。 */
-    static std::vector<packet_entry> read_packets(const std::string &dir)
-    {
-        std::vector<packet_entry> entries;
-        std::vector<std::filesystem::path> files;
-
-        for (const auto &item : std::filesystem::directory_iterator(dir))
-        {
-            files.push_back(item.path());
-        }
-
-        EXPECT_EQ(1U, files.size());
-        if (files.size() != 1U)
-        {
-            return entries;
-        }
-
-        std::ifstream in(files[0].string(), std::ios::binary);
-        std::vector<uint8_t> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        bool ok = data.size() >= POTR_TRACE_FORMAT_FILE_HEADER_SIZE && le32(data.data()) == 0x0A0D0D0AU;
-        size_t position = POTR_TRACE_FORMAT_FILE_HEADER_SIZE;
-
-        while (ok && position < data.size())
-        {
-            const uint8_t *block = data.data() + position;
-            uint32_t length = 0U;
-
-            if (data.size() - position >= 32U)
-            {
-                length = le32(block + 4);
-            }
-
-            if (length < 32U || length > data.size() - position || le32(block) != 6U ||
-                le32(block + length - 4U) != length)
-            {
-                ok = false;
-                break;
-            }
-
-            const uint8_t *header = block + POTR_TRACE_FORMAT_BLOCK_HEAD_SIZE;
-
-            if (header[1] == POTR_TRACE_FORMAT_KIND_PACKET)
-            {
-                packet_entry e = {};
-                e.direction = header[4];
-                e.result = header[7];
-                e.record_flags = le16(header + 8);
-                e.packet_flags = le16(header + 12);
-                e.peer_port = le16(header + 14);
-                e.wire_size = le32(header + 20);
-                e.saved = le32(header + 28);
-                e.seq_num = le32(header + 92);
-                entries.push_back(e);
-            }
-
-            position += length;
-        }
-
-        EXPECT_TRUE(ok);
-        return entries;
-    }
 
     /* 方向と種別のフラグが一致し、再送の印がない記録を、順に返す。 */
     static std::vector<packet_entry> select(const std::vector<packet_entry> &entries, uint8_t direction, uint16_t flag)
@@ -329,8 +235,8 @@ TEST_F(porterSendRecvTraceTest, udp_data_and_fin_are_recorded_on_both_sides)
     cplat_strcpy(service.src_addr[0], sizeof(service.src_addr[0]), "127.0.0.1");
     cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
     // [状態] - 送信側と受信側のそれぞれに、記録を有効にした専用ファイルを用意する。
-    write_trace_config(sender_trace_path, service.service_id, sender_out);
-    write_trace_config(receiver_trace_path, service.service_id, receiver_out);
+    porter_test_write_trace_config(sender_trace_path, service.service_id, sender_out);
+    porter_test_write_trace_config(receiver_trace_path, service.service_id, receiver_out);
     // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, receiver_callback, &receiver,
                                          receiver_trace_path.c_str()));
@@ -361,8 +267,8 @@ TEST_F(porterSendRecvTraceTest, udp_data_and_fin_are_recorded_on_both_sides)
     EXPECT_EQ(POTR_OK, sender_close);   // [確認_正常系] - 送信側の potr_service_close() の戻り値が POTR_OK であること。
     EXPECT_TRUE(disconnected);          // [確認_正常系] - 受信側が切断の通知を受け取ること。
     EXPECT_EQ(POTR_OK, receiver_close); // [確認_正常系] - 受信側の potr_service_close() の戻り値が POTR_OK であること。
-    std::vector<packet_entry> sent = read_packets(sender_out);
-    std::vector<packet_entry> received = read_packets(receiver_out);
+    std::vector<packet_entry> sent = porter_test_read_trace_packets(sender_out);
+    std::vector<packet_entry> received = porter_test_read_trace_packets(receiver_out);
     std::vector<packet_entry> sent_data = select(sent, kSend, POTR_FLAG_DATA);
     std::vector<packet_entry> sent_fin = select(sent, kSend, POTR_FLAG_FIN);
     std::vector<packet_entry> received_data = select(received, kRecv, POTR_FLAG_DATA);
@@ -411,8 +317,8 @@ TEST_F(porterSendRecvTraceTest, tcp_frames_fin_and_fin_ack_are_recorded_on_both_
     cplat_strcpy(service.src_addr[0], sizeof(service.src_addr[0]), "127.0.0.1");
     cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
     // [状態] - 送信側と受信側のそれぞれに、記録を有効にした専用ファイルを用意する。
-    write_trace_config(sender_trace_path, service.service_id, sender_out);
-    write_trace_config(receiver_trace_path, service.service_id, receiver_out);
+    porter_test_write_trace_config(sender_trace_path, service.service_id, sender_out);
+    porter_test_write_trace_config(receiver_trace_path, service.service_id, receiver_out);
     // [状態確認] - 受信側 (接続を待ち受ける側) の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, receiver_callback, &receiver,
                                          receiver_trace_path.c_str()));
@@ -443,8 +349,8 @@ TEST_F(porterSendRecvTraceTest, tcp_frames_fin_and_fin_ack_are_recorded_on_both_
     EXPECT_EQ(POTR_OK, sender_close); // [確認_正常系] - 送信側の potr_service_close() の戻り値が POTR_OK であること。
     // [確認_正常系] - 受信側の potr_service_close() が、相手の FIN の受理の後の終了として POTR_OK を返すこと。
     EXPECT_EQ(POTR_OK, receiver_close);
-    std::vector<packet_entry> connector = read_packets(sender_out);
-    std::vector<packet_entry> listener = read_packets(receiver_out);
+    std::vector<packet_entry> connector = porter_test_read_trace_packets(sender_out);
+    std::vector<packet_entry> listener = porter_test_read_trace_packets(receiver_out);
     std::vector<packet_entry> sent_data = select(connector, kSend, POTR_FLAG_DATA);
     std::vector<packet_entry> received_data = select(listener, kRecv, POTR_FLAG_DATA);
     std::vector<packet_entry> sent_fin = select(connector, kSend, POTR_FLAG_FIN);
@@ -495,8 +401,8 @@ TEST_F(porterSendRecvTraceTest, service_without_trace_path_writes_no_file)
     cplat_strcpy(service.src_addr[0], sizeof(service.src_addr[0]), "127.0.0.1");
     cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
     // [状態] - 送信側と受信側の出力先を指す専用ファイルを用意する (送信側の専用ファイルは、開くときに指定しない)。
-    write_trace_config(sender_trace_path, service.service_id, sender_out);
-    write_trace_config(receiver_trace_path, service.service_id, receiver_out);
+    porter_test_write_trace_config(sender_trace_path, service.service_id, sender_out);
+    porter_test_write_trace_config(receiver_trace_path, service.service_id, receiver_out);
     // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, receiver_callback, &receiver,
                                          receiver_trace_path.c_str()));
@@ -522,7 +428,7 @@ TEST_F(porterSendRecvTraceTest, service_without_trace_path_writes_no_file)
     // [確認_正常系] - 送信側の出力先に、記録ファイルが作られないこと。
     EXPECT_TRUE(std::filesystem::is_empty(sender_out));
     // [確認_正常系] - 受信側の記録に、DATA の受信が 1 件あること。
-    EXPECT_EQ(1U, select(read_packets(receiver_out), kRecv, POTR_FLAG_DATA).size());
+    EXPECT_EQ(1U, select(porter_test_read_trace_packets(receiver_out), kRecv, POTR_FLAG_DATA).size());
 }
 
 namespace
@@ -590,7 +496,7 @@ TEST_P(porterSendRecvSmallReceiverTest, receiver_accepts_default_payload_of_peer
     cplat_strcpy(service.src_addr[0], sizeof(service.src_addr[0]), "127.0.0.1");
     cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
     // [状態] - 受信側に、記録を有効にした専用ファイルを用意する。
-    write_trace_config(receiver_trace_path, service.service_id, receiver_out);
+    porter_test_write_trace_config(receiver_trace_path, service.service_id, receiver_out);
     // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&receiver_global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U,
                                          receiver_callback, &receiver, receiver_trace_path.c_str()));
@@ -619,7 +525,7 @@ TEST_P(porterSendRecvSmallReceiverTest, receiver_accepts_default_payload_of_peer
     EXPECT_EQ(POTR_OK, send_result);          // [確認_正常系] - potr_service_send() の戻り値が POTR_OK であること。
     EXPECT_TRUE(delivered);                   // [確認_正常系] - 受信側がメッセージを受け取ること。
     EXPECT_EQ(message, s_receiver_last_data); // [確認_正常系] - 受信したデータが、送ったデータと一致すること。
-    std::vector<packet_entry> received = select(read_packets(receiver_out), kRecv, POTR_FLAG_DATA);
+    std::vector<packet_entry> received = select(porter_test_read_trace_packets(receiver_out), kRecv, POTR_FLAG_DATA);
     // [確認_正常系] - 受信側の記録に、DATA の受信が param.expected_long_packets 件以上あること。
     // (片方向の種別では、送る途中で送信者が受信者の値を知ると、残りが小さく分かれるため、件数が増える)
     EXPECT_LE(param.expected_long_packets, received.size());
@@ -664,7 +570,7 @@ TEST_F(porterSendRecvTraceTest, raw_packet_over_receive_capacity_is_recorded_as_
     cplat_strcpy(service.src_addr[0], sizeof(service.src_addr[0]), "127.0.0.1");
     cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
     // [状態] - 受信側に、記録を有効にした専用ファイルを用意する。
-    write_trace_config(receiver_trace_path, service.service_id, receiver_out);
+    porter_test_write_trace_config(receiver_trace_path, service.service_id, receiver_out);
     // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&receiver_global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U,
                                          receiver_callback, &receiver, receiver_trace_path.c_str()));
@@ -694,7 +600,7 @@ TEST_F(porterSendRecvTraceTest, raw_packet_over_receive_capacity_is_recorded_as_
     EXPECT_EQ(1, s_receiver_data_count); // [確認_異常系] - 受け取ったメッセージが 1 件だけであること。
     EXPECT_EQ(small,
               s_receiver_last_data); // [確認_正常系] - 受け取ったデータが、受け取れる長さちょうどのデータであること。
-    std::vector<packet_entry> received = select(read_packets(receiver_out), kRecv, POTR_FLAG_DATA);
+    std::vector<packet_entry> received = select(porter_test_read_trace_packets(receiver_out), kRecv, POTR_FLAG_DATA);
     // [状態確認] - 受信側の記録に、DATA の受信が 2 件あること。
     ASSERT_EQ(2U, received.size());
     // [確認_異常系] - 1 件目の結果が POTR_TRACE_DISCARD_TOO_LARGE であること。
@@ -740,7 +646,7 @@ TEST_P(porterSendRecvSmallReceiverTest, receiver_drops_single_packet_message_ove
     cplat_strcpy(service.src_addr[0], sizeof(service.src_addr[0]), "127.0.0.1");
     cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
     // [状態] - 受信側に、記録を有効にした専用ファイルを用意する。
-    write_trace_config(receiver_trace_path, service.service_id, receiver_out);
+    porter_test_write_trace_config(receiver_trace_path, service.service_id, receiver_out);
     // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&receiver_global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U,
                                          receiver_callback, &receiver, receiver_trace_path.c_str()));
@@ -774,7 +680,7 @@ TEST_P(porterSendRecvSmallReceiverTest, receiver_drops_single_packet_message_ove
     EXPECT_TRUE(delivered);                 // [確認_正常系] - 受信側がメッセージを受け取ること。
     EXPECT_EQ(1, s_receiver_data_count);    // [確認_異常系] - 受け取ったメッセージが 1 件だけであること。
     EXPECT_EQ(limit, s_receiver_last_data); // [確認_正常系] - 受け取ったデータが、512 バイトのデータであること。
-    std::vector<packet_entry> received = select(read_packets(receiver_out), kRecv, POTR_FLAG_DATA);
+    std::vector<packet_entry> received = select(porter_test_read_trace_packets(receiver_out), kRecv, POTR_FLAG_DATA);
     // [確認_正常系] - 1 件目の DATA のペイロードが param.expected_drop_payload であること。
     // (片方向の種別では 1,000 バイトが 1 パケットで、双方向の種別では分かれて届いたことの確認)
     EXPECT_EQ(POTR_PACKET_HEADER_SIZE + param.expected_drop_payload, received.empty() ? 0U : received[0].wire_size);
