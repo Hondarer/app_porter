@@ -19,7 +19,9 @@
 #include <condition_variable>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <mutex>
 #include <ostream>
 #include <string>
@@ -157,6 +159,20 @@ class porterSendRecvTraceTest : public Test
         }
 
         return selected;
+    }
+
+    /* ディレクトリにあるファイルの内容を、つないで返す。 */
+    static std::string read_all_bytes(const std::string &directory)
+    {
+        std::string bytes;
+
+        for (const auto &item : std::filesystem::directory_iterator(directory))
+        {
+            std::ifstream stream(item.path(), std::ios::binary);
+            bytes.append(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+        }
+
+        return bytes;
     }
 
     static std::vector<uint32_t> seqs_of(const std::vector<packet_entry> &entries)
@@ -378,6 +394,75 @@ TEST_F(porterSendRecvTraceTest, tcp_frames_fin_and_fin_ack_are_recorded_on_both_
     // [確認_正常系] - 受信側の記録で、FIN の受信が FIN_ACK の送信より前にあること。
     EXPECT_LT(first_index(listener, kRecv, POTR_FLAG_FIN), first_index(listener, kSend, POTR_FLAG_FIN_ACK));
 }
+
+// 暗号化した通信の全文の記録に、平文の指定がなければ本文の目印も鍵も残らず、平文の指定がある場合だけ本文の目印が残ることの確認
+// potr-req: id=POTR-TRACE-FUNC-035; uuid=58c26219-c117-49d7-b7bb-12599798d773
+TEST_F(porterSendRecvTraceTest, encrypted_body_is_not_recorded_as_plaintext_unless_requested)
+{
+    // Arrange
+    // [サブ手順参照 名前=porterSendRecvTraceTest.SetUp]
+    const std::string marker = "PORTER-TRACE-SECRET-MARKER-0123456789";
+    potr_global_config global = {};
+    porter_test_init_global_time_settings(global);
+    potr_service_def service = {};
+    porter_test_init_service_time_settings(service);
+    global.window_size = 16;
+    global.max_payload = 512;
+    global.max_message_size = 8192;
+    global.send_queue_depth = 16;
+    service.service_id = 7303;
+    service.type = POTR_TYPE_UNICAST;
+    service.src_port = ports[0];
+    service.dst_port = ports[1];
+    service.encrypt_enabled = 1;
+    for (size_t i = 0U; i < sizeof(service.encrypt_key); i++)
+    {
+        service.encrypt_key[i] = static_cast<uint8_t>(0xC3U ^ (i * 13U));
+    }
+    cplat_strcpy(service.src_addr[0], sizeof(service.src_addr[0]), "127.0.0.1");
+    cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
+    // [状態] - 事前共有鍵で暗号化する unicast とし、送信側は平文の指定なし、受信側は平文の指定ありで、全文を記録する専用ファイルを用意する。
+    porter_test_write_trace_config(sender_trace_path, service.service_id, sender_out);
+    {
+        std::ofstream stream(receiver_trace_path, std::ios::binary | std::ios::trunc);
+        stream << R"({ "7303": { "verbosity": "full", "plaintext": true, "output_dir": ")" << receiver_out
+               << R"(" } })";
+    }
+    // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, receiver_callback,
+                                         &receiver, receiver_trace_path.c_str()));
+    // [状態確認] - 送信側の potr_service_open() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, &sender,
+                                         sender_trace_path.c_str()));
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 目印を含むメッセージを、送出の完了を待つ指定で送る。
+    // [状態確認] - potr_service_send() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK,
+              potr_service_send(sender, POTR_PEER_NA, marker.data(), marker.size(), POTR_SEND_BLOCKING, nullptr));
+    // [状態確認] - 受信側がメッセージを受け取ること。
+    ASSERT_TRUE(wait_for([] { return s_receiver_data_count == 1; }));
+    (void)potr_service_close(sender);
+    sender = nullptr;
+    (void)potr_service_close(receiver);
+    receiver = nullptr; // [手順] - 送信側と受信側のサービスを閉じる。
+    const std::string key(reinterpret_cast<const char *>(service.encrypt_key), sizeof(service.encrypt_key));
+    const std::string sent = read_all_bytes(sender_out);
+    const std::string received = read_all_bytes(receiver_out); // [手順] - 両方の記録ファイルの内容を読む。
+
+    // Assert
+    EXPECT_FALSE(select(porter_test_read_trace_packets(sender_out), kSend, POTR_FLAG_DATA)
+                     .empty()); // [確認_正常系] - 送信側の記録に、DATA の送信があること。
+    // [確認_正常系] - 平文の指定がない送信側の記録に、本文の目印がないこと。
+    EXPECT_EQ(std::string::npos, sent.find(marker));
+    EXPECT_NE(std::string::npos,
+              received.find(marker));             // [確認_正常系] - 平文の指定がある受信側の記録に、目印があること。
+    EXPECT_EQ(std::string::npos, sent.find(key)); // [確認_正常系] - 送信側の記録に、鍵がないこと。
+    EXPECT_EQ(std::string::npos, received.find(key)); // [確認_正常系] - 受信側の記録に、鍵がないこと。
+}
+// [サブ手順参照 名前=porterSendRecvTraceTest.TearDown]
 
 // 専用ファイルのパスを指定しないサービスでは、相手が記録していても記録ファイルを作らないことの確認
 // potr-req: id=POTR-TRACE-FUNC-002; uuid=6d349dd1-7b2e-4b7f-a1b7-bf3fae7c4883

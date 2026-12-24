@@ -32,6 +32,7 @@
 /potr_peer_table.c
 /potr_recv_thread.c
 /potr_result.c
+/potr_send_limiter.c
 /potr_send_queue.c
 /potr_send_queue_abort.c
 /potr_send_thread.c

@@ -152,6 +152,7 @@ std::string sample_trace()
 } // namespace
 
 // 使い方の表示と、引数の誤り (操作、ファイルの指定、対象の指定、サービス ID、キーと値) の終了コードの確認
+// potr-req: id=POTR-TRACE-FUNC-017; uuid=02dfa448-fd99-4bd1-9674-937c36b60f30
 TEST(porter_trace_configTest, verifiesHelpAndArgumentErrors)
 {
     // Arrange
@@ -201,6 +202,7 @@ TEST(porter_trace_configTest, verifiesHelpAndArgumentErrors)
 }
 
 // set が値だけを置き換え、コメントとほかのサービスを残すことの確認
+// potr-req: id=POTR-TRACE-FUNC-016; uuid=106ec07b-5f69-41c3-a8d7-f67d6dac0336
 TEST(porter_trace_configTest, setReplacesValueAndKeepsComments)
 {
     // Arrange
@@ -223,6 +225,9 @@ TEST(porter_trace_configTest, setReplacesValueAndKeepsComments)
 }
 
 // set がキー、サービスの項目、専用ファイルを追加し、値の型を変換することの確認
+// potr-req: id=POTR-TRACE-FUNC-020; uuid=877dea4d-b405-4f3c-a48a-f028f87bea91
+// potr-req: id=POTR-TRACE-FUNC-021; uuid=a04066e3-8531-4613-9dc5-0baf3535b25c
+// potr-req: id=POTR-TRACE-FUNC-022; uuid=48fd5828-f68d-41d1-874d-4a179c4d0a10
 TEST(porter_trace_configTest, setAddsKeyServiceAndFile)
 {
     // Arrange
@@ -324,6 +329,7 @@ TEST(porter_trace_configTest, setValidatesTargetServiceBeforeReplacing)
 }
 
 // disable (サービスの指定とすべてのサービス) と、再有効化で設定が残ることの確認
+// potr-req: id=POTR-TRACE-FUNC-019; uuid=5e516919-1ec8-4d0b-93fd-c5043cf146cb
 TEST(porter_trace_configTest, disableKeepsSettingsAndReenable)
 {
     // Arrange
@@ -361,6 +367,7 @@ TEST(porter_trace_configTest, disableKeepsSettingsAndReenable)
 }
 
 // clear (サービスの指定とすべてのサービス) と、対象やファイルがない場合の確認
+// potr-req: id=POTR-TRACE-FUNC-018; uuid=650cab40-28c1-4a75-a976-ced6e371d58b
 TEST(porter_trace_configTest, clearRemovesItemsAndKeepsComments)
 {
     // Arrange
@@ -419,6 +426,8 @@ TEST(porter_trace_configTest, reportsUnparsableFileAndDuplicateService)
 }
 
 // 置き換えの失敗で、初回の後に 3 秒の間隔で 2 回再試行し、最後まで失敗したら元のファイルを残すことの確認
+// potr-req: id=POTR-TRACE-FUNC-024; uuid=0a22b276-ec66-44f2-852b-0e3fa418ba0c
+// potr-req: id=POTR-TRACE-QUAL-001; uuid=ac2349bc-e53f-4f42-9b00-22f2a10eb7de
 TEST(porter_trace_configTest, retriesRenameTwiceAndKeepsOriginalOnFailure)
 {
     // Arrange
@@ -452,6 +461,7 @@ TEST(porter_trace_configTest, retriesRenameTwiceAndKeepsOriginalOnFailure)
 }
 
 // 置き換えが再試行で成功した場合に、終了コード 0 で置き換えることの確認
+// potr-req: id=POTR-TRACE-FUNC-024; uuid=0a22b276-ec66-44f2-852b-0e3fa418ba0c
 TEST(porter_trace_configTest, succeedsWhenRenameRecovers)
 {
     // Arrange
@@ -483,6 +493,7 @@ TEST(porter_trace_configTest, succeedsWhenRenameRecovers)
 }
 
 // 所有者、グループ、権限を引き継げない場合に、置き換えずに一時ファイルを削除することの確認
+// potr-req: id=POTR-TRACE-FUNC-023; uuid=cf5cbcbf-b8fd-4e91-a4ee-8296b5a221e8
 TEST(porter_trace_configTest, failsWhenSecurityCannotBeCopied)
 {
     // Arrange
@@ -511,6 +522,7 @@ TEST(porter_trace_configTest, failsWhenSecurityCannotBeCopied)
 
 #if defined(PLATFORM_LINUX)
 // 置き換えたファイルと新規作成したファイルが、引き継ぎ元の権限になることの確認 (Linux の実ファイル)
+// potr-req: id=POTR-TRACE-FUNC-020; uuid=877dea4d-b405-4f3c-a48a-f028f87bea91
 TEST(porter_trace_configTest, keepsPermissionOfOriginalAndConfig)
 {
     // Arrange

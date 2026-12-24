@@ -16,6 +16,7 @@
 #include <thread>
 #include <cstring>
 #include <deque>
+#include <utility>
 #include <vector>
 
 using namespace testing;
@@ -405,6 +406,54 @@ TEST_F(potrSendThreadTcpBatchTest, batch_write_failure_completes_all_entries_as_
 }
 // [サブ手順参照 名前=potrSendThreadTcpBatchTest.TearDown]
 
+// 連結した書き込みが途中で失敗した場合に、末尾まで書き込めたフレームを成功、残りを失敗として、フレームごとに 1 件ずつ記録することの確認
+// potr-req: id=POTR-TRACE-FUNC-027; uuid=b933c26b-5a5a-4aae-8d8e-a63e417c14d3
+TEST_F(potrSendThreadTcpBatchTest, partial_write_is_recorded_per_frame)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrSendThreadTcpBatchTest.SetUp]
+    // [サブ手順参照 名前=potrSendThreadTcpBatchTest.addMessage]
+    addMessage(5000U, 0x70U); // [状態] - 4 個の断片に分かれるメッセージを登録する。
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx); // [状態] - 通信記録を使う。
+    std::vector<int> results;
+    size_t first_two = 0U;
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - まとめた DATA の書き込みを 1 回試みること。
+    // [Pre-Assert手順] - 3 個目のフレームの末尾の 1 バイト手前まで書き込んだ時点の失敗を返す。
+    EXPECT_CALL(mock_porter, potr_internal_tcp_send_all_locked(&ctx, 0, _, _, _, _))
+        .WillOnce(
+            [&](potr_context *, int, const void *buf, size_t size, size_t *sent_out, cplat_error *)
+            {
+                const uint8_t *bytes = static_cast<const uint8_t *>(buf);
+                std::vector<potr_packet> frames = split_packets(std::vector<uint8_t>(bytes, bytes + size));
+                EXPECT_EQ(4U, frames.size());
+                for (size_t i = 0U; i < 3U && i < frames.size(); i++)
+                {
+                    first_two += POTR_PACKET_HEADER_SIZE + frames[i].payload_size;
+                }
+                *sent_out = first_two - 1U;
+                return POTR_ERR_IO;
+            });
+    // [Pre-Assert確認_正常系] - potr_internal_trace_point_record_send() が、path 0、再送ではない送出として 4 回呼び出されること。
+    // [Pre-Assert手順] - 送出の結果を記録する。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_send(&ctx, 0, _, _, _, nullptr, _, 0))
+        .Times(4)
+        .WillRepeatedly([&results](potr_context *, int, const potr_packet *, const uint8_t *, size_t,
+                                   const cplat_ipv4_endpoint *, int send_result, int)
+                        { results.push_back(send_result); });
+
+    // Act
+    // [サブ手順参照 名前=potrSendThreadTcpBatchTest.runQueue]
+    int actual_ret = runQueue();
+
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 開始に成功すること。
+    // [確認_正常系] - 末尾まで書き込めた 2 個を成功、途中までの 3 個目と書き込めなかった 4 個目を失敗として記録すること。
+    EXPECT_EQ((std::vector<int>{POTR_OK, POTR_OK, POTR_ERR_IO, POTR_ERR_IO}), results);
+}
+// [サブ手順参照 名前=potrSendThreadTcpBatchTest.TearDown]
+
 // 途中のパケットの封緘に失敗した場合、どのパケットも書き込まずに path を停止し、全件を失敗として完了させることの確認
 // [サブ手順参照 名前=potrSendThreadTcpBatchTest.SetUp]
 TEST_F(potrSendThreadTcpBatchTest, batch_seal_failure_writes_nothing)
@@ -534,11 +583,13 @@ TEST_F(potrSendThreadTcpBatchTest, two_paths_full_path_is_skipped_as_before)
 }
 // [サブ手順参照 名前=potrSendThreadTcpBatchTest.TearDown]
 
-// 再送が必要な場合、保持中の DATA を新しい DATA より先に書き込むことの確認
-// [サブ手順参照 名前=potrSendThreadTcpBatchTest.SetUp]
+// 再送が必要な場合、保持中の DATA を新しい DATA より先に書き込み、保持中の DATA だけに再送の印を付けて記録することの確認
+// potr-req: id=POTR-TRACE-FUNC-030; uuid=004c7294-d560-4636-8bb4-a8385560ee53
 TEST_F(potrSendThreadTcpBatchTest, retained_data_written_before_new_batch)
 {
     // Arrange
+    // [サブ手順参照 名前=potrSendThreadTcpBatchTest.SetUp]
+    std::vector<std::pair<uint32_t, int>> recorded; // 記録した通番と、再送の印
     uint8_t retained_payload[8] = {9U, 9U, 9U, 9U, 9U, 9U, 9U, 9U};
     potr_internal_packet_session_hdr shdr = {};
     potr_packet retained = {};
@@ -560,6 +611,20 @@ TEST_F(potrSendThreadTcpBatchTest, retained_data_written_before_new_batch)
         .WillByDefault(DoAll(SetArgPointee<2>(retained), Return(POTR_OK))); // [状態] - 保持中の DATA を返す。
     // [サブ手順参照 名前=potrSendThreadTcpBatchTest.addMessage]
     addMessage(5000U, 0xA0U); // [状態] - 4 個の断片に分かれるメッセージを登録する。
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx); // [状態] - 通信記録を使う。
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_trace_point_record_send() が 5 回呼び出されること。
+    // [Pre-Assert手順] - 通番と、再送の印を記録する。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_send(&ctx, 0, _, _, _, nullptr, POTR_OK, _))
+        .Times(5)
+        .WillRepeatedly(
+            [&recorded](potr_context *, int, const potr_packet *, const uint8_t *wire, size_t wire_size,
+                        const cplat_ipv4_endpoint *, int, int retransmit)
+            {
+                recorded.emplace_back(split_packets(std::vector<uint8_t>(wire, wire + wire_size))[0].seq_num,
+                                      retransmit);
+            });
 
     // Act
     // [サブ手順参照 名前=potrSendThreadTcpBatchTest.runQueue]
@@ -575,6 +640,8 @@ TEST_F(potrSendThreadTcpBatchTest, retained_data_written_before_new_batch)
     ASSERT_EQ(4U, fresh.size());             // [確認_正常系] - 2 回目は新しい DATA 4 個であること。
     EXPECT_EQ(1U, fresh[0].seq_num);         // [確認_正常系] - 新しい DATA は通番 1 から始まること。
     EXPECT_EQ(5U, ctx.send_window.next_seq); // [確認_正常系] - 新しい 4 個の DATA の通番を消費すること。
+    // [確認_正常系] - 保持中の DATA だけに再送の印を付け、新しい DATA には付けないこと。
+    EXPECT_EQ((std::vector<std::pair<uint32_t, int>>{{0U, 1}, {1U, 0}, {2U, 0}, {3U, 0}, {4U, 0}}), recorded);
 
     // Cleanup
     delegate_real_cplat_local_lock_dispose(ctx.callback_mutex);

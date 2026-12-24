@@ -550,6 +550,53 @@ TEST_F(potrSendThreadUdpBatchTest, udp_partial_failure_registers_all_packets)
 }
 // [サブ手順参照 名前=potrSendThreadUdpBatchTest.TearDown]
 
+// 一括の送信で送れなかったデータグラムを、送れたデータグラムと区別して、データグラムごとに 1 件ずつ記録することの確認
+// potr-req: id=POTR-TRACE-FUNC-027; uuid=b933c26b-5a5a-4aae-8d8e-a63e417c14d3
+TEST_F(potrSendThreadUdpBatchTest, udp_partial_failure_is_recorded_per_datagram)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrSendThreadUdpBatchTest.SetUp]
+    // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage]
+    addMessage(5000U, 0x78U); // [状態] - 4 個の断片に分かれるメッセージを登録する。
+    multi_results.push_back({POTR_OK, POTR_ERR_IO, POTR_OK, POTR_ERR_TIMEOUT});
+    // [状態] - 一括の送信で、2 個目と 4 個目の送信が失敗したことを返す。
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx); // [状態] - 通信記録を使う。
+    std::vector<int> results;
+    std::vector<uint32_t> sequences;
+    std::vector<size_t> sizes;
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_trace_point_record_send() が、path 0、再送ではない送出として 4 回呼び出されること。
+    // [Pre-Assert手順] - 送出の結果、通番、長さを記録する。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_send(&ctx, 0, _, _, _, _, _, 0))
+        .Times(4)
+        .WillRepeatedly(
+            [&](potr_context *, int, const potr_packet *, const uint8_t *wire, size_t wire_size,
+                const cplat_ipv4_endpoint *, int send_result, int)
+            {
+                results.push_back(send_result);
+                sequences.push_back(parseDatagram(std::vector<uint8_t>(wire, wire + wire_size)).seq_num);
+                sizes.push_back(wire_size);
+            });
+
+    // Act
+    // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
+    int actual_ret = runQueue();
+
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 開始に成功すること。
+    // [確認_正常系] - 送れなかった 2 個目と 4 個目だけを、失敗として記録すること。
+    EXPECT_EQ((std::vector<int>{POTR_OK, POTR_ERR_IO, POTR_OK, POTR_ERR_TIMEOUT}), results);
+    EXPECT_EQ((std::vector<uint32_t>{0U, 1U, 2U, 3U}), sequences); // [確認_正常系] - 送る順に記録すること。
+    ASSERT_EQ(1U, multi_calls.size());                             // [確認_正常系] - 一括の送信を 1 回呼び出すこと。
+    for (size_t i = 0U; i < sizes.size(); i++)
+    {
+        SCOPED_TRACE(i);
+        EXPECT_EQ(multi_calls[0][i].size(), sizes[i]); // [確認_正常系] - 送った長さを記録すること。(確認 4 回)
+    }
+}
+// [サブ手順参照 名前=potrSendThreadUdpBatchTest.TearDown]
+
 // 最初の経路の封緘に失敗した場合、何も送らず、送信ウィンドウに登録せず、通番を進めないことの確認
 // [サブ手順参照 名前=potrSendThreadUdpBatchTest.SetUp]
 TEST_F(potrSendThreadUdpBatchTest, udp_seal_failure_on_first_path_sends_nothing)

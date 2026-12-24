@@ -38,6 +38,13 @@
 #include <thread>
 #include <vector>
 
+#if defined(PLATFORM_LINUX)
+    #include <signal.h>
+    #include <sys/types.h>
+    #include <sys/wait.h>
+    #include <unistd.h>
+#endif /* PLATFORM_LINUX */
+
 using namespace testing;
 
 namespace
@@ -608,6 +615,50 @@ TEST_F(TraceRecorderTest, RecordToFile_EndToEndAndCloseJoins)
     // [確認_正常系] - 記録の開始を INFO で診断出力に残していること。
     EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_INFO, "recording started"));
     EXPECT_EQ(0, count_logs(CPLAT_TRACE_LEVEL_ERROR)); // [確認_正常系] - ERROR の診断出力がないこと。
+}
+
+// 先頭 N バイトの詳細度で、N の直前、一致、直後の長さの本文を、本文の長さと N の小さい方だけ保存し、元の長さと区別することを確認する。
+// potr-req: id=POTR-TRACE-FUNC-031; uuid=01c22b9d-1317-47f3-a487-57fe822ee207
+// potr-req: id=POTR-TRACE-FUNC-032; uuid=5560ac2e-da17-4a72-bccd-427968babc17
+TEST_F(TraceRecorderTest, HeadN_SavesUpToLimitAtBoundaries)
+{
+    // Arrange
+    const uint32_t heads[] = {1U, 16U, 65411U};
+    std::vector<std::vector<entry>> files;
+    // [状態] - N を 1 (下限)、16、65411 (1 個のパケットで送れる本文の上限) とする 3 通りの設定を用意する。
+
+    // Pre-Assert
+
+    // Act
+    for (uint32_t head : heads)
+    {
+        std::string dir = (root / ("head_" + std::to_string(head))).generic_string();
+        std::filesystem::create_directories(dir);
+        write_config(dir, R"("verbosity": "head_n", "head_bytes": )" + std::to_string(head));
+        // [状態確認] - potr_internal_trace_recorder_create() の戻り値が POTR_OK であること。(確認 3 回)
+        ASSERT_EQ(POTR_OK, create());
+        record(1U, head - 1U);
+        record(2U, head);
+        record(3U, head + 1U);
+        close();
+        files.push_back(read_only_file(dir));
+    }
+    // [手順] - 設定ごとに、本文が N − 1、N、N + 1 バイトの記録を渡して閉じ、記録ファイルを読む。(ループ 3 回)
+
+    // Assert
+    for (size_t i = 0U; i < files.size(); i++)
+    {
+        SCOPED_TRACE(heads[i]);
+        ASSERT_EQ(4U, files[i].size()); // [確認_正常系] - パケットの記録 3 件と集計 1 件があること。(確認 3 回)
+        // [確認_正常系] - N − 1 バイトの本文は、すべて保存すること。(確認 3 回)
+        EXPECT_EQ(heads[i] - 1U, files[i][0].saved);
+        EXPECT_EQ(heads[i] - 1U, files[i][0].original); // [確認_正常系] - 元の長さが N − 1 であること。(確認 3 回)
+        EXPECT_EQ(heads[i], files[i][1].saved);    // [確認_正常系] - N バイトの本文は、すべて保存すること。(確認 3 回)
+        EXPECT_EQ(heads[i], files[i][1].original); // [確認_正常系] - 元の長さが N であること。(確認 3 回)
+        // [確認_正常系] - N + 1 バイトの本文は、先頭の N バイトだけを保存すること。(確認 3 回)
+        EXPECT_EQ(heads[i], files[i][2].saved);
+        EXPECT_EQ(heads[i] + 1U, files[i][2].original); // [確認_正常系] - 元の長さが N + 1 であること。(確認 3 回)
+    }
 }
 
 // 詳細度と、本文の保存を許可する種別に従って、保存する本文の長さを決めることを確認する。
@@ -1466,3 +1517,69 @@ TEST_F(TraceRecorderTest, CloseDetach_FallsBackWhenHoldingThreadCannotBeCreated)
     EXPECT_TRUE(freed);              // [確認_異常系] - 書き込みが戻った後に、スレッドが recorder の資源を解放すること。
     EXPECT_EQ(0, joins_done.load()); // [確認_異常系] - スレッドの終了を待っていないこと。
 }
+
+#if defined(PLATFORM_LINUX)
+// 切り離したスレッドが書き込みの中で止まったままでも、プロセスの終了がそれを待たず、最後の完全な記録まで読めることを確認する。
+// potr-req: id=POTR-TRACE-CONS-001; uuid=ecbbc0ec-f375-4ade-9873-19df2f0249ce
+TEST_F(TraceRecorderTest, ProcessExit_DoesNotWaitForDetachedThread)
+{
+    // Arrange
+    write_config(out_dir); // [状態] - 記録を有効にする専用ファイルを作成する。
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 子プロセスで、通番 1 を書き出した後に書き込みを止め、通番 2、3 を渡して recorder を閉じ、終了する。
+    pid_t child = fork();
+    if (child == 0)
+    {
+        /* 子プロセスでは期待の失敗を報告できないため、終了コードで伝える。 */
+        if (create() != POTR_OK)
+        {
+            _exit(10);
+        }
+        record(1U, 10U);
+        if (!wait_until([this] { return write_lengths().size() == 1U; }))
+        {
+            _exit(11);
+        }
+        close_gate();
+        record(2U, 10U);
+        if (!wait_until([this] { return blocked_writes.load() == 1; }))
+        {
+            _exit(12);
+        }
+        record(3U, 10U);
+        close();
+        if (detaches.load() != 1)
+        {
+            _exit(13);
+        }
+        _exit(0);
+    }
+    ASSERT_GT(child, 0); // [状態確認] - 子プロセスを作成できること。
+    int status = -1;
+    pid_t waited = 0;
+    // [手順] - 子プロセスの終了を待つ (recorder を閉じる 2 秒を含めて、最長 10 秒)。
+    bool exited = wait_until(
+        [&]
+        {
+            waited = waitpid(child, &status, WNOHANG);
+            return waited != 0;
+        });
+    if (!exited)
+    {
+        (void)kill(child, SIGKILL);
+        (void)waitpid(child, &status, 0);
+    }
+
+    // Assert
+    EXPECT_TRUE(exited);            // [確認_正常系] - 子プロセスが終了すること。
+    EXPECT_EQ(child, waited);       // [確認_正常系] - 終了したのが、作成した子プロセスであること。
+    EXPECT_TRUE(WIFEXITED(status)); // [確認_正常系] - シグナルではなく、自分で終了したこと。
+    // [確認_正常系] - スレッドを切り離して recorder を閉じ、終了コード 0 で終了したこと。
+    EXPECT_EQ(0, WEXITSTATUS(status));
+    // [確認_正常系] - 記録ファイルを読み出せて、止める前に書いた通番 1 だけが残っていること (通番 2、3 は失われる)。
+    EXPECT_EQ((std::vector<uint32_t>{1U}), packet_seqs(read_only_file(out_dir)));
+}
+#endif /* PLATFORM_LINUX */

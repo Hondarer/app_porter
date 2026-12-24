@@ -394,6 +394,23 @@ RECEIVER 側は、接続時のセッション識別子 (`session_tv_sec + sessio
 これを避けるため、各 path への書き込みの前に `potr_internal_tcp_check_writable()` (`cplat_socket_watch_wait_writable()` の無待機確認) で書き込み可能かを確認し、書き込み不可の path は、他 path へ書き込めた場合に限り今回のパケット列を飛ばします (他 path への冗長送信で補完)。どの path にも書き込めない場合は、空きを待って書き込みます。  
 path を飛ばし、かつその path の警告を抑制していないときに WARNING ログを 1 回出力し、その path を書き込み可能と判定した回数の累計が `POTR_TCP_BUF_FULL_SUPPRESS_COUNT` (10) に達するまで、同じ path の警告を抑制します (`buf_full_suppress_cnt[POTR_MAX_PATH]`)。書き込み不可の判定は数えません。
 
+### トレースのスレッド
+
+トレース設定ファイルのパスを受け取ったサービスは、通信種別と役割によらず、トレースのスレッドを 1 本持ちます。パスがないサービスでは作りません。  
+通信スレッドは、観測したパケットをメモリ上の領域に複製するだけで、ファイルへ書き込みません。
+
+Table: 通信記録におけるスレッドの役割
+
+| スレッド | 役割 |
+|---|---|
+| 通信スレッド (送信、受信、ヘルス チェック、connect) | 送出の結果、または受信検証の結果が確定した時点で、パケット 1 個につき 1 件の記録を、未出力の記録の領域に加えます。空きがなければ、欠落として数えます。 |
+| トレースのスレッド | トレース設定ファイルの変更を 1 秒ごとに確かめます。記録が有効な間は、未出力の記録をまとめて記録ファイルに書き、世代を管理します。診断出力も、このスレッドと、サービスを開閉するスレッドだけが行います。 |
+
+- 記録していない間は、記録点の処理を、アトミックの読み取り 1 回で終えます。サービスがトレース設定ファイルのパスを受け取っていない場合は、ポインターの確認だけで終えます。
+- トレースのスレッドは、通信に使う排他を取得しません。通信の停滞で書き出しが止まることと、書き出しの停滞で通信が止まることを防ぐためです。
+- 起動は、サービスを開く処理が、通信スレッドの起動の前に行います。最初のパケットから記録するためです。
+- 終了は、サービスを閉じる処理が、通信スレッドの停止の後に行います。FIN と FIN_ACK も記録に残すためです。最長 2 秒待っても終わらない場合は、スレッドを切り離します。切り離したスレッドは、自分の資源だけを使い、書き込みが戻った後に自分で解放します。
+
 ## コンポーネント構成
 
 サービスの開始処理は、資源の所有と起動順序を管理する部分と、通信経路を準備する部分に分けています。  
@@ -421,6 +438,11 @@ Table: porter コンポーネントの責務と境界条件一覧
 | `thread/thread_recv_fin.c` | pending FIN の判定、`FIN_ACK` 送受信、FIN による切断 | 判定と発火を分離し、`recv_window_mutex` 保持中は発火しない |
 | `thread/thread_recv_window.c` | ウィンドウ投入、NACK 再送要求、REJECT、リオーダー | ループへ個別の状態操作を公開せず、再送と順序整列を入口関数へ集約する |
 | `thread/thread_recv_dispatch.c` | 構成済みスロットへの FIN / REJECT / DATA / PING 振り分け | ピア検索と mutex は呼び出し側が担当する |
+| `trace/trace_point.c` | 観測したパケットの識別情報と本文を、1 件の記録に詰める | 記録していない間は何もしない。検証に失敗した入力では、読み取れない項目を有効にしない |
+| `trace/trace_recorder.c` | トレースのスレッドの実行、記録の開始と停止、停滞の検出、サービスを閉じるときの打ち切り | 通信の結果とイベントを変えず、失敗は診断出力だけに残す |
+| `trace/trace_buffer.c` | 未出力の記録の保持、使用率による抑制の開始と解除、欠落の計数 | 上限を超えて確保しない。未出力の記録を、新しい記録のために捨てない |
+| `trace/trace_monitor.c` | トレース設定ファイルの変更の検出、読み直し、誤りがある間の猶予 | 自分のサービスの項目だけを検査する |
+| `trace/trace_file.c`、`trace/trace_format.c` | 記録ファイルの作成と世代管理、pcapng のブロックの組み立て | 所有者だけが読み書きできる権限で作成する。過去の起動のファイルを削除しない |
 
 表のパスは `prod/libsrc/porter/` を起点とします。  
 分割した関数の契約は同じディレクトリの私有ヘッダーへ記載し、公開 API やライブラリ内共有 API には追加しません。
@@ -463,6 +485,14 @@ flowchart TD
     subgraph infra["infra"]
         potr_send_queue["potr_send_queue<br>(リングバッファ)"]
         potr_trace["potr_trace<br>(トレーサー取得)"]
+    end
+
+    subgraph trace["trace"]
+        trace_point["trace_point<br>(記録点)"]
+        trace_recorder["trace_recorder<br>(トレースのスレッド)"]
+        trace_buffer["trace_buffer<br>(未出力の記録)"]
+        trace_monitor["trace_monitor<br>(設定の監視)"]
+        trace_file["trace_file / trace_format<br>(記録ファイル)"]
     end
 
     subgraph cplat["cplat"]
@@ -525,6 +555,12 @@ flowchart TD
     thread_recv_fin -->|"経路切断"| thread_recv_session
     thread_recv_validate --> crypto_mod
     potr_recv_thread -->|"受信"| net
+    potr_send_thread -->|"送出の結果"| trace_point
+    potr_recv_thread -->|"受信検証の結果"| trace_point
+    trace_point --> trace_recorder
+    trace_recorder --> trace_buffer
+    trace_recorder --> trace_monitor
+    trace_recorder --> trace_file
     thread_recv_window -->|"NACK / REJECT / 再送"| net
 ```
 
@@ -984,6 +1020,7 @@ Table: UDP と TCP のスレッド起動タイミング比較
 | recv | `potr_service_open()` 時に 1 本 | path 接続ごとに 1 本 (`start_connected_threads()` 内) |
 | send | `potr_service_open()` 時に 1 本 | 最初の path 接続後 (全 path 共有 1 本) |
 | health | `potr_service_open()` 時に 1 本 | path 接続ごとに 1 本 (`start_connected_threads()` 内) |
+| トレース (トレース設定ファイルのパスがある場合) | `potr_service_open()` 時に、通信スレッドより前に 1 本 | `potr_service_open()` 時に、connect / accept より前に 1 本 |
 
 UDP は `potr_service_open.c` が直接全スレッドを起動します。  
 TCP は ConnectThread が接続確立後に `start_connected_threads()` (`potr_connect_thread.c`) を呼び出して recv/send/health の各スレッドを起動します。
@@ -1052,6 +1089,7 @@ Table: サービス資源の所有者と使用終了条件
 | UDP の送信用ロック、解除オブジェクト、health の同期資源 | サービスを開く処理がスレッドの起動前に生成し、全利用スレッドの終了待ち後に共通解放で回収 |
 | コンテキストの送信ウィンドウのロック (`send_window_mutex`) | サービスを開く処理が、全種別で、送信ウィンドウと合わせてスレッドの起動前に生成し、全利用スレッドの終了待ち後に共通解放で回収。スレッドの起動と停止では、生成も破棄も行わない |
 | 送信キュー | 初期化成功後はサービスが所有し、利用スレッドの停止後に開始失敗側か通常終了側が回収 |
+| トレースのスレッドと、未出力の記録の領域 | `trace_recorder` が所有する。サービスを閉じる処理が、通信スレッドの停止の後にスレッドの終了を待って解放する。終了しない場合は所有をスレッドへ渡し、スレッドが終了時に解放する |
 | TCP 受信者用先読みバッファーとセッション確立ロック | connect の start が生成し、準備失敗時か全 connect スレッドの終了待ち後に回収 |
 
 `running` フラグは停止要求と稼働状態を表し、生成済みハンドルの所有権とは区別します。  

@@ -150,6 +150,64 @@ TEST(configFileLoadTest, validatesListsAndGetsServiceTypesFromRealFile)
     potr_config_service_ids_free(ids);
 }
 
+// サービス設定の検査が、同じディレクトリにあるトレース設定ファイルも対象に含め、ない場合は正常として扱うことの確認
+// potr-req: id=POTR-TRACE-FUNC-008; uuid=d1da053b-2a4c-48c2-bf9d-b3c915572467
+TEST(configFileLoadTest, validationIncludesTraceConfigBesideServiceConfig)
+{
+    // Arrange
+    const std::string service = "{ \"services\": { \"1001\": { \"type\": \"unicast\", \"src_addr1\": \"127.0.0.1\", "
+                                "\"dst_addr1\": \"127.0.0.1\", \"dst_port\": 5001 } } }\n";
+    const std::string broken_service = "{ \"services\": { \"1001\": { \"type\": \"unicast\", "
+                                       "\"src_addr1\": \"127.0.0.1\", \"dst_addr1\": \"127.0.0.1\", "
+                                       "\"dst_port\": 99999 } } }\n";
+    std::string config_path = write_temp_file("trace_beside", service);
+    std::string trace_path;
+    int results[4] = {};
+    size_t issue_counts[4] = {99U, 99U, 99U, 99U};
+    validate_capture captures[4];
+    potr_config_validate_options opts = {};
+    opts.roles = POTR_CONFIG_ROLE_ALL;
+    opts.on_issue = capture_issue;
+    ASSERT_FALSE(config_path.empty()); // [状態確認] - 誤りのないサービス設定を生成できること。
+
+    // Pre-Assert
+
+    // Act
+    opts.user_data = &captures[0];
+    // [手順] - トレース設定ファイルがない状態で、サービス設定を検査する。
+    results[0] = potr_config_validate_file(config_path.c_str(), &opts, &issue_counts[0]);
+    trace_path = write_temp_file("trace_beside.trace", "{ \"1001\": { \"enabled\": false } }\n");
+    opts.user_data = &captures[1];
+    // [手順] - 誤りのないトレース設定ファイルを置いて、サービス設定を検査する。
+    results[1] = potr_config_validate_file(config_path.c_str(), &opts, &issue_counts[1]);
+    (void)write_temp_file("trace_beside.trace", "{ \"2002\": { \"enabled\": false, \"unknown\": 1 } }\n");
+    opts.user_data = &captures[2];
+    // [手順] - サービス 2002 の項目に知らないキーがあるトレース設定ファイルを置いて、サービス設定を検査する。
+    results[2] = potr_config_validate_file(config_path.c_str(), &opts, &issue_counts[2]);
+    (void)write_temp_file("trace_beside", broken_service);
+    opts.user_data = &captures[3];
+    // [手順] - サービス設定にも誤りを加えて、サービス設定を検査する。
+    results[3] = potr_config_validate_file(config_path.c_str(), &opts, &issue_counts[3]);
+    remove_temp_file(trace_path);
+    remove_temp_file(config_path);
+
+    // Assert
+    ASSERT_FALSE(trace_path.empty()); // [状態確認] - トレース設定ファイルを生成できていること。
+    EXPECT_EQ(POTR_OK, results[0]);   // [確認_正常系] - トレース設定ファイルがない場合は、正常であること。
+    EXPECT_EQ(0U, issue_counts[0]);   // [確認_正常系] - トレース設定ファイルがない場合の誤りが 0 件であること。
+    EXPECT_EQ(POTR_OK, results[1]);   // [確認_正常系] - 誤りのないトレース設定ファイルがある場合は、正常であること。
+    EXPECT_EQ(0U, issue_counts[1]); // [確認_正常系] - 誤りのないトレース設定ファイルがある場合の誤りが 0 件であること。
+    // [確認_異常系] - トレース設定ファイルだけに誤りがある場合も、POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, results[2]);
+    EXPECT_EQ(1U, issue_counts[2]); // [確認_異常系] - トレース設定ファイルの誤りを 1 件数えること。
+    ASSERT_EQ(1U, captures[2].issue_service_ids.size()); // [確認_異常系] - 誤りが 1 件通知されること。
+    EXPECT_EQ(2002,
+              captures[2].issue_service_ids[0]); // [確認_異常系] - 誤りがサービス 2002 のものとして通知されること。
+    // [確認_異常系] - 両方に誤りがある場合も、POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, results[3]);
+    EXPECT_EQ(2U, issue_counts[3]); // [確認_異常系] - 両方のファイルの誤りを合わせて 2 件数えること。
+}
+
 // 他サービス本文の誤りが別のサービスの potr_service_get_type() を妨げず、失敗時に *type を書き換えないことの確認
 TEST(configFileLoadTest, isolatesOtherServiceBodyErrorsAndPreservesTypeOnError)
 {

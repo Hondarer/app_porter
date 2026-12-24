@@ -117,6 +117,7 @@ TEST_F(packetTest, potr_internal_packet_parse_accepts_current_protocol_version)
 }
 
 // potr_internal_packet_parse が異なるプロトコル バージョンのパケットを拒否することの確認
+// potr-req: id=POTR-TRACE-COMP-001; uuid=80e2f860-cb2b-4f93-84f2-4c156130725e
 TEST_F(packetTest, potr_internal_packet_parse_rejects_different_protocol_version)
 {
     // Arrange

@@ -437,6 +437,7 @@ TEST_F(TracePointTest, Recv_DiscardedSessionKeepsIdentityWithoutBody)
 
 // GROUP のパケットの送信と受信の記録に、送信者のメンバー ID と、送出通番の上位が残ることを確認する。
 // potr-req: id=POTR-TRACE-FUNC-027; uuid=b933c26b-5a5a-4aae-8d8e-a63e417c14d3
+// potr-req: id=POTR-TRACE-FUNC-082; uuid=a02fe754-d3a1-4aef-9f9c-f8801d53b9f5
 TEST_F(TracePointTest, SendAndRecv_RecordSenderMemberId)
 {
     // Arrange

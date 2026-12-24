@@ -97,6 +97,7 @@ class TempTraceFile
 } // namespace
 
 // サービス設定のパスから専用ファイルのパスを導き、解放できることと、引数の誤りの確認
+// potr-req: id=POTR-TRACE-FUNC-080; uuid=2c7a4068-7e8c-430b-abb5-08ce4d1456a5
 TEST(potrTraceConfigApiTest, derivesPathAndRejectsInvalidArguments)
 {
     // Arrange
@@ -131,6 +132,7 @@ TEST(potrTraceConfigApiTest, derivesPathAndRejectsInvalidArguments)
 }
 
 // 専用ファイルだけを検査し、誤りにサービス ID を付けて通知することの確認
+// potr-req: id=POTR-TRACE-FUNC-081; uuid=a4687b0c-8709-4bb5-a23e-e66086101e9d
 TEST(potrTraceConfigApiTest, validatesTraceFileWithServiceIds)
 {
     // Arrange

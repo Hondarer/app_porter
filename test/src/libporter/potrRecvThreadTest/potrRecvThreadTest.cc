@@ -1566,6 +1566,7 @@ TEST(potrRecvThreadTest, group_discards_packet_returned_from_own_station)
 }
 
 // 範囲の新しい端局の受信を、相手の数の上限で破棄した場合と資源の不足で破棄した場合に、違う理由を記録することの確認
+// potr-req: id=POTR-TRACE-FUNC-083; uuid=a61619c3-4ff1-4b35-8ec0-394b566fe218
 TEST(potrRecvThreadTest, group_records_peer_limit_and_resource_shortage_separately)
 {
     // Arrange
