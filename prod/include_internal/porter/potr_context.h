@@ -797,7 +797,7 @@ struct potr_context
         flow_judge_last_at; /**< 送信側: multicast と broadcast で、前回の抑制判定を行った単調増加時刻。callback_mutex で保護。 */
     int flow_judge_has_last; /**< 送信側: flow_judge_last_at が有効か (1: 判定済み)。callback_mutex で保護。 */
     int flow_judge_last_suppressed; /**< 送信側: multicast と broadcast で、前回の判定で送出を止めたか (1: 止めた)。callback_mutex で保護。 */
-    cplat_atomic_i32 fatal_error;     /**< 通知継続不能の原因。 */
+    cplat_atomic_i32 fatal_error;     /**< サービスを継続できない原因のコード。継続できる間は POTR_OK。 */
     int lifecycle_padding;            /**< ポインター境界の明示パディング。 */
     potr_recv_fn callback;            /**< 受信コールバック。 */
     cplat_local_lock *callback_mutex; /**< 通知登録と状態変更の順序保護用ミューテックス。 */

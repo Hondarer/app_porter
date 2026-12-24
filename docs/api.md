@@ -62,7 +62,7 @@ Table: potr_service_send の戻り値一覧
 | `POTR_ERR_CANCELED` | サービスの終了処理による送信中止 |
 | `POTR_ERR_PARTIAL` | N:1 モードの待ち合わせを指定した全員送信、または GROUP の全員送信で、一部の相手への送信に成功し、一部の相手への送信に失敗した |
 | `POTR_ERR_IO` | 時刻の取得の失敗などにより、サービスを継続できない |
-| `POTR_ERR_UNKNOWN` | 圧縮など分類不能な内部処理の失敗 |
+| `POTR_ERR_UNKNOWN` | 圧縮など分類不能な内部処理の失敗、または分類不能な原因によるサービスの継続不能 |
 
 サービスを継続できなくなった後の呼び出しは、継続できなくなった原因のコードを返し続けます。`potr_service_close()` で閉じて、開き直してください。
 
@@ -253,7 +253,7 @@ Table: potr_member_id_resolve_from_config の戻り値一覧
 3 つの検索 API は、引数とハンドルの検証の後、GROUP (`unicast_raw_group`) 以外の種別では `POTR_ERR_UNSUPPORTED` を返します。  
 サイジングや資源数の目安は [サイジングと設計パラメーター](sizing.md) を参照してください。
 
-`member_id` が 0、検索アドレスが空または IPv4 として解釈できない、`peer_id` が `POTR_PEER_NA` または `POTR_PEER_ALL`、出力先が `NULL`、ハンドルが `NULL` の場合は、種別の判定より前に `POTR_ERR_INVALID_ARGUMENT` です。未登録または終了済みのハンドルは `POTR_ERR_INVALID_HANDLE` です。
+`member_id` が 0、検索アドレスが空または IPv4 として解釈できない、`peer_id` が `POTR_PEER_NA` または `POTR_PEER_ALL`、出力先が `NULL`、ハンドルが `NULL` の場合は、種別の判定より前に `POTR_ERR_INVALID_ARGUMENT` です。未登録または終了済みのハンドルは `POTR_ERR_INVALID_HANDLE` です。サービスを継続できない場合は、`potr_service_send()` と同じく、その原因のコードを返します。
 
 Table: 相手の検索 API の引数と、GROUP での戻り値
 

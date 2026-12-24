@@ -351,9 +351,12 @@ extern "C"
      *                                           登録できる空きがありません。N:1 モードでは、宛先のピアがフロー制御で
      *                                           抑制中の場合も返します。メッセージは 1 つも登録していません。
      *  @retval         POTR_ERR_OUT_OF_MEMORY   全ピア送信用、圧縮用、または抑制中のピア宛ての保留用の一時領域を
-     *                                           確保できないか、通知継続不能です。
+     *                                           確保できないか、通知領域を確保できずにサービスを継続できません。
      *  @retval         POTR_ERR_CANCELED        終了処理によって送信を中止しました。
-     *  @retval         POTR_ERR_UNKNOWN         圧縮などの分類不能な内部処理に失敗しました。
+     *  @retval         POTR_ERR_IO              時刻の取得の失敗などで、サービスを継続できません。
+     *  @retval         POTR_ERR_UNKNOWN         圧縮などの分類不能な内部処理に失敗したか、分類不能な原因で
+     *                                           サービスを継続できません。
+     *  @note           サービスを継続できない場合は、以後の呼び出しでも、その原因のコードを返し続けます。
      *
      *  通信種別に応じて以下の宛先へ UDP パケットを送信します。
      *
@@ -418,7 +421,10 @@ extern "C"
      *  @brief          指定ピアを切断します (N:1 モード専用)。
      *  @param[in]      handle      potr_service_open() で取得したセッション ハンドル。
      *  @param[in]      peer_id     切断するピアの識別子 (POTR_PEER_NA および POTR_PEER_ALL 以外)。
-     *  @retval         POTR_ERR_OUT_OF_MEMORY 通知領域の確保失敗でサービスが停止しています。
+     *  @retval         POTR_ERR_OUT_OF_MEMORY 通知領域を確保できず、サービスを継続できません。
+     *  @retval         POTR_ERR_DISCONNECTED 認証の失敗の数が基準に達し、サービスの受信を止めています。
+     *  @retval         POTR_ERR_IO 時刻の取得の失敗などで、サービスを継続できません。
+     *  @retval         POTR_ERR_UNKNOWN 分類不能な原因で、サービスを継続できません。
      *  @retval         POTR_ERR_CANCELED 正常終了の処理中のため受け付けません。
      *  @retval         POTR_ERR_INVALID_HANDLE ハンドルが未登録または終了済みです。
      *  @retval         POTR_OK                    指定ピアを切断しました。
@@ -835,6 +841,7 @@ extern "C"
      *  @retval         POTR_ERR_INVALID_ARGUMENT 引数が不正、または範囲メンバーの ID を指定しました。
      *  @retval         POTR_ERR_NOT_FOUND        自局の ID を指定した、または対象が存在しません。
      *  @retval         POTR_ERR_UNSUPPORTED      GROUP 以外の種別で呼び出しました。
+     *  @return         サービスを継続できない場合は、その原因のコード (potr_service_send() と同じ) を返します。
      *
      *  @par            スレッド セーフ
      *  本関数はスレッド セーフです。
@@ -852,6 +859,7 @@ extern "C"
      *  @retval         POTR_ERR_INVALID_ARGUMENT 引数が不正、または複数のピアに一致しました。
      *  @retval         POTR_ERR_NOT_FOUND        一致する認識済みピアが存在しません。
      *  @retval         POTR_ERR_UNSUPPORTED      GROUP 以外の種別で呼び出しました。
+     *  @return         サービスを継続できない場合は、その原因のコード (potr_service_send() と同じ) を返します。
      *
      *  @par            スレッド セーフ
      *  本関数はスレッド セーフです。
@@ -869,6 +877,7 @@ extern "C"
      *  @retval         POTR_ERR_INVALID_ARGUMENT 引数が不正、または予約値を指定しました。
      *  @retval         POTR_ERR_NOT_FOUND        対象のピアが存在しません。
      *  @retval         POTR_ERR_UNSUPPORTED      GROUP 以外の種別で呼び出しました。
+     *  @return         サービスを継続できない場合は、その原因のコード (potr_service_send() と同じ) を返します。
      *
      *  @par            スレッド セーフ
      *  本関数はスレッド セーフです。
