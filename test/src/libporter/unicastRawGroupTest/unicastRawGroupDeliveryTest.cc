@@ -671,9 +671,10 @@ TEST_F(unicastRawGroupDeliveryTest, opens_one_socket_per_path)
 TEST_F(unicastRawGroupDeliveryTest, concurrent_sends_survive_joins_and_leaves)
 {
     // Arrange
-    constexpr size_t kFixedCount = 3U;
-    constexpr int kMessageCount = 100;
-    constexpr int kBatchSize = 10;
+    // MSVC は、参照で捕捉したラムダ式の中で、静的でない定数を配列の大きさに使うと C2131 とするため、static とする。
+    static constexpr size_t kFixedCount = 3U;
+    static constexpr int kMessageCount = 100;
+    static constexpr int kBatchSize = 10;
     constexpr size_t kJoinCount = 10U;
     const char *const addresses[kFixedCount] = {"127.0.11.1", "127.0.12.1", "127.0.13.1"};
     const potr_global_config g = makeGlobal(200, 20000, 1000);

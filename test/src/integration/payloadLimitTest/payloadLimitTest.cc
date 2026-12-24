@@ -592,8 +592,17 @@ TEST_P(payloadLimitCombinationTest, delivers_within_limits_of_both_ends)
         }
     }
     // [手順] - 届くはずのメッセージが、すべて届くまで待つ。
+    // 受信側が捨てる組み合わせでは通知がないため、代わりに、最大のパケットの到着を待つ。
     const bool delivered =
-        wait_for([&] { return !deliverable || s_stations[1].received.size() >= messages.size(); }) &&
+        wait_for(
+            [&]
+            {
+                const Station &station = s_stations[1];
+                return deliverable ? station.received.size() >= messages.size()
+                                   : std::any_of(station.data_arrivals.begin(), station.data_arrivals.end(),
+                                                 [&](const Arrival &arrival)
+                                                 { return arrival.payload_size >= expected_arrival; });
+            }) &&
         wait_for([&] { return !is_bidirectional(param.type) || s_stations[0].received.size() >= messages.size(); });
     const Station first = snapshot(0U);
     const Station second = snapshot(1U);
