@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 最終仕様 (design)
-最終更新日時: 2026-12-25 15:06:28 JST
+最終更新日時: 2026-12-25 15:07:52 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 上流文書: `261212-porter-packet-trace-overview.md` (全体管理文書)、`261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)。いずれも削除されている場合があります。
@@ -187,13 +187,15 @@ Table: 捨てた入力と記録の値
 | 値 | 捨てた入力 |
 | --- | --- |
 | `POTR_TRACE_DISCARD_MALFORMED` (16) | 解析できない、または形式が不正な入力 (本体がない、または通番が 0 でない鍵交換を含む)。自分の役割や通信種別では受け取らないパケット (片方向の送信者が受けた DATA、PING、FIN、REJECT など。NACK、REJECT、受信報告、FIN_ACK、フロー制御、鍵のパケットを使わない側が受けた、それぞれのパケット) |
-| `POTR_TRACE_DISCARD_SOURCE_MISMATCH` (18) | 鍵交換の途中の相手と、セッションが違う鍵交換 |
+| `POTR_TRACE_DISCARD_SERVICE_MISMATCH` (17) | サービス ID が自分のサービスと違う入力 |
+| `POTR_TRACE_DISCARD_SOURCE_MISMATCH` (18) | 送信元のアドレスまたはポートが、受け入れる条件に合わない入力。鍵交換の途中の相手と、セッションが違う鍵交換 |
 | `POTR_TRACE_DISCARD_AUTHENTICATION` (19) | 認証または開封に失敗した入力。鍵が決まっていないときに届いた鍵のパケット。認証の方式が違うサービスに届いた、または TCP の接続を確立した後に届いた鍵交換。鍵の計算と、証明書による鍵交換の途中でのメモリ不足 |
 | `POTR_TRACE_DISCARD_REPLAY` (20) | 再送攻撃の検査に合わない入力 (鍵のパケットを含む) |
-| `POTR_TRACE_DISCARD_SESSION` (21) | 採用していないセッションのフロー制御。セッションが分からない相手からの REJECT。TCP で通信中でない相手の DATA と FIN。`unicast_raw_group` で、自局に進行中の鍵交換がないために使わなかった鍵交換 (終わった後に届いた複製を含む。始める側と始めない側で同じ) |
+| `POTR_TRACE_DISCARD_SESSION` (21) | 古いセッションや解放済みのセッションからの入力。採用していないセッションのフロー制御。セッションが分からない相手からの REJECT。TCP で通信中でない相手の DATA と FIN。`unicast_raw_group` で、自局に進行中の鍵交換がないために使わなかった鍵交換 (終わった後に届いた複製を含む。始める側と始めない側で同じ) |
 | `POTR_TRACE_DISCARD_REFUSED` (22) | 受け入れを拒否している相手からの DATA、PING、鍵交換、鍵のパケット。認証に失敗した後、再試行までの待ち時間に届いた鍵交換。TCP で、前の接続が残っている間に別の接続で届いた鍵交換 |
 | `POTR_TRACE_DISCARD_PEER_LIMIT` (23) | 相手の数の上限で断った新しい相手からの入力 |
 | `POTR_TRACE_DISCARD_RESOURCE` (24) | メモリ不足、時計の読み取りの失敗、認証の開始の失敗のために処理できなかった入力 (19 の行の場合を除く) |
+| `POTR_TRACE_DISCARD_TOO_LARGE` (25) | 受け取れる大きさを超えた入力 |
 
 > [!NOTE]
 > 鍵の計算と、証明書による鍵交換の途中では、使う関数がメモリ不足とほかの失敗を同じ結果で返すため、19 になります。`docs/trace-file-format.md` に例外として書きます。証明書による鍵交換の失敗の理由は、警告のログにも出ます。
