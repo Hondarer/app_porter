@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-25 11:17:42 JST
+最終更新日時: 2026-12-25 12:22:08 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -76,7 +76,7 @@
     - ✅ 4.3. 記録の保持とファイル出力の実装 (4.2a の残りの定期確認を含む。実装と Linux の単体テストは完了 (porter 94171d5)。版 31 の質問はすべて推奨の A で、実装の変更は不要。版 32 の改訂部分は承認済み。CI 49710175544 で失敗したテストの 3 件を直し、 Windows は CI 49798069966 (root 65ae7aae) で成功)
     - ✅ 4.4. 送受信の記録点の組み込み (4.5 とともに Fable に委譲) (`prod/libsrc/porter/infra/potr_socket_io.c`、`prod/libsrc/porter/protocol/packet_seal.c`、受信スレッドなど)。再送の印は封緘の関数の中では付けられないため、呼び出し元 (`thread/thread_recv_window.c` の NACK による再送、`thread/potr_send_thread.c` の TCP の送り直し) から渡す。`slot_send_packet()` は NACK と REJECT の送出にも使うため、DATA の再送だけに印を付ける。Windows は CI 49798069966 (root 65ae7aae) で成功
     - ✅ 4.5. potr_service_open() の 6 引数化、prod/ と test/ の呼び出し元の移行と再ビルド、prod/include/、test/src/libporter/exportTest/exportTest.cc、docs/api.md の同期 ([Q-039](261212-porter-packet-trace-discussion.md#q-039-引数の省略と既存コードの互換性)) (4.4 とともに Fable に委譲)。Windows は CI 49798069966 (root 65ae7aae) で成功
-    - ⚠️ 4.6. pcapng の形式仕様、解析手段、再送と記録欠落の集計ツールの作成 ([Q-019](261212-porter-packet-trace-discussion.md#q-019-分析用の付属物) で決定) (両 OS で成功。未確認: Wireshark の画面での表示。確認方法: ユーザーに画面を確かめてもらう)
+    - ✅ 4.6. pcapng の形式仕様、解析手段、再送と記録欠落の集計ツールの作成 ([Q-019](261212-porter-packet-trace-discussion.md#q-019-分析用の付属物) で決定) (両 OS で成功)
     - ✅ 4.6a. CI のコンテナーの定義 (`/home/user/oracle-linux-container`) への `tshark` の追加 (取りやめ。[Q-145](261212-porter-packet-trace-discussion.md#q-145-tshark-を使うテストを動かす-ci-の-os) の回答により、CI に `tshark` を導入しない)
     - 🔁️ 4.7. 単体テストの追加 (`test/` 配下、付属のスクリプトは `bin_test/`)
     - 🔁️ 4.8. 正本ドキュメントおよびコード コメントへの永続的知見の反映 (`docs/architecture.md` など)
@@ -746,6 +746,7 @@ Table: 案件の進行記録
 | 2026-12-25 10:07 | 記録の値と終了の理由の修正と、検討用 Markdown の版 39 | Q-150 と Q-151 の回答のとおりに直した (5ac7fbe)。15 ディレクトリの 1,192 件が成功し、内容のある `.warn` はない。閉じるタイミングを固定したテストを 100 回、停滞の結合テストを 50 回繰り返し、終了の理由が変わらないことを担当が確かめた。処理を外す 17 通りの確認のすべてで、テストが失敗した。差分は自分で読んだ。停滞の後に、設定で無効にした場合と出力障害が起きた場合の理由は、これまでどおり、後の出来事になることがある。受信の記録の箇所をすべて調べ、同じ種類の分岐が残っていることが分かったため、Q-152 で確認する。Windows は CI で確かめる |
 | 2026-12-25 11:05 | 性能の測定と受入条件の判定 | ほかの作業を止め、WSL (Linux) と cmk-lab3 (Windows) で続けて測った (porter 734af98、cplat e3d04994)。比べる相手は、最新の版から記録の処理だけを除いた版。事前確認の中央値の差は最大 0.49% (上限 1%) で、測り直しはなかった。結果は「反映と検証の記録」の表のとおりで、両 OS の 4 条件がすべて 97% 以上となり、合格した |
 | 2026-12-25 11:17 | 専用ファイルの置き換えなどの Windows での確認 | CI 51665401823 (ルート 619a70d4、porter 988278d、cplat 4b6d63ad) が成功した。porter は Linux の 3 種で各 2,573 件、Windows で 2,430 件、cplat は Linux で各 3,249 件、Windows で 3,226 件で、失敗は 0 件。警告のまとめはなく、注釈は既知の 1 件 (文書の発行物の大きさ) だけだった。`cplat_rename()` の修正を含む版で、失敗していた `config_is_replaced_while_being_validated` が、Windows でも成功した。`5ac7fbe` の 2 点の修正は、この CI の版に含まれないため、次の CI で確かめる |
+| 2026-12-25 12:22 | Wireshark の画面での表示の確認 | 使い捨てのコンテナーの中で Wireshark 4.6.4 の画面を動かし、`porter_trace.lua` を読み込んで、Windows で作ったサンプル (`windows-receiver.pcapng`) を開いた。8 件の記録の一覧、記録ヘッダーの項目と値、日本語の表示、3 個の DATA から組み立てた 3,000 バイトのメッセージのタブが出ることを、画面の画像で確かめた。ユーザーの確認は不要になった |
 
 ## 反映と検証の記録
 
