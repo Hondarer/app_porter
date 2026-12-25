@@ -1588,7 +1588,7 @@ static int configure_context(potr_internal_auth_credentials *credentials, const 
      * porter は秘密鍵の平文コピーを保持しない。
      * see: https://docs.openssl.org/3.5/man3/SSL_CTX_use_certificate/
      * see: https://docs.openssl.org/3.5/man3/EVP_PKEY_new/
-     * see: https://github.com/openssl/openssl/blob/openssl-3.5.9/crypto/ec/ec_key.c */
+     * see: https://github.com/openssl/openssl/blob/openssl-3.5.10/crypto/ec/ec_key.c */
     {
         int ret = load_cert_chain(context, config->cert_file);
         if (ret != POTR_OK)
