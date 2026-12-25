@@ -1052,7 +1052,7 @@ static void receive_datagram(potr_context &ctx, cplat_thread_fn &entry)
 }
 // [サブ手順終了]
 
-// 片方向の送信者は制御パケットを処理する前に記録し、RAW では、受け取らないフロー制御を役割に合わない入力として、記録だけを行うことの確認
+// 片方向の送信者は制御パケットを処理する前に記録し、RAW では、どの種別も受け取らない入力として、記録だけを行うことの確認
 TEST(potrRecvThreadTest, oneway_sender_records_before_handling)
 {
     // Arrange
@@ -1106,7 +1106,7 @@ TEST(potrRecvThreadTest, oneway_sender_records_before_handling)
                 (type == POTR_TYPE_UNICAST && flags != POTR_FLAG_FLOW_CONTROL) ? 1 : 0;
             const int expected_pending = (!raw && flags == POTR_FLAG_FLOW_CONTROL) ? 1 : expected_pending_at_record;
             int expected_result = static_cast<int>(POTR_TRACE_RESULT_OK);
-            if (raw && flags == POTR_FLAG_FLOW_CONTROL)
+            if (raw)
             {
                 expected_result = static_cast<int>(POTR_TRACE_DISCARD_MALFORMED);
             }
@@ -1249,7 +1249,7 @@ TEST(potrRecvThreadTest, malformed_flow_control_is_recorded_once_and_discarded)
     }
 }
 
-// 片方向の送信者が、受け取らない状態のフロー制御パケットと形式が不正な受信報告を、再送攻撃の検出での破棄と区別して、1 件だけ記録することの確認
+// 片方向の送信者が、受け取らない種別、受け取らない状態のフロー制御パケット、形式が不正な受信報告を、再送攻撃の検出での破棄と区別して、1 件だけ記録することの確認
 // potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
 TEST(potrRecvThreadTest, oneway_sender_records_unreceivable_control_packets_as_malformed)
 {
@@ -1263,9 +1263,14 @@ TEST(potrRecvThreadTest, oneway_sender_records_unreceivable_control_packets_as_m
         uint16_t flags;
         uint8_t padding[2]; // 構造体の末尾を 4 バイト境界にそろえるためのパディング
     };
-    // [状態] - 片方向 UDP の 3 種と各 RAW の送信者で、問い合わせ、監視対象の一覧、長さが不正な受信報告、
+    // [状態] - 片方向 UDP の 3 種と各 RAW の送信者で、DATA、PING、FIN、REJECT、FIN_ACK、問い合わせ、監視対象の一覧、長さが不正な受信報告、
     //          状態の値が不正な受信報告、許可数が 0 なのに送出上限がある受信報告を 1 件ずつ受信する。
     const Input inputs[] = {
+        {"data", {}, 0U, 0U, POTR_FLAG_DATA, {}},
+        {"ping", {}, 0U, 0U, POTR_FLAG_PING, {}},
+        {"fin", {}, 0U, 0U, POTR_FLAG_FIN, {}},
+        {"reject", {}, 0U, 0U, POTR_FLAG_REJECT, {}},
+        {"fin_ack", {}, 0U, 0U, POTR_FLAG_FIN_ACK, {}},
         {"query", {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_QUERY)}, 1U, 0U, POTR_FLAG_FLOW_CONTROL, {}},
         {"monitor",
          {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_MONITOR), 1U},
@@ -1294,7 +1299,7 @@ TEST(potrRecvThreadTest, oneway_sender_records_unreceivable_control_packets_as_m
             uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
             cplat_thread_fn entry = nullptr;
             prepare_datagram(mock_cplat, mock_porter, ctx, wire, input.flags,
-                             entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareDatagram 回数=6*5]
+                             entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareDatagram 回数=6*10]
             potr_packet pkt = {};
             pkt.service_id = ctx.service.service_id;
             pkt.session_id = 42U;
@@ -1307,24 +1312,96 @@ TEST(potrRecvThreadTest, oneway_sender_records_unreceivable_control_packets_as_m
                 .WillByDefault(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
 
             // Pre-Assert
-            // [Pre-Assert確認_異常系 回数=6*5] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
+            // [Pre-Assert確認_異常系 回数=6*10] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
             EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
-            // [Pre-Assert確認_異常系 回数=6*5] - potr_internal_trace_point_record_recv() が、POTR_TRACE_DISCARD_MALFORMED を指定して 1 回だけ呼び出されること。
+            // [Pre-Assert確認_異常系 回数=6*10] - potr_internal_trace_point_record_recv() が、POTR_TRACE_DISCARD_MALFORMED を指定して 1 回だけ呼び出されること。
             EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire),
                                                                            Field(&potr_packet::flags, input.flags), _,
                                                                            POTR_TRACE_DISCARD_MALFORMED))
                 .Times(1);
-            // [Pre-Assert確認_異常系 回数=6*5] - potr_internal_send_queue_wake_flow() が呼び出されないこと。
+            // [Pre-Assert確認_異常系 回数=6*10] - potr_internal_send_queue_wake_flow() が呼び出されないこと。
             EXPECT_CALL(mock_porter, potr_internal_send_queue_wake_flow(_)).Times(0);
-            // [Pre-Assert確認_異常系 回数=6*5] - thread_recv_dispatch_packet() が呼び出されないこと。
+            // [Pre-Assert確認_異常系 回数=6*10] - thread_recv_dispatch_packet() が呼び出されないこと。
             EXPECT_CALL(mock_porter, thread_recv_dispatch_packet(_, _, _, _, _, _)).Times(0);
 
             // Act
-            receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram 回数=6*5]
+            receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram 回数=6*10]
 
             // Assert
-            EXPECT_EQ(nullptr, ctx.receivers); // [確認_異常系 回数=6*5] - 受信者を登録しないこと。
+            EXPECT_EQ(nullptr, ctx.receivers); // [確認_異常系 回数=6*10] - 受信者を登録しないこと。
         }
+    }
+}
+
+// 片方向の送信者が、受信者を登録できずに捨てた入力を、相手の数の上限と、資源の不足とに分けて、1 件だけ記録することの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST(potrRecvThreadTest, oneway_sender_records_peer_limit_and_resource_shortage_separately)
+{
+    // Arrange
+    struct Case
+    {
+        const char *name;
+        uint16_t flags;
+        uint16_t max_peers;
+        int select_result;   // 経路グループの選択の戻り値 (時計を読み取れない場合は POTR_ERR_IO)
+        int fails_calloc;    // 受信者の項目の確保を失敗させるか
+        int expected_result; // 記録する結果
+    };
+    // [状態] - 受信者 1 台を登録済みの unicast の送信者で、相手の数の上限、メモリの不足、時計の読み取りの失敗のために捨てる条件と、
+    //          受け取らない種別を、時計の読み取りの失敗のために捨てる条件を用意する。
+    const Case cases[] = {
+        {"peer_limit", POTR_FLAG_NACK, 1U, POTR_OK, 0, POTR_TRACE_DISCARD_PEER_LIMIT},
+        {"out_of_memory", POTR_FLAG_NACK, 2U, POTR_OK, 1, POTR_TRACE_DISCARD_RESOURCE},
+        {"clock_failure", POTR_FLAG_NACK, 2U, POTR_ERR_IO, 0, POTR_TRACE_DISCARD_RESOURCE},
+        {"clock_failure_of_unused_kind", POTR_FLAG_DATA, 2U, POTR_ERR_IO, 0, POTR_TRACE_DISCARD_RESOURCE},
+    };
+    for (const auto &item : cases)
+    {
+        SCOPED_TRACE(item.name);
+        NiceMock<Mock_cplat> mock_cplat;
+        NiceMock<Mock_porter> mock_porter;
+        potr_context ctx = {};
+        potr_internal_receiver registered = {};
+        ctx.recv_payload_capacity = 64U;
+        // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+        porter_test_owned_lock window_lock(&ctx.send_window_mutex);
+        ctx.role = POTR_ROLE_SENDER;
+        ctx.service.type = POTR_TYPE_UNICAST;
+        ctx.service.max_peers = item.max_peers;
+        registered.active = 1;
+        registered.session_id = 7U;
+        ctx.receivers = &registered;
+        uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+        cplat_thread_fn entry = nullptr;
+        prepare_datagram(mock_cplat, mock_porter, ctx, wire, item.flags,
+                         entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareDatagram 回数=4]
+        // [状態] - potr_internal_path_group_select() から、条件ごとの select_result を返すように既定動作を設定する。
+        ON_CALL(mock_porter, potr_internal_path_group_select(&ctx, nullptr, _))
+            .WillByDefault(Return(item.select_result));
+        if (item.fails_calloc != 0)
+        {
+            // [状態] - 受信者の項目を確保する cplat_calloc() から nullptr を返すように既定動作を設定する。
+            ON_CALL(mock_cplat, cplat_calloc(1U, sizeof(potr_internal_receiver))).WillByDefault(Return(nullptr));
+        }
+
+        // Pre-Assert
+        // [Pre-Assert確認_異常系 回数=4] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
+        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+        // [Pre-Assert確認_異常系 回数=4] - potr_internal_trace_point_record_recv() が、条件ごとの expected_result を指定して 1 回だけ呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire),
+                                                                       Field(&potr_packet::flags, item.flags), _,
+                                                                       item.expected_result))
+            .Times(1);
+        // [Pre-Assert確認_異常系 回数=4] - thread_recv_window_on_nack() が呼び出されないこと。
+        EXPECT_CALL(mock_porter, thread_recv_window_on_nack(_, _)).Times(0);
+
+        // Act
+        receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram 回数=4]
+
+        // Assert
+        // [確認_異常系 回数=4] - 登録済みの受信者 1 台だけが残っていること。
+        EXPECT_EQ(&registered, ctx.receivers);
+        EXPECT_EQ(nullptr, registered.next); // [確認_異常系 回数=4] - 新しい受信者を登録していないこと。
     }
 }
 
@@ -1424,6 +1501,134 @@ TEST(potrRecvThreadTest, n1_records_validation_failures_before_dispatch)
 
         // Act
         receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram 回数=3]
+
+        // Assert
+
+        // Cleanup
+        delegate_real_cplat_local_lock_dispose(ctx.peers_mutex);
+    }
+}
+
+// N 対 1 のサーバーが、新しい相手の PING を、相手の数の上限で捨てた場合と資源の不足で捨てた場合とに分け、
+// 未登録の相手の DATA は採用していないセッションからの入力として、1 件だけ記録することの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST(potrRecvThreadTest, n1_records_peer_limit_and_resource_shortage_separately)
+{
+    // Arrange
+    struct Case
+    {
+        const char *name;
+        int n_peers;
+        int expected_creates; // ピアを作成しようとする回数
+        int expected_result;  // 記録する結果
+        uint16_t flags;
+        uint8_t padding[2]; // 構造体の末尾を 8 バイト境界にそろえるためのパディング
+    };
+    // [状態] - 上限が 2 のサーバーで、ピアが 2 個 (上限) と 1 個の場合に新しい相手から PING を受ける条件と、未登録の相手から DATA を受ける条件を用意する。
+    const Case cases[] = {
+        {"peer_limit", 2, 1, POTR_TRACE_DISCARD_PEER_LIMIT, POTR_FLAG_PING, {}},
+        {"resource", 1, 1, POTR_TRACE_DISCARD_RESOURCE, POTR_FLAG_PING, {}},
+        {"unknown_data", 2, 0, POTR_TRACE_DISCARD_SESSION, POTR_FLAG_DATA, {}},
+    };
+    for (const auto &item : cases)
+    {
+        SCOPED_TRACE(item.name);
+        NiceMock<Mock_cplat> mock_cplat;
+        NiceMock<Mock_porter> mock_porter;
+        potr_context ctx = {};
+        ctx.recv_payload_capacity = 64U;
+        ctx.role = POTR_ROLE_RECEIVER;
+        ctx.service.type = POTR_TYPE_UNICAST_BIDIR_N1;
+        ctx.is_multi_peer = 1;
+        ctx.max_peers = 2;
+        ctx.n_peers = item.n_peers;
+        uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+        cplat_thread_fn entry = nullptr;
+        prepare_datagram(mock_cplat, mock_porter, ctx, wire, item.flags,
+                         entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareDatagram 回数=3]
+        // [状態確認] - delegate_real_cplat_local_lock_create() の戻り値が CPLAT_OK であること。(確認 3 回)
+        ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.peers_mutex));
+
+        // Pre-Assert
+        // [Pre-Assert確認_異常系 回数=3] - potr_internal_peer_create() が、条件ごとの expected_creates 回呼び出されること。
+        // [Pre-Assert手順] - potr_internal_peer_create() から nullptr を返す。
+        EXPECT_CALL(mock_porter, potr_internal_peer_create(&ctx, _, 0))
+            .Times(item.expected_creates)
+            .WillRepeatedly(Return(nullptr));
+        // [Pre-Assert確認_異常系 回数=3] - thread_recv_dispatch_packet() が呼び出されないこと。
+        EXPECT_CALL(mock_porter, thread_recv_dispatch_packet(_, _, _, _, _, _)).Times(0);
+        // [Pre-Assert確認_異常系 回数=3] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
+        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+        // [Pre-Assert確認_異常系 回数=3] - potr_internal_trace_point_record_recv() が、条件ごとの expected_result を指定して 1 回だけ呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire),
+                                                                       Field(&potr_packet::flags, item.flags), _,
+                                                                       item.expected_result))
+            .Times(1);
+
+        // Act
+        receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram 回数=3]
+
+        // Assert
+
+        // Cleanup
+        delegate_real_cplat_local_lock_dispose(ctx.peers_mutex);
+    }
+}
+
+// 認証と開封の失敗を、メモリの不足の場合は資源の不足、それ以外は認証の失敗として、1 件だけ記録することの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST(potrRecvThreadTest, authentication_failure_is_recorded_by_cause)
+{
+    // Arrange
+    struct Case
+    {
+        potr_type type;
+        int auth_result;     // 認証の処理の戻り値
+        int expected_result; // 記録する結果
+    };
+    // [状態] - 双方向 1 対 1 と N 対 1 のサーバーで、PING の認証の処理が、メモリの不足と、認証の失敗を返す条件を用意する。
+    const Case cases[] = {
+        {POTR_TYPE_UNICAST_BIDIR, POTR_ERR_OUT_OF_MEMORY, POTR_TRACE_DISCARD_RESOURCE},
+        {POTR_TYPE_UNICAST_BIDIR, POTR_ERR_PROTOCOL, POTR_TRACE_DISCARD_AUTHENTICATION},
+        {POTR_TYPE_UNICAST_BIDIR_N1, POTR_ERR_OUT_OF_MEMORY, POTR_TRACE_DISCARD_RESOURCE},
+        {POTR_TYPE_UNICAST_BIDIR_N1, POTR_ERR_PROTOCOL, POTR_TRACE_DISCARD_AUTHENTICATION},
+    };
+    for (const auto &item : cases)
+    {
+        SCOPED_TRACE(Message() << "type " << item.type << ", auth_result " << item.auth_result);
+        NiceMock<Mock_cplat> mock_cplat;
+        NiceMock<Mock_porter> mock_porter;
+        potr_context ctx = {};
+        ctx.recv_payload_capacity = 64U;
+        ctx.role = POTR_ROLE_RECEIVER;
+        ctx.service.type = item.type;
+        if (item.type == POTR_TYPE_UNICAST_BIDIR_N1)
+        {
+            ctx.is_multi_peer = 1;
+        }
+        uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+        cplat_thread_fn entry = nullptr;
+        prepare_datagram(mock_cplat, mock_porter, ctx, wire, POTR_FLAG_PING,
+                         entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareDatagram 回数=4]
+        // [状態確認] - delegate_real_cplat_local_lock_create() の戻り値が CPLAT_OK であること。(確認 4 回)
+        ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.peers_mutex));
+        // [状態] - thread_recv_authenticate_packet() から、条件ごとの auth_result を返すように既定動作を設定する。
+        ON_CALL(mock_porter, thread_recv_authenticate_packet(&ctx, _, wire, _, -1))
+            .WillByDefault(Return(item.auth_result));
+
+        // Pre-Assert
+        // [Pre-Assert確認_異常系 回数=4] - thread_recv_dispatch_packet() が呼び出されないこと。
+        EXPECT_CALL(mock_porter, thread_recv_dispatch_packet(_, _, _, _, _, _)).Times(0);
+        // [Pre-Assert確認_異常系 回数=4] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
+        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+        // [Pre-Assert確認_異常系 回数=4] - potr_internal_trace_point_record_recv() が、条件ごとの expected_result を指定して 1 回だけ呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire),
+                                                                       Field(&potr_packet::flags, POTR_FLAG_PING), _,
+                                                                       item.expected_result))
+            .Times(1);
+
+        // Act
+        receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram 回数=4]
 
         // Assert
 
@@ -1569,6 +1774,63 @@ INSTANTIATE_TEST_SUITE_P(
     Values(GroupAuthFailureParam{"other_session", 41U, 0U}, GroupAuthFailureParam{"same_session", 42U, 1U}),
     [](const TestParamInfo<GroupAuthFailureParam> &param_info) { return std::string(param_info.param.name); });
 
+// GROUP の局が、開封の処理の中のメモリの不足を資源の不足として、照合の失敗を認証の失敗として、1 件だけ記録し、メモリの不足を認証の失敗の件数に数えないことの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST(potrRecvThreadTest, group_records_open_failure_by_cause)
+{
+    // Arrange
+    struct Case
+    {
+        int decrypt_result;         // cplat_crypto_decrypt() の戻り値
+        int expected_result;        // 記録する結果
+        uint32_t expected_failures; // 認証の失敗の件数
+    };
+    // [状態] - 事前共有鍵方式の GROUP の局で、開封が、メモリの不足と、照合の失敗を返す条件を用意する。
+    const Case cases[] = {
+        {CPLAT_ERR_OUT_OF_MEMORY, POTR_TRACE_DISCARD_RESOURCE, 0U},
+        {CPLAT_ERR_AUTHENTICATION_FAILED, POTR_TRACE_DISCARD_AUTHENTICATION, 1U},
+    };
+    for (const auto &item : cases)
+    {
+        SCOPED_TRACE(item.decrypt_result);
+        NiceMock<Mock_cplat> mock_cplat;
+        NiceMock<Mock_porter> mock_porter;
+        potr_context ctx = {};
+        ctx.recv_payload_capacity = 64U;
+        potr_internal_group_member members[2] = {};
+        uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+        uint8_t opened[POTR_PACKET_HEADER_SIZE] = {};
+        cplat_thread_fn entry = nullptr;
+        prepare_group_datagram(mock_cplat, mock_porter, ctx, members, wire, 2U, POTR_FLAG_DATA | POTR_FLAG_ENCRYPTED,
+                               entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareGroupDatagram 回数=2]
+        ctx.service.auth = POTR_AUTH_PSK;
+        ctx.service.encrypt_enabled = 1;
+        ctx.recv_crypto_buf = opened;
+        // [状態] - 受信を止める基準を 100 回にする。
+        potr_internal_auth_failure_init(&ctx.auth_failures, 100U);
+        // [状態] - cplat_crypto_decrypt() から、条件ごとの decrypt_result を返すように既定動作を設定する。
+        ON_CALL(mock_cplat, cplat_crypto_decrypt(_, _, _, _, _, _, _, _)).WillByDefault(Return(item.decrypt_result));
+
+        // Pre-Assert
+        // [Pre-Assert確認_異常系 回数=2] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
+        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+        // [Pre-Assert確認_異常系 回数=2] - potr_internal_trace_point_record_recv() が、条件ごとの expected_result を指定して 1 回だけ呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, _, _, _, item.expected_result))
+            .Times(1);
+
+        // Act
+        receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram 回数=2]
+
+        // Assert
+        // [確認_異常系 回数=2] - 認証の失敗の件数が、条件ごとの expected_failures であること。
+        EXPECT_EQ(item.expected_failures, ctx.auth_failures.count);
+
+        // Cleanup
+        delegate_real_cplat_local_lock_dispose(ctx.peers_mutex);
+        delegate_real_cplat_local_lock_dispose(ctx.certificate_mutex);
+    }
+}
+
 // 自局の固定の ID を名乗る別のセッションのパケットでは、ピアを作らずに破棄することの確認
 TEST(potrRecvThreadTest, group_never_creates_peer_for_own_fixed_member_id)
 {
@@ -1649,18 +1911,20 @@ TEST(potrRecvThreadTest, group_discards_packet_returned_from_own_station)
     }
 }
 
-// GROUP の局が、使わないフロー制御パケットを、形式が正しい場合も役割に合わない入力として、1 件だけ記録することの確認
+// GROUP の局が、受け取らない種別のパケットを、フロー制御では形式が正しい場合も含めて、受け取らない入力として 1 件だけ記録することの確認
 // potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
-TEST(potrRecvThreadTest, group_records_flow_control_as_malformed)
+TEST(potrRecvThreadTest, group_records_unused_kinds_as_malformed)
 {
     // Arrange
-    const uint8_t payloads[2][POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {
-        {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_SUPPRESS), 0U, 0U, 0U, 1U,
-         static_cast<uint8_t>(POTR_FLOW_CONTROL_REASON_CAPACITY)},
-        {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_QUERY)}};
-    const size_t sizes[2] = {POTR_FLOW_CONTROL_PAYLOAD_SIZE, POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE};
-    // [状態] - 固定のメンバー 2 の追跡中のセッションから、形式の正しい抑制の要求と問い合わせを 1 件ずつ受信する。
-    for (size_t i = 0U; i < 2U; i++)
+    const uint8_t payloads[6][POTR_MAX_PATH] = {{static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_SUPPRESS), 0U, 0U, 0U, 1U,
+                                                 static_cast<uint8_t>(POTR_FLOW_CONTROL_REASON_CAPACITY)},
+                                                {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_QUERY)}};
+    const size_t sizes[6] = {
+        POTR_FLOW_CONTROL_PAYLOAD_SIZE, POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE, 0U, 0U, POTR_MAX_PATH, 0U};
+    const uint16_t kinds[6] = {POTR_FLAG_FLOW_CONTROL, POTR_FLAG_FLOW_CONTROL, POTR_FLAG_NACK,
+                               POTR_FLAG_REJECT,       POTR_FLAG_REPORT,       POTR_FLAG_FIN_ACK};
+    // [状態] - 固定のメンバー 2 の追跡中のセッションから、形式の正しい抑制の要求と問い合わせ、NACK、REJECT、受信報告、FIN_ACK を 1 件ずつ受信する。
+    for (size_t i = 0U; i < 6U; i++)
     {
         SCOPED_TRACE(i);
         NiceMock<Mock_cplat> mock_cplat;
@@ -1672,8 +1936,8 @@ TEST(potrRecvThreadTest, group_records_flow_control_as_malformed)
         uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
         uint8_t opened[POTR_PACKET_HEADER_SIZE] = {};
         cplat_thread_fn entry = nullptr;
-        prepare_group_datagram(mock_cplat, mock_porter, ctx, members, wire, 2U, POTR_FLAG_FLOW_CONTROL,
-                               entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareGroupDatagram 回数=2]
+        prepare_group_datagram(mock_cplat, mock_porter, ctx, members, wire, 2U, kinds[i],
+                               entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareGroupDatagram 回数=6]
         ctx.recv_crypto_buf = opened;
         peer.active = 1;
         peer.is_fixed = 1;
@@ -1684,7 +1948,7 @@ TEST(potrRecvThreadTest, group_records_flow_control_as_malformed)
         pkt.service_id = ctx.service.service_id;
         pkt.session_id = 42U;
         pkt.member_id = 2U;
-        pkt.flags = POTR_FLAG_FLOW_CONTROL;
+        pkt.flags = kinds[i];
         pkt.payload = payloads[i];
         pkt.payload_size = static_cast<uint16_t>(sizes[i]);
         // [状態] - potr_internal_packet_parse() から、条件ごとの pkt を設定して POTR_OK を返すように既定動作を設定する。
@@ -1694,17 +1958,17 @@ TEST(potrRecvThreadTest, group_records_flow_control_as_malformed)
         ON_CALL(mock_porter, potr_internal_peer_find_group_fixed(&ctx, 2U)).WillByDefault(Return(&peer));
 
         // Pre-Assert
-        // [Pre-Assert確認_異常系 回数=2] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
+        // [Pre-Assert確認_異常系 回数=6] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
         EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
-        // [Pre-Assert確認_異常系 回数=2] - potr_internal_trace_point_record_recv() が POTR_TRACE_DISCARD_MALFORMED を指定して 1 回だけ呼び出されること。
+        // [Pre-Assert確認_異常系 回数=6] - potr_internal_trace_point_record_recv() が POTR_TRACE_DISCARD_MALFORMED を指定して 1 回だけ呼び出されること。
         EXPECT_CALL(mock_porter,
                     potr_internal_trace_point_record_recv(&ctx, 0, wire, _, _, _, POTR_TRACE_DISCARD_MALFORMED))
             .Times(1);
-        // [Pre-Assert確認_異常系 回数=2] - potr_internal_flow_control_on_packet() が呼び出されないこと。
+        // [Pre-Assert確認_異常系 回数=6] - potr_internal_flow_control_on_packet() が呼び出されないこと。
         EXPECT_CALL(mock_porter, potr_internal_flow_control_on_packet(_, _, _)).Times(0);
 
         // Act
-        receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram 回数=2]
+        receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram 回数=6]
 
         // Assert
 
@@ -1712,6 +1976,56 @@ TEST(potrRecvThreadTest, group_records_flow_control_as_malformed)
         delegate_real_cplat_local_lock_dispose(ctx.peers_mutex);
         delegate_real_cplat_local_lock_dispose(ctx.certificate_mutex);
     }
+}
+
+// GROUP の局が、時計を読み取れずに捨てた HANDSHAKE を、資源の不足として 1 件だけ記録してからサービスを止めることの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST(potrRecvThreadTest, group_records_handshake_dropped_by_clock_failure)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    ctx.recv_payload_capacity = 64U;
+    potr_internal_group_member members[2] = {};
+    uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+    cplat_thread_fn entry = nullptr;
+    prepare_group_datagram(mock_cplat, mock_porter, ctx, members, wire, 2U, POTR_FLAG_HANDSHAKE,
+                           entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareGroupDatagram]
+    // [状態] - cplat_monotonic_time_now() から、HANDSHAKE を受信した後だけ CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [&ctx](cplat_monotonic_time *out)
+            {
+                *out = cplat_monotonic_time{4, 0};
+                if (cplat_atomic_load_i32(&ctx.running[0], CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
+                {
+                    return CPLAT_ERR_UNKNOWN;
+                }
+                return CPLAT_OK;
+            });
+
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+    // [Pre-Assert確認_異常系] - potr_internal_trace_point_record_recv() が、POTR_TRACE_DISCARD_RESOURCE を指定して 1 回だけ呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire),
+                                                                   Field(&potr_packet::flags, POTR_FLAG_HANDSHAKE), _,
+                                                                   POTR_TRACE_DISCARD_RESOURCE))
+        .Times(1);
+    // [Pre-Assert確認_異常系] - potr_internal_certificate_receive() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, potr_internal_certificate_receive(_, _, _, _, _)).Times(0);
+
+    // Act
+    receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram]
+
+    // Assert
+    // [確認_異常系] - サービスを止める理由が POTR_ERR_IO であること。
+    EXPECT_EQ(POTR_ERR_IO, cplat_atomic_load_i32(&ctx.fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE));
+
+    // Cleanup
+    delegate_real_cplat_local_lock_dispose(ctx.peers_mutex);
+    delegate_real_cplat_local_lock_dispose(ctx.certificate_mutex);
 }
 
 // 範囲の新しい端局の受信を、相手の数の上限で破棄した場合と資源の不足で破棄した場合に、違う理由を記録することの確認

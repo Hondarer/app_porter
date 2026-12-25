@@ -1340,3 +1340,324 @@ INSTANTIATE_TEST_SUITE_P(Lengths, potrConnectThreadFirstPacketTest,
                                                  0}),
                          [](const TestParamInfo<FirstPacketParam> &param_info)
                          { return std::string(param_info.param.name); });
+
+namespace
+{
+
+/** 最初のパケットの認証の処理の結果と、通信記録に残す値の組です。 */
+struct FirstPacketAuthParam
+{
+    const char *name;
+    int auth_result;
+    int expected_result;
+    uint16_t flags;
+    uint8_t padding[6]; // 構造体の末尾を 8 バイト境界にそろえるためのパディング
+};
+
+void PrintTo(const FirstPacketAuthParam &, std::ostream *);
+void PrintTo(const FirstPacketAuthParam &p, std::ostream *os)
+{
+    *os << "name: " << p.name << ", auth_result: " << p.auth_result << ", expected_result: " << p.expected_result
+        << ", flags: " << p.flags;
+}
+
+} // namespace
+
+class potrConnectThreadFirstPacketAuthTest : public TestWithParam<FirstPacketAuthParam>
+{
+};
+
+// 証明書方式で受け入れた接続の最初のパケットの認証と開封の失敗を、メモリの不足は資源の不足、TCP では使わない鍵のパケットは受け取らない種別、それ以外は認証の失敗として、1 件だけ記録して接続を閉じることの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST_P(potrConnectThreadFirstPacketAuthTest, authentication_failure_is_recorded_by_cause)
+{
+    // Arrange
+    const FirstPacketAuthParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    int listen_watch_tok = 0;
+    int conn_watch_tok = 0;
+    int connect_cancel_tok = 0;
+    cplat_socket_watch *conn_watch = reinterpret_cast<cplat_socket_watch *>(&conn_watch_tok);
+    cplat_thread_fn entry = nullptr;
+    void *entry_arg = nullptr;
+    int accepts = 0;
+    potr_packet first = {};
+    first.service_id = 11;
+    first.flags = param.flags;
+    // [状態] - 受信容量が 64 で、通信記録を有効にした、証明書方式の TCP_BIDIR の待ち受け側を用意する。
+    ctx.service.auth = POTR_AUTH_CERT;
+    ctx.role = POTR_ROLE_RECEIVER;
+    ctx.service.type = POTR_TYPE_TCP_BIDIR;
+    ctx.service.service_id = 11;
+    ctx.n_path = 1;
+    ctx.recv_payload_capacity = 64;
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+    for (int i = 0; i < (int)POTR_MAX_PATH; i++)
+    {
+        ctx.sock[i] = CPLAT_INVALID_SOCKET;
+        ctx.tcp_conn_fd[i] = CPLAT_INVALID_SOCKET;
+        ctx.tcp_listen_sock[i] = CPLAT_INVALID_SOCKET;
+    }
+    ctx.tcp_listen_sock[0] = static_cast<cplat_socket>(5);
+    ctx.tcp_listen_watch[0] = reinterpret_cast<cplat_socket_watch *>(&listen_watch_tok);
+    ctx.tcp_connect_cancel[0] = reinterpret_cast<cplat_socket_wait_cancel *>(&connect_cancel_tok);
+    // [状態] - cplat_thread_create() から、スレッド本体と引数を記録して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
+        .WillByDefault(DoAll(SetArgPointee<0>(nullptr), SaveArg<1>(&entry), SaveArg<2>(&entry_arg), Return(CPLAT_OK)));
+    // [状態] - cplat_socket_watch_wait_readable_multi() から、1 個目の接続だけを知らせ、その後は停止するように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, ctx.tcp_connect_cancel[0], _, _, _))
+        .WillByDefault(
+            [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
+                cplat_error *)
+            {
+                if (accepts == 0)
+                {
+                    ready[0] = 1U;
+                    return CPLAT_OK;
+                }
+                cplat_atomic_store_i32(&ctx.connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
+                return CPLAT_ERR_CANCELED;
+            });
+    // [状態] - cplat_socket_accept() から、接続のソケットに 7 を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_accept(_, _, _, _))
+        .WillByDefault(
+            [&](cplat_socket, cplat_ipv4_endpoint *, cplat_socket *out, cplat_error *)
+            {
+                accepts++;
+                *out = static_cast<cplat_socket>(7);
+                return CPLAT_OK;
+            });
+    // [状態] - cplat_socket_watch_attach() から、conn_watch を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_attach(_, _, _))
+        .WillByDefault(DoAll(SetArgPointee<1>(conn_watch), Return(CPLAT_OK)));
+    // [状態] - cplat_socket_wait_cancel_signal() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_wait_cancel_signal(_, _)).WillByDefault(Return(CPLAT_OK));
+    // [状態] - cplat_socket_close() が何もしないように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_close(_)).WillByDefault(Return());
+    // [状態] - cplat_socket_watch_detach() が何もしないように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_detach(_)).WillByDefault(Return());
+    // [状態] - thread_connect_peer_allowed() から 1 を返すように既定動作を設定する。
+    ON_CALL(mock_porter, thread_connect_peer_allowed(_, _, _)).WillByDefault(Return(1));
+    // [状態] - thread_connect_read_first_packet() から、ヘッダーだけのパケットを読み取ったことを示す POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, thread_connect_read_first_packet(_, _, _, _, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<5>(static_cast<size_t>(POTR_PACKET_HEADER_SIZE)), Return(POTR_OK)));
+    // [状態] - potr_internal_packet_parse() から、フラグが param.flags のパケットを設定して POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
+        .WillByDefault(DoAll(SetArgPointee<0>(first), Return(POTR_OK)));
+    // [状態] - thread_recv_authenticate_packet() から、param.auth_result を返すように既定動作を設定する。
+    ON_CALL(mock_porter, thread_recv_authenticate_packet(&ctx, _, _, _, 0)).WillByDefault(Return(param.auth_result));
+
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+    // [Pre-Assert確認_異常系] - potr_internal_trace_point_record_recv() が、param.expected_result を指定して 1 回だけ呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, _, POTR_PACKET_HEADER_SIZE, _, nullptr,
+                                                                   param.expected_result))
+        .Times(1);
+
+    // Act
+    int actual_ret = potr_internal_connect_thread_start(&ctx); // [手順] - 受け入れ処理を準備する。
+    ASSERT_NE(nullptr, entry);                                 // [状態確認] - スレッド本体を捕捉できたこと。
+    entry(entry_arg);                                          // [手順] - 受け入れループを同期実行する。
+
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret);                      // [確認_正常系] - 受け入れ処理の準備に成功すること。
+    EXPECT_EQ(CPLAT_INVALID_SOCKET, ctx.tcp_conn_fd[0]); // [確認_異常系] - 接続を登録しないこと。
+
+    // Cleanup
+    potr_internal_connect_thread_stop(&ctx);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Causes, potrConnectThreadFirstPacketAuthTest,
+    Values(
+        FirstPacketAuthParam{"out_of_memory", POTR_ERR_OUT_OF_MEMORY, POTR_TRACE_DISCARD_RESOURCE, POTR_FLAG_PING, {}},
+        FirstPacketAuthParam{
+            "authentication", POTR_ERR_PROTOCOL, POTR_TRACE_DISCARD_AUTHENTICATION, POTR_FLAG_PING, {}},
+        FirstPacketAuthParam{
+            "unused_key", POTR_ERR_PROTOCOL, POTR_TRACE_DISCARD_MALFORMED, POTR_FLAG_KEY | POTR_FLAG_ENCRYPTED, {}}),
+    [](const TestParamInfo<FirstPacketAuthParam> &param_info) { return std::string(param_info.param.name); });
+
+namespace
+{
+
+/** 最初のパケットを読み取った後に失敗する処理です。 */
+enum class FirstPacketFailure
+{
+    kClock,         /* 時計の読み取り */
+    kPublish,       /* 接続の登録 */
+    kStart,         /* スレッドの開始 (受信スレッドは最初のパケットを処理していない) */
+    kStartAfterRecv /* スレッドの開始 (受信スレッドは最初のパケットを処理し、記録した) */
+};
+
+/** 最初のパケットを読み取った後の失敗と、スレッドの開始を試みる回数、このスレッドが残す記録の件数の組です。 */
+struct FirstPacketFailureParam
+{
+    const char *name;
+    FirstPacketFailure failure;
+    int expected_starts;
+    int expected_records;
+    int padding; /* 構造体の末尾を 8 バイト境界にそろえるためのパディング */
+};
+
+void PrintTo(const FirstPacketFailureParam &, std::ostream *);
+void PrintTo(const FirstPacketFailureParam &p, std::ostream *os)
+{
+    *os << "name: " << p.name << ", expected_starts: " << p.expected_starts
+        << ", expected_records: " << p.expected_records;
+}
+
+} // namespace
+
+class potrConnectThreadFirstPacketFailureTest : public TestWithParam<FirstPacketFailureParam>
+{
+};
+
+// 最初のパケットを読み取った後に、時計の読み取り、接続の登録、スレッドの開始に失敗した場合に、受信スレッドが記録していなければ、資源の不足として 1 件だけ記録することの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST_P(potrConnectThreadFirstPacketFailureTest, unhandled_first_packet_is_recorded_as_resource)
+{
+    // Arrange
+    const FirstPacketFailureParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    int listen_watch_tok = 0;
+    int conn_watch_tok = 0;
+    int connect_cancel_tok = 0;
+    cplat_socket_watch *conn_watch = reinterpret_cast<cplat_socket_watch *>(&conn_watch_tok);
+    cplat_thread_fn entry = nullptr;
+    void *entry_arg = nullptr;
+    int conn_cancel_tok = 0;
+    int accepts = 0;
+    potr_packet first = {};
+    first.service_id = 11;
+    first.flags = POTR_FLAG_PING;
+    // [状態] - 受信容量が 64 で、通信記録を有効にした TCP_BIDIR の待ち受け側を用意する。
+    ctx.role = POTR_ROLE_RECEIVER;
+    ctx.service.type = POTR_TYPE_TCP_BIDIR;
+    ctx.service.service_id = 11;
+    ctx.n_path = 1;
+    ctx.recv_payload_capacity = 64;
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+    for (int i = 0; i < (int)POTR_MAX_PATH; i++)
+    {
+        ctx.sock[i] = CPLAT_INVALID_SOCKET;
+        ctx.tcp_conn_fd[i] = CPLAT_INVALID_SOCKET;
+        ctx.tcp_listen_sock[i] = CPLAT_INVALID_SOCKET;
+    }
+    ctx.tcp_listen_sock[0] = static_cast<cplat_socket>(5);
+    ctx.tcp_listen_watch[0] = reinterpret_cast<cplat_socket_watch *>(&listen_watch_tok);
+    ctx.tcp_connect_cancel[0] = reinterpret_cast<cplat_socket_wait_cancel *>(&connect_cancel_tok);
+    // [状態] - cplat_thread_create() から、スレッド本体と引数を記録して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
+        .WillByDefault(DoAll(SetArgPointee<0>(nullptr), SaveArg<1>(&entry), SaveArg<2>(&entry_arg), Return(CPLAT_OK)));
+    // [状態] - cplat_socket_watch_wait_readable_multi() から、1 個目の接続だけを知らせ、その後は停止するように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, ctx.tcp_connect_cancel[0], _, _, _))
+        .WillByDefault(
+            [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
+                cplat_error *)
+            {
+                if (accepts == 0)
+                {
+                    ready[0] = 1U;
+                    return CPLAT_OK;
+                }
+                cplat_atomic_store_i32(&ctx.connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
+                return CPLAT_ERR_CANCELED;
+            });
+    // [状態] - cplat_socket_accept() から、接続のソケットに 7 を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_accept(_, _, _, _))
+        .WillByDefault(
+            [&](cplat_socket, cplat_ipv4_endpoint *, cplat_socket *out, cplat_error *)
+            {
+                accepts++;
+                *out = static_cast<cplat_socket>(7);
+                return CPLAT_OK;
+            });
+    // [状態] - cplat_socket_watch_attach() から、conn_watch を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_attach(_, _, _))
+        .WillByDefault(DoAll(SetArgPointee<1>(conn_watch), Return(CPLAT_OK)));
+    // [状態] - cplat_socket_wait_cancel_signal() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_wait_cancel_signal(_, _)).WillByDefault(Return(CPLAT_OK));
+    // [状態] - cplat_socket_close() が何もしないように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_close(_)).WillByDefault(Return());
+    // [状態] - cplat_socket_watch_detach() が何もしないように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_detach(_)).WillByDefault(Return());
+    // [状態] - thread_connect_peer_allowed() から 1 を返すように既定動作を設定する。
+    ON_CALL(mock_porter, thread_connect_peer_allowed(_, _, _)).WillByDefault(Return(1));
+    // [状態] - thread_connect_read_first_packet() から、ヘッダーだけのパケットを読み取ったことを示す POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, thread_connect_read_first_packet(_, _, _, _, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<5>(static_cast<size_t>(POTR_PACKET_HEADER_SIZE)), Return(POTR_OK)));
+    // [状態] - potr_internal_packet_parse() から、PINGを設定して POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
+        .WillByDefault(DoAll(SetArgPointee<0>(first), Return(POTR_OK)));
+    // [状態] - thread_connect_session_compare() から TCP_SESSION_NEW を返すように既定動作を設定する。
+    ON_CALL(mock_porter, thread_connect_session_compare(_, _)).WillByDefault(Return(TCP_SESSION_NEW));
+    // [状態] - cplat_socket_wait_cancel_create() から、conn_cancel_tok を設定して、param.failure が kPublish の場合は CPLAT_ERR_OUT_OF_MEMORY、それ以外は CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_wait_cancel_create(_, _))
+        .WillByDefault(
+            [&](cplat_socket_wait_cancel **out, cplat_error *)
+            {
+                *out = reinterpret_cast<cplat_socket_wait_cancel *>(&conn_cancel_tok);
+                if (param.failure == FirstPacketFailure::kPublish)
+                {
+                    *out = nullptr;
+                    return CPLAT_ERR_OUT_OF_MEMORY;
+                }
+                return CPLAT_OK;
+            });
+    // [状態] - potr_internal_result_from_socket_result() から POTR_ERR_OUT_OF_MEMORY を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_result_from_socket_result(_, _)).WillByDefault(Return(POTR_ERR_OUT_OF_MEMORY));
+    // [状態] - cplat_socket_wait_cancel_dispose() が何もしないように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_wait_cancel_dispose(_)).WillByDefault(Return());
+    if (param.failure == FirstPacketFailure::kClock)
+    {
+        // [状態] - param.failure が kClock の場合に、cplat_monotonic_time_now() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
+        ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
+    }
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - potr_internal_start_connected_threads() が、param.expected_starts 回呼び出されること。
+    // [Pre-Assert手順] - param.failure が kStartAfterRecv の場合は最初のパケットを処理済みにして、POTR_ERR_IO を返す。
+    EXPECT_CALL(mock_porter, potr_internal_start_connected_threads(&ctx, 0, _, _))
+        .Times(param.expected_starts)
+        .WillRepeatedly(
+            [&](potr_context *context, int, uint64_t, const potr_internal_connected_threads_ops *)
+            {
+                if (param.failure == FirstPacketFailure::kStartAfterRecv)
+                {
+                    context->tcp_first_pkt_len[0] = 0U;
+                }
+                return POTR_ERR_IO;
+            });
+    // [Pre-Assert確認_異常系] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+    // [Pre-Assert確認_異常系] - potr_internal_trace_point_record_recv() が、最初のパケットと資源の不足を指定して param.expected_records 回だけ呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, _, POTR_PACKET_HEADER_SIZE,
+                                                                   Field(&potr_packet::flags, POTR_FLAG_PING), nullptr,
+                                                                   static_cast<int>(POTR_TRACE_DISCARD_RESOURCE)))
+        .Times(param.expected_records);
+
+    // Act
+    int actual_ret = potr_internal_connect_thread_start(&ctx); // [手順] - 受け入れ処理を準備する。
+    ASSERT_NE(nullptr, entry);                                 // [状態確認] - スレッド本体を捕捉できたこと。
+    entry(entry_arg);                                          // [手順] - 受け入れループを同期実行する。
+
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret);          // [確認_正常系] - 受け入れ処理の準備に成功すること。
+    EXPECT_EQ(0U, ctx.tcp_first_pkt_len[0]); // [確認_異常系] - 先読みしたパケットが残っていないこと。
+
+    // Cleanup
+    potr_internal_connect_thread_stop(&ctx);
+}
+
+INSTANTIATE_TEST_SUITE_P(Failures, potrConnectThreadFirstPacketFailureTest,
+                         Values(FirstPacketFailureParam{"clock", FirstPacketFailure::kClock, 0, 1, 0},
+                                FirstPacketFailureParam{"publish", FirstPacketFailure::kPublish, 0, 1, 0},
+                                FirstPacketFailureParam{"start", FirstPacketFailure::kStart, 1, 1, 0},
+                                FirstPacketFailureParam{"start_after_recv", FirstPacketFailure::kStartAfterRecv, 1, 0,
+                                                        0}),
+                         [](const TestParamInfo<FirstPacketFailureParam> &param_info)
+                         { return std::string(param_info.param.name); });

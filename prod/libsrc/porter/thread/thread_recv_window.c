@@ -205,16 +205,16 @@ int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt,
     potr_context *ctx = slot->ctx;
     uint32_t next_seq;
 
-    /* RAW は NACK を送らないため、REJECT を受ける状況がない。 */
+    /* RAW は NACK を送らないため、REJECT を受け取らない。 */
     if (is_raw_type(ctx->service.type))
     {
-        potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
+        potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_DISCARD_MALFORMED);
         return 0;
     }
 
     if (*slot->peer_session_known == 0)
     {
-        potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
+        potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_DISCARD_SESSION);
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
                    "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " REJECT ignored seq=%u (session unknown)",
                    ctx->service.service_id, slot->peer_id, (unsigned)pkt->ack_num);

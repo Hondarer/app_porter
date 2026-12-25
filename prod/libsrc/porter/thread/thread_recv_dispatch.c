@@ -83,11 +83,16 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
 
     if ((pkt->flags & POTR_FLAG_NACK) != 0)
     {
-        potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
-
         /* unicast_bidir と unicast_bidir_n1 は両端が DATA を送るため、役割によらず再送の要求に応える。 */
-        if (is_bidirectional_udp_type(ctx->service.type))
+        if (!is_bidirectional_udp_type(ctx->service.type))
         {
+            /* 片方向の受信者と RAW は、再送の要求を受け取らない。 */
+            potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender,
+                                           (int)POTR_TRACE_DISCARD_MALFORMED);
+        }
+        else
+        {
+            potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
             potr_internal_flow_control_on_peer_packet(ctx, slot->peer, pkt);
             thread_recv_window_on_nack(slot, pkt);
         }
@@ -134,9 +139,10 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
         return 0;
     }
 
+    /* 残りの種別 (受信報告、FIN_ACK など) は、この振り分けを使う UDP の局では受け取らない。 */
     if ((pkt->flags & (POTR_FLAG_DATA | POTR_FLAG_PING)) == 0)
     {
-        potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
+        potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_DISCARD_MALFORMED);
 
         return 0;
     }

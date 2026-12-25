@@ -45,7 +45,8 @@ int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *p
  *  @param[in]      wire            受信したデータグラムの先頭。NULL は許可しません。所有権は移動しません。
  *  @param[in]      wire_size       受信したデータグラムの長さ [byte]。
  *  @return         双方向 UDP の経路受信状態が変化した場合は 1、それ以外は 0 を返します。
- *  @note           RAW と未確立セッションでは OK、旧セッションでは破棄理由を記録して処理を終えます。
+ *  @note           RAW では POTR_TRACE_DISCARD_MALFORMED、セッションが分からない相手と旧セッションでは
+ *                  POTR_TRACE_DISCARD_SESSION を記録して処理を終えます。
  *                  セッションを受理した場合は、REJECT の処理に先立って POTR_TRACE_RESULT_OK を記録します。
  *                  REJECT の ack_num が next_seq より前または受信ウィンドウ内で受信済みの場合は無視します。
  *                  自スロットの欠番に該当する場合、pending FIN 保持中なら thread_recv_fin_fire() で即時に

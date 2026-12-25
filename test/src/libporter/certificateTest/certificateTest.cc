@@ -26,8 +26,11 @@
 #include <porter/protocol/packet.h>
 #include <porter/protocol/receiver_report.h>
 #include <porter/security/certificate.h>
+#include <porter/trace/trace_point.h>
 #include <cstdlib>
 #include <cstring>
+#include <ostream>
+#include <string>
 #include <vector>
 
 using namespace testing;
@@ -1004,3 +1007,594 @@ TEST_F(certificateTest, tick_client_uses_own_limit_and_keeps_output_capacity)
     EXPECT_EQ(1376U, output_capacity);
 }
 // [サブ手順参照 名前=certificateTest.TearDown]
+
+namespace
+{
+/** 受けたパケットを捨てる、または受け入れる条件を作るときに変える対象です。 */
+struct RecordSetup
+{
+    potr_context *ctx;
+    potr_packet &packet;
+    Mock_cplat &mock_cplat;
+    Mock_porter &mock_porter;
+};
+
+/** HANDSHAKE の処理の結果と、通信記録に残す値の条件です。 */
+struct HandshakeRecordCase
+{
+    const char *name;
+    void (*prepare)(RecordSetup &setup);
+    int expected_result;
+    int expected_records_at_output; /* 応答を取り出す時点の記録の件数。取り出さない場合は -1 */
+};
+
+void PrintTo(const HandshakeRecordCase &, std::ostream *);
+void PrintTo(const HandshakeRecordCase &p, std::ostream *os)
+{
+    *os << "name: " << p.name << ", expected_result: " << p.expected_result
+        << ", expected_records_at_output: " << p.expected_records_at_output;
+}
+
+/** 証明書方式の N 対 1 のサーバーで、新しい相手の認証が完了する条件を作ります。 */
+void prepare_n1_completion(RecordSetup &setup, int n_peers, potr_internal_peer_context *created)
+{
+    setup.ctx->service.type = POTR_TYPE_UNICAST_BIDIR_N1;
+    setup.ctx->is_multi_peer = 1;
+    setup.ctx->max_peers = 2;
+    setup.ctx->n_peers = n_peers;
+    ON_CALL(setup.mock_porter, potr_internal_auth_session_receive(_, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<3>(POTR_INTERNAL_AUTH_STATE_ESTABLISHED), Return(POTR_OK)));
+    ON_CALL(setup.mock_porter, potr_internal_peer_create(setup.ctx, _, 0)).WillByDefault(Return(created));
+}
+
+/** 受信者 1 台を登録済みの、片方向の送信者にします。 */
+void prepare_oneway_sender(RecordSetup &setup, uint16_t max_peers)
+{
+    potr_internal_receiver *registered =
+        static_cast<potr_internal_receiver *>(cplat_calloc(1U, sizeof(potr_internal_receiver)));
+
+    registered->active = 1;
+    registered->session_id = 7U;
+    setup.ctx->receivers = registered;
+    setup.ctx->service.type = POTR_TYPE_UNICAST;
+    setup.ctx->service.max_peers = max_peers;
+    setup.ctx->role = POTR_ROLE_SENDER;
+}
+
+const HandshakeRecordCase kHandshakeRecordCases[] = {
+    {"accepted", [](RecordSetup &) {}, POTR_TRACE_RESULT_OK, 1},
+    {"clock_failure", [](RecordSetup &setup)
+     { ON_CALL(setup.mock_cplat, cplat_monotonic_time_now(_)).WillByDefault(Return(CPLAT_ERR_UNKNOWN)); },
+     POTR_TRACE_DISCARD_RESOURCE, -1},
+    {"refused_slow_peer",
+     [](RecordSetup &setup)
+     {
+         prepare_n1_completion(setup, 0, nullptr);
+         ON_CALL(setup.mock_porter, potr_internal_flow_control_slow_peer_rejected_locked(setup.ctx, _, _, _))
+             .WillByDefault(Return(1));
+     },
+     POTR_TRACE_DISCARD_REFUSED, -1},
+    {"receiver_limit", [](RecordSetup &setup) { prepare_oneway_sender(setup, 1U); }, POTR_TRACE_DISCARD_PEER_LIMIT, -1},
+    {"receiver_shortage",
+     [](RecordSetup &setup)
+     {
+         prepare_oneway_sender(setup, 2U);
+         ON_CALL(setup.mock_cplat, cplat_calloc(1U, sizeof(potr_internal_receiver))).WillByDefault(Return(nullptr));
+     },
+     POTR_TRACE_DISCARD_RESOURCE, -1},
+    {"empty_payload", [](RecordSetup &setup) { setup.packet.payload_size = 0U; }, POTR_TRACE_DISCARD_MALFORMED, -1},
+    {"nonzero_sequence", [](RecordSetup &setup) { setup.packet.seq_num = 1U; }, POTR_TRACE_DISCARD_MALFORMED, -1},
+    {"waiting_retry",
+     [](RecordSetup &setup)
+     {
+         setup.ctx->certificate.failed = 1;
+         setup.ctx->certificate.retry_at = monotonic_ms(501U);
+     },
+     POTR_TRACE_DISCARD_REFUSED, -1},
+    {"retry_elapsed",
+     [](RecordSetup &setup)
+     {
+         setup.ctx->certificate.failed = 1;
+         setup.ctx->certificate.retry_at = monotonic_ms(500U);
+     },
+     POTR_TRACE_RESULT_OK, 1},
+    {"session_shortage",
+     [](RecordSetup &setup)
+     {
+         ON_CALL(setup.mock_porter, potr_internal_auth_session_create(_, _, _, _))
+             .WillByDefault(Return(POTR_ERR_OUT_OF_MEMORY));
+     },
+     POTR_TRACE_DISCARD_RESOURCE, -1},
+    {"other_session",
+     [](RecordSetup &setup)
+     {
+         setup.ctx->certificate.session = kFakeSession;
+         setup.ctx->certificate.peer_known = 1;
+     },
+     POTR_TRACE_DISCARD_SOURCE_MISMATCH, -1},
+    {"authentication_failure",
+     [](RecordSetup &setup)
+     {
+         ON_CALL(setup.mock_porter, potr_internal_auth_session_receive(_, _, _, _))
+             .WillByDefault(DoAll(SetArgPointee<3>(POTR_INTERNAL_AUTH_STATE_FAILED), Return(POTR_OK)));
+     },
+     POTR_TRACE_DISCARD_AUTHENTICATION, -1},
+    {"n1_accepted",
+     [](RecordSetup &setup)
+     {
+         static potr_internal_peer_context created;
+
+         std::memset(static_cast<void *>(&created), 0, sizeof(created));
+         prepare_n1_completion(setup, 1, &created);
+     },
+     POTR_TRACE_RESULT_OK, 0},
+    {"n1_peer_limit", [](RecordSetup &setup) { prepare_n1_completion(setup, 2, nullptr); },
+     POTR_TRACE_DISCARD_PEER_LIMIT, 0},
+    {"n1_peer_shortage", [](RecordSetup &setup) { prepare_n1_completion(setup, 1, nullptr); },
+     POTR_TRACE_DISCARD_RESOURCE, 0},
+};
+} // namespace
+
+class certificateHandshakeRecordTest : public certificateTest, public WithParamInterface<HandshakeRecordCase>
+{
+};
+
+// UDP の HANDSHAKE を、受け入れた場合も捨てた場合も 1 件だけ、捨てた理由とともに記録し、結果が決まっていれば応答より前に記録することの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST_P(certificateHandshakeRecordTest, handshake_is_recorded_once_with_reason)
+{
+    // Arrange
+    // [サブ手順参照 名前=certificateTest.SetUp]
+    const HandshakeRecordCase &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    const uint8_t payload[] = {22U, 1U, 2U, 3U};
+    const uint8_t wire_header[POTR_PACKET_HEADER_SIZE] = {};
+    cplat_ipv4_endpoint sender = {};
+    potr_packet packet = {};
+    std::vector<int> recorded; /* 通信記録へ渡した結果 */
+    int records_at_output = -1;
+    // [状態確認] - peers_mutex を作成できること。
+    ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&ctx->peers_mutex));
+    ctx->service.type = POTR_TYPE_UNICAST_BIDIR;
+    ctx->role = POTR_ROLE_RECEIVER;
+    ctx->health_interval.value = timespan_ms(1000U);
+    ctx->health_interval.control = POTR_TIME_CONTROL_VALUE;
+    ctx->trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(0x300);
+    packet.service_id = 42;
+    packet.session_id = 5U;
+    packet.session_tv_sec = 700;
+    packet.flags = POTR_FLAG_HANDSHAKE;
+    packet.payload = payload;
+    packet.payload_size = static_cast<uint16_t>(sizeof(payload));
+    sender.address = 0x0100007FU;
+    sender.port = 0x3930U;
+    // [状態] - 再試行の間隔が 1 秒で、通信記録を有効にした双方向 UDP のサーバー側が、セッション 5 の HANDSHAKE を受信する条件を用意する。
+    // [状態] - cplat_monotonic_time_now() から、1500 [ms] の単調時刻を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(DoAll(SetArgPointee<0>(monotonic_ms(1500U)), Return(CPLAT_OK)));
+    // [状態] - potr_internal_auth_session_create() から認証セッションを返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<3>(kFakeSession), Return(POTR_OK)));
+    // [状態] - potr_internal_auth_session_receive() から認証の進行中を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_receive(_, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<3>(POTR_INTERNAL_AUTH_STATE_IN_PROGRESS), Return(POTR_OK)));
+    // [状態] - potr_internal_auth_session_take_output() から、その時点の記録の件数を残し、出力なし (0 byte) を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_take_output(_, _, _, _))
+        .WillByDefault(
+            [&](Unused, Unused, Unused, size_t *out_size)
+            {
+                records_at_output = static_cast<int>(recorded.size());
+                *out_size = 0U;
+                return POTR_OK;
+            });
+    // [状態] - potr_internal_trace_point_record_recv() に渡された結果を、recorded へ残すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_trace_point_record_recv(ctx, 0, wire_header, _, &packet, &sender, _))
+        .WillByDefault(WithArg<6>([&recorded](int result) { recorded.push_back(result); }));
+    RecordSetup setup = {ctx, packet, mock_cplat, mock_porter};
+    param.prepare(setup); // [状態] - param の名前が示す、受け入れる条件、または捨てる条件を作る。
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - potr_internal_certificate_receive() で HANDSHAKE を処理する。
+    int actual_ret = potr_internal_certificate_receive(ctx, &packet, wire_header, &sender, 0);
+
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - どの場合も、パケットを処理して POTR_OK を返すこと。
+    // [確認_正常系] - 記録が 1 件だけで、値が param.expected_result であること。
+    EXPECT_EQ((std::vector<int>{param.expected_result}), recorded);
+    // [確認_正常系] - 応答を取り出す時点の記録の件数が、param.expected_records_at_output であること。
+    EXPECT_EQ(param.expected_records_at_output, records_at_output);
+
+    // Cleanup
+    cplat_local_lock_dispose(ctx->peers_mutex);
+    ctx->peers_mutex = nullptr;
+}
+// [サブ手順参照 名前=certificateTest.TearDown]
+
+INSTANTIATE_TEST_SUITE_P(Reasons, certificateHandshakeRecordTest, ValuesIn(kHandshakeRecordCases),
+                         [](const TestParamInfo<HandshakeRecordCase> &param_info)
+                         { return std::string(param_info.param.name); });
+
+// グループ鍵のパケットを、受け入れた場合、再送攻撃の検査に合わない場合、鍵の長さが違う場合、メモリが不足した場合、時計を読み取れない場合のそれぞれで、1 件だけ記録することの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST_F(certificateTest, receive_records_reason_of_discarded_group_key)
+{
+    // Arrange
+    // [サブ手順参照 名前=certificateTest.SetUp]
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    const uint8_t payload[POTR_CRYPTO_KEY_SIZE + POTR_CRYPTO_TAG_SIZE] = {};
+    const uint8_t wire_header[POTR_PACKET_HEADER_SIZE] = {};
+    cplat_ipv4_endpoint sender = {};
+    std::vector<int> recorded; /* 通信記録へ渡した結果 */
+    size_t opened_size = POTR_CRYPTO_KEY_SIZE;
+    int decrypt_result = CPLAT_OK;
+    int clock_result = CPLAT_OK;
+    ctx->service.type = POTR_TYPE_MULTICAST;
+    ctx->role = POTR_ROLE_RECEIVER;
+    ctx->certificate.session = kFakeSession;
+    ctx->certificate.established = 1;
+    ctx->certificate.peer_known = 1;
+    ctx->trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(0x300);
+    // [状態] - 通信記録を有効にした multicast の受信者が、識別子がすべて 0 のセッションの送信者と、認証を完了している条件を用意する。
+    // [状態] - cplat_monotonic_time_now() から、clock_result を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [&clock_result](cplat_monotonic_time *out)
+            {
+                *out = monotonic_ms(1500U);
+                return clock_result;
+            });
+    // [状態] - cplat_crypto_decrypt() から、opened_size バイトの平文と、decrypt_result を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_crypto_decrypt(_, _, _, _, _, _, _, _))
+        .WillByDefault(
+            [&](uint8_t *out, size_t *out_size, Unused, Unused, Unused, Unused, Unused, Unused)
+            {
+                std::memset(out, 0xA5, opened_size);
+                *out_size = opened_size;
+                return decrypt_result;
+            });
+    // [状態] - potr_internal_trace_point_record_recv() に渡された結果を、recorded へ残すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_trace_point_record_recv(ctx, 0, wire_header, _, _, &sender, _))
+        .WillByDefault(WithArg<6>([&recorded](int result) { recorded.push_back(result); }));
+    const auto receive_key = [&](uint64_t counter)
+    {
+        potr_packet packet = {};
+
+        packet.service_id = 42;
+        packet.flags = POTR_FLAG_KEY | POTR_FLAG_ENCRYPTED;
+        packet.payload = payload;
+        packet.payload_size = static_cast<uint16_t>(sizeof(payload));
+        packet.tx_counter = counter;
+        return potr_internal_certificate_receive(ctx, &packet, wire_header, &sender, 0);
+    };
+
+    // Pre-Assert
+
+    // Act
+    const int accepted_ret = receive_key(1U); // [手順] - 送出番号 1 の鍵のパケットを受信する。
+    const int replayed_ret = receive_key(1U); // [手順] - 同じ送出番号の鍵のパケットを、もう一度受信する。
+    opened_size = POTR_CRYPTO_KEY_SIZE - 1U;
+    const int short_ret =
+        receive_key(2U); // [手順] - 開封した長さが鍵の長さより 1 バイト短い、送出番号 2 のパケットを受信する。
+    opened_size = POTR_CRYPTO_KEY_SIZE;
+    decrypt_result = CPLAT_ERR_OUT_OF_MEMORY;
+    const int memory_ret =
+        receive_key(3U); // [手順] - 開封の処理でメモリが不足する状態で、送出番号 3 のパケットを受信する。
+    decrypt_result = CPLAT_OK;
+    clock_result = CPLAT_ERR_UNKNOWN;
+    const int clock_ret = receive_key(4U); // [手順] - 時計を読み取れない状態で、送出番号 4 の鍵のパケットを受信する。
+
+    // Assert
+    EXPECT_EQ(POTR_OK, accepted_ret);   // [確認_正常系] - 受け入れた場合に POTR_OK を返すこと。
+    EXPECT_EQ(POTR_OK, replayed_ret);   // [確認_異常系] - 再送攻撃の検査に合わない場合に POTR_OK を返すこと。
+    EXPECT_EQ(POTR_OK, short_ret);      // [確認_異常系] - 鍵の長さが違う場合に POTR_OK を返すこと。
+    EXPECT_EQ(POTR_OK, memory_ret);     // [確認_異常系] - メモリが不足した場合に POTR_OK を返すこと。
+    EXPECT_EQ(POTR_OK, clock_ret);      // [確認_異常系] - 時計を読み取れない場合に POTR_OK を返すこと。
+    EXPECT_EQ(1, ctx->group_key_known); // [確認_正常系] - グループ鍵を受け取っていること。
+    // [確認_異常系] - 記録が 1 回の受信につき 1 件で、順に、受け入れ、再送攻撃の検出、認証の失敗、資源の不足、資源の不足であること。
+    EXPECT_EQ((std::vector<int>{POTR_TRACE_RESULT_OK, POTR_TRACE_DISCARD_REPLAY, POTR_TRACE_DISCARD_AUTHENTICATION,
+                                POTR_TRACE_DISCARD_RESOURCE, POTR_TRACE_DISCARD_RESOURCE}),
+              recorded);
+}
+// [サブ手順参照 名前=certificateTest.TearDown]
+
+// 鍵のパケットを使わない役割や通信種別では、受け取らない種別として、N 対 1 で拒否中の相手からの場合は拒否として、1 件だけ記録することの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST_F(certificateTest, receive_records_group_key_of_unused_role)
+{
+    // Arrange
+    // [サブ手順参照 名前=certificateTest.SetUp]
+    struct Case
+    {
+        potr_type type;
+        potr_role role;
+        int refused; /* 遅いピアとして拒否中か */
+        int expected_result;
+    };
+    // [状態] - グループ鍵を送る側、グループ鍵を使わない通信種別、N 対 1 のサーバーと、その相手が拒否中の場合の条件を用意する。
+    const Case cases[] = {
+        {POTR_TYPE_MULTICAST, POTR_ROLE_SENDER, 0, POTR_TRACE_DISCARD_MALFORMED},
+        {POTR_TYPE_UNICAST, POTR_ROLE_RECEIVER, 0, POTR_TRACE_DISCARD_MALFORMED},
+        {POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_RECEIVER, 0, POTR_TRACE_DISCARD_MALFORMED},
+        {POTR_TYPE_UNICAST_BIDIR_N1, POTR_ROLE_RECEIVER, 0, POTR_TRACE_DISCARD_MALFORMED},
+        {POTR_TYPE_UNICAST_BIDIR_N1, POTR_ROLE_RECEIVER, 1, POTR_TRACE_DISCARD_REFUSED},
+    };
+    const uint8_t payload[POTR_CRYPTO_KEY_SIZE + POTR_CRYPTO_TAG_SIZE] = {};
+    const uint8_t wire_header[POTR_PACKET_HEADER_SIZE] = {};
+    cplat_ipv4_endpoint sender = {};
+    // [状態確認] - peers_mutex を作成できること。
+    ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&ctx->peers_mutex));
+    ctx->certificate.session = kFakeSession;
+    ctx->certificate.established = 1;
+    ctx->certificate.peer_known = 1;
+    ctx->max_peers = 2;
+    ctx->trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(0x300);
+    for (const auto &item : cases)
+    {
+        SCOPED_TRACE(Message() << "type " << item.type << ", role " << item.role << ", refused " << item.refused);
+        NiceMock<Mock_cplat> mock_cplat;
+        NiceMock<Mock_porter> mock_porter;
+        potr_packet packet = {};
+        ctx->service.type = item.type;
+        ctx->role = item.role;
+        ctx->is_multi_peer = 0;
+        if (item.type == POTR_TYPE_UNICAST_BIDIR_N1)
+        {
+            ctx->is_multi_peer = 1;
+        }
+        packet.service_id = 42;
+        packet.flags = POTR_FLAG_KEY | POTR_FLAG_ENCRYPTED;
+        packet.payload = payload;
+        packet.payload_size = static_cast<uint16_t>(sizeof(payload));
+        // [状態] - potr_internal_flow_control_slow_peer_rejected_locked() から、条件ごとの refused を返すように既定動作を設定する。
+        ON_CALL(mock_porter, potr_internal_flow_control_slow_peer_rejected_locked(ctx, _, _, _))
+            .WillByDefault(Return(item.refused));
+
+        // Pre-Assert
+        // [Pre-Assert確認_異常系 回数=5] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
+        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+        // [Pre-Assert確認_異常系 回数=5] - potr_internal_trace_point_record_recv() が、条件ごとの expected_result を指定して 1 回だけ呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(ctx, 0, wire_header, _, &packet, &sender,
+                                                                       item.expected_result))
+            .Times(1);
+
+        // Act
+        // [手順] - 鍵のパケットを受信する。
+        const int actual_ret = potr_internal_certificate_receive(ctx, &packet, wire_header, &sender, 0);
+
+        // Assert
+        EXPECT_EQ(POTR_OK, actual_ret);     // [確認_異常系 回数=5] - パケットを処理して POTR_OK を返すこと。
+        EXPECT_EQ(0, ctx->group_key_known); // [確認_異常系 回数=5] - グループ鍵を受け取らないこと。
+    }
+
+    // Cleanup
+    cplat_local_lock_dispose(ctx->peers_mutex);
+    ctx->peers_mutex = nullptr;
+}
+// [サブ手順参照 名前=certificateTest.TearDown]
+
+// 証明書方式でないサービスに届いた鍵のパケットを受け取らない種別として、HANDSHAKE を認証の失敗として、1 件だけ記録することの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST_F(certificateTest, receive_records_packets_of_other_auth_method)
+{
+    // Arrange
+    // [サブ手順参照 名前=certificateTest.SetUp]
+    // [状態] - 事前共有鍵方式の multicast と unicast_raw_group の各サービスに、鍵のパケットと HANDSHAKE が届く条件を用意する。
+    const potr_type types[] = {POTR_TYPE_MULTICAST, POTR_TYPE_UNICAST_RAW_GROUP};
+    const uint16_t kinds[] = {POTR_FLAG_KEY | POTR_FLAG_ENCRYPTED, POTR_FLAG_HANDSHAKE};
+    const int expected_results[] = {POTR_TRACE_DISCARD_MALFORMED, POTR_TRACE_DISCARD_AUTHENTICATION};
+    const uint8_t payload[POTR_CRYPTO_KEY_SIZE + POTR_CRYPTO_TAG_SIZE] = {};
+    const uint8_t wire_header[POTR_PACKET_HEADER_SIZE] = {};
+    cplat_ipv4_endpoint sender = {};
+    ctx->service.auth = POTR_AUTH_PSK;
+    ctx->role = POTR_ROLE_RECEIVER;
+    ctx->trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(0x300);
+    for (const auto type : types)
+    {
+        for (size_t i = 0U; i < 2U; i++)
+        {
+            SCOPED_TRACE(Message() << "type " << type << ", flags " << kinds[i]);
+            NiceMock<Mock_cplat> mock_cplat;
+            NiceMock<Mock_porter> mock_porter;
+            potr_packet packet = {};
+            ctx->service.type = type;
+            packet.service_id = 42;
+            packet.flags = kinds[i];
+            packet.payload = payload;
+            packet.payload_size = static_cast<uint16_t>(sizeof(payload));
+
+            // Pre-Assert
+            // [Pre-Assert確認_異常系 回数=2*2] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
+            EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+            // [Pre-Assert確認_異常系 回数=2*2] - potr_internal_trace_point_record_recv() が、種別ごとの expected_results[i] を指定して 1 回だけ呼び出されること。
+            EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(ctx, 0, wire_header, _, &packet, &sender,
+                                                                           expected_results[i]))
+                .Times(1);
+
+            // Act
+            // [手順] - パケットを受信する。
+            const int actual_ret = potr_internal_certificate_receive(ctx, &packet, wire_header, &sender, 0);
+
+            // Assert
+            EXPECT_EQ(POTR_OK, actual_ret); // [確認_異常系 回数=2*2] - パケットを処理して POTR_OK を返すこと。
+        }
+    }
+}
+// [サブ手順参照 名前=certificateTest.TearDown]
+
+namespace
+{
+/** TCP の鍵の確立で受けたパケットと、通信記録に残す値の条件です。 */
+struct ConnectRecordCase
+{
+    const char *name;
+    void (*prepare)(RecordSetup &setup);
+    std::vector<int> expected_results; /* 記録する値。続くパケットを読み取る場合は 2 件 */
+    int expected_ret;
+    int reads_second; /* 続くパケットを読み取れるか */
+};
+
+void PrintTo(const ConnectRecordCase &, std::ostream *);
+void PrintTo(const ConnectRecordCase &p, std::ostream *os)
+{
+    *os << "name: " << p.name << ", expected_ret: " << p.expected_ret << ", reads_second: " << p.reads_second;
+}
+
+/** 続くパケットの読み取りまで進まない条件です。 */
+ConnectRecordCase first_only(const char *name, void (*prepare)(RecordSetup &setup), int expected_result,
+                             int expected_ret)
+{
+    return ConnectRecordCase{name, prepare, {expected_result}, expected_ret, 0};
+}
+} // namespace
+
+class certificateConnectRecordTest : public certificateTest, public WithParamInterface<ConnectRecordCase>
+{
+};
+
+// TCP の鍵の確立で受けたパケットを、受け入れた場合も捨てた場合も 1 件だけ、捨てた理由とともに記録することの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST_P(certificateConnectRecordTest, stream_packet_is_recorded_once_with_reason)
+{
+    // Arrange
+    // [サブ手順参照 名前=certificateTest.SetUp]
+    const ConnectRecordCase &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    int watch_token = 0;
+    int cancel_token = 0;
+    cplat_socket_watch *watch = reinterpret_cast<cplat_socket_watch *>(&watch_token);
+    cplat_socket_wait_cancel *cancel = reinterpret_cast<cplat_socket_wait_cancel *>(&cancel_token);
+    const uint8_t payload[] = {22U, 1U, 2U, 3U};
+    const uint8_t first_wire[POTR_PACKET_HEADER_SIZE + sizeof(payload)] = {};
+    potr_packet first = {};
+    std::vector<int> recorded; /* 通信記録へ渡した結果 */
+    int reads = 0;
+    ctx->service.type = POTR_TYPE_TCP_BIDIR;
+    ctx->role = POTR_ROLE_RECEIVER;
+    ctx->trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(0x300);
+    first.service_id = 42;
+    first.session_id = 5U;
+    first.flags = POTR_FLAG_HANDSHAKE;
+    first.payload = payload;
+    first.payload_size = static_cast<uint16_t>(sizeof(payload));
+    potr_packet second = first;
+    second.session_id = 6U;
+    // [状態] - 通信記録を有効にした TCP_BIDIR の待ち受け側が、セッション 5 の HANDSHAKE を先読みし、続けてセッション 6 の HANDSHAKE を受ける条件を用意する。
+    // [状態] - cplat_monotonic_time_now() から、1500 [ms] の単調時刻を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(DoAll(SetArgPointee<0>(monotonic_ms(1500U)), Return(CPLAT_OK)));
+    // [状態] - potr_internal_auth_session_create() から認証セッションを返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<3>(kFakeSession), Return(POTR_OK)));
+    // [状態] - potr_internal_auth_session_receive() から認証の進行中を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_receive(_, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<3>(POTR_INTERNAL_AUTH_STATE_IN_PROGRESS), Return(POTR_OK)));
+    // [状態] - potr_internal_auth_session_take_output() から出力なし (0 byte) を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_take_output(_, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<3>(0U), Return(POTR_OK)));
+    // [状態] - cplat_socket_watch_wait_readable_multi() から、ready[0] に 1 を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, cancel, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<4>(static_cast<unsigned char>(1U)), Return(CPLAT_OK)));
+    // [状態] - cplat_socket_recv() から、param.reads_second が 1 の場合だけ、ペイロード長が 4 のヘッダーと 4 バイトのペイロードを返し、その後は相手の切断として長さ 0 を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_recv(_, _, _, _, _))
+        .WillByDefault(
+            [&](cplat_socket, void *out, size_t want, size_t *received, cplat_error *)
+            {
+                reads++;
+                *received = 0U;
+                if (param.reads_second != 0 && reads <= 2)
+                {
+                    std::memset(out, 0, want);
+                    if (reads == 1)
+                    {
+                        static_cast<uint8_t *>(out)[POTR_PACKET_PAYLOAD_SIZE_OFFSET + 1U] = 4U;
+                    }
+                    *received = want;
+                }
+                return CPLAT_OK;
+            });
+    // [状態] - potr_internal_packet_parse() から、セッション 6 の HANDSHAKE を設定して POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
+        .WillByDefault(DoAll(SetArgPointee<0>(second), Return(POTR_OK)));
+    // [状態] - potr_internal_trace_point_record_recv() に渡された結果を、recorded へ残すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_trace_point_record_recv(ctx, 0, NotNull(), _, _, nullptr, _))
+        .WillByDefault(WithArg<6>([&recorded](int result) { recorded.push_back(result); }));
+    RecordSetup setup = {ctx, first, mock_cplat, mock_porter};
+    param.prepare(setup); // [状態] - param の名前が示す、受け入れる条件、または捨てる条件を作る。
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - potr_internal_certificate_connect() で、鍵の確立を進める。
+    int actual_ret =
+        potr_internal_certificate_connect(ctx, static_cast<cplat_socket>(7), watch, cancel, 0, &first, first_wire);
+
+    // Assert
+    EXPECT_EQ(param.expected_ret, actual_ret); // [確認_正常系] - 戻り値が param.expected_ret であること。
+    // [確認_正常系] - 記録が、受けたパケット 1 個につき 1 件で、値が param.expected_results であること。
+    EXPECT_EQ(param.expected_results, recorded);
+}
+// [サブ手順参照 名前=certificateTest.TearDown]
+
+INSTANTIATE_TEST_SUITE_P(
+    Reasons, certificateConnectRecordTest,
+    Values(first_only(
+               "accepted", [](RecordSetup &) {}, POTR_TRACE_RESULT_OK, POTR_ERR_EOF),
+           ConnectRecordCase{"other_session_follows",
+                             [](RecordSetup &) {},
+                             {POTR_TRACE_RESULT_OK, POTR_TRACE_DISCARD_SOURCE_MISMATCH},
+                             POTR_ERR_PROTOCOL,
+                             1},
+           first_only(
+               "out_of_memory",
+               [](RecordSetup &setup)
+               {
+                   ON_CALL(setup.mock_cplat, cplat_malloc(POTR_PACKET_HEADER_SIZE + kMaxPayload))
+                       .WillByDefault(Return(nullptr));
+               },
+               POTR_TRACE_DISCARD_RESOURCE, POTR_ERR_OUT_OF_MEMORY),
+           first_only(
+               "previous_connection_remains",
+               [](RecordSetup &setup)
+               {
+                   setup.ctx->certificate.established = 1;
+                   cplat_atomic_store_i32(&setup.ctx->tcp_active_paths, 1, CPLAT_MEMORY_ORDER_RELEASE);
+               },
+               POTR_TRACE_DISCARD_REFUSED, POTR_ERR_PROTOCOL),
+           first_only(
+               "clock_failure", [](RecordSetup &setup)
+               { ON_CALL(setup.mock_cplat, cplat_monotonic_time_now(_)).WillByDefault(Return(CPLAT_ERR_UNKNOWN)); },
+               POTR_TRACE_DISCARD_RESOURCE, POTR_ERR_IO),
+           first_only(
+               "session_shortage",
+               [](RecordSetup &setup)
+               {
+                   ON_CALL(setup.mock_porter, potr_internal_auth_session_create(_, _, _, _))
+                       .WillByDefault(Return(POTR_ERR_OUT_OF_MEMORY));
+               },
+               POTR_TRACE_DISCARD_RESOURCE, POTR_ERR_OUT_OF_MEMORY),
+           first_only(
+               "other_service", [](RecordSetup &setup) { setup.packet.service_id = 43; },
+               POTR_TRACE_DISCARD_SERVICE_MISMATCH, POTR_ERR_PROTOCOL),
+           first_only(
+               "other_kind", [](RecordSetup &setup) { setup.packet.flags = POTR_FLAG_PING; },
+               POTR_TRACE_DISCARD_AUTHENTICATION, POTR_ERR_PROTOCOL),
+           first_only(
+               "unused_key", [](RecordSetup &setup) { setup.packet.flags = POTR_FLAG_KEY | POTR_FLAG_ENCRYPTED; },
+               POTR_TRACE_DISCARD_MALFORMED, POTR_ERR_PROTOCOL),
+           first_only(
+               "empty_payload", [](RecordSetup &setup) { setup.packet.payload_size = 0U; },
+               POTR_TRACE_DISCARD_MALFORMED, POTR_ERR_PROTOCOL),
+           first_only(
+               "authentication_failure",
+               [](RecordSetup &setup)
+               {
+                   ON_CALL(setup.mock_porter, potr_internal_auth_session_receive(_, _, _, _))
+                       .WillByDefault(DoAll(SetArgPointee<3>(POTR_INTERNAL_AUTH_STATE_FAILED), Return(POTR_OK)));
+               },
+               POTR_TRACE_DISCARD_AUTHENTICATION, POTR_ERR_PROTOCOL)),
+    [](const TestParamInfo<ConnectRecordCase> &param_info) { return std::string(param_info.param.name); });

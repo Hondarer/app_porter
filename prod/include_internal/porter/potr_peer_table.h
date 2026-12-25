@@ -31,6 +31,20 @@
 #include <porter/potr_context.h>
 #include <porter/protocol/packet.h>
 
+/**
+ *  @brief          ピアの数が上限 (max_peers) に達しているかを返します。
+ *  @param[in]      ctx  セッション コンテキスト。NULL は許可しません。
+ *  @return         上限に達していて、新しいピアを作成できない場合は 1、それ以外は 0。
+ *                  失敗モードのない述語のため共通結果コードの適用対象外。
+ *
+ *  ピアの作成に失敗しても、ピアの数は変わりません。作成に失敗した後に呼び出すと、上限による失敗と、
+ *  資源の確保の失敗を区別できます。呼び出し元は peers_mutex を取得してから呼び出すこと。
+ */
+static inline int potr_internal_peer_table_is_full(const potr_context *ctx)
+{
+    return ctx->n_peers >= ctx->max_peers;
+}
+
 #ifdef __cplusplus
 extern "C"
 {
@@ -115,7 +129,7 @@ extern "C"
      *  送信元アドレスを dest_addr[path_idx] に記録し、n_paths を 1 に設定します。\n
      *  dest_addr[] のインデックスは ctx->sock[] / src_addr[] と直接対応します。\n
      *  path_last_recv_sec[path_idx] は後続の n1_update_path_recv() 呼び出しで設定される。\n
-     *  max_peers 超過時はログ エラー後 NULL を返します。\n
+     *  max_peers 超過時はログ エラー後 NULL を返します (potr_internal_peer_table_is_full() で区別できます)。\n
      *  呼び出し元は peers_mutex を取得してから呼び出すこと。
      *
      *  @param[in,out]  ctx         セッション コンテキスト。

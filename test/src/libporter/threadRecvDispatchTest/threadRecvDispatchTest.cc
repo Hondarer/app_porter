@@ -558,6 +558,70 @@ TEST(threadRecvDispatchTest, bidirectional_sender_records_each_control_packet_on
     }
 }
 
+// 振り分けを使う UDP の局が受け取らない受信報告と FIN_ACK を、受け取らない種別として 1 件だけ記録し、処理へ渡さないことの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST(threadRecvDispatchTest, unused_kinds_are_recorded_as_malformed)
+{
+    // Arrange
+    // [状態] - 片方向と RAW の受信者、双方向 1 対 1、N 対 1 のサーバーのピアで、追跡中のセッションから、受信報告と FIN_ACK を 1 件ずつ受ける条件を用意する。
+    const potr_type types[] = {POTR_TYPE_UNICAST, POTR_TYPE_MULTICAST, POTR_TYPE_UNICAST_RAW, POTR_TYPE_UNICAST_BIDIR,
+                               POTR_TYPE_UNICAST_BIDIR_N1};
+    const uint16_t kinds[] = {POTR_FLAG_REPORT, POTR_FLAG_FIN_ACK};
+    for (const auto type : types)
+    {
+        for (const auto flags : kinds)
+        {
+            SCOPED_TRACE(Message() << "type " << type << ", flags " << flags);
+            NiceMock<Mock_cplat> mock_cplat;
+            NiceMock<Mock_porter> mock_porter;
+            potr_context ctx = {};
+            potr_internal_peer_context peer = {};
+            thread_recv_slot slot = {};
+            cplat_ipv4_endpoint sender = {};
+            uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+            uint8_t payload[POTR_MAX_PATH] = {};
+            potr_packet pkt = {};
+            ctx.role = POTR_ROLE_RECEIVER;
+            ctx.service.type = type;
+            ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+            ctx.peer_session_known = 1;
+            ctx.peer_session_id = 200U;
+            peer.active = 1;
+            peer.peer_session_known = 1;
+            peer.peer_session_id = 200U;
+            if (type == POTR_TYPE_UNICAST_BIDIR_N1)
+            {
+                ctx.is_multi_peer = 1;
+                thread_recv_slot_init_peer(&slot, &ctx, &peer);
+            }
+            else
+            {
+                thread_recv_slot_init_ctx(&slot, &ctx);
+            }
+            pkt.flags = flags;
+            pkt.session_id = 200U;
+            pkt.payload = payload;
+            pkt.payload_size = static_cast<uint16_t>(POTR_MAX_PATH);
+
+            // Pre-Assert
+            // [Pre-Assert確認_異常系 回数=5*2] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
+            EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+            // [Pre-Assert確認_異常系 回数=5*2] - potr_internal_trace_point_record_recv() が、POTR_TRACE_DISCARD_MALFORMED を指定して 1 回だけ呼び出されること。
+            EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire), &pkt, &sender,
+                                                                           POTR_TRACE_DISCARD_MALFORMED))
+                .Times(1);
+
+            // Act
+            // [手順] - パケットを振り分ける。
+            const int changed = thread_recv_dispatch_packet(&slot, &pkt, 0, &sender, wire, sizeof(wire));
+
+            // Assert
+            // [確認_異常系 回数=5*2] - thread_recv_dispatch_packet() の戻り値が 0 であること。
+            EXPECT_EQ(0, changed);
+        }
+    }
+}
+
 // サービス用とピア用の FIN は、切断処理に入る前に 1 回だけ記録する。
 TEST(threadRecvDispatchTest, accepted_fin_is_recorded_before_fin_handling)
 {
@@ -680,14 +744,15 @@ struct ServiceNackParam
     const char *name;
     potr_type type;
     potr_role role;
-    int64_t expected_requests;
+    int expected_requests;
+    int expected_result; // 記録する結果
 };
 
 void PrintTo(const ServiceNackParam &, std::ostream *);
 void PrintTo(const ServiceNackParam &p, std::ostream *os)
 {
     *os << "name: " << p.name << ", type: " << static_cast<int>(p.type) << ", role: " << static_cast<int>(p.role)
-        << ", expected_requests: " << p.expected_requests;
+        << ", expected_requests: " << p.expected_requests << ", expected_result: " << p.expected_result;
 }
 
 } // namespace
@@ -696,7 +761,8 @@ class threadRecvDispatchServiceNackTest : public TestWithParam<ServiceNackParam>
 {
 };
 
-// unicast_bidir では役割によらず、再送を送信スレッドへ渡し、片方向の受信者では渡さないことの確認
+// unicast_bidir では役割によらず、再送を送信スレッドへ渡し、片方向の受信者と RAW では、受け取らない種別として記録するだけであることの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
 TEST_P(threadRecvDispatchServiceNackTest, bidir_requests_resend_in_either_role)
 {
     // Arrange
@@ -736,12 +802,18 @@ TEST_P(threadRecvDispatchServiceNackTest, bidir_requests_resend_in_either_role)
     ASSERT_EQ(POTR_OK, potr_internal_window_send_push(&ctx.send_window, &data));
     potr_packet nack = {};
     nack.flags = POTR_FLAG_NACK;
-    // [状態] - 送信ウィンドウに保持した通番 0 の DATA に対する NACK を用意する。
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+    // [状態] - 通信記録を有効にし、送信ウィンドウに保持した通番 0 の DATA に対する NACK を用意する。
 
     // Pre-Assert
+    // [Pre-Assert確認_正常系] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+    // [Pre-Assert確認_正常系] - potr_internal_trace_point_record_recv() が、&nack、param.expected_result を指定して 1 回だけ呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, POTR_PACKET_HEADER_SIZE, &nack,
+                                                                   &sender, param.expected_result))
+        .Times(1);
     // [Pre-Assert確認_正常系] - potr_internal_send_queue_request_resend() が &ctx.send_queue を指定して param.expected_requests 回呼び出されること。
-    EXPECT_CALL(mock_porter, potr_internal_send_queue_request_resend(&ctx.send_queue))
-        .Times(static_cast<int>(param.expected_requests));
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_request_resend(&ctx.send_queue)).Times(param.expected_requests);
     // [Pre-Assert確認_正常系] - potr_internal_udp_sendto() が呼び出されないこと。(受信スレッドが再送しないことの確認)
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _)).Times(0);
 
@@ -757,12 +829,16 @@ TEST_P(threadRecvDispatchServiceNackTest, bidir_requests_resend_in_either_role)
     potr_internal_callback_mutex_dispose(&ctx);
 }
 
-INSTANTIATE_TEST_SUITE_P(Services, threadRecvDispatchServiceNackTest,
-                         Values(ServiceNackParam{"bidir_sender", POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_SENDER, 1},
-                                ServiceNackParam{"bidir_receiver", POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_RECEIVER, 1},
-                                ServiceNackParam{"oneway_receiver", POTR_TYPE_UNICAST, POTR_ROLE_RECEIVER, 0}),
-                         [](const TestParamInfo<ServiceNackParam> &param_info)
-                         { return std::string(param_info.param.name); });
+INSTANTIATE_TEST_SUITE_P(
+    Services, threadRecvDispatchServiceNackTest,
+    Values(ServiceNackParam{"bidir_sender", POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_SENDER, 1, POTR_TRACE_RESULT_OK},
+           ServiceNackParam{"bidir_receiver", POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_RECEIVER, 1, POTR_TRACE_RESULT_OK},
+           ServiceNackParam{"oneway_receiver", POTR_TYPE_UNICAST, POTR_ROLE_RECEIVER, 0, POTR_TRACE_DISCARD_MALFORMED},
+           ServiceNackParam{"multicast_receiver", POTR_TYPE_MULTICAST, POTR_ROLE_RECEIVER, 0,
+                            POTR_TRACE_DISCARD_MALFORMED},
+           ServiceNackParam{"raw_receiver", POTR_TYPE_UNICAST_RAW, POTR_ROLE_RECEIVER, 0,
+                            POTR_TRACE_DISCARD_MALFORMED}),
+    [](const TestParamInfo<ServiceNackParam> &param_info) { return std::string(param_info.param.name); });
 
 namespace
 {

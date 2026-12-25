@@ -69,9 +69,9 @@ static inline int thread_recv_accepts_flow_control(potr_type type, potr_role rol
  *  @note           戻り値は状態変化の真偽値であり、共通結果コードと混用しません。
  *                  この関数は、受信したデータグラムごとに受信記録を 1 件残します。
  *                  セッションの採用を拒否した場合は POTR_TRACE_DISCARD_SESSION、受け入れを拒否している相手からの
- *                  DATA と PING は POTR_TRACE_DISCARD_REFUSED、形式が不正、または自分の役割では受け取らない状態の
- *                  フロー制御パケットは POTR_TRACE_DISCARD_MALFORMED、それ以外は POTR_TRACE_RESULT_OK を記録します。
- *                  呼び出し側では記録しないでください。
+ *                  DATA と PING は POTR_TRACE_DISCARD_REFUSED、形式が不正なフロー制御パケットと、自分の役割や
+ *                  通信種別では受け取らない種別 (フロー制御では状態) のパケットは POTR_TRACE_DISCARD_MALFORMED、
+ *                  それ以外は POTR_TRACE_RESULT_OK を記録します。呼び出し側では記録しないでください。
  *                  1:1 の FIN はセッション採用後に処理します。N:1 の FIN は採用せずに処理します。
  *                  NACK による再送は、unicast_bidir と unicast_bidir_n1 で、役割によらず行います。
  *                  片方向の送信者が受けた NACK は、呼び出し側の送信者の処理が担当します。

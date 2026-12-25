@@ -263,6 +263,17 @@ class certificateGroupTest : public Test
     }
     // [サブ手順終了]
 
+    // [サブ手順 名前=certificateGroupTest.CollectRecords]
+    void CollectRecords()
+    {
+        // [状態] - 通信記録を利用する状態にする。
+        ctx->trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(0x300);
+        // [状態] - potr_internal_trace_point_record_recv() に渡された結果を、recorded へ残すように既定動作を設定する。
+        ON_CALL(mock_porter, potr_internal_trace_point_record_recv(ctx, _, _, _, _, _, _))
+            .WillByDefault(WithArg<6>([this](int result) { recorded.push_back(result); }));
+    }
+    // [サブ手順終了]
+
     /** 開始時刻が 2000 秒の相手のセッションからのハンドシェイクを、指定した時刻と経路で受信させる。 */
     int receiveAt(uint32_t milliseconds, const std::vector<uint8_t> &payload, int path_idx = 0,
                   uint32_t session_id = kPeerSessionId)
@@ -309,6 +320,7 @@ class certificateGroupTest : public Test
     int has_output = 0; /**< 用意した出力が残っているなら 1。 */
     uintptr_t created_count = 0U;
     std::vector<int> sent_paths;
+    std::vector<int> recorded; /**< 通信記録へ渡した、受信の結果。 */
 };
 
 // 相手が同じセッションでハンドシェイクをやり直して完了したら、確立済みでも新しい鍵へ替え、セッションの状態は残すことの確認
@@ -912,5 +924,268 @@ TEST_F(certificateGroupTest, server_records_resource_shortage_when_slots_are_ful
 
     // Assert
     EXPECT_EQ(0U, created_count); // [確認_異常系] - 認証セッションの作成が 0 回であること。
+}
+// [サブ手順参照 名前=certificateGroupTest.TearDown]
+
+// GROUP で、形式が不正な HANDSHAKE、時計を読み取れずに捨てた HANDSHAKE、名簿にない相手の HANDSHAKE を、理由とともに 1 件ずつ記録することの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST_F(certificateGroupTest, server_records_reason_of_unusable_handshake)
+{
+    // Arrange
+    // [サブ手順参照 名前=certificateGroupTest.SetUp]
+    int clock_result = CPLAT_OK;
+    UseServer();      // [サブ手順参照 名前=certificateGroupTest.UseServer]
+    CollectRecords(); // [サブ手順参照 名前=certificateGroupTest.CollectRecords]
+    // [状態] - cplat_monotonic_time_now() から、clock_result を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [this, &clock_result](cplat_monotonic_time *out)
+            {
+                *out = now;
+                return clock_result;
+            });
+
+    // Pre-Assert
+    EXPECT_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _))
+        .Times(0); // [Pre-Assert確認_異常系] - potr_internal_auth_session_create() が呼び出されないこと。
+
+    // Act
+    (void)receiveAt(100U, std::vector<uint8_t>()); // [手順] - 認証のデータがない HANDSHAKE を受信する。
+    clock_result = CPLAT_ERR_UNKNOWN;
+    (void)receiveAt(200U, clientHello(0xAAU)); // [手順] - 時計を読み取れない状態で、ClientHello を受信する。
+    clock_result = CPLAT_OK;
+    peers[0].member_id = 77U;
+    (void)receiveAt(300U, clientHello(0xAAU)); // [手順] - 名簿にないメンバー 77 から、ClientHello を受信する。
+
+    // Assert
+    EXPECT_EQ(0, activeSlots()); // [確認_異常系] - 使用中の仮の枠が 0 個であること。
+    // [確認_異常系] - 記録が 1 回の受信につき 1 件で、順に、形式の不正、資源の不足、相手の不一致であること。
+    EXPECT_EQ((std::vector<int>{POTR_TRACE_DISCARD_MALFORMED, POTR_TRACE_DISCARD_RESOURCE,
+                                POTR_TRACE_DISCARD_SOURCE_MISMATCH}),
+              recorded);
+}
+// [サブ手順参照 名前=certificateGroupTest.TearDown]
+
+// 開始側が、自局に進行中の鍵の確立がないときに届いた HANDSHAKE を、鍵を確立した後の複製を含めて、採用していないセッションからの入力として 1 件ずつ記録することの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST_F(certificateGroupTest, client_records_flight_without_attempt)
+{
+    // Arrange
+    // [サブ手順参照 名前=certificateGroupTest.SetUp]
+    UseClient();      // [サブ手順参照 名前=certificateGroupTest.UseClient]
+    CollectRecords(); // [サブ手順参照 名前=certificateGroupTest.CollectRecords]
+
+    // Pre-Assert
+
+    // Act
+    (void)receiveAt(100U, finalFlight()); // [手順] - 試行を始めていない相手から、HANDSHAKE を受信する。
+    EstablishPeer(0xAAU);                 // [サブ手順参照 名前=certificateGroupTest.EstablishPeer]
+    (void)receiveAt(200U, finalFlight(),
+                    1); // [手順] - 鍵を確立した後に、相手の最後の flight の複製を、経路 1 で受信する。
+
+    // Assert
+    // [確認_異常系] - 記録が 1 回の受信につき 1 件で、どちらも、採用していないセッションであること。
+    EXPECT_EQ((std::vector<int>{POTR_TRACE_DISCARD_SESSION, POTR_TRACE_DISCARD_SESSION}), recorded);
+}
+// [サブ手順参照 名前=certificateGroupTest.TearDown]
+
+// 開始側でない局が、確立済みの相手の最後の flight は応答に使った入力として、使わずに捨てた HANDSHAKE は理由とともに、1 件ずつ記録することの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST_F(certificateGroupTest, server_records_result_of_last_flight)
+{
+    // Arrange
+    // [サブ手順参照 名前=certificateGroupTest.SetUp]
+    UseServer();      // [サブ手順参照 名前=certificateGroupTest.UseServer]
+    CollectRecords(); // [サブ手順参照 名前=certificateGroupTest.CollectRecords]
+
+    // Pre-Assert
+
+    // Act
+    (void)receiveAt(100U, finalFlight()); // [手順] - 未確立の相手から、ClientHello でない HANDSHAKE を受信する。
+    EstablishPeer(0xAAU);                 // [サブ手順参照 名前=certificateGroupTest.EstablishPeer]
+    (void)receiveAt(200U, clientHello(0xAAU), 1); // [手順] - 確立に使った ClientHello の複製を、経路 1 で受信する。
+    const size_t sent_before_flight = sent_paths.size();
+    (void)receiveAt(300U, finalFlight()); // [手順] - 確立済みの相手から、最後の flight を受信する。
+    const size_t sent_after_flight = sent_paths.size();
+    auth_state = POTR_INTERNAL_AUTH_STATE_FAILED;
+    (void)receiveAt(400U, finalFlight()); // [手順] - 送り直しに使う認証セッションが失敗する HANDSHAKE を受信する。
+    (void)receiveAt(
+        500U, finalFlight()); // [手順] - 送り直しに使う認証セッションが残っていない状態で、最後の flight を受信する。
+
+    // Assert
+    EXPECT_EQ(0U, sent_before_flight); // [確認_異常系] - 使わずに捨てた HANDSHAKE には、応答を送らないこと。
+    EXPECT_GT(sent_after_flight, 0U);  // [確認_正常系] - 確立済みの相手の最後の flight には、応答を送り直すこと。
+    // [確認_異常系] - 応答の数が、その後の 2 回の受信で増えないこと。
+    EXPECT_EQ(sent_after_flight, sent_paths.size());
+    // [確認_異常系] - 記録が 1 回の受信につき 1 件で、順に、採用していないセッション、採用していないセッション、受け入れ、認証の失敗、採用していないセッションであること。
+    EXPECT_EQ((std::vector<int>{POTR_TRACE_DISCARD_SESSION, POTR_TRACE_DISCARD_SESSION, POTR_TRACE_RESULT_OK,
+                                POTR_TRACE_DISCARD_AUTHENTICATION, POTR_TRACE_DISCARD_SESSION}),
+              recorded);
+}
+// [サブ手順参照 名前=certificateGroupTest.TearDown]
+
+// 開始側でない局が、処理中の試行の複製は応答に使った入力として、認証に失敗した HANDSHAKE と、その後の待ち時間に届いた HANDSHAKE は破棄として、1 件ずつ記録することの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST_F(certificateGroupTest, server_records_authentication_failure_and_retry_wait)
+{
+    // Arrange
+    // [サブ手順参照 名前=certificateGroupTest.SetUp]
+    UseServer();      // [サブ手順参照 名前=certificateGroupTest.UseServer]
+    CollectRecords(); // [サブ手順参照 名前=certificateGroupTest.CollectRecords]
+
+    // Pre-Assert
+
+    // Act
+    (void)receiveAt(100U, clientHello(0xAAU));    // [手順] - ClientHello を受信し、試行を始めさせる。
+    (void)receiveAt(150U, clientHello(0xAAU), 1); // [手順] - 同じ試行の ClientHello の複製を、経路 1 で受信する。
+    auth_state = POTR_INTERNAL_AUTH_STATE_FAILED;
+    (void)receiveAt(200U, finalFlight()); // [手順] - 認証に失敗する HANDSHAKE を受信する。
+    auth_state = POTR_INTERNAL_AUTH_STATE_IN_PROGRESS;
+    // [手順] - 試行の開始から再試行の間隔 (1 秒) が過ぎる直前の 1099 [ms] に、新しい ClientHello を受信する。
+    (void)receiveAt(1099U, clientHello(0xBBU));
+    (void)receiveAt(1100U,
+                    clientHello(0xBBU)); // [手順] - 再試行の間隔が過ぎた 1100 [ms] に、新しい ClientHello を受信する。
+
+    // Assert
+    // [確認_異常系] - 記録が 1 回の受信につき 1 件で、順に、受け入れ、受け入れ、認証の失敗、受け入れの拒否、受け入れであること。
+    EXPECT_EQ((std::vector<int>{POTR_TRACE_RESULT_OK, POTR_TRACE_RESULT_OK, POTR_TRACE_DISCARD_AUTHENTICATION,
+                                POTR_TRACE_DISCARD_REFUSED, POTR_TRACE_RESULT_OK}),
+              recorded);
+}
+// [サブ手順参照 名前=certificateGroupTest.TearDown]
+
+// GROUP で、認証セッションを作れずに捨てた ClientHello を、資源の不足として 1 件だけ記録することの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST_F(certificateGroupTest, server_records_session_shortage)
+{
+    // Arrange
+    // [サブ手順参照 名前=certificateGroupTest.SetUp]
+    UseServer();      // [サブ手順参照 名前=certificateGroupTest.UseServer]
+    CollectRecords(); // [サブ手順参照 名前=certificateGroupTest.CollectRecords]
+    // [状態] - potr_internal_auth_session_create() から POTR_ERR_OUT_OF_MEMORY を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _)).WillByDefault(Return(POTR_ERR_OUT_OF_MEMORY));
+
+    // Pre-Assert
+
+    // Act
+    (void)receiveAt(100U, clientHello(0xAAU)); // [手順] - 相手から ClientHello を受信する。
+
+    // Assert
+    // [確認_異常系] - 記録が 1 件だけで、資源の不足であること。
+    EXPECT_EQ((std::vector<int>{POTR_TRACE_DISCARD_RESOURCE}), recorded);
+}
+// [サブ手順参照 名前=certificateGroupTest.TearDown]
+
+// 範囲の端局のハンドシェイクが完了した時点で、上限の超過以外の理由でピアを作れなければ、資源の不足として 1 件だけ記録し、仮の枠を空けることの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST_F(certificateGroupTest, server_records_peer_shortage_at_completion)
+{
+    // Arrange
+    // [サブ手順参照 名前=certificateGroupTest.SetUp]
+    UseServer();             // [サブ手順参照 名前=certificateGroupTest.UseServer]
+    CollectRecords();        // [サブ手順参照 名前=certificateGroupTest.CollectRecords]
+    members[0].is_range = 1; // [状態] - 相手のメンバー 1 を、範囲のメンバーにする。
+    // [状態] - potr_internal_peer_create_group_range() から、上限の超過でないことを設定して nullptr を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_peer_create_group_range(_, _, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<4>(0), Return(nullptr)));
+
+    // Pre-Assert
+
+    // Act
+    (void)receiveAt(100U, clientHello(0xAAU)); // [手順] - ClientHello を受信し、試行を始めさせる。
+    auth_state = POTR_INTERNAL_AUTH_STATE_ESTABLISHED;
+    (void)receiveAt(200U, finalFlight()); // [手順] - 最後の flight を受信し、ハンドシェイクを完了させる。
+
+    // Assert
+    EXPECT_EQ(0, activeSlots()); // [確認_異常系] - 使用中の仮の枠が 0 個であること。
+    // [確認_異常系] - 記録が 1 回の受信につき 1 件で、順に、受け入れ、資源の不足であること。
+    EXPECT_EQ((std::vector<int>{POTR_TRACE_RESULT_OK, POTR_TRACE_DISCARD_RESOURCE}), recorded);
+}
+// [サブ手順参照 名前=certificateGroupTest.TearDown]
+
+// ハンドシェイクが完了した時点で、固定のメンバーのピアが見つからなければ、相手の不一致として 1 件だけ記録し、仮の枠を空けることの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST_F(certificateGroupTest, server_records_missing_fixed_peer_at_completion)
+{
+    // Arrange
+    // [サブ手順参照 名前=certificateGroupTest.SetUp]
+    UseServer();      // [サブ手順参照 名前=certificateGroupTest.UseServer]
+    CollectRecords(); // [サブ手順参照 名前=certificateGroupTest.CollectRecords]
+    // [状態] - potr_internal_peer_find_group_fixed() から nullptr を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_peer_find_group_fixed(_, _)).WillByDefault(Return(nullptr));
+
+    // Pre-Assert
+
+    // Act
+    (void)receiveAt(100U, clientHello(0xAAU)); // [手順] - ClientHello を受信し、試行を始めさせる。
+    auth_state = POTR_INTERNAL_AUTH_STATE_ESTABLISHED;
+    (void)receiveAt(200U, finalFlight()); // [手順] - 最後の flight を受信し、ハンドシェイクを完了させる。
+
+    // Assert
+    EXPECT_EQ(0, activeSlots()); // [確認_異常系] - 使用中の仮の枠が 0 個であること。
+    // [確認_異常系] - 記録が 1 回の受信につき 1 件で、順に、受け入れ、相手の不一致であること。
+    EXPECT_EQ((std::vector<int>{POTR_TRACE_RESULT_OK, POTR_TRACE_DISCARD_SOURCE_MISMATCH}), recorded);
+}
+// [サブ手順参照 名前=certificateGroupTest.TearDown]
+
+// ハンドシェイクが完了した時点で、相手の新しいセッションを採用済みなら、採用していないセッションからの入力として記録し、確立済みの鍵を替えないことの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST_F(certificateGroupTest, server_records_older_session_at_completion)
+{
+    // Arrange
+    // [サブ手順参照 名前=certificateGroupTest.SetUp]
+    const uint32_t older_session = kPeerSessionId - 1U;
+    UseServer();          // [サブ手順参照 名前=certificateGroupTest.UseServer]
+    EstablishPeer(0xAAU); // [サブ手順参照 名前=certificateGroupTest.EstablishPeer]
+    CollectRecords();     // [サブ手順参照 名前=certificateGroupTest.CollectRecords]
+
+    // Pre-Assert
+
+    // Act
+    (void)receiveAt(100U, clientHello(0xCCU), 0,
+                    older_session); // [手順] - 古いセッションから、ClientHello を受信する。
+    auth_state = POTR_INTERNAL_AUTH_STATE_ESTABLISHED;
+    (void)receiveAt(200U, finalFlight(), 0, older_session); // [手順] - 古いセッションのハンドシェイクを完了させる。
+
+    // Assert
+    EXPECT_EQ(0x11, peers[0].certificate.receive_key[0]); // [確認_異常系] - 確立済みの受信の鍵が変わらないこと。
+    // [確認_異常系] - 記録が 1 回の受信につき 1 件で、順に、受け入れ、採用していないセッションであること。
+    EXPECT_EQ((std::vector<int>{POTR_TRACE_RESULT_OK, POTR_TRACE_DISCARD_SESSION}), recorded);
+}
+// [サブ手順参照 名前=certificateGroupTest.TearDown]
+
+// GROUP では使わない鍵のパケットを、受け取らない種別として 1 件だけ記録し、鍵を受け取らないことの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST_F(certificateGroupTest, group_key_packet_is_recorded_as_malformed)
+{
+    // Arrange
+    // [サブ手順参照 名前=certificateGroupTest.SetUp]
+    const uint8_t payload[POTR_CRYPTO_KEY_SIZE + POTR_CRYPTO_TAG_SIZE] = {};
+    const uint8_t wire_header[POTR_PACKET_HEADER_SIZE] = {};
+    cplat_ipv4_endpoint sender = {};
+    potr_packet packet = {};
+    UseServer();          // [サブ手順参照 名前=certificateGroupTest.UseServer]
+    EstablishPeer(0xAAU); // [サブ手順参照 名前=certificateGroupTest.EstablishPeer]
+    CollectRecords();     // [サブ手順参照 名前=certificateGroupTest.CollectRecords]
+    packet.service_id = 42;
+    packet.member_id = peers[0].member_id;
+    packet.session_id = kPeerSessionId;
+    packet.session_tv_sec = 2000;
+    packet.flags = POTR_FLAG_KEY | POTR_FLAG_ENCRYPTED;
+    packet.payload = payload;
+    packet.payload_size = static_cast<uint16_t>(sizeof(payload));
+    // [状態] - 鍵を確立済みの相手からの、鍵のパケットを用意する。
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 鍵のパケットを受信する。
+    const int actual_ret = potr_internal_certificate_receive(ctx, &packet, wire_header, &sender, 0);
+
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret);     // [確認_異常系] - パケットを処理して POTR_OK を返すこと。
+    EXPECT_EQ(0, ctx->group_key_known); // [確認_異常系] - グループ鍵を受け取らないこと。
+    // [確認_異常系] - 記録が 1 件だけで、受け取らない種別であること。
+    EXPECT_EQ((std::vector<int>{POTR_TRACE_DISCARD_MALFORMED}), recorded);
 }
 // [サブ手順参照 名前=certificateGroupTest.TearDown]

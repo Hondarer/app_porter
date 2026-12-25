@@ -700,6 +700,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
         char peer_addr_str[CPLAT_IPV4_ADDR_TEXT_SIZE];
         cplat_error detail;
         tcp_session_cmp session_result;
+        potr_packet pkt; /* 先読みした最初のパケット */
         unsigned char ready = 0U;
         int wait_rc;
         int accept_rc;
@@ -830,7 +831,6 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
 
         /* ── セッション判定: 最初の 1 パケットを先読みして session_id を取得する ── */
         {
-            potr_packet pkt;
             size_t pkt_len = 0;
             int first_discard = (int)POTR_TRACE_RESULT_OK;
             int r;
@@ -921,6 +921,8 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
 
             if (cplat_monotonic_time_now(&connected_time) != CPLAT_OK)
             {
+                potr_internal_trace_point_recv(ctx, path_idx, ctx->tcp_first_pkt_buf[path_idx], pkt_len, &pkt, NULL,
+                                               (int)POTR_TRACE_DISCARD_RESOURCE);
                 cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
                 potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
                 cplat_local_lock_unlock(ctx->tcp_recv_mutex);
@@ -931,16 +933,21 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
 
             /*
              * 最初のフレームは、採用した場合は受信スレッドが処理する時点で記録する。
-             * ここでは、接続を公開せずに破棄する場合だけ、理由とともに記録する。
+             * このスレッドは、受信スレッドへ渡せずに破棄する場合だけ、理由とともに記録する。
              */
             if (pkt.service_id != ctx->service.service_id)
             {
                 first_discard = (int)POTR_TRACE_DISCARD_SERVICE_MISMATCH;
             }
-            else if (thread_recv_authenticate_packet(ctx, &pkt, ctx->tcp_first_pkt_buf[path_idx], "tcp_accept",
-                                                     path_idx) != POTR_OK)
+            else
             {
-                first_discard = (int)POTR_TRACE_DISCARD_AUTHENTICATION;
+                int auth_result = thread_recv_authenticate_packet(ctx, &pkt, ctx->tcp_first_pkt_buf[path_idx],
+                                                                  "tcp_accept", path_idx);
+
+                if (auth_result != POTR_OK)
+                {
+                    first_discard = thread_recv_authentication_discard_reason(&pkt, auth_result);
+                }
             }
 
             if (first_discard != (int)POTR_TRACE_RESULT_OK)
@@ -1025,6 +1032,8 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
 
             if (publish_tcp_conn(ctx, path_idx, conn, watch, &generation) != POTR_OK)
             {
+                potr_internal_trace_point_recv(ctx, path_idx, ctx->tcp_first_pkt_buf[path_idx], pkt_len, &pkt, NULL,
+                                               (int)POTR_TRACE_DISCARD_RESOURCE);
                 cplat_local_lock_unlock(ctx->tcp_recv_mutex);
                 cplat_local_lock_unlock(ctx->session_establish_mutex);
                 close_unpublished_tcp_conn(conn, watch);
@@ -1058,6 +1067,14 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
             if (active_count == 0)
             {
                 reset_all_paths_disconnected(ctx);
+            }
+
+            /* 受信スレッドは、開始していないか、終了を待ち終えている。処理しなかった場合だけ、ここで記録する。 */
+            if (ctx->tcp_first_pkt_len[path_idx] > 0)
+            {
+                potr_internal_trace_point_recv(ctx, path_idx, ctx->tcp_first_pkt_buf[path_idx],
+                                               ctx->tcp_first_pkt_len[path_idx], &pkt, NULL,
+                                               (int)POTR_TRACE_DISCARD_RESOURCE);
             }
 
             ctx->tcp_first_pkt_len[path_idx] = 0; /* 先読みバッファーを無効化 */

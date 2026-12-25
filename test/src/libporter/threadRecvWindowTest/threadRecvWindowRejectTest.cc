@@ -456,25 +456,23 @@ TEST_F(threadRecvWindowRejectTest, n1_reject_returns_path_state_change)
 }
 // [サブ手順参照 名前=threadRecvWindowRejectTest.TearDown]
 
-// 旧セッションと未確立セッションで、同じ戻り値でも記録する結果が異なることの確認
-// [サブ手順参照 名前=threadRecvWindowRejectTest.SetUp]
-TEST_F(threadRecvWindowRejectTest, stale_and_unknown_reject_have_distinct_results)
+// 旧セッションからの REJECT と、セッションが分からない相手からの REJECT を、採用していないセッションからの入力として 1 件ずつ記録することの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST_F(threadRecvWindowRejectTest, stale_and_unknown_reject_are_recorded_as_session)
 {
     // Arrange
+    // [サブ手順参照 名前=threadRecvWindowRejectTest.SetUp]
     ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
     const potr_packet reject_pkt = makeRejectPacket(100U, 41U, 1000, 500);
     // [状態] - 開始時刻が一致し、ID が 1 小さい REJECT を用意する。
 
     // Pre-Assert
-    InSequence order;
-    // [Pre-Assert確認_異常系] - potr_internal_trace_point_record_recv() が &ctx、0、reject_wire、sizeof(reject_wire)、&reject_pkt、&sender、POTR_TRACE_DISCARD_SESSION を指定して 1 回呼び出されること。
+    // [Pre-Assert確認_異常系] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+    // [Pre-Assert確認_異常系] - potr_internal_trace_point_record_recv() が &ctx、0、reject_wire、sizeof(reject_wire)、&reject_pkt、&sender、POTR_TRACE_DISCARD_SESSION を指定して 2 回呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, reject_wire, sizeof(reject_wire),
                                                                    &reject_pkt, &sender, POTR_TRACE_DISCARD_SESSION))
-        .Times(1);
-    // [Pre-Assert確認_正常系] - potr_internal_trace_point_record_recv() が &ctx、0、reject_wire、sizeof(reject_wire)、&reject_pkt、&sender、POTR_TRACE_RESULT_OK を指定して 1 回呼び出されること。
-    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, reject_wire, sizeof(reject_wire),
-                                                                   &reject_pkt, &sender, POTR_TRACE_RESULT_OK))
-        .Times(1);
+        .Times(2);
 
     // Act
     // [手順] - 既知の相手から旧 REJECT を受信する。
@@ -492,16 +490,17 @@ TEST_F(threadRecvWindowRejectTest, stale_and_unknown_reject_have_distinct_result
     const int unknown = thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender, reject_wire, sizeof(reject_wire));
 
     // Assert_2
-    EXPECT_EQ(0, unknown); // [確認_正常系] - 未確立時の thread_recv_window_on_reject() の戻り値が 0 であること。
-    EXPECT_EQ(0, ctx.peer_session_known); // [確認_正常系] - ctx.peer_session_known が 0 であること。
+    EXPECT_EQ(0, unknown); // [確認_異常系] - 未確立時の thread_recv_window_on_reject() の戻り値が 0 であること。
+    EXPECT_EQ(0, ctx.peer_session_known); // [確認_異常系] - ctx.peer_session_known が 0 であること。
 }
 // [サブ手順参照 名前=threadRecvWindowRejectTest.TearDown]
 
-// RAW の REJECT では割り込み PING の起床要求を返さないことの確認
-// [サブ手順参照 名前=threadRecvWindowRejectTest.SetUp]
+// RAW の REJECT を、受け取らない種別として 1 件ずつ記録し、割り込み PING の起床要求を返さないことの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
 TEST_F(threadRecvWindowRejectTest, raw_reject_does_not_return_path_state_change)
 {
     // Arrange
+    // [サブ手順参照 名前=threadRecvWindowRejectTest.SetUp]
     ctx.service.type = POTR_TYPE_UNICAST_RAW;
     const potr_packet reject_pkt = makeRejectPacket(100U, 42U, 1000, 500);
     const potr_packet stale_pkt = makeRejectPacket(100U, 41U, 1000, 500);
@@ -511,13 +510,13 @@ TEST_F(threadRecvWindowRejectTest, raw_reject_does_not_return_path_state_change)
 
     // Pre-Assert
     InSequence order;
-    // [Pre-Assert確認_正常系] - potr_internal_trace_point_record_recv() が &ctx、0、reject_wire、sizeof(reject_wire)、&reject_pkt、&sender、POTR_TRACE_RESULT_OK を指定して 1 回呼び出されること。
+    // [Pre-Assert確認_正常系] - potr_internal_trace_point_record_recv() が &ctx、0、reject_wire、sizeof(reject_wire)、&reject_pkt、&sender、POTR_TRACE_DISCARD_MALFORMED を指定して 1 回呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, reject_wire, sizeof(reject_wire),
-                                                                   &reject_pkt, &sender, POTR_TRACE_RESULT_OK))
+                                                                   &reject_pkt, &sender, POTR_TRACE_DISCARD_MALFORMED))
         .Times(1);
-    // [Pre-Assert確認_正常系] - potr_internal_trace_point_record_recv() が &ctx、0、reject_wire、sizeof(reject_wire)、&stale_pkt、&sender、POTR_TRACE_RESULT_OK を指定して 1 回呼び出されること。
+    // [Pre-Assert確認_正常系] - potr_internal_trace_point_record_recv() が &ctx、0、reject_wire、sizeof(reject_wire)、&stale_pkt、&sender、POTR_TRACE_DISCARD_MALFORMED を指定して 1 回呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, reject_wire, sizeof(reject_wire),
-                                                                   &stale_pkt, &sender, POTR_TRACE_RESULT_OK))
+                                                                   &stale_pkt, &sender, POTR_TRACE_DISCARD_MALFORMED))
         .Times(1);
 
     // Act

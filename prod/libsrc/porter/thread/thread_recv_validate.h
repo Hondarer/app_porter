@@ -14,7 +14,9 @@
 #ifndef THREAD_RECV_VALIDATE_PRIVATE_H
 #define THREAD_RECV_VALIDATE_PRIVATE_H
 
+#include <porter/porter_result.h>
 #include <porter/potr_context.h>
+#include <porter/trace/trace_point.h>
 #include <cplat/net/endpoint.h>
 
 /**
@@ -35,6 +37,31 @@
  */
 int thread_recv_authenticate_packet(potr_context *ctx, potr_packet *pkt, const uint8_t *wire_hdr,
                                     const char *log_prefix, int path_idx);
+
+/**
+ *  @brief          認証と開封に失敗したパケットの、通信記録に残す理由を返します。
+ *  @param[in]      pkt     認証と開封に失敗したパケット。NULL は許可しません。
+ *  @param[in]      result  認証と開封の処理の戻り値。POTR_OK 以外を指定します。
+ *  @return         メモリ不足 (POTR_ERR_OUT_OF_MEMORY) の場合は POTR_TRACE_DISCARD_RESOURCE、
+ *                  KEY の場合は POTR_TRACE_DISCARD_MALFORMED、それ以外は POTR_TRACE_DISCARD_AUTHENTICATION。
+ *                  失敗モードのない純関数のため共通結果コードの適用対象外。
+ *  @note           UDP の KEY は、証明書の処理 (potr_internal_certificate_receive()) が記録します。
+ *                  この関数に渡る KEY は、KEY を使わない TCP で受けたものです。
+ */
+static inline int thread_recv_authentication_discard_reason(const potr_packet *pkt, int result)
+{
+    if (result == POTR_ERR_OUT_OF_MEMORY)
+    {
+        return (int)POTR_TRACE_DISCARD_RESOURCE;
+    }
+
+    if (pkt->flags == (POTR_FLAG_KEY | POTR_FLAG_ENCRYPTED))
+    {
+        return (int)POTR_TRACE_DISCARD_MALFORMED;
+    }
+
+    return (int)POTR_TRACE_DISCARD_AUTHENTICATION;
+}
 
 /**
  *  @brief          認証済みパケットをリプレイ窓で検査します。

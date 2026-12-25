@@ -308,7 +308,101 @@ TEST_F(potrRecvThreadTcpDataTest, flow_control_of_other_role_is_recorded_as_malf
 }
 // [サブ手順参照 名前=potrRecvThreadTcpDataTest.TearDown]
 
-// TCP で受けたパケットを、種別によらず 1 件だけ記録し、セッションを採用しない DATA と FIN は、採用していないセッションからの入力として記録することの確認
+// TCP で受けたパケットの認証と開封の失敗を、メモリの不足は資源の不足、TCP では使わない鍵のパケットは受け取らない種別、それ以外は認証の失敗として、1 件だけ記録し、先読みしたパケットを処理済みにすることの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST_F(potrRecvThreadTcpDataTest, authentication_failure_is_recorded_by_cause)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrRecvThreadTcpDataTest.SetUp]
+    struct Case
+    {
+        potr_auth auth;
+        int auth_result; // 認証の処理の戻り値
+        int expected_result;
+        uint16_t flags;
+        uint16_t padding; // 構造体の末尾を 4 バイト境界にそろえるためのパディング
+    };
+    const uint16_t key = POTR_FLAG_KEY | POTR_FLAG_ENCRYPTED;
+    // [状態] - 証明書方式の PING でメモリが不足した場合と認証に失敗した場合、鍵のパケットと HANDSHAKE、事前共有鍵方式の鍵のパケットと HANDSHAKE の 6 条件を用意する。
+    const Case cases[] = {
+        {POTR_AUTH_CERT, POTR_ERR_OUT_OF_MEMORY, POTR_TRACE_DISCARD_RESOURCE, POTR_FLAG_PING, 0U},
+        {POTR_AUTH_CERT, POTR_ERR_PROTOCOL, POTR_TRACE_DISCARD_AUTHENTICATION, POTR_FLAG_PING, 0U},
+        {POTR_AUTH_CERT, POTR_ERR_PROTOCOL, POTR_TRACE_DISCARD_MALFORMED, key, 0U},
+        {POTR_AUTH_CERT, POTR_ERR_PROTOCOL, POTR_TRACE_DISCARD_AUTHENTICATION, POTR_FLAG_HANDSHAKE, 0U},
+        {POTR_AUTH_PSK, POTR_ERR_PROTOCOL, POTR_TRACE_DISCARD_MALFORMED, key, 0U},
+        {POTR_AUTH_PSK, POTR_ERR_PROTOCOL, POTR_TRACE_DISCARD_AUTHENTICATION, POTR_FLAG_HANDSHAKE, 0U},
+    };
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx); // [状態] - 通信記録を有効にする。
+    for (const auto &item : cases)
+    {
+        SCOPED_TRACE(Message() << "auth " << item.auth << ", auth_result " << item.auth_result << ", flags "
+                               << item.flags);
+        potr_packet pkt = {};
+        pkt.flags = item.flags;
+        ctx.service.auth = item.auth;
+        ctx.tcp_first_pkt_len[0] = first_pkt_buf.size();
+        // [状態] - thread_recv_authenticate_packet() から、条件ごとの auth_result を返すように既定動作を設定する。
+        ON_CALL(mock_porter, thread_recv_authenticate_packet(&ctx, _, _, _, 0)).WillByDefault(Return(item.auth_result));
+
+        // Pre-Assert
+        // [Pre-Assert確認_異常系 回数=6] - 先読みしたパケットを 1 回解析すること。
+        // [Pre-Assert手順] - 条件ごとの種別のパケットを返す。
+        EXPECT_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
+            .WillOnce(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
+        // [Pre-Assert確認_異常系 回数=6] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
+        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+        // [Pre-Assert確認_異常系 回数=6] - potr_internal_trace_point_record_recv() が、条件ごとの expected_result を指定して 1 回だけ呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, _, _, _, _, item.expected_result))
+            .Times(1);
+
+        // Act
+        // [手順] - 受信処理を準備する。
+        // [状態確認] - potr_internal_tcp_recv_thread_start() の戻り値が POTR_OK であること。(確認 6 回)
+        ASSERT_EQ(POTR_OK, potr_internal_tcp_recv_thread_start(&ctx, 0));
+        entry(entry_arg); // [手順] - 受信ループを同じスレッドで同期実行する。
+
+        // Assert
+        EXPECT_EQ(0U, ctx.tcp_first_pkt_len[0]); // [確認_異常系 回数=6] - 先読みしたパケットが処理済みであること。
+        Mock::VerifyAndClearExpectations(&mock_porter);
+    }
+}
+// [サブ手順参照 名前=potrRecvThreadTcpDataTest.TearDown]
+
+// 先読みしたパケットを処理する前に受信を止められた場合に、処理と記録をせず、接続スレッドが未処理と見分けられるように先読みの長さを残すことの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST_F(potrRecvThreadTcpDataTest, first_packet_is_left_when_stopped_before_handling)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrRecvThreadTcpDataTest.SetUp]
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx); // [状態] - 通信記録を有効にする。
+    // [状態] - ctx.tcp_recv_mutex を指定した cplat_local_lock_lock() が、受信の実行フラグを 0 にしてから、実際のロックを取得するように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(ctx.tcp_recv_mutex, _))
+        .WillByDefault(
+            [this](cplat_local_lock *lock, cplat_timespan timeout)
+            {
+                cplat_atomic_store_i32(&ctx.running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
+                return delegate_real_cplat_local_lock_lock(lock, timeout);
+            });
+
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - potr_internal_packet_parse() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, potr_internal_packet_parse(_, _, _)).Times(0);
+    // [Pre-Assert確認_異常系] - potr_internal_trace_point_record_recv() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+
+    // Act
+    // [手順] - 受信処理を準備する。
+    // [状態確認] - potr_internal_tcp_recv_thread_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_tcp_recv_thread_start(&ctx, 0));
+    entry(entry_arg); // [手順] - 受信ループを同じスレッドで同期実行する。
+
+    // Assert
+    // [確認_異常系] - 先読みしたパケットの長さが、96 [byte] のヘッダーの長さのまま残ること。
+    EXPECT_EQ(static_cast<size_t>(POTR_PACKET_HEADER_SIZE), ctx.tcp_first_pkt_len[0]);
+}
+// [サブ手順参照 名前=potrRecvThreadTcpDataTest.TearDown]
+
+// TCP で受けたパケットを、種別によらず 1 件だけ記録し、セッションを採用しない DATA と FIN、TCP では受け取らない種別を、破棄した理由とともに記録することの確認
 // potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
 TEST_F(potrRecvThreadTcpDataTest, each_packet_is_recorded_once_with_session_result)
 {
@@ -325,15 +419,17 @@ TEST_F(potrRecvThreadTcpDataTest, each_packet_is_recorded_once_with_session_resu
     };
     const int ok = static_cast<int>(POTR_TRACE_RESULT_OK);
     const int session = static_cast<int>(POTR_TRACE_DISCARD_SESSION);
+    const int malformed = static_cast<int>(POTR_TRACE_DISCARD_MALFORMED);
     const Case cases[] = {
-        {POTR_FLAG_DATA, 0U, 1, ok, 1, 0},   {POTR_FLAG_DATA, 0U, 0, session, 0, 0},
-        {POTR_FLAG_FIN, 0U, 1, ok, 0, 1},    {POTR_FLAG_FIN, 0U, 0, session, 0, 0},
-        {POTR_FLAG_PING, 0U, 0, ok, 0, 0},   {POTR_FLAG_FIN_ACK, 0U, 0, ok, 0, 0},
-        {POTR_FLAG_REPORT, 0U, 0, ok, 0, 0},
+        {POTR_FLAG_DATA, 0U, 1, ok, 1, 0},          {POTR_FLAG_DATA, 0U, 0, session, 0, 0},
+        {POTR_FLAG_FIN, 0U, 1, ok, 0, 1},           {POTR_FLAG_FIN, 0U, 0, session, 0, 0},
+        {POTR_FLAG_PING, 0U, 0, ok, 0, 0},          {POTR_FLAG_FIN_ACK, 0U, 0, ok, 0, 0},
+        {POTR_FLAG_NACK, 0U, 0, malformed, 0, 0},   {POTR_FLAG_REJECT, 0U, 0, malformed, 0, 0},
+        {POTR_FLAG_REPORT, 0U, 0, malformed, 0, 0},
     };
     porter_test_owned_lock state_lock(&ctx.tcp_state_mutex); // [状態] - 経路の状態の排他を作る。
     ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
-    // [状態] - 通信記録を有効にし、セッションを採用する DATA と FIN、採用しない DATA と FIN、PING、FIN_ACK、処理を持たない REPORT の 7 条件を用意する。
+    // [状態] - 通信記録を有効にし、セッションを採用する DATA と FIN、採用しない DATA と FIN、PING、FIN_ACK、TCP では受け取らない NACK、REJECT、REPORT の 9 条件を用意する。
     for (const auto &item : cases)
     {
         SCOPED_TRACE(Message() << "flags " << item.flags << ", adopted " << item.adopted);
@@ -345,26 +441,26 @@ TEST_F(potrRecvThreadTcpDataTest, each_packet_is_recorded_once_with_session_resu
         ON_CALL(mock_porter, thread_recv_session_adopt(_, _)).WillByDefault(Return(item.adopted));
 
         // Pre-Assert
-        // [Pre-Assert確認_正常系 回数=7] - 先読みしたパケットを 1 回解析すること。
+        // [Pre-Assert確認_正常系 回数=9] - 先読みしたパケットを 1 回解析すること。
         // [Pre-Assert手順] - 条件ごとの種別のパケットを返す。
         EXPECT_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
             .WillOnce(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
-        // [Pre-Assert確認_正常系 回数=7] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
+        // [Pre-Assert確認_正常系 回数=9] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
         EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
         Sequence push_order;
         Sequence fin_order;
-        // [Pre-Assert確認_正常系 回数=7] - potr_internal_trace_point_record_recv() が、条件ごとの expected_result を指定して 1 回だけ呼び出されること。
+        // [Pre-Assert確認_正常系 回数=9] - potr_internal_trace_point_record_recv() が、条件ごとの expected_result を指定して 1 回だけ呼び出されること。
         EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(
                                      &ctx, 0, _, _, Field(&potr_packet::flags, item.flags), _, item.expected_result))
             .Times(1)
             .InSequence(push_order, fin_order);
-        // [Pre-Assert確認_正常系 回数=7] - 記録の後に、potr_internal_window_recv_push() が expected_pushes 回呼び出されること。
+        // [Pre-Assert確認_正常系 回数=9] - 記録の後に、potr_internal_window_recv_push() が expected_pushes 回呼び出されること。
         // [Pre-Assert手順] - 受信済みの重複であることを示す POTR_ERR_OUT_OF_WINDOW を返す。
         EXPECT_CALL(mock_porter, potr_internal_window_recv_push(&ctx.recv_window, _))
             .Times(item.expected_pushes)
             .InSequence(push_order)
             .WillRepeatedly(Return(POTR_ERR_OUT_OF_WINDOW));
-        // [Pre-Assert確認_正常系 回数=7] - 記録の後に、thread_recv_fin_on_packet() が expected_fin_handling 回呼び出されること。
+        // [Pre-Assert確認_正常系 回数=9] - 記録の後に、thread_recv_fin_on_packet() が expected_fin_handling 回呼び出されること。
         // [Pre-Assert手順] - 残りの DATA を待つことを示す THREAD_RECV_FIN_PENDING を返す。
         EXPECT_CALL(mock_porter, thread_recv_fin_on_packet(_, _, _))
             .Times(item.expected_fin_handling)
@@ -373,7 +469,7 @@ TEST_F(potrRecvThreadTcpDataTest, each_packet_is_recorded_once_with_session_resu
 
         // Act
         // [手順] - 受信処理を準備する。
-        // [状態確認] - potr_internal_tcp_recv_thread_start() の戻り値が POTR_OK であること。(確認 7 回)
+        // [状態確認] - potr_internal_tcp_recv_thread_start() の戻り値が POTR_OK であること。(確認 9 回)
         ASSERT_EQ(POTR_OK, potr_internal_tcp_recv_thread_start(&ctx, 0));
         entry(entry_arg); // [手順] - 受信ループを同じスレッドで同期実行する。
 

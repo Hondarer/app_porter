@@ -312,7 +312,7 @@ potr_internal_peer_context *potr_internal_peer_create(potr_context *ctx, const c
     potr_internal_peer_context *peer = NULL;
 
     /* 最大ピア数の超過を確認する。 */
-    if (ctx->n_peers >= ctx->max_peers)
+    if (potr_internal_peer_table_is_full(ctx))
     {
         char ip_str[CPLAT_IPV4_ADDR_TEXT_SIZE];
 
@@ -497,7 +497,7 @@ potr_internal_peer_context *potr_internal_peer_create_group_fixed(potr_context *
     size_t p;
     potr_internal_peer_context *peer = NULL;
 
-    if (ctx == NULL || member == NULL || ctx->n_peers >= ctx->max_peers)
+    if (ctx == NULL || member == NULL || potr_internal_peer_table_is_full(ctx))
     {
         return NULL;
     }
@@ -568,7 +568,7 @@ potr_internal_peer_context *potr_internal_peer_create_group_range(potr_context *
         return NULL;
     }
 
-    if (ctx->n_peers >= ctx->max_peers)
+    if (potr_internal_peer_table_is_full(ctx))
     {
         char ip_str[CPLAT_IPV4_ADDR_TEXT_SIZE];
 

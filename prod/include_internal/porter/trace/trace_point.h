@@ -47,18 +47,23 @@ extern "C"
     {
         /**
          *  解析できない、または自分の役割では受け取らない形式である
-         *  (ヘッダーの長さの不足、ペイロード長の不整合、形式が不正なフロー制御パケットと受信報告、
-         *  自分の役割では受け取らない状態のフロー制御パケット)。
+         *  (ヘッダーの長さの不足、ペイロード長の不整合、形式が不正なフロー制御パケット、受信報告、HANDSHAKE、
+         *  自分の役割や通信種別では受け取らない種別のパケット、受け取らない状態のフロー制御パケット)。
+         *  受け取らない種別の例は、UDP の片方向の送信者が受けた DATA と PING、KEY を使わない側が受けた KEY である。
          */
         POTR_TRACE_DISCARD_MALFORMED = POTR_TRACE_RESULT_RECV_DISCARD_BASE,
 
         /** サービス ID が自分のサービスと異なる。 */
         POTR_TRACE_DISCARD_SERVICE_MISMATCH = POTR_TRACE_RESULT_RECV_DISCARD_BASE + 1,
 
-        /** 送信元のアドレスまたはポートが、受け入れる条件に合わない。 */
+        /** 送信元のアドレスまたはポートが、受け入れる条件に合わない。または、HANDSHAKE の相手が、鍵を確立している相手と違う。 */
         POTR_TRACE_DISCARD_SOURCE_MISMATCH = POTR_TRACE_RESULT_RECV_DISCARD_BASE + 2,
 
-        /** 認証または開封に失敗した (鍵の未確立、暗号化の有無の不整合、受け付けない種別を含む)。 */
+        /**
+         *  認証または開封に失敗した
+         *  (鍵の未確立、暗号化の有無の不整合、認証の方式が違うサービスに届いた HANDSHAKE、
+         *  TCP の接続を確立した後に届いた HANDSHAKE、鍵の導出と HANDSHAKE の認証の処理の途中でのメモリの不足を含む)。
+         */
         POTR_TRACE_DISCARD_AUTHENTICATION = POTR_TRACE_RESULT_RECV_DISCARD_BASE + 3,
 
         /** リプレイの検査で破棄した (重複、窓の外、古いセッション)。 */
@@ -70,10 +75,14 @@ extern "C"
         /** 受け入れを拒否している相手からの入力である。 */
         POTR_TRACE_DISCARD_REFUSED = POTR_TRACE_RESULT_RECV_DISCARD_BASE + 6,
 
-        /** 新しい端局を受け入れると、同時に区別する相手の数の上限 (max_peers) を超える。 */
+        /** 新しい相手を受け入れると、同時に区別する相手の数の上限 (max_peers) を超える。 */
         POTR_TRACE_DISCARD_PEER_LIMIT = POTR_TRACE_RESULT_RECV_DISCARD_BASE + 7,
 
-        /** 相手の受信状態などの資源を確保できない。 */
+        /**
+         *  資源を確保できない (メモリの不足、相手の受信状態の確保の失敗、時計の読み取りの失敗、
+         *  TCP の接続の登録とスレッドの開始の失敗など)。
+         *  鍵の導出と HANDSHAKE の認証の処理の途中でのメモリの不足は、POTR_TRACE_DISCARD_AUTHENTICATION とする。
+         */
         POTR_TRACE_DISCARD_RESOURCE = POTR_TRACE_RESULT_RECV_DISCARD_BASE + 8,
 
         /** 受け取れる大きさを超えている (両端の max_payload の違い)。 */

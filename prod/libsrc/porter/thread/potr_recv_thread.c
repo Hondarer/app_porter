@@ -100,6 +100,8 @@ static_assert(POTR_SEQNUM_HALF_SPACE == (1UL << 31), "porter: POTR_SEQNUM_HALF_S
 static_assert(RECV_TCP_POLL_INTERVAL_MS > 0U, "porter: RECV_TCP_POLL_INTERVAL_MS must be positive");
 
 static int check_service_replay(potr_context *ctx, const potr_packet *packet, const uint8_t *wire_header);
+static int oneway_sender_accepts(const potr_context *ctx, const potr_packet *pkt);
+static int service_discard_reason(const potr_context *ctx, const potr_packet *pkt, int result);
 static const potr_internal_group_member *group_match_sender(const potr_context *ctx, const potr_packet *pkt,
                                                             const cplat_ipv4_endpoint *sender_addr, int path_idx);
 static int group_is_self_packet(const potr_context *ctx, const potr_packet *pkt);
@@ -386,6 +388,58 @@ static int check_service_replay(potr_context *ctx, const potr_packet *packet, co
 }
 
 /*
+ * 片方向 UDP の送信者が受け取る種別 (受信報告、フロー制御、NACK) で、形式も正しければ 1、それ以外は 0 を返す。
+ * RAW の送信者は、どの種別も受け取らない。
+ */
+static int oneway_sender_accepts(const potr_context *ctx, const potr_packet *pkt)
+{
+    if (is_raw_type(ctx->service.type))
+    {
+        return 0;
+    }
+
+    if (pkt->flags == POTR_FLAG_REPORT)
+    {
+        return receiver_report_is_well_formed(pkt);
+    }
+
+    if (pkt->flags == POTR_FLAG_FLOW_CONTROL)
+    {
+        return thread_recv_accepts_flow_control(ctx->service.type, ctx->role, pkt);
+    }
+
+    return pkt->flags == POTR_FLAG_NACK;
+}
+
+/*
+ * check_service_replay() の結果 result から、破棄したパケットの記録に残す理由を求める。
+ * 片方向 UDP の送信者は、種別と形式の検査、受信者の登録、リプレイの検査を続けて行うため、結果で区別する。
+ */
+static int service_discard_reason(const potr_context *ctx, const potr_packet *pkt, int result)
+{
+    if (is_oneway_udp_sender(ctx->service.type, ctx->role))
+    {
+        if (result == POTR_ERR_FULL)
+        {
+            return (int)POTR_TRACE_DISCARD_PEER_LIMIT;
+        }
+
+        /* メモリの確保と時計の読み取りの失敗である。 */
+        if (result == POTR_ERR_OUT_OF_MEMORY || result == POTR_ERR_IO)
+        {
+            return (int)POTR_TRACE_DISCARD_RESOURCE;
+        }
+
+        if (!oneway_sender_accepts(ctx, pkt))
+        {
+            return (int)POTR_TRACE_DISCARD_MALFORMED;
+        }
+    }
+
+    return (int)POTR_TRACE_DISCARD_REPLAY;
+}
+
+/*
  * ヘッダーのメンバー ID が名簿にあり、送信元がその経路のアドレスまたは範囲に一致するメンバーを返す。
  * 一致しなければ NULL を返す。
  */
@@ -661,7 +715,7 @@ static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8
     if (ret != POTR_OK)
     {
         potr_internal_trace_point_recv(ctx, path_idx, wire_hdr, wire_size, pkt, sender_addr,
-                                       (int)POTR_TRACE_DISCARD_AUTHENTICATION);
+                                       thread_recv_authentication_discard_reason(pkt, ret));
 
         if (auth_failed != 0)
         {
@@ -914,9 +968,8 @@ static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8
      */
     (void)potr_internal_payload_limit_observe(&peer->payload_limit, &peer->replay_window, pkt, wire_hdr);
 
-    /* GROUP はフロー制御パケットを使わない。以降の処理でも、状態によらず反映しない。 */
-    if ((pkt->flags & POTR_FLAG_FLOW_CONTROL) != 0U &&
-        !thread_recv_accepts_flow_control(ctx->service.type, ctx->role, pkt))
+    /* GROUP が受け取る種別は、FIN、PING、DATA である。ほかの種別 (NACK、フロー制御など) は、以降の処理でも使わない。 */
+    if ((pkt->flags & (POTR_FLAG_FIN | POTR_FLAG_PING | POTR_FLAG_DATA)) == 0U)
     {
         trace_result = (int)POTR_TRACE_DISCARD_MALFORMED;
     }
@@ -974,6 +1027,8 @@ static void group_handle_handshake(potr_context *ctx, potr_packet *pkt, const ui
 
     if (cplat_monotonic_time_now(&now) != CPLAT_OK)
     {
+        potr_internal_trace_point_recv(ctx, path_idx, wire_hdr, wire_size, pkt, sender_addr,
+                                       (int)POTR_TRACE_DISCARD_RESOURCE);
         cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
         potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_IO);
         return;
@@ -1146,14 +1201,17 @@ static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t 
 {
     potr_internal_peer_context *peer = NULL;
     int is_new_peer = 0;
+    int discard_reason = (int)POTR_TRACE_DISCARD_SESSION;
+    int auth_result;
     thread_recv_slot peer_slot;
 
     cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
 
-    if (thread_recv_authenticate_packet(ctx, pkt, wire_hdr, "recv", -1) != POTR_OK)
+    auth_result = thread_recv_authenticate_packet(ctx, pkt, wire_hdr, "recv", -1);
+    if (auth_result != POTR_OK)
     {
         potr_internal_trace_point_recv(ctx, path_idx, wire_hdr, wire_size, pkt, sender_addr,
-                                       (int)POTR_TRACE_DISCARD_AUTHENTICATION);
+                                       thread_recv_authentication_discard_reason(pkt, auth_result));
 
         if (potr_internal_auth_failure_is_stopped(&ctx->auth_failures) != 0)
         {
@@ -1243,6 +1301,14 @@ static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t 
                                                 ctx->recv_payload_capacity);
                 is_new_peer = 1;
             }
+            else if (potr_internal_peer_table_is_full(ctx))
+            {
+                discard_reason = (int)POTR_TRACE_DISCARD_PEER_LIMIT;
+            }
+            else
+            {
+                discard_reason = (int)POTR_TRACE_DISCARD_RESOURCE;
+            }
         }
         else if (pkt->flags & POTR_FLAG_DATA)
         {
@@ -1255,10 +1321,9 @@ static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t 
 
     if (peer == NULL)
     {
-        potr_internal_trace_point_recv(ctx, path_idx, wire_hdr, wire_size, pkt, sender_addr,
-                                       (int)POTR_TRACE_DISCARD_SESSION);
+        potr_internal_trace_point_recv(ctx, path_idx, wire_hdr, wire_size, pkt, sender_addr, discard_reason);
         cplat_local_lock_unlock(ctx->peers_mutex);
-        return; /* max_peers 超過または初回受理対象外 */
+        return; /* max_peers 超過、資源の不足、または初回受理対象外 */
     }
 
     if (thread_recv_replay_packet(&peer->replay_window, pkt, wire_hdr) != POTR_OK)
@@ -1552,6 +1617,7 @@ static void recv_thread_func(void *arg)
         {
             size_t recv_len = 0;
             int recv_result;
+            int auth_result;
             int replay_result;
 
             if (cplat_atomic_load_i32(&ctx->running[0], CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
@@ -1711,10 +1777,11 @@ static void recv_thread_func(void *arg)
                 continue;
             }
 
-            if (thread_recv_authenticate_packet(ctx, &pkt, buf, "recv", -1) != POTR_OK)
+            auth_result = thread_recv_authenticate_packet(ctx, &pkt, buf, "recv", -1);
+            if (auth_result != POTR_OK)
             {
                 potr_internal_trace_point_recv(ctx, i, buf, recv_len, &pkt, &sender_addr,
-                                               (int)POTR_TRACE_DISCARD_AUTHENTICATION);
+                                               thread_recv_authentication_discard_reason(&pkt, auth_result));
 
                 if (potr_internal_auth_failure_is_stopped(&ctx->auth_failures) != 0)
                 {
@@ -1738,25 +1805,12 @@ static void recv_thread_func(void *arg)
 
             replay_result = check_service_replay(ctx, &pkt, buf);
 
-            /*
-             * 片方向 UDP の送信者は、フロー制御パケットと受信報告の形式を、受信者の管理表へ反映する処理の中で検査する。
-             * 形式が不正なパケットと、送信者が受け取らない状態のフロー制御パケットを、
-             * リプレイの検査での破棄と区別して記録する。
-             */
-            if (is_oneway_udp_sender(ctx->service.type, ctx->role) &&
-                (((pkt.flags & POTR_FLAG_FLOW_CONTROL) != 0U &&
-                  !thread_recv_accepts_flow_control(ctx->service.type, ctx->role, &pkt)) ||
-                 (pkt.flags == POTR_FLAG_REPORT && !receiver_report_is_well_formed(&pkt))))
+            /* RAW の送信者は受信者の管理表を使わず、検査の結果が成功になるため、受け取らない種別を別に調べる。 */
+            if (replay_result != POTR_OK ||
+                (is_oneway_udp_sender(ctx->service.type, ctx->role) && !oneway_sender_accepts(ctx, &pkt)))
             {
                 potr_internal_trace_point_recv(ctx, i, buf, recv_len, &pkt, &sender_addr,
-                                               (int)POTR_TRACE_DISCARD_MALFORMED);
-                continue;
-            }
-
-            if (replay_result != POTR_OK)
-            {
-                potr_internal_trace_point_recv(ctx, i, buf, recv_len, &pkt, &sender_addr,
-                                               (int)POTR_TRACE_DISCARD_REPLAY);
+                                               service_discard_reason(ctx, &pkt, replay_result));
                 continue;
             }
 
@@ -1867,6 +1921,7 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
 {
     potr_packet pkt;
     size_t wire_size = POTR_PACKET_HEADER_SIZE + (size_t)wire_payload_size;
+    int auth_result;
 
     /*
      * パケットを解析する。
@@ -1892,10 +1947,11 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
         return POTR_OK;
     }
 
-    if (thread_recv_authenticate_packet(ctx, &pkt, buf, "tcp_recv", path_idx) != POTR_OK)
+    auth_result = thread_recv_authenticate_packet(ctx, &pkt, buf, "tcp_recv", path_idx);
+    if (auth_result != POTR_OK)
     {
         potr_internal_trace_point_recv(ctx, path_idx, buf, wire_size, &pkt, NULL,
-                                       (int)POTR_TRACE_DISCARD_AUTHENTICATION);
+                                       thread_recv_authentication_discard_reason(&pkt, auth_result));
 
         if (potr_internal_auth_failure_is_stopped(&ctx->auth_failures) != 0)
         {
@@ -2176,8 +2232,8 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
     }
     else
     {
-        /* 処理を持たない種別も、受信検証を通過した入力として記録する。 */
-        potr_internal_trace_point_recv(ctx, path_idx, buf, wire_size, &pkt, NULL, (int)POTR_TRACE_RESULT_OK);
+        /* TCP では受け取らない種別 (NACK、REJECT、受信報告など) である。 */
+        potr_internal_trace_point_recv(ctx, path_idx, buf, wire_size, &pkt, NULL, (int)POTR_TRACE_DISCARD_MALFORMED);
     }
 
     return POTR_OK;
@@ -2265,7 +2321,6 @@ static void tcp_recv_thread_func(void *arg)
             size_t first_len = ctx->tcp_first_pkt_len[path_idx];
             replay_checked = 1;
             memcpy(buf, ctx->tcp_first_pkt_buf[path_idx], first_len);
-            ctx->tcp_first_pkt_len[path_idx] = 0; /* 先読みバッファーをクリア */
 
             {
                 uint16_t wpl;
@@ -2350,6 +2405,8 @@ static void tcp_recv_thread_func(void *arg)
 
         if (cplat_atomic_load_i32(&ctx->running[path_idx], CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
         {
+            /* 先読みバッファーは、処理する時点で空にする。残っていれば、未処理であることを accept スレッドが見分けられる。 */
+            ctx->tcp_first_pkt_len[path_idx] = 0;
             r = tcp_handle_packet(ctx, &svc_slot, buf, wire_payload_size, path_idx, replay_checked);
 
             /* 周期処理は受信の待ちの時間切れでだけ動く。データが続く間も、記録による要求と解除を遅らせずに伝える。 */
