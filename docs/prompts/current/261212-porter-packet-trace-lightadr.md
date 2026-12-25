@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-25 14:01:38 JST
+最終更新日時: 2026-12-25 14:14:06 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 上流文書: `261212-porter-packet-trace-overview.md` (全体管理文書)、`261212-porter-packet-trace-discussion.md` (検討用 Markdown)。いずれも削除されている場合があります。
@@ -32,7 +32,7 @@ Table: 送受信トレースの要求と出典
 | [LADR-014](#ladr-014-直接開く場合のパス指定) | 直接開く場合のパス指定 | 2026-12-13 | [Q-036](261212-porter-packet-trace-discussion.md#q-036-直接開く場合の指定方法)、[Q-039](261212-porter-packet-trace-discussion.md#q-039-引数の省略と既存コードの互換性)、[Q-089](261212-porter-packet-trace-discussion.md#q-089-第-6-引数の空文字列と長すぎるパス) |
 | [LADR-015](#ladr-015-相手への抑制要求のプロトコル) | 相手への抑制要求のプロトコル | 2026-12-13 | [Q-063](261212-porter-packet-trace-discussion.md#q-063-相手へ抑制を要求する経路)、[Q-064](261212-porter-packet-trace-discussion.md#q-064-相手への抑制要求の方式)、[Q-065](261212-porter-packet-trace-discussion.md#q-065-フロー制御の資源を作る時点)、[Q-081](261212-porter-packet-trace-discussion.md#q-081-抑制の理由を区別するパケットの形式)、[Q-082](261212-porter-packet-trace-discussion.md#q-082-トレースによる止める状態と積算)、[Q-083](261212-porter-packet-trace-discussion.md#q-083-トレースによる抑制で全体が止まる時間)、[Q-084](261212-porter-packet-trace-discussion.md#q-084-送出上限を使わない受信側のトレースによる要求)、[Q-094](261212-porter-packet-trace-discussion.md#q-094-トレースだけで要求中の相手が送出上限にも達している場合の積算)、[Q-095](261212-porter-packet-trace-discussion.md#q-095-トレースによる要求中の送出上限の更新)、[Q-096](261212-porter-packet-trace-discussion.md#q-096-トレースによる要求に載せる送出上限の値)、[Q-097](261212-porter-packet-trace-discussion.md#q-097-上限なしの通知とトレースによる要求の関係)、[Q-098](261212-porter-packet-trace-discussion.md#q-098-理由のバイトの不正な組み合わせの扱い)、[Q-099](261212-porter-packet-trace-discussion.md#q-099-トレースだけの要求と監視対象の選び直し)、[Q-100](261212-porter-packet-trace-discussion.md#q-100-raw-モードでのトレースによる送出の抑制) |
 | [LADR-016](#ladr-016-専用ファイルの構造と項目) | 専用ファイルの構造と項目 | 2026-12-14 | [Q-125](261212-porter-packet-trace-discussion.md#q-125-専用ファイルの構造と項目名)、[Q-126](261212-porter-packet-trace-discussion.md#q-126-記録の有効無効と詳細度の無効の関係)、[Q-127](261212-porter-packet-trace-discussion.md#q-127-保存先を省略した場合)、[Q-128](261212-porter-packet-trace-discussion.md#q-128-容量の-mb-の単位)、[Q-129](261212-porter-packet-trace-discussion.md#q-129-実行中の読み直しで値の誤りがある場合)、[Q-130](261212-porter-packet-trace-discussion.md#q-130-ほかのサービスの記録設定の誤りの影響)、[Q-131](261212-porter-packet-trace-discussion.md#q-131-記録設定の項目を省略した場合の値)、[Q-132](261212-porter-packet-trace-discussion.md#q-132-容量と世代数の値の範囲)、[Q-133](261212-porter-packet-trace-discussion.md#q-133-保存先の相対パスの起点)、[Q-134](261212-porter-packet-trace-discussion.md#q-134-本文を許可する制御種別の書き方) |
-| [LADR-017](#ladr-017-受け取らなかった入力の記録の値) | 受け取らなかった入力の記録の値 | 2026-12-25 | [Q-149](261212-porter-packet-trace-discussion.md#q-149-記録の値が実際の扱いと合わない分岐の修正)、[Q-150](261212-porter-packet-trace-discussion.md#q-150-受け取らなかった入力の残りの分岐の記録)、[Q-152](261212-porter-packet-trace-discussion.md#q-152-受け取らなかった入力の最後に残った分岐の記録) |
+| [LADR-017](#ladr-017-受け取らなかった入力の記録の値) | 受け取らなかった入力の記録の値 | 2026-12-25 | [Q-149](261212-porter-packet-trace-discussion.md#q-149-記録の値が実際の扱いと合わない分岐の修正)、[Q-150](261212-porter-packet-trace-discussion.md#q-150-受け取らなかった入力の残りの分岐の記録)、[Q-152](261212-porter-packet-trace-discussion.md#q-152-受け取らなかった入力の最後に残った分岐の記録)、[Q-153](261212-porter-packet-trace-discussion.md#q-153-認証の失敗の後の待ち時間に届いた鍵交換の記録)、[Q-154](261212-porter-packet-trace-discussion.md#q-154-始めていない鍵交換への応答の記録)、[Q-155](261212-porter-packet-trace-discussion.md#q-155-tcp-の前の接続が残っている間に届いた鍵交換の記録) |
 
 ## LADR-001 ユーザーが示した要求
 
@@ -646,7 +646,7 @@ JSONC として読めても値に誤りがある場合 (範囲外の値、未知
 - 片方向の送信者が受けた DATA、PING、FIN、REJECT など、自分の役割や通信種別では受け取らないパケットは、解析できない、または自分の役割では受け取らない形式を表す値とします。NACK、REJECT、受信報告、FIN_ACK を使わない側が受けた場合も同じです。
 - 相手の数の上限のために断った新しい相手は `POTR_TRACE_DISCARD_PEER_LIMIT`、メモリ不足と時計の読み取りの失敗は `POTR_TRACE_DISCARD_RESOURCE` とします。
 - セッションが分からない相手からの REJECT は `POTR_TRACE_DISCARD_SESSION` とします。
-- 認証の処理の中で捨てた鍵交換のパケットは、捨てた理由ごとの値とします。
+- 認証の処理の中で捨てた鍵交換のパケットは、捨てた理由ごとの値とします。認証に失敗した後、再試行までの待ち時間に届いたものは `POTR_TRACE_DISCARD_REFUSED`、グループ通信で、自局に進行中の鍵交換がないときに届いた応答は `POTR_TRACE_DISCARD_SESSION`、TCP で、前の接続が残っている間に別の接続で届いたものは `POTR_TRACE_DISCARD_REFUSED` とします。
 - 再送攻撃の検査に合わない鍵のパケットは `POTR_TRACE_DISCARD_REPLAY` とします。
 
 ### 経緯
@@ -654,3 +654,4 @@ JSONC として読めても値に誤りがある場合 (範囲外の値、未知
 - [Q-149](261212-porter-packet-trace-discussion.md#q-149-記録の値が実際の扱いと合わない分岐の修正) で A を選択。この案件で 3 つとも直します。
 - [Q-150](261212-porter-packet-trace-discussion.md#q-150-受け取らなかった入力の残りの分岐の記録) で A を選択。残りの 4 つも、この案件で直します。
 - [Q-152](261212-porter-packet-trace-discussion.md#q-152-受け取らなかった入力の最後に残った分岐の記録) で A を選択。最後に残った分岐も、この案件ですべて直します。
+- [Q-153](261212-porter-packet-trace-discussion.md#q-153-認証の失敗の後の待ち時間に届いた鍵交換の記録)、[Q-154](261212-porter-packet-trace-discussion.md#q-154-始めていない鍵交換への応答の記録)、[Q-155](261212-porter-packet-trace-discussion.md#q-155-tcp-の前の接続が残っている間に届いた鍵交換の記録) で、どれも A を選択。鍵交換のパケットを捨てる 3 つの場合の値を決めました。
