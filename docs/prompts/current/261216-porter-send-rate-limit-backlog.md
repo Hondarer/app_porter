@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-25 05:54:29 JST
+最終更新日時: 2026-12-25 11:17:42 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: `261216-porter-send-rate-limit-overview.md`、`261216-porter-send-rate-limit-design.md`、`261216-porter-send-rate-limit-discussion.md`、`261216-porter-send-rate-limit-lightadr.md` (削除あり)
@@ -15,7 +15,7 @@
 
 案件名: porter の送信の速さの制限  
 作成日: 2026-12-25  
-整理状態: 随時追記中
+整理状態: 整理済み
 
 ## 残課題一覧
 

@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-25 11:05:01 JST
+最終更新日時: 2026-12-25 11:17:42 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -745,6 +745,7 @@ Table: 案件の進行記録
 | 2026-12-25 07:45 | 結合テストと道具の Windows での確認 | CI 51637676914 (ルート 2abeb9e9、porter ee9923f) では、Linux の 3 種で porter の各 2,449 件が成功した。Windows の porter は、ログの集計で 1 件が失敗し、2 件が Windows では実行しない指定、ほかはすべて成功した。失敗は `config_is_replaced_while_being_validated` だけで、`cplat_rename()` の修正 (cplat d653cfd4) の前の版だったためである。警告のまとめはなく、注釈はこの失敗を示す 1 件だけだった。`porterTraceSuppressTest` は、Windows でも成功した。修正の後の版は、CI 51665401823 で確かめる |
 | 2026-12-25 10:07 | 記録の値と終了の理由の修正と、検討用 Markdown の版 39 | Q-150 と Q-151 の回答のとおりに直した (5ac7fbe)。15 ディレクトリの 1,192 件が成功し、内容のある `.warn` はない。閉じるタイミングを固定したテストを 100 回、停滞の結合テストを 50 回繰り返し、終了の理由が変わらないことを担当が確かめた。処理を外す 17 通りの確認のすべてで、テストが失敗した。差分は自分で読んだ。停滞の後に、設定で無効にした場合と出力障害が起きた場合の理由は、これまでどおり、後の出来事になることがある。受信の記録の箇所をすべて調べ、同じ種類の分岐が残っていることが分かったため、Q-152 で確認する。Windows は CI で確かめる |
 | 2026-12-25 11:05 | 性能の測定と受入条件の判定 | ほかの作業を止め、WSL (Linux) と cmk-lab3 (Windows) で続けて測った (porter 734af98、cplat e3d04994)。比べる相手は、最新の版から記録の処理だけを除いた版。事前確認の中央値の差は最大 0.49% (上限 1%) で、測り直しはなかった。結果は「反映と検証の記録」の表のとおりで、両 OS の 4 条件がすべて 97% 以上となり、合格した |
+| 2026-12-25 11:17 | 専用ファイルの置き換えなどの Windows での確認 | CI 51665401823 (ルート 619a70d4、porter 988278d、cplat 4b6d63ad) が成功した。porter は Linux の 3 種で各 2,573 件、Windows で 2,430 件、cplat は Linux で各 3,249 件、Windows で 3,226 件で、失敗は 0 件。警告のまとめはなく、注釈は既知の 1 件 (文書の発行物の大きさ) だけだった。`cplat_rename()` の修正を含む版で、失敗していた `config_is_replaced_while_being_validated` が、Windows でも成功した。`5ac7fbe` の 2 点の修正は、この CI の版に含まれないため、次の CI で確かめる |
 
 ## 反映と検証の記録
 
