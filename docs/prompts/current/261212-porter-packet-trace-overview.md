@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-26 01:35:52 JST
+最終更新日時: 2026-12-26 01:45:38 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -773,6 +773,7 @@ Table: 案件の進行記録
 | 2026-12-26 00:34 | 版の相互接続の確認の環境の変更 | 物理ホストは使わず、Linux の検証機 (cmk-lab1) と Windows の検証機 (cmk-lab3) の間で、`interop_matrix.py` と同じ組み合わせ (`basic` の 24 件と `flow-control` の 8 件) を確かめることにした。このため、ユーザーの確認は要らなくなった。別の担当が、いまの版で両側をビルドして実行する |
 | 2026-12-26 01:06 | 版の相互接続の確認 | cmk-lab1 (Oracle Linux 9) と cmk-lab3 (Windows 11) を、porter e4e0f30、cplat 3f161aa1、OpenSSL 3.5.10 の同じソースからビルドし、`interop_matrix.py` の Linux 側の起動だけを SSH に差し替えて実行した。`basic` の 24 件と `flow-control` の 8 件が、両方の向きですべて成功した。同じ通信を両側で記録し、送った記録と受けた記録が、すべてのパケットで一致した。通信記録を理由とする抑制の要求も、両方の向きで起こし、要求の後に DATA が止まり、解除の後に再開することを確かめた。これで受入条件をすべて満たした。検証機は元に戻し、新しく残したものはない |
 | 2026-12-26 01:35 | テストの追加と、構成の検査の 2 点、検討用 Markdown の版 48 | 自動のテストがなかった 4 点 (時刻の範囲、REPORT と FLOW_CONTROL の平文、サービス ID と送信元の違い、項目ごとの型の誤り) のテストを加えた (b43cfaa)。5 ディレクトリの 330 件が成功し、判定を外す 26 通りのすべてでテストが失敗した。結合テストの 2 件は、負荷の有無を合わせて 200 回成功した。`porter-config-check` に 2 点の問題が見つかった。専用ファイルを読めない場合に `OK` と終了コード 0 になる件は、`docs/config.md` の終了コードの表 (ファイルを開けない、読み取りの失敗は 1) に合わせて直す。専用ファイルの誤りをサービス設定の名前で表示する件は、文書から決まらないため、Q-160 で確認する |
+| 2026-12-26 01:45 | 受け取らなかった入力の記録の値の、両 OS での確認 | CI 51763304129 (ルート 36c4dec2、porter 3a4d56f、cplat 3f161aa1、doxyfw 441b1b4、OpenSSL 3.5.10) が成功した。porter は Linux の 3 種で各 2,638 件、Windows で 2,495 件、cplat は Linux で各 3,249 件、Windows で 3,226 件で、失敗は 0 件。警告のまとめはない。Oracle Linux 8 の porter のジョブは、1 回目に実行環境との通信が切れて中断したため、再実行した。Q-152 から Q-158 の修正を、両 OS で確かめた |
 
 ## 反映と検証の記録
 
