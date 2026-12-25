@@ -23,9 +23,11 @@
 #include <porter/porter_result.h>
 #include <porter/porter_spec.h>
 
+#include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <ostream>
 #include <string>
 #include <vector>
 
@@ -354,3 +356,139 @@ TEST(potrConfigValidateFileTest, reportsAllIssuesFiltersByRoleNotifiesAuthFilesA
         EXPECT_EQ(std::string::npos, it.expected.find(secret));
     }
 }
+
+namespace
+{
+/** トレース設定ファイルの有無と読み取りの成否、検査の結果の組です。 */
+struct TraceFileCase
+{
+    const char *name;
+    int first_access_errno;  /**< 1 回目の存在の確認の errno。0 は存在すること */
+    int second_access_errno; /**< 2 回目以降の存在の確認の errno。0 は存在すること */
+    int open_result;         /**< トレース設定ファイルを開いた結果 */
+    int read_result;         /**< トレース設定ファイルを読んだ結果 */
+    int config_open_result;  /**< 設定ファイルを開いた結果 */
+    int config_has_error;    /**< 設定ファイルに誤りが 1 件あるか */
+    int expected_ret;        /**< 期待する戻り値 */
+    int expected_issues;     /**< 期待する誤りの件数 */
+};
+
+void PrintTo(const TraceFileCase &, std::ostream *);
+void PrintTo(const TraceFileCase &p, std::ostream *os)
+{
+    *os << "name: " << p.name << ", expected_ret: " << p.expected_ret << ", expected_issues: " << p.expected_issues;
+}
+} // namespace
+
+class potrConfigValidateTraceFileTest : public TestWithParam<TraceFileCase>
+{
+};
+
+// トレース設定ファイルがない場合だけを正常とし、ある場合に読み取れないときは、ほかの誤りの有無によらず POTR_ERR_IO を返し、見つけた誤りの報告を失わないことの確認
+// potr-req: id=POTR-TRACE-FUNC-008; uuid=d1da053b-2a4c-48c2-bf9d-b3c915572467
+TEST_P(potrConfigValidateTraceFileTest, unreadable_trace_file_is_distinguished_from_absent_one)
+{
+    // Arrange
+    const TraceFileCase &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    recorded_validation rec;
+    potr_config_validate_options opts = {};
+    size_t count = 99U;
+    int trace_accesses = 0;
+    cplat_file *trace_file = nullptr;
+    std::string content = "{\"services\":{\"1\":{\"type\":\"unicast\",\"src_addr1\":\"127.0.0.1\","
+                          "\"dst_addr1\":\"127.0.0.1\",\"dst_port\":5001}}}";
+    if (param.config_has_error != 0)
+    {
+        content = "{\"global\":{\"window_size\":1},\"services\":{\"1\":{\"type\":\"unicast\","
+                  "\"src_addr1\":\"127.0.0.1\",\"dst_addr1\":\"127.0.0.1\",\"dst_port\":5001}}}";
+    }
+    // [状態] - サービス 1 だけの設定ファイルと、サービス 2 の項目に誤りが 1 件あるトレース設定ファイルを用意する。
+    TempJsoncFile config("trace_config", content);
+    TempJsoncFile trace("trace_file", "{\"2\":{\"enabled\":false,\"unknown\":1}}");
+    opts.roles = POTR_CONFIG_ROLE_ALL;
+    opts.on_issue = on_issue_rec;
+    opts.on_service = on_service_rec;
+    opts.user_data = &rec;
+    // [状態] - "t.trace.jsonc" を指定した cplat_access() から、param の errno を記録して -1 を、errno が 0 の場合は 0 を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_access(StrEq("t.trace.jsonc"), _, _))
+        .WillByDefault(
+            [&](const char *, int, cplat_error *detail)
+            {
+                int errno_value = param.second_access_errno;
+                trace_accesses++;
+                if (trace_accesses == 1)
+                {
+                    errno_value = param.first_access_errno;
+                }
+                cplat_error_capture_errno(detail, errno_value);
+                if (errno_value != 0)
+                {
+                    return -1;
+                }
+                return 0;
+            });
+    // [状態] - "t.jsonc" を指定した cplat_file_open() から、param.config_open_result が CPLAT_OK の場合は設定ファイルを開いて、それ以外はその値を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_file_open(_, StrEq("t.jsonc"), CPLAT_FILE_OPEN_READ, _))
+        .WillByDefault(
+            [&](cplat_file *file, const char *, int flags, cplat_error *detail)
+            {
+                if (param.config_open_result != CPLAT_OK)
+                {
+                    return param.config_open_result;
+                }
+                return delegate_real_cplat_file_open(file, config.path().c_str(), flags, detail);
+            });
+    // [状態] - "t.trace.jsonc" を指定した cplat_file_open() から、param.open_result が CPLAT_OK の場合はトレース設定ファイルを開いて、それ以外はその値を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_file_open(_, StrEq("t.trace.jsonc"), CPLAT_FILE_OPEN_READ, _))
+        .WillByDefault(
+            [&](cplat_file *file, const char *, int flags, cplat_error *detail)
+            {
+                if (param.open_result != CPLAT_OK)
+                {
+                    return param.open_result;
+                }
+                trace_file = file;
+                return delegate_real_cplat_file_open(file, trace.path().c_str(), flags, detail);
+            });
+    // [状態] - トレース設定ファイルを指定した cplat_file_read() から、param.read_result が CPLAT_OK でない場合はその値を返し、それ以外は実関数の結果を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_file_read(_, _, _, _, _))
+        .WillByDefault(
+            [&](cplat_file *file, void *buffer, size_t size, size_t *read_size, cplat_error *detail)
+            {
+                if (file == trace_file && param.read_result != CPLAT_OK)
+                {
+                    return param.read_result;
+                }
+                return delegate_real_cplat_file_read(file, buffer, size, read_size, detail);
+            });
+
+    // Pre-Assert
+
+    // Act
+    int ret = potr_config_validate_file("t.jsonc", &opts, &count); // [手順] - 設定ファイル "t.jsonc" を検査する。
+
+    // Assert
+    EXPECT_EQ(param.expected_ret, ret); // [確認_正常系] - 戻り値が param.expected_ret であること。
+    // [確認_正常系] - 誤りの件数が param.expected_issues であること。
+    EXPECT_EQ(static_cast<size_t>(param.expected_issues), count);
+    // [確認_正常系] - 通知された誤りの件数が param.expected_issues であること。
+    EXPECT_EQ(static_cast<size_t>(param.expected_issues), rec.issues.size());
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Files, potrConfigValidateTraceFileTest,
+    Values(TraceFileCase{"readable", 0, 0, CPLAT_OK, CPLAT_OK, CPLAT_OK, 0, POTR_ERR_INVALID_CONFIG, 1},
+           TraceFileCase{"absent", ENOENT, ENOENT, CPLAT_ERR_NOT_FOUND, CPLAT_OK, CPLAT_OK, 0, POTR_OK, 0},
+           TraceFileCase{"absent_with_config_error", ENOENT, ENOENT, CPLAT_ERR_NOT_FOUND, CPLAT_OK, CPLAT_OK, 1,
+                         POTR_ERR_INVALID_CONFIG, 1},
+           TraceFileCase{"removed_before_open", 0, ENOENT, CPLAT_ERR_NOT_FOUND, CPLAT_OK, CPLAT_OK, 0, POTR_OK, 0},
+           TraceFileCase{"open_denied", 0, 0, CPLAT_ERR_PERMISSION_DENIED, CPLAT_OK, CPLAT_OK, 0, POTR_ERR_IO, 0},
+           TraceFileCase{"access_denied", EACCES, EACCES, CPLAT_ERR_PERMISSION_DENIED, CPLAT_OK, CPLAT_OK, 0,
+                         POTR_ERR_IO, 0},
+           TraceFileCase{"read_failure", 0, 0, CPLAT_OK, CPLAT_ERR_UNKNOWN, CPLAT_OK, 0, POTR_ERR_IO, 0},
+           TraceFileCase{"open_denied_with_config_error", 0, 0, CPLAT_ERR_PERMISSION_DENIED, CPLAT_OK, CPLAT_OK, 1,
+                         POTR_ERR_IO, 1},
+           TraceFileCase{"unreadable_config_with_trace_error", 0, 0, CPLAT_OK, CPLAT_OK, CPLAT_ERR_PERMISSION_DENIED, 0,
+                         POTR_ERR_IO, 1}),
+    [](const TestParamInfo<TraceFileCase> &param_info) { return std::string(param_info.param.name); });

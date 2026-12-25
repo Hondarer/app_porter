@@ -10,7 +10,7 @@
  *  1 回の読み取り・解析で構文、定義、値域、制約、必須項目、および (指定時は) 認証ファイルの
  *  存在と種別を検査し、結果を標準出力へ出力します。\n
  *  トレース設定ファイル (設定ファイルと同じディレクトリにある `<name>.trace.jsonc`) が
- *  存在する場合は、その内容も検証します。\n
+ *  存在する場合は、その内容も検証します。存在するのに読み取れない場合は、実行の失敗とします。\n
  *  エラーの識別と終了コードの扱いは、共通のコーディング規範の「プロセスの終了コード」に従います。
  *
  *  @par            使用方法
@@ -53,6 +53,7 @@
 #include <cplat/crt/stdio.h>
 #include <cplat/crt/stdlib.h>
 #include <cplat/crt/sys/stat.h>
+#include <cplat/crt/unistd.h>
 
 #include <inttypes.h>
 #include <stdint.h>
@@ -167,6 +168,15 @@ static int parse_role_option(const char *role_str, uint32_t *roles_out);
 static int flush_stderr_ok(void);
 
 /**
+ *  @brief          読み取れなかった設定ファイルとトレース設定ファイルの名前を、標準エラー出力へ出力します。
+ *  @param[in]      config_path  コマンド ラインで受け取った設定ファイル パス。
+ *
+ *  potr_config_validate_file() が @ref POTR_ERR_IO を返した後に呼び出します。
+ *  戻り値からはどちらのファイルかが分からないため、それぞれをもう一度読んで確かめます。
+ */
+static void print_unreadable_files(const char *config_path);
+
+/**
  *  @brief          サービスごとの結果行と全体の要約行を標準出力へ出力します。
  *  @param[in,out]  state  実行状態。
  */
@@ -269,17 +279,18 @@ int main(int argc, char *argv[])
 
     state.validate_ret = potr_config_validate_file(config_path, &opts, NULL);
 
-    if (state.validate_ret != POTR_OK && state.validate_ret != POTR_ERR_INVALID_CONFIG)
+    if (state.validate_ret == POTR_ERR_IO)
     {
-        const char *reason_text =
-            (state.validate_ret == POTR_ERR_IO) ? "設定ファイルを読み取れません" : "設定ファイルを検証できません";
-
+        exec_failed = 1;
+        print_unreadable_files(config_path);
+    }
+    else if (state.validate_ret != POTR_OK && state.validate_ret != POTR_ERR_INVALID_CONFIG)
+    {
         exec_failed = 1;
 
-        if (fprintf(stderr, "エラー: %s: %s (%s)\n", reason_text, config_path, potr_err_name(state.validate_ret)) < 0)
-        {
-            exec_failed = 1;
-        }
+        /* 診断の出力の成否によらず終了コード 1 で終了するため、戻り値は明示的に破棄する。 */
+        (void)fprintf(stderr, "エラー: 設定ファイルを検証できません: %s (%s)\n", config_path,
+                      potr_err_name(state.validate_ret));
     }
     else if (state.record_oom != 0)
     {
@@ -711,6 +722,53 @@ static int flush_stderr_ok(void)
     }
 
     return 1;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static void print_unreadable_files(const char *config_path)
+{
+    int64_t *service_ids = NULL;
+    size_t service_count = 0U;
+    char *trace_path = NULL;
+    int config_failed = 0;
+    int trace_failed = 0;
+
+    if (potr_config_list_service_ids(config_path, &service_ids, &service_count) == POTR_ERR_IO)
+    {
+        config_failed = 1;
+    }
+
+    potr_config_service_ids_free(service_ids);
+
+    if (potr_trace_config_path_derive(config_path, &trace_path) == POTR_OK)
+    {
+        /* 設定ファイルを読み取れる場合は、残るトレース設定ファイルが原因である。 */
+        if (config_failed == 0)
+        {
+            trace_failed = 1;
+        }
+        else if (cplat_access(trace_path, CPLAT_ACCESS_FMT_F_OK, NULL) == 0 &&
+                 potr_trace_config_validate_file(trace_path, NULL, NULL) == POTR_ERR_IO)
+        {
+            trace_failed = 1;
+        }
+    }
+
+    /* 診断の出力の成否によらず終了コード 1 で終了するため、出力の戻り値は明示的に破棄する。 */
+    if (config_failed != 0 || trace_failed == 0)
+    {
+        (void)fprintf(stderr, "エラー: 設定ファイルを読み取れません: %s (%s)\n", config_path,
+                      potr_err_name(POTR_ERR_IO));
+    }
+
+    if (trace_failed != 0)
+    {
+        (void)fprintf(stderr, "エラー: トレース設定ファイルを読み取れません: %s (%s)\n", trace_path,
+                      potr_err_name(POTR_ERR_IO));
+    }
+
+    potr_trace_config_path_free(trace_path);
 }
 
 /* Doxygen コメントは、宣言に記載 */

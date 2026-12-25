@@ -600,7 +600,8 @@ extern "C"
      *  @retval         POTR_ERR_INVALID_CONFIG    設定に誤りがあります (*issue_count は 1 以上)。
      *  @retval         POTR_ERR_INVALID_ARGUMENT  config_path が NULL、options の roles に未定義のビット、
      *                                             または reserved が 0 でありません (*issue_count は 0)。
-     *  @retval         POTR_ERR_IO                設定ファイルを開けない、または読み取りに失敗しました。
+     *  @retval         POTR_ERR_IO                設定ファイル、または同じディレクトリにあるトレース専用ファイルを開けない、
+     *                                             または読み取りに失敗しました。それまでに報告した誤りは有効です。
      *  @retval         POTR_ERR_OUT_OF_MEMORY     メモリを確保できません。それまでに報告した誤りは有効です。
      *
      *  global とすべてのサービスを検証し、誤りを見つけるたびに options->on_issue を呼びます。\n
@@ -617,7 +618,11 @@ extern "C"
      *  potr_service_open_from_config() でも設定の誤りになりません
      *  (名前解決、ソケット、および認証ファイルの存在・読み取り・内容の検査を除きます)。\n
      *  誤りの内容には、設定の値 (鍵とパスフレーズを含みます) を含めません。\n
-     *  本関数はトレースへ誤りを出力しません。
+     *  本関数はトレースへ誤りを出力しません。\n
+     *  設定ファイルのパスから potr_trace_config_path_derive() と同じ規則で導いた場所にトレース専用ファイルがある場合は、
+     *  設定ファイルの検証の結果によらず、その内容も検証し、誤りを同じように報告します。\n
+     *  トレース専用ファイルがない場合は、正常として扱います。ある場合に読み取れないときは、ほかの誤りの有無によらず
+     *  POTR_ERR_IO を返します (メモリ不足を除きます)。
      *
      *  @par            使用例
         @code{.c}

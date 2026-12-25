@@ -23,6 +23,7 @@
 #include <mock_stdio.h>
 #include <wrapmain.h>
 
+#include <cerrno>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -397,6 +398,87 @@ TEST(porter_config_checkTest, checksRolesAuthFilesAndSingleParseGuarantee)
     EXPECT_NE(std::string::npos, out.find(": service 500: 3 error(s)\n"));
     // [確認_異常系] - ": service 999:" を探した out.find() の戻り値が std::string::npos であること。(差し替え後の 999 が出力されず、1 回の解析結果のみで集計されることの確認)
     EXPECT_EQ(std::string::npos, out.find(": service 999:"));
+}
+
+// 読み取れなかった設定ファイルとトレース設定ファイルの名前を診断に出し、見つけた誤りの行を残して、終了コード 1 で終了することの確認
+// 開けても読めない状態を、管理者で実行した場合も両 OS で作れるように、ファイルのパスにディレクトリを置く。
+// potr-req: id=POTR-CONFIG-FUNC-012; uuid=376296ba-35d3-4490-b63f-5b43c564ef49
+// potr-req: id=POTR-TRACE-FUNC-008; uuid=d1da053b-2a4c-48c2-bf9d-b3c915572467
+TEST(porter_config_checkTest, namesUnreadableFilesAndKeepsReportedIssues)
+{
+    // Arrange
+    TempDirGuard dir("unreadable");
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_stdio> mock_stdio;
+    std::string out_trace;
+    std::string err_trace;
+    std::string out_both;
+    std::string err_both;
+    std::string out_config;
+    std::string err_config;
+    std::string out_access;
+    std::string err_access;
+    // [状態] - 誤りが 1 件ある設定ファイル a.jsonc と、a.trace.jsonc という名前のディレクトリを用意する。
+    const std::string config_a = dir.writeFile(
+        "a.jsonc", "{\"global\":{\"window_size\":1},\"services\":{\"1\":{\"type\":\"unicast\",\"src_addr1\":"
+                   "\"127.0.0.1\",\"dst_addr1\":\"127.0.0.1\",\"dst_port\":5001}}}");
+    const std::string trace_a = dir.subDir("a.trace.jsonc");
+    // [状態] - b.jsonc と b.trace.jsonc という名前のディレクトリを用意する。
+    const std::string config_b = dir.subDir("b.jsonc");
+    const std::string trace_b = dir.subDir("b.trace.jsonc");
+    // [状態] - c.jsonc という名前のディレクトリと、誤りが 1 件あるトレース設定ファイル c.trace.jsonc を用意する。
+    const std::string config_c = dir.subDir("c.jsonc");
+    const std::string trace_c = dir.writeFile("c.trace.jsonc", "{\"1\":{\"enabled\":false,\"unknown\":1}}");
+    // [状態] - 誤りのない設定ファイル d.jsonc と、d.trace.jsonc という名前のディレクトリを用意する。
+    const std::string config_d =
+        dir.writeFile("d.jsonc", "{\"services\":{\"1\":{\"type\":\"unicast\",\"src_addr1\":\"127.0.0.1\","
+                                 "\"dst_addr1\":\"127.0.0.1\",\"dst_port\":5001}}}");
+    const std::string trace_d = dir.subDir("d.trace.jsonc");
+    const std::string config_text = "エラー: 設定ファイルを読み取れません: ";
+    const std::string trace_text = "エラー: トレース設定ファイルを読み取れません: ";
+    // [状態] - d.trace.jsonc のパスを指定した cplat_access() から、有無を確かめられないことを示す EACCES を記録して -1 を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_access(StrEq(trace_d), _, _))
+        .WillByDefault(
+            [](const char *, int, cplat_error *detail)
+            {
+                cplat_error_capture_errno(detail, EACCES);
+                return -1;
+            });
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - トレース設定ファイルだけを読み取れない a.jsonc を検査する。
+    int rc_trace = run_cli({"porter-config-check", config_a}, &out_trace, &err_trace);
+    // [手順] - 両方を読み取れない b.jsonc を検査する。
+    int rc_both = run_cli({"porter-config-check", config_b}, &out_both, &err_both);
+    // [手順] - 設定ファイルだけを読み取れない c.jsonc を検査する。
+    int rc_config = run_cli({"porter-config-check", config_c}, &out_config, &err_config);
+    // [手順] - トレース設定ファイルの有無も確かめられない d.jsonc を検査する。
+    int rc_access = run_cli({"porter-config-check", config_d}, &out_access, &err_access);
+
+    // Assert
+    EXPECT_EQ(1, rc_trace); // [確認_異常系] - トレース設定ファイルを読み取れない場合に、終了コードが 1 であること。
+    // [確認_異常系] - 診断が、トレース設定ファイルの名前の 1 行だけであること。
+    EXPECT_EQ(trace_text + trace_a + " (POTR_ERR_IO)\n", err_trace);
+    // [確認_異常系] - 標準出力に、設定ファイルの誤りの行が残ること。
+    EXPECT_NE(std::string::npos, out_trace.find(": error: range: /global/window_size: "));
+    // [確認_異常系] - 検査を終えていないため、サービスごとの行を出力しないこと。
+    EXPECT_EQ(std::string::npos, out_trace.find(": service "));
+    EXPECT_EQ(1, rc_both); // [確認_異常系] - 両方を読み取れない場合に、終了コードが 1 であること。
+    // [確認_異常系] - 診断が、設定ファイルとトレース設定ファイルの名前の 2 行であること。
+    EXPECT_EQ(config_text + config_b + " (POTR_ERR_IO)\n" + trace_text + trace_b + " (POTR_ERR_IO)\n", err_both);
+    EXPECT_EQ("", out_both); // [確認_異常系] - 両方を読み取れない場合に、標準出力へ何も出力しないこと。
+    EXPECT_EQ(1, rc_config); // [確認_異常系] - 設定ファイルを読み取れない場合に、終了コードが 1 であること。
+    // [確認_異常系] - 診断が、設定ファイルの名前の 1 行だけであること。
+    EXPECT_EQ(config_text + config_c + " (POTR_ERR_IO)\n", err_config);
+    // [確認_異常系] - 標準出力に、トレース設定ファイルの誤りの行が残ること。
+    EXPECT_NE(std::string::npos, out_config.find(": error: unknown-key: /1/unknown: "));
+    EXPECT_EQ(
+        1, rc_access); // [確認_異常系] - トレース設定ファイルの有無を確かめられない場合に、終了コードが 1 であること。
+    // [確認_異常系] - 診断が、トレース設定ファイルの名前の 1 行だけであること。
+    EXPECT_EQ(trace_text + trace_d + " (POTR_ERR_IO)\n", err_access);
+    EXPECT_FALSE(trace_c.empty()); // [状態確認] - トレース設定ファイル c.trace.jsonc を作成できていること。
 }
 
 // 記録領域 OOM (誤り報告後の含む) と stdout fflush/ferror 失敗が終了コード 2 より優先して 1 を返すことの確認
