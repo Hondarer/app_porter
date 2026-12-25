@@ -82,10 +82,10 @@ struct DataWrite
 
 std::mutex s_mutex;
 std::condition_variable s_changed;
-std::vector<uint32_t> s_received;                    /* 受信側に届いたメッセージの番号 */
-std::vector<DataWrite> s_writes;                     /* 送信側が渡した DATA */
-station_tracker s_stations;                          /* ソケットを持つ局 */
-std::set<uint32_t> s_lost;                           /* 失わせた DATA の通番 */
+std::vector<uint32_t> s_received; /* 受信側に届いたメッセージの番号 */
+std::vector<DataWrite> s_writes;  /* 送信側が渡した DATA */
+station_tracker s_stations;       /* ソケットを持つ局 */
+std::set<uint32_t> s_lost;        /* 失わせた DATA の通番 */
 potr_peer_id s_peer = POTR_PEER_NA;
 int64_t s_sender_connected = 0;   /* 送信側が受け取った、接続の通知の数 */
 int64_t s_receiver_connected = 0; /* 受信側が受け取った、接続の通知の数 */
@@ -172,6 +172,19 @@ void note_write(Clock::time_point before, uint64_t size, uint64_t packets)
     std::lock_guard<std::mutex> lock(s_mutex);
 
     s_writes.push_back(DataWrite{before, after, size, packets});
+    s_changed.notify_all();
+}
+
+/* 送信側が OS へ渡した DATA の長さの合計を返す。s_mutex を取得してから呼び出す。 */
+uint64_t written_bytes()
+{
+    uint64_t total = 0U;
+
+    for (const DataWrite &each : s_writes)
+    {
+        total += each.size;
+    }
+    return total;
 }
 
 int send_datagram(cplat_socket_watch *watch, const void *wire, size_t size, const cplat_ipv4_endpoint *endpoint,
@@ -500,16 +513,18 @@ TEST_P(porterSendRateLimitTest, sent_data_stays_within_limit)
         }
         ASSERT_EQ(POTR_OK, result); // [状態確認] - potr_service_send() の戻り値が POTR_OK であること。
     }
-    (void)wait_for([messages] { return s_received.size() >= messages; }); // [手順] - すべて届くまで待つ。
+    const uint64_t used_paths = (param.switches_group != 0) ? 1U : static_cast<uint64_t>(param.n_path);
+    const uint64_t expected_bytes =
+        static_cast<uint64_t>(messages) * used_paths * (POTR_PACKET_HEADER_SIZE + kMaxPayload);
+    /* 書き込みは、戻った後に数える。2 経路では、片方の経路ですべて届いた後に、もう片方の経路の書き込みが残る場合もある。 */
+    // [手順] - すべて届き、messages 件を、同時に使う経路の数だけ送る量が渡されるまで待つ。
+    (void)wait_for([messages, expected_bytes]
+                   { return s_received.size() >= messages && written_bytes() >= expected_bytes; });
 
     // Assert
     {
         std::lock_guard<std::mutex> lock(s_mutex);
-        uint64_t total = 0U;
-        for (const DataWrite &each : s_writes)
-        {
-            total += each.size;
-        }
+        const uint64_t total = written_bytes();
         ASSERT_FALSE(s_writes.empty()); // [状態確認] - s_writes.empty() の戻り値が false であること。
         const auto elapsed_ms =
             std::chrono::duration_cast<std::chrono::milliseconds>(s_writes.back().after - s_writes.front().before)
@@ -524,9 +539,8 @@ TEST_P(porterSendRateLimitTest, sent_data_stays_within_limit)
         }
         EXPECT_EQ(expected, s_received); // [確認_正常系] - messages 件が、送った順にすべて届くこと。
         EXPECT_EQ(0, s_disconnected);    // [確認_正常系] - 切断を通知しないこと。
-        const uint64_t used_paths = (param.switches_group != 0) ? 1U : static_cast<uint64_t>(param.n_path);
         // [確認_正常系] - 渡した量が、messages 件を、同時に使う経路の数だけ送る量以上であること。(数え漏れがないことの確認)
-        EXPECT_LE(static_cast<uint64_t>(messages) * used_paths * (POTR_PACKET_HEADER_SIZE + kMaxPayload), total);
+        EXPECT_LE(expected_bytes, total);
         EXPECT_EQ(0U,
                   count_violations(
                       s_writes,
