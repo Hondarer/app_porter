@@ -622,6 +622,8 @@ typedef struct potr_config_issue
     const char *expected; /**< 期待する範囲または形式 (例: "1..65535")。ない場合は NULL。 */
     uint32_t line;        /**< 構文の誤りの行 (1 から)。構文の誤り以外は 0。 */
     uint32_t column;      /**< 構文の誤りの桁 (1 から、byte 単位)。構文の誤り以外は 0。 */
+    const char *file_path; /**< 誤りがあるファイルのパス (UTF-8)。設定ファイル、またはトレース専用ファイルのパスです。
+                                      NULL になりません。 */
 } potr_config_issue;
 
 /**

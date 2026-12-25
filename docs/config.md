@@ -1341,8 +1341,8 @@ Table: `porter-config-check` の引数とオプション
 検証結果 (誤りの行、サービスごとの行、要約の行) は標準出力へ、実行の失敗の診断 (`エラー: ...`) は標準エラー出力へ出します ([共通コーディング規範](../../general/docs/coding-guideline.md) の「プロセスの終了コード」に従います)。
 
 ```text
-<config_path>:<line>:<column>: error: syntax: <message>
-<config_path>: error: <kind>: <key_path>: <message> [expected: <expected>]
+<file_path>:<line>:<column>: error: syntax: <message>
+<file_path>: error: <kind>: <key_path>: <message> [expected: <expected>]
 <config_path>: service <ID>: OK
 <config_path>: service <ID>: OK (send_rate_limit=<R>, send_burst_size=<B>)
 <config_path>: service <ID>: <N> error(s)
@@ -1350,10 +1350,12 @@ Table: `porter-config-check` の引数とオプション
 <config_path>: <N> error(s)
 ```
 
+`<file_path>` は、誤りがあるファイルのパスです。サービス設定ファイルの誤りと `--check-files` の誤りでは `<config_path>` と同じで、トレース設定ファイルの誤りではトレース設定ファイルのパスです。サービスごとの行と要約の行は、両方のファイルの誤りを合わせた結果です。
+
 送信の速度を制限するサービスでは、`global` とサービスの値を合わせた、使われる値を `<R>` (ビット毎秒) と `<B>` (バイト) に出力します。制限しないサービスでは出力しません。
 
 `<kind>` には、`unknown-key`、`duplicate-key`、`service-id`、`type`、`value`、`range`、`not-applicable`、`missing`、`constraint`、`key-derivation`、`file` (`--check-files` の誤り) のいずれかが入ります。  
-`<key_path>` が空 (ルートの誤り) の場合は `/` を出力し、期待する範囲がない場合は `[expected: ...]` を省きます。`<config_path>`、`<key_path>`、および認証ファイルのパスに含まれる制御文字 (0x00 〜 0x1F、0x7F) と `\` は、`\xHH` (`\` は `\\`) で出力します。ルートの構造に誤りがある場合はサービスごとの行を出しません。
+`<key_path>` が空 (ルートの誤り) の場合は `/` を出力し、期待する範囲がない場合は `[expected: ...]` を省きます。`<config_path>`、`<file_path>`、`<key_path>`、および認証ファイルのパスに含まれる制御文字 (0x00 〜 0x1F、0x7F) と `\` は、`\xHH` (`\` は `\\`) で出力します。ルートの構造に誤りがある場合はサービスごとの行を出しません。
 
 ### 終了コード
 

@@ -44,6 +44,7 @@ struct validate_capture
     std::vector<int> has_service_id;
     std::vector<int64_t> issue_service_ids;
     std::vector<std::string> key_paths;
+    std::vector<std::string> file_paths;
     std::vector<std::string> auth_paths;
 };
 
@@ -60,6 +61,7 @@ void capture_issue(const potr_config_issue *issue, void *user_data)
     cap->has_service_id.push_back(issue->has_service_id);
     cap->issue_service_ids.push_back(issue->service_id);
     cap->key_paths.emplace_back(issue->key_path != nullptr ? issue->key_path : "");
+    cap->file_paths.emplace_back(issue->file_path);
 }
 
 std::string write_temp_file(const std::string &name_hint, const std::string &bytes)
@@ -206,6 +208,8 @@ TEST(configFileLoadTest, validationIncludesTraceConfigBesideServiceConfig)
     // [確認_異常系] - 両方に誤りがある場合も、POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, results[3]);
     EXPECT_EQ(2U, issue_counts[3]); // [確認_異常系] - 両方のファイルの誤りを合わせて 2 件数えること。
+    // [確認_異常系] - 誤りの file_path が、順に、サービス設定とトレース設定ファイルのパスであること。
+    EXPECT_EQ((std::vector<std::string>{config_path, trace_path}), captures[3].file_paths);
 }
 
 // 他サービス本文の誤りが別のサービスの potr_service_get_type() を妨げず、失敗時に *type を書き換えないことの確認

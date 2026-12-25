@@ -21,7 +21,7 @@ extern "C"
     /** 設定の誤りの報告先を保持します。 */
     typedef struct potr_internal_config_reporter
     {
-        const char *config_path;       /**< トレース表示に使う設定ファイル パス。 */
+        const char *config_path;       /**< 誤りの通知とトレース表示に使う設定ファイル パス。 */
         potr_config_issue_fn on_issue; /**< 誤り通知コールバック。NULL 可。 */
         void *user_data;               /**< コールバックへ渡す利用者データ。 */
         size_t issue_count;            /**< これまでに報告した誤りの累計件数。 */

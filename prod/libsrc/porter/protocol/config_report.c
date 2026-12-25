@@ -66,6 +66,7 @@ void potr_internal_config_report_issue(potr_internal_config_reporter *reporter, 
     issue.expected = expected;
     issue.line = (kind == POTR_CONFIG_ISSUE_SYNTAX) ? line : 0U;
     issue.column = (kind == POTR_CONFIG_ISSUE_SYNTAX) ? column : 0U;
+    issue.file_path = reporter->config_path;
 
     reporter->issue_count++;
 

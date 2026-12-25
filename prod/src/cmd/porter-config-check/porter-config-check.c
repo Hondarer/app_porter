@@ -590,7 +590,8 @@ static void on_issue_cb(const potr_config_issue *issue, void *user_data)
         increment_service_issue(state, issue->service_id);
     }
 
-    write_escaped(stdout, state->config_path, &state->stdout_failed);
+    /* トレース設定ファイルの誤りも通知されるため、設定ファイルではなく、誤りがあるファイルのパスを出力する。 */
+    write_escaped(stdout, issue->file_path, &state->stdout_failed);
 
     if (issue->kind == POTR_CONFIG_ISSUE_SYNTAX)
     {

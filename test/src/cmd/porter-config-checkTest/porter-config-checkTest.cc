@@ -481,6 +481,51 @@ TEST(porter_config_checkTest, namesUnreadableFilesAndKeepsReportedIssues)
     EXPECT_FALSE(trace_c.empty()); // [状態確認] - トレース設定ファイル c.trace.jsonc を作成できていること。
 }
 
+// 誤りの行を、誤りがあるファイルのパスで始め、サービスごとの行と要約の行は、設定ファイルのパスで始めることの確認
+// potr-req: id=POTR-TRACE-FUNC-008; uuid=d1da053b-2a4c-48c2-bf9d-b3c915572467
+TEST(porter_config_checkTest, startsIssueLinesWithFileContainingTheIssue)
+{
+    // Arrange
+    TempDirGuard dir("file_path");
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_stdio> mock_stdio;
+    std::string out_values;
+    std::string out_syntax;
+    std::string err;
+    const std::string service = "\"services\":{\"1\":{\"type\":\"unicast\",\"src_addr1\":\"127.0.0.1\","
+                                "\"dst_addr1\":\"127.0.0.1\",\"dst_port\":5001}}";
+    // [状態] - 設定ファイル a.jsonc の global に誤りを 1 件、トレース設定ファイル a.trace.jsonc のサービス 1 に誤りを 2 件書く。
+    const std::string config_a = dir.writeFile("a.jsonc", "{\"global\":{\"window_size\":1}," + service + "}");
+    const std::string trace_a = dir.writeFile("a.trace.jsonc", "{\"1\":{\"enabled\":\"yes\",\"output_dir\":5}}");
+    // [状態] - 誤りのない設定ファイル b.jsonc と、2 行目に構文の誤りがあるトレース設定ファイル b.trace.jsonc を用意する。
+    const std::string config_b = dir.writeFile("b.jsonc", "{" + service + "}");
+    const std::string trace_b = dir.writeFile("b.trace.jsonc", "{\n  \"1\":{,}\n}\n");
+
+    // Pre-Assert
+
+    // Act
+    int rc_values = run_cli({"porter-config-check", config_a}, &out_values, &err); // [手順] - a.jsonc を検査する。
+    int rc_syntax = run_cli({"porter-config-check", config_b}, &out_syntax, &err); // [手順] - b.jsonc を検査する。
+
+    // Assert
+    const std::string shown_config_a = replace_backslashes(config_a);
+    const std::string shown_trace_a = replace_backslashes(trace_a);
+    EXPECT_EQ(2, rc_values); // [確認_異常系] - 値の誤りがある場合に、終了コードが 2 であること。
+    // [確認_異常系] - 設定ファイルの誤りの行が、設定ファイルのパスで始まり、最初に出ること。
+    EXPECT_EQ(0U, out_values.find(shown_config_a + ": error: range: /global/window_size: "));
+    // [確認_異常系] - トレース設定ファイルの 1 件目の誤りの行が、トレース設定ファイルのパスで始まること。
+    EXPECT_NE(std::string::npos, out_values.find("\n" + shown_trace_a + ": error: type: /1/enabled: "));
+    // [確認_異常系] - トレース設定ファイルの 2 件目の誤りの行が、トレース設定ファイルのパスで始まること。
+    EXPECT_NE(std::string::npos, out_values.find("\n" + shown_trace_a + ": error: type: /1/output_dir: "));
+    // [確認_異常系] - サービスごとの行が、設定ファイルのパスで始まること。
+    EXPECT_NE(std::string::npos, out_values.find("\n" + shown_config_a + ": service 1: 2 error(s)\n"));
+    // [確認_異常系] - 要約の行が、設定ファイルのパスで始まること。
+    EXPECT_NE(std::string::npos, out_values.find("\n" + shown_config_a + ": 3 error(s)\n"));
+    EXPECT_EQ(2, rc_syntax); // [確認_異常系] - 構文の誤りがある場合に、終了コードが 2 であること。
+    // [確認_異常系] - 構文の誤りの行が、トレース設定ファイルのパスと行番号 2 で始まり、最初に出ること。
+    EXPECT_EQ(0U, out_syntax.find(replace_backslashes(trace_b) + ":2:"));
+}
+
 // 記録領域 OOM (誤り報告後の含む) と stdout fflush/ferror 失敗が終了コード 2 より優先して 1 を返すことの確認
 TEST(porter_config_checkTest, prioritizesExecutionFailuresOverConfigErrorExitCode)
 {

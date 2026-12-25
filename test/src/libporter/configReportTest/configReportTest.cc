@@ -37,6 +37,7 @@ struct captured_issue
     std::string key_path;
     std::string message;
     std::string expected;
+    std::string file_path;
     potr_config_issue_kind kind;
     int has_service_id;
     uint32_t line;
@@ -58,6 +59,7 @@ void capture_issue_cb(const potr_config_issue *issue, void *user_data)
     item.expected = issue->expected != nullptr ? issue->expected : "";
     item.line = issue->line;
     item.column = issue->column;
+    item.file_path = issue->file_path;
     out->push_back(item);
 }
 } // namespace
@@ -105,6 +107,10 @@ TEST(configReportTest, reporterInitAndIssueDispatch)
     EXPECT_EQ(0U, issues[1].column);           // [確認_正常系] - 非 SYNTAX の column が 0 になること。
     EXPECT_TRUE(issues[1].has_expected);       // [確認_正常系] - expected が渡ること。
     EXPECT_EQ("1..65535", issues[1].expected); // [確認_正常系] - expected の内容が一致すること。
+    // [確認_正常系] - 1 件目の file_path が、報告先に指定したパスであること。
+    EXPECT_EQ("cfg.jsonc", issues[0].file_path);
+    // [確認_正常系] - 2 件目の file_path が、報告先に指定したパスであること。
+    EXPECT_EQ("cfg.jsonc", issues[1].file_path);
 }
 
 // trace_errors != 0 で制御文字エスケープ、(root)、(expected)、(service_id)、長パス省略を含む ERROR トレースが出ることの確認

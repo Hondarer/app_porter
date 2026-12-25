@@ -99,7 +99,7 @@ Table: 設定検証・開始系 API の主な戻り値一覧
 | `POTR_ERR_OUT_OF_MEMORY` | メモリまたは内部バッファーの確保失敗 | 7 関数すべて |
 | `POTR_ERR_UNKNOWN` | スレッド生成など分類不能な内部処理の失敗 | `potr_service_open()`、`potr_service_open_from_config()`、`potr_config_validate_file()` |
 
-`potr_config_validate_file()` と `potr_trace_config_validate_file()` は、トレースへ出力せず `potr_config_validate_options::on_issue` コールバックへ誤りを渡します。`potr_config_validate_file()` は、`on_service` コールバックへ、サービスごとの内容 (`potr_config_service_info`) を渡します。内容は、サービス ID と、送信の速さの制限で使われる値です。`potr_config_service_ids_free()` は `potr_config_list_service_ids()` が返した配列を解放します (`libporter` 内で確保するため、必ず専用関数で解放してください)。`potr_trace_config_path_free()` は `potr_trace_config_path_derive()` が返したパスを解放します。
+`potr_config_validate_file()` と `potr_trace_config_validate_file()` は、トレースへ出力せず `potr_config_validate_options::on_issue` コールバックへ誤りを渡します。`potr_config_validate_file()` は、サービス設定ファイルと、同じディレクトリにある通信記録の専用ファイルの両方を検証します。どちらの誤りかは、`potr_config_issue::file_path` で分かります。`potr_config_validate_file()` は、`on_service` コールバックへ、サービスごとの内容 (`potr_config_service_info`) を渡します。内容は、サービス ID と、送信の速さの制限で使われる値です。`potr_config_service_ids_free()` は `potr_config_list_service_ids()` が返した配列を解放します (`libporter` 内で確保するため、必ず専用関数で解放してください)。`potr_trace_config_path_free()` は `potr_trace_config_path_derive()` が返したパスを解放します。
 
 ## スレッド セーフ
 
