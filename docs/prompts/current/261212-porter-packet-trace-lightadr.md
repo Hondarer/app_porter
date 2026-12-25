@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-26 00:31:00 JST
+最終更新日時: 2026-12-26 05:03:20 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 上流文書: `261212-porter-packet-trace-overview.md` (全体管理文書)、`261212-porter-packet-trace-discussion.md` (検討用 Markdown)。いずれも削除されている場合があります。
@@ -33,6 +33,7 @@ Table: 送受信トレースの要求と出典
 | [LADR-015](#ladr-015-相手への抑制要求のプロトコル) | 相手への抑制要求のプロトコル | 2026-12-13 | [Q-063](261212-porter-packet-trace-discussion.md#q-063-相手へ抑制を要求する経路)、[Q-064](261212-porter-packet-trace-discussion.md#q-064-相手への抑制要求の方式)、[Q-065](261212-porter-packet-trace-discussion.md#q-065-フロー制御の資源を作る時点)、[Q-081](261212-porter-packet-trace-discussion.md#q-081-抑制の理由を区別するパケットの形式)、[Q-082](261212-porter-packet-trace-discussion.md#q-082-トレースによる止める状態と積算)、[Q-083](261212-porter-packet-trace-discussion.md#q-083-トレースによる抑制で全体が止まる時間)、[Q-084](261212-porter-packet-trace-discussion.md#q-084-送出上限を使わない受信側のトレースによる要求)、[Q-094](261212-porter-packet-trace-discussion.md#q-094-トレースだけで要求中の相手が送出上限にも達している場合の積算)、[Q-095](261212-porter-packet-trace-discussion.md#q-095-トレースによる要求中の送出上限の更新)、[Q-096](261212-porter-packet-trace-discussion.md#q-096-トレースによる要求に載せる送出上限の値)、[Q-097](261212-porter-packet-trace-discussion.md#q-097-上限なしの通知とトレースによる要求の関係)、[Q-098](261212-porter-packet-trace-discussion.md#q-098-理由のバイトの不正な組み合わせの扱い)、[Q-099](261212-porter-packet-trace-discussion.md#q-099-トレースだけの要求と監視対象の選び直し)、[Q-100](261212-porter-packet-trace-discussion.md#q-100-raw-モードでのトレースによる送出の抑制) |
 | [LADR-016](#ladr-016-専用ファイルの構造と項目) | 専用ファイルの構造と項目 | 2026-12-14 | [Q-125](261212-porter-packet-trace-discussion.md#q-125-専用ファイルの構造と項目名)、[Q-126](261212-porter-packet-trace-discussion.md#q-126-記録の有効無効と詳細度の無効の関係)、[Q-127](261212-porter-packet-trace-discussion.md#q-127-保存先を省略した場合)、[Q-128](261212-porter-packet-trace-discussion.md#q-128-容量の-mb-の単位)、[Q-129](261212-porter-packet-trace-discussion.md#q-129-実行中の読み直しで値の誤りがある場合)、[Q-130](261212-porter-packet-trace-discussion.md#q-130-ほかのサービスの記録設定の誤りの影響)、[Q-131](261212-porter-packet-trace-discussion.md#q-131-記録設定の項目を省略した場合の値)、[Q-132](261212-porter-packet-trace-discussion.md#q-132-容量と世代数の値の範囲)、[Q-133](261212-porter-packet-trace-discussion.md#q-133-保存先の相対パスの起点)、[Q-134](261212-porter-packet-trace-discussion.md#q-134-本文を許可する制御種別の書き方) |
 | [LADR-017](#ladr-017-受け取らなかった入力の記録の値) | 受け取らなかった入力の記録の値 | 2026-12-25 | [Q-149](261212-porter-packet-trace-discussion.md#q-149-記録の値が実際の扱いと合わない分岐の修正)、[Q-150](261212-porter-packet-trace-discussion.md#q-150-受け取らなかった入力の残りの分岐の記録)、[Q-152](261212-porter-packet-trace-discussion.md#q-152-受け取らなかった入力の最後に残った分岐の記録)、[Q-153](261212-porter-packet-trace-discussion.md#q-153-認証の失敗の後の待ち時間に届いた鍵交換の記録)、[Q-154](261212-porter-packet-trace-discussion.md#q-154-始めていない鍵交換への応答の記録)、[Q-155](261212-porter-packet-trace-discussion.md#q-155-tcp-の前の接続が残っている間に届いた鍵交換の記録)、[Q-156](261212-porter-packet-trace-discussion.md#q-156-鍵交換を始めない側で使わなかったパケットの記録)、[Q-157](261212-porter-packet-trace-discussion.md#q-157-役割や通信種別で使わない鍵のパケットの記録)、[Q-158](261212-porter-packet-trace-discussion.md#q-158-鍵の計算と鍵交換の途中でのメモリ不足の記録)、[Q-159](261212-porter-packet-trace-discussion.md#q-159-受信を止める途中で処理しなかったフレームの記録) |
+| [LADR-018](#ladr-018-構成の検査での専用ファイルの誤りの表示) | 構成の検査での専用ファイルの誤りの表示 | 2026-12-26 | [Q-160](261212-porter-packet-trace-discussion.md#q-160-専用ファイルの誤りを表示するときのファイル名) |
 
 ## LADR-001 ユーザーが示した要求
 
@@ -664,3 +665,25 @@ JSONC として読めても値に誤りがある場合 (範囲外の値、未知
 - [Q-157](261212-porter-packet-trace-discussion.md#q-157-役割や通信種別で使わない鍵のパケットの記録) で A を選択。使わない役割で届いた鍵のパケットを、ほかの種別と同じ値にします。
 - [Q-158](261212-porter-packet-trace-discussion.md#q-158-鍵の計算と鍵交換の途中でのメモリ不足の記録) で A を選択。途中の関数がほかの失敗とまとめている処理のメモリ不足は、例外とします。
 - [Q-159](261212-porter-packet-trace-discussion.md#q-159-受信を止める途中で処理しなかったフレームの記録) で A を選択。受信を止める途中で処理しなかったフレームは、記録しません。
+
+## LADR-018 構成の検査での専用ファイルの誤りの表示
+
+決定者: Tetsuo Honda  
+最終更新日: 2026-12-26
+
+### 背景と課題
+
+`porter-config-check` は、専用ファイルの誤りもサービス設定のファイル名で表示します。行番号は専用ファイルの中の位置のため、誤りの場所を探せません。
+
+### 得られた事実
+
+- `docs/config.md` は、すべての行を検証する設定ファイルのパスで始めると定めており、専用ファイルの誤りの表示は、どの文書にも書いていませんでした。 ([Q-160](261212-porter-packet-trace-discussion.md#q-160-専用ファイルの誤りを表示するときのファイル名) の Context)
+- 誤りを知らせる構造体 `potr_config_issue` には、どのファイルの誤りかを示す項目がありません。使っているのは `porter-config-check` だけです。 ([Q-160](261212-porter-packet-trace-discussion.md#q-160-専用ファイルの誤りを表示するときのファイル名) の Context)
+
+### 決定
+
+誤りの行は、誤りがあるファイルの名前で始めます。`potr_config_issue` の末尾に、誤りがあるファイルのパスを加えます。
+
+### 経緯
+
+- [Q-160](261212-porter-packet-trace-discussion.md#q-160-専用ファイルの誤りを表示するときのファイル名) で A を選択 (対話での回答)。
