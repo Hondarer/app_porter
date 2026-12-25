@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-25 10:07:23 JST
+最終更新日時: 2026-12-25 11:05:01 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -81,7 +81,7 @@
     - 🔁️ 4.7. 単体テストの追加 (`test/` 配下、付属のスクリプトは `bin_test/`)
     - 🔁️ 4.8. 正本ドキュメントおよびコード コメントへの永続的知見の反映 (`docs/architecture.md` など)
     - 🔁️ 4.9. 局所テスト (`make`、`make test`、`.warn` の確認) と、機能仕様の検査 (`python3 app/general/bin/check_functional_spec.py`)、`text_style_jp.py` の実施
-    - 🔁️ 4.10. 性能の測定 (porter-bench への専用ファイルのパスの引数の追加、`porter_bench_ab.py` の版ごとの引数と件数・回数の指定、`bin_test/test_porter_bench.py`、`docs/performance-measurement.md` を含む) (`porter-bench`、`bin/porter_bench_ab.py`) と受入条件 ([Q-021](261212-porter-packet-trace-discussion.md#q-021-性能の受入条件)) への適合確認 (引数の追加は済み。測定は、ほかの作業が動いていない時に行う)
+    - ✅ 4.10. 性能の測定 (porter-bench への専用ファイルのパスの引数の追加、`porter_bench_ab.py` の版ごとの引数と件数・回数の指定、`bin_test/test_porter_bench.py`、`docs/performance-measurement.md` を含む) (`porter-bench`、`bin/porter_bench_ab.py`) と受入条件 ([Q-021](261212-porter-packet-trace-discussion.md#q-021-性能の受入条件)) への適合確認
     - ⏸️ 4.11. 簡易 ADR (`261212-porter-packet-trace-lightadr.md`) の最終確認
     - ⏸️ 4.12. 残課題一覧 (`261212-porter-packet-trace-backlog.md`) の再構築と整理
 - ⏸️ 5. 成果物の承認の受付 (第 3 ゲート)
@@ -744,6 +744,7 @@ Table: 案件の進行記録
 | 2026-12-25 07:00 | 版 38 の改訂部分の承認 | ユーザーが「[通信記録] 最終仕様の改訂部分を承認します。」と回答し、受け取らなかった入力の記録の値と、停滞の後の終了の理由の改訂が承認された。複製での実装と確認を続け、終わったら作業ツリーに反映する |
 | 2026-12-25 07:45 | 結合テストと道具の Windows での確認 | CI 51637676914 (ルート 2abeb9e9、porter ee9923f) では、Linux の 3 種で porter の各 2,449 件が成功した。Windows の porter は、ログの集計で 1 件が失敗し、2 件が Windows では実行しない指定、ほかはすべて成功した。失敗は `config_is_replaced_while_being_validated` だけで、`cplat_rename()` の修正 (cplat d653cfd4) の前の版だったためである。警告のまとめはなく、注釈はこの失敗を示す 1 件だけだった。`porterTraceSuppressTest` は、Windows でも成功した。修正の後の版は、CI 51665401823 で確かめる |
 | 2026-12-25 10:07 | 記録の値と終了の理由の修正と、検討用 Markdown の版 39 | Q-150 と Q-151 の回答のとおりに直した (5ac7fbe)。15 ディレクトリの 1,192 件が成功し、内容のある `.warn` はない。閉じるタイミングを固定したテストを 100 回、停滞の結合テストを 50 回繰り返し、終了の理由が変わらないことを担当が確かめた。処理を外す 17 通りの確認のすべてで、テストが失敗した。差分は自分で読んだ。停滞の後に、設定で無効にした場合と出力障害が起きた場合の理由は、これまでどおり、後の出来事になることがある。受信の記録の箇所をすべて調べ、同じ種類の分岐が残っていることが分かったため、Q-152 で確認する。Windows は CI で確かめる |
+| 2026-12-25 11:05 | 性能の測定と受入条件の判定 | ほかの作業を止め、WSL (Linux) と cmk-lab3 (Windows) で続けて測った (porter 734af98、cplat e3d04994)。比べる相手は、最新の版から記録の処理だけを除いた版。事前確認の中央値の差は最大 0.49% (上限 1%) で、測り直しはなかった。結果は「反映と検証の記録」の表のとおりで、両 OS の 4 条件がすべて 97% 以上となり、合格した |
 
 ## 反映と検証の記録
 
@@ -816,3 +817,12 @@ Linux の検証: 単体テストとコマンドのテスト 51 ディレクト�
 
 - Windows でのビルドとテスト (MSVC の mock のリンク 8 個、`trace_point.h` のインライン関数と 64 ビットのアトミック、`PLATFORM_PATH_MAX` の境界のテスト、porterSendRecvTraceTest)。CI で確かめます。
 - `potr_internal_trace_recorder_poll()` と送出の抑制の配線は 4.2b で行います。
+
+Table: 性能の受入条件の判定 (記録の処理を除いた版に対する、スループットの中央値の割合。合格は 97% 以上)
+
+| 条件 | Linux の UDP | Linux の TCP | Windows の UDP | Windows の TCP |
+| --- | --- | --- | --- | --- |
+| 専用ファイルのパスの指定なし | 100.1% | 99.4% | 100.2% | 99.2% |
+| 記録を無効にした専用ファイルを監視 | 100.7% | 99.8% | 100.5% | 100.2% |
+
+記録中の速さ (参考。合否の条件なし) は、パスの指定なしに対して 98.5% から 100.5% で、12 条件とも記録の欠落は 0 件でした。
