@@ -205,7 +205,6 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
     uint16_t previous_limit;
     size_t count = 0U;
     size_t limit;
-    size_t i;
 
     if (ctx == NULL || packet == NULL || wire_header == NULL)
     {
@@ -232,23 +231,10 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
         return POTR_ERR_PROTOCOL;
     }
 
-    if (report)
+    /* seq_num は許可数の上限 (1 以上 = ack_num に送出上限がある、0 = ない)。ない場合の ack_num は 0 である。 */
+    if (report && !receiver_report_is_well_formed(packet))
     {
-        /* seq_num は許可数の上限 (1 以上 = ack_num に送出上限がある、0 = ない)。ない場合の ack_num は 0 である。 */
-        if (packet->payload == NULL || packet->payload_size != POTR_MAX_PATH ||
-            (packet->seq_num == 0U && packet->ack_num != 0U))
-        {
-            return POTR_ERR_PROTOCOL;
-        }
-
-        for (i = 0U; i < POTR_MAX_PATH; i++)
-        {
-            if (packet->payload[i] != POTR_PING_STATE_UNDEFINED && packet->payload[i] != POTR_PING_STATE_NORMAL &&
-                packet->payload[i] != POTR_PING_STATE_ABNORMAL)
-            {
-                return POTR_ERR_PROTOCOL;
-            }
-        }
+        return POTR_ERR_PROTOCOL;
     }
 
     if (cplat_monotonic_time_now(&now) != CPLAT_OK)

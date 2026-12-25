@@ -105,8 +105,8 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
         int adopted = is_adopted_session(slot, pkt);
         int trace_result;
 
-        /* 受信検証と同じ順 (解析、セッションの採否) に調べ、最初に当てはまった理由を 1 件だけ記録する。 */
-        if (!flow_control_is_well_formed(pkt))
+        /* 受信検証と同じ順 (形式と役割、セッションの採否) に調べ、最初に当てはまった理由を 1 件だけ記録する。 */
+        if (!thread_recv_accepts_flow_control(ctx->service.type, ctx->role, pkt))
         {
             trace_result = (int)POTR_TRACE_DISCARD_MALFORMED;
         }

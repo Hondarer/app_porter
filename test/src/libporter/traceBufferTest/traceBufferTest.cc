@@ -462,6 +462,43 @@ TEST_F(TraceBufferTest, Halted_KeepsAcceptedRecordsReadable)
               mode()); // [確認_正常系] - 取り除いた後も、受付の状態が HALTED のままであること。
 }
 
+// 停滞で受付を止めたことを、受付を終えた後も返し、次に受付を始めると返さなくなることを確認する。
+// potr-req: id=POTR-TRACE-FUNC-049; uuid=97ae34f1-9f00-4095-8750-8443185e589b
+TEST_F(TraceBufferTest, WasHalted_KeptAfterStopUntilNextStart)
+{
+    // Arrange
+    // [状態] - 上限 1000 バイトで初期化し、記録を始める。
+    // [状態確認] - potr_internal_trace_buffer_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_init(&buffer, 1000U, 1));
+    // [状態確認] - potr_internal_trace_buffer_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_start(&buffer));
+    push_sized(800U, 0); // [状態] - 時刻 0 [ms] に、使用率が 80% になる記録を積み、抑制を始めさせる。
+    cplat_monotonic_time t_1000 = at_ms(1000);
+
+    // Pre-Assert
+
+    // Act
+    int halted_before_stall = potr_internal_trace_buffer_was_halted(&buffer);
+    // [手順] - 時刻 1000 [ms] に potr_internal_trace_buffer_poll_stall() を呼び出し、停滞を検出させる。
+    int detected = potr_internal_trace_buffer_poll_stall(&buffer, &t_1000);
+    int halted_after_stall = potr_internal_trace_buffer_was_halted(&buffer);
+    potr_internal_trace_buffer_stop(&buffer); // [手順] - 受付を終える。
+    int mode_after_stop = mode();
+    int halted_after_stop = potr_internal_trace_buffer_was_halted(&buffer);
+    int start_ret = potr_internal_trace_buffer_start(&buffer); // [手順] - 受付を始め直す。
+    int halted_after_start = potr_internal_trace_buffer_was_halted(&buffer);
+
+    // Assert
+    EXPECT_EQ(0, halted_before_stall); // [確認_正常系] - 停滞の前は、戻り値が 0 であること。
+    EXPECT_EQ(1, detected);            // [確認_正常系] - 停滞を検出すること。
+    EXPECT_EQ(1, halted_after_stall);  // [確認_正常系] - 停滞の後は、戻り値が 1 であること。
+    EXPECT_EQ(POTR_TRACE_BUFFER_MODE_OFF,
+              mode_after_stop);      // [確認_正常系] - 受付を終えると、受付の状態が OFF になること。
+    EXPECT_EQ(1, halted_after_stop); // [確認_正常系] - 受付を終えた後も、戻り値が 1 のままであること。
+    EXPECT_EQ(POTR_OK, start_ret); // [確認_正常系] - potr_internal_trace_buffer_start() の戻り値が POTR_OK であること。
+    EXPECT_EQ(0, halted_after_start); // [確認_正常系] - 受付を始め直した後は、戻り値が 0 に戻ること。
+}
+
 // まとめる大きさの直前、一致、直後で、1 回に取り出す件数が正しいことを確認する。
 TEST_F(TraceBufferTest, Peek_BatchesUpToSoftLimit)
 {

@@ -198,7 +198,11 @@ class TraceRecorderTest : public Test
                         if (gate_closed != 0)
                         {
                             blocked_writes++;
-                            gate_cv.wait(lock, [this] { return gate_closed == 0; });
+                            gate_cv.wait(lock, [this] { return gate_closed == 0 || gate_passes > 0; });
+                            if (gate_closed != 0)
+                            {
+                                gate_passes--;
+                            }
                         }
                     }
                     return delegate_real_cplat_file_write(file, data, size, detail);
@@ -330,6 +334,52 @@ class TraceRecorderTest : public Test
             gate_closed = 0;
         }
         gate_cv.notify_all();
+    }
+
+    /* 止まっている書き込みを 1 回だけ進める。 */
+    void pass_one_write()
+    {
+        {
+            std::lock_guard<std::mutex> guard{state_mutex};
+            gate_passes++;
+        }
+        gate_cv.notify_all();
+    }
+
+    // [サブ手順 名前=TraceRecorderTest.PrepareStall]
+    void prepare_stall()
+    {
+        frozen_ns.store(500 * kNanosecondsPerSecond); // [状態] - 単調時計を 500 秒で止める。
+        frozen.store(1);
+        // [状態] - メモリの上限を 1 MiB とする専用ファイルを作成する。
+        write_config(out_dir, R"("verbosity": "full", "buffer_limit": 1048576)");
+        ASSERT_EQ(POTR_OK, create()); // [状態確認] - recorder を作成できること。
+        close_gate();                 // [状態] - パケットの記録の書き込みを止める。
+        record(1U, 4U);               // [状態] - 通番 1 の記録を渡し、その書き込みが止まるまで待つ。
+        // [状態確認] - 書き込みが止まること。
+        ASSERT_TRUE(wait_until([this] { return blocked_writes.load() == 1; }));
+        for (uint32_t i = 2U; i <= 15U; i++)
+        {
+            record(i, 60000U); // [状態] - 本文 60000 バイトの記録を 14 件渡す (使用率 80.3%。抑制が始まる)。
+        }
+        // [状態] - 単調時計を 1000 [ms] 進め、停滞を検出させて受付を止める。
+        frozen_ns.fetch_add(1000 * kNanosecondsPerMillisecond);
+        potr_internal_trace_recorder_poll(recorder);
+        // [状態確認] - 記録の受付が止まっていること。
+        ASSERT_EQ(0, potr_internal_trace_recorder_is_recording(recorder));
+        // [状態確認] - 停滞を WARNING で診断出力に残していること。
+        ASSERT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_WARNING, "no progress"));
+    }
+    // [サブ手順終了]
+
+    /*
+     * 単調時計が count 回読まれるまで待つ。書き込みが止まっている間に時計を読むのは、閉じる操作だけである。
+     * 閉じる操作は、受付を終えた後と、終了を指示した後に、待ち始めの時刻を読む。
+     */
+    bool wait_clock_reads(int64_t count)
+    {
+        const int64_t target = now_calls.load() + count;
+        return wait_until([this, target] { return now_calls.load() >= target; });
     }
 
     bool recording()
@@ -495,6 +545,7 @@ class TraceRecorderTest : public Test
     std::atomic<int64_t> detaches{0};
     std::atomic<int64_t> condvar_disposes{0};
     int64_t gate_closed = 0;
+    int64_t gate_passes = 0; /* gate_closed の間に、進めてよい書き込みの残りの回数 */
 };
 } // namespace
 
@@ -1246,6 +1297,119 @@ TEST_F(TraceRecorderTest, Stall_HaltsAcceptanceThenFlushesAfterWriteReturns)
     EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_STALLED, sums.back().reason);
     // [確認_正常系] - close の後も、記録ファイルが 1 個のままであること。
     EXPECT_EQ(1U, files_in(out_dir).size());
+}
+
+// 停滞で受付を止めた後、残りを書き終える前に閉じた場合も、残りを書き終え、集計の理由が停滞のままであることを確認する。
+// 閉じる操作が受付を終えるまで書き込みを止め、トレースのスレッドが停滞に気付く前に閉じる順序に固定する。
+// potr-req: id=POTR-TRACE-FUNC-049; uuid=97ae34f1-9f00-4095-8750-8443185e589b
+TEST_F(TraceRecorderTest, Stall_CloseBeforeRestIsWritten_KeepsStalledReason)
+{
+    // Arrange
+    prepare_stall();  // [サブ手順参照 名前=TraceRecorderTest.PrepareStall]
+    record(16U, 10U); // [状態] - 受付を止めた後に、記録を 1 件渡す (欠落になる)。
+    const int64_t reads_before_close = now_calls.load();
+    // [状態] - 閉じる操作が受付を終えた後に、書き込みを再開させるスレッドを用意する。
+    bool closing = false;
+    std::thread helper(
+        [&]
+        {
+            closing = wait_until([&] { return now_calls.load() > reads_before_close; });
+            open_gate();
+        });
+
+    // Pre-Assert
+
+    // Act
+    close(); // [手順] - 書き込みを止めたまま potr_internal_trace_recorder_close() を呼び出す。
+    helper.join();
+
+    // Assert
+    EXPECT_TRUE(closing); // [確認_正常系] - 閉じる操作が受付を終えた後に、書き込みを再開させていること。
+    std::vector<entry> entries = read_only_file(out_dir);
+    std::vector<uint32_t> seqs = packet_seqs(entries);
+    std::vector<entry> sums = summaries(entries);
+    ASSERT_EQ(15U, seqs.size()); // [確認_正常系] - 受付済みの 15 件を、最後まで書き出していること。
+    EXPECT_EQ(15U, seqs.back()); // [確認_正常系] - 最後の記録が通番 15 であること。
+    ASSERT_FALSE(sums.empty());  // [確認_正常系] - 集計があること。
+    // [確認_正常系] - 末尾の集計の理由が、停滞による停止 (STALLED) であること。
+    EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_STALLED, sums.back().reason);
+    uint64_t dropped = 0U;
+    uint64_t discarded = 0U;
+    for (const entry &e : sums)
+    {
+        dropped += e.dropped;
+        discarded += e.discarded;
+        // [確認_正常系] - サービスを閉じたこと (CLOSED) を理由とする集計がないこと。
+        EXPECT_NE(POTR_TRACE_SUMMARY_REASON_CLOSED, e.reason);
+    }
+    EXPECT_EQ(1U, dropped);   // [確認_正常系] - 受付を止めた後の 1 件を、欠落として残していること。
+    EXPECT_EQ(0U, discarded); // [確認_正常系] - 捨てた件数が 0 であること。
+}
+
+// 停滞で受付を止めた後、閉じる操作の期限で残りを捨てた場合も、集計の理由が停滞のままで、捨てた件数を残すことを確認する。
+// トレースのスレッドが停滞に気付く前に閉じる場合と、気付いた後に閉じる場合の順序を固定する。
+// potr-req: id=POTR-TRACE-FUNC-049; uuid=97ae34f1-9f00-4095-8750-8443185e589b
+// potr-req: id=POTR-TRACE-FUNC-072; uuid=fd0704c9-01ff-4d4e-96f4-cb5ec85457e0
+TEST_F(TraceRecorderTest, Stall_CloseDeadline_KeepsStalledReasonAndDiscardedCount)
+{
+    for (const int noticed : {0, 1})
+    {
+        SCOPED_TRACE(noticed);
+        // Arrange
+        now_calls.store(0);
+        blocked_writes.store(0);
+        {
+            std::lock_guard<std::mutex> guard{state_mutex};
+            logs.clear();
+        }
+        prepare_stall(); // [サブ手順参照 名前=TraceRecorderTest.PrepareStall 回数=2]
+        if (noticed != 0)
+        {
+            // [状態] - 1 回だけ書き込みを進め、次の書き込みが止まるまで待つ。スレッドは、その前に停滞に気付く。
+            pass_one_write();
+            // [状態確認] - 次の書き込みが止まること。(確認 1 回)
+            ASSERT_TRUE(wait_until([this] { return blocked_writes.load() == 2; }));
+        }
+        const int64_t reads_before_close = now_calls.load();
+        // [状態] - 閉じる操作の間に、単調時計を 1 秒進め、終了が指示された後に書き込みを再開させるスレッドを用意する。
+        bool aborted = false;
+        std::thread helper(
+            [&]
+            {
+                if (wait_until([&] { return now_calls.load() > reads_before_close; }))
+                {
+                    frozen_ns.fetch_add(1000 * kNanosecondsPerMillisecond);
+                    aborted = wait_clock_reads(3);
+                }
+                open_gate();
+            });
+
+        // Pre-Assert
+
+        // Act
+        close(); // [手順] - 書き込みを止めたまま potr_internal_trace_recorder_close() を呼び出す。
+        helper.join();
+
+        // Assert
+        // [確認_異常系] - 終了が指示された後に、書き込みを再開させていること。(確認 2 回)
+        EXPECT_TRUE(aborted);
+        std::vector<entry> entries = read_only_file(out_dir);
+        std::vector<entry> sums = summaries(entries);
+        const uint64_t written = static_cast<uint64_t>(noticed) + 1U;
+        // [確認_異常系] - 途中だった書き込みまでの記録が残っていること。(確認 2 回)
+        EXPECT_EQ(written, packet_seqs(entries).size());
+        ASSERT_EQ(1U, sums.size()); // [確認_異常系] - 集計が 1 件であること。(確認 2 回)
+        // [確認_異常系] - 集計の理由が、停滞による停止 (STALLED) であること。(確認 2 回)
+        EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_STALLED, sums[0].reason);
+        // [確認_異常系] - 残りの記録の件数を、捨てた件数として残していること。(確認 2 回)
+        EXPECT_EQ(15U - written, sums[0].discarded);
+        // [確認_異常系] - 記録の終了の失敗と捨てた件数を、ERROR で診断出力に残していること。(確認 2 回)
+        EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_ERROR, "records were not written within"));
+
+        // Cleanup
+        std::filesystem::remove_all(out_dir);
+        std::filesystem::create_directories(out_dir);
+    }
 }
 
 // 出力障害が発生した場合に、記録だけを止め、理由と件数を診断出力に残し、出力できる場合は記録にも集計を残すことを確認する。

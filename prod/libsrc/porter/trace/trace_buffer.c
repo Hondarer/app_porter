@@ -120,6 +120,7 @@ int potr_internal_trace_buffer_start(potr_internal_trace_buffer *buffer)
     else
     {
         set_mode(buffer, POTR_TRACE_BUFFER_MODE_ACCEPTING);
+        buffer->halted = 0;
     }
 
     cplat_local_lock_unlock(buffer->lock);
@@ -384,6 +385,19 @@ void potr_internal_trace_buffer_get_state(potr_internal_trace_buffer *buffer, in
 
 /* Doxygen コメントは、宣言に記載 */
 
+int potr_internal_trace_buffer_was_halted(potr_internal_trace_buffer *buffer)
+{
+    int halted;
+
+    cplat_local_lock_lock(buffer->lock, cplat_timespan_infinity());
+    halted = buffer->halted;
+    cplat_local_lock_unlock(buffer->lock);
+
+    return halted;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
 int potr_internal_trace_buffer_is_suppressing(const potr_internal_trace_buffer *buffer)
 {
     return (cplat_atomic_load_i32(&buffer->suppressing, CPLAT_MEMORY_ORDER_ACQUIRE) != 0) ? 1 : 0;
@@ -417,6 +431,7 @@ static int detect_stall_locked(potr_internal_trace_buffer *buffer, const cplat_m
     /* 受付済みの記録は保持し、新しい記録の受付だけを止める。以後の記録は欠落として数える。 */
     set_mode(buffer, POTR_TRACE_BUFFER_MODE_HALTED);
     set_suppressing(buffer, 0);
+    buffer->halted = 1;
 
     return 1;
 }

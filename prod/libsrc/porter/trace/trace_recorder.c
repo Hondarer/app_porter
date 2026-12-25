@@ -241,6 +241,14 @@ static void complete_stop(potr_internal_trace_recorder *recorder);
 static void abort_pending(potr_internal_trace_recorder *recorder);
 
 /**
+ *  @brief          閉じる操作で記録を終えるときに、集計に残す理由を決めます。
+ *  @param[in,out]  recorder  recorder。
+ *  @param[in]      reason    停滞で受付を止めていない場合の理由。
+ *  @return         停滞で受付を止めた後であれば POTR_TRACE_SUMMARY_REASON_STALLED、それ以外は @p reason。
+ */
+static int close_reason(potr_internal_trace_recorder *recorder, int reason);
+
+/**
  *  @brief          出力障害として記録を止めます。未出力の記録は捨て、欠落として扱います。
  *  @param[in,out]  recorder   recorder。
  *  @param[in]      operation  失敗した操作の名前。
@@ -692,7 +700,7 @@ static void recorder_thread(void *arg)
 
             if (record_count == 0U)
             {
-                recorder->stop_reason = (int)POTR_TRACE_SUMMARY_REASON_CLOSED;
+                recorder->stop_reason = close_reason(recorder, (int)POTR_TRACE_SUMMARY_REASON_CLOSED);
                 complete_stop(recorder);
                 break;
             }
@@ -1252,6 +1260,7 @@ static void abort_pending(potr_internal_trace_recorder *recorder)
 {
     uint64_t discarded;
     uint64_t dropped;
+    int reason = close_reason(recorder, (int)POTR_TRACE_SUMMARY_REASON_CLOSE_DEADLINE);
 
     cplat_atomic_store_i32(&recorder->capture, 0, CPLAT_MEMORY_ORDER_RELEASE);
     potr_internal_trace_buffer_stop(&recorder->buffer);
@@ -1263,12 +1272,30 @@ static void abort_pending(potr_internal_trace_recorder *recorder)
     recorder->close_discarded = discarded;
 
     /*
-     * 捨てた件数と、close の期限で打ち切ったことを記録ファイルに残す。
+     * 捨てた件数と、記録が終わった理由を記録ファイルに残す。
      * 所有を受け取った後は診断出力へ出力できないため、書き込みと閉じる処理の失敗は扱わない。
      * 所有を受け取っていない場合の件数は、close がスレッドの終了を待った後に診断出力へ残す。
      */
-    (void)write_summary(recorder, (int)POTR_TRACE_SUMMARY_REASON_CLOSE_DEADLINE, dropped, discarded, NULL);
+    (void)write_summary(recorder, reason, dropped, discarded, NULL);
     (void)potr_internal_trace_file_close(&recorder->file, NULL);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static int close_reason(potr_internal_trace_recorder *recorder, int reason)
+{
+    if (recorder->stop_reason == (int)POTR_TRACE_SUMMARY_REASON_STALLED)
+    {
+        return (int)POTR_TRACE_SUMMARY_REASON_STALLED;
+    }
+
+    /* トレースのスレッドが停滞に気付く前に、close が受付を終えた場合も、先に起きた停滞を理由として残す。 */
+    if (recorder->stop_reason == 0 && potr_internal_trace_buffer_was_halted(&recorder->buffer) != 0)
+    {
+        return (int)POTR_TRACE_SUMMARY_REASON_STALLED;
+    }
+
+    return reason;
 }
 
 /* Doxygen コメントは、宣言に記載 */

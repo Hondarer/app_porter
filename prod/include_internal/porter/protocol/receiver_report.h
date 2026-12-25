@@ -16,6 +16,35 @@
 #include <porter/potr_flow_control.h>
 #include <porter/security/certificate.h>
 
+/**
+ *  @brief          開封済みの受信報告の形式が正しいかを返します。
+ *  @param[in]      packet  開封済みの受信報告 (payload_size はホスト バイト オーダー)。NULL は許可しません。
+ *  @return         ペイロード長と経路ごとの状態の値が正しく、許可数の上限 (seq_num) が 0 の場合に
+ *                  送出上限 (ack_num) も 0 であれば 1、それ以外は 0。
+ *                  失敗モードのない述語のため共通結果コードの適用対象外。
+ */
+static inline int receiver_report_is_well_formed(const potr_packet *packet)
+{
+    size_t i;
+
+    if (packet->payload == NULL || packet->payload_size != POTR_MAX_PATH ||
+        (packet->seq_num == 0U && packet->ack_num != 0U))
+    {
+        return 0;
+    }
+
+    for (i = 0U; i < POTR_MAX_PATH; i++)
+    {
+        if (packet->payload[i] != POTR_PING_STATE_UNDEFINED && packet->payload[i] != POTR_PING_STATE_NORMAL &&
+            packet->payload[i] != POTR_PING_STATE_ABNORMAL)
+        {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
 /** 片方向 UDP の返送元セッション。離脱後も再利用までリプレイ記録を保持します。 */
 typedef struct potr_internal_receiver
 {

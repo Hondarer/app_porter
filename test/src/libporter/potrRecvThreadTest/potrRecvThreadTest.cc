@@ -1052,7 +1052,7 @@ static void receive_datagram(potr_context &ctx, cplat_thread_fn &entry)
 }
 // [サブ手順終了]
 
-// 片方向の送信者は制御パケットを処理する前に記録し、RAW では記録だけを行うことの確認
+// 片方向の送信者は制御パケットを処理する前に記録し、RAW では、受け取らないフロー制御を役割に合わない入力として、記録だけを行うことの確認
 TEST(potrRecvThreadTest, oneway_sender_records_before_handling)
 {
     // Arrange
@@ -1105,6 +1105,11 @@ TEST(potrRecvThreadTest, oneway_sender_records_before_handling)
             const int expected_pending_at_record =
                 (type == POTR_TYPE_UNICAST && flags != POTR_FLAG_FLOW_CONTROL) ? 1 : 0;
             const int expected_pending = (!raw && flags == POTR_FLAG_FLOW_CONTROL) ? 1 : expected_pending_at_record;
+            int expected_result = static_cast<int>(POTR_TRACE_RESULT_OK);
+            if (raw && flags == POTR_FLAG_FLOW_CONTROL)
+            {
+                expected_result = static_cast<int>(POTR_TRACE_DISCARD_MALFORMED);
+            }
 
             // Pre-Assert
             // [Pre-Assert確認_正常系 回数=6*3] - thread_recv_dispatch_packet() が呼び出されないこと。
@@ -1115,11 +1120,11 @@ TEST(potrRecvThreadTest, oneway_sender_records_before_handling)
                 // [Pre-Assert確認_正常系 回数=3*3] - potr_internal_path_group_select() が &ctx、nullptr を指定して 1 回呼び出されること。
                 EXPECT_CALL(mock_porter, potr_internal_path_group_select(&ctx, nullptr, _)).Times(1);
             }
-            // [Pre-Assert確認_正常系 回数=6*3] - potr_internal_trace_point_record_recv() が &ctx、0、wire、sizeof(wire)、flags と同じフラグのパケット、POTR_TRACE_RESULT_OK を指定して 1 回呼び出されること。
+            // [Pre-Assert確認_正常系 回数=6*3] - potr_internal_trace_point_record_recv() が &ctx、0、wire、sizeof(wire)、flags と同じフラグのパケット、条件ごとの expected_result を指定して 1 回呼び出されること。
             // [Pre-Assert手順] - potr_internal_trace_point_record_recv() で記録時の抑制要求フラグを pending_at_record に保存する。
             EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire),
                                                                            Field(&potr_packet::flags, flags), _,
-                                                                           POTR_TRACE_RESULT_OK))
+                                                                           expected_result))
                 .WillOnce(WithoutArgs(
                     [&]
                     {
@@ -1241,6 +1246,85 @@ TEST(potrRecvThreadTest, malformed_flow_control_is_recorded_once_and_discarded)
 
         // Assert
         EXPECT_EQ(nullptr, ctx.receivers); // [確認_異常系 回数=7] - 受信者を登録しないこと。
+    }
+}
+
+// 片方向の送信者が、受け取らない状態のフロー制御パケットと形式が不正な受信報告を、再送攻撃の検出での破棄と区別して、1 件だけ記録することの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST(potrRecvThreadTest, oneway_sender_records_unreceivable_control_packets_as_malformed)
+{
+    // Arrange
+    struct Input
+    {
+        const char *name;
+        uint8_t payload[POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE + POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE];
+        uint16_t payload_size;
+        uint32_t ack_num;
+        uint16_t flags;
+        uint8_t padding[2]; // 構造体の末尾を 4 バイト境界にそろえるためのパディング
+    };
+    // [状態] - 片方向 UDP の 3 種と各 RAW の送信者で、問い合わせ、監視対象の一覧、長さが不正な受信報告、
+    //          状態の値が不正な受信報告、許可数が 0 なのに送出上限がある受信報告を 1 件ずつ受信する。
+    const Input inputs[] = {
+        {"query", {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_QUERY)}, 1U, 0U, POTR_FLAG_FLOW_CONTROL, {}},
+        {"monitor",
+         {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_MONITOR), 1U},
+         static_cast<uint16_t>(POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE + POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE),
+         0U,
+         POTR_FLAG_FLOW_CONTROL,
+         {}},
+        {"report_size", {}, static_cast<uint16_t>(POTR_MAX_PATH - 1U), 0U, POTR_FLAG_REPORT, {}},
+        {"report_state", {0xFFU}, static_cast<uint16_t>(POTR_MAX_PATH), 0U, POTR_FLAG_REPORT, {}},
+        {"report_limit", {}, static_cast<uint16_t>(POTR_MAX_PATH), 1U, POTR_FLAG_REPORT, {}},
+    };
+    for (const auto type : {POTR_TYPE_MULTICAST, POTR_TYPE_BROADCAST, POTR_TYPE_UNICAST, POTR_TYPE_MULTICAST_RAW,
+                            POTR_TYPE_BROADCAST_RAW, POTR_TYPE_UNICAST_RAW})
+    {
+        for (const auto &input : inputs)
+        {
+            SCOPED_TRACE(Message() << "type " << type << ", " << input.name);
+            NiceMock<Mock_cplat> mock_cplat;
+            NiceMock<Mock_porter> mock_porter;
+            potr_context ctx = {};
+            ctx.recv_payload_capacity = 64U;
+            // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+            porter_test_owned_lock window_lock(&ctx.send_window_mutex);
+            ctx.role = POTR_ROLE_SENDER;
+            ctx.service.type = type;
+            uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+            cplat_thread_fn entry = nullptr;
+            prepare_datagram(mock_cplat, mock_porter, ctx, wire, input.flags,
+                             entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareDatagram 回数=6*5]
+            potr_packet pkt = {};
+            pkt.service_id = ctx.service.service_id;
+            pkt.session_id = 42U;
+            pkt.flags = input.flags;
+            pkt.ack_num = input.ack_num;
+            pkt.payload = input.payload;
+            pkt.payload_size = input.payload_size;
+            // [状態] - potr_internal_packet_parse() から、条件ごとの pkt を設定して POTR_OK を返すように既定動作を設定する。
+            ON_CALL(mock_porter, potr_internal_packet_parse(_, wire, POTR_PACKET_HEADER_SIZE))
+                .WillByDefault(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
+
+            // Pre-Assert
+            // [Pre-Assert確認_異常系 回数=6*5] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
+            EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+            // [Pre-Assert確認_異常系 回数=6*5] - potr_internal_trace_point_record_recv() が、POTR_TRACE_DISCARD_MALFORMED を指定して 1 回だけ呼び出されること。
+            EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire),
+                                                                           Field(&potr_packet::flags, input.flags), _,
+                                                                           POTR_TRACE_DISCARD_MALFORMED))
+                .Times(1);
+            // [Pre-Assert確認_異常系 回数=6*5] - potr_internal_send_queue_wake_flow() が呼び出されないこと。
+            EXPECT_CALL(mock_porter, potr_internal_send_queue_wake_flow(_)).Times(0);
+            // [Pre-Assert確認_異常系 回数=6*5] - thread_recv_dispatch_packet() が呼び出されないこと。
+            EXPECT_CALL(mock_porter, thread_recv_dispatch_packet(_, _, _, _, _, _)).Times(0);
+
+            // Act
+            receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram 回数=6*5]
+
+            // Assert
+            EXPECT_EQ(nullptr, ctx.receivers); // [確認_異常系 回数=6*5] - 受信者を登録しないこと。
+        }
     }
 }
 
@@ -1553,6 +1637,71 @@ TEST(potrRecvThreadTest, group_discards_packet_returned_from_own_station)
         EXPECT_CALL(mock_porter,
                     potr_internal_trace_point_record_recv(&ctx, 0, wire, _, _, _, POTR_TRACE_DISCARD_SESSION))
             .Times(1);
+
+        // Act
+        receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram 回数=2]
+
+        // Assert
+
+        // Cleanup
+        delegate_real_cplat_local_lock_dispose(ctx.peers_mutex);
+        delegate_real_cplat_local_lock_dispose(ctx.certificate_mutex);
+    }
+}
+
+// GROUP の局が、使わないフロー制御パケットを、形式が正しい場合も役割に合わない入力として、1 件だけ記録することの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST(potrRecvThreadTest, group_records_flow_control_as_malformed)
+{
+    // Arrange
+    const uint8_t payloads[2][POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {
+        {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_SUPPRESS), 0U, 0U, 0U, 1U,
+         static_cast<uint8_t>(POTR_FLOW_CONTROL_REASON_CAPACITY)},
+        {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_QUERY)}};
+    const size_t sizes[2] = {POTR_FLOW_CONTROL_PAYLOAD_SIZE, POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE};
+    // [状態] - 固定のメンバー 2 の追跡中のセッションから、形式の正しい抑制の要求と問い合わせを 1 件ずつ受信する。
+    for (size_t i = 0U; i < 2U; i++)
+    {
+        SCOPED_TRACE(i);
+        NiceMock<Mock_cplat> mock_cplat;
+        NiceMock<Mock_porter> mock_porter;
+        potr_context ctx = {};
+        ctx.recv_payload_capacity = 64U;
+        potr_internal_group_member members[2] = {};
+        potr_internal_peer_context peer = {};
+        uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+        uint8_t opened[POTR_PACKET_HEADER_SIZE] = {};
+        cplat_thread_fn entry = nullptr;
+        prepare_group_datagram(mock_cplat, mock_porter, ctx, members, wire, 2U, POTR_FLAG_FLOW_CONTROL,
+                               entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareGroupDatagram 回数=2]
+        ctx.recv_crypto_buf = opened;
+        peer.active = 1;
+        peer.is_fixed = 1;
+        peer.member_id = 2U;
+        peer.peer_session_known = 1;
+        peer.peer_session_id = 42U;
+        potr_packet pkt = {};
+        pkt.service_id = ctx.service.service_id;
+        pkt.session_id = 42U;
+        pkt.member_id = 2U;
+        pkt.flags = POTR_FLAG_FLOW_CONTROL;
+        pkt.payload = payloads[i];
+        pkt.payload_size = static_cast<uint16_t>(sizes[i]);
+        // [状態] - potr_internal_packet_parse() から、条件ごとの pkt を設定して POTR_OK を返すように既定動作を設定する。
+        ON_CALL(mock_porter, potr_internal_packet_parse(_, wire, POTR_PACKET_HEADER_SIZE))
+            .WillByDefault(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
+        // [状態] - potr_internal_peer_find_group_fixed() から &peer を返すように既定動作を設定する。
+        ON_CALL(mock_porter, potr_internal_peer_find_group_fixed(&ctx, 2U)).WillByDefault(Return(&peer));
+
+        // Pre-Assert
+        // [Pre-Assert確認_異常系 回数=2] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
+        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+        // [Pre-Assert確認_異常系 回数=2] - potr_internal_trace_point_record_recv() が POTR_TRACE_DISCARD_MALFORMED を指定して 1 回だけ呼び出されること。
+        EXPECT_CALL(mock_porter,
+                    potr_internal_trace_point_record_recv(&ctx, 0, wire, _, _, _, POTR_TRACE_DISCARD_MALFORMED))
+            .Times(1);
+        // [Pre-Assert確認_異常系 回数=2] - potr_internal_flow_control_on_packet() が呼び出されないこと。
+        EXPECT_CALL(mock_porter, potr_internal_flow_control_on_packet(_, _, _)).Times(0);
 
         // Act
         receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram 回数=2]

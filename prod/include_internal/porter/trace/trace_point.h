@@ -45,7 +45,11 @@ extern "C"
      */
     typedef enum potr_internal_trace_discard_reason
     {
-        /** 解析できない (ヘッダーの長さの不足、ペイロード長の不整合、形式が不正なフロー制御パケット)。 */
+        /**
+         *  解析できない、または自分の役割では受け取らない形式である
+         *  (ヘッダーの長さの不足、ペイロード長の不整合、形式が不正なフロー制御パケットと受信報告、
+         *  自分の役割では受け取らない状態のフロー制御パケット)。
+         */
         POTR_TRACE_DISCARD_MALFORMED = POTR_TRACE_RESULT_RECV_DISCARD_BASE,
 
         /** サービス ID が自分のサービスと異なる。 */

@@ -27,6 +27,7 @@
 
 #include <porter/protocol/packet.h>
 #include <porter/protocol/payload_limit.h>
+#include <porter/protocol/receiver_report.h>
 #include <porter/protocol/window.h>
 #include <porter/potr_context.h>
 #include <porter/potr_peer_table.h>
@@ -630,6 +631,7 @@ static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8
     int auth_failed = 0;
     int is_new_session = 0;
     int is_peer_limit = 0;
+    int trace_result = (int)POTR_TRACE_RESULT_OK;
     int ret;
     thread_recv_slot peer_slot;
 
@@ -912,7 +914,14 @@ static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8
      */
     (void)potr_internal_payload_limit_observe(&peer->payload_limit, &peer->replay_window, pkt, wire_hdr);
 
-    potr_internal_trace_point_recv(ctx, path_idx, wire_hdr, wire_size, pkt, sender_addr, (int)POTR_TRACE_RESULT_OK);
+    /* GROUP はフロー制御パケットを使わない。以降の処理でも、状態によらず反映しない。 */
+    if ((pkt->flags & POTR_FLAG_FLOW_CONTROL) != 0U &&
+        !thread_recv_accepts_flow_control(ctx->service.type, ctx->role, pkt))
+    {
+        trace_result = (int)POTR_TRACE_DISCARD_MALFORMED;
+    }
+
+    potr_internal_trace_point_recv(ctx, path_idx, wire_hdr, wire_size, pkt, sender_addr, trace_result);
     thread_recv_slot_init_peer(&peer_slot, ctx, peer);
 
     if ((pkt->flags & POTR_FLAG_FIN) != 0U)
@@ -1730,11 +1739,14 @@ static void recv_thread_func(void *arg)
             replay_result = check_service_replay(ctx, &pkt, buf);
 
             /*
-             * 片方向 UDP の送信者は、フロー制御パケットの形式を、受信者の管理表へ反映する処理の中で検査する。
-             * 形式が不正なパケットを、リプレイの検査での破棄と区別して記録する。
+             * 片方向 UDP の送信者は、フロー制御パケットと受信報告の形式を、受信者の管理表へ反映する処理の中で検査する。
+             * 形式が不正なパケットと、送信者が受け取らない状態のフロー制御パケットを、
+             * リプレイの検査での破棄と区別して記録する。
              */
-            if (is_oneway_udp_sender(ctx->service.type, ctx->role) && (pkt.flags & POTR_FLAG_FLOW_CONTROL) != 0U &&
-                !flow_control_is_well_formed(&pkt))
+            if (is_oneway_udp_sender(ctx->service.type, ctx->role) &&
+                (((pkt.flags & POTR_FLAG_FLOW_CONTROL) != 0U &&
+                  !thread_recv_accepts_flow_control(ctx->service.type, ctx->role, &pkt)) ||
+                 (pkt.flags == POTR_FLAG_REPORT && !receiver_report_is_well_formed(&pkt))))
             {
                 potr_internal_trace_point_recv(ctx, i, buf, recv_len, &pkt, &sender_addr,
                                                (int)POTR_TRACE_DISCARD_MALFORMED);
@@ -1855,12 +1867,12 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
 {
     potr_packet pkt;
     size_t wire_size = POTR_PACKET_HEADER_SIZE + (size_t)wire_payload_size;
-    int trace_result = (int)POTR_TRACE_RESULT_OK;
 
     /*
      * パケットを解析する。
      * 以降は、受信検証の結果が決まった時点 (破棄する直前、または種別ごとの処理へ渡す直前) に、
      * フレーム 1 個につき 1 件を通信記録へ渡す。フレームを読み終えてから呼ばれるため、分割して読み取っても重複しない。
+     * FIN と DATA は、セッションの採否が受信検証の最後になるため、採否が決まった時点で記録する。
      */
     if (potr_internal_packet_parse(&pkt, buf, wire_size) != POTR_OK)
     {
@@ -1937,17 +1949,18 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
         potr_internal_flow_control_on_payload_limit(ctx, NULL);
     }
 
-    if ((pkt.flags & POTR_FLAG_FLOW_CONTROL) != 0U && !flow_control_is_well_formed(&pkt))
-    {
-        trace_result = (int)POTR_TRACE_DISCARD_MALFORMED;
-    }
-
-    /* 受信検証を通過した。種別ごとの処理が FIN_ACK などを送出する前に記録する。 */
-    potr_internal_trace_point_recv(ctx, path_idx, buf, wire_size, &pkt, NULL, trace_result);
-
-    /* パケット種別に応じた処理を行う。 */
+    /* パケット種別に応じた処理を行う。FIN_ACK などを送出する前に、どの種別でも 1 件だけ記録する。 */
     if (pkt.flags & POTR_FLAG_FLOW_CONTROL)
     {
+        int trace_result = (int)POTR_TRACE_RESULT_OK;
+
+        if (!thread_recv_accepts_flow_control(ctx->service.type, ctx->role, &pkt))
+        {
+            trace_result = (int)POTR_TRACE_DISCARD_MALFORMED;
+        }
+
+        potr_internal_trace_point_recv(ctx, path_idx, buf, wire_size, &pkt, NULL, trace_result);
+
         /* 相手からの抑制の要求または解除を、送信側の状態へ反映する。 */
         potr_internal_flow_control_on_packet(ctx, NULL, &pkt);
         return POTR_OK;
@@ -1955,6 +1968,7 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
 
     if (pkt.flags & POTR_FLAG_FIN_ACK)
     {
+        potr_internal_trace_point_recv(ctx, path_idx, buf, wire_size, &pkt, NULL, (int)POTR_TRACE_RESULT_OK);
         POTR_TRACE(CPLAT_TRACE_LEVEL_INFO, "tcp_recv[service_id=%" PRId64 " path=%d]: FIN_ACK ack=%u",
                    ctx->service.service_id, path_idx, (unsigned)pkt.ack_num);
         thread_recv_fin_on_ack(ctx, pkt.ack_num);
@@ -1970,12 +1984,14 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
         if (!thread_recv_session_adopt(svc_slot, &pkt))
         {
             cplat_local_lock_unlock(ctx->recv_window_mutex);
+            potr_internal_trace_point_recv(ctx, path_idx, buf, wire_size, &pkt, NULL, (int)POTR_TRACE_DISCARD_SESSION);
             POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
                        "tcp_recv[service_id=%" PRId64 " path=%d]: FIN session mismatch, ignored",
                        ctx->service.service_id, path_idx);
             return POTR_OK;
         }
 
+        potr_internal_trace_point_recv(ctx, path_idx, buf, wire_size, &pkt, NULL, (int)POTR_TRACE_RESULT_OK);
         POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
                    "tcp_recv[service_id=%" PRId64 " path=%d]: FIN received (fin_target_seq=%u recv_next=%u)",
                    ctx->service.service_id, path_idx, (unsigned)fin_target_seq, (unsigned)ctx->recv_window.next_seq);
@@ -2008,6 +2024,8 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
     else if (pkt.flags & POTR_FLAG_PING)
     {
         int ping_state_changed;
+
+        potr_internal_trace_point_recv(ctx, path_idx, buf, wire_size, &pkt, NULL, (int)POTR_TRACE_RESULT_OK);
 
         /* PING 受信: 最終受信時刻と受信状態を更新する。 */
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "tcp_recv[service_id=%" PRId64 " path=%d]: PING seq=%u",
@@ -2047,12 +2065,15 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
             if (!thread_recv_session_adopt(svc_slot, &pkt))
             {
                 cplat_local_lock_unlock(ctx->recv_window_mutex);
+                potr_internal_trace_point_recv(ctx, path_idx, buf, wire_size, &pkt, NULL,
+                                               (int)POTR_TRACE_DISCARD_SESSION);
                 POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
                            "tcp_recv[service_id=%" PRId64 " path=%d]: DATA session mismatch, ignored",
                            ctx->service.service_id, path_idx);
                 return POTR_OK;
             }
 
+            potr_internal_trace_point_recv(ctx, path_idx, buf, wire_size, &pkt, NULL, (int)POTR_TRACE_RESULT_OK);
             pushed = potr_internal_window_recv_push(&ctx->recv_window, &pkt);
 
             /*
@@ -2152,6 +2173,11 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
                 return POTR_ERR_EOF;
             }
         }
+    }
+    else
+    {
+        /* 処理を持たない種別も、受信検証を通過した入力として記録する。 */
+        potr_internal_trace_point_recv(ctx, path_idx, buf, wire_size, &pkt, NULL, (int)POTR_TRACE_RESULT_OK);
     }
 
     return POTR_OK;

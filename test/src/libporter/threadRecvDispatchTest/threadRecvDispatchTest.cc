@@ -367,6 +367,116 @@ TEST(threadRecvDispatchTest, flow_control_records_format_and_session_result)
     }
 }
 
+namespace
+{
+/** 形式の正しいフロー制御パケットを、状態ごとに作ります。戻り値の payload は、同じ状態の間は変わりません。 */
+struct FlowControlPayloads
+{
+    static const size_t kCount = 5U;
+    uint8_t bytes[kCount][POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE + POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE] = {
+        {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_SUPPRESS), 0U, 0U, 0U, 1U,
+         static_cast<uint8_t>(POTR_FLOW_CONTROL_REASON_CAPACITY)},
+        {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_RESUME), 0U, 0U, 0U, 1U, 0U},
+        {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_MONITOR), 1U},
+        {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_QUERY)},
+        {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_UNLIMITED), 0U, 0U, 0U, 0U},
+    };
+    uint16_t sizes[kCount] = {
+        static_cast<uint16_t>(POTR_FLOW_CONTROL_PAYLOAD_SIZE), static_cast<uint16_t>(POTR_FLOW_CONTROL_PAYLOAD_SIZE),
+        static_cast<uint16_t>(POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE + POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE),
+        static_cast<uint16_t>(POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE),
+        static_cast<uint16_t>(POTR_FLOW_CONTROL_UNLIMITED_PAYLOAD_SIZE)};
+};
+
+/** 通信種別と役割ごとに、受け取る状態です。received の並びは、抑制の要求、解除、監視対象の一覧、問い合わせ、上限なしです。 */
+struct FlowControlRoleCase
+{
+    potr_type type;
+    potr_role role;
+    int received[FlowControlPayloads::kCount];
+    int multi_peer; // ピアごとのスロットを使うか (N 対 1 のサーバー)
+};
+} // namespace
+
+// 形式の正しいフロー制御パケットを、自分の役割で受け取る状態だけ受け入れた入力として、ほかは役割に合わない入力として、1 件だけ記録することの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST(threadRecvDispatchTest, flow_control_of_other_role_is_recorded_as_malformed)
+{
+    // Arrange
+    // [状態] - 振り分けを使う 9 通りの通信種別と役割について、フロー制御パケットの 5 種の状態を、追跡中のセッションから受ける条件を用意する。
+    const FlowControlPayloads payloads = {};
+    const FlowControlRoleCase cases[] = {
+        {POTR_TYPE_UNICAST, POTR_ROLE_RECEIVER, {0, 0, 0, 1, 0}, 0},
+        {POTR_TYPE_MULTICAST, POTR_ROLE_RECEIVER, {0, 0, 1, 0, 0}, 0},
+        {POTR_TYPE_BROADCAST, POTR_ROLE_RECEIVER, {0, 0, 1, 0, 0}, 0},
+        {POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_SENDER, {1, 1, 0, 1, 1}, 0},
+        {POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_RECEIVER, {1, 1, 0, 1, 1}, 0},
+        {POTR_TYPE_UNICAST_BIDIR_N1, POTR_ROLE_RECEIVER, {1, 1, 0, 1, 1}, 1},
+        {POTR_TYPE_UNICAST_RAW, POTR_ROLE_RECEIVER, {0, 0, 0, 0, 0}, 0},
+        {POTR_TYPE_MULTICAST_RAW, POTR_ROLE_RECEIVER, {0, 0, 0, 0, 0}, 0},
+        {POTR_TYPE_BROADCAST_RAW, POTR_ROLE_RECEIVER, {0, 0, 0, 0, 0}, 0},
+    };
+    for (const auto &item : cases)
+    {
+        for (size_t i = 0U; i < FlowControlPayloads::kCount; i++)
+        {
+            SCOPED_TRACE(Message() << "type " << item.type << ", role " << item.role << ", payload " << i);
+            NiceMock<Mock_cplat> mock_cplat;
+            NiceMock<Mock_porter> mock_porter;
+            potr_context ctx = {};
+            potr_internal_peer_context peer = {};
+            thread_recv_slot slot = {};
+            cplat_ipv4_endpoint sender = {};
+            uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+            potr_packet pkt = {};
+            ctx.role = item.role;
+            ctx.service.type = item.type;
+            ctx.is_multi_peer = item.multi_peer;
+            ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+            ctx.peer_session_known = 1;
+            ctx.peer_session_id = 200U;
+            peer.active = 1;
+            peer.peer_session_known = 1;
+            peer.peer_session_id = 200U;
+            potr_internal_peer_context *expected_peer = nullptr;
+            if (item.multi_peer != 0)
+            {
+                expected_peer = &peer;
+                thread_recv_slot_init_peer(&slot, &ctx, &peer);
+            }
+            else
+            {
+                thread_recv_slot_init_ctx(&slot, &ctx);
+            }
+            pkt.flags = POTR_FLAG_FLOW_CONTROL;
+            pkt.session_id = 200U;
+            pkt.payload = payloads.bytes[i];
+            pkt.payload_size = payloads.sizes[i];
+            int expected_result = static_cast<int>(POTR_TRACE_DISCARD_MALFORMED);
+            if (item.received[i] != 0)
+            {
+                expected_result = static_cast<int>(POTR_TRACE_RESULT_OK);
+            }
+
+            // Pre-Assert
+            // [Pre-Assert確認_正常系 回数=9*5] - potr_internal_trace_point_record_recv() が、条件ごとの expected_result を指定して 1 回だけ呼び出されること。
+            EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire), &pkt, &sender,
+                                                                           expected_result))
+                .Times(1);
+            // [Pre-Assert確認_正常系 回数=9*5] - 反映するかどうかを決める potr_internal_flow_control_on_packet() が、状態によらず 1 回呼び出されること。
+            EXPECT_CALL(mock_porter, potr_internal_flow_control_on_packet(&ctx, expected_peer, &pkt)).Times(1);
+
+            // Act
+            // [手順] - パケットを振り分ける。
+            const int changed = thread_recv_dispatch_packet(&slot, &pkt, 0, &sender, wire, sizeof(wire));
+
+            // Assert
+            // [確認_正常系 回数=9*5] - thread_recv_dispatch_packet() の戻り値が 0 であること。
+            EXPECT_EQ(0, changed);
+        }
+    }
+}
+
 // 双方向 1 対 1 の送信者で、受信スレッドから渡された各パケットを 1 回だけ記録することの確認
 TEST(threadRecvDispatchTest, bidirectional_sender_records_each_control_packet_once)
 {

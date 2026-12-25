@@ -86,6 +86,8 @@ extern "C"
         int mode;                         /**< 受付の状態 (@ref potr_internal_trace_buffer_mode)。 */
         int suppress_capable;             /**< 送出の抑制の対象の通信種別であれば 0 以外。 */
         int closing;                      /**< サービスを閉じる操作の開始後は 0 以外。抑制を始めません。 */
+        int halted;                       /**< 停滞で受付を止めていれば 0 以外。次に受付を始めるまで残します。 */
+        uint8_t pad[4];                   /**< 明示的アラインメントです。 */
         cplat_atomic_i32 suppressing;     /**< 送出を抑制している間は 1。ロックなしで読み取れます。 */
         cplat_atomic_i32 accepting;       /**< 記録を受け付けている間は 1。ロックなしで読み取れます。 */
     } potr_internal_trace_buffer;
@@ -224,6 +226,16 @@ extern "C"
      */
     extern void potr_internal_trace_buffer_get_state(potr_internal_trace_buffer *buffer, int *mode_out,
                                                      size_t *used_out, uint64_t *record_count_out);
+
+    /**
+     *  @brief          最後に受付を始めた後に、停滞で受付を止めたかを返します。
+     *  @param[in,out]  buffer  保持領域。NULL は不可です。
+     *  @return         停滞で受付を止めた場合は 1、それ以外は 0。
+     *
+     *  potr_internal_trace_buffer_stop() で受付を終えた後も、次に受付を始めるまで変わりません。
+     *  閉じる操作が受付を終えた後に、記録が止まった理由を調べるために使います。
+     */
+    extern int potr_internal_trace_buffer_was_halted(potr_internal_trace_buffer *buffer);
 
     /**
      *  @brief          送出を抑制しているかを返します。

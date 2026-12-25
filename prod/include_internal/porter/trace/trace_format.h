@@ -124,7 +124,7 @@ extern "C"
     {
         POTR_TRACE_SUMMARY_REASON_DROPPED = 1,        /**< 記録の途中で欠落があった。 */
         POTR_TRACE_SUMMARY_REASON_DISABLED = 2,       /**< 記録を無効にした、または設定の猶予切れで止めた。 */
-        POTR_TRACE_SUMMARY_REASON_STALLED = 3,        /**< 書き出しの停滞で記録を止めた。 */
+        POTR_TRACE_SUMMARY_REASON_STALLED = 3,        /**< 書き出しの停滞で記録を止めた (その後に閉じた場合を含む)。 */
         POTR_TRACE_SUMMARY_REASON_OUTPUT_FAILURE = 4, /**< 出力障害で記録を止めた。 */
         POTR_TRACE_SUMMARY_REASON_CLOSED = 5,         /**< サービスを閉じ、受付済みの記録を書き終えた。 */
         POTR_TRACE_SUMMARY_REASON_CLOSE_DEADLINE = 6  /**< サービスを閉じる操作の期限で打ち切った。 */

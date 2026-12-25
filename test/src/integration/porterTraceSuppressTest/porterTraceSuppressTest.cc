@@ -989,6 +989,38 @@ TEST_F(porterTraceSuppressTest, retransmission_continues_while_sender_is_suppres
 }
 // [サブ手順参照 名前=porterTraceSuppressFixture.TearDown]
 
+// 記録の書き出しの停滞の後、受付済みの記録を書き終える前にサービスを閉じても、終了の理由が停滞のままであることの確認
+// potr-req: id=POTR-TRACE-FUNC-049; uuid=97ae34f1-9f00-4095-8750-8443185e589b
+TEST_F(porterTraceSuppressTest, stalled_reason_is_kept_when_closed_right_after_write_returns)
+{
+    // Arrange
+    // [サブ手順参照 名前=porterTraceSuppressFixture.SetUp]
+    const SuppressCase param = {"unicast", POTR_TYPE_UNICAST, 0};
+    // [サブ手順参照 名前=porterTraceSuppressFixture.preparePorts]
+    preparePorts();
+    // [サブ手順参照 名前=porterTraceSuppressFixture.openPair]
+    openPair(param, 0, 1); // [状態] - 受信側だけが通信を記録する。
+
+    // Pre-Assert
+
+    // Act
+    set_gate(1U, WRITE_GATE_CLOSED); // [手順] - 受信側の記録の書き出しを止める。
+    start_sending(kMessages);        // [手順] - 別のスレッドで、2,000 件のメッセージを送り始める。
+    const bool all_received = wait_for([] { return s_stations[1].received.size() >= kMessages; });
+    finish_sending(!all_received); // [手順] - 書き出しを止めたまま、すべてのメッセージが届くまで待つ。
+    set_gate(1U, WRITE_GATE_OPEN); // [手順] - 書き出しを再開させ、書き終えるのを待たずに、受信側を閉じる。
+    // [サブ手順参照 名前=porterTraceSuppressFixture.closeStation]
+    closeStation(1U);
+    const TraceContents trace = read_trace(1U); // [手順] - 記録ファイルを読む。
+
+    // Assert
+    EXPECT_TRUE(all_received);    // [確認_正常系] - 書き出しが止まったままでも、2,000 件がすべて届くこと。
+    EXPECT_GT(trace.dropped, 0U); // [確認_正常系] - 受付を止めた後のパケットが、欠落として数えられること。
+    // [確認_正常系] - 末尾の集計の理由が、停滞による停止であること。
+    EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_STALLED, trace.last_reason);
+}
+// [サブ手順参照 名前=porterTraceSuppressFixture.TearDown]
+
 // 記録による抑制中にサービスを閉じると、抑制を無視して、受け付けたメッセージをすべて送り終えることの確認
 // potr-req: id=POTR-TRACE-FUNC-045; uuid=9d32ec9a-3216-41c7-8bfb-367d12ccc9b2
 TEST_F(porterTraceSuppressTest, close_sends_accepted_messages_while_suppressed)
