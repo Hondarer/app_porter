@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-16 02:24:03 JST
+最終更新日時: 2026-12-25 20:19:24 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 上流文書: `261212-porter-packet-trace-overview.md`、`261212-porter-packet-trace-design.md`、`261212-porter-packet-trace-discussion.md`、`261212-porter-packet-trace-lightadr.md` (削除されている場合があります)
@@ -15,14 +15,13 @@
 
 案件名: porter 送受信トレース  
 作成日: 2026-12-14  
-整理状態: 随時追記中
+整理状態: 整理済み
 
 ## 残課題一覧
 
 | 課題 ID | 題名 | 区分 | 優先度 / 影響度 | 状態 |
 | --- | --- | --- | --- | --- |
 | BL-001 | 記録の保存先のディスクの空き容量の監視 | 検討時見送り | 中 | 未着手 |
-| BL-002 | 構成の検査が Windows で専用ファイルの置き換えを妨げるおそれ | 作業中に摘出 | 未定 | 未着手 |
 
 ## BL-001 記録の保存先のディスクの空き容量の監視
 
@@ -33,7 +32,7 @@
 
 ### 経緯と見送り理由
 
-- **摘出契機**: 前提検討時 (版 24 の回答の受領時) に、ユーザーから「出力先のディスク空き容量を監視すべき。ディスク空き容量取得 API を cplat に設け、それを使った閾値監視をすべきだが、これは backlog としておくこと」との指示がありました (2026-12-14 07:30)。
+- **摘出契機**: 前提検討時 (版 24 の回答の受領時) に、ユーザーから「出力先のディスク空き容量を監視すべき。ディスク空き容量取得 API を cplat に設け、それを使ったしきい値監視をすべきだが、これは backlog としておくこと」との指示がありました (2026-12-14 07:30)。
 - **今回の見送り理由**: ユーザーの指示により、この案件の範囲外とします。
 - **継続作業での経緯と対処**: なし。
 
@@ -48,27 +47,3 @@
 - **参考情報**: 最終仕様の「ファイルの保護と世代管理」と「出力障害と終了処理」。
     - see: https://man7.org/linux/man-pages/man3/statvfs.3.html
     - see: https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getdiskfreespaceexw
-
-## BL-002 構成の検査が Windows で専用ファイルの置き換えを妨げるおそれ
-
-### 概要と問題点
-
-- **現状の事象**: 構成の検査 (`potr_config_validate_file()`、`porter-trace-config` の置き換え前の検査) は、`potr_internal_config_document_load()` で専用ファイルを読みます。この関数は `cplat_fopen(path, "rb")` で開きます。Windows の `cplat_fopen()` は `_wfsopen()` と `_SH_DENYNO` で開き、削除の共有 (`FILE_SHARE_DELETE`) を許可しない可能性があります。その場合、検査が開いている間に、CLI や運用者による置き換え (名前の変更による上書き) が失敗します。
-- **本来あるべき姿**: 最終仕様の「専用ファイルの読み込みと監視」のとおり、専用ファイルの読み込みは、どの経路でも置き換えを妨げない開き方で行います。
-- **未確認の点**: `_SH_DENYNO` が `FILE_SHARE_DELETE` を含まないことは、Windows で確かめていません。
-
-### 経緯と見送り理由
-
-- **摘出の契機**: WBS 4.3 で、サービスの定期確認の経路を `cplat_file_open()` (Windows でも削除の共有を許可) で実装した際に、委譲先が既存の検査の経路の開き方の違いに気付きました。
-- **見送り理由**: 4.2 で実装済みの経路であり、4.3 の範囲外です。Windows での確認も済んでいません。
-
-### 影響範囲とリスク
-
-- **影響対象**: `app/porter` の `config_document.c`、`porter-config-check`、`porter-trace-config`。`cplat_fopen()` の共有の指定を変える場合は `app/cplat` の全利用者。
-- **放置した場合のリスク**: Windows で、検査と置き換えが重なると、置き換えが一時的に失敗します。検査は短時間で終わるため、頻度は低いと考えられます。
-
-### 推奨される対応策
-
-- **恒久対応案**: Windows で、検査中の置き換えが失敗するかを確かめます。失敗する場合は、`potr_internal_config_document_load()` を `cplat_file_open()` で開いて読むように直します。`cplat_fopen()` の共有の指定は、全利用者への影響があるため別案件で判断します。
-- **参考情報**:
-    - see: https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/fsopen-wfsopen

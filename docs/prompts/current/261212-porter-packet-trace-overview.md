@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-25 17:48:51 JST
+最終更新日時: 2026-12-25 20:19:24 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -83,7 +83,7 @@
     - 🔁️ 4.9. 局所テスト (`make`、`make test`、`.warn` の確認) と、機能仕様の検査 (`python3 app/general/bin/check_functional_spec.py`)、`text_style_jp.py` の実施
     - ✅ 4.10. 性能の測定 (porter-bench への専用ファイルのパスの引数の追加、`porter_bench_ab.py` の版ごとの引数と件数・回数の指定、`bin_test/test_porter_bench.py`、`docs/performance-measurement.md` を含む) (`porter-bench`、`bin/porter_bench_ab.py`) と受入条件 ([Q-021](261212-porter-packet-trace-discussion.md#q-021-性能の受入条件)) への適合確認
     - ⏸️ 4.11. 簡易 ADR (`261212-porter-packet-trace-lightadr.md`) の最終確認
-    - ⏸️ 4.12. 残課題一覧 (`261212-porter-packet-trace-backlog.md`) の再構築と整理
+    - ✅ 4.12. 残課題一覧 (`261212-porter-packet-trace-backlog.md`) の再構築と整理
 - ⏸️ 5. 成果物の承認の受付 (第 3 ゲート)
     - ⏸️ 5.1. 成果物・検証結果・残課題の提示
     - ⏸️ 5.2. 対話セッションにおける成果物の承認の受付 (「承認」または「完了」の受領によるスキル完了)
@@ -765,6 +765,7 @@ Table: 案件の進行記録
 | 2026-12-25 16:15 | Q-150 と Q-151 の修正の Windows での確認 | CI 51708242092 (ルート 146f8bc8、porter 6891948、cplat e3d0499、doxyfw bfe2d57) が成功した。porter は Linux の 3 種で各 2,583 件、Windows で 2,440 件、cplat は Linux で各 3,249 件、Windows で 3,226 件で、失敗は 0 件。警告のまとめはなく、注釈は既知の 1 件 (文書の発行物の大きさ) だけだった。`5ac7fbe` の 2 点の修正 (受け取らなかった入力の記録の値、停滞の後の終了の理由) を、両 OS で確かめた |
 | 2026-12-25 17:15 | 記録の値の修正の受け取りと検討用 Markdown の版 46 | 担当から差分を受け取り、製品側をすべて自分で読んだ。変わるのは記録の値だけで、通信の動作が変わらないことを、RAW の片方向の送信者の打ち切りと、TCP の先読みの長さを 0 にする時点についても、前後のコードで確かめた。担当の確認では、影響する 16 ディレクトリの 1,130 件が成功し、判定を外す 78 通りのすべてでテストが失敗した。作業ツリーへ反映し、中心になるテストを動かしている。受信を止める途中で処理しなかったフレームの扱いが決まっていないため、Q-159 で確認する |
 | 2026-12-25 17:48 | 記録の値の修正のコミットと、Q-159 の回答の確認、検討用 Markdown の版 47 | Q-152 から Q-158 の決定のとおりの修正をコミットした (f5c5edc)。作業ツリーで、中心になる 4 つのディレクトリの 236 件が成功し、内容のある `.warn` はない。Q-159 は A で、補足はなかった (2026-12-25 17:25:42 JST 保存)。LADR-017 と最終仕様に加えた。未回答の質問はない。改訂部分の承認を依頼し、承認の後に `docs/trace-file-format.md` へ書く。Windows は次の CI で確かめる |
+| 2026-12-25 20:19 | 残課題の整理 | 残課題一覧を整理した。残りは BL-001 (保存先のディスクの空き容量の監視) の 1 件。構成の検査が Windows で専用ファイルの置き換えを妨げるおそれ (旧 BL-002) は解消したため、一覧から除いた。専用ファイルは置き換えを妨げない開き方で読むように直しており (6ae3642)、検査の途中で置き換えるテスト `config_is_replaced_while_being_validated` が、Windows の CI 51725452267 で成功した |
 
 ## 反映と検証の記録
 
