@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-26 02:47:16 JST
+最終更新日時: 2026-12-26 08:43:21 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: 261214-porter-send-rate-limit-backlog.md (BL-001)、261214-porter-send-rate-limit-advisory.md
@@ -162,6 +162,7 @@
 | 2026-12-25 16:15 | 制御パケットのテストを含む版の Windows での確認 | CI 51708242092 (ルート 146f8bc8、porter 6891948、cplat e3d0499、doxyfw bfe2d57) が成功した。porter は Linux の 3 種で各 2,583 件、Windows で 2,440 件、cplat は Linux で各 3,249 件、Windows で 3,226 件で、失敗は 0 件。警告のまとめはなく、注釈は既知の 1 件 (文書の発行物の大きさ) だけだった。`porterSendRateLimitTest` は、Windows で 30 件が成功した。再送のテストの条件を直した版は、CI 51725452267 で確かめる |
 | 2026-12-25 18:36 | 直した再送のテストの、Windows での確認 | CI 51725452267 (ルート 2fcc66de、porter 9f00b83) が成功した。`porterSendRateLimitTest` は Windows で 30 件が成功し、失わせた DATA と再送した DATA の数は、5 つの条件のすべてで一致した。porter は Linux の 3 種で各 2,583 件、Windows で 2,440 件、cplat は Linux で各 3,249 件、Windows で 3,226 件で、失敗は 0 件。警告のまとめはない。注釈は、既知の 1 件 (文書の発行物の大きさ) と、コンテナーの取得が 1 回失敗して再試行で成功したことの 1 件だった |
 | 2026-12-26 02:47 | 送った量を数えるテストの、Linux での失敗と修正 | CI 51792821998 の Oracle Linux 10 で、`porterSendRateLimitTest.sent_data_stays_within_limit` の `tcp_two_paths` が 1 件失敗した。送った量が、期待の 4,384,000 バイトに対し 4,379,920 バイトだった。テストは、全件が届いた時点で量を数えるが、2 経路では、片方の経路で全件が届いた後も、もう片方の経路の書き込みが残る場合がある。1 経路でも、書き込みは戻った後に数えるため、同じことが起こりうる。数える時点を 2 ミリ秒遅らせると、元のテストは 12 回とも失敗し、直した版は 12 回とも成功した。製品の動作は正しい。必要な量が渡されるまで待ってから確かめるように直した。テスト ディレクトリの 30 件が成功した |
+| 2026-12-26 08:43 | 送った量を数えるテストの修正の、両 OS での確認 | CI 51829058256 (ルート bb06313c、porter 2bda01e、doxyfw a5cddf5) が、すべてのジョブで成功した。porter は Linux の 3 種で各 2,664 件、Windows で 2,521 件、cplat は Linux で各 3,249 件、Windows で 3,226 件で、失敗は 0 件。警告のまとめはなく、注釈は既知の 1 件 (文書の発行物の大きさ) だけだった。`porterSendRateLimitTest` の 30 件が、どの環境でも成功した |
 
 ## 反映と検証の記録
 
