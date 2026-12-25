@@ -10,6 +10,9 @@
 #include <porter_test_helper.h>
 #include <porter_test_trace.h>
 #include <porter_test_trace_file.h>
+#include <porter_test_udp_relay.h>
+#include <cplat/clock/monotonic_time.h>
+#include <cplat/clock/utc_time.h>
 #include <cplat/crt/string.h>
 #include <porter/protocol/packet.h>
 #include <porter/trace/trace_point.h>
@@ -185,6 +188,24 @@ class porterSendRecvTraceTest : public Test
         }
 
         return seqs;
+    }
+
+    /* UTC の現在時刻を、1970 年からのナノ秒で返す。取得できない場合は、テストを失敗させる。 */
+    static int64_t utc_now_ns()
+    {
+        cplat_utc_time now = {};
+
+        EXPECT_EQ(CPLAT_OK, cplat_utc_time_now(&now));
+        return now.tv_sec * INT64_C(1000000000) + now.tv_nsec;
+    }
+
+    /* 単調時計の現在時刻をナノ秒で返す。取得できない場合は、テストを失敗させる。 */
+    static int64_t monotonic_now_ns()
+    {
+        cplat_monotonic_time now = {};
+
+        EXPECT_EQ(CPLAT_OK, cplat_monotonic_time_now(&now));
+        return now.tv_sec * INT64_C(1000000000) + now.tv_nsec;
     }
 
     static bool all_ok(const std::vector<packet_entry> &entries)
@@ -770,5 +791,186 @@ TEST_P(porterSendRecvSmallReceiverTest, receiver_drops_single_packet_message_ove
     // (片方向の種別では 1,000 バイトが 1 パケットで、双方向の種別では分かれて届いたことの確認)
     EXPECT_EQ(POTR_PACKET_HEADER_SIZE + param.expected_drop_payload, received.empty() ? 0U : received[0].wire_size);
     EXPECT_TRUE(all_ok(received)); // [確認_正常系] - DATA の受信の結果が、すべて受け入れであること。
+}
+// [サブ手順参照 名前=porterSendRecvTraceTest.TearDown]
+
+// 送信側と受信側のすべての記録の UTC と単調時計の時刻が、サービスを開く前と閉じた後に取得した時刻の範囲に入ることの確認
+// 範囲の両端を、記録と同じ時計で測るため、処理に時間がかかっても結果は変わらない。
+// potr-req: id=POTR-TRACE-FUNC-026; uuid=7ebf92dc-07a9-42f9-8ce0-4be1b6c0854c
+TEST_F(porterSendRecvTraceTest, records_are_stamped_between_open_and_close)
+{
+    // Arrange
+    // [サブ手順参照 名前=porterSendRecvTraceTest.SetUp]
+    potr_global_config global = {};
+    porter_test_init_global_time_settings(global);
+    potr_service_def service = {};
+    porter_test_init_service_time_settings(service);
+    const uint8_t message[8] = {1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U};
+    global.window_size = 16;
+    global.max_payload = 512;
+    global.max_message_size = 8192;
+    global.send_queue_depth = 16;
+    service.service_id = 7306;
+    service.type = POTR_TYPE_UNICAST;
+    service.src_port = ports[0];
+    service.dst_port = ports[1];
+    cplat_strcpy(service.src_addr[0], sizeof(service.src_addr[0]), "127.0.0.1");
+    cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
+    // [状態] - 送信側と受信側のそれぞれに、記録を有効にした専用ファイルを用意する。
+    porter_test_write_trace_config(sender_trace_path, service.service_id, sender_out);
+    porter_test_write_trace_config(receiver_trace_path, service.service_id, receiver_out);
+
+    // Pre-Assert
+
+    // Act
+    const int64_t utc_before = utc_now_ns();
+    const int64_t monotonic_before = monotonic_now_ns(); // [手順] - UTC と単調時計の時刻を取得する。
+    // [手順] - 受信側のサービスを開く。
+    // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, receiver_callback,
+                                         &receiver, receiver_trace_path.c_str()));
+    // [手順] - 送信側のサービスを開く。
+    // [状態確認] - 送信側の potr_service_open() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, &sender,
+                                         sender_trace_path.c_str()));
+    // [手順] - 8 バイトのメッセージを、送出の完了を待つ指定で送る。
+    // [状態確認] - potr_service_send() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_service_send(sender, POTR_PEER_NA, message, sizeof(message), POTR_SEND_BLOCKING, nullptr));
+    // [状態確認] - 受信側がメッセージを受け取ること。
+    ASSERT_TRUE(wait_for([] { return s_receiver_data_count == 1; }));
+    (void)potr_service_close(sender);
+    sender = nullptr;
+    (void)potr_service_close(receiver);
+    receiver = nullptr; // [手順] - 送信側と受信側のサービスを閉じる。
+    const int64_t monotonic_after = monotonic_now_ns();
+    const int64_t utc_after = utc_now_ns(); // [手順] - 単調時計と UTC の時刻を取得する。
+
+    // Assert
+    for (const std::string &directory : {sender_out, receiver_out})
+    {
+        SCOPED_TRACE(directory);
+        std::vector<int64_t> utc;
+        std::vector<int64_t> monotonic;
+        for (const packet_entry &e : porter_test_read_trace_packets(directory))
+        {
+            utc.push_back(e.utc_ns);
+            monotonic.push_back(e.monotonic_ns);
+        }
+        EXPECT_FALSE(utc.empty()); // [確認_正常系 回数=2] - 記録があること。
+        // [確認_正常系 回数=2] - すべての記録の UTC が、取得した 2 つの時刻の範囲に入ること。
+        EXPECT_THAT(utc, Each(AllOf(Ge(utc_before), Le(utc_after))));
+        // [確認_正常系 回数=2] - すべての記録の単調時計の時刻が、取得した 2 つの時刻の範囲に入ること。
+        EXPECT_THAT(monotonic, Each(AllOf(Ge(monotonic_before), Le(monotonic_after))));
+    }
+}
+// [サブ手順参照 名前=porterSendRecvTraceTest.TearDown]
+
+// 暗号化した通信で、本文の保存を許可した受信報告とフロー制御パケットの本文が、平文の指定がある記録に平文で残ることの確認
+// potr-req: id=POTR-TRACE-FUNC-033; uuid=2a4cb776-019e-4e26-b079-cbedb479715d
+// potr-req: id=POTR-TRACE-FUNC-035; uuid=58c26219-c117-49d7-b7bb-12599798d773
+TEST_F(porterSendRecvTraceTest, allowed_control_bodies_are_recorded_as_plaintext)
+{
+    // Arrange
+    // [サブ手順参照 名前=porterSendRecvTraceTest.SetUp]
+    potr_global_config global = {};
+    porter_test_init_global_time_settings(global);
+    potr_service_def sender_service = {};
+    porter_test_init_service_time_settings(sender_service);
+    std::vector<uint16_t> relay_ports;
+    int reports = 0;       /* 中継した受信報告の件数。s_mutex で保護する */
+    int flow_controls = 0; /* 中継したフロー制御パケットの件数。s_mutex で保護する */
+    // [状態] - 中継役が使うポートを allocateTestPorts() で 4 個払い出す。
+    // [状態確認] - allocateTestPorts() の戻り値が true であること。
+    ASSERT_TRUE(allocateTestPorts(4U, relay_ports));
+    global.window_size = 16;
+    global.max_payload = 512;
+    global.max_message_size = 8192;
+    global.send_queue_depth = 16;
+    global.udp_health_interval = porter_test_time_setting_ms(100U);
+    global.udp_health_timeout = porter_test_time_setting_ms(30000U);
+    sender_service.service_id = 7307;
+    sender_service.type = POTR_TYPE_UNICAST;
+    sender_service.src_port = relay_ports[0];
+    sender_service.dst_port = relay_ports[1];
+    sender_service.encrypt_enabled = 1;
+    for (size_t i = 0U; i < sizeof(sender_service.encrypt_key); i++)
+    {
+        sender_service.encrypt_key[i] = static_cast<uint8_t>(0x5AU ^ (i * 7U));
+    }
+    cplat_strcpy(sender_service.src_addr[0], sizeof(sender_service.src_addr[0]), "127.0.0.1");
+    cplat_strcpy(sender_service.dst_addr[0], sizeof(sender_service.dst_addr[0]), "127.0.0.1");
+    potr_service_def receiver_service = sender_service;
+    receiver_service.src_port = relay_ports[2];
+    receiver_service.dst_port = relay_ports[3];
+    // [状態] - 事前共有鍵で暗号化し、ヘルス チェックの間隔が 100 ミリ秒の unicast を用意する。
+    // [状態] - 受信側に、全文、平文の指定あり、受信報告とフロー制御の本文の保存を許可する専用ファイルを用意する。
+    {
+        std::ofstream stream(receiver_trace_path, std::ios::binary | std::ios::trunc);
+        stream
+            << R"({ "7307": { "verbosity": "full", "plaintext": true, "allow_body_types": ["REPORT", "FLOW_CONTROL"], )"
+            << R"("output_dir": ")" << receiver_out << R"(" } })";
+    }
+    porter_test_udp_relay relay(relay_ports);
+    // [状態] - 2 局の間に、受信側が送った受信報告とフロー制御パケットを数え、すべてのデータグラムを渡す中継役を置く。
+    // [状態確認] - 中継を開始できること。
+    ASSERT_TRUE(relay.start(
+        [&](porter_test_udp_relay::direction direction, const uint8_t *wire, size_t size)
+        {
+            if (direction == porter_test_udp_relay::b_to_a && size >= POTR_PACKET_HEADER_SIZE)
+            {
+                /* パケット種別は、ヘッダーの 28 バイト目から 2 バイトに、ネットワーク バイト順で入っている。 */
+                const unsigned int flags = (static_cast<unsigned int>(wire[28]) << 8U) | wire[29];
+                std::lock_guard<std::mutex> lock(s_mutex);
+
+                reports += static_cast<int>((flags & POTR_FLAG_REPORT) != 0U);
+                flow_controls += static_cast<int>((flags & POTR_FLAG_FLOW_CONTROL) != 0U);
+                s_cv.notify_all();
+            }
+            return true;
+        }));
+    // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver_service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U,
+                                         receiver_callback, &receiver, receiver_trace_path.c_str()));
+    // [状態確認] - 送信側の potr_service_open() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender_service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, &sender,
+                                         nullptr));
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 受信側が、受信報告とフロー制御パケットを 1 件以上送るまで待つ。
+    // [状態確認] - 30 秒以内に、両方が送られること。
+    ASSERT_TRUE(wait_for([&] { return reports > 0 && flow_controls > 0; }, 30));
+    (void)potr_service_close(sender);
+    sender = nullptr;
+    (void)potr_service_close(receiver);
+    receiver = nullptr; // [手順] - 送信側と受信側のサービスを閉じる。
+    relay.stop();
+    const std::vector<packet_entry> entries = porter_test_read_trace_packets(receiver_out);
+    const std::vector<packet_entry> sent_reports = select(entries, kSend, POTR_FLAG_REPORT);
+    // [手順] - 受信側の記録ファイルを読む。
+    const std::vector<packet_entry> sent_flow_controls = select(entries, kSend, POTR_FLAG_FLOW_CONTROL);
+
+    // Assert
+    ASSERT_FALSE(sent_reports.empty());       // [確認_正常系] - 受信報告の送信の記録があること。
+    ASSERT_FALSE(sent_flow_controls.empty()); // [確認_正常系] - フロー制御パケットの送信の記録があること。
+    for (const packet_entry &e : {sent_reports[0], sent_flow_controls[0]})
+    {
+        SCOPED_TRACE(e.packet_flags);
+        // [確認_正常系 回数=2] - 通信時の表現が、暗号化されていること。
+        EXPECT_NE(0U, e.packet_flags & POTR_FLAG_ENCRYPTED);
+        // [確認_正常系 回数=2] - 本文に、平文の印が付いていること。
+        EXPECT_NE(0U, e.record_flags & POTR_TRACE_RECORD_FLAG_BODY_PLAINTEXT);
+        // [確認_正常系 回数=2] - 保存した本文の長さが、通信時の長さから、ヘッダーと認証タグを除いた長さであること。
+        EXPECT_EQ(e.wire_size - POTR_PACKET_HEADER_SIZE - POTR_CRYPTO_TAG_SIZE, e.body.size());
+    }
+    // [確認_正常系] - 受信報告の本文が、8 経路分の状態 (未定義、正常、異常のどれか) を並べた平文であること。
+    EXPECT_THAT(sent_reports[0].body,
+                AllOf(SizeIs(POTR_MAX_PATH),
+                      Each(AnyOf(POTR_PING_STATE_UNDEFINED, POTR_PING_STATE_NORMAL, POTR_PING_STATE_ABNORMAL))));
+    // [確認_正常系] - フロー制御パケットの本文が、6 バイトの平文であること。
+    ASSERT_EQ(POTR_FLOW_CONTROL_PAYLOAD_SIZE, sent_flow_controls[0].body.size());
+    // [確認_正常系] - フロー制御パケットの状態が、解除 (最初の送出上限の通知) であること。
+    EXPECT_EQ(POTR_FLOW_CONTROL_STATE_RESUME, sent_flow_controls[0].body[POTR_FLOW_CTRL_OFF_STATE]);
 }
 // [サブ手順参照 名前=porterSendRecvTraceTest.TearDown]

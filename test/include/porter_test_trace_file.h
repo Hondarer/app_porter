@@ -14,6 +14,8 @@
 /* 記録ファイルから読み取った、パケットの記録 1 件です。 */
 struct porter_test_trace_packet
 {
+    int64_t utc_ns;          /* 観測時刻 (UTC)。1970 年からのナノ秒 */
+    int64_t monotonic_ns;    /* 観測時刻 (単調時計) [ナノ秒] */
     int64_t session_tv_sec;  /* 送信者のセッション開始時刻の秒部 */
     int64_t session_tv_nsec; /* 送信者のセッション開始時刻のナノ秒部 */
     uint32_t session_id;     /* 送信者のセッション識別子 */
@@ -25,6 +27,8 @@ struct porter_test_trace_packet
     uint16_t peer_port;      /* 相手のポート */
     uint8_t direction;       /* 送受信の方向 */
     uint8_t result;          /* 結果 */
+    /* 保存した本文 */
+    std::vector<uint8_t> body;
 };
 
 /* リトル エンディアンで書かれた size バイト (8 以下) の値を読む。 */
@@ -38,6 +42,13 @@ inline uint64_t porter_test_read_le(const uint8_t *bytes, size_t size)
     }
 
     return value;
+}
+
+/* 8 バイトの秒部と 8 バイトのナノ秒部が続く時刻を読み、ナノ秒で返す。 */
+inline int64_t porter_test_read_time_ns(const uint8_t *bytes)
+{
+    return static_cast<int64_t>(porter_test_read_le(bytes, 8U)) * INT64_C(1000000000) +
+           static_cast<int64_t>(porter_test_read_le(bytes + 8, 8U));
 }
 
 /* サービス service_id の記録を、詳細度を全文として有効にする専用ファイルを書く。 */
@@ -100,10 +111,21 @@ inline std::vector<porter_test_trace_packet> porter_test_read_trace_packets(cons
             e.peer_port = static_cast<uint16_t>(porter_test_read_le(header + 14, 2U));
             e.wire_size = static_cast<uint32_t>(porter_test_read_le(header + 20, 4U));
             e.saved = static_cast<uint32_t>(porter_test_read_le(header + 28, 4U));
+            e.utc_ns = porter_test_read_time_ns(header + 40);
+            e.monotonic_ns = porter_test_read_time_ns(header + 56);
             e.session_tv_sec = static_cast<int64_t>(porter_test_read_le(header + 72, 8U));
             e.session_tv_nsec = static_cast<int64_t>(porter_test_read_le(header + 80, 8U));
             e.session_id = static_cast<uint32_t>(porter_test_read_le(header + 88, 4U));
             e.seq_num = static_cast<uint32_t>(porter_test_read_le(header + 92, 4U));
+
+            const size_t body_offset =
+                POTR_TRACE_FORMAT_BLOCK_HEAD_SIZE + static_cast<size_t>(porter_test_read_le(header + 2, 2U));
+            if (body_offset > length || e.saved > length - body_offset)
+            {
+                ok = false;
+                break;
+            }
+            e.body.assign(block + body_offset, block + body_offset + e.saved);
             entries.push_back(e);
         }
 

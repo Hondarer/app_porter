@@ -25,6 +25,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <ostream>
 #include <string>
 #include <vector>
 
@@ -36,8 +37,9 @@ struct recorded_issue
 {
     int64_t service_id;
     std::string key_path;
+    std::string message;
     int has_service_id;
-    int reserved;
+    int padding; /* 構造体の末尾を 8 バイト境界にそろえるためのパディング */
 };
 
 struct recorder
@@ -50,7 +52,7 @@ struct recorder
 void on_issue_rec(const potr_config_issue *issue, void *user_data)
 {
     auto *rec = static_cast<recorder *>(user_data);
-    rec->issues.push_back({issue->service_id, issue->key_path, issue->has_service_id, 0});
+    rec->issues.push_back({issue->service_id, issue->key_path, issue->message, issue->has_service_id, 0});
 }
 
 void on_service_rec(const potr_config_service_info *, void *user_data)
@@ -210,3 +212,80 @@ TEST(potrTraceConfigApiTest, rejectsInvalidValidateArguments)
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, rc_roles);    // [確認_異常系] - 未定義の役割のビットで失敗すること。
     EXPECT_EQ(0U, count_roles);                        // [確認_異常系] - 件数が 0 であること。
 }
+
+namespace
+{
+/** 型が違う値を書いたサービスの項目と、検査が報告する内容です。 */
+struct TypeErrorCase
+{
+    const char *name;
+    const char *entry;            /**< サービス 1001 の項目として書く値 */
+    const char *expected_path;    /**< 誤りがある項目のパス */
+    const char *expected_message; /**< 理由の文に含まれる、期待する型 */
+};
+
+void PrintTo(const TypeErrorCase &, std::ostream *);
+void PrintTo(const TypeErrorCase &p, std::ostream *os)
+{
+    *os << "name: " << p.name << ", entry: " << p.entry << ", expected_path: " << p.expected_path
+        << ", expected_message: " << p.expected_message;
+}
+} // namespace
+
+class potrTraceConfigTypeErrorTest : public TestWithParam<TypeErrorCase>
+{
+};
+
+// 専用ファイルの項目とサービスの項目自体に、型が違う値を書いた場合に、その項目のパスと期待する型を、サービス ID とともに 1 件だけ報告することの確認
+// potr-req: id=POTR-TRACE-FUNC-081; uuid=a4687b0c-8709-4bb5-a23e-e66086101e9d
+TEST_P(potrTraceConfigTypeErrorTest, wrong_type_is_reported_with_path_and_service)
+{
+    // Arrange
+    const TypeErrorCase &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    // [状態] - サービス 1001 の項目として param.entry を書いた専用ファイルを作成する。
+    TempTraceFile file(std::string("type_") + param.name, std::string("{ \"1001\": ") + param.entry + " }\n");
+    recorder rec{};
+    potr_config_validate_options opts{};
+    size_t count = 0U;
+    opts.roles = POTR_CONFIG_ROLE_ALL;
+    opts.on_issue = on_issue_rec;
+    opts.user_data = &rec;
+
+    // Pre-Assert
+
+    // Act
+    int ret = potr_trace_config_validate_file(file.path(), &opts, &count); // [手順] - 専用ファイルを検査する。
+
+    // Assert
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret); // [確認_異常系] - 戻り値が POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(1U, count);                    // [確認_異常系] - 誤りの件数が 1 であること。
+    ASSERT_EQ(1U, rec.issues.size());        // [確認_異常系] - 誤りの通知が 1 件であること。
+    EXPECT_EQ(param.expected_path, rec.issues[0].key_path); // [確認_異常系] - 誤りがある項目のパスであること。
+    // [確認_異常系] - 理由の文に、期待する型が含まれること。
+    EXPECT_THAT(rec.issues[0].message, HasSubstr(param.expected_message));
+    EXPECT_EQ(1, rec.issues[0].has_service_id); // [確認_異常系] - 誤りにサービス ID が付くこと。
+    EXPECT_EQ(1001, rec.issues[0].service_id);  // [確認_異常系] - サービス ID が 1001 であること。
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Items, potrTraceConfigTypeErrorTest,
+    Values(
+        TypeErrorCase{"enabled", R"({"enabled": "yes", "output_dir": ")" ABS_DIR R"("})", "/1001/enabled", "boolean"},
+        TypeErrorCase{"verbosity", R"({"verbosity": 1, "output_dir": ")" ABS_DIR R"("})", "/1001/verbosity", "string"},
+        TypeErrorCase{"head_bytes", R"({"verbosity": "head_n", "head_bytes": "64", "output_dir": ")" ABS_DIR R"("})",
+                      "/1001/head_bytes", "integer"},
+        TypeErrorCase{"allow_body_types", R"({"allow_body_types": "PING", "output_dir": ")" ABS_DIR R"("})",
+                      "/1001/allow_body_types", "array"},
+        TypeErrorCase{"allow_body_types_element", R"({"allow_body_types": [1], "output_dir": ")" ABS_DIR R"("})",
+                      "/1001/allow_body_types", "string"},
+        TypeErrorCase{"plaintext", R"({"plaintext": 0, "output_dir": ")" ABS_DIR R"("})", "/1001/plaintext", "boolean"},
+        TypeErrorCase{"output_dir", R"({"output_dir": 5})", "/1001/output_dir", "string"},
+        TypeErrorCase{"file_size_limit", R"({"file_size_limit": "1048576", "output_dir": ")" ABS_DIR R"("})",
+                      "/1001/file_size_limit", "integer"},
+        TypeErrorCase{"generations", R"({"generations": "10", "output_dir": ")" ABS_DIR R"("})", "/1001/generations",
+                      "integer"},
+        TypeErrorCase{"buffer_limit", R"({"buffer_limit": null, "output_dir": ")" ABS_DIR R"("})", "/1001/buffer_limit",
+                      "integer"},
+        TypeErrorCase{"service_entry", "7", "/1001", "object"}),
+    [](const TestParamInfo<TypeErrorCase> &param_info) { return std::string(param_info.param.name); });

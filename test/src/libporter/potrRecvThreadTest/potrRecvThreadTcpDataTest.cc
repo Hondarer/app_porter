@@ -368,6 +368,46 @@ TEST_F(potrRecvThreadTcpDataTest, authentication_failure_is_recorded_by_cause)
 }
 // [サブ手順参照 名前=potrRecvThreadTcpDataTest.TearDown]
 
+// TCP で受けた、サービス ID の違うパケットを、認証の処理へ渡さずに、サービス ID の違いとして 1 件だけ記録し、読み取りを続けることの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST_F(potrRecvThreadTcpDataTest, service_mismatch_is_recorded_once)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrRecvThreadTcpDataTest.SetUp]
+    potr_packet pkt = {};
+    pkt.flags = POTR_FLAG_PING;
+    pkt.service_id = 11;
+    ctx.service.service_id = 10; // [状態] - 自分のサービス ID を 10、届くパケットのサービス ID を 11 とする。
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx); // [状態] - 通信記録を有効にする。
+
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - 先読みしたパケットを 1 回解析すること。
+    // [Pre-Assert手順] - サービス ID が 11 の PING を返す。
+    EXPECT_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
+        .WillOnce(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
+    // [Pre-Assert確認_異常系] - 認証の処理の thread_recv_authenticate_packet() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, thread_recv_authenticate_packet(_, _, _, _, _)).Times(0);
+    // [Pre-Assert確認_異常系] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+    // [Pre-Assert確認_異常系] - potr_internal_trace_point_record_recv() が、サービス ID の違いを指定して 1 回だけ呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(
+                                 &ctx, 0, _, POTR_PACKET_HEADER_SIZE, Field(&potr_packet::flags, POTR_FLAG_PING),
+                                 nullptr, static_cast<int>(POTR_TRACE_DISCARD_SERVICE_MISMATCH)))
+        .Times(1);
+    // [Pre-Assert確認_正常系] - 続けて、次のパケットの読み取りを 1 回行うこと。
+    // [Pre-Assert手順] - EOF を返す。
+    EXPECT_CALL(mock_porter, potr_internal_tcp_frame_reader_step(_, _, _, _, _, _)).WillOnce(Return(POTR_ERR_EOF));
+
+    // Act
+    // [手順] - 受信処理を準備する。
+    // [状態確認] - potr_internal_tcp_recv_thread_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_tcp_recv_thread_start(&ctx, 0));
+    entry(entry_arg); // [手順] - 受信ループを同じスレッドで同期実行する。
+
+    // Assert
+}
+// [サブ手順参照 名前=potrRecvThreadTcpDataTest.TearDown]
+
 // 先読みしたパケットを処理する前に受信を止められた場合に、処理と記録をせず、接続スレッドが未処理と見分けられるように先読みの長さを残すことの確認
 // potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
 TEST_F(potrRecvThreadTcpDataTest, first_packet_is_left_when_stopped_before_handling)

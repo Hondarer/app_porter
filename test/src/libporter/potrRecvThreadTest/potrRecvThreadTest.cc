@@ -1052,6 +1052,72 @@ static void receive_datagram(potr_context &ctx, cplat_thread_fn &entry)
 }
 // [サブ手順終了]
 
+// サービス ID の違うパケットと、送信元アドレスが条件に合わないパケットを、認証の処理へ渡さずに、それぞれの理由で 1 件だけ記録することの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST(potrRecvThreadTest, service_and_source_mismatch_are_recorded_once)
+{
+    // Arrange
+    struct Case
+    {
+        potr_type type;
+        potr_role role;
+        int source_allowed;  // 送信元の検査の結果
+        int expected_result; // 記録する結果
+        int64_t service_id;  // 自分のサービス ID。届くパケットのサービス ID は 10 とする
+    };
+    // [状態] - 片方向と双方向 1 対 1 の受信側、N 対 1 のサーバー、片方向の送信側に、サービス ID が違うパケットと、送信元アドレスが条件に合わないパケットが届く 8 条件を用意する。
+    const Case cases[] = {
+        {POTR_TYPE_UNICAST, POTR_ROLE_RECEIVER, 1, POTR_TRACE_DISCARD_SERVICE_MISMATCH, 11},
+        {POTR_TYPE_UNICAST, POTR_ROLE_RECEIVER, 0, POTR_TRACE_DISCARD_SOURCE_MISMATCH, 10},
+        {POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_RECEIVER, 1, POTR_TRACE_DISCARD_SERVICE_MISMATCH, 11},
+        {POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_RECEIVER, 0, POTR_TRACE_DISCARD_SOURCE_MISMATCH, 10},
+        {POTR_TYPE_UNICAST_BIDIR_N1, POTR_ROLE_RECEIVER, 1, POTR_TRACE_DISCARD_SERVICE_MISMATCH, 11},
+        {POTR_TYPE_UNICAST_BIDIR_N1, POTR_ROLE_RECEIVER, 0, POTR_TRACE_DISCARD_SOURCE_MISMATCH, 10},
+        {POTR_TYPE_UNICAST, POTR_ROLE_SENDER, 1, POTR_TRACE_DISCARD_SERVICE_MISMATCH, 11},
+        {POTR_TYPE_UNICAST, POTR_ROLE_SENDER, 0, POTR_TRACE_DISCARD_SOURCE_MISMATCH, 10},
+    };
+    for (const auto &item : cases)
+    {
+        SCOPED_TRACE(Message() << "type " << item.type << ", role " << item.role << ", expected_result "
+                               << item.expected_result);
+        NiceMock<Mock_cplat> mock_cplat;
+        NiceMock<Mock_porter> mock_porter;
+        potr_context ctx = {};
+        ctx.recv_payload_capacity = 64U;
+        ctx.role = item.role;
+        ctx.service.type = item.type;
+        if (item.type == POTR_TYPE_UNICAST_BIDIR_N1)
+        {
+            ctx.is_multi_peer = 1;
+        }
+        uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+        cplat_thread_fn entry = nullptr;
+        prepare_datagram(mock_cplat, mock_porter, ctx, wire, POTR_FLAG_PING,
+                         entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareDatagram 回数=8]
+        ctx.service.service_id = item.service_id;
+        // [状態] - thread_recv_check_src_addr() から、条件ごとの source_allowed を返すように既定動作を設定する。
+        ON_CALL(mock_porter, thread_recv_check_src_addr(&ctx, _)).WillByDefault(Return(item.source_allowed));
+
+        // Pre-Assert
+        // [Pre-Assert確認_異常系 回数=8] - 認証の処理の thread_recv_authenticate_packet() が呼び出されないこと。
+        EXPECT_CALL(mock_porter, thread_recv_authenticate_packet(_, _, _, _, _)).Times(0);
+        // [Pre-Assert確認_異常系 回数=8] - thread_recv_dispatch_packet() が呼び出されないこと。
+        EXPECT_CALL(mock_porter, thread_recv_dispatch_packet(_, _, _, _, _, _)).Times(0);
+        // [Pre-Assert確認_異常系 回数=8] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
+        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+        // [Pre-Assert確認_異常系 回数=8] - potr_internal_trace_point_record_recv() が、条件ごとの expected_result を指定して 1 回だけ呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire),
+                                                                       Field(&potr_packet::flags, POTR_FLAG_PING),
+                                                                       NotNull(), item.expected_result))
+            .Times(1);
+
+        // Act
+        receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram 回数=8]
+
+        // Assert
+    }
+}
+
 // 片方向の送信者は制御パケットを処理する前に記録し、RAW では、どの種別も受け取らない入力として、記録だけを行うことの確認
 TEST(potrRecvThreadTest, oneway_sender_records_before_handling)
 {

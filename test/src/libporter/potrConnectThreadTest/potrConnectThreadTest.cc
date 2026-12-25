@@ -1591,7 +1591,7 @@ TEST_P(potrConnectThreadFirstPacketFailureTest, unhandled_first_packet_is_record
     // [状態] - thread_connect_read_first_packet() から、ヘッダーだけのパケットを読み取ったことを示す POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_connect_read_first_packet(_, _, _, _, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<5>(static_cast<size_t>(POTR_PACKET_HEADER_SIZE)), Return(POTR_OK)));
-    // [状態] - potr_internal_packet_parse() から、PINGを設定して POTR_OK を返すように既定動作を設定する。
+    // [状態] - potr_internal_packet_parse() から、PING を設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<0>(first), Return(POTR_OK)));
     // [状態] - thread_connect_session_compare() から TCP_SESSION_NEW を返すように既定動作を設定する。
@@ -1661,3 +1661,107 @@ INSTANTIATE_TEST_SUITE_P(Failures, potrConnectThreadFirstPacketFailureTest,
                                                         0}),
                          [](const TestParamInfo<FirstPacketFailureParam> &param_info)
                          { return std::string(param_info.param.name); });
+
+// 受け入れた接続の最初のパケットのサービス ID が違う場合に、認証の処理へ渡さずに、サービス ID の違いとして 1 件だけ記録し、接続を登録せずに閉じることの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST(potrConnectThreadTest, first_packet_of_other_service_is_recorded_once)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    int listen_watch_tok = 0;
+    int conn_watch_tok = 0;
+    int connect_cancel_tok = 0;
+    cplat_socket_watch *conn_watch = reinterpret_cast<cplat_socket_watch *>(&conn_watch_tok);
+    cplat_thread_fn entry = nullptr;
+    void *entry_arg = nullptr;
+    int accepts = 0;
+    potr_packet first = {};
+    first.service_id = 12;
+    first.flags = POTR_FLAG_PING;
+    // [状態] - 受信容量が 64 で、通信記録を有効にした、サービス ID が 11 の TCP_BIDIR の待ち受け側を用意する。
+    ctx.role = POTR_ROLE_RECEIVER;
+    ctx.service.type = POTR_TYPE_TCP_BIDIR;
+    ctx.service.service_id = 11;
+    ctx.n_path = 1;
+    ctx.recv_payload_capacity = 64;
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+    for (int i = 0; i < (int)POTR_MAX_PATH; i++)
+    {
+        ctx.sock[i] = CPLAT_INVALID_SOCKET;
+        ctx.tcp_conn_fd[i] = CPLAT_INVALID_SOCKET;
+        ctx.tcp_listen_sock[i] = CPLAT_INVALID_SOCKET;
+    }
+    ctx.tcp_listen_sock[0] = static_cast<cplat_socket>(5);
+    ctx.tcp_listen_watch[0] = reinterpret_cast<cplat_socket_watch *>(&listen_watch_tok);
+    ctx.tcp_connect_cancel[0] = reinterpret_cast<cplat_socket_wait_cancel *>(&connect_cancel_tok);
+    // [状態] - cplat_thread_create() から、スレッド本体と引数を記録して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
+        .WillByDefault(DoAll(SetArgPointee<0>(nullptr), SaveArg<1>(&entry), SaveArg<2>(&entry_arg), Return(CPLAT_OK)));
+    // [状態] - cplat_socket_watch_wait_readable_multi() から、1 個目の接続だけを知らせ、その後は停止するように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, ctx.tcp_connect_cancel[0], _, _, _))
+        .WillByDefault(
+            [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
+                cplat_error *)
+            {
+                if (accepts == 0)
+                {
+                    ready[0] = 1U;
+                    return CPLAT_OK;
+                }
+                cplat_atomic_store_i32(&ctx.connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
+                return CPLAT_ERR_CANCELED;
+            });
+    // [状態] - cplat_socket_accept() から、接続のソケットに 7 を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_accept(_, _, _, _))
+        .WillByDefault(
+            [&](cplat_socket, cplat_ipv4_endpoint *, cplat_socket *out, cplat_error *)
+            {
+                accepts++;
+                *out = static_cast<cplat_socket>(7);
+                return CPLAT_OK;
+            });
+    // [状態] - cplat_socket_watch_attach() から、conn_watch を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_attach(_, _, _))
+        .WillByDefault(DoAll(SetArgPointee<1>(conn_watch), Return(CPLAT_OK)));
+    // [状態] - cplat_socket_wait_cancel_signal() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_wait_cancel_signal(_, _)).WillByDefault(Return(CPLAT_OK));
+    // [状態] - cplat_socket_close() が何もしないように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_close(_)).WillByDefault(Return());
+    // [状態] - cplat_socket_watch_detach() が何もしないように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_detach(_)).WillByDefault(Return());
+    // [状態] - thread_connect_peer_allowed() から 1 を返すように既定動作を設定する。
+    ON_CALL(mock_porter, thread_connect_peer_allowed(_, _, _)).WillByDefault(Return(1));
+    // [状態] - thread_connect_read_first_packet() から、ヘッダーだけのパケットを読み取ったことを示す POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, thread_connect_read_first_packet(_, _, _, _, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<5>(static_cast<size_t>(POTR_PACKET_HEADER_SIZE)), Return(POTR_OK)));
+    // [状態] - potr_internal_packet_parse() から、サービス ID が 12 の PING を設定して POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
+        .WillByDefault(DoAll(SetArgPointee<0>(first), Return(POTR_OK)));
+
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - 認証の処理の thread_recv_authenticate_packet() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, thread_recv_authenticate_packet(_, _, _, _, _)).Times(0);
+    // [Pre-Assert確認_異常系] - 接続のソケット 7 を 1 回閉じること。
+    EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(7))).Times(1);
+    // [Pre-Assert確認_異常系] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+    // [Pre-Assert確認_異常系] - potr_internal_trace_point_record_recv() が、サービス ID の違いを指定して 1 回だけ呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(
+                                 &ctx, 0, _, POTR_PACKET_HEADER_SIZE, Field(&potr_packet::flags, POTR_FLAG_PING),
+                                 nullptr, static_cast<int>(POTR_TRACE_DISCARD_SERVICE_MISMATCH)))
+        .Times(1);
+
+    // Act
+    int actual_ret = potr_internal_connect_thread_start(&ctx); // [手順] - 受け入れ処理を準備する。
+    ASSERT_NE(nullptr, entry);                                 // [状態確認] - スレッド本体を捕捉できたこと。
+    entry(entry_arg);                                          // [手順] - 受け入れループを同期実行する。
+
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret);                      // [確認_正常系] - 受け入れ処理の準備に成功すること。
+    EXPECT_EQ(CPLAT_INVALID_SOCKET, ctx.tcp_conn_fd[0]); // [確認_異常系] - 接続を登録しないこと。
+
+    // Cleanup
+    potr_internal_connect_thread_stop(&ctx);
+}
