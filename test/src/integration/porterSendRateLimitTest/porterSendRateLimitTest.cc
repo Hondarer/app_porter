@@ -66,9 +66,9 @@ constexpr uint64_t kFastRate = 200000000U;
 constexpr uint32_t kFastMessages = 2000U;
 /*
  * 失わせる場合の速度とメッセージの数。求められた DATA が、再送の前に送信ウィンドウから外れない速さとする。
- * 毎秒 8 Mbit は、1 マイクロ秒に 1 バイトである。
+ * 毎秒 4 Mbit は、2 マイクロ秒に 1 バイトである。
  */
-constexpr uint64_t kSlowRate = 8000000U;
+constexpr uint64_t kSlowRate = 4000000U;
 constexpr uint32_t kSlowMessages = 300U;
 
 /** 送信側が OS へ 1 回渡した DATA です。 */
@@ -423,7 +423,12 @@ TEST_P(porterSendRateLimitTest, sent_data_stays_within_limit)
     // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
     // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
     ASSERT_TRUE(porter_test_start_error_trace());
-    global.window_size = 64;
+    /*
+     * 失わせる場合は、200 ミリ秒の間に送る量 (約 120,000 バイト) を送信ウィンドウに保持できるように、最大の 256 とする。
+     * 小さいと、NACK や再送が数十ミリ秒遅れただけで、求められた DATA が外れて切断になる。
+     * 失わせない場合は、切り替えで送り直す数に合わせて 64 とする。
+     */
+    global.window_size = (param.is_lossy != 0) ? POTR_MAX_WINDOW_SIZE : 64;
     global.max_payload = kMaxPayload;
     global.max_message_size = kMaxPayload;
     global.send_queue_depth = 4096;
@@ -432,7 +437,7 @@ TEST_P(porterSendRateLimitTest, sent_data_stays_within_limit)
     global.tcp_health_interval = porter_test_time_setting_ms(100U);
     global.tcp_health_timeout = porter_test_time_setting_ms(5000U);
     global.tcp_close_timeout = porter_test_time_setting_ms(2000U);
-    // [状態] - 送信側だけに、毎秒 200 Mbit (失わせる場合は 8 Mbit)、集中許容量 20,000 バイトの上限を設定する。
+    // [状態] - 送信側だけに、毎秒 200 Mbit (失わせる場合は 4 Mbit)、集中許容量 20,000 バイトの上限を設定する。
     make_services(param, ports, services[kSender], services[kReceiver]);
     // [状態] - param.switches_group が 1 の場合は、2 経路を中継役を通してつなぎ、経路 0 を優先グループ 1、経路 1 を 2 とする。
     porter_test_tcp_relay relay(ports[1], ports[0]);
