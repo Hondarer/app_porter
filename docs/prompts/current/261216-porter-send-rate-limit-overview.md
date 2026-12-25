@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-25 16:15:26 JST
+最終更新日時: 2026-12-25 18:36:02 JST
 最終更新エージェント: claude code / セッション ID: session_01KJc53T1R1GDcwNHSVt5a4a
 稼働 OS: Linux (WSL)
 上流文書: 261214-porter-send-rate-limit-backlog.md (BL-001)、261214-porter-send-rate-limit-advisory.md
@@ -160,6 +160,7 @@
 | 2026-12-25 11:17 | Windows での確認、受入条件の判定、残課題の整理 | CI 51665401823 (ルート 619a70d4、porter 988278d、cplat 4b6d63ad) が成功した。porter は Linux の 3 種で各 2,573 件、Windows で 2,430 件、cplat は Linux で各 3,249 件、Windows で 3,226 件で、失敗は 0 件。警告のまとめはなく、注釈は既知の 1 件 (文書の発行物の大きさ) だけだった。`porterSendRateLimitTest` の 29 件は、両 OS で成功した。受入条件の 12 項目をすべて満たした (下の表)。簡易 ADR の 21 件の決定は、実装と一致していた。残課題は 1 件。対策元の BL-001 を「対応済み」にした。設定を受け付けるのに制限しない状態と、理由の 1 バイトのない版 6 が `main` にある状態は、どちらも解消したため、porter のタグ付けを控える期間を終える。残りは、成果物の承認だけ |
 | 2026-12-25 13:35 | 失わせて再送させるテストの、Windows での失敗と修正 | CI 51690098097 (ルート 63327892) の Windows で、`porterSendRateLimitTest.sent_data_stays_within_limit` の `unicast_bidir_smaller_peer` が 1 件失敗した。受信側が、受信ウィンドウ (64 個) より先の通番を受け取り、その後に切断を通知していた。NACK と再送が数十ミリ秒遅れると、求められた DATA が送信ウィンドウから外れる条件のためと判断した (`docs/config.md` に書いてある動作で、製品の不具合ではない)。WSL で、テストと 6 個の計算処理を 1 個の CPU に割り当てて再現を試みたところ、元の条件では 52 回中 16 回失敗した。失わせる場合の条件を、`window_size` は 64 から上限の 256、速さは毎秒 8 Mbit から 4 Mbit に変え、200 ミリ秒の間に送る量をウィンドウに保持できるようにした。同じ負荷で 120 回すべて成功し、テスト ディレクトリの 30 件も成功した。Windows は、次の CI で確かめる |
 | 2026-12-25 16:15 | 制御パケットのテストを含む版の Windows での確認 | CI 51708242092 (ルート 146f8bc8、porter 6891948、cplat e3d0499、doxyfw bfe2d57) が成功した。porter は Linux の 3 種で各 2,583 件、Windows で 2,440 件、cplat は Linux で各 3,249 件、Windows で 3,226 件で、失敗は 0 件。警告のまとめはなく、注釈は既知の 1 件 (文書の発行物の大きさ) だけだった。`porterSendRateLimitTest` は、Windows で 30 件が成功した。再送のテストの条件を直した版は、CI 51725452267 で確かめる |
+| 2026-12-25 18:36 | 直した再送のテストの、Windows での確認 | CI 51725452267 (ルート 2fcc66de、porter 9f00b83) が成功した。`porterSendRateLimitTest` は Windows で 30 件が成功し、失わせた DATA と再送した DATA の数は、5 つの条件のすべてで一致した。porter は Linux の 3 種で各 2,583 件、Windows で 2,440 件、cplat は Linux で各 3,249 件、Windows で 3,226 件で、失敗は 0 件。警告のまとめはない。注釈は、既知の 1 件 (文書の発行物の大きさ) と、コンテナーの取得が 1 回失敗して再試行で成功したことの 1 件だった |
 
 ## 反映と検証の記録
 
