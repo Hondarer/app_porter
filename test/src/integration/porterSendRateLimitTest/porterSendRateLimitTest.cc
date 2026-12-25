@@ -518,7 +518,7 @@ TEST_P(porterSendRateLimitTest, sent_data_stays_within_limit)
         static_cast<uint64_t>(messages) * used_paths * (POTR_PACKET_HEADER_SIZE + kMaxPayload);
     /* 書き込みは、戻った後に数える。2 経路では、片方の経路ですべて届いた後に、もう片方の経路の書き込みが残る場合もある。 */
     // [手順] - すべて届き、messages 件を、同時に使う経路の数だけ送る量が渡されるまで待つ。
-    (void)wait_for([messages, expected_bytes]
+    (void)wait_for([&messages, &expected_bytes]
                    { return s_received.size() >= messages && written_bytes() >= expected_bytes; });
 
     // Assert
