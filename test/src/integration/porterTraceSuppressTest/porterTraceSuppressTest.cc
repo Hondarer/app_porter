@@ -623,7 +623,10 @@ class porterTraceSuppressFixture : public Test
         return potr_service_send(handles[0], peer_id, message, sizeof(message), flags, nullptr);
     }
 
-    /* 別のスレッドで、番号の順に total 件を送り続ける。受信より kMaxOutstanding 件を超えて先行しない。 */
+    /*
+     * 別のスレッドで、番号の順に total 件を送り続ける。受信より max_outstanding 件を超えて先行しない。
+     * 先行の上限に達している間は、送信 API を呼ばずに待つ。
+     */
     void start_sending(uint64_t total)
     {
         sender = std::thread(
@@ -636,7 +639,7 @@ class porterTraceSuppressFixture : public Test
                     if (!wait_for(
                             [this]
                             {
-                                return accepted.load() < s_stations[1].received.size() + kMaxOutstanding ||
+                                return accepted.load() < s_stations[1].received.size() + max_outstanding.load() ||
                                        stop_sending.load() != 0;
                             },
                             100))
@@ -752,9 +755,9 @@ class porterTraceSuppressFixture : public Test
     std::atomic<uint32_t> full_count{0U}; /* POTR_ERR_FULL を受けた回数 */
     std::atomic<int> send_error{POTR_OK}; /* POTR_ERR_FULL 以外の失敗 */
     std::atomic<int> stop_sending{0};
-    int failure = RECORDING_FAILURE_NONE; /* 記録に起こす異常。局を開く前に設定する */
-    std::atomic<int> injected{0};         /* 記録に異常を起こした回数 */
-    int _pad = 0;
+    std::atomic<uint32_t> max_outstanding{kMaxOutstanding}; /* 受信より先行して受け付けさせる件数の上限 */
+    int failure = RECORDING_FAILURE_NONE;                   /* 記録に起こす異常。局を開く前に設定する */
+    std::atomic<int> injected{0};                           /* 記録に異常を起こした回数 */
 };
 
 class porterTraceSuppressReceiverTest : public porterTraceSuppressFixture, public WithParamInterface<SuppressCase>
@@ -899,9 +902,18 @@ TEST_P(porterTraceSuppressSenderTest, delayed_trace_of_sender_stops_own_data)
     const uint32_t steady =
         wait_until_steady(kMessages); // [手順] - 受信の件数が 300 ミリ秒の間変わらなくなるまで待つ。
     const uint32_t full_before = full_count.load();
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    const uint32_t full_after = full_count.load(); // [手順] - 止まっている 50 ミリ秒の間の POTR_ERR_FULL を数える。
-    set_gate(0U, WRITE_GATE_OPEN);                 // [手順] - 送信側の記録の書き出しを、遅らせない状態に戻す。
+    /*
+     * 抑制が始まる前に先行の上限まで受け付けていると、送信 API を呼ばずに待っている。
+     * 上限を 1 回分だけ広げ、必ず API を呼ばせる。送信キューの容量より小さいため、キューの満杯による POTR_ERR_FULL とは混同しない。
+     */
+    max_outstanding = 2U * kMaxOutstanding;
+    // [手順] - 止まっている間に、送信 API が POTR_ERR_FULL を返すまで待つ。
+    for (int i = 0; i < 1000 && full_count.load() == full_before; i++)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    const uint32_t full_after = full_count.load();
+    set_gate(0U, WRITE_GATE_OPEN); // [手順] - 送信側の記録の書き出しを、遅らせない状態に戻す。
     const bool all_received = wait_for([] { return s_stations[1].received.size() >= kMessages; });
     finish_sending(!all_received);
     const Station receiver = snapshot(1U);
