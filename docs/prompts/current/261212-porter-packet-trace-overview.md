@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-26 08:43:21 JST
+最終更新日時: 2026-12-26 12:22:28 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 下流文書: `261212-porter-packet-trace-discussion.md` (検討用 Markdown)、`261212-porter-packet-trace-lightadr.md` (簡易 ADR)、`261212-porter-packet-trace-design.md` (最終仕様)、`261212-porter-packet-trace-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -16,7 +16,7 @@
 
 検討用 Markdown の版: 49
 
-状態: 実施中 (前提合意版 26 の最終仕様を承認済み。4.2c は完了。前提合意版 28 の改訂部分を承認済み。前提合意版 30 の改訂部分を承認済み。作業 WBS の 4.2a の公開 API と CLI は完了し、定期確認は 4.3 と合わせて行う)。前提合意版 32、36、38、45、47、49 の改訂部分を承認済み
+状態: 作業完了、成果物の承認待ち (前提合意版 26 の最終仕様を承認済み。4.2c は完了。前提合意版 28 の改訂部分を承認済み。前提合意版 30 の改訂部分を承認済み。作業 WBS の 4.2a の公開 API と CLI は完了し、定期確認は 4.3 と合わせて行う)。前提合意版 32、36、38、45、47、49 の改訂部分を承認済み
 
 ## 作業 WBS と進捗管理
 
@@ -65,7 +65,7 @@
     - ✅ 3.5. 第 2 ゲートの再承認 (前提合意版 26。「専用ファイルの形式と項目」の節 (JSONC、サービス ID のキー、9 個の項目の型、省略時の値、範囲) を加え、値の誤りと自分のサービスだけの検査を状態の表に加え、詳細度の「無効」を `enabled` の `false` とし、容量の表記を MiB に改め、検証方法に形式と項目の確認を加えたため。2026-12-14 07:43:09 JST に承認)
     - ✅ 3.6. 第 2 ゲートの再承認 (前提合意版 28。「専用ファイルを変更する CLI」の節に、コマンド名 `porter-trace-config`、コマンド ライン、値の書き方の表、`set` の置き換える前の検査を加えたため。2026-12-15 05:17:36 JST に承認)
     - ✅ 3.7. 第 2 ゲートの再承認 (前提合意版 30。「専用ファイルを変更する CLI」の節に porter の公開 API (専用ファイルのパスの導出と解放、専用ファイルだけの検査) を加え、成果物の表に公開 API と CLI の行を加えたため。2026-12-15 05:34:42 JST に承認)
-- 🔁️ 4. 承認された最終仕様に従った作業の実施
+- ✅ 4. 承認された最終仕様に従った作業の実施
     - ✅ 4.0. 着手前の確認: (1) 再送の DATA の本文を平文で記録できるか (送信ウィンドウが保持する本文の形)。できない場合は、平文の指定のときの再送の扱いを最終仕様に加えて承認を受け直す。(2) Linux で、切り離したトレースのスレッドが動いたままプロセスが終了する場合の動作 (結果: (1) は記録でき仕様の変更は不要。(2) は [Q-116](261212-porter-packet-trace-discussion.md#q-116-プロセスの終了時に残ったトレースのスレッドの扱い) から [Q-118](261212-porter-packet-trace-discussion.md#q-118-プロセスの終了時の未出力の記録の喪失) の回答 (2026-12-13 09:25:36 JST 保存) で決まり、最終仕様を前提合意版 17 に改めた)
     - ✅ 4.1. 独立した通信記録の機能仕様、docs/functional-spec/README.md、docs/functional-spec-guideline.md の主語表を更新 (kiro-cli (auto) が `docs/functional-spec/trace.md` (要件 90 件) を作成し、README と主語表を同期。機能仕様の検査は指摘なし)
     - ✅ 4.2. 構成ファイルの仕様 (`docs/config.md`、`prod/sample-config/porter-services.jsonc`) と構成の解析 (`prod/libsrc/porter/protocol/config_*.c`) の更新 (kiro-cli (opus) が作成した仮の実装を、前提合意版 26 に合わせて直す)
@@ -78,9 +78,9 @@
     - ✅ 4.5. potr_service_open() の 6 引数化、prod/ と test/ の呼び出し元の移行と再ビルド、prod/include/、test/src/libporter/exportTest/exportTest.cc、docs/api.md の同期 ([Q-039](261212-porter-packet-trace-discussion.md#q-039-引数の省略と既存コードの互換性)) (4.4 とともに Fable に委譲)。Windows は CI 49798069966 (root 65ae7aae) で成功
     - ✅ 4.6. pcapng の形式仕様、解析手段、再送と記録欠落の集計ツールの作成 ([Q-019](261212-porter-packet-trace-discussion.md#q-019-分析用の付属物) で決定) (両 OS で成功)
     - ✅ 4.6a. CI のコンテナーの定義 (`/home/user/oracle-linux-container`) への `tshark` の追加 (取りやめ。[Q-145](261212-porter-packet-trace-discussion.md#q-145-tshark-を使うテストを動かす-ci-の-os) の回答により、CI に `tshark` を導入しない)
-    - 🔁️ 4.7. 単体テストの追加 (`test/` 配下、付属のスクリプトは `bin_test/`)
+    - ✅ 4.7. 単体テストの追加 (`test/` 配下、付属のスクリプトは `bin_test/`)
     - ✅ 4.8. 正本ドキュメントおよびコード コメントへの永続的知見の反映 (`docs/architecture.md` など)
-    - 🔁️ 4.9. 局所テスト (`make`、`make test`、`.warn` の確認) と、機能仕様の検査 (`python3 app/general/bin/check_functional_spec.py`)、`text_style_jp.py` の実施
+    - ✅ 4.9. 局所テスト (`make`、`make test`、`.warn` の確認) と、機能仕様の検査 (`python3 app/general/bin/check_functional_spec.py`)、`text_style_jp.py` の実施
     - ✅ 4.10. 性能の測定 (porter-bench への専用ファイルのパスの引数の追加、`porter_bench_ab.py` の版ごとの引数と件数・回数の指定、`bin_test/test_porter_bench.py`、`docs/performance-measurement.md` を含む) (`porter-bench`、`bin/porter_bench_ab.py`) と受入条件 ([Q-021](261212-porter-packet-trace-discussion.md#q-021-性能の受入条件)) への適合確認
     - ✅ 4.11. 簡易 ADR (`261212-porter-packet-trace-lightadr.md`) の最終確認
     - ✅ 4.12. 残課題一覧 (`261212-porter-packet-trace-backlog.md`) の再構築と整理
@@ -778,6 +778,7 @@ Table: 案件の進行記録
 | 2026-12-26 05:03 | Q-160 の回答の確認と検討用 Markdown の版 49 | 対話で A の回答を受けた。補足はなかった。LADR-018 を加え、最終仕様の「専用ファイルの読み込みと監視」に、構成の検査での表示と、読めない場合の扱いを加えた。未回答の質問はない。改訂部分の承認を依頼する。実装とテストは、複製で終わっている |
 | 2026-12-26 08:10 | 最終仕様の改訂部分の承認と、誤りの表示の修正の反映 | 前提合意版 49 の改訂部分 (構成の検査での、誤りの表示と、読めない場合の扱い) を、対話で承認した。`potr_config_issue` に、誤りがあるファイルのパスを加え、`porter-config-check` の誤りの行を、そのファイルの名前で始めるようにした (8545fd4)。6 ディレクトリの 91 件が成功し、内容のある `.warn` はない。Windows は、次の CI で確かめる |
 | 2026-12-26 08:43 | 追加したテストと、専用ファイルを読めない場合の修正の、両 OS での確認 | CI 51829058256 (ルート bb06313c、porter 2bda01e、doxyfw a5cddf5) が、すべてのジョブで成功した。porter は Linux の 3 種で各 2,664 件、Windows で 2,521 件、cplat は Linux で各 3,249 件、Windows で 3,226 件で、失敗は 0 件。警告のまとめはなく、注釈は既知の 1 件 (文書の発行物の大きさ) だけだった。受入条件の確認で加えたテストと、e901adf の修正を、両 OS で確かめた。8545fd4 の表示の修正は、CI 51862333940 で確かめる |
+| 2026-12-26 12:22 | 誤りがあるファイルの名前の表示の、両 OS での確認と、作業の完了 | CI 51862333940 (ルート ff6a5281、porter 8545fd4) が、25 件のジョブのすべてで成功した。porter は Linux の 3 種で各 2,665 件、Windows で 2,522 件、cplat は Linux で各 3,249 件、Windows で 3,226 件で、失敗は 0 件。警告のまとめはなく、注釈は既知の 1 件 (文書の公開物の大きさ) だけだった。作業 WBS の 4.7 と 4.9 を完了とした。残りは、成果物の承認 |
 
 ## 反映と検証の記録
 
