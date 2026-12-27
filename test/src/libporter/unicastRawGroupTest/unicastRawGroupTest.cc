@@ -1244,8 +1244,8 @@ TEST_F(unicastRawGroupTest, ac20_fourStationOnePathResourceCounts)
     logs[0].clear();
 
 #if defined(PLATFORM_LINUX)
-    // [状態] - 開く前の /proc/self/task のエントリ数を threads_before に取得する。
-    int threads_before = countDirEntries("/proc/self/task");
+    // [状態] - 開く前の、動いているスレッドの数を threads_before に取得する。
+    int threads_before = countRunningThreads();
     // [状態] - 開く前の /proc/self/fd のエントリ数を fds_before に取得する。
     int fds_before = countDirEntries("/proc/self/fd");
 #endif /* PLATFORM_LINUX */
@@ -1262,8 +1262,8 @@ TEST_F(unicastRawGroupTest, ac20_fourStationOnePathResourceCounts)
     }
 
 #if defined(PLATFORM_LINUX)
-    // [手順] - 開いた後の /proc/self/task のエントリ数を threads_during に取得する。
-    int threads_during = countDirEntries("/proc/self/task");
+    // [手順] - 開いた後の、動いているスレッドの数を threads_during に取得する。
+    int threads_during = countRunningThreads();
     // [手順] - 開いた後の /proc/self/fd のエントリ数を fds_during に取得する。
     int fds_during = countDirEntries("/proc/self/fd");
 #endif /* PLATFORM_LINUX */
@@ -1296,7 +1296,7 @@ TEST_F(unicastRawGroupTest, ac20_fourStationOnePathResourceCounts)
     }
 
 #if defined(PLATFORM_LINUX)
-    int threads_after = countDirEntries("/proc/self/task");
+    int threads_after = countRunningThreads();
     int fds_after = countDirEntries("/proc/self/fd");
     // 終了後にスレッドと FD が残らないこと
     // [確認_正常系] - threads_after が threads_before と一致すること。(終了後にスレッドが残らないことの確認)

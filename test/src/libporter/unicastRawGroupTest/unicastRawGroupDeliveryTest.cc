@@ -812,7 +812,7 @@ TEST_F(unicastRawGroupDeliveryTest, concurrent_sends_survive_joins_and_leaves)
               potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[3], &warm, nullptr));
     ASSERT_EQ(POTR_OK, potr_service_close(warm)); // [状態確認] - potr_service_close() の戻り値が POTR_OK であること。
 #if defined(PLATFORM_LINUX)
-    const int threads_before = countDirEntries("/proc/self/task");
+    const int threads_before = countRunningThreads();
     const int fds_before = countDirEntries("/proc/self/fd");
 #endif /* PLATFORM_LINUX */
     for (size_t i = 0U; i < kFixedCount; i++)
@@ -959,7 +959,7 @@ TEST_F(unicastRawGroupDeliveryTest, concurrent_sends_survive_joins_and_leaves)
     }
 #if defined(PLATFORM_LINUX)
     // [確認_正常系] - スレッドの数が、開く前と一致すること。
-    EXPECT_EQ(threads_before, countDirEntries("/proc/self/task"));
+    EXPECT_EQ(threads_before, countRunningThreads());
     // [確認_正常系] - ファイル記述子の数が、開く前と一致すること。
     EXPECT_EQ(fds_before, countDirEntries("/proc/self/fd"));
 #endif /* PLATFORM_LINUX */

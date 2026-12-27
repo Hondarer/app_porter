@@ -38,9 +38,11 @@
 #include <condition_variable>
 #include <cstdint>
 #include <cstring>
+#include <fstream>
 #include <functional>
 #include <mutex>
 #include <ostream>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <utility>
@@ -850,6 +852,59 @@ inline int countDirEntries(const char *path)
         count++;
     }
     closedir(d);
+    return count;
+}
+
+/**
+ *  自プロセスで動いているスレッドの数を返します。
+ *
+ *  pthread_join() は、カーネルがスレッドを /proc/self/task から外す前に戻ることがあります。
+ *  終了処理中のスレッドは、残っていても数えません。\n
+ *  see: https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html \n
+ *  see: https://github.com/torvalds/linux/blob/master/include/linux/sched.h (PF_EXITING)
+ */
+inline int countRunningThreads()
+{
+    constexpr unsigned int kExitingFlag = 0x00000004U; /* PF_EXITING */
+    DIR *directory = opendir("/proc/self/task");
+    int count = 0;
+
+    if (directory == nullptr)
+    {
+        return -1;
+    }
+    for (struct dirent *entry = readdir(directory); entry != nullptr; entry = readdir(directory))
+    {
+        if (entry->d_name[0] == '.')
+        {
+            continue;
+        }
+
+        std::ifstream stat_file(std::string("/proc/self/task/") + entry->d_name + "/stat");
+        std::string line;
+        std::getline(stat_file, line);
+        const size_t name_end = line.rfind(')');
+        if (name_end == std::string::npos)
+        {
+            continue; /* 一覧を読んだ後に消えたスレッド。 */
+        }
+
+        /* スレッドの名前の後に、状態、5 個の数値、フラグの順に並ぶ。 */
+        std::istringstream fields(line.substr(name_end + 1U));
+        std::string skipped;
+        unsigned int flags = 0U;
+        for (int i = 0; i < 6; i++)
+        {
+            fields >> skipped;
+        }
+        fields >> flags;
+        if ((flags & kExitingFlag) == 0U)
+        {
+            count++;
+        }
+    }
+    closedir(directory);
+
     return count;
 }
 #endif /* PLATFORM_LINUX */
