@@ -101,9 +101,12 @@ template <int Station> void record_event(int64_t, potr_peer_id peer, potr_event 
 
     if (event == POTR_EVENT_DISCONNECTED)
     {
-        if (Station == kReceiver && log.disconnected == 0)
+        if constexpr (Station == kReceiver)
         {
-            s_disconnected_at = Clock::now();
+            if (log.disconnected == 0)
+            {
+                s_disconnected_at = Clock::now();
+            }
         }
 
         log.disconnected++;
