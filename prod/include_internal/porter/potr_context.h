@@ -355,7 +355,9 @@ typedef enum potr_internal_gap_notice
 } potr_internal_gap_notice;
 
 /**
- *  受信ウィンドウの先頭の欠番について、再送を待つ状態です。受信スレッドだけが読み書きします。\n
+ *  受信ウィンドウの先頭の欠番について、再送を待つ状態です。
+ *
+ *  受信スレッドだけが読み書きします。\n
  *  再送をする UDP の通信種別だけが使います。
  */
 typedef struct potr_internal_resend_wait

@@ -21,6 +21,7 @@
 #include <porter/porter_const.h>
 #include <porter/porter_result.h>
 #include <porter/security/group_key.h>
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <vector>
@@ -268,8 +269,9 @@ TEST_F(groupKeyTest, payload_is_encoded_and_checked)
     std::memcpy(key.secret, secret.data(), secret.size());
     std::array<uint8_t, POTR_INTERNAL_KEY_PAYLOAD_SIZE> payload;
     payload.fill(0xFFU);
-    std::vector<uint8_t> expected = {0xFEU, 0U, 0U, 0U};
-    expected.insert(expected.end(), secret.begin(), secret.end());
+    std::vector<uint8_t> expected(4U + secret.size(), 0U);
+    expected[0] = 0xFEU;
+    std::copy(secret.begin(), secret.end(), expected.begin() + 4);
     uint8_t number = 0U;
     uint8_t untouched = 0x99U;
 

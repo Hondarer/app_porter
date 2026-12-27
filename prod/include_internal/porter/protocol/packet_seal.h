@@ -117,7 +117,9 @@ typedef struct potr_internal_replay_window
 } potr_internal_replay_window;
 
 /**
- *  受け入れたパケットの最大の送出番号の、送信元セッションごとの記録です。NACK に載せ、送信側が、失われた再送を見分けるために使います。\n
+ *  受け入れたパケットの最大の送出番号の、送信元セッションごとの記録です。
+ *
+ *  NACK に載せ、送信側が、失われた再送を見分けるために使います。\n
  *  リプレイ窓の最大番号は、暗号化しない通信では更新せず、窓の検査の後で破棄したパケットの番号も含むため、代わりに使えません。
  */
 typedef struct potr_internal_accepted_counter
