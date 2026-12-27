@@ -10,9 +10,11 @@ MOCK_WEAK_IMPL(const potr_internal_released_session_entry *, potr_internal_group
                const potr_context *ctx, potr_peer_id peer_id)
 {
     const potr_internal_released_session_entry *mock_ret = nullptr;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_group_find_blocked_release(ctx, peer_id);
     }
+
     return mock_ret;
 }

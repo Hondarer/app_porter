@@ -239,8 +239,10 @@ TEST_P(potrRecvThreadGapTest, does_not_wait_while_reading_packets_after_health_t
         checks++;
         ctx.is_awaiting_health_backlog = (checks == 2 || checks == 3) ? 1 : 0;
     };
+
     // [状態] - thread_recv_health_check_service() が、2 回目と 3 回目だけ、読み終えるのを待つ状態にするように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_health_check_service(_)).WillByDefault([&](thread_recv_slot *) { check(); });
+
     // [状態] - thread_recv_health_check_peers() にも、同じ既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_health_check_peers(_)).WillByDefault([&](potr_context *) { check(); });
 
@@ -277,6 +279,7 @@ TEST_P(potrRecvThreadResendWaitTest, waits_until_retry_and_deadline_only_while_w
     // [サブ手順参照 名前=potrRecvThreadGapTest.SetUp 回数=PARAM]
     ctx.reorder_wait = cplat_timespan{0, 0}; // [状態] - 欠番を待つ時間を 0 とする。
     int checks = 0;
+
     // [状態] - thread_recv_window_check_resend_timeout() から、再送を待つ間に呼び出された回数を数え、4 回目で待つ状態を終えて 1 を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_window_check_resend_timeout(_))
         .WillByDefault(
@@ -338,6 +341,7 @@ TEST_P(potrRecvThreadResendWaitTest, records_read_position_and_empty_socket)
     ctx.n_path = 1;
     ctx.sock[0] = static_cast<cplat_socket>(7);
     ctx.recv_backlog_end[0] = 1000U; // [状態] - 期限の時点で届いていた分を読み終える位置を、1000 バイトとする。
+
     // [状態] - cplat_socket_recvfrom() から、read_result と、解釈できない 100 バイトの受信を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_recvfrom(_, _, _, _, _, _))
         .WillByDefault(
@@ -346,6 +350,7 @@ TEST_P(potrRecvThreadResendWaitTest, records_read_position_and_empty_socket)
                 *size = (read_result == CPLAT_OK) ? 100U : 0U;
                 return read_result;
             });
+
     // [状態] - 受信待ちのたびに、直前の周回までに読み終えた位置を残し、次の周回の結果を決めるように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, _, _, _, _, _))
         .WillByDefault(

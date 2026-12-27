@@ -9,9 +9,11 @@
 MOCK_WEAK_IMPL(int, potr_internal_auth_session_reverify, potr_internal_auth_session *session)
 {
     int mock_ret = POTR_OK;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_auth_session_reverify(session);
     }
+
     return mock_ret;
 }

@@ -9,9 +9,11 @@
 MOCK_WEAK_IMPL(int, potr_internal_certificate_take_group_key_stop, potr_context *ctx)
 {
     int mock_ret = 0;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_certificate_take_group_key_stop(ctx);
     }
+
     return mock_ret;
 }

@@ -203,6 +203,7 @@ Table: TCP モードにおけるパケット種別フラグの使用可否と理
 | `POTR_FLAG_REPORT` | × | UDP の片方向・一対多通信でのみ使用 |
 | `POTR_FLAG_HANDSHAKE` | ○ | 証明書方式 (`auth = "cert"`) の TLS 1.3 ハンドシェイクに使用 |
 | `POTR_FLAG_KEY` | × | UDP の一対多通信でのみ使用 |
+| `POTR_FLAG_KEY_ACK` | × | UDP の一対多通信でのみ使用 |
 | `POTR_FLAG_FLOW_CONTROL` | ○ | 受信側が、抑制の要求と解除、送出上限を送信側へ伝えるために使用 |
 | `POTR_FLAG_SEND_LIMIT` | × | UDP 双方向 (`unicast_bidir`、`unicast_bidir_n1`) の DATA への相乗りのみで使用 |
 

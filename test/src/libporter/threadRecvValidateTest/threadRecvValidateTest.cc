@@ -203,6 +203,7 @@ TEST(threadRecvValidateTest, group_key_packet_is_noted_only_when_authentication_
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.service.auth = POTR_AUTH_CERT;
     ctx.role = POTR_ROLE_RECEIVER;
+
     for (potr_packet &packet : packets)
     {
         packet.flags = static_cast<uint16_t>(POTR_FLAG_ENCRYPTED | POTR_FLAG_DATA);
@@ -210,6 +211,7 @@ TEST(threadRecvValidateTest, group_key_packet_is_noted_only_when_authentication_
         packet.payload = ciphertext;
         packet.payload_size = sizeof(ciphertext);
     } // [状態] - 証明書方式の multicast の受信者が、番号 3 の鍵で保護した DATA を 2 件受け取る条件を用意する。
+
     // [状態] - potr_internal_certificate_key() から POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_certificate_key(_, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
 
@@ -219,8 +221,10 @@ TEST(threadRecvValidateTest, group_key_packet_is_noted_only_when_authentication_
     EXPECT_CALL(mock, cplat_crypto_decrypt(_, _, _, _, _, _, _, _))
         .WillOnce(DoAll(SetArgPointee<1>(4U), Return(CPLAT_OK)))
         .WillOnce(Return(CPLAT_ERR_AUTHENTICATION_FAILED));
+
     // [Pre-Assert確認_正常系] - 合格を指定した potr_internal_certificate_note_group_key() が呼び出されないこと。
     EXPECT_CALL(mock_porter, potr_internal_certificate_note_group_key(_, _, 1)).Times(0);
+
     // [Pre-Assert確認_異常系] - 不合格を指定した potr_internal_certificate_note_group_key() が 1 回呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_certificate_note_group_key(&ctx, 3U, 0)).Times(1);
 
@@ -285,6 +289,7 @@ TEST_P(threadRecvValidateReleaseTest, receiver_released_by_failures_does_not_sto
     ctx.callback_mutex = reinterpret_cast<cplat_local_lock *>(&callback_lock);
     ctx.flow_control_config.request_lifetime = cplat_timespan{60, 0};
     ctx.flow_control_config.monitored_receiver_count = 2U;
+
     for (uint32_t i = 0U; i < 2U; i++)
     {
         receivers[i].session_id = i + 1U;
@@ -299,13 +304,17 @@ TEST_P(threadRecvValidateReleaseTest, receiver_released_by_failures_does_not_sto
         receivers[i].certificate.established = 1;
         potr_internal_auth_failure_init(&receivers[i].certificate.auth_failures, 2U);
     }
+
     receivers[0].next = &receivers[1];
     ctx.receivers = &receivers[0];
+
     // [状態] - 証明書方式の multicast の送信者に、次に送る通番 10 を送出上限とするセッション 1 と、余裕のあるセッション 2 の受信者を登録し、停止基準を 2 回にする。
     // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
     ON_CALL(mock, cplat_local_lock_unlock(_)).WillByDefault(Return());
+
     // [状態] - cplat_monotonic_time_now() から、param の結果を返すように既定動作を設定する。
     ON_CALL(mock, cplat_monotonic_time_now(_))
         .WillByDefault(
@@ -314,19 +323,23 @@ TEST_P(threadRecvValidateReleaseTest, receiver_released_by_failures_does_not_sto
                 *out = (GetParam().fails_clock != 0) ? cplat_monotonic_time{0, 0} : now;
                 return (GetParam().fails_clock != 0) ? CPLAT_ERR_UNKNOWN : CPLAT_OK;
             });
+
     // [状態] - potr_internal_certificate_key() から POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_certificate_key(_, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
+
     // [状態] - cplat_crypto_decrypt() から CPLAT_ERR_AUTHENTICATION_FAILED を返すように既定動作を設定する。
     ON_CALL(mock, cplat_crypto_decrypt(_, _, _, _, _, _, _, _)).WillByDefault(Return(CPLAT_ERR_AUTHENTICATION_FAILED));
 
     // Pre-Assert
     // [Pre-Assert確認_異常系 回数=PARAM] - セッション 1 の認証の状態を消す potr_internal_certificate_state_dispose() が 1 回呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_certificate_state_dispose(&receivers[0].certificate)).Times(1);
+
     // [Pre-Assert確認_正常系 回数=PARAM] - 待っている送信スレッドを起こす potr_internal_send_queue_wake_flow() が 1 回呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_send_queue_wake_flow(&ctx.send_queue)).Times(1);
 
     // Act
     suppressed[0] = potr_internal_receiver_flow_suppressed(&ctx, now, 10U, &tracked, &until);
+
     for (int i = 1; i <= 2; i++)
     {
         potr_packet packet = {};
@@ -335,6 +348,7 @@ TEST_P(threadRecvValidateReleaseTest, receiver_released_by_failures_does_not_sto
         packet.flags = static_cast<uint16_t>(POTR_FLAG_ENCRYPTED | POTR_FLAG_REPORT);
         packet.payload = ciphertext;
         packet.payload_size = sizeof(ciphertext);
+
         // [手順] - セッション 1 を名乗る、認証に合格しない受信報告を、2 回検査する。
         (void)thread_recv_authenticate_packet(&ctx, &packet, header, "test", -1);
         suppressed[i] = potr_internal_receiver_flow_suppressed(&ctx, now, 10U, &tracked, &until);
@@ -346,6 +360,7 @@ TEST_P(threadRecvValidateReleaseTest, receiver_released_by_failures_does_not_sto
     EXPECT_EQ(0, suppressed[2]);       // [確認_異常系 回数=PARAM] - 停止基準に達した時点で、送出を止めなくなること。
     EXPECT_EQ(0, receivers[0].active); // [確認_異常系 回数=PARAM] - セッション 1 の受信者が、活動中でなくなること。
     EXPECT_EQ(1, receivers[1].active); // [確認_正常系 回数=PARAM] - セッション 2 の受信者が、活動中のままであること。
+
     // [確認_異常系 回数=PARAM] - セッション 1 の受信者が離脱した時刻が、最後の受信報告と同じ時刻であること。
     EXPECT_EQ(now.tv_sec, receivers[0].retired_at.tv_sec);
 }

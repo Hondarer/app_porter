@@ -156,6 +156,7 @@ TEST_P(potrTcpControlSealFailureTest, result_depends_on_whether_any_path_was_sen
     ctx.tcp_conn_fd[0] = static_cast<cplat_socket>(7);
     ctx.tcp_conn_fd[1] = static_cast<cplat_socket>(8);
     potr_internal_tx_session_init(&ctx.tx_session); // [状態] - 暗号化した 2 経路の TCP のサービスを用意する。
+
     // [状態確認] - FIN を構築できること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_build_fin(&control, &identity));
 
@@ -177,6 +178,7 @@ TEST_P(potrTcpControlSealFailureTest, result_depends_on_whether_any_path_was_sen
 
                 return delegate_real_cplat_crypto_encrypt(out, dst_size, input, src_size, key, nonce, aad, aad_size);
             });
+
     // [Pre-Assert確認_正常系 回数=PARAM] - 暗号化できた経路だけへ書き込むこと。
     // [Pre-Assert手順] - POTR_OK を返す。
     EXPECT_CALL(mock_porter, potr_internal_tcp_send_all_locked(_, 0, _, _, _, _))

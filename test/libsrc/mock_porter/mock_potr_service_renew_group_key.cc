@@ -30,6 +30,7 @@ MOCK_WEAK_IMPL(int, potr_service_renew_group_key, potr_context *handle)
     if (getTraceLevel() > TRACE_NONE)
     {
         printf("  > %s %p", __func__, (void *)handle);
+
         if (getTraceLevel() >= TRACE_DETAIL)
         {
             printf(" -> %d\n", mock_ret);

@@ -10,9 +10,11 @@ MOCK_WEAK_IMPL(int, potr_internal_block_is_destination_blocked, potr_context *ct
                const cplat_ipv4_endpoint *endpoint)
 {
     int mock_ret = 0;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_block_is_destination_blocked(ctx, path_idx, endpoint);
     }
+
     return mock_ret;
 }

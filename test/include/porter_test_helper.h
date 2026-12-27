@@ -144,12 +144,15 @@ class PorterConfigBuilder
     {
         std::string entry = "\"" + std::to_string(id) +
                             "\":{\"type\":\"unicast_raw_group\",\"port\":" + std::to_string(port) + ",\"members\":{";
+
         for (size_t i = 0; i < members.size(); i++)
         {
             entry += std::string(i == 0 ? "" : ",") + "\"" + std::to_string(members[i].first) + "\":{\"addr1\":\"" +
                      members[i].second + "\"}";
         }
+
         services_.push_back(entry + "}}");
+
         return *this;
     }
 

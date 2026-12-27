@@ -115,11 +115,13 @@ TEST_P(potrSendThreadResendRecordTest, records_last_counter_and_path_count)
     use_paths(param.n_paths); // [状態] - 通信種別を param.type、経路の数を param.n_paths とする。
     potr_internal_peer_context *peer = nullptr;
     const potr_internal_nack_dedup_entry *records = ctx_.nack_dedup_buf;
+
     if (ctx_.is_multi_peer != 0)
     {
         peer = &peers_[1];
         records = peers_[1].nack_dedup_buf;
     }
+
     hold_sent(2U, peer);
     request_resend(0U, peer); // [状態] - 送り終えた通番 0、1 の DATA の再送を渡す。
     request_resend(1U, peer);
@@ -131,14 +133,18 @@ TEST_P(potrSendThreadResendRecordTest, records_last_counter_and_path_count)
 
     // Assert
     ASSERT_EQ(2U * n_paths, sent_.size()); // [確認_正常系] - 2 件の再送を、すべての経路へ送ること。
+
     for (size_t i = 0U; i < 2U; i++)
     {
         SCOPED_TRACE(i);
+
         // [確認_正常系] - 記録した通番が、再送した通番と一致すること。
         EXPECT_EQ(static_cast<uint32_t>(i), records[i].ack_num);
+
         // [確認_正常系] - 記録した送出番号が、最後の経路へ送ったパケットの番号と一致すること。
         EXPECT_EQ(sent_[(i + 1U) * n_paths - 1U].counter, records[i].sent.counter.lo);
         EXPECT_EQ(0U, records[i].sent.counter.hi); // [確認_正常系] - 記録した送出番号の上位が 0 であること。
+
         // [確認_正常系] - 記録した経路の数が、param.n_paths と一致すること。
         EXPECT_EQ(static_cast<uint32_t>(param.n_paths), records[i].sent.path_count);
     }

@@ -94,6 +94,7 @@ class potrAuthRevocationTest : public TestWithParam<potr_internal_auth_transport
         auth_configuration client("client", 0, "server");
         auth_configuration server("server", server_mode, "client");
         server.config.crl_file = revocations.c_str();
+
         // [状態確認] - 失効リストを使うサーバーと、証明書 client.pem を使うクライアントの認証セッションを作れること。
         ASSERT_EQ(POTR_OK, pair.open(client.config, server.config, GetParam()));
     }
@@ -113,8 +114,10 @@ TEST_P(potrAuthRevocationTest, reverify_rejects_certificate_revoked_after_establ
     auth_pair pair;
     OpenPair(pair, 0); // [サブ手順参照 名前=potrAuthRevocationTest.OpenPair 回数=PARAM]
     pair.exchange();   // [サブ手順参照 名前=auth_pair.exchange 回数=PARAM]
+
     // [状態確認] - サーバーの認証が完了していること。
     ASSERT_EQ(POTR_INTERNAL_AUTH_STATE_ESTABLISHED, pair.report.server_state);
+
     // [状態確認] - 失効リストに載っていない間の再検証が POTR_OK を返すこと。
     ASSERT_EQ(POTR_OK, potr_internal_auth_session_reverify(pair.server));
 
@@ -124,10 +127,12 @@ TEST_P(potrAuthRevocationTest, reverify_rejects_certificate_revoked_after_establ
     const int same_reload_ret = reload(pair.server_credentials);            // [手順] - 同じ内容の失効リストを読み直す。
     const int valid_ret = potr_internal_auth_session_reverify(pair.server); // [手順] - 相手の証明書を再検証する。
     revocations.replace("client_revoked_crl.pem");
+
     // [手順] - client.pem を登録した失効リストを読み直す。
     const int revoked_reload_ret = reload(pair.server_credentials);
     const int revoked_ret = potr_internal_auth_session_reverify(pair.server); // [手順] - 相手の証明書を再検証する。
     potr_internal_auth_state state = POTR_INTERNAL_AUTH_STATE_IN_PROGRESS;
+
     // [手順] - 不合格の後の認証セッションの状態を取得する。
     const int receive_ret = potr_internal_auth_session_receive(pair.server, nullptr, 0U, &state);
 
@@ -136,9 +141,11 @@ TEST_P(potrAuthRevocationTest, reverify_rejects_certificate_revoked_after_establ
     EXPECT_EQ(POTR_OK, valid_ret);             // [確認_正常系 回数=PARAM] - 失効していない相手が合格すること。
     EXPECT_EQ(POTR_OK, revoked_reload_ret);    // [確認_正常系 回数=PARAM] - 新しい内容の読み直しが成功すること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, revoked_ret); // [確認_異常系 回数=PARAM] - 失効した相手が不合格になること。
+
     // [確認_異常系 回数=PARAM] - 不合格の理由が失効であること。
     EXPECT_THAT(potr_internal_auth_session_failure_reason(pair.server), HasSubstr("certificate revoked"));
     EXPECT_EQ(POTR_OK, receive_ret); // [確認_異常系 回数=PARAM] - 状態の取得が成功すること。
+
     // [確認_異常系 回数=PARAM] - 不合格の後の状態が FAILED であること。
     EXPECT_EQ(POTR_INTERNAL_AUTH_STATE_FAILED, state);
 }
@@ -154,8 +161,10 @@ TEST_P(potrAuthRevocationTest, new_session_uses_reloaded_revocations)
     potr_internal_auth_session *new_server = nullptr;
     OpenPair(pair, 0); // [サブ手順参照 名前=potrAuthRevocationTest.OpenPair 回数=PARAM]
     revocations.replace("client_revoked_crl.pem");
+
     // [状態確認] - client.pem を登録した失効リストを読み直せること。
     ASSERT_EQ(POTR_OK, reload(pair.server_credentials));
+
     // [状態確認] - 読み直した後の認証情報から、新しい認証セッションを作れること。
     ASSERT_EQ(POTR_OK, potr_internal_auth_session_create(pair.server_credentials, POTR_INTERNAL_AUTH_ROLE_SERVER, 512U,
                                                          &new_server));
@@ -170,6 +179,7 @@ TEST_P(potrAuthRevocationTest, new_session_uses_reloaded_revocations)
     // Assert
     // [確認_異常系 回数=PARAM] - 失効した相手との認証が FAILED になること。
     EXPECT_EQ(POTR_INTERNAL_AUTH_STATE_FAILED, pair.report.server_state);
+
     // [確認_異常系 回数=PARAM] - 不合格の理由が失効であること。
     EXPECT_THAT(potr_internal_auth_session_failure_reason(pair.server), HasSubstr("certificate revoked"));
 }
@@ -184,6 +194,7 @@ TEST_P(potrAuthRevocationTest, handshake_in_progress_uses_reloaded_revocations)
     auth_pair pair;
     int verified_count = 0;
     OpenPair(pair, 0); // [サブ手順参照 名前=potrAuthRevocationTest.OpenPair 回数=PARAM]
+
     // [状態] - サーバーが相手の証明書を検証した直後に、client.pem を登録した失効リストへ入れ替わる条件を用意する。
     ON_CALL(mock_openssl, X509_verify_cert(_, _, _, _))
         .WillByDefault(
@@ -210,6 +221,7 @@ TEST_P(potrAuthRevocationTest, handshake_in_progress_uses_reloaded_revocations)
 
     // Assert
     EXPECT_EQ(3, verified_count); // [確認_正常系 回数=PARAM] - サーバーが、入れ替わった後にもう 1 回検証すること。
+
     // [確認_異常系 回数=PARAM] - 失効した相手との認証が ESTABLISHED にならず、FAILED になること。
     EXPECT_EQ(POTR_INTERNAL_AUTH_STATE_FAILED, pair.report.server_state);
 }
@@ -225,6 +237,7 @@ TEST_P(potrAuthRevocationTest, unreadable_file_keeps_previous_revocations)
     potr_internal_auth_revocations *loaded = reinterpret_cast<potr_internal_auth_revocations *>(0x1);
     OpenPair(pair, 0); // [サブ手順参照 名前=potrAuthRevocationTest.OpenPair 回数=PARAM]
     pair.exchange();   // [サブ手順参照 名前=auth_pair.exchange 回数=PARAM]
+
     // [状態確認] - サーバーの認証が完了していること。
     ASSERT_EQ(POTR_INTERNAL_AUTH_STATE_ESTABLISHED, pair.report.server_state);
     revocations.remove(); // [状態] - 失効リストのファイルを削除する。
@@ -243,6 +256,7 @@ TEST_P(potrAuthRevocationTest, unreadable_file_keeps_previous_revocations)
     EXPECT_EQ(POTR_ERR_IO, absent_ret); // [確認_異常系 回数=PARAM] - 読み直しが POTR_ERR_IO を返すこと。
     EXPECT_EQ(nullptr, loaded);         // [確認_異常系 回数=PARAM] - 出力が NULL であること。
     EXPECT_EQ(POTR_OK, kept_ret);       // [確認_正常系 回数=PARAM] - 前回の失効リストで合格すること。
+
     // [確認_正常系 回数=PARAM] - 前回の失効リストの状態のままであること。
     EXPECT_EQ(POTR_INTERNAL_AUTH_REVOCATION_STATE_CURRENT, kept_state);
 }
@@ -259,6 +273,7 @@ TEST_P(potrAuthRevocationTest, expired_revocations_reject_every_peer_until_renew
     potr_internal_auth_session *new_server = nullptr;
     OpenPair(pair, 0); // [サブ手順参照 名前=potrAuthRevocationTest.OpenPair 回数=PARAM]
     pair.exchange();   // [サブ手順参照 名前=auth_pair.exchange 回数=PARAM]
+
     // [状態確認] - サーバーの認証が完了していること。
     ASSERT_EQ(POTR_INTERNAL_AUTH_STATE_ESTABLISHED, pair.report.server_state);
 
@@ -274,18 +289,22 @@ TEST_P(potrAuthRevocationTest, expired_revocations_reject_every_peer_until_renew
 
     // Assert
     EXPECT_EQ(POTR_OK, expired_reload_ret); // [確認_正常系 回数=PARAM] - 読み直しは成功すること。
+
     // [確認_異常系 回数=PARAM] - 更新予定を過ぎた状態であること。
     EXPECT_EQ(POTR_INTERNAL_AUTH_REVOCATION_STATE_EXPIRED, expired_state);
     EXPECT_EQ(POTR_ERR_PROTOCOL, expired_ret); // [確認_異常系 回数=PARAM] - 失効していない相手も不合格になること。
+
     // [確認_異常系 回数=PARAM] - 理由が失効リストを使えないことであること。
     EXPECT_THAT(expired_reason, HasSubstr("revocation list unavailable or invalid"));
 
     // Act_2
     revocations.replace("crl.pem");
     const int renewed_reload_ret = reload(pair.server_credentials); // [手順] - 新しい失効リストを読み直す。
+
     // [状態確認] - 新しい認証セッションをクライアントに作れること。
     ASSERT_EQ(POTR_OK, potr_internal_auth_session_create(pair.client_credentials, POTR_INTERNAL_AUTH_ROLE_CLIENT, 512U,
                                                          &new_client));
+
     // [状態確認] - 新しい認証セッションをサーバーに作れること。
     ASSERT_EQ(POTR_OK, potr_internal_auth_session_create(pair.server_credentials, POTR_INTERNAL_AUTH_ROLE_SERVER, 512U,
                                                          &new_server));
@@ -298,6 +317,7 @@ TEST_P(potrAuthRevocationTest, expired_revocations_reject_every_peer_until_renew
 
     // Assert_2
     EXPECT_EQ(POTR_OK, renewed_reload_ret); // [確認_正常系 回数=PARAM] - 読み直しが成功すること。
+
     // [確認_正常系 回数=PARAM] - 新しい失効リストを置いた後は、認証が完了すること。
     EXPECT_EQ(POTR_INTERNAL_AUTH_STATE_ESTABLISHED, pair.report.server_state);
 }
@@ -312,9 +332,11 @@ TEST_P(potrAuthRevocationTest, pinned_peer_is_not_checked_against_revocations)
     auth_pair pair;
     OpenPair(pair, 2); // [サブ手順参照 名前=potrAuthRevocationTest.OpenPair 回数=PARAM]
     pair.exchange();   // [サブ手順参照 名前=auth_pair.exchange 回数=PARAM]
+
     // [状態確認] - サーバーの認証が完了していること。
     ASSERT_EQ(POTR_INTERNAL_AUTH_STATE_ESTABLISHED, pair.report.server_state);
     revocations.replace("client_revoked_crl.pem");
+
     // [状態確認] - client.pem を登録した失効リストを読み直せること。
     ASSERT_EQ(POTR_OK, reload(pair.server_credentials));
 
@@ -335,11 +357,14 @@ TEST_P(potrAuthRevocationTest, reverify_uses_handshake_conditions_and_reports_me
     NiceMock<Mock_openssl> mock_openssl;
     auth_pair pair;
     OpenPair(pair, 0); // [サブ手順参照 名前=potrAuthRevocationTest.OpenPair 回数=PARAM]
+
     // [状態確認] - 認証の前の再検証が、相手の証明書がないため POTR_ERR_UNSUPPORTED を返すこと。
     ASSERT_EQ(POTR_ERR_UNSUPPORTED, potr_internal_auth_session_reverify(pair.server));
     pair.exchange(); // [サブ手順参照 名前=auth_pair.exchange 回数=PARAM]
+
     // [状態確認] - 両端の認証が完了していること。
     ASSERT_EQ(POTR_INTERNAL_AUTH_STATE_ESTABLISHED, pair.report.client_state);
+
     // [状態確認] - サーバーの認証が完了していること。
     ASSERT_EQ(POTR_INTERNAL_AUTH_STATE_ESTABLISHED, pair.report.server_state);
 
@@ -348,18 +373,23 @@ TEST_P(potrAuthRevocationTest, reverify_uses_handshake_conditions_and_reports_me
     // [Pre-Assert手順] - X509_STORE_CTX_set_default() から OpenSSL の処理へ委譲する。
     EXPECT_CALL(mock_openssl, X509_STORE_CTX_set_default(_, _, _, _, StrEq("ssl_client")))
         .WillOnce(Invoke(delegate_real_X509_STORE_CTX_set_default));
+
     // [Pre-Assert確認_正常系 回数=PARAM] - クライアントの再検証が、サーバーの証明書の用途 ssl_server で 1 回検証すること。
     // [Pre-Assert手順] - X509_STORE_CTX_set_default() から OpenSSL の処理へ委譲する。
     EXPECT_CALL(mock_openssl, X509_STORE_CTX_set_default(_, _, _, _, StrEq("ssl_server")))
         .WillOnce(Invoke(delegate_real_X509_STORE_CTX_set_default));
+
     // [Pre-Assert確認_正常系 回数=PARAM] - セキュリティ レベルを、それぞれの接続から 1 回ずつ取得すること。
     // [Pre-Assert手順] - SSL_get_security_level() から 3 と 2 を返す。
     EXPECT_CALL(mock_openssl, SSL_get_security_level(_, _, _, _)).WillOnce(Return(3)).WillOnce(Return(2));
     Sequence levels;
+
     // [Pre-Assert確認_正常系 回数=PARAM] - 取得したレベル 3 を、1 回だけ検証の条件に使うこと。
     EXPECT_CALL(mock_openssl, X509_VERIFY_PARAM_set_auth_level(_, _, _, _, 3)).InSequence(levels);
+
     // [Pre-Assert確認_正常系 回数=PARAM] - 取得したレベル 2 を、レベル 3 の後に 1 回だけ検証の条件に使うこと。
     EXPECT_CALL(mock_openssl, X509_VERIFY_PARAM_set_auth_level(_, _, _, _, 2)).InSequence(levels);
+
     // [Pre-Assert確認_異常系 回数=PARAM] - X509_STORE_CTX_new() が 3 回呼び出されること。
     // [Pre-Assert手順] - 2 回は OpenSSL の処理へ委譲し、3 回目は nullptr を返す。
     EXPECT_CALL(mock_openssl, X509_STORE_CTX_new(_, _, _))
@@ -370,6 +400,7 @@ TEST_P(potrAuthRevocationTest, reverify_uses_handshake_conditions_and_reports_me
     // Act
     const int server_ret = potr_internal_auth_session_reverify(pair.server); // [手順] - サーバー側で再検証する。
     const int client_ret = potr_internal_auth_session_reverify(pair.client); // [手順] - クライアント側で再検証する。
+
     // [手順] - メモリが不足する状態で再検証する。
     const int memory_ret = potr_internal_auth_session_reverify(pair.server);
     const int null_ret = potr_internal_auth_session_reverify(nullptr); // [手順] - NULL の認証セッションを渡す。
@@ -378,6 +409,7 @@ TEST_P(potrAuthRevocationTest, reverify_uses_handshake_conditions_and_reports_me
     EXPECT_EQ(POTR_OK, server_ret);                // [確認_正常系 回数=PARAM] - サーバー側が合格すること。
     EXPECT_EQ(POTR_OK, client_ret);                // [確認_正常系 回数=PARAM] - クライアント側が合格すること。
     EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, memory_ret); // [確認_異常系 回数=PARAM] - メモリの不足を返すこと。
+
     // [確認_異常系 回数=PARAM] - NULL を POTR_ERR_INVALID_ARGUMENT で拒むこと。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, null_ret);
 }
@@ -400,12 +432,15 @@ TEST(potrAuthRevocationStateTest, warns_when_less_than_one_day_remains)
     potr_internal_auth_credentials *unlimited = nullptr;
     auth_configuration without_revocations("server", 0, "client");
     int64_t now = 0;
+
     // [状態確認] - 失効リストを使う認証情報を作れること。
     ASSERT_EQ(POTR_OK, potr_internal_auth_credentials_create(&server.config, POTR_INTERNAL_AUTH_TRANSPORT_DATAGRAM,
                                                              &credentials));
+
     // [状態確認] - 失効リストを使わない認証情報を作れること。
     ASSERT_EQ(POTR_OK, potr_internal_auth_credentials_create(&without_revocations.config,
                                                              POTR_INTERNAL_AUTH_TRANSPORT_DATAGRAM, &unlimited));
+
     // [状態] - 更新予定が時刻 1,000,000 になるように、X509_cmp_time() の既定動作を設定する。
     ON_CALL(mock_openssl, X509_cmp_time(_, _, _, _, _))
         .WillByDefault(
@@ -418,6 +453,7 @@ TEST(potrAuthRevocationStateTest, warns_when_less_than_one_day_remains)
 
                 return -1;
             });
+
     // [状態] - cplat_utc_time_now() から now を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_utc_time_now(_))
         .WillByDefault(
@@ -443,8 +479,10 @@ TEST(potrAuthRevocationStateTest, warns_when_less_than_one_day_remains)
     // Assert
     // [確認_正常系] - 残りが 24 時間では、警告の対象にしないこと。
     EXPECT_EQ(POTR_INTERNAL_AUTH_REVOCATION_STATE_CURRENT, day_state);
+
     // [確認_異常系] - 残りが 24 時間を切ると、警告の対象にすること。
     EXPECT_EQ(POTR_INTERNAL_AUTH_REVOCATION_STATE_EXPIRING, short_state);
+
     // [確認_正常系] - 失効リストを使わない場合は、期限がないこと。
     EXPECT_EQ(POTR_INTERNAL_AUTH_REVOCATION_STATE_NO_LIMIT, unlimited_state);
 
@@ -470,18 +508,22 @@ TEST(potrAuthRevocationStateTest, earliest_next_update_is_used)
             std::filesystem::temp_directory_path() /
             ("porter-revocation-order-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) +
              ".pem");
+
         {
             std::ofstream output(path, std::ios::binary);
+
             for (const std::string &name : order)
             {
                 std::ifstream input(data_path(name), std::ios::binary);
                 output << input.rdbuf();
             }
         }
+
         // [状態] - 更新予定まで長い失効リストと、更新予定を過ぎた失効リストを、順序を変えて 1 つのファイルに書く。
         const std::string revocations = path.string();
         server.config.crl_file = revocations.c_str();
         potr_internal_auth_credentials *credentials = nullptr;
+
         // [状態確認] - 認証情報を作れること。
         ASSERT_EQ(POTR_OK, potr_internal_auth_credentials_create(&server.config, POTR_INTERNAL_AUTH_TRANSPORT_DATAGRAM,
                                                                  &credentials));
@@ -516,9 +558,11 @@ TEST(potrAuthRevocationLoadTest, failure_returns_reason_without_output)
     potr_internal_auth_credentials *unlimited = nullptr;
     potr_internal_auth_revocations *const untouched = reinterpret_cast<potr_internal_auth_revocations *>(0x1);
     std::vector<potr_internal_auth_revocations *> outputs(5U, untouched);
+
     // [状態確認] - 失効リストを使う認証情報を作れること。
     ASSERT_EQ(POTR_OK, potr_internal_auth_credentials_create(&server.config, POTR_INTERNAL_AUTH_TRANSPORT_DATAGRAM,
                                                              &credentials));
+
     // [状態確認] - 失効リストを使わない認証情報を作れること。
     ASSERT_EQ(POTR_OK, potr_internal_auth_credentials_create(&without_revocations.config,
                                                              POTR_INTERNAL_AUTH_TRANSPORT_DATAGRAM, &unlimited));
@@ -529,11 +573,13 @@ TEST(potrAuthRevocationLoadTest, failure_returns_reason_without_output)
     EXPECT_CALL(mock_cplat, cplat_calloc(_, _))
         .WillOnce(Return(nullptr))
         .WillRepeatedly(Invoke(delegate_real_cplat_calloc));
+
     // [Pre-Assert確認_異常系] - X509_STORE_new() が 2 回呼び出されること。
     // [Pre-Assert手順] - 1 回目は nullptr を返し、2 回目は OpenSSL の処理へ委譲する。
     EXPECT_CALL(mock_openssl, X509_STORE_new(_, _, _))
         .WillOnce(Return(nullptr))
         .WillOnce(Invoke(delegate_real_X509_STORE_new));
+
     // [Pre-Assert確認_異常系] - X509_STORE_get1_all_certs() が 1 回呼び出されること。
     // [Pre-Assert手順] - nullptr を返す。
     EXPECT_CALL(mock_openssl, X509_STORE_get1_all_certs(_, _, _, _)).WillOnce(Return(nullptr));
@@ -543,9 +589,11 @@ TEST(potrAuthRevocationLoadTest, failure_returns_reason_without_output)
     const int management_ret = potr_internal_auth_revocations_load(credentials, &outputs[0]);
     const int store_ret = potr_internal_auth_revocations_load(credentials, &outputs[1]);
     const int list_ret = potr_internal_auth_revocations_load(credentials, &outputs[2]);
+
     // [手順] - 失効リストのない認証情報と、NULL の認証情報で読み直す。
     const int unlimited_ret = potr_internal_auth_revocations_load(unlimited, &outputs[3]);
     const int null_ret = potr_internal_auth_revocations_load(nullptr, &outputs[4]);
+
     // [手順] - NULL の出力先を渡す。
     const int null_output_ret = potr_internal_auth_revocations_load(credentials, nullptr);
 
@@ -554,8 +602,10 @@ TEST(potrAuthRevocationLoadTest, failure_returns_reason_without_output)
     EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, store_ret);      // [確認_異常系] - 証明書ストアの不足を返すこと。
     EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, list_ret);       // [確認_異常系] - 一覧の不足を返すこと。
     EXPECT_EQ(POTR_OK, unlimited_ret);                 // [確認_正常系] - 失効リストがない場合は成功すること。
+
     // [確認_異常系] - NULL の認証情報を POTR_ERR_INVALID_ARGUMENT で拒むこと。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, null_ret);
+
     // [確認_異常系] - NULL の出力先を POTR_ERR_INVALID_ARGUMENT で拒むこと。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, null_output_ret);
     EXPECT_THAT(outputs, Each(IsNull())); // [確認_異常系] - どの場合も出力が NULL であること。

@@ -9,9 +9,11 @@
 MOCK_WEAK_IMPL(int, potr_internal_send_queue_is_current, potr_internal_send_queue *q, uint64_t epoch)
 {
     int mock_ret = 1;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_send_queue_is_current(q, epoch);
     }
+
     return mock_ret;
 }

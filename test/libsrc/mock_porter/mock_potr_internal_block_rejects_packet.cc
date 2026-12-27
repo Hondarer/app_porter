@@ -10,9 +10,11 @@ MOCK_WEAK_IMPL(int, potr_internal_block_rejects_packet, potr_context *ctx, const
                uint32_t address, int has_peer)
 {
     int mock_ret = 0;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_block_rejects_packet(ctx, packet, path_idx, address, has_peer);
     }
+
     return mock_ret;
 }

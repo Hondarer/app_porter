@@ -31,6 +31,7 @@ MOCK_WEAK_IMPL(int, potr_service_get_blocks, potr_context *handle, potr_block_in
     if (getTraceLevel() > TRACE_NONE)
     {
         printf("  > %s %p, %p, %zu, %p", __func__, (void *)handle, (void *)items, capacity, (void *)total);
+
         if (getTraceLevel() >= TRACE_DETAIL)
         {
             printf(" -> %d\n", mock_ret);

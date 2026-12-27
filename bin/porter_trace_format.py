@@ -94,6 +94,7 @@ PACKET_FLAG_NAMES = (
     (0x0400, "KEY"),
     (0x0800, "FLOW_CONTROL"),
     (0x1000, "SEND_LIMIT"),
+    (0x2000, "KEY_ACK"),
 )
 
 SUMMARY_REASON_NAMES = {

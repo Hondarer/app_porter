@@ -38,17 +38,21 @@ class potrSendThreadRefusalTest : public potrSendThreadQueueFixture
         ASSERT_LT(n_messages_, kMaxMessages);
         potr_internal_send_queue_waiter_begin(&ctx_.send_queue, &waiters_[n_messages_], n_fragments);
         n_messages_++;
+
         for (size_t i = 0U; i < n_fragments; i++)
         {
             uint32_t flags = 0U;
+
             if (i > 0U)
             {
                 flags |= POTR_FLAG_CONTINUATION;
             }
+
             if (i + 1U < n_fragments)
             {
                 flags |= POTR_FLAG_MORE_FRAG;
             }
+
             push_message(size, peer_id, flags);
         }
     }
@@ -62,7 +66,9 @@ class potrSendThreadRefusalTest : public potrSendThreadQueueFixture
         {
             results.push_back(potr_internal_send_queue_waiter_end(&ctx_.send_queue, &waiters_[i]));
         }
+
         n_messages_ = 0U;
+
         return results;
     }
 
@@ -88,12 +94,15 @@ TEST_P(potrSendThreadRefusalTypeTest, message_fails_only_if_refused_on_every_pat
     const int refused_result = std::get<2>(GetParam());
     use_type(type.type);
     use_paths(2); // [状態] - 通信種別を type.type とし、経路を 2 本にする。
+
     // [状態] - 番号のビットが refused_paths に立っている経路では、送出の結果を refused_result とする。
     send_result_ = [refused_paths, refused_result](const SentPacket &packet)
     { return (((refused_paths >> packet.path_idx) & 1U) != 0U) ? refused_result : static_cast<int>(POTR_OK); };
+
     // [状態] - 1 パケットに収まるメッセージを 1 件登録する。
     push_waited(100U, 1U, (ctx_.is_multi_peer != 0) ? peers_[0].peer_id : POTR_PEER_NA);
     std::vector<int> expected = {POTR_OK};
+
     if (type.is_raw != 0 && refused_paths == 3U)
     {
         expected = {POTR_ERR_IO};
@@ -136,8 +145,10 @@ TEST_F(potrSendThreadRefusalTest, refused_fragment_fails_only_its_message)
     // [サブ手順参照 名前=potrSendThreadQueueFixture.runSendThread]
     use_type(POTR_TYPE_UNICAST_RAW);
     use_paths(2); // [状態] - 2 経路の unicast_raw とする。
+
     // [状態] - 通番 1 のパケットだけを、2 つの経路で拒む。
     send_result_ = [](const SentPacket &packet) { return (packet.seq == 1U) ? POTR_ERR_IO : POTR_OK; };
+
     // [状態] - 1 つの断片が 1 パケットを満たす、3 つの断片のメッセージと、1 つの断片のメッセージを登録する。
     push_waited(kMaxPayload - POTR_PAYLOAD_ELEM_HDR_SIZE, 3U);
     push_waited(kMaxPayload - POTR_PAYLOAD_ELEM_HDR_SIZE);
@@ -150,6 +161,7 @@ TEST_F(potrSendThreadRefusalTest, refused_fragment_fails_only_its_message)
     // Assert
     // [確認_正常系] - 4 個のパケットを、2 つの経路へ、まとめて送ること。
     EXPECT_EQ((std::vector<uint32_t>{0U, 1U, 2U, 3U, 0U, 1U, 2U, 3U}), sent_seqs());
+
     // [確認_異常系] - 断片の 1 つが拒まれたメッセージは POTR_ERR_IO、続くメッセージは POTR_OK であること。
     EXPECT_EQ((std::vector<int>{POTR_ERR_IO, POTR_OK}), message_results());
 }
@@ -163,6 +175,7 @@ TEST_F(potrSendThreadRefusalTest, fragments_refused_on_different_paths_succeed)
     // [サブ手順参照 名前=potrSendThreadQueueFixture.runSendThread]
     use_type(POTR_TYPE_UNICAST_RAW);
     use_paths(2); // [状態] - 2 経路の unicast_raw とする。
+
     // [状態] - 通番 0 を経路 0 で、通番 1 を経路 1 で拒む。
     send_result_ = [](const SentPacket &packet)
     { return (packet.seq == static_cast<uint32_t>(packet.path_idx)) ? POTR_ERR_IO : POTR_OK; };
@@ -186,6 +199,7 @@ TEST_F(potrSendThreadRefusalTest, messages_in_refused_packet_fail_together)
     // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp]
     // [サブ手順参照 名前=potrSendThreadQueueFixture.runSendThread]
     use_type(POTR_TYPE_MULTICAST_RAW); // [状態] - 1 経路の multicast_raw とする。
+
     // [状態] - 通番 0 のパケットだけを拒む。
     send_result_ = [](const SentPacket &packet) { return (packet.seq == 0U) ? POTR_ERR_IO : POTR_OK; };
     push_waited(80U); // [状態] - 通番 0 のパケットに詰まる 2 件と、通番 1 のパケットになる 1 件を登録する。
@@ -199,6 +213,7 @@ TEST_F(potrSendThreadRefusalTest, messages_in_refused_packet_fail_together)
 
     // Assert
     EXPECT_EQ((std::vector<uint32_t>{0U, 1U}), sent_seqs()); // [確認_正常系] - 2 個のパケットを送ること。
+
     // [確認_異常系] - 通番 0 に詰めた 2 件が POTR_ERR_IO、通番 1 の 1 件が POTR_OK であること。
     EXPECT_EQ((std::vector<int>{POTR_ERR_IO, POTR_ERR_IO, POTR_OK}), message_results());
 }
@@ -219,14 +234,17 @@ TEST_P(potrSendThreadRefusalSplitTest, refused_part_fails_entry_split_across_bat
     use_type(std::get<0>(GetParam()));
     const potr_peer_id peer_id = (ctx_.is_multi_peer != 0) ? peers_[0].peer_id : POTR_PEER_NA;
     ctx_.send_batch_cap = 2U; // [状態] - 1 回にまとめて送るパケットを 2 個までとする。
+
     // [状態] - 1 パケットのペイロードを 100 バイトまでとし、194 バイトの 1 件を、3 個のパケットに分けさせる。
     cplat_atomic_store_u32(&ctx_.mtu_payload_limit, 100U, CPLAT_MEMORY_ORDER_RELEASE);
+
     // [状態] - 通番 refused_seq のパケットだけを拒む。
     send_result_ = [refused_seq](const SentPacket &packet)
     { return (packet.seq == refused_seq) ? POTR_ERR_IO : POTR_OK; };
     push_waited(194U, 1U, peer_id);
     push_waited(90U, 1U, peer_id); // [状態] - 194 バイトの 1 件と、4 個目のパケットになる 1 件を登録する。
     std::vector<int> expected = {POTR_ERR_IO, POTR_OK};
+
     if (refused_seq == 3U)
     {
         expected = {POTR_OK, POTR_ERR_IO};
@@ -240,8 +258,10 @@ TEST_P(potrSendThreadRefusalSplitTest, refused_part_fails_entry_split_across_bat
     // Assert
     // [確認_正常系] - 拒まれた後も、残りのパケットを送ること。
     EXPECT_EQ((std::vector<uint32_t>{0U, 1U, 2U, 3U}), sent_seqs());
+
     // [確認_正常系] - パケットを 2 個ずつ、2 回に分けて送ること。
     EXPECT_EQ((std::vector<size_t>{2U, 2U}), batches_);
+
     // [確認_異常系] - 拒まれたパケットに載せた 1 件だけが POTR_ERR_IO であること。
     EXPECT_EQ(expected, message_results());
 }
@@ -257,6 +277,7 @@ TEST_F(potrSendThreadRefusalTest, messages_packed_after_wait_fail_together)
     // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp]
     // [サブ手順参照 名前=potrSendThreadQueueFixture.runSendThread]
     use_type(POTR_TYPE_BROADCAST_RAW);
+
     // [状態] - 30 ミリ秒のパッキングの待ち合わせを使う broadcast_raw とする。
     ctx_.service.pack_wait = potr_time_setting{cplat_timespan{0, 30 * kMs}, POTR_TIME_CONTROL_VALUE, 0U};
     send_result_ = [](const SentPacket &) { return POTR_ERR_IO; }; // [状態] - すべての送出を拒む。
@@ -270,6 +291,7 @@ TEST_F(potrSendThreadRefusalTest, messages_packed_after_wait_fail_together)
 
     // Assert
     EXPECT_EQ(1U, sent_.size()); // [確認_正常系] - 2 件を 1 個のパケットで送ること。
+
     // [確認_異常系] - 2 件の結果が、どちらも POTR_ERR_IO であること。
     EXPECT_EQ((std::vector<int>{POTR_ERR_IO, POTR_ERR_IO}), message_results());
 }
@@ -283,9 +305,11 @@ TEST_F(potrSendThreadRefusalTest, group_fails_only_for_refused_member)
     // [サブ手順参照 名前=potrSendThreadQueueFixture.runSendThread]
     use_type(POTR_TYPE_UNICAST_RAW_GROUP);
     use_paths(2); // [状態] - 2 経路の unicast_raw_group とする。
+
     // [状態] - ピア 12 への送出を 2 つの経路で、ピア 13 への送出を経路 0 だけで拒む。
     send_result_ = [](const SentPacket &packet)
     { return (packet.peer_id == 12U || (packet.peer_id == 13U && packet.path_idx == 0)) ? POTR_ERR_IO : POTR_OK; };
+
     for (const potr_internal_peer_context &peer : peers_)
     {
         push_waited(100U, 1U, peer.peer_id); // [状態] - 3 つの相手あてに、1 件ずつ登録する。
@@ -298,6 +322,7 @@ TEST_F(potrSendThreadRefusalTest, group_fails_only_for_refused_member)
 
     // Assert
     EXPECT_EQ(6U, sent_.size()); // [確認_正常系] - 3 つの相手の 2 つの経路へ、1 回ずつ送出を試みること。
+
     // [確認_異常系] - ピア 12 への 1 件だけが POTR_ERR_IO であること。
     EXPECT_EQ((std::vector<int>{POTR_OK, POTR_ERR_IO, POTR_OK}), message_results());
 }

@@ -78,9 +78,11 @@ class certificateGroupKeyRenewalTest : public Test
         ctx->flow_control_config.monitored_receiver_count = 2U;
         ctx->group_keys.current.number = 1U;
         potr_internal_tx_session_init(&ctx->tx_session);
+
         // [状態] - いまの鍵の番号が 1、health_timeout が 1 秒の、証明書方式の multicast の送信者を用意する。
         // [状態確認] - certificate_mutex を作成できること。
         ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&ctx->certificate_mutex));
+
         // [状態確認] - callback_mutex を作成できること。
         ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&ctx->callback_mutex));
     }
@@ -94,6 +96,7 @@ class certificateGroupKeyRenewalTest : public Test
             return;
         }
 
+        // [手順] - 鍵を替えるスレッドを止め、受信者の管理表、ロック、コンテキストを破棄する。
         potr_internal_group_key_renewal_stop(ctx);
         potr_internal_group_key_renewal_dispose(ctx);
 
@@ -110,7 +113,6 @@ class certificateGroupKeyRenewalTest : public Test
         cplat_local_lock_dispose(ctx->certificate_mutex);
         std::free(ctx);
         ctx = nullptr;
-        // [手順] - 鍵を替えるスレッドを止め、受信者の管理表、ロック、コンテキストを破棄する。
     }
     // [サブ手順終了]
 
@@ -122,6 +124,8 @@ class certificateGroupKeyRenewalTest : public Test
 
         ASSERT_NE(nullptr, receiver);                        // [状態確認] - 受信者の領域を確保できること。
         ASSERT_EQ(CPLAT_OK, cplat_monotonic_time_now(&now)); // [状態確認] - 単調時刻を取得できること。
+
+        // [状態] - 鍵を確立し、送出上限 send_limit を知らせた、監視対象の受信者を加える。
         receiver->session_id = session_id;
         receiver->active = 1;
         receiver->last_report_at = now;
@@ -138,7 +142,6 @@ class certificateGroupKeyRenewalTest : public Test
         potr_internal_tx_session_init(&receiver->certificate.transmit);
         receiver->next = ctx->receivers;
         ctx->receivers = receiver;
-        // [状態] - 鍵を確立し、送出上限 send_limit を知らせた、監視対象の受信者を加える。
     }
     // [サブ手順終了]
 
@@ -151,6 +154,7 @@ class certificateGroupKeyRenewalTest : public Test
         {
             receiver = receiver->next;
         }
+
         return receiver;
     }
 
@@ -162,6 +166,7 @@ class certificateGroupKeyRenewalTest : public Test
         potr_internal_optional_monotonic_time until = potr_internal_optional_monotonic_time_none();
 
         (void)cplat_monotonic_time_now(&now);
+
         return potr_internal_receiver_flow_suppressed(ctx, now, kReachedLimit, &tracked, &until);
     }
 
@@ -178,6 +183,7 @@ class certificateGroupKeyRenewalTest : public Test
             cplat_local_lock_unlock(ctx->certificate_mutex);
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
+
         return result;
     }
 
@@ -225,25 +231,29 @@ class certificateGroupKeyReleaseTest : public certificateGroupKeyRenewalTest, pu
 
 // 証明書の検証で不合格の受信者と、返信のないまま期限が過ぎた受信者の、認証の状態を消した時点で、その受信者の送出上限が残りの受信者への送信を止めなくなることの確認
 // potr-req: id=POTR-SECURITY-FUNC-017; uuid=51aa870b-c12e-43ab-967f-038b0c618785
-// [サブ手順参照 名前=certificateGroupKeyRenewalTest.SetUp 回数=PARAM]
 TEST_P(certificateGroupKeyReleaseTest, released_receiver_does_not_stop_sending)
 {
     // Arrange
+    // [サブ手順参照 名前=certificateGroupKeyRenewalTest.SetUp 回数=PARAM]
     // [サブ手順参照 名前=certificateGroupKeyRenewalTest.AddReceiver 回数=PARAM]
     // [状態確認] - AddReceiver() で致命的な失敗がないこと。
     ASSERT_NO_FATAL_FAILURE(AddReceiver(kLeavingSession, kReachedLimit));
+
     // [サブ手順参照 名前=certificateGroupKeyRenewalTest.AddReceiver 回数=PARAM]
     // [状態確認] - AddReceiver() で致命的な失敗がないこと。
     ASSERT_NO_FATAL_FAILURE(AddReceiver(kStayingSession, 1000U));
+
     if (GetParam().is_silent != 0)
     {
+        // [状態] - 期限切れの場合は、一方の受信者の返信がないまま、配布の期限が過ぎた状態にする。
         ctx->group_keys.next.number = 2U;
         ctx->group_key_renewal.distributing = 1;
+
         // [状態確認] - 配布の期限を、いまの時刻に設定できること。
         ASSERT_EQ(CPLAT_OK, cplat_monotonic_time_now(&ctx->group_key_renewal.deadline));
         Find(kLeavingSession)->certificate.key_number_waiting = 2U;
-        // [状態] - 期限切れの場合は、一方の受信者の返信がないまま、配布の期限が過ぎた状態にする。
     }
+
     // [状態] - potr_internal_auth_session_reverify() から、期限切れの場合は合格、ほかの場合は不合格を、外される受信者について返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_reverify(fakeSession(kLeavingSession)))
         .WillByDefault(Return((GetParam().is_silent != 0) ? POTR_OK : POTR_ERR_PROTOCOL));
@@ -255,6 +265,7 @@ TEST_P(certificateGroupKeyReleaseTest, released_receiver_does_not_stop_sending)
     // Act
     const int suppressed_before = IsSuppressed();
     const int start_ret = potr_internal_group_key_renewal_start(ctx); // [手順] - 鍵を替えるスレッドを始める。
+
     if (GetParam().is_silent != 0)
     {
         potr_internal_group_key_renewal_wake(ctx); // [手順] - 期限切れの場合は、状態を見直させる。
@@ -263,6 +274,7 @@ TEST_P(certificateGroupKeyReleaseTest, released_receiver_does_not_stop_sending)
     {
         potr_internal_group_key_renewal_request(ctx); // [手順] - 不合格の場合は、鍵を替えることを求める。
     }
+
     // [手順] - 外される受信者の認証の状態が消えるまで待つ。
     const bool released = WaitUntil([this] { return Find(kLeavingSession)->certificate.established == 0; });
     const int suppressed_after = IsSuppressed();
@@ -274,10 +286,13 @@ TEST_P(certificateGroupKeyReleaseTest, released_receiver_does_not_stop_sending)
     EXPECT_EQ(POTR_OK, start_ret);  // [確認_正常系 回数=PARAM] - start_ret が POTR_OK であること。
     EXPECT_TRUE(released);          // [確認_正常系 回数=PARAM] - 外される受信者の認証の状態が消えること。
     EXPECT_EQ(0, suppressed_after); // [確認_正常系 回数=PARAM] - 消した時点で、送出を止めなくなること。
+
     // [確認_正常系 回数=PARAM] - 外された受信者が、活動中でなくなること。
     EXPECT_EQ(0, Find(kLeavingSession)->active);
+
     // [確認_正常系 回数=PARAM] - 残る受信者が、活動中のままであること。
     EXPECT_EQ(1, Find(kStayingSession)->active);
+
     // [確認_正常系 回数=PARAM] - 残る受信者が、監視対象のままであること。
     EXPECT_EQ(1, Find(kStayingSession)->flow_monitored);
 }
@@ -290,25 +305,31 @@ INSTANTIATE_TEST_SUITE_P(Causes, certificateGroupKeyReleaseTest,
 
 // 認証の失敗の数が停止基準に達した返信を受けて、受信者の認証の状態を消した時点で、その受信者の送出上限が残りの受信者への送信を止めなくなることの確認
 // potr-req: id=POTR-SECURITY-FUNC-017; uuid=51aa870b-c12e-43ab-967f-038b0c618785
-// [サブ手順参照 名前=certificateGroupKeyRenewalTest.SetUp]
 TEST_F(certificateGroupKeyRenewalTest, receiver_released_by_forged_acknowledgements_does_not_stop_sending)
 {
     // Arrange
+    // [サブ手順参照 名前=certificateGroupKeyRenewalTest.SetUp]
     const uint8_t payload[POTR_INTERNAL_KEY_ACK_PAYLOAD_SIZE + POTR_CRYPTO_TAG_SIZE] = {};
     const uint8_t wire_header[POTR_PACKET_HEADER_SIZE] = {};
     const cplat_ipv4_endpoint sender = {};
     int suppressed[3] = {};
+
     // [サブ手順参照 名前=certificateGroupKeyRenewalTest.AddReceiver 回数=2]
     // [状態確認] - AddReceiver() で致命的な失敗がないこと。
     ASSERT_NO_FATAL_FAILURE(AddReceiver(kLeavingSession, kReachedLimit));
+
     // [状態確認] - AddReceiver() で致命的な失敗がないこと。
     ASSERT_NO_FATAL_FAILURE(AddReceiver(kStayingSession, 1000U));
     potr_internal_receiver *leaving = Find(kLeavingSession);
     leaving->certificate.peer_known = 1;
+
     /* 識別子の末尾 4 バイトは、ネットワーク バイト オーダーのセッション識別子。 */
-    leaving->certificate.peer_identity[POTR_IDENTITY_SIZE - 1U] = static_cast<uint8_t>(kLeavingSession);
+    leaving->certificate.peer_identity[sizeof(leaving->certificate.peer_identity) - 1U] =
+        static_cast<uint8_t>(kLeavingSession);
+
     // [状態] - 一方の受信者について、認証の失敗による停止基準を 2 回にする。
     potr_internal_auth_failure_init(&leaving->certificate.auth_failures, 2U);
+
     // [状態] - cplat_crypto_decrypt() から CPLAT_ERR_AUTHENTICATION_FAILED を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_crypto_decrypt(_, _, _, _, _, _, _, _))
         .WillByDefault(Return(CPLAT_ERR_AUTHENTICATION_FAILED));
@@ -319,6 +340,7 @@ TEST_F(certificateGroupKeyRenewalTest, receiver_released_by_forged_acknowledgeme
 
     // Act
     suppressed[0] = IsSuppressed();
+
     for (int i = 1; i <= 2; i++)
     {
         potr_packet packet = {};
@@ -329,6 +351,7 @@ TEST_F(certificateGroupKeyRenewalTest, receiver_released_by_forged_acknowledgeme
         packet.payload = payload;
         packet.payload_size = sizeof(payload);
         packet.tx_counter = static_cast<uint64_t>(i);
+
         // [手順] - 認証に合格しない返信を、2 回受信する。
         (void)potr_internal_certificate_receive(ctx, &packet, wire_header, &sender, 0);
         suppressed[i] = IsSuppressed();
@@ -350,10 +373,10 @@ class certificateGroupKeyRetryTest : public certificateGroupKeyRenewalTest, publ
 
 // 時計または乱数の取得に 1 回失敗しても、次の周期や求めを待たずに、間隔をおいてやり直し、新しい鍵を配ることの確認
 // potr-req: id=POTR-SECURITY-FUNC-017; uuid=51aa870b-c12e-43ab-967f-038b0c618785
-// [サブ手順参照 名前=certificateGroupKeyRenewalTest.SetUp 回数=PARAM]
 TEST_P(certificateGroupKeyRetryTest, distribution_is_retried_after_failure)
 {
     // Arrange
+    // [サブ手順参照 名前=certificateGroupKeyRenewalTest.SetUp 回数=PARAM]
     std::mutex mutex;
     int clock_calls = 0;
     int random_calls = 0;
@@ -361,9 +384,11 @@ TEST_P(certificateGroupKeyRetryTest, distribution_is_retried_after_failure)
     std::chrono::steady_clock::time_point failed_at;
     std::chrono::steady_clock::time_point sent_at;
     int sent_count = 0;
+
     // [サブ手順参照 名前=certificateGroupKeyRenewalTest.AddReceiver 回数=PARAM]
     // [状態確認] - AddReceiver() で致命的な失敗がないこと。
     ASSERT_NO_FATAL_FAILURE(AddReceiver(kStayingSession, 1000U));
+
     // [状態] - cplat_monotonic_time_now() が、数え始めてから param.failing_clock_call 回目だけ失敗するように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(
@@ -379,6 +404,7 @@ TEST_P(certificateGroupKeyRetryTest, distribution_is_retried_after_failure)
                 }
                 return delegate_real_cplat_monotonic_time_now(out);
             });
+
     // [状態] - cplat_random_bytes() が、param.fails_random が 1 なら 1 回目だけ失敗するように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_random_bytes(_, _))
         .WillByDefault(
@@ -394,6 +420,7 @@ TEST_P(certificateGroupKeyRetryTest, distribution_is_retried_after_failure)
                 }
                 return delegate_real_cplat_random_bytes(out, size);
             });
+
     // [状態] - potr_internal_udp_sendto() が、最初の送出の時刻を残して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _))
         .WillByDefault(
@@ -408,6 +435,7 @@ TEST_P(certificateGroupKeyRetryTest, distribution_is_retried_after_failure)
                 sent_count++;
                 return POTR_OK;
             });
+
     // [状態確認] - potr_internal_group_key_renewal_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_group_key_renewal_start(ctx));
 
@@ -418,7 +446,9 @@ TEST_P(certificateGroupKeyRetryTest, distribution_is_retried_after_failure)
         std::lock_guard<std::mutex> lock(mutex);
         is_counting = 1;
     }
+
     potr_internal_group_key_renewal_request(ctx); // [手順] - 鍵を替えることを 1 回だけ求める。
+
     // [手順] - 新しい鍵を載せた KEY を送るまで待つ。
     const bool sent = WaitUntil(
         [&]
@@ -431,8 +461,10 @@ TEST_P(certificateGroupKeyRetryTest, distribution_is_retried_after_failure)
 
     // Assert
     EXPECT_TRUE(sent); // [確認_正常系 回数=PARAM] - 3 秒以内に KEY を送ること。
+
     // [確認_正常系 回数=PARAM] - 受信者に配る鍵の番号が 2 であること。
     EXPECT_EQ(2U, Find(kStayingSession)->certificate.key_number_waiting);
+
     // [確認_正常系 回数=PARAM] - 失敗から KEY の送出までの時間が、やり直しの間隔 (100 [ms]) から計時の誤差 10 [ms] を引いた値以上であること。
     EXPECT_LE(90, waited_ms);
 }

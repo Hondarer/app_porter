@@ -442,6 +442,7 @@ TEST_P(configDecodeGroupKeyRenewTest, resolves_or_rejects_the_interval)
                                    "\"ca_file\":\"ca.pem\",\"peer_names\":[\"porter.test\"]"
                                  : "";
     std::string address = ",\"dst_addr1\":\"127.0.0.1\"";
+
     if (std::string(param.type).find("multicast") != std::string::npos)
     {
         address = ",\"multicast_group\":\"239.0.0.1\"";
@@ -450,6 +451,7 @@ TEST_P(configDecodeGroupKeyRenewTest, resolves_or_rejects_the_interval)
     {
         address = ",\"broadcast_addr\":\"127.255.255.255\"";
     }
+
     // [状態] - param の書き方で周期を指定した設定を用意する。
     cJSON *root =
         parse_jsonc(std::string("{\"global\":{") + param.global_item + "},\"services\":{\"1001\":{\"type\":\"" +
@@ -475,8 +477,10 @@ TEST_P(configDecodeGroupKeyRenewTest, resolves_or_rejects_the_interval)
     // Assert
     // [確認_正常系 回数=PARAM] - 誤りを期待しない場合だけ、戻り値が POTR_OK であること。
     EXPECT_EQ((param.key_path == nullptr) ? POTR_OK : POTR_ERR_INVALID_CONFIG, ret);
+
     // [確認_正常系 回数=PARAM] - 誤りの数が、誤りを期待しない場合は 0、期待する場合は 1 であること。
     ASSERT_EQ((param.key_path == nullptr) ? 0U : 1U, cap.issues.size());
+
     if (param.key_path != nullptr)
     {
         EXPECT_EQ(param.key_path, cap.issues[0].key_path); // [確認_異常系] - 誤りの位置が param.key_path であること。
@@ -485,6 +489,7 @@ TEST_P(configDecodeGroupKeyRenewTest, resolves_or_rejects_the_interval)
     {
         // [確認_正常系] - 実効の周期の制御が param.expected_control であること。
         EXPECT_EQ(param.expected_control, interval.control);
+
         // [確認_正常系] - 値を使う場合の実効の周期が param.expected_sec 秒であること。
         EXPECT_EQ(param.expected_sec, (interval.control == POTR_TIME_CONTROL_VALUE) ? interval.value.tv_sec : 0);
         potr_internal_config_service_dispose(&service);
@@ -1135,9 +1140,11 @@ TEST(configDecodeTest, validatesServiceKeysTypeMatrixAuthAndKeySecrecy)
             decode_capture cap_t;
             potr_internal_config_reporter rep_t = {};
             potr_internal_config_reporter_init(&rep_t, "s.jsonc", on_decode_issue, &cap_t, 0);
+
             // [確認_異常系 回数=26] - service の固定キーに真偽値を指定した potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
             EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_config_decode_validate_all(
                                                    r_type, POTR_CONFIG_ROLE_ALL, nullptr, nullptr, &cap_t, &rep_t));
+
             // [確認_異常系 回数=26] - cap_t、POTR_CONFIG_ISSUE_TYPE_MISMATCH、std::string("/services/1/") と spec->name の連結 を指定した has_issue() の戻り値が true であること。
             EXPECT_TRUE(has_issue(cap_t, POTR_CONFIG_ISSUE_TYPE_MISMATCH, std::string("/services/1/") + spec->name));
             cjson_app_cJSON_Delete(r_type);

@@ -45,10 +45,12 @@ namespace
 
 constexpr size_t kStationCount = 3U;
 constexpr uint32_t kLoopback = 0x7F000001U;
+
 /* ほかの局から見える、局ごとのアドレス。末尾の局は、名簿の範囲 127.0.0.128/25 の中のアドレスを使う。 */
 constexpr uint32_t kStationAddresses[kStationCount] = {0x7F00000BU, 0x7F00000CU, 0x7F000082U};
 const char *const kStationTexts[kStationCount] = {"127.0.0.11", "127.0.0.12", "127.0.0.130"};
 const char *const kRangeText = "127.0.0.128/25";
+
 /* 自局の範囲。127.0.0.1 だけが、この範囲に入る自局のアドレスになる。 */
 const char *const kOwnRangeText = "127.0.0.0/31";
 constexpr int kWaitMs = 10000;
@@ -69,10 +71,12 @@ class GroupRelay
     ~GroupRelay()
     {
         stopping_.store(1);
+
         if (worker_.joinable())
         {
             worker_.join();
         }
+
         for (cplat_socket socket : sockets_)
         {
             cplat_socket_close(socket);
@@ -91,7 +95,9 @@ class GroupRelay
                 }
             }
         }
+
         worker_ = std::thread(&GroupRelay::serve, this);
+
         return true;
     }
 
@@ -104,12 +110,15 @@ class GroupRelay
 
         endpoint.address = cplat_hton32(kStationAddresses[to]);
         endpoint.port = cplat_hton16(ports_[from]);
+
         if (cplat_socket_open(CPLAT_SOCKET_UDP, &socket, nullptr) != CPLAT_OK)
         {
             return false;
         }
+
         sockets_.push_back(socket);
         routes_.emplace_back(from, to);
+
         return cplat_socket_bind(socket, &endpoint, nullptr) == CPLAT_OK &&
                cplat_socket_set_nonblocking(socket, 1, nullptr) == CPLAT_OK;
     }
@@ -126,6 +135,7 @@ class GroupRelay
             {
                 continue;
             }
+
             for (size_t i = 0U; i < sockets_.size(); i++)
             {
                 size_t received = 0U;
@@ -140,6 +150,7 @@ class GroupRelay
                 cplat_ipv4_endpoint destination = {};
                 destination.address = cplat_hton32(kLoopback);
                 destination.port = cplat_hton16(ports_[routes_[i].second]);
+
                 /* 渡せなかったデータグラムは、失われたものとして扱う。 */
                 (void)cplat_socket_sendto(sockets_[reverseOf(i)], buffer.data(), received, &destination, &sent,
                                           nullptr);
@@ -159,6 +170,7 @@ class GroupRelay
                 found = i;
             }
         }
+
         return found;
     }
 
@@ -178,6 +190,7 @@ size_t countText(const std::string &text, const std::string &needle)
     {
         count++;
     }
+
     return count;
 }
 
@@ -199,12 +212,14 @@ class porterTestMemberTest : public Test
         ASSERT_FALSE(workspace.empty()); // [状態確認] - workspace.empty() の戻り値が false であること。
 #if defined(PLATFORM_LINUX)
         command_path = workspace + "/app/porter/prod/cbin/porter-test";
+
         for (const char *name : {"porter", "cplat", "cjson", "zlib", "openssl"})
         {
             library_path += workspace + "/app/" + name + "/prod/lib:";
         }
 #elif defined(PLATFORM_WINDOWS)
         command_path = workspace + "\\app\\porter\\prod\\cbin\\porter-test.exe";
+
         for (const char *name : {"porter", "cplat", "cjson", "zlib", "openssl"})
         {
             library_path += workspace + "\\app\\" + name + "\\prod\\lib;";
@@ -255,13 +270,16 @@ class porterTestMemberTest : public Test
                 {
                     address = (i == 2U) ? kOwnRangeText : "127.0.0.1";
                 }
+
                 members.emplace_back(static_cast<uint32_t>(i + 1U), address);
             }
+
             config_paths[own] = configs[own]
                                     .setUdpHealthInterval(health_interval)
                                     .setUdpHealthTimeout(health_timeout)
                                     .addUnicastRawGroupService(4001, ports[own], members)
                                     .build();
+
             // [状態確認] - config_paths[own].empty() の戻り値が false であること。
             ASSERT_FALSE(config_paths[own].empty());
         }
@@ -280,8 +298,10 @@ class porterTestMemberTest : public Test
         options.env_set["PATH"] = library_path + current.data();
 #endif                                                                         /* PLATFORM_ */
         stations[index] = startProcessAsync(command_path, arguments, options); // [状態] - porter-test を起動する。
+
         // [状態確認] - startProcessAsync() の戻り値が nullptr 以外であること。
         ASSERT_NE(nullptr, stations[index]);
+
         // [状態確認] - 指定した表示を待つ waitForChildOutput() の戻り値が成功であること。
         ASSERT_TRUE(waitForChildOutput(stations[index], expected, kWaitMs));
     }
@@ -293,33 +313,44 @@ class porterTestMemberTest : public Test
         // [サブ手順参照 名前=porterTestMemberTest.writeConfigs]
         // [状態確認] - writeConfigs() の中で致命的な失敗が起きないこと。
         ASSERT_NO_FATAL_FAILURE(writeConfigs("300ms", "10s"));
+
         // [状態] - メンバー 1 は --member-id で、メンバー 2 は open member の引数で、自局のメンバー ID を指定する。
         // [状態] - メンバー 3 は、自局のメンバー ID を省略する。
         // [サブ手順参照 名前=porterTestMemberTest.startStation 回数=3]
         // [状態確認] - メンバー 1 の startStation() の中で致命的な失敗が起きないこと。
         ASSERT_NO_FATAL_FAILURE(
             startStation(0U, {"--member-id", "1", "member", config_paths[0], "4001"}, "自局のメンバー ID: 1)"));
+
         // [状態確認] - メンバー 2 の startStation() の中で致命的な失敗が起きないこと。
         ASSERT_NO_FATAL_FAILURE(startStation(1U, {}, "サービスを開きます"));
+
         // [状態確認] - open を入力する writeLineStdin() の戻り値が true であること。
         ASSERT_TRUE(writeLineStdin(stations[1], "open member " + config_paths[1] + " 4001 2"));
+
         // [状態確認] - 開いた表示を待つ waitForChildOutput() の戻り値が成功であること。
         ASSERT_TRUE(waitForChildOutput(stations[1], "自局のメンバー ID: 2)", kWaitMs));
+
         // [状態確認] - メンバー 3 の startStation() の中で致命的な失敗が起きないこと。
         ASSERT_NO_FATAL_FAILURE(startStation(2U, {"member", config_paths[2], "4001"}, "自局のメンバー ID: 3)"));
 
         // [状態] - 3 局が互いに接続の表示を出すまで待機する。
         const std::string station3 = std::string("[メンバー 3@") + kStationTexts[2] + " peer_id=";
+
         // [状態確認] - メンバー 1 で、メンバー 2 の接続を待つ waitForChildOutput() の戻り値が成功であること。
         ASSERT_TRUE(waitForChildOutput(stations[0], "[メンバー 2 peer_id=1] 接続確立", kWaitMs));
+
         // [状態確認] - メンバー 1 で、メンバー 3 の接続を待つ waitForChildOutput() の戻り値が成功であること。
         ASSERT_TRUE(waitForChildOutput(stations[0], station3 + "2] 接続確立", kWaitMs));
+
         // [状態確認] - メンバー 2 で、メンバー 1 の接続を待つ waitForChildOutput() の戻り値が成功であること。
         ASSERT_TRUE(waitForChildOutput(stations[1], "[メンバー 1 peer_id=1] 接続確立", kWaitMs));
+
         // [状態確認] - メンバー 2 で、メンバー 3 の接続を待つ waitForChildOutput() の戻り値が成功であること。
         ASSERT_TRUE(waitForChildOutput(stations[1], station3 + "2] 接続確立", kWaitMs));
+
         // [状態確認] - メンバー 3 で、メンバー 1 の接続を待つ waitForChildOutput() の戻り値が成功であること。
         ASSERT_TRUE(waitForChildOutput(stations[2], "[メンバー 1 peer_id=1] 接続確立", kWaitMs));
+
         // [状態確認] - メンバー 3 で、メンバー 2 の接続を待つ waitForChildOutput() の戻り値が成功であること。
         ASSERT_TRUE(waitForChildOutput(stations[2], "[メンバー 2 peer_id=2] 接続確立", kWaitMs));
     }
@@ -342,8 +373,10 @@ class porterTestMemberTest : public Test
             {
                 return false;
             }
+
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
+
         return true;
     }
 };
@@ -364,18 +397,23 @@ TEST_F(porterTestMemberTest, sends_to_selected_peer_and_to_all)
     // Act
     // [手順] - メンバー 1 から、固定の相手 2 へ送信する。
     const bool actual_fixed = runCommand(0U, "send -t 2 to-fixed", "  メンバー 2 peer_id=1: POTR_OK");
+
     // [手順] - メンバー 1 から、範囲の端局 3 へ圧縮を指定して送信する。
     const bool actual_station =
         runCommand(0U, "send -c --to 3@127.0.0.130 to-station", "  メンバー 3@127.0.0.130 peer_id=2: POTR_OK");
+
     // [手順] - メンバー 1 から、範囲の端局 3 へ設定ファイルを送信する。
     const bool actual_file = runCommand(0U, "file -t 3@127.0.0.130 " + config_paths[0], "ファイル送信完了");
+
     // [手順] - メンバー 3 から、相手を省略して送信する。
     const bool actual_all = runCommand(2U, "send to-everyone", "送信完了。");
+
     // [手順] - メンバー 1 と 2 が、メンバー 3 の送信を受信するまで待機する。
     const bool actual_first =
         tryWaitForOutput(stations[0], "[メンバー 3@127.0.0.130 peer_id=2] 受信 (11 バイト): to-everyone", kWaitMs);
     const bool actual_second =
         tryWaitForOutput(stations[1], "[メンバー 3@127.0.0.130 peer_id=2] 受信 (11 バイト): to-everyone", kWaitMs);
+
     // [手順] - メンバー 3 が、設定ファイルの内容を受信するまで待機する。
     const bool actual_third = tryWaitForOutput(stations[2], "テスト用の共通設定", kWaitMs);
     const std::string output_second = getStdout(stations[1]);
@@ -390,14 +428,19 @@ TEST_F(porterTestMemberTest, sends_to_selected_peer_and_to_all)
     EXPECT_TRUE(actual_first);   // [確認_正常系] - メンバー 1 の受信の表示に、メンバー ID と peer_id が付くこと。
     EXPECT_TRUE(actual_second);  // [確認_正常系] - メンバー 2 の受信の表示に、メンバー ID と peer_id が付くこと。
     EXPECT_TRUE(actual_third);   // [確認_正常系] - メンバー 3 が、ファイルの内容を受信すること。
+
     // [確認_正常系] - 固定の相手 2 あての送信を、メンバー 2 が受信すること。
     EXPECT_THAT(output_second, HasSubstr("[メンバー 1 peer_id=1] 受信 (8 バイト): to-fixed"));
+
     // [確認_正常系] - 固定の相手 2 あての送信を、メンバー 3 が受信しないこと。
     EXPECT_THAT(output_third, Not(HasSubstr("to-fixed")));
+
     // [確認_正常系] - 範囲の端局 3 あての送信を、メンバー 3 が受信すること。
     EXPECT_THAT(output_third, HasSubstr("[メンバー 1 peer_id=1] 受信 (10 バイト): to-station"));
+
     // [確認_正常系] - 範囲の端局 3 あての送信を、メンバー 2 が受信しないこと。
     EXPECT_THAT(output_second, Not(HasSubstr("to-station")));
+
     // [確認_正常系] - 全員への送信の結果に、2 局の行があること。
     EXPECT_THAT(output_third,
                 AllOf(HasSubstr("  メンバー 1 peer_id=1: POTR_OK"), HasSubstr("  メンバー 2 peer_id=2: POTR_OK")));
@@ -421,6 +464,7 @@ TEST_F(porterTestMemberTest, burst_is_counted_for_each_peer)
     // [手順] - メンバー 1 から全員へ 40 件、続けてメンバー 3 からメンバー 2 だけへ 30 件の burst を送る。
     const bool actual_all_command = writeLineStdin(stations[0], "burst 40 64");
     const bool actual_one_command = writeLineStdin(stations[2], "burst -t 2 30 64");
+
     // [手順] - 送信側の 2 局が、相手ごとの件数を表示するまで待機する。
     const bool actual_first =
         tryWaitForOutput(stations[0], "BURST_SENT_PEER member=2 peer_id=1 sent=40 failed=0 last_error=0", kWaitMs);
@@ -428,6 +472,7 @@ TEST_F(porterTestMemberTest, burst_is_counted_for_each_peer)
         tryWaitForOutput(stations[0], "BURST_SENT_PEER member=3 peer_id=2 sent=40 failed=0 last_error=0", kWaitMs);
     const bool actual_third =
         tryWaitForOutput(stations[2], "BURST_SENT_PEER member=2 peer_id=2 sent=30 failed=0 last_error=0", kWaitMs);
+
     // [手順] - 受信側の 2 局が、相手ごとの集計を表示するまで待機する。
     const bool actual_from_first = tryWaitForOutput(
         stations[1], "BURST_RESULT received=40 expected=40 out_of_order=0 member=1 peer_id=1", kWaitMs);
@@ -438,16 +483,20 @@ TEST_F(porterTestMemberTest, burst_is_counted_for_each_peer)
 
     // Assert
     EXPECT_TRUE(actual_all_command); // [確認_正常系] - 全員への burst の writeLineStdin() の戻り値が true であること。
+
     // [確認_正常系] - 相手を選んだ burst の writeLineStdin() の戻り値が true であること。
     EXPECT_TRUE(actual_one_command);
     EXPECT_TRUE(actual_first);         // [確認_正常系] - メンバー 1 が、メンバー 2 への 40 件の成功を表示すること。
     EXPECT_TRUE(actual_first_station); // [確認_正常系] - メンバー 1 が、メンバー 3 への 40 件の成功を表示すること。
     EXPECT_TRUE(actual_third);         // [確認_正常系] - メンバー 3 が、メンバー 2 への 30 件の成功を表示すること。
+
     // [確認_正常系] - メンバー 2 が、メンバー 1 からの 40 件を欠けと乱れなく集計すること。
     EXPECT_TRUE(actual_from_first);
+
     // [確認_正常系] - メンバー 2 が、メンバー 3 からの 30 件を欠けと乱れなく集計すること。
     EXPECT_TRUE(actual_from_third);
     EXPECT_TRUE(actual_station); // [確認_正常系] - メンバー 3 が、メンバー 1 からの 40 件を欠けと乱れなく集計すること。
+
     // [確認_正常系] - メンバー 3 が選ばなかったメンバー 1 に、メンバー 3 からの burst が届かないこと。
     EXPECT_THAT(getStdout(stations[0]), Not(HasSubstr("BURST_RESULT")));
 
@@ -471,16 +520,19 @@ TEST_F(porterTestMemberTest, blocks_and_unblocks_selected_peer)
     const bool actual_block_fixed = runCommand(0U, "block 2", "閉塞を行いました (相手=2 経路=*)。");
     const bool actual_block_station =
         runCommand(0U, "block 3@127.0.0.130 0", "閉塞を行いました (相手=3@127.0.0.130 経路=0)。");
+
     // [手順] - メンバー 1 が、2 局の切断を表示するまで待機する。
     const bool actual_disconnect_fixed = tryWaitForOutput(stations[0], "[メンバー 2 peer_id=1] 切断検知", kWaitMs);
     const bool actual_disconnect_station =
         tryWaitForOutput(stations[0], "[メンバー 3@127.0.0.130 peer_id=2] 切断検知", kWaitMs);
+
     // [手順] - 閉塞の一覧と相手の一覧を表示し、閉塞した相手へ送信する。
     const bool actual_blocks = runCommand(0U, "blocks", "閉塞の一覧 (2 件):");
     const bool actual_blocks_fixed = tryWaitForOutput(stations[0], "  相手=2 経路=*", kWaitMs);
     const bool actual_blocks_station = tryWaitForOutput(stations[0], "  相手=3@127.0.0.130 経路=0", kWaitMs);
     const bool actual_peers = runCommand(0U, "peers", "  メンバー 2 peer_id=1 切断 path[0]=127.0.0.12");
     const bool actual_send = runCommand(0U, "send -t 2 while-blocked", "  メンバー 2 peer_id=1: POTR_ERR_BLOCKED");
+
     // [手順] - 固定の相手 2 の閉塞だけを解除し、もう一度接続するまで待機してから送信する。
     const bool actual_unblock = runCommand(0U, "unblock 2", "閉塞の解除を行いました (相手=2 経路=*)。");
     const bool actual_connect = runCommand(0U, "connect 2", "接続を求めました。");
@@ -506,15 +558,19 @@ TEST_F(porterTestMemberTest, blocks_and_unblocks_selected_peer)
     EXPECT_TRUE(actual_unblock);            // [確認_正常系] - 閉塞の解除の結果が表示されること。
     EXPECT_TRUE(actual_connect);            // [確認_正常系] - 接続を求めた結果が表示されること。
     EXPECT_TRUE(actual_reconnect_first); // [確認_正常系] - メンバー 1 が、解除した相手との 2 回目の接続を表示すること。
+
     // [確認_正常系] - 解除した相手が、メンバー 1 との 2 回目の接続を表示すること。
     EXPECT_TRUE(actual_reconnect_second);
     EXPECT_TRUE(actual_resume);    // [確認_正常系] - 解除の後の全員への送信が完了すること。
     EXPECT_TRUE(actual_received);  // [確認_正常系] - 解除した相手が、解除の後の送信を受信すること。
     EXPECT_TRUE(actual_remaining); // [確認_正常系] - 解除していない 1 件が、閉塞の一覧に残ること。
+
     // [確認_異常系] - 閉塞した間の送信が、相手に届かないこと。
     EXPECT_THAT(output_second, Not(HasSubstr("while-blocked")));
+
     // [確認_正常系] - 閉塞したままの範囲の端局に、解除の後の全員への送信が届かないこと。
     EXPECT_THAT(getStdout(stations[2]), Not(HasSubstr("after-unblock")));
+
     // [確認_異常系] - 閉塞による送信の失敗が、標準エラー出力へ出力されること。
     EXPECT_THAT(error_first, HasSubstr("エラー: 閉塞しているため送信できません (POTR_ERR_BLOCKED)。"));
 
@@ -531,16 +587,20 @@ TEST_F(porterTestMemberTest, connects_to_selected_peer_after_opening_blocked)
     // [サブ手順参照 名前=porterTestMemberTest.writeConfigs]
     // [状態確認] - writeConfigs() の中で致命的な失敗が起きないこと。
     ASSERT_NO_FATAL_FAILURE(writeConfigs("600s", "1800s"));
+
     // [状態] - メンバー 2 を --block-all を付けて起動し、続けてほかの 2 局を起動する。
     // [サブ手順参照 名前=porterTestMemberTest.startStation 回数=3]
     // [状態確認] - メンバー 2 の startStation() の中で致命的な失敗が起きないこと。
     ASSERT_NO_FATAL_FAILURE(startStation(1U, {"--block-all", "--member-id", "2", "member", config_paths[1], "4001"},
                                          "自局のメンバー ID: 2)"));
+
     // [状態確認] - メンバー 1 の startStation() の中で致命的な失敗が起きないこと。
     ASSERT_NO_FATAL_FAILURE(
         startStation(0U, {"--member-id", "1", "member", config_paths[0], "4001"}, "自局のメンバー ID: 1)"));
+
     // [状態確認] - メンバー 3 の startStation() の中で致命的な失敗が起きないこと。
     ASSERT_NO_FATAL_FAILURE(startStation(2U, {"member", config_paths[2], "4001"}, "自局のメンバー ID: 3)"));
+
     // [状態] - メンバー 1 と 3 が互いに接続するまで待機する。
     // [状態確認] - メンバー 3 で、メンバー 1 の接続を待つ waitForChildOutput() の戻り値が成功であること。
     ASSERT_TRUE(waitForChildOutput(stations[2], "[メンバー 1 peer_id=1] 接続確立", kWaitMs));
@@ -549,13 +609,16 @@ TEST_F(porterTestMemberTest, connects_to_selected_peer_after_opening_blocked)
 
     // Act
     const bool actual_blocked = runCommand(1U, "blocks", "  相手=* 経路=*"); // [手順] - 閉塞の一覧を表示する。
+
     // [手順] - 閉塞を解除し、相手の一覧を表示する。
     const bool actual_unblock = runCommand(1U, "unblock", "閉塞の解除を行いました (相手=* 経路=*)。");
     const bool actual_before = runCommand(1U, "peers", "  メンバー 1 peer_id=1 切断 path[0]=127.0.0.11");
+
     // [手順] - 固定の相手 1 に接続を求め、接続するまで待機する。
     const bool actual_request = runCommand(1U, "connect 1", "接続を求めました。");
     const bool actual_first = tryWaitForOutput(stations[1], "[メンバー 1 peer_id=1] 接続確立", kWaitMs);
     const std::string output_after_first = getStdout(stations[1]);
+
     // [手順] - まだ認識していない範囲の端局 3 に、アドレスを指定して接続を求め、接続するまで待機する。
     const bool actual_station_command = writeLineStdin(stations[1], "connect 3@127.0.0.130");
     const bool actual_station = tryWaitForOutput(stations[1], "[メンバー 3@127.0.0.130 peer_id=2] 接続確立", kWaitMs);
@@ -569,6 +632,7 @@ TEST_F(porterTestMemberTest, connects_to_selected_peer_after_opening_blocked)
     EXPECT_TRUE(actual_before);  // [確認_正常系] - 接続を求める前は、固定の相手が切断と表示されること。
     EXPECT_TRUE(actual_request); // [確認_正常系] - 接続を求めた結果が表示されること。
     EXPECT_TRUE(actual_first);   // [確認_正常系] - 接続を求めた相手と接続すること。
+
     // [確認_正常系] - 接続を求めていない範囲の端局とは、接続しないこと。
     EXPECT_THAT(output_after_first, Not(HasSubstr("[メンバー 3@")));
     EXPECT_TRUE(actual_station_command); // [確認_正常系] - connect の writeLineStdin() の戻り値が true であること。
@@ -597,6 +661,7 @@ TEST_F(porterTestMemberTest, reopened_station_replaces_old_entry)
     const bool actual_disconnect =
         tryWaitForOutput(stations[0], "[メンバー 3@127.0.0.130 peer_id=2] 切断検知", kWaitMs);
     const bool actual_released = runCommand(0U, "peers", "  メンバー 3@127.0.0.130 peer_id=2 切断 path[0]=127.0.0.130");
+
     // [手順] - メンバー 3 を開き直し、メンバー 1 が接続を表示するまで待機してから、相手の一覧を表示する。
     const bool actual_reopen = writeLineStdin(stations[2], "open member " + config_paths[2] + " 4001");
     const bool actual_connect = tryWaitForOutput(stations[0], "[メンバー 3@127.0.0.130 peer_id=3] 接続確立", kWaitMs);
@@ -611,6 +676,7 @@ TEST_F(porterTestMemberTest, reopened_station_replaces_old_entry)
     EXPECT_TRUE(actual_reopen);     // [確認_正常系] - open の writeLineStdin() の戻り値が true であること。
     EXPECT_TRUE(actual_connect);    // [確認_正常系] - 開き直した端局の接続が、新しい peer_id で表示されること。
     EXPECT_TRUE(actual_replaced);   // [確認_正常系] - 相手の一覧に、新しい peer_id の行があること。
+
     // [確認_正常系] - 2 回の相手の一覧が、どちらも 2 件であること。
     EXPECT_EQ(2U, countText(output, "相手の一覧 (2 件):"));
 

@@ -55,10 +55,12 @@ template <size_t Index> void record_event(int64_t, potr_peer_id, potr_event even
 
     s_logs[Index].connected += (event == POTR_EVENT_CONNECTED) ? 1U : 0U;
     s_logs[Index].disconnected += (event == POTR_EVENT_DISCONNECTED) ? 1U : 0U;
+
     if (event == POTR_EVENT_DATA)
     {
         s_logs[Index].data.emplace_back(static_cast<const char *>(data), size);
     }
+
     s_changed.notify_all();
 }
 
@@ -72,6 +74,7 @@ void record_trace(cplat_tracer_hook_entry *previous, cplat_tracer *tracer, cplat
         std::lock_guard<std::mutex> lock(s_mutex);
         s_traces.emplace_back(message);
     }
+
     cplat_tracer_call_next_hook(previous, tracer, level, timestamp, message);
 }
 
@@ -93,6 +96,7 @@ bool has_trace(const std::string &text)
             return true;
         }
     }
+
     return false;
 }
 
@@ -106,8 +110,10 @@ bool wait_for(const std::function<bool()> &condition, int64_t timeout_ms = 10000
         {
             return false;
         }
+
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
+
     return true;
 }
 
@@ -179,10 +185,12 @@ class multicast_relay
     ~multicast_relay()
     {
         stopping_.store(1);
+
         if (worker_.joinable())
         {
             worker_.join();
         }
+
         for (cplat_socket &socket : sockets_)
         {
             if (socket != CPLAT_INVALID_SOCKET)
@@ -216,12 +224,14 @@ class multicast_relay
     bool start(filter pass)
     {
         pass_ = std::move(pass);
+
         if (!open_socket(CPLAT_IPV4_ADDR_ANY, group_port(), sockets_[0]) ||
             cplat_socket_join_multicast_group(sockets_[0], cplat_hton32(kGroupAddress), cplat_hton32(0x7F000001U),
                                               nullptr) != CPLAT_OK)
         {
             return false;
         }
+
         for (size_t i = 0U; i < kMaxReceivers; i++)
         {
             if (!open_socket(cplat_hton32(0x7F000001U), relay_port(i), sockets_[1U + i]))
@@ -229,7 +239,9 @@ class multicast_relay
                 return false;
             }
         }
+
         worker_ = std::thread(&multicast_relay::serve, this);
+
         return true;
     }
 
@@ -240,6 +252,7 @@ class multicast_relay
 
         endpoint.address = address;
         endpoint.port = cplat_hton16(port);
+
         return cplat_socket_open(CPLAT_SOCKET_UDP, &socket, nullptr) == CPLAT_OK &&
                cplat_socket_bind(socket, &endpoint, nullptr) == CPLAT_OK &&
                cplat_socket_set_nonblocking(socket, 1, nullptr) == CPLAT_OK;
@@ -257,8 +270,10 @@ class multicast_relay
         {
             return;
         }
+
         destination.address = cplat_hton32(0x7F000001U);
         destination.port = cplat_hton16(is_to_sender ? sender_port() : receiver_port(receiver));
+
         /* 渡せなかったデータグラムは、失われたものとして扱う。 */
         (void)cplat_socket_sendto(sockets_[1U + receiver], buffer.data(), size, &destination, &sent, nullptr);
     }
@@ -276,6 +291,7 @@ class multicast_relay
             {
                 continue;
             }
+
             for (size_t i = 0U; i < 1U + kMaxReceivers; i++)
             {
                 cplat_ipv4_endpoint source = {};
@@ -286,11 +302,13 @@ class multicast_relay
                 {
                     continue;
                 }
+
                 if (i != 0U)
                 {
                     forward(i - 1U, source.port != cplat_hton16(sender_port()), buffer, received);
                     continue;
                 }
+
                 for (size_t receiver = 0U; receiver < kMaxReceivers; receiver++)
                 {
                     forward(receiver, false, buffer, received);
@@ -326,12 +344,15 @@ class certificateGroupKeyRenewTest : public testing::Test
 
         {
             std::lock_guard<std::mutex> lock(s_mutex);
+
             for (receiver_log &log : s_logs)
             {
                 log = receiver_log{};
             }
+
             s_traces.clear();
         }
+
         cplat_tracer *tracer = potr_tracer_get();
         cplat_tracer_stop(tracer);
         hook_ = cplat_tracer_set_hook(tracer, record_trace, nullptr);
@@ -357,6 +378,7 @@ class certificateGroupKeyRenewTest : public testing::Test
     {
         stop_sending();
         (void)close_sender();
+
         for (potr_context *&receiver : receivers_)
         {
             if (receiver != nullptr)
@@ -365,6 +387,7 @@ class certificateGroupKeyRenewTest : public testing::Test
                 receiver = nullptr;
             }
         }
+
         relay_.reset();
         cplat_tracer_stop(potr_tracer_get());
         cplat_tracer_remove_hook(potr_tracer_get(), hook_);
@@ -375,6 +398,7 @@ class certificateGroupKeyRenewTest : public testing::Test
     {
         type_ = type;
         sender_->definition.type = type;
+
         if (type == POTR_TYPE_BROADCAST)
         {
             cplat_strcpy(sender_->definition.broadcast_addr, sizeof(sender_->definition.broadcast_addr),
@@ -398,6 +422,7 @@ class certificateGroupKeyRenewTest : public testing::Test
         const int ret = (sending_ != nullptr) ? potr_service_close(sending_) : POTR_OK;
 
         sending_ = nullptr;
+
         return ret;
     }
 
@@ -414,6 +439,7 @@ class certificateGroupKeyRenewTest : public testing::Test
         const int ret = potr_service_close(receivers_[index]);
 
         receivers_[index] = nullptr;
+
         return ret;
     }
 
@@ -430,6 +456,7 @@ class certificateGroupKeyRenewTest : public testing::Test
             cplat_local_lock_unlock(context->certificate_mutex);
             potr_internal_handle_release(context);
         }
+
         return number;
     }
 
@@ -445,6 +472,7 @@ class certificateGroupKeyRenewTest : public testing::Test
             cplat_local_lock_unlock(context->certificate_mutex);
             potr_internal_handle_release(context);
         }
+
         return distributing;
     }
 
@@ -495,6 +523,7 @@ class certificateGroupKeyRenewTest : public testing::Test
             potr_service_send(sending_, POTR_PEER_NA, text.data(), text.size(), POTR_SEND_BLOCKING, nullptr);
 
         sent_count_.fetch_add((ret == POTR_OK) ? 1U : 0U);
+
         return ret;
     }
 
@@ -508,6 +537,7 @@ class certificateGroupKeyRenewTest : public testing::Test
     void stop_sending()
     {
         is_sending_.store(0);
+
         if (worker_.joinable())
         {
             worker_.join();
@@ -523,6 +553,7 @@ class certificateGroupKeyRenewTest : public testing::Test
         {
             messages.push_back("m" + std::to_string(i));
         }
+
         return messages;
     }
 
@@ -538,6 +569,7 @@ class certificateGroupKeyRenewTest : public testing::Test
                 messages.push_back(text);
             }
         }
+
         return messages;
     }
 
@@ -567,25 +599,31 @@ class certificateGroupKeyRenewTest : public testing::Test
         {
             handshakes_[receiver].fetch_add(1U);
         }
+
         if (!is_to_sender && (flags & POTR_FLAG_DATA) != 0U && key_number > highest_data_key_.load())
         {
             highest_data_key_.store(key_number);
             acknowledged_at_switch_.store(acknowledged_.load());
         }
+
         if (is_to_sender && is_return_cut_[receiver].load() != 0U)
         {
             return false;
         }
+
         if (!is_to_sender && (flags & POTR_FLAG_DATA) != 0U && data_losses_[receiver].load() != 0U)
         {
             data_losses_[receiver].fetch_sub(1U);
             return false;
         }
+
         if (is_armed_.load() == 0)
         {
             return true;
         }
+
         std::atomic<unsigned> *losses = nullptr;
+
         if ((flags & POTR_FLAG_KEY) != 0U)
         {
             losses = &key_losses_[receiver];
@@ -598,16 +636,19 @@ class certificateGroupKeyRenewTest : public testing::Test
         {
             return true;
         }
+
         if (losses->load() != 0U)
         {
             losses->fetch_sub(1U);
             lost_.fetch_add(1U);
             return false;
         }
+
         if ((flags & POTR_FLAG_KEY_ACK) != 0U)
         {
             acknowledged_.fetch_or(1U << receiver);
         }
+
         return true;
     }
 
@@ -675,14 +716,17 @@ TEST_P(certificateGroupKeyRenewLossTest, data_continues_while_key_is_replaced)
         // [状態] - 周期で替える場合は、送信役の group_key_renew_interval を 2 秒とする。
         sender_->definition.group_key_renew_interval = porter_test_time_setting_ms(2000U);
     }
+
     // [状態] - 送信役 1 台と受信役 3 台を開く。
     // [状態確認] - open_sender() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, open_sender());
+
     for (size_t i = 0U; i < 3U; i++)
     {
         ASSERT_EQ(POTR_OK, open_receiver(i, "client")); // [状態確認] - open_receiver() の戻り値が POTR_OK であること。
         ASSERT_TRUE(send_until_received(i, "ready"));   // [状態確認] - 受信役に "ready" が届くこと。
     }
+
     // [状態] - 受信役 1 について、param の数だけ KEY と KEY_ACK を失わせる。
     key_losses_[1].store(param.key_losses);
     acknowledgement_losses_[1].store(param.acknowledgement_losses);
@@ -698,6 +742,7 @@ TEST_P(certificateGroupKeyRenewLossTest, data_continues_while_key_is_replaced)
     std::this_thread::sleep_for(std::chrono::milliseconds(300)); // [手順] - 替えた後も 300 ミリ秒の間、送信を続ける。
     stop_sending();
     bool arrived = true;
+
     for (size_t i = 0U; i < 3U; i++)
     {
         arrived = wait_for_last_message(i) && arrived;
@@ -708,14 +753,18 @@ TEST_P(certificateGroupKeyRenewLossTest, data_continues_while_key_is_replaced)
     EXPECT_TRUE(switched);                // [確認_正常系 回数=PARAM] - 送信役の鍵の番号が 2 になること。
     EXPECT_TRUE(arrived);                 // [確認_正常系 回数=PARAM] - 全員に最後のメッセージが届くこと。
     EXPECT_EQ(0U, send_failures_.load()); // [確認_正常系 回数=PARAM] - 失敗した送信がないこと。
+
     // [確認_正常系 回数=PARAM] - 捨てた KEY と KEY_ACK の数が、param の数と一致すること。
     EXPECT_EQ(param.key_losses + param.acknowledgement_losses, lost_.load());
+
     // [確認_正常系 回数=PARAM] - 番号 2 の DATA を初めて送った時点で、3 台の返信がそろっていること。
     EXPECT_EQ(7U, acknowledged_at_switch_.load());
+
     for (size_t i = 0U; i < 3U; i++)
     {
         // [確認_正常系 回数=PARAM*3] - 受信役に届いたメッセージが、送った順と一致すること。(欠落と重複がないことの確認)
         EXPECT_EQ(sent_messages(), received_messages(i));
+
         // [確認_正常系 回数=PARAM*3] - 切断の通知がないこと。
         EXPECT_EQ(0U, snapshot(i).disconnected);
     }
@@ -742,12 +791,15 @@ TEST_P(certificateGroupKeyRenewRevocationTest, revoked_receiver_is_excluded)
     // [状態] - 送信役に、どの受信役も登録していない失効リストを設定する。
     revocation_file revocations(data_directory(), "crl.pem");
     sender_->definition.crl_file = revocations.c_str();
+
     if (GetParam() == renewal_trigger::period)
     {
         // [状態] - 周期で替える場合は、送信役の group_key_renew_interval を 3 秒とする。
         sender_->definition.group_key_renew_interval = porter_test_time_setting_ms(3000U);
     }
+
     ASSERT_EQ(POTR_OK, open_sender()); // [状態確認] - open_sender() の戻り値が POTR_OK であること。
+
     // [状態] - 受信役 0 は client.pem、受信役 1 と 2 は server.pem で開く。
     for (size_t i = 0U; i < 3U; i++)
     {
@@ -755,6 +807,7 @@ TEST_P(certificateGroupKeyRenewRevocationTest, revoked_receiver_is_excluded)
         ASSERT_EQ(POTR_OK, open_receiver(i, (i == 0U) ? "client" : "server"));
         ASSERT_TRUE(send_until_received(i, "ready")); // [状態確認] - 受信役に "ready" が届くこと。
     }
+
     // [状態] - 失効リストのファイルを、client.pem を登録したものに置き換える。
     revocations.replace("client_revoked_crl.pem");
     ASSERT_EQ(1U, current_key()); // [状態確認] - 送信役のいまの鍵の番号が 1 であること。
@@ -767,6 +820,7 @@ TEST_P(certificateGroupKeyRenewRevocationTest, revoked_receiver_is_excluded)
     const bool switched = wait_for([&] { return current_key() == 2U; });
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     const size_t received_at_switch = received_messages(0U).size();
+
     // [手順] - 受信役 0 が切断を通知するまで待機する。
     const bool disconnected = wait_for([&] { return snapshot(0U).disconnected == 1U; });
     const unsigned handshakes_before = handshakes_[0].load();
@@ -782,15 +836,19 @@ TEST_P(certificateGroupKeyRenewRevocationTest, revoked_receiver_is_excluded)
     EXPECT_TRUE(arrived);                 // [確認_正常系 回数=PARAM] - 受信役 1 と 2 に最後のメッセージが届くこと。
     EXPECT_EQ(0U, send_failures_.load()); // [確認_正常系 回数=PARAM] - 失敗した送信がないこと。
     EXPECT_TRUE(disconnected);            // [確認_異常系 回数=PARAM] - 失効した受信役 0 が切断を通知すること。
+
     // [確認_異常系 回数=PARAM] - 失効した受信役 0 に、鍵を替えた後のメッセージが届かないこと。
     EXPECT_EQ(received_at_switch, received_at_end);
+
     // [確認_異常系 回数=PARAM] - 失効した受信役 0 が、切断の後に鍵の確立をやり直していること。(拒まれていることの確認)
     EXPECT_LT(handshakes_before, handshakes_after);
     EXPECT_EQ(1U, snapshot(0U).connected); // [確認_異常系 回数=PARAM] - 失効した受信役 0 が再び接続しないこと。
+
     for (size_t i = 1U; i < 3U; i++)
     {
         // [確認_正常系 回数=PARAM*2] - 失効していない受信役に届いたメッセージが、送った順と一致すること。
         EXPECT_EQ(sent_messages(), received_messages(i));
+
         // [確認_正常系 回数=PARAM*2] - 失効していない受信役に、切断の通知がないこと。
         EXPECT_EQ(0U, snapshot(i).disconnected);
     }
@@ -812,10 +870,12 @@ TEST_F(certificateGroupKeyRenewTest, sending_at_full_speed_does_not_stop_when_re
     global_.flow_control_request_lifetime = porter_test_time_setting_ms(5000U);
     global_.udp_health_timeout = porter_test_time_setting_ms(10000U);
     global_.window_size = 32U;
+
     // [状態] - 送信役に、どの受信役も登録していない失効リストを設定する。
     revocation_file revocations(data_directory(), "crl.pem");
     sender_->definition.crl_file = revocations.c_str();
     ASSERT_EQ(POTR_OK, open_sender()); // [状態確認] - open_sender() の戻り値が POTR_OK であること。
+
     // [状態] - 受信役 0 は client.pem、受信役 1 は server.pem で開く。
     for (size_t i = 0U; i < 2U; i++)
     {
@@ -823,6 +883,7 @@ TEST_F(certificateGroupKeyRenewTest, sending_at_full_speed_does_not_stop_when_re
         ASSERT_EQ(POTR_OK, open_receiver(i, (i == 0U) ? "client" : "server"));
         ASSERT_TRUE(send_until_received(i, "ready")); // [状態確認] - 受信役に "ready" が届くこと。
     }
+
     // [状態] - 失効リストのファイルを、client.pem を登録したものに置き換える。
     revocations.replace("client_revoked_crl.pem");
     const std::string text(200U, 'x');
@@ -843,6 +904,7 @@ TEST_F(certificateGroupKeyRenewTest, sending_at_full_speed_does_not_stop_when_re
             is_requested = true;
             renew_ret = potr_service_renew_group_key(sending_);
         }
+
         const auto before = std::chrono::steady_clock::now();
         send_ret = potr_service_send(sending_, POTR_PEER_NA, text.data(), text.size(), POTR_SEND_BLOCKING, nullptr);
         const auto elapsed = std::chrono::steady_clock::now() - before;
@@ -851,12 +913,14 @@ TEST_F(certificateGroupKeyRenewTest, sending_at_full_speed_does_not_stop_when_re
             longest = elapsed;
         }
     }
+
     const unsigned key = current_key();
 
     // Assert
     EXPECT_EQ(POTR_OK, send_ret);  // [確認_正常系] - 送信がすべて成功すること。
     EXPECT_EQ(POTR_OK, renew_ret); // [確認_正常系] - renew_ret が POTR_OK であること。
     EXPECT_EQ(2U, key);            // [確認_正常系] - 送信役の鍵の番号が 2 になること。
+
     // [確認_正常系] - 1 回の送信にかかった時間の最長が、2 秒より短いこと。
     EXPECT_GT(2000, std::chrono::duration_cast<std::chrono::milliseconds>(longest).count());
 }
@@ -893,11 +957,13 @@ TEST_P(certificateGroupKeyRenewDeadlineTest, silent_receiver_returns_after_deadl
 {
     // Arrange
     ASSERT_EQ(POTR_OK, open_sender()); // [状態確認] - open_sender() の戻り値が POTR_OK であること。
+
     for (size_t i = 0U; i < 3U; i++)
     {
         ASSERT_EQ(POTR_OK, open_receiver(i, "client")); // [状態確認] - open_receiver() の戻り値が POTR_OK であること。
         ASSERT_TRUE(send_until_received(i, "ready"));   // [状態確認] - 受信役に "ready" が届くこと。
     }
+
     // [状態] - 受信役 1 の KEY_ACK をすべて失わせる。param に応じて、KEY もすべて失わせる。
     acknowledgement_losses_[1].store(kLoseAll);
     key_losses_[1].store((GetParam().loses_key != 0) ? kLoseAll : 0U);
@@ -909,13 +975,22 @@ TEST_P(certificateGroupKeyRenewDeadlineTest, silent_receiver_returns_after_deadl
 
     // Act
     const auto started = std::chrono::steady_clock::now();
+
     // [手順] - 送信を続けながら、potr_service_renew_group_key(sending_) を呼び出し、切り替えを待つ。
     const int renew_ret = potr_service_renew_group_key(sending_);
     const bool switched = wait_for([&] { return current_key() == 2U; });
     const auto elapsed_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
+
+    if (GetParam().loses_key != 0)
+    {
+        // [手順] - KEY も失わせた場合は、受信役 1 が鍵の確立をやり直すまで損失を続ける。(送り直した KEY が先に届くと、やり直す前に返信するため)
+        (void)wait_for([&] { return handshakes_[1].load() > handshakes_before; });
+    }
+
     acknowledgement_losses_[1].store(0U); // [手順] - 受信役 1 の KEY と KEY_ACK を戻す。
     key_losses_[1].store(0U);
+
     // [手順] - 受信役 1 の KEY_ACK が送信役へ届くまで待機する。
     const bool returned = wait_for([&] { return (acknowledged_.load() & 2U) != 0U; });
     const bool has_retried = handshakes_[1].load() > handshakes_before;
@@ -926,6 +1001,7 @@ TEST_P(certificateGroupKeyRenewDeadlineTest, silent_receiver_returns_after_deadl
     const bool arrived = wait_for_last_message(0U) && wait_for_last_message(1U) && wait_for_last_message(2U);
     std::vector<std::string> tail = received_messages(1U);
     const std::vector<std::string> expected_tail = sent_messages(first_after_return);
+
     if (tail.size() > expected_tail.size())
     {
         tail.erase(tail.begin(), tail.end() - static_cast<std::ptrdiff_t>(expected_tail.size()));
@@ -934,23 +1010,30 @@ TEST_P(certificateGroupKeyRenewDeadlineTest, silent_receiver_returns_after_deadl
     // Assert
     EXPECT_EQ(POTR_OK, renew_ret); // [確認_正常系 回数=PARAM] - renew_ret が POTR_OK であること。
     EXPECT_TRUE(switched);         // [確認_正常系 回数=PARAM] - 送信役の鍵の番号が 2 になること。
+
     // [確認_正常系 回数=PARAM] - 切り替えが、実効の health_timeout より早くないこと。
     EXPECT_LE(kHealthTimeoutMs, elapsed_ms);
+
     // [確認_正常系 回数=PARAM] - 切り替えが、実効の health_timeout から 1 秒以内であること。
     EXPECT_GT(kHealthTimeoutMs + 1000, elapsed_ms);
     EXPECT_TRUE(returned); // [確認_正常系 回数=PARAM] - 受信役 1 の KEY_ACK が送信役へ届くこと。
+
     // [確認_正常系 回数=PARAM] - 受信役 1 が鍵の確立をやり直すのが、KEY も失わせた場合だけであること。
     EXPECT_EQ(GetParam().loses_key != 0, has_retried);
+
     // [確認_正常系 回数=PARAM] - 受信役 1 に切断の通知があるのが、KEY も失わせた場合だけであること。
     EXPECT_EQ((GetParam().loses_key != 0) ? 1U : 0U, snapshot(1U).disconnected);
     EXPECT_TRUE(arrived); // [確認_正常系 回数=PARAM] - 全員に最後のメッセージが届くこと。
+
     // [確認_正常系 回数=PARAM] - 復帰した後のメッセージが、受信役 1 に欠落なく届くこと。
     EXPECT_EQ(expected_tail, tail);
     EXPECT_FALSE(expected_tail.empty()); // [確認_正常系 回数=PARAM] - 復帰した後に送ったメッセージがあること。
+
     for (size_t i = 0U; i < 3U; i += 2U)
     {
         // [確認_正常系 回数=PARAM*2] - 返信した受信役に届いたメッセージが、送った順と一致すること。
         EXPECT_EQ(sent_messages(), received_messages(i));
+
         // [確認_正常系 回数=PARAM*2] - 返信した受信役に、切断の通知がないこと。
         EXPECT_EQ(0U, snapshot(i).disconnected);
     }
@@ -968,15 +1051,18 @@ TEST_F(certificateGroupKeyRenewTest, receiver_silent_until_next_renewal_is_relea
 {
     // Arrange
     ASSERT_EQ(POTR_OK, open_sender()); // [状態確認] - open_sender() の戻り値が POTR_OK であること。
+
     for (size_t i = 0U; i < 2U; i++)
     {
         ASSERT_EQ(POTR_OK, open_receiver(i, "client")); // [状態確認] - open_receiver() の戻り値が POTR_OK であること。
         ASSERT_TRUE(send_until_received(i, "ready"));   // [状態確認] - 受信役に "ready" が届くこと。
     }
+
     // [状態] - 受信役 1 の KEY_ACK をすべて失わせ、期限で番号 2 の鍵に切り替わった状態にする。
     acknowledgement_losses_[1].store(kLoseAll);
     is_armed_.store(1U);
     const unsigned handshakes_before = handshakes_[1].load();
+
     // [状態確認] - potr_service_renew_group_key() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_renew_group_key(sending_));
     ASSERT_TRUE(wait_for([&] { return current_key() == 2U; })); // [状態確認] - 送信役の鍵の番号が 2 になること。
@@ -990,6 +1076,7 @@ TEST_F(certificateGroupKeyRenewTest, receiver_silent_until_next_renewal_is_relea
     const bool switched = wait_for([&] { return current_key() == 3U; });
     const auto elapsed_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
+
     // [手順] - 受信役 1 が切断を検出するまで待ち、続けて "after" が届くまで送る。
     const bool disconnected = wait_for([&] { return snapshot(1U).disconnected == 1U; });
     const bool returned = send_until_received(1U, "after");
@@ -999,10 +1086,12 @@ TEST_F(certificateGroupKeyRenewTest, receiver_silent_until_next_renewal_is_relea
     EXPECT_EQ(handshakes_before, handshakes_after_switch);
     EXPECT_EQ(POTR_OK, renew_ret); // [確認_正常系] - renew_ret が POTR_OK であること。
     EXPECT_TRUE(switched);         // [確認_正常系] - 送信役の鍵の番号が 3 になること。
+
     // [確認_正常系] - 2 回目の切り替えが、受信役 1 を待たず、実効の health_timeout より早いこと。
     EXPECT_GT(kHealthTimeoutMs, elapsed_ms);
     EXPECT_TRUE(disconnected); // [確認_異常系] - 受信役 1 に、切断の通知が 1 回あること。
     EXPECT_TRUE(returned);     // [確認_正常系] - 受信役 1 に "after" が届くこと。
+
     // [確認_正常系] - 受信役 1 が鍵の確立をやり直したこと。
     EXPECT_LT(handshakes_after_switch, handshakes_[1].load());
     EXPECT_EQ(0U, snapshot(0U).disconnected); // [確認_正常系] - 受信役 0 に、切断の通知がないこと。
@@ -1020,11 +1109,13 @@ TEST_P(certificateGroupKeyRenewReturnPathTest, lost_data_is_resent_after_return_
     // Arrange
     use_type(GetParam());
     ASSERT_EQ(POTR_OK, open_sender()); // [状態確認] - open_sender() の戻り値が POTR_OK であること。
+
     for (size_t i = 0U; i < 2U; i++)
     {
         ASSERT_EQ(POTR_OK, open_receiver(i, "client")); // [状態確認] - open_receiver() の戻り値が POTR_OK であること。
         ASSERT_TRUE(send_until_received(i, "ready"));   // [状態確認] - 受信役に "ready" が届くこと。
     }
+
     // [状態] - 受信役 1 から送信役へのパケットを、すべて失わせる。
     is_return_cut_[1].store(1U);
     is_armed_.store(1U);
@@ -1034,13 +1125,16 @@ TEST_P(certificateGroupKeyRenewReturnPathTest, lost_data_is_resent_after_return_
 
     // Act
     const int renew_ret = potr_service_renew_group_key(sending_); // [手順] - 鍵を替えることを求める。
+
     // [手順] - 切り替えの期限の約 600 ミリ秒前まで待つ。(再送を待つ期限の内に、切り替えと経路の復帰を終えるため)
     std::this_thread::sleep_for(std::chrono::milliseconds(kHealthTimeoutMs - 600));
+
     // [手順] - 切り替えの前に、受信役 1 への DATA を 1 個失わせ、続けて 1 個送る。
     const bool lost_before = send_message_losing_data(1U);
     const int before_ret = send_message();
     const unsigned key_before = current_key();
     const bool switched = wait_for([&] { return current_key() == 2U; });
+
     // [手順] - 切り替えの後にも、受信役 1 への DATA を 1 個失わせ、続けて 1 個送る。
     const bool lost_after = send_message_losing_data(1U);
     const int after_ret = send_message();
@@ -1060,17 +1154,21 @@ TEST_P(certificateGroupKeyRenewReturnPathTest, lost_data_is_resent_after_return_
     EXPECT_EQ(POTR_OK, before_ret); // [確認_正常系 回数=PARAM] - before_ret が POTR_OK であること。
     EXPECT_EQ(POTR_OK, after_ret);  // [確認_正常系 回数=PARAM] - after_ret が POTR_OK であること。
     EXPECT_EQ(POTR_OK, last_ret);   // [確認_正常系 回数=PARAM] - last_ret が POTR_OK であること。
+
     // [確認_異常系 回数=PARAM] - 経路が途切れている間は、欠けた DATA より後が受信役 1 に渡らないこと。
     EXPECT_TRUE(received_while_cut.empty());
     EXPECT_TRUE(recovered); // [確認_正常系 回数=PARAM] - 経路が戻ると、途切れている間の最後のメッセージが届くこと。
     EXPECT_TRUE(arrived);   // [確認_正常系 回数=PARAM] - 復帰した後のメッセージが、2 台に届くこと。
+
     for (size_t i = 0U; i < 2U; i++)
     {
         // [確認_正常系 回数=PARAM*2] - 受信役に届いたメッセージが、送った順と一致すること。(欠落と重複がないことの確認)
         EXPECT_EQ(sent_messages(), received_messages(i));
+
         // [確認_正常系 回数=PARAM*2] - 切断の通知がないこと。
         EXPECT_EQ(0U, snapshot(i).disconnected);
     }
+
     // [確認_正常系 回数=PARAM] - 受信役 1 が、鍵の確立をやり直していないこと。
     EXPECT_EQ(handshakes_before, handshakes_[1].load());
 }
@@ -1088,16 +1186,20 @@ TEST_F(certificateGroupKeyRenewTest, receiver_joining_during_distribution_receiv
 {
     // Arrange
     ASSERT_EQ(POTR_OK, open_sender()); // [状態確認] - open_sender() の戻り値が POTR_OK であること。
+
     for (size_t i = 0U; i < 2U; i++)
     {
         ASSERT_EQ(POTR_OK, open_receiver(i, "client")); // [状態確認] - open_receiver() の戻り値が POTR_OK であること。
         ASSERT_TRUE(send_until_received(i, "ready"));   // [状態確認] - 受信役に "ready" が届くこと。
     }
+
     // [状態] - 受信役 0 の KEY_ACK を失わせて、鍵を配っている状態を続ける。
     acknowledgement_losses_[0].store(kLoseAll);
     is_armed_.store(1U);
+
     // [状態確認] - potr_service_renew_group_key() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_renew_group_key(sending_));
+
     // [状態確認] - 送信役が次の鍵を配っている状態になること。
     ASSERT_TRUE(wait_for([&] { return is_distributing(); }));
 
@@ -1126,6 +1228,7 @@ TEST_F(certificateGroupKeyRenewTest, receiver_joining_during_distribution_receiv
     EXPECT_EQ(1U, key_before);      // [確認_正常系] - その時点の送信役の鍵の番号が 1 であること。
     EXPECT_TRUE(switched);          // [確認_正常系] - 送信役の鍵の番号が 2 になること。
     EXPECT_TRUE(arrived);           // [確認_正常系] - 全員に最後のメッセージが届くこと。
+
     for (size_t i = 0U; i < 3U; i++)
     {
         // [確認_正常系 回数=3] - 切り替えの後に送ったメッセージが、欠落なく届くこと。
@@ -1141,11 +1244,14 @@ TEST_F(certificateGroupKeyRenewTest, requests_during_distribution_are_merged_int
     ASSERT_EQ(POTR_OK, open_sender());               // [状態確認] - open_sender() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, open_receiver(0U, "client")); // [状態確認] - open_receiver() の戻り値が POTR_OK であること。
     ASSERT_TRUE(send_until_received(0U, "ready"));   // [状態確認] - 受信役に "ready" が届くこと。
+
     // [状態] - 受信役 0 の KEY_ACK を失わせて、鍵を配っている状態を続ける。
     acknowledgement_losses_[0].store(kLoseAll);
     is_armed_.store(1U);
+
     // [状態確認] - 1 回目の potr_service_renew_group_key() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_renew_group_key(sending_));
+
     // [状態確認] - 送信役が次の鍵を配っている状態になること。
     ASSERT_TRUE(wait_for([&] { return is_distributing(); }));
 
@@ -1153,12 +1259,14 @@ TEST_F(certificateGroupKeyRenewTest, requests_during_distribution_are_merged_int
 
     // Act
     std::vector<int> renew_rets;
+
     for (int i = 0; i < 3; i++)
     {
         // [手順] - 配布中に、50 ミリ秒の間隔で 3 回、potr_service_renew_group_key(sending_) を呼び出す。
         renew_rets.push_back(potr_service_renew_group_key(sending_));
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
+
     const unsigned key_during = current_key();
     acknowledgement_losses_[0].store(0U); // [手順] - 受信役 0 の KEY_ACK を戻し、切り替えを待つ。
     const bool replaced = wait_for([&] { return current_key() == 3U; });
@@ -1183,11 +1291,14 @@ TEST_F(certificateGroupKeyRenewTest, close_during_distribution_does_not_wait_for
     ASSERT_EQ(POTR_OK, open_sender());               // [状態確認] - open_sender() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, open_receiver(0U, "client")); // [状態確認] - open_receiver() の戻り値が POTR_OK であること。
     ASSERT_TRUE(send_until_received(0U, "ready"));   // [状態確認] - 受信役に "ready" が届くこと。
+
     // [状態] - 受信役 0 の KEY_ACK を失わせて、鍵を配っている状態を続ける。
     acknowledgement_losses_[0].store(kLoseAll);
     is_armed_.store(1U);
+
     // [状態確認] - potr_service_renew_group_key() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_renew_group_key(sending_));
+
     // [状態確認] - 送信役が次の鍵を配っている状態になること。
     ASSERT_TRUE(wait_for([&] { return is_distributing(); }));
 
@@ -1230,6 +1341,7 @@ TEST_F(certificateGroupKeyRenewTest, previous_revocation_list_is_used_when_file_
     EXPECT_TRUE(switched);                    // [確認_正常系] - 送信役の鍵の番号が 2 になること。
     EXPECT_TRUE(arrived);                     // [確認_正常系] - 切り替えの後の DATA が受信役 0 に届くこと。
     EXPECT_EQ(0U, snapshot(0U).disconnected); // [確認_正常系] - 切断の通知がないこと。
+
     // [確認_異常系] - 失効リストを読めなかったことが、診断ログに残ること。
     EXPECT_TRUE(has_trace("failed to reload the revocation list"));
 }
@@ -1243,11 +1355,13 @@ TEST_F(certificateGroupKeyRenewTest, all_receivers_are_rejected_until_expired_re
     revocation_file revocations(data_directory(), "crl.pem");
     sender_->definition.crl_file = revocations.c_str();
     ASSERT_EQ(POTR_OK, open_sender()); // [状態確認] - open_sender() の戻り値が POTR_OK であること。
+
     for (size_t i = 0U; i < 2U; i++)
     {
         ASSERT_EQ(POTR_OK, open_receiver(i, "client")); // [状態確認] - open_receiver() の戻り値が POTR_OK であること。
         ASSERT_TRUE(send_until_received(i, "ready"));   // [状態確認] - 受信役に "ready" が届くこと。
     }
+
     // [状態] - 失効リストのファイルを、次回の更新予定を過ぎたものに置き換える。
     revocations.replace("expired_crl.pem");
 
@@ -1268,6 +1382,7 @@ TEST_F(certificateGroupKeyRenewTest, all_receivers_are_rejected_until_expired_re
     EXPECT_FALSE(leaked);            // [確認_異常系] - 不合格の間に送った DATA が届かないこと。
     EXPECT_EQ(POTR_OK, recover_ret); // [確認_正常系] - recover_ret が POTR_OK であること。
     EXPECT_TRUE(recovered);          // [確認_正常系] - 新しい失効リストを置いた後に、2 台とも DATA を受け取ること。
+
     // [確認_異常系] - 更新予定を過ぎていることが、診断ログに残ること。
     EXPECT_TRUE(has_trace("the revocation list has passed its next update time"));
 }
@@ -1292,6 +1407,7 @@ TEST_F(certificateGroupKeyRenewTest, period_elapsed_while_blocked_is_handled_onc
     const int renew_ret = potr_service_renew_group_key(sending_);
     std::this_thread::sleep_for(std::chrono::milliseconds(3300));
     const unsigned key_during_block = current_key();
+
     // [手順] - 閉塞を解除し、鍵が替わるまで待つ。
     const int unblock_ret = potr_service_unblock(sending_, POTR_BLOCK_ALL_PEERS, POTR_BLOCK_ALL_PATHS);
     const bool switched = wait_for([&] { return current_key() != key_during_block; }, 1000);
@@ -1314,6 +1430,7 @@ TEST_F(certificateGroupKeyRenewTest, request_is_rejected_where_it_has_no_effect)
 {
     // Arrange
     ASSERT_EQ(POTR_OK, open_receiver(0U, "client")); // [状態確認] - open_receiver() の戻り値が POTR_OK であること。
+
     // [状態] - 暗号化しない multicast の送信役を開く。
     sender_->definition.auth = POTR_AUTH_PSK;
     sender_->definition.cert_file = nullptr;
@@ -1338,6 +1455,7 @@ TEST_F(certificateGroupKeyRenewTest, request_is_rejected_where_it_has_no_effect)
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, null_ret);
     EXPECT_EQ(POTR_ERR_UNSUPPORTED, receiver_ret); // [確認_異常系] - receiver_ret が POTR_ERR_UNSUPPORTED であること。
     EXPECT_EQ(POTR_ERR_UNSUPPORTED, plain_ret);    // [確認_異常系] - plain_ret が POTR_ERR_UNSUPPORTED であること。
+
     // [確認_異常系] - closed_ret が POTR_ERR_INVALID_HANDLE であること。
     EXPECT_EQ(POTR_ERR_INVALID_HANDLE, closed_ret);
 }

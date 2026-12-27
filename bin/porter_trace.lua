@@ -56,6 +56,7 @@ local packet_flag_names = {
     { 0x0001, "DATA" }, { 0x0002, "NACK" }, { 0x0004, "PING" }, { 0x0008, "REJECT" }, { 0x0010, "FIN" },
     { 0x0020, "ENCRYPTED" }, { 0x0040, "FIN_TARGET_VALID" }, { 0x0080, "FIN_ACK" }, { 0x0100, "REPORT" },
     { 0x0200, "HANDSHAKE" }, { 0x0400, "KEY" }, { 0x0800, "FLOW_CONTROL" }, { 0x1000, "SEND_LIMIT" },
+    { 0x2000, "KEY_ACK" },
 }
 
 local porter_trace = Proto("porter_trace", "porter 通信記録")

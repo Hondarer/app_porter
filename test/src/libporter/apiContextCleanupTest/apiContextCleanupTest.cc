@@ -233,6 +233,7 @@ TEST(apiContextCleanupTest, frees_udp_send_refusals_once)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+
     for (size_t i = 0; i < POTR_MAX_PATH; i++)
     {
         ctx.sock[i] = CPLAT_INVALID_SOCKET;
@@ -242,6 +243,7 @@ TEST(apiContextCleanupTest, frees_udp_send_refusals_once)
             static_cast<potr_internal_udp_send_refusal *>(calloc(1, sizeof(potr_internal_udp_send_refusal)));
         ctx.udp_send_refusals[i].count = 1U;
         ctx.udp_send_refusals[i].capacity = 1U;
+
         // [状態確認] - すべての経路に、拒まれている宛先の状態を 1 件ずつ確保できること。
         ASSERT_NE(nullptr, ctx.udp_send_refusals[i].entries);
     }
@@ -249,6 +251,7 @@ TEST(apiContextCleanupTest, frees_udp_send_refusals_once)
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 未確保の送信バッファーを各破棄で 1 回ずつ解放へ渡すこと。
     EXPECT_CALL(mock_cplat, cplat_free(nullptr)).Times(2);
+
     for (const potr_internal_udp_send_refusals &refusals : ctx.udp_send_refusals)
     {
         // [Pre-Assert確認_正常系] - 経路ごとの状態を 1 回だけ解放すること。

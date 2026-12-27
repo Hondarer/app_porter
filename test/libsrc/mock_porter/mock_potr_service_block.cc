@@ -30,6 +30,7 @@ MOCK_WEAK_IMPL(int, potr_service_block, potr_context *handle, const potr_block_p
     if (getTraceLevel() > TRACE_NONE)
     {
         printf("  > %s %p, %p, %zu", __func__, (void *)handle, (const void *)peer, path_index);
+
         if (getTraceLevel() >= TRACE_DETAIL)
         {
             printf(" -> %d\n", mock_ret);

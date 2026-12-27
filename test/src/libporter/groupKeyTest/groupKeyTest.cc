@@ -37,6 +37,7 @@ Secret makeSecret(uint8_t value)
 {
     Secret secret;
     secret.fill(value);
+
     return secret;
 }
 
@@ -45,6 +46,7 @@ cplat_monotonic_time at(int64_t sec, int32_t nsec = 0)
     cplat_monotonic_time time = {};
     time.tv_sec = sec;
     time.tv_nsec = nsec;
+
     return time;
 }
 
@@ -100,6 +102,7 @@ TEST_F(groupKeyTest, sender_generates_next_key_and_switches)
 {
     // Arrange
     uint8_t fill = 0x10U;
+
     // [状態] - cplat_random_bytes() が、呼び出しのたびに 1 ずつ増える値で満たすように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_random_bytes(_, _))
         .WillByDefault(
@@ -117,8 +120,10 @@ TEST_F(groupKeyTest, sender_generates_next_key_and_switches)
     const potr_internal_group_keys distributing = keys;
     potr_internal_group_keys_switch(&keys); // [手順] - 次の鍵に替える。
     const potr_internal_group_keys switched = keys;
+
     // [状態] - cplat_random_bytes() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_random_bytes(_, _)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
+
     // [手順] - 乱数を取得できない状態で、次の鍵を作る。
     const int failed_ret = potr_internal_group_keys_generate(&keys);
 
@@ -158,6 +163,7 @@ TEST_F(groupKeyTest, receiver_keeps_previous_key_for_one_second)
     const int current_before = keys.current.number;
     potr_internal_group_keys_note_authenticated(&keys, 2U, at(130)); // [手順] - 番号 2 の認証の合格を記録する。
     const uint64_t failure_count = keys.current.auth_failures.count;
+
     // [手順] - 切り替えの 0.999999999 秒後と 1 秒後に、番号 1 の鍵を探す。
     const int before_expiry = findSecret(keys, 1U, at(130, 999999999));
     const int after_expiry = findSecret(keys, 1U, at(131));
@@ -229,6 +235,7 @@ TEST_F(groupKeyTest, resumed_key_keeps_its_failure_count)
     potr_internal_group_keys_suspend(&keys); // [手順] - 鍵の確立のやり直しを始める。
     const int available_suspended = potr_internal_group_keys_is_available(&keys);
     const int suspended_secret = findSecret(keys, 1U, at(101));
+
     // [手順] - 同じ鍵を受け取り直す。
     const potr_internal_group_key_accept same =
         potr_internal_group_keys_accept(&keys, 1U, makeSecret(0x11U).data(), at(102));
@@ -272,6 +279,7 @@ TEST_F(groupKeyTest, payload_is_encoded_and_checked)
     potr_internal_group_key_encode(&key, payload.data()); // [手順] - 番号 254 の鍵の平文を組み立てる。
     const int decode_ret = potr_internal_group_key_decode_number(payload.data(), &number); // [手順] - 番号を取り出す。
     std::vector<int> rejected;
+
     for (size_t i = 0U; i < POTR_INTERNAL_KEY_ACK_PAYLOAD_SIZE; i++)
     {
         // [手順] - 番号を 0 にした平文と、予約の 3 バイトを 1 つずつ 1 にした平文から、番号を取り出す。
@@ -285,6 +293,7 @@ TEST_F(groupKeyTest, payload_is_encoded_and_checked)
     EXPECT_EQ(expected, std::vector<uint8_t>(payload.begin(), payload.end()));
     EXPECT_EQ(POTR_OK, decode_ret); // [確認_正常系] - decode_ret が POTR_OK であること。
     EXPECT_EQ(0xFEU, number);       // [確認_正常系] - number が 254 であること。
+
     // [確認_異常系] - 誤った 4 件が、すべて POTR_ERR_PROTOCOL であること。
     EXPECT_EQ(std::vector<int>(4U, POTR_ERR_PROTOCOL), rejected);
     EXPECT_EQ(0x99U, untouched); // [確認_異常系] - 失敗時に格納先を変更しないこと。

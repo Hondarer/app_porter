@@ -307,6 +307,7 @@ TEST_F(packetTest, key_number_is_separate_and_zero_for_plaintext)
     // Act
     int plaintext_ret = potr_internal_packet_parse(&plaintext, wire, sizeof(wire)); // [手順] - 平文として解析する。
     write_u16_be(wire, POTR_PKT_OFF_FLAGS, POTR_FLAG_PING | POTR_FLAG_ENCRYPTED);
+
     // [手順] - 暗号化の印を付けて解析する。
     int encrypted_ret = potr_internal_packet_parse(&encrypted, wire, sizeof(wire));
 
@@ -334,6 +335,7 @@ TEST_F(packetTest, build_nack_carries_accepted_counter)
     // [手順] - 通番 9 と、96 ビットの番号 0x01020304_1112131415161718 を指定して NACK を構築する。
     int actual_ret =
         potr_internal_packet_build_nack(&packet, &session, 9U, payload, 0x01020304U, UINT64_C(0x1112131415161718));
+
     // [手順] - ペイロードの格納先に NULL を指定して NACK を構築する。
     int null_ret = potr_internal_packet_build_nack(&packet, &session, 9U, nullptr, 0U, 0U);
 
@@ -342,8 +344,10 @@ TEST_F(packetTest, build_nack_carries_accepted_counter)
     EXPECT_EQ(9U, ntohl(packet.ack_num));       // [確認_正常系] - 要求する通番が 9 であること。
     EXPECT_EQ(12U, ntohs(packet.payload_size)); // [確認_正常系] - ペイロード長が 12 であること。
     EXPECT_EQ(payload, packet.payload);         // [確認_正常系] - ペイロードが、渡した格納先を指すこと。
+
     // [確認_正常系] - 上位 32 ビット、下位 64 ビットの順に、ネットワーク バイト オーダーで格納すること。
     EXPECT_EQ(expected, std::vector<uint8_t>(payload, payload + sizeof(payload)));
+
     // [確認_異常系] - null_ret が POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, null_ret);
 }

@@ -204,6 +204,7 @@ TEST(configCheckTest, rejectsGroupKeyRenewIntervalWhereItHasNoEffect)
         potr_type type;
         potr_config_issue_kind kind;
     };
+
     // [状態] - 対象外の種別での指定、事前共有鍵方式での指定と無効の指定、0 の周期を用意する。
     const renew_item items[] = {
         {POTR_TIME_CONTROL_VALUE, POTR_AUTH_CERT, 1000, POTR_TYPE_UNICAST, POTR_CONFIG_ISSUE_NOT_APPLICABLE},
@@ -220,10 +221,12 @@ TEST(configCheckTest, rejectsGroupKeyRenewIntervalWhereItHasNoEffect)
         init_valid_unicast(&g, &s);
         s.type = item.type;
         s.auth = item.auth;
+
         if (item.type == POTR_TYPE_MULTICAST)
         {
             std::memcpy(s.multicast_group, "239.0.0.1", sizeof("239.0.0.1"));
         }
+
         std::vector<check_issue> without_issues;
         std::vector<check_issue> issues;
         potr_internal_config_reporter without_reporter = {};
@@ -239,8 +242,10 @@ TEST(configCheckTest, rejectsGroupKeyRenewIntervalWhereItHasNoEffect)
 
         // Assert
         EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret); // [確認_異常系 回数=4] - ret が POTR_ERR_INVALID_CONFIG であること。
+
         // [確認_異常系 回数=4] - 周期の指定で増えた誤りが 1 件であること。
         EXPECT_EQ(without_issues.size() + 1U, issues.size());
+
         // [確認_異常系 回数=4] - 増えた誤りが、group_key_renew_interval の item.kind の誤りであること。
         EXPECT_TRUE(has_issue_path(issues, item.kind, "/group_key_renew_interval"));
     }

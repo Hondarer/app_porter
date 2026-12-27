@@ -33,6 +33,7 @@ MOCK_WEAK_IMPL(int, potr_member_id_resolve_from_config, const char *config_path,
     {
         printf("  > %s %p, %lld, %p", __func__, (const void *)config_path, (long long)service_id,
                (void *)member_id_out);
+
         if (getTraceLevel() >= TRACE_DETAIL)
         {
             printf(" -> %d\n", mock_ret);

@@ -1145,6 +1145,7 @@ TEST(potrRecvThreadTest, oneway_sender_records_before_handling)
             cplat_thread_fn entry = nullptr;
             prepare_datagram(mock_cplat, mock_porter, ctx, wire, flags,
                              entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareDatagram 回数=6*3]
+
             // 受信者表の更新は実関数で行うため、どの種別にも形式の正しいペイロードを持たせる。
             uint8_t payload[POTR_NACK_PAYLOAD_SIZE] = {};
             ctx.tx_session.next_counter_lo = 1U; // [状態] - NACK に載せる送出番号 0 を使用済みとする。
@@ -1358,6 +1359,8 @@ TEST(potrRecvThreadTest, oneway_sender_records_unreceivable_control_packets_as_m
         {"report_state", {0xFFU}, static_cast<uint16_t>(POTR_MAX_PATH), 0U, POTR_FLAG_REPORT, {}},
         {"report_limit", {}, static_cast<uint16_t>(POTR_MAX_PATH), 1U, POTR_FLAG_REPORT, {}},
         {"nack_empty", {}, 0U, 0U, POTR_FLAG_NACK, {}},
+
+        /* 文字列の大きさの例外: size-minus-one - 1 バイト短いペイロードであり、文字列の長さではない。 */
         {"nack_short", {}, static_cast<uint16_t>(POTR_NACK_PAYLOAD_SIZE - 1U), 0U, POTR_FLAG_NACK, {}},
         {"nack_long", {}, static_cast<uint16_t>(POTR_NACK_PAYLOAD_SIZE + 1U), 0U, POTR_FLAG_NACK, {}},
         {"nack_unused_counter",
@@ -1384,6 +1387,7 @@ TEST(potrRecvThreadTest, oneway_sender_records_unreceivable_control_packets_as_m
             ctx.tx_session.next_counter_lo = 1U; // [状態] - 送出番号 0 だけを使用済みとする。
             uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
             cplat_thread_fn entry = nullptr;
+
             // [サブ手順参照 名前=potrRecvThreadTest.PrepareDatagram 回数=6*14]
             prepare_datagram(mock_cplat, mock_porter, ctx, wire, input.flags, entry);
             potr_packet pkt = {};
@@ -1400,13 +1404,16 @@ TEST(potrRecvThreadTest, oneway_sender_records_unreceivable_control_packets_as_m
             // Pre-Assert
             // [Pre-Assert確認_異常系 回数=6*14] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
             EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+
             // [Pre-Assert確認_異常系 回数=6*14] - potr_internal_trace_point_record_recv() が、POTR_TRACE_DISCARD_MALFORMED を指定して 1 回だけ呼び出されること。
             EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire),
                                                                            Field(&potr_packet::flags, input.flags), _,
                                                                            POTR_TRACE_DISCARD_MALFORMED))
                 .Times(1);
+
             // [Pre-Assert確認_異常系 回数=6*14] - potr_internal_send_queue_wake_flow() が呼び出されないこと。
             EXPECT_CALL(mock_porter, potr_internal_send_queue_wake_flow(_)).Times(0);
+
             // [Pre-Assert確認_異常系 回数=6*14] - thread_recv_dispatch_packet() が呼び出されないこと。
             EXPECT_CALL(mock_porter, thread_recv_dispatch_packet(_, _, _, _, _, _)).Times(0);
 
@@ -1469,6 +1476,7 @@ TEST(potrRecvThreadTest, oneway_sender_records_peer_limit_and_resource_shortage_
         pkt.payload = accepted_counter;
         pkt.payload_size = POTR_NACK_PAYLOAD_SIZE;
         ctx.tx_session.next_counter_lo = 1U;
+
         // [状態] - potr_internal_packet_parse() から、使用済みの送出番号 0 をペイロードに持つ pkt を設定して POTR_OK を返すように既定動作を設定する。
         ON_CALL(mock_porter, potr_internal_packet_parse(_, wire, POTR_PACKET_HEADER_SIZE))
             .WillByDefault(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));

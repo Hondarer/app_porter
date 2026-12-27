@@ -10,9 +10,11 @@ MOCK_WEAK_IMPL(int, potr_internal_tcp_send_block_fin_locked, potr_context *ctx, 
                size_t size)
 {
     int mock_ret = POTR_OK;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_tcp_send_block_fin_locked(ctx, path_idx, buf, size);
     }
+
     return mock_ret;
 }

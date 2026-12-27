@@ -82,6 +82,7 @@ PeerCall recordPeer(const char *operation, const potr_block_peer *peer, size_t p
         call.member_id = peer->member_id;
         call.address = peer->address != nullptr ? peer->address : "";
     }
+
     return call;
 }
 
@@ -97,7 +98,9 @@ std::string burstMessage(uint32_t sequence, uint32_t total)
             message.push_back(static_cast<char>((value >> shift) & 0xFFU));
         }
     }
+
     message.resize(16U, '\0');
+
     return message;
 }
 
@@ -126,10 +129,13 @@ class porterTestMemberCommandTest : public Test
     {
         // [状態] - cplat_pinned_prompt_create() から screen を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_pinned_prompt_create(_)).WillByDefault(Return(screen));
+
         // [状態] - cplat_pinned_prompt_dispose() から戻るように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_pinned_prompt_dispose(_)).WillByDefault(Return());
+
         // [状態] - cplat_shutdown_request_register() から CPLAT_OK を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_shutdown_request_register(_, _)).WillByDefault(Return(CPLAT_OK));
+
         // [状態] - 表示する文字列を、出力先ごとに記録する。
         ON_CALL(mock_cplat, cplat_pinned_prompt_printf(_, _, _))
             .WillByDefault(
@@ -140,6 +146,7 @@ class porterTestMemberCommandTest : public Test
                     (channel == CPLAT_PINNED_PROMPT_CHANNEL_STDERR ? errors : output) += text;
                     return 0;
                 });
+
         // [状態] - サービスの種別として service_type を格納する。
         ON_CALL(mock_porter, potr_service_get_type(_, _, _))
             .WillByDefault(
@@ -148,6 +155,7 @@ class porterTestMemberCommandTest : public Test
                     *type = service_type;
                     return POTR_OK;
                 });
+
         // [状態] - サービスを開く引数とコールバックを記録し、handle を渡す。
         ON_CALL(mock_porter, potr_service_open_from_config(_, _, _, _, _, _, _, _, _, _))
             .WillByDefault(
@@ -164,8 +172,10 @@ class porterTestMemberCommandTest : public Test
                     *out = handle;
                     return POTR_OK;
                 });
+
         // [状態] - potr_service_close() から POTR_OK を返すように既定動作を設定する。
         ON_CALL(mock_porter, potr_service_close(_)).WillByDefault(Return(POTR_OK));
+
         // [状態] - 相手の情報を、peers の内容から返す。
         ON_CALL(mock_porter, potr_peer_get_info(_, _, _))
             .WillByDefault(
@@ -180,6 +190,7 @@ class porterTestMemberCommandTest : public Test
                     *info = found->second;
                     return static_cast<int>(POTR_OK);
                 });
+
         // [状態] - メンバー ID の検索を、固定の相手では成功、範囲のメンバー ID では引数の誤りとする。
         ON_CALL(mock_porter, potr_peer_find_by_member(_, _, _))
             .WillByDefault(
@@ -196,6 +207,7 @@ class porterTestMemberCommandTest : public Test
                     }
                     return static_cast<int>(POTR_ERR_NOT_FOUND);
                 });
+
         // [状態] - 送信の引数を記録し、相手ごとの結果に send_results、戻り値に send_result を返す。
         ON_CALL(mock_porter, potr_service_send(_, _, _, _, _, _))
             .WillByDefault(
@@ -210,6 +222,7 @@ class porterTestMemberCommandTest : public Test
                     }
                     return send_result;
                 });
+
         // [状態] - 閉塞の対象を記録し、POTR_OK を返す。
         ON_CALL(mock_porter, potr_service_block(_, _, _))
             .WillByDefault(
@@ -218,6 +231,7 @@ class porterTestMemberCommandTest : public Test
                     peer_calls.push_back(recordPeer("block", peer, path_index));
                     return POTR_OK;
                 });
+
         // [状態] - 閉塞の解除の対象を記録し、POTR_OK を返す。
         ON_CALL(mock_porter, potr_service_unblock(_, _, _))
             .WillByDefault(
@@ -226,6 +240,7 @@ class porterTestMemberCommandTest : public Test
                     peer_calls.push_back(recordPeer("unblock", peer, path_index));
                     return POTR_OK;
                 });
+
         // [状態] - 接続の要求の対象を記録し、POTR_OK を返す。
         ON_CALL(mock_porter, potr_peer_connect(_, _))
             .WillByDefault(
@@ -234,6 +249,7 @@ class porterTestMemberCommandTest : public Test
                     peer_calls.push_back(recordPeer("connect", peer, 0U));
                     return POTR_OK;
                 });
+
         // [状態] - 名簿の固定の相手として、メンバー 2 を peer_id 1、メンバー 4 を peer_id 2 で用意する。
         addPeer(1U, 2U, {"10.0.0.2"}, true);
         addPeer(2U, 4U, {"10.0.0.4", "10.0.1.4"}, true);
@@ -246,12 +262,15 @@ class porterTestMemberCommandTest : public Test
 
         info.member_id = member_id;
         info.path_count = addresses.size();
+
         for (size_t i = 0U; i < addresses.size(); i++)
         {
             info.paths[i].path_index = i;
             (void)cplat_snprintf(info.paths[i].address, sizeof(info.paths[i].address), "%s", addresses[i].c_str());
         }
+
         peers[peer_id] = info;
+
         if (is_fixed)
         {
             fixed_members.insert(member_id);
@@ -282,17 +301,21 @@ class porterTestMemberCommandTest : public Test
             ADD_FAILURE() << "入力用ファイルを開けませんでした。";
             return -1;
         }
+
         texts.insert(texts.end(), arguments.begin(), arguments.end());
+
         for (std::string &text : texts)
         {
             argv.push_back(&text[0]);
         }
+
         for (const Step &step : steps)
         {
             const std::string line = step.command + "\n";
 
             EXPECT_EQ(line.size(), fwrite(line.data(), 1U, line.size(), input));
         }
+
         rewind(input);
         ON_CALL(mock_cplat, cplat_pinned_prompt_readline_fmt_at(_, _, _, _, _, _))
             .WillByDefault(
@@ -310,6 +333,7 @@ class porterTestMemberCommandTest : public Test
 
         fclose(input);
         (void)cplat_remove(path.data(), nullptr); // 後始末のため、戻り値は明示的に破棄する。
+
         return exit_code;
     }
 
@@ -346,6 +370,7 @@ TEST_F(porterTestMemberCommandTest, member_id_option_applies_only_to_positional_
     EXPECT_EQ(3U, opens[1].member_id);          // [確認_正常系] - 2 回目に、判定した値を渡すこと。
     EXPECT_EQ(5U, opens[2].member_id);          // [確認_正常系] - 3 回目に、open の引数の値を渡すこと。
     EXPECT_EQ(0U, opens[0].block_count);        // [確認_正常系] - --block-all がない場合に、閉塞を渡さないこと。
+
     // [確認_正常系] - 開いた後に、自局のメンバー ID を表示すること。
     EXPECT_THAT(output, HasSubstr("参加者として開きました (自局のメンバー ID: 3)。"));
 }
@@ -362,6 +387,7 @@ TEST_F(porterTestMemberCommandTest, member_id_option_is_rejected_without_member_
 
     // Act
     testing::internal::CaptureStderr();
+
     // [手順] - sender と組み合わせて main() を実行する。
     const int actual_sender = runMain({"--member-id", "1", "sender", "group.json", "4001"}, {});
     const std::string sender_errors = testing::internal::GetCapturedStderr();
@@ -369,6 +395,7 @@ TEST_F(porterTestMemberCommandTest, member_id_option_is_rejected_without_member_
     const int actual_omitted = runMain({"--member-id", "1"}, {}); // [手順] - 位置引数を省略して main() を実行する。
     const std::string omitted_errors = testing::internal::GetCapturedStderr();
     testing::internal::CaptureStderr();
+
     // [手順] - --member-id に下限より小さい 0 を指定して main() を実行する。
     const int actual_zero = runMain({"--member-id", "0", "member", "group.json", "4001"}, {});
     const std::string zero_errors = testing::internal::GetCapturedStderr();
@@ -377,10 +404,13 @@ TEST_F(porterTestMemberCommandTest, member_id_option_is_rejected_without_member_
     EXPECT_EQ(EXIT_FAILURE, actual_sender);  // [確認_異常系] - sender との組み合わせで EXIT_FAILURE を返すこと。
     EXPECT_EQ(EXIT_FAILURE, actual_omitted); // [確認_異常系] - 位置引数の省略で EXIT_FAILURE を返すこと。
     EXPECT_EQ(EXIT_FAILURE, actual_zero);    // [確認_異常系] - 範囲の外の値で EXIT_FAILURE を返すこと。
+
     // [確認_異常系] - sender との組み合わせで、理由を標準エラー出力へ出すこと。
     EXPECT_THAT(sender_errors, HasSubstr("--member-id は、role に member を指定した場合だけ使えます。"));
+
     // [確認_異常系] - 位置引数の省略で、理由を標準エラー出力へ出すこと。
     EXPECT_THAT(omitted_errors, HasSubstr("--member-id は、role に member を指定した場合だけ使えます。"));
+
     // [確認_異常系] - 範囲の外の値で、範囲を標準エラー出力へ出すこと。
     EXPECT_THAT(zero_errors, HasSubstr("must be between 1 and 4294967295"));
 }
@@ -434,12 +464,16 @@ TEST_F(porterTestMemberCommandTest, open_member_reports_reason_and_does_not_open
     // Assert
     EXPECT_EQ(EXIT_SUCCESS, actual); // [確認_異常系] - 対話を続け、main() の戻り値が EXIT_SUCCESS であること。
     EXPECT_TRUE(opens.empty());      // [確認_異常系] - サービスを開かないこと。
+
     // [確認_異常系] - 片方向の種別では、参加者の役割で開けないことを表示すること。
     EXPECT_THAT(errors, HasSubstr("エラー: サービス 4001 は、参加者の役割で開ける通信種別ではありません。"));
+
     // [確認_異常系] - 判定できない場合に、結果コードと指定の方法を表示すること。
     EXPECT_THAT(errors, HasSubstr("判定できませんでした (POTR_ERR_NOT_FOUND)。--member-id または open の <member_id>"));
+
     // [確認_異常系] - 誤ったメンバー ID で、範囲を表示すること。
     EXPECT_THAT(errors, HasSubstr("エラー: member_id は 1 から 4294967295 の整数で指定してください。"));
+
     // [確認_異常系] - サービスを開いていない間の peers を、エラーとすること。
     EXPECT_THAT(errors, HasSubstr("エラー: サービスが開いていません。"));
 }
@@ -506,15 +540,20 @@ TEST_F(porterTestMemberCommandTest, one_way_role_keeps_existing_command_syntax_a
     EXPECT_EQ(POTR_PEER_NA, sends[0].peer_id); // [確認_正常系] - 送信先に POTR_PEER_NA を渡すこと。
     EXPECT_EQ("-t 2 text", sends[0].data);     // [確認_正常系] - -t を本文の一部とすること。
     EXPECT_EQ(POTR_PEER_NA, sends[1].peer_id); // [確認_正常系] - burst の送信先に POTR_PEER_NA を渡すこと。
+
     // [確認_正常系] - 接続の表示に、相手の表記を付けないこと。
     EXPECT_THAT(output, HasSubstr("[サービス 4001] 接続確立\n"));
+
     // [確認_正常系] - 受信の表示に、相手の表記を付けないこと。
     EXPECT_THAT(output, HasSubstr("[サービス 4001] 受信 (5 バイト): hello\n"));
+
     // [確認_正常系] - burst の集計の行が、件数だけで終わること。
     EXPECT_THAT(output, HasSubstr("BURST_RESULT received=1 expected=1 out_of_order=0\n"));
     EXPECT_THAT(output, Not(HasSubstr("BURST_SENT_PEER"))); // [確認_正常系] - 相手ごとの件数を表示しないこと。
+
     // [確認_異常系] - burst の -t を、書式の誤りとすること。
     EXPECT_THAT(errors, HasSubstr("-t と --to は参加者の役割だけで使えます。"));
+
     // [確認_異常系] - 参加者の役割以外の peers を、エラーとすること。
     EXPECT_THAT(errors, HasSubstr("エラー: peers は、参加者の役割で開いたサービスだけで使えます。"));
 }
@@ -538,18 +577,25 @@ TEST_F(porterTestMemberCommandTest, send_rejects_unresolved_target)
     // Assert
     EXPECT_EQ(EXIT_SUCCESS, actual); // [確認_異常系] - 対話を続け、main() の戻り値が EXIT_SUCCESS であること。
     EXPECT_TRUE(sends.empty());      // [確認_異常系] - 送信しないこと。
+
     // [確認_異常系] - 相手の省略を表示すること。
     EXPECT_THAT(errors, HasSubstr("エラー: -t または --to に相手を指定してください。"));
+
     // [確認_異常系] - 0、*、IPv4 でないアドレスを、書式の誤りとすること。
     EXPECT_THAT(errors, HasSubstr("エラー: 相手は <member_id> または <member_id>@<address> で指定してください。"));
+
     // [確認_異常系] - 名簿にないメンバーを、結果コードとともに表示すること。
     EXPECT_THAT(errors, HasSubstr("エラー: 相手 9 は、名簿の固定の相手ではありません (POTR_ERR_NOT_FOUND)。"));
+
     // [確認_異常系] - 範囲のメンバー ID だけの指定を、結果コードとともに表示すること。
     EXPECT_THAT(errors, HasSubstr("エラー: 相手 7 は、名簿の固定の相手ではありません (POTR_ERR_INVALID_ARGUMENT)。"));
+
     // [確認_異常系] - 認識していない端局を表示すること。
     EXPECT_THAT(errors, HasSubstr("エラー: 相手 7@10.0.0.71 を認識していません。"));
+
     // [確認_異常系] - アドレスを付けた固定の相手を、範囲の端局として扱わないこと。
     EXPECT_THAT(errors, HasSubstr("エラー: 相手 2@10.0.0.2 を認識していません。"));
+
     // [確認_異常系] - 本文の省略を表示すること。
     EXPECT_THAT(errors, HasSubstr("エラー: 送信内容を指定してください。"));
 }
@@ -572,14 +618,18 @@ TEST_F(porterTestMemberCommandTest, send_shows_result_of_each_peer)
 
     // Assert
     EXPECT_EQ(EXIT_SUCCESS, actual); // [確認_正常系] - main() の戻り値が EXIT_SUCCESS であること。
+
     // [確認_異常系] - 一部の失敗を、標準エラー出力へ出すこと。
     EXPECT_THAT(errors, HasSubstr("エラー: 一部の相手への送信に失敗しました (POTR_ERR_PARTIAL)。"));
+
     // [確認_正常系] - 3 件の結果を、メンバー ID と peer_id を付けて順に表示すること。
     EXPECT_THAT(output, HasSubstr("  メンバー 2 peer_id=1: POTR_OK\n"
                                   "  メンバー 4 peer_id=2: POTR_ERR_DISCONNECTED\n"
                                   "  メンバー ? peer_id=9: POTR_ERR_BLOCKED\n"));
+
     // [確認_正常系] - 配列に収まらない件数を表示すること。
     EXPECT_THAT(output, AllOf(HasSubstr("  ほか "), HasSubstr(" 件の結果は表示できません。\n")));
+
     // [確認_異常系] - 送信に失敗した場合に、完了を表示しないこと。
     EXPECT_THAT(output, Not(HasSubstr("送信完了。")));
 }
@@ -623,12 +673,16 @@ TEST_F(porterTestMemberCommandTest, burst_counts_each_peer_and_stops_on_partial_
 
     // Assert
     EXPECT_EQ(EXIT_SUCCESS, actual); // [確認_正常系] - main() の戻り値が EXIT_SUCCESS であること。
+
     // [確認_異常系] - 一部の失敗の結果コードで打ち切ったことを表示すること。
     EXPECT_THAT(output, ContainsRegex("BURST_SENT sent=2 expected=5 .*result=error=-25"));
+
     // [確認_正常系] - 成功した相手の件数を表示すること。
     EXPECT_THAT(output, HasSubstr("BURST_SENT_PEER member=2 peer_id=1 sent=3 failed=0 last_error=0\n"));
+
     // [確認_異常系] - 失敗した相手の件数と、最後の結果コードを表示すること。
     EXPECT_THAT(output, HasSubstr("BURST_SENT_PEER member=4 peer_id=2 sent=2 failed=1 last_error=-20\n"));
+
     // [確認_正常系] - 相手を選んだ burst の件数を表示すること。
     EXPECT_THAT(output, HasSubstr("BURST_SENT_PEER member=4 peer_id=2 sent=2 failed=0 last_error=0\n"));
     ASSERT_EQ(5U, sends.size());                       // [確認_正常系] - 5 回送信すること。
@@ -670,21 +724,28 @@ TEST_F(porterTestMemberCommandTest, events_and_burst_receipt_are_labeled_for_eac
 
     // Assert
     EXPECT_EQ(EXIT_SUCCESS, actual); // [確認_正常系] - main() の戻り値が EXIT_SUCCESS であること。
+
     // [確認_正常系] - 交互に届いた burst を、1 台目の相手だけで乱れなく集計すること。
     EXPECT_THAT(output, HasSubstr("BURST_RESULT received=3 expected=3 out_of_order=0 member=2 peer_id=1\n"));
+
     // [確認_正常系] - 交互に届いた burst を、2 台目の相手だけで乱れなく集計すること。
     EXPECT_THAT(output, HasSubstr("BURST_RESULT received=2 expected=2 out_of_order=0 member=4 peer_id=2\n"));
+
     // [確認_正常系] - 固定の相手の接続に、メンバー ID と peer_id を付けること。
     EXPECT_THAT(output, HasSubstr("[サービス 4001] [メンバー 2 peer_id=1] 接続確立\n"));
+
     // [確認_正常系] - 範囲の端局の受信に、アドレスを付けること。
     EXPECT_THAT(output, HasSubstr("[サービス 4001] [メンバー 7@10.0.0.70 peer_id=3] 受信 (5 バイト): hello\n"));
+
     // [確認_正常系] - 記録が解放された後の切断にも、認識したときの表記を付けること。
     EXPECT_THAT(output, HasSubstr("[サービス 4001] [メンバー 7@10.0.0.70 peer_id=3] 切断検知\n"));
+
     // [確認_正常系] - 1 回目の一覧に、接続の状態と、経路ごとのアドレスを表示すること。
     EXPECT_THAT(output, HasSubstr("相手の一覧 (3 件):\n"
                                   "  メンバー 2 peer_id=1 接続中 path[0]=10.0.0.2\n"
                                   "  メンバー 4 peer_id=2 切断 path[0]=10.0.0.4 path[1]=10.0.1.4\n"
                                   "  メンバー 7@10.0.0.70 peer_id=3 接続中 path[0]=10.0.0.70\n"));
+
     // [確認_正常系] - 2 回目の一覧に、解放された範囲の端局を切断と表示すること。
     EXPECT_THAT(output, HasSubstr("  メンバー 7@10.0.0.70 peer_id=3 切断 path[0]=10.0.0.70\n"));
 }
@@ -718,6 +779,7 @@ TEST_F(porterTestMemberCommandTest, reconnected_station_replaces_only_its_own_di
 
     // Assert
     EXPECT_EQ(EXIT_SUCCESS, actual); // [確認_正常系] - main() の戻り値が EXIT_SUCCESS であること。
+
     // [確認_正常系] - 接続し直した端局は新しい peer_id だけで、もう 1 台は切断の記録のまま表示すること。
     EXPECT_THAT(output, HasSubstr("相手の一覧 (4 件):\n"
                                   "  メンバー 2 peer_id=1 切断 path[0]=10.0.0.2\n"
@@ -747,8 +809,10 @@ TEST_F(porterTestMemberCommandTest, peers_lists_more_peers_than_initial_capacity
     // Assert
     EXPECT_EQ(EXIT_SUCCESS, actual); // [確認_正常系] - main() の戻り値が EXIT_SUCCESS であること。
     EXPECT_THAT(output, HasSubstr("相手の一覧 (40 件):\n")); // [確認_正常系] - 件数が 40 であること。
+
     // [確認_正常系] - 最初の相手の行があること。
     EXPECT_THAT(output, HasSubstr("  メンバー 2 peer_id=1 切断 path[0]=10.0.0.2\n"));
+
     // [確認_正常系] - 最後の相手の行があること。
     EXPECT_THAT(output, HasSubstr("  メンバー 140 peer_id=40 切断 path[0]=10.0.2.40\n"));
 }
@@ -782,8 +846,10 @@ TEST_F(porterTestMemberCommandTest, event_before_open_returns_waits_for_handle)
 
     // Assert
     EXPECT_EQ(EXIT_SUCCESS, actual); // [確認_正常系] - main() の戻り値が EXIT_SUCCESS であること。
+
     // [確認_正常系] - 開く途中の接続の表示に、メンバー ID を付けること。
     EXPECT_THAT(output, HasSubstr("[サービス 4001] [メンバー 2 peer_id=1] 接続確立\n"));
+
     // [確認_正常系] - 開く途中の接続が、一覧に表れること。
     EXPECT_THAT(output, HasSubstr("  メンバー 2 peer_id=1 接続中 path[0]=10.0.0.2\n"));
 }
@@ -818,10 +884,13 @@ TEST_F(porterTestMemberCommandTest, open_failure_does_not_deadlock_with_waiting_
 
     // Assert
     EXPECT_EQ(EXIT_SUCCESS, actual); // [確認_異常系] - 対話を続け、main() の戻り値が EXIT_SUCCESS であること。
+
     // [確認_異常系] - メンバー ID を取得できない接続の表示に、? を付けること。
     EXPECT_THAT(output, HasSubstr("[サービス 4001] [メンバー ? peer_id=1] 接続確立\n"));
+
     // [確認_異常系] - 開けなかった理由を表示すること。
     EXPECT_THAT(errors, HasSubstr("エラー: サービス 4001 を開けませんでした (POTR_ERR_IO)。"));
+
     // [確認_異常系] - 失敗の後に、サービスが開いていないと扱うこと。
     EXPECT_THAT(errors, HasSubstr("エラー: サービスが開いていません。"));
 }
@@ -851,10 +920,13 @@ TEST_F(porterTestMemberCommandTest, block_and_connect_commands_pass_specified_ta
     // Assert
     EXPECT_EQ(EXIT_SUCCESS, actual);     // [確認_正常系] - main() の戻り値が EXIT_SUCCESS であること。
     EXPECT_TRUE(expected == peer_calls); // [確認_正常系] - 8 回の呼び出しの対象が、指定と一致すること。
+
     // [確認_正常系] - 全体の閉塞の対象を * で表示すること。
     EXPECT_THAT(output, HasSubstr("閉塞を行いました (相手=* 経路=*)。\n"));
+
     // [確認_正常系] - 範囲の端局の閉塞の対象を、アドレスと経路の番号で表示すること。
     EXPECT_THAT(output, HasSubstr("閉塞を行いました (相手=7@10.0.0.70 経路=7)。\n"));
+
     // [確認_正常系] - 解除の対象を表示すること。
     EXPECT_THAT(output, HasSubstr("閉塞の解除を行いました (相手=2 経路=0)。\n"));
     EXPECT_THAT(output, HasSubstr("接続を求めました。\n")); // [確認_正常系] - 接続の要求の受け付けを表示すること。
@@ -870,9 +942,11 @@ TEST_F(porterTestMemberCommandTest, block_and_connect_commands_report_errors)
     // [Pre-Assert確認_異常系] - 書式の正しい 1 回だけ、閉塞すること。
     // [Pre-Assert手順] - potr_service_block() から POTR_ERR_UNSUPPORTED を返す。
     EXPECT_CALL(mock_porter, potr_service_block(handle, _, _)).WillOnce(Return(POTR_ERR_UNSUPPORTED));
+
     // [Pre-Assert確認_異常系] - 書式の正しい 1 回だけ、閉塞を解除すること。
     // [Pre-Assert手順] - potr_service_unblock() から POTR_ERR_NOT_FOUND を返す。
     EXPECT_CALL(mock_porter, potr_service_unblock(handle, _, _)).WillOnce(Return(POTR_ERR_NOT_FOUND));
+
     // [Pre-Assert確認_異常系] - 書式の正しい 1 回だけ、接続を求めること。
     // [Pre-Assert手順] - potr_peer_connect() から POTR_ERR_BLOCKED を返す。
     EXPECT_CALL(mock_porter, potr_peer_connect(handle, _)).WillOnce(Return(POTR_ERR_BLOCKED));
@@ -884,16 +958,22 @@ TEST_F(porterTestMemberCommandTest, block_and_connect_commands_report_errors)
 
     // Assert
     EXPECT_EQ(EXIT_SUCCESS, actual); // [確認_異常系] - 対話を続け、main() の戻り値が EXIT_SUCCESS であること。
+
     // [確認_異常系] - 余分な項目を、書式の誤りとすること。
     EXPECT_THAT(errors, HasSubstr("エラー: 閉塞の対象は [<peer>] [<path>] で指定してください。"));
+
     // [確認_異常系] - 経路の番号の範囲を表示すること。
     EXPECT_THAT(errors, HasSubstr("エラー: 経路は 0 から 7 の整数、または * で指定してください。"));
+
     // [確認_異常系] - connect の書式の誤りを表示すること。
     EXPECT_THAT(errors, HasSubstr("エラー: connect <peer> を指定してください。"));
+
     // [確認_異常系] - 閉塞の失敗を、結果コードの名前で表示すること。
     EXPECT_THAT(errors, HasSubstr("エラー: 閉塞に失敗しました (POTR_ERR_UNSUPPORTED)。"));
+
     // [確認_異常系] - 解除の失敗を、結果コードの名前で表示すること。
     EXPECT_THAT(errors, HasSubstr("エラー: 閉塞の解除に失敗しました (POTR_ERR_NOT_FOUND)。"));
+
     // [確認_異常系] - 接続の要求の失敗を、結果コードの名前で表示すること。
     EXPECT_THAT(errors, HasSubstr("エラー: 接続の要求に失敗しました (POTR_ERR_BLOCKED)。"));
 }
@@ -914,6 +994,7 @@ TEST_F(porterTestMemberCommandTest, blocks_and_renew_key_show_result)
     station.path_index = 1U;
     (void)cplat_snprintf(station.address, sizeof(station.address), "%s", "10.0.0.70");
     std::vector<potr_block_info> blocks = {all, range, station};
+
     // [状態] - 閉塞の一覧の取得で、配列に収まる件数を格納し、全体の件数を渡す。
     ON_CALL(mock_porter, potr_service_get_blocks(_, _, _, _))
         .WillByDefault(
@@ -940,14 +1021,17 @@ TEST_F(porterTestMemberCommandTest, blocks_and_renew_key_show_result)
 
     // Assert
     EXPECT_EQ(EXIT_SUCCESS, actual); // [確認_正常系] - main() の戻り値が EXIT_SUCCESS であること。
+
     // [確認_正常系] - 3 件の閉塞を、対象ごとに表示すること。
     EXPECT_THAT(output, HasSubstr("閉塞の一覧 (3 件):\n"
                                   "  相手=* 経路=*\n"
                                   "  相手=7 経路=*\n"
                                   "  相手=7@10.0.0.70 経路=1\n"));
     EXPECT_THAT(output, HasSubstr("閉塞の一覧 (0 件):\n")); // [確認_正常系] - 閉塞がない場合に 0 件と表示すること。
+
     // [確認_正常系] - グループ鍵の更新の受け付けを表示すること。
     EXPECT_THAT(output, HasSubstr("グループ鍵を替える処理を始めました。\n"));
+
     // [確認_異常系] - グループ鍵の更新の失敗を、結果コードの名前で表示すること。
     EXPECT_THAT(errors, HasSubstr("エラー: グループ鍵の更新に失敗しました (POTR_ERR_UNSUPPORTED)。"));
 }

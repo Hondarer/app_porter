@@ -705,12 +705,13 @@ TEST(threadRecvDispatchTest, peer_nack_is_recorded_before_reject)
     thread_recv_slot slot = {};
     thread_recv_slot_init_peer(&slot, &ctx, &peer);
     const cplat_ipv4_endpoint sender = peer.dest_addr[0];
+
+    // [状態] - ピアの送信ウィンドウにない通番 0 の DATA に対する、送出番号 0 を載せた NACK を用意する。
     potr_packet nack = {};
     const uint8_t accepted_counter[POTR_NACK_PAYLOAD_SIZE] = {};
     nack.flags = POTR_FLAG_NACK;
     nack.payload = accepted_counter;
     nack.payload_size = POTR_NACK_PAYLOAD_SIZE;
-    // [状態] - ピアの送信ウィンドウにない通番 0 の DATA に対する、送出番号 0 を載せた NACK を用意する。
 
     // Pre-Assert
     InSequence order;
@@ -810,14 +811,17 @@ TEST_P(threadRecvDispatchServiceNackTest, bidir_requests_resend_in_either_role)
     ASSERT_EQ(POTR_OK, potr_internal_packet_build_packed(&data, &identity, 0U, payload, sizeof(payload)));
     // [状態確認] - potr_internal_window_send_push() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_window_send_push(&ctx.send_window, &data));
+
+    // [状態] - 通信記録を有効にし、送信ウィンドウに保持した通番 0 の DATA に対する、長さが param.payload_size、送出番号が param.accepted_counter の NACK を用意する。
     potr_packet nack = {};
     uint8_t accepted_counter[POTR_NACK_PAYLOAD_SIZE + 1U] = {};
+
+    /* 文字列の大きさの例外: size-minus-one - 送出番号の最下位のバイトの位置であり、文字列の長さではない。 */
     accepted_counter[POTR_NACK_PAYLOAD_SIZE - 1U] = static_cast<uint8_t>(param.accepted_counter);
     nack.flags = POTR_FLAG_NACK;
     nack.payload = accepted_counter;
     nack.payload_size = static_cast<uint16_t>(param.payload_size);
     ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
-    // [状態] - 通信記録を有効にし、送信ウィンドウに保持した通番 0 の DATA に対する、長さが param.payload_size、送出番号が param.accepted_counter の NACK を用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
@@ -933,11 +937,13 @@ TEST_P(threadRecvDispatchObserveLimitTest, observes_limit_of_adopted_session_bef
     pkt.session_id = param.session_id;
     pkt.max_receive_payload = 1276U;
     const uint8_t accepted_counter[POTR_NACK_PAYLOAD_SIZE] = {};
+
     if (param.flags == POTR_FLAG_NACK)
     {
         pkt.payload = accepted_counter;
         pkt.payload_size = POTR_NACK_PAYLOAD_SIZE;
     }
+
     ctx.tx_session.next_counter_lo = 1U;
     peer.tx_session.next_counter_lo = 1U; // [状態] - NACK に載せる送出番号 0 を使用済みとする。
     cplat_atomic_u32 *limit = &ctx.peer_payload_limit;
@@ -1040,8 +1046,10 @@ TEST_P(threadRecvDispatchAcceptedCounterTest, records_counter_of_accepted_packet
     ctx.service.type = (param.use_peer != 0) ? POTR_TYPE_UNICAST_BIDIR_N1 : POTR_TYPE_UNICAST_BIDIR;
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.n_path = 1;
+
     // [状態確認] - potr_internal_callback_mutex_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_callback_mutex_init(&ctx));
+
     // [状態] - 送信ウィンドウの排他を作る。
     porter_test_owned_lock window_lock(&ctx.send_window_mutex);
     porter_test_owned_lock peer_window_lock(&peer.send_window_mutex);
@@ -1053,6 +1061,7 @@ TEST_P(threadRecvDispatchAcceptedCounterTest, records_counter_of_accepted_packet
     ctx.peer_session_known = 1; // [状態] - セッション 42 の相手を追跡中とする。
     ctx.tx_session.next_counter_lo = 1U;
     peer.tx_session.next_counter_lo = 1U; // [状態] - NACK に載せる送出番号 0 を使用済みとする。
+
     if (param.use_peer != 0)
     {
         thread_recv_slot_init_peer(&slot, &ctx, &peer);
@@ -1061,11 +1070,15 @@ TEST_P(threadRecvDispatchAcceptedCounterTest, records_counter_of_accepted_packet
     {
         thread_recv_slot_init_ctx(&slot, &ctx);
     }
+
     uint8_t payload[POTR_NACK_PAYLOAD_SIZE] = {};
+
     if (param.flags == POTR_FLAG_FLOW_CONTROL)
     {
         payload[POTR_FLOW_CTRL_OFF_STATE] = static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_QUERY);
     }
+
+    // [状態] - セッション param.session_id、種別 param.flags、送出番号の上位 7、下位 9 のパケットを用意する。
     potr_packet pkt = {};
     pkt.flags = static_cast<uint16_t>(param.flags);
     pkt.session_id = param.session_id;
@@ -1077,7 +1090,6 @@ TEST_P(threadRecvDispatchAcceptedCounterTest, records_counter_of_accepted_packet
         (param.use_peer != 0) ? peer.accepted_counter : ctx.accepted_counter;
     const potr_internal_accepted_counter &other_place =
         (param.use_peer != 0) ? ctx.accepted_counter : peer.accepted_counter;
-    // [状態] - セッション param.session_id、種別 param.flags、送出番号の上位 7、下位 9 のパケットを用意する。
 
     // Pre-Assert
 
@@ -1089,6 +1101,7 @@ TEST_P(threadRecvDispatchAcceptedCounterTest, records_counter_of_accepted_packet
     // [確認_正常系] - 記録の有無が param.expected_known と一致すること。
     EXPECT_EQ(param.expected_known, expected_place.known);
     EXPECT_EQ(0, other_place.known); // [確認_正常系] - 使わない側の置き場所に記録しないこと。
+
     if (param.expected_known != 0)
     {
         EXPECT_EQ(7U, expected_place.highest.hi); // [確認_正常系] - 記録した番号の上位が 7 であること。

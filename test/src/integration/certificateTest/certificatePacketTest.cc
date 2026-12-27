@@ -84,6 +84,7 @@ TEST(certificatePacketTest, preserves_state_before_authentication)
     {
         EXPECT_EQ(POTR_ERR_DISCONNECTED, result); // [確認_異常系 回数=7] - 未確立のパケットを拒否すること。
     }
+
     EXPECT_EQ(POTR_ERR_PROTOCOL, plaintext_result);   // [確認_異常系] - 証明書方式で平文を拒否すること。
     EXPECT_EQ(81U, context.recv_window.next_seq);     // [確認_異常系] - 受信ウィンドウを変更しないこと。
     EXPECT_EQ(0U, context.replay_window.highest.hi);  // [確認_異常系] - リプレイ窓の上位を変更しないこと。

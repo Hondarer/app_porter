@@ -196,10 +196,10 @@ TEST_F(certificateTest, receive_warns_when_handshake_output_fails)
 
 // N:1 で、切断の通知の直後のように接続していない相手のうち、通常パケットをまだ受け取っていない相手だけを、周期処理で解放することの確認
 // potr-req: id=POTR-DELIVERY-FUNC-048; uuid=e18fa287-858a-4a8c-bb0d-5c178bdc8c4e
-// [サブ手順参照 名前=certificateTest.SetUp]
 TEST_F(certificateTest, tick_frees_only_peers_without_normal_packets_in_n1)
 {
     // Arrange
+    // [サブ手順参照 名前=certificateTest.SetUp]
     NiceMock<Mock_porter> mock_porter;
     potr_internal_peer_context peers[2] = {};
     ctx->service.type = POTR_TYPE_UNICAST_BIDIR_N1;
@@ -213,12 +213,14 @@ TEST_F(certificateTest, tick_frees_only_peers_without_normal_packets_in_n1)
     peers[0].active = 1;
     peers[0].certificate.retry_at = monotonic_ms(0U);
     peers[1] = peers[0];
+
     // [状態] - 時刻 0 [ms] に鍵の確立を始めた、接続していない相手を 2 つ用意し、2 つ目だけ、1900 [ms] に通常パケットを受け取った状態にする。
     potr_internal_optional_monotonic_time_set(&peers[1].last_recv_at, monotonic_ms(1900U));
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - potr_internal_peer_free() が、1 つ目の相手だけを指定して 1 回呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_peer_free(ctx, &peers[0])).Times(1);
+
     // [Pre-Assert確認_正常系] - potr_internal_peer_free() が、2 つ目の相手を指定して呼び出されないこと。
     EXPECT_CALL(mock_porter, potr_internal_peer_free(ctx, &peers[1])).Times(0);
 
@@ -1290,6 +1292,7 @@ TEST_F(certificateTest, receive_records_reason_of_discarded_group_key)
                 *out = monotonic_ms(1500U);
                 return clock_result;
             });
+
     // [状態] - cplat_crypto_decrypt() から、番号 key_number、予約の末尾 reserved、鍵 0xA5 の平文と、decrypt_result を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_crypto_decrypt(_, _, _, _, _, _, _, _))
         .WillByDefault(
@@ -1335,6 +1338,7 @@ TEST_F(certificateTest, receive_records_reason_of_discarded_group_key)
     const int reserved_ret = receive_key(6U); // [手順] - 予約の末尾が 1 の、送出番号 6 のパケットを受信する。
     reserved = 0U;
     decrypt_result = CPLAT_ERR_OUT_OF_MEMORY;
+
     // [手順] - 開封の処理でメモリが不足する状態で、送出番号 7 のパケットを受信する。
     const int memory_ret = receive_key(7U);
     decrypt_result = CPLAT_OK;
@@ -1352,6 +1356,7 @@ TEST_F(certificateTest, receive_records_reason_of_discarded_group_key)
     EXPECT_EQ(POTR_OK, clock_ret);    // [確認_異常系] - 時計を読み取れない場合に POTR_OK を返すこと。
     EXPECT_EQ(1U, ctx->group_keys.current.number); // [確認_正常系] - 番号 1 のグループ鍵を受け取っていること。
     EXPECT_EQ(0U, ctx->group_keys.next.number);    // [確認_異常系] - 予約が 0 でないパケットの鍵を保存しないこと。
+
     // [確認_異常系] - 記録が 1 回の受信につき 1 件で、順に、受け入れ、再送攻撃の検出、受け取らない形式が 4 件、資源の不足が 2 件であること。
     EXPECT_EQ(
         (std::vector<int>{POTR_TRACE_RESULT_OK, POTR_TRACE_DISCARD_REPLAY, POTR_TRACE_DISCARD_MALFORMED,
@@ -1363,10 +1368,10 @@ TEST_F(certificateTest, receive_records_reason_of_discarded_group_key)
 
 // 受信者の返信を、受け入れた場合、再送攻撃の検査に合わない場合、長さが違う場合、番号が 0 の場合、待っていない番号の場合、知らない相手の場合のそれぞれで、1 件だけ記録し、全員の返信がそろった時点で鍵を替えることの確認
 // potr-req: id=POTR-SECURITY-FUNC-017; uuid=51aa870b-c12e-43ab-967f-038b0c618785
-// [サブ手順参照 名前=certificateTest.SetUp]
 TEST_F(certificateTest, receive_switches_key_when_every_receiver_acknowledges)
 {
     // Arrange
+    // [サブ手順参照 名前=certificateTest.SetUp]
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     const uint8_t payload[POTR_INTERNAL_KEY_ACK_PAYLOAD_SIZE + POTR_CRYPTO_TAG_SIZE + 1U] = {};
@@ -1383,6 +1388,7 @@ TEST_F(certificateTest, receive_switches_key_when_every_receiver_acknowledges)
     ctx->group_keys.current.number = 1U;
     ctx->group_keys.next.number = 2U;
     ctx->group_key_renewal.distributing = 1;
+
     // [状態] - 通信記録を有効にした multicast の送信者が、セッション 1 と 2 の受信者へ番号 2 の鍵を配り、返信を待つ条件を用意する。
     for (uint32_t session_id = 1U; session_id <= 2U; session_id++)
     {
@@ -1393,14 +1399,18 @@ TEST_F(certificateTest, receive_switches_key_when_every_receiver_acknowledges)
         receiver->certificate.established = 1;
         receiver->certificate.peer_known = 1;
         receiver->certificate.key_number_waiting = 2U;
+
         /* 識別子の末尾 4 バイトは、ネットワーク バイト オーダーのセッション識別子。 */
-        receiver->certificate.peer_identity[POTR_IDENTITY_SIZE - 1U] = static_cast<uint8_t>(session_id);
+        receiver->certificate.peer_identity[sizeof(receiver->certificate.peer_identity) - 1U] =
+            static_cast<uint8_t>(session_id);
         receiver->next = ctx->receivers;
         ctx->receivers = receiver;
     }
+
     // [状態] - cplat_monotonic_time_now() から、1500 [ms] の単調時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(DoAll(SetArgPointee<0>(monotonic_ms(1500U)), Return(CPLAT_OK)));
+
     // [状態] - cplat_crypto_decrypt() から、番号 key_number の平文と CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_crypto_decrypt(_, _, _, _, _, _, _, _))
         .WillByDefault(
@@ -1411,6 +1421,7 @@ TEST_F(certificateTest, receive_switches_key_when_every_receiver_acknowledges)
                 *out_size = POTR_INTERNAL_KEY_ACK_PAYLOAD_SIZE;
                 return CPLAT_OK;
             });
+
     // [状態] - potr_internal_trace_point_record_recv() に渡された結果を、recorded へ残すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_trace_point_record_recv(ctx, 0, wire_header, _, _, &sender, _))
         .WillByDefault(WithArg<6>([&recorded](int result) { recorded.push_back(result); }));
@@ -1448,16 +1459,20 @@ TEST_F(certificateTest, receive_switches_key_when_every_receiver_acknowledges)
     const std::vector<unsigned> distributed_numbers = numbers;
     ctx->receivers->certificate.key_number_waiting = 2U;
     key_number = 1U;
+
     // [手順] - セッション 2 がいまの鍵 (番号 2) を受け取り直す状態で、前の番号 1 の返信を受信する。
     receive_acknowledgement(2U, 5U);
 
     // Assert
     EXPECT_EQ(std::vector<int>(9U, POTR_OK), rets); // [確認_正常系] - 9 回とも、パケットを処理して POTR_OK を返すこと。
+
     // [確認_正常系] - 7 回目まではいまの鍵の番号が 1 のままで、全員の返信がそろった 8 回目に 2 へ替わること。
     EXPECT_EQ((std::vector<unsigned>{1U, 1U, 1U, 1U, 1U, 1U, 1U, 2U}), distributed_numbers);
+
     // [確認_正常系] - 前の番号の返信では、番号 2 の返信を待つ状態が変わらないこと。
     EXPECT_EQ(2U, ctx->receivers->certificate.key_number_waiting);
     EXPECT_EQ(0, ctx->group_key_renewal.distributing); // [確認_正常系] - 鍵の配布が終わっていること。
+
     // [確認_異常系] - 記録が 1 回の受信につき 1 件で、順に、受け入れ、再送攻撃の検出、認証の失敗、受け取らない形式が 3 件、受け入れが 3 件であること。
     EXPECT_EQ(
         (std::vector<int>{POTR_TRACE_RESULT_OK, POTR_TRACE_DISCARD_REPLAY, POTR_TRACE_DISCARD_AUTHENTICATION,
@@ -1469,16 +1484,17 @@ TEST_F(certificateTest, receive_switches_key_when_every_receiver_acknowledges)
 
 // 鍵の配布中に受信者が鍵の確立をやり直した場合も、その受信者の返信を待ち、鍵を替えないことの確認
 // potr-req: id=POTR-SECURITY-FUNC-020; uuid=4d4c5eac-4047-4837-a347-5b8a7d9b7e27
-// [サブ手順参照 名前=certificateTest.SetUp]
 TEST_F(certificateTest, restarted_receiver_is_still_awaited)
 {
     // Arrange
+    // [サブ手順参照 名前=certificateTest.SetUp]
     NiceMock<Mock_porter> mock_porter;
     ctx->service.type = POTR_TYPE_MULTICAST;
     ctx->role = POTR_ROLE_SENDER;
     ctx->group_keys.current.number = 1U;
     ctx->group_keys.next.number = 2U;
     ctx->group_key_renewal.distributing = 1;
+
     // [状態] - multicast の送信者が、2 局の受信者へ番号 2 の鍵を配り、返信を待つ条件を用意する。
     for (uint32_t session_id = 1U; session_id <= 2U; session_id++)
     {
@@ -1491,6 +1507,7 @@ TEST_F(certificateTest, restarted_receiver_is_still_awaited)
         receiver->next = ctx->receivers;
         ctx->receivers = receiver;
     }
+
     potr_internal_certificate_state *restarted = &ctx->receivers->certificate;
     potr_internal_certificate_state *other = &ctx->receivers->next->certificate;
 
@@ -1503,6 +1520,7 @@ TEST_F(certificateTest, restarted_receiver_is_still_awaited)
 
     // Assert
     EXPECT_EQ(nullptr, restarted->session); // [確認_正常系] - やり直した受信者の、古い認証セッションを破棄すること。
+
     // [確認_正常系] - いまの鍵の番号が 1 のままであること。
     EXPECT_EQ(1U, ctx->group_keys.current.number);
     EXPECT_EQ(1, ctx->group_key_renewal.distributing); // [確認_正常系] - 鍵の配布が続いていること。
@@ -1511,10 +1529,10 @@ TEST_F(certificateTest, restarted_receiver_is_still_awaited)
 
 // 監視を無効にした受信者が、知らない番号の鍵のパケットを受けたまま 10 秒を過ぎた場合に限り、鍵の確立をやり直すことの確認
 // potr-req: id=POTR-SECURITY-FUNC-020; uuid=4d4c5eac-4047-4837-a347-5b8a7d9b7e27
-// [サブ手順参照 名前=certificateTest.SetUp]
 TEST_F(certificateTest, tick_unmonitored_receiver_recovers_lost_group_key)
 {
     // Arrange
+    // [サブ手順参照 名前=certificateTest.SetUp]
     NiceMock<Mock_porter> mock_porter;
     PrepareClient(mock_porter, 500U); // [サブ手順参照 名前=certificateTest.PrepareClient]
     ctx->service.type = POTR_TYPE_MULTICAST;
@@ -1524,6 +1542,7 @@ TEST_F(certificateTest, tick_unmonitored_receiver_recovers_lost_group_key)
     ctx->certificate.retry_at = monotonic_ms(0U);
     ctx->group_keys.current.number = 1U;
     ctx->group_keys.authenticated_at = monotonic_ms(1000U);
+
     // [状態] - 監視を無効にした multicast の受信者が、時刻 1000 [ms] に、番号 1 の鍵で最後に認証した状態を用意する。
     // [状態] - potr_internal_auth_session_get_timeout() から再送の期限の未到来 (残り 500 [ms]) を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_get_timeout(_, _, _))
@@ -1543,6 +1562,7 @@ TEST_F(certificateTest, tick_unmonitored_receiver_recovers_lost_group_key)
     // [確認_正常系] - 知らない番号を受けていない間は、認証セッションが替わらないこと。
     EXPECT_EQ(kFakeSession, quiet_session);
     EXPECT_EQ(kFakeSession, early_session); // [確認_正常系] - 10 秒が過ぎるまでは、認証セッションが替わらないこと。
+
     // [確認_正常系] - 10 秒が過ぎた時点で、認証セッションが新しい試行のものに替わること。
     EXPECT_EQ(kNewSession, ctx->certificate.session);
 }

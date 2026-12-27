@@ -61,6 +61,7 @@ class threadRecvWindowNackTest : public Test
         slot_.nack_dedup_next = &ctx_.nack_dedup_next;
         slot_.tx_session = &ctx_.tx_session;
         ctx_.tx_session.next_counter_lo = kNextCounter;
+
         // [状態] - 送出番号を kNextCounter - 1 まで使ったことにする。
         // [状態] - cplat_monotonic_time_now() から、now_ns_ と clock_result_ を返すように既定動作を設定する。
         ON_CALL(mock_cplat_, cplat_monotonic_time_now(_))
@@ -331,6 +332,7 @@ TEST_F(threadRecvWindowNackTest, lost_resend_threshold_scales_with_path_count)
     // Assert
     // [確認_正常系] - below が、経路の数が 1、2、8 のどれでも 0 であること。(追い越しの範囲では再送しないことの確認)
     EXPECT_EQ((std::vector<int>{0, 0, 0}), below);
+
     // [確認_正常系] - reached が、経路の数が 1、2、8 のどれでも 1 であること。(200 ミリ秒を待たずに再送することの確認)
     EXPECT_EQ((std::vector<int>{1, 1, 1}), reached);
 }
@@ -362,10 +364,10 @@ TEST_F(threadRecvWindowNackTest, lost_resend_is_detected_across_96bit_wrap)
 {
     // Arrange
     // [サブ手順参照 名前=threadRecvWindowNackTest.SetUp]
+    // [状態] - 番号を 2^96 + 9 まで使い、2^96 - 1 で再送したことにする。
     ctx_.tx_session.next_counter_hi = UINT64_C(0x100000000);
     ctx_.tx_session.next_counter_lo = 10U;
     resend_at(0, 1U, {UINT64_C(0xFFFFFFFF), UINT64_MAX});
-    // [状態] - 番号を 2^96 + 9 まで使い、2^96 - 1 で再送したことにする。
 
     // Pre-Assert
 
@@ -397,6 +399,7 @@ TEST_F(threadRecvWindowNackTest, receivers_share_latest_resend_counter)
     receive_nack_with_counter(2 * kMs, 1U, {0U, 906U}); // [手順] - 再送を失った受信者 B の NACK を受ける。
     resent.push_back(take_resend(1U));
     resend_at(3 * kMs, 1U, {0U, 910U}, 2U); // [手順] - もう一度、最後の番号 910 で再送する。
+
     // [手順] - 最初の再送だけを失ったと分かる受信者 C の NACK を受ける。
     receive_nack_with_counter(4 * kMs, 1U, {0U, 915U});
     resent.push_back(take_resend(1U));

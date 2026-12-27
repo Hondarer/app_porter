@@ -155,6 +155,7 @@ TEST(potrRecvThreadEmissionTest, finished_tcp_connection_handles_only_fin_ack)
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.service.type = POTR_TYPE_TCP;
     ctx.tcp_finished_generation[0] = 5U; // [状態] - 経路 0 の世代 5 の接続で、相手の FIN を処理した状態にする。
+
     // [状態] - potr_internal_packet_parse() から、flags の種別のパケットと POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
         .WillByDefault(
@@ -170,6 +171,7 @@ TEST(potrRecvThreadEmissionTest, finished_tcp_connection_handles_only_fin_ack)
     // [Pre-Assert確認_正常系] - セッションを採用する thread_recv_session_adopt() が、新しい接続の FIN の 1 回だけ呼び出されること。
     // [Pre-Assert手順] - 0 を返す。
     EXPECT_CALL(mock_porter, thread_recv_session_adopt(&slot, _)).WillOnce(Return(0));
+
     // [Pre-Assert確認_正常系] - 確認の通番 9 の thread_recv_fin_on_ack() が 1 回呼び出されること。
     EXPECT_CALL(mock_porter, thread_recv_fin_on_ack(&ctx, 9U)).Times(1);
 
@@ -181,6 +183,7 @@ TEST(potrRecvThreadEmissionTest, finished_tcp_connection_handles_only_fin_ack)
     flags = POTR_FLAG_FIN_ACK;
     rets[2] = test_tcp_handle_packet(&ctx, &slot, wire, 0U, 5U); // [手順] - 世代 5 の接続の FIN_ACK を処理する。
     flags = POTR_FLAG_FIN;
+
     // [手順] - つなぎ直した世代 6 の接続の FIN を処理する。
     rets[3] = test_tcp_handle_packet(&ctx, &slot, wire, 0U, 6U);
 
@@ -253,6 +256,7 @@ TEST(potrRecvThreadEmissionTest, only_packet_passing_replay_check_is_noted_as_au
     packet.flags = POTR_FLAG_PING | POTR_FLAG_ENCRYPTED;
     packet.key_number = 3U;
     packet.tx_counter = 5U;
+
     // [状態] - multicast の受信者が、番号 3 の鍵で保護した、送出番号 5 の PING を受け取る条件を用意する。
     // [状態] - リプレイの検査を、実際の窓で行うように既定動作を設定する。
     use_receive_dependencies(mock_porter, nullptr);
@@ -263,6 +267,7 @@ TEST(potrRecvThreadEmissionTest, only_packet_passing_replay_check_is_noted_as_au
 
     // Act
     const int first_ret = test_check_service_replay(&ctx, &packet, wire); // [手順] - PING を受信する。
+
     // [手順] - 同じ PING を、もう一度受信する。
     const int replayed_ret = test_check_service_replay(&ctx, &packet, wire);
 

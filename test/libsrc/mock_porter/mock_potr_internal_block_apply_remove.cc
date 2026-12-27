@@ -9,9 +9,11 @@
 MOCK_WEAK_IMPL(int, potr_internal_block_apply_remove, potr_context *ctx, const potr_internal_block_target *target)
 {
     int mock_ret = POTR_OK;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_block_apply_remove(ctx, target);
     }
+
     return mock_ret;
 }

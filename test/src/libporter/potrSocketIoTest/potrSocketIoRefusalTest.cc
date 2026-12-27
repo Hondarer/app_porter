@@ -55,12 +55,14 @@ class potrSocketIoRefusalTest : public Test
         // [状態] - UDP のソケットを登録した 2 つの経路を持つ、service_id が 1001 のサービスを用意する。
         ctx_.service.service_id = 1001;
         ctx_.n_path = kPaths;
+
         for (int i = 0; i < kPaths; i++)
         {
             ctx_.sock[i] = static_cast<cplat_socket>(10 + i);
             ctx_.udp_watch[i] = reinterpret_cast<cplat_socket_watch *>(&watch_tokens_[i]);
             delegate_real_cplat_local_lock_create(&ctx_.udp_send_mutex[i]);
         }
+
         // [状態] - cplat_monotonic_time_now() から、clock_result_ が CPLAT_OK なら now_ を設定し、clock_result_ を返すように既定動作を設定する。
         ON_CALL(mock_cplat_, cplat_monotonic_time_now(_))
             .WillByDefault(
@@ -72,10 +74,12 @@ class potrSocketIoRefusalTest : public Test
                     }
                     return clock_result_;
                 });
+
         // [状態] - cplat_socket_watch_sendto() から、error_code_ が 0 なら成功を、それ以外なら error_code_ の失敗を返すように既定動作を設定する。
         ON_CALL(mock_cplat_, cplat_socket_watch_sendto(_, _, _, _, _, _))
             .WillByDefault([this](cplat_socket_watch *, const void *, size_t size, const cplat_ipv4_endpoint *,
                                   size_t *sent, cplat_error *detail) { return finish_send(size, sent, detail); });
+
         // [状態] - cplat_tracer_writef_at() から、レベルと、発生位置を除いた文字列を logs_ に残して CPLAT_OK を返すように既定動作を設定する。
         ON_CALL(mock_cplat_, cplat_tracer_writef_at(_, _, _, _))
             .WillByDefault(
@@ -84,6 +88,7 @@ class potrSocketIoRefusalTest : public Test
                     note_log(level, text);
                     return CPLAT_OK;
                 });
+
         // [状態] - potr_internal_trace_socket_failure_at() から、レベルと、文脈にエラーの番号を続けた文字列を logs_ に残すように既定動作を設定する。
         ON_CALL(mock_porter_, potr_internal_trace_socket_failure_at(_, _, _, _, _))
             .WillByDefault([this](const char *, int, cplat_trace_level level, const cplat_error *detail,
@@ -110,7 +115,9 @@ class potrSocketIoRefusalTest : public Test
             detail->code = error_code_;
             return CPLAT_ERR_UNKNOWN;
         }
+
         *sent = size;
+
         return CPLAT_OK;
     }
 
@@ -121,6 +128,7 @@ class potrSocketIoRefusalTest : public Test
         const cplat_ipv4_endpoint endpoint = endpoint_of(port);
 
         error_code_ = error_code;
+
         return potr_internal_udp_sendto(&ctx_, path_idx, payload, sizeof(payload), &endpoint, nullptr);
     }
 
@@ -130,6 +138,7 @@ class potrSocketIoRefusalTest : public Test
 
         endpoint.address = cplat_hton32(0x7F000001U);
         endpoint.port = cplat_hton16(static_cast<uint16_t>(port));
+
         return endpoint;
     }
 
@@ -156,6 +165,7 @@ class potrSocketIoRefusalTest : public Test
         std::vector<LogLine> logs;
 
         logs.swap(logs_);
+
         return logs;
     }
 
@@ -222,12 +232,16 @@ TEST_F(potrSocketIoRefusalTest, same_error_is_reported_every_60_seconds)
     // Assert
     // [確認_異常系] - すべての送出が POTR_ERR_IO を返すこと。
     EXPECT_EQ(std::vector<int>(7U, POTR_ERR_IO), results);
+
     // [確認_正常系] - 拒まれ始めた 1 回だけを、経路、宛先、エラーを添えて、WARNING で出力すること。
     EXPECT_EQ((std::vector<LogLine>{refused_line(place, kUnreachable)}), first_logs);
+
     // [確認_正常系] - 60 秒に満たない間は出力しないこと。
     EXPECT_EQ(std::vector<LogLine>{}, logs_before_interval);
+
     // [確認_正常系] - 60 秒の時点で、前の出力から拒まれた 4 件を添えて出力すること。
     EXPECT_EQ((std::vector<LogLine>{refused_line(place, kUnreachable, since_last(4))}), logs_at_interval);
+
     // [確認_正常系] - 次の 60 秒の時点では、件数を数え直した 2 件を添えて出力すること。
     EXPECT_EQ((std::vector<LogLine>{refused_line(place, kUnreachable, since_last(2))}), logs_at_next_interval);
 }
@@ -260,8 +274,10 @@ TEST_F(potrSocketIoRefusalTest, changed_error_and_recovery_are_reported)
     // [確認_正常系] - エラーが変わった 1 回だけを、前の出力から拒まれた 2 件を添えて出力すること。
     EXPECT_EQ((std::vector<LogLine>{refused_line(place, kNoPermission, since_last(2))}), changed_logs);
     EXPECT_EQ(POTR_OK, recovered_ret); // [確認_正常系] - 回復した送出が POTR_OK を返すこと。
+
     // [確認_正常系] - 回復した 1 回だけを、拒まれた合計の 4 件を添えて、INFO で出力すること。
     EXPECT_EQ((std::vector<LogLine>{recovered_line(place, 4)}), recovered_logs);
+
     // [確認_正常系] - 再び拒まれたことを、件数のない最初の出力とし、合計を 1 件から数え直すこと。
     EXPECT_EQ((std::vector<LogLine>{refused_line(place, kNoPermission), recovered_line(place, 1)}), repeated_logs);
 }
@@ -297,8 +313,10 @@ TEST_F(potrSocketIoRefusalTest, state_is_kept_for_each_path_and_endpoint)
                                     refused_line("path=0]: 127.0.0.1:5001", kUnreachable),
                                     refused_line("path=1]: 127.0.0.1:5000", kUnreachable)}),
               refused_logs);
+
     // [確認_正常系] - 回復した組だけを出力すること。
     EXPECT_EQ((std::vector<LogLine>{recovered_line("path=0]: 127.0.0.1:5000", 2)}), partial_logs);
+
     // [確認_正常系] - 残りの組の合計が、組ごとに拒まれた 3 件と 2 件であること。
     EXPECT_EQ((std::vector<LogLine>{recovered_line("path=0]: 127.0.0.1:5001", 3),
                                     recovered_line("path=1]: 127.0.0.1:5000", 2)}),
@@ -313,8 +331,10 @@ TEST_F(potrSocketIoRefusalTest, timeout_is_reported_but_cancel_and_closed_path_a
     // Arrange
     // [サブ手順参照 名前=potrSocketIoRefusalTest.SetUp]
     int wait_result = CPLAT_ERR_CANCELED;
+
     // [状態] - cplat_socket_watch_sendto() から CPLAT_ERR_WOULD_BLOCK を返すように既定動作を設定する。
     ON_CALL(mock_cplat_, cplat_socket_watch_sendto(_, _, _, _, _, _)).WillByDefault(Return(CPLAT_ERR_WOULD_BLOCK));
+
     // [状態] - cplat_socket_watch_wait_writable() から wait_result を返すように既定動作を設定する。
     ON_CALL(mock_cplat_, cplat_socket_watch_wait_writable(_, _, _, _))
         .WillByDefault([&wait_result](cplat_socket_watch *, cplat_socket_wait_cancel *, cplat_timespan, cplat_error *)
@@ -336,6 +356,7 @@ TEST_F(potrSocketIoRefusalTest, timeout_is_reported_but_cancel_and_closed_path_a
     EXPECT_EQ(POTR_ERR_CANCELED, canceled_ret);       // [確認_異常系] - 解除された送出が POTR_ERR_CANCELED を返すこと。
     EXPECT_EQ(std::vector<LogLine>{}, canceled_logs); // [確認_正常系] - 解除された送出を出力しないこと。
     EXPECT_EQ(POTR_ERR_TIMEOUT, timeout_ret); // [確認_異常系] - 期限に達した送出が POTR_ERR_TIMEOUT を返すこと。
+
     // [確認_正常系] - 送信バッファーに空きができなかったことを、WARNING で出力すること。
     EXPECT_EQ((std::vector<LogLine>{LogLine{CPLAT_TRACE_LEVEL_WARNING,
                                             "udp_send[service_id=1001 path=0]: 127.0.0.1:5000 refused (send buffer "
@@ -356,12 +377,14 @@ TEST_F(potrSocketIoRefusalTest, batch_is_counted_for_each_datagram)
     const uint8_t payload[4] = {1, 2, 3, 4};
     const cplat_ipv4_endpoint endpoint = endpoint_of(5000U);
     cplat_socket_datagram datagrams[3] = {};
+
     for (cplat_socket_datagram &datagram : datagrams)
     {
         datagram.buf = payload;
         datagram.size = sizeof(payload);
         datagram.endpoint = &endpoint;
     }
+
     // [状態] - cplat_socket_watch_sendto_multi() から、error_code_ が 0 ならすべての成功を、それ以外なら error_code_ の失敗を返すように既定動作を設定する。
     ON_CALL(mock_cplat_, cplat_socket_watch_sendto_multi(_, _, _, _, _))
         .WillByDefault([this](cplat_socket_watch *, const cplat_socket_datagram *, size_t count, size_t *sent,
@@ -382,14 +405,17 @@ TEST_F(potrSocketIoRefusalTest, batch_is_counted_for_each_datagram)
 
     // Assert
     EXPECT_EQ(POTR_OK, refused_ret); // [確認_正常系] - 拒まれた一括の送信の戻り値が POTR_OK であること。
+
     // [確認_異常系] - 拒まれたデータグラムの結果が、すべて POTR_ERR_IO であること。
     EXPECT_THAT(refused_results, Each(Eq(POTR_ERR_IO)));
+
     // [確認_正常系] - 最初の 1 個で出力し、エラーが変わったときに、残りの 2 個を含む 3 件を添えて出力すること。
     EXPECT_EQ(
         (std::vector<LogLine>{refused_line(place, kUnreachable), refused_line(place, kNoPermission, since_last(3))}),
         refused_logs);
     EXPECT_EQ(POTR_OK, sent_ret);                 // [確認_正常系] - 成功した一括の送信の戻り値が POTR_OK であること。
     EXPECT_THAT(sent_results, Each(Eq(POTR_OK))); // [確認_正常系] - データグラムの結果が、すべて POTR_OK であること。
+
     // [確認_正常系] - 回復を 1 回だけ、合計の 4 件を添えて出力すること。
     EXPECT_EQ((std::vector<LogLine>{recovered_line(place, 4)}), recovered_logs);
 }
@@ -406,7 +432,9 @@ TEST_F(potrSocketIoRefusalTest, oldest_state_is_dropped_beyond_limit)
         now_ = cplat_monotonic_time{(i == 2U) ? 999 : 1000, 500};
         (void)send(kUnreachable, 0, 5000U + i);
     }
+
     now_ = cplat_monotonic_time{1000, 500};
+
     // [状態確認] - 上限までは、すべての宛先を 1 回ずつ出力すること。
     ASSERT_EQ(static_cast<size_t>(POTR_UDP_SEND_REFUSAL_MAX), take_logs().size());
 
@@ -434,6 +462,7 @@ TEST_F(potrSocketIoRefusalTest, every_refusal_is_reported_without_memory)
     // Arrange
     // [サブ手順参照 名前=potrSocketIoRefusalTest.SetUp]
     const std::string place = "path=0]: 127.0.0.1:5000";
+
     // [状態] - cplat_realloc() から nullptr を返すように既定動作を設定する。
     ON_CALL(mock_cplat_, cplat_realloc(_, _, _)).WillByDefault(Return(nullptr));
 
@@ -449,6 +478,7 @@ TEST_F(potrSocketIoRefusalTest, every_refusal_is_reported_without_memory)
     EXPECT_EQ(POTR_ERR_IO, first_ret);  // [確認_異常系] - 1 回目の送出が POTR_ERR_IO を返すこと。
     EXPECT_EQ(POTR_ERR_IO, second_ret); // [確認_異常系] - 2 回目の送出が POTR_ERR_IO を返すこと。
     EXPECT_EQ(POTR_OK, sent_ret);       // [確認_正常系] - 成功した送出が POTR_OK を返すこと。
+
     // [確認_正常系] - 拒まれた 2 回を、件数を添えずに出力すること。
     EXPECT_EQ((std::vector<LogLine>{refused_line(place, kUnreachable), refused_line(place, kUnreachable)}), logs);
 }

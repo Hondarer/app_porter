@@ -54,12 +54,14 @@ TEST(configSchemaTest, findsAllGlobalAndServiceSchemaEntries)
     for (size_t i = 0U; i < gcount; i++)
     {
         EXPECT_EQ(i, gtab[i].id); // [確認_正常系 回数=25] - gtab[i].id が i と一致すること。
+
         // [確認_正常系 回数=25] - potr_internal_config_schema_find_global() の戻り値が &gtab[i] と一致すること。
         EXPECT_EQ(&gtab[i], potr_internal_config_schema_find_global(gtab[i].name));
     }
     for (size_t i = 0U; i < scount; i++)
     {
         EXPECT_EQ(i, stab[i].id); // [確認_正常系 回数=38] - stab[i].id が i と一致すること。
+
         // [確認_正常系 回数=38] - potr_internal_config_schema_find_service() の戻り値が &stab[i] と一致すること。
         EXPECT_EQ(&stab[i], potr_internal_config_schema_find_service(stab[i].name));
     }
@@ -215,8 +217,10 @@ TEST(configSchemaTest, checksTypeConversionApplicabilityAndDefaults)
     EXPECT_EQ(POTR_TIME_CONTROL_INHERIT, service.health_timeout.control);
     // [確認_正常系] - service.group_failback.control が POTR_TIME_CONTROL_INHERIT であること。
     EXPECT_EQ(POTR_TIME_CONTROL_INHERIT, service.group_failback.control);
+
     // [確認_正常系] - global.group_key_renew_interval.value.tv_sec が 3600 であること。(省略時は 1 時間であることの確認)
     EXPECT_EQ(3600, global.group_key_renew_interval.value.tv_sec);
+
     // [確認_正常系] - service.group_key_renew_interval.control が POTR_TIME_CONTROL_INHERIT であること。
     EXPECT_EQ(POTR_TIME_CONTROL_INHERIT, service.group_key_renew_interval.control);
     EXPECT_EQ(POTR_AUTH_PSK, service.auth); // [確認_正常系] - service.auth が POTR_AUTH_PSK であること。

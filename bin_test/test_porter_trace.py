@@ -215,6 +215,13 @@ class ShowTest(TraceTestCase):
         )
         self.assertEqual("2025-12-24T00:00:00.000000001Z 集計 service=1001 理由=STALLED 欠落した記録=2 捨てた記録=0", lines[2])
 
+    def test_text_shows_group_key_acknowledgement(self) -> None:
+        # グループ鍵の受け取りの返信と、閉塞による破棄を、番号でなく名前で表示する。
+        path = self.write(section() + packet(direction=RECV, result=26, flags=0x2020))
+        _, output, _ = self.run_tool("show", str(path))
+        self.assertIn(" ENCRYPTED|KEY_ACK ", output)
+        self.assertIn("result=BLOCKED", output)
+
     def test_unknown_values_are_shown_as_numbers(self) -> None:
         path = self.write(section() + packet(direction=9, service_type=99, result=200, marks=0x8000, flags=0x8001))
         _, output, _ = self.run_tool("show", str(path))

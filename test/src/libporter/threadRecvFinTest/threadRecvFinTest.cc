@@ -147,6 +147,8 @@ TEST_P(threadRecvFinTcpTest, finishes_every_connection_of_closed_session)
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     thread_recv_slot slot = {};
+
+    // [状態] - 世代 5 と 7 の 2 経路を持つ、param の状態の TCP のサービスを用意する。
     ctx.service.type = POTR_TYPE_TCP;
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.n_path = 2;
@@ -159,7 +161,6 @@ TEST_P(threadRecvFinTcpTest, finishes_every_connection_of_closed_session)
     slot.pending_fin = &ctx.pending_fin;
     slot.fin_target_seq = &ctx.fin_target_seq;
     slot.last_recv_at = &ctx.last_recv_at;
-    // [状態] - 世代 5 と 7 の 2 経路を持つ、param の状態の TCP のサービスを用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系 回数=PARAM] - potr_internal_tcp_conn_request_close_all() が、待っていない場合だけ 1 回呼び出されること。
@@ -171,6 +172,7 @@ TEST_P(threadRecvFinTcpTest, finishes_every_connection_of_closed_session)
     // Assert
     // [確認_正常系 回数=PARAM] - 待っている場合だけ、経路 0 の世代 5 を記録すること。
     EXPECT_EQ((param.is_waiting != 0) ? 5U : 0U, ctx.tcp_finished_generation[0]);
+
     // [確認_正常系 回数=PARAM] - 待っている場合だけ、経路 1 の世代 7 を記録すること。
     EXPECT_EQ((param.is_waiting != 0) ? 7U : 0U, ctx.tcp_finished_generation[1]);
 }
