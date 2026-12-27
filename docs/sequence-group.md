@@ -112,6 +112,51 @@ sequenceDiagram
 
 Figure: unicast_raw_group の FIN による切断と再参加
 
+## unicast_raw_group の閉塞、解除、再接続
+
+`potr_service_block()` で相手を閉塞すると、最後に FIN を 1 回送り、以後は何も送らず、相手から届いたパケットを認証の前に破棄します。この FIN には `POTR_FLAG_FIN_TARGET_VALID` を付けないため、相手は、届いていない DATA を待たずに切断します。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant APPA as A のアプリ
+    participant A as 固定局 A<br>(member_id=1)
+    participant B as 固定局 B<br>(member_id=2)
+    participant APPB as B のアプリ
+
+    Note over A,B: 接続中
+    APPA->>A: potr_service_block(handle, B, POTR_BLOCK_ALL_PATHS)
+    A->>B: FIN (完了目標なし)
+    Note over A: B 宛ての未送信データを破棄
+    A-->>APPA: POTR_OK
+    A->>APPA: POTR_EVENT_PATH_DISCONNECTED、POTR_EVENT_DISCONNECTED
+    B->>APPB: POTR_EVENT_PATH_DISCONNECTED、POTR_EVENT_DISCONNECTED
+
+    B->>A: PING
+    Note over A: 閉塞中 → 認証の前に破棄 (通信記録の結果は BLOCKED)
+    APPA->>A: potr_service_send(handle, B の peer_id, ...)
+    A-->>APPA: POTR_ERR_BLOCKED
+
+    APPA->>A: potr_service_unblock(handle, B, POTR_BLOCK_ALL_PATHS)
+    A-->>APPA: POTR_OK
+    APPA->>A: potr_peer_connect(handle, B)
+    A->>B: PING
+    A-->>APPA: POTR_OK
+    Note over B: FIN による切断から health_timeout の内は、<br>同じセッションの PING を破棄する
+    A->>B: PING (health_timeout の後の定期の PING)
+    B->>APPB: POTR_EVENT_PATH_CONNECTED、POTR_EVENT_CONNECTED
+    B->>A: PING (新しい相手への即時の PING)
+    A->>APPA: POTR_EVENT_PATH_CONNECTED、POTR_EVENT_CONNECTED
+```
+
+Figure: unicast_raw_group の閉塞、解除、再接続
+
+B は A の閉塞を知らず、定期の PING を送り続けます。A が解除した後に届いた B の PING でも、A は接続を通知します。
+
+固定の相手は `peer_id` を維持します。範囲の端局はピアを解放し、閉塞の記録に残したアドレスで、以後のパケットを破棄します。閉塞した範囲の端局と同じセッションのパケットが、記録にない別の経路のアドレスから届いた場合は、認証に合格した後に、そのアドレスも記録に加えます。
+
+証明書方式では、閉塞によって相手の鍵を破棄します。解除の後は、鍵の確立からやり直します。開始側の局で `potr_peer_connect()` を呼び出すと、再試行の時刻を待たずに鍵の確立を始めます。始めた鍵の確立に相手の応答がまだない場合は、同じ ClientHello を送り直し、次の再試行までの間隔をその時点から数え直します。
+
 ## unicast_raw_group の証明書方式ハンドシェイク
 
 証明書方式では、DTLS の開始側を次の規則で一意に決めます。

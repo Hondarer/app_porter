@@ -63,6 +63,15 @@ extern "C"
     extern void potr_internal_config_resolve_health(const potr_service_def *service, const potr_global_config *global,
                                                     potr_time_setting *interval_out, potr_time_setting *timeout_out);
 
+    /**
+     *  @brief          サービス単位の上書きを考慮した、グループ鍵を替える周期の実効値を求めます。
+     *  @param[in]      service サービス定義。NULL は不可。
+     *  @param[in]      global  グローバル設定。NULL は不可。
+     *  @return         周期と制御状態。周期の処理を行わない場合、control は POTR_TIME_CONTROL_DISABLED です。
+     */
+    extern potr_time_setting potr_internal_config_resolve_group_key_renew_interval(const potr_service_def *service,
+                                                                                   const potr_global_config *global);
+
     /** 送信の速さの制限の 2 項目を、global とサービスの値を合わせて判定した結果です。 */
     typedef enum potr_internal_send_rate_state
     {

@@ -7,7 +7,9 @@
 #include <assert.h>
 #include <limits.h>
 #include <string.h>
+#include <time.h>
 #include <cplat/base/macro.h>
+#include <cplat/clock/utc_time.h>
 #include <cplat/crt/stdio.h>
 #include <cplat/crt/stdlib.h>
 #include <cplat/crt/string.h>
@@ -34,6 +36,9 @@ static_assert(POTR_AUTH_FAILURE_TEXT_SIZE >= 2U, "porter: POTR_AUTH_FAILURE_TEXT
 #define X509_CMP_TIME_BEFORE (-1)
 #define X509_CMP_TIME_AFTER  1
 
+/** 失効リストの次回の更新予定までの残りが、この時間より短い場合は警告する [s]。 */
+#define REVOCATION_WARNING_SEC (24 * 60 * 60)
+
 struct potr_internal_auth_credentials
 {
     SSL_CTX *context;
@@ -43,6 +48,16 @@ struct potr_internal_auth_credentials
     size_t peer_name_count;
     potr_internal_auth_transport transport;
     int has_ca;
+    char *crl_file;               /**< 読み直しに使う失効リストのパス (所有コピー)。失効リストを使わない場合は NULL。 */
+    ASN1_TIME *crl_next_update;   /**< 失効リストの次回の更新予定のうち、最も早い日時。予定がない場合は NULL。 */
+    uint64_t revocation_revision; /**< 失効リストを入れ替えた回数。 */
+};
+
+/** 読み直した失効リストと、それを使う証明書ストアです。 */
+struct potr_internal_auth_revocations
+{
+    X509_STORE *store;
+    ASN1_TIME *next_update;
 };
 
 struct potr_internal_auth_session
@@ -55,7 +70,8 @@ struct potr_internal_auth_session
     size_t max_record_size;
     potr_internal_auth_state state;
     int padding;
-    char *expected_peer_name; /**< セッション個別の期待証明書名 (所有コピー、省略時は NULL)。 */
+    uint64_t verified_revision; /**< 相手の証明書を検証したときの、credentials の revocation_revision。 */
+    char *expected_peer_name;   /**< セッション個別の期待証明書名 (所有コピー、省略時は NULL)。 */
 
     /** OpenSSL の失敗の理由を付けた失敗の理由。failure_reason が指す場合があります。 */
     char failure_text[POTR_AUTH_FAILURE_TEXT_SIZE];
@@ -130,11 +146,14 @@ static int copy_trust_config(potr_internal_auth_credentials *credentials, const 
 static int load_cert_chain(SSL_CTX *context, const char *path);
 static int load_private_key(SSL_CTX *context, const char *path);
 static int load_ca_certificates(SSL_CTX *context, const char *path);
-static int load_revocations(SSL_CTX *context, const char *path);
+static int load_revocations(X509_STORE *store, const char *path, ASN1_TIME **next_update_out);
+static int keep_earliest_time(ASN1_TIME **earliest, const ASN1_TIME *candidate);
+static int copy_trusted_certificates(X509_STORE *destination, X509_STORE *source);
 static int matches_peer_name(const potr_internal_auth_credentials *credentials,
                              const potr_internal_auth_session *session, X509 *certificate);
 static const char *verification_reason(const int error);
 static int verify_certificate(X509_STORE_CTX *store, void *userdata);
+static int check_peer_certificate(potr_internal_auth_session *session, X509_STORE_CTX *store);
 static int configure_context(potr_internal_auth_credentials *credentials, const potr_internal_auth_config *config);
 static void fail_session(potr_internal_auth_session *session, const char *reason);
 static void fail_session_with_detail(potr_internal_auth_session *session, const char *reason,
@@ -230,9 +249,133 @@ void potr_internal_auth_credentials_dispose(potr_internal_auth_credentials *cred
 
     cplat_free(credentials->pinned_certs);
     cplat_free(credentials->peer_names);
+    cplat_free(credentials->crl_file);
+    ASN1_TIME_free(credentials->crl_next_update);
     SSL_CTX_free(credentials->context);
     cplat_secure_zero(credentials, sizeof(*credentials));
     cplat_free(credentials);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_auth_revocations_load(const potr_internal_auth_credentials *credentials,
+                                        potr_internal_auth_revocations **revocations_out)
+{
+    potr_internal_auth_revocations *revocations;
+    int ret;
+
+    if (revocations_out == NULL)
+    {
+        return POTR_ERR_INVALID_ARGUMENT;
+    }
+
+    *revocations_out = NULL;
+
+    if (credentials == NULL)
+    {
+        return POTR_ERR_INVALID_ARGUMENT;
+    }
+
+    if (credentials->crl_file == NULL)
+    {
+        return POTR_OK;
+    }
+
+    revocations = (potr_internal_auth_revocations *)cplat_calloc(1U, sizeof(*revocations));
+    if (revocations == NULL)
+    {
+        return POTR_ERR_OUT_OF_MEMORY;
+    }
+
+    revocations->store = X509_STORE_new();
+    if (revocations->store == NULL)
+    {
+        potr_internal_auth_revocations_dispose(revocations);
+        return POTR_ERR_OUT_OF_MEMORY;
+    }
+
+    ret = copy_trusted_certificates(revocations->store, SSL_CTX_get_cert_store(credentials->context));
+    if (ret == POTR_OK)
+    {
+        ret = load_revocations(revocations->store, credentials->crl_file, &revocations->next_update);
+    }
+
+    if (ret != POTR_OK)
+    {
+        potr_internal_auth_revocations_dispose(revocations);
+        return ret;
+    }
+
+    *revocations_out = revocations;
+
+    return POTR_OK;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_auth_revocations_dispose(potr_internal_auth_revocations *revocations)
+{
+    if (revocations == NULL)
+    {
+        return;
+    }
+
+    X509_STORE_free(revocations->store);
+    ASN1_TIME_free(revocations->next_update);
+    cplat_free(revocations);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_auth_credentials_apply_revocations(potr_internal_auth_credentials *credentials,
+                                                      potr_internal_auth_revocations *revocations)
+{
+    if (credentials == NULL || revocations == NULL)
+    {
+        return;
+    }
+
+    /* SSL_CTX は store の所有権を受け取り、それまでの store を解放する。
+     * see: https://docs.openssl.org/3.5/man3/SSL_CTX_set_cert_store/ */
+    SSL_CTX_set_cert_store(credentials->context, revocations->store);
+    ASN1_TIME_free(credentials->crl_next_update);
+    credentials->crl_next_update = revocations->next_update;
+    credentials->revocation_revision++;
+    cplat_free(revocations);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+potr_internal_auth_revocation_state
+potr_internal_auth_credentials_get_revocation_state(const potr_internal_auth_credentials *credentials)
+{
+    cplat_utc_time now;
+    time_t warning_limit;
+
+    if (credentials == NULL || credentials->crl_next_update == NULL)
+    {
+        return POTR_INTERNAL_AUTH_REVOCATION_STATE_NO_LIMIT;
+    }
+
+    /* 比較関数の 0 は日時の形式エラーであり、検証も失敗するため、更新予定を過ぎたものとして扱う。
+     * see: https://docs.openssl.org/3.5/man3/X509_cmp_time/ */
+    if (X509_cmp_current_time(credentials->crl_next_update) != X509_CMP_TIME_AFTER)
+    {
+        return POTR_INTERNAL_AUTH_REVOCATION_STATE_EXPIRED;
+    }
+
+    if (cplat_utc_time_now(&now) == CPLAT_OK)
+    {
+        /* 比較関数は同時刻も「前」とするため、残りがちょうど 24 時間の場合を警告に含めないよう、1 秒前と比べる。 */
+        warning_limit = (time_t)(now.tv_sec + REVOCATION_WARNING_SEC - 1);
+
+        if (X509_cmp_time(credentials->crl_next_update, &warning_limit) != X509_CMP_TIME_AFTER)
+        {
+            return POTR_INTERNAL_AUTH_REVOCATION_STATE_EXPIRING;
+        }
+    }
+
+    return POTR_INTERNAL_AUTH_REVOCATION_STATE_CURRENT;
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -383,6 +526,65 @@ int potr_internal_auth_session_set_expected_peer_name(potr_internal_auth_session
     }
 
     return POTR_OK;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_auth_session_reverify(potr_internal_auth_session *session)
+{
+    X509_STORE_CTX *store;
+    X509 *certificate;
+    const char *purpose = "ssl_server";
+    int ret = POTR_ERR_OUT_OF_MEMORY;
+
+    if (session == NULL)
+    {
+        return POTR_ERR_INVALID_ARGUMENT;
+    }
+
+    certificate = SSL_get0_peer_certificate(session->connection);
+    if (certificate == NULL)
+    {
+        return POTR_ERR_UNSUPPORTED;
+    }
+
+    if (SSL_is_server(session->connection))
+    {
+        purpose = "ssl_client";
+    }
+
+    ERR_clear_error();
+    store = X509_STORE_CTX_new();
+
+    /*
+     * OpenSSL がハンドシェイクで行う証明書の検証と、同じ用途、セキュリティ レベル、パラメーターを使う。
+     * see: https://github.com/openssl/openssl/blob/openssl-3.5/ssl/ssl_cert.c (ssl_verify_internal)
+     * see: https://docs.openssl.org/3.5/man3/X509_STORE_CTX_new/
+     */
+    if (store != NULL && X509_STORE_CTX_init(store, SSL_CTX_get_cert_store(session->credentials->context), certificate,
+                                             SSL_get_peer_cert_chain(session->connection)) == 1)
+    {
+        X509_VERIFY_PARAM *parameters = X509_STORE_CTX_get0_param(store);
+
+        X509_VERIFY_PARAM_set_auth_level(parameters, SSL_get_security_level(session->connection));
+
+        if (X509_STORE_CTX_set_default(store, purpose) == 1 &&
+            X509_VERIFY_PARAM_set1(parameters, SSL_get0_param(session->connection)) == 1)
+        {
+            ret = POTR_OK;
+
+            if (check_peer_certificate(session, store) != 1)
+            {
+                fail_session(session, "peer certificate rejected");
+                ret = POTR_ERR_PROTOCOL;
+            }
+        }
+    }
+
+    X509_STORE_CTX_free(store);
+    ERR_clear_error();
+
+    return ret;
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -1318,12 +1520,15 @@ static int load_ca_certificates(SSL_CTX *context, const char *path)
     }
 }
 
-static int load_revocations(SSL_CTX *context, const char *path)
+/*
+ * 失効リストを証明書ストアへ追加し、失効の検査を有効にする。
+ * next_update_out には、次回の更新予定のうち最も早い日時の写しを設定する。どの失効リストにも予定がない場合は NULL のままにする。
+ */
+static int load_revocations(X509_STORE *store, const char *path, ASN1_TIME **next_update_out)
 {
     BIO *bio = NULL;
     size_t expected_blocks = 0U;
     X509_CRL *revocations;
-    X509_STORE *store;
     size_t loaded = 0U;
     int ret = load_file_to_secmem_bio(path, kCrlPemLabels, CPLAT_COUNTOF(kCrlPemLabels), 1U, SIZE_MAX, &bio,
                                       &expected_blocks);
@@ -1331,8 +1536,6 @@ static int load_revocations(SSL_CTX *context, const char *path)
     {
         return ret;
     }
-
-    store = SSL_CTX_get_cert_store(context);
 
     for (;;)
     {
@@ -1361,6 +1564,12 @@ static int load_revocations(SSL_CTX *context, const char *path)
          * see: https://docs.openssl.org/3.5/man3/X509_STORE_add_cert/ */
         ERR_clear_error();
         ret = X509_STORE_add_crl(store, revocations);
+
+        if (ret == 1)
+        {
+            ret = keep_earliest_time(next_update_out, X509_CRL_get0_nextUpdate(revocations));
+        }
+
         X509_CRL_free(revocations);
 
         if (ret != 1)
@@ -1381,6 +1590,64 @@ static int load_revocations(SSL_CTX *context, const char *path)
     }
 
     return POTR_OK;
+}
+
+/* 2 つの日時のうち早いほうの写しを残す。日時がない (NULL) 候補は無視する。成功時は 1、メモリ不足の場合は 0 を返す。 */
+static int keep_earliest_time(ASN1_TIME **earliest, const ASN1_TIME *candidate)
+{
+    ASN1_TIME *copy;
+
+    if (candidate == NULL || (*earliest != NULL && ASN1_TIME_compare(candidate, *earliest) >= 0))
+    {
+        return 1;
+    }
+
+    copy = ASN1_STRING_dup(candidate);
+    if (copy == NULL)
+    {
+        return 0;
+    }
+
+    ASN1_TIME_free(*earliest);
+    *earliest = copy;
+
+    return 1;
+}
+
+/*
+ * 信頼する CA の証明書を、別の証明書ストアへ写す。
+ * CA のファイルを読み直さないよう、開いたときに読み込んだ証明書を使う。
+ * see: https://docs.openssl.org/3.5/man3/X509_STORE_get0_param/
+ */
+static int copy_trusted_certificates(X509_STORE *destination, X509_STORE *source)
+{
+    STACK_OF(X509) * certificates;
+    int ret = POTR_OK;
+
+    ERR_clear_error();
+    certificates = X509_STORE_get1_all_certs(source);
+    if (certificates == NULL)
+    {
+        return classify_openssl_alloc_error_queue();
+    }
+
+    for (int i = 0; i < sk_X509_num(certificates); ++i)
+    {
+        X509 *certificate = sk_X509_value(certificates, i);
+
+        ERR_clear_error();
+
+        if (ret == POTR_OK && X509_STORE_add_cert(destination, certificate) != 1)
+        {
+            ret = classify_openssl_error_queue();
+        }
+
+        X509_free(certificate);
+    }
+
+    sk_X509_free(certificates);
+
+    return ret;
 }
 
 static int matches_peer_name(const potr_internal_auth_credentials *credentials,
@@ -1473,12 +1740,27 @@ static const char *verification_reason(const int error)
  * see: https://docs.openssl.org/3.5/man3/SSL_CTX_set_verify/ */
 static int verify_certificate(X509_STORE_CTX *store, void *userdata)
 {
-    const potr_internal_auth_credentials *credentials = (const potr_internal_auth_credentials *)userdata;
     SSL *connection = (SSL *)X509_STORE_CTX_get_ex_data(store, SSL_get_ex_data_X509_STORE_CTX_idx());
     potr_internal_auth_session *session = (potr_internal_auth_session *)SSL_get_app_data(connection);
+
+    /* 認証情報は session が保持するため、登録時に渡した値は使わない。 */
+    (void)userdata;
+
+    return check_peer_certificate(session, store);
+}
+
+/*
+ * 鍵を確立するときと、確立した後の再検証で、同じ条件により相手の証明書を検証する。
+ * 合格した場合は 1、不合格の場合は 0 を返し、不合格の理由を session に設定する。
+ */
+static int check_peer_certificate(potr_internal_auth_session *session, X509_STORE_CTX *store)
+{
+    const potr_internal_auth_credentials *credentials = session->credentials;
     X509 *certificate = X509_STORE_CTX_get0_cert(store);
     int error = X509_V_ERR_APPLICATION_VERIFICATION;
     int is_pinned = 0;
+
+    session->verified_revision = credentials->revocation_revision;
 
     if (certificate == NULL)
     {
@@ -1623,7 +1905,13 @@ static int configure_context(potr_internal_auth_credentials *credentials, const 
 
     if (config->crl_file != NULL)
     {
-        return load_revocations(context, config->crl_file);
+        credentials->crl_file = cplat_strdup(config->crl_file);
+        if (credentials->crl_file == NULL)
+        {
+            return POTR_ERR_OUT_OF_MEMORY;
+        }
+
+        return load_revocations(SSL_CTX_get_cert_store(context), config->crl_file, &credentials->crl_next_update);
     }
 
     return POTR_OK;
@@ -1701,6 +1989,12 @@ static void advance_handshake(potr_internal_auth_session *session, const int est
             if (SSL_get0_peer_certificate(session->connection) == NULL)
             {
                 fail_session(session, "peer certificate missing");
+            }
+            else if (session->verified_revision != session->credentials->revocation_revision &&
+                     potr_internal_auth_session_reverify(session) != POTR_OK)
+            {
+                /* 証明書の検証の後、完了するまでの間に失効リストが入れ替わった。 */
+                fail_session(session, "peer certificate rejected");
             }
             else
             {

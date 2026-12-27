@@ -56,12 +56,13 @@
  */
 typedef struct potr_internal_payload_elem
 {
-    potr_peer_id peer_id;     /**< 送信先ピア識別子 (N:1 モード用。1:1 モードでは 0)。 */
-    uint64_t peer_drop_epoch; /**< GROUP モードで未送信データ破棄を検出する世代番号。非 GROUP では 0。 */
-    uint16_t flags;           /**< ペイロード エレメント フラグ (MORE_FRAG, COMPRESSED, CONTINUATION)。 */
-    uint16_t payload_size;    /**< ペイロード長 [byte]。 */
-    uint32_t _pad_payload;    /**< 8 [byte] アラインメント用の明示パディングです。 */
-    uint8_t *payload;         /**< ペイロード データへのポインター (プール スロット内を指す)。 */
+    potr_peer_id peer_id; /**< 送信先ピア識別子 (N:1 モード用。1:1 モードでは 0)。 */
+    uint64_t
+        peer_drop_epoch; /**< 未送信データの破棄を検出する世代番号。GROUP ではピアの世代、ほかの種別ではキューの世代 (drop_epoch) です。 */
+    uint16_t flags;        /**< ペイロード エレメント フラグ (MORE_FRAG, COMPRESSED, CONTINUATION)。 */
+    uint16_t payload_size; /**< ペイロード長 [byte]。 */
+    uint32_t _pad_payload; /**< 8 [byte] アラインメント用の明示パディングです。 */
+    uint8_t *payload;      /**< ペイロード データへのポインター (プール スロット内を指す)。 */
 } potr_internal_payload_elem;
 
 /**
@@ -80,7 +81,7 @@ typedef struct potr_internal_send_waiter
     uint64_t last_ticket;                   /**< 自身のメッセージの最後のエントリの番号。 */
     size_t deferred_entries;                /**< 自身のエントリのうち、送出を保留されている数。 */
     int result;                             /**< 最初に失敗したエントリの結果コード。失敗がなければ POTR_OK。 */
-    int _pad;                               /**< 8 [byte] アラインメント用の明示パディングです。 */
+    int is_discarded; /**< potr_internal_send_queue_discard() で、完了を待たずに結果が決まったか (1: 決まった)。 */
 } potr_internal_send_waiter;
 
 /**
@@ -109,6 +110,7 @@ typedef struct potr_internal_send_queue
     size_t inflight;                     /**< sendto 実行中エントリ数。 */
     uint64_t pushed_seq;                 /**< 登録済みエントリ数。登録順の番号の最大値。mutex で保護します。 */
     uint64_t completed_seq;              /**< 完了済みエントリ数。mutex で保護します。 */
+    uint64_t drop_epoch;                 /**< GROUP を除く種別で、未送信データを破棄した回数。mutex で保護します。 */
     uint64_t aborted_count; /**< 待機中断理由の設定後に、送信できずに完了したエントリ数。mutex で保護します。 */
     int failure;            /**< 永続する待機中断理由。mutex で保護します。 */
     int resend_requested; /**< 送信スレッドがまだ受け取っていない、再送の要求があるか (1: ある)。mutex で保護します。 */
@@ -528,6 +530,43 @@ extern "C"
     extern size_t potr_internal_send_queue_measure_packet(potr_internal_send_queue *q,
                                                           const potr_internal_payload_elem *first, size_t offset,
                                                           int match_peer, size_t packed_limit);
+
+    /**
+     *  @brief          キューの未送信のデータを破棄の対象とし、送出の完了を待つ送信に結果を返します。
+     *  @param[in,out]  q      キュー。mutex が NULL の場合は何もしません。
+     *  @param[in]      result 待機中の送信に返す結果コード (POTR_ERR_*)。
+     *
+     *  破棄の世代 (drop_epoch) を進めます。登録済みのエントリは、送信スレッドが potr_internal_send_queue_is_current() で
+     *  世代の違いを検出し、送出せずに完了させます。キューの空きは、その時点で増えます。\n
+     *  この後に登録したエントリは、破棄の対象になりません。
+     */
+    extern void potr_internal_send_queue_discard(potr_internal_send_queue *q, int result);
+
+    /**
+     *  @brief          GROUP で、1 つの相手宛ての送出の完了を待つ送信に結果を返します。
+     *  @param[in,out]  q       キュー。mutex が NULL の場合は何もしません。
+     *  @param[in]      peer_id 相手の識別子。
+     *  @param[in]      result  待機中の送信に返す結果コード (POTR_ERR_*)。
+     *
+     *  登録済みのエントリは、送信スレッドが、相手の破棄の世代の違いにより送出せずに完了させます。\n
+     *  登録順の番号をエントリの位置から求めるため、エントリを保留する種別 (N:1) には使えません。
+     */
+    extern void potr_internal_send_queue_discard_peer(potr_internal_send_queue *q, potr_peer_id peer_id, int result);
+
+    /**
+     *  @brief          エントリの登録の後に、未送信のデータの破棄がなかったかを判定します。
+     *  @param[in,out]  q     キュー。
+     *  @param[in]      epoch エントリの世代番号 (peer_drop_epoch)。
+     *  @return         破棄がなければ 1、破棄の対象のエントリなら 0 を返します。
+     */
+    extern int potr_internal_send_queue_is_current(potr_internal_send_queue *q, uint64_t epoch);
+
+    /**
+     *  @brief          キューの現在の破棄の世代を取得します。
+     *  @param[in,out]  q     キュー。
+     *  @return         破棄の世代。1 つのメッセージの断片には、最初の断片を登録する前に取得した同じ値を付けます。
+     */
+    extern uint64_t potr_internal_send_queue_drop_epoch(potr_internal_send_queue *q);
 
     /** @brief 異常で全待機を解除します。@param[in,out] q キュー。@param[in] error 原因コード。 */
     void potr_internal_send_queue_abort(potr_internal_send_queue *q, int error);

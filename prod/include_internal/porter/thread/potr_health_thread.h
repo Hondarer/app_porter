@@ -105,6 +105,18 @@ extern "C"
     extern void potr_internal_health_thread_wake(potr_context *ctx);
 
     /**
+     *  @brief          N:1 と GROUP で、1 つの相手へ PING を 1 回送信します。
+     *  @param[in,out]  ctx     セッション コンテキスト。
+     *  @param[in]      peer    宛先のピア。GROUP で、まだ認識していない端局へ送る場合は、メンバー ID、セッション、
+     *                          宛先だけを設定した一時的なピアを指定できます。
+     *  @pre            呼び出し元が peers_mutex を保持します。
+     *
+     *  宛先が分かっていて、開いていて、閉塞していないすべての経路へ送ります。\n
+     *  証明書方式の GROUP で、鍵を確立していない相手には送りません。
+     */
+    extern void potr_internal_peer_send_ping(potr_context *ctx, potr_internal_peer_context *peer);
+
+    /**
      *  @brief          TCP PING パケットを即時送信します。
      *  @param[in,out]  ctx      セッション コンテキスト。
      *  @param[in]      path_idx パス インデックス。

@@ -27,6 +27,7 @@
 #include <porter/porter_result.h>
 #include <porter/porter_const.h>
 
+#include <porter/potr_block.h>
 #include <porter/potr_context.h>
 #include <porter/potr_path_event.h>
 #include <porter/protocol/packet.h>
@@ -60,6 +61,8 @@ static void reset_connection_state(potr_context *ctx);
 static void reset_all_paths_disconnected(potr_context *ctx);
 static int start_connected_threads(potr_context *ctx, int path_idx, uint64_t generation);
 static void stop_connected_threads(potr_context *ctx, int path_idx, uint64_t generation);
+static void wait_path_unblocked(potr_context *ctx, int path_idx);
+static int wait_reconnect_after_block(potr_context *ctx, int path_idx);
 static void sender_connect_loop(potr_context *ctx, int path_idx);
 static void receiver_accept_loop(potr_context *ctx, int path_idx);
 static void connect_thread_func(void *arg);
@@ -216,6 +219,8 @@ static void set_tcp_path_ping_state(potr_context *ctx, int path_idx, potr_ping_s
 /*
  * 新しい TCP 接続世代の解除オブジェクトを生成し、寿命管理用ロックの下で世代・ソケット・watch・cancel を一組で公開する。
  * サービス終了開始後 (tcp_publish_stopped != 0) は公開を拒否して POTR_ERR_CANCELED を返す。
+ * 経路を閉塞している場合は公開を拒否して POTR_ERR_BLOCKED を返す。閉塞の処理は、記録を加えてから公開済みの接続を閉じるため、
+ * 同じロックの下で確かめれば、閉塞と同時に進んだ接続が残ることはない。
  * 失敗時は生成した cancel を破棄し、sock / watch の解放は呼び出し元が行う。
  */
 static int publish_tcp_conn(potr_context *ctx, int path_idx, cplat_socket sock, cplat_socket_watch *watch,
@@ -243,6 +248,13 @@ static int publish_tcp_conn(potr_context *ctx, int path_idx, cplat_socket sock, 
         cplat_local_lock_unlock(ctx->tcp_lifecycle_mutex[path_idx]);
         cplat_socket_wait_cancel_dispose(conn_cancel);
         return POTR_ERR_CANCELED;
+    }
+
+    if ((potr_internal_block_service_paths(ctx) & (1U << path_idx)) != 0U)
+    {
+        cplat_local_lock_unlock(ctx->tcp_lifecycle_mutex[path_idx]);
+        cplat_socket_wait_cancel_dispose(conn_cancel);
+        return POTR_ERR_BLOCKED;
     }
 
     ctx->tcp_next_generation[path_idx]++;
@@ -471,6 +483,58 @@ static void stop_connected_threads(potr_context *ctx, int path_idx, uint64_t gen
     potr_internal_tcp_conn_release(ctx, path_idx, generation);
 }
 
+/*
+ * 経路を閉塞している間、接続を始めずに待つ。閉塞の解除と停止のどちらかで戻る。
+ * 戻った後の接続の試みは、それまでの閉塞に対する 1 回の試みを兼ねるため、閉塞の印を消す。
+ */
+static void wait_path_unblocked(potr_context *ctx, int path_idx)
+{
+    const uint32_t path_bit = 1U << path_idx;
+
+    cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
+
+    while ((potr_internal_block_service_paths(ctx) & path_bit) != 0U &&
+           cplat_atomic_load_i32(&ctx->connect_thread_running[path_idx], CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
+    {
+        cplat_condvar_wait(ctx->tcp_state_cv, ctx->tcp_state_mutex, cplat_timespan_infinity());
+    }
+
+    potr_internal_block_take_pending(ctx, path_bit);
+    cplat_local_lock_unlock(ctx->tcp_state_mutex);
+}
+
+/*
+ * 再接続を行わずに接続ループを終えた経路で、閉塞と、その解除を待つ。
+ * 再接続を無効にしたサービスでも、閉塞を解除した後に 1 回接続を試みるためである。
+ * 接続を試みる場合は 1、スレッドを終える場合は 0 を返す。
+ */
+static int wait_reconnect_after_block(potr_context *ctx, int path_idx)
+{
+    const uint32_t path_bit = 1U << path_idx;
+    int is_running;
+
+    cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
+
+    for (;;)
+    {
+        is_running = cplat_atomic_load_i32(&ctx->connect_thread_running[path_idx], CPLAT_MEMORY_ORDER_ACQUIRE) != 0 &&
+                     cplat_atomic_load_i32(&ctx->fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE) == POTR_OK;
+
+        if (is_running == 0 ||
+            ((cplat_atomic_load_u32(&ctx->block.pending_paths, CPLAT_MEMORY_ORDER_ACQUIRE) & path_bit) != 0U &&
+             (potr_internal_block_service_paths(ctx) & path_bit) == 0U))
+        {
+            break;
+        }
+
+        cplat_condvar_wait(ctx->tcp_state_cv, ctx->tcp_state_mutex, cplat_timespan_infinity());
+    }
+
+    cplat_local_lock_unlock(ctx->tcp_state_mutex);
+
+    return is_running;
+}
+
 /* SENDER 用接続ループ (path ごと) */
 static void sender_connect_loop(potr_context *ctx, int path_idx)
 {
@@ -481,6 +545,14 @@ static void sender_connect_loop(potr_context *ctx, int path_idx)
         cplat_socket_watch *watch = NULL;
         uint64_t generation = 0U;
         int active_count;
+        int publish_result;
+
+        wait_path_unblocked(ctx, path_idx);
+
+        if (cplat_atomic_load_i32(&ctx->connect_thread_running[path_idx], CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
+        {
+            break;
+        }
 
         /*
          * 通知キューの容量超過で切断した後は、占有量が解除のしきい値を下回るまで再接続しない。
@@ -560,10 +632,17 @@ static void sender_connect_loop(potr_context *ctx, int path_idx)
             return;
         }
 
-        if (publish_tcp_conn(ctx, path_idx, sock, watch, &generation) != POTR_OK)
+        publish_result = publish_tcp_conn(ctx, path_idx, sock, watch, &generation);
+        if (publish_result != POTR_OK)
         {
             cplat_local_lock_unlock(ctx->tcp_recv_mutex);
             close_unpublished_tcp_conn(sock, watch);
+
+            if (publish_result == POTR_ERR_BLOCKED)
+            {
+                continue;
+            }
+
             break;
         }
 
@@ -704,6 +783,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
         unsigned char ready = 0U;
         int wait_rc;
         int accept_rc;
+        int publish_result;
 
         if (ctx->tcp_listen_watch[path_idx] == NULL || ctx->tcp_listen_sock[path_idx] == CPLAT_INVALID_SOCKET)
         {
@@ -796,6 +876,15 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
                 close_unpublished_tcp_conn(conn, watch);
                 continue;
             }
+        }
+
+        if ((potr_internal_block_service_paths(ctx) & (1U << path_idx)) != 0U)
+        {
+            POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
+                       "connect_thread[service_id=%" PRId64 " path=%d]: rejected connection from %s:%u (blocked)",
+                       ctx->service.service_id, path_idx, peer_addr_str, (unsigned)cplat_ntoh16(peer_addr.port));
+            close_unpublished_tcp_conn(conn, watch);
+            continue;
         }
 
         /*
@@ -1030,13 +1119,27 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
 
             /* TCP_SESSION_SAME の場合は reset 不要 (セッション継続)。 */
 
-            if (publish_tcp_conn(ctx, path_idx, conn, watch, &generation) != POTR_OK)
+            publish_result = publish_tcp_conn(ctx, path_idx, conn, watch, &generation);
+            if (publish_result != POTR_OK)
             {
+                int publish_discard = (int)POTR_TRACE_DISCARD_RESOURCE;
+
+                if (publish_result == POTR_ERR_BLOCKED)
+                {
+                    publish_discard = (int)POTR_TRACE_DISCARD_BLOCKED;
+                }
+
                 potr_internal_trace_point_recv(ctx, path_idx, ctx->tcp_first_pkt_buf[path_idx], pkt_len, &pkt, NULL,
-                                               (int)POTR_TRACE_DISCARD_RESOURCE);
+                                               publish_discard);
                 cplat_local_lock_unlock(ctx->tcp_recv_mutex);
                 cplat_local_lock_unlock(ctx->session_establish_mutex);
                 close_unpublished_tcp_conn(conn, watch);
+
+                if (publish_result == POTR_ERR_BLOCKED)
+                {
+                    continue;
+                }
+
                 break;
             }
 
@@ -1146,7 +1249,10 @@ static void connect_thread_func(void *arg)
 
     if (ctx->role == POTR_ROLE_SENDER)
     {
-        sender_connect_loop(ctx, path_idx);
+        do
+        {
+            sender_connect_loop(ctx, path_idx);
+        } while (wait_reconnect_after_block(ctx, path_idx) != 0);
     }
     else
     {

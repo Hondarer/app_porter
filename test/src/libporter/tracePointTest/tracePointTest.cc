@@ -203,13 +203,14 @@ TEST_F(TracePointTest, Send_MarksRetransmitOnlyForData)
     uint8_t data_wire[sizeof(wire)];
     size_t data_wire_size;
     potr_packet data_plain;
+    uint8_t nack_payload[POTR_NACK_PAYLOAD_SIZE];
     seal_data(3U, false); // [状態] - 通番 3 の DATA を封緘する。
     memcpy(data_wire, wire, wire_size);
     data_wire_size = wire_size;
     data_plain = plain;
     // [状態] - 通番 3 を要求する NACK を組み立てる。
     // [状態確認] - potr_internal_packet_build_nack() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_build_nack(&plain, &shdr, 3U));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_build_nack(&plain, &shdr, 3U, nack_payload, 0U, 0U));
     seal(false); // [状態] - NACK を封緘する。
 
     // Pre-Assert

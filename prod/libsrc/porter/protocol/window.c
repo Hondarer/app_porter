@@ -310,6 +310,25 @@ void potr_internal_window_send_clear_all_resends(potr_internal_window *win)
     }
 }
 
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_window_send_discard(potr_internal_window *win)
+{
+    if (win == NULL)
+    {
+        return;
+    }
+
+    if (win->valid != NULL)
+    {
+        memset(win->valid, 0, win->window_size);
+    }
+
+    memset(win->resend_bits, 0, sizeof(win->resend_bits));
+    win->base_seq = win->next_seq;
+    win->base_index = 0U;
+}
+
 /* ---------- 受信側 ---------- */
 
 /* Doxygen コメントは、宣言に記載 */

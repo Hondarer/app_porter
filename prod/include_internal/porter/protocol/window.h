@@ -98,6 +98,14 @@ extern "C"
     extern int potr_internal_window_send_push(potr_internal_window *win, const potr_packet *packet);
 
     /**
+     *  @brief          送信ウィンドウの控えと再送の印をすべて捨てます。
+     *  @param[in,out]  win     送信ウィンドウ構造体へのポインター。NULL の場合は何もしません。
+     *
+     *  次に割り当てる通番は変えません。捨てたエントリへの NACK は REJECT で応答します。
+     */
+    extern void potr_internal_window_send_discard(potr_internal_window *win);
+
+    /**
      *  @brief          送信ウィンドウが満杯かどうかを返します。
      *  @param[in]      win     送信ウィンドウ構造体へのポインター。
      *  @return         満杯の場合は 1、空きがある場合は 0 を返します。

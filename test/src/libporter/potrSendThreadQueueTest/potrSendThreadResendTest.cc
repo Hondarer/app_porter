@@ -79,6 +79,81 @@ TEST_F(potrSendThreadResendTest, resends_from_oldest_before_new_data)
     EXPECT_EQ(0, ctx_.send_queue.resend_active); // [確認_正常系] - ctx_.send_queue.resend_active が 0 であること。
 }
 
+namespace
+{
+
+/** 再送の記録を確かめる、通信種別と経路の数です。 */
+struct ResendRecordParam
+{
+    const char *name;
+    potr_type type;
+    int n_paths;
+};
+
+void PrintTo(const ResendRecordParam &, std::ostream *);
+void PrintTo(const ResendRecordParam &p, std::ostream *os)
+{
+    *os << "name: " << p.name << ", type: " << static_cast<int>(p.type) << ", n_paths: " << p.n_paths;
+}
+
+} // namespace
+
+class potrSendThreadResendRecordTest : public potrSendThreadResendTest, public WithParamInterface<ResendRecordParam>
+{
+};
+
+// 再送するたびに、最後の経路で使った送出番号と、送った経路の数を、失われた再送を見分けるために残すことの確認
+// potr-req: id=POTR-DELIVERY-QUAL-003; uuid=d061a42f-9ba1-4c5a-95eb-476f5117f0a6
+TEST_P(potrSendThreadResendRecordTest, records_last_counter_and_path_count)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp 回数=PARAM]
+    // [サブ手順参照 名前=potrSendThreadQueueFixture.runSendThread 回数=PARAM]
+    const ResendRecordParam &param = GetParam();
+    const size_t n_paths = static_cast<size_t>(param.n_paths);
+    use_type(param.type);
+    use_paths(param.n_paths); // [状態] - 通信種別を param.type、経路の数を param.n_paths とする。
+    potr_internal_peer_context *peer = nullptr;
+    const potr_internal_nack_dedup_entry *records = ctx_.nack_dedup_buf;
+    if (ctx_.is_multi_peer != 0)
+    {
+        peer = &peers_[1];
+        records = peers_[1].nack_dedup_buf;
+    }
+    hold_sent(2U, peer);
+    request_resend(0U, peer); // [状態] - 送り終えた通番 0、1 の DATA の再送を渡す。
+    request_resend(1U, peer);
+
+    // Pre-Assert
+
+    // Act
+    runSendThread(); // [手順] - 送信スレッドを、送るものがなくなるまで動かす。
+
+    // Assert
+    ASSERT_EQ(2U * n_paths, sent_.size()); // [確認_正常系] - 2 件の再送を、すべての経路へ送ること。
+    for (size_t i = 0U; i < 2U; i++)
+    {
+        SCOPED_TRACE(i);
+        // [確認_正常系] - 記録した通番が、再送した通番と一致すること。
+        EXPECT_EQ(static_cast<uint32_t>(i), records[i].ack_num);
+        // [確認_正常系] - 記録した送出番号が、最後の経路へ送ったパケットの番号と一致すること。
+        EXPECT_EQ(sent_[(i + 1U) * n_paths - 1U].counter, records[i].sent.counter.lo);
+        EXPECT_EQ(0U, records[i].sent.counter.hi); // [確認_正常系] - 記録した送出番号の上位が 0 であること。
+        // [確認_正常系] - 記録した経路の数が、param.n_paths と一致すること。
+        EXPECT_EQ(static_cast<uint32_t>(param.n_paths), records[i].sent.path_count);
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(Paths, potrSendThreadResendRecordTest,
+                         Values(ResendRecordParam{"unicast_1_path", POTR_TYPE_UNICAST, 1},
+                                ResendRecordParam{"unicast_2_paths", POTR_TYPE_UNICAST, 2},
+                                ResendRecordParam{"multicast_2_paths", POTR_TYPE_MULTICAST, 2},
+                                ResendRecordParam{"broadcast_2_paths", POTR_TYPE_BROADCAST, 2},
+                                ResendRecordParam{"bidir_2_paths", POTR_TYPE_UNICAST_BIDIR, 2},
+                                ResendRecordParam{"n1_2_paths", POTR_TYPE_UNICAST_BIDIR_N1, 2}),
+                         [](const TestParamInfo<ResendRecordParam> &param_info)
+                         { return std::string(param_info.param.name); });
+
 // 送信スレッドが何を待っていても、渡された再送をすぐに送り、待っている新しい DATA は送らないことの確認
 // potr-req: id=POTR-DELIVERY-FUNC-003; uuid=a7112d86-f721-45e9-aa27-adf0b87b6e7a
 // potr-req: id=POTR-DELIVERY-FUNC-013; uuid=4a3efcd2-189f-4b57-aae2-82304f5ba845

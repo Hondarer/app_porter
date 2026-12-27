@@ -16,6 +16,7 @@
 #include <porter/potr_handle.h>
 #include <porter/protocol/packet.h>
 #include <porter/protocol/packet_seal.h>
+#include <porter/security/group_key.h>
 #include <cplat/crt/string.h>
 #include <cplat/runtime/memory_lock.h>
 #include <array>
@@ -52,14 +53,14 @@ TEST(certificateGroupTest, isolates_receiver_authentication_failure)
     potr_context *rejected_context = nullptr;
     delivered.store(0U);
     // [状態確認] - 正規の受信者を開始する。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, receive_data,
-                                         &receiving.value, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr,
+                                         0U, receive_data, &receiving.value, nullptr));
     // [状態確認] - 別の返送用ポートから信頼しない証明書で認証する受信者を開始する。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &untrusted.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, receive_data,
-                                         &rejecting.value, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &untrusted.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr,
+                                         0U, receive_data, &rejecting.value, nullptr));
     // [状態確認] - 両受信者が認証を開始する送信者を開く。
-    ASSERT_EQ(POTR_OK,
-              potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, &sending.value, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
+                                         nullptr, &sending.value, nullptr));
 
     // Pre-Assert
     // Act
@@ -69,7 +70,7 @@ TEST(certificateGroupTest, isolates_receiver_authentication_failure)
     ASSERT_EQ(POTR_OK, potr_internal_handle_acquire(rejecting.value, &rejected_context));
     (void)cplat_local_lock_lock(rejected_context->certificate_mutex, cplat_timespan_infinity());
     int rejected_established = rejected_context->certificate.established;
-    int rejected_group_key = rejected_context->group_key_known;
+    int rejected_group_key = rejected_context->group_keys.current.number;
     cplat_local_lock_unlock(rejected_context->certificate_mutex);
     potr_internal_handle_release(rejected_context);
 
@@ -100,19 +101,17 @@ TEST(certificateGroupTest, retries_handshake_until_group_key_is_available)
     potr_context *context = nullptr;
     delivered.store(0U);
     // [状態確認] - 受信者を開始する。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, receive_data,
-                                         &receiving.value, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr,
+                                         0U, receive_data, &receiving.value, nullptr));
     // [状態確認] - 送信者を開始する。
-    ASSERT_EQ(POTR_OK,
-              potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, &sending.value, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
+                                         nullptr, &sending.value, nullptr));
     // [状態確認] - グループ鍵を取得して DATA を受信する。
     ASSERT_TRUE(send_until_delivered(sending.value, 1U, std::chrono::seconds(10)));
     // [状態確認] - 受信者のグループ鍵を参照する。
     ASSERT_EQ(POTR_OK, potr_internal_handle_acquire(receiving.value, &context));
     (void)cplat_local_lock_lock(context->certificate_mutex, cplat_timespan_infinity());
-    context->group_key_known = 0;
-    cplat_secure_zero(context->group_key,
-                      sizeof(context->group_key)); // [状態] - KEY が届かずグループ鍵を持たない状態にする。
+    potr_internal_group_keys_clear(&context->group_keys); // [状態] - KEY が届かずグループ鍵を持たない状態にする。
     cplat_local_lock_unlock(context->certificate_mutex);
     potr_internal_handle_release(context);
     unsigned target = delivered.load() + 1U;

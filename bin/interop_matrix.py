@@ -98,6 +98,10 @@ DEFAULT_WAIT_MARGIN_SECONDS = 60
 # 送信側の接続の確立前に burst が拒否された (POTR_ERR_DISCONNECTED = -20) 場合の、送り直しの上限。
 BURST_START_ATTEMPTS = 15
 NOT_CONNECTED_CODE = "-20"
+
+# 出力を待つ処理で、どちらのプロセスの行も届いていない場合に、次に調べるまで待つ時間 [秒]。
+WAIT_INTERVAL_SECONDS = 0.05
+
 # porter-test の表示と porter のトレースの文言。
 RECEIVER_DISCONNECTED = "切断検知"
 SUPPRESSION_MARKERS = ("flow control suppressed DATA", "requested suppression")
@@ -493,17 +497,25 @@ def read_lines(process: subprocess.Popen, line_queue: queue.Queue) -> None:
 
 
 def wait_until(queues, logs, check, seconds) -> bool:
-    """条件が成立するまで、各キューの行をログへ移しながら待つ。"""
-    end = time.time() + seconds
-    while time.time() < end:
+    """条件が成立するまで、各キューの行をログへ移しながら待つ。
+
+    たまった行をすべて移してから、条件を 1 回だけ調べる。どのキューにも行がない場合だけ、短く待つ。
+    """
+    end = time.monotonic() + seconds
+    while True:
+        received = False
         for side, line_queue in queues.items():
-            try:
-                logs[side].append(line_queue.get(timeout=0.08))
-            except queue.Empty:
-                pass
+            # 調べた時点の行数だけを移す。出力が続いても、条件と時間切れを調べられるようにする。
+            for _ in range(line_queue.qsize()):
+                logs[side].append(line_queue.get_nowait())
+                received = True
         if check():
             return True
-    return False
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            return False
+        if not received:
+            time.sleep(min(WAIT_INTERVAL_SECONDS, remaining))
 
 
 def has(lines, *words) -> bool:

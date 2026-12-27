@@ -24,6 +24,7 @@
 #include <porter/porter_const.h>
 #include <porter/porter_spec.h>
 
+#include <porter/potr_block.h>
 #include <porter/potr_context.h>
 #include <porter/potr_handle.h>
 #include <porter/potr_path_event.h>
@@ -69,6 +70,7 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
                           uint16_t base_flags, potr_send_results *results);
 static int send_to_group_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size,
                               uint16_t base_flags);
+static int is_released_station_blocked(potr_context *ctx, potr_peer_id peer_id);
 
 /* Doxygen コメントは、宣言に記載 */
 
@@ -81,6 +83,7 @@ int potr_service_send(potr_context *handle, potr_peer_id peer_id, const void *da
     if (results != NULL)
     {
         results->total = 0U;
+
         if (results->capacity > 0U && results->items == NULL)
         {
             return POTR_ERR_INVALID_ARGUMENT;
@@ -609,6 +612,12 @@ static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *dat
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
+    /* GROUP では、相手の指定を確かめてから、宛先を決める処理の中で確かめる。 */
+    if (!ctx->is_multi_peer && potr_internal_block_is_service_blocked(ctx))
+    {
+        return POTR_ERR_BLOCKED;
+    }
+
     if (ctx->service.auth == POTR_AUTH_CERT && !ctx->is_multi_peer)
     {
         potr_packet packet = {0};
@@ -616,7 +625,7 @@ static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *dat
         int ready;
 
         packet.flags = cplat_hton16(POTR_FLAG_DATA);
-        ready = potr_internal_certificate_key(ctx, &ctx->tx_session, &packet, 1, key);
+        ready = potr_internal_certificate_key(ctx, &ctx->tx_session, &packet, 1, key, NULL);
         cplat_secure_zero(key, sizeof(key));
 
         if (ready != POTR_OK)
@@ -746,7 +755,13 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
             int first_err = POTR_OK;
             int succeeded = 0;
             int failed = 0;
+            int has_blocked = 0;
             int result = POTR_OK;
+
+            if (potr_internal_block_is_service_blocked(ctx))
+            {
+                return POTR_ERR_BLOCKED;
+            }
 
             ids = (potr_peer_id *)cplat_malloc((size_t)ctx->max_peers * sizeof(potr_peer_id));
             if (ids == NULL)
@@ -775,6 +790,12 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
                         continue;
                     }
 
+                    if (potr_internal_block_is_peer_blocked(ctx, p))
+                    {
+                        has_blocked = 1;
+                        continue;
+                    }
+
                     ids[n_ids++] = p->peer_id;
                 }
             }
@@ -800,6 +821,12 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
             if (n_ids == 0)
             {
                 cplat_free(ids);
+
+                if (has_blocked != 0)
+                {
+                    return POTR_ERR_BLOCKED;
+                }
+
                 POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
                            "potr_service_send: service_id=%" PRId64 " PEER_ALL not connected", ctx->service.service_id);
                 return POTR_ERR_DISCONNECTED;
@@ -809,6 +836,7 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
             if (((unsigned)flags & POTR_SEND_BLOCKING) == 0U)
             {
                 result = send_to_peers_nonblocking(ctx, ids, n_ids, ptr, size, base_flags);
+
                 for (i = 0; i < n_ids; i++)
                 {
                     record_send_result(results, (size_t)i, ids[i], result);
@@ -840,6 +868,7 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
                 else
                 {
                     failed++;
+
                     if (first_err == POTR_OK)
                     {
                         first_err = send_result;
@@ -922,7 +951,7 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
 /*
  * GROUP の 1 人の相手へメッセージを送信し、最後の断片の送出の完了まで待つ。
  * 登録した時点の破棄の世代を断片に付ける。送出までに相手の未送信の DATA を捨てた場合は、送信スレッドが
- * 世代の違いで破棄し、POTR_ERR_DISCONNECTED を記録する。
+ * 世代の違いで破棄し、POTR_ERR_DISCONNECTED (閉塞による場合は POTR_ERR_BLOCKED) を記録する。
  */
 static int send_to_group_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size,
                               uint16_t base_flags)
@@ -938,6 +967,14 @@ static int send_to_group_peer(potr_context *ctx, potr_peer_id peer_id, const uin
 
     {
         potr_internal_peer_context *peer = potr_internal_peer_find_by_id(ctx, peer_id);
+        if (potr_internal_block_is_service_blocked(ctx) ||
+            (peer != NULL && potr_internal_block_is_peer_blocked(ctx, peer)) ||
+            (peer == NULL && is_released_station_blocked(ctx, peer_id) != 0))
+        {
+            cplat_local_lock_unlock(ctx->peers_mutex);
+            return POTR_ERR_BLOCKED;
+        }
+
         if (peer == NULL)
         {
             cplat_local_lock_unlock(ctx->peers_mutex);
@@ -1003,4 +1040,34 @@ static int send_to_group_peer(potr_context *ctx, potr_peer_id peer_id, const uin
     potr_internal_send_queue_waiter_wait(&ctx->send_queue, &waiter);
 
     return finish_blocking_send(ctx, &waiter);
+}
+
+/*
+ * 閉塞で解放した範囲の端局が、いまも閉塞されているかを返す。閉塞で解放した端局でなければ 0 を返す。
+ * 呼び出し元は peers_mutex を保持する。
+ */
+static int is_released_station_blocked(potr_context *ctx, potr_peer_id peer_id)
+{
+    const potr_internal_released_session_entry *released = potr_internal_group_find_blocked_release(ctx, peer_id);
+    int is_blocked = 0;
+    int i;
+
+    for (i = 0; released != NULL && i < ctx->n_path; i++)
+    {
+        const cplat_ipv4_endpoint *endpoint = &released->blocked_addr[i];
+
+        if (endpoint_is_unset(endpoint))
+        {
+            continue;
+        }
+
+        if ((potr_internal_block_station_paths(ctx, released->member_id, endpoint->address) & (1U << i)) == 0U)
+        {
+            return 0;
+        }
+
+        is_blocked = 1;
+    }
+
+    return is_blocked;
 }

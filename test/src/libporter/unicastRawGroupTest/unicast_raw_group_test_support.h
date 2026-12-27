@@ -164,6 +164,7 @@ inline potr_global_config makeGlobal(int64_t health_interval_ms = 120, int64_t h
     g.flow_control_request_interval = makeMs(200);
     g.flow_control_request_lifetime = makeMs(1000);
     g.flow_control_grace = makeMs(200);
+    g.group_key_renew_interval = makeMs(3600000);
     return g;
 }
 
@@ -186,6 +187,7 @@ inline potr_service_def makeBaseGroupService(uint16_t port, const potr_member_de
     s.flow_control_request_interval = makeInherit();
     s.flow_control_request_lifetime = makeInherit();
     s.flow_control_grace = makeInherit();
+    s.group_key_renew_interval = makeInherit();
     s.udp_receive_buffer_size = POTR_FLOW_CONTROL_DISABLED;
     return s;
 }
@@ -478,7 +480,7 @@ inline void derivePskKey(const uint8_t psk[POTR_CRYPTO_KEY_SIZE], int64_t servic
 {
     // 78-byte PSK HKDF info
     uint8_t info[78];
-    static const char kLabel[] = "porter-psk-session-v6";
+    static const char kLabel[] = "porter-psk-session-v7";
     std::memcpy(info, kLabel, 21U);
     writeBe32(info + 21, POTR_PROTOCOL_VERSION);
     writeBe64(info + 25, static_cast<uint64_t>(service_id));

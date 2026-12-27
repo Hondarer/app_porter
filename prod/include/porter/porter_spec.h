@@ -49,6 +49,9 @@ extern "C"
      *  @param[in]      bind_addrs  経路ごとの bind する自局 IPv4 アドレスの配列。自動で決める場合は NULL を指定します。
      *                              片方向種別では NULL のみを受け付けます。
      *  @param[in]      bind_addr_count bind_addrs の要素数。bind_addrs が NULL の場合は 0 を指定します。
+     *  @param[in]      blocks      開いた時点で閉塞する対象の一覧。閉塞しない場合は NULL を指定します。
+     *                              一覧と文字列は、本関数が戻った後に解放できます。
+     *  @param[in]      block_count blocks の要素数。blocks が NULL の場合は 0 を指定します。
      *  @param[in]      callback    イベント発生時に呼び出されるコールバック関数 (potr_recv_fn)。
      *                              POTR_ROLE_RECEIVER と POTR_ROLE_MEMBER の場合は必須。データ受信・接続検知・切断検知を受け取る。
      *                              POTR_ROLE_SENDER の場合は NULL を指定します。NULL 以外を指定すると POTR_ERR_INVALID_ARGUMENT を返します。\n
@@ -62,15 +65,18 @@ extern "C"
      *                              文字列は内部で複製するため、呼び出しの後に解放できます。
      *  @retval         POTR_OK                    サービスを開きました。
      *  @retval         POTR_ERR_INVALID_ARGUMENT  引数 (NULL、未定義の役割、役割とコールバックの組み合わせ、
-     *                                             または空文字列か長すぎる trace_config_path) が不正です。
+     *                                             空文字列か長すぎる trace_config_path、または blocks の内容) が不正です。
      *  @retval         POTR_ERR_INVALID_CONFIG    設定構造体の値、または証明書と鍵の形式・組み合わせが不正です。誤りは ERROR のトレースへ出力します。
-     *  @retval         POTR_ERR_UNSUPPORTED       通信種別が未対応です。
+     *  @retval         POTR_ERR_UNSUPPORTED       通信種別が未対応か、種別が対応していない単位の閉塞を指定しました。
+     *  @retval         POTR_ERR_NOT_FOUND         名簿にないメンバー ID か自局の閉塞を指定しました。
      *  @retval         POTR_ERR_OUT_OF_MEMORY     内部バッファーを確保できません。
      *  @retval         POTR_ERR_IO                アドレス解決、ソケット操作、または認証ファイルの読み取りに失敗しました。
      *  @retval         POTR_ERR_UNKNOWN           スレッド生成などの分類不能な内部処理に失敗しました。
      *
      *  設定構造体からサービス定義を取得し、UDP ソケットを初期化します。\n
      *  role と callback の組み合わせが不正な場合は POTR_ERR_INVALID_ARGUMENT を返します。\n
+     *  @p blocks の閉塞は、最初のパケットを送受信する前に効きます。指定できる単位は potr_service_block() と同じです。\n
+     *  同じ単位の重複は 1 件にまとめます。\n
      *  @p trace_config_path を指定すると、専用ファイルを読み、以後 1 秒ごとに変更を確かめて、通信記録の設定に従います。
      *  専用ファイルがない場合と、解析できない場合も、サービスを開きます (記録を始めず、解析できない理由をトレースへ出力します)。\n
      *  role と設定の IP アドレスが不整合で bind に失敗した場合は POTR_ERR_IO を返します。\n
@@ -131,6 +137,8 @@ extern "C"
             (potr_time_setting){.value = {1, 0}, .control = POTR_TIME_CONTROL_VALUE};
         global.flow_control_grace =
             (potr_time_setting){.value = {0, 200000000}, .control = POTR_TIME_CONTROL_VALUE};
+        global.group_key_renew_interval =
+            (potr_time_setting){.value = {3600, 0}, .control = POTR_TIME_CONTROL_VALUE};
         global.max_message_size   = 65535;
         global.send_queue_depth   = 64;
 
@@ -146,12 +154,13 @@ extern "C"
         service.flow_control_request_interval = (potr_time_setting){.control = POTR_TIME_CONTROL_INHERIT};
         service.flow_control_request_lifetime = (potr_time_setting){.control = POTR_TIME_CONTROL_INHERIT};
         service.flow_control_grace = (potr_time_setting){.control = POTR_TIME_CONTROL_INHERIT};
+        service.group_key_renew_interval = (potr_time_setting){.control = POTR_TIME_CONTROL_INHERIT};
         cplat_strcpy(service.src_addr[0], sizeof(service.src_addr[0]), "127.0.0.1");
         cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
 
         potr_context * handle;
         if (potr_service_open(&global, &service,
-                            POTR_ROLE_RECEIVER, 0, NULL, 0, on_recv, &handle, NULL) == POTR_OK) {
+                            POTR_ROLE_RECEIVER, 0, NULL, 0, NULL, 0, on_recv, &handle, NULL) == POTR_OK) {
             // 受信待機中 (受信スレッドが動作)
             potr_service_close(handle);
         }
@@ -180,6 +189,8 @@ extern "C"
             (potr_time_setting){.value = {1, 0}, .control = POTR_TIME_CONTROL_VALUE};
         global.flow_control_grace =
             (potr_time_setting){.value = {0, 200000000}, .control = POTR_TIME_CONTROL_VALUE};
+        global.group_key_renew_interval =
+            (potr_time_setting){.value = {3600, 0}, .control = POTR_TIME_CONTROL_VALUE};
         global.max_message_size   = 65535;
         global.send_queue_depth   = 64;
 
@@ -195,12 +206,13 @@ extern "C"
         service.flow_control_request_interval = (potr_time_setting){.control = POTR_TIME_CONTROL_INHERIT};
         service.flow_control_request_lifetime = (potr_time_setting){.control = POTR_TIME_CONTROL_INHERIT};
         service.flow_control_grace = (potr_time_setting){.control = POTR_TIME_CONTROL_INHERIT};
+        service.group_key_renew_interval = (potr_time_setting){.control = POTR_TIME_CONTROL_INHERIT};
         cplat_strcpy(service.src_addr[0], sizeof(service.src_addr[0]), "127.0.0.1");
         cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
 
         potr_context * handle;
         if (potr_service_open(&global, &service,
-                            POTR_ROLE_SENDER, 0, NULL, 0, NULL, &handle, NULL) == POTR_OK) {
+                            POTR_ROLE_SENDER, 0, NULL, 0, NULL, 0, NULL, &handle, NULL) == POTR_OK) {
             potr_service_send(handle, POTR_PEER_NA, "hello", 5, 0, NULL);
             potr_service_close(handle);
         }
@@ -210,9 +222,9 @@ extern "C"
      *  本関数はスレッド セーフです。
      */
     POTR_EXPORT extern int POTR_API potr_service_open(const potr_global_config *global, const potr_service_def *service,
-                                                      potr_role role, uint32_t member_id,
-                                                      const char *const *bind_addrs, size_t bind_addr_count,
-                                                      potr_recv_fn callback, potr_context **handle,
+                                                      potr_role role, uint32_t member_id, const char *const *bind_addrs,
+                                                      size_t bind_addr_count, const potr_block_entry *blocks,
+                                                      size_t block_count, potr_recv_fn callback, potr_context **handle,
                                                       const char *trace_config_path);
 
     /**
@@ -225,6 +237,9 @@ extern "C"
      *  @param[in]      bind_addrs  経路ごとの bind する自局 IPv4 アドレスの配列。自動で決める場合は NULL を指定します。
      *                              片方向種別では NULL のみを受け付けます。
      *  @param[in]      bind_addr_count bind_addrs の要素数。bind_addrs が NULL の場合は 0 を指定します。
+     *  @param[in]      blocks      開いた時点で閉塞する対象の一覧。閉塞しない場合は NULL を指定します。
+     *                              一覧と文字列は、本関数が戻った後に解放できます。
+     *  @param[in]      block_count blocks の要素数。blocks が NULL の場合は 0 を指定します。
      *  @param[in]      callback    イベント発生時に呼び出されるコールバック関数 (potr_recv_fn)。
      *                              POTR_ROLE_RECEIVER と POTR_ROLE_MEMBER の場合は必須。データ受信・接続検知・切断検知を受け取る。
      *                              POTR_ROLE_SENDER の場合は NULL を指定します。NULL 以外を指定すると POTR_ERR_INVALID_ARGUMENT を返します。\n
@@ -233,10 +248,10 @@ extern "C"
      *                              callback が NULL の場合は失敗を返します。
      *  @param[out]     handle      成功時にセッション ハンドルを格納するポインター。NULL を渡してはなりません。
      *  @retval         POTR_OK                    サービスを開きました。
-     *  @retval         POTR_ERR_INVALID_ARGUMENT  引数 (NULL、未定義の役割、または役割とコールバックの組み合わせ) が不正です。
+     *  @retval         POTR_ERR_INVALID_ARGUMENT  引数 (NULL、未定義の役割、役割とコールバックの組み合わせ、または blocks の内容) が不正です。
      *  @retval         POTR_ERR_INVALID_CONFIG    設定ファイルの内容、または証明書と鍵の形式・組み合わせが不正です。誤りは ERROR のトレースへ出力します。
-     *  @retval         POTR_ERR_UNSUPPORTED       通信種別が未対応です。
-     *  @retval         POTR_ERR_NOT_FOUND         指定したサービス ID がありません。
+     *  @retval         POTR_ERR_UNSUPPORTED       通信種別が未対応か、種別が対応していない単位の閉塞を指定しました。
+     *  @retval         POTR_ERR_NOT_FOUND         指定したサービス ID がないか、名簿にないメンバー ID か自局の閉塞を指定しました。
      *  @retval         POTR_ERR_OUT_OF_MEMORY     メモリまたは内部バッファーを確保できません。
      *  @retval         POTR_ERR_IO                設定ファイル、認証ファイル、アドレス解決、またはソケット操作に失敗しました。
      *  @retval         POTR_ERR_UNKNOWN           スレッド生成などの分類不能な内部処理に失敗しました。
@@ -245,6 +260,8 @@ extern "C"
      *  通信記録の専用ファイルは、potr_trace_config_path_derive() と同じ規則で @p config_path から導きます。
      *  導いたパスが OS の扱える長さを超える場合は、サービスを開き、通信記録を利用せず、理由をトレースへ 1 回出力します。\n
      *  role と callback の組み合わせが不正な場合は POTR_ERR_INVALID_ARGUMENT を返します。\n
+     *  @p blocks の閉塞は、最初のパケットを送受信する前に効きます。指定できる単位は potr_service_block() と同じです。\n
+     *  同じ単位の重複は 1 件にまとめます。\n
      *  role と設定ファイルの IP アドレスが不整合で bind に失敗した場合は POTR_ERR_IO を返します。\n
      *  通信種別・役割に応じて以下のソケット設定を行います。
      *
@@ -281,7 +298,7 @@ extern "C"
 
         potr_context * handle;
         if (potr_service_open_from_config("porter-services.jsonc", 1001,
-                                      POTR_ROLE_RECEIVER, 0, NULL, 0, on_recv, &handle) == POTR_OK) {
+                                      POTR_ROLE_RECEIVER, 0, NULL, 0, NULL, 0, on_recv, &handle) == POTR_OK) {
             // 受信待機中 (受信スレッドが動作)
             potr_service_close(handle);
         }
@@ -291,7 +308,7 @@ extern "C"
         @code{.c}
         potr_context * handle;
         if (potr_service_open_from_config("porter-services.jsonc", 1001,
-                                      POTR_ROLE_SENDER, 0, NULL, 0, NULL, &handle) == POTR_OK) {
+                                      POTR_ROLE_SENDER, 0, NULL, 0, NULL, 0, NULL, &handle) == POTR_OK) {
             potr_service_send(handle, POTR_PEER_NA, "hello", 5, 0, NULL);
             potr_service_close(handle);
         }
@@ -303,6 +320,7 @@ extern "C"
     POTR_EXPORT extern int POTR_API potr_service_open_from_config(const char *config_path, int64_t service_id,
                                                                   potr_role role, uint32_t member_id,
                                                                   const char *const *bind_addrs, size_t bind_addr_count,
+                                                                  const potr_block_entry *blocks, size_t block_count,
                                                                   potr_recv_fn callback, potr_context **handle);
 
     /**
@@ -344,6 +362,9 @@ extern "C"
      *                                          ブロッキング送信では、登録の後に、TCP のどの path にも書き込めなかった場合、
      *                                          N:1 モードと GROUP で宛先のピアへ送れる経路がない場合、送出の前に宛先のピアを
      *                                          切断した場合も返します。
+     *  @retval         POTR_ERR_BLOCKED        送信先の相手またはサービスを閉塞しています。全員送信では、サービスを閉塞しているか、
+     *                                          閉塞した相手を除くと対象が 0 人になる場合に返します。
+     *                                          ブロッキング送信では、待機中に閉塞した場合も返します。
      *  @retval         POTR_ERR_PARTIAL        GROUP の全員送信、または N:1 モードの POTR_SEND_BLOCKING を指定した全員送信で、
      *                                          一部の相手への送信に失敗しました (results に相手ごとの結果を格納)。
      *  @retval         POTR_ERR_NOT_FOUND       N:1 モードまたは GROUP で指定したピアが存在しません (解放済みの範囲の端局を含みます)。
@@ -353,7 +374,8 @@ extern "C"
      *  @retval         POTR_ERR_OUT_OF_MEMORY   全ピア送信用、圧縮用、または抑制中のピア宛ての保留用の一時領域を
      *                                           確保できないか、通知領域を確保できずにサービスを継続できません。
      *  @retval         POTR_ERR_CANCELED        終了処理によって送信を中止しました。
-     *  @retval         POTR_ERR_IO              時刻の取得の失敗などで、サービスを継続できません。
+     *  @retval         POTR_ERR_IO              再送をしない UDP で、送出がすべての経路で OS に拒まれました。
+     *                                           または、時刻の取得の失敗などで、サービスを継続できません。
      *  @retval         POTR_ERR_UNKNOWN         圧縮などの分類不能な内部処理に失敗したか、分類不能な原因で
      *                                           サービスを継続できません。
      *  @note           サービスを継続できない場合は、以後の呼び出しでも、その原因のコードを返し続けます。
@@ -398,7 +420,20 @@ extern "C"
      *  登録した後に自身のメッセージを送出できなかった場合は、その理由の結果コードを返します。
      *  複数のフラグメントに分かれるメッセージでは、最初に送出できなかったフラグメントの理由です。\n
      *  並行する他のメッセージの成否は、戻り値に影響しません。\n
-     *  UDP の sendto そのものの失敗は、送出後の欠落と同じく扱い、失敗として返しません。
+     *  UDP の sendto が、パケットを送ろうとしたすべての経路で OS に拒まれた場合の戻り値は、通信種別で異なります。
+     *  OS の送信バッファーが期限までに空かなかった場合も、拒まれた場合と同じです。
+     *
+     *  Table: UDP の sendto の結果と戻り値
+     *
+     *  | 通信種別                                                          | すべての経路で拒まれた | 1 つ以上の経路で送れた |
+     *  | ----------------------------------------------------------------- | ---------------------- | ---------------------- |
+     *  | 再送をしない UDP (RAW の 3 種別と `POTR_TYPE_UNICAST_RAW_GROUP`)  | `POTR_ERR_IO`          | `POTR_OK`              |
+     *  | 再送をする UDP                                                    | `POTR_OK`              | `POTR_OK`              |
+     *
+     *  - 「すべての経路」に、優先グループの選択から外れた経路は含みません。
+     *  - 再送をしない UDP では、分割したメッセージの断片のうち 1 つでもすべての経路で拒まれると POTR_ERR_IO です。
+     *    残りの断片は送出します。
+     *  - 再送をする UDP では、控えたデータを相手の要求に応じて再送します。
      *
      *  @note           圧縮フォーマットには raw DEFLATE (RFC 1951) を使用します。\n
      *                  Linux と Windows はともに cplat を通じて app/zlib を使用し、
@@ -434,7 +469,8 @@ extern "C"
      *
      *  指定したピアへ FIN パケットを送信し、切断と同じ扱いにします。\n
      *  切断完了後に POTR_EVENT_DISCONNECTED コールバックが発火します。\n
-     *  相手からの接続を拒み続ける操作ではありません。相手が動作を続けていれば、次の PING で再び接続します。\n
+     *  相手からの接続を拒み続ける操作ではありません。相手が動作を続けていれば、次の PING で再び接続します。
+     *  通信を止め続ける場合は potr_service_block() を使います (対応する種別に限ります)。\n
      *  N:1 モード (`POTR_TYPE_UNICAST_BIDIR_N1`) 専用です。\n
      *  1:1 モードおよびその他の通信種別では POTR_ERR_UNSUPPORTED を返します。
      *  `POTR_TYPE_UNICAST_RAW_GROUP` も、相手を待たずに送り続ける種別で接続の概念がないため、対象外です。
@@ -447,6 +483,29 @@ extern "C"
      *  コールバック内からも呼び出せます。切断通知は通知スレッドで後から実行され、本関数は通知完了を待ちません。
      */
     POTR_EXPORT extern int POTR_API potr_peer_disconnect(potr_context *handle, potr_peer_id peer_id);
+
+    /**
+     *  @brief          グループ鍵を替えることを求めます (証明書方式の一対多の送信者専用)。
+     *  @param[in]      handle      potr_service_open() で取得したセッション ハンドル。
+     *  @retval         POTR_OK                    鍵を替える処理を始めました。処理中の場合は、終わった後にもう 1 回行います。
+     *  @retval         POTR_ERR_INVALID_ARGUMENT  handle が NULL です。
+     *  @retval         POTR_ERR_INVALID_HANDLE    ハンドルが未登録または終了済みです。
+     *  @retval         POTR_ERR_UNSUPPORTED       証明書方式の一対多の送信者ではありません。
+     *  @retval         POTR_ERR_BLOCKED           サービス全体、またはすべての経路を閉塞しています。
+     *  @retval         POTR_ERR_CANCELED          正常終了の処理中のため受け付けません。
+     *  @return         サービスを継続できない場合は、その原因のコード (potr_service_send() と同じ) を返します。
+     *
+     *  失効リストを読み直し、確立済みの受信者の証明書を確かめ直して、合格した受信者にだけ新しいグループ鍵を配ります。\n
+     *  不合格の受信者は、鍵を替えた後のデータを受け取れません。\n
+     *  本関数は、処理の完了を待たずに戻ります。結果は診断ログに出力します。\n
+     *  周期の処理を無効にした場合も使えます。
+     *
+     *  @par            スレッド セーフ
+     *  本関数は条件付きスレッド セーフです。\n
+     *  同一 @p handle に対して、複数のスレッドから同時に呼び出せます。コールバック内からも呼び出せます。\n
+     *  potr_service_close() と同時に呼び出せます。受付停止後は POTR_ERR_CANCELED を返します。
+     */
+    POTR_EXPORT extern int POTR_API potr_service_renew_group_key(potr_context *handle);
 
     /**
      *  @brief          サービスを閉じます。
@@ -571,7 +630,7 @@ extern "C"
             if (type == POTR_TYPE_UNICAST_BIDIR) {
                 // unicast_bidir: コールバックが必須
                 potr_service_open_from_config("porter-services.jsonc", 1031,
-                                            POTR_ROLE_SENDER, 0, NULL, 0, on_recv, &handle);
+                                            POTR_ROLE_SENDER, 0, NULL, 0, NULL, 0, on_recv, &handle);
             }
         }
         @endcode
@@ -892,6 +951,126 @@ extern "C"
      */
     POTR_EXPORT extern int POTR_API potr_peer_get_info(potr_context *handle, potr_peer_id peer_id,
                                                        potr_peer_info *info_out);
+
+    /**
+     *  @brief          選んだ範囲の通信を、サービスを開いたまま閉塞します。
+     *  @param[in]      handle     セッション ハンドル。
+     *  @param[in]      peer       閉塞する相手。すべての相手の場合は POTR_BLOCK_ALL_PEERS を指定します。
+     *  @param[in]      path_index 閉塞する自局の経路番号 (0 から)。すべての経路の場合は POTR_BLOCK_ALL_PATHS を指定します。
+     *  @retval         POTR_OK                   閉塞しました。すでに同じ単位で閉塞している場合も含みます。
+     *  @retval         POTR_ERR_NOT_FOUND        名簿にないメンバー ID、または自局を指定しました。
+     *  @retval         POTR_ERR_INVALID_ARGUMENT handle が NULL、経路番号が範囲外、アドレスの形式の誤り、
+     *                                            名簿の範囲外のアドレス、または固定の相手へのアドレスの指定です。
+     *  @retval         POTR_ERR_UNSUPPORTED      種別が対応していない単位です。
+     *  @retval         POTR_ERR_OUT_OF_MEMORY    記録を確保できません。
+     *  @retval         POTR_ERR_IO               GROUP で、時刻を取得できません。何も閉塞していません。
+     *  @retval         POTR_ERR_INVALID_HANDLE   ハンドルが未登録または終了済みです。
+     *  @retval         POTR_ERR_CANCELED         正常終了の処理中のため受け付けません。
+     *  @return         サービスを継続できない場合は、その原因のコード (potr_service_send() と同じ) を返します。
+     *
+     *  相手 (@p peer) と経路 (@p path_index) の組み合わせで、次の 4 つの単位を指定します。
+     *
+     *  Table: 引数と閉塞の単位
+     *
+     *  | peer                   | path_index             | 単位                       |
+     *  | ---------------------- | ---------------------- | -------------------------- |
+     *  | `POTR_BLOCK_ALL_PEERS` | `POTR_BLOCK_ALL_PATHS` | サービス全体               |
+     *  | `POTR_BLOCK_ALL_PEERS` | 番号                   | 経路                       |
+     *  | 相手                   | `POTR_BLOCK_ALL_PATHS` | 相手                       |
+     *  | 相手                   | 番号                   | 特定の相手の特定の経路     |
+     *
+     *  `POTR_TYPE_UNICAST_RAW_GROUP` では 4 つの単位を、片方向の種別ではサービス全体と経路を使えます。
+     *  `POTR_TYPE_UNICAST_BIDIR`、`POTR_TYPE_UNICAST_BIDIR_N1`、`POTR_TYPE_TCP_BIDIR` では使えません。\n
+     *  4 つの単位の記録は互いに独立しており、当てはまる記録が 1 つでもあれば通信を止めます。\n
+     *  閉塞は、解除するか、サービスを閉じるまで続きます。\n
+     *  接続中の相手の全経路が止まる場合は、FIN を OS に渡してから戻ります。相手の応答は待ちません。
+     *  送信を待っていたデータは破棄し、待機中の送信は POTR_ERR_BLOCKED を返します。
+     *
+     *  @par            スレッド セーフ
+     *  本関数は条件付きスレッド セーフです。\n
+     *  同一 @p handle に対して、複数のスレッドから同時に呼び出せます。コールバック内からも呼び出せます。\n
+     *  potr_service_close() と同時に呼び出せます。受付停止後は POTR_ERR_CANCELED を返します。
+     */
+    POTR_EXPORT extern int POTR_API potr_service_block(potr_context *handle, const potr_block_peer *peer,
+                                                       size_t path_index);
+
+    /**
+     *  @brief          閉塞を解除します。
+     *  @param[in]      handle     セッション ハンドル。
+     *  @param[in]      peer       解除する相手。すべての相手の場合は POTR_BLOCK_ALL_PEERS を指定します。
+     *  @param[in]      path_index 解除する自局の経路番号 (0 から)。すべての経路の場合は POTR_BLOCK_ALL_PATHS を指定します。
+     *  @retval         POTR_OK                   解除しました。
+     *  @retval         POTR_ERR_NOT_FOUND        名簿にないメンバー ID か自局を指定したか、同じ単位の閉塞がありません。
+     *  @retval         POTR_ERR_INVALID_ARGUMENT potr_service_block() と同じ条件です。
+     *  @retval         POTR_ERR_UNSUPPORTED      種別が対応していない単位です。
+     *  @retval         POTR_ERR_INVALID_HANDLE   ハンドルが未登録または終了済みです。
+     *  @retval         POTR_ERR_CANCELED         正常終了の処理中のため受け付けません。
+     *  @return         サービスを継続できない場合は、その原因のコード (potr_service_send() と同じ) を返します。
+     *
+     *  閉塞したときと同じ単位の記録だけを消します。ほかの単位の記録は残ります。\n
+     *  範囲の端局は、その端局のどの経路のアドレスでも指定できます。\n
+     *  相手に接続は求めません。通信は、解除の後の定期の PING や鍵の確立の再試行で再開します。
+     *  すぐに再開する場合は potr_peer_connect() を呼び出します。
+     *
+     *  @par            スレッド セーフ
+     *  本関数は条件付きスレッド セーフです。\n
+     *  同一 @p handle に対して、複数のスレッドから同時に呼び出せます。コールバック内からも呼び出せます。\n
+     *  potr_service_close() と同時に呼び出せます。受付停止後は POTR_ERR_CANCELED を返します。
+     */
+    POTR_EXPORT extern int POTR_API potr_service_unblock(potr_context *handle, const potr_block_peer *peer,
+                                                         size_t path_index);
+
+    /**
+     *  @brief          閉塞の一覧を取得します。
+     *  @param[in]      handle   セッション ハンドル。
+     *  @param[out]     items    一覧の格納先。capacity が 0 の場合は NULL を指定できます。
+     *  @param[in]      capacity items の要素数。
+     *  @param[out]     total    全件数の格納先。NULL を渡してはなりません。
+     *  @retval         POTR_OK                   一覧を取得しました。
+     *  @retval         POTR_ERR_INVALID_ARGUMENT handle または total が NULL、または capacity が 0 でないのに items が NULL です。
+     *  @retval         POTR_ERR_UNSUPPORTED      閉塞に対応していない種別です。
+     *  @retval         POTR_ERR_INVALID_HANDLE   ハンドルが未登録または終了済みです。
+     *  @retval         POTR_ERR_CANCELED         正常終了の処理中のため受け付けません。
+     *  @return         サービスを継続できない場合は、その原因のコード (potr_service_send() と同じ) を返します。
+     *
+     *  全件数を @p total に、閉塞した順に先頭から @p capacity 件までを @p items に格納します。
+     *
+     *  @par            スレッド セーフ
+     *  本関数は条件付きスレッド セーフです。\n
+     *  同一 @p handle に対して、複数のスレッドから同時に呼び出せます。コールバック内からも呼び出せます。\n
+     *  potr_service_close() と同時に呼び出せます。受付停止後は POTR_ERR_CANCELED を返します。
+     */
+    POTR_EXPORT extern int POTR_API potr_service_get_blocks(potr_context *handle, potr_block_info *items,
+                                                            size_t capacity, size_t *total);
+
+    /**
+     *  @brief          定期の PING や再試行の時刻を待たずに、相手との接続を始めます (GROUP 専用)。
+     *  @param[in]      handle セッション ハンドル。
+     *  @param[in]      peer   接続する相手。範囲の端局では、アドレスで 1 局を指定します。NULL を渡してはなりません。
+     *  @retval         POTR_OK                   接続を始めたか、相手の再試行を待っているか、すでに接続しています。
+     *  @retval         POTR_ERR_BLOCKED          サービス全体、相手、または相手の全経路を閉塞しています。
+     *  @retval         POTR_ERR_NOT_FOUND        名簿にないメンバー ID、または自局を指定しました。
+     *  @retval         POTR_ERR_INVALID_ARGUMENT handle または peer が NULL、範囲のメンバーでアドレスを省いた、
+     *                                            またはアドレスの指定に誤りがあります。
+     *  @retval         POTR_ERR_UNSUPPORTED      GROUP 以外の種別で呼び出しました。
+     *  @retval         POTR_ERR_INVALID_HANDLE   ハンドルが未登録または終了済みです。
+     *  @retval         POTR_ERR_CANCELED         正常終了の処理中のため受け付けません。
+     *  @retval         POTR_ERR_OUT_OF_MEMORY    認識していない範囲の端局へ PING を送る領域を確保できません。
+     *  @retval         POTR_ERR_IO               時刻を取得できません。
+     *  @return         サービスを継続できない場合は、その原因のコード (potr_service_send() と同じ) を返します。
+     *
+     *  接続の成立を待たずに戻ります。接続の成立は POTR_EVENT_CONNECTED で通知します。\n
+     *  事前共有鍵方式と暗号化なしでは、閉塞していないすべての経路で PING を送ります。\n
+     *  証明書方式では、自局が鍵の確立を始める側の場合に、再試行の時刻を待たずに鍵の確立を始めます。
+     *  始めた鍵の確立に相手の応答がまだない場合は、最初のパケットを送り直します。
+     *  相手が始める側の場合は、相手の次の再試行を待ちます。
+     *
+     *  @par            スレッド セーフ
+     *  本関数は条件付きスレッド セーフです。\n
+     *  同一 @p handle に対して、複数のスレッドから同時に呼び出せます。コールバック内からも呼び出せます。\n
+     *  potr_service_close() と同時に呼び出せます。受付停止後は POTR_ERR_CANCELED を返します。
+     */
+    POTR_EXPORT extern int POTR_API potr_peer_connect(potr_context *handle, const potr_block_peer *peer);
 
 #ifdef __cplusplus
 }

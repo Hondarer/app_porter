@@ -118,7 +118,7 @@ TEST(potrRecvThreadEmissionTest, replayed_tcp_ping_does_not_change_receive_state
     EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_)).Times(0);
     // Act
     int actual_ret =
-        test_tcp_handle_packet(&ctx, &slot, wire, static_cast<uint16_t>(wire_size - POTR_PACKET_HEADER_SIZE));
+        test_tcp_handle_packet(&ctx, &slot, wire, static_cast<uint16_t>(wire_size - POTR_PACKET_HEADER_SIZE), 1U);
     // [手順] - 受信済みの認証付き PING を再受信する。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret);           // [確認_正常系] - ストリームを切断せず破棄すること。
@@ -138,6 +138,59 @@ TEST(potrRecvThreadEmissionTest, replayed_tcp_ping_does_not_change_receive_state
     EXPECT_EQ(0, std::memcmp(&before, &ctx.replay_window, sizeof(before)));
 }
 
+// 相手の FIN を処理した TCP の接続では FIN_ACK だけを処理し、新しい接続では PING と FIN も処理することの確認
+// potr-req: id=POTR-MULTIPATH-FUNC-018; uuid=131e9afe-45fe-4487-ad32-0aebb2841df3
+TEST(potrRecvThreadEmissionTest, finished_tcp_connection_handles_only_fin_ack)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    thread_recv_slot slot = {};
+    const uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+    uint16_t flags = 0U;
+    int rets[4] = {};
+    slot.ctx = &ctx;
+    slot.recv_window = &ctx.recv_window;
+    ctx.role = POTR_ROLE_RECEIVER;
+    ctx.service.type = POTR_TYPE_TCP;
+    ctx.tcp_finished_generation[0] = 5U; // [状態] - 経路 0 の世代 5 の接続で、相手の FIN を処理した状態にする。
+    // [状態] - potr_internal_packet_parse() から、flags の種別のパケットと POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
+        .WillByDefault(
+            [&flags](potr_packet *packet, Unused, Unused)
+            {
+                *packet = {};
+                packet->flags = flags;
+                packet->ack_num = 9U;
+                return POTR_OK;
+            });
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - セッションを採用する thread_recv_session_adopt() が、新しい接続の FIN の 1 回だけ呼び出されること。
+    // [Pre-Assert手順] - 0 を返す。
+    EXPECT_CALL(mock_porter, thread_recv_session_adopt(&slot, _)).WillOnce(Return(0));
+    // [Pre-Assert確認_正常系] - 確認の通番 9 の thread_recv_fin_on_ack() が 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, thread_recv_fin_on_ack(&ctx, 9U)).Times(1);
+
+    // Act
+    flags = POTR_FLAG_PING;
+    rets[0] = test_tcp_handle_packet(&ctx, &slot, wire, 0U, 5U); // [手順] - 世代 5 の接続の PING を処理する。
+    flags = POTR_FLAG_FIN;
+    rets[1] = test_tcp_handle_packet(&ctx, &slot, wire, 0U, 5U); // [手順] - 世代 5 の接続の FIN を処理する。
+    flags = POTR_FLAG_FIN_ACK;
+    rets[2] = test_tcp_handle_packet(&ctx, &slot, wire, 0U, 5U); // [手順] - 世代 5 の接続の FIN_ACK を処理する。
+    flags = POTR_FLAG_FIN;
+    // [手順] - つなぎ直した世代 6 の接続の FIN を処理する。
+    rets[3] = test_tcp_handle_packet(&ctx, &slot, wire, 0U, 6U);
+
+    // Assert
+    for (const int ret : rets)
+    {
+        EXPECT_EQ(POTR_OK, ret); // [確認_正常系 回数=4] - 接続を切らずに処理を終えること。
+    }
+}
+
 // 片方向 UDP の複数返送元の通番を独立して記録することの確認
 TEST(potrRecvThreadEmissionTest, one_way_udp_replay_records_are_per_return_session)
 {
@@ -153,7 +206,11 @@ TEST(potrRecvThreadEmissionTest, one_way_udp_replay_records_are_per_return_sessi
     ctx.service.max_peers = 2;
     // [状態確認] - 受信者表のロックを作成できること。
     ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.callback_mutex));
+    const uint8_t accepted_counter[POTR_NACK_PAYLOAD_SIZE] = {};
     packet.flags = POTR_FLAG_NACK;
+    packet.payload = accepted_counter;
+    packet.payload_size = POTR_NACK_PAYLOAD_SIZE;
+    ctx.tx_session.next_counter_lo = 1U; // [状態] - NACK に載せる送出番号 0 を使用済みとする。
     int actual_ret[4] = {};
     // Pre-Assert
     // Act
@@ -178,4 +235,38 @@ TEST(potrRecvThreadEmissionTest, one_way_udp_replay_records_are_per_return_sessi
         cplat_free(source);
     }
     delegate_real_cplat_local_lock_dispose(ctx.callback_mutex);
+}
+
+// グループ鍵で保護したパケットを、再送攻撃の検査に合格した場合だけ、認証に合格したものとして記録することの確認
+// potr-req: id=POTR-SECURITY-FUNC-020; uuid=4d4c5eac-4047-4837-a347-5b8a7d9b7e27
+TEST(potrRecvThreadEmissionTest, only_packet_passing_replay_check_is_noted_as_authenticated)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    potr_packet packet = {};
+    uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+    ctx.role = POTR_ROLE_RECEIVER;
+    ctx.service.type = POTR_TYPE_MULTICAST;
+    ctx.service.auth = POTR_AUTH_CERT;
+    packet.flags = POTR_FLAG_PING | POTR_FLAG_ENCRYPTED;
+    packet.key_number = 3U;
+    packet.tx_counter = 5U;
+    // [状態] - multicast の受信者が、番号 3 の鍵で保護した、送出番号 5 の PING を受け取る条件を用意する。
+    // [状態] - リプレイの検査を、実際の窓で行うように既定動作を設定する。
+    use_receive_dependencies(mock_porter, nullptr);
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_certificate_note_group_key() が、番号 3 と合格を指定して 1 回だけ呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_certificate_note_group_key(&ctx, 3U, 1)).Times(1);
+
+    // Act
+    const int first_ret = test_check_service_replay(&ctx, &packet, wire); // [手順] - PING を受信する。
+    // [手順] - 同じ PING を、もう一度受信する。
+    const int replayed_ret = test_check_service_replay(&ctx, &packet, wire);
+
+    // Assert
+    EXPECT_EQ(POTR_OK, first_ret);              // [確認_正常系] - 1 回目を受理すること。
+    EXPECT_EQ(POTR_ERR_PROTOCOL, replayed_ret); // [確認_異常系] - 2 回目を破棄すること。
 }

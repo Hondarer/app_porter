@@ -27,9 +27,11 @@
 #include <cplat/net/socket.h>
 #include <cplat/runtime/memory_lock.h>
 #include <porter/infra/potr_trace.h>
+#include <porter/security/group_key_renewal.h>
 #include <porter/infra/potr_send_queue.h>
 #include <porter/infra/potr_socket_io.h>
 #include <porter/infra/potr_tcp_control.h>
+#include <porter/potr_block.h>
 #include <porter/potr_context.h>
 #include <porter/potr_handle.h>
 #include <porter/potr_notify.h>
@@ -383,7 +385,12 @@ static int finish_tcp_send(potr_context *ctx, int *confirmed)
         return finish_tcp_send_after_peer_fin(ctx);
     }
 
-    if (cplat_atomic_load_i32(&ctx->tcp_active_paths, CPLAT_MEMORY_ORDER_ACQUIRE) <= 0)
+    /*
+     * サービス全体の閉塞は、FIN を送って接続を閉じる要求を出し、未送信のデータを捨てた時点で戻る。
+     * 接続を閉じる処理が終わる前に呼び出された場合も結果が変わらないように、閉塞中は経路がないものとして扱う。
+     */
+    if (cplat_atomic_load_i32(&ctx->tcp_active_paths, CPLAT_MEMORY_ORDER_ACQUIRE) <= 0 ||
+        potr_internal_block_is_service_blocked(ctx))
     {
         if (has_data)
         {
@@ -555,6 +562,9 @@ static int close_impl(potr_context *handle)
 
         potr_internal_health_thread_stop(ctx);
     }
+
+    /* FIN の後に KEY が届かないよう、FIN の前にグループ鍵を替えるスレッドを停止する。 */
+    potr_internal_group_key_renewal_stop(ctx);
 
     /* 相手へ終了を通知する (送信者のみ)。 */
     if (ctx->send_thread != NULL)

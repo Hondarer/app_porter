@@ -260,8 +260,8 @@ TEST_P(certificateStaleSessionTraceTest, older_session_data_is_recorded_with_rea
     porter_test_write_trace_config(config_path, kServiceId, output_dir);
     service_handle receiver;
     // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, record_data,
-                                         &receiver.value, config_path.c_str()));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
+                                         record_data, &receiver.value, config_path.c_str()));
     packet_sender sender(ports[0], param.is_encrypted);
     // [状態] - セッションを試験が決めて DATA を送るソケットを用意する。
     // [状態確認] - sender.open() の戻り値が true であること。

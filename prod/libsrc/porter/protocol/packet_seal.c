@@ -72,6 +72,7 @@ static int derive_from_spec(const potr_internal_seal_key_spec *spec, potr_intern
 static int seal_internal(const potr_context *ctx, potr_internal_tx_session *session, const potr_packet *packet,
                          const uint8_t *direct_key, const potr_internal_seal_key_spec *key_spec, uint8_t *wire,
                          size_t *wire_size);
+static uint32_t get_be32(const uint8_t *src);
 static uint64_t to_network_u64(uint64_t value);
 static uint64_t from_network_u64(uint64_t value);
 static void put_be32(uint8_t *dst, uint32_t value);
@@ -194,6 +195,85 @@ void potr_internal_tx_session_init(potr_internal_tx_session *session)
 
 /* Doxygen コメントは、宣言に記載 */
 
+int potr_internal_tx_session_resolve_counter(potr_internal_tx_session *session,
+                                             const uint8_t counter_field[POTR_NACK_PAYLOAD_SIZE],
+                                             potr_internal_u128 *counter_out)
+{
+    const uint32_t high = get_be32(counter_field);
+    const uint64_t low = ((uint64_t)get_be32(counter_field + POTR_PKT_SIZE_TX_COUNTER_HIGH) << 32U) |
+                         get_be32(counter_field + POTR_PKT_SIZE_TX_COUNTER_HIGH + 4U);
+    potr_internal_u128 next_counter;
+    potr_internal_u128 counter;
+
+    spin_lock(&session->counter_lock);
+    next_counter.hi = session->next_counter_hi;
+    next_counter.lo = session->next_counter_lo;
+    spin_unlock(&session->counter_lock);
+
+    counter = potr_internal_u128_reconstruct(next_counter, high, low);
+    if (potr_internal_u128_compare(counter, next_counter) >= 0)
+    {
+        return POTR_ERR_PROTOCOL;
+    }
+
+    *counter_out = counter;
+
+    return POTR_OK;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_tx_session_resolve_nack(potr_internal_tx_session *session, const potr_packet *nack,
+                                          potr_internal_u128 *counter_out)
+{
+    if (nack->payload == NULL || nack->payload_size != POTR_NACK_PAYLOAD_SIZE)
+    {
+        return POTR_ERR_PROTOCOL;
+    }
+
+    return potr_internal_tx_session_resolve_counter(session, nack->payload, counter_out);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_accepted_counter_note(potr_internal_accepted_counter *record, const potr_packet *packet)
+{
+    const potr_internal_u128 one = {0U, 1U};
+    potr_internal_u128 expected = {0U, 0U};
+    potr_internal_u128 counter;
+    int same_session;
+
+    if (record == NULL || packet == NULL)
+    {
+        return;
+    }
+
+    same_session = record->known != 0 && record->session_id == packet->session_id &&
+                   record->session_tv_sec == packet->session_tv_sec &&
+                   record->session_tv_nsec == packet->session_tv_nsec;
+
+    if (same_session != 0)
+    {
+        /* 送出番号の最大値は送出に使わないため、1 を加えても一巡しない。 */
+        expected = potr_internal_u128_add(record->highest, one);
+    }
+
+    counter = potr_internal_u128_reconstruct(expected, packet->tx_counter_high, packet->tx_counter);
+
+    if (same_session != 0 && potr_internal_u128_compare(counter, record->highest) <= 0)
+    {
+        return;
+    }
+
+    record->highest = counter;
+    record->session_tv_sec = packet->session_tv_sec;
+    record->session_tv_nsec = packet->session_tv_nsec;
+    record->session_id = packet->session_id;
+    record->known = 1;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
 potr_internal_psk_dest_kind potr_internal_psk_packet_dest(potr_type type, potr_role role, int sending)
 {
     int is_shared = (type == POTR_TYPE_MULTICAST || type == POTR_TYPE_BROADCAST ||
@@ -215,7 +295,7 @@ int potr_internal_psk_derive_session_key(const uint8_t psk[POTR_CRYPTO_KEY_SIZE]
                                          uint32_t dest_member_id, potr_internal_u128 key_generation,
                                          uint8_t key_out[POTR_CRYPTO_KEY_SIZE])
 {
-    static const uint8_t kLabel[] = "porter-psk-session-v6";
+    static const uint8_t kLabel[] = "porter-psk-session-v7";
 
     static_assert((sizeof(kLabel) - 1U) + HKDF_INFO_SUFFIX_SIZE == PSK_HKDF_INFO_SIZE,
                   "porter: PSK HKDF info must be 78 bytes");
@@ -233,7 +313,7 @@ int potr_internal_cert_derive_session_key(const uint8_t secret[POTR_CRYPTO_KEY_S
                                           uint32_t dest_member_id, potr_internal_u128 key_generation,
                                           uint8_t key_out[POTR_CRYPTO_KEY_SIZE])
 {
-    static const uint8_t kLabel[] = "porter-cert-session-v6";
+    static const uint8_t kLabel[] = "porter-cert-session-v7";
 
     static_assert((sizeof(kLabel) - 1U) + HKDF_INFO_SUFFIX_SIZE == CERT_HKDF_INFO_SIZE,
                   "porter: cert HKDF info must be 79 bytes");
@@ -251,7 +331,7 @@ int potr_internal_group_derive_session_key(const uint8_t group_key[POTR_CRYPTO_K
                                            uint32_t dest_member_id, potr_internal_u128 key_generation,
                                            uint8_t key_out[POTR_CRYPTO_KEY_SIZE])
 {
-    static const uint8_t kLabel[] = "porter-group-session-v6";
+    static const uint8_t kLabel[] = "porter-group-session-v7";
 
     static_assert((sizeof(kLabel) - 1U) + HKDF_INFO_SUFFIX_SIZE == GROUP_HKDF_INFO_SIZE,
                   "porter: group HKDF info must be 80 bytes");
@@ -308,7 +388,7 @@ int potr_internal_packet_seal_for_context_dest(potr_context *ctx, potr_internal_
 
         if (host_flags != POTR_FLAG_HANDSHAKE)
         {
-            ret = potr_internal_certificate_key(ctx, session, packet, 1, key_spec.secret);
+            ret = potr_internal_certificate_key(ctx, session, packet, 1, key_spec.secret, &key_spec.key_number);
             if (ret != POTR_OK)
             {
                 cplat_secure_zero(&key_spec, sizeof(key_spec));
@@ -466,8 +546,8 @@ int potr_internal_packet_open_ex(potr_packet *packet, const uint8_t *wire_header
     }
 
     if (packet->payload_size < POTR_CRYPTO_TAG_SIZE ||
-        (!(packet->flags &
-           (POTR_FLAG_DATA | POTR_FLAG_PING | POTR_FLAG_REPORT | POTR_FLAG_KEY | POTR_FLAG_FLOW_CONTROL)) &&
+        (!(packet->flags & (POTR_FLAG_DATA | POTR_FLAG_NACK | POTR_FLAG_PING | POTR_FLAG_REPORT | POTR_FLAG_KEY |
+                            POTR_FLAG_KEY_ACK | POTR_FLAG_FLOW_CONTROL)) &&
          packet->payload_size != POTR_CRYPTO_TAG_SIZE) ||
         key == NULL)
     {
@@ -1005,7 +1085,14 @@ static int seal_internal(const potr_context *ctx, potr_internal_tx_session *sess
         time_state |= POTR_TIME_STATE_ELAPSED_VALID;
     }
 
-    header.time_state = cplat_hton16((uint16_t)time_state);
+    header.key_number = 0U;
+
+    if (key_spec != NULL)
+    {
+        header.key_number = key_spec->key_number;
+    }
+
+    header.time_state = (uint8_t)time_state;
 
     if (ctx != NULL)
     {
@@ -1045,6 +1132,11 @@ static int seal_internal(const potr_context *ctx, potr_internal_tx_session *sess
     *wire_size = POTR_PACKET_HEADER_SIZE + output_len;
 
     return POTR_OK;
+}
+
+static uint32_t get_be32(const uint8_t *src)
+{
+    return ((uint32_t)src[0] << 24U) | ((uint32_t)src[1] << 16U) | ((uint32_t)src[2] << 8U) | (uint32_t)src[3];
 }
 
 static uint64_t to_network_u64(uint64_t value)
@@ -1088,6 +1180,7 @@ static void encode_header(const potr_packet *header, uint8_t *wire)
     memcpy(wire + POTR_PKT_OFF_FLAGS, &header->flags, POTR_PKT_SIZE_FLAGS);
     memcpy(wire + POTR_PKT_OFF_PAYLOAD_SIZE, &header->payload_size, POTR_PKT_SIZE_PAYLOAD_SIZE);
     memcpy(wire + POTR_PKT_OFF_MAX_RECEIVE_PAYLOAD, &header->max_receive_payload, POTR_PKT_SIZE_MAX_RECEIVE_PAYLOAD);
+    memcpy(wire + POTR_PKT_OFF_KEY_NUMBER, &header->key_number, POTR_PKT_SIZE_KEY_NUMBER);
     memcpy(wire + POTR_PKT_OFF_TIME_STATE, &header->time_state, POTR_PKT_SIZE_TIME_STATE);
     memcpy(wire + POTR_PKT_OFF_PROTOCOL_VERSION, &header->protocol_version, POTR_PKT_SIZE_PROTOCOL_VERSION);
     memcpy(wire + POTR_PKT_OFF_MEMBER_ID, &header->member_id, POTR_PKT_SIZE_MEMBER_ID);

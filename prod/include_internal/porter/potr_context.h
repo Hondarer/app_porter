@@ -29,6 +29,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <cplat/base/error.h>
 #include <cplat/base/platform.h>
 #include <cplat/clock/monotonic_time.h>
 #include <cplat/clock/timespan.h>
@@ -52,6 +53,8 @@
 #include <porter/infra/potr_send_limiter.h>
 #include <porter/infra/potr_send_queue.h>
 #include <porter/security/certificate.h>
+#include <porter/security/group_key.h>
+#include <porter/security/group_key_renewal.h>
 #include <porter/potr_flow_control.h>
 
 /**
@@ -283,30 +286,56 @@ static inline void endpoint_clear(cplat_ipv4_endpoint *endpoint)
 static_assert(POTR_NACK_DEDUP_SLOTS >= 1U && POTR_NACK_DEDUP_SLOTS <= UINT8_MAX,
               "POTR_NACK_DEDUP_SLOTS must fit in uint8_t");
 
+/** 再送または REJECT の送出に使った送出番号と経路の数です。 */
+typedef struct potr_internal_nack_sent
+{
+    potr_internal_u128 counter; /**< 最後の経路で使った完全な送出番号。path_count が 0 の場合は使いません。 */
+    uint32_t path_count;        /**< 送った経路の数。0 は、どの経路にも送っていないことを表します。 */
+    uint32_t _pad;              /**< パディング (構造体を 8 [byte] 境界に揃える)。 */
+} potr_internal_nack_sent;
+
 /** NACK 重複抑制バッファーの 1 エントリ。 */
 typedef struct potr_internal_nack_dedup_entry
 {
     uint32_t ack_num;                                   /**< 再送または REJECT した ack_num。 */
-    uint32_t _pad;                                      /**< パディング (processed_at を 8 [byte] 境界に揃える)。 */
+    uint32_t _pad;                                      /**< パディング (sent を 8 [byte] 境界に揃える)。 */
+    potr_internal_nack_sent sent;                       /**< 再送または REJECT の送出番号と経路の数。 */
     potr_internal_optional_monotonic_time processed_at; /**< 処理時刻。未設定は未使用スロット。 */
 } potr_internal_nack_dedup_entry;
 
 /**
- *  @brief          再送または REJECT した通番と時刻を、NACK 重複抑制バッファーへ記録します。
+ *  @brief          再送または REJECT した通番、送出番号、時刻を、NACK 重複抑制バッファーへ記録します。
  *  @param[in,out]  entries      NACK 重複抑制バッファー (POTR_NACK_DEDUP_SLOTS 要素)。
  *  @param[in,out]  next         次に書き込むスロット。
  *  @param[in]      ack_num      再送または REJECT した ack_num。
+ *  @param[in]      sent         再送または REJECT の送出番号と経路の数。
  *  @param[in]      processed_at 再送または REJECT した時刻。
  *
  *  最も古いスロットから順に上書きします。\n
  *  再送は送信スレッド、REJECT は受信スレッドが記録するため、呼び出し元は send_window_mutex を保持してください。
  */
 static inline void potr_internal_nack_dedup_record(potr_internal_nack_dedup_entry *entries, uint8_t *next,
-                                                   uint32_t ack_num, cplat_monotonic_time processed_at)
+                                                   uint32_t ack_num, potr_internal_nack_sent sent,
+                                                   cplat_monotonic_time processed_at)
 {
     entries[*next].ack_num = ack_num;
+    entries[*next].sent = sent;
     potr_internal_optional_monotonic_time_set(&entries[*next].processed_at, processed_at);
     *next = (uint8_t)((*next + 1U) % POTR_NACK_DEDUP_SLOTS);
+}
+
+/**
+ *  @brief          1 つの経路へ送る再送または REJECT の送出番号を加えます。
+ *  @param[in,out]  sent    送出番号と経路の数。最初の経路の前に 0 で初期化してください。
+ *  @param[in,out]  session 封緘に使った自セッションの送出状態。
+ *  @param[in]      wire    封緘したワイヤー (POTR_PACKET_HEADER_SIZE [byte] 以上)。
+ */
+static inline void potr_internal_nack_sent_add(potr_internal_nack_sent *sent, potr_internal_tx_session *session,
+                                               const uint8_t *wire)
+{
+    /* 封緘で確保した番号は使用済みの範囲に必ず含まれ、失敗しないため、戻り値は明示的に破棄する。 */
+    (void)potr_internal_tx_session_resolve_counter(session, wire + POTR_PKT_OFF_TX_COUNTER_HIGH, &sent->counter);
+    sent->path_count++;
 }
 
 /** GROUP の受信ウィンドウの基点を、次の有効な PING/DATA で合わせ直すかです。 */
@@ -326,6 +355,34 @@ typedef enum potr_internal_gap_notice
 } potr_internal_gap_notice;
 
 /**
+ *  受信ウィンドウの先頭の欠番について、再送を待つ状態です。受信スレッドだけが読み書きします。\n
+ *  再送をする UDP の通信種別だけが使います。
+ */
+typedef struct potr_internal_resend_wait
+{
+    cplat_monotonic_time requested_at; /**< 先頭の欠番の再送を最初に求めた時刻。 */
+    cplat_monotonic_time deadline;     /**< 再送を待つ期限。 */
+    cplat_monotonic_time retry_at;     /**< 期限の前に、同じ通番の再送を次に求め直す時刻。 */
+    uint64_t backlog_end[POTR_MAX_PATH]; /**< 期限を過ぎた時点で届いていたデータグラムを読み終える位置 (potr_context の
+                                              recv_backlog_read と比べる)。is_expired が 1 の間だけ有効。 */
+    uint32_t seq;           /**< 再送を待っている欠番の通番。 */
+    uint32_t requested_end; /**< 再送を求めた最大の通番の次。 */
+    int is_waiting;         /**< 再送を待っているか (1: 待機中、0: 待機なし)。0 の間、ほかの値は無効。 */
+    int is_expired;         /**< 期限を過ぎ、届いているデータグラムを読み終えるのを待っているか。 */
+} potr_internal_resend_wait;
+
+/**
+ *  UDP の監視の期限を過ぎた経路について、届いているデータグラムを読み終えるのを待つ状態です。受信スレッドだけが
+ *  読み書きします。
+ */
+typedef struct potr_internal_health_backlog
+{
+    uint64_t end[POTR_MAX_PATH]; /**< 期限を過ぎた時点で届いていたデータグラムを読み終える位置 (potr_context の
+                                      recv_backlog_read と比べる)。is_expired が 1 の経路だけ有効。 */
+    uint8_t is_expired[POTR_MAX_PATH]; /**< 期限を過ぎ、end を決めたか。 */
+} potr_internal_health_backlog;
+
+/**
  *  受信ウィンドウの欠番の待機と、RAW で飛ばした欠番の通知の状態です。受信スレッドだけが読み書きします。
  *  受信の状態を作り直すときは、potr_internal_recv_gap_clear() で初期化します。
  */
@@ -339,6 +396,7 @@ typedef struct potr_internal_recv_gap
     potr_internal_gap_notice notice; /**< RAW で飛ばした欠番の通知の状態。 */
     uint8_t sent_end_paths;          /**< sent_end_seq を示した PING または FIN を受けた経路の印。 */
     uint8_t _pad[3];                 /**< 4 [byte] アラインメント用の明示パディングです。 */
+    potr_internal_resend_wait resend_wait; /**< 先頭の欠番の再送を待つ状態。 */
 } potr_internal_recv_gap;
 
 /** 欠番の待機と通知の状態を、待機なし・未検出へ初期化します。 */
@@ -358,6 +416,26 @@ typedef enum potr_internal_released_kind
     POTR_INTERNAL_RELEASED_CLOSED = 2   /**< FIN の受信。監視の期限の間は、同じセッションを受け入れない。 */
 } potr_internal_released_kind;
 
+/** UDP の送出が OS に拒まれている、1 つの宛先の状態です。診断ログの出力に使います。 */
+typedef struct potr_internal_udp_send_refusal
+{
+    cplat_ipv4_endpoint endpoint;     /**< 宛先。 */
+    cplat_monotonic_time reported_at; /**< 最後に出力した時刻。 */
+    uint64_t unreported_count;        /**< 最後の出力の後に拒まれた件数。 */
+    uint64_t total_count;             /**< 拒まれ始めてからの件数。 */
+    cplat_error detail;               /**< 最後に出力した失敗の詳細。 */
+    int result;                       /**< 最後に出力した失敗の結果コード。 */
+    int _pad;                         /**< パディング (構造体サイズを 8 [byte] の倍数に揃える)。 */
+} potr_internal_udp_send_refusal;
+
+/** 1 つの経路で、UDP の送出が OS に拒まれている宛先の一覧です。udp_send_mutex で保護します。 */
+typedef struct potr_internal_udp_send_refusals
+{
+    potr_internal_udp_send_refusal *entries; /**< 状態の配列。拒まれた宛先がまだない場合は NULL。 */
+    uint32_t count;                          /**< 拒まれている宛先の数。 */
+    uint32_t capacity;                       /**< entries の要素数。 */
+} potr_internal_udp_send_refusals;
+
 /**
  *  @brief  N:1 モードにおける個別ピアのコンテキスト。
  *
@@ -373,6 +451,8 @@ typedef struct potr_internal_peer_context
     potr_internal_certificate_state certificate; /**< 方向別の鍵と相互認証。certificate_mutex で保護。 */
     potr_internal_tx_session tx_session;         /**< 自セッションの送出状態。 */
     potr_internal_replay_window replay_window;   /**< 相手セッションの認証済み受信記録。 */
+    potr_internal_accepted_counter
+        accepted_counter; /**< 相手セッションから受け入れたパケットの最大の送出番号。UDP 受信スレッドだけが使用。 */
 
     potr_internal_path_group_state path_group_state; /**< ピアの選択状態。callback_mutex で保護。 */
 
@@ -464,6 +544,8 @@ typedef struct potr_internal_peer_context
         payload_limit; /**< このピアが知らせた「自局の上限」[byte]。0 は不明。受信スレッドが書き、potr_internal_send_payload_limit() で読みます。 */
     potr_internal_optional_monotonic_time
         path_last_recv_at[POTR_MAX_PATH]; /**< パスごとの最終受信時刻。未設定は未受信。 */
+    potr_internal_health_backlog
+        health_backlog; /**< 監視の期限の後に、届いているデータグラムを読み終えるのを待つ状態。 */
 
     /* GROUP 固有フィールド (is_group_type(ctx->service.type) のとき有効) */
     uint32_t member_id;       /**< 相手のメンバー ID。 */
@@ -477,6 +559,10 @@ typedef struct potr_internal_peer_context
     uint8_t learned_path[POTR_MAX_PATH];     /**< 範囲の端局で過去に学習した経路の印。 */
     cplat_ipv4_endpoint learned_addr[POTR_MAX_PATH]; /**< 範囲の端局で過去に学習した送信元アドレス。 */
     uint64_t send_drop_epoch;                        /**< 未送信データの破棄を検出する世代番号。peers_mutex で保護。 */
+    uint64_t
+        blocked_drop_epoch; /**< 閉塞で未送信データを破棄した時点の send_drop_epoch。0 は破棄なし。これより小さい世代のデータの結果は POTR_ERR_BLOCKED とする。peers_mutex で保護。 */
+    uint32_t blocked_paths; /**< この相手との通信を閉塞している経路のビット。peers_mutex で保護。 */
+    uint32_t _pad_blocked;  /**< パディング。 */
 } potr_internal_peer_context;
 
 /** GROUP 名簿の所有コピー 1 要素です。 */
@@ -500,7 +586,41 @@ typedef struct potr_internal_released_session_entry
     potr_internal_u128 max_counter;   /**< 認証を通過した最大の完全な送出番号。時間では忘れない。 */
     cplat_monotonic_time created_at;  /**< 登録時刻 (枠が足りないときに、古い順に捨てる基準)。 */
     cplat_monotonic_time expire_at;   /**< 切断から監視の期限が過ぎる時刻。 */
+    potr_peer_id blocked_peer_id;     /**< 閉塞で解放したピアの識別子。閉塞以外で解放した場合は POTR_PEER_NA。 */
+    cplat_ipv4_endpoint blocked_addr[POTR_MAX_PATH]; /**< 閉塞で解放したピアの経路ごとのアドレス。 */
 } potr_internal_released_session_entry;
+
+/** 閉塞の記録 1 件です。potr_internal_block_table::mutex で保護します。 */
+typedef struct potr_internal_block_record
+{
+    struct potr_internal_block_record *next; /**< 次の記録。末尾では NULL。 */
+    uint32_t member_id;                      /**< 相手のメンバー ID。すべての相手では 0。 */
+    int path_index;                          /**< 経路番号。すべての経路では POTR_INTERNAL_BLOCK_ALL_PATHS。 */
+    uint32_t address;                        /**< 閉塞したときに指定した端局のアドレス (NBO)。指定がない場合は 0。 */
+    uint32_t path_address[POTR_MAX_PATH];    /**< 同じ端局と分かった経路ごとのアドレス (NBO)。不明な経路では 0。 */
+    uint32_t session_id;               /**< 同じ端局と分かったセッションの識別子。session_known が 1 の場合に有効。 */
+    int session_known;                 /**< 端局のセッションが分かっているか (1: 分かっている)。 */
+    int _pad;                          /**< 8 [byte] アラインメント用の明示パディングです。 */
+    cplat_utc_time session_ts;         /**< 同じ端局と分かったセッションの開始時刻。 */
+    char address_text[POTR_ADDR_SIZE]; /**< 閉塞したときに指定したアドレスの文字列。指定がない場合は空文字列。 */
+} potr_internal_block_record;
+
+/** 閉塞の記録と、記録を通信へ反映する状態です。 */
+typedef struct potr_internal_block_table
+{
+    cplat_local_lock
+        *operation_mutex;    /**< 閉塞と解除の操作を 1 つずつ処理するロック。GROUP では peers_mutex を使います。 */
+    cplat_local_lock *mutex; /**< 記録を保護する末端のロック。内側でほかのロックを取得しません。 */
+    potr_internal_block_record *first; /**< 閉塞した順に並べた記録の先頭。 */
+    potr_internal_block_record *last;  /**< 閉塞した順に並べた記録の末尾。 */
+    size_t count;                      /**< 記録の件数。 */
+    cplat_atomic_i32
+        active; /**< 記録が 1 件以上あるか (1: ある)。閉塞のない通信で mutex を取得しないために使います。 */
+    cplat_atomic_u32 service_paths; /**< すべての相手を対象に閉塞している経路のビット。 */
+    cplat_atomic_u32
+        pending_paths; /**< 通信を担うスレッドが、閉塞を反映する経路のビット。UDP の受信役では切断の処理を行う経路 (POTR_INTERNAL_BLOCK_PENDING_SERVICE は全経路の閉塞)、TCP の送信役では解除した後に接続を試みる経路です。 */
+    uint32_t _pad;     /**< 8 [byte] アラインメント用の明示パディングです。 */
+} potr_internal_block_table;
 
 /** GROUP 証明書方式の認証前の仮の枠 1 件です。 */
 typedef struct potr_internal_group_handshake_slot
@@ -512,7 +632,7 @@ typedef struct potr_internal_group_handshake_slot
     cplat_utc_time peer_session_ts;              /**< 相手のセッション開始時刻。 */
     cplat_ipv4_endpoint origin[POTR_MAX_PATH];   /**< 受信経路ごとの送信元アドレス。 */
     potr_internal_certificate_state certificate; /**< ハンドシェイク状態。 */
-    cplat_monotonic_time created_at;             /**< 枠を確保した時刻。 */
+    cplat_monotonic_time created_at; /**< 枠を確保した時刻。接続の求めで ClientHello を送り直した場合は、その時刻。 */
 } potr_internal_group_handshake_slot;
 
 /** 型付き時刻をロック外で読む N:1 送出可能キャッシュのスナップショット。 */
@@ -768,10 +888,10 @@ struct potr_context
 {
     potr_internal_auth_credentials *credentials; /**< open 時に 1 回読み込む認証情報。 */
     cplat_local_lock *certificate_mutex;         /**< 認証セッションと鍵を保護。peers_mutex の内側で取得します。 */
-    uint8_t group_key[POTR_CRYPTO_KEY_SIZE];     /**< 一対多のセッション全体で共用する鍵。 */
-    int group_key_known;                         /**< グループ鍵を取得済みか。 */
-    int certificate_padding;                     /**< 8 バイト境界のパディング。 */
-    struct potr_internal_handle *handle_owner;   /**< 公開ハンドルの制御情報。 */
+    potr_internal_group_keys group_keys;         /**< 一対多のセッション全体で共用する鍵。certificate_mutex で保護。 */
+    potr_internal_group_key_renewal group_key_renewal; /**< 送信者がグループ鍵を替える処理の状態。 */
+    potr_time_setting group_key_renew_interval;        /**< グループ鍵を替える周期の実効値。スレッド起動後は不変。 */
+    struct potr_internal_handle *handle_owner;         /**< 公開ハンドルの制御情報。 */
     struct potr_internal_notifications *notifications; /**< 通知専用スレッドとキュー。 */
     struct potr_internal_flow_control *
         flow_control; /**< 受信側のフロー制御の資源。NULL は無効 (容量が 0 で、OS の受信バッファーに基づく送出上限も使わない)。 */
@@ -857,7 +977,9 @@ struct potr_context
     cplat_socket sock[POTR_MAX_PATH];                /**< 各パスの UDP ソケット。 */
     cplat_socket_watch *udp_watch[POTR_MAX_PATH];    /**< 各パスの UDP ソケット登録。 */
     cplat_local_lock *udp_send_mutex[POTR_MAX_PATH]; /**< UDP 送信と送信可能待機を直列化するロック (path ごと)。 */
-    cplat_socket_wait_cancel *recv_cancel;           /**< UDP 受信待機および送信待機の解除オブジェクト。 */
+    potr_internal_udp_send_refusals
+        udp_send_refusals[POTR_MAX_PATH];  /**< 送出が拒まれている宛先 (path ごと)。udp_send_mutex で保護します。 */
+    cplat_socket_wait_cancel *recv_cancel; /**< UDP 受信待機および送信待機の解除オブジェクト。 */
 
     cplat_atomic_i32 running
         [POTR_MAX_PATH]; /**< 受信スレッド実行フラグ (1: 実行中, 0: 停止)。path ごと。アトミックに読み書きします。 */
@@ -890,7 +1012,9 @@ struct potr_context
     potr_internal_certificate_state certificate; /**< 方向別の鍵と相互認証。certificate_mutex で保護。 */
     potr_internal_tx_session tx_session;         /**< 自セッションの送出状態。 */
     potr_internal_replay_window replay_window;   /**< 相手セッションの認証済み受信記録。 */
-    potr_internal_auth_failure_state auth_failures; /**< PSK またはグループ鍵に対する認証失敗の計数。 */
+    potr_internal_accepted_counter
+        accepted_counter; /**< 相手セッションから受け入れたパケットの最大の送出番号。UDP 受信スレッドだけが使用。 */
+    potr_internal_auth_failure_state auth_failures; /**< PSK に対する認証失敗の計数。 */
 
     potr_internal_receiver *receivers; /**< max_peers を上限とする報告・リプレイ管理表。callback_mutex で保護。 */
     potr_internal_path_group_state path_group_state; /**< 選択状態。callback_mutex で保護。 */
@@ -1011,6 +1135,14 @@ struct potr_context
 
     cplat_timespan reorder_wait; /**< 欠番を待つ時間。reorder_timeout を通信種別に合わせて解決した値。0 は待たない。 */
     potr_internal_recv_gap recv_gap; /**< 受信者: 受信ウィンドウの欠番の待機と通知の状態。 */
+    uint64_t recv_backlog_read
+        [POTR_MAX_PATH]; /**< UDP の経路ごとに、ソケットから読み終えた位置 [byte]。ソケットが空になった時点で、recv_backlog_end まで進めます。受信スレッドのみ使用。 */
+    uint64_t recv_backlog_end
+        [POTR_MAX_PATH]; /**< 再送または監視の期限を過ぎた時点で届いていたデータグラムを、読み終える位置のうち最も先のもの。受信スレッドのみ使用。 */
+    potr_internal_health_backlog
+        health_backlog;   /**< 1:1 で、監視の期限の後に、届いているデータグラムを読み終えるのを待つ状態。 */
+    int may_await_resend; /**< N:1 で、再送を待っている相手がいる可能性があるか (0: いない)。受信スレッドのみ使用。 */
+    int is_awaiting_health_backlog; /**< 監視の期限を過ぎ、届いているデータグラムを読み終えるのを待っている経路があるか。1 の間は、受信待ちで待たない。受信スレッドのみ使用。 */
 
     /* pending FIN 管理 (FIN を先受信したが受信ウィンドウが未追い付きの場合) */
     int pending_fin;         /**< FIN 受信ペンディング中 (1: 待機中, 0: なし)。 */
@@ -1038,6 +1170,7 @@ struct potr_context
     int group_self_index;                          /**< group_members における自局の添字 (-1 は未設定)。 */
     potr_internal_group_member *group_members;     /**< 所有する名簿コピー配列。 */
     size_t group_member_count;                     /**< group_members の件数。 */
+    potr_internal_block_table block;               /**< 閉塞の記録。すべての通信種別で生成する。 */
     uint8_t group_has_bind_addr[POTR_MAX_PATH];    /**< open で明示された bind アドレスの有無。 */
     uint8_t group_path_enabled[POTR_MAX_PATH];     /**< 自局の名簿に定義された経路か。 */
     uint32_t group_bind_addr[POTR_MAX_PATH];       /**< 明示された bind IPv4 アドレス (NBO)。 */
@@ -1064,6 +1197,9 @@ struct potr_context
     uint64_t tcp_next_generation[POTR_MAX_PATH]; /**< 次に発行する TCP 接続の世代番号。接続管理スレッドが更新。 */
     cplat_local_lock
         *tcp_lifecycle_mutex[POTR_MAX_PATH]; /**< TCP 接続世代の公開・閉じる要求を保護する短時間ロック (path ごと)。 */
+    uint64_t tcp_finished_generation
+        [POTR_MAX_PATH]; /**< 相手の FIN を処理した時点の接続世代 (0: なし)。この世代の接続では FIN_ACK だけを処理する。
+                            tcp_recv_mutex で保護する。 */
     int tcp_conn_closing
         [POTR_MAX_PATH]; /**< 公開中の TCP 接続世代が閉じる途中か (1: 閉じる途中)。tcp_lifecycle_mutex で保護。 */
     cplat_monotonic_time
@@ -1489,6 +1625,93 @@ static inline int potr_internal_udp_path_is_open(const potr_context *ctx, int pa
 static inline int potr_internal_flow_control_peers_idle(const potr_context *ctx)
 {
     return cplat_atomic_load_i32(&ctx->flow_tracked_peers, CPLAT_MEMORY_ORDER_ACQUIRE) == 0;
+}
+
+/**
+ *  @brief          証明書方式の 1:1 と N:1 の UDP で、自局が鍵の確立を始める側かを返します。
+ *  @param[in]      ctx     コンテキスト。NULL は許可しません。
+ *  @return         始める側は 1、相手が始めるのを待つ側は 0。失敗モードのない述語のため共通結果コードの適用対象外。
+ */
+static inline int potr_internal_starts_key_establishment(const potr_context *ctx)
+{
+    if (is_oneway_udp_type(ctx->service.type))
+    {
+        return ctx->role == POTR_ROLE_RECEIVER;
+    }
+
+    return !ctx->is_multi_peer && ctx->role == POTR_ROLE_SENDER;
+}
+
+/** 相手の応答を待つ期限のうちに、要求を送り直す回数の目安です。送り直す間隔は、期限をこの値で割った時間です。 */
+#define POTR_INTERNAL_RESPONSE_RETRY_DIVISOR 10
+
+/** 1 秒のナノ秒数です。 */
+#define POTR_INTERNAL_NSEC_PER_SEC INT64_C(1000000000)
+
+static_assert(POTR_INTERNAL_RESPONSE_RETRY_DIVISOR > 0, "porter: response retry divisor must be positive");
+
+/**
+ *  @brief          UDP で、相手の応答を待つ期限を返します。実効の health_timeout と同じ長さです。
+ *  @param[in]      ctx     コンテキスト。NULL は許可しません。
+ *  @return         正の時間幅。監視を無効にしている場合は POTR_DEFAULT_UDP_HEALTH_TIMEOUT_MS です。
+ */
+static inline cplat_timespan potr_internal_response_timeout(const potr_context *ctx)
+{
+    cplat_timespan timeout = {(int64_t)(POTR_DEFAULT_UDP_HEALTH_TIMEOUT_MS / 1000U), 0};
+
+    if (ctx->health_timeout.control == POTR_TIME_CONTROL_VALUE && !cplat_timespan_is_zero(ctx->health_timeout.value))
+    {
+        timeout = ctx->health_timeout.value;
+    }
+
+    return timeout;
+}
+
+/**
+ *  @brief          UDP で、応答のない要求を送り直す間隔を返します。相手の応答を待つ期限の 10 分の 1 です。
+ *  @param[in]      ctx     コンテキスト。NULL は許可しません。
+ *  @return         送り直す間隔。
+ */
+static inline cplat_timespan potr_internal_response_retry_interval(const potr_context *ctx)
+{
+    cplat_timespan interval = potr_internal_response_timeout(ctx);
+    const int64_t remainder = interval.tv_sec % POTR_INTERNAL_RESPONSE_RETRY_DIVISOR;
+
+    interval.tv_sec /= POTR_INTERNAL_RESPONSE_RETRY_DIVISOR;
+    interval.tv_nsec =
+        (remainder * POTR_INTERNAL_NSEC_PER_SEC + interval.tv_nsec) / POTR_INTERNAL_RESPONSE_RETRY_DIVISOR;
+
+    return interval;
+}
+
+/**
+ *  @brief          UDP の経路のソケットにいま届いているデータグラムを、読み終える位置を決めます。
+ *  @param[in,out]  ctx       セッション コンテキスト。NULL は許可しません。
+ *  @param[in]      path_idx  対象の経路番号 (0 〜 n_path-1)。
+ *  @return         読み終える位置。recv_backlog_read がこの位置に達した時点で、いま届いている分を読み終えています。
+ *  @note           ソケットに残せる量は受信バッファーの大きさを超えないため、その分を読めば、いま届いている分は
+ *                  読み終えています。ソケットを開いていない経路では、読み終えた位置を返します。
+ *                  受信スレッドから呼びます。
+ */
+static inline uint64_t potr_internal_recv_backlog_mark(potr_context *ctx, int path_idx)
+{
+    size_t buffer_size = 0U;
+    uint64_t end;
+
+    if (ctx->sock[path_idx] != CPLAT_INVALID_SOCKET &&
+        cplat_socket_get_receive_buffer_size(ctx->sock[path_idx], &buffer_size, NULL) != CPLAT_OK)
+    {
+        buffer_size = POTR_DEFAULT_UDP_RECEIVE_BUFFER_SIZE;
+    }
+
+    end = ctx->recv_backlog_read[path_idx] + buffer_size;
+
+    if (end > ctx->recv_backlog_end[path_idx])
+    {
+        ctx->recv_backlog_end[path_idx] = end;
+    }
+
+    return end;
 }
 
 /**

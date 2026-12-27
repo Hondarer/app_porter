@@ -226,6 +226,50 @@ TEST(apiContextCleanupTest, frees_return_source_replay_records_once)
     EXPECT_EQ(nullptr, ctx.receivers); // [確認_正常系] - 所有する記録が残らないこと。
 }
 
+// UDP の送出が拒まれている宛先の状態を、経路ごとに一度ずつ解放することの確認
+TEST(apiContextCleanupTest, frees_udp_send_refusals_once)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    for (size_t i = 0; i < POTR_MAX_PATH; i++)
+    {
+        ctx.sock[i] = CPLAT_INVALID_SOCKET;
+        ctx.tcp_conn_fd[i] = CPLAT_INVALID_SOCKET;
+        ctx.tcp_listen_sock[i] = CPLAT_INVALID_SOCKET;
+        ctx.udp_send_refusals[i].entries =
+            static_cast<potr_internal_udp_send_refusal *>(calloc(1, sizeof(potr_internal_udp_send_refusal)));
+        ctx.udp_send_refusals[i].count = 1U;
+        ctx.udp_send_refusals[i].capacity = 1U;
+        // [状態確認] - すべての経路に、拒まれている宛先の状態を 1 件ずつ確保できること。
+        ASSERT_NE(nullptr, ctx.udp_send_refusals[i].entries);
+    }
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - 未確保の送信バッファーを各破棄で 1 回ずつ解放へ渡すこと。
+    EXPECT_CALL(mock_cplat, cplat_free(nullptr)).Times(2);
+    for (const potr_internal_udp_send_refusals &refusals : ctx.udp_send_refusals)
+    {
+        // [Pre-Assert確認_正常系] - 経路ごとの状態を 1 回だけ解放すること。
+        // [Pre-Assert手順] - 確保した状態を解放する。
+        EXPECT_CALL(mock_cplat, cplat_free(refusals.entries)).Times(1).WillOnce(Invoke(delegate_real_cplat_free));
+    }
+
+    // Act
+    // [手順] - 共通資源の破棄を 2 回呼び出す。
+    api_context_dispose_resources(&ctx);
+    api_context_dispose_resources(&ctx);
+
+    // Assert
+    for (const potr_internal_udp_send_refusals &refusals : ctx.udp_send_refusals)
+    {
+        EXPECT_EQ(nullptr, refusals.entries); // [確認_正常系] - 解放した状態を指さないこと。
+        EXPECT_EQ(0U, refusals.count);        // [確認_正常系] - 件数が 0 に戻ること。
+        EXPECT_EQ(0U, refusals.capacity);     // [確認_正常系] - 確保した数が 0 に戻ること。
+    }
+}
+
 // マルチキャスト離脱 -> watch 解除 -> ソケット閉鎖 -> cancel/同期資源破棄の順序の確認
 TEST(apiContextCleanupTest, multicast_leave_detach_close_and_cancel_dispose_order)
 {

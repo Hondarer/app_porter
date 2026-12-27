@@ -225,11 +225,11 @@ TEST_P(porterSendRecvStoppedResendTest, lost_data_is_retransmitted_while_sender_
     receiver_service.src_port = ports[2];
     receiver_service.dst_port = ports[3];
     // [状態確認] - 受信側の局の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver_service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U,
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver_service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
                                          receiver_callback, &receiver, nullptr));
     // [状態確認] - 送信側の局の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender_service, POTR_ROLE_SENDER, 0U, nullptr, 0U, sender_callback,
-                                         &sender, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender_service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
+                                         sender_callback, &sender, nullptr));
     // [状態確認] - 両方の局が接続の通知を受け取ること。
     ASSERT_TRUE(wait_for([] { return s_connected >= 2; }));
     for (int i = 0; i < 500 && notified.load() == 0; i++)

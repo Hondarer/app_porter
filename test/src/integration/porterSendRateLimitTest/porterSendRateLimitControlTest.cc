@@ -6,6 +6,7 @@
 #include <mock_cplat.h>
 #include <porter.h>
 #include <porter_test_helper.h>
+#include <porter_test_stations.h>
 #include <porter_test_trace.h>
 #include <porter/protocol/packet.h>
 #include <cplat/crt/string.h>
@@ -22,7 +23,6 @@
 #include <string>
 #include <thread>
 #include <vector>
-#include "porterSendRateLimitStations.h"
 
 using namespace testing;
 
@@ -259,12 +259,12 @@ TEST_P(porterSendRateLimitControlTest, control_packets_are_sent_while_budget_is_
     services[kReceiver].send_burst_size = kBurstSize;
     s_stations.set_opening(kReceiver);
     // [状態確認] - 上限を設定した局の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &services[kReceiver], POTR_ROLE_RECEIVER, 0U, nullptr, 0U,
-                                         limited_callback, &handles.values[kReceiver], nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &services[kReceiver], POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr,
+                                         0U, limited_callback, &handles.values[kReceiver], nullptr));
     s_stations.set_opening(kSender);
     // [状態確認] - 相手の局の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &services[kSender], POTR_ROLE_SENDER, 0U, nullptr, 0U, peer_callback,
-                                         &handles.values[kSender], nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &services[kSender], POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
+                                         peer_callback, &handles.values[kSender], nullptr));
     // [状態確認] - 両方の局が接続の通知を受け取り、残量が負になった後の PING を送ること。
     ASSERT_TRUE(wait_for([] { return s_connected >= 2 && s_counts[static_cast<uint32_t>(POTR_FLAG_PING)] > 0; }));
 

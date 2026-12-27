@@ -20,6 +20,8 @@
 - `common_name.pem`: CN が `porter.test` で、SAN がない証明書です。
 - `*-key.pem`: 対応する証明書のテスト専用の秘密鍵です。
 - `crl.pem`: `ca.pem` の失効リスト。nextUpdate は生成日の 36500 日後です。
+- `expired_crl.pem`: `crl.pem` と同じ証明書を登録し、nextUpdate を過ぎた失効リストです。
+- `client_revoked_crl.pem`: `crl.pem` の内容に加えて `client.pem` を登録した失効リスト。nextUpdate は生成日の 36500 日後です。
 
 `expired.pem` 以外の証明書の有効期間は 2020 年から 2120 年です。  
 CA の秘密鍵、証明書要求、発行データベースは生成処理の一時ディレクトリにだけ作成し、終了時に削除します。

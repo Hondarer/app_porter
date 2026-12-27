@@ -29,11 +29,13 @@
 
 #include <porter/protocol/packet.h>
 #include <porter/protocol/window.h>
+#include <porter/potr_block.h>
 #include <porter/potr_context.h>
 #include <porter/potr_handle.h>
 #include <porter/potr_notify.h>
 #include <porter/potr_path_event.h>
 #include <porter/potr_peer_table.h>
+#include <porter/thread/potr_block_apply.h>
 #include <porter/thread/potr_recv_thread.h>
 #include <porter/thread/potr_health_thread.h>
 #include <porter/thread/potr_connect_thread.h>
@@ -45,6 +47,7 @@
 #include <porter/protocol/config_check.h>
 #include <porter/protocol/config_member.h>
 #include <porter/protocol/config_report.h>
+#include <porter/security/group_key_renewal.h>
 #include <porter/trace/trace_recorder.h>
 #include "api_open_internal.h"
 #include "api_open_paths.h"
@@ -90,8 +93,8 @@ static int init_send_limiter(potr_context *ctx);
 static int validate_trace_config_path(const char *trace_config_path);
 static int open_service_impl(const potr_global_config *global, const potr_service_def *service, potr_role role,
                              uint32_t member_id, const char *const *bind_addrs, size_t bind_addr_count,
-                             potr_recv_fn callback, potr_context **handle, const char *trace_config_path,
-                             int check_config);
+                             const potr_block_entry *blocks, size_t block_count, potr_recv_fn callback,
+                             potr_context **handle, const char *trace_config_path, int check_config);
 static int copy_group_roster_and_bind(potr_context *ctx, const potr_service_def *service, uint32_t member_id,
                                       const char *const *bind_addrs, size_t bind_addr_count);
 
@@ -99,20 +102,22 @@ static int copy_group_roster_and_bind(potr_context *ctx, const potr_service_def 
 
 int api_service_open_validated(const potr_global_config *global, const potr_service_def *service, potr_role role,
                                uint32_t member_id, const char *const *bind_addrs, size_t bind_addr_count,
-                               potr_recv_fn callback, potr_context **handle, const char *trace_config_path)
+                               const potr_block_entry *blocks, size_t block_count, potr_recv_fn callback,
+                               potr_context **handle, const char *trace_config_path)
 {
-    return open_service_impl(global, service, role, member_id, bind_addrs, bind_addr_count, callback, handle,
-                             trace_config_path, 0);
+    return open_service_impl(global, service, role, member_id, bind_addrs, bind_addr_count, blocks, block_count,
+                             callback, handle, trace_config_path, 0);
 }
 
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_service_open(const potr_global_config *global, const potr_service_def *service, potr_role role,
-                      uint32_t member_id, const char *const *bind_addrs, size_t bind_addr_count, potr_recv_fn callback,
-                      potr_context **handle, const char *trace_config_path)
+                      uint32_t member_id, const char *const *bind_addrs, size_t bind_addr_count,
+                      const potr_block_entry *blocks, size_t block_count, potr_recv_fn callback, potr_context **handle,
+                      const char *trace_config_path)
 {
-    return open_service_impl(global, service, role, member_id, bind_addrs, bind_addr_count, callback, handle,
-                             trace_config_path, 1);
+    return open_service_impl(global, service, role, member_id, bind_addrs, bind_addr_count, blocks, block_count,
+                             callback, handle, trace_config_path, 1);
 }
 
 /*
@@ -179,7 +184,8 @@ static int open_validate_callback(const potr_context *ctx, potr_role role, uint3
 }
 
 /*
- * path_group の未指定値 (0) を 1 へ正規化し、実効ヘルス チェック間隔・タイムアウトと、欠番を待つ時間を解決する。
+ * path_group の未指定値 (0) を 1 へ正規化し、実効ヘルス チェック間隔・タイムアウト、グループ鍵を替える周期、
+ * 欠番を待つ時間を解決する。
  */
 static void normalize_and_resolve_times(potr_context *ctx)
 {
@@ -194,6 +200,7 @@ static void normalize_and_resolve_times(potr_context *ctx)
     }
 
     potr_internal_config_resolve_health(&ctx->service, &ctx->global, &ctx->health_interval, &ctx->health_timeout);
+    ctx->group_key_renew_interval = potr_internal_config_resolve_group_key_renew_interval(&ctx->service, &ctx->global);
     ctx->reorder_wait = potr_internal_config_resolve_reorder_wait(ctx->service.type, &ctx->global.reorder_timeout);
 }
 
@@ -472,9 +479,19 @@ static int start_threads_udp(potr_context *ctx, potr_role role)
             return result;
         }
 
+        /* 受信スレッドは、KEY_ACK を受け取るとグループ鍵を替えるスレッドを起こすため、先に起動する。 */
+        result = potr_internal_group_key_renewal_start(ctx);
+        if (result != POTR_OK)
+        {
+            potr_internal_health_thread_stop(ctx);
+            potr_internal_send_thread_stop(ctx);
+            return result;
+        }
+
         result = potr_internal_comm_recv_thread_start(ctx);
         if (result != POTR_OK)
         {
+            potr_internal_group_key_renewal_stop(ctx);
             potr_internal_health_thread_stop(ctx);
             potr_internal_send_thread_stop(ctx);
             return result;
@@ -526,8 +543,8 @@ static int validate_trace_config_path(const char *trace_config_path)
 
 static int open_service_impl(const potr_global_config *global, const potr_service_def *service, potr_role role,
                              uint32_t member_id, const char *const *bind_addrs, size_t bind_addr_count,
-                             potr_recv_fn callback, potr_context **handle, const char *trace_config_path,
-                             int check_config)
+                             const potr_block_entry *blocks, size_t block_count, potr_recv_fn callback,
+                             potr_context **handle, const char *trace_config_path, int check_config)
 {
     potr_context *ctx;
     int result;
@@ -537,6 +554,14 @@ static int open_service_impl(const potr_global_config *global, const potr_servic
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "potr_service_open: invalid argument (global=%p service=%p handle=%p)",
                    (const void *)global, (const void *)service, (const void *)handle);
+        return POTR_ERR_INVALID_ARGUMENT;
+    }
+
+    if (blocks == NULL && block_count != 0U)
+    {
+        POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
+                   "potr_service_open: service_id=%" PRId64 " blocks is NULL (block_count=%zu)", service->service_id,
+                   block_count);
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
@@ -602,6 +627,13 @@ static int open_service_impl(const potr_global_config *global, const potr_servic
     memcpy(&ctx->service, service, sizeof(potr_service_def));
     ctx->role = role;
 
+    result = potr_internal_block_init(ctx);
+    if (result != POTR_OK)
+    {
+        ctx_cleanup(ctx);
+        return result;
+    }
+
     /* 型が確定した後に、role/member_id/callback/bind_addrs の整合性と設定値を検証する。 */
     result = open_validate_callback(ctx, role, member_id, callback);
     if (result == POTR_OK)
@@ -653,10 +685,6 @@ static int open_service_impl(const potr_global_config *global, const potr_servic
                 potr_internal_auth_failure_init(&ctx->auth_failures, threshold);
             }
         }
-        else if (ctx->service.auth == POTR_AUTH_CERT && type_uses_shared_destination(raw_base_type(ctx->service.type)))
-        {
-            potr_internal_auth_failure_init(&ctx->auth_failures, POTR_AUTH_FAIL_LIMIT_BASE);
-        }
     }
 
     if (result != POTR_OK)
@@ -697,6 +725,16 @@ static int open_service_impl(const potr_global_config *global, const potr_servic
 
     ctx->callback = callback;
     ctx->role = role;
+
+    /* 閉塞の範囲へ最初のパケットを送る前に効かせるため、スレッドの起動より前に記録する。 */
+    result = potr_internal_block_apply_initial(ctx, blocks, block_count);
+    if (result != POTR_OK)
+    {
+        POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "potr_service_open: service_id=%" PRId64 " invalid blocks (result=%d)",
+                   ctx->service.service_id, result);
+        ctx_cleanup(ctx);
+        return result;
+    }
 
     result = api_setup_dest_addr(ctx, role);
     if (result != POTR_OK)

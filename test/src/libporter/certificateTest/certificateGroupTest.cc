@@ -23,6 +23,7 @@
 #include <porter/potr_context.h>
 #include <porter/protocol/packet.h>
 #include <porter/security/certificate.h>
+#include <porter/security/group_key.h>
 #include <porter/trace/trace_point.h>
 #include <cstdlib>
 #include <cstring>
@@ -765,6 +766,126 @@ TEST_F(certificateGroupTest, client_starts_handshake_without_waiting_after_fin)
 }
 // [サブ手順参照 名前=certificateGroupTest.TearDown]
 
+// 応答がまだない試行の間に接続を求めた場合は、試行を替えずに同じ ClientHello を送り直し、再試行までの間隔をその時点から数え直すことの確認 (AC-16)
+// potr-req: id=POTR-SESSION-FUNC-019; uuid=2dbe7de8-6296-457b-afd2-59abdac840d8
+// [サブ手順参照 名前=certificateGroupTest.SetUp]
+TEST_F(certificateGroupTest, connect_resends_client_hello_of_unanswered_attempt)
+{
+    // Arrange
+    UseClient();                                          // [サブ手順参照 名前=certificateGroupTest.UseClient]
+    potr_internal_certificate_tick(ctx, monotonicMs(0U)); // [状態] - 時刻 0 [ms] に、相手の応答がまだない試行を始める。
+    // [状態] - potr_internal_auth_session_get_timeout() から再送の期限の到来 (残り 0 [ms]) を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_get_timeout(_, _, _))
+        .WillByDefault(DoAll(SetArgPointee<1>(1), SetArgPointee<2>(cplat_timespan_zero()), Return(POTR_OK)));
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 再試行の時刻の 100 [ms] 前に、相手との接続を求める。
+    potr_internal_certificate_group_connect(ctx, kLargeMember, monotonicMs(kRetryIntervalMs - 100U));
+    const uintptr_t created_by_connect = created_count;
+    const std::vector<int> sent_by_connect = sent_paths;
+    // [手順] - 接続を求めなければ再試行する時刻に、周期処理を行う。
+    potr_internal_certificate_tick(ctx, monotonicMs(kRetryIntervalMs));
+    const uintptr_t created_before_retry = created_count;
+    // [手順] - 接続を求めた時点から再試行の間隔が過ぎた時刻に、周期処理を行う。
+    potr_internal_certificate_tick(ctx, monotonicMs(2U * kRetryIntervalMs - 100U));
+
+    // Assert
+    // [確認_正常系] - 接続を求めた時点の認証セッションの作成が 1 回のままであること。
+    EXPECT_EQ(1U, created_by_connect);
+    // [確認_正常系] - 接続を求めた時点の送出が、試行の開始と送り直しの、経路 0 と 1 への 2 組であること。
+    EXPECT_EQ(std::vector<int>({0, 1, 0, 1}), sent_by_connect);
+    // [確認_正常系] - 接続を求めた時点から間隔が過ぎるまでは、認証セッションの作成が 1 回のままであること。
+    EXPECT_EQ(1U, created_before_retry);
+    EXPECT_EQ(2U, created_count); // [確認_正常系] - 間隔が過ぎた後の認証セッションの作成が 2 回であること。
+    EXPECT_EQ(1, activeSlots());  // [確認_正常系] - 使用中の仮の枠が 1 個であること。
+}
+// [サブ手順参照 名前=certificateGroupTest.TearDown]
+
+// 応答がまだない試行を、接続の求めで送り直した場合は、その時点から監視の期限が過ぎるまで仮の枠を保つことの確認 (AC-16)
+// potr-req: id=POTR-SESSION-FUNC-019; uuid=2dbe7de8-6296-457b-afd2-59abdac840d8
+// [サブ手順参照 名前=certificateGroupTest.SetUp]
+TEST_F(certificateGroupTest, connect_extends_slot_of_unanswered_attempt)
+{
+    // Arrange
+    UseClient();                                          // [サブ手順参照 名前=certificateGroupTest.UseClient]
+    potr_internal_certificate_tick(ctx, monotonicMs(0U)); // [状態] - 時刻 0 [ms] に、相手の応答がまだない試行を始める。
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 監視の期限 (10 秒) の 100 [ms] 前に、相手との接続を求める。
+    potr_internal_certificate_group_connect(ctx, kLargeMember, monotonicMs(9900U));
+    potr_internal_certificate_tick(ctx, monotonicMs(10000U)); // [手順] - 試行の開始から 10 秒の時刻に周期処理を行う。
+
+    // Assert
+    EXPECT_EQ(1U, created_count); // [確認_正常系] - 認証セッションの作成が 1 回のままであること。
+    EXPECT_EQ(1, activeSlots());  // [確認_正常系] - 使用中の仮の枠が 1 個であること。
+}
+// [サブ手順参照 名前=certificateGroupTest.TearDown]
+
+// 接続を求めた時点で、失敗した試行と、送るものを作れなかった試行を新しい試行に替え、相手の応答を受けた試行はそのまま続けることの確認 (AC-16)
+// potr-req: id=POTR-SESSION-FUNC-019; uuid=2dbe7de8-6296-457b-afd2-59abdac840d8
+// [サブ手順参照 名前=certificateGroupTest.SetUp]
+TEST_F(certificateGroupTest, connect_replaces_only_attempt_that_cannot_complete)
+{
+    // Arrange
+    UseClient(); // [サブ手順参照 名前=certificateGroupTest.UseClient]
+    int fails_output = 1;
+    // [状態] - potr_internal_auth_session_take_output() から、1 回目はメモリの不足を、以後は用意した出力を 1 回だけ返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_take_output(_, _, _, _))
+        .WillByDefault(
+            [this, &fails_output](Unused, uint8_t *out, Unused, size_t *size_out)
+            {
+                *size_out = 0U;
+                if (fails_output != 0)
+                {
+                    fails_output = 0;
+                    return POTR_ERR_OUT_OF_MEMORY;
+                }
+
+                if (has_output != 0)
+                {
+                    out[0] = 22U;
+                    *size_out = 1U;
+                    has_output = 0;
+                }
+
+                return POTR_OK;
+            });
+    // [状態] - 時刻 0 [ms] に、送るものを作れなかった試行を始める。
+    potr_internal_certificate_tick(ctx, monotonicMs(0U));
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 送るものを作れなかった試行の間に、相手との接続を求める。
+    potr_internal_certificate_group_connect(ctx, kLargeMember, monotonicMs(100U));
+    const uintptr_t created_without_output = created_count;
+    // [手順] - 相手の応答を受けた後に、相手との接続を求める。
+    (void)receiveAt(200U, finalFlight());
+    const size_t sent_before_answered = sent_paths.size();
+    potr_internal_certificate_group_connect(ctx, kLargeMember, monotonicMs(300U));
+    const uintptr_t created_after_answer = created_count;
+    const size_t sent_after_answered = sent_paths.size();
+    auth_state = POTR_INTERNAL_AUTH_STATE_FAILED;
+    // [手順] - 次の応答で試行を失敗させた後に、相手との接続を求める。
+    (void)receiveAt(400U, finalFlight());
+    auth_state = POTR_INTERNAL_AUTH_STATE_IN_PROGRESS;
+    potr_internal_certificate_group_connect(ctx, kLargeMember, monotonicMs(500U));
+
+    // Assert
+    // [確認_正常系] - 送るものを作れなかった試行の後の認証セッションの作成が 2 回であること。
+    EXPECT_EQ(2U, created_without_output);
+    // [確認_正常系] - 相手の応答を受けた試行の間は、認証セッションの作成が 2 回のままであること。
+    EXPECT_EQ(2U, created_after_answer);
+    // [確認_正常系] - 相手の応答を受けた試行の間は、接続を求めても送出しないこと。
+    EXPECT_EQ(sent_before_answered, sent_after_answered);
+    EXPECT_EQ(3U, created_count); // [確認_正常系] - 失敗した試行の後の認証セッションの作成が 3 回であること。
+}
+// [サブ手順参照 名前=certificateGroupTest.TearDown]
+
 // FIN を受けて解放した範囲の端局が、同じセッションで鍵を確立し直した場合に、新しいピアが、記録した最大の番号以下を受信済みとして始めることの確認 (AC-18)
 // [サブ手順参照 名前=certificateGroupTest.SetUp]
 TEST_F(certificateGroupTest, server_starts_returned_range_peer_from_recorded_counter)
@@ -1160,7 +1281,7 @@ TEST_F(certificateGroupTest, group_key_packet_is_recorded_as_malformed)
 {
     // Arrange
     // [サブ手順参照 名前=certificateGroupTest.SetUp]
-    const uint8_t payload[POTR_CRYPTO_KEY_SIZE + POTR_CRYPTO_TAG_SIZE] = {};
+    const uint8_t payload[POTR_INTERNAL_KEY_PAYLOAD_SIZE + POTR_CRYPTO_TAG_SIZE] = {};
     const uint8_t wire_header[POTR_PACKET_HEADER_SIZE] = {};
     cplat_ipv4_endpoint sender = {};
     potr_packet packet = {};
@@ -1183,8 +1304,8 @@ TEST_F(certificateGroupTest, group_key_packet_is_recorded_as_malformed)
     const int actual_ret = potr_internal_certificate_receive(ctx, &packet, wire_header, &sender, 0);
 
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret);     // [確認_異常系] - パケットを処理して POTR_OK を返すこと。
-    EXPECT_EQ(0, ctx->group_key_known); // [確認_異常系] - グループ鍵を受け取らないこと。
+    EXPECT_EQ(POTR_OK, actual_ret);                // [確認_異常系] - パケットを処理して POTR_OK を返すこと。
+    EXPECT_EQ(0U, ctx->group_keys.current.number); // [確認_異常系] - グループ鍵を受け取らないこと。
     // [確認_異常系] - 記録が 1 件だけで、受け取らない種別であること。
     EXPECT_EQ((std::vector<int>{POTR_TRACE_DISCARD_MALFORMED}), recorded);
 }

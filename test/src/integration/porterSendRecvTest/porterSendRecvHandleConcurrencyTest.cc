@@ -250,9 +250,11 @@ class porterSendRecvHandleConcurrencyTest : public Test
         potr_service_def service = make_tcp_service(port);
         potr_context *client = nullptr;
         // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
-        ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, record_callback, &server, nullptr));
+        ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
+                                             record_callback, &server, nullptr));
         // [状態確認] - 送信側の potr_service_open() の戻り値が POTR_OK であること。
-        ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, client_callback, &client, nullptr));
+        ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
+                                             client_callback, &client, nullptr));
         clients.push_back(client);
         // [状態確認] - 送信側が CONNECTED になるまで待つ wait_for() の戻り値が true であること。
         ASSERT_TRUE(wait_for([] { return s_client_connected; }));
@@ -266,15 +268,15 @@ class porterSendRecvHandleConcurrencyTest : public Test
         potr_service_def server_def = make_n1_server(port);
         potr_service_def client_def = make_n1_client(port);
         // [状態確認] - N:1 サーバーの potr_service_open() の戻り値が POTR_OK であること。
-        ASSERT_EQ(POTR_OK,
-                  potr_service_open(&global, &server_def, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, server_callback, &server, nullptr));
+        ASSERT_EQ(POTR_OK, potr_service_open(&global, &server_def, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
+                                             server_callback, &server, nullptr));
         s_server = server;
         for (int i = 0; i < n_clients; ++i)
         {
             potr_context *client = nullptr;
             // [状態確認] - クライアントの potr_service_open() の戻り値が POTR_OK であること。
-            ASSERT_EQ(POTR_OK,
-                      potr_service_open(&global, &client_def, POTR_ROLE_SENDER, 0U, nullptr, 0U, client_callback, &client, nullptr));
+            ASSERT_EQ(POTR_OK, potr_service_open(&global, &client_def, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
+                                                 client_callback, &client, nullptr));
             clients.push_back(client);
         }
         // [状態確認] - サーバーで全クライアントが CONNECTED になるまで待つ wait_for() の戻り値が true であること。
@@ -679,9 +681,11 @@ TEST_F(porterSendRecvHandleConcurrencyTest, tcp_bidir_consecutive_close_receiver
     potr_service_def service = make_tcp_service(test_ports[0]);
     potr_context *client = nullptr;
     // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, record_callback, &server, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
+                                         record_callback, &server, nullptr));
     // [状態確認] - 送信側の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, bidir_client_cb, &client, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
+                                         bidir_client_cb, &client, nullptr));
     clients.push_back(client);
     // [状態確認] - 送受信双方の TCP_BIDIR ハンドルが CONNECTED になったこと。
     ASSERT_TRUE(wait_for([] { return s_client_connected && !s_connected_peers.empty(); }));
@@ -735,9 +739,11 @@ TEST_F(porterSendRecvHandleConcurrencyTest, tcp_bidir_both_send_consecutive_clos
     potr_service_def service = make_tcp_service(test_ports[0]);
     potr_context *client = nullptr;
     // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, record_callback, &server, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
+                                         record_callback, &server, nullptr));
     // [状態確認] - 送信側の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, bidir_client_cb, &client, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
+                                         bidir_client_cb, &client, nullptr));
     clients.push_back(client);
     // [状態確認] - 送受信双方の TCP_BIDIR ハンドルが CONNECTED になったこと。
     ASSERT_TRUE(wait_for([] { return s_client_connected && !s_connected_peers.empty(); }));
@@ -796,9 +802,11 @@ TEST_F(porterSendRecvHandleConcurrencyTest, tcp_bidir_both_send_consecutive_clos
     potr_service_def service = make_tcp_service(test_ports[0]);
     potr_context *client = nullptr;
     // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, record_callback, &server, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
+                                         record_callback, &server, nullptr));
     // [状態確認] - 送信側の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, bidir_client_cb, &client, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
+                                         bidir_client_cb, &client, nullptr));
     clients.push_back(client);
     // [状態確認] - 送受信双方の TCP_BIDIR ハンドルが CONNECTED になったこと。
     ASSERT_TRUE(wait_for([] { return s_client_connected && !s_connected_peers.empty(); }));

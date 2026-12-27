@@ -192,21 +192,21 @@ TEST_F(unicastRawGroupConfigTest, opens_from_config_with_explicit_member_id)
     // [手順] - potr_member_id_resolve_from_config() を呼び出す。
     const int resolve_ret = potr_member_id_resolve_from_config(path, kServiceId, &resolved);
     // [手順] - 送信役、受信役、メンバー ID 0、コールバックなしのそれぞれを指定して potr_service_open_from_config() を呼び出す。
-    rejected_rets.push_back(
-        potr_service_open_from_config(path, kServiceId, POTR_ROLE_SENDER, 1U, nullptr, 0U, kCallbacks[2], &rejected));
-    rejected_rets.push_back(
-        potr_service_open_from_config(path, kServiceId, POTR_ROLE_RECEIVER, 1U, nullptr, 0U, kCallbacks[2], &rejected));
-    rejected_rets.push_back(
-        potr_service_open_from_config(path, kServiceId, POTR_ROLE_MEMBER, 0U, nullptr, 0U, kCallbacks[2], &rejected));
-    rejected_rets.push_back(
-        potr_service_open_from_config(path, kServiceId, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, &rejected));
+    rejected_rets.push_back(potr_service_open_from_config(path, kServiceId, POTR_ROLE_SENDER, 1U, nullptr, 0U, nullptr,
+                                                          0U, kCallbacks[2], &rejected));
+    rejected_rets.push_back(potr_service_open_from_config(path, kServiceId, POTR_ROLE_RECEIVER, 1U, nullptr, 0U,
+                                                          nullptr, 0U, kCallbacks[2], &rejected));
+    rejected_rets.push_back(potr_service_open_from_config(path, kServiceId, POTR_ROLE_MEMBER, 0U, nullptr, 0U, nullptr,
+                                                          0U, kCallbacks[2], &rejected));
+    rejected_rets.push_back(potr_service_open_from_config(path, kServiceId, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr,
+                                                          0U, nullptr, &rejected));
     // [手順] - メンバー ID 1 と 2 を明示して potr_service_open_from_config() を呼び出す。
     // [確認_正常系] - メンバー ID 1 の potr_service_open_from_config() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK,
-              potr_service_open_from_config(path, kServiceId, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha));
+    ASSERT_EQ(POTR_OK, potr_service_open_from_config(path, kServiceId, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U,
+                                                     kCallbacks[0], &ha));
     // [確認_正常系] - メンバー ID 2 の potr_service_open_from_config() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK,
-              potr_service_open_from_config(path, kServiceId, POTR_ROLE_MEMBER, 2U, nullptr, 0U, kCallbacks[1], &hb));
+    ASSERT_EQ(POTR_OK, potr_service_open_from_config(path, kServiceId, POTR_ROLE_MEMBER, 2U, nullptr, 0U, nullptr, 0U,
+                                                     kCallbacks[1], &hb));
     // [手順] - 双方から全員へ potr_service_send() を呼び出す。
     const int from_a = potr_service_send(ha, POTR_PEER_ALL, "fromA", 5U, POTR_SEND_BLOCKING, nullptr);
     const int from_b = potr_service_send(hb, POTR_PEER_ALL, "fromB", 5U, POTR_SEND_BLOCKING, nullptr);
@@ -259,18 +259,18 @@ TEST_F(unicastRawGroupConfigTest, open_rejects_incomplete_definitions)
     for (const potr_service_def &definition : definitions)
     {
         // [手順] - 誤りを 1 つ含む定義を指定して potr_service_open() を呼び出す。
-        definition_rets.push_back(
-            potr_service_open(&g, &definition, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &handle, nullptr));
+        definition_rets.push_back(potr_service_open(&g, &definition, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U,
+                                                    kCallbacks[0], &handle, nullptr));
     }
     // [手順] - 正しい定義に、送信役、受信役、メンバー ID 0、コールバックなしを指定して potr_service_open() を呼び出す。
     argument_rets.push_back(
-        potr_service_open(&g, &valid, POTR_ROLE_SENDER, 1U, nullptr, 0U, kCallbacks[0], &handle, nullptr));
+        potr_service_open(&g, &valid, POTR_ROLE_SENDER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &handle, nullptr));
+    argument_rets.push_back(potr_service_open(&g, &valid, POTR_ROLE_RECEIVER, 1U, nullptr, 0U, nullptr, 0U,
+                                              kCallbacks[0], &handle, nullptr));
     argument_rets.push_back(
-        potr_service_open(&g, &valid, POTR_ROLE_RECEIVER, 1U, nullptr, 0U, kCallbacks[0], &handle, nullptr));
+        potr_service_open(&g, &valid, POTR_ROLE_MEMBER, 0U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &handle, nullptr));
     argument_rets.push_back(
-        potr_service_open(&g, &valid, POTR_ROLE_MEMBER, 0U, nullptr, 0U, kCallbacks[0], &handle, nullptr));
-    argument_rets.push_back(
-        potr_service_open(&g, &valid, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, &handle, nullptr));
+        potr_service_open(&g, &valid, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, nullptr, &handle, nullptr));
 
     // Assert
     // [確認_異常系] - definition_rets の 5 件が、すべて POTR_ERR_INVALID_CONFIG であること。
@@ -302,16 +302,19 @@ TEST_F(unicastRawGroupConfigTest, two_local_addresses_in_range_need_bind_address
     potr_peer_id first = POTR_PEER_NA;
     // [状態] - 固定のメンバー 1 のサービスを開き、ha に保持する。
     // [状態確認] - メンバー 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
 
     // Pre-Assert
 
     // Act
     // [手順] - bind するアドレスを渡さずに、範囲のメンバー 3 を指定して potr_service_open() を呼び出す。
-    const int without_ret = potr_service_open(&g, &s, POTR_ROLE_MEMBER, 3U, nullptr, 0U, kCallbacks[1], &hr, nullptr);
+    const int without_ret =
+        potr_service_open(&g, &s, POTR_ROLE_MEMBER, 3U, nullptr, 0U, nullptr, 0U, kCallbacks[1], &hr, nullptr);
     // [手順] - bind するアドレスに 127.0.31.2 を渡して、範囲のメンバー 3 を指定して potr_service_open() を呼び出す。
     // [確認_正常系] - bind するアドレスを渡した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 3U, bind_second, 1U, kCallbacks[1], &hr, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 3U, bind_second, 1U, nullptr, 0U, kCallbacks[1], &hr,
+                                         nullptr));
     // [手順] - 範囲の端局から全員へ potr_service_send() を呼び出す。
     const int send_ret = potr_service_send(hr, POTR_PEER_ALL, "range", 5U, POTR_SEND_BLOCKING, nullptr);
     const bool arrived = logs[0].waitForData("range");
@@ -359,7 +362,8 @@ TEST_F(unicastRawGroupConfigTest, auth_failure_threshold_follows_roster)
     // Act
     // [手順] - メンバー 1 を指定して potr_service_open() を呼び出す。
     // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
     {
         ContextAccess access(ha);
         ASSERT_NE(nullptr, access.ctx); // [状態確認] - access.ctx が nullptr 以外であること。

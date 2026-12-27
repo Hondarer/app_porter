@@ -1098,7 +1098,7 @@ class potrSendThreadPeerResultTest : public potrSendThreadUdpBatchTest, public W
 };
 
 // 相手ごとに送る種別で、相手へ送れなかったエントリを、その理由の失敗として完了させることの確認 (AC-13)
-// UDP の送出そのものの失敗は、成功として扱う。
+// GROUP は再送をしないため、すべての経路で UDP の送出に失敗したエントリも、失敗として扱う。
 // [サブ手順参照 名前=potrSendThreadUdpBatchTest.SetUp]
 TEST_P(potrSendThreadPeerResultTest, records_reason_of_unsent_entry)
 {
@@ -1182,5 +1182,5 @@ INSTANTIATE_TEST_SUITE_P(
            PeerResultParam{"group_seal_error", PeerFailure::SealError, POTR_ERR_UNKNOWN},
            PeerResultParam{"group_no_certificate", PeerFailure::NoCertificate, POTR_ERR_DISCONNECTED},
            PeerResultParam{"group_unknown_peer", PeerFailure::UnknownPeer, POTR_ERR_DISCONNECTED},
-           PeerResultParam{"group_sendto_error", PeerFailure::SendtoError, POTR_OK}),
+           PeerResultParam{"group_sendto_error", PeerFailure::SendtoError, POTR_ERR_IO}),
     [](const TestParamInfo<PeerResultParam> &param_info) { return std::string(param_info.param.name); });

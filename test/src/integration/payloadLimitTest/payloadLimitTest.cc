@@ -420,7 +420,7 @@ class payloadLimitFixture : public Test
         const bool sends_only = (role == POTR_ROLE_SENDER) && !is_bidirectional(service.type);
         // [状態] - 局の MTU を mtu、設定を max_payload として、サービスを開く。
         // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
-        ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, role, member_id, nullptr, 0U,
+        ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, role, member_id, nullptr, 0U, nullptr, 0U,
                                              sends_only ? nullptr : kCallbacks[index], &handles[index], nullptr));
     }
     // [サブ手順終了]

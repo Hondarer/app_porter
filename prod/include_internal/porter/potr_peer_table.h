@@ -312,6 +312,37 @@ extern "C"
     extern void potr_internal_group_send_fin_to_peer(potr_context *ctx, potr_internal_peer_context *peer);
 
     /**
+     *  @brief          GROUP で、閉塞を知らせる FIN を、指定した経路で相手へ送信します (peers_mutex 保持下で呼ぶ)。
+     *  @param[in,out]  ctx     セッション コンテキスト。
+     *  @param[in]      peer    対象ピア。
+     *  @param[in]      paths   送信する経路のビット。宛先が分からない経路と、開いていない経路は除きます。
+     *
+     *  閉塞の記録を加えた後に呼び出します。閉塞の判定を行わずに送ります。\n
+     *  最後の DATA を待たせる指定 (POTR_FLAG_FIN_TARGET_VALID) は付けません。
+     */
+    extern void potr_internal_group_send_block_fin(potr_context *ctx, potr_internal_peer_context *peer, uint32_t paths);
+
+    /**
+     *  @brief          閉塞した範囲の端局のセッションとアドレスを記録し、ピアを解放します (peers_mutex 保持下で呼ぶ)。
+     *  @param[in,out]  ctx     セッション コンテキスト。
+     *  @param[in,out]  peer    範囲の端局のピア。解放後は参照できません。
+     *  @param[in]      now     現在単調時刻。
+     *
+     *  切断の種別は POTR_INTERNAL_RELEASED_EXPIRED です。解除した後は、同じセッションの新しいパケットをすぐに受け入れます。
+     */
+    extern void potr_internal_group_release_blocked_peer(potr_context *ctx, potr_internal_peer_context *peer,
+                                                         cplat_monotonic_time now);
+
+    /**
+     *  @brief          閉塞で解放したピアの識別子から、解放したときの記録を返します (peers_mutex 保持下で呼ぶ)。
+     *  @param[in]      ctx     セッション コンテキスト。
+     *  @param[in]      peer_id ピアの識別子。
+     *  @return         記録へのポインター。閉塞で解放した記録がない場合は NULL。
+     */
+    extern const potr_internal_released_session_entry *potr_internal_group_find_blocked_release(const potr_context *ctx,
+                                                                                                potr_peer_id peer_id);
+
+    /**
      *  @brief  GROUP モードで、相手を切断した時刻から監視の期限が過ぎる時刻を返します。
      *  @param[in]  ctx セッション コンテキスト。
      *  @param[in]  now 現在単調時刻。

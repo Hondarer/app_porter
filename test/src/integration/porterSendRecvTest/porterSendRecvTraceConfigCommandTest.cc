@@ -222,9 +222,9 @@ TEST_F(porterSendRecvTraceConfigCommandTest, long_path_config_is_created_and_use
     const std::string trace_text = read_file(trace_path);
     // [手順] - サービス設定のパスを指定して、受信側と送信側のサービスを開く。
     const int receiver_ret = potr_service_open_from_config(config_path.c_str(), kServiceId, POTR_ROLE_RECEIVER, 0U,
-                                                           nullptr, 0U, receiver_callback, &receiver);
+                                                           nullptr, 0U, nullptr, 0U, receiver_callback, &receiver);
     const int sender_ret = potr_service_open_from_config(config_path.c_str(), kServiceId, POTR_ROLE_SENDER, 0U, nullptr,
-                                                         0U, nullptr, &sender);
+                                                         0U, nullptr, 0U, nullptr, &sender);
     // [手順] - 目印を含むメッセージを、送出の完了を待つ指定で送り、受信側に届くまで待つ。
     const int send_ret =
         potr_service_send(sender, POTR_PEER_NA, message.data(), message.size(), POTR_SEND_BLOCKING, nullptr);

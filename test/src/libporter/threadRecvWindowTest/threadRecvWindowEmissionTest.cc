@@ -215,24 +215,3 @@ TEST(threadRecvWindowEmissionTest, selected_reject_and_all_control_paths)
     // Cleanup
     delegate_real_cplat_local_lock_dispose(ctx.callback_mutex);
 }
-
-// PING の通番が次の受信通番と一致した場合の欠番待ち解除の確認
-TEST(threadRecvWindowEmissionTest, matching_ping_clears_pending_gap)
-{
-    // Arrange
-    potr_context ctx = {};
-    thread_recv_slot slot = {};
-    potr_packet ping = {};
-    ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
-    ctx.recv_gap.pending = 1;
-    slot.ctx = &ctx;
-    slot.recv_window = &ctx.recv_window;
-    slot.recv_gap = &ctx.recv_gap;
-    ping.flags = POTR_FLAG_PING;
-    ping.seq_num = ctx.recv_window.next_seq;
-    // Act
-    thread_recv_window_scan_ping_gap(&slot, &ping, 0);
-    // [手順] - 次の受信通番と同じ通番の PING で欠番を調べる。
-    // Assert
-    EXPECT_EQ(0, ctx.recv_gap.pending); // [確認_正常系] - 欠番待ちを解除すること。
-}

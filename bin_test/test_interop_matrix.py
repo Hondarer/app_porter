@@ -8,8 +8,10 @@ import dataclasses
 import io
 import json
 import os
+import queue
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
@@ -590,6 +592,62 @@ class FormatLogTest(unittest.TestCase):
     def test_prefix_per_side(self) -> None:
         text = matrix.format_log({"windows": ["a"], "wsl": ["b", "c"]})
         self.assertEqual("win: a\nwsl: b\nwsl: c\n", text)
+
+
+class WaitUntilTest(unittest.TestCase):
+    """待つ処理が、たまった行をすべて読んでから条件を調べることを確かめる。"""
+
+    def setUp(self) -> None:
+        self.queues = {"sender": queue.Queue(), "receiver": queue.Queue()}
+        self.logs = {"sender": [], "receiver": []}
+
+    def test_lines_on_one_side_are_read_without_waiting_for_the_other(self) -> None:
+        lines = [f"line {index}" for index in range(200)]
+        for line in lines:
+            self.queues["receiver"].put(line)
+
+        start = time.monotonic()
+        result = matrix.wait_until(self.queues, self.logs, lambda: "line 199" in self.logs["receiver"], 5)
+        elapsed = time.monotonic() - start
+
+        self.assertTrue(result)
+        self.assertLess(elapsed, 1.0)
+        self.assertEqual(lines, self.logs["receiver"])
+        self.assertEqual([], self.logs["sender"])
+
+    def test_condition_is_checked_after_both_sides_are_read(self) -> None:
+        checked = []
+        for index in range(3):
+            self.queues["sender"].put(f"sender {index}")
+            self.queues["receiver"].put(f"receiver {index}")
+
+        def check() -> bool:
+            checked.append((len(self.logs["sender"]), len(self.logs["receiver"])))
+            return True
+
+        self.assertTrue(matrix.wait_until(self.queues, self.logs, check, 5))
+        self.assertEqual([(3, 3)], checked)
+
+    def test_line_that_arrives_later_is_found(self) -> None:
+        checked = []
+
+        def check() -> bool:
+            checked.append(len(self.logs["sender"]))
+            if len(checked) == 2:
+                self.queues["sender"].put("ready")
+            return "ready" in self.logs["sender"]
+
+        self.assertTrue(matrix.wait_until(self.queues, self.logs, check, 5))
+        self.assertEqual([0, 0, 1], checked)
+
+    def test_returns_false_after_the_time_limit(self) -> None:
+        start = time.monotonic()
+        result = matrix.wait_until(self.queues, self.logs, lambda: False, 0.2)
+        elapsed = time.monotonic() - start
+
+        self.assertFalse(result)
+        self.assertGreaterEqual(elapsed, 0.2)
+        self.assertLess(elapsed, 5.0)
 
 
 if __name__ == "__main__":

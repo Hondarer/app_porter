@@ -79,7 +79,8 @@ TEST(porterSendRecvNonblockingStopIntegrationTest, udp_idle_multipath_bidir_n1_s
         potr_context *h = nullptr;
         // [状態] - 受信者としてサービスを開く。
         // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
-        ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, noop_cb, &h, nullptr));
+        ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U, noop_cb,
+                                             &h, nullptr));
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
         // Pre-Assert
@@ -109,7 +110,8 @@ TEST(porterSendRecvNonblockingStopIntegrationTest, udp_idle_multipath_bidir_n1_s
         potr_context *h = nullptr;
         // [状態] - 受信者としてサービスを開く。
         // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
-        ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, noop_cb, &h, nullptr));
+        ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U, noop_cb,
+                                             &h, nullptr));
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
         // Act_2
@@ -135,7 +137,8 @@ TEST(porterSendRecvNonblockingStopIntegrationTest, udp_idle_multipath_bidir_n1_s
         potr_context *h = nullptr;
         // [状態] - 受信者としてサービスを開く。
         // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
-        ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, noop_cb, &h, nullptr));
+        ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U, noop_cb,
+                                             &h, nullptr));
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
         // Act_3
@@ -160,7 +163,8 @@ TEST(porterSendRecvNonblockingStopIntegrationTest, udp_idle_multipath_bidir_n1_s
         potr_context *h = nullptr;
         // [状態] - 受信者としてサービスを開く。
         // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
-        ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, noop_cb, &h, nullptr));
+        ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U, noop_cb,
+                                             &h, nullptr));
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
         // Act_4
@@ -196,7 +200,8 @@ TEST(porterSendRecvNonblockingStopIntegrationTest, tcp_accept_wait_and_partial_h
         potr_context *h = nullptr;
         // [状態] - 受信者としてサービスを開く。
         // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
-        ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, noop_cb, &h, nullptr));
+        ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U, noop_cb,
+                                             &h, nullptr));
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
         // Pre-Assert
@@ -223,7 +228,8 @@ TEST(porterSendRecvNonblockingStopIntegrationTest, tcp_accept_wait_and_partial_h
         potr_context *h = nullptr;
         // [状態] - 受信者としてサービスを開く。
         // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
-        ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, noop_cb, &h, nullptr));
+        ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U, noop_cb,
+                                             &h, nullptr));
 
         cplat_error detail = {};
         cplat_socket client = CPLAT_INVALID_SOCKET;
@@ -284,10 +290,12 @@ TEST(porterSendRecvNonblockingStopIntegrationTest, multicast_send_recv_with_ttl)
     potr_context *tx = nullptr;
     // [状態] - 受信者としてサービスを開く。
     // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, noop_cb, &rx, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U, noop_cb, &rx,
+                                         nullptr));
     // [状態] - 送信者としてサービスを開く。
     // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &svc, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, &tx, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&global, &svc, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U, nullptr, &tx, nullptr));
 
     const char msg[] = "mcast-ttl";
 

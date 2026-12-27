@@ -84,13 +84,13 @@ TEST(certificatePacketTest, preserves_state_before_authentication)
     {
         EXPECT_EQ(POTR_ERR_DISCONNECTED, result); // [確認_異常系 回数=7] - 未確立のパケットを拒否すること。
     }
-    EXPECT_EQ(POTR_ERR_PROTOCOL, plaintext_result); // [確認_異常系] - 証明書方式で平文を拒否すること。
-    EXPECT_EQ(81U, context.recv_window.next_seq);   // [確認_異常系] - 受信ウィンドウを変更しないこと。
-    EXPECT_EQ(0U, context.replay_window.highest.hi); // [確認_異常系] - リプレイ窓の上位を変更しないこと。
+    EXPECT_EQ(POTR_ERR_PROTOCOL, plaintext_result);   // [確認_異常系] - 証明書方式で平文を拒否すること。
+    EXPECT_EQ(81U, context.recv_window.next_seq);     // [確認_異常系] - 受信ウィンドウを変更しないこと。
+    EXPECT_EQ(0U, context.replay_window.highest.hi);  // [確認_異常系] - リプレイ窓の上位を変更しないこと。
     EXPECT_EQ(91U, context.replay_window.highest.lo); // [確認_異常系] - リプレイ窓の下位を変更しないこと。
-    EXPECT_EQ(1, context.path_logical_alive[0]);    // [確認_異常系] - 経路状態を変更しないこと。
-    EXPECT_EQ(0, context.peer_session_known);       // [確認_異常系] - 相手セッションを採用しないこと。
-    EXPECT_EQ(0, context.group_key_known);          // [確認_異常系] - KEY を採用しないこと。
+    EXPECT_EQ(1, context.path_logical_alive[0]);      // [確認_異常系] - 経路状態を変更しないこと。
+    EXPECT_EQ(0, context.peer_session_known);         // [確認_異常系] - 相手セッションを採用しないこと。
+    EXPECT_EQ(0U, context.group_keys.current.number); // [確認_異常系] - KEY を採用しないこと。
 
     // Cleanup
     potr_internal_certificate_dispose(&context);
@@ -152,8 +152,8 @@ TEST(certificatePacketTest, monitor_list_sealed_with_group_key_is_verified_and_w
     sender_ctx.session_id = kSenderSessionId;
     sender_ctx.session_ts.tv_sec = kSenderSec;
     sender_ctx.session_ts.tv_nsec = kSenderNsec;
-    sender_ctx.group_key_known = 1;
-    std::memcpy(sender_ctx.group_key, group_key.data(), POTR_CRYPTO_KEY_SIZE);
+    sender_ctx.group_keys.current.number = 1U;
+    std::memcpy(sender_ctx.group_keys.current.secret, group_key.data(), POTR_CRYPTO_KEY_SIZE);
     sender_receiver.certificate.established = 1;
     sender_ctx.receivers = &sender_receiver;
     potr_internal_tx_session_init(&sender_ctx.tx_session);
@@ -170,8 +170,8 @@ TEST(certificatePacketTest, monitor_list_sealed_with_group_key_is_verified_and_w
     wrong_sender_ctx.session_id = kSenderSessionId;
     wrong_sender_ctx.session_ts.tv_sec = kSenderSec;
     wrong_sender_ctx.session_ts.tv_nsec = kSenderNsec;
-    wrong_sender_ctx.group_key_known = 1;
-    std::memcpy(wrong_sender_ctx.group_key, wrong_group_key.data(), POTR_CRYPTO_KEY_SIZE);
+    wrong_sender_ctx.group_keys.current.number = 1U;
+    std::memcpy(wrong_sender_ctx.group_keys.current.secret, wrong_group_key.data(), POTR_CRYPTO_KEY_SIZE);
     wrong_sender_receiver.certificate.established = 1;
     wrong_sender_ctx.receivers = &wrong_sender_receiver;
     potr_internal_tx_session_init(&wrong_sender_ctx.tx_session);
@@ -193,8 +193,8 @@ TEST(certificatePacketTest, monitor_list_sealed_with_group_key_is_verified_and_w
     receiver_ctx.peer_session_id = kSenderSessionId;
     receiver_ctx.peer_session_ts.tv_sec = kSenderSec;
     receiver_ctx.peer_session_ts.tv_nsec = kSenderNsec;
-    receiver_ctx.group_key_known = 1;
-    std::memcpy(receiver_ctx.group_key, group_key.data(), POTR_CRYPTO_KEY_SIZE);
+    receiver_ctx.group_keys.current.number = 1U;
+    std::memcpy(receiver_ctx.group_keys.current.secret, group_key.data(), POTR_CRYPTO_KEY_SIZE);
     receiver_ctx.certificate.established = 1;
     receiver_ctx.certificate.peer_known = 1;
     {

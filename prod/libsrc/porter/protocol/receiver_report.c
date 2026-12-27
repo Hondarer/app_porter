@@ -70,6 +70,7 @@ static int monotonic_add(cplat_monotonic_time start, cplat_timespan duration, cp
 static int monotonic_elapsed_compare(cplat_monotonic_time now, cplat_monotonic_time start, cplat_timespan duration,
                                      int *order_out);
 
+static void deactivate_receiver(const potr_context *ctx, potr_internal_receiver *receiver, const char *reason);
 static int receiver_limits_payload(const potr_context *ctx, const potr_internal_receiver *receiver,
                                    cplat_monotonic_time now);
 static int is_monitoring_sender(const potr_context *ctx);
@@ -118,21 +119,8 @@ uint8_t potr_internal_receiver_groups_locked(potr_context *ctx, cplat_monotonic_
                                       &health_timeout_order) == CPLAT_OK &&
             health_timeout_order >= 0)
         {
-            receiver->active = 0;
+            deactivate_receiver(ctx, receiver, "report expired");
             (void)monotonic_add(receiver->last_report_at, ctx->health_timeout.value, &receiver->retired_at);
-            receiver->flow_unexclude_pending = 0;
-            receiver->flow_unexclude_since_at = (cplat_monotonic_time){0, 0};
-
-            if (receiver->flow_excluded)
-            {
-                /* 期限切れを検出した時点で解き、同一セッションの REPORT の再開時も除外を引き継がせない。 */
-                receiver->flow_excluded = 0;
-                receiver->flow_stall_accum = cplat_timespan_zero();
-                receiver->flow_stall_accum_decay_remainder = 0U;
-                POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
-                           "flow_control[service_id=%" PRId64 "]: receiver session=%u unexcluded (report expired)",
-                           ctx->service.service_id, (unsigned)receiver->session_id);
-            }
         }
 
         if (receiver_limits_payload(ctx, receiver, now) != 0 &&
@@ -181,6 +169,19 @@ uint8_t potr_internal_receiver_groups_locked(potr_context *ctx, cplat_monotonic_
 uint8_t potr_internal_receiver_groups_at_locked(potr_context *ctx, cplat_monotonic_time now)
 {
     return potr_internal_receiver_groups_locked(ctx, now);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_receiver_retire_locked(potr_context *ctx, potr_internal_receiver *receiver, cplat_monotonic_time now)
+{
+    deactivate_receiver(ctx, receiver, "receiver retired");
+    receiver->retired_at = now;
+    potr_internal_optional_monotonic_time_clear(&receiver->flow_request_expires_at);
+    receiver->flow_request_reasons = 0U;
+
+    /* 活動中でも要求中でもないため、監視対象から外れ、送出上限も破棄される。 */
+    monitor_select_locked(ctx, now);
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -833,6 +834,26 @@ static int monotonic_elapsed_compare(cplat_monotonic_time now, cplat_monotonic_t
     }
 
     return cplat_timespan_compare(&elapsed, &duration, order_out);
+}
+
+/*
+ * 受信者を活動中から外す。除外はこの時点で解き、同じセッションの受信報告が再開したときに引き継がせない。
+ * callback_mutex を保持して呼ぶ。
+ */
+static void deactivate_receiver(const potr_context *ctx, potr_internal_receiver *receiver, const char *reason)
+{
+    receiver->active = 0;
+    receiver->flow_unexclude_pending = 0;
+    receiver->flow_unexclude_since_at = (cplat_monotonic_time){0, 0};
+
+    if (receiver->flow_excluded)
+    {
+        receiver->flow_excluded = 0;
+        receiver->flow_stall_accum = cplat_timespan_zero();
+        receiver->flow_stall_accum_decay_remainder = 0U;
+        POTR_TRACE(CPLAT_TRACE_LEVEL_INFO, "flow_control[service_id=%" PRId64 "]: receiver session=%u unexcluded (%s)",
+                   ctx->service.service_id, (unsigned)receiver->session_id, reason);
+    }
 }
 
 /*

@@ -33,8 +33,8 @@
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_service_open_from_config(const char *config_path, int64_t service_id, potr_role role, uint32_t member_id,
-                                  const char *const *bind_addrs, size_t bind_addr_count, potr_recv_fn callback,
-                                  potr_context **handle)
+                                  const char *const *bind_addrs, size_t bind_addr_count, const potr_block_entry *blocks,
+                                  size_t block_count, potr_recv_fn callback, potr_context **handle)
 {
     potr_global_config global;
     potr_internal_config_service owned = {0};
@@ -154,7 +154,7 @@ int potr_service_open_from_config(const char *config_path, int64_t service_id, p
     if (result == POTR_OK)
     {
         result = api_service_open_validated(&global, &owned.definition, role, member_id, bind_addrs, bind_addr_count,
-                                            callback, handle, trace_config_path);
+                                            blocks, block_count, callback, handle, trace_config_path);
     }
     else
     {

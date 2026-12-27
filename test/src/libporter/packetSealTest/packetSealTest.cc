@@ -19,6 +19,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace testing;
@@ -366,7 +367,7 @@ TEST(packetSealTest, malformed_monotonic_times_use_sentinel)
     }
 }
 
-// 通番、時刻、自局の上限の書き換えを認証で検出することの確認
+// 通番、時刻、自局の上限、鍵の番号の書き換えを認証で検出することの確認
 TEST(packetSealTest, header_tampering_fails_authentication)
 {
     // Arrange
@@ -376,15 +377,15 @@ TEST(packetSealTest, header_tampering_fails_authentication)
     uint8_t key[POTR_CRYPTO_KEY_SIZE] = {};
     uint8_t wire[128] = {};
     size_t wire_size = sizeof(wire);
-    const size_t offsets[] = {33, 43, 47, 55, 63, 71, 79, 87, 95};
-    int actual_ret[9] = {};
+    const size_t offsets[] = {33, 34, 43, 47, 55, 63, 71, 79, 87, 95};
+    int actual_ret[10] = {};
     packet.protocol_version = cplat_hton32(POTR_PROTOCOL_VERSION);
     potr_internal_tx_session_init(&session);
     // [状態確認] - 認証タグだけを持つパケットの準備が成功すること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_seal(&session, &packet, key, wire, &wire_size));
     // Pre-Assert
     // Act
-    for (size_t i = 0; i < 9; i++)
+    for (size_t i = 0; i < 10; i++)
     {
         std::array<uint8_t, 128> tampered = {};
         std::memcpy(tampered.data(), wire, wire_size);
@@ -394,12 +395,12 @@ TEST(packetSealTest, header_tampering_fails_authentication)
         // [状態確認] - 改ざん後のヘッダーを解析できること。
         ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&opened, tampered.data(), wire_size));
         actual_ret[i] = potr_internal_packet_open(&opened, tampered.data(), key, plaintext, sizeof(plaintext));
-        // [手順] - max_receive_payload、member_id、tx_counter_high、tx_counter、UTC、経過時間、session_tv_nsec を書き換えて開封する。
+        // [手順] - max_receive_payload、key_number、member_id、tx_counter_high、tx_counter、UTC、経過時間、session_tv_nsec を書き換えて開封する。
     }
     // Assert
     for (int actual : actual_ret)
     {
-        EXPECT_EQ(POTR_ERR_PROTOCOL, actual); // [確認_異常系 回数=9] - 各ヘッダー改ざんが認証失敗になること。
+        EXPECT_EQ(POTR_ERR_PROTOCOL, actual); // [確認_異常系 回数=10] - 各ヘッダー改ざんが認証失敗になること。
     }
 }
 
@@ -869,7 +870,7 @@ TEST(packetSealTest, hkdf_info_matches_exact_spec_bytes)
 
     // Assert
     const std::vector<uint8_t> expected_suffix_unicast = {
-        0x00, 0x00, 0x00, 0x06,                         // protocol_version = 6
+        0x00, 0x00, 0x00, 0x07,                         // protocol_version = 7
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0xE9, // service_id = 1001
         0x00, 0x00, 0x00, 0x01,                         // sender_member_id = 1
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0A, // session_tv_sec = 10
@@ -881,7 +882,7 @@ TEST(packetSealTest, hkdf_info_matches_exact_spec_bytes)
         0xCD, 0xEF, 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB  // key_generation low
     };
     const std::vector<uint8_t> expected_suffix_shared = {
-        0x00, 0x00, 0x00, 0x06,                         // protocol_version = 6
+        0x00, 0x00, 0x00, 0x07,                         // protocol_version = 7
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0xE9, // service_id = 1001
         0x00, 0x00, 0x00, 0x01,                         // sender_member_id = 1
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0A, // session_tv_sec = 10
@@ -896,20 +897,20 @@ TEST(packetSealTest, hkdf_info_matches_exact_spec_bytes)
     ASSERT_EQ(57U, expected_suffix_shared.size());
 
     // PSK info: 78 bytes
-    std::vector<uint8_t> expected_psk(reinterpret_cast<const uint8_t *>("porter-psk-session-v6"),
-                                      reinterpret_cast<const uint8_t *>("porter-psk-session-v6") + 21U);
+    std::vector<uint8_t> expected_psk(reinterpret_cast<const uint8_t *>("porter-psk-session-v7"),
+                                      reinterpret_cast<const uint8_t *>("porter-psk-session-v7") + 21U);
     expected_psk.insert(expected_psk.end(), expected_suffix_unicast.begin(), expected_suffix_unicast.end());
     EXPECT_EQ(expected_psk, psk_info); // [確認_正常系] - PSK info が仕様どおりの 78 バイトであること。
 
     // CERT info: 79 bytes
-    std::vector<uint8_t> expected_cert(reinterpret_cast<const uint8_t *>("porter-cert-session-v6"),
-                                       reinterpret_cast<const uint8_t *>("porter-cert-session-v6") + 22U);
+    std::vector<uint8_t> expected_cert(reinterpret_cast<const uint8_t *>("porter-cert-session-v7"),
+                                       reinterpret_cast<const uint8_t *>("porter-cert-session-v7") + 22U);
     expected_cert.insert(expected_cert.end(), expected_suffix_unicast.begin(), expected_suffix_unicast.end());
     EXPECT_EQ(expected_cert, cert_info); // [確認_正常系] - CERT info が仕様どおりの 79 バイトであること。
 
     // GROUP info: 80 bytes
-    std::vector<uint8_t> expected_group(reinterpret_cast<const uint8_t *>("porter-group-session-v6"),
-                                        reinterpret_cast<const uint8_t *>("porter-group-session-v6") + 23U);
+    std::vector<uint8_t> expected_group(reinterpret_cast<const uint8_t *>("porter-group-session-v7"),
+                                        reinterpret_cast<const uint8_t *>("porter-group-session-v7") + 23U);
     expected_group.insert(expected_group.end(), expected_suffix_shared.begin(), expected_suffix_shared.end());
     EXPECT_EQ(expected_group, group_info); // [確認_正常系] - GROUP info が仕様どおりの 80 バイトであること。
 }
@@ -1301,4 +1302,175 @@ TEST(packetSealTest, auth_failures_of_every_generation_are_counted_together)
     EXPECT_EQ(POTR_ERR_PROTOCOL, malformed_ret); // [確認_異常系] - malformed_ret が POTR_ERR_PROTOCOL であること。
     // [確認_正常系] - ctx.auth_failures.count が 10 のままであること。(照合しなかったパケットを数えないことの確認)
     EXPECT_EQ(10U, ctx.auth_failures.count);
+}
+
+namespace
+{
+
+/* 送出番号の下位 96 ビットと、セッションの識別子を持つ、受け入れたパケットを作る。 */
+potr_packet accepted_packet(uint32_t session_id, uint32_t counter_high, uint64_t counter_low)
+{
+    potr_packet packet = {};
+
+    packet.session_id = session_id;
+    packet.tx_counter_high = counter_high;
+    packet.tx_counter = counter_low;
+
+    return packet;
+}
+
+/* 番号 counter を示す NACK のペイロードを、session が送った番号へ戻す。戻り値は結果コードである。 */
+int resolve_nack_counter(potr_internal_tx_session *session, uint32_t counter_high, uint64_t counter_low,
+                         potr_internal_u128 *counter_out)
+{
+    potr_packet nack = {};
+    potr_internal_packet_session_hdr identity = {};
+    uint8_t payload[POTR_NACK_PAYLOAD_SIZE] = {};
+    const int build_result = potr_internal_packet_build_nack(&nack, &identity, 1U, payload, counter_high, counter_low);
+
+    if (build_result != POTR_OK)
+    {
+        return build_result;
+    }
+
+    nack.payload_size = cplat_ntoh16(nack.payload_size);
+
+    return potr_internal_tx_session_resolve_nack(session, &nack, counter_out);
+}
+
+} // namespace
+
+// 受け入れたパケットの最大の送出番号を、順不同、96 ビットの一巡、セッションの切り替わりで正しく記録することの確認
+// potr-req: id=POTR-DELIVERY-FUNC-003; uuid=a7112d86-f721-45e9-aa27-adf0b87b6e7a
+TEST(packetSealTest, accepted_counter_keeps_highest_for_each_session)
+{
+    // Arrange
+    potr_internal_accepted_counter record = {};
+    potr_packet packet = accepted_packet(1U, UINT32_MAX, UINT64_MAX - 1U);
+    std::vector<std::pair<uint64_t, uint64_t>> highest;
+
+    // Pre-Assert
+
+    // Act
+    potr_internal_accepted_counter_note(&record, &packet); // [手順] - 96 ビットの最大値の 1 つ手前の番号を受け入れる。
+    highest.emplace_back(record.highest.hi, record.highest.lo);
+    packet = accepted_packet(1U, 0U, 2U);
+    potr_internal_accepted_counter_note(&record, &packet); // [手順] - 一巡した後の番号 2 を受け入れる。
+    highest.emplace_back(record.highest.hi, record.highest.lo);
+    packet = accepted_packet(1U, UINT32_MAX, UINT64_MAX);
+    potr_internal_accepted_counter_note(&record, &packet); // [手順] - 一巡する前の番号を、遅れて受け入れる。
+    highest.emplace_back(record.highest.hi, record.highest.lo);
+    packet = accepted_packet(2U, 0U, 7U);
+    potr_internal_accepted_counter_note(&record, &packet); // [手順] - 別のセッションの番号 7 を受け入れる。
+    highest.emplace_back(record.highest.hi, record.highest.lo);
+    potr_internal_accepted_counter_note(nullptr, &packet); // [手順] - 記録先を指定せずに呼び出す。
+
+    // Assert
+    const std::vector<std::pair<uint64_t, uint64_t>> expected = {
+        {UINT64_C(0xFFFFFFFF), UINT64_MAX - 1U}, {UINT64_C(0x100000000), 2U}, {UINT64_C(0x100000000), 2U}, {0U, 7U}};
+    // [確認_正常系] - 一巡を超えて増え、遅れて届いた番号では戻らず、セッションが替わると始め直すこと。
+    EXPECT_EQ(expected, highest);
+    EXPECT_EQ(2U, record.session_id); // [確認_正常系] - record.session_id が 2 であること。
+}
+
+// NACK の番号を、送信側の現在の番号を基準に戻し、まだ使っていない番号と長さの違うペイロードを拒否することの確認
+// potr-req: id=POTR-DELIVERY-FUNC-003; uuid=a7112d86-f721-45e9-aa27-adf0b87b6e7a
+TEST(packetSealTest, nack_counter_is_resolved_against_used_counters)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    potr_internal_tx_session session = {};
+    potr_internal_u128 used = {};
+    potr_internal_u128 wrapped = {};
+    potr_internal_u128 before_wrap = {};
+    potr_internal_u128 ignored = {};
+    potr_packet short_nack = {};
+    uint8_t payload[POTR_NACK_PAYLOAD_SIZE] = {};
+    potr_internal_tx_session_init(&session);
+    session.next_counter_lo = 100U; // [状態] - 番号 0 から 99 を使ったセッションを用意する。
+
+    // Pre-Assert
+
+    // Act
+    const int used_ret = resolve_nack_counter(&session, 0U, 99U, &used);       // [手順] - 最後に使った番号を渡す。
+    const int unused_ret = resolve_nack_counter(&session, 0U, 100U, &ignored); // [手順] - 次に使う番号を渡す。
+    session.next_counter_hi = UINT64_C(0x100000000);
+    session.next_counter_lo = 5U; // [手順] - 番号を 2^96 + 4 まで使ったことにする。
+    const int wrapped_ret = resolve_nack_counter(&session, 0U, 4U, &wrapped);
+    const int before_ret = resolve_nack_counter(&session, UINT32_MAX, UINT64_MAX, &before_wrap);
+    const int wrapped_unused_ret = resolve_nack_counter(&session, 0U, 5U, &ignored);
+    // [手順] - 一巡した後の最後の番号、一巡する前の番号、一巡した後の次の番号を渡す。
+    short_nack.payload = payload;
+    short_nack.payload_size = POTR_NACK_PAYLOAD_SIZE - 1U;
+    const int short_ret = potr_internal_tx_session_resolve_nack(&session, &short_nack, &ignored);
+    short_nack.payload_size = POTR_NACK_PAYLOAD_SIZE + 1U;
+    const int long_ret = potr_internal_tx_session_resolve_nack(&session, &short_nack, &ignored);
+    // [手順] - ペイロードが 11 バイトと 13 バイトの NACK を渡す。
+
+    // Assert
+    EXPECT_EQ(POTR_OK, used_ret);                    // [確認_正常系] - used_ret が POTR_OK であること。
+    EXPECT_EQ(99U, used.lo);                         // [確認_正常系] - used.lo が 99 であること。
+    EXPECT_EQ(POTR_ERR_PROTOCOL, unused_ret);        // [確認_異常系] - unused_ret が POTR_ERR_PROTOCOL であること。
+    EXPECT_EQ(POTR_OK, wrapped_ret);                 // [確認_正常系] - wrapped_ret が POTR_OK であること。
+    EXPECT_EQ(UINT64_C(0x100000000), wrapped.hi);    // [確認_正常系] - wrapped.hi が 2^32 であること。
+    EXPECT_EQ(4U, wrapped.lo);                       // [確認_正常系] - wrapped.lo が 4 であること。
+    EXPECT_EQ(POTR_OK, before_ret);                  // [確認_正常系] - before_ret が POTR_OK であること。
+    EXPECT_EQ(UINT64_C(0xFFFFFFFF), before_wrap.hi); // [確認_正常系] - before_wrap.hi が 2^32 - 1 であること。
+    EXPECT_EQ(UINT64_MAX, before_wrap.lo);           // [確認_正常系] - before_wrap.lo が 2^64 - 1 であること。
+    // [確認_異常系] - wrapped_unused_ret が POTR_ERR_PROTOCOL であること。
+    EXPECT_EQ(POTR_ERR_PROTOCOL, wrapped_unused_ret);
+    EXPECT_EQ(POTR_ERR_PROTOCOL, short_ret); // [確認_異常系] - short_ret が POTR_ERR_PROTOCOL であること。
+    EXPECT_EQ(POTR_ERR_PROTOCOL, long_ret);  // [確認_異常系] - long_ret が POTR_ERR_PROTOCOL であること。
+}
+
+// 暗号化した NACK のペイロードを開封でき、認証タグだけの NACK はペイロードを持たないことの確認
+TEST(packetSealTest, encrypted_nack_round_trip)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    potr_internal_tx_session session = {};
+    potr_internal_packet_session_hdr identity = {17, 23, 41, 0U, 7};
+    uint8_t key[POTR_CRYPTO_KEY_SIZE] = {};
+    uint8_t payload[POTR_NACK_PAYLOAD_SIZE] = {};
+    int open_ret[2] = {};
+    uint16_t opened_size[2] = {};
+    std::vector<uint8_t> opened_payload;
+    potr_internal_tx_session_init(&session);
+
+    // Pre-Assert
+
+    // Act
+    for (size_t i = 0U; i < 2U; i++)
+    {
+        potr_packet packet = {};
+        potr_packet opened = {};
+        uint8_t wire[128] = {};
+        uint8_t plaintext[POTR_NACK_PAYLOAD_SIZE] = {};
+        size_t wire_size = sizeof(wire);
+        // [状態確認] - potr_internal_packet_build_nack() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_internal_packet_build_nack(&packet, &identity, 3U, payload, 0xA1A2A3A4U, 77U));
+        if (i == 1U)
+        {
+            packet.payload = nullptr;
+            packet.payload_size = 0U;
+        }
+        // [状態確認] - potr_internal_packet_seal() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_internal_packet_seal(&session, &packet, key, wire, &wire_size));
+        // [状態確認] - potr_internal_packet_parse() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&opened, wire, wire_size));
+        // [手順] - 12 バイトのペイロードを持つ NACK と、認証タグだけの NACK を開封する。
+        open_ret[i] = potr_internal_packet_open(&opened, wire, key, plaintext, sizeof(plaintext));
+        opened_size[i] = opened.payload_size;
+        if (i == 0U)
+        {
+            opened_payload.assign(plaintext, plaintext + sizeof(plaintext));
+        }
+    }
+
+    // Assert
+    EXPECT_EQ(POTR_OK, open_ret[0]); // [確認_正常系] - open_ret[0] が POTR_OK であること。
+    EXPECT_EQ(12U, opened_size[0]);  // [確認_正常系] - opened_size[0] が 12 であること。
+    // [確認_正常系] - 開封したペイロードが、封緘の前と一致すること。
+    EXPECT_EQ(std::vector<uint8_t>(payload, payload + sizeof(payload)), opened_payload);
+    EXPECT_EQ(0U, opened_size[1]); // [確認_異常系] - 認証タグだけの NACK のペイロード長が 0 で、番号を持たないこと。
 }

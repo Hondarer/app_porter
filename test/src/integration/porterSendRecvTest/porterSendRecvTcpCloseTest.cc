@@ -163,7 +163,8 @@ bool open_connected_sender(const close_case &param, uint16_t port, uint32_t clos
     }
 
     if (!peer.start_listening(0) ||
-        potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, callback, handle, nullptr) != POTR_OK ||
+        potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U, callback, handle,
+                          nullptr) != POTR_OK ||
         !peer.accept_connection(0))
     {
         return false;

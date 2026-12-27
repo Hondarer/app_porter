@@ -31,7 +31,7 @@ typedef struct potr_internal_certificate_state
     uint8_t peer_identity[POTR_IDENTITY_SIZE]; /**< 相手のセッション識別子の NBO 表現。 */
     cplat_ipv4_endpoint destination[POTR_MAX_PATH]; /**< ハンドシェイク専用の返送先。 */
     int retry_alignment_padding;                    /**< retry_at を 8 バイト境界に揃えるパディング。 */
-    cplat_monotonic_time retry_at;                  /**< ハンドシェイクを開始した単調時刻。 */
+    cplat_monotonic_time retry_at;                  /**< 再試行の間隔の起点とする単調時刻。 */
     potr_internal_auth_failure_state auth_failures; /**< 相手ごとの receive_key に対する認証失敗の計数。 */
     int established;                                /**< 鍵の導出が完了したか。 */
     int peer_known;                                 /**< 導出文脈の相手識別子を取得したか。 */
@@ -40,6 +40,12 @@ typedef struct potr_internal_certificate_state
     int retransmitted;                              /**< DTLS の再送期限を処理済みか。 */
     int client_random_known;                        /**< client_random を取得したか。 */
     uint8_t client_random[POTR_INTERNAL_DTLS_RANDOM_SIZE]; /**< GROUP の開始側でない局が受けた ClientHello の乱数。 */
+    cplat_monotonic_time key_send_at;                      /**< 一対多の送信者が、返信のない KEY を次に送る時刻。 */
+    uint32_t key_verified_round; /**< 一対多の送信者が、証明書を確かめ直した最後の回の番号。 */
+    uint8_t key_number_waiting; /**< 一対多の送信者が、受け取りの返信を待っているグループ鍵の番号。0 は待っていない。 */
+    uint8_t key_awaited; /**< グループ鍵の配布中に鍵の確立をやり直したため、確立の前から返信を待つ相手に数えるか。 */
+    uint8_t key_overdue; /**< 配布の期限までに返信がなかったため、KEY を長い間隔で送り直しているか。 */
+    uint8_t _pad_key[1]; /**< 8 [byte] 境界のパディング。 */
 } potr_internal_certificate_state;
 
 #ifdef __cplusplus
@@ -69,7 +75,7 @@ extern "C"
     void potr_internal_certificate_dispose(potr_context *ctx);
 
     /**
- *  @brief          UDP の HANDSHAKE と KEY を消費します。
+ *  @brief          UDP の HANDSHAKE、KEY、KEY_ACK を消費します。
  *  @param[in,out]  ctx サービス。NULL は不可です。
  *  @param[in,out]  packet 解析済み受信パケット。NULL は不可です。
  *  @param[in]      wire_header 受信した NBO ヘッダー。NULL は不可です。
@@ -90,17 +96,68 @@ extern "C"
     void potr_internal_certificate_tick(potr_context *ctx, cplat_monotonic_time now);
 
     /**
+     *  @brief          GROUP で、再試行の時刻を待たずに、1 つの相手との鍵の確立を始めます。
+     *  @param[in,out]  ctx         サービス。NULL は不可です。
+     *  @param[in]      member_id   相手のメンバー ID。
+     *  @param[in]      now         現在の単調時刻。
+     *  @note           呼び出し元が peers_mutex を保持します。
+     *                  相手が鍵の確立を始める側の場合と、いまの鍵を使える場合は、何もしません。
+     */
+    void potr_internal_certificate_group_connect(potr_context *ctx, uint32_t member_id, cplat_monotonic_time now);
+
+    /**
+     *  @brief          GROUP で、自局から始めた、途中の鍵の確立をやめます。
+     *  @param[in,out]  ctx         サービス。NULL は不可です。
+     *  @param[in]      member_id   相手のメンバー ID。
+     *  @note           呼び出し元が peers_mutex を保持します。
+     */
+    void potr_internal_certificate_group_forget(potr_context *ctx, uint32_t member_id);
+
+    /**
  *  @brief          パケットに対応する方向別の鍵をコピーします。
  *  @param[in,out]  ctx サービス。NULL は不可です。
  *  @param[in]      session 送信時の自セッション。受信時は NULL。
  *  @param[in]      packet 送信時は NBO、受信時はホスト形式。NULL は不可です。
  *  @param[in]      sending 送信方向なら非 0。
  *  @param[out]     key 呼び出し側が使用後に消去する鍵。NULL は不可です。
+ *  @param[out]     key_number_out グループ鍵の場合はその番号、それ以外は 0 を設定します。NULL は不要を表します。
  *  @return         鍵が確立済みなら POTR_OK、未確立または相手不一致なら POTR_ERR_DISCONNECTED。引数不正は POTR_ERR_INVALID_ARGUMENT。
+ *                  受信したパケットのグループ鍵の番号を持っていない場合は POTR_ERR_DISCONNECTED、
+ *                  認証の失敗が続いてその鍵での受信を止めている場合は POTR_ERR_PROTOCOL。
  *  @note           内部で certificate_mutex を取得します。ピアの参照中は呼び出し側が peers_mutex を保持します。
  */
     int potr_internal_certificate_key(potr_context *ctx, const potr_internal_tx_session *session,
-                                      const potr_packet *packet, int sending, uint8_t key[POTR_CRYPTO_KEY_SIZE]);
+                                      const potr_packet *packet, int sending, uint8_t key[POTR_CRYPTO_KEY_SIZE],
+                                      uint8_t *key_number_out);
+
+    /**
+ *  @brief          受信者が、グループ鍵で保護したパケットの認証の結果を記録します。
+ *  @param[in,out]  ctx サービス。NULL は不可です。
+ *  @param[in]      key_number パケットのグループ鍵の番号。
+ *  @param[in]      authenticated 認証と再送攻撃の検査に合格した場合は非 0、認証タグが一致しなかった場合は 0。
+ *  @note           合格したパケットが次の鍵で保護されている場合は、鍵を替えます。
+ *                  不合格の場合は、その鍵の認証の失敗を数えます。内部で certificate_mutex を取得します。
+ */
+    void potr_internal_certificate_note_group_key(potr_context *ctx, uint8_t key_number, int authenticated);
+
+    /**
+ *  @brief          認証の失敗が続き、いまのグループ鍵での受信を止めたことを、1 回だけ返します。
+ *  @param[in,out]  ctx サービス。NULL は不可です。
+ *  @return         止めた後の最初の呼び出しは 1、それ以外は 0。真偽を返すため、共通結果コードの適用対象外。
+ *  @note           内部で certificate_mutex を取得します。
+ */
+    int potr_internal_certificate_take_group_key_stop(potr_context *ctx);
+
+    /**
+ *  @brief          一対多の送信者から 1 つの受信者へ、返信を待っているグループ鍵を送ります。
+ *  @param[in,out]  ctx サービス。NULL は不可です。
+ *  @param[in,out]  state 鍵を確立した受信者の状態。NULL は不可です。key_number_waiting が指す鍵を送り、key_send_at を次の時刻に進めます。
+ *  @param[in]      now 現在の単調時刻。
+ *  @note           呼び出し側が certificate_mutex と callback_mutex を保持します。
+ *                  失敗は診断ログに残し、次の時刻に送り直します。
+ */
+    void potr_internal_certificate_send_group_key_locked(potr_context *ctx, potr_internal_certificate_state *state,
+                                                         cplat_monotonic_time now);
 
     struct potr_internal_peer_context;
 

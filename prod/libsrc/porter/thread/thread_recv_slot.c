@@ -45,6 +45,8 @@ void thread_recv_slot_init_ctx(thread_recv_slot *slot, potr_context *ctx)
     slot->dest_addr = ctx->dest_addr;
     slot->nack_dedup_buf = ctx->nack_dedup_buf;
     slot->nack_dedup_next = &ctx->nack_dedup_next;
+    slot->tx_session = &ctx->tx_session;
+    slot->accepted_counter = &ctx->accepted_counter;
     slot->peer_session_id = &ctx->peer_session_id;
     slot->peer_session_ts = &ctx->peer_session_ts;
     slot->peer_session_known = &ctx->peer_session_known;
@@ -80,6 +82,8 @@ void thread_recv_slot_init_peer(thread_recv_slot *slot, potr_context *ctx, potr_
     slot->dest_addr = peer->dest_addr;
     slot->nack_dedup_buf = peer->nack_dedup_buf;
     slot->nack_dedup_next = &peer->nack_dedup_next;
+    slot->tx_session = &peer->tx_session;
+    slot->accepted_counter = &peer->accepted_counter;
     slot->peer_session_id = &peer->peer_session_id;
     slot->peer_session_ts = &peer->peer_session_ts;
     slot->peer_session_known = &peer->peer_session_known;

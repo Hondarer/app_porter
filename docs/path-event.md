@@ -64,7 +64,7 @@ path logical の定義は通信種別で異なります。
 `UNICAST_RAW` / `MULTICAST_RAW` / `BROADCAST_RAW` / `UNICAST` / `MULTICAST` / `BROADCAST`
 
 - その path で有効な `PING` または `DATA` を受理すると 1 になります。
-- その path の受信タイムアウトで 0 になります。
+- その path の受信タイムアウト、または受信役での閉塞で 0 になります。閉塞は、解除するまで続きます。
 - RAW の 3 種で、届かない通番を飛ばした位置では、全 path が 0 になり、続けて配信する DATA (末尾の欠落では、PING または FIN) を受け取った path が 1 に戻ります。ほかの path は、次の有効な受信で 1 に戻ります。
 - service 全体が継続不能になった場合は、現在 1 の path をすべて 0 にします。
 
@@ -73,7 +73,7 @@ path logical の定義は通信種別で異なります。
 ### type 11 (UNICAST_RAW_GROUP)
 
 - その path で対象ピアからの有効な `PING` または `DATA` を受理すると 1 になります (往復確認は待ちません)。
-- その path の受信タイムアウトまたは FIN で 0 になります。
+- その path の受信タイムアウト、FIN、または閉塞で 0 になります。閉塞は、解除するまで続きます。
 - 届かない通番を飛ばした位置で、全 path が 0 になり、続けて配信する DATA (末尾の欠落では、PING または FIN) を受け取った path が 1 に戻ります。ほかの path は、次の有効な受信で 1 に戻ります。
 - この判定は peer 単位で持ち、別のピアの通信や経路状態へ影響しません。
 
@@ -126,7 +126,8 @@ bootstrap PING を含む往復確認が成立して初めて logical connected �
 
 の順で発火します。
 
-まだ別 path が 1 本以上 alive なら `DISCONNECTED` は発火しません。
+まだ別 path が 1 本以上 alive なら `DISCONNECTED` は発火しません。  
+経路の閉塞も同じ規則に従います。残りの path で通信を続ける間は `PATH_DISCONNECTED` だけを、最後の alive path を閉塞した時点で `DISCONNECTED` も発火します。
 
 ### service / peer 継続不能
 
@@ -137,6 +138,7 @@ RAW で届かない通番を飛ばした場合は継続できますが、欠落�
 - `REJECT` 受信
 - より新しいセッションの受信 (UDP の 1:1 と `unicast_raw_group` での相手の再起動。続く有効な受信で、改めて接続を通知します)
 - `potr_peer_disconnect()` (N:1 のみ)
+- `potr_service_block()` による、サービス全体、相手、または全経路の閉塞
 - TCP 全断
 
 この場合は、現在 1 の path をすべて 0 に設定してから、
@@ -177,6 +179,8 @@ RAW で届かない通番を飛ばした場合は継続できますが、欠落�
   `PATH_DISCONNECTED(path_idx)` が発火します。
 - 全 path が失われたときは残りの alive path をすべて 0 にしてから  
   `DISCONNECTED` を発火します。
+- ある path で相手の `FIN` を処理すると、全 path の接続を終えます。  
+  ほかの path に残った同じセッションのフレームでは、`PATH_CONNECTED` も `CONNECTED` も発火しません。
 
 ## 実装上の責務分担
 
@@ -190,6 +194,8 @@ RAW で届かない通番を飛ばした場合は継続できますが、欠落�
   UDP / TCP の受信事象を path logical 状態へ反映
 - `prod/libsrc/porter/thread/potr_connect_thread.c`  
   TCP path close と全断を path logical 状態へ反映
+- `prod/libsrc/porter/thread/thread_recv_block.c`  
+  閉塞を path logical 状態へ反映
 - `prod/libsrc/porter/api/potr_peer_disconnect.c`  
   N:1 peer 切断時の `PATH_DISCONNECTED` 群と `DISCONNECTED` を発火
 

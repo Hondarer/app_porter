@@ -60,16 +60,16 @@ TEST_P(certificateTest, sends_data_after_mutual_authentication)
     delivered.store(0U);
     connected_peer.store(POTR_PEER_NA);
     // [状態確認] - 受信側のサービスが開くこと。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, receive_data,
-                                         &receiving.value, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr,
+                                         0U, receive_data, &receiving.value, nullptr));
     potr_recv_fn sender_callback = nullptr;
     if (sender.definition.type == POTR_TYPE_UNICAST_BIDIR || sender.definition.type == POTR_TYPE_TCP_BIDIR)
     {
         sender_callback = receive_data;
     }
     // [状態確認] - 送信側のサービスが開くこと。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, 0U, nullptr, 0U, sender_callback, &sending.value,
-                                         nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
+                                         sender_callback, &sending.value, nullptr));
 
     // Pre-Assert
     // Act
@@ -151,11 +151,11 @@ TEST_P(certificatePayloadTest, different_payload_limits_establish_keys)
     connected_peer.store(POTR_PEER_NA);
     // [状態確認] - 受信側のサービスが開くこと。
     ASSERT_EQ(POTR_OK, potr_service_open(&receiver_global, &receiver.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U,
-                                         receive_data, &receiving.value, nullptr));
+                                         nullptr, 0U, receive_data, &receiving.value, nullptr));
     potr_recv_fn sender_callback = (param.type == POTR_TYPE_UNICAST) ? nullptr : receive_data;
     // [状態確認] - 送信側のサービスが開くこと。
-    ASSERT_EQ(POTR_OK, potr_service_open(&sender_global, &sender.definition, POTR_ROLE_SENDER, 0U, nullptr, 0U,
-                                         sender_callback, &sending.value, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&sender_global, &sender.definition, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr,
+                                         0U, sender_callback, &sending.value, nullptr));
 
     // Pre-Assert
 

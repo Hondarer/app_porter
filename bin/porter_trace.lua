@@ -46,7 +46,7 @@ local per_peer_service_types = { [8] = true, [11] = true }
 local result_names = {
     [0] = "OK", [1] = "SEND_FAILED", [16] = "MALFORMED", [17] = "SERVICE_MISMATCH", [18] = "SOURCE_MISMATCH",
     [19] = "AUTHENTICATION", [20] = "REPLAY", [21] = "SESSION", [22] = "REFUSED", [23] = "PEER_LIMIT",
-    [24] = "RESOURCE", [25] = "TOO_LARGE",
+    [24] = "RESOURCE", [25] = "TOO_LARGE", [26] = "BLOCKED",
 }
 local reason_names = {
     [1] = "DROPPED", [2] = "DISABLED", [3] = "STALLED", [4] = "OUTPUT_FAILURE", [5] = "CLOSED",

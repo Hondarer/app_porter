@@ -114,6 +114,19 @@ void potr_internal_config_resolve_health(const potr_service_def *service, const 
 
 /* Doxygen コメントは、宣言に記載 */
 
+potr_time_setting potr_internal_config_resolve_group_key_renew_interval(const potr_service_def *service,
+                                                                        const potr_global_config *global)
+{
+    if (service->group_key_renew_interval.control != POTR_TIME_CONTROL_INHERIT)
+    {
+        return service->group_key_renew_interval;
+    }
+
+    return global->group_key_renew_interval;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
 potr_internal_send_rate_state potr_internal_config_resolve_send_rate(const potr_service_def *service,
                                                                      const potr_global_config *global,
                                                                      const potr_internal_config_field_errors *errors,
@@ -483,6 +496,25 @@ int potr_internal_config_check_service(const potr_global_config *global, const p
                 if (report_field_issue(reporter, POTR_CONFIG_ISSUE_NOT_APPLICABLE, has_service_id, service_id,
                                        base_path, spec->name, "key is not applicable to RAW service type",
                                        NULL) != POTR_OK)
+                {
+                    return POTR_ERR_OUT_OF_MEMORY;
+                }
+
+                continue;
+            }
+
+            /* 効かない場所に書いた値を受け付けると、鍵が替わっていると誤解するため、対象外では INHERIT だけを受け付ける。 */
+            if (spec->id == POTR_CONFIG_SFIELD_GROUP_KEY_RENEW_INTERVAL && type_ok != 0 &&
+                has_s_err(errors, POTR_CONFIG_SFIELD_AUTH) == 0 &&
+                service->group_key_renew_interval.control != POTR_TIME_CONTROL_INHERIT &&
+                (service->auth != POTR_AUTH_CERT ||
+                 potr_internal_config_type_is_applicable(service->type, spec->applicable_types) == 0))
+            {
+                found_err = 1;
+
+                if (report_field_issue(
+                        reporter, POTR_CONFIG_ISSUE_NOT_APPLICABLE, has_service_id, service_id, base_path, spec->name,
+                        "key is applicable only to one-to-many service types with cert auth", NULL) != POTR_OK)
                 {
                     return POTR_ERR_OUT_OF_MEMORY;
                 }

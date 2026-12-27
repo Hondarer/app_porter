@@ -151,6 +151,15 @@ class threadRecvWindowRawGapTest : public threadRecvWindowRawTest
     }
     // [サブ手順終了]
 
+    /** すべての経路のソケットを開いていない状態にする。届いているパケットが残っていないため、期限の時点で切断と判定される。 */
+    void closeSockets()
+    {
+        for (cplat_socket &sock : ctx.sock)
+        {
+            sock = CPLAT_INVALID_SOCKET;
+        }
+    }
+
     uint32_t seqOf(int number) const
     {
         return base_seq + static_cast<uint32_t>(number) - 10U;
@@ -427,6 +436,7 @@ TEST_P(threadRecvWindowRawGapTypeTest, connects_paths_that_received_held_data)
 TEST_P(threadRecvWindowRawGapTypeTest, expired_path_is_not_reconnected)
 {
     // Arrange
+    closeSockets(); // [状態] - ソケットに、読み終えていないパケットが残っていない状態にする。
     ctx.reorder_wait = cplat_timespan{0, 150000000};
     ctx.health_timeout.control = POTR_TIME_CONTROL_VALUE;
     ctx.health_timeout.value = cplat_timespan{0, 100000000}; // [状態] - 待つ時間を 150、監視の期限を 100 ミリ秒とする。
@@ -452,6 +462,7 @@ TEST_P(threadRecvWindowRawGapTypeTest, expired_path_is_not_reconnected)
 TEST_P(threadRecvWindowRawGapTypeTest, held_data_is_delivered_before_health_timeout)
 {
     // Arrange
+    closeSockets(); // [状態] - ソケットに、読み終えていないパケットが残っていない状態にする。
     ctx.reorder_wait = cplat_timespan{1, 0};
     ctx.health_timeout.control = POTR_TIME_CONTROL_VALUE;
     ctx.health_timeout.value =
@@ -542,6 +553,7 @@ INSTANTIATE_TEST_SUITE_P(RawTypes, threadRecvWindowRawGapOnewayTest, Values(kGap
 TEST_F(threadRecvWindowRawGapTest, group_held_data_is_delivered_before_pending_fin_expires)
 {
     // Arrange
+    closeSockets(); // [状態] - ソケットに、読み終えていないパケットが残っていない状態にする。
     ctx.reorder_wait = cplat_timespan{1, 0};
     ctx.health_timeout.control = POTR_TIME_CONTROL_VALUE;
     ctx.health_timeout.value =

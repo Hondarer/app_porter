@@ -10,7 +10,7 @@ void test_binary_receive(const void *data, const size_t size)
 int test_do_open(potr_role role, const char *config_path, int64_t service_id, int *is_bidir_out, int *can_send_out)
 {
     porter_test_session session = {0};
-    int rc = do_open(&session, role, config_path, service_id);
+    int rc = do_open(&session, role, config_path, service_id, 0U);
 
     if (is_bidir_out != NULL)
     {

@@ -70,6 +70,9 @@ void init_udp_ctx(potr_context *ctx, int *watch_tok, int *cancel_tok)
 
 void dispose_udp_ctx(potr_context *ctx)
 {
+    cplat_free(ctx->udp_send_refusals[0].entries);
+    ctx->udp_send_refusals[0].entries = nullptr;
+
     if (ctx->udp_send_mutex[0] != nullptr)
     {
         delegate_real_cplat_local_lock_dispose(ctx->udp_send_mutex[0]);

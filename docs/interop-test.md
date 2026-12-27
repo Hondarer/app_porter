@@ -35,7 +35,7 @@ Table: 向きの値
 
 ## 前提
 
-- Windows と WSL の両方で、porter と依存ライブラリ (cplat、cjson、zlib、openssl) を、同じリビジョンのソースからビルド済みであること。プロトコルの版が同じでも、開発中のヘッダーの変更を片側だけが含むと、相手のパケットを解析できずに破棄する場合があります。版 6 では、フロー制御パケットの抑制の要求と解除に理由の 1 バイトがあります。このバイトがない版 6 のビルドと組み合わせると、DATA は届いても、互いの抑制の要求と解除を破棄し、送信が極端に遅くなります。
+- Windows と WSL の両方で、porter と依存ライブラリ (cplat、cjson、zlib、openssl) を、同じリビジョンのソースからビルド済みであること。プロトコルの版が同じでも、開発中のヘッダーの変更を片側だけが含むと、相手のパケットを解析できずに破棄する場合があります。版 7 のビルドは、版 6 以前のビルドと通信できません。
 - リポジトリが Windows 側と WSL 側のそれぞれに存在し、どちらも `app/porter/prod/cbin/` に `porter-test.exe` (Windows) と `porter-test` (WSL) があること。
 - スクリプトは Windows 上の Python (3.9 以降) で実行すること。WSL の Python では実行できません。`wsl.exe` を呼び出すためです。
 - Windows と WSL が、互いのアドレスで通信できること。Windows ファイアウォールが、`porter-test.exe` の受信と、WSL からの UDP と TCP を許可していること。
@@ -192,6 +192,95 @@ Table: 出力先のファイル
 向きが `windows-to-wsl` 以外、またはシナリオが `basic` 以外の場合、ファイル名の `<auth>-<type>` の後ろへ `-wsl-to-windows` や `-flow-control` を足します。
 
 失敗した場合は、まず該当する `.log` で、receiver と sender の開始と接続のログを確認してください。
+
+## porter-test の書式
+
+相互接続試験は、`porter-test` に送受信を指示します。手作業で通信を確かめる場合も、同じコマンドを使います。
+
+```text
+porter-test [-l <level>] [--recv-delay-ms <ms>] [--member-id <id>] [--block-all] [<role> <config_path> <service_id>]
+```
+
+Table: porter-test の引数
+
+| 引数 | 内容 |
+|---|---|
+| `-l <level>` | porter のログの出力レベル。省略すると出力しません |
+| `--recv-delay-ms <ms>` | 受信コールバックを 1 件ごとに遅らせる時間 (ms)。0 以上 600,000 以下。既定は 0 |
+| `--member-id <id>` | 位置引数で開く参加者の、自局のメンバー ID。省略すると、名簿と自局のアドレスから判定します。`<role>` が `member` 以外の場合と、位置引数を省略した場合は、引数の誤りにします |
+| `--block-all` | サービス全体を閉塞した状態で開きます。位置引数と `open` の両方の、このプロセスで開くすべてのサービスに適用します |
+| `<role>` | `sender`、`receiver`、`member` のいずれか。`member` は、GROUP の種別 (`unicast_raw_group`) を参加者として開きます |
+
+位置引数を省略した場合は、対話コマンドの `open` でサービスを開きます。
+
+Table: porter-test の対話コマンド
+
+| 書式 | 内容 |
+|---|---|
+| `open <role> <config_path> <service_id>` | 送信者または受信者として開く |
+| `open member <config_path> <service_id> [<member_id>]` | 参加者として開く。`<member_id>` を省略すると、名簿と自局のアドレスから判定する。`--member-id` の値は使わない |
+| `close` | サービスを閉じる |
+| `send [-c] [-t <peer>] <message>` | テキストを送る |
+| `file [-c] [-t <peer>] <path>` | ファイルの内容を送る |
+| `burst [-b] [-t <peer>] <count> <bytes>` | 通し番号の付いたメッセージを連続して送る。`<bytes>` は 16 以上 |
+| `peers` | 相手の一覧を表示する。参加者の役割で使う |
+| `block [<peer>] [<path>]`、`unblock [<peer>] [<path>]` | 閉塞と解除。省略と `*` は、すべての相手またはすべての経路を表す |
+| `blocks` | 閉塞の一覧を表示する |
+| `connect <peer>` | 相手に接続を求める |
+| `renew-key` | グループ鍵を替える。証明書方式の一対多の送信者で使う |
+| `log <level>`、`help`、`exit` | ログの出力レベルの変更、コマンドの一覧、終了 |
+
+- `-c` は `--compress`、`-t` は `--to`、`-b` は `--blocking` とも書けます。
+- `<peer>` は、名簿の固定の相手ではメンバー ID、範囲の端局では `<member_id>@<address>` です。`block` と `unblock` では、範囲のメンバー ID だけを書くと、その範囲の全局を表します。
+- `<path>` は、0 から始まる経路の番号です。
+- `-t` は、参加者の役割だけで使えます。省略すると全員に送ります。送信者と受信者の `send` では、`-t` を送信内容の一部として扱います。
+- 閉塞、接続、グループ鍵の更新を使える種別と役割は、[API ガイド](api.md) に従います。使えない場合は、結果コードの名前を表示します。
+
+### 参加者の役割での表示
+
+接続、切断、受信の表示に、相手のメンバー ID と `peer_id` を付けます。
+
+```text
+[サービス 4001] [メンバー 2 peer_id=1] 接続確立
+[サービス 4001] [メンバー 3@192.0.2.30 peer_id=2] 受信 (5 バイト): hello
+```
+
+メンバー ID を取得できない相手は、`メンバー ?` と表示します。
+
+`send` と `file` は、送信の後に、相手ごとの結果を表示します。閉塞した相手は全員への送信の対象から外れるため、結果にも表示しません。
+
+```text
+送信完了。
+  メンバー 2 peer_id=1: POTR_OK
+  メンバー 3@192.0.2.30 peer_id=2: POTR_OK
+```
+
+`burst` は、送信側が相手ごとの件数を、受信側が送信元ごとの集計を表示します。一部の相手への送信に失敗した場合 (`POTR_ERR_PARTIAL`) も、そこで打ち切ります。
+
+```text
+BURST_SENT sent=40 expected=40 full=0 elapsed_ms=2 bytes=64 blocking=0 result=ok
+BURST_SENT_PEER member=2 peer_id=1 sent=40 failed=0 last_error=0
+```
+
+```text
+BURST_RESULT received=40 expected=40 out_of_order=0 member=1 peer_id=1
+```
+
+`peers` は、名簿の固定の相手と、接続の通知で認識した範囲の端局を表示します。範囲の端局は、切断した後も一覧に残ります。同じ端局が接続し直すと、古い `peer_id` の行を、新しい `peer_id` の行に替えます。
+
+```text
+相手の一覧 (2 件):
+  メンバー 2 peer_id=1 切断 path[0]=192.0.2.20
+  メンバー 3@192.0.2.30 peer_id=2 接続中 path[0]=192.0.2.30
+```
+
+`blocks` は、閉塞した単位ごとに表示します。
+
+```text
+閉塞の一覧 (2 件):
+  相手=2 経路=*
+  相手=3@192.0.2.30 経路=0
+```
 
 ## 単体テスト
 

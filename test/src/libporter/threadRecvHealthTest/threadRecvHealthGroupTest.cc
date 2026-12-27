@@ -192,6 +192,8 @@ class threadRecvHealthGroupAuthTest : public threadRecvHealthGroupTest, public W
 TEST_P(threadRecvHealthGroupAuthTest, held_data_is_released_before_disconnect)
 {
     // Arrange
+    ctx.n_path = 1;
+    ctx.sock[0] = CPLAT_INVALID_SOCKET; // [状態] - ソケットに、読み終えていないパケットが残っていない状態にする。
     ctx.service.auth = GetParam().auth; // [状態] - 認証の方式を param.auth にする。
     peer.is_fixed = 1;                  // [状態] - 固定の相手とする。
     cplat_atomic_store_i32(&peer.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE); // [状態] - ピアを接続中にする。

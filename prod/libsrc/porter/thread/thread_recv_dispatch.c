@@ -35,6 +35,8 @@ static int dispatch_fin(thread_recv_slot *slot, const potr_packet *pkt, int path
                         const uint8_t *wire, size_t wire_size);
 static int dispatch_ping(thread_recv_slot *slot, const potr_packet *pkt, int path_idx);
 static int is_adopted_session(const thread_recv_slot *slot, const potr_packet *pkt);
+static int accepts_nack(thread_recv_slot *slot, const potr_packet *pkt);
+static void note_accepted_counter(thread_recv_slot *slot, const potr_packet *pkt);
 static void observe_payload_limit(thread_recv_slot *slot, const potr_packet *pkt, const uint8_t *wire);
 
 /* Doxygen コメントは、宣言に記載 */
@@ -75,6 +77,12 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
         return dispatch_fin(slot, pkt, path_idx, sender, wire, wire_size);
     }
 
+    if ((pkt->flags & POTR_FLAG_NACK) != 0 && accepts_nack(slot, pkt) == 0)
+    {
+        potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_DISCARD_MALFORMED);
+        return 0;
+    }
+
     /* 再送の判定より前に、相手が受け取れる大きさを取り込む。DATA と PING は、セッションを採用した後に取り込む。 */
     if ((pkt->flags & (POTR_FLAG_DATA | POTR_FLAG_PING)) == 0)
     {
@@ -83,19 +91,10 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
 
     if ((pkt->flags & POTR_FLAG_NACK) != 0)
     {
-        /* unicast_bidir と unicast_bidir_n1 は両端が DATA を送るため、役割によらず再送の要求に応える。 */
-        if (!is_bidirectional_udp_type(ctx->service.type))
-        {
-            /* 片方向の受信者と RAW は、再送の要求を受け取らない。 */
-            potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender,
-                                           (int)POTR_TRACE_DISCARD_MALFORMED);
-        }
-        else
-        {
-            potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
-            potr_internal_flow_control_on_peer_packet(ctx, slot->peer, pkt);
-            thread_recv_window_on_nack(slot, pkt);
-        }
+        potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
+        note_accepted_counter(slot, pkt);
+        potr_internal_flow_control_on_peer_packet(ctx, slot->peer, pkt);
+        thread_recv_window_on_nack(slot, pkt);
 
         return 0;
     }
@@ -122,6 +121,7 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
         else
         {
             trace_result = (int)POTR_TRACE_RESULT_OK;
+            note_accepted_counter(slot, pkt);
         }
 
         potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, trace_result);
@@ -178,6 +178,9 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
         }
 
         potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
+
+        /* DATA と PING の処理で NACK を送ることがあるため、その前に記録する。 */
+        note_accepted_counter(slot, pkt);
         adopted_new_session = (slot->peer == NULL && (was_known == 0 || *slot->peer_session_id != prev_session_id ||
                                                       slot->peer_session_ts->tv_sec != prev_session_ts.tv_sec ||
                                                       slot->peer_session_ts->tv_nsec != prev_session_ts.tv_nsec));
@@ -308,6 +311,7 @@ static int dispatch_fin(thread_recv_slot *slot, const potr_packet *pkt, int path
     }
 
     potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
+    note_accepted_counter(slot, pkt);
     POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
                "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " FIN received (fin_target_seq=%u recv_next=%u)",
                ctx->service.service_id, slot->peer_id, (unsigned)pkt->ack_num, (unsigned)slot->recv_window->next_seq);
@@ -370,6 +374,28 @@ static int is_adopted_session(const thread_recv_slot *slot, const potr_packet *p
     return *slot->peer_session_known != 0 && *slot->peer_session_id == pkt->session_id &&
            slot->peer_session_ts->tv_sec == pkt_session_ts.tv_sec &&
            slot->peer_session_ts->tv_nsec == pkt_session_ts.tv_nsec;
+}
+
+/*
+ * 受け取る種別で、ペイロードの形式も正しい NACK かを返す。片方向の受信者と RAW は、再送の要求を受け取らない。
+ * unicast_bidir と unicast_bidir_n1 は両端が DATA を送るため、役割によらず再送の要求に応える。
+ */
+static int accepts_nack(thread_recv_slot *slot, const potr_packet *pkt)
+{
+    potr_internal_u128 accepted_counter;
+
+    /* 番号は、再送の判定で改めて求めるため、ここでは使わない。 */
+    return is_bidirectional_udp_type(slot->ctx->service.type) &&
+           potr_internal_tx_session_resolve_nack(slot->tx_session, pkt, &accepted_counter) == POTR_OK;
+}
+
+/* 受け入れたパケットが追跡中の相手のセッションのものなら、NACK に載せる最大の送出番号へ反映する。 */
+static void note_accepted_counter(thread_recv_slot *slot, const potr_packet *pkt)
+{
+    if (is_adopted_session(slot, pkt) != 0)
+    {
+        potr_internal_accepted_counter_note(slot->accepted_counter, pkt);
+    }
 }
 
 /* 追跡中の相手のセッションのパケットから、相手が 1 パケットで受け取れる大きさを取り込み、変わった場合は許可数の計算に反映する。 */

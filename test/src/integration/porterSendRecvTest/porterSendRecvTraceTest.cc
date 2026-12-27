@@ -275,11 +275,11 @@ TEST_F(porterSendRecvTraceTest, udp_data_and_fin_are_recorded_on_both_sides)
     porter_test_write_trace_config(sender_trace_path, service.service_id, sender_out);
     porter_test_write_trace_config(receiver_trace_path, service.service_id, receiver_out);
     // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, receiver_callback, &receiver,
-                                         receiver_trace_path.c_str()));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
+                                         receiver_callback, &receiver, receiver_trace_path.c_str()));
     // [状態確認] - 送信側の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK,
-              potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, &sender, sender_trace_path.c_str()));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U, nullptr,
+                                         &sender, sender_trace_path.c_str()));
 
     // Pre-Assert
 
@@ -357,11 +357,11 @@ TEST_F(porterSendRecvTraceTest, tcp_frames_fin_and_fin_ack_are_recorded_on_both_
     porter_test_write_trace_config(sender_trace_path, service.service_id, sender_out);
     porter_test_write_trace_config(receiver_trace_path, service.service_id, receiver_out);
     // [状態確認] - 受信側 (接続を待ち受ける側) の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, receiver_callback, &receiver,
-                                         receiver_trace_path.c_str()));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
+                                         receiver_callback, &receiver, receiver_trace_path.c_str()));
     // [状態確認] - 送信側 (接続する側) の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, sender_callback, &sender,
-                                         sender_trace_path.c_str()));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
+                                         sender_callback, &sender, sender_trace_path.c_str()));
     // [状態確認] - 送信側と受信側の両方が接続の通知を受け取ること。
     ASSERT_TRUE(wait_for([] { return s_sender_connected && s_receiver_connected; }));
 
@@ -450,11 +450,11 @@ TEST_F(porterSendRecvTraceTest, encrypted_body_is_not_recorded_as_plaintext_unle
                << R"(" } })";
     }
     // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, receiver_callback,
-                                         &receiver, receiver_trace_path.c_str()));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
+                                         receiver_callback, &receiver, receiver_trace_path.c_str()));
     // [状態確認] - 送信側の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, &sender,
-                                         sender_trace_path.c_str()));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U, nullptr,
+                                         &sender, sender_trace_path.c_str()));
 
     // Pre-Assert
 
@@ -510,10 +510,11 @@ TEST_F(porterSendRecvTraceTest, service_without_trace_path_writes_no_file)
     porter_test_write_trace_config(sender_trace_path, service.service_id, sender_out);
     porter_test_write_trace_config(receiver_trace_path, service.service_id, receiver_out);
     // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, receiver_callback, &receiver,
-                                         receiver_trace_path.c_str()));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
+                                         receiver_callback, &receiver, receiver_trace_path.c_str()));
     // [状態確認] - 最後の引数に nullptr を指定した送信側の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, &sender, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U, nullptr,
+                                         &sender, nullptr));
 
     // Pre-Assert
 
@@ -604,10 +605,10 @@ TEST_P(porterSendRecvSmallReceiverTest, receiver_accepts_default_payload_of_peer
     // [状態] - 受信側に、記録を有効にした専用ファイルを用意する。
     porter_test_write_trace_config(receiver_trace_path, service.service_id, receiver_out);
     // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&receiver_global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U,
+    ASSERT_EQ(POTR_OK, potr_service_open(&receiver_global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
                                          receiver_callback, &receiver, receiver_trace_path.c_str()));
     // [状態確認] - 送信側の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&sender_global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U,
+    ASSERT_EQ(POTR_OK, potr_service_open(&sender_global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
                                          (param.is_bidir != 0) ? sender_callback : nullptr, &sender, nullptr));
     if (param.is_bidir != 0)
     {
@@ -678,11 +679,11 @@ TEST_F(porterSendRecvTraceTest, raw_packet_over_receive_capacity_is_recorded_as_
     // [状態] - 受信側に、記録を有効にした専用ファイルを用意する。
     porter_test_write_trace_config(receiver_trace_path, service.service_id, receiver_out);
     // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&receiver_global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U,
+    ASSERT_EQ(POTR_OK, potr_service_open(&receiver_global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
                                          receiver_callback, &receiver, receiver_trace_path.c_str()));
     // [状態確認] - 送信側の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&sender_global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, &sender,
-                                         nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&sender_global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
+                                         nullptr, &sender, nullptr));
 
     // Pre-Assert
 
@@ -754,10 +755,10 @@ TEST_P(porterSendRecvSmallReceiverTest, receiver_drops_single_packet_message_ove
     // [状態] - 受信側に、記録を有効にした専用ファイルを用意する。
     porter_test_write_trace_config(receiver_trace_path, service.service_id, receiver_out);
     // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&receiver_global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U,
+    ASSERT_EQ(POTR_OK, potr_service_open(&receiver_global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
                                          receiver_callback, &receiver, receiver_trace_path.c_str()));
     // [状態確認] - 送信側の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&sender_global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U,
+    ASSERT_EQ(POTR_OK, potr_service_open(&sender_global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
                                          (param.is_bidir != 0) ? sender_callback : nullptr, &sender, nullptr));
     if (param.is_bidir != 0)
     {
@@ -827,12 +828,12 @@ TEST_F(porterSendRecvTraceTest, records_are_stamped_between_open_and_close)
     const int64_t monotonic_before = monotonic_now_ns(); // [手順] - UTC と単調時計の時刻を取得する。
     // [手順] - 受信側のサービスを開く。
     // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, receiver_callback,
-                                         &receiver, receiver_trace_path.c_str()));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
+                                         receiver_callback, &receiver, receiver_trace_path.c_str()));
     // [手順] - 送信側のサービスを開く。
     // [状態確認] - 送信側の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, &sender,
-                                         sender_trace_path.c_str()));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U, nullptr,
+                                         &sender, sender_trace_path.c_str()));
     // [手順] - 8 バイトのメッセージを、送出の完了を待つ指定で送る。
     // [状態確認] - potr_service_send() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_send(sender, POTR_PEER_NA, message, sizeof(message), POTR_SEND_BLOCKING, nullptr));
@@ -929,11 +930,11 @@ TEST_F(porterSendRecvTraceTest, allowed_control_bodies_are_recorded_as_plaintext
             return true;
         }));
     // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver_service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U,
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver_service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
                                          receiver_callback, &receiver, receiver_trace_path.c_str()));
     // [状態確認] - 送信側の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender_service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, &sender,
-                                         nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender_service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
+                                         nullptr, &sender, nullptr));
 
     // Pre-Assert
 

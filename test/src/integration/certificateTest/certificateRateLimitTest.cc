@@ -79,8 +79,8 @@ TEST_P(certificateRateLimitTest, handshake_is_not_delayed_by_limit)
     delivered.store(0U);
     connected_peer.store(UINT64_MAX);
     // [状態確認] - 受け付ける側のサービスが開くこと。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U,
-                                         receive_data, &receiving.value, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr,
+                                         0U, receive_data, &receiving.value, nullptr));
 
     // Pre-Assert
 
@@ -88,7 +88,7 @@ TEST_P(certificateRateLimitTest, handshake_is_not_delayed_by_limit)
     const auto started = std::chrono::steady_clock::now();
     // [手順] - 接続する側のサービスを開き、受け付ける側への接続の通知を待つ。
     // [状態確認] - 接続する側のサービスが開くこと。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, 0U, nullptr, 0U,
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
                                          is_bidirectional ? count_data : nullptr, &sending.value, nullptr));
     for (int i = 0; i < 500 && connected_peer.load() == UINT64_MAX; i++)
     {

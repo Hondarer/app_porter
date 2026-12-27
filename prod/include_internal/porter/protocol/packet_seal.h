@@ -17,6 +17,7 @@
 #include <porter/porter_const.h>
 #include <porter/porter_result.h>
 #include <porter/porter_type.h>
+#include <porter/protocol/packet.h>
 
 /** リプレイ保護ウィンドウの受信記録で、1 要素 (uint64_t) が持つビット数。 */
 #define POTR_REPLAY_WINDOW_WORD_BITS 64U
@@ -78,7 +79,8 @@ typedef struct potr_internal_seal_key_spec
     int64_t session_tv_sec;                /**< 送信者セッション開始 UTC 秒 (ホスト バイト オーダー)。 */
     int64_t session_tv_nsec;               /**< 送信者セッション開始 UTC ナノ秒 (ホスト バイト オーダー)。 */
     uint32_t session_id;                   /**< 送信者セッション識別子 (ホスト バイト オーダー)。 */
-    uint32_t _pad;                         /**< 8 [byte] 境界のパディング。 */
+    uint8_t key_number;                    /**< ヘッダーに載せるグループ鍵の番号。グループ鍵でない場合は 0。 */
+    uint8_t _pad[3];                       /**< 8 [byte] 境界のパディング。 */
 } potr_internal_seal_key_spec;
 
 /** 送信側セッションの 128 ビット送出番号と単調増加時計の起点です。 */
@@ -114,6 +116,19 @@ typedef struct potr_internal_replay_window
     int known;                                 /**< 受信記録が有効か。 */
 } potr_internal_replay_window;
 
+/**
+ *  受け入れたパケットの最大の送出番号の、送信元セッションごとの記録です。NACK に載せ、送信側が、失われた再送を見分けるために使います。\n
+ *  リプレイ窓の最大番号は、暗号化しない通信では更新せず、窓の検査の後で破棄したパケットの番号も含むため、代わりに使えません。
+ */
+typedef struct potr_internal_accepted_counter
+{
+    potr_internal_u128 highest; /**< 受け入れた最大の完全な送出番号。 */
+    int64_t session_tv_sec;     /**< 送信元セッション開始 UTC 秒。 */
+    int64_t session_tv_nsec;    /**< 送信元セッション開始 UTC ナノ秒。 */
+    uint32_t session_id;        /**< 送信元セッション識別子。 */
+    int known;                  /**< 記録が有効か (1: 有効)。 */
+} potr_internal_accepted_counter;
+
 #ifdef __cplusplus
 extern "C"
 {
@@ -147,6 +162,43 @@ extern "C"
      *                  時計の取得失敗は起点無効として記録します。所有権は移動しません。
      */
     void potr_internal_tx_session_init(potr_internal_tx_session *session);
+
+    /**
+     *  @brief          自セッションが使った送出番号の下位 96 ビットから、完全な番号を求めます。
+     *  @param[in,out]  session       自セッションの送出状態。NULL は許可しません。
+     *  @param[in]      counter_field 送出番号の下位 96 ビット (ネットワーク バイト オーダー)。NULL は許可しません。
+     *                                ヘッダーの tx_counter_high からの 12 [byte] と、NACK のペイロードが、この並びです。
+     *  @param[out]     counter_out   完全な送出番号の格納先。NULL は許可しません。失敗時は変更しません。
+     *  @return         成功時は POTR_OK、まだ使っていない番号を示す場合は POTR_ERR_PROTOCOL を返します。
+     *  @par            スレッド セーフ
+     *  session->counter_lock で排他するため、ほかのスレッドの封緘と並行して呼び出せます。
+     */
+    int potr_internal_tx_session_resolve_counter(potr_internal_tx_session *session,
+                                                 const uint8_t counter_field[POTR_NACK_PAYLOAD_SIZE],
+                                                 potr_internal_u128 *counter_out);
+
+    /**
+     *  @brief          開封済みの NACK のペイロードを検査し、要求した側が受け入れた最大の送出番号を求めます。
+     *  @param[in,out]  session     NACK の要求先である自セッションの送出状態。NULL は許可しません。
+     *  @param[in]      nack        開封済みの NACK (payload_size はホスト バイト オーダー)。NULL は許可しません。
+     *  @param[out]     counter_out 完全な送出番号の格納先。NULL は許可しません。失敗時は変更しません。
+     *  @return         成功時は POTR_OK、ペイロード長が POTR_NACK_PAYLOAD_SIZE でない場合と、
+     *                  まだ使っていない番号を示す場合は POTR_ERR_PROTOCOL を返します。
+     *  @par            スレッド セーフ
+     *  potr_internal_tx_session_resolve_counter() と同じです。
+     */
+    int potr_internal_tx_session_resolve_nack(potr_internal_tx_session *session, const potr_packet *nack,
+                                              potr_internal_u128 *counter_out);
+
+    /**
+     *  @brief          受け入れたパケットの送出番号を、記録より大きければ記録します。
+     *  @param[in,out]  record 送信元のセッションの記録。NULL の場合は無処理で戻ります。
+     *  @param[in]      packet 受け入れたパケット (ホスト バイト オーダー)。NULL の場合は無処理で戻ります。
+     *  @note           記録と違うセッションのパケットでは、そのセッションの記録として始め直します。
+     *                  破棄したパケットと、追跡中でないセッションのパケットでは呼び出さないでください。
+     *                  記録の排他は呼び出し元が行います。
+     */
+    void potr_internal_accepted_counter_note(potr_internal_accepted_counter *record, const potr_packet *packet);
 
     /**
      *  @brief          通信種別・役割・送受信の向きから PSK 鍵導出の宛先種別を決定します。

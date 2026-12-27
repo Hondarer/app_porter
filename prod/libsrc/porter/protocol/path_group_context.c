@@ -7,6 +7,7 @@
  */
 #include <string.h>
 #include <inttypes.h>
+#include <porter/potr_block.h>
 #include <porter/potr_context.h>
 #include <porter/porter_result.h>
 #include <porter/protocol/path_group.h>
@@ -22,6 +23,7 @@ int potr_internal_path_group_select(potr_context *ctx, potr_internal_peer_contex
     potr_internal_path_group_state *state;
     int i;
     potr_peer_id peer_id = POTR_PEER_NA;
+    uint32_t blocked_paths;
 
     if (ctx == NULL || result == NULL)
     {
@@ -47,13 +49,20 @@ int potr_internal_path_group_select(potr_context *ctx, potr_internal_peer_contex
     input.type = ctx->service.type;
     memcpy(input.group, ctx->service.path_group, sizeof(input.group));
 
+    blocked_paths = potr_internal_block_service_paths(ctx);
+
     /*
      * TCP の fd は、接続世代を保護する tcp_lifecycle_mutex の下で採取し、callback_mutex と入れ子にしません。
      * tcp_send_mutex は、送信可能を待つ間も保持されるため、ここでは取得しません。
      */
     for (i = 0; i < ctx->n_path; i++)
     {
-        if (is_tcp_type(ctx->service.type))
+        if ((blocked_paths & (1U << i)) != 0U)
+        {
+            /* 閉塞している経路には何も送らないため、送れない経路として扱う。 */
+            input.available[i] = 0U;
+        }
+        else if (is_tcp_type(ctx->service.type))
         {
             cplat_local_lock_lock(ctx->tcp_lifecycle_mutex[i], cplat_timespan_infinity());
             input.available[i] = (uint8_t)(ctx->tcp_conn_fd[i] != CPLAT_INVALID_SOCKET);

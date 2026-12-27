@@ -38,6 +38,8 @@
 
 #define TYPE_BCAST_MASK (POTR_CONFIG_TYPE_BIT(POTR_TYPE_BROADCAST) | POTR_CONFIG_TYPE_BIT(POTR_TYPE_BROADCAST_RAW))
 
+#define TYPE_ONE_TO_MANY_MASK (TYPE_MCAST_MASK | TYPE_BCAST_MASK)
+
 #define TYPE_GROUP_MASK     POTR_CONFIG_TYPE_BIT(POTR_TYPE_UNICAST_RAW_GROUP)
 #define TYPE_NON_GROUP_MASK (TYPE_ALL & ~TYPE_GROUP_MASK)
 #define TYPE_SRC_ADDR_MASK  (TYPE_ALL & ~POTR_CONFIG_TYPE_BIT(POTR_TYPE_UNICAST_BIDIR_N1) & ~TYPE_GROUP_MASK)
@@ -128,6 +130,9 @@ static const potr_internal_config_field_spec s_global_schema[] = {
      POTR_CONFIG_AUTH_ANY, offsetof(potr_global_config, send_rate_limit), "0..1000000000000"},
     {POTR_CONFIG_GFIELD_SEND_BURST_SIZE, 0U, "send_burst_size", POTR_CONFIG_VAL_U32, 0U, POTR_CONFIG_U32_MAX, 0U, 0, 0,
      TYPE_ALL, POTR_CONFIG_AUTH_ANY, offsetof(potr_global_config, send_burst_size), "0..4294967294"},
+    {POTR_CONFIG_GFIELD_GROUP_KEY_RENEW_INTERVAL, 0U, "group_key_renew_interval", POTR_CONFIG_VAL_TIME, 0U, 0U,
+     POTR_DEFAULT_GROUP_KEY_RENEW_INTERVAL_MS, 0, 0, TYPE_ALL, POTR_CONFIG_AUTH_ANY,
+     offsetof(potr_global_config, group_key_renew_interval), "positive duration or disabled"},
 };
 
 static const potr_internal_config_field_spec s_service_schema[] = {
@@ -220,6 +225,9 @@ static const potr_internal_config_field_spec s_service_schema[] = {
      TYPE_NON_RAW_MASK, POTR_CONFIG_AUTH_ANY, offsetof(potr_service_def, send_rate_limit), "-1 or 0..1000000000000"},
     {POTR_CONFIG_SFIELD_SEND_BURST_SIZE, 0U, "send_burst_size", POTR_CONFIG_VAL_U32, 0U, POTR_CONFIG_U32_MAX, 0U, 0, 0,
      TYPE_NON_RAW_MASK, POTR_CONFIG_AUTH_ANY, offsetof(potr_service_def, send_burst_size), "0..4294967294"},
+    {POTR_CONFIG_SFIELD_GROUP_KEY_RENEW_INTERVAL, 0U, "group_key_renew_interval", POTR_CONFIG_VAL_TIME, 0U, 0U, 0U, 0,
+     0, TYPE_ONE_TO_MANY_MASK, POTR_CONFIG_AUTH_CERT_ONLY, offsetof(potr_service_def, group_key_renew_interval),
+     "positive duration, disabled, or inherit"},
 };
 
 static const potr_internal_config_time_policy s_time_policies[] = {
@@ -232,6 +240,7 @@ static const potr_internal_config_time_policy s_time_policies[] = {
     {TIME_VALUE_MASK, POTR_TIME_CONTROL_VALUE, 1, 0},
     {TIME_VALUE_MASK, POTR_TIME_CONTROL_VALUE, 1, 0},
     {TIME_VALUE_MASK, POTR_TIME_CONTROL_VALUE, 1, 0},
+    {TIME_VALUE_MASK | TIME_DISABLED_MASK, POTR_TIME_CONTROL_VALUE, 1, 0},
     {TIME_VALUE_MASK, POTR_TIME_CONTROL_VALUE, 0, 0},
     {TIME_VALUE_MASK | TIME_INHERIT_MASK | TIME_DISABLED_MASK, POTR_TIME_CONTROL_INHERIT, 1, 0},
     {TIME_VALUE_MASK | TIME_INHERIT_MASK | TIME_DISABLED_MASK, POTR_TIME_CONTROL_INHERIT, 1, 0},
@@ -241,6 +250,7 @@ static const potr_internal_config_time_policy s_time_policies[] = {
     {TIME_VALUE_MASK | TIME_INHERIT_MASK, POTR_TIME_CONTROL_INHERIT, 1, 0},
     {TIME_VALUE_MASK | TIME_INHERIT_MASK, POTR_TIME_CONTROL_INHERIT, 1, 0},
     {TIME_VALUE_MASK | TIME_INHERIT_MASK, POTR_TIME_CONTROL_INHERIT, 1, 0},
+    {TIME_VALUE_MASK | TIME_INHERIT_MASK | TIME_DISABLED_MASK, POTR_TIME_CONTROL_INHERIT, 1, 0},
 };
 
 /* Doxygen コメントは、宣言に記載 */
@@ -257,6 +267,7 @@ const potr_internal_config_time_policy *potr_internal_config_schema_time_policy(
         POTR_CONFIG_GFIELD_FC_REQUEST_INTERVAL,
         POTR_CONFIG_GFIELD_FC_REQUEST_LIFETIME,
         POTR_CONFIG_GFIELD_FC_GRACE,
+        POTR_CONFIG_GFIELD_GROUP_KEY_RENEW_INTERVAL,
         POTR_CONFIG_SFIELD_PACK_WAIT,
         POTR_CONFIG_SFIELD_HEALTH_INTERVAL,
         POTR_CONFIG_SFIELD_HEALTH_TIMEOUT,
@@ -266,10 +277,11 @@ const potr_internal_config_time_policy *potr_internal_config_schema_time_policy(
         POTR_CONFIG_SFIELD_FC_REQUEST_INTERVAL,
         POTR_CONFIG_SFIELD_FC_REQUEST_LIFETIME,
         POTR_CONFIG_SFIELD_FC_GRACE,
+        POTR_CONFIG_SFIELD_GROUP_KEY_RENEW_INTERVAL,
     };
     size_t i;
-    size_t begin = (is_service != 0) ? 9U : 0U;
-    size_t end = (is_service != 0) ? CPLAT_COUNTOF(s_time_policy_ids) : 9U;
+    size_t begin = (is_service != 0) ? 10U : 0U;
+    size_t end = (is_service != 0) ? CPLAT_COUNTOF(s_time_policy_ids) : 10U;
 
     for (i = begin; i < end; i++)
     {

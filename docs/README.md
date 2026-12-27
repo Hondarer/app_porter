@@ -112,7 +112,8 @@ static void on_event(int64_t service_id, potr_peer_id peer_id,
 int main(void) {
     potr_context *handle = NULL;
     if (potr_service_open_from_config("porter-services.jsonc", 1001,
-                                     POTR_ROLE_RECEIVER, 0U, NULL, 0U, on_event, &handle) != POTR_OK) {
+                                     POTR_ROLE_RECEIVER, 0U, NULL, 0U, NULL, 0U,
+                                     on_event, &handle) != POTR_OK) {
         return 1;
     }
     /* 実際のアプリケーションでは、ここで終了要求を待機します。 */
@@ -132,7 +133,8 @@ int main(void) {
     const char *msg = "Hello, porter!";
     int ret;
     if (potr_service_open_from_config("porter-services.jsonc", 1001,
-                                     POTR_ROLE_SENDER, 0U, NULL, 0U, NULL, &handle) != POTR_OK) {
+                                     POTR_ROLE_SENDER, 0U, NULL, 0U, NULL, 0U,
+                                     NULL, &handle) != POTR_OK) {
         return 1;
     }
 

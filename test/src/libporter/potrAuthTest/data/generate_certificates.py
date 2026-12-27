@@ -107,7 +107,13 @@ extendedKeyUsage = serverAuth,clientAuth
         run_openssl(directory, "ca", "-batch", "-config", "ca.conf", "-revoke", "revoked.pem")
         run_openssl(directory, "ca", "-batch", "-config", "ca.conf", "-gencrl", "-out", "crl.pem",
                     "-crldays", "36500")
-        outputs = ["ca.pem", "other_ca.pem", "crl.pem"]
+        # openssl ca は過去の nextUpdate を指定できないため、生成の 1 秒後に過ぎる日時を指定する。
+        run_openssl(directory, "ca", "-batch", "-config", "ca.conf", "-gencrl", "-out", "expired_crl.pem",
+                    "-crlsec", "1")
+        run_openssl(directory, "ca", "-batch", "-config", "ca.conf", "-revoke", "client.pem")
+        run_openssl(directory, "ca", "-batch", "-config", "ca.conf", "-gencrl", "-out", "client_revoked_crl.pem",
+                    "-crldays", "36500")
+        outputs = ["ca.pem", "other_ca.pem", "crl.pem", "expired_crl.pem", "client_revoked_crl.pem"]
         for name, _, _ in identities:
             outputs += [f"{name}.pem", f"{name}-key.pem"]
         for name in outputs:

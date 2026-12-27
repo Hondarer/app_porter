@@ -191,6 +191,61 @@ TEST(configCheckTest, validatesAllFlowControlRangesConstraintsAndReportsAllError
     EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_CONSTRAINT, "/health_interval"));
 }
 
+// AC-02: 構造体での直接指定でも、対象外の種別と認証の方式で指定した group_key_renew_interval と、0 の周期を拒むことの確認
+// potr-req: id=POTR-CONFIG-FUNC-024; uuid=f3dbe17e-9f48-47cb-8f2d-dbe03b68a706
+TEST(configCheckTest, rejectsGroupKeyRenewIntervalWhereItHasNoEffect)
+{
+    // Arrange
+    struct renew_item
+    {
+        potr_time_control control;
+        potr_auth auth;
+        int64_t milliseconds;
+        potr_type type;
+        potr_config_issue_kind kind;
+    };
+    // [状態] - 対象外の種別での指定、事前共有鍵方式での指定と無効の指定、0 の周期を用意する。
+    const renew_item items[] = {
+        {POTR_TIME_CONTROL_VALUE, POTR_AUTH_CERT, 1000, POTR_TYPE_UNICAST, POTR_CONFIG_ISSUE_NOT_APPLICABLE},
+        {POTR_TIME_CONTROL_VALUE, POTR_AUTH_PSK, 1000, POTR_TYPE_MULTICAST, POTR_CONFIG_ISSUE_NOT_APPLICABLE},
+        {POTR_TIME_CONTROL_DISABLED, POTR_AUTH_PSK, 0, POTR_TYPE_MULTICAST, POTR_CONFIG_ISSUE_NOT_APPLICABLE},
+        {POTR_TIME_CONTROL_VALUE, POTR_AUTH_CERT, 0, POTR_TYPE_MULTICAST, POTR_CONFIG_ISSUE_OUT_OF_RANGE}};
+
+    // Pre-Assert
+
+    for (const renew_item &item : items)
+    {
+        potr_global_config g;
+        potr_service_def s;
+        init_valid_unicast(&g, &s);
+        s.type = item.type;
+        s.auth = item.auth;
+        if (item.type == POTR_TYPE_MULTICAST)
+        {
+            std::memcpy(s.multicast_group, "239.0.0.1", sizeof("239.0.0.1"));
+        }
+        std::vector<check_issue> without_issues;
+        std::vector<check_issue> issues;
+        potr_internal_config_reporter without_reporter = {};
+        potr_internal_config_reporter reporter = {};
+        potr_internal_config_reporter_init(&without_reporter, "struct", collect_issue, &without_issues, 0);
+        potr_internal_config_reporter_init(&reporter, "struct", collect_issue, &issues, 0);
+
+        // Act
+        // [手順] - 継承のままの定義を検証し、続けて item の周期を指定した定義を検証する。
+        (void)potr_internal_config_check_all(&g, &s, POTR_ROLE_SENDER, 0U, &without_reporter);
+        set_time_ms(&s.group_key_renew_interval, item.milliseconds, item.control);
+        const int ret = potr_internal_config_check_all(&g, &s, POTR_ROLE_SENDER, 0U, &reporter);
+
+        // Assert
+        EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret); // [確認_異常系 回数=4] - ret が POTR_ERR_INVALID_CONFIG であること。
+        // [確認_異常系 回数=4] - 周期の指定で増えた誤りが 1 件であること。
+        EXPECT_EQ(without_issues.size() + 1U, issues.size());
+        // [確認_異常系 回数=4] - 増えた誤りが、group_key_renew_interval の item.kind の誤りであること。
+        EXPECT_TRUE(has_issue_path(issues, item.kind, "/group_key_renew_interval"));
+    }
+}
+
 // INT_MAX [ms] を超える有限時間幅を受理し、TCP 初回先読みの 3 倍が timespan 値域を超える場合だけ拒否することの確認
 TEST(configCheckTest, acceptsTimespansAboveIntMaxAndChecksScaledTcpTimeoutRange)
 {

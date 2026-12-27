@@ -25,8 +25,20 @@
  */
 #define POTR_INTERNAL_AUTH_DATAGRAM_SIZE_MIN 256U
 
-/** @brief 証明書、秘密鍵、信頼情報を所有する不透明型です。生成後は変更しません。 */
+/** @brief 証明書、秘密鍵、信頼情報を所有する不透明型です。生成後に変えるのは、失効リストの入れ替えだけです。 */
 typedef struct potr_internal_auth_credentials potr_internal_auth_credentials;
+
+/** @brief 読み直した失効リストを所有する不透明型です。 */
+typedef struct potr_internal_auth_revocations potr_internal_auth_revocations;
+
+/** @brief 失効リストの、次回の更新予定に対する状態です。 */
+typedef enum potr_internal_auth_revocation_state
+{
+    POTR_INTERNAL_AUTH_REVOCATION_STATE_NO_LIMIT = 0, /**< 失効リストがない、または更新予定が書かれていません。 */
+    POTR_INTERNAL_AUTH_REVOCATION_STATE_CURRENT = 1,  /**< 更新予定まで 24 時間以上あります。 */
+    POTR_INTERNAL_AUTH_REVOCATION_STATE_EXPIRING = 2, /**< 更新予定までの残りが 24 時間を切っています。 */
+    POTR_INTERNAL_AUTH_REVOCATION_STATE_EXPIRED = 3   /**< 更新予定を過ぎています。 */
+} potr_internal_auth_revocation_state;
 
 /** @brief 1 回のハンドシェイクを保持する不透明型です。 */
 typedef struct potr_internal_auth_session potr_internal_auth_session;
@@ -72,14 +84,14 @@ extern "C"
 #endif /* __cplusplus */
 
     /**
- *  @brief          証明書、秘密鍵、信頼情報を 1 回だけ読み込みます。
+ *  @brief          証明書、秘密鍵、信頼情報を読み込みます。
  *  @param[in]      config 設定。NULL は不可です。CA または直接登録が必要です。CA には名前も必要です。
  *  @param[in]      transport DTLS 1.2 または TLS 1.3 の選択です。
  *  @param[out]     credentials_out 所有権を返す先。NULL は不可です。失敗時は NULL を返します。
  *  @return         POTR_OK、POTR_ERR_INVALID_ARGUMENT、POTR_ERR_INVALID_CONFIG、POTR_ERR_IO、
  *                  POTR_ERR_OUT_OF_MEMORY、または OpenSSL の初期化失敗を表す POTR_ERR_UNKNOWN です。
  *  @par            スレッド セーフ
- *  生成後の credentials は複数の session から同時に参照できます。
+ *  生成後の credentials は、失効リストの入れ替えの間を除き、複数の session から同時に参照できます。
  */
     int potr_internal_auth_credentials_create(const potr_internal_auth_config *config,
                                               const potr_internal_auth_transport transport,
@@ -92,6 +104,48 @@ extern "C"
  *  同じ credentials の参照中に呼び出してはなりません。
  */
     void potr_internal_auth_credentials_dispose(potr_internal_auth_credentials *credentials);
+
+    /**
+ *  @brief          生成時に指定した失効リストのファイルを読み直します。
+ *  @param[in]      credentials 認証情報。NULL は不可です。
+ *  @param[out]     revocations_out 所有権を返す先。NULL は不可です。失敗時と、失効リストを使わない場合は NULL を返します。
+ *  @return         成功時と、失効リストを使わない場合は POTR_OK。ファイルを開けない場合と読み取りの失敗は POTR_ERR_IO、
+ *                  形式の誤りは POTR_ERR_INVALID_CONFIG、メモリ不足は POTR_ERR_OUT_OF_MEMORY、
+ *                  OpenSSL のそのほかの失敗は POTR_ERR_UNKNOWN、引数の誤りは POTR_ERR_INVALID_ARGUMENT です。
+ *  @note           credentials は変えません。CA の証明書は、生成時に読み込んだものを使います。
+ *  @par            スレッド セーフ
+ *  session の操作と並行して呼び出せます。同じ credentials の失効リストの入れ替えとは並行して呼び出さないでください。
+ */
+    int potr_internal_auth_revocations_load(const potr_internal_auth_credentials *credentials,
+                                            potr_internal_auth_revocations **revocations_out);
+
+    /**
+ *  @brief          入れ替えに使わなかった失効リストを解放します。
+ *  @param[in]      revocations 所有する失効リスト。NULL は何もしません。
+ */
+    void potr_internal_auth_revocations_dispose(potr_internal_auth_revocations *revocations);
+
+    /**
+ *  @brief          証明書の検証に使う失効リストを入れ替えます。
+ *  @param[in,out]  credentials 認証情報。NULL は何もしません。
+ *  @param[in]      revocations 読み直した失効リスト。所有権を受け取ります。NULL は何もしません。
+ *  @note           以後の session の検証に使います。確立済みの session は potr_internal_auth_session_reverify() で検証します。
+ *  @par            スレッド セーフ
+ *  同じ credentials を使う session の操作と並行して呼び出さないでください。
+ */
+    void potr_internal_auth_credentials_apply_revocations(potr_internal_auth_credentials *credentials,
+                                                          potr_internal_auth_revocations *revocations);
+
+    /**
+ *  @brief          失効リストの、次回の更新予定に対する状態を返します。
+ *  @param[in]      credentials 認証情報。NULL は NO_LIMIT を返します。
+ *  @return         状態。失効リストが複数ある場合は、最も早い更新予定で判定します。
+ *                  分類を返すため、共通結果コードの適用対象外。
+ *  @par            スレッド セーフ
+ *  同じ credentials の失効リストの入れ替えと並行して呼び出さないでください。
+ */
+    potr_internal_auth_revocation_state
+    potr_internal_auth_credentials_get_revocation_state(const potr_internal_auth_credentials *credentials);
 
     /**
  *  @brief          認証情報を借用して session を生成します。
@@ -121,6 +175,15 @@ extern "C"
  *  @return         POTR_OK、POTR_ERR_INVALID_ARGUMENT、または POTR_ERR_OUT_OF_MEMORY。
  */
     int potr_internal_auth_session_set_expected_peer_name(potr_internal_auth_session *session, const char *name);
+
+    /**
+ *  @brief          受け取った相手の証明書を、鍵を確立するときと同じ条件で、もう一度検証します。
+ *  @param[in,out]  session 相手の証明書を受け取った session。NULL は不可です。同時操作は不可です。
+ *  @return         合格は POTR_OK、不合格は POTR_ERR_PROTOCOL、相手の証明書がない場合は POTR_ERR_UNSUPPORTED、
+ *                  メモリ不足は POTR_ERR_OUT_OF_MEMORY、引数の誤りは POTR_ERR_INVALID_ARGUMENT です。
+ *  @note           不合格の場合は session を FAILED にします。理由は potr_internal_auth_session_failure_reason() で取得できます。
+ */
+    int potr_internal_auth_session_reverify(potr_internal_auth_session *session);
 
     /**
  *  @brief          受信バイト列を入力して相互認証を進めます。

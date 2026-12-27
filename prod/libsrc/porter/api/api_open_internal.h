@@ -23,6 +23,8 @@ extern "C"
      *  @param[in]      member_id   自局のメンバー ID。片方向種別では 0 を指定します。
      *  @param[in]      bind_addrs  経路ごとの bind する自局 IPv4 アドレスの配列。自動で決める場合は NULL を指定します。
      *  @param[in]      bind_addr_count bind_addrs の要素数。bind_addrs が NULL の場合は 0 を指定します。
+     *  @param[in]      blocks      最初の閉塞の一覧。閉塞しない場合は NULL を指定します。
+     *  @param[in]      block_count blocks の要素数。blocks が NULL の場合は 0 を指定します。
      *  @param[in]      callback    受信コールバック。
      *  @param[out]     handle      成功時にハンドルを格納するポインター。NULL は不可。
      *  @param[in]      trace_config_path 通信記録の専用ファイルのパス。NULL の場合は通信記録を利用しません。
@@ -33,8 +35,8 @@ extern "C"
      */
     extern int api_service_open_validated(const potr_global_config *global, const potr_service_def *service,
                                           potr_role role, uint32_t member_id, const char *const *bind_addrs,
-                                          size_t bind_addr_count, potr_recv_fn callback, potr_context **handle,
-                                          const char *trace_config_path);
+                                          size_t bind_addr_count, const potr_block_entry *blocks, size_t block_count,
+                                          potr_recv_fn callback, potr_context **handle, const char *trace_config_path);
 
 #ifdef __cplusplus
 }

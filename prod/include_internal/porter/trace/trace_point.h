@@ -22,6 +22,7 @@
 
 #include <cplat/net/endpoint.h>
 #include <cplat/sync/atomic.h>
+#include <porter/porter_result.h>
 #include <porter/porter_type.h>
 #include <porter/potr_context.h>
 #include <porter/trace/trace_record.h>
@@ -86,7 +87,10 @@ extern "C"
         POTR_TRACE_DISCARD_RESOURCE = POTR_TRACE_RESULT_RECV_DISCARD_BASE + 8,
 
         /** 受け取れる大きさを超えている (両端の max_payload の違い)。 */
-        POTR_TRACE_DISCARD_TOO_LARGE = POTR_TRACE_RESULT_RECV_DISCARD_BASE + 9
+        POTR_TRACE_DISCARD_TOO_LARGE = POTR_TRACE_RESULT_RECV_DISCARD_BASE + 9,
+
+        /** 送信元または受信した経路との通信を閉塞している。 */
+        POTR_TRACE_DISCARD_BLOCKED = POTR_TRACE_RESULT_RECV_DISCARD_BASE + 10
     } potr_internal_trace_discard_reason;
 
     /**
@@ -148,7 +152,8 @@ extern "C"
  *  @brief          通信記録を利用するサービスに限り、送出したパケット 1 件を通信記録へ渡します。
  *
  *  引数は potr_internal_trace_point_record_send() と同じです。\n
- *  recorder がないサービスでは、関数を呼び出さずに戻ります (通信記録を使わない場合の通信の速さを保ちます)。
+ *  recorder がないサービスでは、関数を呼び出さずに戻ります (通信記録を使わない場合の通信の速さを保ちます)。\n
+ *  閉塞により OS へ渡さなかったパケット (POTR_ERR_BLOCKED) は、送出していないため記録しません。
  *
  *  @param[in,out]  ctx           セッション コンテキスト。
  *  @param[in]      path_idx      送出した経路の番号。
@@ -163,7 +168,7 @@ static inline void potr_internal_trace_point_send(potr_context *ctx, int path_id
                                                   const uint8_t *wire, size_t wire_size,
                                                   const cplat_ipv4_endpoint *endpoint, int send_result, int retransmit)
 {
-    if (ctx->trace_recorder != NULL)
+    if (ctx->trace_recorder != NULL && send_result != POTR_ERR_BLOCKED)
     {
         potr_internal_trace_point_record_send(ctx, path_idx, plain_packet, wire, wire_size, endpoint, send_result,
                                               retransmit);

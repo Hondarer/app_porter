@@ -34,10 +34,12 @@ TEST_F(unicastRawGroupTest, ac05_bidirectionalSharedPortLoopback)
     potr_context *hb = nullptr;
     // [状態] - member_id 1 のサービスを開き、ha に保持する。
     // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
     // [状態] - member_id 2 のサービスを開き、hb に保持する。
     // [状態確認] - member_id 2 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 2U, nullptr, 0U, kCallbacks[1], &hb, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 2U, nullptr, 0U, nullptr, 0U, kCallbacks[1], &hb, nullptr));
 
     // Pre-Assert
 
@@ -89,7 +91,8 @@ TEST_F(unicastRawGroupTest, ac06_memberAndPeerLookups)
     // Act
     // [手順] - member_id 1 を指定して potr_service_open() を呼び出し、ha に保持する。
     // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
 
     // Assert
     potr_peer_id b_id_before = POTR_PEER_NA;
@@ -108,7 +111,8 @@ TEST_F(unicastRawGroupTest, ac06_memberAndPeerLookups)
     // Act_2
     // [手順] - member_id 3 と bind アドレス ips[1] を指定して potr_service_open() を呼び出し、hr に保持する。
     // [状態確認] - member_id 3 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 3U, r_bind, 1U, kCallbacks[1], &hr, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 3U, r_bind, 1U, nullptr, 0U, kCallbacks[1], &hr, nullptr));
     // [手順] - ha に POTR_EVENT_CONNECTED が 1 件通知されるまで待機する。
     // [状態確認] - 2000 ミリ秒以内に POTR_EVENT_CONNECTED を待つ logs[0].waitForEvent() の戻り値が true であること。
     ASSERT_TRUE(logs[0].waitForEvent(POTR_EVENT_CONNECTED, 1U, 2000));
@@ -162,7 +166,8 @@ TEST_F(unicastRawGroupTest, ac07_rawPacketFilteringAndDedup)
     potr_context *ha = nullptr;
     // [状態] - member_id 1 のサービスを開き、ha に保持する。
     // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
 
     RawUdpSender attacker;
     // [状態] - 名簿に含まれない 127.0.0.4 を送信元とする UDP 送信側を用意する。
@@ -318,7 +323,8 @@ TEST_F(unicastRawGroupTest, ac08_ac09_ac13_allSendTargetsSequencingAndResults)
 
     // [状態] - member_id 1 のサービスを開き、ha に保持する。
     // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
     potr_peer_id b_id = POTR_PEER_NA;
     potr_peer_id c_id = POTR_PEER_NA;
     // [状態] - member_id 2 の peer_id を b_id に取得する。
@@ -350,10 +356,12 @@ TEST_F(unicastRawGroupTest, ac08_ac09_ac13_allSendTargetsSequencingAndResults)
     // B と C を起動し、B, C, B, ALL の順で送信 (AC-09)
     // [手順] - member_id 2 を指定して potr_service_open() を呼び出し、hb に保持する。
     // [状態確認] - member_id 2 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 2U, nullptr, 0U, kCallbacks[1], &hb, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 2U, nullptr, 0U, nullptr, 0U, kCallbacks[1], &hb, nullptr));
     // [手順] - member_id 3 を指定して potr_service_open() を呼び出し、hc に保持する。
     // [状態確認] - member_id 3 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 3U, nullptr, 0U, kCallbacks[2], &hc, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 3U, nullptr, 0U, nullptr, 0U, kCallbacks[2], &hc, nullptr));
     std::this_thread::sleep_for(std::chrono::milliseconds(50)); // [手順] - 50 ミリ秒待機する。
 
     // [手順] - b_id へ "b1" を指定して potr_service_send() を呼び出す。
@@ -424,8 +432,8 @@ TEST_F(unicastRawGroupTest, ac08_ac09_ac13_allSendTargetsSequencingAndResults)
     potr_context *halone = nullptr;
     // [手順] - 固定局が自局だけの名簿を指定して potr_service_open() を呼び出し、halone に保持する。
     // [状態確認] - 固定局が自局だけの名簿を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK,
-              potr_service_open(&g, &alone, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[3], &halone, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&g, &alone, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[3],
+                                         &halone, nullptr));
     // [手順] - halone から全員を指定して potr_service_send() を呼び出す。
     int alone_ret = potr_service_send(halone, POTR_PEER_ALL, "x", 1U, POTR_SEND_BLOCKING, nullptr);
 
@@ -460,7 +468,8 @@ TEST_F(unicastRawGroupTest, ac10_ac11_gapDisconnectFinUnsupportedDisconnectAndEx
 
     // [状態] - member_id 1 のサービスを開き、ha に保持する。
     // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
 
     RawUdpSender r;
     // [状態] - 範囲 127.0.0.128/25 内の 127.0.0.129 を送信元とする UDP 送信側 r を用意する。
@@ -621,7 +630,8 @@ TEST_F(unicastRawGroupTest, ac12_rangeRestartAltPathKeepsPeerId)
 
     // [状態] - member_id 1 のサービスを開き、ha に保持する。
     // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
 
     RawUdpSender r;
     // [状態] - 範囲 127.0.0.128/25 内の 127.0.0.129 を送信元とする UDP 送信側 r を用意する。
@@ -715,9 +725,11 @@ TEST_F(unicastRawGroupTest, ac16_maxPeersSaturationAndFixedExceedsMax)
 
     // Act
     // [手順] - 相手の数が max_peers を超える定義を指定して potr_service_open() を呼び出す。
-    int bad_ret = potr_service_open(&g, &bad_s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr);
+    int bad_ret =
+        potr_service_open(&g, &bad_s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr);
     // [手順] - 相手の数が max_peers と等しい定義を指定して potr_service_open() を呼び出す。
-    int full_ret = potr_service_open(&g, &full_s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &hfull, nullptr);
+    int full_ret =
+        potr_service_open(&g, &full_s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &hfull, nullptr);
     if (hfull != nullptr)
     {
         (void)potr_service_close(hfull); // [手順] - 開いたサービスを閉じる。
@@ -741,7 +753,8 @@ TEST_F(unicastRawGroupTest, ac16_maxPeersSaturationAndFixedExceedsMax)
     potr_service_def s = makeBaseGroupService(port, members, 3U, 2U);
     // [状態] - member_id 1 のサービスを開き、ha に保持する。
     // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
 
     RawUdpSender r1;
     RawUdpSender r2;
@@ -805,7 +818,8 @@ TEST_F(unicastRawGroupTest, ac17_pskAuthReplayWindowAndExpiredReplay)
 
     // [状態] - member_id 1 のサービスを開き、ha に保持する。
     // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
 
     RawUdpSender r;
     // [状態] - 範囲 127.0.0.128/25 内の 127.0.0.129 を送信元とする UDP 送信側 r を用意する。
@@ -962,7 +976,8 @@ TEST_F(unicastRawGroupTest, ac18_ac19_certModeInitiatorNamesAndPartialSend)
     potr_context *hb = nullptr;
     // [状態] - member_id 1 のサービスを s1 で開き、ha に保持する。
     // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s1, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s1, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
 
     potr_send_result items[3] = {}; // [状態] - 結果の配列が 3 要素の potr_send_results を用意する。
     potr_send_results res{items, 3U, 0U};
@@ -985,7 +1000,8 @@ TEST_F(unicastRawGroupTest, ac18_ac19_certModeInitiatorNamesAndPartialSend)
     // B を起動 (A の ID=1 < B の ID=2 なので A が開始側)。確立後に送受信 & 一部失敗 (AC-18, AC-19)
     // [手順] - s2 と member_id 2 を指定して potr_service_open() を呼び出し、hb に保持する。
     // [状態確認] - member_id 2 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s2, POTR_ROLE_MEMBER, 2U, nullptr, 0U, kCallbacks[1], &hb, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s2, POTR_ROLE_MEMBER, 2U, nullptr, 0U, nullptr, 0U, kCallbacks[1], &hb, nullptr));
     // [手順] - ha に POTR_EVENT_CONNECTED が 1 件通知されるまで待機する。
     // [確認_正常系] - 4000 ミリ秒以内に POTR_EVENT_CONNECTED を待つ logs[0].waitForEvent() の戻り値が true であること。(A が開始側として証明書認証で接続を確立することの確認)
     ASSERT_TRUE(logs[0].waitForEvent(POTR_EVENT_CONNECTED, 1U, 4000));
@@ -1052,7 +1068,7 @@ TEST_F(unicastRawGroupTest, ac04_bindAddrsValidationAndFallback)
     // 範囲に 2 つ以上のローカル IP が一致し bind_addrs が NULL → POTR_ERR_INVALID_CONFIG
     // [確認_異常系] - bind_addrs に nullptr を指定した potr_service_open() の戻り値が POTR_ERR_INVALID_CONFIG であること。(範囲に 2 つ以上のローカル アドレスが一致するとき、bind_addrs の省略を拒否することの確認)
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
-              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &h, nullptr));
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &h, nullptr));
 
     // Arrange_2
     // 範囲外の bind_addrs → POTR_ERR_INVALID_ARGUMENT
@@ -1063,11 +1079,12 @@ TEST_F(unicastRawGroupTest, ac04_bindAddrsValidationAndFallback)
     // Assert_2
     // [確認_異常系] - 範囲外の bind アドレスを指定した potr_service_open() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
-              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, bad_bind, 1U, kCallbacks[0], &h, nullptr));
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, bad_bind, 1U, nullptr, 0U, kCallbacks[0], &h, nullptr));
 
     // 名簿にない member_id → 失敗
     // [確認_異常系] - 名簿にない member_id 99 を指定した potr_service_open() の戻り値が POTR_OK 以外であること。
-    EXPECT_NE(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 99U, nullptr, 0U, kCallbacks[0], &h, nullptr));
+    EXPECT_NE(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 99U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &h, nullptr));
 
     // Arrange_3
     // path0 は実在の 127.0.0.1、path1 は未割当の 192.0.2.10
@@ -1078,7 +1095,8 @@ TEST_F(unicastRawGroupTest, ac04_bindAddrsValidationAndFallback)
     // path0 だけで縮退 open 成功
     // [手順] - 経路 1 が未割当の bind アドレスを指定して potr_service_open() を呼び出す。
     // [確認_正常系] - 未割当の経路を含む bind アドレスを指定した potr_service_open() の戻り値が POTR_OK であること。(実在する経路 0 だけで縮退して開けることの確認)
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, partial_bind, 2U, kCallbacks[0], &h, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, partial_bind, 2U, nullptr, 0U, kCallbacks[0], &h,
+                                         nullptr));
 
     // Assert_3
     // [確認_正常系] - h を指定した potr_service_close() の戻り値が POTR_OK であること。
@@ -1134,10 +1152,12 @@ TEST_F(unicastRawGroupTest, ac18_certRangeInitiatorAndNameMismatch)
     // 範囲端局 (10) が固定局 (1) へ自分から開始して接続確立
     // [手順] - member_id 1 を s_fixed で指定して potr_service_open() を呼び出し、ha に保持する。
     // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s_fixed, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s_fixed, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0],
+                                         &ha, nullptr));
     // [手順] - member_id 10 を s_range と bind アドレス ips[1] で指定して potr_service_open() を呼び出し、hr に保持する。
     // [状態確認] - member_id 10 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s_range, POTR_ROLE_MEMBER, 10U, r_bind, 1U, kCallbacks[1], &hr, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s_range, POTR_ROLE_MEMBER, 10U, r_bind, 1U, nullptr, 0U, kCallbacks[1],
+                                         &hr, nullptr));
     // [手順] - ha に POTR_EVENT_CONNECTED が 1 件通知されるまで待機する。
     // [確認_正常系] - 4000 ミリ秒以内に POTR_EVENT_CONNECTED を待つ logs[0].waitForEvent() の戻り値が true であること。(範囲端局が開始側として接続を確立し、固定局へ通知されることの確認)
     ASSERT_TRUE(logs[0].waitForEvent(POTR_EVENT_CONNECTED, 1U, 4000));
@@ -1172,10 +1192,12 @@ TEST_F(unicastRawGroupTest, ac18_certRangeInitiatorAndNameMismatch)
     // Act_2
     // [手順] - member_id 1 を s_fixed で指定して potr_service_open() を呼び出し、ha に保持する。
     // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s_fixed, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s_fixed, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0],
+                                         &ha, nullptr));
     // [手順] - member_id 10 を s_range と bind アドレス ips[1] で指定して potr_service_open() を呼び出し、hr に保持する。
     // [状態確認] - member_id 10 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s_range, POTR_ROLE_MEMBER, 10U, r_bind, 1U, kCallbacks[1], &hr, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s_range, POTR_ROLE_MEMBER, 10U, r_bind, 1U, nullptr, 0U, kCallbacks[1],
+                                         &hr, nullptr));
     std::this_thread::sleep_for(std::chrono::milliseconds(400)); // [手順] - 400 ミリ秒待機する。
 
     // Assert_2
@@ -1214,7 +1236,8 @@ TEST_F(unicastRawGroupTest, ac20_fourStationOnePathResourceCounts)
     potr_context *warm = nullptr;
     // [状態] - 初回起動分を計測基準に含めないため、member_id 1 のサービスを開き、warm に保持する。
     // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &warm, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &warm, nullptr));
     // [状態] - 初回起動分を計測基準に含めないため、warm を閉じる。
     // [状態確認] - warm を指定した potr_service_close() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_close(warm));
@@ -1235,7 +1258,7 @@ TEST_F(unicastRawGroupTest, ac20_fourStationOnePathResourceCounts)
         // [手順] - member_id を 1 から順に指定して、open_count 局分の potr_service_open() を呼び出す。
         // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, static_cast<uint32_t>(i + 1U), nullptr, 0U,
-                                             kCallbacks[i], &h[i], nullptr));
+                                             nullptr, 0U, kCallbacks[i], &h[i], nullptr));
     }
 
 #if defined(PLATFORM_LINUX)
@@ -1304,7 +1327,8 @@ TEST_F(unicastRawGroupTest, ac07_sameDataOverTwoPathsIsNotifiedOnce)
     potr_context *ha = nullptr;
     // [状態] - member_id 1 のサービスを開き、ha に保持する。
     // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
     RawUdpSender r;
     // [状態] - 127.0.0.129 を送信元とする UDP 送信側 r を用意する。
     // [状態確認] - r.open() の戻り値が true であること。
@@ -1365,7 +1389,8 @@ TEST_F(unicastRawGroupTest, ac07_rangeStationIgnoresOtherRangeStations)
     potr_context *ha = nullptr;
     // [状態] - 範囲の member_id 2 のサービスを、127.0.0.1 を指定して開き、ha に保持する。
     // [状態確認] - member_id 2 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 2U, bind_self, 1U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 2U, bind_self, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
     RawUdpSender same_id;
     RawUdpSender other_id;
     RawUdpSender fixed;
@@ -1429,7 +1454,8 @@ TEST_F(unicastRawGroupTest, ac10_gapTimeoutIsKeptWhileOtherPeerSends)
     potr_context *ha = nullptr;
     // [状態] - member_id 1 のサービスを開き、ha に保持する。
     // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
     RawUdpSender b;
     RawUdpSender c;
     // [状態] - member_id 2 の送信側 b を用意する。
@@ -1527,7 +1553,8 @@ TEST_P(unicastRawGroupGapWaitTest, notifiesEachLossAndDeliversReceivedData)
     potr_context *ha = nullptr;
     // [状態] - member_id 1 のサービスを開き、ha に保持する。
     // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
     RawUdpSender b;
     // [状態] - 範囲の端局の送信側 b を用意する。
     // [状態確認] - b.open() の戻り値が true であること。
@@ -1588,7 +1615,8 @@ TEST_F(unicastRawGroupTest, ac10_lossOnOnePathIsFilledByOtherPath)
     potr_context *ha = nullptr;
     // [状態] - member_id 1 のサービスを開き、ha に保持する。
     // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
     RawUdpSender paths[2];
     // [状態] - member_id 2 の、経路 0 と経路 1 の送信側を用意する。
     // [状態確認] - 経路 0 の送信側の open() の戻り値が true であること。
@@ -1674,7 +1702,8 @@ TEST_P(unicastRawGroupHeldDataTest, heldDataIsDeliveredBeforeStateIsRebuilt)
     potr_context *ha = nullptr;
     // [状態] - member_id 1 のサービスを開き、ha に保持する。
     // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
     RawUdpSender b;
     // [状態] - member_id 2 の送信側 b を用意する。
     // [状態確認] - b.open() の戻り値が true であること。
@@ -1745,7 +1774,8 @@ TEST_F(unicastRawGroupTest, ac10_ac17_replayedAndLatePacketsAreDroppedAroundGap)
     potr_context *ha = nullptr;
     // [状態] - member_id 1 のサービスを開き、ha に保持する。
     // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
     RawUdpSender b;
     // [状態] - member_id 2 の送信側 b を用意する。
     // [状態確認] - b.open() の戻り値が true であること。
@@ -1800,7 +1830,8 @@ TEST_F(unicastRawGroupTest, ac11_silentRangePeerAfterGapIsReleased)
     potr_context *ha = nullptr;
     // [状態] - member_id 1 のサービスを開き、ha に保持する。
     // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
     RawUdpSender r1;
     RawUdpSender r2;
     // [状態] - 127.0.0.129 を送信元とする UDP 送信側 r1 を用意する。
@@ -1861,7 +1892,8 @@ TEST_F(unicastRawGroupTest, ac11_finWaitsForReorderedLastData)
     potr_context *ha = nullptr;
     // [状態] - member_id 1 のサービスを開き、ha に保持する。
     // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
     RawUdpSender b;
     // [状態] - member_id 2 の送信側 b を用意する。
     // [状態確認] - b.open() の戻り値が true であること。
@@ -1907,7 +1939,8 @@ TEST_F(unicastRawGroupTest, ac10_finAfterLostLastDataNotifiesLossThenDisconnect)
     potr_context *ha = nullptr;
     // [状態] - member_id 1 のサービスを開き、ha に保持する。
     // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
     RawUdpSender r;
     // [状態] - member_id 2 の端局 r を用意する。
     // [状態確認] - r.open() の戻り値が true であること。
@@ -1958,7 +1991,8 @@ TEST_F(unicastRawGroupTest, ac17_replayAfterTimeoutDoesNotMoveReceiveBase)
     potr_context *ha = nullptr;
     // [状態] - member_id 1 のサービスを開き、ha に保持する。
     // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
     RawUdpSender b;
     // [状態] - member_id 2 の送信側 b を用意する。
     // [状態確認] - b.open() の戻り値が true であること。
@@ -2036,7 +2070,8 @@ TEST_P(unicastRawGroupLostFragmentTest, notifiesOnlyCompleteMessages)
     potr_context *ha = nullptr;
     // [状態] - member_id 1 のサービスを開き、ha に保持する。
     // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
     RawUdpSender b;
     // [状態] - member_id 2 の送信側 b を用意する。
     // [状態確認] - b.open() の戻り値が true であること。
@@ -2150,7 +2185,8 @@ TEST_P(unicastRawGroupReturnAfterReleaseTest, returnsOnlyWithLargerCounter)
     potr_context *ha = nullptr;
     // [状態] - member_id 1 のサービスを開き、ha に保持する。
     // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
     RawUdpSender r;
     // [状態] - member_id 2 の送信側 r を用意する。
     // [状態確認] - r.open() の戻り値が true であること。
@@ -2265,7 +2301,8 @@ TEST_F(unicastRawGroupTest, ac11_olderSessionIsAcceptedOnlyAfterTimeout)
     potr_context *ha = nullptr;
     // [状態] - member_id 1 のサービスを開き、ha に保持する。
     // [状態確認] - member_id 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
     RawUdpSender b;
     // [状態] - member_id 2 の送信側 b を用意する。
     // [状態確認] - b.open() の戻り値が true であること。
@@ -2390,7 +2427,7 @@ TEST_P(unicastRawGroupCertOneWayLossTest, keepsSendingAndRecovers)
         // [状態] - ID 1 と 2 のサービスを開き、handles に保持する。
         // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_service_open(&g, &defs[i], POTR_ROLE_MEMBER, static_cast<uint32_t>(i + 1U), nullptr, 0U,
-                                             kCallbacks[i], &handles[i], nullptr));
+                                             nullptr, 0U, kCallbacks[i], &handles[i], nullptr));
     }
     for (size_t i = 0U; i < 2U; i++)
     {
@@ -2415,9 +2452,9 @@ TEST_P(unicastRawGroupCertOneWayLossTest, keepsSendingAndRecovers)
         // [状態確認] - param.silent の局の potr_service_close() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_service_close(handles[param.silent]));
         // [状態確認] - param.silent の局の potr_service_open() の戻り値が POTR_OK であること。
-        ASSERT_EQ(POTR_OK,
-                  potr_service_open(&g, &defs[param.silent], POTR_ROLE_MEMBER, static_cast<uint32_t>(param.silent + 1U),
-                                    nullptr, 0U, kCallbacks[param.silent], &handles[param.silent], nullptr));
+        ASSERT_EQ(POTR_OK, potr_service_open(&g, &defs[param.silent], POTR_ROLE_MEMBER,
+                                             static_cast<uint32_t>(param.silent + 1U), nullptr, 0U, nullptr, 0U,
+                                             kCallbacks[param.silent], &handles[param.silent], nullptr));
     }
     is_cut = false; // [手順] - 経路を戻す。
     // [手順] - 受信が途絶えていた局で、2 件目の POTR_EVENT_CONNECTED が通知されるまで待機する。

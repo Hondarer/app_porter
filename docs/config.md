@@ -77,7 +77,8 @@ Table: global オブジェクトの設定項目一覧
 | `max_message_size` | uint32 | `max_payload` 以上 (4,294,967,294 以下) | 65,535 | 1 件のメッセージの最大長 (バイト)。送信できる長さと、受信して利用側へ渡す長さの両方の上限。推奨する最小値は 1,376 |
 | `send_queue_depth` | uint32 | 2〜4,294,967,294 | 1,024 | 非同期送信キューの最大エントリ数 |
 | `udp_health_interval` | 時間幅文字列 | 正値または `disabled` | `3s` | UDP 通信種別の PING 送信判定間隔。`disabled` で無効化します |
-| `udp_health_timeout` | 時間幅文字列 | 正値または `disabled` | `10s` | UDP 通信種別の受信タイムアウト。`disabled` で無効化します |
+| `udp_health_timeout` | 時間幅文字列 | 正値または `disabled` | `10s` | UDP 通信種別の受信タイムアウト。`disabled` で無効化します。再送をする通信種別では、[再送を待つ期限](protocol.md#再送を待つ期限) にも使います |
+| `group_key_renew_interval` | 時間幅文字列 | 正値または `disabled` | `3600s` | 証明書方式の一対多の送信者がグループ鍵を替える周期。`disabled` で周期の処理を止めます ([グループ鍵を替える周期](#グループ鍵を替える周期)) |
 | `tcp_health_interval` | 時間幅文字列 | 正値または `disabled` | `10s` | TCP 通信種別の定周期 PING 送信間隔。`disabled` で無効化します |
 | `tcp_health_timeout` | 時間幅文字列 | 正値または `disabled`。有限値は RECEIVER 初回先読み用の 3 倍が時間幅の値域内 | `31s` | TCP 通信種別の PING 応答待機タイムアウト。RECEIVER の初回先読みは 3 倍を使用します |
 | `tcp_close_timeout` | 時間幅文字列 | 0 以上の有限値 | `5s` | TCP 通信種別の close 全体の最大待機時間。受付済み API の通信待機の回収、送信キューの排出、FIN の送信、FIN_ACK の待機で 1 つの絶対期限を共有します。`0s` は各待機を即座に打ち切ります |
@@ -179,6 +180,7 @@ Table: 構成別の reorder_timeout 推奨設定
 - 設定値を大きくするほど、追い越しを吸収できますが、NACK の遅延 (再送の遅延) も増加します。
 - RAW モードでは、欠番の後ろのデータを渡すまでの遅延になります。リアルタイム性の要件と合わせて調整してください。
 - `unicast_bidir_n1` のサーバーでは、ピアごとに待ちます。
+- 待つのをやめるのは、欠番の DATA が届いて欠番がなくなった場合と、待つ時間を過ぎた場合だけです。待つ間に PING が届いても、待つ時間は変わりません。
 - 待つ時間を過ぎた後に届いたパケットは、通常モードでは正常に受信ウィンドウへ取り込みます。RAW モードでは、飛ばした通番として捨てます。
 
 ### マルチキャスト/ブロードキャスト通常モードでの NACK 分散
@@ -599,7 +601,9 @@ Table: `health_interval` が既定値の場合の PING の量
 
 #### window_size との関係
 
-再送する DATA は、送信ウィンドウに残っている間だけ送り直せます。送信側は、一度再送した通番の NACK を、200 ミリ秒の間は無視します。再送も失われた場合は、この間に新しい DATA が `window_size` 個を超えて送られると、次の再送ができずに切断になります。
+再送する DATA は、送信ウィンドウに残っている間だけ送り直せます。
+
+再送も失われた場合、送信側は、再送から数えて「3 × 経路の数」個以上後に送出したパケットが相手に届いたことを NACK で知った時点で、再送し直します。後のパケットが届いていない場合は、再送から 200 ミリ秒を過ぎた後の NACK で再送し直します。この間に新しい DATA が `window_size` 個を超えて送られると、次の再送ができずに切断になります。
 
 上限を設定すると、200 ミリ秒の間に送る量は「`send_rate_limit` ÷ 8 × 0.2 + `send_burst_size`」以下になります。この量が「`window_size` × パケットの長さ × 経路の数」より小さければ、1 回の 200 ミリ秒の間には、送信ウィンドウから外れません。損失のある回線では、この条件を満たすように `window_size` を決めてください。
 
@@ -628,11 +632,11 @@ Table: ヘルス チェック設定値とその効果
 | 設定 | 効果 |
 |---|---|
 | `udp_health_interval = "disabled"` | UDP 通信種別に適用する既定の PING 周期を無効にします。サービス側で `health_interval` を `inherit` にするか省略した場合、UDP サービスの実効 PING 周期は無効になります。双方向 UDP ではこの状態のまま `CONNECTED` しません。 |
-| `udp_health_timeout = "disabled"` | UDP 通信種別に適用する既定のタイムアウトを無効にします。サービス側で `health_timeout` を `inherit` にするか省略した場合、UDP サービスの実効タイムアウト監視は無効になります。 |
+| `udp_health_timeout = "disabled"` | UDP 通信種別に適用する既定のタイムアウトを無効にします。サービス側で `health_timeout` を `inherit` にするか省略した場合、UDP サービスの実効タイムアウト監視は無効になります。[再送を待つ期限](protocol.md#再送を待つ期限) は無効にならず、10 秒になります。 |
 | `tcp_health_interval = "disabled"` | TCP 通信種別に適用する既定の定周期 PING 周期を無効にします。サービス側で `health_interval` を `inherit` にするか省略した場合、TCP サービスは bootstrap PING の往復だけで CONNECTED し、その後の定周期 PING は送信しません。 |
 | `tcp_health_timeout = "disabled"` | TCP 通信種別に適用する既定のタイムアウトを無効にします。サービス側で `health_timeout` を `inherit` にするか省略した場合、TCP サービスの PING 要求 / 応答監視は無効になります。 |
 | サービスの `health_interval = "disabled"` | そのサービスのヘルス チェック間隔を無効にし、グローバルの間隔を上書きします。参加者全員が送受信する構成では、実効値が正の時間幅でない場合は設定エラーです。 |
-| サービスの `health_timeout = "disabled"` | そのサービスのヘルス チェック タイムアウトを無効にし、グローバルのタイムアウトを上書きします。参加者全員が送受信する構成では、実効値が正の時間幅でない場合は設定エラーです。 |
+| サービスの `health_timeout = "disabled"` | そのサービスのヘルス チェック タイムアウトを無効にし、グローバルのタイムアウトを上書きします。再送をする UDP の通信種別の [再送を待つ期限](protocol.md#再送を待つ期限) は無効にならず、10 秒になります。参加者全員が送受信する構成では、実効値が正の時間幅でない場合は設定エラーです。 |
 
 参加者全員が送受信する構成 (GROUP) では、`health_interval` と `health_timeout` の実効値の両方が正の時間幅であることと、`health_timeout` が `health_interval` より長いことが必要です。期限が間隔以下では、次の PING が届く前に期限が切れ、周期ごとに切断と接続を繰り返すためです。省略または `inherit` の場合は、UDP または TCP のグローバル設定を適用した実効値で検査します。どちらかの実効値が `disabled` または時間幅 0 の場合と、`health_timeout` が `health_interval` 以下の場合は、制約の設定エラー (`CONSTRAINT` / `POTR_ERR_INVALID_CONFIG`) です。片方向の通信種別では、無効化を指定でき、期限と間隔の大小は検査しません。設定ファイルと構造体の直接指定で、同じ矛盾を検出します。
 
@@ -656,7 +660,7 @@ Table: 複数の通信種別で共通のサービス設定項目
 | `path_group1` 〜 `path_group8` | uint8 | 省略可 | 各経路の優先グループ番号 (1〜4、既定値 `1`)。番号が小さいほど優先度が高い。範囲外の値は設定エラー |
 | `group_failback` | 時間幅文字列 | 省略可 | `inherit` | 上位グループの回復を判定するまでの正の有限時間。`inherit` は実効 `health_timeout` と同じ値を使用します。`0s` は拒否します |
 | `health_interval` | 時間幅文字列 | 省略可 | `inherit` | グローバルの `udp_health_interval` または `tcp_health_interval` をサービス単位でオーバーライドします。正の有限値、`inherit`、`disabled` を指定できます。GROUP では実効値が正の時間幅であることが必要です |
-| `health_timeout`  | 時間幅文字列 | 省略可 | `inherit` | グローバルの `udp_health_timeout` または `tcp_health_timeout` をサービス単位でオーバーライドします。正の有限値、`inherit`、`disabled` を指定できます。`0s` は拒否します。GROUP では実効値が正の時間幅で、`health_interval` の実効値より長いことが必要です |
+| `health_timeout`  | 時間幅文字列 | 省略可 | `inherit` | グローバルの `udp_health_timeout` または `tcp_health_timeout` をサービス単位でオーバーライドします。正の有限値、`inherit`、`disabled` を指定できます。`0s` は拒否します。GROUP では実効値が正の時間幅で、`health_interval` の実効値より長いことが必要です。再送をする UDP の通信種別では、[再送を待つ期限](protocol.md#再送を待つ期限) にも使います |
 | `pack_wait` | 時間幅文字列 | 省略可 | `0s` | パッキング待機時間。`0s` で即時送信します |
 | `send_rate_limit` | uint64 | 省略可 | 送信の速度の上限 (ビット毎秒)。`-1`、0〜1,000,000,000,000。0 と省略は `global` の値を使用し、`-1` は制限しません ([送信の速さの制限](#送信の速さの制限)) |
 | `send_burst_size` | uint32 | 省略可 | 一度に送れる量の上限 (バイト)。0〜4,294,967,294。0 と省略は `global` の値を使用します |
@@ -909,10 +913,10 @@ Table: 暗号化鍵の指定形式と仕様
 |---|---|
 | **形式① hex 鍵** | 256 ビット鍵を 16 進数文字列 (64 文字、英数字) で記述します。 |
 | **形式② パスフレーズ** | 64 文字 hex 以外の任意の文字列。SHA-256 ハッシュで 32 バイト鍵を自動導出します。 |
-| 暗号化範囲 | DATA、PING、REPORT (受信報告)、KEY (グループ鍵配布)、FLOW_CONTROL パケットのペイロード部分を AES-256-GCM で暗号化します。ヘッダー 96 バイトは平文です。 |
+| 暗号化範囲 | DATA、PING、NACK (再送要求)、REPORT (受信報告)、KEY (グループ鍵配布)、FLOW_CONTROL パケットのペイロード部分を AES-256-GCM で暗号化します。ヘッダー 96 バイトは平文です。 |
 | AAD | ヘッダー 96 バイト全体を追加認証データ (AAD) として使用するため、ヘッダー改ざんも検知します。 |
 | 認証タグ (DATA) | 16 バイトの GCM 認証タグを暗号文末尾に付与します。実効ペイロードが `max_payload - 16` バイトに減少します。 |
-| 認証タグ (その他) | PING / REPORT / KEY / FLOW_CONTROL はペイロード暗号文の末尾に 16 バイトの GCM 認証タグを付与します。NACK / REJECT / FIN / FIN_ACK は平文ペイロードが 0 バイトであり、AAD (ヘッダー 96B) に対して 16 バイトの GCM 認証タグのみを付与してヘッダー改ざんを検知します。 |
+| 認証タグ (その他) | PING / NACK / REPORT / KEY / FLOW_CONTROL はペイロード暗号文の末尾に 16 バイトの GCM 認証タグを付与します。REJECT / FIN / FIN_ACK は平文ペイロードが 0 バイトであり、AAD (ヘッダー 96B) に対して 16 バイトの GCM 認証タグのみを付与してヘッダー改ざんを検知します。 |
 | 鍵の世代 | 同じセッションの中で 2^23 (8,388,608) パケットごとに HKDF-SHA-256 で世代鍵を更新します。世代の更新は利用側からは見えず、切断も起きません。 |
 | 認証失敗の停止 | 認証タグの照合に失敗した回数が基準 (2^52 ÷ 局数、局数は 2 のべきに切り上げ) に達すると受信と送信を止めて切断します。局数が 65,536 を超え基準が 2^36 を下回る設定は設定エラーです。警告 (基準の 2^-16 倍から 2 倍ごと、最大 16 件) が出たら事前共有鍵の交換などを検討し、基準に達した後はサービスを開き直して復旧します。 |
 | 暗号化無効時の制約 | `encrypt_enabled = 0` では認証タグを付けないため、送出番号と鍵の世代を認証できず、リプレイ対策も認証失敗の計数も行いません。 |
@@ -965,10 +969,11 @@ Table: 証明書方式のサービス設定項目
 | `ca_file` | 文字列 | 条件付き必須 | — | 信頼する CA の証明書ファイル (PEM 形式、複数可) |
 | `pinned_certs` | 文字列の配列 | 条件付き必須 | — | 直接登録する相手の証明書ファイル (PEM 形式のパス配列) |
 | `crl_file` | 文字列 | 省略可 | — | 失効リスト ファイル (PEM 形式) |
+| `group_key_renew_interval` | 時間幅文字列 | 省略可 | `inherit` | グループ鍵を替える周期。正の有限値、`inherit` (`global` の値を使用)、`disabled` (周期の処理を止める) を指定できます。`multicast`、`broadcast`、`multicast_raw`、`broadcast_raw` だけに書けます ([グループ鍵を替える周期](#グループ鍵を替える周期)) |
 | `peer_names` | 文字列の配列 | `ca_file` 指定時必須 | — | CA で検証する相手の名前。証明書の SAN の DNS 名または URI と照合する |
 
 `ca_file` と `pinned_certs` は少なくとも一方の指定が必要です。`ca_file` を指定した場合、`peer_names` は必須であり、省略すると設定エラーになります。  
-証明書、秘密鍵、CA、CRL、`pinned_certs` の各ファイルは、`potr_service_open()` / `potr_service_open_from_config()` 時に `cplat_fopen()` (`"rb"`) でファイルごとに 1 回だけ開いて読み込みます。読み取り前に stdio のバッファリングを無効化し、`fread()` の各回で `ferror()` を確認しながら内容を OpenSSL の保護メモリ BIO (`BIO_s_secmem()`) へ蓄積し、ファイルを閉じてチャンクを消去した後で同じメモリ BIO から PEM を解析します。ファイル全体の PEM ブロックの開始・終了およびラベル名を検査し、空ファイル、閉じていないブロック、壊れたブロック、暗号化秘密鍵 (パスフレーズの対話入力は行いません) を拒否します。証明書チェーンの先頭は自端証明書、後続は中間証明書として保持し、CA と CRL は全ブロックを信頼ストアへ登録します。開けない場合・読み取り失敗は `POTR_ERR_IO`、形式不正や鍵不一致は `POTR_ERR_INVALID_CONFIG`、確保失敗 (`ERR_R_MALLOC_FAILURE` を含むキューのエラーを含む) は `POTR_ERR_OUT_OF_MEMORY`、未分類の OpenSSL 内部エラーは `POTR_ERR_UNKNOWN` を返します。証明書や CRL を更新して反映するには、サービスを開き直す必要があります。
+証明書、秘密鍵、CA、CRL、`pinned_certs` の各ファイルは、`potr_service_open()` / `potr_service_open_from_config()` 時に `cplat_fopen()` (`"rb"`) でファイルごとに 1 回だけ開いて読み込みます。読み取り前に stdio のバッファリングを無効化し、`fread()` の各回で `ferror()` を確認しながら内容を OpenSSL の保護メモリ BIO (`BIO_s_secmem()`) へ蓄積し、ファイルを閉じてチャンクを消去した後で同じメモリ BIO から PEM を解析します。ファイル全体の PEM ブロックの開始・終了およびラベル名を検査し、空ファイル、閉じていないブロック、壊れたブロック、暗号化秘密鍵 (パスフレーズの対話入力は行いません) を拒否します。証明書チェーンの先頭は自端証明書、後続は中間証明書として保持し、CA と CRL は全ブロックを信頼ストアへ登録します。開けない場合・読み取り失敗は `POTR_ERR_IO`、形式不正や鍵不一致は `POTR_ERR_INVALID_CONFIG`、確保失敗 (`ERR_R_MALLOC_FAILURE` を含むキューのエラーを含む) は `POTR_ERR_OUT_OF_MEMORY`、未分類の OpenSSL 内部エラーは `POTR_ERR_UNKNOWN` を返します。証明書や CRL を更新して反映するには、サービスを開き直す必要があります。一対多の送信者の CRL だけは、グループ鍵を替えるたびに読み直すため、開き直す必要がありません。
 
 証明書方式では、全通信種別で両端が互いの証明書を検証するため、受信者も `cert_file` と `key_file` を持ちます。また、返送経路を使ってハンドシェイクを行うため、片方向通信および RAW モードでも返送経路を前提とします。片方向通信 (`unicast`、`multicast`、`broadcast` と各 RAW モード) の送信者では、受信者が送信者のユニキャスト アドレスとポートに対してハンドシェイクを開始するため、`src_port` を 0 以外に固定する必要があります (`src_port = 0` または省略は設定エラー)。
 
@@ -986,6 +991,20 @@ Table: 証明書方式の設定を渡す `potr_service_def` のメンバー
 | `peer_names`、`peer_name_count` | `const char *const *`、`size_t` | `peer_names` (`ca_file` 指定時は 1 以上) |
 
 これらのポインターおよび配列内の文字列は `potr_service_open()` の呼び出し中だけ参照し、porter は保持しません。
+
+#### グループ鍵を替える周期
+
+`group_key_renew_interval` は、一対多の証明書方式で、送信者がグループ鍵を替える周期です。`global` とサービスのどちらにも書けます。既定値は `"3600s"` (`POTR_DEFAULT_GROUP_KEY_RENEW_INTERVAL_MS` = 3,600,000 ms) です。
+
+送信者は、周期ごとに `crl_file` を読み直し、受信者の証明書を確かめ直して、合格した受信者にだけ新しいグループ鍵を配ります。周期を短くすると、失効が早く効きます。受信者の数に比例して、証明書の検証と鍵の配布の処理が増えます。
+
+- 値を使うのは送信者だけです。受信者の設定では、値の検査だけを行います。
+- `"disabled"` は、周期の処理だけを止めます。`potr_service_renew_group_key()` による鍵の更新は行えます。
+- `"0s"` と `"infinity"` は設定エラーです。
+- 一対多以外の通信種別と、事前共有鍵方式 (`auth = "psk"`) のサービスに書くと設定エラーです。`global` の値は、対象外のサービスでは使いません。
+- `potr_global_config` と `potr_service_def` の `group_key_renew_interval` でも指定できます。`global` では値か `disabled`、サービスでは値、`disabled`、`inherit` を指定します。
+
+CRL に次回の更新予定 (`nextUpdate`) がある場合は、予定までに新しい CRL を置いてください。更新予定を過ぎると、`ca_file` で検証する受信者がすべて不合格になり、新しい CRL を読み込むまで通信が止まります。残りが 24 時間を切ると、鍵を替えるたびに診断ログへ警告を出します。`crl_file` を読み取れない場合は、前回の CRL で検証を続け、診断ログへエラーを出します。
 
 #### 証明書方式に必要な max_payload
 
@@ -1272,7 +1291,7 @@ Table: 主な設定エラーの条件一覧
 | 型の不一致 (`TYPE_MISMATCH`) | 数値項目への真偽値・小数・非整数指数表記等、文字列項目への数値等、配列項目への非配列等 |
 | 値の誤り (`INVALID_VALUE`) | 未知の `type` / `auth`、解釈できない数値文字列、空文字列、不正な IPv4 表記、経路の番号飛び・対象外キー。GROUP の名簿が空、メンバー項目が不正、メンバー ID が 0 または重複、経路アドレスがない、空の `cert_name`、固定のメンバーがない、固定の相手の数が `max_peers` を超える |
 | 値域の誤り (`OUT_OF_RANGE`) | 型・項目・待機の時間の上下限外、`4294967295`、`src_addr` 等の 63 byte 超過、`src_addr9` 等の経路番号範囲外、設定ファイルの `port` が 0。`encrypt_key` を指定した GROUP で局の数が 65,536 を超えること、`encrypt_key` を指定した `unicast_bidir_n1` で `max_peers` が 65,536 以上であること |
-| 対象外項目 (`NOT_APPLICABLE`) | 通信種別または認証方式 (`auth`) と合わない項目 (`ca_file` なしの `crl_file` / `peer_names`、RAW の `path_groupN >= 2`)。GROUP 以外の 10 種への `port` / `members`。GROUP の `dst_port` / `src_port` (構造体の直接指定では 0 以外)。RAW のサービスのフロー制御の項目 (設定ファイルだけ)。RAW のサービスの `send_rate_limit` / `send_burst_size` (構造体の直接指定では 0 以外) |
+| 対象外項目 (`NOT_APPLICABLE`) | 通信種別または認証方式 (`auth`) と合わない項目 (`ca_file` なしの `crl_file` / `peer_names`、証明書方式の一対多以外の `group_key_renew_interval`、RAW の `path_groupN >= 2`)。GROUP 以外の 10 種への `port` / `members`。GROUP の `dst_port` / `src_port` (構造体の直接指定では 0 以外)。RAW のサービスのフロー制御の項目 (設定ファイルだけ)。RAW のサービスの `send_rate_limit` / `send_burst_size` (構造体の直接指定では 0 以外) |
 | 必須項目不足 (`MISSING`) | `type`、`dst_port`、経路ごとの必須アドレス、`multicast_group`、証明書方式の必須ファイル/`peer_names` の欠如。GROUP の `port` と `members` の欠如 (構造体の直接指定では `port` が 0)。送信の速度を制限するのに、`send_burst_size` をサービスにも `global` にも指定していないこと |
 | 制約・役割依存 (`CONSTRAINT`) | `max_message_size < max_payload`、フロー制御の実効しきい値・周期・容量余裕、容量を指定した `multicast`/`broadcast` 受信側で実効 `health_interval` が正値でないこと、静的/動的 `unicast_bidir`、証明書方式片方向送信者の `src_port == 0`、UDP の証明書方式で `max_payload < 256`。送信の速度を制限する場合に、使われる `send_burst_size` が「(96 + `max_payload`) × 経路の数」より小さいこと。GROUP で実効 `health_interval` または `health_timeout` が正の時間幅でないこと、`health_timeout` が `health_interval` 以下であること |
 | 鍵導出失敗 (`KEY_DERIVATION`) | `encrypt_key` のパスフレーズからの鍵導出失敗 (鍵領域は消去し、値自体はトレースへ出しません) |

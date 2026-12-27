@@ -24,7 +24,7 @@ sequenceDiagram
     participant APP as アプリ
     participant OPEN as potr_service_open
 
-    APP->>+OPEN: potr_service_open(&global, &service, POTR_ROLE_SENDER,<br>0, NULL, 0, callback, &handle, NULL)
+    APP->>+OPEN: potr_service_open(&global, &service, POTR_ROLE_SENDER,<br>0, NULL, 0, NULL, 0, callback, &handle, NULL)
     OPEN->>OPEN: 構成構造体の検証・セッション識別子生成
     OPEN->>OPEN: 送信キュー / ウィンドウ初期化
     OPEN->>OPEN: tcp_state_mutex / tcp_state_cv 初期化
@@ -57,7 +57,7 @@ sequenceDiagram
     participant APP as アプリ
     participant OPEN as potr_service_open
 
-    APP->>+OPEN: potr_service_open(&global, &service, POTR_ROLE_RECEIVER,<br>0, NULL, 0, callback, &handle, NULL)
+    APP->>+OPEN: potr_service_open(&global, &service, POTR_ROLE_RECEIVER,<br>0, NULL, 0, NULL, 0, callback, &handle, NULL)
     OPEN->>OPEN: 構成構造体の検証
     OPEN->>OPEN: TCP listen ソケット作成<br>bind(dst_addr, dst_port) → listen()
 
@@ -120,7 +120,7 @@ sequenceDiagram
     Note over R: recv_window.next_seq が 3 に追い付くまで<br>必要なら pending_fin
     Note over R: 最後の DATA callback 完了
     R->>S: FIN_ACK[ack_num=3]
-    Note over R: POTR_EVENT_DISCONNECTED 発火<br>current session をリセット
+    Note over R: すべての経路の接続を閉じる<br>POTR_EVENT_DISCONNECTED 発火<br>current session をリセット
     Note over S: FIN_ACK 受信後に socket teardown
 ```
 

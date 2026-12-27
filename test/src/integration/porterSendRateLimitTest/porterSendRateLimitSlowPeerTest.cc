@@ -153,16 +153,16 @@ TEST_P(porterSendRateLimitSlowPeerTest, slow_peer_is_disconnected_only_when_it_f
     cplat_strcpy(client_service.dst_addr[0], sizeof(client_service.dst_addr[0]), "127.0.0.1");
     // [状態] - サーバー、最初のメッセージでコールバックが止まるクライアント、止まらないクライアントの順に開く。
     // [状態確認] - サーバーの potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &server_service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, server_callback,
-                                         &server, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &server_service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
+                                         server_callback, &server, nullptr));
     // [状態確認] - 止まるクライアントの potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &client_service, POTR_ROLE_SENDER, 0U, nullptr, 0U, slow_callback,
-                                         &slow, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &client_service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
+                                         slow_callback, &slow, nullptr));
     // [状態確認] - サーバーが、止まるクライアントの接続の通知を受け取ること。
     ASSERT_TRUE(wait_for([] { return s_connected.size() == 1U; }));
     // [状態確認] - 止まらないクライアントの potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &client_service, POTR_ROLE_SENDER, 0U, nullptr, 0U, healthy_callback,
-                                         &healthy, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &client_service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
+                                         healthy_callback, &healthy, nullptr));
     // [状態確認] - サーバーが、止まらないクライアントの接続の通知を受け取ること。
     ASSERT_TRUE(wait_for([] { return s_connected.size() == 2U; }));
 

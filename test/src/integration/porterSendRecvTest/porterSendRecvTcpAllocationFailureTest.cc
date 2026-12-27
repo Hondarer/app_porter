@@ -196,7 +196,8 @@ class porterSendRecvTcpAllocationFailureTest : public TestWithParam<allocation_c
 
     int open()
     {
-        return potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, receive, &handle, nullptr);
+        return potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U, receive, &handle,
+                                 nullptr);
     }
 
     int close()

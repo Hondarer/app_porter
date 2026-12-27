@@ -80,7 +80,7 @@ bytes packet(uint32_t seq, uint16_t flags, const bytes &payload, bool encrypted)
     if (encrypted)
     {
         static const uint8_t label[21] = {'p', 'o', 'r', 't', 'e', 'r', '-', 'p', 's', 'k', '-',
-                                          's', 'e', 's', 's', 'i', 'o', 'n', '-', 'v', '6'};
+                                          's', 'e', 's', 's', 'i', 'o', 'n', '-', 'v', '7'};
         uint8_t info[78] = {};
         uint8_t nonce[POTR_CRYPTO_NONCE_SIZE] = {};
         uint8_t psk[POTR_CRYPTO_KEY_SIZE] = {};
@@ -267,7 +267,8 @@ class porterSendRecvTcpMultipathTest : public Test
         strcpy(service.dst_addr[0], "127.0.0.1");
         strcpy(service.dst_addr[1], "127.0.0.2");
         // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
-        ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, receive, &handle, nullptr));
+        ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
+                                             receive, &handle, nullptr));
         for (int i = 0; i < 2; ++i)
         {
             cplat_ipv4_endpoint endpoint = {};

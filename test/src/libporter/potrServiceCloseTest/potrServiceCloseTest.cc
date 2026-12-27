@@ -141,8 +141,8 @@ TEST(potrServiceCloseTest, call_from_own_callback_returns_unsupported)
     porter_handle_test owned_handle(&ctx); // [サブ手順参照 名前=porter_handle_test.constructor]
     ctx.service.type = POTR_TYPE_UNICAST;
     ctx.role = POTR_ROLE_RECEIVER;
-    ON_CALL(mock_porter, potr_internal_in_own_callback(&ctx))
-        .WillByDefault(Return(1)); // [状態] - 自サービスのコールバック内からの呼び出しとする。
+    // [状態] - 自サービスのコールバック内からの呼び出しとする。
+    ON_CALL(mock_porter, potr_internal_in_own_callback(&ctx)).WillByDefault(Return(1));
     // Pre-Assert
     // [Pre-Assert確認_異常系] - 受信スレッドを停止しないこと。
     EXPECT_CALL(mock_porter, potr_internal_comm_recv_thread_stop(_)).Times(0);
@@ -171,8 +171,8 @@ TEST(potrServiceCloseTest, tcp_close_without_active_path_after_data_returns_disc
     ctx.role = POTR_ROLE_SENDER;
     ctx.send_has_data = 1; // [状態] - 現セッションで DATA を送信済みとする。
     cplat_atomic_store_i32(&ctx.send_thread_running, 1, CPLAT_MEMORY_ORDER_RELAXED);
-    cplat_atomic_store_i32(&ctx.tcp_active_paths, 0,
-                           CPLAT_MEMORY_ORDER_RELAXED); // [状態] - 全 TCP パスが切断済みとする。
+    // [状態] - 全 TCP パスが切断済みとする。
+    cplat_atomic_store_i32(&ctx.tcp_active_paths, 0, CPLAT_MEMORY_ORDER_RELAXED);
     delegate_real_cplat_local_lock_create(&ctx.send_window_mutex);
     // [状態] - cplat_monotonic_time_now() から、出力引数に 1 秒 0 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -244,6 +244,53 @@ TEST(potrServiceCloseTest, tcp_close_after_peer_fin_without_post_fin_send_return
     delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
 }
 
+// AC-15: サービス全体を閉塞した TCP の送信役を、接続を閉じる処理が終わる前に閉じても、FIN を送り直さずに POTR_OK を返すことの確認
+// potr-req: id=POTR-SESSION-FUNC-020; uuid=87986e22-1b50-40a7-8c12-591aaafbab2c
+TEST(potrServiceCloseTest, tcp_close_while_blocked_returns_ok_without_sending_fin)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    porter_handle_test owned_handle(&ctx); // [サブ手順参照 名前=porter_handle_test.constructor]
+    ctx.service.type = POTR_TYPE_TCP;
+    ctx.role = POTR_ROLE_SENDER;
+    ctx.send_has_data = 0; // [状態] - 閉塞によって、未送信のデータと再送の控えを捨てた状態にする。
+    cplat_atomic_store_i32(&ctx.send_thread_running, 1, CPLAT_MEMORY_ORDER_RELAXED);
+    cplat_atomic_store_i32(&ctx.tcp_active_paths, 1, CPLAT_MEMORY_ORDER_RELAXED);
+    delegate_real_cplat_local_lock_create(&ctx.send_window_mutex);
+    // [状態] - cplat_monotonic_time_now() から、出力引数に 1 秒 0 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [](cplat_monotonic_time *out)
+            {
+                *out = cplat_monotonic_time{1, 0};
+                return CPLAT_OK;
+            });
+    // [状態] - サービス全体を閉塞している状態にする。
+    ON_CALL(mock_porter, potr_internal_block_is_service_blocked(&ctx)).WillByDefault(Return(1));
+    ON_CALL(mock_cplat, cplat_free(&ctx)).WillByDefault(Return()); // [状態] - スタック上の ctx は解放しない。
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - cplat_local_lock_lock() が任意の回数呼び出されること。
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(_, _)).Times(AnyNumber());
+    // [Pre-Assert確認_正常系] - cplat_local_lock_lock() が ctx.send_window_mutex を指定して 1 回以上呼び出されること。
+    EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.send_window_mutex, _)).Times(AtLeast(1));
+    // [Pre-Assert確認_正常系] - 閉塞したときに FIN を送っているため、FIN を送信しないこと。
+    EXPECT_CALL(mock_porter, potr_internal_tcp_send_control_packet(_, _)).Times(0);
+    // [Pre-Assert確認_正常系] - FIN_ACK 待機を行わないこと。
+    EXPECT_CALL(mock_cplat, cplat_condvar_wait(_, _, _)).Times(0);
+
+    // Act
+    int actual_ret = potr_service_close(owned_handle.get()); // [手順] - 閉塞したサービスを閉じる。
+
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - POTR_OK を返すこと。
+
+    // Cleanup
+    delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
+}
+
 // 相手 FIN 受理済みかつ FIN 受理後の送信ありなら FIN を送らず POTR_ERR_DISCONNECTED を返すことの確認
 TEST(potrServiceCloseTest, tcp_close_after_peer_fin_with_post_fin_send_returns_disconnected)
 {
@@ -281,8 +328,8 @@ TEST(potrServiceCloseTest, tcp_close_after_peer_fin_with_post_fin_send_returns_d
     EXPECT_CALL(mock_cplat, cplat_condvar_wait(_, _, _)).Times(0);
 
     // Act
-    int actual_ret =
-        potr_service_close(owned_handle.get()); // [手順] - 相手 FIN 受理後に DATA を送信したサービスを閉じる。
+    // [手順] - 相手 FIN 受理後に DATA を送信したサービスを閉じる。
+    int actual_ret = potr_service_close(owned_handle.get());
 
     // Assert
     EXPECT_EQ(POTR_ERR_DISCONNECTED, actual_ret); // [確認_異常系] - 切断エラーを返すこと。
@@ -349,8 +396,8 @@ TEST(potrServiceCloseTest, tcp_close_returns_ok_immediately_when_paths_drop_duri
             });
 
     // Act
-    int actual_ret = potr_service_close(
-        owned_handle.get()); // [手順] - has_data == 0 で待機中に全経路が切断された場合を再現して閉じる。
+    // [手順] - has_data == 0 で待機中に全経路が切断された場合を再現して閉じる。
+    int actual_ret = potr_service_close(owned_handle.get());
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - POTR_OK を返すこと。
@@ -417,8 +464,8 @@ TEST(potrServiceCloseTest, tcp_close_returns_disconnected_immediately_when_paths
             });
 
     // Act
-    int actual_ret = potr_service_close(
-        owned_handle.get()); // [手順] - has_data != 0 で待機中に全経路が切断された場合を再現して閉じる。
+    // [手順] - has_data != 0 で待機中に全経路が切断された場合を再現して閉じる。
+    int actual_ret = potr_service_close(owned_handle.get());
 
     // Assert
     EXPECT_EQ(POTR_ERR_DISCONNECTED, actual_ret); // [確認_異常系] - POTR_ERR_DISCONNECTED を返すこと。
@@ -486,8 +533,8 @@ TEST(potrServiceCloseTest, tcp_close_returns_ok_immediately_when_peer_fin_and_pa
             });
 
     // Act
-    int actual_ret = potr_service_close(
-        owned_handle.get()); // [手順] - 待機中に相手 FIN 受理と全経路切断が起きた場合を再現して閉じる。
+    // [手順] - 待機中に相手 FIN 受理と全経路切断が起きた場合を再現して閉じる。
+    int actual_ret = potr_service_close(owned_handle.get());
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - POTR_OK を返すこと。
@@ -728,8 +775,8 @@ TEST(potrServiceCloseTest, tcp_close_returns_ok_when_peer_confirmed_despite_reco
             });
 
     // Act
-    int actual_ret =
-        potr_service_close(owned_handle.get()); // [手順] - 期限と同時に FIN_ACK が届く TCP サービスを閉じる。
+    // [手順] - 期限と同時に FIN_ACK が届く TCP サービスを閉じる。
+    int actual_ret = potr_service_close(owned_handle.get());
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - potr_service_close() の戻り値が POTR_OK であること。
@@ -798,10 +845,10 @@ TEST_P(potrServiceCloseUnsentTest, tcp_close_reports_unsent_data)
     porter_handle_test owned_handle(&ctx); // [サブ手順参照 名前=porter_handle_test.constructor 回数=PARAM]
     ctx.service.type = param.type;         // [状態] - 通信種別を param.type にする。
     ctx.role = param.role;                 // [状態] - 役割を param.role にする。
-    cplat_atomic_store_i32(&ctx.send_thread_running, param.send_thread_running,
-                           CPLAT_MEMORY_ORDER_RELAXED); // [状態] - 送信スレッドの実行フラグを設定する。
-    cplat_atomic_store_i32(&ctx.tcp_close_timed_out, param.timed_out,
-                           CPLAT_MEMORY_ORDER_RELAXED);            // [状態] - 期限による打ち切りの有無を設定する。
+    // [状態] - 送信スレッドの実行フラグを設定する。
+    cplat_atomic_store_i32(&ctx.send_thread_running, param.send_thread_running, CPLAT_MEMORY_ORDER_RELAXED);
+    // [状態] - 期限による打ち切りの有無を設定する。
+    cplat_atomic_store_i32(&ctx.tcp_close_timed_out, param.timed_out, CPLAT_MEMORY_ORDER_RELAXED);
     delegate_real_cplat_local_lock_create(&ctx.send_window_mutex); // [状態] - 送信ウィンドウの排他を用意する。
     // [状態] - cplat_monotonic_time_now() から、出力引数に 1 秒 0 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))

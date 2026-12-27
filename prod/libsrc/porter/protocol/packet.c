@@ -26,12 +26,13 @@
 #include <cplat/net/byteorder.h>
 
 static_assert(POTR_PACKET_HEADER_SIZE == POTR_PACKET_HEADER_WIRE_SIZE, "porter: packet header wire size mismatch");
-static_assert(POTR_PACKET_HEADER_WIRE_SIZE == 96U, "porter: protocol v6 packet header must be 96 bytes");
+static_assert(POTR_PACKET_HEADER_WIRE_SIZE == 96U, "porter: packet header must be 96 bytes");
 static_assert(POTR_INTERNAL_ETHERNET_PAYLOAD_MAX == 1376U, "porter: Ethernet payload maximum must be 1376 bytes");
 static_assert(POTR_DEFAULT_MAX_PAYLOAD == POTR_INTERNAL_ETHERNET_PAYLOAD_MAX,
               "porter: default max_payload must be the Ethernet payload maximum");
 static_assert(offsetof(potr_packet, max_receive_payload) == 32U, "porter: max_receive_payload offset mismatch");
-static_assert(offsetof(potr_packet, time_state) == 34U, "porter: time_state offset mismatch");
+static_assert(offsetof(potr_packet, key_number) == 34U, "porter: key_number offset mismatch");
+static_assert(offsetof(potr_packet, time_state) == 35U, "porter: time_state offset mismatch");
 static_assert(offsetof(potr_packet, member_id) == 40U, "porter: member_id offset mismatch");
 static_assert(offsetof(potr_packet, tx_counter_high) == 44U, "porter: tx_counter_high offset mismatch");
 static_assert(offsetof(potr_packet, tx_counter) == 48U, "porter: tx_counter offset mismatch");
@@ -66,6 +67,8 @@ static_assert(PACKET_FIELD_MATCHES(payload_size, POTR_PKT_OFF_PAYLOAD_SIZE, POTR
 static_assert(PACKET_FIELD_MATCHES(max_receive_payload, POTR_PKT_OFF_MAX_RECEIVE_PAYLOAD,
                                    POTR_PKT_SIZE_MAX_RECEIVE_PAYLOAD),
               "porter: max_receive_payload layout mismatch");
+static_assert(PACKET_FIELD_MATCHES(key_number, POTR_PKT_OFF_KEY_NUMBER, POTR_PKT_SIZE_KEY_NUMBER),
+              "porter: key_number layout mismatch");
 static_assert(PACKET_FIELD_MATCHES(time_state, POTR_PKT_OFF_TIME_STATE, POTR_PKT_SIZE_TIME_STATE),
               "porter: time_state layout mismatch");
 static_assert(PACKET_FIELD_MATCHES(protocol_version, POTR_PKT_OFF_PROTOCOL_VERSION, POTR_PKT_SIZE_PROTOCOL_VERSION),
@@ -93,11 +96,11 @@ static_assert(POTR_PKT_OFF_SESSION_UTC_NSEC + POTR_PKT_SIZE_SESSION_UTC_NSEC == 
 #define PACKET_OUTER_FLAGS_ALL \
     (POTR_FLAG_DATA | POTR_FLAG_NACK | POTR_FLAG_PING | POTR_FLAG_REJECT | POTR_FLAG_FIN | POTR_FLAG_ENCRYPTED | \
      POTR_FLAG_FIN_TARGET_VALID | POTR_FLAG_FIN_ACK | POTR_FLAG_REPORT | POTR_FLAG_HANDSHAKE | POTR_FLAG_KEY | \
-     POTR_FLAG_FLOW_CONTROL)
+     POTR_FLAG_KEY_ACK | POTR_FLAG_FLOW_CONTROL)
 #define PACKET_OUTER_FLAGS_SUM \
     (POTR_FLAG_DATA + POTR_FLAG_NACK + POTR_FLAG_PING + POTR_FLAG_REJECT + POTR_FLAG_FIN + POTR_FLAG_ENCRYPTED + \
      POTR_FLAG_FIN_TARGET_VALID + POTR_FLAG_FIN_ACK + POTR_FLAG_REPORT + POTR_FLAG_HANDSHAKE + POTR_FLAG_KEY + \
-     POTR_FLAG_FLOW_CONTROL)
+     POTR_FLAG_KEY_ACK + POTR_FLAG_FLOW_CONTROL)
 static_assert(PACKET_OUTER_FLAGS_ALL <= UINT16_MAX && PACKET_OUTER_FLAGS_ALL == PACKET_OUTER_FLAGS_SUM,
               "porter: outer packet flags must fit in uint16_t and must not overlap");
 #define PACKET_ELEM_FLAGS_ALL (POTR_FLAG_MORE_FRAG | POTR_FLAG_COMPRESSED | POTR_FLAG_CONTINUATION)
@@ -155,20 +158,23 @@ static void put_network_order(uint8_t *destination, uint64_t value, size_t size)
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_packet_build_nack(potr_packet *packet, const potr_internal_packet_session_hdr *shdr,
-                                    uint32_t nack_num)
+                                    uint32_t nack_num, uint8_t *payload, uint32_t counter_high, uint64_t counter_low)
 {
-    if (packet == NULL || shdr == NULL)
+    if (packet == NULL || shdr == NULL || payload == NULL)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
+    put_network_order(payload, counter_high, POTR_PKT_SIZE_TX_COUNTER_HIGH);
+    put_network_order(payload + POTR_PKT_SIZE_TX_COUNTER_HIGH, counter_low, POTR_PKT_SIZE_TX_COUNTER);
+
     memset(packet, 0, POTR_PACKET_HEADER_SIZE);
-    packet->payload = NULL;
+    packet->payload = payload;
     fill_session_hdr(packet, shdr);
     packet->seq_num = 0;
     packet->ack_num = cplat_hton32(nack_num);
     packet->flags = cplat_hton16(POTR_FLAG_NACK);
-    packet->payload_size = 0;
+    packet->payload_size = cplat_hton16((uint16_t)POTR_NACK_PAYLOAD_SIZE);
 
     return POTR_OK;
 }
@@ -481,8 +487,8 @@ int potr_internal_packet_parse(potr_packet *packet, const void *buf, size_t buf_
     packet->session_id = cplat_ntoh32(tmp32);
     memcpy(&tmp16, b + POTR_PKT_OFF_MAX_RECEIVE_PAYLOAD, POTR_PKT_SIZE_MAX_RECEIVE_PAYLOAD);
     packet->max_receive_payload = cplat_ntoh16(tmp16);
-    memcpy(&tmp16, b + POTR_PKT_OFF_TIME_STATE, POTR_PKT_SIZE_TIME_STATE);
-    packet->time_state = cplat_ntoh16(tmp16);
+    packet->key_number = b[POTR_PKT_OFF_KEY_NUMBER];
+    packet->time_state = b[POTR_PKT_OFF_TIME_STATE];
     memcpy(&tmp32, b + POTR_PKT_OFF_SEQ_NUM, POTR_PKT_SIZE_SEQ_NUM);
     packet->seq_num = cplat_ntoh32(tmp32);
     memcpy(&tmp32, b + POTR_PKT_OFF_ACK_NUM, POTR_PKT_SIZE_ACK_NUM);
@@ -512,6 +518,8 @@ int potr_internal_packet_parse(potr_packet *packet, const void *buf, size_t buf_
 
     if (packet->protocol_version != POTR_PROTOCOL_VERSION || packet->payload_size > POTR_MAX_PAYLOAD ||
         packet->session_tv_nsec < 0 || packet->session_tv_nsec >= 1000000000LL ||
+        /* 平文のパケットはグループ鍵で保護されない。暗号化したパケットの番号は、書き換えを認証で検出する。 */
+        ((packet->flags & POTR_FLAG_ENCRYPTED) == 0U && packet->key_number != 0U) ||
         (packet->time_state & ~(POTR_TIME_STATE_TX_UTC_VALID | POTR_TIME_STATE_ELAPSED_VALID)) != 0U ||
         (((packet->time_state & POTR_TIME_STATE_TX_UTC_VALID) == 0U) &&
          (packet->tx_tv_sec != 0 || packet->tx_tv_nsec != 0)) ||

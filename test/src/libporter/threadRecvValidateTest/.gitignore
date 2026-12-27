@@ -1,2 +1,3 @@
 /packet_seal.c
+/receiver_report.c
 /thread_recv_validate.c

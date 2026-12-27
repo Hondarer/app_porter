@@ -7,7 +7,8 @@
  *  @version        1.0.0
  *
  *  porter ライブラリの送受信を対話式に確認する CLI テスト コマンドです。\n
- *  送信者 (sender) と受信者 (receiver) の双方を 1 つのコマンドで扱います。\n
+ *  送信者 (sender) と受信者 (receiver) の双方と、GROUP (unicast_raw_group) の参加者 (member) を
+ *  1 つのコマンドで扱います。\n
  *  \n
  *  ロールはコマンド ライン引数または対話コマンド open で指定します。\n
  *  対話コンソールでは open でサービスを開き、close で閉じ、別ロールへ切り替えられます。\n
@@ -23,7 +24,8 @@
  *
  *  @par            使用方法
     @code{.sh}
-    porter-test [-l <level>] [--recv-delay-ms <ms>] [<role> <config_path> <service_id>]
+    porter-test [-l <level>] [--recv-delay-ms <ms>] [--member-id <id>] [--block-all]
+                [<role> <config_path> <service_id>]
     @endcode
  *
  *  @par            オプション
@@ -34,9 +36,11 @@
  *  | ------------------------- | ---------------------------------------------------------------------------------- |
  *  | -l \<level\>              | ログレベルを指定します。指定がない場合はログ出力なし。                             |
  *  | --recv-delay-ms \<ms\>    | POTR_EVENT_DATA を受けるたびに、指定した時間 [ms] だけ待ちます。0 から 600000。既定は 0。 |
+ *  | --member-id \<id\>        | member で開く自局のメンバー ID。省略すると、名簿と自局のアドレスから判定します。role に member を指定しない場合は、引数の誤りです。 |
+ *  | --block-all               | サービス全体を閉塞した状態で開きます。このプロセスで開くすべてのサービスに適用します。 |
  *  @endparblock
  *
- *  role に指定可能な値: sender, receiver\n
+ *  role に指定可能な値: sender, receiver, member\n
  *  level に指定可能な値: VERBOSE, INFO, WARNING, ERROR, CRITICAL (大文字小文字不問)\n
  *  位置引数 (role/config_path/service_id) を省略した場合は対話コンソールで open を実行します。
  *
@@ -52,12 +56,28 @@
  *  途中の経過は、1000 件ごとに `BURST_PROGRESS received=<n> expected=<n> out_of_order=<n>` で表示します。\n
  *  out_of_order は、期待した通し番号と一致しなかったメッセージの数です。
  *
+ *  @par            参加者の役割の対話コマンドと表示
+ *  role に member を指定すると、GROUP の参加者として 1 つのハンドルで送信と受信を行います。\n
+ *  相手 `<peer>` は、名簿の固定の相手ではメンバー ID、範囲の端局では `<member_id>@<address>` で書きます。\n
+ *  send、file、burst は、`-t <peer>` または `--to <peer>` で送信先を選びます。省略すると全員に送ります。\n
+ *  受信、接続、切断の表示には、`[メンバー <peer> peer_id=<n>]` を付けます。
+ *  送信の後に、相手ごとの結果を表示します。\n
+ *  burst の集計の表示には ` member=<id> peer_id=<n>` を付け、相手ごとに集計します。
+ *  送信側は、BURST_SENT の後に、相手ごとに次の 1 行を表示します。\n
+ *  `BURST_SENT_PEER member=<id> peer_id=<n> sent=<n> failed=<n> last_error=<code>` \n
+ *  peers は、相手の一覧を表示します。connect は、相手に接続を求めます。\n
+ *  block と unblock は、相手と経路を選んで閉塞と解除を行います。省略した項目と `*` は、すべてを表します。
+ *  経路は 0 から始まる番号です。blocks は、閉塞の一覧を表示します。\n
+ *  renew-key は、証明書方式の一対多の送信者として開いているサービスで、グループ鍵を替えます。
+ *
  *  @par            使用例
     @code{.sh}
     porter-test sender porter-services.jsonc 10
     porter-test receiver porter-services.jsonc 10
     porter-test -l INFO sender porter-services.jsonc 10
     porter-test --recv-delay-ms 5 -l INFO receiver porter-services.jsonc 10
+    porter-test member porter-services.jsonc 4001
+    porter-test --member-id 2 --block-all member porter-services.jsonc 4001
     porter-test
     @endcode
  *
@@ -65,6 +85,8 @@
  *
  *******************************************************************************
  */
+
+#include "porter_test_peers.h"
 
 #include <cplat/argparser/argparser.h>
 #include <cplat/base/error.h>
@@ -79,6 +101,7 @@
 #include <cplat/crt/path.h>
 #include <cplat/crt/stdio.h>
 #include <cplat/crt/string.h>
+#include <cplat/net/endpoint.h>
 #include <cplat/prompt/pinned_prompt.h>
 #include <cplat/runtime/shutdown.h>
 #include <cplat/sync/atomic.h>
@@ -153,8 +176,34 @@
 #define OPT_COMPRESS_SHORT "-c"
 /** 送信の圧縮オプションの長い形式。 */
 #define OPT_COMPRESS_LONG "--compress"
+/** 送信先の相手を選ぶオプションの短い形式。 */
+#define OPT_TO_SHORT "-t"
+/** 送信先の相手を選ぶオプションの長い形式。 */
+#define OPT_TO_LONG "--to"
+/** burst でブロッキング送信を選ぶオプションの短い形式。 */
+#define OPT_BLOCKING_SHORT "-b"
+/** burst でブロッキング送信を選ぶオプションの長い形式。 */
+#define OPT_BLOCKING_LONG "--blocking"
+
+/** 閉塞のコマンドで、すべての相手とすべての経路を表す文字列。 */
+#define BLOCK_ALL_TEXT "*"
+/** 相手の表記で、メンバー ID とアドレスを区切る文字。 */
+#define PEER_ADDRESS_SEPARATOR '@'
+/** 指定できるメンバー ID の下限。0 は予約値。 */
+#define MEMBER_ID_MIN 1U
+/** 閉塞の単位の表記を格納する配列の大きさ [byte] (終端 NUL を含む)。 */
+#define BLOCK_UNIT_TEXT_SIZE 160U
+/** 相手の経路ごとのアドレスの一覧の 1 経路分の最大の長さ [byte] (` path[<n>]=` とアドレス)。 */
+#define PEER_PATH_ENTRY_MAX_LEN (sizeof(" path[0]=") - 1U + POTR_ADDR_SIZE)
+/** 相手の経路ごとのアドレスの一覧を格納する配列の大きさ [byte] (終端 NUL を含む)。 */
+#define PEER_PATHS_SIZE (POTR_MAX_PATH * PEER_PATH_ENTRY_MAX_LEN + 1U)
+/** 相手ごとの送信の結果を受け取る配列に、一覧の件数へ加える余裕。一覧を調べた後に認識した範囲の端局の分とする。 */
+#define SEND_RESULT_SPARE_COUNT 16U
 
 static_assert(PROMPT_STATE_SIZE >= sizeof("receiver:-9223372036854775808"), "porter-test: PROMPT_STATE_SIZE too small");
+static_assert(BLOCK_UNIT_TEXT_SIZE >= sizeof("相手=4294967295@ 経路=18446744073709551615") + POTR_ADDR_SIZE,
+              "porter-test: BLOCK_UNIT_TEXT_SIZE too small");
+static_assert(POTR_MAX_PATH <= 10U, "porter-test: path index does not fit in one digit");
 static_assert(RECV_DELAY_MAX_MS >= 0, "porter-test: RECV_DELAY_MAX_MS must be non-negative");
 static_assert(BURST_MAGIC_SIZE == 8U, "porter-test: BURST_MAGIC must be 8 bytes");
 static_assert(BURST_HEADER_SIZE <= POTR_MAX_MESSAGE_SIZE, "porter-test: BURST_HEADER_SIZE exceeds max message size");
@@ -195,16 +244,7 @@ static int s_tracer_started = 0;
 /** 受信コールバックを遅らせる時間 [ms]。--recv-delay-ms で設定する。受信スレッドから参照する。 */
 static cplat_timespan s_recv_delay = {0};
 
-/** burst のメッセージを受けた側の集計。受信コールバックだけが更新する。 */
-typedef struct porter_test_burst_receive
-{
-    uint32_t expected_total; /**< 先頭のメッセージが示す総件数。 */
-    uint32_t next_sequence;  /**< 次に期待する通し番号。 */
-    uint32_t received;       /**< 受けた件数。 */
-    uint32_t out_of_order;   /**< 期待した通し番号と一致しなかった件数。 */
-} porter_test_burst_receive;
-
-/** burst の受信側の集計。 */
+/** 相手を区別しない通信種別での、burst の受信側の集計。受信コールバックだけが更新する。 */
 static porter_test_burst_receive s_burst_receive;
 
 /** 対話セッションの状態。1 セッションで 1 サービスを保持する。 */
@@ -216,7 +256,18 @@ typedef struct porter_test_session
     int is_open;          /**< サービスを開いているかどうか。 */
     int is_bidir;         /**< 双方向サービスかどうか。 */
     int can_send;         /**< このロールで送信できるかどうか。 */
+    int block_all;        /**< サービスを開くときに、サービス全体を閉塞するかどうか。サービスを閉じても変えない。 */
+    int pad;              /**< 明示的アラインメント */
 } porter_test_session;
+
+/** burst の全体を通した、相手 1 件の送信の件数。 */
+typedef struct porter_test_burst_target
+{
+    potr_peer_id peer_id; /**< 送信先の相手。 */
+    uint64_t failed;      /**< 失敗した件数。 */
+    uint32_t sent;        /**< 成功した件数。 */
+    int last_error;       /**< 最後に失敗したときの結果コード。失敗がなければ POTR_OK。 */
+} porter_test_burst_target;
 
 static void init_screen_stop_lock(void);
 static cplat_local_lock *get_screen_stop_lock(void);
@@ -281,14 +332,15 @@ static int is_burst_message(const void *data, size_t size);
 
 /**
  *  @brief          burst のメッセージを検証し、集計と表示を更新します。
+ *  @param[in]      peer_id 送信元の相手。
+ *  @param[in]      label   相手の表記。相手を区別しない通信種別では空文字列。
  *  @param[in]      data    受信データ (is_burst_message が 1 を返したもの)。
  *
- *  通し番号 0 のメッセージで集計を初期化します。\n
- *  期待した通し番号と一致しない場合は out_of_order を数え、受けた通し番号の次を期待し直します。\n
+ *  参加者の役割では、相手ごとに集計し、表示にメンバー ID と peer_id を付けます。\n
  *  最後のメッセージ (通し番号 = 総件数 - 1) を受けたとき BURST_RESULT を、BURST_PROGRESS_INTERVAL 件ごとに
  *  BURST_PROGRESS を表示します。
  */
-static void on_burst_message(const void *data);
+static void on_burst_message(potr_peer_id peer_id, const char *label, const void *data);
 
 /**
  *  @brief          全経路の状態をカンマ区切りで書き込みます。
@@ -314,18 +366,19 @@ static int format_path_states(char *dest, size_t dest_size, const int *states);
 /**
  *  @brief          受信したバイナリ データを一時ファイルに保存し、結果を表示します。
  *  @param[in]      service_id  サービスの ID。
+ *  @param[in]      label       表示に差し込む相手の表記。相手を区別しない通信種別では空文字列。
  *  @param[in]      data        受信データ。
  *  @param[in]      size        受信データ長 [byte]。
  *
  *  保存に成功した場合は、保存先のパスを標準出力へ表示します。\n
  *  失敗した場合は、作成した一時ファイルを削除し、原因を標準エラー出力へ表示します。呼び出し元へは通知しません。
  */
-static void save_received_binary(int64_t service_id, const void *data, size_t size);
+static void save_received_binary(int64_t service_id, const char *label, const void *data, size_t size);
 
 /**
  *  @brief          受信コールバック関数。
  *  @param[in]      service_id  サービスの ID。
- *  @param[in]      peer_id     ピア識別子 (N:1 モード時は非ゼロ、1:1 モード時は 0)。
+ *  @param[in]      peer_id     ピア識別子 (N:1 モードと GROUP では非ゼロ、1:1 モードでは 0)。
  *  @param[in]      event       イベント種別。
  *  @param[in]      data        受信データまたは path 状態配列。
  *  @param[in]      size        受信データ長または path index。
@@ -354,7 +407,7 @@ static int parse_trace_level(const char *str, cplat_trace_level *out);
 
 /**
  *  @brief          ロール文字列を potr_role に変換します。
- *  @param[in]      str     ロール文字列 (sender/receiver、大文字小文字不問)。
+ *  @param[in]      str     ロール文字列 (sender/receiver/member。すべて小文字か、すべて大文字)。
  *  @param[out]     out     変換結果の格納先。
  *  @return         変換に成功した場合は 1、未知の文字列の場合は 0 を返します。
  */
@@ -396,27 +449,155 @@ static void print_interactive_help(void);
 static int read_file_data(const char *path, unsigned char **data_out, size_t *len_out);
 
 /**
+ *  @brief          文字列の先頭が指定のオプションの場合に、その次の項目まで進めます。
+ *  @param[in,out]  cursor      解析位置。オプションの場合だけ、オプションと後続の空白の次へ進めます。
+ *  @param[in]      short_name  オプションの短い形式。
+ *  @param[in]      long_name   オプションの長い形式。
+ *  @return         オプションの場合は 1、それ以外は 0 を返します。
+ */
+static int consume_option(char **cursor, const char *short_name, const char *long_name);
+
+/**
+ *  @brief          対話コマンドの `<peer>` を解析します。
+ *  @param[in,out]  text        `<member_id>` または `<member_id>@<address>`。区切り文字を NUL に書き換えます。
+ *  @param[out]     peer_out    解析した結果の格納先。address は text の中を指し、指定がない場合は NULL です。
+ *  @return         解析できた場合は 1、書式の誤りの場合はエラーを表示して 0 を返します。
+ */
+static int parse_peer(char *text, potr_block_peer *peer_out);
+
+/**
+ *  @brief          送信先の `<peer>` から、送信に使う `peer_id` を求めます。
+ *  @param[in]      handle      サービス ハンドル。
+ *  @param[in,out]  text        `<peer>` の文字列。解析中に一部を書き換えます。
+ *  @param[out]     peer_id_out 求めた `peer_id` の格納先。
+ *  @return         求めた場合は 1、求められない場合はエラーを表示して 0 を返します。
+ */
+static int resolve_send_target(potr_context *handle, char *text, potr_peer_id *peer_id_out);
+
+/**
+ *  @brief          相手ごとの送信の結果を受け取る領域を用意します。
+ *  @param[in]      session     セッション状態。
+ *  @param[out]     results_out 結果を受け取る構造体。参加者の役割でない場合は、すべて 0 にします。
+ *  @return         用意できた場合は 1、領域を確保できない場合はエラーを表示して 0 を返します。\n
+ *                  results_out の items は、`cplat_free()` で解放します。
+ */
+static int prepare_send_results(const porter_test_session *session, potr_send_results *results_out);
+
+/**
+ *  @brief          相手ごとの送信の結果を表示します。
+ *  @param[in]      results potr_service_send() が格納した結果。対象が 0 件の場合は何も表示しません。
+ */
+static void print_send_results(const potr_send_results *results);
+
+/**
+ *  @brief          送信の失敗の理由を標準エラー出力へ表示します。
+ *  @param[in]      result  potr_service_send() の結果コード。
+ */
+static void print_send_failure(int result);
+
+/**
  *  @brief          send / file コマンドを処理して 1 件送信します。
- *  @param[in]      handle  サービス ハンドル。
+ *  @param[in]      session セッション状態。サービスを開いていることを、呼び出し元が確かめます。
  *  @param[in]      is_file ファイル送信の場合は 1、テキスト送信の場合は 0。
  *  @param[in,out]  cursor  コマンド名の次を指す解析位置。解析中に一部を書き換えます。
  *
+ *  参加者の役割では、送信先の相手を選ぶオプションを受け付け、送信の後に相手ごとの結果を表示します。
+ *  そのほかの役割では、そのオプションを送信内容の一部として扱います。\n
  *  送信に失敗してもエラーを表示するのみで REPL は継続します。
  */
-static void apply_send_command(potr_context *handle, int is_file, char *cursor);
+static void apply_send_command(const porter_test_session *session, int is_file, char *cursor);
 
 /**
  *  @brief          burst コマンドを処理して、通し番号つきのメッセージを連続して送信します。
- *  @param[in]      handle  サービス ハンドル。
+ *  @param[in]      session セッション状態。サービスを開いていることを、呼び出し元が確かめます。
  *  @param[in,out]  cursor  コマンド名の次を指す解析位置。解析中に一部を書き換えます。
  *
- *  書式は `burst [-b|--blocking] <count> <bytes>` です。\n
+ *  書式は `burst [-b|--blocking] <count> <bytes>` です。参加者の役割では、`-t <peer>` または `--to <peer>` を加えられます。\n
  *  メッセージの先頭 16 [byte] は、識別子、通し番号 (0 始まり)、総件数で、残りは固定のパターンです。\n
  *  POTR_SEND_BLOCKING を指定しない場合に POTR_ERR_FULL を受けたときは、BURST_RETRY_WAIT_MS 待って送り直し、
  *  送り直した回数を数えます。1 件が BURST_STALL_LIMIT_MS 進まない場合は打ち切ります。\n
- *  終了時に BURST_SENT の 1 行を表示します。
+ *  POTR_OK と POTR_ERR_FULL 以外の結果 (一部の相手への失敗を表す POTR_ERR_PARTIAL を含む) を受けると打ち切ります。\n
+ *  終了時に BURST_SENT の 1 行を表示します。参加者の役割では、続けて相手ごとに BURST_SENT_PEER の 1 行を表示します。
  */
-static void apply_burst_command(potr_context *handle, char *cursor);
+static void apply_burst_command(const porter_test_session *session, char *cursor);
+
+/**
+ *  @brief          送信 1 件の相手ごとの結果を、burst の全体を通した件数に加えます。
+ *  @param[in,out]  targets         相手ごとの件数の配列。
+ *  @param[in]      target_capacity targets の要素数。
+ *  @param[in,out]  target_count    targets の有効な件数。
+ *  @param[in]      results         potr_service_send() が格納した結果。
+ *
+ *  配列に入りきらない相手の件数は数えません。
+ */
+static void add_burst_results(porter_test_burst_target *targets, size_t target_capacity, size_t *target_count,
+                              const potr_send_results *results);
+
+/**
+ *  @brief          peers コマンドを処理し、相手の一覧を表示します。
+ */
+static void handle_peers_command(void);
+
+/**
+ *  @brief          相手の経路ごとのアドレスを、` path[<n>]=<address>` の並びにします。
+ *  @param[out]     dest        書き込み先。
+ *  @param[in]      dest_size   dest の容量 [byte]。@ref PEER_PATHS_SIZE 以上を指定します。
+ *  @param[in]      info        相手の情報。
+ */
+static void format_peer_paths(char *dest, size_t dest_size, const potr_peer_info *info);
+
+/**
+ *  @brief          block コマンドと unblock コマンドを処理します。
+ *  @param[in]      handle      サービス ハンドル。
+ *  @param[in]      is_block    閉塞の場合は 1、解除の場合は 0。
+ *  @param[in,out]  cursor      コマンド名の次を指す解析位置。解析中に一部を書き換えます。
+ *
+ *  書式は `block [<peer>] [<path>]` です。省略した項目と `*` は、すべての相手またはすべての経路を表します。
+ */
+static void handle_block_command(potr_context *handle, int is_block, char *cursor);
+
+/**
+ *  @brief          blocks コマンドを処理し、閉塞の一覧を表示します。
+ *  @param[in]      handle  サービス ハンドル。
+ */
+static void handle_blocks_command(potr_context *handle);
+
+/**
+ *  @brief          connect コマンドを処理し、相手に接続を求めます。
+ *  @param[in]      handle  サービス ハンドル。
+ *  @param[in,out]  cursor  コマンド名の次を指す解析位置。解析中に一部を書き換えます。
+ */
+static void handle_connect_command(potr_context *handle, char *cursor);
+
+/**
+ *  @brief          renew-key コマンドを処理し、グループ鍵を替えることを求めます。
+ *  @param[in]      handle  サービス ハンドル。
+ */
+static void handle_renew_key_command(potr_context *handle);
+
+/**
+ *  @brief          閉塞の単位を、対話コマンドの書式で表示用の文字列にします。
+ *  @param[out]     dest        書き込み先。
+ *  @param[in]      dest_size   dest の容量 [byte]。@ref BLOCK_UNIT_TEXT_SIZE 以上を指定します。
+ *  @param[in]      member_id   相手のメンバー ID。すべての相手の場合は 0。
+ *  @param[in]      address     範囲の端局のアドレス。指定がない場合は空文字列。
+ *  @param[in]      path_index  経路番号。すべての経路の場合は POTR_BLOCK_ALL_PATHS。
+ */
+static void format_block_unit(char *dest, size_t dest_size, uint32_t member_id, const char *address, size_t path_index);
+
+/**
+ *  @brief          対話コマンドの操作の失敗を、結果コードの名前とともに表示します。
+ *  @param[in]      operation   操作の名前。
+ *  @param[in]      result      porter の結果コード。
+ */
+static void print_operation_failure(const char *operation, int result);
+
+/**
+ *  @brief          サービスを開いているかどうかを確かめます。
+ *  @param[in]      session セッション状態。
+ *  @return         開いている場合は 1、開いていない場合はエラーを表示して 0 を返します。
+ */
+static int require_open(const porter_test_session *session);
 
 /**
  *  @brief          トレーサーの hook 設定と開始を一度だけ実施します。
@@ -445,13 +626,26 @@ static void print_open_failure(int64_t service_id, int err);
 
 /**
  *  @brief          サービスを開きます。
- *  @param[in,out]  session     セッション状態。
+ *  @param[in,out]  session     セッション状態。block_all が 0 以外の場合は、サービス全体を閉塞した状態で開きます。
  *  @param[in]      role        ロール。
  *  @param[in]      config_path 設定ファイルのパス。
  *  @param[in]      service_id  サービスの ID。
+ *  @param[in]      member_id   参加者の役割での自局のメンバー ID。0 の場合は、名簿と自局のアドレスから判定します。
+ *                              そのほかの役割では使いません。
  *  @return         成功時は 0、失敗時は -1 を返します。
  */
-static int do_open(porter_test_session *session, potr_role role, const char *config_path, int64_t service_id);
+static int do_open(porter_test_session *session, potr_role role, const char *config_path, int64_t service_id,
+                   uint32_t member_id);
+
+/**
+ *  @brief          参加者の役割で開く自局のメンバー ID を決め、相手の一覧を用意します。
+ *  @param[in]      svc_type        サービスの通信種別。
+ *  @param[in]      config_path     設定ファイルのパス。
+ *  @param[in]      service_id      サービスの ID。
+ *  @param[in,out]  member_id       指定されたメンバー ID。0 の場合は、判定した値に書き換えます。
+ *  @return         成功時は 0、失敗時はエラーを表示して -1 を返します。
+ */
+static int prepare_member_open(potr_type svc_type, const char *config_path, int64_t service_id, uint32_t *member_id);
 
 /**
  *  @brief          サービスを閉じます。
@@ -507,6 +701,9 @@ int main(int argc, char *argv[])
     int need_help = 0;
     const char *log_level = NULL;
     int recv_delay_ms = 0;
+    int64_t member_id_arg = 0;
+    int member_id_specified = 0;
+    int block_all = 0;
 
     cplat_console_init();
 
@@ -516,6 +713,8 @@ int main(int argc, char *argv[])
     session.is_open = 0;
     session.is_bidir = 0;
     session.can_send = 0;
+    session.block_all = 0;
+    session.pad = 0;
 
     if (cplat_argparser_init(argc, argv, "porter の送受信動作を対話的に検証します。") != CPLAT_OK)
     {
@@ -530,7 +729,11 @@ int main(int argc, char *argv[])
     (void)cplat_argparser_register_option_int_range(NULL, "--recv-delay-ms", "ms",
                                                     "POTR_EVENT_DATA を受けるたびに待つ時間 [ms]。既定は 0。", 0,
                                                     &recv_delay_ms, 0, RECV_DELAY_MAX_MS);
-    (void)cplat_argparser_register_positional_string("role", "sender または receiver。", 0, &role_arg);
+    (void)cplat_argparser_register_option_int64_range(
+        NULL, "--member-id", "id", "member で開く自局のメンバー ID。既定は名簿と自局のアドレスから判定。", 0,
+        &member_id_arg, MEMBER_ID_MIN, UINT32_MAX);
+    (void)cplat_argparser_register_flag(NULL, "--block-all", "サービス全体を閉塞した状態で開きます。", &block_all);
+    (void)cplat_argparser_register_positional_string("role", "sender、receiver、または member。", 0, &role_arg);
     (void)cplat_argparser_register_positional_string("config_path", "設定ファイル。", 0, &config_path_arg);
     (void)cplat_argparser_register_positional_int64("service_id", "サービス ID。", 0, &service_id_arg);
 
@@ -612,6 +815,20 @@ int main(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
+    if (cplat_argparser_is_specified("--member-id", &member_id_specified) == CPLAT_OK && member_id_specified != 0)
+    {
+        potr_role role = POTR_ROLE_SENDER;
+
+        if (!parse_role(role_arg, &role) || role != POTR_ROLE_MEMBER)
+        {
+            /* 診断の出力先がほかになく、終了コードはすでに失敗に決まっているため、この 2 つの出力の戻り値は明示的に破棄する。 */
+            (void)fprintf(stderr, "エラー: --member-id は、role に member を指定した場合だけ使えます。\n\n");
+            (void)cplat_argparser_print_usage(stderr);
+            return EXIT_FAILURE;
+        }
+    }
+
+    session.block_all = block_all;
     cplat_atomic_store_i32(&s_running, 1, CPLAT_MEMORY_ORDER_RELEASE);
     s_shutdown_requested = 0;
 
@@ -662,12 +879,12 @@ int main(int argc, char *argv[])
         {
             (void)cplat_pinned_prompt_printf(
                 s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
-                "エラー: 不明なロール \"%s\"。sender または receiver を指定してください。\n", role_arg);
+                "エラー: 不明なロール \"%s\"。sender、receiver、member のいずれかを指定してください。\n", role_arg);
         }
         else
         {
             /* 失敗は do_open が表示済みで、失敗時も対話コンソールへ移行するため、戻り値は明示的に破棄する。 */
-            (void)do_open(&session, role, config_path_arg, service_id_arg);
+            (void)do_open(&session, role, config_path_arg, service_id_arg, (uint32_t)member_id_arg);
         }
     }
     else
@@ -712,6 +929,7 @@ int main(int argc, char *argv[])
         int close_ret = potr_service_close(session.handle);
 
         session.is_open = 0;
+        porter_test_peers_end();
 
         if (close_ret != POTR_OK)
         {
@@ -880,43 +1098,55 @@ static int is_burst_message(const void *data, size_t size)
 
 /* Doxygen コメントは、宣言に記載 */
 
-static void on_burst_message(const void *data)
+static void on_burst_message(potr_peer_id peer_id, const char *label, const void *data)
 {
     const unsigned char *bytes = (const unsigned char *)data;
     const uint32_t sequence = read_u32_le(bytes + BURST_MAGIC_SIZE);
     const uint32_t total = read_u32_le(bytes + BURST_MAGIC_SIZE + BURST_SEQ_SIZE);
+    porter_test_burst_receive receive;
+    char suffix[PORTER_TEST_PEER_TEXT_SIZE];
 
-    if (sequence == 0U)
-    {
-        s_burst_receive.expected_total = total;
-        s_burst_receive.next_sequence = 0U;
-        s_burst_receive.received = 0U;
-        s_burst_receive.out_of_order = 0U;
-    }
-
-    if (sequence != s_burst_receive.next_sequence)
-    {
-        s_burst_receive.out_of_order++;
-    }
-
-    s_burst_receive.next_sequence = sequence + 1U;
-    s_burst_receive.received++;
+    suffix[0] = '\0';
 
     /*
      * 集計の表示は試験スクリプトと利用者が画面で確認する表示であり、診断も出力先がほかにないため、
      * この関数の cplat_pinned_prompt_printf の戻り値は明示的に破棄する。
      */
+    if (label[0] == '\0')
+    {
+        porter_test_burst_receive_add(&s_burst_receive, sequence, total);
+        receive = s_burst_receive;
+    }
+    else
+    {
+        porter_test_peer peer;
+
+        if (porter_test_peers_add_burst(peer_id, sequence, total, &peer) != CPLAT_OK)
+        {
+            (void)cplat_pinned_prompt_printf(
+                s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                "%sburst の受信を集計できませんでした: 相手の一覧に加えられませんでした。\n", label);
+            return;
+        }
+
+        receive = peer.burst;
+
+        /* 容量は最長の表記が収まる大きさであり、失敗しても表示が欠けるだけのため、戻り値は明示的に破棄する。 */
+        (void)cplat_snprintf(suffix, sizeof(suffix), " member=%" PRIu32 " peer_id=%" PRIu64, peer.info.member_id,
+                             peer_id);
+    }
+
     if (total != 0U && sequence == total - 1U)
     {
         (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
-                                         "BURST_RESULT received=%u expected=%u out_of_order=%u\n",
-                                         s_burst_receive.received, total, s_burst_receive.out_of_order);
+                                         "BURST_RESULT received=%u expected=%u out_of_order=%u%s\n", receive.received,
+                                         total, receive.out_of_order, suffix);
     }
-    else if (s_burst_receive.received % BURST_PROGRESS_INTERVAL == 0U)
+    else if (receive.received % BURST_PROGRESS_INTERVAL == 0U)
     {
         (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
-                                         "BURST_PROGRESS received=%u expected=%u out_of_order=%u\n",
-                                         s_burst_receive.received, total, s_burst_receive.out_of_order);
+                                         "BURST_PROGRESS received=%u expected=%u out_of_order=%u%s\n", receive.received,
+                                         total, receive.out_of_order, suffix);
     }
 }
 
@@ -976,7 +1206,7 @@ static int format_path_states(char *dest, size_t dest_size, const int *states)
 
 /* Doxygen コメントは、宣言に記載 */
 
-static void save_received_binary(int64_t service_id, const void *data, size_t size)
+static void save_received_binary(int64_t service_id, const char *label, const void *data, size_t size)
 {
     char *path;
     FILE *fp;
@@ -994,9 +1224,9 @@ static void save_received_binary(int64_t service_id, const void *data, size_t si
     {
         (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
                                          "[サービス %" PRId64
-                                         "] 受信 (%zu バイト): バイナリ データの保存に失敗しました: "
+                                         "] %s受信 (%zu バイト): バイナリ データの保存に失敗しました: "
                                          "メモリ確保に失敗しました。\n",
-                                         service_id, size);
+                                         service_id, label, size);
         return;
     }
 
@@ -1022,9 +1252,10 @@ static void save_received_binary(int64_t service_id, const void *data, size_t si
 
     if (saved)
     {
-        (void)cplat_pinned_prompt_printf(
-            s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
-            "[サービス %" PRId64 "] 受信 (%zu バイト): バイナリ データを保存しました: %s\n", service_id, size, path);
+        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
+                                         "[サービス %" PRId64
+                                         "] %s受信 (%zu バイト): バイナリ データを保存しました: %s\n",
+                                         service_id, label, size, path);
     }
     else
     {
@@ -1038,8 +1269,8 @@ static void save_received_binary(int64_t service_id, const void *data, size_t si
 
         (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
                                          "[サービス %" PRId64
-                                         "] 受信 (%zu バイト): バイナリ データの保存に失敗しました: %s\n",
-                                         service_id, size, cause);
+                                         "] %s受信 (%zu バイト): バイナリ データの保存に失敗しました: %s\n",
+                                         service_id, label, size, cause);
     }
 
     cplat_free(path);
@@ -1050,11 +1281,13 @@ static void save_received_binary(int64_t service_id, const void *data, size_t si
 static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, const void *data, size_t size)
 {
     char buf[PAYLOAD_TEXT_SIZE];
+    char label[PORTER_TEST_PEER_TEXT_SIZE];
     size_t copy_len;
     const int *path_states;
     int path_idx;
 
-    (void)peer_id;
+    /* 参加者の役割では相手の表記、そのほかの役割では空文字列になる。 */
+    porter_test_peers_note_event(peer_id, event, label, sizeof(label));
 
     /* POTR_EVENT_DATA を受けるたびに指定した時間だけ待ち、受信側の処理が遅い状況を作る。 */
     if (event == POTR_EVENT_DATA)
@@ -1066,7 +1299,7 @@ static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, 
 
         if (is_burst_message(data, size))
         {
-            on_burst_message(data);
+            on_burst_message(peer_id, label, data);
             return;
         }
     }
@@ -1079,12 +1312,12 @@ static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, 
     {
     case POTR_EVENT_CONNECTED:
         (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
-                                         "[サービス %" PRId64 "] 接続確立\n", service_id);
+                                         "[サービス %" PRId64 "] %s接続確立\n", service_id, label);
         break;
 
     case POTR_EVENT_DISCONNECTED:
         (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
-                                         "[サービス %" PRId64 "] 切断検知\n", service_id);
+                                         "[サービス %" PRId64 "] %s切断検知\n", service_id, label);
         break;
 
     case POTR_EVENT_PATH_CONNECTED:
@@ -1110,14 +1343,14 @@ static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, 
         if (format_result != CPLAT_OK)
         {
             (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
-                                             "[サービス %" PRId64 "] path[%d] %s states=?\n", service_id, path_idx,
-                                             event_str);
+                                             "[サービス %" PRId64 "] %spath[%d] %s states=?\n", service_id, label,
+                                             path_idx, event_str);
         }
         else
         {
             (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
-                                             "[サービス %" PRId64 "] path[%d] %s states={%s}\n", service_id, path_idx,
-                                             event_str, states);
+                                             "[サービス %" PRId64 "] %spath[%d] %s states={%s}\n", service_id, label,
+                                             path_idx, event_str, states);
         }
 
         break;
@@ -1144,11 +1377,12 @@ static void on_recv(int64_t service_id, potr_peer_id peer_id, potr_event event, 
             memcpy(buf, data, copy_len);
             buf[copy_len] = '\0';
             (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
-                                             "[サービス %" PRId64 "] 受信 (%zu バイト): %s\n", service_id, size, buf);
+                                             "[サービス %" PRId64 "] %s受信 (%zu バイト): %s\n", service_id, label,
+                                             size, buf);
         }
         else
         {
-            save_received_binary(service_id, data, size);
+            save_received_binary(service_id, label, data, size);
         }
 
         break;
@@ -1260,6 +1494,12 @@ static int parse_role(const char *str, potr_role *out)
         return 1;
     }
 
+    if (strcmp(str, "member") == 0 || strcmp(str, "MEMBER") == 0)
+    {
+        *out = POTR_ROLE_MEMBER;
+        return 1;
+    }
+
     return 0;
 }
 
@@ -1326,6 +1566,11 @@ static void print_interactive_help(void)
     (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
                                      "                                          role: sender | receiver\n");
     (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
+                                     "  open member <config_path> <service_id> [<member_id>]\n");
+    (void)cplat_pinned_prompt_printf(
+        s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
+        "                                          GROUP の参加者としてサービスを開きます。\n");
+    (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
                                      "  close                                   サービスを閉じます。\n");
     (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
                                      "  send [-c|--compress] <message>          テキストを送信します。\n");
@@ -1338,6 +1583,30 @@ static void print_interactive_help(void)
         s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
         "                                          bytes: %u 以上。-b で POTR_SEND_BLOCKING を使います。\n",
         (unsigned)BURST_HEADER_SIZE);
+    (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
+                                     "  send、file、burst の -t|--to <peer>     "
+                                     "参加者の役割で、送信先の相手を選びます。省略すると全員に送ります。\n");
+    (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
+                                     "                                          peer: <member_id> (固定の相手) | "
+                                     "<member_id>@<address> (範囲の端局)\n");
+    (void)cplat_pinned_prompt_printf(
+        s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
+        "  peers                                   参加者の役割で、相手の一覧を表示します。\n");
+    (void)cplat_pinned_prompt_printf(
+        s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
+        "  block [<peer>] [<path>]                 通信を閉塞します。省略と * は、すべての相手と経路を表します。\n");
+    (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
+                                     "                                          path: 0 から始まる経路の番号\n");
+    (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
+                                     "  unblock [<peer>] [<path>]               同じ単位で行った閉塞を解除します。\n");
+    (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
+                                     "  blocks                                  閉塞の一覧を表示します。\n");
+    (void)cplat_pinned_prompt_printf(
+        s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
+        "  connect <peer>                          参加者の役割で、相手に接続を求めます。\n");
+    (void)cplat_pinned_prompt_printf(
+        s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
+        "  renew-key                               証明書方式の一対多の送信者で、グループ鍵を替えます。\n");
     (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
                                      "  log <level>                             ログレベルを設定します。\n");
     (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
@@ -1430,9 +1699,190 @@ static int read_file_data(const char *path, unsigned char **data_out, size_t *le
 
 /* Doxygen コメントは、宣言に記載 */
 
-static void apply_send_command(potr_context *handle, int is_file, char *cursor)
+static int consume_option(char **cursor, const char *short_name, const char *long_name)
+{
+    const char *const names[] = {short_name, long_name};
+    size_t i;
+
+    for (i = 0U; i < CPLAT_COUNTOF(names); i++)
+    {
+        const size_t len = strlen(names[i]);
+
+        if (strncmp(*cursor, names[i], len) == 0 &&
+            ((*cursor)[len] == '\0' || (*cursor)[len] == ' ' || (*cursor)[len] == '\t'))
+        {
+            *cursor = skip_spaces(*cursor + len);
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static int parse_peer(char *text, potr_block_peer *peer_out)
+{
+    char *separator = strchr(text, PEER_ADDRESS_SEPARATOR);
+    uint32_t address_value = 0U;
+    int is_valid = 1;
+
+    memset(peer_out, 0, sizeof(*peer_out));
+
+    if (separator != NULL)
+    {
+        *separator = '\0';
+        peer_out->address = separator + 1;
+        is_valid = (cplat_ipv4_parse(peer_out->address, &address_value) == CPLAT_OK);
+    }
+
+    if (!is_valid || cplat_parse_uint32_range(&peer_out->member_id, text, 10, MEMBER_ID_MIN, UINT32_MAX) != CPLAT_OK)
+    {
+        /* 診断の出力先がほかにないため、戻り値は明示的に破棄する。 */
+        (void)cplat_pinned_prompt_printf(
+            s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+            "エラー: 相手は <member_id> または <member_id>@<address> で指定してください。\n");
+        return 0;
+    }
+
+    return 1;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static int resolve_send_target(potr_context *handle, char *text, potr_peer_id *peer_id_out)
+{
+    potr_block_peer peer;
+    int result;
+
+    if (!parse_peer(text, &peer))
+    {
+        return 0;
+    }
+
+    if (peer.address != NULL)
+    {
+        if (porter_test_peers_find_station(peer.member_id, peer.address, peer_id_out) != CPLAT_OK)
+        {
+            /* 診断の出力先がほかにないため、戻り値は明示的に破棄する。 */
+            (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                             "エラー: 相手 %" PRIu32 "@%s を認識していません。\n", peer.member_id,
+                                             peer.address);
+            return 0;
+        }
+
+        return 1;
+    }
+
+    result = potr_peer_find_by_member(handle, peer.member_id, peer_id_out);
+    if (result != POTR_OK)
+    {
+        /* 診断の出力先がほかにないため、戻り値は明示的に破棄する。 */
+        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                         "エラー: 相手 %" PRIu32 " は、名簿の固定の相手ではありません (%s)。\n",
+                                         peer.member_id, potr_err_name(result));
+        return 0;
+    }
+
+    return 1;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static int prepare_send_results(const porter_test_session *session, potr_send_results *results_out)
+{
+    size_t capacity;
+
+    memset(results_out, 0, sizeof(*results_out));
+
+    if (session->role != POTR_ROLE_MEMBER)
+    {
+        return 1;
+    }
+
+    capacity = porter_test_peers_count() + SEND_RESULT_SPARE_COUNT;
+    results_out->items = (potr_send_result *)cplat_calloc(capacity, sizeof(*results_out->items));
+    if (results_out->items == NULL)
+    {
+        /* 診断の出力先がほかにないため、戻り値は明示的に破棄する。 */
+        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                         "エラー: メモリ確保に失敗しました。\n");
+        return 0;
+    }
+
+    results_out->capacity = capacity;
+
+    return 1;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static void print_send_results(const potr_send_results *results)
+{
+    size_t i;
+
+    /* 送信の結果は利用者が画面で確認する表示であり、この関数の表示の戻り値は明示的に破棄する。 */
+    for (i = 0U; i < results->total && i < results->capacity; i++)
+    {
+        const potr_send_result *item = &results->items[i];
+        porter_test_peer peer = {0};
+        char name[PORTER_TEST_PEER_TEXT_SIZE];
+
+        /* 一覧にない相手は、メンバー ID を ? と表示する。 */
+        (void)porter_test_peers_get(item->peer_id, &peer);
+        porter_test_peer_format(name, sizeof(name), &peer);
+        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
+                                         "  メンバー %s peer_id=%" PRIu64 ": %s\n", name, item->peer_id,
+                                         potr_err_name(item->result));
+    }
+
+    if (results->total > results->capacity)
+    {
+        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
+                                         "  ほか %zu 件の結果は表示できません。\n", results->total - results->capacity);
+    }
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static void print_send_failure(int result)
+{
+    /* 診断の出力先がほかにないため、この関数の表示の戻り値は明示的に破棄する。 */
+    if (result == POTR_ERR_DISCONNECTED)
+    {
+        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                         "エラー: 未接続のため送信できません。\n");
+    }
+    else if (result == POTR_ERR_FULL)
+    {
+        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                         "エラー: 送信キューが満杯のため送信できません (POTR_ERR_FULL)。\n");
+    }
+    else if (result == POTR_ERR_BLOCKED)
+    {
+        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                         "エラー: 閉塞しているため送信できません (POTR_ERR_BLOCKED)。\n");
+    }
+    else if (result == POTR_ERR_PARTIAL)
+    {
+        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                         "エラー: 一部の相手への送信に失敗しました (POTR_ERR_PARTIAL)。\n");
+    }
+    else
+    {
+        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                         "エラー: 送信に失敗しました (result=%d)。\n", result);
+    }
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static void apply_send_command(const porter_test_session *session, int is_file, char *cursor)
 {
     char *payload;
+    char *target_text = NULL;
+    potr_peer_id target = POTR_PEER_NA;
+    potr_send_results results;
     unsigned char *file_data = NULL;
     size_t file_len = 0;
     const void *send_data;
@@ -1447,21 +1897,31 @@ static void apply_send_command(potr_context *handle, int is_file, char *cursor)
      * この関数の cplat_pinned_prompt_printf の戻り値は明示的に破棄する。
      */
 
-    /* 圧縮オプション (-c または --compress) の有無を判定する。 */
+    /* 送信内容の前に並ぶオプションを、順不同で 1 回ずつ受け付ける。 */
     payload = skip_spaces(cursor);
-    if (strncmp(payload, OPT_COMPRESS_SHORT, sizeof(OPT_COMPRESS_SHORT) - 1U) == 0 &&
-        (payload[sizeof(OPT_COMPRESS_SHORT) - 1U] == '\0' || payload[sizeof(OPT_COMPRESS_SHORT) - 1U] == ' ' ||
-         payload[sizeof(OPT_COMPRESS_SHORT) - 1U] == '\t'))
+
+    for (;;)
     {
-        compress = 1;
-        payload = skip_spaces(payload + (sizeof(OPT_COMPRESS_SHORT) - 1U));
-    }
-    else if (strncmp(payload, OPT_COMPRESS_LONG, sizeof(OPT_COMPRESS_LONG) - 1U) == 0 &&
-             (payload[sizeof(OPT_COMPRESS_LONG) - 1U] == '\0' || payload[sizeof(OPT_COMPRESS_LONG) - 1U] == ' ' ||
-              payload[sizeof(OPT_COMPRESS_LONG) - 1U] == '\t'))
-    {
-        compress = 1;
-        payload = skip_spaces(payload + (sizeof(OPT_COMPRESS_LONG) - 1U));
+        if (!compress && consume_option(&payload, OPT_COMPRESS_SHORT, OPT_COMPRESS_LONG))
+        {
+            compress = 1;
+        }
+        else if (session->role == POTR_ROLE_MEMBER && target_text == NULL &&
+                 consume_option(&payload, OPT_TO_SHORT, OPT_TO_LONG))
+        {
+            if (cplat_line_next_field(&payload, &target_text) != CPLAT_OK)
+            {
+                (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                                 "エラー: -t または --to に相手を指定してください。\n");
+                return;
+            }
+
+            payload = skip_spaces(payload);
+        }
+        else
+        {
+            break;
+        }
     }
 
     if (is_file)
@@ -1478,6 +1938,16 @@ static void apply_send_command(potr_context *handle, int is_file, char *cursor)
         (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
                                          "エラー: 送信内容を指定してください。\n");
         return;
+    }
+
+    if (session->role == POTR_ROLE_MEMBER)
+    {
+        target = POTR_PEER_ALL;
+
+        if (target_text != NULL && !resolve_send_target(session->handle, target_text, &target))
+        {
+            return;
+        }
     }
 
     /* ファイル送信時はファイル全体を読み込み、テキスト送信時は文字列をそのまま送信対象とする。 */
@@ -1502,6 +1972,12 @@ static void apply_send_command(potr_context *handle, int is_file, char *cursor)
                                              send_len, (unsigned)POTR_MAX_MESSAGE_SIZE);
             return;
         }
+    }
+
+    if (!prepare_send_results(session, &results))
+    {
+        cplat_free(file_data);
+        return;
     }
 
     if (compress)
@@ -1534,30 +2010,13 @@ static void apply_send_command(potr_context *handle, int is_file, char *cursor)
     }
 
     /* send_flags と POTR_SEND_* は int に収まる。 */
-    send_ret = potr_service_send(handle, POTR_PEER_NA, send_data, send_len, (int)(send_flags | POTR_SEND_BLOCKING), NULL);
+    send_ret = potr_service_send(session->handle, target, send_data, send_len, (int)(send_flags | POTR_SEND_BLOCKING),
+                                 &results);
     if (send_ret != POTR_OK)
     {
-        if (send_ret == POTR_ERR_DISCONNECTED)
-        {
-            (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
-                                             "エラー: 未接続のため送信できません。\n");
-        }
-        else if (send_ret == POTR_ERR_FULL)
-        {
-            (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
-                                             "エラー: 送信キューが満杯のため送信できません (POTR_ERR_FULL)。\n");
-        }
-        else
-        {
-            (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
-                                             "エラー: 送信に失敗しました (result=%d)。\n", send_ret);
-        }
-
-        cplat_free(file_data);
-        return;
+        print_send_failure(send_ret);
     }
-
-    if (is_file)
+    else if (is_file)
     {
         (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
                                          "ファイル送信完了: \"%s\" (%zu バイト)\n", payload, send_len);
@@ -1567,13 +2026,20 @@ static void apply_send_command(potr_context *handle, int is_file, char *cursor)
         (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT, "送信完了。\n");
     }
 
+    print_send_results(&results);
+    cplat_free(results.items);
     cplat_free(file_data); /* テキスト送信時は NULL */
 }
 
 /* Doxygen コメントは、宣言に記載 */
 
-static void apply_burst_command(potr_context *handle, char *cursor)
+static void apply_burst_command(const porter_test_session *session, char *cursor)
 {
+    char *target_text = NULL;
+    potr_peer_id target = POTR_PEER_NA;
+    potr_send_results results;
+    porter_test_burst_target *targets = NULL;
+    size_t target_count = 0U;
     char *count_token = NULL;
     char *bytes_token = NULL;
     char *extra_token = NULL;
@@ -1600,9 +2066,26 @@ static void apply_burst_command(potr_context *handle, char *cursor)
      * この関数の cplat_pinned_prompt_printf の戻り値は明示的に破棄する。
      */
     field_result = cplat_line_next_field(&cursor, &count_token);
-    if (field_result == CPLAT_OK && (strcmp(count_token, "-b") == 0 || strcmp(count_token, "--blocking") == 0))
+    while (field_result == CPLAT_OK)
     {
-        blocking = 1;
+        if (!blocking && (strcmp(count_token, OPT_BLOCKING_SHORT) == 0 || strcmp(count_token, OPT_BLOCKING_LONG) == 0))
+        {
+            blocking = 1;
+        }
+        else if (session->role == POTR_ROLE_MEMBER && target_text == NULL &&
+                 (strcmp(count_token, OPT_TO_SHORT) == 0 || strcmp(count_token, OPT_TO_LONG) == 0))
+        {
+            field_result = cplat_line_next_field(&cursor, &target_text);
+            if (field_result != CPLAT_OK)
+            {
+                break;
+            }
+        }
+        else
+        {
+            break;
+        }
+
         field_result = cplat_line_next_field(&cursor, &count_token);
     }
 
@@ -1614,8 +2097,10 @@ static void apply_burst_command(potr_context *handle, char *cursor)
     /* count と bytes の 2 個がそろい、その後に項目がない (CPLAT_ERR_EOF) 場合だけを受け付ける。 */
     if (field_result != CPLAT_OK || cplat_line_next_field(&cursor, &extra_token) != CPLAT_ERR_EOF)
     {
-        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
-                                         "エラー: burst [-b|--blocking] <count> <bytes> を指定してください。\n");
+        (void)cplat_pinned_prompt_printf(
+            s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+            "エラー: burst [-b|--blocking] [-t|--to <peer>] <count> <bytes> を指定してください。"
+            "-t と --to は参加者の役割だけで使えます。\n");
         return;
     }
 
@@ -1646,11 +2131,35 @@ static void apply_burst_command(potr_context *handle, char *cursor)
         return;
     }
 
+    if (session->role == POTR_ROLE_MEMBER)
+    {
+        target = POTR_PEER_ALL;
+
+        if (target_text != NULL && !resolve_send_target(session->handle, target_text, &target))
+        {
+            return;
+        }
+    }
+
+    if (!prepare_send_results(session, &results))
+    {
+        return;
+    }
+
+    /* 相手を区別しない役割では結果の件数が 0 のため、集計の配列を確保しない。 */
+    if (results.capacity > 0U)
+    {
+        targets = (porter_test_burst_target *)cplat_calloc(results.capacity, sizeof(*targets));
+    }
+
     buffer = (unsigned char *)cplat_malloc(bytes);
-    if (buffer == NULL)
+    if (buffer == NULL || (results.capacity > 0U && targets == NULL))
     {
         (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
                                          "エラー: メモリ確保に失敗しました。\n");
+        cplat_free(buffer);
+        cplat_free(targets);
+        cplat_free(results.items);
         return;
     }
 
@@ -1688,7 +2197,7 @@ static void apply_burst_command(potr_context *handle, char *cursor)
 
         for (;;)
         {
-            send_ret = potr_service_send(handle, POTR_PEER_NA, buffer, bytes, send_flags, NULL);
+            send_ret = potr_service_send(session->handle, target, buffer, bytes, send_flags, &results);
             if (send_ret != POTR_ERR_FULL)
             {
                 break;
@@ -1725,6 +2234,8 @@ static void apply_burst_command(potr_context *handle, char *cursor)
             break;
         }
 
+        add_burst_results(targets, results.capacity, &target_count, &results);
+
         if (send_ret != POTR_OK)
         {
             result_label = "error";
@@ -1756,6 +2267,359 @@ static void apply_burst_command(potr_context *handle, char *cursor)
                                          " bytes=%zu blocking=%d result=%s\n",
                                          sent, count, full_count, elapsed_ms, bytes, blocking, result_label);
     }
+
+    for (i = 0U; i < target_count; i++)
+    {
+        porter_test_peer peer = {0};
+
+        /* 一覧にない相手は、メンバー ID を 0 と表示する。 */
+        (void)porter_test_peers_get(targets[i].peer_id, &peer);
+        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
+                                         "BURST_SENT_PEER member=%" PRIu32 " peer_id=%" PRIu64 " sent=%" PRIu32
+                                         " failed=%" PRIu64 " last_error=%d\n",
+                                         peer.info.member_id, targets[i].peer_id, targets[i].sent, targets[i].failed,
+                                         targets[i].last_error);
+    }
+
+    cplat_free(targets);
+    cplat_free(results.items);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static void add_burst_results(porter_test_burst_target *targets, size_t target_capacity, size_t *target_count,
+                              const potr_send_results *results)
+{
+    size_t i;
+
+    for (i = 0U; i < results->total && i < results->capacity; i++)
+    {
+        const potr_send_result *item = &results->items[i];
+        size_t index = 0U;
+
+        while (index < *target_count && targets[index].peer_id != item->peer_id)
+        {
+            index++;
+        }
+
+        if (index == target_capacity)
+        {
+            continue;
+        }
+
+        if (index == *target_count)
+        {
+            targets[index].peer_id = item->peer_id;
+            (*target_count)++;
+        }
+
+        if (item->result == POTR_OK)
+        {
+            targets[index].sent++;
+        }
+        else
+        {
+            targets[index].failed++;
+            targets[index].last_error = item->result;
+        }
+    }
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static void handle_peers_command(void)
+{
+    porter_test_peer *peers = NULL;
+    size_t count = 0U;
+    size_t i;
+
+    /* 一覧は利用者が画面で確認する表示であり、この関数の表示の戻り値は明示的に破棄する。 */
+    if (porter_test_peers_snapshot(&peers, &count) != CPLAT_OK)
+    {
+        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                         "エラー: メモリ確保に失敗しました。\n");
+        return;
+    }
+
+    (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT, "相手の一覧 (%zu 件):\n", count);
+
+    for (i = 0U; i < count; i++)
+    {
+        char name[PORTER_TEST_PEER_TEXT_SIZE];
+        char paths[PEER_PATHS_SIZE];
+        const char *state = "切断";
+
+        if (peers[i].is_connected)
+        {
+            state = "接続中";
+        }
+
+        porter_test_peer_format(name, sizeof(name), &peers[i]);
+        format_peer_paths(paths, sizeof(paths), &peers[i].info);
+        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
+                                         "  メンバー %s peer_id=%" PRIu64 " %s%s\n", name, peers[i].peer_id, state,
+                                         paths);
+    }
+
+    cplat_free(peers);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static void format_peer_paths(char *dest, size_t dest_size, const potr_peer_info *info)
+{
+    size_t offset = 0U;
+    size_t i;
+
+    dest[0] = '\0';
+
+    for (i = 0U; i < info->path_count; i++)
+    {
+        /*
+         * 容量は全経路の最長の表記が収まる大きさである。書式化に失敗した場合は、そこまでの一覧を表示する。
+         * 成功時は終端を残すため、offset は dest_size 未満に収まる。
+         */
+        if (cplat_snprintf(dest + offset, dest_size - offset, " path[%zu]=%s", info->paths[i].path_index,
+                           info->paths[i].address) != CPLAT_OK)
+        {
+            dest[offset] = '\0';
+            return;
+        }
+
+        offset += strlen(dest + offset);
+    }
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static void handle_block_command(potr_context *handle, int is_block, char *cursor)
+{
+    char *peer_text = NULL;
+    char *path_text = NULL;
+    char *extra_text = NULL;
+    const char *operation = "閉塞の解除";
+    const potr_block_peer *peer = POTR_BLOCK_ALL_PEERS;
+    potr_block_peer parsed_peer = {0};
+    size_t path_index = POTR_BLOCK_ALL_PATHS;
+    const char *address = "";
+    char unit[BLOCK_UNIT_TEXT_SIZE];
+    int result;
+
+    if (is_block)
+    {
+        operation = "閉塞";
+    }
+
+    /* 操作の結果は利用者が画面で確認する表示であり、この関数の表示の戻り値は明示的に破棄する。 */
+    if (cplat_line_next_field(&cursor, &peer_text) == CPLAT_OK &&
+        cplat_line_next_field(&cursor, &path_text) == CPLAT_OK &&
+        cplat_line_next_field(&cursor, &extra_text) == CPLAT_OK)
+    {
+        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                         "エラー: %sの対象は [<peer>] [<path>] で指定してください。\n", operation);
+        return;
+    }
+
+    if (peer_text != NULL && strcmp(peer_text, BLOCK_ALL_TEXT) != 0)
+    {
+        if (!parse_peer(peer_text, &parsed_peer))
+        {
+            return;
+        }
+
+        peer = &parsed_peer;
+
+        if (parsed_peer.address != NULL)
+        {
+            address = parsed_peer.address;
+        }
+    }
+
+    if (path_text != NULL && strcmp(path_text, BLOCK_ALL_TEXT) != 0)
+    {
+        uint32_t path_value = 0U;
+
+        if (cplat_parse_uint32_range(&path_value, path_text, 10, 0U, POTR_MAX_PATH - 1U) != CPLAT_OK)
+        {
+            (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                             "エラー: 経路は 0 から %u の整数、または * で指定してください。\n",
+                                             (unsigned)(POTR_MAX_PATH - 1U));
+            return;
+        }
+
+        path_index = (size_t)path_value;
+    }
+
+    if (is_block)
+    {
+        result = potr_service_block(handle, peer, path_index);
+    }
+    else
+    {
+        result = potr_service_unblock(handle, peer, path_index);
+    }
+
+    if (result != POTR_OK)
+    {
+        print_operation_failure(operation, result);
+        return;
+    }
+
+    format_block_unit(unit, sizeof(unit), parsed_peer.member_id, address, path_index);
+    (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT, "%sを行いました (%s)。\n",
+                                     operation, unit);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static void handle_blocks_command(potr_context *handle)
+{
+    potr_block_info *items = NULL;
+    size_t capacity = 0U;
+    size_t total = 0U;
+    size_t i;
+    int result = potr_service_get_blocks(handle, NULL, 0U, &total);
+
+    /* 一覧は利用者が画面で確認する表示であり、この関数の表示の戻り値は明示的に破棄する。 */
+    if (result == POTR_OK && total > 0U)
+    {
+        /* 閉塞と解除はこのスレッドだけが行うため、件数を調べてから取得するまでの間に、件数は変わらない。 */
+        capacity = total;
+        items = (potr_block_info *)cplat_calloc(capacity, sizeof(*items));
+        if (items == NULL)
+        {
+            (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                             "エラー: メモリ確保に失敗しました。\n");
+            return;
+        }
+
+        result = potr_service_get_blocks(handle, items, capacity, &total);
+    }
+
+    if (result != POTR_OK)
+    {
+        print_operation_failure("閉塞の一覧の取得", result);
+        cplat_free(items);
+        return;
+    }
+
+    (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT, "閉塞の一覧 (%zu 件):\n", total);
+
+    for (i = 0U; i < total && i < capacity; i++)
+    {
+        char unit[BLOCK_UNIT_TEXT_SIZE];
+
+        format_block_unit(unit, sizeof(unit), items[i].member_id, items[i].address, items[i].path_index);
+        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT, "  %s\n", unit);
+    }
+
+    cplat_free(items);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static void handle_connect_command(potr_context *handle, char *cursor)
+{
+    char *peer_text = NULL;
+    char *extra_text = NULL;
+    potr_block_peer peer;
+    int result;
+
+    /* 操作の結果は利用者が画面で確認する表示であり、この関数の表示の戻り値は明示的に破棄する。 */
+    if (cplat_line_next_field(&cursor, &peer_text) != CPLAT_OK ||
+        cplat_line_next_field(&cursor, &extra_text) != CPLAT_ERR_EOF)
+    {
+        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                         "エラー: connect <peer> を指定してください。\n");
+        return;
+    }
+
+    if (!parse_peer(peer_text, &peer))
+    {
+        return;
+    }
+
+    result = potr_peer_connect(handle, &peer);
+    if (result != POTR_OK)
+    {
+        print_operation_failure("接続の要求", result);
+        return;
+    }
+
+    (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT, "接続を求めました。\n");
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static void handle_renew_key_command(potr_context *handle)
+{
+    const int result = potr_service_renew_group_key(handle);
+
+    if (result != POTR_OK)
+    {
+        print_operation_failure("グループ鍵の更新", result);
+        return;
+    }
+
+    /* 操作の結果は利用者が画面で確認する表示であり、戻り値は明示的に破棄する。 */
+    (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
+                                     "グループ鍵を替える処理を始めました。\n");
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static void format_block_unit(char *dest, size_t dest_size, uint32_t member_id, const char *address, size_t path_index)
+{
+    char peer_text[PORTER_TEST_PEER_TEXT_SIZE];
+
+    /* 容量は最長の表記が収まる大きさであり、失敗しても表示が欠けるだけのため、この関数の cplat_snprintf の戻り値は明示的に破棄する。 */
+    if (member_id == 0U)
+    {
+        (void)cplat_snprintf(peer_text, sizeof(peer_text), "%s", BLOCK_ALL_TEXT);
+    }
+    else if (address[0] == '\0')
+    {
+        (void)cplat_snprintf(peer_text, sizeof(peer_text), "%" PRIu32, member_id);
+    }
+    else
+    {
+        (void)cplat_snprintf(peer_text, sizeof(peer_text), "%" PRIu32 "%c%s", member_id, PEER_ADDRESS_SEPARATOR,
+                             address);
+    }
+
+    if (path_index == POTR_BLOCK_ALL_PATHS)
+    {
+        (void)cplat_snprintf(dest, dest_size, "相手=%s 経路=%s", peer_text, BLOCK_ALL_TEXT);
+    }
+    else
+    {
+        (void)cplat_snprintf(dest, dest_size, "相手=%s 経路=%zu", peer_text, path_index);
+    }
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static void print_operation_failure(const char *operation, int result)
+{
+    /* 診断の出力先がほかにないため、戻り値は明示的に破棄する。 */
+    (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR, "エラー: %sに失敗しました (%s)。\n",
+                                     operation, potr_err_name(result));
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static int require_open(const porter_test_session *session)
+{
+    if (!session->is_open)
+    {
+        /* 診断の出力先がほかにないため、戻り値は明示的に破棄する。 */
+        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                         "エラー: サービスが開いていません。"
+                                         "open <role> <config_path> <service_id> で開いてください。\n");
+        return 0;
+    }
+
+    return 1;
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -1863,6 +2727,10 @@ static const char *potr_err_name(int err)
         return "POTR_ERR_IO";
     case POTR_ERR_PROTOCOL:
         return "POTR_ERR_PROTOCOL";
+    case POTR_ERR_PARTIAL:
+        return "POTR_ERR_PARTIAL";
+    case POTR_ERR_BLOCKED:
+        return "POTR_ERR_BLOCKED";
     case POTR_ERR_CANCELED:
         return "POTR_ERR_CANCELED";
     default:
@@ -1898,8 +2766,12 @@ static void print_open_failure(int64_t service_id, int err)
 
 /* Doxygen コメントは、宣言に記載 */
 
-static int do_open(porter_test_session *session, potr_role role, const char *config_path, int64_t service_id)
+static int do_open(porter_test_session *session, potr_role role, const char *config_path, int64_t service_id,
+                   uint32_t member_id)
 {
+    const potr_block_entry block_all = {POTR_BLOCK_ALL_PEERS, POTR_BLOCK_ALL_PATHS};
+    const potr_block_entry *blocks = NULL;
+    size_t block_count = 0U;
     potr_type svc_type;
     int is_bidir = 0;
     int can_send = 0;
@@ -1938,11 +2810,21 @@ static int do_open(porter_test_session *session, potr_role role, const char *con
         is_bidir = 1;
     }
 
-    /* receiver は受信のためコールバックが必須である。sender は双方向時のみコールバックを設定する。 */
+    /* receiver と member は受信のためコールバックが必須である。sender は双方向時のみコールバックを設定する。 */
     if (role == POTR_ROLE_RECEIVER)
     {
         callback = on_recv;
         can_send = is_bidir;
+    }
+    else if (role == POTR_ROLE_MEMBER)
+    {
+        callback = on_recv;
+        can_send = 1;
+
+        if (prepare_member_open(svc_type, config_path, service_id, &member_id) != 0)
+        {
+            return -1;
+        }
     }
     else
     {
@@ -1954,11 +2836,30 @@ static int do_open(porter_test_session *session, potr_role role, const char *con
         }
     }
 
-    open_ret = potr_service_open_from_config(config_path, service_id, role, 0U, NULL, 0U, callback, &handle);
+    if (role != POTR_ROLE_MEMBER)
+    {
+        member_id = 0U;
+    }
+
+    if (session->block_all)
+    {
+        blocks = &block_all;
+        block_count = 1U;
+    }
+
+    open_ret = potr_service_open_from_config(config_path, service_id, role, member_id, NULL, 0U, blocks, block_count,
+                                             callback, &handle);
     if (open_ret != POTR_OK)
     {
+        porter_test_peers_end();
         print_open_failure(service_id, open_ret);
         return -1;
+    }
+
+    if (role == POTR_ROLE_MEMBER && porter_test_peers_set_handle(handle) != CPLAT_OK)
+    {
+        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                         "警告: 名簿の固定の相手の一部を、相手の一覧に加えられませんでした。\n");
     }
 
     session->handle = handle;
@@ -1974,7 +2875,21 @@ static int do_open(porter_test_session *session, potr_role role, const char *con
                                          "双方向モード。相手からの受信メッセージと接続状態も表示します。\n");
     }
 
-    if (role == POTR_ROLE_SENDER)
+    if (session->block_all)
+    {
+        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
+                                         "サービス全体を閉塞した状態で開きました。unblock で解除できます。\n");
+    }
+
+    if (role == POTR_ROLE_MEMBER)
+    {
+        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
+                                         "参加者として開きました (自局のメンバー ID: %" PRIu32
+                                         ")。相手からの受信メッセージと接続状態も表示します。\n",
+                                         member_id);
+    }
+
+    if (role == POTR_ROLE_SENDER || role == POTR_ROLE_MEMBER)
     {
         (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
                                          "送信準備完了。Ctrl+C または Ctrl+D で終了します。\n");
@@ -1991,6 +2906,47 @@ static int do_open(porter_test_session *session, potr_role role, const char *con
             (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT,
                                              "send / file で送信もできます。help でコマンド一覧を表示します。\n");
         }
+    }
+
+    return 0;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static int prepare_member_open(potr_type svc_type, const char *config_path, int64_t service_id, uint32_t *member_id)
+{
+    int result;
+
+    /* 診断の出力先がほかにないため、この関数の表示の戻り値は明示的に破棄する。 */
+    if (!is_group_type(svc_type))
+    {
+        (void)cplat_pinned_prompt_printf(
+            s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+            "エラー: サービス %" PRId64 " は、参加者の役割で開ける通信種別ではありません。\n", service_id);
+        return -1;
+    }
+
+    if (*member_id == 0U)
+    {
+        result = potr_member_id_resolve_from_config(config_path, service_id, member_id);
+        if (result != POTR_OK)
+        {
+            (void)cplat_pinned_prompt_printf(
+                s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                "エラー: 自局のメンバー ID を、名簿と自局のアドレスから判定できませんでした (%s)。"
+                "--member-id または open の <member_id> で指定してください。\n",
+                potr_err_name(result));
+            return -1;
+        }
+    }
+
+    result = porter_test_peers_begin();
+    if (result != CPLAT_OK)
+    {
+        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                         "エラー: 相手の一覧を用意できませんでした (%s)。\n",
+                                         cplat_result_to_string(result));
+        return -1;
     }
 
     return 0;
@@ -2018,6 +2974,7 @@ static void do_close(porter_test_session *session)
      * コールバックの中からの呼び出しで返る POTR_ERR_UNSUPPORTED は、コマンドの処理から呼ぶため起きない。
      */
     ret = potr_service_close(session->handle);
+    porter_test_peers_end();
     session->handle = NULL;
     session->is_open = 0;
     session->is_bidir = 0;
@@ -2041,8 +2998,10 @@ static void handle_open_command(porter_test_session *session, char *cursor)
     char *role_token;
     char *config_token;
     char *id_token;
+    char *member_token;
     potr_role role;
     int64_t service_id;
+    uint32_t member_id = 0U;
 
     /* 診断の出力先がほかにないため、この関数の cplat_pinned_prompt_printf の戻り値は明示的に破棄する。 */
     if (cplat_line_next_field(&cursor, &role_token) != CPLAT_OK ||
@@ -2050,15 +3009,16 @@ static void handle_open_command(porter_test_session *session, char *cursor)
         cplat_line_next_field(&cursor, &id_token) != CPLAT_OK)
     {
         (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
-                                         "エラー: open <role> <config_path> <service_id> を指定してください。\n");
+                                         "エラー: open <role> <config_path> <service_id> を指定してください。"
+                                         "role が member の場合は、続けて <member_id> を指定できます。\n");
         return;
     }
 
     if (!parse_role(role_token, &role))
     {
-        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
-                                         "エラー: 不明なロール \"%s\"。sender または receiver を指定してください。\n",
-                                         role_token);
+        (void)cplat_pinned_prompt_printf(
+            s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+            "エラー: 不明なロール \"%s\"。sender、receiver、member のいずれかを指定してください。\n", role_token);
         return;
     }
 
@@ -2069,8 +3029,17 @@ static void handle_open_command(porter_test_session *session, char *cursor)
         return;
     }
 
+    if (role == POTR_ROLE_MEMBER && cplat_line_next_field(&cursor, &member_token) == CPLAT_OK &&
+        cplat_parse_uint32_range(&member_id, member_token, 10, MEMBER_ID_MIN, UINT32_MAX) != CPLAT_OK)
+    {
+        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                         "エラー: member_id は %u から %" PRIu32 " の整数で指定してください。\n",
+                                         (unsigned)MEMBER_ID_MIN, UINT32_MAX);
+        return;
+    }
+
     /* 失敗は do_open が表示済みで、対話コンソールを続けるだけのため、戻り値は明示的に破棄する。 */
-    (void)do_open(session, role, config_token, service_id);
+    (void)do_open(session, role, config_token, service_id, member_id);
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -2161,11 +3130,8 @@ static int process_line(porter_test_session *session, char *line)
 
     if (strcmp(command, "send") == 0 || strcmp(command, "file") == 0 || strcmp(command, "burst") == 0)
     {
-        if (!session->is_open)
+        if (!require_open(session))
         {
-            (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
-                                             "エラー: サービスが開いていません。"
-                                             "open <role> <config_path> <service_id> で開いてください。\n");
             return 1;
         }
 
@@ -2178,12 +3144,70 @@ static int process_line(porter_test_session *session, char *line)
 
         if (strcmp(command, "burst") == 0)
         {
-            apply_burst_command(session->handle, cursor);
+            apply_burst_command(session, cursor);
             return 1;
         }
 
         is_file = (strcmp(command, "file") == 0);
-        apply_send_command(session->handle, is_file, cursor);
+        apply_send_command(session, is_file, cursor);
+        return 1;
+    }
+
+    if (strcmp(command, "peers") == 0)
+    {
+        if (require_open(session))
+        {
+            if (session->role == POTR_ROLE_MEMBER)
+            {
+                handle_peers_command();
+            }
+            else
+            {
+                (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                                 "エラー: peers は、参加者の役割で開いたサービスだけで使えます。\n");
+            }
+        }
+
+        return 1;
+    }
+
+    if (strcmp(command, "block") == 0 || strcmp(command, "unblock") == 0)
+    {
+        if (require_open(session))
+        {
+            handle_block_command(session->handle, strcmp(command, "block") == 0, cursor);
+        }
+
+        return 1;
+    }
+
+    if (strcmp(command, "blocks") == 0)
+    {
+        if (require_open(session))
+        {
+            handle_blocks_command(session->handle);
+        }
+
+        return 1;
+    }
+
+    if (strcmp(command, "connect") == 0)
+    {
+        if (require_open(session))
+        {
+            handle_connect_command(session->handle, cursor);
+        }
+
+        return 1;
+    }
+
+    if (strcmp(command, "renew-key") == 0)
+    {
+        if (require_open(session))
+        {
+            handle_renew_key_command(session->handle);
+        }
+
         return 1;
     }
 
@@ -2210,6 +3234,10 @@ static void build_prompt_state(const porter_test_session *session, char *buf, si
     else if (session->role == POTR_ROLE_SENDER)
     {
         (void)cplat_snprintf(buf, size, "sender:%" PRId64, session->service_id);
+    }
+    else if (session->role == POTR_ROLE_MEMBER)
+    {
+        (void)cplat_snprintf(buf, size, "member:%" PRId64, session->service_id);
     }
     else
     {

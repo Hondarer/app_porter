@@ -127,10 +127,10 @@ TEST_P(porterSendRateLimitDisconnectTest, peer_disconnect_ends_wait)
     sender_service.send_rate_limit = 80U;
     sender_service.send_burst_size = 1000U;
     // [状態確認] - 送信側の局の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender_service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, sender_callback,
-                                         &sender, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender_service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
+                                         sender_callback, &sender, nullptr));
     // [状態確認] - 受信側の局の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver_service, POTR_ROLE_SENDER, 0U, nullptr, 0U,
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver_service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
                                          receiver_callback, &receiver, nullptr));
     // [状態確認] - 両方の局が接続の通知を受け取ること。
     ASSERT_TRUE(wait_for([] { return s_sender_connected > 0 && s_receiver_connected > 0; }));

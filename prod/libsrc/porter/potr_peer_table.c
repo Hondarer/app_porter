@@ -22,6 +22,7 @@
 #include <porter/porter_const.h>
 #include <porter/porter_spec.h>
 
+#include <porter/potr_block.h>
 #include <porter/potr_context.h>
 #include <porter/potr_peer_table.h>
 #include <porter/protocol/packet.h>
@@ -37,6 +38,7 @@
 #include <cplat/net/endpoint.h>
 #include <cplat/net/socket.h>
 
+static void group_send_fin(potr_context *ctx, potr_internal_peer_context *peer, uint32_t paths, int is_block_fin);
 static int released_session_rejects(potr_internal_released_kind kind, cplat_monotonic_time expire_at,
                                     potr_internal_u128 max_counter, const potr_internal_u128 *full_counter,
                                     cplat_monotonic_time now);
@@ -939,17 +941,76 @@ void potr_internal_group_mark_fixed_released(potr_context *ctx, potr_internal_pe
 
 void potr_internal_group_send_fin_to_peer(potr_context *ctx, potr_internal_peer_context *peer)
 {
+    if (ctx != NULL && peer != NULL)
+    {
+        group_send_fin(ctx, peer, POTR_INTERNAL_BLOCK_PATH_MASK, 0);
+    }
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_group_send_block_fin(potr_context *ctx, potr_internal_peer_context *peer, uint32_t paths)
+{
+    group_send_fin(ctx, peer, paths, 1);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_group_release_blocked_peer(potr_context *ctx, potr_internal_peer_context *peer,
+                                              cplat_monotonic_time now)
+{
+    potr_internal_released_session_entry *entry;
+
+    potr_internal_group_record_released_session(ctx, POTR_INTERNAL_RELEASED_EXPIRED, peer->member_id,
+                                                peer->peer_session_id, &peer->peer_session_ts,
+                                                peer->replay_window.highest, now);
+    entry = find_released_entry(ctx, peer->member_id, peer->peer_session_id, &peer->peer_session_ts);
+
+    if (entry != NULL)
+    {
+        entry->blocked_peer_id = peer->peer_id;
+        memcpy(entry->blocked_addr, peer->dest_addr, sizeof(entry->blocked_addr));
+    }
+
+    potr_internal_peer_free(ctx, peer);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+const potr_internal_released_session_entry *potr_internal_group_find_blocked_release(const potr_context *ctx,
+                                                                                     potr_peer_id peer_id)
+{
+    int i;
+
+    if (ctx->group_released == NULL || peer_id == POTR_PEER_NA)
+    {
+        return NULL;
+    }
+
+    for (i = 0; i < ctx->max_peers; i++)
+    {
+        if (ctx->group_released[i].active != 0 && ctx->group_released[i].blocked_peer_id == peer_id)
+        {
+            return &ctx->group_released[i];
+        }
+    }
+
+    return NULL;
+}
+
+/*
+ * GROUP の相手へ、paths のビットが立っている経路で FIN を送る。is_block_fin は、閉塞を知らせる FIN の場合に 1 とする。
+ * 閉塞の FIN には、最後の DATA を待たせる指定 (POTR_FLAG_FIN_TARGET_VALID) を付けない。閉塞では未送信の DATA を捨てるため、
+ * 指定を付けると、相手は届かない DATA を待ち、監視の期限まで切断を通知しないことがあるためである。
+ */
+static void group_send_fin(potr_context *ctx, potr_internal_peer_context *peer, uint32_t paths, int is_block_fin)
+{
     potr_packet fin_pkt;
     potr_internal_packet_session_hdr shdr = {0};
     uint32_t wire_target_seq = 0U;
     int has_data = 0;
     size_t wire_size;
     int i;
-
-    if (ctx == NULL || peer == NULL)
-    {
-        return;
-    }
 
     shdr.service_id = ctx->service.service_id;
     shdr.member_id = ctx->self_member_id;
@@ -961,10 +1022,13 @@ void potr_internal_group_send_fin_to_peer(potr_context *ctx, potr_internal_peer_
         return;
     }
 
-    cplat_local_lock_lock(peer->send_window_mutex, cplat_timespan_infinity());
-    wire_target_seq = peer->send_window.next_seq;
-    has_data = peer->send_has_data;
-    cplat_local_lock_unlock(peer->send_window_mutex);
+    if (is_block_fin == 0)
+    {
+        cplat_local_lock_lock(peer->send_window_mutex, cplat_timespan_infinity());
+        wire_target_seq = peer->send_window.next_seq;
+        has_data = peer->send_has_data;
+        cplat_local_lock_unlock(peer->send_window_mutex);
+    }
 
     if (has_data)
     {
@@ -977,7 +1041,8 @@ void potr_internal_group_send_fin_to_peer(potr_context *ctx, potr_internal_peer_
         uint8_t wire_buf[POTR_PACKET_HEADER_SIZE + POTR_CRYPTO_TAG_SIZE];
         int send_result;
 
-        if (endpoint_is_unset(&peer->dest_addr[i]) || potr_internal_udp_path_is_open(ctx, i) == 0)
+        if ((paths & (1U << i)) == 0U || endpoint_is_unset(&peer->dest_addr[i]) ||
+            potr_internal_udp_path_is_open(ctx, i) == 0)
         {
             continue;
         }
@@ -988,7 +1053,15 @@ void potr_internal_group_send_fin_to_peer(potr_context *ctx, potr_internal_peer_
             return;
         }
 
-        send_result = potr_internal_udp_sendto(ctx, i, wire_buf, wire_size, &peer->dest_addr[i], NULL);
+        if (is_block_fin != 0)
+        {
+            send_result = potr_internal_udp_sendto_block_fin(ctx, i, wire_buf, wire_size, &peer->dest_addr[i]);
+        }
+        else
+        {
+            send_result = potr_internal_udp_sendto(ctx, i, wire_buf, wire_size, &peer->dest_addr[i], NULL);
+        }
+
         potr_internal_trace_point_send(ctx, i, &fin_pkt, wire_buf, wire_size, &peer->dest_addr[i], send_result, 0);
     }
 }

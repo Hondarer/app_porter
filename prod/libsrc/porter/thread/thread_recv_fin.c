@@ -21,6 +21,7 @@
 #include <porter/potr_context.h>
 #include <porter/potr_peer_table.h>
 #include <porter/infra/potr_send_queue.h>
+#include <porter/infra/potr_socket_io.h>
 #include <porter/infra/potr_tcp_control.h>
 #include <porter/infra/potr_trace.h>
 #include <porter/security/certificate.h>
@@ -35,6 +36,7 @@
 static int recv_window_reached_fin_target(uint32_t next_seq, uint32_t fin_target_seq);
 static int fin_packet_has_target(const potr_packet *pkt);
 static void finish_group_peer(potr_context *ctx, potr_internal_peer_context *peer);
+static void finish_tcp_connections(potr_context *ctx);
 static int send_tcp_fin_ack(potr_context *ctx, uint32_t fin_target_seq);
 
 /* Doxygen コメントは、宣言に記載 */
@@ -119,6 +121,8 @@ void thread_recv_fin_fire(thread_recv_slot *slot, uint32_t fin_target_seq)
             POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING, "tcp_recv[service_id=%" PRId64 "]: FIN_ACK send failed ack=%u",
                        ctx->service.service_id, (unsigned)fin_target_seq);
         }
+
+        finish_tcp_connections(ctx);
     }
 
     /* サービス全経路を切断し、PING 受信状態を不定に戻す。 */
@@ -218,6 +222,34 @@ static void finish_group_peer(potr_context *ctx, potr_internal_peer_context *pee
         cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
         potr_internal_certificate_state_dispose(&peer->certificate);
         cplat_local_lock_unlock(ctx->certificate_mutex);
+    }
+}
+
+/*
+ * 相手の FIN を処理した後に、ほかの経路に残った同じセッションのフレームで、接続の通知とデータの配信を繰り返さないようにする。
+ * 閉じる処理が FIN_ACK を待っている間は、いまの各経路の接続を記録し、以後は FIN_ACK だけを処理する。
+ * 待っていなければ、すべての経路を閉じる。相手がすぐにつなぎ直した接続を含んでいても、相手が改めてつなぎ直す。呼び出し元は tcp_recv_mutex を保持する。
+ */
+static void finish_tcp_connections(potr_context *ctx)
+{
+    int is_waiting;
+    int i;
+
+    cplat_local_lock_lock(ctx->tcp_close_mutex, cplat_timespan_infinity());
+    is_waiting = ctx->tcp_close_waiting_ack;
+    cplat_local_lock_unlock(ctx->tcp_close_mutex);
+
+    if (is_waiting == 0)
+    {
+        potr_internal_tcp_conn_request_close_all(ctx);
+        return;
+    }
+
+    for (i = 0; i < ctx->n_path; i++)
+    {
+        cplat_local_lock_lock(ctx->tcp_lifecycle_mutex[i], cplat_timespan_infinity());
+        ctx->tcp_finished_generation[i] = ctx->tcp_conn_generation[i];
+        cplat_local_lock_unlock(ctx->tcp_lifecycle_mutex[i]);
     }
 }
 

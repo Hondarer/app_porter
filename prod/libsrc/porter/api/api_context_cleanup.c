@@ -12,11 +12,14 @@
  */
 
 #include "api_context_cleanup.h"
+#include <string.h>
+
 #include <cplat/crt/stdlib.h>
 #include <cplat/net/endpoint.h>
 #include <cplat/net/socket.h>
 #include <cplat/runtime/memory_lock.h>
 #include <porter/infra/potr_send_queue.h>
+#include <porter/potr_block.h>
 #include <porter/potr_path_event.h>
 #include <porter/potr_peer_table.h>
 #include <porter/protocol/packet.h>
@@ -162,6 +165,12 @@ void api_context_dispose_resources(potr_context *ctx)
             ctx->sock[i] = CPLAT_INVALID_SOCKET;
         }
 
+        if (ctx->udp_send_refusals[i].entries != NULL)
+        {
+            cplat_free(ctx->udp_send_refusals[i].entries);
+            memset(&ctx->udp_send_refusals[i], 0, sizeof(ctx->udp_send_refusals[i]));
+        }
+
         dispose_lock(&ctx->udp_send_mutex[i]);
     }
 
@@ -199,6 +208,7 @@ void api_context_dispose_resources(potr_context *ctx)
         ctx->group_member_count = 0U;
     }
 
+    potr_internal_block_dispose(ctx);
     potr_internal_callback_mutex_dispose(ctx);
 }
 

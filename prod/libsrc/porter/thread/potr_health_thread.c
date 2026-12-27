@@ -28,6 +28,7 @@
 #include <porter/protocol/packet.h>
 #include <porter/protocol/packet_seal.h>
 #include <porter/protocol/window.h>
+#include <porter/potr_block.h>
 #include <porter/potr_context.h>
 #include <porter/potr_peer_table.h>
 #include <porter/thread/potr_health_thread.h>
@@ -139,6 +140,99 @@ void potr_internal_health_thread_stop(potr_context *ctx)
 void potr_internal_health_thread_wake(potr_context *ctx)
 {
     signal_health_thread(ctx, 0);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_peer_send_ping(potr_context *ctx, potr_internal_peer_context *peer)
+{
+    const int is_group = is_group_type(ctx->service.type);
+    potr_packet ping_pkt;
+    potr_internal_packet_session_hdr shdr = {0};
+    uint32_t seq = 0U;
+    uint8_t health_states[POTR_MAX_PATH];
+    int k;
+
+    if (is_group && ctx->service.auth == POTR_AUTH_CERT)
+    {
+        int cert_ready;
+
+        cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
+        cert_ready = peer->certificate.established;
+        cplat_local_lock_unlock(ctx->certificate_mutex);
+
+        if (cert_ready == 0)
+        {
+            return;
+        }
+    }
+
+    shdr.service_id = ctx->service.service_id;
+    shdr.member_id = ctx->self_member_id;
+    shdr.session_id = peer->session_id;
+    session_ts_to_hdr(&peer->session_ts, &shdr.session_tv_sec, &shdr.session_tv_nsec);
+
+    if (is_group && is_raw_type(ctx->service.type))
+    {
+        memset(health_states, POTR_PING_STATE_UNDEFINED, POTR_MAX_PATH);
+    }
+    else
+    {
+        /* N:1 (UNICAST_BIDIR_N1) は双方向 PING。ピアごとの自端パス受信状態をペイロードに設定する。 */
+        copy_path_ping_state(health_states, peer->path_ping_state, POTR_MAX_PATH);
+    }
+
+    if (peer->send_window_mutex != NULL)
+    {
+        cplat_local_lock_lock(peer->send_window_mutex, cplat_timespan_infinity());
+        seq = peer->send_window.next_seq;
+        cplat_local_lock_unlock(peer->send_window_mutex);
+    }
+
+    /*
+     * パケットとヘッダーはどちらもローカル変数のアドレスで、NULL の場合だけ失敗する契約のため、
+     * 戻り値は明示的に破棄する。
+     */
+    (void)potr_internal_packet_build_ping(&ping_pkt, &shdr, seq, health_states, (uint16_t)POTR_MAX_PATH);
+
+    for (k = 0; k < (int)POTR_MAX_PATH; k++)
+    {
+        uint8_t wire_buf[POTR_PACKET_HEADER_SIZE + POTR_MAX_PATH + POTR_CRYPTO_TAG_SIZE];
+        size_t wire_size = sizeof(wire_buf);
+        int send_result;
+        int seal_result;
+
+        if ((peer->blocked_paths & (1U << k)) != 0U || endpoint_is_unset(&peer->dest_addr[k]) ||
+            potr_internal_udp_path_is_open(ctx, k) == 0)
+        {
+            continue;
+        }
+
+        if (is_group)
+        {
+            seal_result = potr_internal_packet_seal_for_group_peer(ctx, peer, &ping_pkt, wire_buf, &wire_size);
+        }
+        else
+        {
+            seal_result =
+                potr_internal_packet_seal_for_context(ctx, &peer->tx_session, &ping_pkt, wire_buf, &wire_size);
+        }
+
+        if (seal_result != POTR_OK)
+        {
+            break;
+        }
+
+        /*
+         * PING は次の周期に送り直し、届かない状態が続く経路は相手のヘルス チェックのタイムアウトで検出するため、
+         * 戻り値は記録にだけ使う。
+         */
+        send_result = potr_internal_udp_sendto(ctx, k, wire_buf, wire_size, &peer->dest_addr[k], NULL);
+        potr_internal_trace_point_send(ctx, k, &ping_pkt, wire_buf, wire_size, &peer->dest_addr[k], send_result, 0);
+    }
+
+    POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "health[service_id=%" PRId64 "]: PING peer=%" PRIu64 " seq=%u",
+               ctx->service.service_id, peer->peer_id, (unsigned)seq);
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -569,6 +663,7 @@ static int wait_oneway_udp_ping_due(potr_context *ctx, cplat_monotonic_time init
     {
         cplat_monotonic_time now;
         cplat_monotonic_time due;
+        const uint32_t blocked_paths = potr_internal_block_service_paths(ctx);
         int has_due = 0;
         int i;
 
@@ -586,6 +681,12 @@ static int wait_oneway_udp_ping_due(potr_context *ctx, cplat_monotonic_time init
             cplat_monotonic_time path_due = initial_ping_due;
             int order = 0;
 
+            /* 閉塞している経路には送らないため、期限の計算から外す。 */
+            if ((blocked_paths & (1U << i)) != 0U)
+            {
+                continue;
+            }
+
             if (latest_health_signal(&state, &last_signal) &&
                 add_timespan(&last_signal, ctx->health_interval.value, &path_due) != CPLAT_OK)
             {
@@ -601,7 +702,18 @@ static int wait_oneway_udp_ping_due(potr_context *ctx, cplat_monotonic_time init
             }
         }
 
-        if (has_due && at_or_after(&now, &due))
+        if (!has_due)
+        {
+            /* 全経路を閉塞している間は、周期ごとに解除を確かめる。 */
+            if (!health_wait_next_send(ctx, 0, ctx->health_interval.value))
+            {
+                return 0;
+            }
+
+            continue;
+        }
+
+        if (at_or_after(&now, &due))
         {
             return 1;
         }
@@ -652,7 +764,7 @@ static int wait_oneway_udp_ping_due(potr_context *ctx, cplat_monotonic_time init
         {
             cplat_timespan remaining;
 
-            if (!has_due || cplat_monotonic_time_difference(&due, &now, &remaining) != CPLAT_OK ||
+            if (cplat_monotonic_time_difference(&due, &now, &remaining) != CPLAT_OK ||
                 !health_wait_next_send(ctx, 0, remaining))
             {
                 return 0;
@@ -833,99 +945,12 @@ static void health_thread_func(void *arg)
                  i < ctx->max_peers && cplat_atomic_load_i32(&ctx->health_running[0], CPLAT_MEMORY_ORDER_ACQUIRE) != 0;
                  i++)
             {
-                potr_packet ping_pkt;
-                potr_internal_packet_session_hdr peer_shdr = {0};
-                uint32_t seq;
-                size_t wire_size;
-                uint8_t health_states[POTR_MAX_PATH];
-                int k;
-
                 if (!ctx->peers[i].active)
                 {
                     continue;
                 }
 
-                if (is_group && ctx->service.auth == POTR_AUTH_CERT)
-                {
-                    int cert_ready;
-
-                    cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
-                    cert_ready = ctx->peers[i].certificate.established;
-                    cplat_local_lock_unlock(ctx->certificate_mutex);
-
-                    if (cert_ready == 0)
-                    {
-                        continue;
-                    }
-                }
-
-                peer_shdr.service_id = ctx->service.service_id;
-                peer_shdr.member_id = ctx->self_member_id;
-                peer_shdr.session_id = ctx->peers[i].session_id;
-                session_ts_to_hdr(&ctx->peers[i].session_ts, &peer_shdr.session_tv_sec, &peer_shdr.session_tv_nsec);
-
-                cplat_local_lock_lock(ctx->peers[i].send_window_mutex, cplat_timespan_infinity());
-                seq = ctx->peers[i].send_window.next_seq;
-
-                if (is_group && is_raw_type(ctx->service.type))
-                {
-                    memset(health_states, POTR_PING_STATE_UNDEFINED, POTR_MAX_PATH);
-                }
-                else
-                {
-                    /* N:1 (UNICAST_BIDIR_N1) は双方向 PING。ピアごとの自端パス受信状態をペイロードに設定する。 */
-                    copy_path_ping_state(health_states, ctx->peers[i].path_ping_state, POTR_MAX_PATH);
-                }
-
-                /*
-                 * パケットとヘッダーはどちらもローカル変数のアドレスで、NULL の場合だけ失敗する契約のため、
-                 * 戻り値は明示的に破棄する。
-                 */
-                (void)potr_internal_packet_build_ping(&ping_pkt, &peer_shdr, seq, health_states,
-                                                      (uint16_t)POTR_MAX_PATH);
-                cplat_local_lock_unlock(ctx->peers[i].send_window_mutex);
-
-                for (k = 0; k < (int)POTR_MAX_PATH; k++)
-                {
-                    uint8_t wire_buf[POTR_PACKET_HEADER_SIZE + POTR_MAX_PATH + POTR_CRYPTO_TAG_SIZE];
-                    int peer_send_result;
-                    int seal_result;
-
-                    if (endpoint_is_unset(&ctx->peers[i].dest_addr[k]) || potr_internal_udp_path_is_open(ctx, k) == 0)
-                    {
-                        continue;
-                    }
-
-                    wire_size = sizeof(wire_buf);
-
-                    if (is_group)
-                    {
-                        seal_result = potr_internal_packet_seal_for_group_peer(ctx, &ctx->peers[i], &ping_pkt, wire_buf,
-                                                                               &wire_size);
-                    }
-                    else
-                    {
-                        seal_result = potr_internal_packet_seal_for_context(ctx, &ctx->peers[i].tx_session, &ping_pkt,
-                                                                            wire_buf, &wire_size);
-                    }
-
-                    if (seal_result != POTR_OK)
-                    {
-                        break;
-                    }
-
-                    /*
-                     * PING は次の周期に送り直し、届かない状態が続く経路は相手のヘルス チェックのタイムアウトで検出するため、
-                     * 戻り値は記録にだけ使う。
-                     */
-                    peer_send_result =
-                        potr_internal_udp_sendto(ctx, k, wire_buf, wire_size, &ctx->peers[i].dest_addr[k], NULL);
-                    potr_internal_trace_point_send(ctx, k, &ping_pkt, wire_buf, wire_size, &ctx->peers[i].dest_addr[k],
-                                                   peer_send_result, 0);
-                }
-
-                POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "health[service_id=%" PRId64 "]: PING peer=%" PRIu64 " seq=%u",
-                           ctx->service.service_id, ctx->peers[i].peer_id, (unsigned)seq);
+                potr_internal_peer_send_ping(ctx, &ctx->peers[i]);
 
                 if (!is_group &&
                     cplat_atomic_load_i32(&ctx->peers[i].tx_session.exhausted, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
@@ -981,6 +1006,11 @@ static void health_thread_func(void *arg)
                 int send_ret;
 
                 cplat_monotonic_time ping_time = {0};
+
+                if ((potr_internal_block_service_paths(ctx) & (1U << k)) != 0U)
+                {
+                    continue;
+                }
 
                 if (is_oneway_udp)
                 {

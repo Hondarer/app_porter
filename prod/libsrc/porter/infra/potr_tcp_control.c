@@ -80,7 +80,11 @@ int potr_internal_tcp_send_control_packet(potr_context *ctx, const potr_packet *
 
         if (ret != POTR_OK)
         {
-            return ret;
+            /*
+             * 証明書方式では、先のパスで送った制御パケットに応じて相手がすべての接続を閉じると、鍵を破棄するため、
+             * 残りのパスの暗号化に失敗する。1 本でも送れていれば、相手には届くため、成功とする。
+             */
+            return (sent_any != 0) ? POTR_OK : ret;
         }
     }
 

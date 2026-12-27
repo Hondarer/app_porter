@@ -31,7 +31,7 @@
  *                  POTR_ERR_INVALID_ARGUMENT、その他の内部失敗は POTR_ERR_UNKNOWN です。
  *                  証明書方式で鍵が未確立、または相手セッションが一致しない場合は POTR_ERR_DISCONNECTED。
  *  @note           証明書方式は平文を拒否し、確立した受信鍵またはグループ鍵で開封します。
- *                  HANDSHAKE と KEY は専用の処理で消費し、本関数では拒否します。
+ *                  HANDSHAKE、KEY、KEY_ACK は専用の処理で消費し、本関数では拒否します。
  *                  ポインター引数に NULL は許可しません。所有権は移動しません。
  *                  同じ ctx の復号バッファーを並行して使用しないでください。
  */
@@ -43,10 +43,10 @@ int thread_recv_authenticate_packet(potr_context *ctx, potr_packet *pkt, const u
  *  @param[in]      pkt     認証と開封に失敗したパケット。NULL は許可しません。
  *  @param[in]      result  認証と開封の処理の戻り値。POTR_OK 以外を指定します。
  *  @return         メモリ不足 (POTR_ERR_OUT_OF_MEMORY) の場合は POTR_TRACE_DISCARD_RESOURCE、
- *                  KEY の場合は POTR_TRACE_DISCARD_MALFORMED、それ以外は POTR_TRACE_DISCARD_AUTHENTICATION。
+ *                  KEY と KEY_ACK の場合は POTR_TRACE_DISCARD_MALFORMED、それ以外は POTR_TRACE_DISCARD_AUTHENTICATION。
  *                  失敗モードのない純関数のため共通結果コードの適用対象外。
- *  @note           UDP の KEY は、証明書の処理 (potr_internal_certificate_receive()) が記録します。
- *                  この関数に渡る KEY は、KEY を使わない TCP で受けたものです。
+ *  @note           UDP の KEY と KEY_ACK は、証明書の処理 (potr_internal_certificate_receive()) が記録します。
+ *                  この関数に渡る KEY と KEY_ACK は、これらを使わない TCP で受けたものです。
  */
 static inline int thread_recv_authentication_discard_reason(const potr_packet *pkt, int result)
 {
@@ -55,7 +55,7 @@ static inline int thread_recv_authentication_discard_reason(const potr_packet *p
         return (int)POTR_TRACE_DISCARD_RESOURCE;
     }
 
-    if (pkt->flags == (POTR_FLAG_KEY | POTR_FLAG_ENCRYPTED))
+    if (pkt->flags == (POTR_FLAG_KEY | POTR_FLAG_ENCRYPTED) || pkt->flags == (POTR_FLAG_KEY_ACK | POTR_FLAG_ENCRYPTED))
     {
         return (int)POTR_TRACE_DISCARD_MALFORMED;
     }

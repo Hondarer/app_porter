@@ -1,6 +1,6 @@
 /**
  *******************************************************************************
- *  @file           porterSendRateLimitStations.h
+ *  @file           porter_test_stations.h
  *  @brief          1 つのプロセスで開いた 2 局の送信を、局ごとに見分ける補助です。
  *  @author         Tetsuo Honda
  *  @date           2026/12/25
@@ -13,8 +13,8 @@
  *******************************************************************************
  */
 
-#ifndef PORTER_SEND_RATE_LIMIT_STATIONS_H
-#define PORTER_SEND_RATE_LIMIT_STATIONS_H
+#ifndef PORTER_TEST_STATIONS_H
+#define PORTER_TEST_STATIONS_H
 
 #include <testfw.h>
 #include <mock_cplat.h>
@@ -102,6 +102,15 @@ class station_tracker
         return (found != watches_.end()) ? found->second : -1;
     }
 
+    /* ソケットを持つ局の番号を返す。記録がない場合は -1 を返す。 */
+    int station_of_socket(cplat_socket sock)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const auto found = sockets_.find(sock);
+
+        return (found != sockets_.end()) ? found->second : -1;
+    }
+
   private:
     std::mutex mutex_;
     std::map<cplat_socket, int> sockets_;
@@ -153,4 +162,4 @@ inline uint32_t packet_flags(const void *wire, size_t size, uint32_t *seq)
     return cplat_ntoh16(header.flags);
 }
 
-#endif /* PORTER_SEND_RATE_LIMIT_STATIONS_H */
+#endif /* PORTER_TEST_STATIONS_H */

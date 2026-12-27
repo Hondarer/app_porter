@@ -1,0 +1,662 @@
+/**
+ *******************************************************************************
+ *  @file           porterReceiveStallTest.cc
+ *  @brief          受信スレッドが監視の期限より長く止まっても切断しないことを、実ソケットで確かめる結合テストです。
+ *  @author         Tetsuo Honda
+ *  @date           2026/12/27
+ *  @version        1.0.0
+ *
+ *  1 つのプロセスで、DATA を送る局 (kSender)、受け取る局 (kReceiver)、DATA を送らない局 (kIdle) を開きます。\n
+ *  kReceiver の受信スレッドは、読むパケットがない時点で 1 回だけ止め、その間に届いたパケットを残したまま動かします。
+ *
+ *  @copyright      Copyright (C) Tetsuo Honda. 2026. All rights reserved.
+ *
+ *******************************************************************************
+ */
+
+#include <cplat/base/platform.h>
+#if defined(PLATFORM_WINDOWS)
+    #define _HAS_STD_BYTE 0
+#endif /* PLATFORM_WINDOWS */
+#include <testfw.h>
+#include <mock_cplat.h>
+#include <porter.h>
+#include <porter_test_helper.h>
+#include <porter_test_stations.h>
+#include <porter_test_trace.h>
+#include <cplat/base/macro.h>
+#include <cplat/clock/timespan.h>
+#include <cplat/crt/string.h>
+#include <cplat/net/endpoint.h>
+#include <cplat/net/socket.h>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <cstring>
+#include <functional>
+#include <mutex>
+#include <ostream>
+#include <string>
+#include <thread>
+#include <vector>
+
+using namespace testing;
+
+namespace
+{
+
+using Clock = std::chrono::steady_clock;
+
+constexpr int kIdle = 2; /* DATA を送らない局の番号 */
+constexpr int kStationCount = 3;
+constexpr int64_t kIntervalMs = 100;   /* 監視の間隔 */
+constexpr int64_t kTimeoutMs = 1000;   /* 監視の期限 */
+constexpr int64_t kStallMs = 1500;     /* kReceiver の受信スレッドを止める時間 */
+constexpr int64_t kSendGapMs = 20;     /* DATA を送る間隔。止めている間の DATA が、受信バッファーに収まる間隔とする。 */
+constexpr int64_t kToleranceMs = 1000; /* 期限から切断の通知までに許す時間 */
+
+/* 各局の経路ごとの IPv4 アドレス。GROUP 以外は、すべての局が kSender と同じアドレスを使う。 */
+const char *const kAddresses[kStationCount][2] = {
+    {"127.0.0.1", "127.0.0.2"}, {"127.0.0.3", "127.0.0.4"}, {"127.0.0.5", "127.0.0.6"}};
+
+/** 1 つの局が受けた通知です。 */
+struct StationLog
+{
+    std::vector<std::string> data; /* 通知されたデータ */
+    potr_peer_id peer;             /* 最後に接続した相手 */
+    int64_t connected;             /* 接続の通知の数 */
+    int64_t disconnected;          /* 切断の通知の数 */
+    int64_t path_disconnected;     /* 経路の断の通知の数 */
+};
+
+std::mutex s_mutex;
+std::condition_variable s_changed;
+StationLog s_logs[kStationCount];
+station_tracker s_stations;
+int s_is_stall_requested = 0;        /* 次に、読むパケットがない時点で、kReceiver の受信スレッドを止めるか */
+int s_is_stalled = 0;                /* 止め終えたか */
+int s_cut_station = -1;              /* 渡すパケットをすべて失わせる局。-1 はなし。 */
+Clock::time_point s_disconnected_at; /* kReceiver への、最初の切断の通知の時刻 */
+
+template <int Station> void record_event(int64_t, potr_peer_id peer, potr_event event, const void *data, size_t size)
+{
+    std::lock_guard<std::mutex> lock(s_mutex);
+    StationLog &log = s_logs[Station];
+
+    if (event == POTR_EVENT_CONNECTED)
+    {
+        log.connected++;
+        log.peer = peer;
+    }
+
+    if (event == POTR_EVENT_DISCONNECTED)
+    {
+        if (Station == kReceiver && log.disconnected == 0)
+        {
+            s_disconnected_at = Clock::now();
+        }
+
+        log.disconnected++;
+    }
+
+    log.path_disconnected += (event == POTR_EVENT_PATH_DISCONNECTED) ? 1 : 0;
+
+    if (event == POTR_EVENT_DATA)
+    {
+        log.data.emplace_back(static_cast<const char *>(data), size);
+    }
+
+    s_changed.notify_all();
+}
+
+const potr_recv_fn kCallbacks[kStationCount] = {record_event<kSender>, record_event<kReceiver>, record_event<kIdle>};
+
+bool wait_for(const std::function<bool()> &condition, int64_t timeout_ms)
+{
+    std::unique_lock<std::mutex> lock(s_mutex);
+
+    return s_changed.wait_for(lock, std::chrono::milliseconds(timeout_ms), condition);
+}
+
+/* s_cut_station が渡すパケットを失わせるかを決める。 */
+bool should_cut(const cplat_socket_watch *watch)
+{
+    const int station = s_stations.station_of(watch);
+    std::lock_guard<std::mutex> lock(s_mutex);
+
+    return s_cut_station >= 0 && station == s_cut_station;
+}
+
+int send_datagram(cplat_socket_watch *watch, const void *wire, size_t size, const cplat_ipv4_endpoint *endpoint,
+                  size_t *sent, cplat_error *detail)
+{
+    if (should_cut(watch))
+    {
+        *sent = size;
+        return CPLAT_OK;
+    }
+
+    return delegate_real_cplat_socket_watch_sendto(watch, wire, size, endpoint, sent, detail);
+}
+
+int send_datagrams(cplat_socket_watch *watch, const cplat_socket_datagram *datagrams, size_t count, size_t *sent_count,
+                   cplat_error *detail)
+{
+    if (should_cut(watch))
+    {
+        *sent_count = count;
+        return CPLAT_OK;
+    }
+
+    return delegate_real_cplat_socket_watch_sendto_multi(watch, datagrams, count, sent_count, detail);
+}
+
+/* 止める指定がある場合に、読むパケットがなかった kReceiver の受信スレッドを、待ちが時間切れになった直後に止める。 */
+int wait_readable(cplat_socket_watch *const *watches, size_t count, cplat_socket_wait_cancel *cancel,
+                  cplat_timespan timeout, unsigned char *ready, cplat_error *detail)
+{
+    const bool is_receiver = s_stations.station_of(watches[0]) == kReceiver;
+    bool is_requested = false;
+
+    if (is_receiver)
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        is_requested = s_is_stall_requested != 0;
+    }
+
+    const int result = delegate_real_cplat_socket_watch_wait_readable_multi(
+        watches, count, cancel, is_requested ? cplat_timespan_zero() : timeout, ready, detail);
+    if (!is_requested || result != CPLAT_ERR_TIMEOUT)
+    {
+        return result;
+    }
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(kStallMs));
+    std::lock_guard<std::mutex> lock(s_mutex);
+    s_is_stall_requested = 0;
+    s_is_stalled = 1;
+    s_changed.notify_all();
+
+    return result;
+}
+
+/* GROUP の局が、kAddresses のアドレスを自局のものとして使えるようにする。 */
+int list_addresses(uint32_t *addresses, size_t capacity, size_t *count)
+{
+    constexpr size_t kCount = kStationCount * 2U;
+
+    *count = kCount;
+
+    if (addresses == nullptr)
+    {
+        return CPLAT_OK;
+    }
+
+    if (capacity < kCount)
+    {
+        return CPLAT_ERR_BUFFER_TOO_SMALL;
+    }
+
+    for (size_t i = 0U; i < kCount; i++)
+    {
+        (void)cplat_ipv4_parse(kAddresses[i / 2U][i % 2U], &addresses[i]);
+    }
+
+    return CPLAT_OK;
+}
+
+/** 通信の保護の方法です。 */
+enum class Protection
+{
+    kNone,       /**< 暗号化なし。 */
+    kSharedKey,  /**< 事前共有鍵。 */
+    kCertificate /**< 証明書方式。 */
+};
+
+/** 局の通信種別と役割です。 */
+struct StationType
+{
+    potr_type type;
+    potr_role role;
+};
+
+/** 局の構成です。 */
+struct StallParam
+{
+    const char *name;
+    StationType stations[2]; /**< kSender と kReceiver の通信種別と役割。 */
+    int path_count;
+    int has_idle; /**< DATA を送らない局も開くか。 */
+    Protection protection;
+    int _pad;
+};
+
+void PrintTo(const StallParam &, std::ostream *);
+void PrintTo(const StallParam &param, std::ostream *os)
+{
+    *os << param.name << ", path_count: " << param.path_count << ", has_idle: " << param.has_idle;
+}
+
+constexpr StationType sender_of(potr_type type)
+{
+    return StationType{type, POTR_ROLE_SENDER};
+}
+
+constexpr StationType receiver_of(potr_type type)
+{
+    return StationType{type, POTR_ROLE_RECEIVER};
+}
+
+constexpr StationType kMember = {POTR_TYPE_UNICAST_RAW_GROUP, POTR_ROLE_MEMBER};
+
+const StallParam kStallParams[] = {
+    {"unicast", {sender_of(POTR_TYPE_UNICAST), receiver_of(POTR_TYPE_UNICAST)}, 1, 0, Protection::kNone, 0},
+    {"unicast_two_paths", {sender_of(POTR_TYPE_UNICAST), receiver_of(POTR_TYPE_UNICAST)}, 2, 0, Protection::kNone, 0},
+    {"unicast_two_paths_shared_key",
+     {sender_of(POTR_TYPE_UNICAST), receiver_of(POTR_TYPE_UNICAST)},
+     2,
+     0,
+     Protection::kSharedKey,
+     0},
+    {"multicast", {sender_of(POTR_TYPE_MULTICAST), receiver_of(POTR_TYPE_MULTICAST)}, 1, 0, Protection::kNone, 0},
+    {"broadcast", {sender_of(POTR_TYPE_BROADCAST), receiver_of(POTR_TYPE_BROADCAST)}, 1, 0, Protection::kNone, 0},
+    {"unicast_raw_two_paths",
+     {sender_of(POTR_TYPE_UNICAST_RAW), receiver_of(POTR_TYPE_UNICAST_RAW)},
+     2,
+     0,
+     Protection::kNone,
+     0},
+    {"multicast_raw",
+     {sender_of(POTR_TYPE_MULTICAST_RAW), receiver_of(POTR_TYPE_MULTICAST_RAW)},
+     1,
+     0,
+     Protection::kNone,
+     0},
+    {"broadcast_raw",
+     {sender_of(POTR_TYPE_BROADCAST_RAW), receiver_of(POTR_TYPE_BROADCAST_RAW)},
+     1,
+     0,
+     Protection::kNone,
+     0},
+    {"bidir_to_receiver",
+     {sender_of(POTR_TYPE_UNICAST_BIDIR), receiver_of(POTR_TYPE_UNICAST_BIDIR)},
+     1,
+     0,
+     Protection::kNone,
+     0},
+    {"bidir_to_receiver_certificate",
+     {sender_of(POTR_TYPE_UNICAST_BIDIR), receiver_of(POTR_TYPE_UNICAST_BIDIR)},
+     1,
+     0,
+     Protection::kCertificate,
+     0},
+    {"bidir_to_receiver_two_paths",
+     {sender_of(POTR_TYPE_UNICAST_BIDIR), receiver_of(POTR_TYPE_UNICAST_BIDIR)},
+     2,
+     0,
+     Protection::kNone,
+     0},
+    {"bidir_to_sender",
+     {receiver_of(POTR_TYPE_UNICAST_BIDIR), sender_of(POTR_TYPE_UNICAST_BIDIR)},
+     1,
+     0,
+     Protection::kSharedKey,
+     0},
+    {"n1_to_server_with_idle",
+     {sender_of(POTR_TYPE_UNICAST_BIDIR), receiver_of(POTR_TYPE_UNICAST_BIDIR_N1)},
+     1,
+     1,
+     Protection::kNone,
+     0},
+    {"n1_to_server_with_idle_shared_key",
+     {sender_of(POTR_TYPE_UNICAST_BIDIR), receiver_of(POTR_TYPE_UNICAST_BIDIR_N1)},
+     1,
+     1,
+     Protection::kSharedKey,
+     0},
+    {"n1_to_client",
+     {receiver_of(POTR_TYPE_UNICAST_BIDIR_N1), sender_of(POTR_TYPE_UNICAST_BIDIR)},
+     1,
+     0,
+     Protection::kNone,
+     0},
+    {"raw_group_with_idle", {kMember, kMember}, 1, 1, Protection::kNone, 0},
+    {"raw_group_with_idle_two_paths_shared_key", {kMember, kMember}, 2, 1, Protection::kSharedKey, 0},
+};
+
+std::string stall_name(const TestParamInfo<StallParam> &param_info)
+{
+    return param_info.param.name;
+}
+
+} // namespace
+
+/** 構成に従って局を開き、kReceiver が接続するまで待つ土台です。 */
+class porterReceiveStallTest : public TestWithParam<StallParam>
+{
+  protected:
+    // [サブ手順 名前=porterReceiveStallTest.SetUp]
+    void SetUp() override
+    {
+        {
+            std::lock_guard<std::mutex> lock(s_mutex);
+
+            for (StationLog &log : s_logs)
+            {
+                log = StationLog{};
+            }
+
+            s_is_stall_requested = 0;
+            s_is_stalled = 0;
+            s_cut_station = -1;
+        }
+
+        // [状態] - ソケットを開いた局を記録するように、mock_cplat の既定動作を設定する。
+        s_stations.install(mock_cplat);
+
+        // [状態] - cplat_socket_watch_sendto() から、指定した局のパケットを失わせ、実関数の結果を返すように既定動作を設定する。
+        ON_CALL(mock_cplat, cplat_socket_watch_sendto(_, _, _, _, _, _)).WillByDefault(send_datagram);
+
+        // [状態] - cplat_socket_watch_sendto_multi() から、同じ規則でパケットを失わせ、実関数の結果を返すように既定動作を設定する。
+        ON_CALL(mock_cplat, cplat_socket_watch_sendto_multi(_, _, _, _, _)).WillByDefault(send_datagrams);
+
+        // [状態] - cplat_socket_watch_wait_readable_multi() から、指定に従って kReceiver を止めた後に、実関数の結果を返すように既定動作を設定する。
+        ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, _, _, _, _, _)).WillByDefault(wait_readable);
+
+        // [状態] - cplat_net_local_ipv4_addresses() から、3 つの局のアドレスを設定して CPLAT_OK を返すように既定動作を設定する。
+        ON_CALL(mock_cplat, cplat_net_local_ipv4_addresses(_, _, _)).WillByDefault(list_addresses);
+        porter_test_init_global_time_settings(global);
+        global.window_size = 128U;
+        global.max_payload = 1000U;
+        global.max_message_size = 1000U;
+        global.send_queue_depth = 1024U;
+        global.udp_health_interval = porter_test_time_setting_ms(static_cast<uint64_t>(kIntervalMs));
+        global.udp_health_timeout = porter_test_time_setting_ms(static_cast<uint64_t>(kTimeoutMs));
+
+        // [状態] - 局が使うポートを allocateTestPorts() で 3 個払い出す。
+        // [状態確認] - allocateTestPorts() の戻り値が true であること。
+        ASSERT_TRUE(allocateTestPorts(3U, ports));
+
+        // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
+        // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
+        ASSERT_TRUE(porter_test_start_error_trace());
+    }
+    // [サブ手順終了]
+
+    // [サブ手順 名前=porterReceiveStallTest.TearDown]
+    void TearDown() override
+    {
+        for (potr_context *&handle : handles)
+        {
+            if (handle != nullptr)
+            {
+                (void)potr_service_close(handle);
+                handle = nullptr;
+            }
+        }
+    }
+    // [サブ手順終了]
+
+    static bool is_group()
+    {
+        return GetParam().stations[kSender].type == POTR_TYPE_UNICAST_RAW_GROUP;
+    }
+
+    // [サブ手順 名前=porterReceiveStallTest.openStation]
+    // 構成に従って、station の局を開く。
+    void openStation(int station)
+    {
+        const StallParam &param = GetParam();
+
+        /* kIdle は、kSender と同じ通信種別と役割で開く。 */
+        const StationType own = param.stations[(station == kReceiver) ? kReceiver : kSender];
+        potr_service_def service = {};
+        potr_member_def members[kStationCount] = {};
+
+        porter_test_init_service_time_settings(service);
+        service.service_id = 7701;
+        service.type = own.type;
+        service.ttl = 1U;
+
+        if (is_group())
+        {
+            for (int i = 0; i < kStationCount; i++)
+            {
+                members[i].member_id = static_cast<uint32_t>(i) + 1U;
+
+                for (int path = 0; path < param.path_count; path++)
+                {
+                    members[i].addr[path] = kAddresses[i][path];
+                }
+            }
+
+            service.port = ports[0];
+            service.members = members;
+            service.member_count = CPLAT_COUNTOF(members);
+        }
+        else
+        {
+            service.dst_port = ports[0];
+
+            for (int path = 0; path < param.path_count; path++)
+            {
+                cplat_strcpy(service.src_addr[path], sizeof(service.src_addr[path]), kAddresses[kSender][path]);
+                cplat_strcpy(service.dst_addr[path], sizeof(service.dst_addr[path]), kAddresses[kSender][path]);
+            }
+        }
+
+        if (own.type == POTR_TYPE_UNICAST_BIDIR_N1)
+        {
+            service.max_peers = 4U;
+        }
+        else if (!is_group())
+        {
+            /* 証明書方式の一対多では、受信者が鍵の確立を始める先を、送信者のポートで決める。 */
+            service.src_port = ports[(station == kIdle) ? 2U : 1U];
+        }
+
+        if (own.type == POTR_TYPE_MULTICAST || own.type == POTR_TYPE_MULTICAST_RAW)
+        {
+            cplat_strcpy(service.multicast_group, sizeof(service.multicast_group), "239.255.86.84");
+        }
+
+        if (own.type == POTR_TYPE_BROADCAST || own.type == POTR_TYPE_BROADCAST_RAW)
+        {
+            cplat_strcpy(service.broadcast_addr, sizeof(service.broadcast_addr), "127.255.255.255");
+            service.dst_addr[0][0] = '\0';
+        }
+
+        /* potr_service_open() の中だけで参照されるため、文字列の実体はこの関数の中に置く。 */
+        const std::string identity = (own.role == POTR_ROLE_SENDER) ? "client" : "server";
+        const std::string directory = findWorkspaceRoot() + "/app/porter/test/src/libporter/potrAuthTest/data/";
+        const std::string cert_file = directory + identity + ".pem";
+        const std::string key_file = directory + identity + "-key.pem";
+        const std::string ca_file = directory + "ca.pem";
+        const char *const peer_names[] = {"porter.test", "urn:porter:peer"};
+
+        if (param.protection != Protection::kNone)
+        {
+            service.encrypt_enabled = 1;
+        }
+
+        if (param.protection == Protection::kSharedKey)
+        {
+            std::memset(service.encrypt_key, 0x5A, sizeof(service.encrypt_key));
+        }
+
+        if (param.protection == Protection::kCertificate)
+        {
+            service.auth = POTR_AUTH_CERT;
+            service.cert_file = cert_file.c_str();
+            service.key_file = key_file.c_str();
+            service.ca_file = ca_file.c_str();
+            service.peer_names = peer_names;
+            service.peer_name_count = CPLAT_COUNTOF(peer_names);
+        }
+
+        s_stations.set_opening(station);
+
+        // [状態] - 構成の通信種別と保護の方法で、局を開く。
+        // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK,
+                  potr_service_open(&global, &service, own.role, is_group() ? static_cast<uint32_t>(station) + 1U : 0U,
+                                    nullptr, 0U, nullptr, 0U, isSendingOnly(own) ? nullptr : kCallbacks[station],
+                                    &handles[station], nullptr));
+    }
+    // [サブ手順終了]
+
+    // [サブ手順 名前=porterReceiveStallTest.connect]
+    // 構成のすべての局を開き、kReceiver がすべての相手と接続し、最初のデータを受け取るまで待つ。
+    void connect()
+    {
+        // [サブ手順参照 名前=porterReceiveStallTest.openStation]
+        // [状態確認] - openStation() で致命的な失敗が発生しないこと。
+        ASSERT_NO_FATAL_FAILURE(openStation(kReceiver));
+
+        // [サブ手順参照 名前=porterReceiveStallTest.openStation]
+        // [状態確認] - openStation() で致命的な失敗が発生しないこと。
+        ASSERT_NO_FATAL_FAILURE(openStation(kSender));
+
+        if (GetParam().has_idle != 0)
+        {
+            // [サブ手順参照 名前=porterReceiveStallTest.openStation]
+            // [状態確認] - openStation() で致命的な失敗が発生しないこと。
+            ASSERT_NO_FATAL_FAILURE(openStation(kIdle));
+        }
+
+        const int64_t peers = 1 + GetParam().has_idle;
+        const Clock::time_point limit = Clock::now() + std::chrono::seconds(15);
+        bool is_ready = false;
+        while (!is_ready && Clock::now() < limit)
+        {
+            (void)send("ready");
+            is_ready = wait_for(
+                [peers] { return !s_logs[kReceiver].data.empty() && s_logs[kReceiver].connected >= peers; }, 20);
+        }
+
+        // [状態] - "ready" を 20 ミリ秒ごとに送り、すべての相手との接続を待つ。
+        // [状態確認] - 15 秒以内に、すべての相手と接続し、"ready" が届くこと。
+        ASSERT_TRUE(is_ready);
+
+        /* 2 つの経路の PING と、送った "ready" がすべて届くまで待つ。 */
+        std::this_thread::sleep_for(std::chrono::milliseconds(kIntervalMs * 3));
+        std::lock_guard<std::mutex> lock(s_mutex);
+        s_logs[kReceiver].data.clear(); // [状態] - ここまでに届いたデータの記録を消す。
+        s_logs[kReceiver].path_disconnected = 0;
+    }
+    // [サブ手順終了]
+
+    static bool isSendingOnly(const StationType &station)
+    {
+        return station.role == POTR_ROLE_SENDER && station.type != POTR_TYPE_UNICAST_BIDIR;
+    }
+
+    int send(const std::string &text)
+    {
+        const bool is_to_all = is_group() || GetParam().stations[kSender].type == POTR_TYPE_UNICAST_BIDIR_N1;
+
+        return potr_service_send(handles[kSender], is_to_all ? POTR_PEER_ALL : POTR_PEER_NA, text.data(), text.size(),
+                                 0, nullptr);
+    }
+
+    /* mock_cplat より先に局を閉じるため、TearDown() で閉じる。 */
+    NiceMock<Mock_cplat> mock_cplat;
+    potr_global_config global = {};
+    std::vector<uint16_t> ports;
+    potr_context *handles[kStationCount] = {};
+};
+
+// 受信スレッドが監視の期限より長く止まっても、相手が動いていれば、切断と経路の断を通知せず、すべてのデータを渡すことの確認
+// potr-req: id=POTR-HEALTH-FUNC-018; uuid=0b53c082-2a0f-48f7-94e6-8897ea09e3ef
+TEST_P(porterReceiveStallTest, stalled_receive_thread_keeps_connection)
+{
+    // Arrange
+    // [サブ手順参照 名前=porterReceiveStallTest.SetUp 回数=PARAM]
+    // [サブ手順参照 名前=porterReceiveStallTest.connect 回数=PARAM]
+    // [状態確認] - connect() で致命的な失敗が発生しないこと。
+    ASSERT_NO_FATAL_FAILURE(connect());
+
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        s_is_stall_requested = 1; // [状態] - kReceiver の受信スレッドを、次に読むパケットがない時点で 1.5 秒止める。
+    }
+
+    std::vector<std::string> sent;
+    int send_failures = 0;
+    bool is_stalled = false;
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 受信スレッドが再び動き始めるまで、20 ミリ秒ごとにデータを送る。
+    while (!is_stalled && sent.size() < 500U)
+    {
+        sent.push_back(std::to_string(sent.size()) + std::string(100U, '.'));
+        send_failures += (send(sent.back()) == POTR_OK) ? 0 : 1;
+        is_stalled = wait_for([] { return s_is_stalled != 0; }, kSendGapMs);
+    }
+
+    // [手順] - 送ったデータがすべて届くまで待つ。
+    (void)wait_for([&sent] { return s_logs[kReceiver].data.size() >= sent.size(); }, 5000);
+
+    // [手順] - 監視の期限の後まで待つ。
+    std::this_thread::sleep_for(std::chrono::milliseconds(kTimeoutMs + kIntervalMs));
+
+    // Assert
+    EXPECT_TRUE(is_stalled);     // [確認_正常系 回数=PARAM] - 受信スレッドが 1.5 秒止まったこと。
+    EXPECT_EQ(0, send_failures); // [確認_正常系 回数=PARAM] - 送信の戻り値がすべて POTR_OK であること。
+    std::lock_guard<std::mutex> lock(s_mutex);
+    EXPECT_EQ(sent, s_logs[kReceiver].data);           // [確認_正常系 回数=PARAM] - 送った順にすべて届くこと。
+    EXPECT_EQ(0, s_logs[kReceiver].disconnected);      // [確認_正常系 回数=PARAM] - 切断の通知がないこと。
+    EXPECT_EQ(0, s_logs[kReceiver].path_disconnected); // [確認_正常系 回数=PARAM] - 経路の断の通知がないこと。
+}
+
+// 相手が止まった場合に、ほかの相手のデータが届き続けていても、監視の期限で切断することの確認
+// potr-req: id=POTR-HEALTH-FUNC-002; uuid=4683e24c-5dbc-475e-b5ea-e073391f99a1
+TEST_P(porterReceiveStallTest, stopped_peer_is_disconnected_at_timeout)
+{
+    // Arrange
+    // [サブ手順参照 名前=porterReceiveStallTest.SetUp 回数=PARAM]
+    // [サブ手順参照 名前=porterReceiveStallTest.connect 回数=PARAM]
+    // [状態確認] - connect() で致命的な失敗が発生しないこと。
+    ASSERT_NO_FATAL_FAILURE(connect());
+    const Clock::time_point limit = Clock::now() + std::chrono::milliseconds(kTimeoutMs * 5);
+    bool is_disconnected = false;
+
+    // Pre-Assert
+
+    // Act
+    const Clock::time_point stopped_at = Clock::now();
+
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+
+        // [手順] - DATA を送らない局がある構成ではその局、ない構成では kSender が渡すパケットを、すべて失わせる。
+        s_cut_station = (GetParam().has_idle != 0) ? kIdle : kSender;
+    }
+
+    // [手順] - 切断の通知があるまで、kSender から 1 ミリ秒ごとにデータを送る。
+    while (!is_disconnected && Clock::now() < limit)
+    {
+        (void)send("data");
+        is_disconnected = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, 1);
+    }
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(kIntervalMs));
+
+    // Assert
+    EXPECT_TRUE(is_disconnected); // [確認_異常系 回数=PARAM] - 切断の通知があること。
+    std::lock_guard<std::mutex> lock(s_mutex);
+    const int64_t elapsed_ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(s_disconnected_at - stopped_at).count();
+
+    // [確認_異常系 回数=PARAM] - 相手を止めてから切断の通知までが、期限から監視の間隔 2 回分を引いた時間以上であること。
+    EXPECT_LE(kTimeoutMs - kIntervalMs * 2, elapsed_ms);
+
+    // [確認_異常系 回数=PARAM] - 切断の通知が、期限から 1 秒以内であること。
+    EXPECT_GE(kTimeoutMs + kToleranceMs, elapsed_ms);
+    EXPECT_EQ(1, s_logs[kReceiver].disconnected); // [確認_異常系 回数=PARAM] - 切断の通知が 1 回であること。
+}
+
+INSTANTIATE_TEST_SUITE_P(Stations, porterReceiveStallTest, ValuesIn(kStallParams), stall_name);

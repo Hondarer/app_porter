@@ -4,6 +4,7 @@
 #include <cplat/base/platform.h>
 #include <testfw.h>
 #include <porter.h>
+#include <porter/potr_block.h>
 #include <porter/potr_context.h>
 #include <cplat/trace/tracer.h>
 extern "C"
@@ -20,7 +21,9 @@ extern "C"
 #include <porter/protocol/payload_limit.h>
 #include <porter/protocol/window.h>
 #include <porter/security/certificate.h>
+#include <porter/security/group_key_renewal.h>
 #include <porter/security/potr_auth.h>
+#include <porter/thread/potr_block_apply.h>
 #include <porter/thread/potr_connected_threads.h>
 #include <porter/thread/potr_connect_thread.h>
 #include <porter/thread/potr_health_thread.h>
@@ -35,6 +38,7 @@ extern "C"
 #include "../../prod/libsrc/porter/api/api_open_paths_udp.h"
 #include "../../prod/libsrc/porter/api/api_open_paths_tcp.h"
 
+#include "../../prod/libsrc/porter/thread/thread_recv_block.h"
 #include "../../prod/libsrc/porter/thread/thread_recv_dispatch.h"
 #include "../../prod/libsrc/porter/thread/thread_recv_fin.h"
 #include "../../prod/libsrc/porter/thread/thread_recv_session.h"
@@ -84,6 +88,57 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_update_path_health")
     #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_window_accept_outer")
     #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_window_scan_ping_gap")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_certificate_note_group_key")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_certificate_take_group_key_stop")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_group_key_renewal_start")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_group_key_renewal_stop")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_group_key_renewal_request")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_auth_revocations_load")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_auth_revocations_dispose")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_auth_credentials_apply_revocations")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_auth_credentials_get_revocation_state")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_auth_session_reverify")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_block_init")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_block_dispose")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_block_resolve")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_block_add")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_block_remove")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_block_list")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_block_service_paths")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_block_is_service_blocked")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_block_add_pending")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_block_take_pending")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_block_peer_paths")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_block_is_peer_blocked")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_block_station_paths")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_block_rejects_packet")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_block_learn")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_block_is_destination_blocked")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_block_apply_initial")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_block_apply_add")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_block_apply_remove")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_block_apply_peer")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_block_apply")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_group_key_renewal_dispose")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_group_key_renewal_wake")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_group_key_renewal_add_receiver_locked")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_group_key_renewal_acknowledge_locked")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_group_key_renewal_restart_receiver_locked")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_group_key_renewal_resend_interval")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_group_send_block_fin")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_group_release_blocked_peer")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_group_find_blocked_release")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_discard")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_discard_peer")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_is_current")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_drop_epoch")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_udp_sendto_block_fin")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_send_block_fin_locked")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_window_send_discard")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_certificate_group_connect")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_certificate_group_forget")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_certificate_send_group_key_locked")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_peer_send_ping")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_certificate_tick")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_certificate_receive")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_certificate_dispose")
@@ -255,6 +310,7 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_sync_path_state")
     #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_wake_udp_interrupt_ping")
     #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_window_check_reorder_timeout")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_window_check_resend_timeout")
     #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_window_release_held")
     #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_window_on_nack")
     #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_window_wait_fin_target")
@@ -289,6 +345,14 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_service_get_type")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_service_send")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_service_close")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_member_id_resolve_from_config")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_peer_find_by_member")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_peer_get_info")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_peer_connect")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_service_block")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_service_unblock")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_service_get_blocks")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_service_renew_group_key")
 #endif /* COMPILER_MSVC */
 
 /** 実関数へ委譲する公開関数を解決する porter の共有ライブラリ名。 */
@@ -296,12 +360,23 @@ inline constexpr char kLibPorterName[] = "libporter" TESTFW_SHARED_LIBRARY_EXTEN
 
 extern int delegate_real_potr_service_open_from_config(const char *config_path, int64_t service_id, potr_role role,
                                                        uint32_t member_id, const char *const *bind_addrs,
-                                                       size_t bind_addr_count, potr_recv_fn callback,
+                                                       size_t bind_addr_count, const potr_block_entry *blocks,
+                                                       size_t block_count, potr_recv_fn callback,
                                                        potr_context **handle);
 extern int delegate_real_potr_service_get_type(const char *config_path, int64_t service_id, potr_type *type);
 extern int delegate_real_potr_service_send(potr_context *handle, potr_peer_id peer_id, const void *data, size_t size,
                                            int flags, potr_send_results *results);
 extern int delegate_real_potr_service_close(potr_context *handle);
+extern int delegate_real_potr_member_id_resolve_from_config(const char *config_path, int64_t service_id,
+                                                            uint32_t *member_id_out);
+extern int delegate_real_potr_peer_find_by_member(potr_context *handle, uint32_t member_id, potr_peer_id *peer_id_out);
+extern int delegate_real_potr_peer_get_info(potr_context *handle, potr_peer_id peer_id, potr_peer_info *info_out);
+extern int delegate_real_potr_peer_connect(potr_context *handle, const potr_block_peer *peer);
+extern int delegate_real_potr_service_block(potr_context *handle, const potr_block_peer *peer, size_t path_index);
+extern int delegate_real_potr_service_unblock(potr_context *handle, const potr_block_peer *peer, size_t path_index);
+extern int delegate_real_potr_service_get_blocks(potr_context *handle, potr_block_info *items, size_t capacity,
+                                                 size_t *total);
+extern int delegate_real_potr_service_renew_group_key(potr_context *handle);
 
 class Mock_porter
 {
@@ -319,9 +394,9 @@ class Mock_porter
     MOCK_METHOD(void, api_context_dispose_tcp_sync, (potr_context * ctx));
     MOCK_METHOD(int, api_open_paths_by_type, (potr_context * ctx, potr_role role));
     MOCK_METHOD(int, api_service_open_validated,
-                (const potr_global_config *global, const potr_service_def *service, potr_role role,
-                 uint32_t member_id, const char *const *bind_addrs, size_t bind_addr_count, potr_recv_fn callback,
-                 potr_context **handle, const char *trace_config_path));
+                (const potr_global_config *global, const potr_service_def *service, potr_role role, uint32_t member_id,
+                 const char *const *bind_addrs, size_t bind_addr_count, const potr_block_entry *blocks,
+                 size_t block_count, potr_recv_fn callback, potr_context **handle, const char *trace_config_path));
     MOCK_METHOD(int, api_setup_dest_addr, (potr_context * ctx, potr_role role));
     MOCK_METHOD(void, potr_internal_callback_emit,
                 (potr_context * ctx, potr_peer_id peer_id, potr_event event, const void *data, size_t size));
@@ -556,6 +631,7 @@ class Mock_porter
     MOCK_METHOD(void, thread_recv_sync_path_state, (thread_recv_slot * slot));
     MOCK_METHOD(void, thread_recv_wake_udp_interrupt_ping, (potr_context * ctx, int state_changed));
     MOCK_METHOD(void, thread_recv_window_check_reorder_timeout, (thread_recv_slot * slot));
+    MOCK_METHOD(int, thread_recv_window_check_resend_timeout, (thread_recv_slot * slot));
     MOCK_METHOD(void, thread_recv_window_release_held, (thread_recv_slot * slot));
     MOCK_METHOD(void, thread_recv_window_on_nack, (thread_recv_slot * slot, const potr_packet *pkt));
     MOCK_METHOD(void, thread_recv_window_wait_fin_target, (thread_recv_slot * slot, int path_idx));
@@ -624,7 +700,134 @@ class Mock_porter
 
     MOCK_METHOD(int, potr_internal_certificate_key,
                 (potr_context * ctx, const potr_internal_tx_session *session, const potr_packet *packet, int sending,
-                 uint8_t *key));
+                 uint8_t *key, uint8_t *key_number_out));
+
+    MOCK_METHOD(void, potr_internal_certificate_note_group_key,
+                (potr_context * ctx, uint8_t key_number, int authenticated));
+
+    MOCK_METHOD(int, potr_internal_certificate_take_group_key_stop, (potr_context * ctx));
+
+    MOCK_METHOD(int, potr_internal_group_key_renewal_start, (potr_context * ctx));
+
+    MOCK_METHOD(void, potr_internal_group_key_renewal_stop, (potr_context * ctx));
+
+    MOCK_METHOD(void, potr_internal_group_key_renewal_request, (potr_context * ctx));
+
+    MOCK_METHOD(int, potr_internal_auth_revocations_load,
+                (const potr_internal_auth_credentials *credentials, potr_internal_auth_revocations **revocations_out));
+
+    MOCK_METHOD(void, potr_internal_auth_revocations_dispose, (potr_internal_auth_revocations * revocations));
+
+    MOCK_METHOD(void, potr_internal_auth_credentials_apply_revocations,
+                (potr_internal_auth_credentials * credentials, potr_internal_auth_revocations *revocations));
+
+    MOCK_METHOD(potr_internal_auth_revocation_state, potr_internal_auth_credentials_get_revocation_state,
+                (const potr_internal_auth_credentials *credentials));
+
+    MOCK_METHOD(int, potr_internal_auth_session_reverify, (potr_internal_auth_session * session));
+
+    MOCK_METHOD(int, potr_internal_block_init, (potr_context * ctx));
+
+    MOCK_METHOD(void, potr_internal_block_dispose, (potr_context * ctx));
+
+    MOCK_METHOD(int, potr_internal_block_resolve,
+                (const potr_context *ctx, const potr_block_peer *peer, size_t path_index,
+                 potr_internal_block_target *target_out));
+
+    MOCK_METHOD(int, potr_internal_block_add, (potr_context * ctx, const potr_internal_block_target *target));
+
+    MOCK_METHOD(int, potr_internal_block_remove, (potr_context * ctx, const potr_internal_block_target *target));
+
+    MOCK_METHOD(size_t, potr_internal_block_list, (potr_context * ctx, potr_block_info *items, size_t capacity));
+
+    MOCK_METHOD(uint32_t, potr_internal_block_service_paths, (const potr_context *ctx));
+
+    MOCK_METHOD(int, potr_internal_block_is_service_blocked, (const potr_context *ctx));
+
+    MOCK_METHOD(void, potr_internal_block_add_pending, (potr_context * ctx, uint32_t paths));
+
+    MOCK_METHOD(uint32_t, potr_internal_block_take_pending, (potr_context * ctx, uint32_t paths));
+
+    MOCK_METHOD(uint32_t, potr_internal_block_peer_paths, (potr_context * ctx, const potr_internal_peer_context *peer));
+
+    MOCK_METHOD(int, potr_internal_block_is_peer_blocked,
+                (const potr_context *ctx, const potr_internal_peer_context *peer));
+
+    MOCK_METHOD(uint32_t, potr_internal_block_station_paths,
+                (potr_context * ctx, uint32_t member_id, uint32_t address));
+
+    MOCK_METHOD(int, potr_internal_block_rejects_packet,
+                (potr_context * ctx, const potr_packet *packet, int path_idx, uint32_t address, int has_peer));
+
+    MOCK_METHOD(void, potr_internal_block_learn,
+                (potr_context * ctx, const potr_internal_peer_context *peer, uint32_t member_id, int path_idx,
+                 uint32_t address, uint32_t session_id, const cplat_utc_time *session_ts));
+
+    MOCK_METHOD(int, potr_internal_block_is_destination_blocked,
+                (potr_context * ctx, int path_idx, const cplat_ipv4_endpoint *endpoint));
+
+    MOCK_METHOD(int, potr_internal_block_apply_initial,
+                (potr_context * ctx, const potr_block_entry *blocks, size_t count));
+
+    MOCK_METHOD(int, potr_internal_block_apply_add, (potr_context * ctx, const potr_internal_block_target *target));
+
+    MOCK_METHOD(int, potr_internal_block_apply_remove, (potr_context * ctx, const potr_internal_block_target *target));
+
+    MOCK_METHOD(int, potr_internal_block_apply_peer,
+                (potr_context * ctx, potr_internal_peer_context *peer, cplat_monotonic_time now));
+
+    MOCK_METHOD(void, thread_recv_block_apply, (thread_recv_slot * slot));
+
+    MOCK_METHOD(void, potr_internal_group_key_renewal_dispose, (potr_context * ctx));
+
+    MOCK_METHOD(void, potr_internal_group_key_renewal_wake, (potr_context * ctx));
+
+    MOCK_METHOD(void, potr_internal_group_key_renewal_add_receiver_locked,
+                (potr_context * ctx, potr_internal_certificate_state *state, cplat_monotonic_time now));
+
+    MOCK_METHOD(void, potr_internal_group_key_renewal_acknowledge_locked,
+                (potr_context * ctx, potr_internal_certificate_state *state, uint8_t number, cplat_monotonic_time now));
+
+    MOCK_METHOD(void, potr_internal_group_key_renewal_restart_receiver_locked,
+                (potr_context * ctx, potr_internal_certificate_state *state));
+
+    MOCK_METHOD(cplat_timespan, potr_internal_group_key_renewal_resend_interval, (const potr_context *ctx));
+
+    MOCK_METHOD(void, potr_internal_group_send_block_fin,
+                (potr_context * ctx, potr_internal_peer_context *peer, uint32_t paths));
+
+    MOCK_METHOD(void, potr_internal_group_release_blocked_peer,
+                (potr_context * ctx, potr_internal_peer_context *peer, cplat_monotonic_time now));
+
+    MOCK_METHOD(const potr_internal_released_session_entry *, potr_internal_group_find_blocked_release,
+                (const potr_context *ctx, potr_peer_id peer_id));
+
+    MOCK_METHOD(void, potr_internal_send_queue_discard, (potr_internal_send_queue * q, int result));
+
+    MOCK_METHOD(void, potr_internal_send_queue_discard_peer,
+                (potr_internal_send_queue * q, potr_peer_id peer_id, int result));
+
+    MOCK_METHOD(int, potr_internal_send_queue_is_current, (potr_internal_send_queue * q, uint64_t epoch));
+
+    MOCK_METHOD(uint64_t, potr_internal_send_queue_drop_epoch, (potr_internal_send_queue * q));
+
+    MOCK_METHOD(int, potr_internal_udp_sendto_block_fin,
+                (potr_context * ctx, int path_idx, const void *buf, size_t size, const cplat_ipv4_endpoint *endpoint));
+
+    MOCK_METHOD(int, potr_internal_tcp_send_block_fin_locked,
+                (potr_context * ctx, int path_idx, const void *buf, size_t size));
+
+    MOCK_METHOD(void, potr_internal_window_send_discard, (potr_internal_window * win));
+
+    MOCK_METHOD(void, potr_internal_certificate_group_connect,
+                (potr_context * ctx, uint32_t member_id, cplat_monotonic_time now));
+
+    MOCK_METHOD(void, potr_internal_certificate_group_forget, (potr_context * ctx, uint32_t member_id));
+
+    MOCK_METHOD(void, potr_internal_certificate_send_group_key_locked,
+                (potr_context * ctx, potr_internal_certificate_state *state, cplat_monotonic_time now));
+
+    MOCK_METHOD(void, potr_internal_peer_send_ping, (potr_context * ctx, potr_internal_peer_context *peer));
 
     MOCK_METHOD(int, potr_internal_certificate_connect,
                 (potr_context * ctx, cplat_socket socket, cplat_socket_watch *watch, cplat_socket_wait_cancel *cancel,
@@ -678,13 +881,23 @@ class Mock_porter
     // Public API mock methods
     MOCK_METHOD(int, potr_service_open_from_config,
                 (const char *config_path, int64_t service_id, potr_role role, uint32_t member_id,
-                 const char *const *bind_addrs, size_t bind_addr_count, potr_recv_fn callback,
-                 potr_context **handle));
+                 const char *const *bind_addrs, size_t bind_addr_count, const potr_block_entry *blocks,
+                 size_t block_count, potr_recv_fn callback, potr_context **handle));
     MOCK_METHOD(int, potr_service_get_type, (const char *config_path, int64_t service_id, potr_type *type));
     MOCK_METHOD(int, potr_service_send,
                 (potr_context * handle, potr_peer_id peer_id, const void *data, size_t size, int flags,
                  potr_send_results *results));
     MOCK_METHOD(int, potr_service_close, (potr_context * handle));
+    MOCK_METHOD(int, potr_member_id_resolve_from_config,
+                (const char *config_path, int64_t service_id, uint32_t *member_id_out));
+    MOCK_METHOD(int, potr_peer_find_by_member, (potr_context * handle, uint32_t member_id, potr_peer_id *peer_id_out));
+    MOCK_METHOD(int, potr_peer_get_info, (potr_context * handle, potr_peer_id peer_id, potr_peer_info *info_out));
+    MOCK_METHOD(int, potr_peer_connect, (potr_context * handle, const potr_block_peer *peer));
+    MOCK_METHOD(int, potr_service_block, (potr_context * handle, const potr_block_peer *peer, size_t path_index));
+    MOCK_METHOD(int, potr_service_unblock, (potr_context * handle, const potr_block_peer *peer, size_t path_index));
+    MOCK_METHOD(int, potr_service_get_blocks,
+                (potr_context * handle, potr_block_info *items, size_t capacity, size_t *total));
+    MOCK_METHOD(int, potr_service_renew_group_key, (potr_context * handle));
 
     // GROUP (Phase 3) mock methods
     MOCK_METHOD(int, potr_internal_certificate_key_for_peer,

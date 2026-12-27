@@ -13,6 +13,7 @@ ADD_SRCS := \
 	$(WORKSPACE_DIR)/app/cplat/prod/libsrc/cplat/base/result.c \
 	$(MYAPP_DIR)/prod/libsrc/porter/infra/potr_socket_io.c \
 	$(MYAPP_DIR)/prod/libsrc/porter/infra/potr_result.c \
+	$(MYAPP_DIR)/prod/libsrc/porter/infra/potr_udp_send_refusal.c \
 	$(MYAPP_DIR)/prod/libsrc/porter/protocol/packet_seal.c \
 	$(MYAPP_DIR)/prod/libsrc/porter/thread/thread_connect_prepare.c \
 	$(MYAPP_DIR)/prod/libsrc/porter/thread/potr_connect_thread.c

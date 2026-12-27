@@ -24,6 +24,7 @@
 #include <mock_cplat.h>
 #include <porter.h>
 #include <porter_test_helper.h>
+#include <porter_test_stations.h>
 #include <porter_test_tcp_relay.h>
 #include <porter_test_trace.h>
 #include <porter/protocol/packet.h>
@@ -45,7 +46,6 @@
 #include <thread>
 #include <utility>
 #include <vector>
-#include "porterSendRateLimitStations.h"
 
 using namespace testing;
 
@@ -470,7 +470,7 @@ TEST_P(porterSendRateLimitTest, sent_data_stays_within_limit)
         // [状態] - param.sizing が kSmallerPeer の場合は、受信側だけ max_payload を 600 とする。
         global.max_payload = (param.sizing == kSmallerPeer && station == kReceiver) ? 600U : kMaxPayload;
         // [状態確認] - 2 局の potr_service_open() の戻り値が POTR_OK であること。
-        ASSERT_EQ(POTR_OK, potr_service_open(&global, &services[station], roles[station], 0U, nullptr, 0U,
+        ASSERT_EQ(POTR_OK, potr_service_open(&global, &services[station], roles[station], 0U, nullptr, 0U, nullptr, 0U,
                                              callbacks[station], &handles.values[station], nullptr));
     }
     // [状態確認] - 受信側と、双方向の通信種別では送信側も、接続の通知を受けること。

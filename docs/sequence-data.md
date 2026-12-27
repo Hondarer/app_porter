@@ -172,11 +172,11 @@ sequenceDiagram
     RRT->>RRT: seq=11 の欠番を検出
 
     alt reorder_timeout = 0 (即時・既定値)
-        RRT->>SUDP: NACK[ack_num=11] 送信<br>(全パスから送信者へユニキャスト)
+        RRT->>SUDP: NACK[ack_num=11、受け入れた最大の送出番号] 送信<br>(全パスから送信者へユニキャスト)
     else reorder_timeout > 0 (リオーダー待機)
         RRT->>RRT: タイマー開始<br>(deadline = now + reorder_timeout)<br>→ 待機中に seq=11 が到着すれば NACK 不要
         Note over RRT, SUDP: タイムアウト後に check_reorder_timeout が NACK を送出<br>(以下は NACK 送出後と同じフロー)
-        RRT->>SUDP: NACK[ack_num=11] 送信 (タイムアウト後)
+        RRT->>SUDP: NACK[ack_num=11、受け入れた最大の送出番号] 送信 (タイムアウト後)
     end
 
     SUDP->>SRT: NACK[ack_num=11] 受信
@@ -184,6 +184,7 @@ sequenceDiagram
     SRT->>ST: 再送を渡す (待たずに受信へ戻る)
 
     ST->>SUDP: DATA[seq=11] 再送 (選択中グループのパス)<br>新しい DATA より先に送る
+    ST->>ST: 再送の送出番号、経路の数、時刻を記録
 
     SUDP->>RUDP: DATA[seq=11] 到着
 
@@ -192,6 +193,35 @@ sequenceDiagram
 ```
 
 Figure: NACK による再送
+
+再送した DATA も失われた場合のシーケンスです。1 経路で、送出番号 100 で再送した例です。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant ST as 送信スレッド
+    participant SRT as 受信スレッド<br>(送信側)
+    participant RRT as 受信スレッド<br>(受信側)
+
+    ST--xRRT: DATA[seq=11] 再送 (送出番号 100) → ロスト
+    ST->>RRT: DATA[seq=20] 送信 (送出番号 101)
+    ST->>RRT: DATA[seq=21] 送信 (送出番号 102)
+
+    RRT->>SRT: NACK[ack_num=11、送出番号 102]
+    SRT->>SRT: 102 は 100 + 3 × 1 より小さい<br>→ 重複として無視する
+
+    ST->>RRT: DATA[seq=22] 送信 (送出番号 103)
+    RRT->>SRT: NACK[ack_num=11、送出番号 103]
+    SRT->>SRT: 103 は 100 + 3 × 1 以上<br>→ 再送が失われたと判定する
+    SRT->>ST: 再送を渡す (200 ミリ秒を待たない)
+    ST->>RRT: DATA[seq=11] 再送 (送出番号 104)
+```
+
+Figure: 失われた再送を送出番号で見分ける
+
+再送が届かないまま期限を過ぎると、受信側は切断します。期限と NACK を送り直す間隔は [再送を待つ期限](protocol.md#再送を待つ期限) を参照してください。
+
+再送の後に続くパケットがない場合は、送出番号が進まないため、再送から 200 ミリ秒を過ぎた後の NACK で再送します。判定の条件は [NACK 重複抑制](protocol.md#nack-重複抑制) を参照してください。
 
 ## 送信の速さの制限による待ち
 

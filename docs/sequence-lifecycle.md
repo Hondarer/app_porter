@@ -12,9 +12,10 @@ sequenceDiagram
     participant APP as アプリ
     participant OPEN as potr_service_open
 
-    APP->>+OPEN: potr_service_open(&global, &service,<br>POTR_ROLE_SENDER, 0, NULL, 0, NULL, &handle, NULL)
+    APP->>+OPEN: potr_service_open(&global, &service,<br>POTR_ROLE_SENDER, 0, NULL, 0, NULL, 0, NULL, &handle, NULL)
 
     OPEN->>OPEN: 構成構造体の検証
+    OPEN->>OPEN: 最初の閉塞の一覧 (blocks) の検証と記録
     OPEN->>OPEN: セッション識別子生成<br>(session_id + 現在時刻)
     OPEN->>OPEN: UDP ソケット作成・bind<br>(src_addr, src_port)
     OPEN->>OPEN: 送信キュー初期化
@@ -46,9 +47,10 @@ sequenceDiagram
     participant APP as アプリ
     participant OPEN as potr_service_open
 
-    APP->>+OPEN: potr_service_open(&global, &service,<br>POTR_ROLE_RECEIVER, 0, NULL, 0, callback, &handle, NULL)
+    APP->>+OPEN: potr_service_open(&global, &service,<br>POTR_ROLE_RECEIVER, 0, NULL, 0, NULL, 0, callback, &handle, NULL)
 
     OPEN->>OPEN: 構成構造体の検証
+    OPEN->>OPEN: 最初の閉塞の一覧 (blocks) の検証と記録
     OPEN->>OPEN: UDP ソケット作成・bind<br>(dst_addr, dst_port)
     OPEN->>OPEN: マルチキャスト時:<br>グループ参加
     OPEN->>OPEN: 受信ウィンドウ初期化
@@ -176,6 +178,7 @@ stateDiagram-v2
     疎通中 --> 未接続 : FIN 受信<br>→ POTR_EVENT_DISCONNECTED 発火
     疎通中 --> 未接続 : REJECT 受信 (通常モード)<br>→ POTR_EVENT_DISCONNECTED 発火
     疎通中 --> 未接続 : より新しいセッションを受信<br>(相手の再起動)<br>→ POTR_EVENT_DISCONNECTED 発火
+    疎通中 --> 未接続 : potr_service_block() による閉塞<br>→ POTR_EVENT_DISCONNECTED 発火<br>(解除するまで受信を破棄)
     疎通中 --> 疎通中 : 届かない通番を飛ばす (RAW モード)<br>→ POTR_EVENT_DISCONNECTED と<br>POTR_EVENT_CONNECTED を続けて発火
 
     未接続 --> [*] : potr_service_close()<br>(DISCONNECTED 発火なし)

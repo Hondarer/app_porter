@@ -63,6 +63,27 @@ static int elapsed_status(cplat_monotonic_time now, cplat_monotonic_time since, 
 static int is_receive_expired(const potr_internal_optional_monotonic_time *last_recv_at, cplat_monotonic_time now,
                               cplat_timespan timeout);
 
+/** 監視の期限を過ぎ、その時点で届いていたデータグラムも読み終えたかの判定の結果です。 */
+typedef struct health_expiry
+{
+    uint32_t paths; /**< 期限切れとする経路の印。 */
+    int is_all;     /**< 相手全体を期限切れとするか。 */
+} health_expiry;
+
+/**
+ *  @brief          経路ごとと相手全体について、監視の期限を過ぎ、届いていたデータグラムも読み終えたかを判定します。
+ *  @param[in,out]  ctx               コンテキスト。読み終えるのを待つ経路がある場合に、is_awaiting_health_backlog を 1 にします。
+ *  @param[in,out]  backlog           読み終えるのを待つ状態。
+ *  @param[in]      last_recv_at      相手全体の、最後の有効な受信の時刻。
+ *  @param[in]      path_last_recv_at 経路ごとの、最後の有効な受信の時刻。
+ *  @param[in]      now               現在の単調増加時刻。
+ *  @return         判定の結果。
+ */
+static health_expiry check_expiry(potr_context *ctx, potr_internal_health_backlog *backlog,
+                                  const potr_internal_optional_monotonic_time *last_recv_at,
+                                  const potr_internal_optional_monotonic_time *path_last_recv_at,
+                                  cplat_monotonic_time now);
+
 /* Doxygen コメントは、宣言に記載 */
 
 /**
@@ -84,6 +105,8 @@ void thread_recv_health_check_peers(potr_context *ctx)
     int k;
     int should_wake_health = 0;
 
+    ctx->is_awaiting_health_backlog = 0;
+
     if (ctx->health_timeout.control != POTR_TIME_CONTROL_VALUE || cplat_timespan_is_zero(ctx->health_timeout.value))
     {
         return;
@@ -97,13 +120,17 @@ void thread_recv_health_check_peers(potr_context *ctx)
         int path_state_changed = 0;
         int is_group = is_group_type(ctx->service.type);
         int was_alive;
+        health_expiry expiry;
 
         if (!ctx->peers[i].active)
         {
             continue;
         }
 
-        if (is_group && is_receive_expired(&ctx->peers[i].last_recv_at, now, ctx->health_timeout.value))
+        expiry = check_expiry(ctx, &ctx->peers[i].health_backlog, &ctx->peers[i].last_recv_at,
+                              ctx->peers[i].path_last_recv_at, now);
+
+        if (is_group && expiry.is_all != 0)
         {
             /* 経路の期限切れを反映すると未接続になり、後から渡す DATA が捨てられるため、先に渡し終える。 */
             potr_internal_recv_release_held(ctx, &ctx->peers[i]);
@@ -122,8 +149,6 @@ void thread_recv_health_check_peers(potr_context *ctx)
         /* パス単位のタイムアウトを判定し、不通パスを処理する。接続中でない相手には、不通を判定する経路がない。 */
         for (k = 0; was_alive != 0 && k < (int)POTR_MAX_PATH; k++)
         {
-            cplat_timespan path_elapsed = {0};
-
             if (endpoint_is_unset(&ctx->peers[i].dest_addr[k]))
             {
                 continue; /* 未使用 */
@@ -134,11 +159,12 @@ void thread_recv_health_check_peers(potr_context *ctx)
                 continue; /* 初回受信前 */
             }
 
-            if (elapsed_status(now, ctx->peers[i].path_last_recv_at[k].value, ctx->health_timeout.value,
-                               &path_elapsed) <= 0)
+            if ((expiry.paths & (1U << (unsigned)k)) == 0U)
             {
                 continue;
             }
+
+            ctx->peers[i].health_backlog.is_expired[k] = 0U;
 
             int state_changed =
                 thread_recv_set_path_ping_state(&ctx->peers[i].path_ping_state[k], POTR_PING_STATE_ABNORMAL);
@@ -164,16 +190,17 @@ void thread_recv_health_check_peers(potr_context *ctx)
             thread_recv_sync_path_state(&peer_slot);
         }
 
-        /* ピア単位のタイムアウトを判定し、全パス消滅または最終受信経過により切断する。 */
-        if (!potr_internal_optional_monotonic_time_is_set(&ctx->peers[i].last_recv_at))
+        /*
+         * ピア単位のタイムアウトを判定し、最終受信経過により切断する。
+         * 待たせていたデータを渡した時に、保留中の FIN で切断を終えた相手は、最終受信時刻が未設定に戻っている。
+         */
+        if (expiry.is_all == 0 || !potr_internal_optional_monotonic_time_is_set(&ctx->peers[i].last_recv_at) ||
+            elapsed_status(now, ctx->peers[i].last_recv_at.value, ctx->health_timeout.value, &elapsed) <= 0)
         {
             continue;
         }
 
-        if (elapsed_status(now, ctx->peers[i].last_recv_at.value, ctx->health_timeout.value, &elapsed) <= 0)
-        {
-            continue;
-        }
+        memset(&ctx->peers[i].health_backlog, 0, sizeof(ctx->peers[i].health_backlog));
 
         potr_peer_id dead_id = ctx->peers[i].peer_id;
 
@@ -423,6 +450,9 @@ void thread_recv_health_check_service(thread_recv_slot *slot)
     int alive_before;
     int should_wake_health = 0;
     int path_state_changed = 0;
+    health_expiry expiry;
+
+    ctx->is_awaiting_health_backlog = 0;
 
     if (ctx->health_timeout.control != POTR_TIME_CONTROL_VALUE || cplat_timespan_is_zero(ctx->health_timeout.value))
     {
@@ -436,7 +466,9 @@ void thread_recv_health_check_service(thread_recv_slot *slot)
         return;
     }
 
-    if (is_receive_expired(&ctx->last_recv_at, now, ctx->health_timeout.value))
+    expiry = check_expiry(ctx, &ctx->health_backlog, &ctx->last_recv_at, ctx->path_last_recv_at, now);
+
+    if (expiry.is_all != 0)
     {
         /* 経路の期限切れを反映すると未接続になり、後から渡す DATA が捨てられるため、先に渡し終える。 */
         thread_recv_window_release_held(slot);
@@ -447,17 +479,13 @@ void thread_recv_health_check_service(thread_recv_slot *slot)
     /* パスごとのタイムアウトを判定し、peer_port をクリアする。 */
     for (i = 0; i < ctx->n_path; i++)
     {
-        cplat_timespan elapsed = {0};
-
-        if (!potr_internal_optional_monotonic_time_is_set(&ctx->path_last_recv_at[i]))
+        if (!potr_internal_optional_monotonic_time_is_set(&ctx->path_last_recv_at[i]) ||
+            (expiry.paths & (1U << (unsigned)i)) == 0U)
         {
             continue;
         }
 
-        if (elapsed_status(now, ctx->path_last_recv_at[i].value, ctx->health_timeout.value, &elapsed) <= 0)
-        {
-            continue;
-        }
+        ctx->health_backlog.is_expired[i] = 0U;
 
         int state_changed = thread_recv_set_path_ping_state(&ctx->path_ping_state[i], POTR_PING_STATE_ABNORMAL);
         should_wake_health |= state_changed;
@@ -488,7 +516,7 @@ void thread_recv_health_check_service(thread_recv_slot *slot)
             return;
         }
 
-        if (status > 0)
+        if (status > 0 && expiry.is_all != 0)
         {
             POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
                        "recv[service_id=%" PRId64 "]: DISCONNECTED (timeout %" PRId64 ".%09" PRId64 "s)",
@@ -505,6 +533,7 @@ void thread_recv_health_check_service(thread_recv_slot *slot)
             ctx->peer_session_known = 0;
             potr_internal_recv_gap_clear(&ctx->recv_gap);
             potr_internal_optional_monotonic_time_clear(&ctx->last_recv_at);
+            memset(&ctx->health_backlog, 0, sizeof(ctx->health_backlog));
 
             /* 次の接続到来まで受信状態を不定に戻す。 */
             should_wake_health |=
@@ -548,4 +577,64 @@ static int is_receive_expired(const potr_internal_optional_monotonic_time *last_
 
     return potr_internal_optional_monotonic_time_is_set(last_recv_at) &&
            elapsed_status(now, last_recv_at->value, timeout, &elapsed) > 0;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+/**
+ *  @details
+ *  受信スレッドの処理が遅れると、相手の PING がソケットに届いているのに、まだ読んでいないことがあります。\n
+ *  期限を過ぎた時点で届いていた分だけを読み終えるまで待つため、データが届き続けても、判定は先送りされ続けません。\n
+ *  受信したことのない経路は、相手全体の期限を過ぎた時点から、届いている分を読み終えるのを待ちます。
+ */
+static health_expiry check_expiry(potr_context *ctx, potr_internal_health_backlog *backlog,
+                                  const potr_internal_optional_monotonic_time *last_recv_at,
+                                  const potr_internal_optional_monotonic_time *path_last_recv_at,
+                                  cplat_monotonic_time now)
+{
+    health_expiry expiry = {0U, 0};
+    const int is_all_expired = is_receive_expired(last_recv_at, now, ctx->health_timeout.value);
+    int is_all_read = 1;
+    int i;
+
+    for (i = 0; i < ctx->n_path; i++)
+    {
+        int is_expired = is_all_expired;
+
+        if (potr_internal_optional_monotonic_time_is_set(&path_last_recv_at[i]))
+        {
+            is_expired = is_receive_expired(&path_last_recv_at[i], now, ctx->health_timeout.value);
+        }
+
+        if (is_expired == 0)
+        {
+            backlog->is_expired[i] = 0U;
+            is_all_read = 0;
+            continue;
+        }
+
+        if (backlog->is_expired[i] == 0U)
+        {
+            backlog->end[i] = potr_internal_recv_backlog_mark(ctx, i);
+            backlog->is_expired[i] = 1U;
+        }
+
+        if (ctx->recv_backlog_read[i] < backlog->end[i])
+        {
+            ctx->is_awaiting_health_backlog = 1;
+            is_all_read = 0;
+            continue;
+        }
+
+        expiry.paths |= 1U << (unsigned)i;
+    }
+
+    if (is_all_expired != 0)
+    {
+        /* 相手全体の期限を過ぎた場合は、すべての経路を読み終えてから、経路と相手全体をまとめて期限切れとする。 */
+        expiry.is_all = is_all_read;
+        expiry.paths = (is_all_read != 0) ? expiry.paths : 0U;
+    }
+
+    return expiry;
 }

@@ -48,7 +48,110 @@ Mock_porter::Mock_porter()
 
     ON_CALL(*this, potr_internal_certificate_tick(_, _)).WillByDefault(Return());
 
-    ON_CALL(*this, potr_internal_certificate_key(_, _, _, _, _)).WillByDefault(Return(POTR_ERR_DISCONNECTED));
+    ON_CALL(*this, potr_internal_certificate_key(_, _, _, _, _, _)).WillByDefault(Return(POTR_ERR_DISCONNECTED));
+
+    ON_CALL(*this, potr_internal_certificate_note_group_key(_, _, _)).WillByDefault(Return());
+
+    ON_CALL(*this, potr_internal_certificate_take_group_key_stop(_)).WillByDefault(Return(0));
+
+    ON_CALL(*this, potr_internal_group_key_renewal_start(_)).WillByDefault(Return(POTR_OK));
+
+    ON_CALL(*this, potr_internal_group_key_renewal_stop(_)).WillByDefault(Return());
+
+    ON_CALL(*this, potr_internal_group_key_renewal_request(_)).WillByDefault(Return());
+
+    ON_CALL(*this, potr_internal_auth_revocations_load(_, _)).WillByDefault(Return(POTR_OK));
+
+    ON_CALL(*this, potr_internal_auth_revocations_dispose(_)).WillByDefault(Return());
+
+    ON_CALL(*this, potr_internal_auth_credentials_apply_revocations(_, _)).WillByDefault(Return());
+
+    ON_CALL(*this, potr_internal_auth_credentials_get_revocation_state(_))
+        .WillByDefault(Return(POTR_INTERNAL_AUTH_REVOCATION_STATE_NO_LIMIT));
+
+    ON_CALL(*this, potr_internal_auth_session_reverify(_)).WillByDefault(Return(POTR_OK));
+
+    ON_CALL(*this, potr_internal_block_init(_)).WillByDefault(Return(POTR_OK));
+
+    ON_CALL(*this, potr_internal_block_dispose(_)).WillByDefault(Return());
+
+    ON_CALL(*this, potr_internal_block_resolve(_, _, _, _)).WillByDefault(Return(POTR_OK));
+
+    ON_CALL(*this, potr_internal_block_add(_, _)).WillByDefault(Return(POTR_OK));
+
+    ON_CALL(*this, potr_internal_block_remove(_, _)).WillByDefault(Return(POTR_OK));
+
+    ON_CALL(*this, potr_internal_block_list(_, _, _)).WillByDefault(Return(0U));
+
+    ON_CALL(*this, potr_internal_block_service_paths(_)).WillByDefault(Return(0U));
+
+    ON_CALL(*this, potr_internal_block_is_service_blocked(_)).WillByDefault(Return(0));
+
+    ON_CALL(*this, potr_internal_block_add_pending(_, _)).WillByDefault(Return());
+
+    ON_CALL(*this, potr_internal_block_take_pending(_, _)).WillByDefault(Return(0U));
+
+    ON_CALL(*this, potr_internal_block_peer_paths(_, _)).WillByDefault(Return(0U));
+
+    ON_CALL(*this, potr_internal_block_is_peer_blocked(_, _)).WillByDefault(Return(0));
+
+    ON_CALL(*this, potr_internal_block_station_paths(_, _, _)).WillByDefault(Return(0U));
+
+    ON_CALL(*this, potr_internal_block_rejects_packet(_, _, _, _, _)).WillByDefault(Return(0));
+
+    ON_CALL(*this, potr_internal_block_learn(_, _, _, _, _, _, _)).WillByDefault(Return());
+
+    ON_CALL(*this, potr_internal_block_is_destination_blocked(_, _, _)).WillByDefault(Return(0));
+
+    ON_CALL(*this, potr_internal_block_apply_initial(_, _, _)).WillByDefault(Return(POTR_OK));
+
+    ON_CALL(*this, potr_internal_block_apply_add(_, _)).WillByDefault(Return(POTR_OK));
+
+    ON_CALL(*this, potr_internal_block_apply_remove(_, _)).WillByDefault(Return(POTR_OK));
+
+    ON_CALL(*this, potr_internal_block_apply_peer(_, _, _)).WillByDefault(Return(0));
+
+    ON_CALL(*this, thread_recv_block_apply(_)).WillByDefault(Return());
+
+    ON_CALL(*this, potr_internal_group_key_renewal_dispose(_)).WillByDefault(Return());
+
+    ON_CALL(*this, potr_internal_group_key_renewal_wake(_)).WillByDefault(Return());
+
+    ON_CALL(*this, potr_internal_group_key_renewal_add_receiver_locked(_, _, _)).WillByDefault(Return());
+
+    ON_CALL(*this, potr_internal_group_key_renewal_acknowledge_locked(_, _, _, _)).WillByDefault(Return());
+
+    ON_CALL(*this, potr_internal_group_key_renewal_restart_receiver_locked(_, _)).WillByDefault(Return());
+
+    ON_CALL(*this, potr_internal_group_key_renewal_resend_interval(_)).WillByDefault(Return(cplat_timespan_zero()));
+
+    ON_CALL(*this, potr_internal_group_send_block_fin(_, _, _)).WillByDefault(Return());
+
+    ON_CALL(*this, potr_internal_group_release_blocked_peer(_, _, _)).WillByDefault(Return());
+
+    ON_CALL(*this, potr_internal_group_find_blocked_release(_, _)).WillByDefault(Return(nullptr));
+
+    ON_CALL(*this, potr_internal_send_queue_discard(_, _)).WillByDefault(Return());
+
+    ON_CALL(*this, potr_internal_send_queue_discard_peer(_, _, _)).WillByDefault(Return());
+
+    ON_CALL(*this, potr_internal_send_queue_is_current(_, _)).WillByDefault(Return(1));
+
+    ON_CALL(*this, potr_internal_send_queue_drop_epoch(_)).WillByDefault(Return(0U));
+
+    ON_CALL(*this, potr_internal_udp_sendto_block_fin(_, _, _, _, _)).WillByDefault(Return(POTR_OK));
+
+    ON_CALL(*this, potr_internal_tcp_send_block_fin_locked(_, _, _, _)).WillByDefault(Return(POTR_OK));
+
+    ON_CALL(*this, potr_internal_window_send_discard(_)).WillByDefault(Return());
+
+    ON_CALL(*this, potr_internal_certificate_group_connect(_, _, _)).WillByDefault(Return());
+
+    ON_CALL(*this, potr_internal_certificate_group_forget(_, _)).WillByDefault(Return());
+
+    ON_CALL(*this, potr_internal_certificate_send_group_key_locked(_, _, _)).WillByDefault(Return());
+
+    ON_CALL(*this, potr_internal_peer_send_ping(_, _)).WillByDefault(Return());
 
     ON_CALL(*this, potr_internal_certificate_connect(_, _, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
 
@@ -98,7 +201,7 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, api_context_dispose_resources(_)).WillByDefault(Return());
     ON_CALL(*this, api_context_dispose_tcp_sync(_)).WillByDefault(Return());
     ON_CALL(*this, api_open_paths_by_type(_, _)).WillByDefault(Return(0));
-    ON_CALL(*this, api_service_open_validated(_, _, _, _, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
+    ON_CALL(*this, api_service_open_validated(_, _, _, _, _, _, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
     ON_CALL(*this, api_setup_dest_addr(_, _)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_callback_emit(_, _, _, _, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_callback_mutex_dispose(_)).WillByDefault(Return());
@@ -290,6 +393,7 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, thread_recv_sync_path_state(_)).WillByDefault(Return());
     ON_CALL(*this, thread_recv_wake_udp_interrupt_ping(_, _)).WillByDefault(Return());
     ON_CALL(*this, thread_recv_window_check_reorder_timeout(_)).WillByDefault(Return());
+    ON_CALL(*this, thread_recv_window_check_resend_timeout(_)).WillByDefault(Return(0));
     ON_CALL(*this, thread_recv_window_release_held(_)).WillByDefault(Return());
     ON_CALL(*this, thread_recv_window_on_nack(_, _)).WillByDefault(Return());
 
@@ -308,12 +412,21 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, potr_internal_auth_session_failure_reason(_)).WillByDefault(Return(""));
 
     // 公開関数は既定で実関数へ委譲する。
-    ON_CALL(*this, potr_service_open_from_config(_, _, _, _, _, _, _, _))
+    ON_CALL(*this, potr_service_open_from_config(_, _, _, _, _, _, _, _, _, _))
         .WillByDefault(Invoke(delegate_real_potr_service_open_from_config));
     ON_CALL(*this, potr_service_get_type(_, _, _))
         .WillByDefault(Invoke(delegate_real_potr_service_get_type));
     ON_CALL(*this, potr_service_send(_, _, _, _, _, _)).WillByDefault(Invoke(delegate_real_potr_service_send));
     ON_CALL(*this, potr_service_close(_)).WillByDefault(Invoke(delegate_real_potr_service_close));
+    ON_CALL(*this, potr_member_id_resolve_from_config(_, _, _))
+        .WillByDefault(Invoke(delegate_real_potr_member_id_resolve_from_config));
+    ON_CALL(*this, potr_peer_find_by_member(_, _, _)).WillByDefault(Invoke(delegate_real_potr_peer_find_by_member));
+    ON_CALL(*this, potr_peer_get_info(_, _, _)).WillByDefault(Invoke(delegate_real_potr_peer_get_info));
+    ON_CALL(*this, potr_peer_connect(_, _)).WillByDefault(Invoke(delegate_real_potr_peer_connect));
+    ON_CALL(*this, potr_service_block(_, _, _)).WillByDefault(Invoke(delegate_real_potr_service_block));
+    ON_CALL(*this, potr_service_unblock(_, _, _)).WillByDefault(Invoke(delegate_real_potr_service_unblock));
+    ON_CALL(*this, potr_service_get_blocks(_, _, _, _)).WillByDefault(Invoke(delegate_real_potr_service_get_blocks));
+    ON_CALL(*this, potr_service_renew_group_key(_)).WillByDefault(Invoke(delegate_real_potr_service_renew_group_key));
 
     // GROUP (Phase 3)
     ON_CALL(*this, potr_internal_certificate_key_for_peer(_, _, _, _)).WillByDefault(Return(POTR_ERR_DISCONNECTED));

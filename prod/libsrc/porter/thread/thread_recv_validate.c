@@ -18,12 +18,14 @@
 #include <porter/porter_const.h>
 #include <porter/protocol/packet.h>
 #include <porter/protocol/packet_seal.h>
+#include <porter/protocol/receiver_report.h>
 #include <porter/infra/potr_trace.h>
 #include <cplat/net/byteorder.h>
 
 #include "thread_recv_validate.h"
 
 static int is_cert_group_key_packet(const potr_context *ctx, const potr_packet *pkt);
+static void release_receiver_locked(potr_context *ctx, potr_internal_receiver *receiver);
 static potr_internal_u128 expected_counter_for_packet(potr_context *ctx, const potr_packet *pkt);
 static potr_internal_certificate_state *find_cert_state_locked(potr_context *ctx, const potr_packet *pkt,
                                                                  potr_internal_receiver **receiver_out);
@@ -45,7 +47,7 @@ int thread_recv_authenticate_packet(potr_context *ctx, potr_packet *pkt, const u
     int uses_psk_secret = 0;
     int ret;
 
-    if (pkt->flags & (POTR_FLAG_HANDSHAKE | POTR_FLAG_KEY))
+    if (pkt->flags & (POTR_FLAG_HANDSHAKE | POTR_FLAG_KEY | POTR_FLAG_KEY_ACK))
     {
         return POTR_ERR_PROTOCOL;
     }
@@ -64,14 +66,8 @@ int thread_recv_authenticate_packet(potr_context *ctx, potr_packet *pkt, const u
         uses_group_secret = is_cert_group_key_packet(ctx, pkt);
         uses_cert_peer_secret = !uses_group_secret;
 
-        if (uses_group_secret)
-        {
-            if (potr_internal_auth_failure_is_stopped(&ctx->auth_failures) != 0)
-            {
-                return POTR_ERR_PROTOCOL;
-            }
-        }
-        else if (ctx->certificate_mutex != NULL && ctx->callback_mutex != NULL)
+        /* グループ鍵での受信を止めているかは、鍵ごとに数えているため、鍵を選ぶ処理が判定する。 */
+        if (uses_cert_peer_secret && ctx->certificate_mutex != NULL && ctx->callback_mutex != NULL)
         {
             potr_internal_certificate_state *state;
             int stopped = 0;
@@ -93,7 +89,7 @@ int thread_recv_authenticate_packet(potr_context *ctx, potr_packet *pkt, const u
             }
         }
 
-        ret = potr_internal_certificate_key(ctx, NULL, pkt, 0, base_secret);
+        ret = potr_internal_certificate_key(ctx, NULL, pkt, 0, base_secret, NULL);
         if (ret != POTR_OK)
         {
             cplat_secure_zero(base_secret, sizeof(base_secret));
@@ -167,7 +163,7 @@ int thread_recv_authenticate_packet(potr_context *ctx, potr_packet *pkt, const u
         key = derived_key;
     }
 
-    if (!(pkt->flags & (POTR_FLAG_DATA | POTR_FLAG_PING | POTR_FLAG_REPORT | POTR_FLAG_FLOW_CONTROL)))
+    if (!(pkt->flags & (POTR_FLAG_DATA | POTR_FLAG_NACK | POTR_FLAG_PING | POTR_FLAG_REPORT | POTR_FLAG_FLOW_CONTROL)))
     {
         plaintext = dummy;
         capacity = sizeof(dummy);
@@ -184,12 +180,13 @@ int thread_recv_authenticate_packet(potr_context *ctx, potr_packet *pkt, const u
         }
         else if (uses_group_secret)
         {
-            (void)potr_internal_auth_failure_record(&ctx->auth_failures, "group", ctx->service.service_id);
+            potr_internal_certificate_note_group_key(ctx, pkt->key_number, 0);
         }
         else if (uses_cert_peer_secret && ctx->certificate_mutex != NULL && ctx->callback_mutex != NULL)
         {
             potr_internal_receiver *receiver = NULL;
             potr_internal_certificate_state *state;
+            int has_released = 0;
 
             cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
             cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
@@ -201,13 +198,18 @@ int thread_recv_authenticate_packet(potr_context *ctx, potr_packet *pkt, const u
 
                 if (action == POTR_INTERNAL_AUTH_FAIL_STOPPED && receiver != NULL)
                 {
-                    /* 片方向 UDP 送信側の受信者管理表は切断通知を持たないため、この場で鍵状態を破棄する。 */
-                    potr_internal_certificate_state_dispose(state);
+                    release_receiver_locked(ctx, receiver);
+                    has_released = 1;
                 }
             }
 
             cplat_local_lock_unlock(ctx->callback_mutex);
             cplat_local_lock_unlock(ctx->certificate_mutex);
+
+            if (has_released != 0)
+            {
+                potr_internal_send_queue_wake_flow(&ctx->send_queue);
+            }
         }
     }
 
@@ -367,6 +369,25 @@ static int is_cert_group_key_packet(const potr_context *ctx, const potr_packet *
     return type_uses_shared_destination(raw_base_type(ctx->service.type)) && ctx->role == POTR_ROLE_RECEIVER &&
            (pkt->flags &
             (POTR_FLAG_DATA | POTR_FLAG_PING | POTR_FLAG_REJECT | POTR_FLAG_FIN | POTR_FLAG_FLOW_CONTROL)) != 0U;
+}
+
+/*
+ * 受信者の認証の状態を消す。片方向 UDP の送信者の受信者管理表は切断の通知を持たないため、この場で消す。
+ * 以後の受信報告を開封できず、送出上限が進まなくなるため、送信を待たせる相手からも外す。
+ * 呼び出し元は、ロックを解放した後に、待っている送信スレッドを起こす。
+ */
+static void release_receiver_locked(potr_context *ctx, potr_internal_receiver *receiver)
+{
+    cplat_monotonic_time now;
+
+    if (cplat_monotonic_time_now(&now) != CPLAT_OK)
+    {
+        /* 外すことを優先し、この受信者について記録した最後の時刻で代える。 */
+        now = receiver->last_report_at;
+    }
+
+    potr_internal_certificate_state_dispose(&receiver->certificate);
+    potr_internal_receiver_retire_locked(ctx, receiver, now);
 }
 
 static potr_internal_u128 expected_counter_for_packet(potr_context *ctx, const potr_packet *pkt)

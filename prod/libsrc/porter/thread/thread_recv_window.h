@@ -62,8 +62,9 @@ int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt,
  *  @brief          受信した NACK に応えて、送信スレッドへ再送を渡すか、REJECT を返します。
  *  @param[in,out]  slot            構成済みの受信状態ビュー。NULL は許可しません。
  *  @param[in]      pkt             受信した NACK。NULL は許可しません。
- *  @note           NACK 以外では何もしません。渡した再送をまだ送っていない通番と、再送または REJECT から
- *                  短時間の同一通番は、重複として破棄します。
+ *  @note           NACK 以外と、ペイロードの形式が正しくない NACK では何もしません。渡した再送をまだ送っていない通番と、
+ *                  再送または REJECT から短時間の同一通番は、重複として破棄します。ただし、NACK が示す最大の送出番号から
+ *                  再送または REJECT が失われたと分かる場合は、時間を待たずに応じます。
  *                  再送は送信スレッドが行うため、本関数は送出を待ちません。
  *                  send_window_mutex を取得します。所有権は移動しません。
  *                  N:1 では peers_mutex 保護下で呼び出してください。
@@ -76,7 +77,9 @@ void thread_recv_window_on_nack(thread_recv_slot *slot, const potr_packet *pkt);
  *  @param[in]      pkt             受信した PING。NULL は許可しません。
  *  @param[in]      path_idx        受信した経路番号。RAW で、欠番の後に接続を通知する経路に使います。
  *  @note           ヘルス チェック状態の更新や経路イベント発行は、呼び出し側が本関数より先に行います。
- *                  N:1 は先頭欠番だけを NACK します。所有権は移動しません。
+ *                  NACK は、PING の通番が受信ウィンドウより先の場合も、受信ウィンドウに入る欠番のすべてについて送ります。
+ *                  通番が next_seq 以前の PING では、待機中の欠番の状態と期限を変えません。
+ *                  N:1 では peers_mutex 保護下で呼び出してください。所有権は移動しません。
  *                  GROUP では、欠番を飛ばして pending FIN の目標通番に到達すると FIN を発火するため、
  *                  関数からの復帰後は slot の peer 固有メンバーを参照できません。
  */
@@ -94,6 +97,22 @@ void thread_recv_window_scan_ping_gap(thread_recv_slot *slot, const potr_packet 
  *                  所有権は移動しません。
  */
 void thread_recv_window_check_reorder_timeout(thread_recv_slot *slot);
+
+/**
+ *  @brief          再送を求めた先頭の欠番について、再送の求め直しと、待つ期限の経過を処理します。
+ *  @param[in,out]  slot            構成済みの受信状態ビュー。NULL は許可しません。
+ *  @return         双方向 UDP の経路受信状態が変化した場合は 1、それ以外は 0 を返します。
+ *  @note           再送を待っていない場合は何もしません。
+ *                  期限は、先頭の欠番の再送を最初に求めた時点から potr_internal_response_timeout() の時間です。
+ *                  期限の前は、potr_internal_response_retry_interval() ごとに再送を求め直します。
+ *                  期限を過ぎると、その時点でソケットに届いていたデータグラムを読み終えるまで待ってから、
+ *                  REJECT を受けた場合と同じく、保留中の FIN を発火するか、全経路を切断して受信の状態を破棄します。
+ *                  証明書方式で鍵の確立を始める側は、切断した場合に、相手との鍵の確立の状態も消します。
+ *                  N:1 では peers_mutex 保護下で呼び出してください。pending FIN の発火で peer を解放するため、
+ *                  関数からの復帰後は slot の peer 固有メンバーを参照できません。
+ *                  所有権は移動しません。
+ */
+int thread_recv_window_check_resend_timeout(thread_recv_slot *slot);
 
 /**
  *  @brief          RAW で、保留した FIN の目標までに届いていないデータを、欠番と同じ時間だけ待ち始めます。

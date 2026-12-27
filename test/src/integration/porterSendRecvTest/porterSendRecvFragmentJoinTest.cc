@@ -177,8 +177,8 @@ TEST_P(porterSendRecvFragmentJoinTest, notifies_only_messages_received_from_thei
     }
     // [状態] - param の種別の受信側を開く。
     // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, record_event,
-                                         &receiver, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
+                                         record_event, &receiver, nullptr));
     // [状態] - 相手を演じる送信側を用意する。
     // [状態確認] - sender.open() の戻り値が true であること。
     ASSERT_TRUE(sender.open(is_tcp, ports[1], ports[0]));

@@ -28,14 +28,20 @@
 #include <porter/infra/potr_send_limiter.h>
 #include <porter/infra/potr_send_queue.h>
 #include <porter/infra/potr_socket_io.h>
+#include <porter/infra/potr_udp_send_refusal.h>
+#include <porter/potr_block.h>
 #include <porter/protocol/packet.h>
 
 static_assert(POTR_UDP_SEND_TIMEOUT_MS > 0U, "porter: UDP send timeout must be positive");
 static_assert(POTR_TCP_SEND_WAIT_SLICE_MS > 0U, "porter: TCP send wait slice must be positive");
 
 static int tcp_close_deadline_remaining(const cplat_monotonic_time *deadline, cplat_timespan *remaining_out);
+static int udp_sendto(potr_context *ctx, int path_idx, const void *buf, size_t size,
+                      const cplat_ipv4_endpoint *endpoint, int is_block_fin, cplat_error *detail_out);
+static int has_blocked_destination(potr_context *ctx, int path_idx, const cplat_socket_datagram *datagrams,
+                                   size_t count);
 static int udp_sendto_locked(potr_context *ctx, cplat_socket_watch *watch, const void *buf, size_t size,
-                             const cplat_ipv4_endpoint *endpoint, cplat_error *detail_out);
+                             const cplat_ipv4_endpoint *endpoint, cplat_error *detail);
 static int udp_wait_send_ready(potr_context *ctx, cplat_socket_watch *watch, int *has_deadline,
                                cplat_monotonic_time *deadline, cplat_error *detail);
 
@@ -235,45 +241,15 @@ void potr_internal_tcp_conn_release(potr_context *ctx, int path_idx, uint64_t ge
 int potr_internal_udp_sendto(potr_context *ctx, int path_idx, const void *buf, size_t size,
                              const cplat_ipv4_endpoint *endpoint, cplat_error *detail_out)
 {
-    cplat_socket_watch *watch;
-    int result;
+    return udp_sendto(ctx, path_idx, buf, size, endpoint, 0, detail_out);
+}
 
-    if (detail_out != NULL)
-    {
-        cplat_error_clear(detail_out);
-    }
+/* Doxygen コメントは、宣言に記載 */
 
-    if (ctx == NULL || buf == NULL || endpoint == NULL || path_idx < 0 || path_idx >= (int)POTR_MAX_PATH)
-    {
-        return POTR_ERR_INVALID_ARGUMENT;
-    }
-
-    if (ctx->udp_send_mutex[path_idx] != NULL)
-    {
-        cplat_local_lock_lock(ctx->udp_send_mutex[path_idx], cplat_timespan_infinity());
-    }
-
-    watch = ctx->udp_watch[path_idx];
-    if (watch == NULL || ctx->sock[path_idx] == CPLAT_INVALID_SOCKET)
-    {
-        result = POTR_ERR_IO;
-    }
-    else
-    {
-        result = udp_sendto_locked(ctx, watch, buf, size, endpoint, detail_out);
-    }
-
-    if (ctx->udp_send_mutex[path_idx] != NULL)
-    {
-        cplat_local_lock_unlock(ctx->udp_send_mutex[path_idx]);
-    }
-
-    if (result == POTR_OK)
-    {
-        potr_internal_count_sent_size(ctx, size);
-    }
-
-    return result;
+int potr_internal_udp_sendto_block_fin(potr_context *ctx, int path_idx, const void *buf, size_t size,
+                                       const cplat_ipv4_endpoint *endpoint)
+{
+    return udp_sendto(ctx, path_idx, buf, size, endpoint, 1, NULL);
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -317,6 +293,23 @@ int potr_internal_udp_sendto_multi(potr_context *ctx, int path_idx, const cplat_
 
         next = count;
     }
+    else if (has_blocked_destination(ctx, path_idx, datagrams, count))
+    {
+        for (; next < count; next++)
+        {
+            cplat_error detail;
+
+            if (potr_internal_block_is_destination_blocked(ctx, path_idx, datagrams[next].endpoint))
+            {
+                results_out[next] = POTR_ERR_BLOCKED;
+                continue;
+            }
+
+            results_out[next] = udp_sendto_locked(ctx, watch, datagrams[next].buf, datagrams[next].size,
+                                                  datagrams[next].endpoint, &detail);
+            potr_internal_udp_send_refusal_note(ctx, path_idx, datagrams[next].endpoint, results_out[next], &detail);
+        }
+    }
 
     /* 一括の送信は、送信可能を待って送り直す間も、まだ送っていない先頭から送る。 */
     while (next < count)
@@ -337,6 +330,7 @@ int potr_internal_udp_sendto_multi(potr_context *ctx, int path_idx, const cplat_
             for (i = 0U; i < sent; i++)
             {
                 results_out[next + i] = POTR_OK;
+                potr_internal_udp_send_refusal_note(ctx, path_idx, datagrams[next + i].endpoint, POTR_OK, &detail);
             }
 
             next += sent;
@@ -357,12 +351,14 @@ int potr_internal_udp_sendto_multi(potr_context *ctx, int path_idx, const cplat_
             for (; next < count; next++)
             {
                 results_out[next] = wait_result;
+                potr_internal_udp_send_refusal_note(ctx, path_idx, datagrams[next].endpoint, wait_result, &detail);
             }
 
             break;
         }
 
         results_out[next] = potr_internal_result_from_socket_result(send_rc, &detail);
+        potr_internal_udp_send_refusal_note(ctx, path_idx, datagrams[next].endpoint, results_out[next], &detail);
         next++;
         break;
     }
@@ -373,8 +369,11 @@ int potr_internal_udp_sendto_multi(potr_context *ctx, int path_idx, const cplat_
      */
     for (; next < count; next++)
     {
+        cplat_error detail;
+
         results_out[next] =
-            udp_sendto_locked(ctx, watch, datagrams[next].buf, datagrams[next].size, datagrams[next].endpoint, NULL);
+            udp_sendto_locked(ctx, watch, datagrams[next].buf, datagrams[next].size, datagrams[next].endpoint, &detail);
+        potr_internal_udp_send_refusal_note(ctx, path_idx, datagrams[next].endpoint, results_out[next], &detail);
     }
 
     if (ctx->udp_send_mutex[path_idx] != NULL)
@@ -425,6 +424,11 @@ int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const voi
     if (ctx->tcp_lifecycle_mutex[path_idx] == NULL)
     {
         return POTR_ERR_DISCONNECTED;
+    }
+
+    if ((potr_internal_block_service_paths(ctx) & (1U << path_idx)) != 0U)
+    {
+        return POTR_ERR_BLOCKED;
     }
 
     cplat_local_lock_lock(ctx->tcp_lifecycle_mutex[path_idx], cplat_timespan_infinity());
@@ -556,6 +560,42 @@ int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const voi
     potr_internal_count_sent_size(ctx, total_sent);
 
     return result;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_tcp_send_block_fin_locked(potr_context *ctx, int path_idx, const void *buf, size_t size)
+{
+    cplat_socket_watch *watch = NULL;
+    cplat_error detail;
+    size_t sent = 0U;
+    int send_rc;
+
+    cplat_local_lock_lock(ctx->tcp_lifecycle_mutex[path_idx], cplat_timespan_infinity());
+
+    if (ctx->tcp_conn_generation[path_idx] != 0U && ctx->tcp_conn_closing[path_idx] == 0)
+    {
+        watch = ctx->tcp_conn_watch[path_idx];
+    }
+
+    cplat_local_lock_unlock(ctx->tcp_lifecycle_mutex[path_idx]);
+
+    if (watch == NULL)
+    {
+        return POTR_ERR_DISCONNECTED;
+    }
+
+    /* 接続の解放は送信用ロックを取るため、このロックを保持している間、watch は有効である。 */
+    cplat_error_clear(&detail);
+    send_rc = cplat_socket_watch_send(watch, buf, size, &sent, &detail);
+    potr_internal_count_sent_size(ctx, sent);
+
+    if (send_rc != CPLAT_OK || sent != size)
+    {
+        return POTR_ERR_IO;
+    }
+
+    return POTR_OK;
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -803,14 +843,90 @@ static int tcp_close_deadline_remaining(const cplat_monotonic_time *deadline, cp
 }
 
 /*
+ * potr_internal_udp_sendto() と potr_internal_udp_sendto_block_fin() の共通の処理。
+ * is_block_fin が 1 の場合は、閉塞の判定を行わない。
+ */
+static int udp_sendto(potr_context *ctx, int path_idx, const void *buf, size_t size,
+                      const cplat_ipv4_endpoint *endpoint, int is_block_fin, cplat_error *detail_out)
+{
+    cplat_socket_watch *watch;
+    int result;
+
+    if (detail_out != NULL)
+    {
+        cplat_error_clear(detail_out);
+    }
+
+    if (ctx == NULL || buf == NULL || endpoint == NULL || path_idx < 0 || path_idx >= (int)POTR_MAX_PATH)
+    {
+        return POTR_ERR_INVALID_ARGUMENT;
+    }
+
+    if (ctx->udp_send_mutex[path_idx] != NULL)
+    {
+        cplat_local_lock_lock(ctx->udp_send_mutex[path_idx], cplat_timespan_infinity());
+    }
+
+    watch = ctx->udp_watch[path_idx];
+    if (watch == NULL || ctx->sock[path_idx] == CPLAT_INVALID_SOCKET)
+    {
+        result = POTR_ERR_IO;
+    }
+    else if (is_block_fin == 0 && potr_internal_block_is_destination_blocked(ctx, path_idx, endpoint))
+    {
+        result = POTR_ERR_BLOCKED;
+    }
+    else
+    {
+        cplat_error detail;
+
+        result = udp_sendto_locked(ctx, watch, buf, size, endpoint, &detail);
+        potr_internal_udp_send_refusal_note(ctx, path_idx, endpoint, result, &detail);
+
+        if (detail_out != NULL && result != POTR_OK)
+        {
+            *detail_out = detail;
+        }
+    }
+
+    if (ctx->udp_send_mutex[path_idx] != NULL)
+    {
+        cplat_local_lock_unlock(ctx->udp_send_mutex[path_idx]);
+    }
+
+    if (result == POTR_OK)
+    {
+        potr_internal_count_sent_size(ctx, size);
+    }
+
+    return result;
+}
+
+/* 送信する宛先の中に、閉塞しているものがあるかを返す。 */
+static int has_blocked_destination(potr_context *ctx, int path_idx, const cplat_socket_datagram *datagrams,
+                                   size_t count)
+{
+    size_t i;
+
+    for (i = 0U; i < count; i++)
+    {
+        if (potr_internal_block_is_destination_blocked(ctx, path_idx, datagrams[i].endpoint))
+        {
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+/*
  * 登録済み UDP ソケットへ、1 つのデータグラムを全量送信する。呼び出し元は udp_send_mutex[path_idx] を保持する。
  * CPLAT_ERR_WOULD_BLOCK の場合は、最初の試行から POTR_UDP_SEND_TIMEOUT_MS の絶対期限内で待機と再試行を繰り返す。
- * 結果は potr_internal_udp_sendto() と同じである。
+ * 結果は potr_internal_udp_sendto() と同じである。*detail には失敗の詳細を格納し、OS のエラーがない場合は未設定にする。
  */
 static int udp_sendto_locked(potr_context *ctx, cplat_socket_watch *watch, const void *buf, size_t size,
-                             const cplat_ipv4_endpoint *endpoint, cplat_error *detail_out)
+                             const cplat_ipv4_endpoint *endpoint, cplat_error *detail)
 {
-    cplat_error detail;
     int has_deadline = 0;
     cplat_monotonic_time deadline = {0, 0};
     int result;
@@ -820,8 +936,8 @@ static int udp_sendto_locked(potr_context *ctx, cplat_socket_watch *watch, const
         size_t sent = 0U;
         int send_rc;
 
-        cplat_error_clear(&detail);
-        send_rc = cplat_socket_watch_sendto(watch, buf, size, endpoint, &sent, &detail);
+        cplat_error_clear(detail);
+        send_rc = cplat_socket_watch_sendto(watch, buf, size, endpoint, &sent, detail);
         if (send_rc == CPLAT_OK)
         {
             if (sent != size)
@@ -839,7 +955,7 @@ static int udp_sendto_locked(potr_context *ctx, cplat_socket_watch *watch, const
 
         if (send_rc == CPLAT_ERR_WOULD_BLOCK)
         {
-            result = udp_wait_send_ready(ctx, watch, &has_deadline, &deadline, &detail);
+            result = udp_wait_send_ready(ctx, watch, &has_deadline, &deadline, detail);
             if (result == POTR_OK)
             {
                 /* 待機成功は送信成功を意味しないため、必ず再送信して結果を判定する。 */
@@ -848,12 +964,7 @@ static int udp_sendto_locked(potr_context *ctx, cplat_socket_watch *watch, const
         }
         else
         {
-            result = potr_internal_result_from_socket_result(send_rc, &detail);
-        }
-
-        if (detail_out != NULL && cplat_error_is_set(&detail))
-        {
-            *detail_out = detail;
+            result = potr_internal_result_from_socket_result(send_rc, detail);
         }
 
         break;

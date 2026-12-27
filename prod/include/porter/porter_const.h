@@ -50,7 +50,8 @@
  *  @{
  */
 #define POTR_FLAG_DATA 0x0001U /**< データ パケット (パック コンテナー) であることを示すフラグ。常に設定される。 */
-#define POTR_FLAG_NACK 0x0002U /**< 再送要求パケットであることを示すフラグ。ack_num に要求通番を格納します。 */
+#define POTR_FLAG_NACK \
+    0x0002U /**< 再送要求パケットであることを示すフラグ。ack_num に要求通番を格納します。ペイロードは 12 [byte] で、要求する側が相手のセッションから受け入れた最大の送出番号 (96 ビット、ネットワーク バイト オーダー)。 */
 #define POTR_FLAG_PING \
     0x0004U /**< ヘルス チェック パケットであることを示すフラグ。ペイロードには POTR_MAX_PATH バイトのパス受信状態 (POTR_PING_STATE_*) を格納します。 */
 #define POTR_FLAG_REJECT \
@@ -61,7 +62,8 @@
     0x0020U /**< AES-256-GCM 認証タグが付与されていることを示す外側パケット フラグ。\n
                                        *   POTR_FLAG_DATA と組み合わせる場合: [ヘッダー][暗号文: packed_size B][GCM 認証タグ: 16B]。\n
                                        *   POTR_FLAG_PING と組み合わせる場合: [ヘッダー][暗号文: POTR_MAX_PATH B][GCM 認証タグ: 16B]。\n
-                                       *   その他 (NACK/REJECT/FIN/FIN_ACK): ペイロードなし (平文 0B) の GCM 認証タグのみ (16B)。\n
+                                       *   POTR_FLAG_NACK と組み合わせる場合: [ヘッダー][暗号文: 12B][GCM 認証タグ: 16B]。\n
+                                       *   その他 (REJECT/FIN/FIN_ACK): ペイロードなし (平文 0B) の GCM 認証タグのみ (16B)。\n
                                        *   いずれの場合も 96 [byte] のヘッダー全体が AAD として認証されます。\n
                                        *   Nonce (12B) = session_id (4B NBO) + tx_counter (8B NBO)。\n
                                        *   経路ごとの複製、再送と制御パケットも送出ごとに送出番号を採番します。 */
@@ -79,6 +81,8 @@
     0x0800U /**< フロー制御パケット。送出する側自身のセッション識別子を使い、seq_num と ack_num は 0。状態が抑制の要求 (1) と解除 (2) の場合、ペイロードは 6 [byte] で、1 [byte] の状態 (POTR_FLOW_CONTROL_STATE_*)、4 [byte] の送出上限 (ネットワーク バイト オーダー)、1 [byte] の理由 (POTR_FLOW_CONTROL_REASON_*)。状態が上限なし (5) の場合、ペイロードは 5 [byte] で、1 [byte] の状態と 4 [byte] の 0。状態が問い合わせ (4) の場合、ペイロードは 1 [byte] の状態のみ。状態が監視対象の一覧 (3) の場合は、multicast と broadcast の送信者が自身のセッション識別子で送り、ペイロードは 1 [byte] の状態、1 [byte] の台数、台数分の 20 [byte] の受信者のセッション識別子。暗号化有効時は、同じ向きの受信報告または PING と同じ方式で保護します。 */
 #define POTR_FLAG_SEND_LIMIT \
     0x1000U /**< DATA パケットの ack_num に送出上限を載せていることを示すフラグ。unicast_bidir と unicast_bidir_n1 で送出上限を使う側が設定します。未設定時の DATA の ack_num は 0 で、受信時は無視します。 */
+#define POTR_FLAG_KEY_ACK \
+    0x2000U /**< グループ鍵を受け取ったことを知らせるパケット。一対多の受信者が、受け取った鍵の番号を、送信者との個別の鍵で暗号化して返します。 */
 
 /** @} */
 
@@ -109,9 +113,9 @@
  *  @ingroup        POTR_PROTOCOL
  *  @{
  */
-#define POTR_PROTOCOL_VERSION         6U          /**< 現行の porter ワイヤー プロトコル バージョン。 */
-#define POTR_TIME_STATE_TX_UTC_VALID  0x0001U     /**< 送出 UTC 時刻が有効です。 */
-#define POTR_TIME_STATE_ELAPSED_VALID 0x0002U     /**< セッション開始からの経過時間が有効です。 */
+#define POTR_PROTOCOL_VERSION         7U      /**< 現行の porter ワイヤー プロトコル バージョン。 */
+#define POTR_TIME_STATE_TX_UTC_VALID  0x0001U /**< 送出 UTC 時刻が有効です。 */
+#define POTR_TIME_STATE_ELAPSED_VALID 0x0002U /**< セッション開始からの経過時間が有効です。 */
 /** @} */
 
 /** @defgroup POTR_DEFAULT デフォルト値
@@ -146,6 +150,8 @@
     3U /**< TCP 先読みパケット タイムアウトの係数。tcp_health_timeout にこの値を乗じて先読みタイムアウトを算出します。 */
 #define POTR_DEFAULT_TCP_FIRST_PKT_TIMEOUT_MS \
     30000U /**< TCP 先読みパケット タイムアウトの既定値 [ms]。tcp_health_timeout が disabled の場合に使用します。 */
+#define POTR_DEFAULT_GROUP_KEY_RENEW_INTERVAL_MS \
+    3600000U /**< 証明書方式の一対多の送信者が、グループ鍵を替える周期の既定値 [ms] (1 時間)。周期の処理を止める場合は POTR_TIME_CONTROL_DISABLED で指定します。 */
 #define POTR_DEFAULT_UDP_RECEIVE_BUFFER_SIZE \
     4194304U /**< UDP ソケットを開くときに OS へ要求する受信バッファーの大きさの既定値 [byte] (4 MiB)。 */
 /** @} */

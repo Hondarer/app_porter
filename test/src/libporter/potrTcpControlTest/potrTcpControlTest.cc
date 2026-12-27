@@ -13,7 +13,9 @@
 #include <porter/infra/potr_tcp_control.h>
 #include <array>
 #include <cstring>
+#include <ostream>
 #include <set>
+#include <string>
 #include <vector>
 
 using namespace testing;
@@ -110,3 +112,87 @@ TEST(potrTcpControlTest, tcp_locks_cover_fin_and_fin_ack)
         delegate_real_cplat_local_lock_dispose(ctx.tcp_send_mutex[i]);
     }
 }
+
+namespace
+{
+
+/** 暗号化に失敗する経路と、期待する戻り値の組です。 */
+struct SealFailureParam
+{
+    const char *name;
+    int failed_call; /**< 失敗させる暗号化の回。1 から数えます。 */
+    int expected_sends;
+    int expected_ret;
+    int _pad;
+};
+
+void PrintTo(const SealFailureParam &, std::ostream *);
+void PrintTo(const SealFailureParam &p, std::ostream *os)
+{
+    *os << p.name;
+}
+
+} // namespace
+
+class potrTcpControlSealFailureTest : public TestWithParam<SealFailureParam>
+{
+};
+
+// 途中の経路の暗号化に失敗しても、先に送れた経路があれば成功を返し、1 本も送れていなければ失敗を返すことの確認
+TEST_P(potrTcpControlSealFailureTest, result_depends_on_whether_any_path_was_sent)
+{
+    // Arrange
+    const SealFailureParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    potr_packet control = {};
+    potr_internal_packet_session_hdr identity = {};
+    int calls = 0;
+    ctx.service.type = POTR_TYPE_TCP;
+    ctx.service.encrypt_enabled = 1;
+    ctx.global.max_payload = 128;
+    ctx.n_path = 2;
+    ctx.tcp_conn_fd[0] = static_cast<cplat_socket>(7);
+    ctx.tcp_conn_fd[1] = static_cast<cplat_socket>(8);
+    potr_internal_tx_session_init(&ctx.tx_session); // [状態] - 暗号化した 2 経路の TCP のサービスを用意する。
+    // [状態確認] - FIN を構築できること。
+    ASSERT_EQ(POTR_OK, potr_internal_packet_build_fin(&control, &identity));
+
+    // Pre-Assert
+    // [Pre-Assert確認_異常系 回数=PARAM] - cplat_crypto_encrypt() が、失敗する回まで呼び出されること。
+    // [Pre-Assert手順] - param の回だけ失敗を返し、ほかは実際の暗号化へ委譲する。
+    EXPECT_CALL(mock_cplat, cplat_crypto_encrypt(_, _, _, _, _, _, _, _))
+        .Times(param.failed_call)
+        .WillRepeatedly(
+            [&](uint8_t *out, size_t *dst_size, const uint8_t *input, size_t src_size, const uint8_t *key,
+                const uint8_t *nonce, const uint8_t *aad, size_t aad_size)
+            {
+                calls++;
+
+                if (calls == param.failed_call)
+                {
+                    return CPLAT_ERR_UNKNOWN;
+                }
+
+                return delegate_real_cplat_crypto_encrypt(out, dst_size, input, src_size, key, nonce, aad, aad_size);
+            });
+    // [Pre-Assert確認_正常系 回数=PARAM] - 暗号化できた経路だけへ書き込むこと。
+    // [Pre-Assert手順] - POTR_OK を返す。
+    EXPECT_CALL(mock_porter, potr_internal_tcp_send_all_locked(_, 0, _, _, _, _))
+        .Times(param.expected_sends)
+        .WillRepeatedly(Return(POTR_OK));
+
+    // Act
+    // [手順] - potr_internal_tcp_send_control_packet() で FIN を送る。
+    int actual_ret = potr_internal_tcp_send_control_packet(&ctx, &control);
+
+    // Assert
+    EXPECT_EQ(param.expected_ret, actual_ret); // [確認_正常系 回数=PARAM] - param の戻り値を返すこと。
+}
+
+INSTANTIATE_TEST_SUITE_P(Paths, potrTcpControlSealFailureTest,
+                         Values(SealFailureParam{"first_path", 1, 0, POTR_ERR_UNKNOWN, 0},
+                                SealFailureParam{"second_path", 2, 1, POTR_OK, 0}),
+                         [](const TestParamInfo<SealFailureParam> &param_info)
+                         { return std::string(param_info.param.name); });

@@ -23,6 +23,7 @@
 #include <mock_cplat.h>
 #include <mock_porter.h>
 #include <porter/porter_result.h>
+#include <porter/protocol/config_check.h>
 #include <porter/protocol/config_decode.h>
 #include <porter/protocol/config_schema.h>
 #include <porter/protocol/config_time.h>
@@ -400,6 +401,127 @@ INSTANTIATE_TEST_SUITE_P(
                                    POTR_ERR_INVALID_CONFIG}),
     [](const TestParamInfo<ReorderTimeoutTextParam> &param_info) { return std::string(param_info.param.name); });
 
+namespace
+{
+
+/** 設定ファイルの group_key_renew_interval の書き方と、実効の周期または誤りの組です。 */
+struct GroupKeyRenewTextParam
+{
+    const char *name;
+    const char *global_item;  /**< global に書く要素。省略は空。 */
+    const char *service_item; /**< サービスに書く要素。先頭にコンマを付ける。省略は空。 */
+    const char *type;         /**< 通信種別の設定名。 */
+    const char *key_path;     /**< 誤りを報告する位置。誤りを期待しない場合は nullptr。 */
+    int64_t expected_sec;     /**< 実効の周期 [秒]。control が POTR_TIME_CONTROL_VALUE の場合だけ使う。 */
+    potr_time_control expected_control;
+    int uses_certificate; /**< 証明書方式なら 1、事前共有鍵方式なら 0。 */
+};
+
+void PrintTo(const GroupKeyRenewTextParam &, std::ostream *);
+void PrintTo(const GroupKeyRenewTextParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", expected_sec: " << p.expected_sec
+        << ", expected_control: " << static_cast<int>(p.expected_control);
+}
+
+} // namespace
+
+class configDecodeGroupKeyRenewTest : public TestWithParam<GroupKeyRenewTextParam>
+{
+};
+
+// AC-02: 設定ファイルの group_key_renew_interval の既定値、値、継承、無効と、値の誤りと対象外の場所を拒むことの確認
+// potr-req: id=POTR-CONFIG-FUNC-024; uuid=f3dbe17e-9f48-47cb-8f2d-dbe03b68a706
+TEST_P(configDecodeGroupKeyRenewTest, resolves_or_rejects_the_interval)
+{
+    // Arrange
+    const GroupKeyRenewTextParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    const std::string auth = (param.uses_certificate != 0)
+                                 ? ",\"auth\":\"cert\",\"cert_file\":\"cert.pem\",\"key_file\":\"key.pem\","
+                                   "\"ca_file\":\"ca.pem\",\"peer_names\":[\"porter.test\"]"
+                                 : "";
+    std::string address = ",\"dst_addr1\":\"127.0.0.1\"";
+    if (std::string(param.type).find("multicast") != std::string::npos)
+    {
+        address = ",\"multicast_group\":\"239.0.0.1\"";
+    }
+    else if (std::string(param.type).find("broadcast") != std::string::npos)
+    {
+        address = ",\"broadcast_addr\":\"127.255.255.255\"";
+    }
+    // [状態] - param の書き方で周期を指定した設定を用意する。
+    cJSON *root =
+        parse_jsonc(std::string("{\"global\":{") + param.global_item + "},\"services\":{\"1001\":{\"type\":\"" +
+                    param.type + "\",\"src_addr1\":\"127.0.0.1\",\"src_port\":5002,\"dst_port\":5001" + address + auth +
+                    param.service_item + "}}}");
+    ASSERT_NE(nullptr, root); // [状態確認] - root が nullptr 以外であること。
+    potr_global_config global = {};
+    potr_internal_config_service service = {};
+    decode_capture cap;
+    potr_internal_config_reporter reporter = {};
+    potr_internal_config_reporter_init(&reporter, "renew.jsonc", on_decode_issue, &cap, 0);
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 設定をデコードし、実効の周期を求める。
+    const int ret =
+        potr_internal_config_decode_target_service(root, 1001, POTR_CONFIG_ROLE_ALL, 0U, &global, &service, &reporter);
+    const potr_time_setting interval =
+        potr_internal_config_resolve_group_key_renew_interval(&service.definition, &global);
+    cjson_app_cJSON_Delete(root);
+
+    // Assert
+    // [確認_正常系 回数=PARAM] - 誤りを期待しない場合だけ、戻り値が POTR_OK であること。
+    EXPECT_EQ((param.key_path == nullptr) ? POTR_OK : POTR_ERR_INVALID_CONFIG, ret);
+    // [確認_正常系 回数=PARAM] - 誤りの数が、誤りを期待しない場合は 0、期待する場合は 1 であること。
+    ASSERT_EQ((param.key_path == nullptr) ? 0U : 1U, cap.issues.size());
+    if (param.key_path != nullptr)
+    {
+        EXPECT_EQ(param.key_path, cap.issues[0].key_path); // [確認_異常系] - 誤りの位置が param.key_path であること。
+    }
+    else
+    {
+        // [確認_正常系] - 実効の周期の制御が param.expected_control であること。
+        EXPECT_EQ(param.expected_control, interval.control);
+        // [確認_正常系] - 値を使う場合の実効の周期が param.expected_sec 秒であること。
+        EXPECT_EQ(param.expected_sec, (interval.control == POTR_TIME_CONTROL_VALUE) ? interval.value.tv_sec : 0);
+        potr_internal_config_service_dispose(&service);
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Texts, configDecodeGroupKeyRenewTest,
+    Values(GroupKeyRenewTextParam{"omitted", "", "", "multicast", nullptr, 3600, POTR_TIME_CONTROL_VALUE, 1},
+           GroupKeyRenewTextParam{"global_value", "\"group_key_renew_interval\":\"1800s\"", "", "broadcast", nullptr,
+                                  1800, POTR_TIME_CONTROL_VALUE, 1},
+           GroupKeyRenewTextParam{"global_disabled", "\"group_key_renew_interval\":\"disabled\"", "", "multicast_raw",
+                                  nullptr, 0, POTR_TIME_CONTROL_DISABLED, 1},
+           GroupKeyRenewTextParam{"service_value", "\"group_key_renew_interval\":\"1800s\"",
+                                  ",\"group_key_renew_interval\":\"45s\"", "broadcast_raw", nullptr, 45,
+                                  POTR_TIME_CONTROL_VALUE, 1},
+           GroupKeyRenewTextParam{"service_disabled", "", ",\"group_key_renew_interval\":\"disabled\"", "multicast",
+                                  nullptr, 0, POTR_TIME_CONTROL_DISABLED, 1},
+           GroupKeyRenewTextParam{"service_inherit", "\"group_key_renew_interval\":\"1800s\"",
+                                  ",\"group_key_renew_interval\":\"inherit\"", "multicast", nullptr, 1800,
+                                  POTR_TIME_CONTROL_VALUE, 1},
+           GroupKeyRenewTextParam{"global_zero", "\"group_key_renew_interval\":\"0s\"", "", "multicast",
+                                  "/global/group_key_renew_interval", 0, POTR_TIME_CONTROL_VALUE, 1},
+           GroupKeyRenewTextParam{"global_infinity", "\"group_key_renew_interval\":\"infinity\"", "", "multicast",
+                                  "/global/group_key_renew_interval", 0, POTR_TIME_CONTROL_VALUE, 1},
+           GroupKeyRenewTextParam{"global_inherit", "\"group_key_renew_interval\":\"inherit\"", "", "multicast",
+                                  "/global/group_key_renew_interval", 0, POTR_TIME_CONTROL_VALUE, 1},
+           GroupKeyRenewTextParam{"service_zero", "", ",\"group_key_renew_interval\":\"0s\"", "multicast",
+                                  "/services/1001/group_key_renew_interval", 0, POTR_TIME_CONTROL_VALUE, 1},
+           GroupKeyRenewTextParam{"service_infinity", "", ",\"group_key_renew_interval\":\"infinity\"", "multicast",
+                                  "/services/1001/group_key_renew_interval", 0, POTR_TIME_CONTROL_VALUE, 1},
+           GroupKeyRenewTextParam{"not_one_to_many", "", ",\"group_key_renew_interval\":\"45s\"", "unicast",
+                                  "/services/1001/group_key_renew_interval", 0, POTR_TIME_CONTROL_VALUE, 1},
+           GroupKeyRenewTextParam{"not_certificate", "", ",\"group_key_renew_interval\":\"45s\"", "multicast",
+                                  "/services/1001/group_key_renew_interval", 0, POTR_TIME_CONTROL_VALUE, 0}),
+    [](const TestParamInfo<GroupKeyRenewTextParam> &param_info) { return std::string(param_info.param.name); });
+
 // global と service の時間設定制御文字列と正確な時間幅が構造体へ保存されることの確認
 TEST(configDecodeTest, decodesTimeControlsAndExactValues)
 {
@@ -690,7 +812,7 @@ TEST(configDecodeTest, acceptsTcpHealthTimeoutAboveIntMaxMilliseconds)
     potr_internal_config_service_dispose(&service);
 }
 
-// すべての global 24 キーに対して型不一致・不正文字列・値域外・"-1"・重複・未知キーを検査することの確認
+// すべての global 25 キーに対して型不一致・不正文字列・値域外・"-1"・重複・未知キーを検査することの確認
 TEST(configDecodeTest, validatesAllGlobalKeysAndTimeStringEdgeCases)
 {
     // Arrange
@@ -698,9 +820,9 @@ TEST(configDecodeTest, validatesAllGlobalKeysAndTimeStringEdgeCases)
     size_t gcount = 0U;
     const potr_internal_config_field_spec *gtab = potr_internal_config_schema_global_table(&gcount);
     ASSERT_NE(nullptr, gtab); // [状態確認] - gtab が nullptr 以外であること。
-    ASSERT_EQ(24U, gcount);   // [状態確認] - gcount が 24 であること。
+    ASSERT_EQ(25U, gcount);   // [状態確認] - gcount が 25 であること。
 
-    // 1) 全 24 global キーに対して、無効文字列・型不一致・値域外の値を順に確認
+    // 1) 全 25 global キーに対して、無効文字列・型不一致・値域外の値を順に確認
     for (size_t i = 0U; i < gcount; i++)
     {
         const potr_internal_config_field_spec *spec = &gtab[i];
@@ -995,10 +1117,10 @@ TEST(configDecodeTest, validatesServiceKeysTypeMatrixAuthAndKeySecrecy)
     // [確認_正常系] - 誤りのある項目は除外し、有効な pinned_certs/0 のみが on_auth_file へ渡ること。
     EXPECT_EQ("/services/1003/pinned_certs/0", cap.auth_key_paths[0]);
 
-    // 2) 全 37 service 固定キーに対する型誤り・63 byte 長さ受理の確認
+    // 2) 全 38 service 固定キーに対する型誤り・63 byte 長さ受理の確認
     size_t scount = 0U;
     const potr_internal_config_field_spec *stab = potr_internal_config_schema_service_table(&scount);
-    ASSERT_EQ(37U, scount); // [確認_正常系] - scount が 37 であること。
+    ASSERT_EQ(38U, scount); // [確認_正常系] - scount が 38 であること。
     for (size_t i = 0U; i < scount; i++)
     {
         const potr_internal_config_field_spec *spec = &stab[i];
@@ -1006,15 +1128,17 @@ TEST(configDecodeTest, validatesServiceKeysTypeMatrixAuthAndKeySecrecy)
             spec->kind == POTR_CONFIG_VAL_U32 || spec->kind == POTR_CONFIG_VAL_TIME ||
             spec->kind == POTR_CONFIG_VAL_SEND_RATE)
         {
-            std::string js = std::string("{\"services\":{\"1\":{\"") + spec->name + "\":true}}}";
+            // [状態] - 証明書方式だけの項目では、項目の型を調べる前に対象外の誤りにならないように、証明書方式を指定する。
+            const std::string auth = (spec->auth_req == POTR_CONFIG_AUTH_CERT_ONLY) ? "\"auth\":\"cert\",\"" : "\"";
+            std::string js = std::string("{\"services\":{\"1\":{") + auth + spec->name + "\":true}}}";
             cJSON *r_type = parse_jsonc(js);
             decode_capture cap_t;
             potr_internal_config_reporter rep_t = {};
             potr_internal_config_reporter_init(&rep_t, "s.jsonc", on_decode_issue, &cap_t, 0);
-            // [確認_異常系 回数=25] - service の固定キーに真偽値を指定した potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+            // [確認_異常系 回数=26] - service の固定キーに真偽値を指定した potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
             EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_config_decode_validate_all(
                                                    r_type, POTR_CONFIG_ROLE_ALL, nullptr, nullptr, &cap_t, &rep_t));
-            // [確認_異常系 回数=25] - cap_t、POTR_CONFIG_ISSUE_TYPE_MISMATCH、std::string("/services/1/") と spec->name の連結 を指定した has_issue() の戻り値が true であること。
+            // [確認_異常系 回数=26] - cap_t、POTR_CONFIG_ISSUE_TYPE_MISMATCH、std::string("/services/1/") と spec->name の連結 を指定した has_issue() の戻り値が true であること。
             EXPECT_TRUE(has_issue(cap_t, POTR_CONFIG_ISSUE_TYPE_MISMATCH, std::string("/services/1/") + spec->name));
             cjson_app_cJSON_Delete(r_type);
         }

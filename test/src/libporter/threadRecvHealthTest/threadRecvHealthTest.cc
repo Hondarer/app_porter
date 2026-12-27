@@ -48,6 +48,15 @@ static cplat_monotonic_time add_ms(cplat_monotonic_time time, int64_t millisecon
     return time;
 }
 
+/* すべての経路のソケットを開いていない状態にする。届いているパケットが残っていないため、期限の時点で切断と判定される。 */
+static void close_sockets(potr_context &ctx)
+{
+    for (cplat_socket &sock : ctx.sock)
+    {
+        sock = CPLAT_INVALID_SOCKET;
+    }
+}
+
 TEST(threadRecvHealthTest, service_disabled)
 {
     // Arrange
@@ -184,6 +193,7 @@ TEST(threadRecvHealthTest, service_at_deadline)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    close_sockets(ctx); // [状態] - ソケットに、読み終えていないパケットが残っていない状態にする。
     ctx.recv_payload_capacity = 1376U;
     thread_recv_slot slot = {};
     slot.ctx = &ctx;
@@ -251,6 +261,7 @@ TEST(threadRecvHealthTest, service_after_deadline)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    close_sockets(ctx); // [状態] - ソケットに、読み終えていないパケットが残っていない状態にする。
     thread_recv_slot slot = {};
     slot.ctx = &ctx;
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
@@ -318,6 +329,7 @@ TEST(threadRecvHealthTest, service_zero_time_last_recv_is_judged_by_elapsed_time
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    close_sockets(ctx); // [状態] - ソケットに、読み終えていないパケットが残っていない状態にする。
     thread_recv_slot slot = {};
     slot.ctx = &ctx;
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
@@ -358,6 +370,7 @@ TEST(threadRecvHealthTest, service_inactive_service)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    close_sockets(ctx); // [状態] - ソケットに、読み終えていないパケットが残っていない状態にする。
     thread_recv_slot slot = {};
     slot.ctx = &ctx;
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
@@ -534,9 +547,11 @@ TEST(threadRecvHealthTest, peers_at_deadline)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    close_sockets(ctx); // [状態] - ソケットに、読み終えていないパケットが残っていない状態にする。
     potr_internal_peer_context peer = {};
     ctx.peers = &peer;
     ctx.max_peers = 1;
+    ctx.n_path = 1;
     set_health_timeout(ctx, 100);
     // [状態] - ピアとパスの受信時刻、監視状態を指定する。
     peer.active = 1;
@@ -591,9 +606,11 @@ TEST(threadRecvHealthTest, peers_after_deadline)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    close_sockets(ctx); // [状態] - ソケットに、読み終えていないパケットが残っていない状態にする。
     potr_internal_peer_context peer = {};
     ctx.peers = &peer;
     ctx.max_peers = 1;
+    ctx.n_path = 1;
     set_health_timeout(ctx, 100);
     // [状態] - ピアとパスの受信時刻、監視状態を指定する。
     peer.active = 1;
@@ -762,9 +779,11 @@ TEST(threadRecvHealthTest, peers_path_only)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    close_sockets(ctx); // [状態] - ソケットに、読み終えていないパケットが残っていない状態にする。
     potr_internal_peer_context peer = {};
     ctx.peers = &peer;
     ctx.max_peers = 1;
+    ctx.n_path = 1;
     set_health_timeout(ctx, 100);
     // [状態] - ピアとパスの受信時刻、監視状態を指定する。
     peer.active = 1;
@@ -1330,6 +1349,7 @@ TEST(threadRecvHealthTest, service_sender_keeps_fixed_dest_addr_on_timeout)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    close_sockets(ctx); // [状態] - ソケットに、読み終えていないパケットが残っていない状態にする。
     thread_recv_slot slot = {};
     slot.ctx = &ctx;
     // [状態] - src_addr が空で src_port が 0 の UNICAST_BIDIR SENDER で、固定宛先を設定した状態を用意する。
@@ -1390,6 +1410,7 @@ TEST(threadRecvHealthTest, service_receiver_fixed_addr_and_port_preserved_on_tim
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    close_sockets(ctx); // [状態] - ソケットに、読み終えていないパケットが残っていない状態にする。
     thread_recv_slot slot = {};
     slot.ctx = &ctx;
     // [状態] - src_addr と src_port の両方が設定で固定の UNICAST_BIDIR RECEIVER を用意する。
@@ -1443,6 +1464,7 @@ TEST(threadRecvHealthTest, service_receiver_fixed_addr_learned_port_clears_only_
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    close_sockets(ctx); // [状態] - ソケットに、読み終えていないパケットが残っていない状態にする。
     thread_recv_slot slot = {};
     slot.ctx = &ctx;
     // [状態] - src_addr が固定で src_port が 0 の UNICAST_BIDIR RECEIVER を用意する。
@@ -1496,6 +1518,7 @@ TEST(threadRecvHealthTest, service_full_disconnect_runs_once_when_sync_drops_hea
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    close_sockets(ctx); // [状態] - ソケットに、読み終えていないパケットが残っていない状態にする。
     thread_recv_slot slot = {};
     slot.ctx = &ctx;
     // [状態] - 経路状態の同期で health_alive が 1 から 0 へ落ちる 1 経路のサービスを用意する。
@@ -1583,6 +1606,7 @@ TEST(threadRecvHealthTest, service_partial_path_timeout_preserves_healthy_path_a
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+    close_sockets(ctx); // [状態] - ソケットに、読み終えていないパケットが残っていない状態にする。
     thread_recv_slot slot = {};
     slot.ctx = &ctx;
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;

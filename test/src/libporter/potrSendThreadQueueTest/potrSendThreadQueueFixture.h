@@ -129,11 +129,11 @@ class potrSendThreadQueueFixture : public testing::Test
         delegate_real_cplat_local_lock_dispose(ctx_.send_window_mutex);
     }
 
-    /* 通信種別を変える。N:1 では、ピア 11、12、13 を接続中にする。TCP では、2 経路を接続中にする。 */
+    /* 通信種別を変える。N:1 と GROUP では、ピア 11、12、13 を接続中にする。TCP では、2 経路を接続中にする。 */
     void use_type(potr_type type)
     {
         ctx_.service.type = type;
-        ctx_.is_multi_peer = (type == POTR_TYPE_UNICAST_BIDIR_N1) ? 1 : 0;
+        ctx_.is_multi_peer = (type == POTR_TYPE_UNICAST_BIDIR_N1 || type == POTR_TYPE_UNICAST_RAW_GROUP) ? 1 : 0;
         for (size_t i = 0U; ctx_.is_multi_peer != 0 && i < kMaxPeers; i++)
         {
             peers_[i].active = 1;
@@ -153,6 +153,23 @@ class potrSendThreadQueueFixture : public testing::Test
         cplat_atomic_store_i32(&ctx_.tcp_active_paths, (type == POTR_TYPE_TCP) ? kMaxTcpPaths : 0,
                                CPLAT_MEMORY_ORDER_RELAXED);
         use_window(8U);
+    }
+
+    /* UDP の経路の数を変える。use_type() の後に呼び出す。 */
+    void use_paths(int n_paths)
+    {
+        ctx_.n_path = n_paths;
+
+        for (int i = 0; i < n_paths; i++)
+        {
+            ctx_.dest_addr[i].address = cplat_hton32(0x7F000001U);
+            ctx_.dest_addr[i].port = cplat_hton16(static_cast<uint16_t>(9001 + i));
+
+            for (potr_internal_peer_context &peer : peers_)
+            {
+                peer.dest_addr[i] = peer.dest_addr[0];
+            }
+        }
     }
 
     /* 送信ウィンドウの大きさを変える。 */
@@ -287,6 +304,7 @@ class potrSendThreadQueueFixture : public testing::Test
     int64_t oversleep_ns_ = 0;                             /* 期限のある待ちが、期限を過ぎて戻る時間 [ns] */
     int clock_result_ = CPLAT_OK;                          /* 時刻の取得の結果 */
     int pad_ = 0;                                          /* 明示的パディング */
+    std::function<int(const SentPacket &)> send_result_;   /* UDP の送出の結果を決める。空の場合は POTR_OK */
     std::vector<SentPacket> sent_;                         /* ソケットへ渡したパケット */
     std::vector<size_t> batches_;                          /* 1 回の呼び出しで渡したパケットの数 */
     std::multimap<int64_t, std::function<void()>> events_; /* 予約した出来事 */
@@ -344,8 +362,7 @@ class potrSendThreadQueueFixture : public testing::Test
                        cplat_error *)
                 {
                     batches_.push_back(1U);
-                    record(path_idx, wire, size, endpoint);
-                    return POTR_OK;
+                    return record(path_idx, wire, size, endpoint);
                 });
         ON_CALL(mock_porter_,
                 potr_internal_udp_sendto_multi(testing::_, testing::_, testing::_, testing::_, testing::_))
@@ -355,8 +372,7 @@ class potrSendThreadQueueFixture : public testing::Test
                     batches_.push_back(count);
                     for (size_t i = 0U; i < count; i++)
                     {
-                        record(path_idx, datagrams[i].buf, datagrams[i].size, datagrams[i].endpoint);
-                        results[i] = POTR_OK;
+                        results[i] = record(path_idx, datagrams[i].buf, datagrams[i].size, datagrams[i].endpoint);
                     }
                     return POTR_OK;
                 });
@@ -372,7 +388,7 @@ class potrSendThreadQueueFixture : public testing::Test
                         potr_packet header = {};
                         std::memcpy(&header, frame + offset, POTR_PACKET_HEADER_SIZE);
                         const size_t length = POTR_PACKET_HEADER_SIZE + cplat_ntoh16(header.payload_size);
-                        record(path_idx, frame + offset, length, nullptr);
+                        (void)record(path_idx, frame + offset, length, nullptr);
                         offset += length;
                     }
                     batches_.push_back(count);
@@ -412,7 +428,7 @@ class potrSendThreadQueueFixture : public testing::Test
                 });
     }
 
-    void record(int path_idx, const void *wire, size_t size, const cplat_ipv4_endpoint *endpoint)
+    int record(int path_idx, const void *wire, size_t size, const cplat_ipv4_endpoint *endpoint)
     {
         potr_packet packet = {};
         SentPacket sent = {};
@@ -432,6 +448,8 @@ class potrSendThreadQueueFixture : public testing::Test
         {
             (void)potr_internal_send_limiter_consume(&ctx_.send_limiter, size);
         }
+
+        return send_result_ ? send_result_(sent) : static_cast<int>(POTR_OK);
     }
 
     potr_peer_id peer_of(int path_idx, const cplat_ipv4_endpoint *endpoint) const

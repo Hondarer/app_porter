@@ -72,8 +72,9 @@ class porter_test_tcp_pair
             cplat_strcpy(service.dst_addr[i], sizeof(service.dst_addr[i]),
                          porter_test_tcp_relay::back_address(i).c_str());
         }
-        if (potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, on_receiver_event, &receiver_,
-                              nullptr) != POTR_OK)
+
+        if (potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U, on_receiver_event,
+                              &receiver_, nullptr) != POTR_OK)
         {
             return false;
         }
@@ -92,8 +93,9 @@ class porter_test_tcp_pair
         {
             sender_callback = on_sender_event;
         }
-        return potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, sender_callback, &sender_,
-                                 nullptr) == POTR_OK;
+
+        return potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U, sender_callback,
+                                 &sender_, nullptr) == POTR_OK;
     }
 
     /*

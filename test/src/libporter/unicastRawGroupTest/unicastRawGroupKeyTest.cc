@@ -206,7 +206,7 @@ TEST_P(unicastRawGroupKeyBoundaryTest, crossing_boundary_is_not_visible_to_appli
         // [状態] - param の認証の方式と経路の数で、固定のメンバー 1 と 2 のサービスを開く。
         // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_service_open(&g, &defs[i], POTR_ROLE_MEMBER, static_cast<uint32_t>(i + 1U), nullptr, 0U,
-                                             kCallbacks[i], &handles[i], nullptr));
+                                             nullptr, 0U, kCallbacks[i], &handles[i], nullptr));
     }
     for (size_t i = 0U; i < 2U; i++)
     {
@@ -341,7 +341,8 @@ TEST_F(unicastRawGroupKeyTest, altered_and_replayed_packets_around_wrap_do_not_m
     potr_context *ha = nullptr;
     // [状態] - 事前共有鍵で暗号化するメンバー 1 のサービスを開き、ha に保持する。
     // [状態確認] - メンバー 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
     RawUdpSender b;
     ASSERT_TRUE(b.open("127.0.0.2", port)); // [状態確認] - メンバー 2 の送信側の b.open() の戻り値が true であること。
     const auto build = [&](uint32_t seq, uint64_t hi, uint64_t lo, const std::string &text)
@@ -427,7 +428,8 @@ TEST_F(unicastRawGroupKeyTest, psk_failures_stop_whole_service_until_reopened)
     potr_context *ha = nullptr;
     // [状態] - 事前共有鍵で暗号化するメンバー 1 のサービスを開き、ha に保持する。
     // [状態確認] - メンバー 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
     RawUdpSender stations[2];
     // [状態確認] - メンバー 2 の送信側の stations[0].open() の戻り値が true であること。
     ASSERT_TRUE(stations[0].open("127.0.0.2", port));
@@ -478,7 +480,8 @@ TEST_F(unicastRawGroupKeyTest, psk_failures_stop_whole_service_until_reopened)
     send(3U, 42U, 1U, 0U, 15U, "c1", false);      // [手順] - 停止した後に、メンバー 3 の正しい DATA を送信する。
     const int close_ret = potr_service_close(ha); // [手順] - サービスを閉じて開き直す。
     // [状態確認] - 開き直した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[1], &reopened, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[1],
+                                         &reopened, nullptr));
     send(3U, 42U, 2U, 0U, 16U, "c2", false); // [手順] - 開き直した後に、メンバー 3 の DATA を送信する。
     const bool resumed = logs[1].waitForData("c2");
 
@@ -530,7 +533,7 @@ TEST_F(unicastRawGroupKeyTest, cert_failures_stop_only_that_peer_until_new_hands
         // [状態] - 証明書方式の固定のメンバー 1 から 3 のサービスを開く。
         // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_service_open(&g, &defs[i], POTR_ROLE_MEMBER, static_cast<uint32_t>(i + 1U), nullptr, 0U,
-                                             kCallbacks[i], &handles[i], nullptr));
+                                             nullptr, 0U, kCallbacks[i], &handles[i], nullptr));
     }
     // [状態確認] - 3 局のそれぞれで 2 件の POTR_EVENT_CONNECTED を待つ waitForEvent() の戻り値が true であること。
     ASSERT_TRUE(logs[0].waitForEvent(POTR_EVENT_CONNECTED, 2U, 20000) &&
@@ -634,9 +637,11 @@ TEST_F(unicastRawGroupKeyTest, handshake_of_finished_session_waits_for_timeout)
     potr_context *hr = nullptr;
     // [状態] - 証明書方式の固定のメンバー 1 と範囲のメンバー 10 のサービスを開き、接続した状態にする。
     // [状態確認] - メンバー 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &fixed, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&g, &fixed, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha,
+                                         nullptr));
     // [状態確認] - メンバー 10 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &range, POTR_ROLE_MEMBER, 10U, nullptr, 0U, kCallbacks[1], &hr, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&g, &range, POTR_ROLE_MEMBER, 10U, nullptr, 0U, nullptr, 0U, kCallbacks[1],
+                                         &hr, nullptr));
     // [状態確認] - POTR_EVENT_CONNECTED を待つ logs[0].waitForEvent() の戻り値が true であること。
     ASSERT_TRUE(logs[0].waitForEvent(POTR_EVENT_CONNECTED, 1U, 20000));
     const std::vector<SentPacket> handshakes = sent.from(10U, POTR_FLAG_HANDSHAKE);
@@ -722,15 +727,16 @@ TEST_F(unicastRawGroupKeyTest, untrusted_certificate_does_not_use_peer_slot)
     potr_peer_id found = POTR_PEER_NA;
     // [状態] - メンバー 1 のサービスを開き、ha に保持する。
     // [状態確認] - メンバー 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &fixed, POTR_ROLE_MEMBER, 1U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&g, &fixed, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha,
+                                         nullptr));
 
     // Pre-Assert
 
     // Act
     // [手順] - 別の CA が発行した証明書を持つ端局を開き、認証の失敗が 2 回記録されるまで待機する。
     // [状態確認] - 別の CA の証明書を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&g, &untrusted, POTR_ROLE_MEMBER, 10U, bind_untrusted, 1U, kCallbacks[1], &hx,
-                                         nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&g, &untrusted, POTR_ROLE_MEMBER, 10U, bind_untrusted, 1U, nullptr, 0U,
+                                         kCallbacks[1], &hx, nullptr));
     const bool failed = waitUntil([&] { return log.count("certificate: authentication failed") >= 2U; }, 20000);
     // [手順] - 接続できていない端局から全員へ potr_service_send() を呼び出す。
     const int untrusted_ret = potr_service_send(hx, POTR_PEER_ALL, "x", 1U, POTR_SEND_BLOCKING, nullptr);
@@ -738,8 +744,8 @@ TEST_F(unicastRawGroupKeyTest, untrusted_certificate_does_not_use_peer_slot)
     const PeerState state = readPeerState(ha, 10U);
     // [手順] - 正しい証明書を持つ端局を開き、接続が通知されるまで待機する。
     // [状態確認] - 正しい証明書を指定した potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK,
-              potr_service_open(&g, &trusted, POTR_ROLE_MEMBER, 10U, bind_trusted, 1U, kCallbacks[2], &hy, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&g, &trusted, POTR_ROLE_MEMBER, 10U, bind_trusted, 1U, nullptr, 0U,
+                                         kCallbacks[2], &hy, nullptr));
     const bool connected = logs[0].waitForEvent(POTR_EVENT_CONNECTED, 1U, 20000);
     const int trusted_ret = potr_peer_find_by_address(ha, "127.0.13.1", &found);
 

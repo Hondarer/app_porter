@@ -9,7 +9,7 @@
 - 受信パケットの認証と送信元照合は `thread_recv_validate.c` が担当します。呼び出し側の検証順序を維持し、未認証のパケットでピアを作成しないようにします。
 - セッション採用は `thread_recv_session.c` が担当します。1:1 と TCP の FIN は採用後に処理し、N:1 の FIN は session triplet で特定したピアに対して直接処理します。
 - FIN の判定と発火は `thread_recv_fin.c` が担当します。呼び出し側が `recv_window_mutex` を保持している場合は、発火の前に解放します。
-- NACK の判定、REJECT、順序整列は `thread_recv_window.c` が担当します。1:1 と N:1 は受信状態ビュー経由で NACK、REJECT、ウィンドウ投入を共有します。
+- NACK の判定 (再送が失われたかどうかの判定を含む)、REJECT、順序整列は `thread_recv_window.c` が担当します。1:1 と N:1 は受信状態ビュー経由で NACK、REJECT、ウィンドウ投入を共有します。
 - NACK に応える再送は、送信スレッド (`potr_send_thread.c`) が担当します。`thread_recv_window.c` は、送信ウィンドウのパケットに印を付けて再送を渡すだけで、DATA を送りません。新しい DATA の登録と再送を同じスレッドで行い、求められた DATA が再送の前に送信ウィンドウから外れないようにするためです。
 - ソケットへの書き込みは、`infra/potr_socket_io.c` の関数を使います。送信の速さの制限の残量を、この関数が差し引くためです。接続を公開する前など、ほかの関数で直接書き込む箇所を加える場合は、書き込めた長さを `potr_internal_count_sent_size()` に渡してください。
 - 送信の速さの制限で残量を待つのは、送信スレッドだけです。ほかのスレッドが DATA を送る処理を加えると、上限の式が成り立たなくなります。
@@ -20,7 +20,7 @@
 セッション採用と FIN 制御は受信状態の更新として切り出し済みです。  
 再送と順序整列は受信ループから分離済みです。ループ側に公開するのは、外側パケットの投入、REJECT、NACK への応答、PING 欠番走査、リオーダー期限切れの入口だけです。  
 リオーダー待機は、N:1 と `unicast_raw_group` ではピアごとに管理します。`reorder_timeout` の実効値が 0 の場合は、待たずに欠番を処理します (再送する通信種別では NACK の送出、RAW では欠番を飛ばす処理)。  
-N:1 の NACK 重複抑制は、1:1 と同じ時間窓でピアごとのバッファーを使用します。バッファーは送信スレッドも書くため、`send_window_mutex` で保護します。  
+N:1 の NACK 重複抑制は、1:1 と同じ時間窓でピアごとのバッファーを使用します。バッファーは送信スレッドも書くため、`send_window_mutex` で保護します。NACK に載せる「受け入れた最大の送出番号」は、パケットを受け入れた箇所 (`thread_recv_dispatch.c`、`certificate.c` と、REJECT は `thread_recv_window.c`) で記録し、UDP の受信スレッドだけが使います。  
 受信ループに残る個別処理は、ピア検索と mutex、および TCP ストリームのフレーム読み取りです。
 
 ## TCP マルチパスの受信バッファー共有への対策
@@ -58,7 +58,8 @@ Windows/MSVC での実行は未確認です。
 
 porter 直下で `make`、`make test`、宣言や Doxygen 出力を変更した場合は `make doxy` を実行します。  
 通信処理の変更時には、結合テスト `test/src/integration/porterSendRecvTest/bin/porterSendRecvTest` が実行されたことを確認します。  
-このテストは別プロセスの `porter-test` を起動するため、ビルドの差分判定だけで省略された場合は実行ファイルを直接起動します。
+このテストは別プロセスの `porter-test` を起動するため、ビルドの差分判定だけで省略された場合は実行ファイルを直接起動します。  
+`porter-test` の参加者の役割を変更した場合は、`test/src/integration/porterTestMemberTest/bin/porterTestMemberTest` も同じように確認します。
 
 Linux では porter と cplat に加え、cjson、zlib、testfw の共有ライブラリを探索できる環境が必要です。  
 ビルド後は内容のある `.warn` を確認し、Windows/MSVC の未実行結果を Linux/GCC の結果と混同しないでください。

@@ -17,14 +17,24 @@
     EXPORT_ENTRY(potr_service_open, \
                  int(POTR_API *)(const potr_global_config *global, const potr_service_def *service, potr_role role, \
                                  uint32_t member_id, const char *const *bind_addrs, size_t bind_addr_count, \
-                                 potr_recv_fn callback, potr_context **handle, const char *trace_config_path)) \
+                                 const potr_block_entry *blocks, size_t block_count, potr_recv_fn callback, \
+                                 potr_context **handle, const char *trace_config_path)) \
     EXPORT_ENTRY(potr_service_open_from_config, \
                  int(POTR_API *)(const char *config_path, int64_t service_id, potr_role role, uint32_t member_id, \
-                                 const char *const *bind_addrs, size_t bind_addr_count, potr_recv_fn callback, \
+                                 const char *const *bind_addrs, size_t bind_addr_count, \
+                                 const potr_block_entry *blocks, size_t block_count, potr_recv_fn callback, \
                                  potr_context **handle)) \
     EXPORT_ENTRY(potr_service_send, int(POTR_API *)(potr_context * handle, potr_peer_id peer_id, const void *data, \
                                                     size_t size, int flags, potr_send_results *results)) \
     EXPORT_ENTRY(potr_peer_disconnect, int(POTR_API *)(potr_context * handle, potr_peer_id peer_id)) \
+    EXPORT_ENTRY(potr_service_renew_group_key, int(POTR_API *)(potr_context * handle)) \
+    EXPORT_ENTRY(potr_service_block, \
+                 int(POTR_API *)(potr_context * handle, const potr_block_peer *peer, size_t path_index)) \
+    EXPORT_ENTRY(potr_service_unblock, \
+                 int(POTR_API *)(potr_context * handle, const potr_block_peer *peer, size_t path_index)) \
+    EXPORT_ENTRY(potr_service_get_blocks, int(POTR_API *)(potr_context * handle, potr_block_info * items, \
+                                                          size_t capacity, size_t *total)) \
+    EXPORT_ENTRY(potr_peer_connect, int(POTR_API *)(potr_context * handle, const potr_block_peer *peer)) \
     EXPORT_ENTRY(potr_service_close, int(POTR_API *)(potr_context * handle)) \
     EXPORT_ENTRY(potr_tracer_get, cplat_tracer *(POTR_API *)(void)) \
     EXPORT_ENTRY(potr_service_get_type, int(POTR_API *)(const char *config_path, int64_t service_id, potr_type *type)) \

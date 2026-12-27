@@ -4225,3 +4225,61 @@ TEST(receiverReportTest, request_including_capacity_accumulates_and_excludes)
     // Cleanup
     FreeReceivers(&ctx);
 }
+
+// 活動中から外した受信者の送出上限と抑制の要求を破棄し、残りの受信者だけで送出を判定し、受信報告が届けば活動中に戻すことの確認
+// potr-req: id=POTR-SECURITY-FUNC-017; uuid=51aa870b-c12e-43ab-967f-038b0c618785
+TEST(receiverReportTest, retired_receiver_no_longer_limits_sending_until_it_reports)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    size_t tracked = 0U;
+    potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
+    SetupMonitoringSender(&ctx, 1U);
+    ctx.flow_control_config.feedback_percent = 5U;
+    ctx.send_window.next_seq = 100U;
+    // [状態] - 単調時刻を 1000 [ms] とするように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(DoAll(SetArgPointee<0>(MonoMs(1000U)), Return(CPLAT_OK)));
+    // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
+    AcceptReport(&ctx, 1U, 42U, 120U);
+    AcceptReport(&ctx, 2U, 42U, 160U);
+    AcceptFlowControl(&ctx, 1U, (uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS, 100U);
+    AcceptReport(&ctx, 3U, 42U, 200U);
+    // [状態] - 受信者 1 (監視対象、送出上限 100、抑制の要求が有効)、受信者 2 と 3 (監視対象でない) を用意する。
+    potr_internal_receiver *retired = FindReceiver(&ctx, 1U);
+    potr_internal_receiver *excluded = FindReceiver(&ctx, 3U);
+    excluded->flow_excluded = 1; // [状態] - 受信者 3 を、除外中とする。
+    const int monitored_before = retired->flow_monitored;
+    // Pre-Assert
+    // Act
+    const int suppressed_before =
+        potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1000U), 100U, &tracked, &until_ms);
+    potr_internal_receiver_retire_locked(&ctx, retired, MonoMs(1100U));
+    potr_internal_receiver_retire_locked(&ctx, excluded, MonoMs(1100U));
+    const int suppressed_after = potr_internal_receiver_flow_suppressed(&ctx, MonoMs(1100U), 100U, &tracked, &until_ms);
+    const potr_internal_receiver retired_state = *retired;
+    const int other_monitored = FindReceiver(&ctx, 2U)->flow_monitored;
+    const int excluded_after = excluded->flow_excluded;
+    // [手順] - 受信者 1 と 3 を活動中から外し、前後で、次の通番 100 の送出を止めるかを判定する。
+    AcceptReport(&ctx, 1U, 42U, 130U); // [手順] - 受信者 1 の受信報告を受理する。
+    // Assert
+    EXPECT_EQ(1, monitored_before);                    // [確認_正常系] - 外す前は、受信者 1 が監視対象であること。
+    EXPECT_EQ(1, suppressed_before);                   // [確認_正常系] - 外す前は、送出を止めること。
+    EXPECT_EQ(0, suppressed_after);                    // [確認_正常系] - 外した後は、送出を止めないこと。
+    EXPECT_EQ(0, retired_state.active);                // [確認_正常系] - 受信者 1 が活動中でなくなること。
+    EXPECT_EQ(0, retired_state.flow_monitored);        // [確認_正常系] - 受信者 1 が監視対象から外れること。
+    EXPECT_EQ(0U, retired_state.flow_send_limit);      // [確認_正常系] - 受信者 1 の送出上限を破棄すること。
+    EXPECT_EQ(0U, retired_state.flow_request_reasons); // [確認_正常系] - 受信者 1 の要求の理由を消すこと。
+    // [確認_正常系] - 受信者 1 が離脱した時刻を 1100 [ms] とすること。
+    EXPECT_TRUE(SameTime(MonoMs(1100U), retired_state.retired_at));
+    EXPECT_EQ(1, other_monitored); // [確認_正常系] - 残った受信者 2 を監視対象に選ぶこと。
+    EXPECT_EQ(0, excluded_after);  // [確認_正常系] - 受信者 3 の除外を解くこと。
+    EXPECT_EQ(1, retired->active); // [確認_正常系] - 受信報告を受けた受信者 1 が、活動中に戻ること。
+    // Cleanup
+    FreeReceivers(&ctx);
+}

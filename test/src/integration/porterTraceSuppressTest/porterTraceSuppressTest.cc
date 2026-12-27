@@ -570,8 +570,8 @@ class porterTraceSuppressFixture : public Test
             s_opening = index;
         }
         // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
-        ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, role, member_id, nullptr, 0U, callback, &handles[index],
-                                             trace_file));
+        ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, role, member_id, nullptr, 0U, nullptr, 0U, callback,
+                                             &handles[index], trace_file));
     }
     // [サブ手順終了]
 

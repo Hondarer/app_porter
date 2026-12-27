@@ -383,10 +383,10 @@ TEST_P(certificateGenerationTest, crossing_boundary_is_not_visible_to_applicatio
     service_handle stations[2];
     // [状態] - param の種別と保護の方式で、受信側と送信側のサービスを開く。
     // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U,
-                                         kRecorders[1], &stations[1].value, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr,
+                                         0U, kRecorders[1], &stations[1].value, nullptr));
     // [状態確認] - 送信側の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, 0U, nullptr, 0U,
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
                                          two_way ? kRecorders[0] : nullptr, &stations[0].value, nullptr));
     const auto peer_for = [&](size_t from)
     { return (param.type == POTR_TYPE_UNICAST_BIDIR_N1 && from == 1U) ? POTR_PEER_ALL : POTR_PEER_NA; };

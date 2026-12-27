@@ -92,8 +92,8 @@ struct SendRecord
     {
         ON_CALL(mock_porter, potr_service_get_type(_, _, _))
             .WillByDefault(DoAll(SetArgPointee<2>(POTR_TYPE_UNICAST), Return(POTR_OK)));
-        ON_CALL(mock_porter, potr_service_open_from_config(_, _, _, _, _, _, _, _))
-            .WillByDefault(DoAll(SetArgPointee<7>(nullptr), Return(POTR_OK)));
+        ON_CALL(mock_porter, potr_service_open_from_config(_, _, _, _, _, _, _, _, _, _))
+            .WillByDefault(DoAll(SetArgPointee<9>(nullptr), Return(POTR_OK)));
         ON_CALL(mock_porter, potr_service_close(_)).WillByDefault(Return(POTR_OK));
         ON_CALL(mock_porter, potr_service_send(_, _, _, _, _, _))
             .WillByDefault(

@@ -36,7 +36,7 @@
 /** potr_packet のワイヤー フォーマットで payload_size が始まる位置 [byte]。 */
 #define POTR_PACKET_PAYLOAD_SIZE_OFFSET 30U
 
-/** 版 6 を確定するために先行して読むヘッダー長 [byte]。protocol_version の末尾までです。 */
+/** 版を確定するために先行して読むヘッダー長 [byte]。protocol_version の末尾までです。 */
 #define POTR_PACKET_VERSION_PREFIX_SIZE 40U
 
 /** potr_packet のワイヤー フォーマットで flags が始まる位置 [byte]。 */
@@ -62,8 +62,10 @@
 #define POTR_PKT_SIZE_PAYLOAD_SIZE        2U
 #define POTR_PKT_OFF_MAX_RECEIVE_PAYLOAD  32U
 #define POTR_PKT_SIZE_MAX_RECEIVE_PAYLOAD 2U
-#define POTR_PKT_OFF_TIME_STATE           34U
-#define POTR_PKT_SIZE_TIME_STATE          2U
+#define POTR_PKT_OFF_KEY_NUMBER           34U
+#define POTR_PKT_SIZE_KEY_NUMBER          1U
+#define POTR_PKT_OFF_TIME_STATE           35U
+#define POTR_PKT_SIZE_TIME_STATE          1U
 #define POTR_PKT_OFF_PROTOCOL_VERSION     36U
 #define POTR_PKT_SIZE_PROTOCOL_VERSION    4U
 #define POTR_PKT_OFF_MEMBER_ID            40U
@@ -82,6 +84,17 @@
 #define POTR_PKT_SIZE_ELAPSED_NSEC        8U
 #define POTR_PKT_OFF_SESSION_UTC_NSEC     88U
 #define POTR_PKT_SIZE_SESSION_UTC_NSEC    8U
+
+/**
+ * NACK のペイロード長 [byte]。
+ * 要求する側が相手のセッションから受け入れた最大の送出番号の下位 96 ビットを、ヘッダーと同じ並び
+ * (tx_counter_high、tx_counter、ネットワーク バイト オーダー) で格納する。
+ */
+#define POTR_NACK_PAYLOAD_SIZE (POTR_PKT_SIZE_TX_COUNTER_HIGH + POTR_PKT_SIZE_TX_COUNTER)
+
+static_assert(POTR_NACK_PAYLOAD_SIZE == 12U &&
+                  POTR_PKT_OFF_TX_COUNTER == POTR_PKT_OFF_TX_COUNTER_HIGH + POTR_PKT_SIZE_TX_COUNTER_HIGH,
+              "porter: nack payload must hold the 96-bit transmit counter");
 
 /** 1 パケットのペイロードの最大長として扱う下限 [byte]。設定の max_payload の下限と同じ。 */
 #define POTR_INTERNAL_PAYLOAD_MIN 64U
@@ -461,13 +474,18 @@ extern "C"
 
     /**
      *  @brief          NACK パケットを構築します。
-     *  @param[out]     packet      構築結果を格納するパケット構造体へのポインター。
-     *  @param[in]      shdr        セッション識別ヘッダーへのポインター。
-     *  @param[in]      nack_num    再送要求する通番。
+     *  @param[out]     packet       構築結果を格納するパケット構造体へのポインター。
+     *  @param[in]      shdr         セッション識別ヘッダーへのポインター。
+     *  @param[in]      nack_num     再送要求する通番。
+     *  @param[out]     payload      ペイロードの格納先 (POTR_NACK_PAYLOAD_SIZE [byte])。NULL は許可しません。
+     *                               packet->payload が指すため、packet を使い終わるまで保持してください。
+     *  @param[in]      counter_high 要求先のセッションから受け入れた最大の送出番号の下位 96 ビットのうち、上位 32 ビット。
+     *  @param[in]      counter_low  同じ送出番号の下位 64 ビット。
      *  @return         成功時は POTR_OK、引数が不正な場合は POTR_ERR_INVALID_ARGUMENT を返します。
      */
     extern int potr_internal_packet_build_nack(potr_packet *packet, const potr_internal_packet_session_hdr *shdr,
-                                               uint32_t nack_num);
+                                               uint32_t nack_num, uint8_t *payload, uint32_t counter_high,
+                                               uint64_t counter_low);
 
     /**
      *  @brief          フロー制御パケットを構築します。

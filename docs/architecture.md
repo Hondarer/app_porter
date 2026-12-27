@@ -151,8 +151,9 @@ Table: まとめ送りの方式
 - 欠番検出と NACK 送出 (reorder_timeout > 0 の場合は待機後に送出)
 - RAW モードで届かない通番を飛ばしたときの、`POTR_EVENT_DISCONNECTED` と `POTR_EVENT_CONNECTED` の発火
 - FIN / REJECT パケット受信による `POTR_EVENT_DISCONNECTED` 発火
-- ヘルス チェック タイムアウト監視による `POTR_EVENT_DISCONNECTED` 発火
+- ヘルス チェック タイムアウト監視による `POTR_EVENT_DISCONNECTED` 発火 (届いているパケットを読み終えてから判定する)
 - 欠番を待つ期限の監視 (`reorder_timeout` の実効値が 0 でない場合): 期限を過ぎたら、NACK を送出するか、RAW モードでは届かない通番を飛ばす
+- 再送を待つ期限の監視: 先頭の欠番の再送が届かない間、NACK を送り直し、期限を過ぎたら切断する (`POTR_EVENT_DISCONNECTED` 発火)
 
 ### unicast_bidir のスレッド構成
 
@@ -290,7 +291,7 @@ Table: TCP SENDER のスレッド構成と役割
 
 | スレッド | 数 | 役割 |
 |---|---|---|
-| connect スレッド | N | path ごとに起動。`connect()` で接続を確立し、成功したら recv / health スレッドを起動します。切断後は `reconnect_interval` 待機して再試行します。 |
+| connect スレッド | N | path ごとに起動。`connect()` で接続を確立し、成功したら recv / health スレッドを起動します。切断後は `reconnect_interval` 待機して再試行します。閉塞している path では、解除するまで接続を始めません。再接続を無効にしている場合も、解除した後に 1 回接続を試みます。 |
 | 送信スレッド | 1 | 全 path 共有。送信キューからエレメントを取り出し、全アクティブ path にループ送信します。各 path の送信前に `potr_internal_tcp_check_writable()` (`cplat_socket_watch_wait_writable()` の無待機確認) で書き込み可能を確認し、バッファー満杯の path は、他 path へ書き込めた場合に限り今回のパケット列を飛ばします (どの path にも書き込めない場合は、空きを待って書き込みます)。キューにある複数の DATA パケットは、path ごとに連結して 1 回の送信で書き込みます ([プロトコル](protocol.md) のパッキングの動作を参照)。 |
 | recv スレッド | N | path ごとに起動。PING 応答 (`ack_num > 0`) を受信して対応する health スレッドに通知します。TCP 接続断を検知したら `tcp_active_paths` をデクリメントし、0 になった時点で `POTR_EVENT_DISCONNECTED` を発火します。 |
 | health スレッド | N | path ごとに起動。`tcp_health_interval` 周期で PING 要求を送信します。`tcp_health_timeout` 以内に応答を受信しなければその path の接続断と判定して対象世代へ閉じる要求 (`potr_internal_tcp_conn_request_close()`) を発行します。 |
@@ -590,7 +591,9 @@ Table: potr_context が保持する情報カテゴリ
 | 圧縮バッファー | 展開作業バッファー (`max_message_size` バイト) |
 | 暗号バッファー | 暗号化の作業バッファー (`max_payload` + 16 バイト) と、復号の作業バッファー (`max_payload` と 1,376 バイトの大きいほう) |
 | 受信バッファー | 受信した 1 パケットを置くバッファー (ヘッダー長 + `max_payload` と 1,376 バイトの大きいほう)。UDP では、受け取れる大きさを超えたことを見分けるため、1 バイト多く確保する |
-| NACK 重複抑制 | 直近 NACK のリング バッファー (16 要素) |
+| NACK 重複抑制 | 直近の再送と REJECT の通番、送出番号、経路の数、時刻のリング バッファー (16 要素) |
+| 受け入れた最大の送出番号 | 相手のセッションから受け入れたパケットの最大の送出番号。NACK のペイロードに載せる |
+| 送出が拒まれている宛先 | UDP の送出を OS に拒まれている宛先ごとの、最後に診断ログへ出力したエラーと時刻、拒まれた件数 (path ごとに最大 1,024 件)。`udp_send_mutex[i]` で保護する |
 | 欠番の待機の状態 | 待っている欠番の通番と期限、RAW モードで PING または FIN が示した送信済みの終わりと、飛ばした欠番の通知の状態 (`recv_gap`) |
 
 > **TCP 通信種別について**: `POTR_TYPE_TCP` / `POTR_TYPE_TCP_BIDIR` では以下の追加フィールドを保持します。
@@ -616,7 +619,8 @@ Table: potr_context が保持する情報カテゴリ
 `libporter` が管理するすべてのソケットは、通信開始前に `cplat_socket_watch_attach()` で登録して非ブロッキングのまま運用し、ブロッキングへ戻しません。
 
 - **UDP**: `udp_watch[i]` とサービス共通の解除オブジェクト `recv_cancel` を使用し、送信は `udp_send_mutex[i]` の下で `potr_internal_udp_sendto()` (100 [ms] 絶対期限、延長なし、短い送信は `POTR_ERR_IO`) と、DATA のまとめ送りの `potr_internal_udp_sendto_multi()` (同じ期限の規則、一部だけ送れた場合の残りは 1 個ずつ 1 回ずつ試行) に統一します。
-- **TCP 接続世代**: 接続管理スレッドが経路 `i` の接続世代 (`tcp_conn_generation[i]`, `tcp_conn_watch[i]`, `tcp_conn_cancel[i]`) を所有します。停止要求は `potr_internal_tcp_conn_request_close()` により `tcp_lifecycle_mutex[i]` の下で閉じる状態を設定して `tcp_conn_cancel[i]` へ通知します (送信用ロック `tcp_send_mutex[i]` は取得しません)。解放 (`potr_internal_tcp_conn_release()`) は受信・ヘルス チェック終了後に `tcp_send_mutex[i]` -> `tcp_lifecycle_mutex[i]` の順で取得し、公開解除後に `watch_detach` -> `socket_close` -> `cancel_dispose` の順で行います。
+- **UDP の送出の失敗**: 送出を OS に拒まれたことは、`potr_internal_udp_send_refusal_note()` が、経路と宛先の組ごとに診断ログへ残します。出力の契機は [UDP の送出の失敗の診断ログ](api.md#udp-の送出の失敗の診断ログ) のとおりで、送出のたびに判定するため、出力のためのスレッドやタイマーはありません。再送をしない種別では、送信スレッドが、外側パケットごとにすべての経路で拒まれたかを調べ、そのパケットにデータを載せたエントリを `POTR_ERR_IO` の失敗として送信キューへ記録します。
+- **TCP 接続世代**: 接続管理スレッドが経路 `i` の接続世代 (`tcp_conn_generation[i]`, `tcp_conn_watch[i]`, `tcp_conn_cancel[i]`) を所有します。停止要求は `potr_internal_tcp_conn_request_close()` により `tcp_lifecycle_mutex[i]` の下で閉じる状態を設定して `tcp_conn_cancel[i]` へ通知します (送信用ロック `tcp_send_mutex[i]` は取得しません)。相手の FIN を処理した受信スレッドは、全経路へ停止要求を出します。自局が FIN_ACK を待っている間は、停止要求の代わりに、その時点の接続世代を `tcp_finished_generation[i]` に記録し (`tcp_recv_mutex` で保護)、その世代の接続では FIN_ACK だけを処理します。解放 (`potr_internal_tcp_conn_release()`) は受信・ヘルス チェック終了後に `tcp_send_mutex[i]` -> `tcp_lifecycle_mutex[i]` の順で取得し、公開解除後に `watch_detach` -> `socket_close` -> `cancel_dispose` の順で行います。
 - **TCP のロックの取得順**: 複数のロックを重ねて取得する場合の順は、`potr_context.h` の `tcp_recv_mutex` の説明で定めます。`tcp_send_mutex[i]` は、相手が読まない間、送信可能を待って保持し続けるため、`tcp_state_mutex` を保持したまま取得しません。経路の選択は、`tcp_lifecycle_mutex[i]` の下で接続の有無を確かめます。
 - **TCP の閉じる期限**: 期限は、サービスを閉じるスレッドが 1 回だけ公開し、各スレッドは `potr_internal_tcp_close_remaining()` でロックを取得せずに確かめます。この関数は、期限で待機または書き込みを打ち切る場合に、打ち切りを `tcp_close_timed_out` へ記録します。DATA を送る役割の `potr_service_close()` は、相手の FIN_ACK を受けないまま打ち切りが記録された場合に、どのスレッドが打ち切ったかによらず `POTR_ERR_TIMEOUT` を返します。
 - **解除通知と Windows 構成**: 有効な解除オブジェクトへの `cplat_socket_wait_cancel_signal()` は常に `CPLAT_OK` を返し、OS の起床通知が失敗しても待機側の最大 50 [ms] ごとの内部確認で解除を検出します。Windows の `cplat_socket_watch` は登録ごとに 3 つの手動リセット イベントとロックを用い、内部スレッドを生成しません。
@@ -731,12 +735,15 @@ Table: プラットフォーム抽象化の型と定義
  |
  +- HANDSHAKE --→ 証明書方式の OpenSSL メモリ BIO へ投入し、応答があれば全経路へ送出
  |
- +- KEY       --→ 一対多の証明書方式で受信者がグループ鍵を復号して適用
+ +- KEY       --→ 一対多の証明書方式で受信者がグループ鍵を復号して保存し、KEY_ACK を返す
+ |
+ +- KEY_ACK   --→ 一対多の証明書方式の送信者が、受信者の受け取りを記録する
+ |                 配った受信者の全員の返信がそろえば、次の鍵に切り替える
  |
  +- FIN       --→ 必要なら pending_fin
- |                target 到達後に POTR_EVENT_DISCONNECTED 発火 (TCP は FIN_ACK 返送)
+ |                target 到達後に POTR_EVENT_DISCONNECTED 発火 (TCP は FIN_ACK を返送し、全経路の接続を終える)
  |
- +- NACK      --→ 送信ウィンドウから該当パケットを検索
+ +- NACK      --→ 直近の再送の重複でなければ、送信ウィンドウから該当パケットを検索
  |                 存在すれば送信スレッドへ再送を渡す / 存在しなければ REJECT 送出
  |
  +- REJECT    --→ POTR_EVENT_DISCONNECTED 発火 (受信者側)
@@ -910,7 +917,8 @@ TCP は、DATA の受信を生存の確認に使い、閉じる処理に期限 (
 - UDP の全通信種別では DTLS 1.2、TCP (`tcp`、`tcp_bidir`) では TLS 1.3 を使用し、OpenSSL のメモリ BIO を使って生成したバイト列を `POTR_FLAG_HANDSHAKE` パケットのペイロードとして送受信します。
 - 暗号の組は ECDHE と AES-256-GCM に限定して前方秘匿性を確保し、両端が互いの証明書を検証します (`ca_file` + `peer_names` + 任意 `crl_file`、または `pinned_certs`)。`unicast_raw_group` でメンバーに `cert_name` がある場合は、どちらの検証を満たしたときも証明書の名前を照合し、一致しなければ拒否します。
 - ハンドシェイク完了後、RFC 5705 (DTLS 1.2) / RFC 8446 7.5 節 (TLS 1.3) の鍵導出機能 (ラベル `EXPORTER-porter-v2`、文脈に両端のセッション識別子) で 64 バイトを導出し、方向ごとの 32 バイトの鍵に分割します。以後のデータ保護には cplat の AES-256-GCM API を使用します。
-- 一対多 (`multicast`、`broadcast`) では、受信者が送信者のユニキャスト アドレスとポートへハンドシェイクを行い、送信者はセッションごとに生成した 32 バイトのグループ鍵を受信者用の鍵で暗号化して `POTR_FLAG_KEY` で配布します。
+- 一対多 (`multicast`、`broadcast`) では、受信者が送信者のユニキャスト アドレスとポートへハンドシェイクを行い、送信者はセッションごとに生成した 32 バイトのグループ鍵を受信者用の鍵で暗号化して `POTR_FLAG_KEY` で配布します。受信者は、受け取った鍵の番号を `POTR_FLAG_KEY_ACK` で返します。
+- 一対多の送信者は、グループ鍵を替えるスレッドを 1 本起動します。このスレッドは、周期の判定、失効リストの読み直し、受信者の証明書の再検証、鍵の配布と送り直し、期限による切り替えを行います。ファイルの読み取りは通信のロックの外で行い、証明書の再検証は受信者 1 人ごとにロックを取り直すため、送信を止め続けません。手順は [グループ鍵の番号と切り替え](protocol.md#グループ鍵の番号と切り替え) を参照してください。
 
 ```mermaid
 sequenceDiagram
@@ -929,6 +937,7 @@ sequenceDiagram
 
     opt 一対多 (multicast / broadcast)
         S->>R: POTR_FLAG_KEY (受信者用の鍵でグループ鍵を暗号化して配布)
+        R->>S: POTR_FLAG_KEY_ACK (受け取った鍵の番号)
     end
 
     S->>R: POTR_FLAG_DATA / POTR_FLAG_PING (グループ鍵または送信方向鍵で保護)
@@ -972,14 +981,16 @@ cplat_condvar    *health_wakeup;
 
 ### コールバック要件
 
-`POTR_TYPE_UNICAST_BIDIR` では両端ともコールバックが必須です。`member_id` は 0、`bind_addrs` は `NULL`、`bind_addr_count` は 0 です。
+`POTR_TYPE_UNICAST_BIDIR` では両端ともコールバックが必須です。`member_id` は 0、`bind_addrs` は `NULL`、`bind_addr_count` は 0 です。閉塞に対応しない種別のため、`blocks` は `NULL`、`block_count` は 0 です。
 
 ```c
 /* SENDER 側 (設定ファイル使用) */
-potr_service_open_from_config("porter-services.jsonc", 4020, POTR_ROLE_SENDER, 0, NULL, 0, on_recv, &handle);
+potr_service_open_from_config("porter-services.jsonc", 4020, POTR_ROLE_SENDER, 0, NULL, 0, NULL, 0, on_recv,
+                              &handle);
 
 /* RECEIVER 側 (設定ファイル使用) */
-potr_service_open_from_config("porter-services.jsonc", 4020, POTR_ROLE_RECEIVER, 0, NULL, 0, on_recv, &handle);
+potr_service_open_from_config("porter-services.jsonc", 4020, POTR_ROLE_RECEIVER, 0, NULL, 0, NULL, 0, on_recv,
+                              &handle);
 ```
 
 ## 通信種別の比較

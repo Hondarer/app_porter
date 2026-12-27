@@ -59,7 +59,7 @@ extern "C"
         POTR_CONFIG_PATH_GROUP = 3
     } potr_internal_config_path_key_kind;
 
-    /** global オブジェクトの既知キー識別子です (0..23)。 */
+    /** global オブジェクトの既知キー識別子です (0..24)。 */
     typedef enum potr_internal_config_global_field_id
     {
         POTR_CONFIG_GFIELD_WINDOW_SIZE = 0,
@@ -86,10 +86,11 @@ extern "C"
         POTR_CONFIG_GFIELD_UDP_RECEIVE_BUFFER_SIZE,
         POTR_CONFIG_GFIELD_SEND_RATE_LIMIT,
         POTR_CONFIG_GFIELD_SEND_BURST_SIZE,
+        POTR_CONFIG_GFIELD_GROUP_KEY_RENEW_INTERVAL,
         POTR_CONFIG_GFIELD_COUNT
     } potr_internal_config_global_field_id;
 
-    /** services 配下の固定キー識別子です (0..36)。 */
+    /** services 配下の固定キー識別子です (0..37)。 */
     typedef enum potr_internal_config_service_field_id
     {
         POTR_CONFIG_SFIELD_TYPE = 0,
@@ -129,6 +130,7 @@ extern "C"
         POTR_CONFIG_SFIELD_MEMBERS,
         POTR_CONFIG_SFIELD_SEND_RATE_LIMIT,
         POTR_CONFIG_SFIELD_SEND_BURST_SIZE,
+        POTR_CONFIG_SFIELD_GROUP_KEY_RENEW_INTERVAL,
         POTR_CONFIG_SFIELD_COUNT
     } potr_internal_config_service_field_id;
 

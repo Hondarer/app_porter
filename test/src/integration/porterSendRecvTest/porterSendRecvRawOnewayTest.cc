@@ -110,8 +110,8 @@ TEST_P(porterSendRecvRawOnewayTest, sender_does_not_depend_on_receiver_state)
     cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
     // [状態] - unicast_raw の送信役だけを開く。
     // [状態確認] - 送信役の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK,
-              potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, &sender, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U, nullptr,
+                                         &sender, nullptr));
     // [状態] - 送信役から、待ち合わせを指定して 1 件を送るラムダ send() を用意する。
     const auto send = [&](const std::string &text)
     {
@@ -131,8 +131,8 @@ TEST_P(porterSendRecvRawOnewayTest, sender_does_not_depend_on_receiver_state)
         }
         // [手順] - 受信役を開き、1 件を送って届くまで待機してから、受信役を閉じる。これを 2 回繰り返す。
         // [状態確認] - 受信役の potr_service_open() の戻り値が POTR_OK であること。
-        ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, record_event,
-                                             &receiver, nullptr));
+        ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
+                                             record_event, &receiver, nullptr));
         send(text);
         notices.push_back(wait_for_notices("C " + text + " "));
         // [状態確認] - 受信役の potr_service_close() の戻り値が POTR_OK であること。
@@ -145,8 +145,8 @@ TEST_P(porterSendRecvRawOnewayTest, sender_does_not_depend_on_receiver_state)
     }
     // [手順] - 受信役をもう 1 度開き、1 件が届いた後に、送信役を閉じる。
     // [状態確認] - 受信役の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, record_event,
-                                         &receiver, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
+                                         record_event, &receiver, nullptr));
     send("last");
     notices.push_back(wait_for_notices("C last "));
     const int sender_close_ret = potr_service_close(sender);

@@ -238,6 +238,23 @@ extern "C"
     uint8_t potr_internal_receiver_groups_at_locked(potr_context *ctx, cplat_monotonic_time now);
 
     /**
+     *  @brief          受信者を活動中から外し、送信を待たせる相手と監視対象から除きます。
+     *
+     *  認証の状態を破棄した受信者に使います。以後の受信報告とフロー制御パケットを受け付けられず、
+     *  保持している送出上限と抑制の要求が更新されないため、期限を待たずに破棄します。\n
+     *  受信者の項目は残します。受信者が鍵を確立し直し、受信報告が届いた時点で活動中に戻ります。
+     *
+     *  @param[in,out]  ctx         送信者。NULL は許可しません。
+     *  @param[in,out]  receiver    ctx の管理表にある受信者。NULL は許可しません。
+     *  @param[in]      now         単調増加時刻。
+     *  @note           呼び出し側が callback_mutex を保持します。所有権は移動しません。
+     *                  待っている送信スレッドに判定し直させるため、呼び出し側は、ロックを解放した後に
+     *                  potr_internal_send_queue_wake_flow() を呼びます。
+     */
+    void potr_internal_receiver_retire_locked(potr_context *ctx, potr_internal_receiver *receiver,
+                                              cplat_monotonic_time now);
+
+    /**
  *  @brief          片方向 UDP の送信者が、受信者からの抑制の要求と送出上限によって送出を止めるべきかを判定します。
  *
  *  受信者が「止める状態」であるとは、有効な (期限内の) 要求があるか、受理した送出上限に達している

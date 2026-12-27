@@ -146,14 +146,31 @@ extern "C"
      *  @retval         POTR_ERR_TIMEOUT        100 [ms] の絶対期限内に送信できませんでした。
      *  @retval         POTR_ERR_CANCELED       `recv_cancel` により待機が解除されました。
      *  @retval         POTR_ERR_IO             短い送信、または OS の送信失敗が発生しました。
+     *  @retval         POTR_ERR_BLOCKED        宛先への送出を閉塞しています。何も送りません。
      *  @retval         POTR_ERR_INVALID_ARGUMENT 引数が不正です。
      *
      *  `udp_send_mutex[path_idx]` で送信と送信可能待機を直列化します。\n
+     *  閉塞の判定も同じロックの中で行うため、閉塞の記録を加えた後に始まる送出は、すべて `POTR_ERR_BLOCKED` となります。\n
      *  `CPLAT_ERR_WOULD_BLOCK` の場合は最初の試行から 100 [ms] の絶対期限内で待機と再試行を繰り返し、
-     *  期限を延長しません。短い送信は `POTR_ERR_IO` とし、残りを別データグラムとして送りません。
+     *  期限を延長しません。短い送信は `POTR_ERR_IO` とし、残りを別データグラムとして送りません。\n
+     *  送信の失敗と回復は、potr_internal_udp_send_refusal_note() で診断ログに残します。
      */
     extern int potr_internal_udp_sendto(potr_context *ctx, int path_idx, const void *buf, size_t size,
                                         const cplat_ipv4_endpoint *endpoint, cplat_error *detail_out);
+
+    /**
+     *  @brief          閉塞している宛先へ、閉塞を知らせる FIN のデータグラムを送信します。
+     *  @param[in,out]  ctx        セッション コンテキスト。
+     *  @param[in]      path_idx   送信経路インデックス。
+     *  @param[in]      buf        送信データ。
+     *  @param[in]      size       送信データのバイト数。
+     *  @param[in]      endpoint   送信先エンドポイント。
+     *  @return         potr_internal_udp_sendto() と同じです。ただし、閉塞の判定を行わないため、`POTR_ERR_BLOCKED` は返しません。
+     *
+     *  閉塞の記録を加えた後に、最後のパケットとして FIN を送るために使います。
+     */
+    extern int potr_internal_udp_sendto_block_fin(potr_context *ctx, int path_idx, const void *buf, size_t size,
+                                                  const cplat_ipv4_endpoint *endpoint);
 
     /**
      *  @brief          登録済み UDP ソケットから、複数のデータグラムを 1 回の一括の送信で送ります。
@@ -176,14 +193,17 @@ extern "C"
      *  | `POTR_ERR_TIMEOUT`  | 期限内に送信可能になりませんでした。                                 |
      *  | `POTR_ERR_CANCELED` | `recv_cancel` により待機が解除されました。                           |
      *  | `POTR_ERR_IO`       | 短い送信、OS の送信失敗、未登録のソケットのいずれかです。            |
+     *  | `POTR_ERR_BLOCKED`  | 宛先への送出を閉塞しているため、送りませんでした。                   |
      *
+     *  閉塞している宛先が含まれる場合は、残りのデータグラムを、先頭から順に 1 個ずつの送信で送ります。\n
      *  一括の送信で送信の空きがない場合 (`CPLAT_ERR_WOULD_BLOCK`) は、`potr_internal_udp_sendto()` と同じく、
      *  最初の試行から 100 [ms] の絶対期限内で送信可能を待ち、まだ送っていない先頭から送り直します。
      *  期限の超過と解除では、残りのデータグラムすべてに同じ結果を格納します。\n
      *  一括の送信が一部だけを送って戻った場合は、送れなかった残りのデータグラムを、
      *  先頭から順に 1 個ずつの送信で 1 回ずつ試みます。一括の送信は途中で失敗した理由を返さないためです。
      *  先頭のデータグラムが OS の送信失敗となった場合は、その結果を格納し、続くデータグラムを同じく 1 個ずつ試みます。
-     *  1 個ずつの送信の待機と期限の規則は `potr_internal_udp_sendto()` と同じで、期限はデータグラムごとに数えます。
+     *  1 個ずつの送信の待機と期限の規則は `potr_internal_udp_sendto()` と同じで、期限はデータグラムごとに数えます。\n
+     *  送信の失敗と回復は、データグラムごとに、`potr_internal_udp_sendto()` と同じく診断ログに残します。
      */
     extern int potr_internal_udp_sendto_multi(potr_context *ctx, int path_idx, const cplat_socket_datagram *datagrams,
                                               size_t count, int *results_out);
@@ -222,6 +242,20 @@ extern "C"
      */
     extern int potr_internal_tcp_send_all(potr_context *ctx, int path_idx, const void *buf, size_t size,
                                           size_t *sent_out, cplat_error *detail_out);
+
+    /**
+     *  @brief          送信用ロック保持下で、閉塞している経路の TCP 接続へ、閉塞を知らせる FIN を書き込みます。
+     *  @param[in,out]  ctx        セッション コンテキスト。
+     *  @param[in]      path_idx   送信経路インデックス。
+     *  @param[in]      buf        送信データ。
+     *  @param[in]      size       送信データのバイト数。
+     *  @retval         POTR_OK                 全量を書き込みました。
+     *  @retval         POTR_ERR_DISCONNECTED   接続がないか、閉じる要求が出ています。何も書き込みません。
+     *  @retval         POTR_ERR_IO             一部しか書き込めないか、OS の送信が失敗しました。
+     *
+     *  閉塞の判定を行わず、送信可能になるのを待ちません。呼び出した後は、結果にかかわらず接続を閉じてください。
+     */
+    extern int potr_internal_tcp_send_block_fin_locked(potr_context *ctx, int path_idx, const void *buf, size_t size);
 
     /**
      *  @brief          指定経路の TCP 接続に送信バッファーの空きがあるかを無待機で確認します。

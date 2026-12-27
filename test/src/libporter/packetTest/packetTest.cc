@@ -166,7 +166,7 @@ TEST_F(packetTest, wire_layout_matches_protocol)
     size_t header_size = POTR_PACKET_HEADER_SIZE; // [手順] - 外側ヘッダーの長さを取得する。
     // Assert
     EXPECT_EQ(96U, header_size);          // [確認_正常系] - ヘッダー長が 96 であること。
-    EXPECT_EQ(6U, POTR_PROTOCOL_VERSION); // [確認_正常系] - プロトコル版が 6 であること。
+    EXPECT_EQ(7U, POTR_PROTOCOL_VERSION); // [確認_正常系] - プロトコル版が 7 であること。
     EXPECT_EQ(65411U, POTR_MAX_PAYLOAD);  // [確認_正常系] - 最大ペイロードが 65411 であること。
     EXPECT_EQ(8U, POTR_MAX_PATH);         // [確認_正常系] - 最大経路数が 8 であること。
 }
@@ -255,7 +255,7 @@ TEST_F(packetTest, parses_max_receive_payload_beside_time_state)
         potr_packet parsed = {};
         build_wire_packet(wire, POTR_PROTOCOL_VERSION);
         write_u16_be(wire, 32, value);
-        write_u16_be(wire, 34, POTR_TIME_STATE_ELAPSED_VALID);
+        wire[POTR_PKT_OFF_TIME_STATE] = POTR_TIME_STATE_ELAPSED_VALID;
         int actual_ret =
             potr_internal_packet_parse(&parsed, wire, sizeof(wire)); // [手順] - 値を載せたヘッダーを解析する。
 
@@ -272,17 +272,17 @@ TEST_F(packetTest, parses_max_receive_payload_beside_time_state)
 TEST_F(packetTest, rejects_undefined_time_state_bits)
 {
     // Arrange
-    const uint16_t values[] = {0x0004U, 0x0100U, 0x8000U}; // [状態] - 定義されていないビットを 3 通り用意する。
+    const uint8_t values[] = {0x04U, 0x10U, 0x80U}; // [状態] - 定義されていないビットを 3 通り用意する。
     uint8_t wire[POTR_PACKET_HEADER_WIRE_SIZE];
 
     // Pre-Assert
 
     // Act
-    for (uint16_t value : values)
+    for (uint8_t value : values)
     {
         potr_packet parsed = {};
         build_wire_packet(wire, POTR_PROTOCOL_VERSION);
-        write_u16_be(wire, 34, value);
+        wire[POTR_PKT_OFF_TIME_STATE] = value;
         int actual_ret =
             potr_internal_packet_parse(&parsed, wire, sizeof(wire)); // [手順] - ビットを立てたヘッダーを解析する。
 
@@ -290,6 +290,80 @@ TEST_F(packetTest, rejects_undefined_time_state_bits)
         // [確認_異常系 回数=3] - potr_internal_packet_parse() の戻り値が POTR_ERR_PROTOCOL であること。
         EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret);
     }
+}
+
+// parse が、鍵の番号を隣の時刻状態と分けて復元し、平文のパケットでは 0 以外を拒否することの確認
+TEST_F(packetTest, key_number_is_separate_and_zero_for_plaintext)
+{
+    // Arrange
+    uint8_t wire[POTR_PACKET_HEADER_WIRE_SIZE];
+    potr_packet encrypted = {};
+    potr_packet plaintext = {};
+    build_wire_packet(wire, POTR_PROTOCOL_VERSION);
+    wire[POTR_PKT_OFF_KEY_NUMBER] = 0xA5U; // [状態] - オフセット 34 の鍵の番号を 0xA5 にしたヘッダーを用意する。
+
+    // Pre-Assert
+
+    // Act
+    int plaintext_ret = potr_internal_packet_parse(&plaintext, wire, sizeof(wire)); // [手順] - 平文として解析する。
+    write_u16_be(wire, POTR_PKT_OFF_FLAGS, POTR_FLAG_PING | POTR_FLAG_ENCRYPTED);
+    // [手順] - 暗号化の印を付けて解析する。
+    int encrypted_ret = potr_internal_packet_parse(&encrypted, wire, sizeof(wire));
+
+    // Assert
+    EXPECT_EQ(POTR_ERR_PROTOCOL, plaintext_ret); // [確認_異常系] - plaintext_ret が POTR_ERR_PROTOCOL であること。
+    EXPECT_EQ(POTR_OK, encrypted_ret);           // [確認_正常系] - encrypted_ret が POTR_OK であること。
+    EXPECT_EQ(0xA5U, encrypted.key_number);      // [確認_正常系] - encrypted.key_number が 0xA5 であること。
+    EXPECT_EQ(0U, encrypted.time_state);         // [確認_正常系] - encrypted.time_state が 0 であること。
+}
+
+// NACK が、受け入れた最大の送出番号を、12 バイトのネットワーク バイト オーダーで載せることの確認
+// potr-req: id=POTR-DELIVERY-FUNC-003; uuid=a7112d86-f721-45e9-aa27-adf0b87b6e7a
+TEST_F(packetTest, build_nack_carries_accepted_counter)
+{
+    // Arrange
+    potr_packet packet = {};
+    potr_internal_packet_session_hdr session = {};
+    uint8_t payload[POTR_NACK_PAYLOAD_SIZE] = {};
+    const std::vector<uint8_t> expected = {0x01U, 0x02U, 0x03U, 0x04U, 0x11U, 0x12U,
+                                           0x13U, 0x14U, 0x15U, 0x16U, 0x17U, 0x18U};
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 通番 9 と、96 ビットの番号 0x01020304_1112131415161718 を指定して NACK を構築する。
+    int actual_ret =
+        potr_internal_packet_build_nack(&packet, &session, 9U, payload, 0x01020304U, UINT64_C(0x1112131415161718));
+    // [手順] - ペイロードの格納先に NULL を指定して NACK を構築する。
+    int null_ret = potr_internal_packet_build_nack(&packet, &session, 9U, nullptr, 0U, 0U);
+
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret);             // [確認_正常系] - actual_ret が POTR_OK であること。
+    EXPECT_EQ(9U, ntohl(packet.ack_num));       // [確認_正常系] - 要求する通番が 9 であること。
+    EXPECT_EQ(12U, ntohs(packet.payload_size)); // [確認_正常系] - ペイロード長が 12 であること。
+    EXPECT_EQ(payload, packet.payload);         // [確認_正常系] - ペイロードが、渡した格納先を指すこと。
+    // [確認_正常系] - 上位 32 ビット、下位 64 ビットの順に、ネットワーク バイト オーダーで格納すること。
+    EXPECT_EQ(expected, std::vector<uint8_t>(payload, payload + sizeof(payload)));
+    // [確認_異常系] - null_ret が POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, null_ret);
+}
+
+// parse が、NACK のペイロードと鍵の番号を持たない版 6 のパケットを、版の不一致として拒否することの確認
+TEST_F(packetTest, rejects_protocol_version_six)
+{
+    // Arrange
+    uint8_t wire[POTR_PACKET_HEADER_WIRE_SIZE];
+    potr_packet parsed = {};
+    build_wire_packet(wire, 6U); // [状態] - protocol_version を 6 にする。
+
+    // Pre-Assert
+
+    // Act
+    int actual_ret = potr_internal_packet_parse(&parsed, wire, sizeof(wire)); // [手順] - ヘッダーを解析する。
+
+    // Assert
+    EXPECT_EQ(7U, POTR_PROTOCOL_VERSION);     // [確認_正常系] - 現在の版が 7 であること。
+    EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret); // [確認_異常系] - actual_ret が POTR_ERR_PROTOCOL であること。
 }
 
 // parse が、フロー制御パケットを持たない版 2 のパケットを拒否することの確認
@@ -603,11 +677,12 @@ TEST_F(packetTest, control_builders_clear_transmission_fields)
     // Arrange
     potr_packet packets[5];
     potr_internal_packet_session_hdr session = {};
+    uint8_t nack_payload[POTR_NACK_PAYLOAD_SIZE];
     int results[5];
     memset(packets, 0xFF, sizeof(packets)); // [状態] - 各出力領域を非ゼロにする。
     // Pre-Assert
     // Act
-    results[0] = potr_internal_packet_build_nack(&packets[0], &session, 1U);
+    results[0] = potr_internal_packet_build_nack(&packets[0], &session, 1U, nack_payload, 0U, 0U);
     results[1] = potr_internal_packet_build_ping(&packets[1], &session, 1U, nullptr, 0U);
     results[2] = potr_internal_packet_build_reject(&packets[2], &session, 1U);
     results[3] = potr_internal_packet_build_fin(&packets[3], &session);
@@ -620,6 +695,7 @@ TEST_F(packetTest, control_builders_clear_transmission_fields)
         EXPECT_EQ(0U, packets[i].tx_counter);  // [確認_正常系 回数=5] - 送出通番が 0 であること。
         EXPECT_EQ(0, packets[i].tx_tv_sec);    // [確認_正常系 回数=5] - 送出秒部が 0 であること。
         EXPECT_EQ(0, packets[i].tx_tv_nsec);   // [確認_正常系 回数=5] - 送出ナノ秒部が 0 であること。
+        EXPECT_EQ(0U, packets[i].key_number);  // [確認_正常系 回数=5] - 鍵の番号が 0 であること。
         EXPECT_EQ(0U, packets[i].time_state);  // [確認_正常系 回数=5] - 時刻状態が未設定であること。
         EXPECT_EQ(0, packets[i].elapsed_sec);  // [確認_正常系 回数=5] - 経過秒が 0 であること。
         EXPECT_EQ(0, packets[i].elapsed_nsec); // [確認_正常系 回数=5] - 経過ナノ秒が 0 であること。

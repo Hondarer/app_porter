@@ -88,11 +88,11 @@ TEST_P(certificateTcpPathTest, second_path_alone_delivers_data)
     delivered_to_sender.store(0U);
     // [状態] - 受信側のサービスを 2 経路で開く。
     // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U,
-                                         receive_data, &receiving.value, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr,
+                                         0U, receive_data, &receiving.value, nullptr));
     // [状態] - 送信側のサービスを 2 経路で開く。
     // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, 0U, nullptr, 0U,
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
                                          sender_callback, &sending.value, nullptr));
     ASSERT_TRUE(relay.start(1)); // [状態確認] - 経路 1 だけをつなぐ relay.start() の戻り値が true であること。
     bool returned = true;

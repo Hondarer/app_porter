@@ -159,7 +159,7 @@ Table: TCP / TCP_BIDIR (type 9-10) の接続状態別の実装
 |---|---|
 | CONNECTED 前 | TCP 接続確立後に各 path が bootstrap PING を送信し、その応答 `PING` の `remote_path_ping_state[]` に `POTR_PING_STATE_NORMAL` が載ると論理 CONNECTED へ遷移します。`health_interval > 0` の場合のみ tcp_health スレッドが定周期 `PING` を送信します。`potr_service_send()` は `tcp_active_paths == 0` または `health_alive == 0` の間 `POTR_ERR_DISCONNECTED` を返します。受信側は `health_alive == 0` の間 `thread_recv_slot_deliver_payload_elem()` (`thread/thread_recv_slot.c`) で `DATA` を破棄します。 |
 | CONNECTED 後 | `health_alive == 1` になり、`potr_service_send()` が成功します。受信側も `DATA` を配送します。送信スレッドは各 path へ `DATA` を書き込む前に、その path で相手端へ通知済みの経路状態が現在と同じかを確かめ、異なれば最新の経路状態を載せた `PING` を先に書き込みます。TCP はストリーム内の順序を保つため、相手端は `DATA` より先に `PING` を処理して CONNECTED になり、CONNECTED 前の破棄で `DATA` を失いません。 |
-| CONNECTED 解除 | path ごとの PING タイムアウトや TCP 切断で `tcp_active_paths` が減少し、全 path が失われると connect スレッドが `health_alive == 0` に戻して `POTR_EVENT_DISCONNECTED` を発火します。加えて正常 close では、recv スレッドが protocol-level `FIN` を受信して最後の DATA 配送完了後に `FIN_ACK` を返信し、その直後に `POTR_EVENT_DISCONNECTED` を発火します。以後は再び CONNECTED 前と同じ扱いになり、再接続後に `PING` 交換で CONNECTED へ復帰します。 |
+| CONNECTED 解除 | path ごとの PING タイムアウトや TCP 切断で `tcp_active_paths` が減少し、全 path が失われると connect スレッドが `health_alive == 0` に戻して `POTR_EVENT_DISCONNECTED` を発火します。加えて正常 close では、recv スレッドが protocol-level `FIN` を受信して最後の DATA 配送完了後に `FIN_ACK` を返信し、ほかの path を含むすべての接続を終えてから `POTR_EVENT_DISCONNECTED` を発火します。以後は再び CONNECTED 前と同じ扱いになり、再接続後に `PING` 交換で CONNECTED へ復帰します。 |
 | potr_event 順序 | `POTR_EVENT_CONNECTED` 前に `POTR_EVENT_DATA` は発火しません。 |
 
 ### type 11: UNICAST_RAW_GROUP
@@ -170,7 +170,7 @@ Table: UNICAST_RAW_GROUP (type 11) の接続状態別の実装
 |---|---|
 | CONNECTED 前 | 各局は、サービスを開いた直後から、固定の相手と認識済みの範囲の端局へ `PING` を送信します。`potr_service_send()` は、固定の相手へは未接続でも送信します。まだ認識していない範囲の端局は、送信の対象にできません。証明書方式では、鍵を確立していない相手への `PING` を送信せず、`DATA` の送信は `POTR_ERR_DISCONNECTED` を返します。 |
 | CONNECTED 後 | 対象のピアの `peer->health_alive == 1` を維持し、そのピアからの `DATA` を配送します。送信の可否は変わりません。 |
-| CONNECTED 解除 | ピア単位で、`health_timeout` 超過、`FIN` 受信、より新しいセッションの受信 (相手の再起動)、認証の失敗の基準への到達で `peer->health_alive == 0` に戻ります。固定の相手への `PING` と `DATA` の送信は続けます。証明書方式で `FIN` を受けた後だけは、鍵を確立し直すまで送信できません。認証の失敗で受信を止めた場合も送信できません (事前共有鍵方式ではサービスを開き直すまで、証明書方式では鍵を確立し直すまで)。届かない通番を飛ばした場合は、`POTR_EVENT_DISCONNECTED` に続けて `POTR_EVENT_CONNECTED` を発火します。 |
+| CONNECTED 解除 | ピア単位で、`health_timeout` 超過、`FIN` 受信、より新しいセッションの受信 (相手の再起動)、認証の失敗の基準への到達、閉塞で `peer->health_alive == 0` に戻ります。閉塞している相手には、`PING` も `DATA` も送りません。それ以外の解除では、固定の相手への `PING` と `DATA` の送信は続けます。証明書方式で `FIN` を受けた後だけは、鍵を確立し直すまで送信できません。認証の失敗で受信を止めた場合も送信できません (事前共有鍵方式ではサービスを開き直すまで、証明書方式では鍵を確立し直すまで)。届かない通番を飛ばした場合は、`POTR_EVENT_DISCONNECTED` に続けて `POTR_EVENT_CONNECTED` を発火します。 |
 | potr_event 順序 | 初回の有効 `DATA` を受理した場合も、先に `POTR_EVENT_CONNECTED` を発火してから `POTR_EVENT_DATA` を配送します。 |
 
 ## potr_event 順序
@@ -217,23 +217,25 @@ N:1 モード (UNICAST_BIDIR_N1 のサーバー側) の処理は次のとおり�
 
 GROUP (UNICAST_RAW_GROUP) の処理は次のとおりです。
 
-1. サービスを開いた直後に 1 回送信し、以後は `health_interval` ごとの予定の時刻に送信します (`health_wait_group_ping_due()`)。予定の時刻は送信の完了によらず一定の間隔で進めるため、`DATA` の送信の有無で周期は変わりません。経路のタイムアウトの検出時と、証明書方式のハンドシェイクの完了時は、予定の時刻を変えずに即時に送信します。
-2. ピア テーブルから、固定の相手 (切断を通知した後を含む) と認識済みの範囲の端局を巡回します。証明書方式で鍵を確立していない相手には送信しません。
+1. サービスを開いた直後に 1 回送信し、以後は `health_interval` ごとの予定の時刻に送信します (`health_wait_group_ping_due()`)。予定の時刻は送信の完了によらず一定の間隔で進めるため、`DATA` の送信の有無で周期は変わりません。経路のタイムアウトの検出時、証明書方式のハンドシェイクの完了時、接続していない相手からの受信時、`potr_peer_connect()` の呼び出し時は、予定の時刻を変えずに即時に送信します。
+2. ピア テーブルから、固定の相手 (切断を通知した後を含む) と認識済みの範囲の端局を巡回します。証明書方式で鍵を確立していない相手と、閉塞している相手には送信しません。
 3. ピアごとに `potr_internal_packet_build_ping()` でパケットを構築します。ペイロードは全バイトが `UNDEFINED` です。
-4. 相手のアドレスが分かっていて、自局のソケットを開いている全パスへ、相手ごとの鍵で封緘して送信します。
+4. 相手のアドレスが分かっていて、自局のソケットを開いている、閉塞していない全パスへ、相手ごとの鍵で封緘して送信します。
+
+サービス全体または経路の閉塞中は、片方向の種別でも、閉塞しているパスへ `PING` を送信しません。
 
 ### PING 受信時の処理 (受信スレッド)
 
 UNICAST_BIDIR_N1 (type 8) は `thread_recv_sync_path_state()` (`thread/thread_recv_session.c`) でそのピアを alive 状態にします。ギャップがある場合は NACK を優先送出します。
 
-片方向 UDP (type 1-6) は有効な `PING` または `DATA` を受信すると最終受信時刻を更新し、タイムアウト計測をリセットします。`UNICAST_RAW_GROUP` (type 11) は、ピアごとに、有効な `PING` または `DATA` の受信で最終受信時刻を更新し、`PING` に返信しません。双方向 UDP (type 7, 8) は PING 受信時のみ更新します。
+片方向 UDP (type 1-6) は有効な `PING` または `DATA` を受信すると最終受信時刻を更新し、タイムアウト計測をリセットします。`UNICAST_RAW_GROUP` (type 11) は、ピアごとに、有効な `PING` または `DATA` の受信で最終受信時刻を更新します。接続中の相手の `PING` には返信しません。接続していない相手から有効な `PING` または `DATA` を受け取った場合だけ、その相手へ `PING` を 1 回すぐに送ります。返さないと、相手は自局の次の周期の `PING` が届くまで接続を通知できず、`potr_peer_connect()` で接続を求めた場合も、`health_interval` だけ待つことになるためです。双方向 UDP (type 7, 8) は PING 受信時のみ更新します。
 
 RAW 系 (type 1, 2, 3, 11) のギャップ検出時は NACK を送信せず、`reorder_timeout` だけ待ち、届かない通番を飛ばして `POTR_EVENT_DISCONNECTED` と `POTR_EVENT_CONNECTED` を発火します。セッションは変えません。UNICAST / MULTICAST / BROADCAST (type 4, 5, 6) のギャップ検出時は NACK を送出して再送を要求します。MULTICAST / BROADCAST では複数受信者の NACK が集中しないよう、送出タイミングに `reorder_timeout` の 100〜200% のジッタを付加します。
 
 ### タイムアウト検出 (受信スレッド)
 
 受信スレッド (`recv_thread_func()`) は、`cplat_socket_watch_wait_readable_multi()` とサービス共通の解除オブジェクト (`recv_cancel`) を使って非ブロッキング待機します。サービス終了時は `recv_cancel` を通知して待機を即時解除するため、待機の上限に依存して停止が遅れません。  
-また、待機から戻るたびに受信期限を `thread_recv_health_check_service()` (1:1) または `thread_recv_health_check_peers()` (N:1) で確認し、N:1 モードでは遅いピアの猶予時間の判定 (`thread_recv_health_check_slow_peers()`) も実行します。無受信の検出の遅れは、1 回の待機の上限を超えません。  
+また、待機から戻るたびに受信期限を `thread_recv_health_check_service()` (1:1) または `thread_recv_health_check_peers()` (N:1) で確認し、N:1 モードでは遅いピアの猶予時間の判定 (`thread_recv_health_check_slow_peers()`) も実行します。無受信の検出の遅れは、1 回の待機の上限を超えません。ただし、ほかの相手や経路のパケットが届き続けている場合は、届いているパケットを読み終えるまでの時間が加わります (「[届いているパケットを読み終えてからの判定](#届いているパケットを読み終えてからの判定)」を参照)。  
 1 回の待機の上限は、次の条件を上から順に適用して決めます。
 
 Table: 受信スレッド (`recv_thread_func()`) の待機の上限を決める条件
@@ -243,6 +245,8 @@ Table: 受信スレッド (`recv_thread_func()`) の待機の上限を決める�
 | 受信期限の監視 | 受信者、`unicast_raw_group` の各局、または `unicast_bidir` で `health_timeout > 0` の場合 | `max(health_timeout / 3, 100)` (`health_timeout < 300` のときは `100` が下限) |
 | (受信期限を監視しない場合) | `health_timeout == 0`、または `unicast_bidir` 以外の送信者 | `500` |
 | 欠番を待つ期限 | 欠番を待っている間だけ (`reorder_timeout` の実効値が 0 でない構成) | 上の値と「最も早い期限 − 現在時刻」の小さいほう |
+| 再送を待つ期限と、NACK を送り直す時刻 | 再送をする UDP の通信種別で、先頭の欠番の再送を待っている間だけ (`health_timeout` が無効の構成を含む。詳細は [プロトコル仕様](protocol.md#再送を待つ期限) を参照) | 上の値と「最も早い時刻 − 現在時刻」の小さいほう。期限を過ぎてから切断するまでは `0` |
+| 監視の期限の後の、届いているパケットの読み取り | `health_timeout` を過ぎた相手または経路について、届いているパケットを読み終えるのを待っている間だけ | `0` |
 | 遅いピアの猶予時間の判定 | `unicast_bidir_n1` のサーバーで、ほかのピアへの送信を妨げている遅いピアが残っている場合 (`thread_recv_health_check_slow_peers()` が返す次の判定予定時刻が現在時刻より後の場合) | 上の値と「次の判定予定時刻 − 現在時刻」の小さいほう (判定間隔の上限は `POTR_INTERNAL_FLOW_RECHECK_MS` = 50) |
 | 証明書の認証 | 証明書方式 (`POTR_AUTH_CERT`) で認証する場合 | 上の値と `100` の小さいほう |
 | 受信報告の送信の時刻 | 片方向通常モードの受信者で、受信報告を送る構成 (実効の `health_interval` が 0 でない) であり、次の受信報告の予定時刻 (`next_report_ms`) が現在時刻より後の場合 | 上の値と「次の報告予定時刻 − 現在時刻」の小さいほう |
@@ -258,7 +262,29 @@ N:1 モードでほかのピアへの送信を妨げている遅いピアが記�
 
 片方向 UDP (type 1-6) と `UNICAST_RAW_GROUP` (type 11) は「最後に有効な PING / DATA を受信した時刻」を、双方向 UDP / TCP (type 7-10) は「最後に PING を受信した時刻」をタイムアウトの根拠とします。RAW 系も非 RAW 系も同じ `last_recv_ts` / `path_last_recv_ts` を参照する点は共通です。
 
-1:1 モードの判定は次のとおりです。
+#### 届いているパケットを読み終えてからの判定
+
+UDP では、`health_timeout` を過ぎても、その時点で OS の受信バッファーに届いているパケットを読み終えるまでは、切断と経路の断のどちらも確定しません。  
+受信スレッドの処理が遅れると、相手の PING がソケットに届いているのに、まだ読んでいないことがあるためです。
+
+1. `health_timeout` を過ぎた時点で、経路ごとに、読み終える位置を決めます。位置は、それまでに読んだ量に、受信バッファーの大きさを加えた値です。
+2. ソケットが空になるか、決めた位置まで読むと、その経路を読み終えたと判定します。読み終えるまでの間、受信スレッドは待機しません。
+3. 読んだパケットによって最後の受信の時刻が更新され、`health_timeout` を過ぎていない状態に戻れば、切断しません。
+4. 読み終えても `health_timeout` を過ぎたままの場合に、切断または経路の断を確定します。相手全体の期限では、受信したことのない経路も含めて、すべての経路を読み終えるのを待ちます。
+
+相手が止まり、どの経路にもパケットが届いていない場合は、ソケットが空であることをすぐに確認できるため、検出の時間は変わりません。  
+ほかの相手や経路のパケットが届き続ける場合も、待つのは受信バッファー 1 杯分を読む時間までです。
+
+次の場合は、相手が動作していても切断します。
+
+- 受信バッファーがあふれて DATA を失い、相手が再送できない場合。REJECT による切断です。
+- 双方向の通信種別と `unicast_raw_group` で、受信側のプロセス全体が `health_timeout` より長く止まった場合。相手が、受信側の PING の途絶によって切断します。
+
+読み終える位置の考え方は、[再送を待つ期限](protocol.md#再送を待つ期限) と同じです。
+
+#### 判定の手順
+
+1:1 モードの判定は次のとおりです。以降の「超過」は、届いているパケットを読み終えた後も `health_timeout` を過ぎていることを表します。
 
 1. パスごとに `path_last_recv_ts[i]` から経過時間を算出します。
 2. `health_timeout` 超過でそのパスの `peer_port[i]` をクリアします。

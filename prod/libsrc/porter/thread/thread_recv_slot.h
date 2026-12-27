@@ -44,6 +44,8 @@ typedef struct thread_recv_slot
     cplat_ipv4_endpoint *dest_addr;      /* 送信先配列 (POTR_MAX_PATH) */
     potr_internal_nack_dedup_entry *nack_dedup_buf;
     uint8_t *nack_dedup_next;
+    potr_internal_tx_session *tx_session;             /* 自セッションの送出番号 (NACK と再送の番号の比較) */
+    potr_internal_accepted_counter *accepted_counter; /* 相手のセッションから受け入れた最大の送出番号 (NACK に載せる) */
     uint32_t *peer_session_id;
     cplat_utc_time *peer_session_ts;
     int *peer_session_known;

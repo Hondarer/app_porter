@@ -144,10 +144,10 @@ TEST_P(porterSendRateLimitCloseTest, close_delivers_queued_messages_beyond_healt
     sender_service.send_rate_limit = 1600000U;
     sender_service.send_burst_size = 2000U;
     // [状態確認] - 閉じる側の局の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender_service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, sender_callback,
-                                         &sender, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender_service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
+                                         sender_callback, &sender, nullptr));
     // [状態確認] - 受信側の局の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver_service, POTR_ROLE_SENDER, 0U, nullptr, 0U,
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver_service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
                                          receiver_callback, &receiver, nullptr));
     // [状態確認] - 両方の局が接続の通知を受け取ること。
     ASSERT_TRUE(wait_for([] { return s_sender_connected > 0 && s_receiver_connected > 0; }));
@@ -253,14 +253,14 @@ TEST_P(porterSendRateLimitTcpCloseTest, waiting_time_is_included_in_close_timeou
     service.dst_port = ports[0];
     cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
     // [状態確認] - 待ち受ける局の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, receiver_callback,
-                                         &receiver, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
+                                         receiver_callback, &receiver, nullptr));
     // [状態] - 閉じる側の送信の速さを、毎秒 1.6 Mbit (メッセージで毎秒約 400 件)、集中許容量を 2,000 バイトとする。
     service.send_rate_limit = 1600000U;
     service.send_burst_size = 2000U;
     // [状態確認] - 閉じる局の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, sender_callback, &sender,
-                                         nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
+                                         sender_callback, &sender, nullptr));
     // [状態確認] - 両方の局が接続の通知を受け取ること。
     ASSERT_TRUE(wait_for([] { return s_sender_connected > 0 && s_receiver_connected > 0; }));
     for (uint32_t i = 0U; i < kMessageCount; i++)

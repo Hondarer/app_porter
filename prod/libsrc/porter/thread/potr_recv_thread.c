@@ -29,8 +29,10 @@
 #include <porter/protocol/payload_limit.h>
 #include <porter/protocol/receiver_report.h>
 #include <porter/protocol/window.h>
+#include <porter/potr_block.h>
 #include <porter/potr_context.h>
 #include <porter/potr_peer_table.h>
+#include <porter/thread/potr_block_apply.h>
 #include <porter/thread/potr_health_thread.h>
 #include <porter/thread/potr_recv_thread.h>
 #include <porter/infra/potr_socket_io.h>
@@ -44,6 +46,7 @@
 #include "thread_recv_validate.h"
 #include "thread_recv_slot.h"
 #include "thread_recv_session.h"
+#include "thread_recv_block.h"
 #include "thread_recv_fin.h"
 #include "thread_recv_window.h"
 #include "thread_recv_dispatch.h"
@@ -100,8 +103,8 @@ static_assert(POTR_SEQNUM_HALF_SPACE == (1UL << 31), "porter: POTR_SEQNUM_HALF_S
 static_assert(RECV_TCP_POLL_INTERVAL_MS > 0U, "porter: RECV_TCP_POLL_INTERVAL_MS must be positive");
 
 static int check_service_replay(potr_context *ctx, const potr_packet *packet, const uint8_t *wire_header);
-static int oneway_sender_accepts(const potr_context *ctx, const potr_packet *pkt);
-static int service_discard_reason(const potr_context *ctx, const potr_packet *pkt, int result);
+static int oneway_sender_accepts(potr_context *ctx, const potr_packet *pkt);
+static int service_discard_reason(potr_context *ctx, const potr_packet *pkt, int result);
 static const potr_internal_group_member *group_match_sender(const potr_context *ctx, const potr_packet *pkt,
                                                             const cplat_ipv4_endpoint *sender_addr, int path_idx);
 static int group_is_self_packet(const potr_context *ctx, const potr_packet *pkt);
@@ -114,14 +117,20 @@ static int group_auth_packet(potr_context *ctx, potr_packet *pkt, const uint8_t 
 static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t *wire_hdr, size_t wire_size,
                                 const potr_internal_group_member *member, const cplat_ipv4_endpoint *sender_addr,
                                 int path_idx);
+static int group_learn_blocked_station(potr_context *ctx, const potr_internal_group_member *member,
+                                       potr_internal_peer_context **auth_peer, const potr_packet *pkt,
+                                       const cplat_utc_time *pkt_ts, const cplat_ipv4_endpoint *sender_addr,
+                                       int path_idx, cplat_monotonic_time now);
 static void group_handle_handshake(potr_context *ctx, potr_packet *pkt, const uint8_t *wire_hdr, size_t wire_size,
                                    const potr_internal_group_member *member, const cplat_ipv4_endpoint *sender_addr,
                                    int path_idx);
 static int group_alloc_recv_state(potr_context *ctx, potr_internal_peer_context *peer,
                                   const cplat_ipv4_endpoint *sender_addr, int path_idx);
 static void group_handle_fin(thread_recv_slot *slot, const potr_packet *pkt, int path_idx);
+static void limit_wait_until(cplat_monotonic_time deadline, cplat_monotonic_time now, cplat_timespan *wait_interval);
 static void limit_wait_by_gap(const potr_internal_recv_gap *gap, cplat_timespan *wait_interval);
-static void check_reorder_timeouts(potr_context *ctx, thread_recv_slot *svc_slot, cplat_timespan *wait_interval);
+static void check_gap_timeouts(potr_context *ctx, thread_recv_slot *svc_slot, cplat_timespan *wait_interval);
+static void note_backlog_emptied(potr_context *ctx, int path_idx);
 static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t *wire_hdr, size_t wire_size,
                              const cplat_ipv4_endpoint *sender_addr, int path_idx);
 static void sender_handle_packet(thread_recv_slot *slot, const potr_packet *pkt);
@@ -129,7 +138,7 @@ static void recv_thread_func(void *arg);
 static int tcp_recv_on_wait_timeout(potr_context *ctx, thread_recv_slot *svc_slot, int path_idx, int use_recv_timeout,
                                     int use_flow_tick);
 static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, const uint8_t *buf,
-                             uint16_t wire_payload_size, int path_idx, int replay_checked);
+                             uint16_t wire_payload_size, int path_idx, int replay_checked, uint64_t generation);
 static void tcp_recv_thread_func(void *arg);
 
 /**
@@ -360,6 +369,8 @@ void potr_internal_recv_report_oversized(potr_context *ctx, int path_idx, const 
  */
 static int check_service_replay(potr_context *ctx, const potr_packet *packet, const uint8_t *wire_header)
 {
+    int result;
+
     if (is_oneway_udp_sender(ctx->service.type, ctx->role))
     {
         if (is_raw_type(ctx->service.type))
@@ -375,6 +386,12 @@ static int check_service_replay(potr_context *ctx, const potr_packet *packet, co
             return ret;
         }
 
+        /* 受け取らない種別と形式の正しくないパケットで、受信者の管理表を変えないよう、登録より先に調べる。 */
+        if (!oneway_sender_accepts(ctx, packet))
+        {
+            return POTR_ERR_PROTOCOL;
+        }
+
         /* 到着前に期限切れを反映し、途絶を挟んだ回復を連続到達として数えません。 */
         return potr_internal_receiver_accept(ctx, packet, wire_header);
     }
@@ -384,15 +401,27 @@ static int check_service_replay(potr_context *ctx, const potr_packet *packet, co
         potr_internal_replay_window_prepare(&ctx->replay_window, packet);
     }
 
-    return thread_recv_replay_packet(&ctx->replay_window, packet, wire_header);
+    result = thread_recv_replay_packet(&ctx->replay_window, packet, wire_header);
+
+    /* 記録したパケットを再び送られて、鍵を失ったことの検出が延びないよう、再送攻撃の検査に合格してから記録する。 */
+    if (result == POTR_OK && ctx->service.auth == POTR_AUTH_CERT &&
+        packet->key_number != POTR_INTERNAL_GROUP_KEY_NUMBER_NONE)
+    {
+        potr_internal_certificate_note_group_key(ctx, packet->key_number, 1);
+    }
+
+    return result;
 }
 
 /*
  * 片方向 UDP の送信者が受け取る種別 (受信報告、フロー制御、NACK) で、形式も正しければ 1、それ以外は 0 を返す。
+ * まだ使っていない送出番号を示す NACK は、形式が正しくないものとして扱う。
  * RAW の送信者は、どの種別も受け取らない。
  */
-static int oneway_sender_accepts(const potr_context *ctx, const potr_packet *pkt)
+static int oneway_sender_accepts(potr_context *ctx, const potr_packet *pkt)
 {
+    potr_internal_u128 accepted_counter;
+
     if (is_raw_type(ctx->service.type))
     {
         return 0;
@@ -408,14 +437,16 @@ static int oneway_sender_accepts(const potr_context *ctx, const potr_packet *pkt
         return thread_recv_accepts_flow_control(ctx->service.type, ctx->role, pkt);
     }
 
-    return pkt->flags == POTR_FLAG_NACK;
+    /* 番号は、再送の判定で改めて求めるため、ここでは使わない。 */
+    return pkt->flags == POTR_FLAG_NACK &&
+           potr_internal_tx_session_resolve_nack(&ctx->tx_session, pkt, &accepted_counter) == POTR_OK;
 }
 
 /*
  * check_service_replay() の結果 result から、破棄したパケットの記録に残す理由を求める。
  * 片方向 UDP の送信者は、種別と形式の検査、受信者の登録、リプレイの検査を続けて行うため、結果で区別する。
  */
-static int service_discard_reason(const potr_context *ctx, const potr_packet *pkt, int result)
+static int service_discard_reason(potr_context *ctx, const potr_packet *pkt, int result)
 {
     if (is_oneway_udp_sender(ctx->service.type, ctx->role))
     {
@@ -655,7 +686,7 @@ static int group_auth_packet(potr_context *ctx, potr_packet *pkt, const uint8_t 
         key = derived_key;
     }
 
-    if (!(pkt->flags & (POTR_FLAG_DATA | POTR_FLAG_PING | POTR_FLAG_REPORT | POTR_FLAG_FLOW_CONTROL)))
+    if (!(pkt->flags & (POTR_FLAG_DATA | POTR_FLAG_NACK | POTR_FLAG_PING | POTR_FLAG_REPORT | POTR_FLAG_FLOW_CONTROL)))
     {
         plaintext = dummy;
         capacity = sizeof(dummy);
@@ -685,6 +716,7 @@ static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8
     int auth_failed = 0;
     int is_new_session = 0;
     int is_peer_limit = 0;
+    int was_alive;
     int trace_result = (int)POTR_TRACE_RESULT_OK;
     int ret;
     thread_recv_slot peer_slot;
@@ -708,6 +740,14 @@ static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8
         {
             has_record = group_peek_released_record(ctx, pkt->member_id, pkt->session_id, &pkt_ts, &record_max);
         }
+    }
+
+    if (potr_internal_block_rejects_packet(ctx, pkt, path_idx, sender_addr->address, auth_peer != NULL))
+    {
+        potr_internal_trace_point_recv(ctx, path_idx, wire_hdr, wire_size, pkt, sender_addr,
+                                       (int)POTR_TRACE_DISCARD_BLOCKED);
+        cplat_local_lock_unlock(ctx->peers_mutex);
+        return;
     }
 
     /* 認証を検証する。失敗した受信で枠を使わないよう、枠と受信の状態を確保する前に行う。 */
@@ -781,6 +821,14 @@ static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8
             }
         }
 
+        cplat_local_lock_unlock(ctx->peers_mutex);
+        return;
+    }
+
+    if (group_learn_blocked_station(ctx, member, &auth_peer, pkt, &pkt_ts, sender_addr, path_idx, now) != 0)
+    {
+        potr_internal_trace_point_recv(ctx, path_idx, wire_hdr, wire_size, pkt, sender_addr,
+                                       (int)POTR_TRACE_DISCARD_BLOCKED);
         cplat_local_lock_unlock(ctx->peers_mutex);
         return;
     }
@@ -960,6 +1008,7 @@ static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8
         peer->dest_addr[path_idx] = *sender_addr;
         peer->learned_path[path_idx] = 1U;
         peer->learned_addr[path_idx] = *sender_addr;
+        peer->blocked_paths = potr_internal_block_peer_paths(ctx, peer);
     }
 
     /*
@@ -991,6 +1040,7 @@ static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8
     }
 
     peer->cert_pending_notify = 0;
+    was_alive = cplat_atomic_load_i32(&peer->health_alive, CPLAT_MEMORY_ORDER_ACQUIRE);
 
     /* 再送攻撃の検出で破棄したパケットの通番を基点にしないよう、受信の検査をすべて通った後に基点を決める。 */
     potr_internal_peer_rebase_recv_window(peer, pkt->seq_num);
@@ -998,6 +1048,15 @@ static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8
     /* 直後の thread_recv_sync_path_state() が変化の有無によらず状態を反映するため、戻り値は明示的に破棄する。 */
     (void)thread_recv_update_path_health(&peer_slot, path_idx);
     thread_recv_sync_path_state(&peer_slot);
+
+    if (was_alive == 0)
+    {
+        /*
+         * 新しい相手には、PING を 1 回すぐに返す。返さないと、相手は自局の次の周期の PING が届くまで接続を通知できず、
+         * potr_peer_connect() で接続を求めた場合も、監視の間隔だけ待つことになるためである。
+         */
+        potr_internal_peer_send_ping(ctx, peer);
+    }
 
     if ((pkt->flags & POTR_FLAG_DATA) != 0U)
     {
@@ -1010,6 +1069,31 @@ static void group_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8
     }
 
     cplat_local_lock_unlock(ctx->peers_mutex);
+}
+
+/*
+ * 認証に合格した範囲の端局のパケットから、閉塞の記録にアドレスとセッションを加え、閉塞をピアに反映する。
+ * 受信した経路を閉塞している場合は 1、受け入れる場合は 0 を返す。閉塞でピアを解放した場合は、*auth_peer を NULL にする。
+ * 呼び出し元は peers_mutex を保持する。
+ */
+static int group_learn_blocked_station(potr_context *ctx, const potr_internal_group_member *member,
+                                       potr_internal_peer_context **auth_peer, const potr_packet *pkt,
+                                       const cplat_utc_time *pkt_ts, const cplat_ipv4_endpoint *sender_addr,
+                                       int path_idx, cplat_monotonic_time now)
+{
+    if (member->is_range == 0 || cplat_atomic_load_i32(&ctx->block.active, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
+    {
+        return 0;
+    }
+
+    potr_internal_block_learn(ctx, *auth_peer, pkt->member_id, path_idx, sender_addr->address, pkt->session_id, pkt_ts);
+
+    if (*auth_peer != NULL && potr_internal_block_apply_peer(ctx, *auth_peer, now) != 0)
+    {
+        *auth_peer = NULL;
+    }
+
+    return (potr_internal_block_station_paths(ctx, pkt->member_id, sender_addr->address) & (1U << path_idx)) != 0U;
 }
 
 /*
@@ -1035,6 +1119,14 @@ static void group_handle_handshake(potr_context *ctx, potr_packet *pkt, const ui
     }
 
     session_ts_from_hdr(pkt->session_tv_sec, pkt->session_tv_nsec, &pkt_ts);
+
+    if (potr_internal_block_rejects_packet(ctx, pkt, path_idx, sender_addr->address, 0))
+    {
+        potr_internal_trace_point_recv(ctx, path_idx, wire_hdr, wire_size, pkt, sender_addr,
+                                       (int)POTR_TRACE_DISCARD_BLOCKED);
+        return;
+    }
+
     cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
 
     if (potr_internal_group_check_released_session(ctx, pkt->member_id, pkt->session_id, &pkt_ts, NULL, now, NULL) !=
@@ -1072,7 +1164,7 @@ static void group_handle_handshake(potr_context *ctx, potr_packet *pkt, const ui
         return;
     }
 
-    /* HANDSHAKE と KEY は認証の処理が結果とともに記録し、ここで続ける処理がないため、戻り値は明示的に破棄する。 */
+    /* HANDSHAKE、KEY、KEY_ACK は認証の処理が結果とともに記録し、ここで続ける処理がないため、戻り値は明示的に破棄する。 */
     (void)potr_internal_certificate_receive(ctx, pkt, wire_hdr, sender_addr, path_idx);
 }
 
@@ -1121,18 +1213,13 @@ static void group_handle_fin(thread_recv_slot *slot, const potr_packet *pkt, int
     thread_recv_fin_fire(slot, fin_target_seq);
 }
 
-/*
- * 欠番を待つ期限までの残りを、受信待ちの上限へ反映する。待っている欠番がなければ何もしない。
- * 待つ間だけ短縮することで、欠番がない間に、待つ時間ごとの空の周回を起こさない。
- */
-static void limit_wait_by_gap(const potr_internal_recv_gap *gap, cplat_timespan *wait_interval)
+/* deadline までの残りを、受信待ちの上限へ反映する。 */
+static void limit_wait_until(cplat_monotonic_time deadline, cplat_monotonic_time now, cplat_timespan *wait_interval)
 {
-    cplat_monotonic_time now;
     cplat_timespan remaining;
     int order = 0;
 
-    if (gap->pending == 0 || cplat_monotonic_time_now(&now) != CPLAT_OK ||
-        cplat_monotonic_time_compare(&gap->deadline, &now, &order) != CPLAT_OK)
+    if (cplat_monotonic_time_compare(&deadline, &now, &order) != CPLAT_OK)
     {
         return;
     }
@@ -1141,31 +1228,77 @@ static void limit_wait_by_gap(const potr_internal_recv_gap *gap, cplat_timespan 
     {
         *wait_interval = cplat_timespan_zero();
     }
-    else if (cplat_monotonic_time_difference(&gap->deadline, &now, &remaining) == CPLAT_OK)
+    else if (cplat_monotonic_time_difference(&deadline, &now, &remaining) == CPLAT_OK)
     {
         *wait_interval = timespan_min(*wait_interval, remaining);
     }
 }
 
 /*
- * 欠番を待つ期限を判定し、期限を過ぎた欠番を処理する。残った欠番の期限を、受信待ちの上限へ反映する。
- * 受信が続く間も期限を守るため、受信待ちの結果によらず周回ごとに呼ぶ。待たない設定では何もしない。
+ * 欠番を待つ期限、再送を求め直す時刻、再送を待つ期限までの残りを、受信待ちの上限へ反映する。
+ * 待っている欠番がなければ何もしない。待つ間だけ短縮することで、欠番がない間に、待つ時間ごとの空の周回を起こさない。
  */
-static void check_reorder_timeouts(potr_context *ctx, thread_recv_slot *svc_slot, cplat_timespan *wait_interval)
+static void limit_wait_by_gap(const potr_internal_recv_gap *gap, cplat_timespan *wait_interval)
 {
+    cplat_monotonic_time now;
+
+    if ((gap->pending == 0 && gap->resend_wait.is_waiting == 0) || cplat_monotonic_time_now(&now) != CPLAT_OK)
+    {
+        return;
+    }
+
+    if (gap->pending != 0)
+    {
+        limit_wait_until(gap->deadline, now, wait_interval);
+    }
+
+    if (gap->resend_wait.is_waiting != 0)
+    {
+        limit_wait_until(gap->resend_wait.retry_at, now, wait_interval);
+        limit_wait_until(gap->resend_wait.deadline, now, wait_interval);
+    }
+}
+
+/*
+ * 欠番を待つ期限と、再送を待つ期限を判定し、期限を過ぎた欠番を処理する。残った欠番の期限を、受信待ちの上限へ反映する。
+ * 受信が続く間も期限を守るため、受信待ちの結果によらず周回ごとに呼ぶ。
+ * RAW で欠番を待たない設定では、どちらの期限もないため、何もしない。
+ */
+static void check_gap_timeouts(potr_context *ctx, thread_recv_slot *svc_slot, cplat_timespan *wait_interval)
+{
+    int state_changed = 0;
     int i;
 
-    if (cplat_timespan_is_zero(ctx->reorder_wait))
+    if (is_raw_type(ctx->service.type) && cplat_timespan_is_zero(ctx->reorder_wait))
     {
         return;
     }
 
     if (!ctx->is_multi_peer)
     {
-        thread_recv_window_check_reorder_timeout(svc_slot);
+        if (!cplat_timespan_is_zero(ctx->reorder_wait))
+        {
+            thread_recv_window_check_reorder_timeout(svc_slot);
+        }
+
+        state_changed = thread_recv_window_check_resend_timeout(svc_slot);
         limit_wait_by_gap(&ctx->recv_gap, wait_interval);
+
+        if (state_changed != 0)
+        {
+            thread_recv_wake_udp_interrupt_ping(ctx, state_changed);
+        }
+
         return;
     }
+
+    if (cplat_timespan_is_zero(ctx->reorder_wait) && ctx->may_await_resend == 0)
+    {
+        /* どの相手についても待っていないため、peers_mutex を取らない。 */
+        return;
+    }
+
+    ctx->may_await_resend = 0;
 
     cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
 
@@ -1173,7 +1306,8 @@ static void check_reorder_timeouts(potr_context *ctx, thread_recv_slot *svc_slot
     {
         thread_recv_slot peer_slot;
 
-        if (!ctx->peers[i].active || ctx->peers[i].recv_gap.pending == 0)
+        if (!ctx->peers[i].active ||
+            (ctx->peers[i].recv_gap.pending == 0 && ctx->peers[i].recv_gap.resend_wait.is_waiting == 0))
         {
             continue;
         }
@@ -1181,14 +1315,34 @@ static void check_reorder_timeouts(potr_context *ctx, thread_recv_slot *svc_slot
         thread_recv_slot_init_peer(&peer_slot, ctx, &ctx->peers[i]);
         thread_recv_window_check_reorder_timeout(&peer_slot);
 
+        if (ctx->peers[i].active && ctx->peers[i].recv_gap.resend_wait.is_waiting != 0)
+        {
+            state_changed |= thread_recv_window_check_resend_timeout(&peer_slot);
+        }
+
         /* FIN を終えた相手は、欠番の待機が初期化されているか、使用中でない。 */
         if (ctx->peers[i].active)
         {
             limit_wait_by_gap(&ctx->peers[i].recv_gap, wait_interval);
+            ctx->may_await_resend |= ctx->peers[i].recv_gap.resend_wait.is_waiting;
         }
     }
 
     cplat_local_lock_unlock(ctx->peers_mutex);
+
+    if (state_changed != 0)
+    {
+        thread_recv_wake_udp_interrupt_ping(ctx, state_changed);
+    }
+}
+
+/* 経路のソケットが空になったことを、読み終えた位置へ反映する。 */
+static void note_backlog_emptied(potr_context *ctx, int path_idx)
+{
+    if (ctx->recv_backlog_read[path_idx] < ctx->recv_backlog_end[path_idx])
+    {
+        ctx->recv_backlog_read[path_idx] = ctx->recv_backlog_end[path_idx];
+    }
 }
 
 /*
@@ -1445,6 +1599,7 @@ static void recv_thread_func(void *arg)
 
         cplat_monotonic_time now;
         cplat_timespan wait_interval = poll_interval;
+        int is_blocked;
 
         if (cplat_monotonic_time_now(&now) != CPLAT_OK)
         {
@@ -1453,13 +1608,18 @@ static void recv_thread_func(void *arg)
             break;
         }
 
+        thread_recv_block_apply(&svc_slot);
+
+        /* サービス全体の閉塞中は何も送らないため、受信報告とフロー制御の周期の処理を行わない。 */
+        is_blocked = potr_internal_block_is_service_blocked(ctx);
+
         /*
-         * 欠番を待つ期限は、監視の期限より先に判定する。両方の期限が過ぎている場合に、待たせていたデータを
+         * 欠番を待つ期限と、再送を待つ期限は、監視の期限より先に判定する。両方の期限が過ぎている場合に、待たせていたデータを
          * 渡してから、監視の期限切れを扱うためである。
          */
         if (type_receives_udp_data(ctx->service.type, ctx->role))
         {
-            check_reorder_timeouts(ctx, &svc_slot, &wait_interval);
+            check_gap_timeouts(ctx, &svc_slot, &wait_interval);
         }
 
         if (ctx->is_multi_peer)
@@ -1488,6 +1648,12 @@ static void recv_thread_func(void *arg)
             thread_recv_health_check_service(&svc_slot);
         }
 
+        if (ctx->is_awaiting_health_backlog != 0)
+        {
+            /* 届いているデータグラムを読み終えた時点で、待たずに期限切れを判定する。 */
+            wait_interval = cplat_timespan_zero();
+        }
+
         potr_internal_certificate_tick(ctx, now);
 
         if (ctx->service.auth == POTR_AUTH_CERT)
@@ -1506,7 +1672,13 @@ static void recv_thread_func(void *arg)
             break;
         }
 
-        report_ret = thread_recv_report_tick(ctx, report_now);
+        report_ret = POTR_OK;
+
+        if (is_blocked == 0)
+        {
+            report_ret = thread_recv_report_tick(ctx, report_now);
+        }
+
         if (report_ret != POTR_OK)
         {
             cplat_atomic_store_i32(&ctx->fatal_error, report_ret, CPLAT_MEMORY_ORDER_RELEASE);
@@ -1530,7 +1702,7 @@ static void recv_thread_func(void *arg)
          * multicast と broadcast の送信者は、監視対象が変わった時点と周期で、監視対象の一覧を受信者へ送出する。
          * 受信報告の処理で監視対象が変わった場合は、受信の処理を終えて次の周回に入ったこの時点で送出する。
          */
-        if (is_shared_destination_sender(ctx->service.type, ctx->role))
+        if (is_shared_destination_sender(ctx->service.type, ctx->role) && is_blocked == 0)
         {
             potr_internal_flow_control_monitor_tick(ctx, now);
 
@@ -1554,7 +1726,7 @@ static void recv_thread_func(void *arg)
         wait_interval = limit_wait_while_trace_suppressing(ctx, wait_interval);
 
         /* 抑制の要求を再送周期ごとに再送するため、フロー制御が有効な受信側は待ち時間の上限を再送周期にする。 */
-        if (ctx->flow_control != NULL)
+        if (ctx->flow_control != NULL && is_blocked == 0)
         {
             potr_internal_flow_control_tick(ctx, now);
             wait_interval = timespan_min(wait_interval, ctx->flow_control_config.request_interval);
@@ -1584,6 +1756,11 @@ static void recv_thread_func(void *arg)
                 if (track_lag != 0)
                 {
                     thread_recv_report_reset_consecutive(ctx);
+                }
+
+                for (i = 0; i < ctx->n_path; i++)
+                {
+                    note_backlog_emptied(ctx, i);
                 }
 
                 continue;
@@ -1625,13 +1802,9 @@ static void recv_thread_func(void *arg)
                 break;
             }
 
-            if (ctx->sock[i] == CPLAT_INVALID_SOCKET)
+            if (ctx->sock[i] == CPLAT_INVALID_SOCKET || ready[i] == 0U)
             {
-                continue;
-            }
-
-            if (ready[i] == 0U)
-            {
+                note_backlog_emptied(ctx, i);
                 continue;
             }
 
@@ -1640,8 +1813,11 @@ static void recv_thread_func(void *arg)
             recv_result = cplat_socket_recvfrom(ctx->sock[i], buf, max_datagram + 1U, &sender_addr, &recv_len, NULL);
             if (recv_result == CPLAT_ERR_WOULD_BLOCK)
             {
+                note_backlog_emptied(ctx, i);
                 continue;
             }
+
+            ctx->recv_backlog_read[i] += recv_len;
 
             /*
              * 受信バッファーに入りきらないデータグラムは、Linux では切り詰めて受信し、残りは失われる。
@@ -1732,7 +1908,7 @@ static void recv_thread_func(void *arg)
                     continue;
                 }
 
-                if ((pkt.flags & (POTR_FLAG_HANDSHAKE | POTR_FLAG_KEY)) != 0U)
+                if ((pkt.flags & (POTR_FLAG_HANDSHAKE | POTR_FLAG_KEY | POTR_FLAG_KEY_ACK)) != 0U)
                 {
                     group_handle_handshake(ctx, &pkt, buf, recv_len, member, &sender_addr, i);
                     continue;
@@ -1749,7 +1925,17 @@ static void recv_thread_func(void *arg)
                 continue;
             }
 
-            /* HANDSHAKE と KEY は、証明書の処理が結果とともに記録する。 */
+            /* 閉塞の解除の後に届いたパケットを、閉塞による切断の処理より先に受け入れないよう、パケットごとに確かめる。 */
+            thread_recv_block_apply(&svc_slot);
+
+            if ((potr_internal_block_service_paths(ctx) & (1U << i)) != 0U)
+            {
+                potr_internal_trace_point_recv(ctx, i, buf, recv_len, &pkt, &sender_addr,
+                                               (int)POTR_TRACE_DISCARD_BLOCKED);
+                continue;
+            }
+
+            /* HANDSHAKE、KEY、KEY_ACK は、証明書の処理が結果とともに記録する。 */
             {
                 int cert_ret = potr_internal_certificate_receive(ctx, &pkt, buf, &sender_addr, i);
 
@@ -1787,6 +1973,12 @@ static void recv_thread_func(void *arg)
                 {
                     cplat_atomic_store_i32(&ctx->fatal_error, POTR_ERR_DISCONNECTED, CPLAT_MEMORY_ORDER_RELEASE);
                     potr_internal_send_queue_abort(&ctx->send_queue, POTR_ERR_DISCONNECTED);
+                    thread_recv_window_release_held(&svc_slot);
+                    thread_recv_disconnect_service_all_paths(ctx);
+                }
+                else if (potr_internal_certificate_take_group_key_stop(ctx) != 0)
+                {
+                    /* 送信者が鍵を替えると受信を再開できるため、サービスは続ける。 */
                     thread_recv_window_release_held(&svc_slot);
                     thread_recv_disconnect_service_all_paths(ctx);
                 }
@@ -1917,7 +2109,7 @@ static int tcp_recv_on_wait_timeout(potr_context *ctx, thread_recv_slot *svc_slo
  * 破棄するパケットは POTR_OK、ストリームを切断する解析失敗は POTR_ERR_PROTOCOL を返す。
  */
 static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, const uint8_t *buf,
-                             uint16_t wire_payload_size, int path_idx, int replay_checked)
+                             uint16_t wire_payload_size, int path_idx, int replay_checked, uint64_t generation)
 {
     potr_packet pkt;
     size_t wire_size = POTR_PACKET_HEADER_SIZE + (size_t)wire_payload_size;
@@ -1944,6 +2136,12 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
                    ctx->service.service_id, pkt.service_id);
         potr_internal_trace_point_recv(ctx, path_idx, buf, wire_size, &pkt, NULL,
                                        (int)POTR_TRACE_DISCARD_SERVICE_MISMATCH);
+        return POTR_OK;
+    }
+
+    if ((potr_internal_block_service_paths(ctx) & (1U << path_idx)) != 0U)
+    {
+        potr_internal_trace_point_recv(ctx, path_idx, buf, wire_size, &pkt, NULL, (int)POTR_TRACE_DISCARD_BLOCKED);
         return POTR_OK;
     }
 
@@ -1994,6 +2192,13 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
     if (!replay_checked && thread_recv_replay_packet(&ctx->replay_window, &pkt, buf) != POTR_OK)
     {
         potr_internal_trace_point_recv(ctx, path_idx, buf, wire_size, &pkt, NULL, (int)POTR_TRACE_DISCARD_REPLAY);
+        return POTR_OK;
+    }
+
+    /* 相手の FIN を処理した接続では、閉じる処理が待つ FIN_ACK だけを処理し、残りを破棄する。接続は、相手が閉じた時点で終える。 */
+    if (ctx->tcp_finished_generation[path_idx] == generation && (pkt.flags & POTR_FLAG_FIN_ACK) == 0U)
+    {
+        potr_internal_trace_point_recv(ctx, path_idx, buf, wire_size, &pkt, NULL, (int)POTR_TRACE_DISCARD_SESSION);
         return POTR_OK;
     }
 
@@ -2407,7 +2612,7 @@ static void tcp_recv_thread_func(void *arg)
         {
             /* 先読みバッファーは、処理する時点で空にする。残っていれば、未処理であることを accept スレッドが見分けられる。 */
             ctx->tcp_first_pkt_len[path_idx] = 0;
-            r = tcp_handle_packet(ctx, &svc_slot, buf, wire_payload_size, path_idx, replay_checked);
+            r = tcp_handle_packet(ctx, &svc_slot, buf, wire_payload_size, path_idx, replay_checked, generation);
 
             /* 周期処理は受信の待ちの時間切れでだけ動く。データが続く間も、記録による要求と解除を遅らせずに伝える。 */
             if (r == POTR_OK && use_flow_tick != 0)

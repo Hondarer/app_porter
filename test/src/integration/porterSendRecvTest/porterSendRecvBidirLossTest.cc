@@ -161,11 +161,11 @@ TEST_P(porterSendRecvBidirLossTest, lost_data_is_retransmitted_by_either_role)
     receiver_service.src_port = ports[2];
     receiver_service.dst_port = ports[3];
     // [状態確認] - 受信者の役割の局の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver_service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U,
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver_service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
                                          receiver_callback, &receiver, nullptr));
     // [状態確認] - 送信者の役割の局の potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender_service, POTR_ROLE_SENDER, 0U, nullptr, 0U, sender_callback,
-                                         &sender, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender_service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
+                                         sender_callback, &sender, nullptr));
     // [状態確認] - 両方の局が接続の通知を受け取ること。
     ASSERT_TRUE(wait_for([] { return s_sender_events.connected > 0 && s_receiver_events.connected > 0; }));
     const bool sends_from_receiver = (param.role == POTR_ROLE_RECEIVER);

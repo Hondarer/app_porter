@@ -287,6 +287,10 @@ typedef struct potr_service_def
         send_burst_size; /**< 一度に送れる量の上限 (集中許容量) [byte]。0 = グローバル値を使用。速度を制限する場合は、使われる値が「(96 + max_payload) × 経路の数」以上であることが必要です。 */
     uint32_t _pad_send_burst_align8; /**< 8 [byte] アラインメント用の明示パディングです。 */
 
+    /* グループ鍵の更新 (multicast、broadcast、multicast_raw、broadcast_raw の証明書方式だけ) */
+    potr_time_setting
+        group_key_renew_interval; /**< グループ鍵を替える周期です。送信者が使用し、受信者では値だけを検査します。INHERIT はグローバル値を使用し、DISABLED は周期の処理を止めます。対象外の通信種別と事前共有鍵方式では INHERIT だけを指定できます。 */
+
     /** @name GROUP の共通ポートと名簿
      * ポインター、配列とその文字列は potr_service_open() や potr_member_id_resolve() の呼び出し中だけ参照します。
      * porter はこれらのポインターを保持しません。
@@ -367,6 +371,8 @@ typedef struct potr_global_config
     uint32_t
         send_burst_size; /**< 一度に送れる量の上限 (集中許容量) [byte]。0 = 指定なし (デフォルト)。任意の t 秒間に DATA として送る量は「send_rate_limit / 8 × t + send_burst_size」以下になります。設定ファイル キー: send_burst_size。 */
     uint32_t _pad_send_burst_align8; /**< 8 [byte] アラインメント用の明示パディングです。 */
+    potr_time_setting
+        group_key_renew_interval; /**< 証明書方式の一対多の送信者が、グループ鍵を替える周期です。正の時間または DISABLED を指定します。DISABLED は周期の処理を止めます。デフォルト: POTR_DEFAULT_GROUP_KEY_RENEW_INTERVAL_MS。設定ファイル キー: group_key_renew_interval。 */
 } potr_global_config;
 
 /**
@@ -388,7 +394,8 @@ typedef struct potr_global_config
     28: flags            (uint16_t, 2 [byte])
     30: payload_size     (uint16_t, 2 [byte])
     32: max_receive_payload (uint16_t, 2 [byte])
-    34: time_state       (uint16_t, 2 [byte])
+    34: key_number       (uint8_t, 1 [byte])
+    35: time_state       (uint8_t, 1 [byte])
     36: protocol_version (uint32_t, 4 [byte])
     40: member_id        (uint32_t, 4 [byte])
     44: tx_counter_high  (uint32_t, 4 [byte])
@@ -403,22 +410,24 @@ typedef struct potr_global_config
  */
 typedef struct potr_packet
 {
-    int64_t service_id;        /**< サービス識別子 (NBO)。受信時に照合します。 */
-    int64_t session_tv_sec;    /**< セッション開始 UTC 秒 (NBO)。 */
-    uint32_t session_id;       /**< セッション識別子 (NBO)。potr_service_open 時に決定する乱数。 */
-    uint32_t seq_num;          /**< 通番。送信側が付与する連番 (NBO)。 */
-    uint32_t ack_num;          /**< 再送要求番号 / 再送不能通番 (NBO)。 */
-    uint16_t flags;            /**< パケット種別フラグ (POTR_FLAG_*) (NBO)。 */
-    uint16_t payload_size;     /**< ペイロードの大きさ [byte] (NBO)。 */
+    int64_t service_id;     /**< サービス識別子 (NBO)。受信時に照合します。 */
+    int64_t session_tv_sec; /**< セッション開始 UTC 秒 (NBO)。 */
+    uint32_t session_id;    /**< セッション識別子 (NBO)。potr_service_open 時に決定する乱数。 */
+    uint32_t seq_num;       /**< 通番。送信側が付与する連番 (NBO)。 */
+    uint32_t ack_num;       /**< 再送要求番号 / 再送不能通番 (NBO)。 */
+    uint16_t flags;         /**< パケット種別フラグ (POTR_FLAG_*) (NBO)。 */
+    uint16_t payload_size;  /**< ペイロードの大きさ [byte] (NBO)。 */
     uint16_t
         max_receive_payload; /**< 送信者の「自局の上限」(送信者が 1 パケットで送るペイロードの最大長) [byte] (NBO)。0 は不明。 */
-    uint16_t time_state;       /**< 任意時刻フィールドの有効ビット (NBO)。 */
+    uint8_t key_number;        /**< グループ鍵の番号。グループ鍵で保護しないパケットでは 0。 */
+    uint8_t time_state;        /**< 任意時刻フィールドの有効ビット (POTR_TIME_STATE_*)。 */
     uint32_t protocol_version; /**< プロトコル バージョン (NBO)。POTR_PROTOCOL_VERSION と照合します。 */
     uint32_t member_id;        /**< 送信者のメンバー ID (NBO)。メンバー ID を持たない種別では 0。 */
-    uint32_t tx_counter_high;  /**< セッションごとの送出番号の上位 32 ビット (NBO)。下位 64 ビットと合わせて 96 ビットです。 */
-    uint64_t tx_counter;       /**< セッションごとの送出番号の下位 64 ビット (NBO)。 */
-    int64_t tx_tv_sec;         /**< 送出 UTC 秒 (NBO)。time_state が有効を示す場合のみ使用します。 */
-    int64_t tx_tv_nsec;        /**< 送出 UTC ナノ秒 (NBO)。time_state が有効を示す場合のみ使用します。 */
+    uint32_t
+        tx_counter_high; /**< セッションごとの送出番号の上位 32 ビット (NBO)。下位 64 ビットと合わせて 96 ビットです。 */
+    uint64_t tx_counter; /**< セッションごとの送出番号の下位 64 ビット (NBO)。 */
+    int64_t tx_tv_sec;   /**< 送出 UTC 秒 (NBO)。time_state が有効を示す場合のみ使用します。 */
+    int64_t tx_tv_nsec;  /**< 送出 UTC ナノ秒 (NBO)。time_state が有効を示す場合のみ使用します。 */
     int64_t elapsed_sec; /**< セッション開始からの経過時間の秒部 (NBO)。time_state が有効を示す場合のみ使用します。 */
     int64_t
         elapsed_nsec; /**< セッション開始からの経過時間のナノ秒部 (NBO)。time_state が有効を示す場合のみ使用します。 */
@@ -478,6 +487,51 @@ typedef struct potr_peer_info
     size_t path_count;                         /**< paths に格納された有効な経路数。 */
     potr_peer_path_addr paths[POTR_MAX_PATH]; /**< 経路番号と判明したアドレスの組。 */
 } potr_peer_info;
+
+/** @} */
+
+/** @defgroup POTR_BLOCK 閉塞の対象の指定
+ *  @ingroup        PORTER_PUBLIC_API
+ *  `potr_service_block()` などの `peer` 引数と `path_index` 引数で使用する値です。
+ */
+
+/**
+ *  @ingroup        POTR_BLOCK
+ *  @{
+ */
+#define POTR_BLOCK_ALL_PEERS ((const potr_block_peer *)NULL) /**< すべての相手を対象にします。 */
+#define POTR_BLOCK_ALL_PATHS SIZE_MAX                        /**< すべての経路を対象にします。 */
+
+/** @} */
+
+/**
+ *  @ingroup        PORTER_PUBLIC_API
+ *  @{
+ */
+
+/** @brief 閉塞と接続の対象の相手です。 */
+typedef struct potr_block_peer
+{
+    uint32_t member_id;  /**< 相手のメンバー ID。 */
+    uint32_t _pad;       /**< 8 [byte] アラインメント用の明示パディングです。 */
+    const char *address; /**< 範囲の端局の IPv4 アドレス。範囲の全局と固定の相手では NULL を指定します。 */
+} potr_block_peer;
+
+/** @brief サービスを開くときに渡す閉塞 1 件です。 */
+typedef struct potr_block_entry
+{
+    const potr_block_peer *peer; /**< 相手。すべての相手の場合は POTR_BLOCK_ALL_PEERS を指定します。 */
+    size_t path_index;           /**< 自局の経路番号。すべての経路の場合は POTR_BLOCK_ALL_PATHS を指定します。 */
+} potr_block_entry;
+
+/** @brief potr_service_get_blocks() が返す閉塞 1 件です。 */
+typedef struct potr_block_info
+{
+    uint32_t member_id;           /**< 相手のメンバー ID。すべての相手の場合は 0 です。 */
+    uint32_t _pad;                /**< 8 [byte] アラインメント用の明示パディングです。 */
+    size_t path_index;            /**< 自局の経路番号。すべての経路の場合は POTR_BLOCK_ALL_PATHS です。 */
+    char address[POTR_ADDR_SIZE]; /**< 閉塞したときに指定した端局のアドレス。指定がない場合は空文字列です。 */
+} potr_block_info;
 
 /** @} */
 

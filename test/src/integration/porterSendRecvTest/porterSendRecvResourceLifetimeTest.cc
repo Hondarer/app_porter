@@ -340,7 +340,10 @@ TEST_P(porterSendRecvOpenFailureTest, failed_open_releases_every_resource)
         callback = nullptr;
     }
     const auto open_service = [&]
-    { return potr_service_open(&global, &service, param.role, member_id, nullptr, 0U, callback, &handle, nullptr); };
+    {
+        return potr_service_open(&global, &service, param.role, member_id, nullptr, 0U, nullptr, 0U, callback, &handle,
+                                 nullptr);
+    };
     // [状態] - プロセスで 1 回だけ作る資源を記録に含めないため、同じサービスを 1 回開いて閉じておく。
     // [状態確認] - 1 回目の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, open_service());
@@ -449,7 +452,8 @@ TEST_P(porterSendRecvStartOrderTest, ping_during_other_path_start_keeps_locks_va
     }
     // [状態] - 2 経路の送信役を開く。
     // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, param.role, 0U, nullptr, 0U, callback, &handle, nullptr));
+    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, param.role, 0U, nullptr, 0U, nullptr, 0U, callback, &handle,
+                                         nullptr));
     int send_ret = POTR_ERR_UNKNOWN;
     bool held = false;
 

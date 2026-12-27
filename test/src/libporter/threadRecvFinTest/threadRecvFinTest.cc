@@ -113,3 +113,69 @@ INSTANTIATE_TEST_SUITE_P(Owners, threadRecvFinTest,
                                 FinOwnerParam{"unicast_raw_group", POTR_TYPE_UNICAST_RAW_GROUP, 1}),
                          [](const TestParamInfo<FinOwnerParam> &param_info)
                          { return std::string(param_info.param.name); });
+
+namespace
+{
+
+/** 相手の FIN を処理する時点の、閉じる処理の状態です。 */
+struct FinCloseParam
+{
+    const char *name;
+    int is_waiting; /**< 自局の閉じる処理が FIN_ACK を待っている場合は 1。 */
+    int _pad;
+};
+
+void PrintTo(const FinCloseParam &, std::ostream *);
+void PrintTo(const FinCloseParam &p, std::ostream *os)
+{
+    *os << p.name;
+}
+
+} // namespace
+
+class threadRecvFinTcpTest : public TestWithParam<FinCloseParam>
+{
+};
+
+// TCP の FIN の発火が、閉じる処理が FIN_ACK を待っている間は接続の世代を記録し、待っていなければすべての経路を閉じることの確認
+// potr-req: id=POTR-MULTIPATH-FUNC-018; uuid=131e9afe-45fe-4487-ad32-0aebb2841df3
+TEST_P(threadRecvFinTcpTest, finishes_every_connection_of_closed_session)
+{
+    // Arrange
+    const FinCloseParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    thread_recv_slot slot = {};
+    ctx.service.type = POTR_TYPE_TCP;
+    ctx.role = POTR_ROLE_RECEIVER;
+    ctx.n_path = 2;
+    ctx.tcp_conn_generation[0] = 5U;
+    ctx.tcp_conn_generation[1] = 7U;
+    ctx.tcp_close_waiting_ack = param.is_waiting;
+    slot.ctx = &ctx;
+    slot.recv_window = &ctx.recv_window;
+    slot.recv_gap = &ctx.recv_gap;
+    slot.pending_fin = &ctx.pending_fin;
+    slot.fin_target_seq = &ctx.fin_target_seq;
+    slot.last_recv_at = &ctx.last_recv_at;
+    // [状態] - 世代 5 と 7 の 2 経路を持つ、param の状態の TCP のサービスを用意する。
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系 回数=PARAM] - potr_internal_tcp_conn_request_close_all() が、待っていない場合だけ 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_tcp_conn_request_close_all(&ctx)).Times((param.is_waiting != 0) ? 0 : 1);
+
+    // Act
+    thread_recv_fin_fire(&slot, 14U); // [手順] - 目標通番 14 を指定して thread_recv_fin_fire() を呼び出す。
+
+    // Assert
+    // [確認_正常系 回数=PARAM] - 待っている場合だけ、経路 0 の世代 5 を記録すること。
+    EXPECT_EQ((param.is_waiting != 0) ? 5U : 0U, ctx.tcp_finished_generation[0]);
+    // [確認_正常系 回数=PARAM] - 待っている場合だけ、経路 1 の世代 7 を記録すること。
+    EXPECT_EQ((param.is_waiting != 0) ? 7U : 0U, ctx.tcp_finished_generation[1]);
+}
+
+INSTANTIATE_TEST_SUITE_P(Closes, threadRecvFinTcpTest,
+                         Values(FinCloseParam{"waiting_for_fin_ack", 1, 0}, FinCloseParam{"not_closing", 0, 0}),
+                         [](const TestParamInfo<FinCloseParam> &param_info)
+                         { return std::string(param_info.param.name); });
