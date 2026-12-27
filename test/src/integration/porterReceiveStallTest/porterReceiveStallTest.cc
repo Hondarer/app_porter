@@ -7,7 +7,8 @@
  *  @version        1.0.0
  *
  *  1 つのプロセスで、DATA を送る局 (kSender)、受け取る局 (kReceiver)、DATA を送らない局 (kIdle) を開きます。\n
- *  kReceiver の受信スレッドは、読むパケットがない時点で 1 回だけ止め、その間に届いたパケットを残したまま動かします。
+ *  kReceiver の受信スレッドは、読むパケットがない時点で 1 回だけ止め、その間に届いたパケットを残したまま動かします。\n
+ *  2 経路の TCP では、片方の経路の受信だけを切断の通知まで止め、終了した後に残ったパケットを処理させます。
  *
  *  @copyright      Copyright (C) Tetsuo Honda. 2026. All rights reserved.
  *
@@ -24,6 +25,7 @@
 #include <porter_test_helper.h>
 #include <porter_test_stations.h>
 #include <porter_test_trace.h>
+#include <porter/protocol/packet.h>
 #include <cplat/base/macro.h>
 #include <cplat/clock/timespan.h>
 #include <cplat/crt/string.h>
@@ -78,6 +80,13 @@ int s_is_stall_requested = 0;        /* 次に、読むパケットがない時�
 int s_is_stalled = 0;                /* 止め終えたか */
 int s_cut_station = -1;              /* 渡すパケットをすべて失わせる局。-1 はなし。 */
 Clock::time_point s_disconnected_at; /* kReceiver への、最初の切断の通知の時刻 */
+int s_is_second_path_held = 0;       /* TCP で、同じ DATA を後から読む経路の受信を、切断の通知まで止めるか */
+int s_is_holding = 0;                /* 後から読む経路の受信を止め始めたか */
+cplat_socket s_first_path = CPLAT_INVALID_SOCKET; /* 同じ DATA を先に読んだ経路のソケット */
+int s_ping_count = 0;              /* 後から読む経路を止めた後に、先に読んだ経路で kReceiver が読んだ PING の数 */
+int s_is_second_path_finished = 0; /* 後から読む経路が、残したパケットを処理して FIN を読んだか */
+int s_is_fin_matched = 0;          /* TCP で、両方の局が FIN を読むまで、FIN の処理を止めるか */
+unsigned s_fin_readers = 0;        /* FIN を読んだ局のビット */
 
 template <int Station> void record_event(int64_t, potr_peer_id peer, potr_event event, const void *data, size_t size)
 {
@@ -177,6 +186,72 @@ int wait_readable(cplat_socket_watch *const *watches, size_t count, cplat_socket
     s_is_stall_requested = 0;
     s_is_stalled = 1;
     s_changed.notify_all();
+
+    return result;
+}
+
+/*
+ * TCP の受信を、指定に従って止める。
+ * s_is_second_path_held では、kReceiver が 2 つ目の経路で DATA を読んだ直後に、切断の通知があるまで止める。
+ * s_is_fin_matched では、FIN を読んだ局を、もう片方の局も FIN を読むまで止める。どちらの局も FIN_ACK を待つ状態になる。
+ * さらに、kReceiver の先に読んだ経路の FIN_ACK を、2 つ目の経路が FIN を読むまで止める。
+ * 自局を閉じ終える前に、2 つ目の経路に残した DATA と PING が処理される。
+ */
+int receive_stream(cplat_socket sock, void *buf, size_t size, size_t *received, cplat_error *detail)
+{
+    constexpr std::chrono::seconds kLimit(5);
+    const int result = delegate_real_cplat_socket_recv(sock, buf, size, received, detail);
+    const int station = s_stations.station_of_socket(sock);
+    uint16_t wire_flags = 0U;
+
+    /* パケットの種別は、パケットの先頭を読む呼び出しで分かる。 */
+    if (result != CPLAT_OK || size != POTR_PACKET_VERSION_PREFIX_SIZE || *received != size || station < 0)
+    {
+        return result;
+    }
+
+    std::memcpy(&wire_flags, static_cast<const uint8_t *>(buf) + POTR_PKT_OFF_FLAGS, sizeof(wire_flags));
+    const uint32_t flags = cplat_ntoh16(wire_flags);
+    std::unique_lock<std::mutex> lock(s_mutex);
+
+    if (s_is_holding != 0 && station == kReceiver && s_first_path == sock && (flags & POTR_FLAG_PING) != 0U)
+    {
+        s_ping_count++;
+        s_changed.notify_all();
+    }
+
+    if (s_is_holding != 0 && station == kReceiver && s_first_path != sock && (flags & POTR_FLAG_FIN) != 0U)
+    {
+        s_is_second_path_finished = 1;
+        s_changed.notify_all();
+    }
+
+    if (s_is_second_path_held != 0 && station == kReceiver && (flags & POTR_FLAG_DATA) != 0U)
+    {
+        if (s_first_path == CPLAT_INVALID_SOCKET)
+        {
+            s_first_path = sock;
+        }
+
+        if (s_first_path != sock)
+        {
+            s_is_holding = 1;
+            s_changed.notify_all();
+            (void)s_changed.wait_for(lock, kLimit, [] { return s_logs[kReceiver].disconnected > 0; });
+        }
+    }
+
+    if (s_is_fin_matched != 0 && station == kReceiver && s_first_path == sock && (flags & POTR_FLAG_FIN_ACK) != 0U)
+    {
+        (void)s_changed.wait_for(lock, kLimit, [] { return s_is_second_path_finished != 0; });
+    }
+
+    if (s_is_fin_matched != 0 && (flags & POTR_FLAG_FIN) != 0U)
+    {
+        s_fin_readers |= 1U << static_cast<unsigned>(station);
+        s_changed.notify_all();
+        (void)s_changed.wait_for(lock, kLimit, [] { return s_fin_readers == 3U; });
+    }
 
     return result;
 }
@@ -350,6 +425,13 @@ class porterReceiveStallTest : public TestWithParam<StallParam>
             s_is_stall_requested = 0;
             s_is_stalled = 0;
             s_cut_station = -1;
+            s_is_second_path_held = 0;
+            s_is_holding = 0;
+            s_first_path = CPLAT_INVALID_SOCKET;
+            s_ping_count = 0;
+            s_is_second_path_finished = 0;
+            s_is_fin_matched = 0;
+            s_fin_readers = 0U;
         }
 
         // [状態] - ソケットを開いた局を記録するように、mock_cplat の既定動作を設定する。
@@ -364,6 +446,9 @@ class porterReceiveStallTest : public TestWithParam<StallParam>
         // [状態] - cplat_socket_watch_wait_readable_multi() から、指定に従って kReceiver を止めた後に、実関数の結果を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, _, _, _, _, _)).WillByDefault(wait_readable);
 
+        // [状態] - cplat_socket_recv() から、指定に従って TCP の受信を止めた後に、実関数の結果を返すように既定動作を設定する。
+        ON_CALL(mock_cplat, cplat_socket_recv(_, _, _, _, _)).WillByDefault(receive_stream);
+
         // [状態] - cplat_net_local_ipv4_addresses() から、3 つの局のアドレスを設定して CPLAT_OK を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_net_local_ipv4_addresses(_, _, _)).WillByDefault(list_addresses);
         porter_test_init_global_time_settings(global);
@@ -373,6 +458,9 @@ class porterReceiveStallTest : public TestWithParam<StallParam>
         global.send_queue_depth = 1024U;
         global.udp_health_interval = porter_test_time_setting_ms(static_cast<uint64_t>(kIntervalMs));
         global.udp_health_timeout = porter_test_time_setting_ms(static_cast<uint64_t>(kTimeoutMs));
+        global.tcp_health_interval = porter_test_time_setting_ms(static_cast<uint64_t>(kIntervalMs));
+        global.tcp_health_timeout = porter_test_time_setting_ms(10000U);
+        global.tcp_close_timeout = porter_test_time_setting_ms(5000U);
 
         // [状態] - 局が使うポートを allocateTestPorts() で 3 個払い出す。
         // [状態確認] - allocateTestPorts() の戻り値が true であること。
@@ -401,6 +489,11 @@ class porterReceiveStallTest : public TestWithParam<StallParam>
     static bool is_group()
     {
         return GetParam().stations[kSender].type == POTR_TYPE_UNICAST_RAW_GROUP;
+    }
+
+    static bool is_tcp(potr_type type)
+    {
+        return type == POTR_TYPE_TCP || type == POTR_TYPE_TCP_BIDIR;
     }
 
     // [サブ手順 名前=porterReceiveStallTest.openStation]
@@ -450,7 +543,7 @@ class porterReceiveStallTest : public TestWithParam<StallParam>
         {
             service.max_peers = 4U;
         }
-        else if (!is_group())
+        else if (!is_group() && !is_tcp(own.type))
         {
             /* 証明書方式の一対多では、受信者が鍵の確立を始める先を、送信者のポートで決める。 */
             service.src_port = ports[(station == kIdle) ? 2U : 1U];
@@ -549,7 +642,8 @@ class porterReceiveStallTest : public TestWithParam<StallParam>
 
     static bool isSendingOnly(const StationType &station)
     {
-        return station.role == POTR_ROLE_SENDER && station.type != POTR_TYPE_UNICAST_BIDIR;
+        return station.role == POTR_ROLE_SENDER && station.type != POTR_TYPE_UNICAST_BIDIR &&
+               station.type != POTR_TYPE_TCP_BIDIR;
     }
 
     int send(const std::string &text)
@@ -660,3 +754,192 @@ TEST_P(porterReceiveStallTest, stopped_peer_is_disconnected_at_timeout)
 }
 
 INSTANTIATE_TEST_SUITE_P(Stations, porterReceiveStallTest, ValuesIn(kStallParams), stall_name);
+
+/** 2 経路の TCP で、片方の経路に処理前のパケットを残したまま終了して確かめる土台です。 */
+class porterReceiveStallFinishTest : public porterReceiveStallTest
+{
+  protected:
+    // [サブ手順 名前=porterReceiveStallFinishTest.leavePacket]
+    // 接続した後に "last" を送り、先に読んだ経路で kReceiver に届け、もう片方の経路には、続く PING とともに処理前のまま残す。
+    void leavePacket()
+    {
+        // [サブ手順参照 名前=porterReceiveStallTest.connect]
+        // [状態確認] - connect() で致命的な失敗が発生しないこと。
+        ASSERT_NO_FATAL_FAILURE(connect());
+
+        {
+            std::lock_guard<std::mutex> lock(s_mutex);
+            s_is_second_path_held = 1; // [状態] - 次の DATA を後から読む経路の受信を、切断の通知まで止める。
+        }
+
+        // [状態] - "last" を送る。
+        // [状態確認] - 送信の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, send("last"));
+
+        // [状態確認] - "last" が kReceiver に届き、もう片方の経路の受信が止まっていること。
+        ASSERT_TRUE(wait_for([] { return s_is_holding != 0 && !s_logs[kReceiver].data.empty(); }, 10000));
+
+        // [状態確認] - その後に、先に読んだ経路に PING が 2 回届くこと。(もう片方の経路にも PING が残ったことの確認)
+        // 接続の通知には、DATA に続く PING も要る。
+        ASSERT_TRUE(wait_for([] { return s_ping_count >= 2; }, 10000));
+    }
+    // [サブ手順終了]
+
+    // [サブ手順 名前=porterReceiveStallFinishTest.expectFinishedOnce]
+    // 切断を待ち、残したパケットを処理した後も、接続、切断、データの通知が 1 回ずつであることを確かめる。
+    static void expectFinishedOnce()
+    {
+        // [確認_正常系] - kReceiver に切断の通知があること。
+        EXPECT_TRUE(wait_for([] { return s_logs[kReceiver].disconnected > 0; }, 10000));
+        std::this_thread::sleep_for(std::chrono::milliseconds(kIntervalMs * 3)); /* 残したパケットの処理を待つ。 */
+        std::lock_guard<std::mutex> lock(s_mutex);
+        EXPECT_EQ(1, s_logs[kReceiver].connected);    // [確認_正常系] - 接続の通知が 1 回であること。
+        EXPECT_EQ(1, s_logs[kReceiver].disconnected); // [確認_正常系] - 切断の通知が 1 回であること。
+
+        // [確認_正常系] - "last" の通知が 1 回であること。
+        EXPECT_EQ(std::vector<std::string>({"last"}), s_logs[kReceiver].data);
+    }
+    // [サブ手順終了]
+};
+
+// 相手が終了した後に、片方の経路に残っていたパケットを処理しても、接続、切断、データを重ねて通知しないことの確認
+// potr-req: id=POTR-MULTIPATH-FUNC-018; uuid=131e9afe-45fe-4487-ad32-0aebb2841df3
+TEST_P(porterReceiveStallFinishTest, closed_peer_is_reported_once)
+{
+    // Arrange
+    // [サブ手順参照 名前=porterReceiveStallTest.SetUp 回数=PARAM]
+    // [サブ手順参照 名前=porterReceiveStallFinishTest.leavePacket 回数=PARAM]
+    // [状態確認] - leavePacket() で致命的な失敗が発生しないこと。
+    ASSERT_NO_FATAL_FAILURE(leavePacket());
+
+    // Pre-Assert
+
+    // Act
+    const int close_ret = potr_service_close(handles[kSender]); // [手順] - kSender を閉じる。
+    handles[kSender] = nullptr;
+
+    // Assert
+    EXPECT_EQ(POTR_OK, close_ret); // [確認_正常系 回数=PARAM] - close_ret が POTR_OK であること。
+
+    // [サブ手順参照 名前=porterReceiveStallFinishTest.expectFinishedOnce 回数=PARAM]
+    expectFinishedOnce();
+}
+// [サブ手順参照 名前=porterReceiveStallTest.TearDown 回数=PARAM]
+
+INSTANTIATE_TEST_SUITE_P(
+    Stations, porterReceiveStallFinishTest,
+    Values(StallParam{"tcp", {sender_of(POTR_TYPE_TCP), receiver_of(POTR_TYPE_TCP)}, 2, 0, Protection::kNone, 0},
+           StallParam{"tcp_certificate",
+                      {sender_of(POTR_TYPE_TCP), receiver_of(POTR_TYPE_TCP)},
+                      2,
+                      0,
+                      Protection::kCertificate,
+                      0},
+           StallParam{"tcp_bidir_shared_key",
+                      {sender_of(POTR_TYPE_TCP_BIDIR), receiver_of(POTR_TYPE_TCP_BIDIR)},
+                      2,
+                      0,
+                      Protection::kSharedKey,
+                      0}),
+    stall_name);
+
+/** 送信役を閉塞して確かめる土台です。 */
+class porterReceiveStallBlockTest : public porterReceiveStallFinishTest
+{
+};
+
+// 相手が閉塞した後に、片方の経路に残っていたパケットを処理しても、接続、切断、データを重ねて通知しないことの確認
+// potr-req: id=POTR-MULTIPATH-FUNC-018; uuid=131e9afe-45fe-4487-ad32-0aebb2841df3
+TEST_P(porterReceiveStallBlockTest, blocked_peer_is_reported_once)
+{
+    // Arrange
+    // [サブ手順参照 名前=porterReceiveStallTest.SetUp 回数=PARAM]
+    // [サブ手順参照 名前=porterReceiveStallFinishTest.leavePacket 回数=PARAM]
+    // [状態確認] - leavePacket() で致命的な失敗が発生しないこと。
+    ASSERT_NO_FATAL_FAILURE(leavePacket());
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - kSender で、サービス全体を閉塞する。
+    const int block_ret = potr_service_block(handles[kSender], POTR_BLOCK_ALL_PEERS, POTR_BLOCK_ALL_PATHS);
+
+    // Assert
+    EXPECT_EQ(POTR_OK, block_ret); // [確認_正常系 回数=PARAM] - block_ret が POTR_OK であること。
+
+    // [サブ手順参照 名前=porterReceiveStallFinishTest.expectFinishedOnce 回数=PARAM]
+    expectFinishedOnce();
+}
+// [サブ手順参照 名前=porterReceiveStallTest.TearDown 回数=PARAM]
+
+INSTANTIATE_TEST_SUITE_P(
+    Stations, porterReceiveStallBlockTest,
+    Values(StallParam{"tcp", {sender_of(POTR_TYPE_TCP), receiver_of(POTR_TYPE_TCP)}, 2, 0, Protection::kSharedKey, 0}),
+    stall_name);
+
+/** 両端を同時に閉じて確かめる土台です。 */
+class porterReceiveStallBothTest : public porterReceiveStallFinishTest
+{
+};
+
+// 片方の経路にパケットを残したまま両端を同時に閉じても、相手の返信を待ち切り、接続、切断、データを重ねて通知しないことの確認
+// potr-req: id=POTR-MULTIPATH-FUNC-018; uuid=131e9afe-45fe-4487-ad32-0aebb2841df3
+TEST_P(porterReceiveStallBothTest, simultaneous_close_is_reported_once)
+{
+    // Arrange
+    // [サブ手順参照 名前=porterReceiveStallTest.SetUp 回数=PARAM]
+    // [サブ手順参照 名前=porterReceiveStallFinishTest.leavePacket 回数=PARAM]
+    // [状態確認] - leavePacket() で致命的な失敗が発生しないこと。
+    ASSERT_NO_FATAL_FAILURE(leavePacket());
+    int receiver_ret = POTR_ERR_UNKNOWN;
+
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        s_is_fin_matched = 1; // [状態] - 両方の局が FIN を読むまで、FIN の処理を止める。
+    }
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - kReceiver と kSender を、別のスレッドから同時に閉じる。
+    const Clock::time_point started = Clock::now();
+    std::thread closer([&] { receiver_ret = potr_service_close(handles[kReceiver]); });
+    const int sender_ret = potr_service_close(handles[kSender]);
+    closer.join();
+    const auto elapsed = Clock::now() - started;
+    handles[kSender] = nullptr;
+    handles[kReceiver] = nullptr;
+
+    // Assert
+    EXPECT_EQ(POTR_OK, sender_ret);   // [確認_正常系 回数=PARAM] - sender_ret が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, receiver_ret); // [確認_正常系 回数=PARAM] - receiver_ret が POTR_OK であること。
+
+    // [確認_正常系 回数=PARAM] - 終了の待ち時間の上限 (5 秒) より早く閉じること。(相手の返信を処理したことの確認)
+    EXPECT_GT(std::chrono::milliseconds(5000), elapsed);
+    EXPECT_EQ(3U, s_fin_readers); // [確認_正常系 回数=PARAM] - 両方の局が FIN を読んだこと。(同時に閉じたことの確認)
+
+    // [確認_正常系 回数=PARAM] - 自局を閉じ終える前に、残したパケットを処理して FIN まで読んだこと。
+    EXPECT_NE(0, s_is_second_path_finished);
+
+    // [サブ手順参照 名前=porterReceiveStallFinishTest.expectFinishedOnce 回数=PARAM]
+    expectFinishedOnce();
+    std::lock_guard<std::mutex> lock(s_mutex);
+    EXPECT_EQ(1, s_logs[kSender].connected);    // [確認_正常系 回数=PARAM] - kSender の接続の通知が 1 回であること。
+    EXPECT_EQ(1, s_logs[kSender].disconnected); // [確認_正常系 回数=PARAM] - kSender の切断の通知が 1 回であること。
+}
+// [サブ手順参照 名前=porterReceiveStallTest.TearDown 回数=PARAM]
+
+INSTANTIATE_TEST_SUITE_P(Stations, porterReceiveStallBothTest,
+                         Values(StallParam{"tcp_bidir",
+                                           {sender_of(POTR_TYPE_TCP_BIDIR), receiver_of(POTR_TYPE_TCP_BIDIR)},
+                                           2,
+                                           0,
+                                           Protection::kNone,
+                                           0},
+                                StallParam{"tcp_bidir_certificate",
+                                           {sender_of(POTR_TYPE_TCP_BIDIR), receiver_of(POTR_TYPE_TCP_BIDIR)},
+                                           2,
+                                           0,
+                                           Protection::kCertificate,
+                                           0}),
+                         stall_name);

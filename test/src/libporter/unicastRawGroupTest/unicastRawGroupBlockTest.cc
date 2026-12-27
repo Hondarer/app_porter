@@ -14,6 +14,7 @@
 #include "unicast_raw_group_test_support.h"
 
 #include <filesystem>
+#include <fstream>
 #include <porter/potr_block.h>
 #include <porter/trace/trace_point.h>
 #include <porter/trace/trace_record.h>
@@ -111,6 +112,36 @@ struct WorkDirectory
     WorkDirectory(const WorkDirectory &) = delete;
     WorkDirectory &operator=(const WorkDirectory &) = delete;
 };
+
+/** 通信記録から、結果が BLOCKED のパケットの種別を、記録の順に返します。暗号化の印は除きます。 */
+std::vector<uint32_t> readBlockedKinds(const std::string &output_dir)
+{
+    std::vector<uint32_t> kinds;
+
+    for (const porter_test_trace_packet &entry : porter_test_read_trace_packets(output_dir))
+    {
+        if (entry.result == static_cast<uint8_t>(POTR_TRACE_DISCARD_BLOCKED))
+        {
+            kinds.push_back(entry.packet_flags & ~static_cast<uint32_t>(POTR_FLAG_ENCRYPTED));
+        }
+    }
+
+    return kinds;
+}
+
+/** サービスを開く関数です。 */
+struct OpenParam
+{
+    const char *name;
+    int uses_config; /**< potr_service_open_from_config() で開くなら 1、potr_service_open() で開くなら 0。 */
+    int _pad = 0;    /**< 8 [byte] 境界のパディング。 */
+};
+
+void PrintTo(const OpenParam &, std::ostream *);
+void PrintTo(const OpenParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", uses_config: " << p.uses_config;
+}
 
 /** 引数の誤りと、その結果です。 */
 struct ResultParam
@@ -324,9 +355,15 @@ TEST_F(unicastRawGroupBlockTest, blocked_peer_is_disconnected_and_its_packets_ar
     sent.clear();
     const bool disconnected = logs[0].waitForEvent(POTR_EVENT_DISCONNECTED, 1U, 10000);
 
-    // [手順] - 閉塞する前のセッションと、再起動した後のセッションの DATA を届け、監視の間隔の 5 回分だけ待つ。
+    // [手順] - 閉塞する前のセッションと、再起動した後のセッションの DATA を届ける。
     sendData(41U, 1000, 1U, "blocked");
     sendData(42U, 1001, 0U, "restarted");
+
+    // [手順] - 閉塞する前のセッションの PING を届け、監視の間隔の 5 回分だけ待つ。
+    const uint8_t path_states[POTR_MAX_PATH] = {};
+    const std::vector<uint8_t> ping = buildPskPacket(s.encrypt_key, kServiceId, 1000, 0, 41U, 2U, 0U, POTR_FLAG_PING,
+                                                     2U, 1U, 0U, 3U, path_states, sizeof(path_states));
+    b.sendTo("127.0.11.1", port, ping.data(), ping.size());
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
     const size_t blocked_count = sent.from(1U).size();
 
@@ -335,12 +372,7 @@ TEST_F(unicastRawGroupBlockTest, blocked_peer_is_disconnected_and_its_packets_ar
     sendData(43U, 1002, 0U, "after");
     const bool arrived = logs[0].waitForData("after", 10000);
     const int close_ret = potr_service_close(ha);
-    size_t recorded = 0U;
-
-    for (const porter_test_trace_packet &entry : porter_test_read_trace_packets(output_dir))
-    {
-        recorded += (entry.result == static_cast<uint8_t>(POTR_TRACE_DISCARD_BLOCKED)) ? 1U : 0U;
-    }
+    const std::vector<uint32_t> recorded = readBlockedKinds(output_dir);
 
     // Assert
     EXPECT_EQ(POTR_OK, block_ret); // [確認_正常系] - block_ret が POTR_OK であること。
@@ -350,9 +382,11 @@ TEST_F(unicastRawGroupBlockTest, blocked_peer_is_disconnected_and_its_packets_ar
 
     // [確認_正常系] - FIN に POTR_FLAG_FIN_TARGET_VALID が付いていないこと。(相手に最後の DATA を待たせないことの確認)
     EXPECT_EQ(0, fins[0].flags() & POTR_FLAG_FIN_TARGET_VALID);
-    EXPECT_TRUE(disconnected);       // [確認_正常系] - disconnected が true であること。
-    EXPECT_EQ(0U, blocked_count);    // [確認_正常系] - 閉塞中の送出が 0 件であること。
-    EXPECT_EQ(2U, recorded);         // [確認_異常系] - 結果が BLOCKED の通信記録が 2 件であること。
+    EXPECT_TRUE(disconnected);    // [確認_正常系] - disconnected が true であること。
+    EXPECT_EQ(0U, blocked_count); // [確認_正常系] - 閉塞中の送出が 0 件であること。
+
+    // [確認_異常系] - 結果が BLOCKED の通信記録が、届けた順の DATA、DATA、PING の 3 件であること。
+    EXPECT_EQ(std::vector<uint32_t>({POTR_FLAG_DATA, POTR_FLAG_DATA, POTR_FLAG_PING}), recorded);
     EXPECT_EQ(POTR_OK, unblock_ret); // [確認_正常系] - unblock_ret が POTR_OK であること。
     EXPECT_TRUE(arrived);            // [確認_正常系] - arrived が true であること。
 
@@ -918,12 +952,16 @@ TEST_F(unicastRawGroupBlockTest, records_of_one_station_are_merged_when_recogniz
 }
 // [サブ手順参照 名前=unicastRawGroupTest.TearDown]
 
-// AC-14: 最初の閉塞の一覧を渡して開くと、閉塞の範囲へ最初から何も送らないことの確認
+class unicastRawGroupBlockOpenTest : public unicastRawGroupBlockTest, public WithParamInterface<OpenParam>
+{
+};
+
+// AC-14: 開く 2 つの関数のどちらでも、相手と経路を指定した最初の閉塞の一覧を渡すと、閉塞の範囲へ最初から何も送らないことの確認
 // potr-req: id=POTR-SERVICE-FUNC-022; uuid=adb5bab2-f47c-497e-81a9-25019c7bd47e
-TEST_F(unicastRawGroupBlockTest, initial_blocks_take_effect_before_the_first_packet)
+TEST_P(unicastRawGroupBlockOpenTest, initial_blocks_take_effect_before_the_first_packet)
 {
     // Arrange
-    // [サブ手順参照 名前=unicastRawGroupTest.SetUp]
+    // [サブ手順参照 名前=unicastRawGroupTest.SetUp 回数=PARAM]
     SendRecorder sent;
     sent.install(mock_cplat); // [状態] - 局の送出を記録するようにする。
     const uint16_t port = allocPort();
@@ -934,7 +972,17 @@ TEST_F(unicastRawGroupBlockTest, initial_blocks_take_effect_before_the_first_pac
     three[2].addr[1] = "127.0.16.1";
     const potr_global_config g = makeGlobal(50, 3000, 50);
     const potr_service_def s = makeBaseGroupService(port, three, 3U);
+    WorkDirectory work("tmp_group_block_open");
+    const std::string config_path = (work.path / "service.json").string();
     const potr_block_peer third = {3U, 0U, nullptr};
+
+    // [状態] - 同じ監視の間隔、ポート、名簿の設定ファイルを用意する。
+    std::ofstream(config_path, std::ios::binary)
+        << "{\"global\":{\"udp_health_interval\":\"50ms\",\"udp_health_timeout\":\"3s\"},\"services\":{\"" << kServiceId
+        << "\":{\"type\":\"unicast_raw_group\",\"port\":" << port
+        << ",\"members\":{\"1\":{\"addr1\":\"127.0.11.1\",\"addr2\":\"127.0.12.1\"},"
+           "\"2\":{\"addr1\":\"127.0.13.1\",\"addr2\":\"127.0.14.1\"},"
+           "\"3\":{\"addr1\":\"127.0.15.1\",\"addr2\":\"127.0.16.1\"}}}}}";
 
     // [状態] - 局 3 と、経路 0 を閉塞する一覧を、同じ単位の重複を含めて用意する。
     const potr_block_entry blocks[3] = {{&third, POTR_BLOCK_ALL_PATHS}, {POTR_BLOCK_ALL_PEERS, 0U}, {&third, SIZE_MAX}};
@@ -942,9 +990,12 @@ TEST_F(unicastRawGroupBlockTest, initial_blocks_take_effect_before_the_first_pac
     // Pre-Assert
 
     // Act
-    // [手順] - 一覧を指定してメンバー 1 のサービスを開き、監視の間隔の 6 回分だけ待つ。
+    // [手順] - param の関数で、一覧を指定してメンバー 1 のサービスを開き、監視の間隔の 6 回分だけ待つ。
     const int open_ret =
-        potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, blocks, 3U, kCallbacks[0], &ha, nullptr);
+        (GetParam().uses_config != 0)
+            ? potr_service_open_from_config(config_path.c_str(), kServiceId, POTR_ROLE_MEMBER, 1U, nullptr, 0U, blocks,
+                                            3U, kCallbacks[0], &ha)
+            : potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, blocks, 3U, kCallbacks[0], &ha, nullptr);
     ASSERT_EQ(POTR_OK, open_ret); // [状態確認] - open_ret が POTR_OK であること。
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
     const std::vector<SentPacket> packets = sent.from(1U);
@@ -952,19 +1003,23 @@ TEST_F(unicastRawGroupBlockTest, initial_blocks_take_effect_before_the_first_pac
     const int connect_ret = potr_peer_connect(ha, &third); // [手順] - 局 3 との接続を求める。
 
     // Assert
-    EXPECT_EQ(POTR_ERR_BLOCKED, connect_ret); // [確認_異常系] - connect_ret が POTR_ERR_BLOCKED であること。
+    EXPECT_EQ(POTR_ERR_BLOCKED, connect_ret); // [確認_異常系 回数=PARAM] - connect_ret が POTR_ERR_BLOCKED であること。
 
-    // [確認_正常系] - 閉塞していない局 2 の経路 1 への送出があること。
+    // [確認_正常系 回数=PARAM] - 閉塞していない局 2 の経路 1 への送出があること。
     EXPECT_GT(countSentTo(packets, "127.0.14.1"), 0U);
 
-    // [確認_正常系] - すべての送出が、局 2 の経路 1 へのものであること。
+    // [確認_正常系 回数=PARAM] - すべての送出が、局 2 の経路 1 へのものであること。
     EXPECT_EQ(packets.size(), countSentTo(packets, "127.0.14.1"));
 
-    // [確認_正常系] - 一覧が、重複をまとめた 2 件であること。
+    // [確認_正常系 回数=PARAM] - 一覧が、重複をまとめた 2 件であること。
     EXPECT_EQ(std::vector<std::string>({"3/*/", "0/0/"}), texts);
-    EXPECT_EQ(POTR_OK, potr_service_close(ha)); // [確認_正常系] - ha を閉じる戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, potr_service_close(ha)); // [確認_正常系 回数=PARAM] - ha を閉じる戻り値が POTR_OK であること。
 }
-// [サブ手順参照 名前=unicastRawGroupTest.TearDown]
+// [サブ手順参照 名前=unicastRawGroupTest.TearDown 回数=PARAM]
+
+INSTANTIATE_TEST_SUITE_P(Functions, unicastRawGroupBlockOpenTest,
+                         Values(OpenParam{"open", 0}, OpenParam{"open_from_config", 1}),
+                         [](const TestParamInfo<OpenParam> &param_info) { return std::string(param_info.param.name); });
 
 // AC-10: まだ接続していない相手を閉塞しても、終了を通知するパケットを送らず、切断も通知しないことの確認
 // potr-req: id=POTR-SESSION-FUNC-016; uuid=a5895a06-8ab8-4f17-9c51-5619839998f1
@@ -1068,6 +1123,81 @@ TEST_F(unicastRawGroupBlockTest, blocked_certificate_peer_restarts_the_key_agree
     EXPECT_NE(0, packets[0].flags() & POTR_FLAG_HANDSHAKE);
     EXPECT_EQ(POTR_OK, potr_service_close(ha)); // [確認_正常系] - ha を閉じる戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_service_close(hb)); // [確認_正常系] - hb を閉じる戻り値が POTR_OK であること。
+}
+// [サブ手順参照 名前=unicastRawGroupTest.TearDown]
+
+// AC-10: 閉塞した相手から届いた鍵の確立のパケットを、応答せずに破棄して通信記録に残し、解除した後は同じパケットに応答することの確認
+// potr-req: id=POTR-SESSION-FUNC-016; uuid=a5895a06-8ab8-4f17-9c51-5619839998f1
+TEST_F(unicastRawGroupBlockTest, handshake_from_blocked_peer_is_recorded_and_not_answered)
+{
+    // Arrange
+    // [サブ手順参照 名前=unicastRawGroupTest.SetUp]
+    SendRecorder sent;
+    sent.install(mock_cplat); // [状態] - 局の送出を記録するようにする。
+    WorkDirectory work("tmp_group_block_handshake");
+    const std::string config_path = (work.path / "station.trace.jsonc").string();
+    const std::string output_dir = (work.path / "output").generic_string();
+    porter_test_write_trace_config(config_path, kServiceId, output_dir); // [状態] - 通信記録の専用ファイルを用意する。
+    const uint16_t port = allocPort();
+    potr_member_def members[2] = {};
+    members[0].member_id = 1U;
+    members[0].addr[0] = "127.0.11.1";
+    members[0].cert_name = "urn:porter:peer";
+    members[1].member_id = 2U;
+    members[1].addr[0] = "127.0.12.1";
+    members[1].cert_name = "porter.test";
+    const potr_global_config g = makeGlobal(100, 5000, 50);
+    potr_service_def services[2] = {makeBaseGroupService(port, members, 2U), {}};
+    CertificateFiles files[2] = {CertificateFiles("server"), CertificateFiles("client")};
+    services[1] = services[0];
+    files[0].apply(services[0]);
+    files[1].apply(services[1]);
+
+    // [状態] - 鍵の確立を始める側のメンバー 1 だけを開き、最初に送出した鍵の確立のパケットを控えてから閉じる。
+    // [状態確認] - メンバー 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_service_open(&g, &services[0], POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U,
+                                         kCallbacks[0], &ha, nullptr));
+
+    // [状態確認] - メンバー 1 が鍵の確立のパケットを送出すること。
+    ASSERT_TRUE(waitUntil([&sent] { return !sent.from(1U, POTR_FLAG_HANDSHAKE).empty(); }));
+    ASSERT_EQ(POTR_OK, potr_service_close(ha)); // [状態確認] - ha を閉じる戻り値が POTR_OK であること。
+    const std::vector<uint8_t> hello = sent.from(1U, POTR_FLAG_HANDSHAKE)[0].wire;
+
+    // [状態] - メンバー 2 のサービスを、通信記録を有効にして開き、hb に保持する。
+    // [状態確認] - メンバー 2 を指定した potr_service_open() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_service_open(&g, &services[1], POTR_ROLE_MEMBER, 2U, nullptr, 0U, nullptr, 0U,
+                                         kCallbacks[1], &hb, config_path.c_str()));
+    RawUdpSender a;
+    ASSERT_TRUE(a.open("127.0.11.1", port)); // [状態確認] - メンバー 1 の送信側の a.open() の戻り値が true であること。
+    const potr_block_peer first = {1U, 0U, nullptr};
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - メンバー 1 を閉塞し、控えたパケットを 2 回届けて、監視の間隔の 5 回分だけ待つ。
+    const int block_ret = potr_service_block(hb, &first, POTR_BLOCK_ALL_PATHS);
+    a.sendTo("127.0.12.1", port, hello.data(), hello.size());
+    a.sendTo("127.0.12.1", port, hello.data(), hello.size());
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    const size_t blocked_count = sent.from(2U).size();
+
+    // [手順] - メンバー 1 の閉塞を解除し、同じパケットを届けて、応答を待つ。
+    const int unblock_ret = potr_service_unblock(hb, &first, POTR_BLOCK_ALL_PATHS);
+    a.sendTo("127.0.12.1", port, hello.data(), hello.size());
+    const bool answered = waitUntil([&sent] { return !sent.from(2U, POTR_FLAG_HANDSHAKE).empty(); });
+    const int close_ret = potr_service_close(hb);
+
+    // Assert
+    EXPECT_EQ(POTR_OK, block_ret); // [確認_正常系] - block_ret が POTR_OK であること。
+    EXPECT_EQ(0U, blocked_count);  // [確認_正常系] - 閉塞中の送出が 0 件であること。
+
+    // [確認_異常系] - 結果が BLOCKED の通信記録が、鍵の確立のパケットの 2 件であること。
+    EXPECT_EQ(std::vector<uint32_t>(2U, POTR_FLAG_HANDSHAKE), readBlockedKinds(output_dir));
+    EXPECT_EQ(POTR_OK, unblock_ret); // [確認_正常系] - unblock_ret が POTR_OK であること。
+
+    // [確認_正常系] - 解除した後は、同じパケットに応答すること。(届けたパケットが正しいことの確認)
+    EXPECT_TRUE(answered);
+    EXPECT_EQ(POTR_OK, close_ret); // [確認_正常系] - close_ret が POTR_OK であること。
 }
 // [サブ手順参照 名前=unicastRawGroupTest.TearDown]
 

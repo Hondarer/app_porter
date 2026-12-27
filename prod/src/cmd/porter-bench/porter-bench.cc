@@ -2806,6 +2806,7 @@ static bool run_p3(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
             s_p3_context = nullptr;
             return false;
         }
+
         rc = potr_service_open(&global, &def, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U, nullptr, &sender,
                                trace_file_path());
         if (rc != POTR_OK)

@@ -108,6 +108,114 @@ TEST_F(unicastRawGroupDeliveryTest, unspecified_and_unassigned_destinations_are_
 }
 // [サブ手順参照 名前=unicastRawGroupTest.TearDown]
 
+// AC-20: 全員送信で、一部の相手への送出だけを OS が拒むと、その相手の結果だけが POTR_ERR_IO になり、全体が POTR_ERR_PARTIAL になることの確認
+// potr-req: id=POTR-TRANSPORT-FUNC-016; uuid=505b727f-7489-4fae-9560-9fef6931754f
+TEST_F(unicastRawGroupDeliveryTest, refused_peer_makes_send_to_all_partial)
+{
+    // Arrange
+    // [サブ手順参照 名前=unicastRawGroupTest.SetUp]
+    std::atomic<int> is_refusing{0};
+    cplat_ipv4_endpoint refused = {};
+
+    // [状態確認] - 拒む宛先を作る makeEndpoint() の戻り値が true であること。
+    ASSERT_TRUE(makeEndpoint("127.0.12.1", 0U, &refused));
+
+    // [状態] - cplat_socket_watch_sendto() から、is_refusing が 1 の間は局 2 への送出を CPLAT_ERR_UNKNOWN で拒み、それ以外は実関数の結果を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_sendto(_, _, _, _, _, _))
+        .WillByDefault(
+            [&](cplat_socket_watch *watch, const void *buf, size_t size, const cplat_ipv4_endpoint *to, size_t *sent,
+                cplat_error *detail)
+            {
+                if (is_refusing.load() != 0 && to->address == refused.address)
+                {
+                    *sent = 0U;
+                    return static_cast<int>(CPLAT_ERR_UNKNOWN);
+                }
+
+                return delegate_real_cplat_socket_watch_sendto(watch, buf, size, to, sent, detail);
+            });
+
+    // [状態] - cplat_socket_watch_sendto_multi() から、先頭の宛先に同じ規則を当てはめ、1 個だけを送るように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_sendto_multi(_, _, _, _, _))
+        .WillByDefault(
+            [&](cplat_socket_watch *watch, const cplat_socket_datagram *datagrams, size_t, size_t *sent,
+                cplat_error *detail)
+            {
+                if (is_refusing.load() != 0 && datagrams[0].endpoint->address == refused.address)
+                {
+                    *sent = 0U;
+                    return static_cast<int>(CPLAT_ERR_UNKNOWN);
+                }
+
+                return delegate_real_cplat_socket_watch_sendto_multi(watch, datagrams, 1U, sent, detail);
+            });
+    potr_member_def members[3] = {};
+    members[0].member_id = 1U;
+    members[0].addr[0] = "127.0.11.1";
+    members[1].member_id = 2U;
+    members[1].addr[0] = "127.0.12.1";
+    members[2].member_id = 3U;
+    members[2].addr[0] = "127.0.13.1";
+    const potr_global_config g = makeGlobal();
+    const potr_service_def s = makeBaseGroupService(allocPort(), members, 3U);
+    potr_context *handles[3] = {};
+
+    for (uint32_t i = 0U; i < 3U; i++)
+    {
+        // [状態] - 固定の局 1、2、3 のサービスを開き、handles に保持する。
+        // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, i + 1U, nullptr, 0U, nullptr, 0U, kCallbacks[i],
+                                             &handles[i], nullptr));
+    }
+
+    potr_peer_id second = POTR_PEER_NA;
+    potr_peer_id third = POTR_PEER_NA;
+
+    // [状態確認] - 局 2 の検索の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_peer_find_by_member(handles[0], 2U, &second));
+
+    // [状態確認] - 局 3 の検索の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_peer_find_by_member(handles[0], 3U, &third));
+    potr_send_result items[2][2] = {};
+    potr_send_results results[2] = {{items[0], 2U, 9U}, {items[1], 2U, 9U}};
+
+    // Pre-Assert
+
+    // Act
+    is_refusing.store(1); // [手順] - 局 2 への送出を拒むようにし、局 1 から全員へ "partial" を送る。
+    const int partial_ret =
+        potr_service_send(handles[0], POTR_PEER_ALL, "partial", 7U, POTR_SEND_BLOCKING, &results[0]);
+
+    is_refusing.store(0); // [手順] - 局 2 への送出を拒まないようにし、局 1 から全員へ "all" を送る。
+    const int all_ret = potr_service_send(handles[0], POTR_PEER_ALL, "all", 3U, POTR_SEND_BLOCKING, &results[1]);
+    const bool arrived = logs[1].waitForData("all", 10000) && logs[2].waitForData("all", 10000);
+
+    // Assert
+    EXPECT_EQ(POTR_ERR_PARTIAL, partial_ret); // [確認_異常系] - partial_ret が POTR_ERR_PARTIAL であること。
+    EXPECT_EQ(2U, results[0].total);          // [確認_異常系] - results[0].total が 2 であること。
+    EXPECT_EQ(second, items[0][0].peer_id);   // [確認_異常系] - items[0][0].peer_id が second と一致すること。
+
+    // [確認_異常系] - 送出を拒まれた局 2 の結果が POTR_ERR_IO であること。
+    EXPECT_EQ(POTR_ERR_IO, items[0][0].result);
+    EXPECT_EQ(third, items[0][1].peer_id);  // [確認_正常系] - items[0][1].peer_id が third と一致すること。
+    EXPECT_EQ(POTR_OK, items[0][1].result); // [確認_正常系] - 局 3 の結果が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, all_ret);            // [確認_正常系] - 拒まれなくなった後の全員送信が POTR_OK であること。
+    EXPECT_TRUE(arrived);                   // [確認_正常系] - 局 2 と局 3 に "all" が届くこと。
+
+    // [確認_異常系] - 局 2 に届いたデータが "all" だけであること。(拒まれたデータが後から届かないことの確認)
+    EXPECT_EQ(std::vector<std::string>({"all"}), logs[1].dataPayloads());
+
+    // [確認_正常系] - 局 3 に、"partial" と "all" が送った順に届くこと。
+    EXPECT_EQ(std::vector<std::string>({"partial", "all"}), logs[2].dataPayloads());
+
+    for (potr_context *handle : handles)
+    {
+        // [確認_正常系 回数=3] - handle を閉じる戻り値が POTR_OK であること。
+        EXPECT_EQ(POTR_OK, potr_service_close(handle));
+    }
+}
+// [サブ手順参照 名前=unicastRawGroupTest.TearDown]
+
 // AC-05: 同じポートを異なるアドレスで使う別の GROUP と別の種別のサービスに、互いのデータと宛先を誤ったデータを通知しないことの確認
 // [サブ手順参照 名前=unicastRawGroupTest.SetUp]
 TEST_F(unicastRawGroupDeliveryTest, colocated_services_do_not_receive_each_other)
