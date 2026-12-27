@@ -648,8 +648,10 @@ typedef struct potr_internal_flow_peer_ready_entry
 
 /*
  * sequence と payload の全操作を sequence-consistent にして、C の全 atomic object に共通する順序で snapshot を検証します。
- * sequence とは別の payload atomic に acquire/release だけを使っても、同じ偶数 sequence の読み取りから
- * payload 全体の一貫性を導けません。
+ * acquire/release を sequence だけに使い payload を relaxed にすると、同じ偶数 sequence の読み取りから
+ * payload 全体の一貫性を導けません。payload もすべて release で書き acquire で読めば導けますが、
+ * 通信全体の速さに差が表れず、順序の誤りは x86 の試験で見つけられないため、正しさの説明が最も単純な
+ * sequence-consistent を使います。
  */
 /** 単調増加時刻を全域で保持し、一貫した値を読み出すための seqlock です。 */
 typedef struct potr_internal_atomic_monotonic_time

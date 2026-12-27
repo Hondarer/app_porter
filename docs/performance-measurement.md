@@ -371,7 +371,7 @@ python3 app/porter/bin/porter_bench_summarize.py ~/porter-bench/aggregate.csv --
 
 N:1 peer-ready cache は公開 API の `porter-bench` では直接測れないため、専用の局所 harness で比較します。測定中に製品ソースは変更せず、実験用コードとログは一時ディレクトリに保存します。
 
-旧版は比較対象となる変更前のソースから取得し、typed 版は測定時点の作業ツリーから取得します。両方の cache 容量を 1024 slot に揃え、peer ID、時刻、更新順、ビルド設定を同一にします。旧版は 32-bit ミリ秒時刻と epoch rollover 時の全 slot 無効化を含め、typed 版は単調時刻の秒・ナノ秒と seqlock の読み書きを含めます。typed 版は 64-bit version、秒部、peer ID とナノ秒部をまとめた 64-bit payload を使い、slot は 24 byte に保ちます。
+旧版は比較対象となる変更前のソースから取得し、typed 版は測定時点の作業ツリーから取得します。両方の cache 容量を 1024 slot に揃え、peer ID、時刻、更新順、ビルド設定を同一にします。旧版は 32-bit ミリ秒時刻と epoch rollover 時の全 slot 無効化を含め、typed 版は単調時刻の秒・ナノ秒と seqlock の読み書きを含めます。typed 版は 64-bit の version、peer ID、秒部、ナノ秒部を別々に持ち、slot は 32 byte です。
 
 typed 版では sequence と payload のすべての atomic 操作に sequence-consistent ordering を使います。C の全 atomic object に共通する順序で snapshot を検証し、異なる atomic object 間で一組の値を読み取ります。
 
