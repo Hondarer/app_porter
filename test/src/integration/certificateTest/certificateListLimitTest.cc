@@ -195,8 +195,8 @@ class certificateOwnListLimitTest : public certificateListLimitTest, public test
 };
 
 // 自局の証明書の一覧が 16384 バイトなら開け、1 バイトでも超えると理由を記録して POTR_ERR_INVALID_CONFIG を返すことの確認
-// [サブ手順参照 名前=certificateListLimitTest.SetUp]
 // potr-req: id=POTR-SECURITY-FUNC-022; uuid=00fbda43-eec9-4901-ba2d-36a5ef0d083b
+// [サブ手順参照 名前=certificateListLimitTest.SetUp]
 TEST_P(certificateOwnListLimitTest, open_rejects_list_over_limit)
 {
     // Arrange
@@ -250,8 +250,8 @@ INSTANTIATE_TEST_SUITE_P(lists, certificateOwnListLimitTest,
                          { return std::string(param_info.param.name); });
 
 // UDP で、上限を超える一覧を送る受信者の鍵の確立が理由を残して失敗し、ほかの受信者への配送が続くことの確認
-// [サブ手順参照 名前=certificateListLimitTest.SetUp]
 // potr-req: id=POTR-SECURITY-FUNC-022; uuid=00fbda43-eec9-4901-ba2d-36a5ef0d083b
+// [サブ手順参照 名前=certificateListLimitTest.SetUp]
 TEST_F(certificateListLimitTest, udp_peer_over_limit_does_not_stop_other_receiver)
 {
     // Arrange
@@ -301,8 +301,8 @@ TEST_F(certificateListLimitTest, udp_peer_over_limit_does_not_stop_other_receive
 // [サブ手順参照 名前=certificateListLimitTest.TearDown]
 
 // TCP で、上限を超える一覧を送る送信者の鍵の確立が理由を残して失敗し、その後の通常の送信者とは通信できることの確認
-// [サブ手順参照 名前=certificateListLimitTest.SetUp]
 // potr-req: id=POTR-SECURITY-FUNC-022; uuid=00fbda43-eec9-4901-ba2d-36a5ef0d083b
+// [サブ手順参照 名前=certificateListLimitTest.SetUp]
 TEST_F(certificateListLimitTest, tcp_peer_over_limit_does_not_stop_next_sender)
 {
     // Arrange
