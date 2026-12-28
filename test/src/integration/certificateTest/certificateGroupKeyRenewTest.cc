@@ -332,6 +332,12 @@ enum class renewal_trigger
     period   /**< 周期の到来。 */
 };
 
+void PrintTo(renewal_trigger, std::ostream *);
+void PrintTo(renewal_trigger value, std::ostream *output)
+{
+    *output << (value == renewal_trigger::request ? "request" : "period");
+}
+
 } // namespace
 
 /** 1 台の送信役と複数の受信役を、証明書方式の一対多の通信種別で開く土台です。種別を指定しない場合は multicast です。 */
@@ -857,7 +863,7 @@ TEST_P(certificateGroupKeyRenewRevocationTest, revoked_receiver_is_excluded)
 INSTANTIATE_TEST_SUITE_P(triggers, certificateGroupKeyRenewRevocationTest,
                          testing::Values(renewal_trigger::request, renewal_trigger::period),
                          [](const testing::TestParamInfo<renewal_trigger> &param_info)
-                         { return std::string(param_info.param == renewal_trigger::request ? "request" : "period"); });
+                         { return testing::PrintToString(param_info.param); });
 
 // 送出上限に達する速さで送っている間に受信役が失効しても、残りの受信役への送信が止まらないことの確認 (AC-04)
 // potr-req: id=POTR-SECURITY-FUNC-017; uuid=51aa870b-c12e-43ab-967f-038b0c618785
