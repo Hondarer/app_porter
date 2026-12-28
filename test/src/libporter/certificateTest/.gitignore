@@ -1,8 +1,0 @@
-/certificate.c
-/group_key.c
-/group_key_renewal.c
-/packet_seal.c
-/potr_notify.c
-/potr_path_event.c
-/potr_send_queue_abort.c
-/receiver_report.c
