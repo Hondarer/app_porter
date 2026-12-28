@@ -67,10 +67,12 @@ extern "C"
      *  @retval         POTR_ERR_INVALID_ARGUMENT  引数 (NULL、未定義の役割、役割とコールバックの組み合わせ、
      *                                             空文字列か長すぎる trace_config_path、または blocks の内容) が不正です。
      *  @retval         POTR_ERR_INVALID_CONFIG    設定構造体の値、または証明書と鍵の形式・組み合わせが不正です。誤りは ERROR のトレースへ出力します。
+     *                                             相手へ送る証明書の一覧が 16,384 バイトを超える場合も含みます。
      *  @retval         POTR_ERR_UNSUPPORTED       通信種別が未対応か、種別が対応していない単位の閉塞を指定しました。
      *  @retval         POTR_ERR_NOT_FOUND         名簿にないメンバー ID か自局の閉塞を指定しました。
      *  @retval         POTR_ERR_OUT_OF_MEMORY     内部バッファーを確保できません。
      *  @retval         POTR_ERR_IO                アドレス解決、ソケット操作、または認証ファイルの読み取りに失敗しました。
+     *                                             使うアドレスとポートを、ほかのプロセスやサービスが使用している場合も含みます。
      *  @retval         POTR_ERR_UNKNOWN           スレッド生成などの分類不能な内部処理に失敗しました。
      *
      *  設定構造体からサービス定義を取得し、UDP ソケットを初期化します。\n
@@ -88,7 +90,7 @@ extern "C"
      *  | --------------------- | -------- | ----------------- | ------------- |
      *  | POTR_TYPE_UNICAST     | 送信者   | src_addr          | src_port      |
      *  | POTR_TYPE_UNICAST     | 受信者   | dst_addr          | dst_port      |
-     *  | POTR_TYPE_MULTICAST   | 送信者   | INADDR_ANY        | src_port      |
+     *  | POTR_TYPE_MULTICAST   | 送信者   | src_addr          | src_port      |
      *  | POTR_TYPE_MULTICAST   | 受信者   | INADDR_ANY        | dst_port      |
      *  | POTR_TYPE_BROADCAST   | 送信者   | src_addr          | src_port      |
      *  | POTR_TYPE_BROADCAST   | 受信者   | INADDR_ANY        | dst_port      |
@@ -250,10 +252,12 @@ extern "C"
      *  @retval         POTR_OK                    サービスを開きました。
      *  @retval         POTR_ERR_INVALID_ARGUMENT  引数 (NULL、未定義の役割、役割とコールバックの組み合わせ、または blocks の内容) が不正です。
      *  @retval         POTR_ERR_INVALID_CONFIG    設定ファイルの内容、または証明書と鍵の形式・組み合わせが不正です。誤りは ERROR のトレースへ出力します。
+     *                                             相手へ送る証明書の一覧が 16,384 バイトを超える場合も含みます。
      *  @retval         POTR_ERR_UNSUPPORTED       通信種別が未対応か、種別が対応していない単位の閉塞を指定しました。
      *  @retval         POTR_ERR_NOT_FOUND         指定したサービス ID がないか、名簿にないメンバー ID か自局の閉塞を指定しました。
      *  @retval         POTR_ERR_OUT_OF_MEMORY     メモリまたは内部バッファーを確保できません。
      *  @retval         POTR_ERR_IO                設定ファイル、認証ファイル、アドレス解決、またはソケット操作に失敗しました。
+     *                                             使うアドレスとポートを、ほかのプロセスやサービスが使用している場合も含みます。
      *  @retval         POTR_ERR_UNKNOWN           スレッド生成などの分類不能な内部処理に失敗しました。
      *
      *  設定ファイルを解析してサービス定義を取得し、potr_service_open() を呼び出します。\n
@@ -271,7 +275,7 @@ extern "C"
      *  | --------------------- | -------- | ----------------- | ------------- |
      *  | POTR_TYPE_UNICAST     | 送信者   | src_addr          | src_port      |
      *  | POTR_TYPE_UNICAST     | 受信者   | dst_addr          | dst_port      |
-     *  | POTR_TYPE_MULTICAST   | 送信者   | INADDR_ANY        | src_port      |
+     *  | POTR_TYPE_MULTICAST   | 送信者   | src_addr          | src_port      |
      *  | POTR_TYPE_MULTICAST   | 受信者   | INADDR_ANY        | dst_port      |
      *  | POTR_TYPE_BROADCAST   | 送信者   | src_addr          | src_port      |
      *  | POTR_TYPE_BROADCAST   | 受信者   | INADDR_ANY        | dst_port      |

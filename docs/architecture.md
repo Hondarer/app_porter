@@ -614,6 +614,28 @@ Table: potr_context が保持する情報カテゴリ
 
 > **unicast_bidir について**: 1:1 モードの `POTR_ROLE_RECEIVER` は送信ウィンドウ・送信キュー・送信スレッド・ヘルス チェック スレッドも保持します。N:1 モードではさらに `is_multi_peer`、`peers`、`max_peers`、`peers_mutex` などの共有管理情報を持ち、各ピアの詳細状態は `potr_internal_peer_context` に分離されます。
 
+### UDP ソケットの bind
+
+UDP のソケットは、片方向の共通の宛先の受信者を除き、ほかのソケットが同じアドレスとポートを開けないように `cplat_socket_bind_udp_exclusive()` で bind します。
+
+Table: 種別と役割ごとの bind するアドレスと、ポートの扱い
+
+| 種別 | 役割 | アドレス | ポート | 独占か共有か |
+|---|---|---|---|---|
+| `unicast`、`unicast_raw` | 送信者 | `src_addrN` | `src_port` | 独占 |
+| `unicast`、`unicast_raw` | 受信者 | `dst_addrN` | `dst_port` | 独占 |
+| `multicast`、`multicast_raw`、`broadcast`、`broadcast_raw` | 送信者 | `src_addrN` | `src_port` | 独占 |
+| `multicast`、`multicast_raw`、`broadcast`、`broadcast_raw` | 受信者 | `INADDR_ANY` | `dst_port` | 共有 |
+| `unicast_bidir` | 送信者 | `src_addrN` (省略時は `INADDR_ANY`) | `src_port` | 独占 |
+| `unicast_bidir` | 受信者 | `dst_addrN` (省略時は `INADDR_ANY`) | `dst_port` | 独占 |
+| `unicast_bidir_n1` | サーバー | `dst_addrN` (省略時は `INADDR_ANY`) | `dst_port` | 独占 |
+| `unicast_raw_group` | 参加者 | 自局のアドレス | `port` | 独占 |
+
+- 送信者が経路ごとのアドレスに bind するのは、`INADDR_ANY` では、同じ `src_port` を使う 2 つ目以降の経路を開けないためです。
+- 片方向の受信者は、1 台の複数の受信者が同じ共通の宛先を受け取れるように、`cplat_socket_set_reuse_address()` で共有を指定します。指定に失敗した場合は、サービスを開く処理を失敗させます。
+
+1 台のコンピューターで同じポート番号を使える組み合わせは、[UDP のポートの独占と共有](config.md#udp-のポートの独占と共有) を参照してください。
+
 ### 非ブロッキング通信・世代所有・解除オブジェクト
 
 `libporter` が管理するすべてのソケットは、通信開始前に `cplat_socket_watch_attach()` で登録して非ブロッキングのまま運用し、ブロッキングへ戻しません。

@@ -119,6 +119,10 @@ void prepare_sockets(NiceMock<Mock_cplat> &mock_cplat, NiceMock<Mock_porter> &mo
     // [状態] - cplat_socket_open() から、ソケット 9 を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<1>(static_cast<cplat_socket>(9)), Return(CPLAT_OK)));
+    // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _)).WillByDefault(Return(CPLAT_OK));
+    // [状態] - cplat_socket_set_reuse_address() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_set_reuse_address(_, _, _)).WillByDefault(Return(CPLAT_OK));
     // [状態] - cplat_socket_bind() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_bind(_, _, _)).WillByDefault(Return(CPLAT_OK));
     // [状態] - cplat_socket_watch_attach() から、仮の登録を設定して CPLAT_OK を返すように既定動作を設定する。

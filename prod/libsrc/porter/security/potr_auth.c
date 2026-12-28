@@ -36,6 +36,15 @@ static_assert(POTR_AUTH_FAILURE_TEXT_SIZE >= 2U, "porter: POTR_AUTH_FAILURE_TEXT
 #define X509_CMP_TIME_BEFORE (-1)
 #define X509_CMP_TIME_AFTER  1
 
+/*
+ * TLS 1.3 の Certificate メッセージで、証明書のほかに付く長さの欄の大きさ [byte]。
+ * 一覧の全体には、certificate_request_context の長さ (1 [byte]) と certificate_list の長さ (3 [byte]) が付く。
+ * 証明書 1 つには、cert_data の長さ (3 [byte]) と extensions の長さ (2 [byte]) が付く。
+ * see: https://www.rfc-editor.org/rfc/rfc8446#section-4.4.2
+ */
+#define CERTIFICATE_LIST_OVERHEAD_SIZE  4U
+#define CERTIFICATE_ENTRY_OVERHEAD_SIZE 5U
+
 /** 失効リストの次回の更新予定までの残りが、この時間より短い場合は警告する [s]。 */
 #define REVOCATION_WARNING_SEC (24 * 60 * 60)
 
@@ -144,6 +153,8 @@ static int load_file_to_secmem_bio(const char *path, const char *const *allowed_
 static int load_pinned_certificate(const char *path, X509 **certificate_out);
 static int copy_trust_config(potr_internal_auth_credentials *credentials, const potr_internal_auth_config *config);
 static int load_cert_chain(SSL_CTX *context, const char *path);
+static int add_certificate_size(X509 *certificate, size_t *count, size_t *size);
+static int add_certificate_sizes(STACK_OF(X509) * certificates, size_t *count, size_t *size);
 static int load_private_key(SSL_CTX *context, const char *path);
 static int load_ca_certificates(SSL_CTX *context, const char *path);
 static int load_revocations(X509_STORE *store, const char *path, ASN1_TIME **next_update_out);
@@ -254,6 +265,86 @@ void potr_internal_auth_credentials_dispose(potr_internal_auth_credentials *cred
     SSL_CTX_free(credentials->context);
     cplat_secure_zero(credentials, sizeof(*credentials));
     cplat_free(credentials);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_auth_credentials_measure_certificate_list(const potr_internal_auth_credentials *credentials,
+                                                            size_t *count_out, size_t *size_out)
+{
+    X509 *certificate;
+    STACK_OF(X509) *extra_certificates = NULL;
+    X509_STORE_CTX *store = NULL;
+    size_t count = 0U;
+    size_t size = CERTIFICATE_LIST_OVERHEAD_SIZE;
+    int ret;
+
+    if (count_out != NULL)
+    {
+        *count_out = 0U;
+    }
+
+    if (size_out != NULL)
+    {
+        *size_out = 0U;
+    }
+
+    if (credentials == NULL || count_out == NULL || size_out == NULL)
+    {
+        return POTR_ERR_INVALID_ARGUMENT;
+    }
+
+    ERR_clear_error();
+    certificate = SSL_CTX_get0_certificate(credentials->context);
+
+    /* 戻り値は常に 1 で、追加の証明書がない場合は NULL を格納する。
+     * see: https://docs.openssl.org/3.5/man3/SSL_CTX_add_extra_chain_cert/ */
+    (void)SSL_CTX_get_extra_chain_certs_only(credentials->context, &extra_certificates);
+
+    if (extra_certificates != NULL)
+    {
+        /* cert_file に証明書が 2 つ以上ある場合、OpenSSL は cert_file の証明書だけを送る。 */
+        ret = add_certificate_size(certificate, &count, &size);
+        if (ret == POTR_OK)
+        {
+            ret = add_certificate_sizes(extra_certificates, &count, &size);
+        }
+    }
+    else
+    {
+        /*
+         * cert_file の証明書が 1 つの場合、OpenSSL は送るときに、ca_file の証明書から発行元をたどって一覧を組み立てる。
+         * cert_file が小さくても一覧が上限を超えることがあるため、同じ手順で組み立てて数える。
+         * 自端の証明書の検証が目的ではなく、組み立てられた範囲を送るため、X509_verify_cert の戻り値は破棄する。
+         * see: https://docs.openssl.org/3.5/man3/SSL_CTX_set_mode/ (SSL_MODE_NO_AUTO_CHAIN)
+         * see: https://github.com/openssl/openssl/blob/openssl-3.5/ssl/statem/statem_lib.c (ssl_add_cert_chain)
+         */
+        store = X509_STORE_CTX_new();
+        if (store == NULL ||
+            X509_STORE_CTX_init(store, SSL_CTX_get_cert_store(credentials->context), certificate, NULL) != 1)
+        {
+            ret = POTR_ERR_OUT_OF_MEMORY;
+        }
+        else
+        {
+            (void)X509_verify_cert(store);
+            ret = add_certificate_sizes(X509_STORE_CTX_get0_chain(store), &count, &size);
+        }
+
+        X509_STORE_CTX_free(store);
+    }
+
+    ERR_clear_error();
+
+    if (ret != POTR_OK)
+    {
+        return ret;
+    }
+
+    *count_out = count;
+    *size_out = size;
+
+    return POTR_OK;
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -1423,6 +1514,50 @@ static int load_cert_chain(SSL_CTX *context, const char *path)
 }
 
 /*
+ * 証明書 1 つの分を、証明書の数と一覧の大きさへ加える。
+ * DTLS 1.2 の長さの欄は TLS 1.3 より短いが、同じ証明書が UDP と TCP で同じ結果になるように、
+ * 長いほうの TLS 1.3 の長さの欄で数える。
+ */
+static int add_certificate_size(X509 *certificate, size_t *count, size_t *size)
+{
+    int der_size = -1;
+
+    if (certificate != NULL)
+    {
+        /* 出力先に NULL を渡すと、DER 形式の大きさだけを返す。
+         * see: https://docs.openssl.org/3.5/man3/d2i_X509/ */
+        der_size = i2d_X509(certificate, NULL);
+    }
+
+    if (der_size <= 0)
+    {
+        return POTR_ERR_UNKNOWN;
+    }
+
+    ++*count;
+    *size += (size_t)der_size + CERTIFICATE_ENTRY_OVERHEAD_SIZE;
+
+    return POTR_OK;
+}
+
+static int add_certificate_sizes(STACK_OF(X509) * certificates, size_t *count, size_t *size)
+{
+    int ret = POTR_OK;
+
+    if (certificates == NULL || sk_X509_num(certificates) <= 0)
+    {
+        return POTR_ERR_UNKNOWN;
+    }
+
+    for (int i = 0; ret == POTR_OK && i < sk_X509_num(certificates); ++i)
+    {
+        ret = add_certificate_size(sk_X509_value(certificates, i), count, size);
+    }
+
+    return ret;
+}
+
+/*
  * 秘密鍵は secmem メモリ BIO へ読み込んだ上で reject_password を明示指定して復号し、
  * 対話でのパスフレーズ入力を行わない。
  * see: https://docs.openssl.org/3.5/man3/PEM_read_bio_PrivateKey/
@@ -1844,14 +1979,17 @@ static int configure_context(potr_internal_auth_credentials *credentials, const 
 
     /* チケットを無効にするだけでは TLS 1.3 の stateful ticket は止まらないため枚数も 0 にする。
      * EC グループだけを許可し、TLS 1.3 の既定に含まれるハイブリッド鍵交換も除外する。
-     * SSL_CTX_set_options は設定後のオプションのビット集合、SSL_CTX_set_session_cache_mode は変更前のキャッシュ モードを返し、
-     * どちらも失敗を表さないため、この 2 つの戻り値は明示的に破棄する。
+     * 相手の証明書の一覧は、UDP と TCP に共通の上限で制限する。
+     * SSL_CTX_set_options は設定後のオプションのビット集合、SSL_CTX_set_session_cache_mode は変更前のキャッシュ モード、
+     * SSL_CTX_set_max_cert_list は変更前の上限を返し、どれも失敗を表さないため、この 3 つの戻り値は明示的に破棄する。
      * see: https://docs.openssl.org/3.5/man3/SSL_CTX_set_options/
      * see: https://docs.openssl.org/3.5/man3/SSL_CTX_set_session_cache_mode/
+     * see: https://docs.openssl.org/3.5/man3/SSL_CTX_set_max_cert_list/
      * see: https://docs.openssl.org/3.5/man3/SSL_CTX_set_num_tickets/
      * see: https://docs.openssl.org/3.5/man3/SSL_CTX_set1_curves/ */
     (void)SSL_CTX_set_options(context, SSL_OP_NO_TICKET | SSL_OP_NO_RENEGOTIATION);
     (void)SSL_CTX_set_session_cache_mode(context, SSL_SESS_CACHE_OFF);
+    (void)SSL_CTX_set_max_cert_list(context, (long)POTR_INTERNAL_AUTH_CERTIFICATE_LIST_MAX);
 
     if (SSL_CTX_set_min_proto_version(context, version) != 1 || SSL_CTX_set_max_proto_version(context, version) != 1 ||
         SSL_CTX_set_cipher_list(context, "ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384") != 1 ||

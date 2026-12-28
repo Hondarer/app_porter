@@ -25,6 +25,19 @@
  */
 #define POTR_INTERNAL_AUTH_DATAGRAM_SIZE_MIN 256U
 
+/**
+ *  @brief          証明書の一覧 (自端の証明書と中間証明書などの並び) の大きさの上限 [byte]。
+ *
+ *  相手を確かめる前に使うメモリを抑えるための上限です。OpenSSL は、受け取った最初の断片に書かれた長さで、
+ *  メッセージ全体の領域を確保します。証明書を持たない相手も、上限までの長さを書いて確保させることができます。\n
+ *  この値より小さくしても、使うメモリは減りません。
+ *  OpenSSL が、証明書の一覧ではないメッセージのために、上限によらず約 17.7 KB までの長さを受け付けるためです。
+ *
+ *  see: https://docs.openssl.org/3.5/man3/SSL_CTX_set_max_cert_list/
+ *  see: https://github.com/openssl/openssl/blob/openssl-3.5/ssl/statem/statem_dtls.c
+ */
+#define POTR_INTERNAL_AUTH_CERTIFICATE_LIST_MAX 16384U
+
 /** @brief 証明書、秘密鍵、信頼情報を所有する不透明型です。生成後に変えるのは、失効リストの入れ替えだけです。 */
 typedef struct potr_internal_auth_credentials potr_internal_auth_credentials;
 
@@ -104,6 +117,22 @@ extern "C"
  *  同じ credentials の参照中に呼び出してはなりません。
  */
     void potr_internal_auth_credentials_dispose(potr_internal_auth_credentials *credentials);
+
+    /**
+ *  @brief          相手へ送る証明書の一覧の、証明書の数と大きさを求めます。
+ *  @param[in]      credentials 認証情報。NULL は不可です。
+ *  @param[out]     count_out 証明書の数。NULL は不可です。失敗時は 0 を返します。
+ *  @param[out]     size_out 一覧の大きさ [byte]。NULL は不可です。失敗時は 0 を返します。
+ *                  TLS 1.3 の Certificate メッセージの長さです。DTLS 1.2 を使う場合も同じ数え方です。
+ *  @return         POTR_OK、POTR_ERR_INVALID_ARGUMENT、POTR_ERR_OUT_OF_MEMORY、
+ *                  または OpenSSL のそのほかの失敗を表す POTR_ERR_UNKNOWN です。
+ *  @note           cert_file の証明書が 1 つの場合は、ca_file から見つかる発行元の証明書を含みます。
+ *                  上限を超えているかどうかは判定しません。上限は POTR_INTERNAL_AUTH_CERTIFICATE_LIST_MAX です。
+ *  @par            スレッド セーフ
+ *  同じ credentials の失効リストの入れ替えと並行して呼び出さないでください。
+ */
+    int potr_internal_auth_credentials_measure_certificate_list(const potr_internal_auth_credentials *credentials,
+                                                                size_t *count_out, size_t *size_out);
 
     /**
  *  @brief          生成時に指定した失効リストのファイルを読み直します。

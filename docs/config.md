@@ -654,9 +654,9 @@ Table: 複数の通信種別で共通のサービス設定項目
 |---|---|---|---|
 | `type` | 文字列 | 必須 | `unicast` / `multicast` / `broadcast` / `unicast_raw` / `multicast_raw` / `broadcast_raw` / `unicast_bidir` / `unicast_bidir_n1` / `tcp` / `tcp_bidir` / `unicast_raw_group` |
 | `dst_port` | uint16 | GROUP を除き必須 | 宛先ポート番号。サービス ID とは独立して指定します。GROUP では指定できません (`port` を使います)。 |
-| `src_addr1` 〜 `src_addr8` | 文字列 | 条件付き | 通常は送信元 bind アドレスまたは受信側の送信元 IP フィルター。マルチキャストでは、送信側のグループ参加 NIC と `IP_MULTICAST_IF`、受信側の許可する送信元と NACK などの返送先。受信側は `dst_addrN` を省略した経路の参加 NIC にも使う。`unicast_bidir` では SENDER・RECEIVER ともに省略可能 (各役割の省略時動作は後述) |
+| `src_addr1` 〜 `src_addr8` | 文字列 | 条件付き | 通常は送信元 bind アドレスまたは受信側の送信元 IP フィルター。マルチキャストでは、送信側の bind アドレス、グループ参加 NIC と `IP_MULTICAST_IF`、受信側の許可する送信元と NACK などの返送先。複数の経路には、経路ごとに別のアドレスを書く。受信側は `dst_addrN` を省略した経路の参加 NIC にも使う。`unicast_bidir` では SENDER・RECEIVER ともに省略可能 (各役割の省略時動作は後述) |
 | `dst_addr1` 〜 `dst_addr8` | 文字列 | 条件付き | unicast では送信先または受信側の bind アドレス。マルチキャストの受信側ではグループ参加に使う NIC。省略時は同じ番号の `src_addr` を使う。マルチキャストの送信側では使わない |
-| `src_port` | uint16 | 省略可 | 送信者の送信元 bind ポート (0 = OS が自動選定)。GROUP では指定できません。証明書方式 (`auth = "cert"`) の片方向通信 (`unicast` / `multicast` / `broadcast` と各 RAW モード) の送信者では 0 以外の指定が必須 |
+| `src_port` | uint16 | 省略可 | 送信者の送信元 bind ポート (0 = OS が自動選定)。すべての経路で同じ番号を使い、ほかのソケットが使用中の番号は使えない ([UDP のポートの独占と共有](#udp-のポートの独占と共有))。GROUP では指定できません。証明書方式 (`auth = "cert"`) の片方向通信 (`unicast` / `multicast` / `broadcast` と各 RAW モード) の送信者では 0 以外の指定が必須 |
 | `path_group1` 〜 `path_group8` | uint8 | 省略可 | 各経路の優先グループ番号 (1〜4、既定値 `1`)。番号が小さいほど優先度が高い。範囲外の値は設定エラー |
 | `group_failback` | 時間幅文字列 | 省略可 | `inherit` | 上位グループの回復を判定するまでの正の有限時間。`inherit` は実効 `health_timeout` と同じ値を使用します。`0s` は拒否します |
 | `health_interval` | 時間幅文字列 | 省略可 | `inherit` | グローバルの `udp_health_interval` または `tcp_health_interval` をサービス単位でオーバーライドします。正の有限値、`inherit`、`disabled` を指定できます。GROUP では実効値が正の時間幅であることが必要です |
@@ -977,7 +977,36 @@ Table: 証明書方式のサービス設定項目
 
 証明書方式では、全通信種別で両端が互いの証明書を検証するため、受信者も `cert_file` と `key_file` を持ちます。また、返送経路を使ってハンドシェイクを行うため、片方向通信および RAW モードでも返送経路を前提とします。片方向通信 (`unicast`、`multicast`、`broadcast` と各 RAW モード) の送信者では、受信者が送信者のユニキャスト アドレスとポートに対してハンドシェイクを開始するため、`src_port` を 0 以外に固定する必要があります (`src_port = 0` または省略は設定エラー)。
 
+#### 証明書の一覧の大きさ
+
+ハンドシェイクで相手へ送る証明書の一覧は、16,384 バイトまでです。固定の値で、設定項目はありません。相手から受け取る一覧にも同じ上限を使います。
+
+Table: 送る証明書の一覧
+
+| `cert_file` の内容 | 送る証明書 |
+|---|---|
+| 自端の証明書と、中間 CA などの証明書 | `cert_file` のすべての証明書 |
+| 自端の証明書だけ | 自端の証明書と、`ca_file` から見つかった発行元の証明書 (ルートまで) |
+
+`pinned_certs` は相手との照合だけに使い、送りません。
+
+一覧の大きさは、送る証明書の DER 形式の大きさの合計に、証明書 1 つあたり 5 バイトと、全体で 4 バイトを加えた値です。UDP と TCP で同じ数え方をします。証明書が 1 つなら DER 形式で 16,375 バイトまで、3 つなら合計 16,365 バイトまで使えます。
+
+自局の一覧が上限を超える場合、サービスを開く関数は `POTR_ERR_INVALID_CONFIG` を返し、大きさと証明書の数を ERROR で記録します。
+
+```text
+certificate: certificate list too large (service_id=1001 size=17245 limit=16384 certificates=1); reduce the certificates in cert_file or ca_file
+```
+
+不要な中間 CA とルートの証明書を `cert_file` から除いてください。`cert_file` が自端の証明書だけの場合は、必要な中間 CA の証明書を `cert_file` に書くと、`ca_file` のルートを送らなくなります。
+
+相手の一覧が上限を超える場合、その相手との鍵の確立が失敗し、受け取った側に `excessive message size` を含む WARNING を記録します。上限を大きく超える一覧を UDP で受け取った場合は、この文言が付かないことがあります。ほかの相手との通信は続きます。
+
+#### 検証に失敗した場合の再試行
+
 相手の証明書の検証に失敗した場合、その相手との通信を確立せずに理由をログへ記録して再試行します。UDP で実効 `health_interval` が `disabled` の場合も、認証の再試行は UDP の既定の監視間隔 (3 秒) で行います。
+
+#### 設定を直接渡す場合のメンバー
 
 `potr_service_open()` へ直接渡す `potr_service_def` では、次のメンバーで同じ設定を指定します (構造体を 0 で初期化した場合は `POTR_AUTH_PSK` となり、事前共有鍵方式として動作します)。
 
@@ -1136,7 +1165,7 @@ sequenceDiagram
     participant RA as 受信者 A<br>dst_addr_A
     participant RB as 受信者 B<br>dst_addr_B
 
-    Note over S: bind(INADDR_ANY, src_port)<br>IP_MULTICAST_IF = src_addr1<br>グループ参加: src_addr1
+    Note over S: bind(src_addr1, src_port)<br>IP_MULTICAST_IF = src_addr1<br>グループ参加: src_addr1
     Note over RA: bind(INADDR_ANY, dst_port)<br>グループ参加: dst_addr_A (省略時 src_addr_A)
     Note over RB: bind(INADDR_ANY, dst_port)<br>グループ参加: dst_addr_B (省略時 src_addr_B)
 
@@ -1151,7 +1180,7 @@ Table: multicast (1:N) のソケット動作仕様
 
 | | 送信者 | 受信者 |
 |---|---|---|
-| bind アドレス | `INADDR_ANY` | `INADDR_ANY` |
+| bind アドレス | `src_addrN` | `INADDR_ANY` |
 | bind ポート | `src_port` (0 = OS 自動) | `dst_port` |
 | マルチキャスト設定 | `IP_MULTICAST_IF = src_addrN` <br>グループ参加: `src_addrN` | グループ参加: `dst_addrN` (省略時 `src_addrN`) |
 | 送信先 | `multicast_group:dst_port` | — |
@@ -1190,6 +1219,35 @@ Table: broadcast (1:N) のソケット動作仕様
 > マルチキャストであれば、該当グループに参加していない機器は NIC のハードウェア フィルターでフレームを破棄できるため、CPU やプロトコル スタックへの受信負荷を抑えられます。  
 > さらに、経路上の L2 スイッチで IGMP スヌーピングを有効にしておくと、非参加ポートへの転送自体も抑えられます (IGMP スヌーピングが無効な環境では、スイッチ側で全ポートへフラッディングされるためリンク帯域は消費されます)。  
 > ブロードキャストは、トラフィック量が小さい場合や、ネットワーク機器の制約でマルチキャストを利用できない場合に限定して使用してください。
+
+### UDP のポートの独占と共有
+
+UDP のソケットは、片方向の `multicast`、`multicast_raw`、`broadcast`、`broadcast_raw` の受信者を除き、bind したアドレスとポートを独占します。`src_port` を 0 とした送信者は、OS が割り当てたポートを独占します。
+
+ほかのプロセスまたはサービスが使用中のアドレスとポートは開けません。`potr_service_open()` と `potr_service_open_from_config()` は `POTR_ERR_IO` を返し、アドレスとポートを ERROR で記録します。先に開いた側の通信は続きます。
+
+```text
+bind failed (service_id=1001 addr=192.0.2.1 port=5000): domain=3 code=98: Address already in use
+```
+
+`code` は OS のエラー番号です。Linux では 98 (`EADDRINUSE`)、Windows では 10048 (`WSAEADDRINUSE`) または 10013 (`WSAEACCES`) です。
+
+- 1 つのサービスの複数の経路に同じアドレスを書いた場合も、2 つ目の経路で `POTR_ERR_IO` になり、どの経路も開きません。
+- サービスを閉じた直後と、プロセスが強制終了した直後は、待たずに同じポートを開けます。
+- `unicast_raw_group` で、サービスを開いた後に使い始める経路のポートが使用中の場合は、ほかの経路で通信を続け、実効 `health_interval` ごとに試します。失敗のたびに、同じ形式で記録します。
+
+片方向の受信者は、1 台の複数の受信者が同じ共通の宛先 (マルチキャスト グループまたはブロードキャスト アドレス) を受け取れるように、`INADDR_ANY` の `dst_port` を共有します。
+
+Table: 1 台のコンピューターで同じポート番号を使える組み合わせ
+
+| 1 つ目 | 2 つ目 | Linux | Windows |
+|---|---|---|---|
+| 片方向の `multicast` 系または `broadcast` 系の受信者 | 同じ種類の受信者 | 両方が開け、両方に共通の宛先のデータが届く | 同じ |
+| 独占するソケット | 同じアドレスの、独占するソケット | 2 つ目が `POTR_ERR_IO` | 同じ |
+| 独占するソケット | 別のアドレスの、独占するソケット (どちらも `INADDR_ANY` ではない) | 両方が開ける | 同じ |
+| 独占するソケット | 片方向の `multicast` 系または `broadcast` 系の受信者 | 後から開いたほうが `POTR_ERR_IO` | 両方が開ける。局のアドレスあてのパケットは、独占する側に届く |
+
+両 OS で同じ構成を使う場合は、片方向の受信者の `dst_port` と、同じコンピューターのほかのサービスが独占するポートを分けます。
 
 ### tcp / tcp_bidir (TCP 接続)
 

@@ -56,7 +56,9 @@ extern "C"
  *  @brief          open 時に認証情報と同期資源を生成し、設定ポインターを保持しません。
  *  @param[in,out]  ctx 初期化するサービス。NULL は不可です。
  *  @param[in]      service 呼び出し中だけ借用する定義。NULL は不可です。
- *  @return         成功は POTR_OK。設定不正は POTR_ERR_INVALID_ARGUMENT、読み込み失敗は認証 API の結果。
+ *  @return         成功は POTR_OK。引数の誤りは POTR_ERR_INVALID_ARGUMENT、自端の証明書の一覧が上限
+ *                  (POTR_INTERNAL_AUTH_CERTIFICATE_LIST_MAX) を超える場合は POTR_ERR_INVALID_CONFIG、
+ *                  読み込みの失敗は認証 API の結果です。
  *  @note           スレッドの起動前に呼びます。失敗時の途中資源は dispose で解放します。
  */
     int potr_internal_certificate_initialize(potr_context *ctx, const potr_service_def *service);

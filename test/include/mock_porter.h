@@ -333,6 +333,7 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_health_wake_tcp")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_auth_credentials_create")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_auth_credentials_dispose")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_auth_credentials_measure_certificate_list")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_auth_session_create")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_auth_session_dispose")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_auth_session_receive")
@@ -860,6 +861,8 @@ class Mock_porter
                 (const potr_internal_auth_config *config, potr_internal_auth_transport transport,
                  potr_internal_auth_credentials **credentials_out));
     MOCK_METHOD(void, potr_internal_auth_credentials_dispose, (potr_internal_auth_credentials * credentials));
+    MOCK_METHOD(int, potr_internal_auth_credentials_measure_certificate_list,
+                (const potr_internal_auth_credentials *credentials, size_t *count_out, size_t *size_out));
     MOCK_METHOD(int, potr_internal_auth_session_create,
                 (const potr_internal_auth_credentials *credentials, potr_internal_auth_role role,
                  size_t max_record_size, potr_internal_auth_session **session_out));

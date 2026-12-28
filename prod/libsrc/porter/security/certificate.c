@@ -69,6 +69,7 @@ struct potr_internal_certificate_flight
     size_t size;                                   /**< バイト列の大きさ [byte]。 */
 };
 
+static int check_certificate_list_size(const potr_context *ctx);
 static int is_key_packet(const potr_packet *packet);
 static int accepts_key_packet(const potr_context *ctx, const potr_packet *packet);
 static int open_key_packet(potr_internal_certificate_state *state, potr_internal_replay_window *window,
@@ -208,6 +209,12 @@ int potr_internal_certificate_initialize(potr_context *ctx, const potr_service_d
     }
 
     ret = potr_internal_auth_credentials_create(&config, transport, &ctx->credentials);
+    if (ret != POTR_OK)
+    {
+        return ret;
+    }
+
+    ret = check_certificate_list_size(ctx);
     if (ret != POTR_OK)
     {
         return ret;
@@ -1165,6 +1172,33 @@ out:
     cplat_free(wire);
 
     return ret;
+}
+
+/*
+ * 自端の証明書の一覧が上限を超える場合は、サービスを開かない。
+ * 相手も同じ上限で受け取りを拒否するため、開いても鍵を確立できない。
+ */
+static int check_certificate_list_size(const potr_context *ctx)
+{
+    size_t count = 0U;
+    size_t size = 0U;
+    int ret = potr_internal_auth_credentials_measure_certificate_list(ctx->credentials, &count, &size);
+
+    if (ret != POTR_OK)
+    {
+        return ret;
+    }
+
+    if (size > POTR_INTERNAL_AUTH_CERTIFICATE_LIST_MAX)
+    {
+        POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
+                   "certificate: certificate list too large (service_id=%" PRId64
+                   " size=%zu limit=%u certificates=%zu); reduce the certificates in cert_file or ca_file",
+                   ctx->service.service_id, size, POTR_INTERNAL_AUTH_CERTIFICATE_LIST_MAX, count);
+        return POTR_ERR_INVALID_CONFIG;
+    }
+
+    return POTR_OK;
 }
 
 /* KEY または KEY_ACK だけを表し、暗号化されたパケットなら 1 を返す。 */

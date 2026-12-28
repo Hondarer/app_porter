@@ -2,7 +2,7 @@
 
 このディレクトリの秘密鍵はテスト専用です。  
 製品や運用環境で使用しないでください。  
-すべて ECDSA P-256 の鍵です。
+`limit` で始まるファイルは RSA 2048、そのほかは ECDSA P-256 の鍵です。
 
 `python3 generate_certificates.py` をこのディレクトリで実行すると、システムの `openssl` コマンドで PEM ファイルを生成します。  
 鍵と署名は実行ごとに生成します。  
@@ -22,6 +22,11 @@
 - `crl.pem`: `ca.pem` の失効リスト。nextUpdate は生成日の 36500 日後です。
 - `expired_crl.pem`: `crl.pem` と同じ証明書を登録し、nextUpdate を過ぎた失効リストです。
 - `client_revoked_crl.pem`: `crl.pem` の内容に加えて `client.pem` を登録した失効リスト。nextUpdate は生成日の 36500 日後です。
+- `limit_ca.pem`: 証明書の一覧の上限を確かめるための CA です。
+- `limit_tls.pem`、`limit_tls_over.pem`: 1 つで送ると、TLS 1.3 の一覧の大きさが 16384 バイトと 16385 バイトになる証明書です。
+- `limit_dtls.pem`、`limit_dtls_over.pem`: 1 つで送ると、DTLS 1.2 の一覧の大きさが 16384 バイトと 16385 バイトになる証明書です。
+- `limit_chain.pem`、`limit_chain_over.pem`: `limit_ca.pem` と合わせて送ると、TLS 1.3 の一覧の大きさが 16384 バイトと 16385 バイトになる証明書です。
+- `limit-key.pem`: `limit_ca.pem` が発行した証明書に共通の秘密鍵です。証明書の SAN の DNS 名は、すべて `porter.test` です。
 
 `expired.pem` 以外の証明書の有効期間は 2020 年から 2120 年です。  
 CA の秘密鍵、証明書要求、発行データベースは生成処理の一時ディレクトリにだけ作成し、終了時に削除します。

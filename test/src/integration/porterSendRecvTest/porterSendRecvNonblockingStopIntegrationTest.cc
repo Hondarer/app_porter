@@ -105,8 +105,8 @@ TEST(porterSendRecvNonblockingStopIntegrationTest, udp_idle_multipath_bidir_n1_s
         svc.dst_port = p2;
         cplat_strcpy(svc.src_addr[0], sizeof(svc.src_addr[0]), "127.0.0.1");
         cplat_strcpy(svc.dst_addr[0], sizeof(svc.dst_addr[0]), "127.0.0.1");
-        cplat_strcpy(svc.src_addr[1], sizeof(svc.src_addr[1]), "127.0.0.1");
-        cplat_strcpy(svc.dst_addr[1], sizeof(svc.dst_addr[1]), "127.0.0.1");
+        cplat_strcpy(svc.src_addr[1], sizeof(svc.src_addr[1]), "127.0.0.2");
+        cplat_strcpy(svc.dst_addr[1], sizeof(svc.dst_addr[1]), "127.0.0.2");
         potr_context *h = nullptr;
         // [状態] - 受信者としてサービスを開く。
         // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。

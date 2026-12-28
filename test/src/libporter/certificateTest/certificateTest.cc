@@ -1865,3 +1865,85 @@ INSTANTIATE_TEST_SUITE_P(
                },
                POTR_TRACE_DISCARD_AUTHENTICATION, POTR_ERR_PROTOCOL)),
     [](const TestParamInfo<ConnectRecordCase> &param_info) { return std::string(param_info.param.name); });
+
+/** 自端の証明書の一覧の大きさと、サービスを開けるかどうかの組です。 */
+struct certificate_list_case
+{
+    const char *name;
+    potr_type type;
+    int measure_result;
+    size_t count;
+    size_t size;
+    int expected_result;
+    int expected_errors;
+};
+
+void PrintTo(const certificate_list_case &value, std::ostream *output);
+void PrintTo(const certificate_list_case &value, std::ostream *output)
+{
+    *output << "name: " << value.name << ", size: " << value.size;
+}
+
+class certificateListTest : public certificateTest, public WithParamInterface<certificate_list_case>
+{
+};
+
+// 自端の証明書の一覧が 16,384 バイトなら認証情報を使え、超えると記録を残して POTR_ERR_INVALID_CONFIG を返すことの確認
+// [サブ手順参照 名前=certificateTest.SetUp]
+TEST_P(certificateListTest, initialize_checks_own_certificate_list_size)
+{
+    // Arrange
+    const certificate_list_case &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_internal_auth_credentials *const fake_credentials = reinterpret_cast<potr_internal_auth_credentials *>(0x3000);
+    potr_service_def service = {};
+    service.auth = POTR_AUTH_CERT;
+    service.type = param.type;
+    ctx->service.type = param.type; // [状態] - 種別を param.type とする。
+    ctx->role = POTR_ROLE_RECEIVER;
+    ctx->service.service_id = 1001;
+    // [状態] - initialize が作成し直すため、共通の準備で作成した certificate_mutex を破棄する。
+    cplat_local_lock_dispose(ctx->certificate_mutex);
+    ctx->certificate_mutex = nullptr;
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_auth_credentials_create() が 1 回呼び出されること。
+    // [Pre-Assert手順] - potr_internal_auth_credentials_create() から、認証情報を格納して POTR_OK を返す。
+    EXPECT_CALL(mock_porter, potr_internal_auth_credentials_create(_, _, _))
+        .WillOnce(DoAll(SetArgPointee<2>(fake_credentials), Return(POTR_OK)));
+    // [Pre-Assert確認_正常系] - potr_internal_auth_credentials_measure_certificate_list() が、作成した認証情報を指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - param の証明書の数、一覧の大きさ、結果コードを返す。
+    EXPECT_CALL(mock_porter, potr_internal_auth_credentials_measure_certificate_list(fake_credentials, _, _))
+        .WillOnce(DoAll(SetArgPointee<1>(param.count), SetArgPointee<2>(param.size), Return(param.measure_result)));
+    // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+    // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が、ERROR と、仕様の文言で終わる文字列を指定して param.expected_errors 回呼び出されること。
+    EXPECT_CALL(mock_cplat,
+                cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_ERROR, nullptr,
+                                       EndsWith("] certificate: certificate list too large (service_id=1001 size=16385"
+                                                " limit=16384 certificates=3);"
+                                                " reduce the certificates in cert_file or ca_file")))
+        .Times(param.expected_errors);
+
+    // Act
+    // [手順] - potr_internal_certificate_initialize() を呼び出す。
+    const int actual_ret = potr_internal_certificate_initialize(ctx, &service);
+
+    // Assert
+    // [確認_正常系] - potr_internal_certificate_initialize() の戻り値が param.expected_result と一致すること。
+    EXPECT_EQ(param.expected_result, actual_ret);
+    // [確認_正常系] - ctx->credentials が fake_credentials と一致すること。(失敗時も、解放する認証情報をコンテキストが持つことの確認)
+    EXPECT_EQ(fake_credentials, ctx->credentials);
+}
+// [サブ手順参照 名前=certificateTest.TearDown]
+
+INSTANTIATE_TEST_SUITE_P(
+    Sizes, certificateListTest,
+    Values(certificate_list_case{"udp_limit", POTR_TYPE_UNICAST, POTR_OK, 3U, 16384U, POTR_OK, 0},
+           certificate_list_case{"udp_over_limit", POTR_TYPE_UNICAST, POTR_OK, 3U, 16385U, POTR_ERR_INVALID_CONFIG, 1},
+           certificate_list_case{"tcp_limit", POTR_TYPE_TCP, POTR_OK, 3U, 16384U, POTR_OK, 0},
+           certificate_list_case{"tcp_over_limit", POTR_TYPE_TCP, POTR_OK, 3U, 16385U, POTR_ERR_INVALID_CONFIG, 1},
+           certificate_list_case{"measure_failure", POTR_TYPE_UNICAST, POTR_ERR_OUT_OF_MEMORY, 0U, 0U,
+                                 POTR_ERR_OUT_OF_MEMORY, 0}),
+    [](const TestParamInfo<certificate_list_case> &param_info) { return std::string(param_info.param.name); });

@@ -238,10 +238,10 @@ Table: 設定検証・開始系 API の主な戻り値一覧
 |---|---|---|
 | `POTR_OK` | 成功 | 全 API |
 | `POTR_ERR_INVALID_ARGUMENT` | NULL ポインター、未定義の役割、役割とコールバックの組み合わせ、未定義のフラグや予約値の誤り、`member_id` と `bind_addrs` の組み合わせ、最初の閉塞の一覧 (`blocks`)、`potr_service_open()` の最後の引数 (通信記録の専用ファイルのパス) の誤り | 7 関数すべて |
-| `POTR_ERR_INVALID_CONFIG` | 設定ファイルの内容、設定構造体の値、または証明書と鍵の形式・組み合わせの誤り | `potr_trace_config_path_derive()` 以外の 6 関数 (`potr_config_list_service_ids()` は構文とルート構造のみ) |
+| `POTR_ERR_INVALID_CONFIG` | 設定ファイルの内容、設定構造体の値、または証明書と鍵の形式・組み合わせの誤り。相手へ送る証明書の一覧が 16,384 バイトを超える場合を含む | `potr_trace_config_path_derive()` 以外の 6 関数 (`potr_config_list_service_ids()` は構文とルート構造のみ) |
 | `POTR_ERR_UNSUPPORTED` | 未対応の通信種別、または通信種別が対応していない単位の最初の閉塞 | `potr_service_open()`、`potr_service_open_from_config()` |
 | `POTR_ERR_NOT_FOUND` | 指定したサービス ID が設定ファイルに存在しない、または最初の閉塞の相手が名簿にないか自局である | `potr_service_open_from_config()`、`potr_service_get_type()`。最初の閉塞では `potr_service_open()` も |
-| `POTR_ERR_IO` | 設定ファイルや認証ファイルを開けない、読み取れない、またはアドレス解決・ソケット操作の失敗 | `potr_trace_config_path_derive()` 以外の 6 関数 |
+| `POTR_ERR_IO` | 設定ファイルや認証ファイルを開けない、読み取れない、またはアドレス解決・ソケット操作の失敗。使うアドレスとポートを、ほかのプロセスやサービスが使用している場合を含む | `potr_trace_config_path_derive()` 以外の 6 関数 |
 | `POTR_ERR_OUT_OF_MEMORY` | メモリまたは内部バッファーの確保失敗 | 7 関数すべて |
 | `POTR_ERR_UNKNOWN` | スレッド生成など分類不能な内部処理の失敗 | `potr_service_open()`、`potr_service_open_from_config()`、`potr_config_validate_file()` |
 

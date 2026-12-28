@@ -37,6 +37,8 @@ static int open_group_path_socket(potr_context *ctx, int path_idx, const potr_in
 static void rollback_udp_paths(potr_context *ctx);
 static int attach_udp_watch(cplat_socket sock, cplat_socket_watch **watch_out);
 static void configure_udp_receive_buffer(const cplat_socket sock, const potr_context *ctx, int *logged);
+static int bind_socket_exclusive(const potr_context *ctx, cplat_socket sock, uint32_t address, uint16_t port);
+static int bind_socket_shared(const potr_context *ctx, cplat_socket sock, uint16_t port);
 static int open_socket_unicast(const potr_context *ctx, const uint32_t bind_addr, const uint16_t port,
                                int *rcvbuf_logged, cplat_socket *sock_out, cplat_socket_watch **watch_out);
 static int open_socket_multicast(const potr_context *ctx, int path_idx, const uint32_t join_if, const int is_receiver,
@@ -1017,6 +1019,68 @@ static void configure_udp_receive_buffer(const cplat_socket sock, const potr_con
 }
 
 /*
+ * 局あてのパケットを使うソケットを、ほかのソケットが同じアドレスとポートを使えない状態で bind する。
+ * 共有を許すと、後から開いたプロセスが、先に開いたサービスあてのパケットを受け取ってしまうためである。
+ * port は 0 の場合に OS が空いているポートを割り当てる。失敗時は記録して POTR_ERR_IO を返す。ソケットは閉じない。
+ */
+static int bind_socket_exclusive(const potr_context *ctx, const cplat_socket sock, const uint32_t address,
+                                 const uint16_t port)
+{
+    cplat_ipv4_endpoint local = {0};
+    cplat_error detail;
+
+    local.address = address;
+    local.port = cplat_hton16(port);
+
+    if (cplat_socket_bind_udp_exclusive(sock, &local, &detail) != CPLAT_OK)
+    {
+        char ip_str[CPLAT_IPV4_ADDR_TEXT_SIZE] = "";
+
+        /* 文字列化に失敗しても記録は続けるため、戻り値は明示的に破棄する。 */
+        (void)cplat_ipv4_to_string(address, ip_str, sizeof(ip_str), NULL);
+        POTR_TRACE_SOCKET_FAILURE(CPLAT_TRACE_LEVEL_ERROR, &detail,
+                                  "bind failed (service_id=%" PRId64 " addr=%s port=%u)", ctx->service.service_id,
+                                  ip_str, (unsigned)port);
+        return POTR_ERR_IO;
+    }
+
+    return POTR_OK;
+}
+
+/*
+ * 片方向の受信役のソケットを、すべての自局アドレス (INADDR_ANY) のポートへ、ほかのソケットと共有できる状態で bind する。
+ * 1 台の複数の受信役が、同じマルチキャスト グループまたはブロードキャスト アドレスのパケットを受け取れるようにするためである。
+ * 共有を指定できない場合は、2 つ目以降の受信役が開けなくなるため、失敗とする。
+ * 失敗時は記録して POTR_ERR_IO を返す。ソケットは閉じない。
+ */
+static int bind_socket_shared(const potr_context *ctx, const cplat_socket sock, const uint16_t port)
+{
+    cplat_ipv4_endpoint local = {0};
+    cplat_error detail;
+
+    if (cplat_socket_set_reuse_address(sock, 1, &detail) != CPLAT_OK)
+    {
+        POTR_TRACE_SOCKET_FAILURE(CPLAT_TRACE_LEVEL_ERROR, &detail,
+                                  "set_reuse_address failed (service_id=%" PRId64 " addr=0.0.0.0 port=%u)",
+                                  ctx->service.service_id, (unsigned)port);
+        return POTR_ERR_IO;
+    }
+
+    local.address = CPLAT_IPV4_ADDR_ANY;
+    local.port = cplat_hton16(port);
+
+    if (cplat_socket_bind(sock, &local, &detail) != CPLAT_OK)
+    {
+        POTR_TRACE_SOCKET_FAILURE(CPLAT_TRACE_LEVEL_ERROR, &detail,
+                                  "bind failed (service_id=%" PRId64 " addr=0.0.0.0 port=%u)", ctx->service.service_id,
+                                  (unsigned)port);
+        return POTR_ERR_IO;
+    }
+
+    return POTR_OK;
+}
+
+/*
  * ソケットを作成して bind・watch 登録する。成功時は POTR_OK を返す。
  * bind_addr: bind する IPv4 アドレス (ネットワーク バイト オーダー)。port: bind するポート番号 (0 = OS 自動選定)。
  */
@@ -1024,7 +1088,6 @@ static int open_socket_unicast(const potr_context *ctx, const uint32_t bind_addr
                                int *rcvbuf_logged, cplat_socket *sock_out, cplat_socket_watch **watch_out)
 {
     cplat_socket sock;
-    cplat_ipv4_endpoint addr = {0};
     cplat_error detail;
     int attach_ret;
 
@@ -1037,25 +1100,8 @@ static int open_socket_unicast(const potr_context *ctx, const uint32_t bind_addr
         return POTR_ERR_IO;
     }
 
-    /*
-     * 自動割り当て (port == 0) で SO_REUSEADDR を有効にすると、同一ホストの複数ソケットへ
-     * 同じローカル ポートが割り当てられ、返信や PING が片方にしか届かなくなる。
-     * 固定ポート (port != 0) の場合のみ、再起動時の互換性向上のための best-effort 設定として有効化する。
-     * 失敗しても bind を試行するため、戻り値は明示的に破棄する。
-     * see: https://man7.org/linux/man-pages/man7/socket.7.html
-     * see: https://learn.microsoft.com/en-us/windows/win32/winsock/using-so-reuseaddr-and-so-exclusiveaddruse
-     */
-    if (port != 0)
+    if (bind_socket_exclusive(ctx, sock, bind_addr, port) != POTR_OK)
     {
-        (void)cplat_socket_set_reuse_address(sock, 1, NULL);
-    }
-
-    addr.address = bind_addr;
-    addr.port = cplat_hton16(port);
-
-    if (cplat_socket_bind(sock, &addr, &detail) != CPLAT_OK)
-    {
-        POTR_TRACE_SOCKET_FAILURE(CPLAT_TRACE_LEVEL_ERROR, &detail, "bind failed");
         cplat_socket_close(sock);
         return POTR_ERR_IO;
     }
@@ -1075,7 +1121,7 @@ static int open_socket_unicast(const potr_context *ctx, const uint32_t bind_addr
 
 /*
  * マルチキャスト ソケットを作成して bind・グループ参加・送信設定 (IF / TTL)・watch 登録する。
- * join_if: グループ参加と、送信者の送信インターフェイスに使うアドレス (INADDR_ANY = OS 自動選択)。
+ * join_if: グループ参加と、送信者の bind と送信インターフェイスに使うアドレス (INADDR_ANY = OS 自動選択)。
  * is_receiver: 1 = 受信者、0 = 送信者。
  */
 static int open_socket_multicast(const potr_context *ctx, int path_idx, const uint32_t join_if, const int is_receiver,
@@ -1083,25 +1129,13 @@ static int open_socket_multicast(const potr_context *ctx, int path_idx, const ui
 {
     const potr_service_def *def = &ctx->service;
     cplat_socket sock;
-    cplat_ipv4_endpoint addr = {0};
     uint32_t group_addr;
     cplat_error detail;
+    int bind_ret;
     int attach_ret;
-
-    /* 受信者: dst_port で bind する。送信者: src_port で bind する (送信元ポート)。 */
-    uint16_t bind_port;
 
     *sock_out = CPLAT_INVALID_SOCKET;
     *watch_out = NULL;
-
-    if (is_receiver)
-    {
-        bind_port = def->dst_port;
-    }
-    else
-    {
-        bind_port = def->src_port;
-    }
 
     if (cplat_socket_open(CPLAT_SOCKET_UDP, &sock, &detail) != CPLAT_OK)
     {
@@ -1109,25 +1143,21 @@ static int open_socket_multicast(const potr_context *ctx, int path_idx, const ui
         return POTR_ERR_IO;
     }
 
-    /*
-     * 受信者は常に固定ポート (dst_port != 0) で bind するため、同一ポートへの複数参加を許可する。
-     * 送信者が自動割り当て (src_port == 0) で bind する場合は、同一ホストの複数ソケット間で
-     * ローカル ポートが重複するのを防ぐため有効化しない。
-     * 失敗しても bind を試行するため、戻り値は明示的に破棄する。
-     * see: https://man7.org/linux/man-pages/man7/socket.7.html
-     * see: https://learn.microsoft.com/en-us/windows/win32/winsock/using-so-reuseaddr-and-so-exclusiveaddruse
-     */
-    if (bind_port != 0)
+    if (is_receiver)
     {
-        (void)cplat_socket_set_reuse_address(sock, 1, NULL);
+        bind_ret = bind_socket_shared(ctx, sock, def->dst_port);
+    }
+    else
+    {
+        /*
+         * 送信者は、経路ごとの送信元アドレスへ bind する。
+         * INADDR_ANY へ bind すると、同じ src_port を使う 2 つ目以降の経路が開けないためである。
+         */
+        bind_ret = bind_socket_exclusive(ctx, sock, join_if, def->src_port);
     }
 
-    addr.address = CPLAT_IPV4_ADDR_ANY;
-    addr.port = cplat_hton16(bind_port);
-
-    if (cplat_socket_bind(sock, &addr, &detail) != CPLAT_OK)
+    if (bind_ret != POTR_OK)
     {
-        POTR_TRACE_SOCKET_FAILURE(CPLAT_TRACE_LEVEL_ERROR, &detail, "bind failed");
         cplat_socket_close(sock);
         return POTR_ERR_IO;
     }
@@ -1194,42 +1224,17 @@ static int open_socket_broadcast(const potr_context *ctx, uint16_t src_port, uin
                                  cplat_socket_watch **watch_out)
 {
     cplat_socket sock;
-    cplat_ipv4_endpoint addr = {0};
     cplat_error detail;
+    int bind_ret;
     int attach_ret;
-
-    /* 受信者: dst_port で bind する。送信者: src_port で bind する (送信元ポート)。 */
-    uint16_t bind_port;
 
     *sock_out = CPLAT_INVALID_SOCKET;
     *watch_out = NULL;
-
-    if (is_receiver)
-    {
-        bind_port = dst_port;
-    }
-    else
-    {
-        bind_port = src_port;
-    }
 
     if (cplat_socket_open(CPLAT_SOCKET_UDP, &sock, &detail) != CPLAT_OK)
     {
         POTR_TRACE_SOCKET_FAILURE(CPLAT_TRACE_LEVEL_ERROR, &detail, "socket failed");
         return POTR_ERR_IO;
-    }
-
-    /*
-     * 受信者は常に固定ポート (dst_port != 0) で bind するため、同一ポートへの複数参加を許可する。
-     * 送信者が自動割り当て (src_port == 0) で bind する場合は、同一ホストの複数ソケット間で
-     * ローカル ポートが重複するのを防ぐため有効化しない。
-     * 失敗しても bind を試行するため、戻り値は明示的に破棄する。
-     * see: https://man7.org/linux/man-pages/man7/socket.7.html
-     * see: https://learn.microsoft.com/en-us/windows/win32/winsock/using-so-reuseaddr-and-so-exclusiveaddruse
-     */
-    if (bind_port != 0)
-    {
-        (void)cplat_socket_set_reuse_address(sock, 1, NULL);
     }
 
     if (cplat_socket_set_broadcast(sock, 1, &detail) != CPLAT_OK)
@@ -1239,21 +1244,18 @@ static int open_socket_broadcast(const potr_context *ctx, uint16_t src_port, uin
         return POTR_ERR_IO;
     }
 
-    /* 送信者: src_addr で bind してインターフェイスを選択する。受信者: INADDR_ANY で bind する。 */
-    if (!is_receiver)
+    /* 送信者は、経路ごとの送信元アドレスへ bind してインターフェイスを選択する。 */
+    if (is_receiver)
     {
-        addr.address = src_if;
+        bind_ret = bind_socket_shared(ctx, sock, dst_port);
     }
     else
     {
-        addr.address = CPLAT_IPV4_ADDR_ANY;
+        bind_ret = bind_socket_exclusive(ctx, sock, src_if, src_port);
     }
 
-    addr.port = cplat_hton16(bind_port);
-
-    if (cplat_socket_bind(sock, &addr, &detail) != CPLAT_OK)
+    if (bind_ret != POTR_OK)
     {
-        POTR_TRACE_SOCKET_FAILURE(CPLAT_TRACE_LEVEL_ERROR, &detail, "bind failed");
         cplat_socket_close(sock);
         return POTR_ERR_IO;
     }

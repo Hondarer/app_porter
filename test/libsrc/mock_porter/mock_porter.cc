@@ -402,6 +402,7 @@ Mock_porter::Mock_porter()
     // auth
     ON_CALL(*this, potr_internal_auth_credentials_create(_, _, _)).WillByDefault(Return(POTR_OK));
     ON_CALL(*this, potr_internal_auth_credentials_dispose(_)).WillByDefault(Return());
+    ON_CALL(*this, potr_internal_auth_credentials_measure_certificate_list(_, _, _)).WillByDefault(Return(POTR_OK));
     ON_CALL(*this, potr_internal_auth_session_create(_, _, _, _)).WillByDefault(Return(POTR_OK));
     ON_CALL(*this, potr_internal_auth_session_dispose(_)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_auth_session_receive(_, _, _, _)).WillByDefault(Return(POTR_OK));
