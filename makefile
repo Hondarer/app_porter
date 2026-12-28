@@ -14,6 +14,10 @@ MAKEFW_HOME := $(subst \,/,$(strip $(MAKEFW_HOME)))
 ifeq ($(MAKEFW_HOME),)
     $(error MAKEFW_HOME is required. Export MAKEFW_HOME before running make)
 endif
+
+# Python の版の確認
+include $(call _makefw_escape_path,$(MAKEFW_HOME)/makefiles/_python_check.mk)
+
 include $(call _makefw_escape_path,$(MAKEFW_HOME)/makefiles/_path_functions.mk)
 APP_NAME = $(call _makefw_path_notdir,$(CURDIR))
 MAKEFILE_DIR := $(CURDIR)
@@ -359,7 +363,7 @@ doxy :
 	fi; \
 	sig_file=$$(mktemp); \
 	signature_available=1; \
-	if ! python3 "$(DOXY_SIGNATURE_GENERATOR)" "$(CURDIR)" > "$$sig_file"; then \
+	if ! WORKSPACE_DIR="$(WORKSPACE_DIR)" MAKEFW_HOME="$(MAKEFW_HOME)" DOXYFW_HOME="$(DOXYFW_HOME)" python3 "$(DOXY_SIGNATURE_GENERATOR)" "$(CURDIR)" > "$$sig_file"; then \
 		signature_available=0; \
 		rm -f "$$sig_file"; \
 		sig_file=""; \
