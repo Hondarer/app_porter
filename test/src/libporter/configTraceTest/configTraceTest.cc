@@ -850,6 +850,40 @@ TEST_F(ConfigTraceValidate, SizeLimitBoundaries_Checked)
               issues[1].key_path); // [確認_異常系] - issues[1].key_path が "/3/buffer_limit" であること。
 }
 
+// min_free_space が 0 から uint64 の最大値までを受け付け、範囲外の値と型の違いを誤りとすることを確認する。
+// potr-req: id=POTR-TRACE-FUNC-084; uuid=0825f7c2-62a2-4a09-b6ab-fc284c73d59f
+TEST_F(ConfigTraceValidate, MinFreeSpaceBoundaries_Checked)
+{
+    // Arrange
+    std::vector<recorded_issue> issues; // [状態] - 報告された誤りの記録先を用意する。
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 0、最大値、負の値、最大値より 1 大きい値、小数、文字列の 6 サービスの内容を指定して validate_text() を呼び出す。
+    int ret = validate_text("min_free_space",
+                            R"({ "1": { "enabled": false, "min_free_space": 0 },
+                                 "2": { "enabled": false, "min_free_space": 18446744073709551615 },
+                                 "3": { "enabled": false, "min_free_space": -1 },
+                                 "4": { "enabled": false, "min_free_space": 18446744073709551616 },
+                                 "5": { "enabled": false, "min_free_space": 1.5 },
+                                 "6": { "enabled": false, "min_free_space": "0" } })",
+                            issues);
+
+    // Assert
+    // [確認_異常系] - validate_text() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
+    // [確認_異常系] - issues.size() の戻り値が 4 であること。(0 と最大値を誤りとしないことの確認)
+    ASSERT_EQ(4U, issues.size());
+    for (size_t i = 0U; i < issues.size(); i++)
+    {
+        // [確認_異常系] - 誤りの種類が POTR_CONFIG_ISSUE_OUT_OF_RANGE であること。(確認 4 回)
+        EXPECT_EQ(POTR_CONFIG_ISSUE_OUT_OF_RANGE, issues[i].kind);
+        // [確認_異常系] - 誤りのパスが、サービス 3 から 6 の min_free_space であること。(確認 4 回)
+        EXPECT_EQ("/" + std::to_string(i + 3U) + "/min_free_space", issues[i].key_path);
+    }
+}
+
 // generations の範囲 2..1000 の境界を確認する。
 TEST_F(ConfigTraceValidate, GenerationsBoundaries_Checked)
 {
@@ -958,6 +992,8 @@ TEST_F(ConfigTraceInitDefaults, SetsExpectedDefaults)
     EXPECT_EQ(10U, cfg.generations); // [確認_正常系] - cfg.generations が 10 であること。
     // [確認_正常系] - cfg.buffer_limit が 16777216 であること。(既定の 16 MiB であることの確認)
     EXPECT_EQ(16777216U, cfg.buffer_limit);
+    // [確認_正常系] - cfg.min_free_space が 1073741824 であること。(既定の 1 GiB であることの確認)
+    EXPECT_EQ(1073741824U, cfg.min_free_space);
 }
 
 /* ========================================================================== */
@@ -1069,7 +1105,8 @@ TEST_F(ConfigTraceDecodeService, OwnEntry_DecodesAllItems)
     std::string text = R"({ "1001": { "enabled": true, "verbosity": "head_n", "head_bytes": 128,
                                       "allow_body_types": ["PING", "HANDSHAKE"], "plaintext": true, "output_dir": ")" +
                        std::string(kAbsoluteDir) +
-                       R"(", "file_size_limit": 2097152, "generations": 5, "buffer_limit": 4194304 } })";
+                       R"(", "file_size_limit": 2097152, "generations": 5, "buffer_limit": 4194304,
+                                      "min_free_space": 2147483648 } })";
 
     // Pre-Assert
 
@@ -1092,6 +1129,7 @@ TEST_F(ConfigTraceDecodeService, OwnEntry_DecodesAllItems)
     EXPECT_EQ(2097152U, config.file_size_limit);   // [確認_正常系] - file_size_limit が 2097152 であること。
     EXPECT_EQ(5U, config.generations);             // [確認_正常系] - generations が 5 であること。
     EXPECT_EQ(4194304U, config.buffer_limit);      // [確認_正常系] - buffer_limit が 4194304 であること。
+    EXPECT_EQ(2147483648U, config.min_free_space); // [確認_正常系] - min_free_space が 2147483648 であること。
     EXPECT_EQ(0U, issues.size());                  // [確認_正常系] - 誤りの報告がないこと。
 }
 
@@ -1116,6 +1154,39 @@ TEST_F(ConfigTraceDecodeService, NoOwnEntry_ReturnsDefaultsAndNotFound)
     EXPECT_EQ(67108864U, config.file_size_limit); // [確認_正常系] - file_size_limit が既定の 67108864 であること。
     EXPECT_EQ(10U, config.generations);           // [確認_正常系] - generations が既定の 10 であること。
     EXPECT_EQ(16777216U, config.buffer_limit);    // [確認_正常系] - buffer_limit が既定の 16777216 であること。
+    EXPECT_EQ(1073741824U, config.min_free_space); // [確認_正常系] - min_free_space が既定の 1073741824 であること。
+}
+
+// min_free_space を省略した場合に既定値を、0 と uint64 の最大値を指定した場合にその値を取り出すことを確認する。
+// potr-req: id=POTR-TRACE-FUNC-084; uuid=0825f7c2-62a2-4a09-b6ab-fc284c73d59f
+TEST_F(ConfigTraceDecodeService, MinFreeSpace_OmittedZeroAndMaximum)
+{
+    // Arrange
+    // [状態] - 省略、0、最大値の 3 サービスの内容を用意する。
+    const std::string dir = std::string("\"output_dir\": \"") + kAbsoluteDir + "\"";
+    const std::string text = "{ \"1\": { " + dir + " }, \"2\": { " + dir + ", \"min_free_space\": 0 }, \"3\": { " +
+                             dir + ", \"min_free_space\": 18446744073709551615 } }";
+
+    // Pre-Assert
+
+    // Act
+    int ret_omitted = decode(text, 1); // [手順] - 省略したサービス 1 を取り出す。
+    uint64_t omitted = config.min_free_space;
+    // [手順] - 0 を指定したサービス 2 を取り出す。
+    int ret_zero = potr_internal_trace_config_decode_service(root, 2, &reporter, &config, &found);
+    uint64_t zero = config.min_free_space;
+    // [手順] - 最大値を指定したサービス 3 を取り出す。
+    int ret_maximum = potr_internal_trace_config_decode_service(root, 3, &reporter, &config, &found);
+    uint64_t maximum = config.min_free_space;
+
+    // Assert
+    EXPECT_EQ(POTR_OK, ret_omitted); // [確認_正常系] - 省略した場合の戻り値が POTR_OK であること。
+    EXPECT_EQ(1073741824U, omitted); // [確認_正常系] - 省略した場合の値が 1073741824 (1 GiB) であること。
+    EXPECT_EQ(POTR_OK, ret_zero);    // [確認_正常系] - 0 の場合の戻り値が POTR_OK であること。
+    EXPECT_EQ(0U, zero);             // [確認_正常系] - 0 の場合の値が 0 であること。
+    EXPECT_EQ(POTR_OK, ret_maximum); // [確認_正常系] - 最大値の場合の戻り値が POTR_OK であること。
+    EXPECT_EQ(UINT64_MAX, maximum);  // [確認_正常系] - 最大値の場合の値が UINT64_MAX であること。
+    EXPECT_EQ(0U, issues.size());    // [確認_正常系] - 誤りの報告がないこと。
 }
 
 // ほかのサービスの項目と、サービス ID として解釈できないキーの誤りを検査しないことを確認する。

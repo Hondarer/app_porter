@@ -191,9 +191,11 @@ TEST_F(TraceMonitorTest, Valid_AppliesItemsAndExplicitDisable)
 {
     // Arrange
     // [状態] - 全項目を指定した専用ファイルを作成する。
-    write_file(R"({ "1031": { "enabled": true, "verbosity": "head_n", "head_bytes": 64, "allow_body_types": ["PING"],
+    write_file(
+        R"({ "1031": { "enabled": true, "verbosity": "head_n", "head_bytes": 64, "allow_body_types": ["PING"],
                               "plaintext": true, "output_dir": ")" +
-               output_dir + R"(", "file_size_limit": 2097152, "generations": 3, "buffer_limit": 4194304 } })");
+        output_dir +
+        R"(", "file_size_limit": 2097152, "generations": 3, "buffer_limit": 4194304, "min_free_space": 4096 } })");
 
     // Pre-Assert
 
@@ -221,6 +223,7 @@ TEST_F(TraceMonitorTest, Valid_AppliesItemsAndExplicitDisable)
     EXPECT_EQ(2097152U, config_full.file_size_limit); // [確認_正常系] - ファイル 1 個の容量が 2097152 であること。
     EXPECT_EQ(3U, config_full.generations);           // [確認_正常系] - 保存世代数が 3 であること。
     EXPECT_EQ(4194304U, config_full.buffer_limit);    // [確認_正常系] - メモリの上限が 4194304 であること。
+    EXPECT_EQ(4096U, config_full.min_free_space);     // [確認_正常系] - 空き容量の下限が 4096 であること。
     EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_APPLY,
               action_disabled);       // [確認_正常系] - 無効にした場合の動作が、猶予のない APPLY であること。
     EXPECT_EQ(0, recording_disabled); // [確認_正常系] - 無効にした場合に、記録しない結果であること。

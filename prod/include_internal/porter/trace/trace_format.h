@@ -127,7 +127,8 @@ extern "C"
         POTR_TRACE_SUMMARY_REASON_STALLED = 3,        /**< 書き出しの停滞で記録を止めた (その後に閉じた場合を含む)。 */
         POTR_TRACE_SUMMARY_REASON_OUTPUT_FAILURE = 4, /**< 出力障害で記録を止めた。 */
         POTR_TRACE_SUMMARY_REASON_CLOSED = 5,         /**< サービスを閉じ、受付済みの記録を書き終えた。 */
-        POTR_TRACE_SUMMARY_REASON_CLOSE_DEADLINE = 6  /**< サービスを閉じる操作の期限で打ち切った。 */
+        POTR_TRACE_SUMMARY_REASON_CLOSE_DEADLINE = 6, /**< サービスを閉じる操作の期限で打ち切った。 */
+        POTR_TRACE_SUMMARY_REASON_LOW_DISK_SPACE = 7  /**< 空き容量の不足で記録を止めた (その後に閉じた場合を含む)。 */
     } potr_internal_trace_format_summary_reason;
 
     /** パケットの記録を組み立てるときに、記録点の観測内容へ加える項目です。 */

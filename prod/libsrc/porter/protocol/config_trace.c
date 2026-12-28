@@ -32,6 +32,9 @@
 /** 未出力記録のメモリ上限の既定値 (16 MiB)。 */
 #define TRACE_DEFAULT_BUFFER_LIMIT ((uint64_t)16777216U)
 
+/** 保存先の空き容量の下限の既定値 (1 GiB)。 */
+#define TRACE_DEFAULT_MIN_FREE_SPACE ((uint64_t)1073741824U)
+
 /** head_bytes の最大値 (max_payload の最大値)。 */
 #define TRACE_HEAD_BYTES_MAX ((uint32_t)POTR_MAX_PAYLOAD)
 
@@ -282,6 +285,7 @@ void potr_internal_trace_config_init_defaults(potr_trace_service_config *config)
     config->generations = TRACE_DEFAULT_GENERATIONS;
     config->pad2 = 0U;
     config->buffer_limit = TRACE_DEFAULT_BUFFER_LIMIT;
+    config->min_free_space = TRACE_DEFAULT_MIN_FREE_SPACE;
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -621,6 +625,18 @@ static int validate_trace_service(const cJSON *svc_obj, int64_t service_id, cons
                                                   err_msg, "1048576 or more", 0U, 0U);
             }
         }
+        else if (strcmp(key, "min_free_space") == 0)
+        {
+            uint64_t v;
+            const char *err_msg = NULL;
+
+            if (parse_uint64_at_least(child, 0U, &v, &err_msg) == 0)
+            {
+                *has_error = 1;
+                potr_internal_config_report_issue(reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, 1, service_id, key_path.ptr,
+                                                  err_msg, "0..18446744073709551615", 0U, 0U);
+            }
+        }
         else
         {
             *has_error = 1;
@@ -701,10 +717,14 @@ static void decode_trace_service(const cJSON *svc_obj, potr_trace_service_config
             (void)parse_uint32_in_range(child, TRACE_GENERATIONS_MIN, TRACE_GENERATIONS_MAX, &config_out->generations,
                                         &err_msg);
         }
+        else if (strcmp(key, "buffer_limit") == 0)
+        {
+            (void)parse_uint64_at_least(child, TRACE_SIZE_LIMIT_MIN, &config_out->buffer_limit, &err_msg);
+        }
         else
         {
-            /* 残るキーは buffer_limit だけである (知らないキーは検査で誤りになる)。 */
-            (void)parse_uint64_at_least(child, TRACE_SIZE_LIMIT_MIN, &config_out->buffer_limit, &err_msg);
+            /* 残るキーは min_free_space だけである (知らないキーは検査で誤りになる)。 */
+            (void)parse_uint64_at_least(child, 0U, &config_out->min_free_space, &err_msg);
         }
     }
 }

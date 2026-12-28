@@ -185,6 +185,47 @@ TEST(potrTraceConfigApiTest, validatesTraceFileWithServiceIds)
                      rec_ok.auth_calls + rec_bad.auth_calls + rec_syntax.auth_calls);
 }
 
+// min_free_space に、省略、0、uint64 の最大値を書いた専用ファイルを正しいと判定し、範囲外の値を誤りとすることの確認
+// potr-req: id=POTR-TRACE-FUNC-081; uuid=a4687b0c-8709-4bb5-a23e-e66086101e9d
+// potr-req: id=POTR-TRACE-FUNC-084; uuid=0825f7c2-62a2-4a09-b6ab-fc284c73d59f
+TEST(potrTraceConfigApiTest, validatesMinFreeSpaceRange)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    // [状態] - 省略、0、最大値の 3 サービスを書いた専用ファイルを作成する。
+    TempTraceFile ok("space_ok",
+                     "{\"1\": {\"output_dir\": \"" ABS_DIR "\"}, "
+                     "\"2\": {\"output_dir\": \"" ABS_DIR "\", \"min_free_space\": 0}, "
+                     "\"3\": {\"output_dir\": \"" ABS_DIR "\", \"min_free_space\": 18446744073709551615}}\n");
+    // [状態] - 負の値と、最大値より 1 大きい値の 2 サービスを書いた専用ファイルを作成する。
+    TempTraceFile bad("space_bad",
+                      "{\"1\": {\"output_dir\": \"" ABS_DIR "\", \"min_free_space\": -1}, "
+                      "\"2\": {\"output_dir\": \"" ABS_DIR "\", \"min_free_space\": 18446744073709551616}}\n");
+    recorder rec{};
+    potr_config_validate_options opts{};
+    size_t count_ok = 99U;
+    size_t count_bad = 0U;
+    opts.roles = POTR_CONFIG_ROLE_ALL;
+    opts.on_issue = on_issue_rec;
+    opts.user_data = &rec;
+
+    // Pre-Assert
+
+    // Act
+    int rc_ok = potr_trace_config_validate_file(ok.path(), &opts, &count_ok); // [手順] - 正しい専用ファイルを検査する。
+    // [手順] - 誤った専用ファイルを検査する。
+    int rc_bad = potr_trace_config_validate_file(bad.path(), &opts, &count_bad);
+
+    // Assert
+    EXPECT_EQ(POTR_OK, rc_ok);                              // [確認_正常系] - 省略、0、最大値を正しいと判定すること。
+    EXPECT_EQ(0U, count_ok);                                // [確認_正常系] - 誤りの件数が 0 であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, rc_bad);             // [確認_異常系] - 範囲外の値を誤りと判定すること。
+    EXPECT_EQ(2U, count_bad);                               // [確認_異常系] - 誤りの件数が 2 であること。
+    ASSERT_EQ(2U, rec.issues.size());                       // [確認_異常系] - 誤りの通知が 2 件であること。
+    EXPECT_EQ("/1/min_free_space", rec.issues[0].key_path); // [確認_異常系] - 負の値の項目のパスであること。
+    EXPECT_EQ("/2/min_free_space", rec.issues[1].key_path); // [確認_異常系] - 最大値を超える値の項目のパスであること。
+}
+
 // 引数の誤り (NULL パス、予約値、未定義の役割のビット) で POTR_ERR_INVALID_ARGUMENT と件数 0 を返すことの確認
 TEST(potrTraceConfigApiTest, rejectsInvalidValidateArguments)
 {
@@ -287,5 +328,7 @@ INSTANTIATE_TEST_SUITE_P(
                       "integer"},
         TypeErrorCase{"buffer_limit", R"({"buffer_limit": null, "output_dir": ")" ABS_DIR R"("})", "/1001/buffer_limit",
                       "integer"},
+        TypeErrorCase{"min_free_space", R"({"min_free_space": "0", "output_dir": ")" ABS_DIR R"("})",
+                      "/1001/min_free_space", "integer"},
         TypeErrorCase{"service_entry", "7", "/1001", "object"}),
     [](const TestParamInfo<TypeErrorCase> &param_info) { return std::string(param_info.param.name); });

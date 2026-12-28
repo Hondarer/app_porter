@@ -823,7 +823,8 @@ static void report_argument_error(const char *target, const char *message)
 static int key_kind(const char *key, const char **name_out)
 {
     static const char *const bool_keys[] = {"enabled", "plaintext"};
-    static const char *const integer_keys[] = {"head_bytes", "file_size_limit", "generations", "buffer_limit"};
+    static const char *const integer_keys[] = {"head_bytes", "file_size_limit", "generations", "buffer_limit",
+                                               "min_free_space"};
     static const char *const string_keys[] = {"verbosity", "output_dir"};
     static const char *const array_key = "allow_body_types";
     size_t i;

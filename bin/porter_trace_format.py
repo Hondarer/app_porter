@@ -104,6 +104,7 @@ SUMMARY_REASON_NAMES = {
     4: "OUTPUT_FAILURE",
     5: "CLOSED",
     6: "CLOSE_DEADLINE",
+    7: "LOW_DISK_SPACE",
 }
 
 # 記録ヘッダーの項目: (名前, オフセット, struct の書式, 有効な項目のビット)。

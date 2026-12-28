@@ -1,7 +1,7 @@
 /**
  *******************************************************************************
  *  @file           trace_recorder.c
- *  @brief          通信記録の受付、専用ファイルの定期確認、記録ファイルへの書き出しを実装します。
+ *  @brief          通信記録の受付、専用ファイルと空き容量の定期確認、記録ファイルへの書き出しを実装します。
  *
  *  資源の所有は次のとおりです。\n
  *  通常は、potr_internal_trace_recorder_close() がトレースのスレッドの終了を待ってから recorder を解放します。\n
@@ -21,6 +21,7 @@
 #include <cplat/base/macro.h>
 #include <cplat/clock/monotonic_time.h>
 #include <cplat/clock/utc_time.h>
+#include <cplat/crt/path.h>
 #include <cplat/crt/stdlib.h>
 #include <cplat/crt/string.h>
 #include <cplat/sync/atomic.h>
@@ -78,6 +79,15 @@ typedef enum drain_result
     DRAIN_FAILED = 3   /**< 出力障害で記録を止めた。 */
 } drain_result;
 
+/** 保存先の空き容量を調べた結果。 */
+typedef enum free_space_state
+{
+    FREE_SPACE_ENOUGH = 0,  /**< 求める容量がある。空き容量を監視しない設定の場合を含む。 */
+    FREE_SPACE_LOW = 1,     /**< 求める容量がない。 */
+    FREE_SPACE_UNKNOWN = 2, /**< 空き容量を取得できない。 */
+    FREE_SPACE_CLOSING = 3  /**< 調べている間に close が受付を終えた。結果は使わない。 */
+} free_space_state;
+
 /** 保存先と、その保存先で受け付けを始めた設定の世代の組。 */
 typedef struct output_dir_entry
 {
@@ -125,8 +135,13 @@ struct potr_internal_trace_recorder
     uint32_t current_generation;     /**< 書き出し中の記録の設定の世代。 */
     int recording;                   /**< 記録を受け付けている間は 0 以外。 */
     int stop_reason;                 /**< 書き終えた後にファイルを閉じる理由 (集計の理由)。なければ 0。 */
-    int stopped_abnormally;          /**< 停滞、出力障害、設定の失敗で記録が止まっていれば 0 以外。 */
+    int stopped_abnormally;          /**< 停滞、出力障害、設定の失敗、空き容量の不足で記録が止まっていれば 0 以外。 */
     int close_truncated;             /**< close の期限で打ち切った場合は 0 以外。 */
+    int waiting_for_space;           /**< 空き容量の不足で記録を止め、戻るのを待っている間は 0 以外。 */
+    int space_failure_reported;      /**< 空き容量を取得できないことを伝え済みであれば 0 以外。 */
+
+    /** 最後に適用した設定の複製。専用ファイルが変わらなくても再開できるように持つ。output_dir は latest_dir を指す。 */
+    potr_trace_service_config applied_config;
 };
 
 /**
@@ -151,11 +166,34 @@ static void apply_monitor_result(potr_internal_trace_recorder *recorder,
                                  const potr_internal_trace_monitor_result *result);
 
 /**
- *  @brief          記録ファイルを作成して、記録の受付を始めます。作成できない場合は始めません。
+ *  @brief          読み取った設定で記録を始めます。空き容量が下限を下回る場合は、始めずに戻るのを待ちます。
  *  @param[in,out]  recorder  recorder。
  *  @param[in]      config    適用する記録設定。
  */
 static void start_recording(potr_internal_trace_recorder *recorder, const potr_trace_service_config *config);
+
+/**
+ *  @brief          空き容量が下限の 2 倍以上に戻っていれば、最後に適用した設定で記録を再開します。
+ *  @param[in,out]  recorder  recorder。
+ *
+ *  空き容量の不足で止まっていない場合は何もしません。空き容量を取得できない場合は、停止を続けます。
+ */
+static void resume_recording(potr_internal_trace_recorder *recorder);
+
+/**
+ *  @brief          記録ファイルを作成して、記録の受付を始めます。作成できない場合は始めません。
+ *  @param[in,out]  recorder  recorder。
+ *  @param[in]      config    適用する記録設定。
+ */
+static void open_recording(potr_internal_trace_recorder *recorder, const potr_trace_service_config *config);
+
+/**
+ *  @brief          最後に適用した設定として、設定を複製して保持します。
+ *  @param[in,out]  recorder  recorder。
+ *  @param[in]      config    保持する記録設定。recorder が保持している設定も指定できます。
+ *  @return         POTR_OK、または POTR_ERR_OUT_OF_MEMORY。保存先が変わらない場合は失敗しません。
+ */
+static int remember_config(potr_internal_trace_recorder *recorder, const potr_trace_service_config *config);
 
 /**
  *  @brief          記録を始める前に、相手への要求に使う資源を確保します。
@@ -179,6 +217,36 @@ static void discard_request_resource(potr_internal_trace_recorder *recorder);
  *  保存先が変わった場合は、設定の世代を進めます。変更の前に受け付けた記録は、変更の前の保存先へ書き出します。
  */
 static void update_recording(potr_internal_trace_recorder *recorder, const potr_trace_service_config *config);
+
+/**
+ *  @brief          記録を受け付けている間に空き容量を調べ、下限を下回っていれば受付を終えます。
+ *  @param[in,out]  recorder  recorder。
+ *
+ *  記録を受け付けていない場合と、close が受付を終えた後は何もしません。\n
+ *  空き容量を取得できない場合は、記録を続け、理由を診断出力に残します。
+ */
+static void check_free_space(potr_internal_trace_recorder *recorder);
+
+/**
+ *  @brief          最後に適用した保存先の空き容量を調べます。
+ *  @param[in,out]  recorder       recorder。
+ *  @param[in]      required_size  求める空き容量 [byte]。
+ *  @param[out]     available_out  使える空き容量 [byte]。調べられなかった場合は 0。
+ *  @param[out]     detail_out     取得に失敗した場合の詳細。
+ *  @return         調べた結果。空き容量を監視しない設定の場合は、調べずに FREE_SPACE_ENOUGH。
+ */
+static free_space_state measure_free_space(potr_internal_trace_recorder *recorder, uint64_t required_size,
+                                           uint64_t *available_out, cplat_error *detail_out);
+
+/**
+ *  @brief          空き容量が戻るのを待つ状態にします。
+ *  @param[in,out]  recorder        recorder。
+ *  @param[in]      outcome         診断出力に残す、記録の状態を示す語。
+ *  @param[in]      available_size  使える空き容量 [byte]。
+ *  @param[in]      was_waiting     すでに待っていた場合は 0 以外。診断出力に残しません。
+ */
+static void wait_for_space(potr_internal_trace_recorder *recorder, const char *outcome, uint64_t available_size,
+                           int was_waiting);
 
 /**
  *  @brief          新しい記録の受付を終えます。受付済みの記録は、書き終えた後にファイルを閉じます。
@@ -243,8 +311,9 @@ static void abort_pending(potr_internal_trace_recorder *recorder);
 /**
  *  @brief          閉じる操作で記録を終えるときに、集計に残す理由を決めます。
  *  @param[in,out]  recorder  recorder。
- *  @param[in]      reason    停滞で受付を止めていない場合の理由。
- *  @return         停滞で受付を止めた後であれば POTR_TRACE_SUMMARY_REASON_STALLED、それ以外は @p reason。
+ *  @param[in]      reason    停滞と空き容量の不足のどちらでも受付を止めていない場合の理由。
+ *  @return         停滞で受付を止めた後であれば POTR_TRACE_SUMMARY_REASON_STALLED、空き容量の不足で受付を
+ *                  止めた後であれば POTR_TRACE_SUMMARY_REASON_LOW_DISK_SPACE、それ以外は @p reason。
  */
 static int close_reason(potr_internal_trace_recorder *recorder, int reason);
 
@@ -304,6 +373,8 @@ static void guardian_thread(void *arg);
 
 static void destroy_recorder(potr_internal_trace_recorder *recorder);
 static void free_pending_dirs(potr_internal_trace_recorder *recorder);
+static uint64_t resume_threshold(uint64_t min_free_space);
+static void report_space_failure(potr_internal_trace_recorder *recorder, const cplat_error *detail);
 static void log_stall(const potr_internal_trace_recorder *recorder);
 static int can_log(const potr_internal_trace_recorder *recorder);
 static void store_capture(potr_internal_trace_recorder *recorder, const potr_trace_service_config *config);
@@ -748,6 +819,7 @@ static void apply_monitor_result(potr_internal_trace_recorder *recorder,
     if (result->action == (int)POTR_TRACE_MONITOR_ACTION_STOP)
     {
         recorder->stopped_abnormally = 1;
+        recorder->waiting_for_space = 0;
 
         if (recorder->recording != 0)
         {
@@ -760,6 +832,7 @@ static void apply_monitor_result(potr_internal_trace_recorder *recorder,
         {
             /* 明示的な無効化には猶予を設けない。記録が止まっていた場合も、正しい設定に従った状態になる。 */
             recorder->stopped_abnormally = 0;
+            recorder->waiting_for_space = 0;
 
             if (recorder->recording != 0)
             {
@@ -769,6 +842,7 @@ static void apply_monitor_result(potr_internal_trace_recorder *recorder,
         else if (recorder->recording != 0)
         {
             update_recording(recorder, &result->config);
+            check_free_space(recorder);
         }
         else
         {
@@ -777,7 +851,15 @@ static void apply_monitor_result(potr_internal_trace_recorder *recorder,
     }
     else
     {
-        /* 求める動作がない場合は、直前の設定を維持する。 */
+        /* 求める動作がない場合は、直前の設定を維持し、空き容量だけを確かめる。 */
+        if (recorder->recording != 0)
+        {
+            check_free_space(recorder);
+        }
+        else
+        {
+            resume_recording(recorder);
+        }
     }
 }
 
@@ -785,17 +867,81 @@ static void apply_monitor_result(potr_internal_trace_recorder *recorder,
 
 static void start_recording(potr_internal_trace_recorder *recorder, const potr_trace_service_config *config)
 {
+    free_space_state state = FREE_SPACE_ENOUGH;
     cplat_error detail;
-    char detail_text[DETAIL_TEXT_SIZE];
-    char *output_dir;
-    int resumed = recorder->stopped_abnormally;
-    int ret;
+    uint64_t available_size = 0U;
+    int was_waiting = recorder->waiting_for_space;
 
     /* 前の記録の書き出しが残っている場合は、先に書き終えてファイルを閉じる (前の保存先へ書くため)。 */
     if (flush_pending_stop(recorder) == 0)
     {
         return;
     }
+
+    recorder->waiting_for_space = 0;
+    cplat_error_clear(&detail);
+
+    /* 設定を保持できない場合は、記録を始める処理も同じ理由で失敗し、その理由を診断出力に残す。 */
+    if (remember_config(recorder, config) == POTR_OK)
+    {
+        state = measure_free_space(recorder, config->min_free_space, &available_size, &detail);
+    }
+
+    if (state == FREE_SPACE_CLOSING)
+    {
+        return;
+    }
+
+    if (state == FREE_SPACE_LOW)
+    {
+        wait_for_space(recorder, "not started", available_size, was_waiting);
+        return;
+    }
+
+    open_recording(recorder, config);
+
+    if (state == FREE_SPACE_UNKNOWN && recorder->recording != 0)
+    {
+        report_space_failure(recorder, &detail);
+    }
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static void resume_recording(potr_internal_trace_recorder *recorder)
+{
+    cplat_error detail;
+    uint64_t available_size = 0U;
+
+    if (recorder->waiting_for_space == 0 ||
+        measure_free_space(recorder, resume_threshold(recorder->applied_config.min_free_space), &available_size,
+                           &detail) != FREE_SPACE_ENOUGH)
+    {
+        return;
+    }
+
+    /*
+     * 停止の前に受け付けた記録が残っている場合は、先に書き終えてファイルを閉じる。
+     * 書き終える前に出力障害が起きた場合は、出力障害による停止として扱い、再開しない。
+     */
+    if (flush_pending_stop(recorder) == 0 || recorder->waiting_for_space == 0)
+    {
+        return;
+    }
+
+    recorder->waiting_for_space = 0;
+    open_recording(recorder, &recorder->applied_config);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static void open_recording(potr_internal_trace_recorder *recorder, const potr_trace_service_config *config)
+{
+    cplat_error detail;
+    char detail_text[DETAIL_TEXT_SIZE];
+    char *output_dir;
+    int resumed = recorder->stopped_abnormally;
+    int ret;
 
     if (prepare_request_resource(recorder) != POTR_OK)
     {
@@ -835,19 +981,9 @@ static void start_recording(potr_internal_trace_recorder *recorder, const potr_t
         ret = open_next_file(recorder, &detail);
     }
 
-    if (ret == POTR_OK && recorder->latest_dir != NULL)
-    {
-        cplat_free(recorder->latest_dir);
-        recorder->latest_dir = NULL;
-    }
-
     if (ret == POTR_OK)
     {
-        recorder->latest_dir = cplat_strdup(config->output_dir);
-        if (recorder->latest_dir == NULL)
-        {
-            ret = POTR_ERR_OUT_OF_MEMORY;
-        }
+        ret = remember_config(recorder, config);
     }
 
     if (output_dir != NULL)
@@ -896,6 +1032,29 @@ static void start_recording(potr_internal_trace_recorder *recorder, const potr_t
         POTR_TRACE(CPLAT_TRACE_LEVEL_INFO, "trace[service_id=%" PRId64 "]: recording started (output_dir=%s)",
                    recorder->service_id, config->output_dir);
     }
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static int remember_config(potr_internal_trace_recorder *recorder, const potr_trace_service_config *config)
+{
+    if (recorder->latest_dir == NULL || strcmp(recorder->latest_dir, config->output_dir) != 0)
+    {
+        char *output_dir = cplat_strdup(config->output_dir);
+
+        if (output_dir == NULL)
+        {
+            return POTR_ERR_OUT_OF_MEMORY;
+        }
+
+        cplat_free(recorder->latest_dir);
+        recorder->latest_dir = output_dir;
+    }
+
+    recorder->applied_config = *config;
+    recorder->applied_config.output_dir = recorder->latest_dir;
+
+    return POTR_OK;
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -949,16 +1108,14 @@ static void update_recording(potr_internal_trace_recorder *recorder, const potr_
     {
         output_dir_entry *entry = (output_dir_entry *)cplat_malloc_zerofill(sizeof(*entry));
         char *output_dir = cplat_strdup(config->output_dir);
-        char *latest_dir = cplat_strdup(config->output_dir);
 
-        if (entry == NULL || output_dir == NULL || latest_dir == NULL)
+        if (entry == NULL || output_dir == NULL || remember_config(recorder, config) != POTR_OK)
         {
             cplat_error detail;
 
             /* 保存先を切り替えられないまま記録を続けると、変更の後の記録が前の保存先へ出る。記録を止める。 */
             cplat_free(entry);
             cplat_free(output_dir);
-            cplat_free(latest_dir);
             cplat_error_clear(&detail);
             fail_output(recorder, "allocate memory for the new output_dir", &detail);
             return;
@@ -984,12 +1141,109 @@ static void update_recording(potr_internal_trace_recorder *recorder, const potr_
 
             tail->next = entry;
         }
-
-        cplat_free(recorder->latest_dir);
-        recorder->latest_dir = latest_dir;
+    }
+    else
+    {
+        /* 保存先が変わらない場合は失敗しないため、戻り値は使わない。 */
+        (void)remember_config(recorder, config);
     }
 
     store_capture(recorder, config);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static void check_free_space(potr_internal_trace_recorder *recorder)
+{
+    free_space_state state;
+    cplat_error detail;
+    uint64_t available_size = 0U;
+
+    /* 停滞で受付を止めた後は、停滞による停止として扱う (空き容量が戻っても再開しない)。 */
+    if (recorder->recording == 0 || cplat_atomic_load_i32(&recorder->exit_requested, CPLAT_MEMORY_ORDER_ACQUIRE) != 0 ||
+        potr_internal_trace_buffer_was_halted(&recorder->buffer) != 0)
+    {
+        return;
+    }
+
+    state = measure_free_space(recorder, recorder->applied_config.min_free_space, &available_size, &detail);
+
+    if (state == FREE_SPACE_UNKNOWN)
+    {
+        report_space_failure(recorder, &detail);
+        return;
+    }
+
+    if (state != FREE_SPACE_LOW)
+    {
+        return;
+    }
+
+    request_stop(recorder, (int)POTR_TRACE_SUMMARY_REASON_LOW_DISK_SPACE);
+
+    /* 空き容量を調べている間に、通信スレッドが停滞を検出して受付を止めた場合。 */
+    if (potr_internal_trace_buffer_was_halted(&recorder->buffer) != 0)
+    {
+        recorder->stopped_abnormally = 1;
+        recorder->stop_reason = (int)POTR_TRACE_SUMMARY_REASON_STALLED;
+        return;
+    }
+
+    wait_for_space(recorder, "stopped", available_size, 0);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static free_space_state measure_free_space(potr_internal_trace_recorder *recorder, uint64_t required_size,
+                                           uint64_t *available_out, cplat_error *detail_out)
+{
+    cplat_disk_space space;
+    int ret;
+
+    *available_out = 0U;
+    cplat_error_clear(detail_out);
+
+    if (recorder->applied_config.min_free_space == 0U)
+    {
+        return FREE_SPACE_ENOUGH;
+    }
+
+    ret = cplat_path_get_disk_space(recorder->latest_dir, &space, detail_out);
+
+    if (cplat_atomic_load_i32(&recorder->exit_requested, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
+    {
+        return FREE_SPACE_CLOSING;
+    }
+
+    if (ret != CPLAT_OK)
+    {
+        return FREE_SPACE_UNKNOWN;
+    }
+
+    recorder->space_failure_reported = 0;
+    *available_out = space.available_size;
+
+    return (space.available_size < required_size) ? FREE_SPACE_LOW : FREE_SPACE_ENOUGH;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+static void wait_for_space(potr_internal_trace_recorder *recorder, const char *outcome, uint64_t available_size,
+                           int was_waiting)
+{
+    const potr_trace_service_config *config = &recorder->applied_config;
+
+    recorder->waiting_for_space = 1;
+    recorder->stopped_abnormally = 1;
+
+    if (was_waiting == 0 && can_log(recorder) != 0)
+    {
+        POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                   "trace[service_id=%" PRId64 "]: recording is %s; free space in '%s' is below min_free_space"
+                   " (available=%" PRIu64 ", min_free_space=%" PRIu64 ", resumes at %" PRIu64 ")",
+                   recorder->service_id, outcome, config->output_dir, available_size, config->min_free_space,
+                   resume_threshold(config->min_free_space));
+    }
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -1126,6 +1380,9 @@ static int prepare_output(potr_internal_trace_recorder *recorder, uint32_t gener
     {
         return 1;
     }
+
+    /* 空き容量が下限を下回った場合は、受付だけを終える。受付済みの記録は、次のファイルに書き終える。 */
+    check_free_space(recorder);
 
     if (recorder->current_dir == NULL || open_next_file(recorder, &detail) != POTR_OK)
     {
@@ -1284,9 +1541,11 @@ static void abort_pending(potr_internal_trace_recorder *recorder)
 
 static int close_reason(potr_internal_trace_recorder *recorder, int reason)
 {
-    if (recorder->stop_reason == (int)POTR_TRACE_SUMMARY_REASON_STALLED)
+    /* 受付を止めた理由を残す。閉じる操作は、すでに止まっている記録の後始末だけを行う。 */
+    if (recorder->stop_reason == (int)POTR_TRACE_SUMMARY_REASON_STALLED ||
+        recorder->stop_reason == (int)POTR_TRACE_SUMMARY_REASON_LOW_DISK_SPACE)
     {
-        return (int)POTR_TRACE_SUMMARY_REASON_STALLED;
+        return recorder->stop_reason;
     }
 
     /* トレースのスレッドが停滞に気付く前に、close が受付を終えた場合も、先に起きた停滞を理由として残す。 */
@@ -1315,6 +1574,7 @@ static void fail_output(potr_internal_trace_recorder *recorder, const char *oper
     recorder->recording = 0;
     recorder->stop_reason = 0;
     recorder->stopped_abnormally = 1;
+    recorder->waiting_for_space = 0;
 
     /* 出力できる場合に限り、記録にも集計を残す。出力障害の後であり、失敗しても扱いを変えない。 */
     (void)write_summary(recorder, (int)POTR_TRACE_SUMMARY_REASON_OUTPUT_FAILURE, dropped, discarded, NULL);
@@ -1543,6 +1803,34 @@ static void free_pending_dirs(potr_internal_trace_recorder *recorder)
         recorder->pending_dirs = entry->next;
         cplat_free(entry->output_dir);
         cplat_free(entry);
+    }
+}
+
+/* 記録を再開する空き容量を返す。下限の 2 倍が 64 ビットに収まらない場合は UINT64_MAX にする。 */
+static uint64_t resume_threshold(uint64_t min_free_space)
+{
+    return (min_free_space > UINT64_MAX / 2U) ? UINT64_MAX : min_free_space * 2U;
+}
+
+/* 同じ失敗が続く間は、最初の 1 回だけ残す。取得できた時点で、次の失敗を残せるようにする。 */
+static void report_space_failure(potr_internal_trace_recorder *recorder, const cplat_error *detail)
+{
+    char detail_text[DETAIL_TEXT_SIZE];
+
+    if (recorder->space_failure_reported != 0)
+    {
+        return;
+    }
+
+    recorder->space_failure_reported = 1;
+
+    if (can_log(recorder) != 0)
+    {
+        describe_detail(detail_text, detail);
+        POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                   "trace[service_id=%" PRId64 "]: cannot get free space of '%s'; recording continues without the check"
+                   " (%s)",
+                   recorder->service_id, recorder->latest_dir, detail_text);
     }
 }
 

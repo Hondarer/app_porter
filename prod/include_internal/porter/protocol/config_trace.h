@@ -54,6 +54,7 @@ extern "C"
         uint32_t generations;         /**< 保存世代数。既定は 10。 */
         uint32_t pad2;                /**< 明示的アラインメントです。0 を指定します。 */
         uint64_t buffer_limit;        /**< 未出力記録のメモリ上限 (バイト)。既定は 16 MiB。 */
+        uint64_t min_free_space;      /**< 保存先の空き容量の下限 (バイト)。0 は監視しない。既定は 1 GiB。 */
     } potr_trace_service_config;
 
     /** トレース設定ファイルの検証結果を保持する読み込み所有物。 */

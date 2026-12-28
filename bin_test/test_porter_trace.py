@@ -11,6 +11,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -214,6 +215,34 @@ class ShowTest(TraceTestCase):
             lines[1],
         )
         self.assertEqual("2025-12-24T00:00:00.000000001Z 集計 service=1001 理由=STALLED 欠落した記録=2 捨てた記録=0", lines[2])
+
+    def test_text_shows_low_disk_space(self) -> None:
+        # 空き容量の不足による停止の理由 (7) を、番号でなく名前で表示する。
+        path = self.write(section() + summary(7, 2, 3))
+        _, records, _ = self.show(path)
+        self.assertEqual([7], [record["reason"] for record in records])
+        _, output, _ = self.run_tool("show", str(path))
+        self.assertEqual(
+            "2025-12-24T00:00:00.000000001Z 集計 service=1001 理由=LOW_DISK_SPACE 欠落した記録=2 捨てた記録=3\n", output
+        )
+
+    def test_summary_reason_names_match(self) -> None:
+        # 集計の理由の番号と名前が、porter の定義、Python のスクリプト、Wireshark の解析器で一致する。
+        root = BIN_DIRECTORY.parent
+        header = root / "prod" / "include_internal" / "porter" / "trace" / "trace_format.h"
+        defined = {
+            int(number): name
+            for name, number in re.findall(
+                r"^\s*POTR_TRACE_SUMMARY_REASON_(\w+)\s*=\s*(\d+)", header.read_text(encoding="utf-8"), re.MULTILINE
+            )
+        }
+        dissector = (BIN_DIRECTORY / "porter_trace.lua").read_text(encoding="utf-8")
+        table = re.search(r"^local reason_names = \{(.*?)^\}", dissector, re.MULTILINE | re.DOTALL)
+        assert table is not None
+        shown = {int(number): name for number, name in re.findall(r'\[(\d+)\] = "(\w+)"', table.group(1))}
+        self.assertEqual("LOW_DISK_SPACE", defined[7])
+        self.assertEqual(defined, trace_format.SUMMARY_REASON_NAMES)
+        self.assertEqual(defined, shown)
 
     def test_text_shows_group_key_acknowledgement(self) -> None:
         # グループ鍵の受け取りの返信と、閉塞による破棄を、番号でなく名前で表示する。

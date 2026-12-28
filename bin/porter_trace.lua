@@ -50,7 +50,7 @@ local result_names = {
 }
 local reason_names = {
     [1] = "DROPPED", [2] = "DISABLED", [3] = "STALLED", [4] = "OUTPUT_FAILURE", [5] = "CLOSED",
-    [6] = "CLOSE_DEADLINE",
+    [6] = "CLOSE_DEADLINE", [7] = "LOW_DISK_SPACE",
 }
 local packet_flag_names = {
     { 0x0001, "DATA" }, { 0x0002, "NACK" }, { 0x0004, "PING" }, { 0x0008, "REJECT" }, { 0x0010, "FIN" },

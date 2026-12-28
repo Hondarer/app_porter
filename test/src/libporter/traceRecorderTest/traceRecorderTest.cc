@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -149,6 +150,31 @@ class TraceRecorderTest : public Test
                     out->tv_nsec = ns % kNanosecondsPerSecond;
                     now_calls++;
                     return CPLAT_OK;
+                }));
+        ON_CALL(mock_cplat, cplat_path_get_disk_space(_, _, _))
+            .WillByDefault(Invoke(
+                [this](const char *path, cplat_disk_space *space, cplat_error *detail) -> int
+                {
+                    int ret = CPLAT_OK;
+                    {
+                        std::lock_guard<std::mutex> guard{state_mutex};
+                        space_path = path;
+                    }
+                    if (fail_space.load() != 0)
+                    {
+                        cplat_error_capture_errno(detail, EIO);
+                        ret = CPLAT_ERR_UNKNOWN;
+                    }
+                    else
+                    {
+                        cplat_error_clear(detail);
+                        /* 使える空き容量だけを比べることを確かめるため、ほかの値は常に大きくする。 */
+                        space->total_size = UINT64_MAX;
+                        space->free_size = UINT64_MAX;
+                        space->available_size = available_space.load();
+                    }
+                    space_calls++;
+                    return ret;
                 }));
         ON_CALL(mock_cplat, cplat_file_open(_, _, _, _))
             .WillByDefault(Invoke(
@@ -319,6 +345,41 @@ class TraceRecorderTest : public Test
     {
         offset_ns.fetch_add(milliseconds * kNanosecondsPerMillisecond);
         potr_internal_trace_recorder_wake(recorder);
+    }
+
+    /*
+     * 単調時計を 1 秒ずつ進め、空き容量を調べる処理を count 回待つ。
+     * 次の処理が始まった時点で、前の処理の結果は適用済みである。2 以上を指定すると、結果が適用された後に戻る。
+     */
+    bool wait_space_checks(int count)
+    {
+        return wait_checks(space_calls, count);
+    }
+
+    /* 専用ファイルの確認を count 回待つ。ほかは wait_space_checks() と同じ。 */
+    bool wait_config_checks(int count)
+    {
+        return wait_checks(config_opens, count);
+    }
+
+    bool wait_checks(const std::atomic<int64_t> &calls, int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            const int64_t before = calls.load();
+            advance(1000);
+            if (!wait_until([&] { return calls.load() > before; }))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    std::string last_space_path()
+    {
+        std::lock_guard<std::mutex> guard{state_mutex};
+        return space_path;
     }
 
     void close_gate()
@@ -527,6 +588,8 @@ class TraceRecorderTest : public Test
     std::condition_variable gate_cv;
     std::vector<size_t> packet_write_lengths;
     std::vector<logged> logs;
+    std::string space_path;                                /* 最後に空き容量を調べたパス */
+    std::atomic<uint64_t> available_space{1099511627776U}; /* 使える空き容量 (既定は 1 TiB) */
     /* 以下は、-Wpadded の詰め物を避けるため、すべて 8 バイトの値で持つ。0 以外を真とする。 */
     std::atomic<int64_t> frozen{0};
     std::atomic<int64_t> frozen_ns{0};
@@ -538,6 +601,8 @@ class TraceRecorderTest : public Test
     std::atomic<int64_t> create_flags{0};
     std::atomic<int64_t> fail_create{0};
     std::atomic<int64_t> fail_packet_writes{0};
+    std::atomic<int64_t> space_calls{0};
+    std::atomic<int64_t> fail_space{0};
     std::atomic<int64_t> blocked_writes{0};
     std::atomic<int64_t> holding_creates{0};
     std::atomic<int64_t> fail_holding_create{0};
@@ -1523,6 +1588,650 @@ TEST_F(TraceRecorderTest, ConfigReadFailure_StopsImmediately)
     EXPECT_EQ(1, errors); // [確認_異常系] - 理由を ERROR で診断出力に 1 件残すこと。
     // [確認_異常系] - 記録ファイルに、通番 1 が残っていること。
     EXPECT_EQ((std::vector<uint32_t>{1U}), packet_seqs(read_only_file(out_dir)));
+}
+
+// 記録を始めるときに空き容量が下限を下回る場合、ファイルを作らずに待ち、理由を 1 回だけ診断出力に残すことを確認する。
+// 下限の 2 倍に戻ると、新しいファイルで記録を始めることも確認する。
+// potr-req: id=POTR-TRACE-FUNC-085; uuid=70b111ad-4a62-494d-b5aa-34afd7ab1e64
+// potr-req: id=POTR-TRACE-FUNC-086; uuid=4c1a83e2-b093-465b-ba60-0f47f8aa6e05
+TEST_F(TraceRecorderTest, LowSpace_AtOpenWaitsWithoutCreatingFile)
+{
+    // Arrange
+    resource_ops = &kFakeResourceOps; // [状態] - 相手への要求に使う資源の確保と解放を数える処理を指定する。
+    available_space.store(999U);      // [状態] - 使える空き容量を 999 バイトとする。
+    write_config(out_dir, R"("verbosity": "full", "min_free_space": 1000)"); // [状態] - 下限を 1000 バイトとする。
+
+    // Pre-Assert
+
+    // Act
+    int ret = create(); // [手順] - potr_internal_trace_recorder_create() を呼び出す。
+    bool recording_at_open = recording();
+    record(1U, 10U);                     // [手順] - 通番 1 の記録を渡す。
+    bool checked = wait_space_checks(3); // [手順] - 空き容量の確認を 3 回待つ。
+    size_t files_while_waiting = files_in(out_dir).size();
+    int64_t resources_while_waiting = resource_created.load();
+    int64_t creates_while_waiting = create_calls.load();
+    available_space.store(2000U); // [手順] - 使える空き容量を 2000 バイトにして、記録の開始を待つ。
+    advance(1000);
+    bool resumed = wait_until([this] { return recording(); });
+    record(2U, 10U); // [手順] - 通番 2 の記録を渡す。
+    close();
+
+    // Assert
+    EXPECT_EQ(POTR_OK, ret);               // [確認_異常系] - サービスを開く処理の結果が成功であること。
+    EXPECT_FALSE(recording_at_open);       // [確認_異常系] - 記録を受け付けていないこと。
+    EXPECT_TRUE(checked);                  // [確認_異常系] - 止まっている間も、空き容量を調べていること。
+    EXPECT_EQ(0U, files_while_waiting);    // [確認_異常系] - 止まっている間は、記録ファイルがないこと。
+    EXPECT_EQ(0, creates_while_waiting);   // [確認_異常系] - 記録ファイルの作成を試みていないこと。
+    EXPECT_EQ(0, resources_while_waiting); // [確認_異常系] - 相手への要求に使う資源を確保していないこと。
+    // [確認_異常系] - 開始できない理由を、WARNING で 1 回だけ残していること。
+    EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_WARNING,
+                            "trace[service_id=1031]: recording is not started; free space in '" + out_dir +
+                                "' is below min_free_space (available=999, min_free_space=1000, resumes at 2000)"));
+    EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_WARNING)); // [確認_異常系] - ほかの WARNING がないこと。
+    EXPECT_TRUE(resumed);                                // [確認_正常系] - 空き容量が戻ると、記録を受け付けること。
+    // [確認_正常系] - 記録の再開を INFO で診断出力に残していること。
+    EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_INFO,
+                            "trace[service_id=1031]: recording resumed (output_dir=" + out_dir + ")"));
+    // [確認_正常系] - 再開の後の通番 2 だけが、記録ファイルにあること。
+    EXPECT_EQ((std::vector<uint32_t>{2U}), packet_seqs(read_only_file(out_dir)));
+}
+
+// 記録中に空き容量が下限を下回ると、受付を止めて受付済みの記録を書き終え、下限の 2 倍に戻ると再開することを確認する。
+// 下限ちょうどでは止めず、2 倍の直前では再開しないことも確認する。
+// potr-req: id=POTR-TRACE-FUNC-085; uuid=70b111ad-4a62-494d-b5aa-34afd7ab1e64
+// potr-req: id=POTR-TRACE-FUNC-086; uuid=4c1a83e2-b093-465b-ba60-0f47f8aa6e05
+TEST_F(TraceRecorderTest, LowSpace_StopsBelowLimitAndResumesAtTwice)
+{
+    // Arrange
+    available_space.store(1000U); // [状態] - 使える空き容量を、下限ちょうどの 1000 バイトとする。
+    // [状態] - 詳細度を先頭 5 バイト、下限を 1000 バイトとする専用ファイルを作成する。
+    write_config(out_dir, R"("verbosity": "head_n", "head_bytes": 5, "min_free_space": 1000)");
+    ASSERT_EQ(POTR_OK, create()); // [状態確認] - recorder を作成できること。
+
+    // Pre-Assert
+
+    // Act
+    bool checked_at_limit = wait_space_checks(2); // [手順] - 下限ちょうどのまま、空き容量の確認を 2 回待つ。
+    bool recording_at_limit = recording();
+    close_gate();    // [手順] - パケットの記録の書き込みを止める。
+    record(1U, 10U); // [手順] - 通番 1 の記録を渡し、その書き込みが止まるまで待つ。
+    bool blocked = wait_until([this] { return blocked_writes.load() == 1; });
+    ASSERT_TRUE(blocked); // [状態確認] - 書き込みが止まること。
+    record(2U, 10U);      // [手順] - 通番 2、3 の記録を渡す (未出力のまま保持される)。
+    record(3U, 10U);
+    available_space.store(999U); // [手順] - 使える空き容量を 999 バイトにし、1 秒進めて、書き込みを再開させる。
+    advance(1000);
+    open_gate();
+    bool stopped = wait_until([this] { return !recording(); });
+    record(4U, 10U); // [手順] - 記録が止まった後に、通番 4 の記録を渡す。
+    bool closed = wait_until([this] { return count_logs(CPLAT_TRACE_LEVEL_INFO, "recording stopped") == 1; });
+    std::vector<entry> stopped_entries = read_only_file(out_dir);
+    available_space.store(1999U); // [手順] - 使える空き容量を、2 倍の直前の 1999 バイトにし、確認を 3 回待つ。
+    bool checked_before_twice = wait_space_checks(3);
+    bool recording_before_twice = recording();
+    available_space.store(2000U); // [手順] - 使える空き容量を、2 倍ちょうどの 2000 バイトにし、再開を待つ。
+    advance(1000);
+    bool resumed = wait_until([this] { return recording(); });
+    record(5U, 10U); // [手順] - 通番 5 の記録を渡す。
+    close();
+
+    // Assert
+    EXPECT_TRUE(checked_at_limit);         // [確認_正常系] - 記録中に、空き容量を調べていること。
+    EXPECT_TRUE(recording_at_limit);       // [確認_正常系] - 下限ちょうどでは、記録を続けていること。
+    EXPECT_TRUE(stopped);                  // [確認_異常系] - 下限を下回ると、記録を受け付けなくなること。
+    EXPECT_TRUE(closed);                   // [確認_異常系] - 受付済みの記録を書いて、ファイルを閉じること。
+    ASSERT_EQ(4U, stopped_entries.size()); // [確認_異常系] - パケットの記録 3 件と、集計 1 件があること。
+    // [確認_異常系] - 受付済みの通番 1、2、3 を、書き終えていること。
+    EXPECT_EQ((std::vector<uint32_t>{1U, 2U, 3U}), packet_seqs(stopped_entries));
+    // [確認_異常系] - 集計の理由が、空き容量の不足 (LOW_DISK_SPACE) であること。
+    EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_LOW_DISK_SPACE, stopped_entries[3].reason);
+    EXPECT_EQ(0U, stopped_entries[3].discarded); // [確認_異常系] - 捨てた記録がないこと。
+    // [確認_異常系] - 停止の理由を、WARNING で 1 回だけ残していること。
+    EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_WARNING,
+                            "trace[service_id=1031]: recording is stopped; free space in '" + out_dir +
+                                "' is below min_free_space (available=999, min_free_space=1000, resumes at 2000)"));
+    EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_WARNING)); // [確認_異常系] - ほかの WARNING がないこと。
+    EXPECT_TRUE(checked_before_twice);                   // [確認_異常系] - 止まっている間も、空き容量を調べていること。
+    EXPECT_FALSE(recording_before_twice);                // [確認_異常系] - 2 倍の直前では、再開しないこと。
+    EXPECT_TRUE(resumed);                                // [確認_正常系] - 2 倍ちょうどで、再開すること。
+    // [確認_正常系] - 記録の再開を INFO で診断出力に残していること。
+    EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_INFO,
+                            "trace[service_id=1031]: recording resumed (output_dir=" + out_dir + ")"));
+    std::vector<std::string> names = files_in(out_dir);
+    ASSERT_EQ(2U, names.size()); // [確認_正常系] - 前のファイルを残し、新しいファイルに記録していること。
+    std::vector<entry> resumed_entries = read_file(out_dir, names[1]);
+    // [確認_正常系] - 新しいファイルに、再開の後の通番 5 だけがあること。
+    EXPECT_EQ((std::vector<uint32_t>{5U}), packet_seqs(resumed_entries));
+    ASSERT_EQ(2U, resumed_entries.size());   // [確認_正常系] - 新しいファイルに、記録と集計が 1 件ずつあること。
+    EXPECT_EQ(5U, resumed_entries[0].saved); // [確認_正常系] - 停止の前の詳細度 (先頭 5 バイト) を使っていること。
+    // [確認_正常系] - 再開の後の集計の理由が、サービスを閉じたこと (CLOSED) であること。
+    EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_CLOSED, resumed_entries[1].reason);
+}
+
+// ファイルを切り替えるときに空き容量が下限を下回っていれば、受付を止め、受付済みの記録を次のファイルに書き終えることを確認する。
+// 1 秒ごとの確認が働かないよう、単調時計を止めて確認する。
+// potr-req: id=POTR-TRACE-FUNC-085; uuid=70b111ad-4a62-494d-b5aa-34afd7ab1e64
+TEST_F(TraceRecorderTest, LowSpace_AtRotationWritesRestToNextFile)
+{
+    // Arrange
+    frozen_ns.store(500 * kNanosecondsPerSecond); // [状態] - 単調時計を 500 秒で止める。
+    frozen.store(1);
+    available_space.store(1000U); // [状態] - 使える空き容量を 1000 バイトとする。
+    // [状態] - ファイル 1 個の容量を 1 MiB、下限を 1000 バイトとする専用ファイルを作成する。
+    write_config(out_dir, R"("verbosity": "full", "file_size_limit": 1048576, "min_free_space": 1000)");
+    ASSERT_EQ(POTR_OK, create()); // [状態確認] - recorder を作成できること。
+    close_gate();                 // [状態] - パケットの記録の書き込みを止める。
+    for (uint32_t i = 1U; i <= 20U; i++)
+    {
+        record(i, 60000U); // [状態] - 本文 60000 バイトの記録を 20 件渡す (17 件で 1 MiB に近づく)。
+    }
+    ASSERT_TRUE(wait_until([this] { return blocked_writes.load() == 1; })); // [状態確認] - 書き込みが止まること。
+    available_space.store(999U); // [状態] - 使える空き容量を 999 バイトにする。
+
+    // Pre-Assert
+
+    // Act
+    open_gate(); // [手順] - 書き込みを再開させ、記録が止まってファイルが閉じるまで待つ。
+    bool stopped = wait_until([this] { return !recording(); });
+    bool closed = wait_until([this] { return count_logs(CPLAT_TRACE_LEVEL_INFO, "recording stopped") == 1; });
+    int64_t calls = space_calls.load();
+    frozen.store(0);
+    close();
+
+    // Assert
+    EXPECT_TRUE(stopped); // [確認_異常系] - 記録を受け付けなくなること。
+    EXPECT_TRUE(closed);  // [確認_異常系] - 受付済みの記録を書いて、ファイルを閉じること。
+    EXPECT_EQ(2, calls);  // [確認_異常系] - 空き容量を、記録の開始と切り替えの 2 回だけ調べていること。
+    // [確認_異常系] - 停止の理由を WARNING で診断出力に残していること。
+    EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_WARNING, "recording is stopped; free space in"));
+    std::vector<std::string> names = files_in(out_dir);
+    ASSERT_EQ(2U, names.size()); // [確認_異常系] - 記録ファイルが 2 個であること。
+    std::vector<entry> first = read_file(out_dir, names[0]);
+    std::vector<entry> second = read_file(out_dir, names[1]);
+    EXPECT_EQ(17U, packet_seqs(first).size()); // [確認_異常系] - 前のファイルに、17 件の記録があること。
+    // [確認_異常系] - 次のファイルに、残りの通番 18、19、20 があること。
+    EXPECT_EQ((std::vector<uint32_t>{18U, 19U, 20U}), packet_seqs(second));
+    ASSERT_EQ(4U, second.size()); // [確認_異常系] - 次のファイルに、集計が 1 件あること。
+    // [確認_異常系] - 集計の理由が、空き容量の不足 (LOW_DISK_SPACE) であること。
+    EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_LOW_DISK_SPACE, second[3].reason);
+}
+
+// 停止中に専用ファイルが変わった場合に、2 倍ではなく新しい下限と比べて記録を始めることを確認する。
+// potr-req: id=POTR-TRACE-FUNC-087; uuid=91cd4daa-5216-43cd-ac5f-25764970d1b6
+TEST_F(TraceRecorderTest, LowSpace_ConfigChangeWhileWaitingUsesNewLimit)
+{
+    // Arrange
+    available_space.store(999U); // [状態] - 使える空き容量を 999 バイト、下限を 1000 バイトとする。
+    write_config(out_dir, R"("verbosity": "full", "min_free_space": 1000)");
+    ASSERT_EQ(POTR_OK, create()); // [状態確認] - recorder を作成できること。
+    available_space.store(1500U); // [状態] - 使える空き容量を、下限と 2 倍の間の 1500 バイトにする。
+
+    // Pre-Assert
+
+    // Act
+    bool checked = wait_space_checks(2); // [手順] - 専用ファイルを変えずに、空き容量の確認を 2 回待つ。
+    bool recording_unchanged = recording();
+    // [手順] - 下限を 1501 バイト、保存先を out2 に書き換え、確認を 2 回待つ。
+    write_config(out2_dir, R"("verbosity": "full", "min_free_space": 1501)");
+    bool checked_above = wait_space_checks(2);
+    bool recording_above = recording();
+    std::string checked_dir = last_space_path();
+    // [手順] - 下限を 1500 バイトに書き換え、記録の開始を待つ。
+    write_config(out2_dir, R"("verbosity": "full", "min_free_space": 1500)");
+    advance(1000);
+    bool resumed = wait_until([this] { return recording(); });
+    record(1U, 10U); // [手順] - 通番 1 の記録を渡す。
+    close();
+
+    // Assert
+    EXPECT_TRUE(checked);              // [確認_異常系] - 止まっている間も、空き容量を調べていること。
+    EXPECT_FALSE(recording_unchanged); // [確認_異常系] - 設定が変わらない間は、2 倍に戻るまで再開しないこと。
+    EXPECT_TRUE(checked_above);        // [確認_異常系] - 設定の変更の後も、空き容量を調べていること。
+    EXPECT_FALSE(recording_above);     // [確認_異常系] - 新しい下限も下回る場合は、停止を続けること。
+    EXPECT_EQ(out2_dir, checked_dir);  // [確認_正常系] - 新しい保存先の空き容量を調べていること。
+    EXPECT_TRUE(resumed);              // [確認_正常系] - 新しい下限ちょうどで、記録を始めること。
+    // [確認_異常系] - 停止の状態が続く間は、理由を 1 回だけ残していること。
+    EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_WARNING, "is below min_free_space"));
+    EXPECT_EQ(0U, files_in(out_dir).size()); // [確認_正常系] - 前の保存先に、ファイルを作っていないこと。
+    // [確認_正常系] - 新しい保存先に、通番 1 の記録があること。
+    EXPECT_EQ((std::vector<uint32_t>{1U}), packet_seqs(read_only_file(out2_dir)));
+}
+
+// 停止中に下限を 0 に変えた場合に、空き容量を調べずに記録を始めることを確認する。
+// potr-req: id=POTR-TRACE-FUNC-084; uuid=0825f7c2-62a2-4a09-b6ab-fc284c73d59f
+// potr-req: id=POTR-TRACE-FUNC-087; uuid=91cd4daa-5216-43cd-ac5f-25764970d1b6
+TEST_F(TraceRecorderTest, LowSpace_ZeroLimitWhileWaitingStartsWithoutCheck)
+{
+    // Arrange
+    available_space.store(0U); // [状態] - 使える空き容量を 0 バイト、下限を 1000 バイトとする。
+    write_config(out_dir, R"("verbosity": "full", "min_free_space": 1000)");
+    ASSERT_EQ(POTR_OK, create()); // [状態確認] - recorder を作成できること。
+
+    // Pre-Assert
+    ASSERT_FALSE(recording()); // [Pre-Assert確認_異常系] - 記録を受け付けていないこと。
+
+    // Act
+    write_config(out_dir, R"("verbosity": "full", "min_free_space": 0)"); // [手順] - 下限を 0 に書き換え、1 秒進める。
+    advance(1000);
+    bool started = wait_until([this] { return recording(); });
+    int64_t calls = space_calls.load();
+    bool checked = wait_config_checks(3); // [手順] - 専用ファイルの確認を 3 回待つ。
+    bool still_recording = recording();
+    int64_t calls_later = space_calls.load();
+    close();
+
+    // Assert
+    EXPECT_TRUE(started);          // [確認_正常系] - 記録を受け付けること。
+    EXPECT_TRUE(checked);          // [確認_正常系] - 専用ファイルの確認が続いていること。
+    EXPECT_TRUE(still_recording);  // [確認_正常系] - 空き容量が 0 でも、記録を続けていること。
+    EXPECT_EQ(calls, calls_later); // [確認_正常系] - 記録中に、空き容量を調べていないこと。
+}
+
+// 下限が 0 の場合に、空き容量が 0 でも記録し、空き容量を一度も調べないことを確認する。
+// potr-req: id=POTR-TRACE-FUNC-084; uuid=0825f7c2-62a2-4a09-b6ab-fc284c73d59f
+TEST_F(TraceRecorderTest, LowSpace_ZeroLimitDisablesMonitoring)
+{
+    // Arrange
+    available_space.store(0U);                                            // [状態] - 使える空き容量を 0 バイトとする。
+    write_config(out_dir, R"("verbosity": "full", "min_free_space": 0)"); // [状態] - 下限を 0 とする。
+
+    // Pre-Assert
+
+    // Act
+    int ret = create();                   // [手順] - potr_internal_trace_recorder_create() を呼び出す。
+    record(1U, 10U);                      // [手順] - 通番 1 の記録を渡す。
+    bool checked = wait_config_checks(3); // [手順] - 専用ファイルの確認を 3 回待つ。
+    bool still_recording = recording();
+    close();
+
+    // Assert
+    EXPECT_EQ(POTR_OK, ret);          // [確認_正常系] - サービスを開く処理の結果が成功であること。
+    EXPECT_TRUE(checked);             // [確認_正常系] - 専用ファイルの確認が続いていること。
+    EXPECT_TRUE(still_recording);     // [確認_正常系] - 記録を続けていること。
+    EXPECT_EQ(0, space_calls.load()); // [確認_正常系] - 空き容量を一度も調べていないこと。
+    // [確認_正常系] - 通番 1 の記録があること。
+    EXPECT_EQ((std::vector<uint32_t>{1U}), packet_seqs(read_only_file(out_dir)));
+}
+
+// 下限を省略した場合に 1 GiB を下限とし、2 GiB で再開することを確認する。
+// potr-req: id=POTR-TRACE-FUNC-084; uuid=0825f7c2-62a2-4a09-b6ab-fc284c73d59f
+TEST_F(TraceRecorderTest, LowSpace_DefaultLimitIsOneGibibyte)
+{
+    // Arrange
+    available_space.store(1073741823U); // [状態] - 使える空き容量を、1 GiB より 1 バイト小さい値とする。
+    write_config(out_dir);              // [状態] - 下限を省略した専用ファイルを作成する。
+
+    // Pre-Assert
+
+    // Act
+    int ret = create(); // [手順] - potr_internal_trace_recorder_create() を呼び出す。
+    bool recording_at_open = recording();
+    available_space.store(2147483647U); // [手順] - 使える空き容量を、2 GiB より 1 バイト小さい値にし、確認を 2 回待つ。
+    bool checked = wait_space_checks(2);
+    bool recording_before_twice = recording();
+    available_space.store(2147483648U); // [手順] - 使える空き容量を 2 GiB にし、記録の開始を待つ。
+    advance(1000);
+    bool resumed = wait_until([this] { return recording(); });
+    available_space.store(1073741824U); // [手順] - 使える空き容量を 1 GiB にし、確認を 2 回待つ。
+    bool checked_at_limit = wait_space_checks(2);
+    bool recording_at_limit = recording();
+    close();
+
+    // Assert
+    EXPECT_EQ(POTR_OK, ret);         // [確認_異常系] - サービスを開く処理の結果が成功であること。
+    EXPECT_FALSE(recording_at_open); // [確認_異常系] - 1 GiB 未満では、記録を始めないこと。
+    // [確認_異常系] - 下限が 1 GiB、再開する空き容量が 2 GiB であることを、診断出力に残していること。
+    EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_WARNING,
+                            "(available=1073741823, min_free_space=1073741824, resumes at 2147483648)"));
+    EXPECT_TRUE(checked);                 // [確認_異常系] - 止まっている間も、空き容量を調べていること。
+    EXPECT_FALSE(recording_before_twice); // [確認_異常系] - 2 GiB 未満では、再開しないこと。
+    EXPECT_TRUE(resumed);                 // [確認_正常系] - 2 GiB で再開すること。
+    EXPECT_TRUE(checked_at_limit);        // [確認_正常系] - 再開の後も、空き容量を調べていること。
+    EXPECT_TRUE(recording_at_limit);      // [確認_正常系] - 1 GiB ちょうどでは、記録を続けていること。
+}
+
+// 下限の 2 倍が 64 ビットに収まらない場合に、再開する空き容量を UINT64_MAX とすることを、桁あふれの境界で確認する。
+// potr-req: id=POTR-TRACE-FUNC-086; uuid=4c1a83e2-b093-465b-ba60-0f47f8aa6e05
+TEST_F(TraceRecorderTest, LowSpace_ResumeThresholdSaturates)
+{
+    // Arrange
+    available_space.store(9223372036854775806U); // [状態] - 使える空き容量を 2 の 63 乗 - 2 バイトとする。
+    // [状態] - 下限を、2 倍が収まる最大の値 (2 の 63 乗 - 1) とする専用ファイルを作成する。
+    write_config(out_dir, R"("verbosity": "full", "min_free_space": 9223372036854775807)");
+    ASSERT_EQ(POTR_OK, create()); // [状態確認] - recorder を作成できること。
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 記録を無効にし、確認を待つ (次の設定で、理由をもう一度残させるため)。
+    write_config(out_dir, R"("verbosity": "full")", false);
+    bool disabled = wait_config_checks(2);
+    // [手順] - 下限を、2 倍が収まらない最小の値 (2 の 63 乗) に書き換え、確認を 2 回待つ。
+    write_config(out_dir, R"("verbosity": "full", "min_free_space": 9223372036854775808)");
+    bool checked_min = wait_space_checks(2);
+    available_space.store(UINT64_MAX - 1U); // [手順] - 使える空き容量を UINT64_MAX - 1 にし、確認を 2 回待つ。
+    bool checked_below = wait_space_checks(2);
+    bool recording_below = recording();
+    available_space.store(UINT64_MAX); // [手順] - 使える空き容量を UINT64_MAX にし、再開を待つ。
+    advance(1000);
+    bool resumed = wait_until([this] { return recording(); });
+    close();
+
+    // Assert
+    EXPECT_TRUE(disabled);      // [確認_正常系] - 記録を無効にする設定を読んでいること。
+    EXPECT_TRUE(checked_min);   // [確認_異常系] - 止まっている間も、空き容量を調べていること。
+    EXPECT_TRUE(checked_below); // [確認_異常系] - 空き容量を変えた後も、調べていること。
+    // [確認_異常系] - 2 の 63 乗 - 1 の 2 倍を、そのまま再開する空き容量としていること。
+    EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_WARNING,
+                            "min_free_space=9223372036854775807, resumes at 18446744073709551614)"));
+    // [確認_異常系] - 2 の 63 乗の 2 倍を、UINT64_MAX としていること。
+    EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_WARNING,
+                            "min_free_space=9223372036854775808, resumes at 18446744073709551615)"));
+    EXPECT_FALSE(recording_below); // [確認_異常系] - UINT64_MAX - 1 では、再開しないこと。
+    EXPECT_TRUE(resumed);          // [確認_正常系] - UINT64_MAX で、再開すること。
+}
+
+// 記録中に下限を引き上げた場合に、その変更を反映して記録を止めることを確認する。
+// potr-req: id=POTR-TRACE-FUNC-007; uuid=f9171533-9635-4bc8-866e-08c864c71356
+// potr-req: id=POTR-TRACE-FUNC-085; uuid=70b111ad-4a62-494d-b5aa-34afd7ab1e64
+TEST_F(TraceRecorderTest, LowSpace_LimitRaisedWhileRecordingStops)
+{
+    // Arrange
+    available_space.store(1500U); // [状態] - 使える空き容量を 1500 バイト、下限を 1000 バイトとする。
+    write_config(out_dir, R"("verbosity": "full", "min_free_space": 1000)");
+    ASSERT_EQ(POTR_OK, create()); // [状態確認] - recorder を作成できること。
+    record(1U, 10U);              // [状態] - 通番 1 の記録を渡す。
+
+    // Pre-Assert
+    ASSERT_TRUE(recording()); // [Pre-Assert確認_正常系] - 記録を受け付けていること。
+
+    // Act
+    write_config(out_dir,
+                 R"("verbosity": "full", "min_free_space": 1501)"); // [手順] - 下限を 1501 バイトに書き換える。
+    advance(1000);
+    bool stopped = wait_until([this] { return !recording(); });
+    bool closed = wait_until([this] { return count_logs(CPLAT_TRACE_LEVEL_INFO, "recording stopped") == 1; });
+    close();
+
+    // Assert
+    EXPECT_TRUE(stopped); // [確認_異常系] - 新しい下限を下回るため、記録を受け付けなくなること。
+    EXPECT_TRUE(closed);  // [確認_異常系] - 受付済みの記録を書いて、ファイルを閉じること。
+    // [確認_異常系] - 新しい下限と、その 2 倍を診断出力に残していること。
+    EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_WARNING, "(available=1500, min_free_space=1501, resumes at 3002)"));
+    std::vector<entry> sums = summaries(read_only_file(out_dir));
+    ASSERT_EQ(1U, sums.size()); // [確認_異常系] - 集計が 1 件であること。
+    // [確認_異常系] - 集計の理由が、空き容量の不足 (LOW_DISK_SPACE) であること。
+    EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_LOW_DISK_SPACE, sums[0].reason);
+}
+
+// 停止中に記録を無効にした場合に、空き容量が戻っても再開せず、空き容量も調べないことを確認する。
+// 有効に戻したときも空き容量が足りなければ、開始できない理由をもう一度残すことを確認する。
+// potr-req: id=POTR-TRACE-FUNC-087; uuid=91cd4daa-5216-43cd-ac5f-25764970d1b6
+TEST_F(TraceRecorderTest, LowSpace_DisableWhileWaitingPreventsResume)
+{
+    // Arrange
+    available_space.store(999U); // [状態] - 使える空き容量を 999 バイト、下限を 1000 バイトとする。
+    write_config(out_dir, R"("verbosity": "full", "min_free_space": 1000)");
+    ASSERT_EQ(POTR_OK, create()); // [状態確認] - recorder を作成できること。
+
+    // Pre-Assert
+
+    // Act
+    write_config(out_dir, R"("verbosity": "full", "min_free_space": 1000)", false); // [手順] - 記録を無効にする。
+    bool disabled = wait_config_checks(2);
+    int64_t calls = space_calls.load();
+    available_space.store(5000U); // [手順] - 使える空き容量を 5000 バイトにし、専用ファイルの確認を 3 回待つ。
+    bool checked = wait_config_checks(3);
+    bool recording_disabled = recording();
+    int64_t calls_disabled = space_calls.load();
+    available_space.store(999U); // [手順] - 使える空き容量を 999 バイトに戻し、記録を有効にして、確認を 2 回待つ。
+    write_config(out_dir, R"("verbosity": "full", "min_free_space": 1000)");
+    bool checked_enabled = wait_space_checks(2);
+    bool recording_enabled = recording();
+    close();
+
+    // Assert
+    EXPECT_TRUE(disabled);            // [確認_正常系] - 記録を無効にする設定を読んでいること。
+    EXPECT_TRUE(checked);             // [確認_正常系] - 専用ファイルの確認が続いていること。
+    EXPECT_FALSE(recording_disabled); // [確認_正常系] - 空き容量が戻っても、再開しないこと。
+    EXPECT_EQ(calls, calls_disabled); // [確認_正常系] - 無効にした後は、空き容量を調べていないこと。
+    EXPECT_TRUE(checked_enabled);     // [確認_異常系] - 有効に戻した後は、空き容量を調べていること。
+    EXPECT_FALSE(recording_enabled);  // [確認_異常系] - 空き容量が足りないため、記録を始めないこと。
+    // [確認_異常系] - 開始できない理由を、状態が変わるたびに 1 回、合計 2 回残していること。
+    EXPECT_EQ(2, count_logs(CPLAT_TRACE_LEVEL_WARNING, "recording is not started; free space in"));
+    EXPECT_EQ(0U, files_in(out_dir).size()); // [確認_異常系] - 記録ファイルを作っていないこと。
+}
+
+// 停止中に専用ファイルが消えたまま 5 秒たった場合に、空き容量が戻っても再開しないことを確認する。
+// potr-req: id=POTR-TRACE-FUNC-087; uuid=91cd4daa-5216-43cd-ac5f-25764970d1b6
+TEST_F(TraceRecorderTest, LowSpace_ConfigFailureWhileWaitingPreventsResume)
+{
+    // Arrange
+    available_space.store(999U); // [状態] - 使える空き容量を 999 バイト、下限を 1000 バイトとする。
+    write_config(out_dir, R"("verbosity": "full", "min_free_space": 1000)");
+    ASSERT_EQ(POTR_OK, create()); // [状態確認] - recorder を作成できること。
+
+    // Pre-Assert
+
+    // Act
+    std::filesystem::remove(trace_path); // [手順] - 専用ファイルを削除し、1 秒進める (最初の失敗の検出)。
+    advance(1000);
+    bool warned = wait_until([this] { return count_logs(CPLAT_TRACE_LEVEL_WARNING, "disappeared") == 1; });
+    advance(5000); // [手順] - 5 秒進め、設定の失敗による停止を待つ。
+    bool failed = wait_until([this] { return count_logs(CPLAT_TRACE_LEVEL_ERROR, "did not recover") == 1; });
+    available_space.store(5000U); // [手順] - 使える空き容量を 5000 バイトにし、専用ファイルの確認を 3 回待つ。
+    bool checked = wait_config_checks(3);
+    bool recording_after = recording();
+    close();
+
+    // Assert
+    EXPECT_TRUE(warned);           // [確認_異常系] - 専用ファイルが消えたことを、WARNING で残していること。
+    EXPECT_TRUE(failed);           // [確認_異常系] - 設定の失敗による停止を、ERROR で残していること。
+    EXPECT_TRUE(checked);          // [確認_異常系] - 専用ファイルの確認が続いていること。
+    EXPECT_FALSE(recording_after); // [確認_異常系] - 空き容量が戻っても、再開しないこと。
+}
+
+// 記録中に空き容量を取得できない場合に、記録を続け、警告を 1 回だけ残すことを確認する。
+// 取得できるようになった後にまた失敗した場合は、もう一度残すことも確認する。
+// potr-req: id=POTR-TRACE-FUNC-088; uuid=a8f81757-a0e7-4ffc-8879-76b649b48e26
+TEST_F(TraceRecorderTest, SpaceQueryFailure_ContinuesAndWarnsOncePerFailure)
+{
+    // Arrange
+    fail_space.store(1);          // [状態] - cplat_path_get_disk_space() が、詳細を EIO として失敗するようにする。
+    available_space.store(1000U); // [状態] - 取得できた場合の空き容量を 1000 バイト、下限を 1000 バイトとする。
+    write_config(out_dir, R"("verbosity": "full", "min_free_space": 1000)");
+    // [状態] - 警告の全文を、OS の説明を含めて用意する。
+    cplat_error detail;
+    char detail_text[160] = "";
+    cplat_error_capture_errno(&detail, EIO);
+    // [状態確認] - cplat_error_message() の戻り値が CPLAT_OK であること。
+    ASSERT_EQ(CPLAT_OK, cplat_error_message(detail_text, sizeof(detail_text), &detail));
+    const std::string warning = "trace[service_id=1031]: cannot get free space of '" + out_dir +
+                                "'; recording continues without the check (" + detail_text + ")";
+
+    // Pre-Assert
+
+    // Act
+    int ret = create(); // [手順] - potr_internal_trace_recorder_create() を呼び出す。
+    bool recording_at_open = recording();
+    int warnings_at_open = count_logs(CPLAT_TRACE_LEVEL_WARNING, warning);
+    bool checked_failing = wait_space_checks(3); // [手順] - 失敗したまま、空き容量の確認を 3 回待つ。
+    int warnings_failing = count_logs(CPLAT_TRACE_LEVEL_WARNING, warning);
+    fail_space.store(0); // [手順] - 取得できるようにし、確認を 2 回待つ。
+    bool checked_recovered = wait_space_checks(2);
+    int warnings_recovered = count_logs(CPLAT_TRACE_LEVEL_WARNING, warning);
+    fail_space.store(1); // [手順] - もう一度失敗するようにし、確認を 3 回待つ。
+    bool checked_again = wait_space_checks(3);
+    int warnings_again = count_logs(CPLAT_TRACE_LEVEL_WARNING, warning);
+    bool still_recording = recording();
+    record(1U, 10U); // [手順] - 通番 1 の記録を渡す。
+    close();
+
+    // Assert
+    EXPECT_EQ(POTR_OK, ret);          // [確認_異常系] - サービスを開く処理の結果が成功であること。
+    EXPECT_TRUE(recording_at_open);   // [確認_異常系] - 取得できなくても、記録を始めること。
+    EXPECT_EQ(1, warnings_at_open);   // [確認_異常系] - 取得できない理由を、WARNING で残していること。
+    EXPECT_TRUE(checked_failing);     // [確認_異常系] - 取得できない間も、調べ直していること。
+    EXPECT_EQ(1, warnings_failing);   // [確認_異常系] - 失敗が続く間は、警告を増やさないこと。
+    EXPECT_TRUE(checked_recovered);   // [確認_正常系] - 取得できるようになった後も、調べていること。
+    EXPECT_EQ(1, warnings_recovered); // [確認_正常系] - 取得できた場合は、警告を増やさないこと。
+    EXPECT_TRUE(checked_again);       // [確認_異常系] - もう一度失敗した後も、調べていること。
+    EXPECT_EQ(2, warnings_again);     // [確認_異常系] - もう一度失敗した場合に、1 回だけ警告を増やすこと。
+    EXPECT_TRUE(still_recording);     // [確認_異常系] - 記録を続けていること。
+    // [確認_異常系] - 通番 1 の記録があること。
+    EXPECT_EQ((std::vector<uint32_t>{1U}), packet_seqs(read_only_file(out_dir)));
+}
+
+// 停止中に空き容量を取得できない場合に、停止を続け、記録を続ける旨の警告を残さないことを確認する。
+// potr-req: id=POTR-TRACE-FUNC-088; uuid=a8f81757-a0e7-4ffc-8879-76b649b48e26
+TEST_F(TraceRecorderTest, SpaceQueryFailure_WhileWaitingKeepsWaiting)
+{
+    // Arrange
+    available_space.store(999U); // [状態] - 使える空き容量を 999 バイト、下限を 1000 バイトとする。
+    write_config(out_dir, R"("verbosity": "full", "min_free_space": 1000)");
+    ASSERT_EQ(POTR_OK, create()); // [状態確認] - recorder を作成できること。
+
+    // Pre-Assert
+
+    // Act
+    fail_space.store(1); // [手順] - 空き容量を取得できないようにし、確認を 3 回待つ。
+    bool checked = wait_space_checks(3);
+    bool recording_failing = recording();
+    int warnings_failing = count_logs(CPLAT_TRACE_LEVEL_WARNING, "cannot get free space");
+    available_space.store(2000U); // [手順] - 2000 バイトを取得できるようにし、再開を待つ。
+    fail_space.store(0);
+    advance(1000);
+    bool resumed = wait_until([this] { return recording(); });
+    close();
+
+    // Assert
+    EXPECT_TRUE(checked);            // [確認_異常系] - 取得できない間も、調べ直していること。
+    EXPECT_FALSE(recording_failing); // [確認_異常系] - 停止を続けていること。
+    EXPECT_EQ(0, warnings_failing);  // [確認_異常系] - 記録を続ける旨の警告を残していないこと。
+    EXPECT_TRUE(resumed);            // [確認_正常系] - 取得できるようになり、2 倍以上であれば再開すること。
+}
+
+// 空き容量の不足で受付を止めた後、受付済みの記録の書き込みに失敗した場合に、出力障害による停止として扱い、再開しないことを確認する。
+// potr-req: id=POTR-TRACE-FUNC-069; uuid=12a3a9f0-fac1-4d62-9e64-45f6ac4b23b3
+TEST_F(TraceRecorderTest, LowSpace_WriteFailureWhileFlushingPreventsResume)
+{
+    // Arrange
+    available_space.store(1000U); // [状態] - 使える空き容量を 1000 バイト、下限を 1000 バイトとする。
+    write_config(out_dir, R"("verbosity": "full", "min_free_space": 1000)");
+    ASSERT_EQ(POTR_OK, create()); // [状態確認] - recorder を作成できること。
+    close_gate();                 // [状態] - パケットの記録の書き込みを止める。
+    record(1U, 10U);              // [状態] - 通番 1 の記録を渡し、その書き込みが止まるまで待つ。
+    ASSERT_TRUE(wait_until([this] { return blocked_writes.load() == 1; })); // [状態確認] - 書き込みが止まること。
+    record(2U, 10U);             // [状態] - 通番 2 の記録を渡す (未出力のまま保持される)。
+    fail_packet_writes.store(1); // [状態] - 次のパケットの記録の書き込みが、1 回だけ失敗するようにする。
+
+    // Pre-Assert
+
+    // Act
+    available_space.store(999U); // [手順] - 使える空き容量を 999 バイトにし、1 秒進めて、書き込みを再開させる。
+    advance(1000);
+    open_gate();
+    bool failed = wait_until([this] { return count_logs(CPLAT_TRACE_LEVEL_ERROR, "failed to write") == 1; });
+    available_space.store(5000U); // [手順] - 使える空き容量を 5000 バイトにし、専用ファイルの確認を 3 回待つ。
+    bool checked = wait_config_checks(3);
+    bool recording_after = recording();
+    close();
+
+    // Assert
+    // [確認_異常系] - 空き容量の不足による停止を、WARNING で残していること。
+    EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_WARNING, "recording is stopped; free space in"));
+    EXPECT_TRUE(failed);           // [確認_異常系] - 書き込みの失敗を、ERROR で残していること。
+    EXPECT_TRUE(checked);          // [確認_異常系] - 専用ファイルの確認が続いていること。
+    EXPECT_FALSE(recording_after); // [確認_異常系] - 空き容量が戻っても、再開しないこと。
+    std::vector<entry> sums = summaries(read_only_file(out_dir));
+    ASSERT_EQ(1U, sums.size()); // [確認_異常系] - 集計が 1 件であること。
+    // [確認_異常系] - 集計の理由が、出力障害 (OUTPUT_FAILURE) であること。
+    EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_OUTPUT_FAILURE, sums[0].reason);
+}
+
+// 書き出しの停滞で受付を止めた場合は、空き容量も下回っていても停滞による停止として扱い、空き容量が戻っても再開しないことを確認する。
+// potr-req: id=POTR-TRACE-FUNC-049; uuid=97ae34f1-9f00-4095-8750-8443185e589b
+TEST_F(TraceRecorderTest, LowSpace_AfterStallKeepsStalledReasonAndDoesNotResume)
+{
+    // Arrange
+    prepare_stall();           // [サブ手順参照 名前=TraceRecorderTest.PrepareStall]
+    available_space.store(0U); // [状態] - 使える空き容量を 0 バイトにする。
+
+    // Pre-Assert
+
+    // Act
+    open_gate(); // [手順] - 書き込みを再開させ、ファイルが閉じるまで待つ。
+    bool closed = wait_until([this] { return count_logs(CPLAT_TRACE_LEVEL_WARNING, "written after the stall") == 1; });
+    available_space.store(UINT64_MAX); // [手順] - 使える空き容量を戻し、専用ファイルの確認を 3 回待つ。
+    frozen.store(0);
+    bool checked = wait_config_checks(3);
+    bool recording_after = recording();
+    close();
+
+    // Assert
+    EXPECT_TRUE(closed);           // [確認_異常系] - 受付済みの記録を書いて、ファイルを閉じること。
+    EXPECT_TRUE(checked);          // [確認_異常系] - 専用ファイルの確認が続いていること。
+    EXPECT_FALSE(recording_after); // [確認_異常系] - 空き容量が戻っても、再開しないこと。
+    // [確認_異常系] - 空き容量の不足による停止を、診断出力に残していないこと。
+    EXPECT_EQ(0, count_logs(CPLAT_TRACE_LEVEL_WARNING, "is below min_free_space"));
+    std::vector<entry> sums = summaries(read_only_file(out_dir));
+    ASSERT_FALSE(sums.empty()); // [確認_異常系] - 集計があること。
+    // [確認_異常系] - 末尾の集計の理由が、停滞による停止 (STALLED) であること。
+    EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_STALLED, sums.back().reason);
+}
+
+// 空き容量の不足で受付を止めた後、残りを書き終える前に閉じる操作の期限が過ぎた場合も、
+// 集計の理由が空き容量の不足のままで、捨てた件数を残すことを確認する。
+// potr-req: id=POTR-TRACE-FUNC-072; uuid=fd0704c9-01ff-4d4e-96f4-cb5ec85457e0
+TEST_F(TraceRecorderTest, LowSpace_CloseDeadlineKeepsReasonAndDiscardedCount)
+{
+    // Arrange
+    frozen_ns.store(500 * kNanosecondsPerSecond); // [状態] - 単調時計を 500 秒で止める。
+    frozen.store(1);
+    available_space.store(1000U); // [状態] - 使える空き容量を 1000 バイト、下限を 1000 バイトとする。
+    write_config(out_dir, R"("verbosity": "full", "min_free_space": 1000)");
+    ASSERT_EQ(POTR_OK, create()); // [状態確認] - recorder を作成できること。
+    close_gate();                 // [状態] - パケットの記録の書き込みを止める。
+    record(1U, 60000U);           // [状態] - 通番 1 の記録を渡し、その書き込みが止まるまで待つ。
+    ASSERT_TRUE(wait_until([this] { return blocked_writes.load() == 1; })); // [状態確認] - 書き込みが止まること。
+    record(2U, 60000U); // [状態] - 通番 2、3 の記録を渡す (1 件ずつ書き込まれる)。
+    record(3U, 60000U);
+    available_space.store(999U); // [状態] - 使える空き容量を 999 バイトにし、単調時計を 1 秒進める。
+    frozen_ns.fetch_add(1000 * kNanosecondsPerMillisecond);
+    pass_one_write(); // [状態] - 書き込みを 1 回だけ進め、受付を止めた後の、次の書き込みが止まるまで待つ。
+    ASSERT_TRUE(wait_until([this] { return blocked_writes.load() == 2; })); // [状態確認] - 書き込みが止まること。
+    ASSERT_FALSE(recording());                                              // [状態確認] - 記録を受け付けていないこと。
+    const int64_t reads_before_close = now_calls.load();
+    // [状態] - 閉じる操作の間に、単調時計を 1 秒進め、終了が指示された後に書き込みを再開させるスレッドを用意する。
+    bool aborted = false;
+    std::thread helper(
+        [&]
+        {
+            if (wait_until([&] { return now_calls.load() > reads_before_close; }))
+            {
+                frozen_ns.fetch_add(1000 * kNanosecondsPerMillisecond);
+                aborted = wait_clock_reads(3);
+            }
+            open_gate();
+        });
+
+    // Pre-Assert
+
+    // Act
+    close(); // [手順] - 書き込みを止めたまま potr_internal_trace_recorder_close() を呼び出す。
+    helper.join();
+
+    // Assert
+    EXPECT_TRUE(aborted); // [確認_異常系] - 終了が指示された後に、書き込みを再開させていること。
+    std::vector<entry> entries = read_only_file(out_dir);
+    std::vector<entry> sums = summaries(entries);
+    // [確認_異常系] - 途中だった書き込みまでの、通番 1、2 があること。
+    EXPECT_EQ((std::vector<uint32_t>{1U, 2U}), packet_seqs(entries));
+    ASSERT_EQ(1U, sums.size()); // [確認_異常系] - 集計が 1 件であること。
+    // [確認_異常系] - 集計の理由が、空き容量の不足 (LOW_DISK_SPACE) であること。
+    EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_LOW_DISK_SPACE, sums[0].reason);
+    EXPECT_EQ(1U, sums[0].discarded); // [確認_異常系] - 捨てた件数が 1 であること。
 }
 
 // close の開始から 1 秒たっても書き終わらない場合に、終了の指示を受けたスレッドが、途中の書き込みを終えて残りを捨て、

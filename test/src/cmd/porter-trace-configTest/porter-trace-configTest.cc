@@ -272,6 +272,48 @@ TEST(porter_trace_configTest, setAddsKeyServiceAndFile)
     EXPECT_FALSE(dir.exists("c.trace.jsonc")); // [確認_異常系] - 不在の専用ファイルを作成しないこと。
 }
 
+// set で min_free_space を 10 進の整数として指定でき、整数でない値と範囲外の値で置き換えないことの確認
+// potr-req: id=POTR-TRACE-FUNC-021; uuid=a04066e3-8531-4613-9dc5-0baf3535b25c
+// potr-req: id=POTR-TRACE-FUNC-084; uuid=0825f7c2-62a2-4a09-b6ab-fc284c73d59f
+TEST(porter_trace_configTest, setAcceptsMinFreeSpace)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_stdio> mock_stdio;
+    TempDirGuard dir("space");
+    std::string trace = dir.writeFile("a.trace.jsonc", sample_trace()); // [状態] - 専用ファイルを用意する。
+    std::string added = "    \"output_dir\": \"" + std::string(kAbsDir) + "\",\n    \"min_free_space\": ";
+    std::vector<int> codes;
+    std::vector<std::string> contents;
+    std::string out;
+    std::string err;
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - サービス 1001 の min_free_space に、2 GiB、0、uint64 の最大値、最大値より 1 大きい値、負の値を順に指定する。
+    for (const char *value : {"2147483648", "0", "18446744073709551615", "18446744073709551616", "-1"})
+    {
+        codes.push_back(run_cli(
+            {"set", "--trace-file", trace, "--service", "1001", std::string("min_free_space=") + value}, &out, &err));
+        contents.push_back(dir.readFile("a.trace.jsonc"));
+    }
+
+    // Assert
+    EXPECT_EQ(0, codes[0]); // [確認_正常系] - 2 GiB の指定で終了コード 0 を返すこと。
+    // [確認_正常系] - 引用符のない整数として、サービスの項目に追加すること。
+    EXPECT_NE(std::string::npos, contents[0].find(added + "2147483648\n"));
+    EXPECT_EQ(0, codes[1]); // [確認_正常系] - 0 の指定で終了コード 0 を返すこと。
+    EXPECT_NE(std::string::npos, contents[1].find(added + "0\n")); // [確認_正常系] - 値を 0 に置き換えること。
+    EXPECT_EQ(0, codes[2]); // [確認_正常系] - 最大値の指定で終了コード 0 を返すこと。
+    // [確認_正常系] - 値を最大値に置き換えること。
+    EXPECT_NE(std::string::npos, contents[2].find(added + "18446744073709551615\n"));
+    EXPECT_NE(0, codes[3]);              // [確認_異常系] - 最大値を超える値で、0 以外の終了コードを返すこと。
+    EXPECT_EQ(contents[2], contents[3]); // [確認_異常系] - 最大値を超える値で、置き換えないこと。
+    EXPECT_NE(0, codes[4]);              // [確認_異常系] - 負の値で、0 以外の終了コードを返すこと。
+    EXPECT_EQ(contents[2], contents[4]); // [確認_異常系] - 負の値で、置き換えないこと。
+}
+
 // 文字列の値のエスケープと、改行 (CRLF) の保持の確認
 TEST(porter_trace_configTest, setEscapesStringsAndKeepsCrlf)
 {
