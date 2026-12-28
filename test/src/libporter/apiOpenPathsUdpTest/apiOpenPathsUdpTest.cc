@@ -1446,23 +1446,11 @@ namespace
 
 /**
  *  文字列の IPv4 アドレスを、ネットワーク バイト オーダーの値にします。
- *  Google Mock は引数の照合中に内部の排他を保持します。照合からも呼び出すため、mock の関数を使いません。
+ *  Google Mock は引数の照合中に内部の排他を保持します。照合からも呼び出すため、mock を通さずに実関数を呼びます。
  */
 int parse_address(const char *text, uint32_t *out)
 {
-    unsigned int octets[4] = {};
-    uint8_t bytes[4] = {};
-
-    if (std::sscanf(text, "%u.%u.%u.%u", &octets[0], &octets[1], &octets[2], &octets[3]) != 4)
-    {
-        return POTR_ERR_IO;
-    }
-    for (size_t i = 0U; i < 4U; i++)
-    {
-        bytes[i] = static_cast<uint8_t>(octets[i]);
-    }
-    std::memcpy(out, bytes, sizeof(bytes));
-    return POTR_OK;
+    return (delegate_real_cplat_ipv4_parse(text, out) == CPLAT_OK) ? POTR_OK : POTR_ERR_IO;
 }
 
 /** アドレスとポートが、期待するエンドポイントと一致することを判定します。照合中に呼ばれるため、mock の関数を使いません。 */
