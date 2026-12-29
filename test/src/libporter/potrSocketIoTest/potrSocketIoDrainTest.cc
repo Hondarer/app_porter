@@ -161,6 +161,7 @@ namespace
 enum class drain_end : int64_t
 {
     peer_closes,  /* 相手が閉じる */
+    peer_closed,  /* 読み始める前に、データが届き、相手が閉じている。受信の知らせは残っていない */
     recv_fails,   /* 受信が失敗する */
     wait_fails,   /* 受信の待機が失敗する */
     time_passes,  /* 何も届かずに時間が過ぎる */
@@ -176,13 +177,14 @@ struct drain_case
     const char *name;
     drain_end end;
     int64_t timeout_ms;                  /* tcp_close_timeout [ms] */
+    int64_t expected_receives;           /* 受信する回数 */
     std::vector<int64_t> expected_waits; /* 受信の待機に指定する時間 [ms] */
 };
 
 void PrintTo(const drain_case &, std::ostream *);
 void PrintTo(const drain_case &p, std::ostream *os)
 {
-    *os << "name: \"" << p.name << "\", timeout_ms: " << p.timeout_ms;
+    *os << "name: \"" << p.name << "\", timeout_ms: " << p.timeout_ms << ", expected_receives: " << p.expected_receives;
 }
 } // namespace
 
@@ -200,7 +202,7 @@ class potrSocketIoDrainTest : public potrSocketIoDrainFixture, public WithParamI
             return CPLAT_ERR_UNKNOWN;
         }
 
-        if (GetParam().end == drain_end::peer_closes || GetParam().end == drain_end::recv_fails)
+        if (GetParam().end == drain_end::peer_closes)
         {
             return CPLAT_OK;
         }
@@ -226,7 +228,10 @@ class potrSocketIoDrainTest : public potrSocketIoDrainFixture, public WithParamI
         return CPLAT_ERR_TIMEOUT;
     }
 
-    /* 受信の代わりに、データ、WOULD_BLOCK、相手が閉じたことを順に返す。 */
+    /*
+     * 受信の代わりに、param の理由に合わせた結果を返す。相手が閉じる場合は、データ、WOULD_BLOCK、相手が閉じたことの順、
+     * 読み始める前に閉じている場合は、データ、相手が閉じたことの順、ほかの場合は、常に WOULD_BLOCK とする。
+     */
     int receive(size_t *received)
     {
         receives++;
@@ -237,12 +242,17 @@ class potrSocketIoDrainTest : public potrSocketIoDrainFixture, public WithParamI
             return CPLAT_ERR_UNKNOWN;
         }
 
+        if (GetParam().end != drain_end::peer_closes && GetParam().end != drain_end::peer_closed)
+        {
+            return CPLAT_ERR_WOULD_BLOCK;
+        }
+
         if (receives == 1)
         {
             *received = 3U;
         }
 
-        return (receives == 2) ? CPLAT_ERR_WOULD_BLOCK : CPLAT_OK;
+        return (GetParam().end == drain_end::peer_closes && receives == 2) ? CPLAT_ERR_WOULD_BLOCK : CPLAT_OK;
     }
 
     std::vector<int64_t> waits;
@@ -252,7 +262,7 @@ class potrSocketIoDrainTest : public potrSocketIoDrainFixture, public WithParamI
     int _pad = 0;
 };
 
-// 引き継いだソケットを、相手が閉じるまで読み、期限、閉塞、異常、受信の失敗では待たずに、登録の解除、ソケットを閉じる処理の順に行うことの確認
+// 引き継いだソケットを、読めるデータがない場合だけ待ちながら、相手が閉じるまで読み、期限、閉塞、異常、受信の失敗では待たずに、登録の解除、ソケットを閉じる処理の順に行うことの確認
 // [サブ手順参照 名前=potrSocketIoDrainFixture.SetUp 回数=PARAM]
 TEST_P(potrSocketIoDrainTest, drain_reads_until_end_and_closes)
 {
@@ -308,8 +318,8 @@ TEST_P(potrSocketIoDrainTest, drain_reads_until_end_and_closes)
     // [確認_正常系 回数=PARAM] - 受信の待機に指定した時間の並びが param.expected_waits であること。
     EXPECT_EQ(param.expected_waits, waits);
 
-    // [確認_正常系 回数=PARAM] - 相手が閉じた場合は 3 回、受信が失敗した場合は 1 回、ほかの場合は 0 回受信すること。
-    EXPECT_EQ((param.end == drain_end::peer_closes) ? 3 : ((param.end == drain_end::recv_fails) ? 1 : 0), receives);
+    // [確認_正常系 回数=PARAM] - 受信する回数が param.expected_receives であること。
+    EXPECT_EQ(param.expected_receives, receives);
 
     // [確認_正常系 回数=PARAM] - 引き継いだ登録の記録が消えること。
     EXPECT_EQ(nullptr, ctx.tcp_drain_watch[0]);
@@ -319,15 +329,16 @@ TEST_P(potrSocketIoDrainTest, drain_reads_until_end_and_closes)
 }
 
 INSTANTIATE_TEST_SUITE_P(, potrSocketIoDrainTest,
-                         Values(drain_case{"peer_closes", drain_end::peer_closes, 5000, {100, 100, 100}},
-                                drain_case{"recv_fails", drain_end::recv_fails, 5000, {100}},
-                                drain_case{"wait_fails", drain_end::wait_fails, 5000, {100}},
-                                drain_case{"timeout_passes", drain_end::time_passes, 250, {100, 100, 50}},
-                                drain_case{"timeout_is_zero", drain_end::time_passes, 0, {}},
-                                drain_case{"own_close_deadline", drain_end::own_deadline, 5000, {100, 50}},
-                                drain_case{"path_blocked", drain_end::blocked, 5000, {100}},
-                                drain_case{"fatal_error", drain_end::fatal_error, 5000, {100}},
-                                drain_case{"clock_fails", drain_end::clock_fails, 5000, {}}),
+                         Values(drain_case{"peer_closes", drain_end::peer_closes, 5000, 3, {100}},
+                                drain_case{"peer_already_closed", drain_end::peer_closed, 5000, 2, {}},
+                                drain_case{"recv_fails", drain_end::recv_fails, 5000, 1, {}},
+                                drain_case{"wait_fails", drain_end::wait_fails, 5000, 1, {100}},
+                                drain_case{"timeout_passes", drain_end::time_passes, 250, 3, {100, 100, 50}},
+                                drain_case{"timeout_is_zero", drain_end::time_passes, 0, 0, {}},
+                                drain_case{"own_close_deadline", drain_end::own_deadline, 5000, 2, {100, 50}},
+                                drain_case{"path_blocked", drain_end::blocked, 5000, 1, {100}},
+                                drain_case{"fatal_error", drain_end::fatal_error, 5000, 1, {100}},
+                                drain_case{"clock_fails", drain_end::clock_fails, 5000, 0, {}}),
                          [](const TestParamInfo<drain_case> &param_info)
                          { return std::string(param_info.param.name); });
 

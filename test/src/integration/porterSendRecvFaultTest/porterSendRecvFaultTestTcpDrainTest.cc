@@ -1,7 +1,11 @@
 #include <cplat/base/platform.h>
 #if defined(PLATFORM_WINDOWS)
     #define _HAS_STD_BYTE 0
-#endif /* PLATFORM_WINDOWS */
+    #include <winsock2.h>
+    #pragma comment(lib, "ws2_32.lib")
+#elif defined(PLATFORM_LINUX)
+    #include <sys/socket.h>
+#endif /* PLATFORM_ */
 #include <testfw.h>
 #include <mock_cplat.h>
 #include <porter.h>
@@ -156,6 +160,24 @@ bool holds_sender_locked(cplat_socket sock)
 }
 
 /*
+ * 読まずに CPLAT_ERR_WOULD_BLOCK を返す前に、受信の知らせがもう一度届く状態に戻す。
+ * Windows では、受信の知らせが届いた後、受信の関数を呼び出すまで、次の知らせが届かない。データを取り出さない受信を
+ * 呼び出すと、残っているデータの知らせがもう一度届く。
+ * see: https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-wsaeventselect
+ */
+void restore_receive_notice(cplat_socket sock)
+{
+    char peeked = 0;
+
+#if defined(PLATFORM_LINUX)
+    (void)::recv(static_cast<int>(sock), &peeked, sizeof(peeked), MSG_PEEK | MSG_DONTWAIT);
+#elif defined(PLATFORM_WINDOWS)
+    /* WSAEventSelect() がソケットを非ブロッキングにしているため、データがなくても待たない。 */
+    (void)::recv(static_cast<SOCKET>(sock), &peeked, static_cast<int>(sizeof(peeked)), MSG_PEEK);
+#endif /* PLATFORM_ */
+}
+
+/*
  * TCP の受信を、待ち受ける局に未読のデータが必ず残る順序になるように止める。
  * - 送り続ける場合は、待ち受ける局が FIN を読んだ後、接続する局が FIN の後に何かを書くまで止める。
  * - 送り続けない 2 経路の場合は、待ち受ける局の 2 本目の経路を、もう片方の経路の FIN による切断の通知まで読ませない。
@@ -185,6 +207,7 @@ int receive_stream(cplat_socket sock, void *buf, size_t size, size_t *received, 
         {
             /* 受信スレッドがパケットの先頭を読む呼び出しだけを止める。閉じる前に残りを読む呼び出しは、大きさが異なる。 */
             (void)s_changed.wait_for(lock, limit, [] { return s_states[kReceiver].is_disconnected != 0; });
+            restore_receive_notice(sock);
             *received = 0U;
             return CPLAT_ERR_WOULD_BLOCK;
         }
@@ -192,6 +215,7 @@ int receive_stream(cplat_socket sock, void *buf, size_t size, size_t *received, 
         if (station == kSender && size == POTR_PACKET_VERSION_PREFIX_SIZE && holds_sender_locked(sock))
         {
             (void)s_changed.wait_for(lock, limit, is_answer_settled_locked);
+            restore_receive_notice(sock);
             *received = 0U;
             return CPLAT_ERR_WOULD_BLOCK;
         }

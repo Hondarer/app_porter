@@ -943,7 +943,12 @@ static int tcp_close_deadline_remaining(const cplat_monotonic_time *deadline, cp
     return POTR_OK;
 }
 
-/* 相手が閉じるか、drain_wait_time() が打ち切りを返すまで、届いたデータを読んで捨てる。 */
+/*
+ * 相手が閉じるか、drain_wait_time() が打ち切りを返すまで、届いたデータを読んで捨てる。
+ * 先に読み、読めるデータがない場合だけ待つ。Windows の受信の知らせは、次に受信を呼び出すまで 1 度しか届かず、
+ * 閉じる要求による待機の解除と重なると失われる。先に待つと、すでに届いているデータと相手が閉じたことに気付けない。
+ * see: https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-wsaeventselect
+ */
 static void discard_until_peer_closes(potr_context *ctx, int path_idx, cplat_socket fd, cplat_socket_watch *watch,
                                       const cplat_monotonic_time *limit)
 {
@@ -954,28 +959,22 @@ static void discard_until_peer_closes(potr_context *ctx, int path_idx, cplat_soc
     {
         unsigned char ready = 0U;
         size_t received = 0U;
+        int result = cplat_socket_recv(fd, buf, sizeof(buf), &received, NULL);
 
-        /* 接続の解除オブジェクトは、閉じる要求で通知済みのため、待機に使わない。 */
-        int result = cplat_socket_watch_wait_readable_multi(&watch, 1U, NULL, wait, &ready, NULL);
-
-        if (result == CPLAT_ERR_TIMEOUT)
+        if (result == CPLAT_OK && received > 0U)
         {
             continue;
         }
 
-        if (result != CPLAT_OK)
+        if (result != CPLAT_ERR_WOULD_BLOCK)
         {
             return;
         }
 
-        result = cplat_socket_recv(fd, buf, sizeof(buf), &received, NULL);
+        /* 接続の解除オブジェクトは、閉じる要求で通知済みのため、待機に使わない。 */
+        result = cplat_socket_watch_wait_readable_multi(&watch, 1U, NULL, wait, &ready, NULL);
 
-        if (result == CPLAT_ERR_WOULD_BLOCK)
-        {
-            continue;
-        }
-
-        if (result != CPLAT_OK || received == 0U)
+        if (result != CPLAT_OK && result != CPLAT_ERR_TIMEOUT)
         {
             return;
         }
