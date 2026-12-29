@@ -271,6 +271,8 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, potr_internal_tcp_conn_request_close_all(_)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_tcp_connect_prep_stop(_)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_tcp_conn_release(_, _, _)).WillByDefault(Return());
+    ON_CALL(*this, potr_internal_tcp_conn_set_drain_all(_, _)).WillByDefault(Return());
+    ON_CALL(*this, potr_internal_tcp_conn_drain(_, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_udp_sendto(_, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
     ON_CALL(*this, potr_internal_udp_sendto_multi(_, _, _, _, _))
         .WillByDefault(

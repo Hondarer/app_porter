@@ -143,11 +143,42 @@ extern "C"
      *
      *  `tcp_send_mutex[path_idx]`、`tcp_lifecycle_mutex[path_idx]` の順で取得して送信側の使用完了を確定し、
      *  公開ポインターを無効化してから detach、close、cancel の破棄を行います。
+     *  potr_internal_tcp_conn_set_drain_all() で設定した世代では、detach と close を行わず、ソケットを
+     *  potr_internal_tcp_conn_drain() へ引き継ぎます。設定した可能性がある場合は、続けて
+     *  potr_internal_tcp_conn_drain() を呼び出してください。
      *
      *  @pre            経路 `path_idx` の接続管理スレッドだけが、当該世代の受信スレッドとヘルス チェック スレッドの
      *                  終了待ち完了後に呼び出します。
      */
     extern void potr_internal_tcp_conn_release(potr_context *ctx, int path_idx, uint64_t generation);
+
+    /**
+     *  @brief          公開中のすべての TCP 接続について、閉じる前に相手が閉じるまで読むかを設定します。
+     *  @param[in,out]  ctx     セッション コンテキスト。NULL は許可しません。
+     *  @param[in]      enabled 0 以外: 読む。0: 読まずに閉じる。
+     *
+     *  設定は、呼び出した時点で公開中の世代だけに働きます。設定した世代を potr_internal_tcp_conn_release() で解放すると、
+     *  ソケットを閉じずに、potr_internal_tcp_conn_drain() へ引き継ぎます。
+     *
+     *  @pre            tcp_lifecycle_mutex を保持せずに呼び出してください。閉じる要求より先に呼び出してください。
+     */
+    extern void potr_internal_tcp_conn_set_drain_all(potr_context *ctx, int enabled);
+
+    /**
+     *  @brief          potr_internal_tcp_conn_release() が引き継いだソケットを、相手が閉じるまで読んで捨ててから閉じます。
+     *  @param[in,out]  ctx      セッション コンテキスト。NULL は許可しません。
+     *  @param[in]      path_idx パス インデックス。
+     *
+     *  引き継いだソケットがない場合は、何もしません。次のいずれかの場合は、相手が閉じるのを待たずに閉じます。
+     *
+     *  - 呼び出しから tcp_close_timeout が経過した場合。0 秒の場合は、1 度も読まずに閉じます。
+     *  - 自局の閉じる処理の期限に達した場合。
+     *  - 経路を閉塞した場合、またはサービスを続けられない異常が起きた場合。
+     *
+     *  @pre            経路 `path_idx` の接続管理スレッドだけが、ロックを保持せずに呼び出します。
+     *                  待つ間に切断の通知と送信の結果を遅らせないように、接続の終わりの処理を済ませてから呼び出してください。
+     */
+    extern void potr_internal_tcp_conn_drain(potr_context *ctx, int path_idx);
 
     /**
      *  @brief          登録済み UDP ソケットへデータグラムを全量送信します。

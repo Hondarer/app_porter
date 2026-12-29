@@ -81,7 +81,7 @@ Table: global オブジェクトの設定項目一覧
 | `group_key_renew_interval` | 時間幅文字列 | 正値または `disabled` | `3600s` | 証明書方式の一対多の送信者がグループ鍵を替える周期。`disabled` で周期の処理を止めます ([グループ鍵を替える周期](#グループ鍵を替える周期)) |
 | `tcp_health_interval` | 時間幅文字列 | 正値または `disabled` | `10s` | TCP 通信種別の定周期 PING 送信間隔。`disabled` で無効化します |
 | `tcp_health_timeout` | 時間幅文字列 | 正値または `disabled`。有限値は RECEIVER 初回先読み用の 3 倍が時間幅の値域内 | `31s` | TCP 通信種別の PING 応答待機タイムアウト。RECEIVER の初回先読みは 3 倍を使用します |
-| `tcp_close_timeout` | 時間幅文字列 | 0 以上の有限値 | `5s` | TCP 通信種別の close 全体の最大待機時間。受付済み API の通信待機の回収、送信キューの排出、FIN の送信、FIN_ACK の待機で 1 つの絶対期限を共有します。期限を過ぎると、残りを破棄し、`potr_service_close()` は `POTR_ERR_TIMEOUT` を、待っているブロッキング送信は `POTR_ERR_CANCELED` を返します。`0s` は各待機を即座に打ち切ります |
+| `tcp_close_timeout` | 時間幅文字列 | 0 以上の有限値 | `5s` | TCP 通信種別の close 全体の最大待機時間。受付済み API の通信待機の回収、送信キューの排出、FIN の送信、FIN_ACK の待機で 1 つの絶対期限を共有します。期限を過ぎると、残りを破棄し、`potr_service_close()` は `POTR_ERR_TIMEOUT` を、待っているブロッキング送信は `POTR_ERR_CANCELED` を返します。`0s` は各待機を即座に打ち切ります。相手の FIN に FIN_ACK を返した後、[相手が閉じるのを待つ時間](fin-ordering.md#tcp-fin_ack-を返した側は相手が閉じるまで読んでから閉じる) の上限にも使います。この待機が期限を過ぎても、エラーにはなりません |
 | `reorder_timeout` | 時間幅文字列 | 0 以上の有限値または `inherit` | 種別ごと (RAW モードは `10ms`、ほかは `0s`) | 追い越されたパケットを待つ時間。値を指定した場合は、全種別でその値を使います。`inherit` は省略と同じです |
 | `flow_control_capacity` | uint32 | 0〜4,294,967,294 (0 は無効) | 0 | 受信側の通知キュー容量 (バイト)。`global` では `-1` 指定不可。0 以外では余裕が `max_message_size` 以上必要 |
 | `flow_control_suppress_percent` | uint32 | 0〜100 (0 は既定値) | 80 | 受信側が抑制を要求するしきい値 (%) |

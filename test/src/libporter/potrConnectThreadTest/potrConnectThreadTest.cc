@@ -2112,6 +2112,146 @@ TEST_F(potrConnectThreadConnectionTest, waiting_path_is_not_added_after_close_st
     EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.tcp_active_paths, CPLAT_MEMORY_ORDER_ACQUIRE));
 }
 
+/* 役割と、通信スレッドを開始した結果の組。 */
+struct drain_order_case
+{
+    const char *name;
+    potr_role role;
+    int start_result;
+};
+
+void PrintTo(const drain_order_case &, std::ostream *);
+void PrintTo(const drain_order_case &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", role: " << static_cast<int>(p.role) << ", start_result: " << p.start_result;
+}
+
+class potrConnectThreadDrainTest : public potrConnectThreadConnectionTest, public WithParamInterface<drain_order_case>
+{
+};
+
+// 接続が終わったときに、接続の終わりを確定した後に、ロックを保持せずに、相手が閉じるまで読む処理を 1 回呼び出すことの確認
+// (待っている送信の結果と切断の通知を、相手が閉じるまで遅らせないことの確認)
+// [サブ手順参照 名前=potrConnectThreadConnectionTest.SetUp 回数=PARAM]
+TEST_P(potrConnectThreadDrainTest, drains_after_connection_end_without_locks)
+{
+    // Arrange
+    const drain_order_case param = GetParam();
+    int accepts = 0;
+    int held_at_drain = -1;
+    int active_paths_at_drain = -1;
+    potr_packet first_pkt = {};
+    ctx.role = param.role;
+    first_pkt.service_id = 21;
+    first_pkt.session_id = 100U;
+    first_pkt.flags = POTR_FLAG_PING;
+
+    // [状態] - thread_connect_with_timeout() から、接続済みソケットを返すように既定動作を設定する。
+    ON_CALL(mock_porter, thread_connect_with_timeout(_, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<3>(reinterpret_cast<cplat_socket_watch *>(&tokens[5])),
+                             Return(static_cast<cplat_socket>(7))));
+
+    // [状態] - cplat_socket_watch_wait_readable_multi() から、1 回目は受信可能とし、2 回目は接続管理を終えるように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, _, _, _, _))
+        .WillByDefault(
+            [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
+                cplat_error *)
+            {
+                if (accepts == 0)
+                {
+                    ready[0] = 1U;
+                    return CPLAT_OK;
+                }
+                cplat_atomic_store_i32(&ctx.connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
+                return CPLAT_ERR_CANCELED;
+            });
+
+    // [状態] - cplat_socket_accept() から、回数を数え、ソケットに 7 を出力して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_accept(_, _, _, _))
+        .WillByDefault(
+            [&](cplat_socket, cplat_ipv4_endpoint *peer, cplat_socket *out, cplat_error *)
+            {
+                accepts++;
+                peer->address = 1;
+                peer->port = 1;
+                *out = static_cast<cplat_socket>(7);
+                return CPLAT_OK;
+            });
+
+    // [状態] - cplat_socket_watch_attach() から、トークンを出力して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_attach(static_cast<cplat_socket>(7), _, _))
+        .WillByDefault(DoAll(SetArgPointee<1>(reinterpret_cast<cplat_socket_watch *>(&tokens[5])), Return(CPLAT_OK)));
+
+    // [状態] - cplat_socket_set_nodelay() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_set_nodelay(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - thread_connect_peer_allowed() から 1 を返すように既定動作を設定する。
+    ON_CALL(mock_porter, thread_connect_peer_allowed(_, _, _)).WillByDefault(Return(1));
+
+    // [状態] - thread_connect_read_first_packet() から、ヘッダーだけのパケットを読み取った結果を返すように既定動作を設定する。
+    ON_CALL(mock_porter, thread_connect_read_first_packet(_, _, _, _, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<5>(POTR_PACKET_HEADER_SIZE), Return(POTR_OK)));
+
+    // [状態] - potr_internal_packet_parse() から、first_pkt を設定して POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
+        .WillByDefault(DoAll(SetArgPointee<0>(first_pkt), Return(POTR_OK)));
+
+    // [状態] - thread_connect_session_compare() から TCP_SESSION_NEW を返すように既定動作を設定する。
+    ON_CALL(mock_porter, thread_connect_session_compare(_, _)).WillByDefault(Return(TCP_SESSION_NEW));
+
+    // [状態] - potr_internal_start_connected_threads() から、接続管理を 1 回で終えるように設定して param.start_result を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_start_connected_threads(_, _, _, _))
+        .WillByDefault(
+            [&](potr_context *, int, uint64_t, const potr_internal_connected_threads_ops *)
+            {
+                cplat_atomic_store_i32(&ctx.connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
+                return param.start_result;
+            });
+
+    // Pre-Assert
+    {
+        InSequence sequence;
+
+        // [Pre-Assert確認_正常系 回数=PARAM] - 通信スレッドを開始できた場合だけ、potr_internal_tcp_conn_release() が 1 回呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_tcp_conn_release(&ctx, 0, _))
+            .Times((param.start_result == POTR_OK) ? 1 : 0);
+
+        // [Pre-Assert確認_正常系 回数=PARAM] - 次に、接続の終わりの potr_internal_send_queue_end_connection() が 1 回呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_send_queue_end_connection(&ctx.send_queue)).Times(1);
+
+        // [Pre-Assert確認_正常系 回数=PARAM] - 最後に、potr_internal_tcp_conn_drain() が、経路 0 を指定して 1 回呼び出されること。
+        // [Pre-Assert手順] - potr_internal_tcp_conn_drain() から、保持しているロックの数と、有効な経路の数を残して戻る。
+        EXPECT_CALL(mock_porter, potr_internal_tcp_conn_drain(&ctx, 0))
+            .WillOnce(
+                [&](potr_context *, int)
+                {
+                    held_at_drain = 0;
+                    for (const auto &entry_of_lock : held)
+                    {
+                        held_at_drain += entry_of_lock.second;
+                    }
+                    active_paths_at_drain = cplat_atomic_load_i32(&ctx.tcp_active_paths, CPLAT_MEMORY_ORDER_ACQUIRE);
+                });
+    }
+
+    // Act
+    runPath0(); // [サブ手順参照 名前=potrConnectThreadConnectionTest.runPath0 回数=PARAM]
+
+    // Assert
+    EXPECT_EQ(0, held_at_drain); // [確認_正常系 回数=PARAM] - 読む時点で、ロックを保持していないこと。
+
+    // [確認_正常系 回数=PARAM] - 読む時点で、有効な経路の数が 0 であること。
+    EXPECT_EQ(0, active_paths_at_drain);
+}
+
+INSTANTIATE_TEST_SUITE_P(, potrConnectThreadDrainTest,
+                         Values(drain_order_case{"sender_disconnected", POTR_ROLE_SENDER, POTR_OK},
+                                drain_order_case{"sender_start_failed", POTR_ROLE_SENDER, POTR_ERR_IO},
+                                drain_order_case{"receiver_disconnected", POTR_ROLE_RECEIVER, POTR_OK},
+                                drain_order_case{"receiver_start_failed", POTR_ROLE_RECEIVER, POTR_ERR_IO}),
+                         [](const TestParamInfo<drain_order_case> &param_info)
+                         { return std::string(param_info.param.name); });
+
 /* 受け付けた接続の最初のパケットと、ほかの経路の状態ごとの、受け入れるかどうかと送信側の記録。 */
 struct accepted_connection_case
 {

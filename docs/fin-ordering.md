@@ -82,7 +82,8 @@ FIN は、接続しているすべての経路へ送ります。1 本以上の�
 
 ### TCP: close の戻り値の決定
 
-`potr_service_close()` は、手順 5 が終わった後に、次の順で戻り値を 1 か所で決めます。相手が先に FIN を送った場合も同じです。
+`potr_service_close()` は、手順 5 が終わった後に、次の順で戻り値を 1 か所で決めます。相手が先に FIN を送った場合も同じです。  
+どちらの端が先に閉じたかは、自局の FIN を書く前に相手の FIN を処理したかで決まり、両端が `potr_service_close()` をほぼ同時に呼び出した場合も同じです。
 
 1. FIN_ACK を受けないまま、いずれかのスレッドが期限で待機または書き込みを打ち切った場合は `POTR_ERR_TIMEOUT`
 2. 届いたことを確かめられないデータがある場合は `POTR_ERR_DISCONNECTED`
@@ -141,11 +142,37 @@ receiver:
   → ほかの経路の接続も終える
   → POTR_EVENT_DISCONNECTED
   → current session をリセット
+  → 相手が閉じるまで読み、ソケットを閉じる
 ```
 
 このため sender 側の `potr_service_close()` は、receiver 側がすべてのメッセージを待ち行列に入れた後に close 成功へ進みます。receiver 側の callback の完了は待ちません。
 
 受信側サービス自体は auto-close しません。TCP セッションだけを閉じ、listen / accept は継続します。
+
+### TCP: FIN_ACK を返した側は、相手が閉じるまで読んでから閉じる
+
+TCP のソケットを、未読のデータを残して閉じるか、閉じた後にデータが届くと、接続がリセットされます。相手が送り続けている間に FIN_ACK を返してすぐに閉じると、相手が FIN_ACK を失い、すべてのデータが届いていても、届いたことを確かめられないことがあります。  
+そのため、FIN_ACK を返した側は、すべての経路のソケットを、相手が閉じるまで読んで捨ててから閉じます。
+
+Table: FIN と FIN_ACK を処理した側と、ソケットの閉じ方
+
+| 処理した内容 | ソケットの閉じ方 |
+|---|---|
+| 相手の FIN を処理して FIN_ACK を返した | 相手が閉じるまで読んでから閉じる |
+| 待っていた FIN_ACK を受けた | 相手が閉じるのを待たずに閉じる |
+| 相手の FIN に FIN_ACK を返し、待っていた FIN_ACK も受けた (両端が同時に閉じた) | 後に処理したほうの行に従う |
+| 完了目標のない FIN (閉塞) を処理した | 相手が閉じるのを待たずに閉じる。閉塞する側は、FIN_ACK を待たずに自分から閉じるため |
+
+両端が同時に閉じた場合も、互いに相手が閉じるのを待つことはありません。FIN_ACK を先に受けた側が、後から相手の FIN を処理して読み始めても、その相手はすでに FIN_ACK を返しているため、待っていた FIN_ACK を受けた時点ですぐに閉じます。
+
+次のいずれかの場合は、相手が閉じていなくても、読むのをやめて閉じます。
+
+- 読み始めてから `tcp_close_timeout` が経過した。`0s` の場合は、読まずに閉じる
+- 自局の `potr_service_close()` の期限に達した。`potr_service_close()` を呼び出しただけでは、読むのをやめない
+- 経路を閉塞した
+- サービスを続けられない異常 (`fatal_error`) が起きた
+
+ソケットを読むのは、接続の終わりを確定した後です。切断の通知と、待ち合わせありの送信の結果は、相手が閉じるのを待たずに返ります。その経路での次の接続は、読み終えてから始めます。
 
 ### TCP: 捨てたデータがある場合は FIN_ACK を返さない
 
@@ -174,7 +201,7 @@ Table: FIN を処理した時点の状態と、すべての経路の接続の扱
 
 | 自局の状態 | すべての経路の接続 | 残ったフレームの扱い |
 |---|---|---|
-| `potr_service_close()` が FIN_ACK を待っていない | すぐに閉じる | 処理しない |
+| `potr_service_close()` が FIN_ACK を待っていない | すぐに終える。FIN_ACK を返した場合は、[相手が閉じるまで読んでから閉じる](#tcp-fin_ack-を返した側は相手が閉じるまで読んでから閉じる) | 処理せずに捨てる |
 | `potr_service_close()` が FIN_ACK を待っている (両端が同時に閉じた) | `potr_service_close()` が待機を終えるまで残す | FIN_ACK だけを処理し、残りを破棄する。通信記録の結果は `SESSION` |
 
 - 両端が同時に閉じた場合は、FIN を処理した経路も読み続けます。先に閉じると、経路が 1 本の場合に相手の FIN_ACK を読めず、すべてのデータが届いていても、届いたことを確かめられないためです。
@@ -246,6 +273,7 @@ Table: FIN 順序制御のエッジ ケースと解消パス
 | TCP close wait 中に FIN_ACK 未着 | `tcp_close_timeout` 超過で強制 close、`potr_service_close()` は `POTR_ERR_TIMEOUT` |
 | TCP で、確認を受ける前にすべての経路が切れた (つなぎ直した場合を含む) | `potr_service_close()` は、残りのデータの送信と確認を行ってから `POTR_ERR_DISCONNECTED` |
 | TCP で、相手の FIN を先に処理し、確認を受けていないデータがある | FIN を送らずに `POTR_ERR_DISCONNECTED` |
+| TCP で、FIN_ACK を返した後も、相手が接続を閉じない | `tcp_close_timeout` まで読んで捨ててから、ソケットを閉じる |
 | TCP で、受信側が受け取った DATA を捨てた後に FIN を処理した | FIN_ACK を返さずに、すべての経路の接続を閉じる。送信側は `POTR_ERR_DISCONNECTED` |
 | TCP で送信を続けられない異常が起き、送信できなかったデータがある | 残ったデータを送らずに破棄し、`potr_service_close()` は `POTR_ERR_DISCONNECTED` |
 | 閉塞による FIN が、最後の DATA より先に届いた | 完了目標がないため、DATA を待たずに切断する。後から届いた DATA は、終了したセッションのものとして扱う |
@@ -274,10 +302,11 @@ Table: FIN 順序制御の実装ファイルと役割
 | `prod/libsrc/porter/api/potr_service_close.c` | TCP close の `FIN` 送信、`FIN_ACK` 待機、タイムアウト処理、戻り値の決定 |
 | `prod/libsrc/porter/thread/potr_block_apply.c` | 閉塞による FIN の送信、未送信のデータの破棄 |
 | `prod/libsrc/porter/thread/potr_send_thread.c` | TCP のデータの送信の完了と、確認を待つデータの記録 |
-| `prod/libsrc/porter/thread/potr_connect_thread.c` | 接続の終わりの確定と、確かめられなくなったデータの記録 |
+| `prod/libsrc/porter/thread/potr_connect_thread.c` | 接続の終わりの確定と、確かめられなくなったデータの記録、その後の `potr_internal_tcp_conn_drain()` の呼び出し |
+| `prod/libsrc/porter/infra/potr_socket_io.c` | 相手が閉じるまで読む接続の設定 (`potr_internal_tcp_conn_set_drain_all()`) と、読んで捨ててから閉じる処理 (`potr_internal_tcp_conn_drain()`) |
 | `prod/libsrc/porter/thread/thread_recv_slot.c` | 受け取った DATA を捨てたことの記録 |
 | `prod/libsrc/porter/thread/thread_recv_fin.c` | UDP/TCP 共通の pending FIN 判定、切断発火、TCP の `FIN_ACK` 送受信と、FIN を処理した時点の全経路の接続の終了 |
 | `prod/libsrc/porter/thread/potr_recv_thread.c` | 受信ループからの FIN 判定と発火の呼び出し、FIN を処理した接続に残ったフレームの破棄、必要なロックの保持 |
 | `prod/libsrc/porter/protocol/packet.c` | `potr_internal_packet_build_fin()` / `potr_internal_packet_build_fin_ack()` |
 | `prod/libsrc/porter/protocol/config_decode.c` | 設定ファイルの `tcp_close_timeout` の読み込み (項目の定義は `config_schema.c`) |
-| `prod/include_internal/porter/potr_context.h` | close wait 状態、届いたことを確かめるための記録、`pending_fin` / `fin_target_seq`、FIN を処理した接続の世代 (`tcp_finished_generation[]`) などの保持 |
+| `prod/include_internal/porter/potr_context.h` | close wait 状態、届いたことを確かめるための記録、`pending_fin` / `fin_target_seq`、FIN を処理した接続の世代 (`tcp_finished_generation[]`)、相手が閉じるまで読む接続の世代 (`tcp_drain_generation[]`) などの保持 |

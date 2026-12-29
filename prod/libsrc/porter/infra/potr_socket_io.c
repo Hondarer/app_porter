@@ -32,10 +32,18 @@
 #include <porter/potr_block.h>
 #include <porter/protocol/packet.h>
 
+/** 相手が閉じるのを待つ間に読んで捨てるデータを、1 回に受け取る大きさ [byte]。 */
+#define TCP_DRAIN_READ_SIZE 4096U
+
 static_assert(POTR_UDP_SEND_TIMEOUT_MS > 0U, "porter: UDP send timeout must be positive");
 static_assert(POTR_TCP_SEND_WAIT_SLICE_MS > 0U, "porter: TCP send wait slice must be positive");
 
 static int tcp_close_deadline_remaining(const cplat_monotonic_time *deadline, cplat_timespan *remaining_out);
+static void discard_until_peer_closes(potr_context *ctx, int path_idx, cplat_socket fd, cplat_socket_watch *watch,
+                                      const cplat_monotonic_time *limit);
+static int drain_wait_time(potr_context *ctx, int path_idx, const cplat_monotonic_time *limit,
+                           cplat_timespan *wait_out);
+static cplat_timespan shorter_timespan(cplat_timespan first, cplat_timespan second);
 static int udp_sendto(potr_context *ctx, int path_idx, const void *buf, size_t size,
                       const cplat_ipv4_endpoint *endpoint, int is_block_fin, cplat_error *detail_out);
 static int has_blocked_destination(potr_context *ctx, int path_idx, const cplat_socket_datagram *datagrams,
@@ -213,6 +221,7 @@ void potr_internal_tcp_conn_release(potr_context *ctx, int path_idx, uint64_t ge
     cplat_socket fd = CPLAT_INVALID_SOCKET;
     cplat_socket_watch *watch = NULL;
     cplat_socket_wait_cancel *cancel = NULL;
+    int is_draining = 0;
 
     if (ctx == NULL || path_idx < 0 || path_idx >= (int)POTR_MAX_PATH || generation == 0U)
     {
@@ -238,6 +247,7 @@ void potr_internal_tcp_conn_release(potr_context *ctx, int path_idx, uint64_t ge
         fd = ctx->tcp_conn_fd[path_idx];
         watch = ctx->tcp_conn_watch[path_idx];
         cancel = ctx->tcp_conn_cancel[path_idx];
+        is_draining = (watch != NULL && ctx->tcp_drain_generation[path_idx] == generation);
 
         ctx->tcp_conn_fd[path_idx] = CPLAT_INVALID_SOCKET;
         ctx->tcp_conn_watch[path_idx] = NULL;
@@ -248,6 +258,15 @@ void potr_internal_tcp_conn_release(potr_context *ctx, int path_idx, uint64_t ge
     }
 
     cplat_local_lock_unlock(ctx->tcp_lifecycle_mutex[path_idx]);
+
+    if (is_draining)
+    {
+        /* 公開をやめた後は、ほかのスレッドが使わないため、接続管理スレッドがロックなしで読んで閉じる。 */
+        ctx->tcp_drain_fd[path_idx] = fd;
+        ctx->tcp_drain_watch[path_idx] = watch;
+        fd = CPLAT_INVALID_SOCKET;
+        watch = NULL;
+    }
 
     if (watch != NULL)
     {
@@ -265,6 +284,57 @@ void potr_internal_tcp_conn_release(potr_context *ctx, int path_idx, uint64_t ge
     }
 
     cplat_local_lock_unlock(ctx->tcp_send_mutex[path_idx]);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_tcp_conn_set_drain_all(potr_context *ctx, int enabled)
+{
+    int i;
+
+    for (i = 0; i < ctx->n_path; i++)
+    {
+        cplat_local_lock_lock(ctx->tcp_lifecycle_mutex[i], cplat_timespan_infinity());
+        ctx->tcp_drain_generation[i] = (enabled != 0) ? ctx->tcp_conn_generation[i] : 0U;
+        cplat_local_lock_unlock(ctx->tcp_lifecycle_mutex[i]);
+    }
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void potr_internal_tcp_conn_drain(potr_context *ctx, int path_idx)
+{
+    const cplat_socket fd = ctx->tcp_drain_fd[path_idx];
+    cplat_socket_watch *watch = ctx->tcp_drain_watch[path_idx];
+    cplat_timespan timeout = cplat_timespan_zero();
+    cplat_monotonic_time now;
+    cplat_monotonic_time limit;
+
+    if (watch == NULL)
+    {
+        return;
+    }
+
+    if (ctx->global.tcp_close_timeout.control == POTR_TIME_CONTROL_VALUE)
+    {
+        timeout = ctx->global.tcp_close_timeout.value;
+    }
+
+    if (cplat_monotonic_time_now(&now) == CPLAT_OK &&
+        cplat_monotonic_time_add_timespan(&now, &timeout, &limit) == CPLAT_OK)
+    {
+        /*
+         * 未読のデータを残して閉じるか、閉じた後にデータが届くと、接続がリセットされる。
+         * 接続がリセットされると、相手が FIN_ACK を失うことがある。相手が閉じた後なら、データは届かない。
+         * see: https://www.rfc-editor.org/rfc/rfc9293#section-3.6.1
+         */
+        discard_until_peer_closes(ctx, path_idx, fd, watch, &limit);
+    }
+
+    ctx->tcp_drain_fd[path_idx] = CPLAT_INVALID_SOCKET;
+    ctx->tcp_drain_watch[path_idx] = NULL;
+    cplat_socket_watch_detach(watch);
+    cplat_socket_close(fd);
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -871,6 +941,105 @@ static int tcp_close_deadline_remaining(const cplat_monotonic_time *deadline, cp
     }
 
     return POTR_OK;
+}
+
+/* 相手が閉じるか、drain_wait_time() が打ち切りを返すまで、届いたデータを読んで捨てる。 */
+static void discard_until_peer_closes(potr_context *ctx, int path_idx, cplat_socket fd, cplat_socket_watch *watch,
+                                      const cplat_monotonic_time *limit)
+{
+    uint8_t buf[TCP_DRAIN_READ_SIZE];
+    cplat_timespan wait;
+
+    while (drain_wait_time(ctx, path_idx, limit, &wait) == POTR_OK)
+    {
+        unsigned char ready = 0U;
+        size_t received = 0U;
+
+        /* 接続の解除オブジェクトは、閉じる要求で通知済みのため、待機に使わない。 */
+        int result = cplat_socket_watch_wait_readable_multi(&watch, 1U, NULL, wait, &ready, NULL);
+
+        if (result == CPLAT_ERR_TIMEOUT)
+        {
+            continue;
+        }
+
+        if (result != CPLAT_OK)
+        {
+            return;
+        }
+
+        result = cplat_socket_recv(fd, buf, sizeof(buf), &received, NULL);
+
+        if (result == CPLAT_ERR_WOULD_BLOCK)
+        {
+            continue;
+        }
+
+        if (result != CPLAT_OK || received == 0U)
+        {
+            return;
+        }
+    }
+}
+
+/*
+ * 相手が閉じるのを待ち続けてよい場合は、次に待つ時間を *wait_out に格納して POTR_OK を返す。打ち切る場合は、その理由を返す。
+ * 閉塞、異常、自局の閉じる処理の開始は、この待機を起こさないため、POTR_TCP_SEND_WAIT_SLICE_MS ごとに確かめる。
+ * 自局の閉じる処理の期限による打ち切りでは、失われるデータがないため、tcp_close_timed_out を設定しない。
+ */
+static int drain_wait_time(potr_context *ctx, int path_idx, const cplat_monotonic_time *limit, cplat_timespan *wait_out)
+{
+    const cplat_timespan slice = {(int64_t)(POTR_TCP_SEND_WAIT_SLICE_MS / 1000U),
+                                  (int64_t)(POTR_TCP_SEND_WAIT_SLICE_MS % 1000U) * INT64_C(1000000)};
+    const int fatal_error = cplat_atomic_load_i32(&ctx->fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE);
+    cplat_timespan remaining;
+    int result;
+
+    *wait_out = slice;
+
+    if (fatal_error != POTR_OK)
+    {
+        return fatal_error;
+    }
+
+    if ((potr_internal_block_service_paths(ctx) & (1U << path_idx)) != 0U)
+    {
+        return POTR_ERR_BLOCKED;
+    }
+
+    result = tcp_close_deadline_remaining(limit, &remaining);
+    if (result != POTR_OK)
+    {
+        return result;
+    }
+
+    *wait_out = shorter_timespan(*wait_out, remaining);
+
+    if (cplat_atomic_load_i32(&ctx->tcp_close_deadline_active, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
+    {
+        result = tcp_close_deadline_remaining(&ctx->tcp_close_deadline_at, &remaining);
+        if (result != POTR_OK)
+        {
+            return result;
+        }
+
+        *wait_out = shorter_timespan(*wait_out, remaining);
+    }
+
+    return POTR_OK;
+}
+
+/* 短い方の時間幅を返す。比較できない場合は first を返す。 */
+static cplat_timespan shorter_timespan(cplat_timespan first, cplat_timespan second)
+{
+    int order = 0;
+
+    if (cplat_timespan_compare(&second, &first, &order) == CPLAT_OK && order < 0)
+    {
+        return second;
+    }
+
+    return first;
 }
 
 /*

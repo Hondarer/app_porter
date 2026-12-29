@@ -211,6 +211,8 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_conn_request_close_all")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_connect_prep_stop")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_conn_release")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_conn_set_drain_all")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_conn_drain")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_udp_sendto")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_udp_sendto_multi")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_send_all_locked")
@@ -470,6 +472,8 @@ class Mock_porter
     MOCK_METHOD(void, potr_internal_tcp_conn_request_close_all, (potr_context * ctx));
     MOCK_METHOD(void, potr_internal_tcp_connect_prep_stop, (potr_context * ctx));
     MOCK_METHOD(void, potr_internal_tcp_conn_release, (potr_context * ctx, int path_idx, uint64_t generation));
+    MOCK_METHOD(void, potr_internal_tcp_conn_set_drain_all, (potr_context * ctx, int enabled));
+    MOCK_METHOD(void, potr_internal_tcp_conn_drain, (potr_context * ctx, int path_idx));
     MOCK_METHOD(int, potr_internal_udp_sendto,
                 (potr_context * ctx, int path_idx, const void *buf, size_t size, const cplat_ipv4_endpoint *endpoint,
                  cplat_error *detail_out));

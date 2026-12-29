@@ -51,6 +51,12 @@ thread_recv_fin_result thread_recv_fin_on_packet(thread_recv_slot *slot, const p
 
     *fin_target_seq_out = pkt->ack_num;
 
+    if (is_tcp_type(slot->ctx->service.type))
+    {
+        /* TCP の閉じる処理の FIN には、必ず目標通番がある。目標通番のない FIN は閉塞の通知であり、相手は FIN_ACK を待たない。 */
+        slot->ctx->tcp_peer_waits_fin_ack = fin_packet_has_target(pkt);
+    }
+
     if (fin_packet_has_target(pkt) && !recv_window_reached_fin_target(slot->recv_window->next_seq, pkt->ack_num))
     {
         *slot->pending_fin = 1;
@@ -132,6 +138,15 @@ void thread_recv_fin_fire(thread_recv_slot *slot, uint32_t fin_target_seq)
         }
         else if (send_tcp_fin_ack(ctx, fin_target_seq) == POTR_OK)
         {
+            /*
+             * 相手は、FIN_ACK を受けると接続を閉じる。自局が先に閉じると、相手が FIN_ACK を失うことがあるため、
+             * 相手が閉じるまで読んでから閉じる。FIN_ACK を待たない相手は、すぐに閉じるとは限らないため、対象にしない。
+             */
+            if (ctx->tcp_peer_waits_fin_ack != 0)
+            {
+                potr_internal_tcp_conn_set_drain_all(ctx, 1);
+            }
+
             POTR_TRACE(CPLAT_TRACE_LEVEL_INFO, "tcp_recv[service_id=%" PRId64 "]: FIN_ACK sent ack=%u",
                        ctx->service.service_id, (unsigned)fin_target_seq);
         }
@@ -141,6 +156,7 @@ void thread_recv_fin_fire(thread_recv_slot *slot, uint32_t fin_target_seq)
                        ctx->service.service_id, (unsigned)fin_target_seq);
         }
 
+        ctx->tcp_peer_waits_fin_ack = 0;
         finish_tcp_connections(ctx);
     }
 
@@ -194,6 +210,16 @@ void thread_recv_fin_on_ack(potr_context *ctx, uint32_t ack_num)
     {
         return;
     }
+
+    /*
+     * 期待する FIN_ACK を受けた側は、相手が閉じるのを待たずに閉じる。両端がともに FIN_ACK を返した場合に、
+     * 互いに相手が閉じるのを待たないためである。
+     * この後に相手の FIN を処理すると、thread_recv_fin_fire() がもう一度設定し、自局は相手が閉じるまで読む。
+     * この場合も、互いに待つことはない。相手は、自局の FIN を処理して FIN_ACK を返しているため、自局が返す FIN_ACK を
+     * 受けた時点で設定を消し、すぐに閉じる。相手が FIN_ACK の待機を期限で終えていた場合は、相手の閉じる処理の期限が
+     * 過ぎているため、読まずに閉じる。
+     */
+    potr_internal_tcp_conn_set_drain_all(ctx, 0);
 
     /*
      * 閉じる処理へ知らせる前に、届いたことを確かめたと記録する。相手は FIN_ACK の後に接続を閉じるため、後で記録すると、

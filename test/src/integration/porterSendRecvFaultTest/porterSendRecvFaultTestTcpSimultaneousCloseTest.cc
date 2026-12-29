@@ -227,7 +227,7 @@ class porterSendRecvFaultTestTcpSimultaneousCloseTest : public TestWithParam<sim
     }
 };
 
-// 両端が送ったデータがすべて届いた後に、両端を同時に閉じると、両端の閉じる関数が成功を返すことの確認
+// 両端が送ったデータがすべて届いた後に、両端を同時に閉じると、両端の閉じる関数が、互いに相手が閉じるのを待たずに成功を返すことの確認
 // [サブ手順参照 名前=porterSendRecvFaultTestTcpSimultaneousCloseTest.SetUp 回数=PARAM]
 TEST_P(porterSendRecvFaultTestTcpSimultaneousCloseTest, both_ends_confirm_delivery)
 {
@@ -257,7 +257,10 @@ TEST_P(porterSendRecvFaultTestTcpSimultaneousCloseTest, both_ends_confirm_delive
     // Act
     // [手順] - 両端を、別のスレッドから同時に閉じる。
     std::future<int> receiver_close = std::async(std::launch::async, [this] { return handles.close(kReceiver); });
-    const int sender_ret = handles.close(kSender);
+    std::future<int> sender_close = std::async(std::launch::async, [this] { return handles.close(kSender); });
+    const std::future_status sender_status = sender_close.wait_for(limit);
+    const std::future_status receiver_status = receiver_close.wait_for(limit);
+    const int sender_ret = sender_close.get();
     const int receiver_ret = receiver_close.get();
 
     // Assert
@@ -274,6 +277,13 @@ TEST_P(porterSendRecvFaultTestTcpSimultaneousCloseTest, both_ends_confirm_delive
 
     // [確認_正常系 回数=PARAM] - 待ち受ける局が、FIN を処理した経路で FIN_ACK も読んだこと。
     EXPECT_EQ(1, s_states[kReceiver].is_acked);
+
+    // [確認_正常系 回数=PARAM] - 接続する局が、tcp_close_timeout の 60 秒より前に閉じ終えること。(互いに相手が閉じるのを待たないことの確認)
+    EXPECT_EQ(std::future_status::ready, sender_status);
+
+    // [確認_正常系 回数=PARAM] - 待ち受ける局が、tcp_close_timeout の 60 秒より前に閉じ終えること。(互いに相手が閉じるのを待たないことの確認)
+    EXPECT_EQ(std::future_status::ready, receiver_status);
+
     EXPECT_EQ(POTR_OK, sender_ret);   // [確認_正常系 回数=PARAM] - 接続する局の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, receiver_ret); // [確認_正常系 回数=PARAM] - 待ち受ける局の戻り値が POTR_OK であること。
 }

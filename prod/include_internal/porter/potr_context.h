@@ -1142,7 +1142,7 @@ struct potr_context
     int tcp_has_undelivered; /**< 送信が成功を返したデータに、届いたことを確かめられなくなったものがあるか (1: ある)。サービスを閉じるまで 0 に戻しません。send_window_mutex で保護します。 */
     int tcp_recv_data_dropped; /**< いまの TCP の接続で、受け取った DATA を通知キューへ入れずに捨てたか (1: 捨てた)。1 の間は FIN_ACK を返しません。tcp_recv_mutex で保護します。 */
     int tcp_recv_start_checked; /**< いまの TCP の接続で、最初の PING か DATA の番号が 0 であることを確かめたか (1: 確かめた)。tcp_recv_mutex で保護します。 */
-    int _pad_tcp_recv_start;    /**< パディング (reorder_wait を 8 [byte] 境界に揃える)。 */
+    int tcp_peer_waits_fin_ack; /**< 処理する相手の FIN が、FIN_ACK を待ってから閉じる相手の FIN か (1: 待つ)。tcp_recv_mutex で保護します。 */
 
     cplat_timespan reorder_wait; /**< 欠番を待つ時間。reorder_timeout を通信種別に合わせて解決した値。0 は待たない。 */
     potr_internal_recv_gap recv_gap; /**< 受信者: 受信ウィンドウの欠番の待機と通知の状態。 */
@@ -1211,6 +1211,12 @@ struct potr_context
     uint64_t tcp_finished_generation
         [POTR_MAX_PATH]; /**< 相手の FIN を処理した時点の接続世代 (0: なし)。この世代の接続では FIN_ACK だけを処理する。
                             tcp_recv_mutex で保護する。 */
+    uint64_t tcp_drain_generation
+        [POTR_MAX_PATH]; /**< 閉じる前に、相手が閉じるまで読む接続世代 (0: なし)。tcp_lifecycle_mutex で保護する。 */
+    cplat_socket tcp_drain_fd
+        [POTR_MAX_PATH]; /**< 公開をやめた後に、相手が閉じるまで読むソケット。tcp_drain_watch が NULL の間は無効。接続管理スレッドのみ使用。 */
+    cplat_socket_watch *tcp_drain_watch
+        [POTR_MAX_PATH]; /**< tcp_drain_fd の登録 (NULL: 読むソケットがない)。接続管理スレッドのみ使用。 */
     int tcp_conn_closing
         [POTR_MAX_PATH]; /**< 公開中の TCP 接続世代が閉じる途中か (1: 閉じる途中)。tcp_lifecycle_mutex で保護。 */
     cplat_monotonic_time

@@ -363,6 +363,7 @@ static void reset_connection_state(potr_context *ctx)
     ctx->pending_fin = 0;
     ctx->tcp_recv_data_dropped = 0;
     ctx->tcp_recv_start_checked = 0;
+    ctx->tcp_peer_waits_fin_ack = 0;
     cplat_atomic_store_i32(&ctx->tcp_peer_fin_received, 0, CPLAT_MEMORY_ORDER_RELEASE);
 
     cplat_local_lock_lock(ctx->send_window_mutex, cplat_timespan_infinity());
@@ -589,6 +590,8 @@ static int start_connected_threads(potr_context *ctx, int path_idx, uint64_t gen
  * 接続断後に依存スレッドを停止し、対象世代を解放する (path ごと)。
  * 呼び出し前提: join_recv_thread(path_idx) 完了済み (recv スレッドは終了している)。
  * 注意: 送信スレッドは共有のため、potr_internal_connect_thread_stop で全 path join 後に停止する。
+ * 相手が閉じるまで読む接続では、ソケットがまだ開いている。呼び出し元は、leave_tcp_connection() の後に
+ * potr_internal_tcp_conn_drain() を呼び出す。切断の通知と、待っている送信の結果を遅らせないためである。
  */
 static void stop_connected_threads(potr_context *ctx, int path_idx, uint64_t generation)
 {
@@ -777,6 +780,7 @@ static void sender_connect_loop(potr_context *ctx, int path_idx)
         {
             /* start_connected_threads() の巻き戻しで既に世代を解放済み。有効な経路の数だけを戻す。 */
             leave_tcp_connection(ctx);
+            potr_internal_tcp_conn_drain(ctx, path_idx);
 
             if (cplat_atomic_load_i32(&ctx->connect_thread_running[path_idx], CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
             {
@@ -807,6 +811,7 @@ static void sender_connect_loop(potr_context *ctx, int path_idx)
         cplat_local_lock_unlock(ctx->tcp_state_mutex);
 
         leave_tcp_connection(ctx);
+        potr_internal_tcp_conn_drain(ctx, path_idx);
 
         if (cplat_atomic_load_i32(&ctx->connect_thread_running[path_idx], CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
         {
@@ -1309,6 +1314,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
 
             ctx->tcp_first_pkt_len[path_idx] = 0; /* 先読みバッファーを無効化 */
             cplat_local_lock_unlock(ctx->session_establish_mutex);
+            potr_internal_tcp_conn_drain(ctx, path_idx);
             continue;
         }
 
@@ -1331,6 +1337,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
         ctx->tcp_first_pkt_len[path_idx] = 0;
 
         leave_tcp_connection(ctx);
+        potr_internal_tcp_conn_drain(ctx, path_idx);
 
         /* ループ継続: 次の accept へ進む。 */
     }
