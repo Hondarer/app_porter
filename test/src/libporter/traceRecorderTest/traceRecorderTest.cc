@@ -132,7 +132,7 @@ class TraceRecorderTest : public Test
         body.assign(65535U, 0xB0U);
 
         ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
-            .WillByDefault(Invoke(
+            .WillByDefault(
                 [this](cplat_monotonic_time *out) -> int
                 {
                     int64_t ns;
@@ -150,9 +150,9 @@ class TraceRecorderTest : public Test
                     out->tv_nsec = ns % kNanosecondsPerSecond;
                     now_calls++;
                     return CPLAT_OK;
-                }));
+                });
         ON_CALL(mock_cplat, cplat_path_get_disk_space(_, _, _))
-            .WillByDefault(Invoke(
+            .WillByDefault(
                 [this](const char *path, cplat_disk_space *space, cplat_error *detail) -> int
                 {
                     int ret = CPLAT_OK;
@@ -175,9 +175,9 @@ class TraceRecorderTest : public Test
                     }
                     space_calls++;
                     return ret;
-                }));
+                });
         ON_CALL(mock_cplat, cplat_file_open(_, _, _, _))
-            .WillByDefault(Invoke(
+            .WillByDefault(
                 [this](cplat_file *file, const char *path, int flags, cplat_error *detail) -> int
                 {
                     if (flags == CPLAT_FILE_OPEN_READ)
@@ -200,9 +200,9 @@ class TraceRecorderTest : public Test
                         }
                     }
                     return delegate_real_cplat_file_open(file, path, flags, detail);
-                }));
+                });
         ON_CALL(mock_cplat, cplat_file_write(_, _, _, _))
-            .WillByDefault(Invoke(
+            .WillByDefault(
                 [this](cplat_file *file, const void *data, size_t size, cplat_error *detail) -> int
                 {
                     /* 先頭のブロック (60 バイト) と集計 (96 バイト) 以外を、パケットの記録の書き込みとして扱う。 */
@@ -232,17 +232,17 @@ class TraceRecorderTest : public Test
                         }
                     }
                     return delegate_real_cplat_file_write(file, data, size, detail);
-                }));
+                });
         ON_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
-            .WillByDefault(Invoke(
+            .WillByDefault(
                 [this](cplat_tracer *, cplat_trace_level level, const cplat_utc_time *, const char *format) -> int
                 {
                     std::lock_guard<std::mutex> guard{state_mutex};
                     logs.push_back({format != nullptr ? format : "", static_cast<int64_t>(level)});
                     return CPLAT_OK;
-                }));
+                });
         ON_CALL(mock_cplat, cplat_thread_create_holding_module(_, _, _))
-            .WillByDefault(Invoke(
+            .WillByDefault(
                 [this](cplat_thread **thread, cplat_thread_fn func, void *arg) -> int
                 {
                     holding_creates++;
@@ -251,29 +251,29 @@ class TraceRecorderTest : public Test
                         return CPLAT_ERR_UNKNOWN;
                     }
                     return delegate_real_cplat_thread_create_holding_module(thread, func, arg);
-                }));
+                });
         ON_CALL(mock_cplat, cplat_thread_join(_, _))
-            .WillByDefault(Invoke(
+            .WillByDefault(
                 [this](cplat_thread *thread, cplat_timespan timeout) -> int
                 {
                     int ret = delegate_real_cplat_thread_join(thread, timeout);
                     joins_done++;
                     return ret;
-                }));
+                });
         ON_CALL(mock_cplat, cplat_thread_detach(_))
-            .WillByDefault(Invoke(
+            .WillByDefault(
                 [this](cplat_thread *thread)
                 {
                     detaches++;
                     delegate_real_cplat_thread_detach(thread);
-                }));
+                });
         ON_CALL(mock_cplat, cplat_condvar_dispose(_))
-            .WillByDefault(Invoke(
+            .WillByDefault(
                 [this](cplat_condvar *cv)
                 {
                     delegate_real_cplat_condvar_dispose(cv);
                     condvar_disposes++;
-                }));
+                });
     }
 
     void TearDown() override

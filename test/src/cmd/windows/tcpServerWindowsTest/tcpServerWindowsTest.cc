@@ -82,25 +82,25 @@ TEST(tcpServerWindowsTest, worker_closes_connection_when_send_fails)
     // [Pre-Assert確認_異常系] - recv() が BUFFER_SIZE、0 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - recv() から、ソケットを記録し、"hello" を出力バッファーに設定して 5 を返す。
     EXPECT_CALL(mock_winsock, recv(_, _, _, _, _, (int)BUFFER_SIZE, 0))
-        .WillOnce(Invoke(
+        .WillOnce(
             [&](const char *, const int, const char *, SOCKET s, char *buf, int, int) -> int
             {
                 received_socket = s;
                 memcpy(buf, "hello", 5);
                 return 5;
-            }));
+            });
     // [Pre-Assert確認_異常系] - send() が 5、0 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - send() から SOCKET_ERROR を返す。
     EXPECT_CALL(mock_winsock, send(_, _, _, _, _, 5, 0)).WillOnce(Return(SOCKET_ERROR));
     // [Pre-Assert確認_異常系] - closesocket() が 1 回呼び出されること。
     // [Pre-Assert手順] - closesocket() から、ソケットを記録して実関数の結果を返す。
     EXPECT_CALL(mock_winsock, closesocket(_, _, _, _))
-        .WillOnce(Invoke(
+        .WillOnce(
             [&](const char *file, const int line, const char *func, SOCKET s) -> int
             {
                 closed_socket = s;
                 return delegate_real_closesocket(file, line, func, s);
-            }));
+            });
 
     // Act
     testing::internal::CaptureStderr();
@@ -169,24 +169,24 @@ TEST(tcpServerWindowsTest, worker_returns_when_select_fails)
     // [Pre-Assert確認_異常系] - select() が 0、nullptr 以外、nullptr、nullptr、nullptr 以外を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - select() から、監視対象のソケットを記録して SOCKET_ERROR を返す。
     EXPECT_CALL(mock_winsock, select(_, _, _, 0, NotNull(), nullptr, nullptr, NotNull()))
-        .WillOnce(Invoke(
+        .WillOnce(
             [&](const char *, const int, const char *, int, fd_set *read_fds, fd_set *, fd_set *,
                 const struct timeval *) -> int
             {
                 selected_socket = read_fds->fd_array[0];
                 return SOCKET_ERROR;
-            }));
+            });
     EXPECT_CALL(mock_winsock, recv(_, _, _, _, _, _, _))
         .Times(0); // [Pre-Assert確認_異常系] - recv() が呼び出されないこと。
     // [Pre-Assert確認_異常系] - closesocket() が 1 回呼び出されること。
     // [Pre-Assert手順] - closesocket() から、ソケットを記録して実関数の結果を返す。
     EXPECT_CALL(mock_winsock, closesocket(_, _, _, _))
-        .WillOnce(Invoke(
+        .WillOnce(
             [&](const char *file, const int line, const char *func, SOCKET s) -> int
             {
                 closed_socket = s;
                 return delegate_real_closesocket(file, line, func, s);
-            }));
+            });
 
     // Act
     testing::internal::CaptureStderr();
@@ -243,7 +243,7 @@ TEST(tcpServerWindowsTest, fork_server_skips_child_when_inherit_flag_fails)
     s_fork_create_process_called = 0; // [状態] - 呼び出しの記録を初期化する。
     s_fork_expect_process_failure = 0;
     ON_CALL(mock_winsock, accept(_, _, _, _, _, _))
-        .WillByDefault(Invoke(
+        .WillByDefault(
             [](const char *, const int, const char *, SOCKET, struct sockaddr *, int *) -> SOCKET
             {
                 if (s_fork_accept_count++ == 0)
@@ -253,11 +253,11 @@ TEST(tcpServerWindowsTest, fork_server_skips_child_when_inherit_flag_fails)
                 int process_failure_matches =
                     s_fork_expect_process_failure ? s_fork_create_process_called : !s_fork_create_process_called;
                 exit((s_fork_client_close_count == 1 && process_failure_matches) ? 3 : 4);
-            })); // [状態] - accept() から、1 回目はクライアントのソケットを返し、2 回目は接続を 1 回だけ閉じ、期待する起動結果を確認した場合に終了コード 3 (それ以外は 4) で終了するように既定動作を設定する。
+            }); // [状態] - accept() から、1 回目はクライアントのソケットを返し、2 回目は接続を 1 回だけ閉じ、期待する起動結果を確認した場合に終了コード 3 (それ以外は 4) で終了するように既定動作を設定する。
     ON_CALL(mock_windows, SetHandleInformation(_, _, _, _, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT))
         .WillByDefault(Return(FALSE)); // [状態] - SetHandleInformation() から FALSE を返すように既定動作を設定する。
     ON_CALL(mock_winsock, closesocket(_, _, _, _))
-        .WillByDefault(Invoke(
+        .WillByDefault(
             [](const char *file, const int line, const char *func, SOCKET s) -> int
             {
                 if (s == s_fork_client)
@@ -265,15 +265,15 @@ TEST(tcpServerWindowsTest, fork_server_skips_child_when_inherit_flag_fails)
                     ++s_fork_client_close_count;
                 }
                 return delegate_real_closesocket(file, line, func, s);
-            })); // [状態] - closesocket() から、クライアントのソケットを閉じたことを記録して実関数の結果を返すように既定動作を設定する。
+            }); // [状態] - closesocket() から、クライアントのソケットを閉じたことを記録して実関数の結果を返すように既定動作を設定する。
     ON_CALL(mock_cplat, CreateProcessU(_, _, _, _, _, _, _, _, _, _))
-        .WillByDefault(Invoke(
+        .WillByDefault(
             [](const char *, const char *, LPSECURITY_ATTRIBUTES, LPSECURITY_ATTRIBUTES, BOOL, DWORD, LPVOID,
                const char *, LPSTARTUPINFOW, LPPROCESS_INFORMATION) -> BOOL
             {
                 s_fork_create_process_called = 1;
                 return FALSE;
-            })); // [状態] - CreateProcessU() から、呼び出しを記録して FALSE を返すように既定動作を設定する。
+            }); // [状態] - CreateProcessU() から、呼び出しを記録して FALSE を返すように既定動作を設定する。
 
     // Pre-Assert
 
@@ -301,12 +301,12 @@ TEST(tcpServerWindowsTest, fork_server_exits_when_module_path_fails)
     // [状態確認] - WSAStartup() の戻り値が 0 であること。
     ASSERT_EQ(0, WSAStartup(MAKEWORD(2, 2), &wsa_data));
     ON_CALL(mock_cplat, GetModuleFileNameU(nullptr, _, _))
-        .WillByDefault(Invoke(
+        .WillByDefault(
             [](HMODULE, char *, DWORD) -> DWORD
             {
                 SetLastError(ERROR_ACCESS_DENIED);
                 return 0U;
-            })); // [状態] - GetModuleFileNameU() から失敗を返し、直後に取得する OS エラーを設定する。
+            }); // [状態] - GetModuleFileNameU() から失敗を返し、直後に取得する OS エラーを設定する。
 
     // Pre-Assert
 
@@ -332,12 +332,12 @@ TEST(tcpServerWindowsTest, prefork_server_exits_when_module_path_fails)
     // [状態確認] - WSAStartup() の戻り値が 0 であること。
     ASSERT_EQ(0, WSAStartup(MAKEWORD(2, 2), &wsa_data));
     ON_CALL(mock_cplat, GetModuleFileNameU(nullptr, _, _))
-        .WillByDefault(Invoke(
+        .WillByDefault(
             [](HMODULE, char *, DWORD) -> DWORD
             {
                 SetLastError(ERROR_ACCESS_DENIED);
                 return 0U;
-            })); // [状態] - GetModuleFileNameU() から失敗を返し、直後に取得する OS エラーを設定する。
+            }); // [状態] - GetModuleFileNameU() から失敗を返し、直後に取得する OS エラーを設定する。
 
     // Pre-Assert
 
@@ -402,16 +402,16 @@ TEST(tcpServerWindowsTest, module_path_uses_extended_capacity_and_preserves_path
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_malloc() が拡張パス容量を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_malloc() から実関数へ委譲する。
-    EXPECT_CALL(mock_cplat, cplat_malloc(expected_capacity)).WillOnce(Invoke(delegate_real_cplat_malloc));
+    EXPECT_CALL(mock_cplat, cplat_malloc(expected_capacity)).WillOnce(delegate_real_cplat_malloc);
     // [Pre-Assert確認_正常系] - GetModuleFileNameU() が拡張パス容量を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - GetModuleFileNameU() から用意した UTF-8 パスの文字数を返す。
     EXPECT_CALL(mock_cplat, GetModuleFileNameU(nullptr, NotNull(), expected_capacity))
-        .WillOnce(Invoke(
+        .WillOnce(
             [&](HMODULE, char *path, DWORD) -> DWORD
             {
                 memcpy(path, expected_path.c_str(), expected_path.size() + 1U);
                 return static_cast<DWORD>(expected_path.size());
-            }));
+            });
 
     // Act
     char *actual_path = nullptr;
@@ -468,7 +468,7 @@ TEST(tcpServerWindowsTest, module_path_rejects_failure_and_truncation)
     // [Pre-Assert手順] - cplat_malloc() から製品 (prod) の処理へ委譲する。
     EXPECT_CALL(mock_cplat, cplat_malloc(expected_capacity))
         .Times(3)
-        .WillRepeatedly(Invoke(delegate_real_cplat_malloc));
+        .WillRepeatedly(delegate_real_cplat_malloc);
     // [Pre-Assert確認_異常系] - GetModuleFileNameU() が nullptr、nullptr 以外、expected_capacity を指定して 3 回呼び出されること。
     // [Pre-Assert手順] - GetModuleFileNameU() から 1 回目は 0、2 回目は expected_capacity、3 回目は expected_capacity + 1 を返す。
     EXPECT_CALL(mock_cplat, GetModuleFileNameU(nullptr, NotNull(), expected_capacity))
@@ -480,7 +480,7 @@ TEST(tcpServerWindowsTest, module_path_rejects_failure_and_truncation)
     EXPECT_CALL(mock_windows, GetLastError(_, _, _)).WillOnce(Return(ERROR_ACCESS_DENIED));
     // [Pre-Assert確認_異常系] - cplat_free() が nullptr 以外を指定して 3 回呼び出されること。
     // [Pre-Assert手順] - cplat_free() から製品 (prod) の処理へ委譲する。
-    EXPECT_CALL(mock_cplat, cplat_free(NotNull())).Times(3).WillRepeatedly(Invoke(delegate_real_cplat_free));
+    EXPECT_CALL(mock_cplat, cplat_free(NotNull())).Times(3).WillRepeatedly(delegate_real_cplat_free);
 
     // Act
     DWORD failed_result = tcpserver_test_get_native_executable_path(&actual_path);
@@ -514,7 +514,7 @@ TEST(tcpServerWindowsTest, child_process_uses_long_unicode_path_as_application_n
     // [Pre-Assert手順] - CreateProcessU() から成功し、テスト用ハンドルを設定する。
     EXPECT_CALL(mock_cplat, CreateProcessU(StrEq(executable_path.c_str()), _, nullptr, nullptr, FALSE, 0, nullptr,
                                            nullptr, NotNull(), NotNull()))
-        .WillOnce(Invoke(
+        .WillOnce(
             [&](const char *, const char *command_line, LPSECURITY_ATTRIBUTES, LPSECURITY_ATTRIBUTES, BOOL, DWORD,
                 LPVOID, const char *, LPSTARTUPINFOW, LPPROCESS_INFORMATION output) -> BOOL
             {
@@ -522,7 +522,7 @@ TEST(tcpServerWindowsTest, child_process_uses_long_unicode_path_as_application_n
                 output->hProcess = reinterpret_cast<HANDLE>(1);
                 output->hThread = reinterpret_cast<HANDLE>(2);
                 return TRUE;
-            }));
+            });
 
     // Act
     BOOL actual_result = tcpserver_test_start_child_process(executable_path.c_str(), " --worker test-pipe", FALSE,
@@ -589,8 +589,8 @@ TEST(tcpServerWindowsTest, child_process_does_not_start_after_build_failures)
     // [Pre-Assert手順] - cplat_malloc() から 1 回目は nullptr を返し、以降は製品 (prod) の処理へ委譲する。
     EXPECT_CALL(mock_cplat, cplat_malloc(_))
         .WillOnce(Return(nullptr))
-        .WillOnce(Invoke(delegate_real_cplat_malloc))
-        .WillOnce(Invoke(delegate_real_cplat_malloc));
+        .WillOnce(delegate_real_cplat_malloc)
+        .WillOnce(delegate_real_cplat_malloc);
     // [Pre-Assert確認_異常系] - cplat_snprintf() が "\"C:\\a.exe\" --child 1" と等しい文字列を指定して 2 回呼び出されること。
     // [Pre-Assert手順] - cplat_snprintf() から 1 回目は CPLAT_ERR_UNKNOWN を返し、2 回目は既定の動作へ委ねる。
     EXPECT_CALL(mock_cplat, cplat_snprintf(_, _, StrEq("\"C:\\a.exe\" --child 1")))
@@ -601,7 +601,7 @@ TEST(tcpServerWindowsTest, child_process_does_not_start_after_build_failures)
     EXPECT_CALL(mock_cplat, cplat_utf8_to_wstr_alloc(_, _)).WillOnce(Return(CPLAT_ERR_INVALID_ENCODING));
     // [Pre-Assert確認_異常系] - cplat_free() が 3 回呼び出されること。
     // [Pre-Assert手順] - cplat_free() から製品 (prod) の処理へ委譲する。
-    EXPECT_CALL(mock_cplat, cplat_free(_)).Times(3).WillRepeatedly(Invoke(delegate_real_cplat_free));
+    EXPECT_CALL(mock_cplat, cplat_free(_)).Times(3).WillRepeatedly(delegate_real_cplat_free);
     // [Pre-Assert確認_異常系] - CreateProcessU() が呼び出されないこと。
     EXPECT_CALL(mock_cplat, CreateProcessU(_, _, _, _, _, _, _, _, _, _)).Times(0);
 
@@ -647,12 +647,12 @@ TEST(tcpServerWindowsTest, child_process_preserves_create_error_after_free)
     // [Pre-Assert確認_異常系] - cplat_free() が任意の回数呼び出されること。
     // [Pre-Assert手順] - cplat_free() から、製品 (prod) の処理へ委譲した後、最終エラーに ERROR_ACCESS_DENIED を設定して戻る。
     EXPECT_CALL(mock_cplat, cplat_free(_))
-        .WillRepeatedly(Invoke(
+        .WillRepeatedly(
             [](void *pointer)
             {
                 delegate_real_cplat_free(pointer);
                 SetLastError(ERROR_ACCESS_DENIED);
-            }));
+            });
     // [Pre-Assert確認_異常系] - CloseHandle() が呼び出されないこと。
     EXPECT_CALL(mock_windows, CloseHandle(_, _, _, _)).Times(0);
 
@@ -693,18 +693,18 @@ TEST(tcpServerWindowsTest, fork_server_closes_client_once_and_continues_after_cr
 
     // [状態] - GetModuleFileNameU() から、executable_path を書き込んでその文字数を返すように既定動作を設定する。
     ON_CALL(mock_cplat, GetModuleFileNameU(nullptr, _, _))
-        .WillByDefault(Invoke(
+        .WillByDefault(
             [&](HMODULE, char *path, DWORD capacity) -> DWORD
             {
                 EXPECT_GT(capacity, static_cast<DWORD>(executable_path.size()));
                 memcpy(path, executable_path.c_str(), executable_path.size() + 1U);
                 return static_cast<DWORD>(executable_path.size());
-            }));
+            });
     ON_CALL(mock_windows, SetHandleInformation(_, _, _, _, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT))
         .WillByDefault(Return(TRUE)); // [状態] - SetHandleInformation() から TRUE を返すように既定動作を設定する。
     // [状態] - accept() から 1 回目は s_fork_client を返し、2 回目は接続回収の結果を判定して終了コード 3 または 4 で終了するように既定動作を設定する。
     ON_CALL(mock_winsock, accept(_, _, _, _, _, _))
-        .WillByDefault(Invoke(
+        .WillByDefault(
             [](const char *, const int, const char *, SOCKET, struct sockaddr *, int *) -> SOCKET
             {
                 if (s_fork_accept_count++ == 0)
@@ -714,10 +714,10 @@ TEST(tcpServerWindowsTest, fork_server_closes_client_once_and_continues_after_cr
                 int process_failure_matches = s_fork_expect_process_failure && s_fork_create_process_called == 1 &&
                                               s_fork_process_close_count == 0;
                 exit((s_fork_client_close_count == 1 && process_failure_matches) ? 3 : 4);
-            }));
+            });
     // [状態] - closesocket() から、s_fork_client を閉じた回数を加算して製品 (prod) の処理へ委譲するように既定動作を設定する。
     ON_CALL(mock_winsock, closesocket(_, _, _, _))
-        .WillByDefault(Invoke(
+        .WillByDefault(
             [](const char *file, const int line, const char *func, SOCKET socket_value) -> int
             {
                 if (socket_value == s_fork_client)
@@ -725,25 +725,25 @@ TEST(tcpServerWindowsTest, fork_server_closes_client_once_and_continues_after_cr
                     ++s_fork_client_close_count;
                 }
                 return delegate_real_closesocket(file, line, func, socket_value);
-            }));
+            });
     ON_CALL(mock_cplat, CreateProcessU(StrEq(executable_path.c_str()), _, _, _, TRUE, 0, _, _, _, _))
-        .WillByDefault(Invoke(
+        .WillByDefault(
             [](const char *, const char *, LPSECURITY_ATTRIBUTES, LPSECURITY_ATTRIBUTES, BOOL, DWORD, LPVOID,
                const char *, LPSTARTUPINFOW, LPPROCESS_INFORMATION) -> BOOL
             {
                 ++s_fork_create_process_called;
                 return FALSE;
-            })); // [状態] - CreateProcessU() から、呼び出し回数を加算して FALSE を返すように既定動作を設定する。
+            }); // [状態] - CreateProcessU() から、呼び出し回数を加算して FALSE を返すように既定動作を設定する。
     ON_CALL(mock_windows, GetLastError(_, _, _))
         .WillByDefault(Return(
             ERROR_FILE_NOT_FOUND)); // [状態] - GetLastError() から ERROR_FILE_NOT_FOUND を返すように既定動作を設定する。
     ON_CALL(mock_windows, CloseHandle(_, _, _, _))
-        .WillByDefault(Invoke(
+        .WillByDefault(
             [](const char *, const int, const char *, HANDLE) -> BOOL
             {
                 ++s_fork_process_close_count;
                 return TRUE;
-            })); // [状態] - CloseHandle() から、閉じた回数を加算して TRUE を返すように既定動作を設定する。
+            }); // [状態] - CloseHandle() から、閉じた回数を加算して TRUE を返すように既定動作を設定する。
 
     // Pre-Assert
 

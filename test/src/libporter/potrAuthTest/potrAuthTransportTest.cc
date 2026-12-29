@@ -132,13 +132,13 @@ TEST_P(potrAuthTransportTest, requires_peer_certificate)
               potr_internal_auth_credentials_create(&client.config, GetParam().transport, &pair.client_credentials));
     // [状態] - SSL_CTX_use_certificate() から OpenSSL の処理へ委譲するように既定動作を設定する。
     ON_CALL(mock_openssl, SSL_CTX_use_certificate(_, _, _, _, _))
-        .WillByDefault(Invoke(delegate_real_SSL_CTX_use_certificate));
+        .WillByDefault(delegate_real_SSL_CTX_use_certificate);
     // [状態] - SSL_CTX_use_PrivateKey() から OpenSSL の処理へ委譲するように既定動作を設定する。
     ON_CALL(mock_openssl, SSL_CTX_use_PrivateKey(_, _, _, _, _))
-        .WillByDefault(Invoke(delegate_real_SSL_CTX_use_PrivateKey));
+        .WillByDefault(delegate_real_SSL_CTX_use_PrivateKey);
     // [状態] - SSL_CTX_check_private_key() から OpenSSL の処理へ委譲するように既定動作を設定する。
     ON_CALL(mock_openssl, SSL_CTX_check_private_key(_, _, _, _))
-        .WillByDefault(Invoke(delegate_real_SSL_CTX_check_private_key));
+        .WillByDefault(delegate_real_SSL_CTX_check_private_key);
     // [状態確認] - サーバーの credentials_create() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK,
               potr_internal_auth_credentials_create(&server.config, GetParam().transport, &pair.server_credentials));

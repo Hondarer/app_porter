@@ -59,12 +59,12 @@ void setup_binary_stream(NiceMock<Mock_cplat> &mock_cplat, ConfigLineStream &str
 {
     ON_CALL(mock_cplat, cplat_file_open(_, StrEq(path), CPLAT_FILE_OPEN_READ, _)).WillByDefault(Return(CPLAT_OK));
     ON_CALL(mock_cplat, cplat_file_read(_, _, _, _, _))
-        .WillByDefault(Invoke(
+        .WillByDefault(
             [&stream](cplat_file *, void *buf, size_t size, size_t *read_out, cplat_error *) -> int
             {
                 *read_out = stream.readBytes(buf, size);
                 return CPLAT_OK;
-            }));
+            });
 }
 } // namespace
 
@@ -161,19 +161,19 @@ TEST(configDocumentTest, growsWithoutReallocSecureZeroesAllBuffersAndHandlesOom)
     setup_binary_stream(mock_cplat, stream, "large.jsonc");
     std::vector<std::pair<void *, size_t>> zeroed_calls;
     ON_CALL(mock_cplat, cplat_secure_zero(_, _))
-        .WillByDefault(Invoke(
+        .WillByDefault(
             [&](void *ptr, size_t size)
             {
                 zeroed_calls.emplace_back(ptr, size);
                 std::memset(ptr, 0, size);
-            })); // [状態] - cplat_secure_zero() から、呼び出しの引数を記録して領域をゼロ消去して戻るように既定動作を設定する。
+            }); // [状態] - cplat_secure_zero() から、呼び出しの引数を記録して領域をゼロ消去して戻るように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_realloc(_, _, _))
-        .WillByDefault(Invoke(
+        .WillByDefault(
             [](void *, size_t, size_t) -> void *
             {
                 ADD_FAILURE() << "cplat_realloc() must not be used for config buffer growth";
                 return nullptr;
-            })); // [状態] - cplat_realloc() から、テストを失敗させて nullptr を返すように既定動作を設定する。
+            }); // [状態] - cplat_realloc() から、テストを失敗させて nullptr を返すように既定動作を設定する。
 
     cJSON *root = nullptr;
     std::vector<doc_issue> issues;
@@ -213,7 +213,7 @@ TEST(configDocumentTest, growsWithoutReallocSecureZeroesAllBuffersAndHandlesOom)
     // Pre-Assert_3
     // [Pre-Assert確認_異常系] - cplat_malloc() が 2 回呼び出されること。
     // [Pre-Assert手順] - cplat_malloc() から 1 回目は製品 (prod) の処理へ委譲し、2 回目は nullptr を返す。
-    EXPECT_CALL(mock_cplat, cplat_malloc(_)).WillOnce(Invoke(delegate_real_cplat_malloc)).WillOnce(Return(nullptr));
+    EXPECT_CALL(mock_cplat, cplat_malloc(_)).WillOnce(delegate_real_cplat_malloc).WillOnce(Return(nullptr));
     // Act_3
     int ret_oom_grow = potr_internal_config_document_load("oom2.jsonc", &reporter, &root);
 
@@ -294,14 +294,14 @@ TEST(configDocumentTest, mapsJsoncWrapperStatusAndLineColumnPositions)
     // [Pre-Assert確認_異常系] - cjson_app_cJSON_ParseJSONCWithLengthOpts() が 1 回呼び出されること。
     // [Pre-Assert手順] - cjson_app_cJSON_ParseJSONCWithLengthOpts() から、status に CJSON_APP_JSONC_SYNTAX_ERROR、offset に入力長を設定して nullptr を返す。
     EXPECT_CALL(mock_cjson, cjson_app_cJSON_ParseJSONCWithLengthOpts(_, _, _, _, _, _, _))
-        .WillOnce(Invoke(
+        .WillOnce(
             [](const char *, int, const char *, const char *, size_t len, cjson_app_jsonc_status *status,
                size_t *offset) -> cJSON *
             {
                 *status = CJSON_APP_JSONC_SYNTAX_ERROR;
                 *offset = len; // EOF 位置の境界確認
                 return nullptr;
-            }));
+            });
     // Act
     int ret_syn = potr_internal_config_document_load("syn.jsonc", &reporter, &root);
 
@@ -313,14 +313,14 @@ TEST(configDocumentTest, mapsJsoncWrapperStatusAndLineColumnPositions)
     // [Pre-Assert確認_異常系] - cjson_app_cJSON_ParseJSONCWithLengthOpts() が 1 回呼び出されること。
     // [Pre-Assert手順] - cjson_app_cJSON_ParseJSONCWithLengthOpts() から、status に CJSON_APP_JSONC_OUT_OF_MEMORY、offset に 0 を設定して nullptr を返す。
     EXPECT_CALL(mock_cjson, cjson_app_cJSON_ParseJSONCWithLengthOpts(_, _, _, _, _, _, _))
-        .WillOnce(Invoke(
+        .WillOnce(
             [](const char *, int, const char *, const char *, size_t, cjson_app_jsonc_status *status,
                size_t *offset) -> cJSON *
             {
                 *status = CJSON_APP_JSONC_OUT_OF_MEMORY;
                 *offset = 0U;
                 return nullptr;
-            }));
+            });
     // Act_2
     int ret_oom = potr_internal_config_document_load("oom_wrap.jsonc", &reporter, &root);
 

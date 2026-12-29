@@ -924,7 +924,7 @@ class unicastRawGroupTest : public Test
     void SetUp() override
     {
         // [状態] - cplat_net_local_ipv4_addresses() から、127.0.0.1 と getStationIps() のアドレスを返すように既定動作を設定する。
-        ON_CALL(mock_cplat, cplat_net_local_ipv4_addresses(_, _, _)).WillByDefault(Invoke(fakeLocalIpv4Addresses));
+        ON_CALL(mock_cplat, cplat_net_local_ipv4_addresses(_, _, _)).WillByDefault(fakeLocalIpv4Addresses);
         for (size_t i = 0; i < 4; ++i)
         {
             logs[i].clear();

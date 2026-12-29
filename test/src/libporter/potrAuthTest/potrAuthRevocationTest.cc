@@ -372,12 +372,12 @@ TEST_P(potrAuthRevocationTest, reverify_uses_handshake_conditions_and_reports_me
     // [Pre-Assert確認_正常系 回数=PARAM] - サーバーの再検証が、クライアントの証明書の用途 ssl_client で 1 回検証すること。
     // [Pre-Assert手順] - X509_STORE_CTX_set_default() から OpenSSL の処理へ委譲する。
     EXPECT_CALL(mock_openssl, X509_STORE_CTX_set_default(_, _, _, _, StrEq("ssl_client")))
-        .WillOnce(Invoke(delegate_real_X509_STORE_CTX_set_default));
+        .WillOnce(delegate_real_X509_STORE_CTX_set_default);
 
     // [Pre-Assert確認_正常系 回数=PARAM] - クライアントの再検証が、サーバーの証明書の用途 ssl_server で 1 回検証すること。
     // [Pre-Assert手順] - X509_STORE_CTX_set_default() から OpenSSL の処理へ委譲する。
     EXPECT_CALL(mock_openssl, X509_STORE_CTX_set_default(_, _, _, _, StrEq("ssl_server")))
-        .WillOnce(Invoke(delegate_real_X509_STORE_CTX_set_default));
+        .WillOnce(delegate_real_X509_STORE_CTX_set_default);
 
     // [Pre-Assert確認_正常系 回数=PARAM] - セキュリティ レベルを、それぞれの接続から 1 回ずつ取得すること。
     // [Pre-Assert手順] - SSL_get_security_level() から 3 と 2 を返す。
@@ -393,8 +393,8 @@ TEST_P(potrAuthRevocationTest, reverify_uses_handshake_conditions_and_reports_me
     // [Pre-Assert確認_異常系 回数=PARAM] - X509_STORE_CTX_new() が 3 回呼び出されること。
     // [Pre-Assert手順] - 2 回は OpenSSL の処理へ委譲し、3 回目は nullptr を返す。
     EXPECT_CALL(mock_openssl, X509_STORE_CTX_new(_, _, _))
-        .WillOnce(Invoke(delegate_real_X509_STORE_CTX_new))
-        .WillOnce(Invoke(delegate_real_X509_STORE_CTX_new))
+        .WillOnce(delegate_real_X509_STORE_CTX_new)
+        .WillOnce(delegate_real_X509_STORE_CTX_new)
         .WillOnce(Return(nullptr));
 
     // Act
@@ -572,13 +572,13 @@ TEST(potrAuthRevocationLoadTest, failure_returns_reason_without_output)
     // [Pre-Assert手順] - 1 回目は nullptr を返し、以後は確保する。
     EXPECT_CALL(mock_cplat, cplat_calloc(_, _))
         .WillOnce(Return(nullptr))
-        .WillRepeatedly(Invoke(delegate_real_cplat_calloc));
+        .WillRepeatedly(delegate_real_cplat_calloc);
 
     // [Pre-Assert確認_異常系] - X509_STORE_new() が 2 回呼び出されること。
     // [Pre-Assert手順] - 1 回目は nullptr を返し、2 回目は OpenSSL の処理へ委譲する。
     EXPECT_CALL(mock_openssl, X509_STORE_new(_, _, _))
         .WillOnce(Return(nullptr))
-        .WillOnce(Invoke(delegate_real_X509_STORE_new));
+        .WillOnce(delegate_real_X509_STORE_new);
 
     // [Pre-Assert確認_異常系] - X509_STORE_get1_all_certs() が 1 回呼び出されること。
     // [Pre-Assert手順] - nullptr を返す。

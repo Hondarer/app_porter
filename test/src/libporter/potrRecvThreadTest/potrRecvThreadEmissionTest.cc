@@ -44,28 +44,28 @@ static int parse_ping(potr_packet *packet, const void *buf, size_t size)
 static void use_receive_dependencies(Mock_porter &mock_porter, const uint8_t *key)
 {
     ON_CALL(mock_porter, potr_internal_packet_build_ping(_, _, _, _, _))
-        .WillByDefault(Invoke([](potr_packet *packet, const potr_internal_packet_session_hdr *, uint32_t seq,
-                                 const uint8_t *health, uint16_t size)
-        {
-            *packet = {};
-            packet->flags = cplat_hton16(POTR_FLAG_PING);
-            packet->seq_num = cplat_hton32(seq);
-            packet->payload = health;
-            packet->payload_size = cplat_hton16(size);
-            return POTR_OK;
-        }));
-    ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _)).WillByDefault(Invoke(parse_ping));
+        .WillByDefault([](potr_packet *packet, const potr_internal_packet_session_hdr *, uint32_t seq,
+                          const uint8_t *health, uint16_t size)
+ {
+     *packet = {};
+     packet->flags = cplat_hton16(POTR_FLAG_PING);
+     packet->seq_num = cplat_hton32(seq);
+     packet->payload = health;
+     packet->payload_size = cplat_hton16(size);
+     return POTR_OK;
+ });
+    ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _)).WillByDefault(parse_ping);
     ON_CALL(mock_porter, thread_recv_authenticate_packet(_, _, _, _, _))
-        .WillByDefault(Invoke(
+        .WillByDefault(
             [key](potr_context *ctx, potr_packet *packet, const uint8_t *wire, const char *, int)
             {
                 return potr_internal_packet_open(packet, wire, key, ctx->recv_crypto_buf, ctx->recv_payload_capacity);
-            }));
+            });
     ON_CALL(mock_porter, thread_recv_replay_packet(_, _, _))
-        .WillByDefault(Invoke([](potr_internal_replay_window *window, const potr_packet *packet, const uint8_t *)
-        {
-            return potr_internal_replay_window_accept(window, packet);
-        }));
+        .WillByDefault([](potr_internal_replay_window *window, const potr_packet *packet, const uint8_t *)
+ {
+     return potr_internal_replay_window_accept(window, packet);
+ });
 }
 
 // 認証後のリプレイ破棄で経路と受信ウィンドウとセッションを変更しないことの確認

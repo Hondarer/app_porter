@@ -414,20 +414,20 @@ Mock_porter::Mock_porter()
 
     // 公開関数は既定で実関数へ委譲する。
     ON_CALL(*this, potr_service_open_from_config(_, _, _, _, _, _, _, _, _, _))
-        .WillByDefault(Invoke(delegate_real_potr_service_open_from_config));
+        .WillByDefault(delegate_real_potr_service_open_from_config);
     ON_CALL(*this, potr_service_get_type(_, _, _))
-        .WillByDefault(Invoke(delegate_real_potr_service_get_type));
-    ON_CALL(*this, potr_service_send(_, _, _, _, _, _)).WillByDefault(Invoke(delegate_real_potr_service_send));
-    ON_CALL(*this, potr_service_close(_)).WillByDefault(Invoke(delegate_real_potr_service_close));
+        .WillByDefault(delegate_real_potr_service_get_type);
+    ON_CALL(*this, potr_service_send(_, _, _, _, _, _)).WillByDefault(delegate_real_potr_service_send);
+    ON_CALL(*this, potr_service_close(_)).WillByDefault(delegate_real_potr_service_close);
     ON_CALL(*this, potr_member_id_resolve_from_config(_, _, _))
-        .WillByDefault(Invoke(delegate_real_potr_member_id_resolve_from_config));
-    ON_CALL(*this, potr_peer_find_by_member(_, _, _)).WillByDefault(Invoke(delegate_real_potr_peer_find_by_member));
-    ON_CALL(*this, potr_peer_get_info(_, _, _)).WillByDefault(Invoke(delegate_real_potr_peer_get_info));
-    ON_CALL(*this, potr_peer_connect(_, _)).WillByDefault(Invoke(delegate_real_potr_peer_connect));
-    ON_CALL(*this, potr_service_block(_, _, _)).WillByDefault(Invoke(delegate_real_potr_service_block));
-    ON_CALL(*this, potr_service_unblock(_, _, _)).WillByDefault(Invoke(delegate_real_potr_service_unblock));
-    ON_CALL(*this, potr_service_get_blocks(_, _, _, _)).WillByDefault(Invoke(delegate_real_potr_service_get_blocks));
-    ON_CALL(*this, potr_service_renew_group_key(_)).WillByDefault(Invoke(delegate_real_potr_service_renew_group_key));
+        .WillByDefault(delegate_real_potr_member_id_resolve_from_config);
+    ON_CALL(*this, potr_peer_find_by_member(_, _, _)).WillByDefault(delegate_real_potr_peer_find_by_member);
+    ON_CALL(*this, potr_peer_get_info(_, _, _)).WillByDefault(delegate_real_potr_peer_get_info);
+    ON_CALL(*this, potr_peer_connect(_, _)).WillByDefault(delegate_real_potr_peer_connect);
+    ON_CALL(*this, potr_service_block(_, _, _)).WillByDefault(delegate_real_potr_service_block);
+    ON_CALL(*this, potr_service_unblock(_, _, _)).WillByDefault(delegate_real_potr_service_unblock);
+    ON_CALL(*this, potr_service_get_blocks(_, _, _, _)).WillByDefault(delegate_real_potr_service_get_blocks);
+    ON_CALL(*this, potr_service_renew_group_key(_)).WillByDefault(delegate_real_potr_service_renew_group_key);
 
     // GROUP (Phase 3)
     ON_CALL(*this, potr_internal_certificate_key_for_peer(_, _, _, _)).WillByDefault(Return(POTR_ERR_DISCONNECTED));

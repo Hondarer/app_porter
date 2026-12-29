@@ -435,12 +435,12 @@ TEST_F(TraceMonitorTest, ReadFailure_StopsImmediatelyAndResumes)
     // Act
     // [手順] - cplat_file_open() が、ファイルを開かずに CPLAT_ERR_UNKNOWN (ファイルがない以外の失敗) を返すように設定する。
     ON_CALL(mock_cplat, cplat_file_open(_, _, _, _))
-        .WillByDefault(Invoke(
+        .WillByDefault(
             [](cplat_file *, const char *, int, cplat_error *detail_out) -> int
             {
                 cplat_error_clear(detail_out);
                 return CPLAT_ERR_UNKNOWN;
-            }));
+            });
     check(1000); // [手順] - 時刻 1000 [ms] に確認する。
     int action_denied = result.action;
     int level_denied = result.message_level;
@@ -449,7 +449,7 @@ TEST_F(TraceMonitorTest, ReadFailure_StopsImmediatelyAndResumes)
     int action_denied_again = result.action;
     std::string message_denied_again = result.message;
     // [手順] - cplat_file_open() を、実際にファイルを開く動作へ戻す。
-    ON_CALL(mock_cplat, cplat_file_open(_, _, _, _)).WillByDefault(Invoke(delegate_real_cplat_file_open));
+    ON_CALL(mock_cplat, cplat_file_open(_, _, _, _)).WillByDefault(delegate_real_cplat_file_open);
     check(3000); // [手順] - 時刻 3000 [ms] に確認する。
 
     // Assert

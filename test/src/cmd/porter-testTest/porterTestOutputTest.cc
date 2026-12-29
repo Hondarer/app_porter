@@ -95,13 +95,13 @@ std::string errnoMessage(int errno_value)
 void expectTempFile(Mock_cplat &mock, std::string &path)
 {
     EXPECT_CALL(mock, cplat_fopen_temp(_, _, _, PLATFORM_LONG_PATH_UTF8_SIZE, NotNull()))
-        .WillOnce(Invoke(
+        .WillOnce(
             [&path](const char *prefix, const char *modes, char *out, size_t capacity, cplat_error *detail)
             {
                 FILE *stream = delegate_real_cplat_fopen_temp(prefix, modes, out, capacity, detail);
                 path = out;
                 return stream;
-            }));
+            });
 }
 } // namespace
 
@@ -122,24 +122,24 @@ TEST(porterTestOutputTest, removes_temporary_file_after_partial_write)
     // [Pre-Assert確認_正常系] - 長いパスの容量の領域と詳細エラーの格納先を渡して、保存用一時ファイルを 1 回開くこと。
     // [Pre-Assert手順] - 作成済みのストリームとパスを返す。
     EXPECT_CALL(mock, cplat_fopen_temp(_, _, _, PLATFORM_LONG_PATH_UTF8_SIZE, NotNull()))
-        .WillOnce(Invoke(
+        .WillOnce(
             [&](const char *, const char *, char *out, size_t capacity, cplat_error *)
             {
                 cplat_strcpy(out, capacity, path.c_str());
                 return stream;
-            }));
+            });
     // [Pre-Assert確認_異常系] - 保存用の書き込みを 1 回試すこと。
     // [Pre-Assert手順] - 詳細エラーに ENOSPC を設定し、1 バイトだけ書いた結果を返す。
     EXPECT_CALL(mock, cplat_fwrite(_, 1, sizeof(data), stream, NotNull()))
-        .WillOnce(Invoke(
+        .WillOnce(
             [](const void *, size_t, size_t, FILE *, cplat_error *detail) -> size_t
             {
                 cplat_error_capture_errno(detail, ENOSPC);
                 return 1U;
-            }));
+            });
     // [Pre-Assert確認_異常系] - 一時ファイルのパスを渡して、cplat_remove() が 1 回呼び出されること。
     // [Pre-Assert手順] - 実際の cplat_remove() へ委譲する。
-    EXPECT_CALL(mock, cplat_remove(StrEq(path), _)).WillOnce(Invoke(delegate_real_cplat_remove));
+    EXPECT_CALL(mock, cplat_remove(StrEq(path), _)).WillOnce(delegate_real_cplat_remove);
     // [Pre-Assert確認_異常系] - 書き込みの失敗の原因を含む表示が、標準エラー出力へ 1 回出力されること。
     // [Pre-Assert手順] - CPLAT_OK を返す。
     EXPECT_CALL(mock, cplat_pinned_prompt_printf(_, CPLAT_PINNED_PROMPT_CHANNEL_STDERR, HasSubstr(message)))
@@ -176,13 +176,13 @@ TEST(porterTestOutputTest, removes_temporary_file_after_close_failure)
     // [Pre-Assert確認_異常系] - 詳細エラーの格納先を渡して、ストリームを 1 回閉じること。
     // [Pre-Assert手順] - ストリームを閉じたうえで、詳細エラーに EIO を設定し、EOF を返す。
     EXPECT_CALL(mock, cplat_fclose(_, NotNull()))
-        .WillOnce(Invoke(
+        .WillOnce(
             [](FILE *stream, cplat_error *detail)
             {
                 (void)delegate_real_cplat_fclose(stream, nullptr); // 失敗を返すため、戻り値は明示的に破棄する。
                 cplat_error_capture_errno(detail, EIO);
                 return EOF;
-            }));
+            });
     // [Pre-Assert確認_異常系] - 閉じる処理の失敗の原因を含む表示が、標準エラー出力へ 1 回出力されること。
     // [Pre-Assert手順] - CPLAT_OK を返す。
     EXPECT_CALL(mock, cplat_pinned_prompt_printf(_, CPLAT_PINNED_PROMPT_CHANNEL_STDERR, HasSubstr(message)))
@@ -221,12 +221,12 @@ TEST(porterTestOutputTest, reports_path_when_temporary_file_cannot_be_removed)
     // [Pre-Assert確認_異常系] - 保存用の書き込みを 1 回試すこと。
     // [Pre-Assert手順] - 詳細エラーに ENOSPC を設定し、0 を返す。
     EXPECT_CALL(mock, cplat_fwrite(_, _, _, _, _))
-        .WillOnce(Invoke(
+        .WillOnce(
             [](const void *, size_t, size_t, FILE *, cplat_error *detail) -> size_t
             {
                 cplat_error_capture_errno(detail, ENOSPC);
                 return 0U;
-            }));
+            });
     // [Pre-Assert確認_異常系] - cplat_remove() が 1 回呼び出されること。
     // [Pre-Assert手順] - -1 を返す。
     EXPECT_CALL(mock, cplat_remove(_, _)).WillOnce(Return(-1));
@@ -234,12 +234,12 @@ TEST(porterTestOutputTest, reports_path_when_temporary_file_cannot_be_removed)
     // [Pre-Assert手順] - 表示する文字列を控え、CPLAT_OK を返す。
     EXPECT_CALL(mock, cplat_pinned_prompt_printf(_, CPLAT_PINNED_PROMPT_CHANNEL_STDERR, _))
         .Times(2)
-        .WillRepeatedly(Invoke(
+        .WillRepeatedly(
             [&errors](cplat_pinned_prompt *, cplat_pinned_prompt_channel, const char *text)
             {
                 errors.push_back(text);
                 return CPLAT_OK;
-            }));
+            });
 
     // Act
     test_binary_receive(data, sizeof(data)); // [手順] - 書き込みと削除が失敗する受信処理を実行する。
@@ -264,13 +264,13 @@ TEST(porterTestOutputTest, does_not_remove_path_when_creation_fails)
     // [Pre-Assert確認_異常系] - 詳細エラーの格納先を渡して、ファイル作成を 1 回試すこと。
     // [Pre-Assert手順] - パスは書き込むが、詳細エラーに EACCES を設定して、ファイル作成は失敗させる。
     EXPECT_CALL(mock, cplat_fopen_temp(_, _, _, _, NotNull()))
-        .WillOnce(Invoke(
+        .WillOnce(
             [](const char *, const char *, char *out, size_t capacity, cplat_error *detail) -> FILE *
             {
                 cplat_strcpy(out, capacity, "porter-test-not-owned");
                 cplat_error_capture_errno(detail, EACCES);
                 return nullptr;
-            }));
+            });
     EXPECT_CALL(mock, cplat_remove(_, _)).Times(0); // [Pre-Assert確認_異常系] - cplat_remove() が呼び出されないこと。
     // [Pre-Assert確認_異常系] - 作成の失敗の原因を含む表示が、標準エラー出力へ 1 回出力されること。
     // [Pre-Assert手順] - CPLAT_OK を返す。
@@ -691,7 +691,7 @@ TEST(porterTestOutputTest, main_reports_close_failure_at_exit)
             CPLAT_OK)); // [状態] - cplat_shutdown_request_register() から CPLAT_OK を返すように既定動作を設定する。
     // [状態] - 入力の待機で、接続を受け付けて最初のパケットを受信してから、入力の失敗を返して入力ループを抜ける。
     ON_CALL(mock_cplat, cplat_pinned_prompt_readline_fmt_at(_, _, _, _, _, _))
-        .WillByDefault(Invoke(
+        .WillByDefault(
             [&](cplat_pinned_prompt *, cplat_line_buffer *, const char *, int, const char *, va_list) -> int
             {
                 cplat_ipv4_endpoint peer_addr = {};
@@ -706,7 +706,7 @@ TEST(porterTestOutputTest, main_reports_close_failure_at_exit)
                     peer_received = received > 0U;
                 }
                 return CPLAT_ERR_UNKNOWN;
-            }));
+            });
 
     NiceMock<Mock_porter> mock_porter;
     auto *handle = reinterpret_cast<potr_context *>(0x4000);

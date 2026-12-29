@@ -351,12 +351,12 @@ TEST(tcpServerTest, session_stops_when_send_fails)
     // [Pre-Assert確認_異常系] - recv() が client、0 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - recv() から、"hello" を出力バッファーに設定して 5 を返す。
     EXPECT_CALL(mock_winsock, recv(_, _, _, client, _, _, 0))
-        .WillOnce(Invoke(
+        .WillOnce(
             [](const char *, const int, const char *, SOCKET, char *buf, int, int) -> int
             {
                 memcpy(buf, "hello", 5);
                 return 5;
-            }));
+            });
     // [Pre-Assert確認_異常系] - send() が client、5、0 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - send() から SOCKET_ERROR を返す。
     EXPECT_CALL(mock_winsock, send(_, _, _, client, _, 5, 0)).WillOnce(Return(SOCKET_ERROR));
@@ -385,12 +385,12 @@ TEST(tcpServerTest, session_stops_when_send_is_partial)
     // [Pre-Assert確認_異常系] - recv() が client、0 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - recv() から、"hello" を出力バッファーに設定して 5 を返す。
     EXPECT_CALL(mock_winsock, recv(_, _, _, client, _, _, 0))
-        .WillOnce(Invoke(
+        .WillOnce(
             [](const char *, const int, const char *, SOCKET, char *buf, int, int) -> int
             {
                 memcpy(buf, "hello", 5);
                 return 5;
-            }));
+            });
     // [Pre-Assert確認_異常系] - send() が client、5、0 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - send() から、一部だけの送信を表す 2 を返す。
     EXPECT_CALL(mock_winsock, send(_, _, _, client, _, 5, 0)).WillOnce(Return(2));
@@ -422,12 +422,12 @@ TEST(tcpServerTest, session_stops_when_send_fails)
     // [Pre-Assert確認_異常系] - read() が client を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - read() から、"hello" を出力バッファーに設定して 5 を返す。
     EXPECT_CALL(mock_unistd, read(_, _, _, client, _, _))
-        .WillOnce(Invoke(
+        .WillOnce(
             [](const char *, const int, const char *, int, void *buf, size_t) -> ssize_t
             {
                 memcpy(buf, "hello", 5);
                 return 5;
-            }));
+            });
     // [Pre-Assert確認_異常系] - write() が client、5U を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - write() から -1 を返す。
     EXPECT_CALL(mock_unistd, write(_, _, _, client, _, 5U)).WillOnce(Return((ssize_t)-1));
@@ -457,12 +457,12 @@ TEST(tcpServerTest, session_stops_when_send_is_partial)
     // [Pre-Assert確認_異常系] - read() が client を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - read() から、"hello" を出力バッファーに設定して 5 を返す。
     EXPECT_CALL(mock_unistd, read(_, _, _, client, _, _))
-        .WillOnce(Invoke(
+        .WillOnce(
             [](const char *, const int, const char *, int, void *buf, size_t) -> ssize_t
             {
                 memcpy(buf, "hello", 5);
                 return 5;
-            }));
+            });
     // [Pre-Assert確認_異常系] - write() が client、5U を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - write() から、一部だけの送信を表す 2 を返す。
     EXPECT_CALL(mock_unistd, write(_, _, _, client, _, 5U)).WillOnce(Return((ssize_t)2));

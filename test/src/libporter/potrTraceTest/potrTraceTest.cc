@@ -70,7 +70,7 @@ TEST(potrTraceTest, concurrent_initial_calls_create_and_publish_once)
     // [Pre-Assert手順] - cplat_tracer_create() から、生成開始を通知して障壁が開くまで待機し、expected_tracer を返す。
     EXPECT_CALL(mock_cplat, cplat_tracer_create(CPLAT_TRACER_CONCURRENCY_TRACER_MANAGED))
         .Times(1)
-        .WillOnce(Invoke(
+        .WillOnce(
             [&](cplat_tracer_concurrency_mode)
             {
                 std::unique_lock<std::mutex> lock(gate_mutex);
@@ -78,27 +78,27 @@ TEST(potrTraceTest, concurrent_initial_calls_create_and_publish_once)
                 gate_cv.notify_all();
                 gate_cv.wait(lock, [&]() { return allow_create_to_finish; });
                 return expected_tracer;
-            }));
+            });
     // [Pre-Assert確認_正常系] - cplat_tracer_set_name() が expected_tracer、"porter" と等しい文字列、0 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_tracer_set_name() から、その時点で公開済みのポインターを published_during_set_name へ保存して CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_tracer_set_name(expected_tracer, StrEq("porter"), 0))
-        .WillOnce(Invoke(
+        .WillOnce(
             [&](cplat_tracer *, const char *, int64_t)
             {
                 published_during_set_name = potr_trace_test_get_published();
                 return CPLAT_OK;
-            }));
+            });
     // [Pre-Assert確認_正常系] - cplat_thread_yield() が caller_count - 1 回以上呼び出されること。
     // [Pre-Assert手順] - cplat_thread_yield() から、待機側の呼び出し回数を waiter_yield_count へ数えて戻る。
     EXPECT_CALL(mock_cplat, cplat_thread_yield())
         .Times(AtLeast(static_cast<int>(caller_count - 1U)))
-        .WillRepeatedly(Invoke(
+        .WillRepeatedly(
             [&]()
             {
                 std::lock_guard<std::mutex> lock(gate_mutex);
                 ++waiter_yield_count;
                 gate_cv.notify_all();
-            }));
+            });
 
     // Act
     callers.emplace_back(
@@ -176,7 +176,7 @@ TEST(potrTraceTest, waiters_return_failure_and_a_later_call_retries)
     // [Pre-Assert手順] - cplat_tracer_create() から 1 回目は、生成開始を通知して障壁が開くまで待機し、nullptr を返す。2 回目は expected_tracer を返す。
     EXPECT_CALL(mock_cplat, cplat_tracer_create(CPLAT_TRACER_CONCURRENCY_TRACER_MANAGED))
         .Times(2)
-        .WillOnce(Invoke(
+        .WillOnce(
             [&](cplat_tracer_concurrency_mode)
             {
                 std::unique_lock<std::mutex> lock(gate_mutex);
@@ -184,7 +184,7 @@ TEST(potrTraceTest, waiters_return_failure_and_a_later_call_retries)
                 gate_cv.notify_all();
                 gate_cv.wait(lock, [&]() { return allow_failure; });
                 return static_cast<cplat_tracer *>(nullptr);
-            }))
+            })
         .WillOnce(Return(expected_tracer));
     // [Pre-Assert確認_正常系] - cplat_tracer_set_name() が expected_tracer、"porter" と等しい文字列、0 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_tracer_set_name() から CPLAT_OK を返す。
@@ -193,13 +193,13 @@ TEST(potrTraceTest, waiters_return_failure_and_a_later_call_retries)
     // [Pre-Assert手順] - cplat_thread_yield() から、待機側の呼び出し回数を waiter_yield_count へ数えて戻る。
     EXPECT_CALL(mock_cplat, cplat_thread_yield())
         .Times(AtLeast(1))
-        .WillRepeatedly(Invoke(
+        .WillRepeatedly(
             [&]()
             {
                 std::lock_guard<std::mutex> lock(gate_mutex);
                 ++waiter_yield_count;
                 gate_cv.notify_all();
-            }));
+            });
 
     // Act
     creator = std::thread(

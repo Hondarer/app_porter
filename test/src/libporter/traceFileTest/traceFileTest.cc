@@ -168,12 +168,12 @@ TEST_F(TraceFileTest, OpenNext_FailsWhenOwnerOnlyCannotBeApplied)
     // [Pre-Assert確認_異常系] - cplat_file_open() が 1 回だけ呼び出されること。
     // [Pre-Assert手順] - cplat_file_open() から、ファイルを作成せずに CPLAT_ERR_UNSUPPORTED を返す。
     EXPECT_CALL(mock_cplat, cplat_file_open(_, _, _, _))
-        .WillOnce(Invoke(
+        .WillOnce(
             [](cplat_file *, const char *, int, cplat_error *detail_out) -> int
             {
                 cplat_error_clear(detail_out);
                 return CPLAT_ERR_UNSUPPORTED;
-            }));
+            });
 
     // Pre-Assert
 
@@ -300,12 +300,12 @@ TEST_F(TraceFileTest, OpenNext_CountsRemoveFailures)
     std::string second = path_of(2U);
     // [状態] - 2 番目の世代に対する cplat_remove() が、削除せずに CPLAT_ERR_UNKNOWN を返すように設定する。
     ON_CALL(mock_cplat, cplat_remove(StrEq(second.c_str()), _))
-        .WillByDefault(Invoke(
+        .WillByDefault(
             [](const char *, cplat_error *detail_out) -> int
             {
                 cplat_error_clear(detail_out);
                 return CPLAT_ERR_UNKNOWN;
-            }));
+            });
 
     // Pre-Assert
 
@@ -360,12 +360,12 @@ TEST_F(TraceFileTest, Write_ReturnsIoErrorOnFailure)
     ASSERT_EQ(POTR_OK, open_next(1000U, 10U)); // [状態] - 記録ファイルを作成する。
     // [状態] - 以後の cplat_file_write() が CPLAT_ERR_UNKNOWN を返すように設定する。
     ON_CALL(mock_cplat, cplat_file_write(_, _, _, _))
-        .WillByDefault(Invoke(
+        .WillByDefault(
             [](cplat_file *, const void *, size_t, cplat_error *detail_out) -> int
             {
                 cplat_error_clear(detail_out);
                 return CPLAT_ERR_UNKNOWN;
-            }));
+            });
 
     // Pre-Assert
 

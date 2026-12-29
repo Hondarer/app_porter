@@ -27,13 +27,13 @@ TEST(tcpServerLinuxTest, platform_init_ignores_sigpipe)
     // [Pre-Assert確認_正常系] - sigaction() が SIGPIPE、nullptr 以外、nullptr を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - sigaction() から、渡された設定を記録して 0 を返す (プロセスの設定は変えない)。
     EXPECT_CALL(mock_signal, sigaction(_, _, _, SIGPIPE, NotNull(), nullptr))
-        .WillOnce(Invoke(
+        .WillOnce(
             [&](const char *, const int, const char *, int, const struct sigaction *act, struct sigaction *) -> int
             {
                 actual_handler = act->sa_handler;
                 actual_flags = act->sa_flags;
                 return 0;
-            }));
+            });
 
     // Act
     platform_init(test_session); // [手順] - platform_init() を呼び出す。
@@ -79,13 +79,13 @@ TEST(tcpServerLinuxTest, worker_closes_connection_when_write_fails)
     // [状態確認] - send() の戻り値が 5 であること。
     ASSERT_EQ(5, send(client_fd, "hello", 5, 0));
     ON_CALL(mock_unistd, write(_, _, _, _, _, 5U))
-        .WillByDefault(Invoke(
+        .WillByDefault(
             [](const char *, const int, const char *, int, const void *, size_t) -> ssize_t
             {
                 errno = EPIPE;
                 tcpserver_test_stop_running();
                 return -1;
-            })); // [状態] - write() から、ワーカーのループの継続フラグを 0 にして、errno に EPIPE を設定して -1 を返すように既定動作を設定する。
+            }); // [状態] - write() から、ワーカーのループの継続フラグを 0 にして、errno に EPIPE を設定して -1 を返すように既定動作を設定する。
 
     // Pre-Assert
 

@@ -30,35 +30,35 @@ protected:
     void SetUp() override
     {
         ON_CALL(mock_porter, potr_internal_window_init(_, _, _, _))
-            .WillByDefault(Invoke([](potr_internal_window *win, uint32_t seq, uint16_t count, uint16_t)
-            {
-                win->base_seq = win->next_seq = seq;
-                win->window_size = count;
-                return POTR_OK;
-            }));
+            .WillByDefault([](potr_internal_window *win, uint32_t seq, uint16_t count, uint16_t)
+     {
+         win->base_seq = win->next_seq = seq;
+         win->window_size = count;
+         return POTR_OK;
+     });
         ON_CALL(mock_porter, potr_internal_window_send_push(_, _))
             .WillByDefault(Invoke(this, &potrSendThreadEmissionTest::store_packet));
         ON_CALL(mock_porter, potr_internal_window_send_get(_, _, _))
             .WillByDefault(Invoke(this, &potrSendThreadEmissionTest::get_packet));
         ON_CALL(mock_porter, potr_internal_path_group_select(_, _, _))
-            .WillByDefault(Invoke([this](potr_context *, potr_internal_peer_context *, potr_internal_path_group_result *out)
-            {
-                // 経路選択と各経路の封緘で、それぞれ単調増加時計を読む。
-                cplat_monotonic_time selected_at = {};
-                if (cplat_monotonic_time_now(&selected_at) != CPLAT_OK)
-                {
-                    return POTR_ERR_IO;
-                }
-                *out = selection;
-                return POTR_OK;
-            }));
+            .WillByDefault([this](potr_context *, potr_internal_peer_context *, potr_internal_path_group_result *out)
+     {
+         // 経路選択と各経路の封緘で、それぞれ単調増加時計を読む。
+         cplat_monotonic_time selected_at = {};
+         if (cplat_monotonic_time_now(&selected_at) != CPLAT_OK)
+         {
+             return POTR_ERR_IO;
+         }
+         *out = selection;
+         return POTR_OK;
+     });
         ON_CALL(mock_porter, potr_internal_tcp_announce_ping_state_locked(_, _))
             .WillByDefault(Invoke(this, &potrSendThreadEmissionTest::announce_ping));
         ON_CALL(mock_porter, potr_internal_health_send_data_record(_, _, _))
-            .WillByDefault(Invoke([this](potr_context *, int path, cplat_monotonic_time sent_at)
-            {
-                last_send[path] = sent_at;
-            }));
+            .WillByDefault([this](potr_context *, int path, cplat_monotonic_time sent_at)
+     {
+         last_send[path] = sent_at;
+     });
     }
 
 private:

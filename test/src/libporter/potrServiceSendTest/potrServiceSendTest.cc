@@ -1115,7 +1115,7 @@ TEST_F(potrServiceSendTest, n1_blocking_send_waits_until_peer_suppression_is_rel
     // [Pre-Assert手順] - 最初の 3 回は抑制中として 1 を、以降は 0 を返す。
     EXPECT_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 10U, _, _, _))
         .Times(4)
-        .WillRepeatedly(Invoke(
+        .WillRepeatedly(
             [&](potr_context *, potr_peer_id, cplat_monotonic_time, int *, uint32_t *)
             {
                 int n = ++state_calls;
@@ -1128,7 +1128,7 @@ TEST_F(potrServiceSendTest, n1_blocking_send_waits_until_peer_suppression_is_rel
                     return 1;
                 }
                 return 0;
-            }));
+            });
 
     // Act
     std::thread sender(
@@ -1321,12 +1321,12 @@ TEST_F(potrServiceSendTest, n1_blocking_send_returns_canceled_when_send_thread_s
     // [状態] - peer 10 を検索できるようにする。
     ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U)).WillByDefault(Return(&peers[0]));
     ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 10U, _, _, _))
-        .WillByDefault(Invoke(
+        .WillByDefault(
             [&](potr_context *, potr_peer_id, cplat_monotonic_time, int *, uint32_t *)
             {
                 ++state_calls;
                 return 1;
-            })); // [状態] - peer 10 を常に抑制中とする。
+            }); // [状態] - peer 10 を常に抑制中とする。
     cplat_atomic_store_i32(&ctx.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
     // [状態] - 抑制の要求または送出上限を保持しているピアが 1 つあるものとする。
 

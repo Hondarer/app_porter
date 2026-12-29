@@ -114,8 +114,8 @@ void setup_stream(NiceMock<Mock_cplat> &mock_cplat, const TempJsoncFile &file, c
 {
     std::string real_path = file.path();
     ON_CALL(mock_cplat, cplat_file_open(_, StrEq(path), CPLAT_FILE_OPEN_READ, _))
-        .WillByDefault(Invoke([real_path](cplat_file *opened, const char *, int flags, cplat_error *detail_out) -> int
-                              { return delegate_real_cplat_file_open(opened, real_path.c_str(), flags, detail_out); }));
+        .WillByDefault([real_path](cplat_file *opened, const char *, int flags, cplat_error *detail_out) -> int
+                       { return delegate_real_cplat_file_open(opened, real_path.c_str(), flags, detail_out); });
 }
 
 bool has_issue(const recorded_validation &rec, potr_config_issue_kind kind, const std::string &path)
@@ -231,7 +231,7 @@ TEST(potrConfigValidateFileTest, abortsOnSyntaxIoAndMidValidationOom)
     // [Pre-Assert確認_異常系] - 300 以上の値を指定した cplat_malloc() が 2 回呼び出されること。
     // [Pre-Assert手順] - cplat_malloc() から 1 回目は製品 (prod) の処理へ委譲し、2 回目は nullptr を返す。
     EXPECT_CALL(mock_cplat, cplat_malloc(Ge(300U)))
-        .WillOnce(Invoke(delegate_real_cplat_malloc))
+        .WillOnce(delegate_real_cplat_malloc)
         .WillOnce(Return(nullptr));
 
     // Act_3

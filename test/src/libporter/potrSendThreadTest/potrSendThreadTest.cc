@@ -246,14 +246,14 @@ TEST(potrSendThreadTest, n1_deferred_entry_is_released_after_peer_resumes)
     // [状態] - 抑制の要求または送出上限を保持しているピアが 1 つあるものとする。
     // [状態] - ピア 5 の抑制の状態を、テストから切り替えられるようにする (最初は抑制中)。
     ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, 5U, _, _, _))
-        .WillByDefault(Invoke([&](potr_context *, potr_peer_id, cplat_monotonic_time, int *, uint32_t *)
-                              { return (int)cplat_atomic_load_i32(&suppressed, CPLAT_MEMORY_ORDER_ACQUIRE); }));
+        .WillByDefault([&](potr_context *, potr_peer_id, cplat_monotonic_time, int *, uint32_t *)
+                       { return (int)cplat_atomic_load_i32(&suppressed, CPLAT_MEMORY_ORDER_ACQUIRE); });
     ON_CALL(mock_porter, potr_internal_send_queue_peek_timed(_, _, _))
         .WillByDefault(Return(POTR_ERR_TIMEOUT)); // [状態] - 保留中の再確認では、追加のエントリはないものとする。
     // [状態] - 保留の解放の通知を、テストから検出できるようにする。
     ON_CALL(mock_porter, potr_internal_send_queue_complete_deferred(&ctx.send_queue, _, _))
-        .WillByDefault(Invoke([&](potr_internal_send_queue *, uint64_t, int)
-                              { cplat_atomic_store_i32(&released, 1, CPLAT_MEMORY_ORDER_RELEASE); }));
+        .WillByDefault([&](potr_internal_send_queue *, uint64_t, int)
+                       { cplat_atomic_store_i32(&released, 1, CPLAT_MEMORY_ORDER_RELEASE); });
     // Pre-Assert
     // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
     // [Pre-Assert手順] - 1 回目はピア 5 宛のエントリを返し、以降は停止を返す。
@@ -339,8 +339,8 @@ TEST(potrSendThreadTest, suppressed_sender_waits_until_resume_before_sending)
         // [Pre-Assert確認_正常系] - 抑制の解除の後に、取り出した 1 件の完了を 1 回通知すること。
         // [Pre-Assert手順] - potr_internal_send_queue_complete() から、completed を 1 にして戻る。
         EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue))
-            .WillOnce(Invoke([&](potr_internal_send_queue *)
-                             { cplat_atomic_store_i32(&completed, 1, CPLAT_MEMORY_ORDER_RELEASE); }));
+            .WillOnce([&](potr_internal_send_queue *)
+                      { cplat_atomic_store_i32(&completed, 1, CPLAT_MEMORY_ORDER_RELEASE); });
     }
     EXPECT_CALL(mock_porter,
                 potr_internal_send_queue_wait_flow(
@@ -779,8 +779,8 @@ TEST(potrSendThreadTest, oneway_idle_sender_skips_flow_control_check)
     // [Pre-Assert確認_正常系] - 取り出した 1 件の完了を 1 回通知すること。
     // [Pre-Assert手順] - potr_internal_send_queue_complete() から、completed を 1 にして戻る。
     EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue))
-        .WillOnce(Invoke([&](potr_internal_send_queue *)
-                         { cplat_atomic_store_i32(&completed, 1, CPLAT_MEMORY_ORDER_RELEASE); }));
+        .WillOnce([&](potr_internal_send_queue *)
+                  { cplat_atomic_store_i32(&completed, 1, CPLAT_MEMORY_ORDER_RELEASE); });
     // Act
     int actual_ret = potr_internal_send_thread_start(&ctx); // [手順] - send を開始する。
     while (cplat_atomic_load_i32(&completed, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)

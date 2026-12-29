@@ -369,7 +369,7 @@ TEST(porter_config_checkTest, checksRolesAuthFilesAndSingleParseGuarantee)
     bool swapped = false;
     // [状態] - cplat_stat() から、cert_file の確認時に cf.jsonc を別サービスの内容へ差し替えた後、製品 (prod) の処理へ委譲するように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_stat(_, _, _))
-        .WillByDefault(Invoke(
+        .WillByDefault(
             [&](cplat_file_stat_t *st, cplat_error *detail, const char *p) -> int
             {
                 if (!swapped && p != nullptr && std::string(p) == cert_ok)
@@ -381,7 +381,7 @@ TEST(porter_config_checkTest, checksRolesAuthFilesAndSingleParseGuarantee)
                         "\"127.0.0.1\",\"dst_port\":5001}}}");
                 }
                 return delegate_real_cplat_stat(st, detail, p);
-            }));
+            });
 
     // Act_2
     int rc_cf = run_cli({"porter-config-check", "--check-files", cf_path}, &out, &err);

@@ -69,8 +69,8 @@ void setup_stream(NiceMock<Mock_cplat> &mock_cplat, const TempJsoncFile &file, c
 {
     std::string real_path = file.path();
     ON_CALL(mock_cplat, cplat_file_open(_, StrEq(path), CPLAT_FILE_OPEN_READ, _))
-        .WillByDefault(Invoke([real_path](cplat_file *opened, const char *, int flags, cplat_error *detail_out) -> int
-                              { return delegate_real_cplat_file_open(opened, real_path.c_str(), flags, detail_out); }));
+        .WillByDefault([real_path](cplat_file *opened, const char *, int flags, cplat_error *detail_out) -> int
+                       { return delegate_real_cplat_file_open(opened, real_path.c_str(), flags, detail_out); });
 }
 } // namespace
 

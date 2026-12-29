@@ -214,10 +214,10 @@ TEST(apiContextCleanupTest, frees_return_source_replay_records_once)
     EXPECT_CALL(mock_cplat, cplat_free(nullptr)).Times(2);
     // [Pre-Assert確認_正常系] - 先頭の記録を 1 回だけ解放すること。
     // [Pre-Assert手順] - 確保した記録を解放する。
-    EXPECT_CALL(mock_cplat, cplat_free(first)).Times(1).WillOnce(Invoke(delegate_real_cplat_free));
+    EXPECT_CALL(mock_cplat, cplat_free(first)).Times(1).WillOnce(delegate_real_cplat_free);
     // [Pre-Assert確認_正常系] - 後続の記録を 1 回だけ解放すること。
     // [Pre-Assert手順] - 確保した記録を解放する。
-    EXPECT_CALL(mock_cplat, cplat_free(second)).Times(1).WillOnce(Invoke(delegate_real_cplat_free));
+    EXPECT_CALL(mock_cplat, cplat_free(second)).Times(1).WillOnce(delegate_real_cplat_free);
     // Act
     api_context_dispose_resources(&ctx);
     api_context_dispose_resources(&ctx);
@@ -256,7 +256,7 @@ TEST(apiContextCleanupTest, frees_udp_send_refusals_once)
     {
         // [Pre-Assert確認_正常系] - 経路ごとの状態を 1 回だけ解放すること。
         // [Pre-Assert手順] - 確保した状態を解放する。
-        EXPECT_CALL(mock_cplat, cplat_free(refusals.entries)).Times(1).WillOnce(Invoke(delegate_real_cplat_free));
+        EXPECT_CALL(mock_cplat, cplat_free(refusals.entries)).Times(1).WillOnce(delegate_real_cplat_free);
     }
 
     // Act

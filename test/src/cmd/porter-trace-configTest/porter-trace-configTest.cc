@@ -488,10 +488,10 @@ TEST(porter_trace_configTest, retriesRenameTwiceAndKeepsOriginalOnFailure)
     // [Pre-Assert確認_異常系] - cplat_sleep() が 3 秒で 2 回呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_sleep(_))
         .Times(2)
-        .WillRepeatedly(Invoke([three_seconds](cplat_timespan span) {
-            EXPECT_EQ(0, memcmp(&span, &three_seconds, sizeof(span))); // [確認_異常系] - 待つ時間が 3 秒であること。
-            return CPLAT_OK;
-        }));
+        .WillRepeatedly([three_seconds](cplat_timespan span) {
+     EXPECT_EQ(0, memcmp(&span, &three_seconds, sizeof(span))); // [確認_異常系] - 待つ時間が 3 秒であること。
+     return CPLAT_OK;
+ });
 
     // Act
     int rc = run_cli({"disable", "--trace-file", trace, "--all"}, &out, &err);
@@ -520,7 +520,7 @@ TEST(porter_trace_configTest, succeedsWhenRenameRecovers)
         .Times(3)
         .WillOnce(Return(CPLAT_ERR_BUSY))
         .WillOnce(Return(CPLAT_ERR_BUSY))
-        .WillOnce(Invoke(delegate_real_cplat_rename));
+        .WillOnce(delegate_real_cplat_rename);
     // [Pre-Assert確認_正常系] - cplat_sleep() が 2 回呼び出されること (実際には待たない)。
     EXPECT_CALL(mock_cplat, cplat_sleep(_)).Times(2).WillRepeatedly(Return(CPLAT_OK));
 

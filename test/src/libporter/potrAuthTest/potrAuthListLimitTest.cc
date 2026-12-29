@@ -188,12 +188,12 @@ TEST(potrAuthListSizeFailureTest, reports_invalid_arguments_and_openssl_failures
     // [Pre-Assert手順] - X509_STORE_CTX_new() から 1 回目は nullptr を返し、2 回目以降は OpenSSL の処理へ委譲する。
     EXPECT_CALL(mock_openssl, X509_STORE_CTX_new(_, _, _))
         .WillOnce(Return(nullptr))
-        .WillRepeatedly(Invoke(delegate_real_X509_STORE_CTX_new));
+        .WillRepeatedly(delegate_real_X509_STORE_CTX_new);
     // [Pre-Assert確認_異常系] - X509_STORE_CTX_get0_chain() が 1 回以上呼び出されること。
     // [Pre-Assert手順] - X509_STORE_CTX_get0_chain() から 1 回目は nullptr を返し、2 回目以降は OpenSSL の処理へ委譲する。
     EXPECT_CALL(mock_openssl, X509_STORE_CTX_get0_chain(_, _, _, _))
         .WillOnce(Return(nullptr))
-        .WillRepeatedly(Invoke(delegate_real_X509_STORE_CTX_get0_chain));
+        .WillRepeatedly(delegate_real_X509_STORE_CTX_get0_chain);
     // [Pre-Assert確認_異常系] - i2d_X509() が 1 回呼び出されること。
     // [Pre-Assert手順] - i2d_X509() から -1 を返す。
     EXPECT_CALL(mock_openssl, i2d_X509(_, _, _, _, _)).WillOnce(Return(-1));
