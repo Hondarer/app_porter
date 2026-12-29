@@ -197,8 +197,11 @@ int wait_readable(cplat_socket_watch *const *watches, size_t count, cplat_socket
  * TCP の受信を、指定に従って止める。
  * s_is_second_path_held では、kReceiver が 2 つ目の経路で DATA を読んだ直後に、切断の通知があるまで止める。
  * s_is_fin_matched では、FIN を読んだ局を、もう片方の局も FIN を読むまで止める。どちらの局も FIN_ACK を待つ状態になる。
- * さらに、kReceiver の先に読んだ経路の FIN_ACK を、2 つ目の経路が FIN を読むまで止める。
- * 自局を閉じ終える前に、2 つ目の経路に残した DATA と PING が処理される。
+ * さらに、kReceiver の先に読んだ経路の FIN_ACK と、kSender のすべての経路の FIN_ACK を、kReceiver の 2 つ目の経路が FIN を読むまで止める。
+ * どちらの局も閉じ終える前に、2 つ目の経路に残した DATA と PING が処理される。
+ * kSender を止めずに先に閉じると、未読のデータが残る経路はリセットされる。Windows では、リセットを受けた側の未読のデータも失われ、
+ * kReceiver の 2 つ目の経路が FIN を読めないことがある。
+ * see: https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-closesocket
  */
 int receive_stream(cplat_socket sock, void *buf, size_t size, size_t *received, cplat_error *detail)
 {
@@ -244,7 +247,7 @@ int receive_stream(cplat_socket sock, void *buf, size_t size, size_t *received, 
         }
     }
 
-    if (s_is_fin_matched != 0 && station == kReceiver && s_first_path == sock && (flags & POTR_FLAG_FIN_ACK) != 0U)
+    if (s_is_fin_matched != 0 && (station == kSender || s_first_path == sock) && (flags & POTR_FLAG_FIN_ACK) != 0U)
     {
         (void)s_changed.wait_for(lock, kLimit, [] { return s_is_second_path_finished != 0; });
     }
