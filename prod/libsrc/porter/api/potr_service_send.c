@@ -52,22 +52,22 @@ static void note_queue_full_if_deferred(potr_context *ctx);
  */
 static cplat_timespan flow_recheck_timeout(void);
 
-static int push_message(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size, size_t capacity,
-                        uint16_t base_flags, int wait);
+static int push_message(potr_context *ctx, potr_peer_id peer_id, const uint64_t *epoch, const uint8_t *ptr, size_t size,
+                        size_t capacity, uint16_t base_flags, int wait);
 static int peer_is_suppressed(potr_context *ctx, potr_peer_id peer_id, potr_internal_optional_monotonic_time *now_out);
 static int wait_trace_sendable(potr_context *ctx, int blocking);
 static int wait_peer_sendable(potr_context *ctx, potr_peer_id peer_id, int blocking, int record_blocking);
 static void wait_deferred_sent(potr_context *ctx, potr_peer_id peer_id, const potr_internal_send_waiter *waiter,
                                int record_blocking);
 static int finish_blocking_send(potr_context *ctx, potr_internal_send_waiter *waiter);
-static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size, int flags,
-                        uint16_t base_flags, int record_blocking);
+static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint64_t *epoch, const uint8_t *ptr, size_t size,
+                        int flags, uint16_t base_flags, int record_blocking);
 static int send_to_peers_nonblocking(potr_context *ctx, const potr_peer_id *ids, int n_ids, const uint8_t *ptr,
                                      size_t size, uint16_t base_flags);
 static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *data, size_t size, int flags,
                      potr_send_results *results);
-static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size, int flags,
-                          uint16_t base_flags, potr_send_results *results);
+static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint64_t *epoch, const uint8_t *ptr,
+                          size_t size, int flags, uint16_t base_flags, potr_send_results *results);
 static int send_to_group_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size,
                               uint16_t base_flags);
 static int is_released_station_blocked(potr_context *ctx, potr_peer_id peer_id);
@@ -179,9 +179,10 @@ static cplat_timespan flow_recheck_timeout(void)
  * 1 メッセージ分を capacity [byte] ごとの断片に分けて、送信キューへ登録する。呼び出し元は登録用ロックを保持する。
  * wait が 0 の場合、呼び出し元は全断片分の空きを確認済みである。登録用ロックの保持中は
  * 他の登録元が空きを減らさないため、確認後の登録は満杯で失敗しない。
+ * epoch には、TCP で、接続を確かめる前に取得した破棄の世代を指定する。NULL の場合は、登録する時点の世代を付ける。
  */
-static int push_message(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size, size_t capacity,
-                        uint16_t base_flags, int wait)
+static int push_message(potr_context *ctx, potr_peer_id peer_id, const uint64_t *epoch, const uint8_t *ptr, size_t size,
+                        size_t capacity, uint16_t base_flags, int wait)
 {
     size_t remaining = size;
     int result = POTR_OK;
@@ -232,11 +233,21 @@ static int push_message(potr_context *ctx, potr_peer_id peer_id, const uint8_t *
                     potr_internal_send_queue_wait_flow(&ctx->send_queue, &generation, flow_recheck_timeout());
                 }
             }
+            else if (epoch != NULL)
+            {
+                result = potr_internal_send_queue_push_wait_epoch(&ctx->send_queue, peer_id, *epoch, elem_flags, ptr,
+                                                                  (uint16_t)chunk, &ctx->send_thread_running);
+            }
             else
             {
                 result = potr_internal_send_queue_push_wait(&ctx->send_queue, peer_id, elem_flags, ptr, (uint16_t)chunk,
                                                             &ctx->send_thread_running);
             }
+        }
+        else if (epoch != NULL)
+        {
+            result = potr_internal_send_queue_push_epoch(&ctx->send_queue, peer_id, *epoch, elem_flags, ptr,
+                                                         (uint16_t)chunk);
         }
         else
         {
@@ -423,9 +434,10 @@ static int finish_blocking_send(potr_context *ctx, potr_internal_send_waiter *wa
  * 待ち合わせを指定した送信は、空きを待って登録し、最後の断片の送出の完了まで待つ。
  * 断片を送信できなかった場合は、送信スレッドが受け皿に記録した結果を返す。
  * record_blocking が非 0 の場合は、全ピア宛の送信として、止める状態のピアによる妨げを記録する。
+ * epoch は push_message() と同じである。
  */
-static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size, int flags,
-                        uint16_t base_flags, int record_blocking)
+static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint64_t *epoch, const uint8_t *ptr, size_t size,
+                        int flags, uint16_t base_flags, int record_blocking)
 {
     potr_internal_send_waiter waiter;
     size_t capacity = elem_payload_capacity(ctx);
@@ -471,7 +483,7 @@ static int send_to_peer(potr_context *ctx, potr_peer_id peer_id, const uint8_t *
 
     if (result == POTR_OK)
     {
-        result = push_message(ctx, peer_id, ptr, size, capacity, base_flags, blocking);
+        result = push_message(ctx, peer_id, epoch, ptr, size, capacity, base_flags, blocking);
     }
 
     potr_internal_send_queue_unlock_push(&ctx->send_queue);
@@ -543,7 +555,7 @@ static int send_to_peers_nonblocking(potr_context *ctx, const potr_peer_id *ids,
 
     for (i = 0; result == POTR_OK && i < n_ids; i++)
     {
-        result = push_message(ctx, ids[i], ptr, size, capacity, base_flags, 0);
+        result = push_message(ctx, ids[i], NULL, ptr, size, capacity, base_flags, 0);
     }
 
     potr_internal_send_queue_unlock_push(&ctx->send_queue);
@@ -564,6 +576,8 @@ static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *dat
     uint16_t base_flags = 0;
     unsigned max_message_size;
     uint8_t *compress_buf = NULL;
+    uint64_t epoch = 0U;
+    const uint64_t *epoch_ptr = NULL;
     int result;
 
     if (ctx == NULL || data == NULL || size == 0 || size > (size_t)ctx->global.max_message_size)
@@ -616,6 +630,16 @@ static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *dat
     if (!ctx->is_multi_peer && potr_internal_block_is_service_blocked(ctx))
     {
         return POTR_ERR_BLOCKED;
+    }
+
+    if (is_tcp_type(ctx->service.type))
+    {
+        /*
+         * 接続を確かめる前に世代を取得する。確かめてから登録するまでに接続が切れても、登録したデータの世代が古くなり、
+         * 送信スレッドが、つなぎ直した後の接続へ送らずに捨てる。
+         */
+        epoch = potr_internal_send_queue_drop_epoch(&ctx->send_queue);
+        epoch_ptr = &epoch;
     }
 
     if (ctx->service.auth == POTR_AUTH_CERT && !ctx->is_multi_peer)
@@ -717,7 +741,7 @@ static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *dat
         }
     }
 
-    result = route_and_send(ctx, peer_id, ptr, size, flags, base_flags, results);
+    result = route_and_send(ctx, peer_id, epoch_ptr, ptr, size, flags, base_flags, results);
 
     if (compress_buf != NULL)
     {
@@ -728,9 +752,12 @@ static int send_impl(potr_context *handle, potr_peer_id peer_id, const void *dat
     return result;
 }
 
-/* 宛先を決めて送信キューへ登録する。N:1 では peer_id でピアを選び、1:1 では peer_id を無視する。 */
-static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t *ptr, size_t size, int flags,
-                          uint16_t base_flags, potr_send_results *results)
+/*
+ * 宛先を決めて送信キューへ登録する。N:1 では peer_id でピアを選び、1:1 では peer_id を無視する。
+ * epoch は push_message() と同じで、N:1 では使わない。
+ */
+static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint64_t *epoch, const uint8_t *ptr,
+                          size_t size, int flags, uint16_t base_flags, potr_send_results *results)
 {
     /* N:1 モードでは、peer_id に基づいてルーティングする。 */
     if (ctx->is_multi_peer)
@@ -856,7 +883,7 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
                 }
                 else
                 {
-                    send_result = send_to_peer(ctx, ids[i], ptr, size, flags, base_flags, 1);
+                    send_result = send_to_peer(ctx, ids[i], NULL, ptr, size, flags, base_flags, 1);
                 }
 
                 record_send_result(results, (size_t)i, ids[i], send_result);
@@ -938,14 +965,14 @@ static int route_and_send(potr_context *ctx, potr_peer_id peer_id, const uint8_t
                 return POTR_ERR_DISCONNECTED;
             }
 
-            send_result = send_to_peer(ctx, peer_id, ptr, size, flags, base_flags, 0);
+            send_result = send_to_peer(ctx, peer_id, NULL, ptr, size, flags, base_flags, 0);
             record_send_result(results, 0U, peer_id, send_result);
             return send_result;
         }
     }
 
     /* 1:1 モードでは、peer_id を無視する。 */
-    return send_to_peer(ctx, POTR_PEER_NA, ptr, size, flags, base_flags, 0);
+    return send_to_peer(ctx, POTR_PEER_NA, epoch, ptr, size, flags, base_flags, 0);
 }
 
 /*

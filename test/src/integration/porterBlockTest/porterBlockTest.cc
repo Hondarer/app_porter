@@ -273,6 +273,8 @@ class porterBlockTest : public TestWithParam<BlockParam>
     potr_context *receiver = nullptr;
     potr_global_config global = {};
     potr_service_def service = {};
+    int sender_close_ret = POTR_OK; /**< 期待する、送信役の potr_service_close() の戻り値です。 */
+    int _pad = 0;
 
     // [サブ手順 名前=porterBlockTest.SetUp]
     void SetUp() override
@@ -329,8 +331,8 @@ class porterBlockTest : public TestWithParam<BlockParam>
     void TearDown() override
     {
         // [手順] - 開いている送信役と受信役を閉じる。
-        // [確認_正常系] - 送信役の potr_service_close() の戻り値が POTR_OK であること。
-        EXPECT_EQ(POTR_OK, (sender != nullptr) ? potr_service_close(sender) : POTR_OK);
+        // [確認_正常系] - 送信役の potr_service_close() の戻り値が sender_close_ret であること。
+        EXPECT_EQ(sender_close_ret, (sender != nullptr) ? potr_service_close(sender) : sender_close_ret);
 
         // [確認_正常系] - 受信役の potr_service_close() の戻り値が POTR_OK であること。
         EXPECT_EQ(POTR_OK, (receiver != nullptr) ? potr_service_close(receiver) : POTR_OK);
@@ -435,6 +437,10 @@ TEST_P(porterBlockTest, communication_stops_and_resumes_on_the_same_handles)
     // [サブ手順参照 名前=porterBlockTest.openPair 回数=PARAM]
     // [状態確認] - openPair() で致命的な失敗がないこと。
     ASSERT_NO_FATAL_FAILURE(openPair());
+
+    // [状態] - TCP の送信役の close の期待値を POTR_ERR_DISCONNECTED とする。(閉塞で切れた接続のデータは、届いたことを確かめられないため)
+    sender_close_ret = (param.type == POTR_TYPE_TCP) ? POTR_ERR_DISCONNECTED : POTR_OK;
+
     const bool is_sender = param.role == POTR_ROLE_SENDER;
 
     // Pre-Assert
@@ -539,6 +545,10 @@ TEST_P(porterBlockPathTest, remaining_path_continues_until_all_paths_are_blocked
     // [サブ手順参照 名前=porterBlockTest.openPair 回数=PARAM]
     // [状態確認] - openPair() で致命的な失敗がないこと。
     ASSERT_NO_FATAL_FAILURE(openPair());
+
+    // [状態] - TCP の送信役の close の期待値を POTR_ERR_DISCONNECTED とする。(閉塞で切れた接続のデータは、届いたことを確かめられないため)
+    sender_close_ret = (param.type == POTR_TYPE_TCP) ? POTR_ERR_DISCONNECTED : POTR_OK;
+
     std::vector<int> rets;
     std::vector<int> send_rets;
 

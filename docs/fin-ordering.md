@@ -19,7 +19,7 @@ potr_service_send() 完了
 
 という競合が起こりえます。
 
-そのため、TCP では protocol-level の `FIN` / `FIN_ACK` を用いて「最後に送った DATA が receiver 側で処理され、同期 `POTR_EVENT_DATA` callback が return するまで」を close 完了条件にしています。
+そのため、TCP では protocol-level の `FIN` / `FIN_ACK` を用いて「送ったすべての DATA を、receiver 側がコールバックの待ち行列に入れるまで」を close の成功の条件にしています。
 
 ## 保証粒度
 
@@ -27,10 +27,11 @@ potr_service_send() 完了
 
 - receiver 側での `recv_window` からの最終 DATA の pop
 - 復号および展開の完了
-- 同期 `potr_recv_fn(POTR_EVENT_DATA)` の復帰 (return)
+- メッセージをコールバックの待ち行列に入れること
 
-以下は保証対象外です。
+この時点を「届いた」と呼びます。以下は保証対象外です。
 
+- `potr_recv_fn(POTR_EVENT_DATA)` の呼び出しと復帰 (return)。待ち行列に入れたメッセージは、コールバックを担うスレッドが順に渡します
 - アプリケーション callback 内部で起動した非同期処理の完了
 - callback 後の外部 I/O 完了
 - N:1 の `potr_peer_disconnect()` 側完了通知
@@ -69,9 +70,34 @@ TCP (`POTR_TYPE_TCP` / `POTR_TYPE_TCP_BIDIR`) の送信側 `potr_service_close()
 6. FIN_ACK 受信後に connect thread / socket teardown
 ```
 
-FIN は、接続しているすべての経路へ送ります。1 本以上の経路で送れれば、残りの経路で送れなくても、FIN_ACK を待ちます。相手は、最初に届いた FIN を処理した時点で、残りの経路の接続も閉じるためです。
+FIN は、接続しているすべての経路へ送ります。1 本以上の経路で送れれば、残りの経路で送れなくても、FIN_ACK を待ちます。相手は、最初に届いた FIN だけを処理し、FIN_ACK をすべての経路へ返すためです。
 
 待機時間は global 設定 `tcp_close_timeout` で制御します。タイムアウト時は強制 close を行い `POTR_ERR_TIMEOUT` を返します。
+
+次の場合は、手順 4 と 5 を行いません。
+
+- 相手の正常な FIN を先に処理した
+- 接続している経路がない
+- サービスを閉塞している
+
+### TCP: close の戻り値の決定
+
+`potr_service_close()` は、手順 5 が終わった後に、次の順で戻り値を 1 か所で決めます。相手が先に FIN を送った場合も同じです。
+
+1. FIN_ACK を受けないまま、いずれかのスレッドが期限で待機または書き込みを打ち切った場合は `POTR_ERR_TIMEOUT`
+2. 届いたことを確かめられないデータがある場合は `POTR_ERR_DISCONNECTED`
+3. どちらでもない場合は `POTR_OK`
+
+確かめられないデータの有無は、次の 2 つの記録で判断します。どちらも `send_window_mutex` で保護します。
+
+Table: 届いたことを確かめるための記録
+
+| 記録 | 1 にする契機 | 0 に戻す契機 |
+|---|---|---|
+| `tcp_has_unconfirmed` (いまの接続に、確認を待つデータがある) | メッセージの最後の断片まで、いまの接続に書いた | 期待する FIN_ACK を受けた。すべての経路が切れた |
+| `tcp_has_undelivered` (確かめられなくなったデータがある) | `tcp_has_unconfirmed` が 1 のまま、すべての経路が切れた。待ち合わせなしの送信のデータを、送れずに捨てた。書き終えたことを記録する前に、その接続が切れた | 戻さない |
+
+待ち合わせありの送信で、送れずに捨てたデータは、送信がエラーを返すため記録しません。
 
 ## 受信側
 
@@ -117,22 +143,41 @@ receiver:
   → current session をリセット
 ```
 
-このため sender 側の `potr_service_close()` は、receiver 側 callback 完了後に close 成功へ進みます。
+このため sender 側の `potr_service_close()` は、receiver 側がすべてのメッセージを待ち行列に入れた後に close 成功へ進みます。receiver 側の callback の完了は待ちません。
 
 受信側サービス自体は auto-close しません。TCP セッションだけを閉じ、listen / accept は継続します。
+
+### TCP: 捨てたデータがある場合は FIN_ACK を返さない
+
+受信側は、いまの接続で受け取った DATA を待ち行列に入れずに捨てた場合、そのことを `tcp_recv_data_dropped` に記録します。  
+記録がある接続で FIN を処理するときは、FIN_ACK を返さずに、すべての経路の接続を閉じます。送信側は、確認を受けないまま接続が切れるため、`POTR_ERR_DISCONNECTED` を返します。
+
+Table: DATA を捨てる契機と、接続の扱い
+
+| 契機 | 接続の扱い |
+|---|---|
+| 待ち行列の容量を超えた | すべての経路の接続を閉じる |
+| `max_message_size` を超えた | 接続を続け、FIN を受けたときに確認を返さない |
+| 展開できない | 接続を続け、FIN を受けたときに確認を返さない |
+| 論理 CONNECTED の前に届いた、または先頭の断片がない | 接続を続け、FIN を受けたときに確認を返さない |
+| 通知の領域を確保できないなど、サービスを続けられない異常 (`fatal_error`) が起きた | 受信を終える。別の経路で FIN を処理する場合も、確認を返さない |
+
+- 記録は、すべての経路が切れて次の接続が始まるときに 0 に戻します。サービスを続けられない異常は `fatal_error` で判定し、サービスを閉じるまで 0 に戻りません。
+- 自局の `potr_service_close()` が FIN_ACK を待っている場合も、接続を閉じます。両端が互いに確認を返さずに待ち続けることを防ぐためです。
 
 ### TCP: FIN の後に、ほかの経路に残ったフレーム
 
 TCP では、同じ DATA と FIN をすべての経路へ送ります。ある経路で FIN を処理した時点で、ほかの経路には、同じセッションの PING、DATA、FIN が未処理のまま残っている場合があります。  
-これらを処理すると、切断の後に、同じセッションの接続、DATA、切断をもう一度通知することになります。そのため、FIN を処理した経路の受信を終え、ほかの経路の接続を次のとおり扱います。
+これらを処理すると、切断の後に、同じセッションの接続、DATA、切断をもう一度通知することになります。そのため、FIN を処理した経路を含むすべての経路の接続を、次のとおり扱います。
 
-Table: FIN を処理した時点の状態と、ほかの経路の接続の扱い
+Table: FIN を処理した時点の状態と、すべての経路の接続の扱い
 
-| 自局の状態 | ほかの経路の接続 | 残ったフレームの扱い |
+| 自局の状態 | すべての経路の接続 | 残ったフレームの扱い |
 |---|---|---|
 | `potr_service_close()` が FIN_ACK を待っていない | すぐに閉じる | 処理しない |
 | `potr_service_close()` が FIN_ACK を待っている (両端が同時に閉じた) | `potr_service_close()` が待機を終えるまで残す | FIN_ACK だけを処理し、残りを破棄する。通信記録の結果は `SESSION` |
 
+- 両端が同時に閉じた場合は、FIN を処理した経路も読み続けます。先に閉じると、経路が 1 本の場合に相手の FIN_ACK を読めず、すべてのデータが届いていても、届いたことを確かめられないためです。
 - どの経路の FIN_ACK でも、`potr_service_close()` の待機を終えられます。
 - FIN_ACK だけを処理する接続は、FIN を処理した時点の接続の世代 (`tcp_conn_generation[]`) で見分けます。つなぎ直した接続は世代が変わるため、破棄の対象になりません。
 - 通常の終了では、完了目標までの DATA がそろってから FIN を処理するため、DATA を失いません。閉塞による FIN には完了目標がないため、ほかの経路に残った DATA は配信しません。
@@ -166,7 +211,7 @@ DATA[seq=N] --------> pop -> callback(DATA)
 
 ```text
 sender                         receiver
-DATA[seq=N] ----------------> pop -> callback(DATA) return
+DATA[seq=N] ----------------> pop -> コールバックの待ち行列に入れる
 FIN[target_valid, ack_num=N+1] -> pending または即時解消
                                  target 到達
                                  -> FIN_ACK[ack_num=N+1]
@@ -199,9 +244,12 @@ Table: FIN 順序制御のエッジ ケースと解消パス
 | RAW モードの 1 対 1 で、何も受け取っていないセッションから FIN だけが届いた | `reorder_timeout` だけ DATA を待ち、届かなければ、欠落を通知せずに受信の状態を初期化する。失った DATA の位置が決まらないため |
 | `unicast_raw_group` で、受信ウィンドウの基点が決まる前に FIN が届いた | 待つ対象の DATA が分からないため、保留せずに FIN として終える |
 | TCP close wait 中に FIN_ACK 未着 | `tcp_close_timeout` 超過で強制 close、`potr_service_close()` は `POTR_ERR_TIMEOUT` |
+| TCP で、確認を受ける前にすべての経路が切れた (つなぎ直した場合を含む) | `potr_service_close()` は、残りのデータの送信と確認を行ってから `POTR_ERR_DISCONNECTED` |
+| TCP で、相手の FIN を先に処理し、確認を受けていないデータがある | FIN を送らずに `POTR_ERR_DISCONNECTED` |
+| TCP で、受信側が受け取った DATA を捨てた後に FIN を処理した | FIN_ACK を返さずに、すべての経路の接続を閉じる。送信側は `POTR_ERR_DISCONNECTED` |
 | TCP で送信を続けられない異常が起き、送信できなかったデータがある | 残ったデータを送らずに破棄し、`potr_service_close()` は `POTR_ERR_DISCONNECTED` |
 | 閉塞による FIN が、最後の DATA より先に届いた | 完了目標がないため、DATA を待たずに切断する。後から届いた DATA は、終了したセッションのものとして扱う |
-| TCP で、ある経路の FIN を処理した後、ほかの経路に同じセッションのフレームが残っている | すべての経路の接続を終え、残ったフレームを配信も通知もしない。自局が FIN_ACK を待っている間は、FIN_ACK だけを処理する |
+| TCP で、ある経路の FIN を処理した後、ほかの経路に同じセッションのフレームが残っている | すべての経路の接続を終え、残ったフレームを配信も通知もしない。自局が FIN_ACK を待っている間は、すべての経路の接続を残し、FIN_ACK だけを処理する |
 | `send_window.next_seq` が wrap して 0 | `FIN_TARGET_VALID` の有無で no-data FIN と区別するため問題なし |
 
 ## 対象通信種別
@@ -223,10 +271,13 @@ Table: FIN 順序制御の実装ファイルと役割
 
 | ファイル | 役割 |
 |---|---|
-| `prod/libsrc/porter/api/potr_service_close.c` | TCP close の `FIN` 送信、`FIN_ACK` 待機、タイムアウト処理 |
+| `prod/libsrc/porter/api/potr_service_close.c` | TCP close の `FIN` 送信、`FIN_ACK` 待機、タイムアウト処理、戻り値の決定 |
 | `prod/libsrc/porter/thread/potr_block_apply.c` | 閉塞による FIN の送信、未送信のデータの破棄 |
+| `prod/libsrc/porter/thread/potr_send_thread.c` | TCP のデータの送信の完了と、確認を待つデータの記録 |
+| `prod/libsrc/porter/thread/potr_connect_thread.c` | 接続の終わりの確定と、確かめられなくなったデータの記録 |
+| `prod/libsrc/porter/thread/thread_recv_slot.c` | 受け取った DATA を捨てたことの記録 |
 | `prod/libsrc/porter/thread/thread_recv_fin.c` | UDP/TCP 共通の pending FIN 判定、切断発火、TCP の `FIN_ACK` 送受信と、FIN を処理した時点の全経路の接続の終了 |
 | `prod/libsrc/porter/thread/potr_recv_thread.c` | 受信ループからの FIN 判定と発火の呼び出し、FIN を処理した接続に残ったフレームの破棄、必要なロックの保持 |
 | `prod/libsrc/porter/protocol/packet.c` | `potr_internal_packet_build_fin()` / `potr_internal_packet_build_fin_ack()` |
 | `prod/libsrc/porter/protocol/config_decode.c` | 設定ファイルの `tcp_close_timeout` の読み込み (項目の定義は `config_schema.c`) |
-| `prod/include_internal/porter/potr_context.h` | close wait 状態、`pending_fin` / `fin_target_seq`、FIN を処理した接続の世代 (`tcp_finished_generation[]`) などの保持 |
+| `prod/include_internal/porter/potr_context.h` | close wait 状態、届いたことを確かめるための記録、`pending_fin` / `fin_target_seq`、FIN を処理した接続の世代 (`tcp_finished_generation[]`) などの保持 |

@@ -327,6 +327,16 @@ int potr_internal_handle_begin_close(potr_context *handle, potr_context **ctx)
             cplat_atomic_store_i32(&target->tcp_publish_stopped, 1, CPLAT_MEMORY_ORDER_RELEASE);
             potr_internal_tcp_close_deadline_publish(target);
 
+            /*
+             * 鍵の確立など、公開前の接続の準備で待つスレッドを先に中断する。受付済みの API の終わりを待った後に
+             * 中断すると、API が使える時間が、接続の準備の待ち時間の分だけ短くなる。
+             * tcp_state_mutex を取得するため、ハンドル管理ロックを離して呼び出す。
+             * 状態は HANDLE_STATE_CLOSING であり、離している間に、ほかの呼び出しが閉じる処理を始めることはない。
+             */
+            cplat_local_lock_unlock(entry->mutex);
+            potr_internal_tcp_connect_prep_stop(target);
+            cplat_local_lock_lock(entry->mutex, cplat_timespan_infinity());
+
             while (entry->refs != 0U)
             {
                 if (!timed_out)
@@ -341,7 +351,7 @@ int potr_internal_handle_begin_close(potr_context *handle, potr_context **ctx)
 
                         /* ハンドル管理ロックを離して送信キューを中断し、全世代へ閉じる要求を通知する。 */
                         cplat_local_lock_unlock(entry->mutex);
-                        potr_internal_send_queue_abort(&target->send_queue, POTR_ERR_TIMEOUT);
+                        potr_internal_send_queue_abort(&target->send_queue, POTR_ERR_CANCELED);
                         potr_internal_tcp_conn_request_close_all(target);
                         cplat_local_lock_lock(entry->mutex, cplat_timespan_infinity());
                         continue;

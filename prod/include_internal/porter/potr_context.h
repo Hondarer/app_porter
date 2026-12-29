@@ -1134,8 +1134,15 @@ struct potr_context
     uint32_t tcp_close_wait_target_seq;     /**< 待機中の FIN target 通番。 */
     uint32_t tcp_close_ack_seq;             /**< 受信済み FIN_ACK の ack_num。 */
     cplat_atomic_i32 tcp_peer_fin_received; /**< 1:1 TCP で相手の正常 FIN を受理済みか。アトミックに読み書きします。 */
-    cplat_atomic_i32
-        tcp_sent_after_peer_fin; /**< 1:1 TCP で相手 FIN 受理後に DATA を送信したか。アトミックに読み書きします。 */
+    int tcp_has_unconfirmed; /**< いまの TCP の接続で、最後の断片まで書き、届いたことをまだ確かめていないメッセージがあるか (1: ある)。期待する FIN_ACK を受けると 0 に戻します。send_window_mutex で保護します。 */
+    uint64_t
+        tcp_connection_number; /**< TCP の接続の番号。すべての経路が切れるたびに 1 増えます。send_window_mutex で保護します。 */
+    uint64_t
+        tcp_written_connection_number; /**< 送信スレッドが最後に DATA を書いた時点の tcp_connection_number。send_window_mutex で保護します。 */
+    int tcp_has_undelivered; /**< 送信が成功を返したデータに、届いたことを確かめられなくなったものがあるか (1: ある)。サービスを閉じるまで 0 に戻しません。send_window_mutex で保護します。 */
+    int tcp_recv_data_dropped; /**< いまの TCP の接続で、受け取った DATA を通知キューへ入れずに捨てたか (1: 捨てた)。1 の間は FIN_ACK を返しません。tcp_recv_mutex で保護します。 */
+    int tcp_recv_start_checked; /**< いまの TCP の接続で、最初の PING か DATA の番号が 0 であることを確かめたか (1: 確かめた)。tcp_recv_mutex で保護します。 */
+    int _pad_tcp_recv_start;    /**< パディング (reorder_wait を 8 [byte] 境界に揃える)。 */
 
     cplat_timespan reorder_wait; /**< 欠番を待つ時間。reorder_timeout を通信種別に合わせて解決した値。0 は待たない。 */
     potr_internal_recv_gap recv_gap; /**< 受信者: 受信ウィンドウの欠番の待機と通知の状態。 */
@@ -1243,6 +1250,19 @@ struct potr_context
      * tcp_state_mutex を保持したまま tcp_send_mutex[path] を取得しない。閉じる処理は tcp_state_mutex を取得するため、
      * 送信の待機が終わるまで進めなくなる。接続の有無は、tcp_lifecycle_mutex[path] の下で確かめる。
      * 閉じる期限は、ロックを取得せずに potr_internal_tcp_close_remaining() で確かめる。
+     *
+     * 接続の終わりは、tcp_recv_mutex、tcp_state_mutex、send_window_mutex を順に保持した 1 つの区間で確定する。
+     * この区間で、有効な経路の数を 0 にし、tcp_connection_number を増やし、tcp_has_undelivered を記録し、
+     * 送信と受信の状態を次の接続に備えて初期化する。次の接続の鍵の確立と公開も tcp_recv_mutex を保持して行うため、
+     * この区間が終わるまで始まらない。閉じる途中の経路だけが残っている間につながった経路は、tcp_recv_mutex を解放して
+     * tcp_ended_cv で接続の終わりを待つ。受信役は、この間も session_establish_mutex を保持する。接続の終わりの処理は、
+     * session_establish_mutex を取得しない。
+     * 送信スレッドが TCP のデータの送信の完了を記録するときは、send_window_mutex を保持したまま送信キューの mutex を取得する。
+     * 閉じる処理が、送信キューが空になったことを確かめた後に、記録の漏れなく tcp_has_unconfirmed と
+     * tcp_has_undelivered を読めるようにするためである。
+     *
+     * certificate_mutex は、確立済みの鍵の参照と差し替えの間だけ保持し、鍵の確立のための通信と待機の間は保持しない。
+     * 送信 API は、鍵の確立を待たずに戻る。
      */
     cplat_local_lock *tcp_recv_mutex;
 
@@ -1256,6 +1276,7 @@ struct potr_context
     cplat_local_lock *
         tcp_state_mutex; /**< tcp_state_cv、tcp_active_paths、PING 受信時刻、経路状態と、送信スレッドの起動を保護するミューテックス。 */
     cplat_condvar *tcp_state_cv;       /**< 切断通知・reconnect sleep の中断用条件変数。 */
+    cplat_condvar *tcp_ended_cv;       /**< 接続の終わりの確定を知らせる条件変数。tcp_state_mutex と組み合わせます。 */
     cplat_local_lock *tcp_close_mutex; /**< tcp_close_cv 保護用ミューテックス。 */
     cplat_condvar *tcp_close_cv;       /**< FIN_ACK 待機解除用条件変数。 */
 

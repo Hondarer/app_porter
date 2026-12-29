@@ -541,6 +541,12 @@ struct start_failure_case
     int first_path; /* 先につなぐ経路の番号。 */
 };
 
+/* 送信役より後に閉じる受信役の、close の戻り値。tcp_bidir の受信役は、送ったデータが届いたことを確かめられない。 */
+static int expected_receiver_close_ret(potr_type type)
+{
+    return type == POTR_TYPE_TCP_BIDIR ? POTR_ERR_DISCONNECTED : POTR_OK;
+}
+
 void PrintTo(const start_failure_case &, std::ostream *);
 void PrintTo(const start_failure_case &p, std::ostream *os)
 {
@@ -606,7 +612,7 @@ TEST_P(porterSendRecvFaultTestPathStartFailureTest, connection_recovers_from_eve
                 recovered++;
             }
 
-            if (pair.close_sender() == POTR_OK && pair.close_receiver() == POTR_OK)
+            if (pair.close_sender() == POTR_OK && pair.close_receiver() == expected_receiver_close_ret(param.type))
             {
                 succeeded_closes++;
             }
@@ -631,7 +637,7 @@ TEST_P(porterSendRecvFaultTestPathStartFailureTest, connection_recovers_from_eve
     // [確認_正常系 回数=PARAM] - recovered が threads_per_connection + 1 と一致すること。(毎回、全メッセージが届いたことの確認)
     EXPECT_EQ(threads_per_connection + 1U, recovered);
 
-    // [確認_正常系 回数=PARAM] - succeeded_closes が threads_per_connection + 1 と一致すること。(毎回、close が成功したことの確認)
+    // [確認_正常系 回数=PARAM] - succeeded_closes が threads_per_connection + 1 と一致すること。(毎回、送信役の close が成功し、受信役の close が種別ごとの期待どおりの値を返したことの確認)
     EXPECT_EQ(threads_per_connection + 1U, succeeded_closes);
 
     // [確認_正常系 回数=PARAM] - unexpected_disposals が 0 であること。(資源とスレッドを二重に回収していないことの確認)
@@ -694,8 +700,8 @@ TEST_P(porterSendRecvFaultTestPathStartFailureTest, other_path_failure_does_not_
     // [確認_正常系 回数=PARAM] - 送信役の potr_service_close() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, sender_close_ret);
 
-    // [確認_正常系 回数=PARAM] - 受信役の potr_service_close() の戻り値が POTR_OK であること。
-    EXPECT_EQ(POTR_OK, receiver_close_ret);
+    // [確認_正常系 回数=PARAM] - 受信役の potr_service_close() の戻り値が、tcp では POTR_OK、tcp_bidir では POTR_ERR_DISCONNECTED であること。
+    EXPECT_EQ(expected_receiver_close_ret(param.type), receiver_close_ret);
 }
 
 INSTANTIATE_TEST_SUITE_P(, porterSendRecvFaultTestPathStartFailureTest,

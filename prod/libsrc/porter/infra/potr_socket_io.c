@@ -177,6 +177,37 @@ void potr_internal_tcp_conn_request_close_all(potr_context *ctx)
 
 /* Doxygen コメントは、宣言に記載 */
 
+void potr_internal_tcp_connect_prep_stop(potr_context *ctx)
+{
+    int i;
+
+    if (ctx == NULL)
+    {
+        return;
+    }
+
+    for (i = 0; i < ctx->n_path; i++)
+    {
+        if (ctx->tcp_connect_cancel[i] != NULL)
+        {
+            /*
+             * 有効な cancel オブジェクトへの通知は必ず CPLAT_OK を返し、OS 通知失敗時も
+             * 待機側が最大 50 [ms] の内部間隔で解除を検出するため、戻り値は明示的に破棄する。
+             */
+            (void)cplat_socket_wait_cancel_signal(ctx->tcp_connect_cancel[i], NULL);
+        }
+    }
+
+    if (ctx->tcp_state_mutex != NULL && ctx->tcp_state_cv != NULL)
+    {
+        cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
+        cplat_condvar_broadcast(ctx->tcp_state_cv);
+        cplat_local_lock_unlock(ctx->tcp_state_mutex);
+    }
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
 void potr_internal_tcp_conn_release(potr_context *ctx, int path_idx, uint64_t generation)
 {
     cplat_socket fd = CPLAT_INVALID_SOCKET;

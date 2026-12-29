@@ -137,6 +137,7 @@ static void sender_handle_packet(thread_recv_slot *slot, const potr_packet *pkt)
 static void recv_thread_func(void *arg);
 static int tcp_recv_on_wait_timeout(potr_context *ctx, thread_recv_slot *svc_slot, int path_idx, int use_recv_timeout,
                                     int use_flow_tick);
+static int get_recv_result_after_fin(const potr_context *ctx, int path_idx, uint64_t generation);
 static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, const uint8_t *buf,
                              uint16_t wire_payload_size, int path_idx, int replay_checked, uint64_t generation);
 static void tcp_recv_thread_func(void *arg);
@@ -2104,9 +2105,22 @@ static int tcp_recv_on_wait_timeout(potr_context *ctx, thread_recv_slot *svc_slo
 }
 
 /*
+ * 相手の FIN を処理した経路について、受信を続ける場合は POTR_OK、終える場合は POTR_ERR_EOF を返す。
+ * 自局の閉じる処理が FIN_ACK を待っている間は、FIN を処理した経路も、ほかの経路と同じく読み続ける。先に閉じると、
+ * 経路が 1 本の場合に相手の FIN_ACK を読めず、すべて届いていても、届いたことを確かめられないためである。
+ * 待っていない場合は、受信を終え、接続管理スレッドへ経路の後処理を任せる。
+ * 呼び出し元は tcp_recv_mutex を保持し、thread_recv_fin_fire() を呼び出した後に呼び出す。
+ */
+static int get_recv_result_after_fin(const potr_context *ctx, int path_idx, uint64_t generation)
+{
+    return (ctx->tcp_finished_generation[path_idx] == generation) ? POTR_OK : POTR_ERR_EOF;
+}
+
+/*
  * 受信した TCP パケットを解析し、パケット種別に応じた処理を行う。
  * 呼び出し元は tcp_recv_mutex を保持し、配信完了まで受信状態を直列化する。
  * 破棄するパケットは POTR_OK、ストリームを切断する解析失敗は POTR_ERR_PROTOCOL を返す。
+ * 相手の FIN を処理した場合は、get_recv_result_after_fin() の結果を返す。
  */
 static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, const uint8_t *buf,
                              uint16_t wire_payload_size, int path_idx, int replay_checked, uint64_t generation)
@@ -2174,7 +2188,6 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
 
     /*
      * accept で採用したセッション以外は PING を含めて状態へ反映しない。
-     * ウィンドウの開始通番は引き続き最初の DATA から決定する。
      */
     if (ctx->role == POTR_ROLE_RECEIVER && ctx->tcp_accepted_session_known)
     {
@@ -2227,6 +2240,26 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
         return POTR_OK;
     }
 
+    /*
+     * 送信側は、すべての経路が切れるたびに、番号を 0 から付け直し、経路ごとに最初に PING を送る。このため、接続のどれかの
+     * 経路には、必ず番号 0 の PING か DATA が届く。それが届いていないのに途中の番号から始まる経路は、相手だけが続けている
+     * 前の接続のものである。抜けたデータがあるため、その経路を閉じ、相手も切断と判断して 0 からつなぎ直すのを待つ。
+     */
+    if ((pkt.flags & (POTR_FLAG_PING | POTR_FLAG_DATA)) != 0U && ctx->tcp_recv_start_checked == 0)
+    {
+        if (pkt.seq_num != 0U)
+        {
+            potr_internal_trace_point_recv(ctx, path_idx, buf, wire_size, &pkt, NULL, (int)POTR_TRACE_DISCARD_SESSION);
+            POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                       "tcp_recv[service_id=%" PRId64
+                       " path=%d]: connection does not start from seq=0 (seq=%u), disconnecting",
+                       ctx->service.service_id, path_idx, (unsigned)pkt.seq_num);
+            return POTR_ERR_PROTOCOL;
+        }
+
+        ctx->tcp_recv_start_checked = 1;
+    }
+
     if (pkt.flags & POTR_FLAG_FIN_ACK)
     {
         potr_internal_trace_point_recv(ctx, path_idx, buf, wire_size, &pkt, NULL, (int)POTR_TRACE_RESULT_OK);
@@ -2271,13 +2304,10 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
 
         if (fin_action == THREAD_RECV_FIN_FIRE)
         {
-            /*
-             * 1:1 TCP の受信ループ終了に伴い相手の正常 FIN 受理を記録し、
-             * FIN_ACK 返信後に受信スレッドを終了して接続管理スレッドへ経路後処理を委ねる。
-             */
+            /* 相手の正常な FIN の受理を記録し、FIN_ACK を返して切断を通知する。 */
             cplat_atomic_store_i32(&ctx->tcp_peer_fin_received, 1, CPLAT_MEMORY_ORDER_RELEASE);
             thread_recv_fin_fire(svc_slot, fin_target_seq);
-            return POTR_ERR_EOF;
+            return get_recv_result_after_fin(ctx, path_idx, generation);
         }
 
         return POTR_OK;
@@ -2394,8 +2424,8 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
                     }
 
                     /*
-                     * 通知キューの容量を超えた場合は、DATA を破棄したため、ストリームを切断する。
-                     * TCP は破棄した DATA を再送で補えない。ほかの path も、次の DATA の配信で同じ判定になり切断する。
+                     * 通知キューの容量を超えた場合は、DATA を破棄したため、すべての path を切断する。
+                     * TCP は破棄した DATA を再送で補えず、ほかの path だけで受信を続けると、途中のデータが抜けたままになる。
                      */
                     if (svc_slot->flow_overflow != 0)
                     {
@@ -2404,6 +2434,7 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
                                    "tcp_recv[service_id=%" PRId64
                                    " path=%d]: notification capacity exceeded, disconnecting",
                                    ctx->service.service_id, path_idx);
+                        potr_internal_tcp_conn_request_close_all(ctx);
                         return POTR_ERR_PROTOCOL;
                     }
 
@@ -2428,10 +2459,10 @@ static int tcp_handle_packet(potr_context *ctx, thread_recv_slot *svc_slot, cons
 
             if (should_fire_fin)
             {
-                /* 保留していた FIN を発動したため、相手 FIN 受理を記録して受信ループを終了する。 */
+                /* 保留していた FIN の完了目標に達したため、相手の正常な FIN の受理を記録し、FIN_ACK を返して切断を通知する。 */
                 cplat_atomic_store_i32(&ctx->tcp_peer_fin_received, 1, CPLAT_MEMORY_ORDER_RELEASE);
                 thread_recv_fin_fire(svc_slot, fin_target_seq);
-                return POTR_ERR_EOF;
+                return get_recv_result_after_fin(ctx, path_idx, generation);
             }
         }
     }

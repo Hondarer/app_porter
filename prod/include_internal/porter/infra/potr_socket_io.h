@@ -121,6 +121,21 @@ extern "C"
     extern void potr_internal_tcp_conn_request_close_all(potr_context *ctx);
 
     /**
+     *  @brief          公開前の接続の準備、accept、再接続の待機を中断します。
+     *  @param[in,out]  ctx セッション コンテキスト。NULL は無処理。
+     *
+     *  全経路の `tcp_connect_cancel` へ解除を通知し、`tcp_state_cv` で待つスレッドを起こします。\n
+     *  公開済みの接続は、FIN の手順に使うため変更しません。\n
+     *  `tcp_state_mutex` を取得します。末端のロックを保持したまま呼び出さないでください。
+     *
+     *  @pre            `close_requested` と `tcp_publish_stopped` を設定してから呼び出します。
+     *
+     *  @par            スレッド セーフ
+     *  複数回の呼び出しは無害です。
+     */
+    extern void potr_internal_tcp_connect_prep_stop(potr_context *ctx);
+
+    /**
      *  @brief          指定経路の TCP 接続世代を公開解除し、watch の detach、socket の close、cancel の破棄を行います。
      *  @param[in,out]  ctx        セッション コンテキスト。NULL は無処理。
      *  @param[in]      path_idx   パス インデックス。範囲外は無処理。

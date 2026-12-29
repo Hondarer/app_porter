@@ -2212,3 +2212,166 @@ INSTANTIATE_TEST_SUITE_P(Types, potrServiceSendFragmentFlagsTest,
                                 FragmentFlagsParam{"unicast_raw_group", POTR_TYPE_UNICAST_RAW_GROUP, 1}),
                          [](const TestParamInfo<FragmentFlagsParam> &param_info)
                          { return std::string(param_info.param.name); });
+
+// TCP のブロッキング送信が、送り終えるのを待っている間に閉じる期限に達すると、中止コードを返すことの確認
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, tcp_blocking_send_returns_canceled_when_close_deadline_expires_during_completion_wait)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_log;
+    NiceMock<Mock_porter> mock_porter;
+    const char payload[] = "tcp-completion-wait"; // [状態] - 送信ペイロードを "tcp-completion-wait" とする。
+    potr_internal_payload_elem elem = {};
+    int actual_ret = POTR_OK;
+
+    // [状態] - TCP_BIDIR で物理パスと論理接続が成立しているものとする。
+    ctx.service.type = POTR_TYPE_TCP_BIDIR;
+    cplat_atomic_store_i32(&ctx.tcp_active_paths, 1, CPLAT_MEMORY_ORDER_RELAXED);
+    cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELAXED);
+
+    // Pre-Assert
+
+    // Act
+    std::thread sender(
+        [&]()
+        {
+            actual_ret = potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), POTR_SEND_BLOCKING, nullptr);
+        }); // [手順] - 別スレッドで POTR_SEND_BLOCKING を指定して potr_service_send() を呼び出す。
+    while (potr_internal_send_queue_try_pop(&ctx.send_queue, &elem) != POTR_OK)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    } // [手順] - 登録された 1 件を取り出し、送信スレッドが書き込みで止まった状態にする。
+    // [手順] - 閉じる処理が期限で行うとおりに、送信キューを POTR_ERR_CANCELED で中断する。
+    potr_internal_send_queue_abort(&ctx.send_queue, POTR_ERR_CANCELED);
+    sender.join();
+
+    // Assert
+    // [確認_異常系] - 送り終えていないデータの potr_service_send() の戻り値が POTR_ERR_CANCELED であること。
+    EXPECT_EQ(POTR_ERR_CANCELED, actual_ret);
+}
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
+
+// TCP のブロッキング送信が、送信キューの空きを待っている間に閉じる期限に達すると、中止コードを返すことの確認
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, tcp_blocking_send_returns_canceled_when_close_deadline_expires_during_space_wait)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_log;
+    NiceMock<Mock_porter> mock_porter;
+    const char payload[] = "tcp-space-wait"; // [状態] - 送信ペイロードを "tcp-space-wait" とする。
+    std::atomic<int> space_waits(0);
+    int actual_ret = POTR_OK;
+
+    // [状態] - TCP_BIDIR で物理パスと論理接続が成立しているものとする。
+    ctx.service.type = POTR_TYPE_TCP_BIDIR;
+    cplat_atomic_store_i32(&ctx.tcp_active_paths, 1, CPLAT_MEMORY_ORDER_RELAXED);
+    cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELAXED);
+    for (int i = 0; i < 8; i++)
+    {
+        // [状態] - 容量 8 の送信キューを満杯にする。
+        // [状態確認] - potr_service_send() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), 0, nullptr));
+    }
+    // [状態] - cplat_condvar_wait() から、空きの待機の開始を記録し、実関数へ委譲するように既定動作を設定する。
+    ON_CALL(mock_log, cplat_condvar_wait(ctx.send_queue.not_full, _, _))
+        .WillByDefault(
+            [&](cplat_condvar *cv, cplat_local_lock *mutex, cplat_timespan timeout)
+            {
+                space_waits.fetch_add(1);
+                return delegate_real_cplat_condvar_wait(cv, mutex, timeout);
+            });
+
+    // Pre-Assert
+
+    // Act
+    std::thread sender(
+        [&]()
+        {
+            actual_ret = potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), POTR_SEND_BLOCKING, nullptr);
+        }); // [手順] - 別スレッドで POTR_SEND_BLOCKING を指定して potr_service_send() を呼び出す。
+    while (space_waits.load() == 0)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    } // [手順] - 送信が空きの待機に入るのを待つ。
+    // [手順] - 閉じる処理が期限で行うとおりに、送信キューを POTR_ERR_CANCELED で中断する。
+    potr_internal_send_queue_abort(&ctx.send_queue, POTR_ERR_CANCELED);
+    sender.join();
+
+    // Assert
+    // [確認_異常系] - 登録を始めていない potr_service_send() の戻り値が POTR_ERR_CANCELED であること。
+    EXPECT_EQ(POTR_ERR_CANCELED, actual_ret);
+    // [確認_異常系] - ctx.send_queue.count が 8U であること。(中断した送信のデータが登録されないことの確認)
+    EXPECT_EQ(8U, ctx.send_queue.count);
+}
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
+
+// 証明書方式の鍵を確立していない間の送信が、待たずに切断を返し、データを登録しないことの確認
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, tcp_send_returns_disconnected_during_key_establishment)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_log;
+    NiceMock<Mock_porter> mock_porter;
+    const char payload[] = "tcp-key"; // [状態] - 送信ペイロードを "tcp-key" とする。
+    // [状態] - 証明書方式の TCP で、経路はつながっているが、鍵を確立していないものとする。
+    ctx.service.type = POTR_TYPE_TCP_BIDIR;
+    ctx.service.auth = POTR_AUTH_CERT;
+    cplat_atomic_store_i32(&ctx.tcp_active_paths, 1, CPLAT_MEMORY_ORDER_RELAXED);
+    cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELAXED);
+
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - potr_internal_certificate_key() が 1 回呼び出されること。
+    // [Pre-Assert手順] - potr_internal_certificate_key() から POTR_ERR_DISCONNECTED を返す。
+    EXPECT_CALL(mock_porter, potr_internal_certificate_key(_, _, _, _, _, _)).WillOnce(Return(POTR_ERR_DISCONNECTED));
+    // [Pre-Assert確認_正常系] - 送信キューの完了と空きの待機に入らないこと。
+    EXPECT_CALL(mock_log, cplat_condvar_wait(_, _, _)).Times(0);
+
+    // Act
+    // [手順] - POTR_SEND_BLOCKING を指定して potr_service_send() を呼び出す。
+    const int actual_ret =
+        potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), POTR_SEND_BLOCKING, nullptr);
+
+    // Assert
+    EXPECT_EQ(POTR_ERR_DISCONNECTED, actual_ret); // [確認_異常系] - 戻り値が POTR_ERR_DISCONNECTED であること。
+    EXPECT_EQ(0U, ctx.send_queue.count);          // [確認_異常系] - 送信キューにデータを登録しないこと。
+}
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]
+
+// 接続を確かめてから登録するまでに接続が切れたデータに、切れる前の接続の世代を付けることの確認
+// [サブ手順参照 名前=potrServiceSendTest.SetUp]
+TEST_F(potrServiceSendTest, tcp_send_keeps_epoch_read_before_connection_check)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_log;
+    NiceMock<Mock_porter> mock_porter;
+    const char payload[] = "tcp-epoch"; // [状態] - 送信ペイロードを "tcp-epoch" とする。
+    std::vector<uint8_t> compress_area(ctx.global.max_message_size);
+    // [状態] - TCP_BIDIR で物理パスと論理接続が成立しているものとする。
+    ctx.service.type = POTR_TYPE_TCP_BIDIR;
+    ctx.compress_buf_size = compress_area.size();
+    cplat_atomic_store_i32(&ctx.tcp_active_paths, 1, CPLAT_MEMORY_ORDER_RELAXED);
+    cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELAXED);
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - 接続の確認と登録の間にある cplat_compress() が 1 回呼び出されること。
+    // [Pre-Assert手順] - cplat_compress() の中で接続を終わらせ、圧縮が有利でない結果を返す。
+    EXPECT_CALL(mock_log, cplat_compress(_, _, _, _))
+        .WillOnce(
+            [&](uint8_t *, size_t *, const uint8_t *, size_t)
+            {
+                potr_internal_send_queue_end_connection(&ctx.send_queue);
+                return CPLAT_ERR_BUFFER_TOO_SMALL;
+            });
+
+    // Act
+    // [手順] - POTR_SEND_COMPRESS を指定して potr_service_send() を呼び出す。
+    const int actual_ret =
+        potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), POTR_SEND_COMPRESS, nullptr);
+    const potr_internal_payload_elem elem = popQueuedElem(); // [サブ手順参照 名前=potrServiceSendTest.popQueuedElem]
+
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 戻り値が POTR_OK であること。
+    // [確認_異常系] - 登録したデータの世代が、いまの世代と異なること。(送信スレッドが、次の接続へ送らずに捨てることの確認)
+    EXPECT_NE(potr_internal_send_queue_drop_epoch(&ctx.send_queue), elem.peer_drop_epoch);
+}
+// [サブ手順参照 名前=potrServiceSendTest.TearDown]

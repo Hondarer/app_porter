@@ -55,13 +55,13 @@ struct FragmentJoinParam
 {
     const char *name;
     potr_type type;
-    int _pad;
+    uint32_t first_seq; /**< 最初に送る DATA の通番。TCP の送信側は 0 から番号を付けるため、TCP では 0 とする。 */
 };
 
 void PrintTo(const FragmentJoinParam &, std::ostream *);
 void PrintTo(const FragmentJoinParam &p, std::ostream *os)
 {
-    *os << "name: \"" << p.name << "\", type: " << static_cast<int>(p.type);
+    *os << "name: \"" << p.name << "\", type: " << static_cast<int>(p.type) << ", first_seq: " << p.first_seq;
 }
 
 /** 分割したメッセージの送信の途中で受信側が起動した状況を作るため、任意の通番から送る相手です。 */
@@ -186,18 +186,19 @@ TEST_P(porterSendRecvFragmentJoinTest, notifies_only_messages_received_from_thei
     // Pre-Assert
 
     // Act
-    // [手順] - 全経路の受信が正常で、次の通番が 12 であることを示す PING を送信する。
+    // [手順] - 全経路の受信が正常で、次の通番が param.first_seq であることを示す PING を送信する。
     // [状態確認] - PING の sender.send() の戻り値が true であること。
-    ASSERT_TRUE(sender.send(POTR_FLAG_PING, 12U, std::vector<uint8_t>(POTR_MAX_PATH, POTR_PING_STATE_NORMAL)));
+    ASSERT_TRUE(
+        sender.send(POTR_FLAG_PING, param.first_seq, std::vector<uint8_t>(POTR_MAX_PATH, POTR_PING_STATE_NORMAL)));
     for (uint32_t i = 0U; i < elements.size(); i++)
     {
         std::vector<uint8_t> payload(POTR_PAYLOAD_ELEM_HDR_SIZE, 0U);
         put_be(payload, 0U, elements[i].first, 2U);
         put_be(payload, POTR_ELEM_HDR_PLEN_OFF, elements[i].second.size(), 4U);
         payload.insert(payload.end(), elements[i].second.begin(), elements[i].second.end());
-        // [手順] - 途中の断片 (通番 12)、最後の断片、分割しない "X"、2 個に分割した "YZ" を順に送信する。
+        // [手順] - 途中の断片 (通番 param.first_seq)、最後の断片、分割しない "X"、2 個に分割した "YZ" を順に送信する。
         // [状態確認] - DATA の sender.send() の戻り値が true であること。
-        ASSERT_TRUE(sender.send(POTR_FLAG_DATA, 12U + i, payload));
+        ASSERT_TRUE(sender.send(POTR_FLAG_DATA, param.first_seq + i, payload));
     }
     std::vector<std::string> received;
     {
@@ -218,9 +219,9 @@ TEST_P(porterSendRecvFragmentJoinTest, notifies_only_messages_received_from_thei
 }
 
 INSTANTIATE_TEST_SUITE_P(Types, porterSendRecvFragmentJoinTest,
-                         Values(FragmentJoinParam{"unicast_bidir", POTR_TYPE_UNICAST_BIDIR, 0},
-                                FragmentJoinParam{"unicast_bidir_n1", POTR_TYPE_UNICAST_BIDIR_N1, 0},
-                                FragmentJoinParam{"tcp", POTR_TYPE_TCP, 0},
-                                FragmentJoinParam{"tcp_bidir", POTR_TYPE_TCP_BIDIR, 0}),
+                         Values(FragmentJoinParam{"unicast_bidir", POTR_TYPE_UNICAST_BIDIR, 12U},
+                                FragmentJoinParam{"unicast_bidir_n1", POTR_TYPE_UNICAST_BIDIR_N1, 12U},
+                                FragmentJoinParam{"tcp", POTR_TYPE_TCP, 0U},
+                                FragmentJoinParam{"tcp_bidir", POTR_TYPE_TCP_BIDIR, 0U}),
                          [](const TestParamInfo<FragmentJoinParam> &param_info)
                          { return std::string(param_info.param.name); });

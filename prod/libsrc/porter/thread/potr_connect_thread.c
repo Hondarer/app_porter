@@ -58,7 +58,11 @@ static int tcp_flow_control_refused(potr_context *ctx);
 static void reconnect_wait(potr_context *ctx, int path_idx, cplat_timespan wait);
 static void join_recv_thread(potr_context *ctx, int path_idx);
 static void reset_connection_state(potr_context *ctx);
-static void reset_all_paths_disconnected(potr_context *ctx);
+static void end_send_connection_locked(potr_context *ctx);
+static void end_tcp_connection_locked(potr_context *ctx);
+static void leave_tcp_connection(potr_context *ctx);
+static int is_tcp_connection_ending(potr_context *ctx);
+static void lock_recv_after_ending_connection(potr_context *ctx, int path_idx);
 static int start_connected_threads(potr_context *ctx, int path_idx, uint64_t generation);
 static void stop_connected_threads(potr_context *ctx, int path_idx, uint64_t generation);
 static void wait_path_unblocked(potr_context *ctx, int path_idx);
@@ -146,6 +150,7 @@ void potr_internal_connect_thread_stop(potr_context *ctx)
     {
         cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
         cplat_condvar_broadcast(ctx->tcp_state_cv);
+        cplat_condvar_broadcast(ctx->tcp_ended_cv);
         cplat_local_lock_unlock(ctx->tcp_state_mutex);
 
         /*
@@ -356,8 +361,9 @@ static void reset_connection_state(potr_context *ctx)
     ctx->frag_packet_count = 0U;
     ctx->frag_compressed = 0;
     ctx->pending_fin = 0;
+    ctx->tcp_recv_data_dropped = 0;
+    ctx->tcp_recv_start_checked = 0;
     cplat_atomic_store_i32(&ctx->tcp_peer_fin_received, 0, CPLAT_MEMORY_ORDER_RELEASE);
-    cplat_atomic_store_i32(&ctx->tcp_sent_after_peer_fin, 0, CPLAT_MEMORY_ORDER_RELEASE);
 
     cplat_local_lock_lock(ctx->send_window_mutex, cplat_timespan_infinity());
     next_seq = ctx->send_window.next_seq;
@@ -374,39 +380,25 @@ static void reset_connection_state(potr_context *ctx)
 }
 
 /*
- * 全 path 切断時のリセット: send_window 通番・peer_session 状態・health_alive をクリアする。
- * ロック順は tcp_recv_mutex -> tcp_state_mutex -> send_window_mutex とする。
- * 共有送信スレッドと送信キューは再接続に備えて維持する。接続がない間に送信スレッドが
- * 取り出したデータは、既存の動作どおり送信せずに破棄される。
- * 呼び出しタイミング: tcp_active_paths が 0 になった直後 (tcp_state_mutex 非保護)。
+ * 接続の終わりとして、送信側の状態を次の接続のために作り直す。接続の番号を増やし、送信ウィンドウの通番を 0 に戻し、
+ * 送信キューに登録済みのデータを破棄の対象とする。届いたことを確かめていないデータがあれば、確かめられなくなったと記録する。
+ * 送信スレッドは、同じ send_window_mutex の下で破棄の対象かを確かめてから書き込む。このため、切れた接続のデータを、
+ * 次の接続の通番で送ることはない。
+ * 呼び出し元は tcp_recv_mutex と send_window_mutex を保持する。
  */
-static void reset_all_paths_disconnected(potr_context *ctx)
+static void end_send_connection_locked(potr_context *ctx)
 {
-    cplat_local_lock_lock(ctx->tcp_recv_mutex, cplat_timespan_infinity());
-    cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
+    ctx->tcp_connection_number++;
 
-    if (cplat_atomic_load_i32(&ctx->tcp_active_paths, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
+    if (ctx->tcp_has_unconfirmed != 0)
     {
-        cplat_local_lock_unlock(ctx->tcp_state_mutex);
-        cplat_local_lock_unlock(ctx->tcp_recv_mutex);
-        return;
+        ctx->tcp_has_unconfirmed = 0;
+        ctx->tcp_has_undelivered = 1;
+        POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                   "connect_thread[service_id=%" PRId64 "]: TCP connection lost with unconfirmed data",
+                   ctx->service.service_id);
     }
 
-    cplat_local_lock_lock(ctx->send_window_mutex, cplat_timespan_infinity());
-
-    if (ctx->service.auth == POTR_AUTH_CERT)
-    {
-        cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
-        potr_internal_certificate_state_dispose(&ctx->certificate);
-        cplat_local_lock_unlock(ctx->certificate_mutex);
-    }
-
-    ctx->peer_session_known = 0;
-    memset(&ctx->replay_window, 0, sizeof(ctx->replay_window));
-    ctx->frag_buf_size = 0;
-    ctx->frag_packet_count = 0U;
-    ctx->frag_compressed = 0;
-    ctx->pending_fin = 0;
     ctx->send_window.next_seq = 0U;
     ctx->send_window.base_seq = 0U;
     ctx->send_window.base_index = 0U;
@@ -417,7 +409,37 @@ static void reset_all_paths_disconnected(potr_context *ctx)
         memset(ctx->send_window.valid, 0, (size_t)ctx->send_window.window_size * sizeof(uint8_t));
     }
 
+    potr_internal_send_queue_end_connection(&ctx->send_queue);
+}
+
+/*
+ * 最後の経路が切れたときに、有効な経路の数を 0 にし、すべての状態を次の接続のために作り直す。
+ * 呼び出し元は tcp_recv_mutex と tcp_state_mutex を保持する。次の接続の鍵の確立と公開は tcp_recv_mutex の下で行うため、
+ * 作り直しが済むまで始まらない。
+ * 共有送信スレッドと送信キューは再接続に備えて維持する。
+ */
+static void end_tcp_connection_locked(potr_context *ctx)
+{
+    cplat_local_lock_lock(ctx->send_window_mutex, cplat_timespan_infinity());
+
+    cplat_atomic_store_i32(&ctx->tcp_active_paths, 0, CPLAT_MEMORY_ORDER_RELEASE);
+    end_send_connection_locked(ctx);
+
+    if (ctx->service.auth == POTR_AUTH_CERT)
+    {
+        cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
+        potr_internal_certificate_state_dispose(&ctx->certificate);
+        cplat_local_lock_unlock(ctx->certificate_mutex);
+    }
+
     cplat_local_lock_unlock(ctx->send_window_mutex);
+
+    ctx->peer_session_known = 0;
+    memset(&ctx->replay_window, 0, sizeof(ctx->replay_window));
+    ctx->frag_buf_size = 0;
+    ctx->frag_packet_count = 0U;
+    ctx->frag_compressed = 0;
+    ctx->pending_fin = 0;
 
     /* 送信ウィンドウのロックを解放してから、通知と状態のリセットを直列化する。 */
     cplat_local_lock_lock(ctx->flow_limit_mutex, cplat_timespan_infinity());
@@ -434,15 +456,108 @@ static void reset_all_paths_disconnected(potr_context *ctx)
     cplat_atomic_store_i32(&ctx->health_alive, 0, CPLAT_MEMORY_ORDER_RELEASE);
     cplat_local_lock_unlock(ctx->callback_mutex);
     ctx->tcp_accepted_session_known = 0;
+}
+
+/*
+ * 接続を解放した 1 つの経路を、有効な経路の数から除く。最後の経路の場合は、同じロックの区間で接続の終わりを確定する。
+ * 数を 0 にしてから状態を作り直すまでの間に、別の経路がつながると、切れた接続の状態が次の接続に残るためである。
+ * ロック順は tcp_recv_mutex -> tcp_state_mutex -> send_window_mutex とする。
+ */
+static void leave_tcp_connection(potr_context *ctx)
+{
+    int is_ended;
+
+    cplat_local_lock_lock(ctx->tcp_recv_mutex, cplat_timespan_infinity());
+    cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
+
+    is_ended = (cplat_atomic_load_i32(&ctx->tcp_active_paths, CPLAT_MEMORY_ORDER_ACQUIRE) <= 1);
+
+    if (is_ended)
+    {
+        end_tcp_connection_locked(ctx);
+
+        /*
+         * 接続の終わりを待つ、ほかの経路の接続管理スレッドを起床させる。
+         * tcp_state_cv を使うと、つなぎ直すまでの間隔を待つスレッドも起床し、間隔が短くなる。
+         */
+        cplat_condvar_broadcast(ctx->tcp_ended_cv);
+    }
+    else
+    {
+        (void)cplat_atomic_fetch_sub_i32(&ctx->tcp_active_paths, 1, CPLAT_MEMORY_ORDER_ACQ_REL);
+    }
+
     cplat_local_lock_unlock(ctx->tcp_state_mutex);
     cplat_local_lock_unlock(ctx->tcp_recv_mutex);
 
-    if (ctx->tcp_close_mutex != NULL && ctx->tcp_close_cv != NULL)
+    if (is_ended && ctx->tcp_close_mutex != NULL && ctx->tcp_close_cv != NULL)
     {
         /* close の FIN_ACK 待機中に全経路が切断された場合、待機スレッドを起床させる。 */
         cplat_local_lock_lock(ctx->tcp_close_mutex, cplat_timespan_infinity());
         cplat_condvar_broadcast(ctx->tcp_close_cv);
         cplat_local_lock_unlock(ctx->tcp_close_mutex);
+    }
+}
+
+/*
+ * 有効な経路のすべてが閉じる途中で、いまの接続が終わるのを待つだけかを返す。
+ * 呼び出し元は tcp_recv_mutex と tcp_state_mutex を保持する。
+ */
+static int is_tcp_connection_ending(potr_context *ctx)
+{
+    int i;
+
+    if (cplat_atomic_load_i32(&ctx->tcp_active_paths, CPLAT_MEMORY_ORDER_ACQUIRE) <= 0)
+    {
+        return 0;
+    }
+
+    for (i = 0; i < ctx->n_path; i++)
+    {
+        int is_open;
+
+        if (ctx->tcp_lifecycle_mutex[i] == NULL)
+        {
+            continue;
+        }
+
+        cplat_local_lock_lock(ctx->tcp_lifecycle_mutex[i], cplat_timespan_infinity());
+        is_open = (ctx->tcp_conn_generation[i] != 0U && ctx->tcp_conn_closing[i] == 0);
+        cplat_local_lock_unlock(ctx->tcp_lifecycle_mutex[i]);
+
+        if (is_open)
+        {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
+/*
+ * 新しくつながった経路を加えるために、tcp_recv_mutex を取得する。
+ * 閉じる途中の経路だけが残っている場合は、接続の終わりが確定するまで待つ。先に加えると、自局は前の接続の続きの番号を使い、
+ * すでに切断と判断した相手と番号が合わなくなるためである。サービス全体の閉塞の後に、すぐ解除した場合が該当する。
+ * 閉じる途中の経路は必ず leave_tcp_connection() に至るため、待機は終わる。停止を求められた場合も戻る。
+ */
+static void lock_recv_after_ending_connection(potr_context *ctx, int path_idx)
+{
+    for (;;)
+    {
+        cplat_local_lock_lock(ctx->tcp_recv_mutex, cplat_timespan_infinity());
+        cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
+
+        if (cplat_atomic_load_i32(&ctx->connect_thread_running[path_idx], CPLAT_MEMORY_ORDER_ACQUIRE) == 0 ||
+            is_tcp_connection_ending(ctx) == 0)
+        {
+            cplat_local_lock_unlock(ctx->tcp_state_mutex);
+            return;
+        }
+
+        /* 接続の終わりの処理は tcp_recv_mutex を取得するため、待つ間は保持しない。 */
+        cplat_local_lock_unlock(ctx->tcp_recv_mutex);
+        cplat_condvar_wait(ctx->tcp_ended_cv, ctx->tcp_state_mutex, cplat_timespan_infinity());
+        cplat_local_lock_unlock(ctx->tcp_state_mutex);
     }
 }
 
@@ -600,7 +715,7 @@ static void sender_connect_loop(potr_context *ctx, int path_idx)
 
         cplat_monotonic_time connected_time;
 
-        cplat_local_lock_lock(ctx->tcp_recv_mutex, cplat_timespan_infinity());
+        lock_recv_after_ending_connection(ctx, path_idx);
 
         if (potr_internal_certificate_connect(ctx, sock, watch, ctx->tcp_connect_cancel[path_idx], path_idx, NULL,
                                               NULL) != POTR_OK)
@@ -660,15 +775,8 @@ static void sender_connect_loop(potr_context *ctx, int path_idx)
 
         if (start_connected_threads(ctx, path_idx, generation) != POTR_OK)
         {
-            /* start_connected_threads() の巻き戻しで既に世代を解放済み。カウンターだけを戻す。 */
-            cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
-            active_count = cplat_atomic_fetch_sub_i32(&ctx->tcp_active_paths, 1, CPLAT_MEMORY_ORDER_ACQ_REL) - 1;
-            cplat_local_lock_unlock(ctx->tcp_state_mutex);
-
-            if (active_count == 0)
-            {
-                reset_all_paths_disconnected(ctx);
-            }
+            /* start_connected_threads() の巻き戻しで既に世代を解放済み。有効な経路の数だけを戻す。 */
+            leave_tcp_connection(ctx);
 
             if (cplat_atomic_load_i32(&ctx->connect_thread_running[path_idx], CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
             {
@@ -698,16 +806,7 @@ static void sender_connect_loop(potr_context *ctx, int path_idx)
         sync_tcp_service_path_state_locked(ctx);
         cplat_local_lock_unlock(ctx->tcp_state_mutex);
 
-        /* tcp_active_paths カウンターをデクリメントする (tcp_state_mutex 保護)。 */
-        cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
-        active_count = cplat_atomic_fetch_sub_i32(&ctx->tcp_active_paths, 1, CPLAT_MEMORY_ORDER_ACQ_REL) - 1;
-        cplat_local_lock_unlock(ctx->tcp_state_mutex);
-
-        if (active_count == 0)
-        {
-            /* 全 path 切断: send_window 通番と session をリセットする。 */
-            reset_all_paths_disconnected(ctx);
-        }
+        leave_tcp_connection(ctx);
 
         if (cplat_atomic_load_i32(&ctx->connect_thread_running[path_idx], CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
         {
@@ -965,7 +1064,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
             cplat_monotonic_time connected_time;
 
             cplat_local_lock_lock(ctx->session_establish_mutex, cplat_timespan_infinity());
-            cplat_local_lock_lock(ctx->tcp_recv_mutex, cplat_timespan_infinity());
+            lock_recv_after_ending_connection(ctx, path_idx);
 
             if (ctx->service.auth == POTR_AUTH_CERT && pkt.flags == POTR_FLAG_HANDSHAKE)
             {
@@ -1049,6 +1148,26 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
                 continue;
             }
 
+            /*
+             * 送信側は、すべての経路が切れるたびに、番号を 0 から付け直す。ほかに有効な経路がないのに途中の番号から始まる
+             * 接続は、受信側だけが、すべての経路が切れたと判断した場合の、前の接続の続きである。抜けたデータがあるため
+             * 受け入れない。送信側も切断と判断し、0 からつなぎ直す。
+             */
+            if (cplat_atomic_load_i32(&ctx->tcp_active_paths, CPLAT_MEMORY_ORDER_ACQUIRE) == 0 &&
+                (pkt.flags & (POTR_FLAG_PING | POTR_FLAG_DATA)) != 0U && pkt.seq_num != 0U)
+            {
+                POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                           "connect_thread[service_id=%" PRId64 " path=%d]: "
+                           "connection does not start from seq=0 (seq=%u), closing",
+                           ctx->service.service_id, path_idx, (unsigned)pkt.seq_num);
+                potr_internal_trace_point_recv(ctx, path_idx, ctx->tcp_first_pkt_buf[path_idx], pkt_len, &pkt, NULL,
+                                               (int)POTR_TRACE_DISCARD_SESSION);
+                cplat_local_lock_unlock(ctx->tcp_recv_mutex);
+                cplat_local_lock_unlock(ctx->session_establish_mutex);
+                close_unpublished_tcp_conn(conn, watch);
+                continue;
+            }
+
             session_result = thread_connect_session_compare(ctx, &pkt);
 
             if (session_result == TCP_SESSION_OLD)
@@ -1111,10 +1230,26 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
                     }
                 }
 
+                if (cplat_atomic_load_i32(&ctx->tcp_active_paths, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
+                {
+                    /*
+                     * 前のセッションの経路が残っているため、有効な経路の数が 0 になるのを待たずに、前の接続を終える。
+                     * 送信側の状態を引き継ぐと、新しい相手へ、前の接続の続きの番号で送ることになるためである。
+                     * 残っている経路は閉じる要求を出した後であり、この後のデータが書かれることはない。
+                     */
+                    cplat_local_lock_lock(ctx->send_window_mutex, cplat_timespan_infinity());
+                    end_send_connection_locked(ctx);
+                    cplat_local_lock_unlock(ctx->send_window_mutex);
+                }
+
                 reset_connection_state(ctx); /* peer_session_known = 0, frag_buf_size = 0 */
                 ctx->tcp_accepted_session_id = pkt.session_id;
                 session_ts_from_hdr(pkt.session_tv_sec, pkt.session_tv_nsec, &ctx->tcp_accepted_session_ts);
                 ctx->tcp_accepted_session_known = 1;
+
+                /* 最初のパケットを受信スレッドが処理する前に、ほかの経路が途中の番号を受けることがあるため、ここで記録する。 */
+                ctx->tcp_recv_start_checked =
+                    ((pkt.flags & (POTR_FLAG_PING | POTR_FLAG_DATA)) != 0U && pkt.seq_num == 0U);
             }
 
             /* TCP_SESSION_SAME の場合は reset 不要 (セッション継続)。 */
@@ -1148,7 +1283,6 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
             if (active_count == 1)
             {
                 cplat_atomic_store_i32(&ctx->tcp_peer_fin_received, 0, CPLAT_MEMORY_ORDER_RELEASE);
-                cplat_atomic_store_i32(&ctx->tcp_sent_after_peer_fin, 0, CPLAT_MEMORY_ORDER_RELEASE);
             }
 
             potr_internal_optional_monotonic_time_set(&ctx->tcp_last_ping_recv_at[path_idx], connected_time);
@@ -1163,14 +1297,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
         if (start_connected_threads(ctx, path_idx, generation) != POTR_OK)
         {
             /* start_connected_threads() の巻き戻しで既に世代を解放済み。重複解放しない。 */
-            cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
-            active_count = cplat_atomic_fetch_sub_i32(&ctx->tcp_active_paths, 1, CPLAT_MEMORY_ORDER_ACQ_REL) - 1;
-            cplat_local_lock_unlock(ctx->tcp_state_mutex);
-
-            if (active_count == 0)
-            {
-                reset_all_paths_disconnected(ctx);
-            }
+            leave_tcp_connection(ctx);
 
             /* 受信スレッドは、開始していないか、終了を待ち終えている。処理しなかった場合だけ、ここで記録する。 */
             if (ctx->tcp_first_pkt_len[path_idx] > 0)
@@ -1203,15 +1330,7 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
         /* 先読みバッファーをクリアする (recv スレッドが未処理のまま終了した場合の安全策)。 */
         ctx->tcp_first_pkt_len[path_idx] = 0;
 
-        /* tcp_active_paths カウンターをデクリメントする (tcp_state_mutex 保護)。 */
-        cplat_local_lock_lock(ctx->tcp_state_mutex, cplat_timespan_infinity());
-        active_count = cplat_atomic_fetch_sub_i32(&ctx->tcp_active_paths, 1, CPLAT_MEMORY_ORDER_ACQ_REL) - 1;
-        cplat_local_lock_unlock(ctx->tcp_state_mutex);
-
-        if (active_count == 0)
-        {
-            reset_all_paths_disconnected(ctx);
-        }
+        leave_tcp_connection(ctx);
 
         /* ループ継続: 次の accept へ進む。 */
     }

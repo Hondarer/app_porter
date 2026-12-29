@@ -118,7 +118,7 @@ sequenceDiagram
     Note over S: potr_service_close()<br>close_requested=1<br>send_queue drain 待機
     S->>R: FIN[target_valid, ack_num=3]
     Note over R: recv_window.next_seq が 3 に追い付くまで<br>必要なら pending_fin
-    Note over R: 最後の DATA callback 完了
+    Note over R: 最後の DATA を<br>コールバックの待ち行列に入れる
     R->>S: FIN_ACK[ack_num=3]
     Note over R: すべての経路の接続を閉じる<br>POTR_EVENT_DISCONNECTED 発火<br>current session をリセット
     Note over S: FIN_ACK 受信後に socket teardown

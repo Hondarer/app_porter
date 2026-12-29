@@ -106,12 +106,31 @@ void thread_recv_fin_fire(thread_recv_slot *slot, uint32_t fin_target_seq)
         return;
     }
 
-    /* TCP では FIN_ACK 送信前に相手 FIN 受理を記録し、相手端へ FIN_ACK を送信する。 */
+    /*
+     * TCP では FIN_ACK 送信前に相手 FIN 受理を記録し、相手端へ FIN_ACK を送信する。
+     * 相手は FIN_ACK を「すべて届いた」と扱うため、捨てた DATA がある接続では返さずに閉じる。
+     */
     if (is_tcp_type(ctx->service.type))
     {
+        const int fatal_error = cplat_atomic_load_i32(&ctx->fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE);
+
         cplat_atomic_store_i32(&ctx->tcp_peer_fin_received, 1, CPLAT_MEMORY_ORDER_RELEASE);
 
-        if (send_tcp_fin_ack(ctx, fin_target_seq) == POTR_OK)
+        /* 通知の領域を確保できない場合など、サービスを続けられない異常の後は、受け取った DATA を通知キューへ入れずに捨てている。 */
+        if (ctx->tcp_recv_data_dropped != 0 || fatal_error != POTR_OK)
+        {
+            POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                       "tcp_recv[service_id=%" PRId64
+                       "]: FIN_ACK withheld because received data was dropped (fatal_error=%d)",
+                       ctx->service.service_id, fatal_error);
+
+            /*
+             * 相手は、FIN_ACK を受けるか、すべての経路が切れるまで待つ。自局の閉じる処理が FIN_ACK を待っている間も、
+             * 続きを待たずに閉じる。両端がともに FIN_ACK を返さない場合に、互いに待ち続けないためである。
+             */
+            potr_internal_tcp_conn_request_close_all(ctx);
+        }
+        else if (send_tcp_fin_ack(ctx, fin_target_seq) == POTR_OK)
         {
             POTR_TRACE(CPLAT_TRACE_LEVEL_INFO, "tcp_recv[service_id=%" PRId64 "]: FIN_ACK sent ack=%u",
                        ctx->service.service_id, (unsigned)fin_target_seq);
@@ -164,8 +183,30 @@ void thread_recv_fin_fire(thread_recv_slot *slot, uint32_t fin_target_seq)
 
 void thread_recv_fin_on_ack(potr_context *ctx, uint32_t ack_num)
 {
+    int is_expected;
+
+    cplat_local_lock_lock(ctx->tcp_close_mutex, cplat_timespan_infinity());
+    is_expected =
+        ctx->tcp_close_waiting_ack && ctx->tcp_close_wait_target_seq == ack_num && !ctx->tcp_close_ack_received;
+    cplat_local_lock_unlock(ctx->tcp_close_mutex);
+
+    if (!is_expected)
+    {
+        return;
+    }
+
+    /*
+     * 閉じる処理へ知らせる前に、届いたことを確かめたと記録する。相手は FIN_ACK の後に接続を閉じるため、後で記録すると、
+     * 接続の終わりの処理が先に進み、届いたデータを、確かめられないデータとして記録することがある。
+     * tcp_close_mutex は末端のロックであり、その内側では send_window_mutex を取得できない。
+     */
+    cplat_local_lock_lock(ctx->send_window_mutex, cplat_timespan_infinity());
+    ctx->tcp_has_unconfirmed = 0;
+    cplat_local_lock_unlock(ctx->send_window_mutex);
+
     cplat_local_lock_lock(ctx->tcp_close_mutex, cplat_timespan_infinity());
 
+    /* 確かめてからロックを取り直すまでに、閉じる処理が待機を終えることがあるため、もう一度確かめる。 */
     if (ctx->tcp_close_waiting_ack && ctx->tcp_close_wait_target_seq == ack_num && !ctx->tcp_close_ack_received)
     {
         ctx->tcp_close_ack_received = 1;

@@ -877,6 +877,155 @@ TEST_F(certificateTest, connect_reports_only_handshake_over_receive_capacity)
 }
 // [サブ手順参照 名前=certificateTest.TearDown]
 
+// TCP の鍵の確立が、相手との通信の間は certificate_mutex を保持せず、確立した状態だけをサービスへ移すことの確認
+// [サブ手順参照 名前=certificateTest.SetUp]
+TEST_F(certificateTest, connect_does_not_hold_certificate_mutex_during_communication)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    int watch_token = 0;
+    int cancel_token = 0;
+    cplat_socket_watch *watch = reinterpret_cast<cplat_socket_watch *>(&watch_token);
+    cplat_socket_wait_cancel *cancel = reinterpret_cast<cplat_socket_wait_cancel *>(&cancel_token);
+    const uint8_t payload[] = {22U, 1U, 2U, 3U};
+    potr_packet first = {};
+    int outputs = 0;
+    int lock_depth = 0;
+    std::vector<int> depth_during_send;
+    std::vector<int> established_during_send;
+    first.service_id = 42;
+    first.flags = POTR_FLAG_HANDSHAKE;
+    first.payload = payload;
+    first.payload_size = static_cast<uint16_t>(sizeof(payload));
+    ctx->service.type = POTR_TYPE_TCP_BIDIR;
+    ctx->role = POTR_ROLE_RECEIVER;
+    // [状態] - TCP_BIDIR の待ち受け側が、最初の HANDSHAKE を受信済みの条件を用意する。
+    // [状態] - potr_internal_auth_session_create() から認証セッションを返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<3>(kFakeSession), Return(POTR_OK)));
+    // [状態] - potr_internal_auth_session_receive() から認証の完了を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_receive(_, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<3>(POTR_INTERNAL_AUTH_STATE_ESTABLISHED), Return(POTR_OK)));
+    // [状態] - potr_internal_auth_session_export_keys() から POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_export_keys(_, _, _, _, _)).WillByDefault(Return(POTR_OK));
+    // [状態] - potr_internal_auth_session_take_output() から、1 回だけ 4 バイトの出力を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_take_output(_, _, _, _))
+        .WillByDefault(
+            [&outputs](potr_internal_auth_session *, uint8_t *out, size_t, size_t *out_size)
+            {
+                *out_size = (outputs++ == 0) ? 4U : 0U;
+                std::memset(out, 0, *out_size);
+                return POTR_OK;
+            });
+    // [状態] - cplat_local_lock_lock() から、certificate_mutex の保持の数を 1 増やし、実関数へ委譲するように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(ctx->certificate_mutex, _))
+        .WillByDefault(
+            [&lock_depth](cplat_local_lock *mutex, cplat_timespan lock_timeout)
+            {
+                lock_depth++;
+                return delegate_real_cplat_local_lock_lock(mutex, lock_timeout);
+            });
+    // [状態] - cplat_local_lock_unlock() から、certificate_mutex の保持の数を 1 減らし、実関数へ委譲するように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(ctx->certificate_mutex))
+        .WillByDefault(
+            [&lock_depth](cplat_local_lock *mutex)
+            {
+                lock_depth--;
+                delegate_real_cplat_local_lock_unlock(mutex);
+            });
+    // [状態] - cplat_socket_watch_send_all() から、保持の数とサービスの状態を残し、すべてを渡して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_send_all(watch, _, _, cancel, _, _, _))
+        .WillByDefault(
+            [&](cplat_socket_watch *, const void *, size_t size, cplat_socket_wait_cancel *, cplat_timespan,
+                size_t *sent, cplat_error *)
+            {
+                depth_during_send.push_back(lock_depth);
+                established_during_send.push_back(ctx->certificate.established);
+                *sent = size;
+                return CPLAT_OK;
+            });
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 最初の HANDSHAKE で完了する相手と、鍵を確立する。
+    int actual_ret =
+        potr_internal_certificate_connect(ctx, static_cast<cplat_socket>(7), watch, cancel, 0, &first, nullptr);
+
+    // Assert
+    // [確認_正常系] - potr_internal_certificate_connect() の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_ret);
+    // [確認_正常系] - 相手への送信が 1 回で、その間に certificate_mutex を保持していないこと。
+    EXPECT_EQ((std::vector<int>{0}), depth_during_send);
+    // [確認_正常系] - 通信を終えるまで、サービスの状態が確立前のままであること。
+    EXPECT_EQ((std::vector<int>{0}), established_during_send);
+    EXPECT_EQ(1, ctx->certificate.established);        // [確認_正常系] - 終了後に、鍵の導出が完了した状態であること。
+    EXPECT_EQ(kFakeSession, ctx->certificate.session); // [確認_正常系] - 確立した認証セッションを持つこと。
+    EXPECT_EQ(0, lock_depth); // [確認_正常系] - certificate_mutex の取得と解放の数が一致すること。
+}
+// [サブ手順参照 名前=certificateTest.TearDown]
+
+// TCP の鍵の確立が通信の途中で失敗しても、サービスが持つ状態を変えないことの確認
+// [サブ手順参照 名前=certificateTest.SetUp]
+TEST_F(certificateTest, connect_failure_keeps_published_state)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    int watch_token = 0;
+    int cancel_token = 0;
+    cplat_socket_watch *watch = reinterpret_cast<cplat_socket_watch *>(&watch_token);
+    cplat_socket_wait_cancel *cancel = reinterpret_cast<cplat_socket_wait_cancel *>(&cancel_token);
+    const uint8_t payload[] = {22U, 1U, 2U, 3U};
+    potr_packet first = {};
+    first.service_id = 42;
+    first.flags = POTR_FLAG_HANDSHAKE;
+    first.payload = payload;
+    first.payload_size = static_cast<uint16_t>(sizeof(payload));
+    ctx->service.type = POTR_TYPE_TCP_BIDIR;
+    ctx->role = POTR_ROLE_RECEIVER;
+    ctx->certificate.established = 1; // [状態] - 前の接続で確立した状態を、サービスが持つ条件を用意する。
+    ctx->certificate.session = kNewSession;
+    ctx->certificate.send_key[0] = 0x5AU;
+    // [状態] - potr_internal_auth_session_create() から認証セッションを返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<3>(kFakeSession), Return(POTR_OK)));
+    // [状態] - potr_internal_auth_session_receive() から認証の進行中を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_receive(_, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<3>(POTR_INTERNAL_AUTH_STATE_IN_PROGRESS), Return(POTR_OK)));
+    // [状態] - potr_internal_auth_session_take_output() から出力なし (0 byte) を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_take_output(_, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<3>(0U), Return(POTR_OK)));
+    // [状態] - cplat_socket_watch_wait_readable_multi() から、ready[0] に 1 を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, cancel, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<4>(static_cast<unsigned char>(1U)), Return(CPLAT_OK)));
+    // [状態] - cplat_socket_recv() から、相手の切断として長さ 0 を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_recv(_, _, _, _, _)).WillByDefault(DoAll(SetArgPointee<3>(0U), Return(CPLAT_OK)));
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - 使用途中の認証セッションを 1 回破棄すること。
+    EXPECT_CALL(mock_porter, potr_internal_auth_session_dispose(kFakeSession)).Times(1);
+    // [Pre-Assert確認_正常系] - サービスが持つ認証セッションを破棄しないこと。
+    EXPECT_CALL(mock_porter, potr_internal_auth_session_dispose(kNewSession)).Times(0);
+
+    // Act
+    // [手順] - 相手が途中で切断する接続で、鍵の確立を行う。
+    int actual_ret =
+        potr_internal_certificate_connect(ctx, static_cast<cplat_socket>(7), watch, cancel, 0, &first, nullptr);
+
+    // Assert
+    // [確認_異常系] - potr_internal_certificate_connect() の戻り値が POTR_ERR_EOF であること。
+    EXPECT_EQ(POTR_ERR_EOF, actual_ret);
+    EXPECT_EQ(1, ctx->certificate.established);       // [確認_正常系] - 確立済みのままであること。
+    EXPECT_EQ(kNewSession, ctx->certificate.session); // [確認_正常系] - 認証セッションが変わらないこと。
+    EXPECT_EQ(0x5AU, ctx->certificate.send_key[0]);   // [確認_正常系] - 送信の鍵が変わらないこと。
+
+    // Cleanup
+    ctx->certificate.session = nullptr;
+}
+// [サブ手順参照 名前=certificateTest.TearDown]
+
 // TCP の鍵の確立でソケットへ渡せた長さを、一部だけ渡して失敗した場合も、送信の速さの制限の残量から差し引くことの確認
 // potr-req: id=POTR-TRANSPORT-FUNC-014; uuid=d14e945e-ae24-462d-bfa2-1656ef743425
 TEST_F(certificateTest, connect_counts_sent_handshake_size)

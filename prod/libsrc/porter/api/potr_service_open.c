@@ -327,7 +327,7 @@ static int start_threads_tcp(potr_context *ctx, potr_role role)
     /* cplat の同期資源生成 API は詳細原因を提供しないため UNKNOWN へ変換する。 */
     if (cplat_local_lock_create(&ctx->tcp_recv_mutex) != CPLAT_OK ||
         cplat_local_lock_create(&ctx->tcp_state_mutex) != CPLAT_OK ||
-        cplat_condvar_create(&ctx->tcp_state_cv) != CPLAT_OK ||
+        cplat_condvar_create(&ctx->tcp_state_cv) != CPLAT_OK || cplat_condvar_create(&ctx->tcp_ended_cv) != CPLAT_OK ||
         cplat_local_lock_create(&ctx->tcp_close_mutex) != CPLAT_OK ||
         cplat_condvar_create(&ctx->tcp_close_cv) != CPLAT_OK)
     {

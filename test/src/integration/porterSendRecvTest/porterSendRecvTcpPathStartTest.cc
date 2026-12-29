@@ -27,13 +27,16 @@ struct path_start_case
     int first_path; /* 最初につなぐ経路。both_paths は、2 経路を同時につなぐ。 */
     int added_path; /* 通信の開始の後につなぐ経路。 */
     int cut_path;   /* 最後に切る経路。 */
+    int receiver_close_ret;
+    int _pad;
 };
 
 void PrintTo(const path_start_case &, std::ostream *);
 void PrintTo(const path_start_case &p, std::ostream *os)
 {
     *os << "name: \"" << p.name << "\", type: " << static_cast<int>(p.type) << ", first_path: " << p.first_path
-        << ", added_path: " << p.added_path << ", cut_path: " << p.cut_path;
+        << ", added_path: " << p.added_path << ", cut_path: " << p.cut_path
+        << ", receiver_close_ret: " << p.receiver_close_ret;
 }
 
 /* 1 つの段階で、送る向きごとに送るメッセージの個数。 */
@@ -44,7 +47,7 @@ class porterSendRecvTcpPathStartTest : public TestWithParam<path_start_case>
 {
 };
 
-// 2 経路の TCP で、どの経路からつながり、どの経路が切れても、残りの経路で全メッセージが順に届き、close が成功することの確認
+// 2 経路の TCP で、どの経路からつながり、どの経路が切れても、残りの経路で全メッセージが順に届き、先に閉じる送信役の close が成功することの確認
 TEST_P(porterSendRecvTcpPathStartTest, every_message_arrives_in_any_connect_order)
 {
     // Arrange
@@ -97,19 +100,20 @@ TEST_P(porterSendRecvTcpPathStartTest, every_message_arrives_in_any_connect_orde
     EXPECT_TRUE(cut_delivered);
     // [確認_正常系 回数=PARAM] - 送信役の potr_service_close() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, sender_close_ret);
-    // [確認_正常系 回数=PARAM] - 受信役の potr_service_close() の戻り値が POTR_OK であること。
-    EXPECT_EQ(POTR_OK, receiver_close_ret);
+    // [確認_正常系 回数=PARAM] - 受信役の potr_service_close() の戻り値が param.receiver_close_ret であること。
+    // (tcp_bidir の受信役は、送信役が先に閉じたため、送ったデータが届いたことを確かめられない)
+    EXPECT_EQ(param.receiver_close_ret, receiver_close_ret);
 }
 
-INSTANTIATE_TEST_SUITE_P(, porterSendRecvTcpPathStartTest,
-                         Values(path_start_case{"tcp_only_second", POTR_TYPE_TCP, 1, no_path, no_path},
-                                path_start_case{"tcp_second_then_first", POTR_TYPE_TCP, 1, 0, 1},
-                                path_start_case{"tcp_first_then_second", POTR_TYPE_TCP, 0, 1, 0},
-                                path_start_case{"tcp_both_at_once", POTR_TYPE_TCP, both_paths, no_path, no_path},
-                                path_start_case{"tcp_bidir_only_second", POTR_TYPE_TCP_BIDIR, 1, no_path, no_path},
-                                path_start_case{"tcp_bidir_second_then_first", POTR_TYPE_TCP_BIDIR, 1, 0, 1},
-                                path_start_case{"tcp_bidir_first_then_second", POTR_TYPE_TCP_BIDIR, 0, 1, 0},
-                                path_start_case{"tcp_bidir_both_at_once", POTR_TYPE_TCP_BIDIR, both_paths, no_path,
-                                                no_path}),
-                         [](const TestParamInfo<path_start_case> &param_info)
-                         { return std::string(param_info.param.name); });
+INSTANTIATE_TEST_SUITE_P(
+    , porterSendRecvTcpPathStartTest,
+    Values(path_start_case{"tcp_only_second", POTR_TYPE_TCP, 1, no_path, no_path, POTR_OK, 0},
+           path_start_case{"tcp_second_then_first", POTR_TYPE_TCP, 1, 0, 1, POTR_OK, 0},
+           path_start_case{"tcp_first_then_second", POTR_TYPE_TCP, 0, 1, 0, POTR_OK, 0},
+           path_start_case{"tcp_both_at_once", POTR_TYPE_TCP, both_paths, no_path, no_path, POTR_OK, 0},
+           path_start_case{"tcp_bidir_only_second", POTR_TYPE_TCP_BIDIR, 1, no_path, no_path, POTR_ERR_DISCONNECTED, 0},
+           path_start_case{"tcp_bidir_second_then_first", POTR_TYPE_TCP_BIDIR, 1, 0, 1, POTR_ERR_DISCONNECTED, 0},
+           path_start_case{"tcp_bidir_first_then_second", POTR_TYPE_TCP_BIDIR, 0, 1, 0, POTR_ERR_DISCONNECTED, 0},
+           path_start_case{"tcp_bidir_both_at_once", POTR_TYPE_TCP_BIDIR, both_paths, no_path, no_path,
+                           POTR_ERR_DISCONNECTED, 0}),
+    [](const TestParamInfo<path_start_case> &param_info) { return std::string(param_info.param.name); });

@@ -137,6 +137,13 @@ Mock_porter::Mock_porter()
 
     ON_CALL(*this, potr_internal_send_queue_is_current(_, _)).WillByDefault(Return(1));
 
+    ON_CALL(*this, potr_internal_send_queue_end_connection(_)).WillByDefault(Return());
+
+    ON_CALL(*this, potr_internal_send_queue_discard_reason(_, _)).WillByDefault(Return(POTR_ERR_DISCONNECTED));
+
+    ON_CALL(*this, potr_internal_send_queue_inspect_inflight(_, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<2>(0), SetArgPointee<3>(0)));
+
     ON_CALL(*this, potr_internal_send_queue_drop_epoch(_)).WillByDefault(Return(0U));
 
     ON_CALL(*this, potr_internal_udp_sendto_block_fin(_, _, _, _, _)).WillByDefault(Return(POTR_OK));
@@ -262,6 +269,7 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, potr_internal_health_send_data_record(_, _, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_tcp_conn_request_close(_, _, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_tcp_conn_request_close_all(_)).WillByDefault(Return());
+    ON_CALL(*this, potr_internal_tcp_connect_prep_stop(_)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_tcp_conn_release(_, _, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_udp_sendto(_, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
     ON_CALL(*this, potr_internal_udp_sendto_multi(_, _, _, _, _))
@@ -433,6 +441,7 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, potr_internal_certificate_key_for_peer(_, _, _, _)).WillByDefault(Return(POTR_ERR_DISCONNECTED));
     ON_CALL(*this, potr_internal_packet_seal_for_group_peer(_, _, _, _, _)).WillByDefault(Return(POTR_OK));
     ON_CALL(*this, potr_internal_send_queue_push_wait_epoch(_, _, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
+    ON_CALL(*this, potr_internal_send_queue_push_epoch(_, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
     ON_CALL(*this, potr_internal_peer_create_group_fixed(_, _)).WillByDefault(Return(nullptr));
     ON_CALL(*this, potr_internal_peer_create_group_range(_, _, _, _, _)).WillByDefault(Return(nullptr));
     ON_CALL(*this, potr_internal_peer_ensure_recv_state(_, _)).WillByDefault(Return(POTR_OK));

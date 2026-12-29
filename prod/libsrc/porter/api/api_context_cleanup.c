@@ -36,6 +36,7 @@ void api_context_dispose_tcp_sync(potr_context *ctx)
 
     dispose_lock(&ctx->tcp_state_mutex);
     dispose_condvar(&ctx->tcp_state_cv);
+    dispose_condvar(&ctx->tcp_ended_cv);
     dispose_lock(&ctx->tcp_close_mutex);
     dispose_condvar(&ctx->tcp_close_cv);
 

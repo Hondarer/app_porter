@@ -648,6 +648,16 @@ static int do_open(porter_test_session *session, potr_role role, const char *con
 static int prepare_member_open(potr_type svc_type, const char *config_path, int64_t service_id, uint32_t *member_id);
 
 /**
+ *  @brief          サービスを閉じる処理の失敗を、標準エラー出力のチャネルへ表示します。
+ *  @param[in]      service_id  閉じたサービスの ID。
+ *  @param[in]      result      potr_service_close() が返した、POTR_OK 以外の結果コード。
+ *
+ *  POTR_ERR_DISCONNECTED は、サービスを閉じ終えたうえで、届いたことを確かめられないデータがあることを表すため、
+ *  ほかの失敗とは別の文を表示します。
+ */
+static void print_close_failure(int64_t service_id, int result);
+
+/**
  *  @brief          サービスを閉じます。
  *  @param[in,out]  session セッション状態。
  */
@@ -933,9 +943,7 @@ int main(int argc, char *argv[])
 
         if (close_ret != POTR_OK)
         {
-            (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
-                                             "警告: サービス %" PRId64 " の終了処理が失敗しました (result=%d)。\n",
-                                             session.service_id, close_ret);
+            print_close_failure(session.service_id, close_ret);
         }
     }
 
@@ -2954,6 +2962,25 @@ static int prepare_member_open(potr_type svc_type, const char *config_path, int6
 
 /* Doxygen コメントは、宣言に記載 */
 
+static void print_close_failure(int64_t service_id, int result)
+{
+    /* 診断の出力先がほかにないため、この関数の cplat_pinned_prompt_printf の戻り値は明示的に破棄する。 */
+    if (result == POTR_ERR_DISCONNECTED)
+    {
+        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                         "警告: サービス %" PRId64
+                                         " を閉じました。届いたことを確かめられないデータがあります (result=%d)。\n",
+                                         service_id, result);
+        return;
+    }
+
+    (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                     "警告: サービス %" PRId64 " の終了処理が失敗しました (result=%d)。\n", service_id,
+                                     result);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
 static void do_close(porter_test_session *session)
 {
     int ret;
@@ -2982,9 +3009,7 @@ static void do_close(porter_test_session *session)
 
     if (ret != POTR_OK)
     {
-        (void)cplat_pinned_prompt_printf(s_screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
-                                         "警告: サービス %" PRId64 " の終了処理が失敗しました (result=%d)。\n",
-                                         session->service_id, ret);
+        print_close_failure(session->service_id, ret);
         return;
     }
 

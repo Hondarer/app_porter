@@ -212,8 +212,8 @@ TEST(potrHandleTest, tcp_close_deadline_timeout_aborts_queue_and_requests_close_
 
     // Assert
     EXPECT_EQ(POTR_OK, close_ret); // [確認_正常系] - close_ret が POTR_OK であること。
-    // [確認_異常系] - ctx.send_queue.failure が POTR_ERR_TIMEOUT であること。
-    EXPECT_EQ(POTR_ERR_TIMEOUT, ctx.send_queue.failure);
+    // [確認_異常系] - ctx.send_queue.failure が POTR_ERR_CANCELED であること。
+    EXPECT_EQ(POTR_ERR_CANCELED, ctx.send_queue.failure);
     // [確認_正常系] - ctx.tcp_publish_stopped を読んだ cplat_atomic_load_i32() の戻り値が 1 であること。
     EXPECT_EQ(1, cplat_atomic_load_i32(&ctx.tcp_publish_stopped, CPLAT_MEMORY_ORDER_ACQUIRE));
 
@@ -225,4 +225,59 @@ TEST(potrHandleTest, tcp_close_deadline_timeout_aborts_queue_and_requests_close_
     cplat_condvar_dispose(ctx.send_queue.not_full);
     cplat_condvar_dispose(ctx.send_queue.not_empty);
     cplat_local_lock_dispose(ctx.send_queue.mutex);
+}
+
+// TCP を閉じるときに、受付済みの API の終わりを待つ前に、公開前の接続の準備を中断することの確認
+TEST(potrHandleTest, tcp_close_stops_connect_preparation_before_waiting_for_references)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    potr_context *active = nullptr;
+    std::promise<void> prep_stopped;
+    std::future<void> prep_stopped_future = prep_stopped.get_future();
+    int publish_stopped = 0;
+    int close_ret = POTR_ERR_UNKNOWN;
+    ctx.service.type = POTR_TYPE_TCP_BIDIR;
+    // [状態] - ハンドルを準備する。
+    // [状態確認] - potr_internal_handle_prepare() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_handle_prepare(&ctx));
+    potr_context *handle = potr_internal_handle_public(&ctx);
+    // [状態] - 先行 API の使用中参照を確保する。
+    // [状態確認] - potr_internal_handle_acquire() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_handle_acquire(handle, &active));
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_tcp_connect_prep_stop() が ctx のアドレスを指定して 1 回呼び出されること。
+    // [Pre-Assert手順] - potr_internal_tcp_connect_prep_stop() から、公開を止めた記録を読み、prep_stopped に通知して戻る。
+    EXPECT_CALL(mock_porter, potr_internal_tcp_connect_prep_stop(&ctx))
+        .WillOnce(
+            [&](potr_context *target)
+            {
+                publish_stopped = cplat_atomic_load_i32(&target->tcp_publish_stopped, CPLAT_MEMORY_ORDER_ACQUIRE);
+                prep_stopped.set_value();
+            });
+
+    // Act
+    std::thread closer(
+        [&]
+        {
+            potr_context *closing = nullptr;
+            close_ret = potr_internal_handle_begin_close(handle, &closing);
+        }); // [手順] - 参照が残っている状態で、別のスレッドから閉じる処理を始める。
+    // [手順] - 参照を返却しないまま、接続の準備の中断を待つ。
+    std::future_status actual_status = prep_stopped_future.wait_for(std::chrono::seconds(10));
+    potr_internal_handle_release(active); // [手順] - 参照を返却する。
+    closer.join();
+
+    // Assert
+    // [確認_正常系] - 参照を返却する前に、接続の準備の中断が通知されること。
+    EXPECT_EQ(std::future_status::ready, actual_status);
+    EXPECT_EQ(1, publish_stopped); // [確認_正常系] - 接続の公開を止めた後に中断すること。
+    EXPECT_EQ(POTR_OK, close_ret); // [確認_正常系] - potr_internal_handle_begin_close() の戻り値が POTR_OK であること。
+
+    // Cleanup
+    potr_internal_handle_end_close(&ctx);
+    potr_internal_handle_discard(&ctx);
 }

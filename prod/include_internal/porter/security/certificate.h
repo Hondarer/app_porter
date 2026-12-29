@@ -188,7 +188,9 @@ extern "C"
  *                  期限切れは POTR_ERR_TIMEOUT、EOF は POTR_ERR_EOF、通信失敗は POTR_ERR_IO。
  *                  NULL のサービスは POTR_ERR_INVALID_ARGUMENT。
  *  @note           接続を公開する前に tcp_recv_mutex の下で呼びます。
- *                  サーバーは session_establish_mutex も保持します。内部で認証操作を直列化します。
+ *                  サーバーは session_establish_mutex も保持します。\n
+ *                  相手との通信の間は certificate_mutex を保持しません。確立した後に certificate_mutex を取得し、
+ *                  ctx の certificate へ状態を移します。失敗した場合は、ctx の certificate を変えません。
  */
     int potr_internal_certificate_connect(potr_context *ctx, cplat_socket socket, cplat_socket_watch *watch,
                                           cplat_socket_wait_cancel *cancel, int path_idx, const potr_packet *first,

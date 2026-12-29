@@ -21,6 +21,7 @@
 
 #include "thread_recv_slot.h"
 
+static void slot_note_dropped_data(thread_recv_slot *slot);
 static void slot_count_fragment_packet(thread_recv_slot *slot);
 static void slot_report_message_too_large(thread_recv_slot *slot, size_t size);
 static void slot_emit_data(thread_recv_slot *slot, const uint8_t *data, size_t size);
@@ -115,6 +116,7 @@ void thread_recv_slot_deliver_payload_elem(thread_recv_slot *slot, const potr_pa
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "recv[service_id=%" PRId64 "]: drop DATA elem while health_alive=0",
                    ctx->service.service_id);
+        slot_note_dropped_data(slot);
         return;
     }
 
@@ -136,6 +138,7 @@ void thread_recv_slot_deliver_payload_elem(thread_recv_slot *slot, const potr_pa
             POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
                        "recv[service_id=%" PRId64 "]: drop fragment without its first fragment (size=%u)",
                        ctx->service.service_id, (unsigned)elem->payload_size);
+            slot_note_dropped_data(slot);
             return;
         }
     }
@@ -233,6 +236,19 @@ void thread_recv_slot_deliver_payload_elem(thread_recv_slot *slot, const potr_pa
 }
 
 /*
+ * TCP で、受け取った DATA を通知キューへ入れずに捨てたことを、接続の状態に残す。
+ * 通番は受信済みとして先へ進むため、この記録がなければ、相手の FIN に対して、すべて届いたと返すことになる。
+ * 呼び出し元は tcp_recv_mutex を保持する。
+ */
+static void slot_note_dropped_data(thread_recv_slot *slot)
+{
+    if (is_tcp_type(slot->ctx->service.type))
+    {
+        slot->ctx->tcp_recv_data_dropped = 1;
+    }
+}
+
+/*
  * 結合中のメッセージの断片が届いたパケットを数える。
  * 1 つのパケットに同じメッセージの断片が複数ある場合も、1 個と数える。
  */
@@ -254,6 +270,8 @@ static void slot_report_message_too_large(thread_recv_slot *slot, size_t size)
 {
     potr_context *ctx = slot->ctx;
     uint64_t count = cplat_atomic_fetch_add_u64(&ctx->oversized_message_count, 1U, CPLAT_MEMORY_ORDER_RELAXED) + 1U;
+
+    slot_note_dropped_data(slot);
 
     if ((count & (count - 1U)) != 0U)
     {
@@ -278,6 +296,7 @@ static void slot_emit_data(thread_recv_slot *slot, const uint8_t *data, size_t s
         POTR_OK)
     {
         slot->flow_overflow = 1;
+        slot_note_dropped_data(slot);
         return;
     }
 
@@ -314,6 +333,7 @@ static void slot_recv_deliver(thread_recv_slot *slot, const uint8_t *payload, si
             POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
                        "recv[service_id=%" PRId64 "]: decompress failed (src_len=%zu result=%d)",
                        ctx->service.service_id, payload_size, ret);
+            slot_note_dropped_data(slot);
         }
     }
     else

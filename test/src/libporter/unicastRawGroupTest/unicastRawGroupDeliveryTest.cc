@@ -502,7 +502,7 @@ TEST_P(unicastRawGroupDeliveryUnsentTest, new_session_discards_data_waiting_to_b
         [&]
         {
             ContextAccess access(ha);
-            return access.ctx != nullptr && potr_internal_send_queue_has_unsent(&access.ctx->send_queue) != 0;
+            return access.ctx != nullptr && potr_internal_send_queue_count_unsent(&access.ctx->send_queue) != 0U;
         });
     sendFirst(1001, 42U, "new"); // [手順] - メンバー 2 の新しいセッション 42 の DATA を送信し、通知されるまで待機する。
     const bool arrived = logs[0].waitForData("new", 10000);

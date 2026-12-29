@@ -67,6 +67,7 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_certificate_key_for_peer")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_packet_seal_for_group_peer")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_push_wait_epoch")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_push_epoch")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_peer_create_group_fixed")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_peer_create_group_range")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_peer_ensure_recv_state")
@@ -131,6 +132,9 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_discard")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_discard_peer")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_is_current")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_end_connection")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_discard_reason")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_inspect_inflight")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_drop_epoch")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_udp_sendto_block_fin")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_send_block_fin_locked")
@@ -205,6 +209,7 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_health_send_data_record")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_conn_request_close")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_conn_request_close_all")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_connect_prep_stop")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_conn_release")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_udp_sendto")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_udp_sendto_multi")
@@ -463,6 +468,7 @@ class Mock_porter
                 (potr_context * ctx, int path_idx, cplat_monotonic_time sent_at));
     MOCK_METHOD(void, potr_internal_tcp_conn_request_close, (potr_context * ctx, int path_idx, uint64_t generation));
     MOCK_METHOD(void, potr_internal_tcp_conn_request_close_all, (potr_context * ctx));
+    MOCK_METHOD(void, potr_internal_tcp_connect_prep_stop, (potr_context * ctx));
     MOCK_METHOD(void, potr_internal_tcp_conn_release, (potr_context * ctx, int path_idx, uint64_t generation));
     MOCK_METHOD(int, potr_internal_udp_sendto,
                 (potr_context * ctx, int path_idx, const void *buf, size_t size, const cplat_ipv4_endpoint *endpoint,
@@ -491,7 +497,7 @@ class Mock_porter
     MOCK_METHOD(void, potr_internal_send_queue_waiter_begin,
                 (potr_internal_send_queue * q, potr_internal_send_waiter *waiter, size_t entries));
     MOCK_METHOD(void, potr_internal_send_queue_waiter_wait,
-                (potr_internal_send_queue * q, const potr_internal_send_waiter *waiter));
+                (potr_internal_send_queue * q, potr_internal_send_waiter *waiter));
     MOCK_METHOD(int, potr_internal_send_queue_waiter_wait_deferred,
                 (potr_internal_send_queue * q, const potr_internal_send_waiter *waiter, cplat_timespan timeout));
     MOCK_METHOD(int, potr_internal_send_queue_waiter_end,
@@ -810,6 +816,13 @@ class Mock_porter
 
     MOCK_METHOD(int, potr_internal_send_queue_is_current, (potr_internal_send_queue * q, uint64_t epoch));
 
+    MOCK_METHOD(void, potr_internal_send_queue_end_connection, (potr_internal_send_queue * q));
+
+    MOCK_METHOD(int, potr_internal_send_queue_discard_reason, (potr_internal_send_queue * q, uint64_t epoch));
+
+    MOCK_METHOD(void, potr_internal_send_queue_inspect_inflight,
+                (potr_internal_send_queue * q, size_t entries, int *has_accepted_end, int *has_unnotified));
+
     MOCK_METHOD(uint64_t, potr_internal_send_queue_drop_epoch, (potr_internal_send_queue * q));
 
     MOCK_METHOD(int, potr_internal_udp_sendto_block_fin,
@@ -911,6 +924,9 @@ class Mock_porter
     MOCK_METHOD(int, potr_internal_send_queue_push_wait_epoch,
                 (potr_internal_send_queue * q, potr_peer_id peer_id, uint64_t peer_drop_epoch, uint16_t flags,
                  const void *payload, uint16_t payload_size, cplat_atomic_i32 *running));
+    MOCK_METHOD(int, potr_internal_send_queue_push_epoch,
+                (potr_internal_send_queue * q, potr_peer_id peer_id, uint64_t drop_epoch, uint16_t flags,
+                 const void *payload, uint16_t payload_size));
     MOCK_METHOD(potr_internal_peer_context *, potr_internal_peer_create_group_fixed,
                 (potr_context * ctx, const potr_internal_group_member *member));
     MOCK_METHOD(potr_internal_peer_context *, potr_internal_peer_create_group_range,

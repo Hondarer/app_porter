@@ -5,6 +5,7 @@
 #include <porter_test_helper.h>
 #include <porter_test_tcp_relay.h>
 #include <cplat/crt/string.h>
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -31,6 +32,7 @@ class porter_test_tcp_pair
             std::lock_guard<std::mutex> lock(log->mutex);
             log->numbers.clear();
             log->probes = 0U;
+            log->disconnects = 0U;
         }
     }
 
@@ -46,6 +48,12 @@ class porter_test_tcp_pair
     porter_test_tcp_relay &relay()
     {
         return relay_;
+    }
+
+    /* 受信役の max_message_size を設定する。open() の前に呼ぶ。設定しない場合は、送信役と同じ 65535 とする。 */
+    void set_receiver_max_message_size(uint32_t size)
+    {
+        receiver_max_message_size_ = size;
     }
 
     /* 受信役と送信役を、2 経路で開く。中継役が待ち受けを始めるまで、どの経路もつながらない。 */
@@ -73,12 +81,14 @@ class porter_test_tcp_pair
                          porter_test_tcp_relay::back_address(i).c_str());
         }
 
+        global.max_message_size = static_cast<uint32_t>(receiver_max_message_size_);
         if (potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U, on_receiver_event,
                               &receiver_, nullptr) != POTR_OK)
         {
             return false;
         }
 
+        global.max_message_size = 65535U;
         /* 中継役の待ち受けは試験の途中で始めるため、それまでの接続の失敗を短い間隔でやり直す。 */
         service.connect_timeout = porter_test_time_setting_ms(200U);
         service.reconnect_interval = porter_test_time_setting_ms(10U);
@@ -131,6 +141,50 @@ class porter_test_tcp_pair
         return true;
     }
 
+    /* 送信役から、番号 number のメッセージを 1 個送る。size を既定から変えたメッセージは、届いても記録しない。 */
+    int send_from_sender(uint32_t number, int flags, size_t size = message_size)
+    {
+        return send_number(sender_, number, flags, size);
+    }
+
+    /* 送信役から、番号 first から count 個のメッセージを、待ち合わせありで送る。すべて成功した場合に true を返す。 */
+    bool send_all_from_sender(uint32_t first, uint32_t count)
+    {
+        for (uint32_t i = 0U; i < count; ++i)
+        {
+            if (send_from_sender(first + i, static_cast<int>(POTR_SEND_BLOCKING)) != POTR_OK)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /* 番号 number のメッセージが受信役に届くまで待つ。 */
+    bool wait_until_received(uint32_t number)
+    {
+        message_log &log = at_receiver();
+        std::unique_lock<std::mutex> lock(log.mutex);
+        return log.changed.wait_for(
+            lock, std::chrono::seconds(10),
+            [&] { return std::find(log.numbers.begin(), log.numbers.end(), number) != log.numbers.end(); });
+    }
+
+    /* 受信役に届いたメッセージの番号。 */
+    std::vector<uint32_t> received_numbers()
+    {
+        std::lock_guard<std::mutex> lock(at_receiver().mutex);
+        return at_receiver().numbers;
+    }
+
+    /* tcp_bidir の送信役のコールバックに、切断が通知されるまで待つ。 */
+    bool wait_until_sender_disconnected()
+    {
+        message_log &log = at_sender();
+        std::unique_lock<std::mutex> lock(log.mutex);
+        return log.changed.wait_for(lock, std::chrono::seconds(10), [&] { return log.disconnects != 0U; });
+    }
+
     int close_sender()
     {
         return close_handle(sender_);
@@ -148,7 +202,8 @@ class porter_test_tcp_pair
         std::mutex mutex;
         std::condition_variable changed;
         std::vector<uint32_t> numbers;
-        size_t probes = 0U; /* 確認用のメッセージを受け取った個数。 */
+        size_t probes = 0U;      /* 確認用のメッセージを受け取った個数。 */
+        size_t disconnects = 0U; /* 切断の通知を受け取った回数。 */
     };
 
     static constexpr size_t message_size = 1000U;
@@ -172,6 +227,13 @@ class porter_test_tcp_pair
     {
         uint32_t number;
 
+        if (event == POTR_EVENT_DISCONNECTED)
+        {
+            std::lock_guard<std::mutex> lock(log.mutex);
+            log.disconnects++;
+            log.changed.notify_all();
+            return;
+        }
         if (event != POTR_EVENT_DATA || size != message_size)
         {
             return;
@@ -199,9 +261,9 @@ class porter_test_tcp_pair
         record(at_sender(), event, data, size);
     }
 
-    static int send_number(potr_context *handle, uint32_t number, int flags)
+    static int send_number(potr_context *handle, uint32_t number, int flags, size_t size = message_size)
     {
-        std::vector<uint8_t> message(message_size, 'n');
+        std::vector<uint8_t> message(size, 'n');
         memcpy(message.data(), &number, sizeof(number));
         return potr_service_send(handle, POTR_PEER_NA, message.data(), message.size(), flags, nullptr);
     }
@@ -278,6 +340,7 @@ class porter_test_tcp_pair
     std::vector<uint16_t> ports_; /* 要素は、送信役の宛先と、受信役の待ち受けの 2 個。 */
     potr_context *sender_ = nullptr;
     potr_context *receiver_ = nullptr;
+    size_t receiver_max_message_size_ = 65535U;
     int64_t bidirectional_; /* 構造体の詰め物の警告を避けるため、8 バイトで持つ (1: tcp_bidir、0: tcp)。 */
 };
 

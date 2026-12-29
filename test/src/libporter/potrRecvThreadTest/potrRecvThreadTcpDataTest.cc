@@ -39,6 +39,7 @@ class potrRecvThreadTcpDataTest : public Test
         ctx.tcp_first_pkt_buf[0] = first_pkt_buf.data();
         ctx.tcp_first_pkt_len[0] = POTR_PACKET_HEADER_SIZE; // [状態] - ペイロードのない 1 パケットを先読み済みとする。
         ctx.recv_window.base_seq = 100U;                    // [状態] - 受信ウィンドウ先頭の通番を 100 とする。
+        ctx.tcp_recv_start_checked = 1; // [状態] - 接続が 0 番から始まったことを確かめ終えたものとする。
         delegate_real_cplat_local_lock_create(&ctx.tcp_recv_mutex);
         delegate_real_cplat_local_lock_create(&ctx.recv_window_mutex);
         delegate_real_cplat_local_lock_create(&ctx.tcp_lifecycle_mutex[0]);
@@ -587,6 +588,50 @@ TEST_F(potrRecvThreadTcpDataTest, trace_request_is_synced_after_each_frame)
 }
 // [サブ手順参照 名前=potrRecvThreadTcpDataTest.TearDown]
 
+// 通知キューの容量を超えて DATA を捨てた場合に、受信した経路だけでなく、すべての経路を閉じることの確認
+// [サブ手順参照 名前=potrRecvThreadTcpDataTest.SetUp]
+TEST_F(potrRecvThreadTcpDataTest, callback_queue_overflow_requests_close_of_all_paths)
+{
+    // Arrange
+    const uint8_t payload[POTR_PAYLOAD_ELEM_HDR_SIZE + 1U] = {};
+    potr_packet popped = {};
+    popped.flags = POTR_FLAG_DATA;
+    popped.payload = payload;
+    popped.payload_size = static_cast<uint16_t>(sizeof(payload));
+    // [状態] - potr_internal_window_recv_push() から POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_window_recv_push(&ctx.recv_window, _)).WillByDefault(Return(POTR_OK));
+    // [状態] - potr_internal_window_recv_pop() から、popped を設定して POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_window_recv_pop(&ctx.recv_window, _))
+        .WillByDefault(DoAll(SetArgPointee<1>(popped), Return(POTR_OK)));
+    // [状態] - potr_internal_packet_unpack_next() から、1 回目はエレメントを返し、2 回目は POTR_ERR_EOF を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_packet_unpack_next(_, _, _))
+        .WillByDefault(
+            [](const potr_packet *, size_t *offset, potr_packet *)
+            {
+                const int result = (*offset == 0U) ? POTR_OK : POTR_ERR_EOF;
+                *offset = 1U;
+                return result;
+            });
+    // [状態] - thread_recv_slot_deliver_payload_elem() から、通知キューの超過を記録して戻るように既定動作を設定する。
+    ON_CALL(mock_porter, thread_recv_slot_deliver_payload_elem(_, _))
+        .WillByDefault([](thread_recv_slot *slot, const potr_packet *) { slot->flow_overflow = 1; });
+
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - potr_internal_tcp_conn_request_close_all() が ctx のアドレスを指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_tcp_conn_request_close_all(&ctx)).Times(1);
+    // [Pre-Assert確認_異常系] - 次のパケットを読み取らないこと。
+    EXPECT_CALL(mock_porter, potr_internal_tcp_frame_reader_step(_, _, _, _, _, _)).Times(0);
+
+    // Act
+    // [サブ手順参照 名前=potrRecvThreadTcpDataTest.receiveData]
+    receiveData(100U);
+
+    // Assert
+    // [確認_異常系] - 受信スレッド動作フラグが 0 になること。
+    EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.running[0], CPLAT_MEMORY_ORDER_RELAXED));
+}
+// [サブ手順参照 名前=potrRecvThreadTcpDataTest.TearDown]
+
 // 1:1 TCP で即時 FIN を受理して FIN_ACK を送信した後、受信ループを終了することの確認
 // [サブ手順参照 名前=potrRecvThreadTcpDataTest.SetUp]
 TEST_F(potrRecvThreadTcpDataTest, fin_fire_stops_tcp_recv_loop)
@@ -651,6 +696,92 @@ TEST_F(potrRecvThreadTcpDataTest, pending_fin_triggered_by_data_stops_tcp_recv_l
     EXPECT_CALL(mock_porter, thread_recv_fin_fire(_, 2U)).Times(1);
     // [Pre-Assert確認_正常系] - 保留 FIN 発動後は次のパケット読み取りを行わず受信ループを終了すること。
     EXPECT_CALL(mock_porter, potr_internal_tcp_frame_reader_step(_, _, _, _, _, _)).Times(0);
+
+    // Act
+    // [手順] - 受信処理を準備する。
+    // [状態確認] - potr_internal_tcp_recv_thread_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_tcp_recv_thread_start(&ctx, 0));
+    ASSERT_NE(nullptr, entry); // [状態確認] - スレッド本体を捕捉できたこと。
+    entry(entry_arg);          // [手順] - 受信ループを同じスレッドで同期実行する。
+
+    // Assert
+    // [確認_正常系] - 相手の正常 FIN 受理フラグが 1 になること。
+    EXPECT_EQ(1, cplat_atomic_load_i32(&ctx.tcp_peer_fin_received, CPLAT_MEMORY_ORDER_RELAXED));
+    // [確認_正常系] - 受信スレッド動作フラグが 0 になること。
+    EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.running[0], CPLAT_MEMORY_ORDER_RELAXED));
+}
+// [サブ手順参照 名前=potrRecvThreadTcpDataTest.TearDown]
+
+// 自局の閉じる処理が FIN_ACK を待つ間は、1:1 TCP で FIN を処理した後も、同じ経路の受信を続けることの確認
+// [サブ手順参照 名前=potrRecvThreadTcpDataTest.SetUp]
+TEST_F(potrRecvThreadTcpDataTest, fin_fire_keeps_reading_while_waiting_for_fin_ack)
+{
+    // Arrange
+    potr_packet pkt = {};
+    pkt.flags = POTR_FLAG_FIN;
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - 先読みした FIN パケットを 1 回解析すること。
+    // [Pre-Assert手順] - potr_internal_packet_parse() から、pkt を設定して POTR_OK を返す。
+    EXPECT_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
+        .WillOnce(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
+    // [Pre-Assert確認_正常系] - FIN パケットを即時発動として判定すること。
+    // [Pre-Assert手順] - thread_recv_fin_on_packet() から、出力引数に 7 を設定して THREAD_RECV_FIN_FIRE を返す。
+    EXPECT_CALL(mock_porter, thread_recv_fin_on_packet(_, _, _))
+        .WillOnce(DoAll(SetArgPointee<2>(7U), Return(THREAD_RECV_FIN_FIRE)));
+    // [Pre-Assert確認_正常系] - FIN 発動処理 (FIN_ACK 送信等) を 1 回呼び出すこと。
+    // [Pre-Assert手順] - thread_recv_fin_fire() から、FIN_ACK を待っている状態として、終えた接続の世代 1 を記録して復帰する。
+    EXPECT_CALL(mock_porter, thread_recv_fin_fire(_, 7U))
+        .WillOnce([this](thread_recv_slot *, uint32_t) { ctx.tcp_finished_generation[0] = 1U; });
+    // [Pre-Assert確認_正常系] - FIN を処理した後も、同じ経路で次のパケットを 1 回読み取ること。
+    // [Pre-Assert手順] - potr_internal_tcp_frame_reader_step() から POTR_ERR_EOF を返し、受信ループを終える。
+    EXPECT_CALL(mock_porter, potr_internal_tcp_frame_reader_step(_, _, _, _, _, _)).WillOnce(Return(POTR_ERR_EOF));
+
+    // Act
+    // [手順] - 受信処理を準備する。
+    // [状態確認] - potr_internal_tcp_recv_thread_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_tcp_recv_thread_start(&ctx, 0));
+    ASSERT_NE(nullptr, entry); // [状態確認] - スレッド本体を捕捉できたこと。
+    entry(entry_arg);          // [手順] - 受信ループを同じスレッドで同期実行する。
+
+    // Assert
+    // [確認_正常系] - 相手の正常 FIN 受理フラグが 1 になること。
+    EXPECT_EQ(1, cplat_atomic_load_i32(&ctx.tcp_peer_fin_received, CPLAT_MEMORY_ORDER_RELAXED));
+    // [確認_正常系] - 受信スレッド動作フラグが 0 になること。
+    EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.running[0], CPLAT_MEMORY_ORDER_RELAXED));
+}
+// [サブ手順参照 名前=potrRecvThreadTcpDataTest.TearDown]
+
+// 自局の閉じる処理が FIN_ACK を待つ間は、保留 FIN が DATA 到達により発動した後も、同じ経路の受信を続けることの確認
+// [サブ手順参照 名前=potrRecvThreadTcpDataTest.SetUp]
+TEST_F(potrRecvThreadTcpDataTest, pending_fin_keeps_reading_while_waiting_for_fin_ack)
+{
+    // Arrange
+    potr_packet pkt = {};
+    pkt.flags = POTR_FLAG_DATA;
+    pkt.seq_num = 1U;
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - 先読みした DATA パケットを 1 回解析すること。
+    // [Pre-Assert手順] - potr_internal_packet_parse() から、pkt を設定して POTR_OK を返す。
+    EXPECT_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
+        .WillOnce(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
+    // [Pre-Assert手順] - potr_internal_window_recv_push() から POTR_OK を返す。
+    // [Pre-Assert確認_正常系] - 受信ウィンドウへの投入が成功すること。
+    EXPECT_CALL(mock_porter, potr_internal_window_recv_push(&ctx.recv_window, _)).WillOnce(Return(POTR_OK));
+    // [Pre-Assert手順] - potr_internal_window_recv_pop() から POTR_ERR_NOT_FOUND を返す。
+    // [Pre-Assert確認_正常系] - 取り出す連続 DATA がない状態で保留 FIN 判定へ進むこと。
+    EXPECT_CALL(mock_porter, potr_internal_window_recv_pop(&ctx.recv_window, _)).WillOnce(Return(POTR_ERR_NOT_FOUND));
+    // [Pre-Assert手順] - thread_recv_fin_pending_reached() から、出力引数に 2 を設定して 1 を返す。
+    // [Pre-Assert確認_正常系] - 保留 FIN の target 通番に追いついたと判定すること。
+    EXPECT_CALL(mock_porter, thread_recv_fin_pending_reached(_, _)).WillOnce(DoAll(SetArgPointee<1>(2U), Return(1)));
+    // [Pre-Assert確認_正常系] - 保留 FIN の発動処理を 1 回呼び出すこと。
+    // [Pre-Assert手順] - thread_recv_fin_fire() から、FIN_ACK を待っている状態として、終えた接続の世代 1 を記録して復帰する。
+    EXPECT_CALL(mock_porter, thread_recv_fin_fire(_, 2U))
+        .WillOnce([this](thread_recv_slot *, uint32_t) { ctx.tcp_finished_generation[0] = 1U; });
+    // [Pre-Assert確認_正常系] - FIN を処理した後も、同じ経路で次のパケットを 1 回読み取ること。
+    // [Pre-Assert手順] - potr_internal_tcp_frame_reader_step() から POTR_ERR_EOF を返し、受信ループを終える。
+    EXPECT_CALL(mock_porter, potr_internal_tcp_frame_reader_step(_, _, _, _, _, _)).WillOnce(Return(POTR_ERR_EOF));
 
     // Act
     // [手順] - 受信処理を準備する。
@@ -872,4 +1003,79 @@ INSTANTIATE_TEST_SUITE_P(Positions, potrRecvThreadTcpProtocolErrorTest,
                                 TcpProtocolErrorParam{"other_version", "unsupported protocol version, disconnecting",
                                                       POTR_PACKET_VERSION_PREFIX_SIZE, 0}),
                          [](const TestParamInfo<TcpProtocolErrorParam> &param_info)
+                         { return std::string(param_info.param.name); });
+
+/* 接続の最初の PING または DATA の番号ごとの、受け入れるかどうか。 */
+struct connection_start_case
+{
+    const char *name;
+    uint16_t flags;
+    uint16_t _pad;
+    uint32_t seq_num;
+    int is_checked;        /* ほかの経路で 0 番を受けた後である場合は 1 */
+    int expected_accepted; /* 受け入れる場合は 1 */
+};
+
+void PrintTo(const connection_start_case &, std::ostream *);
+void PrintTo(const connection_start_case &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", flags: " << p.flags << ", seq_num: " << p.seq_num
+        << ", is_checked: " << p.is_checked << ", expected_accepted: " << p.expected_accepted;
+}
+
+class potrRecvThreadTcpStartTest : public potrRecvThreadTcpDataTest, public WithParamInterface<connection_start_case>
+{
+};
+
+// 接続のどの経路でも 0 番を受けていないのに途中の番号から始まる経路を、相手だけが続けている前の接続とみなして閉じることの確認
+// [サブ手順参照 名前=potrRecvThreadTcpDataTest.SetUp 回数=PARAM]
+TEST_P(potrRecvThreadTcpStartTest, connection_not_starting_from_zero_is_closed)
+{
+    // Arrange
+    const connection_start_case param = GetParam();
+    porter_test_owned_lock state_lock(&ctx.tcp_state_mutex); // [状態] - 経路の状態の排他を作る。
+    potr_packet pkt = {};
+    pkt.flags = param.flags;
+    pkt.seq_num = param.seq_num;
+    // [状態] - 接続が 0 番から始まったことを確かめ終えたかを param.is_checked にする。
+    ctx.tcp_recv_start_checked = param.is_checked;
+    // [状態] - potr_internal_packet_parse() から、pkt を設定して POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
+        .WillByDefault(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
+    // [状態] - potr_internal_window_recv_push() から POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_window_recv_push(&ctx.recv_window, _)).WillByDefault(Return(POTR_OK));
+    // [状態] - potr_internal_window_recv_pop() から POTR_ERR_NOT_FOUND を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_window_recv_pop(&ctx.recv_window, _)).WillByDefault(Return(POTR_ERR_NOT_FOUND));
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系 回数=PARAM] - 受け入れた場合だけ、次のパケットの読み取りへ進むこと。
+    // [Pre-Assert手順] - potr_internal_tcp_frame_reader_step() から POTR_ERR_EOF を返す。
+    EXPECT_CALL(mock_porter, potr_internal_tcp_frame_reader_step(_, _, _, _, _, _))
+        .Times(param.expected_accepted)
+        .WillRepeatedly(Return(POTR_ERR_EOF));
+    // [Pre-Assert確認_正常系 回数=PARAM] - 受信した経路だけを閉じ、すべての経路は閉じないこと。
+    EXPECT_CALL(mock_porter, potr_internal_tcp_conn_request_close_all(_)).Times(0);
+    // [Pre-Assert確認_異常系 回数=PARAM] - 終了した経路の接続を閉じる要求を 1 回出すこと。
+    EXPECT_CALL(mock_porter, potr_internal_tcp_conn_request_close(&ctx, 0, 1U)).Times(1);
+
+    // Act
+    // [手順] - 受信処理を準備する。
+    // [状態確認] - potr_internal_tcp_recv_thread_start() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_tcp_recv_thread_start(&ctx, 0));
+    ASSERT_NE(nullptr, entry); // [状態確認] - スレッド本体を捕捉できたこと。
+    entry(entry_arg);          // [手順] - 受信ループを同じスレッドで同期実行する。
+
+    // Assert
+    // [確認_正常系 回数=PARAM] - 受け入れた場合だけ、確かめ終えた記録が 1 であること。
+    EXPECT_EQ(param.expected_accepted, ctx.tcp_recv_start_checked);
+}
+// [サブ手順参照 名前=potrRecvThreadTcpDataTest.TearDown 回数=PARAM]
+
+INSTANTIATE_TEST_SUITE_P(, potrRecvThreadTcpStartTest,
+                         Values(connection_start_case{"ping_zero", POTR_FLAG_PING, 0U, 0U, 0, 1},
+                                connection_start_case{"data_zero", POTR_FLAG_DATA, 0U, 0U, 0, 1},
+                                connection_start_case{"ping_three", POTR_FLAG_PING, 0U, 3U, 0, 0},
+                                connection_start_case{"data_three", POTR_FLAG_DATA, 0U, 3U, 0, 0},
+                                connection_start_case{"added_path_ping_three", POTR_FLAG_PING, 0U, 3U, 1, 1}),
+                         [](const TestParamInfo<connection_start_case> &param_info)
                          { return std::string(param_info.param.name); });

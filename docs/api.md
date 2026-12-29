@@ -52,7 +52,7 @@ Table: potr_service_send の戻り値一覧
 
 | 戻り値 | 意味 |
 |---|---|
-| `POTR_OK` | 送信キューへの追加成功 |
+| `POTR_OK` | 送信キューへの追加成功。ブロッキング送信では、OS への送出まで終えた。相手に届いたことは表さない |
 | `POTR_ERR_INVALID_ARGUMENT` | ハンドル、データ、サイズ、`peer_id`、または `results` が不正。N:1 モードと GROUP の `POTR_PEER_NA`、片方向で `POTR_PEER_NA` と `POTR_PEER_ALL` 以外の `peer_id`、`capacity` が 1 以上で `items` が `NULL` の `results` が該当 |
 | `POTR_ERR_DISCONNECTED` | 論理 CONNECTED 前または切断中。`unicast_bidir`、`unicast_bidir_n1` の未接続 peer、N:1 モードの `POTR_PEER_ALL` で接続済み peer 0 件、GROUP の `POTR_PEER_ALL` で対象の相手 0 件、証明書方式の GROUP で鍵が未確立の相手、`tcp` / `tcp_bidir` の CONNECTED 前または全 path 切断中が該当。ブロッキング送信では、登録の後に、`tcp` / `tcp_bidir` のどの path にも書き込めなかった場合、`unicast_bidir`、`unicast_bidir_n1`、`unicast_raw_group` で宛先へ送れる経路がない場合、送出の前に宛先の peer を切断した場合も該当。認証の失敗の数が基準に達して受信を止めたサービスも、以後の呼び出しでこの値を返す |
 | `POTR_ERR_NOT_FOUND` | N:1 モードまたは GROUP で指定した peer が存在しない。GROUP では、割り当てていない `peer_id` と、解放した範囲の端局の `peer_id` が該当 |
@@ -60,7 +60,7 @@ Table: potr_service_send の戻り値一覧
 | `POTR_ERR_OUT_OF_MEMORY` | `POTR_PEER_ALL` の送信先一覧・圧縮・抑制中の peer 宛ての保留に使う一時領域の確保失敗、または通知領域の確保失敗によるサービスの継続不能 |
 | `POTR_ERR_INVALID_HANDLE` | ハンドルが未登録または終了済み |
 | `POTR_ERR_UNSUPPORTED` | 片方向の受信専用サービスに送信を要求した |
-| `POTR_ERR_CANCELED` | サービスの終了処理による送信中止 |
+| `POTR_ERR_CANCELED` | サービスの終了処理による送信中止。ブロッキング送信では、TCP の close の期限を過ぎ、待っていたメッセージを捨てた場合も該当 |
 | `POTR_ERR_PARTIAL` | N:1 モードの待ち合わせを指定した全員送信、または GROUP の全員送信で、一部の相手への送信に成功し、一部の相手への送信に失敗した |
 | `POTR_ERR_BLOCKED` | サービス全体、宛先の相手、または宛先へのすべての経路を閉塞している。GROUP の全員送信で、閉塞している相手を除いた結果、対象の相手が 0 件になった場合も該当。待ち合わせ中に閉塞した場合も、この値を返す |
 | `POTR_ERR_IO` | 時刻の取得の失敗などにより、サービスを継続できない |
@@ -474,6 +474,8 @@ Table: 登録した後に送出できなかった場合の、ブロッキング�
 | 状況 | 戻り値 |
 |---|---|
 | TCP でどの path にも書き込めない (書き込めなかった path は切断して再接続する) | `POTR_ERR_DISCONNECTED` |
+| TCP で、送出の前にすべての path が切れた (つなぎ直した接続では送らない) | `POTR_ERR_DISCONNECTED` |
+| TCP で、送出の前、または送信キューの空きを待つ間に、close の期限 (`tcp_close_timeout`) を過ぎた | `POTR_ERR_CANCELED` |
 | `unicast_bidir` と `unicast_bidir_n1` で、宛先へ送れる経路グループがない (`unicast_bidir` で、相手の再起動を通知してから再び接続するまでの間を含む) | `POTR_ERR_DISCONNECTED` |
 | `unicast_raw_group` で、宛先の peer へ送る経路が 1 つも開いていない、または証明書方式の鍵が失われた | `POTR_ERR_DISCONNECTED` |
 | 送出の前に、宛先の peer を切断した、または宛先の peer 宛ての未送信のデータを捨てた | `POTR_ERR_DISCONNECTED` |
@@ -495,6 +497,8 @@ Table: UDP の送出の結果と戻り値
 - 分割したメッセージでは、断片のうち 1 つでもすべての経路で拒まれると `POTR_ERR_IO` です。残りの断片は送出します。同じ UDP パケットに、ほかのメッセージが載っている場合があるためです。
 - OS の送信バッファーが 100 ミリ秒以内に空かなかった場合も、拒まれた場合と同じです。
 - `unicast_raw_group` の全員への送信では、拒まれた相手の結果が `POTR_ERR_IO` です。全体の戻り値は、一部の相手だけが失敗した場合は `POTR_ERR_PARTIAL`、全員が失敗した場合は最初の失敗のコードです。
+
+TCP でブロッキング送信を使わない場合も、すべての path が切れると、送信キューに残ったデータを捨てます。捨てたことは、`potr_service_close()` が `POTR_ERR_DISCONNECTED` で知らせます ([close と無効ハンドル](#close-と無効ハンドル))。
 
 [送信の速さの制限](config.md#送信の速さの制限) により送出を遅らせた場合も、戻り値と待ち方は変わりません。送信キューが満杯になれば、非ブロッキングの送信は `POTR_ERR_FULL` を返し、ブロッキングの送信は空きを待ちます。
 
@@ -522,9 +526,37 @@ Table: 診断ログを出力する契機
 進行中に別スレッドが同じハンドルを close すると `POTR_ERR_CANCELED` を返します。  
 回収後の send、disconnect、close は `POTR_ERR_INVALID_HANDLE` を返し、その値を新しい接続へ再利用しません。  
 TCP の FIN 待機失敗で資源回収を完了した場合は、ハンドルは終了済みです。  
-TCP 通信種別では、close 開始時に `tcp_close_timeout` から 1 つの絶対期限を決定し、受付済み API の通信待機の回収、送信キューの排出、FIN の送信、および FIN_ACK の待機で同じ期限を共有します (段階の移行や再試行で期限を延長しません)。期限を超過した場合は、送信キューの中断と未送信データの破棄、通信待機の解除を行い、参照とスレッドをすべて回収してから `POTR_ERR_TIMEOUT` を返します。`tcp_close_timeout` が 0 の場合も、同じ期限で各待機を打ち切り、使用中の資源を回収前に解放しません。  
-TCP 通信種別で close 開始時に相手端の正常な FIN を受理済みの場合は FIN を送らず、相手 FIN 受理後に DATA を送信していなければ `POTR_OK`、送信していれば `POTR_ERR_DISCONNECTED` を返します。FIN_ACK 待機中に全パスが切断された場合もタイムアウトを待たずに復帰し、相手 FIN 受理済みなら受理後の DATA 送信の有無で、未受理なら現セッションの送信済みデータの有無で `POTR_OK` または `POTR_ERR_DISCONNECTED` を返します。  
-TCP 通信種別で、送信を続けられない異常が起き、登録済みのデータを送信できなかった場合、close は `POTR_ERR_DISCONNECTED` を返します。期限を超過した場合は `POTR_ERR_TIMEOUT` を優先します。
+TCP 通信種別では、close 開始時に `tcp_close_timeout` から 1 つの絶対期限を決定し、受付済み API の通信待機の回収、送信キューの排出、FIN の送信、および FIN_ACK の待機で同じ期限を共有します (段階の移行や再試行で期限を延長しません)。期限を超過した場合は、送信キューの中断と未送信データの破棄、通信待機の解除を行い、参照とスレッドをすべて回収してから `POTR_ERR_TIMEOUT` を返します。`tcp_close_timeout` が 0 の場合も、同じ期限で各待機を打ち切り、使用中の資源を回収前に解放しません。
+
+DATA を送る役割の TCP では、close の戻り値で、サービスを開いてから送ったすべてのデータが相手に届いたかを確かめられます。  
+「届いた」とは、相手の porter がメッセージを受け取り、コールバックの待ち行列に入れた時点を指します。相手のコールバックの処理が終わったことは表しません。処理の完了を確かめる必要がある場合は、アプリケーションで返信を送ります。
+
+Table: DATA を送る役割の TCP の close の戻り値 (上の行を優先する)
+
+| 状態 | 戻り値 |
+|---|---|
+| すべて届いたことを確かめる前に、`tcp_close_timeout` の期限を過ぎた | `POTR_ERR_TIMEOUT` |
+| 相手の確認を受ける前に、すべての path が切れたデータがある | `POTR_ERR_DISCONNECTED` |
+| 送信キューに登録したデータを、切断、閉塞、または送信を続けられない異常によって、送れずに捨てた | `POTR_ERR_DISCONNECTED` |
+| 相手が先に閉じ、確認を受けていないデータがある | `POTR_ERR_DISCONNECTED` |
+| 相手が、受け取ったデータを捨てた (待ち行列の容量を超えた、`max_message_size` を超えた、または展開できない) | `POTR_ERR_DISCONNECTED` |
+| すべて届いたことを確かめた、または 1 件も送っていない | `POTR_OK` |
+
+- 数える対象は、`POTR_OK` を返した送信のデータです。エラーを返した送信のデータは、その送信で失敗を知らせているため、数えません。
+- 途中で接続が切れてつなぎ直しても、切れる前のデータを忘れません。失われたデータがあっても、期限の中で、残りのデータの送信と相手の確認を最後まで行ってから戻ります。
+- 切断の前に届いていたデータも、届いたことを確かめる手段がないため、確かめられないデータに含みます。実際には届いていても `POTR_ERR_DISCONNECTED` を返すことがあります。
+- 相手端の正常な FIN を受理済みの場合と、接続している path がない場合は、FIN を送りません。FIN_ACK 待機中に全 path が切断された場合は、期限を待たずに戻ります。
+- 受信だけをする役割の close は、データの到達を戻り値に反映しません。
+
+どの path が切れたか、どのデータが届かなかったかは、戻り値では分かりません。確かめられないデータがある場合は、診断ログに次の WARNING を出力します。
+
+Table: 届いたことを確かめられないデータの診断ログ
+
+| 契機 | 文言 |
+|---|---|
+| すべての path が切れ、確かめられないデータがある | `TCP connection lost with unconfirmed data` |
+| 確かめられないデータがある状態で閉じた | `TCP close with unconfirmed data` |
+| 受信側が、捨てたデータがあるため確認を返さない | `FIN_ACK withheld because received data was dropped` |
 
 通信記録を利用するサービスの close は、通信スレッド (送信、受信、ヘルス チェック、接続) の停止後に新しい記録の受付を終え、受付済みの記録の書き出しを待ちます。FIN と FIN_ACK も記録に残ります。
 

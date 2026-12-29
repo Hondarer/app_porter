@@ -715,7 +715,7 @@ TEST_F(porterSendRecvHandleConcurrencyTest, tcp_bidir_consecutive_close_receiver
 }
 // [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.TearDown]
 
-// TCP_BIDIR で両端がそれぞれ DATA を送受信した後に送信側→受信側の順で待ちなし連続 close しても両方 POTR_OK かつタイムアウト未満であることの確認
+// TCP_BIDIR で両端がそれぞれ DATA を送受信した後に送信側→受信側の順で待ちなし連続 close しても、先に閉じた側は成功を、確認を受けられない後の側は切断を返し、どちらもタイムアウト未満で戻ることの確認
 // [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.SetUp]
 TEST_F(porterSendRecvHandleConcurrencyTest, tcp_bidir_both_send_consecutive_close_sender_then_receiver)
 {
@@ -773,12 +773,13 @@ TEST_F(porterSendRecvHandleConcurrencyTest, tcp_bidir_both_send_consecutive_clos
 
     // Assert
     EXPECT_EQ(POTR_OK, ret_client); // [確認_正常系] - 先に閉じた側の potr_service_close() が POTR_OK を返すこと。
-    EXPECT_EQ(POTR_OK, ret_server); // [確認_正常系] - 後から閉じた側の potr_service_close() が POTR_OK を返すこと。
+    // [確認_異常系] - 後から閉じた側の potr_service_close() が POTR_ERR_DISCONNECTED を返すこと。(相手が先に閉じ、送ったデータが届いたことを確かめられないため)
+    EXPECT_EQ(POTR_ERR_DISCONNECTED, ret_server);
     EXPECT_LT(elapsed_ms, 3000); // [確認_正常系] - 連続 close の所要時間が tcp_close_timeout (3000 ms) 未満であること。
 }
 // [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.TearDown]
 
-// TCP_BIDIR で両端がそれぞれ DATA を送受信した後に受信側→送信側の順で待ちなし連続 close しても両方 POTR_OK かつタイムアウト未満であることの確認
+// TCP_BIDIR で両端がそれぞれ DATA を送受信した後に受信側→送信側の順で待ちなし連続 close しても、先に閉じた側は成功を、確認を受けられない後の側は切断を返し、どちらもタイムアウト未満で戻ることの確認
 // [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.SetUp]
 TEST_F(porterSendRecvHandleConcurrencyTest, tcp_bidir_both_send_consecutive_close_receiver_then_sender)
 {
@@ -836,7 +837,8 @@ TEST_F(porterSendRecvHandleConcurrencyTest, tcp_bidir_both_send_consecutive_clos
 
     // Assert
     EXPECT_EQ(POTR_OK, ret_server); // [確認_正常系] - 先に閉じた側の potr_service_close() が POTR_OK を返すこと。
-    EXPECT_EQ(POTR_OK, ret_client); // [確認_正常系] - 後から閉じた側の potr_service_close() が POTR_OK を返すこと。
+    // [確認_異常系] - 後から閉じた側の potr_service_close() が POTR_ERR_DISCONNECTED を返すこと。(相手が先に閉じ、送ったデータが届いたことを確かめられないため)
+    EXPECT_EQ(POTR_ERR_DISCONNECTED, ret_client);
     EXPECT_LT(elapsed_ms, 3000); // [確認_正常系] - 連続 close の所要時間が tcp_close_timeout (3000 ms) 未満であること。
 }
 // [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.TearDown]

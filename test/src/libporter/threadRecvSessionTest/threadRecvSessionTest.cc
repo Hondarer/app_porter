@@ -415,3 +415,68 @@ INSTANTIATE_TEST_SUITE_P(Sessions, threadRecvSessionForgetResendTest,
                                 ForgetResendParam{"oneway_new_session", POTR_TYPE_UNICAST, 1, 11, 0}),
                          [](const TestParamInfo<ForgetResendParam> &param_info)
                          { return std::string(param_info.param.name); });
+
+/* 通信種別と、相手のセッションが既知かどうかごとの、受信ウィンドウを始める通番。 */
+struct window_start_case
+{
+    const char *name;
+    potr_type type;
+    int is_session_known;
+    uint32_t expected_seq;
+    int _pad;
+};
+
+void PrintTo(const window_start_case &, std::ostream *);
+void PrintTo(const window_start_case &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", type: " << static_cast<int>(p.type)
+        << ", is_session_known: " << p.is_session_known << ", expected_seq: " << p.expected_seq;
+}
+
+class threadRecvSessionWindowStartTest : public TestWithParam<window_start_case>
+{
+};
+
+// 複数の経路で 1 番の DATA が先に届いても、TCP は 0 番から受信を始め、ほかの種別は届いた番号から始めることの確認
+TEST_P(threadRecvSessionWindowStartTest, tcp_window_always_starts_from_zero)
+{
+    // Arrange
+    const window_start_case param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+    porter_test_owned_lock window_lock(&ctx.send_window_mutex);
+    thread_recv_slot slot = {};
+    potr_packet pkt = {};
+    ctx.service.type = param.type; // [状態] - 通信種別を param.type にする。
+    ctx.recv_payload_capacity = 1376U;
+    ctx.peer_session_known = param.is_session_known; // [状態] - 相手のセッションが既知かどうかを設定する。
+    ctx.peer_session_ts = {10, 20};
+    ctx.peer_session_id = 30U;
+    thread_recv_slot_init_ctx(&slot, &ctx);
+    pkt.flags = POTR_FLAG_DATA;
+    pkt.seq_num = 1U;
+    pkt.session_tv_sec = 11;
+    pkt.session_id = 31U;
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系 回数=PARAM] - 受信ウィンドウの初期化が、param.expected_seq を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_window_init(&ctx.recv_window, param.expected_seq, _, 1376U)).Times(1);
+
+    // Act
+    // [手順] - 新しいセッションの 1 番の DATA を渡す。
+    const int actual_adopted = thread_recv_session_adopt(&slot, &pkt);
+
+    // Assert
+    EXPECT_EQ(1, actual_adopted); // [確認_正常系 回数=PARAM] - セッションを採用すること。
+}
+
+INSTANTIATE_TEST_SUITE_P(, threadRecvSessionWindowStartTest,
+                         Values(window_start_case{"tcp_first_contact", POTR_TYPE_TCP, 0, 0U, 0},
+                                window_start_case{"tcp_bidir_first_contact", POTR_TYPE_TCP_BIDIR, 0, 0U, 0},
+                                window_start_case{"tcp_new_session", POTR_TYPE_TCP, 1, 0U, 0},
+                                window_start_case{"unicast_first_contact", POTR_TYPE_UNICAST, 0, 1U, 0},
+                                window_start_case{"unicast_new_session", POTR_TYPE_UNICAST, 1, 1U, 0}),
+                         [](const TestParamInfo<window_start_case> &param_info)
+                         { return std::string(param_info.param.name); });

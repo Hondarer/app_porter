@@ -579,7 +579,7 @@ TEST_F(unicastRawGroupBlockTest, waiting_send_returns_when_the_peer_is_blocked)
         [&]
         {
             ContextAccess access(ha);
-            return access.ctx != nullptr && potr_internal_send_queue_has_unsent(&access.ctx->send_queue) != 0;
+            return access.ctx != nullptr && potr_internal_send_queue_count_unsent(&access.ctx->send_queue) != 0U;
         });
     const int block_ret = potr_service_block(ha, &node, POTR_BLOCK_ALL_PATHS); // [手順] - 局 2 を閉塞する。
 

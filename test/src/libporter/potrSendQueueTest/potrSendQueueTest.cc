@@ -12,6 +12,8 @@
 
 #include <atomic>
 #include <chrono>
+#include <ostream>
+#include <string>
 #include <string.h>
 #include <thread>
 
@@ -984,5 +986,274 @@ TEST_F(potrSendQueueTest, has_unsent_counts_only_failures_after_abort)
     EXPECT_EQ(0U, q.count + q.inflight); // [確認_正常系] - キューと送信中のエントリがないこと。
     // [確認_異常系] - potr_internal_send_queue_has_unsent() の戻り値が 1 であること。(中断の後の失敗を数えることの確認)
     EXPECT_EQ(1, actual_unsent);
+}
+// [サブ手順参照 名前=potrSendQueueTest.TearDown]
+
+// 送れなかったことを送信の戻り値で知らせるデータを、送信されずに残ったデータと数えないことの確認
+// [サブ手順参照 名前=potrSendQueueTest.SetUp]
+TEST_F(potrSendQueueTest, has_unsent_ignores_entries_whose_send_returns_error)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    const uint8_t payload[4] = {0x01, 0x02, 0x03, 0x04};
+    potr_internal_payload_elem elem;
+    cplat_atomic_i32 running;
+    cplat_atomic_store_i32(&running, 1, CPLAT_MEMORY_ORDER_RELAXED);
+
+    // [状態] - 待ち合わせを指定した送信の 2 件を登録する。
+    // [状態確認] - 1 件目の potr_internal_send_queue_push_wait() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_send_queue_push_wait(&q, 0, 0, payload, sizeof(payload), &running));
+    // [状態確認] - 2 件目の potr_internal_send_queue_push_wait() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_send_queue_push_wait(&q, 0, 0, payload, sizeof(payload), &running));
+    // [状態] - 待ち合わせを指定しない送信の、最初の断片だけを登録する。(残りの断片を登録できなかった送信の再現)
+    // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, POTR_FLAG_MORE_FRAG, payload, sizeof(payload)));
+
+    // Pre-Assert
+
+    // Act
+    const int actual_queued = potr_internal_send_queue_has_unsent(&q); // [手順] - 3 件が残っている状態で調べる。
+    const int pop_ret = potr_internal_send_queue_try_pop(&q, &elem);
+    const int actual_inflight = potr_internal_send_queue_has_unsent(&q); // [手順] - 1 件を取り出した後に調べる。
+    q.failure = POTR_ERR_IO; // [手順] - 待機中断理由 failure に POTR_ERR_IO を設定する。
+    potr_internal_send_queue_complete_failed(&q, POTR_ERR_IO);
+    // [手順] - 取り出した 1 件を、中断の後に失敗で完了してから調べる。
+    const int actual_failed = potr_internal_send_queue_has_unsent(&q);
+
+    // Assert
+    EXPECT_EQ(0, actual_queued);   // [確認_正常系] - 登録の後は 0 であること。
+    EXPECT_EQ(POTR_OK, pop_ret);   // [確認_正常系] - potr_internal_send_queue_try_pop() の戻り値が POTR_OK であること。
+    EXPECT_EQ(0, actual_inflight); // [確認_正常系] - 取り出した後は 0 であること。
+    EXPECT_EQ(0, actual_failed);   // [確認_正常系] - 失敗で完了した後は 0 であること。
+}
+// [サブ手順参照 名前=potrSendQueueTest.TearDown]
+
+// 中断によって待機を終えた送信が、送り終えていないデータに対して、中断の理由を返すことの確認
+// [サブ手順参照 名前=potrSendQueueTest.SetUp]
+TEST_F(potrSendQueueTest, waiter_wait_records_abort_reason_for_unfinished_entries)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    const uint8_t payload[4] = {0x01, 0x02, 0x03, 0x04};
+    potr_internal_send_waiter waiter;
+
+    potr_internal_send_queue_waiter_begin(&q, &waiter, 1U); // [状態] - 1 件分の受け皿を登録する。
+    // [状態] - 受け皿の範囲の 1 件を登録し、完了させないでおく。
+    // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload)));
+
+    // Pre-Assert
+
+    // Act
+    q.failure = POTR_ERR_CANCELED; // [手順] - 待機中断理由 failure に POTR_ERR_CANCELED を設定する。
+    potr_internal_send_queue_waiter_wait(&q, &waiter);                    // [手順] - 受け皿の範囲の完了を待つ。
+    int actual_result = potr_internal_send_queue_waiter_end(&q, &waiter); // [手順] - 受け皿の登録を外す。
+
+    // Assert
+    EXPECT_EQ(POTR_ERR_CANCELED, actual_result); // [確認_異常系] - 受け皿の結果が POTR_ERR_CANCELED であること。
+}
+// [サブ手順参照 名前=potrSendQueueTest.TearDown]
+
+/* 中断の前に送信の結果が決まっていた場合の、最初の 1 件の完了の結果と、期待する受け皿の結果。 */
+struct abort_after_result_case
+{
+    const char *name;
+    size_t entries;
+    int first_result;
+    int expected_result;
+};
+
+void PrintTo(const abort_after_result_case &, std::ostream *);
+void PrintTo(const abort_after_result_case &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", entries: " << p.entries << ", first_result: " << p.first_result
+        << ", expected_result: " << p.expected_result;
+}
+
+class potrSendQueueAbortResultTest : public potrSendQueueTest, public WithParamInterface<abort_after_result_case>
+{
+};
+
+// 送信の結果が決まった後に送信キューを中断しても、決まっていた結果を変えないことの確認
+// [サブ手順参照 名前=potrSendQueueTest.SetUp 回数=PARAM]
+TEST_P(potrSendQueueAbortResultTest, waiter_wait_keeps_result_decided_before_abort)
+{
+    // Arrange
+    const abort_after_result_case param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    const uint8_t payload[4] = {0x01, 0x02, 0x03, 0x04};
+    cplat_atomic_i32 running = CPLAT_ATOMIC_INIT(1);
+    potr_internal_payload_elem elem;
+    potr_internal_send_waiter waiter;
+    size_t i;
+
+    // [状態] - param.entries 件分の受け皿を登録する。
+    potr_internal_send_queue_waiter_begin(&q, &waiter, param.entries);
+    for (i = 0; i < param.entries; i++)
+    {
+        // [状態] - 受け皿の範囲のエントリを登録する。
+        // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload)));
+    }
+    // [状態] - 1 件目を取り出す。
+    // [状態確認] - potr_internal_send_queue_pop() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_send_queue_pop(&q, &elem, &running));
+    if (param.first_result == POTR_OK)
+    {
+        potr_internal_send_queue_complete(&q); // [状態] - 1 件目を、送信の成功として完了させる。
+    }
+    else
+    {
+        // [状態] - 1 件目を、param.first_result で送信の失敗として完了させる。
+        potr_internal_send_queue_complete_failed(&q, param.first_result);
+    }
+
+    // Pre-Assert
+
+    // Act
+    q.failure = POTR_ERR_CANCELED; // [手順] - 待機中断理由 failure に POTR_ERR_CANCELED を設定する。
+    potr_internal_send_queue_waiter_wait(&q, &waiter);                    // [手順] - 受け皿の範囲の完了を待つ。
+    int actual_result = potr_internal_send_queue_waiter_end(&q, &waiter); // [手順] - 受け皿の登録を外す。
+
+    // Assert
+    // [確認_正常系 回数=PARAM] - 受け皿の結果が param.expected_result であること。
+    EXPECT_EQ(param.expected_result, actual_result);
+}
+// [サブ手順参照 名前=potrSendQueueTest.TearDown 回数=PARAM]
+
+INSTANTIATE_TEST_SUITE_P(, potrSendQueueAbortResultTest,
+                         Values(abort_after_result_case{"succeeded", 1U, POTR_OK, POTR_OK},
+                                abort_after_result_case{"failed_before_abort", 2U, POTR_ERR_DISCONNECTED,
+                                                        POTR_ERR_DISCONNECTED}),
+                         [](const TestParamInfo<abort_after_result_case> &param_info)
+                         { return std::string(param_info.param.name); });
+
+// 接続の終わりを記録すると、それより前に登録したエントリだけを切断の理由で破棄の対象とし、待機中の送信スレッドが確かめ直せるよう世代を進めることの確認
+// [サブ手順参照 名前=potrSendQueueTest.SetUp]
+TEST_F(potrSendQueueTest, end_connection_makes_only_earlier_entries_stale)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    const uint8_t payload[4] = {0x01, 0x02, 0x03, 0x04};
+    const uint64_t epoch_before = potr_internal_send_queue_drop_epoch(&q);
+    const uint64_t generation_before = q.flow_generation;
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 接続の終わりを記録する前に読んだ世代で、1 件を登録する。
+    int push_before = potr_internal_send_queue_push_epoch(&q, 0, epoch_before, 0, payload, sizeof(payload));
+    potr_internal_send_queue_end_connection(&q); // [手順] - 接続の終わりを記録する。
+    // [手順] - 接続の終わりを記録する前に読んだ世代で、もう 1 件を登録する。
+    int push_late = potr_internal_send_queue_push_epoch(&q, 0, epoch_before, 0, payload, sizeof(payload));
+    const uint64_t epoch_after = potr_internal_send_queue_drop_epoch(&q);
+
+    // Assert
+    EXPECT_EQ(POTR_OK, push_before); // [確認_正常系] - 接続中の登録が成功すること。
+    EXPECT_EQ(POTR_OK, push_late);   // [確認_正常系] - 切れた接続の世代での登録も成功し、送信スレッドが破棄できること。
+    EXPECT_EQ(epoch_before + 1U, epoch_after); // [確認_正常系] - 世代が 1 進むこと。
+    // [確認_正常系] - 接続の終わりの前に読んだ世代が、現在の世代でないこと。
+    EXPECT_EQ(0, potr_internal_send_queue_is_current(&q, epoch_before));
+    // [確認_正常系] - 接続の終わりの後に読んだ世代が、現在の世代であること。
+    EXPECT_NE(0, potr_internal_send_queue_is_current(&q, epoch_after));
+    // [確認_異常系] - 破棄の理由が POTR_ERR_DISCONNECTED であること。
+    EXPECT_EQ(POTR_ERR_DISCONNECTED, potr_internal_send_queue_discard_reason(&q, epoch_before));
+    // [確認_正常系] - 送信スレッドの待機を解除する世代が変わること。
+    EXPECT_NE(generation_before, q.flow_generation);
+    EXPECT_EQ(2U, q.count); // [確認_正常系] - 登録済みのエントリを、送信スレッドが完了させるまで残すこと。
+}
+// [サブ手順参照 名前=potrSendQueueTest.TearDown]
+
+// 送信スレッドが次に完了させるエントリから、送信が成功を返すメッセージの最後と、失敗を知らせられないエントリの有無を調べることの確認
+// [サブ手順参照 名前=potrSendQueueTest.SetUp]
+TEST_F(potrSendQueueTest, inspect_inflight_distinguishes_blocking_and_message_end)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    const uint8_t payload[4] = {0x01, 0x02, 0x03, 0x04};
+    cplat_atomic_i32 running = CPLAT_ATOMIC_INIT(1);
+    potr_internal_payload_elem elem;
+    potr_internal_send_waiter waiter;
+    int accepted_end[4] = {-1, -1, -1, -1};
+    int unnotified[4] = {-1, -1, -1, -1};
+    size_t i;
+
+    // [状態] - 待ち合わせを指定しないメッセージを、続きがある断片と、最後の断片の 2 件で登録する。
+    // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, POTR_FLAG_MORE_FRAG, payload, sizeof(payload)));
+    // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload)));
+    potr_internal_send_queue_waiter_begin(&q, &waiter, 2U); // [状態] - 2 件分の受け皿を登録する。
+    // [状態] - 待ち合わせを指定したメッセージを、続きがある断片と、最後の断片の 2 件で登録する。
+    // [状態確認] - potr_internal_send_queue_push_wait() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK,
+              potr_internal_send_queue_push_wait(&q, 0, POTR_FLAG_MORE_FRAG, payload, sizeof(payload), &running));
+    // [状態確認] - potr_internal_send_queue_push_wait() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_send_queue_push_wait(&q, 0, 0, payload, sizeof(payload), &running));
+
+    // Pre-Assert
+
+    // Act
+    for (i = 0; i < 4; i++)
+    {
+        // [手順] - 1 件ずつ取り出し、完了させる前に調べる。
+        // [状態確認] - potr_internal_send_queue_pop() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_internal_send_queue_pop(&q, &elem, &running));
+        potr_internal_send_queue_inspect_inflight(&q, 1U, &accepted_end[i], &unnotified[i]);
+        potr_internal_send_queue_complete(&q);
+    }
+    (void)potr_internal_send_queue_waiter_end(&q, &waiter); // [手順] - 受け皿の登録を外す。
+
+    // Assert
+    // [確認_正常系] - メッセージの最後の断片だけが、送信が成功を返すエントリであること。
+    EXPECT_THAT(accepted_end, ElementsAre(0, 1, 0, 1));
+    // [確認_正常系] - 待ち合わせを指定しない送信のエントリだけが、失敗を知らせられないエントリであること。
+    EXPECT_THAT(unnotified, ElementsAre(1, 1, 0, 0));
+}
+// [サブ手順参照 名前=potrSendQueueTest.TearDown]
+
+// 待ち合わせを指定した送信が、すでに失敗を記録しているか、失敗を返した後である場合に、最後の断片を成功に数えないことの確認
+// [サブ手順参照 名前=potrSendQueueTest.SetUp]
+TEST_F(potrSendQueueTest, inspect_inflight_ignores_message_whose_send_failed)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    const uint8_t payload[4] = {0x01, 0x02, 0x03, 0x04};
+    cplat_atomic_i32 running = CPLAT_ATOMIC_INIT(1);
+    potr_internal_payload_elem elem;
+    potr_internal_send_waiter waiter;
+    int end_with_failure = -1;
+    int end_without_waiter = -1;
+    int unnotified = -1;
+
+    potr_internal_send_queue_waiter_begin(&q, &waiter, 2U); // [状態] - 2 件分の受け皿を登録する。
+    // [状態] - 待ち合わせを指定したメッセージを、続きがある断片と、最後の断片の 2 件で登録する。
+    // [状態確認] - potr_internal_send_queue_push_wait() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK,
+              potr_internal_send_queue_push_wait(&q, 0, POTR_FLAG_MORE_FRAG, payload, sizeof(payload), &running));
+    // [状態確認] - potr_internal_send_queue_push_wait() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_send_queue_push_wait(&q, 0, 0, payload, sizeof(payload), &running));
+    // [状態] - 1 件目を取り出す。
+    // [状態確認] - potr_internal_send_queue_pop() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_send_queue_pop(&q, &elem, &running));
+    // [状態] - 1 件目を送信の失敗として完了させる。
+    potr_internal_send_queue_complete_failed(&q, POTR_ERR_DISCONNECTED);
+    // [状態] - 2 件目を取り出す。
+    // [状態確認] - potr_internal_send_queue_pop() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_send_queue_pop(&q, &elem, &running));
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 受け皿が失敗を記録している状態で調べる。
+    potr_internal_send_queue_inspect_inflight(&q, 1U, &end_with_failure, &unnotified);
+    (void)potr_internal_send_queue_waiter_end(&q, &waiter); // [手順] - 送信が失敗を返したものとして、受け皿を外す。
+    // [手順] - 受け皿がない状態で調べる。
+    potr_internal_send_queue_inspect_inflight(&q, 1U, &end_without_waiter, &unnotified);
+
+    // Assert
+    EXPECT_EQ(0, end_with_failure);   // [確認_正常系] - 失敗を記録済みのメッセージを、成功に数えないこと。
+    EXPECT_EQ(0, end_without_waiter); // [確認_正常系] - 失敗を返した後のメッセージを、成功に数えないこと。
+    EXPECT_EQ(0, unnotified); // [確認_正常系] - 戻り値で失敗を知らせた送信を、知らせられない送信に数えないこと。
 }
 // [サブ手順参照 名前=potrSendQueueTest.TearDown]

@@ -639,6 +639,36 @@ TEST(porterTestOutputTest, do_close_reports_close_failure)
     // [確認_異常系] - Pre-Assert の通り、終了処理の失敗の警告を表示すること。
 }
 
+// close コマンドで、届いたことを確かめられないデータがあった場合に、終了処理の失敗とは別の警告を表示することの確認
+TEST(porterTestOutputTest, do_close_reports_unconfirmed_data)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context *handle = reinterpret_cast<potr_context *>(0x4000);
+    // [状態] - potr_service_close() が POTR_ERR_DISCONNECTED を返すハンドルを用意する。
+
+    // Pre-Assert
+    // [Pre-Assert手順] - サービスを閉じるときに POTR_ERR_DISCONNECTED を返す。
+    expectClose(mock_porter, handle, POTR_ERR_DISCONNECTED);
+    // [Pre-Assert確認_正常系] - cplat_pinned_prompt_printf() が任意の回数呼び出されること。
+    EXPECT_CALL(mock_cplat, cplat_pinned_prompt_printf(_, _, _)).Times(AnyNumber());
+    // [Pre-Assert確認_異常系] - 標準エラー出力のチャネルへ、確かめられないデータがあることを示す警告を 1 回表示すること。
+    EXPECT_CALL(mock_cplat,
+                cplat_pinned_prompt_printf(_, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
+                                           StrEq("警告: サービス 9 を閉じました。"
+                                                 "届いたことを確かめられないデータがあります (result=-20)。\n")))
+        .Times(1);
+    // [Pre-Assert確認_異常系] - 終了処理の失敗の警告を表示しないこと。
+    EXPECT_CALL(mock_cplat, cplat_pinned_prompt_printf(_, _, HasSubstr("終了処理が失敗しました"))).Times(0);
+
+    // Act
+    test_do_close_handle(handle, 9); // [手順] - do_close() を実行する。
+
+    // Assert
+    // [確認_異常系] - Pre-Assert の通り、届いたことを確かめられないデータがあることの警告を表示すること。
+}
+
 // 終了の直前のサービスの終了処理が失敗した場合に、結果コードを表示し、終了コードは EXIT_SUCCESS のままであることの確認 (P-035)
 TEST(porterTestOutputTest, main_reports_close_failure_at_exit)
 {

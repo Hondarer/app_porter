@@ -1014,7 +1014,9 @@ int potr_internal_certificate_connect(potr_context *ctx, cplat_socket socket, cp
                                       cplat_socket_wait_cancel *cancel, int path_idx, const potr_packet *first,
                                       const uint8_t *first_wire)
 {
-    potr_internal_certificate_state *state;
+    /* 鍵の確立が終わるまで、この関数だけが使う状態。相手との通信の間は、certificate_mutex を保持しない。 */
+    potr_internal_certificate_state local_state = {0};
+    potr_internal_certificate_state *state = &local_state;
     potr_packet packet;
     const potr_packet *input = first;
     const uint8_t *input_wire = first_wire;
@@ -1023,14 +1025,13 @@ int potr_internal_certificate_connect(potr_context *ctx, cplat_socket socket, cp
     cplat_monotonic_time deadline;
     cplat_timespan timeout;
     int discard_reason = (int)POTR_TRACE_DISCARD_RESOURCE; /* 読み取ったパケットを捨てる場合に記録する理由 */
+    int is_established;
     int ret = POTR_OK;
 
     if (ctx == NULL)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
-
-    state = &ctx->certificate;
 
     if (ctx->service.auth != POTR_AUTH_CERT)
     {
@@ -1056,8 +1057,10 @@ int potr_internal_certificate_connect(potr_context *ctx, cplat_socket socket, cp
     }
 
     cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
+    is_established = ctx->certificate.established;
+    cplat_local_lock_unlock(ctx->certificate_mutex);
 
-    if (state->established)
+    if (is_established)
     {
         if (first == NULL)
         {
@@ -1074,8 +1077,6 @@ int potr_internal_certificate_connect(potr_context *ctx, cplat_socket socket, cp
 
         /* 接続を公開する前に切断した相手も、新しい ClientHello から再認証します。 */
     }
-
-    potr_internal_certificate_state_dispose(state);
 
     if (cplat_monotonic_time_now(&now) != CPLAT_OK)
     {
@@ -1099,12 +1100,7 @@ int potr_internal_certificate_connect(potr_context *ctx, cplat_socket socket, cp
     }
 
     ret = start_session(ctx, state, potr_internal_starts_key_establishment(ctx), now);
-    if (ret != POTR_OK)
-    {
-        goto out;
-    }
-
-    if (state->client)
+    if (ret == POTR_OK && state->client)
     {
         ret = advance_session(state, NULL, 0U);
         if (ret == POTR_OK)
@@ -1112,6 +1108,7 @@ int potr_internal_certificate_connect(potr_context *ctx, cplat_socket socket, cp
             ret = flush_output(ctx, state, watch, path_idx, cancel, &deadline, NULL);
         }
     }
+
     while (ret == POTR_OK && !state->established)
     {
         if (input == NULL)
@@ -1155,7 +1152,16 @@ int potr_internal_certificate_connect(potr_context *ctx, cplat_socket socket, cp
         ret = flush_output(ctx, state, watch, path_idx, cancel, &deadline, NULL);
     }
 
-    if (ret != POTR_OK)
+    if (ret == POTR_OK)
+    {
+        /* 確立した状態の所有を、サービスへ移す。 */
+        cplat_local_lock_lock(ctx->certificate_mutex, cplat_timespan_infinity());
+        potr_internal_certificate_state_dispose(&ctx->certificate);
+        ctx->certificate = *state;
+        cplat_local_lock_unlock(ctx->certificate_mutex);
+        cplat_secure_zero(state, sizeof(*state));
+    }
+    else
     {
         potr_internal_certificate_state_dispose(state);
     }
@@ -1167,7 +1173,6 @@ out:
                                        input, NULL, discard_reason);
     }
 
-    cplat_local_lock_unlock(ctx->certificate_mutex);
     cplat_secure_zero(wire, POTR_PACKET_HEADER_SIZE + ctx->recv_payload_capacity);
     cplat_free(wire);
 

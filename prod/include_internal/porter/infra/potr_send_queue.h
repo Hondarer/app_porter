@@ -58,11 +58,12 @@ typedef struct potr_internal_payload_elem
 {
     potr_peer_id peer_id; /**< 送信先ピア識別子 (N:1 モード用。1:1 モードでは 0)。 */
     uint64_t
-        peer_drop_epoch; /**< 未送信データの破棄を検出する世代番号。GROUP ではピアの世代、ほかの種別ではキューの世代 (drop_epoch) です。 */
-    uint16_t flags;        /**< ペイロード エレメント フラグ (MORE_FRAG, COMPRESSED, CONTINUATION)。 */
+        peer_drop_epoch; /**< 未送信データの破棄を検出する世代番号。GROUP ではピアの世代、ほかの種別ではキューの世代 (drop_epoch) です。TCP では、登録したときの接続を表します。 */
+    uint16_t flags;      /**< ペイロード エレメント フラグ (MORE_FRAG, COMPRESSED, CONTINUATION)。 */
     uint16_t payload_size; /**< ペイロード長 [byte]。 */
-    uint32_t _pad_payload; /**< 8 [byte] アラインメント用の明示パディングです。 */
-    uint8_t *payload;      /**< ペイロード データへのポインター (プール スロット内を指す)。 */
+    uint8_t is_blocking;   /**< 送信の結果を待つ送信のエントリか (1: 待つ、0: 待たない)。TCP の完了の記録に使います。 */
+    uint8_t _pad_payload[3]; /**< 8 [byte] アラインメント用の明示パディングです。 */
+    uint8_t *payload;        /**< ペイロード データへのポインター (プール スロット内を指す)。 */
 } potr_internal_payload_elem;
 
 /**
@@ -110,12 +111,16 @@ typedef struct potr_internal_send_queue
     size_t inflight;                     /**< sendto 実行中エントリ数。 */
     uint64_t pushed_seq;                 /**< 登録済みエントリ数。登録順の番号の最大値。mutex で保護します。 */
     uint64_t completed_seq;              /**< 完了済みエントリ数。mutex で保護します。 */
-    uint64_t drop_epoch;                 /**< GROUP を除く種別で、未送信データを破棄した回数。mutex で保護します。 */
-    uint64_t aborted_count; /**< 待機中断理由の設定後に、送信できずに完了したエントリ数。mutex で保護します。 */
-    int failure;            /**< 永続する待機中断理由。mutex で保護します。 */
+    uint64_t
+        drop_epoch; /**< GROUP を除く種別で、未送信データを破棄した回数。TCP では、接続の終わりも数えます。mutex で保護します。 */
+    uint64_t
+        discard_epoch; /**< potr_internal_send_queue_discard() で最後に破棄したときの drop_epoch。mutex で保護します。 */
+    uint64_t
+        aborted_count; /**< 待機中断理由の設定後に送信できずに完了した、待ち合わせを指定しない送信のメッセージ数。mutex で保護します。 */
+    int failure;          /**< 永続する待機中断理由。mutex で保護します。 */
     int resend_requested; /**< 送信スレッドがまだ受け取っていない、再送の要求があるか (1: ある)。mutex で保護します。 */
-    int resend_active; /**< 送信スレッドが、受け取った再送の要求を処理しているか (1: している)。mutex で保護します。 */
-    int _pad_resend;   /**< 8 [byte] アラインメント用の明示パディングです。 */
+    int resend_active;  /**< 送信スレッドが、受け取った再送の要求を処理しているか (1: している)。mutex で保護します。 */
+    int discard_result; /**< potr_internal_send_queue_discard() で最後に破棄した理由の結果コード。mutex で保護します。 */
     cplat_local_lock *mutex;      /**< 排他制御。 */
     cplat_local_lock *push_mutex; /**< 1 メッセージ分の登録を直列化する。mutex より先に取得します。 */
     cplat_condvar *not_empty;     /**< count > 0 になったことと、再送の要求を通知する条件変数。 */
@@ -166,6 +171,25 @@ extern "C"
                                              const void *payload, uint16_t payload_size);
 
     /**
+     *  @brief          破棄の世代を指定して、ペイロード エレメントをキューに追加します。
+     *
+     *  接続を確かめる前に取得した世代を付けることで、確かめてから登録するまでに接続が切れたデータを、
+     *  次の接続で送らないようにします。\n
+     *  キューが満杯の場合は待機せず即時 POTR_ERR_FULL を返します。
+     *
+     *  @param[in,out]  q           送信キュー。
+     *  @param[in]      peer_id     送信先ピア識別子 (1:1 モードでは POTR_PEER_NA を指定)。
+     *  @param[in]      drop_epoch  potr_internal_send_queue_drop_epoch() で取得した破棄の世代。
+     *  @param[in]      flags       ペイロード エレメント フラグ。
+     *  @param[in]      payload     送信ペイロード データへのポインター。
+     *  @param[in]      payload_size 送信ペイロード長 [byte]。
+     *  @return         potr_internal_send_queue_push() と同じです。
+     */
+    extern int potr_internal_send_queue_push_epoch(potr_internal_send_queue *q, potr_peer_id peer_id,
+                                                   uint64_t drop_epoch, uint16_t flags, const void *payload,
+                                                   uint16_t payload_size);
+
+    /**
      *  @brief          指定した数のエントリを登録できる空きがあるかを確認します。
      *
      *  1 メッセージ分の断片を、一部だけ登録することなく登録するために使います。\n
@@ -198,10 +222,11 @@ extern "C"
                                                   cplat_atomic_i32 *running);
 
     /**
-     *  @brief          GROUP ピアの破棄世代番号付きでペイロード エレメントを追加します (空き待機あり)。
+     *  @brief          破棄の世代を指定して、ペイロード エレメントをキューに追加します (空き待機あり)。
      *  @param[in,out]  q               送信キュー。
      *  @param[in]      peer_id         送信先ピア識別子。
-     *  @param[in]      peer_drop_epoch 登録時のピアの send_drop_epoch。
+     *  @param[in]      peer_drop_epoch 破棄の世代。GROUP では、登録時のピアの send_drop_epoch を指定します。
+     *                                  TCP では、potr_internal_send_queue_drop_epoch() で取得した値を指定します。
      *  @param[in]      flags           ペイロード エレメント フラグ。
      *  @param[in]      payload         送信ペイロード データへのポインター。
      *  @param[in]      payload_size    送信ペイロード長 [byte]。
@@ -217,8 +242,7 @@ extern "C"
      *
      *  キューが空の場合は not_empty 条件変数を待機します。\n
      *  再送の要求がある間は、エントリがあっても取り出さず、待機もしません。再送を新しい DATA より先に送るためです。\n
-     *  待機中断理由にも POTR_ERR_TIMEOUT が設定されることがあります。再送の要求と区別するには、
-     *  potr_internal_send_queue_get_failure() で待機中断理由を確かめてください。
+     *  再送の要求と待機中断理由を区別するには、potr_internal_send_queue_get_failure() で待機中断理由を確かめてください。
      *
      *  @param[in,out]  q        送信キュー。
      *  @param[out]     item_out 取り出したエントリの書き戻し先。
@@ -291,6 +315,21 @@ extern "C"
     extern void potr_internal_send_queue_complete_failed(potr_internal_send_queue *q, int error);
 
     /**
+     *  @brief          送信スレッドが次に完了させるエントリについて、送信の結果を利用側へどう知らせるかを調べます。
+     *
+     *  TCP の送信スレッドが、届いたことを確かめる対象のデータを、完了させる直前に記録するために使います。\n
+     *  エントリの順を変えないため、エントリを保留する種別 (N:1) には使えません。
+     *
+     *  @param[in,out]  q       送信キュー。
+     *  @param[in]      entries 次に完了させるエントリ数。取り出して完了していない数 (inflight) 以下を指定します。
+     *  @param[out]     has_accepted_end 正常に完了させると、送信が成功を返すメッセージの最後のエントリがあるか (1: ある)。
+     *                                   待ち合わせを指定した送信では、結果をまだ決めていない場合だけ数えます。
+     *  @param[out]     has_unnotified   失敗を送信の戻り値で知らせられない、待ち合わせを指定しない送信のエントリがあるか (1: ある)。
+     */
+    extern void potr_internal_send_queue_inspect_inflight(potr_internal_send_queue *q, size_t entries,
+                                                          int *has_accepted_end, int *has_unnotified);
+
+    /**
      *  @brief          count と inflight が共に 0 になり、再送の要求も残っていない状態になるまで待機します。
      *  @param[in,out]  q   送信キュー。
      */
@@ -301,24 +340,27 @@ extern "C"
      *  @param[in,out]  q           送信キュー。
      *  @param[in]      deadline 絶対期限 (単調時刻)。
      *  @retval         POTR_OK          排出が完了しました。
-     *  @retval         POTR_ERR_TIMEOUT 期限内に排出が完了しませんでした。
+     *  @retval         POTR_ERR_TIMEOUT 期限内に排出が完了しませんでした。閉じる期限による中断 (POTR_ERR_CANCELED) で、
+     *                                   排出の前に待機を終えた場合も含みます。
      *  @retval         POTR_ERR_IO      単調時刻の取得に失敗しました。
      */
     extern int potr_internal_send_queue_wait_drained_until(potr_internal_send_queue *q, cplat_monotonic_time deadline);
 
     /**
-     *  @brief          送信されずに残ったエントリがあるかを返します。
+     *  @brief          送信が成功を返したのに、送られずに残ったデータがあるかを返します。
      *
      *  サービスを閉じる処理が、送信の停止または中断によって送れなかったデータの有無を判定するために使います。\n
-     *  次のどれかに当てはまるエントリを数えます。
+     *  待ち合わせを指定しない送信 (送り終える前に成功を返す送信) のメッセージのうち、次のどれかに当てはまるものを数えます。
      *  - キューに残っている (count)
      *  - 送信スレッドが取り出し、まだ完了していない (inflight)
      *  - 送信スレッドが取り出した後、待機中断理由が設定され、送信できずに完了した (aborted_count)
      *
+     *  待ち合わせを指定した送信のデータは、送れなければ送信がエラーを返すため数えません。\n
+     *  すべての断片を登録できずにエラーを返した送信のデータも数えません。\n
      *  待機中断理由が設定されていない間の送信の失敗 (全パスの切断中に取り出したデータの破棄など) は数えません。
      *
      *  @param[in,out]  q   送信キュー。
-     *  @return         該当するエントリがある場合は 1、ない場合と未初期化のキューの場合は 0。
+     *  @return         該当するデータがある場合は 1、ない場合と未初期化のキューの場合は 0。
      *                  失敗モードのない述語のため共通結果コードの適用対象外。
      */
     extern int potr_internal_send_queue_has_unsent(potr_internal_send_queue *q);
@@ -354,13 +396,14 @@ extern "C"
      *  @brief          受け皿の範囲のエントリがすべて、完了または保留されるまで待機します。
      *
      *  送信スレッドは取り出した順に番号を進めるため、それ以前に登録されたエントリも、完了または保留されています。\n
-     *  送信スレッドの停止を理由に待機を中断しません。待機中断理由が設定された場合は中断します。
+     *  送信スレッドの停止を理由に待機を中断しません。待機中断理由が設定された場合は中断します。\n
+     *  中断した時点で、完了も保留もしていないエントリが範囲に残っている場合は、待機中断理由を送信の結果として記録します。
+     *  受け皿が結果を記録済みの場合は変更しません。
      *
      *  @param[in,out]  q       送信キュー。
-     *  @param[in]      waiter  登録中の受け皿。
+     *  @param[in,out]  waiter  登録中の受け皿。
      */
-    extern void potr_internal_send_queue_waiter_wait(potr_internal_send_queue *q,
-                                                     const potr_internal_send_waiter *waiter);
+    extern void potr_internal_send_queue_waiter_wait(potr_internal_send_queue *q, potr_internal_send_waiter *waiter);
 
     /**
      *  @brief          受け皿の範囲の保留されたエントリが、すべて送出または破棄されるまで待機します。
@@ -543,6 +586,17 @@ extern "C"
     extern void potr_internal_send_queue_discard(potr_internal_send_queue *q, int result);
 
     /**
+     *  @brief          TCP の接続の終わりとして、破棄の世代を進めます。
+     *  @param[in,out]  q      キュー。mutex が NULL の場合は何もしません。
+     *
+     *  登録済みのエントリは、送信スレッドが potr_internal_send_queue_is_current() で世代の違いを検出し、
+     *  送出せずに完了させます。フロー制御と送信の速さの制限で待つ送信スレッドを起こします。\n
+     *  potr_internal_send_queue_discard() と異なり、完了を待つ送信の結果は決めません。書き終えたデータの送信が
+     *  失敗を返さないよう、送信スレッドがエントリごとに結果を記録します。
+     */
+    extern void potr_internal_send_queue_end_connection(potr_internal_send_queue *q);
+
+    /**
      *  @brief          GROUP で、1 つの相手宛ての送出の完了を待つ送信に結果を返します。
      *  @param[in,out]  q       キュー。mutex が NULL の場合は何もしません。
      *  @param[in]      peer_id 相手の識別子。
@@ -560,6 +614,15 @@ extern "C"
      *  @return         破棄がなければ 1、破棄の対象のエントリなら 0 を返します。
      */
     extern int potr_internal_send_queue_is_current(potr_internal_send_queue *q, uint64_t epoch);
+
+    /**
+     *  @brief          破棄の対象のエントリを送らない理由を取得します。
+     *  @param[in,out]  q     キュー。
+     *  @param[in]      epoch 破棄の対象のエントリの世代番号 (peer_drop_epoch)。
+     *  @return         potr_internal_send_queue_discard() で破棄したエントリでは、指定された結果コードを返します。
+     *                  接続の終わりで破棄の対象となったエントリでは、POTR_ERR_DISCONNECTED を返します。
+     */
+    extern int potr_internal_send_queue_discard_reason(potr_internal_send_queue *q, uint64_t epoch);
 
     /**
      *  @brief          キューの現在の破棄の世代を取得します。

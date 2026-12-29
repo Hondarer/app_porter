@@ -160,7 +160,7 @@ TEST(potrServiceCloseTest, call_from_own_callback_returns_unsupported)
     EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.close_requested, CPLAT_MEMORY_ORDER_RELAXED));
 }
 
-// TCP 送信者の close が、送信ウィンドウの保護下で取得した送信済み状態で切断エラーを判定することの確認
+// TCP 送信者の close が、送信ウィンドウの保護下で取得した記録により、切れた接続で送ったデータの未達を判定することの確認
 TEST(potrServiceCloseTest, tcp_close_without_active_path_after_data_returns_disconnected)
 {
     // Arrange
@@ -170,7 +170,7 @@ TEST(potrServiceCloseTest, tcp_close_without_active_path_after_data_returns_disc
     porter_handle_test owned_handle(&ctx); // [サブ手順参照 名前=porter_handle_test.constructor]
     ctx.service.type = POTR_TYPE_TCP;
     ctx.role = POTR_ROLE_SENDER;
-    ctx.send_has_data = 1; // [状態] - 現セッションで DATA を送信済みとする。
+    ctx.tcp_has_undelivered = 1; // [状態] - 切れた接続で送ったデータが、届いたことを確かめられない状態とする。
     cplat_atomic_store_i32(&ctx.send_thread_running, 1, CPLAT_MEMORY_ORDER_RELAXED);
 
     // [状態] - 全 TCP パスが切断済みとする。
@@ -188,7 +188,7 @@ TEST(potrServiceCloseTest, tcp_close_without_active_path_after_data_returns_disc
     // Pre-Assert
     // [Pre-Assert確認_正常系] - ハンドル管理用ロックの取得も許可する。
     EXPECT_CALL(mock_cplat, cplat_local_lock_lock(_, _)).Times(AnyNumber());
-    // [Pre-Assert確認_正常系] - 送信済み状態を send_window_mutex の保護下で取得すること。
+    // [Pre-Assert確認_正常系] - 届いたことの記録を send_window_mutex の保護下で取得すること。
     EXPECT_CALL(mock_cplat, cplat_local_lock_lock(ctx.send_window_mutex, _)).Times(AtLeast(1));
     // [Pre-Assert確認_異常系] - 切断済みのため FIN を送信しないこと。
     EXPECT_CALL(mock_porter, potr_internal_tcp_send_control_packet(_, _)).Times(0);
@@ -200,8 +200,8 @@ TEST(potrServiceCloseTest, tcp_close_without_active_path_after_data_returns_disc
     delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
 }
 
-// 相手 FIN 受理済み・送信済みデータあり・FIN 受理後の送信なしなら FIN を送らず POTR_OK を返すことの確認
-TEST(potrServiceCloseTest, tcp_close_after_peer_fin_without_post_fin_send_returns_ok)
+// 相手の FIN を先に受けた場合に、届いたことを確かめていないデータがあれば、FIN を送らず POTR_ERR_DISCONNECTED を返すことの確認
+TEST(potrServiceCloseTest, tcp_close_after_peer_fin_with_unconfirmed_data_returns_disconnected)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -210,11 +210,11 @@ TEST(potrServiceCloseTest, tcp_close_after_peer_fin_without_post_fin_send_return
     porter_handle_test owned_handle(&ctx); // [サブ手順参照 名前=porter_handle_test.constructor]
     ctx.service.type = POTR_TYPE_TCP_BIDIR;
     ctx.role = POTR_ROLE_RECEIVER;
-    ctx.send_has_data = 1; // [状態] - 相手 FIN 受理前には現セッションで DATA を送信済みとする。
+    ctx.send_has_data = 1;       // [状態] - 相手 FIN 受理前に、現セッションで DATA を送信済みとする。
+    ctx.tcp_has_unconfirmed = 1; // [状態] - 送った DATA が届いたことを、まだ確かめていないものとする。
     cplat_atomic_store_i32(&ctx.send_thread_running, 1, CPLAT_MEMORY_ORDER_RELAXED);
     cplat_atomic_store_i32(&ctx.tcp_active_paths, 1, CPLAT_MEMORY_ORDER_RELAXED);
     cplat_atomic_store_i32(&ctx.tcp_peer_fin_received, 1, CPLAT_MEMORY_ORDER_RELAXED);
-    cplat_atomic_store_i32(&ctx.tcp_sent_after_peer_fin, 0, CPLAT_MEMORY_ORDER_RELAXED);
     delegate_real_cplat_local_lock_create(&ctx.send_window_mutex);
     // [状態] - cplat_monotonic_time_now() から、出力引数に 1 秒 0 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -240,7 +240,7 @@ TEST(potrServiceCloseTest, tcp_close_after_peer_fin_without_post_fin_send_return
     int actual_ret = potr_service_close(owned_handle.get()); // [手順] - 相手 FIN 受理済みのサービスを閉じる。
 
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - POTR_OK を返すこと。
+    EXPECT_EQ(POTR_ERR_DISCONNECTED, actual_ret); // [確認_異常系] - POTR_ERR_DISCONNECTED を返すこと。
 
     // Cleanup
     delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
@@ -309,10 +309,10 @@ TEST(potrServiceCloseTest, tcp_close_after_peer_fin_with_post_fin_send_returns_d
     ctx.service.type = POTR_TYPE_TCP_BIDIR;
     ctx.role = POTR_ROLE_SENDER;
     ctx.send_has_data = 1;
+    ctx.tcp_has_unconfirmed = 1; // [状態] - 相手 FIN 受理後に送った DATA を、届いたことを確かめていないものとする。
     cplat_atomic_store_i32(&ctx.send_thread_running, 1, CPLAT_MEMORY_ORDER_RELAXED);
     cplat_atomic_store_i32(&ctx.tcp_active_paths, 1, CPLAT_MEMORY_ORDER_RELAXED);
     cplat_atomic_store_i32(&ctx.tcp_peer_fin_received, 1, CPLAT_MEMORY_ORDER_RELAXED);
-    cplat_atomic_store_i32(&ctx.tcp_sent_after_peer_fin, 1, CPLAT_MEMORY_ORDER_RELAXED);
     delegate_real_cplat_local_lock_create(&ctx.send_window_mutex);
     // [状態] - cplat_monotonic_time_now() から、出力引数に 1 秒 0 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -345,7 +345,7 @@ TEST(potrServiceCloseTest, tcp_close_after_peer_fin_with_post_fin_send_returns_d
     delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
 }
 
-// 相手 FIN 未受理で FIN_ACK 待機中に全経路が切断された場合、has_data == 0 なら即時 POTR_OK を返すことの確認
+// 相手 FIN 未受理で FIN_ACK 待機中に全経路が切断された場合、送ったデータがなければ即時 POTR_OK を返すことの確認
 TEST(potrServiceCloseTest, tcp_close_returns_ok_immediately_when_paths_drop_during_wait_without_data)
 {
     // Arrange
@@ -364,7 +364,6 @@ TEST(potrServiceCloseTest, tcp_close_returns_ok_immediately_when_paths_drop_duri
     cplat_atomic_store_i32(&ctx.send_thread_running, 1, CPLAT_MEMORY_ORDER_RELAXED);
     cplat_atomic_store_i32(&ctx.tcp_active_paths, 1, CPLAT_MEMORY_ORDER_RELAXED);
     cplat_atomic_store_i32(&ctx.tcp_peer_fin_received, 0, CPLAT_MEMORY_ORDER_RELAXED);
-    cplat_atomic_store_i32(&ctx.tcp_sent_after_peer_fin, 0, CPLAT_MEMORY_ORDER_RELAXED);
     delegate_real_cplat_local_lock_create(&ctx.send_window_mutex);
     // [状態] - cplat_monotonic_time_now() から、出力引数に 1 秒 0 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -403,7 +402,7 @@ TEST(potrServiceCloseTest, tcp_close_returns_ok_immediately_when_paths_drop_duri
             });
 
     // Act
-    // [手順] - has_data == 0 で待機中に全経路が切断された場合を再現して閉じる。
+    // [手順] - 送ったデータがない状態で、待機中に全経路が切断された場合を再現して閉じる。
     int actual_ret = potr_service_close(owned_handle.get());
 
     // Assert
@@ -413,7 +412,7 @@ TEST(potrServiceCloseTest, tcp_close_returns_ok_immediately_when_paths_drop_duri
     delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
 }
 
-// 相手 FIN 未受理で FIN_ACK 待機中に全経路が切断された場合、has_data != 0 なら即時 POTR_ERR_DISCONNECTED を返すことの確認
+// 相手 FIN 未受理で FIN_ACK 待機中に全経路が切断された場合、届いたことを確かめていないデータがあれば即時 POTR_ERR_DISCONNECTED を返すことの確認
 TEST(potrServiceCloseTest, tcp_close_returns_disconnected_immediately_when_paths_drop_during_wait_with_data)
 {
     // Arrange
@@ -427,12 +426,12 @@ TEST(potrServiceCloseTest, tcp_close_returns_disconnected_immediately_when_paths
     ctx.role = POTR_ROLE_SENDER;
     ctx.global.tcp_close_timeout = potr_time_setting{cplat_timespan{5, 0}, POTR_TIME_CONTROL_VALUE, 0U};
     ctx.send_has_data = 1;
+    ctx.tcp_has_unconfirmed = 1; // [状態] - 送った DATA が届いたことを、まだ確かめていないものとする。
     ctx.tcp_close_mutex = reinterpret_cast<cplat_local_lock *>(&close_lock_token);
     ctx.tcp_close_cv = reinterpret_cast<cplat_condvar *>(&close_cv_token);
     cplat_atomic_store_i32(&ctx.send_thread_running, 1, CPLAT_MEMORY_ORDER_RELAXED);
     cplat_atomic_store_i32(&ctx.tcp_active_paths, 1, CPLAT_MEMORY_ORDER_RELAXED);
     cplat_atomic_store_i32(&ctx.tcp_peer_fin_received, 0, CPLAT_MEMORY_ORDER_RELAXED);
-    cplat_atomic_store_i32(&ctx.tcp_sent_after_peer_fin, 0, CPLAT_MEMORY_ORDER_RELAXED);
     delegate_real_cplat_local_lock_create(&ctx.send_window_mutex);
     // [状態] - cplat_monotonic_time_now() から、出力引数に 1 秒 0 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -471,7 +470,7 @@ TEST(potrServiceCloseTest, tcp_close_returns_disconnected_immediately_when_paths
             });
 
     // Act
-    // [手順] - has_data != 0 で待機中に全経路が切断された場合を再現して閉じる。
+    // [手順] - 届いたことを確かめていないデータがある状態で、待機中に全経路が切断された場合を再現して閉じる。
     int actual_ret = potr_service_close(owned_handle.get());
 
     // Assert
@@ -481,8 +480,8 @@ TEST(potrServiceCloseTest, tcp_close_returns_disconnected_immediately_when_paths
     delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
 }
 
-// FIN_ACK 待機中に相手 FIN 受理と全経路切断が起きた場合、FIN 受理後の送信なしなら has_data != 0 でも即時 POTR_OK を返すことの確認
-TEST(potrServiceCloseTest, tcp_close_returns_ok_immediately_when_peer_fin_and_paths_drop_during_wait)
+// FIN_ACK 待機中に相手 FIN 受理と全経路切断が起きた場合、届いたことを確かめていないデータがあれば即時 POTR_ERR_DISCONNECTED を返すことの確認
+TEST(potrServiceCloseTest, tcp_close_returns_disconnected_immediately_when_peer_fin_and_paths_drop_during_wait)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -495,12 +494,12 @@ TEST(potrServiceCloseTest, tcp_close_returns_ok_immediately_when_peer_fin_and_pa
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.global.tcp_close_timeout = potr_time_setting{cplat_timespan{5, 0}, POTR_TIME_CONTROL_VALUE, 0U};
     ctx.send_has_data = 1;
+    ctx.tcp_has_unconfirmed = 1; // [状態] - 送った DATA が届いたことを、まだ確かめていないものとする。
     ctx.tcp_close_mutex = reinterpret_cast<cplat_local_lock *>(&close_lock_token);
     ctx.tcp_close_cv = reinterpret_cast<cplat_condvar *>(&close_cv_token);
     cplat_atomic_store_i32(&ctx.send_thread_running, 1, CPLAT_MEMORY_ORDER_RELAXED);
     cplat_atomic_store_i32(&ctx.tcp_active_paths, 1, CPLAT_MEMORY_ORDER_RELAXED);
     cplat_atomic_store_i32(&ctx.tcp_peer_fin_received, 0, CPLAT_MEMORY_ORDER_RELAXED);
-    cplat_atomic_store_i32(&ctx.tcp_sent_after_peer_fin, 0, CPLAT_MEMORY_ORDER_RELAXED);
     delegate_real_cplat_local_lock_create(&ctx.send_window_mutex);
     // [状態] - cplat_monotonic_time_now() から、出力引数に 1 秒 0 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -544,7 +543,7 @@ TEST(potrServiceCloseTest, tcp_close_returns_ok_immediately_when_peer_fin_and_pa
     int actual_ret = potr_service_close(owned_handle.get());
 
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - POTR_OK を返すこと。
+    EXPECT_EQ(POTR_ERR_DISCONNECTED, actual_ret); // [確認_異常系] - POTR_ERR_DISCONNECTED を返すこと。
 
     // Cleanup
     delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
@@ -817,7 +816,7 @@ TEST(potrServiceCloseTest, tcp_receiver_close_returns_ok_despite_recorded_timeou
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - potr_service_close() の戻り値が POTR_OK であること。
 }
 
-/* 送信キューにデータが残っているかと、送信スレッドの状態の組み合わせごとの、close の戻り値。 */
+/* 送信キューに残ったデータ、届いたことの記録、送信スレッドの状態の組み合わせごとの、close の戻り値。 */
 struct unsent_close_case
 {
     const char *name;
@@ -825,6 +824,8 @@ struct unsent_close_case
     potr_role role;
     int send_thread_running;
     int has_unsent;
+    int has_unconfirmed;
+    int has_undelivered;
     int timed_out;
     int expected_ret;
 };
@@ -834,6 +835,7 @@ void PrintTo(const unsent_close_case &p, std::ostream *os)
 {
     *os << "name: \"" << p.name << "\", type: " << static_cast<int>(p.type) << ", role: " << static_cast<int>(p.role)
         << ", send_thread_running: " << p.send_thread_running << ", has_unsent: " << p.has_unsent
+        << ", has_unconfirmed: " << p.has_unconfirmed << ", has_undelivered: " << p.has_undelivered
         << ", timed_out: " << p.timed_out << ", expected_ret: " << p.expected_ret;
 }
 
@@ -841,7 +843,7 @@ class potrServiceCloseUnsentTest : public TestWithParam<unsent_close_case>
 {
 };
 
-// 送信キューに残ったデータの有無によって、TCP の close の戻り値が変わることの確認
+// 送信キューに残ったデータと、届いたことの記録によって、TCP の close の戻り値が変わることの確認
 TEST_P(potrServiceCloseUnsentTest, tcp_close_reports_unsent_data)
 {
     // Arrange
@@ -855,6 +857,9 @@ TEST_P(potrServiceCloseUnsentTest, tcp_close_reports_unsent_data)
 
     // [状態] - 送信スレッドの実行フラグを設定する。
     cplat_atomic_store_i32(&ctx.send_thread_running, param.send_thread_running, CPLAT_MEMORY_ORDER_RELAXED);
+
+    ctx.tcp_has_unconfirmed = param.has_unconfirmed; // [状態] - 届いたことを確かめていないデータの有無を設定する。
+    ctx.tcp_has_undelivered = param.has_undelivered; // [状態] - 届いたことを確かめられないデータの有無を設定する。
 
     // [状態] - 期限による打ち切りの有無を設定する。
     cplat_atomic_store_i32(&ctx.tcp_close_timed_out, param.timed_out, CPLAT_MEMORY_ORDER_RELAXED);
@@ -886,13 +891,122 @@ TEST_P(potrServiceCloseUnsentTest, tcp_close_reports_unsent_data)
 
 INSTANTIATE_TEST_SUITE_P(
     , potrServiceCloseUnsentTest,
-    Values(unsent_close_case{"stopped_without_unsent", POTR_TYPE_TCP, POTR_ROLE_SENDER, 0, 0, 0, POTR_OK},
-           unsent_close_case{"stopped_with_unsent", POTR_TYPE_TCP, POTR_ROLE_SENDER, 0, 1, 0, POTR_ERR_DISCONNECTED},
-           unsent_close_case{"bidir_sender_stopped_with_unsent", POTR_TYPE_TCP_BIDIR, POTR_ROLE_SENDER, 0, 1, 0,
-                             POTR_ERR_DISCONNECTED},
-           unsent_close_case{"bidir_receiver_stopped_with_unsent", POTR_TYPE_TCP_BIDIR, POTR_ROLE_RECEIVER, 0, 1, 0,
-                             POTR_ERR_DISCONNECTED},
-           unsent_close_case{"aborted_while_running", POTR_TYPE_TCP, POTR_ROLE_SENDER, 1, 1, 0, POTR_ERR_DISCONNECTED},
-           unsent_close_case{"running_without_unsent", POTR_TYPE_TCP, POTR_ROLE_SENDER, 1, 0, 0, POTR_OK},
-           unsent_close_case{"timed_out_with_unsent", POTR_TYPE_TCP, POTR_ROLE_SENDER, 0, 1, 1, POTR_ERR_TIMEOUT}),
+    Values(
+        unsent_close_case{"stopped_without_unsent", POTR_TYPE_TCP, POTR_ROLE_SENDER, 0, 0, 0, 0, 0, POTR_OK},
+        unsent_close_case{"stopped_with_unsent", POTR_TYPE_TCP, POTR_ROLE_SENDER, 0, 1, 0, 0, 0, POTR_ERR_DISCONNECTED},
+        unsent_close_case{"bidir_sender_stopped_with_unsent", POTR_TYPE_TCP_BIDIR, POTR_ROLE_SENDER, 0, 1, 0, 0, 0,
+                          POTR_ERR_DISCONNECTED},
+        unsent_close_case{"bidir_receiver_stopped_with_unsent", POTR_TYPE_TCP_BIDIR, POTR_ROLE_RECEIVER, 0, 1, 0, 0, 0,
+                          POTR_ERR_DISCONNECTED},
+        unsent_close_case{"aborted_while_running", POTR_TYPE_TCP, POTR_ROLE_SENDER, 1, 1, 0, 0, 0,
+                          POTR_ERR_DISCONNECTED},
+        unsent_close_case{"running_without_unsent", POTR_TYPE_TCP, POTR_ROLE_SENDER, 1, 0, 0, 0, 0, POTR_OK},
+        unsent_close_case{"timed_out_with_unsent", POTR_TYPE_TCP, POTR_ROLE_SENDER, 0, 1, 0, 0, 1, POTR_ERR_TIMEOUT},
+        unsent_close_case{"unconfirmed", POTR_TYPE_TCP, POTR_ROLE_SENDER, 1, 0, 1, 0, 0, POTR_ERR_DISCONNECTED},
+        unsent_close_case{"undelivered", POTR_TYPE_TCP, POTR_ROLE_SENDER, 1, 0, 0, 1, 0, POTR_ERR_DISCONNECTED},
+        unsent_close_case{"bidir_receiver_undelivered", POTR_TYPE_TCP_BIDIR, POTR_ROLE_RECEIVER, 1, 0, 0, 1, 0,
+                          POTR_ERR_DISCONNECTED},
+        unsent_close_case{"timed_out_with_unconfirmed", POTR_TYPE_TCP, POTR_ROLE_SENDER, 1, 0, 1, 0, 1,
+                          POTR_ERR_TIMEOUT},
+        unsent_close_case{"timed_out_with_undelivered", POTR_TYPE_TCP, POTR_ROLE_SENDER, 1, 0, 0, 1, 1,
+                          POTR_ERR_TIMEOUT},
+        unsent_close_case{"timed_out_without_data", POTR_TYPE_TCP, POTR_ROLE_SENDER, 1, 0, 0, 0, 1, POTR_ERR_TIMEOUT}),
     [](const TestParamInfo<unsent_close_case> &param_info) { return std::string(param_info.param.name); });
+
+/* FIN と FIN_ACK の結果と、届いたことの記録の組み合わせごとの、close の戻り値。 */
+struct fin_close_case
+{
+    const char *name;
+    int fin_result;
+    int is_confirmed;
+    int has_unconfirmed;
+    int has_undelivered;
+    int expected_ret;
+    int _pad = 0; /* 8 [byte] 境界のパディング。 */
+};
+
+void PrintTo(const fin_close_case &, std::ostream *);
+void PrintTo(const fin_close_case &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", fin_result: " << p.fin_result << ", is_confirmed: " << p.is_confirmed
+        << ", has_unconfirmed: " << p.has_unconfirmed << ", has_undelivered: " << p.has_undelivered
+        << ", expected_ret: " << p.expected_ret;
+}
+
+class potrServiceCloseFinTest : public TestWithParam<fin_close_case>
+{
+};
+
+// 接続がある TCP の close が、FIN と FIN_ACK の結果と、届いたことの記録の組み合わせで戻り値を決めることの確認
+TEST_P(potrServiceCloseFinTest, tcp_close_decides_result_after_fin)
+{
+    // Arrange
+    const fin_close_case param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    porter_handle_test owned_handle(&ctx); // [サブ手順参照 名前=porter_handle_test.constructor 回数=PARAM]
+    ctx.service.type = POTR_TYPE_TCP;
+    ctx.role = POTR_ROLE_SENDER;
+    // [状態] - close の時間幅を 5 秒にする。
+    ctx.global.tcp_close_timeout = potr_time_setting{cplat_timespan{5, 0}, POTR_TIME_CONTROL_VALUE, 0U};
+    ctx.tcp_has_unconfirmed = param.has_unconfirmed; // [状態] - 届いたことを確かめていないデータの有無を設定する。
+    ctx.tcp_has_undelivered = param.has_undelivered; // [状態] - 届いたことを確かめられないデータの有無を設定する。
+    cplat_atomic_store_i32(&ctx.send_thread_running, 1, CPLAT_MEMORY_ORDER_RELAXED);
+    cplat_atomic_store_i32(&ctx.tcp_active_paths, 1, CPLAT_MEMORY_ORDER_RELAXED);
+    delegate_real_cplat_local_lock_create(&ctx.send_window_mutex); // [状態] - 送信ウィンドウの排他を用意する。
+    delegate_real_cplat_local_lock_create(&ctx.tcp_state_mutex);   // [状態] - TCP の状態の排他を用意する。
+    delegate_real_cplat_local_lock_create(&ctx.tcp_close_mutex);   // [状態] - FIN_ACK の待機の排他を用意する。
+    // [状態] - cplat_monotonic_time_now() から、出力引数に 1 秒 0 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [](cplat_monotonic_time *out)
+            {
+                *out = cplat_monotonic_time{1, 0};
+                return CPLAT_OK;
+            });
+    ON_CALL(mock_cplat, cplat_free(&ctx)).WillByDefault(Return()); // [状態] - スタック上の ctx は解放しない。
+    // [状態] - cplat_condvar_wait() から、param.is_confirmed が 1 の場合は FIN_ACK の受信を、0 の場合は全経路の切断を再現して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_condvar_wait(_, ctx.tcp_close_mutex, _))
+        .WillByDefault(
+            [&](cplat_condvar *, cplat_local_lock *, cplat_timespan)
+            {
+                if (param.is_confirmed != 0)
+                {
+                    ctx.tcp_has_unconfirmed = 0;
+                    ctx.tcp_close_ack_received = 1;
+                }
+                else
+                {
+                    cplat_atomic_store_i32(&ctx.tcp_active_paths, 0, CPLAT_MEMORY_ORDER_RELEASE);
+                }
+                return CPLAT_OK;
+            });
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系 回数=PARAM] - potr_internal_tcp_send_control_packet() が 1 回呼び出されること。
+    // [Pre-Assert手順] - potr_internal_tcp_send_control_packet() から param.fin_result を返す。
+    EXPECT_CALL(mock_porter, potr_internal_tcp_send_control_packet(_, _)).WillOnce(Return(param.fin_result));
+
+    // Act
+    int actual_ret = potr_service_close(owned_handle.get()); // [手順] - 接続がある TCP サービスを閉じる。
+
+    // Assert
+    // [確認_正常系 回数=PARAM] - potr_service_close() の戻り値が param.expected_ret であること。
+    EXPECT_EQ(param.expected_ret, actual_ret);
+
+    // Cleanup
+    delegate_real_cplat_local_lock_dispose(ctx.tcp_close_mutex);
+    delegate_real_cplat_local_lock_dispose(ctx.tcp_state_mutex);
+    delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    , potrServiceCloseFinTest,
+    Values(fin_close_case{"confirmed", POTR_OK, 1, 1, 0, POTR_OK},
+           fin_close_case{"confirmed_after_earlier_loss", POTR_OK, 1, 1, 1, POTR_ERR_DISCONNECTED},
+           fin_close_case{"paths_dropped_with_unconfirmed", POTR_OK, 0, 1, 0, POTR_ERR_DISCONNECTED},
+           fin_close_case{"paths_dropped_without_data", POTR_OK, 0, 0, 0, POTR_OK},
+           fin_close_case{"fin_failed_with_unconfirmed", POTR_ERR_IO, 0, 1, 0, POTR_ERR_DISCONNECTED},
+           fin_close_case{"fin_failed_without_data", POTR_ERR_IO, 0, 0, 0, POTR_OK}),
+    [](const TestParamInfo<fin_close_case> &param_info) { return std::string(param_info.param.name); });

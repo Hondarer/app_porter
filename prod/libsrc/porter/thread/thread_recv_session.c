@@ -34,6 +34,7 @@ static void slot_notify_restart(thread_recv_slot *slot);
 static void slot_clear_pending_data(thread_recv_slot *slot);
 static void slot_forget_flow_control(thread_recv_slot *slot);
 static void slot_forget_resends(thread_recv_slot *slot);
+static uint32_t first_window_seq(const potr_context *ctx, const potr_packet *pkt);
 
 /* Doxygen コメントは、宣言に記載 */
 
@@ -57,6 +58,7 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
          *   PING 着信時: potr_internal_window_init(PING.seq_num) → gap スキャン範囲がゼロ → NACK なし
          * FIN/タイムアウト後は送信者が同一セッションのまま任意の seq から
          * 再開する可能性があるため pkt->seq_num を使用する。
+         * TCP は、必ず 0 から始める (first_window_seq())。
          */
         if (ctx->service.encrypt_enabled)
         {
@@ -79,7 +81,7 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
          * サービスまたはピアを作る時点で同じ window_size と recv_payload_capacity で確保したウィンドウの状態をリセットするだけで
          * 再確保が起きないため、戻り値は明示的に破棄する。
          */
-        (void)potr_internal_window_init(slot->recv_window, pkt->seq_num, ctx->global.window_size,
+        (void)potr_internal_window_init(slot->recv_window, first_window_seq(ctx, pkt), ctx->global.window_size,
                                         ctx->recv_payload_capacity);
         return 1;
     }
@@ -143,6 +145,7 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
      * 最初に受信したパケットの seq_num で初期化することで、送信者が先行して
      * 送信済みの seq に直接同期し、不要な NACK/REJECT サイクルを発生させない。
      * 送信者を先に起動して受信者が後から参加した場合も同様に機能する。
+     * TCP は、必ず 0 から始める (first_window_seq())。
      */
     if (ctx->service.encrypt_enabled)
     {
@@ -161,7 +164,7 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
      * サービスまたはピアを作る時点で同じ window_size と recv_payload_capacity で確保したウィンドウの状態をリセットするだけで
      * 再確保が起きないため、戻り値は明示的に破棄する。
      */
-    (void)potr_internal_window_init(slot->recv_window, pkt->seq_num, ctx->global.window_size,
+    (void)potr_internal_window_init(slot->recv_window, first_window_seq(ctx, pkt), ctx->global.window_size,
                                     ctx->recv_payload_capacity);
 
     return 1;
@@ -499,4 +502,14 @@ static void slot_forget_resends(thread_recv_slot *slot)
     cplat_local_lock_lock(slot->send_window_mutex, cplat_timespan_infinity());
     potr_internal_window_send_clear_all_resends(slot->send_window);
     cplat_local_lock_unlock(slot->send_window_mutex);
+}
+
+/*
+ * 採用したセッションの受信ウィンドウを始める通番を返す。
+ * TCP の送信側は、接続のたびに 0 から番号を付ける。複数の経路では、後の番号が先に届くことがあるため、最初に届いた番号から
+ * 始めると、その前のデータを受け取ったものとして扱う。ほかの種別は、送信者の現在の位置から始める。
+ */
+static uint32_t first_window_seq(const potr_context *ctx, const potr_packet *pkt)
+{
+    return is_tcp_type(ctx->service.type) ? 0U : pkt->seq_num;
 }

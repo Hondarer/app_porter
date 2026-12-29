@@ -586,3 +586,84 @@ TEST(threadRecvSlotTest, too_large_message_warning_is_written_each_time_count_do
     // [確認_異常系] - 件数が 5 であること。
     EXPECT_EQ(5U, cplat_atomic_load_u64(&ctx.oversized_message_count, CPLAT_MEMORY_ORDER_RELAXED));
 }
+
+namespace
+{
+
+/** TCP で DATA を受け取ったときの状況ごとの、捨てた記録と通知キューの超過です。 */
+struct DroppedDataParam
+{
+    const char *name;
+    potr_type type;
+    int is_alive;          /**< 論理接続が成立している場合は 1。 */
+    uint16_t flags;        /**< エレメントのフラグ。 */
+    uint16_t payload_size; /**< エレメントの長さ。max_message_size は 512 である。 */
+    int is_admitted;       /**< 通知キューの容量に収まる場合は 1。 */
+    int expected_dropped;  /**< 期待する、捨てた記録。 */
+    int expected_overflow; /**< 期待する、通知キューの超過。 */
+};
+
+void PrintTo(const DroppedDataParam &, std::ostream *);
+void PrintTo(const DroppedDataParam &p, std::ostream *os)
+{
+    *os << p.name;
+}
+
+} // namespace
+
+class threadRecvSlotDroppedDataTest : public TestWithParam<DroppedDataParam>
+{
+};
+
+// TCP で、受け取った DATA を通知キューへ入れずに捨てた場合だけ、接続の状態にその記録を残すことの確認
+TEST_P(threadRecvSlotDroppedDataTest, dropped_data_is_recorded_only_for_tcp)
+{
+    // Arrange
+    const DroppedDataParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    const std::vector<uint8_t> input(1000U, 0x43U);
+    std::vector<uint8_t> frag_buf(512U);
+    std::vector<uint8_t> expand_buf(512U);
+    potr_context ctx = {};
+    thread_recv_slot slot = {};
+    potr_packet elem = {};
+    ctx.service.service_id = 1;
+    ctx.service.type = param.type; // [状態] - 通信種別を param.type にする。
+    ctx.global.max_message_size = 512U;
+    ctx.frag_buf = frag_buf.data();
+    ctx.recv_compress_buf = expand_buf.data();
+    ctx.compress_buf_size = expand_buf.size();
+    ctx.callback = dummy_callback;
+    // [状態] - 論理接続の成立を param.is_alive にする。
+    cplat_atomic_store_i32(&ctx.health_alive, param.is_alive, CPLAT_MEMORY_ORDER_RELEASE);
+    thread_recv_slot_init_ctx(&slot, &ctx);
+    elem.payload = input.data();
+    elem.payload_size = param.payload_size;
+    elem.flags = param.flags;
+    // [状態] - potr_internal_flow_control_admit() から param.is_admitted に応じた結果を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_flow_control_admit(_, _, _, _, _))
+        .WillByDefault(Return((param.is_admitted != 0) ? POTR_OK : POTR_ERR_FULL));
+
+    // Pre-Assert
+
+    // Act
+    thread_recv_slot_deliver_payload_elem(&slot, &elem); // [手順] - エレメントを受信スロットへ渡す。
+
+    // Assert
+    // [確認_正常系 回数=PARAM] - 捨てた記録が param.expected_dropped であること。
+    EXPECT_EQ(param.expected_dropped, ctx.tcp_recv_data_dropped);
+    // [確認_正常系 回数=PARAM] - 通知キューの超過の記録が param.expected_overflow であること。
+    EXPECT_EQ(param.expected_overflow, slot.flow_overflow);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Drops, threadRecvSlotDroppedDataTest,
+    Values(DroppedDataParam{"tcp_delivered", POTR_TYPE_TCP, 1, 0U, 512U, 1, 0, 0},
+           DroppedDataParam{"tcp_too_large", POTR_TYPE_TCP, 1, 0U, 513U, 1, 1, 0},
+           DroppedDataParam{"tcp_decompress_failed", POTR_TYPE_TCP_BIDIR, 1, POTR_FLAG_COMPRESSED, 100U, 1, 1, 0},
+           DroppedDataParam{"tcp_not_connected", POTR_TYPE_TCP, 0, 0U, 100U, 1, 1, 0},
+           DroppedDataParam{"tcp_continuation_without_first", POTR_TYPE_TCP, 1, POTR_FLAG_CONTINUATION, 100U, 1, 1, 0},
+           DroppedDataParam{"tcp_callback_queue_full", POTR_TYPE_TCP, 1, 0U, 100U, 0, 1, 1},
+           DroppedDataParam{"udp_too_large", POTR_TYPE_UNICAST, 1, 0U, 513U, 1, 0, 0}),
+    [](const TestParamInfo<DroppedDataParam> &param_info) { return std::string(param_info.param.name); });
