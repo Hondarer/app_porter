@@ -5,20 +5,11 @@
 #include <testfw.h>
 #include <porter.h>
 #include <porter_test_helper.h>
+#include <porter_test_tcp_close.h>
 #include <porter_test_tcp_peer.h>
-#include <porter_test_trace.h>
-#include <cplat/clock/monotonic_time.h>
-#include <cplat/crt/string.h>
-#if defined(PLATFORM_LINUX)
-    #include <dlfcn.h>
-#endif /* PLATFORM_LINUX */
-#include <atomic>
 #include <chrono>
-#include <functional>
-#include <future>
+#include <cstdint>
 #include <memory>
-#include <mutex>
-#include <ostream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -27,196 +18,24 @@ using namespace testing;
 
 namespace
 {
-using bytes = std::vector<uint8_t>;
-
-constexpr int64_t close_service_id = 7311;
-constexpr size_t close_message_size = 1000U;
-
-/* close が戻らないと判断するまでの時間 [s]。成功の判定では、この時間を待たない。 */
-constexpr int close_hang_seconds = 20;
-
-struct close_case
-{
-    const char *name;
-    potr_type type;
-    int paths;
-};
-
-void PrintTo(const close_case &, std::ostream *);
-void PrintTo(const close_case &p, std::ostream *os)
-{
-    *os << "name: \"" << p.name << "\", type: " << static_cast<int>(p.type) << ", paths: " << p.paths;
-}
-
-/*
- * close とその前後の送信のスレッドが使う値。close が戻らない場合はスレッドを切り離すため、共有して寿命を保つ。
- * 準備の失敗などで試験が close を始めなかったサービスは、破棄の時点で閉じる。
- */
-struct close_state
-{
-    potr_context *handle = nullptr;
-    std::promise<int> closed;
-    std::atomic<int> accepted{0};
-    std::atomic<int> close_started{0};
-
-    close_state() = default;
-    close_state(const close_state &) = delete;
-    close_state &operator=(const close_state &) = delete;
-
-    ~close_state()
-    {
-        if (handle != nullptr && close_started.load() == 0)
-        {
-            (void)potr_service_close(handle);
-        }
-    }
-};
-
-void ignore_event(int64_t, potr_peer_id, potr_event, const void *, size_t) {}
-
-/* 条件が成り立つまで、間を置いて確かめる。成り立たないまま 10 秒たった場合は false を返す。 */
-bool poll_until(const std::function<bool()> &condition)
-{
-    const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-
-    while (!condition())
-    {
-        if (std::chrono::steady_clock::now() >= limit)
-        {
-            return false;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-    return true;
-}
-
-int send_message(potr_context *handle, int flags)
-{
-    static const bytes message(close_message_size, 's');
-    return potr_service_send(handle, POTR_PEER_NA, message.data(), message.size(), flags, nullptr);
-}
-
 /* 受け付けられなくなるまで送信を続ける。キューの満杯の間は、送り直す。 */
-void send_until_closed(const std::shared_ptr<close_state> &state, int flags)
+void send_until_closed(const std::shared_ptr<porter_test_close_state> &state, int flags)
 {
     int send_ret = POTR_OK;
 
     while (send_ret == POTR_OK || send_ret == POTR_ERR_FULL)
     {
-        send_ret = send_message(state->handle, flags);
+        send_ret = porter_test_send_message(state->handle, flags);
         if (send_ret == POTR_OK)
         {
             state->accepted.fetch_add(1);
         }
     }
 }
-
-/* 相手が読まない接続で、送信スレッドが書き込みの待機に入り、送信キューの満杯が 100 [ms] 続くまで送信する。 */
-bool fill_send_queue(potr_context *handle)
-{
-    auto full_since = std::chrono::steady_clock::now();
-
-    return poll_until(
-        [&]
-        {
-            int send_ret = send_message(handle, 0);
-            while (send_ret == POTR_OK)
-            {
-                full_since = std::chrono::steady_clock::now();
-                send_ret = send_message(handle, 0);
-            }
-            return send_ret == POTR_ERR_FULL &&
-                   std::chrono::steady_clock::now() - full_since > std::chrono::milliseconds(100);
-        });
-}
-
-/* 送信役を開き、相手と全経路をつないで、送信できる状態にする。 */
-bool open_connected_sender(const close_case &param, uint16_t port, uint32_t close_timeout_ms,
-                           porter_test_tcp_peer &peer, potr_context **handle)
-{
-    potr_global_config global = {};
-    potr_service_def service = {};
-    potr_recv_fn callback = nullptr;
-
-    porter_test_init_global_time_settings(global);
-    global.window_size = 16U;
-    global.max_payload = 1400U;
-    global.max_message_size = 65535U;
-    global.send_queue_depth = 64U;
-    global.tcp_close_timeout = porter_test_time_setting_ms(close_timeout_ms);
-    porter_test_init_service_time_settings(service);
-    service.service_id = close_service_id;
-    service.type = param.type;
-    service.dst_port = port;
-    /* 経路 1 の待ち受けは経路 0 の接続の後に始めるため、それまでの接続の失敗を短い間隔でやり直す。 */
-    service.connect_timeout = porter_test_time_setting_ms(200U);
-    service.reconnect_interval = porter_test_time_setting_ms(10U);
-    for (int i = 0; i < param.paths; ++i)
-    {
-        const std::string address = "127.0.0." + std::to_string(i + 1);
-        cplat_strcpy(service.src_addr[i], sizeof(service.src_addr[i]), "127.0.0.1");
-        cplat_strcpy(service.dst_addr[i], sizeof(service.dst_addr[i]), address.c_str());
-    }
-    if (param.type == POTR_TYPE_TCP_BIDIR)
-    {
-        callback = ignore_event;
-    }
-
-    if (!peer.start_listening(0) ||
-        potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U, callback, handle,
-                          nullptr) != POTR_OK ||
-        !peer.accept_connection(0))
-    {
-        return false;
-    }
-    for (int i = 1; i < param.paths; ++i)
-    {
-        if (!peer.start_listening(i) || !peer.accept_connection(i))
-        {
-            return false;
-        }
-    }
-    if (!peer.send_unlimited(0))
-    {
-        return false;
-    }
-    for (int i = 0; i < param.paths; ++i)
-    {
-        if (!peer.send_ping(i))
-        {
-            return false;
-        }
-    }
-    return poll_until([handle] { return send_message(*handle, 0) == POTR_OK; });
-}
-
-/*
- * 別のスレッドで閉じ、戻り値を *ret に格納して true を返す。
- * 時間内に戻らない場合は、相手の接続を切って待機を解き、それでも戻らなければスレッドを切り離して false を返す。
- */
-bool close_or_give_up(const std::shared_ptr<close_state> &state, porter_test_tcp_peer &peer, int *ret)
-{
-    std::future<int> closed = state->closed.get_future();
-    state->close_started.store(1);
-    std::thread closer([state] { state->closed.set_value(potr_service_close(state->handle)); });
-    const bool in_time = closed.wait_for(std::chrono::seconds(close_hang_seconds)) == std::future_status::ready;
-
-    if (!in_time)
-    {
-        peer.stop();
-        if (closed.wait_for(std::chrono::seconds(5)) != std::future_status::ready)
-        {
-            closer.detach();
-            return false;
-        }
-    }
-    closer.join();
-    *ret = closed.get();
-    return in_time;
-}
 } // namespace
 
-class porterSendRecvTcpCloseTest : public TestWithParam<close_case>
+/* 時刻の取得の失敗を起こすテストは、porterSendRecvFaultTest にある。 */
+class porterSendRecvTcpCloseTest : public TestWithParam<porter_test_close_case>
 {
   protected:
     // 払い出したポート (要素は 1 個)。uint16_t のメンバーは構造体の詰め物の警告になるため、配列で持つ。
@@ -237,21 +56,25 @@ class porterSendRecvTcpCloseTest : public TestWithParam<close_case>
 TEST_P(porterSendRecvTcpCloseTest, close_returns_timeout_when_peer_does_not_read)
 {
     // Arrange
-    const close_case param = GetParam();
-    auto state = std::make_shared<close_state>();
-    porter_test_tcp_peer peer(test_ports[0], close_service_id);
+    const porter_test_close_case param = GetParam();
+    auto state = std::make_shared<porter_test_close_state>();
+    porter_test_tcp_peer peer(test_ports[0], porter_test_close_service_id);
+
     // [状態] - close の期限を 500 [ms] にした送信役を開き、読まない相手と全経路をつなぐ。
-    // [状態確認] - open_connected_sender() の戻り値が true であること。
-    ASSERT_TRUE(open_connected_sender(param, test_ports[0], 500U, peer, &state->handle));
+    // [状態確認] - porter_test_open_connected_sender() の戻り値が true であること。
+    ASSERT_TRUE(porter_test_open_connected_sender(param, test_ports[0], 500U, peer, &state->handle));
+
     // [状態] - 相手の受信バッファーが埋まり、送信スレッドが書き込みの待機に入るまで送信する。
-    // [状態確認] - fill_send_queue() の戻り値が true であること。
-    ASSERT_TRUE(fill_send_queue(state->handle));
+    // [状態確認] - porter_test_fill_send_queue() の戻り値が true であること。
+    ASSERT_TRUE(porter_test_fill_send_queue(state->handle));
+
     for (int i = 0; i < param.paths; ++i)
     {
         // [状態] - 書き込みの待機中の送信役へ、全経路から PING を送る。
         // [状態確認] - peer.send_ping() の戻り値が true であること。
         ASSERT_TRUE(peer.send_ping(i));
     }
+
     /* 受信スレッドが PING を処理する時間を置く。処理の前に閉じ始めた場合も、期待する結果は変わらない。 */
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     int actual_ret = POTR_ERR_UNKNOWN;
@@ -259,12 +82,13 @@ TEST_P(porterSendRecvTcpCloseTest, close_returns_timeout_when_peer_does_not_read
     // Pre-Assert
 
     // Act
-    const bool actual_in_time =
-        close_or_give_up(state, peer, &actual_ret); // [手順] - 書き込みの待機中の送信役を閉じる。
+    // [手順] - 書き込みの待機中の送信役を閉じる。
+    const bool actual_in_time = porter_test_close_or_give_up(state, peer, &actual_ret);
 
     // Assert
-    // [確認_異常系 回数=PARAM] - close_or_give_up() の戻り値が true であること。(potr_service_close() が時間内に戻ったことの確認)
+    // [確認_異常系 回数=PARAM] - porter_test_close_or_give_up() の戻り値が true であること。(potr_service_close() が時間内に戻ったことの確認)
     EXPECT_TRUE(actual_in_time);
+
     // [確認_異常系 回数=PARAM] - potr_service_close() の戻り値が POTR_ERR_TIMEOUT であること。
     EXPECT_EQ(POTR_ERR_TIMEOUT, actual_ret);
 }
@@ -274,7 +98,7 @@ TEST_P(porterSendRecvTcpCloseTest, close_returns_timeout_when_peer_does_not_read
 TEST_P(porterSendRecvTcpCloseTest, close_while_sending_returns_every_time)
 {
     // Arrange
-    const close_case param = GetParam();
+    const porter_test_close_case param = GetParam();
     constexpr int repeat = 10;      // [状態] - 閉じる回数を 10 回とする。
     constexpr int sender_count = 4; // [状態] - 送信するスレッドを 4 個 (待ち合わせありとなしの半分ずつ) とする。
     int returned = 0;
@@ -285,27 +109,31 @@ TEST_P(porterSendRecvTcpCloseTest, close_while_sending_returns_every_time)
     // Act
     for (int n = 0; n < repeat; ++n)
     {
-        auto state = std::make_shared<close_state>();
-        porter_test_tcp_peer peer(test_ports[0], close_service_id);
+        auto state = std::make_shared<porter_test_close_state>();
+        porter_test_tcp_peer peer(test_ports[0], porter_test_close_service_id);
         std::vector<std::thread> senders;
         int ret = POTR_ERR_UNKNOWN;
 
         // [手順] - 送信役を開き、読みながら PING を送り続ける相手とつなぐ。
-        const bool connected = open_connected_sender(param, test_ports[0], 10000U, peer, &state->handle);
-        ASSERT_TRUE(connected); // [状態確認] - open_connected_sender() の戻り値が true であること。
+        const bool connected = porter_test_open_connected_sender(param, test_ports[0], 10000U, peer, &state->handle);
+        ASSERT_TRUE(connected); // [状態確認] - porter_test_open_connected_sender() の戻り値が true であること。
+
         for (int i = 0; i < param.paths; ++i)
         {
             peer.start_reading(i);
         }
+
         for (int i = 0; i < sender_count; ++i)
         {
             const int flags = (i % 2 == 0) ? static_cast<int>(POTR_SEND_BLOCKING) : 0;
             senders.emplace_back(send_until_closed, state, flags);
         }
-        const bool sending = poll_until([&state] { return state->accepted.load() >= 200; });
+
+        const bool sending = porter_test_poll_until([&state] { return state->accepted.load() >= 200; });
 
         // [手順] - 送信を続けている間に、送信役を閉じる。
-        const bool in_time = close_or_give_up(state, peer, &ret);
+        const bool in_time = porter_test_close_or_give_up(state, peer, &ret);
+
         for (std::thread &sender : senders)
         {
             if (in_time)
@@ -317,12 +145,17 @@ TEST_P(porterSendRecvTcpCloseTest, close_while_sending_returns_every_time)
                 sender.detach();
             }
         }
-        ASSERT_TRUE(sending); // [状態確認] - 200 件の送信を受け付けるまで待つ poll_until() の戻り値が true であること。
+
+        // [状態確認] - 200 件の送信を受け付けるまで待つ porter_test_poll_until() の戻り値が true であること。
+        ASSERT_TRUE(sending);
+
         if (!in_time)
         {
             break;
         }
+
         returned++;
+
         if (ret == POTR_OK)
         {
             succeeded++;
@@ -332,83 +165,15 @@ TEST_P(porterSendRecvTcpCloseTest, close_while_sending_returns_every_time)
     // Assert
     // [確認_正常系 回数=PARAM] - returned が repeat と一致すること。(potr_service_close() が毎回、時間内に戻ったことの確認)
     EXPECT_EQ(repeat, returned);
+
     // [確認_正常系 回数=PARAM] - succeeded が repeat と一致すること。(potr_service_close() の戻り値が毎回 POTR_OK であったことの確認)
     EXPECT_EQ(repeat, succeeded);
 }
 
-/* 時刻の取得の失敗を起こすために Linux の動的シンボル解決で関数を差し替えるため、この試験は Linux だけを対象とする。 */
-#if defined(PLATFORM_LINUX)
-namespace
-{
-std::atomic<int> s_clock_fails{0}; /* 単調時刻の取得を失敗させているか (1: 失敗させる)。 */
-} // namespace
-
-extern "C" int CPLAT_API cplat_monotonic_time_now(cplat_monotonic_time *time_out)
-{
-    static const auto real =
-        reinterpret_cast<int(CPLAT_API *)(cplat_monotonic_time *)>(dlsym(RTLD_NEXT, "cplat_monotonic_time_now"));
-    if (s_clock_fails.load() != 0)
-    {
-        return CPLAT_ERR_UNKNOWN;
-    }
-    return real(time_out);
-}
-
-// 異常で送信スレッドが止まり、未送信のデータが残ったまま閉じると、成功ではなく切断を返すことの確認
-// [サブ手順参照 名前=porterSendRecvTcpCloseTest.SetUp 回数=PARAM]
-TEST_P(porterSendRecvTcpCloseTest, close_reports_unsent_data_after_sending_is_aborted)
-{
-    // Arrange
-    const close_case param = GetParam();
-    auto state = std::make_shared<close_state>();
-    porter_test_tcp_peer peer(test_ports[0], close_service_id);
-    // [状態] - close の期限を 10 秒にした送信役を開き、読まない相手と全経路をつなぐ。
-    // [状態確認] - open_connected_sender() の戻り値が true であること。
-    ASSERT_TRUE(open_connected_sender(param, test_ports[0], 10000U, peer, &state->handle));
-    // [状態] - 送信スレッドが書き込みの待機に入り、送信キューが満杯になるまで送信する。
-    // [状態確認] - fill_send_queue() の戻り値が true であること。
-    ASSERT_TRUE(fill_send_queue(state->handle));
-    s_clock_fails.store(1); // [状態] - 単調時刻の取得を失敗させる。
-    bool pinged = true;
-    bool disconnected = true;
-    for (int i = 0; i < param.paths; ++i)
-    {
-        pinged = peer.send_ping(i) && pinged; // [状態] - 全経路から PING を送り、受信の処理で時刻の取得の失敗を起こす。
-    }
-    /* 中断の前に相手が読み始めると、書き込みの待機が解けて全データを送り終える場合があるため、中断を確かめてから読む。 */
-    const bool aborted = poll_until(
-        [&state]
-        {
-            const int send_ret = send_message(state->handle, 0);
-            return send_ret != POTR_OK && send_ret != POTR_ERR_FULL;
-        }); // [状態] - 満杯のままの送信役が、送信を中断するまで待つ。
-    for (int i = 0; i < param.paths; ++i)
-    {
-        disconnected = peer.read_until_closed(i) && disconnected; // [状態] - 送信役が全経路の接続を閉じるまで待つ。
-    }
-    s_clock_fails.store(0);
-    ASSERT_TRUE(pinged);       // [状態確認] - peer.send_ping() の戻り値が、すべて true であること。
-    ASSERT_TRUE(aborted);      // [状態確認] - 送信の中断を待つ poll_until() の戻り値が true であること。
-    ASSERT_TRUE(disconnected); // [状態確認] - peer.read_until_closed() の戻り値が、すべて true であること。
-    int actual_ret = POTR_ERR_UNKNOWN;
-
-    // Pre-Assert
-
-    // Act
-    const bool actual_in_time =
-        close_or_give_up(state, peer, &actual_ret); // [手順] - 未送信のデータが残っている送信役を閉じる。
-
-    // Assert
-    // [確認_異常系 回数=PARAM] - close_or_give_up() の戻り値が true であること。(potr_service_close() が時間内に戻ったことの確認)
-    EXPECT_TRUE(actual_in_time);
-    // [確認_異常系 回数=PARAM] - potr_service_close() の戻り値が POTR_ERR_DISCONNECTED であること。
-    EXPECT_EQ(POTR_ERR_DISCONNECTED, actual_ret);
-}
-#endif /* PLATFORM_LINUX */
-
 INSTANTIATE_TEST_SUITE_P(, porterSendRecvTcpCloseTest,
-                         Values(close_case{"tcp_1path", POTR_TYPE_TCP, 1}, close_case{"tcp_2path", POTR_TYPE_TCP, 2},
-                                close_case{"tcp_bidir_1path", POTR_TYPE_TCP_BIDIR, 1},
-                                close_case{"tcp_bidir_2path", POTR_TYPE_TCP_BIDIR, 2}),
-                         [](const TestParamInfo<close_case> &param_info)
+                         Values(porter_test_close_case{"tcp_1path", POTR_TYPE_TCP, 1},
+                                porter_test_close_case{"tcp_2path", POTR_TYPE_TCP, 2},
+                                porter_test_close_case{"tcp_bidir_1path", POTR_TYPE_TCP_BIDIR, 1},
+                                porter_test_close_case{"tcp_bidir_2path", POTR_TYPE_TCP_BIDIR, 2}),
+                         [](const TestParamInfo<porter_test_close_case> &param_info)
                          { return std::string(param_info.param.name); });

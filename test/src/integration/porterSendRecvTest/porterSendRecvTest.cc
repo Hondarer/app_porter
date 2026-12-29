@@ -858,7 +858,7 @@ TEST_F(porterSendRecvTest, n1_close_after_single_send_delivers_before_disconnect
     PorterConfigBuilder server_cfg;
     PorterConfigBuilder client_cfg;
     // [状態] - N:1 サーバー側サービスを払い出したポート で定義する。
-    string server_config_path = server_cfg.addUnicastBidirN1Service(54, test_ports[0], 1, "0.0.0.0").build();
+    string server_config_path = server_cfg.addUnicastBidirN1Service(54, test_ports[0], 1).build();
     // [状態] - クライアント側の unicast_bidir サービスを定義する。
     string client_config_path = client_cfg.addUnicastBidirService(54, test_ports[0]).build();
 
@@ -938,7 +938,7 @@ TEST_F(porterSendRecvTest, n1_pending_fin_completion_keeps_receiver_running)
     const string payload = "n1-pending-fin-complete"; // [状態] - FIN の目標通番に到達させるメッセージを用意する。
     const string recovery_payload = "n1-after-fin";   // [状態] - peer 解放後の受信継続を確認するメッセージを用意する。
     // [状態] - N:1 サーバー側サービスを払い出したポート で定義する。
-    string config_path = cfg.addUnicastBidirN1Service(58, test_ports[0], 1, "0.0.0.0").build();
+    string config_path = cfg.addUnicastBidirN1Service(58, test_ports[0], 1).build();
 
     // [状態] - INFO トレース付きで RECEIVER を起動する。
     recv_h_ = startProcessAsync(recv_path, {"receiver", "-l", "INFO", config_path, "58"}, makeOpts());
@@ -1569,7 +1569,7 @@ TEST_F(porterSendRecvTest, encrypted_n1_bad_tag_does_not_consume_peer_slot)
      */
     // [状態] - 暗号化 N:1 サーバー (peer 上限 1) を払い出したポート で定義する。
     string server_config_path =
-        server_cfg.addUnicastBidirN1Service(50, test_ports[0], 1, "0.0.0.0", "mysecretphrase").build();
+        server_cfg.addUnicastBidirN1Service(50, test_ports[0], 1, "127.0.0.1", "mysecretphrase").build();
     // [状態] - 同じパスフレーズのクライアント側サービスを定義する。
     string client_config_path =
         client_cfg.addUnicastBidirService(50, test_ports[0], "127.0.0.1", "mysecretphrase").build();
@@ -1660,7 +1660,7 @@ TEST_F(porterSendRecvTest, n1_initial_plain_data_does_not_consume_peer_slot)
     PorterConfigBuilder server_cfg;
     PorterConfigBuilder client_cfg;
     // [状態] - N:1 サーバー (peer 上限 1) を払い出したポート で定義する。
-    string server_config_path = server_cfg.addUnicastBidirN1Service(52, test_ports[0], 1, "0.0.0.0").build();
+    string server_config_path = server_cfg.addUnicastBidirN1Service(52, test_ports[0], 1).build();
     // [状態] - クライアント側の unicast_bidir サービスを定義する。
     string client_config_path = client_cfg.addUnicastBidirService(52, test_ports[0]).build();
 
@@ -1751,7 +1751,7 @@ TEST_F(porterSendRecvTest, encrypted_n1_client_reaches_connected_before_send)
     PorterConfigBuilder client_cfg;
     // [状態] - 暗号化 N:1 サーバーを払い出したポート で定義する。
     string server_config_path =
-        server_cfg.addUnicastBidirN1Service(51, test_ports[0], 1, "0.0.0.0", "mysecretphrase").build();
+        server_cfg.addUnicastBidirN1Service(51, test_ports[0], 1, "127.0.0.1", "mysecretphrase").build();
     // [状態] - 同じパスフレーズのクライアント側サービスを定義する。
     string client_config_path =
         client_cfg.addUnicastBidirService(51, test_ports[0], "127.0.0.1", "mysecretphrase").build();

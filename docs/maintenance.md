@@ -26,7 +26,7 @@ N:1 の NACK 重複抑制は、1:1 と同じ時間窓でピアごとのバッフ
 ## TCP マルチパスの受信バッファー共有への対策
 
 Linux の実ソケットを使用する回帰試験で、修正前の共有受信領域に起因する不具合を再現しました。  
-試験は `test/src/integration/porterSendRecvTest/porterSendRecvTcpMultipathTest.cc` にあります。
+試験は `test/src/integration/porterSendRecvTest/porterSendRecvTcpMultipathTest.cc` と、`test/src/integration/porterSendRecvFaultTest/porterSendRecvFaultTestTcpMultipathTest.cc` にあります。
 
 `interleaved_headers_preserve_packets` は、一方の経路をヘッダー読み取り直後に停止し、他方の経路へ異なる長さと内容の DATA を送信します。  
 修正前は先行ヘッダーが上書きされ、期待する DATA が配信されませんでした。  
@@ -39,7 +39,7 @@ Linux の実ソケットを使用する回帰試験で、修正前の共有受�
 
 暗号化・圧縮・フラグメント化を組み合わせた全バイト照合、別経路が受信待ちの場合の処理継続、コールバック中のデータ寿命も回帰試験に含めます。  
 通常の暗号化・圧縮フラグメント試験は修正前も成功しており、それだけでは競合の再現を確認できません。  
-読み取りの停止位置を制御する試験は Linux の動的シンボル解決を使用します。  
+読み取りの停止位置を制御する試験は、porter のソースをテストへ直接組み込み、`mock_cplat` で割り込みます。  
 Windows/MSVC での実行は未確認です。
 
 ## 機能仕様の整備状況
