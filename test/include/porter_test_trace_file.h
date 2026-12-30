@@ -85,15 +85,15 @@ inline std::vector<porter_test_trace_packet> porter_test_read_trace_packets(cons
     while (ok && position < data.size())
     {
         const uint8_t *block = data.data() + position;
-        size_t length = 0U;
+        size_t block_size = 0U;
 
         if (data.size() - position >= 32U)
         {
-            length = static_cast<size_t>(porter_test_read_le(block + 4, 4U));
+            block_size = static_cast<size_t>(porter_test_read_le(block + 4, 4U));
         }
 
-        if (length < 32U || length > data.size() - position || porter_test_read_le(block, 4U) != 6U ||
-            porter_test_read_le(block + length - 4U, 4U) != length)
+        if (block_size < 32U || block_size > data.size() - position || porter_test_read_le(block, 4U) != 6U ||
+            porter_test_read_le(block + block_size - 4U, 4U) != block_size)
         {
             ok = false;
             break;
@@ -120,7 +120,7 @@ inline std::vector<porter_test_trace_packet> porter_test_read_trace_packets(cons
 
             const size_t body_offset =
                 POTR_TRACE_FORMAT_BLOCK_HEAD_SIZE + static_cast<size_t>(porter_test_read_le(header + 2, 2U));
-            if (body_offset > length || e.saved > length - body_offset)
+            if (body_offset > block_size || e.saved > block_size - body_offset)
             {
                 ok = false;
                 break;
@@ -129,7 +129,7 @@ inline std::vector<porter_test_trace_packet> porter_test_read_trace_packets(cons
             entries.push_back(e);
         }
 
-        position += length;
+        position += block_size;
     }
 
     EXPECT_TRUE(ok);

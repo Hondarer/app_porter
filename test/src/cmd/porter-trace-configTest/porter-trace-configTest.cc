@@ -458,12 +458,15 @@ TEST(porter_trace_configTest, reportsUnparsableFileAndDuplicateService)
     std::string err;
 
     // Act & Assert
-    // [確認_異常系] - 解析できない専用ファイルで、set、clear、disable が終了コード 2 を返すこと (3 件)。
+    // [確認_異常系] - 解析できない専用ファイルに対する set の終了コードが 2 であること。
     EXPECT_EQ(2, run_cli({"set", "--trace-file", broken, "--service", "1001", "enabled=true"}, &out, &err));
+    // [確認_異常系] - 解析できない専用ファイルに対する clear の終了コードが 2 であること。
     EXPECT_EQ(2, run_cli({"clear", "--trace-file", broken, "--all"}, &out, &err));
+    // [確認_異常系] - 解析できない専用ファイルに対する disable の終了コードが 2 であること。
     EXPECT_EQ(2, run_cli({"disable", "--trace-file", broken, "--all"}, &out, &err));
-    // [確認_異常系] - 対象のサービスの項目が重複している場合に、set と disable が終了コード 2 を返すこと (2 件)。
+    // [確認_異常系] - 対象のサービスの項目が重複している場合に、set の終了コードが 2 であること。
     EXPECT_EQ(2, run_cli({"set", "--trace-file", dup, "--service", "1001", "enabled=true"}, &out, &err));
+    // [確認_異常系] - 対象のサービスの項目が重複している場合に、disable の終了コードが 2 であること。
     EXPECT_EQ(2, run_cli({"disable", "--trace-file", dup, "--service", "1001"}, &out, &err));
 }
 
@@ -484,14 +487,19 @@ TEST(porter_trace_configTest, retriesRenameTwiceAndKeepsOriginalOnFailure)
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - cplat_rename() が 3 回呼び出され、いずれも失敗すること。
+    // [Pre-Assert手順] - cplat_rename() から CPLAT_ERR_BUSY を返す。
     EXPECT_CALL(mock_cplat, cplat_rename(_, StrEq(trace), _)).Times(3).WillRepeatedly(Return(CPLAT_ERR_BUSY));
     // [Pre-Assert確認_異常系] - cplat_sleep() が 3 秒で 2 回呼び出されること。
+    // [Pre-Assert手順] - cplat_sleep() から、実際には待たずに CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_sleep(_))
         .Times(2)
-        .WillRepeatedly([three_seconds](cplat_timespan span) {
-     EXPECT_EQ(0, memcmp(&span, &three_seconds, sizeof(span))); // [確認_異常系] - 待つ時間が 3 秒であること。
-     return CPLAT_OK;
- });
+        .WillRepeatedly(
+            [three_seconds](cplat_timespan span)
+            {
+                // [Pre-Assert確認_異常系] - 待つ時間が 3 秒であること。
+                EXPECT_EQ(0, memcmp(&span, &three_seconds, sizeof(span)));
+                return CPLAT_OK;
+            });
 
     // Act
     int rc = run_cli({"disable", "--trace-file", trace, "--all"}, &out, &err);
@@ -516,12 +524,14 @@ TEST(porter_trace_configTest, succeedsWhenRenameRecovers)
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_rename() が 2 回失敗し、3 回目に成功すること。
+    // [Pre-Assert手順] - cplat_rename() から、1 回目と 2 回目は CPLAT_ERR_BUSY を返し、3 回目は製品 (prod) の処理へ委譲する。
     EXPECT_CALL(mock_cplat, cplat_rename(_, StrEq(trace), _))
         .Times(3)
         .WillOnce(Return(CPLAT_ERR_BUSY))
         .WillOnce(Return(CPLAT_ERR_BUSY))
         .WillOnce(delegate_real_cplat_rename);
     // [Pre-Assert確認_正常系] - cplat_sleep() が 2 回呼び出されること (実際には待たない)。
+    // [Pre-Assert手順] - cplat_sleep() から CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_sleep(_)).Times(2).WillRepeatedly(Return(CPLAT_OK));
 
     // Act
@@ -548,6 +558,7 @@ TEST(porter_trace_configTest, failsWhenSecurityCannotBeCopied)
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - cplat_file_copy_security() が元のファイルを引き継ぎ元として呼ばれ、失敗すること。
+    // [Pre-Assert手順] - cplat_file_copy_security() から CPLAT_ERR_PERMISSION_DENIED を返す。
     EXPECT_CALL(mock_cplat, cplat_file_copy_security(StrEq(trace), _, _))
         .WillOnce(Return(CPLAT_ERR_PERMISSION_DENIED));
     // [Pre-Assert確認_異常系] - cplat_rename() が呼び出されないこと。

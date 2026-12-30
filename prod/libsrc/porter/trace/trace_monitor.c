@@ -332,20 +332,20 @@ static int read_content(cplat_file *file, size_t size, char **buf_out, size_t *u
     /* 開いた時点のサイズまで読む。読み取りの途中で短くなった場合は、終端で止める。 */
     while (used < size)
     {
-        size_t read_length = 0U;
+        size_t read_size = 0U;
 
-        if (cplat_file_read(file, buf + used, size - used, &read_length, detail_out) != CPLAT_OK)
+        if (cplat_file_read(file, buf + used, size - used, &read_size, detail_out) != CPLAT_OK)
         {
             cplat_free(buf);
             return POTR_ERR_IO;
         }
 
-        if (read_length == 0U)
+        if (read_size == 0U)
         {
             break;
         }
 
-        used += read_length;
+        used += read_size;
     }
 
     buf[used] = '\0';

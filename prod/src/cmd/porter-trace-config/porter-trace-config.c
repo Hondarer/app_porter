@@ -323,7 +323,7 @@ static int only_space_before(const char *text, size_t pos);
  *  @param[in]      pos   位置。
  *  @return         行頭の空白の長さ [byte]。
  */
-static size_t line_indent_length(const char *text, size_t pos);
+static size_t line_indent_len(const char *text, size_t pos);
 
 /**
  *  @brief          オブジェクトへ追加するメンバーの字下げを求めます。
@@ -883,14 +883,14 @@ static int buffer_append_str(text_buffer *buf, const char *text)
 
 static int buffer_splice(text_buffer *buf, size_t start, size_t end, const char *insert, size_t len)
 {
-    size_t new_length = buf->len - (end - start) + len;
+    size_t new_len = buf->len - (end - start) + len;
 
-    if (new_length + 1U > buf->capacity)
+    if (new_len + 1U > buf->capacity)
     {
         size_t new_capacity = (buf->capacity == 0U) ? 256U : buf->capacity;
         char *grown;
 
-        while (new_capacity < new_length + 1U)
+        while (new_capacity < new_len + 1U)
         {
             new_capacity *= 2U;
         }
@@ -915,8 +915,8 @@ static int buffer_splice(text_buffer *buf, size_t start, size_t end, const char 
         memcpy(buf->data + start, insert, len);
     }
 
-    buf->len = new_length;
-    buf->data[new_length] = '\0';
+    buf->len = new_len;
+    buf->data[new_len] = '\0';
 
     return 0;
 }
@@ -1444,7 +1444,7 @@ static int only_space_before(const char *text, size_t pos)
 
 /* Doxygen コメントは、宣言に記載 */
 
-static size_t line_indent_length(const char *text, size_t pos)
+static size_t line_indent_len(const char *text, size_t pos)
 {
     size_t start = line_start(text, pos);
     size_t p = start;
@@ -1476,7 +1476,7 @@ static int member_indent(const char *text, const jsonc_object *obj, const char *
 
     open_line = line_start(text, obj->open_pos);
 
-    if (buffer_append(out, text + open_line, line_indent_length(text, obj->open_pos)) != 0)
+    if (buffer_append(out, text + open_line, line_indent_len(text, obj->open_pos)) != 0)
     {
         return -1;
     }
@@ -1510,7 +1510,7 @@ static int append_member(text_buffer *buf, const jsonc_object *obj, const char *
         ret |= buffer_append_str(&insert, member_text);
         ret |= buffer_append_str(&insert, nl);
         ret |= buffer_append(&insert, buf->data + line_start(buf->data, obj->open_pos),
-                             line_indent_length(buf->data, obj->open_pos));
+                             line_indent_len(buf->data, obj->open_pos));
     }
 
     if (ret == 0)
@@ -1648,8 +1648,8 @@ static int detect_indent_unit(const char *text, const jsonc_object *root, text_b
 {
     if (root->count > 0U && only_space_before(text, root->members[0].member_start) != 0)
     {
-        size_t member_indent_len = line_indent_length(text, root->members[0].member_start);
-        size_t open_indent_len = line_indent_length(text, root->open_pos);
+        size_t member_indent_len = line_indent_len(text, root->members[0].member_start);
+        size_t open_indent_len = line_indent_len(text, root->open_pos);
 
         if (member_indent_len > open_indent_len)
         {

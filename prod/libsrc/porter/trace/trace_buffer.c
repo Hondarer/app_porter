@@ -168,7 +168,7 @@ int potr_internal_trace_buffer_push(potr_internal_trace_buffer *buffer, const po
                                     size_t part_count, const cplat_monotonic_time *now, int *stalled_out)
 {
     int result;
-    size_t length = 0U;
+    size_t size = 0U;
     size_t needed;
     size_t i;
 
@@ -176,10 +176,10 @@ int potr_internal_trace_buffer_push(potr_internal_trace_buffer *buffer, const po
 
     for (i = 0U; i < part_count; i++)
     {
-        length += parts[i].size;
+        size += parts[i].size;
     }
 
-    needed = length + POTR_TRACE_BUFFER_RECORD_OVERHEAD;
+    needed = size + POTR_TRACE_BUFFER_RECORD_OVERHEAD;
 
     cplat_local_lock_lock(buffer->lock, cplat_timespan_infinity());
 
@@ -190,7 +190,7 @@ int potr_internal_trace_buffer_push(potr_internal_trace_buffer *buffer, const po
     {
         result = (int)POTR_TRACE_BUFFER_PUSH_IGNORED;
     }
-    else if (buffer->mode == (int)POTR_TRACE_BUFFER_MODE_HALTED || length > (size_t)UINT32_MAX ||
+    else if (buffer->mode == (int)POTR_TRACE_BUFFER_MODE_HALTED || size > (size_t)UINT32_MAX ||
              needed > buffer->capacity - buffer->used)
     {
         buffer->dropped_count++;
@@ -199,11 +199,11 @@ int potr_internal_trace_buffer_push(potr_internal_trace_buffer *buffer, const po
     else
     {
         uint8_t info[POTR_TRACE_BUFFER_RECORD_OVERHEAD];
-        uint32_t length32 = (uint32_t)length;
+        uint32_t size32 = (uint32_t)size;
         size_t position = (buffer->head + buffer->used) % buffer->capacity;
 
-        memcpy(info, &length32, sizeof(length32));
-        memcpy(info + sizeof(length32), &buffer->generation, sizeof(buffer->generation));
+        memcpy(info, &size32, sizeof(size32));
+        memcpy(info + sizeof(size32), &buffer->generation, sizeof(buffer->generation));
         ring_write(buffer, position, info, sizeof(info));
         position = (position + sizeof(info)) % buffer->capacity;
 
@@ -269,32 +269,32 @@ int potr_internal_trace_buffer_peek(potr_internal_trace_buffer *buffer, uint8_t 
 
     while (count < buffer->record_count)
     {
-        uint32_t length = 0U;
+        uint32_t size = 0U;
         uint32_t generation = 0U;
 
-        ring_read_record_info(buffer, position, &length, &generation);
+        ring_read_record_info(buffer, position, &size, &generation);
 
         if (count == 0U)
         {
             first_generation = generation;
 
-            if ((size_t)length > out_capacity)
+            if ((size_t)size > out_capacity)
             {
-                bytes = (size_t)length;
+                bytes = (size_t)size;
                 ret = POTR_ERR_FULL;
                 break;
             }
         }
-        else if (generation != first_generation || bytes + (size_t)length > soft_limit ||
-                 bytes + (size_t)length > out_capacity)
+        else if (generation != first_generation || bytes + (size_t)size > soft_limit ||
+                 bytes + (size_t)size > out_capacity)
         {
             break;
         }
 
         position = (position + POTR_TRACE_BUFFER_RECORD_OVERHEAD) % buffer->capacity;
-        ring_read(buffer, position, out + bytes, (size_t)length);
-        position = (position + (size_t)length) % buffer->capacity;
-        bytes += (size_t)length;
+        ring_read(buffer, position, out + bytes, (size_t)size);
+        position = (position + (size_t)size) % buffer->capacity;
+        bytes += (size_t)size;
         count++;
     }
 
@@ -440,12 +440,12 @@ static int detect_stall_locked(potr_internal_trace_buffer *buffer, const cplat_m
 
 static void remove_head_locked(potr_internal_trace_buffer *buffer)
 {
-    uint32_t length = 0U;
+    uint32_t size = 0U;
     uint32_t generation = 0U;
     size_t record_size;
 
-    ring_read_record_info(buffer, buffer->head, &length, &generation);
-    record_size = (size_t)length + POTR_TRACE_BUFFER_RECORD_OVERHEAD;
+    ring_read_record_info(buffer, buffer->head, &size, &generation);
+    record_size = (size_t)size + POTR_TRACE_BUFFER_RECORD_OVERHEAD;
     buffer->head = (buffer->head + record_size) % buffer->capacity;
     buffer->used -= record_size;
     buffer->record_count--;

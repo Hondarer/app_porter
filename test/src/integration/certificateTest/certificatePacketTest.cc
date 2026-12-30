@@ -68,9 +68,8 @@ TEST(certificatePacketTest, preserves_state_before_authentication)
     for (size_t i = 0U; i < flags.size(); i++)
     {
         packet.flags = (uint16_t)(flags[i] | POTR_FLAG_ENCRYPTED);
-        results[i] = thread_recv_authenticate_packet(
-            &context, &packet, wire.data(), "test",
-            0); // [手順 回数=7] - 相互認証の前に暗号化フラグ付きの通常パケットを入力する。
+        // [手順] - 相互認証の前に暗号化フラグ付きの通常パケットを入力する。(ループ 7 回)
+        results[i] = thread_recv_authenticate_packet(&context, &packet, wire.data(), "test", 0);
     }
     packet.flags = POTR_FLAG_KEY | POTR_FLAG_ENCRYPTED;
     (void)potr_internal_certificate_receive(&context, &packet, wire.data(), &sender,

@@ -518,22 +518,37 @@ TEST(configCheckTest, returnsInvalidArgumentForNullOrBadRole)
 // CIDR 解析と包含判定および名簿の重なり許容・固定必須・上限検証の確認
 TEST(configCheckTest, validatesRosterAndIpv4Ranges)
 {
+    // Arrange
+
+    // Pre-Assert
+
+    // Act & Assert
     potr_internal_ipv4_range range = {};
+    // [確認_正常系] - "192.0.2.128/25" を指定した potr_internal_ipv4_range_parse() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_ipv4_range_parse("192.0.2.128/25", &range));
+    // [確認_正常系] - range.is_range が 1 であること。(範囲の指定として解釈したことの確認)
     EXPECT_EQ(1U, range.is_range);
-    EXPECT_EQ(25U, range.prefix_len);
+    EXPECT_EQ(25U, range.prefix_len); // [確認_正常系] - range.prefix_len が 25 であること。
 
     uint32_t inside = 0U;
     uint32_t outside = 0U;
+    // [状態] - 範囲に含まれるアドレス 192.0.2.200 を数値で用意する。
+    // [状態確認] - cplat_ipv4_parse() の戻り値が CPLAT_OK であること。
     ASSERT_EQ(CPLAT_OK, cplat_ipv4_parse("192.0.2.200", &inside));
+    // [状態] - 範囲に含まれないアドレス 192.0.2.1 を数値で用意する。
+    // [状態確認] - cplat_ipv4_parse() の戻り値が CPLAT_OK であること。
     ASSERT_EQ(CPLAT_OK, cplat_ipv4_parse("192.0.2.1", &outside));
+    // [確認_正常系] - 範囲内のアドレスに対する potr_internal_ipv4_range_contains() の戻り値が 1 であること。
     EXPECT_EQ(1, potr_internal_ipv4_range_contains(&range, inside));
+    // [確認_正常系] - 範囲外のアドレスに対する potr_internal_ipv4_range_contains() の戻り値が 0 であること。
     EXPECT_EQ(0, potr_internal_ipv4_range_contains(&range, outside));
+    // [確認_異常系] - "192.0.2.0/33" を指定した potr_internal_ipv4_range_parse() の戻り値が POTR_ERR_INVALID_CONFIG であること。(プレフィックス長の上限 32 を超える指定を拒否することの確認)
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_ipv4_range_parse("192.0.2.0/33", &range));
+    // [確認_異常系] - "192.0.2.0/08" を指定した potr_internal_ipv4_range_parse() の戻り値が POTR_ERR_INVALID_CONFIG であること。(先頭に 0 が付くプレフィックス長を拒否することの確認)
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_ipv4_range_parse("192.0.2.0/08", &range));
+    // [確認_異常系] - 空文字列を指定した potr_internal_ipv4_range_parse() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_ipv4_range_parse("", &range));
 
-    // 重なりのある名簿でもエラーにしない
     potr_member_def members[3] = {};
     members[0].member_id = 1U;
     members[0].addr[0] = "192.0.2.1";
@@ -544,31 +559,35 @@ TEST(configCheckTest, validatesRosterAndIpv4Ranges)
     potr_service_def s = {};
     s.members = members;
     s.member_count = 3U;
+    // [確認_正常系] - アドレスが重なる名簿に対する potr_internal_roster_validate() の戻り値が POTR_OK であること。(アドレスの重なりを誤りとしないことの確認)
     EXPECT_EQ(POTR_OK, potr_internal_roster_validate(&s, 1U, 1, 1U));
-    // 固定メンバーの相手数 (2) が max_peers (1) を超える場合はエラー
+    // [確認_異常系] - 自局を除く固定のメンバーが 2 局で、max_peers に 1 を指定した potr_internal_roster_validate() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_roster_validate(&s, 3U, 1, 1U));
 
-    // 範囲メンバーのみで固定メンバー必須ならエラー
     potr_member_def range_only[1] = {};
     range_only[0].member_id = 10U;
     range_only[0].addr[0] = "192.0.2.0/24";
     s.members = range_only;
     s.member_count = 1U;
+    // [確認_異常系] - 範囲のメンバーだけの名簿に、固定のメンバーを必須と指定した potr_internal_roster_validate() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_roster_validate(&s, 0U, 1, 10U));
+    // [確認_正常系] - 範囲のメンバーだけの名簿に、固定のメンバーを必須としない指定をした potr_internal_roster_validate() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_internal_roster_validate(&s, 0U, 0, 10U));
 
-    // メンバー ID 0 や重複はエラー
     members[1].member_id = 1U;
     s.members = members;
     s.member_count = 2U;
+    // [確認_異常系] - メンバー ID が重複する名簿に対する potr_internal_roster_validate() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_roster_validate(&s, 0U, 0, 10U));
     members[1].member_id = 0U;
+    // [確認_異常系] - メンバー ID が 0 の要素を含む名簿に対する potr_internal_roster_validate() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_roster_validate(&s, 0U, 0, 10U));
 }
 
 // 自局アドレスの列挙結果が 0 件・1 件・2 件以上・失敗の場合の自動判定結果の確認
 TEST(configCheckTest, resolvesLocalMemberIdUsingCplatEnumeration)
 {
+    // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     potr_member_def members[2] = {};
     members[0].member_id = 1U;
@@ -584,14 +603,24 @@ TEST(configCheckTest, resolvesLocalMemberIdUsingCplatEnumeration)
     uint32_t addr1_p2 = 0U;
     uint32_t addr2 = 0U;
     uint32_t addr_other = 0U;
+    // [状態] - メンバー 1 の経路 1 のアドレス 192.0.2.1 を数値で用意する。
+    // [状態確認] - cplat_ipv4_parse() の戻り値が CPLAT_OK であること。
     ASSERT_EQ(CPLAT_OK, cplat_ipv4_parse("192.0.2.1", &addr1));
+    // [状態] - メンバー 1 の経路 2 のアドレス 198.51.100.1 を数値で用意する。
+    // [状態確認] - cplat_ipv4_parse() の戻り値が CPLAT_OK であること。
     ASSERT_EQ(CPLAT_OK, cplat_ipv4_parse("198.51.100.1", &addr1_p2));
+    // [状態] - メンバー 2 の範囲に含まれるアドレス 192.0.2.200 を数値で用意する。
+    // [状態確認] - cplat_ipv4_parse() の戻り値が CPLAT_OK であること。
     ASSERT_EQ(CPLAT_OK, cplat_ipv4_parse("192.0.2.200", &addr2));
+    // [状態] - 名簿のどのメンバーにも一致しないアドレス 203.0.113.10 を数値で用意する。
+    // [状態確認] - cplat_ipv4_parse() の戻り値が CPLAT_OK であること。
     ASSERT_EQ(CPLAT_OK, cplat_ipv4_parse("203.0.113.10", &addr_other));
 
     uint32_t resolved = 0U;
 
-    // 同じメンバーに 2 経路で一致しても 1 件として成功
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - cplat_net_local_ipv4_addresses() が 2 回呼び出されること。
+    // [Pre-Assert手順] - cplat_net_local_ipv4_addresses() から、1 回目は件数 2 を、2 回目はメンバー 1 の 2 経路のアドレスを設定して CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_net_local_ipv4_addresses(_, _, _))
         .WillOnce(
             [](uint32_t *, size_t, size_t *count_out)
@@ -607,10 +636,15 @@ TEST(configCheckTest, resolvesLocalMemberIdUsingCplatEnumeration)
                 *count_out = 2U;
                 return CPLAT_OK;
             });
-    EXPECT_EQ(POTR_OK, potr_internal_member_id_resolve(&s, &resolved));
-    EXPECT_EQ(1U, resolved);
 
-    // 0 件なら POTR_ERR_NOT_FOUND
+    // Act & Assert
+    // [確認_正常系] - potr_internal_member_id_resolve() の戻り値が POTR_OK であること。(同じメンバーの 2 経路への一致を 1 件と数えることの確認)
+    EXPECT_EQ(POTR_OK, potr_internal_member_id_resolve(&s, &resolved));
+    EXPECT_EQ(1U, resolved); // [確認_正常系] - resolved が 1 であること。
+
+    // Pre-Assert_2
+    // [Pre-Assert確認_異常系] - cplat_net_local_ipv4_addresses() が 2 回呼び出されること。
+    // [Pre-Assert手順] - cplat_net_local_ipv4_addresses() から、1 回目は件数 1 を、2 回目は名簿にないアドレスを設定して CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_net_local_ipv4_addresses(_, _, _))
         .WillOnce(
             [](uint32_t *, size_t, size_t *count_out)
@@ -625,9 +659,14 @@ TEST(configCheckTest, resolvesLocalMemberIdUsingCplatEnumeration)
                 *count_out = 1U;
                 return CPLAT_OK;
             });
+
+    // Act & Assert
+    // [確認_異常系] - どのメンバーにも一致しない場合の potr_internal_member_id_resolve() の戻り値が POTR_ERR_NOT_FOUND であること。
     EXPECT_EQ(POTR_ERR_NOT_FOUND, potr_internal_member_id_resolve(&s, &resolved));
 
-    // 2 メンバーに一致なら POTR_ERR_INVALID_CONFIG
+    // Pre-Assert_3
+    // [Pre-Assert確認_異常系] - cplat_net_local_ipv4_addresses() が 2 回呼び出されること。
+    // [Pre-Assert手順] - cplat_net_local_ipv4_addresses() から、1 回目は件数 2 を、2 回目はメンバー 1 とメンバー 2 のアドレスを設定して CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_net_local_ipv4_addresses(_, _, _))
         .WillOnce(
             [](uint32_t *, size_t, size_t *count_out)
@@ -643,27 +682,45 @@ TEST(configCheckTest, resolvesLocalMemberIdUsingCplatEnumeration)
                 *count_out = 2U;
                 return CPLAT_OK;
             });
+
+    // Act & Assert
+    // [確認_異常系] - 2 メンバーに一致した場合の potr_internal_member_id_resolve() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_member_id_resolve(&s, &resolved));
 
-    // 列挙失敗なら POTR_ERR_IO
+    // Pre-Assert_4
+    // [Pre-Assert確認_異常系] - cplat_net_local_ipv4_addresses() が 1 回呼び出されること。
+    // [Pre-Assert手順] - cplat_net_local_ipv4_addresses() から CPLAT_ERR_UNKNOWN を返す。
     EXPECT_CALL(mock_cplat, cplat_net_local_ipv4_addresses(_, _, _)).WillOnce(Return(CPLAT_ERR_UNKNOWN));
+
+    // Act & Assert
+    // [確認_異常系] - アドレスを列挙できない場合の potr_internal_member_id_resolve() の戻り値が POTR_ERR_IO であること。
     EXPECT_EQ(POTR_ERR_IO, potr_internal_member_id_resolve(&s, &resolved));
 }
 
 // 非 GROUP 種別での role / member_id / callback / bind_addrs 検証の確認
 TEST(configCheckTest, validatesRoleMemberCallbackAndBindAddrsForNonGroup)
 {
+    // Arrange
     potr_service_def s = {};
     s.type = POTR_TYPE_UNICAST;
     const char *bind_addrs[1] = {"127.0.0.1"};
 
+    // Pre-Assert
+
+    // Act & Assert
+    // [確認_正常系] - POTR_ROLE_SENDER とメンバー ID 0 を指定した potr_internal_validate_role_member_callback() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_internal_validate_role_member_callback(POTR_TYPE_UNICAST, POTR_ROLE_SENDER, 0U, nullptr));
+    // [確認_異常系] - POTR_ROLE_SENDER とメンバー ID 1 を指定した potr_internal_validate_role_member_callback() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。(GROUP 以外の種別でメンバー ID を拒否することの確認)
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
               potr_internal_validate_role_member_callback(POTR_TYPE_UNICAST, POTR_ROLE_SENDER, 1U, nullptr));
+    // [確認_異常系] - POTR_ROLE_MEMBER を指定した potr_internal_validate_role_member_callback() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。(GROUP 以外の種別でメンバーの役割を拒否することの確認)
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
               potr_internal_validate_role_member_callback(POTR_TYPE_UNICAST, POTR_ROLE_MEMBER, 1U, nullptr));
+    // [確認_正常系] - bind_addrs に nullptr、要素数に 0 を指定した potr_internal_bind_addrs_validate() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_internal_bind_addrs_validate(&s, 0U, nullptr, 0U));
+    // [確認_異常系] - bind_addrs に nullptr、要素数に 1 を指定した potr_internal_bind_addrs_validate() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, potr_internal_bind_addrs_validate(&s, 0U, nullptr, 1U));
+    // [確認_異常系] - bind_addrs に 1 個のアドレスを指定した potr_internal_bind_addrs_validate() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。(GROUP 以外の種別で bind アドレスを拒否することの確認)
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, potr_internal_bind_addrs_validate(&s, 0U, bind_addrs, 1U));
 }
 
@@ -1026,41 +1083,61 @@ INSTANTIATE_TEST_SUITE_P(
 // 認証失敗の停止基準を算出する局数上限 (2^16 = 65,536) と基準下限 (2^36) の境界確認 (AC-29)
 TEST(configCheckTest, validatesAuthFailureStationCountAndThresholdLimit)
 {
+    // Arrange
     uint64_t stations = 0U;
     uint64_t threshold = 0U;
 
+    // Pre-Assert
+
+    // Act & Assert
     // 1、2、2 のべきでない値 (3)、設定例 1001 (130 -> 256 -> 2^44)、上限 (65536 -> 2^36)、超過 (65537)
+    // [確認_正常系] - 局数に 1 を指定した potr_internal_auth_failure_threshold() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_internal_auth_failure_threshold(1U, &threshold));
-    EXPECT_EQ(UINT64_C(1) << 52, threshold);
+    EXPECT_EQ(UINT64_C(1) << 52, threshold); // [確認_正常系] - threshold が 2^52 であること。
+    // [確認_正常系] - 局数に 2 を指定した potr_internal_auth_failure_threshold() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_internal_auth_failure_threshold(2U, &threshold));
-    EXPECT_EQ(UINT64_C(1) << 51, threshold);
+    EXPECT_EQ(UINT64_C(1) << 51, threshold); // [確認_正常系] - threshold が 2^51 であること。
+    // [確認_正常系] - 局数に 3 を指定した potr_internal_auth_failure_threshold() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_internal_auth_failure_threshold(3U, &threshold));
+    // [確認_正常系] - threshold が 2^50 であること。(2 のべきでない局数を 4 に切り上げることの確認)
     EXPECT_EQ(UINT64_C(1) << 50, threshold);
+    // [確認_正常系] - 局数に 130 を指定した potr_internal_auth_failure_threshold() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_internal_auth_failure_threshold(130U, &threshold));
+    // [確認_正常系] - threshold が 2^44 であること。(局数を 256 に切り上げることの確認)
     EXPECT_EQ(UINT64_C(1) << 44, threshold);
+    // [確認_正常系] - 局数に 65536 を指定した potr_internal_auth_failure_threshold() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_internal_auth_failure_threshold(65536U, &threshold));
+    // [確認_正常系] - threshold が 2^36 であること。(局数の上限で基準の下限になることの確認)
     EXPECT_EQ(UINT64_C(1) << 36, threshold);
+    // [確認_異常系] - 局数に 65537 を指定した potr_internal_auth_failure_threshold() の戻り値が POTR_ERR_INVALID_CONFIG であること。(局数の上限 65536 を超える指定を拒否することの確認)
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_auth_failure_threshold(65537U, &threshold));
 
     // 種別ごとの局数計算: unicast=2, multicast=1 (補正なし), unicast_bidir_n1=max_peers+1
     potr_service_def s = {};
     s.type = POTR_TYPE_UNICAST;
+    // [確認_正常系] - unicast に対する potr_internal_auth_failure_service_stations() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_internal_auth_failure_service_stations(&s, 0U, &stations));
-    EXPECT_EQ(2U, stations);
+    EXPECT_EQ(2U, stations); // [確認_正常系] - stations が 2 であること。
 
     s.type = POTR_TYPE_MULTICAST;
+    // [確認_正常系] - multicast に対する potr_internal_auth_failure_service_stations() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_internal_auth_failure_service_stations(&s, 0U, &stations));
-    EXPECT_EQ(1U, stations);
+    EXPECT_EQ(1U, stations); // [確認_正常系] - stations が 1 であること。(受信者の数で補正しないことの確認)
 
     s.type = POTR_TYPE_UNICAST_BIDIR_N1;
+    // [確認_正常系] - max_peers が 1024 の unicast_bidir_n1 に対する potr_internal_auth_failure_service_stations() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_internal_auth_failure_service_stations(&s, 1024U, &stations));
-    EXPECT_EQ(1025U, stations);
+    EXPECT_EQ(1025U, stations); // [確認_正常系] - stations が 1025 であること。(max_peers に 1 を加えることの確認)
+    // [確認_正常系] - max_peers が 65535 の unicast_bidir_n1 に対する potr_internal_auth_failure_service_stations() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_internal_auth_failure_service_stations(&s, 65535U, &stations));
-    EXPECT_EQ(65536U, stations);
+    EXPECT_EQ(65536U, stations); // [確認_正常系] - stations が 65536 であること。
+    // [確認_正常系] - max_peers が 65535 の場合の局数を指定した potr_internal_auth_failure_threshold() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_internal_auth_failure_threshold(stations, &threshold));
-    EXPECT_EQ(UINT64_C(1) << 36, threshold);
+    EXPECT_EQ(UINT64_C(1) << 36, threshold); // [確認_正常系] - threshold が 2^36 であること。
+    // [確認_正常系] - max_peers が 65536 の unicast_bidir_n1 に対する potr_internal_auth_failure_service_stations() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_internal_auth_failure_service_stations(&s, 65536U, &stations));
-    EXPECT_EQ(65537U, stations);
+    EXPECT_EQ(65537U, stations); // [確認_正常系] - stations が 65537 であること。
+    // [確認_異常系] - max_peers が 65536 の場合の局数を指定した potr_internal_auth_failure_threshold() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_auth_failure_threshold(stations, &threshold));
 
     // 設定検証で暗号化有効な unicast_bidir_n1 の max_peers=65536 を設定エラーにする
@@ -1076,19 +1153,23 @@ TEST(configCheckTest, validatesAuthFailureStationCountAndThresholdLimit)
     std::vector<check_issue> issues;
     potr_internal_config_reporter reporter = {};
     potr_internal_config_reporter_init(&reporter, "(test)", collect_issue, &issues, 0);
+    // [確認_正常系] - 暗号化が有効で max_peers が 65535 の設定に対する potr_internal_config_check_all() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_internal_config_check_all(&global, &n1, POTR_ROLE_RECEIVER, 0U, &reporter));
-    EXPECT_TRUE(issues.empty());
+    EXPECT_TRUE(issues.empty()); // [確認_正常系] - issues が空であること。(誤りを報告しないことの確認)
 
     issues.clear();
     n1.max_peers = 65536U;
+    // [確認_異常系] - 暗号化が有効で max_peers が 65536 の設定に対する potr_internal_config_check_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_config_check_all(&global, &n1, POTR_ROLE_RECEIVER, 0U, &reporter));
+    // [確認_異常系] - issues に、"/max_peers" に対する POTR_CONFIG_ISSUE_OUT_OF_RANGE が含まれること。
     EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/max_peers"));
 
     // 平文 (encrypt_enabled=0) では認証失敗の計数がないためエラーにしない
     issues.clear();
     n1.encrypt_enabled = 0;
+    // [確認_正常系] - 平文で max_peers が 65536 の設定に対する potr_internal_config_check_all() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_internal_config_check_all(&global, &n1, POTR_ROLE_RECEIVER, 0U, &reporter));
-    EXPECT_TRUE(issues.empty());
+    EXPECT_TRUE(issues.empty()); // [確認_正常系] - issues が空であること。(平文では局数の上限を適用しないことの確認)
 }
 
 namespace

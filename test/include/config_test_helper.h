@@ -38,25 +38,25 @@ class ConfigLineStream
     /* 続きを最大 size バイト読む。setChunkLimit() で上限を設けた場合は、それより短く読む。終端では 0 を返す。 */
     size_t readBytes(void *buf, size_t size)
     {
-        size_t length = data_.size() - offset_;
+        size_t read_size = data_.size() - offset_;
 
-        if (length > size)
+        if (read_size > size)
         {
-            length = size;
+            read_size = size;
         }
 
-        if (chunk_limit_ > 0U && length > chunk_limit_)
+        if (chunk_limit_ > 0U && read_size > chunk_limit_)
         {
-            length = chunk_limit_;
+            read_size = chunk_limit_;
         }
 
-        if (length > 0U)
+        if (read_size > 0U)
         {
-            memcpy(buf, data_.data() + offset_, length);
-            offset_ += length;
+            memcpy(buf, data_.data() + offset_, read_size);
+            offset_ += read_size;
         }
 
-        return length;
+        return read_size;
     }
 
   private:

@@ -7,6 +7,7 @@
  *  フロー制御パケットの組み立ては Mock_porter で置き換え、状態、送出上限、理由を記録します。
  *******************************************************************************
  */
+#include <cplat/base/macro.h>
 #include <cplat/base/platform.h>
 #if defined(PLATFORM_WINDOWS)
     #define _HAS_STD_BYTE 0
@@ -560,8 +561,8 @@ TEST_F(potrFlowControlTraceTest, trace_resource_is_needed_only_without_existing_
         {POTR_TYPE_MULTICAST, POTR_ROLE_SENDER, 0},       {POTR_TYPE_MULTICAST_RAW, POTR_ROLE_RECEIVER, 0},
         {POTR_TYPE_UNICAST, POTR_ROLE_RECEIVER, 0},       {POTR_TYPE_TCP, POTR_ROLE_RECEIVER, 0},
         {POTR_TYPE_UNICAST_BIDIR_N1, POTR_ROLE_SENDER, 0}};
-    const size_t case_count = sizeof(cases) / sizeof(cases[0]);
-    int actual[sizeof(cases) / sizeof(cases[0])] = {};
+    const size_t case_count = CPLAT_COUNTOF(cases);
+    int actual[CPLAT_COUNTOF(cases)] = {};
     int with_capacity;
     // [状態] - 7 通りの種別と役割と、容量を設定した multicast の受信者を用意する。
     // Pre-Assert

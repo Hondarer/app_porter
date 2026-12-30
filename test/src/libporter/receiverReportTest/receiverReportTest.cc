@@ -527,7 +527,7 @@ TEST(receiverReportTest, malformed_report_does_not_register)
     // Pre-Assert
     // Act
     packet.payload_size--;
-    int actual_ret_length = potr_internal_receiver_accept(&ctx, &packet, wire);
+    int actual_ret_short_payload = potr_internal_receiver_accept(&ctx, &packet, wire);
     packet.payload_size = POTR_MAX_PATH;
     states[0] = 255;
     int actual_ret_state = potr_internal_receiver_accept(&ctx, &packet, wire);
@@ -537,7 +537,7 @@ TEST(receiverReportTest, malformed_report_does_not_register)
     int actual_ret_ack_without_limit = potr_internal_receiver_accept(&ctx, &packet, wire);
     // [手順] - ペイロード長、経路状態、送出上限がない (seq_num が 0) のに ack_num が 0 でない報告を順に検査する。
     // Assert
-    EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret_length); // [確認_異常系] - 長さ不正を破棄すること。
+    EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret_short_payload); // [確認_異常系] - 長さ不正を破棄すること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret_state);  // [確認_異常系] - 未定義の経路状態を破棄すること。
     // [確認_異常系] - seq_num が 0 (送出上限なし) で ack_num が 0 でない報告を破棄すること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret_ack_without_limit);
@@ -687,9 +687,9 @@ TEST(receiverReportTest, malformed_flow_control_is_rejected)
     // Pre-Assert
     // Act
     packet.payload_size = 1;
-    int actual_ret_length = potr_internal_receiver_accept(&ctx, &packet, wire);
+    int actual_ret_short_payload = potr_internal_receiver_accept(&ctx, &packet, wire);
     packet.payload_size = 7;
-    int actual_ret_length_long = potr_internal_receiver_accept(&ctx, &packet, wire);
+    int actual_ret_long_payload = potr_internal_receiver_accept(&ctx, &packet, wire);
     packet.payload_size = POTR_FLOW_CONTROL_PAYLOAD_SIZE;
     state = 0;
     int actual_ret_state_zero = potr_internal_receiver_accept(&ctx, &packet, wire);
@@ -707,9 +707,9 @@ TEST(receiverReportTest, malformed_flow_control_is_rejected)
     // [手順] - ペイロード長 (短い、長い)、状態 0、未定義の状態、通番、確認応答番号、ペイロードの不正を順に検査する。
     // Assert
     // [確認_異常系] - ペイロード長が 1 (6 未満) のパケットを破棄すること。
-    EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret_length);
+    EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret_short_payload);
     // [確認_異常系] - ペイロード長が 7 (6 超) のパケットを破棄すること。
-    EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret_length_long);
+    EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret_long_payload);
     EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret_state_zero); // [確認_異常系] - 状態 0 を破棄すること。
     // [確認_異常系] - 送信者が受けた状態 3 (監視対象の一覧) を破棄すること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret_state_undefined);
@@ -3849,10 +3849,10 @@ TEST(receiverReportTest, invalid_reasons_are_rejected_without_changing_state)
         {9U, kResumeState, kReasonTrace, {}},               // 理由が残っている解除
         {9U, kResumeState, kReasonNoSendLimit, {}},         // 送出上限を運ばない印と、0 でない送出上限がある解除
     };
-    const size_t case_count = sizeof(cases) / sizeof(cases[0]);
+    const size_t case_count = CPLAT_COUNTOF(cases);
     potr_context ctx = {};
     uint64_t now_ms = 1000U;
-    int actual_rets[sizeof(cases) / sizeof(cases[0])] = {};
+    int actual_rets[CPLAT_COUNTOF(cases)] = {};
     ctx.service.type = POTR_TYPE_UNICAST;
     ctx.role = POTR_ROLE_SENDER;
     ctx.flow_control_config.request_lifetime = SpanMs(500U);

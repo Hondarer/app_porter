@@ -394,7 +394,7 @@ class porterTraceSuppressFixture : public Test
     static bool is_trace_request(const uint8_t *payload, size_t payload_size)
     {
         return payload_size == POTR_FLOW_CONTROL_PAYLOAD_SIZE && payload[0] == POTR_FLOW_CONTROL_STATE_SUPPRESS &&
-               (payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE - 1U] & POTR_FLOW_CONTROL_REASON_TRACE) != 0U;
+               (payload[POTR_FLOW_CTRL_OFF_REASONS] & POTR_FLOW_CONTROL_REASON_TRACE) != 0U;
     }
 
     /* 送る内容の先頭がフロー制御パケットであれば、呼び出したスレッドと、通信記録を理由に含む抑制の要求の数を記録する。 */

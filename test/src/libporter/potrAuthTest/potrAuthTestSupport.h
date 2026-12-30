@@ -98,16 +98,16 @@ struct auth_pair
         std::array<uint8_t, 65536> output = {};
         for (size_t message = 0; message < 1000; ++message)
         {
-            size_t length = 0;
-            report.result = potr_internal_auth_session_take_output(from, output.data(), output.size(), &length);
-            if (report.result != POTR_OK || length == 0)
+            size_t output_size = 0;
+            report.result = potr_internal_auth_session_take_output(from, output.data(), output.size(), &output_size);
+            if (report.result != POTR_OK || output_size == 0)
             {
                 return;
             }
             // windows.h の関数形式マクロ max に展開されないよう、関数名を括弧で囲む。
-            report.largest_output = (std::max)(report.largest_output, length);
+            report.largest_output = (std::max)(report.largest_output, output_size);
             ++report.delivered;
-            report.result = potr_internal_auth_session_receive(to, output.data(), length, &state);
+            report.result = potr_internal_auth_session_receive(to, output.data(), output_size, &state);
             if (report.result != POTR_OK || state == POTR_INTERNAL_AUTH_STATE_FAILED)
             {
                 return;

@@ -976,7 +976,7 @@ static bool parse_config_duration(const char *text, cplat_timespan *value_out)
     size_t number_len;
     size_t decimal_index;
     size_t integer_len;
-    size_t fraction_length = 0U;
+    size_t fraction_len = 0U;
     size_t fraction_precision = 0U;
     size_t i;
     uint64_t units_per_second;
@@ -1071,8 +1071,8 @@ static bool parse_config_duration(const char *text, cplat_timespan *value_out)
 
     if (decimal_index != number_len)
     {
-        fraction_length = number_len - decimal_index - 1U;
-        if (fraction_length == 0U)
+        fraction_len = number_len - decimal_index - 1U;
+        if (fraction_len == 0U)
         {
             return false;
         }
@@ -1083,7 +1083,7 @@ static bool parse_config_duration(const char *text, cplat_timespan *value_out)
         fraction_precision++;
     }
 
-    for (i = 0U; i < fraction_length; i++)
+    for (i = 0U; i < fraction_len; i++)
     {
         unsigned int digit;
 
@@ -1102,9 +1102,9 @@ static bool parse_config_duration(const char *text, cplat_timespan *value_out)
         }
     }
 
-    if (fraction_precision > fraction_length)
+    if (fraction_precision > fraction_len)
     {
-        for (i = fraction_length; i < fraction_precision; i++)
+        for (i = fraction_len; i < fraction_precision; i++)
         {
             fraction_nanoseconds *= UINT64_C(10);
         }

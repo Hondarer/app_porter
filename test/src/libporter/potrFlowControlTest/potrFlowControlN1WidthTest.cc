@@ -792,7 +792,7 @@ TEST_F(potrFlowControlN1WidthTest, failed_turn_grant_retries_on_data)
     sendto_result = CPLAT_OK;
     clear_records();
     now_at = flow_test_monotonic_add_ms(now_at, 10);
-    received(2U, 20U, 1); // [手順] - 活動期限が来る前に data を受理し、送出は成功させる。
+    received(2U, 20U, 1); // [手順] - 活動期限が来る前に DATA を受理し、送出は成功させる。
     uint32_t recovered_limit = 0U;
     int recovered_held = piggyback(2U, &recovered_limit);
     // Assert

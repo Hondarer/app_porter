@@ -57,7 +57,7 @@ TEST(porterTestOutputTracerTest, retries_start_after_tracer_get_returns_null)
 
     // Act_2
     test_ensure_tracer_started();
-    // [手順_2] - 後続の呼び出しで取得と開始を再試行する。
+    // [手順] - 後続の呼び出しで取得と開始を再試行する。
 
     // Assert_2
     EXPECT_EQ(1, test_get_tracer_started()); // [確認_正常系] - 2 回目に取得と開始が成功すると開始済みにすること。

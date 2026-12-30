@@ -211,10 +211,10 @@ TEST_F(PotrServiceCloseTraceTest, WithoutRecorder_RecordsNothing)
     ctx.sock[0] = static_cast<cplat_socket>(9);
     ctx.send_thread = reinterpret_cast<cplat_thread *>(&thread_token); // [状態] - 送信スレッドが起動済みの状態にする。
     // [状態] - recorder を持たない (専用ファイルのパスを指定せずに開いた) 状態のままにする。
-    // [状態] - potr_internal_trace_point_record_send() が呼ばれないことを期待する。
-    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_send(_, _, _, _, _, _, _, _)).Times(0);
 
     // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_trace_point_record_send() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_send(_, _, _, _, _, _, _, _)).Times(0);
 
     // Act
     int actual_ret = potr_service_close(owned_handle.get()); // [手順] - potr_service_close() を呼び出す。

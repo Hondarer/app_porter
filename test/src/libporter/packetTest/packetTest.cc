@@ -1,3 +1,4 @@
+#include <cplat/base/macro.h>
 #include <cplat/base/platform.h>
 
 #if defined(PLATFORM_WINDOWS)
@@ -610,8 +611,8 @@ TEST_F(packetTest, flow_control_is_well_formed_covers_every_state)
         {undefined, sizeof(undefined), 0, 0},  // 定義していない状態
         {nullptr, 0U, 0, 0},                   // ペイロードがない
     };
-    const size_t case_count = sizeof(cases) / sizeof(cases[0]);
-    int actual[sizeof(cases) / sizeof(cases[0])] = {};
+    const size_t case_count = CPLAT_COUNTOF(cases);
+    int actual[CPLAT_COUNTOF(cases)] = {};
     // [状態] - 正しい形式の 5 種類と、不正な形式の 5 種類のパケットを用意する。
     // Pre-Assert
     // Act

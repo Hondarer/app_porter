@@ -78,7 +78,7 @@ class PotrServiceOpenFromConfigTest : public Test
     }
 
     /* 終端を含めない長さが len で、末尾が suffix のパスを作る。 */
-    static std::string path_of_length(size_t len, const std::string &suffix)
+    static std::string path_of_len(size_t len, const std::string &suffix)
     {
         return std::string(len - suffix.size(), 'a') + suffix;
     }
@@ -147,7 +147,7 @@ TEST_F(PotrServiceOpenFromConfigTest, TooLongDerivedPath_OpensWithoutTrace)
     // Arrange
     // [状態] - 導いたパスの長さが、終端を含めて PLATFORM_LONG_PATH_UTF8_SIZE を 1 文字超えるサービス設定のパスを用意する
     //          (.json の 5 文字が .trace.jsonc の 12 文字に置き換わり、7 文字伸びる)。
-    std::string config_path = path_of_length(static_cast<size_t>(PLATFORM_LONG_PATH_UTF8_SIZE) - 7U, ".json");
+    std::string config_path = path_of_len(static_cast<size_t>(PLATFORM_LONG_PATH_UTF8_SIZE) - 7U, ".json");
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - サービス設定のパス自体は、終端を含めて PLATFORM_LONG_PATH_UTF8_SIZE に収まること。
@@ -170,23 +170,23 @@ TEST_F(PotrServiceOpenFromConfigTest, LongestDerivedPath_IsUsed)
 {
     // Arrange
     // [状態] - 導いたパスの、終端を含めない長さの期待値を 2 通り用意する。
-    const size_t expected_sizes[] = {static_cast<size_t>(PLATFORM_LONG_PATH_UTF8_SIZE) - 2U,
-                                     static_cast<size_t>(PLATFORM_LONG_PATH_UTF8_SIZE) - 1U};
+    const size_t expected_lens[] = {static_cast<size_t>(PLATFORM_LONG_PATH_UTF8_SIZE) - 2U,
+                                    static_cast<size_t>(PLATFORM_LONG_PATH_UTF8_SIZE) - 1U};
 
     // Pre-Assert
 
-    for (size_t expected_size : expected_sizes)
+    for (size_t expected_len : expected_lens)
     {
-        SCOPED_TRACE(expected_size);
+        SCOPED_TRACE(expected_len);
 
         // Act
         // [手順] - 導くと 7 文字伸びるサービス設定のパスを指定して potr_service_open_from_config() を呼び出す。(ループ 2 回)
-        int actual_ret = open(path_of_length(expected_size - 7U, ".json"));
+        int actual_ret = open(path_of_len(expected_len - 7U, ".json"));
 
         // Assert
         EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 戻り値が POTR_OK であること。(確認 2 回)
         EXPECT_EQ(1, has_trace_path); // [確認_正常系] - サービスを開く処理へ、専用ファイルのパスが渡ること。(確認 2 回)
-        EXPECT_EQ(expected_size,
+        EXPECT_EQ(expected_len,
                   trace_path.size()); // [確認_正常系] - 専用ファイルのパスの長さが期待値であること。(確認 2 回)
     }
 

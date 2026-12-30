@@ -544,7 +544,7 @@ TEST_F(porterSendRecvHandleConcurrencyTest, concurrent_close_and_send_preserve_h
                         unexpected.fetch_add(1);
                     }
                 }
-            }); // [手順 回数=4] - 同じハンドルで送信を繰り返すスレッドを作成する。
+            }); // [手順] - 同じハンドルで送信を繰り返すスレッドを作成する。(ループ 4 回)
     }
     while (ready.load() != 4)
     {

@@ -158,6 +158,8 @@ TEST(threadRecvReportTest, encrypted_report_at_each_deadline_on_all_paths)
     cplat_atomic_store_u8(&ctx.path_ping_state[1], POTR_PING_STATE_ABNORMAL, CPLAT_MEMORY_ORDER_RELAXED);
     potr_internal_tx_session_init(&ctx.tx_session);
     // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_udp_sendto() が 4 回呼び出されること。(2 周期にそれぞれ 2 経路から送ることの確認)
+    // [Pre-Assert手順] - potr_internal_udp_sendto() から、封緘したワイヤーと送出経路を保存して POTR_OK を返す。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _))
         .Times(4)
         .WillRepeatedly(
@@ -167,12 +169,10 @@ TEST(threadRecvReportTest, encrypted_report_at_each_deadline_on_all_paths)
                 const auto *bytes = static_cast<const uint8_t *>(wire);
                 emitted.emplace_back(bytes, bytes + size);
                 paths.push_back(c->sock[path_idx]);
-                EXPECT_EQ(cplat_hton16(4000), destination->port);
                 // [Pre-Assert確認_正常系 回数=4] - NACK と同じ送信元ポートを宛先とすること。
+                EXPECT_EQ(cplat_hton16(4000), destination->port);
                 return POTR_OK;
             });
-    // [Pre-Assert確認_正常系] - 2 周期にそれぞれ 2 経路から計 4 回送ること。
-    // [Pre-Assert手順] - 封緘したワイヤーと送出経路を保存する。
     // Act
     int actual_ret_start = thread_recv_report_tick(&ctx, MonoMs(1000));
     int actual_ret_early = thread_recv_report_tick(&ctx, MonoMs(1099));
@@ -198,7 +198,7 @@ TEST(threadRecvReportTest, encrypted_report_at_each_deadline_on_all_paths)
         EXPECT_EQ(POTR_FLAG_REPORT | POTR_FLAG_ENCRYPTED, packet.flags);
         const potr_internal_u128 full_counter = {packet.tx_counter_high, packet.tx_counter};
         const potr_internal_u128 gen = potr_internal_u128_key_generation(full_counter);
-        // [状態確認 回数=4] - PSK セッション世代鍵を導出できること。
+        // [状態確認] - PSK セッション世代鍵を導出できること。(確認 4 回)
         ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(ctx.service.encrypt_key, packet.service_id,
                                                                 packet.member_id, packet.session_tv_sec,
                                                                 packet.session_tv_nsec, packet.session_id,

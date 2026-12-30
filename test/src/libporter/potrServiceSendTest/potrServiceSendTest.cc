@@ -1810,6 +1810,7 @@ INSTANTIATE_TEST_SUITE_P(Causes, potrServiceSendQueueFullTest,
 // 片方向種別で POTR_PEER_NA と POTR_PEER_ALL 以外の peer_id を拒否し、results->total を 0 にすることの確認
 TEST_F(potrServiceSendTest, oneway_rejects_specific_peer_id_and_sets_total_zero)
 {
+    // Arrange
     NiceMock<Mock_cplat> mock_log;
     NiceMock<Mock_porter> mock_peer_table;
     const char payload[] = "abc";
@@ -1818,22 +1819,31 @@ TEST_F(potrServiceSendTest, oneway_rejects_specific_peer_id_and_sets_total_zero)
     ctx.service.type = POTR_TYPE_UNICAST;
     ctx.role = POTR_ROLE_SENDER;
 
+    // Pre-Assert
+
+    // Act & Assert
+    // [手順] - peer_id に 1 を指定して potr_service_send() を呼び出す。
     int bad_ret = potr_service_send(handle, 1U, payload, strlen(payload), 0, &results);
+    // [確認_異常系] - peer_id に 1 を指定した potr_service_send() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, bad_ret);
-    EXPECT_EQ(0U, results.total);
+    EXPECT_EQ(0U, results.total); // [確認_異常系] - results.total が 0 であること。
 
     potr_send_results bad_results = {nullptr, 1U, 5U};
+    // [確認_異常系] - items が nullptr で capacity が 1 の results を指定した potr_service_send() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
               potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), 0, &bad_results));
-    EXPECT_EQ(0U, bad_results.total);
+    EXPECT_EQ(0U, bad_results.total); // [確認_異常系] - bad_results.total が 0 であること。
 
     results.total = 77U;
+    // [確認_正常系] - peer_id に POTR_PEER_NA を指定した potr_service_send() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), 0, &results));
+    // [確認_正常系] - results.total が 0 であること。(片方向種別では相手ごとの結果を返さないことの確認)
     EXPECT_EQ(0U, results.total);
 
     results.total = 77U;
+    // [確認_正常系] - peer_id に POTR_PEER_ALL を指定した potr_service_send() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_service_send(handle, POTR_PEER_ALL, payload, strlen(payload), 0, &results));
-    EXPECT_EQ(0U, results.total);
+    EXPECT_EQ(0U, results.total); // [確認_正常系] - results.total が 0 であること。
 }
 
 namespace
@@ -1929,6 +1939,7 @@ INSTANTIATE_TEST_SUITE_P(Types, potrServiceSendOnewayDestinationTest,
 // N:1 全員送信で一部失敗時に POTR_ERR_PARTIAL、全件数と容量までの結果を返すことの確認
 TEST_F(potrServiceSendTest, multi_peer_broadcast_reports_partial_and_capacity)
 {
+    // Arrange
     NiceMock<Mock_cplat> mock_log;
     NiceMock<Mock_porter> mock_peer_table;
     const char payload[] = "abc";
@@ -1945,6 +1956,9 @@ TEST_F(potrServiceSendTest, multi_peer_broadcast_reports_partial_and_capacity)
     cplat_atomic_store_i32(&peers[0].health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
     cplat_atomic_store_i32(&peers[1].health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
 
+    // Pre-Assert
+
+    // Act & Assert
     // 1 件目成功・2 件目失敗 (DISCONNECTED)
     {
         int ret = POTR_ERR_UNKNOWN;
@@ -1966,10 +1980,12 @@ TEST_F(potrServiceSendTest, multi_peer_broadcast_reports_partial_and_capacity)
         potr_internal_send_queue_complete_failed(&ctx.send_queue, POTR_ERR_DISCONNECTED);
         sender.join();
 
+        // [確認_異常系] - potr_service_send() の戻り値が POTR_ERR_PARTIAL であること。
         EXPECT_EQ(POTR_ERR_PARTIAL, ret);
+        // [確認_異常系] - results.total が 2 であること。(結果の容量 1 を超えても全件数を返すことの確認)
         EXPECT_EQ(2U, results.total);
-        EXPECT_EQ(100U, items[0].peer_id);
-        EXPECT_EQ(POTR_OK, items[0].result);
+        EXPECT_EQ(100U, items[0].peer_id);   // [確認_異常系] - items[0].peer_id が 100 であること。
+        EXPECT_EQ(POTR_OK, items[0].result); // [確認_異常系] - items[0].result が POTR_OK であること。
     }
 
     // 両方失敗なら最初の失敗コードを返し、64 ビット peer_id が切り詰められないこと
@@ -1996,11 +2012,15 @@ TEST_F(potrServiceSendTest, multi_peer_broadcast_reports_partial_and_capacity)
         potr_internal_send_queue_complete_failed(&ctx.send_queue, POTR_ERR_DISCONNECTED);
         sender.join();
 
+        // [確認_異常系] - potr_service_send() の戻り値が POTR_ERR_IO であること。(最初の失敗の戻り値を返すことの確認)
         EXPECT_EQ(POTR_ERR_IO, ret);
-        EXPECT_EQ(2U, full_results.total);
-        EXPECT_EQ(100U, full_items[0].peer_id);
+        EXPECT_EQ(2U, full_results.total);      // [確認_異常系] - full_results.total が 2 であること。
+        EXPECT_EQ(100U, full_items[0].peer_id); // [確認_異常系] - full_items[0].peer_id が 100 であること。
+        // [確認_異常系] - full_items[0].result が POTR_ERR_IO であること。
         EXPECT_EQ(POTR_ERR_IO, full_items[0].result);
+        // [確認_異常系] - full_items[1].peer_id が 0x100000002 であること。(64 ビットの peer_id を切り詰めないことの確認)
         EXPECT_EQ(UINT64_C(0x100000002), full_items[1].peer_id);
+        // [確認_異常系] - full_items[1].result が POTR_ERR_DISCONNECTED であること。
         EXPECT_EQ(POTR_ERR_DISCONNECTED, full_items[1].result);
     }
 }

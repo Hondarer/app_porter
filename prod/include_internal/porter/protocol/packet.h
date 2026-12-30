@@ -173,7 +173,7 @@ static_assert(POTR_IDENTITY_UTC_NSEC_OFF == 8U && POTR_IDENTITY_ID_OFF == 16U &&
 
 static_assert(POTR_FLOW_CTRL_OFF_LIMIT == POTR_FLOW_CONTROL_UNLIMITED_PAYLOAD_SIZE - 4U &&
                   POTR_FLOW_CTRL_OFF_REASONS == POTR_FLOW_CTRL_OFF_LIMIT + 4U &&
-                  POTR_FLOW_CTRL_OFF_REASONS == POTR_FLOW_CONTROL_PAYLOAD_SIZE - 1U,
+                  POTR_FLOW_CONTROL_PAYLOAD_SIZE == POTR_FLOW_CTRL_OFF_REASONS + 1U,
               "porter: flow control reasons must follow the 4-byte send limit");
 static_assert(POTR_FLOW_CONTROL_REASON_MASK == POTR_FLOW_CONTROL_REASON_CAPACITY + POTR_FLOW_CONTROL_REASON_TRACE +
                                                    POTR_FLOW_CONTROL_REASON_NO_SEND_LIMIT &&

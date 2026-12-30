@@ -542,11 +542,11 @@ TEST(tcpServerWindowsTest, command_line_accepts_32767_units_and_rejects_32768)
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     const char *executable_path = "C:\\a.exe";
-    const size_t quoted_path_length = strlen(executable_path) + 2U;
-    const size_t accepted_length = 32766U;
-    const size_t rejected_length = 32767U;
-    std::string accepted_arguments = " " + std::string(accepted_length - quoted_path_length - 1U, 'a');
-    std::string rejected_arguments = " " + std::string(rejected_length - quoted_path_length - 1U, 'a');
+    const size_t quoted_path_len = strlen(executable_path) + 2U;
+    const size_t accepted_len = 32766U;
+    const size_t rejected_len = 32767U;
+    std::string accepted_arguments = " " + std::string(accepted_len - quoted_path_len - 1U, 'a');
+    std::string rejected_arguments = " " + std::string(rejected_len - quoted_path_len - 1U, 'a');
     char *accepted_line = nullptr;
     char *rejected_line = nullptr;
     // [状態] - 終端 NUL を含めて上限内になる長さと、1 code unit 超える長さを用意する。
@@ -565,7 +565,7 @@ TEST(tcpServerWindowsTest, command_line_accepts_32767_units_and_rejects_32768)
     // Assert
     EXPECT_EQ(ERROR_SUCCESS, accepted_result); // [確認_正常系] - 32,767 code unit のコマンド ラインが受理されること。
     ASSERT_NE(nullptr, accepted_line);         // [確認_正常系] - 上限内の文字列が返ること。
-    EXPECT_EQ(accepted_length, strlen(accepted_line)); // [確認_正常系] - 終端 NUL より前の長さが 32,766 であること。
+    EXPECT_EQ(accepted_len, strlen(accepted_line)); // [確認_正常系] - 終端 NUL より前の長さが 32,766 であること。
     // [確認_異常系] - 32,768 code unit のコマンド ラインが拒否されること。
     EXPECT_EQ(ERROR_INSUFFICIENT_BUFFER, rejected_result);
     EXPECT_EQ(nullptr, rejected_line); // [確認_異常系] - 上限超過時に出力が NULL であること。

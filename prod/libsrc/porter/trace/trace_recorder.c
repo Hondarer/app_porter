@@ -378,7 +378,7 @@ static void report_space_failure(potr_internal_trace_recorder *recorder, const c
 static void log_stall(const potr_internal_trace_recorder *recorder);
 static int can_log(const potr_internal_trace_recorder *recorder);
 static void store_capture(potr_internal_trace_recorder *recorder, const potr_trace_service_config *config);
-static uint32_t saved_body_length(uint32_t capture, const potr_internal_trace_record *record);
+static uint32_t saved_body_size(uint32_t capture, const potr_internal_trace_record *record);
 static void describe_detail(char *text, const cplat_error *detail);
 static void now_monotonic(cplat_monotonic_time *now_out);
 static void now_utc(cplat_utc_time *now_out);
@@ -545,7 +545,7 @@ void potr_internal_trace_recorder_record(potr_internal_trace_recorder *recorder,
     memset(&info, 0, sizeof(info));
     info.service_id = recorder->service_id;
     info.service_type = recorder->service_type;
-    info.body_saved_size = saved_body_length(capture, record);
+    info.body_saved_size = saved_body_size(capture, record);
     now_utc(&info.utc);
     now_monotonic(&info.monotonic);
 
@@ -1866,13 +1866,13 @@ static void store_capture(potr_internal_trace_recorder *recorder, const potr_tra
 }
 
 /* 詳細度と、本文の保存を許可する種別から、保存する本文の長さを決める。 */
-static uint32_t saved_body_length(uint32_t capture, const potr_internal_trace_record *record)
+static uint32_t saved_body_size(uint32_t capture, const potr_internal_trace_record *record)
 {
     uint32_t verbosity = (capture >> CAPTURE_VERBOSITY_SHIFT) & CAPTURE_VERBOSITY_MASK;
     uint32_t allow = (capture >> CAPTURE_ALLOW_SHIFT) & CAPTURE_ALLOW_MASK;
     uint32_t head_size = (capture >> CAPTURE_HEAD_BYTES_SHIFT) & CAPTURE_HEAD_BYTES_MASK;
     uint32_t required;
-    size_t length = record->body_size;
+    size_t size = record->body_size;
 
     switch (record->body_kind)
     {
@@ -1901,18 +1901,18 @@ static uint32_t saved_body_length(uint32_t capture, const potr_internal_trace_re
         return 0U;
     }
 
-    if (verbosity == (uint32_t)POTR_TRACE_VERBOSITY_HEAD_N && length > (size_t)head_size)
+    if (verbosity == (uint32_t)POTR_TRACE_VERBOSITY_HEAD_N && size > (size_t)head_size)
     {
-        length = (size_t)head_size;
+        size = (size_t)head_size;
     }
 
     /* 本文はパケットの最大長 (64 KiB 未満) に収まる。収まらない長さを渡された場合は、本文を残さない。 */
-    if (length > (size_t)UINT16_MAX)
+    if (size > (size_t)UINT16_MAX)
     {
         return 0U;
     }
 
-    return (uint32_t)length;
+    return (uint32_t)size;
 }
 
 static void describe_detail(char *text, const cplat_error *detail)

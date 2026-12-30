@@ -90,11 +90,11 @@ TEST_F(TraceFileTest, OpenNext_CreatesOwnerOnlyFileWithHeader)
     std::string expected_path = path_of(1U);
     int expected_flags =
         CPLAT_FILE_OPEN_CREATE | CPLAT_FILE_OPEN_CREATE_NEW | CPLAT_FILE_OPEN_OWNER_ONLY | CPLAT_FILE_OPEN_WRITE;
+
+    // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_file_open() が、サービス ID、開いた時刻、プロセス ID、連番 0001 を含むパスと、
     //                        新規作成のみ、所有者だけの権限、書き込みの指定で 1 回呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_file_open(_, StrEq(expected_path.c_str()), expected_flags, _)).Times(1);
-
-    // Pre-Assert
 
     // Act
     int ret = open_next(1000U, 10U); // [手順] - potr_internal_trace_file_open_next() を呼び出す。
@@ -105,8 +105,8 @@ TEST_F(TraceFileTest, OpenNext_CreatesOwnerOnlyFileWithHeader)
     EXPECT_EQ(POTR_OK, ret); // [確認_正常系] - potr_internal_trace_file_open_next() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, close_ret);  // [確認_正常系] - potr_internal_trace_file_close() の戻り値が POTR_OK であること。
     EXPECT_EQ(0U, remove_failures); // [確認_正常系] - 削除に失敗した件数が 0 であること。
+    ASSERT_TRUE(std::filesystem::exists(expected_path)); // [確認_正常系] - 1 番目の世代の記録ファイルが存在すること。
     // [確認_正常系] - 作成したファイルの長さが、先頭のブロックの 60 バイトであること。
-    ASSERT_TRUE(std::filesystem::exists(expected_path));
     EXPECT_EQ(60U, std::filesystem::file_size(expected_path));
 #if !defined(PLATFORM_WINDOWS)
     // [確認_正常系] - Linux では、作成したファイルの権限が所有者の読み書きだけ (0600) であること。
@@ -165,6 +165,8 @@ TEST_F(TraceFileTest, OpenNext_FailsWhenOutputDirIsMissing)
 TEST_F(TraceFileTest, OpenNext_FailsWhenOwnerOnlyCannotBeApplied)
 {
     // Arrange
+
+    // Pre-Assert
     // [Pre-Assert確認_異常系] - cplat_file_open() が 1 回だけ呼び出されること。
     // [Pre-Assert手順] - cplat_file_open() から、ファイルを作成せずに CPLAT_ERR_UNSUPPORTED を返す。
     EXPECT_CALL(mock_cplat, cplat_file_open(_, _, _, _))
@@ -174,8 +176,6 @@ TEST_F(TraceFileTest, OpenNext_FailsWhenOwnerOnlyCannotBeApplied)
                 cplat_error_clear(detail_out);
                 return CPLAT_ERR_UNSUPPORTED;
             });
-
-    // Pre-Assert
 
     // Act
     int ret = open_next(1000U, 10U); // [手順] - potr_internal_trace_file_open_next() を呼び出す。
@@ -220,9 +220,9 @@ TEST_F(TraceFileTest, OpenNext_RemovesOnlyOwnOldestGeneration)
     EXPECT_TRUE(first_exists_at_three); // [確認_正常系] - 3 世代の時点では、最初の世代が残っていること。
     // [確認_正常系] - 4 世代目の作成で、最初の世代を削除していること。
     EXPECT_FALSE(std::filesystem::exists(path_of(1U)));
-    // [確認_正常系] - 2、3、4 番目の世代が残っていること (書き込み中を含めて 3 世代)。
-    EXPECT_TRUE(std::filesystem::exists(path_of(2U)));
-    EXPECT_TRUE(std::filesystem::exists(path_of(3U)));
+    EXPECT_TRUE(std::filesystem::exists(path_of(2U))); // [確認_正常系] - 2 番目の世代が残っていること。
+    EXPECT_TRUE(std::filesystem::exists(path_of(3U))); // [確認_正常系] - 3 番目の世代が残っていること。
+    // [確認_正常系] - 4 番目の世代が残っていること。(書き込み中を含めて 3 世代を残すことの確認)
     EXPECT_TRUE(std::filesystem::exists(path_of(4U)));
     EXPECT_TRUE(std::filesystem::exists(past));  // [確認_正常系] - 過去の起動が作成したファイルが残っていること。
     EXPECT_TRUE(std::filesystem::exists(other)); // [確認_正常系] - ほかのサービスのファイルが残っていること。
@@ -235,9 +235,13 @@ TEST_F(TraceFileTest, OpenNext_PrunesWhenGenerationsLowered)
 {
     // Arrange
     // [状態] - 保存世代数 10 で 4 世代を作成する。
+    // [状態確認] - potr_internal_trace_file_open_next() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, open_next(1000U, 10U));
+    // [状態確認] - potr_internal_trace_file_open_next() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, open_next(1000U, 10U));
+    // [状態確認] - potr_internal_trace_file_open_next() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, open_next(1000U, 10U));
+    // [状態確認] - potr_internal_trace_file_open_next() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, open_next(1000U, 10U));
 
     // Pre-Assert
@@ -248,12 +252,11 @@ TEST_F(TraceFileTest, OpenNext_PrunesWhenGenerationsLowered)
 
     // Assert
     EXPECT_EQ(POTR_OK, ret); // [確認_正常系] - 戻り値が POTR_OK であること。
-    // [確認_正常系] - 1、2、3 番目の世代を削除していること。
-    EXPECT_FALSE(std::filesystem::exists(path_of(1U)));
-    EXPECT_FALSE(std::filesystem::exists(path_of(2U)));
-    EXPECT_FALSE(std::filesystem::exists(path_of(3U)));
-    // [確認_正常系] - 4 番目と 5 番目の世代が残っていること (書き込み中を含めて 2 世代)。
-    EXPECT_TRUE(std::filesystem::exists(path_of(4U)));
+    EXPECT_FALSE(std::filesystem::exists(path_of(1U))); // [確認_正常系] - 1 番目の世代を削除していること。
+    EXPECT_FALSE(std::filesystem::exists(path_of(2U))); // [確認_正常系] - 2 番目の世代を削除していること。
+    EXPECT_FALSE(std::filesystem::exists(path_of(3U))); // [確認_正常系] - 3 番目の世代を削除していること。
+    EXPECT_TRUE(std::filesystem::exists(path_of(4U)));  // [確認_正常系] - 4 番目の世代が残っていること。
+    // [確認_正常系] - 5 番目の世代が残っていること。(書き込み中を含めて 2 世代を残すことの確認)
     EXPECT_TRUE(std::filesystem::exists(path_of(5U)));
 }
 
@@ -265,7 +268,9 @@ TEST_F(TraceFileTest, OpenNext_PrunesWhenSizeLimitLowered)
     // [状態] - 容量の上限 1000、保存世代数 5 で、160 バイト (先頭 60 + 記録 100) の世代を 3 個作成する。
     for (int i = 0; i < 3; i++)
     {
+        // [状態確認] - potr_internal_trace_file_open_next() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, open_next(1000U, 5U));
+        // [状態確認] - potr_internal_trace_file_write() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, write_bytes(100U));
     }
 
@@ -279,8 +284,8 @@ TEST_F(TraceFileTest, OpenNext_PrunesWhenSizeLimitLowered)
 
     // Assert
     EXPECT_EQ(POTR_OK, ret); // [確認_正常系] - 戻り値が POTR_OK であること。
-    // [確認_正常系] - 合計 480 バイトが 200 バイト以下になるまで、1 番目と 2 番目の世代を削除していること。
-    EXPECT_FALSE(std::filesystem::exists(path_of(1U)));
+    EXPECT_FALSE(std::filesystem::exists(path_of(1U))); // [確認_正常系] - 1 番目の世代を削除していること。
+    // [確認_正常系] - 2 番目の世代を削除していること。(合計 480 バイトを 200 バイト以下にすることの確認)
     EXPECT_FALSE(std::filesystem::exists(path_of(2U)));
     EXPECT_TRUE(std::filesystem::exists(path_of(3U))); // [確認_正常系] - 3 番目の世代が残っていること。
     EXPECT_TRUE(std::filesystem::exists(path_of(4U))); // [確認_正常系] - 新しい世代を作成していること。
@@ -292,8 +297,11 @@ TEST_F(TraceFileTest, OpenNext_CountsRemoveFailures)
 {
     // Arrange
     // [状態] - 保存世代数 10 で 3 世代を作成する。
+    // [状態確認] - potr_internal_trace_file_open_next() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, open_next(1000U, 10U));
+    // [状態確認] - potr_internal_trace_file_open_next() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, open_next(1000U, 10U));
+    // [状態確認] - potr_internal_trace_file_open_next() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, open_next(1000U, 10U));
     potr_internal_trace_file_close(&file, &detail);
     std::filesystem::remove(path_of(1U)); // [状態] - 1 番目の世代を、利用者の操作として先に削除する。
@@ -330,10 +338,14 @@ TEST_F(TraceFileTest, NeedsRotation_AtSizeLimitBoundary)
     // Arrange
     // [状態] - 記録ファイルを開く前に potr_internal_trace_file_needs_rotation() を呼び出しておく。
     int before_open = potr_internal_trace_file_needs_rotation(&file, 1000U, 200U);
-    ASSERT_EQ(POTR_OK, open_next(200U, 10U)); // [状態] - 記録ファイルを作成する (先頭の 60 バイトだけを書いた状態)。
+    // [状態] - 記録ファイルを作成する (先頭の 60 バイトだけを書いた状態)。
+    // [状態確認] - potr_internal_trace_file_open_next() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, open_next(200U, 10U));
     // [状態] - 記録を書く前に、上限を超える長さで potr_internal_trace_file_needs_rotation() を呼び出しておく。
     int empty_file = potr_internal_trace_file_needs_rotation(&file, 1000U, 200U);
-    ASSERT_EQ(POTR_OK, write_bytes(100U)); // [状態] - 100 バイトを書く (ファイルの長さ 160)。
+    // [状態] - 100 バイトを書く (ファイルの長さ 160)。
+    // [状態確認] - potr_internal_trace_file_write() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, write_bytes(100U));
 
     // Pre-Assert
 
@@ -357,7 +369,9 @@ TEST_F(TraceFileTest, Write_ReturnsIoErrorOnFailure)
 {
     // Arrange
     int not_open = write_bytes(10U);           // [状態] - 記録ファイルを開く前に、10 バイトの書き込みを試しておく。
-    ASSERT_EQ(POTR_OK, open_next(1000U, 10U)); // [状態] - 記録ファイルを作成する。
+    // [状態] - 記録ファイルを作成する。
+    // [状態確認] - potr_internal_trace_file_open_next() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, open_next(1000U, 10U));
     // [状態] - 以後の cplat_file_write() が CPLAT_ERR_UNKNOWN を返すように設定する。
     ON_CALL(mock_cplat, cplat_file_write(_, _, _, _))
         .WillByDefault(

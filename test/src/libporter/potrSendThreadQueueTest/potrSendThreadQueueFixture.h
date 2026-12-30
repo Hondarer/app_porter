@@ -242,6 +242,7 @@ class potrSendThreadQueueFixture : public testing::Test
     void runSendThread()
     {
         cplat_thread_fn entry = nullptr;
+        // [状態] - cplat_thread_create() から、登録された関数を控え、スレッドを作成せずに CPLAT_OK を返すように既定動作を設定する。
         ON_CALL(mock_cplat_, cplat_thread_create(_, _, _))
             .WillByDefault(
                 [this, &entry](cplat_thread **thread, cplat_thread_fn fn, void *)
@@ -251,7 +252,9 @@ class potrSendThreadQueueFixture : public testing::Test
                     return CPLAT_OK;
                 });
         // [手順] - potr_internal_send_thread_start() を呼び出し、登録された関数を、このスレッドで実行する。
+        // [状態確認] - potr_internal_send_thread_start() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_send_thread_start(&ctx_));
+        // [状態確認] - entry が nullptr でないこと。(送信スレッドの関数が登録されたことの確認)
         ASSERT_NE(nullptr, entry);
         entry(&ctx_);
     }
@@ -387,9 +390,9 @@ class potrSendThreadQueueFixture : public testing::Test
                     {
                         potr_packet header = {};
                         std::memcpy(&header, frame + offset, POTR_PACKET_HEADER_SIZE);
-                        const size_t length = POTR_PACKET_HEADER_SIZE + cplat_ntoh16(header.payload_size);
-                        (void)record(path_idx, frame + offset, length, nullptr);
-                        offset += length;
+                        const size_t packet_size = POTR_PACKET_HEADER_SIZE + cplat_ntoh16(header.payload_size);
+                        (void)record(path_idx, frame + offset, packet_size, nullptr);
+                        offset += packet_size;
                     }
                     batches_.push_back(count);
                     *sent = size;

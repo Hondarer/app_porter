@@ -1815,14 +1815,14 @@ static int matches_peer_name(const potr_internal_auth_credentials *credentials,
 
         if (value != NULL)
         {
-            int length = ASN1_STRING_length(value);
+            int value_len = ASN1_STRING_length(value);
             const unsigned char *data = ASN1_STRING_get0_data(value);
 
             if (session != NULL && session->expected_peer_name != NULL && session->expected_peer_name[0] != '\0')
             {
-                size_t expected_length = strlen(session->expected_peer_name);
-                if (length > 0 && (size_t)length == expected_length &&
-                    memcmp(data, session->expected_peer_name, expected_length) == 0)
+                size_t expected_len = strlen(session->expected_peer_name);
+                if (value_len > 0 && (size_t)value_len == expected_len &&
+                    memcmp(data, session->expected_peer_name, expected_len) == 0)
                 {
                     matched = 1;
                     break;
@@ -1832,9 +1832,9 @@ static int matches_peer_name(const potr_internal_auth_credentials *credentials,
             {
                 for (size_t j = 0; j < credentials->peer_name_count; ++j)
                 {
-                    size_t expected_length = strlen(credentials->peer_names[j]);
-                    if (length > 0 && (size_t)length == expected_length &&
-                        memcmp(data, credentials->peer_names[j], expected_length) == 0)
+                    size_t expected_len = strlen(credentials->peer_names[j]);
+                    if (value_len > 0 && (size_t)value_len == expected_len &&
+                        memcmp(data, credentials->peer_names[j], expected_len) == 0)
                     {
                         matched = 1;
                         break;
@@ -2108,11 +2108,11 @@ static void advance_handshake(potr_internal_auth_session *session, const int est
     if (established_input)
     {
         uint8_t unexpected_data;
-        size_t read_length = 0;
+        size_t read_size = 0;
 
         /* 確立後も DTLS の最終 flight の再送要求を処理する。アプリケーション データは受理しない。
          * see: https://docs.openssl.org/3.5/man3/SSL_read/ */
-        ret = SSL_read_ex(session->connection, &unexpected_data, sizeof(unexpected_data), &read_length);
+        ret = SSL_read_ex(session->connection, &unexpected_data, sizeof(unexpected_data), &read_size);
         if (ret == 1)
         {
             fail_session(session, "unexpected application data");

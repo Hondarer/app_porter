@@ -56,7 +56,7 @@ static_assert(POTR_TRACE_FORMAT_FILE_HEADER_SIZE ==
 static void write_block_head(uint8_t *out, size_t block_size, const cplat_utc_time *utc, size_t captured_size,
                              size_t original_size);
 
-static size_t padded_length(size_t size);
+static size_t padded_size(size_t size);
 static void put_u16(uint8_t *out, uint16_t value);
 static void put_u32(uint8_t *out, uint32_t value);
 static void put_u64(uint8_t *out, uint64_t value);
@@ -96,7 +96,7 @@ void potr_internal_trace_format_write_file_header(uint8_t *out)
 
 size_t potr_internal_trace_format_packet_block_size(size_t body_saved_size)
 {
-    return POTR_TRACE_FORMAT_BLOCK_HEAD_SIZE + padded_length(POTR_TRACE_FORMAT_PACKET_HEADER_SIZE + body_saved_size) +
+    return POTR_TRACE_FORMAT_BLOCK_HEAD_SIZE + padded_size(POTR_TRACE_FORMAT_PACKET_HEADER_SIZE + body_saved_size) +
            POTR_TRACE_FORMAT_BLOCK_TAIL_SIZE;
 }
 
@@ -155,8 +155,8 @@ void potr_internal_trace_format_write_packet_prefix(uint8_t *out, const potr_int
 
 size_t potr_internal_trace_format_write_packet_suffix(uint8_t *out, size_t body_saved_size)
 {
-    size_t data_length = POTR_TRACE_FORMAT_PACKET_HEADER_SIZE + body_saved_size;
-    size_t padding = padded_length(data_length) - data_length;
+    size_t data_size = POTR_TRACE_FORMAT_PACKET_HEADER_SIZE + body_saved_size;
+    size_t padding = padded_size(data_size) - data_size;
 
     memset(out, 0, padding);
     put_u32(out + padding, (uint32_t)potr_internal_trace_format_packet_block_size(body_saved_size));
@@ -212,7 +212,7 @@ static void write_block_head(uint8_t *out, size_t block_size, const cplat_utc_ti
 }
 
 /* 4 バイト境界へ切り上げた長さを返す。 */
-static size_t padded_length(size_t size)
+static size_t padded_size(size_t size)
 {
     return (size + 3U) & ~(size_t)3U;
 }

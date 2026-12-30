@@ -1234,9 +1234,9 @@ TEST(threadRecvDispatchTest, multicast_delivery_across_sessions)
                 uint8_t wire[POTR_PACKET_HEADER_SIZE + 128U] = {};
                 uint8_t *elem = wire + POTR_PACKET_HEADER_SIZE;
                 const uint16_t net_flags = cplat_hton16(flags);
-                const uint32_t net_length = cplat_hton32(static_cast<uint32_t>(body_size));
+                const uint32_t net_size = cplat_hton32(static_cast<uint32_t>(body_size));
                 std::memcpy(elem, &net_flags, sizeof(net_flags));
-                std::memcpy(elem + POTR_ELEM_HDR_PLEN_OFF, &net_length, sizeof(net_length));
+                std::memcpy(elem + POTR_ELEM_HDR_PLEN_OFF, &net_size, sizeof(net_size));
                 std::memcpy(elem + POTR_PAYLOAD_ELEM_HDR_SIZE, body, body_size);
                 potr_packet pkt = {};
                 pkt.flags = POTR_FLAG_DATA;
@@ -1351,9 +1351,9 @@ void dispatchFromSender(thread_recv_slot *slot, uint32_t seq, uint16_t elem_flag
     {
         const size_t body_size = std::strlen(body);
         const uint16_t net_flags = cplat_hton16(elem_flags);
-        const uint32_t net_length = cplat_hton32(static_cast<uint32_t>(body_size));
+        const uint32_t net_size = cplat_hton32(static_cast<uint32_t>(body_size));
         std::memcpy(elem, &net_flags, sizeof(net_flags));
-        std::memcpy(elem + POTR_ELEM_HDR_PLEN_OFF, &net_length, sizeof(net_length));
+        std::memcpy(elem + POTR_ELEM_HDR_PLEN_OFF, &net_size, sizeof(net_size));
         std::memcpy(elem + POTR_PAYLOAD_ELEM_HDR_SIZE, body, body_size);
         pkt.flags = POTR_FLAG_DATA;
         pkt.seq_num = seq;
@@ -1611,10 +1611,10 @@ int dispatchSessionData(thread_recv_slot *slot, uint32_t session_id, uint32_t se
     cplat_ipv4_endpoint sender = {};
     uint8_t wire[POTR_PACKET_HEADER_SIZE + 64U] = {};
     uint8_t *elem = wire + POTR_PACKET_HEADER_SIZE;
-    const uint32_t net_length = cplat_hton32(static_cast<uint32_t>(body.size()));
+    const uint32_t net_size = cplat_hton32(static_cast<uint32_t>(body.size()));
     potr_packet pkt = {};
 
-    std::memcpy(elem + POTR_ELEM_HDR_PLEN_OFF, &net_length, sizeof(net_length));
+    std::memcpy(elem + POTR_ELEM_HDR_PLEN_OFF, &net_size, sizeof(net_size));
     std::memcpy(elem + POTR_PAYLOAD_ELEM_HDR_SIZE, body.data(), body.size());
     pkt.session_id = session_id;
     pkt.session_tv_sec = 100;

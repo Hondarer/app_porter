@@ -32,7 +32,7 @@ TEST(potrAuthTest, datagram_loss_retransmits_after_real_timeout)
                              256); // [サブ手順参照 名前=auth_pair.open]
     ASSERT_EQ(POTR_OK, open_ret);  // [状態確認] - pair.open() の戻り値が POTR_OK であること。
     std::array<uint8_t, 65536> output = {};
-    size_t length = 0;
+    size_t output_size = 0;
     int has_timeout = 0;
     cplat_timespan timeout = cplat_timespan_zero();
     cplat_timespan maximum_timeout = {5, 0};
@@ -41,8 +41,8 @@ TEST(potrAuthTest, datagram_loss_retransmits_after_real_timeout)
     // [状態確認] - 開始時の receive() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_auth_session_receive(pair.client, nullptr, 0, &state));
     // [状態確認] - 最初の take_output() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_auth_session_take_output(pair.client, output.data(), output.size(), &length));
-    ASSERT_GT(length, 0U); // [状態確認] - 最初の出力長が 0 より大きいこと。
+    ASSERT_EQ(POTR_OK, potr_internal_auth_session_take_output(pair.client, output.data(), output.size(), &output_size));
+    ASSERT_GT(output_size, 0U); // [状態確認] - 最初の出力長が 0 より大きいこと。
     // [状態確認] - get_timeout() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_auth_session_get_timeout(pair.client, &has_timeout, &timeout));
     ASSERT_EQ(1, has_timeout); // [状態確認] - 再送期限があること。
@@ -57,19 +57,19 @@ TEST(potrAuthTest, datagram_loss_retransmits_after_real_timeout)
                                 std::chrono::milliseconds(10));
     int actual_ret =
         potr_internal_auth_session_handle_timeout(pair.client, &state); // [手順] - 期限に到達した再送を処理する。
-    size_t retransmitted_length = 0;
+    size_t retransmitted_size = 0;
     int output_ret = potr_internal_auth_session_take_output(
-        pair.client, output.data(), output.size(), &retransmitted_length); // [手順] - 再送データグラムを取り出す。
+        pair.client, output.data(), output.size(), &retransmitted_size); // [手順] - 再送データグラムを取り出す。
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret);        // [確認_正常系] - handle_timeout() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, output_ret);        // [確認_正常系] - 再送の take_output() の戻り値が POTR_OK であること。
-    ASSERT_GT(retransmitted_length, 0U);   // [確認_正常系] - 再送の出力長が 0 より大きいこと。
-    EXPECT_LE(retransmitted_length, 256U); // [確認_正常系] - 再送の出力長が 256 以下であること。
+    ASSERT_GT(retransmitted_size, 0U);     // [確認_正常系] - 再送の出力長が 0 より大きいこと。
+    EXPECT_LE(retransmitted_size, 256U);   // [確認_正常系] - 再送の出力長が 256 以下であること。
 
     // Act_2
     // [状態確認] - 再送を入力する receive() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_auth_session_receive(pair.server, output.data(), retransmitted_length, &state));
+    ASSERT_EQ(POTR_OK, potr_internal_auth_session_receive(pair.server, output.data(), retransmitted_size, &state));
     pair.exchange(); // [サブ手順参照 名前=auth_pair.exchange]
 
     // Assert_2
@@ -133,25 +133,25 @@ TEST(potrAuthTest, datagram_capacity_error_preserves_whole_output)
     // [状態確認] - 開始時の receive() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_auth_session_receive(pair.client, nullptr, 0, &state));
     std::array<uint8_t, 1024> buffer = {};
-    size_t length = 99;
+    size_t output_size = 99;
 
     // Pre-Assert
     // Act
-    int actual_ret = potr_internal_auth_session_take_output(pair.client, buffer.data(), 1,
-                                                            &length); // [手順] - 容量 1 byte でデータグラムを取り出す。
+    // [手順] - 容量 1 byte でデータグラムを取り出す。
+    int actual_ret = potr_internal_auth_session_take_output(pair.client, buffer.data(), 1, &output_size);
 
     // Assert
     // [確認_異常系] - 容量不足の take_output() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret);
-    EXPECT_EQ(0U, length); // [確認_異常系] - 容量不足時の出力長が 0 であること。
+    EXPECT_EQ(0U, output_size); // [確認_異常系] - 容量不足時の出力長が 0 であること。
 
     // Act_2
     actual_ret = potr_internal_auth_session_take_output(pair.client, buffer.data(), buffer.size(),
-                                                        &length); // [手順] - 十分な容量で同じ出力を取り出す。
+                                                        &output_size); // [手順] - 十分な容量で同じ出力を取り出す。
 
     // Assert_2
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 容量拡大後の take_output() の戻り値が POTR_OK であること。
-    EXPECT_GT(length, 1U);          // [確認_正常系] - データグラムの出力長が 1 より大きいこと。
+    EXPECT_GT(output_size, 1U);     // [確認_正常系] - データグラムの出力長が 1 より大きいこと。
 }
 // [サブ手順参照 名前=auth_pair.cleanup]
 
@@ -425,9 +425,8 @@ TEST(potrAuthTest, credentials_reject_missing_all_file_roles)
     for (const potr_internal_auth_config *config : configs)
     {
         potr_internal_auth_credentials *credentials = nullptr;
-        int ret = potr_internal_auth_credentials_create(
-            config, POTR_INTERNAL_AUTH_TRANSPORT_STREAM,
-            &credentials);               // [手順 回数=5] - 不在の認証ファイルを指定して認証情報を作る。
+        // [手順] - 不在の認証ファイルを指定して認証情報を作る。(ループ 5 回)
+        int ret = potr_internal_auth_credentials_create(config, POTR_INTERNAL_AUTH_TRANSPORT_STREAM, &credentials);
         EXPECT_EQ(POTR_ERR_IO, ret);     // [確認_異常系 回数=5] - 不在ファイルの戻り値が POTR_ERR_IO であること。
         EXPECT_EQ(nullptr, credentials); // [確認_異常系 回数=5] - 失敗時の出力が nullptr であること。
     }

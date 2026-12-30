@@ -1075,7 +1075,9 @@ class ConfigTraceDecodeService : public Test
 TEST_F(ConfigTraceDecodeService, NullArgument_ReturnsInvalidArgument)
 {
     // Arrange
-    ASSERT_EQ(POTR_OK, decode("{}")); // [状態] - 空のオブジェクトを解析した JSON ツリーを用意する。
+    // [状態] - 空のオブジェクトを解析した JSON ツリーを用意する。
+    // [状態確認] - potr_internal_trace_config_decode_service() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, decode("{}"));
 
     // Pre-Assert
 

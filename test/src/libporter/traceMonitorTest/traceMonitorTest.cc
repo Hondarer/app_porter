@@ -139,12 +139,12 @@ TEST_F(TraceMonitorTest, Unchanged_IsNotReadAgain)
 {
     // Arrange
     write_file(valid_text()); // [状態] - 記録を有効にする専用ファイルを作成する。
+
+    // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_file_open() が、専用ファイルのパスと読み取りだけの指定で 3 回呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_file_open(_, StrEq(path.c_str()), CPLAT_FILE_OPEN_READ, _)).Times(3);
     // [Pre-Assert確認_正常系] - cplat_file_read() による読み込みが、内容を読む 2 回の確認の分だけであること (1 回の確認で 1 回)。
     EXPECT_CALL(mock_cplat, cplat_file_read(_, _, _, _, _)).Times(2);
-
-    // Pre-Assert
 
     // Act
     check(0); // [手順] - potr_internal_trace_monitor_check() を呼び出す。
@@ -310,6 +310,7 @@ TEST_F(TraceMonitorTest, InvalidAfterValid_KeepsSettingsForFiveSecondsWithoutExt
     // Arrange
     write_file(valid_text()); // [状態] - 記録を有効にする専用ファイルを作成する。
     check(0);                 // [状態] - 時刻 0 [ms] に 1 回確認し、設定を読み取らせる。
+    // [状態確認] - result.action が POTR_TRACE_MONITOR_ACTION_APPLY であること。
     ASSERT_EQ(POTR_TRACE_MONITOR_ACTION_APPLY, result.action);
 
     // Pre-Assert
@@ -429,11 +430,7 @@ TEST_F(TraceMonitorTest, ReadFailure_StopsImmediatelyAndResumes)
     // Arrange
     write_file(valid_text()); // [状態] - 記録を有効にする専用ファイルを作成する。
     check(0);                 // [状態] - 時刻 0 [ms] に 1 回確認し、設定を読み取らせる。
-
-    // Pre-Assert
-
-    // Act
-    // [手順] - cplat_file_open() が、ファイルを開かずに CPLAT_ERR_UNKNOWN (ファイルがない以外の失敗) を返すように設定する。
+    // [状態] - cplat_file_open() から、ファイルを開かずに CPLAT_ERR_UNKNOWN (ファイルがない以外の失敗) を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_file_open(_, _, _, _))
         .WillByDefault(
             [](cplat_file *, const char *, int, cplat_error *detail_out) -> int
@@ -441,6 +438,10 @@ TEST_F(TraceMonitorTest, ReadFailure_StopsImmediatelyAndResumes)
                 cplat_error_clear(detail_out);
                 return CPLAT_ERR_UNKNOWN;
             });
+
+    // Pre-Assert
+
+    // Act
     check(1000); // [手順] - 時刻 1000 [ms] に確認する。
     int action_denied = result.action;
     int level_denied = result.message_level;
@@ -448,8 +449,12 @@ TEST_F(TraceMonitorTest, ReadFailure_StopsImmediatelyAndResumes)
     check(2000); // [手順] - 時刻 2000 [ms] に確認する。
     int action_denied_again = result.action;
     std::string message_denied_again = result.message;
-    // [手順] - cplat_file_open() を、実際にファイルを開く動作へ戻す。
+
+    // Arrange_2
+    // [状態] - cplat_file_open() の既定動作を、実際にファイルを開く処理への委譲に戻す。
     ON_CALL(mock_cplat, cplat_file_open(_, _, _, _)).WillByDefault(delegate_real_cplat_file_open);
+
+    // Act_2
     check(3000); // [手順] - 時刻 3000 [ms] に確認する。
 
     // Assert

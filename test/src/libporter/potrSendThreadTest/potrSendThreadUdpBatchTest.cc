@@ -479,7 +479,7 @@ TEST_F(potrSendThreadUdpBatchTest, udp_encrypted_batch_seals_each_packet)
         const potr_internal_u128 gen = potr_internal_u128_key_generation(full_counter);
         // [確認_正常系 回数=4] - i 番目のデータグラムを送出通番 i で個別に封緘すること。
         EXPECT_EQ(static_cast<uint64_t>(i), packet.tx_counter);
-        // [状態確認 回数=4] - PSK セッション世代鍵を導出できること。
+        // [状態確認] - PSK セッション世代鍵を導出できること。(確認 4 回)
         ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(ctx.service.encrypt_key, packet.service_id,
                                                                 packet.member_id, packet.session_tv_sec,
                                                                 packet.session_tv_nsec, packet.session_id,
