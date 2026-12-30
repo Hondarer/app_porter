@@ -611,6 +611,11 @@ Table: potr_context が保持する情報カテゴリ
 > | `tcp_state_mutex` / `tcp_state_cv` | `tcp_active_paths` カウンター・経路状態・PING 受信時刻の保護、connect スレッドへの切断通知用 |
 > | `tcp_last_ping_recv_ms[POTR_MAX_PATH]` | PING 応答最終受信時刻 (ms, monotonic。path ごと。SENDER health スレッドが監視) |
 > | `buf_full_suppress_cnt[POTR_MAX_PATH]` | 送信バッファー満杯 WARNING ログの抑制カウンター (path ごと) |
+> | `tcp_connection_number` | 接続の番号。すべての経路が切れるたびに 1 増える (`send_window_mutex` で保護) |
+> | `tcp_has_unconfirmed` / `tcp_has_undelivered` | 届いたことを確かめるための記録 (`send_window_mutex` で保護。[FIN 待ち合わせ仕様](fin-ordering.md#tcp-close-の戻り値の決定) を参照) |
+> | `tcp_ended_cv` | 接続の終わりの確定を知らせる条件変数 (`tcp_state_mutex` と組み合わせる) |
+> | `tcp_drain_generation[POTR_MAX_PATH]` | 相手が閉じるまで読む接続世代 (path ごと。`tcp_lifecycle_mutex[i]` で保護) |
+> | `tcp_drain_fd[POTR_MAX_PATH]` / `tcp_drain_watch[POTR_MAX_PATH]` | 公開をやめた後に、相手が閉じるまで読むソケットと、その登録 (path ごと。connect スレッドだけが使用) |
 
 > **unicast_bidir について**: 1:1 モードの `POTR_ROLE_RECEIVER` は送信ウィンドウ・送信キュー・送信スレッド・ヘルス チェック スレッドも保持します。N:1 モードではさらに `is_multi_peer`、`peers`、`max_peers`、`peers_mutex` などの共有管理情報を持ち、各ピアの詳細状態は `potr_internal_peer_context` に分離されます。
 
@@ -643,7 +648,7 @@ Table: 種別と役割ごとの bind するアドレスと、ポートの扱い
 - **UDP**: `udp_watch[i]` とサービス共通の解除オブジェクト `recv_cancel` を使用し、送信は `udp_send_mutex[i]` の下で `potr_internal_udp_sendto()` (100 [ms] 絶対期限、延長なし、短い送信は `POTR_ERR_IO`) と、DATA のまとめ送りの `potr_internal_udp_sendto_multi()` (同じ期限の規則、一部だけ送れた場合の残りは 1 個ずつ 1 回ずつ試行) に統一します。
 - **UDP の送出の失敗**: 送出を OS に拒まれたことは、`potr_internal_udp_send_refusal_note()` が、経路と宛先の組ごとに診断ログへ残します。出力の契機は [UDP の送出の失敗の診断ログ](api.md#udp-の送出の失敗の診断ログ) のとおりで、送出のたびに判定するため、出力のためのスレッドやタイマーはありません。再送をしない種別では、送信スレッドが、外側パケットごとにすべての経路で拒まれたかを調べ、そのパケットにデータを載せたエントリを `POTR_ERR_IO` の失敗として送信キューへ記録します。
 - **TCP 接続世代**: 接続管理スレッドが経路 `i` の接続世代 (`tcp_conn_generation[i]`, `tcp_conn_watch[i]`, `tcp_conn_cancel[i]`) を所有します。停止要求は `potr_internal_tcp_conn_request_close()` により `tcp_lifecycle_mutex[i]` の下で閉じる状態を設定して `tcp_conn_cancel[i]` へ通知します (送信用ロック `tcp_send_mutex[i]` は取得しません)。相手の FIN を処理した受信スレッドは、全経路へ停止要求を出します。自局が FIN_ACK を待っている間は、停止要求の代わりに、その時点の接続世代を `tcp_finished_generation[i]` に記録し (`tcp_recv_mutex` で保護)、その世代の接続では FIN_ACK だけを処理します。解放 (`potr_internal_tcp_conn_release()`) は受信・ヘルス チェック終了後に `tcp_send_mutex[i]` -> `tcp_lifecycle_mutex[i]` の順で取得し、公開解除後に `watch_detach` -> `socket_close` -> `cancel_dispose` の順で行います。
-- **FIN_ACK を返した TCP 接続の閉じ方**: FIN_ACK を返した受信スレッドは、停止要求の前に `potr_internal_tcp_conn_set_drain_all()` で、全経路の接続世代を `tcp_drain_generation[i]` に記録します (`tcp_lifecycle_mutex[i]` で保護)。記録した世代の解放では、ソケットを閉じずに `tcp_drain_fd[i]` と `tcp_drain_watch[i]` へ移します。接続管理スレッドは、接続の終わりを確定した後に、ロックを保持せずに `potr_internal_tcp_conn_drain()` を呼び出し、相手が閉じるまで読んで捨ててから閉じます。条件と上限は [FIN 待ち合わせ仕様](fin-ordering.md#tcp-fin_ack-を返した側は相手が閉じるまで読んでから閉じる) を参照してください。
+- **FIN_ACK を返した TCP 接続の閉じ方**: FIN_ACK を返した受信スレッドは、停止要求の前に `potr_internal_tcp_conn_set_drain_all()` で、全経路の接続世代を `tcp_drain_generation[i]` に記録します (`tcp_lifecycle_mutex[i]` で保護)。記録した世代の解放では、ソケットを閉じずに `tcp_drain_fd[i]` と `tcp_drain_watch[i]` へ移します。接続管理スレッドは、その経路を有効な経路の数から除いた後 (最後の経路では、接続の終わりを確定した後) に、ロックを保持せずに `potr_internal_tcp_conn_drain()` を呼び出し、相手が閉じるまで読んで捨ててから閉じます。条件と上限は [FIN 待ち合わせ仕様](fin-ordering.md#tcp-fin_ack-を返した側は相手が閉じるまで読んでから閉じる) を参照してください。
 - **TCP のロックの取得順**: 複数のロックを重ねて取得する場合の順は、`potr_context.h` の `tcp_recv_mutex` の説明で定めます。`tcp_send_mutex[i]` は、相手が読まない間、送信可能を待って保持し続けるため、`tcp_state_mutex` を保持したまま取得しません。経路の選択は、`tcp_lifecycle_mutex[i]` の下で接続の有無を確かめます。
 - **TCP の閉じる期限**: 期限は、サービスを閉じるスレッドが 1 回だけ公開し、各スレッドは `potr_internal_tcp_close_remaining()` でロックを取得せずに確かめます。この関数は、期限で待機または書き込みを打ち切る場合に、打ち切りを `tcp_close_timed_out` へ記録します。DATA を送る役割の `potr_service_close()` は、相手の FIN_ACK を受けないまま打ち切りが記録された場合に、どのスレッドが打ち切ったかによらず `POTR_ERR_TIMEOUT` を返します。
 - **TCP の接続の終わりと次の接続の順序**: 最後の経路が切れたとき、接続管理スレッドは、`tcp_recv_mutex`、`tcp_state_mutex`、`send_window_mutex` を順に保持した 1 つの区間で接続の終わりを確定します。この区間で、有効な経路の数を 0 にし、接続の番号 (`tcp_connection_number`) を増やし、確認を待つデータを確かめられないデータとして記録し、送受信の状態を初期化します。次の接続の鍵の確立と公開も `tcp_recv_mutex` を保持して行うため、この区間が終わるまで始まりません。閉じる途中の経路だけが残っている間につながった経路は、前の接続へ加えずに、`tcp_ended_cv` で接続の終わりを待ちます。前のセッションの経路が残る間に、相手の新しいセッションを受け入れた場合も、同じ記録を行います。

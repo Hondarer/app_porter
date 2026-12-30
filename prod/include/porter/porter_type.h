@@ -342,7 +342,7 @@ typedef struct potr_global_config
     potr_time_setting
         tcp_health_timeout; /**< TCP 通信種別の既定 PING 応答タイムアウトです。DISABLED は監視を無効にします。 */
     potr_time_setting
-        tcp_close_timeout; /**< TCP close が共有する絶対待機期限です。VALUE のゼロは各待機を即時打ち切ります。 */
+        tcp_close_timeout; /**< TCP close が共有する絶対待機期限です。FIN_ACK を返した後に、相手が閉じるのを待つ時間の上限にも使います。VALUE のゼロは各待機を即時打ち切ります。 */
     uint32_t
         flow_control_capacity; /**< 通知キューの容量 [byte]。受信側が使用します。0 = フロー制御は無効 (デフォルト)。設定ファイル キー: flow_control_capacity。 */
     uint32_t

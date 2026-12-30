@@ -47,7 +47,7 @@ FIN.flags   = FIN | FIN_TARGET_VALID
 FIN.ack_num = send_window.next_seq
 ```
 
-DATA を 1 件も送信していない場合は no-data FIN とし、`FIN_TARGET_VALID` を付けません。
+DATA を 1 件も送信していない場合は no-data FIN とし、`FIN_TARGET_VALID` を付けません。TCP の `potr_service_close()` が送る FIN には、DATA を 1 件も送信していない場合も付けます。
 
 ### 閉塞による FIN: 完了目標を付けない
 
@@ -108,10 +108,10 @@ Table: 届いたことを確かめるための記録
 
 ```text
 FIN.flags に FIN_TARGET_VALID がない
-  → 即 DISCONNECTED
+  → 即 DISCONNECTED (TCP では、先に FIN_ACK を返す)
 
 FIN.flags に FIN_TARGET_VALID があり recv_window.next_seq == FIN.ack_num
-  → 即 DISCONNECTED
+  → 即 DISCONNECTED (TCP では、先に FIN_ACK を返す)
 
 FIN.flags に FIN_TARGET_VALID があり recv_window.next_seq != FIN.ack_num
   → pending_fin = true, fin_target_seq = FIN.ack_num
@@ -133,7 +133,7 @@ DATA 10 -> DISCONNECTED -> CONNECTED -> DISCONNECTED
 
 ### TCP: DISCONNECTED の直前に FIN_ACK を返信
 
-TCP では `pending_fin` が解消された時点、または no-data FIN / 追い付き済み FIN を受けた時点で、receiver は `FIN_ACK` を返信してから `POTR_EVENT_DISCONNECTED` を発火します。
+TCP では `pending_fin` が解消された時点、または完了目標のない FIN / 追い付き済み FIN を受けた時点で、receiver は `FIN_ACK` を返信してから `POTR_EVENT_DISCONNECTED` を発火します。
 
 ```text
 receiver:
@@ -172,7 +172,7 @@ Table: FIN と FIN_ACK を処理した側と、ソケットの閉じ方
 - 経路を閉塞した
 - サービスを続けられない異常 (`fatal_error`) が起きた
 
-ソケットを読むのは、接続の終わりを確定した後です。切断の通知と、待ち合わせありの送信の結果は、相手が閉じるのを待たずに返ります。その経路での次の接続は、読み終えてから始めます。
+ソケットを読むのは、その経路を有効な経路の数から除いた後です。最後の経路では、接続の終わりを確定した後になります。切断の通知と、待ち合わせありの送信の結果は、相手が閉じるのを待たずに返ります。その経路での次の接続は、読み終えてから始めます。
 
 ### TCP: 捨てたデータがある場合は FIN_ACK を返さない
 
@@ -247,14 +247,16 @@ FIN_ACK 受信
 → socket teardown
 ```
 
-### no-data FIN
+### 完了目標のない FIN
 
 ```text
 FIN.flags = FIN
 FIN_TARGET_VALID なし
+→ TCP では FIN_ACK を返信
 → receiver は即 DISCONNECTED
-→ TCP では続けて FIN_ACK を返信
 ```
+
+TCP で完了目標のない FIN は、閉塞による FIN だけです。
 
 ## エッジ ケース
 
