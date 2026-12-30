@@ -111,7 +111,7 @@ class porter_test_clock
 
         for (;;)
         {
-            const cplat_timespan slice = {0, std::max<int64_t>(std::min(remaining_ns, kSliceNs), 0)};
+            const cplat_timespan slice = {0, std::max<int64_t>(std::min<int64_t>(remaining_ns, kSliceNs), 0)};
             const int ret = delegate_real_cplat_condvar_wait(cv, lock, slice);
             cplat_monotonic_time now = {};
 

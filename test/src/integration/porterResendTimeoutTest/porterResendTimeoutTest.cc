@@ -1070,8 +1070,8 @@ class porterResendTimeoutSlowTest : public porterResendTimeoutKeepTest
 TEST_P(porterResendTimeoutSlowTest, slow_receiver_reads_arrived_resend)
 {
     // Arrange
-    constexpr size_t kWarmUpCount = 16U; /* 送出上限を受け取るまでに送るメッセージの数 */
-    constexpr int64_t kSentCount = 60;   /* "lost" に続けて送るメッセージの数 */
+    static constexpr size_t kWarmUpCount = 16U; /* 送出上限を受け取るまでに送るメッセージの数 */
+    static constexpr int64_t kSentCount = 60;   /* "lost" に続けて送るメッセージの数 */
 
     // [サブ手順参照 名前=porterResendTimeoutTest.SetUp 回数=PARAM]
     // [サブ手順参照 名前=porterResendTimeoutTest.useClock 回数=PARAM]
