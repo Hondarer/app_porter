@@ -278,7 +278,8 @@ static int wait_for_work(potr_context *ctx, const wake_time *wake)
             renewal->stopping = 1;
         }
 
-        if (wake->needs_retry != 0)
+        /* 合図がないまま間隔より早く戻った場合は、間隔をおいてからやり直せるよう、待ち直す。 */
+        if (wake->needs_retry != 0 && wait_result == CPLAT_ERR_TIMEOUT)
         {
             break;
         }

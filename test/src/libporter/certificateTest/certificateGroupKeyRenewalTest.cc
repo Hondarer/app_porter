@@ -74,12 +74,13 @@ class certificateGroupKeyRenewalTest : public Test
         ctx->sock[0] = static_cast<cplat_socket>(7);
         ctx->health_timeout.control = POTR_TIME_CONTROL_VALUE;
         ctx->health_timeout.value = cplat_timespan{kHealthTimeoutSec, 0};
+        ctx->group_key_renew_interval.control = POTR_TIME_CONTROL_DISABLED;
         ctx->flow_control_config.request_lifetime = cplat_timespan{60, 0};
         ctx->flow_control_config.monitored_receiver_count = 2U;
         ctx->group_keys.current.number = 1U;
         potr_internal_tx_session_init(&ctx->tx_session);
 
-        // [状態] - いまの鍵の番号が 1、health_timeout が 1 秒の、証明書方式の multicast の送信者を用意する。
+        // [状態] - いまの鍵の番号が 1、health_timeout が 1 秒で、周期では鍵を替えない、証明書方式の multicast の送信者を用意する。
         // [状態確認] - certificate_mutex を作成できること。
         ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&ctx->certificate_mutex));
 
@@ -215,6 +216,8 @@ struct FailureCase
     const char *name;
     int failing_clock_call; /**< 鍵を替えることを求めた後に、時計の取得を失敗させる呼び出しの順番。0 は失敗させない。 */
     int fails_random;       /**< 乱数の取得を 1 回失敗させる場合は 1。 */
+    int wakes_early;        /**< やり直しの間隔をおく待機を、1 回目だけ合図なしですぐに戻す場合は 1。 */
+    int _pad;
 };
 
 void PrintTo(const FailureCase &, std::ostream *);
@@ -229,7 +232,7 @@ class certificateGroupKeyReleaseTest : public certificateGroupKeyRenewalTest, pu
 {
 };
 
-// 証明書の検証で不合格の受信者と、返信のないまま期限が過ぎた受信者の、認証の状態を消した時点で、その受信者の送出上限が残りの受信者への送信を止めなくなることの確認
+// 次に鍵を替えるとき、証明書の検証で不合格の受信者と、返信のないまま配布の期限が過ぎた受信者の、認証の状態を消し、その時点で、その受信者の送出上限が残りの受信者への送信を止めなくなることの確認
 // potr-req: id=POTR-SECURITY-FUNC-017; uuid=51aa870b-c12e-43ab-967f-038b0c618785
 TEST_P(certificateGroupKeyReleaseTest, released_receiver_does_not_stop_sending)
 {
@@ -265,15 +268,7 @@ TEST_P(certificateGroupKeyReleaseTest, released_receiver_does_not_stop_sending)
     // Act
     const int suppressed_before = IsSuppressed();
     const int start_ret = potr_internal_group_key_renewal_start(ctx); // [手順] - 鍵を替えるスレッドを始める。
-
-    if (GetParam().is_silent != 0)
-    {
-        potr_internal_group_key_renewal_wake(ctx); // [手順] - 期限切れの場合は、状態を見直させる。
-    }
-    else
-    {
-        potr_internal_group_key_renewal_request(ctx); // [手順] - 不合格の場合は、鍵を替えることを求める。
-    }
+    potr_internal_group_key_renewal_request(ctx);                     // [手順] - 鍵を替えることを求める。
 
     // [手順] - 外される受信者の認証の状態が消えるまで待つ。
     const bool released = WaitUntil([this] { return Find(kLeavingSession)->certificate.established == 0; });
@@ -371,7 +366,7 @@ class certificateGroupKeyRetryTest : public certificateGroupKeyRenewalTest, publ
 {
 };
 
-// 時計または乱数の取得に 1 回失敗しても、次の周期や求めを待たずに、間隔をおいてやり直し、新しい鍵を配ることの確認
+// 時計または乱数の取得に 1 回失敗しても、次の周期や求めを待たずに、間隔をおいてやり直し、新しい鍵を配ることの確認。待機が合図なしで早く戻った場合も、間隔をおくこと
 // potr-req: id=POTR-SECURITY-FUNC-017; uuid=51aa870b-c12e-43ab-967f-038b0c618785
 TEST_P(certificateGroupKeyRetryTest, distribution_is_retried_after_failure)
 {
@@ -384,10 +379,29 @@ TEST_P(certificateGroupKeyRetryTest, distribution_is_retried_after_failure)
     std::chrono::steady_clock::time_point failed_at;
     std::chrono::steady_clock::time_point sent_at;
     int sent_count = 0;
+    int early_wakes = 0;
 
     // [サブ手順参照 名前=certificateGroupKeyRenewalTest.AddReceiver 回数=PARAM]
     // [状態確認] - AddReceiver() で致命的な失敗がないこと。
     ASSERT_NO_FATAL_FAILURE(AddReceiver(kStayingSession, 1000U));
+
+    // [状態] - cplat_condvar_wait() が、param.wakes_early が 1 なら、失敗の後の 1 回目だけ、合図がないまますぐに CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_condvar_wait(_, _, _))
+        .WillByDefault(
+            [&](cplat_condvar *cv, cplat_local_lock *mtx, const cplat_timespan timeout)
+            {
+                {
+                    std::lock_guard<std::mutex> lock(mutex);
+
+                    if (GetParam().wakes_early != 0 && early_wakes == 0 &&
+                        failed_at != std::chrono::steady_clock::time_point())
+                    {
+                        early_wakes++;
+                        return static_cast<int>(CPLAT_OK);
+                    }
+                }
+                return delegate_real_cplat_condvar_wait(cv, mtx, timeout);
+            });
 
     // [状態] - cplat_monotonic_time_now() が、数え始めてから param.failing_clock_call 回目だけ失敗するように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -460,7 +474,10 @@ TEST_P(certificateGroupKeyRetryTest, distribution_is_retried_after_failure)
     const auto waited_ms = std::chrono::duration_cast<std::chrono::milliseconds>(sent_at - failed_at).count();
 
     // Assert
-    EXPECT_TRUE(sent); // [確認_正常系 回数=PARAM] - 3 秒以内に KEY を送ること。
+    EXPECT_TRUE(sent); // [確認_正常系 回数=PARAM] - 10 秒以内に KEY を送ること。
+
+    // [確認_正常系 回数=PARAM] - 待機を合図なしで戻した回数が、param.wakes_early であること。
+    EXPECT_EQ(GetParam().wakes_early, early_wakes);
 
     // [確認_正常系 回数=PARAM] - 受信者に配る鍵の番号が 2 であること。
     EXPECT_EQ(2U, Find(kStayingSession)->certificate.key_number_waiting);
@@ -470,9 +487,9 @@ TEST_P(certificateGroupKeyRetryTest, distribution_is_retried_after_failure)
 }
 // [サブ手順参照 名前=certificateGroupKeyRenewalTest.TearDown 回数=PARAM]
 
-INSTANTIATE_TEST_SUITE_P(Failures, certificateGroupKeyRetryTest,
-                         Values(FailureCase{"clock_at_start", 1, 0}, FailureCase{"clock_at_verification", 2, 0},
-                                FailureCase{"clock_at_distribution", 3, 0}, FailureCase{"clock_at_sending", 4, 0},
-                                FailureCase{"random", 0, 1}),
-                         [](const TestParamInfo<FailureCase> &param_info)
-                         { return std::string(param_info.param.name); });
+INSTANTIATE_TEST_SUITE_P(
+    Failures, certificateGroupKeyRetryTest,
+    Values(FailureCase{"clock_at_start", 1, 0, 0, 0}, FailureCase{"clock_at_verification", 2, 0, 0, 0},
+           FailureCase{"clock_at_distribution", 3, 0, 0, 0}, FailureCase{"clock_at_sending", 4, 0, 0, 0},
+           FailureCase{"random", 0, 1, 0, 0}, FailureCase{"clock_with_early_wake", 1, 0, 1, 0}),
+    [](const TestParamInfo<FailureCase> &param_info) { return std::string(param_info.param.name); });
