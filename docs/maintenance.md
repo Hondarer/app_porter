@@ -62,3 +62,21 @@ porter 直下で `make`、`make test`、宣言や Doxygen 出力を変更した�
 
 Linux では porter と cplat に加え、cjson、zlib、testfw の共有ライブラリを探索できる環境が必要です。  
 ビルド後は内容のある `.warn` を確認し、Windows/MSVC の未実行結果を Linux/GCC の結果と混同しないでください。
+
+### Windows の Firewall の確認画面
+
+マルチキャストとブロードキャストの受信と、サンプルの `tcpServer` は、すべてのアドレスで待ち受けます。Windows では、次の実行ファイルを初めて動かすと、Firewall の確認画面が出ます。
+
+- `porterSendRecvTest`
+- `certificateTest` (`test/src/integration/` にあるもの)
+- `porterBlockTest`
+- `porterReceiveStallTest`
+- `porterResendTimeoutTest`
+- `porterSendRateLimitTest`
+- `porterTraceSuppressTest`
+- `tcpServerPreforkTest`
+- `tcpServerWindowsTest`
+- `tcpServer` (`tcpServerPreforkTest` が起動)
+
+「キャンセル」を選んでも、テストは成功します。同じパソコンの中の通信だけを使うためです。「キャンセル」を選ぶと、その実行ファイルへの受信を止める規則が残り、同じ場所の実行ファイルでは、次から画面が出ません。  
+新しいテストでは、マルチキャストとブロードキャストの受信のほかは、`127.0.0.1` で待ち受けてください。
