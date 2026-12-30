@@ -294,16 +294,27 @@ class TraceRecorderTest : public Test
         std::filesystem::remove_all(root);
     }
 
-    /* サービス 1031 の記録を有効にする内容です。items には、output_dir 以外の項目を "キー": 値 の並びで渡します。 */
+    /*
+     * サービス 1031 の記録を有効にする内容で、専用ファイルを書き換える。items には、output_dir 以外の項目を "キー": 値 の並びで渡す。
+     * 製品は、更新日時と大きさのどちらも前と同じなら、変更がないと判断する。
+     * 続けて書き換えると更新日時が同じになり得るため、末尾を空白で埋め、書き換えるたびに大きさを 1 バイトずつ増やす。
+     */
     void write_config(const std::string &dir, const std::string &items = R"("verbosity": "full")", bool enabled = true)
     {
-        std::ofstream out(trace_path, std::ios::binary | std::ios::trunc);
-        out << R"({ "1031": { "enabled": )" << (enabled ? "true" : "false") << R"(, "output_dir": ")" << dir << "\"";
+        std::string text = R"({ "1031": { "enabled": )" + std::string(enabled ? "true" : "false") +
+                           R"(, "output_dir": ")" + dir + "\"";
         if (!items.empty())
         {
-            out << ", " << items;
+            text += ", " + items;
         }
-        out << " } }";
+        text += " } }";
+
+        ASSERT_LT(text.size(), config_size);
+        text.resize(config_size, ' ');
+        config_size++;
+
+        std::ofstream out(trace_path, std::ios::binary | std::ios::trunc);
+        out << text;
     }
 
     int create(potr_type type = POTR_TYPE_UNICAST)
@@ -645,6 +656,7 @@ class TraceRecorderTest : public Test
     std::atomic<int64_t> joins_done{0};
     std::atomic<int64_t> detaches{0};
     std::atomic<int64_t> condvar_disposes{0};
+    size_t config_size = 4096;             /* 次に書く専用ファイルの大きさ [byte] */
     std::atomic<int64_t> condvar_waits{0}; /* 条件変数で待った回数 */
     int64_t gate_closed = 0;
     int64_t gate_passes = 0; /* gate_closed の間に、進めてよい書き込みの残りの回数 */
