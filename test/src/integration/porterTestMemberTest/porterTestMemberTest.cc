@@ -405,14 +405,19 @@ TEST_F(porterTestMemberTest, sends_to_selected_peer_and_to_all)
     // [手順] - メンバー 1 から、範囲の端局 3 へ設定ファイルを送信する。
     const bool actual_file = runCommand(0U, "file -t 3@127.0.0.130 " + config_paths[0], "ファイル送信完了");
 
-    // [手順] - メンバー 3 から、相手を省略して送信する。
-    const bool actual_all = runCommand(2U, "send to-everyone", "送信完了。");
+    // [手順] - メンバー 3 から、相手を省略して送信し、2 局の結果が表示されるまで待機する。結果の行は "送信完了。" の後に表示される。
+    const bool actual_all_first = runCommand(2U, "send to-everyone", "  メンバー 1 peer_id=1: POTR_OK");
+    const bool actual_all_second = tryWaitForOutput(stations[2], "  メンバー 2 peer_id=2: POTR_OK", kWaitMs);
 
     // [手順] - メンバー 1 と 2 が、メンバー 3 の送信を受信するまで待機する。
     const bool actual_first =
         tryWaitForOutput(stations[0], "[メンバー 3@127.0.0.130 peer_id=2] 受信 (11 バイト): to-everyone", kWaitMs);
     const bool actual_second =
         tryWaitForOutput(stations[1], "[メンバー 3@127.0.0.130 peer_id=2] 受信 (11 バイト): to-everyone", kWaitMs);
+
+    // [手順] - メンバー 2 が、メンバー 1 からの固定の相手 2 あての送信を受信するまで待機する。
+    const bool actual_to_fixed =
+        tryWaitForOutput(stations[1], "[メンバー 1 peer_id=1] 受信 (8 バイト): to-fixed", kWaitMs);
 
     // [手順] - メンバー 3 が、設定ファイルの内容を受信するまで待機する。
     const bool actual_third = tryWaitForOutput(stations[2], "テスト用の共通設定", kWaitMs);
@@ -424,13 +429,12 @@ TEST_F(porterTestMemberTest, sends_to_selected_peer_and_to_all)
     EXPECT_TRUE(actual_fixed);
     EXPECT_TRUE(actual_station); // [確認_正常系] - 範囲の端局への送信の結果が、アドレスを付けて表示されること。
     EXPECT_TRUE(actual_file);    // [確認_正常系] - ファイルの送信が完了すること。
-    EXPECT_TRUE(actual_all);     // [確認_正常系] - 全員への送信が完了すること。
     EXPECT_TRUE(actual_first);   // [確認_正常系] - メンバー 1 の受信の表示に、メンバー ID と peer_id が付くこと。
     EXPECT_TRUE(actual_second);  // [確認_正常系] - メンバー 2 の受信の表示に、メンバー ID と peer_id が付くこと。
     EXPECT_TRUE(actual_third);   // [確認_正常系] - メンバー 3 が、ファイルの内容を受信すること。
 
     // [確認_正常系] - 固定の相手 2 あての送信を、メンバー 2 が受信すること。
-    EXPECT_THAT(output_second, HasSubstr("[メンバー 1 peer_id=1] 受信 (8 バイト): to-fixed"));
+    EXPECT_TRUE(actual_to_fixed);
 
     // [確認_正常系] - 固定の相手 2 あての送信を、メンバー 3 が受信しないこと。
     EXPECT_THAT(output_third, Not(HasSubstr("to-fixed")));
@@ -441,9 +445,9 @@ TEST_F(porterTestMemberTest, sends_to_selected_peer_and_to_all)
     // [確認_正常系] - 範囲の端局 3 あての送信を、メンバー 2 が受信しないこと。
     EXPECT_THAT(output_second, Not(HasSubstr("to-station")));
 
-    // [確認_正常系] - 全員への送信の結果に、2 局の行があること。
-    EXPECT_THAT(output_third,
-                AllOf(HasSubstr("  メンバー 1 peer_id=1: POTR_OK"), HasSubstr("  メンバー 2 peer_id=2: POTR_OK")));
+    EXPECT_THAT(output_third, HasSubstr("送信完了。")); // [確認_正常系] - 全員への送信が完了すること。
+    EXPECT_TRUE(actual_all_first);  // [確認_正常系] - 全員への送信の結果に、メンバー 1 の行があること。
+    EXPECT_TRUE(actual_all_second); // [確認_正常系] - 全員への送信の結果に、メンバー 2 の行があること。
 
     // Cleanup
     // [サブ手順参照 名前=porterTestMemberTest.TearDown]
