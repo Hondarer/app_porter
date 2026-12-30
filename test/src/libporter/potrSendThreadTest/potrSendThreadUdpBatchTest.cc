@@ -352,6 +352,14 @@ TEST_F(potrSendThreadUdpBatchTest, udp_messages_are_packed_up_to_own_limit)
     // Act_2
     ctx.service.pack_wait.control = POTR_TIME_CONTROL_VALUE;
     ctx.service.pack_wait.value = cplat_timespan{1, 0}; // [状態] - パッキング待ちを 1 秒とする。
+    // [状態] - 待つ前に期限が過ぎないよう、cplat_monotonic_time_now() から、出力引数に 1 秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [](cplat_monotonic_time *out)
+            {
+                *out = cplat_monotonic_time{1, 0};
+                return CPLAT_OK;
+            });
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
     const int actual_ret_2 = runQueue();
 

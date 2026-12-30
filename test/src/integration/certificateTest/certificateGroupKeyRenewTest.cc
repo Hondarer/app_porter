@@ -41,6 +41,7 @@ constexpr int64_t kBeforeDeadlineMs = 20000;    /**< 期限の前まで時計を
 constexpr int64_t kPastDeadlineMs = 15000;      /**< 続けて期限の後まで時計を進める幅。 */
 constexpr int64_t kSteppedPeriodMs = 60000;     /**< テストが時計を進めて到来させる場合の group_key_renew_interval。 */
 constexpr int64_t kStepMs = 5000;               /**< 条件が成り立つまで時計を進める場合の、1 回の幅。 */
+constexpr int64_t kKeyResendMs = 3000;          /**< KEY を送り直す間隔。kSteppedTimeoutMs の 10 分の 1。 */
 constexpr uint32_t kGroupAddress = 0xEFFF5648U; /**< 239.255.86.72。certificate_configuration の設定と同じ値。 */
 
 /** 受信役が受け取った通知の記録です。 */
@@ -757,6 +758,29 @@ class certificateGroupKeyRenewClockTest : public certificateGroupKeyRenewTest
         return wait_for(condition);
     }
 
+    /**
+     * 送信役の鍵の番号が 2 になるまで待ちます。losses は、失わせる KEY と KEY_ACK の数の合計です。
+     * 時計を 5 秒ずつ進めるのは、鍵を配り始めるまでです。配り始めた後は、KEY か KEY_ACK が失われるたびに、
+     * KEY を送り直す間隔だけ進めます。返信が遅れても、鍵を配る期限 (30 秒) を過ぎて切り替わることはありません。
+     */
+    bool wait_for_switch(unsigned losses)
+    {
+        if (!advance_until([&] { return is_distributing() || current_key() == 2U; }, kSteppedPeriodMs + kStepMs))
+        {
+            return false;
+        }
+
+        for (unsigned i = 1U; i <= losses; i++)
+        {
+            if (!wait_for([&] { return lost_.load() >= i; }) || !advance(kKeyResendMs))
+            {
+                return false;
+            }
+        }
+
+        return wait_for([&] { return current_key() == 2U; });
+    }
+
     porter_test_clock clock_;
     testing::NiceMock<Mock_cplat> mock_cplat_;
 };
@@ -823,8 +847,8 @@ TEST_P(certificateGroupKeyRenewLossTest, data_continues_while_key_is_replaced)
     // Act
     const int trigger_ret = trigger(param.trigger); // [手順] - 送信を続けながら、param の契機で鍵を替える。
 
-    // [手順] - 周期の到来と KEY の送り直しの時刻が来るように、時計を 5 秒ずつ進めながら、切り替えを待つ。
-    const bool switched = advance_until([&] { return current_key() == 2U; }, kSteppedPeriodMs + kStepMs);
+    // [手順] - 周期の到来と KEY の送り直しの時刻が来るように、時計を進めながら、切り替えを待つ。
+    const bool switched = wait_for_switch(param.key_losses + param.acknowledgement_losses);
     std::this_thread::sleep_for(std::chrono::milliseconds(300)); // [手順] - 替えた後も 300 ミリ秒の間、送信を続ける。
     stop_sending();
     bool arrived = true;
@@ -905,8 +929,8 @@ TEST_P(certificateGroupKeyRenewRevocationTest, revoked_receiver_is_excluded)
     // Act
     const int trigger_ret = trigger(GetParam()); // [手順] - 送信を続けながら、param の契機で鍵を替える。
 
-    // [手順] - 周期が来るように、時計を 5 秒ずつ進めながら、切り替えを待つ。
-    const bool switched = advance_until([&] { return current_key() == 2U; }, kSteppedPeriodMs + kStepMs);
+    // [手順] - 周期が来るように、時計を進めながら、切り替えを待つ。
+    const bool switched = wait_for_switch(0U);
     const size_t sent_at_switch = sent_count_.load() + 1U; /* 送信の途中にあり得る 1 個を含む。 */
 
     // [手順] - 受信役 0 が切断を通知するまで、時計を 5 秒ずつ進めながら待機する。
@@ -914,9 +938,10 @@ TEST_P(certificateGroupKeyRenewRevocationTest, revoked_receiver_is_excluded)
         advance_until([&] { return snapshot(0U).disconnected == 1U; }, kSteppedTimeoutMs + kStepMs);
     const unsigned handshakes_before = handshakes_[0].load();
 
-    // [手順] - 受信役 0 が鍵の確立をやり直すまで待ち、その後も 1 秒の間、送信を続ける。
+    // [手順] - 受信役 0 が鍵の確立をやり直すまで待ち、その後も 1 秒の間、かつ切り替えの後に 20 個を送るまで、送信を続ける。
     const bool retried = wait_for([&] { return handshakes_[0].load() > handshakes_before; });
     std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+    (void)wait_for([&] { return sent_count_.load() >= sent_at_switch + 20U; });
     stop_sending();
     const bool arrived = wait_for_last_message(1U) && wait_for_last_message(2U);
     const size_t received_at_end = received_messages(0U).size();
@@ -982,21 +1007,34 @@ TEST_F(certificateGroupKeyRenewTest, sending_at_full_speed_does_not_stop_when_re
     revocations.replace("client_revoked_crl.pem");
     const std::string text(200U, 'x');
     int send_ret = POTR_OK;
-    int renew_ret = POTR_OK;
+    int renew_ret = POTR_ERR_UNKNOWN;
     std::chrono::steady_clock::duration longest{0};
     const auto started = std::chrono::steady_clock::now();
+    auto switched = started; /* 鍵の番号が 2 になったことを確かめた時刻。 */
+    size_t sent_before = 0U; /* 鍵の交換を求める前に送った数。 */
+    size_t sent_after = 0U;  /* 鍵の番号が 2 になった後に送った数。 */
     bool is_requested = false;
+    bool is_switched = false;
 
     // Pre-Assert
 
     // Act
-    // [手順] - 間をおかずに 3 秒の間送り続け、1 秒が過ぎた時点で potr_service_renew_group_key() を呼び出す。
-    while (send_ret == POTR_OK && std::chrono::steady_clock::now() - started < std::chrono::seconds(3))
+    // [手順] - 間をおかずに送り続け、1 秒が過ぎ、かつ 100 個を送った時点で potr_service_renew_group_key() を呼び出す。
+    // [手順] - 鍵の番号が 2 になった後も、2 秒が過ぎ、かつ 100 個を送るまで続ける。全体では最長 20 秒とする。
+    while (send_ret == POTR_OK && std::chrono::steady_clock::now() - started < std::chrono::seconds(20) &&
+           (sent_after < 100U || std::chrono::steady_clock::now() - switched < std::chrono::seconds(2)))
     {
-        if (!is_requested && std::chrono::steady_clock::now() - started >= std::chrono::seconds(1))
+        if (!is_requested && sent_before >= 100U &&
+            std::chrono::steady_clock::now() - started >= std::chrono::seconds(1))
         {
             is_requested = true;
             renew_ret = potr_service_renew_group_key(sending_);
+        }
+
+        if (is_requested && !is_switched && current_key() == 2U)
+        {
+            is_switched = true;
+            switched = std::chrono::steady_clock::now();
         }
 
         const auto before = std::chrono::steady_clock::now();
@@ -1006,6 +1044,9 @@ TEST_F(certificateGroupKeyRenewTest, sending_at_full_speed_does_not_stop_when_re
         {
             longest = elapsed;
         }
+
+        sent_before += is_requested ? 0U : 1U;
+        sent_after += is_switched ? 1U : 0U;
     }
 
     const unsigned key = current_key();
@@ -1014,6 +1055,7 @@ TEST_F(certificateGroupKeyRenewTest, sending_at_full_speed_does_not_stop_when_re
     EXPECT_EQ(POTR_OK, send_ret);  // [確認_正常系] - 送信がすべて成功すること。
     EXPECT_EQ(POTR_OK, renew_ret); // [確認_正常系] - renew_ret が POTR_OK であること。
     EXPECT_EQ(2U, key);            // [確認_正常系] - 送信役の鍵の番号が 2 になること。
+    EXPECT_LE(100U, sent_after);   // [確認_正常系] - 鍵を替えた後に、メッセージを 100 個以上送ったこと。
 
     // [確認_正常系] - 1 回の送信にかかった時間の最長が、10 秒より短いこと。
     EXPECT_GT(10000, std::chrono::duration_cast<std::chrono::milliseconds>(longest).count());

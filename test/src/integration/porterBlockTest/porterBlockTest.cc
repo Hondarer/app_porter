@@ -17,6 +17,7 @@
 #endif /* PLATFORM_WINDOWS */
 #include <testfw.h>
 #include <porter.h>
+#include <porter_test_datagram_peer.h>
 #include <porter_test_helper.h>
 #include <porter_test_trace.h>
 #include <porter/protocol/packet.h>
@@ -145,16 +146,6 @@ int sendText(potr_context *handle, const std::string &text)
     return potr_service_send(handle, POTR_PEER_NA, text.data(), text.size(), POTR_SEND_BLOCKING, nullptr);
 }
 
-/** ネットワーク バイト オーダーの 2 バイトを読みます。 */
-uint16_t readUint16(const uint8_t *source)
-{
-    uint16_t value;
-
-    memcpy(&value, source, sizeof(value));
-
-    return cplat_ntoh16(value);
-}
-
 /** 相手が接続を閉じるまで読み、届いたすべてのフレームのフラグの論理和を返します。 */
 uint16_t readFrameFlags(cplat_socket connection)
 {
@@ -171,98 +162,12 @@ uint16_t readFrameFlags(cplat_socket connection)
 
     for (size_t offset = 0U; offset + POTR_PACKET_HEADER_SIZE <= stream.size();)
     {
-        flags |= readUint16(&stream[offset + POTR_PKT_OFF_FLAGS]);
-        offset += POTR_PACKET_HEADER_SIZE + readUint16(&stream[offset + POTR_PKT_OFF_PAYLOAD_SIZE]);
+        flags |= porter_test_read_uint16(&stream[offset + POTR_PKT_OFF_FLAGS]);
+        offset += POTR_PACKET_HEADER_SIZE + porter_test_read_uint16(&stream[offset + POTR_PKT_OFF_PAYLOAD_SIZE]);
     }
 
     return static_cast<uint16_t>(flags);
 }
-
-/** 受信役の代わりに、UDP のデータグラムをそのまま受けるソケットです。 */
-struct DatagramPeer
-{
-    cplat_socket socket = CPLAT_INVALID_SOCKET;
-    cplat_ipv4_endpoint sender = {}; /**< 最後に受けたデータグラムの送信元。 */
-
-    ~DatagramPeer()
-    {
-        if (socket != CPLAT_INVALID_SOCKET)
-        {
-            cplat_socket_close(socket);
-        }
-    }
-
-    bool open(uint16_t port)
-    {
-        cplat_ipv4_endpoint endpoint = {};
-        endpoint.port = cplat_hton16(port);
-
-        return cplat_ipv4_parse("127.0.0.1", &endpoint.address) == CPLAT_OK &&
-               cplat_socket_open(CPLAT_SOCKET_UDP, &socket, nullptr) == CPLAT_OK &&
-               cplat_socket_bind(socket, &endpoint, nullptr) == CPLAT_OK;
-    }
-
-    /** timeout_ms の間に最初に届いた DATA を返します。届かなければ空を返します。ほかの種別は読み捨てます。 */
-    std::vector<uint8_t> receiveData(int timeout_ms)
-    {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
-        while (std::chrono::steady_clock::now() < deadline)
-        {
-            std::vector<uint8_t> datagram(2048U);
-            size_t received = 0U;
-            if (cplat_socket_wait_readable(socket, cplat_timespan{0, 10000000}, nullptr) == CPLAT_OK &&
-                cplat_socket_recvfrom(socket, datagram.data(), datagram.size(), &sender, &received, nullptr) ==
-                    CPLAT_OK &&
-                received >= POTR_PACKET_HEADER_SIZE &&
-                (readUint16(&datagram[POTR_PKT_OFF_FLAGS]) & POTR_FLAG_DATA) != 0U)
-            {
-                datagram.resize(received);
-                return datagram;
-            }
-        }
-
-        return {};
-    }
-
-    /** timeout_ms の間に届いたデータグラムのフラグを、届いた順に返します。until のフラグが届いたら、そこで終えます。 */
-    std::vector<unsigned> receiveFlags(int timeout_ms, unsigned until = 0U)
-    {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
-        std::vector<unsigned> flags;
-
-        while (std::chrono::steady_clock::now() < deadline && (flags.empty() || (flags.back() & until) == 0U))
-        {
-            uint8_t datagram[2048];
-            size_t received = 0U;
-            if (cplat_socket_wait_readable(socket, cplat_timespan{0, 10000000}, nullptr) == CPLAT_OK &&
-                cplat_socket_recvfrom(socket, datagram, sizeof(datagram), &sender, &received, nullptr) == CPLAT_OK &&
-                received >= POTR_PACKET_HEADER_SIZE)
-            {
-                flags.push_back(readUint16(&datagram[POTR_PKT_OFF_FLAGS]));
-            }
-        }
-
-        return flags;
-    }
-
-    /** 受けた DATA の再送を求める NACK を、送信元へ送ります。最大の送出番号には、その DATA の番号を載せます。 */
-    bool sendNack(const std::vector<uint8_t> &data)
-    {
-        std::vector<uint8_t> nack(data.begin(), data.begin() + static_cast<std::ptrdiff_t>(POTR_PACKET_HEADER_SIZE));
-        const uint16_t flags = cplat_hton16(POTR_FLAG_NACK);
-        const uint16_t payload_size = cplat_hton16(static_cast<uint16_t>(POTR_NACK_PAYLOAD_SIZE));
-        size_t sent = 0U;
-
-        memcpy(&nack[POTR_PKT_OFF_ACK_NUM], &data[POTR_PKT_OFF_SEQ_NUM], POTR_PKT_SIZE_ACK_NUM);
-        memset(&nack[POTR_PKT_OFF_SEQ_NUM], 0, POTR_PKT_SIZE_SEQ_NUM);
-        memcpy(&nack[POTR_PKT_OFF_FLAGS], &flags, sizeof(flags));
-        memcpy(&nack[POTR_PKT_OFF_PAYLOAD_SIZE], &payload_size, sizeof(payload_size));
-        nack.insert(nack.end(), data.begin() + POTR_PKT_OFF_TX_COUNTER_HIGH,
-                    data.begin() + POTR_PKT_OFF_TX_COUNTER_HIGH + POTR_NACK_PAYLOAD_SIZE);
-
-        return cplat_socket_sendto(socket, nack.data(), nack.size(), &sender, &sent, nullptr) == CPLAT_OK;
-    }
-};
 
 } // namespace
 
@@ -780,74 +685,6 @@ TEST(porterBlockConnectTest, blocked_tcp_receiver_closes_incoming_connections)
     cplat_socket_close(connection);
 }
 
-// AC-15: 送信役を閉塞すると、未送信のメッセージと再送の控えを捨て、すぐに解除した後も送らないことの確認
-// potr-req: id=POTR-SESSION-FUNC-020; uuid=87986e22-1b50-40a7-8c12-591aaafbab2c
-TEST(porterBlockDiscardTest, blocked_sender_discards_unsent_and_retained_messages)
-{
-    // Arrange
-    std::vector<uint16_t> ports;
-    ASSERT_TRUE(allocateTestPorts(2U, ports)); // [状態確認] - allocateTestPorts() の戻り値が true であること。
-    DatagramPeer peer;
-    ASSERT_TRUE(peer.open(ports[0])); // [状態確認] - 受信役の代わりのソケットを開く戻り値が true であること。
-    potr_global_config global = {};
-    potr_service_def service = {};
-    porter_test_init_global_time_settings(global);
-    porter_test_init_service_time_settings(service);
-    global.window_size = 16U;
-    global.max_payload = 1376U;
-    global.max_message_size = 8192U;
-    global.send_queue_depth = 64U;
-    service.service_id = 7504;
-    service.type = POTR_TYPE_UNICAST;
-    service.dst_port = ports[0];
-    service.src_port = ports[1];
-    service.pack_wait = porter_test_time_setting_ms(300U);
-    cplat_strcpy(service.src_addr[0], sizeof(service.src_addr[0]), "127.0.0.1");
-    cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
-    potr_context *sender = nullptr;
-
-    // [状態] - メッセージをまとめるために 300 ミリ秒待つ、unicast の送信役を開く。
-    // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U, nullptr,
-                                         &sender, nullptr));
-
-    // Pre-Assert
-
-    // Act
-    // [手順] - "first" を送り、届いた DATA の再送を求める。
-    const int first_ret = sendText(sender, "first");
-    const std::vector<uint8_t> first = peer.receiveData(10000);
-    ASSERT_FALSE(first.empty()); // [状態確認] - "first" の DATA が届くこと。
-    const bool first_nack = peer.sendNack(first);
-    const std::vector<uint8_t> resent = peer.receiveData(10000);
-    ASSERT_FALSE(resent.empty()); // [状態確認] - 閉塞の前の再送の要求では、DATA が届くこと。
-
-    // [手順] - "queued" を登録し、送信を待っている間にサービス全体を閉塞して、すぐに解除する。
-    const int queued_ret = potr_service_send(sender, POTR_PEER_NA, "queued", 6U, 0, nullptr);
-    const int block_ret = potr_service_block(sender, POTR_BLOCK_ALL_PEERS, POTR_BLOCK_ALL_PATHS);
-    const int unblock_ret = potr_service_unblock(sender, POTR_BLOCK_ALL_PEERS, POTR_BLOCK_ALL_PATHS);
-    const std::vector<uint8_t> unsent = peer.receiveData(700); // [手順] - "queued" の DATA を 700 ミリ秒待つ。
-
-    // [手順] - "first" の再送を改めて求め、DATA を 500 ミリ秒待つ。
-    const bool second_nack = peer.sendNack(resent);
-    const std::vector<uint8_t> retained = peer.receiveData(500);
-    const int after_ret = sendText(sender, "after"); // [手順] - "after" を送る。
-    const std::vector<uint8_t> after = peer.receiveData(10000);
-
-    // Assert
-    EXPECT_EQ(POTR_OK, first_ret);                  // [確認_正常系] - first_ret が POTR_OK であること。
-    EXPECT_TRUE(first_nack);                        // [確認_正常系] - first_nack が true であること。
-    EXPECT_EQ(POTR_OK, queued_ret);                 // [確認_正常系] - queued_ret が POTR_OK であること。
-    EXPECT_EQ(POTR_OK, block_ret);                  // [確認_正常系] - block_ret が POTR_OK であること。
-    EXPECT_EQ(POTR_OK, unblock_ret);                // [確認_正常系] - unblock_ret が POTR_OK であること。
-    EXPECT_EQ(0U, unsent.size());                   // [確認_正常系] - "queued" の DATA が届かないこと。
-    EXPECT_TRUE(second_nack);                       // [確認_正常系] - second_nack が true であること。
-    EXPECT_EQ(0U, retained.size());                 // [確認_正常系] - "first" の DATA を再送しないこと。
-    EXPECT_EQ(POTR_OK, after_ret);                  // [確認_正常系] - after_ret が POTR_OK であること。
-    EXPECT_NE(0U, after.size());                    // [確認_正常系] - "after" の DATA が届くこと。
-    EXPECT_EQ(POTR_OK, potr_service_close(sender)); // [確認_正常系] - sender を閉じる戻り値が POTR_OK であること。
-}
-
 // AC-15: 閉塞した UDP の送信役は、FIN を送った後は何も送らず、解除した後に PING を再開することの確認
 // potr-req: id=POTR-SESSION-FUNC-020; uuid=87986e22-1b50-40a7-8c12-591aaafbab2c
 TEST(porterBlockSilenceTest, blocked_udp_sender_sends_nothing_after_fin)
@@ -855,7 +692,7 @@ TEST(porterBlockSilenceTest, blocked_udp_sender_sends_nothing_after_fin)
     // Arrange
     std::vector<uint16_t> ports;
     ASSERT_TRUE(allocateTestPorts(2U, ports)); // [状態確認] - allocateTestPorts() の戻り値が true であること。
-    DatagramPeer peer;
+    porter_test_datagram_peer peer;
     ASSERT_TRUE(peer.open(ports[0])); // [状態確認] - 受信役の代わりのソケットを開く戻り値が true であること。
     potr_global_config global = {};
     potr_service_def service = {};

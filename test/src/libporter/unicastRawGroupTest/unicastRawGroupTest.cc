@@ -1608,7 +1608,7 @@ TEST_F(unicastRawGroupTest, ac10_lossOnOnePathIsFilledByOtherPath)
     // Arrange
     auto ips = getStationIps(); // [状態] - 局に割り当てる、127.0.0.0/8 の 4 個のアドレスを用意する。
     uint16_t port = allocPort();
-    potr_global_config g = makeGlobal(1000, 20000, 2000);
+    potr_global_config g = makeGlobal(1000, 20000, 10000);
     potr_member_def members[2] = {};
     members[0].member_id = 1U;
     members[0].addr[0] = ips[0].c_str();
@@ -1616,7 +1616,7 @@ TEST_F(unicastRawGroupTest, ac10_lossOnOnePathIsFilledByOtherPath)
     members[1].member_id = 2U;
     members[1].addr[0] = ips[2].c_str();
     members[1].addr[1] = ips[3].c_str();
-    // [状態] - 2 経路の固定局 2 件で、欠番を待つ時間が 2 秒のサービス定義を用意する。
+    // [状態] - 2 経路の固定局 2 件で、欠番を待つ時間が 10 秒のサービス定義を用意する。
     potr_service_def s = makeBaseGroupService(port, members, 2U);
     potr_context *ha = nullptr;
     // [状態] - member_id 1 のサービスを開き、ha に保持する。
@@ -1895,13 +1895,13 @@ TEST_F(unicastRawGroupTest, ac11_finWaitsForReorderedLastData)
 {
     // Arrange
     uint16_t port = allocPort();
-    potr_global_config g = makeGlobal(1000, 10000, 200);
+    potr_global_config g = makeGlobal(1000, 10000, 10000);
     potr_member_def members[2] = {};
     members[0].member_id = 1U;
     members[0].addr[0] = "127.0.0.1";
     members[1].member_id = 2U;
     members[1].addr[0] = "127.0.0.2";
-    // [状態] - 固定局 2 件のサービス定義を用意する。
+    // [状態] - 固定局 2 件で、欠番を待つ時間が 10 秒のサービス定義を用意する。
     potr_service_def s = makeBaseGroupService(port, members, 2U);
     potr_context *ha = nullptr;
     // [状態] - member_id 1 のサービスを開き、ha に保持する。

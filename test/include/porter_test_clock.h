@@ -62,14 +62,15 @@ class porter_test_clock
                 });
     }
 
-    /** 時計を進めます。 */
+    /** 時計を進めます。止めている間に呼ぶと、止めた時刻を進めます。 */
     void advance(int64_t milliseconds)
     {
         std::lock_guard<std::mutex> lock(mutex_);
         offset_ms_ += milliseconds;
+        stopped_at_ = add_milliseconds(stopped_at_, milliseconds);
     }
 
-    /** resume() を呼ぶまで、時計を止めます。 */
+    /** resume() または restart() を呼ぶまで、時計を止めます。 */
     void stop()
     {
         cplat_monotonic_time now = {};
@@ -86,7 +87,27 @@ class porter_test_clock
         is_stopped_ = 0;
     }
 
+    /** 止めた時計を、止めた時刻から続けて動かします。止めていた時間は、porter からは過ぎていないように見えます。 */
+    void restart()
+    {
+        cplat_monotonic_time now = {};
+        (void)delegate_real_cplat_monotonic_time_now(&now);
+        std::lock_guard<std::mutex> lock(mutex_);
+
+        /* 1 ミリ秒に満たない端数は切り上げ、止めた時刻より前に戻さない。 */
+        offset_ms_ = (stopped_at_.tv_sec - now.tv_sec) * 1000 + (stopped_at_.tv_nsec - now.tv_nsec) / 1000000 + 1;
+        is_stopped_ = 0;
+    }
+
   private:
+    /** 負の値も足せるよう、ナノ秒の合計で計算します。 */
+    static cplat_monotonic_time add_milliseconds(cplat_monotonic_time at, int64_t milliseconds)
+    {
+        const int64_t total = at.tv_sec * 1000000000 + at.tv_nsec + milliseconds * 1000000;
+
+        return cplat_monotonic_time{total / 1000000000, total % 1000000000};
+    }
+
     int read(cplat_monotonic_time *out)
     {
         const int ret = delegate_real_cplat_monotonic_time_now(out);
@@ -103,10 +124,7 @@ class porter_test_clock
             return ret;
         }
 
-        const int64_t nsec = static_cast<int64_t>(out->tv_nsec) + (offset_ms_ % 1000) * 1000000;
-
-        out->tv_sec += offset_ms_ / 1000 + nsec / 1000000000;
-        out->tv_nsec = nsec % 1000000000;
+        *out = add_milliseconds(*out, offset_ms_);
 
         return ret;
     }

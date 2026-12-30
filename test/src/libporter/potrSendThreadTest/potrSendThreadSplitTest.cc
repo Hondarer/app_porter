@@ -735,6 +735,14 @@ TEST_F(potrSendThreadSplitRuleTest, entry_to_be_split_does_not_wait_for_packing)
     set_peer_limit(100U);
     ctx.service.pack_wait.control = POTR_TIME_CONTROL_VALUE;
     ctx.service.pack_wait.value = cplat_timespan{1, 0}; // [状態] - 相手の値を 100、パッキング待ちを 1 秒とする。
+    // [状態] - 待つ前に期限が過ぎないよう、cplat_monotonic_time_now() から、出力引数に 1 秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [](cplat_monotonic_time *out)
+            {
+                *out = cplat_monotonic_time{1, 0};
+                return CPLAT_OK;
+            });
     // [サブ手順参照 名前=potrSendThreadSplitTest.addMessage 回数=2]
     addMessage(94U, 0x10U); // [状態] - 相手の値ちょうどのメッセージを登録する。
     addMessage(95U, 0x20U); // [状態] - 相手の値を 1 バイト超えるメッセージを登録する。
@@ -766,6 +774,14 @@ TEST_F(potrSendThreadSplitRuleTest, pack_wait_fills_up_to_peer_limit)
     set_peer_limit(100U);
     ctx.service.pack_wait.control = POTR_TIME_CONTROL_VALUE;
     ctx.service.pack_wait.value = cplat_timespan{1, 0}; // [状態] - 相手の値を 100、パッキング待ちを 1 秒とする。
+    // [状態] - 待つ前に期限が過ぎないよう、cplat_monotonic_time_now() から、出力引数に 1 秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+        .WillByDefault(
+            [](cplat_monotonic_time *out)
+            {
+                *out = cplat_monotonic_time{1, 0};
+                return CPLAT_OK;
+            });
     // [サブ手順参照 名前=potrSendThreadSplitTest.addMessage 回数=3]
     addMessage(44U, 0x10U);
     addMessage(44U, 0x20U);

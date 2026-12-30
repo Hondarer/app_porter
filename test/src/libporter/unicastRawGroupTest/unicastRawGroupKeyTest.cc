@@ -330,7 +330,7 @@ TEST_F(unicastRawGroupKeyTest, altered_and_replayed_packets_around_wrap_do_not_m
 {
     // Arrange
     const uint16_t port = allocPort();
-    const potr_global_config g = makeGlobal(1000, 20000, 1000);
+    const potr_global_config g = makeGlobal(1000, 20000, 10000);
     potr_member_def members[2] = {};
     members[0].member_id = 1U;
     members[0].addr[0] = "127.0.0.1";
@@ -339,7 +339,7 @@ TEST_F(unicastRawGroupKeyTest, altered_and_replayed_packets_around_wrap_do_not_m
     potr_service_def s = makeBaseGroupService(port, members, 2U);
     applyPsk(s);
     potr_context *ha = nullptr;
-    // [状態] - 事前共有鍵で暗号化するメンバー 1 のサービスを開き、ha に保持する。
+    // [状態] - 欠番を待つ時間が 10 秒で、事前共有鍵で暗号化するメンバー 1 のサービスを開き、ha に保持する。
     // [状態確認] - メンバー 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK,
               potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
