@@ -22,6 +22,7 @@
 #include <cplat/sync/sync.h>
 #include <algorithm>
 #include <cstdint>
+#include <map>
 #include <mutex>
 
 /**
@@ -45,6 +46,20 @@ class porter_test_clock
         ON_CALL(mock, cplat_condvar_wait(testing::_, testing::_, testing::_))
             .WillByDefault([this](cplat_condvar *cv, cplat_local_lock *lock, cplat_timespan timeout)
                            { return wait(cv, lock, timeout); });
+        ON_CALL(mock, cplat_condvar_signal(testing::_))
+            .WillByDefault(
+                [this](cplat_condvar *cv)
+                {
+                    count_notification(cv);
+                    delegate_real_cplat_condvar_signal(cv);
+                });
+        ON_CALL(mock, cplat_condvar_broadcast(testing::_))
+            .WillByDefault(
+                [this](cplat_condvar *cv)
+                {
+                    count_notification(cv);
+                    delegate_real_cplat_condvar_broadcast(cv);
+                });
     }
 
     /** 時計を進めます。 */
@@ -96,6 +111,23 @@ class porter_test_clock
         return ret;
     }
 
+    void count_notification(cplat_condvar *cv)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        notifications_[cv]++;
+    }
+
+    uint64_t notification_count(cplat_condvar *cv)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return notifications_[cv];
+    }
+
+    /*
+     * 待機を短い間隔に区切り、その都度、時計が進んだかを見直す。
+     * 間隔の終わりから次の待機までの間に届いた合図は、待っているスレッドがないため失われる。
+     * 合図の回数を比べ、増えていれば、合図を受けたものとして戻る。
+     */
     int wait(cplat_condvar *cv, cplat_local_lock *lock, cplat_timespan timeout)
     {
         constexpr int64_t kSliceNs = 10000000; /* 時計が進んだかを見直す間隔 */
@@ -106,6 +138,7 @@ class porter_test_clock
             return delegate_real_cplat_condvar_wait(cv, lock, timeout);
         }
 
+        const uint64_t initial_count = notification_count(cv);
         const int64_t timeout_ns = static_cast<int64_t>(timeout.tv_sec) * 1000000000 + timeout.tv_nsec;
         int64_t remaining_ns = timeout_ns;
 
@@ -120,6 +153,11 @@ class porter_test_clock
                 return ret;
             }
 
+            if (notification_count(cv) != initial_count)
+            {
+                return CPLAT_OK;
+            }
+
             remaining_ns = timeout_ns - ((now.tv_sec - started.tv_sec) * 1000000000 + (now.tv_nsec - started.tv_nsec));
 
             if (remaining_ns <= 0)
@@ -130,6 +168,7 @@ class porter_test_clock
     }
 
     std::mutex mutex_;
+    std::map<cplat_condvar *, uint64_t> notifications_; /* 条件変数ごとの、合図の回数 */
     cplat_monotonic_time stopped_at_ = {};
     int64_t offset_ms_ = 0;
     int is_stopped_ = 0;
