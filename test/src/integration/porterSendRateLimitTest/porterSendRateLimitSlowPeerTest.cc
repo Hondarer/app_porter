@@ -6,6 +6,9 @@
 #include <porter.h>
 #include <porter_test_helper.h>
 #include <porter_test_trace.h>
+#include <porter/potr_context.h>
+#include <porter/potr_handle.h>
+#include <porter/potr_peer_table.h>
 #include <cplat/crt/string.h>
 #include <chrono>
 #include <condition_variable>
@@ -73,6 +76,24 @@ bool wait_for(const std::function<bool()> &condition)
     return s_changed.wait_for(lock, std::chrono::seconds(10), condition);
 }
 
+/* 送信スレッドが保留している、peer_id 宛のエントリの数を返す。 */
+int deferred_entries(potr_context *handle, potr_peer_id peer_id)
+{
+    potr_context *ctx = nullptr;
+    int count = 0;
+
+    if (potr_internal_handle_acquire(handle, &ctx) == POTR_OK)
+    {
+        (void)cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
+        const potr_internal_peer_context *peer = potr_internal_peer_find_by_id(ctx, peer_id);
+        count = (peer != nullptr) ? peer->flow_deferred_entries : 0;
+        cplat_local_lock_unlock(ctx->peers_mutex);
+        potr_internal_handle_release(ctx);
+    }
+
+    return count;
+}
+
 /** 送信キューが満杯になる原因と、期待する結果の組です。 */
 struct SlowPeerRateParam
 {
@@ -135,7 +156,7 @@ TEST_P(porterSendRateLimitSlowPeerTest, slow_peer_is_disconnected_only_when_it_f
     global.flow_control_excluded_receiver_count = 1U;
     global.flow_control_excluded_receiver_percent = 100U;
     global.udp_health_interval = porter_test_time_setting_ms(100U);
-    global.udp_health_timeout = porter_test_time_setting_ms(5000U);
+    global.udp_health_timeout = porter_test_time_setting_ms(10000U);
     server_service.service_id = 7404;
     server_service.type = POTR_TYPE_UNICAST_BIDIR_N1;
     server_service.dst_port = ports[0];
@@ -182,7 +203,15 @@ TEST_P(porterSendRateLimitSlowPeerTest, slow_peer_is_disconnected_only_when_it_f
                                         nullptr);
             });
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(500)); // [手順] - 断片が保留されるまで 500 ミリ秒待つ。
+    bool was_deferred = false;
+    for (int i = 0; i < 1000 && !was_deferred; i++)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        const int deferred = deferred_entries(server, slow_id);
+        std::lock_guard<std::mutex> lock(s_mutex);
+        // 保留で送信キューが満ちると、切断して保留を捨てる。確かめる前に切断していた場合も、保留されたものとする。
+        was_deferred = deferred > 0 || !s_disconnected.empty();
+    } // [手順] - 止まるクライアント宛の断片が、送信スレッドに 1 個以上保留されるまで、最長 10 秒待つ。
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
     size_t failed = 0U;
     for (uint32_t i = 0U; i < param.healthy_messages; i++)
@@ -209,8 +238,9 @@ TEST_P(porterSendRateLimitSlowPeerTest, slow_peer_is_disconnected_only_when_it_f
     }
 
     // Assert
-    EXPECT_EQ(0U, failed);  // [確認_正常系] - 止まらないクライアントへの送信が、すべて成功すること。
-    EXPECT_TRUE(delivered); // [確認_正常系] - 止まらないクライアントに、すべてのメッセージが届くこと。
+    EXPECT_TRUE(was_deferred); // [確認_正常系] - 止まらないクライアントへ送る前に、保留が 1 個以上になっていたこと。
+    EXPECT_EQ(0U, failed);     // [確認_正常系] - 止まらないクライアントへの送信が、すべて成功すること。
+    EXPECT_TRUE(delivered);    // [確認_正常系] - 止まらないクライアントに、すべてのメッセージが届くこと。
     // [確認_正常系] - 止まっているクライアントの切断の通知の数が、param.expected_disconnected であること。
     EXPECT_EQ(expected, disconnected);
 

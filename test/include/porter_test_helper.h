@@ -214,9 +214,9 @@ class PorterConfigBuilder
 
   private:
     std::string udp_health_interval_ = "1s";
-    std::string udp_health_timeout_ = "3s";
+    std::string udp_health_timeout_ = "10s";
     std::string tcp_health_interval_ = "1s";
-    std::string tcp_health_timeout_ = "3s";
+    std::string tcp_health_timeout_ = "10s";
     PorterConfigBuilder &addService(int64_t id, const std::string &type, int port, const std::string &host,
                                     const std::string &key, bool tcp, int max_peers)
     {
@@ -239,7 +239,7 @@ class PorterConfigBuilder
     }
     std::vector<std::string> services_;
     std::string tmp_path_;
-    std::string tcp_close_timeout_ = "5s";
+    std::string tcp_close_timeout_ = "10s";
 };
 
 #endif /* PORTER_TEST_HELPER_H */

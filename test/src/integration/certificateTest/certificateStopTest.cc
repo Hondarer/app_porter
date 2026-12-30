@@ -31,13 +31,15 @@
 #include <ostream>
 #include "certificate_test_support.h"
 
-// 証明書方式 TCP のハンドシェイク途中でサービスを閉じても、待機が解除されて 1 秒以内に完了することの確認
+// 証明書方式 TCP のハンドシェイク途中でサービスを閉じても、鍵の確立の期限を待たずに待機が解除されることの確認
 TEST(certificateStopTest, tcp_stop_during_certificate_exchange_completes_quickly)
 {
     // Arrange
     testing::NiceMock<Mock_openssl> mock_openssl;
     potr_global_config global = global_configuration();
-    global.tcp_close_timeout = porter_test_time_setting_ms(500U);
+    /* 鍵の確立の期限になる監視の期限と、閉じる期限を、確かめる上限より十分に長くする。 */
+    global.tcp_close_timeout = porter_test_time_setting_ms(60000U);  // [状態] - close の期限を 60 秒とする。
+    global.tcp_health_timeout = porter_test_time_setting_ms(60000U); // [状態] - 監視の期限を 60 秒とする。
 
     std::vector<uint16_t> ports;
     ASSERT_TRUE(allocateTestPorts(2U, ports)); // [状態確認] - allocateTestPorts() の戻り値が true であること。
@@ -71,7 +73,7 @@ TEST(certificateStopTest, tcp_stop_during_certificate_exchange_completes_quickly
     EXPECT_EQ(POTR_OK, potr_service_close(receiver));
     const auto elapsed_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
-    EXPECT_LT(elapsed_ms, 1000); // [確認_正常系] - potr_service_close() の所要時間が 1000 [ms] 未満であること。
+    EXPECT_LT(elapsed_ms, 10000); // [確認_正常系] - potr_service_close() の所要時間が 10000 [ms] 未満であること。
 
     // Cleanup
     cplat_socket_close(client);

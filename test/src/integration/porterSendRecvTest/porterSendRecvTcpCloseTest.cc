@@ -248,7 +248,7 @@ TEST_P(porterSendRecvTcpStuckSendTest, waiting_sends_return_canceled_when_close_
     }
     int accepted_before = state->accepted.load();
     auto changed_at = std::chrono::steady_clock::now();
-    // [状態] - 成功した送信の件数が 300 [ms] 変わらなくなり、すべてのスレッドが待機に入るまで待つ。
+    // [状態] - 成功した送信の件数が 2 秒の間変わらなくなり、すべてのスレッドが待機に入るまで待つ。
     const bool stuck = porter_test_poll_until(
         [&]
         {
@@ -258,7 +258,7 @@ TEST_P(porterSendRecvTcpStuckSendTest, waiting_sends_return_canceled_when_close_
                 accepted_before = accepted;
                 changed_at = std::chrono::steady_clock::now();
             }
-            return std::chrono::steady_clock::now() - changed_at > std::chrono::milliseconds(300);
+            return std::chrono::steady_clock::now() - changed_at > std::chrono::seconds(2);
         });
     int close_ret = POTR_ERR_UNKNOWN;
 

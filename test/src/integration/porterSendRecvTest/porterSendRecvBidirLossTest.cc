@@ -150,7 +150,7 @@ TEST_P(porterSendRecvBidirLossTest, lost_data_is_retransmitted_by_either_role)
     global.send_queue_depth = 64;
     // [状態] - PING を 100 [ms] ごとに送る unicast_bidir の 2 局を、中継役を通して接続する。
     global.udp_health_interval = porter_test_time_setting_ms(100U);
-    global.udp_health_timeout = porter_test_time_setting_ms(3000U);
+    global.udp_health_timeout = porter_test_time_setting_ms(10000U);
     sender_service.service_id = 7401;
     sender_service.type = POTR_TYPE_UNICAST_BIDIR;
     cplat_strcpy(sender_service.src_addr[0], sizeof(sender_service.src_addr[0]), "127.0.0.1");

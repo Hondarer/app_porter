@@ -1694,7 +1694,7 @@ TEST_F(potrServiceSendTest, n1_queue_full_detects_deferred_after_wait_started)
     // Act
     std::thread sender(
         [&]() { actual_ret = potr_service_send(handle, 10U, payload, strlen(payload), POTR_SEND_BLOCKING, nullptr); });
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (waits.load() == 0 && std::chrono::steady_clock::now() < deadline)
     {
         std::this_thread::yield();

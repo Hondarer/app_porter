@@ -106,7 +106,7 @@ TEST(potrTraceTest, concurrent_initial_calls_create_and_publish_once)
     bool creator_entered = false;
     {
         std::unique_lock<std::mutex> lock(gate_mutex);
-        creator_entered = gate_cv.wait_for(lock, std::chrono::seconds(5), [&]() { return create_entered; });
+        creator_entered = gate_cv.wait_for(lock, std::chrono::seconds(10), [&]() { return create_entered; });
     }
 
     if (creator_entered)
@@ -121,7 +121,7 @@ TEST(potrTraceTest, concurrent_initial_calls_create_and_publish_once)
         }
         std::unique_lock<std::mutex> lock(gate_mutex);
         all_waiters_yielded =
-            gate_cv.wait_for(lock, std::chrono::seconds(5), [&]() { return waiter_yield_count >= caller_count - 1U; });
+            gate_cv.wait_for(lock, std::chrono::seconds(10), [&]() { return waiter_yield_count >= caller_count - 1U; });
         allow_create_to_finish = true;
         gate_cv.notify_all();
     }
@@ -207,7 +207,7 @@ TEST(potrTraceTest, waiters_return_failure_and_a_later_call_retries)
     bool creator_entered_ok = false;
     {
         std::unique_lock<std::mutex> lock(gate_mutex);
-        creator_entered_ok = gate_cv.wait_for(lock, std::chrono::seconds(5), [&]() { return create_entered; });
+        creator_entered_ok = gate_cv.wait_for(lock, std::chrono::seconds(10), [&]() { return create_entered; });
     }
     if (creator_entered_ok)
     {
@@ -217,7 +217,7 @@ TEST(potrTraceTest, waiters_return_failure_and_a_later_call_retries)
                 waiter_result = potr_tracer_get();
             }); // [手順] - 生成中に待機側のスレッドで potr_tracer_get() を呼び出す。
         std::unique_lock<std::mutex> lock(gate_mutex);
-        waiter_yielded = gate_cv.wait_for(lock, std::chrono::seconds(5), [&]() { return waiter_yield_count > 0U; });
+        waiter_yielded = gate_cv.wait_for(lock, std::chrono::seconds(10), [&]() { return waiter_yield_count > 0U; });
         allow_failure = true;
         gate_cv.notify_all();
     }

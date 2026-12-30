@@ -69,8 +69,8 @@ class porter_test_tcp_pair
         global.max_message_size = 65535U;
         global.send_queue_depth = 64U;
         global.tcp_health_interval = porter_test_time_setting_ms(100U);
-        global.tcp_health_timeout = porter_test_time_setting_ms(5000U);
-        global.tcp_close_timeout = porter_test_time_setting_ms(10000U);
+        global.tcp_health_timeout = porter_test_time_setting_ms(10000U);
+        global.tcp_close_timeout = porter_test_time_setting_ms(30000U);
         porter_test_init_service_time_settings(service);
         service.service_id = 7331;
         service.type = bidirectional_ != 0 ? POTR_TYPE_TCP_BIDIR : POTR_TYPE_TCP;
@@ -177,12 +177,12 @@ class porter_test_tcp_pair
         return at_receiver().numbers;
     }
 
-    /* tcp_bidir の送信役のコールバックに、切断が通知されるまで待つ。 */
+    /* tcp_bidir の送信役のコールバックに、切断が通知されるまで待つ。監視の期限 (10 秒) で切断される場合もあるため、期限より長く待つ。 */
     bool wait_until_sender_disconnected()
     {
         message_log &log = at_sender();
         std::unique_lock<std::mutex> lock(log.mutex);
-        return log.changed.wait_for(lock, std::chrono::seconds(10), [&] { return log.disconnects != 0U; });
+        return log.changed.wait_for(lock, std::chrono::seconds(20), [&] { return log.disconnects != 0U; });
     }
 
     int close_sender()

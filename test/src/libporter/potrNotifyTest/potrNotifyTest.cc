@@ -80,7 +80,7 @@ class potrNotifyTest : public Test
     bool wait_entered()
     {
         std::unique_lock<std::mutex> lock(s_mutex);
-        return s_cv.wait_for(lock, std::chrono::seconds(5), [] { return s_entered; });
+        return s_cv.wait_for(lock, std::chrono::seconds(10), [] { return s_entered; });
     }
 };
 
@@ -141,7 +141,7 @@ TEST_F(potrNotifyTest, allocation_failure_uses_reserved_error_and_wakes_senders)
             potr_internal_send_queue_waiter_wait(&ctx.send_queue, &send_waiter);
             waiter_done.store(true);
         }); // [手順] - 未完了のエントリの完了を待つ。
-    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!waiter_entered.load() && std::chrono::steady_clock::now() < deadline)
     {
         std::this_thread::yield();

@@ -27,6 +27,8 @@
 #include <porter_test_stations.h>
 #include <porter_test_tcp_relay.h>
 #include <porter_test_trace.h>
+#include <porter/potr_context.h>
+#include <porter/potr_handle.h>
 #include <porter/protocol/packet.h>
 #include <cplat/crt/string.h>
 #include <cplat/net/byteorder.h>
@@ -380,6 +382,23 @@ size_t count_violations(const std::vector<DataWrite> &writes, uint64_t rate)
     return violations;
 }
 
+/* 経路 0 と経路 1 が、どちらも使える状態かを返す。 */
+bool both_paths_alive(potr_context *handle)
+{
+    potr_context *ctx = nullptr;
+    bool alive = false;
+
+    if (potr_internal_handle_acquire(handle, &ctx) == POTR_OK)
+    {
+        (void)cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
+        alive = (ctx->path_logical_alive[0] != 0 && ctx->path_logical_alive[1] != 0);
+        cplat_local_lock_unlock(ctx->callback_mutex);
+        potr_internal_handle_release(ctx);
+    }
+
+    return alive;
+}
+
 } // namespace
 
 class porterSendRateLimitTest : public TestWithParam<RateLimitParam>
@@ -446,10 +465,10 @@ TEST_P(porterSendRateLimitTest, sent_data_stays_within_limit)
     global.max_message_size = kMaxPayload;
     global.send_queue_depth = 4096;
     global.udp_health_interval = porter_test_time_setting_ms(100U);
-    global.udp_health_timeout = porter_test_time_setting_ms(5000U);
+    global.udp_health_timeout = porter_test_time_setting_ms(10000U);
     global.tcp_health_interval = porter_test_time_setting_ms(100U);
-    global.tcp_health_timeout = porter_test_time_setting_ms(5000U);
-    global.tcp_close_timeout = porter_test_time_setting_ms(2000U);
+    global.tcp_health_timeout = porter_test_time_setting_ms(10000U);
+    global.tcp_close_timeout = porter_test_time_setting_ms(10000U);
     // [状態] - 送信側だけに、毎秒 200 Mbit (失わせる場合は 4 Mbit)、集中許容量 20,000 バイトの上限を設定する。
     make_services(param, ports, services[kSender], services[kReceiver]);
     // [状態] - param.switches_group が 1 の場合は、2 経路を中継役を通してつなぎ、経路 0 を優先グループ 1、経路 1 を 2 とする。
@@ -478,11 +497,13 @@ TEST_P(porterSendRateLimitTest, sent_data_stays_within_limit)
         wait_for([&param] { return s_receiver_connected > 0 && (is_oneway(param.type) || s_sender_connected > 0); }));
     if (param.switches_group != 0)
     {
-        for (int i = 0; i < 500 && relay.accepted(1) == 0; i++)
+        // [状態] - 送信側の 2 経路が、どちらも使える状態になるまで、最長 10 秒待つ。
+        for (int i = 0; i < 1000 && !both_paths_alive(handles.values[kSender]); i++)
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(300)); // [状態] - 両方の経路の疎通確認が済むまで待つ。
+        // [状態確認] - both_paths_alive() の戻り値が true であること。
+        ASSERT_TRUE(both_paths_alive(handles.values[kSender]));
     }
     const potr_peer_id peer = is_server ? s_peer : POTR_PEER_NA;
 
@@ -506,7 +527,7 @@ TEST_P(porterSendRateLimitTest, sent_data_stays_within_limit)
         // [手順] - 1 件で 1 個のパケットを満たすメッセージを 2,000 件 (失わせる場合は 300 件) 送る。相手が送出を止めている間は、1 ミリ秒ごとに送り直す。
         int result = potr_service_send(handles.values[kSender], peer, message.data(), message.size(), 0, nullptr);
         /* 最初の 1 件は、TCP の送信側が接続を処理し終える前に当たることがあるため、切断も送り直す。 */
-        for (int n = 0; (result == POTR_ERR_FULL || (i == 0U && result == POTR_ERR_DISCONNECTED)) && n < 5000; n++)
+        for (int n = 0; (result == POTR_ERR_FULL || (i == 0U && result == POTR_ERR_DISCONNECTED)) && n < 10000; n++)
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
             result = potr_service_send(handles.values[kSender], peer, message.data(), message.size(), 0, nullptr);

@@ -13,6 +13,7 @@
 #include <cplat/clock/timespan.h>
 #include <cplat/net/socket.h>
 #include <cplat/net/byteorder.h>
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
@@ -93,7 +94,7 @@ TEST_F(porterSendRecvPathGroupReportTest, receiver_reports_select_reachable_grou
     global.max_message_size = 8192;
     global.send_queue_depth = 16;
     global.udp_health_interval = porter_test_time_setting_ms(20U);
-    global.udp_health_timeout = porter_test_time_setting_ms(1000U);
+    global.udp_health_timeout = porter_test_time_setting_ms(10000U);
     source.service_id = 7134;
     source.type = POTR_TYPE_UNICAST;
     source.src_port = ports[0];
@@ -126,11 +127,53 @@ TEST_F(porterSendRecvPathGroupReportTest, receiver_reports_select_reachable_grou
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &source, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U, nullptr,
                                          &sender, nullptr));
     bool delivered = false;
+    bool switched = false;
     bool primary_received_data = false;
     int actual_ret = POTR_OK;
+    /* 最優先経路の観測ソケットに届いているパケットを、届かなくなるまで、少なくとも 100 ミリ秒の間読み、
+     * marker の DATA があったかを返す。 */
+    const auto observe_primary = [this](uint8_t marker)
+    {
+        bool found = false;
+        const auto observe_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
+        while (std::chrono::steady_clock::now() < observe_until)
+        {
+            if (cplat_socket_wait_readable(observer, cplat_timespan{0, 10000000}, nullptr) == CPLAT_OK)
+            {
+                uint8_t wire[2048] = {};
+                size_t received = 0;
+                cplat_ipv4_endpoint from = {};
+                if (cplat_socket_recvfrom(observer, wire, sizeof(wire), &from, &received, nullptr) == CPLAT_OK &&
+                    received >= POTR_PACKET_HEADER_WIRE_SIZE + POTR_PAYLOAD_ELEM_HDR_SIZE + 1U)
+                {
+                    uint16_t flags;
+                    std::memcpy(&flags, wire + 32, sizeof(flags));
+                    if ((cplat_ntoh16(flags) & POTR_FLAG_DATA) != 0U &&
+                        wire[POTR_PACKET_HEADER_WIRE_SIZE + POTR_PAYLOAD_ELEM_HDR_SIZE] == marker)
+                    {
+                        found = true;
+                    }
+                }
+            }
+        }
+
+        return found;
+    };
+    /* 受信者に marker の DATA が届くまで、timeout まで待つ。 */
+    const auto wait_delivered = [](uint8_t marker, std::chrono::milliseconds timeout)
+    {
+        std::unique_lock<std::mutex> lock(report_test_mutex);
+        return report_test_condition.wait_for(lock, timeout,
+                                              [marker]
+                                              {
+                                                  return std::find(report_test_messages.begin(),
+                                                                   report_test_messages.end(),
+                                                                   marker) != report_test_messages.end();
+                                              });
+    };
     // Pre-Assert
     // Act
-    for (int attempt = 0; attempt < 100 && !delivered; attempt++)
+    for (int attempt = 0; attempt < 500 && !delivered; attempt++)
     {
         const uint8_t marker = 1;
         actual_ret = potr_service_send(sender, POTR_PEER_NA, &marker, 1, POTR_SEND_BLOCKING, nullptr);
@@ -139,51 +182,24 @@ TEST_F(porterSendRecvPathGroupReportTest, receiver_reports_select_reachable_grou
                                                    [] { return !report_test_messages.empty(); });
     }
     // [手順] - 待機経路の PING と受信報告の往復後、下位経路で DATA が配信されるまで送る。
-    /* DATA または PING の受信状態を載せた次の報告が送信者へ戻るまで待ちます。 */
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    const uint8_t confirmed_marker = 2;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    for (uint8_t marker = 2U; !switched && std::chrono::steady_clock::now() < deadline; marker++)
+    {
+        actual_ret = potr_service_send(sender, POTR_PEER_NA, &marker, 1, POTR_SEND_BLOCKING, nullptr);
+        const bool lower_received = wait_delivered(marker, std::chrono::milliseconds(20));
+        switched = !observe_primary(marker) && lower_received;
+    }
+    // [手順] - 番号を変えた DATA を、下位経路だけに届くまで送る。
+    /* 上の繰り返しは 1 回に 100 ミリ秒以上かかるため、番号は 200 に達しない。 */
+    const uint8_t confirmed_marker = 200U;
     actual_ret = potr_service_send(sender, POTR_PEER_NA, &confirmed_marker, 1, POTR_SEND_BLOCKING, nullptr);
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
-    while (std::chrono::steady_clock::now() < deadline)
-    {
-        if (cplat_socket_wait_readable(observer, cplat_timespan{0, 10000000}, nullptr) == CPLAT_OK)
-        {
-            uint8_t wire[2048] = {};
-            size_t received = 0;
-            cplat_ipv4_endpoint from = {};
-            if (cplat_socket_recvfrom(observer, wire, sizeof(wire), &from, &received, nullptr) == CPLAT_OK &&
-                received >= POTR_PACKET_HEADER_WIRE_SIZE + POTR_PAYLOAD_ELEM_HDR_SIZE + 1U)
-            {
-                uint16_t flags;
-                std::memcpy(&flags, wire + 32, sizeof(flags));
-                if ((cplat_ntoh16(flags) & POTR_FLAG_DATA) != 0U &&
-                    wire[POTR_PACKET_HEADER_WIRE_SIZE + POTR_PAYLOAD_ELEM_HDR_SIZE] == confirmed_marker)
-                {
-                    primary_received_data = true;
-                }
-            }
-        }
-    }
+    const bool confirmation_delivered = wait_delivered(confirmed_marker, std::chrono::seconds(10));
+    primary_received_data = observe_primary(confirmed_marker);
     // [手順] - 切り替え後の別 DATA が最優先経路へ複製されていないか観測する。
-    bool confirmation_delivered;
-    {
-        std::unique_lock<std::mutex> lock(report_test_mutex);
-        confirmation_delivered = report_test_condition.wait_for(lock, std::chrono::seconds(1),
-                                                                []
-                                                                {
-                                                                    for (uint8_t value : report_test_messages)
-                                                                    {
-                                                                        if (value == 2U)
-                                                                        {
-                                                                            return true;
-                                                                        }
-                                                                    }
-                                                                    return false;
-                                                                });
-    }
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret);      // [確認_正常系] - 片方向の送信 API が成功すること。
     EXPECT_TRUE(delivered);              // [確認_正常系] - REPORT で到達可能とされた下位経路で DATA を配信すること。
+    EXPECT_TRUE(switched);               // [確認_正常系] - DATA が下位経路だけに届く状態になること。
     EXPECT_TRUE(confirmation_delivered); // [確認_正常系] - 切り替え後の DATA を受信すること。
     EXPECT_FALSE(primary_received_data); // [確認_正常系] - 切り替え後は最優先グループへ DATA を送らないこと。
 }

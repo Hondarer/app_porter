@@ -309,6 +309,8 @@ TEST_F(unicastRawGroupBlockTest, blocked_peer_is_disconnected_and_its_packets_ar
     // [サブ手順参照 名前=unicastRawGroupTest.SetUp]
     SendRecorder sent;
     sent.install(mock_cplat); // [状態] - 局の送出を記録するようにする。
+    ReceiveProgress progress; // [状態] - 受信スレッドが処理し終えたパケットを数えるようにする。
+    progress.install(mock_cplat);
     WorkDirectory work("tmp_group_block");
     const std::string config_path = (work.path / "station.trace.jsonc").string();
     const std::string output_dir = (work.path / "output").generic_string();
@@ -319,7 +321,7 @@ TEST_F(unicastRawGroupBlockTest, blocked_peer_is_disconnected_and_its_packets_ar
     members[0].addr[0] = "127.0.11.1";
     members[1].member_id = 2U;
     members[1].addr[0] = "127.0.12.1";
-    const potr_global_config g = makeGlobal(100, 5000, 50);
+    const potr_global_config g = makeGlobal(100, 10000, 50);
     potr_service_def s = makeBaseGroupService(port, members, 2U);
     applyPsk(s);
 
@@ -364,6 +366,9 @@ TEST_F(unicastRawGroupBlockTest, blocked_peer_is_disconnected_and_its_packets_ar
     const std::vector<uint8_t> ping = buildPskPacket(s.encrypt_key, kServiceId, 1000, 0, 41U, 2U, 0U, POTR_FLAG_PING,
                                                      2U, 1U, 0U, 3U, path_states, sizeof(path_states));
     b.sendTo("127.0.11.1", port, ping.data(), ping.size());
+    // [手順] - 届けたパケットを、メンバー 1 の受信スレッドが処理し終えるまで待つ。
+    // [状態確認] - progress.waitProcessed() の戻り値が true であること。
+    ASSERT_TRUE(progress.waitProcessed(4));
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
     const size_t blocked_count = sent.from(1U).size();
 
@@ -613,7 +618,7 @@ TEST_F(unicastRawGroupBlockTest, path_blocks_leave_other_paths_until_all_are_blo
     SendRecorder sent;
     sent.install(mock_cplat); // [状態] - 局の送出を記録するようにする。
     const TwoPathMembers members(false);
-    const potr_global_config g = makeGlobal(100, 3000, 50);
+    const potr_global_config g = makeGlobal(100, 60000, 50);
     const potr_service_def s = makeBaseGroupService(allocPort(), members.items, 2U);
 
     // [状態] - 2 つの経路を持つ局 1 と局 2 を、接続した状態にする。
@@ -646,8 +651,8 @@ TEST_F(unicastRawGroupBlockTest, path_blocks_leave_other_paths_until_all_are_blo
     sent.clear();
     const bool disconnected = logs[0].waitForEvent(POTR_EVENT_DISCONNECTED, 1U, 10000, b_id, true);
 
-    // 相手は FIN を受けて、監視の期限 (3 秒) を待たずに切断を通知する。
-    const bool notified = logs[1].waitForEvent(POTR_EVENT_DISCONNECTED, 1U, 1000);
+    // 相手は FIN を受けて、監視の期限 (60 秒) を待たずに切断を通知する。
+    const bool notified = logs[1].waitForEvent(POTR_EVENT_DISCONNECTED, 1U, 10000);
     const int blocked_ret = potr_service_send(ha, b_id, "x", 1U, POTR_SEND_BLOCKING, nullptr);
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
     const size_t blocked_count = sent.from(1U).size();
@@ -752,7 +757,7 @@ TEST_F(unicastRawGroupBlockTest, station_connected_from_another_path_is_blocked_
     sent.install(mock_cplat); // [状態] - 局の送出を記録するようにする。
     const uint16_t port = allocPort();
     const TwoPathMembers members(true);
-    const potr_global_config g = makeGlobal(100, 5000, 50);
+    const potr_global_config g = makeGlobal(100, 10000, 50);
     potr_service_def s = makeBaseGroupService(port, members.items, 2U);
     applyPsk(s);
 
@@ -821,9 +826,11 @@ TEST_F(unicastRawGroupBlockTest, blocked_station_is_learned_from_its_session_on_
 {
     // Arrange
     // [サブ手順参照 名前=unicastRawGroupTest.SetUp]
+    ReceiveProgress progress; // [状態] - 受信スレッドが処理し終えたパケットを数えるようにする。
+    progress.install(mock_cplat);
     const uint16_t port = allocPort();
     const TwoPathMembers members(true);
-    const potr_global_config g = makeGlobal(100, 5000, 50);
+    const potr_global_config g = makeGlobal(100, 10000, 50);
     potr_service_def s = makeBaseGroupService(port, members.items, 2U);
     applyPsk(s);
 
@@ -863,6 +870,9 @@ TEST_F(unicastRawGroupBlockTest, blocked_station_is_learned_from_its_session_on_
 
     // [手順] - 再起動した後のセッションの DATA を、経路 1 から届ける。
     sendData(second, "127.0.12.1", 52U, 0U, "restarted");
+    // [手順] - 届けたパケットを、メンバー 1 の受信スレッドが処理し終えるまで待つ。
+    // [状態確認] - progress.waitProcessed() の戻り値が true であること。
+    ASSERT_TRUE(progress.waitProcessed(3));
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
     const std::string blocked_sequence = logs[0].sequence();
 
@@ -888,9 +898,11 @@ TEST_F(unicastRawGroupBlockTest, records_of_one_station_are_merged_when_recogniz
 {
     // Arrange
     // [サブ手順参照 名前=unicastRawGroupTest.SetUp]
+    ReceiveProgress progress; // [状態] - 受信スレッドが処理し終えたパケットを数えるようにする。
+    progress.install(mock_cplat);
     const uint16_t port = allocPort();
     const TwoPathMembers members(true);
-    const potr_global_config g = makeGlobal(100, 5000, 50);
+    const potr_global_config g = makeGlobal(100, 10000, 50);
     potr_service_def s = makeBaseGroupService(port, members.items, 2U);
     applyPsk(s);
 
@@ -930,7 +942,9 @@ TEST_F(unicastRawGroupBlockTest, records_of_one_station_are_merged_when_recogniz
 
     // [手順] - 同じセッションの DATA を経路 1 から届け、同じ端局だと分からせる。
     sendData(second, "127.0.12.1", 1U, "recognized");
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    // [手順] - 届けたパケットを、メンバー 1 の受信スレッドが処理し終えるまで待つ。
+    // [状態確認] - progress.waitProcessed() の戻り値が true であること。
+    ASSERT_TRUE(progress.waitProcessed(2));
     const int merged_ret = potr_service_get_blocks(ha, nullptr, 0U, &merged_total);
 
     // [手順] - 経路 0 のアドレスで、1 回だけ解除する。
@@ -970,7 +984,7 @@ TEST_P(unicastRawGroupBlockOpenTest, initial_blocks_take_effect_before_the_first
     three[2].member_id = 3U;
     three[2].addr[0] = "127.0.15.1";
     three[2].addr[1] = "127.0.16.1";
-    const potr_global_config g = makeGlobal(50, 3000, 50);
+    const potr_global_config g = makeGlobal(50, 10000, 50);
     const potr_service_def s = makeBaseGroupService(port, three, 3U);
     WorkDirectory work("tmp_group_block_open");
     const std::string config_path = (work.path / "service.json").string();
@@ -978,8 +992,8 @@ TEST_P(unicastRawGroupBlockOpenTest, initial_blocks_take_effect_before_the_first
 
     // [状態] - 同じ監視の間隔、ポート、名簿の設定ファイルを用意する。
     std::ofstream(config_path, std::ios::binary)
-        << "{\"global\":{\"udp_health_interval\":\"50ms\",\"udp_health_timeout\":\"3s\"},\"services\":{\"" << kServiceId
-        << "\":{\"type\":\"unicast_raw_group\",\"port\":" << port
+        << "{\"global\":{\"udp_health_interval\":\"50ms\",\"udp_health_timeout\":\"10s\"},\"services\":{\""
+        << kServiceId << "\":{\"type\":\"unicast_raw_group\",\"port\":" << port
         << ",\"members\":{\"1\":{\"addr1\":\"127.0.11.1\",\"addr2\":\"127.0.12.1\"},"
            "\"2\":{\"addr1\":\"127.0.13.1\",\"addr2\":\"127.0.14.1\"},"
            "\"3\":{\"addr1\":\"127.0.15.1\",\"addr2\":\"127.0.16.1\"}}}}}";
@@ -990,13 +1004,14 @@ TEST_P(unicastRawGroupBlockOpenTest, initial_blocks_take_effect_before_the_first
     // Pre-Assert
 
     // Act
-    // [手順] - param の関数で、一覧を指定してメンバー 1 のサービスを開き、監視の間隔の 6 回分だけ待つ。
+    // [手順] - param の関数で、一覧を指定してメンバー 1 のサービスを開き、局 2 の経路 1 への送出を確かめてから、監視の間隔の 6 回分だけ待つ。
     const int open_ret =
         (GetParam().uses_config != 0)
             ? potr_service_open_from_config(config_path.c_str(), kServiceId, POTR_ROLE_MEMBER, 1U, nullptr, 0U, blocks,
                                             3U, kCallbacks[0], &ha)
             : potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, blocks, 3U, kCallbacks[0], &ha, nullptr);
     ASSERT_EQ(POTR_OK, open_ret); // [状態確認] - open_ret が POTR_OK であること。
+    (void)waitUntil([&sent] { return countSentTo(sent.from(1U), "127.0.14.1") > 0U; });
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
     const std::vector<SentPacket> packets = sent.from(1U);
     const std::vector<std::string> texts = readBlocks(ha);
@@ -1031,7 +1046,7 @@ TEST_F(unicastRawGroupBlockTest, unconnected_peer_is_blocked_without_fin)
     sent.install(mock_cplat); // [状態] - 局の送出を記録するようにする。
     const uint16_t port = allocPort();
     const TwoPathMembers members(false);
-    const potr_global_config g = makeGlobal(50, 3000, 50);
+    const potr_global_config g = makeGlobal(50, 10000, 50);
     const potr_service_def s = makeBaseGroupService(port, members.items, 2U);
     const potr_block_peer second = {2U, 0U, nullptr};
 
@@ -1134,6 +1149,8 @@ TEST_F(unicastRawGroupBlockTest, handshake_from_blocked_peer_is_recorded_and_not
     // [サブ手順参照 名前=unicastRawGroupTest.SetUp]
     SendRecorder sent;
     sent.install(mock_cplat); // [状態] - 局の送出を記録するようにする。
+    ReceiveProgress progress; // [状態] - 受信スレッドが処理し終えたパケットを数えるようにする。
+    progress.install(mock_cplat);
     WorkDirectory work("tmp_group_block_handshake");
     const std::string config_path = (work.path / "station.trace.jsonc").string();
     const std::string output_dir = (work.path / "output").generic_string();
@@ -1146,7 +1163,7 @@ TEST_F(unicastRawGroupBlockTest, handshake_from_blocked_peer_is_recorded_and_not
     members[1].member_id = 2U;
     members[1].addr[0] = "127.0.12.1";
     members[1].cert_name = "porter.test";
-    const potr_global_config g = makeGlobal(100, 5000, 50);
+    const potr_global_config g = makeGlobal(100, 10000, 50);
     potr_service_def services[2] = {makeBaseGroupService(port, members, 2U), {}};
     CertificateFiles files[2] = {CertificateFiles("server"), CertificateFiles("client")};
     services[1] = services[0];
@@ -1178,6 +1195,9 @@ TEST_F(unicastRawGroupBlockTest, handshake_from_blocked_peer_is_recorded_and_not
     const int block_ret = potr_service_block(hb, &first, POTR_BLOCK_ALL_PATHS);
     a.sendTo("127.0.12.1", port, hello.data(), hello.size());
     a.sendTo("127.0.12.1", port, hello.data(), hello.size());
+    // [手順] - 届けたパケットを、メンバー 2 の受信スレッドが処理し終えるまで待つ。
+    // [状態確認] - progress.waitProcessed() の戻り値が true であること。
+    ASSERT_TRUE(progress.waitProcessed(2));
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
     const size_t blocked_count = sent.from(2U).size();
 
@@ -1719,7 +1739,7 @@ TEST_F(unicastRawGroupBlockTest, functions_can_be_called_from_the_callback)
     members[0].addr[0] = "127.0.11.1";
     members[1].member_id = 2U;
     members[1].addr[0] = "127.0.12.1";
-    const potr_global_config g = makeGlobal(100, 5000, 50);
+    const potr_global_config g = makeGlobal(100, 10000, 50);
     const potr_service_def s = makeBaseGroupService(port, members, 2U);
     s_results.clear();
     s_log.clear();

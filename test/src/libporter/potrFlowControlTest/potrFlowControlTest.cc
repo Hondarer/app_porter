@@ -2885,7 +2885,7 @@ TEST_F(potrFlowControlTest, expiry_and_same_value_notification_are_serialized)
                 if (expiring)
                 {
                     expiry_locked.store(1);
-                    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+                    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
                     while (notification_attempted.load() == 0 && std::chrono::steady_clock::now() < deadline)
                     {
                         std::this_thread::yield();
@@ -2915,7 +2915,7 @@ TEST_F(potrFlowControlTest, expiry_and_same_value_notification_are_serialized)
     std::thread receiver(
         [&]()
         {
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
             while (expiry_locked.load() == 0 && std::chrono::steady_clock::now() < deadline)
             {
                 std::this_thread::yield();

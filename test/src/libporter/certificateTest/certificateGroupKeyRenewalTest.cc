@@ -170,10 +170,10 @@ class certificateGroupKeyRenewalTest : public Test
         return potr_internal_receiver_flow_suppressed(ctx, now, kReachedLimit, &tracked, &until);
     }
 
-    /** ロックを取って調べた条件が真になるまで、最長で 3 秒待ちます。 */
+    /** ロックを取って調べた条件が真になるまで、最長で 10 秒待ちます。 */
     bool WaitUntil(const std::function<bool()> &condition) const
     {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         bool result = false;
 
         while (!result && std::chrono::steady_clock::now() < deadline)

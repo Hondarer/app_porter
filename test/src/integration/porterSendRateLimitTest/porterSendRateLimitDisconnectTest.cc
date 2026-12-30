@@ -102,10 +102,10 @@ TEST_P(porterSendRateLimitDisconnectTest, peer_disconnect_ends_wait)
     global.window_size = 64;
     global.send_queue_depth = 64;
     global.udp_health_interval = porter_test_time_setting_ms(100U);
-    global.udp_health_timeout = porter_test_time_setting_ms(2000U);
+    global.udp_health_timeout = porter_test_time_setting_ms(10000U);
     global.tcp_health_interval = porter_test_time_setting_ms(100U);
-    global.tcp_health_timeout = porter_test_time_setting_ms(2000U);
-    global.tcp_close_timeout = porter_test_time_setting_ms(1000U);
+    global.tcp_health_timeout = porter_test_time_setting_ms(10000U);
+    global.tcp_close_timeout = porter_test_time_setting_ms(10000U);
     sender_service.service_id = 7407;
     sender_service.type = param.type;
     sender_service.dst_port = ports[1];

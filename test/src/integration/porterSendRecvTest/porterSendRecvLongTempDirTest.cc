@@ -112,12 +112,12 @@ class porterSendRecvLongTempDirTest : public Test
         if (sender != nullptr)
         {
             killProcess(sender);
-            waitForExit(sender, 1000);
+            waitForExit(sender, 20000);
         }
         if (receiver != nullptr)
         {
             killProcess(receiver);
-            waitForExit(receiver, 1000);
+            waitForExit(receiver, 20000);
         }
         if (!source_path.empty())
         {
@@ -161,7 +161,7 @@ class porterSendRecvLongTempDirTest : public Test
         ASSERT_NE(nullptr, receiver);
         // [状態] - RECEIVER が "受信待機中" を出力するまで待機する。
         // [状態確認] - waitForChildOutput() の戻り値が成功であること。
-        ASSERT_TRUE(waitForChildOutput(receiver, "受信待機中", 5000));
+        ASSERT_TRUE(waitForChildOutput(receiver, "受信待機中", 10000));
 
         // [状態] - 一時ディレクトリの環境変数を変えずに、SENDER を起動する。
         sender = startProcessAsync(porter_test_path, {"sender", "-l", "ERROR", config_path, "10"}, make_options());
@@ -169,7 +169,7 @@ class porterSendRecvLongTempDirTest : public Test
         ASSERT_NE(nullptr, sender);
         // [状態] - SENDER がプロンプトを出力するまで待機する。
         // [状態確認] - waitForChildOutput() の戻り値が成功であること。
-        ASSERT_TRUE(waitForChildOutput(sender, "porter-test[sender:", 5000));
+        ASSERT_TRUE(waitForChildOutput(sender, "porter-test[sender:", 10000));
     }
     // [サブ手順終了]
 };
@@ -192,11 +192,11 @@ TEST_F(porterSendRecvLongTempDirTest, receiver_saves_binary_under_long_temp_dir)
     // [手順] - SENDER にバイナリ ファイルの送信コマンドを入力する。
     bool actual_command = writeLineStdin(sender, "file " + source_path);
     // [手順] - RECEIVER が保存の結果を標準出力へ出すまで待機する。
-    bool actual_saved = tryWaitForOutput(receiver, kSavedText, 5000);
-    writeLineStdin(sender, "exit");              // [手順] - SENDER に "exit" を入力する。
-    int actual_exit = waitForExit(sender, 5000); // [手順] - SENDER が終了するまで待機する。
-    interruptProcess(receiver);                  // [手順] - RECEIVER を中断する。
-    waitForExit(receiver, 5000);                 // [手順] - RECEIVER が終了するまで待機する。
+    bool actual_saved = tryWaitForOutput(receiver, kSavedText, 10000);
+    writeLineStdin(sender, "exit");               // [手順] - SENDER に "exit" を入力する。
+    int actual_exit = waitForExit(sender, 20000); // [手順] - SENDER が終了するまで待機する。
+    interruptProcess(receiver);                   // [手順] - RECEIVER を中断する。
+    waitForExit(receiver, 20000);                 // [手順] - RECEIVER が終了するまで待機する。
     std::string saved_path = restOfLine(getStdout(receiver), kSavedText);
     std::vector<uint8_t> saved_content = read_file(saved_path); // [手順] - 表示されたパスのファイルを読む。
     int removed = cplat_remove(saved_path.c_str(), nullptr);    // [手順] - 表示されたパスのファイルを削除する。
@@ -233,15 +233,15 @@ TEST_F(porterSendRecvLongTempDirTest, receiver_reports_cause_when_temp_dir_is_mi
     // [手順] - SENDER にバイナリ ファイルの送信コマンドを入力する。
     bool actual_command = writeLineStdin(sender, "file " + source_path);
     // [手順] - SENDER が "ファイル送信完了" を出力するまで待機する。
-    bool actual_sent = tryWaitForOutput(sender, "ファイル送信完了", 5000);
+    bool actual_sent = tryWaitForOutput(sender, "ファイル送信完了", 10000);
     // [手順] - SENDER に、続けてテキストの送信コマンドを入力する。
     bool actual_text_command = writeLineStdin(sender, "send after-save-failure");
     // [手順] - RECEIVER が後続のテキストを標準出力へ出すまで待機する。
-    bool actual_received = tryWaitForOutput(receiver, "after-save-failure", 5000);
+    bool actual_received = tryWaitForOutput(receiver, "after-save-failure", 10000);
     writeLineStdin(sender, "exit"); // [手順] - SENDER に "exit" を入力する。
-    waitForExit(sender, 5000);      // [手順] - SENDER が終了するまで待機する。
+    waitForExit(sender, 20000);     // [手順] - SENDER が終了するまで待機する。
     interruptProcess(receiver);     // [手順] - RECEIVER を中断する。
-    waitForExit(receiver, 5000);    // [手順] - RECEIVER が終了するまで待機する。
+    waitForExit(receiver, 20000);   // [手順] - RECEIVER が終了するまで待機する。
     std::string cause = restOfLine(getStderr(receiver), kSaveFailedText);
 
     // Assert

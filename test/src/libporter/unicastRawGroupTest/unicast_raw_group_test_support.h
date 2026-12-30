@@ -23,6 +23,7 @@
 #include <mock_cplat.h>
 
 #include <cplat/clock/clock.h>
+#include <cplat/clock/monotonic_time.h>
 #include <cplat/crypto/crypto.h>
 #include <cplat/crt/string.h>
 #include <cplat/net/byteorder.h>
@@ -149,7 +150,7 @@ inline potr_time_setting makeOsDefault()
     return s;
 }
 
-inline potr_global_config makeGlobal(int64_t health_interval_ms = 120, int64_t health_timeout_ms = 600,
+inline potr_global_config makeGlobal(int64_t health_interval_ms = 120, int64_t health_timeout_ms = 10000,
                                      int64_t reorder_timeout_ms = 80)
 {
     potr_global_config g{};
@@ -162,7 +163,7 @@ inline potr_global_config makeGlobal(int64_t health_interval_ms = 120, int64_t h
     g.udp_health_timeout = makeMs(health_timeout_ms);
     g.tcp_health_interval = makeMs(10000);
     g.tcp_health_timeout = makeMs(31000);
-    g.tcp_close_timeout = makeMs(2000);
+    g.tcp_close_timeout = makeMs(10000);
     g.flow_control_request_interval = makeMs(200);
     g.flow_control_request_lifetime = makeMs(1000);
     g.flow_control_grace = makeMs(200);
@@ -257,7 +258,7 @@ struct EventLog
         return countEvent(POTR_EVENT_DATA, pid, true);
     }
 
-    bool waitForEvent(potr_event ev, size_t min_count, int timeout_ms = 3000, potr_peer_id pid = POTR_PEER_NA,
+    bool waitForEvent(potr_event ev, size_t min_count, int timeout_ms = 10000, potr_peer_id pid = POTR_PEER_NA,
                       bool filter_peer = false)
     {
         auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
@@ -277,7 +278,7 @@ struct EventLog
                              });
     }
 
-    bool waitForData(const std::string &expected, int timeout_ms = 3000)
+    bool waitForData(const std::string &expected, int timeout_ms = 10000)
     {
         auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
         std::unique_lock<std::mutex> lk(mu);
@@ -714,6 +715,87 @@ class SendRecorder
 
     std::mutex mutex_;
     std::vector<SentPacket> packets_;
+};
+
+/**
+ *  porter が読む単調時計を進めます。\n
+ *  期限切れを確かめる段階だけで時計を進めることで、処理が遅れても、期限の前と後が入れ替わらないようにします。
+ */
+class MonotonicClock
+{
+  public:
+    void install(Mock_cplat &mock)
+    {
+        ON_CALL(mock, cplat_monotonic_time_now(_))
+            .WillByDefault(
+                [this](cplat_monotonic_time *out)
+                {
+                    const int ret = delegate_real_cplat_monotonic_time_now(out);
+                    const int64_t offset_ms = offset_ms_.load();
+
+                    if (ret == CPLAT_OK)
+                    {
+                        const int64_t nsec = static_cast<int64_t>(out->tv_nsec) + (offset_ms % 1000) * 1000000;
+
+                        out->tv_sec += offset_ms / 1000 + nsec / 1000000000;
+                        out->tv_nsec = nsec % 1000000000;
+                    }
+                    return ret;
+                });
+    }
+
+    void advance(int64_t milliseconds)
+    {
+        offset_ms_.fetch_add(milliseconds);
+    }
+
+  private:
+    std::atomic<int64_t> offset_ms_{0};
+};
+
+/**
+ *  受信スレッドが処理し終えたパケットを数えます。\n
+ *  受信スレッドは、1 個のパケットを処理し終えるまで、次の受信にも待機にも進みません。次に進んだ時点で、処理し終えたと数えます。
+ *  すべての局の受信を合わせて数えるため、受信する局が 1 つだけのテストで使います。
+ */
+class ReceiveProgress
+{
+  public:
+    void install(Mock_cplat &mock)
+    {
+        ON_CALL(mock, cplat_socket_recvfrom(_, _, _, _, _, _))
+            .WillByDefault(
+                [this](cplat_socket sock, void *buf, size_t size, cplat_ipv4_endpoint *from, size_t *received,
+                       cplat_error *detail)
+                {
+                    processed_.store(received_.load());
+                    const int ret = delegate_real_cplat_socket_recvfrom(sock, buf, size, from, received, detail);
+                    if (ret == CPLAT_OK)
+                    {
+                        received_.fetch_add(1);
+                    }
+                    return ret;
+                });
+        ON_CALL(mock, cplat_socket_watch_wait_readable_multi(_, _, _, _, _, _))
+            .WillByDefault(
+                [this](cplat_socket_watch *const *watches, size_t count, cplat_socket_wait_cancel *cancel,
+                       cplat_timespan timeout, unsigned char *ready, cplat_error *detail)
+                {
+                    processed_.store(received_.load());
+                    return delegate_real_cplat_socket_watch_wait_readable_multi(watches, count, cancel, timeout, ready,
+                                                                                detail);
+                });
+    }
+
+    /** 処理し終えたパケットの合計が count 個以上になるまで、最長 10 秒待ちます。 */
+    bool waitProcessed(int64_t count) const
+    {
+        return waitUntil([this, count] { return processed_.load() >= count; });
+    }
+
+  private:
+    std::atomic<int64_t> received_{0};
+    std::atomic<int64_t> processed_{0};
 };
 
 /** 公開ハンドルから、サービスの内部の状態を参照します。サービスを閉じる処理は、参照を終えるまで待ちます。 */

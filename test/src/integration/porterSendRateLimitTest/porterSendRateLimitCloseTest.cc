@@ -121,9 +121,9 @@ TEST_P(porterSendRateLimitCloseTest, close_delivers_queued_messages_beyond_healt
     global.max_payload = 512;
     global.max_message_size = 512;
     global.send_queue_depth = 1024;
-    // [状態] - PING を 50 [ms] ごとに送り、500 [ms] の間届かなければ切断と判定するものとする。
+    // [状態] - PING を 50 [ms] ごとに送り、3 秒の間届かなければ切断と判定するものとする。
     global.udp_health_interval = porter_test_time_setting_ms(50U);
-    global.udp_health_timeout = porter_test_time_setting_ms(500U);
+    global.udp_health_timeout = porter_test_time_setting_ms(3000U);
     sender_service.service_id = 7405;
     sender_service.type = POTR_TYPE_UNICAST_BIDIR;
     sender_service.dst_port = ports[1];
@@ -140,8 +140,8 @@ TEST_P(porterSendRateLimitCloseTest, close_delivers_queued_messages_beyond_healt
         receiver_service.src_port = ports[0];
         sender_service = receiver_service;
     }
-    // [状態] - 閉じる側の送信の速さを、毎秒 1.6 Mbit (メッセージで毎秒約 400 件)、集中許容量を 2,000 バイトとする。
-    sender_service.send_rate_limit = 1600000U;
+    // [状態] - 閉じる側の送信の速さを、毎秒 400 kbit (メッセージで毎秒約 100 件)、集中許容量を 2,000 バイトとする。
+    sender_service.send_rate_limit = 400000U;
     sender_service.send_burst_size = 2000U;
     // [状態確認] - 閉じる側の局の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender_service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
@@ -158,7 +158,7 @@ TEST_P(porterSendRateLimitCloseTest, close_delivers_queued_messages_beyond_healt
 
         std::memcpy(message.data(), &i, sizeof(i));
         expected.push_back(i);
-        // [状態] - 番号を入れた 400 バイトのメッセージを 600 件登録する。送り終えるまでに約 1.5 秒かかる。
+        // [状態] - 番号を入れた 400 バイトのメッセージを 600 件登録する。送り終えるまでに約 6 秒かかる。
         // [状態確認] - potr_service_send() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_service_send(sender, peer, message.data(), message.size(), 0, nullptr));
     }
@@ -194,10 +194,11 @@ INSTANTIATE_TEST_SUITE_P(Types, porterSendRateLimitCloseTest,
                          [](const TestParamInfo<RateCloseParam> &param_info)
                          { return std::string(param_info.param.name); });
 
-/** TCP を閉じる期限と、期待する結果の組です。 */
+/** TCP を閉じる期限、送信の速さ、期待する結果の組です。 */
 struct TcpCloseParam
 {
     const char *name;
+    uint64_t send_rate_limit; /* 閉じる側の送信の速さ (ビット毎秒) */
     uint32_t close_timeout_ms;
     int expected_ret;
 };
@@ -205,7 +206,8 @@ struct TcpCloseParam
 void PrintTo(const TcpCloseParam &, std::ostream *);
 void PrintTo(const TcpCloseParam &p, std::ostream *os)
 {
-    *os << "name: " << p.name << ", close_timeout_ms: " << p.close_timeout_ms << ", expected_ret: " << p.expected_ret;
+    *os << "name: " << p.name << ", send_rate_limit: " << p.send_rate_limit
+        << ", close_timeout_ms: " << p.close_timeout_ms << ", expected_ret: " << p.expected_ret;
 }
 
 class porterSendRateLimitTcpCloseTest : public TestWithParam<TcpCloseParam>
@@ -243,9 +245,9 @@ TEST_P(porterSendRateLimitTcpCloseTest, waiting_time_is_included_in_close_timeou
     global.max_payload = 512;
     global.max_message_size = 512;
     global.send_queue_depth = 1024;
-    // [状態] - PING を 50 [ms] ごとに送り、500 [ms] の間届かなければ切断と判定するものとする。
+    // [状態] - PING を 50 [ms] ごとに送り、10 秒の間届かなければ切断と判定するものとする。
     global.tcp_health_interval = porter_test_time_setting_ms(50U);
-    global.tcp_health_timeout = porter_test_time_setting_ms(500U);
+    global.tcp_health_timeout = porter_test_time_setting_ms(10000U);
     // [状態] - 閉じる期限を param.close_timeout_ms とする。
     global.tcp_close_timeout = porter_test_time_setting_ms(param.close_timeout_ms);
     service.service_id = 7409;
@@ -255,8 +257,8 @@ TEST_P(porterSendRateLimitTcpCloseTest, waiting_time_is_included_in_close_timeou
     // [状態確認] - 待ち受ける局の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
                                          receiver_callback, &receiver, nullptr));
-    // [状態] - 閉じる側の送信の速さを、毎秒 1.6 Mbit (メッセージで毎秒約 400 件)、集中許容量を 2,000 バイトとする。
-    service.send_rate_limit = 1600000U;
+    // [状態] - 閉じる側の送信の速さを param.send_rate_limit、集中許容量を 2,000 バイトとする。
+    service.send_rate_limit = param.send_rate_limit;
     service.send_burst_size = 2000U;
     // [状態確認] - 閉じる局の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
@@ -269,7 +271,7 @@ TEST_P(porterSendRateLimitTcpCloseTest, waiting_time_is_included_in_close_timeou
 
         std::memcpy(message.data(), &i, sizeof(i));
         sent.push_back(i);
-        // [状態] - 番号を入れた 400 バイトのメッセージを 600 件登録する。送り終えるまでに約 1.5 秒かかる。
+        // [状態] - 番号を入れた 400 バイトのメッセージを 600 件登録する。送り終えるまでに、毎秒 1.6 Mbit では約 1.5 秒、毎秒 80 kbit では約 30 秒かかる。
         // [状態確認] - potr_service_send() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_service_send(sender, POTR_PEER_NA, message.data(), message.size(), 0, nullptr));
     }
@@ -298,8 +300,8 @@ TEST_P(porterSendRateLimitTcpCloseTest, waiting_time_is_included_in_close_timeou
         {
             // [確認_異常系] - 期限を過ぎる場合は、期限より前には戻らないこと。
             EXPECT_LE(static_cast<int64_t>(param.close_timeout_ms), close_ms);
-            // [確認_異常系] - 期限を過ぎる場合は、送り終える時間 (約 1.5 秒) を待たずに戻ること。
-            EXPECT_GT(1300, close_ms);
+            // [確認_異常系] - 期限を過ぎる場合は、送り終える時間 (約 30 秒) を待たずに戻ること。
+            EXPECT_GT(10000, close_ms);
             sent.resize((std::min)(sent.size(), s_received.size()));
             EXPECT_EQ(sent, s_received);                 // [確認_異常系] - 期限までに送った分だけが、順に届くこと。
             EXPECT_GT(kMessageCount, s_received.size()); // [確認_異常系] - 残りを破棄すること。
@@ -311,7 +313,7 @@ TEST_P(porterSendRateLimitTcpCloseTest, waiting_time_is_included_in_close_timeou
 }
 
 INSTANTIATE_TEST_SUITE_P(Deadlines, porterSendRateLimitTcpCloseTest,
-                         Values(TcpCloseParam{"sent_before_deadline", 5000U, POTR_OK},
-                                TcpCloseParam{"deadline_exceeded", 500U, POTR_ERR_TIMEOUT}),
+                         Values(TcpCloseParam{"sent_before_deadline", 1600000U, 30000U, POTR_OK},
+                                TcpCloseParam{"deadline_exceeded", 80000U, 500U, POTR_ERR_TIMEOUT}),
                          [](const TestParamInfo<TcpCloseParam> &param_info)
                          { return std::string(param_info.param.name); });

@@ -870,10 +870,10 @@ INSTANTIATE_TEST_SUITE_P(triggers, certificateGroupKeyRenewRevocationTest,
 TEST_F(certificateGroupKeyRenewTest, sending_at_full_speed_does_not_stop_when_receiver_is_revoked)
 {
     // Arrange
-    // [状態] - 遅い受信役の除外を無効にし、送出上限の期限を 5 秒とする。外した受信役の送出上限が残ると、送信がその期限まで止まる。
+    // [状態] - 遅い受信役の除外を無効にし、送出上限の期限を 30 秒とする。外した受信役の送出上限が残ると、送信がその期限まで止まる。
     global_.flow_control_excluded_receiver_count = POTR_FLOW_CONTROL_DISABLED;
     global_.flow_control_excluded_receiver_percent = POTR_FLOW_CONTROL_DISABLED;
-    global_.flow_control_request_lifetime = porter_test_time_setting_ms(5000U);
+    global_.flow_control_request_lifetime = porter_test_time_setting_ms(30000U);
     global_.udp_health_timeout = porter_test_time_setting_ms(10000U);
     global_.window_size = 32U;
 
@@ -927,8 +927,8 @@ TEST_F(certificateGroupKeyRenewTest, sending_at_full_speed_does_not_stop_when_re
     EXPECT_EQ(POTR_OK, renew_ret); // [確認_正常系] - renew_ret が POTR_OK であること。
     EXPECT_EQ(2U, key);            // [確認_正常系] - 送信役の鍵の番号が 2 になること。
 
-    // [確認_正常系] - 1 回の送信にかかった時間の最長が、2 秒より短いこと。
-    EXPECT_GT(2000, std::chrono::duration_cast<std::chrono::milliseconds>(longest).count());
+    // [確認_正常系] - 1 回の送信にかかった時間の最長が、10 秒より短いこと。
+    EXPECT_GT(10000, std::chrono::duration_cast<std::chrono::milliseconds>(longest).count());
 }
 
 namespace

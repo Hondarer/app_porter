@@ -764,7 +764,7 @@ TEST_F(potrSendQueueTest, deferred_entry_keeps_occupying_capacity)
 
 // 通知回数が呼び出し元の値と異なる場合に、wait_flow が待たずに戻り、通知回数を更新することの確認
 // [サブ手順参照 名前=potrSendQueueTest.SetUp]
-TEST_F(potrSendQueueTest, wait_flow_returns_immediately_when_generation_differs)
+TEST_F(potrSendQueueTest, wait_flow_returns_without_waiting_when_generation_differs)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -773,19 +773,15 @@ TEST_F(potrSendQueueTest, wait_flow_returns_immediately_when_generation_differs)
         &q); // [状態] - potr_internal_send_queue_wake_flow() を 1 回呼び、通知回数を 1 にする。
 
     // Pre-Assert
+    // [Pre-Assert確認_正常系] - 待機に入らないこと。(cplat_condvar_wait() が呼び出されないことの確認)
+    EXPECT_CALL(mock_cplat, cplat_condvar_wait(_, _, _)).Times(0);
 
     // Act
-    std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
-    potr_internal_send_queue_wait_flow(
-        &q, &generation,
-        SpanMs(
-            5000)); // [手順] - generation=0 と timeout=5000 [ms] を指定して potr_internal_send_queue_wait_flow() を呼び出す。
-    long long elapsed_ms =
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+    // [手順] - generation=0 と timeout=10000 [ms] を指定して potr_internal_send_queue_wait_flow() を呼び出す。
+    potr_internal_send_queue_wait_flow(&q, &generation, SpanMs(10000));
 
     // Assert
-    EXPECT_LT(elapsed_ms, 1000); // [確認_正常系] - timeout_ms を待たずに戻ること。
-    EXPECT_EQ(1U, generation);   // [確認_正常系] - generation が現在の通知回数 1 へ更新されること。
+    EXPECT_EQ(1U, generation); // [確認_正常系] - generation が現在の通知回数 1 へ更新されること。
 }
 // [サブ手順参照 名前=potrSendQueueTest.TearDown]
 
@@ -814,34 +810,28 @@ TEST_F(potrSendQueueTest, wait_flow_waits_until_timeout_when_generation_is_same)
 }
 // [サブ手順参照 名前=potrSendQueueTest.TearDown]
 
-// 待機中の wake_flow で、wait_flow が timeout を待たずに戻ることの確認
+// 待機中の wake_flow で、無期限の wait_flow が戻ることの確認
 // [サブ手順参照 名前=potrSendQueueTest.SetUp]
 TEST_F(potrSendQueueTest, wait_flow_returns_when_wake_flow_is_called)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     uint64_t generation = 0U;
-    long long elapsed_ms = -1;
     std::thread waiter(
         [&]()
         {
-            std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
-            potr_internal_send_queue_wait_flow(&q, &generation, SpanMs(5000));
-            elapsed_ms =
-                std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
-        }); // [状態] - 別スレッドで generation=0、timeout_ms=5000 の potr_internal_send_queue_wait_flow() を呼び出して待たせる。
+            potr_internal_send_queue_wait_flow(&q, &generation, cplat_timespan_infinity());
+        }); // [状態] - 別スレッドで generation=0、無期限の potr_internal_send_queue_wait_flow() を呼び出して待たせる。
 
     // Pre-Assert
 
     // Act
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     potr_internal_send_queue_wake_flow(&q); // [手順] - 待機中に potr_internal_send_queue_wake_flow() を呼び出す。
-    waiter.join();
+    waiter.join();                          /* 待機が解けない場合は、ここから戻らない。 */
 
     // Assert
-    EXPECT_GE(elapsed_ms, 0);    // [確認_正常系] - 待機スレッドが戻っていること。
-    EXPECT_LT(elapsed_ms, 3000); // [確認_正常系] - timeout_ms を待たずに戻ること。
-    EXPECT_EQ(1U, generation);   // [確認_正常系] - generation が 1 増えていること。
+    EXPECT_EQ(1U, generation); // [確認_正常系] - generation が 1 増えていること。
 }
 // [サブ手順参照 名前=potrSendQueueTest.TearDown]
 

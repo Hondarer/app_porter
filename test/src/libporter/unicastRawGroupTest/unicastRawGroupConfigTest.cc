@@ -293,7 +293,7 @@ TEST_F(unicastRawGroupConfigTest, two_local_addresses_in_range_need_bind_address
     members[0].addr[0] = "127.0.11.1";
     members[1].member_id = 3U;
     members[1].addr[0] = "127.0.31.0/24";
-    const potr_global_config g = makeGlobal(100, 5000, 50);
+    const potr_global_config g = makeGlobal(100, 10000, 50);
     const potr_service_def s = makeBaseGroupService(allocPort(), members, 2U);
     const char *bind_second[1] = {"127.0.31.2"};
     potr_context *ha = nullptr;

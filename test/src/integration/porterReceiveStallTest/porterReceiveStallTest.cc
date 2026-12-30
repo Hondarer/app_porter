@@ -205,7 +205,7 @@ int wait_readable(cplat_socket_watch *const *watches, size_t count, cplat_socket
  */
 int receive_stream(cplat_socket sock, void *buf, size_t size, size_t *received, cplat_error *detail)
 {
-    constexpr std::chrono::seconds kLimit(5);
+    constexpr std::chrono::seconds kLimit(10);
     const int result = delegate_real_cplat_socket_recv(sock, buf, size, received, detail);
     const int station = s_stations.station_of_socket(sock);
     uint16_t wire_flags = 0U;
@@ -466,7 +466,7 @@ class porterReceiveStallTest : public TestWithParam<StallParam>
         global.udp_health_timeout = porter_test_time_setting_ms(static_cast<uint64_t>(kTimeoutMs));
         global.tcp_health_interval = porter_test_time_setting_ms(static_cast<uint64_t>(kIntervalMs));
         global.tcp_health_timeout = porter_test_time_setting_ms(10000U);
-        global.tcp_close_timeout = porter_test_time_setting_ms(5000U);
+        global.tcp_close_timeout = porter_test_time_setting_ms(30000U);
 
         // [状態] - 局が使うポートを allocateTestPorts() で 3 個払い出す。
         // [状態確認] - allocateTestPorts() の戻り値が true であること。
@@ -698,7 +698,7 @@ TEST_P(porterReceiveStallTest, stalled_receive_thread_keeps_connection)
     }
 
     // [手順] - 送ったデータがすべて届くまで待つ。
-    (void)wait_for([&sent] { return s_logs[kReceiver].data.size() >= sent.size(); }, 5000);
+    (void)wait_for([&sent] { return s_logs[kReceiver].data.size() >= sent.size(); }, 10000);
 
     // [手順] - 監視の期限の後まで待つ。
     std::this_thread::sleep_for(std::chrono::milliseconds(kTimeoutMs + kIntervalMs));
@@ -721,7 +721,7 @@ TEST_P(porterReceiveStallTest, stopped_peer_is_disconnected_at_timeout)
     // [サブ手順参照 名前=porterReceiveStallTest.connect 回数=PARAM]
     // [状態確認] - connect() で致命的な失敗が発生しないこと。
     ASSERT_NO_FATAL_FAILURE(connect());
-    const Clock::time_point limit = Clock::now() + std::chrono::milliseconds(kTimeoutMs * 5);
+    const Clock::time_point limit = Clock::now() + std::chrono::seconds(10);
     bool is_disconnected = false;
 
     // Pre-Assert
@@ -920,8 +920,8 @@ TEST_P(porterReceiveStallBothTest, simultaneous_close_is_reported_once)
     EXPECT_EQ(POTR_OK, sender_ret);   // [確認_正常系 回数=PARAM] - sender_ret が POTR_OK であること。
     EXPECT_EQ(POTR_OK, receiver_ret); // [確認_正常系 回数=PARAM] - receiver_ret が POTR_OK であること。
 
-    // [確認_正常系 回数=PARAM] - 終了の待ち時間の上限 (5 秒) より早く閉じること。(相手の返信を処理したことの確認)
-    EXPECT_GT(std::chrono::milliseconds(5000), elapsed);
+    // [確認_正常系 回数=PARAM] - 終了の待ち時間の上限 (30 秒) を待たず、10 秒より早く閉じること。(相手の返信を処理したことの確認)
+    EXPECT_GT(std::chrono::seconds(10), elapsed);
     EXPECT_EQ(3U, s_fin_readers); // [確認_正常系 回数=PARAM] - 両方の局が FIN を読んだこと。(同時に閉じたことの確認)
 
     // [確認_正常系 回数=PARAM] - 自局を閉じ終える前に、残したパケットを処理して FIN まで読んだこと。

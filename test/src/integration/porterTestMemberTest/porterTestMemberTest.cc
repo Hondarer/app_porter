@@ -247,7 +247,7 @@ class porterTestMemberTest : public Test
             if (station != nullptr)
             {
                 killProcess(station);
-                waitForExit(station, 1000);
+                waitForExit(station, 20000);
             }
         }
     }

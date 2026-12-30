@@ -91,7 +91,7 @@ TEST_P(certificateFixedSourcePortTest, two_path_sender_delivers_every_message)
         {
             sent++;
         }
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         while (delivered.load() < first + i + 1U && std::chrono::steady_clock::now() < deadline)
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));

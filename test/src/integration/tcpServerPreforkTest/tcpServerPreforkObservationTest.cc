@@ -183,7 +183,7 @@ class server_session
         } while (ready == INVALID_SOCKET && std::chrono::steady_clock::now() < deadline);
         require(ready != INVALID_SOCKET, "server startup deadline");
         clients.push_back(ready);
-        set_timeout(ready, 3000);
+        set_timeout(ready, 10000);
         echo(ready);
         finish(ready);
         if (state != nullptr)
@@ -209,7 +209,7 @@ class server_session
         SOCKET client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
         require(client != INVALID_SOCKET, "new client socket");
         clients.push_back(client);
-        set_timeout(client, 3000);
+        set_timeout(client, 10000);
         require(connect(client, reinterpret_cast<sockaddr *>(&endpoint), sizeof(endpoint)) == 0, "client connect");
         return client;
     }
@@ -481,7 +481,7 @@ std::string leak_sensitivity()
         server.resume();
         SOCKET next = server.open_client();
         server.echo(next);
-        server.set_timeout(leaked, 3000);
+        server.set_timeout(leaked, 10000);
         server.disconnected(leaked, false);
         server.finish(next);
         server.verify_records();

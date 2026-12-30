@@ -30,8 +30,8 @@ namespace
 constexpr uint32_t kMessageCount = 60U;
 /* 1 件で 1 個のパケットを占める、圧縮できない部分の大きさ。小さいメッセージは、この部分だけである。 */
 constexpr size_t kSmallSize = 400U;
-/* 圧縮すると 1 個のパケットに収まり、展開すると 2,700 バイトになるメッセージの大きさ。 */
-constexpr size_t kLargeSize = 2700U;
+/* 圧縮すると 1 個のパケットに収まり、展開すると 3,900 バイトになるメッセージの大きさ。 */
+constexpr size_t kLargeSize = 3900U;
 
 std::mutex s_mutex;
 std::condition_variable s_changed;
@@ -93,7 +93,9 @@ std::vector<uint8_t> make_message(uint32_t number, size_t size)
  *
  *  送出上限は、通知キューの残りの容量に入るパケットの数であり、抑制を要求するしきい値に達する前に送出を止めます。\n
  *  抑制の要求で止める場合は、最初の数件に圧縮したメッセージを送ります。通知キューの量は展開した後の大きさで
- *  数えるため、送出上限に達する前にしきい値を超えます。
+ *  数えるため、送出上限に達する前にしきい値を超えます。\n
+ *  失わせる DATA は、どちらの場合も、最初の通知を受ける前でも送れる 4 個 (初期の幅) の最後とします。最初の送出上限を
+ *  送信側が使えるかどうかに、結果が左右されないためです。
  */
 struct StoppedResendParam
 {
@@ -206,15 +208,19 @@ TEST_P(porterSendRecvStoppedResendTest, lost_data_is_retransmitted_while_sender_
     ASSERT_TRUE(relay.start(pass)); // [状態確認] - 中継を始められること。
     global.window_size = 64;
     global.max_payload = 512;
-    global.max_message_size = 2800;
+    global.max_message_size = 4000;
     global.send_queue_depth = 128;
-    // [状態] - 通知キューの容量を 20,000 バイト、抑制を要求するしきい値を、その 80% の 16,000 バイトとする。
+    // [状態] - 通知キューの容量を 20,000 バイト、抑制を要求するしきい値を、その 50% の 10,000 バイトとする。
     global.flow_control_capacity = 20000;
+    global.flow_control_suppress_percent = 50;
+    global.flow_control_resume_percent = 25;
     // [状態] - 抑制の要求を、20 [ms] ごとに送り直すものとする。
     global.flow_control_request_interval = porter_test_time_setting_ms(20U);
+    // [状態] - 処理が遅れても、抑制の要求と送出上限が途中で失効しないように、有効期限を 60 秒とする。
+    global.flow_control_request_lifetime = porter_test_time_setting_ms(60000U);
     // [状態] - PING を 100 [ms] ごとに送る unicast_bidir の 2 局を、中継役を通して接続する。
     global.udp_health_interval = porter_test_time_setting_ms(100U);
-    global.udp_health_timeout = porter_test_time_setting_ms(5000U);
+    global.udp_health_timeout = porter_test_time_setting_ms(10000U);
     sender_service.service_id = 7403;
     sender_service.type = POTR_TYPE_UNICAST_BIDIR;
     cplat_strcpy(sender_service.src_addr[0], sizeof(sender_service.src_addr[0]), "127.0.0.1");
@@ -232,12 +238,13 @@ TEST_P(porterSendRecvStoppedResendTest, lost_data_is_retransmitted_while_sender_
                                          sender_callback, &sender, nullptr));
     // [状態確認] - 両方の局が接続の通知を受け取ること。
     ASSERT_TRUE(wait_for([] { return s_connected >= 2; }));
-    for (int i = 0; i < 500 && notified.load() == 0; i++)
+    for (int i = 0; i < 1000 && notified.load() == 0; i++)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     ASSERT_EQ(1, notified.load()); // [状態確認] - 受信側が、最初の送出上限を送っていること。
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    /* 中継役が渡した送出上限を、送信側が処理し終えるまで待つ。送信側の内部の状態は、このテストからは読めない。 */
+    std::this_thread::sleep_for(std::chrono::seconds(2));
 
     // Pre-Assert
 
@@ -250,7 +257,7 @@ TEST_P(porterSendRecvStoppedResendTest, lost_data_is_retransmitted_while_sender_
 
         expected.push_back(i);
         for (int n = 0; static_cast<int64_t>(i) == param.lost_seq + 2 && param.expects_suppress != 0 &&
-                        suppressed.load() == 0 && n < 500;
+                        suppressed.load() == 0 && n < 1000;
              n++)
         {
             // [手順] - 抑制の要求で止める場合は、対象の次の 1 件までを送った時点で、要求が送信側へ渡るまで待つ。
@@ -265,10 +272,10 @@ TEST_P(porterSendRecvStoppedResendTest, lost_data_is_retransmitted_while_sender_
     for (int i = 0; i < 100 && (newest_seq.load() < 0 || stopped_seq != newest_seq.load()); i++)
     {
         stopped_seq = newest_seq.load();
-        std::this_thread::sleep_for(std::chrono::milliseconds(400));
-    } // [手順] - 新しい DATA が 400 ミリ秒の間送られなくなるまで待つ。
+        std::this_thread::sleep_for(std::chrono::seconds(2));
+    } // [手順] - 新しい DATA が 2 秒の間送られなくなるまで待つ。
     losing.store(false); // [手順] - 対象の DATA を捨てるのをやめ、再送が中継役を通るまで待つ。
-    for (int i = 0; i < 500 && newest_at_resend.load() < 0; i++)
+    for (int i = 0; i < 1000 && newest_at_resend.load() < 0; i++)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
@@ -304,6 +311,6 @@ TEST_P(porterSendRecvStoppedResendTest, lost_data_is_retransmitted_while_sender_
 
 INSTANTIATE_TEST_SUITE_P(Reasons, porterSendRecvStoppedResendTest,
                          Values(StoppedResendParam{"send_limit", 0U, 0, 3},
-                                StoppedResendParam{"suppress_request", 7U, 1, 7}),
+                                StoppedResendParam{"suppress_request", 3U, 1, 3}),
                          [](const TestParamInfo<StoppedResendParam> &param_info)
                          { return std::string(param_info.param.name); });

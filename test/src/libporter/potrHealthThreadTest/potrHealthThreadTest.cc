@@ -264,11 +264,11 @@ TEST(potrHealthThreadTest, concurrent_tcp_stop_waits_for_single_join)
     // Act
     auto first = std::async(std::launch::async, [&] { potr_internal_tcp_health_thread_stop(&ctx, 0); });
     // [手順] - 先行する停止要求を開始する。
-    auto entered = join_entered_future.wait_for(std::chrono::seconds(2));
+    auto entered = join_entered_future.wait_for(std::chrono::seconds(10));
     // [手順] - 先行要求が join に入るまで最大 2 秒待つ。
     auto second = std::async(std::launch::async, [&] { potr_internal_tcp_health_thread_stop(&ctx, 0); });
     // [手順] - 後続の停止要求を開始する。
-    auto waiting = stop_waiting_future.wait_for(std::chrono::seconds(2));
+    auto waiting = stop_waiting_future.wait_for(std::chrono::seconds(10));
     // [手順] - 後続要求が先行要求の完了待ちに入るまで最大 2 秒待つ。
     auto second_status = second.wait_for(std::chrono::seconds(0));
     // [手順] - join 完了前の後続要求の復帰状態を取得する。
@@ -632,14 +632,14 @@ TEST(potrHealthThreadTest, bidir_1to1_pending_wake_preserved_across_send_and_bef
     // [確認_正常系] - potr_internal_health_thread_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_health_thread_start(&ctx));
     // [状態確認] - in_first_send の完了を 5 秒以内に待てること。
-    ASSERT_EQ(std::future_status::ready, in_first_send.get_future().wait_for(std::chrono::seconds(5)));
+    ASSERT_EQ(std::future_status::ready, in_first_send.get_future().wait_for(std::chrono::seconds(10)));
     /* 送信中 (消費後・次待機前) に状態を変更し、複数回の起床要求を集約発行する。 */
     cplat_atomic_store_u8(&ctx.path_ping_state[0], POTR_PING_STATE_NORMAL, CPLAT_MEMORY_ORDER_RELEASE);
     potr_internal_health_thread_wake(&ctx);
     potr_internal_health_thread_wake(&ctx);
     release_first_send.set_value();
     // [状態確認] - second_send_done の完了を 5 秒以内に待てること。
-    ASSERT_EQ(std::future_status::ready, second_send_done.get_future().wait_for(std::chrono::seconds(5)));
+    ASSERT_EQ(std::future_status::ready, second_send_done.get_future().wait_for(std::chrono::seconds(10)));
 
     potr_internal_health_thread_stop(&ctx);
     /* 停止後に起床側が呼んでも、health_mutex[0] は破棄されていないため安全に復帰すること。 */
@@ -723,12 +723,12 @@ TEST(potrHealthThreadTest, bidir_n1_pending_wake_preserved_across_send_and_befor
     // [確認_正常系] - potr_internal_health_thread_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_health_thread_start(&ctx));
     // [状態確認] - in_first_send の完了を 5 秒以内に待てること。
-    ASSERT_EQ(std::future_status::ready, in_first_send.get_future().wait_for(std::chrono::seconds(5)));
+    ASSERT_EQ(std::future_status::ready, in_first_send.get_future().wait_for(std::chrono::seconds(10)));
     cplat_atomic_store_u8(&peer.path_ping_state[0], POTR_PING_STATE_ABNORMAL, CPLAT_MEMORY_ORDER_RELEASE);
     potr_internal_health_thread_wake(&ctx);
     release_first_send.set_value();
     // [状態確認] - second_send_done の完了を 5 秒以内に待てること。
-    ASSERT_EQ(std::future_status::ready, second_send_done.get_future().wait_for(std::chrono::seconds(5)));
+    ASSERT_EQ(std::future_status::ready, second_send_done.get_future().wait_for(std::chrono::seconds(10)));
 
     potr_internal_health_thread_stop(&ctx);
 

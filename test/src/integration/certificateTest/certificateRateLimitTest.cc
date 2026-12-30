@@ -90,7 +90,7 @@ TEST_P(certificateRateLimitTest, handshake_is_not_delayed_by_limit)
     // [状態確認] - 接続する側のサービスが開くこと。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
                                          is_bidirectional ? count_data : nullptr, &sending.value, nullptr));
-    for (int i = 0; i < 500 && connected_peer.load() == UINT64_MAX; i++)
+    for (int i = 0; i < 1000 && connected_peer.load() == UINT64_MAX; i++)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
@@ -105,7 +105,7 @@ TEST_P(certificateRateLimitTest, handshake_is_not_delayed_by_limit)
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
 
     // Assert
-    EXPECT_TRUE(connected);          // [確認_正常系] - 5 秒以内に、鍵の確立が終わり、接続の通知を受け取ること。
+    EXPECT_TRUE(connected);          // [確認_正常系] - 10 秒以内に、鍵の確立が終わり、接続の通知を受け取ること。
     EXPECT_EQ(POTR_OK, send_ret);    // [確認_正常系] - send_ret が POTR_OK であること。
     EXPECT_EQ(0U, delivered.load()); // [確認_正常系] - 鍵の確立で負になった残量が戻るまで、DATA を送らないこと。
     std::cout << "connected in " << connected_ms << " ms" << std::endl;

@@ -267,6 +267,13 @@ class TraceRecorderTest : public Test
                     detaches++;
                     delegate_real_cplat_thread_detach(thread);
                 });
+        ON_CALL(mock_cplat, cplat_condvar_wait(_, _, _))
+            .WillByDefault(
+                [this](cplat_condvar *cv, cplat_local_lock *lock, cplat_timespan timeout) -> int
+                {
+                    condvar_waits++;
+                    return delegate_real_cplat_condvar_wait(cv, lock, timeout);
+                });
         ON_CALL(mock_cplat, cplat_condvar_dispose(_))
             .WillByDefault(
                 [this](cplat_condvar *cv)
@@ -443,6 +450,35 @@ class TraceRecorderTest : public Test
         return wait_until([this, target] { return now_calls.load() >= target; });
     }
 
+    /*
+     * 閉じる処理が、その段階の待機に入ってから、止めた単調時計を 1 秒進めることを、steps 回繰り返す。
+     * 最後に進めた後は、is_last_waited が真なら、次の段階の待機に入るまで待つ。
+     * 書き込みが止まっている間に条件変数で待つのは、閉じる処理だけである。waits_before には、close() の前の condvar_waits を渡す。
+     *
+     * 閉じる処理は、待ち始めの時刻を読んだ後に待機し、戻るたびに時刻を読む。時計を進める直前に読んだ時刻で、もう 1 回だけ
+     * 同じ段階の待機に入ることがあるため、次の段階に入ったことは、進めた後の 2 回目の待機で判断する。
+     * 待機に入ったことを確かめられなかった場合も、close() が戻るように時計を進め、false を返す。
+     */
+    bool pass_close_seconds(int64_t waits_before, int steps, bool is_last_waited)
+    {
+        int64_t target = waits_before + 1;
+        bool waited = true;
+
+        for (int i = 0; i < steps; i++)
+        {
+            waited = wait_until([this, target] { return condvar_waits.load() >= target; }) && waited;
+            frozen_ns.fetch_add(1000 * kNanosecondsPerMillisecond);
+            target = condvar_waits.load() + 2;
+        }
+
+        if (is_last_waited)
+        {
+            waited = wait_until([this, target] { return condvar_waits.load() >= target; }) && waited;
+        }
+
+        return waited;
+    }
+
     bool recording()
     {
         potr_internal_trace_capture capture;
@@ -609,6 +645,7 @@ class TraceRecorderTest : public Test
     std::atomic<int64_t> joins_done{0};
     std::atomic<int64_t> detaches{0};
     std::atomic<int64_t> condvar_disposes{0};
+    std::atomic<int64_t> condvar_waits{0}; /* 条件変数で待った回数 */
     int64_t gate_closed = 0;
     int64_t gate_passes = 0; /* gate_closed の間に、進めてよい書き込みの残りの回数 */
 };
@@ -683,7 +720,7 @@ TEST_F(TraceRecorderTest, NoConfigFile_DoesNotRecord)
 }
 
 // 記録を有効にする専用ファイルがある場合に、記録の投入から pcapng の記録ファイルへの出力までが行われ、
-// 1 秒以内に書き終えた close がスレッドの終了を待って戻ることを確認する。
+// 期限の前に書き終えた close がスレッドの終了を待って戻ることを確認する。
 // potr-req: id=POTR-TRACE-FUNC-063; uuid=92a94f44-7477-4a21-954f-226623e36ff0
 // potr-req: id=POTR-TRACE-FUNC-071; uuid=6a81c298-d629-457e-b6ee-9e4a85c30132
 // potr-req: id=POTR-TRACE-COMP-002; uuid=7b508806-2418-4b2d-8010-2f31135bf5f0
@@ -691,6 +728,9 @@ TEST_F(TraceRecorderTest, RecordToFile_EndToEndAndCloseJoins)
 {
     // Arrange
     write_config(out_dir); // [状態] - 記録を有効にし、詳細度を全文とする専用ファイルを作成する。
+    // [状態] - 単調時計を 500 秒で止め、close() の期限が過ぎないようにする。
+    frozen_ns.store(500 * kNanosecondsPerSecond);
+    frozen.store(1);
 
     // Pre-Assert
 
@@ -701,9 +741,7 @@ TEST_F(TraceRecorderTest, RecordToFile_EndToEndAndCloseJoins)
     record(1U, 10U); // [手順] - 本文 10、0、1000 バイトの記録を、通番 1、2、3 として渡す。
     record(2U, 0U);
     record(3U, 1000U);
-    auto started = std::chrono::steady_clock::now();
     close(); // [手順] - potr_internal_trace_recorder_close() を呼び出す。
-    auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started);
 
     // Assert
     EXPECT_EQ(POTR_OK, ret);             // [確認_正常系] - 戻り値が POTR_OK であること。
@@ -723,7 +761,6 @@ TEST_F(TraceRecorderTest, RecordToFile_EndToEndAndCloseJoins)
     EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_CLOSED, entries[3].reason);
     EXPECT_EQ(0U, entries[3].dropped);   // [確認_正常系] - 集計の欠落した件数が 0 であること。
     EXPECT_EQ(0U, entries[3].discarded); // [確認_正常系] - 集計の捨てた件数が 0 であること。
-    EXPECT_LT(elapsed.count(), 1000);    // [確認_正常系] - close が 1 秒未満で戻ること。
     EXPECT_EQ(
         1, joins_done.load()); // [確認_正常系] - close がスレッドの終了を待っていること (cplat_thread_join() が 1 回)。
     EXPECT_EQ(0, holding_creates.load()); // [確認_正常系] - ライブラリへの参照を保持するスレッドを作成していないこと。
@@ -2241,36 +2278,33 @@ TEST_F(TraceRecorderTest, LowSpace_CloseDeadlineKeepsReasonAndDiscardedCount)
 TEST_F(TraceRecorderTest, CloseDeadline_DiscardsRestAndWritesSummary)
 {
     // Arrange
-    write_config(out_dir); // [状態] - 記録を有効にする専用ファイルを作成する。
+    write_config(out_dir);                        // [状態] - 記録を有効にする専用ファイルを作成する。
+    frozen_ns.store(500 * kNanosecondsPerSecond); // [状態] - 単調時計を 500 秒で止める。
+    frozen.store(1);
     ASSERT_EQ(POTR_OK, create());
     close_gate();    // [状態] - パケットの記録の書き込みを止める。
     record(1U, 10U); // [状態] - 通番 1 の記録を渡し、その書き込みが止まるまで待つ。
     ASSERT_TRUE(wait_until([this] { return blocked_writes.load() == 1; }));
     record(2U, 10U); // [状態] - 通番 2、3 の記録を渡す (未出力のまま保持される)。
     record(3U, 10U);
-    // [状態] - close の間に、単調時計を 1 秒進め、実時間で 300 [ms] 待ってから書き込みを再開させるスレッドを用意する。
-    std::atomic<bool> close_started{false};
+    // [状態] - close() が書き出しの待機に入ってから単調時計を 1 秒進め、終了を指示した後の待機に入ってから書き込みを再開させるスレッドを用意する。
+    const int64_t waits_before = condvar_waits.load();
+    bool waited = false;
     std::thread helper(
         [&]
         {
-            while (!close_started.load())
-            {
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
-            offset_ns.fetch_add(1000 * kNanosecondsPerMillisecond);
-            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            waited = pass_close_seconds(waits_before, 1, true);
             open_gate();
         });
 
     // Pre-Assert
 
     // Act
-    close_started.store(true);
     close(); // [手順] - potr_internal_trace_recorder_close() を呼び出す。
     helper.join();
 
     // Assert
+    EXPECT_TRUE(waited); // [確認_異常系] - close() が、書き出しの待機と、終了を指示した後の待機に入ったこと。
     std::vector<entry> entries = read_only_file(out_dir);
     ASSERT_EQ(2U, entries.size());     // [確認_異常系] - 記録ファイルに、パケットの記録 1 件と集計 1 件があること。
     EXPECT_EQ(1U, entries[0].seq_num); // [確認_異常系] - 途中だった通番 1 の書き込みを終えていること。
@@ -2294,19 +2328,24 @@ TEST_F(TraceRecorderTest, CloseDeadline_DiscardsRestAndWritesSummary)
 TEST_F(TraceRecorderTest, CloseDetach_ThreadDiscardsAndFreesAfterWriteReturns)
 {
     // Arrange
-    write_config(out_dir); // [状態] - 記録を有効にする専用ファイルを作成する。
+    write_config(out_dir);                        // [状態] - 記録を有効にする専用ファイルを作成する。
+    frozen_ns.store(500 * kNanosecondsPerSecond); // [状態] - 単調時計を 500 秒で止める。
+    frozen.store(1);
     ASSERT_EQ(POTR_OK, create());
     close_gate();    // [状態] - パケットの記録の書き込みを止める。
     record(1U, 10U); // [状態] - 通番 1 の記録を渡し、その書き込みが止まるまで待つ。
     ASSERT_TRUE(wait_until([this] { return blocked_writes.load() == 1; }));
     record(2U, 10U); // [状態] - 通番 2 の記録を渡す (未出力のまま保持される)。
+    // [状態] - close() が書き出しの待機と終了の待機に入るたびに、単調時計を 1 秒進めるスレッドを用意する。
+    const int64_t waits_before = condvar_waits.load();
+    bool waited = false;
+    std::thread helper([&] { waited = pass_close_seconds(waits_before, 2, false); });
 
     // Pre-Assert
 
     // Act
-    auto started = std::chrono::steady_clock::now();
     close(); // [手順] - 書き込みを止めたまま potr_internal_trace_recorder_close() を呼び出す。
-    auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started);
+    helper.join();
     size_t logs_after_close = log_count();
     int detach_errors = count_logs(CPLAT_TRACE_LEVEL_ERROR, "detaching it with");
     int64_t holding_after_close = holding_creates.load();
@@ -2317,8 +2356,8 @@ TEST_F(TraceRecorderTest, CloseDetach_ThreadDiscardsAndFreesAfterWriteReturns)
     bool thread_finished = wait_until([this] { return joins_done.load() == 1; });
 
     // Assert
-    EXPECT_GE(elapsed.count(), 2000);  // [確認_異常系] - close が、書き出しの待機 1 秒と終了の待機 1 秒の後に戻ること。
-    EXPECT_LT(elapsed.count(), 3000);  // [確認_異常系] - close が、最長 2 秒 (余裕を含め 3 秒未満) で戻ること。
+    // [確認_異常系] - close() が、書き出しの待機 1 秒の後も終了を待ち、さらに 1 秒が過ぎると戻ること。(単調時計は 2 秒より進まない)
+    EXPECT_TRUE(waited);
     EXPECT_EQ(1, detach_errors);       // [確認_異常系] - 切り離す前に、未出力の状況を ERROR で診断出力に残すこと。
     EXPECT_EQ(1, holding_after_close); // [確認_異常系] - ライブラリへの参照を保持するスレッドを 1 回作成していること。
     EXPECT_EQ(
@@ -2348,32 +2387,23 @@ TEST_F(TraceRecorderTest, CloseDetach_ThreadDiscardsAndFreesAfterWriteReturns)
 TEST_F(TraceRecorderTest, CloseDetach_FallsBackWhenHoldingThreadCannotBeCreated)
 {
     // Arrange
-    write_config(out_dir); // [状態] - 記録を有効にする専用ファイルを作成する。
+    write_config(out_dir);                        // [状態] - 記録を有効にする専用ファイルを作成する。
+    frozen_ns.store(500 * kNanosecondsPerSecond); // [状態] - 単調時計を 500 秒で止める。
+    frozen.store(1);
     ASSERT_EQ(POTR_OK, create());
     close_gate();    // [状態] - パケットの記録の書き込みを止める。
     record(1U, 10U); // [状態] - 通番 1 の記録を渡し、その書き込みが止まるまで待つ。
     ASSERT_TRUE(wait_until([this] { return blocked_writes.load() == 1; }));
     fail_holding_create.store(
         1); // [状態] - cplat_thread_create_holding_module() が CPLAT_ERR_UNKNOWN を返すようにする。
-    // [状態] - close の間に、単調時計を 1 秒ずつ 2 回進めるスレッドを用意する (実時間の待機を短くする)。
-    std::atomic<bool> close_started{false};
-    std::thread helper(
-        [&]
-        {
-            while (!close_started.load())
-            {
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
-            offset_ns.fetch_add(1000 * kNanosecondsPerMillisecond);
-            std::this_thread::sleep_for(std::chrono::milliseconds(200));
-            offset_ns.fetch_add(1000 * kNanosecondsPerMillisecond);
-        });
+    // [状態] - close() が書き出しの待機と終了の待機に入るたびに、単調時計を 1 秒進めるスレッドを用意する。
+    const int64_t waits_before = condvar_waits.load();
+    bool waited = false;
+    std::thread helper([&] { waited = pass_close_seconds(waits_before, 2, false); });
 
     // Pre-Assert
 
     // Act
-    close_started.store(true);
     close(); // [手順] - 書き込みを止めたまま potr_internal_trace_recorder_close() を呼び出す。
     helper.join();
     int warnings = count_logs(CPLAT_TRACE_LEVEL_WARNING, "cannot hold the library");
@@ -2383,6 +2413,7 @@ TEST_F(TraceRecorderTest, CloseDetach_FallsBackWhenHoldingThreadCannotBeCreated)
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     // Assert
+    EXPECT_TRUE(waited); // [確認_異常系] - close() が、書き出しの待機と終了の待機に入ったこと。
     EXPECT_EQ(
         1, holding_creates.load()); // [確認_異常系] - ライブラリへの参照を保持するスレッドの作成を 1 回試みていること。
     EXPECT_EQ(1, warnings);         // [確認_異常系] - 参照を保持できないことを WARNING で診断出力に残すこと。

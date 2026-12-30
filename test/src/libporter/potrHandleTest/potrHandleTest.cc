@@ -39,7 +39,7 @@ TEST(potrHandleTest, close_waits_for_reference_and_rejects_late_entries)
             close_ret.store(potr_internal_handle_begin_close(handle, &closing));
             finished.store(true);
         }); // [手順] - 別スレッドから close の受付を停止し、参照返却を待つ。
-    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     do
     {
         late_ret = potr_internal_handle_acquire(handle, &later);
@@ -205,8 +205,8 @@ TEST(potrHandleTest, tcp_close_deadline_timeout_aborts_queue_and_requests_close_
             potr_context *closing = nullptr;
             close_ret = potr_internal_handle_begin_close(handle, &closing);
         });
-    // [状態確認] - abort_called の完了を 5 秒以内に待てること。
-    ASSERT_EQ(std::future_status::ready, abort_called.get_future().wait_for(std::chrono::seconds(5)));
+    // [状態確認] - abort_called の完了を 10 秒以内に待てること。
+    ASSERT_EQ(std::future_status::ready, abort_called.get_future().wait_for(std::chrono::seconds(10)));
     potr_internal_handle_release(active);
     closer.join();
 

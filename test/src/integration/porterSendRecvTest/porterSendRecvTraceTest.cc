@@ -347,7 +347,7 @@ TEST_F(porterSendRecvTraceTest, tcp_frames_fin_and_fin_ack_are_recorded_on_both_
     global.max_payload = 512;
     global.max_message_size = 8192;
     global.send_queue_depth = 16;
-    global.tcp_close_timeout = porter_test_time_setting_ms(3000U);
+    global.tcp_close_timeout = porter_test_time_setting_ms(10000U);
     service.service_id = 7302;
     service.type = POTR_TYPE_TCP_BIDIR;
     service.dst_port = ports[0];
@@ -591,7 +591,7 @@ TEST_P(porterSendRecvSmallReceiverTest, receiver_accepts_default_payload_of_peer
     {
         // [状態] - 双方向の種別では、接続の確認のため、PING を 100 [ms] ごとに送る設定にする。
         sender_global.udp_health_interval = porter_test_time_setting_ms(100U);
-        sender_global.udp_health_timeout = porter_test_time_setting_ms(3000U);
+        sender_global.udp_health_timeout = porter_test_time_setting_ms(10000U);
     } // [状態] - 片方向の種別では PING を送らず、送信者が、受信者の値を知る前に DATA を送るようにする。
     potr_global_config receiver_global = sender_global;
     // [状態] - 送信者の max_payload を 1,376、受信者の max_payload を 512 にする。
@@ -740,7 +740,7 @@ TEST_P(porterSendRecvSmallReceiverTest, receiver_drops_single_packet_message_ove
     {
         // [状態] - 双方向の種別では、接続の確認のため、PING を 100 [ms] ごとに送る設定にする。
         sender_global.udp_health_interval = porter_test_time_setting_ms(100U);
-        sender_global.udp_health_timeout = porter_test_time_setting_ms(3000U);
+        sender_global.udp_health_timeout = porter_test_time_setting_ms(10000U);
     } // [状態] - 片方向の種別では PING を送らず、送信者が、受信者の値を知る前に DATA を送るようにする。
     potr_global_config receiver_global = sender_global;
     // [状態] - 受信者の max_payload と max_message_size を 512 にする。

@@ -580,7 +580,7 @@ TEST_P(porterResendTimeoutTest, lost_resend_disconnects_and_recovers)
     const int held_ret = send("held");              // [手順] - 続けて "held" を送る。
 
     // [手順] - 切断の通知を待つ。
-    const bool disconnected = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, kTimeoutMs * 5);
+    const bool disconnected = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, 10000);
     int64_t waited_ms = 0;
     int64_t requests = 0;
     std::vector<std::string> received_before;
@@ -702,7 +702,7 @@ TEST_P(porterResendTimeoutStallTest, stalled_receiver_reads_arrived_resend)
     const int held_ret = send("held");        // [手順] - 続けて "held" を送る。
     (void)wait_for([] { return s_requests > 0; });
     const int late_ret = send("late"); // [手順] - 再送を求められた後に "late" を送る。
-    (void)wait_for([] { return s_logs[kReceiver].data.size() >= 3U; }, kTimeoutMs + 5000);
+    (void)wait_for([] { return s_logs[kReceiver].data.size() >= 3U; }, 10000);
     int64_t waited_ms = 0;
 
     {
@@ -756,7 +756,7 @@ TEST_P(porterResendTimeoutFinTest, pending_fin_ends_at_deadline)
     const int close_ret = handles.close(kSender); // [手順] - kSender を閉じる。
 
     // [手順] - 切断の通知を待つ。
-    const bool disconnected = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, kTimeoutMs * 5);
+    const bool disconnected = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, 10000);
     int64_t waited_ms = 0;
     int64_t since_ping_ms = 0;
 
@@ -982,7 +982,7 @@ TEST_P(porterResendTimeoutPeerUnmonitoredTest, connection_recovers_without_peer_
     const int held_ret = send("held");              // [手順] - 続けて "held" を送る。
 
     // [手順] - 切断の通知を待つ。
-    const bool disconnected = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, kTimeoutMs * 5);
+    const bool disconnected = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, 10000);
     const bool recovered = sendUntilReceived("after"); // [手順] - "after" が届くまで、20 ミリ秒ごとに送る。
 
     // Assert
@@ -1143,7 +1143,7 @@ TEST_P(porterResendTimeoutTailTest, lost_tail_beyond_window_disconnects_and_reco
     setCut(0); // [手順] - 新しい DATA を送らずに、経路を戻す。
 
     // [手順] - 切断の通知を待つ。
-    const bool disconnected = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, kTimeoutMs * 5);
+    const bool disconnected = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, 10000);
     int64_t waited_ms = 0;
     int64_t requests = 0;
 
@@ -1188,7 +1188,7 @@ TEST_P(porterResendTimeoutTailTest, lost_tail_without_reject_disconnects_at_dead
     setCut(0); // [手順] - 新しい DATA を送らずに、経路を戻す。
 
     // [手順] - 切断の通知を待つ。
-    const bool disconnected = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, kTimeoutMs * 5);
+    const bool disconnected = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, 10000);
     int64_t waited_ms = 0;
 
     {
@@ -1224,12 +1224,12 @@ INSTANTIATE_TEST_SUITE_P(
 class porterResendTimeoutBlockedSendTest : public porterResendTimeoutTailTest
 {
   protected:
-    static constexpr int64_t kReturnMs = 15000; /* 経路を戻してから、送信が戻るまでに許す時間 */
+    static constexpr int64_t kReturnMs = 30000; /* 経路を戻してから、送信が戻るまでに許す時間 */
 
     /* 失わせた DATA の数が増えなくなるまで待つ。受信ウィンドウより多く失わせて止まった場合に true を返す。 */
     static bool waitUntilBlocked()
     {
-        const Clock::time_point limit = Clock::now() + std::chrono::seconds(3);
+        const Clock::time_point limit = Clock::now() + std::chrono::seconds(10);
         int64_t lost = 0;
         bool is_blocked = false;
 
@@ -1253,8 +1253,8 @@ TEST_P(porterResendTimeoutBlockedSendTest, blocked_send_returns_after_lost_windo
     global.window_size = 8U;       // [状態] - 2 局の受信ウィンドウと送信ウィンドウを 8 個とする。
     global.send_queue_depth = 16U; // [状態] - 送信キューを 16 個とする。
 
-    // [状態] - 経路を途切れさせている間に監視の期限を過ぎないように、監視の期限を 5 秒とする。
-    global.udp_health_timeout = porter_test_time_setting_ms(5000U);
+    // [状態] - 経路を途切れさせている間に監視の期限を過ぎないように、監視の期限を 10 秒とする。
+    global.udp_health_timeout = porter_test_time_setting_ms(10000U);
 
     // [サブ手順参照 名前=porterResendTimeoutTest.connect 回数=PARAM]
     // [状態確認] - connect() で致命的な失敗が発生しないこと。
@@ -1295,7 +1295,7 @@ TEST_P(porterResendTimeoutBlockedSendTest, blocked_send_returns_after_lost_windo
             s_changed.notify_all();
         });
 
-    // [状態] - 失わせた DATA の数が 300 ミリ秒の間増えなくなるまで、最長 3 秒待つ。
+    // [状態] - 失わせた DATA の数が 300 ミリ秒の間増えなくなるまで、最長 10 秒待つ。
     const bool is_blocked = waitUntilBlocked();
     is_stopping.store(1); // [状態] - 待っている送信が戻ったら、送信をやめるようにする。
 

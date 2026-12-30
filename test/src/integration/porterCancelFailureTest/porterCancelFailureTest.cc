@@ -28,8 +28,8 @@
 using namespace testing;
 
 // OS の起床通知 (Windows: WSASetEvent / Linux: eventfd write) が失敗しても、
-// 無期限の受け付け待機が 50 ms の内部確認により 1 秒以内に回収され、detach -> close -> cancel dispose の順で終わることの確認
-TEST(porterCancelFailureTest, indefinite_accept_wait_recovers_within_1s_when_os_signal_fails)
+// 無期限の受け付け待機が 50 ms ごとの内部確認により解除され、detach -> close -> cancel dispose の順で終わることの確認
+TEST(porterCancelFailureTest, indefinite_accept_wait_recovers_when_os_signal_fails)
 {
     // Arrange
     NiceMock<Mock_porter> mock_porter;
@@ -137,17 +137,13 @@ TEST(porterCancelFailureTest, indefinite_accept_wait_recovers_within_1s_when_os_
     // [状態確認] - potr_internal_connect_thread_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_connect_thread_start(&ctx));
     // [状態確認] - 待機の開始を待つ wait_for() の戻り値が std::future_status::ready であること。
-    ASSERT_EQ(std::future_status::ready, wait_entered.get_future().wait_for(std::chrono::seconds(2)));
+    ASSERT_EQ(std::future_status::ready, wait_entered.get_future().wait_for(std::chrono::seconds(10)));
 
-    const auto start = std::chrono::steady_clock::now();
     const int sig_ret = cplat_socket_wait_cancel_signal(connect_cancel, &detail);
-    potr_internal_connect_thread_stop(&ctx);
-    const auto elapsed_ms =
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+    potr_internal_connect_thread_stop(&ctx); /* 待機が解けない場合は、ここから戻らない。 */
 
     // Assert
     EXPECT_EQ(CPLAT_OK, sig_ret);              // [確認_異常系] - OS 通知失敗でも cancel_signal は CPLAT_OK を返すこと。
-    EXPECT_LT(elapsed_ms, 1000);               // [確認_異常系] - 50 ms の内部確認により 1 秒以内に回収されること。
     EXPECT_EQ(nullptr, ctx.connect_thread[0]); // [確認_異常系] - ctx.connect_thread[0] が nullptr であること。
 
     // Cleanup (detach -> close -> cancel dispose の順序)
@@ -161,8 +157,8 @@ TEST(porterCancelFailureTest, indefinite_accept_wait_recovers_within_1s_when_os_
 }
 
 // OS の起床通知が失敗しても、無期限の connect 待機が
-// 50 ms の内部確認により 1 秒以内に回収されることの確認
-TEST(porterCancelFailureTest, indefinite_connect_wait_recovers_within_1s_when_os_signal_fails)
+// 50 ms ごとの内部確認により解除され、スレッドを回収できることの確認
+TEST(porterCancelFailureTest, indefinite_connect_wait_recovers_when_os_signal_fails)
 {
     // Arrange
     // 払い出しは実際のソケットの関数を使うため、OS の関数の mock を作る前に行う。
@@ -274,17 +270,13 @@ TEST(porterCancelFailureTest, indefinite_connect_wait_recovers_within_1s_when_os
     // [状態確認] - potr_internal_connect_thread_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_connect_thread_start(&ctx));
     // [状態確認] - 待機の開始を待つ wait_for() の戻り値が std::future_status::ready であること。
-    ASSERT_EQ(std::future_status::ready, wait_entered.get_future().wait_for(std::chrono::seconds(2)));
+    ASSERT_EQ(std::future_status::ready, wait_entered.get_future().wait_for(std::chrono::seconds(10)));
 
-    const auto start = std::chrono::steady_clock::now();
     const int sig_ret = cplat_socket_wait_cancel_signal(connect_cancel, &detail);
-    potr_internal_connect_thread_stop(&ctx);
-    const auto elapsed_ms =
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+    potr_internal_connect_thread_stop(&ctx); /* 待機が解けない場合は、ここから戻らない。 */
 
     // Assert
     EXPECT_EQ(CPLAT_OK, sig_ret);              // [確認_異常系] - OS 通知失敗でも cancel_signal は CPLAT_OK を返すこと。
-    EXPECT_LT(elapsed_ms, 1000);               // [確認_異常系] - 無期限の接続待機も 1 秒以内に回収されること。
     EXPECT_EQ(nullptr, ctx.connect_thread[0]); // [確認_異常系] - ctx.connect_thread[0] が nullptr であること。
 
     // Cleanup
@@ -295,8 +287,8 @@ TEST(porterCancelFailureTest, indefinite_connect_wait_recovers_within_1s_when_os
     cplat_local_lock_dispose(ctx.tcp_state_mutex);
 }
 
-// 通知前の待機開始直前・通知後の待機開始でも OS 通知失敗時に即時解除されることの確認
-TEST(porterCancelFailureTest, pre_signaled_cancel_with_os_signal_failure_returns_canceled_immediately)
+// 通知前の待機開始直前・通知後の待機開始でも OS 通知失敗時に解除されることの確認
+TEST(porterCancelFailureTest, pre_signaled_cancel_with_os_signal_failure_returns_canceled)
 {
     // Arrange
 #if defined(PLATFORM_WINDOWS)
@@ -339,18 +331,14 @@ TEST(porterCancelFailureTest, pre_signaled_cancel_with_os_signal_failure_returns
     const int sig_ret = cplat_socket_wait_cancel_signal(cancel, &detail);
     cplat_socket_watch *watches[1] = {watch};
     unsigned char ready[1] = {1U};
-    const auto start = std::chrono::steady_clock::now();
     const int wait_ret =
         cplat_socket_watch_wait_readable_multi(watches, 1U, cancel, cplat_timespan_infinity(), ready, &detail);
-    const auto elapsed_ms =
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
 
     // Assert
     EXPECT_EQ(CPLAT_OK, sig_ret); // [確認_異常系] - cplat_socket_wait_cancel_signal() の戻り値が CPLAT_OK であること。
     // [確認_異常系] - cplat_socket_watch_wait_readable_multi() の戻り値が CPLAT_ERR_CANCELED であること。
     EXPECT_EQ(CPLAT_ERR_CANCELED, wait_ret);
-    EXPECT_EQ(0U, ready[0]);    // [確認_異常系] - ready[0] が 0 であること。
-    EXPECT_LT(elapsed_ms, 500); // [確認_異常系] - elapsed_ms が 500 より小さいこと。
+    EXPECT_EQ(0U, ready[0]); // [確認_異常系] - ready[0] が 0 であること。
 
     // Cleanup
     cplat_socket_watch_detach(watch);

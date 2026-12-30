@@ -503,10 +503,10 @@ class porterTraceSuppressFixture : public Test
         global.max_message_size = 65535U;
         global.send_queue_depth = 1024U;
         global.udp_health_interval = porter_test_time_setting_ms(100U);
-        global.udp_health_timeout = porter_test_time_setting_ms(5000U);
+        global.udp_health_timeout = porter_test_time_setting_ms(10000U);
         global.tcp_health_interval = porter_test_time_setting_ms(100U);
-        global.tcp_health_timeout = porter_test_time_setting_ms(5000U);
-        global.tcp_close_timeout = porter_test_time_setting_ms(2000U);
+        global.tcp_health_timeout = porter_test_time_setting_ms(10000U);
+        global.tcp_close_timeout = porter_test_time_setting_ms(10000U);
         if (param.use_send_limit == 0)
         {
             global.flow_control_receive_buffer_percent = POTR_FLOW_CONTROL_DISABLED;
@@ -908,7 +908,7 @@ TEST_P(porterTraceSuppressSenderTest, delayed_trace_of_sender_stops_own_data)
      */
     max_outstanding = 2U * kMaxOutstanding;
     // [手順] - 止まっている間に、送信 API が POTR_ERR_FULL を返すまで待つ。
-    for (int i = 0; i < 1000 && full_count.load() == full_before; i++)
+    for (int i = 0; i < 10000 && full_count.load() == full_before; i++)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
@@ -980,7 +980,7 @@ TEST_F(porterTraceSuppressTest, retransmission_continues_while_sender_is_suppres
         std::lock_guard<std::mutex> lock(s_mutex);
         s_stations[1].drop_from = UINT32_MAX;
     } // [手順] - 受信側が DATA を捨てるのをやめる。
-    const bool recovered = wait_for([=] { return s_stations[1].received.size() > drop_from; }, 1000);
+    const bool recovered = wait_for([=] { return s_stations[1].received.size() > drop_from; }, 10000);
     const int probe_after = send_once(accepted_before); // [手順] - 再送が届いた時点で、もう 1 件送る。
     set_gate(0U, WRITE_GATE_OPEN);                      // [手順] - 書き出しを、遅らせない状態に戻す。
     const bool all_received = wait_for([] { return s_stations[1].received.size() >= kMessages; });

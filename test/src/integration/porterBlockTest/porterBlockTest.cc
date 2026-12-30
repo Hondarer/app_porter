@@ -301,7 +301,7 @@ class porterBlockTest : public TestWithParam<BlockParam>
         global.udp_health_timeout = porter_test_time_setting_ms(1000U);
         global.tcp_health_interval = porter_test_time_setting_ms(100U);
         global.tcp_health_timeout = porter_test_time_setting_ms(1000U);
-        global.tcp_close_timeout = porter_test_time_setting_ms(2000U);
+        global.tcp_close_timeout = porter_test_time_setting_ms(10000U);
         service.service_id = 7501;
         service.type = GetParam().type;
         service.dst_port = ports[0];
@@ -768,9 +768,9 @@ TEST(porterBlockConnectTest, blocked_tcp_receiver_closes_incoming_connections)
     // Pre-Assert
 
     // Act
-    // [手順] - 受信役へ接続し、受信役が接続を閉じるまで、最長で 2 秒待つ。
+    // [手順] - 受信役へ接続し、受信役が接続を閉じるまで、最長で 10 秒待つ。
     const int connect_ret = cplat_socket_connect(connection, &endpoint, nullptr);
-    const int readable_ret = cplat_socket_wait_readable(connection, cplat_timespan{2, 0}, nullptr);
+    const int readable_ret = cplat_socket_wait_readable(connection, cplat_timespan{10, 0}, nullptr);
 
     // Assert
     EXPECT_EQ(CPLAT_OK, connect_ret);  // [確認_正常系] - connect_ret が CPLAT_OK であること。
@@ -865,7 +865,7 @@ TEST(porterBlockSilenceTest, blocked_udp_sender_sends_nothing_after_fin)
     global.max_message_size = 8192U;
     global.send_queue_depth = 64U;
     global.udp_health_interval = porter_test_time_setting_ms(50U);
-    global.udp_health_timeout = porter_test_time_setting_ms(1000U);
+    global.udp_health_timeout = porter_test_time_setting_ms(10000U);
     service.service_id = 7505;
     service.type = POTR_TYPE_UNICAST;
     service.dst_port = ports[0];

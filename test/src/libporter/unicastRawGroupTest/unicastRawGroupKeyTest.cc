@@ -703,7 +703,7 @@ TEST_F(unicastRawGroupKeyTest, untrusted_certificate_does_not_use_peer_slot)
     LogCounter log;
     log.install(mock_cplat); // [状態] - ログの出力を記録するようにする。
     const uint16_t port = allocPort();
-    const potr_global_config g = makeGlobal(100, 5000, 50);
+    const potr_global_config g = makeGlobal(100, 10000, 50);
     potr_member_def members[2] = {};
     members[0].member_id = 1U;
     members[0].addr[0] = "127.0.11.1";

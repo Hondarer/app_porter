@@ -384,7 +384,7 @@ struct child_process
         if (handle != nullptr)
         {
             killProcess(handle);
-            waitForExit(handle, 5000);
+            waitForExit(handle, 20000);
             handle = nullptr;
         }
     }
@@ -610,7 +610,7 @@ TEST(porterSendRecvPortInUseProcessTest, port_is_available_right_after_owner_is_
     // [状態確認] - owner.start() の戻り値が true であること。
     ASSERT_TRUE(owner.start({"receiver", "-l", "ERROR", config_path, "10"}));
     // [状態確認] - "受信待機中" を待つ waitForChildOutput() の戻り値が成功であること。
-    ASSERT_TRUE(waitForChildOutput(owner.handle, "受信待機中", 5000));
+    ASSERT_TRUE(waitForChildOutput(owner.handle, "受信待機中", 10000));
 
     // Pre-Assert
 

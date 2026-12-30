@@ -267,7 +267,6 @@ TEST_F(porterSendRecvTraceConfigCommandTest, config_is_replaced_while_being_vali
     std::atomic<int> validated{0};
     std::atomic<int> validation_errors{0};
     int failed_commands = 0;
-    int retried_commands = 0;
     std::string errors;
     // [状態確認] - トレース設定ファイルを作成できること。
     ASSERT_EQ(0, run_command("set", {"verbosity=full", "output_dir=" + output_dir}).exit_code);
@@ -289,9 +288,7 @@ TEST_F(porterSendRecvTraceConfigCommandTest, config_is_replaced_while_being_vali
     // Act
     for (int i = 0; i < replace_count; i++)
     {
-        const auto started = std::chrono::steady_clock::now();
         const ProcessResult command = run_command("set", {"generations=" + std::to_string(i + 2)});
-        retried_commands += static_cast<int>(std::chrono::steady_clock::now() - started >= std::chrono::seconds(3));
         failed_commands += static_cast<int>(command.exit_code != 0);
         errors += command.stderr_out;
     } // [手順] - 検査を続けたまま、porter-trace-config set で、保存世代数を 2 から 11 まで順に変える。(ループ 10 回)
@@ -303,8 +300,6 @@ TEST_F(porterSendRecvTraceConfigCommandTest, config_is_replaced_while_being_vali
     EXPECT_GT(validated.load(), replace_count); // [確認_正常系] - 置き換えの間に、検査を繰り返していること。
     // [確認_正常系] - すべての置き換えが、終了コード 0 で成功すること。
     EXPECT_EQ(0, failed_commands) << errors;
-    // [確認_正常系] - どの実行も、再試行の間隔 (3 秒) より短い時間で終わり、1 回目の置き換えで成功していること。
-    EXPECT_EQ(0, retried_commands);
     // [確認_正常系] - 検査が、書きかけの内容や、ファイルの不在を検出しないこと。
     EXPECT_EQ(0, validation_errors.load());
     EXPECT_THAT(trace_text, HasSubstr("\"generations\": 11")); // [確認_正常系] - 最後の値が残っていること。

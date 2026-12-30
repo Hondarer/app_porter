@@ -336,8 +336,8 @@ class payloadLimitFixture : public Test
         global.udp_health_interval = porter_test_time_setting_ms(100U);
         global.udp_health_timeout = porter_test_time_setting_ms(health_timeout_ms);
         global.tcp_health_interval = porter_test_time_setting_ms(100U);
-        global.tcp_health_timeout = porter_test_time_setting_ms(3000U);
-        global.tcp_close_timeout = porter_test_time_setting_ms(2000U);
+        global.tcp_health_timeout = porter_test_time_setting_ms(10000U);
+        global.tcp_close_timeout = porter_test_time_setting_ms(10000U);
         service.service_id = 7501;
         service.max_peers = 16U;
         service.type = type;
@@ -532,7 +532,7 @@ class payloadLimitFixture : public Test
     NiceMock<Mock_cplat> mock_cplat;
     std::vector<uint16_t> ports;
     potr_context *handles[kStations] = {nullptr, nullptr, nullptr};
-    uint64_t health_timeout_ms = 3000U;
+    uint64_t health_timeout_ms = 10000U;
     size_t member_count = 2U; /* unicast_raw_group のメンバーの数。 */
     int use_certificate = 0;  /* 証明書方式で開くか (1: 証明書方式)。 */
     int _pad = 0;

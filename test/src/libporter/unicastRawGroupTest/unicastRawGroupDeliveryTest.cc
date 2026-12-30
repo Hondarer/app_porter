@@ -224,7 +224,7 @@ TEST_F(unicastRawGroupDeliveryTest, colocated_services_do_not_receive_each_other
     constexpr int64_t kSecondGroupId = kServiceId + 1;
     constexpr int64_t kOnewayId = kServiceId + 2;
     const uint16_t port = allocPort();
-    const potr_global_config g = makeGlobal(100, 5000, 50);
+    const potr_global_config g = makeGlobal(100, 10000, 50);
     potr_member_def first_members[2] = {};
     potr_member_def second_members[3] = {};
     first_members[0].member_id = 1U;
@@ -332,7 +332,7 @@ TEST_F(unicastRawGroupDeliveryTest, range_station_is_included_while_recognized)
 {
     // Arrange
     const uint16_t port = allocPort();
-    const potr_global_config g = makeGlobal(100, 5000, 50);
+    const potr_global_config g = makeGlobal(100, 10000, 50);
     potr_member_def members[3] = {};
     members[0].member_id = 1U;
     members[0].addr[0] = "127.0.11.1";
