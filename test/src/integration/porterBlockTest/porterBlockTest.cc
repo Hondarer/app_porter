@@ -296,11 +296,11 @@ class porterBlockTest : public TestWithParam<BlockParam>
         global.max_message_size = 8192U;
         global.send_queue_depth = 64U;
 
-        // [状態] - 100 ミリ秒の間隔と 1 秒の期限で監視する設定にする。
+        // [状態] - 100 ミリ秒の間隔と 30 秒の期限で監視する設定にする。通知を待つ上限の 10 秒より長くし、期限による切断と区別する。
         global.udp_health_interval = porter_test_time_setting_ms(100U);
-        global.udp_health_timeout = porter_test_time_setting_ms(1000U);
+        global.udp_health_timeout = porter_test_time_setting_ms(30000U);
         global.tcp_health_interval = porter_test_time_setting_ms(100U);
-        global.tcp_health_timeout = porter_test_time_setting_ms(1000U);
+        global.tcp_health_timeout = porter_test_time_setting_ms(30000U);
         global.tcp_close_timeout = porter_test_time_setting_ms(10000U);
         service.service_id = 7501;
         service.type = GetParam().type;
@@ -447,12 +447,11 @@ TEST_P(porterBlockTest, communication_stops_and_resumes_on_the_same_handles)
 
     // Act
     // [手順] - 閉塞する側で、サービス全体を閉塞し、受信役の切断の通知を待つ。
-    const auto started = std::chrono::steady_clock::now();
     const int block_ret = potr_service_block(blocked(), POTR_BLOCK_ALL_PEERS, POTR_BLOCK_ALL_PATHS);
     const bool disconnected = s_log.wait([&] { return s_log.disconnected == 1U; });
-    const auto elapsed = std::chrono::steady_clock::now() - started;
 
-    // [手順] - 閉塞中に 3 件を送り、監視の期限より長い 1.2 秒だけ待つ。
+    // [手順] - 閉塞中に 3 件を送り、2 秒の間、接続もデータも通知されないことを確かめる。
+    // 受信役の閉塞では、届いた 3 件を捨て終えるのも待つ。捨てたことは通知されないため、状態では待てない。
     std::vector<int> send_rets;
 
     for (int i = 0; i < 3 && is_sender; i++)
@@ -468,7 +467,7 @@ TEST_P(porterBlockTest, communication_stops_and_resumes_on_the_same_handles)
         (void)potr_service_send(sender, POTR_PEER_NA, text.data(), text.size(), 0, nullptr);
     }
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+    std::this_thread::sleep_for(std::chrono::seconds(2));
     size_t connected_count = 0U;
     size_t data_count = 0U;
 
@@ -490,10 +489,9 @@ TEST_P(porterBlockTest, communication_stops_and_resumes_on_the_same_handles)
 
     // Assert
     EXPECT_EQ(POTR_OK, block_ret); // [確認_正常系 回数=PARAM] - block_ret が POTR_OK であること。
-    EXPECT_TRUE(disconnected);     // [確認_正常系 回数=PARAM] - disconnected が true であること。
 
-    // [確認_正常系 回数=PARAM] - 監視の期限 (1 秒) を待たずに切断を通知していること。
-    EXPECT_LT(elapsed, std::chrono::milliseconds(900));
+    // [確認_正常系 回数=PARAM] - 監視の期限 (30 秒) を待たず、10 秒以内に切断を通知していること。
+    EXPECT_TRUE(disconnected);
 
     // [確認_異常系 回数=PARAM] - 送信役を閉塞した場合の 3 回の送信が、すべて POTR_ERR_BLOCKED であること。
     EXPECT_EQ(std::vector<int>(is_sender ? 3U : 0U, POTR_ERR_BLOCKED), send_rets);
@@ -541,6 +539,9 @@ TEST_P(porterBlockPathTest, remaining_path_continues_until_all_paths_are_blocked
     // [サブ手順参照 名前=porterBlockTest.SetUp 回数=PARAM]
     const BlockParam &param = GetParam();
 
+    // [状態] - UDP の監視の期限を 10 秒とする。UDP の送信役が閉塞した経路は、期限を過ぎた時点で、受信役に切断が通知される。
+    global.udp_health_timeout = porter_test_time_setting_ms(10000U);
+
     // [状態] - 送信役と受信役を 2 経路で接続した状態にする。
     // [サブ手順参照 名前=porterBlockTest.openPair 回数=PARAM]
     // [状態確認] - openPair() で致命的な失敗がないこと。
@@ -557,8 +558,8 @@ TEST_P(porterBlockPathTest, remaining_path_continues_until_all_paths_are_blocked
     // Act
     rets.push_back(potr_service_block(blocked(), POTR_BLOCK_ALL_PEERS, 0U)); // [手順] - 経路 0 を閉塞する。
 
-    // [手順] - 受信役の経路 0 の切断の通知を待ってから、5 件を送り、届くまで待つ。
-    const bool path_disconnected = s_log.wait([&] { return s_log.path_disconnected[0] == 1U; });
+    // [手順] - 受信役の経路 0 の切断の通知を、監視の期限と 10 秒の合計まで待ってから、5 件を送り、届くまで待つ。
+    const bool path_disconnected = s_log.wait([&] { return s_log.path_disconnected[0] == 1U; }, 20000);
 
     for (int i = 0; i < 5; i++)
     {
@@ -952,9 +953,9 @@ TEST(porterBlockSilenceTest, unmonitored_udp_receiver_reports_disconnection)
     const int block_ret = potr_service_block(receiver, POTR_BLOCK_ALL_PEERS, POTR_BLOCK_ALL_PATHS);
     const bool disconnected = s_log.wait([] { return s_log.disconnected == 1U; });
 
-    // [手順] - 閉塞中に、送信役から "lost" を送り、500 ミリ秒待つ。
+    // [手順] - 閉塞中に、送信役から "lost" を送り、受信役が捨て終えるまで 2 秒待つ。捨てたことは通知されないため、状態では待てない。
     const int lost_ret = sendText(sender, "lost");
-    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    std::this_thread::sleep_for(std::chrono::seconds(2));
 
     // [手順] - 解除し、送信役から "after" を送る。
     const int unblock_ret = potr_service_unblock(receiver, POTR_BLOCK_ALL_PEERS, POTR_BLOCK_ALL_PATHS);

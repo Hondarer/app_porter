@@ -30,6 +30,7 @@
 #include <cplat/net/endpoint.h>
 #include <cplat/net/socket.h>
 #include <porter/porter_spec.h>
+#include <porter_test_clock.h>
 #include <porter/potr_context.h>
 #include <porter/potr_handle.h>
 
@@ -715,42 +716,6 @@ class SendRecorder
 
     std::mutex mutex_;
     std::vector<SentPacket> packets_;
-};
-
-/**
- *  porter が読む単調時計を進めます。\n
- *  期限切れを確かめる段階だけで時計を進めることで、処理が遅れても、期限の前と後が入れ替わらないようにします。
- */
-class MonotonicClock
-{
-  public:
-    void install(Mock_cplat &mock)
-    {
-        ON_CALL(mock, cplat_monotonic_time_now(_))
-            .WillByDefault(
-                [this](cplat_monotonic_time *out)
-                {
-                    const int ret = delegate_real_cplat_monotonic_time_now(out);
-                    const int64_t offset_ms = offset_ms_.load();
-
-                    if (ret == CPLAT_OK)
-                    {
-                        const int64_t nsec = static_cast<int64_t>(out->tv_nsec) + (offset_ms % 1000) * 1000000;
-
-                        out->tv_sec += offset_ms / 1000 + nsec / 1000000000;
-                        out->tv_nsec = nsec % 1000000000;
-                    }
-                    return ret;
-                });
-    }
-
-    void advance(int64_t milliseconds)
-    {
-        offset_ms_.fetch_add(milliseconds);
-    }
-
-  private:
-    std::atomic<int64_t> offset_ms_{0};
 };
 
 /**

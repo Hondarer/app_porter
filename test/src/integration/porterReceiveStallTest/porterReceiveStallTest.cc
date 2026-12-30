@@ -22,6 +22,7 @@
 #include <testfw.h>
 #include <mock_cplat.h>
 #include <porter.h>
+#include <porter_test_clock.h>
 #include <porter_test_helper.h>
 #include <porter_test_stations.h>
 #include <porter_test_trace.h>
@@ -52,11 +53,15 @@ using Clock = std::chrono::steady_clock;
 
 constexpr int kIdle = 2; /* DATA を送らない局の番号 */
 constexpr int kStationCount = 3;
-constexpr int64_t kIntervalMs = 100;   /* 監視の間隔 */
-constexpr int64_t kTimeoutMs = 1000;   /* 監視の期限 */
-constexpr int64_t kStallMs = 1500;     /* kReceiver の受信スレッドを止める時間 */
-constexpr int64_t kSendGapMs = 20;     /* DATA を送る間隔。止めている間の DATA が、受信バッファーに収まる間隔とする。 */
-constexpr int64_t kToleranceMs = 1000; /* 期限から切断の通知までに許す時間 */
+constexpr int64_t kIntervalMs = 100;         /* 監視の間隔 */
+constexpr int64_t kTimeoutMs = 1000;         /* 監視の期限 */
+constexpr int64_t kSteppedTimeoutMs = 30000; /* テストが時計を進める場合の監視の期限 */
+constexpr int64_t kBeforeDeadlineMs = 20000; /* 期限の前まで時計を進める幅 */
+constexpr int64_t kPastDeadlineMs = 15000;   /* 続けて期限の後まで時計を進める幅 */
+
+/* 時計を進める前ごとに送る DATA の数。止めている間の DATA が、受信バッファーに収まる数とする。 */
+constexpr size_t kSendCount = 20U;
+constexpr int64_t kWaitMs = 10000; /* 通知を待つ上限 */
 
 /* 各局の経路ごとの IPv4 アドレス。GROUP 以外は、すべての局が kSender と同じアドレスを使う。 */
 const char *const kAddresses[kStationCount][2] = {
@@ -69,6 +74,7 @@ struct StationLog
     potr_peer_id peer;             /* 最後に接続した相手 */
     int64_t connected;             /* 接続の通知の数 */
     int64_t disconnected;          /* 切断の通知の数 */
+    int64_t path_connected;        /* 経路の接続の通知の数 */
     int64_t path_disconnected;     /* 経路の断の通知の数 */
 };
 
@@ -76,12 +82,16 @@ std::mutex s_mutex;
 std::condition_variable s_changed;
 StationLog s_logs[kStationCount];
 station_tracker s_stations;
-int s_is_stall_requested = 0;        /* 次に、読むパケットがない時点で、kReceiver の受信スレッドを止めるか */
-int s_is_stalled = 0;                /* 止め終えたか */
-int s_cut_station = -1;              /* 渡すパケットをすべて失わせる局。-1 はなし。 */
-Clock::time_point s_disconnected_at; /* kReceiver への、最初の切断の通知の時刻 */
-int s_is_second_path_held = 0;       /* TCP で、同じ DATA を後から読む経路の受信を、切断の通知まで止めるか */
-int s_is_holding = 0;                /* 後から読む経路の受信を止め始めたか */
+int s_is_stall_requested = 0;                 /* 次に、読むパケットがない時点で、kReceiver の受信スレッドを止めるか */
+int s_is_stalled = 0;                         /* 止めたか */
+int s_is_stall_released = 0;                  /* 止めた受信スレッドを動かすか */
+int64_t s_pings_sent[kStationCount] = {};     /* 局ごとの、渡した PING の数 */
+int s_cut_station = -1;                       /* 渡すパケットをすべて失わせる局。-1 はなし。 */
+Clock::time_point s_last_sent[kStationCount]; /* 局ごとの、失わせずに最後に渡したパケットの時刻 */
+int64_t s_endings = 0;                        /* kReceiver 以外の局が渡した REJECT と FIN の数 */
+Clock::time_point s_disconnected_at;          /* kReceiver への、最初の切断の通知の時刻 */
+int s_is_second_path_held = 0;                /* TCP で、同じ DATA を後から読む経路の受信を、切断の通知まで止めるか */
+int s_is_holding = 0;                         /* 後から読む経路の受信を止め始めたか */
 cplat_socket s_first_path = CPLAT_INVALID_SOCKET; /* 同じ DATA を先に読んだ経路のソケット */
 int s_ping_count = 0;              /* 後から読む経路を止めた後に、先に読んだ経路で kReceiver が読んだ PING の数 */
 int s_is_second_path_finished = 0; /* 後から読む経路が、残したパケットを処理して FIN を読んだか */
@@ -112,6 +122,7 @@ template <int Station> void record_event(int64_t, potr_peer_id peer, potr_event 
         log.disconnected++;
     }
 
+    log.path_connected += (event == POTR_EVENT_PATH_CONNECTED) ? 1 : 0;
     log.path_disconnected += (event == POTR_EVENT_PATH_DISCONNECTED) ? 1 : 0;
 
     if (event == POTR_EVENT_DATA)
@@ -131,19 +142,39 @@ bool wait_for(const std::function<bool()> &condition, int64_t timeout_ms)
     return s_changed.wait_for(lock, std::chrono::milliseconds(timeout_ms), condition);
 }
 
-/* s_cut_station が渡すパケットを失わせるかを決める。 */
-bool should_cut(const cplat_socket_watch *watch)
+/* s_cut_station が渡すパケットを失わせるかを決める。失わせない場合は、渡した時刻と種別を記録する。pings は、渡す PING の数である。 */
+bool should_cut(const cplat_socket_watch *watch, uint32_t flags, int64_t pings)
 {
     const int station = s_stations.station_of(watch);
     std::lock_guard<std::mutex> lock(s_mutex);
 
-    return s_cut_station >= 0 && station == s_cut_station;
+    if (s_cut_station >= 0 && station == s_cut_station)
+    {
+        return true;
+    }
+
+    if (station >= 0)
+    {
+        s_last_sent[station] = Clock::now();
+        s_pings_sent[station] += pings;
+        s_changed.notify_all();
+    }
+
+    if (station == kSender || station == kIdle)
+    {
+        s_endings += ((flags & (POTR_FLAG_REJECT | POTR_FLAG_FIN)) != 0U) ? 1 : 0;
+    }
+
+    return false;
 }
 
 int send_datagram(cplat_socket_watch *watch, const void *wire, size_t size, const cplat_ipv4_endpoint *endpoint,
                   size_t *sent, cplat_error *detail)
 {
-    if (should_cut(watch))
+    uint32_t seq = 0U;
+    const uint32_t flags = packet_flags(wire, size, &seq);
+
+    if (should_cut(watch, flags, ((flags & POTR_FLAG_PING) != 0U) ? 1 : 0))
     {
         *sent = size;
         return CPLAT_OK;
@@ -155,7 +186,19 @@ int send_datagram(cplat_socket_watch *watch, const void *wire, size_t size, cons
 int send_datagrams(cplat_socket_watch *watch, const cplat_socket_datagram *datagrams, size_t count, size_t *sent_count,
                    cplat_error *detail)
 {
-    if (should_cut(watch))
+    uint32_t flags = 0U;
+    uint32_t seq = 0U;
+    int64_t pings = 0;
+
+    for (size_t i = 0U; i < count; i++)
+    {
+        const uint32_t each = packet_flags(datagrams[i].buf, datagrams[i].size, &seq);
+
+        flags |= each;
+        pings += ((each & POTR_FLAG_PING) != 0U) ? 1 : 0;
+    }
+
+    if (should_cut(watch, flags, pings))
     {
         *sent_count = count;
         return CPLAT_OK;
@@ -164,7 +207,7 @@ int send_datagrams(cplat_socket_watch *watch, const cplat_socket_datagram *datag
     return delegate_real_cplat_socket_watch_sendto_multi(watch, datagrams, count, sent_count, detail);
 }
 
-/* 止める指定がある場合に、読むパケットがなかった kReceiver の受信スレッドを、待ちが時間切れになった直後に止める。 */
+/* 止める指定がある場合に、読むパケットがなかった kReceiver の受信スレッドを、待ちが時間切れになった直後に、s_is_stall_released まで止める。 */
 int wait_readable(cplat_socket_watch *const *watches, size_t count, cplat_socket_wait_cancel *cancel,
                   cplat_timespan timeout, unsigned char *ready, cplat_error *detail)
 {
@@ -184,11 +227,11 @@ int wait_readable(cplat_socket_watch *const *watches, size_t count, cplat_socket
         return result;
     }
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(kStallMs));
-    std::lock_guard<std::mutex> lock(s_mutex);
+    std::unique_lock<std::mutex> lock(s_mutex);
     s_is_stall_requested = 0;
     s_is_stalled = 1;
     s_changed.notify_all();
+    (void)s_changed.wait_for(lock, std::chrono::seconds(60), [] { return s_is_stall_released != 0; });
 
     return result;
 }
@@ -430,7 +473,9 @@ class porterReceiveStallTest : public TestWithParam<StallParam>
 
             s_is_stall_requested = 0;
             s_is_stalled = 0;
+            s_is_stall_released = 0;
             s_cut_station = -1;
+            s_endings = 0;
             s_is_second_path_held = 0;
             s_is_holding = 0;
             s_first_path = CPLAT_INVALID_SOCKET;
@@ -638,13 +683,64 @@ class porterReceiveStallTest : public TestWithParam<StallParam>
         // [状態確認] - 15 秒以内に、すべての相手と接続し、"ready" が届くこと。
         ASSERT_TRUE(is_ready);
 
-        /* 2 つの経路の PING と、送った "ready" がすべて届くまで待つ。 */
-        std::this_thread::sleep_for(std::chrono::milliseconds(kIntervalMs * 3));
+        // [状態] - "connected" を 1 個送る。送った順に届くため、これが届いた時点で、先に送った "ready" はすべて届いている。
+        // [状態確認] - 送信の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, send("connected"));
+
+        // [状態確認] - kReceiver に "connected" が届き、すべての経路の接続が通知されること。
+        ASSERT_TRUE(wait_for(
+            []
+            {
+                return s_logs[kReceiver].data.back() == "connected" &&
+                       s_logs[kReceiver].path_connected >= GetParam().path_count * (1 + GetParam().has_idle);
+            },
+            kWaitMs));
         std::lock_guard<std::mutex> lock(s_mutex);
         s_logs[kReceiver].data.clear(); // [状態] - ここまでに届いたデータの記録を消す。
         s_logs[kReceiver].path_disconnected = 0;
     }
     // [サブ手順終了]
+
+    /*
+     * 時計を進め、PING を渡すすべての局が、進めた後の PING を、すべての相手と経路へ 2 回ずつ渡すまで待つ。
+     * 監視の期限は、PING を処理するたびに延びるため、進める幅の合計が監視の期限を超えても切れない。
+     */
+    bool advanceWithPings(int64_t milliseconds)
+    {
+        const StallParam &param = GetParam();
+        const bool is_both = is_group() || !isSendingOnly(param.stations[kSender]);
+        const int64_t rounds = 2 * param.path_count * (1 + param.has_idle);
+        int64_t before[kStationCount] = {};
+
+        clock.advance(milliseconds);
+
+        {
+            std::lock_guard<std::mutex> lock(s_mutex);
+
+            for (int i = 0; i < kStationCount; i++)
+            {
+                before[i] = s_pings_sent[i];
+            }
+        }
+
+        return wait_for(
+            [&]
+            {
+                return s_pings_sent[kSender] >= before[kSender] + rounds &&
+                       (!is_both || s_pings_sent[kReceiver] >= before[kReceiver] + rounds) &&
+                       (param.has_idle == 0 || s_pings_sent[kIdle] >= before[kIdle] + rounds);
+            },
+            kWaitMs);
+    }
+
+    /* porter が読む時計の時刻を、ミリ秒で返す。 */
+    static int64_t clock_ms()
+    {
+        cplat_monotonic_time now = {};
+        (void)cplat_monotonic_time_now(&now);
+
+        return now.tv_sec * 1000 + now.tv_nsec / 1000000;
+    }
 
     static bool isSendingOnly(const StationType &station)
     {
@@ -652,15 +748,16 @@ class porterReceiveStallTest : public TestWithParam<StallParam>
                station.type != POTR_TYPE_TCP_BIDIR;
     }
 
-    int send(const std::string &text)
+    int send(const std::string &text, int flags = 0)
     {
         const bool is_to_all = is_group() || GetParam().stations[kSender].type == POTR_TYPE_UNICAST_BIDIR_N1;
 
         return potr_service_send(handles[kSender], is_to_all ? POTR_PEER_ALL : POTR_PEER_NA, text.data(), text.size(),
-                                 0, nullptr);
+                                 flags, nullptr);
     }
 
     /* mock_cplat より先に局を閉じるため、TearDown() で閉じる。 */
+    porter_test_clock clock;
     NiceMock<Mock_cplat> mock_cplat;
     potr_global_config global = {};
     std::vector<uint16_t> ports;
@@ -673,39 +770,83 @@ TEST_P(porterReceiveStallTest, stalled_receive_thread_keeps_connection)
 {
     // Arrange
     // [サブ手順参照 名前=porterReceiveStallTest.SetUp 回数=PARAM]
+    // [状態] - porter が読む単調時計をテストから進められるようにし、監視の期限を 30 秒とする。
+    clock.install(mock_cplat);
+    global.udp_health_timeout = porter_test_time_setting_ms(static_cast<uint64_t>(kSteppedTimeoutMs));
+
     // [サブ手順参照 名前=porterReceiveStallTest.connect 回数=PARAM]
     // [状態確認] - connect() で致命的な失敗が発生しないこと。
     ASSERT_NO_FATAL_FAILURE(connect());
 
     {
         std::lock_guard<std::mutex> lock(s_mutex);
-        s_is_stall_requested = 1; // [状態] - kReceiver の受信スレッドを、次に読むパケットがない時点で 1.5 秒止める。
+        s_is_stall_requested = 1; // [状態] - kReceiver の受信スレッドを、次に読むパケットがない時点で止める。
     }
 
+    // [状態確認] - 受信スレッドが止まること。
+    ASSERT_TRUE(wait_for([] { return s_is_stalled != 0; }, kWaitMs));
+
+    const int64_t stalled_at = clock_ms();
     std::vector<std::string> sent;
+    std::vector<std::string> deferred; /* 送出上限に達したため、受信スレッドを動かした後に送るデータ */
     int send_failures = 0;
-    bool is_stalled = false;
+    std::vector<bool> is_alive;
 
     // Pre-Assert
 
     // Act
-    // [手順] - 受信スレッドが再び動き始めるまで、20 ミリ秒ごとにデータを送る。
-    while (!is_stalled && sent.size() < 500U)
+    // [手順] - 受信スレッドを止めたまま、20 個のデータを送って時計を進めることを 2 回行い、合わせて監視の期限より長い 35 秒進める。
+    // N:1 のサーバーから送る構成では、送出上限に達した相手への送信が POTR_ERR_FULL で断られるため、断られた後のデータは残しておく。
+    for (const int64_t step_ms : {kBeforeDeadlineMs, kPastDeadlineMs})
     {
-        sent.push_back(std::to_string(sent.size()) + std::string(100U, '.'));
-        send_failures += (send(sent.back()) == POTR_OK) ? 0 : 1;
-        is_stalled = wait_for([] { return s_is_stalled != 0; }, kSendGapMs);
+        for (size_t i = 0U; i < kSendCount; i++)
+        {
+            sent.push_back(std::to_string(sent.size()) + std::string(100U, '.'));
+            const int ret = deferred.empty() ? send(sent.back()) : POTR_ERR_FULL;
+
+            if (ret == POTR_ERR_FULL && GetParam().stations[kSender].type == POTR_TYPE_UNICAST_BIDIR_N1)
+            {
+                deferred.push_back(sent.back());
+            }
+            else
+            {
+                send_failures += (ret == POTR_OK) ? 0 : 1;
+            }
+        }
+
+        is_alive.push_back(advanceWithPings(step_ms));
+    }
+
+    const int64_t stalled_ms = clock_ms() - stalled_at;
+
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        s_is_stall_released = 1; // [手順] - 受信スレッドを動かす。
+        s_changed.notify_all();
+    }
+
+    // [手順] - 残しておいたデータを、待ち合わせを指定して送る。
+    for (const std::string &text : deferred)
+    {
+        send_failures += (send(text, POTR_SEND_BLOCKING) == POTR_OK) ? 0 : 1;
     }
 
     // [手順] - 送ったデータがすべて届くまで待つ。
-    (void)wait_for([&sent] { return s_logs[kReceiver].data.size() >= sent.size(); }, 10000);
+    (void)wait_for([&sent] { return s_logs[kReceiver].data.size() >= sent.size(); }, kWaitMs);
 
-    // [手順] - 監視の期限の後まで待つ。
-    std::this_thread::sleep_for(std::chrono::milliseconds(kTimeoutMs + kIntervalMs));
+    // [手順] - 時計をさらに 20 秒進め、300 ミリ秒の間、切断と経路の断を通知しないことを確かめる。
+    is_alive.push_back(advanceWithPings(kBeforeDeadlineMs));
+    (void)wait_for([] { return s_logs[kReceiver].disconnected + s_logs[kReceiver].path_disconnected > 0; }, 300);
 
     // Assert
-    EXPECT_TRUE(is_stalled);     // [確認_正常系 回数=PARAM] - 受信スレッドが 1.5 秒止まったこと。
-    EXPECT_EQ(0, send_failures); // [確認_正常系 回数=PARAM] - 送信の戻り値がすべて POTR_OK であること。
+    // [確認_正常系 回数=PARAM] - 時計を進めるたびに、PING が続くこと。
+    EXPECT_EQ(std::vector<bool>(3U, true), is_alive);
+
+    // [確認_正常系 回数=PARAM] - 受信スレッドを止めていた時間が、時計の上で監視の期限より長いこと。
+    EXPECT_LT(kSteppedTimeoutMs, stalled_ms);
+
+    // [確認_正常系 回数=PARAM] - 残しておいたデータも含めて、送信の戻り値がすべて POTR_OK であること。
+    EXPECT_EQ(0, send_failures);
     std::lock_guard<std::mutex> lock(s_mutex);
     EXPECT_EQ(sent, s_logs[kReceiver].data);           // [確認_正常系 回数=PARAM] - 送った順にすべて届くこと。
     EXPECT_EQ(0, s_logs[kReceiver].disconnected);      // [確認_正常系 回数=PARAM] - 切断の通知がないこと。
@@ -721,19 +862,19 @@ TEST_P(porterReceiveStallTest, stopped_peer_is_disconnected_at_timeout)
     // [サブ手順参照 名前=porterReceiveStallTest.connect 回数=PARAM]
     // [状態確認] - connect() で致命的な失敗が発生しないこと。
     ASSERT_NO_FATAL_FAILURE(connect());
-    const Clock::time_point limit = Clock::now() + std::chrono::seconds(10);
+    const Clock::time_point limit = Clock::now() + std::chrono::milliseconds(kTimeoutMs + kWaitMs);
     bool is_disconnected = false;
+    int stopped = 0;
 
     // Pre-Assert
 
     // Act
-    const Clock::time_point stopped_at = Clock::now();
-
     {
         std::lock_guard<std::mutex> lock(s_mutex);
 
         // [手順] - DATA を送らない局がある構成ではその局、ない構成では kSender が渡すパケットを、すべて失わせる。
         s_cut_station = (GetParam().has_idle != 0) ? kIdle : kSender;
+        stopped = s_cut_station;
     }
 
     // [手順] - 切断の通知があるまで、kSender から 1 ミリ秒ごとにデータを送る。
@@ -749,13 +890,13 @@ TEST_P(porterReceiveStallTest, stopped_peer_is_disconnected_at_timeout)
     EXPECT_TRUE(is_disconnected); // [確認_異常系 回数=PARAM] - 切断の通知があること。
     std::lock_guard<std::mutex> lock(s_mutex);
     const int64_t elapsed_ms =
-        std::chrono::duration_cast<std::chrono::milliseconds>(s_disconnected_at - stopped_at).count();
+        std::chrono::duration_cast<std::chrono::milliseconds>(s_disconnected_at - s_last_sent[stopped]).count();
 
-    // [確認_異常系 回数=PARAM] - 相手を止めてから切断の通知までが、期限から監視の間隔 2 回分を引いた時間以上であること。
+    // [確認_異常系 回数=PARAM] - 相手が最後に渡したパケットから切断の通知までが、期限から監視の間隔 2 回分を引いた時間以上であること。
     EXPECT_LE(kTimeoutMs - kIntervalMs * 2, elapsed_ms);
 
-    // [確認_異常系 回数=PARAM] - 切断の通知が、期限から 1 秒以内であること。
-    EXPECT_GE(kTimeoutMs + kToleranceMs, elapsed_ms);
+    // [確認_異常系 回数=PARAM] - 切断までに、相手が REJECT も FIN も渡していないこと。(期限による切断であることの確認)
+    EXPECT_EQ(0, s_endings);
     EXPECT_EQ(1, s_logs[kReceiver].disconnected); // [確認_異常系 回数=PARAM] - 切断の通知が 1 回であること。
 }
 

@@ -140,23 +140,34 @@ TEST_P(porterSendRateLimitDisconnectTest, peer_disconnect_ends_wait)
 
     // Act
     int waited_ret = POTR_OK;
+    int attempts = 0; /* 呼び出しを始めた送信の数。s_mutex で守る。 */
     std::chrono::steady_clock::time_point finished;
     std::thread blocked(
         [&]()
         {
             for (int i = 0; i < 4 && waited_ret == POTR_OK; i++)
             {
+                {
+                    std::lock_guard<std::mutex> lock(s_mutex);
+                    attempts++;
+                    s_changed.notify_all();
+                }
+
                 waited_ret =
                     potr_service_send(sender, peer, message.data(), message.size(), POTR_SEND_BLOCKING, nullptr);
             }
             finished = std::chrono::steady_clock::now();
         }); // [手順] - 別のスレッドから、送り終えるまで待つ指定で、上限を超えるまで続けて送る。
-    std::this_thread::sleep_for(std::chrono::milliseconds(500)); // [手順] - 送信が上限で待つまで、500 ミリ秒待つ。
+    const bool started = wait_for([&] { return attempts > 0; }); // [手順] - 送信を始めるまで待つ。
+
+    // [手順] - 続く送信が上限で待つまで、2 秒待つ。上限で待っていることは、外から読めないため、状態では待てない。
+    std::this_thread::sleep_for(std::chrono::seconds(2));
     const auto closing = std::chrono::steady_clock::now();
     const int close_ret = potr_service_close(receiver); // [手順] - 受信側の局を閉じる。
     blocked.join();                                     // [手順] - 待っている送信が戻るまで待つ。
 
     // Assert
+    EXPECT_TRUE(started);          // [確認_正常系] - started が true であること。
     EXPECT_EQ(POTR_OK, close_ret); // [確認_正常系] - close_ret が POTR_OK であること。
     // [確認_異常系] - waited_ret が POTR_ERR_DISCONNECTED であること。
     EXPECT_EQ(POTR_ERR_DISCONNECTED, waited_ret);

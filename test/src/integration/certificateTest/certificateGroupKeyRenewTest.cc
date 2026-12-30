@@ -5,11 +5,13 @@
 #endif
 #include <testfw.h>
 #include <mock_openssl.h>
+#include <mock_cplat.h>
 #include <cplat/net/byteorder.h>
 #include <cplat/net/endpoint.h>
 #include <cplat/net/socket.h>
 #include <cplat/trace/tracer.h>
 #include <porter.h>
+#include <porter_test_clock.h>
 #include <porter_test_helper.h>
 #include <porter/potr_context.h>
 #include <porter/potr_handle.h>
@@ -33,7 +35,12 @@ namespace
 {
 
 constexpr size_t kMaxReceivers = 4U;
-constexpr int64_t kHealthTimeoutMs = 2000;
+constexpr int64_t kHealthTimeoutMs = 10000;
+constexpr int64_t kSteppedTimeoutMs = 30000;    /**< テストが時計を進めて切らす場合の health_timeout。 */
+constexpr int64_t kBeforeDeadlineMs = 20000;    /**< 期限の前まで時計を進める幅。 */
+constexpr int64_t kPastDeadlineMs = 15000;      /**< 続けて期限の後まで時計を進める幅。 */
+constexpr int64_t kSteppedPeriodMs = 60000;     /**< テストが時計を進めて到来させる場合の group_key_renew_interval。 */
+constexpr int64_t kStepMs = 5000;               /**< 条件が成り立つまで時計を進める場合の、1 回の幅。 */
 constexpr uint32_t kGroupAddress = 0xEFFF5648U; /**< 239.255.86.72。certificate_configuration の設定と同じ値。 */
 
 /** 受信役が受け取った通知の記録です。 */
@@ -601,6 +608,11 @@ class certificateGroupKeyRenewTest : public testing::Test
     /** データグラムを渡すかどうかを決めます。中継のスレッドから呼びます。 */
     bool pass(size_t receiver, bool is_to_sender, uint32_t flags, uint8_t key_number)
     {
+        if (!is_to_sender)
+        {
+            forwarded_[receiver].fetch_add(1U);
+        }
+
         if ((flags & POTR_FLAG_HANDSHAKE) != 0U && is_to_sender)
         {
             handshakes_[receiver].fetch_add(1U);
@@ -677,11 +689,76 @@ class certificateGroupKeyRenewTest : public testing::Test
     std::atomic<unsigned> acknowledgement_losses_[kMaxReceivers] = {}; /**< 受信役ごとの、以後に捨てる KEY_ACK の数。 */
     std::atomic<unsigned> data_losses_[kMaxReceivers] = {};            /**< 受信役ごとの、以後に捨てる DATA の数。 */
     std::atomic<unsigned> is_return_cut_[kMaxReceivers] = {}; /**< 受信役から送信役へのパケットをすべて捨てるか。 */
+    std::atomic<unsigned> forwarded_[kMaxReceivers] = {};     /**< 受信役へ中継したパケットの数。 */
     std::atomic<unsigned> handshakes_[kMaxReceivers] = {};    /**< 受信役が送ったハンドシェイクのパケットの数。 */
     std::atomic<unsigned> lost_{0U};                          /**< 捨てた KEY と KEY_ACK の数。 */
     std::atomic<unsigned> acknowledged_{0U};                  /**< KEY_ACK を送信役へ渡した受信役のビットの組。 */
     std::atomic<unsigned> acknowledged_at_switch_{0U}; /**< 最大の鍵の番号の DATA を初めて見た時点の acknowledged_。 */
     std::atomic<unsigned> highest_data_key_{0U};       /**< DATA に載った最大の鍵の番号。 */
+};
+
+/** porter が読む単調時計を、テストが進める土台です。監視の期限を 30 秒とします。 */
+class certificateGroupKeyRenewClockTest : public certificateGroupKeyRenewTest
+{
+  protected:
+    void SetUp() override
+    {
+        clock_.install(mock_cplat_);
+        clock_.install_waits(mock_cplat_);
+        certificateGroupKeyRenewTest::SetUp();
+        global_.udp_health_timeout = porter_test_time_setting_ms(static_cast<uint64_t>(kSteppedTimeoutMs));
+    }
+
+    /**
+     * 時計を進め、開いている受信役のすべてに、進めた後のパケットが届くまで待ちます。
+     * 監視の期限は、パケットが届くたびに延びるため、進める幅の合計が監視の期限を超えても切れません。
+     */
+    bool advance(int64_t milliseconds)
+    {
+        unsigned before[kMaxReceivers] = {};
+
+        clock_.advance(milliseconds);
+
+        for (size_t i = 0U; i < kMaxReceivers; i++)
+        {
+            before[i] = forwarded_[i].load();
+        }
+
+        return wait_for(
+            [&]
+            {
+                for (size_t i = 0U; i < kMaxReceivers; i++)
+                {
+                    if (receivers_[i] != nullptr && forwarded_[i].load() < before[i] + 2U)
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            });
+    }
+
+    /** 条件が成り立つまで、時計を 5 秒ずつ進めます。進める幅の合計は、limit_ms までです。 */
+    bool advance_until(const std::function<bool()> &condition, int64_t limit_ms)
+    {
+        for (int64_t advanced = 0; advanced < limit_ms; advanced += kStepMs)
+        {
+            if (wait_for(condition, 50))
+            {
+                return true;
+            }
+
+            if (!advance(kStepMs))
+            {
+                return false;
+            }
+        }
+
+        return wait_for(condition);
+    }
+
+    porter_test_clock clock_;
+    testing::NiceMock<Mock_cplat> mock_cplat_;
 };
 
 namespace
@@ -705,7 +782,7 @@ void PrintTo(const loss_case &value, std::ostream *output)
 
 } // namespace
 
-class certificateGroupKeyRenewLossTest : public certificateGroupKeyRenewTest,
+class certificateGroupKeyRenewLossTest : public certificateGroupKeyRenewClockTest,
                                          public testing::WithParamInterface<loss_case>
 {
 };
@@ -719,8 +796,9 @@ TEST_P(certificateGroupKeyRenewLossTest, data_continues_while_key_is_replaced)
     const loss_case &param = GetParam();
     if (param.trigger == renewal_trigger::period)
     {
-        // [状態] - 周期で替える場合は、送信役の group_key_renew_interval を 2 秒とする。
-        sender_->definition.group_key_renew_interval = porter_test_time_setting_ms(2000U);
+        // [状態] - 周期で替える場合は、送信役の group_key_renew_interval を 60 秒とする。
+        sender_->definition.group_key_renew_interval =
+            porter_test_time_setting_ms(static_cast<uint64_t>(kSteppedPeriodMs));
     }
 
     // [状態] - 送信役 1 台と受信役 3 台を開く。
@@ -744,7 +822,9 @@ TEST_P(certificateGroupKeyRenewLossTest, data_continues_while_key_is_replaced)
 
     // Act
     const int trigger_ret = trigger(param.trigger); // [手順] - 送信を続けながら、param の契機で鍵を替える。
-    const bool switched = wait_for([&] { return current_key() == 2U; });
+
+    // [手順] - 周期の到来と KEY の送り直しの時刻が来るように、時計を 5 秒ずつ進めながら、切り替えを待つ。
+    const bool switched = advance_until([&] { return current_key() == 2U; }, kSteppedPeriodMs + kStepMs);
     std::this_thread::sleep_for(std::chrono::milliseconds(300)); // [手順] - 替えた後も 300 ミリ秒の間、送信を続ける。
     stop_sending();
     bool arrived = true;
@@ -784,7 +864,7 @@ INSTANTIATE_TEST_SUITE_P(losses, certificateGroupKeyRenewLossTest,
                          [](const testing::TestParamInfo<loss_case> &param_info)
                          { return std::string(param_info.param.name); });
 
-class certificateGroupKeyRenewRevocationTest : public certificateGroupKeyRenewTest,
+class certificateGroupKeyRenewRevocationTest : public certificateGroupKeyRenewClockTest,
                                                public testing::WithParamInterface<renewal_trigger>
 {
 };
@@ -800,8 +880,9 @@ TEST_P(certificateGroupKeyRenewRevocationTest, revoked_receiver_is_excluded)
 
     if (GetParam() == renewal_trigger::period)
     {
-        // [状態] - 周期で替える場合は、送信役の group_key_renew_interval を 3 秒とする。
-        sender_->definition.group_key_renew_interval = porter_test_time_setting_ms(3000U);
+        // [状態] - 周期で替える場合は、送信役の group_key_renew_interval を 60 秒とする。
+        sender_->definition.group_key_renew_interval =
+            porter_test_time_setting_ms(static_cast<uint64_t>(kSteppedPeriodMs));
     }
 
     ASSERT_EQ(POTR_OK, open_sender()); // [状態確認] - open_sender() の戻り値が POTR_OK であること。
@@ -823,18 +904,22 @@ TEST_P(certificateGroupKeyRenewRevocationTest, revoked_receiver_is_excluded)
 
     // Act
     const int trigger_ret = trigger(GetParam()); // [手順] - 送信を続けながら、param の契機で鍵を替える。
-    const bool switched = wait_for([&] { return current_key() == 2U; });
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    const size_t received_at_switch = received_messages(0U).size();
 
-    // [手順] - 受信役 0 が切断を通知するまで待機する。
-    const bool disconnected = wait_for([&] { return snapshot(0U).disconnected == 1U; });
+    // [手順] - 周期が来るように、時計を 5 秒ずつ進めながら、切り替えを待つ。
+    const bool switched = advance_until([&] { return current_key() == 2U; }, kSteppedPeriodMs + kStepMs);
+    const size_t sent_at_switch = sent_count_.load() + 1U; /* 送信の途中にあり得る 1 個を含む。 */
+
+    // [手順] - 受信役 0 が切断を通知するまで、時計を 5 秒ずつ進めながら待機する。
+    const bool disconnected =
+        advance_until([&] { return snapshot(0U).disconnected == 1U; }, kSteppedTimeoutMs + kStepMs);
     const unsigned handshakes_before = handshakes_[0].load();
-    std::this_thread::sleep_for(std::chrono::milliseconds(1000)); // [手順] - 切断の後も 1 秒の間、送信を続ける。
+
+    // [手順] - 受信役 0 が鍵の確立をやり直すまで待ち、その後も 1 秒の間、送信を続ける。
+    const bool retried = wait_for([&] { return handshakes_[0].load() > handshakes_before; });
+    std::this_thread::sleep_for(std::chrono::milliseconds(1000));
     stop_sending();
     const bool arrived = wait_for_last_message(1U) && wait_for_last_message(2U);
     const size_t received_at_end = received_messages(0U).size();
-    const unsigned handshakes_after = handshakes_[0].load();
 
     // Assert
     EXPECT_EQ(POTR_OK, trigger_ret);      // [確認_正常系 回数=PARAM] - trigger_ret が POTR_OK であること。
@@ -843,11 +928,14 @@ TEST_P(certificateGroupKeyRenewRevocationTest, revoked_receiver_is_excluded)
     EXPECT_EQ(0U, send_failures_.load()); // [確認_正常系 回数=PARAM] - 失敗した送信がないこと。
     EXPECT_TRUE(disconnected);            // [確認_異常系 回数=PARAM] - 失効した受信役 0 が切断を通知すること。
 
-    // [確認_異常系 回数=PARAM] - 失効した受信役 0 に、鍵を替えた後のメッセージが届かないこと。
-    EXPECT_EQ(received_at_switch, received_at_end);
+    // [確認_異常系 回数=PARAM] - 失効した受信役 0 に届いたメッセージが、鍵を替えるまでに送った数を超えないこと。
+    EXPECT_GE(sent_at_switch, received_at_end);
+
+    // [確認_正常系 回数=PARAM] - 鍵を替えた後に、メッセージを 20 個以上送ったこと。
+    EXPECT_LE(sent_at_switch + 20U, sent_count_.load());
 
     // [確認_異常系 回数=PARAM] - 失効した受信役 0 が、切断の後に鍵の確立をやり直していること。(拒まれていることの確認)
-    EXPECT_LT(handshakes_before, handshakes_after);
+    EXPECT_TRUE(retried);
     EXPECT_EQ(1U, snapshot(0U).connected); // [確認_異常系 回数=PARAM] - 失効した受信役 0 が再び接続しないこと。
 
     for (size_t i = 1U; i < 3U; i++)
@@ -952,7 +1040,7 @@ constexpr unsigned kLoseAll = 1000000U;
 
 } // namespace
 
-class certificateGroupKeyRenewDeadlineTest : public certificateGroupKeyRenewTest,
+class certificateGroupKeyRenewDeadlineTest : public certificateGroupKeyRenewClockTest,
                                              public testing::WithParamInterface<silence_case>
 {
 };
@@ -980,29 +1068,41 @@ TEST_P(certificateGroupKeyRenewDeadlineTest, silent_receiver_returns_after_deadl
     // Pre-Assert
 
     // Act
-    const auto started = std::chrono::steady_clock::now();
-
-    // [手順] - 送信を続けながら、potr_service_renew_group_key(sending_) を呼び出し、切り替えを待つ。
+    // [手順] - 送信を続けながら、potr_service_renew_group_key(sending_) を呼び出し、鍵を配り始めるまで待つ。
     const int renew_ret = potr_service_renew_group_key(sending_);
+    const bool distributing = wait_for([&] { return is_distributing(); });
+
+    // [手順] - 期限の 30 秒より前の 20 秒だけ時計を進め、300 ミリ秒の間、切り替わらないことを確かめる。
+    const bool is_alive = advance(kBeforeDeadlineMs);
+    const bool is_early = wait_for([&] { return current_key() == 2U; }, 300);
+
+    // [手順] - 期限の後まで時計をさらに 15 秒進め、切り替えを待つ。
+    clock_.advance(kPastDeadlineMs);
     const bool switched = wait_for([&] { return current_key() == 2U; });
-    const auto elapsed_ms =
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
 
     if (GetParam().loses_key != 0)
     {
         // [手順] - KEY も失わせた場合は、受信役 1 が鍵の確立をやり直すまで損失を続ける。(送り直した KEY が先に届くと、やり直す前に返信するため)
-        (void)wait_for([&] { return handshakes_[1].load() > handshakes_before; });
+        (void)advance_until([&] { return handshakes_[1].load() > handshakes_before; }, kSteppedTimeoutMs + kStepMs);
     }
 
     acknowledgement_losses_[1].store(0U); // [手順] - 受信役 1 の KEY と KEY_ACK を戻す。
     key_losses_[1].store(0U);
 
     // [手順] - 受信役 1 の KEY_ACK が送信役へ届くまで待機する。
-    const bool returned = wait_for([&] { return (acknowledged_.load() & 2U) != 0U; });
+    const bool returned = advance_until([&] { return (acknowledged_.load() & 2U) != 0U; }, kSteppedTimeoutMs + kStepMs);
     const bool has_retried = handshakes_[1].load() > handshakes_before;
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+
+    // [手順] - 復帰した後に送ったメッセージが受信役 1 に届くまで待ち、さらに 20 個を送るまで送信を続ける。
+    const size_t sent_at_return = sent_count_.load() + 1U;
+    const bool resumed = wait_for(
+        [&]
+        {
+            const std::vector<std::string> messages = received_messages(1U);
+            return !messages.empty() && std::stoul(messages.back().substr(1U)) >= sent_at_return;
+        });
     const size_t first_after_return = sent_count_.load() + 1U;
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    (void)wait_for([&] { return sent_count_.load() >= first_after_return + 20U; });
     stop_sending();
     const bool arrived = wait_for_last_message(0U) && wait_for_last_message(1U) && wait_for_last_message(2U);
     std::vector<std::string> tail = received_messages(1U);
@@ -1017,12 +1117,11 @@ TEST_P(certificateGroupKeyRenewDeadlineTest, silent_receiver_returns_after_deadl
     EXPECT_EQ(POTR_OK, renew_ret); // [確認_正常系 回数=PARAM] - renew_ret が POTR_OK であること。
     EXPECT_TRUE(switched);         // [確認_正常系 回数=PARAM] - 送信役の鍵の番号が 2 になること。
 
-    // [確認_正常系 回数=PARAM] - 切り替えが、実効の health_timeout より早くないこと。
-    EXPECT_LE(kHealthTimeoutMs, elapsed_ms);
-
-    // [確認_正常系 回数=PARAM] - 切り替えが、実効の health_timeout から 1 秒以内であること。
-    EXPECT_GT(kHealthTimeoutMs + 1000, elapsed_ms);
-    EXPECT_TRUE(returned); // [確認_正常系 回数=PARAM] - 受信役 1 の KEY_ACK が送信役へ届くこと。
+    EXPECT_TRUE(distributing); // [確認_正常系 回数=PARAM] - 送信役が次の鍵を配り始めること。
+    EXPECT_TRUE(is_alive);     // [確認_正常系 回数=PARAM] - 時計を進めた後も、受信役にパケットが届くこと。
+    EXPECT_FALSE(is_early);    // [確認_正常系 回数=PARAM] - 切り替えが、実効の health_timeout より早くないこと。
+    EXPECT_TRUE(resumed);      // [確認_正常系 回数=PARAM] - 復帰した後のメッセージが受信役 1 に届くこと。
+    EXPECT_TRUE(returned);     // [確認_正常系 回数=PARAM] - 受信役 1 の KEY_ACK が送信役へ届くこと。
 
     // [確認_正常系 回数=PARAM] - 受信役 1 が鍵の確立をやり直すのが、KEY も失わせた場合だけであること。
     EXPECT_EQ(GetParam().loses_key != 0, has_retried);
@@ -1053,7 +1152,7 @@ INSTANTIATE_TEST_SUITE_P(silences, certificateGroupKeyRenewDeadlineTest,
 
 // KEY_ACK が届かないまま次に鍵を替えると、その受信役を待たずに切り替わり、受信役が切断を検出し、鍵の確立をやり直して復帰することの確認 (AC-05)
 // potr-req: id=POTR-SECURITY-FUNC-020; uuid=4d4c5eac-4047-4837-a347-5b8a7d9b7e27
-TEST_F(certificateGroupKeyRenewTest, receiver_silent_until_next_renewal_is_released)
+TEST_F(certificateGroupKeyRenewClockTest, receiver_silent_until_next_renewal_is_released)
 {
     // Arrange
     ASSERT_EQ(POTR_OK, open_sender()); // [状態確認] - open_sender() の戻り値が POTR_OK であること。
@@ -1071,30 +1170,35 @@ TEST_F(certificateGroupKeyRenewTest, receiver_silent_until_next_renewal_is_relea
 
     // [状態確認] - potr_service_renew_group_key() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_renew_group_key(sending_));
+    ASSERT_TRUE(wait_for([&] { return is_distributing(); })); // [状態確認] - 送信役が次の鍵を配っている状態になること。
+
+    // [状態] - 切り替えの期限を過ぎるまで、時計を 2 回に分けて進める。
+    // [状態確認] - 時計を進めた後も、受信役にパケットが届くこと。
+    ASSERT_TRUE(advance(kBeforeDeadlineMs));
+    ASSERT_TRUE(advance(kPastDeadlineMs));                      // [状態確認] - 同じく、パケットが届くこと。
     ASSERT_TRUE(wait_for([&] { return current_key() == 2U; })); // [状態確認] - 送信役の鍵の番号が 2 になること。
 
     // Pre-Assert
 
     // Act
     const unsigned handshakes_after_switch = handshakes_[1].load();
-    const auto started = std::chrono::steady_clock::now();
     const int renew_ret = potr_service_renew_group_key(sending_); // [手順] - もう一度、鍵を替えることを求める。
-    const bool switched = wait_for([&] { return current_key() == 3U; });
-    const auto elapsed_ms =
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
 
-    // [手順] - 受信役 1 が切断を検出するまで待ち、続けて "after" が届くまで送る。
-    const bool disconnected = wait_for([&] { return snapshot(1U).disconnected == 1U; });
+    // [手順] - 時計を進めずに、切り替えを最長 10 秒待つ。
+    const bool switched = wait_for([&] { return current_key() == 3U; });
+
+    // [手順] - 受信役 1 が切断を検出するまで、時計を 5 秒ずつ進めながら待ち、続けて "after" が届くまで送る。
+    const bool disconnected =
+        advance_until([&] { return snapshot(1U).disconnected == 1U; }, kSteppedTimeoutMs + kStepMs);
     const bool returned = send_until_received(1U, "after");
 
     // Assert
     // [確認_正常系] - 最初の切り替えの時点では、受信役 1 が鍵の確立をやり直していないこと。
     EXPECT_EQ(handshakes_before, handshakes_after_switch);
     EXPECT_EQ(POTR_OK, renew_ret); // [確認_正常系] - renew_ret が POTR_OK であること。
-    EXPECT_TRUE(switched);         // [確認_正常系] - 送信役の鍵の番号が 3 になること。
 
-    // [確認_正常系] - 2 回目の切り替えが、受信役 1 を待たず、実効の health_timeout より早いこと。
-    EXPECT_GT(kHealthTimeoutMs, elapsed_ms);
+    // [確認_正常系] - 受信役 1 を待たず、実効の health_timeout (30 秒) より早く、送信役の鍵の番号が 3 になること。
+    EXPECT_TRUE(switched);
     EXPECT_TRUE(disconnected); // [確認_異常系] - 受信役 1 に、切断の通知が 1 回あること。
     EXPECT_TRUE(returned);     // [確認_正常系] - 受信役 1 に "after" が届くこと。
 
@@ -1103,7 +1207,7 @@ TEST_F(certificateGroupKeyRenewTest, receiver_silent_until_next_renewal_is_relea
     EXPECT_EQ(0U, snapshot(0U).disconnected); // [確認_正常系] - 受信役 0 に、切断の通知がないこと。
 }
 
-class certificateGroupKeyRenewReturnPathTest : public certificateGroupKeyRenewTest,
+class certificateGroupKeyRenewReturnPathTest : public certificateGroupKeyRenewClockTest,
                                                public testing::WithParamInterface<potr_type>
 {
 };
@@ -1132,13 +1236,18 @@ TEST_P(certificateGroupKeyRenewReturnPathTest, lost_data_is_resent_after_return_
     // Act
     const int renew_ret = potr_service_renew_group_key(sending_); // [手順] - 鍵を替えることを求める。
 
-    // [手順] - 切り替えの期限の約 600 ミリ秒前まで待つ。(再送を待つ期限の内に、切り替えと経路の復帰を終えるため)
-    std::this_thread::sleep_for(std::chrono::milliseconds(kHealthTimeoutMs - 600));
+    const bool distributing = wait_for([&] { return is_distributing(); });
+
+    // [手順] - 切り替えの期限の 10 秒前まで時計を進める。(再送を待つ期限の内に、切り替えと経路の復帰を終えるため)
+    const bool is_alive = advance(kBeforeDeadlineMs);
 
     // [手順] - 切り替えの前に、受信役 1 への DATA を 1 個失わせ、続けて 1 個送る。
     const bool lost_before = send_message_losing_data(1U);
     const int before_ret = send_message();
     const unsigned key_before = current_key();
+
+    // [手順] - 切り替えの期限の後まで時計をさらに 15 秒進め、切り替えを待つ。欠けた DATA の再送を待つ期限は、15 秒より後に来る。
+    clock_.advance(kPastDeadlineMs);
     const bool switched = wait_for([&] { return current_key() == 2U; });
 
     // [手順] - 切り替えの後にも、受信役 1 への DATA を 1 個失わせ、続けて 1 個送る。
@@ -1153,6 +1262,8 @@ TEST_P(certificateGroupKeyRenewReturnPathTest, lost_data_is_resent_after_return_
 
     // Assert
     EXPECT_EQ(POTR_OK, renew_ret);  // [確認_正常系 回数=PARAM] - renew_ret が POTR_OK であること。
+    EXPECT_TRUE(distributing);      // [確認_正常系 回数=PARAM] - 送信役が次の鍵を配り始めること。
+    EXPECT_TRUE(is_alive);          // [確認_正常系 回数=PARAM] - 時計を進めた後も、受信役にパケットが届くこと。
     EXPECT_EQ(1U, key_before);      // [確認_正常系 回数=PARAM] - 最初の DATA を送った時点の鍵の番号が 1 であること。
     EXPECT_TRUE(switched);          // [確認_正常系 回数=PARAM] - 送信役の鍵の番号が 2 になること。
     EXPECT_TRUE(lost_before);       // [確認_異常系 回数=PARAM] - 切り替えの前の DATA が 1 個失われること。
@@ -1191,6 +1302,8 @@ INSTANTIATE_TEST_SUITE_P(types, certificateGroupKeyRenewReturnPathTest,
 TEST_F(certificateGroupKeyRenewTest, receiver_joining_during_distribution_receives_data_before_and_after_switch)
 {
     // Arrange
+    // [状態] - 切り替えの期限となる health_timeout を 30 秒とする。
+    global_.udp_health_timeout = porter_test_time_setting_ms(30000U);
     ASSERT_EQ(POTR_OK, open_sender()); // [状態確認] - open_sender() の戻り値が POTR_OK であること。
 
     for (size_t i = 0U; i < 2U; i++)
@@ -1215,8 +1328,8 @@ TEST_F(certificateGroupKeyRenewTest, receiver_joining_during_distribution_receiv
     const int close_ret = close_receiver(1U); // [手順] - 配布中に受信役 1 を閉じ、開き直す。
     const int reopen_ret = open_receiver(1U, "client");
     const int join_ret = open_receiver(2U, "client"); // [手順] - 配布中に受信役 2 を加える。
-    const bool reopened_before = send_until_received(1U, "before", 1500);
-    const bool joined_before = send_until_received(2U, "before", 1500);
+    const bool reopened_before = send_until_received(1U, "before");
+    const bool joined_before = send_until_received(2U, "before");
     const unsigned key_before = current_key();
     acknowledgement_losses_[0].store(0U); // [手順] - 受信役 0 の KEY_ACK を戻し、切り替えを待つ。
     const bool switched = wait_for([&] { return current_key() == 2U; });
@@ -1247,6 +1360,8 @@ TEST_F(certificateGroupKeyRenewTest, receiver_joining_during_distribution_receiv
 TEST_F(certificateGroupKeyRenewTest, requests_during_distribution_are_merged_into_one)
 {
     // Arrange
+    // [状態] - 切り替えの期限となる health_timeout を 30 秒とする。
+    global_.udp_health_timeout = porter_test_time_setting_ms(30000U);
     ASSERT_EQ(POTR_OK, open_sender());               // [状態確認] - open_sender() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, open_receiver(0U, "client")); // [状態確認] - open_receiver() の戻り値が POTR_OK であること。
     ASSERT_TRUE(send_until_received(0U, "ready"));   // [状態確認] - 受信役に "ready" が届くこと。
@@ -1318,7 +1433,7 @@ TEST_F(certificateGroupKeyRenewTest, close_during_distribution_does_not_wait_for
 
     // Assert
     EXPECT_EQ(POTR_OK, close_ret); // [確認_正常系] - close_ret が POTR_OK であること。
-    EXPECT_GT(5000, elapsed_ms);   // [確認_正常系] - 閉じる処理が 5 秒以内に終わること。
+    EXPECT_GT(10000, elapsed_ms);  // [確認_正常系] - 閉じる処理が 10 秒以内に終わること。
 }
 
 // 失効リストを読めないときは、前回の失効リストで確かめ直すことの確認 (AC-08)
@@ -1357,6 +1472,9 @@ TEST_F(certificateGroupKeyRenewTest, previous_revocation_list_is_used_when_file_
 TEST_F(certificateGroupKeyRenewTest, all_receivers_are_rejected_until_expired_revocation_list_is_updated)
 {
     // Arrange
+    // [状態] - 受信役が切断を検出する期限となる health_timeout を 2 秒とする。
+    global_.udp_health_timeout = porter_test_time_setting_ms(2000U);
+
     // [状態] - 送信役に、どの受信役も登録していない失効リストを設定する。
     revocation_file revocations(data_directory(), "crl.pem");
     sender_->definition.crl_file = revocations.c_str();
@@ -1376,7 +1494,7 @@ TEST_F(certificateGroupKeyRenewTest, all_receivers_are_rejected_until_expired_re
     // Act
     const int renew_ret = potr_service_renew_group_key(sending_); // [手順] - 鍵を替え、2 台の切断を待つ。
     const bool disconnected =
-        wait_for([&] { return snapshot(0U).disconnected == 1U && snapshot(1U).disconnected == 1U; });
+        wait_for([&] { return snapshot(0U).disconnected == 1U && snapshot(1U).disconnected == 1U; }, 12000);
     const bool leaked = send_until_received(0U, "rejected", 500);
     revocations.replace("crl.pem"); // [手順] - 有効な失効リストに戻し、もう一度鍵を替える。
     const int recover_ret = potr_service_renew_group_key(sending_);
@@ -1395,11 +1513,11 @@ TEST_F(certificateGroupKeyRenewTest, all_receivers_are_rejected_until_expired_re
 
 // サービス全体の閉塞中は鍵を配らず、解除した後に 1 回だけ鍵を替えることの確認
 // potr-req: id=POTR-SECURITY-FUNC-017; uuid=51aa870b-c12e-43ab-967f-038b0c618785
-TEST_F(certificateGroupKeyRenewTest, period_elapsed_while_blocked_is_handled_once_after_unblock)
+TEST_F(certificateGroupKeyRenewClockTest, period_elapsed_while_blocked_is_handled_once_after_unblock)
 {
     // Arrange
-    // [状態] - 送信役の group_key_renew_interval を 1.5 秒とする。
-    sender_->definition.group_key_renew_interval = porter_test_time_setting_ms(1500U);
+    // [状態] - 送信役の group_key_renew_interval を 60 秒とする。
+    sender_->definition.group_key_renew_interval = porter_test_time_setting_ms(static_cast<uint64_t>(kSteppedPeriodMs));
     ASSERT_EQ(POTR_OK, open_sender());               // [状態確認] - open_sender() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, open_receiver(0U, "client")); // [状態確認] - open_receiver() の戻り値が POTR_OK であること。
     ASSERT_TRUE(send_until_received(0U, "ready"));   // [状態確認] - 受信役に "ready" が届くこと。
@@ -1407,16 +1525,17 @@ TEST_F(certificateGroupKeyRenewTest, period_elapsed_while_blocked_is_handled_onc
     // Pre-Assert
 
     // Act
-    // [手順] - サービス全体を閉塞し、2 周期より長い 3.3 秒の間待つ。
+    // [手順] - サービス全体を閉塞し、時計を 2 周期より長い 130 秒進め、500 ミリ秒の間、鍵が替わらないことを確かめる。
     const int block_ret = potr_service_block(sending_, POTR_BLOCK_ALL_PEERS, POTR_BLOCK_ALL_PATHS);
     const unsigned key_at_block = current_key();
     const int renew_ret = potr_service_renew_group_key(sending_);
-    std::this_thread::sleep_for(std::chrono::milliseconds(3300));
+    clock_.advance(kSteppedPeriodMs * 2 + 10000);
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
     const unsigned key_during_block = current_key();
 
-    // [手順] - 閉塞を解除し、鍵が替わるまで待つ。
+    // [手順] - 閉塞を解除し、鍵が替わるまで最長 10 秒待つ。次の周期が来るのは、それより 40 秒以上後である。
     const int unblock_ret = potr_service_unblock(sending_, POTR_BLOCK_ALL_PEERS, POTR_BLOCK_ALL_PATHS);
-    const bool switched = wait_for([&] { return current_key() != key_during_block; }, 1000);
+    const bool switched = wait_for([&] { return current_key() != key_during_block; });
     const unsigned key_after_unblock = current_key();
     const bool arrived = send_until_received(0U, "after");
 
@@ -1425,7 +1544,7 @@ TEST_F(certificateGroupKeyRenewTest, period_elapsed_while_blocked_is_handled_onc
     EXPECT_EQ(POTR_ERR_BLOCKED, renew_ret);              // [確認_異常系] - renew_ret が POTR_ERR_BLOCKED であること。
     EXPECT_EQ(key_at_block, key_during_block);           // [確認_正常系] - 閉塞中に鍵の番号が変わらないこと。
     EXPECT_EQ(POTR_OK, unblock_ret);                     // [確認_正常系] - unblock_ret が POTR_OK であること。
-    EXPECT_TRUE(switched);                               // [確認_正常系] - 解除から 1 秒以内に鍵が替わること。
+    EXPECT_TRUE(switched);                               // [確認_正常系] - 次の周期を待たずに鍵が替わること。
     EXPECT_EQ(key_during_block + 1U, key_after_unblock); // [確認_正常系] - 鍵の番号が 1 だけ進むこと。
     EXPECT_TRUE(arrived);                                // [確認_正常系] - 解除の後の DATA が受信役 0 に届くこと。
 }

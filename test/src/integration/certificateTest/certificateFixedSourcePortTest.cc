@@ -12,10 +12,12 @@
 #include <porter_test_helper.h>
 #include <porter_test_trace.h>
 #include <cplat/crt/string.h>
+#include <algorithm>
 #include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <ostream>
 #include <string>
-#include <thread>
 #include <vector>
 #include "certificate_test_support.h"
 
@@ -32,6 +34,28 @@ void PrintTo(const fixed_source_port_case &value, std::ostream *output)
 {
     *output << "name: " << value.name;
 }
+
+namespace
+{
+
+std::mutex s_mutex;
+std::condition_variable s_changed;
+std::vector<std::string> s_numbered; /* 届いた番号付きのメッセージ */
+
+/* receive_data() と同じ記録に加えて、番号付きのメッセージを記録する。 */
+void record_numbered(int64_t service_id, potr_peer_id peer, potr_event event, const void *data, size_t size)
+{
+    receive_data(service_id, peer, event, data, size);
+
+    if (event == POTR_EVENT_DATA && size > 0U && *static_cast<const char *>(data) == 'n')
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        s_numbered.emplace_back(static_cast<const char *>(data), size);
+        s_changed.notify_all();
+    }
+}
+
+} // namespace
 
 class certificateFixedSourcePortTest : public testing::TestWithParam<fixed_source_port_case>
 {
@@ -67,10 +91,15 @@ TEST_P(certificateFixedSourcePortTest, two_path_sender_delivers_every_message)
     service_handle receiving;
     service_handle sending;
     delivered.store(0U);
+
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        s_numbered.clear();
+    }
     // [状態] - 受信者を開く。
     // [状態確認] - 受信者の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr,
-                                         0U, receive_data, &receiving.value, nullptr));
+                                         0U, record_numbered, &receiving.value, nullptr));
 
     // Pre-Assert
 
@@ -81,28 +110,30 @@ TEST_P(certificateFixedSourcePortTest, two_path_sender_delivers_every_message)
     ASSERT_EQ(POTR_OK, open_ret); // [確認_正常系 回数=PARAM] - open_ret が POTR_OK であること。
     // [手順] - 鍵の確立を待つため、最初の 1 件が届くまで送る。
     const bool is_established = send_until_delivered(sending.value, 1U, std::chrono::seconds(10));
-    std::this_thread::sleep_for(std::chrono::milliseconds(500)); // [手順] - 送信済みのデータの配送が終わるまで待つ。
-    const unsigned first = delivered.load();
     unsigned sent = 0U;
-    // [手順] - 20 件を、1 件ずつ届くまで待ちながら送る。
+    std::vector<std::string> expected;
+
+    // [手順] - 番号を付けた 20 件を、1 件ずつ届くまで待ちながら送る。鍵の確立を待つ間に送ったデータは、番号の有無で区別する。
     for (unsigned i = 0U; i < message_count; i++)
     {
-        if (potr_service_send(sending.value, POTR_PEER_NA, "cert", 4U, POTR_SEND_BLOCKING, nullptr) == POTR_OK)
+        expected.push_back("n" + std::to_string(i));
+        const std::string &text = expected.back();
+        if (potr_service_send(sending.value, POTR_PEER_NA, text.data(), text.size(), POTR_SEND_BLOCKING, nullptr) ==
+            POTR_OK)
         {
             sent++;
         }
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-        while (delivered.load() < first + i + 1U && std::chrono::steady_clock::now() < deadline)
-        {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
+
+        std::unique_lock<std::mutex> lock(s_mutex);
+        (void)s_changed.wait_for(lock, std::chrono::seconds(10), [&text]
+                                 { return std::find(s_numbered.begin(), s_numbered.end(), text) != s_numbered.end(); });
     }
 
     // Assert
     EXPECT_TRUE(is_established);    // [確認_正常系 回数=PARAM] - is_established が true であること。
     EXPECT_EQ(message_count, sent); // [確認_正常系 回数=PARAM] - sent が 20 であること。
-    // [確認_正常系 回数=PARAM] - 送った 20 件が 1 回ずつ届くこと。
-    EXPECT_EQ(first + message_count, delivered.load());
+    std::lock_guard<std::mutex> lock(s_mutex);
+    EXPECT_EQ(expected, s_numbered); // [確認_正常系 回数=PARAM] - 送った 20 件が、送った順に 1 回ずつ届くこと。
 }
 
 INSTANTIATE_TEST_SUITE_P(types, certificateFixedSourcePortTest,

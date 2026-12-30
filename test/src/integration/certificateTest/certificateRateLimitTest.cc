@@ -97,11 +97,17 @@ TEST_P(certificateRateLimitTest, handshake_is_not_delayed_by_limit)
     const bool connected = connected_peer.load() != UINT64_MAX;
     const auto connected_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
     potr_context *limited_handle = (param.is_receiver_limited != 0) ? receiving.value : sending.value;
     const potr_peer_id peer = (param.type == POTR_TYPE_UNICAST_BIDIR_N1) ? connected_peer.load() : POTR_PEER_NA;
-    // [手順] - 上限を設定した局から、1 件の DATA を、待ち合わせを指定せずに送る。
-    const int send_ret = potr_service_send(limited_handle, peer, "cert", 4U, 0, nullptr);
+
+    // [手順] - 上限を設定した局から、1 件の DATA を、待ち合わせを指定せずに送る。相手より接続が遅れた場合は、受け付けられるまで、10 ミリ秒ごとに最長 10 秒やり直す。
+    int send_ret = potr_service_send(limited_handle, peer, "cert", 4U, 0, nullptr);
+    for (int i = 0; i < 1000 && send_ret == POTR_ERR_DISCONNECTED; i++)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        send_ret = potr_service_send(limited_handle, peer, "cert", 4U, 0, nullptr);
+    }
+
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
 
     // Assert

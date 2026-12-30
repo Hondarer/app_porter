@@ -456,7 +456,7 @@ TEST_F(unicastRawGroupTest, ac10_ac11_gapDisconnectFinUnsupportedDisconnectAndEx
 {
     // Arrange
     uint16_t port = allocPort();
-    MonotonicClock clock; // [状態] - porter が読む単調時計を、テストから進められるようにする。
+    porter_test_clock clock; // [状態] - porter が読む単調時計を、テストから進められるようにする。
     clock.install(mock_cplat);
     potr_global_config g = makeGlobal(120, 10000, 40);
     potr_member_def members[2] = {};
@@ -806,7 +806,7 @@ TEST_F(unicastRawGroupTest, ac17_pskAuthReplayWindowAndExpiredReplay)
 {
     // Arrange
     uint16_t port = allocPort();
-    MonotonicClock clock; // [状態] - porter が読む単調時計を、テストから進められるようにする。
+    porter_test_clock clock; // [状態] - porter が読む単調時計を、テストから進められるようにする。
     clock.install(mock_cplat);
     potr_global_config g = makeGlobal(120, 10000, 40);
     potr_member_def members[2] = {};
@@ -1696,7 +1696,7 @@ TEST_P(unicastRawGroupHeldDataTest, heldDataIsDeliveredBeforeStateIsRebuilt)
     // Arrange
     const HeldDataParam &param = GetParam();
     uint16_t port = allocPort();
-    MonotonicClock clock; // [状態] - porter が読む単調時計を、テストから進められるようにする。
+    porter_test_clock clock; // [状態] - porter が読む単調時計を、テストから進められるようにする。
     clock.install(mock_cplat);
     ReceiveProgress progress; // [状態] - 受信スレッドが処理し終えたパケットを数えるようにする。
     progress.install(mock_cplat);
@@ -2178,7 +2178,7 @@ TEST_P(unicastRawGroupReturnAfterReleaseTest, returnsOnlyWithLargerCounter)
     const ReturnAfterReleaseParam &param = GetParam();
     const int64_t timeout_ms = 10000;
     uint16_t port = allocPort();
-    MonotonicClock clock; // [状態] - porter が読む単調時計を、テストから進められるようにする。
+    porter_test_clock clock; // [状態] - porter が読む単調時計を、テストから進められるようにする。
     clock.install(mock_cplat);
     ReceiveProgress progress; // [状態] - 受信スレッドが処理し終えたパケットを数えるようにする。
     progress.install(mock_cplat);
@@ -2320,7 +2320,7 @@ TEST_F(unicastRawGroupTest, ac11_olderSessionIsAcceptedOnlyAfterTimeout)
     // Arrange
     const int64_t timeout_ms = 10000;
     uint16_t port = allocPort();
-    MonotonicClock clock; // [状態] - porter が読む単調時計を、テストから進められるようにする。
+    porter_test_clock clock; // [状態] - porter が読む単調時計を、テストから進められるようにする。
     clock.install(mock_cplat);
     ReceiveProgress progress; // [状態] - 受信スレッドが処理し終えたパケットを数えるようにする。
     progress.install(mock_cplat);

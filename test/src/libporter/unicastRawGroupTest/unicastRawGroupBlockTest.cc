@@ -23,6 +23,7 @@
 namespace
 {
 
+constexpr int64_t kExpiryMs = 60000;     /* テストが時計を進めるまで過ぎない、監視の期限 [ms]。 */
 constexpr int64_t kLongInterval = 60000; /* 定期の PING を待たずに済んだことを確かめるための監視の間隔 [ms]。 */
 
 /** 一覧の 1 件を、比較と表示に使う文字列にします。経路の番号の "*" は、すべての経路を表します。 */
@@ -219,8 +220,10 @@ TEST_F(unicastRawGroupBlockTest, overlapping_blocks_are_released_only_by_the_sam
     // [サブ手順参照 名前=unicastRawGroupTest.SetUp]
     SendRecorder sent;
     sent.install(mock_cplat); // [状態] - 局の送出を記録するようにする。
+    porter_test_clock clock;  // [状態] - porter が読む単調時計を、テストから進められるようにする。
+    clock.install(mock_cplat);
     const TwoPathMembers members(false);
-    const potr_global_config g = makeGlobal(100, 500, 50);
+    const potr_global_config g = makeGlobal(100, kExpiryMs, 50);
     const potr_service_def s = makeBaseGroupService(allocPort(), members.items, 2U);
 
     // [状態] - 2 つの経路を持つ局 1 と局 2 を、接続した状態にする。
@@ -256,10 +259,13 @@ TEST_F(unicastRawGroupBlockTest, overlapping_blocks_are_released_only_by_the_sam
     const int other_unit_ret = potr_service_unblock(ha, &node, 0U);
     const int repeated_ret = potr_service_unblock(ha, &node, POTR_BLOCK_ALL_PATHS);
 
+    // 局 2 は、FIN を受けてから監視の期限の間、局 1 の同じセッションを受け入れない。
+    // [手順] - 局 2 が FIN による切断を通知するまで待機し、時計を監視の期限より進める。
+    const bool released = logs[1].waitForEvent(POTR_EVENT_DISCONNECTED, 1U);
+    clock.advance(kExpiryMs + 1000);
+
     // [手順] - 経路 0 を解除し、両方の局が経路 0 で再び接続するまで待機してから、局 2 へ "again" を送信する。
     rets.push_back(potr_service_unblock(ha, POTR_BLOCK_ALL_PEERS, 0U));
-
-    // 局 2 は、FIN を受けてから監視の期限の間、局 1 の同じセッションを受け入れないため、両方の接続を待つ。
     const bool reconnected =
         logs[0].waitForEvent(POTR_EVENT_CONNECTED, 2U, 10000) && logs[1].waitForEvent(POTR_EVENT_CONNECTED, 2U, 10000);
     sent.clear();
@@ -288,9 +294,12 @@ TEST_F(unicastRawGroupBlockTest, overlapping_blocks_are_released_only_by_the_sam
     // [確認_異常系] - other_unit_ret が POTR_ERR_NOT_FOUND であること。
     EXPECT_EQ(POTR_ERR_NOT_FOUND, other_unit_ret);
     EXPECT_EQ(POTR_ERR_NOT_FOUND, repeated_ret); // [確認_異常系] - repeated_ret が POTR_ERR_NOT_FOUND であること。
-    EXPECT_TRUE(reconnected);                    // [確認_正常系] - reconnected が true であること。
-    EXPECT_EQ(POTR_OK, again_ret);               // [確認_正常系] - again_ret が POTR_OK であること。
-    EXPECT_TRUE(arrived);                        // [確認_正常系] - arrived が true であること。
+
+    // [確認_正常系] - released が true であること。(局 2 が、監視の期限を待たずに切断を通知したことの確認)
+    EXPECT_TRUE(released);
+    EXPECT_TRUE(reconnected);      // [確認_正常系] - reconnected が true であること。
+    EXPECT_EQ(POTR_OK, again_ret); // [確認_正常系] - again_ret が POTR_OK であること。
+    EXPECT_TRUE(arrived);          // [確認_正常系] - arrived が true であること。
 
     // [確認_正常系] - 閉塞が残る経路 1 の宛先への送出が 0 件であること。
     EXPECT_EQ(0U, blocked_path_count);
@@ -695,8 +704,10 @@ TEST_F(unicastRawGroupBlockTest, connected_station_is_identified_by_any_of_its_a
     // [サブ手順参照 名前=unicastRawGroupTest.SetUp]
     SendRecorder sent;
     sent.install(mock_cplat); // [状態] - 局の送出を記録するようにする。
+    porter_test_clock clock;  // [状態] - porter が読む単調時計を、テストから進められるようにする。
+    clock.install(mock_cplat);
     const TwoPathMembers members(true);
-    const potr_global_config g = makeGlobal(100, 500, 50);
+    const potr_global_config g = makeGlobal(100, kExpiryMs, 50);
     const potr_service_def s = makeBaseGroupService(allocPort(), members.items, 2U);
 
     // [状態] - 2 つの経路を持つ固定の局 1 と範囲の端局を、接続した状態にする。
@@ -715,6 +726,11 @@ TEST_F(unicastRawGroupBlockTest, connected_station_is_identified_by_any_of_its_a
     const std::vector<std::string> blocks = readBlocks(ha);
     const bool disconnected = logs[0].waitForEvent(POTR_EVENT_DISCONNECTED, 1U, 10000, b_id, true);
     const int send_ret = potr_service_send(ha, b_id, "x", 1U, POTR_SEND_BLOCKING, nullptr);
+
+    // 端局は、FIN を受けてから監視の期限の間、局 1 の同じセッションを受け入れない。
+    // [手順] - 端局が FIN による切断を通知するまで待機し、時計を監視の期限より進める。
+    const bool released = logs[1].waitForEvent(POTR_EVENT_DISCONNECTED, 1U);
+    clock.advance(kExpiryMs + 1000);
     sent.clear();
 
     // [手順] - 端局が定期の PING を送り続ける間、監視の間隔の 5 回分だけ待つ。
@@ -737,6 +753,9 @@ TEST_F(unicastRawGroupBlockTest, connected_station_is_identified_by_any_of_its_a
 
     // [確認_異常系] - 閉塞した端局の peer_id への送信が POTR_ERR_BLOCKED であること。
     EXPECT_EQ(POTR_ERR_BLOCKED, send_ret);
+
+    // [確認_正常系] - released が true であること。(端局が、監視の期限を待たずに切断を通知したことの確認)
+    EXPECT_TRUE(released);
     EXPECT_EQ(0U, blocked_count);               // [確認_正常系] - 閉塞中の送出が、どちらの経路でも 0 件であること。
     EXPECT_EQ(1U, connected_count);             // [確認_正常系] - 閉塞中に接続を通知していないこと。
     EXPECT_EQ(POTR_OK, unblock_ret);            // [確認_正常系] - unblock_ret が POTR_OK であること。
@@ -1080,6 +1099,8 @@ TEST_F(unicastRawGroupBlockTest, blocked_certificate_peer_restarts_the_key_agree
     // [サブ手順参照 名前=unicastRawGroupTest.SetUp]
     SendRecorder sent;
     sent.install(mock_cplat); // [状態] - 局の送出を記録するようにする。
+    porter_test_clock clock;  // [状態] - porter が読む単調時計を、テストから進められるようにする。
+    clock.install(mock_cplat);
     potr_member_def members[2] = {};
     members[0].member_id = 1U;
     members[0].addr[0] = "127.0.11.1";
@@ -1087,7 +1108,7 @@ TEST_F(unicastRawGroupBlockTest, blocked_certificate_peer_restarts_the_key_agree
     members[1].member_id = 2U;
     members[1].addr[0] = "127.0.12.1";
     members[1].cert_name = "porter.test";
-    const potr_global_config g = makeGlobal(100, 1000, 50);
+    const potr_global_config g = makeGlobal(100, kExpiryMs, 50);
     potr_service_def services[2] = {makeBaseGroupService(allocPort(), members, 2U), {}};
     CertificateFiles files[2] = {CertificateFiles("server"), CertificateFiles("client")};
     services[1] = services[0];
@@ -1118,8 +1139,10 @@ TEST_F(unicastRawGroupBlockTest, blocked_certificate_peer_restarts_the_key_agree
     const int block_ret = potr_service_block(ha, &second, POTR_BLOCK_ALL_PATHS); // [手順] - 相手を閉塞する。
     const int blocked_established = readPeerState(ha, 2U).established;
 
-    // [手順] - 相手の切断の通知を待ってから解除し、再び接続するまで待つ。
+    // [手順] - FIN による相手の切断の通知を待ち、時計を監視の期限より進めてから解除し、再び接続するまで待つ。
+    // 相手は、FIN を受けてから監視の期限の間、同じセッションを受け入れない。
     const bool disconnected = logs[1].waitForEvent(POTR_EVENT_DISCONNECTED, 1U, 10000);
+    clock.advance(kExpiryMs + 1000);
     sent.clear();
     const int unblock_ret = potr_service_unblock(ha, &second, POTR_BLOCK_ALL_PATHS);
     const bool reconnected = logs[0].waitForEvent(POTR_EVENT_CONNECTED, 2U, 20000);
@@ -1416,6 +1439,8 @@ TEST_P(unicastRawGroupConnectTest, connection_starts_without_waiting_for_the_int
     // Arrange
     // [サブ手順参照 名前=unicastRawGroupTest.SetUp 回数=PARAM]
     const ConnectParam &param = GetParam();
+    porter_test_clock clock; // [状態] - porter が読む単調時計を、テストから進められるようにする。
+    clock.install(mock_cplat);
     potr_member_def members[2] = {};
     members[0].member_id = 1U;
     members[0].addr[0] = "127.0.11.1";
@@ -1456,8 +1481,9 @@ TEST_P(unicastRawGroupConnectTest, connection_starts_without_waiting_for_the_int
     const uint32_t other = 3U - param.caller;
     const potr_block_peer peer = {other, 0U, (other == 2U && param.is_range != 0) ? "127.0.12.1" : nullptr};
 
-    // [状態] - 開いた時点の処理が終わるまで 300 ミリ秒待つ。
+    // [状態] - 開いた時点の処理が終わるまで 300 ミリ秒待ち、時計を止める。止めている間は、定期の PING も、鍵の確立の再送も始まらない。
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    clock.stop();
 
     // Pre-Assert
 
@@ -1467,14 +1493,17 @@ TEST_P(unicastRawGroupConnectTest, connection_starts_without_waiting_for_the_int
     // [手順] - 呼び出す局の閉塞を解除する。
     const int unblock_ret = potr_service_unblock(caller, POTR_BLOCK_ALL_PEERS, POTR_BLOCK_ALL_PATHS);
 
-    // [手順] - 解除で始まった鍵の確立が応答を受けられず、最初の再送 (1 秒後) も終わるまで 1.2 秒待つ。
-    std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+    // [手順] - 解除で始まった通信のパケットを、閉塞中の相手が捨て終えるまで 300 ミリ秒待つ。
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
 
     // [手順] - 鍵の確立を相手が始める構成では相手の閉塞を続け、ほかの構成では相手の閉塞も解除する。
     int partner_ret =
         (param.is_immediate != 0) ? potr_service_unblock(partner, POTR_BLOCK_ALL_PEERS, POTR_BLOCK_ALL_PATHS) : POTR_OK;
     const int connect_ret = potr_peer_connect(caller, &peer); // [手順] - 解除の後に potr_peer_connect() を呼び出す。
-    const bool connected = caller_log.waitForEvent(POTR_EVENT_CONNECTED, 1U, 1000);
+
+    // [手順] - 接続が通知されるまで待機する。鍵の確立を相手が始める構成では、1 秒の間、接続しないことを確かめる。
+    const bool connected = caller_log.waitForEvent(POTR_EVENT_CONNECTED, 1U, (param.is_immediate != 0) ? 10000 : 1000);
+    clock.resume(); // [手順] - 時計を動かす。
 
     if (param.is_immediate == 0)
     {
@@ -1491,7 +1520,7 @@ TEST_P(unicastRawGroupConnectTest, connection_starts_without_waiting_for_the_int
     EXPECT_EQ(POTR_OK, partner_ret);          // [確認_正常系 回数=PARAM] - partner_ret が POTR_OK であること。
     EXPECT_EQ(POTR_OK, connect_ret);          // [確認_正常系 回数=PARAM] - connect_ret が POTR_OK であること。
 
-    // [確認_正常系 回数=PARAM] - 次の再送と監視の間隔 (60 秒) より前に接続したかどうかが、param.is_immediate と一致すること。
+    // [確認_正常系 回数=PARAM] - 時計を止めた間 (再送も監視の間隔も来ない間) に接続したかどうかが、param.is_immediate と一致すること。
     EXPECT_EQ(param.is_immediate != 0, connected);
 
     // [確認_正常系 回数=PARAM] - 相手の閉塞も解除した後に、接続が通知されること。

@@ -24,6 +24,7 @@
 #include <cstring>
 #include <future>
 #include <thread>
+#include <vector>
 
 using namespace testing;
 
@@ -241,16 +242,38 @@ TEST(porterCancelFailureTest, indefinite_connect_wait_recovers_when_os_signal_fa
                 errno = EINPROGRESS;
                 return -1;
             }); // [状態] - connect() から、errno に EINPROGRESS を設定して -1 を返すように既定動作を設定する。
-    // [状態] - poll() から、初回の呼び出しで待機の開始を通知して OS の処理へ委譲するように既定動作を設定する。
+
+    // [状態] - poll() から、接続の完了 (POLLOUT) を待つソケットを対象から外し、待機の開始を通知して OS の処理へ委譲するように既定動作を設定する。
+    // connect() を置き換えたソケットは未接続のままで、そのまま渡すと POLLHUP で待たずに戻る。対象から外すと、完了の知らせが来ない接続を待つ状態になる。
+    // see: https://man7.org/linux/man-pages/man2/poll.2.html
     ON_CALL(mock_poll, poll(_, _, _, _, _, _))
         .WillByDefault(
             [&](const char *file, int line, const char *func, struct pollfd *fds, nfds_t nfds, int timeout)
             {
-                if (!wait_signaled.exchange(true))
+                std::vector<struct pollfd> watched(fds, fds + nfds);
+                bool is_connecting = false;
+
+                for (struct pollfd &each : watched)
+                {
+                    if ((each.events & POLLOUT) != 0)
+                    {
+                        each.fd = -1; /* poll() は負の記述子を無視し、revents を 0 にする。 */
+                        is_connecting = true;
+                    }
+                }
+
+                if (is_connecting && !wait_signaled.exchange(true))
                 {
                     wait_entered.set_value();
                 }
-                return delegate_real_poll(file, line, func, fds, nfds, timeout);
+
+                const int ret = delegate_real_poll(file, line, func, watched.data(), nfds, timeout);
+
+                for (nfds_t n = 0U; n < nfds; n++)
+                {
+                    fds[n].revents = watched[n].revents;
+                }
+                return ret;
             });
     // [状態] - write() から、8 バイトの書き込みでは errno に EIO を設定して -1 を返し、それ以外は OS の処理へ委譲するように既定動作を設定する。
     ON_CALL(mock_unistd, write(_, _, _, _, _, _))

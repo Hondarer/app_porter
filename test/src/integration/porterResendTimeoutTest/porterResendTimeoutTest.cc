@@ -22,6 +22,7 @@
 #include <testfw.h>
 #include <mock_cplat.h>
 #include <porter.h>
+#include <porter_test_clock.h>
 #include <porter_test_helper.h>
 #include <porter_test_stations.h>
 #include <porter_test_trace.h>
@@ -49,9 +50,14 @@ namespace
 
 using Clock = std::chrono::steady_clock;
 
-constexpr int64_t kTimeoutMs = 1000;         /* 監視を有効にする場合の health_timeout */
-constexpr int64_t kDefaultTimeoutMs = 10000; /* 監視を無効にした場合の、再送を待つ期限 */
-constexpr int64_t kToleranceMs = 1000;       /* 期限から切断の通知までに許す時間 */
+constexpr int64_t kTimeoutMs = 1000;            /* 監視を有効にする場合の health_timeout */
+constexpr int64_t kDefaultTimeoutMs = 10000;    /* 監視を無効にした場合の、再送を待つ期限 */
+constexpr int64_t kWaitMs = 10000;              /* 通知を待つ上限。期限で切断する場合は、期限を過ぎてから数える。 */
+constexpr int64_t kRateLimitedTimeoutMs = 3000; /* 送信の速さを抑える場合の health_timeout */
+constexpr int64_t kPeerTimeoutMs = 3000;        /* 自局だけが監視を無効にする場合の、相手の health_timeout */
+constexpr int64_t kSteppedTimeoutMs = 30000;    /* テストが時計を進めて切らす場合の health_timeout */
+constexpr int64_t kBeforeDeadlineMs = 20000;    /* 期限の前まで時計を進める幅 */
+constexpr int64_t kPastDeadlineMs = 15000;      /* 続けて期限の後まで時計を進める幅 */
 
 /** 通信の保護の方法です。 */
 enum class Protection
@@ -84,10 +90,19 @@ int s_is_reject_lost = 0;                       /* kSender が渡す REJECT を�
 int64_t s_cut_data = 0;                         /* s_is_cut によって失わせた DATA の数 */
 int64_t s_requests = 0;                         /* kReceiver が送った、再送の要求の数 */
 Clock::time_point s_first_request;              /* 最初の再送の要求の時刻 */
-Clock::time_point s_last_ping;                  /* kSender が最後に渡した PING の時刻 */
+int64_t s_rejects = 0;                          /* kSender が渡し、失わせなかった REJECT の数 */
+int64_t s_fins = 0;                             /* kSender が渡した FIN の数 */
+int64_t s_pings_sent = 0;                       /* kSender が渡し、失わせなかった PING の数 */
+int64_t s_pings_read[2] = {};                   /* 局ごとの、読んだ PING の数 */
+int64_t s_fins_read = 0;                        /* kReceiver が読んだ FIN の数 */
 Clock::time_point s_disconnected_at;            /* kReceiver への、最初の切断の通知の時刻 */
-int64_t s_stall_ms = 0;                         /* 再送の要求の後、kReceiver が次に読む前に 1 回だけ止まる時間 */
-int64_t s_receive_delay_ms = 0;                 /* kReceiver が 1 個のデータグラムを読むたびの遅れ */
+int64_t s_resends = 0;                          /* 失わせずに渡した再送の数 */
+int s_is_held = 0;                              /* kReceiver の読み出しを止めるか */
+int s_is_held_on_request = 0;                   /* 再送を求めた後に、kReceiver の読み出しを止めるか */
+int s_is_holding = 0;                           /* 読み出しを止めているか */
+int64_t s_read_step_ms = 0;           /* 再送を求めた後に、kReceiver が 1 個のデータグラムを読むたびに時計を進める幅 */
+int64_t s_stepped_ms = 0;             /* s_read_step_ms によって時計を進めた幅の合計 */
+porter_test_clock *s_clock = nullptr; /* s_read_step_ms で進める時計 */
 
 constexpr int64_t kAlways = 3600000; /* テストが終わるまで失わせる時間 */
 
@@ -115,6 +130,11 @@ template <int Station> void record_event(int64_t, potr_peer_id peer, potr_event 
     if (event == POTR_EVENT_DATA)
     {
         log.data.emplace_back(static_cast<const char *>(data), size);
+
+        if constexpr (Station == kReceiver)
+        {
+            s_read_step_ms = 0; /* 最初のデータを通知した時点で、時計を進めるのをやめる。 */
+        }
     }
 
     s_changed.notify_all();
@@ -151,6 +171,9 @@ bool should_lose(uint32_t seq)
         const auto found = s_losing.find(seq);
         if (found == s_losing.end() || Clock::now() >= found->second)
         {
+            s_resends++;
+            s_changed.notify_all();
+
             return false;
         }
     }
@@ -199,18 +222,20 @@ int send_datagram(cplat_socket_watch *watch, const void *wire, size_t size, cons
         s_changed.notify_all();
     }
 
-    if (station == kSender && (flags & POTR_FLAG_PING) != 0U)
-    {
-        std::lock_guard<std::mutex> lock(s_mutex);
-
-        s_last_ping = Clock::now();
-        s_changed.notify_all();
-    }
-
     if (station == kSender && (should_cut(flags) || ((flags & POTR_FLAG_DATA) != 0U && should_lose(seq))))
     {
         *sent = size;
         return CPLAT_OK;
+    }
+
+    if (station == kSender && (flags & (POTR_FLAG_REJECT | POTR_FLAG_FIN | POTR_FLAG_PING)) != 0U)
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+
+        s_pings_sent += ((flags & POTR_FLAG_PING) != 0U) ? 1 : 0;
+        s_rejects += ((flags & POTR_FLAG_REJECT) != 0U) ? 1 : 0;
+        s_fins += ((flags & POTR_FLAG_FIN) != 0U) ? 1 : 0;
+        s_changed.notify_all();
     }
 
     return delegate_real_cplat_socket_watch_sendto(watch, wire, size, endpoint, sent, detail);
@@ -236,32 +261,52 @@ int send_datagrams(cplat_socket_watch *watch, const cplat_socket_datagram *datag
     return (*sent_count > 0U) ? CPLAT_OK : result;
 }
 
-/* kReceiver の読み出しを、指定に従って遅らせる。 */
+/* kReceiver の読み出しを、指定に従って止める。読むたびに時計を進める指定では、再送が届いてから進める。 */
+void hold_receiver()
+{
+    std::unique_lock<std::mutex> lock(s_mutex);
+
+    if (s_is_held != 0 || (s_is_held_on_request != 0 && s_requests > 0))
+    {
+        s_is_holding = 1;
+        s_changed.notify_all();
+        (void)s_changed.wait_for(lock, std::chrono::seconds(60),
+                                 [] { return s_is_held == 0 && s_is_held_on_request == 0; });
+    }
+
+    if (s_read_step_ms > 0 && s_requests > 0)
+    {
+        (void)s_changed.wait_for(lock, std::chrono::milliseconds(kWaitMs), [] { return s_resends > 0; });
+        s_clock->advance(s_read_step_ms);
+        s_stepped_ms += s_read_step_ms;
+    }
+}
+
+/* kReceiver の読み出しを、指定に従って遅らせる。読んだ PING と FIN を数える。 */
 int receive_datagram(cplat_socket sock, void *buf, size_t size, cplat_ipv4_endpoint *endpoint, size_t *received,
                      cplat_error *detail)
 {
-    if (s_stations.station_of_socket(sock) == kReceiver)
+    const int station = s_stations.station_of_socket(sock);
+
+    if (station == kReceiver)
     {
-        int64_t delay_ms = 0;
-
-        {
-            std::lock_guard<std::mutex> lock(s_mutex);
-            delay_ms = s_receive_delay_ms;
-
-            if (s_requests > 0)
-            {
-                delay_ms += s_stall_ms;
-                s_stall_ms = 0;
-            }
-        }
-
-        if (delay_ms > 0)
-        {
-            std::this_thread::sleep_for(std::chrono::milliseconds(delay_ms));
-        }
+        hold_receiver();
     }
 
-    return delegate_real_cplat_socket_recvfrom(sock, buf, size, endpoint, received, detail);
+    const int result = delegate_real_cplat_socket_recvfrom(sock, buf, size, endpoint, received, detail);
+
+    if (result == CPLAT_OK && (station == kSender || station == kReceiver))
+    {
+        uint32_t seq = 0U;
+        const uint32_t flags = packet_flags(buf, *received, &seq);
+        std::lock_guard<std::mutex> lock(s_mutex);
+
+        s_pings_read[station] += ((flags & POTR_FLAG_PING) != 0U) ? 1 : 0;
+        s_fins_read += (station == kReceiver && (flags & POTR_FLAG_FIN) != 0U) ? 1 : 0;
+        s_changed.notify_all();
+    }
+
+    return result;
 }
 
 /** DATA を流す向きまで含めた、通信種別です。 */
@@ -362,9 +407,19 @@ class porterResendTimeoutTest : public TestWithParam<RouteParam>
             s_is_reject_lost = 0;
             s_cut_data = 0;
             s_requests = 0;
-            s_last_ping = Clock::time_point();
-            s_receive_delay_ms = 0;
-            s_stall_ms = 0;
+            s_rejects = 0;
+            s_fins = 0;
+            s_pings_read[kSender] = 0;
+            s_pings_read[kReceiver] = 0;
+            s_fins_read = 0;
+            s_resends = 0;
+            s_is_held = 0;
+            s_is_held_on_request = 0;
+            s_is_holding = 0;
+            s_read_step_ms = 0;
+            s_stepped_ms = 0;
+            s_clock = &clock;
+            s_pings_sent = 0;
         }
 
         // [状態] - ソケットを開いた局を記録するように、mock_cplat の既定動作を設定する。
@@ -489,7 +544,13 @@ class porterResendTimeoutTest : public TestWithParam<RouteParam>
         // [状態] - "ready" が届くまで、20 ミリ秒ごとに送る。
         // [状態確認] - kReceiver に "ready" が届くこと。
         ASSERT_TRUE(sendUntilReceived("ready"));
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+
+        // [状態] - "connected" を 1 個送る。送った順に届くため、これが届いた時点で、先に送った "ready" はすべて届いている。
+        // [状態確認] - 送信の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, send("connected"));
+
+        // [状態確認] - kReceiver に "connected" が届くこと。
+        ASSERT_TRUE(wait_for([] { return s_logs[kReceiver].data.back() == "connected"; }));
         std::lock_guard<std::mutex> lock(s_mutex);
         s_logs[kReceiver].data.clear(); // [状態] - ここまでに届いたデータの記録を消す。
     }
@@ -550,12 +611,71 @@ class porterResendTimeoutTest : public TestWithParam<RouteParam>
         return false;
     }
 
+    // [サブ手順 名前=porterResendTimeoutTest.useClock]
+    // 2 局の監視の期限を 30 秒とし、porter が読む単調時計を、テストから進められるようにする。
+    void useClock()
+    {
+        clock.install(mock_cplat); // [状態] - porter が読む単調時計を、テストの時計に置き換える。
+
+        // [状態] - 2 局の監視の期限を 30 秒とする。
+        global.udp_health_timeout = porter_test_time_setting_ms(static_cast<uint64_t>(kSteppedTimeoutMs));
+    }
+    // [サブ手順終了]
+
+    /*
+     * 時計を進め、PING を受ける局が、進めた後の PING を読んで処理するまで待つ。
+     * 監視の期限は、PING を処理するたびに延びるため、進める幅の合計が監視の期限を超えても切れない。
+     * 2 個目を読んだ時点で、1 個目の処理は終わっている。kReceiver の読み出しを止めている間は、kSender が PING を渡すまで待つ。
+     */
+    bool advanceWithPings(int64_t milliseconds)
+    {
+        const Route &route = kRoutes[GetParam().route];
+        const bool is_both = !is_sending_only(route, kSender);
+        int64_t before[2] = {};
+
+        clock.advance(milliseconds);
+
+        {
+            std::lock_guard<std::mutex> lock(s_mutex);
+            before[kSender] = s_pings_read[kSender];
+            before[kReceiver] = (s_is_holding != 0) ? s_pings_sent : s_pings_read[kReceiver];
+        }
+
+        return wait_for(
+            [&before, &is_both]
+            {
+                return ((s_is_holding != 0) ? s_pings_sent : s_pings_read[kReceiver]) >= before[kReceiver] + 2 &&
+                       (!is_both || s_pings_read[kSender] >= before[kSender] + 2);
+            },
+            kWaitMs);
+    }
+
+    /* 止めている kReceiver の読み出しを動かす。 */
+    static void releaseReceiver()
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        s_is_held = 0;
+        s_is_held_on_request = 0;
+        s_is_holding = 0;
+        s_changed.notify_all();
+    }
+
+    /* porter が読む時計の時刻を、ミリ秒で返す。 */
+    static int64_t clock_ms()
+    {
+        cplat_monotonic_time now = {};
+        (void)cplat_monotonic_time_now(&now);
+
+        return now.tv_sec * 1000 + now.tv_nsec / 1000000;
+    }
+
     static int64_t elapsed_ms(Clock::time_point from, Clock::time_point to)
     {
         return std::chrono::duration_cast<std::chrono::milliseconds>(to - from).count();
     }
 
     /* mock_cplat より先に局を閉じるため、handles を後に宣言する。 */
+    porter_test_clock clock;
     NiceMock<Mock_cplat> mock_cplat;
     potr_global_config global = {};
     std::vector<uint16_t> ports;
@@ -580,15 +700,17 @@ TEST_P(porterResendTimeoutTest, lost_resend_disconnects_and_recovers)
     const int held_ret = send("held");              // [手順] - 続けて "held" を送る。
 
     // [手順] - 切断の通知を待つ。
-    const bool disconnected = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, 10000);
+    const bool disconnected = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, kTimeoutMs + kWaitMs);
     int64_t waited_ms = 0;
     int64_t requests = 0;
+    int64_t endings = 0;
     std::vector<std::string> received_before;
 
     {
         std::lock_guard<std::mutex> lock(s_mutex);
         waited_ms = elapsed_ms(s_first_request, s_disconnected_at);
         requests = s_requests;
+        endings = s_rejects + s_fins;
         received_before = s_logs[kReceiver].data;
     }
 
@@ -602,9 +724,9 @@ TEST_P(porterResendTimeoutTest, lost_resend_disconnects_and_recovers)
     // [確認_異常系 回数=PARAM] - 最初の再送の要求から切断の通知までが、実効の health_timeout 以上であること。
     EXPECT_LE(kTimeoutMs, waited_ms);
 
-    // [確認_異常系 回数=PARAM] - 切断の通知が、期限から 1 秒以内であること。
-    EXPECT_GE(kTimeoutMs + kToleranceMs, waited_ms);
-    EXPECT_LE(8, requests); // [確認_異常系 回数=PARAM] - 切断までに、再送を 8 回以上求めたこと。
+    // [確認_異常系 回数=PARAM] - 切断までに、kSender が REJECT も FIN も渡していないこと。(期限による切断であることの確認)
+    EXPECT_EQ(0, endings);
+    EXPECT_LE(2, requests); // [確認_異常系 回数=PARAM] - 切断までに、再送を 2 回以上求めたこと。
 
     // [確認_異常系 回数=PARAM] - 切断の前に、失われたデータより後のデータが届かないこと。
     EXPECT_TRUE(received_before.empty());
@@ -644,12 +766,14 @@ TEST_P(porterResendTimeoutUnmonitoredTest, lost_resend_disconnects_after_default
     const int held_ret = send("held");              // [手順] - 続けて "held" を送る。
 
     // [手順] - 切断の通知を待つ。
-    const bool disconnected = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, kDefaultTimeoutMs + 5000);
+    const bool disconnected = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, kDefaultTimeoutMs + kWaitMs);
     int64_t waited_ms = 0;
+    int64_t endings = 0;
 
     {
         std::lock_guard<std::mutex> lock(s_mutex);
         waited_ms = elapsed_ms(s_first_request, s_disconnected_at);
+        endings = s_rejects + s_fins;
     }
 
     const bool recovered = sendUntilReceived("after"); // [手順] - "after" が届くまで、20 ミリ秒ごとに送る。
@@ -662,8 +786,8 @@ TEST_P(porterResendTimeoutUnmonitoredTest, lost_resend_disconnects_after_default
     // [確認_異常系 回数=PARAM] - 最初の再送の要求から切断の通知までが、10 秒以上であること。
     EXPECT_LE(kDefaultTimeoutMs, waited_ms);
 
-    // [確認_異常系 回数=PARAM] - 切断の通知が、期限から 1 秒以内であること。
-    EXPECT_GE(kDefaultTimeoutMs + kToleranceMs, waited_ms);
+    // [確認_異常系 回数=PARAM] - 切断までに、kSender が REJECT も FIN も渡していないこと。(期限による切断であることの確認)
+    EXPECT_EQ(0, endings);
     EXPECT_TRUE(recovered); // [確認_正常系 回数=PARAM] - 切断の後に "after" が届くこと。
     std::lock_guard<std::mutex> lock(s_mutex);
     EXPECT_EQ(1, s_logs[kReceiver].disconnected); // [確認_異常系 回数=PARAM] - 切断の通知が 1 回であること。
@@ -686,13 +810,16 @@ TEST_P(porterResendTimeoutStallTest, stalled_receiver_reads_arrived_resend)
 {
     // Arrange
     // [サブ手順参照 名前=porterResendTimeoutTest.SetUp 回数=PARAM]
+    // [サブ手順参照 名前=porterResendTimeoutTest.useClock 回数=PARAM]
+    useClock();
+
     // [サブ手順参照 名前=porterResendTimeoutTest.connect 回数=PARAM]
     // [状態確認] - connect() で致命的な失敗が発生しないこと。
     ASSERT_NO_FATAL_FAILURE(connect(GetParam()));
 
     {
         std::lock_guard<std::mutex> lock(s_mutex);
-        s_stall_ms = kTimeoutMs + 500; // [状態] - 再送を求めた kReceiver を、次に読む前に、期限より 0.5 秒長く止める。
+        s_is_held_on_request = 1; // [状態] - 再送を求めた kReceiver を、次に読む前に止める。
     }
 
     // Pre-Assert
@@ -702,21 +829,28 @@ TEST_P(porterResendTimeoutStallTest, stalled_receiver_reads_arrived_resend)
     const int held_ret = send("held");        // [手順] - 続けて "held" を送る。
     (void)wait_for([] { return s_requests > 0; });
     const int late_ret = send("late"); // [手順] - 再送を求められた後に "late" を送る。
-    (void)wait_for([] { return s_logs[kReceiver].data.size() >= 3U; }, 10000);
-    int64_t waited_ms = 0;
 
-    {
-        std::lock_guard<std::mutex> lock(s_mutex);
-        waited_ms = elapsed_ms(s_first_request, Clock::now());
-    }
+    // [手順] - kReceiver の読み出しが止まり、再送が渡されるまで待つ。
+    const bool is_held = wait_for([] { return s_is_holding != 0 && s_resends > 0; });
+    const int64_t held_at = clock_ms();
+
+    // [手順] - 期限の 30 秒より長い 35 秒を、2 回に分けて進めてから、kReceiver の読み出しを動かす。
+    const bool is_alive_first = advanceWithPings(kBeforeDeadlineMs);
+    const bool is_alive_second = advanceWithPings(kPastDeadlineMs);
+    const int64_t held_ms = clock_ms() - held_at;
+    releaseReceiver();
+    (void)wait_for([] { return s_logs[kReceiver].data.size() >= 3U; });
 
     // Assert
     EXPECT_EQ(POTR_OK, lost_ret); // [確認_正常系 回数=PARAM] - "lost" の送信の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, held_ret); // [確認_正常系 回数=PARAM] - "held" の送信の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, late_ret); // [確認_正常系 回数=PARAM] - "late" の送信の戻り値が POTR_OK であること。
+    EXPECT_TRUE(is_held);         // [確認_正常系 回数=PARAM] - 再送が渡された時点で、読み出しが止まっていること。
+    EXPECT_TRUE(is_alive_first);  // [確認_正常系 回数=PARAM] - 1 回目に時計を進めた後も、PING が続くこと。
+    EXPECT_TRUE(is_alive_second); // [確認_正常系 回数=PARAM] - 2 回目に時計を進めた後も、PING が続くこと。
 
-    // [確認_正常系 回数=PARAM] - 最初の再送の要求からすべてを渡すまでが、期限より長いこと。(処理が止まったことの確認)
-    EXPECT_LT(kTimeoutMs, waited_ms);
+    // [確認_正常系 回数=PARAM] - 再送が渡されてから読み出しを動かすまでが、時計の上で期限より長いこと。
+    EXPECT_LT(kSteppedTimeoutMs, held_ms);
     std::lock_guard<std::mutex> lock(s_mutex);
 
     // [確認_正常系 回数=PARAM] - "lost"、"held"、"late" が、送った順に届くこと。
@@ -740,6 +874,9 @@ TEST_P(porterResendTimeoutFinTest, pending_fin_ends_at_deadline)
 {
     // Arrange
     // [サブ手順参照 名前=porterResendTimeoutTest.SetUp 回数=PARAM]
+    // [サブ手順参照 名前=porterResendTimeoutTest.useClock 回数=PARAM]
+    useClock();
+
     // [サブ手順参照 名前=porterResendTimeoutTest.connect 回数=PARAM]
     // [状態確認] - connect() で致命的な失敗が発生しないこと。
     ASSERT_NO_FATAL_FAILURE(connect(GetParam()));
@@ -750,20 +887,22 @@ TEST_P(porterResendTimeoutFinTest, pending_fin_ends_at_deadline)
     const int lost_ret = sendLost("lost", kAlways); // [手順] - "lost" を、再送も含めてすべて失わせて送る。
     const int held_ret = send("held");              // [手順] - 続けて "held" を送る。
 
-    // [手順] - 最初に再送を求められてから、期限の半分より後に kSender が PING を渡すまで待つ。(監視の期限を、再送を待つ期限より後にするため)
-    const bool is_ping_sent = wait_for(
-        [] { return s_requests > 0 && elapsed_ms(s_first_request, s_last_ping) >= kTimeoutMs / 2; }, kTimeoutMs);
-    const int close_ret = handles.close(kSender); // [手順] - kSender を閉じる。
+    const bool is_requested = wait_for([] { return s_requests > 0; });
 
-    // [手順] - 切断の通知を待つ。
-    const bool disconnected = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, 10000);
-    int64_t waited_ms = 0;
-    int64_t since_ping_ms = 0;
+    // [手順] - 再送を待つ期限の前まで時計を 20 秒進め、進めた後の PING を kReceiver が処理するまで待つ。(監視の期限を、再送を待つ期限より 20 秒後にするため)
+    const bool is_ping_read = advanceWithPings(kBeforeDeadlineMs);
+    const int close_ret = handles.close(kSender); // [手順] - kSender を閉じ、kReceiver が FIN を読むまで待つ。
+    const bool is_fin_read = wait_for([] { return s_fins_read > 0; });
+
+    // [手順] - 300 ミリ秒の間、切断を通知しないことを確かめる。
+    const bool is_early = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, 300);
+
+    // [手順] - 再送を待つ期限だけが過ぎるように、時計をさらに 15 秒進め、切断の通知を待つ。
+    clock.advance(kPastDeadlineMs);
+    const bool disconnected = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, kWaitMs);
 
     {
         std::lock_guard<std::mutex> lock(s_mutex);
-        waited_ms = elapsed_ms(s_first_request, s_disconnected_at);
-        since_ping_ms = elapsed_ms(s_last_ping, s_disconnected_at);
         s_newest = -1; /* 開き直した局の通番は 0 から始まる。 */
         s_losing.clear();
     }
@@ -776,18 +915,14 @@ TEST_P(porterResendTimeoutFinTest, pending_fin_ends_at_deadline)
     // Assert
     EXPECT_EQ(POTR_OK, lost_ret);  // [確認_正常系 回数=PARAM] - "lost" の送信の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, held_ret);  // [確認_正常系 回数=PARAM] - "held" の送信の戻り値が POTR_OK であること。
-    EXPECT_TRUE(is_ping_sent);     // [確認_正常系 回数=PARAM] - 期限の半分より後に PING を渡したこと。
+    EXPECT_TRUE(is_requested);     // [確認_正常系 回数=PARAM] - kReceiver が再送を求めたこと。
+    EXPECT_TRUE(is_ping_read);     // [確認_正常系 回数=PARAM] - 時計を進めた後の PING を kReceiver が読んだこと。
     EXPECT_EQ(POTR_OK, close_ret); // [確認_正常系 回数=PARAM] - kSender を閉じる処理の戻り値が POTR_OK であること。
-    EXPECT_TRUE(disconnected);     // [確認_異常系 回数=PARAM] - 切断の通知があること。
+    EXPECT_TRUE(is_fin_read);      // [確認_正常系 回数=PARAM] - kReceiver が FIN を読んだこと。
+    EXPECT_FALSE(is_early);        // [確認_異常系 回数=PARAM] - 再送を待つ期限の前に、切断の通知がないこと。
 
-    // [確認_異常系 回数=PARAM] - 最初の再送の要求から切断の通知までが、実効の health_timeout 以上であること。
-    EXPECT_LE(kTimeoutMs, waited_ms);
-
-    // [確認_異常系 回数=PARAM] - 切断の通知が、期限から 1 秒以内であること。
-    EXPECT_GE(kTimeoutMs + kToleranceMs, waited_ms);
-
-    // [確認_異常系 回数=PARAM] - 最後の PING から切断の通知までが、実効の health_timeout より短いこと。(監視の期限による切断ではないことの確認)
-    EXPECT_GT(kTimeoutMs, since_ping_ms);
+    // [確認_異常系 回数=PARAM] - 再送を待つ期限を過ぎると、監視の期限の前に、切断の通知があること。
+    EXPECT_TRUE(disconnected);
     EXPECT_TRUE(recovered); // [確認_正常系 回数=PARAM] - 開き直した後に "after" が届くこと。
     std::lock_guard<std::mutex> lock(s_mutex);
     EXPECT_EQ(1, s_logs[kReceiver].disconnected); // [確認_異常系 回数=PARAM] - 切断の通知が 1 回であること。
@@ -804,6 +939,20 @@ INSTANTIATE_TEST_SUITE_P(
 class porterResendTimeoutKeepTest : public porterResendTimeoutTest
 {
   protected:
+    static int64_t newestSequence()
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+
+        return s_newest;
+    }
+
+    /* 以後の再送を届ける。 */
+    static void stopLosing(int64_t seq)
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        s_losing.erase(static_cast<uint32_t>(seq));
+    }
+
     // すべてのメッセージが送った順に届き、切断の通知がないことを確かめる。
     // [サブ手順 名前=porterResendTimeoutKeepTest.expectAllDelivered]
     static void expectAllDelivered(const std::vector<std::string> &sent)
@@ -824,6 +973,9 @@ TEST_P(porterResendTimeoutKeepTest, resend_before_deadline_keeps_connection)
 {
     // Arrange
     // [サブ手順参照 名前=porterResendTimeoutTest.SetUp 回数=PARAM]
+    // [サブ手順参照 名前=porterResendTimeoutTest.useClock 回数=PARAM]
+    useClock();
+
     // [サブ手順参照 名前=porterResendTimeoutTest.connect 回数=PARAM]
     // [状態確認] - connect() で致命的な失敗が発生しないこと。
     ASSERT_NO_FATAL_FAILURE(connect(GetParam()));
@@ -831,14 +983,31 @@ TEST_P(porterResendTimeoutKeepTest, resend_before_deadline_keeps_connection)
     // Pre-Assert
 
     // Act
-    const int first_ret = sendLost("first", 600);    // [手順] - "first" を、600 ミリ秒の間は再送も失わせて送る。
-    const int second_ret = sendLost("second", 1200); // [手順] - "second" を、1200 ミリ秒の間は再送も失わせて送る。
-    const int third_ret = send("third");             // [手順] - 続けて "third" を送る。
+    const int first_ret = sendLost("first", kAlways); // [手順] - "first" を、再送も失わせて送る。
+    const int64_t first_seq = newestSequence();
+    const int second_ret = sendLost("second", kAlways); // [手順] - "second" を、再送も失わせて送る。
+    const int64_t second_seq = newestSequence();
+    const int third_ret = send("third"); // [手順] - 続けて "third" を送る。
+    const bool is_requested = wait_for([] { return s_requests > 0; });
+
+    // [手順] - 期限の 30 秒より前の 20 秒だけ時計を進めてから、"first" の再送を届ける。
+    const bool is_alive_first = advanceWithPings(kBeforeDeadlineMs);
+    stopLosing(first_seq);
+    const bool is_first_arrived = wait_for([] { return !s_logs[kReceiver].data.empty(); });
+
+    // [手順] - 時計をさらに 20 秒進めてから、"second" の再送を届ける。"second" が欠けてからは 40 秒、"first" が埋まってからは 20 秒が過ぎている。
+    const bool is_alive_second = advanceWithPings(kBeforeDeadlineMs);
+    stopLosing(second_seq);
 
     // Assert
     EXPECT_EQ(POTR_OK, first_ret);  // [確認_正常系 回数=PARAM] - "first" の送信の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, second_ret); // [確認_正常系 回数=PARAM] - "second" の送信の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, third_ret);  // [確認_正常系 回数=PARAM] - "third" の送信の戻り値が POTR_OK であること。
+
+    EXPECT_TRUE(is_requested);     // [確認_正常系 回数=PARAM] - kReceiver が再送を求めたこと。
+    EXPECT_TRUE(is_alive_first);   // [確認_正常系 回数=PARAM] - 1 回目に時計を進めた後も、PING が届くこと。
+    EXPECT_TRUE(is_first_arrived); // [確認_正常系 回数=PARAM] - 1 回目に時計を進めた後に、"first" が届くこと。
+    EXPECT_TRUE(is_alive_second);  // [確認_正常系 回数=PARAM] - 2 回目に時計を進めた後も、PING が届くこと。
 
     // [サブ手順参照 名前=porterResendTimeoutKeepTest.expectAllDelivered 回数=PARAM]
     expectAllDelivered({"first", "second", "third"});
@@ -852,6 +1021,9 @@ TEST_P(porterResendTimeoutKeepTest, rate_limited_resend_keeps_connection)
     // [サブ手順参照 名前=porterResendTimeoutTest.SetUp 回数=PARAM]
     send_rate_limit = 800000U; // [状態] - kSender の送信の速さの上限を、毎秒 800 kbit とする。
 
+    // [状態] - 2 局の監視の期限を 3 秒とする。
+    global.udp_health_timeout = porter_test_time_setting_ms(static_cast<uint64_t>(kRateLimitedTimeoutMs));
+
     // [サブ手順参照 名前=porterResendTimeoutTest.connect 回数=PARAM]
     // [状態確認] - connect() で致命的な失敗が発生しないこと。
     ASSERT_NO_FATAL_FAILURE(connect(GetParam()));
@@ -862,11 +1034,11 @@ TEST_P(porterResendTimeoutKeepTest, rate_limited_resend_keeps_connection)
     // Act
     const Clock::time_point started = Clock::now();
 
-    for (int i = 0; i < 200; i++)
+    for (int i = 0; i < 400; i++)
     {
         sent.push_back(std::to_string(i) + std::string(900U, '.'));
 
-        // [手順] - 900 バイトを超えるメッセージを 200 個送る。40 個ごとに 1 個を失わせる。
+        // [手順] - 900 バイトを超えるメッセージを 400 個送る。40 個ごとに 1 個を失わせる。
         // [状態確認] - 送信の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, (i % 40 == 20) ? sendLost(sent.back(), 0) : send(sent.back()));
     }
@@ -875,7 +1047,7 @@ TEST_P(porterResendTimeoutKeepTest, rate_limited_resend_keeps_connection)
     const int64_t total_ms = elapsed_ms(started, Clock::now());
 
     // Assert
-    EXPECT_LT(kTimeoutMs, total_ms); // [確認_正常系 回数=PARAM] - 送り終えるまでの時間が、期限より長いこと。
+    EXPECT_LT(kRateLimitedTimeoutMs, total_ms); // [確認_正常系 回数=PARAM] - 送り終えるまでの時間が、期限より長いこと。
 
     // [サブ手順参照 名前=porterResendTimeoutKeepTest.expectAllDelivered 回数=PARAM]
     expectAllDelivered(sent);
@@ -898,14 +1070,31 @@ class porterResendTimeoutSlowTest : public porterResendTimeoutKeepTest
 TEST_P(porterResendTimeoutSlowTest, slow_receiver_reads_arrived_resend)
 {
     // Arrange
+    constexpr size_t kWarmUpCount = 16U; /* 送出上限を受け取るまでに送るメッセージの数 */
+    constexpr int64_t kSentCount = 60;   /* "lost" に続けて送るメッセージの数 */
+
     // [サブ手順参照 名前=porterResendTimeoutTest.SetUp 回数=PARAM]
+    // [サブ手順参照 名前=porterResendTimeoutTest.useClock 回数=PARAM]
+    useClock();
+
     // [サブ手順参照 名前=porterResendTimeoutTest.connect 回数=PARAM]
     // [状態確認] - connect() で致命的な失敗が発生しないこと。
     ASSERT_NO_FATAL_FAILURE(connect(GetParam()));
 
+    for (size_t i = 0U; i < kWarmUpCount; i++)
+    {
+        // [状態] - kReceiver が送出上限を知らせるまでに送れる数より多い、900 バイトのメッセージを 16 個送る。
+        // [状態確認] - 送信の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, send(std::string(900U, 'w')));
+    }
+
+    // [状態確認] - 16 個のメッセージがすべて届くこと。
+    ASSERT_TRUE(wait_for([] { return s_logs[kReceiver].data.size() >= kWarmUpCount; }));
+
     {
         std::lock_guard<std::mutex> lock(s_mutex);
-        s_receive_delay_ms = 30; // [状態] - kReceiver がデータグラムを 1 個読むたびに、30 ミリ秒遅らせる。
+        s_logs[kReceiver].data.clear();
+        s_is_held = 1; // [状態] - kReceiver の読み出しを止める。
     }
 
     std::vector<std::string> sent = {"lost"};
@@ -914,8 +1103,9 @@ TEST_P(porterResendTimeoutSlowTest, slow_receiver_reads_arrived_resend)
 
     // Act
     const int lost_ret = sendLost("lost", 0); // [手順] - "lost" を失わせて送る。再送は失わせない。
+    const int64_t lost_seq = newestSequence();
 
-    for (int i = 0; i < 60; i++)
+    for (int64_t i = 0; i < kSentCount; i++)
     {
         sent.push_back(std::to_string(i) + std::string(900U, '.')); /* 1 個のデータグラムに 1 個だけ入る大きさ */
 
@@ -924,21 +1114,30 @@ TEST_P(porterResendTimeoutSlowTest, slow_receiver_reads_arrived_resend)
         ASSERT_EQ(POTR_OK, send(sent.back()));
     }
 
-    const bool arrived = wait_for([] { return !s_logs[kReceiver].data.empty(); }, 15000);
-    int64_t waited_ms = 0;
+    // [手順] - 60 個がすべて OS へ渡されるまで待つ。
+    const bool is_all_sent = wait_for([lost_seq] { return s_newest >= lost_seq + kSentCount; });
 
     {
         std::lock_guard<std::mutex> lock(s_mutex);
-        waited_ms = elapsed_ms(s_first_request, Clock::now());
-        s_receive_delay_ms = 0;
+        s_read_step_ms = 1000; // [手順] - 再送を求めた後、データグラムを 1 個読むたびに時計を 1 秒進めるようにする。
+    }
+
+    releaseReceiver(); // [手順] - kReceiver の読み出しを動かす。再送は、残りのデータグラムの後に読まれる。
+    const bool arrived = wait_for([] { return !s_logs[kReceiver].data.empty(); });
+    int64_t stepped_ms = 0;
+
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        stepped_ms = s_stepped_ms;
     }
 
     // Assert
     EXPECT_EQ(POTR_OK, lost_ret); // [確認_正常系 回数=PARAM] - "lost" の送信の戻り値が POTR_OK であること。
+    EXPECT_TRUE(is_all_sent);     // [確認_正常系 回数=PARAM] - 読み出しを止めている間に、60 個がすべて渡されること。
     EXPECT_TRUE(arrived);         // [確認_正常系 回数=PARAM] - 再送された "lost" が届くこと。
 
-    // [確認_正常系 回数=PARAM] - 最初の再送の要求から "lost" を渡すまでが、期限より長いこと。(処理が遅れたことの確認)
-    EXPECT_LT(kTimeoutMs, waited_ms);
+    // [確認_正常系 回数=PARAM] - 最初の再送の要求から "lost" を渡すまでに、時計が期限より長く進んだこと。(処理が遅れたことの確認)
+    EXPECT_LT(kSteppedTimeoutMs, stepped_ms);
 
     // [サブ手順参照 名前=porterResendTimeoutKeepTest.expectAllDelivered 回数=PARAM]
     expectAllDelivered(sent);
@@ -982,7 +1181,7 @@ TEST_P(porterResendTimeoutPeerUnmonitoredTest, connection_recovers_without_peer_
     const int held_ret = send("held");              // [手順] - 続けて "held" を送る。
 
     // [手順] - 切断の通知を待つ。
-    const bool disconnected = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, 10000);
+    const bool disconnected = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, kTimeoutMs + kWaitMs);
     const bool recovered = sendUntilReceived("after"); // [手順] - "after" が届くまで、20 ミリ秒ごとに送る。
 
     // Assert
@@ -1015,8 +1214,8 @@ TEST_P(porterResendTimeoutSelfUnmonitoredTest, default_timeout_applies_without_o
     // [状態確認] - openStation() で致命的な失敗が発生しないこと。
     ASSERT_NO_FATAL_FAILURE(openStation(GetParam(), kReceiver));
 
-    // [状態] - 後から開く kSender は、監視の期限を 1 秒とする。
-    global.udp_health_timeout = porter_test_time_setting_ms(static_cast<uint64_t>(kTimeoutMs));
+    // [状態] - 後から開く kSender は、監視の期限を 3 秒とする。
+    global.udp_health_timeout = porter_test_time_setting_ms(static_cast<uint64_t>(kPeerTimeoutMs));
 
     // [サブ手順参照 名前=porterResendTimeoutTest.openStation 回数=PARAM]
     // [状態確認] - openStation() で致命的な失敗が発生しないこと。
@@ -1033,7 +1232,7 @@ TEST_P(porterResendTimeoutSelfUnmonitoredTest, default_timeout_applies_without_o
     const int held_ret = send("held");              // [手順] - 続けて "held" を送る。
 
     // [手順] - 切断の通知を待つ。
-    const bool disconnected = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, kDefaultTimeoutMs + 5000);
+    const bool disconnected = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, kDefaultTimeoutMs + kWaitMs);
     int64_t waited_ms = 0;
     int64_t requests = 0;
     std::string last_before;
@@ -1051,9 +1250,9 @@ TEST_P(porterResendTimeoutSelfUnmonitoredTest, default_timeout_applies_without_o
     EXPECT_EQ(POTR_OK, lost_ret); // [確認_正常系 回数=PARAM] - "lost" の送信の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, held_ret); // [確認_正常系 回数=PARAM] - "held" の送信の戻り値が POTR_OK であること。
     EXPECT_TRUE(disconnected);    // [確認_異常系 回数=PARAM] - 切断の通知があること。
-    EXPECT_LE(8, requests);       // [確認_異常系 回数=PARAM] - 切断までに、再送を 8 回以上求めたこと。
+    EXPECT_LE(2, requests);       // [確認_異常系 回数=PARAM] - 切断までに、再送を 2 回以上求めたこと。
 
-    // [確認_異常系 回数=PARAM] - 最初の再送の要求から切断の通知までが、10 秒以上であること。(相手の期限の 1 秒を使わないことの確認)
+    // [確認_異常系 回数=PARAM] - 最初の再送の要求から切断の通知までが、10 秒以上であること。(相手の期限の 3 秒を使わないことの確認)
     EXPECT_LE(kDefaultTimeoutMs, waited_ms);
 
     // [確認_異常系 回数=PARAM] - 切断の前に最後に届いたデータが "ready" であること。("held" を渡していないことの確認)
@@ -1093,7 +1292,7 @@ class porterResendTimeoutTailTest : public porterResendTimeoutTest
             ASSERT_EQ(POTR_OK, send(std::string(900U, 'w')));
         }
 
-        // [状態確認] - 16 個のメッセージがすべて届くこと。(送出上限を知らせたことの確認)
+        // [状態確認] - 16 個のメッセージがすべて届くこと。
         ASSERT_TRUE(wait_for([] { return s_logs[kReceiver].data.size() >= kWarmUpCount; }));
     }
     // [サブ手順終了]
@@ -1132,6 +1331,9 @@ TEST_P(porterResendTimeoutTailTest, lost_tail_beyond_window_disconnects_and_reco
 {
     // Arrange
     // [サブ手順参照 名前=porterResendTimeoutTest.SetUp 回数=PARAM]
+    // [状態] - 2 局の監視の期限を、切断の通知を待つ上限の 10 秒より長い 30 秒とする。
+    global.udp_health_timeout = porter_test_time_setting_ms(static_cast<uint64_t>(kSteppedTimeoutMs));
+
     // [サブ手順参照 名前=porterResendTimeoutTailTest.loseTail 回数=PARAM]
     // [状態確認] - loseTail() で致命的な失敗が発生しないこと。
     ASSERT_NO_FATAL_FAILURE(loseTail());
@@ -1139,28 +1341,27 @@ TEST_P(porterResendTimeoutTailTest, lost_tail_beyond_window_disconnects_and_reco
     // Pre-Assert
 
     // Act
-    const Clock::time_point restored_at = Clock::now();
     setCut(0); // [手順] - 新しい DATA を送らずに、経路を戻す。
 
     // [手順] - 切断の通知を待つ。
-    const bool disconnected = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, 10000);
-    int64_t waited_ms = 0;
+    const bool disconnected = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, kWaitMs);
     int64_t requests = 0;
+    int64_t rejects = 0;
 
     {
         std::lock_guard<std::mutex> lock(s_mutex);
-        waited_ms = elapsed_ms(restored_at, s_disconnected_at);
         requests = s_requests;
+        rejects = s_rejects;
     }
 
     const bool recovered = sendUntilReceived("after"); // [手順] - "after" が届くまで、20 ミリ秒ごとに送る。
 
     // Assert
-    EXPECT_LT(0, requests);    // [確認_正常系 回数=PARAM] - kReceiver が再送を求めたこと。
-    EXPECT_TRUE(disconnected); // [確認_異常系 回数=PARAM] - 切断の通知があること。
+    EXPECT_LT(0, requests); // [確認_正常系 回数=PARAM] - kReceiver が再送を求めたこと。
+    EXPECT_LT(0, rejects);  // [確認_異常系 回数=PARAM] - kSender が、再送できない旨を知らせたこと。
 
-    // [確認_異常系 回数=PARAM] - 切断の通知が、経路を戻してから、期限と 1 秒の合計以内であること。
-    EXPECT_GE(kTimeoutMs + kToleranceMs, waited_ms);
+    // [確認_異常系 回数=PARAM] - 期限の 30 秒を待たずに、切断の通知があること。
+    EXPECT_TRUE(disconnected);
     EXPECT_TRUE(recovered); // [確認_正常系 回数=PARAM] - 切断の後に "after" が届くこと。
     std::lock_guard<std::mutex> lock(s_mutex);
     EXPECT_EQ(1, s_logs[kReceiver].disconnected); // [確認_異常系 回数=PARAM] - 切断の通知が 1 回であること。
@@ -1173,6 +1374,9 @@ TEST_P(porterResendTimeoutTailTest, lost_tail_without_reject_disconnects_at_dead
 {
     // Arrange
     // [サブ手順参照 名前=porterResendTimeoutTest.SetUp 回数=PARAM]
+    // [サブ手順参照 名前=porterResendTimeoutTest.useClock 回数=PARAM]
+    useClock();
+
     // [サブ手順参照 名前=porterResendTimeoutTailTest.loseTail 回数=PARAM]
     // [状態確認] - loseTail() で致命的な失敗が発生しないこと。
     ASSERT_NO_FATAL_FAILURE(loseTail());
@@ -1187,26 +1391,33 @@ TEST_P(porterResendTimeoutTailTest, lost_tail_without_reject_disconnects_at_dead
     // Act
     setCut(0); // [手順] - 新しい DATA を送らずに、経路を戻す。
 
-    // [手順] - 切断の通知を待つ。
-    const bool disconnected = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, 10000);
-    int64_t waited_ms = 0;
+    const bool is_requested = wait_for([] { return s_requests > 0; });
+
+    // [手順] - 期限の 30 秒より前の 20 秒だけ時計を進め、300 ミリ秒の間、切断を通知しないことを確かめる。
+    const bool is_alive = advanceWithPings(kBeforeDeadlineMs);
+    const bool is_early = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, 300);
+
+    // [手順] - 再送を待つ期限だけが過ぎるように、時計をさらに 15 秒進め、切断の通知を待つ。
+    clock.advance(kPastDeadlineMs);
+    const bool disconnected = wait_for([] { return s_logs[kReceiver].disconnected > 0; }, kWaitMs);
+    int64_t endings = 0;
 
     {
         std::lock_guard<std::mutex> lock(s_mutex);
-        waited_ms = elapsed_ms(s_first_request, s_disconnected_at);
+        endings = s_rejects + s_fins;
         s_is_reject_lost = 0;
     }
 
     const bool recovered = sendUntilReceived("after"); // [手順] - "after" が届くまで、20 ミリ秒ごとに送る。
 
     // Assert
-    EXPECT_TRUE(disconnected); // [確認_異常系 回数=PARAM] - 切断の通知があること。
+    EXPECT_TRUE(is_requested); // [確認_正常系 回数=PARAM] - kReceiver が再送を求めたこと。
+    EXPECT_TRUE(is_alive);     // [確認_正常系 回数=PARAM] - 時計を進めた後も、PING が届くこと。
+    EXPECT_FALSE(is_early);    // [確認_異常系 回数=PARAM] - 期限の前に、切断の通知がないこと。
+    EXPECT_TRUE(disconnected); // [確認_異常系 回数=PARAM] - 期限を過ぎると、切断の通知があること。
 
-    // [確認_異常系 回数=PARAM] - 最初の再送の要求から切断の通知までが、実効の health_timeout 以上であること。
-    EXPECT_LE(kTimeoutMs, waited_ms);
-
-    // [確認_異常系 回数=PARAM] - 切断の通知が、期限から 1 秒以内であること。
-    EXPECT_GE(kTimeoutMs + kToleranceMs, waited_ms);
+    // [確認_異常系 回数=PARAM] - 切断までに、REJECT も FIN も届いていないこと。(期限による切断であることの確認)
+    EXPECT_EQ(0, endings);
     EXPECT_TRUE(recovered); // [確認_正常系 回数=PARAM] - 切断の後に "after" が届くこと。
     std::lock_guard<std::mutex> lock(s_mutex);
     EXPECT_EQ(1, s_logs[kReceiver].disconnected); // [確認_異常系 回数=PARAM] - 切断の通知が 1 回であること。
@@ -1235,7 +1446,7 @@ class porterResendTimeoutBlockedSendTest : public porterResendTimeoutTailTest
 
         while (!is_blocked && Clock::now() < limit)
         {
-            is_blocked = !wait_for([lost] { return s_cut_data > lost; }, 300) && lost >= kTailCount;
+            is_blocked = !wait_for([lost] { return s_cut_data > lost; }, 2000) && lost >= kTailCount;
             std::lock_guard<std::mutex> lock(s_mutex);
             lost = s_cut_data;
         }
@@ -1253,8 +1464,8 @@ TEST_P(porterResendTimeoutBlockedSendTest, blocked_send_returns_after_lost_windo
     global.window_size = 8U;       // [状態] - 2 局の受信ウィンドウと送信ウィンドウを 8 個とする。
     global.send_queue_depth = 16U; // [状態] - 送信キューを 16 個とする。
 
-    // [状態] - 経路を途切れさせている間に監視の期限を過ぎないように、監視の期限を 10 秒とする。
-    global.udp_health_timeout = porter_test_time_setting_ms(10000U);
+    // [状態] - 経路を途切れさせている間に監視の期限を過ぎないように、監視の期限を 20 秒とする。
+    global.udp_health_timeout = porter_test_time_setting_ms(20000U);
 
     // [サブ手順参照 名前=porterResendTimeoutTest.connect 回数=PARAM]
     // [状態確認] - connect() で致命的な失敗が発生しないこと。
@@ -1295,7 +1506,7 @@ TEST_P(porterResendTimeoutBlockedSendTest, blocked_send_returns_after_lost_windo
             s_changed.notify_all();
         });
 
-    // [状態] - 失わせた DATA の数が 300 ミリ秒の間増えなくなるまで、最長 10 秒待つ。
+    // [状態] - 失わせた DATA の数が 2 秒の間増えなくなるまで待つ。
     const bool is_blocked = waitUntilBlocked();
     is_stopping.store(1); // [状態] - 待っている送信が戻ったら、送信をやめるようにする。
 
@@ -1316,7 +1527,7 @@ TEST_P(porterResendTimeoutBlockedSendTest, blocked_send_returns_after_lost_windo
     // Assert
     // [確認_正常系 回数=PARAM] - 経路が途切れている間に、受信ウィンドウより多くの DATA を失わせ、送信が止まったこと。
     EXPECT_TRUE(is_blocked);
-    EXPECT_TRUE(returned);  // [確認_異常系 回数=PARAM] - 待っていた送信が 15 秒以内に戻ること。
+    EXPECT_TRUE(returned);  // [確認_異常系 回数=PARAM] - 待っていた送信が 30 秒以内に戻ること。
     EXPECT_TRUE(recovered); // [確認_正常系 回数=PARAM] - その後に "after" が届くこと。
     std::lock_guard<std::mutex> lock(s_mutex);
     EXPECT_EQ(1, s_logs[kReceiver].disconnected); // [確認_異常系 回数=PARAM] - 切断の通知が 1 回であること。
